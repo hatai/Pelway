@@ -13,7 +13,7 @@ v0.7の技術選定を、既存のOSSと競合の構成と比べた調査です�
 | [AI Botの実行基盤への標準プロトコル適用の評価と ACP v2 採用方針](agent-runtime-standard-protocols.md) | AG-UI・ACP＋MCP・独自wireプロトコル・プロトコル化しないの4案で、本体↔ランタイム境界の標準化を評価。要件（承認・段階宣言・監査・ADR 0003）の表現可否と、ACP v2 採用（製品判断）に必要な境界・移行・未決論点 |
 | [承認と資格の失効が再取り込みで復活しない世代管理の検討](revocation-generation-model.md) | Buzz の protectionClock を出発点に、承認・資格・ポリシー・AI の所属ごとの失効と再付与の意味論を整理し、世代（対象ごとの単調な版数）で失効を表す方式の採否と記録形式を推奨 |
 | [連携カタログ（Composio／Pipedream）の評価と採用可否の判断材料](integration-catalog-composio-pipedream.md) | 資格情報の保管方式・データの経由地域・段階宣言（ADR 0004）との適合・費用の比較と、ADR 0008（国内完結）と両立する使い方（BYOK 的扱い）の整理。推奨案（MVPは自前実装、カタログはBYOK型例外枠で将来検討） |
-| [承認ポリシーと型のwhat-ifシミュレーションの検討](what-if-approval-simulation.md) | OpenBot の what-if を出発点に、型の決裁前の過去再現試算（対象・入力・3分類の出力）と監査ログ（ADR 0007・#187 の輸出形式）との関係を整理。推奨案（作る。最小構成は機械的検査のみの CLI レポート） |
+| [承認ポリシーと型のwhat-ifシミュレーションの検討](what-if-approval-simulation.md) | CopilotKit の OpenBot の what-if を出発点に、型の決裁前の過去再現試算（対象・入力・3分類の出力）と監査ログ（ADR 0007・#187 の輸出形式）との関係を整理。推奨案（作る。最小構成は機械的検査のみの CLI レポート） |
 | [コーディングエージェントの並行数の上限と利用可否を設定する方式の調査](coding-agent-concurrency-config.md) | 開発環境（AI 開発チーム）の道具の調査で、v0.7 の技術選定には含めない。gptme・OmO・Claude Code・Codex CLI・GSD の並行数の上限の置き場所・検証・上限に達したときの動き、Claude Code・Codex CLI・OpenCode 2・T3 Code・Devin CLI の provider の利用可否と設定の層構造、fnox の age による秘密の共有、GitHub Projects のユーザーレベルのプロジェクトの共同作業者。採用案（リポジトリで共有する 1 つの設定ファイルに、上限と利用可否を別々の情報で置き、コードが読んで検証する） |
 | [microsandbox を実装担当の sandbox に使えるかの調査](microsandbox.md) | 開発環境（AI 開発チーム）の道具の調査で、v0.7 の技術選定には含めない。libkrun＋KVM でマイクロ VM を起動するランタイム microsandbox を、現行の bwrap 方式と Docker Sandboxes（`docker-sandboxes.md`）と比べる（ファイル・git・ネットワーク・資格情報・性能・キャッシュ・条件）。導入はせず、公式リポジトリーと公開 Issue で確認。おすすめ（条件付きで試す。ホストと共有するフォルダーの不具合の修正を待って、`sbx` より先に試す） |
 
