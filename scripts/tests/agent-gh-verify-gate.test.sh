@@ -138,8 +138,6 @@ run = "bash scripts/verify-lint-toy"
 run = "true"
 [tasks.verify-static]
 run = "true"
-[tasks."contract:typegen-check"]
-run = "true"
 EOS
 sed -n '/^\[tasks\.verify\]/,/^\[tasks\.verify-lint\]/p' mise.toml | sed '$d' >>"$MISE_TOY/mise.toml"
 "$REAL_GIT" init -q -b main "$MISE_TOY"; "$REAL_GIT" init -q --bare -b main "$ROOT/mise-toy-remote.git"

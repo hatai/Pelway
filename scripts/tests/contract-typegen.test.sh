@@ -40,13 +40,13 @@ if [[ -d "$generated_dir" ]]; then
   ((actual_count == ${#expected_files[@]})) || fail "generated file count: $actual_count, want ${#expected_files[@]}"
 fi
 
-# verify は生成差分検査を直接の依存に持つ。
-deps="$(mise tasks deps verify 2>&1)"
+# CI の lint グループは生成差分検査を直接の依存に持つ。
+deps="$(mise tasks deps verify-lint 2>&1)"
 deps_rc=$?
 if ((deps_rc != 0)); then
-  fail "mise tasks deps verify: exit $deps_rc"
+  fail "mise tasks deps verify-lint: exit $deps_rc"
 elif ! grep -q 'contract:typegen-check' <<<"$deps"; then
-  fail "mise tasks deps verify does not contain contract:typegen-check"
+  fail "mise tasks deps verify-lint does not contain contract:typegen-check"
 fi
 
 # generated 比較器は、一致を通し、内容変更・不足・余分・手書き混入を拒む。
