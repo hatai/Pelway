@@ -40,3 +40,15 @@
 ## 失敗の筋の見直し（round 2）
 
 変化なし（理由: round 2 の修正は実装者メモの記録の食い違いを直すだけで、手順や文書の挙動を変えないため）
+
+## 実装者メモ（round 2）
+
+対象 head: 698483417f72163488bb3ba33b097799c80dc75b
+
+レビュー指摘（run 7255276035、claude、head e50718d、request-changes must-fix 1）への対応 round。
+
+1. 詰まった箇所: round 2 の `mise run verify` が `deny-check` の `advisories FAILED`（RUSTSEC-2026-0620、curve25519-dalek 5.0.0。openidconnect 4.1.0 経由の間接依存）で失敗した。このブランチは依存を一切変更していないため自分の変更と無関係に見え、手順どおり変更を退避した同じツリーで `mise run deny-check` をやり直したところ同じ `advisories FAILED`（同じ RUSTSEC ID）で再現したため、環境起因（新規 advisory の公開による時刻依存の失敗）と切り分けた。verify は成功の印を残さず、round 1 の印も失効していたため、push は `PELWAY_AGENT_SKIP_VERIFY_GATE=1` で行った。この失敗は CI の static ジョブ（`mise run verify-static` に deny-check を含む）でも同じく起きうるため、main 側での対応（ignore の台帳か依存の更新）が要ると判断し、自分の PR の範囲には入れなかった。
+2. 曖昧だった文: must-fix の直し方は「`grilling` を一覧から外すか、注記の形にするか」の2択の提示だった。
+3. 仮定と解釈: 注記の形は改善ループの集計で「使った回」に数えられる恐れが残るため、一覧から外す方を選んだ。`grilling` を依頼で指定された経緯と詰問を行わなかった判断は round 1 のメモ 4 に残っているため、記録としては失われないと判断した。nit 2 件は行頭に `[文書のずれ]` の印が無いため手順どおり直さなかった。round 2 の修正は `docs/worklogs/` の内だけで、文書の手順や文言 pin の対象文書には触れていない。
+4. 足りなかった情報・検証手段: RUSTSEC-2026-0620 に修正版があるか、main の CI が現時点で同じ失敗を起こすかは、この round では切り分けの再現確認までで踏み込んでいない。codex の round 1 レビューは利用上限で snooze 中のまま head が進んだため、Guard で止まり投稿は来ない見込み。round 2 の再委託は必須チェックの結果を見てから行う。
+5. 改善案: `deny-check` のような時刻依存の外部失敗が verify 全体の印を消す運用だと、docs/worklogs の内だけの修正 round でも必須チェックが通せずに止まる。verify の印の世代管理か、advisory 失敗時の扱い（nightly に任せる範囲の明確化）を別 Issue で検討する価値がある。
