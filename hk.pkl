@@ -57,6 +57,12 @@ steps {
     check = "cd client && bun fmt --check"
   }
 
+  // client/ の型の検査（bun check。ADR 0014）。対象は client/ の下だけ。
+  ["client_typecheck"] {
+    glob = List("client/**")
+    check = "cd client && bun check"
+  }
+
   ["cargo_fmt"] {
     glob = List("**/*.rs", "**/Cargo.toml", "Cargo.lock", "**/rustfmt.toml", "**/.rustfmt.toml")
     check = "cargo fmt --all --check"
