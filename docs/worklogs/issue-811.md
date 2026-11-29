@@ -81,3 +81,15 @@ round 1 の最終版にある筋は、この round の差分でも残す。消�
 5. 改善案: `.agents/skills/write-issue/SKILL.md`の「受け入れ条件の書き方」に「例が雛形の一部だけを示すときは、残りをどこで足すかを受け入れ条件に書く」を足す。
 
 使ったスキル: implement-issue, writing-for-agents, write-pull-request
+
+## 実装者メモ（round 4）
+
+対象 head: fe3e7fed0feb213d4fbd48f93e0e4ee1495567eb
+
+1. 詰まった箇所: 手順 9「Approve のとき」: 直す対象が PR 本文だけの [文書のずれ] で、本文の編集では head が動かず、同じ head への再委託は Guard (b) で止まる。
+2. 曖昧だった文: 「有効な Approve のレビュー（複数の担当ならその全員）の nit に、行頭が `[文書のずれ]` のものが残っていれば、`pr ready` の前に直す。手順 5（実装者メモ）と手順 6（verify・コミット・push）をやり直し、ラウンドサマリーをコメントしてから、手順 8 でレビューを再委託し、この「Approve のとき」をやり直す。」（.agents/skills/implement-issue/SKILL.md「9. レビュー結果を処理する」）
+3. 仮定と解釈: PR 本文だけの修正でも手順 5・6 をやり直す明文どおりメモだけのコミットで head を進め、pr-size はその push 後に測って本文へ書くと解釈した。選ばなかった解釈: 本文だけを編集して同じ head に再委託する（Guard (b) で委託が止まり、レビューが進まない）。
+4. 足りなかった情報・検証手段: 本文だけの [文書のずれ] のときにメモだけのコミットで head を進める例は手順書に無く、Guard (b) の文言から必要と判断した。pr-size は `mise run pr-size` で確かめる。
+5. 改善案: `.agents/skills/implement-issue/SKILL.md`の「9. レビュー結果を処理する」に「PR 本文だけを直す round でもメモだけのコミットで head を進め、pr-size はその head で測って本文を更新する」を足す。
+
+使ったスキル: implement-issue, writing-for-agents, write-pull-request
