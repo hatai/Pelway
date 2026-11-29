@@ -59,3 +59,14 @@ round 1 の最終の 6 件を引き継ぎ、次を足す。
 4. 足りなかった情報・検証手段: 濱田さんの OK が要るため、実際の `apply` と rootless Podman 実機プローブは実行できなかった。代わりに fake runtime による offline 検査だけを行い、pasta / slirp4netns 経路と公開 IPv4 / IPv6 / host / メタデータの smoke は観点の定義に留めた。
 5. 改善案: `.agents/skills/implement-issue/SKILL.md` の「実装者メモを書く」に「Issue がマージを完了条件にし、スレッド指示がマージを禁じるときは、Draft PR と緑の必須チェックまでを実装担当の終端と明記する」を足したい。
 
+## 実装者メモ（round 2）
+
+対象 head: 8f158bfafcb7d9a5e76910a74b0016eae03583ac
+
+1. 詰まった箇所: 手順 6: verify は新規 advisory RUSTSEC-2026-0620 で `cargo deny` が失敗した。`curve25519-dalek` を 5.1.0 へ更新し、`cargo update` が tempfile の edge を getrandom 0.3.4 へ戻したため、範囲外の downgrade を避けて 0.4.3 のままにした。
+2. 曖昧だった文: 「理由が書かれていない変更はレビューで must-fix、QA で不合格になる。」（`.agents/skills/implement-issue/SKILL.md`「Draft PR を作る」）は、方式の置き換えで消えた pin ごとに base の行と代替 pin を PR 本文へ書く必要があると解釈した。
+3. 仮定と解釈: `--disable-dns` は例示であり、script は runtime の internal network が外部名を上流へ転送しないことを実機 smoke で確かめる運用に留める。gateway は内部・外部の 2 つだけ、sandbox は privileged / NET_ADMIN なしと解釈した。
+4. 足りなかった情報・検証手段: Podman / Docker の internal network で runtime 内蔵 DNS が外部名を上流へ転送するかは、版依存で offline には確かめられない。実機 `apply` と rootless Podman 実機プローブは依然として人間の承認待ち。
+5. 改善案: `.agents/skills/implement-issue/SKILL.md` の「実装者メモを書く」に、修正 round では「失敗の筋の見直し」「round の最終」「5 項目の memo」の 3 つをコミット前に点検する短い確認列表を足したい。
+
+使ったスキル: implement-issue、grilling（ユーザーレベル）、stop-ai-slop-jp（ユーザーレベル）
