@@ -99,13 +99,28 @@ else
       ref="${endpoint#*git/refs/}"
       out="$(printf '{"ref":"refs/%s","object":{"sha":"%s"}}' "$ref" "$(git -C "$REMOTE_DIR" rev-parse "refs/$ref")")"
       ;;
+    POST:repos/*/git/refs)
+      ref="$(jq -r .ref <<<"$input")"
+      sha="$(jq -r .sha <<<"$input")"
+      git -C "$REMOTE_DIR" update-ref "$ref" "$sha"
+      out='{}'
+      ;;
     PATCH:repos/*/git/refs/heads/*)
       ref="${endpoint#*git/refs/}"
       if [[ "${FAIL_ON:-}" == "refs" ]]; then
         echo '{"message":"injected failure"}' >&2
         exit 1
       fi
+      prev_sha="$(git -C "$REMOTE_DIR" rev-parse "refs/$ref")"
       git -C "$REMOTE_DIR" update-ref "refs/$ref" "$(jq -r .sha <<<"$input")"
+      if [[ "${CORRUPT_AFTER_PATCH:-}" == 1 ]]; then
+        git -C "$REMOTE_DIR" update-ref "refs/$ref" "$prev_sha"
+      fi
+      out='{}'
+      ;;
+    DELETE:repos/*/git/refs/heads/*)
+      ref="${endpoint#*git/refs/}"
+      git -C "$REMOTE_DIR" update-ref -d "$ref"
       out='{}'
       ;;
     *)
@@ -159,6 +174,9 @@ run_resign() {
   shift
   : >"$CALL_LOG"
   rm -f "$CALL_LOG".body.*
+  if [[ "$#" == 0 ]]; then
+    set -- origin agent/test-branch "${RESIGN_BASE:-0000000000000000000000000000000000000000}"
+  fi
   (cd "$REPO" && GH_TOKEN=fake-token bash "$SCRIPT" "$@" >"$ROOT/$name.out" 2>"$ROOT/$name.err")
   RC=$?
 }
@@ -231,6 +249,7 @@ run_resign resign_idempotent
 echo three >"$REPO/three.txt"
 git -C "$REPO" add three.txt
 git -C "$REPO" commit -qm "feat: third"
+RESIGN_BASE="$(git -C "$REMOTE_DIR" rev-parse refs/heads/agent/test-branch)"
 git -C "$REPO" push -q origin HEAD
 run_resign resign_incremental
 [[ "$RC" == 0 ]] || failures+=("resign_incremental: exit $RC, want 0")
@@ -245,6 +264,7 @@ echo '#!/bin/sh' >"$REPO/newtool.sh"
 chmod +x "$REPO/newtool.sh"
 git -C "$REPO" add newtool.sh
 git -C "$REPO" commit -qm "feat: new tool"
+RESIGN_BASE="$(git -C "$REMOTE_DIR" rev-parse refs/heads/agent/test-branch)"
 git -C "$REPO" push -q origin HEAD
 tip_before="$(git -C "$REMOTE_DIR" rev-parse refs/heads/agent/test-branch)"
 run_resign resign_unrepresentable
@@ -254,30 +274,34 @@ grep -q 'newtool.sh' "$ROOT/resign_unrepresentable.err" ||
 [[ "$(git -C "$REMOTE_DIR" rev-parse refs/heads/agent/test-branch)" == "$tip_before" ]] ||
   failures+=("resign_unrepresentable: remote ref moved")
 
-# 以後のコミットがあっても、範囲に表現不能が残る限り署名しない
+# 以前の表現不能コミットは対象に入れず、今回 push した通常コミットだけを署名する
 echo four >"$REPO/four.txt"
 git -C "$REPO" add four.txt
 git -C "$REPO" commit -qm "feat: fourth"
+RESIGN_BASE="$(git -C "$REMOTE_DIR" rev-parse refs/heads/agent/test-branch)"
 git -C "$REPO" push -q origin HEAD
-run_resign resign_still_unrepresentable
+run_resign resign_current_commit_after_unrepresentable
 mutations=$(grep -c 'api graphql' "$CALL_LOG" || true)
-[[ "$mutations" == 0 ]] || failures+=("resign_still_unrepresentable: signed despite unrepresentable commit in range")
+[[ "$mutations" == 1 ]] || failures+=("resign_current_commit_after_unrepresentable: $mutations mutations, want 1")
 
-# --- 5. mutation 失敗時は ref を元の先頭に復元して非 0 で終わる ---
+# --- 5. mutation 失敗時は元ブランチを最初から動かさず非 0 で終わる ---
 git -C "$REPO" reset -q --hard HEAD~2 2>/dev/null # 表現不能な 2 コミットを捨てる
 git -C "$REPO" push -qf origin HEAD
 echo five >"$REPO/five.txt"
 git -C "$REPO" add five.txt
 git -C "$REPO" commit -qm "feat: fifth"
+RESIGN_BASE="$(git -C "$REMOTE_DIR" rev-parse refs/heads/agent/test-branch)"
 git -C "$REPO" push -q origin HEAD
 restore_sha="$(git -C "$REPO" rev-parse HEAD)" # push 直後の（署名なしの）先頭
 FAIL_ON=graphql run_resign resign_mutation_failure
 [[ "$RC" != 0 ]] || failures+=("resign_mutation_failure: exit 0, want non-zero")
-# 巻き戻し（PATCH で base）→ 失敗 → 復元（PATCH で元の先頭）の順で PATCH が 2 回
+# 失敗時に元ブランチへの PATCH は 1 回も走らない（一時ブランチの DELETE だけが走る）
 patches=$(grep -c -- '-X PATCH' "$CALL_LOG" || true)
-[[ "$patches" == 2 ]] || failures+=("resign_mutation_failure: $patches PATCHes, want 2 (巻き戻し+復元)")
+[[ "$patches" == 0 ]] || failures+=("resign_mutation_failure: $patches PATCHes, want 0")
+deletes=$(grep -c -- '-X DELETE' "$CALL_LOG" || true)
+[[ "$deletes" == 1 ]] || failures+=("resign_mutation_failure: $deletes DELETEs, want 1")
 [[ "$(git -C "$REMOTE_DIR" rev-parse refs/heads/agent/test-branch)" == "$restore_sha" ]] ||
-  failures+=("resign_mutation_failure: remote ref not restored")
+  failures+=("resign_mutation_failure: original remote ref moved")
 
 # --- 6. 失敗のあと再実行すると残りを署名して追いつく ---
 run_resign resign_retry
@@ -291,6 +315,7 @@ git -C "$REMOTE_DIR" cat-file -p "$(git -C "$REMOTE_DIR" rev-parse refs/heads/ag
 head -c 200000 /dev/zero | tr '\0' 'a' >"$REPO/big.txt"
 git -C "$REPO" add big.txt
 git -C "$REPO" commit -qm "feat: big file"
+RESIGN_BASE="$(git -C "$REMOTE_DIR" rev-parse refs/heads/agent/test-branch)"
 git -C "$REPO" push -q origin HEAD
 run_resign resign_big_file
 [[ "$RC" == 0 ]] || failures+=("resign_big_file: exit $RC, want 0 ($(head -c 200 "$ROOT/resign_big_file.err"))")
@@ -343,6 +368,82 @@ err="$(cat "$ROOT/resign_url_remote.err")"
 [[ "$err" == *agent/nope* && "$err" == *署名なし* ]] || failures+=("resign_url_remote: stderr lacks branch/unsigned ('$err')")
 [[ "$err" != *SECRET-VALUE-123* && "$err" != *'x-access-token'* ]] || failures+=("resign_url_remote: credential-like value leaked ('$err')")
 [[ ! -s "$CALL_LOG" ]] || failures+=("resign_url_remote: api was called")
+
+
+# --- 12. workflow 変更を含むコミットは API を呼ばず署名なしのままにする（#685） ---
+git -C "$REPO" switch -q agent/test-branch
+mkdir -p "$REPO/.github/workflows"
+printf '%s\n' 'name: x' 'on: [push]' 'jobs: {}' >"$REPO/.github/workflows/x.yml"
+git -C "$REPO" add .github/workflows/x.yml
+git -C "$REPO" commit -qm "ci: workflow"
+workflow_base="$(git -C "$REMOTE_DIR" rev-parse refs/heads/agent/test-branch)"
+git -C "$REPO" push -q origin HEAD
+run_resign resign_workflow_guard origin agent/test-branch "$workflow_base"
+[[ "$RC" == 0 ]] || failures+=("resign_workflow_guard: exit $RC, want 0")
+mutations=$(grep -c 'api graphql' "$CALL_LOG" || true)
+[[ "$mutations" == 0 ]] || failures+=("resign_workflow_guard: $mutations mutations, want 0")
+ref_writes=$(grep -Ec 'api -X (POST|PATCH)' "$CALL_LOG" || true)
+[[ "$ref_writes" == 0 ]] || failures+=("resign_workflow_guard: $ref_writes ref writes, want 0")
+grep -q '.github/workflows/' "$ROOT/resign_workflow_guard.err" ||
+  failures+=("resign_workflow_guard: no workflow warning")
+[[ "$(git -C "$REMOTE_DIR" rev-parse refs/heads/agent/test-branch)" == "$(git -C "$REPO" rev-parse HEAD)" ]] ||
+  failures+=("resign_workflow_guard: original remote tip moved")
+
+
+# --- 13. 付け替え後検証の食い違いは conductor-watch のキューに残す（#685） ---
+echo alert >"$REPO/alert.txt"
+git -C "$REPO" add alert.txt
+git -C "$REPO" commit -qm "feat: alert"
+alert_base="$(git -C "$REMOTE_DIR" rev-parse refs/heads/agent/test-branch)"
+git -C "$REPO" push -q origin HEAD
+export PELWAY_BOARD_QUEUE_DIR="$ROOT/board-queue"
+CORRUPT_AFTER_PATCH=1 run_resign resign_postverify_alert origin agent/test-branch "$alert_base"
+[[ "$RC" != 0 ]] || failures+=("resign_postverify_alert: exit 0, want non-zero")
+alert_file="$(find "$ROOT/board-queue" -maxdepth 1 -name 'resign-alert-*.json' -print -quit 2>/dev/null)"
+[[ -n "$alert_file" ]] || failures+=("resign_postverify_alert: no queue alert")
+if [[ -n "$alert_file" ]]; then
+  [[ "$(jq -r .kind "$alert_file")" == "resign-alert" ]] || failures+=("resign_postverify_alert: bad kind")
+  [[ "$(jq -r .branch "$alert_file")" == "agent/test-branch" ]] || failures+=("resign_postverify_alert: bad branch")
+  [[ "$(jq -r .reason "$alert_file")" == "head-mismatch" ]] || failures+=("resign_postverify_alert: bad reason")
+fi
+unset PELWAY_BOARD_QUEUE_DIR
+
+# --- 14. 以前からリモートにあった人間の署名なしコミットは今回 push の対象に入れない（#685） ---
+git -C "$REPO" switch -qc agent/human-mixed origin/main
+echo human >"$REPO/human.txt"
+git -C "$REPO" add human.txt
+git -C "$REPO" -c user.name=hatai -c user.email=hatai@example.invalid commit -qm "fix: human commit"
+human_sha="$(git -C "$REPO" rev-parse HEAD)"
+git -C "$REPO" push -q origin HEAD
+echo bot >"$REPO/bot.txt"
+git -C "$REPO" add bot.txt
+git -C "$REPO" commit -qm "fix: bot commit"
+git -C "$REPO" push -q origin HEAD
+run_resign resign_current_push_only origin agent/human-mixed "$human_sha"
+[[ "$RC" == 0 ]] || failures+=("resign_current_push_only: exit $RC, want 0 ($(cat "$ROOT/resign_current_push_only.err"))")
+mutations=$(grep -c 'api graphql' "$CALL_LOG" || true)
+[[ "$mutations" == 1 ]] || failures+=("resign_current_push_only: $mutations mutations, want 1")
+if [[ "$mutations" -ge 1 ]]; then
+  first_msg="$(mutation_bodies | jq -r '.variables.input.message.headline' | sed -n 1p)"
+  [[ "$first_msg" == "fix: bot commit" ]] || failures+=("resign_current_push_only: first mutation is '$first_msg', want bot commit")
+fi
+
+
+# --- 15. 今回 push の範囲に人間のコミットが混ざるときは ref API を呼ばない（#685） ---
+git -C "$REPO" switch -qc agent/human-in-push origin/main
+echo human2 >"$REPO/human2.txt"
+git -C "$REPO" add human2.txt
+git -C "$REPO" -c user.name=hatai -c user.email=hatai@example.invalid commit -qm "fix: human in push"
+echo bot2 >"$REPO/bot2.txt"
+git -C "$REPO" add bot2.txt
+git -C "$REPO" commit -qm "fix: bot in push"
+git -C "$REPO" push -q origin HEAD
+run_resign resign_human_in_push origin agent/human-in-push 0000000000000000000000000000000000000000
+[[ "$RC" == 0 ]] || failures+=("resign_human_in_push: exit $RC, want 0")
+api_calls=$(grep -c '^ARGS=api ' "$CALL_LOG" || true)
+[[ "$api_calls" == 0 ]] || failures+=("resign_human_in_push: $api_calls api calls, want 0")
+grep -q '対象 App' "$ROOT/resign_human_in_push.err" ||
+  failures+=("resign_human_in_push: no non-App warning")
 
 if ((${#failures[@]})); then
   printf 'FAIL %s\n' "${failures[@]}"

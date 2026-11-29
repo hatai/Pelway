@@ -1035,6 +1035,23 @@ for name in reqs:
         req = json.loads(read_request(name))
     except Exception:
         fail(name, "bad-json"); continue
+    if isinstance(req, dict) and req.get("kind") == "resign-alert":
+        # agent-gh-resign の付け替え後検証の食い違い。watch.log の行に出すだけで、
+        # GitHub への書き込みはしない。値はすべて検証してから 1 行に入れる。
+        ok = set(req) == {"kind", "repo", "branch", "reason", "expected", "actual"}
+        repo, br, reason = req.get("repo"), req.get("branch"), req.get("reason")
+        expected, actual = req.get("expected"), req.get("actual")
+        ok = ok and isinstance(repo, str) and re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repo) is not None
+        ok = ok and isinstance(br, str) and re.fullmatch(r"[A-Za-z0-9._/-]{1,200}", br) is not None
+        ok = ok and reason in {"head-mismatch", "tree-mismatch"}
+        hexval = r"[0-9a-f]{4,64}|unreadable"
+        ok = ok and isinstance(expected, str) and re.fullmatch(hexval, expected) is not None
+        ok = ok and isinstance(actual, str) and re.fullmatch(hexval, actual) is not None
+        if not ok:
+            fail(name, "bad-resign-alert"); continue
+        print(f"RESIGN alert {repo} {br} reason={reason} expected={expected} actual={actual}", flush=True)
+        record(name, True, kind="resign-alert")
+        continue
     if not isinstance(req, dict) or not set(req) <= {"issue", "item_id", "status"}:
         fail(name, "bad-shape"); continue
     st = req.get("status")

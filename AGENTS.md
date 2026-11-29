@@ -101,7 +101,7 @@ Skills and docs state facts only: rules, procedures, definitions, current state.
 
 - The form `.github/ISSUE_TEMPLATE/agent-task.yml` mirrors the `write-issue` skill.
 - See the entry points in `docs/superpowers/specs/agent-team.md`.
-- After a successful `git push` through `scripts/agent-gh`, `scripts/agent-gh-resign` rewrites unsigned commits into signed commits recreated with `createCommitOnBranch` (the GitHub API) and moves the ref to them (the GitHub App's Verified signature). Local signing configuration (`commit.gpgsign`) is not applied to commits authored by the App. A push containing changes the API cannot represent (new executable files, mode changes, symlinks, submodules, merges, empty commits) remains unsigned.
+- After a successful `git push` through `scripts/agent-gh`, `scripts/agent-gh-resign` rewrites unsigned commits from that push into signed commits recreated with `createCommitOnBranch` (the GitHub API) and moves the ref to them (the GitHub App's Verified signature). Local signing configuration (`commit.gpgsign`) is not applied to commits authored by the App. A push containing commits the API cannot represent or faithfully recreate (commits not authored and committed by the App, workflow changes, new executable files, mode changes, symlinks, submodules, merges, empty commits) remains unsigned.
 - Labels and who sets them: `docs/agents/triage-labels.md`.
 
 ### Issue tracker
