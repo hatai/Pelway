@@ -116,3 +116,15 @@ round 6 の最終 head（9d1bdea1）に対する筋と、その確かめ方。ro
   確かめ方: 同試験 13 で reader を読み取り専用 bind の中にコピーし、red-check でも `readonly mount`・`writable mount control` が通ること
 - 失敗の筋: `gh` の応答に含まれる題名・本文などの写さないはずの値が、スナップショットや巡回ログへ漏れる
   確かめ方: `scripts/tests/conductor-watch-board-snapshot.test.sh` の `CANARY814_SECRET_TITLE`・`CANARY814_SECRET_BODY` が `$SNAP` と `$ROOT/out.log` に出ない 2 本
+
+## 実装者メモ（round 7）
+
+対象 head: 34e4bd253637d804f51a719ce3acfc084f54324f
+
+1. 詰まった箇所: red-check の一時 worktreeは `/tmp` に置かれるため、bwrap が `/tmp` に新しい tmpfs を載せた瞬間に reader 自体が見えなくなり、読み取り専用マウントの positive 試験が実装と無関係に失敗した。reader を読み取り専用 bind の中にコピーして namespace 内のパスで実行することで、red-check でも同じ試験が回るようにした
+2. 曖昧だった文: 「読み取り専用でないマウントでは公開先と親ディレクトリの書き込み可否をたどる」（round 6 時点の `scripts/board-snapshot-read` の docstring）——「書き込み可否」はパーミッションビットの検査を意味していたが、同じ uid の別エージェントは `chmod` でビットを戻せるため、検査としての意味を成さない。hatai の決定（ST_RDONLY で確認できない置き場は fail-closed）に従い、パーミッションビットへの fallback を残さず reader・runbook・spec を書き直した
+3. 仮定と解釈: `ST_RDONLY` は `os.fstatvfs(fd).f_flag` で開いた fd のマウントから読む（パス文字列ではなく fd に結び付ける）。確認できない環境（`fstatvfs` 非対応・例外）は書き込み可と同じく拒否する。`PELWAY_BOARD_SNAPSHOT_ALLOW_WRITABLE` は bwrap を使わない合成テスト専用で、運用の逃がしには使わない（hatai 決定）
+4. 足りなかった情報・検証手段: この環境では `/home` が read-only マウントで実機の置き場は `ST_RDONLY` が立つことを確認したが、本物のホスト見張りプロセスと本物のボードを使った end-to-end は Draft PR のマージ後でなければ確かめられない。`mise run verify` の 1 回目は `target/debug/deps/rmeta*` の ENOENT で落ち（issue-457 のメモと同じ一時的な失敗）、2 回目で緑になった
+5. 改善案: `.agents/skills/implement-issue/SKILL.md` に「bwrap で `/tmp` に tmpfs を載せる試験は、red-check の一時 worktree 配下のスクリプトを bind の中にコピーしてから実行しないと、修正と無関係に失敗する」と 1 行あると、次の実装者が同じ落とし穴に入らない
+
+使ったスキル: implement-issue, write-issue, write-pull-request, domain-modeling（ADR 0015）, grill-with-docs（Q1〜Q8）。輸入スキルはなし
