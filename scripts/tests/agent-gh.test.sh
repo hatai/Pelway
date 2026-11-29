@@ -577,7 +577,7 @@ run unicode_guard_capital_u dev pr list --search 'a\U3042'
 [[ "$RC" == 0 ]] || failures+=("unicode_guard_capital_u: exit $RC, want 0")
 expect_log unicode_guard_capital_u 'ARGS=pr list --search a\U3042'
 
-# qa ロール: `qa comment <番号> --body-file <path|->` の 1 形だけ許可する（許可リスト方式）。
+# qa ロール: `qa comment <番号> --body-file <path|->` と、許可リストに挙げた読み取り操作だけを許可する（許可リスト方式）。
 # それ以外の呼び出しは、fnox（秘密の読み出し）と gh / git（ネットワーク）のどちらも呼ばずに拒否する。
 printf 'qa body\n' >"$ROOT/qa-body.md"
 
@@ -604,6 +604,86 @@ expect_log qa_comment_stdin "GH_TOKEN=qa-token"
 expect_log qa_comment_stdin "issue comment 7"
 expect_log qa_comment_stdin "--body-file -"
 
+
+# qa の読み取り操作: issue view / pr view / pr diff / pr checks と、GET で許可 endpoint に限った api。
+# どれも pelway-qa の App ID（555）でトークンを発行し、dev / review の秘密を読まない。
+expect_qa_only_secrets() {
+  local name="$1"
+  grep -qF -- "--app-id 555 --installation-id 666" "$ROOT/$name.log.token-args" 2>/dev/null ||
+    failures+=("$name: token generate args wrong")
+  grep -qE 'PELWAY_(DEV|REVIEW)_' "$ROOT/$name.log.fnox-args" 2>/dev/null &&
+    failures+=("$name: dev or review secret was read")
+  [[ "$OUT" != *qa-pem-body* && "$OUT" != *qa-token* ]] || failures+=("$name: secret printed")
+}
+
+run qa_read_issue_view qa issue view 703 --json body --jq .body
+[[ "$RC" == 0 ]] || failures+=("qa_read_issue_view: exit $RC, want 0 ($OUT)")
+expect_log qa_read_issue_view "GH_TOKEN=qa-token"
+expect_log qa_read_issue_view "ARGS=issue view 703 --json body --jq .body"
+expect_qa_only_secrets qa_read_issue_view
+
+run qa_read_issue_view_multiple_fields qa issue view 703 --json title,body
+[[ "$RC" == 0 ]] || failures+=("qa_read_issue_view_multiple_fields: exit $RC, want 0 ($OUT)")
+expect_log qa_read_issue_view_multiple_fields "ARGS=issue view 703 --json title,body"
+expect_qa_only_secrets qa_read_issue_view_multiple_fields
+
+run qa_read_pr_view qa pr view 650 --json headRefOid --jq .headRefOid
+[[ "$RC" == 0 ]] || failures+=("qa_read_pr_view: exit $RC, want 0 ($OUT)")
+expect_log qa_read_pr_view "GH_TOKEN=qa-token"
+expect_log qa_read_pr_view "ARGS=pr view 650 --json headRefOid --jq .headRefOid"
+expect_qa_only_secrets qa_read_pr_view
+
+run qa_read_pr_diff qa pr diff 650 --name-only
+[[ "$RC" == 0 ]] || failures+=("qa_read_pr_diff: exit $RC, want 0 ($OUT)")
+expect_log qa_read_pr_diff "ARGS=pr diff 650 --name-only"
+expect_qa_only_secrets qa_read_pr_diff
+
+run qa_read_pr_diff_patch qa pr diff 650
+[[ "$RC" == 0 ]] || failures+=("qa_read_pr_diff_patch: exit $RC, want 0 ($OUT)")
+expect_log qa_read_pr_diff_patch "ARGS=pr diff 650"
+expect_qa_only_secrets qa_read_pr_diff_patch
+
+run qa_read_pr_checks qa pr checks 650
+[[ "$RC" == 0 ]] || failures+=("qa_read_pr_checks: exit $RC, want 0 ($OUT)")
+expect_log qa_read_pr_checks "ARGS=pr checks 650"
+expect_qa_only_secrets qa_read_pr_checks
+
+run qa_read_pr_checks_required qa pr checks 650 --required
+[[ "$RC" == 0 ]] || failures+=("qa_read_pr_checks_required: exit $RC, want 0 ($OUT)")
+expect_log qa_read_pr_checks_required "ARGS=pr checks 650 --required"
+expect_qa_only_secrets qa_read_pr_checks_required
+
+sha40=0123456789012345678901234567890123456789
+run qa_read_api_issue qa api repos/hatai/Pelway/issues/703
+[[ "$RC" == 0 ]] || failures+=("qa_read_api_issue: exit $RC, want 0 ($OUT)")
+expect_log qa_read_api_issue "ARGS=api repos/hatai/Pelway/issues/703"
+expect_qa_only_secrets qa_read_api_issue
+
+run qa_read_api_comments qa api repos/hatai/Pelway/issues/650/comments --paginate --jq '.[].body'
+[[ "$RC" == 0 ]] || failures+=("qa_read_api_comments: exit $RC, want 0 ($OUT)")
+expect_log qa_read_api_comments "ARGS=api repos/hatai/Pelway/issues/650/comments --paginate --jq .[].body"
+expect_qa_only_secrets qa_read_api_comments
+
+run qa_read_api_compare qa api "repos/hatai/Pelway/compare/main...$sha40" --jq '.files[].filename'
+[[ "$RC" == 0 ]] || failures+=("qa_read_api_compare: exit $RC, want 0 ($OUT)")
+expect_log qa_read_api_compare "ARGS=api repos/hatai/Pelway/compare/main...$sha40 --jq .files[].filename"
+expect_qa_only_secrets qa_read_api_compare
+
+run qa_read_api_contents qa api "repos/hatai/Pelway/contents/docs/agents/qa-checklist.md?ref=$sha40" --jq .content
+[[ "$RC" == 0 ]] || failures+=("qa_read_api_contents: exit $RC, want 0 ($OUT)")
+expect_log qa_read_api_contents "ARGS=api repos/hatai/Pelway/contents/docs/agents/qa-checklist.md?ref=$sha40 --jq .content"
+expect_qa_only_secrets qa_read_api_contents
+
+run qa_read_api_contents_main qa api 'repos/hatai/Pelway/contents/docs/agents/qa-checklist.md?ref=main' --jq .content
+[[ "$RC" == 0 ]] || failures+=("qa_read_api_contents_main: exit $RC, want 0 ($OUT)")
+expect_log qa_read_api_contents_main "ARGS=api repos/hatai/Pelway/contents/docs/agents/qa-checklist.md?ref=main --jq .content"
+expect_qa_only_secrets qa_read_api_contents_main
+
+run qa_read_api_check_runs qa api "repos/hatai/Pelway/commits/$sha40/check-runs" --paginate
+[[ "$RC" == 0 ]] || failures+=("qa_read_api_check_runs: exit $RC, want 0 ($OUT)")
+expect_log qa_read_api_check_runs "ARGS=api repos/hatai/Pelway/commits/$sha40/check-runs --paginate"
+expect_qa_only_secrets qa_read_api_check_runs
+
 # qa_reject <name> <args...>: `qa` の後に続く引数が許可の形でなければ、終了コード 2 で何も呼ばずに拒否する
 qa_reject() {
   local name="$1"
@@ -627,6 +707,31 @@ qa_reject qa_rejects_bad_flag comment 1 --body "$ROOT/qa-body.md"
 qa_reject qa_rejects_no_body_file comment 1 --body-file
 qa_reject qa_rejects_extra_arg comment 1 --body-file "$ROOT/qa-body.md" --silent
 qa_reject qa_rejects_body_file_missing comment 1 --body-file "$ROOT/nonexistent.md"
+
+qa_reject qa_rejects_api_write_method api repos/hatai/Pelway/issues/1/comments -X POST
+qa_reject qa_rejects_api_input api repos/hatai/Pelway/issues/1/comments --input /tmp/body.json
+qa_reject qa_rejects_api_field api repos/hatai/Pelway/issues/1/comments -f body=x
+qa_reject qa_rejects_api_raw_field api repos/hatai/Pelway/issues/1/comments -F body=@/tmp/x
+qa_reject qa_rejects_api_no_path api
+qa_reject qa_rejects_api_missing_jq_value api repos/hatai/Pelway/issues/1/comments --jq
+qa_reject qa_rejects_api_unknown_flag api repos/hatai/Pelway/issues/1/comments --preview foo
+qa_reject qa_rejects_api_unlisted_path api repos/hatai/Pelway/actions/secrets
+qa_reject qa_rejects_api_other_repo api repos/hatai/other/issues/1/comments
+qa_reject qa_rejects_api_git_data api repos/hatai/Pelway/git/trees/main
+qa_reject qa_rejects_api_traversal api repos/hatai/Pelway/../Pelway/issues/1/comments
+qa_reject qa_rejects_api_contents_traversal api "repos/hatai/Pelway/contents/../agent-gh?ref=$sha40"
+qa_reject qa_rejects_api_contents_encoded_traversal api "repos/hatai/Pelway/contents/%2e%2e/agent-gh?ref=$sha40"
+qa_reject qa_rejects_api_contents_reflike_traversal api "repos/hatai/Pelway/contents/xaref=../agent-gh?ref=$sha40"
+qa_reject qa_rejects_api_fragment api 'repos/hatai/Pelway/issues/1/comments#x'
+qa_reject qa_rejects_issue_view_no_json issue view 703
+qa_reject qa_rejects_issue_view_bad_number issue view abc --json body
+qa_reject qa_rejects_issue_view_extra issue view 703 --json body --watch
+qa_reject qa_rejects_pr_view_no_json pr view 650
+qa_reject qa_rejects_pr_view_extra pr view 650 --json headRefOid --repo hatai/Pelway
+qa_reject qa_rejects_pr_diff_unknown_flag pr diff 650 --color always
+qa_reject qa_rejects_pr_checks_watch pr checks 650 --watch
+qa_reject qa_rejects_pr_checks_interval pr checks 650 --required --interval 30
+qa_reject qa_rejects_pr_list_read pr list --state open
 
 # PELWAY_AGENT_FNOX_CONFIG 未設定の qa は、既定値（dev/review 用の設定）に落ちず終了コード 3 で拒否する
 export CALL_LOG="$ROOT/qa_missing_config.log"
