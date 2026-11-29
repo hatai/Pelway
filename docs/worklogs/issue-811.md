@@ -69,3 +69,15 @@ round 1 の最終版にある筋は、この round の差分でも残す。消�
 5. 改善案: `.agents/skills/write-issue/SKILL.md`の「受け入れ条件の書き方」に「手順の対象範囲（初回か再委託か）を受け入れ条件に書く」を足す
 
 使ったスキル: implement-issue, writing-for-agents, write-pull-request
+
+## 実装者メモ（round 3）
+
+対象 head: 68580f90675a63c4ba8d51f6931fb0bfcc31035f
+
+1. 詰まった箇所: 手順 8: `task` の例が最初の 2 行だけなのに「次の 2 行にする」と読め、Guard の行をどう足すか分かりにくかった。検証では `conductor-rebuild.test.sh` が一時 worktree の掃除の影響で一度だけ落ち、単体と再実行では通った。
+2. 曖昧だった文: 「`delegate_task` で、ラウンドごとに新規に委託する（同じ委託への追記送信はしない）。task は次の 2 行にする（1 行目が skill 指示、2 行目が割り当ての行）:」（.agents/skills/implement-issue/SKILL.md「8. レビューを委託する」）
+3. 仮定と解釈: `task` の例は Guard を足す前の雛形と解釈し、例と呼び出し側の両方にその旨を書いた。選ばなかった解釈: Guard を含む 3 行以上の完全な例に差し替える（head・成果の条件は委託ごとに変わるため固定例にできない）。
+4. 足りなかった情報・検証手段: 利用の上限かどうかの確かめ方は文言に無く、`t3_thread_read`（`view: activity`）の error で確かめる手順を足した。verify の失敗は単体実行と再実行で再現しないことまでの確認で、恒久な flake の原因切り分けはしていない。
+5. 改善案: `.agents/skills/write-issue/SKILL.md`の「受け入れ条件の書き方」に「例が雛形の一部だけを示すときは、残りをどこで足すかを受け入れ条件に書く」を足す。
+
+使ったスキル: implement-issue, writing-for-agents, write-pull-request
