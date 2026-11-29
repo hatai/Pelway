@@ -17,6 +17,7 @@
 # 参照もフォールバックもさせない（#522。レビュー sandbox が ~/.config/gh を読めないのと、人間のトークンへの
 # 黙ったフォールバックを防ぐため）。一時ディレクトリは終了時に消す。
 # qa は許可リスト方式で、上の 1 形以外の呼び出し（ラベル・Approve・マージ・編集・削除など）はトークン発行前に終了コード 2 で拒否する。
+# dev の gh 経路も許可リスト方式で、Git Data API の書き込み・GraphQL・auth token などはトークン発行前に終了コード 2 で拒否する（#684）。
 # dev issue rewrite は、書き換えに失敗したとき・読み直した本文と渡した本文の一致を確認できなかったときはコメントを付けない（本文かコメントが空の
 # ときは何も送らずに拒む）。本文とコメントは一時ファイルに写してから検査し、その写しを送る。読み直した本文は、gh の --jq が
 # 足す末尾の改行を除いてバイト単位で比べる。
@@ -201,6 +202,74 @@ issue_rewrite() {
   exit "$rc"
 }
 
+
+# dev 役の gh 経路の引数を、トークン発行の前に許可リストで確かめる（#684）。
+# これは事故防止の追加策で、攻撃者への境界ではない。防御の境界は GitHub の ruleset と必須チェックにある。
+# api は GET と、運用で使う限定的な POST/PATCH だけを許し、Git Data API の書き込みと GraphQL は拒否する。
+dev_reject_gh() {
+  echo "agent-gh: dev の gh 経路ではこの呼び出しは許可されていません（#684。Git Data API の書き込み・GraphQL・auth token は拒否）" >&2
+  exit 2
+}
+
+dev_check_api() {
+  local endpoint="" method="" a writeish=0
+  while (($#)); do
+    a="$1"; shift
+    case "$a" in
+      -X|--method) (($#)) || dev_reject_gh; method="${1^^}"; shift ;;
+      --method=*) method="${a#--method=}"; method="${method^^}" ;;
+      --input) writeish=1; (($#)) || dev_reject_gh; shift ;;
+      --input=*) writeish=1 ;;
+      -f|--field|-F|--raw-field) writeish=1; (($#)) || dev_reject_gh; shift ;;
+      --field=*|--raw-field=*) writeish=1 ;;
+      --jq|-q|--template|-t|--hostname|-H|--header|--header=*|--jq=*|--template=*|--hostname=*)
+        case "$a" in
+          --jq=*|--template=*|--hostname=*|--header=*) ;;
+          --*) (($#)) && shift ;;
+          -q|-t|-H) (($#)) && shift ;;
+        esac ;;
+      --paginate|--slurp|--include|-i|--silent|--allow-escape-sequences|--no-print-headers) ;;
+      --) ;;
+      -*) ;;
+      *) [[ -z "$endpoint" ]] && endpoint="$a" ;;
+    esac
+  done
+  [[ -n "$endpoint" ]] || dev_reject_gh
+  [[ "$endpoint" != *://* ]] || dev_reject_gh
+  endpoint="/${endpoint#/}"
+  endpoint="${endpoint%%\?*}"
+  [[ "$endpoint" != /graphql ]] || dev_reject_gh
+  if [[ -z "$method" ]]; then
+    if ((writeish)); then method=POST; else method=GET; fi
+  fi
+  # Git Data API の書き込みは Git 側の名義確認を迂回する。読み取りは許す。
+  if [[ "$endpoint" =~ ^/repos/[^/]+/[^/]+/git/(commits|refs|trees|blobs)(/|$) && "$method" != GET ]]; then
+    dev_reject_gh
+  fi
+  case "$method" in
+    GET|HEAD) return 0 ;;
+  esac
+  case "$method $endpoint" in
+    "POST /repos/hatai/Pelway/issues"|"POST /repos/hatai/Pelway/issues/"*"/comments"|"PATCH /repos/hatai/Pelway/issues/"*|"PATCH /repos/hatai/Pelway/pulls/"*|"POST /repos/hatai/Pelway/actions/runs/"*"/rerun"|"POST /repos/hatai/Pelway/actions/runs/"*"/rerun-failed-jobs") ;;
+    *) dev_reject_gh ;;
+  esac
+}
+
+dev_check_gh_args() {
+  case "${1:-}" in
+    api) shift; dev_check_api "$@" ;;
+    auth) dev_reject_gh ;;
+    issue) case "${2:-}" in create|edit|list|view|comment) ;; *) dev_reject_gh ;; esac ;;
+    pr) case "${2:-}" in checks|comment|create|diff|edit|list|ready|update-branch|view) ;; *) dev_reject_gh ;; esac ;;
+    run) case "${2:-}" in rerun|view|list) ;; *) dev_reject_gh ;; esac ;;
+    search) case "${2:-}" in repos|code) ;; *) dev_reject_gh ;; esac ;;
+    repo) [[ "${2:-}" == view ]] || dev_reject_gh ;;
+    release) [[ "${2:-}" == download ]] || dev_reject_gh ;;
+    label) case "${2:-}" in create|list) ;; *) dev_reject_gh ;; esac ;;
+    *) dev_reject_gh ;;
+  esac
+}
+
 # --help / -h の本体。使い方を標準出力に出して終了コード 0 で返る。
 # builtin しか使わず fnox も gh も呼ばないので、PATH や認証情報が無い環境でも動く。
 help() {
@@ -223,6 +292,7 @@ help() {
     "git push は、同じ pre-push フックで、送るブランチの木が mise run verify が成功したときに残す印と一致するか（差が docs/worklogs/ の下だけか）を確かめる。印が無ければ止める。確かめずに通すときは PELWAY_AGENT_SKIP_VERIFY_GATE=1（通したことを標準エラーに出す）。" \
     "dev の git push は、同じ pre-push フックで Git が送るブランチの更新ごとに差分を scripts/pr-size.sh で測り、上限（追加 800 行・削除 2000 行）を超えたら、接続先の GitHub リポジトリの PR に pr-size-exception ラベルがあり、その PR が閉じる Issue に hatai の行頭が <!-- pr-size-exception --> のコメントがあるときだけ通す（--dry-run の試行も同じ検査を通る）。" \
     "qa は dev / review と違い PELWAY_AGENT_FNOX_CONFIG に既定値を持ちません（~/.config/pelway-agent-qa/fnox.toml を指してください）。" \
+    "dev の gh 経路は許可リストです。api の GET と限定的な Issue/PR/workflow の POST/PATCHだけを許し、Git Data API の書き込み・GraphQL・auth token はトークン発行前に拒否します（事故防止。防御の境界は GitHub ruleset）。" \
     "dev issue rewrite は、gh issue edit で本文を書き換えたあと読み直し、渡した本文（--body-file）と同じときだけ --comment-file の文でコメントを付けます。書き換えに失敗したとき・読み直した本文と渡した本文の一致を確認できなかったときはコメントを付けません。本文とコメントはファイルで渡します（片方だけ - で標準入力）。本文かコメントのどちらかが空（空白だけを含む）のときは何も送らず終了コード 2 です。本文とコメントは一時ファイルに写してから検査し、その写しを gh に渡します。読み直した本文は、gh の --jq が足す末尾の改行を除いて、渡した本文とバイト単位で比べます。" \
     "非 ASCII の文字列は argv 経由で渡せません（\\uXXXX に潰れます）。--body-file / api --input / git commit -F などファイル経由で渡してください。" \
     "終了コード: 2 = 役割・引数の誤り（qa の許可外の呼び出しと dev issue rewrite の空の入力を含む）、3 = トークンを取れない、4 = 署名の付け替えに失敗、5 = 引数に \\uXXXX エスケープ混入、6 = 読み直した Issue 本文と渡した本文の一致を確認できなかった（コメントは付かない）、それ以外は gh / git の終了コード"
@@ -337,8 +407,13 @@ for arg in "$@"; do
 done
 
 # dev issue rewrite は、引数と入力ファイルをトークン発行の前に確かめる（qa_check_args と同じ）。
-if [[ "$role" == dev ]] && is_issue_rewrite "$@"; then
-  issue_rewrite_check_args "$@"
+# dev のほかの gh 経路も、トークン発行の前に許可リストで確かめる。git 経路は別の許可リストがある。
+if [[ "$role" == dev ]]; then
+  if is_issue_rewrite "$@"; then
+    issue_rewrite_check_args "$@"
+  elif [[ "${1:-}" != git ]]; then
+    dev_check_gh_args "$@"
+  fi
 fi
 
 # gh / git を呼ぶロールでは、gh の設定を空の一時ディレクトリに隔離する（#522）。
