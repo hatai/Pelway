@@ -254,7 +254,7 @@ PR の必須チェック（`mise run verify` と `pr-size`）が通ったら、�
 
 レビュー担当もチェックが終わるまで待ってからレビューする。委託した子が `error: checks timeout` を報告したときも、同じラウンドとして数えずに完了を待って再委託する。
 
-利用の上限による failed は、上限が解けると自動で再開される。初回を含む委託に付く Guard が head のずれを止めるので、手で予約しない。Guard が止めた実行の代わりに今の head を見てもらうには、上限が解けて自動再開が終わってから新しい委託記録を残して委託し直す。上限による failed は 2 回連続の failed に数えない。
+利用の上限による failed は、上限が解けると自動で再開される。利用の上限かどうかは、子の報告に `error:` が無いか文言だけでは決められないとき、`t3_thread_read`（`view: activity`）の error で確かめる（`Usage limit reached` など）。初回を含む委託に付く Guard が head のずれを止めるので、手で予約しない。Guard が止めた実行の代わりに今の head を見てもらうには、上限が解けて自動再開が終わってから新しい委託記録を残して委託し直す。上限による failed は 2 回連続の failed に数えない。
 
 ラウンドの数え方は skill `command-team` の「レビューのラウンド」のとおり。同じ head は 1 ラウンドに数え、コンフリクトの解消を含まない main の取り込みだけで head が変わっても新しいラウンドにしない（main の取り込みで head が変わったときは、同じラウンドのままレビューをやり直す）。修正のラウンドの回数では止めない。
 
@@ -262,7 +262,7 @@ PR の必須チェック（`mise run verify` と `pr-size`）が通ったら、�
 
 委託の直前に、main の最新の `docs/dev-environment.md` で、割り当てる担当と回し先の両方の節（「専用 home での確認」と「レビュー担当の Claude」）の `保留中:` の行の有無を確かめる。保留の間は、使えない担当の番をもう片方の担当に回し（Codex の保留なら Claude、Claude の保留なら Codex）、両方使えなければ人間に知らせる。
 
-`delegate_task` で、ラウンドごとに新規に委託する（同じ委託への追記送信はしない）。task は次の 2 行にする（1 行目が skill 指示、2 行目が割り当ての行）:
+`delegate_task` で、ラウンドごとに新規に委託する（同じ委託への追記送信はしない）。task の最初の 2 行は次のとおりにする（1 行目が skill 指示、2 行目が割り当ての行。`Guard:` の行は下の段落で足す）:
 
 ```
 PR #<M> をレビューする。skill review-pr に従う。
@@ -279,7 +279,7 @@ Assigned: role=review agent=<codex|claude|devin> model=<モデル名> effort=<ef
 
 担当の決定（`priority.review` の条件ごとの並びと使える担当）とモデル（`[agents.<担当>].models`）は、呼び出し側の開発者の `agent-team.local.toml` を重ねた結果から読む。重ねる土台は、レビューされるブランチの版ではなく main の承認済みの版にする（実装担当が自分の worktree の toml・local・`scripts/agent-team-config` を使うと、レビューされる PR 自身が担当とモデルを選べてしまう）。読み方: `MAIN_CO="$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")"`（本体の checkout。自分の作業ツリーではない）として、一時ファイルに `"$MAIN_CO/scripts/agent-gh" dev api -H "Accept: application/vnd.github.raw" "repos/hatai/Pelway/contents/agent-team.toml?ref=main"` の出力を置く（`scripts/agent-gh` も本体の版を使う。相対パスだと実装のブランチの版が走り、取得結果自体を改ざんできる）。`"$MAIN_CO/scripts/agent-team-config" effective <login> <一時の toml> "$MAIN_CO/agent-team.local.toml"` を走らせる（local のパスは、無い場合もこの形で必ず渡す。省くと `<一時の toml>` と同じディレクトリの `agent-team.local.toml` が既定で読まれ、その場所は実装担当が書き込めるため自己選択に戻る。無ければ共有の値に戻るだけ。local が無ければ共有の値。上書きできる項目は `docs/superpowers/specs/agent-team.md` の「開発者ごとの上書き」）。読めなければ委託を止める。レビューの隔離を担う値（`instance.review`）と `effort.option` は上書きできないため、重ねた結果ではなく先に取得した同じ main の版から読む（承認の必須条件は toml には無いため、command-team の「マージ」の決まりを使う）。マージの判定に使う「レビューに要した担当の集合」は、指揮役がこの同じ読み方で自分の側から計算し直す（実装担当の読んだ集合は委託の記録にだけ使い、判定には使わない）。読んだ `[agents.<担当>].instance.review` が main の最新の版の `docs/dev-environment.md`（読めなければ委託を止める）の「レビュー担当の Codex」「レビュー担当の Claude」「レビュー担当の Devin CLI」の節が名指すインスタンスと一致しなければ、委託を止める。重ねた結果で共有の規則の必須の役に当たる担当が使えないとき（`effective` の JSON の `missing` に codex が入る。判定は `missing` か `developers.<login>.use` の値で行い、標準エラーの警告では確かめない — 警告には local のキー名がそのまま入るため、細工したキー名が不足の印を装いうる）は、レビューを委託せず PR は Draft のままにし、「止まる条件」の表の行どおり止まる（codex が使えないあいだは現在の head への codex の有効な Approve が取れず、マージの条件を満たせない — skill `command-team` の「マージ」。優先順位の表でほかの担当が選ばれていても回さず、その担当の結果で Draft を解除させない。割り当て直しと codex の復帰待ちのどちらにするかは人が決める。`priority.review` を local で変えてもこの関門は下げられない）。`effective` の実行自体が失敗する（toml を取得できない・検証を通らない・出力を読めない）ときは不足なしとみなさず、確かめられないまま委託・Draft の解除に進まない（読めなければ委託を止める決まりと同じ扱い）。
 
-`delegate_task` の呼び出しは、次のブロックを丸ごと写し、`<...>` を上の表と割り当ての行で埋める。`role`・`runtimeMode`・`isolation` は担当によらず同じ値で、省かない（省くと子が sandbox の外の権限で動き、レビュー担当は `error: wrong runtime` で止まる）。devin の `options` は `{}` にする。委託が拒否されても `auto`・`full-access` に変えない。`auto-accept-edits` で委託できないときは、委託せずに止まる（「止まる条件」の行。状態の行は `stopped`）。
+`delegate_task` の呼び出しは、次のブロックを丸ごと写し、`<...>` を上の表と割り当ての行で埋める。`role`・`runtimeMode`・`isolation` は担当によらず同じ値で、省かない（省くと子が sandbox の外の権限で動き、レビュー担当は `error: wrong runtime` で止まる）。devin の `options` は `{}` にする。`task` の値は最初の 2 行だけを示し、下の段落の `Guard:` の行を足してから使う。委託が拒否されても `auto`・`full-access` に変えない。`auto-accept-edits` で委託できないときは、委託せずに止まる（「止まる条件」の行。状態の行は `stopped`）。
 
 ```json
 {
