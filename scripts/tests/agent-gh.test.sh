@@ -95,11 +95,23 @@ if [[ -n "${FAKE_GH_HINT:-}" ]]; then
   exit "${FAKE_GH_EXIT:-0}"
 fi
 { printf 'GH_TOKEN=%s\n' "${GH_TOKEN:-}"; printf 'GH_CONFIG_DIR=%s\n' "${GH_CONFIG_DIR:-}"; printf 'GH_NO_UPDATE_NOTIFIER=%s\n' "${GH_NO_UPDATE_NOTIFIER:-}"; printf 'GH_TELEMETRY=%s\n' "${GH_TELEMETRY:-}"; printf 'DO_NOT_TRACK=%s\n' "${DO_NOT_TRACK:-}"; printf 'ARGS=%s\n' "$*"; } >"$CALL_LOG"
-# pr-size の例外の照会（#642）: 呼び出しを $CALL_LOG.gate に追記し、FAKE_GH_PR_LIST・FAKE_GH_ISSUE_VIEW を返す。
-# FAKE_GH_FAIL_PR・FAKE_GH_FAIL_ISSUE があれば、その照会だけを失敗させる
+# pr-size の例外の照会（#642/#702）: 呼び出しを $CALL_LOG.gate に追記し、FAKE_GH_PR_LIST・FAKE_GH_GRAPHQL を返す。
+# FAKE_GH_FAIL_PR・FAKE_GH_FAIL_GRAPHQL があれば、その照会だけを失敗させる
 case "${1:-} ${2:-}" in
-  "pr list") printf 'ARGS=%s\n' "$*" >>"$CALL_LOG.gate"; [[ -z "${FAKE_GH_FAIL_PR:-}" ]] || exit 1; printf '%s\n' "${FAKE_GH_PR_LIST:-[]}" ;;
-  "issue view") printf 'ARGS=%s\n' "$*" >>"$CALL_LOG.gate"; [[ -z "${FAKE_GH_FAIL_ISSUE:-}" ]] || exit 1; printf '%s\n' "${FAKE_GH_ISSUE_VIEW:-"{\"comments\":[]}"}" ;;
+  "pr list")
+    printf 'ARGS=%s\n' "$*" >>"$CALL_LOG.gate"
+    [[ -z "${FAKE_GH_FAIL_PR:-}" ]] || exit 1
+    printf '%s\n' "${FAKE_GH_PR_LIST:-[]}"
+    exit 0 ;;
+  "api graphql")
+    printf 'ARGS=%s\n' "$*" >>"$CALL_LOG.gate"
+    [[ -z "${FAKE_GH_FAIL_GRAPHQL:-}" ]] || exit 1
+    if [[ -n "${FAKE_GH_GRAPHQL:-}" ]]; then
+      printf '%s\n' "$FAKE_GH_GRAPHQL"
+    else
+      printf '%s\n' '{"data":{"repository":{"pullRequest":{"headRef":{"target":{"tree":{"oid":"0000000000000000000000000000000000000000"}}},"comments":{"nodes":[],"pageInfo":{"hasNextPage":false,"endCursor":null}}}}}}'
+    fi
+    exit 0 ;;
 esac
 EOF
 
@@ -1211,7 +1223,7 @@ push origin
 push -u origin agent/642-x
 push origin HEAD
 EOF
-for want in 'base: origin/main' 'pr-size-exception' 'hatai' '<!-- pr-size-exception -->'; do
+for want in 'base: origin/main' 'pr-size-exception' 'hatai' 'tree=<送る head の tree SHA>'; do
   [[ "$ERR" == *"$want"* ]] || failures+=("gate_over: stderr lacks '$want': $ERR")
 done
 PELWAY_AGENT_SKIP_RESIGN=1 gate_run gate_skip_resign push origin HEAD
@@ -1229,52 +1241,63 @@ gate_run gate_replace push origin HEAD
 gate_blocked gate_replace refs/heads/agent/642-x
 gate_git replace -d "$(gate_git rev-parse agent/642-x)" >/dev/null
 
-# 2. 例外があれば通す: 接続先のリポジトリの開いた PR の pr-size-exception ラベル + PR が閉じる Issue の hatai の目印コメント。
-#    Issue はリポジトリ付きの参照（url）で取り、別リポジトリの Issue もその参照で取る
-PR_LABELED='[{"number":42,"labels":[{"name":"pr-size-exception"}],"headRefName":"agent/642-x","headRepository":{"nameWithOwner":"hatai/Pelway"},"closingIssuesReferences":[{"number":640,"url":"https://github.com/hatai/Pelway/issues/640"}]}]'
-PR_UNLABELED='[{"number":42,"labels":[],"headRefName":"agent/642-x","headRepository":{"nameWithOwner":"hatai/Pelway"},"closingIssuesReferences":[{"number":640,"url":"https://github.com/hatai/Pelway/issues/640"}]}]'
-PR_FORK='[{"number":42,"labels":[{"name":"pr-size-exception"}],"headRefName":"agent/642-x","headRepository":{"nameWithOwner":"someone/Pelway"},"closingIssuesReferences":[{"number":640,"url":"https://github.com/hatai/Pelway/issues/640"}]}]'
-PR_CROSS_ISSUE='[{"number":42,"labels":[{"name":"pr-size-exception"}],"headRefName":"agent/642-x","headRepository":{"nameWithOwner":"hatai/Pelway"},"closingIssuesReferences":[{"number":640,"url":"https://github.com/other/repo/issues/640"}]}]'
-ISSUE_MARKER='{"comments":[{"author":{"login":"hatai"},"body":"<!-- pr-size-exception -->\nこの PR の超過を認める"}]}'
-for c in "$PR_LABELED|hatai/Pelway" "$PR_CROSS_ISSUE|other/repo"; do
-  FAKE_GH_PR_LIST="${c%|*}" FAKE_GH_ISSUE_VIEW="$ISSUE_MARKER" PELWAY_AGENT_SKIP_RESIGN=1 gate_run gate_exception push origin HEAD
+# 2. 例外があれば通す: 接続先のリポジトリの開いた PR に、hatai の未編集で、送る head の tree を指す承認コメントがある。
+#    ラベルは承認条件ではないが、付いていても結果を変えないことを確かめる
+GATE_TREE="$(gate_git rev-parse 'agent/642-x^{tree}')"
+GATE_OTHER_TREE=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+PR_LABELED='[{"number":42,"labels":[{"name":"pr-size-exception"}],"headRefName":"agent/642-x","headRepository":{"nameWithOwner":"hatai/Pelway"}}]'
+PR_UNLABELED='[{"number":42,"labels":[],"headRefName":"agent/642-x","headRepository":{"nameWithOwner":"hatai/Pelway"}}]'
+PR_FORK='[{"number":42,"labels":[{"name":"pr-size-exception"}],"headRefName":"agent/642-x","headRepository":{"nameWithOwner":"someone/Pelway"}}]'
+gate_graphql() { # gate_graphql <tree> <author> <edited:true|false>
+  jq -cn --arg tree "$1" --arg author "$2" --argjson edited "$3" \
+    '{data:{repository:{pullRequest:{headRef:{target:{tree:{oid:$tree}}},comments:{nodes:[{author:{login:$author},lastEditedAt:(if $edited then "2026-11-29T00:00:00Z" else null end),body:("<!-- pr-size-exception tree=" + $tree + " -->\nこの tree の超過を認める")}],pageInfo:{hasNextPage:false,endCursor:null}}}}}}'
+}
+GQL_VALID="$(gate_graphql "$GATE_TREE" hatai false)"
+GQL_WRONG_TREE="$(gate_graphql "$GATE_OTHER_TREE" hatai false)"
+GQL_EDITED="$(gate_graphql "$GATE_TREE" hatai true)"
+GQL_NOT_HATAI="$(gate_graphql "$GATE_TREE" someone false)"
+GQL_NONE="$(jq -cn '{data:{repository:{pullRequest:{headRef:{target:{tree:{oid:"0000000000000000000000000000000000000000"}}},comments:{nodes:[],pageInfo:{hasNextPage:false,endCursor:null}}}}}}')"
+for c in "$PR_LABELED" "$PR_UNLABELED"; do
+  FAKE_GH_PR_LIST="$c" FAKE_GH_GRAPHQL="$GQL_VALID" PELWAY_AGENT_SKIP_RESIGN=1 gate_run gate_exception push origin HEAD
   [[ "$RC" == 0 && "$(gate_ref refs/heads/agent/642-x)" == "$(gate_git rev-parse agent/642-x)" ]] ||
-    failures+=("gate_exception (${c#*|}): not pushed: rc=$RC $ERR")
+    failures+=("gate_exception: not pushed: rc=$RC $ERR")
   grep -qF "ARGS=pr list --repo hatai/Pelway --head agent/642-x" "$ROOT/gate_exception.log.gate" ||
-    failures+=("gate_exception (${c#*|}): PR not queried in the destination repo")
-  grep -qF "ARGS=issue view https://github.com/${c#*|}/issues/640" "$ROOT/gate_exception.log.gate" ||
-    failures+=("gate_exception (${c#*|}): issue not fetched by its repo-qualified url")
+    failures+=("gate_exception: PR not queried in the destination repo")
+  grep -qF 'ARGS=api graphql' "$ROOT/gate_exception.log.gate" ||
+    failures+=("gate_exception: PR comments were not queried")
   gate_clear refs/heads/agent/642-x
 done
 
-# 3. 例外の条件が欠けると止める: ラベルだけ・コメントだけ・作成者が hatai でない・目印が行頭でない・head がフォークの同名ブランチ・
-#    開いた PR が無い（Issue は照会しない）・PR の照会の失敗・PR の照会は通り Issue のコメントの照会だけが失敗
+# 3. 例外の条件が欠けると止める: 違う tree・編集済み・作成者が hatai でない・旧形式（Issue の目印）だけ・
+#    head がフォークの同名ブランチ・開いた PR が無い（GraphQL は照会しない）・PR/GraphQL の照会の失敗
 gate_exception_blocked() {
-  FAKE_GH_PR_LIST="$2" FAKE_GH_ISSUE_VIEW="$3" FAKE_GH_FAIL_PR="${4:-}" FAKE_GH_FAIL_ISSUE="${5:-}" gate_run "$1" push origin HEAD
+  FAKE_GH_PR_LIST="$2" FAKE_GH_GRAPHQL="$3" FAKE_GH_FAIL_PR="${4:-}" FAKE_GH_FAIL_GRAPHQL="${5:-}" gate_run "$1" push origin HEAD
   gate_blocked "$1" refs/heads/agent/642-x
 }
-gate_exception_blocked gate_label_only "$PR_LABELED" '{"comments":[{"author":{"login":"hatai"},"body":"この PR の超過を認める"}]}'
-gate_exception_blocked gate_comment_only "$PR_UNLABELED" "$ISSUE_MARKER"
-gate_exception_blocked gate_not_hatai "$PR_LABELED" '{"comments":[{"author":{"login":"someone"},"body":"<!-- pr-size-exception -->\n認める"}]}'
-gate_exception_blocked gate_marker_not_at_start "$PR_LABELED" '{"comments":[{"author":{"login":"hatai"},"body":"x <!-- pr-size-exception -->"}]}'
-gate_exception_blocked gate_fork_pr "$PR_FORK" "$ISSUE_MARKER"
-gate_exception_blocked gate_no_pr '[]' "$ISSUE_MARKER"
-! grep -qF 'issue view' "$ROOT/gate_no_pr.log.gate" || failures+=("gate_no_pr: issue view was called")
-gate_exception_blocked gate_pr_query_fail "$PR_LABELED" "$ISSUE_MARKER" 1
+gate_exception_blocked gate_wrong_tree "$PR_LABELED" "$GQL_WRONG_TREE"
+gate_exception_blocked gate_edited "$PR_LABELED" "$GQL_EDITED"
+gate_exception_blocked gate_not_hatai "$PR_LABELED" "$GQL_NOT_HATAI"
+FAKE_GH_PR_LIST="$PR_LABELED" FAKE_GH_GRAPHQL="$GQL_NONE" FAKE_GH_ISSUE_VIEW='{"comments":[{"author":{"login":"hatai"},"body":"<!-- pr-size-exception -->\n旧形式"}]}' gate_run gate_old_issue_marker_rejected push origin HEAD
+gate_blocked gate_old_issue_marker_rejected refs/heads/agent/642-x
+! grep -qF 'issue view' "$ROOT/gate_old_issue_marker_rejected.log.gate" || failures+=("gate_old_issue_marker_rejected: issue view was called")
+gate_exception_blocked gate_fork_pr "$PR_FORK" "$GQL_VALID"
+gate_exception_blocked gate_no_pr '[]' "$GQL_VALID"
+! grep -qF 'api graphql' "$ROOT/gate_no_pr.log.gate" || failures+=("gate_no_pr: api graphql was called")
+gate_exception_blocked gate_pr_query_fail "$PR_LABELED" "$GQL_VALID" 1
 [[ "$ERR" == *'問い合わせに失敗'* ]] || failures+=("gate_pr_query_fail: stderr lacks the query failure: $ERR")
-gate_exception_blocked gate_issue_query_fail "$PR_LABELED" "$ISSUE_MARKER" "" 1
-[[ "$ERR" == *'問い合わせに失敗'* ]] || failures+=("gate_issue_query_fail: stderr lacks the query failure: $ERR")
-grep -qF 'ARGS=issue view' "$ROOT/gate_issue_query_fail.log.gate" || failures+=("gate_issue_query_fail: issue was not queried")
+gate_exception_blocked gate_graphql_query_fail "$PR_LABELED" "$GQL_VALID" "" 1
+[[ "$ERR" == *'問い合わせに失敗'* ]] || failures+=("gate_graphql_query_fail: stderr lacks the query failure: $ERR")
+grep -qF 'ARGS=api graphql' "$ROOT/gate_graphql_query_fail.log.gate" || failures+=("gate_graphql_query_fail: comments were not queried")
 
 # 4. 例外は Git が実際に接続する先のリポジトリで確かめる。位置引数のリモート（origin）は --repo（fork）より優先され、
 #    origin = hatai/Pelway の承認で通る。branch.<名>.pushRemote が向ける fork・複数の pushurl の someone/Pelway・
 #    insteadOf で github.com 以外に書き換わった接続先では、hatai/Pelway の承認を使わずに止める
-FAKE_GH_PR_LIST="$PR_LABELED" FAKE_GH_ISSUE_VIEW="$ISSUE_MARKER" PELWAY_AGENT_SKIP_RESIGN=1 gate_run gate_repo_opt push --repo=fork origin HEAD
+FAKE_GH_PR_LIST="$PR_LABELED" FAKE_GH_GRAPHQL="$GQL_VALID" PELWAY_AGENT_SKIP_RESIGN=1 gate_run gate_repo_opt push --repo=fork origin HEAD
 [[ "$RC" == 0 && -n "$(gate_ref refs/heads/agent/642-x)" && -z "$(gate_ref refs/heads/agent/642-x someone-Pelway)" ]] ||
   failures+=("gate_repo_opt: not pushed to origin: rc=$RC $ERR")
 gate_clear refs/heads/agent/642-x
 gate_git config branch.agent/642-x.pushRemote fork
-FAKE_GH_PR_LIST="$PR_LABELED" FAKE_GH_ISSUE_VIEW="$ISSUE_MARKER" gate_run gate_push_remote push
+FAKE_GH_PR_LIST="$PR_LABELED" FAKE_GH_GRAPHQL="$GQL_VALID" gate_run gate_push_remote push
 gate_blocked gate_push_remote refs/heads/agent/642-x someone-Pelway
 grep -qF 'ARGS=pr list --repo someone/Pelway ' "$ROOT/gate_push_remote.log.gate" || failures+=("gate_push_remote: PR not queried in fork")
 gate_git config --unset branch.agent/642-x.pushRemote
@@ -1282,12 +1305,12 @@ gate_git remote add both https://github.com/hatai/Pelway.git
 gate_git config remote.both.vcs gatetest
 gate_git config --add remote.both.pushurl https://github.com/hatai/Pelway.git
 gate_git config --add remote.both.pushurl https://github.com/someone/Pelway.git
-FAKE_GH_PR_LIST="$PR_LABELED" FAKE_GH_ISSUE_VIEW="$ISSUE_MARKER" PELWAY_AGENT_SKIP_RESIGN=1 gate_run gate_multi_url push both HEAD
+FAKE_GH_PR_LIST="$PR_LABELED" FAKE_GH_GRAPHQL="$GQL_VALID" PELWAY_AGENT_SKIP_RESIGN=1 gate_run gate_multi_url push both HEAD
 gate_blocked gate_multi_url refs/heads/agent/642-x someone-Pelway
 [[ -n "$(gate_ref refs/heads/agent/642-x)" ]] || failures+=("gate_multi_url: not pushed to the approved hatai/Pelway: $ERR")
 gate_clear refs/heads/agent/642-x
 gate_git config "url.$GATE_DIR/hatai-Pelway.git.insteadOf" https://github.com/hatai/Pelway.git
-FAKE_GH_PR_LIST="$PR_LABELED" FAKE_GH_ISSUE_VIEW="$ISSUE_MARKER" gate_run gate_instead_of push origin HEAD
+FAKE_GH_PR_LIST="$PR_LABELED" FAKE_GH_GRAPHQL="$GQL_VALID" gate_run gate_instead_of push origin HEAD
 gate_blocked gate_instead_of refs/heads/agent/642-x
 [[ "$ERR" == *'GitHub のリポジトリではない'* && ! -e "$ROOT/gate_instead_of.log.gate" ]] ||
   failures+=("gate_instead_of: exception was looked up for a non-GitHub destination: $ERR")
