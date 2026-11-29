@@ -107,3 +107,15 @@
   確かめ方: 前提が `pelway-dev` のトークンでの観測に限定し、公開仕様の確認ではないと書くことを確認する。
 - 失敗の筋: コメント URL を確かめる前に PR 本文へ画像の添付済みと書くと、画像の証拠が無い PR が通ったように見える。
   確かめ方: `docs/agents/pr-image-attachments.md` の手順 4〜5 を読み、URL を確かめるまで添付済みと書かないことを確かめる。
+
+## 実装者メモ（round 3）
+
+対象 head: f500f7a2b6f649884e83bf3c01d6acd307fd7d3a
+
+1. 詰まった箇所: 手順 6: `TMPDIR=/dev/shm/p812-r3 mise run verify` は `deny-check` の `RUSTSEC-2026-0620`（`curve25519-dalek 5.0.0`）で exit=1 になった。変更を stash した同じツリーで `mise run deny-check` をやり直しても同じ advisory で exit=1 だったため、この PR の変更と無関係の環境起因と判断した。`scripts/agent-gh dev git push` には `PELWAY_AGENT_SKIP_VERIFY_GATE=1` を付けた。`hk-check`・`shellcheck`・`script-test` は個別に exit=0（`script-test: 69 tests ok`）。最初の `script-test` は sandbox ごとに `/dev/shm` が分かれるため `TMPDIR` のディレクトリが無く失敗し、同じコマンド内で作り直して再実行した。
+2. 曖昧だった文: 「実体パス（`realpath`）が実装担当の worktree の下にあることを確かめる」（claude のレビュー）。
+3. 仮定と解釈: symlink の最終要素だけでなく、実体パスが実装担当の worktree の下にあることまで確かめる意味と解釈した。hardlink やコピーで秘密が混ざる筋は、コメント文の全文一致と画像の目視で確かめる範囲とした。`<N>` は数字だけ、投稿先は `--repo hatai/Pelway` に固定し、証拠コメントは `author.login` が `hatai` のものだけにした。hatai への提示はローカルパスを公開 PR に書かないため実装スレッドの返答とした。
+4. 足りなかった情報・検証手段: hatai の添付を待つあいだの実装担当の進め方（待機もレビューの委託も `implement-issue` の止まる条件に無い）と、依存パッケージの新しい advisory で docs-only の PR の verify が止まるときの CI の扱いが無い。
+5. 改善案: `docs/agents/pr-image-attachments.md` に hatai の添付待ちの進め方を書けるよう、`implement-issue` の停止・待機の条件に人間の添付作業待ちをどう扱うかを足す。依存 advisory による環境起因の verify 失敗を Issue 化し、CI とローカルの advisory DB の更新差異をどう扱うかを決める。
+
+使ったスキル: implement-issue、write-pull-request、ja-text-communication、stop-ai-slop-jp、diagnosing-bugs
