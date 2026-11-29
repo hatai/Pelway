@@ -16,9 +16,9 @@
 
 ## 実装者メモ（round 1）
 
-対象 head: 27c72a3da515b569f6c23f164222d6e25f1889f0
+対象 head: 3b21fcaca0a328fd45d3d9b55483a7af9c6b2a87
 
-1. 詰まった箇所: `scripts/contract-typegen-check`: `target/` 配下の一時出力は `bun fmt` が ignore するため、`client/` 配下に変えた。レビューで CI の 3 ジョブが `verify-*` だけを回し `verify` 本体の depends を見ないと分かり、`verify-lint` へ移した。
+1. 詰まった箇所: `scripts/contract-typegen-check`: `target/` 配下の一時出力は `bun fmt` が ignore するため、`client/` 配下に変えた。レビューで CI の 3 ジョブが `verify-*` だけを回し `verify` 本体の depends を見ないと分かり、`verify-lint` へ移した。CI では新 advisory RUSTSEC-2026-0620 が curve25519-dalek 5.0.0 を拒否したため 5.1.0 へ更新した。
 2. 曖昧だった文: 「書き出し直して差分が無いことを確かめるタスクがあり、`mise run verify` から回る（`verify.yml` は変えない）」（Issue #751「受け入れ条件」）
 3. 仮定と解釈: 当初は受け入れ条件どおり `verify` の直接依存と解釈したが、CI で効かないため round 1 で `verify-lint` の依存に直した。`u64`/`i64` は JSON 数値として `number` に写し、2^53 を超える値はこの Issue では扱わない。ID は branding や実行時検証のない `string` 別名とした。
 4. 足りなかった情報・検証手段: ts-rs derive は `serde(transparent)`・`try_from` を警告するため、ID の TS impl は手動で置いた。ローカルの `mise run verify` は sandbox の `/tmp` が `nobody` 所有で `verify-pelway` だけが落ちる。`mise run mutants:diff` は 13/13 missed（生成 CLI の引数・guard・export 呼び出し。cargo test はこの CLI を実行せず、shell の end-to-end 検査だけがカバーするテストギャップ）。
