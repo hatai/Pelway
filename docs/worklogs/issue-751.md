@@ -15,9 +15,9 @@
 
 ## 実装者メモ（round 1）
 
-対象 head: 60b3589bc7170156fa3cceb9ea7a3f3b35ce1653
+対象 head: 3665bcb373eda7e83fe23029f32c9246f380a0fc
 
-1. 詰まった箇所: `scripts/contract-typegen-check`: `target/` 配下の一時出力は `bun fmt` が ignore するため、`client/` 配下の一時ディレクトリに変えた。
+1. 詰まった箇所: `scripts/contract-typegen-check`: `target/` 配下の一時出力は `bun fmt` が ignore するため、`client/` 配下に変えた。CI では `agent-gh-verify-gate` の toy mise.toml に新しい依存タスクの stub が無く落ちたため、stub を足した。
 2. 曖昧だった文: 「書き出し直して差分が無いことを確かめるタスクがあり、`mise run verify` から回る（`verify.yml` は変えない）」（Issue #751「受け入れ条件」）
 3. 仮定と解釈: 受け入れ条件どおり `verify` の直接依存にし、`verify-static` には足さなかった。`u64`/`i64` は JSON 数値として `number` に写し、2^53 を超える値はこの Issue では扱わない。ID は branding や実行時検証のない `string` 別名とした。
 4. 足りなかった情報・検証手段: ts-rs derive は `serde(transparent)`・`try_from` を警告するため、ID の TS impl は手動で置いた。`mise run verify` は 424 秒で完了したが、sandbox の `/tmp` が `nobody` 所有で `verify-pelway`・`agent-gh-verify-gate` の安全検査だけが落ち、残りは通った。CI の root 所有 `/tmp` で再確認する。`mise run mutants:diff` は 13/13 missed（生成 CLI の引数・guard・export 呼び出し。cargo test はこの CLI を実行せず、shell の end-to-end 検査だけがカバーするテストギャップ）。
