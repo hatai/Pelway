@@ -49,6 +49,16 @@ round 1 の最終の 6 件を引き継ぎ、次を足す。
 - 失敗の筋: privileged または NET_ADMIN の sandbox が network 設定を変え、内部 network だけへの接続という前提を崩す
   確かめ方: 同テストで privileged / CAP_NET_ADMIN の fixture を `check-sandbox` が拒否することを確かめる
 
+## 失敗の筋の見直し（round 3）
+
+変化あり（理由: Claude の round 2 レビューで、非 internal の fixture が label の不一致で落ちる構造になり、internal 属性の検査を外しても試験が落ちないと指摘されたため）。
+
+## 失敗の筋（round 3 の最終）
+
+round 2 の最終を引き継ぎ、次を足す。
+- 失敗の筋: fake runtime が label の scope を internal の値から作り、非 internal の fixture が label の不一致で落ちるため、internal 属性の検査を外しても試験が落ちない
+  確かめ方: fake runtime が scope を label・network 名から独立に保持し、label が正しく internal だけが false の fixture を Docker / Podman の両形式で `internal が False です` の文言で確かめる
+
 ## 実装者メモ（round 1）
 
 対象 head: d32b76f5163c0bd3ff1013f0437ba66250d5ebe1

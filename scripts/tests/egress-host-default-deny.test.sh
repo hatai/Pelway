@@ -125,7 +125,11 @@ if [[ "$1" == "network" && "$2" == "create" ]]; then
   for arg in "$@"; do
     [[ "$arg" == "--internal" ]] && internal=true
   done
-  printf 'internal=%s\n' "$internal" > "$state/networks/$name"
+  scope=egress-external
+  for arg in "$@"; do
+    case "$arg" in pelway.egress.scope=*) scope="${arg#pelway.egress.scope=}" ;; esac
+  done
+  printf 'internal=%s\nscope=%s\n' "$internal" "$scope" > "$state/networks/$name"
   echo "$name"
   exit 0
 fi
@@ -137,8 +141,11 @@ if [[ "$1" == "network" && "$2" == "inspect" ]]; then
     exit 1
   fi
   internal=$(sed -n 's/^internal=//p' "$state/networks/$name")
-  scope=egress-external
-  [[ "$internal" == true ]] && scope=sandbox-internal
+  scope=$(sed -n 's/^scope=//p' "$state/networks/$name")
+  if [[ -z "$scope" ]]; then
+    scope=egress-external
+    [[ "$name" == "pelway-sandbox-internal" ]] && scope=sandbox-internal
+  fi
   if [[ "${FAKE_DOCKER_STYLE:-0}" == 1 ]]; then
     printf '[{"Name":%s,"Internal":%s,"Labels":{"pelway.egress.scope":%s}}]\n' \
       "$(python3 -c 'import json,sys; print(json.dumps(sys.argv[1]))' "$name")" \
@@ -209,7 +216,7 @@ expect_rc verify_complete 0 python3 "$SCRIPT" verify --runtime-bin "$FAKE_BIN"
 mkdir -p "$FAKE_STATE/networks"
 printf 'internal=false\n' > "$FAKE_STATE/networks/pelway-sandbox-internal"
 expect_rc verify_non_internal 1 python3 "$SCRIPT" verify --runtime-bin "$FAKE_BIN"
-expect_contains verify_non_internal_err "$TMP/verify_non_internal.err" 'internal'
+expect_contains verify_non_internal_err "$TMP/verify_non_internal.err" 'internal が False です'
 
 # 片方の network だけがある状態は verify で失敗する。
 printf 'internal=true\n' > "$FAKE_STATE/networks/pelway-sandbox-internal"
@@ -266,7 +273,7 @@ fi
 
 printf 'internal=false\n' > "$DOCKER_STATE/networks/pelway-sandbox-internal"
 expect_rc verify_docker_non_internal 1 env FAKE_DOCKER_STYLE=1 FAKE_STATE="$DOCKER_STATE" python3 "$SCRIPT" verify --runtime docker --runtime-bin "$FAKE_BIN"
-expect_contains verify_docker_non_internal_err "$TMP/verify_docker_non_internal.err" 'internal'
+expect_contains verify_docker_non_internal_err "$TMP/verify_docker_non_internal.err" 'internal が False です'
 
 printf 'internal=true\n' > "$FAKE_STATE/networks/pelway-sandbox-internal"
 printf 'internal=false\n' > "$FAKE_STATE/networks/pelway-egress-external"
