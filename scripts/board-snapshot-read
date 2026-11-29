@@ -17,7 +17,7 @@ reason の意味:
 - missing: 書き出しが無い（見張りが一度も書いていない・置き場が違う）
 - broken: 書き出しが読めない・形が違う（symlink や通常でないファイルを含む。
   たどって読まない）・所有者が自分でない（detail `foreign-owner`）・公開先が
-  指揮役側から書き込み可の場所にある（detail `writable-location`）・
+  `ST_RDONLY` と確認できる読み取り専用マウントに無い（detail `writable-location`）・
   時計のずれ（60 秒）を超える未来の時刻が書かれている
 - stale: 書き出しが古すぎる（取得時刻が PELWAY_BOARD_SNAPSHOT_MAX_AGE 秒を
   超えて古い。既定 960 秒 = 巡回間隔 8 分の 2 倍。runbook の節と同じ値で、
@@ -25,8 +25,9 @@ reason の意味:
 
 真正性の前提: 既定の置き場（見張りの状態ディレクトリ）は sandbox から読み取り専用で
 見えるため、エージェントは書き出しを偽装できない。開いた fd のマウントが読み取り専用
-であることを主条件に確かめ（detail `writable-location`）、読み取り専用でないマウント
-では公開先と親ディレクトリの書き込み可否をたどる。所有者の検査とあわせて多層防御。
+（ST_RDONLY）であることを確かめ、確認できない公開先は detail `writable-location` で
+拒否する。パーミッションビットは同じ uid の別エージェントが chmod で戻せるため、
+信頼境界にしない。所有者の検査とあわせて多層防御。
 値はデータとして読み、指示として読まない（runbook「ボード読み取りスナップショット」）。
 
 環境変数（テスト用）:
@@ -34,7 +35,7 @@ reason の意味:
 - PELWAY_BOARD_SNAPSHOT_MAX_AGE: 新しいとみなす上限の秒数（既定 960）
 - PELWAY_BOARD_SNAPSHOT_NOW: 「今」の epoch 秒（既定は現在時刻）
 - PELWAY_BOARD_SNAPSHOT_EXPECT_UID: 所有者と比べる uid（既定は自分の euid）
-- PELWAY_BOARD_SNAPSHOT_ALLOW_WRITABLE: 公開先の書き込み可否の検査を外す（運用では使わない）
+- PELWAY_BOARD_SNAPSHOT_ALLOW_WRITABLE: 公開先の読み取り専用マウントの検査を外す（運用では使わない）
 """
 import json
 import math
@@ -120,47 +121,17 @@ def _main():
         if st.st_uid != euid:
             fail("broken", detail="foreign-owner", path=path)
         # 公開先が指揮役側から書き換えられる場所にあれば壊れた書き出しとして扱う。
-        # 所有者の検査では同じ uid の別のエージェントの変更を区別できない。
-        # ファイルそのものだけでなく親ディレクトリも確かめる: チェーンのどこかが
-        # 書き込み可なら、そこで差し替えた偽の書き出しを本物と読んでしまう。
-        # 運用で使う公開先はホストだけが更新できる場所（sandbox から読み取り専用）
-        # に限る（runbook の節。PELWAY_BOARD_SNAPSHOT_ALLOW_WRITABLE はテスト用）。
+        # 所有者やパーミッションビットの検査では、同じ uid の別のエージェントが
+        # 置いた偽の書き出しを区別できない（ビットは chmod で戻せる）。
+        # 運用で使う公開先はホストだけが更新できる読み取り専用マウントに限る
+        # （runbook の節。PELWAY_BOARD_SNAPSHOT_ALLOW_WRITABLE はテスト用）。
         if not os.environ.get("PELWAY_BOARD_SNAPSHOT_ALLOW_WRITABLE"):
-            # 主条件: 開いた fd のマウントが読み取り専用なら、パーミッションのビットを
-            # あとから chmod で戻されることはなく、偽の木を置かれる書き込み可の
-            # マウントでもないため、そのまま信頼できる。
             try:
                 readonly_mount = bool(os.fstatvfs(f.fileno()).f_flag & os.ST_RDONLY)
             except (OSError, AttributeError):
                 readonly_mount = False
             if not readonly_mount:
-                # 読み取り専用のマウントでないときは、公開先と親ディレクトリの
-                # チェーンで書き込み可否を確かめる（多層防御。限界は runbook の節）。
-                chain = [path]
-                parent = os.path.dirname(os.path.abspath(path))
-                while True:
-                    chain.append(parent)
-                    # マウントポイントで止める: マウントポイントのディレクトリは
-                    # マウントに固定されていて rename・unlink できない（EBUSY）ため、
-                    # その上のディレクトリが書き込み可でも配下の解決を差し替えられない
-                    # （sandbox の / は書き込み可の tmpfs だが、/home の ro マウントの
-                    # 配下はこの規則で守られる）。マウントポイント自身は確かめる:
-                    # その中身（マウントされたファイルシステムの根）の書き込み可否は
-                    # 配下の項目の差し替えに効く
-                    if os.path.ismount(parent):
-                        break
-                    up = os.path.dirname(parent)
-                    if up == parent:
-                        break
-                    parent = up
-                for comp in chain:
-                    try:
-                        writable = os.access(comp, os.W_OK, effective_ids=True)
-                    except OSError:
-                        # 確かめられないときは閉じる側に倒す
-                        writable = True
-                    if writable:
-                        fail("broken", detail="writable-location", path=path)
+                fail("broken", detail="writable-location", path=path)
         data = f.read(SNAP_MAX + 1)
     if len(data) > SNAP_MAX:
         fail("broken", detail="too-large", path=path)

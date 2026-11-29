@@ -85,7 +85,7 @@ chmod +x "$ROOT/bin/gh"
 # item-list の返却。content 型のほか status・labels・assignees を項目ごとに持つ
 cat > "$MOCK/item-list.json" <<'MOCK5'
 {"items": [
-  {"id": "PVTI_a", "content": {"type": "Issue", "number": 810, "repository": "hatai/Pelway", "title": "a"},
+  {"id": "PVTI_a", "content": {"type": "Issue", "number": 810, "repository": "hatai/Pelway", "title": "CANARY814_SECRET_TITLE", "body": "CANARY814_SECRET_BODY"},
    "status": "Todo", "labels": ["ready-for-agent"], "assignees": []},
   {"id": "PVTI_b", "content": {"type": "Issue", "number": 811, "repository": "hatai/Pelway", "title": "b"},
    "status": "Todo", "labels": ["ready-for-agent", "P0"], "assignees": ["hatai"]},
@@ -176,6 +176,8 @@ check "snapshot labels readable" test "$(jqv 'd["items"][1]["labels"]' "$SNAP")"
 check "snapshot assignees readable" test "$(jqv 'd["items"][1]["assignees"]' "$SNAP")" = "['hatai']"
 check "snapshot type readable" test "$(jqv 'd["items"][2]["type"]' "$SNAP")" = "PullRequest"
 check "snapshot has no body/title" test "$(jqv '"title" not in d["items"][0] and "body" not in d["items"][0]' "$SNAP")" = "True"
+check "snapshot does not leak canary" bash -c '! grep -q CANARY814_SECRET "$1"' _ "$SNAP"
+check "watch log does not leak canary" bash -c '! grep -q CANARY814_SECRET "$1"' _ "$ROOT/out.log"
 
 # 2. reader（scripts/board-snapshot-read）がその書き出しを正常と読める
 # （テストの置き場は書き込み可の tmp のため、書き込み可否の検査は外す）

@@ -65,7 +65,7 @@ push 後の修正: スナップショットの鮮度判定が `now - fetched < i
 実装に入る前の段階で、差分の構造（見張りが gh でボードを読み、共有のファイルに書き出し、指揮役がそれを読む）から想定できた筋を round 1〜5 のメモとレビュー指摘から整理したもの。
 
 - 失敗の筋: エージェント（指揮役と同じ uid・共有の置き場に書ける主体）が偽の書き出しを置くと、指揮役が偽のカード（着手の合図の Todo・停止の Backlog）を本物と読み、割り当てや停止を偽の情報に基づいて判断する
-  確かめ方: reader の所有者の検査（`scripts/tests/board-snapshot-read.test.sh` 試験 8「foreign-owner」）、公開先の書き込み可否の検査（同試験 12「writable-location」の否定 3 本・試験 13 の読み取り専用マウントの肯定と書き込み可の対照）、runbook「ボード読み取りスナップショット」の真正性の扱い（承認は GitHub で読み直す）
+  確かめ方: reader の所有者の検査（`scripts/tests/board-snapshot-read.test.sh` 試験 8「foreign-owner」）、公開先の書き込み可否の検査（同試験 12「writable-location」・試験 13 の読み取り専用マウントの肯定と書き込み可の対照）、runbook「ボード読み取りスナップショット」の真正性の扱い（承認は GitHub で読み直す）
 - 失敗の筋: gh の応答が `--limit` で打ち切られると、欠けた一覧を完全なものとして公開し、載っていないカードを「無い」と読んでしまう
   確かめ方: writer の打ち切り検知と totalCount による取り直し（`scripts/tests/conductor-watch-board-snapshot.test.sh` 試験 4）
 - 失敗の筋: 型や番号の読めないカードを含む応答をそのまま公開すると、欠けたデータが指揮役の判断に届く
@@ -75,12 +75,12 @@ push 後の修正: スナップショットの鮮度判定が `now - fetched < i
 - 失敗の筋: symlink や FIFO など通常でないファイルをたどって読むと、外のファイルを読む・待ち続ける
   確かめ方: reader の O_NOFOLLOW と S_ISREG（`scripts/tests/board-snapshot-read.test.sh` symlink・FIFO の系）、writer の O_EXCL|O_NOFOLLOW の一時ファイル（`scripts/tests/conductor-watch-board-snapshot.test.sh` 試験 6）
 
-## 失敗の筋（round 5 の最終）
+## 失敗の筋（round 6 の最終）
 
-round 5 の最終 head（d10c9f63）に対する筋と、その確かめ方。round 1〜5 のレビューで挙がった筋の最終的な対応を含む。
+round 6 の最終 head（9d1bdea1）に対する筋と、その確かめ方。round 1〜5 のレビューで挙がった筋の最終的な対応を含む。
 
 - 失敗の筋: 公開先が指揮役側から書き込み可の場所（`/tmp`・書き込み可の tmpfs 上のチェーンなど）にあると、エージェントが偽の書き出しを直接置ける・既存の書き出しを書き換えられる
-  確かめ方: reader は公開先の fd のマウントの `ST_RDONLY` を主条件に確かめ、読み取り専用でないマウントでは公開先と親ディレクトリのチェーンを最初のマウントポイントまでたどり、書き込み可なら `broken`（detail `writable-location`）で拒否（`scripts/board-snapshot-read` :125-163、`scripts/tests/board-snapshot-read.test.sh` 試験 12 の否定 3 本・試験 13 の bwrap による読み取り専用マウントの肯定と書き込み可の対照。実機では `~/.local/state/pelway/` の実ファイルが通り `/tmp` の同じファイルが拒否されることを確認）
+  確かめ方: reader は公開先の fd のマウントの `ST_RDONLY` を確かめ、確認できないマウントではパーミッションビットに頼らず `broken`（detail `writable-location`）で拒否（`scripts/board-snapshot-read` :121-134、`scripts/tests/board-snapshot-read.test.sh` 試験 12・試験 13 の bwrap による読み取り専用マウントの肯定と書き込み可の対照。実機では `~/.local/state/pelway/` の実ファイルが通り `/tmp` の同じファイルが拒否されることを確認）
 - 失敗の筋: 所有者の uid がずれた書き出し（置き場の取り違え・uid の写像の違い）を読むと、検査を通らないはずの入力が届く
   確かめ方: 所有者が実効 uid と違えば `broken`（detail `foreign-owner`）（`scripts/tests/board-snapshot-read.test.sh` 試験 8）
 - 失敗の筋: 鮮度の判定に前の書き出しの `fetched_at` を使うと、偽の新しい書き出しで取り直しが止まり、偽のカードが本物に戻らない
@@ -107,3 +107,12 @@ round 5 の最終 head（d10c9f63）に対する筋と、その確かめ方。ro
 5. 改善案: なし
 
 使ったスキル: implement-issue。輸入スキルはなし
+
+## 失敗の筋の見直し（round 7）
+
+- 失敗の筋: 書き込み可マウントの中でファイルと親ディレクトリのパーミッションビットを読み取り専用に見せると、同じ uid の別エージェントが偽の書き出しを `chmod` で隠して通せる
+  確かめ方: `scripts/tests/board-snapshot-read.test.sh` 試験 13 の `chmod-disguised writable mount` 3 本。`scripts/red-check HEAD --keep scripts/tests/board-snapshot-read.test.sh -- bash scripts/tests/board-snapshot-read.test.sh` で修正前は 3 本とも FAIL、修正後は `all tests passed`（修正前の終了コード 1、修正後 0）
+- 失敗の筋: red-check の一時 worktree が `/tmp` にあると、bwrap の `/tmp` tmpfs に reader 自体が隠れ、読み取り専用マウントの positive 試験が実装と無関係に失敗する
+  確かめ方: 同試験 13 で reader を読み取り専用 bind の中にコピーし、red-check でも `readonly mount`・`writable mount control` が通ること
+- 失敗の筋: `gh` の応答に含まれる題名・本文などの写さないはずの値が、スナップショットや巡回ログへ漏れる
+  確かめ方: `scripts/tests/conductor-watch-board-snapshot.test.sh` の `CANARY814_SECRET_TITLE`・`CANARY814_SECRET_BODY` が `$SNAP` と `$ROOT/out.log` に出ない 2 本

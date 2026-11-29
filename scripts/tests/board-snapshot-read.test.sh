@@ -221,10 +221,10 @@ rc=$?
 check "default path is state dir: exit 0" test "$rc" -eq 0
 check "default path is state dir: ok=true" test "$(jqv 'd["ok"]')" = "True"
 
-# 12. 公開先が指揮役側から書き換えられる場所（ファイル・親ディレクトリのいずれかが
-# 書き込み可）にある書き出しは broken（detail: writable-location）にする。
-# 所有者の検査では同じ uid の別のエージェントの変更を区別できないため、
-# 運用で使う公開先はホストだけが更新できる場所（sandbox から読み取り専用）に限る。
+# 12. 公開先が読み取り専用マウント（ST_RDONLY）と確認できない場所にある書き出しは
+# broken（detail: writable-location）にする。所有者やパーミッションビットの検査では
+# 同じ uid の別のエージェントの変更を区別できないため、運用で使う公開先は
+# ホストだけが更新できる読み取り専用マウントに限る。
 # この検査は PELWAY_BOARD_SNAPSHOT_ALLOW_WRITABLE を付けずに行う。
 write_ok_snapshot $((NOW - 60))
 ALLOW_WRITABLE='' run_read
@@ -233,23 +233,6 @@ check "writable file location: reason is broken" test "$(jqv 'd["reason"]')" = "
 check "writable file location: detail is writable-location" test "$(jqv 'd["detail"]')" = "writable-location"
 check "writable file location: items not exposed" test "$(jqv '"items" in d')" = "False"
 
-# ファイル自体を書き込み不可にしても、親ディレクトリが書き込み可なら拒否する
-# （親で置き換えられるため）
-chmod 444 "$SNAP"
-ALLOW_WRITABLE='' run_read
-check "writable parent dir: detail is writable-location" test "$(jqv 'd["detail"]')" = "writable-location"
-chmod 644 "$SNAP"
-
-# 親を書き込み不可にしても、祖父母が書き込み可なら拒否する
-# （チェーンのどこかで差し替えられるため。/tmp 配下は最終的に /tmp が
-# 書き込み可のため、許可無しでは必ず拒否される = 正しい拒否）
-mkdir -p "$ROOT/chain/pelway/conductor-watch"
-cp "$SNAP" "$ROOT/chain/pelway/conductor-watch/board-snapshot.json"
-chmod 555 "$ROOT/chain/pelway/conductor-watch"
-SNAP="$ROOT/chain/pelway/conductor-watch/board-snapshot.json" ALLOW_WRITABLE='' run_read
-check "writable grandparent: detail is writable-location" test "$(jqv 'd["detail"]')" = "writable-location"
-chmod 755 "$ROOT/chain/pelway/conductor-watch"  # trap の rm が片付けられるように戻す
-
 # 13. positive: チェーン全体が読み取り専用のマウントにある書き出しは受け付ける。
 # 否定の試験だけでは「常に拒否する退化」に気づけないため、bwrap で読み取り専用の
 # bind マウントを作って確かめる（bwrap の無い環境では飛ばす）。
@@ -257,23 +240,46 @@ chmod 755 "$ROOT/chain/pelway/conductor-watch"  # trap の rm が片付けられ
 write_ok_snapshot $((NOW - 60))
 mkdir -p "$ROOT/rochain/pelway/conductor-watch"
 cp "$SNAP" "$ROOT/rochain/pelway/conductor-watch/board-snapshot.json"
+# bwrap の /tmp は新しい tmpfs なので、repo が /tmp の一時 worktree にある
+# red-check でも reader が見えるよう、reader 自体も読み取り専用 bind の中に置く
+cp "$READER" "$ROOT/rochain/board-snapshot-read"
 if command -v bwrap >/dev/null 2>&1 && bwrap --dev-bind / / true 2>/dev/null; then
   bwrap --die-with-parent --ro-bind / / --dev /dev --proc /proc --tmpfs /tmp \
     --ro-bind "$ROOT/rochain" /tmp/rochain \
     --setenv PELWAY_BOARD_SNAPSHOT /tmp/rochain/pelway/conductor-watch/board-snapshot.json \
     --setenv PELWAY_BOARD_SNAPSHOT_NOW "$NOW" \
-    python3 "$READER" > "$ROOT/out.json" 2> "$ROOT/err.txt"
+    python3 /tmp/rochain/board-snapshot-read > "$ROOT/out.json" 2> "$ROOT/err.txt"
   rc=$?
   check "readonly mount: exit 0" test "$rc" -eq 0
   check "readonly mount: ok=true" test "$(jqv 'd["ok"]')" = "True"
   bwrap --die-with-parent --ro-bind / / --dev /dev --proc /proc --tmpfs /tmp \
+    --ro-bind "$ROOT/rochain" /tmp/rochain \
     --bind "$ROOT/rochain" /tmp/rwchain \
     --setenv PELWAY_BOARD_SNAPSHOT /tmp/rwchain/pelway/conductor-watch/board-snapshot.json \
     --setenv PELWAY_BOARD_SNAPSHOT_NOW "$NOW" \
-    python3 "$READER" > "$ROOT/out.json" 2> "$ROOT/err.txt"
+    python3 /tmp/rochain/board-snapshot-read > "$ROOT/out.json" 2> "$ROOT/err.txt"
   rc=$?
   check "writable mount control: exit nonzero" test "$rc" -ne 0
   check "writable mount control: detail is writable-location" test "$(jqv 'd["detail"]')" = "writable-location"
+
+  # 書き込み可の bind マウントの中で、ファイルと親ディレクトリのチェーンを
+  # パーミッションビットだけ読み取り専用に見せても拒否する。
+  # ビットは同じ uid の別エージェントが chmod で戻せるため、信頼境界にしない。
+  mkdir -p "$ROOT/modechain/pelway/conductor-watch"
+  cp "$ROOT/rochain/pelway/conductor-watch/board-snapshot.json" "$ROOT/modechain/pelway/conductor-watch/board-snapshot.json"
+  chmod 444 "$ROOT/modechain/pelway/conductor-watch/board-snapshot.json"
+  chmod 555 "$ROOT/modechain" "$ROOT/modechain/pelway" "$ROOT/modechain/pelway/conductor-watch"
+  bwrap --die-with-parent --ro-bind / / --dev /dev --proc /proc --tmpfs /tmp \
+    --ro-bind "$ROOT/rochain" /tmp/rochain \
+    --bind "$ROOT/modechain" /tmp/modechain \
+    --setenv PELWAY_BOARD_SNAPSHOT /tmp/modechain/pelway/conductor-watch/board-snapshot.json \
+    --setenv PELWAY_BOARD_SNAPSHOT_NOW "$NOW" \
+    python3 /tmp/rochain/board-snapshot-read > "$ROOT/out.json" 2> "$ROOT/err.txt"
+  rc=$?
+  check "chmod-disguised writable mount: exit nonzero" test "$rc" -ne 0
+  check "chmod-disguised writable mount: detail is writable-location" test "$(jqv 'd["detail"]')" = "writable-location"
+  check "chmod-disguised writable mount: items not exposed" test "$(jqv '"items" in d')" = "False"
+  chmod 755 "$ROOT/modechain" "$ROOT/modechain/pelway" "$ROOT/modechain/pelway/conductor-watch"
 else
   check "readonly mount: skip (bwrap unavailable)" true
 fi
