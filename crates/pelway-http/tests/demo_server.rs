@@ -1,0 +1,315 @@
+//! デモ用サーバー起動口（#590）の結合テスト。実際の実行バイナリを子プロセスで
+//! 起動し、既定の固定ポート・環境変数・seed・再起動・台本モードを HTTP で確かめる。
+
+use std::io::{BufRead, BufReader, Read, Write};
+use std::net::{Shutdown, SocketAddr, TcpStream};
+use std::process::{Child, Command, Stdio};
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
+
+use pelway_contract::ids::{ChannelId, WorkspaceId};
+use pelway_contract::message::{channel_messages_path, channel_path, channels_path};
+use pelway_contract::store::{DEMO_CHANNEL_ID, DEMO_WORKSPACE_ID};
+use serde_json::{Value, json};
+
+/// 既定の固定ポートを使うテスト同士が同時に起動しないようにする。
+static PROCESS_LOCK: Mutex<()> = Mutex::new(());
+
+/// 起動した子プロセス。捨てるときに必ず止める（テスト失敗で残さない）。
+struct DemoServer {
+    child: Child,
+    addr: SocketAddr,
+    ready: String,
+}
+
+impl Drop for DemoServer {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+/// 生の HTTP/1.1 要求を 1 回送り、(状態コード, 本文) を返す。
+fn http(
+    addr: SocketAddr,
+    method: &str,
+    path: &str,
+    headers: &[(&str, &str)],
+    body: &[u8],
+) -> (u16, String) {
+    let mut stream = TcpStream::connect(addr).expect("connect");
+    stream
+        .set_read_timeout(Some(Duration::from_secs(2)))
+        .expect("read timeout");
+    stream
+        .set_write_timeout(Some(Duration::from_secs(2)))
+        .expect("write timeout");
+    let mut req = format!("{method} {path} HTTP/1.1\r\nHost: demo.local\r\nConnection: close\r\n");
+    for (k, v) in headers {
+        req.push_str(&format!("{k}: {v}\r\n"));
+    }
+    req.push_str(&format!("Content-Length: {}\r\n\r\n", body.len()));
+    stream.write_all(req.as_bytes()).expect("write head");
+    stream.write_all(body).expect("write body");
+    let _ = stream.shutdown(Shutdown::Write);
+    let mut buf = String::new();
+    stream.read_to_string(&mut buf).expect("read response");
+    let status = buf
+        .split_whitespace()
+        .nth(1)
+        .and_then(|s| s.parse().ok())
+        .expect("status line");
+    let resp_body = buf.split("\r\n\r\n").nth(1).unwrap_or("").to_owned();
+    (status, resp_body)
+}
+
+fn get_json(addr: SocketAddr, path: &str, actor: &str) -> (u16, Value) {
+    let sep = if path.contains('?') { "&" } else { "?" };
+    let (status, body) = http(addr, "GET", &format!("{path}{sep}actor={actor}"), &[], b"");
+    (status, serde_json::from_str(&body).unwrap_or(Value::Null))
+}
+
+fn post_message(addr: SocketAddr, client_msg_id: &str, body: &str) -> (u16, String) {
+    http(
+        addr,
+        "POST",
+        &channel_messages_path(&ChannelId::from(DEMO_CHANNEL_ID)),
+        &[
+            ("x-pelway-member-id", "m-tanaka"),
+            ("x-pelway-member-kind", "human"),
+        ],
+        json!({"client_msg_id": client_msg_id, "body": body, "thread_root": null})
+            .to_string()
+            .as_bytes(),
+    )
+}
+
+fn messages_path() -> String {
+    channel_messages_path(&ChannelId::from(DEMO_CHANNEL_ID))
+}
+
+fn message_bodies(addr: SocketAddr) -> Vec<String> {
+    let (status, json) = get_json(addr, &messages_path(), "m-tanaka");
+    assert_eq!(status, 200, "{json}");
+    json.as_array()
+        .expect("messages is an array")
+        .iter()
+        .map(|m| m["body"].as_str().expect("body").to_owned())
+        .collect()
+}
+
+/// 実行バイナリのコマンドを作る。LLM・起動口に関わる環境はテストごとに明示し、
+/// 外側の環境には依存しない。
+fn demo_server_command() -> Command {
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_pelway-demo-server"));
+    cmd.env_remove("PELWAY_DEMO_BIND_ADDR")
+        // mise.toml の既定（ランダムポート）が環境にあっても、デモ用の固定既定値を
+        // 上書きしないことを確かめる。起動口が読むのは PELWAY_DEMO_BIND_ADDR だけ。
+        .env("PELWAY_BIND_ADDR", "127.0.0.1:0")
+        .env_remove("PELWAY_LLM_API_KEY")
+        .env_remove("PELWAY_LLM_KEY_ENV")
+        .env_remove("PELWAY_LLM_PROVIDER")
+        .env_remove("PELWAY_LLM_BASE_URL")
+        .env_remove("PELWAY_LLM_CUSTOM_BASE_URL")
+        .env_remove("PELWAY_LLM_CHAT_MODEL")
+        .env_remove("PELWAY_LLM_EMBED_MODEL")
+        .env_remove("PELWAY_LLM_RESPONSE_FORMAT")
+        .env_remove("PELWAY_LLM_TIMEOUT_SECS")
+        .env_remove("PELWAY_LLM_BASIS");
+    cmd
+}
+
+/// 実バイナリを起動し、1 行目の readiness から待ち受けアドレスを読む。
+fn spawn_server(bind_addr: Option<&str>) -> DemoServer {
+    let mut cmd = demo_server_command();
+    cmd.stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    if let Some(value) = bind_addr {
+        cmd.env("PELWAY_DEMO_BIND_ADDR", value);
+    }
+    let mut child = cmd.spawn().expect("spawn pelway-demo-server");
+    let stdout = child.stdout.take().expect("stdout pipe");
+    let mut reader = BufReader::new(stdout);
+    let mut ready = String::new();
+    let read = reader.read_line(&mut ready).expect("read readiness");
+    assert!(read > 0, "readiness line is missing: {ready:?}");
+    let addr_text = ready
+        .split_whitespace()
+        .find_map(|part| part.strip_prefix("addr="))
+        .unwrap_or_else(|| panic!("readiness has no addr: {ready:?}"));
+    let addr = addr_text.parse().expect("readiness addr parses");
+    DemoServer { child, addr, ready }
+}
+
+/// 起動が失敗するはずの設定で、2 秒以内に非零終了し、その理由が
+/// 非ループバックの拒否であることを確かめる。
+fn spawn_expect_startup_failure(bind_addr: &str) {
+    let mut cmd = demo_server_command();
+    cmd.stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .env("PELWAY_DEMO_BIND_ADDR", bind_addr);
+    let mut child = cmd.spawn().expect("spawn pelway-demo-server");
+    let mut stderr = child.stderr.take().expect("stderr pipe");
+    let deadline = Instant::now() + Duration::from_secs(2);
+    loop {
+        if let Some(status) = child.try_wait().expect("try_wait") {
+            assert!(!status.success(), "startup unexpectedly succeeded");
+            let mut err = String::new();
+            stderr.read_to_string(&mut err).expect("read stderr");
+            assert!(
+                err.contains("must be exactly 127.0.0.1"),
+                "startup failed for a reason other than loopback rejection: {err}"
+            );
+            return;
+        }
+        if Instant::now() > deadline {
+            let _ = child.kill();
+            let _ = child.wait();
+            panic!("process did not exit after invalid bind addr");
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
+/// いま空いているポートを一度だけ借りて番号を返す（カスタム値の待ち受けを
+/// 固定値で確かめるため。返した後に競合する可能性は残るが、テスト開始までの
+/// 間は短い）。
+fn unused_port() -> u16 {
+    std::net::TcpListener::bind("127.0.0.1:0")
+        .expect("bind ephemeral")
+        .local_addr()
+        .expect("local addr")
+        .port()
+}
+
+fn wait_until(mut f: impl FnMut() -> bool) -> bool {
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        if f() {
+            return true;
+        }
+        if Instant::now() > deadline {
+            return false;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
+// 受け入れ条件1・3: 既定は loopback の固定ポートで、seed 入りのチャンネルと
+// メッセージが HTTP GET に返る。
+#[test]
+fn default_addr_is_fixed_loopback_and_seed_is_served() {
+    let _guard = PROCESS_LOCK.lock().expect("process lock");
+    let server = spawn_server(None);
+    assert_eq!(server.addr, "127.0.0.1:8787".parse().unwrap());
+    assert!(
+        server.ready.contains("pid="),
+        "readiness has pid: {}",
+        server.ready
+    );
+
+    let path = channels_path(&WorkspaceId::from(DEMO_WORKSPACE_ID));
+    let (status, channels) = get_json(server.addr, &path, "m-tanaka");
+    assert_eq!(status, 200, "{channels}");
+    let channels = channels.as_array().expect("channels is an array");
+    assert_eq!(channels.len(), 1, "{channels:?}");
+    assert_eq!(channels[0]["channel_id"], DEMO_CHANNEL_ID);
+    assert_eq!(channels[0]["name"], "案件B");
+
+    let info_path = channel_path(&ChannelId::from(DEMO_CHANNEL_ID));
+    let (status, info) = get_json(server.addr, &info_path, "m-tanaka");
+    assert_eq!(status, 200, "{info}");
+    assert_eq!(info["channel_id"], DEMO_CHANNEL_ID);
+    assert_eq!(info["name"], "案件B");
+    assert!(
+        info["members"]
+            .as_array()
+            .expect("members is an array")
+            .iter()
+            .any(|m| m["display_name"] == "ハル" && m["member_kind"] == "bot"),
+        "seeded bot member is served: {info}"
+    );
+
+    let bodies = message_bodies(server.addr);
+    assert_eq!(
+        bodies,
+        vec![
+            "案件B、顧客から納期延長の相談が来ています",
+            "対応方針を次のミーティングで決めましょう",
+            "了解です。資料を確認しておきます",
+        ]
+    );
+}
+
+// 受け入れ条件2: PELWAY_DEMO_BIND_ADDR で待ち受けを変えられ、loopback 以外は拒否する。
+#[test]
+fn env_bind_addr_is_used_and_non_loopback_is_rejected() {
+    let _guard = PROCESS_LOCK.lock().expect("process lock");
+    let port = unused_port();
+    let bind = format!("127.0.0.1:{port}");
+    let server = spawn_server(Some(&bind));
+    assert_eq!(
+        server.addr,
+        bind.parse().unwrap(),
+        "env override is used exactly"
+    );
+    drop(server);
+
+    spawn_expect_startup_failure("192.0.2.1:8787");
+}
+
+// 受け入れ条件4: 投稿してからプロセスを止め、再起動すると seed の初期状態へ戻る。
+#[test]
+fn restart_restores_initial_state() {
+    let _guard = PROCESS_LOCK.lock().expect("process lock");
+    let initial = {
+        let server = spawn_server(Some("127.0.0.1:0"));
+        let before = message_bodies(server.addr);
+        let (status, resp) = post_message(server.addr, "cm-restart-check", "再起動で消える投稿");
+        assert_eq!(status, 200, "{resp}");
+        let after = message_bodies(server.addr);
+        assert!(
+            after.contains(&"再起動で消える投稿".to_owned()),
+            "{after:?}"
+        );
+        before
+    };
+
+    let server = spawn_server(Some("127.0.0.1:0"));
+    let restarted = message_bodies(server.addr);
+    assert_eq!(restarted, initial, "restart returns to seeded GET state");
+    assert!(!restarted.contains(&"再起動で消える投稿".to_owned()));
+}
+
+// 受け入れ条件5: LLM API キーが無くても起動し、メンションには台本の応答が載る。
+#[test]
+fn missing_llm_key_starts_script_mode_and_mention_returns_script() {
+    let _guard = PROCESS_LOCK.lock().expect("process lock");
+    let server = spawn_server(Some("127.0.0.1:0"));
+    assert!(
+        server.ready.contains("llm=script"),
+        "readiness says script mode: {}",
+        server.ready
+    );
+
+    let (status, resp) = post_message(
+        server.addr,
+        "cm-mention-script",
+        "@ハル 納期延長の案を2つ作って",
+    );
+    assert_eq!(status, 200, "{resp}");
+    assert!(
+        wait_until(|| {
+            let bodies = message_bodies(server.addr);
+            bodies.iter().any(|b| b.contains("依頼を受け付けました"))
+                && bodies.iter().any(|b| {
+                    b.contains("案A: 納期を2週間延ばす案")
+                        && b.contains("案B: 範囲を絞って納期を守る案")
+                })
+        }),
+        "scripted A/B response appears: {:?}",
+        message_bodies(server.addr)
+    );
+}

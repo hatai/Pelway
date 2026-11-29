@@ -75,7 +75,7 @@ fn addr_of(server: &pelway_http::Server) -> SocketAddr {
 // ServeError の Display は両バリアントを文字列化できる。
 #[test]
 fn serve_error_display_formats_both_variants() {
-    let bad: SocketAddr = "0.0.0.0:0".parse().unwrap();
+    let bad: SocketAddr = "192.0.2.1:0".parse().unwrap();
     let err = serve(bad, ledger()).err().expect("非ループバックは Err");
     let text = err.to_string();
     assert!(text.contains("must be exactly 127.0.0.1"), "{text}");
@@ -110,7 +110,7 @@ fn serve_with_store_binds_loopback_and_refuses_others() {
     assert_eq!(addr_of(&server).ip().to_string(), "127.0.0.1");
 
     assert!(matches!(
-        serve_with_store("0.0.0.0:0".parse().unwrap(), ledger(), store()),
+        serve_with_store("192.0.2.1:0".parse().unwrap(), ledger(), store()),
         Err(ServeError::NotLoopback(_))
     ));
 }
@@ -143,7 +143,7 @@ fn serve_with_store_and_logger_urandom_binds_loopback() {
 
     assert!(matches!(
         serve_with_store_and_logger_urandom(
-            "0.0.0.0:0".parse().unwrap(),
+            "192.0.2.1:0".parse().unwrap(),
             ledger(),
             store(),
             Arc::new(MemorySink::new()),
