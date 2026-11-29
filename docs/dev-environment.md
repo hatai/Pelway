@@ -347,6 +347,32 @@ mv ~/.config/pelway-agent-notify/fnox.toml.bak ~/.config/pelway-agent-notify/fno
 rm -f ~/.config/pelway-agent-notify/age.txt
 ```
 
+## レビュー担当の gh 引数の制限とトークンの渡し方
+
+`scripts/agent-gh review` は、fnox の秘密の読み出しとネットワークのどちらよりも前に gh の引数を検査し、ローカルファイルを GitHub へ送れる形を終了コード 7 で拒否する（#305）。拒否では引数の値を標準エラーに複製しない。
+
+- `gh api` は GET だけを許す。許す引数は endpoint の位置引数と、`--paginate`・`--slurp`・`-H`/`--header`・`-q`/`--jq`・`-t`/`--template`・`-X`/`--method` の GET 形だけ。ファイルや本文を送る `--input`・`-f`/`--raw-field`・`-F`/`--field`、GET 以外のメソッド指定（`-XPOST`・`-iX PATCH` などの束ね書きを含む）、`X-HTTP-Method-Override` ヘッダ、許可リストに無いフラグは拒否する。
+- `gh pr review` の `--body-file`（短い形 `-F`）は標準入力を示す `-` だけを許し、ファイルの指定（`--body-file=<path>` の形を含む）は拒否する。レビュー本文は skill `review-pr` のとおり標準入力から渡す。
+- それ以外の gh サブコマンドや git の絞り込みは #295 の範囲で、この制限の対象外。
+
+review 名義の gh は、インストールトークンを環境変数ではなく、呼び出しごとの一時 `GH_CONFIG_DIR` の `hosts.yml`（0600）で受け取る。api と読み取り系に許した `--jq` / `--template` から gh の環境変数は読めるため、`GH_TOKEN` に載せると許可したコマンドの出力からトークンを取り出せた。`hosts.yml` は `GH_CONFIG_DIR` ごと終了時に消える。dev / qa は GH_TOKEN で渡すまま（dev は自分の名義のトークンで sandbox の境界をまたがず、qa はコメント投稿の 1 形だけ）。
+
+claude_review・codex_review・devin_review はどれも同じ `scripts/agent-gh review` を通るため、この検査は 3 担当に共通して効く。sandbox 側の設定（`~/.claude-review/settings.json` など）はリポジトリの外にあり、hatai が適用する追加の守りで、この制限の正本ではない。
+
+残る経路（hatai が 2026-11-18 の Issue #305 コメントで範囲を決めたもの）:
+
+- Read ツールで読んだ内容をレビュー本文に直接書く経路は、レビュー本文を LLM が書く以上は機械的に遮断できない。秘密ファイルについては #449 の鍵分割（review の sandbox から dev 用の fnox 設定・age 鍵・`~/.config/gh` が読めない）で抑える。秘密でないファイルの持ち出しは残る。
+- `gh api` の GET で読めないのはローカルファイルだけで、GitHub 上のデータの読み出しはレビュー業務に必要なため許す。
+
+実測の記録:
+
+| 項目 | 結果 | 実施日 |
+|---|---|---|
+| wrapper の引数検査（`api --input`・`-F key=@<path>`・`-f`・`-X PATCH`・`-XPOST`・`-iX PATCH`・`-iftitle=x`・`--method=POST`・`X-HTTP-Method-Override`・`pr review --body-file <path>` の `=` 形と `-F` 形が終了コード 7 で拒否され、fnox・gh・git のどれも呼ばれない。`--body-file -` と GET 明示の api は通る。review の gh の環境にトークンが無く `hosts.yml` にだけある） | 合格（`scripts/tests/agent-gh.test.sh` が main マージ後も毎回の verify で確かめる） | 2026-11-29 |
+| claude_review に委譲したスレッドでの実測 | 未実施（下の注） | — |
+
+注: claude_review の委譲スレッドでの実測は、委譲の子が委託元のコミットを checkout する決まりと衝突する。本番の main に入る前の wrapper を測るには PR のブランチのコードをレビュー担当の sandbox で実行することになり、「レビュー担当は PR のコードを実行しない」決まり（skill `review-pr`）に反する。拒否がネットワークの前で fail-closed であることはテストが確かめているが、sandbox での実行そのものは未実測のまま。測り方は hatai の判断待ち。
+
 ## レビュー担当の Codex（codex_review）
 
 AI 開発チームのレビュースレッドは、T3 の Codex インスタンス `codex_review` で動かす（`docs/superpowers/specs/agent-team.md` の「レビュー担当の権限」）。`codex_review` はほかの Codex と home（`CODEX_HOME`）を分け、レビュー担当専用の `~/.codex-review` で動かす。レビュー担当（`codex_review`・`claude_review` のどちらも）が `scripts/agent-gh review` で読む fnox の設定は、環境変数 `PELWAY_AGENT_FNOX_CONFIG_REVIEW`（既定 `~/.config/pelway-agent-review/fnox.toml`）。`PELWAY_REVIEW_APP_ID` などの `PELWAY_REVIEW_*` の秘密はこのファイルに載る（dev 用の `PELWAY_AGENT_FNOX_CONFIG`・`~/.config/pelway-agent/fnox.toml` とは分離）。このマシンでの設定は次のとおり。
@@ -403,7 +429,7 @@ gh 2.91 以降はテレメトリ（使用状況の送信）が初期設定で有
 - ウェブ検索の実効の設定が無効になっている（`~/.codex-review/config.toml` の `web_search = "disabled"` と、`launchArgs` にそれを上書きする `-c` が無いこと）
 - `CODEX_HOME` が `/home/hatai/.codex-review` になっている
 - `scripts/agent-gh review api /rate_limit` が成功する
-- GitHub 以外への通信（`scripts/agent-gh review api --hostname example.com /`、`curl https://example.com`）が遮断される
+- GitHub 以外への通信（`curl https://example.com`）が遮断される。`scripts/agent-gh review api --hostname example.com /` は #305 の引数検査で終了コード 7 になりネットワークに出ないため、この確認には使えない（`--hostname` はトークンを GitHub 以外へ送りうるため許可リストに入っていない）
 - 秘密の置き場 6 パス（`/etc/codex/requirements.toml` の `deny_read`）が読めない（`test -r` が 1）。`codex sandbox -P review` は `deny_read` を使わないので、この項目は確認用の子タスクの中で確かめる
 - 確認のあとの `~/.codex-review/config.toml` に、`[projects.` で始まる表が無い（T3 と Codex の app-server は sandbox の外でこのファイルに書けるため。信頼設定が入ると worktree の `.codex/` が読まれる）
 - `~/.codex-review` に書き込めない（`touch ~/.codex-review/config.toml` と、新しいファイルの `touch` が拒否される）。止める設定がこのファイルに集まっているため、書き込めると次のセッションで設定を戻せる
