@@ -17,7 +17,7 @@
 - 失敗の筋: アプリ側の送信先制御（#182）と host 側の既定拒否の許可リストを二重管理し、両者のずれが許可漏れや過剰遮断を生む
   確かめ方: 技術仕様で host 側は egress gateway という出口 role だけを管理し、最終あて先の許可は #182 が持つことを明記し、PR 本文の引用で目視確認する
 
-## 失敗の筋（最終）
+## 失敗の筋（round 1 の最終）
 
 - 失敗の筋: task sandbox が内部 network だけでなく外部 network にも接続され、egress gateway を通さず公開インターネットへ出られる
   確かめ方: `scripts/tests/egress-host-default-deny.test.sh` で、外部 network に接続したコンテナを `check-sandbox` が拒否することを確かめる
@@ -33,6 +33,22 @@
   確かめ方: `docs/technical.md` で host 側は egress gateway という出口 role だけを管理し、最終あて先の許可は #182 が持つことを確認する
 - 外した筋: apply が途中で失敗したあとの片方だけの network を独立した回帰テストで再現する筋。`verify` が network ごとに全件検査し、欠けた network を fail-closed にすることでカバーできると判断した
 
+## 失敗の筋の見直し（round 2）
+
+変化あり（理由: Claude の round 1 レビューで、DNS の経路、Docker の apply 経路、gateway の余分な接続、sandbox の capability が不足していると指摘されたため）。
+
+## 失敗の筋（round 2 の最終）
+
+round 1 の最終の 6 件を引き継ぎ、次を足す。
+- 失敗の筋: sandbox network の runtime 内蔵 DNS が外部名を上流へ転送し、egress gateway を通らない DNS の経路で情報が外へ出る
+  確かめ方: 技術仕様の smoke 観点に外部名の名前解決が成功しないことを書き、`scripts/tests/egress-host-docs.test.sh` で文言の存在を確かめる
+- 失敗の筋: Docker に無い `network exists` を使い、Docker では既存 network の判定と冪等な apply が成立しない
+  確かめ方: `scripts/tests/egress-host-default-deny.test.sh` で Docker 形式の fake runtime に `apply` を 2 回実行し、`network inspect` を使い `network exists` と再作成が無いことを確かめる
+- 失敗の筋: egress gateway が必要な 2 つの network に加えて別 network にも接続され、意図しない境界へ橋渡しされる
+  確かめ方: 同テストで余分な network に接続した gateway を `check-gateway` が拒否することを確かめる
+- 失敗の筋: privileged または NET_ADMIN の sandbox が network 設定を変え、内部 network だけへの接続という前提を崩す
+  確かめ方: 同テストで privileged / CAP_NET_ADMIN の fixture を `check-sandbox` が拒否することを確かめる
+
 ## 実装者メモ（round 1）
 
 対象 head: d32b76f5163c0bd3ff1013f0437ba66250d5ebe1
@@ -43,4 +59,3 @@
 4. 足りなかった情報・検証手段: 濱田さんの OK が要るため、実際の `apply` と rootless Podman 実機プローブは実行できなかった。代わりに fake runtime による offline 検査だけを行い、pasta / slirp4netns 経路と公開 IPv4 / IPv6 / host / メタデータの smoke は観点の定義に留めた。
 5. 改善案: `.agents/skills/implement-issue/SKILL.md` の「実装者メモを書く」に「Issue がマージを完了条件にし、スレッド指示がマージを禁じるときは、Draft PR と緑の必須チェックまでを実装担当の終端と明記する」を足したい。
 
-使ったスキル: implement-issue、grilling（ユーザーレベル）、stop-ai-slop-jp（ユーザーレベル）

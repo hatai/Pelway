@@ -153,16 +153,25 @@ if [[ "$1" == "network" && "$2" == "inspect" ]]; then
   exit 0
 fi
 
-if [[ "$1" == "inspect" ]]; then
-  case "$2" in
+if [[ "$1" == "container" && "$2" == "inspect" ]]; then
+  case "$3" in
     good-sandbox)
-      printf '[{"NetworkSettings":{"Networks":{"pelway-sandbox-internal":{}}}}]\n'
+      printf '[{"NetworkSettings":{"Networks":{"pelway-sandbox-internal":{}}},"HostConfig":{"Privileged":false,"CapAdd":null}}]\n'
       ;;
     bad-sandbox)
-      printf '[{"NetworkSettings":{"Networks":{"pelway-sandbox-internal":{},"pelway-egress-external":{}}}}]\n'
+      printf '[{"NetworkSettings":{"Networks":{"pelway-sandbox-internal":{},"pelway-egress-external":{}}},"HostConfig":{"Privileged":false,"CapAdd":null}}]\n'
+      ;;
+    privileged-sandbox)
+      printf '[{"NetworkSettings":{"Networks":{"pelway-sandbox-internal":{}}},"HostConfig":{"Privileged":true,"CapAdd":null}}]\n'
+      ;;
+    net-admin-sandbox)
+      printf '[{"NetworkSettings":{"Networks":{"pelway-sandbox-internal":{}}},"HostConfig":{"Privileged":false,"CapAdd":["CAP_NET_ADMIN"]}}]\n'
       ;;
     good-gateway)
       printf '[{"NetworkSettings":{"Networks":{"pelway-sandbox-internal":{},"pelway-egress-external":{}}},"State":{"Status":"running"}}]\n'
+      ;;
+    extra-gateway)
+      printf '[{"NetworkSettings":{"Networks":{"pelway-sandbox-internal":{},"pelway-egress-external":{},"app":{}}},"State":{"Status":"running"}}]\n'
       ;;
     stopped-gateway)
       printf '[{"NetworkSettings":{"Networks":{"pelway-sandbox-internal":{},"pelway-egress-external":{}}},"State":{"Status":"exited"}}]\n'
@@ -214,11 +223,16 @@ printf 'internal=false\n' > "$FAKE_STATE/networks/pelway-egress-external"
 expect_rc check_sandbox_good 0 python3 "$SCRIPT" check-sandbox good-sandbox --runtime-bin "$FAKE_BIN"
 expect_rc check_sandbox_bad 1 python3 "$SCRIPT" check-sandbox bad-sandbox --runtime-bin "$FAKE_BIN"
 expect_contains check_sandbox_bad_err "$TMP/check_sandbox_bad.err" 'pelway-egress-external'
+expect_rc check_sandbox_privileged 1 python3 "$SCRIPT" check-sandbox privileged-sandbox --runtime-bin "$FAKE_BIN"
+expect_rc check_sandbox_net_admin 1 python3 "$SCRIPT" check-sandbox net-admin-sandbox --runtime-bin "$FAKE_BIN"
+expect_contains check_sandbox_net_admin_err "$TMP/check_sandbox_net_admin.err" 'NET_ADMIN'
 
 # egress gateway は内部 network と外部 network のちょうど 2 つに接続していること。
 expect_rc check_gateway_good 0 python3 "$SCRIPT" check-gateway good-gateway --runtime-bin "$FAKE_BIN"
 expect_rc check_gateway_bad 1 python3 "$SCRIPT" check-gateway bad-gateway --runtime-bin "$FAKE_BIN"
 expect_contains check_gateway_bad_err "$TMP/check_gateway_bad.err" 'pelway-egress-external'
+expect_rc check_gateway_extra 1 python3 "$SCRIPT" check-gateway extra-gateway --runtime-bin "$FAKE_BIN"
+expect_contains check_gateway_extra_err "$TMP/check_gateway_extra.err" 'app'
 
 # egress gateway が止まっているときは、接続がそろっていても許可された出口としない。
 expect_rc check_gateway_stopped 1 python3 "$SCRIPT" check-gateway stopped-gateway --runtime-bin "$FAKE_BIN"
@@ -230,13 +244,33 @@ expect_rc check_gateway_malformed 1 python3 "$SCRIPT" check-gateway malformed --
 
 # Docker の network inspect は Name / Internal / Labels の形を返す。Docker には
 # `network exists` が無いため、Docker では inspect の成否で存在を確かめる。
+# apply を network が無い状態とある状態の両方で動かし、exists を使わず、
+# 既存 network を作り直さないことを確かめる。
+DOCKER_STATE="$TMP/docker-runtime-state"
+: > "$FAKE_LOG"
+expect_rc apply_docker_missing 0 env FAKE_DOCKER_STYLE=1 FAKE_STATE="$DOCKER_STATE" python3 "$SCRIPT" apply --runtime docker --runtime-bin "$FAKE_BIN"
+expect_contains apply_docker_missing_inspect "$FAKE_LOG" 'network inspect pelway-sandbox-internal'
+expect_contains apply_docker_missing_create "$FAKE_LOG" 'network create --internal'
+if grep -q '^network exists ' "$FAKE_LOG"; then
+  fail 'apply_docker_missing: docker runtime must not use network exists'
+fi
+
+: > "$FAKE_LOG"
+expect_rc apply_docker_existing 0 env FAKE_DOCKER_STYLE=1 FAKE_STATE="$DOCKER_STATE" python3 "$SCRIPT" apply --runtime docker --runtime-bin "$FAKE_BIN"
+if grep -q '^network exists ' "$FAKE_LOG"; then
+  fail 'apply_docker_existing: docker runtime must not use network exists'
+fi
+if grep -q '^network create ' "$FAKE_LOG"; then
+  fail 'apply_docker_existing: existing networks must not be recreated'
+fi
+
+printf 'internal=false\n' > "$DOCKER_STATE/networks/pelway-sandbox-internal"
+expect_rc verify_docker_non_internal 1 env FAKE_DOCKER_STYLE=1 FAKE_STATE="$DOCKER_STATE" python3 "$SCRIPT" verify --runtime docker --runtime-bin "$FAKE_BIN"
+expect_contains verify_docker_non_internal_err "$TMP/verify_docker_non_internal.err" 'internal'
+
 printf 'internal=true\n' > "$FAKE_STATE/networks/pelway-sandbox-internal"
 printf 'internal=false\n' > "$FAKE_STATE/networks/pelway-egress-external"
-: > "$FAKE_LOG"
 expect_rc verify_docker_style 0 env FAKE_DOCKER_STYLE=1 python3 "$SCRIPT" verify --runtime docker --runtime-bin "$FAKE_BIN"
-if grep -q '^network exists ' "$FAKE_LOG"; then
-  fail 'verify_docker_style: docker runtime must not use network exists'
-fi
 
 # 未対応 runtime は引数エラー。
 expect_rc bad_runtime 2 python3 "$SCRIPT" print-plan --runtime containerd

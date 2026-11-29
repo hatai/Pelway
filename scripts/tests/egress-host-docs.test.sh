@@ -41,7 +41,8 @@ check cond1_default_deny docs/technical.md \
   '方式（内部 network と egress gateway による既定拒否）' \
   '許可した egress gateway 以外は外へ出られない' \
   'task sandbox は `pelway-sandbox-internal` にだけ接続する' \
-  'egress gateway だけが `pelway-sandbox-internal` と `pelway-egress-external` の両方に接続する'
+  'task sandbox には privileged や NET_ADMIN を与えません' \
+  'egress gateway だけが `pelway-sandbox-internal` と `pelway-egress-external` の両方だけに接続する'
 
 # 条件2: ブロックリストを「公開インターネットには出られる」不変の性質としては書いていない。
 absent cond2_no_public_internet_invariant docs/technical.md \
@@ -69,7 +70,8 @@ absent cond5_no_docker_only_mvp docs/technical.md \
 check cond6_smoke docs/technical.md \
   '公開 IPv4 あて先への直接通信が遮断される' \
   '公開 IPv6 あて先への直接通信が遮断される' \
-  'egress gateway への通信は通る'
+  'egress gateway への通信は通る' \
+  'task sandbox から外部名の名前解決が成功しないこと（runtime 内蔵 DNS が上流へ転送しないこと）'
 
 # 条件7: offline / CI の検査として、既定拒否の規則を出力するスクリプトと
 # そのテスト名が書かれている。
@@ -96,6 +98,14 @@ check cond10_runtime_host_limit docs/technical.md \
   'rootless Podman では、ホストとクラウドメタデータへの直接通信が遮断される' \
   'Docker Engine では、rootful bridge network の host bridge 上のサービスへの直接到達を topology だけでは遮断できません' \
   'host / DB / runtime API への隔離は別の制御が必要'
+
+# 方式変更で残した文脈（出典、#183、多層、外部提供元の未決事項）を pin する。
+check cond11_carried_context docs/technical.md \
+  'Paddock（vakovalskii/paddock）' \
+  'BotBox（reoring/botbox）' \
+  '#183 のテスト分類の「ホストの安全装置」枠に接続' \
+  'この多層により' \
+  '提供元が外部（E2B 等）'
 
 if ((${#failures[@]})); then
   printf 'FAIL: %s\n' "${failures[@]}" >&2
