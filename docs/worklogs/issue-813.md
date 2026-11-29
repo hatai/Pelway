@@ -1,0 +1,24 @@
+# Issue #813 の作業ログ
+
+## 失敗の筋（実装前）
+
+- 失敗の筋: 例外分岐の本文を移すときに段落や箇条書きを落とし、`review-exceptions.md` が移動前の文章と一致しなくなる
+  確かめ方: 移動前の文章に対応表の書き換えだけを施した本文と `.agents/skills/implement-issue/review-exceptions.md` の冒頭 2 行を除く本文を `diff` で比較し、差分が空であることを PR 本文に貼る
+- 失敗の筋: 「末尾行」の定義を新しいファイルに移し、通常の照合で必要な定義が SKILL.md の手順 9 から消える
+  確かめ方: `.agents/skills/implement-issue/SKILL.md` の手順 9 に残った「末尾行」の段落を PR 本文に引用する
+- 失敗の筋: SKILL.md・command-team・runbook の言及が新しいファイルを指さず、読むべき条件の読者が例外分岐へ到達できない
+  確かめ方: `git grep -n -E '投稿後の .設定の不備:. の記録|結び付かない投稿の取り消し' ...` の出力を PR 本文に貼り、各行の指し先を確認する
+- 失敗の筋: wording pin が移動前の SKILL.md だけを見続け、例外分岐の欠落を検出できない
+  確かめ方: `scripts/tests/review-delegation-docs.test.sh` を更新して `bash scripts/tests/review-delegation-docs.test.sh` と `mise run script-test` を実行する
+
+## 実装者メモ（round 1）
+
+対象 head: 17021237fd71c622129cffa0ac263a287d72b3a9
+
+1. 詰まった箇所: 手順 6: sandbox の `/tmp` と `/home` の所有者が root ではなく、`verify-pelway` のテストが一時ディレクトリの親チェーンを拒否した。`TMPDIR=/dev/shm` を export して再実行した
+2. 曖昧だった文: 「対応表に書いた書き換え（場所を指す言及と、段落の先頭の名前の見出し化）だけを移動前の文章に施したものが、`review-exceptions.md` の本文（冒頭の 2 行を除く）と一致する」（Issue #813「受け入れ条件」）
+3. 仮定と解釈: 場所を指す言及はリポジトリのルートからの `.agents/skills/implement-issue/SKILL.md` にそろえ、同じファイル内は「この節」、別の節は「このファイルの…」と読み替えた。`SKILL.md` だけの短い表記は選ばなかった
+4. 足りなかった情報・検証手段: 移動元の行範囲と書き換えの網羅性は `git show HEAD:.agents/skills/implement-issue/SKILL.md` と一時ファイルへの `diff -u` で確かめ、sandbox の所有者制約は `verify-run.test.sh` の単独実行と `stat` で切り分けた
+5. 改善案: `docs/dev-environment.md` の「専用 home での確認」に「sandbox で `verify-pelway` の親チェーン検査が `/tmp`・`/home` の所有者で失敗するときは `TMPDIR=/dev/shm` を export して `mise run script-test` / `mise run verify` を実行する」を足す
+
+使ったスキル: implement-issue、write-pull-request
