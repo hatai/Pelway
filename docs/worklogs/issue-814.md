@@ -73,14 +73,14 @@ push 後の修正: スナップショットの鮮度判定が `now - fetched < i
 - 失敗の筋: 書き出しの失敗（容量・符号化・置き換え）で前回分が消える・空になると、読めない期間にボードに依存する処理が止まる
   確かめ方: 取得失敗で前回分が残ること（`scripts/tests/conductor-watch-board-snapshot.test.sh` 試験 2）、容量の上限（同試験 9）、非 UTF-8 ロケールの符号化（同試験 11）
 - 失敗の筋: symlink や FIFO など通常でないファイルをたどって読むと、外のファイルを読む・待ち続ける
-  確かめ方: reader の O_NOFOLLOW と S_ISREG（`scripts/tests/board-snapshot-read.test.sh` symlink・FIFO の系）、writer の O_EXCL|O_NOFOLLOW の一時ファイル（`scripts/tests/conductor-watch-board-snapshot.test.sh` 試験 6）
+  確かめ方: reader の O_NOFOLLOW と S_ISREG（`scripts/tests/board-snapshot-read.test.sh` symlink の系）、writer の O_EXCL|O_NOFOLLOW の一時ファイル（`scripts/tests/conductor-watch-board-snapshot.test.sh` 試験 6）
 
-## 失敗の筋（round 6 の最終）
+## 失敗の筋（round 5 の最終）
 
-round 6 の最終 head（9d1bdea1）に対する筋と、その確かめ方。round 1〜5 のレビューで挙がった筋の最終的な対応を含む。
+round 5 の最終 head（d10c9f63）に対する筋と、その確かめ方。round 1〜5 のレビューで挙がった筋の最終的な対応を含む。
 
 - 失敗の筋: 公開先が指揮役側から書き込み可の場所（`/tmp`・書き込み可の tmpfs 上のチェーンなど）にあると、エージェントが偽の書き出しを直接置ける・既存の書き出しを書き換えられる
-  確かめ方: reader は公開先の fd のマウントの `ST_RDONLY` を確かめ、確認できないマウントではパーミッションビットに頼らず `broken`（detail `writable-location`）で拒否（`scripts/board-snapshot-read` :121-134、`scripts/tests/board-snapshot-read.test.sh` 試験 12・試験 13 の bwrap による読み取り専用マウントの肯定と書き込み可の対照。実機では `~/.local/state/pelway/` の実ファイルが通り `/tmp` の同じファイルが拒否されることを確認）
+  確かめ方: reader は公開先の fd のマウントの `ST_RDONLY` を主条件に確かめ、読み取り専用でないマウントでは公開先と親ディレクトリのチェーンを最初のマウントポイントまでたどり、書き込み可なら `broken`（detail `writable-location`）で拒否（`scripts/board-snapshot-read` :125-163、`scripts/tests/board-snapshot-read.test.sh` 試験 12 の否定 3 本・試験 13 の bwrap による読み取り専用マウントの肯定と書き込み可の対照。実機では `~/.local/state/pelway/` の実ファイルが通り `/tmp` の同じファイルが拒否されることを確認）
 - 失敗の筋: 所有者の uid がずれた書き出し（置き場の取り違え・uid の写像の違い）を読むと、検査を通らないはずの入力が届く
   確かめ方: 所有者が実効 uid と違えば `broken`（detail `foreign-owner`）（`scripts/tests/board-snapshot-read.test.sh` 試験 8）
 - 失敗の筋: 鮮度の判定に前の書き出しの `fetched_at` を使うと、偽の新しい書き出しで取り直しが止まり、偽のカードが本物に戻らない
@@ -117,6 +117,17 @@ round 6 の最終 head（9d1bdea1）に対する筋と、その確かめ方。ro
 - 失敗の筋: `gh` の応答に含まれる題名・本文などの写さないはずの値が、スナップショットや巡回ログへ漏れる
   確かめ方: `scripts/tests/conductor-watch-board-snapshot.test.sh` の `CANARY814_SECRET_TITLE`・`CANARY814_SECRET_BODY` が `$SNAP` と `$ROOT/out.log` に出ない 2 本
 
+## 失敗の筋（round 7 の最終）
+
+round 7 の最終 head（34e4bd25）に対する筋と、その確かめ方。round 6 のセキュリティ指摘への対応で、真正性の境界を読み取り専用マウントに限定した版。
+
+- 失敗の筋: 書き込み可マウントの中でファイルと親ディレクトリのパーミッションビットを読み取り専用に見せると、同じ uid の別エージェントが偽の書き出しを `chmod` で隠して通せる
+  確かめ方: reader は公開先の fd のマウントの `ST_RDONLY` を確かめ、確認できないマウントではパーミッションビットに頼らず `broken`（detail `writable-location`）で拒否（`scripts/board-snapshot-read` :121-134、`scripts/tests/board-snapshot-read.test.sh` 試験 12・試験 13 の bwrap による読み取り専用マウントの肯定と書き込み可の対照・chmod 偽装の否定）
+- 失敗の筋: 指揮役側では読み取り専用でも、別のエージェントの環境から見張りの状態ディレクトリに書ける構成では、偽の書き出しが `ST_RDONLY` と所有者の検査を通る
+  確かめ方: 真正性は「どのエージェントの環境からも見張りの状態ディレクトリに書けない」運用前提に置く（runbook「ボード読み取りスナップショット」、ADR 0015 の決定と帰結）
+- 失敗の筋: `gh` の応答に含まれる題名・本文などの写さないはずの値が、スナップショットや巡回ログへ漏れる
+  確かめ方: `scripts/tests/conductor-watch-board-snapshot.test.sh` の `CANARY814_SECRET_TITLE`・`CANARY814_SECRET_BODY` が `$SNAP` と `$ROOT/out.log` に出ない 2 本
+
 ## 実装者メモ（round 7）
 
 対象 head: 34e4bd253637d804f51a719ce3acfc084f54324f
@@ -127,4 +138,29 @@ round 6 の最終 head（9d1bdea1）に対する筋と、その確かめ方。ro
 4. 足りなかった情報・検証手段: この環境では `/home` が read-only マウントで実機の置き場は `ST_RDONLY` が立つことを確認したが、本物のホスト見張りプロセスと本物のボードを使った end-to-end は Draft PR のマージ後でなければ確かめられない。`mise run verify` の 1 回目は `target/debug/deps/rmeta*` の ENOENT で落ち（issue-457 のメモと同じ一時的な失敗）、2 回目は `/tmp` の所有者が nobody（65534）で `verify-run.test.sh` が落ちた。`TMPDIR` を同じ shell の `/dev/shm` 配下に作って再実行した 3 回目は `script-test: 69 tests ok` を含め緑になった（T3 の exec ごとに `/dev/shm` の名前空間が分かれるため、mkdir と verify を同じコマンドに入れる必要があった）
 5. 改善案: `.agents/skills/implement-issue/SKILL.md` に「bwrap で `/tmp` に tmpfs を載せる試験は、red-check の一時 worktree 配下のスクリプトを bind の中にコピーしてから実行しないと、修正と無関係に失敗する」と 1 行あると、次の実装者が同じ落とし穴に入らない
 
-使ったスキル: implement-issue, write-issue, write-pull-request, domain-modeling（ADR 0015）, grill-with-docs（Q1〜Q8）。輸入スキルはなし
+使ったスキル: implement-issue, write-issue, write-pull-request。輸入スキル: grill-with-docs（hatai の直接スレッドで Q1〜Q8）, domain-modeling（ADR 0015）
+
+## 失敗の筋（round 8 の最終）
+
+round 8 の最終 head（46c4ff9e）に対する筋と、その確かめ方。round 6 レビューの must-fix を閉じた版。
+
+- 失敗の筋: 書き込み可マウントの中でファイルと親ディレクトリのパーミッションビットを読み取り専用に見せると、同じ uid の別エージェントが偽の書き出しを `chmod` で隠して通せる
+  確かめ方: reader は公開先の fd のマウントの `ST_RDONLY` を確かめ、確認できないマウントではパーミッションビットに頼らず `broken`（detail `writable-location`）で拒否（`scripts/board-snapshot-read` :121-134）。bwrap に依存しない否定として、`scripts/tests/board-snapshot-read.test.sh` 試験 12 の `mode 444 on writable mount`・`mode 555 chain on writable mount` がビットを読み取り専用に見せた配置を拒否することを確かめる。試験 13 は bwrap の使える環境で読み取り専用マウントの肯定・書き込み可の対照・chmod 偽装の否定を確かめ、bwrap が無い環境では `skip readonly mount (bwrap unavailable)` と出す
+- 失敗の筋: `gh project item-list` の応答が打ち切られ、取り直しても `totalCount` に足りないとき、欠けた一覧を完全なものとして公開し、載っていないカードを「無い」と読む
+  確かめ方: writer は件数不足なら `totalCount` を上限に取り直し、それでも足りなければ公開せず `snapshot-failed reason=truncated` を出す（`scripts/conductor-watch.sh` :1181-1187）。`scripts/tests/conductor-watch-board-snapshot.test.sh` 試験 7b の `persistently truncated snapshot not published`・`persistent truncation logged` が、前の書き出しが変わらないことと失敗理由を確かめる
+- 失敗の筋: 指揮役側では読み取り専用でも、別のエージェントの環境から見張りの状態ディレクトリに書ける構成では、偽の書き出しが `ST_RDONLY` と所有者の検査を通る
+  確かめ方: 指揮役側の `ST_RDONLY` は必要条件に留め、真正性は「どのエージェントの環境からも見張りの状態ディレクトリに書けない」運用前提に置く（runbook「ボード読み取りスナップショット」、ADR 0015 の決定と帰結）
+- 失敗の筋: `gh` の応答に含まれる題名・本文などの写さないはずの値が、スナップショットや巡回ログへ漏れる
+  確かめ方: `scripts/tests/conductor-watch-board-snapshot.test.sh` の `CANARY814_SECRET_TITLE`・`CANARY814_SECRET_BODY` が `$SNAP` と `$ROOT/out.log` に出ない 2 本
+
+## 実装者メモ（round 8）
+
+対象 head: 46c4ff9e651b069ee6edfb14e9afc954534a95ad
+
+1. 詰まった箇所: round 7 で足した chmod 偽装の試験は bwrap の使える環境でだけ走り、同時に消えていた bwrap なしの否定 2 件が CI ではどこにも残っていなかった。レビューの指摘どおり、パーミッションビットを読み取り専用に見せた配置を書き込み可マウント上で拒否する 2 件を試験 12 に戻した。これらは reader がビットを見ず `ST_RDONLY` だけを見る今の実装でも通り、bwrap が無い CI でも退化を検知できる
+2. 曖昧だった文: レビューは `## 失敗の筋（round 6 の最終）` の書き換えとして指摘したが、7e814d7e 時点の本文を `git show` で確かめると見出しは `round 5 の最終` で、round 6 は挙動を変えていなかった。履歴の事実に合わせて round 5 の節を復元し、round 7・round 8 の最終版を別節として足した
+3. 仮定と解釈: この round は production コードを変えず、テストと文書だけを直した。したがって挙動の修正に対する red-check は適用せず、追加した試験そのものがレビューで指摘された未カバー経路を通ることを確認した。`ST_RDONLY` は真正性の十分条件ではなく必要条件との指摘はコードで閉じず、運用前提として ADR と runbook に明記した（ホスト側の sandbox 設定の確認は導入手順に残る）
+4. 足りなかった情報・検証手段: レビュー側の sandbox からは GitHub Actions のログ配信 URL が読めず、CI で試験 13 が skip されるかは実行側で直接確かめられなかった。今回の変更で bwrap が無い環境では `skip readonly mount (bwrap unavailable)` と明示し、bwrap に依存しない否定は試験 12 が担うようにした。ローカルでは bwrap のある環境で両方の試験が通ることを確認した
+5. 改善案: `scripts/tests/` の `check` には first-class の skip 表現が無く、今回も skip の記録自体は `check ... true` で数えている。テスト基盤に `skip` 関数を足し、集計で pass と分けると、bwrap のような環境依存試験の有効性を CI ログから読みやすい
+
+使ったスキル: implement-issue。輸入スキルはなし

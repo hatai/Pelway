@@ -233,6 +233,25 @@ check "writable file location: reason is broken" test "$(jqv 'd["reason"]')" = "
 check "writable file location: detail is writable-location" test "$(jqv 'd["detail"]')" = "writable-location"
 check "writable file location: items not exposed" test "$(jqv '"items" in d')" = "False"
 
+# ファイルのパーミッションビットを 444 にしても、書き込み可マウントにある限り拒否する。
+# ビットは同じ uid の別エージェントが chmod で戻せるため、信頼境界にしない。
+chmod 444 "$SNAP"
+ALLOW_WRITABLE='' run_read
+check "mode 444 on writable mount: detail is writable-location" test "$(jqv 'd["detail"]')" = "writable-location"
+check "mode 444 on writable mount: items not exposed" test "$(jqv '"items" in d')" = "False"
+chmod 644 "$SNAP"
+
+# ファイルと親ディレクトリのチェーンを 555 にしても、書き込み可マウントにある限り拒否する。
+mkdir -p "$ROOT/chain/pelway/conductor-watch"
+cp "$SNAP" "$ROOT/chain/pelway/conductor-watch/board-snapshot.json"
+chmod 444 "$ROOT/chain/pelway/conductor-watch/board-snapshot.json"
+chmod 555 "$ROOT/chain" "$ROOT/chain/pelway" "$ROOT/chain/pelway/conductor-watch"
+SNAP="$ROOT/chain/pelway/conductor-watch/board-snapshot.json" ALLOW_WRITABLE='' run_read
+check "mode 555 chain on writable mount: detail is writable-location" test "$(jqv 'd["detail"]')" = "writable-location"
+check "mode 555 chain on writable mount: items not exposed" test "$(jqv '"items" in d')" = "False"
+chmod 755 "$ROOT/chain" "$ROOT/chain/pelway" "$ROOT/chain/pelway/conductor-watch"
+SNAP="$ROOT/snapshot.json"
+
 # 13. positive: チェーン全体が読み取り専用のマウントにある書き出しは受け付ける。
 # 否定の試験だけでは「常に拒否する退化」に気づけないため、bwrap で読み取り専用の
 # bind マウントを作って確かめる（bwrap の無い環境では飛ばす）。
@@ -281,7 +300,8 @@ if command -v bwrap >/dev/null 2>&1 && bwrap --dev-bind / / true 2>/dev/null; th
   check "chmod-disguised writable mount: items not exposed" test "$(jqv '"items" in d')" = "False"
   chmod 755 "$ROOT/modechain" "$ROOT/modechain/pelway" "$ROOT/modechain/pelway/conductor-watch"
 else
-  check "readonly mount: skip (bwrap unavailable)" true
+  printf "skip readonly mount (bwrap unavailable)\n"
+  check "readonly mount: skip recorded" true
 fi
 
 printf '\n'

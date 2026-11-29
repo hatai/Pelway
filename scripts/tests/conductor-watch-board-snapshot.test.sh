@@ -63,10 +63,12 @@ cat > "$ROOT/bin/gh" <<'MOCK4'
 # MOCK_READ_FAIL があるとき item-list は失敗する。
 # MOCK_TRUNCATE があるとき、--limit が 5 より小さい呼び出しには 3 件だけの
 # 打ち切られた応答（totalCount 5）を返し、5 以上なら 5 件の応答を返す。
+# MOCK_TRUNCATE_ALWAYS があるとき、取り直し後にも 3 件だけの応答を返す。
 # MOCK_BAD_ITEM があるとき、番号の無い Issue を含む応答を返す。
 echo "$*" >> "$MOCK/gh-calls.log"
 if [[ "$1 $2" == "project item-list" ]]; then
   if [[ -n "${MOCK_READ_FAIL:-}" ]]; then echo "boom" >&2; exit 1; fi
+  if [[ -n "${MOCK_TRUNCATE_ALWAYS:-}" ]]; then cat "$MOCK/item-list-truncated.json"; exit 0; fi
   if [[ -n "${MOCK_TRUNCATE:-}" ]]; then
     lim=1000; prev=""
     for a in "$@"; do [[ "$prev" == "--limit" ]] && lim="$a"; prev="$a"; done
@@ -142,7 +144,7 @@ start_watch() {
   local locenv=()
   [[ -n "${LOCALE_ASCII:-}" ]] && locenv=(LC_ALL=C PYTHONUTF8=0)
   env "${unsetvar[@]}" "${locenv[@]}" \
-  MOCK="$MOCK" SLEEP_MAX="$1" MOCK_READ_FAIL="$mock_fail" MOCK_TRUNCATE="$mock_truncate" MOCK_BAD_ITEM="$mock_bad" MOCK_NONASCII="${NONASCII:-}" UTF8HACK="${UTF8HACK:-}" \
+  MOCK="$MOCK" SLEEP_MAX="$1" MOCK_READ_FAIL="$mock_fail" MOCK_TRUNCATE="$mock_truncate" MOCK_TRUNCATE_ALWAYS="${TRUNCALWAYS:-}" MOCK_BAD_ITEM="$mock_bad" MOCK_NONASCII="${NONASCII:-}" UTF8HACK="${UTF8HACK:-}" \
   PELWAY_BOARD_QUEUE_DIR="$QUEUE" XDG_STATE_HOME="$ROOT/state" PATH="$ROOT/bin:$PATH" \
   PELWAY_PATROL_STATE="$ROOT/state/pelway/patrol-state.json" \
   "${snapvar[@]}" PELWAY_BOARD_SNAPSHOT_INTERVAL="$interval" \
@@ -222,6 +224,13 @@ TRUNC=1 FIRST_LIMIT=3 INTERVAL=0 start_watch 2
 check "truncated fetch refetches with total" test "$(jqv '[i["number"] for i in d["items"]]' "$SNAP")" = "[810, 811, 812, 813, 814]"
 n_lim=$(grep -c -- "--limit 5" "$MOCK/gh-calls.log" || true)
 check "refetch uses totalCount as limit" test "$n_lim" -ge 1
+
+# 7b. 取り直しても件数が足りない応答は公開せず、前の書き出しが残る
+before="$(cat "$SNAP")"
+: > "$ROOT/out.log"
+TRUNCALWAYS=1 FIRST_LIMIT=3 INTERVAL=0 start_watch 2
+check "persistently truncated snapshot not published" test "$(cat "$SNAP")" = "$before"
+check "persistent truncation logged" has "$ROOT/out.log" "snapshot-failed reason=truncated"
 
 # 8. 形の違うカード（番号の無い Issue）を含む応答は公開せず、前の書き出しが残る
 before="$(cat "$SNAP")"
