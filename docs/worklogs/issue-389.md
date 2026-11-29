@@ -2,10 +2,8 @@
 
 ## 失敗の筋（実装前）
 
-- 失敗の筋: task sandbox が内部 network だけでなく外部 network にも接続され、egress gateway を通さず公開インターネットへ出られる
-  確かめ方: `scripts/tests/egress-host-default-deny.test.sh` で、外部 network に接続したコンテナを `check-sandbox` が拒否することを確かめる
-- 失敗の筋: sandbox network が `internal` でなく作成され、見た目の名前だけでは外部遮断が効いていない
-  確かめ方: 同テストで、`print-plan` の規則が sandbox network の `internal: true` を要求し、既存 network が非 internal のとき `verify` が失敗することを確かめる
+- 失敗の筋: task sandbox が外部 network にも接続され、gateway を通さず公開インターネットへ出られる。確かめ方: 外部 network に接続したコンテナを `check-sandbox` が拒否する fixture
+- 失敗の筋: sandbox network が `internal` でなく作られる。確かめ方: `print-plan` の規則と、非 internal の既存 networkを `verify` が拒否する fixture
 - 失敗の筋: egress gateway が内部 network か外部 network の片方にしか接続されず、許可された出口が成立しない
   確かめ方: 同テストで、片方だけの network に接続したコンテナを `check-gateway` が拒否することを確かめる
 - 失敗の筋: runtime の inspect 出力が期待と違うときに検査を通したことにし、規則が効いていない状態を見逃す
@@ -19,18 +17,12 @@
 
 ## 失敗の筋（round 1 の最終）
 
-- 失敗の筋: task sandbox が内部 network だけでなく外部 network にも接続され、egress gateway を通さず公開インターネットへ出られる
-  確かめ方: `scripts/tests/egress-host-default-deny.test.sh` で、外部 network に接続したコンテナを `check-sandbox` が拒否することを確かめる
-- 失敗の筋: sandbox network が `internal` でなく作成され、見た目の名前だけでは外部遮断が効いていない
-  確かめ方: 同テストで、`print-plan` の規則が sandbox network の `internal: true` を要求し、既存 network が非 internal のとき `verify` が失敗することを確かめる
-- 失敗の筋: egress gateway が必要な network に接続していても停止しており、許可された出口が成立しない
-  確かめ方: 同テストで、network 接続がそろった exited container を `check-gateway` が拒否することを確かめる
-- 失敗の筋: Docker と Podman の inspect schema の差を片方だけで読み、正しい network を不正と誤判定する、または不正を見逃す
-  確かめ方: 同テストで Docker 形式と Podman 形式の fake inspect を使い、正しい network は通り、欠けた network・不正な JSON は失敗することを確かめる
-- 失敗の筋: Docker Engine の internal network が host bridge 上のサービスまで遮断すると誤って書き、rootful Docker の host 隔離を実際より強く見せる
-  確かめ方: `docs/technical.md` の runtime 差の記述を読み、`scripts/tests/egress-host-docs.test.sh` でその文言の存在を確かめる
-- 失敗の筋: アプリ側の送信先制御（#182）と host 側の既定拒否の許可リストを二重管理し、両者のずれが許可漏れや過剰遮断を生む
-  確かめ方: `docs/technical.md` で host 側は egress gateway という出口 role だけを管理し、最終あて先の許可は #182 が持つことを確認する
+- 失敗の筋: task sandbox が外部 network にも接続され、gateway を通さず公開インターネットへ出られる。確かめ方: 外部 network に接続したコンテナを `check-sandbox` が拒否する fixture
+- 失敗の筋: sandbox network が `internal` でなく作られる。確かめ方: `print-plan` の規則と、非 internal の既存 networkを `verify` が拒否する fixture
+- 失敗の筋: gateway が停止しており、許可された出口が成立しない。確かめ方: exited container を `check-gateway` が拒否する fixture
+- 失敗の筋: Docker / Podman の inspect schema の差を誤読する。確かめ方: 両形式の fake inspect で正常系と異常系を確かめる
+- 失敗の筋: Docker の host 隔離を実際より強く書く。確かめ方: `docs/technical.md` の記述と `egress-host-docs.test.sh`
+- 失敗の筋: #182 と host 側で許可リストを二重管理する。確かめ方: host 側は出口 role だけ、最終あて先は #182 と書く
 - 外した筋: apply が途中で失敗したあとの片方だけの network を独立した回帰テストで再現する筋。`verify` が network ごとに全件検査し、欠けた network を fail-closed にすることでカバーできると判断した
 
 ## 失敗の筋の見直し（round 2）
@@ -40,14 +32,10 @@
 ## 失敗の筋（round 2 の最終）
 
 round 1 の最終の 6 件を引き継ぎ、次を足す。
-- 失敗の筋: sandbox network の runtime 内蔵 DNS が外部名を上流へ転送し、egress gateway を通らない DNS の経路で情報が外へ出る
-  確かめ方: 技術仕様の smoke 観点に外部名の名前解決が成功しないことを書き、`scripts/tests/egress-host-docs.test.sh` で文言の存在を確かめる
-- 失敗の筋: Docker に無い `network exists` を使い、Docker では既存 network の判定と冪等な apply が成立しない
-  確かめ方: `scripts/tests/egress-host-default-deny.test.sh` で Docker 形式の fake runtime に `apply` を 2 回実行し、`network inspect` を使い `network exists` と再作成が無いことを確かめる
-- 失敗の筋: egress gateway が必要な 2 つの network に加えて別 network にも接続され、意図しない境界へ橋渡しされる
-  確かめ方: 同テストで余分な network に接続した gateway を `check-gateway` が拒否することを確かめる
-- 失敗の筋: privileged または NET_ADMIN の sandbox が network 設定を変え、内部 network だけへの接続という前提を崩す
-  確かめ方: 同テストで privileged / CAP_NET_ADMIN の fixture を `check-sandbox` が拒否することを確かめる
+- 失敗の筋: sandbox network の runtime 内蔵 DNS が外部名を上流へ転送し、gateway を通らない DNS で情報が外へ出る。確かめ方: 技術仕様の smoke 観点と `egress-host-docs.test.sh`
+- 失敗の筋: Docker に無い `network exists` を使い、冪等な apply が成立しない。確かめ方: Docker 形式の fake runtime で `apply` を 2 回実行する
+- 失敗の筋: gateway が余分な network に接続され、意図しない境界へ橋渡しされる。確かめ方: `check-gateway` が余分な接続を拒否する fixture
+- 失敗の筋: privileged / NET_ADMIN の sandbox が network 設定を変える。確かめ方: `check-sandbox` が privileged / CAP_NET_ADMIN を拒否する fixture
 
 ## 失敗の筋の見直し（round 3）
 
@@ -56,8 +44,7 @@ round 1 の最終の 6 件を引き継ぎ、次を足す。
 ## 失敗の筋（round 3 の最終）
 
 round 2 の最終を引き継ぎ、次を足す。
-- 失敗の筋: fake runtime が label の scope を internal の値から作り、非 internal の fixture が label の不一致で落ちるため、internal 属性の検査を外しても試験が落ちない
-  確かめ方: fake runtime が scope を label・network 名から独立に保持し、label が正しく internal だけが false の fixture を Docker / Podman の両形式で `internal が False です` の文言で確かめる
+- 失敗の筋: fake runtime が label の scope を internal の値から作り、internal 属性の検査を外しても試験が落ちない。確かめ方: label が正しく internal だけが false の fixture を Docker / Podman で `internal が False です` の文言に固定する
 
 ## 実装者メモ（round 1）
 
