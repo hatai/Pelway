@@ -71,3 +71,33 @@
 5. 改善案: `docs/dev-environment.md` の設定の記録の決まりに「戻し方は、変えた項目だけを戻す手順にする。控えのまるごとの復元は書かない」と足す
 
 使ったスキル: implement-issue
+
+## 失敗の筋（実装前）
+
+- 失敗の筋: `release list` の記録を「止まった」とだけ書き換えると、フック導入前に承認なしで実行された実測と、導入後に単一形で自動拒否された実測の区別が消え、どの設定状態で何が起きたかを読み間違える
+  確かめ方: `docs/dev-environment.md` の「許可にも deny にも無い読み取り系でない形の結果」の行を読み、導入前の実測と、単一形・QA 照合済みの現在の結果が分けて書かれていることを確認する
+- 失敗の筋: 受け入れ条件 3 の未検証の項目を残存経路の一覧から外すとき、`git grep -O<コマンド>` で子プロセスを起動できる経路まで消し、残っている起動のリスクを見落とす
+  確かめ方: `docs/dev-environment.md` の残存経路の一覧に `git grep -O<コマンド>` の項目が残っていることを確認する
+- 失敗の筋: 文書の更新を、エージェントがリポジトリ外の `~/.claude-review/settings.json` を変更した結果のように書くと、設定の適用者と PR の範囲を誤認させる
+  確かめ方: PR 本文と `docs/dev-environment.md` の記述に、設定は hatai が手で適用し、この PR は記録の更新であることが書かれていることを確認する
+
+## 実装者メモ（round 7）
+
+対象 head: 341d5b5a72853ae28244312f2437531a2f994dc9
+
+1. 詰まった箇所: 手順 3: `scripts/agent-gh dev git switch -c` で `error: could not write config file ... Device or resource busy` が 2 行出たが、ブランチは `agent/306-qa-record` に切り替わり、後続の `scripts/agent-gh dev git status` は成功した。手順 6: 最初の `mise run verify` は `/tmp` の所有者が root ではないこの実行環境で `verify-run.test.sh` が落ち、多数の verify が同時に走っている状態では Rust のテストが `Resource temporarily unavailable` で落ちた。2 回目は advisory DB のロックと一時的なディスク不足で落ちたため、TMPDIR をコマンドと同じ実行内の `/dev/shm` に作って再試行した
+2. 曖昧だった文: 「記録欄への記録と、`mise run verify` が通る Draft PR またはマージ済み PR をもって完了とする」（Issue #306「受け入れ条件」）→ PR #567 はマージ済みだが、受け入れ条件 3 の QA 照合はマージ後に記録され、main の記録欄は未検証のままだった
+3. 仮定と解釈: この round は新たな実測やリポジトリ外の設定変更をせず、#306 に記録済みの単一形の実測と QA 照合を `docs/dev-environment.md` に反映する範囲と解釈した。`git grep -O<コマンド>` の起動そのものは残るため、残存経路から外さない
+4. 足りなかった情報・検証手段: T3 の `link_issue` が MCP 接続失敗で使えず、Issue の紐付けをツールで確かめられなかった
+5. 改善案: `.agents/skills/implement-issue/SKILL.md` の手順 2 に「既にマージ済みの PR と後から揃った QA 記録があるときは、残りが文書反映だけでも同じ Issue の round として扱う」と足す
+
+使ったスキル: implement-issue、write-pull-request、pr-watch、command-team（test-driven-development は文書のみの変更で対象外）
+
+## 失敗の筋（最終）
+
+- 失敗の筋: `release list` の記録を「止まった」とだけ書き換えると、フック導入前に承認なしで実行された実測と、導入後に単一形で自動拒否された実測の区別が消え、どの設定状態で何が起きたかを読み間違える
+  確かめ方: `docs/dev-environment.md` の「許可にも deny にも無い読み取り系でない形の結果」の行を読み、導入前の実測と、単一形・QA 照合済みの現在の結果が分けて書かれていることを確認する
+- 失敗の筋: 受け入れ条件 3 の未検証の項目を残存経路の一覧から外すとき、`git grep -O<コマンド>` で子プロセスを起動できる経路まで消し、残っている起動のリスクを見落とす
+  確かめ方: `docs/dev-environment.md` の残存経路の一覧に `git grep -O<コマンド>` の項目が残っていることを確認する
+- 失敗の筋: 文書の更新を、エージェントがリポジトリ外の `~/.claude-review/settings.json` を変更した結果のように書くと、設定の適用者と PR の範囲を誤認させる
+  確かめ方: PR 本文と `docs/dev-environment.md` の記述に、設定は hatai が手で適用し、この PR は記録の更新であることが書かれていることを確認する
