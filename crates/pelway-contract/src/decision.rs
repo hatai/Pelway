@@ -54,6 +54,7 @@ pub fn decide_path(decision_id: &DecisionId) -> String {
 /// 選択肢の 1 つ（案A・案B など）。`option_id` は要求側が付ける安定 ID で、
 /// 決定要求はこれで選択を指す。`body` は選択肢の中身（合成データ）。
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "ts-rs", derive(ts_rs::TS))]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "serde", serde(deny_unknown_fields))]
 pub struct DecisionOption {
@@ -65,6 +66,7 @@ pub struct DecisionOption {
 /// `version` は確定のときだけ上がる（作成時 1 → 確定で 2）。論点・選択肢は
 /// 作成後は不変（改訂はこのモジュールでは扱わない）。
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "ts-rs", derive(ts_rs::TS))]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "serde", serde(deny_unknown_fields))]
 pub struct DecisionCard {
@@ -91,6 +93,7 @@ pub struct DecisionCard {
 
 /// 確定した決定（選択内容・決定者・時刻・版）。
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "ts-rs", derive(ts_rs::TS))]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "serde", serde(deny_unknown_fields))]
 pub struct DecisionOutcome {
@@ -109,6 +112,7 @@ pub struct DecisionOutcome {
 /// `decision_id`・`version`・`waiting_since` はサーバーが付けるため入力に無い
 /// （`deny_unknown_fields` で未知の欄は拒否する）。
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "ts-rs", derive(ts_rs::TS))]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "serde", serde(deny_unknown_fields))]
 pub struct CreateDecisionRequest {
@@ -130,6 +134,7 @@ pub struct CreateDecisionRequest {
 /// `POST /v1/decisions/{decision_id}/decide` の入力。3 項目すべて必須。
 /// 確定要求を出す人（操作者）は、経路ではなく合成ヘッダーで受ける。
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "ts-rs", derive(ts_rs::TS))]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "serde", serde(deny_unknown_fields))]
 pub struct DecideRequest {
@@ -143,6 +148,7 @@ pub struct DecideRequest {
 /// 判断待ち一覧の 1 項目。判断待ちのコピーではなく、表示用に組み立てた値。
 /// 本文は含めない（依頼メッセージへの参照から元のチャットで確認する）。
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "ts-rs", derive(ts_rs::TS))]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "serde", serde(deny_unknown_fields))]
 pub struct DecisionListItem {
@@ -211,6 +217,7 @@ where
 
 /// 確定 API のエラー。どれも判断待ちも決定記録も変えない。
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "ts-rs", derive(ts_rs::TS))]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "serde", serde(tag = "code", rename_all = "snake_case"))]
 pub enum DecisionError {
@@ -247,6 +254,7 @@ impl DecisionError {
 
 /// 判断待ちの作成の失敗。どれも台帳の状態を変えない。
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "ts-rs", derive(ts_rs::TS))]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "serde", serde(tag = "code", rename_all = "snake_case"))]
 pub enum CreateDecisionError {

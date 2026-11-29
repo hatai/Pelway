@@ -1,2 +1,28 @@
 export { BRIDGE_GLOBAL, IPC_EVENT_CHANNELS, IPC_INVOKE_CHANNELS, isEventChannel, isInvokeChannel } from "./ipc";
 export type { IpcEventChannel, IpcInvokeChannel } from "./ipc";
+
+export type { ApproveError } from "./generated/ApproveError";
+export type { ApproveOutcome } from "./generated/ApproveOutcome";
+export type { ApproveRequest } from "./generated/ApproveRequest";
+export type { CardId } from "./generated/CardId";
+export type { ChannelId } from "./generated/ChannelId";
+export type { CommentError } from "./generated/CommentError";
+export type { CommentId } from "./generated/CommentId";
+export type { CommentSaved } from "./generated/CommentSaved";
+export type { CreateDecisionError } from "./generated/CreateDecisionError";
+export type { CreateDecisionRequest } from "./generated/CreateDecisionRequest";
+export type { DecideRequest } from "./generated/DecideRequest";
+export type { DecisionCard } from "./generated/DecisionCard";
+export type { DecisionError } from "./generated/DecisionError";
+export type { DecisionId } from "./generated/DecisionId";
+export type { DecisionListItem } from "./generated/DecisionListItem";
+export type { DecisionOption } from "./generated/DecisionOption";
+export type { DecisionOutcome } from "./generated/DecisionOutcome";
+export type { IdempotencyKey } from "./generated/IdempotencyKey";
+export type { MemberId } from "./generated/MemberId";
+export type { MessageId } from "./generated/MessageId";
+export type { OptionId } from "./generated/OptionId";
+export type { SaveCommentRequest } from "./generated/SaveCommentRequest";
+export type { SimulatedSendId } from "./generated/SimulatedSendId";
+export type { TaskState } from "./generated/TaskState";
+export type { WorkspaceId } from "./generated/WorkspaceId";

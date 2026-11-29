@@ -38,3 +38,5 @@ pub mod snapshot;
 pub mod store;
 pub mod task;
 pub mod trace;
+#[cfg(feature = "ts-rs")]
+pub mod ts_export;
