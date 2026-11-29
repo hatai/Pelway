@@ -105,7 +105,7 @@ client/                 Web と Electron（Node。版は mise で固定）
 - **lint と format**：lint は `bun lint`、format は `bun fmt` にする。`bun lint` は bun の安定版にまだ無いので、日付つきの canary 版（npm の `bun@<版>-canary.<日付>.<n>`）を `client/package.json` の devDependency にして lockfile で固定し、`bun run lint` から呼ぶ。依存の postinstall は走らせない（`client/bunfig.toml` の `ignoreScripts = true` と、`client/package.json` の `trustedDependencies: []`）。canary の postinstall は本体が無いと lockfile で照合せずに取り直すので、使わない。代わりに `client/scripts/canary-bun.ts` が、lockfile の sha512 で照合して入った本体 `@oven/bun-<OS>` を直接起動し、本体が見つからないときと `client/node_modules` の外にあるときは失敗する。`bun lint` が安定版に入ったら、mise の bun を上げて canary の依存を外す。`bun fmt` の対象は `client/` の下だけにし、`hk.pkl` の pre-commit で `bun fmt --check`（直さずに検査だけ）を回す。typos は今のまま全体にかける。
 - **型検査**：`bun check` で回す。Octane の JSX の型を `bun check` が扱えないときは、Octane の `octane-tsc` に替える。
 - **単体の試験**：`bun test` で回し、`*.test.ts`・`*.test.tsx` を対象のファイルの隣に置く。Octane の部品は、Octane のコンパイラを `environment: 'client'` で通す bun のプラグインと、happy-dom・`@octanejs/testing-library` で試験する。main の試験では `electron` を読み込まず、対象の関数にセッションや WebContents の代わりの物（試験に要るメソッドだけを持つ物）を渡す（`client/apps/desktop/src/main/security.test.ts`）。
-- **client の検査**：`mise run client:verify`（`bun install --frozen-lockfile`・`bun fmt --check`・`bun run lint`・`bun check`・`bun test`）にまとめ、`mise run verify` から呼ぶ。
+- **client の検査**：`mise run client:verify` にまとめ、`mise run verify` から呼ぶ。`client:verify` は依存で `client:type-ratchet` を先に回し、`client:type-ratchet` は `client:bootstrap`（`bun install --frozen-lockfile`）に依存する。その後に `bun fmt --check`・`bun run lint`・`bun check`・`bun test` を回す。
 
 ### 運用の Issue で決める案
 
@@ -116,7 +116,7 @@ client/                 Web と Electron（Node。版は mise で固定）
 - **リリースと版**：SemVer。版は `client/apps/desktop/package.json` に持ち、サーバーの crate の版とは分ける。タグは `desktop-vX.Y.Z`。変更点は PR ごとの断片（`client/changelog.d/`）に書き、リリースの準備の PR で `client/CHANGELOG.md` にまとめる。release の workflow は、最初にタグと package.json の版が合うかを確かめ、タグの実行を 1 列に並べる。配る本体ごとに artifact attestation を付ける（「決定」の配布経路で、ホストが確かめるもの）。preflight のチェックリストを `mise run desktop:preflight` にする。
 - **CI の中身**：electron-vite のビルド、preload の検査、`pelway-contract` から書き出した TS の型の差分を、`client/` か `crates/pelway-contract` が変わったときだけ回す（lint・format・型検査・単体の試験は「決定」の client の検査で回す）。3 つの OS の署名なしのパッケージ作りと起動の検査は `nightly.yml` に足す。リリースは新しい `desktop-release.yml`（タグと手動の dry-run）。actions は今と同じく SHA で固定する（`actions.lock`）。
 - **E2E**： Playwright の Electron 対応で作ったアプリを動かし、サーバーは `pelway-contract` の fixture を返す偽のサーバーにする。本物のサーバーにつなぐ試験は手動のときだけ回す。Windows のインストーラーと更新の E2E は、配布を始めるときに足す。
-- **lint の追加の検査**：使っていないコードの検出（knip）と、型の抜けを「減る方向にだけ」縛る仕組みは、土台ができてから決める。
+- **lint の追加の検査**：使っていないコードの検出（knip）は、土台ができてから決める。型の抜けを「減る方向にだけ」縛る仕組みは Issue #774 で `client:type-ratchet` として決めた。使い方は `client/README.md` の「TypeScript の型エラーラチェット」を参照する。
 - **依存の更新**：`.github/dependabot.yml` に npm の項目を足し、今の cargo・actions と同じく cooldown を 7 日にする。Electron の major は別のグループにする。`osv-scanner.toml` の対象に JS の lockfile を足す。npm の依存の監査とライセンスの検査は、cargo-deny と別に足す。
 - **クラッシュとログ**：main のログは秘密（トークン、Authorization など）を伏せてから、ユーザーデータのフォルダに回しながら書く。クラッシュダンプは手元に残すだけで、外へ送らない。終了の記録で「きれいに終わらなかった」ことを次の起動で見分け、画面に出す。不具合のときは、利用者が「診断情報を書き出す」でログとダンプを zip にして手で渡す。D3 では分析のイベントを外へ送らない。
 - **開発環境**：`mise run client:dev` で、ローカルの Pelway サーバーと Electron の開発版を一緒に起動する（常駐させるものは `pitchfork.toml` で扱う）。`mise run client:bootstrap` で依存を入れる。画面の確認は開発版で行う。

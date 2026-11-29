@@ -162,6 +162,34 @@ describe("runTypeRatchet", () => {
     expect(runTypeRatchet([], harness.io)).toBe(1);
     expect(harness.writes).toEqual([]);
   });
+
+  test.each([
+    ["検査", []],
+    ["更新", ["--write"]],
+  ])("終了コード 1 で stdout が空のときは%sでも fail closed にする", (_label, args) => {
+    const harness = io(
+      { noPropertyAccessFromIndexSignature: {} },
+      { noPropertyAccessFromIndexSignature: result("", 1) },
+    );
+    expect(runTypeRatchet(args, harness.io)).toBe(1);
+    expect(harness.writes).toEqual([]);
+    expect(harness.errors.join("\n")).toContain("診断を出さずに失敗");
+  });
+
+  test.each([
+    ["検査", []],
+    ["更新", ["--write"]],
+  ])("終了コード 1 で GitHub Actions の注釈だけのときは%sでも fail closed にする", (_label, args) => {
+    const annotation =
+      "::error file=client/apps/desktop/src/main/index.ts,line=17,col=63,endLine=17,endColumn=84,title=TS4111::Property 'ELECTRON_RENDERER_URL' comes from an index signature.";
+    const harness = io(
+      { noPropertyAccessFromIndexSignature: {} },
+      { noPropertyAccessFromIndexSignature: result(`${annotation}\n`, 1) },
+    );
+    expect(runTypeRatchet(args, harness.io)).toBe(1);
+    expect(harness.writes).toEqual([]);
+    expect(harness.errors.join("\n")).toContain("診断を出さずに失敗");
+  });
 });
 
 describe("mise の依存構造", () => {

@@ -20,7 +20,7 @@
 ## 失敗の筋（最終）
 
 - 失敗の筋: `bun check` の stdout の形式が変わったとき、診断を読み落としてエラー 0 件と扱う。
-  確かめ方: `client/scripts/type-ratchet.test.ts` の「stderr の要約のような形式外の stdout は受け付けない」「検査器が診断を出さずに失敗したときは fail closed にする」。形式外行と診断なしの非ゼロ終了を失敗にすることを確かめる。
+  確かめ方: `client/scripts/type-ratchet.test.ts` の「stderr の要約のような形式外の stdout は受け付けない」「検査器が診断を出さずに失敗したときは fail closed にする」に加え、終了コード 1 で stdout が空・GitHub Actions の注釈だけの組を検査と更新の両方で確かめる 4 件のテスト。分岐を一時的に無効化した mutation では 4 件が失敗し、元に戻すと 21 件すべてが成功することを確かめる。
 - 失敗の筋: project references をたどった出力で同じ診断行が複数回出て、負債を実際より多く数える。
   確かめ方: `client/scripts/type-ratchet.test.ts` の「stdout の診断行だけを数え、同一行は 1 件にする」。
 - 失敗の筋: 増えたエラーを検出できず、ラチェットが成功する。
@@ -46,3 +46,16 @@
 6. 詰まった箇所: CI の static ジョブ / `client:type-ratchet`: GitHub Actions では `bun check` が同じ診断を workflow command（`::error file=...`）としても出し、最初の実装が形式外行として fail closed で止まった。tsc 形式の行だけを件数にし、注釈行は重複として読み飛ばす形にした。注釈行だけでは件数にしない。
 
 使ったスキル: implement-issue、write-pull-request、brainstorming、grilling
+
+## 実装者メモ（round 2）
+
+対象 head: 未記入（実装コミットの push 後に記入）
+
+1. 詰まった箇所: 手順 9 / claude の must-fix: 終了コード 1 で診断 0 件を fail closed にする分岐に対応する試験が無く、既存の終了コード 2 の試験は別の分岐だけを通っていた。stdout が空の場合と GitHub Actions の注釈だけの場合を、検査と更新の両方で試験に足した。
+2. 曖昧だった文: claude のレビューの nit の `[文書のずれ]`（PR #867 のレビュー本文）
+3. 仮定と解釈: 実装の分岐自体は正しく、欠けていたのは退行を検出する試験だと解釈した。production code は変えず、分岐を一時的に無効化した mutation で新しい 4 件の試験が失敗することを確かめた。`[文書のずれ]` は request-changes のレビューと approve のレビューの両方にまたがるため、ADR 0014 と `docs/client-ui-testing.md` の両方を直した。
+4. 足りなかった情報・検証手段: 終了コード 1 で診断 0 件の失敗は実機では再現しにくいため、検査器の結果を差し替える単体試験と mutation で確かめた。
+5. 改善案: 安全 gate の分岐を足すときは、実装と同じ PR でその分岐だけを無効化した mutation が落ちることを確かめる手順を `implement-issue` に足す。
+6. 詰まった箇所: 手順 6 / `mise run verify`: 新しい RustSec advisory（RUSTSEC-2026-0620、`curve25519-dalek`）で `deny-check` が失敗した。`scripts/red-check origin/main -- mise run deny-check` でも同じ失敗が再現したため、この round の変更とは無関係と判断し、`deny.toml` の security policy はこの PR で変えずに進める。
+
+使ったスキル: implement-issue、write-pull-request、receiving-code-review
