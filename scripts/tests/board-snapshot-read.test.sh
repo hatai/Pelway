@@ -242,6 +242,7 @@ check "mode 444 on writable mount: items not exposed" test "$(jqv '"items" in d'
 chmod 644 "$SNAP"
 
 # ファイルと親ディレクトリのチェーンを 555 にしても、書き込み可マウントにある限り拒否する。
+# ただしチェーンをたどる設計への退化はこの試験では検知できず、試験 13 の bwrap を使う否定が担う。
 mkdir -p "$ROOT/chain/pelway/conductor-watch"
 cp "$SNAP" "$ROOT/chain/pelway/conductor-watch/board-snapshot.json"
 chmod 444 "$ROOT/chain/pelway/conductor-watch/board-snapshot.json"

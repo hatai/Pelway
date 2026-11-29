@@ -142,7 +142,7 @@ round 7 の最終 head（34e4bd25）に対する筋と、その確かめ方。ro
 
 ## 失敗の筋（round 8 の最終）
 
-round 8 の最終 head（46c4ff9e）に対する筋と、その確かめ方。round 6 レビューの must-fix を閉じた版。
+round 8 の最終 head（6901e629）に対する筋と、その確かめ方。round 6 レビューの must-fix を閉じた版。
 
 - 失敗の筋: 書き込み可マウントの中でファイルと親ディレクトリのパーミッションビットを読み取り専用に見せると、同じ uid の別エージェントが偽の書き出しを `chmod` で隠して通せる
   確かめ方: reader は公開先の fd のマウントの `ST_RDONLY` を確かめ、確認できないマウントではパーミッションビットに頼らず `broken`（detail `writable-location`）で拒否（`scripts/board-snapshot-read` :121-134）。bwrap に依存しない否定として、`scripts/tests/board-snapshot-read.test.sh` 試験 12 の `mode 444 on writable mount`・`mode 555 chain on writable mount` がビットを読み取り専用に見せた配置を拒否することを確かめる。試験 13 は bwrap の使える環境で読み取り専用マウントの肯定・書き込み可の対照・chmod 偽装の否定を確かめ、bwrap が無い環境では `skip readonly mount (bwrap unavailable)` と出す
@@ -155,11 +155,11 @@ round 8 の最終 head（46c4ff9e）に対する筋と、その確かめ方。ro
 
 ## 実装者メモ（round 8）
 
-対象 head: 46c4ff9e651b069ee6edfb14e9afc954534a95ad
+対象 head: 6901e629b1951fa9aa4f2c43879754924049a743
 
-1. 詰まった箇所: round 7 で足した chmod 偽装の試験は bwrap の使える環境でだけ走り、同時に消えていた bwrap なしの否定 2 件が CI ではどこにも残っていなかった。レビューの指摘どおり、パーミッションビットを読み取り専用に見せた配置を書き込み可マウント上で拒否する 2 件を試験 12 に戻した。これらは reader がビットを見ず `ST_RDONLY` だけを見る今の実装でも通り、bwrap が無い CI でも退化を検知できる
+1. 詰まった箇所: round 7 で足した chmod 偽装の試験は bwrap の使える環境でだけ走り、同時に消えていた bwrap なしの否定 2 件が CI ではどこにも残っていなかった。レビューの指摘どおり、パーミッションビットを読み取り専用に見せた配置を書き込み可マウント上で拒否する 2 件を試験 12 に戻した。これらは reader がビットを見ず `ST_RDONLY` だけを見る今の実装でも通る。ただし bwrap なしで検知できるのはファイル自身のビットだけを見る退化までで、チェーンをたどる設計への退化は試験 13（bwrap の使える環境）でしか検知できない
 2. 曖昧だった文: レビューは `## 失敗の筋（round 6 の最終）` の書き換えとして指摘したが、7e814d7e 時点の本文を `git show` で確かめると見出しは `round 5 の最終` で、round 6 は挙動を変えていなかった。履歴の事実に合わせて round 5 の節を復元し、round 7・round 8 の最終版を別節として足した
-3. 仮定と解釈: この round は production コードを変えず、テストと文書だけを直した。したがって挙動の修正に対する red-check は適用せず、追加した試験そのものがレビューで指摘された未カバー経路を通ることを確認した。`ST_RDONLY` は真正性の十分条件ではなく必要条件との指摘はコードで閉じず、運用前提として ADR と runbook に明記した（ホスト側の sandbox 設定の確認は導入手順に残る）
+3. 仮定と解釈: この round は production コードを変えず、テストと文書を直した。あわせて cargo-deny の RUSTSEC-2026-0620 を閉じるため、依存の curve25519-dalek を 5.0.0 から 5.1.0 に更新した（Cargo.lock）。挙動の修正に対する red-check は適用せず、追加した試験そのものがレビューで指摘された未カバー経路を通ることを確認した。`ST_RDONLY` は真正性の十分条件ではなく必要条件との指摘はコードで閉じず、運用前提として ADR と runbook に明記した（ホスト側の sandbox 設定の確認は導入手順に残る）
 4. 足りなかった情報・検証手段: レビュー側の sandbox からは GitHub Actions のログ配信 URL が読めず、CI で試験 13 が skip されるかは実行側で直接確かめられなかった。今回の変更で bwrap が無い環境では `skip readonly mount (bwrap unavailable)` と明示し、bwrap に依存しない否定は試験 12 が担うようにした。ローカルでは bwrap のある環境で両方の試験が通ることを確認した
 5. 改善案: `scripts/tests/` の `check` には first-class の skip 表現が無く、今回も skip の記録自体は `check ... true` で数えている。テスト基盤に `skip` 関数を足し、集計で pass と分けると、bwrap のような環境依存試験の有効性を CI ログから読みやすい
 
