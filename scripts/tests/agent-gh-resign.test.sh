@@ -284,8 +284,58 @@ run_resign resign_current_commit_after_unrepresentable
 mutations=$(grep -c 'api graphql' "$CALL_LOG" || true)
 [[ "$mutations" == 1 ]] || failures+=("resign_current_commit_after_unrepresentable: $mutations mutations, want 1")
 
+# --- 4b. API で表現できないコミットを種類ごとに拒否する（#685） ---
+# 直前の通常コミットは署名済みに付け替わっている。ここから作る表現不能コミットは、
+# 毎回「今回 push した 1 件だけ」が対象になるよう、push のたびに直前のリモート SHA を渡す。
+check_unrepresentable() {
+  local name="$1" needle="$2"
+  RESIGN_BASE="$(git -C "$REMOTE_DIR" rev-parse refs/heads/agent/test-branch)"
+  git -C "$REPO" push -q origin HEAD
+  local tip_before
+  tip_before="$(git -C "$REMOTE_DIR" rev-parse refs/heads/agent/test-branch)"
+  run_resign "resign_unrep_$name"
+  [[ "$RC" == 0 ]] || failures+=("resign_unrep_$name: exit $RC, want 0")
+  local ref_writes
+  ref_writes=$(grep -Ec 'api -X (POST|PATCH)' "$CALL_LOG" || true)
+  [[ "$ref_writes" == 0 ]] || failures+=("resign_unrep_$name: $ref_writes ref writes, want 0")
+  grep -q -- "$needle" "$ROOT/resign_unrep_$name.err" ||
+    failures+=("resign_unrep_$name: no warning containing $needle")
+  [[ "$(git -C "$REMOTE_DIR" rev-parse refs/heads/agent/test-branch)" == "$tip_before" ]] ||
+    failures+=("resign_unrep_$name: remote ref moved")
+}
+unrep_clean_base="$(git -C "$REPO" rev-parse HEAD)"
+
+git -C "$REPO" commit --allow-empty -qm "chore: empty"
+check_unrepresentable empty "空コミット"
+
+chmod -x "$REPO/exec.sh"
+git -C "$REPO" add exec.sh
+git -C "$REPO" commit -qm "chore: mode change"
+check_unrepresentable mode_change "mode/type"
+
+ln -s one.txt "$REPO/link.txt"
+git -C "$REPO" add link.txt
+git -C "$REPO" commit -qm "chore: symlink"
+check_unrepresentable symlink "120000"
+
+submodule_sha="$(git -C "$REPO" rev-parse HEAD)"
+git -C "$REPO" update-index --add --cacheinfo "160000,$submodule_sha,submod"
+git -C "$REPO" commit -qm "chore: submodule"
+check_unrepresentable submodule "160000"
+
+git -C "$REPO" switch -qc agent/merge-side
+echo side >"$REPO/side.txt"
+git -C "$REPO" add side.txt
+git -C "$REPO" commit -qm "feat: side"
+git -C "$REPO" switch -q agent/test-branch
+echo mainline >"$REPO/mainline.txt"
+git -C "$REPO" add mainline.txt
+git -C "$REPO" commit -qm "feat: mainline"
+git -C "$REPO" merge -q --no-ff --no-edit agent/merge-side
+check_unrepresentable merge "マージ"
+
 # --- 5. mutation 失敗時は元ブランチを最初から動かさず非 0 で終わる ---
-git -C "$REPO" reset -q --hard HEAD~2 2>/dev/null # 表現不能な 2 コミットを捨てる
+git -C "$REPO" reset -q --hard "$unrep_clean_base" 2>/dev/null # 表現不能なコミットを捨てる
 git -C "$REPO" push -qf origin HEAD
 echo five >"$REPO/five.txt"
 git -C "$REPO" add five.txt
