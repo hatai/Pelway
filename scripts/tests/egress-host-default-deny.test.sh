@@ -103,7 +103,7 @@ else
 fi
 
 # fake runtime: network create / inspect / container inspect だけを持つ。
-# state ファイルは $FAKE_STATE/networks/<name> で、中身は internal=true|false。
+# state ファイルは $FAKE_STATE/networks/<name> で、中身は internal=true|false と scope=<値>（scope が無ければ network 名から決める）。
 FAKE_BIN="$TMP/fake-runtime"
 cat > "$FAKE_BIN" <<'FAKE'
 #!/usr/bin/env bash

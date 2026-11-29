@@ -89,7 +89,7 @@ sequenceDiagram
 - egress gateway だけが `pelway-sandbox-internal` と `pelway-egress-external` の両方だけに接続する。egress gateway は、task sandbox からの通信を受け付け、Pelway が許可した外部出口として動く network 上の role です。application integration gateway と同じ実体にするか、独立した forward proxy にするかは後続の runtime 実装で決めます。
 - `pelway-egress-external` は外部へ出られる network ですが、task sandbox と信頼する peer をここへ接続しません。runtime が外部接続に pasta / slirp4netns を使う場合でも、task sandbox のパケットは sandbox network の内部 bridge までで、pasta / slirp4netns には届かない。外部へ出るパケットは、egress gateway 側の network namespace からだけ pasta / slirp4netns 経由で外へ出る。このため方式は rootless Podman（pasta / slirp4netns）でも効く。
 - Linux Docker Engine でも同じ topology を使います。Docker の internal network では外部接続が遮られるため、task sandbox は runtime の種類に関係なく外部 network への直接 egress を既定拒否にできます。`pelway-egress-external` に接続した egress gateway だけが外部へ出られます。ただし Docker Engine では、rootful bridge network の host bridge 上のサービスへの直接到達を topology だけでは遮断できません。Docker を使う環境で host / DB / runtime API への隔離は別の制御が必要です。
-- 直接 IP、IPv6、proxy 環境変数の有無に関係なく、task sandbox には外部 network への経路を作りません。DNS については、sandbox network の resolver が外部名を上流へ転送しないことが必要です。この性質は runtime の挙動に依存します。aardvark-dns は内部 network のコンテナからの外部名を NXDOMAIN とする版、Docker Engine は CVE-2024-29018 の修正版（26.0.0 / 25.0.5 / 23.0.11 以降）を前提とし、実機プローブで確かめます。アプリが proxy を指さなくても外部へ出られないことを host 側の不変条件とし、proxy の利用を強制するアプリ設定とは別の層として扱います。
+- 直接 IP、IPv6、proxy 環境変数の有無に関係なく、task sandbox には外部 network への経路を作りません。DNS については、sandbox network の resolver が外部名を上流へ転送しないことが必要です。この性質は runtime の挙動に依存します。aardvark-dns は内部 network のコンテナからの外部名を NXDOMAIN とする版を使い、最低版を確かめるまでは実機プローブの合格を前提の代わりにします。Docker Engine は CVE-2024-29018 の修正版（23.0 系は 23.0.11 以上、25.0 系は 25.0.5 以上、26.0.0 以上。24.0 系は不可）を前提とし、実機プローブで確かめます。アプリが proxy を指さなくても外部へ出られないことを host 側の不変条件とし、proxy の利用を強制するアプリ設定とは別の層として扱います。
 
 **許可する出口の管理方法**:
 

@@ -110,7 +110,7 @@ check cond11_carried_context docs/technical.md \
 # DNS の非転送は runtime 版に依存する前提であり、実機プローブで確かめる。
 check cond12_dns_runtime_version docs/technical.md \
   'この性質は runtime の挙動に依存します' \
-  'CVE-2024-29018 の修正版（26.0.0 / 25.0.5 / 23.0.11 以降）を前提とし、実機プローブで確かめます'
+  '24.0 系は不可'
 
 if ((${#failures[@]})); then
   printf 'FAIL: %s\n' "${failures[@]}" >&2
