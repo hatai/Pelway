@@ -49,3 +49,15 @@
   確かめ方: `docs/agents/qa-checklist.md` の「分担経路（当面の正規手順）」と「コメントの形」を読む手作業の確認。PR 本文に引用する
 - 失敗の筋: `pelway-qa` の GitHub App 権限では PR のチェック状態を読めず、実装したコマンドがテストでは通るが実測で 403 になる
   確かめ方: round 1 の実測（`scripts/agent-gh qa pr checks 650 --required` と `scripts/agent-gh qa api repos/hatai/Pelway/commits/<sha>/check-runs --paginate` が終了コード 0）
+
+## 実装者メモ（round 1）
+
+対象 head: f5fbbea0a2605afd08e619ba0134306089e1e4ec
+
+1. 詰まった箇所: `scripts/agent-gh`: compare endpoint の `main...<sha>` が `..` 拒否に巻き込まれ、contents の `%` エンコードと `ref=` に見える path を別途拒否する必要があった。検証では `/tmp` のディスク不足と sandbox 内の `/home`・`/tmp` の所有者が `nobody` に見える問題で `mise run verify` が失敗し、CI と同じ cargo 設定と `/dev/shm` の TMPDIR で再実行した
+2. 曖昧だった文: 「QA 用の資格情報だけで必須チェックの状態を読める」（Issue #703「受け入れ条件」）
+3. 仮定と解釈: 「状態を読める」は `pr checks` の表出力で足り、run URL と head の対応が必要なときだけ check-runs API を使うと解釈した。GitHub App の権限変更は対象外とした
+4. 足りなかった情報・検証手段: `pelway-qa` App が check-runs を読めるかは権限表だけでは確かめられず、実測が必要だった
+5. 改善案: `docs/dev-environment.md` の「QA 担当の GitHub App（pelway-qa）」に、読み取り操作追加時の実測コマンド一覧を足す
+
+使ったスキル: `.agents/skills/implement-issue`・`.agents/skills/write-pull-request`・`.agents/skills/pr-watch`・`.agents/skills/write-issue`
