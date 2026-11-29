@@ -35,4 +35,8 @@
 4. 足りなかった情報・検証手段: 依頼では最初に `grilling` スキルを使うこととあったが、(b) の方式は Issue の訂正コメントで既に決まっており、実装スレッドから hatai に追加の選択を問う対話形の詰問は行わなかった。代わりに作業ログの失敗の筋とテスト先行で計画を固めた。この進め方は依頼文の厳密な手順から外れるため、人間の判断が要るなら修正 round で扱う。`codex_review`・`claude_review`・`devin_review` の実環境をこの実装スレッドから起動して T3 ツール公開を確かめる検証手段はなく、確認は文書と wording pin・JSON 形のテストまで。初回の `mise run verify` は `/tmp` の権限に依存する `verify-run.test.sh` で落ちたため、`TMPDIR=/verify-tmp` でやり直して通した。
 5. 改善案: `implement-issue` と `command-team` に同じ委託 JSON を複写しない形（片方を参照だけにするか、共通の生成雛形にする）を別 Issue で検討すると、今回のような 3 文書同期の失敗の筋を減らせる。
 
-使ったスキル: grilling, implement-issue, ja-text-communication, writing-for-agents, writing-skills, test-driven-development, write-pull-request, pr-watch
+使ったスキル: implement-issue, ja-text-communication, writing-for-agents, writing-skills, test-driven-development, write-pull-request, pr-watch
+
+## 失敗の筋の見直し（round 2）
+
+変化なし（理由: round 2 の修正は実装者メモの記録の食い違いを直すだけで、手順や文書の挙動を変えないため）
