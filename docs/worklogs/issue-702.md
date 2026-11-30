@@ -49,3 +49,19 @@
 5. 改善案: `.agents/skills/verify-pelway/verify-run.test.sh` の `make_run_dir`・`locks_dir_ready` の検査に、sandbox の `/tmp` が root 所有でない環境の区別を付ける。
 
 使ったスキル: `.agents/skills/implement-issue`、`.agents/skills/write-issue`、`.agents/skills/write-pull-request`、`.agents/skills/pr-watch`、`grilling`、`ja-text-communication`
+
+## 失敗の筋（round 2 の最終）
+
+変化なし（理由: main の #701 を取り込んだ衝突解消は、偽 gh の応答の置き方を環境変数からファイル fixture に合わせるテスト側の両立であり、#702 の承認条件と本番側の判定経路は変えない）
+
+## 実装者メモ（round 2）
+
+対象 head: e8dcff791a520d4ac1490588503f992a033f4f1f
+
+1. 詰まった箇所: `scripts/tests/agent-gh.test.sh`: main の #701 が偽 gh の応答を env 変数からファイル fixture に変え、#702 が同じ場所で GraphQL の応答を env 変数に足していたため衝突した。
+2. 曖昧だった文: 「コンフリクトの解消を含まない main の取り込みだけで head が変わっても、新しいラウンドにしない」（`.agents/skills/implement-issue/SKILL.md` 手順 8）。レビュー未開始の衝突解消を round 1 と数えるかは読み取れず、レビュー round の番号はレビュー開始まで確定しないと解釈した。
+3. 仮定と解釈: #701 の意図は shell 環境の注入を止めること、#702 の意図は tree 一致の承認に変えることなので、両立させる。本番側は両方の意図どおりに自動マージされたものを残し、テストだけは #701 のファイル fixture に #702 の GraphQL 応答を移した。
+4. 足りなかった情報・検証手段: fixture の契約はテスト内のコメントだけだったため、`baa1eb3e`・`7531a270`・`scripts/agent-gh-clean-env` を読んで、env -i を通らない応答はファイルに置く必要があることを確かめた。
+5. 改善案: `scripts/tests/agent-gh.test.sh` の偽 gh の説明に「ゲート内で使う応答は env ではなく `gh-fixtures/` のファイルに置く」と独立した 1 行で書く。
+
+使ったスキル: `.agents/skills/implement-issue`、`.agents/skills/write-pull-request`、`.agents/skills/pr-watch`、`ja-text-communication`
