@@ -50,9 +50,22 @@
 
 使ったスキル: `.agents/skills/implement-issue`、`.agents/skills/write-issue`、`.agents/skills/write-pull-request`、`.agents/skills/pr-watch`、`grilling`、`ja-text-communication`
 
-## 失敗の筋（round 2 の最終）
+## 失敗の筋（round 3 の最終）
 
-変化なし（理由: main の #701 を取り込んだ衝突解消は、偽 gh の応答の置き方を環境変数からファイル fixture に合わせるテスト側の両立であり、#702 の承認条件と本番側の判定経路は変えない）
+- 失敗の筋: 上限超えの PR が、無関係な Issue に残った旧形式の承認コメントとラベルだけで push ゲートを通る
+  確かめ方: `bash scripts/tests/agent-gh.test.sh` の `gate_old_issue_marker_rejected`
+- 失敗の筋: `pelway-dev` が hatai の承認コメントを編集して tree SHA を差し替え、編集済みでも承認として通る
+  確かめ方: `bash scripts/tests/pr-size-exception-check.test.sh` の `edited_marker_rejected`
+- 失敗の筋: 承認後に head の tree が変わっても、古い承認コメントが残っているため新しい diff が通る
+  確かめ方: `bash scripts/tests/pr-size-exception-check.test.sh` の `wrong_tree_rejected` と `bash scripts/tests/agent-gh.test.sh` の `gate_wrong_tree`
+- 失敗の筋: コメントが 100 件を超える PR で最初のページだけを読み、後ろのページの承認を見落として正当な例外を通せない
+  確かめ方: `bash scripts/tests/pr-size-exception-check.test.sh` の `paginated_marker_accepted`
+- 失敗の筋: hatai の未編集コメントでも、行の途中や 2 行目以降の行頭に置いた marker を本文先頭の承認と読み違える
+  確かめ方: `bash scripts/tests/pr-size-exception-check.test.sh` の `inline_marker_rejected`・`second_line_marker_rejected` と `bash .agents/skills/implement-issue/required-checks.test.sh` の `exception_not_body_start`・`exception_second_line`
+- 失敗の筋: GitHub の応答が壊れている・PR が無い・コメントのページングが進まないときに、取得失敗を承認ありと読み違える
+  確かめ方: `bash scripts/tests/pr-size-exception-check.test.sh` の `graphql_failure_closed`・`missing_pr_closed`
+- 失敗の筋: push ゲート・レビュー委託前の判定・手動マージ補助で例外条件がずれ、片方だけ旧形式を通す
+  確かめ方: `bash .agents/skills/implement-issue/required-checks.test.sh` と PR 本文での `scripts/conductor-merge-queue.sh` の引用確認
 
 ## 実装者メモ（round 2）
 
@@ -65,3 +78,15 @@
 5. 改善案: `scripts/tests/agent-gh.test.sh` の偽 gh の説明に「ゲート内で使う応答は env ではなく `gh-fixtures/` のファイルに置く」と独立した 1 行で書く。
 
 使ったスキル: `.agents/skills/implement-issue`、`.agents/skills/write-pull-request`、`.agents/skills/pr-watch`、`ja-text-communication`
+
+## 実装者メモ（round 3）
+
+対象 head: 95116679e1d47486c9a1a78cf125544305460a50
+
+1. 詰まった箇所: jq の正規表現ではフラグなしの `^` が本文先頭ではなく行頭に効くため、レビューどおり 2 行目以降の marker を通していた。`\A` に変え、helper と required-checks の両方で行の途中・2 行目を拒否する fixture を足した。
+2. 曖昧だった文: 「`scripts/pr-size-exception-check <owner>/<repo> <PR 番号>` が終了コード 0」（round 1 レビューの引用）。review-pr 自身は `scripts/agent-gh review ...` 以外の実行を許さず、レビュー環境の素の `gh` も認証を持たないため、そのままでは実行できない手順だった。
+3. 仮定と解釈: split-plan の marker も AGENTS.md の hard rule と同じく未編集を要求する側にそろえた。未編集を外す緩和は hard rule の変更に当たるため選ばなかった。
+4. 足りなかった情報・検証手段: `jq -n` で複数行文字列を確かめ、`capture("^...")` が 2 行目の marker に一致することを再現してから直した。
+5. 改善案: jq の正規表現を書くレビューでは、`^` が行頭なのか文字列先頭なのかを 1 行の fixture で確かめる。
+
+使ったスキル: `.agents/skills/implement-issue`、`.agents/skills/write-pull-request`、`.agents/skills/pr-watch`、`receiving-code-review`
