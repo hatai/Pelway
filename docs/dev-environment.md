@@ -101,6 +101,7 @@ Cargo 系タスクはすべて `--locked` 付き。`Cargo.lock` が更新を要�
 - `scripts/agent-gh dev git push` と `scripts/agent-gh review git push` は、pre-push フックの中で `scripts/agent-gh-verify-gate` を呼び、送信先のブランチを作成または更新するときだけ、送るブランチの木が印の木と一致するかを確かめる。門は印を一度だけ開き、同じ fd から通常ファイル・所有者・hardlink 数・サイズ・内容と両方の指紋を確かめる。`.pelway-verify/started/` と gitdir の `pelway-verify-started/` を読み、記録の指紋が現在の印の内容か stat の指紋と一致するとき、記録の対象が `any` のとき、または記録の乱数が印の `verify-id` と同じときは止める。別の世代を指す記録が残っていても、あとで成功した検証の新しい印は止めない。印が無い・形が違う・読み取りや無効化の状態が信頼できないブランチの作成または更新は止まり、停止の理由と `mise run verify` を実行する案内を標準エラーに出す。ブランチの削除だけ・タグだけの push は印なしでも通す。
 - 送るブランチの木と印の木の差が `docs/worklogs/` の下だけなら push を通す。実装者メモは verify の後に commit するための例外である。この例外は印があるときだけ効き、印が無ければ `docs/worklogs/` の下だけの差でも止まる。
 - `PELWAY_AGENT_SKIP_VERIFY_GATE=1` を付けた push はこの門を確かめずに通し、通したことを標準エラーに出す。CI の verify が正本であることは変わらない。
+- 一時 pre-push フックは POSIX shell で動き、verify ゲートと pr-size ゲートは `scripts/agent-gh-clean-env` の `env -i` 許可リストを通して呼ぶ。shell 起動時の環境注入への防御の境界と残存リスクは [agent-gh の一時 pre-push フックの脅威モデル](agents/agent-gh-threat-model.md)を参照する。
 
 ## CI（GitHub Actions）
 
