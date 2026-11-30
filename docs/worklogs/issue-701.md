@@ -64,3 +64,14 @@
 - フックの POSIX shell 化で stdin の複数回利用・全ゼロ sha の扱い・名義の集計を誤り、正しい push が止まるか不正な push が通る。
 - NUL 区切りの core.hooksPath を誤って分割し、タブや改行を含む元のフックの場所を壊す、または元のフックを見逃す。
 - core.hooksPath が空文字のときに空文字を相対パスとして扱い、既定の `<git-common-dir>/hooks` にある元の pre-push を見逃す。
+## 実装者メモ（round 2）
+
+対象 head: baa1eb3eb35c5a9858e7e13f7dfb94b890ddaa4e
+
+1. 詰まった箇所: `scripts/tests/agent-gh.test.sh`: `shell_env_gate_block` の red-check は、先行試験が進めた同じ remote の非 fast-forward と混ざった。別の push 先を使って、helper を外した版で確実に red になる形に直した。
+2. 曖昧だった文: 「PR 本文の失敗の筋の確かめ方にもその試験名を書く。」（PR #888 のレビュー「must-fix」）
+3. 仮定と解釈: `python3 -I` の実行時依存は、verify ゲートが既に `python3 -I` を使うため許容できると解釈した。`PELWAY_AGENT_SKIP_VERIFY_GATE=1` のときは新たに python3 が必要になるが、Pelway の開発環境では verify 基盤のために既に必要な依存とみなし、POSIX shell だけで NUL 区切りを安全に読む実装には戻さなかった。
+4. 足りなかった情報・検証手段: macOS の `/bin/sh` での posix モードと、Bash 版 `/bin/sh` が import した `SHELLOPTS` の細かい挙動は、この Linux 環境では確かめられなかった。
+5. 改善案: `docs/agents/review/tests.md`の「確かめ方を弱める変更」に「安全 gate の配線を外す変更が、monolithic な end-to-end 試験の先行失敗で遮られないか」を足す。
+
+使ったスキル: `.agents/skills/implement-issue`、`.agents/skills/write-pull-request`、`.agents/skills/pr-watch`、`receiving-code-review`、`diagnosing-bugs`
