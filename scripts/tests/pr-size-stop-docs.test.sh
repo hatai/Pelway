@@ -39,7 +39,7 @@ check implement_step6 .agents/skills/implement-issue/SKILL.md \
 check_absent implement_no_consult_push .agents/skills/implement-issue/SKILL.md \
   '相談のため'
 
-# 例外が認められたあとは、push 先に対応する開いた PR のラベルと、その PR が閉じる Issue のコメントを確かめてから push し、メモと必須チェックを経て手順 8 へ戻る。
+# 例外が認められたあとは、push 先に対応する開いた PR で hatai の未編集の tree 承認コメントを確かめてから push し、メモと必須チェックを経て手順 8 へ戻る。
 check implement_exception_resume .agents/skills/implement-issue/SKILL.md \
   '例外が認められたあとに再開するときは' \
   'push 先のリポジトリとブランチを head とする開いた PR に、hatai が書いた未編集で本文先頭が `<!-- pr-size-exception tree=<push する head の tree SHA> -->` のコメントがあること' \

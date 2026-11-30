@@ -56,6 +56,14 @@ while :; do
       try (capture("\\A<!-- pr-size-exception tree=(?<tree>[0-9a-f]{40}) -->").tree) catch empty;
     .data.repository.pullRequest as $pr
     | select($pr != null)
+    | select((($pr.headRef.target.tree.oid // "") | type) == "string")
+    | select(($pr.comments.pageInfo.hasNextPage | type) == "boolean")
+    | select($pr.comments.pageInfo.endCursor == null or ($pr.comments.pageInfo.endCursor | type) == "string")
+    | select(($pr.comments.nodes | type) == "array")
+    | select(all($pr.comments.nodes[]?;
+        (.body | type) == "string" and
+        (.author.login | type) == "string" and
+        (.lastEditedAt == null or (.lastEditedAt | type) == "string")))
     | [
         ($pr.headRef.target.tree.oid // ""),
         ($pr.comments.pageInfo.hasNextPage | tostring),

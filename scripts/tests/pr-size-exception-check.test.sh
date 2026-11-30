@@ -131,6 +131,49 @@ PEC_FAIL=1 run_check "$fix" "$TREE"
 expect_rc graphql_failure_closed 2
 
 new_fx
+graphql "$fix" "$OTHER" true "" "$(comment hatai false 'plain comment')"
+run_check "$fix" "$TREE"
+expect_rc null_cursor_closed 2
+
+new_fx
+graphql "$fix" "$OTHER" true same "$(comment hatai false 'plain comment')"
+jq -n '{data:{repository:{pullRequest:{headRef:{target:{tree:{oid:"0000000000000000000000000000000000000000"}}},comments:{nodes:[],pageInfo:{hasNextPage:true,endCursor:"same"}}}}}}' >"$fix/next-same.json"
+run_check "$fix" "$TREE"
+expect_rc repeated_cursor_closed 2
+
+new_fx
+jq -n --arg tree "$OTHER" '{data:{repository:{pullRequest:{headRef:{target:{tree:{oid:$tree}}},comments:{nodes:[],pageInfo:{hasNextPage:true,endCursor:""}}}}}}' >"$fix/first.json"
+run_check "$fix" "$TREE"
+expect_rc empty_cursor_closed 2
+
+new_fx
+graphql "$fix" "$OTHER" false "" "$valid"
+printf '%s
+' '{}' >>"$fix/first.json"
+run_check "$fix" "$TREE"
+expect_rc multiple_json_closed 2
+
+new_fx
+printf '%s
+' '[]' >"$fix/first.json"
+run_check "$fix" "$TREE"
+expect_rc non_object_json_closed 2
+
+new_fx
+jq -n --arg tree "$OTHER" '{data:{repository:{pullRequest:{headRef:{target:{tree:{oid:$tree}}}}}}}' >"$fix/first.json"
+run_check "$fix" "$TREE"
+expect_rc malformed_payload_closed 2
+
+new_fx
+graphql "$fix" "$OTHER" true c1 "$(comment hatai false 'plain comment')"
+for i in $(seq 1 99); do
+  next=$((i + 1))
+  jq -n --arg end "c$next" '{data:{repository:{pullRequest:{headRef:{target:{tree:{oid:"0000000000000000000000000000000000000000"}}},comments:{nodes:[],pageInfo:{hasNextPage:true,endCursor:$end}}}}}}' >"$fix/next-c$i.json"
+done
+run_check "$fix" "$TREE"
+expect_rc page_limit_closed 2
+
+new_fx
 jq -n '{data:{repository:{pullRequest:null}}}' >"$fix/first.json"
 run_check "$fix" "$TREE"
 expect_rc missing_pr_closed 2
