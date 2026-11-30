@@ -54,3 +54,15 @@ PR-2 は 1 本で追加 1622 行（`mise run pr-size`）になり上限（800 �
   確かめ方: `client/test/fake-pelway-server.test.ts` の 5 件
 - 失敗の筋: 「つながっていません」が ja だけにあり en に無い、同じキーで引けない
   確かめ方: `client/packages/i18n/src/index.test.ts` の「ja と en でキーの集合が一致する」「「つながっていません」を ja と en の同じキーで引ける」
+
+## 実装者メモ（round 1 / PR-2a）
+
+対象 head: 3bfa948d29d9187e41c0d7f1fd7efec6ace25a29
+
+1. 詰まった箇所: 手順 6: `mise run verify` が `deny-check`（RUSTSEC-2026-0620。この差分は `Cargo.lock` に触れず、`scripts/red-check origin/main` で取り出した木でも同じ失敗。#886・PR #887）と `script-test` の `verify-run.test.sh`（#692。同じく origin/main でも失敗）で印が残らず、push は `PELWAY_AGENT_SKIP_VERIFY_GATE=1` で行った。手順 8（積み上げ PR の push）: `scripts/agent-gh-pr-size-gate` は `branch.<名>.gh-merge-base` が無いと base を origin/main として数えるが、実装担当の sandbox では `.git/config` が読み取り専用で書けない（`git config` が `Device or resource busy`）
+2. 曖昧だった文: 「後の PR は前の PR（親 PR）のブランチに積ませる。」（skill `command-team` の「分割を認めるとき」）
+3. 仮定と解釈: `FetchLike`（通信に使う fetch の型）は `@pelway/core` でなく `@pelway/contracts` に置いた。偽サーバー（PR-2a）と通信層（PR-2b）の両方が使い、PR-2a だけでも型検査が通るようにするため。選ばなかった解釈: core に置いて偽サーバーを PR-2b に回す（PR-2b が約 940 行になり上限を超えるため）。既定の接続先 `http://127.0.0.1:8787` は Slint 版 `live.rs` と同じ暫定値（#590 の固定ポートは未確定）。`wire.ts` の型は手書き（#751 の ts-rs の書き出し = PR #884 が未マージ）
+4. 足りなかった情報・検証手段: 積み上げ PR を sandbox から push する手順が `docs/dev-environment.md` に無い（`gh-merge-base` は `gh pr create --base` が書くが、sandbox では書けない）
+5. 改善案: `docs/dev-environment.md` の「実装担当の sandbox（agent-sandbox）」に「積み上げ PR の push に要る `branch.<名>.gh-merge-base` は sandbox から書けない。親 PR のマージ後まで待つか、ホスト側で設定する」を足す
+
+使ったスキル: implement-issue、write-pull-request、ja-text-communication
