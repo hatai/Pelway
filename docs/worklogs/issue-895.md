@@ -42,3 +42,15 @@
 - runbook「11. 代行」の「引き継ぎの発動条件と順序」の 1 に、引き継いだ PR の状態の確認に同じ行を使うことが書かれていない（PR 本文に引用）。
 - 差分が `mise run verify` を壊す（CI の必須チェック）。
 - PR がマージまで届かない（PR の state が `MERGED`）。
+
+## 実装者メモ（round 1）
+
+対象 head: 72b0e977116988b8e2e03bf3016f77bba815a0fd
+
+1. 詰まった箇所: `.agents/skills/pr-watch/pr-digest`: 実 PR #834 で `shas` 行が出ず `/usr/bin/jq: Argument list too long` となった（レビューとコメントの JSON を `jq --argjson` の引数で渡したため）。標準入力に替え、`shas_large_comments` を足した。手順 6: `mise run verify` が `.agents/skills/verify-pelway/verify-run.test.sh` だけで落ちた（この sandbox の `/tmp` が `nobody:nogroup` の所有）。`diagnosing-bugs` の Phase 2 で変更と無関係と切り分け、`TMPDIR=/dev/shm/pelway-895-tmp` で通した。
+2. 曖昧だった文: 「`pelway-review` の担当ごとの最新の Approve の commit の SHA（無ければ `none`）」（Issue #895「受け入れ条件」）
+3. 仮定と解釈: 担当はレビュー本文の末尾行 `Reviewer: agent=` で区別すると解釈した。`codex`・`claude`・`devin` はレビューが無くても常に出し、ほかの担当（実データにある `glm` など）は Approve のあるものだけ出し、末尾行で担当を見分けられない Approve は `approve:unknown` で隠さずに出す形を選んだ。担当を 3 種に限定する解釈と、見分けられない Approve を出さない解釈は選ばなかった（実 PR に `agent=glm` の Approve があり、隠すと前提の照合で Approve の存在を見落とすため）。approve の有効性（委託記録との結び付け・`run=`）はこの行では判定せず skill `command-team` の「マージ」に委ねた。QA は `qa-checklist.md` の条件のうち head との一致だけを読む側に残し、ほか（作成者・未編集・1 行目・`sha:`・`run:`）で絞った。指示に `Assigned:` 行が無かったため `Implementer:` は `model=unknown effort=unknown` とした。command-team の「決まり」の「指示は Issue 番号か PR 番号と skill 名だけにする」に `前提:` の行の例外を 1 文足した（Issue の変更先の列挙には無いが、足さないと決まりと矛盾するため）。
+4. 足りなかった情報・検証手段: 引数の上限は小さい fixture の試験では分からず、実 PR（#834。コメント 32 件・レビュー 16 件）で読むまで見えなかった。sandbox の `/tmp` の所有者と `verify-run.test.sh` の `dir_chain_safe` の関係は手順 6 からは分からず、`docs/dev-environment.md` に `TMPDIR` の指定についての記述が無い。指示の「12/3 9:15 JST までは GLM と Devin の両方の approve で代替可」について、この環境で子タスクを委託できるレビュー用インスタンスは `codex_review` と `claude_review` のみで（`devin_review` は無効、GLM のレビュー用インスタンスは一覧に無い）、main の `docs/agents/decisions.md` に該当する決定の行が無い。
+5. 改善案: `.agents/skills/implement-issue/SKILL.md`の「検査してコミットし、行数を確かめてから push する」に「sandbox の `/tmp` が自分の所有でないときは `verify-run.test.sh` が `make_run_dir` で落ちる。自分が所有する `TMPDIR` を指定してやり直す」を足す。
+
+使ったスキル: `.agents/skills/implement-issue`、`.agents/skills/write-pull-request`、`.agents/skills/pr-watch`、`.agents/skills/diagnosing-bugs`
