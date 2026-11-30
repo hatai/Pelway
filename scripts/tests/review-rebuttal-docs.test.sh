@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # レビューの前回の指摘の再判定（残る・直った・撤回）と、根拠付きの反論による撤回（Issue #793）の
 # 手順の文言を固定するテスト。
-# 位置づけ: 文言がスキルに存在することだけを確かめる決定的な検査（wording pin）であり、
+# 位置づけ: 文言がスキルに存在することだけを確かめる決定的な検査（wording pin、存在の確認）であり、
 # 手順の意味や整合性は評価しない（AGENTS.md「LLM judges」。意味の確認は PR 本文での引用と
 # skill review-pr のレビューで行う）。文言を変えるときはこのテストと同じ PR で直す。
+# hatai の決定による撤回を再び出せないとする例外の文だけは、無いことを確かめる（check_absent）。
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -17,6 +18,18 @@ check() {
   for p in "$@"; do
     if ! grep -qF -- "$p" "$ROOT/$file"; then
       failures+=("$name: $file に無い: $p")
+    fi
+  done
+}
+
+# check_absent <name> <file> <pattern...> — すべての pattern が file に無ければ合格。
+check_absent() {
+  local name="$1" file="$2"
+  shift 2
+  local p
+  for p in "$@"; do
+    if grep -qF -- "$p" "$ROOT/$file"; then
+      failures+=("$name: $file に残っている: $p")
     fi
   done
 }
@@ -52,7 +65,14 @@ check reviewer_withdrawal_ledger .agents/skills/review-pr/SKILL.md \
   'その PR で撤回した指摘の全件を書く台帳で、担当ごとに分けない' \
   '撤回の正本は過去のレビュー全部である' \
   '撤回の根拠となった部分がその後の差分で変わったときだけ、新しい指摘として再び出せる' \
-  '再び出した指摘は新しい指摘として扱い、実装担当の反論はその指摘につきもう 1 回できる' \
+  '撤回の種類（反論による・再判定による・hatai の決定による）でこの決まりに違いは無く' \
+  'hatai の決定による撤回の根拠は hatai の `[rebuttal]` のコメントの根拠の行である' \
+  '再び出した指摘は新しい指摘として扱い、実装担当の反論はその指摘につきもう 1 回できる'
+# 撤回の種類で例外を設けない（Issue #793 の hatai の決定コメント）。例外の文がスキルに残っていないこと。
+check_absent reviewer_withdrawal_no_exception .agents/skills/review-pr/SKILL.md \
+  'hatai の決定による撤回は再び出さない' \
+  '反論による撤回と再判定による撤回に限る'
+check_absent implementer_withdrawal_no_exception .agents/skills/implement-issue/SKILL.md \
   'hatai の決定による撤回は再び出さない'
 
 # 実装担当（手順 9）: 反論の根拠・形・回数。
@@ -64,10 +84,14 @@ check implementer_rebuttal_form .agents/skills/implement-issue/SKILL.md \
   '直さずに反論した指摘は「反論した」と書く'
 check implementer_promise_is_not_rebuttal .agents/skills/implement-issue/SKILL.md \
   '「後で直す」と伝えるだけでは反論にならず、その指摘は must-fix のまま残る'
-# 実装担当（手順 9）: hatai の反論は PR のコメントから読み、直さない。
+# 実装担当（手順 9）: hatai の反論は PR のコメントから読み、直さない。根拠が変わって再び出された指摘は
+# 新しい指摘なので、ほかの must-fix と同じく直すか反論する。
 check implementer_hatai_rebuttal .agents/skills/implement-issue/SKILL.md \
   'Request changes の結果を処理するたびに PR のコメントを読んで確かめる' \
-  'hatai の反論が出た指摘は直さない'
+  'hatai の反論が出た指摘は直さない' \
+  '撤回はどの種類（反論による・再判定による・hatai の決定による）でも同じで' \
+  '撤回した指摘の根拠が変わったため再び出した' \
+  'hatai の反論が出た指摘であっても新しい指摘なので、ほかの must-fix と同じく直すか'
 
 # 実装担当: 止まる条件の 2 行と、反論だけで head が動かない round の push。
 check implementer_stop_rows .agents/skills/implement-issue/SKILL.md \
