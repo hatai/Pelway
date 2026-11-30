@@ -49,3 +49,24 @@
 5. 改善案: `.agents/skills/write-issue/SKILL.md` の「受け入れ条件の書き方」に「`docs/worklogs/` の変更を禁じる条件では、過去ファイルの書き換えと新しい実装者メモを分けて書く」と足す。
 
 使ったスキル: implement-issue, write-pull-request, ax, documenting-with-sources, writing-quotation, stop-ai-slop-jp
+
+## 検証（round 2）
+
+- `TMPDIR=/dev/shm mise run verify` → exit 0（Finished in 259.86s、`script-test: 73 tests ok`）。
+- `mise run pr-size` → exit 0。`pr-size: +172 / -8（追加の上限 800、削除の上限 2000）`。
+
+## 失敗の筋の見直し（round 2）
+
+変化なし（理由: main の pr-size 例外方式の取り込みと競合解消だけで、Dependabot/actions.lock の運用文書の対象と確認方法は変わらない）
+
+## 実装者メモ（round 2）
+
+対象 head: 3a983163dff687d34b08f391cda6d492f2e9a677
+
+1. 詰まった箇所: 手順 9（修正依頼）: PR #883 が `docs/superpowers/specs/agent-team.md` の pr-size 例外の承認形式を書き換え、この PR が同じ箇条の前の行で `actions.lock` の再生成条件を書き換えていたため競合した。
+2. 曖昧だった文: 「解消後は Request changes と同じ流れで進める（手順 5・6 のやり直し・本文の sha 更新・ラウンドサマリー・手順 8 の再委託）」（`.agents/skills/implement-issue/SKILL.md`「修正依頼」）
+3. 仮定と解釈: 開発リードがレビューと QA の再実行を引き受けたため、このスレッドでは再委託せず、`### review round` の見出しを付けない衝突解消の報告コメントにした。競合は隣接する別の箇条の変更で両立すると解釈し、この PR の Dependabot/actions.lock の箇条と PR #883 の tree SHA に結び付いた pr-size 例外の箇条を両方残した。落とした変更はない。
+4. 足りなかった情報・検証手段: レビューと QA は開発リードが再実行するため、この round では競合解消後の head に対する有効なレビュー結果は無い。
+5. 改善案: `.agents/skills/implement-issue/SKILL.md` の「修正依頼」に「レビューを経ない修正で見出し付きのラウンドサマリーを出すか」を明記する。
+
+使ったスキル: implement-issue
