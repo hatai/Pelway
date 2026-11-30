@@ -45,7 +45,7 @@ AI 開発チームの実装担当が、GitHub Issue 1 件を Draft PR 1 本に�
 | 手順 8 の helper `required-checks` が、実行し直しても続けて 3（判定できない）を返した | 2 回の実行の標準エラー出力と、対象の PR 番号 |
 | レビューの委託が `runtimeMode: "auto-accept-edits"` で受け付けられず、子タスクが作られなかった。`auto`・`full-access` に変えて委託し直さない | 委託の指定（`target`・`runtimeMode`）と、返ったエラー文 |
 | 合成済みの設定で必須の役に当たる担当が使えない（手順 8・9 の `effective` の JSON の `missing` に担当が入る）のに、レビューの委託または Draft の解除に進もうとした。PR は Draft のまま、委託も解除もしない（codex が使えないあいだは現在の head への codex の有効な Approve が取れず、skill `command-team` の「マージ」の条件を満たせないため。優先順位の表で選ばれたほかの担当の結果では代えない） | `missing` に入った担当と、それを出した実行の対象（login・ファイル）。Draft のまま置いた PR の番号と、人が選ぶ選択肢（codex を `use` に戻す・人が担当を割り当て直す・codex の復帰を待つ） |
-| 委託が 2 回連続で `failed`（`checks timeout` と `wrong runtime` は数えない） | 試したこと（レビュー結果の回数・担当・effort） |
+| 委託が 2 回連続で `failed`（`checks timeout`・`wrong runtime`・利用の上限による `failed` は数えない） | 試したこと（レビュー結果の回数・担当・effort） |
 
 レビューの結果への対応の途中でこの表の条件に当たったときは、止まる前に手順 9 の形のラウンドサマリーを PR に残す。`verdict` には受け取ったレビューの結果を写し、`must-fix:` には未対応のまま止まる旨を書く。
 
@@ -220,7 +220,7 @@ EOF
 
 ローカルのブランチ名が push 先と違うとき（手順 6 で `HEAD:<PRブランチ>` に push したとき。PR を作る前に止まった作業を別名の作業ツリーで引き継いだ場合）は、`pr create` に `--head <PRブランチ>` を付け、push 先のブランチを PR の head に指定する。`--head` を省くと gh はローカルの別名に当たる remote のブランチを探し、それは `origin` に無いため、非対話では PR を作れない。作成後に `scripts/agent-gh dev pr view <PR 番号> --json headRefName --jq .headRefName` が、最初の指示に書かれた push 先の `<PRブランチ>` と同じことを確かめ、違えば止まる条件と同じ扱いにする。
 
-修正依頼の場合は PR を作り直さない。push したあと `scripts/agent-gh dev pr edit` で本文の「レビューと QA」と「対象」の sha を更新する。
+修正依頼の場合は PR を作り直さない。push したあと `python3 -I scripts/pr-body-update <PR 番号> --verified <sha>` で本文の「レビューと QA」の最後に検証した sha（`--verified` には、手順 6 で確かめて実装者メモの「対象 head」に記入した push 後の SHA を渡す）と「対象」の HEAD（PR の現在の `headRefOid`）を書き換える。書き換わるのはこの 2 行の sha だけで、行の前後の文とほかの行は変わらない（行の形は skill `write-pull-request` の手順 4）。終了コードは 0 が書き換えて書き込みの応答まで確認できた、2 が引数の誤り、1 は書き換えなかった（決まった行の過不足。節の見出しや印の行が本文に無い・複数あるか、印の直後に sha が無い。読み取った後に PR が変わった。または GitHub の読み書きの失敗）か、書き換えたあとの照合に失敗した（終了コード 1 でも本文は書き換わっていることがある。stderr に「書き換えましたが」と出て head が進んでいたときはもう一度実行し、返った本文が送った内容と違うときは GitHub で本文を確かめる）。決まった行の過不足で終わったときは stderr に節名と行番号が出るので、そのとおりに本文を直して（足りない行は足す、重なる行や余分な見出しは除く。`scripts/agent-gh dev pr edit <PR 番号> --body-file`）やり直す。道具は書き込む直前に PR を読み直して変わっていれば止まるが、その間に重なった本文の編集は上書きされるので、道具が動いている間はその PR の本文を編集しない。
 
 PR 本文の「レビューと QA」には round の履歴を書かず、実装者メモ（`docs/worklogs/issue-<N>.md`）を指す 1 行と、最後に検証した sha だけを書く。round の履歴の正本は実装者メモとする（round サマリーのコメント（手順 9）は別に残す）。
 
@@ -254,13 +254,15 @@ PR の必須チェック（`mise run verify` と `pr-size`）が通ったら、�
 
 レビュー担当もチェックが終わるまで待ってからレビューする。委託した子が `error: checks timeout` を報告したときも、同じラウンドとして数えずに完了を待って再委託する。
 
+利用の上限による failed は、上限が解けると自動で再開される。利用の上限かどうかは、子の報告に `error:` が無いか文言だけでは決められないとき、`t3_thread_read`（`view: activity`）の error で確かめる（`Usage limit reached` など）。初回を含む委託に付く Guard が head のずれを止めるので、手で予約しない。Guard が止めた実行の代わりに今の head を見てもらうには、上限が解けて自動再開が終わってから新しい委託記録を残して委託し直す。上限による failed は 2 回連続の failed に数えない。
+
 ラウンドの数え方は skill `command-team` の「レビューのラウンド」のとおり。同じ head は 1 ラウンドに数え、コンフリクトの解消を含まない main の取り込みだけで head が変わっても新しいラウンドにしない（main の取り込みで head が変わったときは、同じラウンドのままレビューをやり直す）。修正のラウンドの回数では止めない。
 
 担当と effort は skill `command-team` の「レビュー担当と effort」の表で決める（通常は PR 番号の偶奇、高リスクは使える担当全て、抜き取りは PR 番号を 4 で割った余りが 0 のとき `sampling` の担当を追加。自分が Devin CLI で実装した PR には Devin CLI を付けない）。差分が `unsafe` を足している、`.github/workflows/`・`scripts/agent-gh`・`AGENTS.md`・`.agents/skills/`・`docs/agents/` のどれかが変わっている、`agent-team.toml` を変えている、認証・認可・トークン・鍵・暗号・sandbox・egress・gateway・テナント分離・監査に触れている、のどれかに当たるときは Assigned 行に `security=yes` を付ける。
 
 委託の直前に、main の最新の `docs/dev-environment.md` で、割り当てる担当と回し先の両方の節（「専用 home での確認」と「レビュー担当の Claude」）の `保留中:` の行の有無を確かめる。保留の間は、使えない担当の番をもう片方の担当に回し（Codex の保留なら Claude、Claude の保留なら Codex）、両方使えなければ人間に知らせる。
 
-`delegate_task` で、ラウンドごとに新規に委託する（同じ委託への追記送信はしない）。task は次の 2 行にする（1 行目が skill 指示、2 行目が割り当ての行）:
+`delegate_task` で、ラウンドごとに新規に委託する（同じ委託への追記送信はしない）。task の最初の 2 行は次のとおりにする（1 行目が skill 指示、2 行目が割り当ての行。`Guard:` の行は下の段落で足す）:
 
 ```
 PR #<M> をレビューする。skill review-pr に従う。
@@ -277,7 +279,7 @@ Assigned: role=review agent=<codex|claude|devin> model=<モデル名> effort=<ef
 
 担当の決定（`priority.review` の条件ごとの並びと使える担当）とモデル（`[agents.<担当>].models`）は、呼び出し側の開発者の `agent-team.local.toml` を重ねた結果から読む。重ねる土台は、レビューされるブランチの版ではなく main の承認済みの版にする（実装担当が自分の worktree の toml・local・`scripts/agent-team-config` を使うと、レビューされる PR 自身が担当とモデルを選べてしまう）。読み方: `MAIN_CO="$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")"`（本体の checkout。自分の作業ツリーではない）として、一時ファイルに `"$MAIN_CO/scripts/agent-gh" dev api -H "Accept: application/vnd.github.raw" "repos/hatai/Pelway/contents/agent-team.toml?ref=main"` の出力を置く（`scripts/agent-gh` も本体の版を使う。相対パスだと実装のブランチの版が走り、取得結果自体を改ざんできる）。`"$MAIN_CO/scripts/agent-team-config" effective <login> <一時の toml> "$MAIN_CO/agent-team.local.toml"` を走らせる（local のパスは、無い場合もこの形で必ず渡す。省くと `<一時の toml>` と同じディレクトリの `agent-team.local.toml` が既定で読まれ、その場所は実装担当が書き込めるため自己選択に戻る。無ければ共有の値に戻るだけ。local が無ければ共有の値。上書きできる項目は `docs/superpowers/specs/agent-team.md` の「開発者ごとの上書き」）。読めなければ委託を止める。レビューの隔離を担う値（`instance.review`）と `effort.option` は上書きできないため、重ねた結果ではなく先に取得した同じ main の版から読む（承認の必須条件は toml には無いため、command-team の「マージ」の決まりを使う）。マージの判定に使う「レビューに要した担当の集合」は、指揮役がこの同じ読み方で自分の側から計算し直す（実装担当の読んだ集合は委託の記録にだけ使い、判定には使わない）。読んだ `[agents.<担当>].instance.review` が main の最新の版の `docs/dev-environment.md`（読めなければ委託を止める）の「レビュー担当の Codex」「レビュー担当の Claude」「レビュー担当の Devin CLI」の節が名指すインスタンスと一致しなければ、委託を止める。重ねた結果で共有の規則の必須の役に当たる担当が使えないとき（`effective` の JSON の `missing` に codex が入る。判定は `missing` か `developers.<login>.use` の値で行い、標準エラーの警告では確かめない — 警告には local のキー名がそのまま入るため、細工したキー名が不足の印を装いうる）は、レビューを委託せず PR は Draft のままにし、「止まる条件」の表の行どおり止まる（codex が使えないあいだは現在の head への codex の有効な Approve が取れず、マージの条件を満たせない — skill `command-team` の「マージ」。優先順位の表でほかの担当が選ばれていても回さず、その担当の結果で Draft を解除させない。割り当て直しと codex の復帰待ちのどちらにするかは人が決める。`priority.review` を local で変えてもこの関門は下げられない）。`effective` の実行自体が失敗する（toml を取得できない・検証を通らない・出力を読めない）ときは不足なしとみなさず、確かめられないまま委託・Draft の解除に進まない（読めなければ委託を止める決まりと同じ扱い）。
 
-`delegate_task` の呼び出しは、次のブロックを丸ごと写し、`<...>` を上の表と割り当ての行で埋める。`role`・`runtimeMode`・`isolation` は担当によらず同じ値で、省かない（省くと子が sandbox の外の権限で動き、レビュー担当は `error: wrong runtime` で止まる）。devin の `options` は `{}` にする。委託が拒否されても `auto`・`full-access` に変えない。`auto-accept-edits` で委託できないときは、委託せずに止まる（「止まる条件」の行。状態の行は `stopped`）。
+`delegate_task` の呼び出しは、次のブロックを丸ごと写し、`<...>` を上の表と割り当ての行で埋める。`role`・`runtimeMode`・`isolation` は担当によらず同じ値で、省かない（省くと子が sandbox の外の権限で動き、レビュー担当は `error: wrong runtime` で止まる）。devin の `options` は `{}` にする。`task` の値は最初の 2 行だけを示し、下の段落の `Guard:` の行を足してから使う。委託が拒否されても `auto`・`full-access` に変えない。`auto-accept-edits` で委託できないときは、委託せずに止まる（「止まる条件」の行。状態の行は `stopped`）。
 
 ```json
 {
@@ -297,7 +299,7 @@ Assigned: role=review agent=<codex|claude|devin> model=<モデル名> effort=<ef
 
 レビュー担当は、委託の指示とは別に、開始時に fail-closed のツール一覧チェックを行う（開始時に渡されたツール名の一覧を記録し、merge・Issue の変更・comment などの書き込み系ツールが含まれる、または一覧が読めないときは何もせず終了する。チェックの本体は skill `review-pr` の「決まり」）。チェックに失敗したレビュー（`verdict: failed` で `error:` が `設定の不備:` で始まるもの）は結果を採用しない（「止まる条件」の表のとおり止まり、再委託しない。投稿済みのレビューも「有効な Approve」に数えない — 数え方は手順 9）。
 
-再委託（同じ PR の 2 回目以降の委託）と、委託を後から出す遅延実行タスクでは、task の 2 行の後に `Guard:` の行（実行時点の head と成果の有無を確かめ、外れていれば何もせず終了する定型文）を足す。委託先の worktree に参照する手順書が無いときは、PR がそのパスを変えていなければ対象 head の版を、変えていれば main の版を、GitHub の contents API で読む（レビューの委託先は、変わっていないパスも main の版に限る review-pr の決まりが優先する）。どちらも形と確かめ方は skill `command-team` の「レビュー担当と effort」の「再委託・遅延実行タスクの陳腐化ガード」と「委託先の worktree に手順書が無いとき」に従う。
+レビューの委託（初回・再委託）と、委託を後から出す遅延実行タスクでは、task の 2 行の後に `Guard:` の行（実行時点の head と成果の有無を確かめ、外れていれば何もせず終了する定型文）を足す。委託先の worktree に参照する手順書が無いときは、PR がそのパスを変えていなければ対象 head の版を、変えていれば main の版を、GitHub の contents API で読む（レビューの委託先は、変わっていないパスも main の版に限る review-pr の決まりが優先する）。どちらも形と確かめ方は skill `command-team` の「レビュー担当と effort」の「委託・遅延実行タスクの陳腐化ガード」と「委託先の worktree に手順書が無いとき」に従う。
 
 委託したら返答を終えて完了の通知を待つ（ポーリングしない）。このときの最後の返答は、下の「ターンの終わりの状態の行」の `waiting-review` にする。チェックの完了を待って返答を終えるときは `waiting-checks` にする。高リスクで複数担当にしたときも含め、その head の必要な実行（下の「必要な実行」）の結果がそろうまで次に進まない。
 
@@ -405,7 +407,7 @@ scripts/agent-gh dev pr ready <PR 番号>
 
 1 で直したとき以外は、Approve の後は PR に push しない。実装者メモのみのコミットでも head が動き、command-team のマージ規則によりレビューのやり直しになる。メモの追記が必要なときは、修正 round の手順 5・6（レビュー委託の前）で行う。
 
-複数のレビュー担当の判定が割れたら（approve と request-changes が混ざったら）、修正側（request-changes）の指摘を優先して対応する（セキュリティの指摘は特に修正側を優先する。skill `command-team` の「レビューのラウンド」）。Issue にそれぞれの要点をコメントし、request-changes 側の must-fix に対応する修正 round をそのまま進める（判定が割れたこと自体ではエスカレーションしない）。ただし round 4 以降のレビューで request-changes 側の must-fix にセキュリティ領域の指摘があるときは、手順 9 の形のラウンドサマリーを PR に残してから、「止まる条件」の表のとおり止まる。委託の子が `failed` を報告したら、`error: checks timeout` は待って同じラウンドを数えずに再委託し、`error: wrong runtime` は手順 8 のブロックと突き合わせて委託の設定を直し、同じラウンドを数えずに再委託する。`error:` が `設定の不備:` で始まるときは再委託せずに止まる（止まる条件）。それ以外は 1 回だけ再委託する（2 回連続で止まる条件）。
+複数のレビュー担当の判定が割れたら（approve と request-changes が混ざったら）、修正側（request-changes）の指摘を優先して対応する（セキュリティの指摘は特に修正側を優先する。skill `command-team` の「レビューのラウンド」）。Issue にそれぞれの要点をコメントし、request-changes 側の must-fix に対応する修正 round をそのまま進める（判定が割れたこと自体ではエスカレーションしない）。ただし round 4 以降のレビューで request-changes 側の must-fix にセキュリティ領域の指摘があるときは、手順 9 の形のラウンドサマリーを PR に残してから、「止まる条件」の表のとおり止まる。委託の子が `failed` を報告したら、`error: checks timeout` は待って同じラウンドを数えずに再委託し、`error: wrong runtime` は手順 8 のブロックと突き合わせて委託の設定を直し、同じラウンドを数えずに再委託する。利用の上限による failed は手順 8 の扱いに従う。`error:` が `設定の不備:` で始まるときは再委託せずに止まる（止まる条件）。それ以外は 1 回だけ再委託する（2 回連続で止まる条件）。
 
 hatai の指示がこの手順と食い違うとき（例: 「nit 対応して。レビューは不要」）は、指示の範囲だけを行い、省いた手順（must-fix の修正・再レビュー・`pr ready` など）を、最後の返答の前のメッセージで名指しする。
 

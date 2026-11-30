@@ -648,75 +648,78 @@ if [[ "${1:-}" == "git" ]]; then
     hooks_dir="$abs_hooks_dir"
     cleanup_paths+=("$hooks_dir")
     cat >"$hooks_dir/pre-push" <<'HOOK'
-#!/usr/bin/env bash
-set -euo pipefail
-input="$(cat)"
-bad=()
+#!/bin/sh
+# /bin/sh が Bash の場合、Bash は起動時に環境から関数を import する。Bash の POSIX モードでは
+# unset は特別 builtin として関数より先に解決されるため、まず builtin という名前の関数を落としてから
+# declare -F の一覧を unset する。Dash などでは BASH_VERSION が無く、この分岐は実行されない。
+unset -f builtin 2>/dev/null || :
+case ${BASH_VERSION:+yes} in
+  yes)
+    while builtin read -r _ _ fn; do
+      builtin unset -f "$fn"
+    done <<EOF_FUNCS
+$(builtin declare -F)
+EOF_FUNCS
+    ;;
+esac
+set -eu
+input_file="$PELWAY_AGENT_HOOKS_DIR/push-input"
+cat >"$input_file"
+bad_file="$PELWAY_AGENT_HOOKS_DIR/bad-authors"
+: >"$bad_file"
+tab=$(printf '\011')
 while read -r _lref loid _rref _roid; do
-  [[ -n "${loid:-}" && ! "$loid" =~ ^0+$ ]] || continue # 削除（全ゼロ）は確かめるコミットが無い
-  # 代入の形で呼び、git log の失敗で止める（プロセス置換だと失敗が通ってしまう）。
+  [ -n "${loid:-}" ] || continue
+  case "$loid" in
+    *[!0]*) ;;
+    *) continue ;; # 削除（全ゼロ）は確かめるコミットが無い
+  esac
   # --no-replace-objects: refs/replace で別のコミット（名義の違うもの）に見せ替えた履歴を読まないため
-  log="$(git --no-replace-objects log --format='%h%x09%an%x09%cn' "$loid" --not --remotes=origin)"
-  while IFS=$'\t' read -r h an cn; do
-    [[ -n "$h" ]] || continue
-    [[ "$an" == "$PELWAY_AGENT_PUSH_NAME" && "$cn" == "$PELWAY_AGENT_PUSH_NAME" ]] || bad+=("$h author=$an committer=$cn")
-  done <<<"$log"
-done <<<"$input"
-if ((${#bad[@]})); then
+  log="$(git --no-replace-objects log --format='%h%x09%an%x09%cn' "$loid" --not --remotes=origin)" || {
+    echo "agent-gh: push を止めました: $loid の履歴を読めません" >&2
+    exit 1
+  }
+  printf '%s\n' "$log" | while IFS="$tab" read -r h an cn; do
+    [ -n "$h" ] || continue
+    if [ "$an" != "$PELWAY_AGENT_PUSH_NAME" ] || [ "$cn" != "$PELWAY_AGENT_PUSH_NAME" ]; then
+      printf '  %s author=%s committer=%s\n' "$h" "$an" "$cn" >>"$bad_file"
+    fi
+  done
+done <"$input_file"
+if [ -s "$bad_file" ]; then
   echo "agent-gh: push を止めました。$PELWAY_AGENT_PUSH_NAME 以外の名義のコミットが含まれています:" >&2
-  printf '  %s\n' "${bad[@]}" >&2
+  cat "$bad_file" >&2
   echo "agent-gh: $PELWAY_AGENT_PUSH_GUIDE" >&2
   exit 1
 fi
 # Git が送るブランチの木が verify の通った木の印と一致するかを確かめる（#807）。
 # 差が docs/worklogs/ の下だけなら、実装者メモのコミットとして通す。
-if [[ "${PELWAY_AGENT_SKIP_VERIFY_GATE:-}" == 1 ]]; then
+if [ "${PELWAY_AGENT_SKIP_VERIFY_GATE:-}" = 1 ]; then
   echo "agent-gh: PELWAY_AGENT_SKIP_VERIFY_GATE=1 のため verify の印を確かめずに push します" >&2
-elif [[ -n "$PELWAY_AGENT_VERIFY_GATE" ]]; then
-  bash "$PELWAY_AGENT_VERIFY_GATE" "$@" <<<"$input"
+elif [ -n "${PELWAY_AGENT_VERIFY_GATE:-}" ]; then
+  (
+    set -- bash "$PELWAY_AGENT_VERIFY_GATE" "$@"
+    . "$PELWAY_AGENT_CLEAN_ENV"
+  ) <"$input_file"
 else
   echo "agent-gh: push を止めました: verify ゲートの設定がありません" >&2
   exit 1
 fi
 # dev 役では、Git が送るブランチの更新ごとに差分の行数を測り、上限を超えて例外が無ければ止める（#642）
-if [[ -n "$PELWAY_AGENT_PR_SIZE_GATE" ]]; then
-  bash "$PELWAY_AGENT_PR_SIZE_GATE" "$@" <<<"$input"
+if [ -n "${PELWAY_AGENT_PR_SIZE_GATE:-}" ]; then
+  (
+    set -- bash "$PELWAY_AGENT_PR_SIZE_GATE" "$@"
+    . "$PELWAY_AGENT_CLEAN_ENV"
+  ) <"$input_file"
 fi
-# スコープと値は `-z` の NUL 区切り（scope\0value\0 の並び）で読む。タブや改行を含むパスを壊さないため
-# （`--show-scope` の区切りはタブで、パスにタブがあると awk のフィールド切りで後ろが落ちる）。
-# agent-gh はこのフックを core.hooksPath の一時設定（command スコープの -c）経由で起動するため、
-# 照会は必ず終了コード 0 で、command スコープの値として一時フックの dir が取れなければならない。
-# 「キー無し」（終了コード 1）を「設定なし＝既定の場所」と読むと、照会自体の失敗（読み取り先を
-# GIT_CONFIG で別ファイルに固定された環境など）を「設定なし」と取り違え、既存のフックを見逃した
-# まま push してしまう。終了コード 0 以外、または command スコープの値に一時フックの dir が無い
-# ときは、既存のフックを確認できないまま push しない。NUL を含む出力は bash の変数に入らず、
-# プロセス置換は終了コードを返さないため、一時ファイルに書いて値と終了コードを同じ呼び出しから
-# 得る。一時ファイルは一時フックの dir（絶対パス・親側の cleanup が消す）の中に置く。呼び出しの
-# TMPDIR が相対パスや存在しない dir を指していても、確実に作れる場所にするため。
+# スコープと値は `-z` の NUL 区切り（scope\0value\0 の並び）で読む。タブや改行を含むパスを壊さないよう、
+# POSIX shell の read では扱えない NUL 区切りの解析と元のフックの起動を Python helper に委譲する。
+# 元のフックは利用者またはリポジトリが置く任意の処理なので、環境を消毒せずに呼ぶ（#701）。
 cfg_out="$PELWAY_AGENT_HOOKS_DIR/cfg.out"
+cfg_err="$PELWAY_AGENT_HOOKS_DIR/cfg.err"
 cfg_rc=0
-cfg_err="$(git config -z --show-scope --get-all --type=path core.hooksPath 2>&1 >"$cfg_out")" || cfg_rc=$?
-orig=""
-got_tmp=0
-while IFS= read -r -d '' scope && IFS= read -r -d '' val; do
-  if [[ "$scope" == command ]]; then
-    [[ "$val" == "$PELWAY_AGENT_HOOKS_DIR" ]] && got_tmp=1
-  else
-    orig="$val"
-  fi
-done <"$cfg_out"
-if ((cfg_rc != 0)); then
-  echo "agent-gh: core.hooksPath の読み取りに失敗したため push を止めました${cfg_err:+: $cfg_err}" >&2
-  exit 1
-fi
-if ((!got_tmp)); then
-  echo "agent-gh: core.hooksPath の照会で一時フックの設定を確認できないため push を止めました" >&2
-  exit 1
-fi
-orig="${orig:-$(git rev-parse --git-common-dir)/hooks}"
-if [[ -x "$orig/pre-push" ]]; then
-  "$orig/pre-push" "$@" <<<"$input"
-fi
+git config -z --show-scope --get-all --type=path core.hooksPath >"$cfg_out" 2>"$cfg_err" || cfg_rc=$?
+python3 -I "$PELWAY_AGENT_ORIGINAL_HOOK" "$PELWAY_AGENT_HOOKS_DIR" "$cfg_out" "$cfg_err" "$cfg_rc" "$@" <"$input_file"
 HOOK
     chmod 700 "$hooks_dir/pre-push"
     if [[ ! -x "$hooks_dir/pre-push" ]]; then
@@ -725,15 +728,18 @@ HOOK
     fi
     # verify のゲート（#807）は dev / review の両方の push に掛ける。pr-size のゲート（#642）は dev 役だけに掛け、
     # review 役では空にして呼び出し元の値も使わない
-    PELWAY_AGENT_VERIFY_GATE="$(CDPATH='' cd "$(dirname "$0")" && pwd)/agent-gh-verify-gate"
+    scripts_dir="$(CDPATH='' cd "$(dirname "$0")" && pwd)"
+    PELWAY_AGENT_VERIFY_GATE="$scripts_dir/agent-gh-verify-gate"
+    PELWAY_AGENT_CLEAN_ENV="$scripts_dir/agent-gh-clean-env"
+    PELWAY_AGENT_ORIGINAL_HOOK="$scripts_dir/agent-gh-run-original-hook"
     if [[ "$role" == dev ]]; then
       PELWAY_AGENT_PUSH_GUIDE="該当コミットを scripts/agent-gh dev git commit で作り直してから push してください"
-      PELWAY_AGENT_PR_SIZE_GATE="$(CDPATH='' cd "$(dirname "$0")" && pwd)/agent-gh-pr-size-gate"
+      PELWAY_AGENT_PR_SIZE_GATE="$scripts_dir/agent-gh-pr-size-gate"
     else
       PELWAY_AGENT_PUSH_GUIDE="該当コミットを $push_name の名義で作り直してから push してください"
       PELWAY_AGENT_PR_SIZE_GATE=""
     fi
-    export PELWAY_AGENT_PUSH_NAME="$push_name" PELWAY_AGENT_PUSH_GUIDE PELWAY_AGENT_HOOKS_DIR="$hooks_dir" PELWAY_AGENT_PR_SIZE_GATE PELWAY_AGENT_VERIFY_GATE
+    export PELWAY_AGENT_PUSH_NAME="$push_name" PELWAY_AGENT_PUSH_GUIDE PELWAY_AGENT_HOOKS_DIR="$hooks_dir" PELWAY_AGENT_PR_SIZE_GATE PELWAY_AGENT_VERIFY_GATE PELWAY_AGENT_CLEAN_ENV PELWAY_AGENT_ORIGINAL_HOOK
     # git_cfg の最後（呼び出し元の引数とサブコマンドの直前）に置き、ほかの設定より後で効かせる。
     git_cfg+=(-c "core.hooksPath=$hooks_dir")
   fi

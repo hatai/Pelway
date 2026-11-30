@@ -46,6 +46,28 @@ check implementer_checks_timeout .agents/skills/implement-issue/SKILL.md \
 check runbook_checks_timeout docs/agents/grokbot-runbook.md \
   '`error: checks timeout` なら'
 
+# 利用の上限による failed は自動で再開されるため、手で予約せず、連続 failed に数えない。
+check implementer_limit_resume .agents/skills/implement-issue/SKILL.md \
+  '利用の上限による failed は、上限が解けると自動で再開される' \
+  '利用の上限かどうかは、子の報告に `error:` が無いか文言だけでは決められないとき、`t3_thread_read`（`view: activity`）の error で確かめる（`Usage limit reached` など）' \
+  '初回を含む委託に付く Guard が head のずれを止めるので' \
+  '手で予約しない' \
+  'Guard が止めた実行の代わりに今の head を見てもらうには、上限が解けて自動再開が終わってから新しい委託記録を残して委託し直す' \
+  'レビューの委託（初回・再委託）と、委託を後から出す遅延実行タスクでは、task の 2 行の後に `Guard:` の行' \
+  '上限による failed は 2 回連続の failed に数えない' \
+  '委託が 2 回連続で `failed`（`checks timeout`・`wrong runtime`・利用の上限による `failed` は数えない）'
+check implementer_limit_resume_step9 .agents/skills/implement-issue/SKILL.md \
+  '利用の上限による failed は手順 8 の扱いに従う'
+check guard_scope_command_team .agents/skills/command-team/SKILL.md \
+  '- 委託・遅延実行タスクの陳腐化ガード' \
+  'レビュー・QA の委託（初回・再委託）と、遅延実行タスク' \
+  'ブロックの `task` は最初の 2 行だけを示し、`Guard:` の行は下の「委託・遅延実行タスクの陳腐化ガード」で足す'
+
+check guard_task_shape_implement .agents/skills/implement-issue/SKILL.md \
+  'task の最初の 2 行は次のとおりにする' \
+  '`Guard:` の行は下の段落で足す' \
+  '`task` の値は最初の 2 行だけを示し、下の段落の `Guard:` の行を足してから使う'
+
 # 実装担当は PR 外の所見を終わりの報告に書き、公開の Issue を立てない。
 check implementer_out_of_scope .agents/skills/implement-issue/SKILL.md \
   'PR 外の所見を受けたら、終わりの報告（指揮役か hatai あて）の `out-of-scope:` の行に書き、公開の Issue は立てない'
