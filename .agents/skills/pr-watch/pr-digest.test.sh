@@ -231,7 +231,7 @@ cat >"$fix/conversation.json" <<'EOF'
 [{"id":601,"user":{"login":"hatai","type":"User"},
   "created_at":"2026-01-02T00:00:00Z","updated_at":"2026-01-02T00:00:00Z",
   "html_url":"https://github.com/hatai/Pelway/pull/217#issuecomment-601",
-  "body":"<!-- pr-size-exception --> 900 行超過を認める"}]
+  "body":"<!-- pr-size-exception tree=0123456789abcdef0123456789abcdef01234567 --> 900 行超過を認める"}]
 EOF
 run_digest "$fix"
 expect_rc open_conversation 11
