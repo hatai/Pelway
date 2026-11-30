@@ -1050,6 +1050,20 @@ work_git config --unset core.hooksPath
 [[ -e "$PUSH_DIR/orighook-called" ]] || failures+=("orighook_tab: original pre-push not called")
 [[ "$(remote_ref agent/author_block)" == "$before" ]] || failures+=("orighook_tab: remote ref changed")
 
+# core.hooksPath が空文字なら、既定の <git-common-dir>/hooks を見る。空文字を相対パスとして cwd の pre-push を
+# 探す形に戻ると、既定の拒否フックを見逃して push が通る。
+mkdir -p "$PUSH_DIR/work/.git/hooks"
+printf '#!/usr/bin/env bash\ntouch "$ORIGHOOK_EMPTY_CALLED"\nexit 1\n' >"$PUSH_DIR/work/.git/hooks/pre-push"
+chmod +x "$PUSH_DIR/work/.git/hooks/pre-push"
+work_git config core.hooksPath ''
+OUT="$(cd "$PUSH_DIR/work" && ORIGHOOK_EMPTY_CALLED="$PUSH_DIR/orighook-empty-called" PATH="$RGBIN:$PATH" bash "$SCRIPT" dev git push origin HEAD 2>&1)"
+RC=$?
+work_git config --unset core.hooksPath
+rm -f "$PUSH_DIR/work/.git/hooks/pre-push"
+[[ "$RC" != 0 ]] || failures+=("orighook_empty_path: exit 0, want non-zero")
+[[ -e "$PUSH_DIR/orighook-empty-called" ]] || failures+=("orighook_empty_path: default pre-push not called")
+[[ "$(remote_ref agent/author_block)" == "$before" ]] || failures+=("orighook_empty_path: remote ref changed")
+
 # core.hooksPath の読み取り自体に失敗するとき（存在しないユーザの `~` を含む値は --type=path の展開で失敗する。フック内では agent-gh の -c が command スコープで効くため git log 等は動くが、全値を展開する --get-all --type=path は失敗する）は、既存のフックを確認できないまま push しない
 work_git config core.hooksPath '~agent-gh-no-such-user/hooks'
 OUT="$(cd "$PUSH_DIR/work" && PATH="$RGBIN:$PATH" bash "$SCRIPT" dev git push origin HEAD 2>&1)"
@@ -1176,6 +1190,25 @@ OUT="$(cd "$PUSH_DIR/work" && BASH_ENV="$payload" PELWAY_AGENT_SKIP_VERIFY_GATE=
 RC=$?
 [[ "$RC" == 0 ]] || failures+=("shell_env_valid_push: exit $RC, want 0: $OUT")
 [[ "$(remote_ref agent/shell_env)" == "$(work_git rev-parse HEAD)" ]] || failures+=("shell_env_valid_push: remote ref not updated")
+
+# Bash ゲートだけを即座に成功させる payload でも、verify の印の無い木は止まる。helper を通さない
+# 配線に戻ると verify ゲートと pr-size ゲートの両方が payload で成功し、この push が通ってしまう。
+# 前の試験で remote が汚れていても非 fast-forward と区別できるよう、別の push 先で確かめる。
+setup_push_repo shell_env_gate
+gate_payload="$PUSH_DIR/bash-env-gate-payload"
+cat >"$gate_payload" <<'EOS'
+case "$0" in
+  */agent-gh-verify-gate|*/agent-gh-pr-size-gate) exit 0 ;;
+esac
+EOS
+before_gate="$(remote_ref agent/shell_env_gate)"
+printf 'gate injection probe\n' >"$PUSH_DIR/work/gate-injection-probe.txt"
+(cd "$PUSH_DIR/work" && "$REAL_GIT" add gate-injection-probe.txt && as 'pelway-dev[bot]' commit -q -m shell-env-gate-unverified)
+OUT="$(cd "$PUSH_DIR/work" && BASH_ENV="$gate_payload" PELWAY_AGENT_SKIP_VERIFY_GATE='' PELWAY_AGENT_SKIP_RESIGN=1 PATH="$RGBIN:$PATH" bash "$SCRIPT" dev git push origin HEAD 2>&1)"
+RC=$?
+[[ "$RC" != 0 ]] || failures+=("shell_env_gate_block: exit 0, want non-zero")
+[[ "$(remote_ref agent/shell_env_gate)" == "$before_gate" ]] || failures+=("shell_env_gate_block: remote ref changed")
+[[ "$OUT" == *'verify が通った木の印を確認できません'* ]] || failures+=("shell_env_gate_block: not stopped by the verify gate: $OUT")
 
 # /bin/sh が Bash の環境でも、生成フックの先頭で import 済みの関数を落とす。hook 本体の写しを
 # Bash への symlink を shebang に付けて実行し、builtin / unset を差し替える関数も残らないことを確かめる。
@@ -1372,6 +1405,8 @@ gate_blocked gate_instead_of refs/heads/agent/642-x
 [[ "$ERR" == *'GitHub のリポジトリではない'* && ! -e "$ROOT/gate_instead_of.log.gate" ]] ||
   failures+=("gate_instead_of: exception was looked up for a non-GitHub destination: $ERR")
 gate_git config --unset "url.$GATE_DIR/hatai-Pelway.git.insteadOf"
+# 後の節は既定の空の応答を前提にするため、例外の応答を残さない。
+set_gate_fixture '[]' '{"comments":[]}'
 
 # 5. 上限以下は GitHub に照会せずに push する。-u は元のブランチに upstream を保存する
 gate_git switch -q small

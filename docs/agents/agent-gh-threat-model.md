@@ -33,7 +33,7 @@
 
 ## 現在の防御
 
-一時 pre-push フックは POSIX shell で書かれ、`#!/bin/sh` で実行される。Dash などの POSIX shell は `BASH_ENV`・`SHELLOPTS`・`BASH_FUNC_*` を Bash と同じ意味では読まない。`/bin/sh` が Bash の場合も POSIX モードでは `BASH_ENV` を実行しないが、環境から関数は import されるため、フックは最初に Bash が import した関数を落とす。
+一時 pre-push フックは POSIX shell で書かれ、`#!/bin/sh` で実行される。Dash などの POSIX shell は `BASH_ENV`・`SHELLOPTS`・`BASH_FUNC_*` を Bash と同じ意味では読まない。`/bin/sh` が Bash の場合も POSIX モードでは `BASH_ENV` を実行しないが、環境から関数は import されるため、フックは最初に Bash が import した関数を落とす。`/bin/sh` が Bash の場合は `SHELLOPTS` も import されるが、その値は外側の Bash である `agent-gh` の現在の option を反映する。起動時の `SHELLOPTS` を攻撃者が制御できる場合は外側の `agent-gh` 本体がすでに影響を受けるため、この Issue の境界では外側の本体と同じ扱いとする。
 
 フックから `scripts/agent-gh-verify-gate` と `scripts/agent-gh-pr-size-gate` を呼ぶときは、`scripts/agent-gh-clean-env` を通す。この helper は `env -i` で許可リストの変数だけを残し、指定されたコマンドに `exec` で置き換わる。許可リストに `BASH_ENV`・`ENV`・`SHELLOPTS`・`BASH_FUNC_*` は含まれない。`GIT_CONFIG`・`GIT_CONFIG_COUNT`・`GIT_CONFIG_KEY_*`・`GIT_CONFIG_VALUE_*` も含まれない。
 

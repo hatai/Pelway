@@ -21,6 +21,12 @@
 - 所有する TMPDIR を指定した verify では script-test まで進んだが、並行して残っていた古い verify プロセスと同じログへ書き込んでしまい、`conductor-rebuild.test.sh` の時間依存の確認 `term-ignoring read killed: returns after the grace` が一度だけ失敗した。同じ試験は単独実行で通った。
 - 古いプロセスが無いことを確認して clean なログでやり直した verify では、今度は `.agents/skills/verify-pelway/verify-run.test.sh` の `publish_verdict: report digest failure` だけが失敗した。この試験も `TMPDIR=/dev/shm/pelway-701-vrtest` を指定した単独実行では通った。差分は `.agents/skills/verify-pelway` に触れていないため、実装起因ではなく環境・負荷依存の失敗と判断し、push は `PELWAY_AGENT_SKIP_VERIFY_GATE=1` で行う。
 
+## 失敗の筋の見直し（round 2）
+
+- 追加: verify ゲートと pr-size ゲートを `agent-gh-clean-env` 経由で呼ぶ配線が外れると、`BASH_ENV` が Bash ゲートの中で実行され、verify の印や pr-size の例外が無い push が通る。確かめ方は `bash scripts/tests/agent-gh.test.sh` の `shell_env_gate_block`。
+- 追加: core.hooksPath が空文字のときに空文字を相対パスとして扱うと、既定の `<git-common-dir>/hooks` にある元の pre-push を見逃す。確かめ方は `bash scripts/tests/agent-gh.test.sh` の `orighook_empty_path`。
+- 変更なし（理由: round 1 の防御境界と受け入れ条件はレビューでも維持されているため）。
+
 ## 失敗の筋（最終）
 
 - `BASH_ENV` が一時フックを即座に成功させ、名義確認を通さない push が remote に入る。
@@ -41,3 +47,20 @@
 5. 改善案: `.agents/skills/implement-issue/SKILL.md`の「検査してコミットし、行数を確かめてから push する」に「sandbox で verify-run.test.sh が TMPDIR の所有者確認に失敗するときは、所有する TMPDIR を作って指定する」を足す。
 
 使ったスキル: `.agents/skills/implement-issue`、`.agents/skills/write-pull-request`、`.agents/skills/pr-watch`、`grilling`、`diagnosing-bugs`
+
+## 実装中の記録（round 2）
+
+- レビューの must-fix に従い、`shell_env_gate_block` を追加した。最初は `shell_env` の同じ remote を使ったが、red-check では先行試験が remote を進めるため非 fast-forward と混ざり、helper を外した版で狙った red にならなかった。別の `shell_env_gate` の push 先を使う形に直し、red-check で `shell_env_gate_block: exit 0, want non-zero`・`remote ref changed`・`not stopped by the verify gate` を確認した。
+- `bash scripts/tests/agent-gh.test.sh` は exit 0。`bash scripts/tests/agent-gh-clean-env.test.sh` は exit 0。`bash scripts/shellcheck.sh` は 0 findings。`python3 -m py_compile scripts/agent-gh-run-original-hook` は exit 0。`TMPDIR=/dev/shm/pelway-701-tmp-r2 mise run verify` は exit 0（`Finished in 295.55s`）。
+- nit に従い、pr-size の gate 用の応答ファイルを 4 節の終わりで既定へ戻し、core.hooksPath が空文字のときは既定の hooks dir を使うようにし、`SHELLOPTS` の説明を脅威モデルへ足した。core.hooksPath の空文字は `orighook_empty_path` で確かめる。
+
+## 失敗の筋（round 2 の最終）
+
+- `BASH_ENV` が一時フックを即座に成功させ、名義確認を通さない push が remote に入る。
+- `BASH_ENV`・`ENV`・`SHELLOPTS`・`BASH_FUNC_*` が Bash ゲートの起動時に効き、verify や pr-size の判定を変える。
+- verify ゲートと pr-size ゲートを `agent-gh-clean-env` 経由で呼ぶ配線が外れ、verify の印や pr-size の例外が無い push が通る。
+- `/bin/sh` が Bash の環境で、起動時に import された関数がフック内のコマンド名を差し替える。
+- 環境の許可リストに必要な変数が足りず、条件を満たす push が止まる。
+- フックの POSIX shell 化で stdin の複数回利用・全ゼロ sha の扱い・名義の集計を誤り、正しい push が止まるか不正な push が通る。
+- NUL 区切りの core.hooksPath を誤って分割し、タブや改行を含む元のフックの場所を壊す、または元のフックを見逃す。
+- core.hooksPath が空文字のときに空文字を相対パスとして扱い、既定の `<git-common-dir>/hooks` にある元の pre-push を見逃す。

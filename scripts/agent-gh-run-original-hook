@@ -56,7 +56,7 @@ for i in range(0, len(fields), 2):
 if not got_tmp:
     fail("core.hooksPath の照会で一時フックの設定を確認できないため push を止めました")
 
-if orig is None:
+if not orig:
     probe = subprocess.run(["git", "rev-parse", "--git-common-dir"], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     if probe.returncode != 0:
         fail("core.hooksPath の既定の場所を解決できないため push を止めました")
