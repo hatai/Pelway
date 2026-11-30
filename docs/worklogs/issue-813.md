@@ -11,6 +11,21 @@
 - 失敗の筋: wording pin が移動前の SKILL.md だけを見続け、例外分岐の欠落を検出できない
   確かめ方: `scripts/tests/review-delegation-docs.test.sh` を更新して `bash scripts/tests/review-delegation-docs.test.sh` と `mise run script-test` を実行する
 
+## 失敗の筋（最終）
+
+- 失敗の筋: 例外分岐の本文を移すときに段落や箇条書きを落とし、`review-exceptions.md` が移動前の文章と一致しなくなる
+  確かめ方: 対応表の書き換えと「末尾行」段落を SKILL.md に残すことだけを移動前の文章に施した本文と、`.agents/skills/implement-issue/review-exceptions.md` の案内 2 行と区切り空行を除く本文を `diff` で比較し、差分が空であることを PR 本文に貼る
+- 失敗の筋: 「末尾行」の定義を新しいファイルに移し、通常の照合で必要な定義が SKILL.md の手順 9 から消える
+  確かめ方: `.agents/skills/implement-issue/SKILL.md` の手順 9 に残った「末尾行」の段落を PR 本文に引用する
+- 失敗の筋: SKILL.md・command-team・runbook の言及が新しいファイルを指さず、読むべき条件の読者が例外分岐へ到達できない
+  確かめ方: `git grep -n -E '投稿後の .設定の不備:. の記録|結び付かない投稿の取り消し' ...` の出力を PR 本文に貼り、各行の指し先を確認する
+- 失敗の筋: wording pin が移動前の SKILL.md だけを見続け、例外分岐の欠落を検出できない
+  確かめ方: `scripts/tests/review-delegation-docs.test.sh` を更新して `bash scripts/tests/review-delegation-docs.test.sh` と `mise run script-test` を実行する
+- 失敗の筋: 対応表が移動元に残す段落や比較本文の作り方を書かず、`diff_exit=0` の根拠を再現できない
+  確かめ方: PR 本文の対応表に「末尾行」段落を SKILL.md に残す行を足し、比較した 2 つの本文を作ったコマンドと `diff_exit=0` の出力を貼る
+
+外した筋: なし（実装前の 4 筋はすべて最終差分に関係する）
+
 ## 実装者メモ（round 1）
 
 対象 head: 17021237fd71c622129cffa0ac263a287d72b3a9
