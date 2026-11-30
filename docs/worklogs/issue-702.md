@@ -102,3 +102,15 @@
 5. 改善案: レビュー委託の指示に「投稿前に現在の head で指摘の前提が残っているかを確かめる」と明記し、進行中に head が進んだレビューでは `Reviewed:` と `commit_id` の食い違いを本文で説明する。
 
 使ったスキル: `.agents/skills/implement-issue`、`.agents/skills/write-pull-request`、`.agents/skills/pr-watch`、`receiving-code-review`
+
+## 実装者メモ（round 5）
+
+対象 head: 8c456316f1b81172ae83470736c7a8a819536188
+
+1. 詰まった箇所: approve の `[文書のずれ]` nit は、直すと head が動いて Approve が無効になる。それでも implement-issue の「Approve のとき」は `pr ready` の前に直す手順なので、文書だけを直して再レビューに回す。
+2. 曖昧だった文: 「`[文書のずれ]` の nit だけを直す round は、レビューのラウンド数に数えない」（`.agents/skills/implement-issue/SKILL.md`）。ラウンドサマリーは直前と同じ `<R>=1` とし、実装者メモの番号は作業の連番として round 5 に分けた。
+3. 仮定と解釈: `失敗の筋（round 4 の最終）` は round 4 時点の記録だが、見出しは「最終」なので、round 4 で足した fixture 名を省略しない一覧にそろえる。
+4. 足りなかった情報・検証手段: 最初の verify 実行は bwrap の内側にログを置いてしまい、外から結果を読めなかった。プロセスを止めて、外側の `/tmp` にログを取る形で実行し直した。
+5. 改善案: `docs/agents/human-actions.md` か implement-issue に、bwrap 内で検証を実行するときはログのリダイレクトを bwrap の外側に付ける注意を書く。
+
+使ったスキル: `.agents/skills/implement-issue`、`.agents/skills/write-pull-request`、`.agents/skills/pr-watch`、`receiving-code-review`
