@@ -1314,6 +1314,16 @@ for want in 'base: origin/main' 'pr-size-exception' 'hatai' '<!-- pr-size-except
 done
 PELWAY_AGENT_SKIP_RESIGN=1 gate_run gate_skip_resign push origin HEAD
 gate_blocked gate_skip_resign refs/heads/agent/642-x
+# pr-size ゲートだけを即座に成功させる payload でも、上限超えは止まる。helper を通さない配線に戻ると
+# payload が Bash ゲートで効き、この push が通ってしまう。
+pr_size_payload="$GATE_DIR/bash-env-pr-size-payload"
+cat >"$pr_size_payload" <<'EOS'
+case "$0" in
+  */agent-gh-pr-size-gate) exit 0 ;;
+esac
+EOS
+BASH_ENV="$pr_size_payload" gate_run gate_bash_env_pr_size push origin HEAD
+gate_blocked gate_bash_env_pr_size refs/heads/agent/642-x
 # グローバルオプション（-C・-c）付きの push は、ゲートの前に agent-gh が終了コード 2 で拒否し、remote は変わらない
 for global in "-C $GATE_DIR/work" "-c push.default=current"; do
   read -ra global_args <<<"$global"

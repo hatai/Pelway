@@ -64,6 +64,20 @@
 - フックの POSIX shell 化で stdin の複数回利用・全ゼロ sha の扱い・名義の集計を誤り、正しい push が止まるか不正な push が通る。
 - NUL 区切りの core.hooksPath を誤って分割し、タブや改行を含む元のフックの場所を壊す、または元のフックを見逃す。
 - core.hooksPath が空文字のときに空文字を相対パスとして扱い、既定の `<git-common-dir>/hooks` にある元の pre-push を見逃す。
+## 失敗の筋の見直し（round 3）
+
+- 追加: pr-size ゲートを `agent-gh-clean-env` 経由で呼ぶ配線だけが外れると、verify の配線は残っていても、pr-size ゲートだけを成功させる `BASH_ENV` で上限超えの push が通る。確かめ方は `bash scripts/tests/agent-gh.test.sh` の `gate_bash_env_pr_size`。
+- 変更なし（理由: round 2 の防御境界と受け入れ条件はレビューでも維持されているため）。
+
+## 実装中の記録（round 3）
+
+- `bash scripts/tests/agent-gh.test.sh` は exit 0。pr-size ゲートだけを成功させる `BASH_ENV` を使う `gate_bash_env_pr_size` を追加し、同ゲートの helper 配線だけを外した一時変更では `FAIL gate_bash_env_pr_size` と `remote refs/heads/agent/642-x changed` で red になることを確認した。変更は検証後に元へ戻した。
+
+## 失敗の筋（round 3 の最終）
+
+- verify ゲートと pr-size ゲートを `agent-gh-clean-env` 経由で呼ぶ配線が外れ、verify の印や pr-size の例外が無い push が通る。確かめ方は `shell_env_gate_block`（verify）と `gate_bash_env_pr_size`（pr-size）。
+- core.hooksPath が空文字のときに空文字を相対パスとして扱い、既定の `<git-common-dir>/hooks` にある元の pre-push を見逃す。
+
 ## 実装者メモ（round 2）
 
 対象 head: baa1eb3eb35c5a9858e7e13f7dfb94b890ddaa4e
@@ -72,6 +86,6 @@
 2. 曖昧だった文: 「PR 本文の失敗の筋の確かめ方にもその試験名を書く。」（PR #888 のレビュー「must-fix」）
 3. 仮定と解釈: `python3 -I` の実行時依存は、verify ゲートが既に `python3 -I` を使うため許容できると解釈した。`PELWAY_AGENT_SKIP_VERIFY_GATE=1` のときは新たに python3 が必要になるが、Pelway の開発環境では verify 基盤のために既に必要な依存とみなし、POSIX shell だけで NUL 区切りを安全に読む実装には戻さなかった。
 4. 足りなかった情報・検証手段: macOS の `/bin/sh` での posix モードと、Bash 版 `/bin/sh` が import した `SHELLOPTS` の細かい挙動は、この Linux 環境では確かめられなかった。
-5. 改善案: `docs/agents/review/tests.md`の「確かめ方を弱める変更」に「安全 gate の配線を外す変更が、monolithic な end-to-end 試験の先行失敗で遮られないか」を足す。
+5. 改善案: `docs/agents/review/tests.md`の「must-fix で報告するもの」に「安全 gate の試験が主張する failure mode に対応する negative fixture が無い」を足す。
 
 使ったスキル: `.agents/skills/implement-issue`、`.agents/skills/write-pull-request`、`.agents/skills/pr-watch`、`receiving-code-review`、`diagnosing-bugs`

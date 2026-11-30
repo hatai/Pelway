@@ -53,4 +53,7 @@ core.hooksPath の解釈と元の pre-push の起動は `scripts/agent-gh-run-or
 
 - `bash scripts/tests/agent-gh.test.sh` の `shell_env_hook_block` は、`BASH_ENV` が Bash の一時フックを即座に成功させる内容でも、不正な名義のコミットを含む push が止まることを確かめる。
 - `bash scripts/tests/agent-gh.test.sh` の `shell_env_valid_push` は、同じ `BASH_ENV` の下で、正しい名義の小さい push が verify ゲートと pr-size ゲートを通ることを確かめる。
+- `bash scripts/tests/agent-gh.test.sh` の `shell_env_gate_block` は、Bash ゲートだけを成功させる `BASH_ENV` があっても、verify の印が無い push が止まることを確かめる。
+- `bash scripts/tests/agent-gh.test.sh` の `gate_bash_env_pr_size` は、pr-size ゲートだけを成功させる `BASH_ENV` があっても、上限超えの push が止まることを確かめる。
+- `bash scripts/tests/agent-gh.test.sh` の `orighook_empty_path` は、core.hooksPath が空文字のときに既定の hooks dir の元の pre-push を見逃さないことを確かめる。
 - `bash scripts/tests/agent-gh-clean-env.test.sh` は、`BASH_ENV`・`ENV`・`SHELLOPTS`・`BASH_FUNC_*` が子プロセスに残らず、許可リストの変数とコマンド引数が保たれることを確かめる。
