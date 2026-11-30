@@ -31,6 +31,10 @@
 - `shellcheck --severity=warning` の `pr-digest` は 0 findings。`pr-digest.test.sh` の SC2034（`new_fixture` の `name`）は既存の指摘。
 - 1 回目の `mise run verify` は `.agents/skills/verify-pelway/verify-run.test.sh` だけが失敗して exit 1（`make_run_dir` 4 項目・`locks_dir_ready` 2 項目。`pr-digest.test: ok` を含めほかのタスクはすべて通った）。原因はこの sandbox の `/tmp` が `nobody:nogroup` の所有で、`verify-run` の `dir_chain_safe`（root までの祖先は自分か root の所有）に外れるため。`.agents/skills/diagnosing-bugs` の Phase 2 で切り分けた: 単独実行で同じ 6 失敗、`git archive HEAD` で出した変更を含まない版でも同じ 6 失敗（一時パスだけが違う）、`TMPDIR=/dev/shm/pelway-895-tmp`（呼び出しごとに消える、自分が所有する tmpfs）では `verify-run.test.sh: all checks passed`。`/dev/shm` はシェルの呼び出しごとに空になるため、`mkdir -p` と同じ呼び出しで `TMPDIR` を指定した 2 回目の `mise run verify` は exit 0（`Finished in 266.12s`、`script-test: 72 tests ok`）。
 
+## 実装中の記録（main の取り込み）
+
+- `origin/main`（`9089196d`、PR #889 まで）を merge で取り込んだ。衝突は `.agents/skills/command-team/SKILL.md` の「決まり」の 1 行のみ: main 側が pr-size 例外の伝達を `<!-- pr-size-exception tree=<tree SHA> -->` の承認コメントに替えた行（`7bccbdc8`）と、このブランチが同じ行の末尾に `前提:` の決まりを足した変更が重なった。main の文言を採り、末尾の `前提:` の文を残して両立させた。`docs/agents/grokbot-runbook.md`・`pr-watch` は自動でマージされ、再実行した `bash .agents/skills/pr-watch/pr-digest.test.sh` は `pr-digest.test: ok`（exit 0）。
+
 ## 失敗の筋（最終）
 
 - `pr-digest` に head・担当ごとの approve・QA の sha を 1 行で出す行が無いため、指揮役が指示の前提を GitHub から取り直して指示に書き写せない（`shas_line`）。
