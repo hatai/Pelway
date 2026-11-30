@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 # agent-gh の一時 pre-push フックから、core.hooksPath に元からあった pre-push を呼ぶ（#701）。
 # NUL 区切りの git config 出力を Python で読み、パスの空白・タブ・改行を shell の分割で壊さない。
-# 元のフックには呼び出し元の環境をそのまま引き継ぐ（一時フックと Bash ゲートだけを消毒する）。
+# 元のフックには呼び出し元の環境をほぼそのまま引き継ぐ（一時フックと Bash ゲートだけを消毒する）。
+# ただし C/POSIX ロケールでは Python の PEP 538 の強制で LC_CTYPE=C.UTF-8 が入ることがある。
 import os
 import subprocess
 import sys

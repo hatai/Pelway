@@ -72,10 +72,17 @@
 ## 実装中の記録（round 3）
 
 - `bash scripts/tests/agent-gh.test.sh` は exit 0。pr-size ゲートだけを成功させる `BASH_ENV` を使う `gate_bash_env_pr_size` を追加し、同ゲートの helper 配線だけを外した一時変更では `FAIL gate_bash_env_pr_size` と `remote refs/heads/agent/642-x changed` で red になることを確認した。変更は検証後に元へ戻した。
+- Approve に付いた `[文書のずれ]` nit の再対応では、round 3 の失敗の筋を round 2 の 8 項目へ戻し、改善案の重複を直し、`BASHOPTS` と Python 経由の `LC_CTYPE` の差を文書に足した。`TMPDIR=/dev/shm/pelway-701-tmp-nit mise run verify` は exit 0（`Finished in 398.47s`）。
 
 ## 失敗の筋（round 3 の最終）
 
+- `BASH_ENV` が一時フックを即座に成功させ、名義確認を通さない push が remote に入る。
+- `BASH_ENV`・`ENV`・`SHELLOPTS`・`BASH_FUNC_*` が Bash ゲートの起動時に効き、verify や pr-size の判定を変える。
 - verify ゲートと pr-size ゲートを `agent-gh-clean-env` 経由で呼ぶ配線が外れ、verify の印や pr-size の例外が無い push が通る。確かめ方は `shell_env_gate_block`（verify）と `gate_bash_env_pr_size`（pr-size）。
+- `/bin/sh` が Bash の環境で、起動時に import された関数がフック内のコマンド名を差し替える。
+- 環境の許可リストに必要な変数が足りず、条件を満たす push が止まる。
+- フックの POSIX shell 化で stdin の複数回利用・全ゼロ sha の扱い・名義の集計を誤り、正しい push が止まるか不正な push が通る。
+- NUL 区切りの core.hooksPath を誤って分割し、タブや改行を含む元のフックの場所を壊す、または元のフックを見逃す。
 - core.hooksPath が空文字のときに空文字を相対パスとして扱い、既定の `<git-common-dir>/hooks` にある元の pre-push を見逃す。
 
 ## 実装者メモ（round 2）
@@ -86,7 +93,7 @@
 2. 曖昧だった文: 「PR 本文の失敗の筋の確かめ方にもその試験名を書く。」（PR #888 のレビュー「must-fix」）
 3. 仮定と解釈: `python3 -I` の実行時依存は、verify ゲートが既に `python3 -I` を使うため許容できると解釈した。`PELWAY_AGENT_SKIP_VERIFY_GATE=1` のときは新たに python3 が必要になるが、Pelway の開発環境では verify 基盤のために既に必要な依存とみなし、POSIX shell だけで NUL 区切りを安全に読む実装には戻さなかった。
 4. 足りなかった情報・検証手段: macOS の `/bin/sh` での posix モードと、Bash 版 `/bin/sh` が import した `SHELLOPTS` の細かい挙動は、この Linux 環境では確かめられなかった。
-5. 改善案: `docs/agents/review/tests.md`の「must-fix で報告するもの」に「安全 gate の試験が主張する failure mode に対応する negative fixture が無い」を足す。
+5. 改善案: `docs/agents/review/tests.md`の「must-fix で報告するもの」に「複数の安全 gateを直列に通す試験では、gate ごとに、前の gate を通過したうえでその gate だけが止める negative fixture を置く」を足す。
 
 使ったスキル: `.agents/skills/implement-issue`、`.agents/skills/write-pull-request`、`.agents/skills/pr-watch`、`receiving-code-review`、`diagnosing-bugs`
 ## 実装者メモ（round 3）
@@ -97,6 +104,6 @@
 2. 曖昧だった文: 「verify の印が無いコミット（または pr-size の上限を超えるコミット）」（PR #888 の round 2 レビュー）
 3. 仮定と解釈: 同じ種類の must-fix が続いたため、安全 gate の配線ごとに independent な negative fixture を置く決まりとし、verify は `shell_env_gate_block`、pr-size は `gate_bash_env_pr_size` で確かめる。
 4. 足りなかった情報・検証手段: なし。
-5. 改善案: `docs/agents/review/tests.md`の「must-fix で報告するもの」に「安全 gate の試験が主張する failure mode に対応する negative fixture が無い」を足す。
+5. 改善案: `docs/agents/review/tests.md`の「must-fix で報告するもの」に「複数の安全 gateを直列に通す試験では、gate ごとに、前の gate を通過したうえでその gate だけが止める negative fixture を置く」を足す。
 
 使ったスキル: `.agents/skills/implement-issue`、`.agents/skills/write-pull-request`、`.agents/skills/pr-watch`、`receiving-code-review`

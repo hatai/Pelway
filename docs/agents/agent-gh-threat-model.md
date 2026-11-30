@@ -33,7 +33,7 @@
 
 ## 現在の防御
 
-一時 pre-push フックは POSIX shell で書かれ、`#!/bin/sh` で実行される。Dash などの POSIX shell は `BASH_ENV`・`SHELLOPTS`・`BASH_FUNC_*` を Bash と同じ意味では読まない。`/bin/sh` が Bash の場合も POSIX モードでは `BASH_ENV` を実行しないが、環境から関数は import されるため、フックは最初に Bash が import した関数を落とす。`/bin/sh` が Bash の場合は `SHELLOPTS` も import されるが、その値は外側の Bash である `agent-gh` の現在の option を反映する。起動時の `SHELLOPTS` を攻撃者が制御できる場合は外側の `agent-gh` 本体がすでに影響を受けるため、この Issue の境界では外側の本体と同じ扱いとする。
+一時 pre-push フックは POSIX shell で書かれ、`#!/bin/sh` で実行される。Dash などの POSIX shell は `BASH_ENV`・`SHELLOPTS`・`BASH_FUNC_*` を Bash と同じ意味では読まない。`/bin/sh` が Bash の場合も POSIX モードでは `BASH_ENV` を実行しないが、環境から関数は import されるため、フックは最初に Bash が import した関数を落とす。`/bin/sh` が Bash の場合は `SHELLOPTS` と `BASHOPTS` も import されるが、その値は外側の Bash である `agent-gh` の現在の option を反映する。起動時の `SHELLOPTS`・`BASHOPTS` を攻撃者が制御できる場合は外側の `agent-gh` 本体がすでに影響を受けるため、この Issue の境界では外側の本体と同じ扱いとする。
 
 フックから `scripts/agent-gh-verify-gate` と `scripts/agent-gh-pr-size-gate` を呼ぶときは、`scripts/agent-gh-clean-env` を通す。この helper は `env -i` で許可リストの変数だけを残し、指定されたコマンドに `exec` で置き換わる。許可リストに `BASH_ENV`・`ENV`・`SHELLOPTS`・`BASH_FUNC_*` は含まれない。`GIT_CONFIG`・`GIT_CONFIG_COUNT`・`GIT_CONFIG_KEY_*`・`GIT_CONFIG_VALUE_*` も含まれない。
 
@@ -46,7 +46,7 @@ core.hooksPath の解釈と元の pre-push の起動は `scripts/agent-gh-run-or
 - 外側の `scripts/agent-gh` 本体: `BASH_ENV` は本体の先頭行より先に実行される。本体を含めた end-to-end の防御はクライアント側だけでは実現できない。
 - `PATH` の差し替え: `git`・`bash`・`python3`・`gh` などのコマンド解決を変えられる。これは既知の別経路であり、この Issue の防御対象ではない。
 - 一般の環境変数: `HOME`・`TMPDIR`・`CDPATH`・`IFS`・ロケール・proxy・証明書の変数などは、正常な動作にも必要なものがあり、一律には排除できない。これらによる振る舞いの変化は残存リスクである。
-- 元の pre-push フック: 利用者またはリポジトリが置く任意の処理であり、従来どおり完全な環境で呼ぶ。Bash で書かれた元のフックは `BASH_ENV` の影響を受ける。ただし元のフックは名義確認・verify ゲート・pr-size ゲートの後に呼ばれ、Git が送る sha は pre-push の前に決まっているため、元のフックがこれらのゲートの判定を回避することはできない。元のフックは push を止めることはできる。
+- 元の pre-push フック: 利用者またはリポジトリが置く任意の処理であり、呼び出し元の環境をほぼそのまま引き継いで呼ぶ。ただし Python helper 経由の起動では、C/POSIX ロケールのとき PEP 538 の強制により `LC_CTYPE=C.UTF-8` が入ることがある。Bash で書かれた元のフックは `BASH_ENV` の影響を受ける。ただし元のフックは名義確認・verify ゲート・pr-size ゲートの後に呼ばれ、Git が送る sha は pre-push の前に決まっているため、元のフックがこれらのゲートの判定を回避することはできない。元のフックは push を止めることはできる。
 - クライアント側の回避: 実装担当は自分のローカル環境を制御できる。`agent-gh` の制限は事故防止と defense-in-depth であり、意図的な bypass に対する最終的な境界ではない。最終的な境界は GitHub 側の ruleset、必須チェック、レビュー、QA の運用である。
 
 ## 検証
