@@ -96,6 +96,19 @@ run_check "$fix" "$TREE"
 expect_rc malformed_marker_rejected 1
 
 new_fx
+inline="$(comment hatai false "x <!-- pr-size-exception tree=$TREE -->")"
+graphql "$fix" "$OTHER" false "" "$inline"
+run_check "$fix" "$TREE"
+expect_rc inline_marker_rejected 1
+
+new_fx
+second_line="$(comment hatai false "説明
+<!-- pr-size-exception tree=$TREE -->")"
+graphql "$fix" "$OTHER" false "" "$second_line"
+run_check "$fix" "$TREE"
+expect_rc second_line_marker_rejected 1
+
+new_fx
 graphql "$fix" "$TREE" false "" "$(comment hatai false 'plain comment')"
 run_check "$fix"
 expect_rc no_marker_rejected 1

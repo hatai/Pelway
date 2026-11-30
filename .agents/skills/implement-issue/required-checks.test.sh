@@ -228,6 +228,21 @@ run "$fix" 42
 expect_rc exception_old_format 1
 expect_has exception_old_format "pr-size: fail"
 
+new_fixture
+checks "$fix" "mise run verify=pass" "pr-size=fail"
+graphql_comment "$fix" "$TREE" hatai false "x $(valid_marker "$TREE")"
+run "$fix" 42
+expect_rc exception_not_body_start 1
+expect_has exception_not_body_start "pr-size: fail"
+
+new_fixture
+checks "$fix" "mise run verify=pass" "pr-size=fail"
+graphql_comment "$fix" "$TREE" hatai false "説明
+$(valid_marker "$TREE")"
+run "$fix" 42
+expect_rc exception_second_line 1
+expect_has exception_second_line "pr-size: fail"
+
 # ---- 取得の失敗・引数の誤り → 3 -----------------------------------------------
 new_fixture
 checks "$fix" "mise run verify=pass" "pr-size=pass"

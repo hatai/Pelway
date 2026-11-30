@@ -53,7 +53,7 @@ while :; do
   one_json_object "$response" || fail_closed "GitHub の応答が 1 つの JSON オブジェクトではありません"
   parsed="$(jq -r '
     def marker_tree:
-      try (capture("^<!-- pr-size-exception tree=(?<tree>[0-9a-f]{40}) -->").tree) catch empty;
+      try (capture("\\A<!-- pr-size-exception tree=(?<tree>[0-9a-f]{40}) -->").tree) catch empty;
     .data.repository.pullRequest as $pr
     | select($pr != null)
     | [
