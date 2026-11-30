@@ -63,7 +63,7 @@
 - 失敗の筋: hatai の未編集コメントでも、行の途中や 2 行目以降の行頭に置いた marker を本文先頭の承認と読み違える
   確かめ方: `bash scripts/tests/pr-size-exception-check.test.sh` の `inline_marker_rejected`・`second_line_marker_rejected` と `bash .agents/skills/implement-issue/required-checks.test.sh` の `exception_not_body_start`・`exception_second_line`
 - 失敗の筋: GitHub の応答が壊れている・PR が無い・コメントのページングが進まないときに、取得失敗を承認ありと読み違える
-  確かめ方: `bash scripts/tests/pr-size-exception-check.test.sh` の `graphql_failure_closed`・`missing_pr_closed`
+  確かめ方: `bash scripts/tests/pr-size-exception-check.test.sh` の `graphql_failure_closed`・`missing_pr_closed`・`null_cursor_closed`・`repeated_cursor_closed`・`empty_cursor_closed`・`multiple_json_closed`・`non_object_json_closed`・`malformed_payload_closed`・`page_limit_closed`
 - 失敗の筋: push ゲート・レビュー委託前の判定・手動マージ補助で例外条件がずれ、片方だけ旧形式を通す
   確かめ方: `bash .agents/skills/implement-issue/required-checks.test.sh` と PR 本文での `scripts/conductor-merge-queue.sh` の引用確認
 
