@@ -24,7 +24,7 @@
 - 失敗の筋: コメントが 100 件を超える PR で最初のページだけを読み、後ろのページの承認を見落として正当な例外を通せない
   確かめ方: `bash scripts/tests/pr-size-exception-check.test.sh` の `paginated_marker_accepted`
 - 失敗の筋: GitHub の応答が壊れている・PR が無い・コメントのページングが進まないときに、取得失敗を承認ありと読み違える
-  確かめ方: `bash scripts/tests/pr-size-exception-check.test.sh` の `graphql_failure_closed`・`missing_pr_closed`
+  確かめ方: `bash scripts/tests/pr-size-exception-check.test.sh` の `graphql_failure_closed`・`missing_pr_closed`・`null_cursor_closed`・`repeated_cursor_closed`・`empty_cursor_closed`・`multiple_json_closed`・`non_object_json_closed`・`malformed_payload_closed`・`page_limit_closed`
 - 失敗の筋: push ゲート・レビュー委託前の判定・手動マージ補助で例外条件がずれ、片方だけ旧形式を通す
   確かめ方: `bash .agents/skills/implement-issue/required-checks.test.sh` と PR 本文での `scripts/conductor-merge-queue.sh` の引用確認
 
@@ -50,7 +50,7 @@
 
 使ったスキル: `.agents/skills/implement-issue`、`.agents/skills/write-issue`、`.agents/skills/write-pull-request`、`.agents/skills/pr-watch`、`grilling`、`ja-text-communication`
 
-## 失敗の筋（round 3 の最終）
+## 失敗の筋（round 4 の最終）
 
 - 失敗の筋: 上限超えの PR が、無関係な Issue に残った旧形式の承認コメントとラベルだけで push ゲートを通る
   確かめ方: `bash scripts/tests/agent-gh.test.sh` の `gate_old_issue_marker_rejected`
@@ -88,5 +88,17 @@
 3. 仮定と解釈: split-plan の marker も AGENTS.md の hard rule と同じく未編集を要求する側にそろえた。未編集を外す緩和は hard rule の変更に当たるため選ばなかった。
 4. 足りなかった情報・検証手段: `jq -n` で複数行文字列を確かめ、`capture("^...")` が 2 行目の marker に一致することを再現してから直した。
 5. 改善案: jq の正規表現を書くレビューでは、`^` が行頭なのか文字列先頭なのかを 1 行の fixture で確かめる。
+
+使ったスキル: `.agents/skills/implement-issue`、`.agents/skills/write-pull-request`、`.agents/skills/pr-watch`、`receiving-code-review`
+
+## 実装者メモ（round 4）
+
+対象 head: 8d5986ab7e75900b37f7da2f04c5a9e26efac569
+
+1. 詰まった箇所: GLM のレビュー本文は `Reviewed: f5a1446...` と古いが、GitHub の `commit_id` は現在の head だった。本文先頭の marker の must-fix は round 3 で直し済みだったため、現在の head の fixture を確かめてから、残るページング・応答の破損の fixture だけを足した。
+2. 曖昧だった文: 「`graphql_failure_closed` は gh の転送失敗だけを見ており……それぞれ終了コード 2 になる fixture を足す」（round 1 の GLM レビュー）。応答の型が欠けた JSON を終了コード 1 と 2 のどちらにすべきかは明示が無かったが、判定不能なので fail-closed の 2 と解釈し、helper の型検査も強めた。
+3. 仮定と解釈: Devin と GLM は同じ round 1 のレビューなので、次のラウンドサマリーも `<R>=1` の再対応とする。実装者メモの番号は既存の連番を壊さないため round 4 とした。`docs/agents/human-actions.md` の `パス:行番号` は基準コミットの引用なので、今の行番号に合わせず基準コミットのまま残す。
+4. 足りなかった情報・検証手段: `hasNextPage`・`endCursor`・コメント配列の型を jq の `type` で確かめる必要があり、欠損時に `null` が黙って no approval になることを読み切る必要があった。
+5. 改善案: レビュー委託の指示に「投稿前に現在の head で指摘の前提が残っているかを確かめる」と明記し、進行中に head が進んだレビューでは `Reviewed:` と `commit_id` の食い違いを本文で説明する。
 
 使ったスキル: `.agents/skills/implement-issue`、`.agents/skills/write-pull-request`、`.agents/skills/pr-watch`、`receiving-code-review`
