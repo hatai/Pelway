@@ -34,12 +34,13 @@
 - `mise run verify-lint` → exit 0（Finished in 78.19s）。
 - `mise run verify-test` → exit 1。cargo test は Finished in 188.42s で完走したが、script-test は 68/70。`.agents/skills/verify-pelway/verify-run.test.sh` と `scripts/tests/conductor-rebuild.test.sh` が失敗した。`scripts/tests/conductor-rebuild.test.sh` は単独再実行で all passed。`.agents/skills/verify-pelway/verify-run.test.sh` は単独再実行でも失敗し、失敗箇所は証拠ディレクトリの安全検査だった。この sandbox では `/tmp` の所有者が uid 65534（nobody）で、検査が許す自分または root ではないため、文書差分とは無関係の環境要因と判断した。
 - `mise run hk-check ::: fnox-check ::: pitchfork-check ::: actions-lock-check ::: shellcheck ::: client:verify` → exit 0（Finished in 7.87s）。`actions-lock-check` を含む。
+- `mise run pr-size` → exit 0。`pr-size: +171 / -8（追加の上限 800、削除の上限 2000）`。
 - `.github/dependabot.yml` は Ruby `Psych` で解析でき、コメントを除く YAML の値は変更前後で一致した。`diff -r .claude/skills/command-team .agents/skills/command-team` は空。git diff に `.github/workflows/actions.lock`、`scripts/actions-lock-check.sh`、既存の `docs/worklogs/` は無い。
 
 
 ## 実装者メモ（round 1）
 
-対象 head: 未記入（push 後に記入）
+対象 head: 254d2670f157530db8159711814618f5e03fdda5
 
 1. 詰まった箇所: 調査: reusable workflow の呼び出しだけを更新する PR では caller 側に lockfile entry が無いため、最初の「更新が無ければ fallback」という形では誤って人間作業へ送る。step-level の action と分けて書いた。
 2. 曖昧だった文: 「過去の worklog（`docs/worklogs/`）は当時の記録なので書き換えず、現在の手順だけを直す → `git diff` に `docs/worklogs/` が無いことで確かめる」（Issue #847「受け入れ条件」）
