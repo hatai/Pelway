@@ -1,0 +1,68 @@
+#!/usr/bin/env python3
+# agent-gh の一時 pre-push フックから、core.hooksPath に元からあった pre-push を呼ぶ（#701）。
+# NUL 区切りの git config 出力を Python で読み、パスの空白・タブ・改行を shell の分割で壊さない。
+# 元のフックには呼び出し元の環境をほぼそのまま引き継ぐ（一時フックと Bash ゲートだけを消毒する）。
+# ただし C/POSIX ロケールでは Python の PEP 538 の強制で LC_CTYPE=C.UTF-8 が入ることがある。
+import os
+import subprocess
+import sys
+
+
+def fail(message):
+    print(f"agent-gh: {message}", file=sys.stderr)
+    sys.exit(1)
+
+
+if len(sys.argv) < 6:
+    print(f"usage: {sys.argv[0]} <hooks-dir> <cfg-out> <cfg-err> <cfg-rc> <hook args...>", file=sys.stderr)
+    sys.exit(2)
+
+hooks_dir, cfg_out_path, cfg_err_path, cfg_rc_text = sys.argv[1:5]
+hook_args = sys.argv[5:]
+try:
+    cfg_rc = int(cfg_rc_text)
+except ValueError:
+    fail("core.hooksPath の照会結果の終了コードを判定できません")
+
+if cfg_rc != 0:
+    try:
+        with open(cfg_err_path, "rb") as f:
+            cfg_err = os.fsdecode(f.read()).strip()
+    except OSError:
+        cfg_err = ""
+    suffix = f": {cfg_err}" if cfg_err else ""
+    fail(f"core.hooksPath の読み取りに失敗したため push を止めました{suffix}")
+
+try:
+    with open(cfg_out_path, "rb") as f:
+        fields = f.read().split(b"\0")
+except OSError:
+    fail("core.hooksPath の照会結果を読めないため push を止めました")
+if fields and fields[-1] == b"":
+    fields.pop()
+if len(fields) % 2:
+    fail("core.hooksPath の照会結果の形を判定できないため push を止めました")
+
+got_tmp = False
+orig = None
+for i in range(0, len(fields), 2):
+    scope = os.fsdecode(fields[i])
+    value = os.fsdecode(fields[i + 1])
+    if scope == "command":
+        if value == hooks_dir:
+            got_tmp = True
+    else:
+        orig = value
+
+if not got_tmp:
+    fail("core.hooksPath の照会で一時フックの設定を確認できないため push を止めました")
+
+if not orig:
+    probe = subprocess.run(["git", "rev-parse", "--git-common-dir"], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    if probe.returncode != 0:
+        fail("core.hooksPath の既定の場所を解決できないため push を止めました")
+    orig = os.path.join(os.fsdecode(probe.stdout.rstrip(b"\n")), "hooks")
+
+hook = os.path.join(orig, "pre-push")
+if os.access(hook, os.X_OK):
+    os.execv(hook, [hook, *hook_args])
