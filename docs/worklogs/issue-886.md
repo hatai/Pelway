@@ -40,3 +40,15 @@
 5. 改善案: `.agents/skills/write-issue/SKILL.md` の「受け入れ条件の書き方」に「全 PR を止める障害の緊急 Issue でも、確かめ方の矢印と到達点は省略しない」を足す。`.agents/skills/implement-issue/SKILL.md` の「よくある失敗」に sandbox の `/tmp` の所有者が root/self でないときは `TMPDIR=/dev/shm/<run 固有>` で verify を実行する切り分けを足す。
 
 使ったスキル: implement-issue, write-pull-request, pr-watch, rust-supply-chain, rust-security, command-team, diagnosing-bugs, ja-text-communication
+
+## 実装者メモ（round 1 再対応）
+
+対象 head: edadea7fe479bc45906f43d204d0d34b40296879
+
+1. 詰まった箇所: 手順 9: GLM の approve に `[文書のずれ]` の nit があり、参照先のない `docs/dev-environment.md` の「よくある失敗」を実在する `.agents/skills/implement-issue/SKILL.md` の「よくある失敗」に直した。
+2. 曖昧だった文: 「あなたは head を変えずに待ってください（push しない）」（開発リードの指示）
+3. 仮定と解釈: 指示は GLM の初回レビューを待つ間の待機指示と解釈し、印付き nit の修正が必要になった後は hatai の決定コメント（https://github.com/hatai/Pelway/issues/886#issuecomment-7273092397）にある「head が変わった場合は新しい head で approve を取り直す」手順に従う。例外の範囲は #887 に限り、Codex approve の代わりに同じ head の GLM と Claude approve とすることだけとする。
+4. 足りなかった情報・検証手段: 外部に立てた GLM レビューは `run=` と effort を末尾行に持たず、委託記録に結べない。`mkdir -p /dev/shm/pelway-886-tmp && TMPDIR=/dev/shm/pelway-886-tmp mise run verify` → exit 0、`Finished in 278.24s`。
+5. 改善案: 外部投入のレビューにも、担当・モデル・effort・紐付ける run または投入記録の書式を決める。
+
+使ったスキル: implement-issue, write-pull-request, pr-watch, receiving-code-review
