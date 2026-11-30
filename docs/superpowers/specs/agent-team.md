@@ -57,7 +57,7 @@ App は 2 つに分ける。同じ名義では自分の PR を Approve できな
 
 ## 制約
 
-- `pelway-dev` には GitHub App の Workflows 権限を付けない。`.github/workflows/` の変更は人間が行う（push で動く workflow は承認前に secret を読めるため）。例外は Workflows 権限が必要なため人間の名義でしか行えない操作だけで、現在は `actions.lock` の再生成（`ci(deps):` の PR のマージ前。実施は skill `command-team` の「マージ」）の 1 つ
+- `pelway-dev` には GitHub App の Workflows 権限を付けない。`.github/workflows/` の変更は人間が行う（push で動く workflow は承認前に secret を読めるため）。Dependabot が onboard 済み workflow の action 更新で `actions.lock` を同じ PR に更新する通常の場合、人間による再生成は要らない。人間が `actions.lock` を再生成するのは、workflow の追加・改名・削除、step-level の `uses:` の追加・削除・手動変更、step-level の action を更新する Dependabot の PR で lockfile entry の更新が欠けた場合（reusable workflow の呼び出しだけを更新する PR を除く）などで、再生成結果の push も人間が行う
 - PR 1 本の差分は追加 800 行・削除 2000 行まで（`mise run pr-size` が追加行と削除行を分けて数える）。`.gitattributes` で `linguist-generated` を付けたファイルは数えない。指揮役が Issue のコメントで超過を認め `pr-size-exception` ラベルを付けた PR は、レビューでは pr-size の失敗を must-fix に数えない。pr-size の失敗したままの PR は必須チェックを通らないため Kodiak ではマージできず、`automerge` ラベルは付けずに hatai の例外の判断に回す（`pr-size-exception` 自体は admin マージの対象には加えない）
 - 実装と調査のスレッドの同時枠の上限は、`agent-team.toml` の `[developers.<login>.slots]` が正本（GLM は実装と調査の合算、Devin CLI は実装の枠）。枠の消費数は、open な Issue の `agent:working` の数から、実際の停止を確認できるもの（補助記録の作業状態の印が停止中・再開処理中・再開待ちのもののうち、runbook の「ボードと巡回」の「枠の数え方」の手順で停止を確認できたものだけ。確認できないものは使用中として数える）を除いた数に、Issue を持たない入口B の調査の稼働中スレッド数（巡回記録の割り当て表から数える）を加えたもの。GLM 枠と Devin CLI 枠の内訳は Issue の `agent:devin` ラベルの有無で判定する。実装の枠を超えた分は指揮役が順番待ちにする（満杯時の優先の判断は `docs/agents/command-team-details.md` の「調査（入口B）」）
 - GitHub Projects のボードの読み書きは人間の名義の `gh` で行う（読み取り `read:project`、書き込み `project` スコープ）。`scripts/agent-gh` は使わない（人間の名義で行う操作の既存の枠と同じ扱い）。スコープが無ければ巡回を止めて hatai に報告する
