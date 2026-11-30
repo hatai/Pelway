@@ -37,3 +37,15 @@
 5. 改善案: `docs/dev-environment.md` の「専用 home での確認」に「sandbox で `verify-pelway` の親チェーン検査が `/tmp`・`/home` の所有者で失敗するときは `TMPDIR=/dev/shm` を export して `mise run script-test` / `mise run verify` を実行する」を足す
 
 使ったスキル: implement-issue、write-pull-request
+
+## 実装者メモ（round 2）
+
+対象 head: 34b93848cc26ea74f47248a0cda2caa95e893eb0
+
+1. 詰まった箇所: 手順 6: `mise run verify` が依存を変えていない `curve25519-dalek` の advisory `RUSTSEC-2026-0620` で exit 1 になり、変更を退避した同じツリーでも `mise run deny-check` が同じ exit 1 になることを確認して無関係な失敗と切り分けた
+2. 曖昧だった文: 「対応表に書いた書き換え（場所を指す言及と、段落の先頭の名前の見出し化）だけを移動前の文章に施したものが、`review-exceptions.md` の本文（冒頭の 2 行を除く）と一致する」（Issue #813「受け入れ条件」）
+3. 仮定と解釈: 「冒頭の 2 行を除く」は案内 2 行と直後の区切り空行を除く意味と解釈した。「末尾行」の段落は新ファイルに移さず SKILL.md に残す例外として対応表に足した
+4. 足りなかった情報・検証手段: 比較本文を作ったコマンドが round 1 の PR 本文になく、Python の再現コマンドを作り直して `diff_exit=0` を確認した
+5. 改善案: `.agents/skills/implement-issue/SKILL.md` の手順 7 に「Draft PR を作る前に `## 失敗の筋（最終）` が作業ログにあることを確認する」を足す
+
+使ったスキル: implement-issue、write-pull-request、diagnosing-bugs
