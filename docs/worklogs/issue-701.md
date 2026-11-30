@@ -89,3 +89,14 @@
 5. 改善案: `docs/agents/review/tests.md`の「must-fix で報告するもの」に「安全 gate の試験が主張する failure mode に対応する negative fixture が無い」を足す。
 
 使ったスキル: `.agents/skills/implement-issue`、`.agents/skills/write-pull-request`、`.agents/skills/pr-watch`、`receiving-code-review`、`diagnosing-bugs`
+## 実装者メモ（round 3）
+
+対象 head: 7531a270b60ffc65efc034a5dbc71f8e80d576af
+
+1. 詰まった箇所: `scripts/tests/agent-gh.test.sh`: verify の試験では pr-size ゲートまで進まないため、verify を外す pr-size の節に別の negative fixture が必要だった。
+2. 曖昧だった文: 「verify の印が無いコミット（または pr-size の上限を超えるコミット）」（PR #888 の round 2 レビュー）
+3. 仮定と解釈: 同じ種類の must-fix が続いたため、安全 gate の配線ごとに independent な negative fixture を置く決まりとし、verify は `shell_env_gate_block`、pr-size は `gate_bash_env_pr_size` で確かめる。
+4. 足りなかった情報・検証手段: なし。
+5. 改善案: `docs/agents/review/tests.md`の「must-fix で報告するもの」に「安全 gate の試験が主張する failure mode に対応する negative fixture が無い」を足す。
+
+使ったスキル: `.agents/skills/implement-issue`、`.agents/skills/write-pull-request`、`.agents/skills/pr-watch`、`receiving-code-review`
