@@ -11,11 +11,9 @@ trap 'rm -rf "$ROOT"' EXIT
 
 # ---- agent-gh のモック -----------------------------------------------------
 # `dev <gh の引数...>` を受け、$RC_FIXTURE のファイルから応答する。
-#   pr checks  : checks.json（無ければ失敗）。checks.rc があればその終了コードで、
-#                checks.err があればその内容を標準エラーに出す（gh の終了コード 8 などの再現）
-#   pr view    : pr-view.json（無ければ失敗）
-#   issue view : -R <owner>/<name> が必須（無ければ失敗）。issue-<owner>-<name>-<番号>.json
-#                を読む（無ければ失敗）
+#   pr checks   : checks.json（無ければ失敗）。checks.rc / checks.err で gh の終了を再現
+#   repo view   : repo-view.json（無ければ失敗）
+#   api graphql : graphql.json（無ければ失敗）
 # --jq が付いた呼び出しは、その式をモック内で jq に通してから返す（gh と同じ扱い）。
 mkdir -p "$ROOT/bin"
 cat >"$ROOT/bin/agent-gh" <<'MOCK'
@@ -46,28 +44,27 @@ case "$all" in
     if [ -f "$fix/checks.rc" ]; then exit "$(cat "$fix/checks.rc")"; fi
     [ -f "$fix/checks.json" ] || { echo "mock: HTTP 502" >&2; exit 1; }
     exit 0 ;;
-  "pr view 42 "*) emit "$fix/pr-view.json"; exit 0 ;;
-  "issue view "*)
-    # -R <owner>/<name> が無い呼び出しは失敗させる（番号だけで照会しないことの確認）。
-    n=$(awk '{print $3}' <<<"$all")
-    repo=$(sed -nE 's/.* -R ([^ ]+).*/\1/p' <<<"$all")
-    [ -n "$repo" ] || { echo "mock: issue view without -R" >&2; exit 2; }
-    emit "$fix/issue-${repo//\//-}-$n.json"; exit 0 ;;
+  "repo view "*) emit "$fix/repo-view.json"; exit 0 ;;
+  "api graphql "*) emit "$fix/graphql.json"; exit 0 ;;
 esac
 echo "mock: unhandled: $all" >&2; exit 2
 MOCK
 chmod +x "$ROOT/bin/agent-gh"
 
 # ---- テストの部品 -----------------------------------------------------------
+TREE=0123456789abcdef0123456789abcdef01234567
+OTHER=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
 
 n_fix=0
-new_fixture() { # new_fixture -> 新しいフィクスチャのディレクトリを $fix に置く
+new_fixture() {
   n_fix=$((n_fix + 1))
   fix="$ROOT/fx/$n_fix"
   mkdir -p "$fix"
+  jq -n '{nameWithOwner:"hatai/Pelway"}' >"$fix/repo-view.json"
+  graphql_empty "$fix" "$TREE"
 }
 
-checks() { # checks <fix> <name>=<bucket>... -> checks.json を書く
+checks() {
   local fix="$1"; shift
   local pair
   for pair in "$@"; do
@@ -75,35 +72,25 @@ checks() { # checks <fix> <name>=<bucket>... -> checks.json を書く
   done | jq -s . >"$fix/checks.json"
 }
 
-# pr-size-exception の目印に関わるフィクスチャ。
-pr_view() { # pr_view <fix> <labels（カンマ区切り、空可）> [閉じる Issue のリポジトリ（既定 hatai/Pelway）]
-  local repo=${3:-hatai/Pelway}
-  jq -n --arg l "$2" --arg o "${repo%%/*}" --arg r "${repo#*/}" \
-    '{labels: ($l | split(",") | map(select(length > 0) | {name: .})),
-      closingIssuesReferences: [{number: 645, repository: {name: $r, owner: {login: $o}}}]}' \
-    >"$1/pr-view.json"
+graphql_empty() {
+  jq -n --arg tree "$2" \
+    '{data:{repository:{pullRequest:{headRef:{target:{tree:{oid:$tree}}},comments:{nodes:[],pageInfo:{hasNextPage:false,endCursor:null}}}}}}' \
+    >"$1/graphql.json"
 }
-issue_comment() { # issue_comment <fix> <author> <body> [Issue のリポジトリ（既定 hatai/Pelway）]
-  local repo=${4:-hatai/Pelway}
-  jq -n --arg a "$2" --arg b "$3" \
-    '{comments: [{author: {login: "pelway-dev"}, body: "着手"}, {author: {login: $a}, body: $b}]}' \
-    >"$1/issue-${repo//\//-}-645.json"
+graphql_comment() { # graphql_comment <fix> <head-tree> <author> <edited:true|false> <body>
+  jq -n --arg tree "$2" --arg author "$3" --argjson edited "$4" --arg body "$5" \
+    '{data:{repository:{pullRequest:{headRef:{target:{tree:{oid:$tree}}},comments:{nodes:[{author:{login:$author},lastEditedAt:(if $edited then "2026-11-29T00:00:00Z" else null end),body:$body}],pageInfo:{hasNextPage:false,endCursor:null}}}}}}' \
+    >"$1/graphql.json"
 }
-MARK='<!-- pr-size-exception -->
-pr-size の超過を認める。'
+valid_marker() { printf '<!-- pr-size-exception tree=%s -->\nこの tree の超過を認める。' "$1"; }
 
-run() { # run <fix> [引数...] -> 出力は $out、終了コードは $rc
+run() {
   local fix="$1"; shift
   out="$(RC_FIXTURE="$fix" REQUIRED_CHECKS_GH="bash $ROOT/bin/agent-gh dev" bash "$HELPER" "$@" 2>/dev/null)"
   rc=$?
 }
-
-expect_rc() { # expect_rc <name> <want-rc>
-  [ "$rc" = "$2" ] || failures+=("$1: exit $rc, want $2 (out: ${out//$'\n'/ | })")
-}
-expect_has() { # expect_has <name> <行>
-  grep -qxF -- "$2" <<<"$out" || failures+=("$1: output missing line '$2' (out: ${out//$'\n'/ | })")
-}
+expect_rc() { [ "$rc" = "$2" ] || failures+=("$1: exit $rc, want $2 (out: ${out//$'\n'/ | })"); }
+expect_has() { grep -qxF -- "$2" <<<"$out" || failures+=("$1: output missing line '$2' (out: ${out//$'\n'/ | })"); }
 
 # ---- 両方 pass → 0、1 チェック 1 行の出力 ------------------------------------
 new_fixture
@@ -123,15 +110,12 @@ expect_has verify_fail "mise run verify: fail"
 
 new_fixture
 checks "$fix" "mise run verify=pass" "pr-size=fail"
-pr_view "$fix" ""
 run "$fix" 42
 expect_rc size_fail 1
 expect_has size_fail "pr-size: fail"
 
-# fail と pending が混ざれば fail を優先する。
 new_fixture
 checks "$fix" "mise run verify=pending" "pr-size=fail"
-pr_view "$fix" ""
 run "$fix" 42
 expect_rc fail_over_pending 1
 
@@ -148,16 +132,14 @@ run "$fix" 42
 expect_rc size_missing 2
 expect_has size_missing "pr-size: pending"
 
-# gh pr checks は pending があると終了コード 8 で一覧を返す。
 new_fixture
 checks "$fix" "mise run verify=pending" "pr-size=pass"
 echo 8 >"$fix/checks.rc"
 run "$fix" 42
 expect_rc gh_exit8_pending 2
 
-# チェックが 1 つも報告されていない head では gh が一覧を返さずに失敗する。
 new_fixture
-echo "no checks reported on the 'agent/645-x' branch" >"$fix/checks.err"
+echo "no checks reported on the 'agent/702-x' branch" >"$fix/checks.err"
 echo 1 >"$fix/checks.rc"
 run "$fix" 42
 expect_rc no_checks_reported 2
@@ -207,84 +189,67 @@ run "$fix" 42
 expect_rc name_exact_match 2
 
 # ---- pr-size-exception -----------------------------------------------------
+# 承認は PR のコメントだけで判定する。ラベルは条件ではない。
 new_fixture
 checks "$fix" "mise run verify=pass" "pr-size=fail"
-pr_view "$fix" "agent:working,pr-size-exception"
-issue_comment "$fix" hatai "$MARK"
+graphql_comment "$fix" "$TREE" hatai false "$(valid_marker "$TREE")"
 run "$fix" 42
-expect_rc exception_both 0
-expect_has exception_both "pr-size: fail（pr-size-exception）"
+expect_rc exception_valid 0
+expect_has exception_valid "pr-size: fail（pr-size-exception）"
+! grep -q 'pr view' "$fix/.calls" || failures+=("exception_valid: pr view was called")
+! grep -q 'issue view' "$fix/.calls" || failures+=("exception_valid: issue view was called")
 
 new_fixture
 checks "$fix" "mise run verify=pass" "pr-size=fail"
-pr_view "$fix" "pr-size-exception"
-issue_comment "$fix" hatai "pr-size の超過を認める。"
+graphql_comment "$fix" "$TREE" hatai false "$(valid_marker "$OTHER")"
 run "$fix" 42
-expect_rc exception_label_only 1
-expect_has exception_label_only "pr-size: fail"
+expect_rc exception_wrong_tree 1
+expect_has exception_wrong_tree "pr-size: fail"
 
 new_fixture
 checks "$fix" "mise run verify=pass" "pr-size=fail"
-pr_view "$fix" ""
-issue_comment "$fix" hatai "$MARK"
+graphql_comment "$fix" "$TREE" hatai true "$(valid_marker "$TREE")"
 run "$fix" 42
-expect_rc exception_comment_only 1
-expect_has exception_comment_only "pr-size: fail"
+expect_rc exception_edited 1
+expect_has exception_edited "pr-size: fail"
 
 new_fixture
 checks "$fix" "mise run verify=pass" "pr-size=fail"
-pr_view "$fix" "pr-size-exception"
-issue_comment "$fix" "pelway-dev[bot]" "$MARK"
+graphql_comment "$fix" "$TREE" "pelway-dev[bot]" false "$(valid_marker "$TREE")"
 run "$fix" 42
 expect_rc exception_not_hatai 1
 expect_has exception_not_hatai "pr-size: fail"
 
-# 目印が行頭に無い（引用の中など）コメントは目印として扱わない。
 new_fixture
 checks "$fix" "mise run verify=pass" "pr-size=fail"
-pr_view "$fix" "pr-size-exception"
-issue_comment "$fix" hatai "> <!-- pr-size-exception -->"
+graphql_comment "$fix" "$TREE" hatai false '<!-- pr-size-exception -->
+旧形式'
 run "$fix" 42
-expect_rc exception_not_line_start 1
+expect_rc exception_old_format 1
+expect_has exception_old_format "pr-size: fail"
 
-# 閉じる Issue が別リポジトリにあるとき、同じ番号の hatai/Pelway の Issue の目印は使わない。
 new_fixture
 checks "$fix" "mise run verify=pass" "pr-size=fail"
-pr_view "$fix" "pr-size-exception" "someone/other"
-issue_comment "$fix" hatai "$MARK" hatai/Pelway
-issue_comment "$fix" someone "pr-size の超過を認める。" someone/other
+graphql_comment "$fix" "$TREE" hatai false "x $(valid_marker "$TREE")"
 run "$fix" 42
-expect_rc exception_other_repo 1
-expect_has exception_other_repo "pr-size: fail"
+expect_rc exception_not_body_start 1
+expect_has exception_not_body_start "pr-size: fail"
+
+new_fixture
+checks "$fix" "mise run verify=pass" "pr-size=fail"
+graphql_comment "$fix" "$TREE" hatai false "説明
+$(valid_marker "$TREE")"
+run "$fix" 42
+expect_rc exception_second_line 1
+expect_has exception_second_line "pr-size: fail"
 
 # ---- 取得の失敗・引数の誤り → 3 -----------------------------------------------
-
-# 標準出力に JSON の値が複数続くとき（一覧が分かれて届いたとき）は判定できない。
 new_fixture
 checks "$fix" "mise run verify=pass" "pr-size=pass"
 printf '[{"name":"mise run verify","bucket":"pass"},{"name":"pr-size","bucket":"pass"}]\n[{"name":"mise run verify","bucket":"fail"},{"name":"pr-size","bucket":"fail"}]\n' >"$fix/checks.json"
 run "$fix" 42
 expect_rc checks_multiple_json 3
 
-# pr view の応答に JSON の値が複数続くとき、別々の値のラベルと閉じる Issue を組み合わせない。
-new_fixture
-checks "$fix" "mise run verify=pass" "pr-size=fail"
-printf '%s\n%s\n' \
-  '{"labels":[],"closingIssuesReferences":[{"number":645,"repository":{"name":"Pelway","owner":{"login":"hatai"}}}]}' \
-  '{"labels":[{"name":"pr-size-exception"}],"closingIssuesReferences":[]}' >"$fix/pr-view.json"
-issue_comment "$fix" hatai "$MARK"
-run "$fix" 42
-expect_rc pr_view_multiple_json 3
-
-# issue view の応答に JSON の値が複数続くときも判定できない。
-new_fixture
-checks "$fix" "mise run verify=pass" "pr-size=fail"
-pr_view "$fix" "pr-size-exception"
-issue_comment "$fix" hatai "$MARK"
-cp "$fix/issue-hatai-Pelway-645.json" "$fix/one.json"
-cat "$fix/one.json" "$fix/one.json" >"$fix/issue-hatai-Pelway-645.json"
-run "$fix" 42
-expect_rc issue_view_multiple_json 3
 new_fixture
 run "$fix" 42
 expect_rc checks_fetch_error 3
@@ -301,14 +266,22 @@ expect_rc unknown_bucket 3
 
 new_fixture
 checks "$fix" "mise run verify=pass" "pr-size=fail"
+rm -f "$fix/repo-view.json"
 run "$fix" 42
-expect_rc pr_view_error 3
+expect_rc repo_view_error 3
 
 new_fixture
 checks "$fix" "mise run verify=pass" "pr-size=fail"
-pr_view "$fix" "pr-size-exception"
+rm -f "$fix/graphql.json"
 run "$fix" 42
-expect_rc issue_view_error 3
+expect_rc graphql_error 3
+
+new_fixture
+checks "$fix" "mise run verify=pass" "pr-size=fail"
+cat "$fix/graphql.json" "$fix/graphql.json" >"$fix/graphql-multiple.json"
+mv "$fix/graphql-multiple.json" "$fix/graphql.json"
+run "$fix" 42
+expect_rc graphql_multiple_json 3
 
 new_fixture
 checks "$fix" "mise run verify=pass" "pr-size=pass"
@@ -320,7 +293,6 @@ run "$fix" 42 43
 expect_rc too_many_args 3
 
 # ---- 結果 -------------------------------------------------------------------
-
 if [ "${#failures[@]}" -gt 0 ]; then
   printf 'required-checks.test: %d failure(s)\n' "${#failures[@]}"
   printf '  - %s\n' "${failures[@]}"
