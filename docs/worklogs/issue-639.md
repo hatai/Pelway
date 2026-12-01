@@ -133,7 +133,7 @@ round 1 のレビューで、走査は拒否リスト式から許可リスト式
 4. 足りなかった情報・検証手段: Claude の skill_listing には source が無く、names/digests だけでは repo skill の内容一致までは証明できない。bundled skill の digest は将来の Claude Code 更新で変わりうる。その場合は fail-safe に external になるため、実体を確かめて許可リストを更新する必要がある。検証は `bash scripts/tests/review-context-scan.test.sh` → `review-context-scan: ok`、`bash scripts/tests/review-external-instructions-docs.test.sh` → `review-external-instructions-docs: ok`、`bash scripts/shellcheck.sh` → 0 findings、`bash scripts/pr-size.sh` → `pr-size: +548 / -3`、最終確認 `TMPDIR=/dev/shm/pelway-verify-tmp-$$ mise run verify` → 終了コード 0（`script-test: 73 tests ok`、249.03 秒）。実記録の再走査では Claude が終了コード 1 で外部 instructions 2 件・synced skill 13 件・plugin skill 15 件、Codex が終了コード 1 で外部 root 1 件と skill file 55 件を出した。
 5. 改善案: bundled Claude skill の digest を観測値の表に置くのではなく、Claude Code の版ごとの正本から生成する仕組みを作る。あわせて repo skill の digest 計算方法を特定できれば、同名の外部 skill による shadowing まで検出できる。
 
-使ったスキル: `.agents/skills/implement-issue`、`.agents/skills/write-pull-request`、`.agents/skills/pr-watch`、`.agents/skills/receiving-code-review`
+使ったスキル: `.agents/skills/implement-issue`、`.agents/skills/write-pull-request`、`.agents/skills/pr-watch`、`/home/hatai/.agents/skills/receiving-code-review`（repo 外。参照はしたが、Pelway の手順の根拠にはしない）
 
 ## 実装者メモ（round 3）
 
@@ -145,7 +145,7 @@ round 1 のレビューで、走査は拒否リスト式から許可リスト式
 4. 足りなかった情報・検証手段: Claude の skill digest が repo の `SKILL.md` の単純な sha256/sha1/md5/blake2 の先頭と一致しないことは確かめたが、正規化後の計算方法までは特定できなかった。検証は、接頭辞だけに戻す mutation（`under()` を `path.startswith(root)` にする）で `bash scripts/tests/review-context-scan.test.sh` が終了コード 1 となり、Claude の兄弟 HOME・Codex の兄弟 root・skill file を検出できないことを確認した。復帰後は同テストと `bash scripts/tests/review-external-instructions-docs.test.sh` が ok、`python3 -I scripts/review-context-scan --help` が終了コード 0、`TMPDIR=/dev/shm/pelway-verify-tmp-$$ mise run verify` が終了コード 0（`script-test: 73 tests ok`、244.86 秒）、`bash scripts/pr-size.sh` が `pr-size: +584 / -4` だった。
 5. 改善案: `scripts/review-context-scan` に repo skill の内容 fingerprint を計算する検査を足し、Claude の digest 計算方法が分かり次第 digest 照合へ置き換える。あわせて `docs/dev-environment.md` のカナリア手順に、配置するファイル名と削除手順の例を表で整理する。
 
-使ったスキル: `.agents/skills/implement-issue`、`.agents/skills/write-pull-request`、`.agents/skills/receiving-code-review`
+使ったスキル: `.agents/skills/implement-issue`、`.agents/skills/write-pull-request`、`/home/hatai/.agents/skills/receiving-code-review`（repo 外。参照はしたが、Pelway の手順の根拠にはしない）
 
 ## 実装者メモ（round 3・[文書のずれ] の nit のみ）
 
@@ -157,4 +157,4 @@ round 1 のレビューで、走査は拒否リスト式から許可リスト式
 4. 足りなかった情報・検証手段: 最初の verify は `TMPDIR` に指定した `/dev/shm/pelway-verify-tmp-989338` を作っていなかったため、mise が一時ファイルを作れず終了コード 1 だった。ディレクトリを作って再実行した最終確認は `TMPDIR=/dev/shm/pelway-verify-tmp-1796150184 mise run verify` → 終了コード 0（`script-test: 73 tests ok`、245.73 秒）。`bash scripts/pr-size.sh` → `pr-size: +596 / -4`。
 5. 改善案: `write-pull-request` の本文更新で、実際に fixture を足した round と作業ログの節名がずれていないかを確認する一覧を足す。
 
-使ったスキル: `.agents/skills/implement-issue`、`.agents/skills/write-pull-request`、`.agents/skills/receiving-code-review`
+使ったスキル: `.agents/skills/implement-issue`、`.agents/skills/write-pull-request`、`/home/hatai/.agents/skills/receiving-code-review`（repo 外。参照はしたが、Pelway の手順の根拠にはしない）
