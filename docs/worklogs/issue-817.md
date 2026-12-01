@@ -8,6 +8,16 @@
 - `OPTIONS` が通常 routing へ落ちると 404/405 になる。対策: `Access-Control-Request-Method` を持つ `OPTIONS` を routing 前に preflight として扱う。
 - 不正な Origin 文字列や `*` を設定で許すと、起動後に意図しない公開につながる。対策: startup 時に scheme と host だけの exact origin へ制限し、空要素・wildcard・path/query/fragment は失敗にする。
 
+## 失敗の筋（round 1 の最終）
+
+- packaged renderer と dev server で Origin が違うのに片方だけを許すと、もう片方で全滅する。確かめ方: `cors_config_defaults_to_electron_and_dev_server`。
+- preflight だけ許して actual response に `Access-Control-Allow-Origin` を付け忘れると browser は応答を読めない。確かめ方: `preflight_allows_listed_origin` と `actual_requests_echo_only_allowed_origin_and_requests_without_origin_still_work`。
+- 許可リストに無い Origin が routing に到達すると、状態変更系 endpoint まで届きうる。確かめ方: `disallowed_origin_is_rejected_before_routing`。
+- browser の GET/preflight が `Content-Length` を省略すると、従来の 400 扱いでは Electron から届かない。確かめ方: `browser_like_get_and_preflight_do_not_need_content_length` と `crates/pelway-http/tests/edge.rs`。
+- `*` や path/query/fragment を含む Origin を設定で許すと、意図しない公開や誤設定につながる。確かめ方: `cors_config_env_list_replaces_default_and_rejects_invalid`。
+
+実装前の筋との対応: `Access-Control-Allow-Origin: *` の筋は wildcard 設定の拒否と exact origin echo の筋に統合した。`OPTIONS` が routing に落ちる筋は preflight を routing 前に処理する筋に統合した。Content-Length 省略の筋は実装中の browser-like 試験で見つけて足した。
+
 ## 実装者メモ（round 1）
 
 対象 head: 8f315e8363af63543f30a27acea53e89ab16e551
@@ -19,6 +29,17 @@
 5. 改善提案: #333 で実通信層を入れるときに Electron 実機で dev/packaged の Origin を観測する試験を足し、固定ポートを動的 discovery へ置き換えるか判断する。
 6. 補足: verify を通すため、既存依存 `curve25519-dalek` の RustSec advisory だけを `cargo update -p curve25519-dalek --offline` で 5.1.0 に上げた（Cargo.lock のみ）。
 7. TDD の履歴: red は `CorsConfig`/`serve_with_cors_config` 未定義の compile error、CSP の `connect-src` 未定義、browser-like GET で 400、green は `cargo test -p pelway-http`・`mise run client:verify`・`mise run verify`。使った seam は生 HTTP integration test seam。
-8. 使ったスキル: grilling, implement-issue, prior-art-first, tdd, seam-tdd, rust-error-handling, rust-cargo-verification, client-ui-testing, rust-supply-chain, write-pull-request。
+8. 使ったスキル: grilling, implement-issue, tdd, rust-supply-chain, write-pull-request。参照した規則・文書: AGENTS.md の prior art first、docs/client-ui-testing.md。
 9. CI の補足: 初回 run 46647055895 の `test (cargo test)` は checkout 前の mise tool install（typos checksum mismatch / packslip invalid JSON）で失敗し、製品コードは実行されていない。GitHub App には rerun 権限が無かったため、この記録 commit で新しい run を起こす。
 10. CI の補足: run 46647720731 の `gitleaks (secrets)` も scan 前の mise tool install（nextest lock-time provenance verification failed）で失敗し、scan 本体は実行されていない。App では rerun できないため、この記録 commit で再度 run を起こす。
+## 実装者メモ（round 2）
+
+対象 head: cb028667b693d8fa962968ae8792825be9f5fda9
+
+1. 詰まった箇所: 手順 9: Claude の must-fix は実装者メモ側の最終版の失敗の筋の欠落と README の設定例不足で、製品コードの誤りではなかった。依存 lock の余分な hunk は `[文書のずれ]` として戻した。
+2. 曖昧だった文: 「許可リストは設定（環境変数）で決め、既定は pelway://app と loopback の開発サーバーだけ → 試験と設定の例」（Issue #817「受け入れ条件」）。
+3. 仮定と解釈: 「設定の例」は README に実際にコピーできるカンマ区切りの例と、wildcard・path などを拒否する形の決まりを書くことと解釈した。
+4. 足りなかった情報: `cargo update -p curve25519-dalek --offline` が `tempfile` の getrandom 参照まで動かすことは最初の diff レビューで気付けず、レビュー指摘で判明した。
+5. 改善提案: 依存更新を含む PR では、更新対象 crate 以外の lock hunk を機械的に一覧して PR 本文と照合する確認を足す。
+6. TDD の履歴: この round は文書と lockfile の修正で、red/green の対象は `mise run verify` の再実行と reviewer の指摘箇所の照合。使った seam は既存の生 HTTP integration test seam（変更なし）。
+7. 使ったスキル: implement-issue, write-pull-request, rust-supply-chain。
