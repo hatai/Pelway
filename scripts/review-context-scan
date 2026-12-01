@@ -1,0 +1,119 @@
+#!/usr/bin/env python3
+"""Scan Claude/Codex session JSONL for instruction paths outside the dedicated home.
+
+Usage: review-context-scan --kind claude|codex SESSION.jsonl
+
+Exit 1 when an external user-level instruction path is present, 0 when the
+session is clean, 2 for usage or malformed input. The check is deliberately
+narrow: repository instructions and reviewer-home/system skills are allowed,
+while user-level ~/.claude and ~/.agents/skills paths are findings.
+"""
+import argparse
+import json
+import re
+import sys
+from pathlib import Path
+
+
+def is_external(path: str, home: str) -> bool:
+    claude = f"{home}/.claude"
+    agents = f"{home}/.agents/skills"
+    return (
+        path == claude
+        or path.startswith(claude + "/")
+        or path == agents
+        or path.startswith(agents + "/")
+    )
+
+
+def scan_claude(path: Path, home: str):
+    found = set()
+    saw = False
+    for line in path.read_text(errors="replace").splitlines():
+        try:
+            obj = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        attachment = obj.get("attachment") or {}
+        if obj.get("type") != "attachment":
+            continue
+        if attachment.get("type") == "instructions":
+            saw = True
+            for item in attachment.get("files") or []:
+                p = item.get("path") if isinstance(item, dict) else None
+                if isinstance(p, str) and is_external(p, home):
+                    found.add(p)
+        elif attachment.get("type") == "skill_listing":
+            for line in str(attachment.get("content") or "").splitlines():
+                match = re.match(r"^-\s+([^\s:]+:[^\s:]+)", line)
+                if match:
+                    found.add(f"plugin-skill:{match.group(1)}")
+    if not saw:
+        raise ValueError("Claude instructions attachment が見つかりません")
+    return [
+        (
+            f"external plugin skill: {p.removeprefix('plugin-skill:')}"
+            if p.startswith("plugin-skill:")
+            else f"external instruction file: {p}"
+        )
+        for p in sorted(found)
+    ]
+
+
+def scan_codex(path: Path, home: str):
+    texts = []
+    for line in path.read_text(errors="replace").splitlines():
+        try:
+            obj = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        payload = obj.get("payload") or {}
+        for item in payload.get("content") or []:
+            text = item.get("text") if isinstance(item, dict) else None
+            if isinstance(text, str) and "<skills_instructions>" in text:
+                texts.append(text)
+    if not texts:
+        raise ValueError("Codex skills_instructions が見つかりません")
+    findings = []
+    external_roots = {}
+    root_re = re.compile(r"^-\s+`(r\d+)`\s*=\s*`([^`]+)`", re.MULTILINE)
+    file_re = re.compile(r"\(file:\s*(r\d+/[^)]+)\)")
+    for text in texts:
+        roots = dict(root_re.findall(text))
+        for root_id, root in roots.items():
+            if is_external(root, home):
+                external_roots[root_id] = root
+        for root in sorted(external_roots.values()):
+            findings.append(f"external skill root: {root}")
+        for skill_file in sorted(set(file_re.findall(text))):
+            root_id = skill_file.split("/", 1)[0]
+            if root_id in external_roots:
+                findings.append(f"external skill file: {skill_file}")
+    return sorted(set(findings))
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--kind", choices=("claude", "codex"), required=True)
+    parser.add_argument("session_jsonl", type=Path)
+    args = parser.parse_args()
+    home = str(Path.home())
+    try:
+        if args.kind == "claude":
+            findings = scan_claude(args.session_jsonl, home)
+        else:
+            findings = scan_codex(args.session_jsonl, home)
+    except (OSError, ValueError) as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
+    if findings:
+        print(f"kind={args.kind} file={args.session_jsonl} result=external")
+        for finding in findings:
+            print(finding)
+        return 1
+    print(f"kind={args.kind} file={args.session_jsonl} result=clean")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
