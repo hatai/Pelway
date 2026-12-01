@@ -39,7 +39,7 @@ check conductor_round_summary docs/agents/grokbot-runbook.md \
 
 # 停止経路でもラウンドの記録を残し、番号は履歴から続ける。
 check stop_paths_keep_round_record .agents/skills/implement-issue/SKILL.md \
-  '止まる前に手順 9 の形のラウンドサマリーを PR に残し、`must-fix:` に未対応のまま止まる旨を書く' \
+  '| skill `command-team` の「レビューのラウンド」の round 4 以降のセキュリティ停止に当たった（条件と止まり方はその節） |' \
   'レビューの結果への対応の途中でこの表の条件に当たったときは、止まる前に手順 9 の形のラウンドサマリーを PR に残す' \
   'ラウンドサマリーの `<R>` は、PR の未編集のラウンドサマリー履歴に残る最大 `<R>` から続ける' \
   'REST の `user.login` が `pelway-dev[bot]` で `user.type` が `Bot`、`created_at` と `updated_at` が同じ（未編集の）もので、1 行目が `### review round <R>` のものだけに限る' \
@@ -48,7 +48,7 @@ check stop_paths_keep_round_record .agents/skills/implement-issue/SKILL.md \
   '履歴を読めない・編集されたサマリーがある・番号の欠けがあるときは、`<R>` を推測せず、「止まる条件」の表の履歴の行で止まる'
 
 check conductor_stop_keeps_round_record docs/agents/grokbot-runbook.md \
-  '修正を中継しないときは、指揮役がラウンドサマリーを残してから hatai の判断に戻す'
+  '結果を実装スレッドに送らずに止めるので、ラウンドサマリーは上のとおり指揮役が残す'
 
 # QA の依頼は admin マージの判定から独立させ、QA の合格後にマージ方法を分ける。
 check qa_before_merge_method docs/agents/grokbot-runbook.md \
