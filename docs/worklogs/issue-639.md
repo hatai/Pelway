@@ -212,3 +212,15 @@ round 1 のレビューで、走査は拒否リスト式から許可リスト式
 5. 改善案: PR 本文の更新では、見出しごとの正本（実装者メモ・round サマリー・PR 本文）を先に対応付け、同じ記録を複数の節へ書かない。
 
 使ったスキル: `.agents/skills/implement-issue`、`.agents/skills/write-pull-request`、`/home/hatai/.agents/skills/receiving-code-review`（repo 外。参照はしたが、Pelway の手順の根拠にはしない）
+
+## 実装者メモ（round 4）
+
+対象 head: 86843fcc393eb404dffa0d012fc511c309f72bfa
+
+1. 詰まった箇所: 手順 9: claude round 4 は `request-changes` で、専用 HOME が `/home/hatai/.claude/CLAUDE.md` と `rules/*.md` を止めるという前提が、記録上の Project instructions と cwd の祖先探索に反することが must-fix だった。外部へ送信せずに Claude の実際のモデル入力を測る方法を作る必要があった。
+2. 曖昧だった文: 「Claude Code の設定で特定の CLAUDE.md を読み込みから外せるなら、それを使う。」（PR #934 の claude round 4 レビュー）
+3. 仮定と解釈: worktree を `/home/hatai` の外へ移す方式は T3 の固定の置き場所を変え、`--setting-sources` は必要な repo instructions まで外すため、祖先の外部パスだけを外す `claudeMdExcludes` を選んだ。`--settings` に同じ指定を与えた事前測定は settings の効果を示すが、`~/.claude-review/settings.json` と T3 provider instance を通した実環境ではないため、適用後の確認用セッションを合格条件に残す。
+4. 足りなかった情報・検証手段: API の送信先を loopback の capture server に向けた確認用セッションでは、baseline の request に 2 ファイルが 1 回ずつ入り、`claudeMdExcludes` を与えた request では 0 回だった。request は Anthropic へ送らず capture は削除した。`TMPDIR=/dev/shm/pelway-verify-tmp-r6 mise run verify` → 終了コード 0（`script-test: 73 tests ok`、246.19 秒）。実装コミット後の `bash scripts/pr-size.sh` → `pr-size: +710 / -4`。途中の `pelway-verify-tmp-claudemd` は、既存テストの偽 hasher がパス中の `-c` を `-c` オプションと誤認して失敗したため、検証用ディレクトリ名を変えて再実行した。
+5. 改善案: Claude の context 読み込みを外部送信なしで確かめる loopback capture を、秘密を含む実ホームではなく専用の練習用ディレクトリで再現できる検査道具にする。
+
+使ったスキル: `.agents/skills/implement-issue`、`.agents/skills/write-pull-request`、`/home/hatai/.agents/skills/receiving-code-review`（repo 外。参照はしたが、Pelway の手順の根拠にはしない）
