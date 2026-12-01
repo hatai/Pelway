@@ -1533,7 +1533,9 @@ dev_reject dev_rejects_auth_token auth token
 dev_reject dev_rejects_auth_status auth status
 dev_reject dev_rejects_auth_git_credential auth git-credential
 dev_reject dev_rejects_pr_merge pr merge 1
-dev_reject dev_rejects_api_graphql api graphql -f query='query { viewer { login } }'
+dev_reject dev_rejects_api_graphql_mutation api graphql -f query='mutation { createCommitOnBranch(input: {}) { commit { oid } } }'
+dev_reject dev_rejects_api_graphql_input api graphql --input /dev/null
+dev_reject dev_rejects_api_graphql_missing_query api graphql -f owner=hatai
 dev_reject dev_rejects_git_commit_create api repos/hatai/Pelway/git/commits -X POST --input /dev/null
 dev_reject dev_rejects_git_ref_create api repos/hatai/Pelway/git/refs -X POST --input /dev/null
 dev_reject dev_rejects_git_ref_update api repos/hatai/Pelway/git/refs/heads/x -X PATCH --input /dev/null
@@ -1555,6 +1557,12 @@ run dev_allows_pr_title_patch dev api --method PATCH /repos/hatai/Pelway/pulls/1
 
 run dev_allows_issue_comment_post dev api repos/hatai/Pelway/issues/1/comments -X POST --input /dev/null
 [[ "$RC" == 0 ]] || failures+=("dev_allows_issue_comment_post: exit $RC, want 0 ($OUT)")
+
+run dev_allows_graphql_query dev api graphql -f query='query { viewer { login } }' --jq .data.viewer.login
+[[ "$RC" == 0 ]] || failures+=("dev_allows_graphql_query: exit $RC, want 0 ($OUT)")
+
+run dev_allows_pr_comment_reply dev api repos/hatai/Pelway/pulls/1/comments/2/replies -f body=test
+[[ "$RC" == 0 ]] || failures+=("dev_allows_pr_comment_reply: exit $RC, want 0 ($OUT)")
 
 run dev_allows_job_log_get dev api repos/hatai/Pelway/actions/jobs/123/logs --allow-escape-sequences
 [[ "$RC" == 0 ]] || failures+=("dev_allows_job_log_get: exit $RC, want 0 ($OUT)")

@@ -6,7 +6,7 @@
 
 `scripts/setup/agent-signed-commit-ruleset.json` は、全ブランチで GitHub の検証済み署名付きコミットだけを受け付ける repository ruleset の定義です。これにより、REST の Git Data API で作る署名なしコミットをブランチに置けなくなります。
 
-残る制限として、GitHub GraphQL の `createCommitOnBranch` は credential owner を author にし、GitHub が自動署名します。そのため、この API で直接作った署名付きコミットと、`agent-gh-resign` が正規に作り直した署名付きコミットは、ruleset の署名条件だけでは区別できません。この制限は Issue #684 の判断で受け入れられています。`agent-gh` の gh 経路では GraphQL を拒否しますが、それも事故防止です。
+残る制限として、GitHub GraphQL の `createCommitOnBranch` は credential owner を author にし、GitHub が自動署名します。そのため、この API で直接作った署名付きコミットと、`agent-gh-resign` が正規に作り直した署名付きコミットは、ruleset の署名条件だけでは区別できません。この制限は Issue #684 の判断で受け入れられています。`agent-gh` の gh 経路では GraphQL mutation を拒否しますが、読み取りの query は pr-digest や必須チェックの判定に必要なため残します。どちらの判定も事故防止です。
 
 ## 適用手順
 
@@ -51,7 +51,8 @@
 ruleset を無効化します。定義自体は残るため、原因を直したあと同じ JSON で再有効化できます。
 
 ```bash
-gh api repos/hatai/Pelway/rulesets/<id> -X PATCH -f enforcement=disabled
+jq '.enforcement="disabled"' scripts/setup/agent-signed-commit-ruleset.json > /tmp/agent-signed-commit-ruleset-disabled.json
+gh api repos/hatai/Pelway/rulesets/<id> -X PUT --input /tmp/agent-signed-commit-ruleset-disabled.json
 ```
 
 誤って作成した ruleset を消す必要があるときだけ削除します。

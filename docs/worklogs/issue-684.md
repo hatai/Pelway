@@ -38,3 +38,22 @@
 
 - Issue #685 で、署名付きで push できる流れか、ruleset と両立する付け替え手順を先に設計する。
 - ruleset 適用後に、使い捨てブランチで署名なし Git Data API 更新が拒否されることを hatai が確認し、結果を Issue #684 に記録する。
+
+## round 2: main の merge と統合修正
+
+### 統合で分かったこと
+
+- main に merge したとき、初版の「GraphQL 全面拒否」は `pr-digest` と `.agents/skills/implement-issue/required-checks` が `scripts/agent-gh dev api graphql` の読み取り query に依存しているため運用を壊すことが分かった（isRequired は GraphQL でしか取れず、GitHub App トークンでは GET /user が使えないことが多い）。hatai の判断の対象はコミット作成経路なので、拒否対象を GraphQL mutation に限定し、読み取り query は残す形に変え、Issue 本文の受け入れ条件を更新して理由をコメントに記録した。
+- `pr-digest --reply` が `POST /repos/hatai/Pelway/pulls/<pr>/comments/<id>/replies` を使うため、許可リストに追加した。レビュー指摘への返信は修正 round の必須経路。
+- `agent-gh-resign` は wrapper を通らず plain `gh` を GH_TOKEN 付きで直接呼ぶため、今回の許可リストは署名付け替えフローに影響しないことを確認した。
+- ruleset の無効化の戻し手順を `-X PATCH -f enforcement=disabled` から `-X PUT --input`（jq で enforcement を disabled にした JSON）に直した。GitHub REST の repository ruleset 更新は PUT であり PATCH は存在しない。
+
+### 失敗の筋（追加）
+
+- 失敗の筋: GraphQL の文字列検査をすり抜けて mutation を送る。確かめ方: mutation・subscription・createCommitOnBranch を含む query は拒否、読み取り query（`query { viewer { login } }`）は通ることを `bash scripts/tests/agent-gh.test.sh` で確かめる。この検査は事故防止の近似であり、攻撃者への境界ではない（docs/agents/agent-rulesets.md に明記）。
+
+### 検証
+
+- `bash scripts/tests/agent-gh.test.sh` — ok（merge 後の最終版）
+- `bash scripts/tests/agent-ruleset.test.sh` — ok
+- `mise run deny-check` は初回 RUSTSEC-2026-0620（curve25519-dalek 5.0.0）で失敗したが、これは依存の時間経過によるものでブランチの変更と無関係。origin/main はすでに 5.1.0 に更新済みで、merge によって解消した。

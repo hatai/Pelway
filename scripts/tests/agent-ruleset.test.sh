@@ -25,7 +25,7 @@ for needle in \
   'Issue #685 の修正が main に入っていること' \
   'gh api repos/hatai/Pelway/rulesets -X POST' \
   'gh api repos/hatai/Pelway/rulesets/<id> -X PUT' \
-  'gh api repos/hatai/Pelway/rulesets/<id> -X PATCH' \
+  'gh api repos/hatai/Pelway/rulesets/<id> -X PUT --input /tmp/agent-signed-commit-ruleset-disabled.json' \
   'mise run verify' \
   'pr-size'; do
   grep -qF "$needle" "$DOC" || failures+=("doc lacks: $needle")
