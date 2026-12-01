@@ -194,3 +194,15 @@ round 1 のレビューで、走査は拒否リスト式から許可リスト式
 5. 改善案: `scripts/review-context-scan` の JSONL 入口では、書式エラーと再帰上限を分けた fixture を先に用意し、実装コミット後に `scripts/pr-size.sh` を実行する順序を実装者メモの雛形へ明記する。
 
 使ったスキル: `.agents/skills/implement-issue`、`.agents/skills/write-pull-request`、`/home/hatai/.agents/skills/receiving-code-review`（repo 外。参照はしたが、Pelway の手順の根拠にはしない）
+
+## 実装者メモ（round 3・[文書のずれ] の nit のみ・5 回目）
+
+対象 head: 6176cc4063febed52c0aae634eb171456396b1c6
+
+1. 詰まった箇所: 手順 9「Approve のとき」: claude round 3 の 5 回目のレビューは approve だったが、作業ログの最終版が malformed fixture 5 件を挙げていないことと、PR 本文に round の履歴が残っている `[文書のずれ]` の nit 2 件が残っていた。
+2. 曖昧だった文: 「本文の編集だけなので head は動かない。」（PR #934 の claude round 3 レビュー）
+3. 仮定と解釈: PR 本文の「レビューと QA」と `## ラウンドの履歴` の整理は GitHub 上の本文だけを変え、head に入れるのは作業ログ側の最終版の更新だけと解釈した。round の履歴の正本は実装者メモなので、本文からは履歴を除いた。
+4. 足りなかった情報・検証手段: `TMPDIR=/dev/shm/pelway-verify-tmp-nit5 mise run verify` → 終了コード 0（`script-test: 73 tests ok`、248.65 秒）、実装コミット後の `bash scripts/pr-size.sh` → `pr-size: +689 / -4`。
+5. 改善案: PR 本文の更新では、見出しごとの正本（実装者メモ・round サマリー・PR 本文）を先に対応付け、同じ記録を複数の節へ書かない。
+
+使ったスキル: `.agents/skills/implement-issue`、`.agents/skills/write-pull-request`、`/home/hatai/.agents/skills/receiving-code-review`（repo 外。参照はしたが、Pelway の手順の根拠にはしない）
