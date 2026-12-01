@@ -104,9 +104,9 @@ T3 provider instance の environment と `~/.claude-review/settings.json` は wo
 
 ## 失敗の筋の見直し（round 2）
 
-round 1 のレビューで、走査は拒否リスト式から許可リスト式へ変わり、測定不能を合格にしない終了コード 2 が入った。そのため、round 1 の「外部 instructions・synced/plugin skill・外部 skill root を検出できない」に加えて、測定不能を clean と誤る筋と、許可リストの外の経路を残す筋を最終版へ足す。repo と同名の bare skill を名前だけで許す残リスクは、この round では走査では閉じず、PR 本文のリスクとして開示する。
+round 1 のレビューで、走査は拒否リスト式から許可リスト式へ変わり、測定不能を合格にしない終了コード 2 が入った。そのため、round 1 の「外部 instructions・synced/plugin skill・外部 skill root を検出できない」に加えて、測定不能を clean と誤る筋と、許可リストの外の経路を残す筋を round 3 の最終版へ足す。repo と同名の bare skill を名前だけで許す残リスクは、この round では走査では閉じず、PR 本文のリスクとして開示する。
 
-## 失敗の筋（round 2 の最終）
+## 失敗の筋（round 3 の最終）
 
 - 失敗の筋: Claude の instructions attachment に `~/.claude` のファイルが残るのに走査で検出できない。
   確かめ方: `scripts/tests/review-context-scan.test.sh` の `claude_external`。
