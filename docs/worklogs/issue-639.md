@@ -182,3 +182,15 @@ round 1 のレビューで、走査は拒否リスト式から許可リスト式
 5. 改善案: JSONL を読む道具では、入口で各行の object 型を確かめる fixture を最初から用意し、構造の一部だけを読む変更でも malformed shape の回帰を試験する。
 
 使ったスキル: `.agents/skills/implement-issue`、`.agents/skills/write-pull-request`、`/home/hatai/.agents/skills/receiving-code-review`（repo 外。参照はしたが、Pelway の手順の根拠にはしない）
+
+## 実装者メモ（round 3・[文書のずれ] の nit のみ・4 回目）
+
+対象 head: 6822ae23dce2e1a39260f96f0ff7879a11940772
+
+1. 詰まった箇所: 手順 9「Approve のとき」: claude round 3 の 4 回目のレビューは approve だったが、深い入れ子の JSON が RecursionError で終了コード 1 になることと、pr-size の記録値が対象 head の値とずれている `[文書のずれ]` の nit 2 件が残っていた。実装コミットを素の `git commit` で作り、名義を `scripts/agent-gh dev git commit` で作り直す必要があった。
+2. 曖昧だった文: 「コミットしてから pr-size を測り直し、メモと PR 本文の値を、名前を挙げた head の値にそろえる（今の head dd00507e なら +664 / -4）。」（PR #934 の claude round 3 レビュー）
+3. 仮定と解釈: 深い入れ子は JSON として読めた場合でも object ではないため測定不能だが、CPython の再帰上限に当たる入力は JSONL として読めない入力と解釈した。pr-size は実装コミットの木で測り、後続の実装者メモ用コミットの行数は「対象 head」の値に含めない。
+4. 足りなかった情報・検証手段: 深さ 3000 の配列では RecursionError にならず終了コード 2（object ではない）だったが、深さ 100000 では修正前に traceback と終了コード 1 を再現した。修正後は `bash scripts/tests/review-context-scan.test.sh` → `review-context-scan: ok`、`TMPDIR=/dev/shm/pelway-verify-tmp-recursion mise run verify` → 終了コード 0（`script-test: 73 tests ok`、252.29 秒）、実装コミット後の `bash scripts/pr-size.sh` → `pr-size: +677 / -4`。
+5. 改善案: `scripts/review-context-scan` の JSONL 入口では、書式エラーと再帰上限を分けた fixture を先に用意し、実装コミット後に `scripts/pr-size.sh` を実行する順序を実装者メモの雛形へ明記する。
+
+使ったスキル: `.agents/skills/implement-issue`、`.agents/skills/write-pull-request`、`/home/hatai/.agents/skills/receiving-code-review`（repo 外。参照はしたが、Pelway の手順の根拠にはしない）
