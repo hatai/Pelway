@@ -146,3 +146,15 @@ round 1 のレビューで、走査は拒否リスト式から許可リスト式
 5. 改善案: `scripts/review-context-scan` に repo skill の内容 fingerprint を計算する検査を足し、Claude の digest 計算方法が分かり次第 digest 照合へ置き換える。あわせて `docs/dev-environment.md` のカナリア手順に、配置するファイル名と削除手順の例を表で整理する。
 
 使ったスキル: `.agents/skills/implement-issue`、`.agents/skills/write-pull-request`、`.agents/skills/receiving-code-review`
+
+## 実装者メモ（round 3・[文書のずれ] の nit のみ）
+
+対象 head: 3cdb53699dbc3916ea01bf6a053891a2c9b43e71
+
+1. 詰まった箇所: 手順 9「Approve のとき」: claude round 3 は approve だったが、`[文書のずれ]` の nit が 3 件残っていた。今回は印の nit だけを直す round で、レビューのラウンド数には数えない。codex round 3 は利用上限でレビュー前に止まっており、現在の head に必要な結果はまだそろっていない。
+2. 曖昧だった文: 「見出しを「round 3 の最終」に変えるか、兄弟 HOME の項目を round 3 の節に分ける。」（PR #934 の claude round 3 レビュー）
+3. 仮定と解釈: 兄弟 HOME の項目だけを分けると同じ失敗の筋の一覧を二重に書くため、節全体を round 3 の最終版とする方を選んだ。PR 本文の 2 件は本文だけを直し、`permissions.deny` の `Read(//home/hatai/...)` と `sandbox.filesystem.denyRead` の `/home/hatai/...` の違いと、確認済み bundled Claude skill を含む false positive の筋にそろえた。
+4. 足りなかった情報・検証手段: 最初の verify は `TMPDIR` に指定した `/dev/shm/pelway-verify-tmp-989338` を作っていなかったため、mise が一時ファイルを作れず終了コード 1 だった。ディレクトリを作って再実行した最終確認は `TMPDIR=/dev/shm/pelway-verify-tmp-1796150184 mise run verify` → 終了コード 0（`script-test: 73 tests ok`、245.73 秒）。`bash scripts/pr-size.sh` → `pr-size: +596 / -4`。
+5. 改善案: `write-pull-request` の本文更新で、実際に fixture を足した round と作業ログの節名がずれていないかを確認する一覧を足す。
+
+使ったスキル: `.agents/skills/implement-issue`、`.agents/skills/write-pull-request`、`.agents/skills/receiving-code-review`
