@@ -27,15 +27,15 @@ check round4_record_command_team .agents/skills/command-team/SKILL.md \
   '実装担当の終わりの報告のラウンド数ではなく、ラウンドサマリーの履歴で確かめる' \
   '初回の付与と付け直しの前に' \
   '`created_at` と `updated_at` が同じ（未編集の）コメント' \
-  '最大 `<R>` が 4 以上なら round 4 以降に達した PR とする' \
-  '1 から最大 `<R>` までの番号に欠けがあるときは、`automerge` を付けずに `needs-human` で人間に確かめる' \
-  '編集されたラウンドサマリーが 1 件でもある、または 1 から最大 `<R>` までの番号に欠けがあるときは、`automerge` を付けずに `needs-human` で人間に確かめる' \
+  '最大が 4 以上なら、後で 1 から数え直しても round 4 以降に達した PR のままとする' \
+  '履歴を読めない・編集されたサマリーがある・番号の欠けがあるときは round 数を確かめられないので、automerge の対象外と判断せず `needs-human` で人間に確かめる' \
+  '確かめられないとき、または未編集のラウンドサマリーが 1 件も無いときは、`automerge` を付けずに `needs-human` で人間に確かめる' \
   'round 4 以降のレビューでセキュリティ領域（上のリスト）の must-fix が出たら、そのラウンドのサマリーを PR に残してから止めて'
 
 # 実装担当のいない PR でも、指揮役が同じ記録を残す。
 check conductor_round_summary docs/agents/grokbot-runbook.md \
   '結果を実装スレッドに送るときは実装担当が残し、結果を送らずに止めるときと実装スレッドに送らない PR では指揮役が残す' \
-  'ラウンドサマリーはレビューのラウンドの記録と round 4 到達の記録に使うため、省略しない'
+  'ラウンドサマリーは省略しない（記録としての使い道は skill `command-team` の「レビューのラウンド」）'
 
 # 停止経路でもラウンドの記録を残し、番号は履歴から続ける。
 check stop_paths_keep_round_record .agents/skills/implement-issue/SKILL.md \
@@ -44,8 +44,26 @@ check stop_paths_keep_round_record .agents/skills/implement-issue/SKILL.md \
   'ラウンドサマリーの `<R>` は、PR の未編集のラウンドサマリー履歴に残る最大 `<R>` から続ける' \
   'REST の `user.login` が `pelway-dev[bot]` で `user.type` が `Bot`、`created_at` と `updated_at` が同じ（未編集の）もので、1 行目が `### review round <R>` のものだけに限る' \
   '`[文書のずれ]` の nit だけを直す再対応のラウンドサマリーでは、直前の同じラウンドの `<R>` を使う' \
-  '新しいラウンドでは最大 `<R>` + 1 を使い、コンフリクトの解消を含まない main の取り込みだけで同じラウンドをやり直すときは同じ `<R>` を使う' \
-  '履歴を読めない・編集されたサマリーがある・番号の欠けがあるときは、`<R>` を推測せず、「止まる条件」の表の履歴の行で止まる'
+  '新しいラウンドでは最大 `<R>` + 1 を使い、同じラウンドのままやり直すときは同じ `<R>` を使う' \
+  '`<R>` を推測せず、「止まる条件」の表の履歴の行で止まる'
+
+# 「ラウンドの数え方」の正本は skill command-team「レビューのラウンド」。ほかの節は同じ head・main の取り込み・
+# 数え直し・履歴の連続と round 4 到達の判定を言い直さず、正本の節を示す参照にする（Issue #926）。
+# いずれも文言の存在確認で、意味はレビューで引用を読んで判定する。
+check round_count_ref_command_team_merge .agents/skills/command-team/SKILL.md \
+  'round 4 以降に達していないことを「レビューのラウンド」の判定で確かめる（round 4 以降に達したかの条件と、履歴から確かめられないときの条件は、その節が正本）'
+check round_count_ref_implement .agents/skills/implement-issue/SKILL.md \
+  '| ラウンドサマリーの履歴から round の記録を確かめられない（確かめられないときの条件は skill `command-team` の「レビューのラウンド」） |' \
+  'ラウンドの数え方（同じ head と main の取り込みの扱いを含む）は skill `command-team` の「レビューのラウンド」のとおり' \
+  '新しいラウンドかどうかは skill `command-team` の「レビューのラウンド」の数え方で決める' \
+  '仕様見直しでラウンドを数え直したとき（skill `command-team` の「レビューのラウンド」）も、サマリーの `<R>` は履歴から続ける' \
+  '履歴から round の記録を確かめられないとき（条件と履歴の連続の定義は skill `command-team` の「レビューのラウンド」）は'
+check round_count_ref_review_pr .agents/skills/review-pr/SKILL.md \
+  'どのレビューが同じラウンドに入るかは、ラウンドの数え方の正本である skill `command-team` の「レビューのラウンド」のとおり'
+check round_count_ref_runbook docs/agents/grokbot-runbook.md \
+  '1 ラウンドに複数のレビューがありうるため。ラウンドの数え方は skill `command-team` の「レビューのラウンド」'
+check round_count_ref_spec docs/superpowers/specs/agent-team.md \
+  'レビューのラウンドの数え方は skill `command-team` の「レビューのラウンド」、ラウンドサマリーの `<R>` の付け方（引き継いだスレッドと仕様見直しの数え直しのときを含む）は skill `implement-issue` の手順 9 のとおり'
 
 check conductor_stop_keeps_round_record docs/agents/grokbot-runbook.md \
   'その節のとおり止まる（ラウンドサマリーを誰が残すかは上の段落）'
