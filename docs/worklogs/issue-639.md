@@ -134,3 +134,15 @@ round 1 のレビューで、走査は拒否リスト式から許可リスト式
 5. 改善案: bundled Claude skill の digest を観測値の表に置くのではなく、Claude Code の版ごとの正本から生成する仕組みを作る。あわせて repo skill の digest 計算方法を特定できれば、同名の外部 skill による shadowing まで検出できる。
 
 使ったスキル: `.agents/skills/implement-issue`、`.agents/skills/write-pull-request`、`.agents/skills/pr-watch`、`.agents/skills/receiving-code-review`
+
+## 実装者メモ（round 3）
+
+対象 head: 8160bb3d8096ca89370e286d42c641d668380a0c
+
+1. 詰まった箇所: 手順 9: claude round 2 は `request-changes` で、PR 本文と作業ログの失敗の筋、設定表の「適用予定」、接頭辞を共有する専用 HOME の negative fixtureの 3 件が must-fix だった。codex round 2 も利用上限でレビュー前に失敗し、PR 上の所見ではないため連続失敗には数えない。
+2. 曖昧だった文: 「名前だけの照合は、リスクの欄に `対応:` 付きで書く（受け入れる理由を書くか、下の nit のように走査で閉じる）」（PR #934 の claude round 2 レビュー）
+3. 仮定と解釈: repo skill の digest 計算方法が未特定なので、今回は同名 bare skill の残リスクを走査で閉じず、専用 HOME と instructions / root の許可リストを一次の境界、走査を適用後の確認手段と位置づけて PR 本文に開示する解釈を選んだ。Codex には組み込みの Read ツールが無いため、カナリア確認は Claude では Read ツール、Codex では sandbox の中の `cat` に分けた。round 2 で不足していた `失敗の筋の見直し` と `round 2 の最終` を作業ログへ遡って足した。
+4. 足りなかった情報・検証手段: Claude の skill digest が repo の `SKILL.md` の単純な sha256/sha1/md5/blake2 の先頭と一致しないことは確かめたが、正規化後の計算方法までは特定できなかった。検証は、接頭辞だけに戻す mutation（`under()` を `path.startswith(root)` にする）で `bash scripts/tests/review-context-scan.test.sh` が終了コード 1 となり、Claude の兄弟 HOME・Codex の兄弟 root・skill file を検出できないことを確認した。復帰後は同テストと `bash scripts/tests/review-external-instructions-docs.test.sh` が ok、`python3 -I scripts/review-context-scan --help` が終了コード 0、`TMPDIR=/dev/shm/pelway-verify-tmp-$$ mise run verify` が終了コード 0（`script-test: 73 tests ok`、244.86 秒）、`bash scripts/pr-size.sh` が `pr-size: +584 / -4` だった。
+5. 改善案: `scripts/review-context-scan` に repo skill の内容 fingerprint を計算する検査を足し、Claude の digest 計算方法が分かり次第 digest 照合へ置き換える。あわせて `docs/dev-environment.md` のカナリア手順に、配置するファイル名と削除手順の例を表で整理する。
+
+使ったスキル: `.agents/skills/implement-issue`、`.agents/skills/write-pull-request`、`.agents/skills/receiving-code-review`
