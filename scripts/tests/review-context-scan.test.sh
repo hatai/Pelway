@@ -119,6 +119,17 @@ if grep -qF 'result=clean' <<<"$REPLY_OUT"; then failures+=('codex_user_injectio
 printf '{not json}\n' >"$tmp/malformed.jsonl"
 run_case malformed_jsonl 2 "$tmp/malformed.jsonl" claude
 
+python3 - "$tmp/deep-json.jsonl" <<'PY'
+import sys
+
+n = 100000
+with open(sys.argv[1], "w") as f:
+    f.write("[" * n + "]" * n + "\n")
+PY
+run_case malformed_deep_json 2 "$tmp/deep-json.jsonl" claude
+need malformed_deep_json '入れ子が深すぎます'
+if grep -qF 'result=clean' <<<"$REPLY_OUT"; then failures+=('malformed_deep_json: clean was printed'); fi
+
 printf '[]\n' >"$tmp/claude-shape-list.jsonl"
 run_case claude_shape_list 2 "$tmp/claude-shape-list.jsonl" claude
 if grep -qF 'result=clean' <<<"$REPLY_OUT"; then failures+=('claude_shape_list: clean was printed'); fi

@@ -58,6 +58,8 @@ def jsonl(path: Path):
             obj = json.loads(line)
         except json.JSONDecodeError as exc:
             raise ValueError(f"{lineno} 行目が JSONL として読めません: {exc.msg}") from exc
+        except RecursionError as exc:
+            raise ValueError(f"{lineno} 行目が JSONL として読めません: 入れ子が深すぎます") from exc
         if not isinstance(obj, dict):
             raise ValueError(f"{lineno} 行目が JSON object ではありません")
         yield obj
