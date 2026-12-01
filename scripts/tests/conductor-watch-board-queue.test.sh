@@ -217,6 +217,7 @@ check "item-edit stderr detail in watcher output" \
   has "$ROOT/out.log" 'QUEUE edit-fail.json error: item-edit detail=mock edit failed token gh?_<秘密> env <秘密>'
 check "item-edit token not in watcher output" nhas "$ROOT/out.log" 'ghs_0123456789abcdefghijklmn'
 check "item-edit env token not in watcher output" nhas "$ROOT/out.log" 'opaque-env-secret'
+check "item-edit second line not in watcher output" nhas "$ROOT/out.log" 'second line must not appear'
 
 # 6. 書き込み途中の .tmp は拾わない。空巡回は gh を呼ばない
 req after-tmp.json '{"issue": 353, "status": "Todo"}'
@@ -285,6 +286,7 @@ check "view stderr detail in watcher output" \
   has "$ROOT/out.log" 'QUEUE read-view-fail.json error: gh-read-view detail=mock view failed token gh?_<秘密> env <秘密>'
 check "view token not in watcher output" nhas "$ROOT/out.log" 'ghp_abcdefghijklmnopqrstuvwxyz0123456789'
 check "view env token not in watcher output" nhas "$ROOT/out.log" 'opaque-env-secret'
+check "view second line not in watcher output" nhas "$ROOT/out.log" 'second line must not appear'
 
 req read-field-fail.json '{"item_id": "PVTI_i352", "status": "Todo"}'
 : > "$MOCK/gh-calls.log"
@@ -300,6 +302,7 @@ check "field-list stderr detail in watcher output" \
   has "$ROOT/out.log" 'QUEUE read-field-fail.json error: gh-read-field-list detail=mock field-list failed token github_pat_<秘密> env <秘密>'
 check "field-list token not in watcher output" nhas "$ROOT/out.log" 'github_pat_0123456789abcdefghijklmn'
 check "field-list env token not in watcher output" nhas "$ROOT/out.log" 'opaque-env-secret'
+check "field-list second line not in watcher output" nhas "$ROOT/out.log" 'second line must not appear'
 
 req read-item-list-fail.json '{"issue": 352, "status": "Todo"}'
 : > "$MOCK/gh-calls.log"
