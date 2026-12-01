@@ -49,3 +49,7 @@
 - `bash scripts/tests/agent-gh.test.sh` → 終了コード 0（FAIL なし）
 - `bash -n scripts/agent-gh` → OK
 - `mise run verify` → 途中の `[script-test]` グループ（agent-gh 系を含む）はすべて ok まで進んだが、`[clippy]` のコンパイルが `No space left on device (os error 28)` で失敗（verify 全体 3563 秒で中断）。/dev/sdc（/home・/tmp）が 100%（空き 136MB）で、この worktree の target は 18GB。コードの失敗ではなく環境のディスク枯渇。verify の再実行と push にはディスクの回復が必要
+
+## TMPDIR の逸脱（2026-12-01）
+
+sandbox 内では `/tmp`・`/home` が `nobody:nogroup` 所有に見え（ホストでは root:root）、verify-pelway の `dir_chain_safe` が `mktemp` の一時ディレクトリを全て拒否して verify が `make_run_dir` / `locks_dir_ready` で失敗する。sandbox 内で所有者が自分（または root）に見えて書ける場所は `/dev/shm`（hatai:hatai・tmpfs 20GB）だけだったため、`TMPDIR=/dev/shm mise run verify` で実行する。`TMPDIR=/dev/shm bash .agents/skills/verify-pelway/verify-run.test.sh` が全件合格することを確認済み。安全チェック自体は正当に動いており、検査を弱める変更ではない（一時ディレクトリの置き場を変えるだけ）。
