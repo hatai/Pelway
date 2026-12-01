@@ -224,3 +224,15 @@ round 1 のレビューで、走査は拒否リスト式から許可リスト式
 5. 改善案: Claude の context 読み込みを外部送信なしで確かめる loopback capture を、秘密を含む実ホームではなく専用の練習用ディレクトリで再現できる検査道具にする。
 
 使ったスキル: `.agents/skills/implement-issue`、`.agents/skills/write-pull-request`、`/home/hatai/.agents/skills/receiving-code-review`（repo 外。参照はしたが、Pelway の手順の根拠にはしない）
+
+## 実装者メモ（round 4・[文書のずれ] の nit のみ）
+
+対象 head: 5df97ecf83b267693cb8b054d2d4aac7ea400fff
+
+1. 詰まった箇所: 手順 9「Approve のとき」: claude round 4 は approve だったが、設定表と人間側作業への `claudeMdExcludes` の欠落、専用 HOME の効果の断定、wording pin の説明、失敗の筋の round 名の 4 件が残っていた。
+2. 曖昧だった文: 「直し方: 「wording pin。文言の有無だけを確かめ、意味の確認はレビュー」と書く。手順そのものを pin したいなら、:374 にしか無い `"claudeMdExcludes": ["/home/hatai/.claude/**"]` をそのまま pin する。」（PR #934 の claude round 4 レビュー）
+3. 仮定と解釈: 手順そのものを検査する構造ではなく presence check として正直に書く方を選び、pin する文言は手順で使う設定片に揃えた。専用 HOME の効果は未測定なので、祖先探索が cwd で決まることからの見込みと書いた。
+4. 足りなかった情報・検証手段: `bash scripts/tests/review-external-instructions-docs.test.sh` → `review-external-instructions-docs: ok`、`bash scripts/tests/review-context-scan.test.sh` → `review-context-scan: ok`、`python3 -I scripts/review-context-scan --help` → 終了コード 0。`TMPDIR=/dev/shm/pelway-verify-tmp-r4nit mise run verify` → 終了コード 0（`script-test: 73 tests ok`、242.84 秒）。実装コミット後の `bash scripts/pr-size.sh` → `pr-size: +721 / -4`。
+5. 改善案: 設定手順を変えるときは、設定表・残る人間側の作業・失敗の筋・PR 本文の 4 か所の対応付けを先に作り、wording pin の説明は presence check の文型で書く。
+
+使ったスキル: `.agents/skills/implement-issue`、`.agents/skills/write-pull-request`、`/home/hatai/.agents/skills/receiving-code-review`（repo 外。参照はしたが、Pelway の手順の根拠にはしない）
