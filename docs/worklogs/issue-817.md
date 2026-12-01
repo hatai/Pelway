@@ -20,3 +20,4 @@
 6. 補足: verify を通すため、既存依存 `curve25519-dalek` の RustSec advisory だけを `cargo update -p curve25519-dalek --offline` で 5.1.0 に上げた（Cargo.lock のみ）。
 7. TDD の履歴: red は `CorsConfig`/`serve_with_cors_config` 未定義の compile error、CSP の `connect-src` 未定義、browser-like GET で 400、green は `cargo test -p pelway-http`・`mise run client:verify`・`mise run verify`。使った seam は生 HTTP integration test seam。
 8. 使ったスキル: grilling, implement-issue, prior-art-first, tdd, seam-tdd, rust-error-handling, rust-cargo-verification, client-ui-testing, rust-supply-chain, write-pull-request。
+9. CI の補足: 初回 run 46647055895 の `test (cargo test)` は checkout 前の mise tool install（typos checksum mismatch / packslip invalid JSON）で失敗し、製品コードは実行されていない。GitHub App には rerun 権限が無かったため、この記録 commit で新しい run を起こす。
