@@ -65,7 +65,7 @@ GitHub 上の prior art 検索は、GitHub API の rate limit（HTTP 403）で�
 
 ## 実装したもの
 
-- `scripts/review-context-scan`: Claude の instructions attachment と skill_listing、Codex の skills_instructions を JSONL から読み、通常ユーザーの `~/.claude`・`~/.agents/skills` 由来の入力、claude.ai から同期される skill・plugin skill を外部経路として報告する。外部経路があれば終了コード 1、無ければ `result=clean` で 0、測定不能なら 2。
+- `scripts/review-context-scan`: Claude の instructions attachment と skill_listing、Codex の skills_instructions を JSONL から読み、通常ユーザーの `~/.claude`・`~/.agents/skills` 由来の入力、claude.ai から同期される skill・plugin skill を外部経路として報告する。外部経路があれば終了コード 1、無ければ `result=clean` で 0、測定不能なら 2。通常ユーザーの home は既定で `Path.home()` を使い、別環境の記録を検査するときは `--home` で明示できる。
 - `scripts/tests/review-context-scan.test.sh`: 外部経路を検出すること、repo / 専用 home / system skill だけの形を誤判定しないことを固定。
 - `scripts/tests/review-external-instructions-docs.test.sh`: `docs/dev-environment.md` の必須文言を固定する wording pin。
 - `docs/dev-environment.md`: 専用 HOME の設定、hatai が適用する手順、対策前の実測結果、適用後の確認用子タスクと走査手順。
@@ -90,12 +90,12 @@ T3 provider instance の environment と `~/.claude-review/settings.json` は wo
 
 ## 実装者メモ（round 1）
 
-対象 head: 5410ecac121343ec413c5f1a331fc18a28967989
+対象 head: 664a8cd0982f6a814656cd0e7565fcbcbdcb433a
 
 1. 詰まった箇所: 手順 4: GitHub の prior art 検索が rate limit（HTTP 403）で止まり、インストール済み T3・Claude Code・Codex の実装と実セッション記録を一次資料に切り替えた。
 2. 曖昧だった文: 「`~/.claude/CLAUDE.md`、`~/.claude/rules/*.md`、`~/.agents/skills` などの外部指示ファイル」（Issue #639 本文「背景/目的」）
 3. 仮定と解釈: HOME を専用化しても、レビューに必要な認証は `CLAUDE_CONFIG_DIR` / `CODEX_HOME` と明示した review 用 fnox 設定で維持できると仮定した。「など」には Claude の synced plugin skill を含めると解釈した。Q5 の明示回答は無かったが、「続きをやり直す」で推奨案どおり進める指示と解釈し、`syncClaudeAiPlugins: false` まで対象に入れた。実装中に Claude Code の changelog（`syncClaudeAiSkills: false` or `syncClaudeAiPlugins: false`）と `~/.claude-review/skills/synced/` の実体を確認し、synced skill には別設定 `syncClaudeAiSkills: false` が要ると分かったため、同じ外部経路として追加した。ホスト設定は実装者が書かず、hatai の適用手順に留める解釈を選んだ。HOME を変えると `~/...` の deny が実ホームを外れ、`agent-gh review` の fnox 既定パスも専用 HOME を指すため、手順には絶対パスの deny を残すことと `PELWAY_AGENT_FNOX_CONFIG_REVIEW` の明示を入れた。
-4. 足りなかった情報・検証手段: T3 provider instance の実設定ファイルが `~/.t3/userdata/settings.json` では見つからず、UI 操作後の再測は未実施。`mise run verify` は最初、差分と無関係の `RUSTSEC-2026-0620`（curve25519-dalek 5.0.0）で失敗したため、最初の 2 回の push では `PELWAY_AGENT_SKIP_VERIFY_GATE=1` を使い、その後 lock を 5.1.0 へ更新した。このホストの `/tmp` は `nobody` 所有で `verify-pelway` の既存テストが失敗するため、最終確認は `TMPDIR=/dev/shm/pelway-verify-tmp mise run verify` で行い、終了コード 0（`script-test: 73 tests ok`、267.47 秒）だった。verify を誤って二重起動したときは、待ち側だけを終了し、先に走っていた終了コード 0 の run を採用した。
+4. 足りなかった情報・検証手段: T3 provider instance の実設定ファイルが `~/.t3/userdata/settings.json` では見つからず、UI 操作後の再測は未実施。`mise run verify` は最初、差分と無関係の `RUSTSEC-2026-0620`（curve25519-dalek 5.0.0）で失敗したため、最初の 2 回の push では `PELWAY_AGENT_SKIP_VERIFY_GATE=1` を使い、その後 lock を 5.1.0 へ更新した。このホストの `/tmp` は `nobody` 所有で `verify-pelway` の既存テストが失敗するため、最終確認は `TMPDIR=/dev/shm/pelway-verify-tmp-$$ mise run verify` で行い、終了コード 0（`script-test: 73 tests ok`、249.66 秒）だった。verify を誤って二重起動したときは、待ち側だけを終了し、先に走っていた終了コード 0 の run を採用した。GitHub Actions では最初、mise の packslip / release asset 取得が繰り返し失敗し、その後に `review-context-scan` の fixture が `/home/hatai` を hard-code する一方で scanner が実行環境の HOME（runner では `/home/runner`）を使うため、CI だけ external 判定にならない真の portability bug が見つかった。scanner に `--home` を足し、テストから明示する形に直した。
 5. 改善案: `docs/dev-environment.md` の「レビュー担当の外部指示ファイルの遮断」に、hatai が設定を適用した日時と両 provider の再測結果を追記する欄を足す。
 
 使ったスキル: `.agents/skills/implement-issue`、`.agents/skills/write-pull-request`、grilling
