@@ -170,3 +170,15 @@ round 1 のレビューで、走査は拒否リスト式から許可リスト式
 5. 改善案: 実装者メモの「使ったスキル」は repo 内 `.agents/skills/` と repo 外の参照を分けて書き、repo 外のものは手順の根拠にしない。
 
 使ったスキル: `.agents/skills/implement-issue`、`.agents/skills/write-pull-request`、`/home/hatai/.agents/skills/receiving-code-review`（repo 外。参照はしたが、Pelway の手順の根拠にはしない）
+
+## 実装者メモ（round 3・[文書のずれ] の nit のみ・3 回目）
+
+対象 head: 9aa288509f27a3ec7fab5d633f4c19ddf4df09ab
+
+1. 詰まった箇所: 手順 9「Approve のとき」: claude round 3 の 3 回目のレビューは approve だったが、JSON object でない行・文字列の attachment / payload・数値の content が終了コード 2 にならず、未捕捉例外で終了コード 1 になる `[文書のずれ]` の nit が残っていた。
+2. 曖昧だった文: 「`jsonl()` が返す行と、`attachment`・`payload`・`content` を読む箇所で、期待する dict・list でなければ ValueError にする。」（PR #934 の claude round 3 レビュー）
+3. 仮定と解釈: JSONL の各行は object、Claude の attachment は object、Codex の payload は object、payload content は list と解釈した。欠損・null はこれまでどおり空の object / list として扱い、型が違う値だけ測定不能にした。
+4. 足りなかった情報・検証手段: 先に fixture を足した red では、`[]`・`attachment:"x"`・`payload:"x"`・`content:5` がいずれも traceback を出して終了コード 1 だった。修正後は `bash scripts/tests/review-context-scan.test.sh` → `review-context-scan: ok`、`python3 -I scripts/review-context-scan --help` → 終了コード 0、`TMPDIR=/dev/shm/pelway-verify-tmp-shape mise run verify` → 終了コード 0（`script-test: 73 tests ok`、246.23 秒）、`bash scripts/pr-size.sh` → `pr-size: +620 / -4`。
+5. 改善案: JSONL を読む道具では、入口で各行の object 型を確かめる fixture を最初から用意し、構造の一部だけを読む変更でも malformed shape の回帰を試験する。
+
+使ったスキル: `.agents/skills/implement-issue`、`.agents/skills/write-pull-request`、`/home/hatai/.agents/skills/receiving-code-review`（repo 外。参照はしたが、Pelway の手順の根拠にはしない）
