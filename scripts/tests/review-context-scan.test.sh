@@ -27,11 +27,11 @@ need() {
 }
 
 cat >"$tmp/claude-external.jsonl" <<FIXTURE
-{"type":"attachment","cwd":"$WS","attachment":{"type":"instructions","files":[{"path":"/home/hatai/.claude/CLAUDE.md","type":"Project","content":"@RTK.md"},{"path":"/home/hatai/.claude/rules/pstack-models.md","type":"Project","content":"rules"},{"path":"/home/hatai/.t3/worktrees/Pelway/CLAUDE.md","type":"Project","content":"ancestor"},{"path":"$WS/AGENTS.md","type":"Project","content":"repo"}]}}
+{"type":"attachment","cwd":"$WS","attachment":{"type":"instructions","files":[{"path":"/home/hatai/.claude/CLAUDE.md","type":"Project","content":"@RTK.md"},{"path":"/home/hatai/.claude/rules/pstack-models.md","type":"Project","content":"rules"},{"path":"/home/hatai/.claude-review-home/.claude/CLAUDE.md","type":"Project","content":"sibling-prefix"},{"path":"/home/hatai/.t3/worktrees/Pelway/CLAUDE.md","type":"Project","content":"ancestor"},{"path":"$WS/AGENTS.md","type":"Project","content":"repo"}]}}
 {"type":"attachment","attachment":{"type":"skill_listing","names":["anthropic-skills:pdf","engineering:code-review","not-a-repo-skill","review-pr","init"],"digests":["d1","d2","d3","d4","wrong"]}}
 FIXTURE
 run_case claude_external 1 "$tmp/claude-external.jsonl" claude
-for p in '/home/hatai/.claude/CLAUDE.md' '/home/hatai/.claude/rules/pstack-models.md' '/home/hatai/.t3/worktrees/Pelway/CLAUDE.md'; do
+for p in '/home/hatai/.claude/CLAUDE.md' '/home/hatai/.claude/rules/pstack-models.md' '/home/hatai/.claude-review-home/.claude/CLAUDE.md' '/home/hatai/.t3/worktrees/Pelway/CLAUDE.md'; do
   need claude_external "external instruction file: $p"
 done
 need claude_external 'external synced skill: anthropic-skills:pdf'
@@ -68,10 +68,10 @@ if grep -qF 'result=clean' <<<"$REPLY_OUT"; then failures+=('claude_no_skill_met
 
 cat >"$tmp/codex-external.jsonl" <<FIXTURE
 {"type":"session_meta","payload":{"cwd":"$WS"}}
-{"type":"response_item","payload":{"type":"message","role":"developer","content":[{"type":"input_text","text":"<skills_instructions>\n### Skill roots\n- \`r0\` = \`/home/hatai/.agents/skills\`\n- \`r1\` = \`/home/hatai/.codex-review/skills/.system\`\n- \`r2\` = \`$WS/.agents/skills\`\n- \`r3\` = \`/etc/codex/skills\`\n- \`r4\` = \`/home/hatai/.codex/skills\`\n### Available skills\n- not-a-repo-skill: x (file: r0/grilling/SKILL.md)\n- review-pr: x (file: r2/review-pr/SKILL.md)\n- escape: x (file: r2/../evil/SKILL.md)\n- etcskill: x (file: r3/etcskill/SKILL.md)\n- userskill: x (file: r4/userskill/SKILL.md)\n</skills_instructions>"}]}}
+{"type":"response_item","payload":{"type":"message","role":"developer","content":[{"type":"input_text","text":"<skills_instructions>\n### Skill roots\n- \`r0\` = \`/home/hatai/.agents/skills\`\n- \`r1\` = \`/home/hatai/.codex-review/skills/.system\`\n- \`r2\` = \`$WS/.agents/skills\`\n- \`r3\` = \`/etc/codex/skills\`\n- \`r4\` = \`/home/hatai/.codex/skills\`\n- \`r5\` = \`/home/hatai/.codex-review-home/.agents/skills\`\n### Available skills\n- not-a-repo-skill: x (file: r0/grilling/SKILL.md)\n- review-pr: x (file: r2/review-pr/SKILL.md)\n- escape: x (file: r2/../evil/SKILL.md)\n- etcskill: x (file: r3/etcskill/SKILL.md)\n- userskill: x (file: r4/userskill/SKILL.md)\n- siblingprefix: x (file: r5/siblingprefix/SKILL.md)\n</skills_instructions>"}]}}
 FIXTURE
 run_case codex_external 1 "$tmp/codex-external.jsonl" codex
-for p in '/home/hatai/.agents/skills' '/etc/codex/skills' '/home/hatai/.codex/skills' 'r0/grilling/SKILL.md' 'r2/../evil/SKILL.md' 'r3/etcskill/SKILL.md' 'r4/userskill/SKILL.md'; do
+for p in '/home/hatai/.agents/skills' '/etc/codex/skills' '/home/hatai/.codex/skills' '/home/hatai/.codex-review-home/.agents/skills' 'r0/grilling/SKILL.md' 'r2/../evil/SKILL.md' 'r3/etcskill/SKILL.md' 'r4/userskill/SKILL.md' 'r5/siblingprefix/SKILL.md'; do
   need codex_external "$p"
 done
 

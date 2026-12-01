@@ -101,6 +101,28 @@ T3 provider instance の environment と `~/.claude-review/settings.json` は wo
 使ったスキル: `.agents/skills/implement-issue`、`.agents/skills/write-pull-request`、grilling
 
 
+
+## 失敗の筋の見直し（round 2）
+
+round 1 のレビューで、走査は拒否リスト式から許可リスト式へ変わり、測定不能を合格にしない終了コード 2 が入った。そのため、round 1 の「外部 instructions・synced/plugin skill・外部 skill root を検出できない」に加えて、測定不能を clean と誤る筋と、許可リストの外の経路を残す筋を最終版へ足す。repo と同名の bare skill を名前だけで許す残リスクは、この round では走査では閉じず、PR 本文のリスクとして開示する。
+
+## 失敗の筋（round 2 の最終）
+
+- 失敗の筋: Claude の instructions attachment に `~/.claude` のファイルが残るのに走査で検出できない。
+  確かめ方: `scripts/tests/review-context-scan.test.sh` の `claude_external`。
+- 失敗の筋: Claude の skill_listing に synced skill / plugin skill が残るのに走査で検出できない。
+  確かめ方: `scripts/tests/review-context-scan.test.sh` の `claude_external` が `external synced skill: anthropic-skills:pdf` と `external plugin skill: engineering:code-review` を確かめる。
+- 失敗の筋: Codex の skills_instructions に `~/.agents/skills` が残るのに走査で検出できない。
+  確かめ方: `scripts/tests/review-context-scan.test.sh` の `codex_external`。
+- 失敗の筋: 記録が読めない、必要な構造が無い、または書式が変わったときに、測定不能な入力を clean と判定する。
+  確かめ方: `scripts/tests/review-context-scan.test.sh` の `claude_no_instructions`・`claude_no_skills`・`claude_no_skill_metadata`・`codex_no_skills`・`codex_no_roots`・`codex_unknown_root`・`codex_conflict`・`codex_user_injection`・`malformed_jsonl` が終了コード 2 を返し、`result=clean` を出さないこと。
+- 失敗の筋: 許可リストの外にある instructions・skill root・skill file を clean と判定する。対象には worktree 祖先の `CLAUDE.md`、`/etc/codex/skills`、repo に無い bare skill、root を抜ける skill file、設定 home と接頭辞を共有する兄弟の専用 HOME（`/home/hatai/.claude-review-home`・`/home/hatai/.codex-review-home`）を含める。
+  確かめ方: `scripts/tests/review-context-scan.test.sh` の `claude_external` と `codex_external`。
+- 失敗の筋: 対策後の repo / 専用 home / system skill / 確認済み bundled Claude skill だけの形を誤って external と判定する。
+  確かめ方: `scripts/tests/review-context-scan.test.sh` の `claude_clean` と `codex_clean`。
+- 失敗の筋: 設定手順と再測手順が `docs/dev-environment.md` から落ちる。
+  確かめ方: `scripts/tests/review-external-instructions-docs.test.sh`（wording pin。意味の確認はレビュー）。
+
 ## 実装者メモ（round 2）
 
 対象 head: e7153983f919c796368852ab5c661899c2dc2d7f
