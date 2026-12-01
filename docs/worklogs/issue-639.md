@@ -158,3 +158,15 @@ round 1 のレビューで、走査は拒否リスト式から許可リスト式
 5. 改善案: `write-pull-request` の本文更新で、実際に fixture を足した round と作業ログの節名がずれていないかを確認する一覧を足す。
 
 使ったスキル: `.agents/skills/implement-issue`、`.agents/skills/write-pull-request`、`/home/hatai/.agents/skills/receiving-code-review`（repo 外。参照はしたが、Pelway の手順の根拠にはしない）
+
+## 実装者メモ（round 3・[文書のずれ] の nit のみ・2 回目）
+
+対象 head: b6733155236950ba515fde7a49a2e68219dced76
+
+1. 詰まった箇所: 手順 9「Approve のとき」: claude round 3 の再レビューは approve だったが、`[文書のずれ]` の nit が 2 件残っていた。レビューのラウンド数には数えない再対応として、PR 本文の検証値を最後に検証した head の値にそろえ、repo 外 skill の記録を実際の場所に直した。
+2. 曖昧だった文: 「実際に読んだ場所をそのまま書き、手順として従ったかどうかを書き添える。使っていなければ記録から外す。」（PR #934 の claude round 3 レビュー）
+3. 仮定と解釈: `receiving-code-review` は `/home/hatai/.agents/skills/` にある repo 外の skill なので、参照した事実は残しつつ、Pelway の手順の根拠にはしないと明記した。PR 本文の round 経過を削る印の無い nit は、この round では直さない。
+4. 足りなかった情報・検証手段: 最終確認は `TMPDIR=/dev/shm/pelway-verify-tmp-nit2 mise run verify` → 終了コード 0（`script-test: 73 tests ok`、245.47 秒）、`bash scripts/pr-size.sh` → `pr-size: +608 / -4`。
+5. 改善案: 実装者メモの「使ったスキル」は repo 内 `.agents/skills/` と repo 外の参照を分けて書き、repo 外のものは手順の根拠にしない。
+
+使ったスキル: `.agents/skills/implement-issue`、`.agents/skills/write-pull-request`、`/home/hatai/.agents/skills/receiving-code-review`（repo 外。参照はしたが、Pelway の手順の根拠にはしない）
