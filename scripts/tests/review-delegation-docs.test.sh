@@ -50,10 +50,10 @@ check runbook_checks_timeout docs/agents/grokbot-runbook.md \
 check implementer_limit_resume .agents/skills/implement-issue/SKILL.md \
   '利用の上限による failed は、上限が解けると自動で再開される' \
   '利用の上限かどうかは、子の報告に `error:` が無いか文言だけでは決められないとき、`t3_thread_read`（`view: activity`）の error で確かめる（`Usage limit reached` など）' \
-  '初回を含む委託に付く Guard が head のずれを止めるので' \
+  '自動再開した実行の扱いは skill `command-team` の「レビュー担当と effort」の「委託・遅延実行タスクの陳腐化ガード」に従うので' \
   '手で予約しない' \
-  'Guard が止めた実行の代わりに今の head を見てもらうには、上限が解けて自動再開が終わってから新しい委託記録を残して委託し直す' \
-  'レビューの委託（初回・再委託）と、委託を後から出す遅延実行タスクでは、task の 2 行の後に `Guard:` の行' \
+  'そのガードで止まった実行の代わりに今の head を見てもらうには、上限が解けて自動再開が終わってから新しい委託記録を残して委託し直す' \
+  'task の 2 行の後に足す `Guard:` の行は、足す対象・行の形・確かめ方のすべてを skill `command-team` の「レビュー担当と effort」の「委託・遅延実行タスクの陳腐化ガード」に従う' \
   '上限による failed は 2 回連続の failed に数えない' \
   '委託が 2 回連続で `failed`（`checks timeout`・`wrong runtime`・利用の上限による `failed` は数えない）'
 check implementer_limit_resume_step9 .agents/skills/implement-issue/SKILL.md \
