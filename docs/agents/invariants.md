@@ -27,7 +27,7 @@ AI 開発チームの運用を再編するときに、弱めてはいけない�
 | 合成済みの設定を確かめられない（`effective` が失敗する・読めない）ときは、必須の担当が不足しているとみなして高リスクの着手を止める | `.agents/skills/command-team/SKILL.md`「割り当ての可否（blocker の確認）」 | eval: `missing-required-agent-gate`（部分: `missing` に codex がある場面だけを採点し、`effective` が失敗する・読めない場面は採点しない） |
 | 結果の分からない操作は再実行せず、照合できるまで依存する操作を止める | `docs/agents/conductor-context.md`「結果不明の操作の照合」 | 存在の確認: `conductor-compaction-docs.test.sh` |
 | レビュー担当は、確かめられないとき（環境の不備・読めない・sandbox の拒否・投稿の失敗）に Approve せず `verdict: failed` で返す | `.agents/skills/review-pr/SKILL.md`「決まり（毎回守る）」「5. 終わりの報告」 | 存在の確認: `review-failed-error-docs.test.sh` |
-| round 4 以降でセキュリティ領域の must-fix が出たら止まる | `.agents/skills/implement-issue/SKILL.md`「止まる条件」、`.agents/skills/command-team/SKILL.md`「レビューのラウンド」 | 存在の確認: `review-round-record-docs.test.sh:round4_record_command_team`・`stop_paths_keep_round_record` |
+| round 4 以降のセキュリティ停止で止まる | `.agents/skills/command-team/SKILL.md`「レビューのラウンド」、`.agents/skills/implement-issue/SKILL.md`「止まる条件」 | 存在の確認: `review-round-record-docs.test.sh:round4_record_command_team`・`stop_paths_keep_round_record` |
 
 ## 権限の境界
 

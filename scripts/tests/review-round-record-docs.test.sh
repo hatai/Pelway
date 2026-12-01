@@ -48,7 +48,7 @@ check stop_paths_keep_round_record .agents/skills/implement-issue/SKILL.md \
   '履歴を読めない・編集されたサマリーがある・番号の欠けがあるときは、`<R>` を推測せず、「止まる条件」の表の履歴の行で止まる'
 
 check conductor_stop_keeps_round_record docs/agents/grokbot-runbook.md \
-  '結果を実装スレッドに送らずに止めるので、ラウンドサマリーは上のとおり指揮役が残す'
+  'その節のとおり止まる（ラウンドサマリーを誰が残すかは上の段落）'
 
 # QA の依頼は admin マージの判定から独立させ、QA の合格後にマージ方法を分ける。
 check qa_before_merge_method docs/agents/grokbot-runbook.md \
