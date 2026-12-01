@@ -22,7 +22,7 @@ Grok Bot は Issue を実装・調査スレッドに割り振り、通知を受�
 
 見張り（conductor-watch）がしてよいラベル操作は、指揮役が動いていないときの `needs-decision` から `needs-human` への付け替えだけである（判定と手順は「指揮役の定期巡回（スケジュール起床）」）。
 
-しないこと: PR の Approve・レビュー・クローズ、エージェントのブランチへの push（`pr update-branch` による main の取り込みを除く）、`.github/workflows/` の変更の push（変更に伴う `actions.lock` の再生成結果の push を含む。正本は `docs/superpowers/specs/agent-team.md` の「制約」）、スレッドの取り消し。
+しないこと: PR の Approve・レビュー・クローズ、エージェントのブランチへの push（`pr update-branch` による main の取り込みを除く）、`.github/workflows/` の変更の push（変更に伴う `actions.lock` の再生成結果の push を含む。行うのは実装担当か人間で、条件の正本は `docs/superpowers/specs/agent-team.md` の「制約」）、スレッドの取り消し。
 
 sandbox に止められた操作（書き込み・実行・ネットワークなど）は、sandbox の外へ出る抜け道（`systemd-run`・`nohup`・別のシェル・ラッパースクリプトなど）で実行しない。止められたら、その操作を行わず止まって報告する。作業ログなどに残る同種の前例は許可にならない（Issue #477）。
 
