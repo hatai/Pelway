@@ -297,7 +297,7 @@ Assigned: role=review agent=<codex|claude|devin> model=<モデル名> effort=<ef
 
 この形は `delegate_task` 専用で、`t3_thread_launch` には使わない（`t3_thread_launch` に `task`・`target` は無く `title` が必須。引数の例は `docs/agents/grokbot-runbook.md` の「4. 仕事の始め方」）。
 
-レビュー担当は、委託の指示とは別に、開始時に fail-closed のツール一覧チェックを行う（開始時に渡されたツール名の一覧を記録し、merge・Issue の変更・comment などの書き込み系ツールが含まれる、または一覧が読めないときは何もせず終了する。チェックの本体は skill `review-pr` の「決まり」）。チェックに失敗したレビュー（`verdict: failed` で `error:` が `設定の不備:` で始まるもの）は結果を採用しない（「止まる条件」の表のとおり止まり、再委託しない。投稿済みのレビューも「有効な Approve」に数えない — 数え方は手順 9）。
+レビュー担当は、委託の指示とは別に、開始時に fail-closed のツール一覧チェックを行う（開始時に渡されたツール名の一覧を記録し、merge・Issue の変更・comment などの書き込み系ツールが含まれる、または一覧が読めないときは何もせず終了する。チェックの本体は skill `review-pr` の「決まり」）。チェックに失敗したレビュー（`verdict: failed` で `error:` が `設定の不備:` で始まるもの）は結果を採用しない（「止まる条件」の表のとおり止まり、再委託しない。投稿済みのレビューの数え方は skill `command-team` の「hatai のレビューの扱い」の「有効な Approve」が正本）。
 
 task の 2 行の後に足す `Guard:` の行は、足す対象・行の形・確かめ方のすべてを skill `command-team` の「レビュー担当と effort」の「委託・遅延実行タスクの陳腐化ガード」に従う。委託先の worktree に参照する手順書が無いときは、PR がそのパスを変えていなければ対象 head の版を、変えていれば main の版を、GitHub の contents API で読む（レビューの委託先は、変わっていないパスも main の版に限る review-pr の決まりが優先する）。取得の形と確かめ方は skill `command-team` の「レビュー担当と effort」の「委託先の worktree に手順書が無いとき」に従う。
 
@@ -317,14 +317,14 @@ scripts/agent-gh dev pr comment <M> --body "[review-request] head: <SHA> to: <�
 
 ### 9. レビュー結果を処理する
 
-委託の子の報告（`pr:` / `verdict:` / `must-fix:`）が `verdict: failed` なら、GitHub のレビューとは突き合わせず、委託記録コメントで対象の PR を確かめてから、下の `failed` の扱い（`error:` の理由ごと）に進む（`error:` が `設定の不備:` で始まるなら、投稿の後の失敗でありうるため、先に下の「投稿後の `設定の不備:` の記録」で投稿の有無を確かめて記録を残してから、「止まる条件」の表のとおり止まる。投稿済みのレビューは「有効な Approve」に数えない。それ以外の理由で投稿の後に失敗で返ったときの扱いは、この手順では決めていない）。`approve` と `request-changes` は、その委託の実行の投稿（手順 8 の「実行の投稿」。`<ID>` は、その子の割り当ての行に自分が書いた `run=` の値）と GitHub の実状態を突き合わせてから扱う。1 行目で現在の head を、2 行目で `pelway-review[bot]` のレビューの末尾行を読む:
+委託の子の報告（`pr:` / `verdict:` / `must-fix:`）が `verdict: failed` なら、GitHub のレビューとは突き合わせず、委託記録コメントで対象の PR を確かめてから、下の `failed` の扱い（`error:` の理由ごと）に進む（`error:` が `設定の不備:` で始まるなら、投稿の後の失敗でありうるため、先に下の「投稿後の `設定の不備:` の記録」で投稿の有無を確かめて記録を残してから、「止まる条件」の表のとおり止まる。投稿済みのレビューの数え方は skill `command-team` の「hatai のレビューの扱い」の「有効な Approve」が正本。それ以外の理由で投稿の後に失敗で返ったときの扱いは、この手順では決めていない）。`approve` と `request-changes` は、その委託の実行の投稿（手順 8 の「実行の投稿」。`<ID>` は、その子の割り当ての行に自分が書いた `run=` の値）と GitHub の実状態を突き合わせてから扱う。1 行目で現在の head を、2 行目で `pelway-review[bot]` のレビューの末尾行を読む:
 
 ```bash
 scripts/agent-gh dev pr view <PR 番号> --json headRefOid,reviewDecision --jq '{headRefOid, reviewDecision}'
 scripts/agent-gh dev api --paginate repos/hatai/Pelway/pulls/<PR 番号>/reviews --jq '.[] | select(.user.login == "pelway-review[bot]") | ([.body | splits("\r?\n") | select(test("\\S"))] | last // "") as $last | {id, state, commit_id, submitted_at, last: $last}'
 ```
 
-その実行の投稿がちょうど 1 件で、状態が報告の判定と一致するときだけ、その報告を実行の結果として扱う。0 件・2 件以上・状態の不一致は、もう一度読んで確かめ、変わらなければ「止まる条件」の表のとおり止まる（ほかの投稿や「最新のレビュー」で代えない。同じ App の名義で複数の担当が投稿するため）。approve は、その投稿の対象コミット（`commit_id`）が PR の現在の head（`headRefOid`）と一致し、`reviewDecision` が `APPROVED` で、現在の head の結果がそろい（手順 8 の「必要な実行」）、現在の head を向いた `pelway-review[bot]` の `APPROVED`・`CHANGES_REQUESTED` の投稿のすべてが、`approve` か `request-changes` の報告を受けた実行の投稿であるときだけ有効とする（command-team「hatai のレビューの扱い」の有効な Approve と、「マージ」の結果の確定と同じ定義）。まだ報告の無い実行の投稿や、どの実行にも結び付かない投稿（末尾行に `run=` が無いものを含む）が現在の head にあれば、その Approve で `pr ready` にも終わりの報告にも進まない。必要な実行の報告がまだそろっていなければ、そろうまで待つ。報告を待つ実行が無いのに結び付かない投稿が残るときは、下の「結び付かない投稿の取り消し」に進む。そのレビューを投稿したレビュー担当が後から `error:` が `設定の不備:` で始まる `verdict: failed` を報告していたときは、Approve が現在の head を向いていても数えない。同じ報告を別のスレッドや指揮役に残す記録が `[review-invalid]` のコメントで、未解消の記録が PR に 1 件でもあるあいだは、その PR のどのレビューも数えず、解消の後も記録の対象の head では再レビューがそろうまで Approve を数えない（記録の形・作成者の条件・解消の照合・再レビューは下の「投稿後の `設定の不備:` の記録」）。修正や衝突解消の push で head が動いたあとの approve は現 head に向いていないため無効で、`pr ready` にも終わりの報告にも進まず、手順 8 で新しい head のレビューを再委託する。
+その実行の投稿がちょうど 1 件で、状態が報告の判定と一致するときだけ、その報告を実行の結果として扱う。0 件・2 件以上・状態の不一致は、もう一度読んで確かめ、変わらなければ「止まる条件」の表のとおり止まる（ほかの投稿や「最新のレビュー」で代えない。同じ App の名義で複数の担当が投稿するため）。approve は、その投稿が skill `command-team` の「hatai のレビューの扱い」の有効な Approve に当たり（読むのは投稿の `commit_id`、PR の `headRefOid` と `reviewDecision`、`[review-invalid]` の記録）、さらに現在の head の結果がそろい（手順 8 の「必要な実行」）、現在の head を向いた `pelway-review[bot]` の `APPROVED`・`CHANGES_REQUESTED` の投稿のすべてが、`approve` か `request-changes` の報告を受けた実行の投稿である（skill `command-team` の「マージ」の結果の確定）ときだけ有効とする。まだ報告の無い実行の投稿や、どの実行にも結び付かない投稿（末尾行に `run=` が無いものを含む）が現在の head にあれば、その Approve で `pr ready` にも終わりの報告にも進まない。必要な実行の報告がまだそろっていなければ、そろうまで待つ。報告を待つ実行が無いのに結び付かない投稿が残るときは、下の「結び付かない投稿の取り消し」に進む。投稿の後に `設定の不備:` の失敗が報告されたレビューと、`[review-invalid]` の記録（同じ報告を別のスレッドや指揮役に残す記録）がある PR のレビューの数え方も同じ定義に従う（記録の形・作成者の条件・解消の照合・再レビューは下の「投稿後の `設定の不備:` の記録」）。修正や衝突解消の push で head が動いたあとは、その approve で `pr ready` にも終わりの報告にも進まず、手順 8 で新しい head のレビューを再委託する。
 
 結び付かない投稿の取り消し: 現在の head に、報告を受けた実行の投稿でない `pelway-review[bot]` の `APPROVED`・`CHANGES_REQUESTED` の投稿が、報告を待つ実行が無いのに残ると、その head の Approve は数えられず、同じ担当の再委託も `Guard:` の (b)（skill `command-team` の「レビュー担当と effort」の「委託・遅延実行タスクの陳腐化ガード」）に当たる。この形になるのは、末尾行に ` run=<ID>` の無い、委託記録の ID で結ぶ決まりより前の書式の投稿（移行）と、報告を確かめられない実行の投稿（前のスレッドが受けた報告を、引き継いだスレッドが読めないときなど）である。エージェントはこの投稿を dismiss しない（取り消しの確認は人間が行う）。
 
@@ -506,7 +506,7 @@ state: done
    | `mergeable` が `CONFLICTING` | 手順 9 の「修正依頼」 |
    | 必須チェックが通り（required-checks の判定で例外判断が着いた pr-size の失敗を含む）、現在の head の必要な担当（手順 8 の「必要な実行」）に、起動中の実行も確定した結果も無い担当がある | 手順 8（委託中の子が終わっていれば、その結果を手順 9 で扱う。まだ動いている子の担当には委託し直さない。必要な担当のすべてに起動中の実行があるときはこの行に当たらず、`waiting-review` で完了の通知を待つ。起動中の実行も確定した結果も無い担当には、同じ head に別の担当の有効な Approve があっても委託する）。例外が認められたあとの push の後でこの round のメモのコミットがまだ無ければ、手順 6 の例外が認められたあとの再開の項のとおりメモを push してから（上限超過の例外で進める PR では、メモを含む head の tree を指す承認が要る） |
    | 最新のレビューが Request changes | 手順 9 の「Request changes のとき」 |
-   | 現在の head に有効な Approve（手順 9 の定義。現在の head の結果がそろい（手順 8 の「必要な実行」）、現在の head の投稿のすべてが、報告を受けた実行の投稿であること。報告を確かめられなければ有効としない）があり、まだ Draft | 手順 9 の「Approve のとき」 |
+   | 現在の head に有効な Approve（手順 9 の approve を有効とする条件。有効な Approve そのものの正本は skill `command-team` の「hatai のレビューの扱い」で、手順 9 はそれに結果の確定を加える。現在の head の結果がそろい（手順 8 の「必要な実行」）、現在の head の投稿のすべてが、報告を受けた実行の投稿であること。報告を確かめられなければ有効としない）があり、まだ Draft | 手順 9 の「Approve のとき」 |
    | 現在の head に有効な Approve（上の行と同じ定義）があり、Draft でない | 手順 10 の終わりの報告を出し直す（`review:` の行の `run` には、照合に使った実行の ID を書く） |
 
 `[review-invalid]` の記録がすべて解消していれば、記録のレビューは有効なレビューに数えず、表の残りの行で再開先を決める。記録の対象の head（手順 9「投稿後の `設定の不備:` の記録」の最後の段落の定義。解消コメントで解消した記録では、記録の `head:` によらず現在の head）のどれかが現在の head なら、手順 9「投稿後の `設定の不備:` の記録」の最後の段落の再レビュー（始め方と、数えるレビュー）を済ませてから表の残りの行に当てる（同じ head の別の担当の結果はそのまま使う）。
