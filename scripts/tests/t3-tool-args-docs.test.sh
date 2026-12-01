@@ -37,10 +37,13 @@ fi
 # --- 条件1: §4 に t3_thread_launch の JSON 例があり、最上位キーが 7 つ ---
 # ```json フェンスの中身を順に取り出し、t3_thread_launch の例（title+modelSelection
 # を持つもの）と t3_thread_send の例（threadId を持つもの）を選ぶ。
-launch_json="" send_json=""
+launch_json="" send_json="" review_launch_json=""
 while IFS= read -r -d '' block; do
   if jq -e 'has("modelSelection") and has("title")' >/dev/null 2>&1 <<<"$block"; then
     [[ -z "$launch_json" ]] && launch_json="$block"
+    if [[ "$(jq -r '.modelSelection.instanceId // empty' <<<"$block")" == "codex_review" ]]; then
+      [[ -z "$review_launch_json" ]] && review_launch_json="$block"
+    fi
   elif jq -e 'has("threadId")' >/dev/null 2>&1 <<<"$block"; then
     [[ -z "$send_json" ]] && send_json="$block"
   fi
@@ -78,6 +81,32 @@ else
     root|existing_worktree|worktree) : ;;
     *) fail "cond_launch_wstype: workspaceStrategy.type が '$wstype'（ツール定義の値でない）" ;;
   esac
+fi
+
+# --- 条件1b: レビュー用 t3_thread_launch の JSON 例 ---
+# Issue #844。レビューでは instanceId にレビュー専用インスタンスの実値を書き、
+# model も同じ modelSelection に入れる。例は Codex を示し、Claude・Devin CLI への
+# 置き換えは本文で示す。
+if [[ -z "$review_launch_json" ]]; then
+  fail "cond_review_launch_json: §4 に instanceId が codex_review のレビュー用 t3_thread_launch JSON 例が無い"
+else
+  got="$(jq -r 'keys | sort | join(",")' <<<"$review_launch_json")"
+  want="clientRequestId,message,modelSelection,projectId,runtimeMode,title,workspaceStrategy"
+  if [[ "$got" != "$want" ]]; then
+    fail "cond_review_launch_keys: レビュー用 t3_thread_launch 例の最上位キーが '$got'（期待: '$want'）"
+  fi
+  if ! jq -e '.modelSelection.instanceId == "codex_review" and (.modelSelection.model | type == "string") and (.modelSelection.model | length > 0)' >/dev/null <<<"$review_launch_json"; then
+    fail "cond_review_launch_ms: レビュー用例の modelSelection に codex_review と空でない model が無い"
+  fi
+  if [[ "$(jq -r '.runtimeMode' <<<"$review_launch_json")" != "auto-accept-edits" ]]; then
+    fail "cond_review_launch_runtimeMode: レビュー用例の runtimeMode が auto-accept-edits でない"
+  fi
+  if ! jq -r '.workspaceStrategy.branch // empty' <<<"$review_launch_json" | grep -q '^review/'; then
+    fail "cond_review_launch_branch: レビュー用例の workspaceStrategy.branch が review/ で始まらない"
+  fi
+  if ! jq -r '.message' <<<"$review_launch_json" | grep -q '^Assigned: role=review '; then
+    fail "cond_review_launch_assigned: レビュー用例の message に Assigned: role=review の行が無い"
+  fi
 fi
 
 # --- 条件2: title が必須であることが書かれている ---
