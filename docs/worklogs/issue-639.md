@@ -115,7 +115,7 @@ round 1 のレビューで、走査は拒否リスト式から許可リスト式
 - 失敗の筋: Codex の skills_instructions に `~/.agents/skills` が残るのに走査で検出できない。
   確かめ方: `scripts/tests/review-context-scan.test.sh` の `codex_external`。
 - 失敗の筋: 記録が読めない、必要な構造が無い、または書式が変わったときに、測定不能な入力を clean と判定する。
-  確かめ方: `scripts/tests/review-context-scan.test.sh` の `claude_no_instructions`・`claude_no_skills`・`claude_no_skill_metadata`・`codex_no_skills`・`codex_no_roots`・`codex_unknown_root`・`codex_conflict`・`codex_user_injection`・`malformed_jsonl` が終了コード 2 を返し、`result=clean` を出さないこと。
+  確かめ方: `scripts/tests/review-context-scan.test.sh` の `claude_no_instructions`・`claude_no_skills`・`claude_no_skill_metadata`・`codex_no_skills`・`codex_no_roots`・`codex_unknown_root`・`codex_conflict`・`codex_user_injection`・`malformed_jsonl`・`malformed_deep_json`・`claude_shape_list`・`claude_shape_attachment`・`codex_shape_payload`・`codex_shape_content` が終了コード 2 を返し、`result=clean` を出さないこと。
 - 失敗の筋: 許可リストの外にある instructions・skill root・skill file を clean と判定する。対象には worktree 祖先の `CLAUDE.md`、`/etc/codex/skills`、repo に無い bare skill、root を抜ける skill file、設定 home と接頭辞を共有する兄弟の専用 HOME（`/home/hatai/.claude-review-home`・`/home/hatai/.codex-review-home`）を含める。
   確かめ方: `scripts/tests/review-context-scan.test.sh` の `claude_external` と `codex_external`。
 - 失敗の筋: 対策後の repo / 専用 home / system skill / 確認済み bundled Claude skill だけの形を誤って external と判定する。
