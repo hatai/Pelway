@@ -57,3 +57,17 @@
 - `bash scripts/tests/agent-gh.test.sh` — ok（merge 後の最終版）
 - `bash scripts/tests/agent-ruleset.test.sh` — ok
 - `mise run deny-check` は初回 RUSTSEC-2026-0620（curve25519-dalek 5.0.0）で失敗したが、これは依存の時間経過によるものでブランチの変更と無関係。origin/main はすでに 5.1.0 に更新済みで、merge によって解消した。
+
+## 実装者メモ（round 1）
+
+対象 head: 32c41afe9ab1cb6da0ae740404ad1aa4a9452744
+
+1. 詰まった箇所: 手順 6: 初回 `mise run verify` は RUSTSEC-2026-0620（curve25519-dalek 5.0.0）で deny-check に失敗したが、ブランチの変更とは無関係の時間経過によるもので、origin/main の merge（5.1.0 更新済み）で解消した。GraphQL 全面拒否は pr-digest・required-checks を壊すため、mutation 限定の拒否に変えて Issue 本文を更新し、理由をコメントに記録した（https://github.com/hatai/Pelway/issues/684#issuecomment-7311085186）。
+2. 曖昧だった文: 「`graphql` 呼び出しが、fnox から秘密を読む前に終了コード 2 で拒否される」（Issue #684 受け入れ条件）— 全面拒否は自分が本文を書いたときの解釈で、運用経路と矛盾したため mutation 限定に直した。
+3. 仮定と解釈: 読み取りの GraphQL query はコミット作成経路ではないため許可してよいと解釈。文字列検査は事故防止の近似で、境界は ruleset に置く方針と両立する。選ばなかった解釈: GraphQL を全面拒否して pr-digest 等を REST に移植する（isRequired は GraphQL でしか取れず不可能）。
+4. 足りなかった情報・検証手段: repository ruleset 更新 API に PATCH が無いことは最初の手順稿で誤り、PUT --input に直した。ruleset の実際の適用と確認は hatai の作業のため未検証。agent-gh-resign は merge コミットを表現できず、このブランチの push は署名なしのまま残る（既知の制限どおり）。
+5. 改善案: `.agents/skills/write-issue/SKILL.md` の「受け入れ条件の書き方」に「既存の運用経路が依存する呼び出しを拒否条件に含めないか、実装前に使用箇所を洗う」を足す。
+
+検証（round 1）: `bash scripts/tests/agent-gh.test.sh` ok、`bash scripts/tests/agent-ruleset.test.sh` ok、`mise run pr-size` +314/-2、`TMPDIR=/dev/shm/pelway-tmp-684 mise run verify` exit 0（Finished in 384.06s、script-test 74 件 ok）。対象 head は push 後も変わらない（merge コミットを含むため resign は表現不能でスキップ）。
+
+使ったスキル: implement-issue、write-issue、write-pull-request、pr-watch、grilling、rust-supply-chain
