@@ -138,13 +138,15 @@ check fail_closed_spec docs/superpowers/specs/agent-team.md \
 # 記録するレビューは本文の Reviewer: agent= の行で失敗した担当のもの（と担当を見分けられないもの）を id ごとに選ぶ。
 # 未解消の記録が 1 件でもあるあいだは、その PR のどの Approve も数えない（Issue #581 r3）。
 # いずれも文言の存在確認で、意味はレビューで引用を読んで判定する。
-check fail_closed_record_implement .agents/skills/implement-issue/SKILL.md \
+check fail_closed_record_implement_exceptions .agents/skills/implement-issue/review-exceptions.md \
   '[review-invalid] head: <SHA> review:' \
   'pullrequestreview-<id> to: <担当>' \
   '投稿後の `設定の不備:` の記録' \
   'REST の `user.login` が `pelway-dev[bot]` のコメントだけ' \
   'run: ($last | capture(" run=(?<id>[0-9]+)$").id // null)' \
   '未解消の記録が PR に 1 件でもあるあいだは、その PR のどのレビューも'
+check fail_closed_record_implement_pointer .agents/skills/implement-issue/SKILL.md \
+  '.agents/skills/implement-issue/review-exceptions.md'
 check fail_closed_record_command_team .agents/skills/command-team/SKILL.md \
   '[review-invalid]' \
   '`pelway-dev[bot]` だけ' \
@@ -160,7 +162,8 @@ check fail_closed_record_runbook docs/agents/grokbot-runbook.md \
 # 結果の確定前の投稿はキュー投入の承認に使わず、記録を見つけた PR の automerge は外す（Issue #581 r5）。
 # いずれも文言の存在確認で、意味はレビューで引用を読んで判定する。
 check fail_closed_r5_implement .agents/skills/implement-issue/SKILL.md \
-  'レビューの担当は本文の最後の空でない行（末尾行' \
+  'レビューの担当は本文の最後の空でない行（末尾行'
+check fail_closed_r5_implement_exceptions .agents/skills/implement-issue/review-exceptions.md \
   '.submitted_at >= "<T0>"' \
   '投稿前と確認' \
   '`review: unknown` の記録を 1 つ残す' \
@@ -184,10 +187,11 @@ check fail_closed_r6_implement .agents/skills/implement-issue/SKILL.md \
   '`delegate_task` を呼ぶ前に、対象 PR に委託記録コメントを残す' \
   'security=yes run=<委託記録のコメント ID>' \
   '実行の投稿: 委託記録 `<ID>` の実行の投稿とは' \
+  'review: <ラウンド数> → approve（run <ID>[, <ID>...]）'
+check fail_closed_r6_implement_exceptions .agents/skills/implement-issue/review-exceptions.md \
   '`<T0>` を同じ担当の別の委託記録や推測で補わず' \
   '[review-invalid-resolved] <記録のコメントの URL>' \
-  '解消コメントで解消した記録では、記録の `head:` によらず現在の head とする' \
-  'review: <ラウンド数> → approve（run <ID>[, <ID>...]）'
+  '解消コメントで解消した記録では、記録の `head:` によらず現在の head とする'
 check fail_closed_r6_review_pr .agents/skills/review-pr/SKILL.md \
   '割り当ての行の末尾の `run=<ID>`（委託記録のコメント ID）も、そのまま写す' \
   'last == "<Reviewer 行>"'
@@ -204,14 +208,15 @@ check fail_closed_r6_runbook docs/agents/grokbot-runbook.md \
 # 確かめ、指揮役のレビュースレッドの結果は run <ID>: <verdict> を添えて実装スレッドに渡す（Issue #581 r7）。
 # いずれも文言の存在確認で、意味はレビューで引用を読んで判定する。
 check fail_closed_r7_implement .agents/skills/implement-issue/SKILL.md \
+  '必要な実行: ある head のレビューに要る実行の集合は、委託の時点で決まる' \
+  '`run <ID>: <approve|request-changes>` の行が添えてあれば' \
+  '投稿の無い記録は飛ばす'
+check fail_closed_r7_implement_exceptions .agents/skills/implement-issue/review-exceptions.md \
   '担当と時刻だけでは分けない' \
   '対応を判別できないもの' \
   '`created_at` と `updated_at` が同じ（投稿の後に編集されていない' \
   '`created_at` が対象の記録の `created_at` より後' \
-  '結び付かない投稿の取り消し: ' \
-  '必要な実行: ある head のレビューに要る実行の集合は、委託の時点で決まる' \
-  '`run <ID>: <approve|request-changes>` の行が添えてあれば' \
-  '投稿の無い記録は飛ばす'
+  '## 結び付かない投稿の取り消し'
 check fail_closed_r7_command_team .agents/skills/command-team/SKILL.md \
   '(b) は、末尾行に ` run=<ID>` の無い投稿' \
   '必要な実行のうち報告の無いもの'
@@ -229,10 +234,11 @@ check fail_closed_r8_review_pr .agents/skills/review-pr/SKILL.md \
   '許可されたレビュー投稿経路以外に GitHub を変更できる' \
   '判断できないツールは変更できるものとして扱う'
 check fail_closed_r8_implement .agents/skills/implement-issue/SKILL.md \
+  '起動中の実行も確定した結果も無い担当がある'
+check fail_closed_r8_implement_exceptions .agents/skills/implement-issue/review-exceptions.md \
   '{id, state, commit_id, submitted_at, run: ($last' \
   'この帰属の確認に限り、`<X>` の実行の投稿は状態が `DISMISSED` の投稿も同じ条件で照合して数える' \
-  '承認の採用（手順 9・10 と skill `command-team`）では `DISMISSED` を数えない' \
-  '起動中の実行も確定した結果も無い担当がある'
+  '承認の採用（`.agents/skills/implement-issue/SKILL.md` の手順 9・10 と skill `command-team`）では `DISMISSED` を数えない'
 check fail_closed_r8_runbook docs/agents/grokbot-runbook.md \
   'PR 全体の有効な Approve の有無と、担当ごとの起動・報告の状態を、別々に確かめる' \
   '起動中の実行も確定した結果も無い担当があれば（同じ head に別の担当の有効な Approve があっても）'
