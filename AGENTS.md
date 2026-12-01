@@ -103,6 +103,7 @@ Skills and docs state facts only: rules, procedures, definitions, current state.
 - See the entry points in `docs/superpowers/specs/agent-team.md`.
 - After a successful `git push` through `scripts/agent-gh`, `scripts/agent-gh-resign` rewrites unsigned commits into signed commits recreated with `createCommitOnBranch` (the GitHub API) and moves the ref to them (the GitHub App's Verified signature). Local signing configuration (`commit.gpgsign`) is not applied to commits authored by the App. A push containing changes the API cannot represent (new executable files, mode changes, symlinks, submodules, merges, empty commits) remains unsigned.
 - Labels and who sets them: `docs/agents/triage-labels.md`.
+- The invariants a reorganization must not weaken, each with its location and the eval case or test that detects a break: `docs/agents/invariants.md`.
 
 ### Issue tracker
 
