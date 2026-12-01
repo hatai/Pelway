@@ -33,3 +33,30 @@
 5. 改善案: `.agents/skills/implement-issue/SKILL.md` の「6. 検査してコミットし、行数を確かめてから push する」に、「`verify-run.test.sh` の `make_run_dir` 系と `conductor-rebuild.test.sh` の権限系だけが揃って落ちるときは `/tmp` の所有者を確かめる」を足す。
 
 使ったスキル: implement-issue、write-pull-request、pr-watch
+
+## 失敗の筋の見直し（round 2）
+
+変化なし（理由: この round は巡回出力に対する試験の不足を補い、runbook の記載ずれを直し、範囲外の `Cargo.lock` 差分を外した。`conductor-watch.sh` の観測性の挙動は変えていない）
+
+## 失敗の筋（round 2 の最終）
+
+- 失敗の筋: gh の stderr に GitHub トークンやトークン系環境変数の値が混ざると、観測性の追加が `.error` や `watch.log` に秘密を写す
+  確かめ方: `bash scripts/tests/conductor-watch-board-queue.test.sh` で、ghp_ / ghs_ / github_pat_ / GH_TOKEN の値が結果 JSON・巡回出力に出ないことを確認する
+- 失敗の筋: stderr の 2 行目以降まで残すと、必要な診断より多い情報がログに残り、1 行のイベント出力が崩れる
+  確かめ方: 同じ試験で、stderr の 2 行目が結果 JSON・巡回出力に出ないことを確認する
+- 失敗の筋: `view`・`field-list`・`item-list`・`item-edit` の失敗を同じ理由に潰すと、認証の読み取り失敗と書き込み失敗を区別できない
+  確かめ方: 同じ試験で `gh-read-view`・`gh-read-field-list`・`item-list`・`item-edit` の理由が分かれることを確認する
+- 失敗の筋: エラー記録の追加で正常系の item 解決や `item-edit` の引数を変えると、ボード Status の更新自体が壊れる
+  確かめ方: 同じ試験の正常系（Issue 番号指定・item id 指定）と `mise run verify` で確認する
+
+## 実装者メモ（round 2）
+
+対象 head: d0af91986a20d877a8d840bcc83d9f8e830c1c7e
+
+1. 詰まった箇所: 手順 9: Claude の must-fix どおり main を取り込むと、`Cargo.lock` は main が既に `curve25519-dalek v5.1.0` へ更新済みで、こちらの補助更新の理由は消えていた。merge では `tempfile` の `getrandom` 依存解決だけが残ったため、`Cargo.lock` を main の版に戻して PR の差分から外した。
+2. 曖昧だった文: 「確かめ方が diff と食い違っている」（PR #933 の Claude レビュー、must-fix 1）
+3. 仮定と解釈: 「巡回出力に 2 行目が出ない」は、部分一致する `detail=` 行の確認だけでは足りず、`out.log` 全体に 2 行目の文字列が無いことを確かめる意味と解釈した。選ばなかった解釈: 結果 JSON だけを確かめる既存の試験のまま、失敗の筋の文言を弱める。
+4. 足りなかった情報・検証手段: round 2 では verify の前に修正コミットを作ってしまったが、push の前に `bwrap --dev-bind / / --tmpfs /tmp` の名前空間で `mise run verify` を実行し、`verify_rc=0` を確かめた。main 取り込みの merge を含むため `agent-gh-resign` は署名付け替えを行わず、push 後の対象 head は `d0af91986a20d877a8d840bcc83d9f8e830c1c7e` のままだった。
+5. 改善案: `.agents/skills/implement-issue/SKILL.md` の「9. レビュー結果を処理する」に、「main を取り込んだ後は補助差分の理由が main に吸収されていないかを確かめ、吸収されていれば差分から外す」を足す。
+
+使ったスキル: implement-issue、write-pull-request、pr-watch
