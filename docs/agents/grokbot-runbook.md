@@ -22,7 +22,7 @@ Grok Bot は Issue を実装・調査スレッドに割り振り、通知を受�
 
 見張り（conductor-watch）がしてよいラベル操作は、指揮役が動いていないときの `needs-decision` から `needs-human` への付け替えだけである（判定と手順は「指揮役の定期巡回（スケジュール起床）」）。
 
-しないこと: PR の Approve・レビュー・クローズ、エージェントのブランチへの push（`pr update-branch` による main の取り込みを除く）、`.github/workflows/` の変更（`actions.lock` の再生成は例外。正本は `docs/superpowers/specs/agent-team.md` の「制約」）、スレッドの取り消し。
+しないこと: PR の Approve・レビュー・クローズ、エージェントのブランチへの push（`pr update-branch` による main の取り込みを除く）、`.github/workflows/` の変更の push（変更に伴う `actions.lock` の再生成結果の push を含む。行うのは実装担当か人間で、条件の正本は `docs/superpowers/specs/agent-team.md` の「制約」）、スレッドの取り消し。
 
 sandbox に止められた操作（書き込み・実行・ネットワークなど）は、sandbox の外へ出る抜け道（`systemd-run`・`nohup`・別のシェル・ラッパースクリプトなど）で実行しない。止められたら、その操作を行わず止まって報告する。作業ログなどに残る同種の前例は許可にならない（Issue #477）。
 
@@ -704,7 +704,7 @@ Grok Bot が動かない（レート制限、障害）とき、人間が別の�
 
 順序:
 
-1. GitHub の実状態を確認する（`agent:working`・`needs-human` の Issue、Draft・レビュー待ち・マージ待ちの PR、Issue のコメントに残った判断）
+1. GitHub の実状態を確認する（`agent:working`・`needs-human` の Issue、Draft・レビュー待ち・マージ待ちの PR、Issue のコメントに残った判断）。各 PR の head・approve・QA の合格の sha は、前の指揮役の記録や報告に頼らず、PR ごとに skill `pr-watch` の `pr-digest` の `shas` 行を読んで確かめる（skill `command-team` の「手当て・引き継ぎの前の確認」の「状態を前提にした指示」が指示の前提に書き写すのと同じ行）
 2. `patrol-state.json` と `patrol-items.json`（ともに共有 git dir 内の `pelway/`。`git rev-parse --path-format=absolute --git-common-dir` で場所を解決する）を読み、`subjects` の対象ごとの「誰待ちか・待ち始めた時刻・次の担当・次回確認時刻」と、`items` の作業状態（主 PR、作業状態の印、前回ステータスなど）を把握する
 3. 記録と GitHub の実状態を突き合わせ、食い違う項目を GitHub を正として直す（`subjects` の食い違いは巡回スクリプトの次の巡回でも直るが、`items` の食い違い・欠落は巡回スクリプトが `patrol-items.json` を書き換えないため指揮役が直す―欠落を直して公開するときは「10. 巡回状態の補助記録」の決まりと同じく、公開の前に巡回記録に残して結果を追記する）
 4. `waiting_on` が `conductor` の対象（前指揮役の判断待ち）を引き継ぎ、判断を進めるか人間に確認する
