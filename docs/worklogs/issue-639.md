@@ -94,7 +94,7 @@ T3 provider instance の environment と `~/.claude-review/settings.json` は wo
 
 1. 詰まった箇所: 手順 4: GitHub の prior art 検索が rate limit（HTTP 403）で止まり、インストール済み T3・Claude Code・Codex の実装と実セッション記録を一次資料に切り替えた。
 2. 曖昧だった文: 「`~/.claude/CLAUDE.md`、`~/.claude/rules/*.md`、`~/.agents/skills` などの外部指示ファイル」（Issue #639 本文「背景/目的」）
-3. 仮定と解釈: 「など」には Claude の synced plugin skill を含めると解釈した。Q5 の明示回答は無かったが、「続きをやり直す」で推奨案どおり進める指示と解釈し、`syncClaudeAiPlugins: false` まで対象に入れた。実装中に Claude Code の changelog（`syncClaudeAiSkills: false` or `syncClaudeAiPlugins: false`）と `~/.claude-review/skills/synced/` の実体を確認し、synced skill には別設定 `syncClaudeAiSkills: false` が要ると分かったため、同じ外部経路として追加した。ホスト設定は実装者が書かず、hatai の適用手順に留める解釈を選んだ。
+3. 仮定と解釈: 「など」には Claude の synced plugin skill を含めると解釈した。Q5 の明示回答は無かったが、「続きをやり直す」で推奨案どおり進める指示と解釈し、`syncClaudeAiPlugins: false` まで対象に入れた。実装中に Claude Code の changelog（`syncClaudeAiSkills: false` or `syncClaudeAiPlugins: false`）と `~/.claude-review/skills/synced/` の実体を確認し、synced skill には別設定 `syncClaudeAiSkills: false` が要ると分かったため、同じ外部経路として追加した。ホスト設定は実装者が書かず、hatai の適用手順に留める解釈を選んだ。HOME を変えると `~/...` の deny が実ホームを外れ、`agent-gh review` の fnox 既定パスも専用 HOME を指すため、手順には絶対パスの deny を残すことと `PELWAY_AGENT_FNOX_CONFIG_REVIEW` の明示を入れた。
 4. 足りなかった情報・検証手段: T3 provider instance の実設定ファイルが `~/.t3/userdata/settings.json` では見つからず、UI 操作後の再測は未実施。`mise run verify` は差分と無関係の `RUSTSEC-2026-0620`（curve25519-dalek 5.0.0）で失敗し、script-test はこのホストの `/tmp` が root 所有でないため `verify-pelway` の既存テストで失敗する。
 5. 改善案: `docs/dev-environment.md` の「レビュー担当の外部指示ファイルの遮断」に、hatai が設定を適用した日時と両 provider の再測結果を追記する欄を足す。
 
