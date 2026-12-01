@@ -237,6 +237,18 @@ check fail_closed_r8_runbook docs/agents/grokbot-runbook.md \
   'PR 全体の有効な Approve の有無と、担当ごとの起動・報告の状態を、別々に確かめる' \
   '起動中の実行も確定した結果も無い担当があれば（同じ head に別の担当の有効な Approve があっても）'
 
+# 「実行の投稿」の正本は skill implement-issue 手順 8「レビューを委託する」。ほかの節は条件を言い直さず、
+# 正本の節を示す参照にする（Issue #923）。いずれも文言の存在確認で、意味はレビューで引用を読んで判定する。
+check execution_post_ref_command_team .agents/skills/command-team/SKILL.md \
+  '委託記録の `to:` が codex の実行の投稿（skill `implement-issue` の手順 8「レビューを委託する」の「実行の投稿」）' \
+  '結果の報告を受けた実行の投稿（skill `implement-issue` の手順 8「レビューを委託する」の「実行の投稿」。実行ごとにちょうど 1 件）'
+check execution_post_ref_implement .agents/skills/implement-issue/SKILL.md \
+  '失敗した実行の投稿: `<ID>` の実行の投稿（手順 8「レビューを委託する」の「実行の投稿」）' \
+  'その投稿が `<X>` の実行の投稿（手順 8「レビューを委託する」の「実行の投稿」'
+check execution_post_ref_runbook docs/agents/grokbot-runbook.md \
+  '失敗した実行の投稿（skill `implement-issue` の手順 9「投稿後の `設定の不備:` の記録」の「失敗した実行の投稿」）' \
+  '委託記録として数える条件は同じ skill の手順 8「レビューを委託する」の「実行の投稿」の最後の文'
+
 if ((${#failures[@]})); then
   printf 'FAIL: %s\n' "${failures[@]}" >&2
   exit 1
