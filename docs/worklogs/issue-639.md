@@ -65,11 +65,11 @@ GitHub 上の prior art 検索は、GitHub API の rate limit（HTTP 403）で�
 
 ## 実装したもの
 
-- `scripts/review-context-scan`: Claude の instructions attachment と skill_listing、Codex の skills_instructions を JSONL から読み、通常ユーザーの `~/.claude`・`~/.agents/skills` 由来の入力、claude.ai から同期される skill・plugin skill を外部経路として報告する。外部経路があれば終了コード 1、無ければ `result=clean` で 0、測定不能なら 2。通常ユーザーの home は既定で `Path.home()` を使い、別環境の記録を検査するときは `--home` で明示できる。
-- `scripts/tests/review-context-scan.test.sh`: 外部経路を検出すること、repo / 専用 home / system skill だけの形を誤判定しないことを固定。
+- `scripts/review-context-scan`: Claude の instructions attachment と skill_listing、Codex の skills_instructions を JSONL から読む許可リスト式の検査。instructions のパスと skill root は session cwd（対象 worktree）またはレビュー用設定 home の下だけを許し、bare skill は repo の `.agents/skills` の名前または確認済みの bundled Claude skill の名前と digest の組だけを許す。claude.ai から同期される skill・plugin skill を外部経路として報告する。外部経路があれば終了コード 1、無ければ `result=clean` で 0、測定不能なら 2。通常ユーザーの home は既定で `Path.home()` を使い、別環境の記録を検査するときは `--home` で明示できる。
+- `scripts/tests/review-context-scan.test.sh`: 外部経路を検出すること、repo / 専用 home / system skill / bundled Claude skill を誤判定しないこと、instructions・skill_listing・skills_instructions・skill root が読めない入力を終了コード 2 にすることを固定。
 - `scripts/tests/review-external-instructions-docs.test.sh`: `docs/dev-environment.md` の必須文言を固定する wording pin。
 - `docs/dev-environment.md`: 専用 HOME の設定、hatai が適用する手順、対策前の実測結果、適用後の確認用子タスクと走査手順。
-- `Cargo.lock`: `curve25519-dalek` を 5.0.0 から 5.1.0 へ更新し、必須ゲートの `deny-check` を止めていた `RUSTSEC-2026-0620` を解消する。あわせて `cargo update` の解決で `tempfile` の lock 上の `getrandom` 参照が 0.4.3 から 0.3.4 に変わった。`tempfile` 3.27.0 の要件は `>=0.3.0, <0.5` で両方を許すが、この副次的な解決差分は PR 本文で明示する。
+- `Cargo.lock`: round 1 の途中では `curve25519-dalek` を 5.0.0 から 5.1.0 へ更新し、必須ゲートの `deny-check` を止めていた `RUSTSEC-2026-0620` を解消した。その後 main に同じ更新が入ったため、round 2 では main の lock と同じ内容に揃えた。`git diff origin/main..HEAD -- Cargo.lock` は空で、マージ後の差分は無い。
 
 ## 残る人間側の作業
 
@@ -99,3 +99,16 @@ T3 provider instance の environment と `~/.claude-review/settings.json` は wo
 5. 改善案: `docs/dev-environment.md` の「レビュー担当の外部指示ファイルの遮断」に、hatai が設定を適用した日時と両 provider の再測結果を追記する欄を足す。
 
 使ったスキル: `.agents/skills/implement-issue`、`.agents/skills/write-pull-request`、grilling
+
+
+## 実装者メモ（round 2）
+
+対象 head: e7153983f919c796368852ab5c661899c2dc2d7f
+
+1. 詰まった箇所: 手順 9: claude round 1 は `request-changes` で、`Read(//...)` の絶対パス、走査の許可リスト化、終了コード 2 の fixture、`Part of #639`、表の区切り列数の 5 件が must-fix だった。codex round 1 は ChatGPT の利用上限でレビュー前に失敗し、PR 上の所見ではないため、通常の連続失敗としては数えず round 2 で委託し直す。
+2. 曖昧だった文: 「`:` の無い skill 名は repo の `.agents/skills` の名前と突き合わせる」（claude round 1 のレビュー）
+3. 仮定と解釈: Claude Code に bundled されている skill は harness 本体の一部で、Issue の対象であるユーザー home / アカウント同期の外部経路ではないと解釈した。名前だけを repo と突き合わせるレビュー指摘どおりにすると、`claude-api` などの bundled skill を外部扱いし、対策後も `result=clean` にならない。そこで bundled skill は、セッション記録で名前と digest が確認済みの組に一致するときだけ許し、名前だけ・digest が違うもの・未知のものは外部扱いにした。Codex の system skill はレビュー用設定 home の `.system` を指し、`/etc/codex/skills` はレビュー指摘どおり外部と解釈した。`skills_instructions` は developer/system role の本文だけを測定対象にし、root ID の冲突は測定不能にした。`Cargo.lock` は reviewer の nit を確かめ、main に同じ `curve25519-dalek` 5.1.0 が入っていたため main と同じ内容に揃えた。
+4. 足りなかった情報・検証手段: Claude の skill_listing には source が無く、names/digests だけでは repo skill の内容一致までは証明できない。bundled skill の digest は将来の Claude Code 更新で変わりうる。その場合は fail-safe に external になるため、実体を確かめて許可リストを更新する必要がある。検証は `bash scripts/tests/review-context-scan.test.sh` → `review-context-scan: ok`、`bash scripts/tests/review-external-instructions-docs.test.sh` → `review-external-instructions-docs: ok`、`bash scripts/shellcheck.sh` → 0 findings、`bash scripts/pr-size.sh` → `pr-size: +548 / -3`、最終確認 `TMPDIR=/dev/shm/pelway-verify-tmp-$$ mise run verify` → 終了コード 0（`script-test: 73 tests ok`、249.03 秒）。実記録の再走査では Claude が終了コード 1 で外部 instructions 2 件・synced skill 13 件・plugin skill 15 件、Codex が終了コード 1 で外部 root 1 件と skill file 55 件を出した。
+5. 改善案: bundled Claude skill の digest を観測値の表に置くのではなく、Claude Code の版ごとの正本から生成する仕組みを作る。あわせて repo skill の digest 計算方法を特定できれば、同名の外部 skill による shadowing まで検出できる。
+
+使ったスキル: `.agents/skills/implement-issue`、`.agents/skills/write-pull-request`、`.agents/skills/pr-watch`、`.agents/skills/receiving-code-review`
