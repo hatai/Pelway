@@ -23,7 +23,7 @@ run_case() {
 
 cat >"$tmp/claude-external.jsonl" <<'FIXTURE'
 {"type":"attachment","attachment":{"type":"instructions","files":[{"path":"/home/hatai/.claude/CLAUDE.md","type":"Project","content":"@RTK.md"},{"path":"/home/hatai/.claude/rules/pstack-models.md","type":"Project","content":"rules"},{"path":"/home/hatai/.t3/worktrees/Pelway/x/AGENTS.md","type":"Project","content":"repo"}]}}
-{"type":"attachment","attachment":{"type":"skill_listing","content":"- anthropic-skills:pdf: x\n- review-pr: x"}}
+{"type":"attachment","attachment":{"type":"skill_listing","content":"- anthropic-skills:pdf: x\n- engineering:code-review: x\n- review-pr: x"}}
 FIXTURE
 run_case claude_external 1 "$tmp/claude-external.jsonl" claude
 for p in '/home/hatai/.claude/CLAUDE.md' '/home/hatai/.claude/rules/pstack-models.md'; do
@@ -31,7 +31,10 @@ for p in '/home/hatai/.claude/CLAUDE.md' '/home/hatai/.claude/rules/pstack-model
     failures+=("claude_external: missing $p")
   fi
 done
-if ! grep -qF 'external plugin skill: anthropic-skills:pdf' <<<"$REPLY_OUT"; then
+if ! grep -qF 'external synced skill: anthropic-skills:pdf' <<<"$REPLY_OUT"; then
+  failures+=("claude_external: missing synced skill")
+fi
+if ! grep -qF 'external plugin skill: engineering:code-review' <<<"$REPLY_OUT"; then
   failures+=("claude_external: missing plugin skill")
 fi
 

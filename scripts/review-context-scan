@@ -47,13 +47,17 @@ def scan_claude(path: Path, home: str):
             for line in str(attachment.get("content") or "").splitlines():
                 match = re.match(r"^-\s+([^\s:]+:[^\s:]+)", line)
                 if match:
-                    found.add(f"plugin-skill:{match.group(1)}")
+                    found.add(f"claude-skill:{match.group(1)}")
     if not saw:
         raise ValueError("Claude instructions attachment が見つかりません")
     return [
         (
-            f"external plugin skill: {p.removeprefix('plugin-skill:')}"
-            if p.startswith("plugin-skill:")
+            (
+                f"external synced skill: {p.removeprefix('claude-skill:')}"
+                if p.removeprefix("claude-skill:").startswith("anthropic-skills:")
+                else f"external plugin skill: {p.removeprefix('claude-skill:')}"
+            )
+            if p.startswith("claude-skill:")
             else f"external instruction file: {p}"
         )
         for p in sorted(found)

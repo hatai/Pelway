@@ -26,12 +26,15 @@ check docs docs/dev-environment.md \
   'skills_instructions' \
   '外部経路' \
   'syncClaudeAiPlugins' \
-  'plugin skill'
+  'syncClaudeAiSkills' \
+  'plugin skill' \
+  'synced skill'
 
 check scan_script scripts/review-context-scan \
   'external instruction file:' \
   'external skill root:' \
   'external plugin skill:' \
+  'external synced skill:' \
   'result=clean'
 
 check scan_test scripts/tests/review-context-scan.test.sh \

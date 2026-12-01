@@ -33,13 +33,13 @@ kind=claude file=/home/hatai/.claude-review/projects/-home-hatai--t3-worktrees-P
 external instruction file: /home/hatai/.claude/CLAUDE.md
 external instruction file: /home/hatai/.claude/rules/pstack-models.md
 external plugin skill: 1password:1password-environments
-external plugin skill: anthropic-skills:docs
-external plugin skill: anthropic-skills:pdf
+external synced skill: anthropic-skills:docs
+external synced skill: anthropic-skills:pdf
 external plugin skill: engineering:code-review
 external plugin skill: productivity:task-management
 ```
 
-判断: `claude_review` は `CLAUDE_CONFIG_DIR=/home/hatai/.claude-review` で動いていても、通常ユーザーの `/home/hatai/.claude` 側の user instructions をモデル入力へ入れていた。さらに skill_listing には `1password`・`anthropic-skills`・`engineering`・`productivity` の plugin skill 28 件が入っていた。実体は `/home/hatai/.claude-review/plugins/synced/` に同期された claude.ai アカウント由来の plugin で、repo の `.agents/skills` にあるレビュー手順ではない。`CLAUDE_CODE_SKIP_PLUGIN_MCP_SERVERS=1` は plugin の MCP server を止める設定で、plugin skill は止めない。
+判断: `claude_review` は `CLAUDE_CONFIG_DIR=/home/hatai/.claude-review` で動いていても、通常ユーザーの `/home/hatai/.claude` 側の user instructions をモデル入力へ入れていた。さらに skill_listing には `1password`・`engineering`・`productivity` の synced plugin skill 15 件と、`anthropic-skills` の synced skill 13 件が入っていた。実体はそれぞれ `/home/hatai/.claude-review/plugins/synced/` と `/home/hatai/.claude-review/skills/synced/` に同期された claude.ai アカウント由来の skill / plugin で、repo の `.agents/skills` にあるレビュー手順ではない。`CLAUDE_CODE_SKIP_PLUGIN_MCP_SERVERS=1` は plugin の MCP server を止める設定で、skill や plugin skill は止めない。
 
 ### codex_review
 
@@ -65,21 +65,22 @@ GitHub 上の prior art 検索は、GitHub API の rate limit（HTTP 403）で�
 
 ## 実装したもの
 
-- `scripts/review-context-scan`: Claude の instructions attachment と skill_listing、Codex の skills_instructions を JSONL から読み、通常ユーザーの `~/.claude`・`~/.agents/skills` 由来の入力と plugin skill を外部経路として報告する。外部経路があれば終了コード 1、無ければ `result=clean` で 0、測定不能なら 2。
+- `scripts/review-context-scan`: Claude の instructions attachment と skill_listing、Codex の skills_instructions を JSONL から読み、通常ユーザーの `~/.claude`・`~/.agents/skills` 由来の入力、claude.ai から同期される skill・plugin skill を外部経路として報告する。外部経路があれば終了コード 1、無ければ `result=clean` で 0、測定不能なら 2。
 - `scripts/tests/review-context-scan.test.sh`: 外部経路を検出すること、repo / 専用 home / system skill だけの形を誤判定しないことを固定。
 - `scripts/tests/review-external-instructions-docs.test.sh`: `docs/dev-environment.md` の必須文言を固定する wording pin。
 - `docs/dev-environment.md`: 専用 HOME の設定、hatai が適用する手順、対策前の実測結果、適用後の確認用子タスクと走査手順。
+- `Cargo.lock`: `curve25519-dalek` を 5.0.0 から 5.1.0 へ更新し、必須ゲートの `deny-check` を止めていた `RUSTSEC-2026-0620` を解消する。
 
 ## 残る人間側の作業
 
-T3 provider instance の environment と `~/.claude-review/settings.json` は worktree の外の設定なので、実装担当は書かない。hatai が `docs/dev-environment.md` の手順で専用 HOME を作成し、provider instance に HOME を設定し、`syncClaudeAiPlugins: false` を足して T3 を再起動する。適用後に `main` 上のスレッドから確認用子タスクを委託し、`scripts/review-context-scan` が両方とも `result=clean` になることを確かめる。
+T3 provider instance の environment と `~/.claude-review/settings.json` は worktree の外の設定なので、実装担当は書かない。hatai が `docs/dev-environment.md` の手順で専用 HOME を作成し、provider instance に HOME を設定し、`syncClaudeAiSkills: false` と `syncClaudeAiPlugins: false` を足して T3 を再起動する。適用後に `main` 上のスレッドから確認用子タスクを委託し、`scripts/review-context-scan` が両方とも `result=clean` になることを確かめる。
 
 ## 失敗の筋（最終）
 
 - 失敗の筋: Claude の instructions attachment に `~/.claude` のファイルが残るのに走査で検出できない。
   確かめ方: `scripts/tests/review-context-scan.test.sh` の `claude_external`。
-- 失敗の筋: Claude の skill_listing に synced plugin skill が残るのに走査で検出できない。
-  確かめ方: `scripts/tests/review-context-scan.test.sh` の `claude_external` が `external plugin skill: anthropic-skills:pdf` を確かめる。
+- 失敗の筋: Claude の skill_listing に synced skill / plugin skill が残るのに走査で検出できない。
+  確かめ方: `scripts/tests/review-context-scan.test.sh` の `claude_external` が `external synced skill: anthropic-skills:pdf` と `external plugin skill: engineering:code-review` を確かめる。
 - 失敗の筋: Codex の skills_instructions に `~/.agents/skills` が残るのに走査で検出できない。
   確かめ方: `scripts/tests/review-context-scan.test.sh` の `codex_external`。
 - 失敗の筋: 対策後の repo / 専用 home / system skill だけの形を誤って external と判定する。
@@ -93,7 +94,7 @@ T3 provider instance の environment と `~/.claude-review/settings.json` は wo
 
 1. 詰まった箇所: 手順 4: GitHub の prior art 検索が rate limit（HTTP 403）で止まり、インストール済み T3・Claude Code・Codex の実装と実セッション記録を一次資料に切り替えた。
 2. 曖昧だった文: 「`~/.claude/CLAUDE.md`、`~/.claude/rules/*.md`、`~/.agents/skills` などの外部指示ファイル」（Issue #639 本文「背景/目的」）
-3. 仮定と解釈: 「など」には Claude の synced plugin skill を含めると解釈した。Q5 の明示回答は無かったが、「続きをやり直す」で推奨案どおり進める指示と解釈し、`syncClaudeAiPlugins: false` まで対象に入れた。ホスト設定は実装者が書かず、hatai の適用手順に留める解釈を選んだ。
+3. 仮定と解釈: 「など」には Claude の synced plugin skill を含めると解釈した。Q5 の明示回答は無かったが、「続きをやり直す」で推奨案どおり進める指示と解釈し、`syncClaudeAiPlugins: false` まで対象に入れた。実装中に Claude Code の changelog（`syncClaudeAiSkills: false` or `syncClaudeAiPlugins: false`）と `~/.claude-review/skills/synced/` の実体を確認し、synced skill には別設定 `syncClaudeAiSkills: false` が要ると分かったため、同じ外部経路として追加した。ホスト設定は実装者が書かず、hatai の適用手順に留める解釈を選んだ。
 4. 足りなかった情報・検証手段: T3 provider instance の実設定ファイルが `~/.t3/userdata/settings.json` では見つからず、UI 操作後の再測は未実施。`mise run verify` は差分と無関係の `RUSTSEC-2026-0620`（curve25519-dalek 5.0.0）で失敗し、script-test はこのホストの `/tmp` が root 所有でないため `verify-pelway` の既存テストで失敗する。
 5. 改善案: `docs/dev-environment.md` の「レビュー担当の外部指示ファイルの遮断」に、hatai が設定を適用した日時と両 provider の再測結果を追記する欄を足す。
 
