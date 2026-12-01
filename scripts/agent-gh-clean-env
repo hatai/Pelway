@@ -1,0 +1,59 @@
+#!/bin/sh
+# agent-gh の一時 pre-push フックから Bash のゲートを呼ぶための環境消毒（#701）。
+# 許可リストに無い環境変数を落としてから、指定されたコマンドに exec で置き換わる。
+# POSIX shell で書くのは、この helper を生成フックの shell に source して、新しい shell が
+# BASH_ENV・SHELLOPTS・BASH_FUNC_* を読み直さないようにするため。引数は空白や改行を含んでも
+# 位置パラメータのまま保つ。
+set -eu
+
+if [ "$#" -eq 0 ]; then
+  echo "usage: $0 <command> [args...]" >&2
+  exit 2
+fi
+
+command_count=$#
+
+# 位置パラメータは最初コマンドとその引数だけ。許可する環境変数を後ろへ足し、
+# 最後に最初の command_count 個を後ろへ回すと、env -i の引数の並び（変数→コマンド）になる。
+# 変数が未定義なら足さない。空文字で定義されているときは空文字のまま残す。
+[ "${PATH+x}" != x ] || set -- "$@" "PATH=$PATH"
+[ "${HOME+x}" != x ] || set -- "$@" "HOME=$HOME"
+[ "${LANG+x}" != x ] || set -- "$@" "LANG=$LANG"
+[ "${LC_ALL+x}" != x ] || set -- "$@" "LC_ALL=$LC_ALL"
+[ "${LC_COLLATE+x}" != x ] || set -- "$@" "LC_COLLATE=$LC_COLLATE"
+[ "${LC_CTYPE+x}" != x ] || set -- "$@" "LC_CTYPE=$LC_CTYPE"
+[ "${LC_MESSAGES+x}" != x ] || set -- "$@" "LC_MESSAGES=$LC_MESSAGES"
+[ "${GH_TOKEN+x}" != x ] || set -- "$@" "GH_TOKEN=$GH_TOKEN"
+[ "${GH_CONFIG_DIR+x}" != x ] || set -- "$@" "GH_CONFIG_DIR=$GH_CONFIG_DIR"
+[ "${GH_NO_UPDATE_NOTIFIER+x}" != x ] || set -- "$@" "GH_NO_UPDATE_NOTIFIER=$GH_NO_UPDATE_NOTIFIER"
+[ "${GH_TELEMETRY+x}" != x ] || set -- "$@" "GH_TELEMETRY=$GH_TELEMETRY"
+[ "${DO_NOT_TRACK+x}" != x ] || set -- "$@" "DO_NOT_TRACK=$DO_NOT_TRACK"
+[ "${HTTP_PROXY+x}" != x ] || set -- "$@" "HTTP_PROXY=$HTTP_PROXY"
+[ "${HTTPS_PROXY+x}" != x ] || set -- "$@" "HTTPS_PROXY=$HTTPS_PROXY"
+[ "${NO_PROXY+x}" != x ] || set -- "$@" "NO_PROXY=$NO_PROXY"
+[ "${http_proxy+x}" != x ] || set -- "$@" "http_proxy=$http_proxy"
+[ "${https_proxy+x}" != x ] || set -- "$@" "https_proxy=$https_proxy"
+[ "${no_proxy+x}" != x ] || set -- "$@" "no_proxy=$no_proxy"
+[ "${SSL_CERT_FILE+x}" != x ] || set -- "$@" "SSL_CERT_FILE=$SSL_CERT_FILE"
+[ "${SSL_CERT_DIR+x}" != x ] || set -- "$@" "SSL_CERT_DIR=$SSL_CERT_DIR"
+[ "${PELWAY_AGENT_HOOKS_DIR+x}" != x ] || set -- "$@" "PELWAY_AGENT_HOOKS_DIR=$PELWAY_AGENT_HOOKS_DIR"
+[ "${GIT_DIR+x}" != x ] || set -- "$@" "GIT_DIR=$GIT_DIR"
+[ "${GIT_WORK_TREE+x}" != x ] || set -- "$@" "GIT_WORK_TREE=$GIT_WORK_TREE"
+[ "${GIT_COMMON_DIR+x}" != x ] || set -- "$@" "GIT_COMMON_DIR=$GIT_COMMON_DIR"
+[ "${GIT_OBJECT_DIRECTORY+x}" != x ] || set -- "$@" "GIT_OBJECT_DIRECTORY=$GIT_OBJECT_DIRECTORY"
+[ "${GIT_ALTERNATE_OBJECT_DIRECTORIES+x}" != x ] || set -- "$@" "GIT_ALTERNATE_OBJECT_DIRECTORIES=$GIT_ALTERNATE_OBJECT_DIRECTORIES"
+[ "${GIT_EXEC_PATH+x}" != x ] || set -- "$@" "GIT_EXEC_PATH=$GIT_EXEC_PATH"
+[ "${GIT_PREFIX+x}" != x ] || set -- "$@" "GIT_PREFIX=$GIT_PREFIX"
+[ "${GIT_TERMINAL_PROMPT+x}" != x ] || set -- "$@" "GIT_TERMINAL_PROMPT=$GIT_TERMINAL_PROMPT"
+[ "${GIT_CONFIG_GLOBAL+x}" != x ] || set -- "$@" "GIT_CONFIG_GLOBAL=$GIT_CONFIG_GLOBAL"
+[ "${GIT_CONFIG_SYSTEM+x}" != x ] || set -- "$@" "GIT_CONFIG_SYSTEM=$GIT_CONFIG_SYSTEM"
+[ "${GIT_CONFIG_NOSYSTEM+x}" != x ] || set -- "$@" "GIT_CONFIG_NOSYSTEM=$GIT_CONFIG_NOSYSTEM"
+[ "${GIT_CONFIG_PARAMETERS+x}" != x ] || set -- "$@" "GIT_CONFIG_PARAMETERS=$GIT_CONFIG_PARAMETERS"
+
+while [ "$command_count" -gt 0 ]; do
+  set -- "$@" "$1"
+  shift
+  command_count=$((command_count - 1))
+done
+
+exec env -i "$@"
