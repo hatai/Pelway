@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Scan Claude/Codex session JSONL for instruction paths outside the dedicated home.
 
-Usage: review-context-scan --kind claude|codex SESSION.jsonl
+Usage: review-context-scan --kind claude|codex [--home HOME] SESSION.jsonl
 
 Exit 1 when an external user-level instruction path is present, 0 when the
 session is clean, 2 for usage or malformed input. The check is deliberately
@@ -99,9 +99,10 @@ def scan_codex(path: Path, home: str):
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--kind", choices=("claude", "codex"), required=True)
+    parser.add_argument("--home", default=str(Path.home()))
     parser.add_argument("session_jsonl", type=Path)
     args = parser.parse_args()
-    home = str(Path.home())
+    home = args.home
     try:
         if args.kind == "claude":
             findings = scan_claude(args.session_jsonl, home)

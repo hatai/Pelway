@@ -13,7 +13,7 @@ trap 'rm -rf "$tmp"' EXIT
 run_case() {
   local name="$1" want_rc="$2" file="$3" kind="$4"
   local out rc
-  out="$(python3 -I "$SCRIPT" --kind "$kind" "$file" 2>&1)"
+  out="$(python3 -I "$SCRIPT" --kind "$kind" --home /home/hatai "$file" 2>&1)"
   rc=$?
   if [[ "$rc" != "$want_rc" ]]; then
     failures+=("$name: exit $rc, want $want_rc: $out")
