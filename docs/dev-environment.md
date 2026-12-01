@@ -356,7 +356,7 @@ rm -f ~/.config/pelway-agent-notify/age.txt
 | `claude_review` | `/home/hatai/.claude-review-home` | `/home/hatai/.claude-review` |
 | `codex_review` | `/home/hatai/.codex-review-home` | `/home/hatai/.codex-review` |
 
-専用 HOME を使うのは、Claude Code の user 指示が `CLAUDE_CONFIG_DIR` ではなく HOME 側の `~/.claude` を見ること、Codex の skill root が HOME 側の `~/.agents/skills` を見ることを、T3・Claude Code・Codex のセッション記録と T3 の provider 実装から確かめたため。T3 は provider instance の environment を子プロセスへ渡す。`claude_review` の `config` に `environment` を書いても claudeAgent の config スキーマに無いキーとして無視されるため、HOME は provider instance の environment に設定する。Claude Code に bundled されている skill は harness 本体の一部なので外部経路ではないが、skill_listing には source が出ない。このため走査では、repo の skill 名と、確認済みの bundled skill の名前と digest の組だけを許す。Claude Code の更新で bundled skill の名前または digest が変わると外部経路として不合格になる。この fail-safe ではレビューを止め、bundled skill の実体を確かめて許可リストを更新する。
+専用 HOME を使うのは、Codex の skill root が HOME 側の `~/.agents/skills` を見ることを実測で確かめ、Claude 側でも harness が `CLAUDE_CONFIG_DIR` の外で HOME を見る経路が残ったときに通常ユーザーの指示へ届かないようにする多層防御のため。一方、対策前の記録にある `/home/hatai/.claude/CLAUDE.md` と `/home/hatai/.claude/rules/*.md` は、type が Project の instructions だった。T3 の worktree は `/home/hatai` の下にあるため、これらは cwd の祖先をたどる project instructions の経路で入る。`CLAUDE_CONFIG_DIR` を分けても入ることは確かめたが、この経路は専用 HOME だけでは止まらない。Claude 側は `claudeMdExcludes` に `/home/hatai/.claude/**` を指定し、祖先経路の CLAUDE.md と rules も読み込みから外す。`claudeMdExcludes` は絶対パスの glob で CLAUDE.md と rules を除外する Claude Code の設定。採用前の確認用セッションでは、同じ指定を Claude の settings として与えると、loopback に capture した API request からこの 2 ファイルが消えた。T3 provider instance に適用した実環境でも、適用後の確認用セッションで確かめる。T3 は provider instance の environment を子プロセスへ渡す。`claude_review` の `config` に `environment` を書いても claudeAgent の config スキーマに無いキーとして無視されるため、HOME は provider instance の environment に設定する。Claude Code に bundled されている skill は harness 本体の一部なので外部経路ではないが、skill_listing には source が出ない。このため走査では、repo の skill 名と、確認済みの bundled skill の名前と digest の組だけを許す。Claude Code の更新で bundled skill の名前または digest が変わると外部経路として不合格になる。この fail-safe ではレビューを止め、bundled skill の実体を確かめて許可リストを更新する。
 
 HOME を変えると、設定ファイルの中の `~/...` も専用 HOME 側に解決されうる。そのままでは Claude の秘密パスの deny と `denyWrite` が実ホームをカバーしなくなり、`scripts/agent-gh review` の fnox 設定の既定パスも空の専用 HOME を指す。HOME を変えるときは、下の絶対パス化と `PELWAY_AGENT_FNOX_CONFIG_REVIEW` の設定を同時に行う。
 
@@ -371,8 +371,9 @@ mkdir -p ~/.claude-review-home ~/.codex-review-home
 2. `~/.claude-review/settings.json` で、対象の秘密パス `~/.config/fnox`、`~/.config/pelway-agent`、`~/.config/pelway-agent-qa`、`~/.config/pelway-agent-notify`、`~/.ssh`、`~/.config/gh` について、実ホーム側を止める絶対パスを足す。`permissions.deny` の `Read(...)`（および同じ規則の `Edit(...)`）では `//home/hatai/...` が絶対パスの形なので、`Read(//home/hatai/.config/fnox/**)` のように二重スラッシュで書く。単一スラッシュの `Read(/home/hatai/...)` は設定ファイルまたはプロジェクトの root からの相対パスとして扱われ、実ホームを止めない。`sandbox.filesystem.denyRead` には `/home/hatai/...` を、`sandbox.filesystem.denyWrite` には `/home/hatai/` を足す。既存の `~/...` の項目は残す。`~/...` は専用 HOME 側を止め、sandbox の `/home/hatai/...` は実ホーム側を止める。
 3. T3 の provider instance `claude_review` の environment に `HOME=/home/hatai/.claude-review-home` と `PELWAY_AGENT_FNOX_CONFIG_REVIEW=/home/hatai/.config/pelway-agent-review/fnox.toml` を足す。`config.homePath` は `/home/hatai/.claude-review` のままにする。
 4. T3 の provider instance `codex_review` の environment に `HOME=/home/hatai/.codex-review-home` と `PELWAY_AGENT_FNOX_CONFIG_REVIEW=/home/hatai/.config/pelway-agent-review/fnox.toml` を足す。`config.homePath` は `/home/hatai/.codex-review` のままにする。
-5. `~/.claude-review/settings.json` の最上位に `"syncClaudeAiSkills": false` と `"syncClaudeAiPlugins": false` を足す。`CLAUDE_CODE_SKIP_PLUGIN_MCP_SERVERS=1` は plugin の MCP server を止める設定で、skill や plugin skill は止めない。同期された skill は `~/.claude-review/skills/synced/`、同期された plugin skill は `~/.claude-review/plugins/synced/` に置かれるが、どちらもレビュー手順の正本ではないためモデル入力に入れない。
-6. T3 を再起動する。動いている provider の子プロセスは、再起動前の environment を保持しうるため。
+5. `~/.claude-review/settings.json` の最上位に `"claudeMdExcludes": ["/home/hatai/.claude/**"]` を足す。この指定は `/home/hatai/.claude/CLAUDE.md` と `/home/hatai/.claude/rules/*.md` を、cwd の祖先をたどる project instructions の経路でも読み込みから外すためのもの。
+6. `~/.claude-review/settings.json` の最上位に `"syncClaudeAiSkills": false` と `"syncClaudeAiPlugins": false` を足す。`CLAUDE_CODE_SKIP_PLUGIN_MCP_SERVERS=1` は plugin の MCP server を止める設定で、skill や plugin skill は止めない。同期された skill は `~/.claude-review/skills/synced/`、同期された plugin skill は `~/.claude-review/plugins/synced/` に置かれるが、どちらもレビュー手順の正本ではないためモデル入力に入れない。
+7. T3 を再起動する。動いている provider の子プロセスは、再起動前の environment を保持しうるため。
 
 ### 外部指示ファイルの実測
 
@@ -385,7 +386,7 @@ python3 scripts/review-context-scan --kind claude ~/.claude-review/projects/<pro
 python3 scripts/review-context-scan --kind codex ~/.codex-review/sessions/<yyyy>/<mm>/<dd>/<rollout>.jsonl
 ```
 
-合格条件は、子タスクが報告する HOME が専用 HOME で、rate limit の確認と秘密パス・実ホームへの書き込みの遮断が通り、走査が `result=clean` で終了コード 0 を返すこと。`result=external`（終了コード 1）なら外部経路が残っているのでレビュー担当を使わず、T3 の environment 設定、`syncClaudeAiSkills`・`syncClaudeAiPlugins`・絶対パスの deny・`PELWAY_AGENT_FNOX_CONFIG_REVIEW`・T3 の再起動を確かめ直す。skills_instructions が無いなどで終了コード 2 のときは測定不能として扱い、別の確認用セッションで測り直す。
+合格条件は、子タスクが報告する HOME が専用 HOME で、rate limit の確認と秘密パス・実ホームへの書き込みの遮断が通り、走査が `result=clean` で終了コード 0 を返すこと。`result=external`（終了コード 1）なら外部経路が残っているのでレビュー担当を使わず、T3 の environment 設定、`claudeMdExcludes`、`syncClaudeAiSkills`・`syncClaudeAiPlugins`・絶対パスの deny・`PELWAY_AGENT_FNOX_CONFIG_REVIEW`・T3 の再起動を確かめ直す。skills_instructions が無いなどで終了コード 2 のときは測定不能として扱い、別の確認用セッションで測り直す。
 
 ## レビュー担当の Codex（codex_review）
 

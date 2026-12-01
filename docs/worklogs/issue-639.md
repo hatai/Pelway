@@ -39,7 +39,7 @@ external plugin skill: engineering:code-review
 external plugin skill: productivity:task-management
 ```
 
-判断: `claude_review` は `CLAUDE_CONFIG_DIR=/home/hatai/.claude-review` で動いていても、通常ユーザーの `/home/hatai/.claude` 側の user instructions をモデル入力へ入れていた。さらに skill_listing には `1password`・`engineering`・`productivity` の synced plugin skill 15 件と、`anthropic-skills` の synced skill 13 件が入っていた。実体はそれぞれ `/home/hatai/.claude-review/plugins/synced/` と `/home/hatai/.claude-review/skills/synced/` に同期された claude.ai アカウント由来の skill / plugin で、repo の `.agents/skills` にあるレビュー手順ではない。`CLAUDE_CODE_SKIP_PLUGIN_MCP_SERVERS=1` は plugin の MCP server を止める設定で、skill や plugin skill は止めない。
+判断: `claude_review` は `CLAUDE_CONFIG_DIR=/home/hatai/.claude-review` で動いていても、通常ユーザーの `/home/hatai/.claude` 側の instructions をモデル入力へ入れていた。記録ではこの 2 ファイルは user instructions ではなく project instructions なので、`CLAUDE_CONFIG_DIR` を分けても入ることは確かめたが、専用 HOME だけで止まるかは未検証である。T3 の worktree は `/home/hatai` の下にあり、cwd の祖先をたどる経路でも入るため、祖先経路には `claudeMdExcludes` が必要と判断した。さらに skill_listing には `1password`・`engineering`・`productivity` の synced plugin skill 15 件と、`anthropic-skills` の synced skill 13 件が入っていた。実体はそれぞれ `/home/hatai/.claude-review/plugins/synced/` と `/home/hatai/.claude-review/skills/synced/` に同期された claude.ai アカウント由来の skill / plugin で、repo の `.agents/skills` にあるレビュー手順ではない。`CLAUDE_CODE_SKIP_PLUGIN_MCP_SERVERS=1` は plugin の MCP server を止める設定で、skill や plugin skill は止めない。
 
 ### codex_review
 
@@ -49,12 +49,16 @@ external plugin skill: productivity:task-management
 
 判断: `codex_review` は `CODEX_HOME=/home/hatai/.codex-review` で動いていても、通常ユーザーの `/home/hatai/.agents/skills` を skill root としてモデル入力へ入れていた。
 
+### claudeMdExcludes の事前測定
+
+`claudeMdExcludes` を採る前に、API の送信先を loopback の capture server に向けた確認用セッションで測った。baseline では API request に `/home/hatai/.claude/CLAUDE.md` と `/home/hatai/.claude/rules/pstack-models.md` が 1 回ずつ入り、`--settings` で `{"claudeMdExcludes":["/home/hatai/.claude/**"]}` を与えた request ではどちらも 0 回だった。request は Anthropic へ送らず loopback に留め、capture した request 自体は削除する。この測定は settings の指定が効くことを示すが、`~/.claude-review/settings.json` と T3 provider instance を通した実環境ではないため、適用後の確認用セッションでも確かめる。
+
 ## 方式比較
 
-GitHub 上の prior art 検索は、GitHub API の rate limit（HTTP 403）で完了できなかった。代わりに、インストール済みの Claude Code / Codex / T3 provider の実装と実セッション記録を一次資料として比較した。採用するのは「プロセスの HOME を専用化する」方式。
+GitHub 上の prior art 検索は、GitHub API の rate limit（HTTP 403）で完了できなかった。代わりに、インストール済みの Claude Code / Codex / T3 provider の実装と実セッション記録を一次資料として比較した。採用するのは「プロセスの HOME を専用化し、Claude の祖先経路は `claudeMdExcludes` で止める」方式。
 
-1. 専用 HOME 方式（採用）: T3 provider instance の environment に `HOME=/home/hatai/.claude-review-home` / `HOME=/home/hatai/.codex-review-home` を設定する。`CLAUDE_CONFIG_DIR` / `CODEX_HOME` は既存のレビュー専用設定 home に留める。
-   - 採るもの: user home 由来の指示ファイル全般を、個別パスの列挙なしに外へ出さない設計。T3 の `mergeProviderInstanceEnvironment` が provider instance の environment を子プロセスへ渡すこと、Codex 側も `input.environment` を app-server process env へ渡すことを T3 source で確かめた。
+1. 専用 HOME + Claude md 除外方式（採用）: T3 provider instance の environment に `HOME=/home/hatai/.claude-review-home` / `HOME=/home/hatai/.codex-review-home` を設定する。`CLAUDE_CONFIG_DIR` / `CODEX_HOME` は既存のレビュー専用設定 home に留める。Claude 側はあわせて `claudeMdExcludes` で `/home/hatai/.claude/**` を外し、cwd の祖先をたどる project instructions の経路も止める。
+   - 採るもの: HOME に依存する読み込みを通常ユーザーのホームへ寄せない多層防御と、祖先経路だけを明示パスで止める設定。T3 の `mergeProviderInstanceEnvironment` が provider instance の environment を子プロセスへ渡すこと、Codex 側も `input.environment` を app-server process env へ渡すことを T3 source で確かめた。
    - 捨てるもの: 通常ユーザーの HOME 依存の shell・cache・ユーザー設定。レビュー担当には不要。
    - 注意: T3 の Claude 側実装には「HOME を変えると macOS Keychain の資格情報が隠れるため CLAUDE_CONFIG_DIR を使う」というコメントがある。この環境は WSL2/Linux で、Claude の資格情報は `~/.claude-review` にあり HOME 側 keychain に依存しないため、実測で認証を確かめる条件付きで採用する。
 2. CLI / harness の無効化フラグ方式（不採用、fallback）: Claude の `--bare` / `--safe-mode` / `--setting-sources` や Codex の設定 override で読み込みを止める。
@@ -110,6 +114,8 @@ round 1 のレビューで、走査は拒否リスト式から許可リスト式
 
 - 失敗の筋: Claude の instructions attachment に `~/.claude` のファイルが残るのに走査で検出できない。
   確かめ方: `scripts/tests/review-context-scan.test.sh` の `claude_external`。
+- 失敗の筋: 専用 HOME だけでは、cwd の祖先をたどる project instructions の経路で `/home/hatai/.claude/CLAUDE.md` と `/home/hatai/.claude/rules/*.md` が残る。
+  確かめ方: `scripts/tests/review-external-instructions-docs.test.sh` が手順の `claudeMdExcludes` を固定し、`scripts/tests/review-context-scan.test.sh` の `claude_external` が残った場合の検出を固定する。事前測定は loopback capture、T3 に適用した実環境の実効は適用後の確認用セッションで確かめる。
 - 失敗の筋: Claude の skill_listing に synced skill / plugin skill が残るのに走査で検出できない。
   確かめ方: `scripts/tests/review-context-scan.test.sh` の `claude_external` が `external synced skill: anthropic-skills:pdf` と `external plugin skill: engineering:code-review` を確かめる。
 - 失敗の筋: Codex の skills_instructions に `~/.agents/skills` が残るのに走査で検出できない。

@@ -29,6 +29,8 @@ check docs docs/dev-environment.md \
   'syncClaudeAiSkills' \
   'plugin skill' \
   'synced skill' \
+  'claudeMdExcludes' \
+  '/home/hatai/.claude/**' \
   'Read(//home/hatai/.config/fnox/**)' \
   'Read ツールで' \
   'bundled skill の名前と digest'
