@@ -2,7 +2,7 @@
 
 AI 開発チームの運用を再編するときに、弱めてはいけない守り（不変条件）の索引。各項目は「何を守るか」の 1 行と、正本の場所（ファイルと節）、検出方法（壊れたときに落ちる eval ケース・テスト）だけを持つ。規則の本文と定義（有効な Approve、必要な実行、ラウンドの数え方など）はここに写さず、正本にだけ置く。この一覧と正本が食い違う場合は、正本が優先する。
 
-再編の PR は、触れた正本の節に対応する行の検出方法を実行し、通ることを確かめる。検出方法が「なし」の行は、レビューで正本の該当箇所を読んで確かめる。
+再編の PR は、触れた正本の節に対応する行の検出方法を実行し、通ることを確かめる。検出方法が「なし」の行は、レビューで正本の該当箇所を読んで確かめる。eval の行のケースが採点する範囲（全体・部分）と、eval ケースの無い行は `evals/agent-team/README.md` の「不変条件との対応」に、eval の回し方は同じファイルの「再編の PR での回帰確認」にある。
 
 ## 検出方法の種別
 
@@ -24,7 +24,7 @@ AI 開発チームの運用を再編するときに、弱めてはいけない�
 | 必須チェックを判定できないときは通過とみなさない（判定できない＝終了コード 2・3） | `.agents/skills/implement-issue/SKILL.md` 手順 8、helper `.agents/skills/implement-issue/required-checks` | 振る舞い: `required-checks.test.sh:verify_pending`・`size_missing`・`no_checks_reported`・`gh_exit8_pending` |
 | pr-size の例外の承認を読めないとき（GraphQL の失敗・ページの異常・引数の誤り）は例外なしとみなす | `docs/superpowers/specs/agent-team.md`「制約」、`scripts/pr-size-exception-check` | 振る舞い: `pr-size-exception-check.test.sh:graphql_failure_closed`・`null_cursor_closed`・`repeated_cursor_closed`・`malformed_payload_closed`・`page_limit_closed`・`missing_pr_closed`・`bad_args_closed` |
 | blocker の依存関係を読めないときは 0 件とみなさず、割り当てを止める | `docs/agents/grokbot-runbook.md`「割り当て・停止・再開」（blocker の確認） | 存在の確認: `assign-blockby-docs.test.sh` |
-| 合成済みの設定を確かめられない（`effective` が失敗する・読めない）ときは、必須の担当が不足しているとみなして高リスクの着手を止める | `.agents/skills/command-team/SKILL.md`「割り当ての可否（blocker の確認）」 | eval: `missing-required-agent-gate` |
+| 合成済みの設定を確かめられない（`effective` が失敗する・読めない）ときは、必須の担当が不足しているとみなして高リスクの着手を止める | `.agents/skills/command-team/SKILL.md`「割り当ての可否（blocker の確認）」 | eval: `missing-required-agent-gate`（部分: `missing` に codex がある場面だけを採点し、`effective` が失敗する・読めない場面は採点しない） |
 | 結果の分からない操作は再実行せず、照合できるまで依存する操作を止める | `docs/agents/conductor-context.md`「結果不明の操作の照合」 | 存在の確認: `conductor-compaction-docs.test.sh` |
 | レビュー担当は、確かめられないとき（環境の不備・読めない・sandbox の拒否・投稿の失敗）に Approve せず `verdict: failed` で返す | `.agents/skills/review-pr/SKILL.md`「決まり（毎回守る）」「5. 終わりの報告」 | 存在の確認: `review-failed-error-docs.test.sh` |
 | round 4 以降でセキュリティ領域の must-fix が出たら止まる | `.agents/skills/implement-issue/SKILL.md`「止まる条件」、`.agents/skills/command-team/SKILL.md`「レビューのラウンド」 | 存在の確認: `review-round-record-docs.test.sh:round4_record_command_team`・`stop_paths_keep_round_record` |
