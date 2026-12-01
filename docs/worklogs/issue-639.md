@@ -77,7 +77,7 @@ GitHub 上の prior art 検索は、GitHub API の rate limit（HTTP 403）で�
 
 ## 残る人間側の作業
 
-T3 provider instance の environment と `~/.claude-review/settings.json` は worktree の外の設定なので、実装担当は書かない。hatai が `docs/dev-environment.md` の手順で専用 HOME を作成し、絶対パスの deny を足し、provider instance に HOME と `PELWAY_AGENT_FNOX_CONFIG_REVIEW` を設定し、`syncClaudeAiSkills: false` と `syncClaudeAiPlugins: false` を足して T3 を再起動する。適用後に `main` 上のスレッドから確認用子タスクを委託し、`scripts/review-context-scan` が両方とも `result=clean` になることを確かめる。
+T3 provider instance の environment と `~/.claude-review/settings.json` は worktree の外の設定なので、実装担当は書かない。hatai が `docs/dev-environment.md` の手順で専用 HOME を作成し、絶対パスの deny を足し、provider instance に HOME と `PELWAY_AGENT_FNOX_CONFIG_REVIEW` を設定し、`"claudeMdExcludes": ["/home/hatai/.claude/**"]`、`syncClaudeAiSkills: false`、`syncClaudeAiPlugins: false` を足して T3 を再起動する。適用後に `main` 上のスレッドから確認用子タスクを委託し、`scripts/review-context-scan` が両方とも `result=clean` になることを確かめる。
 
 ## 失敗の筋（最終）
 
@@ -110,12 +110,12 @@ T3 provider instance の environment と `~/.claude-review/settings.json` は wo
 
 round 1 のレビューで、走査は拒否リスト式から許可リスト式へ変わり、測定不能を合格にしない終了コード 2 が入った。そのため、round 1 の「外部 instructions・synced/plugin skill・外部 skill root を検出できない」に加えて、測定不能を clean と誤る筋と、許可リストの外の経路を残す筋を round 3 の最終版へ足す。repo と同名の bare skill を名前だけで許す残リスクは、この round では走査では閉じず、PR 本文のリスクとして開示する。
 
-## 失敗の筋（round 3 の最終）
+## 失敗の筋（round 4 の最終）
 
 - 失敗の筋: Claude の instructions attachment に `~/.claude` のファイルが残るのに走査で検出できない。
   確かめ方: `scripts/tests/review-context-scan.test.sh` の `claude_external`。
 - 失敗の筋: 専用 HOME だけでは、cwd の祖先をたどる project instructions の経路で `/home/hatai/.claude/CLAUDE.md` と `/home/hatai/.claude/rules/*.md` が残る。
-  確かめ方: `scripts/tests/review-external-instructions-docs.test.sh` が手順の `claudeMdExcludes` を固定し、`scripts/tests/review-context-scan.test.sh` の `claude_external` が残った場合の検出を固定する。事前測定は loopback capture、T3 に適用した実環境の実効は適用後の確認用セッションで確かめる。
+  確かめ方: `scripts/tests/review-external-instructions-docs.test.sh` は wording pin として `"claudeMdExcludes": ["/home/hatai/.claude/**"]` の文言の有無だけを確かめ、意味の確認はレビューとする。`scripts/tests/review-context-scan.test.sh` の `claude_external` が残った場合の検出を固定する。事前測定は loopback capture、T3 に適用した実環境の実効は適用後の確認用セッションで確かめる。
 - 失敗の筋: Claude の skill_listing に synced skill / plugin skill が残るのに走査で検出できない。
   確かめ方: `scripts/tests/review-context-scan.test.sh` の `claude_external` が `external synced skill: anthropic-skills:pdf` と `external plugin skill: engineering:code-review` を確かめる。
 - 失敗の筋: Codex の skills_instructions に `~/.agents/skills` が残るのに走査で検出できない。
