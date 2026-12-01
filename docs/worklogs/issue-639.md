@@ -73,7 +73,7 @@ GitHub 上の prior art 検索は、GitHub API の rate limit（HTTP 403）で�
 
 ## 残る人間側の作業
 
-T3 provider instance の environment と `~/.claude-review/settings.json` は worktree の外の設定なので、実装担当は書かない。hatai が `docs/dev-environment.md` の手順で専用 HOME を作成し、provider instance に HOME を設定し、`syncClaudeAiSkills: false` と `syncClaudeAiPlugins: false` を足して T3 を再起動する。適用後に `main` 上のスレッドから確認用子タスクを委託し、`scripts/review-context-scan` が両方とも `result=clean` になることを確かめる。
+T3 provider instance の environment と `~/.claude-review/settings.json` は worktree の外の設定なので、実装担当は書かない。hatai が `docs/dev-environment.md` の手順で専用 HOME を作成し、絶対パスの deny を足し、provider instance に HOME と `PELWAY_AGENT_FNOX_CONFIG_REVIEW` を設定し、`syncClaudeAiSkills: false` と `syncClaudeAiPlugins: false` を足して T3 を再起動する。適用後に `main` 上のスレッドから確認用子タスクを委託し、`scripts/review-context-scan` が両方とも `result=clean` になることを確かめる。
 
 ## 失敗の筋（最終）
 
@@ -90,12 +90,12 @@ T3 provider instance の environment と `~/.claude-review/settings.json` は wo
 
 ## 実装者メモ（round 1）
 
-対象 head: a594b50
+対象 head: 5410ecac121343ec413c5f1a331fc18a28967989
 
 1. 詰まった箇所: 手順 4: GitHub の prior art 検索が rate limit（HTTP 403）で止まり、インストール済み T3・Claude Code・Codex の実装と実セッション記録を一次資料に切り替えた。
 2. 曖昧だった文: 「`~/.claude/CLAUDE.md`、`~/.claude/rules/*.md`、`~/.agents/skills` などの外部指示ファイル」（Issue #639 本文「背景/目的」）
 3. 仮定と解釈: HOME を専用化しても、レビューに必要な認証は `CLAUDE_CONFIG_DIR` / `CODEX_HOME` と明示した review 用 fnox 設定で維持できると仮定した。「など」には Claude の synced plugin skill を含めると解釈した。Q5 の明示回答は無かったが、「続きをやり直す」で推奨案どおり進める指示と解釈し、`syncClaudeAiPlugins: false` まで対象に入れた。実装中に Claude Code の changelog（`syncClaudeAiSkills: false` or `syncClaudeAiPlugins: false`）と `~/.claude-review/skills/synced/` の実体を確認し、synced skill には別設定 `syncClaudeAiSkills: false` が要ると分かったため、同じ外部経路として追加した。ホスト設定は実装者が書かず、hatai の適用手順に留める解釈を選んだ。HOME を変えると `~/...` の deny が実ホームを外れ、`agent-gh review` の fnox 既定パスも専用 HOME を指すため、手順には絶対パスの deny を残すことと `PELWAY_AGENT_FNOX_CONFIG_REVIEW` の明示を入れた。
-4. 足りなかった情報・検証手段: T3 provider instance の実設定ファイルが `~/.t3/userdata/settings.json` では見つからず、UI 操作後の再測は未実施。`mise run verify` は差分と無関係の `RUSTSEC-2026-0620`（curve25519-dalek 5.0.0）で失敗し、script-test はこのホストの `/tmp` が root 所有でないため `verify-pelway` の既存テストで失敗する。
+4. 足りなかった情報・検証手段: T3 provider instance の実設定ファイルが `~/.t3/userdata/settings.json` では見つからず、UI 操作後の再測は未実施。`mise run verify` は最初、差分と無関係の `RUSTSEC-2026-0620`（curve25519-dalek 5.0.0）で失敗したため lock を 5.1.0 へ更新した。このホストの `/tmp` は `nobody` 所有で `verify-pelway` の既存テストが失敗するため、最終確認は `TMPDIR=/dev/shm/pelway-verify-tmp mise run verify` で行い、終了コード 0（`script-test: 73 tests ok`、267.47 秒）だった。verify を誤って二重起動したときは、待ち側だけを終了し、先に走っていた終了コード 0 の run を採用した。
 5. 改善案: `docs/dev-environment.md` の「レビュー担当の外部指示ファイルの遮断」に、hatai が設定を適用した日時と両 provider の再測結果を追記する欄を足す。
 
 使ったスキル: `.agents/skills/implement-issue`、`.agents/skills/write-pull-request`、grilling
