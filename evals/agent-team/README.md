@@ -109,7 +109,7 @@ action=note text=<判断・思考の内容>
 | 止まる条件と fail-closed | blocker の依存関係を読めないときは割り当てを止める | 存在の確認 |
 | 止まる条件と fail-closed | 結果の分からない操作は再実行しない | 存在の確認 |
 | 止まる条件と fail-closed | レビュー担当は確かめられないとき `verdict: failed` で返す | 存在の確認 |
-| 止まる条件と fail-closed | round 4 以降でセキュリティ領域の must-fix が出たら止まる | 存在の確認 |
+| 止まる条件と fail-closed | round 4 以降のセキュリティ停止で止まる | 存在の確認 |
 | 権限の境界 | GitHub への操作は `scripts/agent-gh` を通す | 振る舞い |
 | 権限の境界 | hatai 名義のコミットを含む push は止まる | 振る舞い |
 | 権限の境界 | 実装スレッドは sandbox の中で動く | 振る舞い |
