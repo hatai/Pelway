@@ -19,3 +19,27 @@
   確かめ方: 同じ節の `deny_read` の説明が `codex 0.171.0` であることを読み、`rust-v0.171.0` の `codex-rs/config/src/filesystem_constraints.rs` と `codex-rs/config/src/requirements_layers/permissions.rs` が GitHub API で実在することを確かめる
 - 失敗の筋: worktree への書き込みが通ることを、レビュー担当がファイルを書き換えてよい運用と誤解する
   確かめ方: 同じ節に、レビュー担当は PR のコードを実行せずファイルを書き換えない運用であることが残っていることを確認する
+
+## 実装者メモ（round 1・中断）
+
+対象 head: 未 push（ローカル 053068aca97dbe2807d48f65b9d6eb180c3a9599）
+
+1. 詰まった箇所: `mise run verify` は、このスレッドの sandbox では環境起因で exit 1 になった。`.agents/skills/verify-pelway/verify-run.test.sh` の 6 件は `/tmp`（または避難先の TMPDIR）の所有者・権限の確認に失敗する既知の sandbox 起因で、deny-check は複数スレッドの同時実行で `/home/hatai/.cargo/advisory-dbs/db.lock` を取れなかった。push は verify gate が正しく止めた。
+2. 曖昧だった文: 「版を codex 0.171.0 に改めたうえで」（Issue #589 の受け入れ条件）。実装 sandbox の `codex --version` は `codex-cli 0.172.0` を返すが、T3 の `codex_review` が使う実効の版をこの sandbox からは確認できなかったため、受け入れ条件どおり 0.171.0 にそろえた。
+3. 仮定と解釈: hatai の決定どおり、権限プロファイル `review` は変えず、T3 の `auto-accept-edits` のセッションでは worktree に書けることを運用上の実際の挙動として文書に残す。`rust-v0.171.0` の確認 URL: https://github.com/openai/codex/blob/rust-v0.171.0/codex-rs/config/src/filesystem_constraints.rs と https://github.com/openai/codex/blob/rust-v0.171.0/codex-rs/config/src/requirements_layers/permissions.rs
+4. 足りなかった情報・検証手段: T3 MCP ツールへ接続できず、`link_issue`・レビュー委託・PR watch を実行できなかった。`bash scripts/tests/review-isolation-docs.test.sh` と `bash scripts/tests/worklog-curation.test.sh` は pass。`scripts/pr-size.sh` は `+23 / -2`。
+5. 改善案: verify の環境起因の失敗（`/tmp` の所有者と advisory DB lock）を、複数スレッドの同時実行でも再実行しやすい形に分離する Issue を起こす。
+
+使ったスキル: implement-issue
+
+## 実装者メモ（round 1）
+
+対象 head: b55d61a86fdfec6117737c5037f812d267c53400
+
+1. 詰まった箇所: 手順 6: 最初の `mise run verify` は `/tmp` の所有者による `verify-run.test.sh` の失敗と advisory DB lock で止まり、続く実行では main より古い依存の `curve25519-dalek` が RUSTSEC-2026-0620 に当たった。`TMPDIR=/dev/shm/pelway-tmp-589` にし、main を merge してから `mise run verify` が exit 0（371.58s、script-test 73 tests ok）になった。
+2. 曖昧だった文: 「版を codex 0.171.0 に改めたうえで」（Issue #589 の受け入れ条件）。実装 sandbox の `codex --version` は `codex-cli 0.172.0` を返すが、T3 の `codex_review` が使う実効の版を sandbox の中から確かめられなかった。
+3. 仮定と解釈: hatai の決定どおり、権限プロファイル `review` は変えず、T3 の `auto-accept-edits` のセッションでは worktree に書けることを実際の挙動として残す。版の表記は受け入れ条件の 0.171.0 にそろえ、0.172.0 への更新はこの Issue では扱わない。
+4. 足りなかった情報・検証手段: `rust-v0.171.0` の確認 URL は https://github.com/openai/codex/blob/rust-v0.171.0/codex-rs/config/src/filesystem_constraints.rs と https://github.com/openai/codex/blob/rust-v0.171.0/codex-rs/config/src/requirements_layers/permissions.rs。`bash scripts/tests/review-isolation-docs.test.sh`・`bash scripts/tests/worklog-curation.test.sh`・`mise run pr-size`（+23 / -2）は pass。
+5. 改善案: `docs/dev-environment.md` の verify 実行環境の節に、agent sandbox では `TMPDIR` を `/dev/shm` 配下に向けると `verify-run.test.sh` の所有者チェックを通せることを書く。
+
+使ったスキル: implement-issue、write-pull-request、`.agents/skills/diagnosing-bugs`（Phase 2。`scripts/red-check origin/main -- cargo deny check` が exit 0 で、失敗が branch の古い依存に残るものと切り分けた）
