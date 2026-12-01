@@ -55,9 +55,12 @@ def jsonl(path: Path):
         if not line.strip():
             continue
         try:
-            yield json.loads(line)
+            obj = json.loads(line)
         except json.JSONDecodeError as exc:
             raise ValueError(f"{lineno} 行目が JSONL として読めません: {exc.msg}") from exc
+        if not isinstance(obj, dict):
+            raise ValueError(f"{lineno} 行目が JSON object ではありません")
+        yield obj
 
 
 def repo_skill_names(workspace: str | None) -> set[str]:
@@ -84,7 +87,11 @@ def scan_claude(path: Path, workspace_arg: str | None, config_home: str):
     for obj in jsonl(path):
         if workspace is None and isinstance(obj.get("cwd"), str):
             workspace = norm(obj["cwd"])
-        attachment = obj.get("attachment") or {}
+        attachment = obj.get("attachment")
+        if attachment is None:
+            attachment = {}
+        elif not isinstance(attachment, dict):
+            raise ValueError("Claude attachment が object ではありません")
         if obj.get("type") != "attachment":
             continue
         if attachment.get("type") == "instructions":
@@ -147,12 +154,21 @@ def scan_codex(path: Path, workspace_arg: str | None, config_home: str):
     texts = []
     workspace = workspace_arg
     for obj in jsonl(path):
-        payload = obj.get("payload") or {}
+        payload = obj.get("payload")
+        if payload is None:
+            payload = {}
+        elif not isinstance(payload, dict):
+            raise ValueError("Codex payload が object ではありません")
         if workspace is None and isinstance(payload.get("cwd"), str):
             workspace = norm(payload["cwd"])
         if payload.get("role") not in ("developer", "system"):
             continue
-        for item in payload.get("content") or []:
+        content = payload.get("content")
+        if content is None:
+            content = []
+        elif not isinstance(content, list):
+            raise ValueError("Codex payload content が list ではありません")
+        for item in content:
             text = item.get("text") if isinstance(item, dict) else None
             if isinstance(text, str) and "<skills_instructions>" in text:
                 texts.append(text)

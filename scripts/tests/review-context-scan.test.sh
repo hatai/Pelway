@@ -119,6 +119,22 @@ if grep -qF 'result=clean' <<<"$REPLY_OUT"; then failures+=('codex_user_injectio
 printf '{not json}\n' >"$tmp/malformed.jsonl"
 run_case malformed_jsonl 2 "$tmp/malformed.jsonl" claude
 
+printf '[]\n' >"$tmp/claude-shape-list.jsonl"
+run_case claude_shape_list 2 "$tmp/claude-shape-list.jsonl" claude
+if grep -qF 'result=clean' <<<"$REPLY_OUT"; then failures+=('claude_shape_list: clean was printed'); fi
+
+printf '%s\n' '{"type":"attachment","attachment":"x"}' >"$tmp/claude-shape-attachment.jsonl"
+run_case claude_shape_attachment 2 "$tmp/claude-shape-attachment.jsonl" claude
+if grep -qF 'result=clean' <<<"$REPLY_OUT"; then failures+=('claude_shape_attachment: clean was printed'); fi
+
+printf '%s\n' '{"type":"response_item","payload":"x"}' >"$tmp/codex-shape-payload.jsonl"
+run_case codex_shape_payload 2 "$tmp/codex-shape-payload.jsonl" codex
+if grep -qF 'result=clean' <<<"$REPLY_OUT"; then failures+=('codex_shape_payload: clean was printed'); fi
+
+printf '%s\n' '{"type":"response_item","payload":{"role":"developer","content":5}}' >"$tmp/codex-shape-content.jsonl"
+run_case codex_shape_content 2 "$tmp/codex-shape-content.jsonl" codex
+if grep -qF 'result=clean' <<<"$REPLY_OUT"; then failures+=('codex_shape_content: clean was printed'); fi
+
 if ((${#failures[@]})); then
   printf 'FAIL: %s\n' "${failures[@]}" >&2
   exit 1
