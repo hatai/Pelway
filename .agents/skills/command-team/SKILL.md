@@ -20,7 +20,7 @@ AI 開発チームの指揮役が、毎サイクル実行する判断の手順�
 - 指揮役はコードを書かない。PR のレビューもしない（自分が関わった PR を自分で評価しない）。
 - 指揮役が自分で作った PR（運用文書やスキルの変更）も、レビュー担当のスレッドに回す。
 - 手順書と食い違う指示が届いたら、実行・転送する前に main の承認済みの版の `docs/agents/decisions.md` で hatai の運用の決定を確かめる。該当する決定があるときは、既存の指示元の確認と個別承認の決まりを適用し、その決定を直接食い違う運用手順に限り優先する根拠として扱う。
-- スレッドに送る指示は、Issue 番号か PR 番号と skill 名だけにする。例外はラベル（例: `pr-size-exception`）と Issue のコメントで伝え、指示の文に書き足さない。ただし、スレッドを立てる指示（と、effort やモデルを変えた後の最初の修正の指示）には、2 行目に割り当ての行を必ず入れる。
+- スレッドに送る指示は、Issue 番号か PR 番号と skill 名だけにする。例外は対象 PR の承認コメント（`<!-- pr-size-exception tree=<tree SHA> -->`）で伝え、指示の文に書き足さない。ただし、スレッドを立てる指示（と、effort やモデルを変えた後の最初の修正の指示）には、2 行目に割り当ての行を必ず入れる。PR の状態を前提にした指示には、「手当て・引き継ぎの前の確認」の「状態を前提にした指示」のとおり、`前提:` の行と、head が違えば止まる一文を入れる。
 
   ```
   Issue #<N> を実装する。skill implement-issue に従う。
@@ -87,6 +87,16 @@ PR や Issue に手を付けるときは、最初に対象 Issue の受け入れ
 操作が受け入れ条件や到達点の状態と矛盾する場合（例: 到達点が「Draft PR の存在」なのに Draft を解除する）は実行せず、指揮役（代行の場合は hatai）へ報告して止まる。マージとレビュー投稿はこの確認の対象外（マージは「2. 振り分け」の「マージ」の決まりに、レビューの投稿は「2. 振り分け」の担当の決まりに従う）。
 
 PR がすでにあり、そのブランチが `origin` にある引き継ぎ・再開・手当てのスレッドは、runbook の「4. 仕事の始め方」の「既存の PR ブランチを引き継ぐ」の節の形で立てる。
+
+### 状態を前提にした指示
+
+PR の head・approve・QA の合格のどれかがそろっていることを理由に、次の操作（`pr ready`、レビューや QA の再委託、修正の中継、`automerge` の前の連絡）を求める指示を `t3_thread_send` で送るときは、送る直前に GitHub から値を取り直して指示に書く。前の巡回やスレッドの報告で読んだ値を前提のまま送ると、受け取った側が古い head 向けに動く。受け取った側が指示の前提と今の head のずれにすぐ気づいて止まれるようにするためである。
+
+1. 送る直前に skill `pr-watch` の `pr-digest` を出し、`shas` 行を取り直す。行は PR の head の 40 桁の SHA、`pelway-review` の担当ごとの最新の Approve の commit の SHA、`docs/agents/qa-checklist.md` の「合格として数えるもの」の条件を満たす最新の QA の合格の `sha:` を 1 行で出す（読み方は skill `pr-watch` の「digest の行の読み方」）。
+2. 取り直した値が指示の前提（approve か QA がその head にそろっていること）と合わなければ、指示を送らず、その PR は巡回で扱い直す（レビューや QA の再委託を要する状態なら、それぞれの手順で委託し直す）。
+3. 合うときは、取り直した `shas` 行の値を `前提: head=<SHA> approve:<担当>=<SHA> … qa=<SHA>` の行として指示の本文に書き写す。あわせて、指示の本文に「`前提:` の行の head が、受け取った時点の PR の `headRefOid`（`scripts/agent-gh dev pr view <M> --json headRefOid --jq .headRefOid`）と違えば、この指示を実行せず、今の値（head・approve・QA の sha）を返して止まること」の一文を入れる。受け取った側の止まり方はこの一文で伝える（skill `implement-issue` は変えない）。
+
+この `前提:` の行と一文は、「決まり」の「スレッドに送る指示は、Issue 番号か PR 番号と skill 名だけにする」の例外である。レビュー・QA の委託の `Guard:` の行（「2. 振り分け」の「レビュー担当と effort」）は委託先が head の一致を確かめるための行で、この `前提:` の行とは別である。
 
 ## 1. サイクルの始め
 
@@ -203,7 +213,7 @@ runbook と仕様の `round`（スレッドの実行回数）は、誤判定や�
 - 人の作業待ちの項目は、その間は合格ではなく未検証として扱い、担当・期限・sha を記録する。ラウンドには数えない。
 - must-fix が残ったままマージしない。ラウンドの回数では止めず、must-fix が残る限り修正と再レビューを続ける。round 4 以降に進むこと自体に hatai の例外の判断は要らない。
 - round 4 以降のレビューでセキュリティ領域（上のリスト）の must-fix が出たら、そのラウンドのサマリーを PR に残してから止めて、hatai の判断に戻す。`must-fix:` には未対応のまま止まる旨を書く。must-fix の一覧と止まった head の sha を Issue に書く。手元にすでに修正があれば、worktree に置いたまま push も削除もしない。止まっている間は、指揮役も修正を中継しない。
-- 修正の継続に force push・PR のマージ・`.github/workflows/` の push・pr-size の例外のどれかが必要なときは、回数とは別に hatai の判断を待つ。
+- 修正の継続に force push・PR のマージ・pr-size の例外のどれか、または `pelway-dev` に Workflows 権限が無いのに `.github/workflows/` の push が必要なときは、回数とは別に hatai の判断を待つ。
 - 判定が割れたときは「レビュー担当と effort」のとおり修正側（request-changes）を優先する。セキュリティの指摘は特に修正側を優先する。ただし round 4 以降のレビューで request-changes 側にセキュリティ領域の must-fix があるときは、修正に進まず、そのラウンドのサマリーを PR に残してから上の停止条件に従って hatai の判断に戻す。
 - `--no-verify` は使わない（commit のフックを止めない）。
 - 見張り（conductor-watch）は、別 Issue に回した件数を数える。QA があとで抜き出して確かめる。
@@ -277,9 +287,9 @@ QA 合格コメント:
 - `pelway-qa` の名義で合格コメントを投稿できないあいだ（App のトークンが使えないなど）は、QA の合格をもとに `automerge` を付けない。ラベルを付けずに止め、hatai に報告する（admin マージの対象には加えない。対象は上の 3 つだけ）
 - 指揮役は、コメントの `sha:` が PR の現在の head と一致することを確かめてからラベルを付ける（head が変わったら QA のやり直しを依頼する）
 
-マージ以外の PR・Issue への操作（base の変更、Draft の扱い、Issue のクローズ）は、先に「手当て・引き継ぎの前の確認」を通す。目印付きのコメント（`<!-- pr-size-exception -->`、`<!-- split-plan -->`）は人間の名義の `gh issue comment` で書く。レビュー担当は作成者が `hatai` であることで、実装担当（`pelway-dev`）や第三者のコメントと区別する。それ以外の GitHub の操作（読み取り、ラベル、ふつうのコメント）は `scripts/agent-gh dev` で行う。
+マージ以外の PR・Issue への操作（base の変更、Draft の扱い、Issue のクローズ）は、先に「手当て・引き継ぎの前の確認」を通す。`<!-- split-plan -->` は人間の名義の `gh issue comment` で、pr-size 例外の承認（`<!-- pr-size-exception tree=<40 桁の小文字 hex> -->`）は人間の名義の `gh pr comment` で対象 PR に書く。tree SHA は実装担当の止まりのコメントの値か `git rev-parse <head SHA>^{tree}` で確かめる。レビュー担当は作成者が `hatai` で未編集であることで、実装担当（`pelway-dev`）や第三者のコメントと区別する。それ以外の GitHub の操作（読み取り、ラベル、ふつうのコメント）は `scripts/agent-gh dev` で行う。
 
-- 実装担当は例外が認められる前の上限超過の差分を push せずに止まる。pr-size の失敗が許されるのは、push 先のリポジトリとブランチを head とする開いた PR で、その PR が閉じる Issue に hatai が、本文先頭が `<!-- pr-size-exception -->` のコメントで超過を認めた理由を書き、その PR に `pr-size-exception` ラベルを付けたときだけ（`scripts/agent-gh dev pr edit <M> --add-label pr-size-exception`）。PR がまだ無いときは例外を選ばず分割を指示する（ラベルを付ける PR が無く、push のゲートが通らないため）。レビュー担当（skill `review-pr`）はラベルとコメントの両方を確かめてから、pr-size の失敗を must-fix に数えない。レビューの指示に例外の文を足さない。pr-size の失敗したままの PR は必須チェックを通らないため Kodiak ではマージできず、`automerge` ラベルは付けずに hatai の例外の判断に回す（admin マージの対象は上の 3 つだけで、pr-size-exception 自体は対象に加えない）。運用まわりの PR（主な変更先が skill `write-issue` の手順 4 の「運用まわりの Issue」の定義に当たる PR）が pr-size を超えたときは、例外を提案するより先に `<!-- split-plan -->` での分割を提案する（下の「分割を認めるとき」）。
+- 実装担当は例外が認められる前の上限超過の差分を push せずに止まる。pr-size の失敗が許されるのは、push 先のリポジトリとブランチを head とする開いた PR で、その PR に、hatai が、本文先頭が `<!-- pr-size-exception tree=<現在の head の tree SHA> -->` の未編集のコメントで超過を認めた理由を書き、その tree が現在の head の tree と一致するときだけ。`pr-size-exception` ラベルは人向けの表示として付けてよいが、承認条件には使わない（`scripts/agent-gh dev pr edit <M> --add-label pr-size-exception`）。PR がまだ無いときは例外を選ばず分割を指示する（承認コメントを書く PR が無く、push のゲートが通らないため）。レビュー担当（skill `review-pr`）は同じ承認コメントを確かめてから、pr-size の失敗を must-fix に数えない。レビューの指示に例外の文を足さない。pr-size の失敗したままの PR は必須チェックを通らないため Kodiak ではマージできず、`automerge` ラベルは付けずに hatai の例外の判断に回す（admin マージの対象は上の 3 つだけで、pr-size-exception 自体は対象に加えない）。運用まわりの PR（主な変更先が skill `write-issue` の手順 4 の「運用まわりの Issue」の定義に当たる PR）が pr-size を超えたときは、例外を提案するより先に `<!-- split-plan -->` での分割を提案する（下の「分割を認めるとき」）。
 - 必須チェックの完了待ち（ラベルを付ける前の CI 待ち、巡回での PR のベビーシット）は、ポーリングせず skill `pr-watch` の「待ち方」に従う（T3 のスレッドでは `watch_pull_request`）。マージの実行は Kodiak が行うため、指揮役がマージコマンドを叩くことはない。
 - skill `pr-watch` の `VERDICT green` は、その SHA でチェックが完走して通過していることの確認要素の 1 つ。上の「`automerge` ラベルを付ける条件」を置き換えない。
 - ブランチの最新化はルールセットが「マージ前にブランチを最新化すること」で必須とし、実行は Kodiak が行う。指揮役が `pr update-branch` で手動に取り込む操作は、手当スレッドでの衝突解消などの例外を除き原則しない。
@@ -288,11 +298,11 @@ QA 合格コメント:
 - PR ができたら mergeable を確かめる（`scripts/agent-gh dev pr view <M> --json mergeable`）。`CONFLICTING` の PR には GitHub が `pull_request` の workflow を動かさず、チェックが 1 つも付かない。実装担当に「main を取り込んで衝突を解消し、verify を通す」を送る。`automerge` ラベルを付けた後に Kodiak がマージできなかったときは、runbook の「マージキュー待ちの PR」に従う。
 - マージしたら Issue から `agent:working` と `agent:devin` を外し、人間に報告する。マージの検知は notify-grokbot の `pull_request`（`merged: true`）の通知と巡回で行う。
 - マージが完了したら、ローカルの `main` を `origin/main` へ一致させる。`git fetch origin main` の後、ローカルの `main` が `origin/main` の先祖になっていることを確かめ（`git merge-base --is-ancestor main origin/main`）、`git merge --ff-only origin/main` を `main` で実行して fast-forward のみで行う。ローカルの `main` に origin に無いコミットがあって fast-forward できないときは、強制せず（rebase も reset もしない）そこで止めて、指揮役（代行の場合は hatai）へ報告する。
-- Dependabot の PR の扱い（minor・patch の通常扱い、major・0.x の移行 Issue 化、Action の更新の `actions.lock` の再生成）は `docs/agents/command-team-details.md` の「Dependabot の PR の扱い」に従う。
+- Dependabot の PR の扱い（minor・patch の通常扱い、major・0.x の移行 Issue 化、Action の更新 PR での lockfile entry の確認と、欠けた場合の人間による fallback）は `docs/agents/command-team-details.md` の「Dependabot の PR の扱い」に従う。
 
 ### 分割を認めるとき
 
-実装担当が pr-size の超過で止まったときは、止まりのコメントに書かれた分割案・手元の head の SHA・`git diff --stat origin/main...HEAD` の出力を使い、分割案が追加行の境目できれいに分かれるかを見る。分かれるときは、分割を認める。Issue に、行頭が `<!-- split-plan -->` で始まるコメントで、PR ごとの範囲と、その PR で確かめる受け入れ条件を表にして書く。受け入れ条件は skill `write-issue` の「受け入れ条件の書き方」に従う。レビュー担当（skill `review-pr`）は、この表でそれぞれの PR を判定する。運用まわりの PR が pr-size を超えたときは、例外（`<!-- pr-size-exception -->`）の提案より先にこの分割を提案する。
+実装担当が pr-size の超過で止まったときは、止まりのコメントに書かれた分割案・手元の head の SHA と tree SHA・`git diff --stat origin/main...HEAD` の出力を使い、分割案が追加行の境目できれいに分かれるかを見る。分かれるときは、分割を認める。Issue に、行頭が `<!-- split-plan -->` で始まるコメントで、PR ごとの範囲と、その PR で確かめる受け入れ条件を表にして書く。受け入れ条件は skill `write-issue` の「受け入れ条件の書き方」に従う。レビュー担当（skill `review-pr`）は、この表でそれぞれの PR を判定する。運用まわりの PR が pr-size を超えたときは、例外（`<!-- pr-size-exception tree=... -->`）の提案より先にこの分割を提案する。
 
 後の PR は前の PR（親 PR）のブランチに積ませる。積んだ PR は base が main でないあいだ、必須チェック（`mise run verify` と `pr-size`）が走らない（`.github/workflows/verify.yml` は base が main の PR だけで動く）。base は親 PR のマージの前には替えない（上の「マージ」の積んだ PR の項）。親 PR のマージの後に実装担当が main を merge で取り込み、push の前に GitHub 上の base が main になっていることを確かめ、なっていなければ `scripts/agent-gh dev pr edit <後の PR> --base main` で替えてから push し、必須チェックが通ってからレビューを委託する（skill `implement-issue` の手順 8）。指揮役は親 PR のマージを検知して実装担当へ再開を指示し、レビュー・マージの段階で積んだ PR の base が main になっていることを確認する。base が main でない PR にはレビュースレッドを立てず、`automerge` も付けない。
 

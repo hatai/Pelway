@@ -19,41 +19,30 @@ export TMPDIR="$PELWAY_AGENT_HOOKS_DIR"
 # 本体を送るため、置き換えを読むと、小さいコミットに見せ替えた上限超えのコミットを測らずに通してしまう
 export GIT_NO_REPLACE_OBJECTS=1
 url="${2:-}"
-pr_size="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/pr-size.sh"
+script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+pr_size="$script_dir/pr-size.sh"
+exception_check="$script_dir/pr-size-exception-check"
 
-# pr_size_exception_ok <push 先のブランチ名> <owner>/<repo>: pr-size 上限超えの例外を確かめる。
-# push 先リポジトリの開いた PR のうち、head のリポジトリとブランチが push 先と一致し、
-# pr-size-exception ラベルを持つものが閉じる Issue（closingIssuesReferences）に、作成者が hatai で
-# 本文の行頭が <!-- pr-size-exception --> のコメントがあれば 0（review-pr の手順 2 と同じ条件）。
+# pr_size_exception_ok <push 先のブランチ名> <owner>/<repo> <送る sha>: pr-size 上限超えの例外を確かめる。
+# push 先リポジトリの開いた PR のうち、head のリポジトリとブランチが push 先と一致するものを取り、
+# その PR の hatai の未編集の `<!-- pr-size-exception tree=<40 桁> -->` コメントの tree が、
+# 送る sha の tree と一致するときだけ 0（review-pr の手順 2 と同じ条件）。
 # head リポジトリは、同名ブランチを持つフォークの PR の承認を使わないため必ず照合する。
-# Issue は GitHub が返すリポジトリ付きの参照（url、無ければ repository + number）で取得し、
-# 別リポジトリの同番号 Issue の承認を使わない。例外が無ければ 1、GitHub への問い合わせに失敗したら 2。
+# 例外が無ければ 1、GitHub への問い合わせや tree の取得に失敗したら 2。
 pr_size_exception_ok() {
-  local dst="$1" repo="$2" prs refs ref issue_json found
+  local dst="$1" repo="$2" sha="$3" prs pr_num tree
+  tree="$(git rev-parse -q --verify "$sha^{tree}" 2>/dev/null)" || return 2
+  [[ "$tree" =~ ^[0-9a-f]{40}$ ]] || return 2
   prs="$(gh pr list --repo "$repo" --head "$dst" --state open \
-    --json number,labels,headRefName,headRepository,headRepositoryOwner,closingIssuesReferences </dev/null)" || return 2
-  refs="$(jq -r --arg repo "${repo,,}" --arg dst "$dst" '
+    --json number,headRefName,headRepository,headRepositoryOwner </dev/null)" || return 2
+  pr_num="$(jq -r --arg repo "${repo,,}" --arg dst "$dst" '
     [.[] | select(.headRefName == $dst)
         | select((.headRepository.nameWithOwner //
             "\(.headRepositoryOwner.login // "")/\(.headRepository.name // "")")
           | ascii_downcase == $repo)
-        | select([.labels[].name] | any(. == "pr-size-exception"))
-        | .closingIssuesReferences[]
-        | if .url then .url
-          elif .repository.nameWithOwner then "\(.repository.nameWithOwner)#\(.number)"
-          else empty end] | unique | .[]' <<<"$prs")" || return 2
-  [[ -n "$refs" ]] || return 1
-  while IFS= read -r ref; do
-    if [[ "$ref" == *'#'* ]]; then
-      issue_json="$(gh issue view "${ref#*#}" --repo "${ref%#*}" --json comments </dev/null)" || return 2
-    else
-      issue_json="$(gh issue view "$ref" --json comments </dev/null)" || return 2
-    fi
-    found="$(jq '[.comments[] | select(.author.login == "hatai"
-        and (.body | startswith("<!-- pr-size-exception -->")))] | length' <<<"$issue_json")" || return 2
-    ((found > 0)) && return 0
-  done <<<"$refs"
-  return 1
+        | .number][0] // empty' <<<"$prs")" || return 2
+  [[ -n "$pr_num" ]] || return 1
+  bash "$exception_check" "$repo" "$pr_num" "$tree" </dev/null
 }
 
 repo=""
@@ -92,7 +81,7 @@ for line in ${lines[@]+"${lines[@]}"}; do
   erc=1 # 接続先が GitHub のリポジトリでなければ、例外を確かめられない
   if [[ -n "$repo" ]]; then
     erc=0
-    pr_size_exception_ok "${rref#refs/heads/}" "$repo" || erc=$?
+    pr_size_exception_ok "${rref#refs/heads/}" "$repo" "$lsha" || erc=$?
     ((erc == 0)) && continue
   fi
   echo "agent-gh: push を止めました: $rref への push の差分が上限を超えています（$counts、base: $base、上限は追加 800 行・削除 2000 行）" >&2
@@ -101,6 +90,6 @@ for line in ${lines[@]+"${lines[@]}"}; do
   elif ((erc == 2)); then
     echo "agent-gh: 例外を確かめる GitHub への問い合わせに失敗しました（$repo）" >&2
   fi
-  echo "agent-gh: 例外で通すには、push 先ブランチの開いた PR に pr-size-exception ラベルがあり、その PR が閉じる Issue に hatai の、行頭が <!-- pr-size-exception --> のコメントが必要です（例外を認めるのは指揮役だけです）" >&2
+  echo "agent-gh: 例外で通すには、push 先ブランチの開いた PR に hatai の未編集の、本文先頭が <!-- pr-size-exception tree=<送る head の tree SHA> --> のコメントが必要です（例外を認めるのは指揮役だけです）" >&2
   exit 1
 done
