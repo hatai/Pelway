@@ -258,6 +258,8 @@ pub enum Code {
     EmptyOptionBody,
     /// メッセージ投稿 (#327): 同じ client_msg_id の再投稿だが内容が違う（04 §2 の 409）。
     Conflict,
+    /// CORS (#817): Origin が許可リストに無い（403）。
+    OriginNotAllowed,
     /// 応答は拒否だが対応する結果コードが不明（通常は出ない）。
     Unknown,
 }
