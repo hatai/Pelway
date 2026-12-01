@@ -216,7 +216,7 @@ check fail_closed_r7_implement .agents/skills/implement-issue/SKILL.md \
   '投稿の無い記録は飛ばす'
 check fail_closed_r7_command_team .agents/skills/command-team/SKILL.md \
   '(b) は、末尾行に ` run=<ID>` の無い投稿' \
-  '必要な実行のうち報告の無いもの'
+  '現在の head の結果がそろっていない（同じ手順 8 の「必要な実行」）か、報告の無い実行の投稿'
 check fail_closed_r7_runbook docs/agents/grokbot-runbook.md \
   '最初の `approve` で次に進まず残りの報告を待つ' \
   'run 7140000001: approve' \
@@ -263,6 +263,19 @@ check valid_approve_ref_runbook docs/agents/grokbot-runbook.md \
   '投稿済みのレビューの数え方は skill `command-team` の「hatai のレビューの扱い」の「有効な Approve」が正本'
 check valid_approve_ref_spec docs/superpowers/specs/agent-team.md \
   '投稿済みのレビューの数え方は skill `command-team` の「hatai のレビューの扱い」の「有効な Approve」が正本'
+
+# 「必要な実行」の正本は skill implement-issue 手順 8「レビューを委託する」。ほかの節は必要な担当・必要な実行・
+# 結果がそろう条件を言い直さず、正本の節を示す参照にする（Issue #924）。いずれも文言の存在確認で、
+# 意味はレビューで引用を読んで判定する。
+check required_execution_ref_command_team .agents/skills/command-team/SKILL.md \
+  '必要な担当・必要な実行・結果がそろう条件の正本は skill `implement-issue` の手順 8「レビューを委託する」の「必要な実行」'
+check required_execution_ref_implement .agents/skills/implement-issue/SKILL.md \
+  '現在の head の結果がまだそろっていなければ（手順 8「レビューを委託する」の「必要な実行」）' \
+  '現在の head の必要な実行のすべて。定義は手順 8「レビューを委託する」の「必要な実行」'
+check required_execution_ref_runbook docs/agents/grokbot-runbook.md \
+  'その head の結果がそろう（skill `implement-issue` の手順 8「レビューを委託する」の「必要な実行」' \
+  '結果がそろう条件は skill `implement-issue` の手順 8「レビューを委託する」の「必要な実行」' \
+  '必要な実行の定義は同じ手順 8「レビューを委託する」の「必要な実行」'
 
 if ((${#failures[@]})); then
   printf 'FAIL: %s\n' "${failures[@]}" >&2
