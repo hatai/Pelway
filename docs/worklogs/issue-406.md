@@ -1,0 +1,35 @@
+# Issue #406 の作業ログ
+
+## 失敗の筋（実装前）
+
+- 失敗の筋: gh の stderr に GitHub トークンやトークン系環境変数の値が混ざると、観測性の追加が `.error` や `watch.log` に秘密を写す
+  確かめ方: `scripts/tests/conductor-watch-board-queue.test.sh` の gh-read 試験と item-edit 失敗試験で、トークンらしい文字列が結果 JSON・巡回出力に出ないことを確認する
+- 失敗の筋: stderr の 2 行目以降や制御文字まで残すと、必要な診断より多い情報がログに残り、1 行のイベント出力が崩れる
+  確かめ方: 同じ試験で、stderr の 2 行目が結果 JSON・巡回出力に出ないことを確認する
+- 失敗の筋: `view`・`field-list`・`item-list`・`item-edit` の失敗を同じ理由に潰すと、認証の読み取り失敗と書き込み失敗を区別できない
+  確かめ方: 同じ試験で `gh-read-view`・`gh-read-field-list` の理由が分かれることを確認し、item-edit の失敗は従来どおり `item-edit` と記録されることを確認する
+- 失敗の筋: エラー記録の追加で正常系の item 解決や `item-edit` の引数を変えると、ボード Status の更新自体が壊れる
+  確かめ方: 既存の `scripts/tests/conductor-watch-board-queue.test.sh` の正常系（Issue 番号指定・item id 指定）が通ることを確認する
+
+## 失敗の筋（最終）
+
+- 失敗の筋: gh の stderr に GitHub トークンやトークン系環境変数の値が混ざると、観測性の追加が `.error` や `watch.log` に秘密を写す
+  確かめ方: `scripts/tests/conductor-watch-board-queue.test.sh` で、ghp_ / ghs_ / github_pat_ / GH_TOKEN の値が結果 JSON・巡回出力に出ないことを確認する
+- 失敗の筋: stderr の 2 行目以降まで残すと、必要な診断より多い情報がログに残り、1 行のイベント出力が崩れる
+  確かめ方: 同じ試験で、stderr の 2 行目が結果 JSON・巡回出力に出ないことを確認する
+- 失敗の筋: `view`・`field-list`・`item-list`・`item-edit` の失敗を同じ理由に潰すと、認証の読み取り失敗と書き込み失敗を区別できない
+  確かめ方: 同じ試験で `gh-read-view`・`gh-read-field-list`・`item-list`・`item-edit` の理由が分かれることを確認する
+- 失敗の筋: エラー記録の追加で正常系の item 解決や `item-edit` の引数を変えると、ボード Status の更新自体が壊れる
+  確かめ方: 同じ試験の正常系（Issue 番号指定・item id 指定）と `mise run verify` で確認する
+
+## 実装者メモ（round 1）
+
+対象 head: c2e0726ca3016bb307328fd51c0d0021de5eaec2
+
+1. 詰まった箇所: 手順 6: 最初の `mise run verify` はディスク不足、次は新規 RustSec 警告 `RUSTSEC-2026-0620`（`curve25519-dalek v5.0.0`）、lock 更新後は `.agents/skills/verify-pelway/verify-run.test.sh` と `scripts/tests/conductor-rebuild.test.sh` で落ちた。最後の 2 件は、この環境では `/tmp` の所有者が `nobody` になるためで、`bwrap` で `/tmp` を自分所有の一時 tmpfs に見せた名前空間では単体で通った。
+2. 曖昧だった文: 「conductor-watch の gh 失敗時に、stderr の 1 行目（秘密を伏せた形）が `.error` と `watch.log` の両方に残る」（Issue #406「受け入れ条件（2026-11-29 追記、hatai の承認のもと Muse が判断）」）
+3. 仮定と解釈: 「秘密を伏せた形」は、`GH_TOKEN`・`GITHUB_TOKEN`・`GH_ENTERPRISE_TOKEN`・`GITHUB_ENTERPRISE_TOKEN` の値そのものと、GitHub トークンの形（`gh?_*`・`github_pat_*`）を伏せる意味と解釈した。残す 1 行目は空でない最初の行とし、制御文字は `?`、長さは 240 文字に切り詰めた。`watch.log` は `conductor-watch-ensure.sh` が標準出力・標準エラーを追記するログなので、巡回の `QUEUE ... detail=...` 行に載せれば残ると解釈した。`cargo deny` を通す `curve25519-dalek v5.0.0` → `v5.1.0` の lock 更新は機能差分ではないが、CI も同じ警告で落ちるため補助差分として残す。選ばなかった解釈: lock を戻して CI を赤いまま残す。
+4. 足りなかった情報・検証手段: 2026-11-17 当時の `gh` stderr・systemd 実行環境の値は残っていないため直接原因は確定できない（受け入れ条件どおり対象外）。ホストの `/tmp` の所有者を直す手段はエージェント側に無く、検証だけを通常の所有者に見せる `bwrap` の名前空間で切り分けた。
+5. 改善案: `.agents/skills/implement-issue/SKILL.md` の「6. 検査してコミットし、行数を確かめてから push する」に、「`verify-run.test.sh` の `make_run_dir` 系と `conductor-rebuild.test.sh` の権限系だけが揃って落ちるときは `/tmp` の所有者を確かめる」を足す。
+
+使ったスキル: implement-issue、write-pull-request、pr-watch
