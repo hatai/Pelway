@@ -580,6 +580,112 @@ expect_lacks logs_mise_prefixed "Finished in"
 expect_lacks logs_mise_prefixed "2026-01-02T00"
 expect_lacks logs_mise_prefixed "${E}["
 
+# ---- 32〜35. shas 行: head・担当ごとの approve・QA の sha を 1 行で出す -------------
+# 指示の前提に書き写す値（skill command-team の「手当て・引き継ぎの前の確認」）。
+
+SH_HEAD=1111111111111111111111111111111111111111
+SH_OLD=2222222222222222222222222222222222222222
+SH_EDITED=3333333333333333333333333333333333333333
+
+shas_fixture() { # shas_fixture <name>: チェックを緑にし、head を 40 桁にした fixture
+  local fix; fix="$(new_fixture "$1")"
+  { check_run "mise run verify" completed success 10; } | jq -s '{check_runs: .}' >"$fix/check-runs.json"
+  echo '{"statuses":[]}' >"$fix/status.json"
+  jq --arg h "$SH_HEAD" '.headRefOid = $h' "$fix/pr-view.json" >"$fix/pr-view.new"
+  mv "$fix/pr-view.new" "$fix/pr-view.json"
+  echo "$fix"
+}
+review_json() { # review_json <id> <login> <state> <commit> <submitted_at> <body> -> 1 レビューの JSON
+  jq -cn --argjson id "$1" --arg login "$2" --arg state "$3" --arg commit "$4" \
+         --arg at "$5" --arg body "$6" '
+    {id: $id, user: {login: $login, type: (if ($login | endswith("[bot]")) then "Bot" else "User" end)},
+     state: $state, commit_id: $commit, submitted_at: $at, body: $body}'
+}
+qa_comment() { # qa_comment <id> <login> <type> <created_at> <updated_at> <sha> -> QA の合格コメントの JSON
+  jq -cn --argjson id "$1" --arg login "$2" --arg type "$3" --arg c "$4" --arg u "$5" --arg sha "$6" '
+    {id: $id, user: {login: $login, type: $type}, created_at: $c, updated_at: $u,
+     html_url: ("https://github.com/hatai/Pelway/pull/217#issuecomment-\($id)"),
+     body: ("QA: pass\nsha: " + $sha + "\nrun: https://github.com/hatai/Pelway/actions/runs/1\n\n- 必須チェック: pass")}'
+}
+
+# ---- 32. shas_line: head・担当ごとの最新の Approve・QA の合格の sha を 1 行で出す ------
+
+fix="$(shas_fixture shas_line)"
+{ review_json 801 "pelway-review[bot]" CHANGES_REQUESTED "$SH_OLD" "2026-01-02T00:00:00Z" "must-fix がある
+Reviewer: agent=codex model=gpt-6.1-terra effort=medium run=1"
+  review_json 802 "pelway-review[bot]" APPROVED "$SH_OLD" "2026-01-02T00:10:00Z" "Approve
+Reviewer: agent=claude model=claude-opus-5-5 effort=high"
+  review_json 803 "pelway-review[bot]" APPROVED "$SH_HEAD" "2026-01-02T01:00:00Z" "Approve
+Reviewer: agent=codex model=gpt-6.1-terra effort=medium run=2"
+} | jq -s . >"$fix/reviews.json"
+qa_comment 804 "pelway-qa[bot]" Bot "2026-01-02T02:00:00Z" "2026-01-02T02:00:00Z" "$SH_HEAD" |
+  jq -s . >"$fix/conversation.json"
+run_digest "$fix"
+expect_has shas_line "shas head=$SH_HEAD approve:codex=$SH_HEAD approve:claude=$SH_OLD approve:devin=none qa=$SH_HEAD"
+
+# ---- 33. shas_qa_edited: 編集された QA の合格は数えず、未編集の最新の合格を出す ---------
+
+fix="$(shas_fixture shas_qa_edited)"
+{ qa_comment 811 "pelway-qa[bot]" Bot "2026-01-02T00:00:00Z" "2026-01-02T00:00:00Z" "$SH_OLD"
+  qa_comment 812 "pelway-qa[bot]" Bot "2026-01-02T01:00:00Z" "2026-01-02T02:00:00Z" "$SH_EDITED"
+} | jq -s . >"$fix/conversation.json"
+run_digest "$fix"
+expect_has shas_qa_edited "shas head=$SH_HEAD approve:codex=none approve:claude=none approve:devin=none qa=$SH_OLD"
+expect_lacks shas_qa_edited "qa=$SH_EDITED"
+
+# 編集されたものしか無ければ none（古い合格を sha の書き換えで現在の合格に見せない）
+fix="$(shas_fixture shas_qa_edited_only)"
+qa_comment 813 "pelway-qa[bot]" Bot "2026-01-02T00:00:00Z" "2026-01-02T02:00:00Z" "$SH_HEAD" |
+  jq -s . >"$fix/conversation.json"
+run_digest "$fix"
+expect_has shas_qa_edited_only "qa=none"
+expect_lacks shas_qa_edited_only "qa=$SH_HEAD"
+
+# ---- 34. shas_qa_other_author: pelway-qa[bot] の Bot 以外が書いた QA: pass は数えない --
+
+fix="$(shas_fixture shas_qa_other_author)"
+{ qa_comment 821 hatai User "2026-01-02T00:00:00Z" "2026-01-02T00:00:00Z" "$SH_HEAD"
+  qa_comment 822 "pelway-dev[bot]" Bot "2026-01-02T00:01:00Z" "2026-01-02T00:01:00Z" "$SH_HEAD"
+  qa_comment 823 pelway-qa User "2026-01-02T00:02:00Z" "2026-01-02T00:02:00Z" "$SH_HEAD"
+  qa_comment 824 "pelway-qa[bot]" User "2026-01-02T00:03:00Z" "2026-01-02T00:03:00Z" "$SH_HEAD"
+} | jq -s . >"$fix/conversation.json"
+run_digest "$fix"
+expect_has shas_qa_other_author "shas head=$SH_HEAD approve:codex=none approve:claude=none approve:devin=none qa=none"
+
+# ---- 35. shas_approve_dismissed: DISMISSED の Approve は数えない。担当は末尾行で区別する
+
+fix="$(shas_fixture shas_approve_dismissed)"
+{ review_json 831 "pelway-review[bot]" DISMISSED "$SH_OLD" "2026-01-02T00:00:00Z" "Approve
+Reviewer: agent=codex model=gpt-6.1-terra effort=medium run=1"
+  review_json 832 "pelway-review[bot]" APPROVED "$SH_HEAD" "2026-01-02T01:00:00Z" "Approve
+Reviewer: agent=devin model=swe-2-high effort=unknown"
+  review_json 833 "pelway-review[bot]" APPROVED "$SH_HEAD" "2026-01-02T01:10:00Z" "Approve
+Reviewer: agent=glm model=glm-5.4 effort=unknown"
+  review_json 834 "pelway-review[bot]" APPROVED "$SH_HEAD" "2026-01-02T01:20:00Z" "LGTM"
+  review_json 835 hatai APPROVED "$SH_HEAD" "2026-01-02T01:30:00Z" "Approve"
+} | jq -s . >"$fix/reviews.json"
+run_digest "$fix"
+expect_rc shas_approve_dismissed 0
+expect_has shas_approve_dismissed "shas head=$SH_HEAD approve:codex=none approve:claude=none approve:devin=$SH_HEAD approve:glm=$SH_HEAD approve:unknown=$SH_HEAD qa=none"
+expect_lacks shas_approve_dismissed "approve:hatai"
+
+# ---- 36. shas_large_comments: コメントの多い PR でも shas 行を出す ----------------------
+# レビューとコメントの JSON を jq の引数に渡すと、コメントが 128 KiB を超える PR で
+# 「Argument list too long」になり行が出ない（PR #834 で発生）。
+
+fix="$(shas_fixture shas_large_comments)"
+{ for i in $(seq 1 200); do
+    jq -cn --argjson id "$((9000 + i))" --arg at "2026-01-02T00:00:00Z" '
+      {id: $id, user: {login: "someone", type: "User"}, created_at: $at, updated_at: $at,
+       html_url: ("https://github.com/hatai/Pelway/pull/217#issuecomment-\($id)"),
+       body: ("a" * 1000)}'
+  done
+  qa_comment 9400 "pelway-qa[bot]" Bot "2026-01-03T00:00:00Z" "2026-01-03T00:00:00Z" "$SH_HEAD"
+} | jq -s . >"$fix/conversation.json"
+run_digest "$fix"
+expect_has shas_large_comments "shas head=$SH_HEAD approve:codex=none approve:claude=none approve:devin=none qa=$SH_HEAD"
+expect_lacks shas_large_comments "Argument list too long"
+
 # ---- 結果 -------------------------------------------------------------------
 
 if [ "${#failures[@]}" -gt 0 ]; then
