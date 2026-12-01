@@ -1,55 +1,130 @@
 #!/usr/bin/env python3
-"""Scan Claude/Codex session JSONL for instruction paths outside the dedicated home.
+"""Scan Claude/Codex session JSONL for instruction paths outside the review boundary.
 
-Usage: review-context-scan --kind claude|codex [--home HOME] SESSION.jsonl
+Usage: review-context-scan --kind claude|codex [--home HOME] [--config-home DIR] [--workspace DIR] SESSION.jsonl
 
-Exit 1 when an external user-level instruction path is present, 0 when the
-session is clean, 2 for usage or malformed input. The check is deliberately
-narrow: repository instructions and reviewer-home/system skills are allowed,
-while user-level ~/.claude and ~/.agents/skills paths are findings.
+Exit 1 when an instruction path outside the session worktree or reviewer config
+home is present, 0 when the session is clean, and 2 for usage, malformed input,
+or input from which the measurement cannot be made. The check is allowlist-based:
+only instruction paths and skill roots under the recorded session worktree or
+reviewer config home are clean. Bare skills must belong to the repository or match
+a known bundled Claude skill digest.
 """
 import argparse
 import json
+import posixpath
 import re
 import sys
 from pathlib import Path
 
+BUNDLED_CLAUDE_SKILL_DIGESTS = {
+    "artifact-capabilities": {"45b8a38b72b1d2e3"},
+    "artifact-design": {"6184489843ae568d"},
+    "artifact-diagramming": {"630d2958b5800934"},
+    "claude-api": {"8e7b82fc9f7b5ab0"},
+    "claude-approvals": {"9ce4b13bd58aa4f0"},
+    "dataviz": {"140faf7359fd9e4c"},
+    "fewer-permission-prompts": {"6b9c0ebd3ca594f8"},
+    "init": {"ff38bf755f0da166"},
+    "keybindings-help": {"8bcbb8b001b829d1"},
+    "loop": {"0d4f2716799e058f"},
+    "plugin-authoring": {"b8762aae9d28fe4a"},
+    "run": {"c3733391c3cbaef1"},
+    "schedule": {"7d057db98fd91dba", "d7d5087ad7fb9cb5"},
+    "simplify": {"e6e9b542dec5def2"},
+    "update-config": {"909bf5fe1d1fb81f"},
+    "workflow-authoring": {"49e061d3cd347fd2"},
+}
 
-def is_external(path: str, home: str) -> bool:
-    claude = f"{home}/.claude"
-    agents = f"{home}/.agents/skills"
-    return (
-        path == claude
-        or path.startswith(claude + "/")
-        or path == agents
-        or path.startswith(agents + "/")
-    )
+def norm(path: str) -> str:
+    return posixpath.normpath("/" + path.lstrip("/")) if path.startswith("/") else posixpath.normpath(path)
 
 
-def scan_claude(path: Path, home: str):
-    found = set()
-    saw = False
-    for line in path.read_text(errors="replace").splitlines():
-        try:
-            obj = json.loads(line)
-        except json.JSONDecodeError:
+def under(path: str, root: str) -> bool:
+    root = root.rstrip("/")
+    return path == root or path.startswith(root + "/")
+
+
+def allowed_path(path: str, workspace: str, config_home: str) -> bool:
+    path = norm(path)
+    return path.startswith("/") and (under(path, workspace) or under(path, config_home))
+
+
+def jsonl(path: Path):
+    for lineno, line in enumerate(path.read_text(errors="replace").splitlines(), 1):
+        if not line.strip():
             continue
+        try:
+            yield json.loads(line)
+        except json.JSONDecodeError as exc:
+            raise ValueError(f"{lineno} 行目が JSONL として読めません: {exc.msg}") from exc
+
+
+def repo_skill_names(workspace: str | None) -> set[str]:
+    candidates = []
+    if workspace:
+        candidates.append(Path(workspace) / ".agents" / "skills")
+    candidates.append(Path(__file__).resolve().parent.parent / ".agents" / "skills")
+    for root in candidates:
+        if not root.is_dir():
+            continue
+        try:
+            return {p.name for p in root.iterdir() if p.is_dir()}
+        except OSError as exc:
+            raise ValueError(f"repo の skill 一覧を読めません: {exc}") from exc
+    raise ValueError("repo の skill 一覧を読めません")
+
+
+def scan_claude(path: Path, workspace_arg: str | None, config_home: str):
+    workspace = workspace_arg
+    instruction_files = []
+    skill_entries = []
+    saw_instructions = False
+    saw_skill_listing = False
+    for obj in jsonl(path):
+        if workspace is None and isinstance(obj.get("cwd"), str):
+            workspace = norm(obj["cwd"])
         attachment = obj.get("attachment") or {}
         if obj.get("type") != "attachment":
             continue
         if attachment.get("type") == "instructions":
-            saw = True
-            for item in attachment.get("files") or []:
-                p = item.get("path") if isinstance(item, dict) else None
-                if isinstance(p, str) and is_external(p, home):
-                    found.add(p)
+            saw_instructions = True
+            files = attachment.get("files")
+            if not isinstance(files, list):
+                raise ValueError("Claude instructions attachment の files が読めません")
+            instruction_files.extend(files)
         elif attachment.get("type") == "skill_listing":
-            for line in str(attachment.get("content") or "").splitlines():
-                match = re.match(r"^-\s+([^\s:]+:[^\s:]+)", line)
-                if match:
-                    found.add(f"claude-skill:{match.group(1)}")
-    if not saw:
+            saw_skill_listing = True
+            names = attachment.get("names")
+            digests = attachment.get("digests")
+            if (
+                not isinstance(names, list)
+                or not isinstance(digests, list)
+                or len(names) != len(digests)
+                or not all(isinstance(name, str) for name in names)
+                or not all(isinstance(digest, str) for digest in digests)
+            ):
+                raise ValueError("Claude skill_listing の names/digests が読めません")
+            skill_entries.extend(zip(names, digests))
+    if workspace is None:
+        raise ValueError("Claude セッションの cwd が見つかりません")
+    if not saw_instructions:
         raise ValueError("Claude instructions attachment が見つかりません")
+    if not saw_skill_listing:
+        raise ValueError("Claude skill_listing が見つかりません")
+    allowed_skills = repo_skill_names(workspace)
+    found = set()
+    for item in instruction_files:
+        p = item.get("path") if isinstance(item, dict) else None
+        if not isinstance(p, str):
+            raise ValueError("Claude instructions attachment の path が読めません")
+        if not allowed_path(p, workspace, config_home):
+            found.add(p)
+    for name, digest in skill_entries:
+        if ":" in name:
+            found.add(f"claude-skill:{name}")
+        elif name not in allowed_skills and digest not in BUNDLED_CLAUDE_SKILL_DIGESTS.get(name, set()):
+            found.add(f"claude-user-skill:{name}")
     return [
         (
             (
@@ -58,56 +133,83 @@ def scan_claude(path: Path, home: str):
                 else f"external plugin skill: {p.removeprefix('claude-skill:')}"
             )
             if p.startswith("claude-skill:")
-            else f"external instruction file: {p}"
+            else (
+                f"external user skill: {p.removeprefix('claude-user-skill:')}"
+                if p.startswith("claude-user-skill:")
+                else f"external instruction file: {p}"
+            )
         )
         for p in sorted(found)
     ]
 
 
-def scan_codex(path: Path, home: str):
+def scan_codex(path: Path, workspace_arg: str | None, config_home: str):
     texts = []
-    for line in path.read_text(errors="replace").splitlines():
-        try:
-            obj = json.loads(line)
-        except json.JSONDecodeError:
-            continue
+    workspace = workspace_arg
+    for obj in jsonl(path):
         payload = obj.get("payload") or {}
+        if workspace is None and isinstance(payload.get("cwd"), str):
+            workspace = norm(payload["cwd"])
+        if payload.get("role") not in ("developer", "system"):
+            continue
         for item in payload.get("content") or []:
             text = item.get("text") if isinstance(item, dict) else None
             if isinstance(text, str) and "<skills_instructions>" in text:
                 texts.append(text)
+    if workspace is None:
+        raise ValueError("Codex セッションの cwd が見つかりません")
     if not texts:
         raise ValueError("Codex skills_instructions が見つかりません")
-    findings = []
-    external_roots = {}
+    findings = set()
+    roots = {}
+    file_refs = set()
     root_re = re.compile(r"^-\s+`(r\d+)`\s*=\s*`([^`]+)`", re.MULTILINE)
     file_re = re.compile(r"\(file:\s*(r\d+/[^)]+)\)")
     for text in texts:
-        roots = dict(root_re.findall(text))
-        for root_id, root in roots.items():
-            if is_external(root, home):
-                external_roots[root_id] = root
-        for root in sorted(external_roots.values()):
-            findings.append(f"external skill root: {root}")
-        for skill_file in sorted(set(file_re.findall(text))):
-            root_id = skill_file.split("/", 1)[0]
-            if root_id in external_roots:
-                findings.append(f"external skill file: {skill_file}")
-    return sorted(set(findings))
+        parsed_entries = root_re.findall(text)
+        if not parsed_entries:
+            raise ValueError("Codex skill roots が読めません")
+        for root_id, root in parsed_entries:
+            if root_id in roots and roots[root_id] != root:
+                raise ValueError(f"Codex skill root が conflicting です: {root_id}")
+            roots[root_id] = root
+        file_refs.update(file_re.findall(text))
+    if not file_refs:
+        raise ValueError("Codex skill file refs が読めません")
+    external_roots = {}
+    for root_id, root in roots.items():
+        if not allowed_path(root, workspace, config_home):
+            external_roots[root_id] = root
+    for root_id, root in sorted(external_roots.items()):
+        findings.add(f"external skill root: {root}")
+    for skill_file in sorted(file_refs):
+        root_id, rel = skill_file.split("/", 1)
+        if root_id not in roots:
+            raise ValueError(f"Codex skill file refs が未知の root を指しています: {skill_file}")
+        normalized = posixpath.normpath(rel)
+        if normalized.startswith("../") or normalized == ".." or normalized.startswith("/"):
+            findings.add(f"external skill file: {skill_file}")
+        elif root_id in external_roots:
+            findings.add(f"external skill file: {skill_file}")
+    return sorted(findings)
 
 
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--kind", choices=("claude", "codex"), required=True)
     parser.add_argument("--home", default=str(Path.home()))
+    parser.add_argument("--config-home")
+    parser.add_argument("--workspace")
     parser.add_argument("session_jsonl", type=Path)
     args = parser.parse_args()
-    home = args.home
+    home = norm(args.home)
+    config_home = norm(args.config_home or f"{home}/.{args.kind}-review")
+    workspace = norm(args.workspace) if args.workspace else None
     try:
         if args.kind == "claude":
-            findings = scan_claude(args.session_jsonl, home)
+            findings = scan_claude(args.session_jsonl, workspace, config_home)
         else:
-            findings = scan_codex(args.session_jsonl, home)
+            findings = scan_codex(args.session_jsonl, workspace, config_home)
     except (OSError, ValueError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2

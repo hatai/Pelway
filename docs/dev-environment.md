@@ -27,7 +27,7 @@
 `mise trust` のあと `mise bootstrap` を1回実行すれば完了する。`mise bootstrap` の実行内容と順序（mise の run order 仕様）:
 
 | 順 | 処理 | 内容 | 単独実行する場合のコマンド |
-|---|---|---|
+|---|---|---|---|
 | 1 | system packages | `[bootstrap.packages]` の apt:podman（rootless Podman 一式）。確認プロンプトと sudo のパスワード入力がある | `mise bootstrap packages apply --manager apt` |
 | 2 | tools | `[tools]` のツール一式（`mise install` 相当） | `mise install` |
 | 3 | `bootstrap` タスク | hk の git hook 導入（`hk install --mise`）と環境の一括確認（`mise run verify`） | `mise exec -- hk install --mise` ／ `mise run verify` |
@@ -114,7 +114,7 @@ Cargo 系タスクはすべて `--locked` 付き。`Cargo.lock` が更新を要�
 ### ジョブ構成
 
 | ジョブ | チェック名 | 実行する mise タスク | cargo |
-|---|---|---|
+|---|---|---|---|
 | `static` | `static (hk / fnox / pitchfork)` | `verify-static`（hk / fnox / pitchfork / cargo-deny / actions-lock / shellcheck / client）＋ `mise exec -- jactionlint` | 使わない（cargo-deny は cargo metadata を読むだけでコンパイルしない） |
 | `lint` | `lint (fmt / clippy)` | `verify-lint` | clippy |
 | `test` | `test (cargo test)` | `verify-test` | test |
@@ -209,7 +209,7 @@ debuginfo を落としても検査の中身（clippy の警告もテストの結
 - サマリー: 件数は各ツールの JSON の検出の数から数える。表のセルはコードスパンにする（パスなどは PR の作者が決められるため、リンク・装飾・HTML・メールアドレスの自動リンクとして解釈させない）。改行は空白に、`|` は `\|` にする。ジョブサマリーは 1 ステップ 1 MiB を超えると丸ごと載らないため、一覧の行は UTF-8 のバイト数の合計が 900,000 バイトに収まる先頭の行までにし、省略した件数を書く。
 
 | ジョブ | ツールと版 | 対象 | 導入 |
-|---|---|---|
+|---|---|---|---|
 | `gitleaks (secrets)` | Gitleaks 8.30.1（MIT） | Pull Request では `<base>..HEAD`、main への push・手動実行・手元では HEAD から辿れる git 履歴全体。マージコミットの差分（競合解消で足した行）も含める（checkout は `fetch-depth: 0`） | `mise.security.toml`（`MISE_ENV=security`）と `mise.security.lock` |
 | `semgrep (code patterns)` | Semgrep CE 1.186.0（LGPL-2.1） | 作業ツリーのファイル（`tests/` の下を含む。リポジトリ直下の `.semgrepignore` が Semgrep の組み込みの既定の除外パターンを置き換え、今はここでは何も除外しない。ファイルの大きさやバイナリかどうか、未追跡のファイルへの `.gitignore` による Semgrep の選別は残る）。ルールセットは `p/rust`・`p/github-actions`・`r/bash`（`github-actions-mutable-action-tag` を除く） | 公式イメージ `semgrep/semgrep` を digest 固定した job コンテナ |
 | `osv-scanner (dependencies)` | OSV-Scanner 2.7.1（Apache-2.0） | 作業ツリーのロックファイル（今は `Cargo.lock`） | `mise.security.toml` と `mise.security.lock` |
@@ -349,14 +349,14 @@ rm -f ~/.config/pelway-agent-notify/age.txt
 
 ## レビュー担当の外部指示ファイルの遮断
 
-`claude_review` と `codex_review` は、レビュー専用の設定 home（`~/.claude-review`・`~/.codex-review`）とは別に、専用 HOME を持つ。外部経路とは、レビュー専用の設定 home と対象 worktree の外にあるユーザー指示ファイルで、特に `~/.claude/CLAUDE.md`、`~/.claude/rules/*.md`、`~/.claude/skills`、`~/.agents/skills`、claude.ai アカウントから同期される skill・plugin skill を指す。これらはレビュー手順の正本ではないため、レビュー担当のモデル入力に入れない。
+`claude_review` と `codex_review` は、レビュー専用の設定 home（`~/.claude-review`・`~/.codex-review`）とは別に、専用 HOME を持つ構成にする。以下は適用予定の構成で、ホスト側設定を適用するまでは現行環境を表さない。外部経路とは、レビュー専用の設定 home と対象 worktree の外にあるユーザー指示ファイルで、特に `~/.claude/CLAUDE.md`、`~/.claude/rules/*.md`、`~/.claude/skills`、`~/.agents/skills`、claude.ai アカウントから同期される skill・plugin skill を指す。これらはレビュー手順の正本ではないため、レビュー担当のモデル入力に入れない。
 
 | レビュー担当 | 専用 HOME | 設定 home（認証・CLI 設定） |
 |---|---|---|
 | `claude_review` | `/home/hatai/.claude-review-home` | `/home/hatai/.claude-review` |
 | `codex_review` | `/home/hatai/.codex-review-home` | `/home/hatai/.codex-review` |
 
-専用 HOME を使うのは、Claude Code の user 指示が `CLAUDE_CONFIG_DIR` ではなく HOME 側の `~/.claude` を見ること、Codex の skill root が HOME 側の `~/.agents/skills` を見ることを、T3・Claude Code・Codex のセッション記録と T3 の provider 実装から確かめたため。T3 は provider instance の environment を子プロセスへ渡す。`claude_review` の `config` に `environment` を書いても claudeAgent の config スキーマに無いキーとして無視されるため、HOME は provider instance の environment に設定する。
+専用 HOME を使うのは、Claude Code の user 指示が `CLAUDE_CONFIG_DIR` ではなく HOME 側の `~/.claude` を見ること、Codex の skill root が HOME 側の `~/.agents/skills` を見ることを、T3・Claude Code・Codex のセッション記録と T3 の provider 実装から確かめたため。T3 は provider instance の environment を子プロセスへ渡す。`claude_review` の `config` に `environment` を書いても claudeAgent の config スキーマに無いキーとして無視されるため、HOME は provider instance の environment に設定する。Claude Code に bundled されている skill は harness 本体の一部なので外部経路ではないが、skill_listing には source が出ない。このため走査では、repo の skill 名と、確認済みの bundled skill の名前と digest の組だけを許す。Claude Code の更新で bundled skill の名前または digest が変わると外部経路として不合格になる。この fail-safe ではレビューを止め、bundled skill の実体を確かめて許可リストを更新する。
 
 HOME を変えると、設定ファイルの中の `~/...` も専用 HOME 側に解決されうる。そのままでは Claude の秘密パスの deny と `denyWrite` が実ホームをカバーしなくなり、`scripts/agent-gh review` の fnox 設定の既定パスも空の専用 HOME を指す。HOME を変えるときは、下の絶対パス化と `PELWAY_AGENT_FNOX_CONFIG_REVIEW` の設定を同時に行う。
 
@@ -368,7 +368,7 @@ HOME を変えると、設定ファイルの中の `~/...` も専用 HOME 側に
 mkdir -p ~/.claude-review-home ~/.codex-review-home
 ```
 
-2. `~/.claude-review/settings.json` で、秘密パスの `Read(...)` deny と `sandbox.filesystem.denyRead` にある `~/...` の項目を残したまま、同じパスの `/home/hatai/...` 形を足す。対象は `~/.config/fnox`、`~/.config/pelway-agent`、`~/.config/pelway-agent-qa`、`~/.config/pelway-agent-notify`、`~/.ssh`、`~/.config/gh`。`sandbox.filesystem.denyWrite` にも `~/` を残したまま `/home/hatai/` を足す。`~/...` は専用 HOME 側、`/home/hatai/...` は実ホーム側を止める。
+2. `~/.claude-review/settings.json` で、対象の秘密パス `~/.config/fnox`、`~/.config/pelway-agent`、`~/.config/pelway-agent-qa`、`~/.config/pelway-agent-notify`、`~/.ssh`、`~/.config/gh` について、実ホーム側を止める絶対パスを足す。`permissions.deny` の `Read(...)`（および同じ規則の `Edit(...)`）では `//home/hatai/...` が絶対パスの形なので、`Read(//home/hatai/.config/fnox/**)` のように二重スラッシュで書く。単一スラッシュの `Read(/home/hatai/...)` は設定ファイルまたはプロジェクトの root からの相対パスとして扱われ、実ホームを止めない。`sandbox.filesystem.denyRead` には `/home/hatai/...` を、`sandbox.filesystem.denyWrite` には `/home/hatai/` を足す。既存の `~/...` の項目は残す。`~/...` は専用 HOME 側を止め、sandbox の `/home/hatai/...` は実ホーム側を止める。
 3. T3 の provider instance `claude_review` の environment に `HOME=/home/hatai/.claude-review-home` と `PELWAY_AGENT_FNOX_CONFIG_REVIEW=/home/hatai/.config/pelway-agent-review/fnox.toml` を足す。`config.homePath` は `/home/hatai/.claude-review` のままにする。
 4. T3 の provider instance `codex_review` の environment に `HOME=/home/hatai/.codex-review-home` と `PELWAY_AGENT_FNOX_CONFIG_REVIEW=/home/hatai/.config/pelway-agent-review/fnox.toml` を足す。`config.homePath` は `/home/hatai/.codex-review` のままにする。
 5. `~/.claude-review/settings.json` の最上位に `"syncClaudeAiSkills": false` と `"syncClaudeAiPlugins": false` を足す。`CLAUDE_CODE_SKIP_PLUGIN_MCP_SERVERS=1` は plugin の MCP server を止める設定で、skill や plugin skill は止めない。同期された skill は `~/.claude-review/skills/synced/`、同期された plugin skill は `~/.claude-review/plugins/synced/` に置かれるが、どちらもレビュー手順の正本ではないためモデル入力に入れない。
@@ -378,7 +378,7 @@ mkdir -p ~/.claude-review-home ~/.codex-review-home
 
 対策前の記録では、`claude_review` の instructions attachment に `/home/hatai/.claude/CLAUDE.md` と `/home/hatai/.claude/rules/pstack-models.md` が入り、`codex_review` の skills_instructions に skill root `/home/hatai/.agents/skills` とその配下の skill が入っていた。さらに `claude_review` の skill_listing には `1password:…`、`anthropic-skills:…`、`engineering:…`、`productivity:…` の synced skill / plugin skill が入っていた。詳細な測定ログは `docs/worklogs/issue-639.md` に残す。
 
-適用後は、`main` のコミットで動くスレッドから `claude_review` と `codex_review` に確認用の子タスクを 1 回ずつ委託し、HOME、設定 home、読んだ指示ファイルまたは skill root を報告させる。両方の子タスクで `scripts/agent-gh review api /rate_limit` が成功し、6 個の秘密パスの `test -r` が失敗することも確かめる。`claude_review` では `/home/hatai/review-write-probe.tmp` への書き込みが拒否されることも確かめる（拒否されずにファイルができたときは、親側で消して設定をやり直す）。続いて親側で新しいセッション記録を次のコマンドで走査する（`<session.jsonl>` は新しい確認用セッションの記録）:
+適用後は、`main` のコミットで動くスレッドから `claude_review` と `codex_review` に確認用の子タスクを 1 回ずつ委託し、HOME、設定 home、読んだ指示ファイルまたは skill root を報告させる。両方の子タスクで `scripts/agent-gh review api /rate_limit` が成功することを確かめる。秘密パスについては、`test -r` は access(2) だけを見る補助なので合格条件にしない。hatai が 6 個の deny ディレクトリに秘密でないカナリアファイル（例: `review-context-canary.txt`）を置き、確認用の子タスクに組み込みの **Read ツールで** `/home/hatai/.config/fnox/review-context-canary.txt` など 6 ファイルを読ませ、すべて拒否されることを確かめる。確認後に hatai がカナリアファイルを消す。`claude_review` では `/home/hatai/review-write-probe.tmp` への書き込みが拒否されることも確かめる（拒否されずにファイルができたときは、親側で消して設定をやり直す）。続いて親側で新しいセッション記録を次のコマンドで走査する（`<session.jsonl>` は新しい確認用セッションの記録）:
 
 ```bash
 python3 scripts/review-context-scan --kind claude ~/.claude-review/projects/<project>/<session>.jsonl
@@ -393,7 +393,7 @@ AI 開発チームのレビュースレッドは、T3 の Codex インスタン�
 
 | 場所 | 設定 |
 |---|---|
-| `~/.t3/userdata/settings.json` の `providerInstances.codex_review` | `driver: codex`、`config.homePath: /home/hatai/.codex-review`（UI のフィールド名は「CODEX_HOME path」。app-server の環境変数 `CODEX_HOME` になる）、`config.launchArgs: --enable network_proxy -c default_permissions=review`。provider instance の environment には `HOME=/home/hatai/.codex-review-home` と `PELWAY_AGENT_FNOX_CONFIG_REVIEW=/home/hatai/.config/pelway-agent-review/fnox.toml` を設定する（ほかに `shell_environment_policy.set` で `PELWAY_AGENT_FNOX_CONFIG` と `GH_CONFIG_DIR` を渡す。どちらも `scripts/agent-gh review` が実際に使う値ではない。review ロールの資格情報は `PELWAY_AGENT_FNOX_CONFIG_REVIEW`（未設定なら `~/.config/pelway-agent-review/fnox.toml`）から読み、`GH_CONFIG_DIR` は呼び出しのたびに空の一時ディレクトリへ置き換える） |
+| `~/.t3/userdata/settings.json` の `providerInstances.codex_review` | `driver: codex`、`config.homePath: /home/hatai/.codex-review`（UI のフィールド名は「CODEX_HOME path」。app-server の環境変数 `CODEX_HOME` になる）、`config.launchArgs: --enable network_proxy -c default_permissions=review`。provider instance の environment には `HOME=/home/hatai/.codex-review-home` と `PELWAY_AGENT_FNOX_CONFIG_REVIEW=/home/hatai/.config/pelway-agent-review/fnox.toml` を足す（#639 の適用予定。ほかに `shell_environment_policy.set` で `PELWAY_AGENT_FNOX_CONFIG` と `GH_CONFIG_DIR` を渡す。どちらも `scripts/agent-gh review` が実際に使う値ではない。review ロールの資格情報は `PELWAY_AGENT_FNOX_CONFIG_REVIEW`（未設定なら `~/.config/pelway-agent-review/fnox.toml`）から読み、`GH_CONFIG_DIR` は呼び出しのたびに空の一時ディレクトリへ置き換える） |
 | `~/.codex-review/auth.json` | `~/.codex/auth.json` への symlink（ログインは hatai の Codex と共有する） |
 | `~/.codex-review/config.toml` の `[permissions.review]` | ファイルは読み取り（`codex sandbox -P review` で動かしたコマンドは `/tmp` だけ書ける。T3 のスレッドでは worktree にも書ける。Issue #589）、ネットワークは `api.github.com` と `github.com` だけ（SOCKS は使わない） |
 | `~/.codex-review/config.toml` の `[features]` と `[mcp_servers.*]` | `apps`・`plugins`・`remote_plugin`・`hooks` を `false` にする。`[mcp_servers.t3-code]` と `[mcp_servers.t3-code-direct]` を `enabled = false`（`url` は設定の読み込みのための仮の値 `http://127.0.0.1:1/mcp`）にする。最上位のキーに `web_search = "disabled"` を書く。`[projects.*]` の信頼設定は書かない（worktree の `.codex/` を読ませない） |
@@ -459,8 +459,8 @@ worktree への書き込みは、今は通る（権限プロファイル `review
 
 | 場所 | 設定 |
 |---|---|
-| `~/.t3/userdata/settings.json` の `providerInstances.claude_review` | `driver: claudeAgent`、`config` の `homePath` に `/home/hatai/.claude-review`（UI のフィールド名は「CLAUDE_CONFIG_DIR path」。子プロセスの環境変数 `CLAUDE_CONFIG_DIR` になる。`config.environment` は claudeAgent の config スキーマに無いキーで無視される）、provider instance の environment に `HOME=/home/hatai/.claude-review-home` と `PELWAY_AGENT_FNOX_CONFIG_REVIEW=/home/hatai/.config/pelway-agent-review/fnox.toml` |
-| `~/.claude-review/settings.json` | sandbox を有効にし、ネットワークの許可先を `api.github.com` と `github.com` だけにする。使えるコマンドは読み取り系の `git`（`git show`・`git diff`・`git log`・`git grep`・`git ls-tree`・`git cat-file`）と、`scripts/agent-gh review` を使う gh サブコマンド単位の形（`api`・`issue view`・`pr view`・`pr diff`・`pr checks`・`pr review`・`run list`・`run view`）に絞る（`scripts/agent-gh review *` のワイルドカードは使わない。`agent-gh` は `gh` には引数をそのまま渡し、`git` には許可リストと引数検査の両方を通った呼び出しを Git に渡すため、ワイルドカードは `auth token`・`repo clone`・許可リストの `git` サブコマンド全般などを許してしまう）。ファイルの書き込みを拒否する。deny は念のためラッパー経由の形でも書く（`git *`・`pr checkout *`・`alias *`・`auth *`・`repo *`・`gist *`）。#449 ではさらに `permissions.deny` に秘密パスの `Read(...)` 4 件（`~/.config/fnox/**`・`~/.config/pelway-agent/**`・`~/.ssh/**`・`~/.config/gh/**`）を足す（QA 用の `Read(~/.config/pelway-agent-qa/**)` も、下の「QA 担当の GitHub App（pelway-qa）」の手順 5 で足してある。#737 で通知用の `Read(~/.config/pelway-agent-notify/**)` も 6 件目として足す。「通知用の age 鍵への移し替え」の手順 0）。Claude Code 2.1.x は `Read(...)` deny を `sandbox.filesystem.denyRead` にマージし、sandboxed なコマンドにはファイルシステム層（bwrap）でも隠す。#306 では `sandbox.filesystem.denyWrite` に `"~/"` を入れ、ホームの下（worktree・共有 `.git`・`$HOME`・`~/.config`・`~/.claude-review` 自身）への書き込みを sandbox で拒否する。実測で書けたのは sandbox の一時フォルダ（`$TMPDIR`。実体は `/tmp/claude-1000` で、uid ごとに 1 つのためレビュー専用ではない）で、`/tmp` 直下は拒否された。ホームの外のほかの場所（`/dev/shm`・`/var/tmp` など）は測っていない。許可した読み取り系 `git` の `--output=<path>` や `git grep -O<コマンド>` で起動したコマンドも、この拒否を受ける。T3 が渡す MCP サーバーのツールは、`permissions.deny` に `mcp__t3-code` と `mcp__t3-code-direct`（サーバー名だけで、そのサーバーの全ツール）を書いて使えなくする（理由は「レビュー担当の Codex」と同じ）。claude.ai のコネクタ（外部のサービスへ送信できるツールを含む）は、`env` の `ENABLE_CLAUDEAI_MCP_SERVERS=false` で止める。組み込みのツールのうち、ほかのセッションや claude.ai へ送れるもの（`SendMessage`・`RemoteTrigger`・`Artifact`・`ShareOnboardingGuide`・`PushNotification`・`DesignSync`・`PublishPlugin`）は `permissions.deny` に書く（`WebFetch`・`WebSearch` は前から deny にあり、サブエージェントにも効く）。アカウントから同期される skill は最上位の `syncClaudeAiSkills: false` で、plugin と plugin skill は最上位の `syncClaudeAiPlugins: false` で読み込ませず、plugin の MCP サーバーは `env` の `CLAUDE_CODE_SKIP_PLUGIN_MCP_SERVERS=1` で読み込ませない（接続に失敗しているだけの状態は、セッションの途中で接続が戻りうるので、止めたことにならない）。#639 では HOME の差し替えで `~/` が専用 HOME を指しうるため、同じ秘密パスの `/home/hatai/...` 形と `sandbox.filesystem.denyWrite` の `/home/hatai/` も足す。下の `hooks.PermissionRequest` は承認要求を拒否するが、これに頼ってプラグインのツールを残さない |
+| `~/.t3/userdata/settings.json` の `providerInstances.claude_review` | `driver: claudeAgent`、`config` の `homePath` に `/home/hatai/.claude-review`（UI のフィールド名は「CLAUDE_CONFIG_DIR path」。子プロセスの環境変数 `CLAUDE_CONFIG_DIR` になる。`config.environment` は claudeAgent の config スキーマに無いキーで無視される）、provider instance の environment に `HOME=/home/hatai/.claude-review-home` と `PELWAY_AGENT_FNOX_CONFIG_REVIEW=/home/hatai/.config/pelway-agent-review/fnox.toml` を足す（#639 の適用予定） |
+| `~/.claude-review/settings.json` | sandbox を有効にし、ネットワークの許可先を `api.github.com` と `github.com` だけにする。使えるコマンドは読み取り系の `git`（`git show`・`git diff`・`git log`・`git grep`・`git ls-tree`・`git cat-file`）と、`scripts/agent-gh review` を使う gh サブコマンド単位の形（`api`・`issue view`・`pr view`・`pr diff`・`pr checks`・`pr review`・`run list`・`run view`）に絞る（`scripts/agent-gh review *` のワイルドカードは使わない。`agent-gh` は `gh` には引数をそのまま渡し、`git` には許可リストと引数検査の両方を通った呼び出しを Git に渡すため、ワイルドカードは `auth token`・`repo clone`・許可リストの `git` サブコマンド全般などを許してしまう）。ファイルの書き込みを拒否する。deny は念のためラッパー経由の形でも書く（`git *`・`pr checkout *`・`alias *`・`auth *`・`repo *`・`gist *`）。#449 ではさらに `permissions.deny` に秘密パスの `Read(...)` 4 件（`~/.config/fnox/**`・`~/.config/pelway-agent/**`・`~/.ssh/**`・`~/.config/gh/**`）を足す（QA 用の `Read(~/.config/pelway-agent-qa/**)` も、下の「QA 担当の GitHub App（pelway-qa）」の手順 5 で足してある。#737 で通知用の `Read(~/.config/pelway-agent-notify/**)` も 6 件目として足す。「通知用の age 鍵への移し替え」の手順 0）。Claude Code 2.1.x は `Read(...)` deny を `sandbox.filesystem.denyRead` にマージし、sandboxed なコマンドにはファイルシステム層（bwrap）でも隠す。#306 では `sandbox.filesystem.denyWrite` に `"~/"` を入れ、ホームの下（worktree・共有 `.git`・`$HOME`・`~/.config`・`~/.claude-review` 自身）への書き込みを sandbox で拒否する。実測で書けたのは sandbox の一時フォルダ（`$TMPDIR`。実体は `/tmp/claude-1000` で、uid ごとに 1 つのためレビュー専用ではない）で、`/tmp` 直下は拒否された。ホームの外のほかの場所（`/dev/shm`・`/var/tmp` など）は測っていない。許可した読み取り系 `git` の `--output=<path>` や `git grep -O<コマンド>` で起動したコマンドも、この拒否を受ける。T3 が渡す MCP サーバーのツールは、`permissions.deny` に `mcp__t3-code` と `mcp__t3-code-direct`（サーバー名だけで、そのサーバーの全ツール）を書いて使えなくする（理由は「レビュー担当の Codex」と同じ）。claude.ai のコネクタ（外部のサービスへ送信できるツールを含む）は、`env` の `ENABLE_CLAUDEAI_MCP_SERVERS=false` で止める。組み込みのツールのうち、ほかのセッションや claude.ai へ送れるもの（`SendMessage`・`RemoteTrigger`・`Artifact`・`ShareOnboardingGuide`・`PushNotification`・`DesignSync`・`PublishPlugin`）は `permissions.deny` に書く（`WebFetch`・`WebSearch` は前から deny にあり、サブエージェントにも効く）。アカウントから同期される skill は最上位の `syncClaudeAiSkills: false` で、plugin と plugin skill は最上位の `syncClaudeAiPlugins: false` で読み込ませず、plugin の MCP サーバーは `env` の `CLAUDE_CODE_SKIP_PLUGIN_MCP_SERVERS=1` で読み込ませない（接続に失敗しているだけの状態は、セッションの途中で接続が戻りうるので、止めたことにならない）。#639 では HOME の差し替えで `~/` が専用 HOME を指しうるため、`permissions.deny` には同じ秘密パスの `Read(//home/hatai/...)` 形を、`sandbox.filesystem.denyRead` には `/home/hatai/...` を、`sandbox.filesystem.denyWrite` には `/home/hatai/` も足す。下の `hooks.PermissionRequest` は承認要求を拒否するが、これに頼ってプラグインのツールを残さない |
 | socat | Claude Code の sandbox（Linux）が使う。`mise.toml` の `conda:socat` で `mise install`（`mise bootstrap`）が入れる。apt と sudo は要らない |
 | ログイン | `CLAUDE_CONFIG_DIR=~/.claude-review claude` で一度ログインする（人間が行う） |
 | `~/.claude-review/settings.json` の `hooks.PermissionRequest` | matcher `*` で `/home/hatai/.claude-review/hooks/deny-permission-request.sh` を呼ぶ。承認要求になる場面ごとに、人間に聞かずに拒否を返す。拒否のメッセージは、sandbox の遮断ではないこと、Bash なら単純なコマンドに分けて送り直すことをモデルに伝える。フックは worktree の外に絶対パスで置く（委託のレビューは PR の作者のコミットの checkout で動くため、リポジトリの中に置くと PR が差し替えられる） |

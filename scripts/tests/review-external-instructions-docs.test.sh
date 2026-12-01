@@ -28,14 +28,18 @@ check docs docs/dev-environment.md \
   'syncClaudeAiPlugins' \
   'syncClaudeAiSkills' \
   'plugin skill' \
-  'synced skill'
+  'synced skill' \
+  'Read(//home/hatai/.config/fnox/**)' \
+  'Read ツールで' \
+  'bundled skill の名前と digest'
 
 check scan_script scripts/review-context-scan \
   'external instruction file:' \
   'external skill root:' \
   'external plugin skill:' \
   'external synced skill:' \
-  'result=clean'
+  'result=clean' \
+  'BUNDLED_CLAUDE_SKILL_DIGESTS'
 
 check scan_test scripts/tests/review-context-scan.test.sh \
   '/home/hatai/.claude/CLAUDE.md' \
