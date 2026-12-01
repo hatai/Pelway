@@ -118,7 +118,7 @@ check cond6b_spec_missing_gate docs/superpowers/specs/agent-team.md \
 check cond6c_command_team_merge_gate .agents/skills/command-team/SKILL.md \
   '`automerge` ラベルを付ける条件' \
   'codex 担当の有効な Approve' \
-  'Reviewer: agent=codex' \
+  '委託記録の `to:` が codex の実行の投稿' \
   'codex の委託記録が無い'
 check cond6c_implement_issue_draft_kept .agents/skills/implement-issue/SKILL.md \
   '`missing`' \
