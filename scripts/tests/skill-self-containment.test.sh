@@ -40,7 +40,7 @@ check cond3_implement_issue_stop_conditions .agents/skills/implement-issue/SKILL
   'Issue の未決事項に挙がっておらず、避けて進めることもできず、受け入れ条件の成否に関わる判断が必要'
 
 # 条件4: 根拠・事例には一次記録への引用を必須とし、裏付けられない内容は「想定」。
-check cond4a_command_team_citation .agents/skills/command-team/SKILL.md \
+check cond4a_command_team_citation docs/agents/command-team-details.md \
   '引用で裏付けられない内容は「想定」と明記する'
 check cond4b_investigate_bug_citation .agents/skills/investigate-bug/SKILL.md \
   '引用で裏付けられない内容は「想定」と明記する'
