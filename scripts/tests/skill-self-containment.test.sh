@@ -40,7 +40,7 @@ check cond3_implement_issue_stop_conditions .agents/skills/implement-issue/SKILL
   'Issue の未決事項に挙がっておらず、避けて進めることもできず、受け入れ条件の成否に関わる判断が必要'
 
 # 条件4: 根拠・事例には一次記録への引用を必須とし、裏付けられない内容は「想定」。
-check cond4a_command_team_citation .agents/skills/command-team/SKILL.md \
+check cond4a_command_team_citation docs/agents/command-team-details.md \
   '引用で裏付けられない内容は「想定」と明記する'
 check cond4b_investigate_bug_citation .agents/skills/investigate-bug/SKILL.md \
   '引用で裏付けられない内容は「想定」と明記する'
@@ -60,12 +60,21 @@ check cond5_command_team_handling_gate .agents/skills/command-team/SKILL.md \
 # 条件6: Issue #273 — mattpocock/skills の輸入スキルの適用ルールが役割スキルに落ちている。
 check cond6a_implement_issue_tdd .agents/skills/implement-issue/SKILL.md \
   'tdd' \
-  '使ったスキル' \
+  '使ったスキル'
+# 輸入スキルの適用ルールは skill implement-issue の詳細文書の「輸入スキル」にある。
+check cond6a_implement_issue_tdd_details docs/agents/implement-issue-details.md \
+  'tdd' \
   'seam は受け入れ条件から決め' \
   'codebase-design'
 check cond6b_investigate_bug_diagnosing .agents/skills/investigate-bug/SKILL.md \
   'diagnosing-bugs' \
   '使ったスキル' \
+  'Phase 5' \
+  'needs-info'
+# 試行の割り当てでの diagnosing-bugs の読み替えは skill investigate-bug の詳細文書にある。
+check cond6b_investigate_bug_diagnosing_details docs/agents/investigate-bug-details.md \
+  'diagnosing-bugs' \
+  'Phase 1〜Phase 4 を採用する' \
   'Phase 5' \
   'needs-info'
 check cond6c_command_team_grill docs/agents/external-skills.md \

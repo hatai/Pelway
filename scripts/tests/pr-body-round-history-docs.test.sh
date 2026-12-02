@@ -26,7 +26,8 @@ check implementer_review_qa .agents/skills/implement-issue/SKILL.md \
   'round の履歴の正本は実装者メモとする'
 
 # 実装担当: 修正の round では「確認方法/検証」の表を最後の round の結果だけに置き換える。
-check implementer_verification_table .agents/skills/implement-issue/SKILL.md \
+# 修正 round の本文の置き換えは skill implement-issue の詳細文書（手順 7 の詳細）に移した。
+check implementer_verification_table docs/agents/implement-issue-details.md \
   '修正の round では、PR 本文の「確認方法/検証」の表を、その head の試験の出力から写した最後の round の結果だけに置き換える'
 
 # write-pull-request: 「レビューと QA」の説明が implement-issue と食い違わない。

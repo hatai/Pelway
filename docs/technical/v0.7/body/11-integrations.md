@@ -33,6 +33,8 @@ Claude Code、Cursor、Datadog、Google Workspaceは例示であり限定しな�
 
 権限は、会社ルール、依頼者、Bot役割、task scope、integration grant、接続account、個別承認、および12の目的/source/必要当事者を覆う利用・提供根拠の共通部分を超えない。grantの初期値はoff。国外性未確認でも、権限ある利用者/管理者が説明を読んで明示設定上の有効化ができるが、通信当事者の根拠と個別承認は別に必要。提供元のscopeが広い場合でもPelwayの操作範囲を広げない。
 
+`submit`・`resume`・`write`・`cancel`・`execute_tool` など、外部へ dispatch するすべての操作を通すツール中継・gateway の検査ゲートは、許可を検査者の明示的な可だけに限定する。例外、キャンセル、タイムアウト、検査者不在、応答の形式不正、証拠または metadata の欠落・不一致、証拠の期限切れはすべて拒否側で、検査不能の操作を dispatch しない（[ADR 0015](../../../adr/0015-inspection-gate-fail-closed.md)）。
+
 <a id="ch11-s04"></a>
 ## 接続手段の選び方
 

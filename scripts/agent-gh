@@ -2,7 +2,8 @@
 # エージェントの名義で gh / git を実行する。
 #   scripts/agent-gh dev <gh の引数...>        実装担当 GitHub App pelway-dev
 #   scripts/agent-gh review <gh の引数...>     レビュー担当 GitHub App pelway-review
-#   scripts/agent-gh qa comment <番号> --body-file <path|->   QA 担当 GitHub App pelway-qa（この形だけ許可）
+#   scripts/agent-gh qa comment <番号> --body-file <path|->   QA 担当 GitHub App pelway-qa
+#   scripts/agent-gh qa <issue view|pr view|pr diff|pr checks|api> <許可された読み取りの引数...>   QA の読み取り（許可リスト）
 #   scripts/agent-gh <dev|review> git <git の引数...>   その名義の認証で git を実行する
 #   scripts/agent-gh dev issue rewrite <番号> --body-file <path|-> --comment-file <path|->   Issue の本文を書き換え、読み直して
 #       渡した本文と同じことを確かめてからコメントを付ける（#810）
@@ -11,12 +12,12 @@
 # git push は、同じフックの中で、送るブランチの木が verify の通った木の印と一致するか（差が docs/worklogs/ の下だけか）を
 # 確かめ、無ければ止める（#807。scripts/agent-gh-verify-gate。止めないときは PELWAY_AGENT_SKIP_VERIFY_GATE=1）。
 # dev 役の git push は、同じフックの中で Git が送るブランチの更新ごとに差分を scripts/pr-size.sh で測り、上限（追加 800 行・
-# 削除 2000 行）を超えて例外（PR の pr-size-exception ラベル + Issue の hatai の目印コメント）が無ければ止める（#642。scripts/agent-gh-pr-size-gate）。
+# 削除 2000 行）を超えて例外（PR の hatai の未編集の tree 付き承認コメント）が無ければ止める（#642。scripts/agent-gh-pr-size-gate）。
 # 呼ばれるたびに App のインストールトークン（1 時間有効）を発行し、GH_TOKEN として子プロセスにだけ渡す。画面には出さない。
 # gh は毎回空の一時 GH_CONFIG_DIR で呼ぶ。~/.config/gh や呼び出し元の GH_CONFIG_DIR（外部の hosts.yml）は
 # 参照もフォールバックもさせない（#522。レビュー sandbox が ~/.config/gh を読めないのと、人間のトークンへの
 # 黙ったフォールバックを防ぐため）。一時ディレクトリは終了時に消す。
-# qa は許可リスト方式で、上の 1 形以外の呼び出し（ラベル・Approve・マージ・編集・削除など）はトークン発行前に終了コード 2 で拒否する。
+# qa は許可リスト方式で、comment と読み取り専用の issue view / pr view / pr diff / pr checks / api だけを通す。それ以外の呼び出し（ラベル・Approve・マージ・編集・削除、api の書き込み指定など）はトークン発行前に終了コード 2 で拒否する。
 # dev issue rewrite は、書き換えに失敗したとき・読み直した本文と渡した本文の一致を確認できなかったときはコメントを付けない（本文かコメントが空の
 # ときは何も送らずに拒む）。本文とコメントは一時ファイルに写してから検査し、その写しを送る。読み直した本文は、gh の --jq が
 # 足す末尾の改行を除いてバイト単位で比べる。
@@ -43,7 +44,17 @@ review_fnox_config="${PELWAY_AGENT_FNOX_CONFIG_REVIEW:-$HOME/.config/pelway-agen
 # 確認・取り込みの操作に絞る。コマンドを引数に取って実行するもの（rebase・bisect・submodule など）は入れない。
 git_allowed_subcommands=(add branch checkout commit diff fetch log ls-files ls-remote merge merge-base pull push restore rev-parse show status switch)
 
-usage() { echo "usage: $0 <dev|review> [git] <args...> | $0 qa comment <番号> --body-file <path|-> | $0 dev issue rewrite <番号> --body-file <path|-> --comment-file <path|->" >&2; exit 2; }
+usage() {
+  echo "usage: $0 <dev|review> [git] <args...>" >&2
+  echo "       $0 qa comment <番号> --body-file <path|->" >&2
+  echo "       $0 qa issue view <番号> --json <fields> [--jq <expr>]" >&2
+  echo "       $0 qa pr view <番号> --json <fields> [--jq <expr>]" >&2
+  echo "       $0 qa pr diff <番号> [--name-only]" >&2
+  echo "       $0 qa pr checks <番号> [--required]" >&2
+  echo "       $0 qa api <許可された GET endpoint> [--paginate] [--jq <expr>]" >&2
+  echo "       $0 dev issue rewrite <番号> --body-file <path|-> --comment-file <path|->" >&2
+  exit 2
+}
 
 # 終了時に消すパス（gh 隔離用の一時ディレクトリ）。呼び出しはすべて subshell の外で行う。
 # app_token の秘密鍵一時ファイルはここに入れない: app_token は token="$(app_token ...)" の
@@ -87,7 +98,7 @@ gh_isolated_config() {
 run_gh() {
   local st
   set +e
-  { GH_TOKEN="$token" gh "$@" 2>&1 1>&3 3>&- | awk '
+  { env -u GH_HOST -u GH_ENTERPRISE_TOKEN -u GH_FORCE_TTY GH_PAGER=cat PAGER=cat GH_TOKEN="$token" gh "$@" 2>&1 1>&3 3>&- | awk '
       held != "" {
         if (/^    gh event listen /) { held = ""; skip = 1; next }
         print held; held = ""
@@ -102,17 +113,130 @@ run_gh() {
   return "${st[0]}"
 }
 
-# qa の引数が `comment <番号> --body-file <path|->` の 1 形であることを確かめる。
-# 許可リスト方式（#305 の案bと同じ考え方）で、それ以外の呼び出しはトークン発行前に終了コード 2 で拒否する。
+# qa の引数を確かめる。許可リスト方式（#305 の案bと同じ考え方）で、それ以外の呼び出しはトークン発行前に
+# 終了コード 2 で拒否する。読み取りは gh の引数をそのまま渡すが、形を固定し、api は GET の既定のままにする
+# （--method・--input・-f・-F を受け付けない）。
+qa_usage() {
+  echo "usage: $0 qa comment <番号> --body-file <path|->" >&2
+  echo "       $0 qa issue view <番号> --json <fields> [--jq <expr>]" >&2
+  echo "       $0 qa pr view <番号> --json <fields> [--jq <expr>]" >&2
+  echo "       $0 qa pr diff <番号> [--name-only]" >&2
+  echo "       $0 qa pr checks <番号> [--required]" >&2
+  echo "       $0 qa api <許可された GET endpoint> [--paginate] [--jq <expr>]" >&2
+}
+
+qa_json_fields_ok() { [[ "$1" =~ ^[A-Za-z0-9_,]+$ ]]; }
+
+# qa に通す --jq では、gojq が子プロセスの環境を読む env / $ENV と、入力をもう 1 つ読む
+# input / inputs を拒否する。字句の厳密な解析はせず、部分文字列でも拒否側に倒す
+# （`.environment` のような JSON の項目名まで拒否されるが、QA の読み取りには不要）。
+qa_jq_expr_ok() {
+  local expr="$1"
+  [[ "$expr" != *env* && "$expr" != *ENV* && "$expr" != *input* ]]
+}
+
+# qa api で許可する GET endpoint。QA が必要とする hatai/Pelway の読み取りだけに絞る。
+qa_api_path_allowed() {
+  local path="$1" re
+  [[ "$path" == *'#'* || "$path" == *[[:space:]]* ]] && return 1
+  re='^repos/hatai/Pelway/issues/[0-9]+(/comments)?$'
+  [[ "$path" =~ $re ]] && return 0
+  re='^repos/hatai/Pelway/compare/main[.][.][.][0-9a-f]{40}$'
+  [[ "$path" =~ $re ]] && return 0
+  re='^repos/hatai/Pelway/contents/[^?[:space:]]+[?]ref=(main|[0-9a-f]{40})$'
+  if [[ "$path" =~ $re ]]; then
+    local content_path="${path#repos/hatai/Pelway/contents/}"
+    content_path="${content_path%%\?ref=*}"
+    [[ "$content_path" != *..* && "$content_path" != *%* ]] && return 0
+  fi
+  re='^repos/hatai/Pelway/commits/[0-9a-f]{40}/check-runs$'
+  [[ "$path" =~ $re ]] && return 0
+  return 1
+}
+
+qa_reject_args() {
+  qa_usage
+  exit 2
+}
+
+qa_check_view_args() {
+  # qa_check_view_args <issue|pr> <残りの引数...>: `<kind> view <番号> --json <fields> [--jq <expr>]`
+  local kind="$1"
+  shift
+  [[ "${1:-}" == view && "${2:-}" =~ ^[0-9]+$ && "${3:-}" == --json ]] || qa_reject_args
+  qa_json_fields_ok "${4:-}" || qa_reject_args
+  if (($# == 4)); then
+    return 0
+  fi
+  [[ $# -eq 6 && "${5:-}" == --jq && -n "${6:-}" ]] || qa_reject_args
+  qa_jq_expr_ok "$6" || qa_reject_args
+}
+
+qa_check_api_args() {
+  # qa_check_api_args <残りの引数...>: `api <endpoint> [--paginate] [--jq <expr>]`
+  (($# >= 1)) || qa_reject_args
+  local path="$1" paginate=0 jq=0
+  qa_api_path_allowed "$path" || qa_reject_args
+  shift
+  while (($#)); do
+    case "$1" in
+      --paginate)
+        ((paginate == 0)) || qa_reject_args
+        paginate=1
+        ;;
+      --jq)
+        ((jq == 0 && $# >= 2)) || qa_reject_args
+        [[ -n "$2" ]] || qa_reject_args
+        qa_jq_expr_ok "$2" || qa_reject_args
+        jq=1
+        shift
+        ;;
+      *)
+        qa_reject_args
+        ;;
+    esac
+    shift
+  done
+}
+
 qa_check_args() {
-  if [[ "${1:-}" != "comment" || $# -ne 4 || "$3" != "--body-file" || ! "$2" =~ ^[0-9]+$ ]]; then
-    echo "usage: $0 qa comment <番号> --body-file <path|->" >&2
-    exit 2
-  fi
-  if [[ "$4" != "-" && ! -r "$4" ]]; then
-    echo "agent-gh: --body-file のファイルを読めません" >&2
-    exit 2
-  fi
+  case "${1:-}" in
+    comment)
+      if [[ $# -ne 4 || "$3" != "--body-file" || ! "$2" =~ ^[0-9]+$ ]]; then
+        qa_reject_args
+      fi
+      if [[ "$4" != "-" && ! -r "$4" ]]; then
+        echo "agent-gh: --body-file のファイルを読めません" >&2
+        exit 2
+      fi
+      ;;
+    issue)
+      shift
+      qa_check_view_args issue "$@"
+      ;;
+    pr)
+      case "${2:-}" in
+        view)
+          shift
+          qa_check_view_args pr "$@"
+          ;;
+        diff)
+          [[ "${3:-}" =~ ^[0-9]+$ ]] || qa_reject_args
+          [[ $# -eq 3 || ($# -eq 4 && "${4:-}" == --name-only) ]] || qa_reject_args
+          ;;
+        checks)
+          [[ "${3:-}" =~ ^[0-9]+$ ]] || qa_reject_args
+          [[ $# -eq 3 || ($# -eq 4 && "${4:-}" == --required) ]] || qa_reject_args
+          ;;
+        *) qa_reject_args ;;
+      esac
+      ;;
+    api)
+      shift
+      qa_check_api_args "$@"
+      ;;
+    *) qa_reject_args ;;
+  esac
 }
 
 # 引数（役割の後）が dev issue rewrite の形（`issue rewrite ...`）で始まるか。
@@ -207,13 +331,20 @@ help() {
   printf '%s\n' \
     "usage: $0 <dev|review> [git] <args...>" \
     "       $0 qa comment <番号> --body-file <path|->" \
+    "       $0 qa issue view <番号> --json <fields> [--jq <expr>]" \
+    "       $0 qa pr view <番号> --json <fields> [--jq <expr>]" \
+    "       $0 qa pr diff <番号> [--name-only]" \
+    "       $0 qa pr checks <番号> [--required]" \
+    "       $0 qa api <許可された GET endpoint> [--paginate] [--jq <expr>]" \
     "       $0 dev issue rewrite <番号> --body-file <path|-> --comment-file <path|->" \
     "" \
     "エージェントの名義で gh / git を実行する。" \
     "  $0 dev <gh の引数...>               実装担当 GitHub App pelway-dev" \
     "  $0 review <gh の引数...>            レビュー担当 GitHub App pelway-review" \
     "  $0 <dev|review> git <git の引数...>  その名義の認証で git を実行する" \
-    "  $0 qa comment <番号> --body-file <path|->   QA 担当 GitHub App pelway-qa（この形だけ許可）" \
+    "  $0 qa comment <番号> --body-file <path|->   QA 担当 GitHub App pelway-qa で判定を投稿する" \
+    "  $0 qa issue view / pr view / pr diff / pr checks   QA 用の読み取り（許可された形だけ）" \
+    "  $0 qa api <endpoint> [--paginate] [--jq <expr>]   QA 用の GET。Issue・Issue comments・compare・contents・commit check-runs だけ" \
     "  $0 dev issue rewrite <番号> --body-file <path|-> --comment-file <path|->   Issue の本文を書き換え、読み直して渡した本文と同じことを確かめてからコメントを付ける" \
     "  $0 -h | --help                      この使い方を標準出力に出して終了する" \
     "" \
@@ -221,7 +352,7 @@ help() {
     "git push の成功後は scripts/agent-gh-resign がコミットを GitHub API の署名付きに付け替える（止めるときは PELWAY_AGENT_SKIP_RESIGN=1）。" \
     "git push は、push するコミット（origin の追跡 ref から辿れないもの）の author と committer がその役割の App（pelway-<dev|review>[bot]）でなければ止める。確認を外す引数は受け付けない: サブコマンドは許可リスト（git_allowed_subcommands）の名前と完全一致するものだけ、グローバルオプションは無し、転送のコマンドのオプション（--upload-pack・--receive-pack・--exec）と push の --no-verify は拒否。範囲は手元の追跡 ref（refs/remotes/origin/*）で決まるため、追跡 ref を手元で動かした経路と、git が起動する別プロセス（設定の diff・merge のドライバなど）を経由する経路は対象外。" \
     "git push は、同じ pre-push フックで、送るブランチの木が mise run verify が成功したときに残す印と一致するか（差が docs/worklogs/ の下だけか）を確かめる。印が無ければ止める。確かめずに通すときは PELWAY_AGENT_SKIP_VERIFY_GATE=1（通したことを標準エラーに出す）。" \
-    "dev の git push は、同じ pre-push フックで Git が送るブランチの更新ごとに差分を scripts/pr-size.sh で測り、上限（追加 800 行・削除 2000 行）を超えたら、接続先の GitHub リポジトリの PR に pr-size-exception ラベルがあり、その PR が閉じる Issue に hatai の行頭が <!-- pr-size-exception --> のコメントがあるときだけ通す（--dry-run の試行も同じ検査を通る）。" \
+    "dev の git push は、同じ pre-push フックで Git が送るブランチの更新ごとに差分を scripts/pr-size.sh で測り、上限（追加 800 行・削除 2000 行）を超えたら、接続先の GitHub リポジトリの PR に hatai の未編集の、本文先頭が <!-- pr-size-exception tree=<送る head の tree SHA> --> のコメントがあるときだけ通す（--dry-run の試行も同じ検査を通る）。" \
     "qa は dev / review と違い PELWAY_AGENT_FNOX_CONFIG に既定値を持ちません（~/.config/pelway-agent-qa/fnox.toml を指してください）。" \
     "dev issue rewrite は、gh issue edit で本文を書き換えたあと読み直し、渡した本文（--body-file）と同じときだけ --comment-file の文でコメントを付けます。書き換えに失敗したとき・読み直した本文と渡した本文の一致を確認できなかったときはコメントを付けません。本文とコメントはファイルで渡します（片方だけ - で標準入力）。本文かコメントのどちらかが空（空白だけを含む）のときは何も送らず終了コード 2 です。本文とコメントは一時ファイルに写してから検査し、その写しを gh に渡します。読み直した本文は、gh の --jq が足す末尾の改行を除いて、渡した本文とバイト単位で比べます。" \
     "非 ASCII の文字列は argv 経由で渡せません（\\uXXXX に潰れます）。--body-file / api --input / git commit -F などファイル経由で渡してください。" \
@@ -368,10 +499,18 @@ case "$role" in
       exit 3
     fi
     token="$(app_token PELWAY_QA_APP_ID PELWAY_QA_INSTALLATION_ID PELWAY_QA_PRIVATE_KEY)"
-    # 送るのは POST /repos/hatai/Pelway/issues/<番号>/comments の 1 つだけ。
-    # exec しない（EXIT trap で一時 GH_CONFIG_DIR を消すため）。終了コードは gh のものを返す。
+    # comment だけが書き込みで、POST /repos/hatai/Pelway/issues/<番号>/comments に固定する。
+    # 読み取りは qa_check_args で固定した gh の引数をそのまま渡す。exec しない
+    # （EXIT trap で一時 GH_CONFIG_DIR を消すため）。終了コードは gh のものを返す。
     rc=0
-    run_gh issue comment "$2" --repo hatai/Pelway --body-file "$4" || rc=$?
+    if [[ "${1:-}" == comment ]]; then
+      run_gh issue comment "$2" --repo hatai/Pelway --body-file "$4" || rc=$?
+    elif [[ "${1:-}" == issue || "${1:-}" == pr ]]; then
+      # 読み取り先のリポジトリを cwd の remote や呼び出し元の GH_REPO に依存させない。
+      run_gh "$@" --repo hatai/Pelway || rc=$?
+    else
+      run_gh "$@" || rc=$?
+    fi
     exit "$rc"
     ;;
   -h|--help)
@@ -648,75 +787,78 @@ if [[ "${1:-}" == "git" ]]; then
     hooks_dir="$abs_hooks_dir"
     cleanup_paths+=("$hooks_dir")
     cat >"$hooks_dir/pre-push" <<'HOOK'
-#!/usr/bin/env bash
-set -euo pipefail
-input="$(cat)"
-bad=()
+#!/bin/sh
+# /bin/sh が Bash の場合、Bash は起動時に環境から関数を import する。Bash の POSIX モードでは
+# unset は特別 builtin として関数より先に解決されるため、まず builtin という名前の関数を落としてから
+# declare -F の一覧を unset する。Dash などでは BASH_VERSION が無く、この分岐は実行されない。
+unset -f builtin 2>/dev/null || :
+case ${BASH_VERSION:+yes} in
+  yes)
+    while builtin read -r _ _ fn; do
+      builtin unset -f "$fn"
+    done <<EOF_FUNCS
+$(builtin declare -F)
+EOF_FUNCS
+    ;;
+esac
+set -eu
+input_file="$PELWAY_AGENT_HOOKS_DIR/push-input"
+cat >"$input_file"
+bad_file="$PELWAY_AGENT_HOOKS_DIR/bad-authors"
+: >"$bad_file"
+tab=$(printf '\011')
 while read -r _lref loid _rref _roid; do
-  [[ -n "${loid:-}" && ! "$loid" =~ ^0+$ ]] || continue # 削除（全ゼロ）は確かめるコミットが無い
-  # 代入の形で呼び、git log の失敗で止める（プロセス置換だと失敗が通ってしまう）。
+  [ -n "${loid:-}" ] || continue
+  case "$loid" in
+    *[!0]*) ;;
+    *) continue ;; # 削除（全ゼロ）は確かめるコミットが無い
+  esac
   # --no-replace-objects: refs/replace で別のコミット（名義の違うもの）に見せ替えた履歴を読まないため
-  log="$(git --no-replace-objects log --format='%h%x09%an%x09%cn' "$loid" --not --remotes=origin)"
-  while IFS=$'\t' read -r h an cn; do
-    [[ -n "$h" ]] || continue
-    [[ "$an" == "$PELWAY_AGENT_PUSH_NAME" && "$cn" == "$PELWAY_AGENT_PUSH_NAME" ]] || bad+=("$h author=$an committer=$cn")
-  done <<<"$log"
-done <<<"$input"
-if ((${#bad[@]})); then
+  log="$(git --no-replace-objects log --format='%h%x09%an%x09%cn' "$loid" --not --remotes=origin)" || {
+    echo "agent-gh: push を止めました: $loid の履歴を読めません" >&2
+    exit 1
+  }
+  printf '%s\n' "$log" | while IFS="$tab" read -r h an cn; do
+    [ -n "$h" ] || continue
+    if [ "$an" != "$PELWAY_AGENT_PUSH_NAME" ] || [ "$cn" != "$PELWAY_AGENT_PUSH_NAME" ]; then
+      printf '  %s author=%s committer=%s\n' "$h" "$an" "$cn" >>"$bad_file"
+    fi
+  done
+done <"$input_file"
+if [ -s "$bad_file" ]; then
   echo "agent-gh: push を止めました。$PELWAY_AGENT_PUSH_NAME 以外の名義のコミットが含まれています:" >&2
-  printf '  %s\n' "${bad[@]}" >&2
+  cat "$bad_file" >&2
   echo "agent-gh: $PELWAY_AGENT_PUSH_GUIDE" >&2
   exit 1
 fi
 # Git が送るブランチの木が verify の通った木の印と一致するかを確かめる（#807）。
 # 差が docs/worklogs/ の下だけなら、実装者メモのコミットとして通す。
-if [[ "${PELWAY_AGENT_SKIP_VERIFY_GATE:-}" == 1 ]]; then
+if [ "${PELWAY_AGENT_SKIP_VERIFY_GATE:-}" = 1 ]; then
   echo "agent-gh: PELWAY_AGENT_SKIP_VERIFY_GATE=1 のため verify の印を確かめずに push します" >&2
-elif [[ -n "$PELWAY_AGENT_VERIFY_GATE" ]]; then
-  bash "$PELWAY_AGENT_VERIFY_GATE" "$@" <<<"$input"
+elif [ -n "${PELWAY_AGENT_VERIFY_GATE:-}" ]; then
+  (
+    set -- bash "$PELWAY_AGENT_VERIFY_GATE" "$@"
+    . "$PELWAY_AGENT_CLEAN_ENV"
+  ) <"$input_file"
 else
   echo "agent-gh: push を止めました: verify ゲートの設定がありません" >&2
   exit 1
 fi
 # dev 役では、Git が送るブランチの更新ごとに差分の行数を測り、上限を超えて例外が無ければ止める（#642）
-if [[ -n "$PELWAY_AGENT_PR_SIZE_GATE" ]]; then
-  bash "$PELWAY_AGENT_PR_SIZE_GATE" "$@" <<<"$input"
+if [ -n "${PELWAY_AGENT_PR_SIZE_GATE:-}" ]; then
+  (
+    set -- bash "$PELWAY_AGENT_PR_SIZE_GATE" "$@"
+    . "$PELWAY_AGENT_CLEAN_ENV"
+  ) <"$input_file"
 fi
-# スコープと値は `-z` の NUL 区切り（scope\0value\0 の並び）で読む。タブや改行を含むパスを壊さないため
-# （`--show-scope` の区切りはタブで、パスにタブがあると awk のフィールド切りで後ろが落ちる）。
-# agent-gh はこのフックを core.hooksPath の一時設定（command スコープの -c）経由で起動するため、
-# 照会は必ず終了コード 0 で、command スコープの値として一時フックの dir が取れなければならない。
-# 「キー無し」（終了コード 1）を「設定なし＝既定の場所」と読むと、照会自体の失敗（読み取り先を
-# GIT_CONFIG で別ファイルに固定された環境など）を「設定なし」と取り違え、既存のフックを見逃した
-# まま push してしまう。終了コード 0 以外、または command スコープの値に一時フックの dir が無い
-# ときは、既存のフックを確認できないまま push しない。NUL を含む出力は bash の変数に入らず、
-# プロセス置換は終了コードを返さないため、一時ファイルに書いて値と終了コードを同じ呼び出しから
-# 得る。一時ファイルは一時フックの dir（絶対パス・親側の cleanup が消す）の中に置く。呼び出しの
-# TMPDIR が相対パスや存在しない dir を指していても、確実に作れる場所にするため。
+# スコープと値は `-z` の NUL 区切り（scope\0value\0 の並び）で読む。タブや改行を含むパスを壊さないよう、
+# POSIX shell の read では扱えない NUL 区切りの解析と元のフックの起動を Python helper に委譲する。
+# 元のフックは利用者またはリポジトリが置く任意の処理なので、環境を消毒せずに呼ぶ（#701）。
 cfg_out="$PELWAY_AGENT_HOOKS_DIR/cfg.out"
+cfg_err="$PELWAY_AGENT_HOOKS_DIR/cfg.err"
 cfg_rc=0
-cfg_err="$(git config -z --show-scope --get-all --type=path core.hooksPath 2>&1 >"$cfg_out")" || cfg_rc=$?
-orig=""
-got_tmp=0
-while IFS= read -r -d '' scope && IFS= read -r -d '' val; do
-  if [[ "$scope" == command ]]; then
-    [[ "$val" == "$PELWAY_AGENT_HOOKS_DIR" ]] && got_tmp=1
-  else
-    orig="$val"
-  fi
-done <"$cfg_out"
-if ((cfg_rc != 0)); then
-  echo "agent-gh: core.hooksPath の読み取りに失敗したため push を止めました${cfg_err:+: $cfg_err}" >&2
-  exit 1
-fi
-if ((!got_tmp)); then
-  echo "agent-gh: core.hooksPath の照会で一時フックの設定を確認できないため push を止めました" >&2
-  exit 1
-fi
-orig="${orig:-$(git rev-parse --git-common-dir)/hooks}"
-if [[ -x "$orig/pre-push" ]]; then
-  "$orig/pre-push" "$@" <<<"$input"
-fi
+git config -z --show-scope --get-all --type=path core.hooksPath >"$cfg_out" 2>"$cfg_err" || cfg_rc=$?
+python3 -I "$PELWAY_AGENT_ORIGINAL_HOOK" "$PELWAY_AGENT_HOOKS_DIR" "$cfg_out" "$cfg_err" "$cfg_rc" "$@" <"$input_file"
 HOOK
     chmod 700 "$hooks_dir/pre-push"
     if [[ ! -x "$hooks_dir/pre-push" ]]; then
@@ -725,15 +867,18 @@ HOOK
     fi
     # verify のゲート（#807）は dev / review の両方の push に掛ける。pr-size のゲート（#642）は dev 役だけに掛け、
     # review 役では空にして呼び出し元の値も使わない
-    PELWAY_AGENT_VERIFY_GATE="$(CDPATH='' cd "$(dirname "$0")" && pwd)/agent-gh-verify-gate"
+    scripts_dir="$(CDPATH='' cd "$(dirname "$0")" && pwd)"
+    PELWAY_AGENT_VERIFY_GATE="$scripts_dir/agent-gh-verify-gate"
+    PELWAY_AGENT_CLEAN_ENV="$scripts_dir/agent-gh-clean-env"
+    PELWAY_AGENT_ORIGINAL_HOOK="$scripts_dir/agent-gh-run-original-hook"
     if [[ "$role" == dev ]]; then
       PELWAY_AGENT_PUSH_GUIDE="該当コミットを scripts/agent-gh dev git commit で作り直してから push してください"
-      PELWAY_AGENT_PR_SIZE_GATE="$(CDPATH='' cd "$(dirname "$0")" && pwd)/agent-gh-pr-size-gate"
+      PELWAY_AGENT_PR_SIZE_GATE="$scripts_dir/agent-gh-pr-size-gate"
     else
       PELWAY_AGENT_PUSH_GUIDE="該当コミットを $push_name の名義で作り直してから push してください"
       PELWAY_AGENT_PR_SIZE_GATE=""
     fi
-    export PELWAY_AGENT_PUSH_NAME="$push_name" PELWAY_AGENT_PUSH_GUIDE PELWAY_AGENT_HOOKS_DIR="$hooks_dir" PELWAY_AGENT_PR_SIZE_GATE PELWAY_AGENT_VERIFY_GATE
+    export PELWAY_AGENT_PUSH_NAME="$push_name" PELWAY_AGENT_PUSH_GUIDE PELWAY_AGENT_HOOKS_DIR="$hooks_dir" PELWAY_AGENT_PR_SIZE_GATE PELWAY_AGENT_VERIFY_GATE PELWAY_AGENT_CLEAN_ENV PELWAY_AGENT_ORIGINAL_HOOK
     # git_cfg の最後（呼び出し元の引数とサブコマンドの直前）に置き、ほかの設定より後で効かせる。
     git_cfg+=(-c "core.hooksPath=$hooks_dir")
   fi

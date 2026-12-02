@@ -102,10 +102,10 @@ check implementer_memo_only_push .agents/skills/implement-issue/SKILL.md \
   '反論だけで直すものが無い round' \
   '実装者メモのコミットだけを push して head を動かす'
 
-# 指揮役: 正本への参照と、改善ループの材料。
+# 指揮役: 正本への参照と、改善ループの材料（改善ループの節は docs/agents/command-team-details.md にある）。
 check conductor_reference .agents/skills/command-team/SKILL.md \
   'must-fix への反論の形は skill `implement-issue` の手順 9'
-check conductor_improvement_material .agents/skills/command-team/SKILL.md \
+check conductor_improvement_material docs/agents/command-team-details.md \
   '反論による撤回と再判定による撤回は、レビュー担当が前のラウンドに出した誤った指摘なので、レビュー担当側の材料として扱う'
 
 # 仕様: 入口A の流れの一文。
