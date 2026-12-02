@@ -391,10 +391,10 @@ push_longopt() { ((${#1} >= $3)) && [[ "$2" == "$1"* ]]; }
 
 # push_targets <git push の引数（push より後）...>: push 先から署名を付け直す対象を決める（#641）。
 # 結果: push_remote と push_branches（ブランチ名の配列。重複なし）、push_fallback（1 なら
-# agent-gh-resign を位置引数なしで呼び、resign が @{u} から対象を決める）、push_dry_run
+# agent-gh-resign へ upstream と pre-push の入力から決めた remote・branch・base を渡す）、push_dry_run
 # （1 なら試行で何も push されないため resign を呼ばない）。
-# - refspec を省いた push、--all / --branches / --mirror / --tags / --prune / --repo、glob を含む refspec、
-#   detached HEAD の HEAD は fallback（今までどおり）
+# - refspec を省いた push、remote だけを指定した push、--all / --branches / --mirror / --tags / --prune / --repo、
+#   glob を含む refspec、detached HEAD の HEAD は fallback（今までどおり）
 # - 削除（:dst、-d / --delete）、サブモジュールだけを送る --recurse-submodules=only（push.recurseSubmodules=only の
 #   設定を含む。後の指定や否定形で解除される）、ブランチ以外（refs/tags/ など refs/heads/ でない refs/）は対象にしない
 # - src:dst は dst、コロンの無い refspec はそれ自身（HEAD は今のブランチ名）。先頭の + と refs/heads/ は除く
@@ -471,7 +471,14 @@ push_targets() {
   ((delete || submod_only)) && { push_fallback=0; return 0; }
   ((push_fallback)) && return 0
   if ((${#positional[@]} < 2)); then
-    ((${#positional[@]} == 1)) && push_remote="${positional[0]}"
+    if ((${#positional[@]} == 1)); then
+      # 位置引数が 1 つでも、それは remote とは限らない。HEAD やブランチ名を
+      # remote として resign に渡すと追跡 ref を引けないため、登録済みの remote 名と
+      # 完全一致するときだけ採用し、それ以外は upstream 側の remote に任せる。
+      while IFS= read -r remote_name; do
+        [[ "$remote_name" == "${positional[0]}" ]] && push_remote="${positional[0]}"
+      done < <(git remote 2>/dev/null)
+    fi
     push_fallback=1
     return 0
   fi
@@ -792,7 +799,7 @@ HOOK
         done
       fi
       if ((resign_rc != 0)); then
-        echo "agent-gh: 署名付きコミットへの付け替えに失敗しました（push 自体は成功）。push 前のリモート SHA を第 3 引数にして scripts/agent-gh-resign を再実行できます。スキップは PELWAY_AGENT_SKIP_RESIGN=1" >&2
+        echo "agent-gh: 署名付きコミットへの付け替えに失敗しました（push 自体は成功）。PELWAY_AGENT_PUSH_NAME=<対象 App 名> PELWAY_AGENT_PUSH_EMAIL=<対象 App の email> を付け、push 前のリモート SHA を第 3 引数にして scripts/agent-gh-resign を再実行できます。スキップは PELWAY_AGENT_SKIP_RESIGN=1" >&2
         exit 4
       fi
     fi

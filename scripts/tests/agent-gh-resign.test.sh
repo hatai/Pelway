@@ -425,6 +425,29 @@ git -C "$REMOTE_DIR" cat-file -p "$fallback_tip" | grep -q '^gpgsig ' ||
   failures+=("push_upstream_fallback: remote tip unsigned")
 [[ "$(git -C "$REPO" rev-parse HEAD)" == "$fallback_tip" ]] ||
   failures+=("push_upstream_fallback: local branch not moved to signed tip")
+mutations=$(grep -c 'api graphql' "$CALL_LOG" || true)
+[[ "$mutations" == 1 ]] || failures+=("push_upstream_fallback: $mutations mutations, want 1")
+
+# --- 9c. remote だけを指定した push でも upstream の更新前 SHA を渡して署名する（#685 round 4） ---
+git -C "$REPO" switch -qc agent/push-origin-only origin/main
+echo origin-base >"$REPO/origin-base.txt"
+git -C "$REPO" add origin-base.txt
+git -C "$REPO" commit -qm "feat: origin base"
+git -C "$REPO" push -qu origin HEAD
+git -C "$REPO" branch -q --set-upstream-to=origin/agent/push-origin-only
+echo origin-new >"$REPO/origin-new.txt"
+git -C "$REPO" add origin-new.txt
+git -C "$REPO" commit -qm "feat: origin new"
+: >"$CALL_LOG"
+(cd "$REPO" && PELWAY_AGENT_FNOX_CONFIG="$ROOT/fnox.toml" PELWAY_AGENT_SKIP_VERIFY_GATE=1 bash "$AGENT_GH" dev git push origin \
+  >"$ROOT/push_origin_only.out" 2>"$ROOT/push_origin_only.err")
+RC=$?
+[[ "$RC" == 0 ]] || failures+=("push_origin_only: exit $RC, want 0 ($(cat "$ROOT/push_origin_only.err"))")
+origin_tip="$(git -C "$REMOTE_DIR" rev-parse refs/heads/agent/push-origin-only)"
+git -C "$REMOTE_DIR" cat-file -p "$origin_tip" | grep -q '^gpgsig ' ||
+  failures+=("push_origin_only: remote tip unsigned")
+mutations=$(grep -c 'api graphql' "$CALL_LOG" || true)
+[[ "$mutations" == 1 ]] || failures+=("push_origin_only: $mutations mutations, want 1")
 
 # --- 10. 決めた追跡 ref が無いときは、署名なしのまま残ったことを警告して終了コード 0 ---
 run_resign resign_no_tracking origin agent/nope
