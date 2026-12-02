@@ -26,6 +26,18 @@
 
 使ったスキル: `.agents/skills/triage`、`.agents/skills/implement-issue`、`.agents/skills/write-pull-request`、`.agents/skills/pr-watch`。`.agents/skills/investigate-bug` からは保存場所の慣習（`docs/worklogs/bugs/<slug>/report.md`）と証跡・根本原因の切り分け方だけを借り、手順 5 の報告形式（報告の読み取り・症状・修正済みか・再現・根本原因・修正案・未解決の問い・使ったスキル）には寄せていない
 
+## 実装者メモ（round 2）
+
+対象 head: 673bbd38f619b3ccbe57fc86570a041392efdb1e
+
+1. 詰まった箇所: レビュー指摘の確認中に、開発リードから「ほかのスレッド（c1b8ace9 など）や #397 は調べない・触らない」という範囲指示が入った。#397 と無関係なスレッドには触れず、must-fix が要求する PR #416 の委託 metadata だけを T3 thread metadata で確認した。round 2 の `mise run verify` は初回 33.79s で `target` 配下の多数の `No such file or directory` により失敗し、1 回のやり直しは 528.82s で通った。
+2. 曖昧だった文: 「範囲はこのレビューの must-fix と nit だけ。ほかのスレッド（c1b8ace9 など）や #397 は調べない・触らない。」
+3. 仮定と解釈: この指示は #397 と無関係なスレッドへの追加調査を止める意味と解釈した。must-fix が要求する PR #416 の委託 metadata は範囲内と判断し、実装スレッドと Claude 子スレッドの metadata を確認した。
+4. 足りなかった情報・検証手段: 2026-11-17 08:45Z の委託入力と子スレッド metadata、当時のプロセス親子関係は残っていない。
+5. 改善案: 委託の調査では、子スレッドが settle される前に `delegate_task` の入力・子 thread id・branch・worktreePath を worklog に残す。
+
+使ったスキル: `.agents/skills/implement-issue`、`.agents/skills/write-pull-request`
+
 ## 検証ログ
 
 - `socat` TCP listener probe: `socat_tcp_echo_ok=1`
