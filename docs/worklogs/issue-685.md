@@ -11,6 +11,25 @@
 - 失敗の筋: 付け替え後の食い違いが標準エラーだけに残り、巡回側が検知できない。
   確かめ方: `bash scripts/tests/agent-gh-resign.test.sh` の `resign_postverify_alert` と `bash scripts/tests/conductor-watch-resign-alert.test.sh` で、キューへの通知と conductor-watch の出力・消費を確かめる。
 
+## 失敗の筋（最終）
+
+- 失敗の筋: `.github/workflows/` への変更を含む push を createCommitOnBranch で作り直そうとして失敗し、元ブランチが巻き戻ったまま残る。
+  確かめ方: `bash scripts/tests/agent-gh-resign.test.sh` の `resign_workflow_guard` で、ref 作成・更新 API が呼ばれずリモート先頭が変わらないことを確かめる。
+- 失敗の筋: 以前からブランチに残っている署名なしコミットまで対象に拾い、今回 push した範囲外のコミットを不完全に作り直す。
+  確かめ方: `bash scripts/tests/agent-gh-resign.test.sh` の `resign_current_push_only` で、mutation が今回の App コミット 1 件だけであることを確かめる。
+- 失敗の筋: author または committer の名前か email が対象 App でないコミットを API 上の App 名義に取り違えて再作成し、監査上の帰属を壊す。
+  確かめ方: `bash scripts/tests/agent-gh-resign.test.sh` の `resign_human_in_push` と `resign_bot_email_mismatch` で、API 呼び出しが 0 回で警告が出ることを確かめる。
+- 失敗の筋: refspec を省いた push で base が `agent-gh-resign` に渡らず、base 未指定の fail-closed 動作によって署名なしのコミットが残る。
+  確かめ方: `bash scripts/tests/agent-gh-resign.test.sh` の `push_upstream_fallback` で、refspec を省いた push の最終状態が署名付きになることを確かめる。
+- 失敗の筋: 空コミット、mode 変更、symlink、submodule、マージなど API で表現できないコミットを部分的に作り直し、tree が元と食い違う。
+  確かめ方: `bash scripts/tests/agent-gh-resign.test.sh` の `check_unrepresentable` で、各種類について ref 作成・更新 API が呼ばれずリモート先頭が変わらないことを確かめる。
+- 失敗の筋: mutation の途中失敗で、作成済みの分だけ元ブランチに反映された部分状態が残る。
+  確かめ方: `bash scripts/tests/agent-gh-resign.test.sh` の `resign_mutation_failure` で、元ブランチへの PATCH が 0 回、一時ブランチの DELETE が 1 回、リモート先頭が元の SHA のままであることを確かめる。
+- 失敗の筋: 付け替え後の食い違いが標準エラーだけに残り、巡回側が検知できない。
+  確かめ方: `bash scripts/tests/agent-gh-resign.test.sh` の `resign_postverify_alert` と `bash scripts/tests/conductor-watch-resign-alert.test.sh` で、キュー通知、conductor-watch の出力、不正値の拒否を確かめる。
+
+実装前の筋のうち外したものはない。round 2 で upstream fallback の base 欠落と、bot 名に外部の email を組み合わせたコミットの筋を足した。
+
 ## 実装者メモ（round 1）
 
 対象 head: 1ed88f089cec861a336bddb6613c7a49cbf00f30
@@ -22,3 +41,15 @@
 5. 改善案: `.agents/skills/implement-issue/SKILL.md` の「手順 4」に「対象が push 後処理のときは、再現テストで成功後の ref 更新だけでなく失敗時の ref 不変も受け入れ条件ごとに観察する」と足す。
 
 使ったスキル: triage、implement-issue、write-pull-request、pr-watch、`.agents/skills/diagnosing-bugs`（disk full の切り分けに相当する再現確認）
+
+## 実装者メモ（round 2）
+
+対象 head: c50834c3ceb571ddcd18a7cb1815f142f4552847
+
+1. 詰まった箇所: `scripts/tests/agent-gh.test.sh` の偽の git は upstream も pre-push の入力も返さないため、fallback で upstream を引く実装に変えた時点で既存の照会回数が 1 回から 2 回に変わった。実装側の照会と `agent-gh-resign` 側の照会を分けてコメントし、回数の期待を直した。
+2. 曖昧だった文: 「upstream fallback でも base を渡し、その経路で最終状態が署名付きになることを確かめる回帰試験にする」（PR #877 の Devin レビュー must-fix）。
+3. 仮定と解釈: upstream fallback は upstream の追跡ブランチを対象にするが、`git push origin` のように remote だけが明示されたときは upstream 側の remote 名より明示された remote を優先すると解釈した。base を pre-push の入力から引けないときは署名せず従来どおり fail-closed に残す解釈を選んだ。email の照合は `agent-gh` が git commit に使う email を `PELWAY_AGENT_PUSH_EMAIL` で渡す形にし、値が無い直接実行では照合できないコミットとして署名しない解釈を選んだ。nit の `agent-gh-resign.test.sh:212` のコメントは、現在の処理が巻き戻しではなく元ブランチの付け替えであるため直した。
+4. 足りなかった情報・検証手段: `push.default` のすべての値と upstream remote が push 先と違う組み合わせを実機で網羅する検証は無い。round 2 の回帰試験は upstream が `origin/agent/upstream-fallback` の通常形で、refspec を省いた push の最終状態が署名付きになることを確かめるに留めた。
+5. 改善案: `scripts/tests/agent-gh.test.sh` の偽の git が upstream と pre-push の入力を模擬できるようにし、fallback で `agent-gh-resign` に渡る remote・branch・base を単体試験でも直接確かめられるようにする。
+
+使ったスキル: implement-issue、write-pull-request、ja-text-communication
