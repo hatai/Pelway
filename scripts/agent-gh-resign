@@ -289,9 +289,10 @@ if [[ -z "$new_tree" || "$new_tree" != "$old_tree" ]]; then
   fail "一時ブランチの tree が元の先頭と一致しません。元ブランチは $remote_head のままです" 4
 fi
 
-# 9. ここで初めて元ブランチを動かし、直後にリモート先頭と tree を再検証する。
-move_payload="$(jq -n --arg sha "$new_tip" '{sha: $sha, force: true}')"
-if ! gh api -X PATCH "repos/$repo/git/refs/heads/$branch" --input - <<<"$move_payload" >/dev/null; then
+# 9. ここで初めて元ブランチを動かす。force-with-lease で、手順 6 で読んだ
+# remote_head が今のリモート先頭であることを更新の条件にする（途中に別の push が
+# 入ったときは Git が拒否し、元ブランチを上書きしない）。
+if ! git "${gitcfg[@]}" push -q --force-with-lease="refs/heads/$branch:$remote_head" "$remote" "$new_tip:refs/heads/$branch" 2>"$tmp_dir/move.err"; then
   delete_tmp_branch
   fail "元ブランチの付け替えに失敗しました（元ブランチは $remote_head のまま）" 4
 fi

@@ -128,9 +128,12 @@ cat >"$BIN/git" <<'EOF'
 #!/usr/bin/env bash
 { printf 'GH_TOKEN=%s\n' "${GH_TOKEN:-}"; printf 'GH_CONFIG_DIR=%s\n' "${GH_CONFIG_DIR:-}"; printf 'GH_TELEMETRY=%s\n' "${GH_TELEMETRY:-}"; printf 'DO_NOT_TRACK=%s\n' "${DO_NOT_TRACK:-}"; printf 'ARGS=%s\n' "$*"; } >>"$CALL_LOG"
 # FAKE_GIT_HEAD があれば、symbolic-ref（今のブランチ名の問い合わせ）にその名前を返す（#641）。
-[[ "$*" == "remote" ]] && printf 'origin\n'
+[[ "$*" == "remote" ]] && printf '%b' "${FAKE_GIT_REMOTES:-origin\n}"
 [[ "$*" != *rev-parse* || -z "${FAKE_GIT_UPSTREAM:-}" ]] || printf '%s\n' "$FAKE_GIT_UPSTREAM"
 [[ "$*" != "config --get remote.pushDefault" ]] || printf '%s\n' "${FAKE_GIT_PUSHDEFAULT:-}"
+case "$*" in
+  "config --get branch."*".pushRemote") printf '%s\n' "${FAKE_GIT_BRANCH_PUSHREMOTE:-}" ;;
+esac
 if [[ "$*" == *push* && -n "${FAKE_GIT_PUSH_INPUT:-}" && -n "${PELWAY_AGENT_HOOKS_DIR:-}" ]]; then
   printf '%s\n' "$FAKE_GIT_PUSH_INPUT" >"$PELWAY_AGENT_HOOKS_DIR/push-input"
 fi
@@ -402,6 +405,15 @@ api_calls=$(grep -c '^ARGS=api ' "$ROOT/push_default_mismatch.log" || true)
 FAKE_GIT_UPSTREAM=origin/agent/upstream FAKE_GIT_PUSH_INPUT="l l refs/heads/agent/upstream $basehex" push_run push_repo_mismatch --repo other
 api_calls=$(grep -c '^ARGS=api ' "$ROOT/push_repo_mismatch.log" || true)
 [[ "$api_calls" == 0 ]] || failures+=("push_repo_mismatch: $api_calls api calls, want 0")
+FAKE_GIT_HEAD=agent/cur FAKE_GIT_UPSTREAM=origin/agent/upstream FAKE_GIT_PUSH_INPUT="l l refs/heads/agent/upstream $basehex" FAKE_GIT_BRANCH_PUSHREMOTE=other FAKE_GIT_REMOTES='origin\nother\n' push_run push_branch_pushremote_mismatch
+api_calls=$(grep -c '^ARGS=api ' "$ROOT/push_branch_pushremote_mismatch.log" || true)
+[[ "$api_calls" == 0 ]] || failures+=("push_branch_pushremote_mismatch: $api_calls api calls, want 0")
+FAKE_GIT_UPSTREAM=origin/agent/upstream FAKE_GIT_PUSH_INPUT="l l refs/heads/agent/upstream $basehex" FAKE_GIT_REMOTES='origin\nother\n' push_run push_positional_beats_repo --repo origin other
+api_calls=$(grep -c '^ARGS=api ' "$ROOT/push_positional_beats_repo.log" || true)
+[[ "$api_calls" == 0 ]] || failures+=("push_positional_beats_repo: $api_calls api calls, want 0")
+FAKE_GIT_UPSTREAM=origin/agent/upstream FAKE_GIT_PUSH_INPUT="l l refs/heads/agent/upstream $basehex" push_run push_url_single https://github.com/hatai/Pelway.git
+api_calls=$(grep -c '^ARGS=api ' "$ROOT/push_url_single.log" || true)
+[[ "$api_calls" == 0 ]] || failures+=("push_url_single: $api_calls api calls, want 0")
 # 複数のブランチの push は、ブランチごとに 1 回ずつ
 push_run push_multi origin a:agent/A b:agent/B
 expect_push_targets push_multi "origin/agent/A origin/agent/B" 0
@@ -469,9 +481,9 @@ expect_push_targets push_all_abbrev "" 2
 # --repo は値を取る: 値として --no-dry-run を消費するため dry-run のまま（何も push されない）
 push_run push_repo_value_no_dry -n --repo --no-dry-run --no-all origin feature:agent/X
 expect_push_targets push_repo_value_no_dry "" 0
-# --repo が -n を値として消費すると実 push になる（fallback で resign を呼ぶ）
+# --repo が -n を値として消費すると実 push になる。位置引数の origin は --repo より優先される
 push_run push_repo_value_flag --repo -n origin HEAD:agent/X
-expect_push_targets push_repo_value_flag "" 2
+expect_push_targets push_repo_value_flag "origin/agent/X" 0
 # --end-of-options 以降はオプションとして解釈しない。--no-dry-run も位置引数のため dry-run のまま
 push_run push_end_of_options -n --end-of-options origin --no-dry-run
 expect_push_targets push_end_of_options "" 0

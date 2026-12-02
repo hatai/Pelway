@@ -96,6 +96,13 @@ if [[ "$endpoint" == "graphql" ]]; then
   } >"$REMOTE_DIR/.new-commit"
   sha="$(git -C "$REMOTE_DIR" hash-object -t commit -w --stdin <"$REMOTE_DIR/.new-commit")"
   git -C "$REMOTE_DIR" update-ref "refs/heads/$b" "$sha"
+  if [[ "${CORRUPT_BEFORE_MOVE:-}" == 1 && -n "${CONCURRENT_BRANCH:-}" && ! -e "$REMOTE_DIR/.concurrent-push-done" ]]; then
+    cur="$(git -C "$REMOTE_DIR" rev-parse "refs/heads/$CONCURRENT_BRANCH")"
+    tree="$(git -C "$REMOTE_DIR" rev-parse "$cur^{tree}")"
+    concurrent="$(printf 'concurrent push\n' | git -C "$REMOTE_DIR" commit-tree "$tree" -p "$cur")"
+    git -C "$REMOTE_DIR" update-ref "refs/heads/$CONCURRENT_BRANCH" "$concurrent"
+    : >"$REMOTE_DIR/.concurrent-push-done"
+  fi
   out="$(printf '{"data":{"createCommitOnBranch":{"commit":{"oid":"%s"}}}}' "$sha")"
 else
   case "$method:$endpoint" in
@@ -213,9 +220,6 @@ run_resign resign_two_commits
 
 mutations=$(grep -c 'api graphql' "$CALL_LOG" || true)
 [[ "$mutations" == 2 ]] || failures+=("resign_two_commits: $mutations mutations, want 2")
-rewinds=$(grep -c -- '-X PATCH' "$CALL_LOG" || true)
-[[ "$rewinds" == 1 ]] || failures+=("resign_two_commits: $rewinds ref PATCHes, want 1（元ブランチの付け替え）")
-
 signed_tip="$(git -C "$REMOTE_DIR" rev-parse refs/heads/agent/test-branch)"
 [[ "$signed_tip" != "$unsigned_tip" ]] || failures+=("resign_two_commits: remote tip unchanged")
 git -C "$REMOTE_DIR" cat-file -p "$signed_tip" | grep -q '^gpgsig ' ||
@@ -496,7 +500,17 @@ git -C "$REPO" commit -qm "feat: alert"
 alert_base="$(git -C "$REMOTE_DIR" rev-parse refs/heads/agent/test-branch)"
 git -C "$REPO" push -q origin HEAD
 export PELWAY_BOARD_QUEUE_DIR="$ROOT/board-queue"
-CORRUPT_AFTER_PATCH=1 run_resign resign_postverify_alert origin agent/test-branch "$alert_base"
+cat >"$REMOTE_DIR/hooks/post-receive" <<EOF
+#!/bin/sh
+while read -r old new ref; do
+  if [ "\$ref" = "refs/heads/agent/test-branch" ]; then
+    git -C "$REMOTE_DIR" update-ref "\$ref" "\$old"
+  fi
+done
+EOF
+chmod +x "$REMOTE_DIR/hooks/post-receive"
+run_resign resign_postverify_alert origin agent/test-branch "$alert_base"
+rm -f "$REMOTE_DIR/hooks/post-receive"
 [[ "$RC" != 0 ]] || failures+=("resign_postverify_alert: exit 0, want non-zero")
 alert_file="$(find "$ROOT/board-queue" -maxdepth 1 -name 'resign-alert-*.json' -print -quit 2>/dev/null)"
 [[ -n "$alert_file" ]] || failures+=("resign_postverify_alert: no queue alert")
@@ -648,6 +662,26 @@ run_resign resign_replace_fixture origin agent/replace-fixture 00000000000000000
 [[ "$(git -C "$REMOTE_DIR" show refs/heads/agent/replace-fixture:replace.txt 2>/dev/null)" == original ]] ||
   failures+=("resign_replace_fixture: replaced content was signed")
 git -C "$REPO" replace -d "$orig_commit" 2>/dev/null || true
+git -C "$REPO" reset -q --hard
+
+
+# --- 21. 付け替え直前の並行 push は lease で拒否し、元ブランチを上書きしない ---
+git -C "$REPO" switch -qc agent/lease-race origin/main
+echo lease >"$REPO/lease.txt"
+git -C "$REPO" add lease.txt
+git -C "$REPO" commit -qm "feat: lease"
+git -C "$REPO" push -q origin HEAD
+git -C "$REPO" update-ref refs/remotes/origin/agent/lease-race HEAD
+lease_before="$(git -C "$REMOTE_DIR" rev-parse refs/heads/agent/lease-race)"
+CORRUPT_BEFORE_MOVE=1 CONCURRENT_BRANCH=agent/lease-race run_resign resign_lease_race origin agent/lease-race 0000000000000000000000000000000000000000
+[[ "$RC" != 0 ]] || failures+=("resign_lease_race: exit 0, want non-zero")
+lease_after="$(git -C "$REMOTE_DIR" rev-parse refs/heads/agent/lease-race)"
+[[ "$lease_after" != "$lease_before" ]] || failures+=("resign_lease_race: concurrent fixture did not move remote")
+[[ "$(git -C "$REMOTE_DIR" rev-parse "$lease_after^")" == "$lease_before" ]] ||
+  failures+=("resign_lease_race: original branch was overwritten")
+deletes=$(grep -c -- '-X DELETE' "$CALL_LOG" || true)
+[[ "$deletes" == 1 ]] || failures+=("resign_lease_race: $deletes DELETEs, want 1")
+rm -f "$REMOTE_DIR/.concurrent-push-done"
 
 if ((${#failures[@]})); then
   printf 'FAIL %s\n' "${failures[@]}"
