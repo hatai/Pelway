@@ -471,6 +471,7 @@ push_targets() {
   ((delete || submod_only)) && { push_fallback=0; return 0; }
   ((push_fallback)) && return 0
   if ((${#positional[@]} < 2)); then
+    ((${#positional[@]} == 1)) && push_remote="${positional[0]}"
     push_fallback=1
     return 0
   fi
@@ -735,11 +736,13 @@ HOOK
     if [[ "$role" == dev ]]; then
       PELWAY_AGENT_PUSH_GUIDE="該当コミットを scripts/agent-gh dev git commit で作り直してから push してください"
       PELWAY_AGENT_PR_SIZE_GATE="$scripts_dir/agent-gh-pr-size-gate"
+      PELWAY_AGENT_PUSH_EMAIL="$email"
     else
       PELWAY_AGENT_PUSH_GUIDE="該当コミットを $push_name の名義で作り直してから push してください"
       PELWAY_AGENT_PR_SIZE_GATE=""
+      PELWAY_AGENT_PUSH_EMAIL=""
     fi
-    export PELWAY_AGENT_PUSH_NAME="$push_name" PELWAY_AGENT_PUSH_GUIDE PELWAY_AGENT_HOOKS_DIR="$hooks_dir" PELWAY_AGENT_PR_SIZE_GATE PELWAY_AGENT_VERIFY_GATE PELWAY_AGENT_CLEAN_ENV PELWAY_AGENT_ORIGINAL_HOOK
+    export PELWAY_AGENT_PUSH_NAME="$push_name" PELWAY_AGENT_PUSH_EMAIL PELWAY_AGENT_PUSH_GUIDE PELWAY_AGENT_HOOKS_DIR="$hooks_dir" PELWAY_AGENT_PR_SIZE_GATE PELWAY_AGENT_VERIFY_GATE PELWAY_AGENT_CLEAN_ENV PELWAY_AGENT_ORIGINAL_HOOK
     # git_cfg の最後（呼び出し元の引数とサブコマンドの直前）に置き、ほかの設定より後で効かせる。
     git_cfg+=(-c "core.hooksPath=$hooks_dir")
   fi
@@ -755,7 +758,24 @@ HOOK
         : # --dry-run / -n の試行では何も push されていないため、署名の付け直しは呼ばない
       else
         if ((push_fallback)); then
-          GH_TOKEN="$token" bash "$resign" || resign_rc=$?
+          upstream="$(git rev-parse --abbrev-ref --symbolic-full-name '@{u}' 2>/dev/null || true)"
+          if [[ "$upstream" == */* ]]; then
+            fallback_remote="${push_remote:-${upstream%%/*}}"
+            fallback_branch="${upstream#*/}"
+            push_base=""
+            if [[ -f "$hooks_dir/push-input" ]]; then
+              while read -r _lref _loid rref roid; do
+                [[ "$rref" == "refs/heads/$fallback_branch" ]] && push_base="$roid"
+              done <"$hooks_dir/push-input"
+            fi
+            if [[ -n "$push_base" ]]; then
+              GH_TOKEN="$token" bash "$resign" "$fallback_remote" "$fallback_branch" "$push_base" || resign_rc=$?
+            else
+              GH_TOKEN="$token" bash "$resign" || resign_rc=$?
+            fi
+          else
+            GH_TOKEN="$token" bash "$resign" || resign_rc=$?
+          fi
         fi
         for t in ${push_branches[@]+"${push_branches[@]}"}; do
           push_base=""

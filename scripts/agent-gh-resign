@@ -7,7 +7,7 @@
 # GitHub App の名義ではローカル署名ができない（App アカウントに鍵を登録できない）ため、
 # GraphQL mutation で GitHub 側にコミットを作らせ、GitHub 自身の署名を受ける。
 # 手順: 今回 push した範囲の署名なしコミットを洗い出し → 全件が API で表現でき、
-#   author/committer が対象 App か検査 → 一時ブランチで全件を連鎖作成 → tree を照合
+#   author/committer の名前と email が対象 App か検査 → 一時ブランチで全件を連鎖作成 → tree を照合
 #   → 元ブランチを 1 回だけ付け替え → リモート先頭と tree を再検証 → 一時ブランチを消す
 # 表現できない変更（.github/workflows/・新規の実行ファイル・mode 変更・symlink・submodule・
 #   マージ・空コミット）は fileChanges または現在の App 権限では作れないため、その push は
@@ -15,6 +15,8 @@
 # scripts/agent-gh が git push の成功後に、push 先ごとに `<remote> <branch> <base>` を渡して呼ぶ
 #   （base は pre-push が受け取った更新前のリモート SHA。新規ブランチでは全ゼロ）。手で呼ぶときも
 #   base を渡す。base が無いときは「今回 push した範囲」を特定できないため、署名せず警告して終わる。
+#   名義の照合は PELWAY_AGENT_PUSH_NAME（無ければ pelway-dev[bot]）と PELWAY_AGENT_PUSH_EMAIL に従う。
+#   agent-gh は App が git commit に使う email を PELWAY_AGENT_PUSH_EMAIL に渡す。無いときは照合できないため署名しない。
 # 決めた対象の追跡 ref（refs/remotes/<remote>/<branch>）が無いときは、署名なしのまま残ることを警告して 0 で終わる。
 # 前提: GH_TOKEN に対象リポジトリへ contents:write のトークンが入っている。
 # 終了コード: 0 = 署名付きにできた・署名の必要が無い・表現不能や対象外でスキップ、それ以外 = 途中失敗（元ブランチは未着手か不明）
@@ -116,16 +118,20 @@ if ((signed_in_range)); then
   exit 0
 fi
 
-# 3. 忠実に再現できるか検査する。author/committer が対象 App でないコミットは、
+# 3. 忠実に再現できるか検査する。author/committer の名前か email が対象 App でないコミットは、
 #    createCommitOnBranch に author 指定が無いため忠実に再現できない。fileChanges は
 #    「通常ファイルの内容（追加・変更・削除）」だけを表し、workflow 変更は現在の App 権限で作れない。
 expected_actor="${PELWAY_AGENT_PUSH_NAME:-pelway-dev[bot]}"
+expected_email="${PELWAY_AGENT_PUSH_EMAIL:-}"
 unrep_reasons=()
 for sha in "${unsigned[@]}"; do
   an="$(git log -1 --format=%an "$sha")"
+  ae="$(git log -1 --format=%ae "$sha")"
   cn="$(git log -1 --format=%cn "$sha")"
-  if [[ "$an" != "$expected_actor" || "$cn" != "$expected_actor" ]]; then
-    unrep_reasons+=("$sha: author=$an committer=$cn（対象 App $expected_actor ではない）")
+  ce="$(git log -1 --format=%ce "$sha")"
+  if [[ "$an" != "$expected_actor" || "$ae" != "$expected_email" || -z "$expected_email" ||
+        "$cn" != "$expected_actor" || "$ce" != "$expected_email" ]]; then
+    unrep_reasons+=("$sha: author=$an <$ae> committer=$cn <$ce>（対象 App $expected_actor <$expected_email> ではない）")
     continue
   fi
   read -ra parents <<<"$(git log -1 --format=%P "$sha")"

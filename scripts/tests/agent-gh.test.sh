@@ -360,6 +360,7 @@ push_run() {
   RC=$?
 }
 # expect_push_targets <name> <want>: resign が引いた追跡 ref（remote/branch を空白区切り）と @{u} の照会回数
+# fallback では agent-gh も upstream を引くため、偽の git が upstream を返さない既存経路では 2 回になる
 expect_push_targets() {
   local name="$1" want="$2" want_upstream="$3" got upstream
   got="$(sed -n 's|^ARGS=rev-parse --verify -q refs/remotes/||p' "$ROOT/$name.log" | paste -sd' ' -)"
@@ -382,11 +383,11 @@ expect_push_targets push_head_dst "origin/agent/X" 0
 # 値を取るオプション（-o <値>）の値を refspec と取り違えない
 push_run push_option_value -o ci.skip origin feature:agent/Z
 expect_push_targets push_option_value "origin/agent/Z" 0
-# refspec を省いた push は、今までどおり位置引数なしで resign を呼ぶ（resign が @{u} から決める）
+# refspec を省いた push は upstream と pre-push の入力から対象と base を引く。偽の git はどちらも返さないため、ここでは今までどおり位置引数なしで resign を呼ぶ
 push_run push_no_refspec
-expect_push_targets push_no_refspec "" 1
+expect_push_targets push_no_refspec "" 2
 push_run push_remote_only origin
-expect_push_targets push_remote_only "" 1
+expect_push_targets push_remote_only "" 2
 # 複数のブランチの push は、ブランチごとに 1 回ずつ
 push_run push_multi origin a:agent/A b:agent/B
 expect_push_targets push_multi "origin/agent/A origin/agent/B" 0
@@ -401,11 +402,11 @@ push_run push_delete_flag --delete origin agent/X
 expect_push_targets push_delete_flag "" 0
 push_run push_delete_short -d origin agent/X
 expect_push_targets push_delete_short "" 0
-# 上のどれにも当たらない形（--all・--mirror）は、今までどおり位置引数なしで呼ぶ
+# 上のどれにも当たらない形（--all・--mirror）も fallback。偽の git は upstream と push-input を返さないため、ここでは位置引数なしで呼ぶ
 push_run push_all --all origin
-expect_push_targets push_all "" 1
+expect_push_targets push_all "" 2
 push_run push_mirror --mirror origin
-expect_push_targets push_mirror "" 1
+expect_push_targets push_mirror "" 2
 # 試行（--dry-run / -n、まとめ書きの -fn も）では何も push されないため、resign を呼ばない
 push_run push_dry_run --dry-run origin feature:agent/N
 expect_push_targets push_dry_run "" 0
@@ -450,13 +451,13 @@ push_run push_pushopt_joined --push-option=x origin feature:agent/Z
 expect_push_targets push_pushopt_joined "origin/agent/Z" 0
 # fallback を立てる形の一意な省略形も fallback
 push_run push_all_abbrev --al origin
-expect_push_targets push_all_abbrev "" 1
+expect_push_targets push_all_abbrev "" 2
 # --repo は値を取る: 値として --no-dry-run を消費するため dry-run のまま（何も push されない）
 push_run push_repo_value_no_dry -n --repo --no-dry-run --no-all origin feature:agent/X
 expect_push_targets push_repo_value_no_dry "" 0
 # --repo が -n を値として消費すると実 push になる（fallback で resign を呼ぶ）
 push_run push_repo_value_flag --repo -n origin HEAD:agent/X
-expect_push_targets push_repo_value_flag "" 1
+expect_push_targets push_repo_value_flag "" 2
 # --end-of-options 以降はオプションとして解釈しない。--no-dry-run も位置引数のため dry-run のまま
 push_run push_end_of_options -n --end-of-options origin --no-dry-run
 expect_push_targets push_end_of_options "" 0
@@ -503,9 +504,9 @@ GIT_CONFIG="$ROOT/gitconfig-elsewhere" FAKE_GIT_CONFIG_RECURSE='push.recursesubm
 expect_push_targets push_submod_gitconfig_only "origin/agent/X" 0
 unset FAKE_GIT_CONFIG_RECURSE GIT_CONFIG
 push_run push_mirror_abbrev --mi origin
-expect_push_targets push_mirror_abbrev "" 1
+expect_push_targets push_mirror_abbrev "" 2
 push_run push_tags_abbrev --ta origin v1
-expect_push_targets push_tags_abbrev "" 1
+expect_push_targets push_tags_abbrev "" 2
 # まとめ書きの末尾が -o のとき、次の引数はその値（remote と取り違えない）。
 # -f + -o のまとめ書きはスペルチェッカの誤検出になるため -u + -o（-uo）で確かめる
 push_run push_bundle_option_tail -uo ci.skip origin feature:agent/Z

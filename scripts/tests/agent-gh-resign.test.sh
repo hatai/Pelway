@@ -165,6 +165,7 @@ git -C "$REPO" push -q origin HEAD:main
 
 export PATH="$BIN:$PATH"
 export GH_TOKEN=fake-token
+export PELWAY_AGENT_PUSH_EMAIL='9+pelway-dev[bot]@users.noreply.github.com'
 export REMOTE_DIR
 export CALL_LOG="$ROOT/calls.log"
 
@@ -209,7 +210,7 @@ run_resign resign_two_commits
 mutations=$(grep -c 'api graphql' "$CALL_LOG" || true)
 [[ "$mutations" == 2 ]] || failures+=("resign_two_commits: $mutations mutations, want 2")
 rewinds=$(grep -c -- '-X PATCH' "$CALL_LOG" || true)
-[[ "$rewinds" == 1 ]] || failures+=("resign_two_commits: $rewinds ref PATCHes, want 1 (巻き戻しのみ)")
+[[ "$rewinds" == 1 ]] || failures+=("resign_two_commits: $rewinds ref PATCHes, want 1（元ブランチの付け替え）")
 
 signed_tip="$(git -C "$REMOTE_DIR" rev-parse refs/heads/agent/test-branch)"
 [[ "$signed_tip" != "$unsigned_tip" ]] || failures+=("resign_two_commits: remote tip unchanged")
@@ -400,6 +401,27 @@ git -C "$REMOTE_DIR" cat-file -p "$x_tip" | grep -q '^gpgsig ' ||
 [[ "$(git -C "$REPO" rev-parse refs/remotes/origin/agent/x)" == "$x_tip" ]] ||
   failures+=("push_head_dst: refs/remotes/origin/agent/x not moved to signed tip")
 
+# --- 9b. refspec を省いた push でも upstream の更新前 SHA を渡して署名する（#685 round 2） ---
+git -C "$REPO" switch -qc agent/upstream-fallback origin/main
+echo fallback-base >"$REPO/fallback-base.txt"
+git -C "$REPO" add fallback-base.txt
+git -C "$REPO" commit -qm "feat: fallback base"
+git -C "$REPO" push -qu origin HEAD
+git -C "$REPO" branch -q --set-upstream-to=origin/agent/upstream-fallback
+echo fallback-new >"$REPO/fallback-new.txt"
+git -C "$REPO" add fallback-new.txt
+git -C "$REPO" commit -qm "feat: fallback new"
+: >"$CALL_LOG"
+(cd "$REPO" && PELWAY_AGENT_FNOX_CONFIG="$ROOT/fnox.toml" PELWAY_AGENT_SKIP_VERIFY_GATE=1 bash "$AGENT_GH" dev git push \
+  >"$ROOT/push_upstream_fallback.out" 2>"$ROOT/push_upstream_fallback.err")
+RC=$?
+[[ "$RC" == 0 ]] || failures+=("push_upstream_fallback: exit $RC, want 0 ($(cat "$ROOT/push_upstream_fallback.err"))")
+fallback_tip="$(git -C "$REMOTE_DIR" rev-parse refs/heads/agent/upstream-fallback)"
+git -C "$REMOTE_DIR" cat-file -p "$fallback_tip" | grep -q '^gpgsig ' ||
+  failures+=("push_upstream_fallback: remote tip unsigned")
+[[ "$(git -C "$REPO" rev-parse HEAD)" == "$fallback_tip" ]] ||
+  failures+=("push_upstream_fallback: local branch not moved to signed tip")
+
 # --- 10. 決めた追跡 ref が無いときは、署名なしのまま残ったことを警告して終了コード 0 ---
 run_resign resign_no_tracking origin agent/nope
 [[ "$RC" == 0 ]] || failures+=("resign_no_tracking: exit $RC, want 0")
@@ -494,6 +516,29 @@ api_calls=$(grep -c '^ARGS=api ' "$CALL_LOG" || true)
 [[ "$api_calls" == 0 ]] || failures+=("resign_human_in_push: $api_calls api calls, want 0")
 grep -q '対象 App' "$ROOT/resign_human_in_push.err" ||
   failures+=("resign_human_in_push: no non-App warning")
+
+
+# --- 16. bot 名でも author/committer の email が対象 App と違えば署名しない（#685 round 2） ---
+git -C "$REPO" switch -qc agent/bot-email-mismatch origin/main
+echo bad-author >"$REPO/bad-author.txt"
+git -C "$REPO" add bad-author.txt
+GIT_AUTHOR_NAME='pelway-dev[bot]' GIT_AUTHOR_EMAIL='bad-author@example.invalid' \
+GIT_COMMITTER_NAME='pelway-dev[bot]' GIT_COMMITTER_EMAIL='9+pelway-dev[bot]@users.noreply.github.com' \
+  git -C "$REPO" commit -qm "fix: bad author email"
+echo bad-committer >"$REPO/bad-committer.txt"
+git -C "$REPO" add bad-committer.txt
+GIT_AUTHOR_NAME='pelway-dev[bot]' GIT_AUTHOR_EMAIL='9+pelway-dev[bot]@users.noreply.github.com' \
+GIT_COMMITTER_NAME='pelway-dev[bot]' GIT_COMMITTER_EMAIL='bad-committer@example.invalid' \
+  git -C "$REPO" commit -qm "fix: bad committer email"
+git -C "$REPO" push -q origin HEAD
+run_resign resign_bot_email_mismatch origin agent/bot-email-mismatch 0000000000000000000000000000000000000000
+[[ "$RC" == 0 ]] || failures+=("resign_bot_email_mismatch: exit $RC, want 0")
+api_calls=$(grep -c '^ARGS=api ' "$CALL_LOG" || true)
+[[ "$api_calls" == 0 ]] || failures+=("resign_bot_email_mismatch: $api_calls api calls, want 0")
+grep -q 'bad-author@example.invalid' "$ROOT/resign_bot_email_mismatch.err" ||
+  failures+=("resign_bot_email_mismatch: no author email warning")
+grep -q 'bad-committer@example.invalid' "$ROOT/resign_bot_email_mismatch.err" ||
+  failures+=("resign_bot_email_mismatch: no committer email warning")
 
 if ((${#failures[@]})); then
   printf 'FAIL %s\n' "${failures[@]}"
