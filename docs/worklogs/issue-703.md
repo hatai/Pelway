@@ -98,7 +98,7 @@ cargo の 3 変数は `.github/workflows/verify.yml` と同じ CI 固有設定�
 
 使ったスキル: `.agents/skills/implement-issue`・`.agents/skills/write-pull-request`・`.agents/skills/rust-supply-chain`
 
-## 失敗の筋（round 3 の最終）
+## 失敗の筋（round 4 の最終）
 
 - 失敗の筋: 許可した読み取り操作の引数形を厳密に解釈せず、有効な `issue view`・`pr view`・`pr diff`・`pr checks`・`api` を拒否する、または余分な引数を許して書き込み系の gh 操作へ拡張される
   確かめ方: `bash scripts/tests/agent-gh.test.sh`（`qa_read_*`・`qa_rejects_*`）
@@ -112,6 +112,8 @@ cargo の 3 変数は `.github/workflows/verify.yml` と同じ CI 固有設定�
   確かめ方: `bash scripts/tests/agent-gh.test.sh`（`qa_rejects_api_jq_env`・`qa_rejects_api_jq_env_whitespace`・`qa_rejects_api_jq_input`・`qa_rejects_api_jq_inputs`・`qa_rejects_issue_view_jq_env`・`qa_rejects_issue_view_jq_env_nested`・`qa_rejects_pr_view_jq_env`・`qa_rejects_pr_view_jq_inputs`）
 - 失敗の筋: 呼び出し元の `GH_HOST`・`GH_ENTERPRISE_TOKEN` が gh に届き、トークンを使う要求先の解決に影響する
   確かめ方: `bash scripts/tests/agent-gh.test.sh`（`qa_host_unset`）
+- 失敗の筋: `issue view`・`pr view`・`pr diff`・`pr checks` の読み取り先が cwd の remote や呼び出し元の `GH_REPO` で変わり、QA が hatai/Pelway 以外の応答を読む
+  確かめ方: `bash scripts/tests/agent-gh.test.sh`（`qa_read_*` が gh へ渡る引数の末尾に `--repo hatai/Pelway` があることを確かめる）
 - 失敗の筋: 呼び出し元の `GH_FORCE_TTY` と攻撃者制御の `GH_PAGER`・`PAGER` が gh に届き、pager の子プロセスへ pelway-qa のトークンが継がれる
   確かめ方: `bash scripts/tests/agent-gh.test.sh`（`qa_pager_disabled`。偽 gh の環境ログで `GH_FORCE_TTY` が空、`GH_PAGER`・`PAGER` が `cat` に固定される）
 - 失敗の筋: 分担経路の文書が投稿主体だけを決め、委託スレッドの識別情報・head SHA・run URL の記録を要求しないため、後から判定根拠を監査できない
@@ -144,5 +146,36 @@ cargo の 3 変数は `.github/workflows/verify.yml` と同じ CI 固有設定�
 3. 仮定と解釈: gh では `GH_PAGER` が `PAGER` より優先されるが、両方を `cat` に固定し、TTY 強制だけは外すと解釈した。`cat` は pager の代替プロセスを起動する指定ではなく、gh が pager を起動しない指定として扱うため、トークンを継ぐ pager 子プロセスはできない
 4. 足りなかった情報・検証手段: 実物の gh に攻撃者制御の pager を起動させずにトークン非継承を直接観測する安全な方法。偽 gh への環境ログで wrapper が固定したことを確かめ、gh 本体の `cat` 特別扱いは upstream のソースで確かめた
 5. 改善案: `docs/agents/agent-gh-threat-model.md` に、認証情報を子プロセスへ渡す wrapper では pager・TTY・host 解決・jq の環境参照を入力として扱う脅威を明記する
+
+使ったスキル: `.agents/skills/implement-issue`・`.agents/skills/write-pull-request`
+
+## round 4
+
+### レビュー指摘への修正
+
+- `Cargo.lock` を merge-base（main `b4ad5cb58540b28aa7364c72007f85c2e299f89c`）の版に戻し、この PR の差分から lockfile を外した。`tempfile` の `getrandom` 解決を 0.3.4 に差し替える 1 行は残さない
+- PR 本文は round 3 の pager 無害化に更新済みだったが、この round の実装後に「最後に検証した sha」と `HEAD` を新しい値へ更新する
+- nit への対応として、`qa issue`・`qa pr` の読み取りで gh に `--repo hatai/Pelway` を付け、読み取り先が cwd の remote や `GH_REPO` に依存しないようにした。`docs/agents/qa-checklist.md` の陳腐化ガードどおりの `--jq` 式を通す受入れ試験 `qa_read_api_stale_guard_jq` を足した。`docs/dev-environment.md` に `--jq` の制限・環境変数の固定・リポジトリの固定を足した
+
+### 検証
+
+- `bash scripts/tests/agent-gh.test.sh`（実装前）: exit=1。`qa_read_*` が `--repo hatai/Pelway` を欠く red を確認
+- `bash scripts/tests/agent-gh.test.sh`（実装後）: exit=0 / `ok`
+- `PELWAY_AGENT_FNOX_CONFIG=$HOME/.config/pelway-agent-qa/fnox.toml scripts/agent-gh qa pr view 880 --json headRefOid --jq .headRefOid`: exit=0（実際のトークンは表示していない）
+- `git diff --exit-code b4ad5cb58540b28aa7364c72007f85c2e299f89c -- Cargo.lock`: exit=0（merge-base と同じ版）
+- `TMPDIR=/dev/shm/issue-703-verify-r4.bckEng CARGO_INCREMENTAL=0 CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_TEST_DEBUG=0 CARGO_TARGET_DIR=target-ci mise run verify`: exit=0 / `[script-test] script-test: 75 tests ok` / `Finished in 321.87s`
+- `mise run pr-size`: exit=0 / `pr-size: +501 / -25（追加の上限 800、削除の上限 2000）`
+
+cargo の 3 変数は `.github/workflows/verify.yml` と同じ CI 固有設定。最初に別の shell で作った `/dev/shm/issue-703-verify-r4.vCS82I` を TMPDIR に指定した実行は、sandbox をまたいだパスが mise から見えず exit=1 となったため、TMPDIR の作成と verify を同じ shell で行って再実行した。
+
+## 実装者メモ（round 4）
+
+対象 head: 25ded0cc50852239e0b9d3b57466a5c80313ed2c
+
+1. 詰まった箇所: `Cargo.lock`: `git diff <merge-base>..HEAD` は worktree を見ないため、戻した後も差分があるように見えた。verify では `/dev/shm` の TMPDIR を別の shell で作ると sandbox をまたいで見えず、mise が path missing で落ちた
+2. 曖昧だった文: 「直し方: この PR は Cargo.toml を変えないため、Cargo.lock を main の版に戻す。」（PR #880 の GLM レビュー）
+3. 仮定と解釈: 「main の版」は移動しうる現在の `origin/main` ではなく、PR の差分を消す merge-base の版と解釈した。`--repo` は利用者の引数形に加えず、wrapper が gh へ渡す引数の末尾に固定で付ける解釈にした
+4. 足りなかった情報・検証手段: gh の `--repo` と `GH_REPO` の優先順位をネットワークへ出さずに確かめる実行手段。代わりに各コマンドの `--repo` 対応を help で確かめ、実物の `qa pr view` が終了コード 0 になることで引数位置を確かめた
+5. 改善案: `.agents/skills/verify-pelway` の TMPDIR の案内に、sandbox 内では TMPDIR の作成と `mise run verify` を同じ shell で行うことを足す
 
 使ったスキル: `.agents/skills/implement-issue`・`.agents/skills/write-pull-request`
