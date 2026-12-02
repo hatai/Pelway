@@ -81,6 +81,9 @@ exit 9
 EOF
 chmod +x "$ROOT/bin/gh"
 
+# スナップショットの書き出しは空で止める（このテストはキューの呼び出しだけを
+# 確かめる。書き出し側は conductor-watch-board-snapshot.test.sh が確かめる）
+
 cat > "$MOCK/project-view.json" <<'EOF'
 {"id": "PVT_proj7", "number": 7, "title": "Pelway agent team"}
 EOF
@@ -108,6 +111,7 @@ start_watch() {
   MOCK_ITEM_LIST_FAIL="${MOCK_ITEM_LIST_FAIL:-}" GH_TOKEN="opaque-env-secret" \
   PELWAY_BOARD_QUEUE_DIR="$QUEUE" XDG_STATE_HOME="$ROOT/state" PATH="$ROOT/bin:$PATH" \
   PELWAY_PATROL_STATE="$ROOT/state/pelway/patrol-state.json" \
+  PELWAY_BOARD_SNAPSHOT="" \
     bash "$ROOT/repo/scripts/conductor-watch.sh" >>"$ROOT/out.log" 2>&1 &
   WPID=$!
 }
