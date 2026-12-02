@@ -22,3 +22,14 @@
 5. 改善案: `docs/dev-environment.md` の CI の節に「mise 本体は HTTP 618 をリトライする v2026.12.0 以降に固定する。`scripts/tests/mise-pin.test.sh` が workflow 間の一致を検査する」を足した（本 PR で実施）。`docs/agents/implement-issue-details.md` の「verify の失敗が自分の変更と無関係に見えるとき」に、sandbox で `/tmp`・`/home` の所有者が `nobody` に見える環境では `verify-run.test.sh` が落ちる旨を書く
 
 使ったスキル: implement-issue
+
+## 失敗の筋（最終）
+
+- 失敗の筋: mise-action を使う workflow の `version:` が、HTTP 618 をリトライしない v2026.12.0 未満の版のままになっている
+  確かめ方: `bash scripts/tests/mise-pin.test.sh`（実装前は 4 workflow が失敗、実装後は `PASS mise-pin`）
+- 失敗の筋: `version:` を上げても `Assert mise version` ステップが旧版を検証したままで、導入ステップの直後に落ちる
+  確かめ方: 同テストの前半（`version: v2026.12.0` と `grep -q "2026\.11\.5"` の一時 workflow で失敗すること）と後半（リポジトリの workflow で一致すること）
+- 失敗の筋: workflow どうしで版が食い違う
+  確かめ方: 同テストの前半（`version:` が 2 つある一時 workflow で失敗すること）と後半
+- なし（理由: 受け入れ条件 1 は切り分けコメント https://github.com/hatai/Pelway/issues/904#issuecomment-7337310604 に結果が残っており、コードで確かめるものではない）
+- なし（理由: 受け入れ条件 2〜4 は main に入った後の nightly の run で確かめるもので、この PR の差分では確かめられない）
