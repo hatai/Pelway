@@ -498,7 +498,7 @@ EOF
 
 - 満たしていない: 書ける一時フォルダがレビュー専用であること。`$TMPDIR` の実体の `/tmp/claude-1000` は uid ごとに 1 つで、同じユーザーのほかのプロセスと共有される
 - 確かめていない: 秘密の置き場の読み取りが拒否されること。`test -r` は権限ビットしか見ないため拒否を測れず、中身を読む実測はエージェントには行わせない。人が sandbox の下で、中身を読むコマンドで確かめる
-- 確かめていない: `denyWrite` の下で、実際の PR レビュー（`scripts/agent-gh review pr review` による投稿まで）が最後まで終わること
+- 確かめていない: 実レビューの観察は `verdict: failed` の有無までで、`denyWrite` の下で `scripts/agent-gh review pr review` の投稿成功そのものをセッション単位で照合した記録はないこと
 
 ## レビュー担当の Devin CLI（devin_review）
 
