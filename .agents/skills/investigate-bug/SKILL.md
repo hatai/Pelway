@@ -9,6 +9,9 @@ description: "Use when a bug, an incident, or a user report arrives and the caus
 「報告の読み取り → 修正済みでないかの確認 → 証拠集め → 根本原因 → 最小の修正案の報告」の
 順で進め、修正案を報告した時点で止まる。`write-issue`・`implement-issue` と対になる。
 
+試行中: 開始手順の様式（`docs/agents/start-procedure-format.md`）をこの skill で試行している。
+様式を使うのは試行の割り当てで対象になったスレッドだけで、移行期間の正本はこの skill の本文。
+
 ## 決まり（毎回守る）
 
 - 調査は修正案の提示まで。修正やリファクタリングのコードは書かない。実装は `write-issue` で
