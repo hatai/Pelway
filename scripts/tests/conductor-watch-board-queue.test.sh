@@ -48,14 +48,32 @@ chmod +x "$ROOT/bin/sleep"
 cat > "$ROOT/bin/gh" <<'EOF'
 #!/usr/bin/env bash
 # モック gh: 呼び出しを gh-calls.log に 1 行ずつ記録し、project 系の固定応答を返す。
-# MOCK_EDIT_FAIL があるとき item-edit は失敗する。
+# MOCK_VIEW_FAIL・MOCK_FIELD_FAIL・MOCK_ITEM_LIST_FAIL・MOCK_EDIT_FAIL があるとき、それぞれの project 操作は失敗する。
 echo "$*" >> "$MOCK/gh-calls.log"
 case "$1 $2" in
-  "project view") cat "$MOCK/project-view.json"; exit 0 ;;
-  "project field-list") cat "$MOCK/field-list.json"; exit 0 ;;
-  "project item-list") cat "$MOCK/item-list.json"; exit 0 ;;
+  "project view")
+    if [[ -n "${MOCK_VIEW_FAIL:-}" ]]; then
+      printf '%s\n' "mock view failed token ghp_abcdefghijklmnopqrstuvwxyz0123456789 env $GH_TOKEN" 'second line must not appear' >&2
+      exit 1
+    fi
+    cat "$MOCK/project-view.json"; exit 0 ;;
+  "project field-list")
+    if [[ -n "${MOCK_FIELD_FAIL:-}" ]]; then
+      printf '%s\n' "mock field-list failed token github_pat_0123456789abcdefghijklmn env $GH_TOKEN" 'second line must not appear' >&2
+      exit 1
+    fi
+    cat "$MOCK/field-list.json"; exit 0 ;;
+  "project item-list")
+    if [[ -n "${MOCK_ITEM_LIST_FAIL:-}" ]]; then
+      printf '%s\n' 'mock item-list failed' >&2
+      exit 1
+    fi
+    cat "$MOCK/item-list.json"; exit 0 ;;
   "project item-edit")
-    if [[ -n "${MOCK_EDIT_FAIL:-}" ]]; then echo "boom" >&2; exit 1; fi
+    if [[ -n "${MOCK_EDIT_FAIL:-}" ]]; then
+      printf '%s\n' "mock edit failed token ghs_0123456789abcdefghijklmn env $GH_TOKEN" 'second line must not appear' >&2
+      exit 1
+    fi
     exit 0 ;;
 esac
 echo "unexpected gh call: $*" >&2
@@ -86,6 +104,8 @@ EOF
 
 start_watch() {
   MOCK="$MOCK" SLEEP_MAX="${SLEEP_MAX:-}" MOCK_EDIT_FAIL="${MOCK_EDIT_FAIL:-}" \
+  MOCK_VIEW_FAIL="${MOCK_VIEW_FAIL:-}" MOCK_FIELD_FAIL="${MOCK_FIELD_FAIL:-}" \
+  MOCK_ITEM_LIST_FAIL="${MOCK_ITEM_LIST_FAIL:-}" GH_TOKEN="opaque-env-secret" \
   PELWAY_BOARD_QUEUE_DIR="$QUEUE" XDG_STATE_HOME="$ROOT/state" PATH="$ROOT/bin:$PATH" \
   PELWAY_PATROL_STATE="$ROOT/state/pelway/patrol-state.json" \
     bash "$ROOT/repo/scripts/conductor-watch.sh" >>"$ROOT/out.log" 2>&1 &
@@ -188,6 +208,16 @@ req edit-fail.json '{"item_id": "PVTI_i352", "status": "Todo"}'
 MOCK_EDIT_FAIL=1 run_cycles 1
 check "item-edit failure produces .error" test -f "$QUEUE/edit-fail.error"
 check "item-edit was attempted" has "$MOCK/gh-calls.log" "item-edit"
+check "item-edit stderr detail in error json" \
+  has "$QUEUE/edit-fail.error" '"detail": "mock edit failed token gh?_<秘密> env <秘密>"'
+check "item-edit token not in error json" nhas "$QUEUE/edit-fail.error" 'ghs_0123456789abcdefghijklmn'
+check "item-edit env token not in error json" nhas "$QUEUE/edit-fail.error" 'opaque-env-secret'
+check "item-edit second line not in error json" nhas "$QUEUE/edit-fail.error" 'second line must not appear'
+check "item-edit stderr detail in watcher output" \
+  has "$ROOT/out.log" 'QUEUE edit-fail.json error: item-edit detail=mock edit failed token gh?_<秘密> env <秘密>'
+check "item-edit token not in watcher output" nhas "$ROOT/out.log" 'ghs_0123456789abcdefghijklmn'
+check "item-edit env token not in watcher output" nhas "$ROOT/out.log" 'opaque-env-secret'
+check "item-edit second line not in watcher output" nhas "$ROOT/out.log" 'second line must not appear'
 
 # 6. 書き込み途中の .tmp は拾わない。空巡回は gh を呼ばない
 req after-tmp.json '{"issue": 353, "status": "Todo"}'
@@ -240,6 +270,48 @@ mv "$QUEUE/oversize.json.tmp" "$QUEUE/oversize.json"
 run_cycles 1
 check "oversize request produces .error" test -f "$QUEUE/oversize.error"
 check "oversize request never calls gh" test ! -s "$MOCK/gh-calls.log"
+
+# 11. view / field-list の読み取り失敗は区別し、stderr の 1 行目だけを秘密を伏せて残す
+req read-view-fail.json '{"item_id": "PVTI_i352", "status": "Todo"}'
+: > "$MOCK/gh-calls.log"
+MOCK_VIEW_FAIL=1 run_cycles 1
+check "view failure produces .error" test -f "$QUEUE/read-view-fail.error"
+check "view failure reason is distinct" has "$QUEUE/read-view-fail.error" '"reason": "gh-read-view"'
+check "view stderr detail in error json" \
+  has "$QUEUE/read-view-fail.error" '"detail": "mock view failed token gh?_<秘密> env <秘密>"'
+check "view token not in error json" nhas "$QUEUE/read-view-fail.error" 'ghp_abcdefghijklmnopqrstuvwxyz0123456789'
+check "view env token not in error json" nhas "$QUEUE/read-view-fail.error" 'opaque-env-secret'
+check "view second line not in error json" nhas "$QUEUE/read-view-fail.error" 'second line must not appear'
+check "view stderr detail in watcher output" \
+  has "$ROOT/out.log" 'QUEUE read-view-fail.json error: gh-read-view detail=mock view failed token gh?_<秘密> env <秘密>'
+check "view token not in watcher output" nhas "$ROOT/out.log" 'ghp_abcdefghijklmnopqrstuvwxyz0123456789'
+check "view env token not in watcher output" nhas "$ROOT/out.log" 'opaque-env-secret'
+check "view second line not in watcher output" nhas "$ROOT/out.log" 'second line must not appear'
+
+req read-field-fail.json '{"item_id": "PVTI_i352", "status": "Todo"}'
+: > "$MOCK/gh-calls.log"
+MOCK_FIELD_FAIL=1 run_cycles 1
+check "field-list failure produces .error" test -f "$QUEUE/read-field-fail.error"
+check "field-list failure reason is distinct" has "$QUEUE/read-field-fail.error" '"reason": "gh-read-field-list"'
+check "field-list stderr detail in error json" \
+  has "$QUEUE/read-field-fail.error" '"detail": "mock field-list failed token github_pat_<秘密> env <秘密>"'
+check "field-list token not in error json" nhas "$QUEUE/read-field-fail.error" 'github_pat_0123456789abcdefghijklmn'
+check "field-list env token not in error json" nhas "$QUEUE/read-field-fail.error" 'opaque-env-secret'
+check "field-list second line not in error json" nhas "$QUEUE/read-field-fail.error" 'second line must not appear'
+check "field-list stderr detail in watcher output" \
+  has "$ROOT/out.log" 'QUEUE read-field-fail.json error: gh-read-field-list detail=mock field-list failed token github_pat_<秘密> env <秘密>'
+check "field-list token not in watcher output" nhas "$ROOT/out.log" 'github_pat_0123456789abcdefghijklmn'
+check "field-list env token not in watcher output" nhas "$ROOT/out.log" 'opaque-env-secret'
+check "field-list second line not in watcher output" nhas "$ROOT/out.log" 'second line must not appear'
+
+req read-item-list-fail.json '{"issue": 352, "status": "Todo"}'
+: > "$MOCK/gh-calls.log"
+MOCK_ITEM_LIST_FAIL=1 run_cycles 1
+check "item-list failure produces .error" test -f "$QUEUE/read-item-list-fail.error"
+check "item-list failure reason is distinct" has "$QUEUE/read-item-list-fail.error" '"reason": "item-list"'
+check "item-list stderr detail in error json" has "$QUEUE/read-item-list-fail.error" '"detail": "mock item-list failed"'
+check "item-list stderr detail in watcher output" \
+  has "$ROOT/out.log" 'QUEUE read-item-list-fail.json error: item-list detail=mock item-list failed'
 
 if ((${#failures[@]})); then
   printf '\n%d failed\n' "${#failures[@]}"
