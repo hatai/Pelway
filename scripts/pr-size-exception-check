@@ -1,0 +1,89 @@
+#!/usr/bin/env bash
+# pr-size 例外の承認コメントを対象 PR で確かめる。
+#   pr-size-exception-check <owner>/<repo> <PR 番号> [tree SHA]
+#
+# 承認として数えるのは、対象 PR のコメントのうち、作成者が hatai・lastEditedAt が無く
+# （未編集）・本文先頭が `<!-- pr-size-exception tree=<40 桁の小文字 hex> -->` のものだけ。
+# tree SHA を指定したときはその値、指定しないときは PR の現在の head の tree SHAと、
+# コメントの tree SHA が一致するときだけ 0。一致する承認が無ければ 1、取得や判定に失敗したら 2。
+#
+# GitHub の呼び出しは gh（PR_SIZE_EXCEPTION_GH で差し替え可能。`scripts/agent-gh dev` のような
+# 役割付きの呼び出しも、シェルの語分割で渡す）。
+set -uo pipefail
+
+usage() { echo "usage: $0 <owner>/<repo> <PR 番号> [tree SHA]" >&2; exit 2; }
+fail_closed() { echo "pr-size-exception-check: $*" >&2; exit 2; }
+
+[ $# -eq 2 ] || [ $# -eq 3 ] || usage
+repo="$1" pr="$2" tree="${3:-}"
+[[ "$repo" =~ ^[^/[:space:]]+/[^/[:space:]]+$ ]] || usage
+[[ "$pr" =~ ^[0-9]+$ ]] || usage
+if [[ -n "$tree" && ! "$tree" =~ ^[0-9a-f]{40}$ ]]; then usage; fi
+owner="${repo%%/*}" name="${repo#*/}"
+GH_CMD=${PR_SIZE_EXCEPTION_GH:-gh}
+
+run_gh() {
+  # PR_SIZE_EXCEPTION_GH は `scripts/agent-gh dev` のような語を空白で分けて渡す。
+  # shellcheck disable=SC2086
+  $GH_CMD "$@"
+}
+
+query='query($owner:String!, $repo:String!, $number:Int!, $cursor:String) {
+  repository(owner:$owner, name:$repo) {
+    pullRequest(number:$number) {
+      headRef { target { ... on Commit { tree { oid } } } }
+      comments(first: 100, after: $cursor) {
+        nodes { body author { login } lastEditedAt }
+        pageInfo { hasNextPage endCursor }
+      }
+    }
+  }
+}'
+
+one_json_object() { jq -se 'length == 1 and (.[0] | type == "object")' >/dev/null 2>&1 <<<"$1"; }
+
+cursor=""
+pages=0
+while :; do
+  pages=$((pages + 1))
+  ((pages <= 100)) || fail_closed "コメントのページ数が上限（100 ページ）を超えました"
+  args=(api graphql -F owner="$owner" -F repo="$name" -F number="$pr" -f query="$query")
+  [[ -z "$cursor" ]] || args+=(-F cursor="$cursor")
+  response="$(run_gh "${args[@]}" </dev/null)" || fail_closed "GitHub への問い合わせに失敗しました"
+  one_json_object "$response" || fail_closed "GitHub の応答が 1 つの JSON オブジェクトではありません"
+  parsed="$(jq -r '
+    def marker_tree:
+      try (capture("\\A<!-- pr-size-exception tree=(?<tree>[0-9a-f]{40}) -->").tree) catch empty;
+    .data.repository.pullRequest as $pr
+    | select($pr != null)
+    | select((($pr.headRef.target.tree.oid // "") | type) == "string")
+    | select(($pr.comments.pageInfo.hasNextPage | type) == "boolean")
+    | select($pr.comments.pageInfo.endCursor == null or ($pr.comments.pageInfo.endCursor | type) == "string")
+    | select(($pr.comments.nodes | type) == "array")
+    | select(all($pr.comments.nodes[]?;
+        (.body | type) == "string" and
+        (.author.login | type) == "string" and
+        (.lastEditedAt == null or (.lastEditedAt | type) == "string")))
+    | [
+        ($pr.headRef.target.tree.oid // ""),
+        ($pr.comments.pageInfo.hasNextPage | tostring),
+        ($pr.comments.pageInfo.endCursor // ""),
+        ([$pr.comments.nodes[]?
+          | select(.author.login == "hatai" and .lastEditedAt == null)
+          | .body | marker_tree] | unique | join(" "))
+      ] | .[]' <<<"$response" 2>/dev/null)" || fail_closed "GitHub の応答を読めません"
+  [[ -n "$parsed" ]] || fail_closed "PR $repo#$pr が見つかりません"
+  mapfile -t fields <<<"$parsed"
+  head_tree="${fields[0]:-}" has_next="${fields[1]:-}" end_cursor="${fields[2]:-}" markers="${fields[3]:-}"
+  if [[ -z "$tree" ]]; then
+    tree="$head_tree"
+    [[ "$tree" =~ ^[0-9a-f]{40}$ ]] || fail_closed "PR $repo#$pr の head の tree SHA を読めません"
+  fi
+  for marker in $markers; do
+    [[ "$marker" == "$tree" ]] && exit 0
+  done
+  [[ "$has_next" == true ]] || exit 1
+  [[ -n "$end_cursor" && "$end_cursor" != null && "$end_cursor" != "$cursor" ]] ||
+    fail_closed "コメントの次ページの cursor を読めません"
+  cursor="$end_cursor"
+done
