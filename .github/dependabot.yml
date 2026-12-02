@@ -1,9 +1,13 @@
 # 依存クレートと GitHub Actions の更新を Dependabot に週 1 回立てさせる
 # （クレートは Issue #169、github-actions は Issue #224）。
 # 設定の意味は https://docs.github.com/en/code-security/dependabot/working-with-dependabot/dependabot-options-reference
-# github-actions の更新で Dependabot は `.github/workflows/actions.lock`（gh actions-lock
-# が生成）を作り直さない。更新の PR では指揮役が PR のブランチで `gh actions-lock`
-# を実行して lock を作り直す（docs/agents/command-team-details.md の「Dependabot の PR の扱い」）。
+# github-actions の更新では、onboard 済み workflow の action について Dependabot が
+# `.github/workflows/actions.lock`（gh actions-lock が生成）の対応 entry を同じ PR で更新する。
+# onboard されていない workflow や action は新たに onboard しない。workflow の追加・改名・
+# 削除、step-level の `uses:` の追加・削除・手動変更、Dependabot の PR で必要な lock の
+# 更新が欠けたときは、人間が `gh actions-lock` で作り直す。reusable workflow の呼び出しは
+# caller 側の lock entry を持たない（docs/agents/command-team-details.md の
+# 「Dependabot の PR の扱い」）。
 version: 2
 updates:
   - package-ecosystem: cargo
