@@ -89,11 +89,13 @@ FIXTURE
 run_case codex_no_skills 2 "$tmp/codex-no-skills.jsonl" codex
 if grep -qF 'result=clean' <<<"$REPLY_OUT"; then failures+=('codex_no_skills: clean was printed'); fi
 
-cat >"$tmp/codex-no-roots.jsonl" <<FIXTURE
-{"type":"session_meta","payload":{"cwd":"$WS"}}
+cp "$tmp/codex-clean.jsonl" "$tmp/codex-no-roots.jsonl"
+cat >>"$tmp/codex-no-roots.jsonl" <<FIXTURE
 {"type":"response_item","payload":{"role":"developer","content":[{"text":"<skills_instructions>roots format changed (file: r0/x/SKILL.md)</skills_instructions>"}]}}
 FIXTURE
 run_case codex_no_roots 2 "$tmp/codex-no-roots.jsonl" codex
+need codex_no_roots 'Codex skill roots が読めません'
+if grep -qF 'result=clean' <<<"$REPLY_OUT"; then failures+=('codex_no_roots: clean was printed'); fi
 
 cat >"$tmp/codex-unknown-root.jsonl" <<FIXTURE
 {"type":"session_meta","payload":{"cwd":"$WS"}}
@@ -116,8 +118,11 @@ FIXTURE
 run_case codex_user_injection 2 "$tmp/codex-user-injection.jsonl" codex
 if grep -qF 'result=clean' <<<"$REPLY_OUT"; then failures+=('codex_user_injection: clean was printed'); fi
 
-printf '{not json}\n' >"$tmp/malformed.jsonl"
+cp "$tmp/claude-clean.jsonl" "$tmp/malformed.jsonl"
+printf '{not json}\n' >>"$tmp/malformed.jsonl"
 run_case malformed_jsonl 2 "$tmp/malformed.jsonl" claude
+need malformed_jsonl 'JSONL として読めません'
+if grep -qF 'result=clean' <<<"$REPLY_OUT"; then failures+=('malformed_jsonl: clean was printed'); fi
 
 python3 - "$tmp/deep-json.jsonl" <<'PY'
 import sys
@@ -130,20 +135,28 @@ run_case malformed_deep_json 2 "$tmp/deep-json.jsonl" claude
 need malformed_deep_json '入れ子が深すぎます'
 if grep -qF 'result=clean' <<<"$REPLY_OUT"; then failures+=('malformed_deep_json: clean was printed'); fi
 
-printf '[]\n' >"$tmp/claude-shape-list.jsonl"
+cp "$tmp/claude-clean.jsonl" "$tmp/claude-shape-list.jsonl"
+printf '[]\n' >>"$tmp/claude-shape-list.jsonl"
 run_case claude_shape_list 2 "$tmp/claude-shape-list.jsonl" claude
+need claude_shape_list 'JSON object ではありません'
 if grep -qF 'result=clean' <<<"$REPLY_OUT"; then failures+=('claude_shape_list: clean was printed'); fi
 
-printf '%s\n' '{"type":"attachment","attachment":"x"}' >"$tmp/claude-shape-attachment.jsonl"
+cp "$tmp/claude-clean.jsonl" "$tmp/claude-shape-attachment.jsonl"
+printf '%s\n' '{"type":"attachment","attachment":"x"}' >>"$tmp/claude-shape-attachment.jsonl"
 run_case claude_shape_attachment 2 "$tmp/claude-shape-attachment.jsonl" claude
+need claude_shape_attachment 'Claude attachment が object ではありません'
 if grep -qF 'result=clean' <<<"$REPLY_OUT"; then failures+=('claude_shape_attachment: clean was printed'); fi
 
-printf '%s\n' '{"type":"response_item","payload":"x"}' >"$tmp/codex-shape-payload.jsonl"
+cp "$tmp/codex-clean.jsonl" "$tmp/codex-shape-payload.jsonl"
+printf '%s\n' '{"type":"response_item","payload":"x"}' >>"$tmp/codex-shape-payload.jsonl"
 run_case codex_shape_payload 2 "$tmp/codex-shape-payload.jsonl" codex
+need codex_shape_payload 'Codex payload が object ではありません'
 if grep -qF 'result=clean' <<<"$REPLY_OUT"; then failures+=('codex_shape_payload: clean was printed'); fi
 
-printf '%s\n' '{"type":"response_item","payload":{"role":"developer","content":5}}' >"$tmp/codex-shape-content.jsonl"
+cp "$tmp/codex-clean.jsonl" "$tmp/codex-shape-content.jsonl"
+printf '%s\n' '{"type":"response_item","payload":{"role":"developer","content":5}}' >>"$tmp/codex-shape-content.jsonl"
 run_case codex_shape_content 2 "$tmp/codex-shape-content.jsonl" codex
+need codex_shape_content 'Codex payload content が list ではありません'
 if grep -qF 'result=clean' <<<"$REPLY_OUT"; then failures+=('codex_shape_content: clean was printed'); fi
 
 if ((${#failures[@]})); then

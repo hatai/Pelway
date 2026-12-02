@@ -349,7 +349,7 @@ rm -f ~/.config/pelway-agent-notify/age.txt
 
 ## レビュー担当の外部指示ファイルの遮断
 
-`claude_review` と `codex_review` は、レビュー専用の設定 home（`~/.claude-review`・`~/.codex-review`）とは別に、専用 HOME を持つ構成にする。以下は適用予定の構成で、ホスト側設定を適用するまでは現行環境を表さない。外部経路とは、レビュー専用の設定 home と対象 worktree の外にあるユーザー指示ファイルで、特に `~/.claude/CLAUDE.md`、`~/.claude/rules/*.md`、`~/.claude/skills`、`~/.agents/skills`、claude.ai アカウントから同期される skill・plugin skill を指す。これらはレビュー手順の正本ではないため、レビュー担当のモデル入力に入れない。
+`claude_review` と `codex_review` は、レビュー専用の設定 home（`~/.claude-review`・`~/.codex-review`）とは別に、専用 HOME を持つ構成にする。以下は適用予定の構成で、ホスト側設定を適用するまでは現行環境を表さない。外部経路とは次の 2 つ。(1) レビュー専用の設定 home と対象 worktree の外にある指示ファイル・skill root で、特に `~/.claude/CLAUDE.md`、`~/.claude/rules/*.md`、`~/.claude/skills`、`~/.agents/skills` を指す。(2) repo の skill 名と確認済み bundled skill に一致しない skill（置き場所によらない。claude.ai アカウントから同期される skill・plugin skill を含む）。これらはレビュー手順の正本ではないため、レビュー担当のモデル入力に入れない。
 
 | レビュー担当 | 専用 HOME | 設定 home（認証・CLI 設定） |
 |---|---|---|
