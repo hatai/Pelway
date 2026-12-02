@@ -2,7 +2,7 @@
 
 skill `implement-issue`（`.agents/skills/implement-issue/SKILL.md`）から、特定の条件でだけ必要になる詳細を移した文書。各節の冒頭に読む条件を書く。読む条件に当たったときは、その節を読んでから進む。読めないときは進まずに止まる（SKILL.md の「止まる条件」の表の、詳細文書を読めない行）。
 
-この文書で「止まる条件」「決まり」「手順 <番号>」「ターンの終わりの状態の行」と書くものは、skill `implement-issue` の SKILL.md の節を指す（この文書の「手順 <番号> の詳細」の節は、その手順の続き）。止まる条件と、飛ばせないステップ（手順 8・9 の `effective` の確認、委託記録、`Guard:` の行、helper `required-checks` の確認）の正本は SKILL.md で、この文書は止まる条件を足しも外しもしない。Pelway の止まる条件と既定は、様式（`docs/agents/start-procedure-format.md` など）の既定より優先する。
+この文書で「止まる条件」「決まり」「手順 <番号>」「ターンの終わりの状態の行」と書くものは、skill `implement-issue` の SKILL.md の節を指す（この文書の「手順 <番号> の詳細」の節は、その手順の続き）。止まる条件と、飛ばせないステップ（手順 8・9 の `effective` の確認、委託記録、`Guard:` の行、helper `required-checks` の確認）の正本は SKILL.md で、この文書は止まる条件を足しも外しもしない。
 
 ## 手順 4 の詳細
 

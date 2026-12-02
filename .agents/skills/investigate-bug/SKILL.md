@@ -9,13 +9,12 @@ description: "Use when a bug, an incident, or a user report arrives and the caus
 「報告の読み取り → 修正済みでないかの確認 → 証拠集め → 根本原因 → 最小の修正案の報告」の
 順で進め、修正案を報告した時点で止まる。`write-issue`・`implement-issue` と対になる。
 
-試行中: 開始手順の様式（`docs/agents/start-procedure-format.md`）をこの skill で試行している。
-様式を使うのは試行の割り当てで対象になったスレッドだけで、移行期間の正本はこの skill の本文。
-
 毎回通る経路（決まり・止まる条件・手順 1〜5・外部スキルの使い方・輸入スキルの取り込みの discipline・引き渡し）はこの SKILL.md に置く。特定の条件でだけ必要になる詳細は `docs/agents/investigate-bug-details.md`（以下、詳細文書）に置き、各手順から読む条件とともに指す。止まる条件は詳細文書に移さず、この SKILL.md の「止まる条件」と各手順に書く。各手順の「このステップで止まる条件」は、その手順で当たる主な条件の抜き出しで、文言の正本は「決まり」と各手順の本文である。
 
 ## 決まり（毎回守る）
 
+- 調査を始める前に `docs/agents/principles.md` とこの SKILL.md の「決まり」「止まる条件」を確認する。詳細文書は読む条件に当たった時点で読む。
+- 完了・通過・原因の確定を報告するときは、実行した確認（コマンド、読んだ記録）とその結果を報告に残す。確認していないことは、確認していないと書く。
 - 調査は修正案の提示まで。修正やリファクタリングのコードは書かない。実装は `write-issue` で
   起票して `implement-issue` に渡す（下の「引き渡し」）。
 - 本番・共有環境（本番・ステージングのサーバーと DB、共有の検証環境、他のメンバーの
@@ -34,8 +33,7 @@ description: "Use when a bug, an incident, or a user report arrives and the caus
 - 根拠・事例を書くときは、一次記録（ログの行、読み取ったデータ、キャプチャ、Issue・PR の
   コメント）からの引用を付ける。引用で裏付けられない内容は「想定」と明記する。
 - 詳細文書の節の読む条件に当たったら、その節を読んでから進む。読めなければ進まずに止まる（下の「止まる条件」）。
-- 次のステップは skip しない（skip 不可）。仕事に出てきたら、理由があっても省かない: `scripts/agent-team-config effective <login>` の確認（`effective` の確認）、委託記録、`Guard:` の行、helper `required-checks` による必須チェックの確認。一覧は `docs/agents/start-procedure-format.md` の「3. ステップを todo に逐語コピーして進める」の skip できないステップと同じで、調査の手順 1〜5 には通常出てこない。詳細文書を読まなかったこと、読む条件に当たらなかったことは、これらを飛ばす理由にならない。
-- 優先順位: Pelway の止まる条件と既定（この SKILL.md と詳細文書）が、様式（`docs/agents/start-procedure-format.md` など）の既定より優先する（止まる条件は `docs/agents/principles.md` の「暫定ルール」、既定は `docs/agents/start-procedure-format.md` の「適用範囲と正本」）。
+- 次のステップは skip しない（skip 不可）。仕事に出てきたら、理由があっても省かない: `scripts/agent-team-config effective <login>` の確認（`effective` の確認）、委託記録、`Guard:` の行、helper `required-checks` による必須チェックの確認。これらは調査の手順 1〜5 には通常出てこない。詳細文書を読まなかったこと、読む条件に当たらなかったことは、これらを飛ばす理由にならない。
 
 ## 止まる条件
 
