@@ -59,7 +59,7 @@ comm -23 hits.txt cited.txt
 | H10 | 目印のコメント（Issue の `<!-- split-plan -->`・対象 PR の `<!-- pr-size-exception tree=<40 桁の小文字 hex> -->`）を hatai の名義で書く | `AGENTS.md:37`、`docs/agents/triage-labels.md:27`、`.agents/skills/command-team/SKILL.md:182`、`.agents/skills/review-pr/SKILL.md:40`、`.agents/skills/review-pr/SKILL.md:63`、`.agents/skills/review-pr/SKILL.md:108` | GitHub: 人間の名義の `gh issue comment` / `gh pr comment` で書く（指揮役が書くときも人間の名義の `gh` を使う） | 条件付き。条件: Grok Bot が hatai の名義の書き込み手段を持つとき。超過を認める・分割するという判断はすでに指揮役の役目 | レビュー担当は作成者が `hatai` で未編集であることで、実装担当や第三者のコメントと区別している（skill `command-team` の「マージ」）。名義を Grok Bot の別名義に変えるなら、レビュー担当の確かめ方も変わる | 権限（Grok Bot への hatai の名義の書き込み手段）。別名義にするなら文書（skill `review-pr`、`triage-labels.md`、AGENTS.md の「Agent workflow」） |
 | H11 | admin マージの対象の PR（round 4 以降に達した PR・`.github/` の下を変える PR・`fnox.toml` を変える PR）を admin マージする | `AGENTS.md:37`、`docs/superpowers/specs/agent-team.md:76`、`docs/superpowers/specs/agent-team.md:85`、`docs/agents/grokbot-runbook.md:21`、`docs/agents/grokbot-runbook.md:95`、`.agents/skills/command-team/SKILL.md:233`、`.agents/skills/command-team/SKILL.md:239` | GitHub: hatai の名義の `gh pr merge --admin` | できない | 権限: admin マージは GitHub App の権限に無く、`enforce_admins: false` の迂回は admin だけができる。`#603` の必ず人間に聞く範囲にも admin マージが挙がっている | 権限（Grok Bot に admin を渡す） |
 | H12 | ルールセット・ブランチ保護の設定を変え、Kodiak（GitHub App）をインストールする | `docs/superpowers/specs/agent-team.md:80`、`docs/superpowers/specs/agent-team.md:87`、`docs/superpowers/specs/agent-team.md:92`、`docs/superpowers/specs/agent-team.md:95` | GitHub: リポジトリの設定画面 | できない | 権限: ルールセットと App のインストールはリポジトリの admin の操作で、`pelway-dev` のトークンはクラシックブランチ保護を読むこともできない（仕様の「マージキュー」） | GitHub の設定（admin 権限） |
-| H13 | `.github/workflows/` を変えて push する。必要なときは `actions.lock` も作り直す（条件: workflow を追加・改名・削除したとき。step-level の `uses:` を追加・削除、または Dependabot の更新以外で変更したとき。Dependabot の Action 更新 PR で step-level の action に対応する lockfile entry の更新が無いとき。これらの変更や予期しないずれで `actions-lock-check` が lock の不足・stale・不一致を報告したとき） | `docs/superpowers/specs/agent-team.md:60`、`.agents/skills/implement-issue/SKILL.md:41`、`docs/agents/command-team-details.md:147` | GitHub: `pelway-dev` に Workflows 権限が付くまでは hatai の名義で push する（付いた後は実装担当が `pelway-dev` の名義で行う。体制仕様の「制約」）。標準 fallback では hatai がブランチを checkout して GitHub CLI extension の `gh actions-lock` を実行し、diff 全体を確認し、workflow の変更と `actions.lock` が同じ PR に入るように commit して push する。新しい workflow は依存の有無にかかわらず onboard する | できない | 権限: `pelway-dev` にはまだ Workflows 権限が付いておらず、`.github/workflows/` の変更は App から push できない。体制仕様の制約は `#911` で「権限が付いていれば実装担当が push する」に変わっていて、残るのは権限の付与だけ。`gh actions-lock` の実行自体は agent もローカルでできる | 権限（Workflows 権限。人間の GitHub 側の操作） |
+| H13 | `.github/workflows/` を変えて push する。必要なときは `actions.lock` も作り直す（条件: workflow を追加・改名・削除したとき。step-level の `uses:` を追加・削除、または Dependabot の更新以外で変更したとき。Dependabot の Action 更新 PR で step-level の action に対応する lockfile entry の更新が無いとき。これらの変更や予期しないずれで `actions-lock-check` が lock の不足・stale・不一致を報告したとき） | `docs/superpowers/specs/agent-team.md:60`、`.agents/skills/implement-issue/SKILL.md:41`、`docs/agents/command-team-details.md:147` | GitHub: 実装担当が `pelway-dev` の名義で push する（`pelway-dev` には Workflows 権限が付いている。体制仕様の「制約」）。`actions.lock` の再生成も同じ条件で、実装担当がブランチで GitHub CLI extension の `gh actions-lock` を実行し、diff 全体を確認し、workflow の変更と `actions.lock` が同じ PR に入るように commit して push する。新しい workflow は依存の有無にかかわらず onboard する | できない | 権限: 提案は、`pelway-dev` の Workflows 権限を要する操作として判定した。今は `pelway-dev` に Workflows 権限が付いていて、体制仕様の制約も `#911` で「権限が付いていれば実装担当が push する」になっている。両方がそろって有効なので、`.github/workflows/` の変更は実装担当が App の名義で push する。`.github/` の下を変える PR のマージは hatai の admin マージ（H11） | 権限（Workflows 権限。人間の GitHub 側の操作。付与済み） |
 | H14 | PR をレビューする・コメントする（「hatai 待ち」の依頼に応える、自分から指摘する） | `docs/superpowers/specs/agent-team.md:46`、`docs/superpowers/specs/agent-team.md:120`、`docs/agents/grokbot-runbook.md:54`、`docs/agents/grokbot-runbook.md:55`、`docs/agents/grokbot-runbook.md:69`、`docs/agents/grokbot-runbook.md:71`、`docs/agents/grokbot-runbook.md:72`、`docs/agents/grokbot-runbook.md:73`、`docs/agents/grokbot-runbook.md:201`、`docs/agents/grokbot-runbook.md:293`、`.agents/skills/command-team/SKILL.md:172`、`.agents/skills/command-team/SKILL.md:176`、`docs/agents/command-team-details.md:68`、`docs/agents/command-team-details.md:70`、`docs/agents/command-team-details.md:72`、`docs/agents/command-team-details.md:74`、`docs/agents/command-team-details.md:75`、`docs/agents/command-team-details.md:76`、`docs/agents/command-team-details.md:78`、`docs/agents/command-team-details.md:80` | GitHub: PR のレビュー・インラインコメント・PR コメント。依頼は主 PR の `[review-request-human]` のコメントで記録される | 条件付き。条件: 人間が部屋で Grok Bot に指摘を述べ、Grok Bot がその引用を PR にコメントしたとき（人間が GitHub で直接レビューする経路は残す） | 実装スレッドへの伝達はすでに指揮役が `t3 thread send` で行う（仕様の「入口A（通常の開発）の流れ」の 6）。巡回は hatai の投稿を検知の起点にしている（runbook の「hatai のレビューに関する連動」）ため、Grok Bot が記録したコメントを hatai の指摘として数える規則が要る | 文書（runbook の「hatai のレビューに関する連動」、`command-team-details.md` の「hatai のレビューの扱い」）・スクリプト（巡回の検知） |
 | H15 | 指揮役のエスカレーション（停止処理、停滞、依存関係が読めない、blocker の開き直し、主 PR が閉じた、レビュー担当の不在）に判断を出す | `docs/superpowers/specs/agent-team.md:124`、`docs/agents/grokbot-runbook.md:65`、`docs/agents/grokbot-runbook.md:107`、`docs/agents/grokbot-runbook.md:115`、`docs/agents/grokbot-runbook.md:117`、`docs/agents/grokbot-runbook.md:118`、`docs/agents/grokbot-runbook.md:126`、`docs/agents/grokbot-runbook.md:292`、`docs/agents/grokbot-runbook.md:318`、`docs/agents/grokbot-runbook.md:319`、`docs/agents/grokbot-runbook.md:320`、`docs/agents/grokbot-runbook.md:322`、`docs/agents/grokbot-runbook.md:340`、`docs/agents/grokbot-runbook.md:468`、`.agents/skills/command-team/SKILL.md:205` | GitHub: `needs-human` の付いた Issue を読み、判断をコメントで書く（部屋で知らされる） | 条件付き。条件: `#603` の必ず人間に聞く範囲に当たらず、Grok Bot が判断を目印のコメントで Issue に書くとき（`#603` の流れを実装担当の止まり以外に広げる） | `#603` は実装担当の止まりと承認の待ちだけを扱い、`stalled` のエスカレーションは今のまま `needs-human` とする（`#603` の対象外） | 文書（runbook の「7. エスカレーションと停滞」と「割り当て・停止・再開」、仕様の「停止・迷走への対処」、skill `command-team` の「3. エスカレーション」） |
 | H16 | 割り当ての順番を Todo の並び順から変えることを了承する | `docs/agents/grokbot-runbook.md:114` | GitHub または部屋: 開発リードを通した確認に答える。割り当てのコメントに了承の根拠のリンクが貼られる | 条件付き。条件: 依存関係（blocker）や枠の都合による入れ替えに限る。優先度そのものを変える入れ替えは人間に聞く | 順番は Todo の並び順（人間の合図）で決まる。依存関係や枠による入れ替えは並び順の意図を変えない | 文書（runbook の「割り当て・停止・再開」） |
@@ -114,7 +114,7 @@ hatai が `#905` で決めた境界。禁止して人間に残すのは次の 4 
 
 - 許可する方向の操作も、経路を変えるかは行ごとに「選ぶ」の欄で決める。一括では広げない
 - 次の 3 つは境界の外にある別の話で、この境界では変わらない
-  - 権限の付与: GitHub App の権限・admin・PC の物理的な操作が理由で「できない」とした行は、許可する方向でも、権限が付くまで経路は変わらない（`.github/workflows/` の変更と push は、`pelway-dev` への Workflows 権限の付与と体制仕様の制約の変更（`#911`）がそろって有効になる。制約の変更は済んでいて、残るのは人間の GitHub 側の操作である権限の付与だけ）
+  - 権限の付与: GitHub App の権限・admin・PC の物理的な操作が理由で「できない」とした行は、許可する方向でも、権限が付くまで経路は変わらない（`.github/workflows/` の変更と push は、`pelway-dev` への Workflows 権限の付与と体制仕様の制約の変更（`#911`）がそろって有効になっていて、実装担当が `pelway-dev` の名義で行う）
   - 人間の承認の記録形式: H02・H08 の記録の形（人間の言葉の引用・時刻・目印を含むコメント）は、人間が言ったことをエージェントが書いて通すことを防ぐ検査の話で、検査側（`#602` の見張りのラベルの裏付け検査）に置く
   - 名義の異常: 許可・禁止ではなく検知のトリガーとして残す（次の「名義の異常」）
 
@@ -133,33 +133,33 @@ hatai が `#905` で決めた境界。禁止して人間に残すのは次の 4 
 
 | ID | 人間がすること | 提案 | 選ぶ |
 |---|---|---|---|
-| H01 | Issue を起票する（Issue Form `agent-task`、skill `write-issue`） | できる |  |
-| H02 | 起票した Issue に `ready-for-agent` を付ける（入場の承認） | 条件付き |  |
-| H03 | 調査の報告の後、指揮役が起票した Issue を `ready-for-agent` で承認する | 条件付き |  |
-| H04 | ボードのカードを動かす（Backlog から Todo へ動かして処理の合図、Backlog へ戻して停止、Done へ動かして閉じる）、Issue を直接閉じる、着手後に `ready-for-agent` を外す | 条件付き |  |
-| H05 | 指揮役が `automerge` ラベルで Kodiak にマージを任せることを認める（マージの委任） | できる |  |
-| H06 | 実装担当の止まり（`needs-human`）に判断を出す | 条件付き（`#603`） |  |
+| H01 | Issue を起票する（Issue Form `agent-task`、skill `write-issue`） | できる | 変える（`#952`） |
+| H02 | 起票した Issue に `ready-for-agent` を付ける（入場の承認） | 条件付き | 変える（`#953`）。条件は提案のとおり |
+| H03 | 調査の報告の後、指揮役が起票した Issue を `ready-for-agent` で承認する | 条件付き | 変える（`#954`）。条件は提案のとおり |
+| H04 | ボードのカードを動かす（Backlog から Todo へ動かして処理の合図、Backlog へ戻して停止、Done へ動かして閉じる）、Issue を直接閉じる、着手後に `ready-for-agent` を外す | 条件付き | 変える（`#955`）。条件は提案のとおり |
+| H05 | 指揮役が `automerge` ラベルで Kodiak にマージを任せることを認める（マージの委任） | できる | 変える（`#956`） |
+| H06 | 実装担当の止まり（`needs-human`）に判断を出す | 条件付き（`#603`） | 変える（`#603`）。条件は提案のとおり |
 | H07 | Prior art first の方式を選ぶ | できない | 変えない（権限境界の 4: Prior art first の方式の選択） |
 | H08 | `needs-human` を外す | 条件付き（`#603`） | 変える（`#603`）。条件は提案のとおり（人間が部屋で答え、Grok Bot が引用・時刻・目印 `<!-- grokbot-human-decision -->` を含むコメントを書いた後）。記録の形は検査側（`#602`）のまま |
-| H09 | Issue のコメントに決定・判断を書く（未決事項の選択、分割計画、範囲の変更、方式の指示） | 条件付き |  |
-| H10 | 目印のコメント（Issue の `<!-- split-plan -->`・対象 PR の `<!-- pr-size-exception tree=... -->`）を hatai の名義で書く | 条件付き |  |
+| H09 | Issue のコメントに決定・判断を書く（未決事項の選択、分割計画、範囲の変更、方式の指示） | 条件付き | 変える（`#957`）。条件は提案のとおり |
+| H10 | 目印のコメント（Issue の `<!-- split-plan -->`・対象 PR の `<!-- pr-size-exception tree=... -->`）を hatai の名義で書く | 条件付き | 変えない（目印のコメントは hatai 本人の投稿であることが検査の前提のため） |
 | H11 | admin マージの対象の PR を admin マージする | できない | 変えない（権限境界の 3: admin マージ） |
-| H13 | `.github/workflows/` を変えて push する（必要なときは `actions.lock` も作り直す） | できない | 変える（`#911`）。条件: `pelway-dev` への Workflows 権限の付与（人間の GitHub 側の操作）と体制仕様の制約の変更（`#911`）がそろったとき。制約の変更は済み。残作業は人間の GitHub 側の操作（`pelway-dev` の App 設定で Repository permissions の Workflows を Read and write にし、インストール先で権限の更新を承認する）だけ |
-| H14 | PR をレビューする・コメントする（「hatai 待ち」の依頼に応える、自分から指摘する） | 条件付き |  |
-| H15 | 指揮役のエスカレーション（停止処理、停滞、依存関係が読めない、blocker の開き直し、主 PR が閉じた、レビュー担当の不在）に判断を出す | 条件付き |  |
-| H16 | 割り当ての順番を Todo の並び順から変えることを了承する | 条件付き |  |
-| H17 | 承認でない入力の待ち（`waiting`）に答える | 条件付き（`#603`） |  |
-| H19 | スレッドを止める（T3 での取り消し） | 条件付き |  |
-| H20 | スレッドを T3 で手で立てる | 条件付き |  |
-| H24 | コンテキスト圧縮・交代が進められないときに確認する | 条件付き |  |
-| H25 | 見直し・改善を決める（圧縮の暫定数値の見直し、試行の輸入スキルを通常運用に移すか、正本の変更が要る候補を Issue にするか） | 条件付き |  |
-| H26 | PR を閉じる・作り直す（長命 PR の棚卸しの結果、Dependabot の PR） | 条件付き |  |
-| H27 | 外部のエージェント（例: Muse）にレビュースレッドの投入を許す | できない |  |
-| H28 | 「Devin CLI のハーネスごと任せる」ことを Issue で明示する | できる |  |
-| H31 | 指揮役の scheduled task の間隔を設定する | 条件付き |  |
+| H13 | `.github/workflows/` を変えて push する（必要なときは `actions.lock` も作り直す） | できない | 変える（`#911`）。条件: `pelway-dev` への Workflows 権限の付与（人間の GitHub 側の操作）と体制仕様の制約の変更（`#911`）がそろったとき。権限の付与と制約の変更はどちらも済んでいて、実装担当が `pelway-dev` の名義で push する |
+| H14 | PR をレビューする・コメントする（「hatai 待ち」の依頼に応える、自分から指摘する） | 条件付き | 変える（`#958`）。条件は提案のとおり |
+| H15 | 指揮役のエスカレーション（停止処理、停滞、依存関係が読めない、blocker の開き直し、主 PR が閉じた、レビュー担当の不在）に判断を出す | 条件付き | 変える（`#959`）。条件は提案のとおり |
+| H16 | 割り当ての順番を Todo の並び順から変えることを了承する | 条件付き | 変える（`#960`）。条件は提案のとおり |
+| H17 | 承認でない入力の待ち（`waiting`）に答える | 条件付き（`#603`） | 変える（`#603`）。条件は提案のとおり |
+| H19 | スレッドを止める（T3 での取り消し） | 条件付き | 変える（`#961`）。条件は提案のとおり |
+| H20 | スレッドを T3 で手で立てる | 条件付き | 変える（`#962`）。条件は提案のとおり |
+| H24 | コンテキスト圧縮・交代が進められないときに確認する | 条件付き | 変える（`#963`）。条件は提案のとおり |
+| H25 | 見直し・改善を決める（圧縮の暫定数値の見直し、試行の輸入スキルを通常運用に移すか、正本の変更が要る候補を Issue にするか） | 条件付き | 変える（`#964`）。条件は提案のとおり |
+| H26 | PR を閉じる・作り直す（長命 PR の棚卸しの結果、Dependabot の PR） | 条件付き | 変える（`#965`）。条件は提案のとおり |
+| H27 | 外部のエージェント（例: Muse）にレビュースレッドの投入を許す | できない | 変えない（権限境界の 1: 秘密への接続に当たるため） |
+| H28 | 「Devin CLI のハーネスごと任せる」ことを Issue で明示する | できる | 変える（`#966`） |
+| H31 | 指揮役の scheduled task の間隔を設定する | 条件付き | 変える（`#967`）。条件は提案のとおり |
 | H32 | 終わった worktree の残りを整理する（`mise run agent-worktree-prune`） | できない | 変えない（権限境界の 2: プロジェクト外のディレクトリへのアクセス） |
 | H34 | codex の requirements 層とレビュー担当の sandbox の設定をホストに適用する | できない | 変えない（権限境界の 2: プロジェクト外のディレクトリへのアクセス） |
 | H36 | QA 用の GitHub App `pelway-qa` を作り、インストールし、秘密鍵を登録する | できない | 変えない（権限境界の 1: 秘密への接続） |
-| H37 | 安全と方針を決裁する（残るリスクの受容、ネットワークの方針、ライセンスの許可、LLM を呼ぶ根拠の既定値、レビュー担当の使用停止） | 条件付き |  |
-| H38 | 脆弱性の疑いで止まった調査に判断を出す（公開してよい範囲、証拠と修正案の置き場） | できない |  |
-| H39 | 代行中の指揮役が止まったときに判断する（受け入れ条件と矛盾する操作、main の fast-forward ができない） | 条件付き |  |
+| H37 | 安全と方針を決裁する（残るリスクの受容、ネットワークの方針、ライセンスの許可、LLM を呼ぶ根拠の既定値、レビュー担当の使用停止） | 条件付き | 変える（`#968`）。条件は提案のとおり（権限境界の 4 つに当たらない決裁に限る） |
+| H38 | 脆弱性の疑いで止まった調査に判断を出す（公開してよい範囲、証拠と修正案の置き場） | できない | 変えない（公開範囲と証拠の置き場の判断は人間に残すため） |
+| H39 | 代行中の指揮役が止まったときに判断する（受け入れ条件と矛盾する操作、main の fast-forward ができない） | 条件付き | 変える（`#969`）。条件は提案のとおり |
