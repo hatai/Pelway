@@ -26,6 +26,7 @@ AI 開発チームの実装担当が、GitHub Issue 1 件を Draft PR 1 本に�
 - レビューを委託するとき（手順 8）と Draft を解除する前（手順 9 の「Approve のとき」）は、次のステップを飛ばさない（skip 不可）: 委託の前と Draft の解除の直前の `effective` の確認、委託記録、`Guard:` の行、helper `required-checks` の確認。詳細文書を読まなかったこと、読む条件に当たらなかったことは、これらを飛ばす理由にならない。
 - 詳細文書の節の読む条件に当たったら、その節を読んでから進む。読めなければ進まずに止まる（「止まる条件」の表）。
 - 優先順位: Pelway の止まる条件と既定（この SKILL.md と詳細文書）が、様式（`docs/agents/start-procedure-format.md` など）の既定より優先する（止まる条件は `docs/agents/principles.md` の「暫定ルール」、既定は `docs/agents/start-procedure-format.md` の「適用範囲と正本」）。
+- AI 開発チームに渡す Issue を起票するときは、skill `write-issue` に従う。起票時のマイルストーン紐づけを含め、正本は `write-issue` とする。
 
 ## 止まる条件
 
