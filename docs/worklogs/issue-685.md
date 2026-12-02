@@ -40,7 +40,14 @@
 - 失敗の筋: refspec らしい位置引数を remote と取り違え、存在しない追跡 ref を引いて今回のコミットを署名しない。
   確かめ方: `bash scripts/tests/agent-gh-resign.test.sh` の `push_origin_only` で remote だけを指定した push の最終状態が署名付きで mutation が 1 件であることを確かめる。`git push HEAD` と `git push <branch>` は git 2.56.1 が remote 解釈で拒否することを実機で確かめたため、これらの形で push が成功する経路は試験にできない。
 
-実装前の筋のうち外したものはない。round 2 で upstream fallback の base 欠落と、bot 名に外部の email を組み合わせたコミットの筋を足した。round 3 でキューの型崩れ、tree 照合、署名済み・署名なしの混在、base 非直結の筋を足した。round 4 で位置引数と remote の取り違えの筋を足した。
+- 失敗の筋: refs/replace で内容だけを差し替えたコミットを読み、実際に push したものと違う内容に Verified 署名を付ける。
+  確かめ方: `bash scripts/tests/agent-gh-resign.test.sh` の `resign_replace_fixture` で、replace ref を置いても元の内容が再現されることを確かめる。
+- 失敗の筋: fallback の実 push repository を upstream の remote と取り違え、今回 push していない remote の同名ブランチを見て署名しない、または範囲外を付け替える。
+  確かめ方: `bash scripts/tests/agent-gh.test.sh` の `push_branch_pushremote_mismatch`・`push_positional_beats_repo`・`push_url_single` で、upstream 側の ref API が 0 回であることを確かめる。
+- 失敗の筋: createCommitOnBranch の途中に別の push が入り、元ブランチの force 付け替えがそのコミットを上書きする。
+  確かめ方: `bash scripts/tests/agent-gh-resign.test.sh` の `resign_lease_race` で、並行 push fixture が元ブランチに残り、一時ブランチの DELETE が 1 回、非 0 で終わることを確かめる。
+
+実装前の筋のうち外したものはない。round 2 で upstream fallback の base 欠落と、bot 名に外部の email を組み合わせたコミットの筋を足した。round 3 でキューの型崩れ、tree 照合、署名済み・署名なしの混在、base 非直結の筋を足した。round 4 で位置引数と remote の取り違えの筋を足した。round 5 で refs/replace の筋を足した。round 6 で push repository の取り違えと並行 push の上書きの筋を足した。
 
 ## 実装者メモ（round 1）
 
@@ -100,5 +107,17 @@
 3. 仮定と解釈: `--repo` が登録済み remote 名と一致しない URL などは解決できないものとして base を渡さない。`remote.pushDefault` が無ければ refspecless push の既定は upstream remote と解釈した。refs/replace は再現対象の内容を変えないよう、resign 内の git 呼び出し全体で無効化する。
 4. 足りなかった情報・検証手段: fake git は実際の push を行わないため、remote 不一致の negative test は GitHub API 0 回を確かめる形。replace fixture はローカル bare remote で最終内容を確かめた。
 5. 改善案: push repository 解決を git の実装に近い形で helper に切り出し、URL 正規化も試験する。
+
+使ったスキル: implement-issue、write-pull-request、ja-text-communication
+
+## 実装者メモ（round 6）
+
+対象 head: 9b36176608a24e128bbbb1d499b109ad2fd86d20
+
+1. 詰まった箇所: GitHub の ref 更新 API には期待する現在値を条件にする lease が無い。PATCH 直前の再読込だけでは race が残るため、元ブランチの付け替えは `git push --force-with-lease=refs/heads/<branch>:<remote_head>` に変えた。
+2. 曖昧だった文: 「pre-push が Git から受け取る remote 引数を使うか、Git と同じ優先順位で解決する」。
+3. 仮定と解釈: pre-push の入力には ref 更新行だけで remote 引数は残らないため、Git と同じ優先順位（コマンド行の repository、`--repo`、`branch.<branch>.pushRemote`、`remote.pushDefault`、upstream）で解釈する方を取った。URL や未登録名は upstream の追跡 ref と対応付けられないため確定できず、base を渡さない。`--repo` より位置引数の repository を優先する。
+4. 足りなかった情報・検証手段: fake git は実際に push しないため、remote 解決の negative test は upstream 側の GitHub API が 0 回であることを確かめる形。lease の race はローカル bare remote で mock graphql から並行 push を注入し、実物の git の lease 拒否を通した。実 GitHub の挙動そのものではない。
+5. 改善案: push repository 解決を独立 helper に切り、fake git ではなく実物の git 設定を使った結合試験を足す。付け替え後の tree 再検証は `FETCH_HEAD^{tree}` を読む形に分けて見直す。
 
 使ったスキル: implement-issue、write-pull-request、ja-text-communication
