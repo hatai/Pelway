@@ -71,6 +71,12 @@ check cond6b_investigate_bug_diagnosing .agents/skills/investigate-bug/SKILL.md 
   '使ったスキル' \
   'Phase 5' \
   'needs-info'
+# 試行の割り当てでの diagnosing-bugs の読み替えは skill investigate-bug の詳細文書にある。
+check cond6b_investigate_bug_diagnosing_details docs/agents/investigate-bug-details.md \
+  'diagnosing-bugs' \
+  'Phase 1〜Phase 4 を採用する' \
+  'Phase 5' \
+  'needs-info'
 check cond6c_command_team_grill docs/agents/external-skills.md \
   '推測で埋めずに人間に聞く' \
   '質問票' \

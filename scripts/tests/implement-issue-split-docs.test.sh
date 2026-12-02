@@ -66,7 +66,7 @@ check details_read_conditions "$DET" \
 check protected_path_implement "$SK" \
   '`.agents/skills/pr-watch/`・`docs/agents/implement-issue-details.md`・'
 check protected_path_review_pr .agents/skills/review-pr/SKILL.md \
-  '従う手順は、自分の worktree（main）にあるスキル（スキルが手順として読ませる詳細文書 `docs/agents/implement-issue-details.md` を含む）と AGENTS.md だけ' \
+  '従う手順は、自分の worktree（main）にあるスキル（スキルが手順として読ませる詳細文書 `docs/agents/implement-issue-details.md`・`docs/agents/investigate-bug-details.md` を含む）と AGENTS.md だけ' \
   '従う手順（AGENTS.md・skill・その詳細文書）は指示に従って GitHub API で main の版を読み'
 
 if ((${#failures[@]})); then
