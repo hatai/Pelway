@@ -364,9 +364,9 @@ description = "開発環境の一括確認（3 グループは並列実行）"
 # 検証した作業ツリーの木の印を残す（#807。agent-gh の push の verify ゲートが確かめる）。
 run = "python3 -I scripts/agent-verify-run"
 
-# cargo fmt / clippy と、ツールチェーン・hk.pkl の構文を確かめる。
+# cargo fmt / clippy・ツールチェーン・hk.pkl の構文・契約型の生成差分を確かめる。
 [tasks.verify-lint]
-description = "整形・clippy・ツールチェーンの検査"
+description = "整形・clippy・ツールチェーン・契約型生成差分の検査"
 depends = ["fmt-check", "clippy", "toolchain-check", "hk-validate", "contract:typegen-check"]
 
 # テストと、スクリプトのテスト。
