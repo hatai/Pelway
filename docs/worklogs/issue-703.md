@@ -88,7 +88,7 @@ cargo の 3 変数は `.github/workflows/verify.yml` と同じ CI 固有設定�
 
 ## 実装者メモ（round 2）
 
-対象 head: dcbe11bd9421f8deec6bcabe5e132ba0cacafd7a
+対象 head: 49c4b0d2d1513eb2bed7fd243ccf1c97fd2f3753
 
 1. 詰まった箇所: gojq の `env` / `$ENV` が gh の組み込み設定で有効かを公開情報だけでは確かめ切れなかったため、挙動に依存せず拒否側に倒した。verify ではコードと無関係に新しく公開された RUSTSEC-2026-0620 が cargo-deny を落とし、lock の更新が必要だった
 2. 曖昧だった文: レビューの「GH_HOST の件も、同じ修正で塞げるなら塞いでください」
