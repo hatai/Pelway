@@ -56,3 +56,11 @@
   確かめ方: `scripts/tests/review-extract.test.sh`（宣言後の同位置指摘で解消が残る、先行 2 件で解消しない、unknown の宣言で解消しない）
 - 失敗の筋: 孤立サロゲートで書き出しが止まる、PR 一覧の重複行で期間判定と回数を誤る、区間をまたぐ同じ head が別 round に割れる
   確かめ方: 同じテスト（孤立サロゲートの保持、重複行の 1 回出力、区間をまたぐ同じ head の畳み込み）
+## 実装者メモ（round 3）
+対象 head: 22f5deb536f2bb9a68006631ba56f0d2fae9094c
+1. 詰まった箇所: テスト: bash の case パターンで `&` が制御演算子となり、エンドポイントの対応表の圧縮が構文エラーになった
+2. 曖昧だった文: 「宣言ごとに、宣言したレビューの round より前の round にある同じ担当の指摘だけを候補にし、候補がちょうど 1 件のときだけ結び付ける」（PR #990 claude round 2 の must-fix）
+3. 仮定と解釈: 同じレビュー内の宣言は同じ round の指摘に結び付けず、宣言より前の round だけを候補にする。重複行は updated_at の最新を正とし、入力順に依存しない
+4. 足りなかった情報・検証手段: `after-last-summary` の印と round 畳み込みの関係は実例が無く、docstring の明記と fixture の確認にとどまる
+5. 改善案: `.agents/skills/implement-issue/SKILL.md`の手順 9 に「round の結果への対応ごとに、その round のラウンドサマリーを忘れず投稿する」を足す
+使ったスキル: implement-issue
