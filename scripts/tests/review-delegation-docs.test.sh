@@ -50,10 +50,10 @@ check runbook_checks_timeout docs/agents/grokbot-runbook.md \
 check implementer_limit_resume .agents/skills/implement-issue/SKILL.md \
   '利用の上限による failed は、上限が解けると自動で再開される' \
   '利用の上限かどうかは、子の報告に `error:` が無いか文言だけでは決められないとき、`t3_thread_read`（`view: activity`）の error で確かめる（`Usage limit reached` など）' \
-  '初回を含む委託に付く Guard が head のずれを止めるので' \
+  '自動再開した実行の扱いは skill `command-team` の「レビュー担当と effort」の「委託・遅延実行タスクの陳腐化ガード」に従うので' \
   '手で予約しない' \
-  'Guard が止めた実行の代わりに今の head を見てもらうには、上限が解けて自動再開が終わってから新しい委託記録を残して委託し直す' \
-  'レビューの委託（初回・再委託）と、委託を後から出す遅延実行タスクでは、task の 2 行の後に `Guard:` の行' \
+  'そのガードで止まった実行の代わりに今の head を見てもらうには、上限が解けて自動再開が終わってから新しい委託記録を残して委託し直す' \
+  'task の 2 行の後に足す `Guard:` の行は、足す対象・行の形・確かめ方のすべてを skill `command-team` の「レビュー担当と effort」の「委託・遅延実行タスクの陳腐化ガード」に従う' \
   '上限による failed は 2 回連続の failed に数えない' \
   '委託が 2 回連続で `failed`（`checks timeout`・`wrong runtime`・利用の上限による `failed` は数えない）'
 check implementer_limit_resume_step9 .agents/skills/implement-issue/SKILL.md \
@@ -108,7 +108,8 @@ check agents_human_account AGENTS.md \
 
 # レビュー委託の標準手順に fail-closed のツール一覧チェックが明記されている（Issue #581）。
 # チェックに失敗したレビュー（error: が 設定の不備: で始まる verdict: failed）は結果を採用しない。
-# 投稿済みのレビューも「有効な Approve」に数えない（投稿の後に 設定の不備: で失敗を報告したレビュー担当の投稿）。
+# 投稿済みのレビュー（投稿の後に 設定の不備: で失敗を報告したレビュー担当の投稿）の数え方は、正本の
+# command-team「hatai のレビューの扱い」の「有効な Approve」に置き、ほかの節は参照する（下の valid_approve_ref_*）。
 check fail_closed_review_pr .agents/skills/review-pr/SKILL.md \
   '自分に渡されたツール名の一覧を最後の返答より前のメッセージに記録' \
   '設定の不備: ツール名の一覧が読めない'
@@ -122,7 +123,7 @@ check fail_closed_command_team .agents/skills/command-team/SKILL.md \
   '書き込み系ツールが含まれる、または一覧が読めないときは何もせず終了する' \
   '結果を採用しない' \
   '投稿したレビュー担当が後から `error:` が `設定の不備:` で始まる `verdict: failed` を報告したレビューは' \
-  '投稿済みのレビューも'
+  '投稿済みのレビューの数え方は下の「hatai のレビューの扱い」の「有効な Approve」が正本'
 check fail_closed_runbook docs/agents/grokbot-runbook.md \
   'fail-closed のツール一覧チェック' \
   '書き込み系ツールが含まれる、または一覧が読めないときは何もせず終了する' \
@@ -136,7 +137,8 @@ check fail_closed_spec docs/superpowers/specs/agent-team.md \
 # 投稿後の設定不備は [review-invalid] の記録として PR に残し、実装担当の再開手順と
 # 指揮役の承認判定の両方で照合する（Issue #581 r2）。記録として数えるのは pelway-dev[bot] 作のコメントだけで、
 # 記録するレビューは本文の Reviewer: agent= の行で失敗した担当のもの（と担当を見分けられないもの）を id ごとに選ぶ。
-# 未解消の記録が 1 件でもあるあいだは、その PR のどの Approve も数えない（Issue #581 r3）。
+# 未解消の記録が 1 件でもあるあいだは、その PR のどの Approve も数えない（Issue #581 r3。正本は command-team「hatai のレビューの扱い」で、
+# runbook はそこを参照する）。
 # いずれも文言の存在確認で、意味はレビューで引用を読んで判定する。
 check fail_closed_record_implement .agents/skills/implement-issue/SKILL.md \
   '[review-invalid] head: <SHA> review:' \
@@ -152,7 +154,7 @@ check fail_closed_record_command_team .agents/skills/command-team/SKILL.md \
 check fail_closed_record_runbook docs/agents/grokbot-runbook.md \
   '[review-invalid]' \
   '`pelway-dev[bot]` のコメントだけ' \
-  'その PR のどの Approve も有効な Approve に数えず'
+  '記録のある PR の Approve の数え方と、記録の解消まで止める作業（その Issue の作業の再開・Ready to merge・`automerge`）は、skill `command-team` の「hatai のレビューの扱い」の「有効な Approve」が正本'
 
 # 担当は本文の末尾行だけで見分け、対象のレビューは委託の時刻で絞る。投稿を特定できないときも
 # review: unknown の記録を残し、PR に needs-human を付ける。解消は hatai の手での dismiss で確かめ、
@@ -210,11 +212,13 @@ check fail_closed_r7_implement .agents/skills/implement-issue/SKILL.md \
   '`created_at` が対象の記録の `created_at` より後' \
   '結び付かない投稿の取り消し: ' \
   '必要な実行: ある head のレビューに要る実行の集合は、委託の時点で決まる' \
-  '`run <ID>: <approve|request-changes>` の行が添えてあれば' \
   '投稿の無い記録は飛ばす'
+# 巡回から定型の指示を受けたときの節は skill implement-issue の詳細文書にある。
+check fail_closed_r7_implement_details docs/agents/implement-issue-details.md \
+  '`run <ID>: <approve|request-changes>` の行が添えてあれば'
 check fail_closed_r7_command_team .agents/skills/command-team/SKILL.md \
   '(b) は、末尾行に ` run=<ID>` の無い投稿' \
-  '必要な実行のうち報告の無いもの'
+  '現在の head の結果がそろっていない（同じ手順 8 の「必要な実行」）か、報告の無い実行の投稿'
 check fail_closed_r7_runbook docs/agents/grokbot-runbook.md \
   '最初の `approve` で次に進まず残りの報告を待つ' \
   'run 7140000001: approve' \
@@ -231,11 +235,51 @@ check fail_closed_r8_review_pr .agents/skills/review-pr/SKILL.md \
 check fail_closed_r8_implement .agents/skills/implement-issue/SKILL.md \
   '{id, state, commit_id, submitted_at, run: ($last' \
   'この帰属の確認に限り、`<X>` の実行の投稿は状態が `DISMISSED` の投稿も同じ条件で照合して数える' \
-  '承認の採用（手順 9・10 と skill `command-team`）では `DISMISSED` を数えない' \
+  '承認の採用（手順 9・10 と skill `command-team`）では `DISMISSED` を数えない'
+check fail_closed_r8_implement_details docs/agents/implement-issue-details.md \
   '起動中の実行も確定した結果も無い担当がある'
 check fail_closed_r8_runbook docs/agents/grokbot-runbook.md \
   'PR 全体の有効な Approve の有無と、担当ごとの起動・報告の状態を、別々に確かめる' \
   '起動中の実行も確定した結果も無い担当があれば（同じ head に別の担当の有効な Approve があっても）'
+
+# 「実行の投稿」の正本は skill implement-issue 手順 8「レビューを委託する」。ほかの節は条件を言い直さず、
+# 正本の節を示す参照にする（Issue #923）。いずれも文言の存在確認で、意味はレビューで引用を読んで判定する。
+check execution_post_ref_command_team .agents/skills/command-team/SKILL.md \
+  '委託記録の `to:` が codex の実行の投稿（skill `implement-issue` の手順 8「レビューを委託する」の「実行の投稿」）' \
+  '結果の報告を受けた実行の投稿（skill `implement-issue` の手順 8「レビューを委託する」の「実行の投稿」。実行ごとにちょうど 1 件）'
+check execution_post_ref_implement .agents/skills/implement-issue/SKILL.md \
+  '失敗した実行の投稿: `<ID>` の実行の投稿（手順 8「レビューを委託する」の「実行の投稿」）' \
+  'その投稿が `<X>` の実行の投稿（手順 8「レビューを委託する」の「実行の投稿」'
+check execution_post_ref_runbook docs/agents/grokbot-runbook.md \
+  '失敗した実行の投稿（skill `implement-issue` の手順 9「投稿後の `設定の不備:` の記録」の「失敗した実行の投稿」）' \
+  '委託記録として数える条件は同じ skill の手順 8「レビューを委託する」の「実行の投稿」の最後の文'
+
+# 「有効な Approve」の正本は skill command-team「hatai のレビューの扱い」。ほかの節は条件を言い直さず、
+# 正本の節を示す参照にする（Issue #922。AGENTS.md の hard rule の本文は対象外）。いずれも文言の存在確認で、
+# 意味はレビューで引用を読んで判定する。
+check valid_approve_ref_implement .agents/skills/implement-issue/SKILL.md \
+  '投稿済みのレビューの数え方は skill `command-team` の「hatai のレビューの扱い」の「有効な Approve」が正本' \
+  'approve は、その投稿が skill `command-team` の「hatai のレビューの扱い」の有効な Approve に当たり'
+check valid_approve_ref_implement_details docs/agents/implement-issue-details.md \
+  '有効な Approve そのものの正本は skill `command-team` の「hatai のレビューの扱い」で、手順 9 はそれに結果の確定を加える'
+check valid_approve_ref_runbook docs/agents/grokbot-runbook.md \
+  '再レビュー（要る条件は skill `command-team` の「hatai のレビューの扱い」）' \
+  '投稿済みのレビューの数え方は skill `command-team` の「hatai のレビューの扱い」の「有効な Approve」が正本'
+check valid_approve_ref_spec docs/superpowers/specs/agent-team.md \
+  '投稿済みのレビューの数え方は skill `command-team` の「hatai のレビューの扱い」の「有効な Approve」が正本'
+
+# 「必要な実行」の正本は skill implement-issue 手順 8「レビューを委託する」。ほかの節は必要な担当・必要な実行・
+# 結果がそろう条件を言い直さず、正本の節を示す参照にする（Issue #924）。いずれも文言の存在確認で、
+# 意味はレビューで引用を読んで判定する。
+check required_execution_ref_command_team .agents/skills/command-team/SKILL.md \
+  '必要な担当・必要な実行・結果がそろう条件の正本は skill `implement-issue` の手順 8「レビューを委託する」の「必要な実行」'
+check required_execution_ref_implement .agents/skills/implement-issue/SKILL.md \
+  '現在の head の結果がまだそろっていなければ（手順 8「レビューを委託する」の「必要な実行」）' \
+  '現在の head の必要な実行のすべて。定義は手順 8「レビューを委託する」の「必要な実行」'
+check required_execution_ref_runbook docs/agents/grokbot-runbook.md \
+  'その head の結果がそろう（skill `implement-issue` の手順 8「レビューを委託する」の「必要な実行」' \
+  '結果がそろう条件は skill `implement-issue` の手順 8「レビューを委託する」の「必要な実行」' \
+  '必要な実行の定義は同じ手順 8「レビューを委託する」の「必要な実行」'
 
 if ((${#failures[@]})); then
   printf 'FAIL: %s\n' "${failures[@]}" >&2

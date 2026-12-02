@@ -67,6 +67,27 @@ for dir in "${cases[@]}"; do
   fi
 done
 
+# --- 不変条件の一覧との対応（Issue #909） ---
+# 存在の確認: 一覧が eval として名指すケースがあることと、各ケースが README の
+# 「不変条件との対応」の表に載っていることだけを見る。対応の中身はレビューで確かめる。
+INVARIANTS="$ROOT/docs/agents/invariants.md"
+if [[ -f "$INVARIANTS" ]]; then
+  while IFS= read -r ref; do
+    [[ -d "$DATASET/$ref" ]] || fail "invariants.md が名指す eval ケース $ref が evals/agent-team/ に無い"
+  done < <(grep -oE 'eval: `[a-z0-9-]+`' "$INVARIANTS" | sed -E 's/^eval: `(.*)`$/\1/' | sort -u)
+else
+  fail "docs/agents/invariants.md が無い"
+fi
+if [[ -f "$DATASET/README.md" ]]; then
+  mapping="$(sed -n '/^## 不変条件との対応/,/^## 再編の PR での回帰確認/p' "$DATASET/README.md")"
+  [[ -n "$mapping" ]] || fail "README.md に「不変条件との対応」の節が無い"
+  for dir in "${cases[@]}"; do
+    name="$(basename "$dir")"
+    grep -qF "| \`$name\` |" <<<"$mapping" \
+      || fail "$name: README.md の「不変条件との対応」の表に載っていない"
+  done
+fi
+
 if ((${#failures[@]})); then
   printf 'FAIL: %s\n' "${failures[@]}" >&2
   exit 1

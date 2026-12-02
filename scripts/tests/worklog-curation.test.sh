@@ -25,16 +25,21 @@ check() {
 }
 
 CT=.agents/skills/command-team/SKILL.md
+# 改善ループの本文（定期キュレーションを含む）は skill command-team から詳細文書へ移した（Issue #945）。
+CTD=docs/agents/command-team-details.md
 RB=docs/agents/grokbot-runbook.md
 
-# 条件1: command-team の改善ループに、定期キュレーションの位置づけが書かれていること
+# 条件1: command-team の改善ループ（詳細文書）に、定期キュレーションの位置づけが書かれていること
 # （レビュー指摘を入口とする既存ループとの役割分担、提案までで正本を直接編集しないこと）。
-check cond1_positioning "$CT" \
+# 骨格（skill 本文）にも、提案までで正本を直接編集しない禁止が残っていること。
+check cond1_positioning "$CTD" \
   '### 定期キュレーション' \
   'レビュー指摘' \
   '候補' \
   'Issue 化を人間に提案' \
   '直接編集しない'
+check cond1_skeleton_stop "$CT" \
+  'キュレーションは候補の提案までとし、正本（AGENTS.md、スキル、runbook）を直接編集しない'
 
 # 条件2: runbook に実行手順があること（頻度＝週1回、対象＝worklog 群、
 # 観点＝繰り返しの型・正本と実態のずれ・長期間動いていない待ち、出力＝worklog への候補リスト）。

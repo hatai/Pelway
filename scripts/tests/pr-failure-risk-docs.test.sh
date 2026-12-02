@@ -55,7 +55,9 @@ check implement_failure_modes .agents/skills/implement-issue/SKILL.md \
   'テストを書く前に、`docs/worklogs/issue-<N>.md` に `## 失敗の筋（実装前）` を書く' \
   '挙動を変える 2 round 目以降では、コードを直す前に `## 失敗の筋の見直し（round <R>）` を書く' \
   'Draft PR を作る前に `## 失敗の筋（最終）` を書く' \
-  'round ごとの最終版は消さない' \
+  'round ごとの最終版は消さない'
+# 修正 round の本文の更新は skill implement-issue の詳細文書（手順 7 の詳細）に移した。
+check implement_failure_modes_details docs/agents/implement-issue-details.md \
   '「失敗の筋」と「リスクとセキュリティへの影響」も、その round の最終版と現在の差分に合わせる'
 
 # review-pr: 構造の欠落と意味の矛盾の判定、作業ログの確認、出力行。

@@ -144,13 +144,76 @@ hatai の指摘の伝達:
 
 - Dependabot が立てた依存更新の PR（`dependencies` ラベル、`build(deps):` で始まるコミット）のうち、minor と patch は、通常の PR と同じレビュー（skill `review-pr`）とマージの決まりで扱う。Dependabot の PR に `automerge` ラベルを付けるのも指揮役だけであり、Kodiak の `merge.automerge_dependencies`（レビューなしの自動マージ）は使わない。
 - Dependabot の major と 0.x の更新は直接処理しない。移行 Issue（更新の影響範囲と検証内容を書く。skill `write-issue`）を切って通常フロー（入口A）へ回し、Dependabot の PR 自体はクローズせず残す（クローズは人間の操作）。
-- Action の更新の PR（`ci(deps):` で始まるコミット）では、Dependabot は `.github/workflows/actions.lock` を作り直さないため、マージの判断の前にその PR のブランチを checkout して `gh actions-lock` を実行し、生成し直した `actions.lock` を同じブランチに push してから CI の通過を確かめる（`gh actions-lock` は人間の名義の `gh` 拡張で、App のトークンでは動かせない）。この操作は、Workflows 権限が必要なために人間の名義で行う例外の 1 つで、例外の正本は `docs/superpowers/specs/agent-team.md` の「制約」。`.github/` の下を変えるので admin マージの対象に当たり、指揮役は `automerge` ラベルを付けず hatai の admin マージに回す。
+- Action の更新の PR（`ci(deps):` で始まるコミット）では、まず PR に `.github/workflows/actions.lock` の対応 entry の更新が含まれているかを指揮役が確かめる。onboard 済み workflow の step-level の action の version update では Dependabot が同じ PR で lockfile entry を更新する。version update と security update は区別せず、PR に更新が含まれているかで判断する。reusable workflow の呼び出し（`jobs.<job_id>.uses`）は caller 側の lockfile entry を持たないため、その参照だけを更新する PR では lockfile entry が無いことを missing と見なさない。step-level の action について必要な更新が含まれていれば人間による再生成は行わず、通常のレビューとマージの決まりに進む。`.github/` の下を変えるので admin マージの対象に当たり、指揮役は `automerge` ラベルを付けず hatai の admin マージに回す。
+- Dependabot の Action 更新 PR で、step-level の action に対応する lockfile entry の更新が含まれていないときは、マージの判断の前にその PR のブランチを checkout し、`gh actions-lock`（GitHub CLI extension）を実行し、diff 全体を確認し、workflow の変更と生成し直した `actions.lock` が同じブランチに入るように commit して push してから CI の通過を確かめる。`pelway-dev` に Workflows 権限が付いていれば指揮役が実装スレッドに割り当てて `pelway-dev` の名義で行わせ、付いていなければ hatai が行う（条件の正本は `docs/superpowers/specs/agent-team.md` の「制約」）。
+- 人間が `gh actions-lock` で `actions.lock` を作り直す条件は次のとおり: workflow を追加・改名・削除したとき。workflow の step-level の `uses:` を追加・削除したとき、または Dependabot の更新以外で変更したとき。Dependabot の Action 更新 PR で step-level の action に対応する lockfile entry の更新が含まれていなかったとき。これらの変更や予期しないずれで `actions-lock-check` が lock の不足・stale・不一致を報告したとき。新しい workflow は依存の有無にかかわらず onboard する。`--relock` と `--accept-moved` は upstream を確認したうえで必要なときだけ使い、自動化しない。根拠は `docs/research/dependabot-actions-lock.md`。
+
+## 分割を認めるとき
+
+読む条件: 実装担当が pr-size の超過で止まり、分割を認めるかを決めるとき、または分割で親 PR のブランチに積んだ PR（後の PR）を扱うとき（skill `command-team` の「マージ」の一部）。止まる条件は skill `command-team` の「分割を認めるとき」にも同じ文言で残してある。
+
+実装担当が pr-size の超過で止まったときは、止まりのコメントに書かれた分割案・手元の head の SHA と tree SHA・`git diff --stat origin/main...HEAD` の出力を使い、分割案が追加行の境目できれいに分かれるかを見る。分かれるときは、分割を認める。Issue に、行頭が `<!-- split-plan -->` で始まるコメントで、PR ごとの範囲と、その PR で確かめる受け入れ条件を表にして書く。受け入れ条件は skill `write-issue` の「受け入れ条件の書き方」に従う。レビュー担当（skill `review-pr`）は、この表でそれぞれの PR を判定する。運用まわりの PR が pr-size を超えたときは、例外（`<!-- pr-size-exception tree=... -->`）の提案より先にこの分割を提案する。
+
+後の PR は前の PR（親 PR）のブランチに積ませる。積んだ PR は base が main でないあいだ、必須チェック（`mise run verify` と `pr-size`）が走らない（`.github/workflows/verify.yml` は base が main の PR だけで動く）。base は親 PR のマージの前には替えない（skill `command-team` の「マージ」の積んだ PR の項）。親 PR のマージの後に実装担当が main を merge で取り込み、push の前に GitHub 上の base が main になっていることを確かめ、なっていなければ `scripts/agent-gh dev pr edit <後の PR> --base main` で替えてから push し、必須チェックが通ってからレビューを委託する（skill `implement-issue` の手順 8）。指揮役は親 PR のマージを検知して実装担当へ再開を指示し、レビュー・マージの段階で積んだ PR の base が main になっていることを確認する。base が main でない PR にはレビュースレッドを立てず、`automerge` も付けない。
 
 ## レビュー担当の段階移行
 
 読む条件: 抜き取りの集計の時点が来たとき、または複数レビュー体制の有効化を判断するとき。
 
-抜き取りの実施が 10 件に達するか、抜き取りの開始から 4 週間が経つか、どちらか早い方になったら、初回の見落とし率を集計する（定義は skill `command-team` 手順 4 の「Codex・Devin CLI の見落とし」）。その集計をもって高リスク PR の複数レビュー（Codex と Claude、確認済みなら Devin CLI も）を有効化し、有効化したことと集計結果を指揮役の作業ログに記録する。複数体制は段階的に有効化し、まず抜き取りから始める。抜き取りの実施件数は PR のレビュー（Claude が付けられた PR の数）で数え、集計のときに作業ログに残す。
+抜き取りの実施が 10 件に達するか、抜き取りの開始から 4 週間が経つか、どちらか早い方になったら、初回の見落とし率を集計する（定義はこの文書の「改善ループ」の「材料を集める」の「Codex・Devin CLI の見落とし」）。その集計をもって高リスク PR の複数レビュー（Codex と Claude、確認済みなら Devin CLI も）を有効化し、有効化したことと集計結果を指揮役の作業ログに記録する。複数体制は段階的に有効化し、まず抜き取りから始める。抜き取りの実施件数は PR のレビュー（Claude が付けられた PR の数）で数え、集計のときに作業ログに残す。
+
+## 改善ループ
+
+読む条件: 改善ループを回すとき（材料を集めて共有層を直す、変更の効果を測る、関係する文書を棚卸しする）と、棚卸し担当が作業ログの定期キュレーションを行うとき。skill `command-team` の手順 4 から参照される。止まる条件と禁止は skill `command-team` の手順 4 にも同じ文言で残してある。
+
+改善の対象は、指揮役のセッションだけでなく、実装担当（opencode＋GLM、Devin CLI＋SWE-2）とレビュー担当（Codex、Devin CLI、Claude）の両側。
+
+### 材料を集める
+
+| 材料 | 場所 |
+|---|---|
+| 実装者メモ（一次情報） | `docs/worklogs/issue-<N>.md` の「実装者メモ」、止まったときは Issue のコメント |
+| 実装セッションの記録 | `t3 thread show <thread>`。圧縮のやり直し、ループ、誤読、取りこぼしを見る |
+| レビューの指摘・差し戻し | PR の `pelway-review` のレビュー本文 |
+| Codex・Devin CLI の見落とし | 抜き取りで付けた Claude のレビューが、Codex・Devin CLI の approve の後に must-fix を出したもの |
+| 指揮役の学び | 指揮役の作業ログ（`docs/worklogs/`） |
+
+### 裏取りする
+
+- 実装者メモは自己申告で、本人が気づいていない誤解は書かれない。レビューの指摘とセッションの記録で裏を取る。食い違ったら、実際の成果物とセッションの記録を優先する。
+- レビューで同じ種類の指摘が 2 回以上出たら、実装側の指示・スキルの不足として扱う。
+- レビュー担当の指摘が head の版のファイルと合わないときは、レビュー担当側の材料として扱う。
+- eval ケース・事例を材料にするときは、一次記録（Issue・PR のコメント、レビュー本文、実装者メモ、セッション記録）からの引用を付ける。引用で裏付けられない内容は「想定」と明記する。
+
+### 共有層に反映する
+
+- 書き込み先は両方のツールが読む場所だけ: `AGENTS.md`、`.agents/skills/`、`docs/`、`agent-team.toml`。
+- `.claude/skills/<name>` は `.agents/skills/<name>` へのシンボリックリンクにする。変更したら `diff -r .claude/skills/<name> .agents/skills/<name>` の差分がゼロであることを確かめてから完了とする。
+- 変更は PR にして、レビュー担当のスレッドに回す。
+- スキル改訂の候補（自前スキルの改善・作成・最適化）は、skill `improve-skills` の入口A（候補の調査と起票）に渡す。共有層への反映のうち、スキル改訂の編集作業そのものは improve-skills の手順に従う。skill `command-team` の手順 4（この節）が担い続けるのは、材料の集め方・裏取り・効果測定・棚卸しの管理である。
+
+### 効果を測る
+
+- 変更の効果は、Claude の挙動だけでなく GLM と SWE-2 の成果物で測る。基準は、同じ種類のレビュー指摘・差し戻しの減少。
+- Claude では効いても GLM・SWE-2 で効かなかった文言は「共有スキルとして未達」とし、モデルの差を前提に書き直す（例: 抽象的な原則より、手順と具体例と禁止事項で書く）。
+- レビュー担当ごとの見落とし率 = 抜き取りで Claude が must-fix を出した PR の数 ÷ 抜き取りの PR の数（Codex 担当分と Devin CLI 担当分で分けて数える）。改善ループの材料にし、同時数の上限の見直しにも使う。
+- 巡回と実装担当の止まり方の効果は、巡回記録に残した次の 4 つで測る（記録の仕方は runbook の「巡回の報告の形」）:
+  - 指示待ちの放置時間（目標: 2 巡回以内）
+  - 毎日のまとめの時点の不要な未 settle のスレッドの件数（目標: 0 件）
+  - 状態の行の無いまま終わった実装スレッドのターンの割合（実装担当のモデルごと。目標: 0）
+  - 巡回の指示が無ければ再開しなかった `waiting-review`・`waiting-checks` の件数
+
+### 棚卸しする
+
+- 改善のたびに、関係するスキル・文書の古い記述、矛盾する記述を探し、直すか消す。溜め込まない。
+- 作業ログの改善点の表で、反映済み・見送りになったものに印を付ける。
+
+### 定期キュレーション（worklog の走査）
+
+週 1 回、棚卸し担当（skill `command-team` の「1. サイクルの始め」。指揮役とは別のスレッド）が worklog 群を横断して走査し、レビュー指摘とは別の入口から改善ループの材料を拾う。狙いは、レビュー指摘に至る前の滞留・手戻りの型と、実装者メモ・巡回記録に書かれたまま拾われていない正本とのずれである。実行手順（頻度・対象・観点・出力先）は runbook の「作業ログの定期キュレーション」。
+
+- 役割分担: レビュー指摘を入口とする既存の流れは変えない。キュレーションは、繰り返しの型・正本と実態のずれ・長期間動いていない待ちを候補として拾い、既存の改善ループの材料にする
+- キュレーションは候補の提案までとし、正本（AGENTS.md、スキル、runbook）を直接編集しない。正本の変更が要る候補は Issue 化を人間に提案し、Issue の作成と `ready-for-agent` の判断は従来どおり人間の関与する流れに乗せる
 
 ## 代行の開始と終了
 
