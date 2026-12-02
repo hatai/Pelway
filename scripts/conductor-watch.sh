@@ -1043,7 +1043,7 @@ for name in reqs:
         expected, actual = req.get("expected"), req.get("actual")
         ok = ok and isinstance(repo, str) and re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repo) is not None
         ok = ok and isinstance(br, str) and re.fullmatch(r"[A-Za-z0-9._/-]{1,200}", br) is not None
-        ok = ok and reason in {"head-mismatch", "tree-mismatch"}
+        ok = ok and isinstance(reason, str) and reason in {"head-mismatch", "tree-mismatch"}
         hexval = r"[0-9a-f]{4,64}|unreadable"
         ok = ok and isinstance(expected, str) and re.fullmatch(hexval, expected) is not None
         ok = ok and isinstance(actual, str) and re.fullmatch(hexval, actual) is not None

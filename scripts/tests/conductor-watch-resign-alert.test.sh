@@ -33,6 +33,24 @@ rc=$?
 grep -q 'QUEUE bad.json error' "$ROOT/out" || failures+=("bad: no error record line: $(cat "$ROOT/out")")
 [[ -e "$Q/bad.error" ]] || failures+=("bad: no .error record")
 
+
+# reason が文字列でなくても巡回全体が落ちず、後ろの正当な要求まで処理する。
+cat >"$Q/!bad-reason.json" <<'JSON'
+{"kind":"resign-alert","repo":"hatai/Pelway","branch":"agent/test","reason":[],"expected":"abcdef1234567890","actual":"unreadable"}
+JSON
+cat >"$Q/zz-valid-after-bad.json" <<'JSON'
+{"kind":"resign-alert","repo":"hatai/Pelway","branch":"agent/next","reason":"tree-mismatch","expected":"abcdef1234567890","actual":"1234567890abcdef"}
+JSON
+: >"$ROOT/out"
+python3 -I - "$Q" <"$ROOT/queue.py" >"$ROOT/out" 2>"$ROOT/err"
+rc=$?
+[[ "$rc" == 0 ]] || failures+=("bad_reason: exit $rc, want 0 ($(cat "$ROOT/err"))")
+grep -q 'QUEUE !bad-reason.json error' "$ROOT/out" || failures+=("bad_reason: no error record line: $(cat "$ROOT/out")")
+[[ -e "$Q/!bad-reason.error" ]] || failures+=("bad_reason: no .error record")
+grep -qx 'RESIGN alert hatai/Pelway agent/next reason=tree-mismatch expected=abcdef1234567890 actual=1234567890abcdef' "$ROOT/out" ||
+  failures+=("bad_reason: later valid request not processed: $(cat "$ROOT/out")")
+[[ -e "$Q/zz-valid-after-bad.done" ]] || failures+=("bad_reason: later valid request has no .done record")
+
 if ((${#failures[@]})); then
   printf 'FAIL %s\n' "${failures[@]}"
   exit 1

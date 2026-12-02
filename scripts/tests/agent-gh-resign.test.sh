@@ -81,6 +81,10 @@ if [[ "$endpoint" == "graphql" ]]; then
   while IFS= read -r p; do
     GIT_INDEX_FILE="$idx" git -C "$REMOTE_DIR" update-index --force-remove -- "$p"
   done < <(jq -r '.fileChanges.deletions[]?.path' <<<"$inp")
+  if [[ "${CORRUPT_TREE:-}" == 1 ]]; then
+    blob="$(printf 'corrupt tree fixture\n' | git -C "$REMOTE_DIR" hash-object -w --stdin)"
+    GIT_INDEX_FILE="$idx" git -C "$REMOTE_DIR" update-index --add --cacheinfo "100644,$blob,corrupt-tree-fixture.txt"
+  fi
   tree="$(GIT_INDEX_FILE="$idx" git -C "$REMOTE_DIR" write-tree)"
   rm -f "$idx"
   {
@@ -539,6 +543,68 @@ grep -q 'bad-author@example.invalid' "$ROOT/resign_bot_email_mismatch.err" ||
   failures+=("resign_bot_email_mismatch: no author email warning")
 grep -q 'bad-committer@example.invalid' "$ROOT/resign_bot_email_mismatch.err" ||
   failures+=("resign_bot_email_mismatch: no committer email warning")
+
+
+
+# --- 17. 作り直した tree が元と違うときは元ブランチへ PATCH せず終了コード 4（#685 round 3） ---
+git -C "$REPO" switch -qc agent/tree-mismatch origin/main
+echo tree >"$REPO/tree.txt"
+git -C "$REPO" add tree.txt
+git -C "$REPO" commit -qm "feat: tree"
+git -C "$REPO" push -q origin HEAD
+tree_tip_before="$(git -C "$REMOTE_DIR" rev-parse refs/heads/agent/tree-mismatch)"
+CORRUPT_TREE=1 run_resign resign_tree_mismatch origin agent/tree-mismatch 0000000000000000000000000000000000000000
+[[ "$RC" == 4 ]] || failures+=("resign_tree_mismatch: exit $RC, want 4")
+patches=$(grep -c -- '-X PATCH' "$CALL_LOG" || true)
+[[ "$patches" == 0 ]] || failures+=("resign_tree_mismatch: $patches PATCHes, want 0")
+deletes=$(grep -c -- '-X DELETE' "$CALL_LOG" || true)
+[[ "$deletes" == 1 ]] || failures+=("resign_tree_mismatch: $deletes DELETEs, want 1")
+[[ "$(git -C "$REMOTE_DIR" rev-parse refs/heads/agent/tree-mismatch)" == "$tree_tip_before" ]] ||
+  failures+=("resign_tree_mismatch: remote ref moved")
+grep -q 'tree が元の先頭と一致しません' "$ROOT/resign_tree_mismatch.err" ||
+  failures+=("resign_tree_mismatch: no tree mismatch warning")
+
+# --- 18. 署名済みと署名なしが混ざる範囲は API を呼ばない（#685 round 3） ---
+git -C "$REPO" switch -qc agent/mixed-signatures origin/main
+echo mixed-first >"$REPO/mixed-first.txt"
+git -C "$REPO" add mixed-first.txt
+git -C "$REPO" commit -qm "feat: mixed first"
+git -C "$REPO" push -q origin HEAD
+run_resign resign_mixed_setup origin agent/mixed-signatures 0000000000000000000000000000000000000000
+[[ "$RC" == 0 ]] || failures+=("resign_mixed_setup: exit $RC, want 0 ($(cat "$ROOT/resign_mixed_setup.err"))")
+echo mixed-second >"$REPO/mixed-second.txt"
+git -C "$REPO" add mixed-second.txt
+git -C "$REPO" commit -qm "feat: mixed second"
+git -C "$REPO" push -q origin HEAD
+mixed_tip_before="$(git -C "$REMOTE_DIR" rev-parse refs/heads/agent/mixed-signatures)"
+main_base="$(git -C "$REPO" rev-parse origin/main)"
+run_resign resign_mixed_signatures origin agent/mixed-signatures "$main_base"
+[[ "$RC" == 0 ]] || failures+=("resign_mixed_signatures: exit $RC, want 0")
+api_calls=$(grep -c '^ARGS=api ' "$CALL_LOG" || true)
+[[ "$api_calls" == 0 ]] || failures+=("resign_mixed_signatures: $api_calls api calls, want 0")
+grep -q '署名済みと署名なしのコミットが混在' "$ROOT/resign_mixed_signatures.err" ||
+  failures+=("resign_mixed_signatures: no mixed warning")
+[[ "$(git -C "$REMOTE_DIR" rev-parse refs/heads/agent/mixed-signatures)" == "$mixed_tip_before" ]] ||
+  failures+=("resign_mixed_signatures: remote ref moved")
+
+# --- 19. 先頭コミットが base に直結しない push では API を呼ばない（#685 round 3） ---
+git -C "$REPO" switch -qc agent/nonff-base origin/main
+echo nonff >"$REPO/nonff.txt"
+git -C "$REPO" add nonff.txt
+git -C "$REPO" commit -qm "feat: nonff original"
+git -C "$REPO" push -q origin HEAD
+nonff_base="$(git -C "$REMOTE_DIR" rev-parse refs/heads/agent/nonff-base)"
+git -C "$REPO" commit --amend -qm "feat: nonff amended"
+git -C "$REPO" push -qf origin HEAD
+nonff_tip_before="$(git -C "$REMOTE_DIR" rev-parse refs/heads/agent/nonff-base)"
+run_resign resign_nonff_base origin agent/nonff-base "$nonff_base"
+[[ "$RC" == 0 ]] || failures+=("resign_nonff_base: exit $RC, want 0")
+api_calls=$(grep -c '^ARGS=api ' "$CALL_LOG" || true)
+[[ "$api_calls" == 0 ]] || failures+=("resign_nonff_base: $api_calls api calls, want 0")
+grep -q '直接つながっていない' "$ROOT/resign_nonff_base.err" ||
+  failures+=("resign_nonff_base: no non-fast-forward warning")
+[[ "$(git -C "$REMOTE_DIR" rev-parse refs/heads/agent/nonff-base)" == "$nonff_tip_before" ]] ||
+  failures+=("resign_nonff_base: remote ref moved")
 
 if ((${#failures[@]})); then
   printf 'FAIL %s\n' "${failures[@]}"
