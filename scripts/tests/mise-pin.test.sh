@@ -5,6 +5,8 @@
 # これをリトライする（jdx/mise #16283）。そのため:
 #   - jdx/mise-action の version: は、v2026.12.0 以降のただ一つの版であること
 #   - 各 Setup mise ステップの直後の Assert mise version は、同じ版を検証すること
+#   - Assert の grep の引数は YYYY\.M\.P の形（両ドットをエスケープ）であること。
+#     外れると照合が任意文字一致に緩むうえ、抽出が 0 件になって検査が飛ぶ
 # 対象は mise-action を使うすべての workflow（verify・nightly・security-scan・mise-bump）。
 # 前半で検査そのものを一時の workflow で確かめ、後半でリポジトリの workflow を検査する。
 set -uo pipefail
@@ -22,11 +24,16 @@ ver_ge() {
 
 # check_file <file>: 違反を 1 行 1 件で標準出力に出す。違反があれば 1、無ければ 0 を返す。
 check_file() {
-  local f="$1" found=0 pins assert_pins pin n_assert n_setup
+  local f="$1" found=0 pins assert_pins pin n_assert n_assert_run n_setup
+  n_setup="$(grep -cE '^[[:space:]]+uses: jdx/mise-action@' "$f")"
   pins="$(grep -E '^[[:space:]]+version:[[:space:]]*v?[0-9]{4}\.[0-9]+\.[0-9]+' "$f" \
     | sed -E 's/^[[:space:]]+version:[[:space:]]*v?//' || true)"
   pins_line="$(printf '%s\n' "$pins" | grep -c .)"
   if [[ "$pins_line" -eq 0 ]]; then
+    if [[ "$n_setup" -gt 0 ]]; then
+      printf '%s: jdx/mise-action を使うのに version: の pin が無い\n' "$f"
+      return 1
+    fi
     return 0
   fi
   # pin は使われている版の集合（重複を除く）。1 つでなければならない。
@@ -42,7 +49,13 @@ check_file() {
   assert_pins="$(grep -E '^[[:space:]]+run: mise --version \| grep -q' "$f" \
     | grep -oE 'grep -q "[0-9]+\\.[0-9]+\\.[0-9]+"' | sed -E 's/.*"([0-9]+)\\.([0-9]+)\\.([0-9]+)"/\1.\2.\3/' || true)"
   n_assert="$(printf '%s\n' "$assert_pins" | grep -c .)"
-  n_setup="$(grep -cE '^[[:space:]]+uses: jdx/mise-action@' "$f")"
+  n_assert_run="$(grep -cE '^[[:space:]]+run: mise --version \| grep -q' "$f")"
+  # Assert の run 行があって版を抽出できない（YYYY\.M\.P の形でない）ものは違反にする。
+  # 抽出 0 件を許すと Assert 関連の検査が全部飛ぶ（round 1 の Assert のエスケープ落ちの実害）。
+  if [[ "$n_assert" -ne "$n_assert_run" ]]; then
+    printf '%s: Assert mise version の grep が YYYY\\.M\\.P 形式でない行が %s 箇所\n' "$f" "$((n_assert_run - n_assert))"
+    found=1
+  fi
   # mise-bump.yml には Assert ステップが無い。導入ステップのうち、直後に Assert が無いものは許す。
   if [[ "$n_assert" -gt 0 ]]; then
     while IFS= read -r a; do
@@ -136,6 +149,36 @@ EOF
 out="$(check_file "$work/bad/two.yml")"
 if [[ $? != 1 ]]; then
   failures+=("版が 2 つある workflow が失敗しない")
+fi
+
+cat >"$work/bad/nopin.yml" <<'EOF'
+jobs:
+  a:
+    steps:
+      - name: Setup mise (official action)
+        uses: jdx/mise-action@v5.3.0
+EOF
+out="$(check_file "$work/bad/nopin.yml")"
+rc=$?
+if [[ "$rc" != 1 || "$out" != *"version: の pin が無い"* ]]; then
+  failures+=("mise-action に version: pin が無い workflow で失敗しない（rc=$rc, out=$out）")
+fi
+
+cat >"$work/bad/assert-form.yml" <<'EOF'
+jobs:
+  a:
+    steps:
+      - name: Setup mise (official action)
+        uses: jdx/mise-action@v5.3.0
+        with:
+          version: v2026.12.0
+      - name: Assert mise version
+        run: mise --version | grep -q "2026\.12.0" || { echo "::error::mise version mismatch"; exit 1; }
+EOF
+out="$(check_file "$work/bad/assert-form.yml")"
+rc=$?
+if [[ "$rc" != 1 || "$out" != *"形式でない"* ]]; then
+  failures+=("Assert の grep のエスケープ落ちで失敗しない（rc=$rc, out=$out）")
 fi
 
 # ---- リポジトリの workflow。
