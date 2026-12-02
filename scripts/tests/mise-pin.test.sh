@@ -39,15 +39,12 @@ setup_versions() {
 
 # check_file <file>: 違反を 1 行 1 件で標準出力に出す。違反があれば 1、無ければ 0 を返す。
 check_file() {
-  local f="$1" base found=0 njobs i jname nassert v pin uniq a
+  local f="$1" base found=0 njobs i jname v pin uniq a
   local versions=()
   base="$(basename "$f")"
   njobs="$(yq '.jobs | length' "$f")"
-  local total_assert=0
   for ((i = 0; i < njobs; i++)); do
     jname="$(yq -r ".jobs | to_entries[$i] | .key" "$f")"
-    nassert="$(yq "[.jobs | to_entries[$i] | .value.steps[]? | select(.run // \"\" | test(\"mise --version\"))] | length" "$f")"
-    total_assert=$((total_assert + nassert))
     while IFS= read -r v; do
       if [[ "$v" == "MISSING" ]]; then
         printf '%s: job %s の mise-action に .with.version が無い\n' "$f" "$jname"
@@ -66,7 +63,7 @@ check_file() {
     # ファイル全体の総数だと job 間の相殺を、件数の一致だけだと順序の崩れを検出できない）。
     if [[ " $ASSERT_EXEMPT " != *" $base "* ]]; then
       local seq rest
-      seq="$(yq -r "[.jobs | to_entries[$i] | .value.steps[]? | if (.uses // \"\" | test(\"^jdx/mise-action@\")) then \"S\" elif (.run // \"\" | test(\"mise --version\")) then \"A\" else \"-\" end] | join(\"\")" "$f")"
+      seq="$(yq -r "[.jobs | to_entries[$i] | .value.steps[]? | if (.uses // \"\" | test(\"^jdx/mise-action@\")) then \"S\" elif .name == \"Assert mise version\" then \"A\" else \"-\" end] | join(\"\")" "$f")"
       rest="${seq//SA/}"
       if [[ "$rest" =~ [SA] ]]; then
         printf '%s: job %s で Setup mise の直後に Assert mise version が無いか、数が合わない（step 列: %s）\n' "$f" "$jname" "$seq"
@@ -91,26 +88,34 @@ check_file() {
   if [[ " $ASSERT_EXEMPT " == *" $base "* ]]; then
     return "$found"
   fi
-  # Assert の run は step の .run から取り、grep の引数が YYYY\.M\.P の形のものだけ版を抽出する。
-  # 抽出は `\\\.`（ERE でバックスラッシュ + literal のドット）で照合する。
-  # `\\.` だとバックスラッシュ + 任意の 1 文字になり、"2026\x12\x0" のような行を 2026.12.0 に正規化して見逃す。
-  local assert_runs assert_pins n_assert
-  assert_runs="$(yq -r '[.jobs[].steps[]? | select(.run // "" | test("mise --version")) | .run] | join("\n")' "$f")"
-  assert_pins="$(printf '%s\n' "$assert_runs" | grep -oE 'grep -q "[0-9]+\\\.[0-9]+\\\.[0-9]+"' | sed -E 's/.*"([0-9]+)\\\.([0-9]+)\\\.([0-9]+)"/\1.\2.\3/' || true)"
-  n_assert="$(printf '%s\n' "$assert_pins" | grep -c .)"
-  # Assert の step があって版を抽出できない（YYYY\.M\.P の形でない）ものは違反にする。
-  # 抽出 0 件を許すと Assert 関連の検査が全部飛ぶ（round 1 の Assert のエスケープ落ちの実害）。
-  if [[ "$n_assert" -ne "$total_assert" ]]; then
-    printf '%s: Assert mise version の grep が YYYY\\.M\\.P 形式でない行が %s 箇所\n' "$f" "$((total_assert - n_assert))"
-    found=1
-  fi
-  while IFS= read -r a; do
-    [[ -n "$a" ]] || continue
-    if [[ "$a" != "$pin" ]]; then
-      printf '%s: Assert mise version が %s を検証している（version: は %s）\n' "$f" "$a" "$pin"
-      found=1
-    fi
-  done <<<"$assert_pins"
+  # Assert step は名前で特定し、実効性を検査する。`.run` に文字列が含まれるだけでは、
+  # `|| true` で握り潰す・echo やコメントに書く・`if: false` や continue-on-error で
+  # 無効化する配置を検出できない（nightly は PR チェックで実際の Assert が走らないため、
+  # この静的検査が唯一の防衛）。run 全体を厳密な形に anchored で照合する。
+  local esc re j na2 arun aif acoe
+  esc="${pin//./\\\\\\.}"
+  re="^mise --version \\| grep -q \"${esc}\" \\|\\| \\{ .*exit 1; \\}$"
+  for ((i = 0; i < njobs; i++)); do
+    jname="$(yq -r ".jobs | to_entries[$i] | .key" "$f")"
+    na2="$(yq "[.jobs | to_entries[$i] | .value.steps[]? | select(.name == \"Assert mise version\")] | length" "$f")"
+    for ((j = 0; j < na2; j++)); do
+      arun="$(yq -r "[.jobs | to_entries[$i] | .value.steps[]? | select(.name == \"Assert mise version\")] | .[$j].run // \"\"" "$f")"
+      aif="$(yq "[.jobs | to_entries[$i] | .value.steps[]? | select(.name == \"Assert mise version\")] | .[$j] | has(\"if\")" "$f")"
+      acoe="$(yq -r "[.jobs | to_entries[$i] | .value.steps[]? | select(.name == \"Assert mise version\")] | .[$j][\"continue-on-error\"] // \"absent\"" "$f")"
+      if [[ "$aif" == "true" ]]; then
+        printf '%s: job %s の Assert mise version に if があり、無効化しうる\n' "$f" "$jname"
+        found=1
+      fi
+      if [[ "$acoe" != "absent" && "$acoe" != "false" ]]; then
+        printf '%s: job %s の Assert mise version が continue-on-error: %s で無効化されている\n' "$f" "$jname" "$acoe"
+        found=1
+      fi
+      if [[ ! "$arun" =~ $re ]]; then
+        printf '%s: job %s の Assert mise version の run が厳密な形でない\n' "$f" "$jname"
+        found=1
+      fi
+    done
+  done
   return "$found"
 }
 
@@ -173,6 +178,32 @@ jobs:
 EOF
 }
 
+# pin 済みの Setup 1 つと Assert 1 つの 1 job workflow を $1 に書く。
+# $2 は Assert の run、$3 は Assert step の追加行（if: など、省略可）。
+sa() {
+  cat >"$1" <<EOF
+jobs:
+  a:
+    steps:
+      - name: Setup mise (official action)
+        uses: jdx/mise-action@v5.3.0
+        with:
+          version: v2026.12.0
+      - name: Assert mise version
+${3:-}        run: ${2}
+EOF
+}
+
+# check_file（$1=check_file で固定）の結果が rc=$3・断片 $4 を含むことを確かめ、違えば $5 を記録する。
+expect_bad() {
+  local out rc
+  out="$(check_file "$1")"
+  rc=$?
+  if [[ "$rc" != 1 || "$out" != *"$2"* ]]; then
+    failures+=("$3（rc=$rc, out=$out）")
+  fi
+}
+
 mkdir -p "$work/good"
 ok_job 2026.12.0 >"$work/good/new.yml"
 ok_job 2027.1.3 >"$work/good/later.yml"
@@ -203,28 +234,10 @@ fi
 
 mkdir -p "$work/bad"
 ok_job 2026.11.5 >"$work/bad/old.yml"
-out="$(check_file "$work/bad/old.yml")"
-rc=$?
-if [[ "$rc" != 1 || "$out" != *"は v2026.12.0 未満"* ]]; then
-  failures+=("v2026.11.5 の固定で失敗しない（rc=$rc, out=$out）")
-fi
+expect_bad "$work/bad/old.yml" 'は v2026.12.0 未満' "v2026.11.5 の固定で失敗しない"
 
-cat >"$work/bad/assert.yml" <<'EOF'
-jobs:
-  a:
-    steps:
-      - name: Setup mise (official action)
-        uses: jdx/mise-action@v5.3.0
-        with:
-          version: v2026.12.0
-      - name: Assert mise version
-        run: mise --version | grep -q "2026\.11\.5" || { echo "::error::mise version mismatch"; exit 1; }
-EOF
-out="$(check_file "$work/bad/assert.yml")"
-rc=$?
-if [[ "$rc" != 1 || "$out" != *"Assert mise version が 2026.11.5 を検証している"* ]]; then
-  failures+=("version: と Assert のずれで失敗しない（rc=$rc, out=$out）")
-fi
+sa "$work/bad/assert.yml" 'mise --version | grep -q "2026\.11\.5" || { echo "::error::mise version mismatch"; exit 1; }'
+expect_bad "$work/bad/assert.yml" 'run が厳密な形でない' "version: と Assert のずれで失敗しない"
 
 cat >"$work/bad/two.yml" <<'EOF'
 jobs:
@@ -245,11 +258,7 @@ jobs:
       - name: Assert mise version
         run: mise --version | grep -q "2026\.11\.5" || { echo "::error::mise version mismatch"; exit 1; }
 EOF
-out="$(check_file "$work/bad/two.yml")"
-rc=$?
-if [[ "$rc" != 1 || "$out" != *"1 つの YYYY.M.P ではない"* ]]; then
-  failures+=("版が 2 つある workflow で一意性の違反が出ない（rc=$rc, out=$out）")
-fi
+expect_bad "$work/bad/two.yml" '1 つの YYYY.M.P ではない' "版が 2 つある workflow で一意性の違反が出ない"
 
 cat >"$work/bad/nopin.yml" <<'EOF'
 jobs:
@@ -258,11 +267,7 @@ jobs:
       - name: Setup mise (official action)
         uses: jdx/mise-action@v5.3.0
 EOF
-out="$(check_file "$work/bad/nopin.yml")"
-rc=$?
-if [[ "$rc" != 1 || "$out" != *".with.version が無い"* ]]; then
-  failures+=("mise-action に .with.version が無い workflow で失敗しない（rc=$rc, out=$out）")
-fi
+expect_bad "$work/bad/nopin.yml" '.with.version が無い' "mise-action に .with.version が無い workflow で失敗しない"
 
 # レビュー指摘の筋そのもの: uses に with を付けず、同じ step の env に version: を置いた囮。
 # テキストの行集めでは件数が合って通ってしまうが、mise-action には pin が無い。
@@ -277,28 +282,10 @@ jobs:
       - name: Assert mise version
         run: mise --version | grep -q "2026\.12\.0" || { echo "::error::mise version mismatch"; exit 1; }
 EOF
-out="$(check_file "$work/bad/env-decoy.yml")"
-rc=$?
-if [[ "$rc" != 1 || "$out" != *".with.version が無い"* ]]; then
-  failures+=("env の version で埋め合わせる囮で失敗しない（rc=$rc, out=$out）")
-fi
+expect_bad "$work/bad/env-decoy.yml" '.with.version が無い' "env の version で埋め合わせる囮で失敗しない"
 
-cat >"$work/bad/assert-form.yml" <<'EOF'
-jobs:
-  a:
-    steps:
-      - name: Setup mise (official action)
-        uses: jdx/mise-action@v5.3.0
-        with:
-          version: v2026.12.0
-      - name: Assert mise version
-        run: mise --version | grep -q "2026\.12.0" || { echo "::error::mise version mismatch"; exit 1; }
-EOF
-out="$(check_file "$work/bad/assert-form.yml")"
-rc=$?
-if [[ "$rc" != 1 || "$out" != *"形式でない"* ]]; then
-  failures+=("Assert の grep のエスケープ落ちで失敗しない（rc=$rc, out=$out）")
-fi
+sa "$work/bad/assert-form.yml" 'mise --version | grep -q "2026\.12.0" || { echo "::error::mise version mismatch"; exit 1; }'
+expect_bad "$work/bad/assert-form.yml" 'run が厳密な形でない' "Assert の grep のエスケープ落ちで失敗しない"
 
 cat >"$work/bad/count.yml" <<'EOF'
 jobs:
@@ -315,11 +302,7 @@ jobs:
       - name: Assert mise version
         run: mise --version | grep -q "2026\.12\.0" || { echo "::error::mise version mismatch"; exit 1; }
 EOF
-out="$(check_file "$work/bad/count.yml")"
-rc=$?
-if [[ "$rc" != 1 || "$out" != *"直後に Assert mise version が無いか、数が合わない"* ]]; then
-  failures+=("Setup と Assert の数の不一致で失敗しない（rc=$rc, out=$out）")
-fi
+expect_bad "$work/bad/count.yml" '直後に Assert mise version が無いか、数が合わない' "Setup と Assert の数の不一致で失敗しない"
 
 # job をまたいだ相殺: job a は Setup だけ、job b は Assert だけ。ファイル全体の総数では
 # 1 対 1 で揃うため、総数の比較では検出できない。
@@ -336,11 +319,7 @@ jobs:
       - name: Assert mise version
         run: mise --version | grep -q "2026\.12\.0" || { echo "::error::mise version mismatch"; exit 1; }
 EOF
-out="$(check_file "$work/bad/offset.yml")"
-rc=$?
-if [[ "$rc" != 1 || "$out" != *"直後に Assert mise version が無いか、数が合わない"* ]]; then
-  failures+=("job 間で相殺した Assert で失敗しない（rc=$rc, out=$out）")
-fi
+expect_bad "$work/bad/offset.yml" '直後に Assert mise version が無いか、数が合わない' "job 間で相殺した Assert で失敗しない"
 
 # 順序の崩れ: Setup と Assert の間に別 step がある。件数は合っていても検出できる。
 cat >"$work/bad/order.yml" <<'EOF'
@@ -355,11 +334,7 @@ jobs:
       - name: Assert mise version
         run: mise --version | grep -q "2026\.12\.0" || { echo "::error::mise version mismatch"; exit 1; }
 EOF
-out="$(check_file "$work/bad/order.yml")"
-rc=$?
-if [[ "$rc" != 1 || "$out" != *"直後に Assert mise version が無いか、数が合わない"* ]]; then
-  failures+=("Setup と Assert の間に別 step があっても失敗しない（rc=$rc, out=$out）")
-fi
+expect_bad "$work/bad/order.yml" '直後に Assert mise version が無いか、数が合わない' "Setup と Assert の間に別 step があっても失敗しない"
 
 cat >"$work/bad/inline-nopin.yml" <<'EOF'
 jobs:
@@ -367,11 +342,7 @@ jobs:
     steps:
       - uses: jdx/mise-action@v5.3.0
 EOF
-out="$(check_file "$work/bad/inline-nopin.yml")"
-rc=$?
-if [[ "$rc" != 1 || "$out" != *".with.version が無い"* ]]; then
-  failures+=("1 行書きの uses で pin 無しが違反にならない（rc=$rc, out=$out）")
-fi
+expect_bad "$work/bad/inline-nopin.yml" '.with.version が無い' "1 行書きの uses で pin 無しが違反にならない"
 
 cat >"$work/bad/mixed-pin.yml" <<'EOF'
 jobs:
@@ -384,11 +355,7 @@ jobs:
       - name: Setup mise (official action)
         uses: jdx/mise-action@v5.3.0
 EOF
-out="$(check_file "$work/bad/mixed-pin.yml")"
-rc=$?
-if [[ "$rc" != 1 || "$out" != *".with.version が無い"* ]]; then
-  failures+=("片方だけ pin がある混在で失敗しない（rc=$rc, out=$out）")
-fi
+expect_bad "$work/bad/mixed-pin.yml" '.with.version が無い' "片方だけ pin がある混在で失敗しない"
 
 cat >"$work/bad/latest-pin.yml" <<'EOF'
 jobs:
@@ -403,28 +370,24 @@ jobs:
         with:
           version: latest
 EOF
-out="$(check_file "$work/bad/latest-pin.yml")"
-rc=$?
-if [[ "$rc" != 1 || "$out" != *"YYYY.M.P 形式でない（latest）"* ]]; then
-  failures+=("latest を pin した混在で失敗しない（rc=$rc, out=$out）")
-fi
+expect_bad "$work/bad/latest-pin.yml" 'YYYY.M.P 形式でない（latest）' "latest を pin した混在で失敗しない"
 
-cat >"$work/bad/assert-form-x.yml" <<'EOF'
-jobs:
-  a:
-    steps:
-      - name: Setup mise (official action)
-        uses: jdx/mise-action@v5.3.0
-        with:
-          version: v2026.12.0
-      - name: Assert mise version
-        run: mise --version | grep -q "2026\x12\x0" || { echo "::error::mise version mismatch"; exit 1; }
-EOF
-out="$(check_file "$work/bad/assert-form-x.yml")"
-rc=$?
-if [[ "$rc" != 1 || "$out" != *"形式でない"* ]]; then
-  failures+=("バックスラッシュ + 任意文字の Assert で失敗しない（rc=$rc, out=$out）")
-fi
+sa "$work/bad/assert-form-x.yml" 'mise --version | grep -q "2026\x12\x0" || { echo "::error::mise version mismatch"; exit 1; }'
+expect_bad "$work/bad/assert-form-x.yml" 'run が厳密な形でない' "バックスラッシュ + 任意文字の Assert で失敗しない"
+
+# `|| true` で grep の失敗を握り潰す Assert。版が違っても CI を落とさない。
+sa "$work/bad/assert-or-true.yml" 'mise --version | grep -q "2026\.12\.0" || true'
+expect_bad "$work/bad/assert-or-true.yml" 'run が厳密な形でない' "|| true の Assert で失敗しない"
+
+# echo に同じ文字列を書いただけの Assert。grep は実行されない。
+sa "$work/bad/assert-echo.yml" 'echo "mise --version | grep -q \"2026\.12\.0\""'
+expect_bad "$work/bad/assert-echo.yml" 'run が厳密な形でない' "echo だけの Assert で失敗しない"
+
+sa "$work/bad/assert-if-false.yml" 'mise --version | grep -q "2026\.12\.0" || { echo "::error::mise version mismatch"; exit 1; }' $'        if: false\n'
+expect_bad "$work/bad/assert-if-false.yml" 'if があり、無効化しうる' "if: false の Assert で失敗しない"
+
+sa "$work/bad/assert-coe.yml" 'mise --version | grep -q "2026\.12\.0" || { echo "::error::mise version mismatch"; exit 1; }' $'        continue-on-error: true\n'
+expect_bad "$work/bad/assert-coe.yml" 'continue-on-error: true で無効化されている' "continue-on-error の Assert で失敗しない"
 
 # ---- ツリー（workflow 間）の検査の試験。
 mkdir -p "$work/goodtree"
