@@ -1,5 +1,19 @@
 # Issue #420 の作業ログ
 
+## 失敗の筋（実装前）
+
+- 失敗の筋: 調査報告が metadata の読み違いで、失敗時と成功時の worktree の違いを取り違える。
+  確かめ方: `docs/worklogs/bugs/devin-claude-review-bridge/report.md` の「失敗・成功の確認」の表と、T3 thread id・GitHub のレビュー記録を照合する。
+- 失敗の筋: `curve25519-dalek` の lockfile 更新が Rust crate の互換性を壊す。
+  確かめ方: `mise run verify`（cargo test / clippy / cargo-deny を含む）を通す。
+
+## 失敗の筋（最終）
+
+- 失敗の筋: 調査報告が metadata の読み違いで、失敗時と成功時の worktree の違いを取り違える。
+  確かめ方: `docs/worklogs/bugs/devin-claude-review-bridge/report.md` の「失敗・成功の確認」の表と、T3 thread id・GitHub のレビュー記録を照合する。
+- 失敗の筋: `curve25519-dalek` の lockfile 更新が Rust crate の互換性を壊す。
+  確かめ方: `mise run verify`（cargo test / clippy / cargo-deny を含む）を通す。
+
 ## 実装者メモ（round 1）
 
 対象 head: 253a17191bde0079d1bb4942053ddd8bd4e7c86a
@@ -10,11 +24,13 @@
 4. 足りなかった情報・検証手段: 2026-11-17 当時の delegated subagent のプロセス親子関係と環境変数が残っていない。probe では sandbox 起動と `pwd` を確認できたが、`socat` 本体の実行は reviewer-role の permission policy が拒否した。
 5. 改善案: `.agents/skills/implement-issue/SKILL.md` の「レビュー委託」に「委託後に子スレッドの worktreePath が親と同じなら失敗として扱う」を足す。`scripts/agent-verify-run` か `verify-pelway` のテストに、sandbox の `/tmp` が root 所有でない環境での扱いを書く。
 
-使ったスキル: `.agents/skills/triage`、`.agents/skills/implement-issue`、`.agents/skills/investigate-bug`、`.agents/skills/write-pull-request`、`.agents/skills/pr-watch`
+使ったスキル: `.agents/skills/triage`、`.agents/skills/implement-issue`、`.agents/skills/write-pull-request`、`.agents/skills/pr-watch`。`.agents/skills/investigate-bug` からは保存場所の慣習（`docs/worklogs/bugs/<slug>/report.md`）と証跡・根本原因の切り分け方だけを借り、手順 5 の報告形式（報告の読み取り・症状・修正済みか・再現・根本原因・修正案・未解決の問い・使ったスキル）には寄せていない
 
 ## 検証ログ
 
 - `socat` TCP listener probe: `socat_tcp_echo_ok=1`
 - `claude_review` isolated-worktree probe: sandbox initialized, `pwd` succeeded in `/home/hatai/.t3/worktrees/Pelway/t3-7c0839b9-dee8f36f90ba9610`; bridge sockets error did not reproduce
 
-- `mise run verify`: PASS（`TMPDIR=/dev/shm/p420`、advisory DB を複写した一時 `CARGO_HOME`。共有 lock と `/tmp` owner の環境問題を避けるため。実効の検査は全件通過）
+- round 1 `mise run verify`: PASS（`TMPDIR=/dev/shm/p420`、advisory DB を複写した一時 `CARGO_HOME`。共有 lock と `/tmp` owner の環境問題を避けるため。実効の検査は全件通過）
+- round 2 `mise run verify`: FAIL（33.79s。`target/debug`・`target/check/debug` 配下で多数の `No such file or directory`。コードのエラーではなく環境側の失敗と判断し、push せず停止）
+- round 2 `mise run verify` retry: PASS（528.82s。`TMPDIR` は `mktemp -d /dev/shm/p420final.XXXXXX` で作った所持ディレクトリ）

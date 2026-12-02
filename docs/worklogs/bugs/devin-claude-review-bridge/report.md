@@ -4,11 +4,26 @@
 
 ## 結論
 
-再現条件として確かめられたのは、**`delegate_task` の子スレッドが独立 worktree で作られず、実装スレッドと同じブランチ・同じ worktree を引き継いだ場合**です。失敗した 2 本の子スレッドはどちらも `agent/330-llm-connect-mail-draft` と `/home/hatai/.t3/worktrees/Pelway/agent-330-llm-connect-m-56aae14a91c36a2a` を親と共有していました。成功した GLM 起点の委託は `t3/review-pr-412` と独立した worktree、レビュー専用スレッドも独立したスレッドでした。
+運用上の不備として確かめられたのは、失敗した 2 回の委託が **`delegate_task` に `isolation: "worktree"` を渡していなかった**ことです。2026-11-17 06:26Z の委託（`pr397-claude-review-r1`）と 07:07Z の再委託（`pr397-claude-review-r2`）の入力には、どちらも `target`・`task`・`mode`・`clientRequestId` だけがあり、`role`・`runtimeMode`・`isolation` はありませんでした。少なくとも 1 回目の子スレッドは親と同じブランチ `agent/330-llm-connect-mail-draft`・同じ worktree `/home/hatai/.t3/worktrees/Pelway/agent-330-llm-connect-m-56aae14a91c36a2a` で作られていました。
 
-したがって、現時点で運用上の原因は「Devin であること」そのものではなく、**Devin 実装スレッドからの委託で `isolation: "worktree"` が実際に適用されず、子が実装 worktree を共有したこと**と判断します。Claude の sandbox bridge がカーネル境界のどの条件で失敗したかまでは、保存された記録だけでは確定できません。ただし、独立 worktree を必須にする現在の手順は、この再現条件を除去する対策として有効です。
+したがって、現時点で特定できた再現条件候補は「Devin であること」そのものではなく、**実装スレッドからのレビュー委託で `isolation: "worktree"` を省略し、子が実装 worktree を引き継ぐこと**です。ただし、共有 worktree の委託をもう一度作って失敗を確かめる対照実験は行っていないため、この条件だけが bridge sockets エラーの十分原因であるとは断定しません。Claude の sandbox bridge がカーネル境界のどの条件で失敗したかも、保存された記録だけでは確定できませんでした。
 
-この対策は既に入っています。`implement-issue` は 2026-11-14 時点で `isolation: "worktree"` を要求していました。2026-11-21 の commit `bca93ed9` では、呼び出しブロックを丸ごと写す形になり、`role`・`runtimeMode`・`isolation` を省かないことと、省略時の失敗を明示する文が入っています。現在は `scripts/tests/review-delegation-docs.test.sh` が `"isolation": "worktree"` を含む呼び出しブロックの存在を検査します。
+対策の方向は確かめられています。現在の手順どおり `isolation: "worktree"` を指定した probe は、Devin 実装スレッド起点でも独立 worktree で sandbox 初期化に成功しました。`implement-issue` は 2026-11-14 時点で `isolation: "worktree"` を要求していましたが、失敗した委託はその指定を漏らしていました。2026-11-21 の commit `bca93ed9` では、呼び出しブロックを丸ごと写す形になり、`role`・`runtimeMode`・`isolation` を省かないことと、省略時の失敗を明示する文が入っています。現在は `scripts/tests/review-delegation-docs.test.sh` が `"isolation": "worktree"` を含む呼び出しブロックの存在を検査します。
+
+## 確かめた事実と未検証の仮説
+
+確かめた事実:
+
+- 2026-11-17 06:26Z・07:07Zの委託入力には `role`・`runtimeMode`・`isolation` がなかった。
+- 少なくとも 06:26Zの子スレッドは、親と同じ branch・worktree で作られていた。
+- PR #412・PR #416 の成功した委託は、どちらも独立 worktree で作られていた。
+- 現在の手順どおり `isolation: "worktree"` を指定した probe は、Devin 実装スレッド起点でも sandbox 初期化に成功した。
+
+未検証の仮説・不明点:
+
+- 共有 worktree の委託で同じ失敗が再現するかは、対照実験をしていないため未確定である。
+- 08:45Z の委託入力と子スレッド metadata は確認できていない。
+- 当時のプロセス親子関係、bridge sockets がカーネル境界で失敗した直接条件、Claude Code・T3 側の版の差異は未確認である。
 
 ## 受け入れ条件への対応
 
@@ -16,29 +31,31 @@
 
 | 経路 | 記録 | worktree / branch | 結果 |
 |---|---|---|---|
-| Devin 実装スレッドからの PR #397 Claude 委託 | delegated task `54aa1963-a083-462e-a87f-411a9068f050`、2026-11-16 14:22:03Z 開始 | 親と同じ `agent/330-llm-connect-mail-draft` / `agent-330-llm-connect-m-56aae14a91c36a2a` | 失敗。最初の Bash で bridge sockets エラー |
-| 同 retry | delegated task `178eed72-b23b-4e50-8d0c-fb5fb06b13ea`、2026-11-16 14:26:01Z 開始 | 同じく親と共有 | 失敗。レビュー未投稿 |
-| GLM 実装スレッドからの PR #412 Claude 委託 | delegated task `d293ec5d-de1e-4300-bfd5-b8d62b9997df`、2026-11-17 04:33:49Z 開始 | `t3/review-pr-412` / 独立 worktree `t3-caf26d5b-0342f6eb28cfba0e` | 成功。05:36:54Z に approve verdict |
-| PR #397 のレビュー専用スレッド | 2026-11-17 08:09:51Z に起動 | 専用スレッド | 成功。Issue #420 本文にあるとおりレビュー投稿 |
+| Devin 実装スレッドからの PR #397 Claude 委託 | delegated task `node:delegated-task:command%3Amcp%3Af746503b-6482-4ff5-8d93-d1b02d10e957%3Adelegate-task%3Apr397-claude-review-r1`、2026-11-17 06:26:31Z 開始。入力に `isolation` なし | 親と同じ `agent/330-llm-connect-mail-draft` / `agent-330-llm-connect-m-56aae14a91c36a2a` | 失敗。最初の Bash で bridge sockets エラー |
+| 同 retry | delegated task `node:delegated-task:command%3Amcp%3Acfa934ce-fcee-4561-a1e7-14df3da01333%3Adelegate-task%3Apr397-claude-review-r2`、2026-11-17 07:07Z 開始。入力に `isolation` なし | 未確認。子スレッド metadata の再確認はしていない | 失敗。レビュー未投稿 |
+| GLM 実装スレッドからの PR #412 Claude 委託 | delegated task `d293ec5d-de1e-4300-bfd5-b8d62b9997df`、2026-11-17 04:33:49Z 開始 | `t3/review-pr-412` / 独立 worktree `t3-caf26d5b-0342f6eb28cfba0e` | 成功。05:36:50Z に approve |
+| GLM 実装スレッドからの PR #416 Claude 委託 | delegated task `node:delegated-task:command%3Amcp%3Ac9ee3c13-ae78-4845-8cec-4867098a8198%3Adelegate-task%3Acbed57e0-a443-4063-a4b0-173681849468`、2026-11-17 06:11:03Z 開始。入力に `role`・`runtimeMode`・`isolation: "worktree"` あり | `t3/review-pr-416` / 独立 worktree `t3-2930ab6b-dd985e2bd8d86eb2` | 成功。2026-11-17 06:26:51Z に approve。レビュー本文の `Reviewed:` は `0634b87dd58418af6390ecafc3e0ed635d5609ba`、API の `commit_id` は `2654ccb2ee3facfdf30652350026626cf3b47385` |
+| PR #397 のレビュー専用スレッド | 2026-11-17 08:09:51Z に起動 | 専用スレッド | 成功。08:27:33Z にレビュー投稿 |
 
-Issue #420 の本文では 2026-11-17 06:27Z・07:07Z・08:45Z に 3 回連続で失敗したと記録されています。この調査では、T3 の metadata が読める 11-16 の失敗 2 本を直接確認し、11-17 の失敗は実装スレッドの assistant メッセージと Issue の記録で確認しました。時点は違いますが、エラー文字列・起点・結果は同じです。
+Issue #420 の本文に書かれている失敗は 2 回（06:20 頃・07:06Z）です。2026-11-17 06:27Z・07:07Z・08:45Z の 3 回連続という記録は Issue 本文ではなく、後の triage コメントにあります。この調査では、T3 の metadata と委託入力が読める 06:26Z・07:07Z の 2 本を直接確認しました。
 
 ### 2. 仮説 1: Devin 実装スレッドの中で Claude の sandbox が二重になる
 
-**条件付きで支持されますが、直接の因果は未確定です。**
+**未確定です。裏取りも否定もできていません。**
 
 確かめられた事実:
 
 - 現在の Devin 実装スレッドでも、shell コマンドは `bwrap` の内側で実行されています。
-- 失敗した Claude 委託は、T3 上は独立した delegated subagent ですが、metadata 上は親の実装 worktree を共有していました。
+- 失敗した Claude 委託は、T3 上は独立した delegated subagent ですが、1 回目の metadata では親の実装 worktree を共有していました。
 - Claude のエラーは、レビュー処理ではなく、最初の Bash コマンドを sandbox 化する初期化段階で発生しました。
 
 未確定な点:
 
 - T3 が delegated subagent のプロセスを実装プロセスの子として起動したのか、T3 のランチャーから独立に起動したのかは、当時のプロセス親子関係が残っていないため確認できませんでした。
 - 現在のプロセス一覧では、各 provider プロセスは T3 の process launcher の子に見えます。ただしこれは現在の観測であり、2026-11-17 時点の実装を直接示すものではありません。
+- worktree の共有と sandbox の入れ子は別の事柄です。共有 worktree が見えたことは、二重 sandbox の直接の証拠にはなりません。
 
-したがって「二重 sandbox だけが原因」とは断定しません。ただし、実装 sandbox に属する worktree を子に共有することは避けるべき条件であり、独立 worktree の必須化は妥当です。
+したがって「二重 sandbox が原因」とは断定しません。ただし、実装 sandbox に属する worktree をレビュー子に共有することは避けるべき条件であり、独立 worktree の必須化は妥当です。
 
 ### 3. 仮説 2: Devin 実装スレッドで `socat` の解決が違う
 
@@ -59,17 +76,18 @@ Issue #420 の本文では 2026-11-17 06:27Z・07:07Z・08:45Z に 3 回連続�
 
 ### 4. 対象 PR レビュー専用スレッドからの再実行
 
-Issue #420 本文の記録どおり、レビュー専用スレッドからの再実行は成功しています。T3 上でも `mcp:launch:2ea907e2ed39bfc267159e28ab8d0702ff86cde59a7240f488a51f91a7618fac`（PR #397 の Claude 起点レビュー）が 2026-11-17 08:09:51Z に作られ、親スレッドを持たない独立スレッドであることを確認しました。
+Issue #420 の記録どおり、レビュー専用スレッドからの再実行は成功しています。T3 上でも `mcp:launch:2ea907e2ed39bfc267159e28ab8d0702ff86cde59a7240f488a51f91a7618fac`（PR #397 の Claude 起点レビュー）が 2026-11-17 08:09:51Z に作られ、親スレッドを持たない独立スレッドであることを確認しました。
 
 ### 5. 原因または再現条件と対策
 
-再現条件は「`isolation: "worktree"` が適用されず、delegated review が実装スレッドと同じ worktree に入ること」です。
+確かめられた不備は、失敗した委託の入力が `isolation: "worktree"` を欠いていたことです。これは再現条件の候補としては特定できていますが、共有 worktree で委託を再発させる対照実験をしていないため、bridge sockets エラーの再現条件として実験的に確定したものではありません。
 
 対策:
 
-1. 実装者は `implement-issue` の JSON ブロックを省略せず、`isolation: "worktree"` を必ず渡す。
+1. 実装者は `implement-issue` の JSON ブロックを省略せず、`role`・`runtimeMode`・`isolation: "worktree"` を必ず渡す。
 2. 既存の `scripts/tests/review-delegation-docs.test.sh` で、この文言が失われたことを検査する。
-3. 失敗時は同じ実装スレッドからの再試行を増やさず、レビュー専用スレッドへ切り替える。PR #397 ではこの切替で成功しています。
+3. 文書だけでなく、委託後に子スレッドの `worktreePath` が親と同じなら失敗として扱う検出を T3 側または委託手順の補助に入れることを提案する。失敗した委託は文書の必須指定を漏らしていたため、文言の存在だけでは再発を防げない。
+4. 失敗時は同じ実装スレッドからの再試行を増やさず、レビュー専用スレッドへ切り替える。PR #397 ではこの切替で成功しています。
 
 ## 現在の再現確認
 
@@ -77,12 +95,13 @@ Issue #420 本文の記録どおり、レビュー専用スレッドからの再
 
 `command -v socat` と `socat -V` は reviewer-role の permission policy が自動拒否したため実行できませんでしたが、これは sandbox による遮断ではありません。`which socat` は実行でき、`/home/hatai/.local/share/mise/shims/socat` を返しました。shim の先の実バイナリの実行可否は、この probe だけでは未確認です。
 
-この結果は、現在の手順どおり独立 worktree で委託した場合には、少なくとも Devin 実装スレッド起点でも sandbox 初期化が成功することを示します。Issue で観測された失敗は、独立 worktree が適用されなかった当時の委託条件に依存したものと判断します。
+この結果は、現在の手順どおり独立 worktree で委託した場合には、少なくとも Devin 実装スレッド起点でも sandbox 初期化が成功することを示します。2026-11-17 の失敗との関係では、失敗時の入力が独立 worktree 指定を欠いていたことを補強しますが、当時と現在で Claude Code・T3 側の版が変わった可能性までは排除できません。
 
 ## 対象外
 
 - `mise`・`socat`・`~/.claude.json`・`~/.claude-review` などの環境変更
 - Claude Code / T3 Code 側の実装変更
 - bridge sockets がカーネル・namespace レベルで失敗する直接原因の確定
+- 共有 worktree を使う委託を意図的に再発させる対照実験
 
 これらは Issue #420 の対象外、または保存された証拠だけでは確定できない範囲です。
