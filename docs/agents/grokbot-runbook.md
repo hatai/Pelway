@@ -130,6 +130,7 @@ PR に `automerge` ラベルを付けてよいのは、skill `command-team` の�
 エージェント実行環境では人間名義の `gh` が使えないため、Status の書き込みはホスト側の `conductor-watch.sh` が巡回ごとに処理するキューに渡す。キューディレクトリは `/tmp/pelway-board-queue/`（エージェント環境とホストで同一の `/tmp` を共有している前提）。
 
 - 要求: `<任意の名前>.json` を置く。書き込み途中のファイルを拾わせないよう、`.json` 以外の名前（例: `<名前>.json.tmp`）に書いてから `mv` で置く。中身は `{"issue": <Issue 番号>, "status": "<Status 名>"}` または `{"item_id": "<project item id>", "status": "<Status 名>"}`。`issue` と `item_id` はどちらか 1 つだけ。Status 名はこの節の先頭の選択肢（Backlog・Todo・Working・In review・Changes requested・Ready to merge・Needs human・Done）のいずれか。それ以外のキー・値を持つ要求は失敗になる
+- 例外的に、agent-gh-resign の付け替え後検証の食い違いだけは `{"kind":"resign-alert","repo":"<owner/repo>","branch":"<branch>","reason":"head-mismatch|tree-mismatch","expected":"<hex|unreadable>","actual":"<hex|unreadable>"}` の形を受け付ける。これは Status を変えず、値を検証してから `RESIGN alert <owner/repo> <branch> reason=<reason> expected=<expected> actual=<actual>` の行を巡回出力に残す。巡回はこの行を検知のきっかけとしてだけ使い、ブランチの実態は GitHub で確かめる
 - 結果の確認: 処理された要求ファイルは消え、同名の `<名前>.done`（成功）または `<名前>.error`（失敗。中身は理由を持つ結果 JSON）が残る。巡回出力にも `QUEUE <名前> done|error` の行が出る。gh が失敗したときは、stderr の空でない 1 行目を秘密を伏せて結果 JSON の `detail` と巡回出力の `detail=` に残し、結果 JSON には `rc` も残す。gh を起動できないとき、または gh の応答がタイムアウトしたときは `detail` は `gh invocation failed`、`rc` は `-1` になる
 - 失敗の種類と gh 呼び出しの関係は 2 段で決まる。第 1 段（JSON の形式・許可キー・Status 名・対象指定の検証）で落ちる要求は gh を一切呼ばない。第 2 段（Issue 番号→item id、Status 名→選択肢 id の解決）では `gh project` の `view`・`field-list`・`item-list` の読み取りを使い、解決できない要求は `item-edit` を呼ばず `.error` にする。読み取り失敗の理由は `gh-read-view`・`gh-read-field-list`・`item-list` に分かれる。書き込みは `item-edit` だけで、完全に解決できた要求にだけ実行する
 - 失敗は再試行しない。やり直すときは新しい `.json` を置く
@@ -314,7 +315,7 @@ t3 thread start --provider <provider> --model <モデル> --worktree origin/<PR�
 
 新しいスレッドへの最初の指示と、修正 round の子への依頼文には、対象の PR の番号（PR がまだ無ければ Issue の番号）、PR ブランチ名と、取り込み・push の形（`scripts/agent-gh dev git fetch origin <PRブランチ>` で `origin/<PRブランチ>` を取り、`scripts/agent-gh dev git push origin HEAD:<PRブランチ>` で push する）を入れる。PR がまだ無いときは、Draft PR を `scripts/agent-gh dev pr create --draft --head <PRブランチ>` で作り、作成後の `headRefName` が `<PRブランチ>` と同じことを確かめることも入れる（skill `implement-issue` の手順 7）。ローカルのブランチ名が PR ブランチと違うため、`git push origin HEAD` では `origin` に `<PRブランチ>-r<N>` の脇のブランチができるだけで、PR の head は動かない。
 
-新しいスレッドの最初の作業は、upstream を PR ブランチに向けること（`scripts/agent-gh` が明示した push 先を `agent-gh-resign` へ渡すため、`HEAD:<PRブランチ>` の形では upstream は署名対象に関係しない。ただし push 先を省略した形（refspec 無しの push など）では upstream が署名対象の fallback になるため、事故に備えて upstream も `<PRブランチ>-r<N>` ではなく PR ブランチに揃える）:
+新しいスレッドの最初の作業は、upstream を PR ブランチに向けること（`scripts/agent-gh` が明示した push 先を `agent-gh-resign` へ渡すため、`HEAD:<PRブランチ>` の形では upstream は署名対象に関係しない。ただし push 先を省略した形（refspec 無しの push など）では、実際の push repository が upstream の remote と一致すると確かめられるときだけ upstream が署名対象の fallback になるため、事故に備えて upstream も `<PRブランチ>-r<N>` ではなく PR ブランチに揃える。`--repo`・明示 remote・`branch.<branch>.pushRemote`・`remote.pushDefault` が upstream と違う形、URL など確定できない形は署名なしで残る）:
 
 ```
 git branch --set-upstream-to=origin/<PRブランチ>
