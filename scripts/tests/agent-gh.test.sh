@@ -640,38 +640,38 @@ expect_qa_only_secrets() {
 run qa_read_issue_view qa issue view 703 --json body --jq .body
 [[ "$RC" == 0 ]] || failures+=("qa_read_issue_view: exit $RC, want 0 ($OUT)")
 expect_log qa_read_issue_view "GH_TOKEN=qa-token"
-expect_log qa_read_issue_view "ARGS=issue view 703 --json body --jq .body"
+expect_log qa_read_issue_view "ARGS=issue view 703 --json body --jq .body --repo hatai/Pelway"
 expect_qa_only_secrets qa_read_issue_view
 
 run qa_read_issue_view_multiple_fields qa issue view 703 --json title,body
 [[ "$RC" == 0 ]] || failures+=("qa_read_issue_view_multiple_fields: exit $RC, want 0 ($OUT)")
-expect_log qa_read_issue_view_multiple_fields "ARGS=issue view 703 --json title,body"
+expect_log qa_read_issue_view_multiple_fields "ARGS=issue view 703 --json title,body --repo hatai/Pelway"
 expect_qa_only_secrets qa_read_issue_view_multiple_fields
 
 run qa_read_pr_view qa pr view 650 --json headRefOid --jq .headRefOid
 [[ "$RC" == 0 ]] || failures+=("qa_read_pr_view: exit $RC, want 0 ($OUT)")
 expect_log qa_read_pr_view "GH_TOKEN=qa-token"
-expect_log qa_read_pr_view "ARGS=pr view 650 --json headRefOid --jq .headRefOid"
+expect_log qa_read_pr_view "ARGS=pr view 650 --json headRefOid --jq .headRefOid --repo hatai/Pelway"
 expect_qa_only_secrets qa_read_pr_view
 
 run qa_read_pr_diff qa pr diff 650 --name-only
 [[ "$RC" == 0 ]] || failures+=("qa_read_pr_diff: exit $RC, want 0 ($OUT)")
-expect_log qa_read_pr_diff "ARGS=pr diff 650 --name-only"
+expect_log qa_read_pr_diff "ARGS=pr diff 650 --name-only --repo hatai/Pelway"
 expect_qa_only_secrets qa_read_pr_diff
 
 run qa_read_pr_diff_patch qa pr diff 650
 [[ "$RC" == 0 ]] || failures+=("qa_read_pr_diff_patch: exit $RC, want 0 ($OUT)")
-expect_log qa_read_pr_diff_patch "ARGS=pr diff 650"
+expect_log qa_read_pr_diff_patch "ARGS=pr diff 650 --repo hatai/Pelway"
 expect_qa_only_secrets qa_read_pr_diff_patch
 
 run qa_read_pr_checks qa pr checks 650
 [[ "$RC" == 0 ]] || failures+=("qa_read_pr_checks: exit $RC, want 0 ($OUT)")
-expect_log qa_read_pr_checks "ARGS=pr checks 650"
+expect_log qa_read_pr_checks "ARGS=pr checks 650 --repo hatai/Pelway"
 expect_qa_only_secrets qa_read_pr_checks
 
 run qa_read_pr_checks_required qa pr checks 650 --required
 [[ "$RC" == 0 ]] || failures+=("qa_read_pr_checks_required: exit $RC, want 0 ($OUT)")
-expect_log qa_read_pr_checks_required "ARGS=pr checks 650 --required"
+expect_log qa_read_pr_checks_required "ARGS=pr checks 650 --required --repo hatai/Pelway"
 expect_qa_only_secrets qa_read_pr_checks_required
 
 sha40=0123456789012345678901234567890123456789
@@ -684,6 +684,12 @@ run qa_read_api_comments qa api repos/hatai/Pelway/issues/650/comments --paginat
 [[ "$RC" == 0 ]] || failures+=("qa_read_api_comments: exit $RC, want 0 ($OUT)")
 expect_log qa_read_api_comments "ARGS=api repos/hatai/Pelway/issues/650/comments --paginate --jq .[].body"
 expect_qa_only_secrets qa_read_api_comments
+
+# docs/agents/qa-checklist.md の陳腐化ガードが指示する式は、--jq の拒否リストに引っかからず通る。
+run qa_read_api_stale_guard_jq qa api repos/hatai/Pelway/issues/650/comments --paginate --jq '.[] | select(.user.login == "pelway-qa[bot]" and .user.type == "Bot" and .created_at == .updated_at) | .body'
+[[ "$RC" == 0 ]] || failures+=("qa_read_api_stale_guard_jq: exit $RC, want 0 ($OUT)")
+expect_log qa_read_api_stale_guard_jq 'ARGS=api repos/hatai/Pelway/issues/650/comments --paginate --jq .[] | select(.user.login == "pelway-qa[bot]" and .user.type == "Bot" and .created_at == .updated_at) | .body'
+expect_qa_only_secrets qa_read_api_stale_guard_jq
 
 run qa_read_api_compare qa api "repos/hatai/Pelway/compare/main...$sha40" --jq '.files[].filename'
 [[ "$RC" == 0 ]] || failures+=("qa_read_api_compare: exit $RC, want 0 ($OUT)")

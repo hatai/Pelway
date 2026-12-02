@@ -505,6 +505,9 @@ case "$role" in
     rc=0
     if [[ "${1:-}" == comment ]]; then
       run_gh issue comment "$2" --repo hatai/Pelway --body-file "$4" || rc=$?
+    elif [[ "${1:-}" == issue || "${1:-}" == pr ]]; then
+      # 読み取り先のリポジトリを cwd の remote や呼び出し元の GH_REPO に依存させない。
+      run_gh "$@" --repo hatai/Pelway || rc=$?
     else
       run_gh "$@" || rc=$?
     fi
