@@ -9,12 +9,11 @@
 #
 # skill review-pr の手順 2 と同じ規則: `gh pr checks --json name,bucket` の一覧から
 # 名前が一致する行だけを使い、同じ名前の行がすべて pass なら pass、どれかが fail なら
-# fail、どれかが pending か行が無ければ pending。pr-size の fail は、PR に
-# pr-size-exception ラベルがあり、かつ PR が閉じる Issue に作成者 hatai で行頭が
-# `<!-- pr-size-exception -->` のコメントがあるときだけ pass に数える。
+# fail、どれかが pending か行が無ければ pending。pr-size の fail は、対象 PR の
+# 現在の head の tree SHA に対し、作成者 hatai・未編集・本文先頭が
+# `<!-- pr-size-exception tree=<40 桁の小文字 hex> -->` のコメントがあるときだけ pass に数える。
 # この helper だけの規則（review-pr は扱わない）: bucket の skipping は pass、cancel は
-# fail に数え、それ以外の未知の bucket は判定できない（3）とする。閉じる Issue は
-# リポジトリと番号の組で照会する。
+# fail に数え、それ以外の未知の bucket は判定できない（3）とする。
 #
 # GitHub への呼び出しはすべて scripts/agent-gh dev 経由（REQUIRED_CHECKS_GH で差し替え可能）。
 set -uo pipefail
@@ -24,7 +23,7 @@ set -uo pipefail
 ROOT="$(cd "$(dirname "$0")/../../.." && pwd)"
 GH=${REQUIRED_CHECKS_GH:-"$ROOT/scripts/agent-gh dev"}
 NAMES=("mise run verify" "pr-size")
-MARK='<!-- pr-size-exception -->'
+EXCEPTION_CHECK="$ROOT/scripts/pr-size-exception-check"
 
 die() { echo "required-checks: $*" >&2; exit 3; }
 
@@ -65,28 +64,18 @@ verdict() { # verdict <名前> -> pass|fail|pending|unknown
       else "pass" end' <<<"$list"
 }
 
-# pr-size の例外: ラベルと、PR が閉じる Issue の hatai の目印コメントの両方があるか。
+# pr-size の例外: 対象 PR の現在の head の tree を指す、hatai の未編集の承認コメントがあるか。
 size_exception() {
-  local meta issues repo n comments has
-  meta=$($GH pr view "$pr" --json labels,closingIssuesReferences 2>/dev/null) || meta=""
-  one_json object "$meta" || die "PR $pr のラベルが取れない"
-  jq -e '[.labels[]?.name] | index("pr-size-exception")' >/dev/null <<<"$meta" || return 1
-  issues=$(jq -r '.closingIssuesReferences[]?
-    | "\(.repository.owner.login // "")/\(.repository.name // "") \(.number)"' <<<"$meta") \
-    || die "PR $pr の閉じる Issue が読めない"
-  while read -r repo n; do
-    [ -n "$repo" ] || continue
-    [[ "$repo" =~ ^[^/]+/[^/]+$ ]] && [[ "$n" =~ ^[0-9]+$ ]] || die "PR $pr の閉じる Issue が読めない: $repo $n"
-    comments=$($GH issue view "$n" -R "$repo" --json comments 2>/dev/null) \
-      || die "Issue $repo#$n のコメントが取れない"
-    one_json object "$comments" || die "Issue $repo#$n のコメントが読めない"
-    has=$(jq --arg m "$MARK" \
-      '[.comments[] | select(.author.login == "hatai" and (.body | startswith($m)))] | length' \
-      <<<"$comments") || die "Issue $repo#$n のコメントが読めない"
-    [[ "$has" =~ ^[0-9]+$ ]] || die "Issue $repo#$n のコメントが読めない"
-    [ "$has" -gt 0 ] && return 0
-  done <<<"$issues"
-  return 1
+  local repo erc
+  repo=$($GH repo view --json nameWithOwner --jq .nameWithOwner 2>/dev/null) || die "リポジトリ名が取れない"
+  [[ "$repo" =~ ^[^/]+/[^/]+$ ]] || die "リポジトリ名が読めない: $repo"
+  PR_SIZE_EXCEPTION_GH="$GH" bash "$EXCEPTION_CHECK" "$repo" "$pr" </dev/null
+  erc=$?
+  case "$erc" in
+    0) return 0 ;;
+    1) return 1 ;;
+    *) die "PR $pr の pr-size 例外を判定できない" ;;
+  esac
 }
 
 rc=0
