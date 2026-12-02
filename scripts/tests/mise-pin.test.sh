@@ -44,6 +44,12 @@ check_file() {
     fi
     return 0
   fi
+  # 使用ごとに pin を照合する。形式の合う pin だけを集めると、複数の使用の片方だけ
+  # pin が無い（または latest など pin でない値）場合に正しい側だけで通ってしまう。
+  if [[ "$n_setup" -gt 0 && "$pins_line" -ne "$n_setup" ]]; then
+    printf '%s: mise-action は %s 箇所だが、YYYY.M.P 形式の version: pin は %s 箇所\n' "$f" "$n_setup" "$pins_line"
+    return 1
+  fi
   # pin は使われている版の集合（重複を除く）。1 つでなければならない。
   pin="$(printf '%s\n' "$pins" | sort -u)"
   if [[ "$(printf '%s\n' "$pin" | grep -c .)" -gt 1 ]] || ! printf '%s\n' "$pin" | grep -qx '[0-9]\{4\}\.[0-9]\+\.[0-9]\+'; then
@@ -54,8 +60,10 @@ check_file() {
     printf '%s: mise %s は v%s.%s.0 未満（HTTP 618 をリトライしない）\n' "$f" "$pin" "$MIN_MAJOR" "$MIN_MINOR"
     found=1
   fi
+  # 抽出は `\\\.`（ERE でバックスラッシュ + literal のドット）で照合する。
+  # `\\.` だとバックスラッシュ + 任意の 1 文字になり、"2026\x12\x0" のような行を 2026.12.0 に正規化して見逃す。
   assert_pins="$(grep -E '^[[:space:]]+run: mise --version \| grep -q' "$f" \
-    | grep -oE 'grep -q "[0-9]+\\.[0-9]+\\.[0-9]+"' | sed -E 's/.*"([0-9]+)\\.([0-9]+)\\.([0-9]+)"/\1.\2.\3/' || true)"
+    | grep -oE 'grep -q "[0-9]+\\\.[0-9]+\\\.[0-9]+"' | sed -E 's/.*"([0-9]+)\\\.([0-9]+)\\\.([0-9]+)"/\1.\2.\3/' || true)"
   n_assert="$(printf '%s\n' "$assert_pins" | grep -c .)"
   n_assert_run="$(grep -cE '^[[:space:]]+run: mise --version \| grep -q' "$f")"
   # Assert の run 行があって版を抽出できない（YYYY\.M\.P の形でない）ものは違反にする。
@@ -253,6 +261,59 @@ out="$(check_file "$work/bad/inline-nopin.yml")"
 rc=$?
 if [[ "$rc" != 1 || "$out" != *"pin が無い"* ]]; then
   failures+=("1 行書きの uses で pin 無しが違反にならない（rc=$rc, out=$out）")
+fi
+
+cat >"$work/bad/mixed-pin.yml" <<'EOF'
+jobs:
+  a:
+    steps:
+      - name: Setup mise (official action)
+        uses: jdx/mise-action@v5.3.0
+        with:
+          version: v2026.12.0
+      - name: Setup mise (official action)
+        uses: jdx/mise-action@v5.3.0
+EOF
+out="$(check_file "$work/bad/mixed-pin.yml")"
+rc=$?
+if [[ "$rc" != 1 || "$out" != *"mise-action は 2 箇所だが、YYYY.M.P 形式の version: pin は 1 箇所"* ]]; then
+  failures+=("片方だけ pin がある混在で失敗しない（rc=$rc, out=$out）")
+fi
+
+cat >"$work/bad/latest-pin.yml" <<'EOF'
+jobs:
+  a:
+    steps:
+      - name: Setup mise (official action)
+        uses: jdx/mise-action@v5.3.0
+        with:
+          version: v2026.12.0
+      - name: Setup mise (official action)
+        uses: jdx/mise-action@v5.3.0
+        with:
+          version: latest
+EOF
+out="$(check_file "$work/bad/latest-pin.yml")"
+rc=$?
+if [[ "$rc" != 1 || "$out" != *"mise-action は 2 箇所だが、YYYY.M.P 形式の version: pin は 1 箇所"* ]]; then
+  failures+=("latest を pin した混在で失敗しない（rc=$rc, out=$out）")
+fi
+
+cat >"$work/bad/assert-form-x.yml" <<'EOF'
+jobs:
+  a:
+    steps:
+      - name: Setup mise (official action)
+        uses: jdx/mise-action@v5.3.0
+        with:
+          version: v2026.12.0
+      - name: Assert mise version
+        run: mise --version | grep -q "2026\x12\x0" || { echo "::error::mise version mismatch"; exit 1; }
+EOF
+out="$(check_file "$work/bad/assert-form-x.yml")"
+rc=$?
+if [[ "$rc" != 1 || "$out" != *"形式でない"* ]]; then
+  failures+=("バックスラッシュ + 任意文字の Assert で失敗しない（rc=$rc, out=$out）")
 fi
 
 # ---- ツリー（workflow 間）の検査の試験。
