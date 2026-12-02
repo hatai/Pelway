@@ -39,3 +39,20 @@
 5. 改善案: `docs/dev-environment.md` の「シークレットの扱い（fnox）」に「`PELWAY_DEMO_BIND_ADDR` はデモ用サーバーだけが読み、汎用の `PELWAY_BIND_ADDR` とは別にする」旨を足す。`scripts/demo-check/loopback.sh` が陰性試験と製品コードを区別できるようにし、全アドレス待受の拒否試験を除外ファイルに寄せなくて済むようにする。既定の固定ポートを使う結合テストを worktree をまたいで直列化する仕組み（flock など）も検討する。
 
 使ったスキル: `.agents/skills/implement-issue`、`.agents/skills/write-pull-request`、`.agents/skills/pr-watch`、triage
+
+## 検証（round 2）
+
+- `TMPDIR=/dev/shm/pelway590-tmp mise run verify` → exit 0（Finished in 374.42s、`script-test: 75 tests ok`）。直前の素の `mise run verify` は exit 1 で、`deny-check` は main 取り込み後に通ったが、`.agents/skills/verify-pelway/verify-run.test.sh` が `/tmp` の所有者 nobody による親階層の安全検査で失敗したため TMPDIR を分けた。
+- `mise run pr-size` → exit 0。`pr-size: +478 / -11（追加の上限 800、削除の上限 2000）`（round 2 のメモ追加前）。
+
+## 実装者メモ（round 2）
+
+対象 head: cc973d4d76b6a51f936a59919aacf390cead4daf
+
+1. 詰まった箇所: 手順 6: 最初の verify は、このブランチの `curve25519-dalek v5.0.0` が RUSTSEC-2026-0620 で deny-check に止められた。main は 5.1.0 へ進んでいたため `origin/main`（b4ad5cb5）を merge で取り込み、衝突は無かった。push はマージコミットを含むため `agent-gh-resign` の署名付け替え対象外で、署名なしのままになった。
+2. 曖昧だった文: 「有効な Approve のレビュー（複数の担当ならその全員）の nit に、行頭が `[文書のずれ]` のものが残っていれば、`pr ready` の前に直す。手順 5（実装者メモ）と手順 6（verify・コミット・push）をやり直し、ラウンドサマリーをコメントしてから、手順 8 でレビューを再委託し、この「Approve のとき」をやり直す。」（`.agents/skills/implement-issue/SKILL.md`「Approve のとき」）
+3. 仮定と解釈: 開発リードが GLM・Devin のレビューと QA を新しい head に立てる指示なので、このスレッドでは再委託せず、`### review round` の見出しを付けない対応報告コメントにする（docs/worklogs/issue-847.md round 2 と同じ扱い）。ソースのコメントだけでなく PR 本文にも同じ「loopback」の誤りがあったため、あわせて `127.0.0.1` の完全一致に直す。
+4. 足りなかった情報・検証手段: `/tmp` が nobody 所有に見える環境での verify は `TMPDIR=/dev/shm/...` に分けないと verify-pelway の安全検査で失敗する。初回 verify の記録では、この環境要因と依存の脆弱性の両方が混ざっていた。
+5. 改善案: `.agents/skills/implement-issue/SKILL.md` の「Approve のとき」に「開発リードがレビューと QA を引き受けるときは再委託せず、見出しを付けない対応報告コメントにする」と明記する。
+
+使ったスキル: implement-issue, write-pull-request
