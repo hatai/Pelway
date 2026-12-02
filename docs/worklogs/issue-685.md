@@ -74,4 +74,3 @@
 5. 改善案: `scripts/tests/agent-gh-resign.test.sh` の偽の graphql に注入スイッチの一覧をコメントで置き、failure gate ごとに対応する注入の有無を追いやすくする。
 
 使ったスキル: implement-issue、write-pull-request、ja-text-communication
-
