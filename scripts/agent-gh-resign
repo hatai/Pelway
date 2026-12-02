@@ -22,6 +22,9 @@
 # 終了コード: 0 = 署名付きにできた・署名の必要が無い・表現不能や対象外でスキップ、それ以外 = 途中失敗（元ブランチは未着手か不明）
 set -euo pipefail
 
+# refs/replace による見せ替えを、payload 作成を含むすべてのオブジェクト読み取りで外す。
+git() { command git --no-replace-objects "$@"; }
+
 fail() { echo "agent-gh-resign: $1" >&2; exit "${2:-1}"; }
 warn() { echo "agent-gh-resign: $1" >&2; }
 
@@ -91,14 +94,14 @@ if [[ "$base_arg" =~ $zero_re ]]; then
   mapfile -t others < <(git for-each-ref --format='%(refname) %(objectname)' refs/remotes/ |
     awk -v self="$tracking" '$1 != self {print $2}')
   if ((${#others[@]})); then
-    mapfile -t range < <(git --no-replace-objects rev-list --topo-order --reverse "$tip" --not "${others[@]}")
+    mapfile -t range < <(git rev-list --topo-order --reverse "$tip" --not "${others[@]}")
   else
-    mapfile -t range < <(git --no-replace-objects rev-list --topo-order --reverse "$tip")
+    mapfile -t range < <(git rev-list --topo-order --reverse "$tip")
   fi
 else
   git cat-file -e "$base_arg" 2>/dev/null ||
     fail "push 前のリモート SHA（$base_arg）をローカルで検証できません" 4
-  mapfile -t range < <(git --no-replace-objects rev-list --topo-order --reverse "$tip" --not "$base_arg")
+  mapfile -t range < <(git rev-list --topo-order --reverse "$tip" --not "$base_arg")
 fi
 ((${#range[@]})) || exit 0
 
@@ -125,16 +128,16 @@ expected_actor="${PELWAY_AGENT_PUSH_NAME:-pelway-dev[bot]}"
 expected_email="${PELWAY_AGENT_PUSH_EMAIL:-}"
 unrep_reasons=()
 for sha in "${unsigned[@]}"; do
-  an="$(git --no-replace-objects log -1 --format=%an "$sha")"
-  ae="$(git --no-replace-objects log -1 --format=%ae "$sha")"
-  cn="$(git --no-replace-objects log -1 --format=%cn "$sha")"
-  ce="$(git --no-replace-objects log -1 --format=%ce "$sha")"
+  an="$(git log -1 --format=%an "$sha")"
+  ae="$(git log -1 --format=%ae "$sha")"
+  cn="$(git log -1 --format=%cn "$sha")"
+  ce="$(git log -1 --format=%ce "$sha")"
   if [[ "$an" != "$expected_actor" || "$ae" != "$expected_email" || -z "$expected_email" ||
         "$cn" != "$expected_actor" || "$ce" != "$expected_email" ]]; then
     unrep_reasons+=("$sha: author=$an <$ae> committer=$cn <$ce>（対象 App $expected_actor <$expected_email> ではない）")
     continue
   fi
-  read -ra parents <<<"$(git --no-replace-objects log -1 --format=%P "$sha")"
+  read -ra parents <<<"$(git log -1 --format=%P "$sha")"
   if ((${#parents[@]} != 1)); then
     unrep_reasons+=("$sha: マージまたは親なしコミット")
     continue
@@ -157,7 +160,7 @@ for sha in "${unsigned[@]}"; do
       D) ;;
       *) unrep_reasons+=("$sha: $path の status $st は API では表現できない") ;;
     esac
-  done < <(git --no-replace-objects diff-tree -r --no-commit-id --no-renames -z "$sha")
+  done < <(git diff-tree -r --no-commit-id --no-renames -z "$sha")
   ((changed)) || unrep_reasons+=("$sha: 差分の無いコミット（空コミット）は API では作れない")
 done
 if ((${#unrep_reasons[@]})); then
@@ -236,8 +239,8 @@ prev="$base"
 new_tip=""
 create_failed=""
 for sha in "${unsigned[@]}"; do
-  headline="$(git --no-replace-objects log -1 --format=%s "$sha")"
-  body="$(git --no-replace-objects log -1 --format=%b "$sha")"
+  headline="$(git log -1 --format=%s "$sha")"
+  body="$(git log -1 --format=%b "$sha")"
   : >"$tmp_dir/adds.ndjson"
   : >"$tmp_dir/dels.ndjson"
   while IFS= read -r -d '' meta && IFS= read -r -d '' path; do
@@ -248,7 +251,7 @@ for sha in "${unsigned[@]}"; do
       git show "$sha:$path" | base64 -w0 |
         jq -Rn --arg path "$path" '{path: $path, contents: input}' >>"$tmp_dir/adds.ndjson"
     fi
-  done < <(git --no-replace-objects diff-tree -r --no-commit-id --no-renames -z "$sha")
+  done < <(git diff-tree -r --no-commit-id --no-renames -z "$sha")
   jq -s '.' <"$tmp_dir/adds.ndjson" >"$tmp_dir/adds.json"
   jq -s '.' <"$tmp_dir/dels.ndjson" >"$tmp_dir/dels.json"
   jq -n --arg repo "$repo" --arg branch "$tmp_branch" --arg head "$prev" \

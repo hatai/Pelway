@@ -629,6 +629,26 @@ grep -q '直接つながっていない' "$ROOT/resign_nonff_base.err" ||
 [[ "$(git -C "$REMOTE_DIR" rev-parse refs/heads/agent/nonff-base)" == "$nonff_tip_before" ]] ||
   failures+=("resign_nonff_base: remote ref moved")
 
+
+# --- 20. refs/replace の見せ替えを無視して元の内容を再現する ---
+git -C "$REPO" switch -qc agent/replace-fixture origin/main
+echo original >"$REPO/replace.txt"
+git -C "$REPO" add replace.txt
+git -C "$REPO" commit -qm "feat: replace original"
+orig_commit="$(git -C "$REPO" rev-parse HEAD)"
+echo replaced >"$REPO/replace.txt"
+git -C "$REPO" add replace.txt
+git -C "$REPO" commit -qm "feat: replacement view"
+repl_commit="$(git -C "$REPO" rev-parse HEAD)"
+git -C "$REPO" replace "$orig_commit" "$repl_commit"
+git -C "$REPO" update-ref refs/heads/agent/replace-fixture "$orig_commit"
+git -C "$REPO" push -q origin HEAD
+run_resign resign_replace_fixture origin agent/replace-fixture 0000000000000000000000000000000000000000
+[[ "$RC" == 0 ]] || failures+=("resign_replace_fixture: exit $RC, want 0")
+[[ "$(git -C "$REMOTE_DIR" show refs/heads/agent/replace-fixture:replace.txt 2>/dev/null)" == original ]] ||
+  failures+=("resign_replace_fixture: replaced content was signed")
+git -C "$REPO" replace -d "$orig_commit" 2>/dev/null || true
+
 if ((${#failures[@]})); then
   printf 'FAIL %s\n' "${failures[@]}"
   exit 1

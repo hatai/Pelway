@@ -129,6 +129,11 @@ cat >"$BIN/git" <<'EOF'
 { printf 'GH_TOKEN=%s\n' "${GH_TOKEN:-}"; printf 'GH_CONFIG_DIR=%s\n' "${GH_CONFIG_DIR:-}"; printf 'GH_TELEMETRY=%s\n' "${GH_TELEMETRY:-}"; printf 'DO_NOT_TRACK=%s\n' "${DO_NOT_TRACK:-}"; printf 'ARGS=%s\n' "$*"; } >>"$CALL_LOG"
 # FAKE_GIT_HEAD があれば、symbolic-ref（今のブランチ名の問い合わせ）にその名前を返す（#641）。
 [[ "$*" == "remote" ]] && printf 'origin\n'
+[[ "$*" != *rev-parse* || -z "${FAKE_GIT_UPSTREAM:-}" ]] || printf '%s\n' "$FAKE_GIT_UPSTREAM"
+[[ "$*" != "config --get remote.pushDefault" ]] || printf '%s\n' "${FAKE_GIT_PUSHDEFAULT:-}"
+if [[ "$*" == *push* && -n "${FAKE_GIT_PUSH_INPUT:-}" && -n "${PELWAY_AGENT_HOOKS_DIR:-}" ]]; then
+  printf '%s\n' "$FAKE_GIT_PUSH_INPUT" >"$PELWAY_AGENT_HOOKS_DIR/push-input"
+fi
 [[ "$*" != *symbolic-ref* || -z "${FAKE_GIT_HEAD:-}" ]] || printf '%s\n' "$FAKE_GIT_HEAD"
 # FAKE_GIT_RECURSE があれば、config --get-regexp（push.recurseSubmodules / submodule.recurse）にその値を返す（#641）。
 # 旧形の config --get push.recurseSubmodules にも、その中の push.recursesubmodules の最後の値を返す。
@@ -364,8 +369,8 @@ push_run() {
 # fallback では agent-gh も upstream を引くため、偽の git が upstream を返さない既存経路では 2 回になる
 expect_push_targets() {
   local name="$1" want="$2" want_upstream="$3" got upstream
-  got="$(sed -n 's|^ARGS=rev-parse --verify -q refs/remotes/||p' "$ROOT/$name.log" | paste -sd' ' -)"
-  upstream="$(grep -c '^ARGS=rev-parse --abbrev-ref --symbolic-full-name @{u}$' "$ROOT/$name.log")"
+  got="$(sed 's|^ARGS=--no-replace-objects |ARGS=|' "$ROOT/$name.log" | sed -n 's|^ARGS=rev-parse --verify -q refs/remotes/||p' | paste -sd' ' -)"
+  upstream="$(grep -Ec '^ARGS=(--no-replace-objects )?rev-parse --abbrev-ref --symbolic-full-name @{u}$' "$ROOT/$name.log")"
   [[ "$RC" == 0 ]] || failures+=("$name: exit $RC, want 0 ($(cat "$ROOT/$name.out"))")
   [[ "$got" == "$want" ]] || failures+=("$name: resign targets '$got', want '$want'")
   [[ "$upstream" == "$want_upstream" ]] || failures+=("$name: @{u} lookups $upstream, want $want_upstream")
@@ -389,6 +394,14 @@ push_run push_no_refspec
 expect_push_targets push_no_refspec "" 2
 push_run push_remote_only origin
 expect_push_targets push_remote_only "" 2
+basehex=0123456789abcdef0123456789abcdef01234567
+FAKE_GIT_UPSTREAM=origin/agent/upstream FAKE_GIT_PUSH_INPUT="l l refs/heads/agent/upstream $basehex" FAKE_GIT_PUSHDEFAULT=other push_run push_default_mismatch
+[[ "$RC" == 0 ]] || failures+=("push_default_mismatch: exit $RC, want 0")
+api_calls=$(grep -c '^ARGS=api ' "$ROOT/push_default_mismatch.log" || true)
+[[ "$api_calls" == 0 ]] || failures+=("push_default_mismatch: $api_calls api calls, want 0")
+FAKE_GIT_UPSTREAM=origin/agent/upstream FAKE_GIT_PUSH_INPUT="l l refs/heads/agent/upstream $basehex" push_run push_repo_mismatch --repo other
+api_calls=$(grep -c '^ARGS=api ' "$ROOT/push_repo_mismatch.log" || true)
+[[ "$api_calls" == 0 ]] || failures+=("push_repo_mismatch: $api_calls api calls, want 0")
 # 複数のブランチの push は、ブランチごとに 1 回ずつ
 push_run push_multi origin a:agent/A b:agent/B
 expect_push_targets push_multi "origin/agent/A origin/agent/B" 0

@@ -427,7 +427,12 @@ push_targets() {
           # --repo は値を取る（=<値> の連結でなければ次の引数）。値を読み飛ばさないと
           # 直後の --no-dry-run や -n を旗と取り違えて dry-run の判定が食い違う。
           # 否定形（--no-repo）は値を取らず fallback も立てない
-          if ((neg)); then push_fallback=0; else push_fallback=1; ((joined)) || shift; fi
+          if ((neg)); then push_fallback=0; push_repo=""
+          else
+            push_fallback=1
+            ((joined)) || { val="${1:-}"; shift; }
+            push_repo="$val"
+          fi
         elif push_longopt "$opt" recurse-submodules 4; then
           # --recurse-submodules=only はサブモジュールだけを送り、親リポジトリの ref を
           # 更新しないため resign を呼ばない。後に書いた指定が勝ち、否定形は解除する
@@ -767,7 +772,19 @@ HOOK
         if ((push_fallback)); then
           upstream="$(git rev-parse --abbrev-ref --symbolic-full-name '@{u}' 2>/dev/null || true)"
           if [[ "$upstream" == */* ]]; then
-            fallback_remote="${push_remote:-${upstream%%/*}}"
+            upstream_remote="${upstream%%/*}"
+            actual_remote=""
+            if [[ -n "$push_remote" ]]; then
+              actual_remote="$push_remote"
+            elif [[ -n "${push_repo:-}" ]]; then
+              while IFS= read -r remote_name; do
+                [[ "$remote_name" == "$push_repo" ]] && actual_remote="$push_repo"
+              done < <(git remote 2>/dev/null)
+            else
+              actual_remote="$(git config --get remote.pushDefault 2>/dev/null || true)"
+              [[ -n "$actual_remote" ]] || actual_remote="$upstream_remote"
+            fi
+            fallback_remote="$upstream_remote"
             fallback_branch="${upstream#*/}"
             push_base=""
             if [[ -f "$hooks_dir/push-input" ]]; then
@@ -775,7 +792,7 @@ HOOK
                 [[ "$rref" == "refs/heads/$fallback_branch" ]] && push_base="$roid"
               done <"$hooks_dir/push-input"
             fi
-            if [[ -n "$push_base" ]]; then
+            if [[ -n "$push_base" && "$actual_remote" == "$upstream_remote" ]]; then
               GH_TOKEN="$token" bash "$resign" "$fallback_remote" "$fallback_branch" "$push_base" || resign_rc=$?
             else
               GH_TOKEN="$token" bash "$resign" || resign_rc=$?
