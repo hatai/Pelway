@@ -248,7 +248,6 @@ expect_contains check_gateway_stopped_err "$TMP/check_gateway_stopped.err" 'runn
 # runtime の出力が壊れているときは検査を通さない。
 expect_rc check_gateway_malformed 1 python3 "$SCRIPT" check-gateway malformed --runtime-bin "$FAKE_BIN"
 
-
 # Docker の network inspect は Name / Internal / Labels の形を返す。Docker には
 # `network exists` が無いため、Docker では inspect の成否で存在を確かめる。
 # apply を network が無い状態とある状態の両方で動かし、exists を使わず、
