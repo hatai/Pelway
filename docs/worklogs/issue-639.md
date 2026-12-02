@@ -236,3 +236,15 @@ round 1 のレビューで、走査は拒否リスト式から許可リスト式
 5. 改善案: 設定手順を変えるときは、設定表・残る人間側の作業・失敗の筋・PR 本文の 4 か所の対応付けを先に作り、wording pin の説明は presence check の文型で書く。
 
 使ったスキル: `.agents/skills/implement-issue`、`.agents/skills/write-pull-request`、`/home/hatai/.agents/skills/receiving-code-review`（repo 外。参照はしたが、Pelway の手順の根拠にはしない）
+
+## 実装者メモ（round 5）
+
+対象 head: 6457fe4ba601a116f8128ee2baedacd352e743d5
+
+1. 詰まった箇所: 手順 9「request-changes のとき」: GLM round 5 の must-fix は走査ではなく試験の oracle の弱さで、壊れた行・記録だけを持つ 6 件の fixture が、形の違う値を読み飛ばす回帰を見分けられなかった。あわせて作業ログの round 名と dev-environment の「外部経路」の定義の `[文書のずれ]` 2 件が残っていた。
+2. 曖昧だった文: 「cwd と測定に必要な残りの記録（Claude は instructions と skill_listing、Codex は root と file ref を持つ skills_instructions）をそろえ、形の違う行・記録だけを終了コード 2 の原因にする。」（PR #934 の GLM round 5 レビュー）
+3. 仮定と解釈: 実際のセッション記録に近い形として、clean になる記録を先に置き、その後ろに壊れた行・記録を 1 つだけ足す形にした。読み飛ばしの回帰なら `result=clean` に進み、正しい実装なら壊れた箇所の文言で終了コード 2 になる。「外部経路」は、置き場所で判定する指示ファイル・skill root と、置き場所によらず名前と digest で判定する skill の 2 つに分けた。round 5 の再レビューと QA は、開発リードの直接指示（濱田さんの依頼で止まっている PR を進める旨）により実装者は委託せず、開発リードが立てる。この round だけ、`implement-issue` の再レビュー委託の既定から外れる。
+4. 足りなかった情報・検証手段: 6 か所の ValueError を一時的に `continue` へ変えた mutation では、6 件とも終了コード 0・`result=clean` になり、fixture が回帰を検出できることを確かめた。mutation を戻した後は `bash scripts/tests/review-context-scan.test.sh` → `review-context-scan: ok`、`bash scripts/tests/review-external-instructions-docs.test.sh` → `review-external-instructions-docs: ok`、`python3 -I scripts/review-context-scan --help` → 終了コード 0。`TMPDIR=/dev/shm/pelway-verify-tmp-r5 mise run verify` → 終了コード 0（`script-test: 73 tests ok`、373.02 秒）。実装コミット後の `bash scripts/pr-size.sh` → `pr-size: +746 / -4`。
+5. 改善案: 測定不能の negative fixture は、最初から clean になる完全な記録へ壊れた要素を 1 つだけ混ぜ、終了コードだけでなく原因の文言まで確かめる雛形にする。
+
+使ったスキル: `.agents/skills/implement-issue`、`.agents/skills/write-pull-request`、`/home/hatai/.agents/skills/receiving-code-review`（repo 外。参照はしたが、Pelway の手順の根拠にはしない）
