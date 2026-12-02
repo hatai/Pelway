@@ -72,7 +72,7 @@
 5. 改善案: push repository 解決を git の実装に近い形で helper に切り出し、URL 正規化も試験する。
 使ったスキル: implement-issue、write-pull-request、ja-text-communication
 ## 実装者メモ（round 6）
-対象 head: 9b36176608a24e128bbbb1d499b109ad2fd86d20
+対象 head: a0a310e198a8c9960f818c0daf4bb4bba049d2f9
 1. 詰まった箇所: GitHub の ref 更新 API には期待する現在値を条件にする lease が無い。PATCH 直前の再読込だけでは race が残るため、元ブランチの付け替えは `git push --force-with-lease=refs/heads/<branch>:<remote_head>` に変えた。
 2. 曖昧だった文: 「pre-push が Git から受け取る remote 引数を使うか、Git と同じ優先順位で解決する」。
 3. 仮定と解釈: pre-push の入力には ref 更新行だけで remote 引数は残らないため、Git と同じ優先順位（コマンド行の repository、`--repo`、`branch.<branch>.pushRemote`、`remote.pushDefault`、upstream）で解釈する方を取った。URL や未登録名は upstream の追跡 ref と対応付けられないため確定できず、base を渡さない。`--repo` より位置引数の repository を優先する。
