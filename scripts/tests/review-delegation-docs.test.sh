@@ -212,8 +212,10 @@ check fail_closed_r7_implement .agents/skills/implement-issue/SKILL.md \
   '`created_at` が対象の記録の `created_at` より後' \
   '結び付かない投稿の取り消し: ' \
   '必要な実行: ある head のレビューに要る実行の集合は、委託の時点で決まる' \
-  '`run <ID>: <approve|request-changes>` の行が添えてあれば' \
   '投稿の無い記録は飛ばす'
+# 巡回から定型の指示を受けたときの節は skill implement-issue の詳細文書にある。
+check fail_closed_r7_implement_details docs/agents/implement-issue-details.md \
+  '`run <ID>: <approve|request-changes>` の行が添えてあれば'
 check fail_closed_r7_command_team .agents/skills/command-team/SKILL.md \
   '(b) は、末尾行に ` run=<ID>` の無い投稿' \
   '現在の head の結果がそろっていない（同じ手順 8 の「必要な実行」）か、報告の無い実行の投稿'
@@ -233,7 +235,8 @@ check fail_closed_r8_review_pr .agents/skills/review-pr/SKILL.md \
 check fail_closed_r8_implement .agents/skills/implement-issue/SKILL.md \
   '{id, state, commit_id, submitted_at, run: ($last' \
   'この帰属の確認に限り、`<X>` の実行の投稿は状態が `DISMISSED` の投稿も同じ条件で照合して数える' \
-  '承認の採用（手順 9・10 と skill `command-team`）では `DISMISSED` を数えない' \
+  '承認の採用（手順 9・10 と skill `command-team`）では `DISMISSED` を数えない'
+check fail_closed_r8_implement_details docs/agents/implement-issue-details.md \
   '起動中の実行も確定した結果も無い担当がある'
 check fail_closed_r8_runbook docs/agents/grokbot-runbook.md \
   'PR 全体の有効な Approve の有無と、担当ごとの起動・報告の状態を、別々に確かめる' \
@@ -256,7 +259,8 @@ check execution_post_ref_runbook docs/agents/grokbot-runbook.md \
 # 意味はレビューで引用を読んで判定する。
 check valid_approve_ref_implement .agents/skills/implement-issue/SKILL.md \
   '投稿済みのレビューの数え方は skill `command-team` の「hatai のレビューの扱い」の「有効な Approve」が正本' \
-  'approve は、その投稿が skill `command-team` の「hatai のレビューの扱い」の有効な Approve に当たり' \
+  'approve は、その投稿が skill `command-team` の「hatai のレビューの扱い」の有効な Approve に当たり'
+check valid_approve_ref_implement_details docs/agents/implement-issue-details.md \
   '有効な Approve そのものの正本は skill `command-team` の「hatai のレビューの扱い」で、手順 9 はそれに結果の確定を加える'
 check valid_approve_ref_runbook docs/agents/grokbot-runbook.md \
   '再レビュー（要る条件は skill `command-team` の「hatai のレビューの扱い」）' \

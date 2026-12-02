@@ -60,7 +60,10 @@ check cond5_command_team_handling_gate .agents/skills/command-team/SKILL.md \
 # 条件6: Issue #273 — mattpocock/skills の輸入スキルの適用ルールが役割スキルに落ちている。
 check cond6a_implement_issue_tdd .agents/skills/implement-issue/SKILL.md \
   'tdd' \
-  '使ったスキル' \
+  '使ったスキル'
+# 輸入スキルの適用ルールは skill implement-issue の詳細文書の「輸入スキル」にある。
+check cond6a_implement_issue_tdd_details docs/agents/implement-issue-details.md \
+  'tdd' \
   'seam は受け入れ条件から決め' \
   'codebase-design'
 check cond6b_investigate_bug_diagnosing .agents/skills/investigate-bug/SKILL.md \

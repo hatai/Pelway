@@ -36,7 +36,7 @@
 | `m07-concurrency` | `actionbook/rust-skills` | 同上 |
 | `supabase-postgres-best-practices` | `supabase/agent-skills` | 同上 |
 | `sqlx-postgres` | `Daiki48/dotfiles` | 同上 |
-| `mutation-testing` | `trailofbits/skills` | `.agents/skills/implement-issue/SKILL.md` の「輸入スキル」（手順 6 のミューテーションテストの実行と生き残りの分析） |
+| `mutation-testing` | `trailofbits/skills` | `docs/agents/implement-issue-details.md`（skill `implement-issue` の詳細文書）の「輸入スキル」（手順 6 のミューテーションテストの実行と生き残りの分析） |
 
 ## mattpocock/skills（MIT）
 
@@ -44,8 +44,8 @@
 
 | スキル | 上流のパス | Pelway 側の適用ルールの置き場所 | 実行しない同梱物 |
 |---|---|---|---|
-| `tdd` | `skills/engineering/tdd` | `.agents/skills/implement-issue/SKILL.md` の「輸入スキル」（手順 4 の方法の詳細） | `agents/openai.yaml` |
-| `diagnosing-bugs` | `skills/engineering/diagnosing-bugs` | `.agents/skills/investigate-bug/SKILL.md` の「輸入スキル」（証拠集めと根本原因の方法）、`.agents/skills/implement-issue/SKILL.md` の「輸入スキル」（手順 4・6 の失敗の切り分け） | `scripts/hitl-loop.template.sh`、`agents/openai.yaml` |
+| `tdd` | `skills/engineering/tdd` | `docs/agents/implement-issue-details.md`（skill `implement-issue` の詳細文書）の「輸入スキル」（手順 4 の方法の詳細） | `agents/openai.yaml` |
+| `diagnosing-bugs` | `skills/engineering/diagnosing-bugs` | `.agents/skills/investigate-bug/SKILL.md` の「輸入スキル」（証拠集めと根本原因の方法）、`docs/agents/implement-issue-details.md`（skill `implement-issue` の詳細文書）の「輸入スキル」（手順 4・6 の失敗の切り分け） | `scripts/hitl-loop.template.sh`、`agents/openai.yaml` |
 | `domain-modeling` | `skills/engineering/domain-modeling` | この文書の「試行の割り当て」（設計・ADR と grill 試行の割り当て） | `agents/openai.yaml` |
 | `research` | `skills/engineering/research` | この文書の「試行の割り当て」（設計・ADR の割り当て）、`.agents/skills/write-issue/SKILL.md` の手順 1（起票前の一次資料の調査。通常運用） | `agents/openai.yaml` |
 | `grilling` | `skills/productivity/grilling` | この文書の「grill 試行」 | `agents/openai.yaml` |
