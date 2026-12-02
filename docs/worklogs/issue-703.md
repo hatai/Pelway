@@ -97,3 +97,52 @@ cargo の 3 変数は `.github/workflows/verify.yml` と同じ CI 固有設定�
 5. 改善案: QA の読み取りで `environment` や `input` を含む JSON 項目名が必要になったら、gojq の字句を理解する検査器を用意し、拒否しすぎを狭める
 
 使ったスキル: `.agents/skills/implement-issue`・`.agents/skills/write-pull-request`・`.agents/skills/rust-supply-chain`
+
+## 失敗の筋（round 3 の最終）
+
+- 失敗の筋: 許可した読み取り操作の引数形を厳密に解釈せず、有効な `issue view`・`pr view`・`pr diff`・`pr checks`・`api` を拒否する、または余分な引数を許して書き込み系の gh 操作へ拡張される
+  確かめ方: `bash scripts/tests/agent-gh.test.sh`（`qa_read_*`・`qa_rejects_*`）
+- 失敗の筋: `qa api` に `-X POST`・`--input`・`-F`・`-f` などを通し、GET 以外の要求やローカルファイルの送信ができる
+  確かめ方: `bash scripts/tests/agent-gh.test.sh`（`qa_rejects_api_write_method`・`qa_rejects_api_input`・`qa_rejects_api_field`・`qa_rejects_api_raw_field`）
+- 失敗の筋: `qa api` の endpoint 許可リストの外（別リポジトリ、Git データ、Actions secrets、`..` を含む contents path）を GET で読める。一方で compare endpoint の `main...<sha>` に必要な `...` まで拒否し、正規の読み取りを使えなくする
+  確かめ方: `bash scripts/tests/agent-gh.test.sh`（`qa_read_api_compare`・`qa_rejects_api_unlisted_path`・`qa_rejects_api_traversal`・`qa_rejects_api_contents_traversal`・`qa_rejects_api_contents_encoded_traversal`・`qa_rejects_api_contents_reflike_traversal`）
+- 失敗の筋: qa の読み取りで dev または review の秘密を読み、QA 用の資格情報と投稿名義の分離が崩れる
+  確かめ方: `bash scripts/tests/agent-gh.test.sh`（`expect_qa_only_secrets` を使う `qa_read_*`）
+- 失敗の筋: `qa api`・`qa issue view`・`qa pr view` に渡した `--jq` から `env`・`$ENV`・`input`・`inputs` を使い、pelway-qa のトークンや追加入力を出力できる
+  確かめ方: `bash scripts/tests/agent-gh.test.sh`（`qa_rejects_api_jq_env`・`qa_rejects_api_jq_env_whitespace`・`qa_rejects_api_jq_input`・`qa_rejects_api_jq_inputs`・`qa_rejects_issue_view_jq_env`・`qa_rejects_issue_view_jq_env_nested`・`qa_rejects_pr_view_jq_env`・`qa_rejects_pr_view_jq_inputs`）
+- 失敗の筋: 呼び出し元の `GH_HOST`・`GH_ENTERPRISE_TOKEN` が gh に届き、トークンを使う要求先の解決に影響する
+  確かめ方: `bash scripts/tests/agent-gh.test.sh`（`qa_host_unset`）
+- 失敗の筋: 呼び出し元の `GH_FORCE_TTY` と攻撃者制御の `GH_PAGER`・`PAGER` が gh に届き、pager の子プロセスへ pelway-qa のトークンが継がれる
+  確かめ方: `bash scripts/tests/agent-gh.test.sh`（`qa_pager_disabled`。偽 gh の環境ログで `GH_FORCE_TTY` が空、`GH_PAGER`・`PAGER` が `cat` に固定される）
+- 失敗の筋: 分担経路の文書が投稿主体だけを決め、委託スレッドの識別情報・head SHA・run URL の記録を要求しないため、後から判定根拠を監査できない
+  確かめ方: `docs/agents/qa-checklist.md` の「分担経路（当面の正規手順）」と「コメントの形」を読む手作業の確認。PR 本文に引用する
+- 失敗の筋: `pelway-qa` の GitHub App 権限では PR のチェック状態を読めず、実装したコマンドがテストでは通るが実測で 403 になる
+  確かめ方: round 1 の実測（`scripts/agent-gh qa pr checks 650 --required` と `scripts/agent-gh qa api repos/hatai/Pelway/commits/<sha>/check-runs --paginate` が終了コード 0）
+
+## round 3
+
+### レビュー指摘への修正
+
+- `run_gh` で gh を起動するときに `GH_FORCE_TTY` を外し、`GH_PAGER=cat`・`PAGER=cat` を固定した。gh は `pagerCommand == "cat"` で pager を起動しないため、pager の子プロセスへ `GH_TOKEN` が継がない
+- 偽 gh が `GH_FORCE_TTY`・`GH_PAGER`・`PAGER` を環境ログに記録するようにし、攻撃者制御の値を付けた `qa pr diff` で固定後の値を確かめる `qa_pager_disabled` を追加した
+
+### 検証
+
+- `bash scripts/tests/agent-gh.test.sh`: exit=0 / `ok`
+- `PELWAY_AGENT_FNOX_CONFIG=$HOME/.config/pelway-agent-qa/fnox.toml scripts/agent-gh qa issue view 703 --json number --jq .number`: exit=0 / `703`（実際のトークンは表示していない）
+- `TMPDIR=/dev/shm/issue-703-verify.AKW8Y5 CARGO_INCREMENTAL=0 CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_TEST_DEBUG=0 CARGO_TARGET_DIR=target-ci mise run verify`: exit=0 / `[script-test] script-test: 75 tests ok` / `Finished in 324.11s`
+- `mise run pr-size`: exit=0 / `pr-size: +443 / -25（追加の上限 800、削除の上限 2000）`
+
+cargo の 3 変数は `.github/workflows/verify.yml` と同じ CI 固有設定。最初に `/tmp` 直下へ `mktemp -d` した TMPDIR では、sandbox 内の所有者検査に合わず `verify-run.test.sh` が失敗した（exit=1）。`/dev/shm` に `mktemp -d` した自分所有の TMPDIR で再実行し、終了コード 0 を確認した。
+
+## 実装者メモ（round 3）
+
+対象 head: c25b13306656343d71b17b6a16f9cb58cca17467
+
+1. 詰まった箇所: `scripts/agent-gh`: `GH_PAGER=cat` を固定するだけでなく、gh が `cat` を pager を起動しない特別な値として扱うことを一次情報（cli/cli `iostreams.StartPager`）で確かめる必要があった。最初の verify は `/tmp` 直下に作った TMPDIR が sandbox 内の所有者検査に合わず `verify-run.test.sh` で失敗し、所有者が自分になる `/dev/shm` の mktemp へ変えた
+2. 曖昧だった文: 「run_gh で pager を無効にし（例: GH_PAGER=cat・PAGER=cat を固定、GH_FORCE_TTY を外す）」（PR #880 の round 2 レビュー）
+3. 仮定と解釈: gh では `GH_PAGER` が `PAGER` より優先されるが、両方を `cat` に固定し、TTY 強制だけは外すと解釈した。`cat` は pager の代替プロセスを起動する指定ではなく、gh が pager を起動しない指定として扱うため、トークンを継ぐ pager 子プロセスはできない
+4. 足りなかった情報・検証手段: 実物の gh に攻撃者制御の pager を起動させずにトークン非継承を直接観測する安全な方法。偽 gh への環境ログで wrapper が固定したことを確かめ、gh 本体の `cat` 特別扱いは upstream のソースで確かめた
+5. 改善案: `docs/agents/agent-gh-threat-model.md` に、認証情報を子プロセスへ渡す wrapper では pager・TTY・host 解決・jq の環境参照を入力として扱う脅威を明記する
+
+使ったスキル: `.agents/skills/implement-issue`・`.agents/skills/write-pull-request`
