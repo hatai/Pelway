@@ -1,27 +1,18 @@
 #!/usr/bin/env python3
 """Extract Pelway PR review findings and QA verdicts as deterministic JSON.
 
-usage: scripts/review-extract --start YYYY-MM-DD --end YYYY-MM-DD [--repo OWNER/REPO] [--output PATH] [--jobs N]
+usage: scripts/review-extract --start YYYY-MM-DD --end YYYY-MM-DD [--repo OWNER/REPO] [--jobs N]
 
-Dates are UTC calendar dates. The start date is inclusive and the end date is
-inclusive. A PR is included when it has at least one pelway-review review or a
-valid pelway-qa verdict comment inside the range. For an included PR, all team
-reviews are emitted so that findings can be compared with later rounds.
+Dates are UTC calendar dates, both inclusive. A PR is included when it has team
+review activity or a valid QA verdict in the range; all of its team reviews are
+then emitted. Rounds use round-summary intervals when available, head order when
+summaries are missing, and `after-last-summary` for the current unfinished round.
+`round_count` is the highest known round; `in_period_round_count` counts rounds
+with reviews in the range. The same head is kept in one round.
 
-Rounds are assigned from pelway-dev's `### review round <R>` comments when
-they exist. A review belongs to the first round summary posted after it. Each
-review carries `round_assignment`: `summary-interval` when such a summary is
-present, `after-last-summary` when a review belongs to a round whose summary
-has not been posted yet, or `inferred-head` when a PR has no usable round
-summary and distinct reviewed head SHAs are used instead. `round_count` is the highest round known for the PR; `in_period_round_count` counts rounds with reviews inside the requested range.
-
-Later-round resolutions are deliberately conservative. The extractor recognizes
-only declaration lines of this form outside the finding sections:
-
-    - <location> 撤回: <reason>
-    - <location> 取り下げ: <reason>
-    - <location> 反論受入: <reason>
-    - <location> 反論受け入れ: <reason>
+Resolution detection is conservative: only `- <location> 撤回:` / `取り下げ:` /
+`反論受入:` / `反論受け入れ:` lines outside finding sections, by the same reviewer
+agent in a later round, for a unique earlier finding.
 """
 
 import argparse
@@ -44,8 +35,6 @@ SECTION_KINDS = {"## must-fix": "must-fix", "## 別 Issue": "separate-issue", "#
 RESOLUTION_RE = re.compile(r"^-\s+(?P<location>\S+)\s+(?P<marker>撤回|取り下げ|反論受入|反論受け入れ)\s*[:：]")
 ROUND_RE = re.compile(r"^### review round (?P<round>[0-9]+)\s*$")
 TOKEN_RE = re.compile(r"^(?P<key>[A-Za-z][A-Za-z0-9_-]*)=(?P<value>[^\s]+)$")
-
-
 def parse_args(argv):
     parser = argparse.ArgumentParser(
         prog="scripts/review-extract",
@@ -54,7 +43,6 @@ def parse_args(argv):
     parser.add_argument("--start", required=True, help="first UTC date to include, YYYY-MM-DD")
     parser.add_argument("--end", required=True, help="last UTC date to include, YYYY-MM-DD")
     parser.add_argument("--repo", default="hatai/Pelway", help="GitHub repository in OWNER/REPO form")
-    parser.add_argument("--output", help="write JSON to this path instead of stdout")
     parser.add_argument("--agent-gh", help="path to scripts/agent-gh (default: sibling of this script)")
     parser.add_argument("--jobs", type=int, default=8, help="number of PRs to fetch concurrently (1-16)")
     args = parser.parse_args(argv)
@@ -76,16 +64,10 @@ def parse_args(argv):
     args.start_date = start
     args.end_date = end
     return args
-
-
 def utc_day(day):
     return datetime.combine(day, time.min, tzinfo=timezone.utc)
-
-
 def parse_ts(value):
     return datetime.fromisoformat(value.replace("Z", "+00:00"))
-
-
 def parse_key_value_line(line, prefix):
     if not line.startswith(prefix):
         return None
@@ -95,13 +77,20 @@ def parse_key_value_line(line, prefix):
         if match:
             result[match.group("key")] = match.group("value")
     return result
-
+def decode_legacy_unicode(body):
+    def repl(match):
+        if match.group(1):
+            high = int(match.group(1), 16) - 0xD800
+            low = int(match.group(2), 16) - 0xDC00
+            return chr(0x10000 + (high << 10) + low)
+        return chr(int(match.group(3), 16))
+    return re.sub(r"\\u([dD][89abAB][0-9a-fA-F]{2})\\u([dD][c-fC-F][0-9a-fA-F]{2})|\\u([0-9a-fA-F]{4})", repl, body)
 
 def normalize_legacy_body(body):
-    if body.startswith("Verdict:") and "\\nReviewed:" in body[:160]:
-        return body.replace("\\r\\n", "\n").replace("\\n", "\n")
-    return body
-
+    if not (body.startswith("Verdict:") and "\\nReviewed:" in body[:160]):
+        return body
+    body = body.replace("\\r\\n", "\n").replace("\\n", "\n")
+    return decode_legacy_unicode(body)
 
 def reviewer_from_body(body):
     lines = [line for line in body.splitlines() if line.strip()]
@@ -114,15 +103,11 @@ def reviewer_from_body(body):
         "effort": fields.get("effort", "unknown"),
     }
     return reviewer, fields.get("run")
-
-
 def verdict_from_body(body):
     for line in body.splitlines():
         if line.startswith("Verdict:"):
             return line.split(":", 1)[1].strip() or "unknown"
     return "unknown"
-
-
 def parse_finding_line(line):
     if not line.startswith("- "):
         return None
@@ -137,8 +122,6 @@ def parse_finding_line(line):
     location = parts[0]
     text = parts[1] if len(parts) == 2 else ""
     return location, text, document_drift
-
-
 def extract_findings(body, review_url, review_id):
     findings = []
     current_kind = None
@@ -172,8 +155,6 @@ def extract_findings(body, review_url, review_id):
             },
         })
     return findings
-
-
 def parse_round_summaries(comments):
     summaries = []
     for comment in comments:
@@ -194,8 +175,6 @@ def parse_round_summaries(comments):
         })
     summaries.sort(key=lambda item: (item["created_at"], item["id"], item["round"]))
     return summaries
-
-
 def assign_inferred_heads(reviews, first_round, source):
     heads = {}
     for review in sorted(reviews, key=lambda item: (item["submitted_at"], item["id"])):
@@ -204,8 +183,6 @@ def assign_inferred_heads(reviews, first_round, source):
             heads[head] = first_round + len(heads)
         review["round"] = heads[head]
         review["round_assignment"] = source
-
-
 def assign_rounds(reviews, summaries):
     ordered = sorted(reviews, key=lambda item: (item["submitted_at"], item["id"]))
     if not summaries:
@@ -225,14 +202,32 @@ def assign_rounds(reviews, summaries):
             review["round_assignment"] = "summary-interval"
         else:
             after_last.append(review)
-    assign_inferred_heads(after_last, next_round, "after-last-summary")
-
+    head_rounds = {}
+    for review in ordered:
+        if review not in after_last and review.get("head_sha"):
+            head_rounds[review["head_sha"]] = review["round"]
+    for review in after_last:
+        head = review.get("head_sha")
+        if head and head in head_rounds:
+            review["round"] = head_rounds[head]
+        else:
+            review["round"] = next_round
+            if head:
+                head_rounds[head] = next_round
+            next_round += 1
+        review["round_assignment"] = "after-last-summary"
+    head_rounds = {}
+    for review in ordered:
+        head = review.get("head_sha")
+        if head:
+            head_rounds[head] = min(head_rounds.get(head, review["round"]), review["round"])
+    for review in ordered:
+        if review.get("head_sha"):
+            review["round"] = head_rounds[review["head_sha"]]
 def resolution_type(marker):
     if marker in {"撤回", "取り下げ"}:
         return "withdrawn"
     return "rebuttal_accepted"
-
-
 def resolution_declarations(body):
     declarations = []
     in_finding_section = False
@@ -246,21 +241,32 @@ def resolution_declarations(body):
         if match:
             declarations.append((match.group("location"), resolution_type(match.group("marker")), line))
     return declarations
-
-
 def apply_resolutions(rounds):
     declarations_by_id = {}
     for round_item in rounds:
         for review in round_item["reviews"]:
             declarations_by_id[review["id"]] = resolution_declarations(review.get("body") or "")
 
+    location_counts = {}
+    for round_item in rounds:
+        for review in round_item["reviews"]:
+            agent = review["reviewer"]["agent"]
+            for finding in review["findings"]:
+                key = (agent, finding["location"])
+                location_counts[key] = location_counts.get(key, 0) + 1
+
     for round_item in rounds:
         for review in round_item["reviews"]:
             for finding in review["findings"]:
+                agent = review["reviewer"]["agent"]
+                if location_counts[(agent, finding["location"])] != 1 or agent == "unknown":
+                    continue
                 for later_round in rounds:
                     if later_round["round"] <= round_item["round"]:
                         continue
                     for later_review in later_round["reviews"]:
+                        if later_review["reviewer"]["agent"] != agent:
+                            continue
                         for location, kind, line in declarations_by_id[later_review["id"]]:
                             if location != finding["location"]:
                                 continue
@@ -273,7 +279,6 @@ def apply_resolutions(rounds):
                             })
                 finding["resolution"]["evidence"].sort(key=lambda item: (item["round"], item["review_url"], item["line"]))
             review.pop("body", None)
-
 def parse_qa(comments, in_period):
     valid = []
     for comment in comments:
@@ -315,8 +320,6 @@ def parse_qa(comments, in_period):
         verdict.pop("id", None)
         verdicts.append(verdict)
     return latest, any(item["in_period"] for item in valid), verdicts
-
-
 def api_json(agent_gh, endpoint):
     last_error = ""
     for attempt in range(3):
@@ -338,7 +341,6 @@ def api_json(agent_gh, endpoint):
             sleep(0.5 * (attempt + 1))
     sys.stderr.write(f"review-extract: GitHub API failed for {endpoint}: {last_error}\n")
     raise SystemExit(1)
-
 def api_paginated(agent_gh, base, params):
     items = []
     page = 1
@@ -355,8 +357,6 @@ def api_paginated(agent_gh, base, params):
         if len(chunk) < 100:
             return items
         page += 1
-
-
 def extract(args):
     agent_gh = Path(args.agent_gh) if args.agent_gh else Path(__file__).resolve().parent / "agent-gh"
     start_dt = utc_day(args.start_date)
@@ -436,10 +436,14 @@ def extract(args):
     pulls = api_paginated(
         agent_gh,
         f"repos/{args.repo}/pulls",
-        {"state": "all", "sort": "updated", "direction": "desc"},
+        {"state": "all", "sort": "created", "direction": "desc"},
     )
     candidates = []
+    seen_pulls = set()
     for pr in sorted(pulls, key=lambda item: item.get("number", 0)):
+        if pr.get("number") in seen_pulls:
+            continue
+        seen_pulls.add(pr.get("number"))
         updated = pr.get("updated_at")
         if updated and parse_ts(updated) < start_dt:
             continue
@@ -462,17 +466,11 @@ def extract(args):
         },
         "prs": output_prs,
     }
-
 def main(argv=None):
     args = parse_args(argv)
     result = extract(args)
     text = json.dumps(result, ensure_ascii=False, indent=2, sort_keys=True) + "\n"
-    if args.output:
-        Path(args.output).write_text(text, encoding="utf-8")
-    else:
-        sys.stdout.write(text)
+    sys.stdout.write(text)
     return 0
-
-
 if __name__ == "__main__":
     raise SystemExit(main())
