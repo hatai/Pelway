@@ -90,3 +90,15 @@
 
 使ったスキル: implement-issue、write-pull-request、ja-text-communication
 
+
+## 実装者メモ（round 5）
+
+対象 head: a19f805f2f534d33d7e41dc3f0449cd1a04f7fe3
+
+1. 詰まった箇所: fallback の実 push repository は upstream だけでは決まらず、`--repo` と `remote.pushDefault` を見る必要があった。
+2. 曖昧だった文: 「upstream remote と一致すると確かめられるときだけ base 付きで呼ぶ」。
+3. 仮定と解釈: `--repo` が登録済み remote 名と一致しない URL などは解決できないものとして base を渡さない。`remote.pushDefault` が無ければ refspecless push の既定は upstream remote と解釈した。refs/replace は再現対象の内容を変えないよう、resign 内の git 呼び出し全体で無効化する。
+4. 足りなかった情報・検証手段: fake git は実際の push を行わないため、remote 不一致の negative test は GitHub API 0 回を確かめる形。replace fixture はローカル bare remote で最終内容を確かめた。
+5. 改善案: push repository 解決を git の実装に近い形で helper に切り出し、URL 正規化も試験する。
+
+使ったスキル: implement-issue、write-pull-request、ja-text-communication
