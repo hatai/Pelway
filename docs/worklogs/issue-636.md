@@ -41,3 +41,15 @@
 5. 改善案: マイルストーン作成から Issue への PATCH と読み返しまでを行う検査済みの helper を `write-issue` に同梱すると、JSON を起票者ごとに組み立てる誤りを減らせる
 
 使ったスキル: implement-issue、writing-for-agents、write-pull-request
+
+## 実装者メモ（round 2）
+
+対象 head: 664b6109f002734f4f27baa67ea50ee67b2945af
+
+1. 詰まった箇所: main 側で `implement-issue` が骨格と詳細文書へ分かれ、`write-issue` で pr-size 例外の承認場所が Issue から対象 PR へ変わっていた。衝突は、main の構造変更を消さずに、この PR の `write-issue` への誘導とマイルストーン手順を残す形で解消した
+2. 曖昧だった文: main 側は `scripts/agent-gh dev issue create` と書くが、この PR では REST API による起票も手順に含める。起票経路を API に限定しないため、`scripts/agent-gh dev` 経由という表現を残した
+3. 仮定と解釈: 開発リードの直接指示により、今回の衝突解消では自分でレビューと QA を委託しない。これは implement-issue の修正⇔レビューの既定からの一回限りの逸脱で、範囲はこの衝突解消と push に限る
+4. 足りなかった情報・検証手段: マイルストーン作成権限の実測は round 1 と同じく行っていない。解消後の検証は `mkdir -p /dev/shm/p636merge && TMPDIR=/dev/shm/p636merge mise run verify` で行い、exit=0（`script-test: 75 tests ok`）だった
+5. 改善案: `write-issue` の起票経路が CLI と REST API の両方を許すことが分かるよう、main 側の `issue create` という表現も後続で一般化すると、同じ衝突を減らせる
+
+使ったスキル: implement-issue、writing-for-agents、write-pull-request
