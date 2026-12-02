@@ -15,25 +15,30 @@
 - 失敗の筋: generated に手書きファイルが混ざり、消えるべきでないファイルまで消える。確かめ方: 生成コマンドの生成印・種類・拡張子の guard、手動ファイルでの失敗確認、比較器の手書き混入テスト。
 
 ## 実装者メモ（round 1）
-
 対象 head: 3b21fcaca0a328fd45d3d9b55483a7af9c6b2a87
-
 1. 詰まった箇所: `scripts/contract-typegen-check`: `target/` 配下の一時出力は `bun fmt` が ignore するため、`client/` 配下に変えた。レビューで CI の 3 ジョブが `verify-*` だけを回し `verify` 本体の depends を見ないと分かり、`verify-lint` へ移した。CI では新 advisory RUSTSEC-2026-0620 が curve25519-dalek 5.0.0 を拒否したため 5.1.0 へ更新した。
 2. 曖昧だった文: 「書き出し直して差分が無いことを確かめるタスクがあり、`mise run verify` から回る（`verify.yml` は変えない）」（Issue #751「受け入れ条件」）
 3. 仮定と解釈: 当初は受け入れ条件どおり `verify` の直接依存と解釈したが、CI で効かないため round 1 で `verify-lint` の依存に直した。`u64`/`i64` は JSON 数値として `number` に写し、2^53 を超える値はこの Issue では扱わない。ID は branding や実行時検証のない `string` 別名とした。
 4. 足りなかった情報・検証手段: ts-rs derive は `serde(transparent)`・`try_from` を警告するため、ID の TS impl は手動で置いた。ローカルの `mise run verify` は sandbox の `/tmp` が `nobody` 所有で `verify-pelway` だけが落ちる。`mise run mutants:diff` は 13/13 missed（生成 CLI の引数・guard・export 呼び出し。cargo test はこの CLI を実行せず、shell の end-to-end 検査だけがカバーするテストギャップ）。
 5. 改善案: Issue テンプレートの「受け入れ条件」に、CI の 3 ジョブ分割があるときは `verify` 本体と `verify-*` のどちらへ配線するかを書く。
-
 使ったスキル: grilling, implement-issue, write-pull-request, pr-watch, tdd（seam: cargo tree / mise deps / generated diff / `@pelway/contracts` import）
 
 ## 実装者メモ（round 1 の文書のずれ対応）
-
 対象 head: 72cea85a203d4a98532b71e500ad049e48954b13
-
 1. 詰まった箇所: `client/README.md` の表は、generated 契約型の説明を表の行に足すと `bun fmt` が表全体を整形し、pr-size を超えた。説明は表の外の 1 行に置いた。
 2. 曖昧だった文: 「`packages/contracts/` の中身を「IPC のチャンネルの一覧（`src/ipc.ts`）」と書いているが、この PR で `src/generated/`（`pelway-contract` から ts-rs で書き出した契約型）が加わる」（PR #884 の GLM レビュー）
 3. 仮定と解釈: GLM の approve に残った `[文書のずれ]` 2 件だけを直し、`.github/workflows/verify.yml` のコメントとほかの nit は対象外とした。
 4. 足りなかった情報・検証手段: `/tmp` が `nobody` 所有なので、verify には自分が持ち主の `/dev/shm` 下の一時ディレクトリを TMPDIR に使う。
 5. 改善案: `docs/agents/skill-helpers.md` の「implement-issue」に、pr-size 上限に近い PR では作業ログの追記で上限を超えることを書く。
-
 使ったスキル: implement-issue, write-pull-request, pr-watch
+
+## 失敗の筋の見直し（round 2）
+- 失敗の筋: ID を同じ `ids.ts` にまとめると、依存側の generated import か公開 export が壊れる。確かめ方: `scripts/tests/contract-typegen.test.sh` の `ids.ts`・index export 検査と `bun check`。
+## 実装者メモ（round 2）
+対象 head: 2ed5e75be5afc04c000a97e21406c20286d229d1
+1. 詰まった箇所: 手順 6: 失敗の筋を復元すると pr-size が +814 / -5 になった。説明やテストを削らず、独立した文字列 ID の生成先を ts-rs の merge 機能で `ids.ts` にまとめて収めた。
+2. 曖昧だった文: 「行数を合わせるためにテスト・受け入れ条件の確認・説明を削らない」（`.agents/skills/implement-issue/SKILL.md`「止まる条件」）
+3. 仮定と解釈: 受け入れ条件は generated 下に型があることで、1 型 1 ファイルは要求ではない。ID は依存を持たない文字列別名なので `ids.ts` にまとめても公開型は変わらない。guard の自動テスト・一時ディレクトリ・`import type` の説明は、このレビューの must-fix ではなく別の挙動に触えるためこの round では直さない。
+4. 足りなかった情報・検証手段: ts-rs が同じ出力ファイルへの export を merge することは、crate の `export_and_merge` と生成結果で確かめた。verify には `/dev/shm` 下の自分が持ち主の TMPDIR を使う。
+5. 改善案: `.agents/skills/implement-issue/SKILL.md` の手順 6 に、生成物が行数を圧迫するときは生成ファイルの配置も重複除去の対象になることを書く。
+使ったスキル: implement-issue, pr-watch
