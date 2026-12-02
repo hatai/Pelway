@@ -72,3 +72,15 @@
 5. 改善案: `docs/agents/grokbot-runbook.md` の「ボード Status 更新キュー」に、「subprocess の例外をまとめて `None` にしている以上、起動失敗とタイムアウトは区別されない」を足す。
 
 使ったスキル: implement-issue、write-pull-request、pr-watch
+
+## 実装者メモ（round 4）
+
+対象 head: be9ea1f124304d98474dedee30a3bcedefabafbf
+
+1. 詰まった箇所: 手順 6: 最初の verify は通ったが、mise が `mise.lock` に baseline platform の取得情報を自動追記したため、テスト注釈だけのコミットの木と verify の印の木がずれて push が止まった。`MISE_LOCKED=1` を環境変数で渡すやり方では、その値が子プロセスの試験へ漏れて script-test が 4 件落ちた。`mise --locked run verify` では `MISE_LOCKED` が子へ漏れず、`mise.lock` も変わらないことを確かめてやり直した。
+2. 曖昧だった文: 「モック gh の注釈が『MOCK_EDIT_FAIL があるとき item-edit は失敗する』のまままで、モックは `MOCK_VIEW_FAIL`・`MOCK_FIELD_FAIL`・`MOCK_ITEM_LIST_FAIL` も受ける」（PR #933 の GLM レビュー、行頭が `[文書のずれ]` の nit）
+3. 仮定と解釈: 注釈は失敗旗の一覧として書くべきで、挙動や試験の追加までは求められていないと解釈した。選ばなかった解釈: `gh` を起動できない場合の試験追加や `gh invocation failed` の例外名の区別（同じレビューでは nit で、must-fix ではないため）。
+4. 足りなかった情報・検証手段: mise が baseline platform の lock 情報をいつ自動追記するかは不明なまま。今回は `mise --locked run pr-size` で `mise.lock` が変わらないことと、`mise --locked x -- sh -c ...` で `MISE_LOCKED` が子へ漏れないことを確かめてから verify をやり直した。
+5. 改善案: `docs/dev-environment.md` に、「mise が baseline platform の取得情報を自動追記して verify の印とコミットの木がずれたときは、環境変数ではなく `mise --locked run verify` でロックの自動追記を止める」を足す。
+
+使ったスキル: implement-issue、write-pull-request、pr-watch
