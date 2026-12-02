@@ -48,7 +48,7 @@ chmod +x "$ROOT/bin/sleep"
 cat > "$ROOT/bin/gh" <<'EOF'
 #!/usr/bin/env bash
 # モック gh: 呼び出しを gh-calls.log に 1 行ずつ記録し、project 系の固定応答を返す。
-# MOCK_EDIT_FAIL があるとき item-edit は失敗する。
+# MOCK_VIEW_FAIL・MOCK_FIELD_FAIL・MOCK_ITEM_LIST_FAIL・MOCK_EDIT_FAIL があるとき、それぞれの project 操作は失敗する。
 echo "$*" >> "$MOCK/gh-calls.log"
 case "$1 $2" in
   "project view")
