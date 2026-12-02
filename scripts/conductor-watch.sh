@@ -801,16 +801,18 @@ if issues is not None and prs_ok and len(issues) < issue_limit and len(prs) < pr
         k = m.group(1)
         if k not in impl_thread or (t.get("updatedAt") or "") > (impl_thread[k].get("updatedAt") or ""):
             impl_thread[k] = t
-    # 受信箱は sandbox の中からも書ける場所にあるので、symlink をたどらず・FIFO で止まらずに開き、
-    # 通常ファイル・自分の所有のときだけ読む。読むのは末尾の INBOX_TAIL バイト以内で、read 1 回で
-    # 読む（ファイルが伸びても量は増えない）。途中から読み始めたときは、最初の LF までの断片を捨てる。
+    # 受信箱は sandbox の中からも書ける場所にあるので、巡回が確かめた親ディレクトリ（pelway/）の
+    # ファイル記述子を基点に、symlink をたどらず・FIFO で止まらずに開き、通常ファイル・自分の所有の
+    # ときだけ読む。読むのは末尾の INBOX_TAIL バイト以内で、read 1 回で読む（ファイルが伸びても量は増えない）。
+    # 途中から読み始めたときは、最初の LF までの断片を捨てる。
     # 行は LF だけで分け、最後の LF の後ろ（書き込み中の行）は読まない。1 行ずつ UTF-8 と JSON として
     # 読み、読めない行・型の違う行は飛ばして後ろの行を読む。
     INBOX_TAIL = 4 * 1024 * 1024
     inbox_lines = []
     try:
-        ifd = os.open(os.path.join(os.path.dirname(ps_path), "conductor-inbox.jsonl"),
-                      os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        if ps_dfd is None: raise OSError("patrol-state dir not usable")
+        ifd = os.open("conductor-inbox.jsonl",
+                      os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=ps_dfd)
         with os.fdopen(ifd, "rb") as f:
             inbox_st = os.fstat(f.fileno())
             if stat.S_ISREG(inbox_st.st_mode) and inbox_st.st_uid == os.geteuid():
@@ -1015,7 +1017,10 @@ def record(name, ok, **detail):
         json.dump(body, f, ensure_ascii=False)
     os.replace(tmp, out, src_dir_fd=dfd, dst_dir_fd=dfd)
     os.unlink(name, dir_fd=dfd)
-    print(f"QUEUE {name} {'done' if ok else 'error: ' + str(detail.get('reason'))}", flush=True)
+    line = f"QUEUE {name} {'done' if ok else 'error: ' + str(detail.get('reason'))}"
+    if not ok and detail.get("detail"):
+        line += " detail=" + str(detail["detail"])
+    print(line, flush=True)
 
 def fail(name, reason, **kw):
     record(name, False, reason=reason, **kw)
@@ -1075,28 +1080,64 @@ def gh(*args):
     except Exception:
         return None
 
+def mask_secret_line(line):
+    masked = str(line)
+    # 明示的なトークン環境変数の値は、形が分からなくても伏せる。
+    for name in ("GH_TOKEN", "GITHUB_TOKEN", "GH_ENTERPRISE_TOKEN", "GITHUB_ENTERPRISE_TOKEN"):
+        value = os.environ.get(name)
+        if value:
+            masked = masked.replace(value, "<秘密>")
+    masked = re.sub(r"gh[A-Za-z]_[A-Za-z0-9_]{8,}", "gh?_<秘密>", masked)
+    masked = re.sub(r"github_pat_[A-Za-z0-9_]{8,}", "github_pat_<秘密>", masked)
+    return masked
+
+def first_stderr_line(stderr):
+    for line in str(stderr or "").splitlines():
+        line = line.strip()
+        if not line:
+            continue
+        line = "".join(ch if ch >= " " and ch != "\x7f" else "?" for ch in line)
+        return mask_secret_line(line)[:240]
+    return ""
+
+def gh_failure_detail(r):
+    if r is None:
+        return {"detail": "gh invocation failed", "rc": -1}
+    detail = {"rc": r.returncode}
+    first = first_stderr_line(r.stderr)
+    if first:
+        detail["detail"] = first
+    return detail
+
 def gh_json(*args):
     r = gh(*args)
     if r is None or r.returncode != 0:
-        return None
+        return None, r
     try:
-        return json.loads(r.stdout)
+        return json.loads(r.stdout), r
     except Exception:
-        return None
+        return None, r
 
-view = gh_json("view", NUM, "--owner", OWNER, "--format", "json")
-fields = gh_json("field-list", NUM, "--owner", OWNER, "--format", "json")
+view, view_r = gh_json("view", NUM, "--owner", OWNER, "--format", "json")
+fields, fields_r = gh_json("field-list", NUM, "--owner", OWNER, "--format", "json")
 sf = next((f for f in (fields or {}).get("fields", []) if f.get("name") == "Status"), None)
 pid = (view or {}).get("id")
-if not pid or not sf:
+if not pid:
+    read_detail = gh_failure_detail(view_r)
     for name, _ in pending:
-        fail(name, "gh-read")
+        fail(name, "gh-read-view", **read_detail)
+    sys.exit(0)
+if not sf:
+    read_detail = gh_failure_detail(fields_r)
+    for name, _ in pending:
+        fail(name, "gh-read-field-list", **read_detail)
     sys.exit(0)
 opts = {o.get("name"): o.get("id") for o in sf.get("options", [])}
 
 item_of = {}
+item_list_r = None
 if any("issue" in r for _, r in pending):
-    items = gh_json("item-list", NUM, "--owner", OWNER, "--format", "json", "--limit", "1000")
+    items, item_list_r = gh_json("item-list", NUM, "--owner", OWNER, "--format", "json", "--limit", "1000")
     if isinstance(items, dict):
         for it in items.get("items", []):
             c = it.get("content") or {}
@@ -1112,7 +1153,7 @@ for name, req in pending:
         fail(name, "no-option", status=st); continue
     if "issue" in req:
         if item_of is None:
-            fail(name, "item-list"); continue
+            fail(name, "item-list", **gh_failure_detail(item_list_r)); continue
         iid = item_of.get(req["issue"])
         if not iid:
             fail(name, "item-not-found", issue=req["issue"]); continue
@@ -1123,7 +1164,7 @@ for name, req in pending:
     if r is not None and r.returncode == 0:
         record(name, True, status=st, item=iid)
     else:
-        fail(name, "item-edit", rc=(r.returncode if r else -1))
+        fail(name, "item-edit", **gh_failure_detail(r))
 PY
   sleep 30
 done

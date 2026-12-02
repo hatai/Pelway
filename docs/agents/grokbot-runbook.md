@@ -131,8 +131,8 @@ PR に `automerge` ラベルを付けてよいのは、skill `command-team` の�
 
 - 要求: `<任意の名前>.json` を置く。書き込み途中のファイルを拾わせないよう、`.json` 以外の名前（例: `<名前>.json.tmp`）に書いてから `mv` で置く。中身は `{"issue": <Issue 番号>, "status": "<Status 名>"}` または `{"item_id": "<project item id>", "status": "<Status 名>"}`。`issue` と `item_id` はどちらか 1 つだけ。Status 名はこの節の先頭の選択肢（Backlog・Todo・Working・In review・Changes requested・Ready to merge・Needs human・Done）のいずれか。それ以外のキー・値を持つ要求は失敗になる
 - 例外的に、agent-gh-resign の付け替え後検証の食い違いだけは `{"kind":"resign-alert","repo":"<owner/repo>","branch":"<branch>","reason":"head-mismatch|tree-mismatch","expected":"<hex|unreadable>","actual":"<hex|unreadable>"}` の形を受け付ける。これは Status を変えず、値を検証してから `RESIGN alert <owner/repo> <branch> reason=<reason> expected=<expected> actual=<actual>` の行を巡回出力に残す。巡回はこの行を検知のきっかけとしてだけ使い、ブランチの実態は GitHub で確かめる
-- 結果の確認: 処理された要求ファイルは消え、同名の `<名前>.done`（成功）または `<名前>.error`（失敗。中身は理由を持つ結果 JSON）が残る。巡回出力にも `QUEUE <名前> done|error` の行が出る
-- 失敗の種類と gh 呼び出しの関係は 2 段で決まる。第 1 段（JSON の形式・許可キー・Status 名・対象指定の検証）で落ちる要求は gh を一切呼ばない。第 2 段（Issue 番号→item id、Status 名→選択肢 id の解決）では `gh project` の `view`・`field-list`・`item-list` の読み取りを使い、解決できない要求は `item-edit` を呼ばず `.error` にする。書き込みは `item-edit` だけで、完全に解決できた要求にだけ実行する
+- 結果の確認: 処理された要求ファイルは消え、同名の `<名前>.done`（成功）または `<名前>.error`（失敗。中身は理由を持つ結果 JSON）が残る。巡回出力にも `QUEUE <名前> done|error` の行が出る。gh が失敗したときは、stderr の空でない 1 行目を秘密を伏せて結果 JSON の `detail` と巡回出力の `detail=` に残し、結果 JSON には `rc` も残す。gh を起動できないとき、または gh の応答がタイムアウトしたときは `detail` は `gh invocation failed`、`rc` は `-1` になる
+- 失敗の種類と gh 呼び出しの関係は 2 段で決まる。第 1 段（JSON の形式・許可キー・Status 名・対象指定の検証）で落ちる要求は gh を一切呼ばない。第 2 段（Issue 番号→item id、Status 名→選択肢 id の解決）では `gh project` の `view`・`field-list`・`item-list` の読み取りを使い、解決できない要求は `item-edit` を呼ばず `.error` にする。読み取り失敗の理由は `gh-read-view`・`gh-read-field-list`・`item-list` に分かれる。書き込みは `item-edit` だけで、完全に解決できた要求にだけ実行する
 - 失敗は再試行しない。やり直すときは新しい `.json` を置く
 - 要求の文字列がシェルのコマンドに組み込まれることはない
 
@@ -485,7 +485,11 @@ Issue に `needs-human` を付けた時点で、巡回スクリプトが補助�
 
 Devin CLI は、T3 が引数の検証で返す `-32602` を接続の失敗として扱い、つなぎ直して同じ失敗を繰り返したあと、モデルには `Failed to connect to MCP server 't3-code'. Please try again.` だけを返す。このメッセージが出ても接続は切れていないことがあり、本当のエラーは Devin CLI のログに残っている（Issue #687 で引数の誤りと分かった例）。
 
-`Failed to connect to MCP server 't3-code'` が出たら、まず `~/.local/share/devin/cli/logs/` の最新のログで `Invalid parameters for tool` を探し、本当のエラー（引数の誤りかどうか）を確かめてから、接続の障害として扱うかを決める。引数の誤りなら「4. 仕事の始め方」の「MCP の `t3_thread_launch` と `t3_thread_send` の引数」の例に合わせて直す（`delegate_task` の形の流用が多い）。接続の障害と分かったときだけ、エスカレーションの手順に進む。
+`Failed to connect to MCP server 't3-code'` が出たら、まず `~/.local/share/devin/cli/logs/` の最新のログで `Invalid parameters for tool` を探し、本当のエラー（引数の誤りかどうか）を確かめてから、接続の障害として扱うかを決める。引数の誤りなら「4. 仕事の始め方」の「MCP の `t3_thread_launch` と `t3_thread_send` の引数」の例に合わせて直す（`delegate_task` の形の流用が多い）。
+
+agent sandbox の shell mode で調べているときは、sandbox の見え方とホストの状態を分ける。`scripts/agent-sandbox/sandbox-shell` は `~/.t3/userdata` を tmpfs で隠し、`T3_ACP_MCP_*`（`T3_ACP_MCP_AUTHORIZATION`・`T3_ACP_MCP_ENDPOINT`・`T3_ACP_MCP_NODE`・`T3_ACP_MCP_ENTRYPOINT`）を環境変数から外す。そのため sandbox 内で `~/.t3/userdata` が空に見えることはホスト側の状態消失の証拠にしない。同じく、sandbox 内の `t3 doctor`・`t3 thread list` の失敗だけで、ホストの T3 状態や接続障害を断定しない。`~/.local/share/devin` も shell mode では隠れるため、sandbox 内で Devin CLI のログが見えないこと自体は異常ではない。ログはホスト側で読む。
+
+接続の障害を疑うときは、まず今のスレッドの native MCP 経路（`t3_thread_list` など 1 本）の成否を確かめ、ホスト側の証拠と切り分ける。ホスト側では Devin CLI のログのほか、該当する `devin acp` / `t3 acp-mcp-bridge` の終了・stderr と T3 サーバーのログを見る。これらを sandbox の外で確かめられない間は、状態消失を前提に再起動や DB 復旧を選ばない。エスカレーションには、native MCP 経路の成否、sandbox 内で見えた症状、ホスト側で未確認の証拠を分けて書く。接続の障害と分かったときだけ、エスカレーションの手順に進む。
 
 ### 実装担当が止まった（`stopped:`）
 
@@ -566,7 +570,7 @@ Claude が使えない間のレビュー運用の例外。Codex の承認だけ�
 
 状態の正本は GitHub Issues と Projects ボードである。`patrol-state.json` は正本を増やさないための補助記録で、GitHub に対応する置き場が無い情報（誰待ちか・待ち始めた時刻・次の担当）だけを持つ。置き場はリポジトリの共有 git dir（`git rev-parse --path-format=absolute --git-common-dir` が指す `.git`）内の `pelway/patrol-state.json`。指揮役が持つ項目（`items`。作業状態の印・`implement_thread` の組・`rollback` の割り当て ID など）は、同じ `pelway/` の中の `patrol-items.json` に置く: 巡回スクリプトの `patrol-state.json` の書き戻しは、共通の書き込み手順を通る `subjects`・`updated_at` への merge patch に限る（後述の「書き込み手順」）が、`items` は再開判定（枠を空けるかどうか）の根拠なので、巡回スクリプトが一度も書き換えない `patrol-items.json` にだけ置き、巡回の書き戻しで巻き戻らないようにする（`patrol-state.json` に残る `items` は旧置き場の残りで、読み書きは `patrol-items.json` に対して行う。巡回は `patrol-items.json` を読み、無い回・置き場があるのに読めない回は空として扱う（枠を空けるものを除外せず: 古い組で起動の照合が残る割り当てを枠を空けるものにしないため）。`patrol-state.json` に残る `items`（旧置き場）は読まない―巡回の書き戻しや起動時の引き継ぎで移行後にも復活しうるため、残っていても移行前の判別にならず、旧形の記録は再開処理中・再開待ちの印が起動前か照合中かを分けられない） — 主 checkout と全 worktree で共有される git の管理対象外の場所で、sandbox 内の指揮役からも読み書きできる（Issue #477。旧置き場 `~/.local/state/pelway/patrol-state.json` の中身は、新置き場に何も無い（symlink・FIFO も無い）起動のたびに conductor-watch.sh が写す（書き込み手順の例外。後述の「書き込み手順」参照）。`patrol-items.json` は引き継ぎの対象外）。
 
-sandbox の中から置き換えられる場所なので、conductor-watch.sh は記録の親ディレクトリ（`pelway/`）を、信頼できる基点（その 1 つ上の共有 git dir）から symlink をたどらずに開いて自分の所有のディレクトリであることを確かめ、記録の読み取りはそのディレクトリを基準に行う。書き戻しは共通の書き込み手順（下の「書き込み手順」）が同じ検査で親ディレクトリを開き直し、そのディレクトリを基準に行う（巡回が確かめた時点と手順が書く時点は別のため、パスの受け渡しだけでは足りない）。確かめられない回は記録を読まず（無いものとして扱う）、手順を呼ばない。記録は symlink をたどらず、FIFO で待たずに開き、通常ファイルで 4 MiB 以下のときだけ読む（旧置き場からの引き継ぎも同じで、旧置き場が通常ファイルでなければ開かずに引き継ぎを飛ばす）。書き戻しは同じディレクトリの一時ファイルからの置き換えで行い、置き場が symlink・FIFO ならその指す先ではなくそれ自体を置き換える。書き戻す中身が 4 MiB を超える回（次の巡回で読めない大きさにしない）と、入れ子が深すぎるなどで書き戻す中身を整形できない回は置き換えず、読めていた記録をそのまま残す。引き継ぎと書き戻しは記録を許可ビット 0600 で作る（所有者だけが読み書きでき、umask が緩くても広がらない）（Issue #699）。
+sandbox の中から置き換えられる場所なので、conductor-watch.sh は記録の親ディレクトリ（`pelway/`）を、信頼できる基点（その 1 つ上の共有 git dir）から symlink をたどらずに開いて自分の所有のディレクトリであることを確かめ、記録の読み取りはそのディレクトリを基準に行う。書き戻しは共通の書き込み手順（下の「書き込み手順」）が同じ検査で親ディレクトリを開き直し、そのディレクトリを基準に行う（巡回が確かめた時点と手順が書く時点は別のため、パスの受け渡しだけでは足りない）。確かめられない回は記録を読まず（無いものとして扱う）、手順を呼ばない。受信箱 `conductor-inbox.jsonl` も、巡回が確かめた同じ親ディレクトリのファイル記述子を基点に開く。記録は symlink をたどらず、FIFO で待たずに開き、通常ファイルで 4 MiB 以下のときだけ読む（旧置き場からの引き継ぎも同じで、旧置き場が通常ファイルでなければ開かずに引き継ぎを飛ばす）。書き戻しは同じディレクトリの一時ファイルからの置き換えで行い、置き場が symlink・FIFO ならその指す先ではなくそれ自体を置き換える。書き戻す中身が 4 MiB を超える回（次の巡回で読めない大きさにしない）と、入れ子が深すぎるなどで書き戻す中身を整形できない回は置き換えず、読めていた記録をそのまま残す。引き継ぎと書き戻しは記録を許可ビット 0600 で作る（所有者だけが読み書きでき、umask が緩くても広がらない）（Issue #699）。
 
 トップレベルの項目（書くのは指揮役。巡回スクリプトは `subjects` と `updated_at` だけを書き戻すので、これらは消えない。ただし記録が読めない（JSON として読めない・辞書でない・通常ファイルでない・4 MiB を超える）ときは、Issue と PR の一覧の取得が成功し、どちらの一覧も取得上限に達していない回に、巡回スクリプトが中身を引き継がずに新しい記録で置き換えるため、これらも消える。JSON として読めない・辞書でない記録の元の中身は、書き込み手順が `patrol-state.json.unreadable-<時刻>` に退避する）:
 

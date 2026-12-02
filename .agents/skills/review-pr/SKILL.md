@@ -23,6 +23,7 @@ AI 開発チームのレビュー担当が、PR 1 本をレビューして GitHu
 - GitHub への投稿は必ず `scripts/agent-gh review ...` で行う。投稿者が `pelway-review[bot]` になる。`docs/dev-environment.md` の「レビュー担当の Codex」「レビュー担当の Claude」の確認で無いとするツール（T3 の `pull_request_*`・`ci_*`・Issue のツール、Codex の GitHub 連携とウェブ検索、Claude の `mcp__` で始まるツールなど）は、レビュー担当の環境の設定で外してある。それでもそのツールが自分のツールの一覧（直接呼べるものと遅延読み込みのもの。Codex では `exec` 経由で呼べるものも含む）にあれば、設定の不備として扱う。名前・提供元を問わず、`docs/dev-environment.md` に挙がっていないツール（新しい連携ツールや、複数の操作をまとめたツールを含む）でも、許可されたレビュー投稿経路以外に GitHub を変更できる（PR・Issue・レビュー・コメント・ラベル・ブランチ・ファイルなどを作る・変える・消す）ツールが一覧にあれば、同じく設定の不備として扱う。許可されたレビュー投稿経路は、コマンドを実行するツール（`Bash`・`exec` など）で動かす `scripts/agent-gh review ...` だけで、コマンドを実行するツール自体はこの照合に数えない（そこで動かしてよいコマンドは上の決まりで絞る）。GitHub を変更できるかはツールの名前・説明・引数の定義で判断し、判断できないツールは変更できるものとして扱う。確かめるときは、開始時に自分に渡されたツール名の一覧を最後の返答より前のメッセージに記録し、一覧が読めないときも同じく設定の不備として扱う。一覧にあったそのツールは使わず、PR や Issue を読む前に、投稿せずに `verdict: failed` で終え、`error:` に `設定の不備: <そのツール名>` と書く（一覧が読めないときは `設定の不備: ツール名の一覧が読めない` と書く。その環境は設定を直して確かめ直すまでレビューに使わないため）。Claude では、システムの通知に `plugin:` で始まる MCP サーバーが出ていれば、ツールの一覧に無くても同じく止まる（接続が後から戻りうるため）。ハーネスの指示の文に名前が出ているだけで、ツールの一覧にもシステムの通知にも無いときは数えない。レビューの途中でそのツールが一覧や通知に現れたときも、その時点で投稿せずに同じく `verdict: failed`（`error: 設定の不備: <ツール名>`）で終える。投稿の後に現れたときも、`verdict: failed`（`error: 設定の不備: <ツール名>`）で報告する。
   - `scripts/agent-gh review` の読み取りが認証や通信の失敗で GitHub に届かないときは、1 回だけ送り直す。投稿のコマンドが失敗したときは、上の投稿の決まりのとおり送り直さない（受け付け済みのことがあり、送り直すとレビューが二重に付きうるため）。読み取りが送り直しても届かなければ、別のツールで代えず、`verdict: failed` で報告する。読み取りの結果（無いパスへの 404 など）は、失敗ではなくレビューの材料として扱う。
 - 判定は 2 種類だけ。must-fix が 1 つでもあれば Request changes、なければ Approve。
+- AI 開発チームに渡す Issue を起票するときは、skill `write-issue` に従う。起票時のマイルストーン紐づけを含め、正本は `write-issue` とする。
 
 ## 手順
 
@@ -36,6 +37,14 @@ scripts/agent-gh review pr diff <N>
 scripts/agent-gh review issue view <Issue 番号> --json body
 ```
 
+main の版の手順書（AGENTS.md・skill）を GitHub API で読むときは、次のコマンドで中身のまま読む。
+
+```bash
+scripts/agent-gh review api -H "Accept: application/vnd.github.raw" "repos/hatai/Pelway/contents/<パス>?ref=main"
+```
+
+raw 形式で受け取るため、main の版の手順書を `--jq .content`（base64）で読まない。復号のために git・`scripts/agent-gh review` 以外のコマンドを実行しない。
+
 バグ・インシデントの調査の報告の PR（ブランチが `agent/investigate-` で始まる）には、基準になる Issue が無い。この場合は Issue 本文の取得と下の `<!-- split-plan -->` の確認を省き、報告ファイルを基準にする: 報告が skill `investigate-bug` の手順 5 の形式（報告の読み取り（期待、実際、対象、場所、版、時刻、頻度、回帰か、最後に動いた版、重さ）、症状、修正済みか、再現、根本原因、修正案、未解決の問い、使ったスキル）で `docs/worklogs/bugs/<slug>/report.md` に保存されており、脆弱性の疑いで止めた調査の詳細が混ざっていないことを確かめる。
 
 それ以外の PR は、Issue 番号を `closingIssuesReferences` から取る（無ければ PR 本文の `Part of #<N>` などから取る）。Issue の「受け入れ条件」と「対象外」がレビューの基準になる。
@@ -47,7 +56,7 @@ Issue のコメントに、行頭が `<!-- split-plan -->` で始まり、作成
 差分の周りのコードは、1 の `headRefOid` の版を GitHub API で読む。
 
 ```bash
-scripts/agent-gh review api "repos/hatai/Pelway/contents/<パス>?ref=<headRefOid>" --jq .content | base64 -d
+scripts/agent-gh review api -H "Accept: application/vnd.github.raw" "repos/hatai/Pelway/contents/<パス>?ref=<headRefOid>"
 scripts/agent-gh review pr view <N> --json files --jq '.files[].path'
 ```
 
@@ -249,7 +258,7 @@ verdict: approve | request-changes | failed
 must-fix: <件数>
 ```
 
-`failed` のときは 4 行目に `error:` の行を必ず 1 行足す。失敗したコマンドがあるときは `error: <コマンド> → <エラーの要点 1 行>` の形で、そのコマンドとエラーを必ず書く（コマンドを送ったのに終了コードも出力も読めないときも、送ったコマンドと届いた出力をそのまま書く）。コマンドが失敗していないのに手順を完了できないときは `error: 手順 <番号> <節の名前>: <満たせなかった完了の基準>（失敗したコマンドなし）` の形で、どの手順のどの完了の基準を満たせなかったかを書く。この 2 形式を書くのは、既に決まっている定型の `error:` 行（`error: 設定の不備: <ツール名>`、`error: wrong runtime`、`error: checks timeout`）を書く場面以外の failed に限る。これらの定型に当たるときは既存の定型を優先し、この 2 形式を当てはめない（受け取り側（skill `implement-issue`・skill `command-team`）が `error:` 行の先頭の文字列で分岐するため）。どちらの形でも、`error:` の行を空欄や一般論（例: 「セキュリティレビューを完了できず」だけ）にはしない。
+`failed` のときは 4 行目に `error:` の行を必ず 1 行足す。失敗したコマンドがあるときは `error: <コマンド> → <エラーの要点 1 行>` の形で、そのコマンドとエラーを必ず書く（コマンドを送ったのに終了コードも出力も読めないときも、送ったコマンドと届いた出力をそのまま書く）。コマンドが失敗していないのに手順を完了できないときは `error: 手順 <番号> <節の名前>: <満たせなかった完了の基準>（失敗したコマンドなし）` の形で、どの手順のどの完了の基準を満たせなかったかを書く。この 2 形式を書くのは、既に決まっている定型の `error:` 行（`error: 設定の不備: <ツール名>`、`error: wrong runtime`、`error: checks timeout`）を書く場面以外の failed に限る。これらの定型に当たるときは既存の定型を優先し、この 2 形式を当てはめない（受け取り側（skill `implement-issue`・skill `command-team`）が `error:` 行の先頭の文字列で分岐するため）。どちらの形でも、`error:` の行を空欄や一般論（例: 「セキュリティレビューを完了できず」だけ）にはしない。手順書を読めずに `verdict: failed` で終えるときは、`error:` に読めなかったパスと失敗したコマンドを書く。ここでの失敗したコマンドは、本文を得られなかった読み取りコマンドを指す。読み取りコマンドがエラーで終わったときは `<コマンド>` にそのコマンドを写し、コマンドは終了したが本文を得られなかったときも同じコマンドを `error:` の行に書き、満たせなかった完了の基準にパスを書く。
 
 失敗したコマンドがあるときの例:
 
