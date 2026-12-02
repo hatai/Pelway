@@ -28,7 +28,16 @@
 - 失敗の筋: 付け替え後の食い違いが標準エラーだけに残り、巡回側が検知できない。
   確かめ方: `bash scripts/tests/agent-gh-resign.test.sh` の `resign_postverify_alert` と `bash scripts/tests/conductor-watch-resign-alert.test.sh` で、キュー通知、conductor-watch の出力、不正値の拒否を確かめる。
 
-実装前の筋のうち外したものはない。round 2 で upstream fallback の base 欠落と、bot 名に外部の email を組み合わせたコミットの筋を足した。
+- 失敗の筋: `resign-alert` の `reason` が文字列でない要求で巡回が TypeError で落ち、後ろに並ぶ正当なキュー要求まで止まる。
+  確かめ方: `bash scripts/tests/conductor-watch-resign-alert.test.sh` の `bad_reason` で、`.error` と `QUEUE ... error` 行が出て、後ろの正当な要求が同じ巡回で処理されることを確かめる。
+- 失敗の筋: 作り直した先頭 tree が元と違うのに元ブランチを動かし、再現できない差分を署名付きに見せる。
+  確かめ方: `bash scripts/tests/agent-gh-resign.test.sh` の `resign_tree_mismatch` で、終了コード 4・元ブランチへの PATCH 0 回・DELETE 1 回・リモート先頭不変を確かめる。
+- 失敗の筋: 署名済みと署名なしが混ざる範囲を作り直し、既存の署名済みコミットの親関係を壊す。
+  確かめ方: `bash scripts/tests/agent-gh-resign.test.sh` の `resign_mixed_signatures` で、警告が出て gh api 0 回・リモート先頭不変であることを確かめる。
+- 失敗の筋: 先頭コミットが push 前のリモート先頭に直結しない範囲を作り直し、amend や rebase で外れた履歴を別の形に付け替える。
+  確かめ方: `bash scripts/tests/agent-gh-resign.test.sh` の `resign_nonff_base` で、警告が出て gh api 0 回・リモート先頭不変であることを確かめる。
+
+実装前の筋のうち外したものはない。round 2 で upstream fallback の base 欠落と、bot 名に外部の email を組み合わせたコミットの筋を足した。round 3 でキューの型崩れ、tree 照合、署名済み・署名なしの混在、base 非直結の筋を足した。
 
 ## 実装者メモ（round 1）
 
@@ -53,3 +62,16 @@
 5. 改善案: `scripts/tests/agent-gh.test.sh` の偽の git が upstream と pre-push の入力を模擬できるようにし、fallback で `agent-gh-resign` に渡る remote・branch・base を単体試験でも直接確かめられるようにする。
 
 使ったスキル: implement-issue、write-pull-request、ja-text-communication
+
+## 実装者メモ（round 3）
+
+対象 head: 5e922fa193fd25d79c509974bda3174327de8d8d
+
+1. 詰まった箇所: `scripts/tests/agent-gh-resign.test.sh` の偽の graphql は差分を忠実に再現するため、tree 照合の失敗分岐を試験できなかった。`CORRUPT_TREE=1` のときだけ余分な blob を index に足す注入を偽の graphql に追加し、実装側の検査に届く形にした。
+2. 曖昧だった文: 「この行がこの PR の差分（merge-base から head まで）に含まれるかを確かめる」（GLM のレビューに対する開発リードの指示）。
+3. 仮定と解釈: `git merge-base origin/main HEAD`（`b4ad5cb58540b28aa7364c72007f85c2e299f89c`）からの diff に `scripts/conductor-watch.sh` の `reason` 検査が含まれることを確かめたため、この PR で直す範囲と解釈した。GLM の must-fix 2 の本文が同じ種類として挙げる署名済み・署名なし混在と base 非直結の 2 gate も、同じ round で試験を足す範囲と解釈した。`push -f` の再現は GitHub ではなくテスト用のローカル bare remote に限定した。
+4. 足りなかった情報・検証手段: 実 GitHub の createCommitOnBranch が tree を崩す失敗は再現できないため、確認は mock への注入まで。混在と base 非直結はローカル git のオブジェクト関係で再現した。
+5. 改善案: `scripts/tests/agent-gh-resign.test.sh` の偽の graphql に注入スイッチの一覧をコメントで置き、failure gate ごとに対応する注入の有無を追いやすくする。
+
+使ったスキル: implement-issue、write-pull-request、ja-text-communication
+
