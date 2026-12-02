@@ -130,10 +130,6 @@ cat >"$BIN/git" <<'EOF'
 # FAKE_GIT_HEAD があれば、symbolic-ref（今のブランチ名の問い合わせ）にその名前を返す（#641）。
 [[ "$*" == "remote" ]] && printf '%b' "${FAKE_GIT_REMOTES:-origin\n}"
 [[ "$*" != *rev-parse* || -z "${FAKE_GIT_UPSTREAM:-}" ]] || printf '%s\n' "$FAKE_GIT_UPSTREAM"
-[[ "$*" != "config --get remote.pushDefault" ]] || printf '%s\n' "${FAKE_GIT_PUSHDEFAULT:-}"
-case "$*" in
-  "config --get branch."*".pushRemote") printf '%s\n' "${FAKE_GIT_BRANCH_PUSHREMOTE:-}" ;;
-esac
 if [[ "$*" == *push* && -n "${FAKE_GIT_PUSH_INPUT:-}" && -n "${PELWAY_AGENT_HOOKS_DIR:-}" ]]; then
   printf '%s\n' "$FAKE_GIT_PUSH_INPUT" >"$PELWAY_AGENT_HOOKS_DIR/push-input"
 fi
@@ -397,23 +393,6 @@ push_run push_no_refspec
 expect_push_targets push_no_refspec "" 2
 push_run push_remote_only origin
 expect_push_targets push_remote_only "" 2
-basehex=0123456789abcdef0123456789abcdef01234567
-FAKE_GIT_UPSTREAM=origin/agent/upstream FAKE_GIT_PUSH_INPUT="l l refs/heads/agent/upstream $basehex" FAKE_GIT_PUSHDEFAULT=other push_run push_default_mismatch
-[[ "$RC" == 0 ]] || failures+=("push_default_mismatch: exit $RC, want 0")
-api_calls=$(grep -c '^ARGS=api ' "$ROOT/push_default_mismatch.log" || true)
-[[ "$api_calls" == 0 ]] || failures+=("push_default_mismatch: $api_calls api calls, want 0")
-FAKE_GIT_UPSTREAM=origin/agent/upstream FAKE_GIT_PUSH_INPUT="l l refs/heads/agent/upstream $basehex" push_run push_repo_mismatch --repo other
-api_calls=$(grep -c '^ARGS=api ' "$ROOT/push_repo_mismatch.log" || true)
-[[ "$api_calls" == 0 ]] || failures+=("push_repo_mismatch: $api_calls api calls, want 0")
-FAKE_GIT_HEAD=agent/cur FAKE_GIT_UPSTREAM=origin/agent/upstream FAKE_GIT_PUSH_INPUT="l l refs/heads/agent/upstream $basehex" FAKE_GIT_BRANCH_PUSHREMOTE=other FAKE_GIT_REMOTES='origin\nother\n' push_run push_branch_pushremote_mismatch
-api_calls=$(grep -c '^ARGS=api ' "$ROOT/push_branch_pushremote_mismatch.log" || true)
-[[ "$api_calls" == 0 ]] || failures+=("push_branch_pushremote_mismatch: $api_calls api calls, want 0")
-FAKE_GIT_UPSTREAM=origin/agent/upstream FAKE_GIT_PUSH_INPUT="l l refs/heads/agent/upstream $basehex" FAKE_GIT_REMOTES='origin\nother\n' push_run push_positional_beats_repo --repo origin other
-api_calls=$(grep -c '^ARGS=api ' "$ROOT/push_positional_beats_repo.log" || true)
-[[ "$api_calls" == 0 ]] || failures+=("push_positional_beats_repo: $api_calls api calls, want 0")
-FAKE_GIT_UPSTREAM=origin/agent/upstream FAKE_GIT_PUSH_INPUT="l l refs/heads/agent/upstream $basehex" push_run push_url_single https://github.com/hatai/Pelway.git
-api_calls=$(grep -c '^ARGS=api ' "$ROOT/push_url_single.log" || true)
-[[ "$api_calls" == 0 ]] || failures+=("push_url_single: $api_calls api calls, want 0")
 # 複数のブランチの push は、ブランチごとに 1 回ずつ
 push_run push_multi origin a:agent/A b:agent/B
 expect_push_targets push_multi "origin/agent/A origin/agent/B" 0

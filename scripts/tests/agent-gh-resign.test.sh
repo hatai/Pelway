@@ -207,13 +207,9 @@ mutation_bodies() {
 
 # ブランチに 2 コミット積んで push する（署名なし）。
 git -C "$REPO" switch -qc agent/test-branch
-echo one >"$REPO/one.txt"
-git -C "$REPO" add one.txt
-git -C "$REPO" commit -qm "feat: first"
+echo one >"$REPO/one.txt"; git -C "$REPO" add one.txt; git -C "$REPO" commit -qm "feat: first"
 echo "# probe change" >>"$REPO/exec.sh"
-echo two >"$REPO/two.txt"
-git -C "$REPO" add exec.sh two.txt
-git -C "$REPO" commit -qm "feat: second"
+echo two >"$REPO/two.txt"; git -C "$REPO" add exec.sh two.txt; git -C "$REPO" commit -qm "feat: second"
 git -C "$REPO" push -qu origin HEAD
 unsigned_tip="$(git -C "$REPO" rev-parse HEAD)"
 first_sha="$(git -C "$REPO" rev-parse HEAD~1)"
@@ -259,9 +255,7 @@ run_resign resign_idempotent
 [[ ! -s "$CALL_LOG" ]] || failures+=("resign_idempotent: api was called: $(cat "$CALL_LOG")")
 
 # --- 3. 積み増した署名なしコミットだけを署名する（parent は直前の署名付き tip） ---
-echo three >"$REPO/three.txt"
-git -C "$REPO" add three.txt
-git -C "$REPO" commit -qm "feat: third"
+echo three >"$REPO/three.txt"; git -C "$REPO" add three.txt; git -C "$REPO" commit -qm "feat: third"
 RESIGN_BASE="$(git -C "$REMOTE_DIR" rev-parse refs/heads/agent/test-branch)"
 git -C "$REPO" push -q origin HEAD
 run_resign resign_incremental
@@ -288,9 +282,7 @@ grep -q 'newtool.sh' "$ROOT/resign_unrepresentable.err" ||
   failures+=("resign_unrepresentable: remote ref moved")
 
 # 以前の表現不能コミットは対象に入れず、今回 push した通常コミットだけを署名する
-echo four >"$REPO/four.txt"
-git -C "$REPO" add four.txt
-git -C "$REPO" commit -qm "feat: fourth"
+echo four >"$REPO/four.txt"; git -C "$REPO" add four.txt; git -C "$REPO" commit -qm "feat: fourth"
 RESIGN_BASE="$(git -C "$REMOTE_DIR" rev-parse refs/heads/agent/test-branch)"
 git -C "$REPO" push -q origin HEAD
 run_resign resign_current_commit_after_unrepresentable
@@ -337,22 +329,16 @@ git -C "$REPO" commit -qm "chore: submodule"
 check_unrepresentable submodule "160000"
 
 git -C "$REPO" switch -qc agent/merge-side
-echo side >"$REPO/side.txt"
-git -C "$REPO" add side.txt
-git -C "$REPO" commit -qm "feat: side"
+echo side >"$REPO/side.txt"; git -C "$REPO" add side.txt; git -C "$REPO" commit -qm "feat: side"
 git -C "$REPO" switch -q agent/test-branch
-echo mainline >"$REPO/mainline.txt"
-git -C "$REPO" add mainline.txt
-git -C "$REPO" commit -qm "feat: mainline"
+echo mainline >"$REPO/mainline.txt"; git -C "$REPO" add mainline.txt; git -C "$REPO" commit -qm "feat: mainline"
 git -C "$REPO" merge -q --no-ff --no-edit agent/merge-side
 check_unrepresentable merge "マージ"
 
 # --- 5. mutation 失敗時は元ブランチを最初から動かさず非 0 で終わる ---
 git -C "$REPO" reset -q --hard "$unrep_clean_base" 2>/dev/null # 表現不能なコミットを捨てる
 git -C "$REPO" push -qf origin HEAD
-echo five >"$REPO/five.txt"
-git -C "$REPO" add five.txt
-git -C "$REPO" commit -qm "feat: fifth"
+echo five >"$REPO/five.txt"; git -C "$REPO" add five.txt; git -C "$REPO" commit -qm "feat: fifth"
 RESIGN_BASE="$(git -C "$REMOTE_DIR" rev-parse refs/heads/agent/test-branch)"
 git -C "$REPO" push -q origin HEAD
 restore_sha="$(git -C "$REPO" rev-parse HEAD)" # push 直後の（署名なしの）先頭
@@ -397,9 +383,7 @@ git -C "$REMOTE_DIR" cat-file -p "$(git -C "$REMOTE_DIR" rev-parse refs/heads/ag
 AGENT_GH="$(dirname "$SCRIPT")/agent-gh"
 git -C "$REPO" switch -qc agent/x-r8 origin/main
 git -C "$REPO" branch -q --unset-upstream 2>/dev/null || true
-echo r8 >"$REPO/r8.txt"
-git -C "$REPO" add r8.txt
-git -C "$REPO" commit -qm "feat: r8"
+echo r8 >"$REPO/r8.txt"; git -C "$REPO" add r8.txt; git -C "$REPO" commit -qm "feat: r8"
 : >"$CALL_LOG"
 (cd "$REPO" && PELWAY_AGENT_FNOX_CONFIG="$ROOT/fnox.toml" PELWAY_AGENT_SKIP_VERIFY_GATE=1 bash "$AGENT_GH" dev git push -q origin HEAD:agent/x \
   >"$ROOT/push_head_dst.out" 2>"$ROOT/push_head_dst.err")
@@ -415,14 +399,10 @@ git -C "$REMOTE_DIR" cat-file -p "$x_tip" | grep -q '^gpgsig ' ||
 
 # --- 9b. refspec を省いた push でも upstream の更新前 SHA を渡して署名する（#685 round 2） ---
 git -C "$REPO" switch -qc agent/upstream-fallback origin/main
-echo fallback-base >"$REPO/fallback-base.txt"
-git -C "$REPO" add fallback-base.txt
-git -C "$REPO" commit -qm "feat: fallback base"
+echo fallback-base >"$REPO/fallback-base.txt"; git -C "$REPO" add fallback-base.txt; git -C "$REPO" commit -qm "feat: fallback base"
 git -C "$REPO" push -qu origin HEAD
 git -C "$REPO" branch -q --set-upstream-to=origin/agent/upstream-fallback
-echo fallback-new >"$REPO/fallback-new.txt"
-git -C "$REPO" add fallback-new.txt
-git -C "$REPO" commit -qm "feat: fallback new"
+echo fallback-new >"$REPO/fallback-new.txt"; git -C "$REPO" add fallback-new.txt; git -C "$REPO" commit -qm "feat: fallback new"
 : >"$CALL_LOG"
 (cd "$REPO" && PELWAY_AGENT_FNOX_CONFIG="$ROOT/fnox.toml" PELWAY_AGENT_SKIP_VERIFY_GATE=1 bash "$AGENT_GH" dev git push \
   >"$ROOT/push_upstream_fallback.out" 2>"$ROOT/push_upstream_fallback.err")
@@ -438,14 +418,10 @@ mutations=$(grep -c 'api graphql' "$CALL_LOG" || true)
 
 # --- 9c. remote だけを指定した push でも upstream の更新前 SHA を渡して署名する（#685 round 4） ---
 git -C "$REPO" switch -qc agent/push-origin-only origin/main
-echo origin-base >"$REPO/origin-base.txt"
-git -C "$REPO" add origin-base.txt
-git -C "$REPO" commit -qm "feat: origin base"
+echo origin-base >"$REPO/origin-base.txt"; git -C "$REPO" add origin-base.txt; git -C "$REPO" commit -qm "feat: origin base"
 git -C "$REPO" push -qu origin HEAD
 git -C "$REPO" branch -q --set-upstream-to=origin/agent/push-origin-only
-echo origin-new >"$REPO/origin-new.txt"
-git -C "$REPO" add origin-new.txt
-git -C "$REPO" commit -qm "feat: origin new"
+echo origin-new >"$REPO/origin-new.txt"; git -C "$REPO" add origin-new.txt; git -C "$REPO" commit -qm "feat: origin new"
 : >"$CALL_LOG"
 (cd "$REPO" && PELWAY_AGENT_FNOX_CONFIG="$ROOT/fnox.toml" PELWAY_AGENT_SKIP_VERIFY_GATE=1 bash "$AGENT_GH" dev git push origin \
   >"$ROOT/push_origin_only.out" 2>"$ROOT/push_origin_only.err")
@@ -462,27 +438,22 @@ push_mismatch_case() {
   local name="$1" branch="$2" configure="$3"
   shift 3
   git -C "$REPO" switch -qc "$branch" origin/main
-  echo "$name-base" >"$REPO/$name-base.txt"
-  git -C "$REPO" add "$name-base.txt"
-  git -C "$REPO" commit -qm "feat: $name base"
+  echo "$name-base" >"$REPO/$name-base.txt"; git -C "$REPO" add "$name-base.txt"; git -C "$REPO" commit -qm "feat: $name base"
   git -C "$REPO" push -qu origin HEAD
   git -C "$REPO" push -q other "HEAD:refs/heads/$branch"
   git -C "$REPO" branch -q --set-upstream-to="origin/$branch"
   # upstream 側には今回の push と関係ない署名なしコミットを置く。誤って upstream の
   # remote で resign が走れば API を呼ぶ状態にし、fail-closed では API 0 回と区別する。
-  echo "$name-stray" >"$REPO/$name-stray.txt"
-  git -C "$REPO" add "$name-stray.txt"
-  git -C "$REPO" commit -qm "feat: $name stray"
+  echo "$name-stray" >"$REPO/$name-stray.txt"; git -C "$REPO" add "$name-stray.txt"; git -C "$REPO" commit -qm "feat: $name stray"
   stray_sha="$(git -C "$REPO" rev-parse HEAD)"
   git -C "$REPO" push -q --no-verify origin "$stray_sha:refs/heads/$branch"
   git -C "$REPO" update-ref "refs/remotes/origin/$branch" "$stray_sha"
   git -C "$REPO" reset -q --hard HEAD^
-  echo "$name-new" >"$REPO/$name-new.txt"
-  git -C "$REPO" add "$name-new.txt"
-  git -C "$REPO" commit -qm "feat: $name new"
-  if [[ "$configure" == pushremote ]]; then
-    git -C "$REPO" config "branch.$branch.pushRemote" other
-  fi
+  echo "$name-new" >"$REPO/$name-new.txt"; git -C "$REPO" add "$name-new.txt"; git -C "$REPO" commit -qm "feat: $name new"
+  case "$configure" in
+    pushremote) git -C "$REPO" config "branch.$branch.pushRemote" other ;;
+    pushdefault) git -C "$REPO" config remote.pushDefault other ;;
+  esac
   local origin_before other_before
   origin_before="$(git -C "$REMOTE_DIR" rev-parse "refs/heads/$branch")"
   other_before="$(git -C "$OTHER_DIR" rev-parse "refs/heads/$branch")"
@@ -502,6 +473,8 @@ push_mismatch_case() {
   git -C "$REPO" branch -qD "$branch" 2>/dev/null || true
 }
 push_mismatch_case pushreal_branch_pushremote_mismatch agent/pushremote-mismatch pushremote
+push_mismatch_case pushreal_pushdefault_mismatch agent/pushdefault-mismatch pushdefault
+push_mismatch_case pushreal_repo_only_mismatch agent/repo-only-mismatch none --repo other
 push_mismatch_case pushreal_positional_beats_repo agent/positional-beats-repo none --repo origin other
 push_mismatch_case pushreal_url_single agent/url-single none "$OTHER_DIR"
 
@@ -546,9 +519,7 @@ grep -q '.github/workflows/' "$ROOT/resign_workflow_guard.err" ||
 
 
 # --- 13. 付け替え後検証の食い違いは conductor-watch のキューに残す（#685） ---
-echo alert >"$REPO/alert.txt"
-git -C "$REPO" add alert.txt
-git -C "$REPO" commit -qm "feat: alert"
+echo alert >"$REPO/alert.txt"; git -C "$REPO" add alert.txt; git -C "$REPO" commit -qm "feat: alert"
 alert_base="$(git -C "$REMOTE_DIR" rev-parse refs/heads/agent/test-branch)"
 git -C "$REPO" push -q origin HEAD
 export PELWAY_BOARD_QUEUE_DIR="$ROOT/board-queue"
@@ -580,9 +551,7 @@ git -C "$REPO" add human.txt
 git -C "$REPO" -c user.name=hatai -c user.email=hatai@example.invalid commit -qm "fix: human commit"
 human_sha="$(git -C "$REPO" rev-parse HEAD)"
 git -C "$REPO" push -q origin HEAD
-echo bot >"$REPO/bot.txt"
-git -C "$REPO" add bot.txt
-git -C "$REPO" commit -qm "fix: bot commit"
+echo bot >"$REPO/bot.txt"; git -C "$REPO" add bot.txt; git -C "$REPO" commit -qm "fix: bot commit"
 git -C "$REPO" push -q origin HEAD
 run_resign resign_current_push_only origin agent/human-mixed "$human_sha"
 [[ "$RC" == 0 ]] || failures+=("resign_current_push_only: exit $RC, want 0 ($(cat "$ROOT/resign_current_push_only.err"))")
@@ -599,9 +568,7 @@ git -C "$REPO" switch -qc agent/human-in-push origin/main
 echo human2 >"$REPO/human2.txt"
 git -C "$REPO" add human2.txt
 git -C "$REPO" -c user.name=hatai -c user.email=hatai@example.invalid commit -qm "fix: human in push"
-echo bot2 >"$REPO/bot2.txt"
-git -C "$REPO" add bot2.txt
-git -C "$REPO" commit -qm "fix: bot in push"
+echo bot2 >"$REPO/bot2.txt"; git -C "$REPO" add bot2.txt; git -C "$REPO" commit -qm "fix: bot in push"
 git -C "$REPO" push -q origin HEAD
 run_resign resign_human_in_push origin agent/human-in-push 0000000000000000000000000000000000000000
 [[ "$RC" == 0 ]] || failures+=("resign_human_in_push: exit $RC, want 0")
@@ -637,9 +604,7 @@ grep -q 'bad-committer@example.invalid' "$ROOT/resign_bot_email_mismatch.err" ||
 
 # --- 17. 作り直した tree が元と違うときは元ブランチへ PATCH せず終了コード 4（#685 round 3） ---
 git -C "$REPO" switch -qc agent/tree-mismatch origin/main
-echo tree >"$REPO/tree.txt"
-git -C "$REPO" add tree.txt
-git -C "$REPO" commit -qm "feat: tree"
+echo tree >"$REPO/tree.txt"; git -C "$REPO" add tree.txt; git -C "$REPO" commit -qm "feat: tree"
 git -C "$REPO" push -q origin HEAD
 tree_tip_before="$(git -C "$REMOTE_DIR" rev-parse refs/heads/agent/tree-mismatch)"
 CORRUPT_TREE=1 run_resign resign_tree_mismatch origin agent/tree-mismatch 0000000000000000000000000000000000000000
@@ -655,15 +620,11 @@ grep -q 'tree が元の先頭と一致しません' "$ROOT/resign_tree_mismatch.
 
 # --- 18. 署名済みと署名なしが混ざる範囲は API を呼ばない（#685 round 3） ---
 git -C "$REPO" switch -qc agent/mixed-signatures origin/main
-echo mixed-first >"$REPO/mixed-first.txt"
-git -C "$REPO" add mixed-first.txt
-git -C "$REPO" commit -qm "feat: mixed first"
+echo mixed-first >"$REPO/mixed-first.txt"; git -C "$REPO" add mixed-first.txt; git -C "$REPO" commit -qm "feat: mixed first"
 git -C "$REPO" push -q origin HEAD
 run_resign resign_mixed_setup origin agent/mixed-signatures 0000000000000000000000000000000000000000
 [[ "$RC" == 0 ]] || failures+=("resign_mixed_setup: exit $RC, want 0 ($(cat "$ROOT/resign_mixed_setup.err"))")
-echo mixed-second >"$REPO/mixed-second.txt"
-git -C "$REPO" add mixed-second.txt
-git -C "$REPO" commit -qm "feat: mixed second"
+echo mixed-second >"$REPO/mixed-second.txt"; git -C "$REPO" add mixed-second.txt; git -C "$REPO" commit -qm "feat: mixed second"
 git -C "$REPO" push -q origin HEAD
 mixed_tip_before="$(git -C "$REMOTE_DIR" rev-parse refs/heads/agent/mixed-signatures)"
 main_base="$(git -C "$REPO" rev-parse origin/main)"
@@ -678,9 +639,7 @@ grep -q '署名済みと署名なしのコミットが混在' "$ROOT/resign_mixe
 
 # --- 19. 先頭コミットが base に直結しない push では API を呼ばない（#685 round 3） ---
 git -C "$REPO" switch -qc agent/nonff-base origin/main
-echo nonff >"$REPO/nonff.txt"
-git -C "$REPO" add nonff.txt
-git -C "$REPO" commit -qm "feat: nonff original"
+echo nonff >"$REPO/nonff.txt"; git -C "$REPO" add nonff.txt; git -C "$REPO" commit -qm "feat: nonff original"
 git -C "$REPO" push -q origin HEAD
 nonff_base="$(git -C "$REMOTE_DIR" rev-parse refs/heads/agent/nonff-base)"
 git -C "$REPO" commit --amend -qm "feat: nonff amended"
@@ -698,13 +657,9 @@ grep -q '直接つながっていない' "$ROOT/resign_nonff_base.err" ||
 
 # --- 20. refs/replace の見せ替えを無視して元の内容を再現する ---
 git -C "$REPO" switch -qc agent/replace-fixture origin/main
-echo original >"$REPO/replace.txt"
-git -C "$REPO" add replace.txt
-git -C "$REPO" commit -qm "feat: replace original"
+echo original >"$REPO/replace.txt"; git -C "$REPO" add replace.txt; git -C "$REPO" commit -qm "feat: replace original"
 orig_commit="$(git -C "$REPO" rev-parse HEAD)"
-echo replaced >"$REPO/replace.txt"
-git -C "$REPO" add replace.txt
-git -C "$REPO" commit -qm "feat: replacement view"
+echo replaced >"$REPO/replace.txt"; git -C "$REPO" add replace.txt; git -C "$REPO" commit -qm "feat: replacement view"
 repl_commit="$(git -C "$REPO" rev-parse HEAD)"
 git -C "$REPO" replace "$orig_commit" "$repl_commit"
 git -C "$REPO" update-ref refs/heads/agent/replace-fixture "$orig_commit"
@@ -719,9 +674,7 @@ git -C "$REPO" reset -q --hard
 
 # --- 21. 付け替え直前の並行 push は lease で拒否し、元ブランチを上書きしない ---
 git -C "$REPO" switch -qc agent/lease-race origin/main
-echo lease >"$REPO/lease.txt"
-git -C "$REPO" add lease.txt
-git -C "$REPO" commit -qm "feat: lease"
+echo lease >"$REPO/lease.txt"; git -C "$REPO" add lease.txt; git -C "$REPO" commit -qm "feat: lease"
 git -C "$REPO" push -q origin HEAD
 git -C "$REPO" update-ref refs/remotes/origin/agent/lease-race HEAD
 lease_before="$(git -C "$REMOTE_DIR" rev-parse refs/heads/agent/lease-race)"
