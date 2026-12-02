@@ -3,12 +3,12 @@
 
 usage: scripts/review-extract --start YYYY-MM-DD --end YYYY-MM-DD [--repo OWNER/REPO] [--jobs N]
 
-Dates are UTC calendar dates, both inclusive. A PR is included when it has team
-review activity or a valid QA verdict in the range; all of its team reviews are
-then emitted. Rounds use round-summary intervals when available, head order when
-summaries are missing, and `after-last-summary` for the current unfinished round.
-`round_count` is the highest known round; `in_period_round_count` counts rounds
-with reviews in the range. The same head is kept in one round.
+Dates are inclusive UTC calendar dates. A PR is included when it has team review activity or a valid
+QA verdict in the range; all of its team reviews are then emitted. Rounds use round-summary intervals
+when available, head order when summaries are missing. `round_assignment` records the review's position
+relative to the summaries at posting time: `after-last-summary` means it arrived after the last summary,
+even when same-head folding moves it back into an earlier round. `round_count` is the highest known round;
+`in_period_round_count` counts rounds with reviews in the range. The same head is kept in one round.
 
 Resolution detection is conservative: only `- <location> 撤回:` / `取り下げ:` /
 `反論受入:` / `反論受け入れ:` lines outside finding sections, by the same reviewer
@@ -83,7 +83,10 @@ def decode_legacy_unicode(body):
             high = int(match.group(1), 16) - 0xD800
             low = int(match.group(2), 16) - 0xDC00
             return chr(0x10000 + (high << 10) + low)
-        return chr(int(match.group(3), 16))
+        codepoint = int(match.group(3), 16)
+        if 0xD800 <= codepoint <= 0xDFFF:
+            return match.group(0)
+        return chr(codepoint)
     return re.sub(r"\\u([dD][89abAB][0-9a-fA-F]{2})\\u([dD][c-fC-F][0-9a-fA-F]{2})|\\u([0-9a-fA-F]{4})", repl, body)
 
 def normalize_legacy_body(body):
@@ -242,41 +245,33 @@ def resolution_declarations(body):
             declarations.append((match.group("location"), resolution_type(match.group("marker")), line))
     return declarations
 def apply_resolutions(rounds):
-    declarations_by_id = {}
-    for round_item in rounds:
-        for review in round_item["reviews"]:
-            declarations_by_id[review["id"]] = resolution_declarations(review.get("body") or "")
-
-    location_counts = {}
     for round_item in rounds:
         for review in round_item["reviews"]:
             agent = review["reviewer"]["agent"]
-            for finding in review["findings"]:
-                key = (agent, finding["location"])
-                location_counts[key] = location_counts.get(key, 0) + 1
-
+            if agent == "unknown":
+                continue
+            for location, kind, line in resolution_declarations(review.get("body") or ""):
+                candidates = []
+                for earlier in rounds:
+                    if earlier["round"] >= round_item["round"]:
+                        continue
+                    for past in earlier["reviews"]:
+                        if past["reviewer"]["agent"] != agent:
+                            continue
+                        candidates.extend(f for f in past["findings"] if f["location"] == location)
+                if len(candidates) != 1:
+                    continue
+                finding = candidates[0]
+                finding["resolution"][kind] = True
+                finding["resolution"]["evidence"].append({
+                    "type": kind,
+                    "round": round_item["round"],
+                    "review_url": review["url"],
+                    "line": line,
+                })
     for round_item in rounds:
         for review in round_item["reviews"]:
             for finding in review["findings"]:
-                agent = review["reviewer"]["agent"]
-                if location_counts[(agent, finding["location"])] != 1 or agent == "unknown":
-                    continue
-                for later_round in rounds:
-                    if later_round["round"] <= round_item["round"]:
-                        continue
-                    for later_review in later_round["reviews"]:
-                        if later_review["reviewer"]["agent"] != agent:
-                            continue
-                        for location, kind, line in declarations_by_id[later_review["id"]]:
-                            if location != finding["location"]:
-                                continue
-                            finding["resolution"][kind] = True
-                            finding["resolution"]["evidence"].append({
-                                "type": kind,
-                                "round": later_round["round"],
-                                "review_url": later_review["url"],
-                                "line": line,
-                            })
                 finding["resolution"]["evidence"].sort(key=lambda item: (item["round"], item["review_url"], item["line"]))
             review.pop("body", None)
 def parse_qa(comments, in_period):
@@ -438,12 +433,15 @@ def extract(args):
         f"repos/{args.repo}/pulls",
         {"state": "all", "sort": "created", "direction": "desc"},
     )
+    by_number = {}
+    for pr in pulls:
+        number = pr.get("number")
+        current = by_number.get(number)
+        if current is None or (pr.get("updated_at") or "") >= (current.get("updated_at") or ""):
+            by_number[number] = pr
     candidates = []
-    seen_pulls = set()
-    for pr in sorted(pulls, key=lambda item: item.get("number", 0)):
-        if pr.get("number") in seen_pulls:
-            continue
-        seen_pulls.add(pr.get("number"))
+    for number in sorted(by_number):
+        pr = by_number[number]
         updated = pr.get("updated_at")
         if updated and parse_ts(updated) < start_dt:
             continue

@@ -46,8 +46,10 @@ write("pulls.json", [
     pull(123, "2026-11-20T12:00:00Z"),
     pull(124, "2026-11-19T12:00:00Z"),
     pull(125, "2026-11-18T12:00:00Z"),
+    pull(126, "2026-10-15T12:00:00Z"),
     pull(126, "2026-11-17T12:00:00Z"),
     pull(127, "2026-11-17T12:00:00Z"),
+    pull(128, "2026-11-16T12:00:00Z"),
     pull(122, "2026-10-31T12:00:00Z"),
 ])
 
@@ -80,52 +82,45 @@ Reviewed: bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
 ## nit
 - なし
 
-## 検査（PR のチェック）
-- mise run verify: pass
-- pr-size: pass
-
-後の確認:
+## 後の確認
 - scripts/foo.sh:12 撤回: 指摘の前提だった配置の読み違いが分かった
 - docs/agents/review-finding-classes.md:1 反論受入: 実装側の根拠を確認した
 
 Reviewer: agent=codex model=gpt-6.1-terra effort=high run=7002
 """
 
-review_cross_agent = """Verdict: approve
-Reviewed: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+review_cross_agent = "Verdict: approve\nReviewed: " + "a" * 40 + "\n\n## 後の確認\n- scripts/foo.sh:30 撤回: 別担当の確認\n\nReviewer: agent=claude model=claude-opus-5-5 effort=high run=7003\n"
 
-後の確認:
-- scripts/foo.sh:30 撤回: 別担当の確認
-
-Reviewer: agent=claude model=claude-opus-5-5 effort=high run=7003
-"""
-
+round3_body = "Verdict: request-changes\nReviewed: " + "c" * 40 + "\n\n## must-fix\n- scripts/foo.sh:12 同じ位置に再び指摘\n\nReviewer: agent=codex model=gpt-6.1-terra effort=high run=7005\n"
+approve_body = "Verdict: approve\nReviewed: " + "a" * 40 + "\n\nReviewer: agent=codex model=gpt-6.1-terra effort=low run=7004\n"
 write("reviews-123.json", [
     review(123, 501, REVIEW_BOT, "CHANGES_REQUESTED", "2026-11-10T10:00:00Z", "a" * 40, review_round1),
+    review(123, 504, REVIEW_BOT, "APPROVED", "2026-11-12T10:00:00Z", "a" * 40, approve_body),
     review(123, 502, REVIEW_BOT, "APPROVED", "2026-11-15T10:00:00Z", "b" * 40, review_round2),
     review(123, 503, REVIEW_BOT, "APPROVED", "2026-11-15T11:00:00Z", "b" * 40, review_cross_agent),
+    review(123, 505, REVIEW_BOT, "CHANGES_REQUESTED", "2026-11-16T10:00:00Z", "c" * 40, round3_body),
 ])
 write("reviews-124.json", [
     review(124, 601, {"login": "coderabbitai[bot]", "type": "Bot"}, "COMMENTED", "2026-11-19T10:00:00Z", "c" * 40, "external review"),
 ])
 write("reviews-125.json", [
     review(125, 701, REVIEW_BOT, "APPROVED", "2026-11-18T10:00:00Z", "d" * 40,
-           "Verdict: approve\\nReviewed: " + "d" * 40 + "\\n\\n## must-fix\\n- scripts/legacy.sh:1 \\u65e7\\u5f62\\u5f0f\\u306e\\u6307\\u6458\\ud83d\\ude00\\n", linked=False),
+           "Verdict: approve\\nReviewed: " + "d" * 40 + "\\n\\n## must-fix\\n- scripts/legacy.sh:1 \\u65e7\\u5f62\\u5f0f\\u306e\\u6307\\u6458\\ud83d\\ude00\\ud83d\\n", linked=False),
+    review(125, 702, REVIEW_BOT, "APPROVED", "2026-11-19T10:00:00Z", "e" * 40,
+           "Verdict: approve\nReviewed: " + "e" * 40 + "\n\n## 後の確認\n- scripts/legacy.sh:1 撤回: 確認した\n"),
 ])
-write("reviews-122.json", [])
+dup_r1 = "Verdict: request-changes\nReviewed: " + "g" * 40 + "\n\n## must-fix\n- scripts/dup.sh:5 一つ目の指摘\n- scripts/dup.sh:5 二つ目の指摘\n\nReviewer: agent=codex model=gpt-6.1-terra effort=low run=8001\n"
+dup_r2 = "Verdict: approve\nReviewed: " + "h" * 40 + "\n\n## 後の確認\n- scripts/dup.sh:5 撤回: 確認した\n\nReviewer: agent=codex model=gpt-6.1-terra effort=high run=8002\n"
+write("reviews-128.json", [
+    review(128, 910, REVIEW_BOT, "CHANGES_REQUESTED", "2026-11-12T10:00:00Z", "g" * 40, dup_r1),
+    review(128, 911, REVIEW_BOT, "APPROVED", "2026-11-15T10:00:00Z", "h" * 40, dup_r2),
+])
+write("comments-128.json", [])
 
-round1 = """### review round 1
-Reviewer: agent=codex model=gpt-6.1-terra effort=low
-verdict: request-changes（must-fix 2）
-must-fix: 抽出スクリプトと分類表を足した
-別 Issue: なし
-"""
-round2 = """### review round 2
-Reviewer: agent=codex model=gpt-6.1-terra effort=high
-verdict: approve
-must-fix: なし
-別 Issue: なし
-"""
+def summary(number, verdict, mustfix):
+    return f"### review round {number}\nReviewer: agent=codex model=gpt-6.1-terra effort=low\nverdict: {verdict}\nmust-fix: {mustfix}\n別 Issue: なし\n"
+round1 = summary(1, "request-changes（must-fix 2）", "抽出スクリプトと分類表を足した")
+round2 = summary(2, "approve", "なし")
 qa_pass = """QA: pass
 sha: bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
 run: https://github.com/hatai/Pelway/actions/runs/12345
@@ -147,6 +142,7 @@ write("reviews-127.json", [
 write("comments-123.json", [
     comment(123, 801, DEV_BOT, "2026-11-10T12:00:00Z", round1),
     comment(123, 802, DEV_BOT, "2026-11-15T12:00:00Z", round2),
+    comment(123, 806, DEV_BOT, "2026-11-16T12:00:00Z", "### review round 3\nReviewer: agent=codex model=gpt-6.1-terra effort=high\nverdict: request-changes（must-fix 1）\nmust-fix: 同じ位置の指摘を再確認\n別 Issue: なし\n"),
     comment(123, 803, QA_BOT, "2026-11-15T13:00:00Z", qa_pass),
     comment(123, 804, QA_BOT, "2026-11-15T14:00:00Z", "QA: fail\nsha: bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\nrun: https://github.com/hatai/Pelway/actions/runs/99999\n", updated="2026-11-15T14:30:00Z"),
     comment(123, 805, {"login": "hatai", "type": "User"}, "2026-11-15T15:00:00Z", "QA: fail\nsha: bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\nrun: https://github.com/hatai/Pelway/actions/runs/88888\n"),
@@ -160,7 +156,6 @@ write("comments-127.json", [
     comment(127, 902, DEV_BOT, "2026-11-17T08:00:00Z", round1),
     comment(127, 903, DEV_BOT, "2026-11-17T09:00:00Z", round2, updated="2026-11-17T09:30:00Z"),
 ])
-write("comments-122.json", [])
 PY
 
 cat >"$FAKE/scripts/agent-gh" <<'AGENTGH'
@@ -174,20 +169,11 @@ emit() {
     cat "$FIXTURE/$1"
   fi
 }
-case "$3" in
-  'repos/hatai/Pelway/pulls?state=all&sort=created&direction=desc&per_page=100&page=1') emit pulls.json ;;
-  'repos/hatai/Pelway/pulls/123/reviews?per_page=100&page=1') emit reviews-123.json ;;
-  'repos/hatai/Pelway/issues/123/comments?per_page=100&page=1') emit comments-123.json ;;
-  'repos/hatai/Pelway/pulls/124/reviews?per_page=100&page=1') emit reviews-124.json ;;
-  'repos/hatai/Pelway/issues/124/comments?per_page=100&page=1') emit comments-124.json ;;
-  'repos/hatai/Pelway/pulls/125/reviews?per_page=100&page=1') emit reviews-125.json ;;
-  'repos/hatai/Pelway/issues/125/comments?per_page=100&page=1') emit comments-125.json ;;
-  'repos/hatai/Pelway/pulls/126/reviews?per_page=100&page=1') emit reviews-126.json ;;
-  'repos/hatai/Pelway/issues/126/comments?per_page=100&page=1') emit comments-126.json ;;
-  'repos/hatai/Pelway/pulls/127/reviews?per_page=100&page=1') emit reviews-127.json ;;
-  'repos/hatai/Pelway/issues/127/comments?per_page=100&page=1') emit comments-127.json ;;
-  'repos/hatai/Pelway/pulls/122/reviews?per_page=100&page=1') emit reviews-122.json ;;
-  'repos/hatai/Pelway/issues/122/comments?per_page=100&page=1') emit comments-122.json ;;
+rest="${3#repos/hatai/Pelway/}"
+case "$rest" in
+  'pulls?state=all&sort=created&direction=desc&per_page=100&page=1') emit pulls.json ;;
+  pulls/*/reviews*) n="${rest#pulls/}"; emit "reviews-${n%%/*}.json" ;;
+  issues/*/comments*) n="${rest#issues/}"; emit "comments-${n%%/*}.json" ;;
   *) echo "unexpected endpoint: $3" >&2; exit 9 ;;
 esac
 AGENTGH
@@ -208,10 +194,10 @@ run_extract "$ROOT/out.json"
 rc=$?
 
 check "extract exits 0" test "$rc" -eq 0
-check "selects only PRs with team review or QA activity in the range" jqok '.prs | map(.number) == [123,125,126,127]'
+check "selects only PRs with team review or QA activity in the range" jqok '.prs | map(.number) == [123,125,126,127,128]'
 check "does not fetch the PR outside the range" env FIXTURE="$FIXTURE" bash -c '! grep -q "/122/" "$FIXTURE/calls.log"'
 check "reports reviewer identity from the Reviewer line" jqok '.prs[0].rounds[0].reviews[0].reviewer == {"agent":"codex","model":"gpt-6.1-terra","effort":"low"}'
-check "counts the review rounds" jqok '.prs[0].round_count == 2 and (.prs[0].rounds | map(.round) == [1,2])'
+check "counts the review rounds" jqok '.prs[0].round_count == 3 and (.prs[0].rounds | map(.round) == [1,2,3])'
 check "uses round summaries for the main round assignment" jqok '.prs[0].rounds[0].reviews[0].round_assignment == "summary-interval" and .prs[0].rounds[1].reviews[0].round_assignment == "summary-interval"'
 check "extracts must-fix nit and separate-issue findings" jqok '.prs[0].rounds[0].reviews[0].findings | map(.kind) == ["must-fix","must-fix","separate-issue","nit"]'
 check "does not extract dash-written none markers as findings" jqok '.prs[0].rounds[1].reviews[0].findings == []'
@@ -221,14 +207,20 @@ check "marks the accepted rebuttal in a later round" jqok '.prs[0].rounds[0].rev
 check "does not resolve unrelated findings" jqok '.prs[0].rounds[0].reviews[0].findings[2].resolution.withdrawn == false and .prs[0].rounds[0].reviews[0].findings[2].resolution.rebuttal_accepted == false'
 check "reads the valid QA pass and ignores edited or non-QA comments" jqok '.prs[0].qa.verdict == "pass" and .prs[0].qa.sha == "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" and .prs[0].qa.run == "https://github.com/hatai/Pelway/actions/runs/12345"'
 check "marks reviews and QA in the requested period" jqok '.prs[0].rounds[0].reviews[0].in_period == true and .prs[0].qa.in_period == true'
-check "keeps valid QA verdict history and in-period round count" jqok '(.prs[0].qa_verdicts | length == 1) and .prs[0].in_period_round_count == 2 and .prs[1].in_period_round_count == 1'
+check "keeps valid QA verdict history and in-period round count" jqok '(.prs[0].qa_verdicts | length == 1) and .prs[0].in_period_round_count == 3 and .prs[1].in_period_round_count == 2'
 check "fills missing reviewer fields with unknown" jqok '.prs[1].rounds[0].reviews[0].reviewer == {"agent":"unknown","model":"unknown","effort":"unknown"} and .prs[1].rounds[0].reviews[0].run_id == null'
 check "fills a missing review link and reports missing QA as none" jqok '.prs[1].rounds[0].reviews[0].url == "https://github.com/hatai/Pelway/pull/125#pullrequestreview-701" and .prs[1].qa.verdict == "none"'
-check "infers a head round when round summaries are missing" jqok '.prs[1].round_count == 1 and .prs[1].rounds[0].reviews[0].round_assignment == "inferred-head"'
+check "infers a head round when round summaries are missing" jqok '.prs[1].round_count == 2 and .prs[1].rounds[0].reviews[0].round_assignment == "inferred-head"'
 check "includes a PR with only a QA verdict in the range" jqok '.prs[2].number == 126 and .prs[2].qa.verdict == "fail" and (.prs[2].rounds | length == 0)'
 check "uses after-last-summary and ignores edited summaries" jqok '.prs[3].number == 127 and .prs[3].rounds[1].reviews[0].round_assignment == "after-last-summary" and .prs[3].round_count == 2'
 check "keeps reviews of the same head in one round" jqok '.prs[3].rounds[0].reviews | map(.id) == [900,901]'
 check "reads legacy escaped-newline review bodies" jqok '.prs[1].rounds[0].reviews[0].verdict == "approve" and .prs[1].rounds[0].reviews[0].findings[0].location == "scripts/legacy.sh:1" and (.prs[1].rounds[0].reviews[0].findings[0].text | contains("旧形式の指摘😀"))'
+check "keeps lone surrogates as literal escapes" jqok '.prs[1].rounds[0].reviews[0].findings[0].text | endswith("\\ud83d")'
+check "does not resolve declarations of unknown reviewers" jqok '.prs[1].rounds[0].reviews[0].findings[0].resolution.withdrawn == false and .prs[1].rounds[0].reviews[0].findings[0].resolution.rebuttal_accepted == false'
+check "keeps a duplicated PR row once in the output" jqok '[.prs[].number] | map(select(. == 126)) | length == 1'
+check "folds same-head reviews across summary intervals into one round" jqok '.prs[0].rounds[0].reviews | map(.id) == [501,504]'
+check "keeps a resolution when the same location is found again later" jqok '.prs[0].rounds[2].reviews[0].findings[0].location == "scripts/foo.sh:12" and .prs[0].rounds[2].reviews[0].findings[0].resolution.withdrawn == false and .prs[0].rounds[0].reviews[0].findings[0].resolution.withdrawn == true'
+check "does not resolve when earlier candidates are ambiguous" jqok '.prs[4].number == 128 and ([.prs[4].rounds[0].reviews[0].findings[].resolution.withdrawn] == [false,false])'
 
 cp "$ROOT/out.json" "$ROOT/out-first.json"
 run_extract "$ROOT/out-second.json"
