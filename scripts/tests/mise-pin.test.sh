@@ -3,8 +3,11 @@
 # mise は 2026.11.5 では HTTP 618（release の download URL のキャッシュ済み 302 の JWT 失効）を
 # 成功扱いし、エラーページをダウンロードとして保存していた（jdx/mise #16284）。v2026.12.0 が
 # これをリトライする（jdx/mise #16283）。そのため:
-#   - jdx/mise-action の version: は、workflow 内でも workflow 間でも、v2026.12.0 以降のただ一つの版であること
-#   - 各 Setup mise ステップの直後の Assert mise version は、同じ版を検証すること
+#   - jdx/mise-action を使う step には .with.version があり、workflow 内でも workflow 間でも、
+#     v2026.12.0 以降のただ一つの版であること（テキストの行集めでは step と対応付かず、
+#     env や別 action の version で埋め合わせられるため、yq で step に対応付けて検査する）
+#   - 各 Setup mise ステップの直後の Assert mise version は、同じ版を検証すること。
+#     数は job ごとに一致すること（ファイル全体の総数だと job 間の相殺を検出できない）
 #   - Assert の grep の引数は YYYY\.M\.P の形（両ドットをエスケープ）であること。
 #     外れると照合が任意文字一致に緩むうえ、抽出が 0 件になって検査が飛ぶ
 # 対象は mise-action を使うすべての workflow（verify・nightly・security-scan・mise-bump）。
@@ -22,70 +25,90 @@ ver_ge() {
   [[ "${a%%.*}" -eq "${b%%.*}" && "${a#*.}" -ge "${b#*.}" ]]
 }
 
-# pin_of <file>: version: の pin の生の値を 1 行ずつ出す（無ければ空）。
-pin_of() {
-  grep -E '^[[:space:]]+version:[[:space:]]*v?[0-9]{4}\.[0-9]+\.[0-9]+' "$1" \
-    | sed -E 's/^[[:space:]]+version:[[:space:]]*v?//' || true
-}
-
-# uses: jdx/mise-action の行の形。字下げだけの書き方と `- uses:` の 1 行書きの両方を拾う。
+# uses: jdx/mise-action の行の形。ツリー検査で対象ファイルを安く絞るためだけに使い、
+# 検査の本体は yq の parse に委ねる。字下げだけの書き方と `- uses:` の 1 行書きの両方を拾う。
 USES_PATTERN='^[[:space:]]*(-[[:space:]]+)?uses: jdx/mise-action@'
+
+# Assert を持たない workflow（ファイル名で明示する例外）。mise-bump.yml は週次の
+# ツール更新 PR を作るだけで、導入の直後に版を確かめる設計にしていない。
+ASSERT_EXEMPT="mise-bump.yml"
+
+# setup_versions <file>: 式の共通部分。mise-action の step の .with.version を
+# 1 行ずつ出す（with が無い・version が無い step は MISSING）。yq で parse するのは、
+# テキストの行集めだと env や別 action の version: で件数を埋め合わせられるため。
+setup_versions() {
+  yq -r '.jobs[].steps[]? | select(.uses // "" | test("^jdx/mise-action@")) | .with.version // "MISSING"' "$1"
+}
 
 # check_file <file>: 違反を 1 行 1 件で標準出力に出す。違反があれば 1、無ければ 0 を返す。
 check_file() {
-  local f="$1" found=0 pins assert_pins pin n_assert n_assert_run n_setup
-  n_setup="$(grep -cE "$USES_PATTERN" "$f")"
-  pins="$(pin_of "$f")"
-  pins_line="$(printf '%s\n' "$pins" | grep -c .)"
-  if [[ "$pins_line" -eq 0 ]]; then
-    if [[ "$n_setup" -gt 0 ]]; then
-      printf '%s: jdx/mise-action を使うのに version: の pin が無い\n' "$f"
-      return 1
+  local f="$1" base found=0 njobs i jname nsetup nassert v pin uniq a
+  local versions=()
+  base="$(basename "$f")"
+  njobs="$(yq '.jobs | length' "$f")"
+  local total_assert=0
+  for ((i = 0; i < njobs; i++)); do
+    jname="$(yq -r ".jobs | to_entries[$i] | .key" "$f")"
+    nsetup="$(yq "[.jobs | to_entries[$i] | .value.steps[]? | select(.uses // \"\" | test(\"^jdx/mise-action@\"))] | length" "$f")"
+    nassert="$(yq "[.jobs | to_entries[$i] | .value.steps[]? | select(.run // \"\" | test(\"mise --version\"))] | length" "$f")"
+    total_assert=$((total_assert + nassert))
+    while IFS= read -r v; do
+      if [[ "$v" == "MISSING" ]]; then
+        printf '%s: job %s の mise-action に .with.version が無い\n' "$f" "$jname"
+        found=1
+        continue
+      fi
+      if [[ ! "$v" =~ ^v?[0-9]{4}\.[0-9]+\.[0-9]+$ ]]; then
+        printf '%s: job %s の mise-action の .with.version が YYYY.M.P 形式でない（%s）\n' "$f" "$jname" "$v"
+        found=1
+        continue
+      fi
+      versions+=("${v#v}")
+    done < <(yq -r ".jobs | to_entries[$i] | .value.steps[]? | select(.uses // \"\" | test(\"^jdx/mise-action@\")) | .with.version // \"MISSING\"" "$f")
+    # Assert の数は job ごとに Setup の数と一致する。ファイル全体の総数だと、
+    # 片方の job で省略した Assert を別 job の余分な Assert で相殺できてしまう。
+    if [[ " $ASSERT_EXEMPT " != *" $base "* && "$nsetup" -gt 0 && "$nsetup" -ne "$nassert" ]]; then
+      printf '%s: job %s で Setup mise が %s 箇所、Assert mise version が %s 箇所\n' "$f" "$jname" "$nsetup" "$nassert"
+      found=1
     fi
-    return 0
-  fi
-  # 使用ごとに pin を照合する。形式の合う pin だけを集めると、複数の使用の片方だけ
-  # pin が無い（または latest など pin でない値）場合に正しい側だけで通ってしまう。
-  if [[ "$n_setup" -gt 0 && "$pins_line" -ne "$n_setup" ]]; then
-    printf '%s: mise-action は %s 箇所だが、YYYY.M.P 形式の version: pin は %s 箇所\n' "$f" "$n_setup" "$pins_line"
-    return 1
+  done
+  if [[ "${#versions[@]}" -eq 0 ]]; then
+    return "$found"
   fi
   # pin は使われている版の集合（重複を除く）。1 つでなければならない。
-  pin="$(printf '%s\n' "$pins" | sort -u)"
-  if [[ "$(printf '%s\n' "$pin" | grep -c .)" -gt 1 ]] || ! printf '%s\n' "$pin" | grep -qx '[0-9]\{4\}\.[0-9]\+\.[0-9]\+'; then
-    printf '%s: mise-action の version: が 1 つの YYYY.M.P ではない（%s）\n' "$f" "$(printf '%s ' "$pins")"
+  uniq="$(printf '%s\n' "${versions[@]}" | sort -u)"
+  if [[ "$(printf '%s\n' "$uniq" | grep -c .)" -gt 1 ]]; then
+    printf '%s: mise-action の .with.version が 1 つの YYYY.M.P ではない（%s）\n' "$f" "$(printf '%s ' "${versions[@]}")"
     return 1
   fi
+  pin="$uniq"
   if ! ver_ge "${pin%.*}" "$MIN_MAJOR.$MIN_MINOR"; then
     printf '%s: mise %s は v%s.%s.0 未満（HTTP 618 をリトライしない）\n' "$f" "$pin" "$MIN_MAJOR" "$MIN_MINOR"
     found=1
   fi
+  if [[ " $ASSERT_EXEMPT " == *" $base "* ]]; then
+    return "$found"
+  fi
+  # Assert の run は step の .run から取り、grep の引数が YYYY\.M\.P の形のものだけ版を抽出する。
   # 抽出は `\\\.`（ERE でバックスラッシュ + literal のドット）で照合する。
   # `\\.` だとバックスラッシュ + 任意の 1 文字になり、"2026\x12\x0" のような行を 2026.12.0 に正規化して見逃す。
-  assert_pins="$(grep -E '^[[:space:]]+run: mise --version \| grep -q' "$f" \
-    | grep -oE 'grep -q "[0-9]+\\\.[0-9]+\\\.[0-9]+"' | sed -E 's/.*"([0-9]+)\\\.([0-9]+)\\\.([0-9]+)"/\1.\2.\3/' || true)"
+  local assert_runs assert_pins n_assert
+  assert_runs="$(yq -r '[.jobs[].steps[]? | select(.run // "" | test("mise --version")) | .run] | join("\n")' "$f")"
+  assert_pins="$(printf '%s\n' "$assert_runs" | grep -oE 'grep -q "[0-9]+\\\.[0-9]+\\\.[0-9]+"' | sed -E 's/.*"([0-9]+)\\\.([0-9]+)\\\.([0-9]+)"/\1.\2.\3/' || true)"
   n_assert="$(printf '%s\n' "$assert_pins" | grep -c .)"
-  n_assert_run="$(grep -cE '^[[:space:]]+run: mise --version \| grep -q' "$f")"
-  # Assert の run 行があって版を抽出できない（YYYY\.M\.P の形でない）ものは違反にする。
+  # Assert の step があって版を抽出できない（YYYY\.M\.P の形でない）ものは違反にする。
   # 抽出 0 件を許すと Assert 関連の検査が全部飛ぶ（round 1 の Assert のエスケープ落ちの実害）。
-  if [[ "$n_assert" -ne "$n_assert_run" ]]; then
-    printf '%s: Assert mise version の grep が YYYY\\.M\\.P 形式でない行が %s 箇所\n' "$f" "$((n_assert_run - n_assert))"
+  if [[ "$n_assert" -ne "$total_assert" ]]; then
+    printf '%s: Assert mise version の grep が YYYY\\.M\\.P 形式でない行が %s 箇所\n' "$f" "$((total_assert - n_assert))"
     found=1
   fi
-  # mise-bump.yml には Assert ステップが無い。導入ステップのうち、直後に Assert が無いものは許す。
-  if [[ "$n_assert" -gt 0 ]]; then
-    while IFS= read -r a; do
-      [[ -n "$a" ]] || continue
-      if [[ "$a" != "$pin" ]]; then
-        printf '%s: Assert mise version が %s を検証している（version: は %s）\n' "$f" "$a" "$pin"
-        found=1
-      fi
-    done <<<"$assert_pins"
-  fi
-  if [[ "$n_assert" -gt 0 && "$n_assert" -ne "$n_setup" ]]; then
-    printf '%s: Setup mise が %s 箇所、Assert mise version が %s 箇所\n' "$f" "$n_setup" "$n_assert"
-    found=1
-  fi
+  while IFS= read -r a; do
+    [[ -n "$a" ]] || continue
+    if [[ "$a" != "$pin" ]]; then
+      printf '%s: Assert mise version が %s を検証している（version: は %s）\n' "$f" "$a" "$pin"
+      found=1
+    fi
+  done <<<"$assert_pins"
   return "$found"
 }
 
@@ -108,7 +131,7 @@ check_tree() {
     while IFS= read -r pair; do
       [[ -n "$pair" ]] || continue
       pairs+="$pair"$'\n'
-    done < <(pin_of "$f" | sort -u | sed "s#\$# $f#")
+    done < <(setup_versions "$f" | grep -E '^v?[0-9]{4}\.[0-9]+\.[0-9]+$' | sed 's/^v//' | sort -u | sed "s#\$# $f#")
   done
   if [[ "$n" -eq 0 ]]; then
     printf '%s: mise-action を使う workflow が無い\n' "$dir"
@@ -150,9 +173,23 @@ jobs:
     steps:
       - uses: actions/checkout@v7.0.1
 EOF
+cat >"$work/good/mise-bump.yml" <<'EOF'
+jobs:
+  bump:
+    steps:
+      - name: Setup mise (official action)
+        uses: jdx/mise-action@v5.3.0
+        with:
+          version: v2026.12.0
+EOF
 out="$(check_file "$work/good/new.yml"; check_file "$work/good/later.yml"; check_file "$work/good/no-action.yml")"
 if [[ -n "$out" ]]; then
   failures+=("v2026.12.0 以降の固定と、mise-action を使わない workflow が失敗する: $out")
+fi
+out="$(check_file "$work/good/mise-bump.yml")"
+rc=$?
+if [[ "$rc" != 0 || -n "$out" ]]; then
+  failures+=("例外の mise-bump.yml（Assert 無し）が失敗する（rc=$rc, out=$out）")
 fi
 
 mkdir -p "$work/bad"
@@ -188,12 +225,16 @@ jobs:
         uses: jdx/mise-action@v5.3.0
         with:
           version: v2026.12.0
+      - name: Assert mise version
+        run: mise --version | grep -q "2026\.12\.0" || { echo "::error::mise version mismatch"; exit 1; }
+  b:
+    steps:
       - name: Setup mise (official action)
         uses: jdx/mise-action@v5.3.0
         with:
           version: v2026.11.5
       - name: Assert mise version
-        run: mise --version | grep -q "2026\.12\.0" || { echo "::error::mise version mismatch"; exit 1; }
+        run: mise --version | grep -q "2026\.11\.5" || { echo "::error::mise version mismatch"; exit 1; }
 EOF
 out="$(check_file "$work/bad/two.yml")"
 if [[ $? != 1 ]]; then
@@ -209,8 +250,27 @@ jobs:
 EOF
 out="$(check_file "$work/bad/nopin.yml")"
 rc=$?
-if [[ "$rc" != 1 || "$out" != *"version: の pin が無い"* ]]; then
-  failures+=("mise-action に version: pin が無い workflow で失敗しない（rc=$rc, out=$out）")
+if [[ "$rc" != 1 || "$out" != *".with.version が無い"* ]]; then
+  failures+=("mise-action に .with.version が無い workflow で失敗しない（rc=$rc, out=$out）")
+fi
+
+# レビュー指摘の筋そのもの: uses に with を付けず、同じ step の env に version: を置いた囮。
+# テキストの行集めでは件数が合って通ってしまうが、mise-action には pin が無い。
+cat >"$work/bad/env-decoy.yml" <<'EOF'
+jobs:
+  a:
+    steps:
+      - name: Setup mise (official action)
+        uses: jdx/mise-action@v5.3.0
+        env:
+          version: v2026.12.0
+      - name: Assert mise version
+        run: mise --version | grep -q "2026\.12\.0" || { echo "::error::mise version mismatch"; exit 1; }
+EOF
+out="$(check_file "$work/bad/env-decoy.yml")"
+rc=$?
+if [[ "$rc" != 1 || "$out" != *".with.version が無い"* ]]; then
+  failures+=("env の version で埋め合わせる囮で失敗しない（rc=$rc, out=$out）")
 fi
 
 cat >"$work/bad/assert-form.yml" <<'EOF'
@@ -247,8 +307,29 @@ jobs:
 EOF
 out="$(check_file "$work/bad/count.yml")"
 rc=$?
-if [[ "$rc" != 1 || "$out" != *"Setup mise が 2 箇所、Assert mise version が 1 箇所"* ]]; then
+if [[ "$rc" != 1 || "$out" != *"job a で Setup mise が 2 箇所、Assert mise version が 1 箇所"* ]]; then
   failures+=("Setup と Assert の数の不一致で失敗しない（rc=$rc, out=$out）")
+fi
+
+# job をまたいだ相殺: job a は Setup だけ、job b は Assert だけ。ファイル全体の総数では
+# 1 対 1 で揃うため、総数の比較では検出できない。
+cat >"$work/bad/offset.yml" <<'EOF'
+jobs:
+  a:
+    steps:
+      - name: Setup mise (official action)
+        uses: jdx/mise-action@v5.3.0
+        with:
+          version: v2026.12.0
+  b:
+    steps:
+      - name: Assert mise version
+        run: mise --version | grep -q "2026\.12\.0" || { echo "::error::mise version mismatch"; exit 1; }
+EOF
+out="$(check_file "$work/bad/offset.yml")"
+rc=$?
+if [[ "$rc" != 1 || "$out" != *"job a で Setup mise が 1 箇所、Assert mise version が 0 箇所"* ]]; then
+  failures+=("job 間で相殺した Assert で失敗しない（rc=$rc, out=$out）")
 fi
 
 cat >"$work/bad/inline-nopin.yml" <<'EOF'
@@ -259,7 +340,7 @@ jobs:
 EOF
 out="$(check_file "$work/bad/inline-nopin.yml")"
 rc=$?
-if [[ "$rc" != 1 || "$out" != *"pin が無い"* ]]; then
+if [[ "$rc" != 1 || "$out" != *".with.version が無い"* ]]; then
   failures+=("1 行書きの uses で pin 無しが違反にならない（rc=$rc, out=$out）")
 fi
 
@@ -276,7 +357,7 @@ jobs:
 EOF
 out="$(check_file "$work/bad/mixed-pin.yml")"
 rc=$?
-if [[ "$rc" != 1 || "$out" != *"mise-action は 2 箇所だが、YYYY.M.P 形式の version: pin は 1 箇所"* ]]; then
+if [[ "$rc" != 1 || "$out" != *".with.version が無い"* ]]; then
   failures+=("片方だけ pin がある混在で失敗しない（rc=$rc, out=$out）")
 fi
 
@@ -295,7 +376,7 @@ jobs:
 EOF
 out="$(check_file "$work/bad/latest-pin.yml")"
 rc=$?
-if [[ "$rc" != 1 || "$out" != *"mise-action は 2 箇所だが、YYYY.M.P 形式の version: pin は 1 箇所"* ]]; then
+if [[ "$rc" != 1 || "$out" != *"YYYY.M.P 形式でない（latest）"* ]]; then
   failures+=("latest を pin した混在で失敗しない（rc=$rc, out=$out）")
 fi
 
@@ -326,6 +407,8 @@ jobs:
       - uses: jdx/mise-action@v5.3.0
         with:
           version: v2026.12.0
+      - name: Assert mise version
+        run: mise --version | grep -q "2026\.12\.0" || { echo "::error::mise version mismatch"; exit 1; }
 EOF
 out="$(check_tree "$work/goodtree")"
 rc=$?
