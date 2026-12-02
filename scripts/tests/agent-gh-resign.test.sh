@@ -12,6 +12,7 @@ failures=()
 
 BIN="$ROOT/bin"
 REMOTE_DIR="$ROOT/remote.git"
+OTHER_DIR="$ROOT/other.git"
 REPO="$ROOT/repo"
 mkdir -p "$BIN" "$REPO"
 
@@ -162,12 +163,15 @@ chmod +x "$BIN/fnox"
 # 本物の git でリポジトリを用意する。origin = 裸リポジトリ（ローカルパス）。
 git init -q --bare "$REMOTE_DIR"
 git -C "$REMOTE_DIR" symbolic-ref HEAD refs/heads/main
+git init -q --bare "$OTHER_DIR"
+git -C "$OTHER_DIR" symbolic-ref HEAD refs/heads/main
 git init -q "$REPO"
 git -C "$REPO" config user.name "pelway-dev[bot]"
 git -C "$REPO" config user.email "9+pelway-dev[bot]@users.noreply.github.com"
 # 環境の署名設定（commit.gpgsign 等）が混入しないよう、テスト用リポジトリでは署名を切る
 git -C "$REPO" config commit.gpgsign false
 git -C "$REPO" remote add origin "$REMOTE_DIR"
+git -C "$REPO" remote add other "$OTHER_DIR"
 echo base >"$REPO/exec.sh"
 chmod +x "$REPO/exec.sh"
 git -C "$REPO" add exec.sh
@@ -177,7 +181,7 @@ git -C "$REPO" push -q origin HEAD:main
 export PATH="$BIN:$PATH"
 export GH_TOKEN=fake-token
 export PELWAY_AGENT_PUSH_EMAIL='9+pelway-dev[bot]@users.noreply.github.com'
-export REMOTE_DIR
+export REMOTE_DIR OTHER_DIR
 export CALL_LOG="$ROOT/calls.log"
 
 # run_resign <name> [<remote> <branch>]: CALL_LOG を空にして agent-gh-resign を実行。RC に終了コード。
@@ -452,6 +456,54 @@ git -C "$REMOTE_DIR" cat-file -p "$origin_tip" | grep -q '^gpgsig ' ||
   failures+=("push_origin_only: remote tip unsigned")
 mutations=$(grep -c 'api graphql' "$CALL_LOG" || true)
 [[ "$mutations" == 1 ]] || failures+=("push_origin_only: $mutations mutations, want 1")
+
+# --- 9d. fallback の実 push remote が upstream と違うときは upstream 側の API を呼ばない（#685 round 6） ---
+push_mismatch_case() {
+  local name="$1" branch="$2" configure="$3"
+  shift 3
+  git -C "$REPO" switch -qc "$branch" origin/main
+  echo "$name-base" >"$REPO/$name-base.txt"
+  git -C "$REPO" add "$name-base.txt"
+  git -C "$REPO" commit -qm "feat: $name base"
+  git -C "$REPO" push -qu origin HEAD
+  git -C "$REPO" push -q other "HEAD:refs/heads/$branch"
+  git -C "$REPO" branch -q --set-upstream-to="origin/$branch"
+  # upstream 側には今回の push と関係ない署名なしコミットを置く。誤って upstream の
+  # remote で resign が走れば API を呼ぶ状態にし、fail-closed では API 0 回と区別する。
+  echo "$name-stray" >"$REPO/$name-stray.txt"
+  git -C "$REPO" add "$name-stray.txt"
+  git -C "$REPO" commit -qm "feat: $name stray"
+  stray_sha="$(git -C "$REPO" rev-parse HEAD)"
+  git -C "$REPO" push -q --no-verify origin "$stray_sha:refs/heads/$branch"
+  git -C "$REPO" update-ref "refs/remotes/origin/$branch" "$stray_sha"
+  git -C "$REPO" reset -q --hard HEAD^
+  echo "$name-new" >"$REPO/$name-new.txt"
+  git -C "$REPO" add "$name-new.txt"
+  git -C "$REPO" commit -qm "feat: $name new"
+  if [[ "$configure" == pushremote ]]; then
+    git -C "$REPO" config "branch.$branch.pushRemote" other
+  fi
+  local origin_before other_before
+  origin_before="$(git -C "$REMOTE_DIR" rev-parse "refs/heads/$branch")"
+  other_before="$(git -C "$OTHER_DIR" rev-parse "refs/heads/$branch")"
+  : >"$CALL_LOG"
+  (cd "$REPO" && PELWAY_AGENT_FNOX_CONFIG="$ROOT/fnox.toml" PELWAY_AGENT_SKIP_VERIFY_GATE=1 bash "$AGENT_GH" dev git push "$@" \
+    >"$ROOT/$name.out" 2>"$ROOT/$name.err")
+  RC=$?
+  [[ "$RC" == 0 ]] || failures+=("$name: exit $RC, want 0 ($(cat "$ROOT/$name.err"))")
+  local api_calls
+  api_calls=$(grep -c '^ARGS=api ' "$CALL_LOG" || true)
+  [[ "$api_calls" == 0 ]] || failures+=("$name: $api_calls api calls, want 0")
+  [[ "$(git -C "$REMOTE_DIR" rev-parse "refs/heads/$branch")" == "$origin_before" ]] ||
+    failures+=("$name: upstream origin ref moved")
+  [[ "$(git -C "$OTHER_DIR" rev-parse "refs/heads/$branch")" != "$other_before" ]] ||
+    failures+=("$name: other remote did not receive the push")
+  git -C "$REPO" switch -q --detach origin/main
+  git -C "$REPO" branch -qD "$branch" 2>/dev/null || true
+}
+push_mismatch_case pushreal_branch_pushremote_mismatch agent/pushremote-mismatch pushremote
+push_mismatch_case pushreal_positional_beats_repo agent/positional-beats-repo none --repo origin other
+push_mismatch_case pushreal_url_single agent/url-single none "$OTHER_DIR"
 
 # --- 10. 決めた追跡 ref が無いときは、署名なしのまま残ったことを警告して終了コード 0 ---
 run_resign resign_no_tracking origin agent/nope

@@ -13,39 +13,21 @@
 
 ## 失敗の筋（最終）
 
-- 失敗の筋: `.github/workflows/` への変更を含む push を createCommitOnBranch で作り直そうとして失敗し、元ブランチが巻き戻ったまま残る。
-  確かめ方: `bash scripts/tests/agent-gh-resign.test.sh` の `resign_workflow_guard` で、ref 作成・更新 API が呼ばれずリモート先頭が変わらないことを確かめる。
-- 失敗の筋: 以前からブランチに残っている署名なしコミットまで対象に拾い、今回 push した範囲外のコミットを不完全に作り直す。
-  確かめ方: `bash scripts/tests/agent-gh-resign.test.sh` の `resign_current_push_only` で、mutation が今回の App コミット 1 件だけであることを確かめる。
-- 失敗の筋: author または committer の名前か email が対象 App でないコミットを API 上の App 名義に取り違えて再作成し、監査上の帰属を壊す。
-  確かめ方: `bash scripts/tests/agent-gh-resign.test.sh` の `resign_human_in_push` と `resign_bot_email_mismatch` で、API 呼び出しが 0 回で警告が出ることを確かめる。
-- 失敗の筋: refspec を省いた push で base が `agent-gh-resign` に渡らず、base 未指定の fail-closed 動作によって署名なしのコミットが残る。
-  確かめ方: `bash scripts/tests/agent-gh-resign.test.sh` の `push_upstream_fallback` で、refspec を省いた push の最終状態が署名付きになることを確かめる。
-- 失敗の筋: 空コミット、mode 変更、symlink、submodule、マージなど API で表現できないコミットを部分的に作り直し、tree が元と食い違う。
-  確かめ方: `bash scripts/tests/agent-gh-resign.test.sh` の `check_unrepresentable` で、各種類について ref 作成・更新 API が呼ばれずリモート先頭が変わらないことを確かめる。
-- 失敗の筋: mutation の途中失敗で、作成済みの分だけ元ブランチに反映された部分状態が残る。
-  確かめ方: `bash scripts/tests/agent-gh-resign.test.sh` の `resign_mutation_failure` で、元ブランチへの PATCH が 0 回、一時ブランチの DELETE が 1 回、リモート先頭が元の SHA のままであることを確かめる。
-- 失敗の筋: 付け替え後の食い違いが標準エラーだけに残り、巡回側が検知できない。
-  確かめ方: `bash scripts/tests/agent-gh-resign.test.sh` の `resign_postverify_alert` と `bash scripts/tests/conductor-watch-resign-alert.test.sh` で、キュー通知、conductor-watch の出力、不正値の拒否を確かめる。
-
-- 失敗の筋: `resign-alert` の `reason` が文字列でない要求で巡回が TypeError で落ち、後ろに並ぶ正当なキュー要求まで止まる。
-  確かめ方: `bash scripts/tests/conductor-watch-resign-alert.test.sh` の `bad_reason` で、`.error` と `QUEUE ... error` 行が出て、後ろの正当な要求が同じ巡回で処理されることを確かめる。
-- 失敗の筋: 作り直した先頭 tree が元と違うのに元ブランチを動かし、再現できない差分を署名付きに見せる。
-  確かめ方: `bash scripts/tests/agent-gh-resign.test.sh` の `resign_tree_mismatch` で、終了コード 4・元ブランチへの PATCH 0 回・DELETE 1 回・リモート先頭不変を確かめる。
-- 失敗の筋: 署名済みと署名なしが混ざる範囲を作り直し、既存の署名済みコミットの親関係を壊す。
-  確かめ方: `bash scripts/tests/agent-gh-resign.test.sh` の `resign_mixed_signatures` で、警告が出て gh api 0 回・リモート先頭不変であることを確かめる。
-- 失敗の筋: 先頭コミットが push 前のリモート先頭に直結しない範囲を作り直し、amend や rebase で外れた履歴を別の形に付け替える。
-  確かめ方: `bash scripts/tests/agent-gh-resign.test.sh` の `resign_nonff_base` で、警告が出て gh api 0 回・リモート先頭不変であることを確かめる。
-
-- 失敗の筋: refspec らしい位置引数を remote と取り違え、存在しない追跡 ref を引いて今回のコミットを署名しない。
-  確かめ方: `bash scripts/tests/agent-gh-resign.test.sh` の `push_origin_only` で remote だけを指定した push の最終状態が署名付きで mutation が 1 件であることを確かめる。`git push HEAD` と `git push <branch>` は git 2.56.1 が remote 解釈で拒否することを実機で確かめたため、これらの形で push が成功する経路は試験にできない。
-
-- 失敗の筋: refs/replace で内容だけを差し替えたコミットを読み、実際に push したものと違う内容に Verified 署名を付ける。
-  確かめ方: `bash scripts/tests/agent-gh-resign.test.sh` の `resign_replace_fixture` で、replace ref を置いても元の内容が再現されることを確かめる。
-- 失敗の筋: fallback の実 push repository を upstream の remote と取り違え、今回 push していない remote の同名ブランチを見て署名しない、または範囲外を付け替える。
-  確かめ方: `bash scripts/tests/agent-gh.test.sh` の `push_branch_pushremote_mismatch`・`push_positional_beats_repo`・`push_url_single` で、upstream 側の ref API が 0 回であることを確かめる。
-- 失敗の筋: createCommitOnBranch の途中に別の push が入り、元ブランチの force 付け替えがそのコミットを上書きする。
-  確かめ方: `bash scripts/tests/agent-gh-resign.test.sh` の `resign_lease_race` で、並行 push fixture が元ブランチに残り、一時ブランチの DELETE が 1 回、非 0 で終わることを確かめる。
+- 失敗の筋: `.github/workflows/` への変更を含む push を createCommitOnBranch で作り直そうとして失敗し、元ブランチが巻き戻ったまま残る。確かめ方: `bash scripts/tests/agent-gh-resign.test.sh` の `resign_workflow_guard` で、ref 作成・更新 API が呼ばれずリモート先頭が変わらないことを確かめる。
+- 失敗の筋: 以前からブランチに残っている署名なしコミットまで対象に拾い、今回 push した範囲外のコミットを不完全に作り直す。確かめ方: `bash scripts/tests/agent-gh-resign.test.sh` の `resign_current_push_only` で、mutation が今回の App コミット 1 件だけであることを確かめる。
+- 失敗の筋: author または committer の名前か email が対象 App でないコミットを API 上の App 名義に取り違えて再作成し、監査上の帰属を壊す。確かめ方: `bash scripts/tests/agent-gh-resign.test.sh` の `resign_human_in_push` と `resign_bot_email_mismatch` で、API 呼び出しが 0 回で警告が出ることを確かめる。
+- 失敗の筋: refspec を省いた push で base が `agent-gh-resign` に渡らず、base 未指定の fail-closed 動作によって署名なしのコミットが残る。確かめ方: `bash scripts/tests/agent-gh-resign.test.sh` の `push_upstream_fallback` で、refspec を省いた push の最終状態が署名付きになることを確かめる。
+- 失敗の筋: 空コミット、mode 変更、symlink、submodule、マージなど API で表現できないコミットを部分的に作り直し、tree が元と食い違う。確かめ方: `bash scripts/tests/agent-gh-resign.test.sh` の `check_unrepresentable` で、各種類について ref 作成・更新 API が呼ばれずリモート先頭が変わらないことを確かめる。
+- 失敗の筋: mutation の途中失敗で、作成済みの分だけ元ブランチに反映された部分状態が残る。確かめ方: `bash scripts/tests/agent-gh-resign.test.sh` の `resign_mutation_failure` で、元ブランチへの PATCH が 0 回、一時ブランチの DELETE が 1 回、リモート先頭が元の SHA のままであることを確かめる。
+- 失敗の筋: 付け替え後の食い違いが標準エラーだけに残り、巡回側が検知できない。確かめ方: `bash scripts/tests/agent-gh-resign.test.sh` の `resign_postverify_alert` と `bash scripts/tests/conductor-watch-resign-alert.test.sh` で、キュー通知、conductor-watch の出力、不正値の拒否を確かめる。
+- 失敗の筋: `resign-alert` の `reason` が文字列でない要求で巡回が TypeError で落ち、後ろに並ぶ正当なキュー要求まで止まる。確かめ方: `bash scripts/tests/conductor-watch-resign-alert.test.sh` の `bad_reason` で、`.error` と `QUEUE ... error` 行が出て、後ろの正当な要求が同じ巡回で処理されることを確かめる。
+- 失敗の筋: 作り直した先頭 tree が元と違うのに元ブランチを動かし、再現できない差分を署名付きに見せる。確かめ方: `bash scripts/tests/agent-gh-resign.test.sh` の `resign_tree_mismatch` で、終了コード 4・元ブランチへの PATCH 0 回・DELETE 1 回・リモート先頭不変を確かめる。
+- 失敗の筋: 署名済みと署名なしが混ざる範囲を作り直し、既存の署名済みコミットの親関係を壊す。確かめ方: `bash scripts/tests/agent-gh-resign.test.sh` の `resign_mixed_signatures` で、警告が出て gh api 0 回・リモート先頭不変であることを確かめる。
+- 失敗の筋: 先頭コミットが push 前のリモート先頭に直結しない範囲を作り直し、amend や rebase で外れた履歴を別の形に付け替える。確かめ方: `bash scripts/tests/agent-gh-resign.test.sh` の `resign_nonff_base` で、警告が出て gh api 0 回・リモート先頭不変であることを確かめる。
+- 失敗の筋: refspec らしい位置引数を remote と取り違え、存在しない追跡 ref を引いて今回のコミットを署名しない。確かめ方: `bash scripts/tests/agent-gh-resign.test.sh` の `push_origin_only` で remote だけを指定した push の最終状態が署名付きで mutation が 1 件であることを確かめる。`git push HEAD` と `git push <branch>` は git 2.56.1 が remote 解釈で拒否することを実機で確かめたため、これらの形で push が成功する経路は試験にできない。
+- 失敗の筋: refs/replace で内容だけを差し替えたコミットを読み、実際に push したものと違う内容に Verified 署名を付ける。確かめ方: `bash scripts/tests/agent-gh-resign.test.sh` の `resign_replace_fixture` で、replace ref を置いても元の内容が再現されることを確かめる。
+- 失敗の筋: fallback の実 push repository を upstream の remote と取り違え、今回 push していない remote の同名ブランチを見て署名しない、または範囲外を付け替える。確かめ方: `bash scripts/tests/agent-gh-resign.test.sh` の `pushreal_branch_pushremote_mismatch`・`pushreal_positional_beats_repo`・`pushreal_url_single` で、upstream 側の ref API が 0 回であることを確かめる。
+- 失敗の筋: createCommitOnBranch の途中に別の push が入り、元ブランチの force 付け替えがそのコミットを上書きする。確かめ方: `bash scripts/tests/agent-gh-resign.test.sh` の `resign_lease_race` で、並行 push fixture が元ブランチに残り、一時ブランチの DELETE が 1 回、非 0で終わることを確かめる。
 
 実装前の筋のうち外したものはない。round 2 で upstream fallback の base 欠落と、bot 名に外部の email を組み合わせたコミットの筋を足した。round 3 でキューの型崩れ、tree 照合、署名済み・署名なしの混在、base 非直結の筋を足した。round 4 で位置引数と remote の取り違えの筋を足した。round 5 で refs/replace の筋を足した。round 6 で push repository の取り違えと並行 push の上書きの筋を足した。
 
