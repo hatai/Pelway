@@ -2,7 +2,7 @@
 //!
 //! - 既定の待ち受けは loopback の固定ポート
 //!   [`DEMO_SERVER_DEFAULT_BIND_ADDR`]（クライアント側の接続先と揃える）。
-//! - `PELWAY_DEMO_BIND_ADDR` で待ち受けアドレスを差し替えられるが、loopback 以外は
+//! - `PELWAY_DEMO_BIND_ADDR` で待ち受けアドレスを差し替えられるが、`127.0.0.1` 以外は
 //!   `pelway-http` のサーバー入口が拒否する。
 //! - 保存部は起動ごとに [`DataStore::new_demo_seeded_with_basis`] を作るメモリだけの
 //!   状態で、プロセスを止めると初期状態へ戻る。
