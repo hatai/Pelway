@@ -101,3 +101,15 @@
   確かめ方: `docs/dev-environment.md` の残存経路の一覧に `git grep -O<コマンド>` の項目が残っていることを確認する
 - 失敗の筋: 文書の更新を、エージェントがリポジトリ外の `~/.claude-review/settings.json` を変更した結果のように書くと、設定の適用者と PR の範囲を誤認させる
   確かめ方: PR 本文と `docs/dev-environment.md` の記述に、設定は hatai が手で適用し、この PR は記録の更新であることが書かれていることを確認する
+
+## 実装者メモ（round 8）
+
+対象 head: 09161bb5bc91be34df60996ae20dadf96809ae68
+
+1. 詰まった箇所: 手順 6: 最初の verify は RUSTSEC-2026-0620 で落ちたため main を merge した。push は hatai 名義の未 push コミットで止まり、同じ tree の nit 修正と merge を `scripts/agent-gh` の名義で作り直した。merge commit は `createCommitOnBranch` で表現できず署名なしのまま
+2. 曖昧だった文: 「有効な Approve のレビュー（複数の担当ならその全員）の nit に、行頭が `[文書のずれ]` のものが残っていれば、`pr ready` の前に直す。」（`.agents/skills/implement-issue/SKILL.md` 手順 9）→ `[文書のずれ]` の 1 件だけを直し、ほかの nit は直さなかった
+3. 仮定と解釈: 実レビュー 9 セッションの記録は `verdict: failed` の有無までで、投稿成功の照合ではないと解釈し、未確認項目を残した。codex の自動再開は開発リードの指示で待たない
+4. 足りなかった情報・検証手段: T3 の `link_pull_request` は MCP 接続失敗で使えなかった。merge commit を GitHub App の Verified 署名に付け替える手段は `agent-gh-resign` に無い
+5. 改善案: `scripts/agent-gh-resign` の説明に「merge を含むブランチでは後続コミットも署名付け替えを skip する」を明記する
+
+使ったスキル: implement-issue、write-pull-request、pr-watch、command-team（test-driven-development は文書のみの変更で対象外）
