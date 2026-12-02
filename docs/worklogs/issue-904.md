@@ -155,6 +155,13 @@
 - なし（理由: 受け入れ条件 1 は切り分けコメント https://github.com/hatai/Pelway/issues/904#issuecomment-7337310604 に結果が残っており、コードで確かめるものではない）
 - なし（理由: 受け入れ条件 2〜4 は main に入った後の nightly の run で確かめるもので、この PR の差分では確かめられない）
 
+## 失敗の筋の見直し（round 6）
+
+- 失敗の筋: ツリー検査の対象判定がテキストの prefilter（裸の plain scalar の `uses:` 行だけに一致）なので、YAML として有効な引用符付き `uses: "jdx/mise-action@…"` や flow mapping `- {uses: …}` だけで mise-action を使う workflow は検査自体が飛ぶ。pin 無し・旧版・latest が書かれていても PASS する
+  確かめ方: `bash scripts/tests/mise-pin.test.sh` の前半（引用符付き・flow mapping で pin の無い一時 workflow がツリー検査で失敗すること）と、対象判定を yq parse の `.uses` に委ねること（prefilter を捨てる）
+- 失敗の筋: Assert が Setup の直後に無くても（順序が崩れていても）job 内の件数が合えば通る。Assert の意味は版の不一致に早く気付くことなので、後ろに離れると検証が役に立たない
+  確かめ方: 同テストの前半（Setup と Assert の間に別 step を挟んだ一時 workflow で失敗すること）と、job ごとの step 列で Setup の直後が Assert であること（SA の対）を検査すること
+
 ## 実装者メモ（round 5）
 
 対象 head: f9dcb76298c0e0920cf7f0aa1c87d45a1a265567
@@ -179,6 +186,35 @@
   確かめ方: 同テストの前半（1 行書きで pin の無い一時 workflow、および 1 行書きで旧版を pin した一時 workflow がツリー検査で失敗すること。`*.yaml` は版の揃った良い fixture に混ぜて拾われることを確かめる）
 - 失敗の筋: Assert mise version の grep の引数が `YYYY\.M\.P`（両ドットをエスケープ）の形で書かれていない（`2026\.12.0` の部分エスケープや `2026\x12\x0` のような任意文字）。照合が緩むうえ抽出が 0 件になり検査が飛ぶ
   確かめ方: 同テストの前半（部分エスケープと `\x` 形式の各一時 workflow で失敗すること）と、step の `.run` から `\\\.` の厳密な形だけを抽出し、抽出件数と Assert step 数の一致を検査すること
+- 失敗の筋: `version:` を上げても `Assert mise version` ステップが旧版を検証したままで、導入ステップの直後に落ちる
+  確かめ方: 同テストの前半（`version: v2026.12.0` と `grep -q "2026\.11\.5"` の一時 workflow で失敗すること）と後半（抽出した版が pin と一致すること）
+- なし（理由: 受け入れ条件 1 は切り分けコメント https://github.com/hatai/Pelway/issues/904#issuecomment-7337310604 に結果が残っており、コードで確かめるものではない）
+- なし（理由: 受け入れ条件 2〜4 は main に入った後の nightly の run で確かめるもので、この PR の差分では確かめられない）
+
+## 実装者メモ（round 6）
+
+対象 head: このコミット自身（開発リードの指示「実装メモだけのコミットは増やさない」に従い、修正とメモを 1 つのコミットにまとめた）
+
+1. 詰まった箇所: (a) yq v4 が `if/then/elif/end` を扱えるか確かめてから step 列の写像に使った（扱えた。実 workflow はすべて S の直後が A で、順序の検査を入れても現状を壊さないことを先に確かめた）。(b) bash の `${seq//SA/}` は左からの 1 pass で SA の対を除く。`SSAA` のような並びは `SA` が残り、`ASA` は `A` が残るため、順序と数の違反を 1 つの写像で検出できる。(c) red-control の harness でネストした quoting に一度失敗したが、実測の出力は両方向とも取れていた
+2. 曖昧だった文: nit「文言を合わせるか、順序まで検査する」→ 順序の検査を選んだ。理由: 実 workflow がすべて SA の対になっていることを先に確かめられ、順序は Assert の意味（版の不一致に早く気付く）そのものなので、文言を下げるより不変条件を強める方がよい
+3. 仮定と解釈: nit 2 件とも直す判断。理由: (1) 順序の検査は step 列の写像で SA の対を確かめるだけで、件数の検査を包含して単純になった。(2) two.yml の期待は文言を固定するだけで fixture の穴が閉じる。must-fix の対象判定は prefilter を捨てて yq parse の `.uses` に委ね、parse できない YAML は違反にした（pickup できない表記という筋そのものが消える）
+4. 足りなかった情報・検証手段: なし
+5. 改善案: 引用符付き・flow mapping・順序崩れの 3 つを negative fixture 化した。同じ筋の再発は fixture が落ちる
+
+使ったスキル: implement-issue
+
+## 失敗の筋（round 6 の最終）
+
+- 失敗の筋: YAML として有効な表記（引用符付き `uses: "jdx/mise-action@…"`・flow mapping `- {uses: …}`）だけで mise-action を使う workflow が検査の対象から抜け、pin 無し・旧版・latest があっても PASS する
+  確かめ方: `bash scripts/tests/mise-pin.test.sh` の前半（引用符付き・flow mapping で pin の無い一時 workflow がツリー検査で失敗すること）と、対象判定を yq parse の `.uses` に委ねること（red 実証: round 5 の実装では両方とも「mise-action を使う workflow が無い」で検査自体が飛び、round 6 の実装は rc=1）
+- 失敗の筋: Assert が Setup の直後に無い（間に別 step がある・順序が逆・数だけ合っている）と、版の不一致に早く気付くという Assert の意味が無い
+  確かめ方: 同テストの前半（間に別 step を挟んだ一時 workflow で失敗すること）と、job ごとの step 列で SA の対以外の S・A が残れば違反にすること
+- 失敗の筋: mise-action の step に `.with.version` が無い（with ごと無い・version キーが無い・`latest` など pin でない値）と、pin されていない mise 本体が入る
+  確かめ方: 同テストの前半（env に版を置いた囮、pin 無し、latest、片方だけ pin の混在の各一時 workflow で失敗すること）と、yq で step ごとに `.with.version` の存在・形式・下限を検査すること
+- 失敗の筋: workflow どうしで版が食い違う
+  確かめ方: 同テストの前半（下限を満たす 2 版を別ファイルに置いた一時 workflow 群で `check_tree` が失敗すること）と後半（pin を workflow 間で集め、2 つ以上の版で違反にすること）
+- 失敗の筋: Assert mise version の grep の引数が `YYYY\.M\.P`（両ドットをエスケープ）の形で書かれていない（部分エスケープや `\x` のような任意文字）。照合が緩むうえ抽出が 0 件になり検査が飛ぶ
+  確かめ方: 同テストの前半（部分エスケープと `\x` 形式の各一時 workflow で失敗すること）と、step の `.run` から厳密な形だけを抽出し、抽出件数と Assert step 数の一致を検査すること
 - 失敗の筋: `version:` を上げても `Assert mise version` ステップが旧版を検証したままで、導入ステップの直後に落ちる
   確かめ方: 同テストの前半（`version: v2026.12.0` と `grep -q "2026\.11\.5"` の一時 workflow で失敗すること）と後半（抽出した版が pin と一致すること）
 - なし（理由: 受け入れ条件 1 は切り分けコメント https://github.com/hatai/Pelway/issues/904#issuecomment-7337310604 に結果が残っており、コードで確かめるものではない）

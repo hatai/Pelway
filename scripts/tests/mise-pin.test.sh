@@ -6,8 +6,9 @@
 #   - jdx/mise-action を使う step には .with.version があり、workflow 内でも workflow 間でも、
 #     v2026.12.0 以降のただ一つの版であること（テキストの行集めでは step と対応付かず、
 #     env や別 action の version で埋め合わせられるため、yq で step に対応付けて検査する）
-#   - 各 Setup mise ステップの直後の Assert mise version は、同じ版を検証すること。
-#     数は job ごとに一致すること（ファイル全体の総数だと job 間の相殺を検出できない）
+#   - 各 Setup mise ステップの直後に Assert mise version があり、同じ版を検証すること
+#     （順序と数を job ごとの step 列で検査する。ファイル全体の総数だと job 間の相殺を、
+#     件数の一致だけだと順序の崩れを検出できない）
 #   - Assert の grep の引数は YYYY\.M\.P の形（両ドットをエスケープ）であること。
 #     外れると照合が任意文字一致に緩むうえ、抽出が 0 件になって検査が飛ぶ
 # 対象は mise-action を使うすべての workflow（verify・nightly・security-scan・mise-bump）。
@@ -25,10 +26,6 @@ ver_ge() {
   [[ "${a%%.*}" -eq "${b%%.*}" && "${a#*.}" -ge "${b#*.}" ]]
 }
 
-# uses: jdx/mise-action の行の形。ツリー検査で対象ファイルを安く絞るためだけに使い、
-# 検査の本体は yq の parse に委ねる。字下げだけの書き方と `- uses:` の 1 行書きの両方を拾う。
-USES_PATTERN='^[[:space:]]*(-[[:space:]]+)?uses: jdx/mise-action@'
-
 # Assert を持たない workflow（ファイル名で明示する例外）。mise-bump.yml は週次の
 # ツール更新 PR を作るだけで、導入の直後に版を確かめる設計にしていない。
 ASSERT_EXEMPT="mise-bump.yml"
@@ -42,14 +39,13 @@ setup_versions() {
 
 # check_file <file>: 違反を 1 行 1 件で標準出力に出す。違反があれば 1、無ければ 0 を返す。
 check_file() {
-  local f="$1" base found=0 njobs i jname nsetup nassert v pin uniq a
+  local f="$1" base found=0 njobs i jname nassert v pin uniq a
   local versions=()
   base="$(basename "$f")"
   njobs="$(yq '.jobs | length' "$f")"
   local total_assert=0
   for ((i = 0; i < njobs; i++)); do
     jname="$(yq -r ".jobs | to_entries[$i] | .key" "$f")"
-    nsetup="$(yq "[.jobs | to_entries[$i] | .value.steps[]? | select(.uses // \"\" | test(\"^jdx/mise-action@\"))] | length" "$f")"
     nassert="$(yq "[.jobs | to_entries[$i] | .value.steps[]? | select(.run // \"\" | test(\"mise --version\"))] | length" "$f")"
     total_assert=$((total_assert + nassert))
     while IFS= read -r v; do
@@ -65,11 +61,17 @@ check_file() {
       fi
       versions+=("${v#v}")
     done < <(yq -r ".jobs | to_entries[$i] | .value.steps[]? | select(.uses // \"\" | test(\"^jdx/mise-action@\")) | .with.version // \"MISSING\"" "$f")
-    # Assert の数は job ごとに Setup の数と一致する。ファイル全体の総数だと、
-    # 片方の job で省略した Assert を別 job の余分な Assert で相殺できてしまう。
-    if [[ " $ASSERT_EXEMPT " != *" $base "* && "$nsetup" -gt 0 && "$nsetup" -ne "$nassert" ]]; then
-      printf '%s: job %s で Setup mise が %s 箇所、Assert mise version が %s 箇所\n' "$f" "$jname" "$nsetup" "$nassert"
-      found=1
+    # Assert は Setup の直後になければならない。step 列を S（mise-action）・A（Assert）・-（その他）に
+    # 写し、SA の対を除いた残りに S・A があれば違反（順序の崩れと数の不一致の両方を検出する。
+    # ファイル全体の総数だと job 間の相殺を、件数の一致だけだと順序の崩れを検出できない）。
+    if [[ " $ASSERT_EXEMPT " != *" $base "* ]]; then
+      local seq rest
+      seq="$(yq -r "[.jobs | to_entries[$i] | .value.steps[]? | if (.uses // \"\" | test(\"^jdx/mise-action@\")) then \"S\" elif (.run // \"\" | test(\"mise --version\")) then \"A\" else \"-\" end] | join(\"\")" "$f")"
+      rest="${seq//SA/}"
+      if [[ "$rest" =~ [SA] ]]; then
+        printf '%s: job %s で Setup mise の直後に Assert mise version が無いか、数が合わない（step 列: %s）\n' "$f" "$jname" "$seq"
+        found=1
+      fi
     fi
   done
   if [[ "${#versions[@]}" -eq 0 ]]; then
@@ -117,10 +119,17 @@ check_file() {
 # （比べないと「workflow どうしで版が食い違う」は絶対に失敗しない）。
 # 違反を 1 行 1 件で標準出力に出す。違反があれば 1、無ければ 0。mise-action の workflow が無ければ 2。
 check_tree() {
-  local dir="$1" f out rc n=0 found=0 pair pairs="" distinct
+  local dir="$1" f out rc n=0 found=0 pair pairs="" distinct nuses
   for f in "$dir"/*.yml "$dir"/*.yaml; do
     [[ -f "$f" ]] || continue
-    grep -qE "$USES_PATTERN" "$f" || continue
+    # 対象判定も yq の parse に委ねる。テキストの prefilter だと、YAML として有効な
+    # 引用符付きや flow mapping の uses だけの workflow が検査自体から抜ける。
+    if ! nuses="$(yq "[.jobs[].steps[]? | select(.uses // \"\" | test(\"^jdx/mise-action@\"))] | length" "$f" 2>/dev/null)"; then
+      printf '%s: YAML として parse できない\n' "$f"
+      found=1
+      continue
+    fi
+    [[ "$nuses" -gt 0 ]] || continue
     n=$((n + 1))
     out="$(check_file "$f")"
     rc=$?
@@ -237,8 +246,9 @@ jobs:
         run: mise --version | grep -q "2026\.11\.5" || { echo "::error::mise version mismatch"; exit 1; }
 EOF
 out="$(check_file "$work/bad/two.yml")"
-if [[ $? != 1 ]]; then
-  failures+=("版が 2 つある workflow が失敗しない")
+rc=$?
+if [[ "$rc" != 1 || "$out" != *"1 つの YYYY.M.P ではない"* ]]; then
+  failures+=("版が 2 つある workflow で一意性の違反が出ない（rc=$rc, out=$out）")
 fi
 
 cat >"$work/bad/nopin.yml" <<'EOF'
@@ -307,7 +317,7 @@ jobs:
 EOF
 out="$(check_file "$work/bad/count.yml")"
 rc=$?
-if [[ "$rc" != 1 || "$out" != *"job a で Setup mise が 2 箇所、Assert mise version が 1 箇所"* ]]; then
+if [[ "$rc" != 1 || "$out" != *"直後に Assert mise version が無いか、数が合わない"* ]]; then
   failures+=("Setup と Assert の数の不一致で失敗しない（rc=$rc, out=$out）")
 fi
 
@@ -328,8 +338,27 @@ jobs:
 EOF
 out="$(check_file "$work/bad/offset.yml")"
 rc=$?
-if [[ "$rc" != 1 || "$out" != *"job a で Setup mise が 1 箇所、Assert mise version が 0 箇所"* ]]; then
+if [[ "$rc" != 1 || "$out" != *"直後に Assert mise version が無いか、数が合わない"* ]]; then
   failures+=("job 間で相殺した Assert で失敗しない（rc=$rc, out=$out）")
+fi
+
+# 順序の崩れ: Setup と Assert の間に別 step がある。件数は合っていても検出できる。
+cat >"$work/bad/order.yml" <<'EOF'
+jobs:
+  a:
+    steps:
+      - name: Setup mise (official action)
+        uses: jdx/mise-action@v5.3.0
+        with:
+          version: v2026.12.0
+      - uses: actions/checkout@v7.0.1
+      - name: Assert mise version
+        run: mise --version | grep -q "2026\.12\.0" || { echo "::error::mise version mismatch"; exit 1; }
+EOF
+out="$(check_file "$work/bad/order.yml")"
+rc=$?
+if [[ "$rc" != 1 || "$out" != *"直後に Assert mise version が無いか、数が合わない"* ]]; then
+  failures+=("Setup と Assert の間に別 step があっても失敗しない（rc=$rc, out=$out）")
 fi
 
 cat >"$work/bad/inline-nopin.yml" <<'EOF'
@@ -438,6 +467,35 @@ out="$(check_tree "$work/badtree-inline")"
 rc=$?
 if [[ "$rc" != 1 || "$out" != *"は v2026.12.0 未満"* ]]; then
   failures+=("1 行書きの uses の workflow がツリー検査で失敗しない（rc=$rc, out=$out）")
+fi
+
+# 引用符付きの uses: YAML としては同じ値だが、テキストの prefilter では拾えない形。
+mkdir -p "$work/badtree-quoted"
+cat >"$work/badtree-quoted/q.yml" <<'EOF'
+jobs:
+  a:
+    steps:
+      - name: Setup mise (official action)
+        uses: "jdx/mise-action@v5.3.0"
+EOF
+out="$(check_tree "$work/badtree-quoted")"
+rc=$?
+if [[ "$rc" != 1 || "$out" != *".with.version が無い"* ]]; then
+  failures+=("引用符付きの uses の workflow がツリー検査で失敗しない（rc=$rc, out=$out）")
+fi
+
+# flow mapping の uses: これも YAML としては同じ値。
+mkdir -p "$work/badtree-flow"
+cat >"$work/badtree-flow/flow.yml" <<'EOF'
+jobs:
+  a:
+    steps:
+      - {uses: "jdx/mise-action@v5.3.0"}
+EOF
+out="$(check_tree "$work/badtree-flow")"
+rc=$?
+if [[ "$rc" != 1 || "$out" != *".with.version が無い"* ]]; then
+  failures+=("flow mapping の uses の workflow がツリー検査で失敗しない（rc=$rc, out=$out）")
 fi
 
 # ---- リポジトリの workflow。
