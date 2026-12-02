@@ -115,6 +115,13 @@
 - なし（理由: 受け入れ条件 1 は切り分けコメント https://github.com/hatai/Pelway/issues/904#issuecomment-7337310604 に結果が残っており、コードで確かめるものではない）
 - なし（理由: 受け入れ条件 2〜4 は main に入った後の nightly の run で確かめるもので、この PR の差分では確かめられない）
 
+## 失敗の筋の見直し（round 5）
+
+- 失敗の筋: pin の抽出が workflow 全体のテキストから `version:` らしき行を集めるため、mise-action の step の `.with.version` と対応付かない。uses に `with` を付けず同じ step の `env:` に `version:` を置く（または別 action の input・job の env で埋め合わせる）と、実際には pin されていない mise-action が検査を通る。write 権限を持つ mise-bump に入るとレビュー済みでない将来の mise release が automation で動く
+  確かめ方: `bash scripts/tests/mise-pin.test.sh` の前半（env に版を置いた囮の一時 workflow で失敗すること）と、yq で `.jobs[].steps[]` の `uses` が `jdx/mise-action@` で始まる step ごとに `.with.version` の存在・形式・下限を検査すること
+- 失敗の筋: Assert の数がファイル全体の総数の比較なので、片方の job で省略した Assert を別 job の余分な Assert で相殺する配置や、Assert を全部消す変更を検出できない
+  確かめ方: 同テストの前半（job をまたいで相殺した一時 workflow で失敗すること）と、job ごとに Setup と Assert の数を比べ、Assert を持たない workflow（mise-bump.yml）を明示的な例外にすること
+
 ## 実装者メモ（round 4）
 
 対象 head: 9e2b148043ced78d5f7c2e103619906ab4f7450e
@@ -145,5 +152,34 @@
   確かめ方: 同テストの前半（`version:` の無い一時 workflow で失敗すること）と後半（`uses: jdx/mise-action` があって pin が 0 件なら違反にすること）
 - 失敗の筋: `version:` を上げても `Assert mise version` ステップが旧版を検証したままで、導入ステップの直後に落ちる
   確かめ方: 同テストの前半（`version: v2026.12.0` と `grep -q "2026\.11\.5"` の一時 workflow で失敗すること）と後半（リポジトリの workflow で一致すること）
+- なし（理由: 受け入れ条件 1 は切り分けコメント https://github.com/hatai/Pelway/issues/904#issuecomment-7337310604 に結果が残っており、コードで確かめるものではない）
+- なし（理由: 受け入れ条件 2〜4 は main に入った後の nightly の run で確かめるもので、この PR の差分では確かめられない）
+
+## 実装者メモ（round 5）
+
+対象 head: f9dcb76298c0e0920cf7f0aa1c87d45a1a265567
+
+1. 詰まった箇所: (a) yq の `.with` が演算子（`with_entries`）と紛らわしく bracket 形が要るか不安だったが、security-scan.test.sh が `.with["fetch-depth"]` としているのはハイフンのあるキーのためで、`.with.version` はそのまま parse できることを確かめた。`[]?` で steps の無い job（reusable workflow の bump ではないが verify の集約 job）を素通りできることも確かめた。(b) round 4 では push が createCommitOnBranch に載って署名付きに付け替わったが、round 5 では「branch が表現できないコミット（b5af9560 の mode 100755）を含む」と署名なしに戻った。挙動の違いは resign の内部事情で、実害はない（round 2・3 と同じ状態）
+2. 曖昧だった文: 「Assert を持たない workflow を明示的な例外にする」→ 例外の単位はファイル名（mise-bump.yml）とした。job 単位にすると例外 job の増減をレビューで追いにくいため
+3. 仮定と解釈: nit（Assert の job 対応付け）を直す判断をした。理由: must-fix で yq parse を入れると job ごとの数の比較はほぼ同じ仕組みで書け、相殺の筋は検査の盲領域としてレビューの指摘どおり実害がある。ファイル名の例外リストで mise-bump を明示し、Assert の無い workflow が黙って許される状態を解消した。抽出は引き続き版の照合のみ行い、数の対応付けで構造を縛る設計（1 つの版が workflow 全体で一意なので、Assert の版の照合はファイル単位で十分）
+4. 足りなかった情報・検証手段: なし
+5. 改善案: env の囮・job 間相殺・例外の mise-bump の 3 つを fixture 化した。同じ筋の再発は fixture が落ちる
+
+使ったスキル: implement-issue
+
+## 失敗の筋（round 5 の最終）
+
+- 失敗の筋: mise-action の step に `.with.version` が無い（with ごと無い・version キーが無い・`latest` など pin でない値）と、pin されていない mise 本体が入る。テキストの行集めでは env や別 action の version: で件数を埋め合わせられる。write 権限を持つ mise-bump に入るとレビュー済みでない将来の mise release が automation で動く
+  確かめ方: `bash scripts/tests/mise-pin.test.sh` の前半（env に版を置いた囮、pin 無し、latest、片方だけ pin の混在の各一時 workflow で失敗すること）と、yq で step ごとに `.with.version` の存在・形式・下限を検査すること（red 実証: round 4 の実装では囮が rc=0 で通り、round 5 の実装は rc=1）
+- 失敗の筋: 片方の job で省略した Assert を別 job の余分な Assert で相殺する配置、または Assert を全部消す変更で、導入ステップの版の検証が抜ける
+  確かめ方: 同テストの前半（job をまたいで相殺した一時 workflow・Setup 2 つに Assert 1 つの一時 workflow で失敗すること）と、job ごとに Setup と Assert の数を比べること。Assert を持たない workflow はファイル名の例外（mise-bump.yml）だけ
+- 失敗の筋: workflow どうしで版が食い違う
+  確かめ方: 同テストの前半（下限を満たす 2 版を別ファイルに置いた一時 workflow 群で `check_tree` が失敗すること）と後半（pin を workflow 間で集め、2 つ以上の版で違反にすること）
+- 失敗の筋: `- uses: jdx/mise-action@…` の 1 行書きや `*.yaml` の workflow は検査自体が飛ぶ
+  確かめ方: 同テストの前半（1 行書きで pin の無い一時 workflow、および 1 行書きで旧版を pin した一時 workflow がツリー検査で失敗すること。`*.yaml` は版の揃った良い fixture に混ぜて拾われることを確かめる）
+- 失敗の筋: Assert mise version の grep の引数が `YYYY\.M\.P`（両ドットをエスケープ）の形で書かれていない（`2026\.12.0` の部分エスケープや `2026\x12\x0` のような任意文字）。照合が緩むうえ抽出が 0 件になり検査が飛ぶ
+  確かめ方: 同テストの前半（部分エスケープと `\x` 形式の各一時 workflow で失敗すること）と、step の `.run` から `\\\.` の厳密な形だけを抽出し、抽出件数と Assert step 数の一致を検査すること
+- 失敗の筋: `version:` を上げても `Assert mise version` ステップが旧版を検証したままで、導入ステップの直後に落ちる
+  確かめ方: 同テストの前半（`version: v2026.12.0` と `grep -q "2026\.11\.5"` の一時 workflow で失敗すること）と後半（抽出した版が pin と一致すること）
 - なし（理由: 受け入れ条件 1 は切り分けコメント https://github.com/hatai/Pelway/issues/904#issuecomment-7337310604 に結果が残っており、コードで確かめるものではない）
 - なし（理由: 受け入れ条件 2〜4 は main に入った後の nightly の run で確かめるもので、この PR の差分では確かめられない）
