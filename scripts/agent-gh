@@ -98,7 +98,7 @@ gh_isolated_config() {
 run_gh() {
   local st
   set +e
-  { env -u GH_HOST -u GH_ENTERPRISE_TOKEN GH_TOKEN="$token" gh "$@" 2>&1 1>&3 3>&- | awk '
+  { env -u GH_HOST -u GH_ENTERPRISE_TOKEN -u GH_FORCE_TTY GH_PAGER=cat PAGER=cat GH_TOKEN="$token" gh "$@" 2>&1 1>&3 3>&- | awk '
       held != "" {
         if (/^    gh event listen /) { held = ""; skip = 1; next }
         print held; held = ""

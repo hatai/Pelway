@@ -101,7 +101,7 @@ if [[ -n "${CALL_LOG:-}" ]]; then
 else
   log_file="$(cat "$test_root/current-call-log" 2>/dev/null || printf '%s\n' "$test_root/default-call.log")"
 fi
-{ printf 'GH_TOKEN=%s\n' "${GH_TOKEN:-}"; printf 'GH_CONFIG_DIR=%s\n' "${GH_CONFIG_DIR:-}"; printf 'GH_HOST=%s\n' "${GH_HOST:-}"; printf 'GH_ENTERPRISE_TOKEN=%s\n' "${GH_ENTERPRISE_TOKEN:-}"; printf 'GH_NO_UPDATE_NOTIFIER=%s\n' "${GH_NO_UPDATE_NOTIFIER:-}"; printf 'GH_TELEMETRY=%s\n' "${GH_TELEMETRY:-}"; printf 'DO_NOT_TRACK=%s\n' "${DO_NOT_TRACK:-}"; printf 'ARGS=%s\n' "$*"; } >"$log_file"
+{ printf 'GH_TOKEN=%s\n' "${GH_TOKEN:-}"; printf 'GH_CONFIG_DIR=%s\n' "${GH_CONFIG_DIR:-}"; printf 'GH_HOST=%s\n' "${GH_HOST:-}"; printf 'GH_ENTERPRISE_TOKEN=%s\n' "${GH_ENTERPRISE_TOKEN:-}"; printf 'GH_FORCE_TTY=%s\n' "${GH_FORCE_TTY:-}"; printf 'GH_PAGER=%s\n' "${GH_PAGER:-}"; printf 'PAGER=%s\n' "${PAGER:-}"; printf 'GH_NO_UPDATE_NOTIFIER=%s\n' "${GH_NO_UPDATE_NOTIFIER:-}"; printf 'GH_TELEMETRY=%s\n' "${GH_TELEMETRY:-}"; printf 'DO_NOT_TRACK=%s\n' "${DO_NOT_TRACK:-}"; printf 'ARGS=%s\n' "$*"; } >"$log_file"
 # pr-size の例外の照会（#642）: 呼び出しを呼び出し先ファイルの指すログに追記し、応答ファイルを返す。
 # 環境変数は env -i で消毒されるゲートの中でも使えるよう、応答と失敗の指定はファイルに置く（#701）。
 case "${1:-} ${2:-}" in
@@ -712,6 +712,18 @@ grep -qx 'GH_HOST=' "$ROOT/qa_host_unset.log" || failures+=("qa_host_unset: GH_H
 grep -qx 'GH_ENTERPRISE_TOKEN=' "$ROOT/qa_host_unset.log" || failures+=("qa_host_unset: GH_ENTERPRISE_TOKEN reached gh")
 expect_log qa_host_unset "GH_TOKEN=qa-token"
 expect_qa_only_secrets qa_host_unset
+
+# 呼び出し元の pager / TTY 指定で gh の子プロセスに GH_TOKEN を継がせない。gh は
+# GH_PAGER=cat を pager を起動しない指定として扱うため、偽 gh には cat が見える。
+export GH_FORCE_TTY=1 GH_PAGER=evil-pager PAGER=evil-pager
+run qa_pager_disabled qa pr diff 650 --name-only
+unset GH_FORCE_TTY GH_PAGER PAGER
+[[ "$RC" == 0 ]] || failures+=("qa_pager_disabled: exit $RC, want 0 ($OUT)")
+grep -qx 'GH_FORCE_TTY=' "$ROOT/qa_pager_disabled.log" || failures+=("qa_pager_disabled: GH_FORCE_TTY reached gh")
+grep -qx 'GH_PAGER=cat' "$ROOT/qa_pager_disabled.log" || failures+=("qa_pager_disabled: GH_PAGER is not pinned to cat")
+grep -qx 'PAGER=cat' "$ROOT/qa_pager_disabled.log" || failures+=("qa_pager_disabled: PAGER is not pinned to cat")
+expect_log qa_pager_disabled "GH_TOKEN=qa-token"
+expect_qa_only_secrets qa_pager_disabled
 
 # qa_reject <name> <args...>: `qa` の後に続く引数が許可の形でなければ、終了コード 2 で何も呼ばずに拒否する
 qa_reject() {
