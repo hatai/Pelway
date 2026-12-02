@@ -3,7 +3,7 @@
 # mise は 2026.11.5 では HTTP 618（release の download URL のキャッシュ済み 302 の JWT 失効）を
 # 成功扱いし、エラーページをダウンロードとして保存していた（jdx/mise #16284）。v2026.12.0 が
 # これをリトライする（jdx/mise #16283）。そのため:
-#   - jdx/mise-action の version: は、v2026.12.0 以降のただ一つの版であること
+#   - jdx/mise-action の version: は、workflow 内でも workflow 間でも、v2026.12.0 以降のただ一つの版であること
 #   - 各 Setup mise ステップの直後の Assert mise version は、同じ版を検証すること
 #   - Assert の grep の引数は YYYY\.M\.P の形（両ドットをエスケープ）であること。
 #     外れると照合が任意文字一致に緩むうえ、抽出が 0 件になって検査が飛ぶ
@@ -22,12 +22,20 @@ ver_ge() {
   [[ "${a%%.*}" -eq "${b%%.*}" && "${a#*.}" -ge "${b#*.}" ]]
 }
 
+# pin_of <file>: version: の pin の生の値を 1 行ずつ出す（無ければ空）。
+pin_of() {
+  grep -E '^[[:space:]]+version:[[:space:]]*v?[0-9]{4}\.[0-9]+\.[0-9]+' "$1" \
+    | sed -E 's/^[[:space:]]+version:[[:space:]]*v?//' || true
+}
+
+# uses: jdx/mise-action の行の形。字下げだけの書き方と `- uses:` の 1 行書きの両方を拾う。
+USES_PATTERN='^[[:space:]]*(-[[:space:]]+)?uses: jdx/mise-action@'
+
 # check_file <file>: 違反を 1 行 1 件で標準出力に出す。違反があれば 1、無ければ 0 を返す。
 check_file() {
   local f="$1" found=0 pins assert_pins pin n_assert n_assert_run n_setup
-  n_setup="$(grep -cE '^[[:space:]]+uses: jdx/mise-action@' "$f")"
-  pins="$(grep -E '^[[:space:]]+version:[[:space:]]*v?[0-9]{4}\.[0-9]+\.[0-9]+' "$f" \
-    | sed -E 's/^[[:space:]]+version:[[:space:]]*v?//' || true)"
+  n_setup="$(grep -cE "$USES_PATTERN" "$f")"
+  pins="$(pin_of "$f")"
   pins_line="$(printf '%s\n' "$pins" | grep -c .)"
   if [[ "$pins_line" -eq 0 ]]; then
     if [[ "$n_setup" -gt 0 ]]; then
@@ -68,6 +76,39 @@ check_file() {
   fi
   if [[ "$n_assert" -gt 0 && "$n_assert" -ne "$n_setup" ]]; then
     printf '%s: Setup mise が %s 箇所、Assert mise version が %s 箇所\n' "$f" "$n_setup" "$n_assert"
+    found=1
+  fi
+  return "$found"
+}
+
+# check_tree <dir>: dir 内の *.yml・*.yaml のうち mise-action を使う workflow を検査する。
+# ファイルごとの検査に加えて、pin を workflow 間で集めて 2 つ以上の版があれば違反にする
+# （比べないと「workflow どうしで版が食い違う」は絶対に失敗しない）。
+# 違反を 1 行 1 件で標準出力に出す。違反があれば 1、無ければ 0。mise-action の workflow が無ければ 2。
+check_tree() {
+  local dir="$1" f out rc n=0 found=0 pair pairs="" distinct
+  for f in "$dir"/*.yml "$dir"/*.yaml; do
+    [[ -f "$f" ]] || continue
+    grep -qE "$USES_PATTERN" "$f" || continue
+    n=$((n + 1))
+    out="$(check_file "$f")"
+    rc=$?
+    if [[ "$rc" -ne 0 ]]; then
+      printf '%s\n' "$out"
+      found=1
+    fi
+    while IFS= read -r pair; do
+      [[ -n "$pair" ]] || continue
+      pairs+="$pair"$'\n'
+    done < <(pin_of "$f" | sort -u | sed "s#\$# $f#")
+  done
+  if [[ "$n" -eq 0 ]]; then
+    printf '%s: mise-action を使う workflow が無い\n' "$dir"
+    return 2
+  fi
+  distinct="$(printf '%s' "$pairs" | awk '{print $1}' | sort -u | grep -c .)"
+  if [[ "$distinct" -gt 1 ]]; then
+    printf 'mise の版が workflow 間で食い違う: %s\n' "$(printf '%s' "$pairs" | sort -u | tr '\n' ' ' | sed 's/ $//')"
     found=1
   fi
   return "$found"
@@ -181,18 +222,85 @@ if [[ "$rc" != 1 || "$out" != *"形式でない"* ]]; then
   failures+=("Assert の grep のエスケープ落ちで失敗しない（rc=$rc, out=$out）")
 fi
 
+cat >"$work/bad/count.yml" <<'EOF'
+jobs:
+  a:
+    steps:
+      - name: Setup mise (official action)
+        uses: jdx/mise-action@v5.3.0
+        with:
+          version: v2026.12.0
+      - name: Setup mise (official action)
+        uses: jdx/mise-action@v5.3.0
+        with:
+          version: v2026.12.0
+      - name: Assert mise version
+        run: mise --version | grep -q "2026\.12\.0" || { echo "::error::mise version mismatch"; exit 1; }
+EOF
+out="$(check_file "$work/bad/count.yml")"
+rc=$?
+if [[ "$rc" != 1 || "$out" != *"Setup mise が 2 箇所、Assert mise version が 1 箇所"* ]]; then
+  failures+=("Setup と Assert の数の不一致で失敗しない（rc=$rc, out=$out）")
+fi
+
+cat >"$work/bad/inline-nopin.yml" <<'EOF'
+jobs:
+  a:
+    steps:
+      - uses: jdx/mise-action@v5.3.0
+EOF
+out="$(check_file "$work/bad/inline-nopin.yml")"
+rc=$?
+if [[ "$rc" != 1 || "$out" != *"pin が無い"* ]]; then
+  failures+=("1 行書きの uses で pin 無しが違反にならない（rc=$rc, out=$out）")
+fi
+
+# ---- ツリー（workflow 間）の検査の試験。
+mkdir -p "$work/goodtree"
+ok_job 2026.12.0 >"$work/goodtree/a.yml"
+cat >"$work/goodtree/b.yaml" <<'EOF'
+jobs:
+  a:
+    steps:
+      - uses: jdx/mise-action@v5.3.0
+        with:
+          version: v2026.12.0
+EOF
+out="$(check_tree "$work/goodtree")"
+rc=$?
+if [[ "$rc" != 0 || -n "$out" ]]; then
+  failures+=("版の揃った workflow 群（*.yaml と 1 行書きを含む）で失敗する（rc=$rc, out=$out）")
+fi
+
+mkdir -p "$work/badtree"
+ok_job 2026.12.0 >"$work/badtree/a.yml"
+ok_job 2027.1.0 >"$work/badtree/b.yml"
+out="$(check_tree "$work/badtree")"
+rc=$?
+if [[ "$rc" != 1 || "$out" != *"食い違う"* ]]; then
+  failures+=("workflow 間の版の食い違いで失敗しない（rc=$rc, out=$out）")
+fi
+
+mkdir -p "$work/badtree-inline"
+cat >"$work/badtree-inline/old.yml" <<'EOF'
+jobs:
+  a:
+    steps:
+      - uses: jdx/mise-action@v5.3.0
+        with:
+          version: v2026.11.5
+EOF
+out="$(check_tree "$work/badtree-inline")"
+rc=$?
+if [[ "$rc" != 1 || "$out" != *"は v2026.12.0 未満"* ]]; then
+  failures+=("1 行書きの uses の workflow がツリー検査で失敗しない（rc=$rc, out=$out）")
+fi
+
 # ---- リポジトリの workflow。
-n=0
-for f in "$ROOT"/.github/workflows/*.yml; do
-  [[ -f "$f" ]] || continue
-  grep -qE '^[[:space:]]+uses: jdx/mise-action@' "$f" || continue
-  n=$((n + 1))
-  if ! check_file "$f" | tee "$work/out.txt"; then
-    failures+=("$(sed -e "s#^/##" "$work/out.txt")")
-  fi
-done
-if [[ "$n" -eq 0 ]]; then
-  failures+=("mise-action を使う workflow が無い")
+out="$(check_tree "$ROOT/.github/workflows")"
+rc=$?
+if [[ "$rc" -ne 0 ]]; then
+  failures+=("$(printf '%s\n' "$out" | sed -e "s#^/##")")
 fi
 
 if ((${#failures[@]})); then
