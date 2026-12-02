@@ -37,7 +37,10 @@
 - 失敗の筋: 先頭コミットが push 前のリモート先頭に直結しない範囲を作り直し、amend や rebase で外れた履歴を別の形に付け替える。
   確かめ方: `bash scripts/tests/agent-gh-resign.test.sh` の `resign_nonff_base` で、警告が出て gh api 0 回・リモート先頭不変であることを確かめる。
 
-実装前の筋のうち外したものはない。round 2 で upstream fallback の base 欠落と、bot 名に外部の email を組み合わせたコミットの筋を足した。round 3 でキューの型崩れ、tree 照合、署名済み・署名なしの混在、base 非直結の筋を足した。
+- 失敗の筋: refspec らしい位置引数を remote と取り違え、存在しない追跡 ref を引いて今回のコミットを署名しない。
+  確かめ方: `bash scripts/tests/agent-gh-resign.test.sh` の `push_origin_only` で remote だけを指定した push の最終状態が署名付きで mutation が 1 件であることを確かめる。`git push HEAD` と `git push <branch>` は git 2.56.1 が remote 解釈で拒否することを実機で確かめたため、これらの形で push が成功する経路は試験にできない。
+
+実装前の筋のうち外したものはない。round 2 で upstream fallback の base 欠落と、bot 名に外部の email を組み合わせたコミットの筋を足した。round 3 でキューの型崩れ、tree 照合、署名済み・署名なしの混在、base 非直結の筋を足した。round 4 で位置引数と remote の取り違えの筋を足した。
 
 ## 実装者メモ（round 1）
 
@@ -74,3 +77,16 @@
 5. 改善案: `scripts/tests/agent-gh-resign.test.sh` の偽の graphql に注入スイッチの一覧をコメントで置き、failure gate ごとに対応する注入の有無を追いやすくする。
 
 使ったスキル: implement-issue、write-pull-request、ja-text-communication
+
+## 実装者メモ（round 4）
+
+対象 head: ed391dd1d06384e0a7fbce489d8750cfe11afa80
+
+1. 詰まった箇所: GLM の must-fix が前提にした `git push HEAD` と `git push <branch>` は、git 2.56.1 ではどちらも remote として解釈されて push 自体が終了コード 128 で失敗した（`fatal: 'HEAD' does not appear to be a git repository`）。そのため「この形で最終状態が署名付きになる」回帰試験は実物の git では成立しない。
+2. 曖昧だった文: 「`dev git push HEAD` や `dev git push <branch>` の形で最終状態が署名付きになる回帰試験を足す」。
+3. 仮定と解釈: 実物では成立しない形でも、位置引数を remote と決め打ちしない防御は入れる。回帰試験は、成立する 1 位置引数の形 `dev git push origin` で最終状態と mutation 1 件を確かめ、upstream fallback の既存試験にも mutation 1 件を足した。`HEAD`・ブランチ名の形は git が拒否することを worklog とラウンドサマリーに書く。
+4. 足りなかった情報・検証手段: 偽の `agent-gh.test.sh` は push-input を作らず upstream も返さないため、この取り違えが resign に届く経路を単体試験で再現できない。実 GitHub ではなくローカル bare remote で確かめた。
+5. 改善案: `push_targets` の引数解析を小さな helper に切り、remote 判定・upstream fallback・push-input 照合を実物の git なしでも組み合わせて試せる形にする。
+
+使ったスキル: implement-issue、write-pull-request、ja-text-communication
+
