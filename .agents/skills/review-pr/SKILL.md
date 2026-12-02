@@ -37,6 +37,14 @@ scripts/agent-gh review pr diff <N>
 scripts/agent-gh review issue view <Issue 番号> --json body
 ```
 
+main の版の手順書（AGENTS.md・skill）を GitHub API で読むときは、次のコマンドで中身のまま読む。
+
+```bash
+scripts/agent-gh review api -H "Accept: application/vnd.github.raw" "repos/hatai/Pelway/contents/<パス>?ref=main"
+```
+
+raw 形式で受け取るため、main の版の手順書を `--jq .content`（base64）で読まない。復号のために git・`scripts/agent-gh review` 以外のコマンドを実行しない。
+
 バグ・インシデントの調査の報告の PR（ブランチが `agent/investigate-` で始まる）には、基準になる Issue が無い。この場合は Issue 本文の取得と下の `<!-- split-plan -->` の確認を省き、報告ファイルを基準にする: 報告が skill `investigate-bug` の手順 5 の形式（報告の読み取り（期待、実際、対象、場所、版、時刻、頻度、回帰か、最後に動いた版、重さ）、症状、修正済みか、再現、根本原因、修正案、未解決の問い、使ったスキル）で `docs/worklogs/bugs/<slug>/report.md` に保存されており、脆弱性の疑いで止めた調査の詳細が混ざっていないことを確かめる。
 
 それ以外の PR は、Issue 番号を `closingIssuesReferences` から取る（無ければ PR 本文の `Part of #<N>` などから取る）。Issue の「受け入れ条件」と「対象外」がレビューの基準になる。
@@ -48,7 +56,7 @@ Issue のコメントに、行頭が `<!-- split-plan -->` で始まり、作成
 差分の周りのコードは、1 の `headRefOid` の版を GitHub API で読む。
 
 ```bash
-scripts/agent-gh review api "repos/hatai/Pelway/contents/<パス>?ref=<headRefOid>" --jq .content | base64 -d
+scripts/agent-gh review api -H "Accept: application/vnd.github.raw" "repos/hatai/Pelway/contents/<パス>?ref=<headRefOid>"
 scripts/agent-gh review pr view <N> --json files --jq '.files[].path'
 ```
 
@@ -250,7 +258,7 @@ verdict: approve | request-changes | failed
 must-fix: <件数>
 ```
 
-`failed` のときは 4 行目に `error:` の行を必ず 1 行足す。失敗したコマンドがあるときは `error: <コマンド> → <エラーの要点 1 行>` の形で、そのコマンドとエラーを必ず書く（コマンドを送ったのに終了コードも出力も読めないときも、送ったコマンドと届いた出力をそのまま書く）。コマンドが失敗していないのに手順を完了できないときは `error: 手順 <番号> <節の名前>: <満たせなかった完了の基準>（失敗したコマンドなし）` の形で、どの手順のどの完了の基準を満たせなかったかを書く。この 2 形式を書くのは、既に決まっている定型の `error:` 行（`error: 設定の不備: <ツール名>`、`error: wrong runtime`、`error: checks timeout`）を書く場面以外の failed に限る。これらの定型に当たるときは既存の定型を優先し、この 2 形式を当てはめない（受け取り側（skill `implement-issue`・skill `command-team`）が `error:` 行の先頭の文字列で分岐するため）。どちらの形でも、`error:` の行を空欄や一般論（例: 「セキュリティレビューを完了できず」だけ）にはしない。
+`failed` のときは 4 行目に `error:` の行を必ず 1 行足す。失敗したコマンドがあるときは `error: <コマンド> → <エラーの要点 1 行>` の形で、そのコマンドとエラーを必ず書く（コマンドを送ったのに終了コードも出力も読めないときも、送ったコマンドと届いた出力をそのまま書く）。コマンドが失敗していないのに手順を完了できないときは `error: 手順 <番号> <節の名前>: <満たせなかった完了の基準>（失敗したコマンドなし）` の形で、どの手順のどの完了の基準を満たせなかったかを書く。この 2 形式を書くのは、既に決まっている定型の `error:` 行（`error: 設定の不備: <ツール名>`、`error: wrong runtime`、`error: checks timeout`）を書く場面以外の failed に限る。これらの定型に当たるときは既存の定型を優先し、この 2 形式を当てはめない（受け取り側（skill `implement-issue`・skill `command-team`）が `error:` 行の先頭の文字列で分岐するため）。どちらの形でも、`error:` の行を空欄や一般論（例: 「セキュリティレビューを完了できず」だけ）にはしない。手順書を読めずに `verdict: failed` で終えるときは、`error:` に読めなかったパスと失敗したコマンドを書く。ここでの失敗したコマンドは、本文を得られなかった読み取りコマンドを指す。読み取りコマンドがエラーで終わったときは `<コマンド>` にそのコマンドを写し、コマンドは終了したが本文を得られなかったときも同じコマンドを `error:` の行に書き、満たせなかった完了の基準にパスを書く。
 
 失敗したコマンドがあるときの例:
 
