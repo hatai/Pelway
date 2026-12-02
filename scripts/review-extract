@@ -1,0 +1,478 @@
+#!/usr/bin/env python3
+"""Extract Pelway PR review findings and QA verdicts as deterministic JSON.
+
+usage: scripts/review-extract --start YYYY-MM-DD --end YYYY-MM-DD [--repo OWNER/REPO] [--output PATH] [--jobs N]
+
+Dates are UTC calendar dates. The start date is inclusive and the end date is
+inclusive. A PR is included when it has at least one pelway-review review or a
+valid pelway-qa verdict comment inside the range. For an included PR, all team
+reviews are emitted so that findings can be compared with later rounds.
+
+Rounds are assigned from pelway-dev's `### review round <R>` comments when
+they exist. A review belongs to the first round summary posted after it. Each
+review carries `round_assignment`: `summary-interval` when such a summary is
+present, `after-last-summary` when a review belongs to a round whose summary
+has not been posted yet, or `inferred-head` when a PR has no usable round
+summary and distinct reviewed head SHAs are used instead. `round_count` is the highest round known for the PR; `in_period_round_count` counts rounds with reviews inside the requested range.
+
+Later-round resolutions are deliberately conservative. The extractor recognizes
+only declaration lines of this form outside the finding sections:
+
+    - <location> 撤回: <reason>
+    - <location> 取り下げ: <reason>
+    - <location> 反論受入: <reason>
+    - <location> 反論受け入れ: <reason>
+"""
+
+import argparse
+from concurrent.futures import ThreadPoolExecutor
+import json
+import re
+import subprocess
+import sys
+from datetime import date, datetime, time, timedelta, timezone
+from time import sleep
+from pathlib import Path
+from urllib.parse import urlencode
+
+SCHEMA_VERSION = 1
+REVIEW_BOT = "pelway-review[bot]"
+DEV_BOT = "pelway-dev[bot]"
+QA_BOT = "pelway-qa[bot]"
+TEAM_REVIEW_STATES = {"APPROVED", "CHANGES_REQUESTED", "DISMISSED"}
+SECTION_KINDS = {"## must-fix": "must-fix", "## 別 Issue": "separate-issue", "## nit": "nit"}
+RESOLUTION_RE = re.compile(r"^-\s+(?P<location>\S+)\s+(?P<marker>撤回|取り下げ|反論受入|反論受け入れ)\s*[:：]")
+ROUND_RE = re.compile(r"^### review round (?P<round>[0-9]+)\s*$")
+TOKEN_RE = re.compile(r"^(?P<key>[A-Za-z][A-Za-z0-9_-]*)=(?P<value>[^\s]+)$")
+
+
+def parse_args(argv):
+    parser = argparse.ArgumentParser(
+        prog="scripts/review-extract",
+        description="Extract Pelway PR review findings and QA verdicts as deterministic JSON.",
+    )
+    parser.add_argument("--start", required=True, help="first UTC date to include, YYYY-MM-DD")
+    parser.add_argument("--end", required=True, help="last UTC date to include, YYYY-MM-DD")
+    parser.add_argument("--repo", default="hatai/Pelway", help="GitHub repository in OWNER/REPO form")
+    parser.add_argument("--output", help="write JSON to this path instead of stdout")
+    parser.add_argument("--agent-gh", help="path to scripts/agent-gh (default: sibling of this script)")
+    parser.add_argument("--jobs", type=int, default=8, help="number of PRs to fetch concurrently (1-16)")
+    args = parser.parse_args(argv)
+
+    def parse_day(value, name):
+        try:
+            return date.fromisoformat(value)
+        except ValueError:
+            parser.error(f"{name} must be YYYY-MM-DD: {value}")
+
+    start = parse_day(args.start, "--start")
+    end = parse_day(args.end, "--end")
+    if end < start:
+        parser.error("--end must not be before --start")
+    if not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", args.repo):
+        parser.error("--repo must be in OWNER/REPO form")
+    if not 1 <= args.jobs <= 16:
+        parser.error("--jobs must be between 1 and 16")
+    args.start_date = start
+    args.end_date = end
+    return args
+
+
+def utc_day(day):
+    return datetime.combine(day, time.min, tzinfo=timezone.utc)
+
+
+def parse_ts(value):
+    return datetime.fromisoformat(value.replace("Z", "+00:00"))
+
+
+def parse_key_value_line(line, prefix):
+    if not line.startswith(prefix):
+        return None
+    result = {}
+    for token in line[len(prefix):].strip().split():
+        match = TOKEN_RE.match(token)
+        if match:
+            result[match.group("key")] = match.group("value")
+    return result
+
+
+def normalize_legacy_body(body):
+    if body.startswith("Verdict:") and "\\nReviewed:" in body[:160]:
+        return body.replace("\\r\\n", "\n").replace("\\n", "\n")
+    return body
+
+
+def reviewer_from_body(body):
+    lines = [line for line in body.splitlines() if line.strip()]
+    if not lines:
+        return {"agent": "unknown", "model": "unknown", "effort": "unknown"}, None
+    fields = parse_key_value_line(lines[-1], "Reviewer:") or {}
+    reviewer = {
+        "agent": fields.get("agent", "unknown"),
+        "model": fields.get("model", "unknown"),
+        "effort": fields.get("effort", "unknown"),
+    }
+    return reviewer, fields.get("run")
+
+
+def verdict_from_body(body):
+    for line in body.splitlines():
+        if line.startswith("Verdict:"):
+            return line.split(":", 1)[1].strip() or "unknown"
+    return "unknown"
+
+
+def parse_finding_line(line):
+    if not line.startswith("- "):
+        return None
+    rest = line[2:]
+    document_drift = False
+    if rest.startswith("[文書のずれ] "):
+        document_drift = True
+        rest = rest[len("[文書のずれ] "):]
+    parts = rest.split(None, 1)
+    if not parts:
+        return None
+    location = parts[0]
+    text = parts[1] if len(parts) == 2 else ""
+    return location, text, document_drift
+
+
+def extract_findings(body, review_url, review_id):
+    findings = []
+    current_kind = None
+    ordinal_by_kind = {}
+    for line in body.splitlines():
+        if line.startswith("## "):
+            current_kind = SECTION_KINDS.get(line.strip())
+            continue
+        if current_kind is None or not line.startswith("- "):
+            continue
+        parsed = parse_finding_line(line)
+        if parsed is None:
+            continue
+        location, text, document_drift = parsed
+        if location in {"なし", "なし。"} and not text:
+            continue
+        ordinal_by_kind[current_kind] = ordinal_by_kind.get(current_kind, 0) + 1
+        ordinal = ordinal_by_kind[current_kind]
+        findings.append({
+            "id": f"r{review_id}-{current_kind}-{ordinal}",
+            "kind": current_kind,
+            "location": location,
+            "text": text,
+            "document_drift": document_drift,
+            "line": line,
+            "review_url": review_url,
+            "resolution": {
+                "withdrawn": False,
+                "rebuttal_accepted": False,
+                "evidence": [],
+            },
+        })
+    return findings
+
+
+def parse_round_summaries(comments):
+    summaries = []
+    for comment in comments:
+        user = comment.get("user") or {}
+        body = comment.get("body") or ""
+        lines = body.splitlines()
+        if not lines:
+            continue
+        match = ROUND_RE.match(lines[0])
+        if not match or user.get("login") != DEV_BOT or user.get("type") != "Bot":
+            continue
+        if comment.get("created_at") != comment.get("updated_at"):
+            continue
+        summaries.append({
+            "round": int(match.group("round")),
+            "created_at": comment.get("created_at", ""),
+            "id": comment.get("id", 0),
+        })
+    summaries.sort(key=lambda item: (item["created_at"], item["id"], item["round"]))
+    return summaries
+
+
+def assign_inferred_heads(reviews, first_round, source):
+    heads = {}
+    for review in sorted(reviews, key=lambda item: (item["submitted_at"], item["id"])):
+        head = review.get("head_sha") or "unknown"
+        if head not in heads:
+            heads[head] = first_round + len(heads)
+        review["round"] = heads[head]
+        review["round_assignment"] = source
+
+
+def assign_rounds(reviews, summaries):
+    ordered = sorted(reviews, key=lambda item: (item["submitted_at"], item["id"]))
+    if not summaries:
+        assign_inferred_heads(ordered, 1, "inferred-head")
+        return
+
+    next_round = max(summary["round"] for summary in summaries) + 1
+    after_last = []
+    for review in ordered:
+        later = [
+            summary for summary in summaries
+            if summary["created_at"] >= review["submitted_at"]
+        ]
+        if later:
+            summary = min(later, key=lambda item: (item["created_at"], item["id"]))
+            review["round"] = summary["round"]
+            review["round_assignment"] = "summary-interval"
+        else:
+            after_last.append(review)
+    assign_inferred_heads(after_last, next_round, "after-last-summary")
+
+def resolution_type(marker):
+    if marker in {"撤回", "取り下げ"}:
+        return "withdrawn"
+    return "rebuttal_accepted"
+
+
+def resolution_declarations(body):
+    declarations = []
+    in_finding_section = False
+    for line in body.splitlines():
+        if line.startswith("## "):
+            in_finding_section = line.strip() in SECTION_KINDS
+            continue
+        if in_finding_section:
+            continue
+        match = RESOLUTION_RE.match(line)
+        if match:
+            declarations.append((match.group("location"), resolution_type(match.group("marker")), line))
+    return declarations
+
+
+def apply_resolutions(rounds):
+    declarations_by_id = {}
+    for round_item in rounds:
+        for review in round_item["reviews"]:
+            declarations_by_id[review["id"]] = resolution_declarations(review.get("body") or "")
+
+    for round_item in rounds:
+        for review in round_item["reviews"]:
+            for finding in review["findings"]:
+                for later_round in rounds:
+                    if later_round["round"] <= round_item["round"]:
+                        continue
+                    for later_review in later_round["reviews"]:
+                        for location, kind, line in declarations_by_id[later_review["id"]]:
+                            if location != finding["location"]:
+                                continue
+                            finding["resolution"][kind] = True
+                            finding["resolution"]["evidence"].append({
+                                "type": kind,
+                                "round": later_round["round"],
+                                "review_url": later_review["url"],
+                                "line": line,
+                            })
+                finding["resolution"]["evidence"].sort(key=lambda item: (item["round"], item["review_url"], item["line"]))
+            review.pop("body", None)
+
+def parse_qa(comments, in_period):
+    valid = []
+    for comment in comments:
+        user = comment.get("user") or {}
+        body = comment.get("body") or ""
+        lines = body.splitlines()
+        if user.get("login") != QA_BOT or user.get("type") != "Bot":
+            continue
+        if comment.get("created_at") != comment.get("updated_at"):
+            continue
+        if not lines or lines[0] not in {"QA: pass", "QA: fail"}:
+            continue
+        sha = None
+        run = None
+        for line in lines[1:]:
+            if line.startswith("sha: "):
+                sha = line.split(": ", 1)[1].strip()
+            if line.startswith("run: "):
+                run = line.split(": ", 1)[1].strip()
+        if not sha or not run:
+            continue
+        valid.append({
+            "verdict": lines[0].split(": ", 1)[1],
+            "sha": sha,
+            "run": run,
+            "url": comment.get("html_url", ""),
+            "commented_at": comment.get("created_at", ""),
+            "in_period": in_period(comment.get("created_at", "")),
+            "id": comment.get("id", 0),
+        })
+    if not valid:
+        return {"verdict": "none", "in_period": False}, False, []
+    valid.sort(key=lambda item: (item["commented_at"], item["id"]))
+    latest = dict(valid[-1])
+    latest.pop("id", None)
+    verdicts = []
+    for item in valid:
+        verdict = dict(item)
+        verdict.pop("id", None)
+        verdicts.append(verdict)
+    return latest, any(item["in_period"] for item in valid), verdicts
+
+
+def api_json(agent_gh, endpoint):
+    last_error = ""
+    for attempt in range(3):
+        proc = subprocess.run(
+            [str(agent_gh), "dev", "api", endpoint],
+            text=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            check=False,
+        )
+        if proc.returncode == 0:
+            try:
+                return json.loads(proc.stdout)
+            except json.JSONDecodeError as exc:
+                last_error = f"invalid JSON: {exc}"
+        else:
+            last_error = proc.stderr.strip() or f"exit {proc.returncode}"
+        if attempt < 2:
+            sleep(0.5 * (attempt + 1))
+    sys.stderr.write(f"review-extract: GitHub API failed for {endpoint}: {last_error}\n")
+    raise SystemExit(1)
+
+def api_paginated(agent_gh, base, params):
+    items = []
+    page = 1
+    while True:
+        query = dict(params)
+        query["per_page"] = "100"
+        query["page"] = str(page)
+        endpoint = f"{base}?{urlencode(query)}"
+        chunk = api_json(agent_gh, endpoint)
+        if not isinstance(chunk, list):
+            sys.stderr.write(f"review-extract: expected a JSON array from {endpoint}\n")
+            raise SystemExit(1)
+        items.extend(chunk)
+        if len(chunk) < 100:
+            return items
+        page += 1
+
+
+def extract(args):
+    agent_gh = Path(args.agent_gh) if args.agent_gh else Path(__file__).resolve().parent / "agent-gh"
+    start_dt = utc_day(args.start_date)
+    end_exclusive = utc_day(args.end_date + timedelta(days=1))
+
+    def in_period(value):
+        if not value:
+            return False
+        moment = parse_ts(value)
+        return start_dt <= moment < end_exclusive
+
+    def build_pr(pr):
+        number = pr["number"]
+        reviews_raw = api_paginated(agent_gh, f"repos/{args.repo}/pulls/{number}/reviews", {})
+        comments = api_paginated(agent_gh, f"repos/{args.repo}/issues/{number}/comments", {})
+
+        reviews = []
+        for raw in reviews_raw:
+            user = raw.get("user") or {}
+            if user.get("login") != REVIEW_BOT or raw.get("state") not in TEAM_REVIEW_STATES:
+                continue
+            body = normalize_legacy_body(raw.get("body") or "")
+            reviewer, run_id = reviewer_from_body(body)
+            url = raw.get("html_url") or f"https://github.com/{args.repo}/pull/{number}#pullrequestreview-{raw.get('id')}"
+            reviews.append({
+                "id": raw.get("id"),
+                "url": url,
+                "state": raw.get("state"),
+                "verdict": verdict_from_body(body),
+                "submitted_at": raw.get("submitted_at", ""),
+                "head_sha": raw.get("commit_id", ""),
+                "in_period": in_period(raw.get("submitted_at", "")),
+                "reviewer": reviewer,
+                "run_id": run_id,
+                "body": body,
+                "findings": extract_findings(body, url, raw.get("id")),
+            })
+
+        qa, qa_in_period, qa_verdicts = parse_qa(comments, in_period)
+        if not any(review["in_period"] for review in reviews) and not qa_in_period:
+            return None
+
+        reviews.sort(key=lambda item: (item["submitted_at"], item["id"]))
+        summaries = parse_round_summaries(comments)
+        assign_rounds(reviews, summaries)
+
+        rounds = []
+        for round_number in sorted({review["round"] for review in reviews}):
+            round_reviews = [review for review in reviews if review["round"] == round_number]
+            round_reviews.sort(key=lambda item: (item["submitted_at"], item["id"]))
+            rounds.append({"round": round_number, "reviews": round_reviews})
+        apply_resolutions(rounds)
+
+        reviewers = sorted(
+            {(review["reviewer"]["agent"], review["reviewer"]["model"], review["reviewer"]["effort"]) for review in reviews}
+        )
+        round_count = max(
+            [summary["round"] for summary in summaries] + [round_item["round"] for round_item in rounds] + [0]
+        )
+        in_period_round_count = len({
+            review["round"] for round_item in rounds for review in round_item["reviews"] if review["in_period"]
+        })
+        return {
+            "number": number,
+            "url": pr.get("html_url") or f"https://github.com/{args.repo}/pull/{number}",
+            "round_count": round_count,
+            "in_period_round_count": in_period_round_count,
+            "reviewers": [
+                {"agent": agent, "model": model, "effort": effort}
+                for agent, model, effort in reviewers
+            ],
+            "rounds": rounds,
+            "qa": qa,
+            "qa_verdicts": qa_verdicts,
+        }
+
+    pulls = api_paginated(
+        agent_gh,
+        f"repos/{args.repo}/pulls",
+        {"state": "all", "sort": "updated", "direction": "desc"},
+    )
+    candidates = []
+    for pr in sorted(pulls, key=lambda item: item.get("number", 0)):
+        updated = pr.get("updated_at")
+        if updated and parse_ts(updated) < start_dt:
+            continue
+        candidates.append(pr)
+
+    if args.jobs == 1:
+        results = [build_pr(pr) for pr in candidates]
+    else:
+        with ThreadPoolExecutor(max_workers=args.jobs) as pool:
+            results = list(pool.map(build_pr, candidates))
+    output_prs = [result for result in results if result is not None]
+
+    return {
+        "schema_version": SCHEMA_VERSION,
+        "repo": args.repo,
+        "range": {
+            "start": args.start,
+            "end": args.end,
+            "timezone": "UTC",
+        },
+        "prs": output_prs,
+    }
+
+def main(argv=None):
+    args = parse_args(argv)
+    result = extract(args)
+    text = json.dumps(result, ensure_ascii=False, indent=2, sort_keys=True) + "\n"
+    if args.output:
+        Path(args.output).write_text(text, encoding="utf-8")
+    else:
+        sys.stdout.write(text)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

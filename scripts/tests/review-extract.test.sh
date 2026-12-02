@@ -1,0 +1,211 @@
+#!/usr/bin/env bash
+# scripts/review-extract のテスト（Issue #985）。偽の scripts/agent-gh が返す固定の GitHub API 応答で、
+# 対象期間の PR の選択、レビュー本文からの指摘の抽出、ラウンドへの割り付け、後のラウンドの
+# 取り下げ・反論受入の判定、QA 合否、同じ入力に対する出力のバイト一致を確かめる。
+set -uo pipefail
+
+REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+ROOT="$(mktemp -d)"
+trap 'rm -rf "$ROOT"' EXIT
+failures=()
+
+TOOL="$REPO/scripts/review-extract"
+FAKE="$ROOT/repo"
+FIXTURE="$ROOT/fixture"
+mkdir -p "$FAKE/scripts" "$FIXTURE"
+cp "$TOOL" "$FAKE/scripts/" 2>/dev/null || true
+
+python3 - "$FIXTURE" <<'PY'
+import json
+import pathlib
+import sys
+
+root = pathlib.Path(sys.argv[1])
+
+def write(name, value):
+    (root / name).write_text(json.dumps(value, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+
+def pull(number, updated):
+    return {"number": number, "html_url": f"https://github.com/hatai/Pelway/pull/{number}", "updated_at": updated, "state": "closed"}
+
+def review(number, rid, user, state, submitted, commit, body, linked=True):
+    item = {"id": rid, "user": user, "state": state, "submitted_at": submitted, "commit_id": commit, "body": body}
+    if linked:
+        item["html_url"] = f"https://github.com/hatai/Pelway/pull/{number}#pullrequestreview-{rid}"
+    return item
+
+def comment(number, cid, user, created, body, updated=None):
+    return {"id": cid, "user": user, "created_at": created, "updated_at": updated or created,
+            "html_url": f"https://github.com/hatai/Pelway/pull/{number}#issuecomment-{cid}", "body": body}
+
+REVIEW_BOT = {"login": "pelway-review[bot]", "type": "Bot"}
+DEV_BOT = {"login": "pelway-dev[bot]", "type": "Bot"}
+QA_BOT = {"login": "pelway-qa[bot]", "type": "Bot"}
+
+write("pulls.json", [
+    pull(123, "2026-11-20T12:00:00Z"),
+    pull(124, "2026-11-19T12:00:00Z"),
+    pull(125, "2026-11-18T12:00:00Z"),
+    pull(122, "2026-10-31T12:00:00Z"),
+])
+
+review_round1 = """Verdict: request-changes
+Reviewed: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+
+## must-fix
+- scripts/foo.sh:12 抽出スクリプトが無い。直し方: scripts/review-extract を足す
+- docs/agents/review-finding-classes.md:1 分類表が無い。直し方: 正本を足す
+
+## 別 Issue
+- scripts/foo.sh:30 週次集計は別 Issue に回す
+
+## nit
+- scripts/foo.sh:20 出力の並びをそろえる
+
+## 検査（PR のチェック）
+- mise run verify: pass
+- pr-size: pass
+
+Reviewer: agent=codex model=gpt-6.1-terra effort=low run=7001
+"""
+
+review_round2 = """Verdict: approve
+Reviewed: bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+
+## must-fix
+- なし
+
+## nit
+- なし
+
+## 検査（PR のチェック）
+- mise run verify: pass
+- pr-size: pass
+
+後の確認:
+- scripts/foo.sh:12 撤回: 指摘の前提だった配置の読み違いが分かった
+- docs/agents/review-finding-classes.md:1 反論受入: 実装側の根拠を確認した
+
+Reviewer: agent=codex model=gpt-6.1-terra effort=high run=7002
+"""
+
+write("reviews-123.json", [
+    review(123, 501, REVIEW_BOT, "CHANGES_REQUESTED", "2026-11-10T10:00:00Z", "a" * 40, review_round1),
+    review(123, 502, REVIEW_BOT, "APPROVED", "2026-11-15T10:00:00Z", "b" * 40, review_round2),
+])
+write("reviews-124.json", [
+    review(124, 601, {"login": "coderabbitai[bot]", "type": "Bot"}, "COMMENTED", "2026-11-19T10:00:00Z", "c" * 40, "external review"),
+])
+write("reviews-125.json", [
+    review(125, 701, REVIEW_BOT, "APPROVED", "2026-11-18T10:00:00Z", "d" * 40,
+           "Verdict: approve\\nReviewed: " + "d" * 40 + "\\n\\n## must-fix\\n- scripts/legacy.sh:1 legacy body finding\\n", linked=False),
+])
+write("reviews-122.json", [])
+
+round1 = """### review round 1
+Reviewer: agent=codex model=gpt-6.1-terra effort=low
+verdict: request-changes（must-fix 2）
+must-fix: 抽出スクリプトと分類表を足した
+別 Issue: なし
+"""
+round2 = """### review round 2
+Reviewer: agent=codex model=gpt-6.1-terra effort=high
+verdict: approve
+must-fix: なし
+別 Issue: なし
+"""
+qa_pass = """QA: pass
+sha: bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+run: https://github.com/hatai/Pelway/actions/runs/12345
+
+- 必須チェック: pass
+- 受け入れ条件: pass
+- 確かめ方を弱める変更: なし
+"""
+write("comments-123.json", [
+    comment(123, 801, DEV_BOT, "2026-11-10T12:00:00Z", round1),
+    comment(123, 802, DEV_BOT, "2026-11-15T12:00:00Z", round2),
+    comment(123, 803, QA_BOT, "2026-11-15T13:00:00Z", qa_pass),
+    comment(123, 804, QA_BOT, "2026-11-15T14:00:00Z", "QA: fail\nsha: bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\nrun: https://github.com/hatai/Pelway/actions/runs/99999\n", updated="2026-11-15T14:30:00Z"),
+    comment(123, 805, {"login": "hatai", "type": "User"}, "2026-11-15T15:00:00Z", "QA: fail\nsha: bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\nrun: https://github.com/hatai/Pelway/actions/runs/88888\n"),
+])
+write("comments-124.json", [])
+write("comments-125.json", [])
+write("comments-122.json", [])
+PY
+
+cat >"$FAKE/scripts/agent-gh" <<'AGENTGH'
+#!/usr/bin/env bash
+printf '%s\n' "$3" >>"$FIXTURE/calls.log"
+[[ "$1 $2" == "dev api" ]] || exit 9
+emit() {
+  if [[ "${FIXTURE_REVERSED:-}" == 1 ]]; then
+    jq 'reverse' "$FIXTURE/$1"
+  else
+    cat "$FIXTURE/$1"
+  fi
+}
+case "$3" in
+  'repos/hatai/Pelway/pulls?state=all&sort=updated&direction=desc&per_page=100&page=1') emit pulls.json ;;
+  'repos/hatai/Pelway/pulls/123/reviews?per_page=100&page=1') emit reviews-123.json ;;
+  'repos/hatai/Pelway/issues/123/comments?per_page=100&page=1') emit comments-123.json ;;
+  'repos/hatai/Pelway/pulls/124/reviews?per_page=100&page=1') emit reviews-124.json ;;
+  'repos/hatai/Pelway/issues/124/comments?per_page=100&page=1') emit comments-124.json ;;
+  'repos/hatai/Pelway/pulls/125/reviews?per_page=100&page=1') emit reviews-125.json ;;
+  'repos/hatai/Pelway/issues/125/comments?per_page=100&page=1') emit comments-125.json ;;
+  'repos/hatai/Pelway/pulls/122/reviews?per_page=100&page=1') emit reviews-122.json ;;
+  'repos/hatai/Pelway/issues/122/comments?per_page=100&page=1') emit comments-122.json ;;
+  *) echo "unexpected endpoint: $3" >&2; exit 9 ;;
+esac
+AGENTGH
+chmod +x "$FAKE/scripts/agent-gh"
+: >"$FIXTURE/calls.log"
+
+run_extract() {
+  (cd "$ROOT" && FIXTURE="$FIXTURE" FIXTURE_REVERSED="${FIXTURE_REVERSED:-}" python3 -I "$FAKE/scripts/review-extract" --start 2026-11-01 --end 2026-11-30) >"$1" 2>"$ROOT/stderr"
+}
+
+check() {
+  local name="$1"; shift
+  if "$@"; then printf 'ok   %s\n' "$name"; else printf 'FAIL %s\n' "$name"; failures+=("$name"); fi
+}
+jqok() { jq -e "$1" "$ROOT/out.json" >/dev/null; }
+
+run_extract "$ROOT/out.json"
+rc=$?
+
+check "extract exits 0" test "$rc" -eq 0
+check "selects only PRs with team review or QA activity in the range" jqok '.prs | map(.number) == [123,125]'
+check "does not fetch the PR outside the range" env FIXTURE="$FIXTURE" bash -c '! grep -q "/122/" "$FIXTURE/calls.log"'
+check "reports reviewer identity from the Reviewer line" jqok '.prs[0].rounds[0].reviews[0].reviewer == {"agent":"codex","model":"gpt-6.1-terra","effort":"low"}'
+check "counts the review rounds" jqok '.prs[0].round_count == 2 and (.prs[0].rounds | map(.round) == [1,2])'
+check "extracts must-fix nit and separate-issue findings" jqok '.prs[0].rounds[0].reviews[0].findings | map(.kind) == ["must-fix","must-fix","separate-issue","nit"]'
+check "does not extract dash-written none markers as findings" jqok '.prs[0].rounds[1].reviews[0].findings == []'
+check "extracts finding location text and review link" jqok '.prs[0].rounds[0].reviews[0].findings[0] | .location == "scripts/foo.sh:12" and .text == "抽出スクリプトが無い。直し方: scripts/review-extract を足す" and .review_url == "https://github.com/hatai/Pelway/pull/123#pullrequestreview-501"'
+check "marks the withdrawal in a later round" jqok '.prs[0].rounds[0].reviews[0].findings[0].resolution.withdrawn == true and .prs[0].rounds[0].reviews[0].findings[0].resolution.evidence[0].type == "withdrawn"'
+check "marks the accepted rebuttal in a later round" jqok '.prs[0].rounds[0].reviews[0].findings[1].resolution.rebuttal_accepted == true and .prs[0].rounds[0].reviews[0].findings[1].resolution.evidence[0].type == "rebuttal_accepted"'
+check "does not resolve unrelated findings" jqok '.prs[0].rounds[0].reviews[0].findings[2].resolution.withdrawn == false and .prs[0].rounds[0].reviews[0].findings[2].resolution.rebuttal_accepted == false'
+check "reads the valid QA pass and ignores edited or non-QA comments" jqok '.prs[0].qa.verdict == "pass" and .prs[0].qa.sha == "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" and .prs[0].qa.run == "https://github.com/hatai/Pelway/actions/runs/12345"'
+check "marks reviews and QA in the requested period" jqok '.prs[0].rounds[0].reviews[0].in_period == true and .prs[0].qa.in_period == true'
+check "keeps valid QA verdict history and in-period round count" jqok '(.prs[0].qa_verdicts | length == 1) and .prs[0].in_period_round_count == 2 and .prs[1].in_period_round_count == 1'
+check "fills missing reviewer fields with unknown" jqok '.prs[1].rounds[0].reviews[0].reviewer == {"agent":"unknown","model":"unknown","effort":"unknown"} and .prs[1].rounds[0].reviews[0].run_id == null'
+check "fills a missing review link and reports missing QA as none" jqok '.prs[1].rounds[0].reviews[0].url == "https://github.com/hatai/Pelway/pull/125#pullrequestreview-701" and .prs[1].qa.verdict == "none"'
+check "infers a head round when round summaries are missing" jqok '.prs[1].round_count == 1 and .prs[1].rounds[0].reviews[0].round_assignment == "inferred-head"'
+check "reads legacy escaped-newline review bodies" jqok '.prs[1].rounds[0].reviews[0].verdict == "approve" and .prs[1].rounds[0].reviews[0].findings[0].location == "scripts/legacy.sh:1"'
+
+cp "$ROOT/out.json" "$ROOT/out-first.json"
+run_extract "$ROOT/out-second.json"
+check "same input produces byte-identical output" cmp -s "$ROOT/out-first.json" "$ROOT/out-second.json"
+FIXTURE_REVERSED=1 run_extract "$ROOT/out-reversed.json"
+check "input ordering does not change the output" cmp -s "$ROOT/out-first.json" "$ROOT/out-reversed.json"
+
+python3 -I "$FAKE/scripts/review-extract" --start 2026-11-30 --end 2026-11-01 >"$ROOT/bad-out" 2>"$ROOT/bad-err"
+rc=$?
+check "end before start is rejected with exit 2" test "$rc" -eq 2
+check "usage is printed for bad dates" grep -q '^usage:' "$ROOT/bad-err"
+
+if ((${#failures[@]})); then
+  printf 'FAIL %s\n' "${failures[@]}"
+  exit 1
+fi
+echo ok
