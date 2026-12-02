@@ -60,3 +60,15 @@
 5. 改善案: `.agents/skills/implement-issue/SKILL.md` の「9. レビュー結果を処理する」に、「main を取り込んだ後は補助差分の理由が main に吸収されていないかを確かめ、吸収されていれば差分から外す」を足す。
 
 使ったスキル: implement-issue、write-pull-request、pr-watch
+
+## 実装者メモ（round 3）
+
+対象 head: 1d62233af9ca2642adbecd3d5ec1e3e48530c40e
+
+1. 詰まった箇所: 手順 9: Claude の approve に残った `[文書のずれ]` は、runbook が `gh invocation failed` / `rc: -1` を起動失敗だけの値と書いていたのに、実装では 60 秒のタイムアウトも同じ値になるというずれだった。runbook 側を実装に合わせた。
+2. 曖昧だった文: 「PR 本文だけで直せるものは本文だけで直し、head を変えないでください」（開発リードの直接指示）
+3. 仮定と解釈: PR 本文は `gh invocation failed` の条件を書いていないため本文だけでは直せず、ずれのある `docs/agents/grokbot-runbook.md` を直す必要があると解釈した。選ばなかった解釈: 実装側でタイムアウトと起動失敗を分ける（レビュー指摘は文書のずれで、挙動の変更要求ではないため）。
+4. 足りなかった情報・検証手段: なし。`bwrap --dev-bind / / --tmpfs /tmp` の名前空間で `mise run verify` を実行し、`verify_rc=0`・`script-test: 73 tests ok` を確かめた。
+5. 改善案: `docs/agents/grokbot-runbook.md` の「ボード Status 更新キュー」に、「subprocess の例外をまとめて `None` にしている以上、起動失敗とタイムアウトは区別されない」を足す。
+
+使ったスキル: implement-issue、write-pull-request、pr-watch
