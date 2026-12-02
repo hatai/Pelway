@@ -12,7 +12,9 @@
 # 確かめ、無ければ止める（#807。scripts/agent-gh-verify-gate。止めないときは PELWAY_AGENT_SKIP_VERIFY_GATE=1）。
 # dev 役の git push は、同じフックの中で Git が送るブランチの更新ごとに差分を scripts/pr-size.sh で測り、上限（追加 800 行・
 # 削除 2000 行）を超えて例外（PR の hatai の未編集の tree 付き承認コメント）が無ければ止める（#642。scripts/agent-gh-pr-size-gate）。
-# 呼ばれるたびに App のインストールトークン（1 時間有効）を発行し、GH_TOKEN として子プロセスにだけ渡す。画面には出さない。
+# 呼ばれるたびに App のインストールトークン（1 時間有効）を発行し、子プロセスにだけ渡す。画面には出さない。
+# dev / qa は GH_TOKEN で渡し、review は一時 GH_CONFIG_DIR の hosts.yml で渡す（許可した gh の --jq / --template から
+# 環境変数を読まれてもトークンが出ないようにするため）。review 名義の gh は許可リストで検査し、api は GET だけを許す。
 # gh は毎回空の一時 GH_CONFIG_DIR で呼ぶ。~/.config/gh や呼び出し元の GH_CONFIG_DIR（外部の hosts.yml）は
 # 参照もフォールバックもさせない（#522。レビュー sandbox が ~/.config/gh を読めないのと、人間のトークンへの
 # 黙ったフォールバックを防ぐため）。一時ディレクトリは終了時に消す。
@@ -21,7 +23,7 @@
 # ときは何も送らずに拒む）。本文とコメントは一時ファイルに写してから検査し、その写しを送る。読み直した本文は、gh の --jq が
 # 足す末尾の改行を除いてバイト単位で比べる。
 # qa は dev / review と違い PELWAY_AGENT_FNOX_CONFIG に既定値を持たない（~/.config/pelway-agent-qa/fnox.toml を指す。未設定は終了コード 3）。
-# 終了コード: 2 = 役割・引数の誤り（qa の許可外の呼び出しと dev issue rewrite の空の入力を含む）、3 = トークンを取れない（qa の PELWAY_AGENT_FNOX_CONFIG 未設定を含む）、4 = 署名の付け替えに失敗、5 = 引数に \uXXXX エスケープ混入、6 = 読み直した Issue 本文と渡した本文の一致を確認できなかった、それ以外は gh / git の終了コード（--help / -h は 0）
+# 終了コード: 2 = 役割・引数の誤り（qa の許可外の呼び出しと dev issue rewrite の空の入力を含む）、3 = トークンを取れない（qa の PELWAY_AGENT_FNOX_CONFIG 未設定を含む）、4 = 署名の付け替えに失敗、5 = 引数に \uXXXX エスケープ混入、6 = 読み直した Issue 本文と渡した本文の一致を確認できなかった、7 = review 名義で許可されていない呼び出し、それ以外は gh / git の終了コード（--help / -h は 0）
 set -euo pipefail
 # コマンド置換 $(...) の中でも set -e を効かせる（app_token 内の secret の失敗で止めるため）。
 shopt -s inherit_errexit
@@ -86,8 +88,14 @@ gh_isolated_config() {
 # stdout は絞り込みを通さない。
 run_gh() {
   local st
+  # gh には継承した認証変数を渡さない。token が空のとき（review は hosts.yml で渡す）は
+  # GH_TOKEN 自体を環境に置かない。
+  local env_args=(-u GH_TOKEN -u GITHUB_TOKEN -u GH_ENTERPRISE_TOKEN -u GITHUB_ENTERPRISE_TOKEN -u token)
+  if [[ -n "${token:-}" ]]; then
+    env_args+=("GH_TOKEN=$token")
+  fi
   set +e
-  { GH_TOKEN="$token" gh "$@" 2>&1 1>&3 3>&- | awk '
+  { env "${env_args[@]}" gh "$@" 2>&1 1>&3 3>&- | awk '
       held != "" {
         if (/^    gh event listen /) { held = ""; skip = 1; next }
         print held; held = ""
@@ -229,6 +237,156 @@ help() {
   exit 0
 }
 
+# review_api_args_allowed <args...>: review 名義の `gh api` が GET の読み取りに留まるかを
+# 許可リストで判定する。値を取らないフラグは --paginate・--slurp だけ、値を取るフラグは
+# -H/--header・-q/--jq・-t/--template・--method/-X の GET 形だけを許す。ファイルや本文を
+# 送信する -f/--raw-field・-F/--field・--input、GET 以外のメソッド、メソッド上書きのヘッダ、
+# 許可リストに無いフラグは拒否する。短いオプションは束ね書きを 1 文字ずつ読む。
+review_api_args_allowed() {
+  local arg cluster ch val
+  while (($#)); do
+    arg="$1"
+    shift
+    case "$arg" in
+      --) break ;;
+      --paginate|--slurp) ;;
+      --header|--jq|--template)
+        (($# >= 1)) || return 1
+        val="$1"
+        shift
+        [[ "$arg" != "--header" || "${val,,}" != *x-http-method-override:* ]] || return 1
+        ;;
+      --header=*)
+        [[ "${arg,,}" != *x-http-method-override:* ]] || return 1
+        ;;
+      --jq=*|--template=*) ;;
+      --method)
+        (($# >= 1)) || return 1
+        [[ "$1" =~ ^[Gg][Ee][Tt]$ ]] || return 1
+        shift
+        ;;
+      --method=[Gg][Ee][Tt]) ;;
+      --*)
+        return 1
+        ;;
+      -*)
+        cluster="${arg#-}"
+        while [[ -n "$cluster" ]]; do
+          ch="${cluster:0:1}"
+          cluster="${cluster:1}"
+          case "$ch" in
+            X)
+              if [[ -z "$cluster" ]]; then
+                (($# >= 1)) || return 1
+                cluster="$1"
+                shift
+              fi
+              cluster="${cluster#=}"
+              [[ "$cluster" =~ ^[Gg][Ee][Tt]$ ]] || return 1
+              cluster=""
+              ;;
+            f|F)
+              return 1
+              ;;
+            q|H|t)
+              if [[ -z "$cluster" ]]; then
+                (($# >= 1)) || return 1
+                val="$1"
+                shift
+              else
+                val="${cluster#=}"
+              fi
+              [[ "$ch" != "H" || "${val,,}" != *x-http-method-override:* ]] || return 1
+              cluster=""
+              ;;
+            *)
+              return 1
+              ;;
+          esac
+        done
+        ;;
+      *)
+        # `-` で始まらない位置引数（endpoint）は許す
+        ;;
+    esac
+  done
+  return 0
+}
+
+# review_pr_review_args_allowed <args...>: review 投稿の引数に、ローカルファイルを読む
+# --body-file（短い形 -F）のファイル指定が無いことを確かめる。標準入力を示す `-` だけを許す。
+# それ以外の引数（--approve・--body・--repo など）は gh に渡す。短いオプションは束ね書きを
+# 1 文字ずつ読み、値を取る -b・-R は値を読み飛ばす。値を取るかどうか分からない短いオプションは
+# 拒否側に倒す（gh が解釈する -F の形を取りこぼさないため）。
+review_pr_review_args_allowed() {
+  local arg cluster ch val
+  while (($#)); do
+    arg="$1"
+    shift
+    case "$arg" in
+      --) break ;;
+      --body-file)
+        (($# >= 1)) || return 1
+        [[ "$1" == "-" ]] || return 1
+        shift
+        ;;
+      --body-file=-) ;;
+      --body-file=*) return 1 ;;
+      --?*) ;;
+      -*)
+        cluster="${arg#-}"
+        while [[ -n "$cluster" ]]; do
+          ch="${cluster:0:1}"
+          cluster="${cluster:1}"
+          case "$ch" in
+            a|c|r) ;;
+            b|R)
+              if [[ -z "$cluster" ]]; then
+                (($# >= 1)) || return 1
+                shift
+              fi
+              cluster=""
+              ;;
+            F)
+              if [[ -n "$cluster" ]]; then
+                val="${cluster#=}"
+              else
+                (($# >= 1)) || return 1
+                val="$1"
+                shift
+              fi
+              [[ "$val" == "-" ]] || return 1
+              cluster=""
+              ;;
+            *)
+              return 1
+              ;;
+          esac
+        done
+        ;;
+      *)
+        ;;
+    esac
+  done
+  return 0
+}
+
+# review_gh_args_allowed <args...>: review 名義の gh の引数のうち、ローカルファイルを読む形と
+# GET 以外の api を検査する。api は上の許可リストで GET に限定し、pr review は --body-file の
+# ファイル指定を拒否する。それ以外のサブコマンドの絞り込みは #295 の範囲で、ここでは渡す。
+review_gh_args_allowed() {
+  case "${1:-}" in
+    api)
+      review_api_args_allowed "${@:2}"
+      ;;
+    pr)
+      if [[ "${2:-}" == "review" ]]; then
+        review_pr_review_args_allowed "${@:3}"
+      fi
+      ;;
+  esac
+}
+
 secret() {
   local value
   if ! value="$(fnox -c "$fnox_config" get "$1" 2>/dev/null)" || [[ -z "$value" ]]; then
@@ -355,6 +513,11 @@ case "$role" in
     git_identity=(-c "user.name=pelway-dev[bot]" -c "user.email=$email")
     ;;
   review)
+    # 許可外の呼び出しは、fnox（秘密の読み出し）と gh / git（ネットワーク）のどちらよりも前に拒否する。
+    if [[ "${1:-}" != "git" ]] && ! review_gh_args_allowed "$@"; then
+      echo "agent-gh: review 名義の gh api は GET のみ、pr review --body-file は標準入力（-）のみ使えます" >&2
+      exit 7
+    fi
     fnox_config="$review_fnox_config"
     token="$(app_token PELWAY_REVIEW_APP_ID PELWAY_REVIEW_APP_INSTALLATION_ID PELWAY_REVIEW_APP_KEY)"
     ;;
@@ -771,6 +934,20 @@ HOOK
   # exec しない（EXIT trap で一時 GH_CONFIG_DIR を消すため）。終了コードは git のものを返す。
   GH_TOKEN="$token" git "${git_cfg[@]}" "$@"
   exit $?
+fi
+
+# review 名義ではトークンを子プロセスの環境変数に置かない。許可した読み取り系にも
+# --jq / --template があり、gh の環境を読まれるとトークンが出力に出るため、隔離済みの
+# 一時 GH_CONFIG_DIR の hosts.yml でだけ認証する。書き終えたら token を shell からも外す。
+if [[ "$role" == "review" ]]; then
+  if ! (umask 077; printf 'github.com:
+    oauth_token: %s
+    git_protocol: https
+' "$token" >"$GH_CONFIG_DIR/hosts.yml"); then
+    echo "agent-gh: review 用の hosts.yml を書けません" >&2
+    exit 1
+  fi
+  unset token
 fi
 
 # exec しない（EXIT trap で一時 GH_CONFIG_DIR を消すため）。終了コードは gh のものを返す。
