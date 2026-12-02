@@ -33,3 +33,37 @@
   確かめ方: 同テストの前半（`version:` が 2 つある一時 workflow で失敗すること）と後半
 - なし（理由: 受け入れ条件 1 は切り分けコメント https://github.com/hatai/Pelway/issues/904#issuecomment-7337310604 に結果が残っており、コードで確かめるものではない）
 - なし（理由: 受け入れ条件 2〜4 は main に入った後の nightly の run で確かめるもので、この PR の差分では確かめられない）
+
+## 失敗の筋の見直し（round 2）
+
+- 失敗の筋: Assert mise version の `run: mise --version | grep -q` の版の引数が `YYYY\.M\.P`（両ドットをエスケープ）の形で書かれていない。照合が任意文字一致に緩むうえ、検査器の抽出が 0 件になり Assert 関連の検査がすべて飛ぶ（round 1 の実害）
+  確かめ方: `bash scripts/tests/mise-pin.test.sh` の前半（Assert を `2026\.12.0` と書いた一時 workflow で失敗すること）と後半（`run: ... grep -q` の行数と抽出件数の一致を検査すること）
+- 失敗の筋: jdx/mise-action を使うのに `version:` の pin が無い workflow があり、pin の抽出が 0 件で検査が飛ぶ
+  確かめ方: 同テストの前半（`version:` の無い一時 workflow で失敗すること）と後半（`uses: jdx/mise-action` があって pin が 0 件なら違反にすること）
+- 失敗の筋: PR 本文の `Closes #904` が、受け入れ条件 2〜4 の確認（マージ後の nightly）の前に Issue を自動で閉じる
+  確かめ方: PR 本文の該当行を `Part of #904` に書き換える（コードの確かめ方ではなく本文の修正）
+
+## 実装者メモ（round 2）
+
+対象 head: 0d7fbc51b85bb93970f167be6f7e6fff5087c8e7
+
+1. 詰まった箇所: `sed -i` で `2026\.12.0` → `2026\.12\.0` を一度 `2026\\.12\\.0`（バックスラッシュ 2 重）に書き過ぎた。置換文字列の `\\` は sed が `\` 1 つに縮めるため、python の `str.replace` で書き直した（grep -n の出力で 2 重になっていることに気付いた）
+2. 曖昧だった文: 「nit（n_assert=0 や pins_line=0 を許してしまう）は、直すか直さないかを判断し、理由をラウンドサマリーに書く。」（開発リードの指示）→ nit は `n_assert=0` と `pins_line=0` を `return 0` で許す構造の指摘。直す判断をした（3 の理由）
+3. 仮定と解釈: nit を直す判断をした。理由: must-fix 1 のすり抜け筋（抽出 0 件 → 検査 skip）そのものを閉じる最小の強化で、`uses: jdx/mise-action` があって pin が無い場合と、`run: mise --version | grep -q` の行があって版が抽出できない場合の 2 つを違反にした。Assert が 1 つも無い workflow（mise-bump と今後足されるもの）は引き続き許す（レビューの提案「ファイルごとの期待」までは広げず、抽出失敗だけを違反にした）。受け入れ条件・PR の範囲から外れていないと判断（検査器の fail-open を閉じるのは must-fix 1 の直接の補強）
+4. 足りなかった情報・検証手段: なし
+5. 改善案: `scripts/tests/mise-pin.test.sh` の self-test fixture に、今回のバグそのもの（`2026\.12.0` の部分エスケープ）を再現する `bad/assert-form.yml` を足した。同じ形式のずれが再発したら fixture が失敗する
+
+使ったスキル: implement-issue
+
+## 失敗の筋（round 2 の最終）
+
+- 失敗の筋: Assert mise version の `run: mise --version | grep -q` の版の引数が `YYYY\.M\.P`（両ドットをエスケープ）の形で書かれていない。照合が任意文字一致に緩むうえ、検査器の抽出が 0 件になり Assert 関連の検査がすべて飛ぶ（round 1 の実害）
+  確かめ方: `bash scripts/tests/mise-pin.test.sh` の前半（Assert を `2026\.12.0` と書いた一時 workflow で失敗すること）と後半（`run: ... grep -q` の行数と抽出件数の一致を検査すること。実装前の tree では verify 4・nightly 3・security-scan 2 の 9 箇所が違反で `rc=1`、実装後は `PASS mise-pin`）
+- 失敗の筋: jdx/mise-action を使うのに `version:` の pin が無い workflow があり、pin の抽出が 0 件で検査が飛ぶ
+  確かめ方: 同テストの前半（`version:` の無い一時 workflow で失敗すること）と後半（`uses: jdx/mise-action` があって pin が 0 件なら違反にすること）
+- 失敗の筋: `version:` を上げても `Assert mise version` ステップが旧版を検証したままで、導入ステップの直後に落ちる
+  確かめ方: 同テストの前半（`version: v2026.12.0` と `grep -q "2026\.11\.5"` の一時 workflow で失敗すること）と後半（リポジトリの workflow で一致すること）
+- 失敗の筋: workflow どうしで版が食い違う
+  確かめ方: 同テストの前半（`version:` が 2 つある一時 workflow で失敗すること）と後半
+- なし（理由: 受け入れ条件 1 は切り分けコメント https://github.com/hatai/Pelway/issues/904#issuecomment-7337310604 に結果が残っており、コードで確かめるものではない）
+- なし（理由: 受け入れ条件 2〜4 は main に入った後の nightly の run で確かめるもので、この PR の差分では確かめられない）
