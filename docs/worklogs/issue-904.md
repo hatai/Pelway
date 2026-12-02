@@ -79,6 +79,13 @@
 - なし（理由: 受け入れ条件 1 は切り分けコメント https://github.com/hatai/Pelway/issues/904#issuecomment-7337310604 に結果が残っており、コードで確かめるものではない）
 - なし（理由: 受け入れ条件 2〜4 は main に入った後の nightly の run で確かめるもので、この PR の差分では確かめられない）
 
+## 失敗の筋の見直し（round 4）
+
+- 失敗の筋: mise-action の使用が複数ある workflow で、一部だけ `version:` pin が無い（または `latest` など pin でない値）だと、形式の合う pin だけが集まり `pins_line` が 1 以上になり、欠けている側を検出せずに通る（使用数と pin 数を照合していない）。write 権限を持つ mise-bump に入るとツール導入の固定を迂回できる
+  確かめ方: `bash scripts/tests/mise-pin.test.sh` の前半（2 箇所の使用で片方だけ pin がある一時 workflow、`latest` を pin した一時 workflow で失敗すること）と後半（`n_setup` と形式の合う pin の行数の一致を検査すること）
+- 失敗の筋: Assert 抽出 regex の `\\.` が ERE では「バックスラッシュ + 任意の 1 文字」になり、`grep -q "2026\x12\x0"` のような形式違反を `2026.12.0` に正規化して見逃す
+  確かめ方: 同テストの前半（`\\x` を使った Assert の一時 workflow で失敗すること）と、抽出・正規化の両方でバックスラッシュとドットを厳密に照合すること
+
 ## 実装者メモ（round 3）
 
 対象 head: dfe42336c1f8a808b4012b8a533b4f36f9abaf47
@@ -99,6 +106,39 @@
   確かめ方: 同テストの前半（同じ版の Setup 2 つに Assert 1 つの一時 workflow で失敗すること）と後半（`n_assert` が 0 でないとき `n_setup` と一致を検査すること）
 - 失敗の筋: `- uses: jdx/mise-action@…` の 1 行書きや `*.yaml` の workflow は検査自体が飛ぶ
   確かめ方: 同テストの前半（1 行書きで pin の無い一時 workflow、および 1 行書きで旧版を pin した一時 workflow がツリー検査で失敗すること。`*.yaml` は版の揃った良い fixture に混ぜて拾われることを確かめる）
+- 失敗の筋: Assert mise version の `run: mise --version | grep -q` の版の引数が `YYYY\.M\.P`（両ドットをエスケープ）の形で書かれていない。照合が任意文字一致に緩むうえ、検査器の抽出が 0 件になり Assert 関連の検査がすべて飛ぶ（round 1 の実害）
+  確かめ方: 同テストの前半（Assert を `2026\.12.0` と書いた一時 workflow で失敗すること）と後半（`run: ... grep -q` の行数と抽出件数の一致を検査すること）
+- 失敗の筋: jdx/mise-action を使うのに `version:` の pin が無い workflow があり、pin の抽出が 0 件で検査が飛ぶ
+  確かめ方: 同テストの前半（`version:` の無い一時 workflow で失敗すること）と後半（`uses: jdx/mise-action` があって pin が 0 件なら違反にすること）
+- 失敗の筋: `version:` を上げても `Assert mise version` ステップが旧版を検証したままで、導入ステップの直後に落ちる
+  確かめ方: 同テストの前半（`version: v2026.12.0` と `grep -q "2026\.11\.5"` の一時 workflow で失敗すること）と後半（リポジトリの workflow で一致すること）
+- なし（理由: 受け入れ条件 1 は切り分けコメント https://github.com/hatai/Pelway/issues/904#issuecomment-7337310604 に結果が残っており、コードで確かめるものではない）
+- なし（理由: 受け入れ条件 2〜4 は main に入った後の nightly の run で確かめるもので、この PR の差分では確かめられない）
+
+## 実装者メモ（round 4）
+
+対象 head: 9e2b148043ced78d5f7c2e103619906ab4f7450e
+
+1. 詰まった箇所: (a) red-control のために関数を切り出す sed の範囲から `ver_ge` が抜け、一度 rc が汚れた（下限検査がコマンド不在で落ちる）。範囲を `# ver_ge` からに直して両方向の対照（旧 rc=0・新 rc=1）を取った。(b) `/dev/shm/tmp904` が掃除されていて verify の初回が TMPDIR 不在で即落ちした。`mkdir -p` し直して再実行で rc=0（完走）。(c) この round の push は createCommitOnBranch で表現できたため resign が効き、`952cad4` → `9e2b148` に付け替わった（round 2・3 の「署名なしのまま」とは違う）。resign が fetch してローカル ref を揃えるため手動の調整は不要だった
+2. 曖昧だった文: レビューは round 2 の head（`7997d42b`）に対するものだが、must-fix 1（pin の使用ごとの照合）と nit（抽出 regex の `\\.`）は round 3 の head にも残る欠陥なのでこの round で直した。must-fix 2（workflow 間の pin 比較）は round 3 で直し済みで、round 3 のラウンドサマリーに red 実証がある
+3. 仮定と解釈: nit を直す判断をした。理由: `\\.` が ERE で「バックスラッシュ + 任意の 1 文字」になるのは形式検査のすり抜け筋そのもので、`\\\.` に変えるだけで閉じられ、fixture で再発も防げる。範囲はレビューの指摘の内側
+4. 足りなかった情報・検証手段: なし
+5. 改善案: 片方だけ pin がある混在・`latest` を pin した混在・`\x` 形式の Assert の 3 つを negative fixture 化した。同じ筋の再発は fixture が落ちる
+
+使ったスキル: implement-issue
+
+## 失敗の筋（round 4 の最終）
+
+- 失敗の筋: mise-action の使用が複数ある workflow で、一部だけ `version:` pin が無い（または `latest` など pin でない値）だと、形式の合う pin だけが集まり、欠けている側を検出せずに通る。write 権限を持つ mise-bump に入るとツール導入の固定を迂回できる
+  確かめ方: `bash scripts/tests/mise-pin.test.sh` の前半（片方だけ pin がある一時 workflow、`latest` を混ぜた一時 workflow で失敗すること）と後半（`n_setup` と形式の合う pin の行数の一致を検査すること。red 実証: round 3 の実装では両 fixture が rc=0 で通り、round 4 の実装は rc=1）
+- 失敗の筋: Assert 抽出 regex の `\\.` が ERE では「バックスラッシュ + 任意の 1 文字」になり、`grep -q "2026\x12\x0"` のような形式違反を `2026.12.0` に正規化して見逃す
+  確かめ方: 同テストの前半（`\x` を使った Assert の一時 workflow で失敗すること）と、抽出・正規化の両方で `\\\.`（バックスラッシュ + literal のドット）に照合すること
+- 失敗の筋: workflow どうしで版が食い違う（verify.yml は v2026.12.0・nightly.yml は v2027.1.0 のように、どちらも下限を満たすとファイルごとの検査では通る）
+  確かめ方: 同テストの前半（下限を満たす 2 版を別ファイルに置いた一時 workflow 群で `check_tree` が失敗すること）と後半（pin を workflow 間で集め、2 つ以上の版で違反にすること）
+- 失敗の筋: Setup mise と Assert mise version の数が workflow 内で食い違う
+  確かめ方: 同テストの前半（同じ版の Setup 2 つに Assert 1 つの一時 workflow で失敗すること）と後半（`n_assert` が 0 でないとき `n_setup` と一致を検査すること）
+- 失敗の筋: `- uses: jdx/mise-action@…` の 1 行書きや `*.yaml` の workflow は検査自体が飛ぶ
+  確かめ方: 同テストの前半（1 行書きで pin の無い一時 workflow、および 1 行書きで旧版を pin した一時 workflow がツリー検査で失敗すること）
 - 失敗の筋: Assert mise version の `run: mise --version | grep -q` の版の引数が `YYYY\.M\.P`（両ドットをエスケープ）の形で書かれていない。照合が任意文字一致に緩むうえ、検査器の抽出が 0 件になり Assert 関連の検査がすべて飛ぶ（round 1 の実害）
   確かめ方: 同テストの前半（Assert を `2026\.12.0` と書いた一時 workflow で失敗すること）と後半（`run: ... grep -q` の行数と抽出件数の一致を検査すること）
 - 失敗の筋: jdx/mise-action を使うのに `version:` の pin が無い workflow があり、pin の抽出が 0 件で検査が飛ぶ
