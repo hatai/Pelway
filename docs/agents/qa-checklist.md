@@ -23,6 +23,8 @@ QA 委託スレッドは、GitHub の読み取りを `scripts/agent-gh qa` で�
 | 対象 SHA と main の差分に含まれるファイル | `scripts/agent-gh qa api 'repos/hatai/Pelway/compare/main...<sha>' --jq '.files[].filename'` |
 | 対象 SHA のファイル | `scripts/agent-gh qa api 'repos/hatai/Pelway/contents/<path>?ref=<sha>' --jq .content`（base64） |
 
+`--jq` では、子プロセスの環境を読む `env`・`$ENV` と、入力を追加で読む `input`・`inputs` は使えない。これらを含む式は `scripts/agent-gh qa` がトークン発行前に拒否する。
+
 GitHub または `~/.config/pelway-agent-qa/fnox.toml` に到達できないときは、読み取りを別名義に替えず、下の「分担経路」に従う。
 
 ## 確認項目
@@ -81,7 +83,7 @@ EOF
 
 指揮役がマージの条件として数える QA の合格は、次をすべて満たすコメントだけである（リポジトリは public で、誰でもコメントできるため）。
 
-- 作成者が GitHub App `pelway-qa` である。REST の `user.login` が `pelway-qa[bot]` で `user.type` が `Bot` であることで確かめる（`scripts/agent-gh dev api --paginate repos/hatai/Pelway/issues/<M>/comments --jq '.[] | select(.user.login == "pelway-qa[bot]" and .user.type == "Bot" and .created_at == .updated_at) | .body'`）。`gh pr view --json comments` の `author.login` は `[bot]` を落として `pelway-qa` と出すため、同名の利用者と区別できない
+- 作成者が GitHub App `pelway-qa` である。REST の `user.login` が `pelway-qa[bot]` で `user.type` が `Bot` であることで確かめる。指揮役は `scripts/agent-gh dev api --paginate repos/hatai/Pelway/issues/<M>/comments --jq '.[] | select(.user.login == "pelway-qa[bot]" and .user.type == "Bot" and .created_at == .updated_at) | .body'`、QA 委託スレッドは `scripts/agent-gh qa api repos/hatai/Pelway/issues/<M>/comments --paginate --jq '.[] | select(.user.login == "pelway-qa[bot]" and .user.type == "Bot" and .created_at == .updated_at) | .body'` で確かめる。`gh pr view --json comments` の `author.login` は `[bot]` を落として `pelway-qa` と出すため、同名の利用者と区別できない
 - 投稿の後に編集されていない。REST の `created_at` と `updated_at` が同じであることで確かめる（上のコマンドの条件に含む）。Issues・PR の書き込み権限を持つ名義（実装担当の App `pelway-dev` など）は、ほかの名義のコメントを編集できるため、古い合格コメントの `sha:` を書き換えると作成者・1 行目・SHA の一致がすべて通ってしまう
 - 1 行目が `QA: pass` である
 - `sha:` の値が PR の現在の head の SHA と一致する

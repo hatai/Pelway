@@ -44,7 +44,17 @@ review_fnox_config="${PELWAY_AGENT_FNOX_CONFIG_REVIEW:-$HOME/.config/pelway-agen
 # 確認・取り込みの操作に絞る。コマンドを引数に取って実行するもの（rebase・bisect・submodule など）は入れない。
 git_allowed_subcommands=(add branch checkout commit diff fetch log ls-files ls-remote merge merge-base pull push restore rev-parse show status switch)
 
-usage() { echo "usage: $0 <dev|review> [git] <args...> | $0 qa comment <番号> --body-file <path|-> | $0 dev issue rewrite <番号> --body-file <path|-> --comment-file <path|->" >&2; exit 2; }
+usage() {
+  echo "usage: $0 <dev|review> [git] <args...>" >&2
+  echo "       $0 qa comment <番号> --body-file <path|->" >&2
+  echo "       $0 qa issue view <番号> --json <fields> [--jq <expr>]" >&2
+  echo "       $0 qa pr view <番号> --json <fields> [--jq <expr>]" >&2
+  echo "       $0 qa pr diff <番号> [--name-only]" >&2
+  echo "       $0 qa pr checks <番号> [--required]" >&2
+  echo "       $0 qa api <許可された GET endpoint> [--paginate] [--jq <expr>]" >&2
+  echo "       $0 dev issue rewrite <番号> --body-file <path|-> --comment-file <path|->" >&2
+  exit 2
+}
 
 # 終了時に消すパス（gh 隔離用の一時ディレクトリ）。呼び出しはすべて subshell の外で行う。
 # app_token の秘密鍵一時ファイルはここに入れない: app_token は token="$(app_token ...)" の
@@ -88,7 +98,7 @@ gh_isolated_config() {
 run_gh() {
   local st
   set +e
-  { GH_TOKEN="$token" gh "$@" 2>&1 1>&3 3>&- | awk '
+  { env -u GH_HOST -u GH_ENTERPRISE_TOKEN GH_TOKEN="$token" gh "$@" 2>&1 1>&3 3>&- | awk '
       held != "" {
         if (/^    gh event listen /) { held = ""; skip = 1; next }
         print held; held = ""
@@ -116,6 +126,14 @@ qa_usage() {
 }
 
 qa_json_fields_ok() { [[ "$1" =~ ^[A-Za-z0-9_,]+$ ]]; }
+
+# qa に通す --jq では、gojq が子プロセスの環境を読む env / $ENV と、入力をもう 1 つ読む
+# input / inputs を拒否する。字句の厳密な解析はせず、部分文字列でも拒否側に倒す
+# （`.environment` のような JSON の項目名まで拒否されるが、QA の読み取りには不要）。
+qa_jq_expr_ok() {
+  local expr="$1"
+  [[ "$expr" != *env* && "$expr" != *ENV* && "$expr" != *input* ]]
+}
 
 # qa api で許可する GET endpoint。QA が必要とする hatai/Pelway の読み取りだけに絞る。
 qa_api_path_allowed() {
@@ -151,6 +169,7 @@ qa_check_view_args() {
     return 0
   fi
   [[ $# -eq 6 && "${5:-}" == --jq && -n "${6:-}" ]] || qa_reject_args
+  qa_jq_expr_ok "$6" || qa_reject_args
 }
 
 qa_check_api_args() {
@@ -168,6 +187,7 @@ qa_check_api_args() {
       --jq)
         ((jq == 0 && $# >= 2)) || qa_reject_args
         [[ -n "$2" ]] || qa_reject_args
+        qa_jq_expr_ok "$2" || qa_reject_args
         jq=1
         shift
         ;;

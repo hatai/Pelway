@@ -94,7 +94,7 @@ if [[ -n "${FAKE_GH_HINT:-}" ]]; then
   printf '  - indented error detail\n' >&2
   exit "${FAKE_GH_EXIT:-0}"
 fi
-{ printf 'GH_TOKEN=%s\n' "${GH_TOKEN:-}"; printf 'GH_CONFIG_DIR=%s\n' "${GH_CONFIG_DIR:-}"; printf 'GH_NO_UPDATE_NOTIFIER=%s\n' "${GH_NO_UPDATE_NOTIFIER:-}"; printf 'GH_TELEMETRY=%s\n' "${GH_TELEMETRY:-}"; printf 'DO_NOT_TRACK=%s\n' "${DO_NOT_TRACK:-}"; printf 'ARGS=%s\n' "$*"; } >"$CALL_LOG"
+{ printf 'GH_TOKEN=%s\n' "${GH_TOKEN:-}"; printf 'GH_CONFIG_DIR=%s\n' "${GH_CONFIG_DIR:-}"; printf 'GH_HOST=%s\n' "${GH_HOST:-}"; printf 'GH_ENTERPRISE_TOKEN=%s\n' "${GH_ENTERPRISE_TOKEN:-}"; printf 'GH_NO_UPDATE_NOTIFIER=%s\n' "${GH_NO_UPDATE_NOTIFIER:-}"; printf 'GH_TELEMETRY=%s\n' "${GH_TELEMETRY:-}"; printf 'DO_NOT_TRACK=%s\n' "${DO_NOT_TRACK:-}"; printf 'ARGS=%s\n' "$*"; } >"$CALL_LOG"
 # pr-size の例外の照会（#642）: 呼び出しを $CALL_LOG.gate に追記し、FAKE_GH_PR_LIST・FAKE_GH_ISSUE_VIEW を返す。
 # FAKE_GH_FAIL_PR・FAKE_GH_FAIL_ISSUE があれば、その照会だけを失敗させる
 case "${1:-} ${2:-}" in
@@ -497,6 +497,8 @@ expect_push_targets push_refs_heads_branch "origin/refs/topic" 0
 
 run bad_role admin pr list
 [[ "$RC" == 2 ]] || failures+=("bad_role: exit $RC, want 2")
+grep -qF 'qa issue view <番号> --json <fields> [--jq <expr>]' <<<"$OUT" || failures+=("bad_role: usage lacks qa issue view")
+grep -qF 'qa api <許可された GET endpoint> [--paginate] [--jq <expr>]' <<<"$OUT" || failures+=("bad_role: usage lacks qa api")
 
 # run_help <name> <args...>: run と同じだが stderr を <name>.stderr に分け、OUT には標準出力だけを入れる。
 run_help() {
@@ -684,6 +686,14 @@ run qa_read_api_check_runs qa api "repos/hatai/Pelway/commits/$sha40/check-runs"
 expect_log qa_read_api_check_runs "ARGS=api repos/hatai/Pelway/commits/$sha40/check-runs --paginate"
 expect_qa_only_secrets qa_read_api_check_runs
 
+# 呼び出し元の GH_HOST / GH_ENTERPRISE_TOKEN は gh に渡さない（GH_TOKEN を別ホストへ送る入口にしない）。
+GH_HOST=evil.example GH_ENTERPRISE_TOKEN=outer-token run qa_host_unset qa issue view 703 --json body --jq .body
+[[ "$RC" == 0 ]] || failures+=("qa_host_unset: exit $RC, want 0 ($OUT)")
+grep -qx 'GH_HOST=' "$ROOT/qa_host_unset.log" || failures+=("qa_host_unset: GH_HOST reached gh")
+grep -qx 'GH_ENTERPRISE_TOKEN=' "$ROOT/qa_host_unset.log" || failures+=("qa_host_unset: GH_ENTERPRISE_TOKEN reached gh")
+expect_log qa_host_unset "GH_TOKEN=qa-token"
+expect_qa_only_secrets qa_host_unset
+
 # qa_reject <name> <args...>: `qa` の後に続く引数が許可の形でなければ、終了コード 2 で何も呼ばずに拒否する
 qa_reject() {
   local name="$1"
@@ -714,6 +724,14 @@ qa_reject qa_rejects_api_field api repos/hatai/Pelway/issues/1/comments -f body=
 qa_reject qa_rejects_api_raw_field api repos/hatai/Pelway/issues/1/comments -F body=@/tmp/x
 qa_reject qa_rejects_api_no_path api
 qa_reject qa_rejects_api_missing_jq_value api repos/hatai/Pelway/issues/1/comments --jq
+qa_reject qa_rejects_api_jq_env api repos/hatai/Pelway/issues/1/comments --jq 'env.GH_TOKEN'
+qa_reject qa_rejects_api_jq_env_whitespace api repos/hatai/Pelway/issues/1/comments --jq ' . as $x | env | keys '
+qa_reject qa_rejects_api_jq_input api repos/hatai/Pelway/issues/1/comments --jq 'input'
+qa_reject qa_rejects_api_jq_inputs api repos/hatai/Pelway/issues/1/comments --jq 'inputs'
+qa_reject qa_rejects_issue_view_jq_env issue view 703 --json body --jq 'env.GH_TOKEN'
+qa_reject qa_rejects_issue_view_jq_env_nested issue view 703 --json body --jq '. as $x | env.GH_TOKEN'
+qa_reject qa_rejects_pr_view_jq_env pr view 650 --json headRefOid --jq '$ENV.GH_TOKEN'
+qa_reject qa_rejects_pr_view_jq_inputs pr view 650 --json headRefOid --jq 'inputs'
 qa_reject qa_rejects_api_unknown_flag api repos/hatai/Pelway/issues/1/comments --preview foo
 qa_reject qa_rejects_api_unlisted_path api repos/hatai/Pelway/actions/secrets
 qa_reject qa_rejects_api_other_repo api repos/hatai/other/issues/1/comments
