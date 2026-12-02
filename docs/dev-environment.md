@@ -290,7 +290,7 @@ printf '%s' '<鍵>'  | fnox -c ~/.config/pelway-agent-notify/fnox.toml set --pro
 #    - ~/.config/devin-review/config.json の permissions.deny に "Read(~/.config/pelway-agent-notify/**)"
 #    - ~/.claude-review/settings.json の permissions.deny に "Read(~/.config/pelway-agent-notify/**)"
 #    - /etc/codex/requirements.toml の deny_read に "/home/hatai/.config/pelway-agent-notify"
-#    QA 担当は実装担当のインスタンスで動く（読み取りは dev 名義）ため、実装担当側の拒否で済む。
+#    QA 担当は実装担当のインスタンスで動く（読み取りは qa 名義）ため、実装担当側の拒否で済む。
 #
 #    最後に T3 を再起動する。写し直したファイル・書き換えた設定が効くのは
 #    プロセスの起動時だけ（opencode の READ_DENY は plugin の import 時、
@@ -703,7 +703,7 @@ rm -f ~/.config/pelway-agent-review/fnox.toml ~/.config/pelway-agent-review/age.
 
 ## QA 担当の GitHub App（pelway-qa）
 
-QA の合格コメントは QA 専用の名義で書く（#480 の決定）。そのための GitHub App `pelway-qa` で、権限は Issues: Read and write・Pull requests: Read-only・Metadata: Read-only のみ、webhook はオフ、hatai/Pelway にだけインストールする。Pull requests が Read-only なので Approve・マージは 403 になる。ラベル操作など権限上は通りうる操作も、`scripts/agent-gh qa` 側の許可リストが `comment` の 1 形しか通さないため、ラッパー経由では実行できない。
+QA の合格コメントは QA 専用の名義で書く（#480 の決定）。そのための GitHub App `pelway-qa` で、権限は Issues: Read and write・Pull requests: Read-only・Metadata: Read-only のみ、webhook はオフ、hatai/Pelway にだけインストールする。Pull requests が Read-only なので Approve・マージは 403 になる。ラベル操作など権限上は通りうる操作も、`scripts/agent-gh qa` 側の許可リストが `comment` と許可された読み取りの形しか通さないため、ラッパー経由では実行できない。
 
 ### 名義の作り方
 
@@ -719,12 +719,14 @@ QA の合格コメントは QA 専用の名義で書く（#480 の決定）。�
 
 ### 使い方
 
-`scripts/agent-gh qa comment <番号> --body-file <path|->` の 1 形だけが使える。中身は `POST /repos/hatai/Pelway/issues/<番号>/comments`（`gh issue comment`）だけで、それ以外の呼び出しはトークン発行の前に終了コード 2 で拒否される（許可リスト方式）。dev / review と違い `PELWAY_AGENT_FNOX_CONFIG` に既定値を持たないため、QA 用の設定ファイルを明示して呼ぶ。
+`scripts/agent-gh qa` は許可リスト方式で、判定の投稿と読み取り専用の操作だけを受け付ける。投稿は `comment <番号> --body-file <path|->` の 1 形で、中身は `POST /repos/hatai/Pelway/issues/<番号>/comments`（`gh issue comment`）だけである。読み取りは `issue view <番号> --json <fields> [--jq <expr>]`、`pr view <番号> --json <fields> [--jq <expr>]`、`pr diff <番号> [--name-only]`、`pr checks <番号> [--required]`、および GET の `api <endpoint> [--paginate] [--jq <expr>]` に限る。`api` の endpoint は hatai/Pelway の Issue・Issue comments・compare・contents・commit check-runs に限る。contents の path に `..` や `%` エンコードを含む指定も拒否する。`--jq` では、子プロセスの環境を読む `env`・`$ENV` と、入力を追加で読む `input`・`inputs` を含む式を拒否する。`issue`・`pr` の読み取りでは wrapper が `--repo hatai/Pelway` を付け、読み取り先を cwd の remote や `GH_REPO` に依存させない。gh の実行では `GH_HOST`・`GH_ENTERPRISE_TOKEN`・`GH_FORCE_TTY` を外し、`GH_PAGER`・`PAGER` を `cat` に固定する。それ以外の呼び出しはトークン発行の前に終了コード 2 で拒否される。dev / review と違い `PELWAY_AGENT_FNOX_CONFIG` に既定値を持たないため、QA 用の設定ファイルを明示して呼ぶ。
 
 ```bash
 PELWAY_AGENT_FNOX_CONFIG=~/.config/pelway-agent-qa/fnox.toml \
   scripts/agent-gh qa comment <番号> --body-file -
 ```
+
+QA 委託スレッドは読み取りと投稿の両方をこの名義で行う。`dev`・`review`・人間の `gh` に切り替えない。GitHub または QA 用の設定に到達できないときの分担は `docs/agents/qa-checklist.md` の「通常経路と分担経路」が正本である。
 
 ### 確かめ方
 
@@ -732,7 +734,7 @@ PELWAY_AGENT_FNOX_CONFIG=~/.config/pelway-agent-qa/fnox.toml \
 
 - `fnox -c ~/.config/pelway-agent-qa/fnox.toml list` で 3 つの名前が出る
 - `PELWAY_AGENT_FNOX_CONFIG` を外して `scripts/agent-gh qa comment` を呼ぶと終了コード 3 で止まる
-- 許可外の呼び出し（`scripts/agent-gh qa git push`、`scripts/agent-gh qa pr review 1 --approve` など）が終了コード 2 で拒否される。拒否がネットワークの前であることは `scripts/tests/agent-gh.test.sh` が確かめる（fnox・gh・git が呼ばれないことまで検査）
+- 許可外の呼び出し（`scripts/agent-gh qa git push`、`scripts/agent-gh qa pr review 1 --approve`、書き込み指定のある `scripts/agent-gh qa api` など）が終了コード 2 で拒否される。拒否がネットワークの前であることは `scripts/tests/agent-gh.test.sh` が確かめる（fnox・gh・git が呼ばれないことまで検査）
 - コメントを実際に投稿したときの作者が `pelway-qa[bot]` であること、Approve・マージが 403 になることなどの実測は、Issue #483 の「実測」の節に沿ってマージ後に行う
 
 ### 戻し方
