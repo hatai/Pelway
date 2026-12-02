@@ -32,10 +32,7 @@ macro_rules! impl_ts_string_alias {
             }
 
             fn output_path() -> Option<std::path::PathBuf> {
-                Some(std::path::PathBuf::from(format!(
-                    "{}.ts",
-                    stringify!($name)
-                )))
+                Some(std::path::PathBuf::from("ids.ts"))
             }
         }
     };

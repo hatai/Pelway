@@ -24,7 +24,7 @@ check_tree() {
 check_tree "without ts-rs" absent -p pelway-contract --locked
 check_tree "with ts-rs" present -p pelway-contract --features ts-rs --locked
 
-expected_text="ApproveError.ts ApproveOutcome.ts ApproveRequest.ts CardId.ts ChannelId.ts CommentError.ts CommentId.ts CommentSaved.ts CreateDecisionError.ts CreateDecisionRequest.ts DecideRequest.ts DecisionCard.ts DecisionError.ts DecisionId.ts DecisionListItem.ts DecisionOption.ts DecisionOutcome.ts IdempotencyKey.ts MemberId.ts MessageId.ts OptionId.ts SaveCommentRequest.ts SimulatedSendId.ts TaskState.ts WorkspaceId.ts"
+expected_text="ApproveError.ts ApproveOutcome.ts ApproveRequest.ts CommentError.ts CommentSaved.ts CreateDecisionError.ts CreateDecisionRequest.ts DecideRequest.ts DecisionCard.ts DecisionError.ts DecisionListItem.ts DecisionOption.ts DecisionOutcome.ts SaveCommentRequest.ts TaskState.ts ids.ts"
 read -r -a expected_files <<<"$expected_text"
 generated_dir="client/packages/contracts/src/generated"
 for file in "${expected_files[@]}"; do
@@ -94,9 +94,15 @@ fi
 # @pelway/contracts は生成した型を明示的に公開する。
 index_file="client/packages/contracts/src/index.ts"
 for file in "${expected_files[@]}"; do
+  [[ "$file" == ids.ts ]] && continue
   type_name="${file%.ts}"
   line="export type { $type_name } from \"./generated/$type_name\";"
   grep -qxF "$line" "$index_file" 2>/dev/null || fail "index export missing: $line"
+done
+for type_name in CardId ChannelId CommentId DecisionId IdempotencyKey MemberId MessageId OptionId SimulatedSendId WorkspaceId; do
+  line="export type { $type_name } from \"./generated/ids\";"
+  grep -qxF "$line" "$index_file" 2>/dev/null || fail "index export missing: $line"
+  grep -qxF "export type $type_name = string;" "$generated_dir/ids.ts" 2>/dev/null || fail "generated ids.ts missing: $type_name"
 done
 
 if ((${#failures[@]})); then
