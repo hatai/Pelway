@@ -14,7 +14,8 @@ REAL_CHMOD="$(command -v chmod)"
 REAL_GIT="$(command -v git)"
 
 BIN="$ROOT/bin"
-mkdir -p "$BIN"
+GH_FIXTURES="$ROOT/gh-fixtures"
+mkdir -p "$BIN" "$GH_FIXTURES"
 
 # 偽の fnox: `fnox -c <config> get NAME` に FAKE_<NAME> の値を返す。値が空なら失敗する。
 cat >"$BIN/fnox" <<'EOF'
@@ -94,12 +95,30 @@ if [[ -n "${FAKE_GH_HINT:-}" ]]; then
   printf '  - indented error detail\n' >&2
   exit "${FAKE_GH_EXIT:-0}"
 fi
-{ printf 'GH_TOKEN=%s\n' "${GH_TOKEN:-}"; printf 'GH_CONFIG_DIR=%s\n' "${GH_CONFIG_DIR:-}"; printf 'GH_HOST=%s\n' "${GH_HOST:-}"; printf 'GH_ENTERPRISE_TOKEN=%s\n' "${GH_ENTERPRISE_TOKEN:-}"; printf 'GH_NO_UPDATE_NOTIFIER=%s\n' "${GH_NO_UPDATE_NOTIFIER:-}"; printf 'GH_TELEMETRY=%s\n' "${GH_TELEMETRY:-}"; printf 'DO_NOT_TRACK=%s\n' "${DO_NOT_TRACK:-}"; printf 'ARGS=%s\n' "$*"; } >"$CALL_LOG"
-# pr-size の例外の照会（#642）: 呼び出しを $CALL_LOG.gate に追記し、FAKE_GH_PR_LIST・FAKE_GH_ISSUE_VIEW を返す。
-# FAKE_GH_FAIL_PR・FAKE_GH_FAIL_ISSUE があれば、その照会だけを失敗させる
+test_root="$(CDPATH='' cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
+if [[ -n "${CALL_LOG:-}" ]]; then
+  log_file="$CALL_LOG"
+else
+  log_file="$(cat "$test_root/current-call-log" 2>/dev/null || printf '%s\n' "$test_root/default-call.log")"
+fi
+{ printf 'GH_TOKEN=%s\n' "${GH_TOKEN:-}"; printf 'GH_CONFIG_DIR=%s\n' "${GH_CONFIG_DIR:-}"; printf 'GH_HOST=%s\n' "${GH_HOST:-}"; printf 'GH_ENTERPRISE_TOKEN=%s\n' "${GH_ENTERPRISE_TOKEN:-}"; printf 'GH_NO_UPDATE_NOTIFIER=%s\n' "${GH_NO_UPDATE_NOTIFIER:-}"; printf 'GH_TELEMETRY=%s\n' "${GH_TELEMETRY:-}"; printf 'DO_NOT_TRACK=%s\n' "${DO_NOT_TRACK:-}"; printf 'ARGS=%s\n' "$*"; } >"$log_file"
+# pr-size の例外の照会（#642）: 呼び出しを呼び出し先ファイルの指すログに追記し、応答ファイルを返す。
+# 環境変数は env -i で消毒されるゲートの中でも使えるよう、応答と失敗の指定はファイルに置く（#701）。
 case "${1:-} ${2:-}" in
-  "pr list") printf 'ARGS=%s\n' "$*" >>"$CALL_LOG.gate"; [[ -z "${FAKE_GH_FAIL_PR:-}" ]] || exit 1; printf '%s\n' "${FAKE_GH_PR_LIST:-[]}" ;;
-  "issue view") printf 'ARGS=%s\n' "$*" >>"$CALL_LOG.gate"; [[ -z "${FAKE_GH_FAIL_ISSUE:-}" ]] || exit 1; printf '%s\n' "${FAKE_GH_ISSUE_VIEW:-"{\"comments\":[]}"}" ;;
+  "pr list"|"issue view")
+    printf 'ARGS=%s\n' "$*" >>"$log_file.gate"
+    if [[ "$1 $2" == "pr list" ]]; then
+      [[ ! -e "$test_root/gh-fixtures/fail-pr" ]] || exit 1
+      if [[ -f "$test_root/gh-fixtures/pr-list.json" ]]; then cat "$test_root/gh-fixtures/pr-list.json"; else printf '[]\n'; fi
+    else
+      [[ ! -e "$test_root/gh-fixtures/fail-issue" ]] || exit 1
+      if [[ -f "$test_root/gh-fixtures/issue-view.json" ]]; then cat "$test_root/gh-fixtures/issue-view.json"; else printf '%s\n' '{"comments":[]}'; fi
+    fi ;;
+  "api graphql")
+    printf 'ARGS=%s\n' "$*" >>"$log_file.gate"
+    [[ ! -e "$test_root/gh-fixtures/fail-graphql" ]] || exit 1
+    if [[ -f "$test_root/gh-fixtures/graphql.json" ]]; then cat "$test_root/gh-fixtures/graphql.json"; else printf '%s\n' '{"data":{"repository":{"pullRequest":{"headRef":{"target":{"tree":{"oid":"0000000000000000000000000000000000000000"}}},"comments":{"nodes":[],"pageInfo":{"hasNextPage":false,"endCursor":null}}}}}}'; fi
+    exit 0 ;;
 esac
 EOF
 
@@ -1159,6 +1178,20 @@ work_git config --unset core.hooksPath
 [[ -e "$PUSH_DIR/orighook-called" ]] || failures+=("orighook_tab: original pre-push not called")
 [[ "$(remote_ref agent/author_block)" == "$before" ]] || failures+=("orighook_tab: remote ref changed")
 
+# core.hooksPath が空文字なら、既定の <git-common-dir>/hooks を見る。空文字を相対パスとして cwd の pre-push を
+# 探す形に戻ると、既定の拒否フックを見逃して push が通る。
+mkdir -p "$PUSH_DIR/work/.git/hooks"
+printf '#!/usr/bin/env bash\ntouch "$ORIGHOOK_EMPTY_CALLED"\nexit 1\n' >"$PUSH_DIR/work/.git/hooks/pre-push"
+chmod +x "$PUSH_DIR/work/.git/hooks/pre-push"
+work_git config core.hooksPath ''
+OUT="$(cd "$PUSH_DIR/work" && ORIGHOOK_EMPTY_CALLED="$PUSH_DIR/orighook-empty-called" PATH="$RGBIN:$PATH" bash "$SCRIPT" dev git push origin HEAD 2>&1)"
+RC=$?
+work_git config --unset core.hooksPath
+rm -f "$PUSH_DIR/work/.git/hooks/pre-push"
+[[ "$RC" != 0 ]] || failures+=("orighook_empty_path: exit 0, want non-zero")
+[[ -e "$PUSH_DIR/orighook-empty-called" ]] || failures+=("orighook_empty_path: default pre-push not called")
+[[ "$(remote_ref agent/author_block)" == "$before" ]] || failures+=("orighook_empty_path: remote ref changed")
+
 # core.hooksPath の読み取り自体に失敗するとき（存在しないユーザの `~` を含む値は --type=path の展開で失敗する。フック内では agent-gh の -c が command スコープで効くため git log 等は動くが、全値を展開する --get-all --type=path は失敗する）は、既存のフックを確認できないまま push しない
 work_git config core.hooksPath '~agent-gh-no-such-user/hooks'
 OUT="$(cd "$PUSH_DIR/work" && PATH="$RGBIN:$PATH" bash "$SCRIPT" dev git push origin HEAD 2>&1)"
@@ -1259,6 +1292,75 @@ PELWAY_AGENT_SKIP_RESIGN=1 push_run review_push_block review git push
 [[ "$(remote_ref agent/review_push)" == "$before" ]] || failures+=("review_push_block: remote ref changed")
 [[ "$OUT" == *"pelway-review[bot]"* && "$OUT" == *"author=pelway-dev[bot]"* ]] || failures+=("review_push_block: stderr lacks identity: $OUT")
 
+# --- shell 起動時の環境注入（#701）。BASH_ENV が一時フックを差し替えても名義確認を外せない ---
+setup_push_repo shell_env
+payload="$PUSH_DIR/bash-env-payload"
+# 外側の agent-gh（$0 が agent-gh）では何もせず、Bash の一時フック（$0 が pre-push）だけを
+# 即座に成功させる payload。フックが Bash のままなら名義確認を通さずに push できる。
+cat >"$payload" <<'EOS'
+case "$0" in
+  */pre-push) exit 0 ;;
+esac
+EOS
+(cd "$PUSH_DIR/work" && as hatai commit -q --allow-empty -m shell-env-bad)
+bad_sha="$(work_git rev-parse --short HEAD)"
+OUT="$(cd "$PUSH_DIR/work" && BASH_ENV="$payload" PELWAY_AGENT_SKIP_RESIGN=1 PATH="$RGBIN:$PATH" bash "$SCRIPT" dev git push origin HEAD 2>&1)"
+RC=$?
+[[ "$RC" != 0 ]] || failures+=("shell_env_hook_block: exit 0, want non-zero")
+[[ -z "$(remote_ref agent/shell_env)" ]] || failures+=("shell_env_hook_block: remote ref changed")
+[[ "$OUT" == *"$bad_sha"* && "$OUT" == *"push を止めました"* ]] || failures+=("shell_env_hook_block: not stopped by the identity check: $OUT")
+
+# 正しい名義の小さい push は、BASH_ENV があっても verify ゲートと pr-size ゲートを通って成功する。
+work_git reset -q --hard origin/main
+(cd "$PUSH_DIR/work" && as 'pelway-dev[bot]' commit -q --allow-empty -m shell-env-ok)
+(cd "$PUSH_DIR/work" && PATH="$RGBIN:$PATH" bash "$(dirname "$SCRIPT")/agent-verify-record" >/dev/null 2>&1)
+OUT="$(cd "$PUSH_DIR/work" && BASH_ENV="$payload" PELWAY_AGENT_SKIP_VERIFY_GATE='' PELWAY_AGENT_SKIP_RESIGN=1 PATH="$RGBIN:$PATH" bash "$SCRIPT" dev git push origin HEAD 2>&1)"
+RC=$?
+[[ "$RC" == 0 ]] || failures+=("shell_env_valid_push: exit $RC, want 0: $OUT")
+[[ "$(remote_ref agent/shell_env)" == "$(work_git rev-parse HEAD)" ]] || failures+=("shell_env_valid_push: remote ref not updated")
+
+# Bash ゲートだけを即座に成功させる payload でも、verify の印の無い木は止まる。helper を通さない
+# 配線に戻ると verify ゲートと pr-size ゲートの両方が payload で成功し、この push が通ってしまう。
+# 前の試験で remote が汚れていても非 fast-forward と区別できるよう、別の push 先で確かめる。
+setup_push_repo shell_env_gate
+gate_payload="$PUSH_DIR/bash-env-gate-payload"
+cat >"$gate_payload" <<'EOS'
+case "$0" in
+  */agent-gh-verify-gate|*/agent-gh-pr-size-gate) exit 0 ;;
+esac
+EOS
+before_gate="$(remote_ref agent/shell_env_gate)"
+printf 'gate injection probe\n' >"$PUSH_DIR/work/gate-injection-probe.txt"
+(cd "$PUSH_DIR/work" && "$REAL_GIT" add gate-injection-probe.txt && as 'pelway-dev[bot]' commit -q -m shell-env-gate-unverified)
+OUT="$(cd "$PUSH_DIR/work" && BASH_ENV="$gate_payload" PELWAY_AGENT_SKIP_VERIFY_GATE='' PELWAY_AGENT_SKIP_RESIGN=1 PATH="$RGBIN:$PATH" bash "$SCRIPT" dev git push origin HEAD 2>&1)"
+RC=$?
+[[ "$RC" != 0 ]] || failures+=("shell_env_gate_block: exit 0, want non-zero")
+[[ "$(remote_ref agent/shell_env_gate)" == "$before_gate" ]] || failures+=("shell_env_gate_block: remote ref changed")
+[[ "$OUT" == *'verify が通った木の印を確認できません'* ]] || failures+=("shell_env_gate_block: not stopped by the verify gate: $OUT")
+
+# /bin/sh が Bash の環境でも、生成フックの先頭で import 済みの関数を落とす。hook 本体の写しを
+# Bash への symlink を shebang に付けて実行し、builtin / unset を差し替える関数も残らないことを確かめる。
+shell_func_probe="$PUSH_DIR/shell-func-probe"
+mkdir -p "$shell_func_probe/bin"
+ln -s "$(command -v bash)" "$shell_func_probe/bin/sh"
+sed -n '/^#!\/bin\/sh$/,/^set -eu$/p' "$SCRIPT" | sed "1s|.*|#!$shell_func_probe/bin/sh|" >"$shell_func_probe/probe"
+cat >>"$shell_func_probe/probe" <<'EOS'
+if type injected >/dev/null 2>&1; then echo injected-present; else echo injected-absent; fi
+if declare -F builtin >/dev/null 2>&1; then echo builtin-function-present; else echo builtin-function-absent; fi
+if declare -F unset >/dev/null 2>&1; then echo unset-function-present; else echo unset-function-absent; fi
+EOS
+chmod +x "$shell_func_probe/probe"
+PROBE_OUT="$(
+  cd "$shell_func_probe" &&
+    injected() { :; }
+    builtin() { :; }
+    unset() { :; }
+    export -f injected builtin unset
+    ./probe
+)"
+[[ "$PROBE_OUT" == $'injected-absent\nbuiltin-function-absent\nunset-function-absent' ]] ||
+  failures+=("shell_func_purge: imported functions survived: $PROBE_OUT")
+
 # --- push 前の pr-size ゲート（#642）。#613 の一時 pre-push フックの中で、Git が送る更新ごとに差分を測る ---
 # remote の URL は https://github.com/<owner>/Pelway.git のまま、remote.<名>.vcs の偽の remote helper で輸送する。
 # helper は connect で <owner>-Pelway.git（ローカルの bare）につなぐ（github.com でない URL はそのままパスとして使う）。
@@ -1302,6 +1404,7 @@ gate_run() {
   local name="$1"
   shift
   export CALL_LOG="$ROOT/$name.log"
+  printf '%s\n' "$CALL_LOG" >"$ROOT/current-call-log"
   rm -f "$CALL_LOG.gate"
   OUT="$(cd "$GATE_DIR/work" && PATH="$RGBIN:$PATH" bash "$SCRIPT" dev git "$@" 2>"$ROOT/$name.err")"
   RC=$?
@@ -1334,11 +1437,21 @@ push origin
 push -u origin agent/642-x
 push origin HEAD
 EOF
-for want in 'base: origin/main' 'pr-size-exception' 'hatai' '<!-- pr-size-exception -->'; do
+for want in 'base: origin/main' 'pr-size-exception' 'hatai' 'tree=<送る head の tree SHA>'; do
   [[ "$ERR" == *"$want"* ]] || failures+=("gate_over: stderr lacks '$want': $ERR")
 done
 PELWAY_AGENT_SKIP_RESIGN=1 gate_run gate_skip_resign push origin HEAD
 gate_blocked gate_skip_resign refs/heads/agent/642-x
+# pr-size ゲートだけを即座に成功させる payload でも、上限超えは止まる。helper を通さない配線に戻ると
+# payload が Bash ゲートで効き、この push が通ってしまう。
+pr_size_payload="$GATE_DIR/bash-env-pr-size-payload"
+cat >"$pr_size_payload" <<'EOS'
+case "$0" in
+  */agent-gh-pr-size-gate) exit 0 ;;
+esac
+EOS
+BASH_ENV="$pr_size_payload" gate_run gate_bash_env_pr_size push origin HEAD
+gate_blocked gate_bash_env_pr_size refs/heads/agent/642-x
 # グローバルオプション（-C・-c）付きの push は、ゲートの前に agent-gh が終了コード 2 で拒否し、remote は変わらない
 for global in "-C $GATE_DIR/work" "-c push.default=current"; do
   read -ra global_args <<<"$global"
@@ -1352,52 +1465,77 @@ gate_run gate_replace push origin HEAD
 gate_blocked gate_replace refs/heads/agent/642-x
 gate_git replace -d "$(gate_git rev-parse agent/642-x)" >/dev/null
 
-# 2. 例外があれば通す: 接続先のリポジトリの開いた PR の pr-size-exception ラベル + PR が閉じる Issue の hatai の目印コメント。
-#    Issue はリポジトリ付きの参照（url）で取り、別リポジトリの Issue もその参照で取る
-PR_LABELED='[{"number":42,"labels":[{"name":"pr-size-exception"}],"headRefName":"agent/642-x","headRepository":{"nameWithOwner":"hatai/Pelway"},"closingIssuesReferences":[{"number":640,"url":"https://github.com/hatai/Pelway/issues/640"}]}]'
-PR_UNLABELED='[{"number":42,"labels":[],"headRefName":"agent/642-x","headRepository":{"nameWithOwner":"hatai/Pelway"},"closingIssuesReferences":[{"number":640,"url":"https://github.com/hatai/Pelway/issues/640"}]}]'
-PR_FORK='[{"number":42,"labels":[{"name":"pr-size-exception"}],"headRefName":"agent/642-x","headRepository":{"nameWithOwner":"someone/Pelway"},"closingIssuesReferences":[{"number":640,"url":"https://github.com/hatai/Pelway/issues/640"}]}]'
-PR_CROSS_ISSUE='[{"number":42,"labels":[{"name":"pr-size-exception"}],"headRefName":"agent/642-x","headRepository":{"nameWithOwner":"hatai/Pelway"},"closingIssuesReferences":[{"number":640,"url":"https://github.com/other/repo/issues/640"}]}]'
-ISSUE_MARKER='{"comments":[{"author":{"login":"hatai"},"body":"<!-- pr-size-exception -->\nこの PR の超過を認める"}]}'
-for c in "$PR_LABELED|hatai/Pelway" "$PR_CROSS_ISSUE|other/repo"; do
-  FAKE_GH_PR_LIST="${c%|*}" FAKE_GH_ISSUE_VIEW="$ISSUE_MARKER" PELWAY_AGENT_SKIP_RESIGN=1 gate_run gate_exception push origin HEAD
+# 2. 例外があれば通す: 接続先のリポジトリの開いた PR に、hatai の未編集で、送る head の tree を指す承認コメントがある。
+#    ラベルは承認条件ではないが、付いていても結果を変えないことを確かめる
+GATE_TREE="$(gate_git rev-parse 'agent/642-x^{tree}')"
+GATE_OTHER_TREE=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+PR_LABELED='[{"number":42,"labels":[{"name":"pr-size-exception"}],"headRefName":"agent/642-x","headRepository":{"nameWithOwner":"hatai/Pelway"}}]'
+PR_UNLABELED='[{"number":42,"labels":[],"headRefName":"agent/642-x","headRepository":{"nameWithOwner":"hatai/Pelway"}}]'
+PR_FORK='[{"number":42,"labels":[{"name":"pr-size-exception"}],"headRefName":"agent/642-x","headRepository":{"nameWithOwner":"someone/Pelway"}}]'
+gate_graphql() { # gate_graphql <tree> <author> <edited:true|false>
+  jq -cn --arg tree "$1" --arg author "$2" --argjson edited "$3" \
+    '{data:{repository:{pullRequest:{headRef:{target:{tree:{oid:$tree}}},comments:{nodes:[{author:{login:$author},lastEditedAt:(if $edited then "2026-11-29T00:00:00Z" else null end),body:("<!-- pr-size-exception tree=" + $tree + " -->\nこの tree の超過を認める")}],pageInfo:{hasNextPage:false,endCursor:null}}}}}}'
+}
+GQL_VALID="$(gate_graphql "$GATE_TREE" hatai false)"
+GQL_WRONG_TREE="$(gate_graphql "$GATE_OTHER_TREE" hatai false)"
+GQL_EDITED="$(gate_graphql "$GATE_TREE" hatai true)"
+GQL_NOT_HATAI="$(gate_graphql "$GATE_TREE" someone false)"
+GQL_NONE="$(jq -cn '{data:{repository:{pullRequest:{headRef:{target:{tree:{oid:"0000000000000000000000000000000000000000"}}},comments:{nodes:[],pageInfo:{hasNextPage:false,endCursor:null}}}}}}')"
+# set_gate_fixture <pr-list-json> <graphql-json> [fail-pr] [fail-graphql]: 偽 gh の応答をファイルに置く。
+# production の env -i 許可リストに試験用変数を入れないため、ゲートの中の偽 gh はこのファイルを読む（#701）。
+set_gate_fixture() {
+  printf '%s' "$1" >"$GH_FIXTURES/pr-list.json"
+  printf '%s' "$2" >"$GH_FIXTURES/graphql.json"
+  rm -f "$GH_FIXTURES/fail-pr" "$GH_FIXTURES/fail-graphql"
+  [[ -z "${3:-}" ]] || : >"$GH_FIXTURES/fail-pr"
+  [[ -z "${4:-}" ]] || : >"$GH_FIXTURES/fail-graphql"
+}
+for c in "$PR_LABELED" "$PR_UNLABELED"; do
+  set_gate_fixture "$c" "$GQL_VALID"
+  PELWAY_AGENT_SKIP_RESIGN=1 gate_run gate_exception push origin HEAD
   [[ "$RC" == 0 && "$(gate_ref refs/heads/agent/642-x)" == "$(gate_git rev-parse agent/642-x)" ]] ||
-    failures+=("gate_exception (${c#*|}): not pushed: rc=$RC $ERR")
+    failures+=("gate_exception: not pushed: rc=$RC $ERR")
   grep -qF "ARGS=pr list --repo hatai/Pelway --head agent/642-x" "$ROOT/gate_exception.log.gate" ||
-    failures+=("gate_exception (${c#*|}): PR not queried in the destination repo")
-  grep -qF "ARGS=issue view https://github.com/${c#*|}/issues/640" "$ROOT/gate_exception.log.gate" ||
-    failures+=("gate_exception (${c#*|}): issue not fetched by its repo-qualified url")
+    failures+=("gate_exception: PR not queried in the destination repo")
+  grep -qF 'ARGS=api graphql' "$ROOT/gate_exception.log.gate" ||
+    failures+=("gate_exception: PR comments were not queried")
   gate_clear refs/heads/agent/642-x
 done
 
-# 3. 例外の条件が欠けると止める: ラベルだけ・コメントだけ・作成者が hatai でない・目印が行頭でない・head がフォークの同名ブランチ・
-#    開いた PR が無い（Issue は照会しない）・PR の照会の失敗・PR の照会は通り Issue のコメントの照会だけが失敗
+# 3. 例外の条件が欠けると止める: 違う tree・編集済み・作成者が hatai でない・旧形式（Issue の目印）だけ・
+#    head がフォークの同名ブランチ・開いた PR が無い（GraphQL は照会しない）・PR/GraphQL の照会の失敗
 gate_exception_blocked() {
-  FAKE_GH_PR_LIST="$2" FAKE_GH_ISSUE_VIEW="$3" FAKE_GH_FAIL_PR="${4:-}" FAKE_GH_FAIL_ISSUE="${5:-}" gate_run "$1" push origin HEAD
+  set_gate_fixture "$2" "$3" "${4:-}" "${5:-}"
+  gate_run "$1" push origin HEAD
   gate_blocked "$1" refs/heads/agent/642-x
 }
-gate_exception_blocked gate_label_only "$PR_LABELED" '{"comments":[{"author":{"login":"hatai"},"body":"この PR の超過を認める"}]}'
-gate_exception_blocked gate_comment_only "$PR_UNLABELED" "$ISSUE_MARKER"
-gate_exception_blocked gate_not_hatai "$PR_LABELED" '{"comments":[{"author":{"login":"someone"},"body":"<!-- pr-size-exception -->\n認める"}]}'
-gate_exception_blocked gate_marker_not_at_start "$PR_LABELED" '{"comments":[{"author":{"login":"hatai"},"body":"x <!-- pr-size-exception -->"}]}'
-gate_exception_blocked gate_fork_pr "$PR_FORK" "$ISSUE_MARKER"
-gate_exception_blocked gate_no_pr '[]' "$ISSUE_MARKER"
-! grep -qF 'issue view' "$ROOT/gate_no_pr.log.gate" || failures+=("gate_no_pr: issue view was called")
-gate_exception_blocked gate_pr_query_fail "$PR_LABELED" "$ISSUE_MARKER" 1
+gate_exception_blocked gate_wrong_tree "$PR_LABELED" "$GQL_WRONG_TREE"
+gate_exception_blocked gate_edited "$PR_LABELED" "$GQL_EDITED"
+gate_exception_blocked gate_not_hatai "$PR_LABELED" "$GQL_NOT_HATAI"
+set_gate_fixture "$PR_LABELED" "$GQL_NONE"
+gate_run gate_old_issue_marker_rejected push origin HEAD
+gate_blocked gate_old_issue_marker_rejected refs/heads/agent/642-x
+! grep -qF 'issue view' "$ROOT/gate_old_issue_marker_rejected.log.gate" || failures+=("gate_old_issue_marker_rejected: issue view was called")
+gate_exception_blocked gate_fork_pr "$PR_FORK" "$GQL_VALID"
+gate_exception_blocked gate_no_pr '[]' "$GQL_VALID"
+! grep -qF 'api graphql' "$ROOT/gate_no_pr.log.gate" || failures+=("gate_no_pr: api graphql was called")
+gate_exception_blocked gate_pr_query_fail "$PR_LABELED" "$GQL_VALID" 1
 [[ "$ERR" == *'問い合わせに失敗'* ]] || failures+=("gate_pr_query_fail: stderr lacks the query failure: $ERR")
-gate_exception_blocked gate_issue_query_fail "$PR_LABELED" "$ISSUE_MARKER" "" 1
-[[ "$ERR" == *'問い合わせに失敗'* ]] || failures+=("gate_issue_query_fail: stderr lacks the query failure: $ERR")
-grep -qF 'ARGS=issue view' "$ROOT/gate_issue_query_fail.log.gate" || failures+=("gate_issue_query_fail: issue was not queried")
+gate_exception_blocked gate_graphql_query_fail "$PR_LABELED" "$GQL_VALID" "" 1
+[[ "$ERR" == *'問い合わせに失敗'* ]] || failures+=("gate_graphql_query_fail: stderr lacks the query failure: $ERR")
+grep -qF 'ARGS=api graphql' "$ROOT/gate_graphql_query_fail.log.gate" || failures+=("gate_graphql_query_fail: comments were not queried")
 
 # 4. 例外は Git が実際に接続する先のリポジトリで確かめる。位置引数のリモート（origin）は --repo（fork）より優先され、
 #    origin = hatai/Pelway の承認で通る。branch.<名>.pushRemote が向ける fork・複数の pushurl の someone/Pelway・
 #    insteadOf で github.com 以外に書き換わった接続先では、hatai/Pelway の承認を使わずに止める
-FAKE_GH_PR_LIST="$PR_LABELED" FAKE_GH_ISSUE_VIEW="$ISSUE_MARKER" PELWAY_AGENT_SKIP_RESIGN=1 gate_run gate_repo_opt push --repo=fork origin HEAD
+set_gate_fixture "$PR_LABELED" "$GQL_VALID"
+PELWAY_AGENT_SKIP_RESIGN=1 gate_run gate_repo_opt push --repo=fork origin HEAD
 [[ "$RC" == 0 && -n "$(gate_ref refs/heads/agent/642-x)" && -z "$(gate_ref refs/heads/agent/642-x someone-Pelway)" ]] ||
   failures+=("gate_repo_opt: not pushed to origin: rc=$RC $ERR")
 gate_clear refs/heads/agent/642-x
 gate_git config branch.agent/642-x.pushRemote fork
-FAKE_GH_PR_LIST="$PR_LABELED" FAKE_GH_ISSUE_VIEW="$ISSUE_MARKER" gate_run gate_push_remote push
+set_gate_fixture "$PR_LABELED" "$GQL_VALID"
+gate_run gate_push_remote push
 gate_blocked gate_push_remote refs/heads/agent/642-x someone-Pelway
 grep -qF 'ARGS=pr list --repo someone/Pelway ' "$ROOT/gate_push_remote.log.gate" || failures+=("gate_push_remote: PR not queried in fork")
 gate_git config --unset branch.agent/642-x.pushRemote
@@ -1405,16 +1543,20 @@ gate_git remote add both https://github.com/hatai/Pelway.git
 gate_git config remote.both.vcs gatetest
 gate_git config --add remote.both.pushurl https://github.com/hatai/Pelway.git
 gate_git config --add remote.both.pushurl https://github.com/someone/Pelway.git
-FAKE_GH_PR_LIST="$PR_LABELED" FAKE_GH_ISSUE_VIEW="$ISSUE_MARKER" PELWAY_AGENT_SKIP_RESIGN=1 gate_run gate_multi_url push both HEAD
+set_gate_fixture "$PR_LABELED" "$GQL_VALID"
+PELWAY_AGENT_SKIP_RESIGN=1 gate_run gate_multi_url push both HEAD
 gate_blocked gate_multi_url refs/heads/agent/642-x someone-Pelway
 [[ -n "$(gate_ref refs/heads/agent/642-x)" ]] || failures+=("gate_multi_url: not pushed to the approved hatai/Pelway: $ERR")
 gate_clear refs/heads/agent/642-x
 gate_git config "url.$GATE_DIR/hatai-Pelway.git.insteadOf" https://github.com/hatai/Pelway.git
-FAKE_GH_PR_LIST="$PR_LABELED" FAKE_GH_ISSUE_VIEW="$ISSUE_MARKER" gate_run gate_instead_of push origin HEAD
+set_gate_fixture "$PR_LABELED" "$GQL_VALID"
+gate_run gate_instead_of push origin HEAD
 gate_blocked gate_instead_of refs/heads/agent/642-x
 [[ "$ERR" == *'GitHub のリポジトリではない'* && ! -e "$ROOT/gate_instead_of.log.gate" ]] ||
   failures+=("gate_instead_of: exception was looked up for a non-GitHub destination: $ERR")
 gate_git config --unset "url.$GATE_DIR/hatai-Pelway.git.insteadOf"
+# 後の節は既定の空の応答を前提にするため、例外の応答を残さない。
+set_gate_fixture '[]' "$GQL_NONE"
 
 # 5. 上限以下は GitHub に照会せずに push する。-u は元のブランチに upstream を保存する
 gate_git switch -q small

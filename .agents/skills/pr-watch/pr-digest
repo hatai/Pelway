@@ -278,6 +278,50 @@ findings() {
   INLINE=$inline CONVO=$convo REVIEWS=$reviews NOISE_N=$noise_n
 }
 
+# 指示の前提に書き写す値を 1 行で出す（skill command-team の「手当て・引き継ぎの前の確認」）。
+#   shas head=<40 桁> approve:<担当>=<commit の SHA か none> … qa=<sha: の値か none>
+# head         PR の現在の head（40 桁）。
+# approve      pelway-review の担当ごとの最新の Approve の commit の SHA。無ければ none。
+#              担当はレビュー本文の末尾行 `Reviewer: agent=` で区別する（skill implement-issue の
+#              手順 9 と同じ）。DISMISSED は数えない。codex・claude・devin は常に出し、ほかの
+#              担当は Approve のあるものだけ出す。末尾行で担当を見分けられない Approve は
+#              unknown に出す（隠さないため）。
+# qa           docs/agents/qa-checklist.md「合格として数えるもの」の条件（作成者が pelway-qa[bot]
+#              の Bot・投稿の後に編集されていない・1 行目が `QA: pass`・`sha:`・`run:` の行がある）
+#              を満たす最新のコメントの `sha:`。無ければ none。
+# sha と head の一致は読む側が確かめる。マージの条件（有効な Approve の定義）は skill
+# command-team の「マージ」が正本で、この行は指示の前提の照合に使う。
+# レビューとコメントの JSON は引数ではなく標準入力で渡す（コメントの多い PR では 1 つの引数の
+# 上限（Linux では 128 KiB）を超えて jq が起動できないため）。
+shas_line() {
+  local head=$1 reviews=$2 comments=$3
+  printf '%s\n%s\n' "$reviews" "$comments" | jq -rn --arg head "$head" '
+    def lastline: [splits("\r?\n") | select(test("\\S"))] | last // "";
+    def firstline: split("\n")[0] | sub("\r$"; "");
+    def agent: lastline
+      | if test("^Reviewer: agent=[A-Za-z0-9_-]+ ") then capture("^Reviewer: agent=(?<a>[A-Za-z0-9_-]+) ").a
+        else "unknown" end;
+    def sha_line: [splits("\r?\n") | capture("^sha:[ \t]*(?<s>[0-9a-fA-F]{40})[ \t]*$") | .s] | last;
+    def has_run: [splits("\r?\n") | select(test("^run:[ \t]*\\S"))] | length > 0;
+    input as $r | input as $c
+    | ([$r[] | select(.user.login == "pelway-review[bot]" and .state == "APPROVED")]
+       | sort_by([.submitted_at, .id])
+       | reduce .[] as $x ({}; ($x.body // "" | agent) as $a | .[$a] = $x)) as $ap
+    | ([$c[] | select(.user.login == "pelway-qa[bot]" and .user.type == "Bot"
+                        and .created_at == .updated_at
+                        and ((.body // "") | firstline) == "QA: pass"
+                        and ((.body // "") | sha_line) != null
+                        and ((.body // "") | has_run))]
+       | sort_by([.created_at, .id]) | last) as $qa
+    | (["codex", "claude", "devin"]
+       + ($ap | keys - ["codex", "claude", "devin", "unknown"] | sort)
+       + [$ap | select(has("unknown")) | "unknown"]) as $order
+    | "shas head=\($head) "
+      + ([$order[] | . as $a | "approve:\($a)=\($ap[$a].commit_id // "none")"] | join(" "))
+      + " qa=\(($qa | .body // "" | sha_line) // "none")"' \
+    || die "shas 行を組み立てられない"
+}
+
 digest() {
   local pr=$1 repo=$2 viewer=$3
 
@@ -357,6 +401,7 @@ digest() {
   local open_n seen_file
   open_n=$(jq length <<<"$open")
   echo "comments $(jq length <<<"$inline") inline · $(jq length <<<"$convo") conversation ($noise_n noise) · $(jq length <<<"$reviews") reviews · $open_n が返信待ち"
+  shas_line "$head" "$reviews" "$convo"
   [ "$decision" = "CHANGES_REQUESTED" ] && echo "REVIEW changes requested"
 
   if [ "$open_n" -gt 0 ]; then
