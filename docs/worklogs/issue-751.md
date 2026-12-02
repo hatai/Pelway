@@ -1,27 +1,24 @@
 # Issue #751 の作業ログ
-
-## 失敗の筋（実装前）
-- 失敗の筋: feature を付けない通常ビルドでも ts-rs が依存に入る。確かめ方: `scripts/tests/contract-typegen.test.sh` の cargo tree 検査。
-- 失敗の筋: Rust 側で契約型を変えても TypeScript 側が古いまま残る。確かめ方: 再生成差分検査の比較器テストと、実装後の wire tag 一時変更。
-- 失敗の筋: 生成物を手で整形し忘れ、`bun fmt --check` が生成物で失敗する。確かめ方: `mise run contract:typegen` 後に `cd client && bun fmt --check`。
-- 失敗の筋: `u64` が `bigint` に写され、既存の JSON 数値として扱う画面コードとずれる。確かめ方: `contract-types.test.ts` の type-level assertion。
-- 失敗の筋: generated に手書きファイルが混ざり、消えるべきでないファイルまで消える。確かめ方: 生成コマンドと比較器の手書き混入検出。
-
 ## 失敗の筋（round 1 の最終）
-- 失敗の筋: feature を付けない通常ビルドでも ts-rs が依存に入る。確かめ方: `scripts/tests/contract-typegen.test.sh` の cargo tree 検査。
-- 失敗の筋: Rust 側で契約型を変えても generated TypeScript が古いまま残る。確かめ方: CI の lint グループ（`verify-lint`）が `contract:typegen-check` を依存に持ち、temp 生成物と committed generated を再帰比較する。比較器の変更・不足・余分・手書き混入は `contract-typegen.test.sh`、wire tag の end-to-end 失敗は一時変更で確かめた。
-- 失敗の筋: 生成物を手で整形し忘れ、`bun fmt --check` が生成物で失敗する。確かめ方: 生成・検査の両方が `bun fmt` を掛け、`client:verify` の `bun fmt --check` が通る。
-- 失敗の筋: `u64` が `bigint` に写され、画面側の JSON 数値とずれる。確かめ方: `contract-types.test.ts` の type-level assertion と `bun check`。
-- 失敗の筋: generated に手書きファイルが混ざり、消えるべきでないファイルまで消える。確かめ方: 生成コマンドの生成印・種類・拡張子の guard、手動ファイルでの失敗確認、比較器の手書き混入テスト。
+- feature を付けない通常ビルドに ts-rs が入る: `scripts/tests/contract-typegen.test.sh` の cargo tree 検査。
+- Rust 側だけ変わり generated TypeScript が古いまま残る: CI の lint グループの `contract:typegen-check`、比較器テスト、wire tag の一時変更。
+- 生成物の整形が `bun fmt` とずれる: 生成・検査の両方が `bun fmt` を掛け、`client:verify` が通る。
+- `u64` が `bigint` になり画面側の JSON 数値とずれる: type-level assertion と `bun check`。
+- generated に手書きファイルが混ざり再生成で消える: 生成印・種類・拡張子の guard、手動ファイルでの失敗確認、比較器テスト。
 
 ## 実装者メモ（round 1）
-
 対象 head: 3b21fcaca0a328fd45d3d9b55483a7af9c6b2a87
+1. 詰まった箇所: 一時出力は `target/` だと `bun fmt` に ignore されるため `client/` 配下に置いた。CI は `verify` 本体でなく `verify-*` を回すため `contract:typegen-check` を `verify-lint` へ移した。RUSTSEC-2026-0620 のため curve25519-dalek を 5.1.0 へ更新した。
+2. 曖昧だった文: 「書き出し直して差分が無いことを確かめるタスクがあり、`mise run verify` から回る」（Issue #751）。当初は `verify` の直接依存と解釈したが、CI で効く `verify-lint` の依存に直した。
+3. 仮定と解釈: `u64`/`i64` は JSON 数値として `number` に写し、2^53 を超える値は扱わない。ID は branding や実行時検証のない `string` 別名とした。
+4. 足りなかった情報・検証手段: ts-rs derive は `serde(transparent)`・`try_from` を警告するため ID の TS impl は手動で置いた。`mise run mutants:diff` は 13/13 missed で、生成 CLI を cargo test が実行しないテストギャップが残る。
+5. 改善案: Issue テンプレートに、CI の 3 ジョブ分割があるときは `verify` 本体と `verify-*` のどちらへ配線するかを書く。
 
-1. 詰まった箇所: `scripts/contract-typegen-check`: `target/` 配下の一時出力は `bun fmt` が ignore するため、`client/` 配下に変えた。レビューで CI の 3 ジョブが `verify-*` だけを回し `verify` 本体の depends を見ないと分かり、`verify-lint` へ移した。CI では新 advisory RUSTSEC-2026-0620 が curve25519-dalek 5.0.0 を拒否したため 5.1.0 へ更新した。
-2. 曖昧だった文: 「書き出し直して差分が無いことを確かめるタスクがあり、`mise run verify` から回る（`verify.yml` は変えない）」（Issue #751「受け入れ条件」）
-3. 仮定と解釈: 当初は受け入れ条件どおり `verify` の直接依存と解釈したが、CI で効かないため round 1 で `verify-lint` の依存に直した。`u64`/`i64` は JSON 数値として `number` に写し、2^53 を超える値はこの Issue では扱わない。ID は branding や実行時検証のない `string` 別名とした。
-4. 足りなかった情報・検証手段: ts-rs derive は `serde(transparent)`・`try_from` を警告するため、ID の TS impl は手動で置いた。ローカルの `mise run verify` は sandbox の `/tmp` が `nobody` 所有で `verify-pelway` だけが落ちる。`mise run mutants:diff` は 13/13 missed（生成 CLI の引数・guard・export 呼び出し。cargo test はこの CLI を実行せず、shell の end-to-end 検査だけがカバーするテストギャップ）。
-5. 改善案: Issue テンプレートの「受け入れ条件」に、CI の 3 ジョブ分割があるときは `verify` 本体と `verify-*` のどちらへ配線するかを書く。
-
-使ったスキル: grilling, implement-issue, write-pull-request, pr-watch, tdd（seam: cargo tree / mise deps / generated diff / `@pelway/contracts` import）
+## 実装者メモ（round 1 の文書のずれ対応）
+対象 head: 72cea85a203d4a98532b71e500ad049e48954b13
+1. 詰まった箇所: なし。
+2. 曖昧だった文: なし。
+3. 仮定と解釈: GLM の approve に残った `[文書のずれ]` だけを直し、workflow のコメントとほかの nit は対象外とした。
+4. 足りなかった情報・検証手段: `/tmp` が `nobody` 所有なので、verify には自分が持ち主の `/dev/shm` 下の一時ディレクトリを TMPDIR に使う。
+5. 改善案: なし。
+使ったスキル: grilling, implement-issue, write-pull-request, pr-watch, tdd

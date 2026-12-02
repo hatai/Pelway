@@ -116,7 +116,7 @@ Cargo 系タスクはすべて `--locked` 付き。`Cargo.lock` が更新を要�
 | ジョブ | チェック名 | 実行する mise タスク | cargo |
 |---|---|---|---|
 | `static` | `static (hk / fnox / pitchfork)` | `verify-static`（hk / fnox / pitchfork / cargo-deny / actions-lock / shellcheck / client）＋ `mise exec -- jactionlint` | 使わない（cargo-deny は cargo metadata を読むだけでコンパイルしない） |
-| `lint` | `lint (fmt / clippy)` | `verify-lint` | clippy |
+| `lint` | `lint (fmt / clippy)` | `verify-lint` | clippy / 契約型の書き出し |
 | `test` | `test (cargo test)` | `verify-test` | test |
 | `coverage` | `octocov (coverage diff)` | `coverage` タスク ＋ `k1LoW/octocov-action`（octocov 本体は v0.83.5 に固定） | 計測ビルド |
 | `pr-size` | `pr-size` | `scripts/pr-size.sh`（mise を使わない） | 使わない |
