@@ -14,6 +14,7 @@ description: "Use when a bug, an incident, or a user report arrives and the caus
 ## 決まり（毎回守る）
 
 - 調査を始める前に `docs/agents/principles.md` とこの SKILL.md の「決まり」「止まる条件」を確認する。詳細文書は読む条件に当たった時点で読む。
+- ファイルやコマンド出力を読むときは、`docs/agents/reading.md` の読み方の決まりに従う。
 - 完了・通過・原因の確定を報告するときは、実行した確認（コマンド、読んだ記録）とその結果を報告に残す。確認していないことは、確認していないと書く。
 - 調査は修正案の提示まで。修正やリファクタリングのコードは書かない。実装は `write-issue` で
   起票して `implement-issue` に渡す（下の「引き渡し」）。
