@@ -43,3 +43,15 @@
 5. 改善案: `docs/dev-environment.md` の verify 実行環境の節に、agent sandbox では `TMPDIR` を `/dev/shm` 配下に向けると `verify-run.test.sh` の所有者チェックを通せることを書く。
 
 使ったスキル: implement-issue、write-pull-request、`.agents/skills/diagnosing-bugs`（Phase 2。`scripts/red-check origin/main -- cargo deny check` が exit 0 で、失敗が branch の古い依存に残るものと切り分けた）
+
+## 実装者メモ（round 1・文書のずれ nit 対応）
+
+対象 head: e7f18f42a9eb21d343ab1856b341f240b1566b6f
+
+1. 詰まった箇所: Codex レビューの `[文書のずれ]` nit どおり `requirements_layers/permissions.rs` の参照を `codex-rs/config/src/requirements_layers/permissions.rs` に直し、main `0c11a2b0469b32d41396c73137a66677bcdad422` を merge した。`TMPDIR=/dev/shm/pelway-tmp-589 mise run verify` は exit 1。deny-check が `error[yanked]: detected yanked crate (try `cargo update -p pin-project-lite`)` と `advisories FAILED, bans ok, licenses ok, sources ok` で失敗し、ほかの並列検査は打ち切られた。
+2. 曖昧だった文: main を取り込んだ後の verify 失敗をこの PR の文書差分の失敗と読むか。`scripts/red-check origin/main -- mise run deny-check` も exit 1 で同じ `advisories FAILED` になり、main だけで再現するため、この PR の文書差分起因ではないと切り分けた。対象は Issue #993 で追跡されている。
+3. 仮定と解釈: `pin-project-lite` 0.2.17 の yank 対応は Issue #993 の範囲なので、この Issue では依存版を変えない。verify の失敗が main でも再現するため、push は `PELWAY_AGENT_SKIP_VERIFY_GATE=1` を使う手順に進める。PR 本文の「確認方法/検証」にも失敗の内訳と再現確認を書く。
+4. 足りなかった情報・検証手段: verify は deny-check の失敗で早期に止まり、clippy・test・script-test の完走結果は残らなかった。文書差分に関係する個別確認は前の round と同じく `bash scripts/tests/review-isolation-docs.test.sh` と `bash scripts/tests/worklog-curation.test.sh` が pass。
+5. 改善案: main の必須検査を壊す依存の yank は、verify ゲートの例外で各 PR に持ち込まず、依存修正専用 PR を先に通せる運用にする。
+
+使ったスキル: implement-issue、`.agents/skills/diagnosing-bugs`（Phase 2。`scripts/red-check origin/main -- mise run deny-check` で main でも再現することを確かめた）
