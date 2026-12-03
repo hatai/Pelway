@@ -19,41 +19,31 @@ python3 - "$FIXTURE" <<'PY'
 import json
 import pathlib
 import sys
-
 root = pathlib.Path(sys.argv[1])
-
 def write(name, value):
     (root / name).write_text(json.dumps(value, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-
 def pull(number, updated):
     return {"number": number, "html_url": f"https://github.com/hatai/Pelway/pull/{number}", "updated_at": updated, "state": "closed"}
-
 def review(number, rid, user, state, submitted, commit, body, linked=True):
     item = {"id": rid, "user": user, "state": state, "submitted_at": submitted, "commit_id": commit, "body": body}
     if linked:
         item["html_url"] = f"https://github.com/hatai/Pelway/pull/{number}#pullrequestreview-{rid}"
     return item
-
 def comment(number, cid, user, created, body, updated=None):
     return {"id": cid, "user": user, "created_at": created, "updated_at": updated or created,
             "html_url": f"https://github.com/hatai/Pelway/pull/{number}#issuecomment-{cid}", "body": body}
-
 REVIEW_BOT = {"login": "pelway-review[bot]", "type": "Bot"}
 DEV_BOT = {"login": "pelway-dev[bot]", "type": "Bot"}
 QA_BOT = {"login": "pelway-qa[bot]", "type": "Bot"}
-
 write("pulls.json", [
     pull(123, "2026-11-20T12:00:00Z"), pull(124, "2026-11-19T12:00:00Z"), pull(125, "2026-11-18T12:00:00Z"),
     pull(126, "2026-10-15T12:00:00Z"), pull(126, "2026-11-17T12:00:00Z"), pull(127, "2026-11-17T12:00:00Z"),
     pull(128, "2026-11-16T12:00:00Z"), pull(122, "2026-10-31T12:00:00Z"), pull(129, "2026-11-17T12:00:00Z"),
+    pull(130, "2026-11-17T12:00:00Z"), pull(131, "2026-11-17T12:00:00Z"),
 ])
-
 review_round1 = "Verdict: request-changes\nReviewed: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n\n## must-fix\n- scripts/foo.sh:12 抽出スクリプトが無い。直し方: scripts/review-extract を足す\n- docs/agents/review-finding-classes.md:1 分類表が無い。直し方: 正本を足す\n\n## 別 Issue\n- scripts/foo.sh:30 週次集計は別 Issue に回す\n\n## nit\n- scripts/foo.sh:20 出力の並びをそろえる\n\n## 検査（PR のチェック）\n- mise run verify: pass\n- pr-size: pass\n\nReviewer: agent=codex model=gpt-6.1-terra effort=low run=7001\n"
-
 review_round2 = "Verdict: approve\nReviewed: bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\n\n## must-fix\n- なし\n\n## nit\n- なし\n\n## 後の確認\n- scripts/foo.sh:12 撤回: 指摘の前提だった配置の読み違いが分かった\n- docs/agents/review-finding-classes.md:1 反論受入: 実装側の根拠を確認した\n\nReviewer: agent=codex model=gpt-6.1-terra effort=high run=7002\n"
-
 review_cross_agent = "Verdict: approve\nReviewed: " + "a" * 40 + "\n\n## 後の確認\n- scripts/foo.sh:30 撤回: 別担当の確認\n\nReviewer: agent=claude model=claude-opus-5-5 effort=high run=7003\n"
-
 round3_body = "Verdict: request-changes\nReviewed: " + "c" * 40 + "\n\n## must-fix\n- scripts/foo.sh:12 同じ位置に再び指摘\n\nReviewer: agent=codex model=gpt-6.1-terra effort=high run=7005\n"
 late_body = "Verdict: request-changes\nReviewed: " + "a" * 40 + "\n\n## must-fix\n- scripts/foo.sh:12 遅着の指摘\n\nReviewer: agent=codex model=gpt-6.1-terra effort=high run=7006\n"
 write("reviews-123.json", [
@@ -79,12 +69,21 @@ write("reviews-128.json", [
     review(128, 911, REVIEW_BOT, "APPROVED", "2026-11-15T10:00:00Z", "h" * 40, dup_r2),
 ])
 write("comments-128.json", [])
-
 def summary(number, verdict, mustfix):
     return f"### review round {number}\nReviewer: agent=codex model=gpt-6.1-terra effort=low\nverdict: {verdict}\nmust-fix: {mustfix}\n別 Issue: なし\n"
 round1 = summary(1, "request-changes（must-fix 2）", "抽出スクリプトと分類表を足した")
 round2 = summary(2, "approve", "なし")
 qa_pass = "QA: pass\nsha: bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\nrun: https://github.com/hatai/Pelway/actions/runs/12345\n\n- 必須チェック: pass\n- 受け入れ条件: pass\n- 確かめ方を弱める変更: なし\n"
+def vb(state, sha, inner, agent, run):
+    return "Verdict: " + state + "\nReviewed: " + sha + "\n\n" + inner + "\nReviewer: agent=" + agent + " run=" + run + "\n"
+def std(pr, rid, bodies):
+    # (state, sha, inner, agent, run, submitted)。ラウンドサマリーは 10/15/16 日の 12 時
+    shas = [round1, round2, "### review round 3\nReviewer: agent=codex\nverdict: approve\nmust-fix: なし\n別 Issue: なし\n"]
+    write(f"reviews-{pr}.json", [review(pr, rid + i, REVIEW_BOT, b[0], b[5], b[1], vb(b[0], b[1], b[2], b[3], b[4])) for i, b in enumerate(bodies)])
+    write(f"comments-{pr}.json", [comment(pr, rid + 100 + i, DEV_BOT, day + "T12:00:00Z", shas[i]) for i, day in enumerate(["2026-11-10", "2026-11-15", "2026-11-16"][:len(shas)])])
+CX = "codex model=gpt-6.2-sol effort=xhigh"
+CL = "claude model=claude-opus-5-5 effort=xhigh"
+T1, T2, T3 = "2026-11-10T10:00:00Z", "2026-11-15T10:00:00Z", "2026-11-16T10:00:00Z"
 write("reviews-126.json", [])
 write("reviews-127.json", [
     review(127, 900, REVIEW_BOT, "CHANGES_REQUESTED", "2026-11-17T07:30:00Z", "e" * 40,
@@ -94,7 +93,6 @@ write("reviews-127.json", [
     review(127, 902, REVIEW_BOT, "APPROVED", "2026-11-17T10:30:00Z", "f" * 40,
            "Verdict: approve\nReviewed: " + "f" * 40 + "\n\nReviewer: agent=codex model=gpt-6.1-terra effort=low run=9002\n"),
 ])
-
 write("comments-123.json", [
     comment(123, 801, DEV_BOT, "2026-11-10T12:00:00Z", round1),
     comment(123, 802, DEV_BOT, "2026-11-15T12:00:00Z", round2),
@@ -108,16 +106,21 @@ write("comments-125.json", [])
 write("comments-126.json", [
     comment(126, 901, QA_BOT, "2026-11-17T11:00:00Z", "QA: fail\nsha: eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\nrun: https://github.com/hatai/Pelway/actions/runs/12601\n"),
 ])
-
-write("reviews-129.json", [
-    review(129, 950, REVIEW_BOT, "CHANGES_REQUESTED", "2026-11-10T10:00:00Z", "i" * 40, "Verdict: request-changes\nReviewed: " + "i" * 40 + "\n\n## must-fix\n- scripts/led.sh:7 台帳の指摘\n- [残る] scripts/led.sh:9 残る指摘\n\nReviewer: agent=codex model=gpt-6.2-sol effort=xhigh run=9101\n"),
-    review(129, 951, REVIEW_BOT, "APPROVED", "2026-11-15T10:00:00Z", "j" * 40, "Verdict: approve\nReviewed: " + "j" * 40 + "\n\n## 撤回した指摘\n- scripts/led.sh:7 台帳の指摘（反論による、撤回した round 2）。根拠を確認した\n- scripts/led.sh:7 台帳の指摘（hatai の決定、撤回した round 2）。https://example.com/1\n\nReviewer: agent=codex model=gpt-6.2-sol effort=xhigh run=9102\n"),
-    review(129, 952, REVIEW_BOT, "APPROVED", "2026-11-16T10:00:00Z", "k" * 40, "Verdict: approve\nReviewed: " + "k" * 40 + "\n\n## 撤回した指摘\n- scripts/led.sh:7 台帳の指摘（反論による、撤回した round 2）。根拠を確認した\n\nReviewer: agent=codex model=gpt-6.2-sol effort=xhigh run=9103\n"),
+std(129, 950, [
+    ("CHANGES_REQUESTED", "i" * 40, "## must-fix\n- scripts/led.sh:7 台帳の指摘\n- [残る] scripts/led.sh:9 残る指摘\n\n", CX, "9101", T1),
+    ("APPROVED", "j" * 40, "## 撤回した指摘\n- scripts/led.sh:7 台帳の指摘（反論による、撤回した round 2）。根拠を確認した\n- scripts/led.sh:7 台帳の指摘（hatai の決定、撤回した round 2）。https://example.com/1\n\n", CX, "9102", T2),
+    ("APPROVED", "k" * 40, "## 撤回した指摘\n- scripts/led.sh:7 台帳の指摘（反論による、撤回した round 2）。根拠を確認した\n\n", CX, "9103", T3),
 ])
-write("comments-129.json", [
-    comment(129, 950, DEV_BOT, "2026-11-10T12:00:00Z", round1),
-    comment(129, 951, DEV_BOT, "2026-11-15T12:00:00Z", round2),
-    comment(129, 952, DEV_BOT, "2026-11-16T12:00:00Z", "### review round 3\nReviewer: agent=codex\nverdict: approve\nmust-fix: なし\n別 Issue: なし\n"),
+std(130, 960, [
+    ("CHANGES_REQUESTED", "l" * 40, "## must-fix\n- scripts/x.sh:1 両担当の指摘\n\n", CX, "9201", T1),
+    ("CHANGES_REQUESTED", "l" * 40, "## must-fix\n- scripts/x.sh:1 両担当の指摘\n- scripts/y.sh:2 保留の指摘\n\n", CL, "9202", "2026-11-10T11:00:00Z"),
+    ("APPROVED", "m" * 40, "## 撤回した指摘\n- scripts/x.sh:1 両担当の指摘（再判定による、撤回した round 2）。誤りだった\n\n", CX, "9203", T2),
+    ("APPROVED", "n" * 40, "## 撤回した指摘\n- scripts/x.sh:1 両担当の指摘（再判定による、撤回した round 2）。誤りだった\n- scripts/y.sh:2 保留の指摘（再判定による、撤回した round 2）。後追い\n\n", CL, "9204", T3),
+])
+std(131, 970, [
+    ("CHANGES_REQUESTED", "o" * 40, "## must-fix\n- scripts/c.sh:1 継続の指摘\n- scripts/d.sh:5 節外の指摘\n- scripts/e.sh:7 括弧の指摘\n\n## nit\n- scripts/c.sh:1 nitの指摘\n\n", CX, "9301", T1),
+    ("CHANGES_REQUESTED", "p" * 40, "## must-fix\n- [残る] scripts/c.sh:1 継続の指摘\n\n", CX, "9302", T2),
+    ("APPROVED", "q" * 40, "## 撤回した指摘\n- scripts/c.sh:1 継続の指摘（再判定による、撤回した round 3）。誤りだった\n- scripts/e.sh:7 括弧の指摘（再判定による、撤回した round 3）。根拠は別の箇所（反論による誤解）\n\n## 直った指摘\n- scripts/d.sh:5 節外の指摘（再判定による、撤回した round 3）。直した\n\n", CX, "9303", T3),
 ])
 write("comments-127.json", [
     comment(127, 902, DEV_BOT, "2026-11-17T08:00:00Z", round1),
@@ -161,7 +164,7 @@ run_extract "$ROOT/out.json"
 rc=$?
 
 check "extract exits 0" test "$rc" -eq 0
-check "selects only PRs with team review or QA activity in the range" jqok '.prs | map(.number) == [123,125,126,127,128,129]'
+check "selects only PRs with team review or QA activity in the range" jqok '.prs | map(.number) == [123,125,126,127,128,129,130,131]'
 check "does not fetch the PR outside the range" env FIXTURE="$FIXTURE" bash -c '! grep -q "/122/" "$FIXTURE/calls.log"'
 check "reports reviewer identity from the Reviewer line" jqok '.prs[0].rounds[0].reviews[0].reviewer == {"agent":"codex","model":"gpt-6.1-terra","effort":"low"}'
 check "counts the review rounds" jqok '.prs[0].round_count == 3 and (.prs[0].rounds | map(.round) == [1,2,3])'
@@ -190,6 +193,11 @@ check "keeps a resolution when the same location is found again later" jqok '.pr
 check "ignores a late same-round review in resolution matching" jqok '.prs[0].rounds[0].reviews[1].id == 504 and .prs[0].rounds[0].reviews[1].findings[0].location == "scripts/foo.sh:12" and .prs[0].rounds[0].reviews[1].findings[0].resolution.withdrawn == false and .prs[0].rounds[0].reviews[1].findings[0].resolution.rebuttal_accepted == false'
 check "reads formal withdrawal ledger and strips the remaining marker" jqok '.prs[5].number == 129 and .prs[5].rounds[0].reviews[0].findings[0].resolution.rebuttal_accepted == true and .prs[5].rounds[0].reviews[0].findings[0].resolution.withdrawn == false and .prs[5].rounds[0].reviews[0].findings[1].location == "scripts/led.sh:9"'
 check "does not double count transcribed ledger entries" jqok '[.prs[5].rounds[0].reviews[0].findings[0].resolution.evidence[] | select(.type == "rebuttal_accepted")] | length == 1'
+check "attributes transcription only to the withdrawing agent" jqok '.prs[6].rounds[0].reviews[0].findings[0].resolution.withdrawn == true and .prs[6].rounds[0].reviews[1].findings[0].resolution.withdrawn == false'
+check "leaves resolution undetermined when the first appearance mismatches the claimed round" jqok '.prs[6].rounds[0].reviews[1].findings[1].resolution.withdrawn == false'
+check "collapses continued findings to the original and skips nits in ledger matching" jqok '.prs[7].rounds[0].reviews[0].findings[0].resolution.withdrawn == true and .prs[7].rounds[0].reviews[0].findings[3].resolution.withdrawn == false'
+check "scopes ledger parsing to the withdrawal section" jqok '.prs[7].rounds[0].reviews[0].findings[1].resolution.withdrawn == false'
+check "reads the reason from the prescribed parenthesis only" jqok '.prs[7].rounds[0].reviews[0].findings[2].resolution.withdrawn == true and .prs[7].rounds[0].reviews[0].findings[2].resolution.rebuttal_accepted == false'
 check "does not resolve when earlier candidates are ambiguous" jqok '.prs[4].number == 128 and ([.prs[4].rounds[0].reviews[0].findings[].resolution.withdrawn] == [false,false])'
 
 cp "$ROOT/out.json" "$ROOT/out-first.json"
