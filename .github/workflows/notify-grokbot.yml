@@ -89,11 +89,16 @@ jobs:
       AUTHOR_ASSOC: ${{ github.event.review.author_association }}
       COMMENTER_LOGIN: ${{ github.event.review.user.login }}
     steps:
+      # Buildkite の runtime は runner.environment を self-hosted として扱う。
+      # job 全体の if では runner context を使えないため、全 step の先頭で
+      # GitHub-hosted runner に限定する。Buildkite 側の build は作られうるが、
+      # workflow の shell/通知処理は実行しない。
       # 送る・送らないの判断。Secret 未設定・fork 由来のイベントは
       # 通知せずにこのジョブを成功で終える（CI を落とさない）。
       # ジョブ全体の if ではなく step で判定するのは、skip ではなく
       # 「成功」で終わらせるため。
       - name: Decide whether to notify
+        if: runner.environment == 'github-hosted'
         id: gate
         env:
           # head commit が属するリポジトリ（fork だと GITHUB_REPOSITORY と違う）。
@@ -125,7 +130,7 @@ jobs:
       # 満たさないとき: 送らずに成功で終える（判定は Send step の if: と共通の
       # env で行い、ここでは理由の記録のみ）。
       - name: Note review-author skip
-        if: steps.gate.outputs.should_send == 'true' && env.COMMENT_ALLOWED != 'true'
+        if: runner.environment == 'github-hosted' && steps.gate.outputs.should_send == 'true' && env.COMMENT_ALLOWED != 'true'
         run: |
           set -eu
           echo "::notice::Skipping Grok Bot notification: review author_association=${AUTHOR_ASSOC:-none} login=${COMMENTER_LOGIN:-unknown} is not OWNER/MEMBER/COLLABORATOR."
@@ -137,7 +142,7 @@ jobs:
         id: dedup
         # 想定外の実装エラーでも通知を落とさない。duplicate=true が無ければ Send に進む。
         continue-on-error: true
-        if: github.event.action == 'synchronize' && steps.gate.outputs.should_send == 'true'
+        if: runner.environment == 'github-hosted' && github.event.action == 'synchronize' && steps.gate.outputs.should_send == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           DEDUP_PR: ${{ github.event.pull_request.number }}
@@ -241,7 +246,7 @@ jobs:
           echo "duplicate=$duplicate" >> "$GITHUB_OUTPUT"
 
       - name: Note duplicate-head skip
-        if: github.event.action == 'synchronize' && steps.dedup.outputs.duplicate == 'true'
+        if: runner.environment == 'github-hosted' && github.event.action == 'synchronize' && steps.dedup.outputs.duplicate == 'true'
         env:
           DEDUP_SHA: ${{ github.event.pull_request.head.sha }}
           DEDUP_PR: ${{ github.event.pull_request.number }}
@@ -262,7 +267,7 @@ jobs:
         #      author_association が OWNER / MEMBER / COLLABORATOR のときのみ
         #   3) dedup: synchronize では同じ head sha をすでに通知した run が
         #      あるときは送らない（synchronize 以外は常に送る）
-        if: steps.gate.outputs.should_send == 'true' && env.COMMENT_ALLOWED == 'true' && !(github.event.action == 'synchronize' && steps.dedup.outputs.duplicate == 'true')
+        if: runner.environment == 'github-hosted' && steps.gate.outputs.should_send == 'true' && env.COMMENT_ALLOWED == 'true' && !(github.event.action == 'synchronize' && steps.dedup.outputs.duplicate == 'true')
         env:
           REPO: ${{ github.repository }}
           # 手動実行（workflow_dispatch）は event: "test" のテスト通知を送る。
@@ -363,7 +368,7 @@ jobs:
       # 2xx が確認できたときだけ成功する送信済みの印。後の run は jobs API で
       # この step の成功を見る。秘密値や応答本文は書かない。
       - name: Record delivery
-        if: steps.send.outputs.delivered == 'true'
+        if: runner.environment == 'github-hosted' && steps.send.outputs.delivered == 'true'
         run: |
           set -eu
           echo "Delivery confirmed by HTTP 2xx."

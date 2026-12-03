@@ -12,9 +12,9 @@
 #   4. イベントごとの期待値（urgency・null の扱い、run_url の切り替え等）が合っていること
 #   5. workflow 自体が issue_comment trigger を持たず、4 つの trigger と
 #      concurrency（synchronize は同じ PR・同じ head sha、それ以外は run ごと、
-#      cancel-in-progress: false）を保ち、pull_request の types が
-#      opened / ready_for_review / synchronize / closed であり、Send step が
-#      dedup 条件（steps.dedup.outputs.duplicate == 'true'）を参照すること
+#      cancel-in-progress: false）を保ち、notify job が GitHub-hosted runner 限定で、
+#      pull_request の types が opened / ready_for_review / synchronize / closed であり、
+#      Send step が dedup 条件（steps.dedup.outputs.duplicate == 'true'）を参照すること
 #
 # 使い方: bash docs/worklogs/gh-notify-samples/check.sh
 set -euo pipefail
@@ -281,6 +281,23 @@ expected_on_code = [
 ]
 job_code = lines[lines.index("jobs:"):]
 job_concurrency = any(re.match(r"^\s+[\"']?concurrency[\"']?\s*:", line) for line in job_code)
+try:
+    notify_start = lines.index("  notify:")
+    notify_end = next((i for i in range(notify_start + 1, len(lines)) if re.match(r"^  [a-z_]+:$", lines[i])), len(lines))
+    notify_lines = lines[notify_start:notify_end]
+    steps_line = notify_lines.index("    steps:")
+    step_names = [i for i in range(steps_line + 1, len(notify_lines)) if re.match(r"^      - name: ", notify_lines[i])]
+    notify_github_hosted_only = bool(step_names) and not any(
+        line.startswith("    if: runner.environment") for line in notify_lines[:steps_line]
+    ) and all(
+        any(
+            line.startswith("        if: runner.environment == 'github-hosted'")
+            for line in notify_lines[start:(step_names[pos + 1] if pos + 1 < len(step_names) else len(notify_lines))]
+        )
+        for pos, start in enumerate(step_names)
+    )
+except ValueError:
+    notify_github_hosted_only = False
 concurrency = "\n".join(block("concurrency", "jobs")).rstrip()
 expected_concurrency = "\n".join([
     "concurrency:",
@@ -289,13 +306,14 @@ expected_concurrency = "\n".join([
 ])
 ok = (
     on_code == expected_on_code
+    and notify_github_hosted_only
     and not job_concurrency
     and concurrency == expected_concurrency
 )
 sys.exit(0 if ok else 1)
 PYWORKFLOW
   then
-    echo "FAIL notify-grokbot.yml: triggers or workflow-level concurrency do not match the pinned declarations"
+    echo "FAIL notify-grokbot.yml: triggers, runner scope, or workflow-level concurrency do not match the pinned declarations"
     failures=$((failures + 1))
   elif awk '/^jobs:/ {in_jobs=1} in_jobs && /^    concurrency:/ {found=1} END {exit found ? 0 : 1}' "$workflow_file"; then
     echo "FAIL notify-grokbot.yml: job-level concurrency remains"
@@ -304,7 +322,7 @@ PYWORKFLOW
     echo "FAIL notify-grokbot.yml: Send step does not reference the dedup gate (steps.dedup.outputs.duplicate)"
     failures=$((failures + 1))
   else
-    echo "PASS notify-grokbot.yml (no issue_comment / pinned triggers and workflow-level concurrency / dedup gate wired)"
+    echo "PASS notify-grokbot.yml (no issue_comment / pinned triggers, runner scope, and workflow-level concurrency / dedup gate wired)"
   fi
   # pull_request の types 一覧（`  pull_request:` ブロック内の `- <type>` 行だけ
   # 取り、末尾コメントを除いてソート済みのカンマ区切りにする）。

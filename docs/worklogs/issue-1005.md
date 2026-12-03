@@ -18,6 +18,9 @@
 - 失敗の筋: concurrency の移動で `synchronize` の直列化条件や `cancel-in-progress: false` が変わり、GitHub Actions 側の dedup が同じ head sha の送信を見逃す。
   確かめ方: `python3 docs/worklogs/gh-notify-samples/notify_harness.py run-tests`、`bash docs/worklogs/gh-notify-samples/check.sh`、`bash scripts/tests/gh-notify-samples.test.sh`。
 
+- 失敗の筋: Buildkite の runtime が `runner.environment` を `self-hosted` として扱っても、notify の step に runner guard が無ければ shell と通知処理が実行される。
+  確かめ方: `python3 docs/worklogs/gh-notify-samples/notify_harness.py run-tests` で 6 step の `if` を exact に固定し、buildkite-gha 0.138.1 の `TestRunnerEnvironmentIsSelfHostedAtRuntime` で Buildkite runtime では github-hosted 条件の step が skip されることを確かめた。
+
 ## 実装者メモ（round 1）
 
 1. 詰まった箇所: 手順 6: `mise run verify` は変更と無関係な `conductor-watch-ensure.test.sh` の stall 判定で失敗した。変更前の tree でも同じ単体失敗を再現済み。
@@ -43,3 +46,13 @@
 1. 詰まった箇所: Codex round 2 で、on ブロック全体・job レベル concurrency の表記揺れ・payload がオブジェクトであることの 3 点が未検査と指摘された。
 2. 解釈: trigger の固定はイベント名と子キーの存在ではなく、コメントを除く `on:` ブロックの宣言全体を固定する意味とした。payload はキー集合だけでなく JSON object であることを確かめる。
 3. 検証: `bash docs/worklogs/gh-notify-samples/check.sh` pass（harness の実行検査を含む）。
+
+## 実装者メモ（round 4）
+
+1. 詰まった箇所: 最初は job レベル `if: runner.environment == 'github-hosted'` を考えたが、GitHub Actions の job レベル `if` では `runner` context を使えず、jactionlint が `context "runner" is not allowed here` で止めた。step レベル `if` では `runner` context を使えるため、全 step の先頭に同じ guard を置く形に変えた。
+2. 曖昧だった文: 「Buildkite で実行されない」は Buildkite の build/job オブジェクトを作らない意味ではなく、workflow の shell/通知処理を実行しない意味と解釈した。Buildkite の recommended trigger は workflow ごとの build を作り、repo 側に workflow 除外 selector は無い。
+3. 仮定と解釈: `runner.environment` は GitHub-hosted runner では `github-hosted`、buildkite-gha runtime では `self-hosted` になる。buildkite-gha は step 条件を runtime に残すため、secret 参照を含む job の secret resolution など、step 条件より前の runtime setup までは防げない。今回の目的である shell/通知処理の不実行と重複通知の防止は step guard で満たす。
+4. 足りなかった情報・検証手段: Buildkite の実 job log は GitHub 側に無い。代わりに buildkite-gha 0.138.1 の upstream runtime test `TestRunnerEnvironmentIsSelfHostedAtRuntime` を実行し、github-hosted 条件の step が skip されることを確かめた。
+5. 改善案: workflow の platform 差を使う guard を書くときは、GitHub の context availability と Buildkite runtime のどちらでも compile/lint を通る位置（job か step か）を先に確かめる。
+
+使ったスキル: implement-issue、diagnosing-bugs

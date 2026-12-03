@@ -40,6 +40,16 @@ EXPECTED_PAYLOAD_KEYS = sorted([
     "occurred_at",
 ])
 
+EXPECTED_STEP_IFS = {
+    "Decide whether to notify": "runner.environment == 'github-hosted'",
+    "Note review-author skip": "runner.environment == 'github-hosted' && steps.gate.outputs.should_send == 'true' && env.COMMENT_ALLOWED != 'true'",
+    "Check duplicate notification": "runner.environment == 'github-hosted' && github.event.action == 'synchronize' && steps.gate.outputs.should_send == 'true'",
+    "Note duplicate-head skip": "runner.environment == 'github-hosted' && github.event.action == 'synchronize' && steps.dedup.outputs.duplicate == 'true'",
+    "Send notification": "runner.environment == 'github-hosted' && steps.gate.outputs.should_send == 'true' && env.COMMENT_ALLOWED == 'true' && !(github.event.action == 'synchronize' && steps.dedup.outputs.duplicate == 'true')",
+    "Record delivery": "runner.environment == 'github-hosted' && steps.send.outputs.delivered == 'true'",
+}
+
+
 
 def top_level_block(text, key, next_key):
     lines = text.splitlines()
@@ -500,9 +510,8 @@ class Harness:
 
     def run_send_tests(self):
         meta = json.loads((self.extracted / "steps.json").read_text())
-        self.check("dedup if is exact", meta.get("Check duplicate notification", {}).get("if") == "github.event.action == 'synchronize' && steps.gate.outputs.should_send == 'true'", meta.get("Check duplicate notification", {}).get("if", ""))
-        self.check("Send if is exact", meta.get("Send notification", {}).get("if") == "steps.gate.outputs.should_send == 'true' && env.COMMENT_ALLOWED == 'true' && !(github.event.action == 'synchronize' && steps.dedup.outputs.duplicate == 'true')", meta.get("Send notification", {}).get("if", ""))
-        self.check("Record delivery if is exact", meta.get("Record delivery", {}).get("if") == "steps.send.outputs.delivered == 'true'", meta.get("Record delivery", {}).get("if", ""))
+        for step_name in ("Check duplicate notification", "Send notification", "Record delivery"):
+            self.check(f"{step_name} if is exact", meta.get(step_name, {}).get("if") == EXPECTED_STEP_IFS[step_name], meta.get(step_name, {}).get("if", ""))
         for label, curl_exit, http, want in (
             ("curl-exit", "7", "000", False),
             ("http-500", "0", "500", False),
@@ -564,6 +573,8 @@ class Harness:
         self.check("workflow has exact run-name", run_name == EXPECTED_RUN_NAME)
         self.check("run-name does not use github.run_id", "github.run_id" not in run_name)
         self.check("workflow has exact conditional concurrency", concurrency == EXPECTED_CONCURRENCY)
+        actual_step_ifs = {name: meta["if"] for name, meta in step_blocks(WORKFLOW).items()}
+        self.check("every notify step is limited to GitHub-hosted runners", actual_step_ifs == EXPECTED_STEP_IFS)
         self.check("run-name does not use PR title", "pull_request.title" not in text)
         self.check("workflow keeps actions read permission", re.search(r"^permissions:\n  actions: read\n(?=\n)", text, re.M) is not None)
         self.check("workflow still has no checkout or uses", "actions/checkout" not in text and not re.search(r"^\s+uses:", text, re.M))
