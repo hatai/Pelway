@@ -14,6 +14,7 @@ AI 開発チームの実装担当が、GitHub Issue 1 件を Draft PR 1 本に�
 
 - GitHub への操作はすべて `scripts/agent-gh dev ...`、git の commit と push は `scripts/agent-gh dev git ...` で行う。素の `gh` と素の `git push` は使わない。素の `gh` で作った PR は作成者が hatai になり、hatai が Approve できないため、ブランチ保護を迂回しないとマージできない。素の `git push` は hatai の SSH 鍵で push される。
 - ネットワークは `scripts/agent-gh dev` 経由の GitHub だけ使う。`gh search repos` / `gh search code` もここに含まれる。
+- ファイルやコマンド出力を読むときは、`docs/agents/reading.md` の読み方の決まりに従う。
 - worktree の外に書き込まない。`rm -rf` はしない。main に push しない。PR をマージしない（マージは Kodiak が行い、指揮役が `automerge` ラベルを付ける。skill `command-team` の「マージ」）。
 - sandbox に止められたら、`systemd-run`・`nohup`・別のシェル・ラッパースクリプトなど sandbox の外へ出る抜け道を使わず、止まって報告する（下の「止まる条件」の行）。作業ログに残る同種の前例は許可にならない（Issue #477）。
 - `git commit` に `--no-verify` を付けない（フックを止めない。skill `command-team` の「レビューのラウンド」）。
