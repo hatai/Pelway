@@ -29,3 +29,35 @@
 5. 改善案: `.agents/skills/implement-issue/SKILL.md` の「手順 5」に「対象 head は push 前は未確定なので、push 後に同じメモへ記入する」と足す。
 
 使ったスキル: `implement-issue`
+
+## 失敗の筋の見直し（round 2）
+
+- 失敗の筋: `check_absent` が対象ファイルの不存在を残っていないものと扱い、参照除去を確かめるテストが fail-open になる。
+  確かめ方: `bash scripts/tests/start-procedure-format-retired-docs.test.sh` が、対象ファイルが無いときに失敗を記録する helper の文言を含むことを確認する。
+- 失敗の筋: トークン消費の記述が全試行の結論に見え、Issue #486 の測定範囲を超えて読まれる。
+  確かめ方: `bash scripts/tests/start-procedure-format-retired-docs.test.sh` が、Issue #486 の範囲を明示する文言を確認する。
+- 失敗の筋: 吸収した決まりを 2 つのテストが二重に pin し、片方だけの更新で意図しない失敗を起こす。
+  確かめ方: `bash scripts/tests/start-procedure-format-retired-docs.test.sh` と `bash scripts/tests/investigate-bug-split-docs.test.sh` が、同じ 2 文字列を重複して pin していないことを確認する。
+- 失敗の筋: 優先順位の pin を外した理由が PR 本文に無く、確かめ方を弱めた変更として扱われる。
+  確かめ方: push できる場合に PR 本文の「変更内容」へ「確かめ方を弱める変更」の見出しと理由を書く。push できない場合は本文更新を行わず、保留したことを報告する。
+
+## 失敗の筋（round 2 の最終）
+
+- 失敗の筋: `check_absent` が対象ファイルの不存在を残っていないものと扱い、参照除去を確かめるテストが fail-open になる。
+  確かめ方: テスト本体を `.pelway-verify/failopen-check/scripts/tests/` にコピーし、対象文書の無い合成ルートで `bash .pelway-verify/failopen-check/scripts/tests/start-procedure-format-retired-docs.test.sh` を実行すると、`<file> が無い` の失敗で exit=1 になる。
+- 失敗の筋: トークン消費の記述が全試行の結論に見え、Issue #486 の測定範囲を超えて読まれる。
+  確かめ方: `bash scripts/tests/start-procedure-format-retired-docs.test.sh` が、`Issue #486 の測定の範囲では` の文言を確認する。
+- 失敗の筋: 吸収した決まりを 2 つのテストが二重に pin し、片方だけの更新で意図しない失敗を起こす。
+  確かめ方: `bash scripts/tests/start-procedure-format-retired-docs.test.sh` と `bash scripts/tests/investigate-bug-split-docs.test.sh` が通り、同じ 2 文字列を pin するのは `investigate-bug-split-docs.test.sh` だけであることを grep で確認する。
+- 失敗の筋: 優先順位の pin を外した理由が PR 本文に無く、確かめ方を弱めた変更として扱われる。
+  確かめ方: push できる場合に PR 本文の「変更内容」へ「確かめ方を弱める変更」の見出しと理由を書く。push できない場合は本文更新を行わず、保留したことを報告する。
+
+## 実装者メモ（round 2）
+
+1. 詰まった箇所: 手順 4〜6: `check_absent` の fail-open、測定範囲、二重 pin、mode 100755 を直した。mode を 100644 にしても、round 1 の実装コミット自体が 100755 の新規ファイルを含むため、履歴を書き換えない限り `agent-gh-resign` で全コミットを署名付きにできる見込みは無い。
+2. 曖昧だった文: 「Chronological information lives in `git log` and in documents where the timeline itself is the point, such as worklogs under `docs/worklogs/`.」（AGENTS.md「Facts over history」）
+3. 仮定と解釈: Issue #994 が終了記録と吸収しなかった理由を求めるため、この文書に限り `Facts over history` の既定を外れて試行の記録を残すと解釈した。選ばなかった解釈: 記録を worklog だけに寄せる（受け入れ条件の終了記録が docs 側に残らない）。
+4. 足りなかった情報・検証手段: main は `0c11a2b0469b32d41396c73137a66677bcdad422` のままで #993 の修正を含まず、round 2 の `mise run verify` も `pin-project-lite` の yank（`advisories FAILED`）で失敗した。`4c744192` は新規ファイル mode 100755、`082fa259` は mode 変更を含み、署名付き化には履歴の書き換えが要るが、implement-issue は force push・履歴の書き換えを禁じる。
+5. 改善案: `docs/agents/implement-issue-details.md` の「verify の失敗が自分の変更と無関係に見えるとき」に、`PELWAY_AGENT_SKIP_VERIFY_GATE=1` は hatai の明示許可が無い round では使わないと足す。
+
+使ったスキル: `implement-issue`
