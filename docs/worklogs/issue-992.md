@@ -75,3 +75,23 @@
 5. 改善案: `write-pull-request` の本文確認に「環境変数を設定しない」と「子プロセスへ残らない」を書き分ける観点を足す。
 
 使ったスキル: implement-issue、receiving-code-review
+
+## 失敗の筋の見直し（round 3）
+
+変化なし（round 3 は main 取り込みの衝突解消で、レビュー修正の round ではない）。main の PR #879 は `scripts/tests/conductor-watch-ensure.test.sh` の最小 PATH に `cmp` / `find` を足していたが、この PR は stall 試験 19 を `cmp` / `find` を使わない Python 実装に変えている。衝突は、main の追加意図を確認したうえで、最小 PATH を広げないこの PR 側の形を残して解消した。
+
+## 失敗の筋（round 3 の最終）
+
+round 2 の最終を引き継ぐ。main 取り込み後も、stall 試験 19 は `cmp` / `find` を必要とせず、ensure の最小 PATH には両方を足さない。確かめ方: `bash scripts/tests/conductor-watch-stall.test.sh` と `bash scripts/tests/conductor-watch-ensure.test.sh` が main 取り込み後の worktree で exit 0。
+
+## 実装者メモ（round 3）
+
+対象 head: 1b2e3283b0b406bfce171e5d6578506094fd1f39
+
+1. 詰まった箇所: 手順 6（main の取り込み）: レビュー再委託前に `origin/main` が進み、PR が CONFLICTING になった。main 側の PR #879 / commit `8a00e07f` は stall 試験が使う `cmp` / `find` を ensure の最小 PATH に足す変更で、この PR の `resolve_tool` を入れた同じ行と競合した。
+2. 曖昧だった文: Issue #992 の指示にある「最小 PATH には cmp・find を含めるか、使わない書き方にする」は二者択一だった。round 2 で stall 試験は使わない書き方になったため、main 側の `cmp` / `find` 追加はこの PR では不要と判断した。
+3. 仮定と解釈: `resolve_tool` で shim を名前空間の外で実体へ解決し、`cmp` / `find` を最小 PATH に足さない形を残した。落としたのは main の `cmp` / `find` 追加だけで、理由は stall 試験 19 が両コマンドを呼ばず、名前空間内の PATH を必要以上に広げないため。main のほかの変更はすべて残した。
+4. 足りなかった情報・検証手段: main 側の変更意図は PR #879 本文の「最小 PATH の unshare 環境で `cmp` と `find` が必要なため」と commit `8a00e07f` で確かめた。main 取り込み後は `bash scripts/tests/conductor-watch-stall.test.sh` exit 0、`bash scripts/tests/conductor-watch-ensure.test.sh` exit 0、`mise run verify` exit 0（`script-test: 83 tests ok`、`Finished in 311.68s`）。
+5. 改善案: `.agents/skills/implement-issue/SKILL.md` の main 取り込みの項目に、衝突で片側を落としたときは実装者メモに相手側の commit / PR と理由を書く確認を足す。
+
+使ったスキル: implement-issue、fix-merge-conflicts
