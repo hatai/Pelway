@@ -90,3 +90,14 @@
 5. 改善案: `.agents/skills/implement-issue` の「手順 4」に「空出力を期待する negative test は、対象の起動失敗と空出力を区別する」を足す
 
 使ったスキル: `.agents/skills/implement-issue`、`ja-text-communication`
+## 実装者メモ（round 4）
+
+対象 head: 652e4bf5aa495deeec5ad3389871a79957146bf1
+
+1. 詰まった箇所: approve の `[文書のずれ]` nit を直すと head が動き、既にそろった approve は再レビューが要る。文言の修正だけを行い、同じレビュー round として委託し直す手順にした
+2. 曖昧だった文: 「`[文書のずれ]` の nit だけを直す round は、レビューのラウンド数に数えない」（`.agents/skills/implement-issue/SKILL.md`「手順 9」）
+3. 仮定と解釈: ラウンドサマリーは直前と同じ `<R>=3` とし、実装者メモの番号は作業の連番として round 4 に分けた。テスト本体を変えない文書修正なので、失敗の筋の見直しは足さなかった
+4. 足りなかった情報・検証手段: sandbox の `/tmp` が `nobody` 所有に見えるため `verify-run.test.sh` が環境起因で失敗した。`TMPDIR=/dev/shm` で単独テストと全体 verify（`Finished in 340.71s`）が通ることを確かめた
+5. 改善案: `docs/dev-environment.md` の「実装担当の sandbox」に「`/tmp` が `nobody` 所有に見える環境では `TMPDIR=/dev/shm` を付けて verify を実行する」を足す
+
+使ったスキル: `.agents/skills/implement-issue`、`receiving-code-review`、`ja-text-communication`
