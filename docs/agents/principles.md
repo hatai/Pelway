@@ -20,10 +20,6 @@
 | `unknown-result-no-retry` | 結果が分からないまま再実行すると、二重のコメント・二重のスレッド起動・マージの競合といった二重実行の事故になる | `docs/agents/conductor-context.md` の「結果不明の操作の照合」 | 規律 |
 | `restore-from-source` | 圧縮や交代のあとの記憶は欠けていることがある。正本からの再構成だけが、前提と実状態の食い違いを検出できる | `docs/agents/conductor-context.md` の「復元検証」 | 規律 |
 
-## 暫定ルール
-
-- poteto-mode の開始手順の様式と Pelway の止まる条件（各 skill の止まる条件。索引は `docs/agents/invariants.md` の「止まる条件と fail-closed」）が食い違うときは、Pelway の止まる条件が全面的に優先する
-
 ## 原則にしないもの
 
 - ゲートそのもの（例: verify の印と push ゲート）。原則文にすると迂回条件が手順書へ複製される
