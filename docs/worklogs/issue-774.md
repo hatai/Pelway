@@ -33,6 +33,8 @@
   確かめ方: `client/scripts/type-ratchet.test.ts` の「client:type-ratchet が bootstrap と client:verify の間に入り、verify-static から回る」と `mise tasks deps verify-static` の出力。
 - 失敗の筋: GitHub Actions で `bun check` が同じ診断を workflow command としても出し、形式外行としてラチェットが止まる、または注釈行を別件として数える。
   確かめ方: `client/scripts/type-ratchet.test.ts` の「GitHub Actions の注釈行は tsc 形式の重複として読み飛ばす」「GitHub Actions の注釈行だけでは診断件数にしない」と、`GITHUB_ACTIONS=true node scripts/type-ratchet.ts` の終了コード 0。
+- 失敗の筋: 基準値の位置にシンボリックリンクがあり、更新・追加コマンドが作業ツリー外のファイルを上書きする。
+  確かめ方: `client/scripts/type-ratchet.test.ts` の「読み取りはシンボリックリンクを拒否し、リンク先を読まない」「書き込みはシンボリックリンクを拒否し、リンク先と一時ファイルを残さない」。リンク先の内容が変わらないことと、一時ファイルが残らないことを確かめる。
 
 ## 実装者メモ（round 1）
 
@@ -57,5 +59,18 @@
 4. 足りなかった情報・検証手段: 終了コード 1 で診断 0 件の失敗は実機では再現しにくいため、検査器の結果を差し替える単体試験と mutation で確かめた。
 5. 改善案: 安全 gate の分岐を足すときは、実装と同じ PR でその分岐だけを無効化した mutation が落ちることを確かめる手順を `implement-issue` に足す。
 6. 詰まった箇所: 手順 6 / `mise run verify`: 新しい RustSec advisory（RUSTSEC-2026-0620、`curve25519-dalek`）で `deny-check` が失敗した。`scripts/red-check origin/main -- mise run deny-check` でも同じ失敗が再現したため、この round の変更とは無関係と判断し、`deny.toml` の security policy はこの PR で変えずに進める。
+
+使ったスキル: implement-issue、write-pull-request、receiving-code-review
+
+## 実装者メモ（round 3）
+
+対象 head: 未記入（実装コミットの push 後に記入）
+
+1. 詰まった箇所: 手順 9 / codex の security must-fix: 基準値の読み取りと書き込みがシンボリックリンクをたどり、作業ツリー外のファイルを上書きできた。読み取りは通常ファイルに限定し、書き込みは同じディレクトリの一時ファイルから rename で置き換える形にした。
+2. 曖昧だった文: codex の nit の `[文書のずれ]`（PR #867 のレビュー本文）
+3. 仮定と解釈: 攻撃者はリポジトリや作業ツリーにリンクを持ち込めるが、開発者のコマンド実行を待つだけと解釈した。rename はリンク先ではなくリンク自体を置き換えるため、既存リンクの拒否と atomic な置き換えを併用する。`pin-project-lite` の yank は Issue #993 の対象であり、この PR では直さない。
+4. 足りなかった情報・検証手段: 実際のクライアント検査では symlink を入れられないため、一時ディレクトリに client/ の外を指すリンクを作る単体試験で、読み取り拒否・書き込み拒否・リンク先の不変・一時ファイルの除去を確かめた。
+5. 改善案: ファイルを読み書きする開発者向けコマンドのレビュー観点に、「固定パスでも symlink と置き換え方法を確かめる」を足す。
+6. 詰まった箇所: 手順 6 / `mise run verify`: main を取り込むと RUSTSEC-2026-0620 は解消したが、新たに `pin-project-lite` 0.2.17 の yank で `deny-check` が失敗した。`scripts/red-check origin/main -- mise run deny-check` でも再現し、Issue #993 に切り分けられているため、この PR では `Cargo.lock` を変えない。
 
 使ったスキル: implement-issue、write-pull-request、receiving-code-review

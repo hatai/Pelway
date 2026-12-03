@@ -2,8 +2,20 @@
 // 基準値の形は { オプション名: { client/ からの相対パス: 件数 } }。更新は件数を下げる方向だけで、
 // 増えた件数を自動で承認しない。
 import { spawnSync } from "node:child_process";
-import { readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { randomBytes } from "node:crypto";
+import {
+  closeSync,
+  constants,
+  fstatSync,
+  fsyncSync,
+  lstatSync,
+  openSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { basename, dirname, join } from "node:path";
 
 export type CountsByFile = Record<string, number>;
 export type Baseline = Record<string, CountsByFile>;
@@ -46,7 +58,7 @@ export interface Comparison {
 const DIAGNOSTIC_PATTERN = /^(.*)\((\d+),(\d+)\): error (TS\d+): (.*)$/;
 const OPTION_PATTERN = /^[a-z][a-zA-Z0-9]*$/;
 
-/** stdout の tsc 形式の診断行を読む。形式外の空でない行があれば例外にし、黙って成功にしない。 */
+/** stdout の tsc 形式の診断行を読む。形式外の空でない行は例外にするが、空白で始まる診断の続き行と GitHub Actions の注釈行は件数に含めず読み飛ばす。 */
 export function parseDiagnostics(stdout: string): Diagnostic[] {
   const seen = new Set<string>();
   const diagnostics: Diagnostic[] = [];
@@ -137,6 +149,60 @@ export function formatBaseline(baseline: Baseline): string {
       .map(([option, files]) => [option, sortedCounts(files)]),
   );
   return `${JSON.stringify(sorted, null, 2)}\n`;
+}
+
+function regularFileError(path: string): Error {
+  return new Error(`基準値は通常ファイルにしてください: ${path}`);
+}
+
+/** 基準値を通常ファイルとして読む。シンボリックリンクは拒否し、リンク先を開かない。 */
+export function readBaselineFile(path: string): string {
+  const before = lstatSync(path, { throwIfNoEntry: false });
+  if (before !== undefined && !before.isFile()) throw regularFileError(path);
+  const fd = openSync(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
+  try {
+    const stat = fstatSync(fd);
+    if (!stat.isFile()) throw regularFileError(path);
+    if (before !== undefined && (before.dev !== stat.dev || before.ino !== stat.ino)) {
+      throw new Error(`基準値が読み取り中に入れ替わりました: ${path}`);
+    }
+    return readFileSync(fd, "utf8");
+  } finally {
+    closeSync(fd);
+  }
+}
+
+/** 基準値を同じディレクトリの一時ファイルに書き、rename で置き換える。シンボリックリンクは拒否する。 */
+export function writeBaselineFile(path: string, text: string): void {
+  const before = lstatSync(path, { throwIfNoEntry: false });
+  if (before !== undefined && !before.isFile()) throw regularFileError(path);
+  const temporary = join(dirname(path), `.${basename(path)}.${process.pid}.${randomBytes(6).toString("hex")}.tmp`);
+  let fd: number | undefined;
+  let closed = false;
+  try {
+    fd = openSync(
+      temporary,
+      constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | (constants.O_NOFOLLOW ?? 0),
+      0o600,
+    );
+    writeFileSync(fd, text);
+    fsyncSync(fd);
+    closeSync(fd);
+    closed = true;
+    const current = lstatSync(path, { throwIfNoEntry: false });
+    if (current !== undefined && !current.isFile()) throw regularFileError(path);
+    renameSync(temporary, path);
+  } catch (error) {
+    if (fd !== undefined && !closed) {
+      try {
+        closeSync(fd);
+      } catch {}
+    }
+    try {
+      rmSync(temporary, { force: true });
+    } catch {}
+    throw error;
+  }
 }
 
 /** 基準値と現在値を比べる。基準値に無いファイルは基準 0 件として悪化に数える。 */
@@ -315,8 +381,8 @@ export function runTypeRatchet(args: string[], io: RatchetIo): number {
 function createIo(clientDir: string): RatchetIo {
   const baselinePath = join(clientDir, "type-ratchet-baseline.json");
   return {
-    readBaseline: () => readFileSync(baselinePath, "utf8"),
-    writeBaseline: (text) => writeFileSync(baselinePath, text),
+    readBaseline: () => readBaselineFile(baselinePath),
+    writeBaseline: (text) => writeBaselineFile(baselinePath, text),
     check: (option) => {
       const result = spawnSync("bun", ["check", `--${option}`], { cwd: clientDir, encoding: "utf8" });
       return { status: result.status, stdout: result.stdout ?? "", stderr: result.stderr ?? "" };

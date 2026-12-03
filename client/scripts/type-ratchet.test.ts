@@ -1,11 +1,23 @@
 import { describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
+import {
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   applyImprovements,
   compareBaseline,
   parseDiagnostics,
+  readBaselineFile,
   runTypeRatchet,
+  writeBaselineFile,
   type Baseline,
   type CheckResult,
   type RatchetIo,
@@ -189,6 +201,62 @@ describe("runTypeRatchet", () => {
     expect(runTypeRatchet(args, harness.io)).toBe(1);
     expect(harness.writes).toEqual([]);
     expect(harness.errors.join("\n")).toContain("診断を出さずに失敗");
+  });
+});
+
+describe("baseline file IO", () => {
+  function tempProject() {
+    const root = mkdtempSync(join(tmpdir(), "type-ratchet-"));
+    const project = join(root, "client");
+    mkdirSync(project);
+    return {
+      root,
+      project,
+      baseline: join(project, "type-ratchet-baseline.json"),
+      outside: join(root, "outside.json"),
+    };
+  }
+
+  test("通常ファイルを読み、同じディレクトリの一時ファイルから置き換える", () => {
+    const paths = tempProject();
+    try {
+      writeFileSync(paths.baseline, '{\n  "old": {}\n}\n');
+      expect(readBaselineFile(paths.baseline)).toBe('{\n  "old": {}\n}\n');
+      writeBaselineFile(paths.baseline, '{\n  "new": {}\n}\n');
+      expect(readFileSync(paths.baseline, "utf8")).toBe('{\n  "new": {}\n}\n');
+      expect(lstatSync(paths.baseline).isFile()).toBe(true);
+      expect(readdirSync(paths.project)).toEqual(["type-ratchet-baseline.json"]);
+    } finally {
+      rmSync(paths.root, { recursive: true, force: true });
+    }
+  });
+
+  test("読み取りはシンボリックリンクを拒否し、リンク先を読まない", () => {
+    const paths = tempProject();
+    try {
+      const original = '{\n  "outside": {}\n}\n';
+      writeFileSync(paths.outside, original);
+      symlinkSync(paths.outside, paths.baseline);
+      expect(() => readBaselineFile(paths.baseline)).toThrow("通常ファイル");
+      expect(readFileSync(paths.outside, "utf8")).toBe(original);
+    } finally {
+      rmSync(paths.root, { recursive: true, force: true });
+    }
+  });
+
+  test("書き込みはシンボリックリンクを拒否し、リンク先と一時ファイルを残さない", () => {
+    const paths = tempProject();
+    try {
+      const original = '{\n  "outside": {}\n}\n';
+      writeFileSync(paths.outside, original);
+      symlinkSync(paths.outside, paths.baseline);
+      expect(() => writeBaselineFile(paths.baseline, '{\n  "new": {}\n}\n')).toThrow("通常ファイル");
+      expect(readFileSync(paths.outside, "utf8")).toBe(original);
+      expect(lstatSync(paths.baseline).isSymbolicLink()).toBe(true);
+      expect(readdirSync(paths.project)).toEqual(["type-ratchet-baseline.json"]);
+    } finally {
+      rmSync(paths.root, { recursive: true, force: true });
+    }
   });
 });
 
