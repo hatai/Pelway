@@ -1,0 +1,39 @@
+# Issue #992 の作業ログ
+
+## 失敗の筋（実装前）
+
+- 失敗の筋: `scripts/tests/conductor-watch-ensure.test.sh` が作る unshare 名前空間の中で、mise がホストの global config を trusted でないとして止まり、中で実行される `conductor-watch-slots.test.sh` / `conductor-watch-stall.test.sh` が失敗する。
+  確かめ方: `bash scripts/tests/conductor-watch-ensure.test.sh` を実行し、終了コードと `[fallback]` / `[systemd]` に出る slots・stall の失敗行と `Config files ... are not trusted` の有無を確かめる。
+- 失敗の筋: `scripts/tests/conductor-watch-stall.test.sh` の試験 19 が、最小 PATH の中に `cmp` / `find` が無いために比較とファイル数の確認へ進めず失敗する。
+  確かめ方: `bash scripts/tests/conductor-watch-stall.test.sh` を実行し、終了コードと試験 19 周辺の FAIL・command not found を確かめる。
+- 失敗の筋: 上の 2 つが独立に起き、両方を試験の中だけで直さないと 2 ファイルの exit 0 に届かない。
+  確かめ方: 修正後に 2 つのテストを別々に実行して終了コードを確かめ、そのうえで `mise run verify` の script-test に両方が含まれることを確かめる。
+
+## 実装中の記録（round 1）
+
+- 赤: `bash scripts/tests/conductor-watch-ensure.test.sh` は exit 1。`[fallback] FAIL fallback: stall test passes beside managed watch` と `[systemd] FAIL systemd: stall test passes beside managed watch` で、`2 failure(s): behavior-fallback behavior-systemd`。直接の `bash scripts/tests/conductor-watch-stall.test.sh` は修正前に exit 0 だったため、stall の判定そのものではなく、ensure が作る名前空間・最小 PATH の中の条件が原因と切り分けた。
+- 切り分け（mise）: 同じ種類の unshare の中で、mise shim の `python3` を環境変数なしで実行すると exit 1、`mise ERROR Config files in /home/hatai/.config/mise/config.toml are not trusted.`。試験用の `MISE_TRUSTED_CONFIG_PATHS`・`MISE_DATA_DIR`・`MISE_CACHE_DIR`・`MISE_STATE_DIR` と自動 install 停止だけをその実行に渡すと exit 0、`Python 3.13.12`。`mise trust` は実行していない。
+- 切り分け（cmp・find）: 修正前の `conductor-watch-stall.test.sh` 19 番は `cmp -s` と `find ... | wc -l` を使い、ensure の最小 PATH を作る一覧には `cmp` と `find` が無かった。
+- 直し: `conductor-watch-ensure.test.sh` は名前空間の中だけ、shim が読む設定ファイルを `MISE_TRUSTED_CONFIG_PATHS` で信頼し、実体のインストール済みツールを見つける mise のディレクトリを渡す。`conductor-watch-stall.test.sh` 19 番は `cmp`・`find` を使わず、すでに試験全体が使う `python3` でバイト一致と配下の項目数を確かめる。
+- 緑: `bash scripts/tests/conductor-watch-stall.test.sh` は exit 0（`all passed`、19 番の 5 件すべて ok）。`bash scripts/tests/conductor-watch-ensure.test.sh` は exit 0（`all checks passed`、fallback・systemd とも slots / stall test passes beside managed watch）。
+
+## 失敗の筋（最終）
+
+- 失敗の筋: unshare 名前空間の中で、最小 PATH 経由の mise shim がホストの global config を trusted でないとして止まり、ensure の中の slots / stall テストが失敗する。
+  確かめ方: 修正前の再現では exit 1 と `Config files in /home/hatai/.config/mise/config.toml are not trusted.`。修正後は `bash scripts/tests/conductor-watch-ensure.test.sh` が exit 0 で、fallback・systemd とも `slots test passes beside managed watch` と `stall test passes beside managed watch` が ok。
+- 失敗の筋: stall テスト 19 番が `cmp`・`find` を使い、ensure の最小 PATH に無いため nested 実行だけ失敗する。
+  確かめ方: 修正前の ensure は fallback・systemd とも `stall test passes beside managed watch` で FAIL。修正後は `bash scripts/tests/conductor-watch-stall.test.sh` が exit 0（`all passed`）で、ensure 内 nested 実行も ok。
+- 失敗の筋: 2 つの原因が同時に効くため、片方だけの修正では nested stall が落ちる。隔離結果は「both」。
+  確かめ方: 上記の mise 単独再現（trusted エラー）と、修正前の 19 番が使うコマンド一覧・ensure の最小 PATH 一覧の突き合わせ。修正後は両テストが独立に exit 0。
+
+## 実装者メモ（round 1）
+
+対象 head: 45306e19d4ae839a414372e72d50daf57367b346
+
+1. 詰まった箇所: 手順 6: 最初の `mise run verify` は aws-lc-sys の `ar` が object file を見失って失敗した。同じ worktree で先行する verify 系プロセスが残っていたため、それらの終了後に再実行し、最後は exit 0（Finished in 537.25s）だった。
+2. 曖昧だった文: 「unshare の中の mise は MISE_TRUSTED_CONFIG_PATHS などを試験の中だけで与えて trust させる」（Issue #992 の実装方針コメント）
+3. 仮定と解釈: shim が実体ツールを探す data/cache/state はホストの実ディレクトリを指す必要があると仮定した。永続的な `mise trust` や最小 PATH への `cmp`・`find` 追加は選ばず、環境変数を namespace 内のプロセスだけに渡し、stall 側は既存の python3 依存に寄せた。
+4. 足りなかった情報・検証手段: `scripts/tests/conductor-watch-ensure.test.sh` の最小 PATH で mise shim が使われたときに、実体ツール探索に必要な XDG 派生ディレクトリを 1 回で確かめる小さな再現コマンド。
+5. 改善案: `docs/dev-environment.md`の「専用 home での確認」に「テストが mise shim を PATH に入れるときは、信頼する config と data/cache/state をテスト scoped に渡す」
+
+使ったスキル: implement-issue、write-pull-request、`.agents/skills/diagnosing-bugs`（verify の無関係に見える失敗の切り分け）
