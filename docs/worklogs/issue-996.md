@@ -50,7 +50,7 @@
 
 ## 実装者メモ（round 2）
 
-対象 head: c2136a8bd3936f0ddb7479832299a9fbf6fe17be
+対象 head: 97a6afaf786d9352ea45476f2f82145a7a4c7833
 
 1. 詰まった箇所: `scripts/tests/agent-sandbox-mise-trust.test.sh`: linked worktree の形を誤って作り、sandbox が `.git` を辿れず `cd: .git` で落ちた。`git init --separate-git-dir` の形に直した
 2. 曖昧だった文: 「trust する対象は Pelway のリポジトリの mise.toml に限るなど、範囲が明記される」（Issue #996「受け入れ条件」）
