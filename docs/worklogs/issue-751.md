@@ -58,13 +58,13 @@
 検証（round 3 最終）: origin/main（#999・#1006 を含む）を取り込み、コンフリクトは docs/dev-environment.md の 1 件（両側の注記を両立）。`mise run verify` 通過（script-test 84/84、#992 は #1006 で解消）。pr-size は上限超過のまま例外扱い。
 
 ## 失敗の筋（round 4 の最終）
-- 失敗の筋: feature を付けない通常ビルドでも ts-rs が依存に入る。確かめ方: `contract-typegen.test.sh` の cargo tree 検査（CI の script-test ジョブ）。
-- 失敗の筋: Rust 側で契約型を変えても generated TypeScript が古いまま残る。確かめ方: CI の lint ジョブ（`verify-lint`）が `contract:typegen-check` で temp 生成物と committed generated を再帰比較。比較器の fixture 試験は script-test ジョブ。
+- 失敗の筋: feature を付けない通常ビルドでも ts-rs が依存に入る。確かめ方: `contract-typegen.test.sh` の cargo tree 検査（CI の CI の test ジョブが実行する script-test）。
+- 失敗の筋: Rust 側で契約型を変えても generated TypeScript が古いまま残る。確かめ方: CI の lint ジョブ（`verify-lint`）が `contract:typegen-check` で temp 生成物と committed generated を再帰比較。比較器の fixture 試験は CI の test ジョブが実行する script-test。
 - 失敗の筋: 生成物を手で整形し忘れ、`bun fmt --check` が生成物で失敗する。確かめ方: 生成・検査の両方が `bun fmt` を掛け、`client:verify` の `bun fmt --check` が通る。
 - 失敗の筋: `u64` が `bigint` に写され、画面側の JSON 数値とずれる。確かめ方: `contract-types.test.ts` の type-level assertion と `bun check`。
-- 失敗の筋: generated に手書きファイルが混ざり、消えるべきでないファイルまで消える。確かめ方: 生成コマンドを直接呼ぶ試験（script-test ジョブ）で、生成印の一部だけの手書きファイルが残り、stderr に理由が出ること。
+- 失敗の筋: generated に手書きファイルが混ざり、消えるべきでないファイルまで消える。確かめ方: 生成コマンドを直接呼ぶ試験（CI の test ジョブが実行する script-test）で、生成印の一部だけの手書きファイルが残り、stderr に理由が出ること。
 - 失敗の筋: ID を同じ `ids.ts` にまとめると、依存側の generated import か公開 export が壊れる。確かめ方: `contract-typegen.test.sh` の `ids.ts`・index export 検査と `bun check`。
-- 失敗の筋: 生成先や親が symlink だとリンク先の別領域のファイルを消し書きする。確かめ方: 生成コマンドを直接呼ぶ試験（script-test ジョブ）で symlink 経由を拒否し、リンク先が変わらず、stderr に `is a symlink` が出ること。正の対照（空の dir で生成が成功する）で、実行ファイルが動いていない状態を検出する。
+- 失敗の筋: 生成先や親が symlink だとリンク先の別領域のファイルを消し書きする。確かめ方: 生成コマンドを直接呼ぶ試験（CI の test ジョブが実行する script-test）で symlink 経由を拒否し、リンク先が変わらず、stderr に `is a symlink` が出ること。正の対照（空の dir で生成が成功する）で、実行ファイルが動いていない状態を検出する。
 - 失敗の筋: 短縮ヘッダーとの前方一致で手書き .ts を生成物と誤認して消す。確かめ方: 上と同じ試験で、先頭行の完全一致にそろえた guard が手書きファイルを残すこと。
 - 失敗の筋: CI の `CARGO_TARGET_DIR`（target-ci）で実行ファイルの置き場が変わり、決め打ちの guard 試験が実行せずに通る。確かめ方: 出力先を `cargo metadata` に聞き、`[[ -x ]]` と正の対照で実行を担保する（この試験自体）。
 
@@ -73,6 +73,6 @@
 1. 詰まった箇所: なし。
 2. 曖昧だった文: 「実行ファイルの場所を cargo に聞くか、cargo run で起動する」（PR #884 の claude レビュー）
 3. 仮定と解釈: verify-run と同じ `cargo metadata` の型を選んだ（cargo run は起動ごとに cargo の stderr が混ざり、理由の grep と相性が悪い）。jq は verify-run など既存のスクリプトが使うため依存に足してよいと判断。guard の stderr 検査は、symlink 拒否・生成印拒否のどちらも fail-closed のまま理由を絞った。
-4. 足りなかった情報・検証手段: CI の `CARGO_TARGET_DIR` あり・なしの両方で `contract-typegen.test.sh` を実行して確かめた。Codex の指摘（投稿なし・run 7371468608）も同じ round に含めた: 検査後のパスたどり直し（TOCTOU）は chdir で出力先の実体に pin し pin とパスの inode を照合する形に直し、生成印の改行の食い違いは両側とも `\n` だけで区切る形にそろえた（CRLF は両側とも手書き扱い、末尾改行なしは両側とも生成物扱い。試験で一致を確かめた）。
+4. 足りなかった情報・検証手段: CI の `CARGO_TARGET_DIR` あり・なしの両方で `contract-typegen.test.sh` を実行して確かめた。Codex の指摘（投稿なし・run 7371468608）も同じ round に含めた: 検査後のパスたどり直し（TOCTOU）は chdir で出力先の実体に pin し、検査時に捕捉した inode と pin した実体を照合する形に直し（パスのたどり直しはしない）、生成印の改行の食い違いは両側とも `\n` だけで区切る形にそろえた（CRLF は両側とも手書き扱い、末尾改行なしは両側とも生成物扱い。試験で一致を確かめた）。
 5. 改善案: なし。
 使ったスキル: implement-issue

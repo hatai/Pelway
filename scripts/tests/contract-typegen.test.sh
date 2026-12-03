@@ -57,12 +57,19 @@ if [[ ! -x "$compare" ]]; then fail "$compare is missing or not executable"; els
   reset_case; write_generated "$ROOT/actual/X.ts" number; expect_compare fail "comparator accepts changed generated content"
   reset_case; rm "$ROOT/actual/X.ts"; expect_compare fail "comparator accepts a missing generated file"
   reset_case; write_generated "$ROOT/actual/Y.ts"; expect_compare fail "comparator accepts an extra generated file"
+  expect_compare_reason() {
+    local message="$1" reason="$2" rc err
+    err="$(bash "$compare" "$ROOT/actual" "$ROOT/committed" 2>&1 >/dev/null)"; rc=$?
+    ((rc != 0)) || fail "$message"
+    grep -qF "$reason" <<<"$err" || fail "$message: stderr lacks '$reason': $err"
+  }
+  # 不正な生成印は左右に同じファイルを置く。片側だけだと diff の不一致で落ちて、生成印の検査を通ったことにならない。
   reset_case
-  printf 'export type Manual = string;\n' >"$ROOT/committed/Manual.ts"; write_generated "$ROOT/actual/Manual.ts"
-  expect_compare fail "comparator accepts a manual file in committed generated"
+  printf 'export type Manual = string;\n' >"$ROOT/committed/Manual.ts"; printf 'export type Manual = string;\n' >"$ROOT/actual/Manual.ts"
+  expect_compare_reason "comparator accepts a manual file in committed generated" "contains a manual or non-generated file"
   reset_case
-  printf '%s\r\n\nexport type X = string;\n' "$marker" >"$ROOT/committed/X.ts"
-  expect_compare fail "comparator accepts a CRLF-note file the generator treats as manual"
+  printf '%s\r\n\nexport type X = string;\n' "$marker" >"$ROOT/committed/X.ts"; printf '%s\r\n\nexport type X = string;\n' "$marker" >"$ROOT/actual/X.ts"
+  expect_compare_reason "comparator accepts a CRLF-note file the generator treats as manual" "contains a manual or non-generated file"
   reset_case
   printf '%s' "$marker" >"$ROOT/actual/X.ts"; printf '%s' "$marker" >"$ROOT/committed/X.ts"
   expect_compare ok "comparator rejects a note-only file without a trailing newline"

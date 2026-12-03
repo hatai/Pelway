@@ -42,8 +42,13 @@ fn validate_generated_file(path: &Path) -> Result<()> {
 
 // 生成先か途中の親が symlink だと is_dir・read_dir はリンク先をたどり、
 // 別の作業ツリーにあるファイルを消し書きするため、実体を確かめて拒否する。
-fn reject_symlink_components(path: &Path) -> Result<()> {
+// 最後に確かめた成分の dev・ino を返す。検査と捕捉が同じ syscall なので、検査のあとに
+// パスが差し替われば pin した実体の inode と必ずずれ、照合で検出できる。
+#[cfg(unix)]
+fn reject_symlink_components(path: &Path) -> Result<(u64, u64)> {
+    use std::os::unix::fs::MetadataExt;
     let mut prefix = PathBuf::new();
+    let mut last = None;
     for component in path.components() {
         prefix.push(component.as_os_str());
         match fs::symlink_metadata(&prefix) {
@@ -54,11 +59,29 @@ fn reject_symlink_components(path: &Path) -> Result<()> {
                 )
                 .into());
             }
-            Ok(_) => {}
+            Ok(metadata) => last = Some((metadata.dev(), metadata.ino())),
             Err(_) => break,
         }
     }
-    Ok(())
+    Ok(last.unwrap_or((0, 0)))
+}
+
+#[cfg(not(unix))]
+fn reject_symlink_components(path: &Path) -> Result<(u64, u64)> {
+    let mut prefix = PathBuf::new();
+    for component in path.components() {
+        prefix.push(component.as_os_str());
+        if let Ok(metadata) = fs::symlink_metadata(&prefix) {
+            if metadata.file_type().is_symlink() {
+                return Err(format!(
+                    "{} is a symlink; refusing to write through it",
+                    prefix.display()
+                )
+                .into());
+            }
+        }
+    }
+    Ok((0, 0))
 }
 
 // 検査済みのディレクトリを基点に操作するため、chdir で出力先の実体に pin する。
@@ -74,13 +97,15 @@ fn enter_output_dir(out_dir: &Path) -> Result<()> {
     if !out_dir.is_dir() {
         return Err(format!("{} is not a directory", out_dir.display()).into());
     }
+    // 検査と捕捉が同じ syscall になるよう、存在が確かな最終形で検査し直して inode を受け取る。
+    // これ以降にパスが差し替われば pin した実体とずれるため、パスをたどり直さずに検出できる。
+    let validated = reject_symlink_components(out_dir)?;
     env::set_current_dir(out_dir)?;
-    // 検査と pin の間に差し替えられた場合を検出するため、パスをたどり直した実体と照合する。
+    #[cfg(unix)]
     {
         use std::os::unix::fs::MetadataExt;
         let pinned = fs::metadata(".")?;
-        let reprobed = fs::metadata(out_dir)?;
-        if pinned.dev() != reprobed.dev() || pinned.ino() != reprobed.ino() {
+        if (pinned.dev(), pinned.ino()) != validated {
             return Err(format!(
                 "{} was swapped while being opened; refusing to write",
                 out_dir.display()
@@ -88,6 +113,7 @@ fn enter_output_dir(out_dir: &Path) -> Result<()> {
             .into());
         }
     }
+    let _ = validated;
     Ok(())
 }
 
