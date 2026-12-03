@@ -161,12 +161,20 @@ function regularFileError(path: string): Error {
   return new Error(`基準値は通常ファイルにしてください: ${path}`);
 }
 
+function nofollowFlag(path: string): number {
+  if (constants.O_NOFOLLOW === undefined) {
+    throw new Error(`シンボリックリンクをたどらずに開けない環境では基準値を扱いません: ${path}`);
+  }
+  return constants.O_NOFOLLOW;
+}
+
 /** 基準値を通常ファイルとして読む。シンボリックリンクは拒否し、リンク先を開かない。 */
 export function readBaselineFile(path: string): string {
   const before = lstatSync(path, { throwIfNoEntry: false });
+  if (before !== undefined && !before.isFile()) throw regularFileError(path);
   let fd: number;
   try {
-    fd = openSync(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0));
+    fd = openSync(path, constants.O_RDONLY | nofollowFlag(path) | (constants.O_NONBLOCK ?? 0));
   } catch (error) {
     if (errnoCode(error) === "ELOOP") throw regularFileError(path);
     throw error;
@@ -183,50 +191,22 @@ export function readBaselineFile(path: string): string {
   }
 }
 
-const LOCK_TIMEOUT_MS = 5000;
-const LOCK_RETRY_MS = 20;
+const LOCK_TIMEOUT_SECONDS = 5;
 
-function sleepSync(milliseconds: number): void {
-  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, milliseconds);
-}
-
-/** 基準値の横にロックファイルを作り、書き込み側どうしを直列化する。 */
-function acquireBaselineLock(path: string): () => void {
+/** ロック用の通常ファイルをシンボリックリンクをたどらずに開く。fd は flock の子プロセスへ渡し、プロセスの終了でロックが外れるようにする。 */
+function openBaselineLock(path: string): number {
   const lockPath = `${path}.lock`;
-  const deadline = Date.now() + LOCK_TIMEOUT_MS;
-  for (;;) {
-    let fd: number | undefined;
-    try {
-      fd = openSync(
-        lockPath,
-        constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | (constants.O_NOFOLLOW ?? 0),
-        0o600,
-      );
-      writeFileSync(fd, `${process.pid}\n`);
-      closeSync(fd);
-      return () => rmSync(lockPath, { force: true });
-    } catch (error) {
-      if (fd !== undefined) {
-        try {
-          closeSync(fd);
-        } catch (closeError) {
-          void closeError;
-        }
-        try {
-          rmSync(lockPath, { force: true });
-        } catch (rmError) {
-          void rmError;
-        }
-        throw error;
-      }
-      if (errnoCode(error) !== "EEXIST") throw error;
-      if (Date.now() >= deadline) {
-        throw new Error(`基準値のロックを ${LOCK_TIMEOUT_MS / 1000} 秒以内に取得できませんでした: ${lockPath}`, {
-          cause: error,
-        });
-      }
-      sleepSync(LOCK_RETRY_MS);
-    }
+  const fd = openSync(
+    lockPath,
+    constants.O_RDWR | constants.O_CREAT | nofollowFlag(lockPath) | (constants.O_NONBLOCK ?? 0),
+    0o600,
+  );
+  try {
+    if (!fstatSync(fd).isFile()) throw regularFileError(lockPath);
+    return fd;
+  } catch (error) {
+    closeSync(fd);
+    throw error;
   }
 }
 
@@ -266,16 +246,31 @@ function writeBaselineFileContents(path: string, text: string): void {
   }
 }
 
-/** 基準値を同じディレクトリの一時ファイルに書き、rename で置き換える。シンボリックリンクは拒否する。ロックの内側で現在の内容を expectedText と照合し、読み取り後の変更があれば上書きしない。 */
+function writeBaselineFileLocked(path: string, text: string, expectedText: string): void {
+  if (readBaselineFile(path) !== expectedText) {
+    throw new Error("基準値が読み取り後に変わりました。上書きせずに終わるので、もう一度実行してください");
+  }
+  writeBaselineFileContents(path, text);
+}
+
+/** 基準値を同じディレクトリの一時ファイルに書き、rename で置き換える。シンボリックリンクは拒否する。flock の内側で現在の内容を expectedText と照合し、読み取り後の変更があれば上書きしない。flock は開いているファイルの記述に付くので、取得だけを行う子プロセスが終わっても、このプロセスが fd を持っているあいだは外れない。 */
 export function writeBaselineFile(path: string, text: string, expectedText: string): void {
-  const releaseLock = acquireBaselineLock(path);
+  const lockFd = openBaselineLock(path);
   try {
-    if (readBaselineFile(path) !== expectedText) {
-      throw new Error("基準値が読み取り後に変わりました。上書きせずに終わるので、もう一度実行してください");
+    const result = spawnSync("flock", ["-w", String(LOCK_TIMEOUT_SECONDS), "3"], {
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "pipe", lockFd],
+    });
+    if (result.error !== undefined) {
+      throw new Error(`基準値のロックを flock で取得できません: ${result.error.message}`);
     }
-    writeBaselineFileContents(path, text);
+    if (result.status !== 0) {
+      const detail = (result.stderr ?? "").trim();
+      throw new Error(detail === "" ? `基準値のロックを ${LOCK_TIMEOUT_SECONDS} 秒以内に取得できませんでした` : detail);
+    }
+    writeBaselineFileLocked(path, text, expectedText);
   } finally {
-    releaseLock();
+    closeSync(lockFd);
   }
 }
 

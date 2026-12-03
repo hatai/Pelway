@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { spawn, spawnSync } from "node:child_process";
 import {
+  existsSync,
   lstatSync,
   mkdirSync,
   mkdtempSync,
@@ -246,7 +247,10 @@ describe("baseline file IO", () => {
       writeBaselineFile(paths.baseline, '{\n  "new": {}\n}\n', '{\n  "old": {}\n}\n');
       expect(readFileSync(paths.baseline, "utf8")).toBe('{\n  "new": {}\n}\n');
       expect(lstatSync(paths.baseline).isFile()).toBe(true);
-      expect(readdirSync(paths.project)).toEqual(["type-ratchet-baseline.json"]);
+      expect(readdirSync(paths.project).sort()).toEqual([
+        "type-ratchet-baseline.json",
+        "type-ratchet-baseline.json.lock",
+      ]);
     } finally {
       rmSync(paths.root, { recursive: true, force: true });
     }
@@ -260,6 +264,28 @@ describe("baseline file IO", () => {
       symlinkSync(paths.outside, paths.baseline);
       expect(() => readBaselineFile(paths.baseline)).toThrow("通常ファイル");
       expect(readFileSync(paths.outside, "utf8")).toBe(original);
+    } finally {
+      rmSync(paths.root, { recursive: true, force: true });
+    }
+  });
+
+  test("O_NOFOLLOW がない環境では読み取りを中止する", () => {
+    const paths = tempProject();
+    try {
+      writeFileSync(paths.baseline, '{\n  "old": {}\n}\n');
+      const script = `
+        import { constants } from "node:fs";
+        import { readBaselineFile } from "./type-ratchet.ts";
+        constants.O_NOFOLLOW = undefined;
+        try {
+          readBaselineFile(${JSON.stringify(paths.baseline)});
+          process.exit(1);
+        } catch (error) {
+          process.exit(String(error).includes("たどらずに開けない") ? 0 : 2);
+        }
+      `;
+      const child = spawnSync("bun", ["-e", script], { cwd: import.meta.dirname, encoding: "utf8" });
+      expect(child.status).toBe(0);
     } finally {
       rmSync(paths.root, { recursive: true, force: true });
     }
@@ -300,37 +326,67 @@ describe("baseline file IO", () => {
       writeBaselineFile(paths.baseline, first, original);
       expect(() => writeBaselineFile(paths.baseline, second, original)).toThrow("もう一度実行");
       expect(readFileSync(paths.baseline, "utf8")).toBe(first);
-      expect(readdirSync(paths.project)).toEqual(["type-ratchet-baseline.json"]);
+      expect(readdirSync(paths.project).sort()).toEqual([
+        "type-ratchet-baseline.json",
+        "type-ratchet-baseline.json.lock",
+      ]);
     } finally {
       rmSync(paths.root, { recursive: true, force: true });
     }
   });
 
-  test("書き込みは既存のロックの解除を待ってから進む", async () => {
+  test("書き込みは flock の解除を待ってから進む", async () => {
     const paths = tempProject();
     const original = '{\n  "old": {}\n}\n';
     const next = '{\n  "new": {}\n}\n';
     const lockPath = `${paths.baseline}.lock`;
+    const heldPath = `${paths.baseline}.held`;
+    const releasePath = `${paths.baseline}.release`;
     const script = `
       import { writeBaselineFile } from "./type-ratchet.ts";
       console.log("ready");
       writeBaselineFile(${JSON.stringify(paths.baseline)}, ${JSON.stringify(next)}, ${JSON.stringify(original)});
     `;
     let child: ReturnType<typeof spawn> | undefined;
+    let holder: ReturnType<typeof spawn> | undefined;
     try {
       writeFileSync(paths.baseline, original);
-      writeFileSync(lockPath, "other\n");
+      holder = spawn("flock", [lockPath, "-c", `touch "$HELD"; while [ ! -e "$RELEASE" ]; do sleep 0.05; done`], {
+        env: { ...process.env, HELD: heldPath, RELEASE: releasePath },
+        stdio: "ignore",
+      });
+      for (let i = 0; i < 100 && !existsSync(heldPath); i++) {
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      }
+      expect(existsSync(heldPath)).toBe(true);
       child = spawn("bun", ["-e", script], { cwd: import.meta.dirname, stdio: ["ignore", "pipe", "pipe"] });
       await waitForOutput(child, "ready");
       await new Promise((resolve) => setTimeout(resolve, 150));
       expect(child.exitCode).toBeNull();
       expect(readFileSync(paths.baseline, "utf8")).toBe(original);
-      rmSync(lockPath, { force: true });
-      expect(await waitForClose(child)).toBe(0);
+      const childClosed = waitForClose(child);
+      const holderClosed = waitForClose(holder);
+      writeFileSync(releasePath, "");
+      expect(await childClosed).toBe(0);
+      expect(await holderClosed).toBe(0);
       expect(readFileSync(paths.baseline, "utf8")).toBe(next);
     } finally {
       if (child?.exitCode === null) child.kill();
-      rmSync(lockPath, { force: true });
+      if (holder?.exitCode === null) holder.kill();
+      writeFileSync(releasePath, "");
+      rmSync(paths.root, { recursive: true, force: true });
+    }
+  });
+
+  test("ロックファイルが残っていても flock されていなければ書き込める", () => {
+    const paths = tempProject();
+    try {
+      const original = '{\n  "old": {}\n}\n';
+      writeFileSync(paths.baseline, original);
+      writeFileSync(`${paths.baseline}.lock`, "interrupted\n");
+      writeBaselineFile(paths.baseline, '{\n  "new": {}\n}\n', original);
+      expect(readFileSync(paths.baseline, "utf8")).toBe('{\n  "new": {}\n}\n');
+    } finally {
       rmSync(paths.root, { recursive: true, force: true });
     }
   });
@@ -344,7 +400,10 @@ describe("baseline file IO", () => {
       expect(() => writeBaselineFile(paths.baseline, '{\n  "new": {}\n}\n', original)).toThrow("通常ファイル");
       expect(readFileSync(paths.outside, "utf8")).toBe(original);
       expect(lstatSync(paths.baseline).isSymbolicLink()).toBe(true);
-      expect(readdirSync(paths.project)).toEqual(["type-ratchet-baseline.json"]);
+      expect(readdirSync(paths.project).sort()).toEqual([
+        "type-ratchet-baseline.json",
+        "type-ratchet-baseline.json.lock",
+      ]);
     } finally {
       rmSync(paths.root, { recursive: true, force: true });
     }

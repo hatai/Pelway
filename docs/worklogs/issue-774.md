@@ -43,6 +43,15 @@
 - 失敗の筋: lstat と open の間に基準値のパスが名前付きパイプへ差し替わり、読み取りが writers を待って止まる。
   確かめ方: `client/scripts/type-ratchet.test.ts` の「読み取りは名前付きパイプを待たずに拒否する」。`O_NONBLOCK` を外す mutation ではこの試験が timeout で失敗することを確かめる。
 
+## 失敗の筋（round 6 の最終）
+
+- 失敗の筋: 更新プロセスがロックファイルを作ったあと強制終了し、残ったファイルのため後続の更新と追加が毎回 timeout する。
+  確かめ方: `client/scripts/type-ratchet.test.ts` の「ロックファイルが残っていても flock されていなければ書き込める」。残ったファイルが flock されていなければ書き込めることを確かめる。
+- 失敗の筋: 書き込みの最中ではないが別のプロセスが flock を持ち、後の書き込みが解除を待たずに進む。
+  確かめ方: `client/scripts/type-ratchet.test.ts` の「書き込みは flock の解除を待ってから進む」。flock を持つプロセスがいるあいだ子プロセスが書き込まず、解除後に書き込むことを確かめる。
+- 失敗の筋: `O_NOFOLLOW` がない環境でフラグが 0 に落ち、基準値のシンボリックリンクをたどって読む。
+  確かめ方: `client/scripts/type-ratchet.test.ts` の「O_NOFOLLOW がない環境では読み取りを中止する」。子プロセスで `constants.O_NOFOLLOW` を消し、通常ファイルでも読み取りを中止することを確かめる。
+
 ## 実装者メモ（round 1）
 対象 head: 56f613e978b0cea74027af3dbe1c01805a64fd23
 1. 詰まった箇所: 手順 4 / `client/scripts/type-ratchet.ts`: tsc の複数行診断の字下げ行を形式外として扱いすぎ、初回の実機確認が fail closed で止まった。頭の行だけを数え、字下げの続き行は件数に入れない形にした。
@@ -86,3 +95,11 @@
 4. 足りなかった情報・検証手段: Node には flock の同期 API が無く、実際の 2 プロセス競合を決定的に作りにくかった。ロックを事前に置いて子プロセスが待つこと・解除後に書き込むことを確かめ、O_NONBLOCK を外す mutation では名前付きパイプの試験が timeout で失敗することを確かめた。
 5. 改善案: `docs/agents/implement-issue-details.md` のファイルを書き換える開発者向けコマンドの観点に、「開くときは種別の差し替えで待たないか、書き込みの直前に読み取り後の変更を確かめるか」を足す。
 使ったスキル: implement-issue、write-pull-request
+## 実装者メモ（round 6）
+対象 head: このメモを含む commit
+1. 詰まった箇所: 手順 9 / codex の security must-fix: 排他作成のロックファイルは強制終了で残り、後続が毎回 timeout した。`O_NOFOLLOW` が無い環境では 0 に落ち、symlink をたどって読めた。flock を fd に掛け、O_NOFOLLOW が無いときは読み書きを止める形にした。
+2. 曖昧だった文: 「プロセスの終了時に解放されるロックを使うか、稼働中の処理と競合せずに復旧できる手順を用意してください。」（開発リード経由の codex run 7372689264）
+3. 仮定と解釈: このリポジトリの開発環境では util-linux の `flock` を使えると解釈した。ロックファイルは残してよい状態ファイルではなく、flock が付く対象の永続ファイルとし、git には載せない。
+4. 足りなかった情報・検証手段: Node には flock の同期 API が無い。`flock <fd>` が子プロセスの終了後も親の持つ同じ open file description にロックを残すことを小さな probe で確かめ、flock 保持中は待ち、残ったロックファイルだけでは待たない試験にした。`O_NOFOLLOW` の無い環境は子プロセスで constants を書き換えて再現した。
+5. 改善案: ファイルを書き換える開発者向けコマンドのレビュー観点に、「ロックの持ち主が死んだときに回復するか」「プラットフォーム依存フラグが無いときに fail closed か」を足す。
+使ったスキル: implement-issue、write-pull-request、receiving-code-review
