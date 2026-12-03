@@ -116,11 +116,12 @@ std(130, 960, [
     ("CHANGES_REQUESTED", "l" * 40, "## must-fix\n- scripts/x.sh:1 両担当の指摘\n- scripts/y.sh:2 保留の指摘\n\n", CL, "9202", "2026-11-10T11:00:00Z"),
     ("APPROVED", "m" * 40, "## 撤回した指摘\n- scripts/x.sh:1 両担当の指摘（再判定による、撤回した round 2）。誤りだった\n\n", CX, "9203", T2),
     ("APPROVED", "n" * 40, "## 撤回した指摘\n- scripts/x.sh:1 両担当の指摘（再判定による、撤回した round 2）。誤りだった\n- scripts/y.sh:2 保留の指摘（再判定による、撤回した round 2）。後追い\n\n", CL, "9204", T3),
+    ("APPROVED", "m" * 40, "## 撤回した指摘\n- scripts/x.sh:1 両担当の指摘（再判定による、撤回した round 2）。誤りだった（round 2 に再び出した）\n\n", CL, "9205", "2026-11-15T11:00:00Z"),
 ])
 std(131, 970, [
     ("CHANGES_REQUESTED", "o" * 40, "## must-fix\n- scripts/c.sh:1 継続の指摘\n- scripts/d.sh:5 節外の指摘\n- scripts/e.sh:7 括弧の指摘\n\n## nit\n- scripts/c.sh:1 nitの指摘\n\n", CX, "9301", T1),
     ("CHANGES_REQUESTED", "p" * 40, "## must-fix\n- [残る] scripts/c.sh:1 継続の指摘\n\n", CX, "9302", T2),
-    ("APPROVED", "q" * 40, "## 撤回した指摘\n- scripts/c.sh:1 継続の指摘（再判定による、撤回した round 3）。誤りだった\n- scripts/e.sh:7 括弧の指摘（再判定による、撤回した round 3）。根拠は別の箇所（反論による誤解）\n\n## 直った指摘\n- scripts/d.sh:5 節外の指摘（再判定による、撤回した round 3）。直した\n\n", CX, "9303", T3),
+    ("APPROVED", "q" * 40, "## 撤回した指摘\n- scripts/c.sh:1 継続の指摘「撤回した round 2」の表示（再判定による、撤回した round 3）。誤りだった\n- scripts/e.sh:7 括弧の指摘（再判定による、撤回した round 3）。根拠は別の箇所（反論による誤解）\n\n- scripts/d.sh:5 撤回: の表記（hatai の決定、撤回した round 3）。人が決めた\n\n## 直った指摘\n- scripts/d.sh:5 節外の指摘（再判定による、撤回した round 3）。直した\n\n", CX, "9303", T3),
 ])
 write("comments-127.json", [
     comment(127, 902, DEV_BOT, "2026-11-17T08:00:00Z", round1),
@@ -193,7 +194,7 @@ check "keeps a resolution when the same location is found again later" jqok '.pr
 check "ignores a late same-round review in resolution matching" jqok '.prs[0].rounds[0].reviews[1].id == 504 and .prs[0].rounds[0].reviews[1].findings[0].location == "scripts/foo.sh:12" and .prs[0].rounds[0].reviews[1].findings[0].resolution.withdrawn == false and .prs[0].rounds[0].reviews[1].findings[0].resolution.rebuttal_accepted == false'
 check "reads formal withdrawal ledger and strips the remaining marker" jqok '.prs[5].number == 129 and .prs[5].rounds[0].reviews[0].findings[0].resolution.rebuttal_accepted == true and .prs[5].rounds[0].reviews[0].findings[0].resolution.withdrawn == false and .prs[5].rounds[0].reviews[0].findings[1].location == "scripts/led.sh:9"'
 check "does not double count transcribed ledger entries" jqok '[.prs[5].rounds[0].reviews[0].findings[0].resolution.evidence[] | select(.type == "rebuttal_accepted")] | length == 1'
-check "attributes transcription only to the withdrawing agent" jqok '.prs[6].rounds[0].reviews[0].findings[0].resolution.withdrawn == true and .prs[6].rounds[0].reviews[1].findings[0].resolution.withdrawn == false'
+check "attributes same-round transcription only to the withdrawing agent with one evidence" jqok '.prs[6].rounds[0].reviews[0].findings[0].resolution.withdrawn == true and ([.prs[6].rounds[0].reviews[0].findings[0].resolution.evidence[] | select(.type == "withdrawn")] | length == 1) and .prs[6].rounds[0].reviews[1].findings[0].resolution.withdrawn == false'
 check "leaves resolution undetermined when the first appearance mismatches the claimed round" jqok '.prs[6].rounds[0].reviews[1].findings[1].resolution.withdrawn == false'
 check "collapses continued findings to the original and skips nits in ledger matching" jqok '.prs[7].rounds[0].reviews[0].findings[0].resolution.withdrawn == true and .prs[7].rounds[0].reviews[0].findings[3].resolution.withdrawn == false'
 check "scopes ledger parsing to the withdrawal section" jqok '.prs[7].rounds[0].reviews[0].findings[1].resolution.withdrawn == false'
