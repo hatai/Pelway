@@ -55,3 +55,15 @@
 5. 改善案: main の必須検査を壊す依存の yank は、verify ゲートの例外で各 PR に持ち込まず、依存修正専用 PR を先に通せる運用にする。
 
 使ったスキル: implement-issue、`.agents/skills/diagnosing-bugs`（Phase 2。`scripts/red-check origin/main -- mise run deny-check` で main でも再現することを確かめた）
+
+## 実装者メモ（round 1・main 取り込み再開）
+
+対象 head: 1062f6116ecb3c2753b04487b600805038df98c9
+
+1. 詰まった箇所: 手順 6: Issue #999 を含む main `3be958098bae7ce8a85c3334333e78e643433f39` は merge 済みで、再実行は `Already up to date` だった。`TMPDIR=/dev/shm/pelway-tmp-589-r1 mise run verify` は exit 1（474.96 秒）。`scripts/tests/conductor-watch-ensure.test.sh` のみが失敗し、script-test は 81 件中 80 件 pass、deny-check は `advisories ok, bans ok, licenses ok, sources ok`、cargo test と verify-lint は通った。
+2. 曖昧だった文: 「出力はファイルに書き出し」（手順 6）。verify のログを worktree に置くと hk がログ自身の trailing whitespace を検査するため、`<scratchpad>` は worktree 外の一時領域と解釈した。
+3. 仮定と解釈: ensure 内の stall 試験 19 番は、名前空間の最小 PATH に `cmp` と `find` が無いため失敗する。stall 試験単体は pass し、`scripts/red-check origin/main -- bash scripts/tests/conductor-watch-ensure.test.sh` でも同じ失敗になるため、Issue #992 の対象でこの PR の差分起因ではない。`Cargo.lock` と試験には手を付けない。
+4. 足りなかった情報・検証手段: ローカル verify は exit 0 ではないが、hatai はこの push 1 回に限り `PELWAY_AGENT_SKIP_VERIFY_GATE=1` を許可した。`bash scripts/tests/review-isolation-docs.test.sh`・`bash scripts/tests/worklog-curation.test.sh` は pass、`mise run pr-size` は `+59 / -2`。
+5. 改善案: 名前空間の最小 PATH に必要なコマンドが足りない失敗は、Issue #992 のように verify を通す土台側で直し、各 PR で skip を重ねない。
+
+使ったスキル: implement-issue、write-pull-request、pr-watch、`.agents/skills/diagnosing-bugs`（Phase 2。red-check で main でも再現することを確かめた）
