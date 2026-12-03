@@ -196,6 +196,10 @@ if [[ "$mode" == shell ]]; then
 fi
 env_args+=(
   MISE_RUST_MR_BOXINGTON=0
+  # 新しい worktree でも mise trust の操作なしに mise を使えるように、
+  # その worktree の mise.toml だけを信頼対象に足す。入れ子の設定まで
+  # 信頼しないよう、ディレクトリではなくファイルを指す。
+  MISE_TRUSTED_CONFIG_PATHS="$root/mise.toml${MISE_TRUSTED_CONFIG_PATHS:+:$MISE_TRUSTED_CONFIG_PATHS}"
   # sandbox 内であることを示す目印。ホスト専用のテスト（agent-sandbox.test.sh
   # など）がこれを見て skip する（Issue #325）。
   PELWAY_AGENT_SANDBOX=1
