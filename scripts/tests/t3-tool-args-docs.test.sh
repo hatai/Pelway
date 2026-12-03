@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # t3_thread_launch / t3_thread_send の引数の例と、Failed to connect の確かめ方の
-# 必須文言と JSON 例の形を固定するテスト（wording pin、Issue #688）。
+# 必須文言と JSON 例の形を固定するテスト（wording pin、Issue #688・#687）。
 # 位置づけ: 「文言と例の形が文書に存在する」という観測可能な事実だけを確かめる
 # 決定的な検査であり、例が指揮役の実際の運用に合うかの意味評価はしない
 # （AGENTS.md「LLM judges」）。例や文言を変えるときはこのテストと同じ PR で直す。
@@ -82,7 +82,7 @@ fi
 
 # --- 条件2: title が必須であることが書かれている ---
 # launch の例と同じ段落群に「title」「必須」を含む記述があること（同一行内）。
-if ! grep -n 'title' <<<"$sec4" | grep -q '必須'; then
+if ! awk '/title/ && /必須/ { found=1 } END { exit !found }' <<<"$sec4"; then
   fail "cond_title_required: §4 に t3_thread_launch の title が必須である旨の記述が無い"
 fi
 
@@ -111,7 +111,15 @@ check_in "cond_no_delegate_shape" "$sec4" \
 check_in "cond_failed_connect" "$sec7" \
   "Failed to connect to MCP server 't3-code'" \
   '~/.local/share/devin/cli/logs/' \
-  'Invalid parameters for tool'
+  'Invalid parameters for tool' \
+  'agent sandbox の shell mode' \
+  '`~/.t3/userdata` を tmpfs で隠し' \
+  'ホスト側の状態消失の証拠にしない' \
+  '`T3_ACP_MCP_*`' \
+  '`t3 doctor`・`t3 thread list`' \
+  'native MCP 経路' \
+  '`devin acp` / `t3 acp-mcp-bridge`' \
+  '再起動や DB 復旧を選ばない'
 
 # --- 条件6: command-team に runbook の例の節への参照が 1 か所 ---
 launch_refs="$(grep -n 't3_thread_launch' "$COMMAND_TEAM" | grep -c 'grokbot-runbook.md' || true)"

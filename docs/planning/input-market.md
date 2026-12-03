@@ -18,7 +18,7 @@
 | 段階・期間案 | 再確認する競合（提案） | 特に確認すること（共通票全項目に追加・提案） | 見直し条件と次の判断（提案） |
 |---|---|---|---|
 | 顧客検証・M1〜3 | Context、CircleChat、Slack agents、Teams Copilot agents、Google Chat、Otti ai | 各公式URLは下表・末尾。既存チャット＋AIで案件業務が完結する範囲、同席と権限、基本料金を整理。顧客には現行手順と比較してもらう。 | 引き継ぎ・結果不明時の復旧が顧客の困り事でない、または既存製品で足りるなら、対象業務・独立チャットへの移行理由を再設定する。 |
-| MVP・M4〜8 | 上記の重点6製品＋Grok Bot、OpenBot、Reason、Rerun、Mantle | 実行環境の分離、操作単位の承認、変更時再承認、引き継ぎ後の継続、結果不明の照合・再開。公開デモと公式仕様を分けて記録。 | 同じ対象業務で、状態と承認を保つ引き継ぎ、または結果不明からの安全な再開を競合が公式に一般提供したら、差別化の表現を止め、比較シナリオと対象顧客を見直す。 |
+| MVP・M4〜8 | 上記の重点6製品＋Grok Bot、CopilotKit の OpenBot、Reason、Rerun、Mantle | 実行環境の分離、操作単位の承認、変更時再承認、引き継ぎ後の継続、結果不明の照合・再開。公開デモと公式仕様を分けて記録。 | 同じ対象業務で、状態と承認を保つ引き継ぎ、または結果不明からの安全な再開を競合が公式に一般提供したら、差別化の表現を止め、比較シナリオと対象顧客を見直す。 |
 | パイロット・M9〜12 | Context、CircleChat、Slack、Teams、Google Chatを必須。導入先の併用製品＋Otti、Mantle、Cosmo、Bullpen、GroupChat | 担当変更、権限剥奪、承認後変更、通信断を同じ条件で比較。顧客の再説明時間、確認負担、復旧時の重複操作、既存チャットとの二重管理を記録。価格も更新。 | 標準機能で同等の復旧ができ、顧客が乗り換え・併用の手間に見合う差を認めないなら、有償化拡大を保留し、業務範囲か提供形態を見直す。 |
 | 有償化・M13〜18 | 上記の全直接競合、特にContext、CircleChat、Slack、Teams、Google Chat。Grok Bot、Reason、Rerunの実行原価に近い課金も再確認 | 見積提示前に料金、契約期間、最低席数、ゲスト課金、利用枠、超過、VM・連携費を公式で確認。顧客自身の既存契約を含む総額と、レビュー後の実益を比較。 | 同じ業務量の競合総額が顧客の支払意思額を下回り、Pelwayに実益の差がなければ、値下げ前に対象・課金単位・原価構造を見直す。粗利基準は技術担当と濱田さんが決める。 |
 | 拡大・M19〜24 | 既存調査の全製品＋顧客の失注・解約理由に出た製品。GoodStrataは承認設計の参考、Elsewhereは用途の再同定 | 全共通票を更新。案件・顧客間の分離、外部ゲスト、日本語、組織管理、復旧・監査条件、販売チャネル、契約と価格の変化を確認。 | 直接競合が差別化仮説を満たす、または別業種の方が継続利用・支払理由が明確なら、機能追加を先行せず、対象市場と訴求を再決定する。 |
@@ -59,7 +59,7 @@
 | [Reason](https://docs.reasonmachines.com/docs/plans) | Pro $50/人/月、Max $200/人/月 | 週次credits、モデル・cloud PCが消費。持ち込みモデル費別。Networkは別の無料サービス。 |
 | [Rerun](https://rerun.build/) | $29/workspace/月、人・Coworkers無制限、machine込み | Rerun creditsがモデル・外部ツール要求にも必要。実行込みの無制限定額としない。 |
 | [Muse・Meta](https://www.meta.com/help/subscriptions/1021145227643680/) | 上限付き無料、Power $20/月、Maximum $100/月 | 個人用。チーム共有席・AI別単価、日本での適用は未確認。 |
-| [OpenBot Business](https://open.bot/business) | 数値料金は未確認、early accessの導入相談 | 運用・モデル費を含む見積りは未確認。 |
+| [CopilotKit の OpenBot Business](https://open.bot/business) | 数値料金は未確認、early accessの導入相談 | 運用・モデル費を含む見積りは未確認。 |
 | [Cosmo](https://www.perseides.ai/cosmo) | 数値料金は未確認、private beta | 席・AI・実行量単価は未確認。 |
 | [Bullpen](https://bullpen.chat/) | Free最大5人、個人用Ace $12/月から。team有料席単価は未確認 | helpersはplan同梱、枠共有。音声minutesは別カウント。 |
 | [GroupChat](https://www.groupchat.ai/) | workspace $0、agents等無制限、持ち込みagent費は提供元へ | managed agentsのtoken単価は未確認。 |
@@ -81,8 +81,8 @@
 - 小規模IT企業の正確な母数と受託案件チーム数。経済センサスの産業分類・企業規模別数値の抽出が必要。情報通信業基本調査の回答数を代用しない。
 - 初期対象層だけのチャット・生成AI導入率、移行意思、価格許容度、復旧・引き継ぎの問題頻度。公開統計では見つからず、顧客検証が必要。
 - 競合の変更時再承認、結果不明の実行先照合・再開、引き継ぎ後の承認状態・権限、AI別の隔離。公式で未確認の項目と実機検証未実施を分けて残す。
-- Google対象プラン価格、Ottiの課金期間・席数、OpenBot・Cosmo・Bullpen team・Elsewhere・GroupChat managed単価、全社の日本向け税込総額と実行量込みの比較。
-- `reasone machine`等とReason Machinesの同一性、同名Muse・OpenBotの意図、Elsewhereの対象同定は既存調査の留保を維持。
+- Google対象プラン価格、Ottiの課金期間・席数、CopilotKit の OpenBot・Cosmo・Bullpen team・Elsewhere・GroupChat managed単価、全社の日本向け税込総額と実行量込みの比較。
+- `reasone machine`等とReason Machinesの同一性、同名の Muse・CopilotKit の OpenBot の意図、Elsewhereの対象同定は既存調査の留保を維持。
 
 ### 主要な機能確認先
 
