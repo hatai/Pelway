@@ -43,35 +43,12 @@ DEV_BOT = {"login": "pelway-dev[bot]", "type": "Bot"}
 QA_BOT = {"login": "pelway-qa[bot]", "type": "Bot"}
 
 write("pulls.json", [
-    pull(123, "2026-11-20T12:00:00Z"),
-    pull(124, "2026-11-19T12:00:00Z"),
-    pull(125, "2026-11-18T12:00:00Z"),
-    pull(126, "2026-10-15T12:00:00Z"),
-    pull(126, "2026-11-17T12:00:00Z"),
-    pull(127, "2026-11-17T12:00:00Z"),
-    pull(128, "2026-11-16T12:00:00Z"),
-    pull(122, "2026-10-31T12:00:00Z"),
+    pull(123, "2026-11-20T12:00:00Z"), pull(124, "2026-11-19T12:00:00Z"), pull(125, "2026-11-18T12:00:00Z"),
+    pull(126, "2026-10-15T12:00:00Z"), pull(126, "2026-11-17T12:00:00Z"), pull(127, "2026-11-17T12:00:00Z"),
+    pull(128, "2026-11-16T12:00:00Z"), pull(122, "2026-10-31T12:00:00Z"), pull(129, "2026-11-17T12:00:00Z"),
 ])
 
-review_round1 = """Verdict: request-changes
-Reviewed: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
-
-## must-fix
-- scripts/foo.sh:12 抽出スクリプトが無い。直し方: scripts/review-extract を足す
-- docs/agents/review-finding-classes.md:1 分類表が無い。直し方: 正本を足す
-
-## 別 Issue
-- scripts/foo.sh:30 週次集計は別 Issue に回す
-
-## nit
-- scripts/foo.sh:20 出力の並びをそろえる
-
-## 検査（PR のチェック）
-- mise run verify: pass
-- pr-size: pass
-
-Reviewer: agent=codex model=gpt-6.1-terra effort=low run=7001
-"""
+review_round1 = "Verdict: request-changes\nReviewed: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n\n## must-fix\n- scripts/foo.sh:12 抽出スクリプトが無い。直し方: scripts/review-extract を足す\n- docs/agents/review-finding-classes.md:1 分類表が無い。直し方: 正本を足す\n\n## 別 Issue\n- scripts/foo.sh:30 週次集計は別 Issue に回す\n\n## nit\n- scripts/foo.sh:20 出力の並びをそろえる\n\n## 検査（PR のチェック）\n- mise run verify: pass\n- pr-size: pass\n\nReviewer: agent=codex model=gpt-6.1-terra effort=low run=7001\n"
 
 review_round2 = "Verdict: approve\nReviewed: bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\n\n## must-fix\n- なし\n\n## nit\n- なし\n\n## 後の確認\n- scripts/foo.sh:12 撤回: 指摘の前提だった配置の読み違いが分かった\n- docs/agents/review-finding-classes.md:1 反論受入: 実装側の根拠を確認した\n\nReviewer: agent=codex model=gpt-6.1-terra effort=high run=7002\n"
 
@@ -131,6 +108,17 @@ write("comments-125.json", [])
 write("comments-126.json", [
     comment(126, 901, QA_BOT, "2026-11-17T11:00:00Z", "QA: fail\nsha: eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\nrun: https://github.com/hatai/Pelway/actions/runs/12601\n"),
 ])
+
+write("reviews-129.json", [
+    review(129, 950, REVIEW_BOT, "CHANGES_REQUESTED", "2026-11-10T10:00:00Z", "i" * 40, "Verdict: request-changes\nReviewed: " + "i" * 40 + "\n\n## must-fix\n- scripts/led.sh:7 台帳の指摘\n- [残る] scripts/led.sh:9 残る指摘\n\nReviewer: agent=codex model=gpt-6.2-sol effort=xhigh run=9101\n"),
+    review(129, 951, REVIEW_BOT, "APPROVED", "2026-11-15T10:00:00Z", "j" * 40, "Verdict: approve\nReviewed: " + "j" * 40 + "\n\n## 撤回した指摘\n- scripts/led.sh:7 台帳の指摘（反論による、撤回した round 2）。根拠を確認した\n- scripts/led.sh:7 台帳の指摘（hatai の決定、撤回した round 2）。https://example.com/1\n\nReviewer: agent=codex model=gpt-6.2-sol effort=xhigh run=9102\n"),
+    review(129, 952, REVIEW_BOT, "APPROVED", "2026-11-16T10:00:00Z", "k" * 40, "Verdict: approve\nReviewed: " + "k" * 40 + "\n\n## 撤回した指摘\n- scripts/led.sh:7 台帳の指摘（反論による、撤回した round 2）。根拠を確認した\n\nReviewer: agent=codex model=gpt-6.2-sol effort=xhigh run=9103\n"),
+])
+write("comments-129.json", [
+    comment(129, 950, DEV_BOT, "2026-11-10T12:00:00Z", round1),
+    comment(129, 951, DEV_BOT, "2026-11-15T12:00:00Z", round2),
+    comment(129, 952, DEV_BOT, "2026-11-16T12:00:00Z", "### review round 3\nReviewer: agent=codex\nverdict: approve\nmust-fix: なし\n別 Issue: なし\n"),
+])
 write("comments-127.json", [
     comment(127, 902, DEV_BOT, "2026-11-17T08:00:00Z", round1),
     comment(127, 903, DEV_BOT, "2026-11-17T09:00:00Z", round2, updated="2026-11-17T09:30:00Z"),
@@ -173,7 +161,7 @@ run_extract "$ROOT/out.json"
 rc=$?
 
 check "extract exits 0" test "$rc" -eq 0
-check "selects only PRs with team review or QA activity in the range" jqok '.prs | map(.number) == [123,125,126,127,128]'
+check "selects only PRs with team review or QA activity in the range" jqok '.prs | map(.number) == [123,125,126,127,128,129]'
 check "does not fetch the PR outside the range" env FIXTURE="$FIXTURE" bash -c '! grep -q "/122/" "$FIXTURE/calls.log"'
 check "reports reviewer identity from the Reviewer line" jqok '.prs[0].rounds[0].reviews[0].reviewer == {"agent":"codex","model":"gpt-6.1-terra","effort":"low"}'
 check "counts the review rounds" jqok '.prs[0].round_count == 3 and (.prs[0].rounds | map(.round) == [1,2,3])'
@@ -200,6 +188,8 @@ check "keeps a duplicated PR row once in the output" jqok '[.prs[].number] | map
 check "folds same-head reviews across summary intervals into one round" jqok '.prs[0].rounds[0].reviews | map(.id) == [501,504]'
 check "keeps a resolution when the same location is found again later" jqok '.prs[0].rounds[2].reviews[0].findings[0].location == "scripts/foo.sh:12" and .prs[0].rounds[2].reviews[0].findings[0].resolution.withdrawn == false and .prs[0].rounds[0].reviews[0].findings[0].resolution.withdrawn == true'
 check "ignores a late same-round review in resolution matching" jqok '.prs[0].rounds[0].reviews[1].id == 504 and .prs[0].rounds[0].reviews[1].findings[0].location == "scripts/foo.sh:12" and .prs[0].rounds[0].reviews[1].findings[0].resolution.withdrawn == false and .prs[0].rounds[0].reviews[1].findings[0].resolution.rebuttal_accepted == false'
+check "reads formal withdrawal ledger and strips the remaining marker" jqok '.prs[5].number == 129 and .prs[5].rounds[0].reviews[0].findings[0].resolution.rebuttal_accepted == true and .prs[5].rounds[0].reviews[0].findings[0].resolution.withdrawn == false and .prs[5].rounds[0].reviews[0].findings[1].location == "scripts/led.sh:9"'
+check "does not double count transcribed ledger entries" jqok '[.prs[5].rounds[0].reviews[0].findings[0].resolution.evidence[] | select(.type == "rebuttal_accepted")] | length == 1'
 check "does not resolve when earlier candidates are ambiguous" jqok '.prs[4].number == 128 and ([.prs[4].rounds[0].reviews[0].findings[].resolution.withdrawn] == [false,false])'
 
 cp "$ROOT/out.json" "$ROOT/out-first.json"

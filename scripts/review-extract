@@ -35,6 +35,7 @@ QA_BOT = "pelway-qa[bot]"
 TEAM_REVIEW_STATES = {"APPROVED", "CHANGES_REQUESTED", "DISMISSED"}
 SECTION_KINDS = {"## must-fix": "must-fix", "## 別 Issue": "separate-issue", "## nit": "nit"}
 RESOLUTION_RE = re.compile(r"^-\s+(?P<location>\S+)\s+(?P<marker>撤回|取り下げ|反論受入|反論受け入れ)\s*[:：]")
+LEDGER_RE = re.compile(r"^-\s+(?P<location>\S+)\s+.*（[^）]*(?P<reason>反論による|再判定による|hatai の決定)")
 ROUND_RE = re.compile(r"^### review round (?P<round>[0-9]+)\s*$")
 TOKEN_RE = re.compile(r"^(?P<key>[A-Za-z][A-Za-z0-9_-]*)=(?P<value>[^\s]+)$")
 def parse_args(argv):
@@ -118,9 +119,11 @@ def parse_finding_line(line):
         return None
     rest = line[2:]
     document_drift = False
-    if rest.startswith("[文書のずれ] "):
-        document_drift = True
-        rest = rest[len("[文書のずれ] "):]
+    for marker in ("[文書のずれ] ", "[残る] "):
+        if rest.startswith(marker):
+            document_drift = document_drift or marker.startswith("[文書")
+            rest = rest[len(marker):]
+            break
     parts = rest.split(None, 1)
     if not parts:
         return None
@@ -245,6 +248,11 @@ def resolution_declarations(body):
         match = RESOLUTION_RE.match(line)
         if match:
             declarations.append((match.group("location"), resolution_type(match.group("marker")), line))
+            continue
+        ledger = LEDGER_RE.match(line)
+        if ledger and ledger.group("reason") != "hatai の決定":
+            kind = "rebuttal_accepted" if ledger.group("reason") == "反論による" else "withdrawn"
+            declarations.append((ledger.group("location"), kind, line))
     return declarations
 def apply_resolutions(rounds):
     for round_item in rounds:
@@ -267,12 +275,13 @@ def apply_resolutions(rounds):
                     continue
                 finding = candidates[0]
                 finding["resolution"][kind] = True
-                finding["resolution"]["evidence"].append({
-                    "type": kind,
-                    "round": round_item["round"],
-                    "review_url": review["url"],
-                    "line": line,
-                })
+                if not any(e["type"] == kind and e["line"] == line for e in finding["resolution"]["evidence"]):
+                    finding["resolution"]["evidence"].append({
+                        "type": kind,
+                        "round": round_item["round"],
+                        "review_url": review["url"],
+                        "line": line,
+                    })
     for round_item in rounds:
         for review in round_item["reviews"]:
             for finding in review["findings"]:
