@@ -3,6 +3,8 @@
 # Docs: https://gh.io/actions-lockfile
 version: 'v0.0.3'
 workflows:
+    '.github/workflows/impacted-targets.yml':
+        - 'trunk-io/login@v1.0.1'
     '.github/workflows/mise-bump.yml':
         - 'actions/checkout@v7.0.1'
         - 'jdx/mise-action@v5.3.0'
@@ -59,3 +61,8 @@ dependencies:
         commit: 'sha1-6bc623e3c4b7a80d7a35badde2a8e8be1e78605d'
         owner_id: 74779146
         repo_id: 734080967
+    'trunk-io/login@v1.0.1':
+        ref: 'v1.0.1'
+        commit: 'sha1-56cd136b2088485e35a80e433a7c3b1d13b8bd6c'
+        owner_id: 74779146
+        repo_id: 1385957810
