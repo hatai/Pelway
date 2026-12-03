@@ -76,8 +76,29 @@ EOF
   chmod +x "$ROOT/repo/scripts/agent-gh" "$ROOT/bin/t3"
 
   # systemctl を除いた最小 PATH。ここに無いコマンドは名前空間内で「無い」扱いになる。
-  for t in bash sh env setsid pgrep ps mkdir cp chmod dirname python3 cat grep sed tr cut wc sleep flock kill ls head tail awk date git mktemp rm ln touch chown sha256sum rmdir mkfifo cmp find; do
-    p="$(command -v "$t" 2>/dev/null)" && ln -s "$p" "$ROOT/sysbin/$t"
+  resolve_tool() {
+    local tool="$1" p real
+    p="$(type -P "$tool" 2>/dev/null)" || return 1
+    real="$(readlink -f "$p" 2>/dev/null)" || return 1
+    case "${real##*/}" in
+      mise | mise.exe)
+        if command -v mise >/dev/null 2>&1; then
+          p="$(mise which "$tool" 2>/dev/null)" && readlink -f "$p" 2>/dev/null && return 0
+        fi
+        [[ "$tool" != python3 ]] && return 1
+        for p in /usr/bin/python3 /usr/local/bin/python3 /bin/python3; do
+          [[ -x "$p" ]] || continue
+          readlink -f "$p" 2>/dev/null && return 0
+        done
+        return 1
+        ;;
+      *)
+        printf '%s\n' "$real"
+        ;;
+    esac
+  }
+  for t in bash sh env setsid pgrep ps mkdir cp chmod dirname python3 cat grep sed tr cut wc sleep flock kill ls head tail awk date git mktemp rm ln touch chown sha256sum rmdir mkfifo; do
+    p="$(resolve_tool "$t")" && ln -s "$p" "$ROOT/sysbin/$t"
   done
 
   # モックの systemctl。start は unit ファイルの ExecStart を読んで setsid で起動し、
@@ -112,6 +133,7 @@ EOF
 #!/usr/bin/env bash
 set -u
 MODE="$1"
+export MISE_AUTO_INSTALL=false MISE_EXEC_AUTO_INSTALL=false MISE_NOT_FOUND_AUTO_INSTALL=false
 export HOME="$ROOT/home" XDG_STATE_HOME="$ROOT/state" XDG_CONFIG_HOME="$ROOT/config" MOCK="$ROOT/mock"
 # fake repo は git 管理でないため、patrol-state の置き場は
 # 環境変数で明示する（他の conductor-watch テストと同じやり方）。
