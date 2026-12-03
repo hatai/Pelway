@@ -14,8 +14,9 @@ Resolution detection is conservative. Provisional `- <location> 撤回:` / `取�
 lines outside finding sections, and formal `## 撤回した指摘` ledger entries `- <location> <summary>（反論による |
 再判定による …撤回した round <R>）…` (`hatai の決定` entries are not the reviewer's own), count only when the
 declaring review is by the same agent in a later round, the entry's first appearance in the PR is by that agent
-in the claimed round, and the location resolves to a unique finding chain (`[残る]` continuations fold into
-their original; ledger entries match must-fix findings only) whose review was submitted before the declaration.
+in the claimed round, and the location resolves to a unique finding (`[残る]`
+continuations are marked `carried_over` and never count as candidates; ledger entries match must-fix findings only)
+whose review was submitted before the declaration.
 """
 import argparse
 from concurrent.futures import ThreadPoolExecutor
@@ -150,7 +151,7 @@ def extract_findings(body, review_url, review_id):
             "location": location,
             "text": text,
             "document_drift": document_drift,
-            "remaining": remaining,
+            "carried_over": remaining,
             "line": line,
             "review_url": review_url,
             "resolution": {"withdrawn": False, "rebuttal_accepted": False, "evidence": [],},
@@ -258,19 +259,14 @@ def ledger_first_appearance(rounds):
             agent = review["reviewer"]["agent"]
             key = (review["submitted_at"], review["id"])
             for location, kind, line, source in resolution_declarations(review.get("body") or ""):
-                if source != "ledger" or line in first:
+                if source != "ledger":
                     continue
                 round_match = LEDGER_ROUND_RE.search(line)
                 claimed = int(round_match.group(1)) if round_match else None
-                first[line] = {"agent": agent, "round": round_item["round"], "claimed": claimed, "key": key}
+                identity = (location, kind, claimed)
+                if identity not in first or key < first[identity]["key"]:
+                    first[identity] = {"agent": agent, "round": round_item["round"], "claimed": claimed, "key": key}
     return first
-def resolution_target(candidates):
-    roots = [c for c in candidates if not c.get("remaining")]
-    if len(roots) == 1:
-        return roots[0]
-    if not roots and len(candidates) == 1:
-        return candidates[0]
-    return None
 def apply_resolutions(rounds):
     ledger_first = ledger_first_appearance(rounds)
     for round_item in rounds:
@@ -280,10 +276,12 @@ def apply_resolutions(rounds):
                 continue
             for location, kind, line, source in resolution_declarations(review.get("body") or ""):
                 if source == "ledger":
-                    first = ledger_first.get(line)
-                    if first is None or first["agent"] != agent:
+                    round_match = LEDGER_ROUND_RE.search(line)
+                    claimed = int(round_match.group(1)) if round_match else None
+                    first = ledger_first.get((location, kind, claimed))
+                    if first is None or first["agent"] != agent or first["key"] != (review["submitted_at"], review["id"]):
                         continue
-                    if first["claimed"] is None or first["claimed"] != first["round"]:
+                    if claimed is None or claimed != first["round"]:
                         continue
                 candidates = []
                 for earlier in rounds:
@@ -294,10 +292,10 @@ def apply_resolutions(rounds):
                             continue
                         if (past["submitted_at"], past["id"]) >= (review["submitted_at"], review["id"]):
                             continue
-                        candidates.extend(f for f in past["findings"] if f["location"] == location and (source != "ledger" or f["kind"] == "must-fix"))
-                finding = resolution_target(candidates)
-                if finding is None:
+                        candidates.extend(f for f in past["findings"] if f["location"] == location and not f.get("carried_over") and (source != "ledger" or f["kind"] == "must-fix"))
+                if len(candidates) != 1:
                     continue
+                finding = candidates[0]
                 finding["resolution"][kind] = True
                 if not any(e["type"] == kind and e["line"] == line for e in finding["resolution"]["evidence"]):
                     finding["resolution"]["evidence"].append({"type": kind, "round": round_item["round"], "review_url": review["url"], "line": line,})
