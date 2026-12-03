@@ -10,8 +10,9 @@
 #   2. 送るイベントの JSON: キーが指示の 14 個だけであること
 #   3. タイトル・本文等のテキスト（*-MUST-NOT-APPEAR マーカー）が混入していないこと
 #   4. イベントごとの期待値（urgency・null の扱い、run_url の切り替え等）が合っていること
-#   5. workflow 自体が issue_comment trigger を持たず、concurrency が実行ごとの
-#      別グループ（cancel-in-progress: false）であり、pull_request の types が
+#   5. workflow 自体が issue_comment trigger を持たず、4 つの trigger と
+#      concurrency（synchronize は同じ PR・同じ head sha、それ以外は run ごと、
+#      cancel-in-progress: false）を保ち、pull_request の types が
 #      opened / ready_for_review / synchronize / closed であり、Send step が
 #      dedup 条件（steps.dedup.outputs.duplicate == 'true'）を参照すること
 #
@@ -222,33 +223,71 @@ main() {
   local own_run_url="https://github.com/example-org/pelway/actions/runs/123456789"
   local workflow_file="$samples_dir/../../../.github/workflows/notify-grokbot.yml"
 
-  # --- workflow 自体の検査: issue_comment trigger を持たないこと、
-  #     concurrency が実行ごとの別グループ（cancel しない）であること、
-  #     Send step が dedup 条件を参照すること、
-  #     pull_request の types が #481 の 4 種であること ---
-  # shellcheck disable=SC2016 # ${{ }} は workflow 内のリテラル文字列を grep -F で探すため意図的に単一引用符
+  # --- workflow 自体の検査: issue_comment trigger を持たないこと、4 つの
+  #     trigger 宣言が残っていること、concurrency の実値が固定の条件式で
+  #     cancel-in-progress: false であること、Send step が dedup 条件を参照すること ---
   if grep -n 'issue_comment' "$workflow_file"; then
     echo "FAIL notify-grokbot.yml still contains issue_comment"
     failures=$((failures + 1))
-  elif ! grep -qF "group: \${{ github.event.action == 'synchronize' && format('notify-{0}-{1}', github.event.pull_request.number, github.event.pull_request.head.sha) || github.run_id }}" "$workflow_file"; then
-    echo "FAIL notify-grokbot.yml: workflow-level concurrency group is not the pinned conditional group"
-    failures=$((failures + 1))
-  elif ! awk '/^concurrency:/ {in_top=1; next} /^jobs:/ {in_top=0} in_top && /github.run_id/ {found=1} END {exit found ? 0 : 1}' "$workflow_file"; then
-    echo "FAIL notify-grokbot.yml: workflow-level concurrency does not use github.run_id"
+  elif ! python3 - "$workflow_file" <<'PYWORKFLOW'
+import re
+import sys
+from pathlib import Path
+
+lines = Path(sys.argv[1]).read_text().splitlines()
+
+def block(start_key, end_key):
+    start = lines.index(start_key + ":")
+    end = lines.index(end_key + ":", start + 1)
+    return lines[start:end]
+
+def entries(section, key):
+    try:
+        sec = next(i for i, line in enumerate(lines) if re.match(r"^  " + re.escape(section) + r":(?:\s*#.*)?$", line))
+    except StopIteration:
+        return []
+    sec_end = next((i for i in range(sec + 1, len(lines)) if re.match(r"^  [a-z_]+:$", lines[i])), len(lines))
+    try:
+        start = next(i for i in range(sec + 1, sec_end) if lines[i] == "    " + key + ":")
+    except StopIteration:
+        return []
+    out = []
+    for line in lines[start + 1:sec_end]:
+        if not line.startswith("      - "):
+            break
+        out.append(line[len("      - "):].split("#", 1)[0].strip())
+    return out
+
+on_lines = block("on", "permissions")
+triggers = sorted(line.split(":", 1)[0].strip() for line in on_lines if re.match(r"^  [a-z_]+:", line))
+concurrency = "\n".join(block("concurrency", "jobs")).rstrip()
+expected_concurrency = "\n".join([
+    "concurrency:",
+    "  group: ${{ github.event.action == 'synchronize' && format('notify-{0}-{1}', github.event.pull_request.number, github.event.pull_request.head.sha) || github.run_id }}",
+    "  cancel-in-progress: false",
+])
+ok = (
+    triggers == ["pull_request", "pull_request_review", "workflow_dispatch", "workflow_run"]
+    and entries("pull_request", "types") == ["opened", "ready_for_review", "synchronize", "closed"]
+    and entries("pull_request_review", "types") == ["submitted"]
+    and entries("workflow_run", "workflows") == ["verify", "nightly"]
+    and entries("workflow_run", "types") == ["completed"]
+    and concurrency == expected_concurrency
+)
+sys.exit(0 if ok else 1)
+PYWORKFLOW
+  then
+    echo "FAIL notify-grokbot.yml: triggers or workflow-level concurrency do not match the pinned declarations"
     failures=$((failures + 1))
   elif awk '/^jobs:/ {in_jobs=1} in_jobs && /^    concurrency:/ {found=1} END {exit found ? 0 : 1}' "$workflow_file"; then
     echo "FAIL notify-grokbot.yml: job-level concurrency remains"
-    failures=$((failures + 1))
-  elif ! grep -qF 'cancel-in-progress: false' "$workflow_file"; then
-    echo "FAIL notify-grokbot.yml: cancel-in-progress is not false"
     failures=$((failures + 1))
   elif ! grep -qF "steps.dedup.outputs.duplicate == 'true'" "$workflow_file"; then
     echo "FAIL notify-grokbot.yml: Send step does not reference the dedup gate (steps.dedup.outputs.duplicate)"
     failures=$((failures + 1))
   else
-    echo "PASS notify-grokbot.yml (no issue_comment / conditional workflow-level concurrency without cancel / dedup gate wired)"
+    echo "PASS notify-grokbot.yml (no issue_comment / pinned triggers and workflow-level concurrency / dedup gate wired)"
   fi
-
   # pull_request の types 一覧（`  pull_request:` ブロック内の `- <type>` 行だけ
   # 取り、末尾コメントを除いてソート済みのカンマ区切りにする）。
   pr_types="$(awk '

@@ -30,6 +30,27 @@ EXPECTED_RUN_NAME = """run-name: >-
     format('notify {0} {1}', github.event_name, github.sha)
   }}"""
 
+EXPECTED_CONCURRENCY = """concurrency:
+  group: ${{ github.event.action == 'synchronize' && format('notify-{0}-{1}', github.event.pull_request.number, github.event.pull_request.head.sha) || github.run_id }}
+  cancel-in-progress: false"""
+
+EXPECTED_PAYLOAD_KEYS = sorted([
+    "schema", "urgency", "repo", "event", "action", "pr_number", "head_branch",
+    "head_sha", "merged", "conclusion", "workflow_name", "run_url", "actor",
+    "occurred_at",
+])
+
+
+def top_level_block(text, key, next_key):
+    lines = text.splitlines()
+    start = next((i for i, line in enumerate(lines) if line.startswith(key + ":")), None)
+    if start is None:
+        raise ValueError(f"missing top-level key: {key}")
+    end = next((i for i in range(start + 1, len(lines)) if lines[i].startswith(next_key + ":")), None)
+    if end is None:
+        raise ValueError(f"missing top-level key after {key}: {next_key}")
+    return "\n".join(lines[start:end]).rstrip()
+
 
 def step_blocks(path):
     lines = path.read_text().splitlines()
@@ -166,6 +187,11 @@ def fake_curl():
     log = os.environ.get("FAKE_CURL_LOG")
     if log:
         Path(log).write_text(json.dumps(sys.argv[1:]))
+    payload_log = os.environ.get("FAKE_CURL_PAYLOAD_LOG")
+    if payload_log and "--data-binary" in sys.argv:
+        pos = sys.argv.index("--data-binary")
+        if pos + 1 < len(sys.argv):
+            Path(payload_log).write_text(sys.argv[pos + 1])
     sys.stdin.read()
     code = int(os.environ.get("FAKE_CURL_EXIT", "0"))
     if code:
@@ -494,6 +520,7 @@ class Harness:
                 "FAKE_CURL_EXIT": curl_exit,
                 "FAKE_CURL_HTTP_CODE": http,
                 "FAKE_CURL_LOG": str(case / "curl-args"),
+                "FAKE_CURL_PAYLOAD_LOG": str(case / "payload.json"),
                 "GITHUB_OUTPUT": str(out),
                 "GITHUB_SERVER_URL": "https://github.com",
                 "GITHUB_REPOSITORY": "example-org/pelway",
@@ -521,6 +548,10 @@ class Harness:
             leak_text = p.stdout + p.stderr + got + argv_text
             leak = "WEBHOOK-CANARY" in leak_text or "AUTH-CANARY" in leak_text
             self.check(f"send {label} does not leak secrets", not leak)
+            if label == "http-200":
+                payload_file = case / "payload.json"
+                payload = json.loads(payload_file.read_text()) if payload_file.exists() else {}
+                self.check("extracted Send payload has exact 14 keys", sorted(payload) == EXPECTED_PAYLOAD_KEYS, repr(sorted(payload)))
         rec_env = os.environ.copy()
         rec_env.update({"WEBHOOK_URL": "https://secret.example/WEBHOOK-CANARY", "WEBHOOK_AUTH": "Bearer AUTH-CANARY"})
         rec = subprocess.run(["bash", str(self.extracted / "record.sh")], env=rec_env, text=True, capture_output=True)
@@ -528,8 +559,11 @@ class Harness:
 
     def run_static_tests(self):
         text = WORKFLOW.read_text()
-        self.check("workflow has exact run-name", EXPECTED_RUN_NAME in text)
-        self.check("run-name does not use github.run_id", "github.run_id" not in EXPECTED_RUN_NAME)
+        run_name = top_level_block(text, "run-name", "on")
+        concurrency = top_level_block(text, "concurrency", "jobs")
+        self.check("workflow has exact run-name", run_name == EXPECTED_RUN_NAME)
+        self.check("run-name does not use github.run_id", "github.run_id" not in run_name)
+        self.check("workflow has exact conditional concurrency", concurrency == EXPECTED_CONCURRENCY)
         self.check("run-name does not use PR title", "pull_request.title" not in text)
         self.check("workflow keeps actions read permission", re.search(r"^permissions:\n  actions: read\n(?=\n)", text, re.M) is not None)
         self.check("workflow still has no checkout or uses", "actions/checkout" not in text and not re.search(r"^\s+uses:", text, re.M))

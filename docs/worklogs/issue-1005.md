@@ -27,3 +27,13 @@
 5. 改善案: `docs/agents/implement-issue-details.md`の「verify の失敗が自分の変更と無関係に見えるとき」に「既存の失敗を再現した branch・commit と実行コマンドを実装者メモに書く」
 
 使ったスキル: implement-issue、write-pull-request、diagnosing-bugs（Phase 2 の再現確認）
+
+## 実装者メモ（round 2）
+
+1. 詰まった箇所: Codex レビューで、ハーネスが workflow の実値ではなくテスト内の固定文字列を検査している穴が 3 件指摘された。実値を読む検査へ直した。
+2. 曖昧だった文: 受け入れ条件の「run-name / concurrency / trigger / payload を固定する」は、部分一致や複製した payload 組立では足りず、workflow から読んだ実値の完全一致と、抽出した Send step が生成する JSON のキー集合を確かめる意味だと解釈した。
+3. 仮定と解釈: YAML 全体を外部パッケージで parse せず、この workflow の固定インデントに沿ったトップレベル block と trigger list を読む。workflow 自体の構造は変えない。
+4. 足りなかった情報・検証手段: Buildkite の runtime 失敗ログは GitHub の check output と未認証の Buildkite API には無い。round 2 の変更は workflow ファイルに触れず、検査だけを強化した。
+5. 改善案: 検査対象の文字列を期待値としてテスト内に複製するときは、複製が workflow 実値を読んでいるかを mutation 例付きでレビューする。
+
+使ったスキル: implement-issue、receiving-code-review
