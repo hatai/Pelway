@@ -80,6 +80,17 @@ EOF
     p="$(command -v "$t" 2>/dev/null)" && ln -s "$p" "$ROOT/sysbin/$t"
   done
 
+  mise_trusted=""
+  for f in "$HOME/.config/mise/config.toml" "${XDG_CONFIG_HOME:-$HOME/.config}/mise/config.toml" "$REPO/mise.toml"; do
+    [[ -f "$f" ]] || continue
+    case ":$mise_trusted:" in
+      *":$f:"*) ;;
+      *) mise_trusted+="${mise_trusted:+:}$f" ;;
+    esac
+  done
+  [[ -z "${MISE_TRUSTED_CONFIG_PATHS:-}" ]] || mise_trusted+="${mise_trusted:+:}$MISE_TRUSTED_CONFIG_PATHS"
+  export MISE_TEST_TRUSTED_CONFIG_PATHS="$mise_trusted"
+
   # モックの systemctl。start は unit ファイルの ExecStart を読んで setsid で起動し、
   # MainPID を記録する（本物の unit ファイルが ensure に書かせた内容で動くことを
   # 確かめられる）。show -p MainPID --value・is-active・起動済みの start は本物に倣う。
@@ -112,6 +123,14 @@ EOF
 #!/usr/bin/env bash
 set -u
 MODE="$1"
+host_data="${XDG_DATA_HOME:-$HOME/.local/share}"
+host_cache="${XDG_CACHE_HOME:-$HOME/.cache}"
+host_state="${XDG_STATE_HOME:-$HOME/.local/state}"
+export MISE_DATA_DIR="${MISE_DATA_DIR:-$host_data/mise}"
+export MISE_CACHE_DIR="${MISE_CACHE_DIR:-$host_cache/mise}"
+export MISE_STATE_DIR="${MISE_STATE_DIR:-$host_state/mise}"
+export MISE_TRUSTED_CONFIG_PATHS="${MISE_TEST_TRUSTED_CONFIG_PATHS:-}"
+export MISE_AUTO_INSTALL=false MISE_EXEC_AUTO_INSTALL=false MISE_NOT_FOUND_AUTO_INSTALL=false
 export HOME="$ROOT/home" XDG_STATE_HOME="$ROOT/state" XDG_CONFIG_HOME="$ROOT/config" MOCK="$ROOT/mock"
 # fake repo は git 管理でないため、patrol-state の置き場は
 # 環境変数で明示する（他の conductor-watch テストと同じやり方）。
