@@ -2,7 +2,7 @@
 //!
 //! 実行手順（fnox でキーを注入。値はリポジトリ・CI に置かない）:
 //! ```sh
-//! mise exec -- fnox exec -- cargo test -p pelway-runner --test real_llm -- --ignored
+//! mise exec -- fnox exec -- cargo nextest run -p pelway-runner --test real_llm --run-ignored only
 //! ```
 //! API キーの環境変数（`demo::API_KEY_ENV`）が無いときは実行自体をスキップする（台本モードの確認は
 //! `tests/runner.rs` のフェイクで済んでいる）。予備の GPT Luna の確認は
@@ -32,7 +32,7 @@ fn ab_schema() -> serde_json::Value {
 }
 
 /// 実キーで A/B 案が生成され、スキーマの検証を通ること（受け入れ: 実 LLM で
-/// 1回完走）。`--ignored` 付きで明示的に実行する。
+/// 1回完走）。`--run-ignored only` で明示的に実行する。
 #[test]
 #[ignore = "実 LLM 接続の手動確認用。fnox でキーを注入して実行する"]
 fn real_llm_generates_ab_proposals_passing_schema() {
