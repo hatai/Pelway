@@ -11,7 +11,8 @@
 
 - 依存未導入の状態で `cd client && bun check` を実行すると、TS2688/TS2307/TS2875/TS7026 と、bun の出力に `package.json` と `apps/desktop/package.json` の依存が入っていない旨の注記が出た。
 - `cd client && bun install` のあと同じ `bun check` を実行すると終了コード 0 で、`No type errors in 30 files across 3 projects` と出た。`client/node_modules` と `client/apps/desktop/node_modules` の両方ができていた。client/ のソース自体の型エラーが主因ではないと切り分けた。
-- 採用した方式: 失敗ログの指示どおり、nightly の hk-all ジョブで `hk check --all` の前に `working-directory: client` の `bun install` と `bun install --cwd=apps/desktop` を追加する。実装前に用意した構造テストは実装前に 5 件失敗し、実装後は 5 件とも pass した。
+- round 1 で採用した方式: 失敗ログの指示どおり、nightly の hk-all ジョブで `hk check --all` の前に `working-directory: client` の `bun install` と `bun install --cwd=apps/desktop` を追加する。実装前に用意した構造テストは実装前に 5 件失敗し、実装後は 5 件とも pass した。
+- round 2 の方式: hatai の決定（https://github.com/hatai/Pelway/issues/991#issuecomment-7370848508 。author.login は `hatai`）に従い、nightly の hk-all ジョブで `client_typecheck` の前に既存の `mise run client:bootstrap` を呼ぶ。`.github/workflows/nightly.yml` の変更の push も同じ決定で許可された。
 
 ## 検証の経過（2026-12-03）
 
@@ -19,7 +20,7 @@
 - 最初の完全な verify は Issue #993 の yanked crate で落ちた。PR #999 を取り込んだ後の `TMPDIR=/dev/shm/pelway991-verify.d9g487 mise run verify` は `script-test: 1/82 failed` で失敗し、失敗したのは `scripts/tests/conductor-watch-ensure.test.sh` の fallback/systemd の `stall test passes beside managed watch` だった。これは Issue #992 と同じ失敗だったため、skip を使わず停止して報告した。
 - PR #1006 が入った `origin/main`（`8e71c622`）を fast-forward merge で取り込み、`mise trust` のあと、改めて `/dev/shm` 配下の自分所有の TMPDIR で `mise run verify` を実行した。`PELWAY_AGENT_SKIP_VERIFY_GATE` は使っていない。
 
-## 最終検証
+## 検証（round 1）
 
 - `TMPDIR=/dev/shm/pelway991-verify.XqJekh mise run verify`（ログ `/tmp/verify-issue991-fourth.log`）は終了コード 0。`script-test: 84 tests ok`、`Finished in 490.36s`、cargo/nextest は `769 tests run: 769 passed, 2 skipped` と `37 tests run: 37 passed`、cargo-deny は `advisories ok, bans ok, licenses ok, sources ok` だった。
 - 同じ verify の script-test 内で `scripts/tests/nightly-client-install.test.sh` が実行され、install step の単数・working-directory・2 つの bun install・`hk check --all` より前の順序の 5 件がすべて pass した。
@@ -27,10 +28,13 @@
 - `mise run pr-size` は終了コード 0 で `pr-size: +66 / -0（追加の上限 800、削除の上限 2000）`。
 - 実装コミットを push した後の署名付き head は `54ad0baaf908b8c357ec209cf959661bd6e36584`。
 
-## 最終的な失敗の筋
+## 失敗の筋（round 1 の最終）
 
 - 失敗の筋: nightly の hk-all ジョブで GitHub Actions runner のクリーンな checkout に client/ と client/apps/desktop/ の bun 依存が入っておらず、`hk check --all` の `client_typecheck` が bun の型定義と workspace 依存（`@pelway/ui`・octane）を解決できず失敗する。
-- 修正後の期待: hk-all ジョブは `mise run fetch` の直後、`hk check --all` の前に client/ で `bun install` と `bun install --cwd=apps/desktop` を実行するため、`client_typecheck` が依存を解決できる。
+  確かめ方: `.github/workflows/nightly.yml` の hk-all ジョブで `Install client dependencies` が `hk check --all` の前にあることを `bash scripts/tests/nightly-client-install.test.sh` で確かめる。依存未導入時の失敗と、`bun install` 後の `cd client && bun check` の成功は上の検証のとおり。
+- 失敗の筋: install step が別の working-directory で動き、client/ の依存が入らないまま `client_typecheck` が失敗する。
+  確かめ方: `bash scripts/tests/nightly-client-install.test.sh` が `working-directory` が `client` であることを確かめる。
+- 外した筋: client/ のソース自体の型エラー。依存を入れたあとの `cd client && bun check` が終了コード 0 だったため、主因はソース自体ではなく依存の導入不足と判断した。
 
 ## 実装者メモ（round 1）
 
@@ -43,3 +47,42 @@
 5. 改善案: `.agents/skills/implement-issue/SKILL.md` の「検査してコミットし、行数を確かめてから push する」に「Linux sandbox で `/tmp` の所有者が uid 65534 のときは `TMPDIR` を `/dev/shm` 配下の自分所有のディレクトリにする」を足す。
 
 使ったスキル: implement-issue、write-pull-request、pr-watch、ja-text-communication
+
+## 失敗の筋の見直し（round 2）
+
+- 失敗の筋: nightly の hk-all ジョブで client/ の依存導入が `hk check --all` の前に入らず、`client_typecheck` が bun の型定義と workspace 依存を解決できず失敗する。
+  確かめ方: `bash scripts/tests/nightly-client-install.test.sh` が install step で `mise run client:bootstrap` を実行し、`hk check --all` の前にあることを確かめる。同じ準備のあとの `cd client && bun check` と `mise exec -- hk check --all` の終了コードも確かめる。
+- 失敗の筋: install step に追加の実行条件が付き、nightly で依存導入がスキップされて元の型検査の失敗が再発する。
+  確かめ方: `bash scripts/tests/nightly-client-install.test.sh` が install step に `if` キーがないことを確かめ、`if: false` を足した複製でその検査が失敗することを確かめる。
+- 失敗の筋: install step が lockfile を強制しない `bun install` を呼び、package.json と bun.lock のずれを runner 上で解決し直してレビューされていない依存を入れる。
+  確かめ方: `bash scripts/tests/nightly-client-install.test.sh` が install step の実行コマンドを `mise run client:bootstrap` に固定する。`client:bootstrap` は `mise.toml` で `bun install --frozen-lockfile` を実行する。
+
+## 検証（round 2）
+
+- 構造テストの red: `.github/workflows/nightly.yml` を変える前の時点で `bash scripts/tests/nightly-client-install.test.sh` は終了コード 1。出力は `FAIL client dependency install uses client:bootstrap` と `1 failed` だった（ログ `/tmp/nightly-client-install-round2-red.log`）。
+- 実装後の `bash scripts/tests/nightly-client-install.test.sh` は終了コード 0。5 件とも pass で、最後の 1 件は `if: false` を足した複製で `client dependency install has no extra execution condition` が失敗することを確かめる自己検査だった。`shellcheck scripts/tests/nightly-client-install.test.sh` も終了コード 0 だった（ログ `/tmp/nightly-client-install-round2-green.log`）。
+- 同じ準備のあとの `cd client && bun check`: `mise run fetch`（終了コード 0）と `mise run client:bootstrap`（終了コード 0。`bun install --frozen-lockfile` が `131 packages installed` と `Blocked 1 postinstall` を出力）を実行したあと、`cd client && bun check` は終了コード 0 で `✓ No type errors in 30 files across 3 projects` だった（ログ `/tmp/client-bootstrap-991-round2.log`・`/tmp/bun-check-991-round2.log`）。
+- 同じ準備のあとの `mise exec -- hk check --all`: 初回は終了コード 101 で、`cargo_check` が mbx の target 競合による `couldn't create a temp dir` で失敗した。`target` が実ディレクトリになったあとの再実行は終了コード 0 で、`client_typecheck` は `✓ No type errors in 30 files across 3 projects`、ほかのステップもすべて pass だった（ログ `/tmp/hk-all-991-round2-rerun.log`）。
+- `TMPDIR=/dev/shm/pelway991-verify-r2.njwt0P mise run verify`（ログ `/tmp/verify-issue991-round2.log`）は終了コード 0。`script-test: 84 tests ok`、`Finished in 405.56s`、cargo/nextest は `769 tests run: 769 passed, 2 skipped` と `37 tests run: 37 passed`、cargo-deny は `advisories ok, bans ok, licenses ok, sources ok` だった。`PELWAY_AGENT_SKIP_VERIFY_GATE` は使っていない。`mise run pr-size` は終了コード 0 で `pr-size: +139 / -0（追加の上限 800、削除の上限 2000）` だった。
+
+## 失敗の筋（round 2 の最終）
+
+- 失敗の筋: nightly の hk-all ジョブで client/ の依存導入が `hk check --all` の前に入らず、`client_typecheck` が bun の型定義と workspace 依存を解決できず失敗する。
+  確かめ方: `bash scripts/tests/nightly-client-install.test.sh` が install step で `mise run client:bootstrap` を実行し、`hk check --all` の前にあることを確かめる。同じ準備のあとの `cd client && bun check` と `mise exec -- hk check --all` の終了コードは「検証（round 2）」のとおり。
+- 失敗の筋: install step に追加の実行条件が付き、nightly で依存導入がスキップされて元の型検査の失敗が再発する。
+  確かめ方: `bash scripts/tests/nightly-client-install.test.sh` が install step に `if` キーがないことを確かめ、`if: false` を足した複製でその検査が失敗することを確かめる。
+- 失敗の筋: install step が lockfile を強制しない `bun install` を呼び、package.json と bun.lock のずれを runner 上で解決し直してレビューされていない依存を入れる。
+  確かめ方: `bash scripts/tests/nightly-client-install.test.sh` が install step の実行コマンドを `mise run client:bootstrap` に固定する。`client:bootstrap` は `mise.toml` で `bun install --frozen-lockfile` を実行する。
+- 外した筋: client/ のソース自体の型エラー。`mise run client:bootstrap` のあとの `cd client && bun check` が終了コード 0 だったため、主因はソース自体ではなく依存の導入不足と判断した。
+
+## 実装者メモ（round 2）
+
+対象 head: d31673bdaace29a8d99df7da9a318511e560e042
+
+1. 詰まった箇所: 手順 3: `git branch --set-upstream-to=origin/agent/991-nightly-client-typecheck` は sandbox の read-only bind で `.git/config` に書けず、upstream は未設定のままだった。手順 4: `if` の検査は実 workflow を見るだけではスキップを検出できることを示せず、`if: false` を足した複製で確かめる自己検査にした。
+2. 曖昧だった文: 「対象のコミットと準備手順にひも付く実行ログを掲載してください」（PR #1010 の round 1 レビュー）
+3. 仮定と解釈: ローカルで `mise run fetch` と `mise run client:bootstrap` をこの順に実行した環境を、nightly の hk-all と同じ準備と解釈した。`workflow_dispatch` は、push 後でなければ今回の workflow を対象に実行できないため、受け入れ条件のローカル実行側を選んだ。
+4. 足りなかった情報・検証手段: 新しい worktree の初回 cargo 実行で mbx の target 競合が起きたときに、hk 内で同時に走る cargo_check と cargo_clippy のどちらを先に単独で通すべきかの手順。
+5. 改善案: `docs/dev-environment.md` の「実装担当の sandbox」に「新しい worktree の初回 `hk check --all` が `couldn't create a temp dir` で落ちたときは、`target` が実ディレクトリになったことを確かめて同じコマンドをやり直す」を足す。
+
+使ったスキル: implement-issue、write-pull-request、ja-text-communication、receiving-code-review、command-team、verification-before-completion
