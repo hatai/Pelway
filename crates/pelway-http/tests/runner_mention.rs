@@ -253,7 +253,14 @@ fn runner_entry_refuses_non_loopback_listen() {
             Arc::clone(&runner),
         )
     };
-    for bad in ["[::1]:0", "127.0.0.2:0", "192.168.0.1:0"] {
+    let reject_inputs: Vec<String> = std::iter::once("[::1]:0".to_owned())
+        .chain(
+            include_str!("fixtures/non-loopback-addrs.txt")
+                .lines()
+                .map(|ip| format!("{ip}:0")),
+        )
+        .collect();
+    for bad in &reject_inputs {
         let err = serve(bad)
             .err()
             .unwrap_or_else(|| panic!("{bad} で起動してしまう"));

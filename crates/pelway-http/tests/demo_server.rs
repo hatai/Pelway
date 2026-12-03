@@ -106,7 +106,7 @@ fn demo_server_command() -> Command {
         // mise.toml の既定（ランダムポート）が環境にあっても、デモ用の固定既定値を
         // 上書きしないことを確かめる。起動口が読むのは PELWAY_DEMO_BIND_ADDR だけ。
         .env("PELWAY_BIND_ADDR", "127.0.0.1:0")
-        .env_remove("PELWAY_LLM_API_KEY")
+        .env_remove(pelway_runner::demo::API_KEY_ENV)
         .env_remove("PELWAY_LLM_KEY_ENV")
         .env_remove("PELWAY_LLM_PROVIDER")
         .env_remove("PELWAY_LLM_BASE_URL")
@@ -257,7 +257,14 @@ fn env_bind_addr_is_used_and_non_loopback_is_rejected() {
     );
     drop(server);
 
-    spawn_expect_startup_failure("192.0.2.1:8787");
+    let non_loopback = format!(
+        "{}:8787",
+        include_str!("fixtures/non-loopback-addrs.txt")
+            .lines()
+            .next()
+            .unwrap()
+    );
+    spawn_expect_startup_failure(&non_loopback);
 }
 
 // 受け入れ条件4: 投稿してからプロセスを止め、再起動すると seed の初期状態へ戻る。

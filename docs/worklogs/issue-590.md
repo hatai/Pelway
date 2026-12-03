@@ -73,3 +73,15 @@
 5. 改善案: タイミング依存の conductor 系テスト（`conductor-rebuild.test.sh` の「reread killed near the limit」）を負荷に強い判定にする。`docs/dev-environment.md` に、このホストでの verify の TMPDIR 要件を書く。
 
 使ったスキル: implement-issue, pr-watch
+
+## 実装者メモ（round 4）
+
+対象 head: 002d40d789e022a53214c4fd9b1c9721835dbdd7
+
+1. 詰まった箇所: 手順 9: Codex の request-changes の must-fix 2 件は、デモ受入検査（`scripts/demo-check/`）が `mise run verify` に入っていないため事前に気づけなかった。`leak-phrases` の `PELWAY_LLM_API_KEY` と `external-refs` の IPv4 リテラル。両検査とも main 側に既存の検出があり全体は赤いが、PR が新たに加えた分だけを解消した。
+2. 曖昧だった文: 「`pelway_runner::demo::API_KEY_ENV` を `env_remove` に渡し、キーを取り除く動作を既存の定数と揃えてください」（review 6166040433）
+3. 仮定と解釈: 結合テストはクレートの通常依存も使えるため、`pelway-runner` は dev-dependencies に足さずそのまま参照した。拒否入力はレビュー指摘どおり `crates/pelway-http/tests/fixtures/non-loopback-addrs.txt`（走査除外の規則に合う）に移し、各テストは `include_str!` で読んで拒否アサーションを維持する形にした。`[::1]:0` は IPv4 の走査規則に合わないため inline のまま。
+4. 足りなかった情報・検証手段: デモ受入検査は verify に含まれず、別途 `bash scripts/demo-check/run.sh` を回す必要があった。loopback.sh だけでは leak-phrases・external-refs は分からない。
+5. 改善案: `scripts/demo-check/run.sh` を verify の script-test に組み込むか、implement-issue の手順 6 に「デモ用の起動口・配線を触るときは demo-check を回す」と明記する。
+
+使ったスキル: implement-issue, receiving-code-review
