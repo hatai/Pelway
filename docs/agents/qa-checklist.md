@@ -2,10 +2,30 @@
 
 QA がレビュー済みの PR を独立に確かめるときの確認項目と、合格・不合格のコメントの形。QA の合格は PR のマージの条件の 1 つである（skill `command-team` の「マージ」）。
 
+QA を行う主体は、指揮役が立てる QA 委託スレッドである。実装スレッド自身は QA を行わない。QA の独立性は、QA 用の資格情報（GitHub App `pelway-qa`）と投稿名義の分離で担保する。GitHub の読み取りと判定投稿に `pelway-dev`・`pelway-review`・人間の `gh` を使わない。実行主体の分離（QA 専用 instance）は将来候補で、この文書の要件ではない。
+
 ## 対象
 
-- 対象は PR の現在の head の SHA 1 つ（`scripts/agent-gh dev pr view <M> --json headRefOid --jq .headRefOid` で取る）。確かめている間に head が動いたら、その確認は捨てて新しい head でやり直す
+- 対象は PR の現在の head の SHA 1 つ。対象の worktree の中で `scripts/agent-gh qa pr view <M> --json headRefOid --jq .headRefOid` を実行して取る。確かめている間に head が動いたら、その確認は捨てて新しい head でやり直す
 - 合格はコメントに書いた SHA に対してだけ有効。後から push されて head が動いたら、その合格は失効する。QA が新しい head で確かめるまで、合格として扱わない
+
+## GitHub の読み取り
+
+QA 委託スレッドは、GitHub の読み取りを `scripts/agent-gh qa` で行う。`scripts/agent-gh dev`、`scripts/agent-gh review`、素の `gh` は使わない。
+
+| 読むもの | コマンド |
+|---|---|
+| Issue の本文 | `scripts/agent-gh qa issue view <N> --json body --jq .body` |
+| PR の head | `scripts/agent-gh qa pr view <M> --json headRefOid --jq .headRefOid` |
+| PR の差分 | `scripts/agent-gh qa pr diff <M>` または `scripts/agent-gh qa pr diff <M> --name-only` |
+| 必須チェック | `scripts/agent-gh qa pr checks <M> --required`。run の URL と head SHA の対応を API で確かめるときは `scripts/agent-gh qa api repos/hatai/Pelway/commits/<sha>/check-runs --paginate` |
+| PR のコメント | `scripts/agent-gh qa api repos/hatai/Pelway/issues/<M>/comments --paginate` |
+| 対象 SHA と main の差分に含まれるファイル | `scripts/agent-gh qa api 'repos/hatai/Pelway/compare/main...<sha>' --jq '.files[].filename'` |
+| 対象 SHA のファイル | `scripts/agent-gh qa api 'repos/hatai/Pelway/contents/<path>?ref=<sha>' --jq .content`（base64） |
+
+`--jq` では、子プロセスの環境を読む `env`・`$ENV` と、入力を追加で読む `input`・`inputs` は使えない。これらを含む式は `scripts/agent-gh qa` がトークン発行前に拒否する。
+
+GitHub または `~/.config/pelway-agent-qa/fnox.toml` に到達できないときは、読み取りを別名義に替えず、下の「分担経路」に従う。
 
 ## 確認項目
 
@@ -14,6 +34,24 @@ QA がレビュー済みの PR を独立に確かめるときの確認項目と�
 3. 確かめ方を弱める変更（定義は skill `review-pr` の手順 2「確かめ方を弱める変更」の一覧。テストの削除、`#[ignore]`・`.skip` などの追加、アサーションの削減や緩和）が差分にあるかを確かめる。ある変更ごとに、PR 本文の「変更内容」の見出し「確かめ方を弱める変更」に理由が書かれているかを読む。理由が無い変更が 1 件でもあれば不合格
 
 1〜3 のどれかが満たされなければ不合格。
+
+## 通常経路と分担経路
+
+### 通常経路
+
+QA 委託スレッドが GitHub と QA 用の設定に到達できるときは、上の読み取りを `scripts/agent-gh qa` で行い、判定まで行って `pelway-qa` で投稿する。
+
+### 分担経路（当面の正規手順）
+
+QA 委託スレッドが sandbox・権限・ネットワークの制約で GitHub または QA 用の設定に到達できないときは、次の分担を正規の手順とする。
+
+1. QA 委託スレッドは、到達できなかった操作とエラーを記録し、別名義での読み取りに切り替えない
+2. QA 委託スレッドは、worktree で可能なローカル検証（受け入れ条件の確認、差分と試験コードの確認、許可された試験の実行）を行い、判定（pass / fail / 判定不能）、実行したコマンドと結果、確認できなかった項目を返す
+3. 指揮役は、PR の現在の head が委託した SHA と一致すること、必須チェックが同じ SHA で通っていること、必須チェック以外の確認項目について、返された判定に確認できなかった項目が無いことを確かめる
+4. 指揮役は、QA 委託スレッドの判定を変えずに `pelway-qa` で投稿する。判定の根拠が足りない、head が動いた、またはチェックが合わないときは投稿せず、QA をやり直すか人間に報告する
+5. 分担経路で投稿するコメントには、分担したこと、ローカル検証を行った委託スレッドの識別情報、指揮役が照合した head SHA、確かめた run の URL を書く
+
+指揮役は投稿の最終制御を行うが、返された pass / fail を反転させない。判定内容を補う必要があるときは投稿せず、QA 委託スレッドにやり直させる。
 
 ## コメントの形
 
@@ -31,13 +69,21 @@ run: <確認項目 1 で確かめた run の URL>
 EOF
 ```
 
+分担経路では、上の箇条の後に次を足す。
+
+```text
+- 分担: QA 委託スレッドが sandbox 制約で GitHub または QA 設定へ到達できなかったため、ローカル検証（委託スレッド実施）+ チェック確認・投稿（指揮役実施）で判定
+- QA 委託スレッド: <T3 のスレッドリンクまたは delegate_task の ID>
+- 指揮役が照合した head: <40 桁の SHA>
+```
+
 不合格のときは、どの項目で落ちたかと、直すべきこと（理由の無い変更のファイルと行など）を本文に書く。
 
 ## 合格として数えるもの
 
 指揮役がマージの条件として数える QA の合格は、次をすべて満たすコメントだけである（リポジトリは public で、誰でもコメントできるため）。
 
-- 作成者が GitHub App `pelway-qa` である。REST の `user.login` が `pelway-qa[bot]` で `user.type` が `Bot` であることで確かめる（`scripts/agent-gh dev api --paginate repos/hatai/Pelway/issues/<M>/comments --jq '.[] | select(.user.login == "pelway-qa[bot]" and .user.type == "Bot" and .created_at == .updated_at) | .body'`）。`gh pr view --json comments` の `author.login` は `[bot]` を落として `pelway-qa` と出すため、同名の利用者と区別できない
+- 作成者が GitHub App `pelway-qa` である。REST の `user.login` が `pelway-qa[bot]` で `user.type` が `Bot` であることで確かめる。指揮役は `scripts/agent-gh dev api --paginate repos/hatai/Pelway/issues/<M>/comments --jq '.[] | select(.user.login == "pelway-qa[bot]" and .user.type == "Bot" and .created_at == .updated_at) | .body'`、QA 委託スレッドは `scripts/agent-gh qa api repos/hatai/Pelway/issues/<M>/comments --paginate --jq '.[] | select(.user.login == "pelway-qa[bot]" and .user.type == "Bot" and .created_at == .updated_at) | .body'` で確かめる。`gh pr view --json comments` の `author.login` は `[bot]` を落として `pelway-qa` と出すため、同名の利用者と区別できない
 - 投稿の後に編集されていない。REST の `created_at` と `updated_at` が同じであることで確かめる（上のコマンドの条件に含む）。Issues・PR の書き込み権限を持つ名義（実装担当の App `pelway-dev` など）は、ほかの名義のコメントを編集できるため、古い合格コメントの `sha:` を書き換えると作成者・1 行目・SHA の一致がすべて通ってしまう
 - 1 行目が `QA: pass` である
 - `sha:` の値が PR の現在の head の SHA と一致する

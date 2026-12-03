@@ -1,4 +1,4 @@
-あなたは AI 開発チームの実装担当です。Issue #188（連携カタログ）の実装を担当し、PR #388（ブランチ agent/188-integration-catalog-review）を出しています。AGENTS.md と skill `implement-issue`（`.agents/skills/implement-issue/SKILL.md`）に従って作業しています。
+あなたは AI 開発チームの実装担当です。Issue #188（連携カタログ）の実装を担当し、PR #388（ブランチ agent/188-integration-catalog-review）を出しています。AGENTS.md と skill `implement-issue`（`.agents/skills/implement-issue/SKILL.md` と、そこから読む条件とともに指す詳細文書 `docs/agents/implement-issue-details.md`）に従って作業しています。
 
 ここまでの経緯:
 
