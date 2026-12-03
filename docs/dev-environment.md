@@ -237,7 +237,22 @@ debuginfo を落としても検査の中身（clippy の警告もテストの結
 
 `.buildkite/pipeline.yml` は、Buildkite の GitHub Actions plugin を explicit workflow selection で使うための importer である。列挙するのは `security-scan.yml` と `verify.yml` だけで、`notify-grokbot.yml` は GitHub Actions 専用なので import 対象に含めない。
 
-推奨方式の GitHub Actions pipeline trigger を使っている間は、Buildkite サーバーが `.github/workflows/` から一致した workflow を選び、このファイルは使われない。explicit importer を有効にするには、Buildkite 側で pipeline を regular setup に切り替え、GitHub Actions pipeline trigger を無効化したうえで、通常の GitHub trigger（main への push と pull request）を設定する。切り替えはリポジトリの変更だけでは完了しない。
+推奨方式の GitHub Actions pipeline trigger を使っている間は、Buildkite サーバーが `.github/workflows/` から一致した workflow を選び、このファイルは使われない。explicit importer を有効にするには、Buildkite 側で次を行う。切り替えはリポジトリの変更だけでは完了しない。
+
+1. `.buildkite/pipeline.yml` を main に入れる。
+2. pipeline を regular setup（`Configure Buildkite pipeline`）に切り替える。
+3. Pipeline settings → Edit steps の YAML steps editor に、リポジトリの pipeline file を読み込む初期ステップを設定する。通常の GitHub trigger は build を作るだけなので、この初期ステップが無ければ importer は実行されない。
+
+   ```yaml
+   steps:
+     - label: ":pipeline: Pipeline upload"
+       command: buildkite-agent pipeline upload .buildkite/pipeline.yml
+   ```
+
+   `buildkite-agent pipeline upload` は引数を省略しても `.buildkite/pipeline.yml` を探すが、ここでは対象を明示する。
+4. GitHub Actions pipeline trigger を無効化する。
+5. regular setup の Build Triggers で、main への push と pull request を有効化する。GitHub Actions pipeline trigger を無効化する前に有効化すると、同じイベントで build が二重に作られることがある。
+6. 試験用の PR または manual build で、初期ステップが `.buildkite/pipeline.yml` を upload し、`verify.yml` と `security-scan.yml` の job だけが作られることを確かめる。`notify-grokbot` の build が作られないことも確かめる。
 
 ## GitHub 通知（Grok Bot webhook・notify-grokbot）
 

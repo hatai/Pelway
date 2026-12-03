@@ -9,17 +9,19 @@
 - 失敗の筋: concurrency の移動で `synchronize` の直列化条件や `cancel-in-progress: false` が変わり、GitHub Actions 側の dedup が同じ head sha の送信を見逃す。
   確かめ方: `python3 docs/worklogs/gh-notify-samples/notify_harness.py run-tests` と `bash docs/worklogs/gh-notify-samples/check.sh`。
 
-## 失敗の筋（最終）
+## 失敗の筋（round 1〜4 の runner guard 方式）
 
-- 失敗の筋: `run-name` に `github.run_id` が残り、Buildkite が import-time expression を解決できず workflow 全体を拒否する。
-  確かめ方: `python3 docs/worklogs/gh-notify-samples/notify_harness.py run-tests` の静的検査で `github.run_id` を参照しない exact run-name を固定し、Buildkite の検証コピーで 3 event が admitted になることを確かめた。
-- 失敗の筋: conditional concurrency が job レベルに残り、Buildkite が `github.run_id` を job レベルの compile-time expression として拒否する。
-  確かめ方: `bash docs/worklogs/gh-notify-samples/check.sh` で workflow レベルの conditional concurrency と job レベルの concurrency の不在を固定した。
+この節は、round 4 までの runner guard 方式（`fbe921e3bb978968679fb1f65a76078dd3e60456` 系）に対する検証の記録である。round 5 で explicit importer 方式に変え、notify workflow は merge-base の形へ戻したため、現行コードにこの節の表示名・concurrency・runner 条件は当てはまらない。
+
+- 失敗の筋: runner guard 方式の対象版で `run-name` に `github.run_id` が残ると、Buildkite が import-time expression を解決できず workflow 全体を拒否する。
+  確かめ方: その版では `python3 docs/worklogs/gh-notify-samples/notify_harness.py run-tests` の静的検査で `github.run_id` を参照しない exact run-name を固定し、Buildkite の検証コピーで 3 event が admitted になることを確かめた。
+- 失敗の筋: runner guard 方式の対象版で conditional concurrency が job レベルに残ると、Buildkite が `github.run_id` を job レベルの compile-time expression として拒否する。
+  確かめ方: その版では `bash docs/worklogs/gh-notify-samples/check.sh` で workflow レベルの conditional concurrency と job レベルの concurrency の不在を固定した。
 - 失敗の筋: concurrency の移動で `synchronize` の直列化条件や `cancel-in-progress: false` が変わり、GitHub Actions 側の dedup が同じ head sha の送信を見逃す。
-  確かめ方: `python3 docs/worklogs/gh-notify-samples/notify_harness.py run-tests`、`bash docs/worklogs/gh-notify-samples/check.sh`、`bash scripts/tests/gh-notify-samples.test.sh`。
+  確かめ方: その版では `python3 docs/worklogs/gh-notify-samples/notify_harness.py run-tests`、`bash docs/worklogs/gh-notify-samples/check.sh`、`bash scripts/tests/gh-notify-samples.test.sh`。
 
 - 失敗の筋: Buildkite の runtime が `runner.environment` を `self-hosted` として扱っても、notify の step に runner guard が無ければ shell と通知処理が実行される。
-  確かめ方: `python3 docs/worklogs/gh-notify-samples/notify_harness.py run-tests` で 6 step の `if` を exact に固定し、buildkite-gha 0.138.1 の `TestRunnerEnvironmentIsSelfHostedAtRuntime` で Buildkite runtime では github-hosted 条件の step が skip されることを確かめた。
+  確かめ方: その版では `python3 docs/worklogs/gh-notify-samples/notify_harness.py run-tests` で 6 step の `if` を exact に固定し、buildkite-gha 0.138.1 の `TestRunnerEnvironmentIsSelfHostedAtRuntime` で Buildkite runtime では github-hosted 条件の step が skip されることを確かめた。
 
 ## 実装者メモ（round 1）
 
@@ -57,7 +59,7 @@
 
 使ったスキル: implement-issue、diagnosing-bugs
 
-## 失敗の筋（round 5 以降）
+## 失敗の筋（round 5 の最終）
 
 - 失敗の筋: `.buildkite/pipeline.yml` の `workflows` に `notify-grokbot.yml` が残り、regular setup へ切り替えたとき Buildkite が通知 workflow を import する。
   確かめ方: `bash scripts/tests/buildkite-pipeline.test.sh` で import 対象が `security-scan.yml` と `verify.yml` の 2 件だけであることを固定する。
