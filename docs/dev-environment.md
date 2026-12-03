@@ -233,6 +233,27 @@ debuginfo を落としても検査の中身（clippy の警告もテストの結
   - `.gitleaksignore`（「コミット:ファイル:規則:行」や「ファイル:規則:行」の指紋）は使わない。指紋は行番号を含むため、行がずれると同じ値が別の検出として出直す。新しいダミー値を除外するときは、そのファイルとその値を書いた allowlist を足すか、既存の allowlist の値をそのまま使う。
   - `osv-scanner.toml` は `Cargo.lock` と同じディレクトリに置き、`[[IgnoredVulns]]` に `id` と `reason` を書く。`deny.toml` の `ignore` と同じ勧告は同じ理由と Issue を書く。unmaintained の告知は足さない（報告のみのため）。
 
+## Buildkite での GitHub Actions 実行
+
+`.buildkite/pipeline.yml` は、Buildkite の GitHub Actions plugin を explicit workflow selection で使うための importer である。列挙するのは `security-scan.yml` と `verify.yml` だけで、`notify-grokbot.yml` は GitHub Actions 専用なので import 対象に含めない。
+
+推奨方式の GitHub Actions pipeline trigger を使っている間は、Buildkite サーバーが `.github/workflows/` から一致した workflow を選び、このファイルは使われない。explicit importer を有効にするには、Buildkite 側で次を行う。切り替えはリポジトリの変更だけでは完了しない。
+
+1. `.buildkite/pipeline.yml` を main に入れる。
+2. pipeline を regular setup（`Configure Buildkite pipeline`）に切り替える。
+3. Pipeline settings → Edit steps の YAML steps editor に、リポジトリの pipeline file を読み込む初期ステップを設定する。通常の GitHub trigger は build を作るだけなので、この初期ステップが無ければ importer は実行されない。
+
+   ```yaml
+   steps:
+     - label: ":pipeline: Pipeline upload"
+       command: buildkite-agent pipeline upload .buildkite/pipeline.yml
+   ```
+
+   `buildkite-agent pipeline upload` は引数を省略しても `.buildkite/pipeline.yml` を探すが、ここでは対象を明示する。
+4. GitHub Actions pipeline trigger を無効化する。
+5. regular setup の Build Triggers で、main への push と pull request を有効化する。GitHub Actions pipeline trigger を無効化する前に有効化すると、同じイベントで build が二重に作られることがある。
+6. 試験用の PR または manual build で、初期ステップが `.buildkite/pipeline.yml` を upload し、`verify.yml` と `security-scan.yml` の job だけが作られることを確かめる。`notify-grokbot` の build が作られないことも確かめる。
+
 ## GitHub 通知（Grok Bot webhook・notify-grokbot）
 
 `.github/workflows/notify-grokbot.yml` が、Grok Bot が動く必要のあるイベント（PR の作成（`opened`・`ready_for_review`）と push（`synchronize`）、クローズ（マージを含む）、レビューの投稿、verify・nightly workflow の完了（`workflow_run`））と手動実行（`workflow_dispatch`）を Grok Bot の webhook に POST する。エージェントのスレッドの状態は見張り役 `agent-watch` が別に送る（「pitchfork について」参照）。送るのはメタデータのみで、PR タイトル・本文、コメント本文、レビュー本文、ラベル、メールアドレス等は送らない。
