@@ -63,3 +63,15 @@
 5. 改善案: `docs/agents/implement-issue-details.md` の「verify の失敗が自分の変更と無関係に見えるとき」に、`PELWAY_AGENT_SKIP_VERIFY_GATE=1` は hatai の明示許可が無い round では使わないと足す。
 
 使ったスキル: `implement-issue`
+
+## 実装者メモ（round 2 文書のずれ再対応）
+
+対象 head: 4a1f3a845830913f2414f08111f5f7225eb57e81
+
+1. 詰まった箇所: PR 本文「リスクとセキュリティへの影響」: head の mode 100644 と、署名付け替えが効かない履歴上の理由（初回追加 `4c744192` の mode 100755、後続 `082fa259` の mode 変更）を分けて書く必要があった。
+2. 曖昧だった文: 「有効な Approve のレビュー（複数の担当ならその全員）の nit に、行頭が `[文書のずれ]` のものが残っていれば、`pr ready` の前に直す。」（`.agents/skills/implement-issue/SKILL.md`「Approve のとき」）
+3. 仮定と解釈: この指摘は PR 本文の記述だけを直せば足り、テストファイルや履歴は変えないと解釈した。選ばなかった解釈: 署名なし履歴を消すために履歴を書き換える（implement-issue が禁じる）。
+4. 足りなかった情報・検証手段: 実装差分は無いため、確認は `git ls-tree` の mode と PR 本文の記述の照合に限られる。verify は手順どおり再実行する。
+5. 改善案: `.agents/skills/implement-issue/SKILL.md` の「Approve のとき」に、PR 本文だけを直す再対応でも現在の head と履歴上の状態を分けて書くと足す。
+
+使ったスキル: `implement-issue`
