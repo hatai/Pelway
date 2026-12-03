@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, test } from "vitest";
 import { resolveAppAsset } from "./app-protocol";
 
 const ROOT = "/opt/pelway/out/renderer";

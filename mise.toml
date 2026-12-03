@@ -392,7 +392,7 @@ run = [
   "bun fmt --check",
   "bun run lint",
   "bun check",
-  "bun test",
+  "bun run test",
 ]
 
 # `mise bootstrap` は packages（apt:podman・sudo）→ tools（mise install 相当）→ このタスクの順で実行する。

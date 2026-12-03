@@ -1,8 +1,6 @@
-import { afterEach, expect, test } from "bun:test";
-import { cleanup, render, screen } from "@octanejs/testing-library";
+import { expect, test } from "vitest";
+import { render, screen } from "@octanejs/testing-library";
 import { Greeting } from "./Greeting";
-
-afterEach(cleanup);
 
 test("見出しと本文に props の文言を出す", () => {
   render(Greeting, {

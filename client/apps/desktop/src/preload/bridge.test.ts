@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, test } from "vitest";
 import { createBridge } from "./bridge";
 
 type Handler = (event: unknown, ...args: unknown[]) => void;

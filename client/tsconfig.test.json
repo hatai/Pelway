@@ -7,6 +7,7 @@
     "jsxImportSource": "octane"
   },
   "include": [
+    "test/happy-dom.ts",
     "apps/desktop/src/renderer/**/*.test.ts",
     "apps/desktop/src/renderer/**/*.test.tsx",
     "packages/ui/src/**/*.test.ts",

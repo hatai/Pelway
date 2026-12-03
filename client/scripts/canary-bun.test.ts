@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, test } from "vitest";
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -32,7 +32,9 @@ describe("findCanaryBinary", () => {
   test("client/node_modules の中の本体を返す", () => {
     const { client } = makeTree();
     makeBinaryPackage(join(client, "node_modules", "@oven", `bun-${TARGET}`));
-    expect(findCanaryBinary(client, TARGET, "linux")).toEndWith(join("@oven", `bun-${TARGET}`, "bin", "bun"));
+    expect(findCanaryBinary(client, TARGET, "linux")?.endsWith(join("@oven", `bun-${TARGET}`, "bin", "bun"))).toBe(
+      true,
+    );
   });
 
   test("本体が client/node_modules の外（親の node_modules）にしか無いときは返さない", () => {
