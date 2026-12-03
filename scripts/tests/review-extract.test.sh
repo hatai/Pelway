@@ -73,29 +73,15 @@ Reviewed: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
 Reviewer: agent=codex model=gpt-6.1-terra effort=low run=7001
 """
 
-review_round2 = """Verdict: approve
-Reviewed: bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
-
-## must-fix
-- なし
-
-## nit
-- なし
-
-## 後の確認
-- scripts/foo.sh:12 撤回: 指摘の前提だった配置の読み違いが分かった
-- docs/agents/review-finding-classes.md:1 反論受入: 実装側の根拠を確認した
-
-Reviewer: agent=codex model=gpt-6.1-terra effort=high run=7002
-"""
+review_round2 = "Verdict: approve\nReviewed: bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\n\n## must-fix\n- なし\n\n## nit\n- なし\n\n## 後の確認\n- scripts/foo.sh:12 撤回: 指摘の前提だった配置の読み違いが分かった\n- docs/agents/review-finding-classes.md:1 反論受入: 実装側の根拠を確認した\n\nReviewer: agent=codex model=gpt-6.1-terra effort=high run=7002\n"
 
 review_cross_agent = "Verdict: approve\nReviewed: " + "a" * 40 + "\n\n## 後の確認\n- scripts/foo.sh:30 撤回: 別担当の確認\n\nReviewer: agent=claude model=claude-opus-5-5 effort=high run=7003\n"
 
 round3_body = "Verdict: request-changes\nReviewed: " + "c" * 40 + "\n\n## must-fix\n- scripts/foo.sh:12 同じ位置に再び指摘\n\nReviewer: agent=codex model=gpt-6.1-terra effort=high run=7005\n"
-approve_body = "Verdict: approve\nReviewed: " + "a" * 40 + "\n\nReviewer: agent=codex model=gpt-6.1-terra effort=low run=7004\n"
+late_body = "Verdict: request-changes\nReviewed: " + "a" * 40 + "\n\n## must-fix\n- scripts/foo.sh:12 遅着の指摘\n\nReviewer: agent=codex model=gpt-6.1-terra effort=high run=7006\n"
 write("reviews-123.json", [
     review(123, 501, REVIEW_BOT, "CHANGES_REQUESTED", "2026-11-10T10:00:00Z", "a" * 40, review_round1),
-    review(123, 504, REVIEW_BOT, "APPROVED", "2026-11-12T10:00:00Z", "a" * 40, approve_body),
+    review(123, 504, REVIEW_BOT, "CHANGES_REQUESTED", "2026-11-15T13:00:00Z", "a" * 40, late_body),
     review(123, 502, REVIEW_BOT, "APPROVED", "2026-11-15T10:00:00Z", "b" * 40, review_round2),
     review(123, 503, REVIEW_BOT, "APPROVED", "2026-11-15T11:00:00Z", "b" * 40, review_cross_agent),
     review(123, 505, REVIEW_BOT, "CHANGES_REQUESTED", "2026-11-16T10:00:00Z", "c" * 40, round3_body),
@@ -121,14 +107,7 @@ def summary(number, verdict, mustfix):
     return f"### review round {number}\nReviewer: agent=codex model=gpt-6.1-terra effort=low\nverdict: {verdict}\nmust-fix: {mustfix}\n別 Issue: なし\n"
 round1 = summary(1, "request-changes（must-fix 2）", "抽出スクリプトと分類表を足した")
 round2 = summary(2, "approve", "なし")
-qa_pass = """QA: pass
-sha: bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
-run: https://github.com/hatai/Pelway/actions/runs/12345
-
-- 必須チェック: pass
-- 受け入れ条件: pass
-- 確かめ方を弱める変更: なし
-"""
+qa_pass = "QA: pass\nsha: bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\nrun: https://github.com/hatai/Pelway/actions/runs/12345\n\n- 必須チェック: pass\n- 受け入れ条件: pass\n- 確かめ方を弱める変更: なし\n"
 write("reviews-126.json", [])
 write("reviews-127.json", [
     review(127, 900, REVIEW_BOT, "CHANGES_REQUESTED", "2026-11-17T07:30:00Z", "e" * 40,
@@ -220,6 +199,7 @@ check "does not resolve declarations of unknown reviewers" jqok '.prs[1].rounds[
 check "keeps a duplicated PR row once in the output" jqok '[.prs[].number] | map(select(. == 126)) | length == 1'
 check "folds same-head reviews across summary intervals into one round" jqok '.prs[0].rounds[0].reviews | map(.id) == [501,504]'
 check "keeps a resolution when the same location is found again later" jqok '.prs[0].rounds[2].reviews[0].findings[0].location == "scripts/foo.sh:12" and .prs[0].rounds[2].reviews[0].findings[0].resolution.withdrawn == false and .prs[0].rounds[0].reviews[0].findings[0].resolution.withdrawn == true'
+check "ignores a late same-round review in resolution matching" jqok '.prs[0].rounds[0].reviews[1].id == 504 and .prs[0].rounds[0].reviews[1].findings[0].location == "scripts/foo.sh:12" and .prs[0].rounds[0].reviews[1].findings[0].resolution.withdrawn == false and .prs[0].rounds[0].reviews[1].findings[0].resolution.rebuttal_accepted == false'
 check "does not resolve when earlier candidates are ambiguous" jqok '.prs[4].number == 128 and ([.prs[4].rounds[0].reviews[0].findings[].resolution.withdrawn] == [false,false])'
 
 cp "$ROOT/out.json" "$ROOT/out-first.json"

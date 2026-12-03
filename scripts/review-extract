@@ -9,10 +9,12 @@ when available, head order when summaries are missing. `round_assignment` record
 relative to the summaries at posting time: `after-last-summary` means it arrived after the last summary,
 even when same-head folding moves it back into an earlier round. `round_count` is the highest known round;
 `in_period_round_count` counts rounds with reviews in the range. The same head is kept in one round.
+After the last summary each new head starts a new round, so a merge-only head change can split reviews
+that the team's round counting (`command-team`「レビューのラウンド」) would keep in one round.
 
 Resolution detection is conservative: only `- <location> 撤回:` / `取り下げ:` /
 `反論受入:` / `反論受け入れ:` lines outside finding sections, by the same reviewer
-agent in a later round, for a unique earlier finding.
+agent in a later round, for a unique finding whose review was submitted before the declaration.
 """
 
 import argparse
@@ -257,6 +259,8 @@ def apply_resolutions(rounds):
                         continue
                     for past in earlier["reviews"]:
                         if past["reviewer"]["agent"] != agent:
+                            continue
+                        if (past["submitted_at"], past["id"]) >= (review["submitted_at"], review["id"]):
                             continue
                         candidates.extend(f for f in past["findings"] if f["location"] == location)
                 if len(candidates) != 1:
