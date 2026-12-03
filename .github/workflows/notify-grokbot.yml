@@ -16,11 +16,7 @@ run-name: >-
       (github.event_name == 'pull_request' || github.event_name == 'pull_request_review') &&
       format('notify #{0} {1}', github.event.pull_request.number, github.event.action)
     ) ||
-    (
-      github.event_name == 'workflow_run' &&
-      format('notify workflow_run {0}', github.event.workflow_run.id)
-    ) ||
-    format('notify {0} {1}', github.event_name, github.sha)
+    format('notify {0} {1}', github.event_name, github.run_id)
   }}
 
 on:
@@ -55,17 +51,12 @@ on:
 permissions:
   actions: read
 
-# 同じ PR・同じ head sha の synchronize run だけを直列にして、dedup（job の
-# Check duplicate notification step）が直前の run の送信を確実に見られる
-# ようにする。synchronize 以外（opened・ready_for_review・closed・
-# pull_request_review・workflow_run）は実行ごとに別のグループ
-# （github.run_id）にして待たせない。実行中の run は取り消さない
-# （cancel-in-progress: false）が、同一グループで待てるのは 1 つだけなので、
-# 同じ sha の synchronize が重なったときは待っていた古い方の run が
-# 取り消される。dedup する相手なので許容する。github.run_id は GitHub が
-# 決めるもので、外から中身を変えられない。
+# 実行ごとに別のグループにするので、待っている実行が新しい実行に
+# 置き換えられず通知が落ちない。jactionlint の concurrency-limits を
+# 満たすために置いている。group の値（github.workflow と github.run_id）は
+# GitHub が決めるもので、外から中身を変えられない。
 concurrency:
-  group: ${{ github.event.action == 'synchronize' && format('notify-{0}-{1}', github.event.pull_request.number, github.event.pull_request.head.sha) || github.run_id }}
+  group: ${{ github.workflow }}-${{ github.run_id }}
   cancel-in-progress: false
 
 jobs:
@@ -73,6 +64,17 @@ jobs:
     name: notify-grokbot
     runs-on: ubuntu-24.04
     timeout-minutes: 5
+    # 同じ PR・同じ head sha の synchronize run だけを直列にして、dedup（下の
+    # Check duplicate notification step）が直前の run の送信を確実に見られる
+    # ようにする。synchronize 以外（opened・ready_for_review・closed・
+    # pull_request_review・workflow_run）は実行ごとに別のグループ
+    # （github.run_id）にして待たせない。
+    # 実行中の run は取り消さない（cancel-in-progress: false）が、同一グループで
+    # 待てるのは 1 つだけなので、同じ sha の synchronize が重なったときは
+    # 待っていた古い方の run が取り消される。dedup する相手なので許容する。
+    concurrency:
+      group: ${{ github.event.action == 'synchronize' && format('notify-{0}-{1}', github.event.pull_request.number, github.event.pull_request.head.sha) || github.run_id }}
+      cancel-in-progress: false
     env:
       # レビュー（pull_request_review）の投稿者判定。
       # 投稿者の author_association が OWNER / MEMBER / COLLABORATOR のときだけ
@@ -89,16 +91,11 @@ jobs:
       AUTHOR_ASSOC: ${{ github.event.review.author_association }}
       COMMENTER_LOGIN: ${{ github.event.review.user.login }}
     steps:
-      # Buildkite の runtime は runner.environment を self-hosted として扱う。
-      # job 全体の if では runner context を使えないため、全 step の先頭で
-      # GitHub-hosted runner に限定する。Buildkite 側の build は作られうるが、
-      # workflow の shell/通知処理は実行しない。
       # 送る・送らないの判断。Secret 未設定・fork 由来のイベントは
       # 通知せずにこのジョブを成功で終える（CI を落とさない）。
       # ジョブ全体の if ではなく step で判定するのは、skip ではなく
       # 「成功」で終わらせるため。
       - name: Decide whether to notify
-        if: runner.environment == 'github-hosted'
         id: gate
         env:
           # head commit が属するリポジトリ（fork だと GITHUB_REPOSITORY と違う）。
@@ -130,7 +127,7 @@ jobs:
       # 満たさないとき: 送らずに成功で終える（判定は Send step の if: と共通の
       # env で行い、ここでは理由の記録のみ）。
       - name: Note review-author skip
-        if: runner.environment == 'github-hosted' && steps.gate.outputs.should_send == 'true' && env.COMMENT_ALLOWED != 'true'
+        if: steps.gate.outputs.should_send == 'true' && env.COMMENT_ALLOWED != 'true'
         run: |
           set -eu
           echo "::notice::Skipping Grok Bot notification: review author_association=${AUTHOR_ASSOC:-none} login=${COMMENTER_LOGIN:-unknown} is not OWNER/MEMBER/COLLABORATOR."
@@ -142,7 +139,7 @@ jobs:
         id: dedup
         # 想定外の実装エラーでも通知を落とさない。duplicate=true が無ければ Send に進む。
         continue-on-error: true
-        if: runner.environment == 'github-hosted' && github.event.action == 'synchronize' && steps.gate.outputs.should_send == 'true'
+        if: github.event.action == 'synchronize' && steps.gate.outputs.should_send == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           DEDUP_PR: ${{ github.event.pull_request.number }}
@@ -246,7 +243,7 @@ jobs:
           echo "duplicate=$duplicate" >> "$GITHUB_OUTPUT"
 
       - name: Note duplicate-head skip
-        if: runner.environment == 'github-hosted' && github.event.action == 'synchronize' && steps.dedup.outputs.duplicate == 'true'
+        if: github.event.action == 'synchronize' && steps.dedup.outputs.duplicate == 'true'
         env:
           DEDUP_SHA: ${{ github.event.pull_request.head.sha }}
           DEDUP_PR: ${{ github.event.pull_request.number }}
@@ -267,7 +264,7 @@ jobs:
         #      author_association が OWNER / MEMBER / COLLABORATOR のときのみ
         #   3) dedup: synchronize では同じ head sha をすでに通知した run が
         #      あるときは送らない（synchronize 以外は常に送る）
-        if: runner.environment == 'github-hosted' && steps.gate.outputs.should_send == 'true' && env.COMMENT_ALLOWED == 'true' && !(github.event.action == 'synchronize' && steps.dedup.outputs.duplicate == 'true')
+        if: steps.gate.outputs.should_send == 'true' && env.COMMENT_ALLOWED == 'true' && !(github.event.action == 'synchronize' && steps.dedup.outputs.duplicate == 'true')
         env:
           REPO: ${{ github.repository }}
           # 手動実行（workflow_dispatch）は event: "test" のテスト通知を送る。
@@ -368,7 +365,7 @@ jobs:
       # 2xx が確認できたときだけ成功する送信済みの印。後の run は jobs API で
       # この step の成功を見る。秘密値や応答本文は書かない。
       - name: Record delivery
-        if: runner.environment == 'github-hosted' && steps.send.outputs.delivered == 'true'
+        if: steps.send.outputs.delivered == 'true'
         run: |
           set -eu
           echo "Delivery confirmed by HTTP 2xx."

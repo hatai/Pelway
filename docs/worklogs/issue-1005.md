@@ -56,3 +56,22 @@
 5. 改善案: workflow の platform 差を使う guard を書くときは、GitHub の context availability と Buildkite runtime のどちらでも compile/lint を通る位置（job か step か）を先に確かめる。
 
 使ったスキル: implement-issue、diagnosing-bugs
+
+## 失敗の筋（round 5 以降）
+
+- 失敗の筋: `.buildkite/pipeline.yml` の `workflows` に `notify-grokbot.yml` が残り、regular setup へ切り替えたとき Buildkite が通知 workflow を import する。
+  確かめ方: `bash scripts/tests/buildkite-pipeline.test.sh` で import 対象が `security-scan.yml` と `verify.yml` の 2 件だけであることを固定する。
+- 失敗の筋: importer の plugin や runtime を pin せず、workflow selection の意味が外部の最新版の変更で変わる。
+  確かめ方: `bash scripts/tests/buildkite-pipeline.test.sh` で `github-actions#v0.17.0` と runtime `v0.138.1` を固定する。
+- 失敗の筋: リポジトリに `.buildkite/pipeline.yml` を置いただけで切り替わると誤解し、推奨方式の GitHub Actions pipeline trigger が残ったまま `notify-grokbot` の build が作られる。
+  確かめ方: `docs/dev-environment.md` に、regular setup への切り替えと GitHub Actions pipeline trigger の無効化が Buildkite 側で必要であることを書く。
+
+## 実装者メモ（round 5）
+
+1. 詰まった箇所: step guard では Buildkite の build 作成と secret resolution を防げないことが判明し、hatai が explicit plugin への移行を選んだ。GitHub Actions pipeline trigger の server-side workflow selection のままでは workflow 単位の除外ができない。
+2. 曖昧だった文: 「Buildkite で実行されないようにして」は、round 4 では shell/通知処理を実行しない意味に狭めていたが、round 5 では Buildkite の import 対象にしない意味とした。
+3. 仮定と解釈: 現在 Buildkite で実際に必要な workflow は PR/main の `verify.yml` と `security-scan.yml` で、`nightly.yml`・`mise-bump.yml` は schedule/manual 中心で現在の GitHub Actions pipeline trigger でも実用上 import されない。そのため explicit importer の最初の対象は `verify`・`security-scan` の 2 件に限定する。step guard と compile 互換は explicit import では不要になり、notify workflow は merge-base の形へ戻した。
+4. 足りなかった情報・検証手段: Buildkite pipeline の server 設定はリポジトリから変更できない。`.buildkite/pipeline.yml` と検査は repo 側で用意できるが、regular setup への切替、GitHub Actions pipeline trigger の無効化、通常の GitHub trigger の設定は hatai が Buildkite 側で行う必要がある。
+5. 改善案: 外部サービスの選択方式を変える Issue では、repo 内で完了する部分とサービス設定として人間が行う部分を受け入れ条件で分ける。
+
+使ったスキル: implement-issue

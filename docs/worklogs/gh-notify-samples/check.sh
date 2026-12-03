@@ -10,11 +10,10 @@
 #   2. 送るイベントの JSON: キーが指示の 14 個だけであること
 #   3. タイトル・本文等のテキスト（*-MUST-NOT-APPEAR マーカー）が混入していないこと
 #   4. イベントごとの期待値（urgency・null の扱い、run_url の切り替え等）が合っていること
-#   5. workflow 自体が issue_comment trigger を持たず、4 つの trigger と
-#      concurrency（synchronize は同じ PR・同じ head sha、それ以外は run ごと、
-#      cancel-in-progress: false）を保ち、notify job が GitHub-hosted runner 限定で、
-#      pull_request の types が opened / ready_for_review / synchronize / closed であり、
-#      Send step が dedup 条件（steps.dedup.outputs.duplicate == 'true'）を参照すること
+#   5. workflow 自体が issue_comment trigger を持たず、concurrency が実行ごとの
+#      別グループ（cancel-in-progress: false）であり、pull_request の types が
+#      opened / ready_for_review / synchronize / closed であり、Send step が
+#      dedup 条件（steps.dedup.outputs.duplicate == 'true'）を参照すること
 #
 # 使い方: bash docs/worklogs/gh-notify-samples/check.sh
 set -euo pipefail
@@ -223,107 +222,27 @@ main() {
   local own_run_url="https://github.com/example-org/pelway/actions/runs/123456789"
   local workflow_file="$samples_dir/../../../.github/workflows/notify-grokbot.yml"
 
-  # --- workflow 自体の検査: issue_comment trigger を持たないこと、4 つの
-  #     trigger 宣言が残っていること、concurrency の実値が固定の条件式で
-  #     cancel-in-progress: false であること、Send step が dedup 条件を参照すること ---
+  # --- workflow 自体の検査: issue_comment trigger を持たないこと、
+  #     concurrency が実行ごとの別グループ（cancel しない）であること、
+  #     Send step が dedup 条件を参照すること、
+  #     pull_request の types が #481 の 4 種であること ---
+  # shellcheck disable=SC2016 # ${{ }} は workflow 内のリテラル文字列を grep -F で探すため意図的に単一引用符
   if grep -n 'issue_comment' "$workflow_file"; then
     echo "FAIL notify-grokbot.yml still contains issue_comment"
     failures=$((failures + 1))
-  elif ! python3 - "$workflow_file" <<'PYWORKFLOW'
-import re
-import sys
-from pathlib import Path
-
-lines = Path(sys.argv[1]).read_text().splitlines()
-
-def block(start_key, end_key):
-    start = lines.index(start_key + ":")
-    end = lines.index(end_key + ":", start + 1)
-    return lines[start:end]
-
-def entries(section, key):
-    try:
-        sec = next(i for i, line in enumerate(lines) if re.match(r"^  " + re.escape(section) + r":(?:\s*#.*)?$", line))
-    except StopIteration:
-        return []
-    sec_end = next((i for i in range(sec + 1, len(lines)) if re.match(r"^  [a-z_]+:$", lines[i])), len(lines))
-    try:
-        start = next(i for i in range(sec + 1, sec_end) if lines[i] == "    " + key + ":")
-    except StopIteration:
-        return []
-    out = []
-    for line in lines[start + 1:sec_end]:
-        if not line.startswith("      - "):
-            break
-        out.append(line[len("      - "):].split("#", 1)[0].strip())
-    return out
-
-on_lines = block("on", "permissions")
-on_code = [line for line in on_lines if line.strip() and not line.lstrip().startswith("#")]
-expected_on_code = [
-    "on:",
-    "  pull_request:",
-    "    types:",
-    "      - opened",
-    "      - ready_for_review",
-    "      - synchronize",
-    "      - closed",
-    "  pull_request_review:",
-    "    types:",
-    "      - submitted",
-    "  workflow_run: # jactionlint ignore=dangerous-triggers",
-    "    workflows:",
-    "      - verify",
-    "      - nightly",
-    "    types:",
-    "      - completed",
-    "  workflow_dispatch:",
-]
-job_code = lines[lines.index("jobs:"):]
-job_concurrency = any(re.match(r"^\s+[\"']?concurrency[\"']?\s*:", line) for line in job_code)
-try:
-    notify_start = lines.index("  notify:")
-    notify_end = next((i for i in range(notify_start + 1, len(lines)) if re.match(r"^  [a-z_]+:$", lines[i])), len(lines))
-    notify_lines = lines[notify_start:notify_end]
-    steps_line = notify_lines.index("    steps:")
-    step_names = [i for i in range(steps_line + 1, len(notify_lines)) if re.match(r"^      - name: ", notify_lines[i])]
-    notify_github_hosted_only = bool(step_names) and not any(
-        line.startswith("    if: runner.environment") for line in notify_lines[:steps_line]
-    ) and all(
-        any(
-            line.startswith("        if: runner.environment == 'github-hosted'")
-            for line in notify_lines[start:(step_names[pos + 1] if pos + 1 < len(step_names) else len(notify_lines))]
-        )
-        for pos, start in enumerate(step_names)
-    )
-except ValueError:
-    notify_github_hosted_only = False
-concurrency = "\n".join(block("concurrency", "jobs")).rstrip()
-expected_concurrency = "\n".join([
-    "concurrency:",
-    "  group: ${{ github.event.action == 'synchronize' && format('notify-{0}-{1}', github.event.pull_request.number, github.event.pull_request.head.sha) || github.run_id }}",
-    "  cancel-in-progress: false",
-])
-ok = (
-    on_code == expected_on_code
-    and notify_github_hosted_only
-    and not job_concurrency
-    and concurrency == expected_concurrency
-)
-sys.exit(0 if ok else 1)
-PYWORKFLOW
-  then
-    echo "FAIL notify-grokbot.yml: triggers, runner scope, or workflow-level concurrency do not match the pinned declarations"
+  elif ! grep -qF 'group: ${{ github.workflow }}-${{ github.run_id }}' "$workflow_file"; then
+    echo "FAIL notify-grokbot.yml: concurrency group is not per-run (github.workflow-github.run_id)"
     failures=$((failures + 1))
-  elif awk '/^jobs:/ {in_jobs=1} in_jobs && /^    concurrency:/ {found=1} END {exit found ? 0 : 1}' "$workflow_file"; then
-    echo "FAIL notify-grokbot.yml: job-level concurrency remains"
+  elif ! grep -qF 'cancel-in-progress: false' "$workflow_file"; then
+    echo "FAIL notify-grokbot.yml: cancel-in-progress is not false"
     failures=$((failures + 1))
   elif ! grep -qF "steps.dedup.outputs.duplicate == 'true'" "$workflow_file"; then
     echo "FAIL notify-grokbot.yml: Send step does not reference the dedup gate (steps.dedup.outputs.duplicate)"
     failures=$((failures + 1))
   else
-    echo "PASS notify-grokbot.yml (no issue_comment / pinned triggers, runner scope, and workflow-level concurrency / dedup gate wired)"
+    echo "PASS notify-grokbot.yml (no issue_comment / per-run concurrency without cancel / dedup gate wired)"
   fi
+
   # pull_request の types 一覧（`  pull_request:` ブロック内の `- <type>` 行だけ
   # 取り、末尾コメントを除いてソート済みのカンマ区切りにする）。
   pr_types="$(awk '
