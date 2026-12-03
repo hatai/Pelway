@@ -39,7 +39,7 @@ write("pulls.json", [
     pull(123, "2026-11-20T12:00:00Z"), pull(124, "2026-11-19T12:00:00Z"), pull(125, "2026-11-18T12:00:00Z"),
     pull(126, "2026-10-15T12:00:00Z"), pull(126, "2026-11-17T12:00:00Z"), pull(127, "2026-11-17T12:00:00Z"),
     pull(128, "2026-11-16T12:00:00Z"), pull(122, "2026-10-31T12:00:00Z"), pull(129, "2026-11-17T12:00:00Z"),
-    pull(130, "2026-11-17T12:00:00Z"), pull(131, "2026-11-17T12:00:00Z"),
+    pull(130, "2026-11-17T12:00:00Z"), pull(131, "2026-11-17T12:00:00Z"), pull(132, "2026-11-17T12:00:00Z"), pull(133, "2026-11-17T12:00:00Z"), pull(134, "2026-11-17T12:00:00Z"),
 ])
 review_round1 = "Verdict: request-changes\nReviewed: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n\n## must-fix\n- scripts/foo.sh:12 抽出スクリプトが無い。直し方: scripts/review-extract を足す\n- docs/agents/review-finding-classes.md:1 分類表が無い。直し方: 正本を足す\n\n## 別 Issue\n- scripts/foo.sh:30 週次集計は別 Issue に回す\n\n## nit\n- scripts/foo.sh:20 出力の並びをそろえる\n\n## 検査（PR のチェック）\n- mise run verify: pass\n- pr-size: pass\n\nReviewer: agent=codex model=gpt-6.1-terra effort=low run=7001\n"
 review_round2 = "Verdict: approve\nReviewed: bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\n\n## must-fix\n- なし\n\n## nit\n- なし\n\n## 後の確認\n- scripts/foo.sh:12 撤回: 指摘の前提だった配置の読み違いが分かった\n- docs/agents/review-finding-classes.md:1 反論受入: 実装側の根拠を確認した\n\nReviewer: agent=codex model=gpt-6.1-terra effort=high run=7002\n"
@@ -123,12 +123,24 @@ std(131, 970, [
     ("CHANGES_REQUESTED", "p" * 40, "## must-fix\n- [残る] scripts/c.sh:1 継続の指摘\n\n", CX, "9302", T2),
     ("APPROVED", "q" * 40, "## 撤回した指摘\n- scripts/c.sh:1 継続の指摘「撤回した round 2」の表示（再判定による、撤回した round 3）。誤りだった\n- scripts/e.sh:7 括弧の指摘（再判定による、撤回した round 3）。根拠は別の箇所（反論による誤解）\n\n- scripts/d.sh:5 撤回: の表記（hatai の決定、撤回した round 3）。人が決めた\n\n## 直った指摘\n- scripts/d.sh:5 節外の指摘（再判定による、撤回した round 3）。直した\n\n", CX, "9303", T3),
 ])
+VBMIN = "Verdict: approve\n\nReviewer: agent=codex model=m effort=low run=1\n"
+write("reviews-132.json", [review(132, 981, REVIEW_BOT, "APPROVED", "2026-10-30T10:00:00Z", "a" * 40, VBMIN)])
+write("comments-132.json", [])
+write("reviews-133.json", [review(133, 982, REVIEW_BOT, "APPROVED", "2026-12-01T10:00:00Z", "a" * 40, VBMIN)])
+write("comments-133.json", [])
+write("reviews-134.json", [
+    review(134, 983, REVIEW_BOT, "APPROVED", "2026-11-12T10:00:00Z", "a" * 40, VBMIN),
+    review(134, 984, REVIEW_BOT, "APPROVED", "2026-12-01T10:00:00Z", "b" * 40, VBMIN.replace("run=1", "run=2")),
+])
+write("comments-134.json", [
+    comment(134, 985, QA_BOT, "2026-11-12T11:00:00Z", qa_pass),
+    comment(134, 986, QA_BOT, "2026-12-01T11:00:00Z", qa_pass.replace("bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", "c" * 40).replace("12345", "12346")),
+])
 write("comments-127.json", [
     comment(127, 902, DEV_BOT, "2026-11-17T08:00:00Z", round1),
     comment(127, 903, DEV_BOT, "2026-11-17T09:00:00Z", round2, updated="2026-11-17T09:30:00Z"),
 ])
 PY
-
 cat >"$FAKE/scripts/agent-gh" <<'AGENTGH'
 #!/usr/bin/env bash
 printf '%s\n' "$3" >>"$FIXTURE/calls.log"
@@ -150,22 +162,21 @@ esac
 AGENTGH
 chmod +x "$FAKE/scripts/agent-gh"
 : >"$FIXTURE/calls.log"
-
 run_extract() {
   (cd "$ROOT" && FIXTURE="$FIXTURE" FIXTURE_REVERSED="${FIXTURE_REVERSED:-}" python3 -I "$FAKE/scripts/review-extract" --start 2026-11-01 --end 2026-11-30) >"$1" 2>"$ROOT/stderr"
 }
-
 check() {
   local name="$1"; shift
   if "$@"; then printf 'ok   %s\n' "$name"; else printf 'FAIL %s\n' "$name"; failures+=("$name"); fi
 }
 jqok() { jq -e "$1" "$ROOT/out.json" >/dev/null; }
-
 run_extract "$ROOT/out.json"
 rc=$?
-
 check "extract exits 0" test "$rc" -eq 0
-check "selects only PRs with team review or QA activity in the range" jqok '.prs | map(.number) == [123,125,126,127,128,129,130,131]'
+check "selects only PRs with team review or QA activity in the range" jqok '.prs | map(.number) == [123,125,126,127,128,129,130,131,134]'
+check "excludes PRs with activity only outside the period" jqok '([.prs[].number] | index(132) == null) and ([.prs[].number] | index(133) == null)'
+check "marks out-of-period reviews and QA in a mixed PR" jqok '.prs[] | select(.number == 134) | .rounds[0].reviews[0].in_period == true and .qa_verdicts[0].in_period == true'
+check "does not count out-of-period activity in a mixed PR" jqok '.prs[] | select(.number == 134) | .in_period_round_count == 1 and ([.rounds[].reviews[] | select(.in_period == false)] | length == 1) and ([.qa_verdicts[] | select(.in_period == false)] | length == 1)'
 check "does not fetch the PR outside the range" env FIXTURE="$FIXTURE" bash -c '! grep -q "/122/" "$FIXTURE/calls.log"'
 check "reports reviewer identity from the Reviewer line" jqok '.prs[0].rounds[0].reviews[0].reviewer == {"agent":"codex","model":"gpt-6.1-terra","effort":"low"}'
 check "counts the review rounds" jqok '.prs[0].round_count == 3 and (.prs[0].rounds | map(.round) == [1,2,3])'
@@ -201,18 +212,15 @@ check "scopes ledger parsing to the withdrawal section" jqok '.prs[7].rounds[0].
 check "reads the reason from the prescribed parenthesis only" jqok '.prs[7].rounds[0].reviews[0].findings[2].resolution.withdrawn == true and .prs[7].rounds[0].reviews[0].findings[2].resolution.rebuttal_accepted == false'
 check "counts distinct findings at one location once each" jqok '.prs[6].rounds[0].reviews[0].findings[1].resolution.withdrawn == true and .prs[6].rounds[0].reviews[1].findings[2].resolution.withdrawn == true'
 check "does not resolve when earlier candidates are ambiguous" jqok '.prs[4].number == 128 and ([.prs[4].rounds[0].reviews[0].findings[].resolution.withdrawn] == [false,false])'
-
 cp "$ROOT/out.json" "$ROOT/out-first.json"
 run_extract "$ROOT/out-second.json"
 check "same input produces byte-identical output" cmp -s "$ROOT/out-first.json" "$ROOT/out-second.json"
 FIXTURE_REVERSED=1 run_extract "$ROOT/out-reversed.json"
 check "input ordering does not change the output" cmp -s "$ROOT/out-first.json" "$ROOT/out-reversed.json"
-
 python3 -I "$FAKE/scripts/review-extract" --start 2026-11-30 --end 2026-11-01 >"$ROOT/bad-out" 2>"$ROOT/bad-err"
 rc=$?
 check "end before start is rejected with exit 2" test "$rc" -eq 2
 check "usage is printed for bad dates" grep -q '^usage:' "$ROOT/bad-err"
-
 if ((${#failures[@]})); then
   printf 'FAIL %s\n' "${failures[@]}"
   exit 1
