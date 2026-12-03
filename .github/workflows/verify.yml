@@ -130,13 +130,9 @@ jobs:
         if: ${{ !cancelled() }}
         continue-on-error: true
         uses: trunk-io/analytics-uploader@v3.0.0
-        env:
-          TRUNK_ORG_URL_SLUG: ${{ secrets.TRUNK_ORG_URL_SLUG }}
-          TRUNK_API_TOKEN: ${{ secrets.TRUNK_API_TOKEN }}
-          TRUNK_TEST_COLLECTION_ID: J5pQTJbf
         with:
           junit-paths: client/junit.xml
-          org-slug: ${{ vars.TRUNK_ORG_URL_SLUG }}
+          org-slug: ${{ secrets.TRUNK_ORG_URL_SLUG }}
           test-collection-id: J5pQTJbf
           token: ${{ secrets.TRUNK_API_TOKEN }}
           previous-step-outcome: ${{ steps.verify_static.outcome }}
@@ -277,13 +273,9 @@ jobs:
         if: ${{ !cancelled() }}
         continue-on-error: true
         uses: trunk-io/analytics-uploader@v3.0.0
-        env:
-          TRUNK_ORG_URL_SLUG: ${{ secrets.TRUNK_ORG_URL_SLUG }}
-          TRUNK_API_TOKEN: ${{ secrets.TRUNK_API_TOKEN }}
-          TRUNK_TEST_COLLECTION_ID: feM4PSyc
         with:
           junit-paths: target/nextest/**/junit.xml
-          org-slug: ${{ vars.TRUNK_ORG_URL_SLUG }}
+          org-slug: ${{ secrets.TRUNK_ORG_URL_SLUG }}
           test-collection-id: feM4PSyc
           token: ${{ secrets.TRUNK_API_TOKEN }}
           previous-step-outcome: ${{ steps.verify_test.outcome }}
