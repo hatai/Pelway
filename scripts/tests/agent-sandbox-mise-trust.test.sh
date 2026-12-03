@@ -52,11 +52,17 @@ init_repo() { # init_repo <root> <origin>
 }
 
 trusted_env() { # trusted_env <sandbox-root> <cwd>
-  local root="$1" cwd="$2" out
+  local root="$1" cwd="$2" out rc detail
   out="$(cd "$cwd" && env -i PATH="$PATH" HOME="$fakehome" \
     PELWAY_SBX_ROOT="$root" MISE_STATE_DIR="$state" \
     __MISE_REQUIRE_EXPLICIT_TRUST=1 \
     "$SCRIPT" -c 'env' 2>"$base/env.err")"
+  rc=$?
+  if [[ "$rc" != 0 ]]; then
+    detail="$(head -n 2 "$base/env.err" | tr '\n' ' ')"
+    printf '__SANDBOX_FAILED__(rc=%s): %s\n' "$rc" "$detail"
+    return
+  fi
   printf '%s\n' "$out" | sed -n 's/^MISE_TRUSTED_CONFIG_PATHS=//p'
 }
 
@@ -146,6 +152,14 @@ init_repo "$colon" "$pelway_origin"
 write_config "$colon"
 out="$(trusted_env "$colon" "$colon")"
 check "colon root is not auto-trusted" "$out" ""
+
+# trusted_env は sandbox の起動失敗を空文字と区別する。存在しない root では
+# 失敗印が返り、negative test が起動失敗を「自動信頼しない」と誤認しない。
+out="$(trusted_env "$fakehome/.t3/worktrees/Pelway/missing" "$wt")"
+case "$out" in
+  __SANDBOX_FAILED__*) ;;
+  *) failures+=("sandbox startup failure is not distinguished: got '$out'") ;;
+esac
 
 if ((${#failures[@]})); then
   printf 'FAIL: %s\n' "${failures[@]}" >&2

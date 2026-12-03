@@ -16,6 +16,11 @@
 - 失敗の筋: CI の環境変数があると mise が作業ディレクトリの設定を CI 向けに信頼し、入れ子の設定を拒否する試験が CI では実装の正しさと無関係に失敗する。
   確かめ方: 同じテストが `env -i` で CI 関連の環境変数を除き、`__MISE_REQUIRE_EXPLICIT_TRUST=1` を付けた環境で root と入れ子を区別することを確かめる。
 
+## 失敗の筋の見直し（round 3）
+
+- 失敗の筋: negative test が期待する空文字と、sandbox の起動失敗で `env` の出力が空になる状態を区別できず、自動信頼を外す条件が壊れていてもテストが通る。
+  確かめ方: `bash scripts/tests/agent-sandbox-mise-trust.test.sh`。`trusted_env` が sandbox の終了コードを調べ、非 0 のときは保存した stderr を添えた失敗印を返すため、起動失敗では negative test も空文字と比較されずに失敗することを確かめる。
+
 ## 失敗の筋（round 2 の最終）
 
 - 失敗の筋: sandbox がコマンドを実行するとき、新しい Pelway worktree の `mise.toml` が mise の信頼対象に入っていないため、git hook の `mise x` や `mise env` のような暗黙に trust しない経路で `not trusted` になり、エージェントが毎回回避策を探す。
@@ -26,6 +31,20 @@
   確かめ方: 同じテストで symlink の `mise.toml` と `:` を含む root では自動追加されないことを確かめる。
 - 失敗の筋: trust の範囲を worktree 全体のディレクトリに広げると、worktree 内に後から置かれた入れ子の `mise.toml` まで信頼される。
   確かめ方: 同じテストで、CI 関連の環境変数を除いた環境でも入れ子の `mise.toml` を持つディレクトリでは sandbox 内の `mise env --json` が `not trusted` で失敗することを確かめる。
+- 外した筋: 実装前の筋のうち、worktree 一般を無条件に信頼する形。round 2 のレビューで Pelway の識別が要ることが明確になったため、T3 の Pelway worktree のパス・git top-level・origin・通常ファイル・パス区切り文字の検査を通った場合だけに限定した。
+
+## 失敗の筋（round 3 の最終）
+
+- 失敗の筋: sandbox がコマンドを実行するとき、新しい Pelway worktree の `mise.toml` が mise の信頼対象に入っていないため、git hook の `mise x` や `mise env` のような暗黙に trust しない経路で `not trusted` になり、エージェントが毎回回避策を探す。
+  確かめ方: `bash scripts/tests/agent-sandbox-mise-trust.test.sh`。T3 の Pelway worktree の形をした一時リポジトリで、sandbox 内の `mise env --json` と `mise run probe` が成功することを確かめる。
+- 失敗の筋: sandbox の書き込みルートを Pelway の作業ツリーと区別せずに信頼すると、別リポジトリや別 origin の設定まで確認なしで読む。
+  確かめ方: 同じテストで、T3 の別プロジェクト名の worktree と Pelway パスでも別 origin のリポジトリでは `MISE_TRUSTED_CONFIG_PATHS` に自動追加されないことを確かめる。
+- 失敗の筋: `mise.toml` が symlink や通常ファイルでない場合、または root のパスに `:` を含む場合、環境変数の 1 項目が「そのファイルだけ」を意味しなくなる。
+  確かめ方: 同じテストで symlink の `mise.toml` と `:` を含む root では自動追加されないことを確かめる。
+- 失敗の筋: trust の範囲を worktree 全体のディレクトリに広げると、worktree 内に後から置かれた入れ子の `mise.toml` まで信頼される。
+  確かめ方: 同じテストで、CI 関連の環境変数を除いた環境でも入れ子の `mise.toml` を持つディレクトリでは sandbox 内の `mise env --json` が `not trusted` で失敗することを確かめる。
+- 失敗の筋: negative test が期待する空文字と、sandbox の起動失敗で `env` の出力が空になる状態を区別できず、自動信頼を外す条件が壊れていてもテストが通る。
+  確かめ方: 同じテストで、存在しない root に対する `trusted_env` が空文字ではなく stderr を含む失敗印を返すことを確かめる。各 negative test では、起動失敗なら失敗印が空文字の期待値と比較されて失敗する。
 - 外した筋: 実装前の筋のうち、worktree 一般を無条件に信頼する形。round 2 のレビューで Pelway の識別が要ることが明確になったため、T3 の Pelway worktree のパス・git top-level・origin・通常ファイル・パス区切り文字の検査を通った場合だけに限定した。
 
 ## 失敗の筋（最終）
