@@ -64,7 +64,7 @@
 
 ## 実装者メモ（round 3）
 
-対象 head: c00452d396c68a10b032dd941db633ca0de3e8c9
+対象 head: 002d40d789e022a53214c4fd9b1c9721835dbdd7
 
 1. 詰まった箇所: 手順 6: b274e525 の CI は `conductor-watch-label-actor.test.sh` の wording pin 1 件だけ落ちたが、同一 tree でローカル 5/5 pass・main verify は success で再現しなかった。リードの指示で main を取り込む経路に進むと、今度は main 側の yank（pin-project-lite 0.2.17、Issue #993）で deny-check が落ち、#999 の修正後は #992 のホスト環境起因（`conductor-watch-ensure.test.sh` が単体でも失敗）で verify が落ちた。#1006 で解消し、3 回目の main 取り込みで verify が通った。
 2. 曖昧だった文: 「#992 で verify がまた落ちたら、止めて報告する」（開発リードの指示）
