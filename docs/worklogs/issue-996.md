@@ -19,7 +19,7 @@
 ## 失敗の筋の見直し（round 3）
 
 - 失敗の筋: negative test が期待する空文字と、sandbox の起動失敗で `env` の出力が空になる状態を区別できず、自動信頼を外す条件が壊れていてもテストが通る。
-  確かめ方: `bash scripts/tests/agent-sandbox-mise-trust.test.sh`。`trusted_env` が sandbox の終了コードを調べ、非 0 のときは保存した stderr を添えた失敗印を返すため、起動失敗では negative test も空文字と比較されずに失敗することを確かめる。
+  確かめ方: `bash scripts/tests/agent-sandbox-mise-trust.test.sh`。`trusted_env` が sandbox の終了コードを調べ、非 0 のときは保存した stderr を添えた失敗印を返すため、起動失敗では negative test が失敗印を空文字の期待値と比較して失敗することを確かめる。
 
 ## 失敗の筋（round 2 の最終）
 
