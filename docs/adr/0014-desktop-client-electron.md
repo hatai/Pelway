@@ -105,7 +105,7 @@ client/                 Web と Electron（Node。版は mise で固定）
 - **lint と format**：lint は `bun lint`、format は `bun fmt` にする。`bun lint` は bun の安定版にまだ無いので、日付つきの canary 版（npm の `bun@<版>-canary.<日付>.<n>`）を `client/package.json` の devDependency にして lockfile で固定し、`bun run lint` から呼ぶ。依存の postinstall は走らせない（`client/bunfig.toml` の `ignoreScripts = true` と、`client/package.json` の `trustedDependencies: []`）。canary の postinstall は本体が無いと lockfile で照合せずに取り直すので、使わない。代わりに `client/scripts/canary-bun.ts` が、lockfile の sha512 で照合して入った本体 `@oven/bun-<OS>` を直接起動し、本体が見つからないときと `client/node_modules` の外にあるときは失敗する。`bun lint` が安定版に入ったら、mise の bun を上げて canary の依存を外す。`bun fmt` の対象は `client/` の下だけにし、`hk.pkl` の pre-commit で `bun fmt --check`（直さずに検査だけ）を回す。typos は今のまま全体にかける。
 - **型検査**：`bun check` で回す。Octane の JSX の型を `bun check` が扱えないときは、Octane の `octane-tsc` に替える。
 - **単体の試験**：`bun test` で回し、`*.test.ts`・`*.test.tsx` を対象のファイルの隣に置く。Octane の部品は、Octane のコンパイラを `environment: 'client'` で通す bun のプラグインと、happy-dom・`@octanejs/testing-library` で試験する。main の試験では `electron` を読み込まず、対象の関数にセッションや WebContents の代わりの物（試験に要るメソッドだけを持つ物）を渡す（`client/apps/desktop/src/main/security.test.ts`）。
-- **client の検査**：`mise run client:verify` にまとめ、`mise run verify` から呼ぶ。`client:verify` は依存で `client:type-ratchet` を先に回し、`client:type-ratchet` は `client:bootstrap`（`bun install --frozen-lockfile`）に依存する。その後に `bun fmt --check`・`bun run lint`・`bun check`・`bun test` を回す。
+- **client の検査**：`mise run client:verify` にまとめ、`mise run verify` から呼ぶ。`client:verify` は依存で `client:type-ratchet` を先に回し、`client:type-ratchet` は `client:bootstrap`（`bun install --frozen-lockfile`）に依存する。その後に `bun fmt --check`・`bun run lint`・`bun check`・`bun test --reporter=junit --reporter-outfile junit.xml --retry=0` を回す。
 
 ### 運用の Issue で決める案
 

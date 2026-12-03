@@ -37,7 +37,7 @@ export interface CheckResult {
 
 export interface RatchetIo {
   readBaseline: () => string;
-  writeBaseline: (text: string) => void;
+  writeBaseline: (text: string, expectedText: string) => void;
   check: (option: string) => CheckResult;
   out: (message: string) => void;
   err: (message: string) => void;
@@ -151,6 +151,12 @@ export function formatBaseline(baseline: Baseline): string {
   return `${JSON.stringify(sorted, null, 2)}\n`;
 }
 
+function errnoCode(error: unknown): string | undefined {
+  if (typeof error !== "object" || error === null || !("code" in error)) return undefined;
+  const code = (error as { code?: unknown }).code;
+  return typeof code === "string" ? code : undefined;
+}
+
 function regularFileError(path: string): Error {
   return new Error(`基準値は通常ファイルにしてください: ${path}`);
 }
@@ -158,12 +164,17 @@ function regularFileError(path: string): Error {
 /** 基準値を通常ファイルとして読む。シンボリックリンクは拒否し、リンク先を開かない。 */
 export function readBaselineFile(path: string): string {
   const before = lstatSync(path, { throwIfNoEntry: false });
-  if (before !== undefined && !before.isFile()) throw regularFileError(path);
-  const fd = openSync(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
+  let fd: number;
+  try {
+    fd = openSync(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0));
+  } catch (error) {
+    if (errnoCode(error) === "ELOOP") throw regularFileError(path);
+    throw error;
+  }
   try {
     const stat = fstatSync(fd);
     if (!stat.isFile()) throw regularFileError(path);
-    if (before !== undefined && (before.dev !== stat.dev || before.ino !== stat.ino)) {
+    if (before !== undefined && before.isFile() && (before.dev !== stat.dev || before.ino !== stat.ino)) {
       throw new Error(`基準値が読み取り中に入れ替わりました: ${path}`);
     }
     return readFileSync(fd, "utf8");
@@ -172,8 +183,54 @@ export function readBaselineFile(path: string): string {
   }
 }
 
-/** 基準値を同じディレクトリの一時ファイルに書き、rename で置き換える。シンボリックリンクは拒否する。 */
-export function writeBaselineFile(path: string, text: string): void {
+const LOCK_TIMEOUT_MS = 5000;
+const LOCK_RETRY_MS = 20;
+
+function sleepSync(milliseconds: number): void {
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, milliseconds);
+}
+
+/** 基準値の横にロックファイルを作り、書き込み側どうしを直列化する。 */
+function acquireBaselineLock(path: string): () => void {
+  const lockPath = `${path}.lock`;
+  const deadline = Date.now() + LOCK_TIMEOUT_MS;
+  for (;;) {
+    let fd: number | undefined;
+    try {
+      fd = openSync(
+        lockPath,
+        constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | (constants.O_NOFOLLOW ?? 0),
+        0o600,
+      );
+      writeFileSync(fd, `${process.pid}\n`);
+      closeSync(fd);
+      return () => rmSync(lockPath, { force: true });
+    } catch (error) {
+      if (fd !== undefined) {
+        try {
+          closeSync(fd);
+        } catch (closeError) {
+          void closeError;
+        }
+        try {
+          rmSync(lockPath, { force: true });
+        } catch (rmError) {
+          void rmError;
+        }
+        throw error;
+      }
+      if (errnoCode(error) !== "EEXIST") throw error;
+      if (Date.now() >= deadline) {
+        throw new Error(`基準値のロックを ${LOCK_TIMEOUT_MS / 1000} 秒以内に取得できませんでした: ${lockPath}`, {
+          cause: error,
+        });
+      }
+      sleepSync(LOCK_RETRY_MS);
+    }
+  }
+}
+
+function writeBaselineFileContents(path: string, text: string): void {
   const before = lstatSync(path, { throwIfNoEntry: false });
   if (before !== undefined && !before.isFile()) throw regularFileError(path);
   const temporary = join(dirname(path), `.${basename(path)}.${process.pid}.${randomBytes(6).toString("hex")}.tmp`);
@@ -196,12 +253,29 @@ export function writeBaselineFile(path: string, text: string): void {
     if (fd !== undefined && !closed) {
       try {
         closeSync(fd);
-      } catch {}
+      } catch (closeError) {
+        void closeError;
+      }
     }
     try {
       rmSync(temporary, { force: true });
-    } catch {}
+    } catch (rmError) {
+      void rmError;
+    }
     throw error;
+  }
+}
+
+/** 基準値を同じディレクトリの一時ファイルに書き、rename で置き換える。シンボリックリンクは拒否する。ロックの内側で現在の内容を expectedText と照合し、読み取り後の変更があれば上書きしない。 */
+export function writeBaselineFile(path: string, text: string, expectedText: string): void {
+  const releaseLock = acquireBaselineLock(path);
+  try {
+    if (readBaselineFile(path) !== expectedText) {
+      throw new Error("基準値が読み取り後に変わりました。上書きせずに終わるので、もう一度実行してください");
+    }
+    writeBaselineFileContents(path, text);
+  } finally {
+    releaseLock();
   }
 }
 
@@ -277,18 +351,19 @@ function printChanges(label: string, changes: CountChange[], io: RatchetIo): voi
   }
 }
 
-function readBaseline(io: RatchetIo): Baseline | undefined {
+function readBaseline(io: RatchetIo): { baseline: Baseline; text: string } | undefined {
   try {
-    return parseBaseline(io.readBaseline());
+    const text = io.readBaseline();
+    return { baseline: parseBaseline(text), text };
   } catch (error) {
     io.err(error instanceof Error ? error.message : String(error));
     return undefined;
   }
 }
 
-function writeBaseline(io: RatchetIo, baseline: Baseline): boolean {
+function writeBaseline(io: RatchetIo, baseline: Baseline, expectedText: string): boolean {
   try {
-    io.writeBaseline(formatBaseline(baseline));
+    io.writeBaseline(formatBaseline(baseline), expectedText);
     return true;
   } catch (error) {
     io.err(`基準値を書けません: ${error instanceof Error ? error.message : String(error)}`);
@@ -314,8 +389,9 @@ export function runTypeRatchet(args: string[], io: RatchetIo): number {
     return 2;
   }
 
-  const baseline = readBaseline(io);
-  if (baseline === undefined) return 1;
+  const baselineResult = readBaseline(io);
+  if (baselineResult === undefined) return 1;
+  const baseline = baselineResult.baseline;
 
   if (addArgument !== undefined) {
     const option = addArgument.slice("--add=".length);
@@ -339,7 +415,7 @@ export function runTypeRatchet(args: string[], io: RatchetIo): number {
       return 1;
     }
     const next = { ...baseline, [option]: counts };
-    if (!writeBaseline(io, next)) return 1;
+    if (!writeBaseline(io, next, baselineResult.text)) return 1;
     io.out(`${option} を基準値へ追加しました（${total} 件）`);
     return 0;
   }
@@ -365,7 +441,7 @@ export function runTypeRatchet(args: string[], io: RatchetIo): number {
   }
 
   if (comparison.improvements.length > 0) {
-    if (!writeBaseline(io, applyImprovements(baseline, measured.current))) return 1;
+    if (!writeBaseline(io, applyImprovements(baseline, measured.current), baselineResult.text)) return 1;
     printChanges("改善を基準値へ反映", comparison.improvements, io);
   }
   printChanges("悪化（基準値へは反映しません）", comparison.regressions, io);
@@ -382,7 +458,7 @@ function createIo(clientDir: string): RatchetIo {
   const baselinePath = join(clientDir, "type-ratchet-baseline.json");
   return {
     readBaseline: () => readBaselineFile(baselinePath),
-    writeBaseline: (text) => writeBaselineFile(baselinePath, text),
+    writeBaseline: (text, expectedText) => writeBaselineFile(baselinePath, text, expectedText),
     check: (option) => {
       const result = spawnSync("bun", ["check", `--${option}`], { cwd: clientDir, encoding: "utf8" });
       return { status: result.status, stdout: result.stdout ?? "", stderr: result.stderr ?? "" };
