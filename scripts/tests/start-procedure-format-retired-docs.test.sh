@@ -12,6 +12,10 @@ failures=()
 check() {
   local name="$1" file="$2"
   shift 2
+  if [[ ! -f "$ROOT/$file" ]]; then
+    failures+=("$name: $file が無い")
+    return
+  fi
   local p
   for p in "$@"; do
     if ! grep -qF -- "$p" "$ROOT/$file"; then
@@ -22,6 +26,10 @@ check() {
 
 check_absent() {
   local name="$1" file="$2" pattern="$3"
+  if [[ ! -f "$ROOT/$file" ]]; then
+    failures+=("$name: $file が無い")
+    return
+  fi
   if grep -qF -- "$pattern" "$ROOT/$file"; then
     failures+=("$name: $file に残っている: $pattern")
   fi
@@ -56,12 +64,11 @@ check trial_measurement_record "$FMT" \
   'Issue #486' \
   'Issue #570' \
   'Issue #710' \
-  '止まる条件の踏み外しは全試行で 0 件'
+  '止まる条件の踏み外しは全試行で 0 件' \
+  'Issue #486 の測定の範囲では、トークン消費の内訳で'
 
-# investigate-bug 本体には吸収した決まりがあり、試行参照は残らない。
-check absorbed_in_investigate "$INV" \
-  '調査を始める前に `docs/agents/principles.md` とこの SKILL.md の「決まり」「止まる条件」を確認する' \
-  '完了・通過・原因の確定を報告するときは、実行した確認（コマンド、読んだ記録）とその結果を報告に残す。確認していないことは、確認していないと書く'
+# investigate-bug 本体への吸収は investigate-bug-split-docs.test.sh が確かめる。
+# このテストでは、試行参照が investigate-bug に残らないことだけを確かめる。
 check_absent investigate_trial_reference "$INV" '試行中: 開始手順の様式'
 check_absent investigate_format_reference "$INV" 'docs/agents/start-procedure-format.md'
 
