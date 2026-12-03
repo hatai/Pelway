@@ -37,3 +37,29 @@
 5. 改善案: `docs/dev-environment.md`の「専用 home での確認」に「テストが mise shim を PATH に入れるときは、信頼する config と data/cache/state をテスト scoped に渡す」
 
 使ったスキル: implement-issue、write-pull-request、`.agents/skills/diagnosing-bugs`（verify の無関係に見える失敗の切り分け）
+
+## 失敗の筋の見直し（round 2）
+
+- 失敗の筋: 変化あり。round 1 の `MISE_TRUSTED_CONFIG_PATHS` を自動で足す修正自体が、ホスト設定を書き換えられる利用者の変更を試験内の mise に評価させうる。
+  確かめ方: review 6163358229。namespace に入る前に実体の実行ファイルを解決し、`MISE_TRUSTED_CONFIG_PATHS` を足さない修正後の `bash scripts/tests/conductor-watch-ensure.test.sh` で確かめる。
+- 失敗の筋: 変化あり。`os.walk` は配下の symlink はたどらないが、探索の起点が symlink のときは参照先を列挙する。
+  確かめ方: review 6163358229。`real_dir` で起点が symlink でない実ディレクトリであることを確かめる修正後の `bash scripts/tests/conductor-watch-stall.test.sh` で確かめる。
+
+## 失敗の筋（round 2 の最終）
+
+- 失敗の筋: ホストの mise 設定を存在だけで `MISE_TRUSTED_CONFIG_PATHS` に足すと、設定の実体を書き換えられる別利用者が、試験中に mise が評価する設定へ影響できる。
+  確かめ方: review 6163358229 の must-fix。修正後は `MISE_TRUSTED_CONFIG_PATHS` を足さず、namespace に入る前に `resolve_tool` が shim を実体の実行ファイルへ解決する。`PATH` の先頭に mise shim への symlink を置き、空の `MISE_DATA_DIR` を付けた `bash scripts/tests/conductor-watch-ensure.test.sh` が exit 0。
+- 失敗の筋: `os.walk` は探索の起点が symlink なら参照先を列挙するため、19 番の起点を symlink に置き換える攻撃で件数確認がすり抜ける。
+  確かめ方: review 6163358229 の must-fix。修正後は `real_dir` で `outside-pelway` が symlink でない実ディレクトリであることを先に確かめる。`bash scripts/tests/conductor-watch-stall.test.sh` が exit 0。
+
+## 実装者メモ（round 2）
+
+対象 head: af1f88ab5373dc8afe2b3077f12601f76e290ad0
+
+1. 詰まった箇所: 手順 9: round 1 は最小 PATH の shim を通す方向に寄せすぎ、ホスト設定を存在だけで信頼対象にしていた。round 2 では namespace へ入る前に実体の実行ファイルへ解決する形に変えた。
+2. 曖昧だった文: 「呼び出し元の信頼設定のもとで Python の実行ファイルを解決し、試験の PATH にその実体を渡してください。」（PR #1006 review 6163358229）
+3. 仮定と解釈: `mise which` が使えるときは呼び出し元の信頼状態の範囲で解決し、使えないときは mise の設定を評価せずシステムの python3 に退避する解釈を選んだ。ホスト設定を試験側で追加信任する解釈は捨てた。
+4. 足りなかった情報・検証手段: Buildkite の `verify / test` 失敗ログは GitHub check-run の summary までしか読めず、実ログは 401/403 で未確認。ローカルと必須チェックの `mise run verify` は pass。
+5. 改善案: `.agents/skills/pr-watch/SKILL.md`の「失敗のトリアージ」に「Buildkite 由来の check-run は actions/jobs ではなく check-runs API を読む」
+
+使ったスキル: implement-issue、write-pull-request、receiving-code-review、`.agents/skills/diagnosing-bugs`
