@@ -35,7 +35,7 @@
 
 ## 実装者メモ（round 1）
 
-対象 head: <push 後に記入>
+対象 head: 28821a34f7a917c2b24302e8e6b5e40cded7a9eb
 
 1. 詰まった箇所: `crates/pelway-agent-watch/tests/once.rs`: `flock` が fork した子孫プロセスが nextest の leak 検出に残り、`-F` で lock を持つプロセス自体を直接の子にする必要があった。
 2. 曖昧だった文: 「`mise.toml` と `hk.pkl` で通常テストを `cargo test` に送る実行経路が無く、`cargo test` の使用が doctest 実行だけになる → `rg 'cargo test' mise.toml hk.pkl` の出力確認」（Issue #1001「受け入れ条件」）。`mise.toml` 内の coverage 用 `cargo llvm-cov` まで含むのか、通常テストの `cargo test` に限るのかが一瞬分かれた。
