@@ -783,7 +783,7 @@ bwrap が作る名前空間の要点:
 
 ### 確認手順
 
-- `mise run script-test` で wrapper の性質を検査する。`scripts/tests/agent-sandbox.test.sh` は worktree 内の書き込み・コミット成功、ホーム・`/etc` への書き込み拒否、秘匿パスの遮蔽、`sudo` 失敗、git の `config`/`hooks` の read-only、sandbox 無効化パスの read-only、環境変数の除去、`--wrap` モード、プラグインの実体パス検査（symlink 越しの拒否）、`XDG_CACHE_HOME` の向き先と書き込み可、ホストの `~/.cache/mbx` の read-only、cargo が mbx を通っても lock 取得に失敗しないこと、sandbox 内の DNS 解決を確認する。sandbox 内の実装スレッドではこのテスト自体は実行できない（`PELWAY_AGENT_SANDBOX` を検出して理由を出して skip する）。`scripts/tests/agent-sandbox-mise-trust.test.sh` は新しい Pelway worktree の通常ファイル `mise.toml` だけが trust され、別プロジェクト・別 origin・symlink・区切り文字を含むパス・入れ子の設定が自動では trust されないことを確認する（CI の環境変数を除いた明示的な環境で実行し、sandbox 内でも実行できる）
+- `mise run script-test` で wrapper の性質を検査する。`scripts/tests/agent-sandbox.test.sh` は worktree 内の書き込み・コミット成功、ホーム・`/etc` への書き込み拒否、秘匿パスの遮蔽、`sudo` 失敗、git の `config`/`hooks` の read-only、sandbox 無効化パスの read-only、環境変数の除去、`--wrap` モード、プラグインの実体パス検査（symlink 越しの拒否）、`XDG_CACHE_HOME` の向き先と書き込み可、ホストの `~/.cache/mbx` の read-only、cargo が mbx を通っても lock 取得に失敗しないこと、sandbox 内の DNS 解決を確認する。sandbox 内の実装スレッドではこのテスト自体は実行できない（`PELWAY_AGENT_SANDBOX` を検出して理由を出して skip する）。`scripts/tests/agent-sandbox-mise-trust.test.sh` は新しい Pelway worktree の通常ファイル `mise.toml` だけが trust され、別プロジェクト・別 origin・symlink・区切り文字を含むパス・入れ子の設定が自動では trust されないことを確認する（CI の環境変数を除いた明示的な環境で実行し、sandbox 内でも実行できる。CI で bwrap が無いときは SKIP になる）
 - 導入後の初回の実装スレッド（opencode と Devin それぞれ）で、スレッド内から次を実行して結果を記録する
   - `scripts/agent-gh dev api /rate_limit` が成功する（GitHub と fnox/age 鍵経路が通る）
   - `touch "$HOME/sbx-marker"` が失敗する（worktree 外への書き込み拒否）
