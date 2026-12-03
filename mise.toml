@@ -126,8 +126,8 @@ description = "clippy を -D warnings（警告即エラー）で実行する（-
 run = "cargo clippy --workspace --all-targets --locked -- -D warnings && cargo clippy -p pelway-gateway --all-targets --all-features --locked -- -D warnings"
 
 [tasks.test]
-description = "全テストを実行する（--locked）。pelway-gateway は feature `acp` 後ろの試験（#133）も実行する"
-run = "cargo test --workspace --locked && cargo test -p pelway-gateway --all-features --locked"
+description = "全テストを cargo-nextest で実行する（--locked）。pelway-gateway は feature `acp` 後ろの試験（#133）も実行し、doctest は cargo test --doc で実行する"
+run = "cargo nextest run --workspace --locked --profile ci && cargo nextest run -p pelway-gateway --all-features --locked --profile ci && cargo test --doc --workspace --locked"
 
 # ミューテーションテスト（Issue #437）。対象・offline・gitignore などの設定は
 # .cargo/mutants.toml 1 か所にまとめ、ここでは実行の仕方だけを書く。
@@ -168,9 +168,9 @@ env -u PELWAY_LLM_API_KEY cargo mutants --in-diff "$diff_file" --jobs 4
 # --ignore-filename-regex: build.rs の生成コード（out/ 配下）と統合テストの
 # コード自身（crates/<crate>/tests/）をレポートから外す。
 [tasks.coverage]
-description = "カバレッジを lcov.info に計測する（手書きの製品コードのみを集計。verify.yml の coverage ジョブと共通）"
+description = "カバレッジを cargo llvm-cov nextest で lcov.info に計測する（手書きの製品コードのみを集計。verify.yml の coverage ジョブと共通）"
 run = '''
-cargo llvm-cov --workspace --locked --no-cfg-coverage \
+cargo llvm-cov nextest --workspace --locked --no-cfg-coverage \
   --exclude pelway-dev-client-probe \
   --exclude pelway-dev-queue-compare \
   --exclude pelway-dev-smoke \
@@ -414,7 +414,7 @@ run = [
   "bun fmt --check",
   "bun run lint",
   "bun check",
-  "bun test",
+  "bun test --reporter=junit --reporter-outfile junit.xml --retry=0",
 ]
 
 # `mise bootstrap` は packages（apt:podman・sudo）→ tools（mise install 相当）→ このタスクの順で実行する。
