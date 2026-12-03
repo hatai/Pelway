@@ -40,7 +40,7 @@
 
 gatewayは両policyを通して要求の分類と権限を確認する。Botが本体の秘密・会話全体を『外部連携の入力』へ分類し直して送れないように、taskごとのexport対象を固定する。readツールでも検索語や文書IDが外へ出るので、読み取りを無条件の無送信と見なさない。
 
-ホスト・VM・containerのfirewallと限定proxyで強制する。直接IP、IPv6、DNS、proxy環境変数、redirect、別hostname、retryも同じ判定を通す。API path/操作/dataの制限はhostname/IP許可だけでは実現できないためapplication gatewayでも確認する。
+ホスト・VM・containerのnetwork境界と限定proxyで強制する。task sandboxは内部networkだけに接続し、egress gatewayだけが内部networkと外部networkを結ぶ。直接IP、IPv6、DNS、proxy環境変数、redirect、別hostname、retryも同じ判定を通す。API path/操作/dataの制限はhostname/IP許可だけでは実現できないためapplication gatewayでも確認する。
 
 外部連携停止はgrant epochを増やし、broker tokenと新dispatchを拒否する。既に外部へ出たデータや実行を回収できるとは言わない。外部停止と提供元での保持は11で追跡する。
 

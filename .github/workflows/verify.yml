@@ -266,7 +266,25 @@ jobs:
 
       # ローカルと同じ検査: test / script-test
       - name: Verify (mise run verify-test)
+        id: verify_test
         run: mise run verify-test
+
+      # cargo-nextest が書く JUnit XML を Trunk に送る。verify-test が失敗したときも送り、
+      # キャンセルされたときだけ送らない。アップロードの失敗で検査の結果を上書きしない。
+      # 2 回の nextest 実行は profile ごとに別の target/nextest/<profile>/junit.xml に出る。
+      - name: Upload Test Results to Trunk
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        uses: trunk-io/analytics-uploader@v3.0.0
+        env:
+          TRUNK_API_TOKEN: ${{ secrets.TRUNK_API_TOKEN }}
+          TRUNK_TEST_COLLECTION_ID: feM4PSyc
+        with:
+          junit-paths: target/nextest/**/junit.xml
+          org-slug: ${{ vars.TRUNK_ORG_URL_SLUG }}
+          test-collection-id: feM4PSyc
+          token: ${{ secrets.TRUNK_API_TOKEN }}
+          previous-step-outcome: ${{ steps.verify_test.outcome }}
 
   # カバレッジの増減計測（octocov）。品質ゲート（verify ジョブ）とは独立に走らせる:
   #   - 計測ビルド（-C instrument-coverage）とゲートビルドの target / キャッシュを分離する

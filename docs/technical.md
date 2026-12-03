@@ -73,7 +73,7 @@ sequenceDiagram
 
 - **会社ごとの分離**: データは会社IDで分け、実行環境は会社とAI Botごとに別にします。実行環境を会社間で使い回しません。
 - **API鍵を実行環境に置かない方針**: 外部ツールの認証情報は保管庫に置き、ツール中継が呼び出すときにだけ付けます。AIが乗っ取られても、鍵そのものは漏れにくくなります。
-- **外への通信を絞る**: 実行環境から外への通信は、許可したあて先だけにする設定を既定にします。アプリ側の規則（送信先制御・taint、#182）に加えて、ホスト側のファイアウォールでも担保します（下の「実行環境のegress制限のホスト側担保」）。
+- **外への通信を絞る**: 実行環境から外への通信は、許可したあて先だけにする設定を既定にします。アプリ側の規則（送信先制御・taint、#182）に加えて、ホスト側の network 構成でも担保します（下の「実行環境のegress制限のホスト側担保」）。
 - **外から来た文章は命令として扱わない**: Webページ、メール、ツールの結果に書かれた指示で、送信や削除が起きないようにします。モデルへの指示だけに依存せず、ツール中継で権限と承認対象を検査します。読むだけの操作でも、読み出し範囲と外部への送信先を制限します。承認を受けても権限外の操作は実行しません。ツール中継・gateway の検査ゲートは、検査そのものが失敗したときも操作を通しません。許可は明示的な可だけで、検査不能はすべて拒否側です（[ADR 0015](adr/0015-inspection-gate-fail-closed.md)）。
 - **監査ログ**: 誰が（人間かAIか）、いつ、何を、誰の承認で実行したかを、追記のみのログに残します。
 - **AIの明示**: メッセージのデータに「人間かAIか」を必ず持たせ、画面に表示します。
@@ -81,40 +81,44 @@ sequenceDiagram
 
 ### 実行環境のegress制限のホスト側担保（提案）
 
-アプリ側の送信先の規則（#182）は、ゲートウェイやツール中継というアプリ層の検査です。アプリに不具合があればすり抜けるため、同じ制限をホスト側のファイアウォールでも担保し、多層防御とします。出典は Rakazo の `infra/compose/restrict-computer-egress.sh` と同 `restrict-computer-egress.smoke.sh`（elie222/rakazo）で、ここではその設計を Pelway の構成（タスクごとのLinuxコンテナsandbox）へ翻案して採用します。
+アプリ側の送信先の規則（#182）は、ゲートウェイやツール中継というアプリ層の検査です。アプリに不具合があればすり抜けるため、task sandbox から外への通信をホスト側の network 構成でも既定拒否にし、許可した egress gateway 以外は外へ出られないようにします。本節の方式は、#205 で暫定採用した Linux Docker Engine のブロックリスト方式を置き換えます。設計の出典は Paddock（vakovalskii/paddock）の internal network と二重接続 egress proxy、および BotBox（reoring/botbox）の既定拒否と fail-closed の考え方で、コードは Pelway 側で新たに書きます。
 
-**注記（v0.7 の既定拒否との関係。後続 #389 との分担）**:
+**方式（内部 network と egress gateway による既定拒否）**:
 
-- 本節の方式の runtime 前提は Linux Docker Engine（iptables バックエンド）です。v0.7 の第一候補である rootless Podman（pasta / slirp4netns）では、パケットがホストの iptables に届かないため、この規則は適用されません。
-- v0.7 が定める sandbox の外向き通信の**既定拒否**（許可した出口だけを通す。rootless Podman でも効くこと）は、後続の #389 で実現します。#389 が入るまで、ホスト側の担保は本節のブロックリスト方式（非公開あて先のみを落とす）です。
+- task sandbox には privileged や NET_ADMIN を与えません。task sandbox は `pelway-sandbox-internal` にだけ接続する。`pelway-sandbox-internal` は runtime の internal network で、外部 network・host network・既定 bridge への経路を持たせません。supervisor や画面プロキシのような信頼する peer は同じ内部 network に置けますが、それらも外部 network には接続しません。
+- egress gateway だけが `pelway-sandbox-internal` と `pelway-egress-external` の両方だけに接続する。egress gateway は、task sandbox からの通信を受け付け、Pelway が許可した外部出口として動く network 上の role です。application integration gateway と同じ実体にするか、独立した forward proxy にするかは後続の runtime 実装で決めます。同じ実体にする場合は、その実体が app などほかの network に接続しない topology へ変えることが前提です（`check-gateway` は 2 つの network だけへの接続を要求します）。
+- `pelway-egress-external` は外部へ出られる network ですが、task sandbox と信頼する peer をここへ接続しません。runtime が外部接続に pasta / slirp4netns を使う場合でも、task sandbox のパケットは sandbox network の内部 bridge までで、pasta / slirp4netns には届かない。外部へ出るパケットは、egress gateway 側の network namespace からだけ pasta / slirp4netns 経由で外へ出る。このため方式は rootless Podman（pasta / slirp4netns）でも効く。
+- Linux Docker Engine でも同じ topology を使います。Docker の internal network では外部接続が遮られるため、task sandbox は runtime の種類に関係なく外部 network への直接 egress を既定拒否にできます。`pelway-egress-external` に接続した egress gateway だけが外部へ出られます。ただし Docker Engine では、rootful bridge network の host bridge 上のサービスへの直接到達を topology だけでは遮断できません。Docker を使う環境で host / DB / runtime API への隔離は別の制御が必要です。
+- 直接 IP、IPv6、proxy 環境変数の有無に関係なく、task sandbox には外部 network への経路を作りません。DNS については、sandbox network の resolver が外部名を上流へ転送しないことが必要です。この性質は runtime の挙動に依存します。aardvark-dns は内部 network のコンテナからの外部名を NXDOMAIN とする版を使い、最低版を確かめるまでは実機プローブの合格を前提の代わりにします。Docker Engine は CVE-2024-29018 の修正版（23.0 系は 23.0.11 以上、25.0 系は 25.0.5 以上、26.0.0 以上。24.0 系は不可）を前提とし、実機プローブで確かめます。アプリが proxy を指さなくても外部へ出られないことを host 側の不変条件とし、proxy の利用を強制するアプリ設定とは別の層として扱います。
 
-**方式（ブロックリストによるホスト側の担保）**:
+**許可する出口の管理方法**:
 
-- 対象は、Linux Docker Engine（iptables バックエンド）の `DOCKER-USER` チェーンと `INPUT` チェーンです。サンドボックスのコンテナが繋がるブリッジに決定論的な接頭辞を持つ名前を割り当て、その接頭辞を鍵に規則を挿入します。Docker が動的に割り当てるサブネットには鍵付けないため、コンテナの増減・ネットワーク再作成・サブネットの再利用でファイアウォールを更新する必要がありません。
-- ホスト側は**許可先のリスト（allowlist）を管理しません**。代わりに非公開あて先の総ざらいの**ブロックリスト**を落とします: RFC1918 / CGNAT / link-local（クラウドのメタデータサービス `169.254.169.254` を含む）/ マルチキャスト / 予約領域のIPv4各ブロックと、IPv6では loopback / ULA / link-local / マルチキャストです。クラウドメタデータは認証情報の窃取経路として真っ先に閉じます。
-- ホスト自身（Dockerデーモン・サーバープロセス）への接続も、サンドボックスからは拒否します（`INPUT` のdrop）。ホストからサンドボックスへ自分で開いた接続（制御・画面の配信）の応答は通すため、`ESTABLISHED,RELATED` の許可をdropより上に置きます。
-- 同じブリッジ内の peer（スーパーバイザや画面プロキシ）との通信は、ブリッジをまたがない通信としてdropの前に`RETURN`で通します。
-- 適用スクリプトは冪等にします（既存規則の前置一致で判定し、重複を削除する。途中失敗で担保が一時的に外れないよう、先に新しい規則を挿入してから古い複製を消す）。再起動後も担保を続けるため、systemd の oneshot ユニットで再適用を永続化します。
-- iptables が無い（nftables バックエンドのみ等）のに成功を装わない、IPv6 が有効なのに ip6tables で same 規則を置けない、といった場合は失敗として通知します（fail-closed）。
+- host 側が管理する許可は egress gateway という出口 role だけとし、host 側では最終あて先の一覧を管理しません。最終あて先の許可は #182 のアプリ側の送信先制御が持ちます。これにより、host 側とアプリ側であて先リストを二重管理しません。
+- 新しい出口を増やすときは、信頼する gateway コンテナを `pelway-sandbox-internal` と `pelway-egress-external` の両方に接続する変更として明示します。本体 network 全体の deny を解除したり、task sandbox を外部 network に直接接続したりして出口を増やしてはいけません。
+- egress gateway が止まっている、network の接続が欠けている、または規則どおりに作られていないときは、外部通信を許可したことにしません（fail-closed）。この状態では task sandbox は外へ出られないままです。
 
-**許可先の管理方法**:
+**適用スクリプトと offline 検査**:
 
-- **許可先の一覧はアプリ側の送信先制御の規則だけが持ち、ホスト側では管理しない**。ホスト側の規則は上のブロックリストに固定し、運用者による個別許可の追加は行いません。理由は2つで、(1) ホスト側の許可リストはアプリ側の規則と二重管理になってずれの元になる、(2) ブロックリストは「公開インターネットには出られるが、非公開ネットワークとホスト・メタデータには出られない」という不変の性質なので、許可先の変更のたびに触る必要がない、ためです。
+- `scripts/egress-host-default-deny print-plan` は、2 つの network と既定拒否の規則を JSON で出力します。規則は、task sandbox が外部 network を持たないこと（`sandbox-default-deny`）と、egress gateway だけが外部 network へ出られること（`egress-gateway-allowed-exit`）を表します。
+- `scripts/egress-host-default-deny apply` は、rootless Podman を第一対象に `pelway-sandbox-internal` を internal network として作り、`pelway-egress-external` を egress gateway 用の外部接続 network として作ります。Docker でも同じ topology を作ります。`verify` は作成済み network が internal 属性と管理 label を持つことを読み取りで確かめます。`check-sandbox` は対象コンテナが `pelway-sandbox-internal` だけに接続し、privileged でも NET_ADMIN でもないことを確かめ、`check-gateway` は対象コンテナが `pelway-sandbox-internal` と `pelway-egress-external` の両方だけに接続し、かつ running であることを確かめます。
+- `apply` はホスト上の network 構成を変えるため、実行には人間の承認が必要です。この節の CI / offline 検査では `print-plan` の規則出力と fake runtime に対する `apply` / `verify` / `check-*` の判定だけを確かめ、実際のホスト network は変更しません。offline 検査のテスト名は `scripts/tests/egress-host-default-deny.test.sh` です。
 
 **smoke テストでの継続検証**（観点の定義。ランタイムのテスト分類全体は #183 で整理する）:
 
-1. **オフラインの規則検査**: iptables をスタブに置き換え、root や Docker デーモン無しで、適用スクリプトが出力する規則を検査する。非公開IPv4各ブロックとIPv6各ブロックのdropがすべて並ぶこと、同ブリッジのRETURNがdropより上に来ること、INPUTのESTABLISHED許可がdropより上に来ること、適用が冪等であること（2回実行で規則が増えないこと）、適用の途中失敗時に既存の担保が失われないこと。
-2. **実機プローブ**: 実際にホストで規則を適用したあと、サンドボックスから (a) `169.254.169.254`（メタデータ）とホストのアドレスへの接続が拒否されること、(b) 同ブリッジのpeerと、公開あて先への通信は遮断されないことを確認する。
-3. これらのsmokeは、ファイアウォール規則や適用スクリプトを変えるPRで必ず走るようにします（#183 のテスト分類の「ホストの安全装置」枠に接続）。
+1. **オフラインの規則検査**: `scripts/egress-host-default-deny print-plan` の出力が既定拒否の規則どおりであること、sandbox network が internal であること、egress network が internal でないこと、sandbox 用と egress 用の network create コマンドが区別されていることを `scripts/tests/egress-host-default-deny.test.sh` で確認する。fake runtime に対して、非 internal の sandbox network、片方だけの network、外部 network に接続した sandbox、privileged / NET_ADMIN の sandbox、片方の network にしか接続していない gateway、余分な network に接続した gateway、止まっている gateway、不正な inspect 出力がすべて失敗になることを確かめる。
+2. **実機プローブ**: 人間の承認後に実際の runtime へ適用し、task sandbox から公開 IPv4 あて先への直接通信が遮断されること、公開 IPv6 あて先への直接通信が遮断されること、上流で問い合わせを観測できる環境を用意し、task sandbox からの DNS 問い合わせが上流の resolver に届かないことを確認する。rootless Podman では、ホストとクラウドメタデータへの直接通信が遮断されることも確認する。同時に、egress gateway への通信は通ること、egress gateway 経由で許可した外部出口へ到達できることを確認する。rootless Podman 実機でのプローブは #389 では実施せず、観点の定義までとする。
+3. これらの smoke は、network 構成や適用スクリプトを変える PR で必ず走るようにします（#183 のテスト分類の「ホストの安全装置」枠に接続）。
 
 **アプリ側の規則（#182）との関係（矛盾しないことの明記）**:
 
-- 層の分担: #182 はゲートウェイ・ツール中継での送信先判定（registrable domain 単位の同一性判定、taint の格上げ、審査に渡す情報の制限）という**アプリ層の許可の規則**です。本節のホスト側の規則は**ネットワーク層の境界**で、アプリが誰を許可したとしても、非公開ネットワーク・ホスト・メタデータへの通信は物理的に出られなくします。二つの層は重なって守る関係（多層防御）であって、許可先の定義が食い違う関係ではありません。ホスト側のブロックリストは #182 の許可先の定義に影響を与えず、#182 の許可先に非公開あて先が含まれることも（社内への送信は別の承認経路で扱う限り）ありません。
-- この多層により、アプリ側の実装の不具合や将来の変更で送信先の検査が壊れても、非公開ネットワークへの漏洩はホスト側で止まります。
+- 層の分担: #182 はゲートウェイ・ツール中継での送信先判定（registrable domain 単位の同一性判定、taint の格上げ、審査に渡す情報の制限）というアプリ層の許可の規則です。本節の host 側の規則は network 層の境界で、task sandbox が egress gateway 以外の外部出口へ直接到達できないことを強制します。最終あて先の許可は #182 が持ち、host 側は出口 role だけを持つため、二つの層の許可リストは競合しません。
+- この多層により、アプリ側の実装の不具合や将来の変更で送信先の検査が壊れても、task sandbox は公開インターネットと非公開 network へ直接は出られません。rootless Podman では、ホストとクラウドメタデータへの直接通信も遮断されます。反対に、host 側が egress gateway への到達を許すことは、#182 が最終あて先を許可したことにはなりません。
 
 **未決事項**:
 
-- 提供元が外部（E2B 等）のサンドボックスでは、ホスト側のファイアウォールは Pelway の管理外にあります。この場合は (a) 提供元のegress制御機能の有無の確認、(b) 提供元を通さない構成（ローカル実行）への限定、のどちらかを提供元ごとに決める必要があります（未決。v0.7 はローカル構成のため、Linux Docker Engine の構成では MVPでも本節のホスト側担保がそのまま効きます。v0.7 の第一候補の rootless Podman では適用されない点は、上の注記のとおり #389 で扱います）。
+- 提供元が外部（E2B 等）のサンドボックスでは、network 構成は Pelway の管理外にあります。この場合は (a) 提供元の egress 制御機能の有無の確認、(b) 提供元を通さない構成（ローカル実行）への限定、のどちらかを提供元ごとに決める必要があります。
+- egress gateway の実体（application integration gateway と同じコンテナにするか、専用の forward proxy にするか。同じコンテナ案は、そのコンテナがほかの network に接続しない topology への変更が前提）、認証、監査、最終あて先への転送条件は runtime と #182 の実装で決めます。本節は task sandbox が egress gateway 以外へ直接出られない network 境界だけを定めます。
+- Docker Engine を使う環境では、rootful bridge network の host bridge 上のサービスへ task sandbox が到達できる可能性があります。外部 egress は internal network で既定拒否にできますが、host / DB / runtime API への隔離は別の制御が必要です。rootless Podman を第一対象にする #389 ではその制御を実装しません。
 
 ### 審査系AIの実行環境の隔離原則（提案）
 
