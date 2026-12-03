@@ -56,3 +56,20 @@
 5. 改善案: `.agents/skills/implement-issue/SKILL.md` の「Approve のとき」に「開発リードがレビューと QA を引き受けるときは再委託せず、見出しを付けない対応報告コメントにする」と明記する。
 
 使ったスキル: implement-issue, write-pull-request
+
+## 検証（round 3）
+
+- `TMPDIR=/dev/shm/pelway590-tmp mise run verify` → exit 0（Finished in 532.83s、`script-test: 83 tests ok`）。対象は main（8e71c622、#999・#1006 の修正を含む）を merge した c00452d3。
+- `mise run pr-size` → exit 0。`pr-size: +495 / -11（追加の上限 800、削除の上限 2000）`（round 3 のメモ追加前）。
+
+## 実装者メモ（round 3）
+
+対象 head: c00452d396c68a10b032dd941db633ca0de3e8c9
+
+1. 詰まった箇所: 手順 6: b274e525 の CI は `conductor-watch-label-actor.test.sh` の wording pin 1 件だけ落ちたが、同一 tree でローカル 5/5 pass・main verify は success で再現しなかった。リードの指示で main を取り込む経路に進むと、今度は main 側の yank（pin-project-lite 0.2.17、Issue #993）で deny-check が落ち、#999 の修正後は #992 のホスト環境起因（`conductor-watch-ensure.test.sh` が単体でも失敗）で verify が落ちた。#1006 で解消し、3 回目の main 取り込みで verify が通った。
+2. 曖昧だった文: 「#992 で verify がまた落ちたら、止めて報告する」（開発リードの指示）
+3. 仮定と解釈: 同時に落ちた `conductor-rebuild.test.sh`（単体では pass の負荷依存）は #992 とは別件だが、verify が通らない以上 push できないため、両方の名前を報告して待つ方針を取った。レビューと QA はリードが立てるので、このスレッドでは委託しない。push はマージコミットを含み署名なしのままになる。
+4. 足りなかった情報・検証手段: この環境では /dev/shm がセッションごとに分離され、TMPDIR の作成と verify を同じコマンドで行わないと mise が一時ディレクトリを見失う。
+5. 改善案: タイミング依存の conductor 系テスト（`conductor-rebuild.test.sh` の「reread killed near the limit」）を負荷に強い判定にする。`docs/dev-environment.md` に、このホストでの verify の TMPDIR 要件を書く。
+
+使ったスキル: implement-issue, pr-watch
