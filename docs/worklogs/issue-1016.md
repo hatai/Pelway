@@ -25,7 +25,7 @@ PR #1012 の CI 失敗を main 側から解消する。hatai の指示では、B
 - `git diff --check` → exit 0
 - `TMPDIR=/dev/shm MBX_DISABLE=1 mise run verify` → exit 0。`script-test: 85 tests ok`、`Finished in 433.12s`
 
-## 失敗の筋
+## 失敗の筋（実装前）
 
 - Buildkite を使わない決定後も importer の存在を要求する検査と手順が残り、main の verify が常に失敗する。
 - Trunk upload の設定方法を workflow 側で input に寄せたあと、検査側が古い `env` と `vars` の形を要求し続け、実際にアップロードできる workflow でも script-test が失敗する。
@@ -37,3 +37,14 @@ PR #1012 の CI 失敗を main 側から解消する。hatai の指示では、B
 ## 対象 head
 
 `79a63f63d71c326a599fd058354b43a624a1a9c4`
+
+## 失敗の筋（最終）
+
+- Buildkite を使わない決定後も importer の存在を要求する検査と手順が残り、main の verify が常に失敗する。
+- Trunk upload の設定方法を workflow 側で input に寄せたあと、検査側が古い `env` と `vars` の形を要求し続け、実際にアップロードできる workflow でも script-test が失敗する。
+
+## ルールの逸脱と根拠
+
+- 既定: AI 開発チームの作業は `ready-for-agent` の Issue から始める。
+- 根拠: hatai の直接の指示で、PR #1012 の CI 失敗の解消と Buildkite を使わない方向が示された。
+- 範囲: Issue #1016 で扱う main の CI 修復。作業の途中で Issue #1016 を起票し、このメモを `docs/worklogs/issue-1016.md` に移した。
