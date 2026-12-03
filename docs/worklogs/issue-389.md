@@ -78,3 +78,11 @@ round 3 の最終を引き継ぎ、DNS の合格条件を「上流で問い合�
 1. 詰まった箇所: round 3 の修正で pr-size が +809 / -63 となり、上限を 9 行超えた。worklog の失敗の筋を内容を保ったまま 1 項目 1 行に圧縮し、+796 / -63 に戻した。round 3 approve の印付き nit では、fake runtime の state コメントを scope 行と fallback に合わせ、Docker の修正版を系列ごとに書き直した。 2. 曖昧だった文: 「fake runtime は label の scope を internal の値から作っている」という指摘は、state ファイルに scope を独立に持たせる修正と、network 名からの fallback のどちらかに読めた。両方を入れ、既存 fixture の state 形式も壊れないようにした。 3. 仮定と解釈: DNS の nit は `--disable-dns` を script に足す (a) ではなく、runtime 版依存であることを仕様に書く (b) を選んだ。内部 network でコンテナ名解決まで止める挙動を、実機プローブなしに既定へ入れないため。 4. 足りなかった情報・検証手段: aardvark-dns の非転送が入った正確な版は offline では確かめられなかった。Docker の修正版はレビューが示した CVE-2024-29018 の情報を仕様に写した。 5. 改善案: `.agents/skills/implement-issue/SKILL.md` の pr-size の項に、worklog の round 追記で上限を超えたときは例外を求める前に、重複する説明を圧縮して上限内へ戻す選択肢を書きたい。
 
 使ったスキル: implement-issue、receiving-code-review（ユーザーレベル）
+
+## 実装者メモ（round 5）
+
+対象 head: 8c7d55921b4e3b6a151ad16525c2c8e514aa6f6a
+
+1. 詰まった箇所: 行数の上限いっぱいで、規則データのリテラルと説明文を意味の変わらない範囲で圧縮した 2. 詰まった箇所: #993（pin-project-lite の yanked）で verify が落ち、#999 のマージ後に取り込んで解消した 3. 詰まった箇所: マージコミットが素の git 名義で push に止められ、agent-gh 経由の amend で名義を直した
+
+使ったスキル: implement-issue
