@@ -76,20 +76,30 @@ EOF
   chmod +x "$ROOT/repo/scripts/agent-gh" "$ROOT/bin/t3"
 
   # systemctl を除いた最小 PATH。ここに無いコマンドは名前空間内で「無い」扱いになる。
-  for t in bash sh env setsid pgrep ps mkdir cp chmod dirname python3 cat grep sed tr cut wc sleep flock kill ls head tail awk date git mktemp rm ln touch chown sha256sum rmdir mkfifo; do
-    p="$(command -v "$t" 2>/dev/null)" && ln -s "$p" "$ROOT/sysbin/$t"
-  done
-
-  mise_trusted=""
-  for f in "$HOME/.config/mise/config.toml" "${XDG_CONFIG_HOME:-$HOME/.config}/mise/config.toml" "$REPO/mise.toml"; do
-    [[ -f "$f" ]] || continue
-    case ":$mise_trusted:" in
-      *":$f:"*) ;;
-      *) mise_trusted+="${mise_trusted:+:}$f" ;;
+  resolve_tool() {
+    local tool="$1" p real
+    p="$(type -P "$tool" 2>/dev/null)" || return 1
+    real="$(readlink -f "$p" 2>/dev/null)" || return 1
+    case "${real##*/}" in
+      mise | mise.exe)
+        if command -v mise >/dev/null 2>&1; then
+          p="$(mise which "$tool" 2>/dev/null)" && readlink -f "$p" 2>/dev/null && return 0
+        fi
+        [[ "$tool" != python3 ]] && return 1
+        for p in /usr/bin/python3 /usr/local/bin/python3 /bin/python3; do
+          [[ -x "$p" ]] || continue
+          readlink -f "$p" 2>/dev/null && return 0
+        done
+        return 1
+        ;;
+      *)
+        printf '%s\n' "$real"
+        ;;
     esac
+  }
+  for t in bash sh env setsid pgrep ps mkdir cp chmod dirname python3 cat grep sed tr cut wc sleep flock kill ls head tail awk date git mktemp rm ln touch chown sha256sum rmdir mkfifo; do
+    p="$(resolve_tool "$t")" && ln -s "$p" "$ROOT/sysbin/$t"
   done
-  [[ -z "${MISE_TRUSTED_CONFIG_PATHS:-}" ]] || mise_trusted+="${mise_trusted:+:}$MISE_TRUSTED_CONFIG_PATHS"
-  export MISE_TEST_TRUSTED_CONFIG_PATHS="$mise_trusted"
 
   # モックの systemctl。start は unit ファイルの ExecStart を読んで setsid で起動し、
   # MainPID を記録する（本物の unit ファイルが ensure に書かせた内容で動くことを
@@ -123,13 +133,6 @@ EOF
 #!/usr/bin/env bash
 set -u
 MODE="$1"
-host_data="${XDG_DATA_HOME:-$HOME/.local/share}"
-host_cache="${XDG_CACHE_HOME:-$HOME/.cache}"
-host_state="${XDG_STATE_HOME:-$HOME/.local/state}"
-export MISE_DATA_DIR="${MISE_DATA_DIR:-$host_data/mise}"
-export MISE_CACHE_DIR="${MISE_CACHE_DIR:-$host_cache/mise}"
-export MISE_STATE_DIR="${MISE_STATE_DIR:-$host_state/mise}"
-export MISE_TRUSTED_CONFIG_PATHS="${MISE_TEST_TRUSTED_CONFIG_PATHS:-}"
 export MISE_AUTO_INSTALL=false MISE_EXEC_AUTO_INSTALL=false MISE_NOT_FOUND_AUTO_INSTALL=false
 export HOME="$ROOT/home" XDG_STATE_HOME="$ROOT/state" XDG_CONFIG_HOME="$ROOT/config" MOCK="$ROOT/mock"
 # fake repo は git 管理でないため、patrol-state の置き場は

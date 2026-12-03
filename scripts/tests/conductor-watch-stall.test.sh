@@ -127,6 +127,7 @@ count() { grep -c -- "$2" "$1"; }
 le() { (( $1 <= $2 )); }
 no_writes() { [[ ! -s "$MOCK/other-calls" ]]; }
 in_time() { [[ "$RUN_RC" == 0 ]]; }
+real_dir() { [[ -d "$1" && ! -L "$1" ]]; }
 same_bytes() {
   python3 -I -c 'import sys
 sys.exit(0 if open(sys.argv[1], "rb").read() == open(sys.argv[2], "rb").read() else 1)' "$1" "$2"
@@ -346,6 +347,7 @@ run_cycles 1
 check "19: the inbox behind a symlinked pelway directory is not read" \
   has "$ROOT/out.log" "PATROL #60 waiting_on=conductor"
 check "19: the invalid parent directory is logged" has "$ROOT/out.log" "reason=dir-invalid"
+check "19: the outside pelway path is a real directory" real_dir "$ROOT/outside-pelway"
 check "19: the inbox behind the symlink is left byte-identical" \
   same_bytes "$ROOT/outside-pelway/conductor-inbox.jsonl" "$ROOT/outside-inbox.orig"
 check "19: no file is created behind a symlinked pelway directory" \
