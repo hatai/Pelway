@@ -127,7 +127,7 @@ run = "cargo clippy --workspace --all-targets --locked -- -D warnings && cargo c
 
 [tasks.test]
 description = "全テストを cargo-nextest で実行する（--locked）。pelway-gateway は feature `acp` 後ろの試験（#133）も実行し、doctest は cargo test --doc で実行する"
-run = "cargo nextest run --workspace --locked --profile ci && cargo nextest run -p pelway-gateway --all-features --locked --profile ci && cargo test --doc --workspace --locked"
+run = "cargo nextest run --workspace --locked --profile ci && cargo nextest run -p pelway-gateway --all-features --locked --profile ci-all-features && cargo test --doc --workspace --locked"
 
 # ミューテーションテスト（Issue #437）。対象・offline・gitignore などの設定は
 # .cargo/mutants.toml 1 か所にまとめ、ここでは実行の仕方だけを書く。
