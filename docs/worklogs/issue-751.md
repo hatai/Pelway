@@ -54,3 +54,5 @@
 4. 足りなかった情報・検証手段: `mise run mutants:diff` は 16/16 missed（すべて生成 CLI の引数・guard・export 呼び出し）。cargo-mutants は shell のテストを見ないが、guard の mutant は CLI を直接呼ぶ `contract-typegen.test.sh` で検出できる。
 5. 改善案: `.cargo/mutants.toml` の冒頭に、shell テストだけがカバーする mutant の読み方を書く。
 使ったスキル: implement-issue
+
+検証（round 3 最終）: origin/main（#999・#1006 を含む）を取り込み、コンフリクトは docs/dev-environment.md の 1 件（両側の注記を両立）。`mise run verify` 通過（script-test 84/84、#992 は #1006 で解消）。pr-size は上限超過のまま例外扱い。
