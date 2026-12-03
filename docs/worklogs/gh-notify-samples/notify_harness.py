@@ -23,7 +23,11 @@ EXPECTED_RUN_NAME = """run-name: >-
       (github.event_name == 'pull_request' || github.event_name == 'pull_request_review') &&
       format('notify #{0} {1}', github.event.pull_request.number, github.event.action)
     ) ||
-    format('notify {0} {1}', github.event_name, github.run_id)
+    (
+      github.event_name == 'workflow_run' &&
+      format('notify workflow_run {0}', github.event.workflow_run.id)
+    ) ||
+    format('notify {0} {1}', github.event_name, github.sha)
   }}"""
 
 
@@ -525,6 +529,7 @@ class Harness:
     def run_static_tests(self):
         text = WORKFLOW.read_text()
         self.check("workflow has exact run-name", EXPECTED_RUN_NAME in text)
+        self.check("run-name does not use github.run_id", "github.run_id" not in EXPECTED_RUN_NAME)
         self.check("run-name does not use PR title", "pull_request.title" not in text)
         self.check("workflow keeps actions read permission", re.search(r"^permissions:\n  actions: read\n(?=\n)", text, re.M) is not None)
         self.check("workflow still has no checkout or uses", "actions/checkout" not in text and not re.search(r"^\s+uses:", text, re.M))

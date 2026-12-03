@@ -230,8 +230,14 @@ main() {
   if grep -n 'issue_comment' "$workflow_file"; then
     echo "FAIL notify-grokbot.yml still contains issue_comment"
     failures=$((failures + 1))
-  elif ! grep -qF 'group: ${{ github.workflow }}-${{ github.run_id }}' "$workflow_file"; then
-    echo "FAIL notify-grokbot.yml: concurrency group is not per-run (github.workflow-github.run_id)"
+  elif ! grep -qF "group: \${{ github.event.action == 'synchronize' && format('notify-{0}-{1}', github.event.pull_request.number, github.event.pull_request.head.sha) || github.run_id }}" "$workflow_file"; then
+    echo "FAIL notify-grokbot.yml: workflow-level concurrency group is not the pinned conditional group"
+    failures=$((failures + 1))
+  elif ! awk '/^concurrency:/ {in_top=1; next} /^jobs:/ {in_top=0} in_top && /github.run_id/ {found=1} END {exit found ? 0 : 1}' "$workflow_file"; then
+    echo "FAIL notify-grokbot.yml: workflow-level concurrency does not use github.run_id"
+    failures=$((failures + 1))
+  elif awk '/^jobs:/ {in_jobs=1} in_jobs && /^    concurrency:/ {found=1} END {exit found ? 0 : 1}' "$workflow_file"; then
+    echo "FAIL notify-grokbot.yml: job-level concurrency remains"
     failures=$((failures + 1))
   elif ! grep -qF 'cancel-in-progress: false' "$workflow_file"; then
     echo "FAIL notify-grokbot.yml: cancel-in-progress is not false"
@@ -240,7 +246,7 @@ main() {
     echo "FAIL notify-grokbot.yml: Send step does not reference the dedup gate (steps.dedup.outputs.duplicate)"
     failures=$((failures + 1))
   else
-    echo "PASS notify-grokbot.yml (no issue_comment / per-run concurrency without cancel / dedup gate wired)"
+    echo "PASS notify-grokbot.yml (no issue_comment / conditional workflow-level concurrency without cancel / dedup gate wired)"
   fi
 
   # pull_request の types 一覧（`  pull_request:` ブロック内の `- <type>` 行だけ

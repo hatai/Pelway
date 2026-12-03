@@ -16,7 +16,11 @@ run-name: >-
       (github.event_name == 'pull_request' || github.event_name == 'pull_request_review') &&
       format('notify #{0} {1}', github.event.pull_request.number, github.event.action)
     ) ||
-    format('notify {0} {1}', github.event_name, github.run_id)
+    (
+      github.event_name == 'workflow_run' &&
+      format('notify workflow_run {0}', github.event.workflow_run.id)
+    ) ||
+    format('notify {0} {1}', github.event_name, github.sha)
   }}
 
 on:
@@ -51,12 +55,17 @@ on:
 permissions:
   actions: read
 
-# 実行ごとに別のグループにするので、待っている実行が新しい実行に
-# 置き換えられず通知が落ちない。jactionlint の concurrency-limits を
-# 満たすために置いている。group の値（github.workflow と github.run_id）は
-# GitHub が決めるもので、外から中身を変えられない。
+# 同じ PR・同じ head sha の synchronize run だけを直列にして、dedup（job の
+# Check duplicate notification step）が直前の run の送信を確実に見られる
+# ようにする。synchronize 以外（opened・ready_for_review・closed・
+# pull_request_review・workflow_run）は実行ごとに別のグループ
+# （github.run_id）にして待たせない。実行中の run は取り消さない
+# （cancel-in-progress: false）が、同一グループで待てるのは 1 つだけなので、
+# 同じ sha の synchronize が重なったときは待っていた古い方の run が
+# 取り消される。dedup する相手なので許容する。github.run_id は GitHub が
+# 決めるもので、外から中身を変えられない。
 concurrency:
-  group: ${{ github.workflow }}-${{ github.run_id }}
+  group: ${{ github.event.action == 'synchronize' && format('notify-{0}-{1}', github.event.pull_request.number, github.event.pull_request.head.sha) || github.run_id }}
   cancel-in-progress: false
 
 jobs:
@@ -64,17 +73,6 @@ jobs:
     name: notify-grokbot
     runs-on: ubuntu-24.04
     timeout-minutes: 5
-    # 同じ PR・同じ head sha の synchronize run だけを直列にして、dedup（下の
-    # Check duplicate notification step）が直前の run の送信を確実に見られる
-    # ようにする。synchronize 以外（opened・ready_for_review・closed・
-    # pull_request_review・workflow_run）は実行ごとに別のグループ
-    # （github.run_id）にして待たせない。
-    # 実行中の run は取り消さない（cancel-in-progress: false）が、同一グループで
-    # 待てるのは 1 つだけなので、同じ sha の synchronize が重なったときは
-    # 待っていた古い方の run が取り消される。dedup する相手なので許容する。
-    concurrency:
-      group: ${{ github.event.action == 'synchronize' && format('notify-{0}-{1}', github.event.pull_request.number, github.event.pull_request.head.sha) || github.run_id }}
-      cancel-in-progress: false
     env:
       # レビュー（pull_request_review）の投稿者判定。
       # 投稿者の author_association が OWNER / MEMBER / COLLABORATOR のときだけ
