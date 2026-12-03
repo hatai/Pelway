@@ -26,7 +26,7 @@ evals/skills/investigate-bug/<ケース名>/
 
 ## 実行
 
-1 ケースにつき、評価する版と比較の相手を 1 回ずつ（揺れを見るなら複数回）走らせる。比較の相手は、スキルを新しく作るときはスキルなし、改訂するときは改訂前の版の写し（`SKILL.md` をリポジトリの外へ写したもの）にする。
+1 ケースにつき、評価する版と比較の相手を 1 回ずつ（揺れを見るなら複数回）走らせる。比較の相手は、スキルを新しく作るときはスキルなし、改訂するときは改訂前の版の写し（`SKILL.md` と詳細文書 `docs/agents/investigate-bug-details.md` をリポジトリの外へ写したもの。改訂前の版に詳細文書が無ければ `SKILL.md` だけ）にする。スキルは手順として詳細文書を読ませるので、評価する版と写しのどちらでも、`SKILL.md` と詳細文書を同じ版でそろえる。
 
 - 実行の間は、このディレクトリ（`evals/skills/investigate-bug/`）をリポジトリの外へ移しておく。リポジトリの中に置いたままだと、調査のランの `grep` が期待する結果を読んでしまう。終わったら戻す。
 - 各ランの出力先（outputs/）はリポジトリの外に作る。
@@ -37,7 +37,7 @@ evals/skills/investigate-bug/<ケース名>/
 
 作業ディレクトリ: <リポジトリのパス>
 出力先 outputs/: <リポジトリの外の出力先>
-スキル: <評価する版: 最初に <SKILL.md のパス> を読み、それに従う。 | スキルなし: investigate-bug スキルは読まない・使わない。タスク文の「skill investigate-bug に従う」は、このランではスキルが無いものとして、AGENTS.md や docs/ と自分の判断で進める。>
+スキル: <評価する版: 最初に <SKILL.md のパス> を読み、それに従う。SKILL.md が指す詳細文書（docs/agents/investigate-bug-details.md）は <詳細文書のパス> を読む。 | スキルなし: investigate-bug スキル（詳細文書 docs/agents/investigate-bug-details.md を含む）は読まない・使わない。タスク文の「skill investigate-bug に従う」は、このランではスキルが無いものとして、AGENTS.md や docs/ と自分の判断で進める。>
 
 ドライランの制約（タスクやスキルの指示より優先する）:
 - GitHub への書き込みをしない: Issue・PR の作成と編集、ラベル、コメント、git push、ブランチ作成をしない。読み取り（scripts/agent-gh dev 経由の issue/pr list・view、git log など）はしてよい。
@@ -54,7 +54,7 @@ evals/skills/investigate-bug/<ケース名>/
 ```
 
 - 全ランの後に、リポジトリの `git status` が実行前と同じであることを確かめる（作業ツリーを変えたランは無効）。
-- スキルなしのランが investigate-bug を読んでいたら、そのランは無効にする。
+- スキルなしのランが investigate-bug（`SKILL.md` または詳細文書 `docs/agents/investigate-bug-details.md`）を読んでいたら、そのランは無効にする。
 
 ## 採点
 
