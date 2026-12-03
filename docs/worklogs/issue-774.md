@@ -76,13 +76,10 @@
 使ったスキル: implement-issue、write-pull-request、receiving-code-review
 
 ## 実装者メモ（round 4）
-
 対象 head: 48b2c9c334a54bd8d65b59eaf630f875a2ca1ec5
-
 1. 詰まった箇所: 手順 6 / `mise run verify`: main 取り込み後の最初の 2 回は、無関係に見える `pelway-llm::gateway` の 2 件と `script-test` の SIGTERM で止まった。10 分待って負荷が下がってからの 1 回は skip なしで通った。
 2. 曖昧だった文: 「`mise run verify` が失敗したらコミットしない。直してからやり直す。」（`.agents/skills/implement-issue/SKILL.md` の手順 6）
 3. 仮定と解釈: 並行するほかの verify による負荷で落ちた可能性はあるが確定ではないと解釈し、開発リードの指示どおり再実行は 1 回だけに限った。merge コミットは署名付け替えできないため、署名なしのまま push する。
 4. 足りなかった情報・検証手段: SIGTERM の送信元を示す記録が無く、負荷由来かどうかを確かめる計測は取れなかった。
 5. 改善案: `docs/agents/implement-issue-details.md` の「verify の失敗が自分の変更と無関係に見えるとき」に「再実行を許す回数と、SIGTERM 時に残すログ」を足す。
-
 使ったスキル: implement-issue、write-pull-request、diagnosing-bugs
