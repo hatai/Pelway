@@ -112,11 +112,11 @@ std(129, 950, [
     ("APPROVED", "k" * 40, "## 撤回した指摘\n- scripts/led.sh:7 台帳の指摘（反論による、撤回した round 2）。根拠を確認した\n\n", CX, "9103", T3),
 ])
 std(130, 960, [
-    ("CHANGES_REQUESTED", "l" * 40, "## must-fix\n- scripts/x.sh:1 両担当の指摘\n\n", CX, "9201", T1),
-    ("CHANGES_REQUESTED", "l" * 40, "## must-fix\n- scripts/x.sh:1 両担当の指摘\n- scripts/y.sh:2 保留の指摘\n\n", CL, "9202", "2026-11-10T11:00:00Z"),
-    ("APPROVED", "m" * 40, "## 撤回した指摘\n- scripts/x.sh:1 両担当の指摘（再判定による、撤回した round 2）。誤りだった\n\n", CX, "9203", T2),
+    ("CHANGES_REQUESTED", "l" * 40, "## must-fix\n- scripts/x.sh:1 両担当の指摘\n- scripts/z.sh:3 甲の問題\n\n", CX, "9201", T1),
+    ("CHANGES_REQUESTED", "l" * 40, "## must-fix\n- scripts/x.sh:1 両担当の指摘\n- scripts/y.sh:2 保留の指摘\n- scripts/z.sh:3 乙の問題\n\n", CL, "9202", "2026-11-10T11:00:00Z"),
+    ("APPROVED", "m" * 40, "## 撤回した指摘\n- scripts/x.sh:1 両担当の指摘（再判定による、撤回した round 2）。誤りだった\n- scripts/z.sh:3 甲の問題（再判定による、撤回した round 2）。誤りだった\n\n", CX, "9203", T2),
     ("APPROVED", "n" * 40, "## 撤回した指摘\n- scripts/x.sh:1 両担当の指摘（再判定による、撤回した round 2）。誤りだった\n- scripts/y.sh:2 保留の指摘（再判定による、撤回した round 2）。後追い\n\n", CL, "9204", T3),
-    ("APPROVED", "m" * 40, "## 撤回した指摘\n- scripts/x.sh:1 両担当の指摘（再判定による、撤回した round 2）。誤りだった（round 2 に再び出した）\n\n", CL, "9205", "2026-11-15T11:00:00Z"),
+    ("APPROVED", "m" * 40, "## 撤回した指摘\n- scripts/x.sh:1 両担当の指摘（再判定による、撤回した round 2）。誤りだった（round 2 に再び出した）\n- scripts/z.sh:3 乙の問題（再判定による、撤回した round 2）。誤りだった\n\n", CL, "9205", "2026-11-15T11:00:00Z"),
 ])
 std(131, 970, [
     ("CHANGES_REQUESTED", "o" * 40, "## must-fix\n- scripts/c.sh:1 継続の指摘\n- scripts/d.sh:5 節外の指摘\n- scripts/e.sh:7 括弧の指摘\n\n## nit\n- scripts/c.sh:1 nitの指摘\n\n", CX, "9301", T1),
@@ -199,6 +199,7 @@ check "leaves resolution undetermined when the first appearance mismatches the c
 check "collapses continued findings to the original and skips nits in ledger matching" jqok '.prs[7].rounds[0].reviews[0].findings[0].resolution.withdrawn == true and .prs[7].rounds[0].reviews[0].findings[3].resolution.withdrawn == false'
 check "scopes ledger parsing to the withdrawal section" jqok '.prs[7].rounds[0].reviews[0].findings[1].resolution.withdrawn == false'
 check "reads the reason from the prescribed parenthesis only" jqok '.prs[7].rounds[0].reviews[0].findings[2].resolution.withdrawn == true and .prs[7].rounds[0].reviews[0].findings[2].resolution.rebuttal_accepted == false'
+check "counts distinct findings at one location once each" jqok '.prs[6].rounds[0].reviews[0].findings[1].resolution.withdrawn == true and .prs[6].rounds[0].reviews[1].findings[2].resolution.withdrawn == true'
 check "does not resolve when earlier candidates are ambiguous" jqok '.prs[4].number == 128 and ([.prs[4].rounds[0].reviews[0].findings[].resolution.withdrawn] == [false,false])'
 
 cp "$ROOT/out.json" "$ROOT/out-first.json"
