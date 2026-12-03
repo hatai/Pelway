@@ -37,3 +37,9 @@
 5. 改善案: 検査対象の文字列を期待値としてテスト内に複製するときは、複製が workflow 実値を読んでいるかを mutation 例付きでレビューする。
 
 使ったスキル: implement-issue、receiving-code-review
+
+## 実装者メモ（round 3）
+
+1. 詰まった箇所: Codex round 2 で、on ブロック全体・job レベル concurrency の表記揺れ・payload がオブジェクトであることの 3 点が未検査と指摘された。
+2. 解釈: trigger の固定はイベント名と子キーの存在ではなく、コメントを除く `on:` ブロックの宣言全体を固定する意味とした。payload はキー集合だけでなく JSON object であることを確かめる。
+3. 検証: `bash docs/worklogs/gh-notify-samples/check.sh` pass（harness の実行検査を含む）。

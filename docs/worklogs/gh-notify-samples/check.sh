@@ -259,7 +259,28 @@ def entries(section, key):
     return out
 
 on_lines = block("on", "permissions")
-triggers = sorted(line.split(":", 1)[0].strip() for line in on_lines if re.match(r"^  [a-z_]+:", line))
+on_code = [line for line in on_lines if line.strip() and not line.lstrip().startswith("#")]
+expected_on_code = [
+    "on:",
+    "  pull_request:",
+    "    types:",
+    "      - opened",
+    "      - ready_for_review",
+    "      - synchronize",
+    "      - closed",
+    "  pull_request_review:",
+    "    types:",
+    "      - submitted",
+    "  workflow_run: # jactionlint ignore=dangerous-triggers",
+    "    workflows:",
+    "      - verify",
+    "      - nightly",
+    "    types:",
+    "      - completed",
+    "  workflow_dispatch:",
+]
+job_code = lines[lines.index("jobs:"):]
+job_concurrency = any(re.match(r"^\s+[\"']?concurrency[\"']?\s*:", line) for line in job_code)
 concurrency = "\n".join(block("concurrency", "jobs")).rstrip()
 expected_concurrency = "\n".join([
     "concurrency:",
@@ -267,11 +288,8 @@ expected_concurrency = "\n".join([
     "  cancel-in-progress: false",
 ])
 ok = (
-    triggers == ["pull_request", "pull_request_review", "workflow_dispatch", "workflow_run"]
-    and entries("pull_request", "types") == ["opened", "ready_for_review", "synchronize", "closed"]
-    and entries("pull_request_review", "types") == ["submitted"]
-    and entries("workflow_run", "workflows") == ["verify", "nightly"]
-    and entries("workflow_run", "types") == ["completed"]
+    on_code == expected_on_code
+    and not job_concurrency
     and concurrency == expected_concurrency
 )
 sys.exit(0 if ok else 1)

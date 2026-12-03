@@ -551,7 +551,7 @@ class Harness:
             if label == "http-200":
                 payload_file = case / "payload.json"
                 payload = json.loads(payload_file.read_text()) if payload_file.exists() else {}
-                self.check("extracted Send payload has exact 14 keys", sorted(payload) == EXPECTED_PAYLOAD_KEYS, repr(sorted(payload)))
+                self.check("extracted Send payload has exact 14 keys", isinstance(payload, dict) and sorted(payload) == EXPECTED_PAYLOAD_KEYS, repr(sorted(payload)))
         rec_env = os.environ.copy()
         rec_env.update({"WEBHOOK_URL": "https://secret.example/WEBHOOK-CANARY", "WEBHOOK_AUTH": "Bearer AUTH-CANARY"})
         rec = subprocess.run(["bash", str(self.extracted / "record.sh")], env=rec_env, text=True, capture_output=True)
