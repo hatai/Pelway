@@ -16,7 +16,7 @@
 
 ## 評価対象の境界
 
-(a) Pelway 本体とランタイムの間を採用する。ACP の本来のスロット（クライアント↔エージェント）であり、OpenBot も「任意の AG-UI エンドポイントを Bot として登録する」形で同じ境界に AG-UI を置いている。(b) ランタイム↔利用者 UI は AG-UI の本来のスロットだが、A2（TypeScript/Octane/DOM）と A4（seq/cursor/snapshot の独自同期）が決定済みで、置き換える根拠がないため除外する。(c) の両面案は (b) を含むため同じ理由で除外する。
+(a) Pelway 本体とランタイムの間を採用する。ACP の本来のスロット（クライアント↔エージェント）であり、CopilotKit の OpenBot も「任意の AG-UI エンドポイントを Bot として登録する」形で同じ境界に AG-UI を置いている。(b) ランタイム↔利用者 UI は AG-UI の本来のスロットだが、A2（TypeScript/Octane/DOM）と A4（seq/cursor/snapshot の独自同期）が決定済みで、置き換える根拠がないため除外する。(c) の両面案は (b) を含むため同じ理由で除外する。
 
 ## Pelway 側の要件（正本から）
 
@@ -117,7 +117,7 @@
 - ACP の Streamable HTTP transport の仕様化状況（RFD 段階）。
 - ~~Rust schema crate（`agent-client-protocol`）の v2 対応状況~~ → 確認済み（未決の実装論点 10 を参照）。
 - AG-UI に run の取消経路があるか（仕様文書では見つからず、HTTP 切断で扱う想定と推測）。
-- OpenBot・Buzz が各プロトコルのどこまでを実装しているか（本評価はプロトコル仕様のみを対象とし、実装の準拠度は見ていない）。
+- CopilotKit の OpenBot・Buzz が各プロトコルのどこまでを実装しているか（本評価はプロトコル仕様のみを対象とし、実装の準拠度は見ていない）。
 
 ## 出典
 
