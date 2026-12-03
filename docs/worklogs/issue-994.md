@@ -54,6 +54,8 @@
 
 ## 実装者メモ（round 2）
 
+対象 head: e6f6585f723c382d3959a653cfe627bd2306a012
+
 1. 詰まった箇所: 手順 4〜6: `check_absent` の fail-open、測定範囲、二重 pin、mode 100755 を直した。mode を 100644 にしても、round 1 の実装コミット自体が 100755 の新規ファイルを含むため、履歴を書き換えない限り `agent-gh-resign` で全コミットを署名付きにできる見込みは無い。
 2. 曖昧だった文: 「Chronological information lives in `git log` and in documents where the timeline itself is the point, such as worklogs under `docs/worklogs/`.」（AGENTS.md「Facts over history」）
 3. 仮定と解釈: Issue #994 が終了記録と吸収しなかった理由を求めるため、この文書に限り `Facts over history` の既定を外れて試行の記録を残すと解釈した。選ばなかった解釈: 記録を worklog だけに寄せる（受け入れ条件の終了記録が docs 側に残らない）。
