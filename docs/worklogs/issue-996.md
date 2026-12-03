@@ -7,6 +7,27 @@
 - 失敗の筋: trust の範囲を worktree 全体のディレクトリに広げると、worktree 内に後から置かれた入れ子の `mise.toml` まで信頼され、受け入れ条件の「Pelway のリポジトリの mise.toml に限る」を外れる。
   確かめ方: 同じテストで、入れ子の `mise.toml` を持つディレクトリでは sandbox 内の `mise env --json` が `not trusted` で失敗することを確かめる。
 
+## 失敗の筋の見直し（round 2）
+
+- 失敗の筋: sandbox の書き込みルートを Pelway の作業ツリーと区別せずに信頼すると、opencode のグローバルプラグインが適用される別リポジトリの T3 worktree の `mise.toml` まで確認なしで読む。
+  確かめ方: `bash scripts/tests/agent-sandbox-mise-trust.test.sh`。Pelway の T3 worktree の形をした一時リポジトリでは root の `mise.toml` が通り、別プロジェクト名の worktree では `MISE_TRUSTED_CONFIG_PATHS` に自動追加されないことを確かめる。
+- 失敗の筋: `mise.toml` が symlink や通常ファイルでない場合、または root のパスに `MISE_TRUSTED_CONFIG_PATHS` の区切り文字 `:` を含む場合、環境変数の 1 項目が「そのファイルだけ」を意味しなくなる。
+  確かめ方: 同じテストで symlink の `mise.toml` と `:` を含む root では自動追加されないことを確かめる。
+- 失敗の筋: CI の環境変数があると mise が作業ディレクトリの設定を CI 向けに信頼し、入れ子の設定を拒否する試験が CI では実装の正しさと無関係に失敗する。
+  確かめ方: 同じテストが `env -i` で CI 関連の環境変数を除き、`__MISE_REQUIRE_EXPLICIT_TRUST=1` を付けた環境で root と入れ子を区別することを確かめる。
+
+## 失敗の筋（round 2 の最終）
+
+- 失敗の筋: sandbox がコマンドを実行するとき、新しい Pelway worktree の `mise.toml` が mise の信頼対象に入っていないため、git hook の `mise x` や `mise env` のような暗黙に trust しない経路で `not trusted` になり、エージェントが毎回回避策を探す。
+  確かめ方: `bash scripts/tests/agent-sandbox-mise-trust.test.sh`。T3 の Pelway worktree の形をした一時リポジトリで、sandbox 内の `mise env --json` と `mise run probe` が成功することを確かめる。
+- 失敗の筋: sandbox の書き込みルートを Pelway の作業ツリーと区別せずに信頼すると、別リポジトリや別 origin の設定まで確認なしで読む。
+  確かめ方: 同じテストで、T3 の別プロジェクト名の worktree と Pelway パスでも別 origin のリポジトリでは `MISE_TRUSTED_CONFIG_PATHS` に自動追加されないことを確かめる。
+- 失敗の筋: `mise.toml` が symlink や通常ファイルでない場合、または root のパスに `:` を含む場合、環境変数の 1 項目が「そのファイルだけ」を意味しなくなる。
+  確かめ方: 同じテストで symlink の `mise.toml` と `:` を含む root では自動追加されないことを確かめる。
+- 失敗の筋: trust の範囲を worktree 全体のディレクトリに広げると、worktree 内に後から置かれた入れ子の `mise.toml` まで信頼される。
+  確かめ方: 同じテストで、CI 関連の環境変数を除いた環境でも入れ子の `mise.toml` を持つディレクトリでは sandbox 内の `mise env --json` が `not trusted` で失敗することを確かめる。
+- 外した筋: 実装前の筋のうち、worktree 一般を無条件に信頼する形。round 2 のレビューで Pelway の識別が要ることが明確になったため、T3 の Pelway worktree のパス・git top-level・origin・通常ファイル・パス区切り文字の検査を通った場合だけに限定した。
+
 ## 失敗の筋（最終）
 
 - 失敗の筋: sandbox がコマンドを実行するとき、新しい worktree の `mise.toml` が mise の信頼対象に入っていないため、git hook の `mise x` や `mise env` のような暗黙に trust しない経路で `not trusted` になり、エージェントが毎回回避策を探す。
