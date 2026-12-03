@@ -47,3 +47,15 @@
 5. 改善案: `docs/dev-environment.md` の「実装担当の sandbox」に、ファイルパスを選んだ理由（入れ子を信頼しないため）を 1 行足す
 
 使ったスキル: `.agents/skills/implement-issue`、`ja-text-communication`
+
+## 実装者メモ（round 2）
+
+対象 head: c2136a8bd3936f0ddb7479832299a9fbf6fe17be
+
+1. 詰まった箇所: `scripts/tests/agent-sandbox-mise-trust.test.sh`: linked worktree の形を誤って作り、sandbox が `.git` を辿れず `cd: .git` で落ちた。`git init --separate-git-dir` の形に直した
+2. 曖昧だった文: 「trust する対象は Pelway のリポジトリの mise.toml に限るなど、範囲が明記される」（Issue #996「受け入れ条件」）
+3. 仮定と解釈: Pelway の識別は T3 worktree のパス・git top-level・origin の 3 条件で行い、1 つでも確かめられなければ自動信頼しない。worktree 内の一般ファイルまで広げる解釈は選ばなかった
+4. 足りなかった情報・検証手段: CI と `mise run` の暗黙 trust を無効化する環境変数は mise の文書に無く、配布版のソースで `__MISE_REQUIRE_EXPLICIT_TRUST` の条件を読んで確かめた
+5. 改善案: `docs/dev-environment.md` の「実装担当の sandbox」に「自動信頼が外れたときは、その worktree で `mise trust` を明示してよい」を足す
+
+使ったスキル: `.agents/skills/implement-issue`、`ja-text-communication`
