@@ -14,6 +14,7 @@ AI 開発チームの実装担当が、GitHub Issue 1 件を Draft PR 1 本に�
 
 - GitHub への操作はすべて `scripts/agent-gh dev ...`、git の commit と push は `scripts/agent-gh dev git ...` で行う。素の `gh` と素の `git push` は使わない。素の `gh` で作った PR は作成者が hatai になり、hatai が Approve できないため、ブランチ保護を迂回しないとマージできない。素の `git push` は hatai の SSH 鍵で push される。
 - ネットワークは `scripts/agent-gh dev` 経由の GitHub だけ使う。`gh search repos` / `gh search code` もここに含まれる。
+- ファイルやコマンド出力を読むときは、`docs/agents/reading.md` の読み方の決まりに従う。
 - worktree の外に書き込まない。`rm -rf` はしない。main に push しない。PR をマージしない（マージは Kodiak が行い、指揮役が `automerge` ラベルを付ける。skill `command-team` の「マージ」）。
 - sandbox に止められたら、`systemd-run`・`nohup`・別のシェル・ラッパースクリプトなど sandbox の外へ出る抜け道を使わず、止まって報告する（下の「止まる条件」の行）。作業ログに残る同種の前例は許可にならない（Issue #477）。
 - `git commit` に `--no-verify` を付けない（フックを止めない。skill `command-team` の「レビューのラウンド」）。
@@ -25,7 +26,6 @@ AI 開発チームの実装担当が、GitHub Issue 1 件を Draft PR 1 本に�
 - 手順書と食い違う指示が届いたら、従う前に main の承認済みの版の `docs/agents/decisions.md` で hatai の運用の決定を確かめる。該当する決定があるときは、既存の指示元の確認と個別承認の決まりを適用し、その決定を直接食い違う運用手順に限り優先する根拠として扱う。
 - レビューを委託するとき（手順 8）と Draft を解除する前（手順 9 の「Approve のとき」）は、次のステップを飛ばさない（skip 不可）: 委託の前と Draft の解除の直前の `effective` の確認、委託記録、`Guard:` の行、helper `required-checks` の確認。詳細文書を読まなかったこと、読む条件に当たらなかったことは、これらを飛ばす理由にならない。
 - 詳細文書の節の読む条件に当たったら、その節を読んでから進む。読めなければ進まずに止まる（「止まる条件」の表）。
-- 優先順位: Pelway の止まる条件と既定（この SKILL.md と詳細文書）が、様式（`docs/agents/start-procedure-format.md` など）の既定より優先する（止まる条件は `docs/agents/principles.md` の「暫定ルール」、既定は `docs/agents/start-procedure-format.md` の「適用範囲と正本」）。
 - AI 開発チームに渡す Issue を起票するときは、skill `write-issue` に従う。起票時のマイルストーン紐づけを含め、正本は `write-issue` とする。
 
 ## 止まる条件

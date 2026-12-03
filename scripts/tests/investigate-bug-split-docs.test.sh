@@ -31,10 +31,9 @@ check_absent() {
   fi
 }
 
-# 開始手順の様式への試行参照は、分割後も冒頭（最初の「## 」見出しより前）に残る。
-if ! awk '/^## /{exit} /docs\/agents\/start-procedure-format\.md/{found=1} END{exit !found}' "$ROOT/$SK"; then
-  failures+=("trial_reference_at_top: $SK の最初の節より前に start-procedure-format.md への試行参照が無い")
-fi
+# 開始手順の様式の試行参照は終了後に残さない。
+check_absent retired_trial_reference "$SK" '試行中: 開始手順の様式'
+check_absent retired_format_reference "$SK" 'docs/agents/start-procedure-format.md'
 
 # 毎回通る手順 1〜5 は骨格に残り、詳細文書には手順の見出しが無い。
 check steps_in_skeleton "$SK" \
@@ -56,11 +55,13 @@ check skeleton_stop_conditions "$SK" \
   '- 詳細文書（`docs/agents/investigate-bug-details.md`）の節の読む条件に当たったのに、その文書または節を読めない' \
   '詳細文書の節の読む条件に当たったら、その節を読んでから進む。読めなければ進まずに止まる'
 
-# 飛ばせないステップと優先順位を骨格に明記する。
+# 飛ばせないステップと、様式から吸収した決まりを骨格に明記する。
 check skeleton_skip_and_priority "$SK" \
   '次のステップは skip しない（skip 不可）' \
-  '`scripts/agent-team-config effective <login>` の確認（`effective` の確認）、委託記録、`Guard:` の行、helper `required-checks` による必須チェックの確認' \
-  'Pelway の止まる条件と既定（この SKILL.md と詳細文書）が、様式（`docs/agents/start-procedure-format.md` など）の既定より優先する'
+  '`scripts/agent-team-config effective <login>` の確認（`effective` の確認）、委託記録、`Guard:` の行、helper `required-checks` による必須チェックの確認'
+check absorbed_format_rules "$SK" \
+  '調査を始める前に `docs/agents/principles.md` とこの SKILL.md の「決まり」「止まる条件」を確認する' \
+  '完了・通過・原因の確定を報告するときは、実行した確認（コマンド、読んだ記録）とその結果を報告に残す。確認していないことは、確認していないと書く'
 
 # 詳細文書は各節に読む条件を持ち、止まる条件を足しも外しもしない。
 check details_read_conditions "$DET" \
