@@ -19,7 +19,7 @@ on:
   # main への push でも走らせる: octocov が main のカバレッジレポートを artifact に保存する
   # （main のレポートは main での run でしか保存されない。octocov README v0.83.5）。
   push:
-    branches: [main]
+    branches: [main, "trunk-merge/**"]
   pull_request:
     branches: [main]
   workflow_dispatch:
@@ -292,6 +292,8 @@ jobs:
     name: octocov (coverage diff)
     runs-on: ubuntu-24.04
     timeout-minutes: 45
+    # trunk-merge/** への push には main / PR の文脈が無いため、coverage は実行しない。
+    if: github.event_name != 'push' || github.ref == 'refs/heads/main'
     permissions:
       contents: read
       # PR へのカバレッジコメント投稿に必要。fork PR の読み取り専用 token では投稿が
