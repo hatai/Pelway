@@ -392,7 +392,7 @@ run = [
   "bun fmt --check",
   "bun run lint",
   "bun check",
-  "bun run test",
+  "bun test --reporter=junit --reporter-outfile junit.xml --retry=0",
 ]
 
 # `mise bootstrap` は packages（apt:podman・sudo）→ tools（mise install 相当）→ このタスクの順で実行する。

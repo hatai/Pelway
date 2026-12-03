@@ -32,3 +32,6 @@ minimumReleaseAgeExcludes = [
 [fmt]
 # 日本語の説明を含む行が多いので、折り返しの幅を広げる。
 printWidth = 120
+
+[test]
+preload = ["./test/happy-dom.ts", "./test/octane-plugin.ts"]

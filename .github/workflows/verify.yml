@@ -123,7 +123,7 @@ jobs:
         id: verify_static
         run: mise run verify-static
 
-      # client の Vitest が書く JUnit XML を Trunk に送る。verify-static が失敗したときも送り、
+      # client の bun test が書く JUnit XML を Trunk に送る。verify-static が失敗したときも送り、
       # キャンセルされたときだけ送らない。アップロードの失敗で検査の結果を上書きしない。
       # trunk-io/analytics-uploader のコミット sha は .github/workflows/actions.lock で固定する。
       - name: Upload Test Results to Trunk
