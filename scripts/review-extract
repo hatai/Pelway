@@ -15,8 +15,9 @@ lines outside finding sections, and formal `## 撤回した指摘` ledger entrie
 再判定による …撤回した round <R>）…` (`hatai の決定` entries are not the reviewer's own), count only when the
 declaring review is by the same agent in a later round and the location resolves to a unique finding. Ledger entries
 further require the entry's first appearance in the PR to be by that agent in the claimed round; the reason and round
-are read from the single prescribed parenthesis (`[残る]`
-continuations are marked `carried_over` and never count as candidates; ledger entries match must-fix findings only)
+are read from the single prescribed parenthesis and entries are deduplicated by (location, reason, round, summary) —
+annotations re-quoted after the parenthesis are not part of the identity — (`[残る]` continuations are marked
+`carried_over` and never count as candidates; ledger entries match must-fix findings only)
 whose review was submitted before the declaration.
 """
 import argparse
