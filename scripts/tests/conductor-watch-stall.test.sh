@@ -5,7 +5,7 @@
 # 「ターンの終わりの状態の行」）を置いて、補助記録の waiting_on と watch.log の行を確かめる。
 # 試験 10 以降は受信箱の読み手（Issue #569）: 壊れた行・型の違う行を飛ばすこと、状態の行を
 # 実装スレッドの threadId で選ぶこと、symlink・FIFO・自分の所有でないファイルを読まないこと、
-# 4 MiB を超えるファイルは末尾だけを読むこと。
+# 4 MiB を超えるファイルは末尾だけを読むこと、親ディレクトリ（pelway/）が symlink のときはリンク先を読まないこと。
 set -uo pipefail
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -86,6 +86,7 @@ run_cycles() {
   echo 0 > "$MOCK/sleeps"
   MOCK="$MOCK" SLEEP_MAX="$1" XDG_STATE_HOME="$ROOT/state" PATH="$ROOT/bin:$PATH" \
     T3_BIN="$ROOT/bin/t3" PELWAY_BOARD_QUEUE_DIR="$ROOT/queue" \
+    PELWAY_BOARD_SNAPSHOT="" \
     setsid "${WRAP[@]}" bash "$ROOT/repo/scripts/conductor-watch.sh" >>"$ROOT/out.log" 2>&1 &
   WPID=$!
   for ((i = 0; i < 100; i++)); do kill -0 "$WPID" 2>/dev/null || break; /bin/sleep 0.1; done
@@ -126,6 +127,15 @@ count() { grep -c -- "$2" "$1"; }
 le() { (( $1 <= $2 )); }
 no_writes() { [[ ! -s "$MOCK/other-calls" ]]; }
 in_time() { [[ "$RUN_RC" == 0 ]]; }
+real_dir() { [[ -d "$1" && ! -L "$1" ]]; }
+same_bytes() {
+  python3 -I -c 'import sys
+sys.exit(0 if open(sys.argv[1], "rb").read() == open(sys.argv[2], "rb").read() else 1)' "$1" "$2"
+}
+tree_entries() {
+  python3 -I -c 'import os, sys
+print(sum(len(dirs) + len(files) for _, dirs, files in os.walk(sys.argv[1])))' "$1"
+}
 
 # 試験 1: 実装スレッドが completed で、最後の状態の行が working → 次の計算で conductor。
 # 元の値と時刻が watch.log の 1 行に残る。
@@ -313,6 +323,36 @@ check "18: pre-kill group had the watcher"                        has "$MOCK/gro
 check "18: pre-kill group had a differently-named child"          has "$MOCK/group-members" 'sleep'
 check "18: watcher and child were different members"              le 2 "$(wc -l < "$MOCK/group-members")"
 check "18: the group is empty after the real group kill"          group_empty "$LAST_WPID"
+
+# 試験 19: 受信箱の親ディレクトリ（共有 git dir の pelway/）が symlink なら、リンク先の受信箱を読まない。
+# リンク先に `state: waiting-review` を持つ受信箱を置く。読まれれば waiting_on が implement のままになり、
+# 読まれなければ停止した実装スレッドは conductor になる。親ディレクトリが無効なので補助記録は書き戻せず、
+# 判定は watch.log の PATROL 行で確かめる。試験 18 で応答しない t3 に差し替えたものを通常のモックに戻す。
+cat > "$ROOT/bin/t3" <<'EOF'
+#!/usr/bin/env bash
+[[ "$1 $2" == "thread list" ]] && { cat "$MOCK/threads.json"; exit 0; }
+[[ "$1 $2" == "thread show" ]] && { echo '{"thread":{"worktreePath":""}}'; exit 0; }
+echo "t3 $*" >> "$MOCK/other-calls"; exit 9
+EOF
+chmod +x "$ROOT/bin/t3"
+reset; stopped 60
+mkdir -p "$ROOT/outside-pelway"
+INBOX="$ROOT/outside-pelway/conductor-inbox.jsonl"
+ev 60 '"mcp:impl-60"' "$WR" '"2026-11-20T10:01:00Z"'
+INBOX="$PELWAY/conductor-inbox.jsonl"
+cp "$ROOT/outside-pelway/conductor-inbox.jsonl" "$ROOT/outside-inbox.orig"
+rm -rf "$PELWAY"
+ln -s "$ROOT/outside-pelway" "$PELWAY"
+run_cycles 1
+check "19: the inbox behind a symlinked pelway directory is not read" \
+  has "$ROOT/out.log" "PATROL #60 waiting_on=conductor"
+check "19: the invalid parent directory is logged" has "$ROOT/out.log" "reason=dir-invalid"
+check "19: the outside pelway path is a real directory" real_dir "$ROOT/outside-pelway"
+check "19: the inbox behind the symlink is left byte-identical" \
+  same_bytes "$ROOT/outside-pelway/conductor-inbox.jsonl" "$ROOT/outside-inbox.orig"
+check "19: no file is created behind a symlinked pelway directory" \
+  eq "$(tree_entries "$ROOT/outside-pelway")" "1"
+check "19: the cycle finishes within 10 seconds" in_time
 
 if ((${#failures[@]})); then
   printf '\n%d failed\n' "${#failures[@]}"

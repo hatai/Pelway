@@ -24,7 +24,7 @@ on:
     branches: [main]
   workflow_dispatch:
 
-# この workflow は秘密を使わないため、権限は読み取りのみに制限する。
+# 権限は読み取りのみに制限する。秘密は Trunk への試験結果のアップロードだけが使う。
 permissions:
   contents: read
 
@@ -120,7 +120,25 @@ jobs:
 
       # hk / fnox / pitchfork の検査。cargo を伴わないためビルド成果物のキャッシュは不要。
       - name: Verify (mise run verify-static)
+        id: verify_static
         run: mise run verify-static
+
+      # client の bun test が書く JUnit XML を Trunk に送る。verify-static が失敗したときも送り、
+      # キャンセルされたときだけ送らない。アップロードの失敗で検査の結果を上書きしない。
+      # trunk-io/analytics-uploader のコミット sha は .github/workflows/actions.lock で固定する。
+      - name: Upload Test Results to Trunk
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        uses: trunk-io/analytics-uploader@v3.0.0
+        env:
+          TRUNK_API_TOKEN: ${{ secrets.TRUNK_API_TOKEN }}
+          TRUNK_TEST_COLLECTION_ID: J5pQTJbf
+        with:
+          junit-paths: client/junit.xml
+          org-slug: ${{ vars.TRUNK_ORG_URL_SLUG }}
+          test-collection-id: J5pQTJbf
+          token: ${{ secrets.TRUNK_API_TOKEN }}
+          previous-step-outcome: ${{ steps.verify_static.outcome }}
 
   # 整形と clippy。clippy は型検査も行うため、cargo check は別に走らせない。
   lint:
@@ -248,7 +266,25 @@ jobs:
 
       # ローカルと同じ検査: test / script-test
       - name: Verify (mise run verify-test)
+        id: verify_test
         run: mise run verify-test
+
+      # cargo-nextest が書く JUnit XML を Trunk に送る。verify-test が失敗したときも送り、
+      # キャンセルされたときだけ送らない。アップロードの失敗で検査の結果を上書きしない。
+      # 2 回の nextest 実行は profile ごとに別の target/nextest/<profile>/junit.xml に出る。
+      - name: Upload Test Results to Trunk
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        uses: trunk-io/analytics-uploader@v3.0.0
+        env:
+          TRUNK_API_TOKEN: ${{ secrets.TRUNK_API_TOKEN }}
+          TRUNK_TEST_COLLECTION_ID: feM4PSyc
+        with:
+          junit-paths: target/nextest/**/junit.xml
+          org-slug: ${{ vars.TRUNK_ORG_URL_SLUG }}
+          test-collection-id: feM4PSyc
+          token: ${{ secrets.TRUNK_API_TOKEN }}
+          previous-step-outcome: ${{ steps.verify_test.outcome }}
 
   # カバレッジの増減計測（octocov）。品質ゲート（verify ジョブ）とは独立に走らせる:
   #   - 計測ビルド（-C instrument-coverage）とゲートビルドの target / キャッシュを分離する

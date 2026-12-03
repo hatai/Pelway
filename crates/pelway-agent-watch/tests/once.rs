@@ -585,6 +585,7 @@ fn externally_held_lock_is_refused() {
     sb.fake("list.json", LIST_DONE);
     let mut hold = KillOnDrop(
         Command::new("flock")
+            .arg("-F")
             .arg("-n")
             .arg(sb.lock_file())
             .args(["sleep", "30"])

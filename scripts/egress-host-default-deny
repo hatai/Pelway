@@ -1,0 +1,300 @@
+#!/usr/bin/env python3
+# task sandbox の egress を既定拒否にする network 構成を作り・検査する（Issue #389）。
+# 実際の network 変更は apply を明示したときだけ行う。print-plan / verify / check-* は
+# offline または読み取りだけで使える。
+import argparse, json, re, subprocess, sys
+
+DEFAULT_SANDBOX_NETWORK = "pelway-sandbox-internal"
+DEFAULT_EGRESS_NETWORK = "pelway-egress-external"
+LABEL_SCOPE = "pelway.egress.scope"
+SANDBOX_SCOPE = "sandbox-internal"
+EGRESS_SCOPE = "egress-external"
+NETWORK_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]*$")
+
+
+class Failure(Exception):
+    pass
+
+
+def note(message):
+    print(f"egress-host-default-deny: {message}", file=sys.stderr)
+
+
+def validate_network_name(kind, name):
+    if not NETWORK_NAME_RE.fullmatch(name):
+        raise Failure(f"{kind} network 名が不正です: {name!r}")
+
+
+def network_specs(args):
+    validate_network_name("sandbox", args.sandbox_network)
+    validate_network_name("egress", args.egress_network)
+    if args.sandbox_network == args.egress_network:
+        raise Failure("sandbox network と egress network は別名にする必要があります")
+    return [
+        {"key": "sandbox_network", "name": args.sandbox_network, "internal": True, "scope": SANDBOX_SCOPE},
+        {"key": "egress_network", "name": args.egress_network, "internal": False, "scope": EGRESS_SCOPE},
+    ]
+
+
+def create_command(runtime, spec):
+    command = [runtime, "network", "create"]
+    if spec["internal"]:
+        command.append("--internal")
+    command += ["--label", f"{LABEL_SCOPE}={spec['scope']}", spec["name"]]
+    return command
+
+
+def plan(args):
+    specs = network_specs(args)
+    sandbox = specs[0]
+    egress = specs[1]
+    return {
+        "schema_version": 1,
+        "runtime": args.runtime,
+        "sandbox_network": {"name": sandbox["name"], "internal": True, "labels": {LABEL_SCOPE: SANDBOX_SCOPE}},
+        "egress_network": {"name": egress["name"], "internal": False, "labels": {LABEL_SCOPE: EGRESS_SCOPE}},
+        "rules": [
+            {
+                "id": "sandbox-default-deny", "effect": "deny", "subject": "task-sandbox", "destination": "any-external-network",
+                "enforcement": "task sandbox は internal sandbox network にだけ接続し、外部 network には接続しない",
+            },
+            {
+                "id": "egress-gateway-allowed-exit", "effect": "allow", "subject": "egress-gateway", "destination": "external-network",
+                "enforcement": "egress gateway は internal sandbox network と external egress network の両方に接続する",
+            },
+        ],
+        "commands": [create_command(args.runtime, spec) for spec in specs],
+    }
+
+
+def run_runtime(args, command, check=True):
+    try:
+        proc = subprocess.run(
+            command,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            check=False,
+        )
+    except OSError as exc:
+        raise Failure(f"runtime を実行できません: {command[0]}: {exc}")
+    if check and proc.returncode != 0:
+        detail = proc.stderr.strip() or proc.stdout.strip() or f"exit {proc.returncode}"
+        raise Failure(f"runtime コマンドが失敗しました: {' '.join(command)}: {detail}")
+    return proc
+
+
+def parse_json_document(text, what):
+    try:
+        data = json.loads(text)
+    except json.JSONDecodeError as exc:
+        raise Failure(f"{what} の JSON を解釈できません: {exc}")
+    if isinstance(data, dict):
+        items = [data]
+    elif isinstance(data, list) and data and all(isinstance(item, dict) for item in data):
+        items = data
+    else:
+        raise Failure(f"{what} の JSON の形が想定と違います")
+    if len(items) != 1:
+        raise Failure(f"{what} の応答を 1 件に確定できません（{len(items)} 件）")
+    return items[0]
+
+
+def inspect_network(args, name):
+    proc = run_runtime(args, [args.runtime_bin, "network", "inspect", name])
+    return parse_json_document(proc.stdout, f"network {name}")
+
+
+def runtime_field(data, podman_key, docker_key):
+    if podman_key in data:
+        return data[podman_key]
+    return data.get(docker_key)
+
+
+def validate_network(args, spec):
+    try:
+        data = inspect_network(args, spec["name"])
+    except Failure as exc:
+        raise Failure(f"network {spec['name']} を検証できません: {exc}")
+    errors = []
+    name = runtime_field(data, "name", "Name")
+    if name != spec["name"]:
+        errors.append(f"name が {name!r} です")
+    internal = runtime_field(data, "internal", "Internal")
+    if internal is not spec["internal"]:
+        errors.append(f"internal が {internal!r} です（期待: {spec['internal']}）")
+    labels = runtime_field(data, "labels", "Labels")
+    if not isinstance(labels, dict) or labels.get(LABEL_SCOPE) != spec["scope"]:
+        errors.append(f"label {LABEL_SCOPE}={spec['scope']} がありません")
+    if errors:
+        raise Failure(f"network {spec['name']} が既定拒否の規則と違います: " + "; ".join(errors))
+
+
+def network_exists(args, name):
+    if args.runtime == "docker":
+        # Docker CLI には network exists が無い。inspect の成否で判定し、
+        # 作成後または既存 network に対する validate_network で内容を fail-closed に確かめる。
+        proc = run_runtime(args, [args.runtime_bin, "network", "inspect", name], check=False)
+        return proc.returncode == 0
+    proc = run_runtime(args, [args.runtime_bin, "network", "exists", name], check=False)
+    return proc.returncode == 0
+
+
+def apply(args):
+    specs = network_specs(args)
+    runtime_create = {
+        spec["key"]: create_command(args.runtime, spec)[1:]
+        for spec in specs
+    }
+    for spec in specs:
+        if not network_exists(args, spec["name"]):
+            command = [args.runtime_bin] + runtime_create[spec["key"]]
+            run_runtime(args, command)
+        validate_network(args, spec)
+    print(f"egress-host-default-deny: networks ready: {specs[0]['name']} (internal), {specs[1]['name']} (egress)")
+
+
+def verify(args):
+    specs = network_specs(args)
+    errors = []
+    for spec in specs:
+        try:
+            validate_network(args, spec)
+        except Failure as exc:
+            errors.append(str(exc))
+    if errors:
+        raise Failure("; ".join(errors))
+    print("egress-host-default-deny: verify ok")
+
+
+def inspect_container(args, container):
+    proc = run_runtime(args, [args.runtime_bin, "container", "inspect", container])
+    return parse_json_document(proc.stdout, f"container {container}")
+
+
+def container_networks_from_data(data, container):
+    settings = data.get("NetworkSettings")
+    if not isinstance(settings, dict):
+        raise Failure(f"container {container} に NetworkSettings がありません")
+    networks = settings.get("Networks")
+    if not isinstance(networks, dict):
+        raise Failure(f"container {container} の NetworkSettings.Networks を読めません")
+    return set(networks)
+
+
+def sandbox_host_errors(data):
+    host_config = data.get("HostConfig")
+    if not isinstance(host_config, dict):
+        return ["HostConfig を読めません"]
+    errors = []
+    privileged = host_config.get("Privileged", host_config.get("privileged"))
+    if privileged is not False:
+        errors.append("privileged でないことを確かめられません")
+    cap_add = host_config.get("CapAdd", host_config.get("cap_add"))
+    if cap_add is None:
+        cap_add = []
+    if not isinstance(cap_add, list) or not all(isinstance(cap, str) for cap in cap_add):
+        errors.append("CapAdd を読めません")
+    else:
+        caps = {cap.upper().removeprefix("CAP_") for cap in cap_add}
+        bad = sorted(caps & {"ALL", "NET_ADMIN"})
+        if bad:
+            errors.append("network を操作できる capability があります: " + ", ".join(bad))
+    return errors
+
+
+def check_sandbox(args):
+    network_specs(args)  # network 名の共通検査（同名は拒否）
+    data = inspect_container(args, args.container)
+    networks = container_networks_from_data(data, args.container)
+    required = {args.sandbox_network}
+    missing = required - networks
+    extra = networks - required
+    errors = sandbox_host_errors(data)
+    if missing:
+        errors.append("内部 network が未接続です: " + ", ".join(sorted(missing)))
+    if extra:
+        errors.append("sandbox に許可されない network 接続があります: " + ", ".join(sorted(extra)))
+    if errors:
+        raise Failure(f"container {args.container} は task sandbox の規則を満たしません: " + "; ".join(errors))
+    print(f"egress-host-default-deny: sandbox ok: {args.container}")
+
+
+def container_status_from_data(data, container):
+    state = data.get("State")
+    if isinstance(state, dict):
+        status = state.get("Status", state.get("status"))
+    elif isinstance(state, str):
+        status = state
+    else:
+        status = None
+    if not isinstance(status, str):
+        raise Failure(f"container {container} の State.Status を読めません")
+    return status
+
+
+def check_gateway(args):
+    network_specs(args)  # network 名の共通検査（同名は拒否）
+    data = inspect_container(args, args.container)
+    networks = container_networks_from_data(data, args.container)
+    required = {args.sandbox_network, args.egress_network}
+    missing = required - networks
+    extra = networks - required
+    errors = []
+    if missing:
+        errors.append("必要な network が未接続です: " + ", ".join(sorted(missing)))
+    if extra:
+        errors.append("egress gateway に許可されない network 接続があります: " + ", ".join(sorted(extra)))
+    status = container_status_from_data(data, args.container)
+    if status != "running":
+        errors.append(f"container が running ではありません（現在: {status}）")
+    if errors:
+        raise Failure(f"container {args.container} は egress gateway の規則を満たしません: " + "; ".join(errors))
+    print(f"egress-host-default-deny: gateway ok: {args.container}")
+
+
+def parser():
+    common = argparse.ArgumentParser(add_help=False)
+    common.add_argument("--runtime", choices=("podman", "docker"), default="podman")
+    common.add_argument("--runtime-bin", default=None)
+    common.add_argument("--sandbox-network", default=DEFAULT_SANDBOX_NETWORK)
+    common.add_argument("--egress-network", default=DEFAULT_EGRESS_NETWORK)
+
+    root = argparse.ArgumentParser(
+        prog="egress-host-default-deny",
+        description="task sandbox の egress を内部 network と egress gateway で既定拒否にする",
+    )
+    sub = root.add_subparsers(dest="command", required=True)
+    for name in ("print-plan", "apply", "verify"):
+        sub.add_parser(name, parents=[common])
+    for name in ("check-sandbox", "check-gateway"):
+        p = sub.add_parser(name, parents=[common])
+        p.add_argument("container")
+    return root
+
+
+def main(argv=None):
+    args = parser().parse_args(argv)
+    if args.runtime_bin is None:
+        args.runtime_bin = args.runtime
+    try:
+        if args.command == "print-plan":
+            print(json.dumps(plan(args), ensure_ascii=False, indent=2, sort_keys=True))
+        elif args.command == "apply":
+            apply(args)
+        elif args.command == "verify":
+            verify(args)
+        elif args.command == "check-sandbox":
+            check_sandbox(args)
+        elif args.command == "check-gateway":
+            check_gateway(args)
+        else:
+            raise Failure(f"unknown command: {args.command}")
+    except Failure as exc:
+        note(str(exc))
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
