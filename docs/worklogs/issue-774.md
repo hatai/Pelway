@@ -61,6 +61,11 @@
 - 失敗の筋: flock 保持の試験が途中で失敗し、後片付けが待機ループの子シェルを残す。
   確かめ方: `client/scripts/type-ratchet.test.ts` の flock 保持の試験で `flock -F` を使い、finally では解除ファイルを作ってから保持プロセスの終了を待って一時ディレクトリを消す。
 
+## 失敗の筋（round 8 の最終）
+
+- 失敗の筋: エージェントの環境変数（AGENT・CLAUDECODE・REPL_ID）があると `bun check` が `<error ...>` タグ付きの出力に切り替わり、ラチェットが tsc 形式として読めず verify で失敗する。
+  確かめ方: `client/scripts/type-ratchet.test.ts` の「エージェント環境でも --no-pretty を付けて tsc 形式を使う」。3 つの環境変数それぞれで、偽の `bun` が `--no-pretty` のない呼び出しにタグ付き出力を返しても、実際のコマンドが `--no-pretty` を付けることを確かめる。
+
 ## 実装者メモ（round 1）
 対象 head: 56f613e978b0cea74027af3dbe1c01805a64fd23
 1. 詰まった箇所: 手順 4 / `client/scripts/type-ratchet.ts`: tsc の複数行診断の字下げ行を形式外として扱いすぎ、初回の実機確認が fail closed で止まった。頭の行だけを数え、字下げの続き行は件数に入れない形にした。
@@ -119,4 +124,12 @@
 3. 仮定と解釈: 外部から見える振る舞いだけではミリ秒の critical section を決定的に挟めないため、本番では省略される同期 hook を境界にだけ足すのは妥当と解釈した。hook を使わない通常の呼び出しでは挙動を変えない。
 4. 足りなかった情報・検証手段: `O_NONBLOCK` を外す mutation では新しい race 試験だけが失敗した（30 pass / 1 fail、子プロセスの timeout）。照合前に `flock -u` でロックを外す mutation では「照合から置き換えまで flock を保持し、先に確定した変更を残す」だけが失敗した（30 pass / 1 fail）。`flock -F` を使うと保持プロセス自体が待機ループになるため、終了を待ってから一時ディレクトリを消せることを確かめた。
 5. 改善案: 並行処理の試験を書くときは、sleep だけでなく critical section の境界を固定できる小さな hook か probe を入れ、退行 mutation が落ちることを確かめる。
+使ったスキル: implement-issue、write-pull-request、receiving-code-review
+## 実装者メモ（round 8）
+対象 head: このメモを含む commit
+1. 詰まった箇所: QA / 受け入れ条件 5: `bun check` は AGENT・CLAUDECODE・REPL_ID のある環境で `<error ...>` タグ付き出力に変わり、ラチェットが読めずエージェント環境の verify で失敗した。`--no-pretty` を付けて出力形を固定した。
+2. 曖昧だった文: 「出力の形が環境変数に左右されないことを固定するテストを足す」（開発リードの QA 不合格対応）
+3. 仮定と解釈: QA が AGENT=1 で確認した `--no-pretty` の効果を採用し、3 つの環境変数は同じ切り替えの入り口と解釈した。偽の `bun` はフラグが無いときだけタグ付き出力を返し、テストがフラグの有無を直接確かめる形にした。
+4. 足りなかった情報・検証手段: 実機の `bun` で 3 つの環境変数すべてを再現する前に、テストが先に失敗することを偽の `bun` で確かめた（31 pass / 1 fail）。修正後は 32 pass / 0 fail、`AGENT=1 node scripts/type-ratchet.ts` は exit 0 で `type-ratchet: 基準値どおりです` だった。テスト追加時に `process.env.PATH` の TS4111 を足したため、ラチェットどおり `process.env["PATH"]` に直した。
+5. 改善案: 外部コマンドの出力を構文解析するときは、環境で変わる装飾を切るフラグを最初に調べ、出力形を固定する統合試験を足す。
 使ったスキル: implement-issue、write-pull-request、receiving-code-review

@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { spawn, spawnSync } from "node:child_process";
 import {
+  chmodSync,
   existsSync,
   lstatSync,
   mkdirSync,
@@ -206,19 +207,19 @@ describe("runTypeRatchet", () => {
   });
 });
 
-describe("baseline file IO", () => {
-  function tempProject() {
-    const root = mkdtempSync(join(tmpdir(), "type-ratchet-"));
-    const project = join(root, "client");
-    mkdirSync(project);
-    return {
-      root,
-      project,
-      baseline: join(project, "type-ratchet-baseline.json"),
-      outside: join(root, "outside.json"),
-    };
-  }
+function tempProject() {
+  const root = mkdtempSync(join(tmpdir(), "type-ratchet-"));
+  const project = join(root, "client");
+  mkdirSync(project);
+  return {
+    root,
+    project,
+    baseline: join(project, "type-ratchet-baseline.json"),
+    outside: join(root, "outside.json"),
+  };
+}
 
+describe("baseline file IO", () => {
   function waitForOutput(child: ReturnType<typeof spawn>, text: string): Promise<void> {
     return new Promise((resolve, reject) => {
       let output = "";
@@ -491,6 +492,49 @@ describe("baseline file IO", () => {
       expect(readdirSync(paths.project).sort()).toEqual([
         "type-ratchet-baseline.json",
         "type-ratchet-baseline.json.lock",
+      ]);
+    } finally {
+      rmSync(paths.root, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("bun check の出力形式", () => {
+  test("エージェント環境でも --no-pretty を付けて tsc 形式を使う", () => {
+    const paths = tempProject();
+    try {
+      const bin = join(paths.root, "bin");
+      const scripts = join(paths.project, "scripts");
+      const logPath = join(paths.root, "bun-args.log");
+      mkdirSync(bin);
+      mkdirSync(scripts);
+      writeFileSync(
+        join(bin, "bun"),
+        `#!/bin/sh
+printf '%s\n' "$@" > "$LOG"
+case " $* " in
+  *" --no-pretty "*) exit 0 ;;
+  *) printf '<error kind="pretty">agent output</error>\n'; exit 1 ;;
+esac
+`,
+      );
+      chmodSync(join(bin, "bun"), 0o755);
+      writeFileSync(
+        join(scripts, "type-ratchet.ts"),
+        readFileSync(join(import.meta.dirname, "type-ratchet.ts"), "utf8"),
+      );
+      writeFileSync(paths.baseline, '{\n  "noPropertyAccessFromIndexSignature": {}\n}\n');
+      for (const key of ["AGENT", "CLAUDECODE", "REPL_ID"]) {
+        const child = spawnSync("node", [join(scripts, "type-ratchet.ts")], {
+          encoding: "utf8",
+          env: { ...process.env, PATH: `${bin}:${process.env["PATH"] ?? ""}`, LOG: logPath, [key]: "1" },
+        });
+        expect(child.status).toBe(0);
+      }
+      expect(readFileSync(logPath, "utf8").trim().split("\n")).toEqual([
+        "check",
+        "--no-pretty",
+        "--noPropertyAccessFromIndexSignature",
       ]);
     } finally {
       rmSync(paths.root, { recursive: true, force: true });

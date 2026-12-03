@@ -467,7 +467,7 @@ function createIo(clientDir: string): RatchetIo {
     readBaseline: () => readBaselineFile(baselinePath),
     writeBaseline: (text, expectedText) => writeBaselineFile(baselinePath, text, expectedText),
     check: (option) => {
-      const result = spawnSync("bun", ["check", `--${option}`], { cwd: clientDir, encoding: "utf8" });
+      const result = spawnSync("bun", ["check", "--no-pretty", `--${option}`], { cwd: clientDir, encoding: "utf8" });
       return { status: result.status, stdout: result.stdout ?? "", stderr: result.stderr ?? "" };
     },
     out: (message) => console.log(message),
