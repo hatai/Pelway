@@ -233,10 +233,17 @@ describe("baseline file IO", () => {
   }
 
   function waitForClose(child: ReturnType<typeof spawn>): Promise<number | null> {
+    if (child.exitCode !== null || child.signalCode !== null) return Promise.resolve(child.exitCode);
     return new Promise((resolve, reject) => {
       child.on("error", reject);
       child.on("close", (code) => resolve(code));
     });
+  }
+
+  async function stopChild(child: ReturnType<typeof spawn> | undefined): Promise<void> {
+    if (child === undefined) return;
+    if (child.exitCode === null && child.signalCode === null) child.kill("SIGKILL");
+    await waitForClose(child);
   }
 
   test("通常ファイルを読み、同じディレクトリの一時ファイルから置き換える", () => {
@@ -291,7 +298,7 @@ describe("baseline file IO", () => {
     }
   });
 
-  test("読み取りは名前付きパイプを待たずに拒否する", () => {
+  test("読み取りは名前付きパイプを拒否する", () => {
     const paths = tempProject();
     try {
       const mkfifo = spawnSync("mkfifo", [paths.baseline]);
@@ -300,6 +307,35 @@ describe("baseline file IO", () => {
         import { readBaselineFile } from "./type-ratchet.ts";
         try {
           readBaselineFile(${JSON.stringify(paths.baseline)});
+          process.exit(1);
+        } catch (error) {
+          process.exit(String(error).includes("通常ファイル") ? 0 : 2);
+        }
+      `;
+      const child = spawnSync("bun", ["-e", script], {
+        cwd: import.meta.dirname,
+        encoding: "utf8",
+        timeout: 1000,
+      });
+      expect(child.status).toBe(0);
+    } finally {
+      rmSync(paths.root, { recursive: true, force: true });
+    }
+  });
+
+  test("通常ファイルの確認後に名前付きパイプへ変わっても待たずに拒否する", () => {
+    const paths = tempProject();
+    try {
+      writeFileSync(paths.baseline, '{\n  "old": {}\n}\n');
+      const script = `
+        import { spawnSync } from "node:child_process";
+        import { rmSync } from "node:fs";
+        import { readBaselineFile } from "./type-ratchet.ts";
+        try {
+          readBaselineFile(${JSON.stringify(paths.baseline)}, () => {
+            rmSync(${JSON.stringify(paths.baseline)}, { force: true });
+            spawnSync("mkfifo", [${JSON.stringify(paths.baseline)}]);
+          });
           process.exit(1);
         } catch (error) {
           process.exit(String(error).includes("通常ファイル") ? 0 : 2);
@@ -351,7 +387,7 @@ describe("baseline file IO", () => {
     let holder: ReturnType<typeof spawn> | undefined;
     try {
       writeFileSync(paths.baseline, original);
-      holder = spawn("flock", [lockPath, "-c", `touch "$HELD"; while [ ! -e "$RELEASE" ]; do sleep 0.05; done`], {
+      holder = spawn("flock", ["-F", lockPath, "-c", `touch "$HELD"; while [ ! -e "$RELEASE" ]; do sleep 0.05; done`], {
         env: { ...process.env, HELD: heldPath, RELEASE: releasePath },
         stdio: "ignore",
       });
@@ -371,9 +407,61 @@ describe("baseline file IO", () => {
       expect(await holderClosed).toBe(0);
       expect(readFileSync(paths.baseline, "utf8")).toBe(next);
     } finally {
-      if (child?.exitCode === null) child.kill();
-      if (holder?.exitCode === null) holder.kill();
       writeFileSync(releasePath, "");
+      await stopChild(holder);
+      await stopChild(child);
+      rmSync(paths.root, { recursive: true, force: true });
+    }
+  });
+
+  test("照合から置き換えまで flock を保持し、先に確定した変更を残す", async () => {
+    const paths = tempProject();
+    const original = '{\n  "old": {}\n}\n';
+    const first = '{\n  "first": {}\n}\n';
+    const second = '{\n  "second": {}\n}\n';
+    const insidePath = `${paths.baseline}.inside`;
+    const releasePath = `${paths.baseline}.release`;
+    const firstScript = `
+      import { existsSync, writeFileSync } from "node:fs";
+      import { writeBaselineFile } from "./type-ratchet.ts";
+      writeBaselineFile(${JSON.stringify(paths.baseline)}, ${JSON.stringify(first)}, ${JSON.stringify(original)}, () => {
+        writeFileSync(${JSON.stringify(insidePath)}, "");
+        while (!existsSync(${JSON.stringify(releasePath)})) {
+          Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 10);
+        }
+      });
+    `;
+    const secondScript = `
+      import { writeBaselineFile } from "./type-ratchet.ts";
+      console.log("ready");
+      writeBaselineFile(${JSON.stringify(paths.baseline)}, ${JSON.stringify(second)}, ${JSON.stringify(original)});
+    `;
+    let firstChild: ReturnType<typeof spawn> | undefined;
+    let secondChild: ReturnType<typeof spawn> | undefined;
+    try {
+      writeFileSync(paths.baseline, original);
+      firstChild = spawn("bun", ["-e", firstScript], { cwd: import.meta.dirname, stdio: ["ignore", "pipe", "pipe"] });
+      for (let i = 0; i < 100 && !existsSync(insidePath); i++) {
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      }
+      expect(existsSync(insidePath)).toBe(true);
+      const probe = spawnSync("flock", ["-n", `${paths.baseline}.lock`, "-c", "true"]);
+      expect(probe.status).not.toBe(0);
+      secondChild = spawn("bun", ["-e", secondScript], { cwd: import.meta.dirname, stdio: ["ignore", "pipe", "pipe"] });
+      await waitForOutput(secondChild, "ready");
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      expect(secondChild.exitCode).toBeNull();
+      expect(readFileSync(paths.baseline, "utf8")).toBe(original);
+      const firstClosed = waitForClose(firstChild);
+      const secondClosed = waitForClose(secondChild);
+      writeFileSync(releasePath, "");
+      expect(await firstClosed).toBe(0);
+      expect(await secondClosed).toBe(1);
+      expect(readFileSync(paths.baseline, "utf8")).toBe(first);
+    } finally {
+      writeFileSync(releasePath, "");
+      await stopChild(firstChild);
+      await stopChild(secondChild);
       rmSync(paths.root, { recursive: true, force: true });
     }
   });

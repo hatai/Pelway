@@ -169,9 +169,10 @@ function nofollowFlag(path: string): number {
 }
 
 /** 基準値を通常ファイルとして読む。シンボリックリンクは拒否し、リンク先を開かない。 */
-export function readBaselineFile(path: string): string {
+export function readBaselineFile(path: string, beforeOpenForTest?: () => void): string {
   const before = lstatSync(path, { throwIfNoEntry: false });
   if (before !== undefined && !before.isFile()) throw regularFileError(path);
+  beforeOpenForTest?.();
   let fd: number;
   try {
     fd = openSync(path, constants.O_RDONLY | nofollowFlag(path) | (constants.O_NONBLOCK ?? 0));
@@ -210,7 +211,7 @@ function openBaselineLock(path: string): number {
   }
 }
 
-function writeBaselineFileContents(path: string, text: string): void {
+function writeBaselineFileContents(path: string, text: string, beforeReplaceForTest?: () => void): void {
   const before = lstatSync(path, { throwIfNoEntry: false });
   if (before !== undefined && !before.isFile()) throw regularFileError(path);
   const temporary = join(dirname(path), `.${basename(path)}.${process.pid}.${randomBytes(6).toString("hex")}.tmp`);
@@ -226,6 +227,7 @@ function writeBaselineFileContents(path: string, text: string): void {
     fsyncSync(fd);
     closeSync(fd);
     closed = true;
+    beforeReplaceForTest?.();
     const current = lstatSync(path, { throwIfNoEntry: false });
     if (current !== undefined && !current.isFile()) throw regularFileError(path);
     renameSync(temporary, path);
@@ -246,15 +248,25 @@ function writeBaselineFileContents(path: string, text: string): void {
   }
 }
 
-function writeBaselineFileLocked(path: string, text: string, expectedText: string): void {
+function writeBaselineFileLocked(
+  path: string,
+  text: string,
+  expectedText: string,
+  beforeReplaceForTest?: () => void,
+): void {
   if (readBaselineFile(path) !== expectedText) {
     throw new Error("基準値が読み取り後に変わりました。上書きせずに終わるので、もう一度実行してください");
   }
-  writeBaselineFileContents(path, text);
+  writeBaselineFileContents(path, text, beforeReplaceForTest);
 }
 
 /** 基準値を同じディレクトリの一時ファイルに書き、rename で置き換える。シンボリックリンクは拒否する。flock の内側で現在の内容を expectedText と照合し、読み取り後の変更があれば上書きしない。flock は開いているファイルの記述に付くので、取得だけを行う子プロセスが終わっても、このプロセスが fd を持っているあいだは外れない。 */
-export function writeBaselineFile(path: string, text: string, expectedText: string): void {
+export function writeBaselineFile(
+  path: string,
+  text: string,
+  expectedText: string,
+  beforeReplaceForTest?: () => void,
+): void {
   const lockFd = openBaselineLock(path);
   try {
     const result = spawnSync("flock", ["-w", String(LOCK_TIMEOUT_SECONDS), "3"], {
@@ -268,7 +280,7 @@ export function writeBaselineFile(path: string, text: string, expectedText: stri
       const detail = (result.stderr ?? "").trim();
       throw new Error(detail === "" ? `基準値のロックを ${LOCK_TIMEOUT_SECONDS} 秒以内に取得できませんでした` : detail);
     }
-    writeBaselineFileLocked(path, text, expectedText);
+    writeBaselineFileLocked(path, text, expectedText, beforeReplaceForTest);
   } finally {
     closeSync(lockFd);
   }
