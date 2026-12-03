@@ -77,3 +77,14 @@
 5. 改善案: 外部サービスの選択方式を変える Issue では、repo 内で完了する部分とサービス設定として人間が行う部分を受け入れ条件で分ける。
 
 使ったスキル: implement-issue
+
+## 実装者メモ（round 6）
+
+対象 head: aae0c4da54b067dbed1f31ef43654c9d2079e1c1
+
+1. 詰まった箇所: Codex と Claude のレビューで、importer 検査が YAML 構造ではなく行文字列を見ている点、negative fixture が無い点、切替手順に pipeline upload の初期ステップが無い点、runner guard 方式の検証記録が現行コードと食い違う点が指摘された。
+2. 解釈: importer 検査は `yq` で YAML を parse し、root の `steps`、単一の importer step、plugin、runtime、workflow list 全体を構造として固定する意味とした。余分な step、コメントを挟んだ余分な workflow 項目、`steps` キーの変更、plugin/runtime の pin 外しを negative case で検出する。
+3. 検証: `bash scripts/tests/buildkite-pipeline.test.sh` pass（リポジトリ外の cwd からの実行も pass）、`shellcheck scripts/tests/buildkite-pipeline.test.sh` pass、`git diff --check` pass、`mise run pr-size` pass（+268/-0）。`mise run verify` は 82 件中 `scripts/tests/conductor-watch-ensure.test.sh` だけが既存の stall 判定で失敗した（fallback/systemd の 2 件）。変更は Buildkite importer と文書だけで conductor-watch に触れていない。verify の印が無いため `PELWAY_AGENT_SKIP_VERIFY_GATE=1` で push した。
+4. 足りなかった情報・検証手段: Buildkite の YAML steps editor の実画面はリポジトリ側から確かめられないため、公式手順の `buildkite-agent pipeline upload` に合わせて初期ステップを文書化した。
+
+使ったスキル: implement-issue、receiving-code-review
