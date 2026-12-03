@@ -100,6 +100,9 @@ jobs:
         env:
           # head commit が属するリポジトリ（fork だと GITHUB_REPOSITORY と違う）。
           HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name || github.event.workflow_run.head_repository.full_name }}
+          # Trunk Merge Queue の内部ブランチと、Trunk の GitHub App が起こした run を外す。
+          HEAD_BRANCH: ${{ github.event.pull_request.head.ref || github.event.workflow_run.head_branch }}
+          TRIGGER_ACTOR: ${{ github.actor }}
           WEBHOOK_URL: ${{ secrets.GROKBOT_WEBHOOK_URL }}
           WEBHOOK_AUTH: ${{ secrets.GROKBOT_WEBHOOK_AUTH }}
         run: |
@@ -115,6 +118,14 @@ jobs:
                 fi
                 ;;
             esac
+          fi
+          if [ -z "$skip_reason" ]; then
+            case "$HEAD_BRANCH" in
+              trunk-merge/*) skip_reason="head branch $HEAD_BRANCH is a Trunk Merge Queue branch" ;;
+            esac
+          fi
+          if [ -z "$skip_reason" ] && [ "$TRIGGER_ACTOR" = "trunk-io[bot]" ]; then
+            skip_reason="event was triggered by trunk-io[bot]"
           fi
           if [ -n "$skip_reason" ]; then
             echo "::notice::Skipping Grok Bot notification: $skip_reason."
