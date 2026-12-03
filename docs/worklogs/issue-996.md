@@ -78,3 +78,15 @@
 5. 改善案: `docs/dev-environment.md` の「実装担当の sandbox」に「自動信頼が外れたときは、その worktree で `mise trust` を明示してよい」を足す
 
 使ったスキル: `.agents/skills/implement-issue`、`ja-text-communication`
+
+## 実装者メモ（round 3）
+
+対象 head: 34b498c22c5bc5e293027977adc91ad1e9740f2b
+
+1. 詰まった箇所: `scripts/tests/agent-sandbox-mise-trust.test.sh`: `trusted_env` をコマンド置換で呼ぶため、helper の中で `failures` に足しても親シェルへ残らず、失敗印に stderr を載せて返す形にした
+2. 曖昧だった文: 「挙動を変える 2 round 目以降では、コードを直す前に `## 失敗の筋の見直し（round <R>）` を書く。変化が無いときは `変化なし（理由: <理由>）` と書く。」（`.agents/skills/implement-issue/SKILL.md`「手順 4」）
+3. 仮定と解釈: テストの oracle を直す変更も、確かめ方の意味を変えるため失敗の筋の見直しが要ると解釈した。各 negative test に個別の終了コード比較を足すより、helper が起動失敗を空文字以外の印で返す形を選んだ
+4. 足りなかった情報・検証手段: 起動失敗を再現する既存 fixture が無く、存在しない root を使う確認を足した。verify の初回はディスク不足で失敗し、`cargo clean` で再生成可能な target を開放して再実行した
+5. 改善案: `.agents/skills/implement-issue` の「手順 4」に「空出力を期待する negative test は、対象の起動失敗と空出力を区別する」を足す
+
+使ったスキル: `.agents/skills/implement-issue`、`ja-text-communication`
