@@ -19,7 +19,7 @@
 1. 詰まった箇所: `scripts/contract-typegen-check`: `target/` 配下の一時出力は `bun fmt` が ignore するため、`client/` 配下に変えた。レビューで CI の 3 ジョブが `verify-*` だけを回し `verify` 本体の depends を見ないと分かり、`verify-lint` へ移した。CI では新 advisory RUSTSEC-2026-0620 が curve25519-dalek 5.0.0 を拒否したため 5.1.0 へ更新した。
 2. 曖昧だった文: 「書き出し直して差分が無いことを確かめるタスクがあり、`mise run verify` から回る（`verify.yml` は変えない）」（Issue #751「受け入れ条件」）
 3. 仮定と解釈: 当初は受け入れ条件どおり `verify` の直接依存と解釈したが、CI で効かないため round 1 で `verify-lint` の依存に直した。`u64`/`i64` は JSON 数値として `number` に写し、2^53 を超える値はこの Issue では扱わない。ID は branding や実行時検証のない `string` 別名とした。
-4. 足りなかった情報・検証手段: ts-rs derive は `serde(transparent)`・`try_from` を警告するため、ID の TS impl は手動で置いた。ローカルの `mise run verify` は sandbox の `/tmp` が `nobody` 所有で `verify-pelway` だけが落ちる。`mise run mutants:diff` は 13/13 missed（生成 CLI の引数・guard・export 呼び出し。cargo test はこの CLI を実行せず、shell の end-to-end 検査だけがカバーするテストギャップ）。
+4. 足りなかった情報・検証手段: ts-rs derive は `serde(transparent)`・`try_from` を警告するため、ID の TS impl は手動で置いた。ローカルの `mise run verify` は sandbox の `/tmp` が `nobody` 所有で `verify-pelway` だけが落ちる。`mise run mutants:diff` は 13/13 missed（生成 CLI の引数・guard・export 呼び出し。cargo test はこの CLI を実行せず、round 1 時点の shell 検査も CLI を呼ばないため、CI の正常系生成・比較器の自動試験・手書きファイルの手動確認だけがカバーするテストギャップ）。
 5. 改善案: Issue テンプレートの「受け入れ条件」に、CI の 3 ジョブ分割があるときは `verify` 本体と `verify-*` のどちらへ配線するかを書く。
 使ったスキル: grilling, implement-issue, write-pull-request, pr-watch, tdd（seam: cargo tree / mise deps / generated diff / `@pelway/contracts` import）
 
@@ -42,3 +42,14 @@
 4. 足りなかった情報・検証手段: ts-rs が同じ出力ファイルへの export を merge することは、crate の `export_and_merge` と生成結果で確かめた。verify には `/dev/shm` 下の自分が持ち主の TMPDIR を使う。
 5. 改善案: `.agents/skills/implement-issue/SKILL.md` の手順 6 に、生成物が行数を圧迫するときは生成ファイルの配置も重複除去の対象になることを書く。
 使ったスキル: implement-issue, pr-watch
+
+## 失敗の筋の見直し（round 3）
+- 失敗の筋: 生成先や親が symlink だとリンク先の別領域のファイルを消し書きする。確かめ方: 生成コマンドを呼ぶ試験で symlink 経由を拒否しリンク先が変わらないこと。
+- 失敗の筋: 短縮ヘッダーとの前方一致で手書き .ts を生成物と誤認して消す。確かめ方: 生成コマンドを呼ぶ試験で手書きファイルが残ること。
+## 実装者メモ（round 3）
+1. 詰まった箇所: 手順 6: guard の追加で pr-size の上限に乗る。テストは削らず、CI の `contract:typegen-check` がカバーする正常系の重複だけを省き、比較器 fixture をリポジトリの dense な形に畳んだ。
+2. 曖昧だった文: 「生成先の実体を検証して、所定の領域外への削除や書き込みを拒否してください」（PR #884 の Codex レビュー）
+3. 仮定と解釈: 「所定の領域外」は symlink 越し全般と解釈し、リンク先がツリー内でも拒否する側に倒した。ツリー内だけ許す判定は複雑で、呼び出し側は固定パスのため用途が無い。生成印は比較器と同じ先頭行の完全一致にそろえた。
+4. 足りなかった情報・検証手段: `mise run mutants:diff` は 16/16 missed（すべて生成 CLI の引数・guard・export 呼び出し）。cargo-mutants は shell のテストを見ないが、guard の mutant は CLI を直接呼ぶ `contract-typegen.test.sh` で検出できる。
+5. 改善案: `.cargo/mutants.toml` の冒頭に、shell テストだけがカバーする mutant の読み方を書く。
+使ったスキル: implement-issue
