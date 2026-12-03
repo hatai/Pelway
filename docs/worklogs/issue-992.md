@@ -63,3 +63,15 @@
 5. 改善案: `.agents/skills/pr-watch/SKILL.md`の「失敗のトリアージ」に「Buildkite 由来の check-run は actions/jobs ではなく check-runs API を読む」
 
 使ったスキル: implement-issue、write-pull-request、receiving-code-review、`.agents/skills/diagnosing-bugs`
+
+## 実装者メモ（round 2 の文書のずれ対応）
+
+対象 head: cefee0b79799e33db734ba02b43ba7559f477f84
+
+1. 詰まった箇所: 手順 9: Approve の nit `[文書のずれ]` で、PR 本文の「`MISE_DATA_DIR` / `MISE_CACHE_DIR` / `MISE_STATE_DIR` の引き継ぎも行わない」が、呼び出し元で export 済みの値まで名前空間の子プロセスから消えるように読めると指摘された。
+2. 曖昧だった文: 「`MISE_DATA_DIR` / `MISE_CACHE_DIR` / `MISE_STATE_DIR` の引き継ぎも行わない」（PR #1006 本文）
+3. 仮定と解釈: 試験側で値を補って明示的に設定しないことと、呼び出し元の環境変数が子プロセスへ残ることは分けて書く。挙動は変えず、PR 本文の説明だけを実態に合わせた。
+4. 足りなかった情報・検証手段: PR 本文の環境変数の説明を、shell の環境継承と `unshare` の挙動まで分解して読む確認。
+5. 改善案: `write-pull-request` の本文確認に「環境変数を設定しない」と「子プロセスへ残らない」を書き分ける観点を足す。
+
+使ったスキル: implement-issue、receiving-code-review
