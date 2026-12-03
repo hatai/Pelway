@@ -31,76 +31,57 @@ expect_contains() {
 
 # print-plan は JSON で、既定拒否の規則（task sandbox は外部 network を持たない、
 # egress gateway だけが内部と外部を結ぶ）と、生成する network コマンドを出力する。
-expect_rc print_plan_podman 0 python3 "$SCRIPT" print-plan
-if [[ -s "$TMP/print_plan_podman.out" ]]; then
-  cp "$TMP/print_plan_podman.out" "$TMP/plan-podman.json"
-  python3 - "$TMP/plan-podman.json" <<'PY'
+# 規則は期待する 2 件と id・effect・subject・destination で照合し、追加・重複も検出する。
+cat > "$TMP/check-plan.py" <<'PY'
 import json, sys
 errors = []
 try:
     plan = json.load(open(sys.argv[1], encoding="utf-8"))
 except Exception as exc:
-    errors.append(f"plan is not JSON: {exc}")
+    print(f"plan is not JSON: {exc}")
+    sys.exit(1)
+runtime = sys.argv[2]
+if plan.get("schema_version") != 1:
+    errors.append("schema_version is not 1")
+if plan.get("runtime") != runtime:
+    errors.append(f"runtime is not {runtime}")
+if plan.get("sandbox_network", {}).get("internal") is not True:
+    errors.append("sandbox network is not internal=true")
+if plan.get("egress_network", {}).get("internal") is not False:
+    errors.append("egress network is not internal=false")
+keys = ("id", "effect", "subject", "destination")
+want = sorted([
+    {"id": "sandbox-default-deny", "effect": "deny", "subject": "task-sandbox", "destination": "any-external-network"},
+    {"id": "egress-gateway-allowed-exit", "effect": "allow", "subject": "egress-gateway", "destination": "external-network"},
+], key=lambda r: r["id"])
+got = sorted(({k: r.get(k) for k in keys} for r in plan.get("rules", [])), key=lambda r: r["id"])
+if got != want:
+    errors.append(f"rules differ from the expected pair: {got!r}")
+commands = plan.get("commands", [])
+if len(commands) != 2:
+    errors.append(f"commands length {len(commands)}, want 2")
 else:
-    if plan.get("schema_version") != 1:
-        errors.append("schema_version is not 1")
-    if plan.get("runtime") != "podman":
-        errors.append("default runtime is not podman")
-    sandbox = plan.get("sandbox_network", {})
-    egress = plan.get("egress_network", {})
-    if sandbox.get("internal") is not True:
-        errors.append("sandbox network is not internal=true")
-    if egress.get("internal") is not False:
-        errors.append("egress network is not internal=false")
-    rules = {rule.get("id"): rule for rule in plan.get("rules", [])}
-    deny = rules.get("sandbox-default-deny", {})
-    allow = rules.get("egress-gateway-allowed-exit", {})
-    if deny.get("effect") != "deny" or deny.get("destination") != "any-external-network":
-        errors.append("sandbox-default-deny rule missing or wrong")
-    if allow.get("effect") != "allow" or allow.get("subject") != "egress-gateway":
-        errors.append("egress-gateway-allowed-exit rule missing or wrong")
-    commands = plan.get("commands", [])
-    if len(commands) != 2:
-        errors.append(f"commands length {len(commands)}, want 2")
-    else:
-        sandbox_cmd, egress_cmd = commands
-        if sandbox_cmd[:3] != ["podman", "network", "create"] or "--internal" not in sandbox_cmd:
-            errors.append("sandbox create command does not use podman network create --internal")
-        if egress_cmd[:3] != ["podman", "network", "create"] or "--internal" in egress_cmd:
-            errors.append("egress create command is wrong or unexpectedly internal")
+    sandbox_cmd, egress_cmd = commands
+    if sandbox_cmd[:3] != [runtime, "network", "create"] or "--internal" not in sandbox_cmd:
+        errors.append("sandbox create command is wrong")
+    if egress_cmd[:3] != [runtime, "network", "create"] or "--internal" in egress_cmd:
+        errors.append("egress create command is wrong")
 if errors:
-    print("print_plan_podman_json: " + "; ".join(errors))
+    print("; ".join(errors))
     sys.exit(1)
 PY
-  rc=$?
-  if [[ "$rc" != 0 ]]; then
-    fail "print_plan_podman_json: $(python3 - "$TMP/plan-podman.json" <<'PY' 2>/dev/null || true
-import sys
-print(open(sys.argv[1], encoding='utf-8').read()[:200])
-PY
-)"
-  fi
-else
-  fail "print_plan_podman: empty stdout"
-fi
 
-# Docker も同じ topology の規則で出力できる。
+check_plan() {
+  local name="$1" runtime="$2"
+  if ! python3 "$TMP/check-plan.py" "$TMP/$name.out" "$runtime" >"$TMP/$name.check" 2>&1; then
+    fail "$name: $(cat "$TMP/$name.check")"
+  fi
+}
+
+expect_rc print_plan_podman 0 python3 "$SCRIPT" print-plan
+check_plan print_plan_podman podman
 expect_rc print_plan_docker 0 python3 "$SCRIPT" print-plan --runtime docker
-if [[ -s "$TMP/print_plan_docker.out" ]]; then
-  python3 - "$TMP/print_plan_docker.out" <<'PY' >/dev/null
-import json, sys
-plan = json.load(open(sys.argv[1], encoding="utf-8"))
-assert plan["runtime"] == "docker"
-assert plan["commands"][0][0] == "docker"
-assert plan["commands"][1][0] == "docker"
-assert "--internal" in plan["commands"][0]
-assert "--internal" not in plan["commands"][1]
-PY
-  rc=$?
-  if [[ "$rc" != 0 ]]; then fail "print_plan_docker_json: docker plan does not keep the same topology"; fi
-else
-  fail "print_plan_docker: empty stdout"
-fi
+check_plan print_plan_docker docker
 
 # fake runtime: network create / inspect / container inspect だけを持つ。
 # state ファイルは $FAKE_STATE/networks/<name> で、中身は internal=true|false と scope=<値>（scope が無ければ network 名から決める）。
@@ -136,6 +117,7 @@ fi
 
 if [[ "$1" == "network" && "$2" == "inspect" ]]; then
   name="$3"
+  if [[ -n "${FAKE_INSPECT_OVERRIDE:-}" ]]; then cat "$FAKE_INSPECT_OVERRIDE"; exit 0; fi
   if [[ ! -f "$state/networks/$name" ]]; then
     echo "no such network" >&2
     exit 1
@@ -227,6 +209,21 @@ expect_contains verify_partial_err "$TMP/verify_partial.err" 'pelway-egress-exte
 # sandbox は内部 network だけでよい。外部 network にも接続したものは拒否する。
 printf 'internal=true\n' > "$FAKE_STATE/networks/pelway-sandbox-internal"
 printf 'internal=false\n' > "$FAKE_STATE/networks/pelway-egress-external"
+
+# 対象を 1 件に確定できない応答と、network 名を照合できない応答は verify で拒否する。
+printf '[{"name":"pelway-sandbox-internal","internal":true,"labels":{"pelway.egress.scope":"sandbox-internal"}},{"name":"other","internal":true,"labels":{"pelway.egress.scope":"sandbox-internal"}}]\n' > "$TMP/multi-object.json"
+expect_rc verify_multi_object 1 env FAKE_INSPECT_OVERRIDE="$TMP/multi-object.json" python3 "$SCRIPT" verify --runtime-bin "$FAKE_BIN"
+expect_contains verify_multi_object_err "$TMP/verify_multi_object.err" '1 件に確定できません'
+printf '[{"internal":true,"labels":{"pelway.egress.scope":"sandbox-internal"}}]\n' > "$TMP/no-name.json"
+expect_rc verify_no_name 1 env FAKE_INSPECT_OVERRIDE="$TMP/no-name.json" python3 "$SCRIPT" verify --runtime-bin "$FAKE_BIN"
+expect_contains verify_no_name_err "$TMP/verify_no_name.err" 'name が None'
+
+# check-* も network 名の共通検査を通し、sandbox と egress の同名指定や不正な名前を拒否する。
+expect_rc check_sandbox_same_name 1 python3 "$SCRIPT" check-sandbox good-sandbox --runtime-bin "$FAKE_BIN" --egress-network pelway-sandbox-internal
+expect_contains check_sandbox_same_name_err "$TMP/check_sandbox_same_name.err" '別名'
+expect_rc check_gateway_same_name 1 python3 "$SCRIPT" check-gateway good-gateway --runtime-bin "$FAKE_BIN" --egress-network pelway-sandbox-internal
+expect_contains check_gateway_same_name_err "$TMP/check_gateway_same_name.err" '別名'
+
 expect_rc check_sandbox_good 0 python3 "$SCRIPT" check-sandbox good-sandbox --runtime-bin "$FAKE_BIN"
 expect_rc check_sandbox_bad 1 python3 "$SCRIPT" check-sandbox bad-sandbox --runtime-bin "$FAKE_BIN"
 expect_contains check_sandbox_bad_err "$TMP/check_sandbox_bad.err" 'pelway-egress-external'
@@ -244,6 +241,11 @@ expect_contains check_gateway_extra_err "$TMP/check_gateway_extra.err" 'app'
 # egress gateway が止まっているときは、接続がそろっていても許可された出口としない。
 expect_rc check_gateway_stopped 1 python3 "$SCRIPT" check-gateway stopped-gateway --runtime-bin "$FAKE_BIN"
 expect_contains check_gateway_stopped_err "$TMP/check_gateway_stopped.err" 'running'
+
+# check-gateway は接続と稼働状態を 1 回の inspect で読む（入れ替え運用で別々のコンテナの結果を合成しない）。
+: > "$FAKE_LOG"
+expect_rc check_gateway_one_inspect 0 python3 "$SCRIPT" check-gateway good-gateway --runtime-bin "$FAKE_BIN"
+[[ "$(grep -c '^container inspect ' "$FAKE_LOG")" == 1 ]] || fail 'check_gateway_one_inspect: container inspect が 1 回ではない'
 
 # runtime の出力が壊れているときは検査を通さない。
 expect_rc check_gateway_malformed 1 python3 "$SCRIPT" check-gateway malformed --runtime-bin "$FAKE_BIN"

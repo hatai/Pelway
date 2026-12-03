@@ -86,7 +86,7 @@ sequenceDiagram
 **方式（内部 network と egress gateway による既定拒否）**:
 
 - task sandbox には privileged や NET_ADMIN を与えません。task sandbox は `pelway-sandbox-internal` にだけ接続する。`pelway-sandbox-internal` は runtime の internal network で、外部 network・host network・既定 bridge への経路を持たせません。supervisor や画面プロキシのような信頼する peer は同じ内部 network に置けますが、それらも外部 network には接続しません。
-- egress gateway だけが `pelway-sandbox-internal` と `pelway-egress-external` の両方だけに接続する。egress gateway は、task sandbox からの通信を受け付け、Pelway が許可した外部出口として動く network 上の role です。application integration gateway と同じ実体にするか、独立した forward proxy にするかは後続の runtime 実装で決めます。
+- egress gateway だけが `pelway-sandbox-internal` と `pelway-egress-external` の両方だけに接続する。egress gateway は、task sandbox からの通信を受け付け、Pelway が許可した外部出口として動く network 上の role です。application integration gateway と同じ実体にするか、独立した forward proxy にするかは後続の runtime 実装で決めます。同じ実体にする場合は、その実体が app などほかの network に接続しない topology へ変えることが前提です（`check-gateway` は 2 つの network だけへの接続を要求します）。
 - `pelway-egress-external` は外部へ出られる network ですが、task sandbox と信頼する peer をここへ接続しません。runtime が外部接続に pasta / slirp4netns を使う場合でも、task sandbox のパケットは sandbox network の内部 bridge までで、pasta / slirp4netns には届かない。外部へ出るパケットは、egress gateway 側の network namespace からだけ pasta / slirp4netns 経由で外へ出る。このため方式は rootless Podman（pasta / slirp4netns）でも効く。
 - Linux Docker Engine でも同じ topology を使います。Docker の internal network では外部接続が遮られるため、task sandbox は runtime の種類に関係なく外部 network への直接 egress を既定拒否にできます。`pelway-egress-external` に接続した egress gateway だけが外部へ出られます。ただし Docker Engine では、rootful bridge network の host bridge 上のサービスへの直接到達を topology だけでは遮断できません。Docker を使う環境で host / DB / runtime API への隔離は別の制御が必要です。
 - 直接 IP、IPv6、proxy 環境変数の有無に関係なく、task sandbox には外部 network への経路を作りません。DNS については、sandbox network の resolver が外部名を上流へ転送しないことが必要です。この性質は runtime の挙動に依存します。aardvark-dns は内部 network のコンテナからの外部名を NXDOMAIN とする版を使い、最低版を確かめるまでは実機プローブの合格を前提の代わりにします。Docker Engine は CVE-2024-29018 の修正版（23.0 系は 23.0.11 以上、25.0 系は 25.0.5 以上、26.0.0 以上。24.0 系は不可）を前提とし、実機プローブで確かめます。アプリが proxy を指さなくても外部へ出られないことを host 側の不変条件とし、proxy の利用を強制するアプリ設定とは別の層として扱います。
@@ -106,7 +106,7 @@ sequenceDiagram
 **smoke テストでの継続検証**（観点の定義。ランタイムのテスト分類全体は #183 で整理する）:
 
 1. **オフラインの規則検査**: `scripts/egress-host-default-deny print-plan` の出力が既定拒否の規則どおりであること、sandbox network が internal であること、egress network が internal でないこと、sandbox 用と egress 用の network create コマンドが区別されていることを `scripts/tests/egress-host-default-deny.test.sh` で確認する。fake runtime に対して、非 internal の sandbox network、片方だけの network、外部 network に接続した sandbox、privileged / NET_ADMIN の sandbox、片方の network にしか接続していない gateway、余分な network に接続した gateway、止まっている gateway、不正な inspect 出力がすべて失敗になることを確かめる。
-2. **実機プローブ**: 人間の承認後に実際の runtime へ適用し、task sandbox から公開 IPv4 あて先への直接通信が遮断されること、公開 IPv6 あて先への直接通信が遮断されること、task sandbox から外部名の名前解決が成功しないこと（runtime 内蔵 DNS が上流へ転送しないこと）を確認する。rootless Podman では、ホストとクラウドメタデータへの直接通信が遮断されることも確認する。同時に、egress gateway への通信は通ること、egress gateway 経由で許可した外部出口へ到達できることを確認する。rootless Podman 実機でのプローブは #389 では実施せず、観点の定義までとする。
+2. **実機プローブ**: 人間の承認後に実際の runtime へ適用し、task sandbox から公開 IPv4 あて先への直接通信が遮断されること、公開 IPv6 あて先への直接通信が遮断されること、上流で問い合わせを観測できる環境を用意し、task sandbox からの DNS 問い合わせが上流の resolver に届かないことを確認する。rootless Podman では、ホストとクラウドメタデータへの直接通信が遮断されることも確認する。同時に、egress gateway への通信は通ること、egress gateway 経由で許可した外部出口へ到達できることを確認する。rootless Podman 実機でのプローブは #389 では実施せず、観点の定義までとする。
 3. これらの smoke は、network 構成や適用スクリプトを変える PR で必ず走るようにします（#183 のテスト分類の「ホストの安全装置」枠に接続）。
 
 **アプリ側の規則（#182）との関係（矛盾しないことの明記）**:
@@ -117,7 +117,7 @@ sequenceDiagram
 **未決事項**:
 
 - 提供元が外部（E2B 等）のサンドボックスでは、network 構成は Pelway の管理外にあります。この場合は (a) 提供元の egress 制御機能の有無の確認、(b) 提供元を通さない構成（ローカル実行）への限定、のどちらかを提供元ごとに決める必要があります。
-- egress gateway の実体（application integration gateway と同じコンテナにするか、専用の forward proxy にするか）、認証、監査、最終あて先への転送条件は runtime と #182 の実装で決めます。本節は task sandbox が egress gateway 以外へ直接出られない network 境界だけを定めます。
+- egress gateway の実体（application integration gateway と同じコンテナにするか、専用の forward proxy にするか。同じコンテナ案は、そのコンテナがほかの network に接続しない topology への変更が前提）、認証、監査、最終あて先への転送条件は runtime と #182 の実装で決めます。本節は task sandbox が egress gateway 以外へ直接出られない network 境界だけを定めます。
 - Docker Engine を使う環境では、rootful bridge network の host bridge 上のサービスへ task sandbox が到達できる可能性があります。外部 egress は internal network で既定拒否にできますが、host / DB / runtime API への隔離は別の制御が必要です。rootless Podman を第一対象にする #389 ではその制御を実装しません。
 
 ### 審査系AIの実行環境の隔離原則（提案）

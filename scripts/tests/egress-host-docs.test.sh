@@ -71,7 +71,7 @@ check cond6_smoke docs/technical.md \
   '公開 IPv4 あて先への直接通信が遮断される' \
   '公開 IPv6 あて先への直接通信が遮断される' \
   'egress gateway への通信は通る' \
-  'task sandbox から外部名の名前解決が成功しないこと（runtime 内蔵 DNS が上流へ転送しないこと）'
+  'task sandbox からの DNS 問い合わせが上流の resolver に届かないこと'
 
 # 条件7: offline / CI の検査として、既定拒否の規則を出力するスクリプトと
 # そのテスト名が書かれている。

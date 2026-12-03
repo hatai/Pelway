@@ -4,16 +4,11 @@
 
 - 失敗の筋: task sandbox が外部 network にも接続され、gateway を通さず公開インターネットへ出られる。確かめ方: 外部 network に接続したコンテナを `check-sandbox` が拒否する fixture
 - 失敗の筋: sandbox network が `internal` でなく作られる。確かめ方: `print-plan` の規則と、非 internal の既存 networkを `verify` が拒否する fixture
-- 失敗の筋: egress gateway が内部 network か外部 network の片方にしか接続されず、許可された出口が成立しない
-  確かめ方: 同テストで、片方だけの network に接続したコンテナを `check-gateway` が拒否することを確かめる
-- 失敗の筋: runtime の inspect 出力が期待と違うときに検査を通したことにし、規則が効いていない状態を見逃す
-  確かめ方: 同テストで、不正な JSON や network 情報を返す fake runtime に対して非 0 で失敗することを確かめる
-- 失敗の筋: apply が途中で失敗したあと、片方の network だけが作られた状態を正常と扱う
-  確かめ方: 同テストで、作成済み network と欠けた network の組み合わせに対する `verify` の結果を確かめる
-- 失敗の筋: IPv6 だけが制御から抜け、IPv4 では止まる公開あて先へ IPv6 で到達できる
-  確かめ方: 技術仕様の smoke 観点に公開 IPv4 / IPv6 両方の直接通信が遮断されることを書き、`scripts/tests/egress-host-docs.test.sh` で文言の存在を確かめる
-- 失敗の筋: アプリ側の送信先制御（#182）と host 側の既定拒否の許可リストを二重管理し、両者のずれが許可漏れや過剰遮断を生む
-  確かめ方: 技術仕様で host 側は egress gateway という出口 role だけを管理し、最終あて先の許可は #182 が持つことを明記し、PR 本文の引用で目視確認する
+- 失敗の筋: egress gateway が内部 network か外部 network の片方にしか接続されず、許可された出口が成立しない 確かめ方: 同テストで、片方だけの network に接続したコンテナを `check-gateway` が拒否することを確かめる
+- 失敗の筋: runtime の inspect 出力が期待と違うときに検査を通したことにし、規則が効いていない状態を見逃す 確かめ方: 同テストで、不正な JSON や network 情報を返す fake runtime に対して非 0 で失敗することを確かめる
+- 失敗の筋: apply が途中で失敗したあと、片方の network だけが作られた状態を正常と扱う 確かめ方: 同テストで、作成済み network と欠けた network の組み合わせに対する `verify` の結果を確かめる
+- 失敗の筋: IPv6 だけが制御から抜け、IPv4 では止まる公開あて先へ IPv6 で到達できる 確かめ方: 技術仕様の smoke 観点に公開 IPv4 / IPv6 両方の直接通信が遮断されることを書き、`scripts/tests/egress-host-docs.test.sh` で文言の存在を確かめる
+- 失敗の筋: アプリ側の送信先制御（#182）と host 側の既定拒否の許可リストを二重管理し、両者のずれが許可漏れや過剰遮断を生む 確かめ方: 技術仕様で host 側は egress gateway という出口 role だけを管理し、最終あて先の許可は #182 が持つことを明記し、PR 本文の引用で目視確認する
 
 ## 失敗の筋（round 1 の最終）
 
@@ -45,6 +40,18 @@ round 1 の最終の 6 件を引き継ぎ、次を足す。
 
 round 2 の最終を引き継ぎ、次を足す。
 - 失敗の筋: fake runtime が label の scope を internal の値から作り、internal 属性の検査を外しても試験が落ちない。確かめ方: label が正しく internal だけが false の fixture を Docker / Podman で `internal が False です` の文言に固定する
+
+## 失敗の筋の見直し（round 5）
+
+変化あり（理由: Codex の round 4 レビューで、DNS の合格条件、check-* の名前検査、inspect の合成と複数応答、plan 規則の照合不足が指摘されたため）。round 4 は main 取り込みの衝突解消で、レビュー修正の round ではなかった。
+
+## 失敗の筋（round 5 の最終）
+
+round 3 の最終を引き継ぎ、DNS の合格条件を「上流で問い合わせを観測できないこと」に強め、次を足す。
+- 失敗の筋: check-* が network 名の共通検査を通らず、同名指定で必要な network 集合が 1 件に潰れる。確かめ方: 同名指定を拒否する fixture
+- 失敗の筋: 接続と稼働状態を別 inspect で読み、入れ替え中の 2 コンテナの結果を合成して合格する。確かめ方: container inspect が 1 回の fixture
+- 失敗の筋: 複数オブジェクト・名無しの inspect 応答を最初の 1 件だけで通す。確かめ方: 負の fixture で拒否を確かめる
+- 失敗の筋: plan 規則の照合が弱く、追加・重複の規則や Docker 側の規則を見逃す。確かめ方: 両 runtime で期待する 2 規則と厳密照合する
 
 ## 実装者メモ（round 1）
 
