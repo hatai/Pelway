@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # nightly.yml の hk-all ジョブで、client_typecheck を含む hk check --all の前に
-# client/ の bun 依存を入れるステップがあることを確かめる。
+# client/ の依存を mise run client:bootstrap で入れるステップがあることを確かめる。
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-WORKFLOW="$ROOT/.github/workflows/nightly.yml"
+WORKFLOW="${NIGHTLY_CLIENT_INSTALL_WORKFLOW:-$ROOT/.github/workflows/nightly.yml}"
 failures=()
 
 check() {
@@ -34,24 +34,55 @@ step_index() {
 install_step='Install client dependencies'
 hk_step='hk check --all'
 
+install_step_count_is_one() {
+  [[ "$(step_count "$install_step")" -eq 1 ]]
+}
 check "hk-all has one client dependency install step" \
-  bash -c "[ \"$(step_count "$install_step")\" = 1 ]"
-check "client dependency install runs in client" \
-  bash -c "[ \"$(step_field "$install_step" '.["working-directory"]')\" = client ]"
+  install_step_count_is_one
 
 run_script="$(step_field "$install_step" '.run')"
-script_has_line() {
-  grep -qxF "$1" <<< "$run_script"
+install_uses_client_bootstrap() {
+  [[ "${run_script%$'\n'}" == "mise run client:bootstrap" ]]
 }
-check "client dependency install uses bun install" \
-  script_has_line "bun install"
-check "client dependency install uses bun install --cwd=apps/desktop" \
-  script_has_line "bun install --cwd=apps/desktop"
+check "client dependency install uses client:bootstrap" \
+  install_uses_client_bootstrap
+
+install_has_no_if() {
+  [[ "$(step_field "$install_step" 'has("if")')" == false ]]
+}
+check "client dependency install has no extra execution condition" \
+  install_has_no_if
 
 install_index="$(step_index "$install_step")"
 hk_index="$(step_index "$hk_step")"
+install_comes_before_hk() {
+  [[ "$install_index" -ge 0 && "$hk_index" -ge 0 && "$install_index" -lt "$hk_index" ]]
+}
 check "client dependency install comes before hk check --all" \
-  bash -c "[ \"$install_index\" -ge 0 ] && [ \"$hk_index\" -ge 0 ] && [ \"$install_index\" -lt \"$hk_index\" ]"
+  install_comes_before_hk
+
+if [[ "${NIGHTLY_CLIENT_INSTALL_SELF_TEST:-1}" != 0 ]]; then
+  mutated_workflow="$(mktemp)"
+  trap 'rm -f "$mutated_workflow"' EXIT
+  awk '
+    $0 == "      - name: Install client dependencies" && !done {
+      print
+      print "        if: false"
+      done = 1
+      next
+    }
+    { print }
+  ' "$WORKFLOW" > "$mutated_workflow"
+
+  skip_condition_is_detected() {
+    local workflow="$1" output rc
+    output="$(NIGHTLY_CLIENT_INSTALL_WORKFLOW="$workflow" NIGHTLY_CLIENT_INSTALL_SELF_TEST=0 bash "${BASH_SOURCE[0]}" 2>&1)"
+    rc=$?
+    [[ $rc -ne 0 && "$output" == *"FAIL client dependency install has no extra execution condition"* ]]
+  }
+  check "client dependency install skip condition is detected" \
+    skip_condition_is_detected "$mutated_workflow"
+fi
 
 if ((${#failures[@]})); then
   printf '\n%d failed\n' "${#failures[@]}"

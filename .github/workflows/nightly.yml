@@ -179,10 +179,7 @@ jobs:
         run: mise run fetch
 
       - name: Install client dependencies
-        working-directory: client
-        run: |
-          bun install
-          bun install --cwd=apps/desktop
+        run: mise run client:bootstrap
 
       # cargo_fmt / cargo_clippy / cargo_check を含む全ステップ。
       # cargo を伴う検査が二重に走るのは nightly なので許容する（PR の CI 方針とは別）。
