@@ -35,46 +35,33 @@
   確かめ方: `client/scripts/type-ratchet.test.ts` の「GitHub Actions の注釈行は tsc 形式の重複として読み飛ばす」「GitHub Actions の注釈行だけでは診断件数にしない」と、`GITHUB_ACTIONS=true node scripts/type-ratchet.ts` の終了コード 0。
 - 失敗の筋: 基準値の位置にシンボリックリンクがあり、更新・追加コマンドが作業ツリー外のファイルを上書きする。
   確かめ方: `client/scripts/type-ratchet.test.ts` の「読み取りはシンボリックリンクを拒否し、リンク先を読まない」「書き込みはシンボリックリンクを拒否し、リンク先と一時ファイルを残さない」。リンク先の内容が変わらないことと、一時ファイルが残らないことを確かめる。
-
 ## 実装者メモ（round 1）
-
 対象 head: 56f613e978b0cea74027af3dbe1c01805a64fd23
-
 1. 詰まった箇所: 手順 4 / `client/scripts/type-ratchet.ts`: tsc の複数行診断の字下げ行を形式外として扱いすぎ、初回の実機確認が fail closed で止まった。頭の行だけを数え、字下げの続き行は件数に入れない形にした。
 2. 曖昧だった文: 「`mise run verify` から回る → `mise tasks deps verify`」（Issue #774 の「受け入れ条件」）
 3. 仮定と解釈: verify の構造は変えず、hatai の決定どおり `verify-static` の依存と `mise run verify` の成功を証拠にした。`bun check` の診断は client/ からの相対パスで出る前提にし、診断の続き行は字下げ行として読み飛ばし、頭の行だけを数える解釈にした。
 4. 足りなかった情報・検証手段: 複数行診断を安定して出す実機入力は既存コードに無かったため、`TS2322` の実出力で字下げ行の形を確かめた。
 5. 改善案: `docs/superpowers/specs/agent-team.md` の「実装担当」に「テストを先に書くときは、検査対象の出力が複数行になる既存例を実機で先に確かめる」と足す。
 6. 詰まった箇所: CI の static ジョブ / `client:type-ratchet`: GitHub Actions では `bun check` が同じ診断を workflow command（`::error file=...`）としても出し、最初の実装が形式外行として fail closed で止まった。tsc 形式の行だけを件数にし、注釈行は重複として読み飛ばす形にした。注釈行だけでは件数にしない。
-
 使ったスキル: implement-issue、write-pull-request、brainstorming、grilling
-
 ## 実装者メモ（round 2）
-
 対象 head: b40c085eaf51ef1179065607465d802ceac0ab8f
-
 1. 詰まった箇所: 手順 9 / claude の must-fix: 終了コード 1 で診断 0 件を fail closed にする分岐に対応する試験が無く、既存の終了コード 2 の試験は別の分岐だけを通っていた。stdout が空の場合と GitHub Actions の注釈だけの場合を、検査と更新の両方で試験に足した。
 2. 曖昧だった文: claude のレビューの nit の `[文書のずれ]`（PR #867 のレビュー本文）
 3. 仮定と解釈: 実装の分岐自体は正しく、欠けていたのは退行を検出する試験だと解釈した。production code は変えず、分岐を一時的に無効化した mutation で新しい 4 件の試験が失敗することを確かめた。`[文書のずれ]` は request-changes のレビューと approve のレビューの両方にまたがるため、ADR 0014 と `docs/client-ui-testing.md` の両方を直した。
 4. 足りなかった情報・検証手段: 終了コード 1 で診断 0 件の失敗は実機では再現しにくいため、検査器の結果を差し替える単体試験と mutation で確かめた。
 5. 改善案: 安全 gate の分岐を足すときは、実装と同じ PR でその分岐だけを無効化した mutation が落ちることを確かめる手順を `implement-issue` に足す。
 6. 詰まった箇所: 手順 6 / `mise run verify`: 新しい RustSec advisory（RUSTSEC-2026-0620、`curve25519-dalek`）で `deny-check` が失敗した。`scripts/red-check origin/main -- mise run deny-check` でも同じ失敗が再現したため、この round の変更とは無関係と判断し、`deny.toml` の security policy はこの PR で変えずに進める。
-
 使ったスキル: implement-issue、write-pull-request、receiving-code-review
-
 ## 実装者メモ（round 3）
-
 対象 head: bc36616cc382e135903b2530002328b5bde98ed2
-
 1. 詰まった箇所: 手順 9 / codex の security must-fix: 基準値の読み取りと書き込みがシンボリックリンクをたどり、作業ツリー外のファイルを上書きできた。読み取りは通常ファイルに限定し、書き込みは同じディレクトリの一時ファイルから rename で置き換える形にした。
 2. 曖昧だった文: codex の nit の `[文書のずれ]`（PR #867 のレビュー本文）
 3. 仮定と解釈: 攻撃者はリポジトリや作業ツリーにリンクを持ち込めるが、開発者のコマンド実行を待つだけと解釈した。rename はリンク先ではなくリンク自体を置き換えるため、既存リンクの拒否と atomic な置き換えを併用する。`pin-project-lite` の yank は Issue #993 の対象であり、この PR では直さない。
 4. 足りなかった情報・検証手段: 実際のクライアント検査では symlink を入れられないため、一時ディレクトリに client/ の外を指すリンクを作る単体試験で、読み取り拒否・書き込み拒否・リンク先の不変・一時ファイルの除去を確かめた。
 5. 改善案: ファイルを読み書きする開発者向けコマンドのレビュー観点に、「固定パスでも symlink と置き換え方法を確かめる」を足す。
 6. 詰まった箇所: 手順 6 / `mise run verify`: main を取り込むと RUSTSEC-2026-0620 は解消したが、新たに `pin-project-lite` 0.2.17 の yank で `deny-check` が失敗した。`scripts/red-check origin/main -- mise run deny-check` でも再現し、Issue #993 に切り分けられているため、この PR では `Cargo.lock` を変えない。
-
 使ったスキル: implement-issue、write-pull-request、receiving-code-review
-
 ## 実装者メモ（round 4）
 対象 head: 48b2c9c334a54bd8d65b59eaf630f875a2ca1ec5
 1. 詰まった箇所: 手順 6 / `mise run verify`: main 取り込み後の最初の 2 回は、無関係に見える `pelway-llm::gateway` の 2 件と `script-test` の SIGTERM で止まった。10 分待って負荷が下がってからの 1 回は skip なしで通った。
