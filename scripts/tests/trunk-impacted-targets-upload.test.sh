@@ -9,9 +9,25 @@ set -uo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 WORKFLOW="$ROOT/.github/workflows/impacted-targets.yml"
+TRUNK_CONFIG="$ROOT/.trunk/trunk.yaml"
+VERIFY="$ROOT/.github/workflows/verify.yml"
 failures=()
 
 [[ -f "$WORKFLOW" ]] || failures+=("impacted-targets.yml が無い")
+
+
+[[ -f "$TRUNK_CONFIG" ]] || failures+=(".trunk/trunk.yaml が無い")
+if [[ -f "$TRUNK_CONFIG" ]]; then
+  grep -qx '  required_statuses:' "$TRUNK_CONFIG" || \
+    failures+=(".trunk/trunk.yaml: required_statuses が無い")
+  grep -qx '    - mise run verify' "$TRUNK_CONFIG" || \
+    failures+=(".trunk/trunk.yaml: mise run verify が無い")
+fi
+
+grep -qxF '    branches: [main, "trunk-merge/**"]' "$VERIFY" || \
+  failures+=("verify.yml: trunk-merge/** への push trigger が無い")
+grep -qx "    if: github.event_name != 'push' || github.ref == 'refs/heads/main'" "$VERIFY" || \
+  failures+=("verify.yml: trunk-merge push で coverage を外す条件が無い")
 
 if [[ -f "$WORKFLOW" ]]; then
   grep -qx 'name: impacted-targets' "$WORKFLOW" || \

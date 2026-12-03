@@ -15,3 +15,7 @@ checkout はしない。target を計算しないため不要で、PR のコー�
 ## 検証
 
 実施した検証と結果は PR 本文に記載する。
+
+## 追加: required statuses
+
+PR #1017 で Trunk が required statuses を見つけられずテストを開始できなかったため、`.trunk/trunk.yaml` に `mise run verify` を登録し、`verify.yml` を `trunk-merge/**` への push に対応させた。coverage は `trunk-merge/**` では実行しない。
