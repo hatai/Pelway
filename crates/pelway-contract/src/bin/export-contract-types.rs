@@ -28,7 +28,9 @@ fn validate_generated_file(path: &Path) -> Result<()> {
     }
     // 比較器（scripts/contract-generated-diff）と同じく先頭行の完全一致で判定し、
     // ts-rs に触れた手書きコメントのファイルを生成物と誤認して消さないようにする。
-    if fs::read_to_string(path)?.lines().next() != Some(MARKER) {
+    // 改行は \n だけで区切る。lines() は末尾の \r も外すため、CRLF のファイルを
+    // 生成物と誤認して比較器（read は \r を残す）と判定が分かれる。
+    if fs::read_to_string(path)?.split('\n').next() != Some(MARKER) {
         return Err(format!(
             "{} lacks the ts-rs generated-file note; refusing to delete a manual file",
             path.display()
@@ -59,18 +61,41 @@ fn reject_symlink_components(path: &Path) -> Result<()> {
     Ok(())
 }
 
-// 手書きファイルを消さないことを確かめてから、型の削除で残る古い生成物だけを消す。
-fn prepare_output_dir(out_dir: &Path) -> Result<()> {
+// 検査済みのディレクトリを基点に操作するため、chdir で出力先の実体に pin する。
+// パスをたどり直すと、検査のあとに出力先や親が差し替えられた場合に別の場所への
+// 削除・書き出しが及ぶ。chdir 後のカレントディレクトリは inode を指し続けるため、
+// パスが並行して差し替わっても操作は開いた実体の中にだけ及ぶ（scripts/worktree-setup-copy
+// と同じ型。Rust 標準には dir_fd 操作が無いため chdir で基点を pin する）。
+fn enter_output_dir(out_dir: &Path) -> Result<()> {
     reject_symlink_components(out_dir)?;
     if !out_dir.exists() {
         fs::create_dir_all(out_dir)?;
-        return Ok(());
     }
     if !out_dir.is_dir() {
         return Err(format!("{} is not a directory", out_dir.display()).into());
     }
+    env::set_current_dir(out_dir)?;
+    // 検査と pin の間に差し替えられた場合を検出するため、パスをたどり直した実体と照合する。
+    {
+        use std::os::unix::fs::MetadataExt;
+        let pinned = fs::metadata(".")?;
+        let reprobed = fs::metadata(out_dir)?;
+        if pinned.dev() != reprobed.dev() || pinned.ino() != reprobed.ino() {
+            return Err(format!(
+                "{} was swapped while being opened; refusing to write",
+                out_dir.display()
+            )
+            .into());
+        }
+    }
+    Ok(())
+}
+
+// 手書きファイルを消さないことを確かめてから、型の削除で残る古い生成物だけを消す。
+// カレントディレクトリは検査済みの出力先に pin されている前提で、相対パスだけで操作する。
+fn clean_validated_files() -> Result<()> {
     let mut files = Vec::new();
-    for entry in fs::read_dir(out_dir)? {
+    for entry in fs::read_dir(".")? {
         let entry = entry?;
         let path = entry.path();
         if !entry.file_type()?.is_file() {
@@ -87,8 +112,14 @@ fn prepare_output_dir(out_dir: &Path) -> Result<()> {
 
 fn run() -> Result<()> {
     let out_dir = parse_out_dir()?;
-    prepare_output_dir(&out_dir)?;
-    pelway_contract::ts_export::export_all(&out_dir)?;
+    let out_dir = if out_dir.is_absolute() {
+        out_dir
+    } else {
+        env::current_dir()?.join(out_dir)
+    };
+    enter_output_dir(&out_dir)?;
+    clean_validated_files()?;
+    pelway_contract::ts_export::export_all(Path::new("."))?;
     Ok(())
 }
 

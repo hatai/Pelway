@@ -19,7 +19,7 @@ validate_dir() {
   fi
   while IFS= read -r -d '' file; do
     [[ "$file" == *.ts ]] || problems+=("$label contains a non-TypeScript file: $file")
-    IFS= read -r first_line <"$file" || first_line=""
+    IFS= read -r first_line <"$file"
     [[ "$first_line" == "$marker" ]] || problems+=("$label contains a manual or non-generated file: $file")
   done < <(find "$dir" -mindepth 1 -maxdepth 1 -type f -print0)
   while IFS= read -r -d '' file; do

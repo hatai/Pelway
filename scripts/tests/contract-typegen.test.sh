@@ -60,6 +60,12 @@ if [[ ! -x "$compare" ]]; then fail "$compare is missing or not executable"; els
   reset_case
   printf 'export type Manual = string;\n' >"$ROOT/committed/Manual.ts"; write_generated "$ROOT/actual/Manual.ts"
   expect_compare fail "comparator accepts a manual file in committed generated"
+  reset_case
+  printf '%s\r\n\nexport type X = string;\n' "$marker" >"$ROOT/committed/X.ts"
+  expect_compare fail "comparator accepts a CRLF-note file the generator treats as manual"
+  reset_case
+  printf '%s' "$marker" >"$ROOT/actual/X.ts"; printf '%s' "$marker" >"$ROOT/committed/X.ts"
+  expect_compare ok "comparator rejects a note-only file without a trailing newline"
 fi
 
 # @pelway/contracts は生成した型を明示的に公開する。
@@ -105,6 +111,13 @@ if cargo build -p pelway-contract --features ts-rs --bin export-contract-types -
     mkdir -p "$ROOT/guard-parent/real/out"; write_generated_x "$ROOT/guard-parent/real/out/keep.ts"
     ln -s real "$ROOT/guard-parent/link"
     expect_guarded "output dir parent is a symlink" "$ROOT/guard-parent/link/out" "$ROOT/guard-parent/real/out/keep.ts" "is a symlink"
+    mkdir -p "$ROOT/guard-crlf/out"
+    printf '%s\r\n\nexport type X = string;\n' "$marker" >"$ROOT/guard-crlf/out/Crlf.ts"
+    expect_guarded "file with a CRLF ts-rs note" "$ROOT/guard-crlf/out" "$ROOT/guard-crlf/out/Crlf.ts" "lacks the ts-rs generated-file note"
+    mkdir -p "$ROOT/clean-nonl/out"
+    printf '%s' "$marker" >"$ROOT/clean-nonl/out/X.ts"
+    "$bin" --out-dir "$ROOT/clean-nonl/out" >/dev/null 2>"$ROOT/guard-err.txt"; rc=$?
+    ((rc == 0)) || fail "note-only file without a trailing newline is not treated as generated: $(cat "$ROOT/guard-err.txt")"
     # 正の対照: 空のディレクトリでは成功して生成物ができる。実行ファイルが動いていない状態を検出する。
     mkdir -p "$ROOT/guard-clean/out"
     "$bin" --out-dir "$ROOT/guard-clean/out" >/dev/null 2>"$ROOT/guard-err.txt"; rc=$?
