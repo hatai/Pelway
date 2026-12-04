@@ -107,7 +107,7 @@ jobs:
           cache: false
 
       - name: Assert mise version
-        run: mise --version | grep -q "2026\.12\.0" || { echo "::error::mise version mismatch (expected 2026.12.0)"; exit 1; }
+        run: bash scripts/assert-mise-version.sh 2026.12.0
 
       # 公式 Action が mise install --locked 済み。ここでは信頼登録のみ（冪等）。
       - name: Trust project config
@@ -167,7 +167,7 @@ jobs:
           cache: false
 
       - name: Assert mise version
-        run: mise --version | grep -q "2026\.12\.0" || { echo "::error::mise version mismatch (expected 2026.12.0)"; exit 1; }
+        run: bash scripts/assert-mise-version.sh 2026.12.0
 
       - name: Trust project config
         run: mise trust
@@ -230,7 +230,7 @@ jobs:
           cache: false
 
       - name: Assert mise version
-        run: mise --version | grep -q "2026\.12\.0" || { echo "::error::mise version mismatch (expected 2026.12.0)"; exit 1; }
+        run: bash scripts/assert-mise-version.sh 2026.12.0
 
       - name: Trust project config
         run: mise trust
@@ -347,7 +347,7 @@ jobs:
           cache: false
 
       - name: Assert mise version
-        run: mise --version | grep -q "2026\.12\.0" || { echo "::error::mise version mismatch (expected 2026.12.0)"; exit 1; }
+        run: bash scripts/assert-mise-version.sh 2026.12.0
 
       - name: Trust project config
         run: mise trust
