@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Extract Pelway PR review findings and QA verdicts as deterministic JSON.
+"""Extract Pelway PR review finding candidates and QA verdicts as deterministic JSON.
 
 usage: scripts/review-extract --start YYYY-MM-DD --end YYYY-MM-DD [--repo OWNER/REPO] [--jobs N]
 
-Dates are inclusive UTC calendar dates. A PR is included when it has team review activity or a valid QA verdict
+Finding rows are syntactic candidates from the finding sections. The weekly classifier decides whether each row is an actual finding or a non-finding record left in those sections. Dates are inclusive UTC calendar dates. A PR is included when it has team review activity or a valid QA verdict
 in the range; all of its team reviews are then emitted. Rounds use round-summary intervals when available, head
 order when summaries are missing. `round_assignment` records the review's position relative to the summaries at
 posting time: `after-last-summary` means it arrived after the last summary, even when same-head folding moves it
@@ -56,7 +56,7 @@ TOKEN_RE = re.compile(r"^(?P<key>[A-Za-z][A-Za-z0-9_-]*)=(?P<value>[^\s]+)$")
 def parse_args(argv):
     parser = argparse.ArgumentParser(
         prog="scripts/review-extract",
-        description="Extract Pelway PR review findings and QA verdicts as deterministic JSON.",
+        description="Extract Pelway PR review finding candidates and QA verdicts as deterministic JSON.",
     )
     parser.add_argument("--start", required=True, help="first UTC date to include, YYYY-MM-DD")
     parser.add_argument("--end", required=True, help="last UTC date to include, YYYY-MM-DD")

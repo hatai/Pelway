@@ -36,7 +36,7 @@ write("extract.json", {
         "rounds": [
             {"round": 1, "reviews": [review(11, "codex", "gpt-6.1-terra", 1, [finding("f1", "テストが無い", withdrawn=True)])]},
             {"round": 2, "reviews": [
-                review(12, "codex", "gpt-6.1-terra", 2, [finding("f2", "責務が散らばっている")]),
+                review(12, "codex", "gpt-6.1-terra", 2, [finding("f2", "責務が散らばっている"), finding("f5", "前回の指摘は修正済みです")]),
                 review(13, "claude", "claude-opus-5-5", 2, [finding("f3", "異常系の試験が無い", rebuttal=True)]),
                 review(14, "codex", "gpt-6.1-terra", 2, [finding("f4", "期間外の指摘")], in_period=False),
             ]},
@@ -62,12 +62,13 @@ write("extract.json", {
     ],
 })
 write("classification.json", {
-    "schema_version": 1,
+    "schema_version": 2,
     "classifications": [
         {"finding_id": "f1", "class": "テスト不足", "root_cause_pattern": "missing-acceptance-test"},
         {"finding_id": "f2", "class": "設計", "root_cause_pattern": "scanned-responsibilities"},
         {"finding_id": "f3", "class": "テスト不足", "root_cause_pattern": "missing-acceptance-test"},
     ],
+    "non_findings": [{"finding_id": "f5", "reason": "status-note", "basis": "指摘ではなく修正済みの報告"}],
     "escapees": [{"report_pr": 301, "cause_pr": 297, "basis": "報告本文が PR #297 の記録方式を原因としている"}],
     "non_escapees": [{"report_pr": 302, "basis": "原因は外部サービスの障害"}],
 })
@@ -98,6 +99,8 @@ run_digest "$ROOT/classification.json" "$ROOT/out.md"
 rc=$?
 check "digest exits 0" test "$rc" -eq 0
 check "renders the headline counts" grep -q '指摘: 3 件（誤検知 2 件）' "$ROOT/out.md"
+check "renders excluded candidate count" grep -q '指摘ではない抽出候補: 1 件' "$ROOT/out.md"
+check "renders excluded candidate reasons" grep -q '| status-note | 1 |' "$ROOT/out.md"
 check "renders QA and escapee counts" bash -c 'grep -q "QA 不合格: 1 件" "$1" && grep -q "すり抜け: 1 件" "$1"' _ "$ROOT/out.md"
 check "renders every classification row including zero rows" bash -c 'grep -q "| テスト不足 | 2 |" "$1" && grep -q "| 設計 | 1 |" "$1" && grep -q "| 形式・様式 | 0 |" "$1"' _ "$ROOT/out.md"
 check "renders root cause pattern counts with examples" grep -Fq '| テスト不足 | missing-acceptance-test | 2 | [scripts/f1.sh:1](https://github.com/hatai/Pelway/pull/101#review-f1), [scripts/f3.sh:1](https://github.com/hatai/Pelway/pull/101#review-f3) |' "$ROOT/out.md"
@@ -130,9 +133,23 @@ extra = json.loads(json.dumps(base))
 extra["classifications"].append({"finding_id": "f404", "class": "設計", "root_cause_pattern": "x"})
 (root / "extra.json").write_text(json.dumps(extra, ensure_ascii=False), encoding="utf-8")
 bad_escape = json.loads(json.dumps(base))
-bad_escape = json.loads(json.dumps(base))
 bad_escape["escapees"] = [{"report_pr": 999, "cause_pr": 297, "basis": "対象外"}]
 (root / "bad-escape.json").write_text(json.dumps(bad_escape, ensure_ascii=False), encoding="utf-8")
+duplicate_across = json.loads(json.dumps(base))
+duplicate_across["non_findings"] = [{"finding_id": "f1", "reason": "status-note", "basis": "重複"}]
+(root / "duplicate-across.json").write_text(json.dumps(duplicate_across, ensure_ascii=False), encoding="utf-8")
+missing_nonfinding = json.loads(json.dumps(base))
+del missing_nonfinding["non_findings"]
+(root / "missing-nonfinding.json").write_text(json.dumps(missing_nonfinding, ensure_ascii=False), encoding="utf-8")
+bad_reason = json.loads(json.dumps(base))
+bad_reason["non_findings"][0]["reason"] = "Status Note"
+(root / "bad-reason.json").write_text(json.dumps(bad_reason, ensure_ascii=False), encoding="utf-8")
+empty_basis = json.loads(json.dumps(base))
+empty_basis["non_findings"][0]["basis"] = ""
+(root / "empty-basis.json").write_text(json.dumps(empty_basis, ensure_ascii=False), encoding="utf-8")
+old_schema = json.loads(json.dumps(base))
+old_schema["schema_version"] = 1
+(root / "old-schema.json").write_text(json.dumps(old_schema, ensure_ascii=False), encoding="utf-8")
 uncovered = json.loads(json.dumps(base))
 del uncovered["non_escapees"]
 (root / "uncovered.json").write_text(json.dumps(uncovered, ensure_ascii=False), encoding="utf-8")
@@ -148,6 +165,16 @@ run_digest "$ROOT/missing-root.json" "$ROOT/missing-root.md"
 check "missing root cause patterns are rejected" test "$?" -ne 0
 run_digest "$ROOT/bad-root.json" "$ROOT/bad-root.md"
 check "root cause patterns outside slug form are rejected" test "$?" -ne 0
+run_digest "$ROOT/duplicate-across.json" "$ROOT/duplicate-across.md"
+check "findings classified and excluded are rejected" test "$?" -ne 0
+run_digest "$ROOT/missing-nonfinding.json" "$ROOT/missing-nonfinding.md"
+check "missing non_findings are rejected" test "$?" -ne 0
+run_digest "$ROOT/bad-reason.json" "$ROOT/bad-reason.md"
+check "non_finding reasons outside slug form are rejected" test "$?" -ne 0
+run_digest "$ROOT/empty-basis.json" "$ROOT/empty-basis.md"
+check "empty non_finding bases are rejected" test "$?" -ne 0
+run_digest "$ROOT/old-schema.json" "$ROOT/old-schema.md"
+check "older classification schemas are rejected" test "$?" -ne 0
 run_digest "$ROOT/bad-escape.json" "$ROOT/bad-escape.md"
 check "escapees outside the extraction are rejected" test "$?" -ne 0
 run_digest "$ROOT/uncovered.json" "$ROOT/uncovered.md"

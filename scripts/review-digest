@@ -4,7 +4,7 @@
 usage: scripts/review-digest --extraction EXTRACT.json --classification CLASSIFICATION.json --classes docs/agents/review-finding-classes.md
 
 The extraction JSON is scripts/review-extract output. The classification JSON is the GLM classifier's
-schema_version=1 output documented in docs/agents/review-finding-classes.md. This script owns counting and
+schema_version=2 output documented in docs/agents/review-finding-classes.md. This script owns counting and
 formatting so the classifier does not count natural-language data by hand.
 """
 import argparse
@@ -14,7 +14,7 @@ import sys
 from collections import Counter, defaultdict
 from pathlib import Path
 
-CLASS_SCHEMA_VERSION = 1
+CLASS_SCHEMA_VERSION = 2
 ROOT_PATTERN_RE = re.compile(r"^[a-z0-9][a-z0-9-]{1,79}$")
 
 def die(message):
@@ -103,9 +103,30 @@ def validate_classification(classification, findings, allowed_classes, investiga
         if not isinstance(pattern, str) or not ROOT_PATTERN_RE.fullmatch(pattern):
             die(f"root_cause_pattern for {fid} must be a lowercase hyphenated slug")
         by_id[fid] = row
-    missing = sorted(required - set(by_id))
+    nonfinding_rows = classification.get("non_findings")
+    if not isinstance(nonfinding_rows, list):
+        die("classification.non_findings must be a list")
+    nonfindings = {}
+    for row in nonfinding_rows:
+        if not isinstance(row, dict):
+            die("non_finding rows must be objects")
+        fid = row.get("finding_id")
+        if not isinstance(fid, str) or not fid:
+            die("a non_finding row is missing finding_id")
+        if fid not in required:
+            die(f"non_finding refers to a finding outside the period: {fid}")
+        if fid in by_id or fid in nonfindings:
+            die(f"duplicate finding judgment: {fid}")
+        reason = row.get("reason")
+        if not isinstance(reason, str) or not ROOT_PATTERN_RE.fullmatch(reason):
+            die(f"non_finding reason for {fid} must be a lowercase hyphenated slug")
+        basis = row.get("basis", "")
+        if not isinstance(basis, str) or not basis.strip():
+            die(f"non_finding basis for {fid} must be a non-empty string")
+        nonfindings[fid] = row
+    missing = sorted(required - set(by_id) - set(nonfindings))
     if missing:
-        die("missing classifications for findings: " + ", ".join(missing))
+        die("missing finding judgments: " + ", ".join(missing))
     escapees = classification.get("escapees", [])
     if not isinstance(escapees, list):
         die("classification.escapees must be a list")
@@ -143,7 +164,7 @@ def validate_classification(classification, findings, allowed_classes, investiga
     uncovered = sorted(set(investigations) - seen_reports)
     if uncovered:
         die("missing escape judgments for report PRs: " + ", ".join(map(str, uncovered)))
-    return by_id, valid_escapees
+    return by_id, nonfindings, valid_escapees
 
 def qa_failures(extraction):
     failures = []
@@ -154,10 +175,11 @@ def qa_failures(extraction):
     failures.sort(key=lambda item: (item["verdict"].get("commented_at", ""), item["pr"].get("number", 0), item["verdict"].get("run", "")))
     return failures
 
-def render(extraction, by_id, ordered_findings, findings, period_reviews, escapees, investigations, classes):
+def render(extraction, by_id, nonfindings, ordered_findings, findings, period_reviews, escapees, investigations, classes):
+    classified_ids = [fid for fid in ordered_findings if fid in by_id]
     class_counts = Counter(row["class"] for row in by_id.values())
     false_positive_ids = [
-        fid for fid in ordered_findings
+        fid for fid in classified_ids
         if findings[fid]["finding"].get("resolution", {}).get("withdrawn") or findings[fid]["finding"].get("resolution", {}).get("rebuttal_accepted")
     ]
     withdrawn = sum(1 for fid in false_positive_ids if findings[fid]["finding"].get("resolution", {}).get("withdrawn"))
@@ -168,7 +190,7 @@ def render(extraction, by_id, ordered_findings, findings, period_reviews, escape
         key = (reviewer.get("agent", "unknown"), reviewer.get("model", "unknown"))
         stats[key]["prs"].add(entry["pr"].get("number"))
         stats[key]["reviews"] += 1
-        stats[key]["findings"] += len(entry["review"].get("findings", []))
+        stats[key]["findings"] += sum(1 for finding in entry["review"].get("findings", []) if finding.get("id") in by_id)
         stats[key]["rounds"].add((entry["pr"].get("number"), entry["round"]))
     failures = qa_failures(extraction)
     escape_keys = set()
@@ -179,7 +201,8 @@ def render(extraction, by_id, ordered_findings, findings, period_reviews, escape
     lines = [
         f"### 週次ダイジェスト {rng.get('start', 'unknown')}〜{rng.get('end', 'unknown')}（{rng.get('timezone', 'UTC')}）",
         "",
-        f"指摘: {len(ordered_findings)} 件（誤検知 {len(false_positive_ids)} 件）",
+        f"指摘: {len(classified_ids)} 件（誤検知 {len(false_positive_ids)} 件）",
+        f"指摘ではない抽出候補: {len(nonfindings)} 件",
         f"QA 不合格: {len(failures)} 件",
         f"すり抜け: {len(escape_keys)} 件",
         "",
@@ -193,7 +216,7 @@ def render(extraction, by_id, ordered_findings, findings, period_reviews, escape
     for label in classes:
         lines.append(f"| {cell(label)} | {class_counts.get(label, 0)} |")
     pattern_stats = defaultdict(lambda: {"count": 0, "examples": []})
-    for fid in ordered_findings:
+    for fid in classified_ids:
         row = by_id[fid]
         key = (row["class"], row["root_cause_pattern"])
         pattern_stats[key]["count"] += 1
@@ -222,6 +245,27 @@ def render(extraction, by_id, ordered_findings, findings, period_reviews, escape
         lines.append(f"| {cell(agent)} | {cell(model)} | {len(value['prs'])} | {value['reviews']} | {value['findings']} | {len(value['rounds'])} |")
     if not stats:
         lines.append("| なし | なし | 0 | 0 | 0 | 0 |")
+    exclusion_stats = defaultdict(lambda: {"count": 0, "examples": []})
+    for fid in ordered_findings:
+        row = nonfindings.get(fid)
+        if row is None:
+            continue
+        value = exclusion_stats[row["reason"]]
+        value["count"] += 1
+        if len(value["examples"]) < 3:
+            finding = findings[fid]["finding"]
+            value["examples"].append(f"[{cell(finding.get('location', fid))}]({finding.get('review_url', '')})")
+    lines += [
+        "",
+        "#### 抽出候補から除外",
+        "",
+        "| 理由 | 件数 | 例 |",
+        "|---|---:|---|",
+    ]
+    for reason, value in sorted(exclusion_stats.items()):
+        lines.append(f"| {cell(reason)} | {value['count']} | {', '.join(value['examples'])} |")
+    if not exclusion_stats:
+        lines.append("| なし | 0 | なし |")
     lines += ["", "#### 誤検知", "", f"取り下げ: {withdrawn} 件 / 反論受入: {rebuttal} 件"]
     if false_positive_ids:
         for fid in false_positive_ids:
@@ -269,8 +313,8 @@ def main(argv=None):
         if isinstance(item, dict) and isinstance(item.get("number"), int)
     }
     period_reviews, findings, ordered_findings = collect_period(extraction)
-    by_id, escapees = validate_classification(classification, findings, classes, investigations)
-    sys.stdout.write(render(extraction, by_id, ordered_findings, findings, period_reviews, escapees, investigations, classes))
+    by_id, nonfindings, escapees = validate_classification(classification, findings, classes, investigations)
+    sys.stdout.write(render(extraction, by_id, nonfindings, ordered_findings, findings, period_reviews, escapees, investigations, classes))
     return 0
 
 if __name__ == "__main__":
