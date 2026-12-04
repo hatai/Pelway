@@ -104,7 +104,7 @@ check() {
 run_digest "$ROOT/classification.json" "$ROOT/out.md"
 rc=$?
 check "digest exits 0" test "$rc" -eq 0
-check "renders the headline counts" grep -q '指摘: 3 件' "$ROOT/out.md" && grep -q '誤検知: 3 件' "$ROOT/out.md"
+check "renders the headline counts" bash -c 'grep -q "指摘: 3 件" "$1" && grep -q "誤検知: 3 件" "$1"' _ "$ROOT/out.md"
 check "renders excluded candidate count" grep -q '指摘ではない抽出候補: 1 件' "$ROOT/out.md"
 check "renders excluded candidate reasons" grep -q '| status-note | 1 |' "$ROOT/out.md"
 check "renders QA and escapee counts" bash -c 'grep -q "QA 不合格: 1 件" "$1" && grep -q "すり抜け: 1 件" "$1"' _ "$ROOT/out.md"

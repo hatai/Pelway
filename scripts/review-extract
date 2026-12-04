@@ -487,7 +487,10 @@ def extract(args):
             for path in report_paths:
                 item = api_json(agent_gh, f"repos/{args.repo}/contents/{quote(path, safe='/')}?{urlencode({'ref': ref})}") if path != report_path else content
                 data = item.get("content", "") if isinstance(item, dict) else ""
-                report_bodies[path] = base64.b64decode(data.replace("\n", "")).decode("utf-8") if data else ""
+                if not data:
+                    sys.stderr.write(f"review-extract: empty report body for PR {number}: {path}\n")
+                    raise SystemExit(1)
+                report_bodies[path] = base64.b64decode(data.replace("\n", "")).decode("utf-8")
             report_body = report_bodies[report_path]
         except (ValueError, UnicodeDecodeError) as exc:
             sys.stderr.write(f"review-extract: cannot read report body for PR {number}: {exc}\n")
