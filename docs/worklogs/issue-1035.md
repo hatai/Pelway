@@ -26,3 +26,12 @@
 5. 改善案: docs/agents/implement-issue-details.md の「verify の失敗が自分の変更と無関係に見えるとき」に「red-check で前の実装（または origin/main）に当てて再現を確かめる方法でもよい」旨を足す。scripts/tests/ のテストは実行ビットを付けない決まりであることが scripts/script-test.sh かスキルに書かれていると今回の mode のやり直しを防げる。
 
 使ったスキル: implement-issue、diagnosing-bugs（verify 失敗の切り分け）
+
+## 失敗の筋（最終）
+
+- 失敗の筋: ドラフト状態の PR での synchronize で verify のジョブが起動する。確かめ方: この PR が Draft の間の push で verify・security-scan のジョブが起動しないこと（Actions の一覧）と、ジョブの if の静的な pin（verify-trigger.test.sh）。
+- 失敗の筋: types の追加で非ドラフト PR の検査が抜ける。確かめ方: types の pin と、この PR を ready にした後の synchronize / ready_for_review で検査が走ること。
+- 失敗の筋: main で cancel-in-progress が効いたまま検査が打ち切られる。確かめ方: 条件式の pin（PR 上では実挙動を確かめられないため静的な確認。実挙動はマージ後の main push で確かめる）。
+- 失敗の筋: coverage が main push で走らずベースライン保存が止まる、または PR で走り続ける。確かめ方: if の pin と、この PR で coverage ジョブが現れないこと。
+- 失敗の筋: ドラフト抑止で集約 verify が skipped の needs を失敗と評価して赤くなる。確かめ方: 集約にも同じ抑止を付けたことの pin と、ドラフト中に `mise run verify` のチェックが失敗として現れないこと。
+- 外した筋: security-scan の main での自己キャンセル。理由: 必須チェックではなくベースライン計測も持たないため、打ち切られても再スキャンの機会が PR と main の両方に残る。対象外とした。
