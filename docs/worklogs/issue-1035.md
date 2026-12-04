@@ -42,3 +42,15 @@
 - 追加: workflow_dispatch を ref 無制限で通すと、作業ブランチの手動実行で 45 分枠の計測ビルドが走る。確かめ方: coverage の if の pin（main ref 限定）。
 - 追加: ジョブの if をファイル全体の件数で確かめるテストは、条件の付け替えを検出できない。確かめ方: yq でジョブごとに照合する書き直しと、static と coverage の if を入れ替えた変異での red 確認（exit=1）。
 - 変化なし: ドラフト抑止・types・集約の skipped 対応の筋（round 1 のまま）。
+
+## 実装者メモ（round 2）
+
+対象 head: d64208ea05b4cc6c2b3e62f3664f38a2f3df3710
+
+1. 詰まった箇所: 手順 9: 両レビューの must-fix が concurrency の待機 run 置き換え問題を指摘し、ref グループ化+cancel-in-progress 条件式の自分の設計が不十分だった（待機中の run が置き換えられる仕様を知らなかった）。push は sha グループ化に変えた。claude の must-fix（skipping の扱いの手順不整合）は review-pr を変更するとレビュー委託ができなくなるため、hatai に選択を確認し「この PR で直す」が選ばれた。
+2. 曖昧だった文: 「`bucket` の `skipping` を pass、`cancel` を fail に数えることと、閉じる Issue をリポジトリと番号の組で照会することは helper だけの規則で、helper の冒頭のコメントに書いてある」（.agents/skills/implement-issue/SKILL.md 手順 8）。skipping を pass に数える根拠が書かれておらず、レビューに「CI 無しでレビューに回る」と読まれた。合格ではなく委託の可否の判断である旨を明文化した。
+3. 仮定と解釈: workflow_dispatch の coverage は「main での手動実行」に限定した（「手動実行を残すか外すか」は hatai の決定と言われればコストが掛かるため、厳しい側に倒した。main の検証用途は残る）。verify-run.test.sh の失敗は round 1 と同じ既存のものとして扱った（origin/main で再現）。
+4. 足りなかった情報・検証手段: GitHub Actions の concurrency の「実行中 1 件 + 待機 1 件」の仕様はレビューの引用した公式文書で初めて確認した。実挙動（main の連続 push）はマージ後でないと実測できない。
+5. 改善案: docs/agents/implement-issue-details.md に「GitHub Actions の concurrency は待機 run を後続に置き換える」旨の注意を足すと、同じ設計ミスを防げる。scripts/tests/ の雛形に yq によるジョブ単位の照合の例を置くと、件数 grep の弱い pin を防げる。
+
+使ったスキル: implement-issue、write-pull-request
