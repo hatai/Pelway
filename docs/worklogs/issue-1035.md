@@ -35,3 +35,10 @@
 - 失敗の筋: coverage が main push で走らずベースライン保存が止まる、または PR で走り続ける。確かめ方: if の pin と、この PR で coverage ジョブが現れないこと。
 - 失敗の筋: ドラフト抑止で集約 verify が skipped の needs を失敗と評価して赤くなる。確かめ方: 集約にも同じ抑止を付けたことの pin と、ドラフト中に `mise run verify` のチェックが失敗として現れないこと。
 - 外した筋: security-scan の main での自己キャンセル。理由: 必須チェックではなくベースライン計測も持たないため、打ち切られても再スキャンの機会が PR と main の両方に残る。対象外とした。
+
+## 失敗の筋の見直し（round 2）
+
+- 追加: push イベントを ref でグループ化すると、main で実行中の run がある間の待機 run が後続の push に置き換えられ、中間コミットの検査とベースライン保存が欠ける（両レビューの must-fix）。確かめ方: concurrency のグループ式の pin（verify-trigger.test.sh が yq で照合）と、dev-environment.md の挙動表。
+- 追加: workflow_dispatch を ref 無制限で通すと、作業ブランチの手動実行で 45 分枠の計測ビルドが走る。確かめ方: coverage の if の pin（main ref 限定）。
+- 追加: ジョブの if をファイル全体の件数で確かめるテストは、条件の付け替えを検出できない。確かめ方: yq でジョブごとに照合する書き直しと、static と coverage の if を入れ替えた変異での red 確認（exit=1）。
+- 変化なし: ドラフト抑止・types・集約の skipped 対応の筋（round 1 のまま）。

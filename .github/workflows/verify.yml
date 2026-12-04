@@ -32,12 +32,13 @@ on:
 permissions:
   contents: read
 
-# 同じPRで新しい push が来たら古い実行を打ち切る。main では打ち切らない:
-# 連続したマージで検査が互いに cancel され、octocov のベースライン artifact が
-# 欠けるのを防ぐため、main では必ず完走させる（グループは ref ごとに分かれる）。
+# 同じ PR で新しい push が来たら古い実行を打ち切る。push イベント（main・trunk-merge/**）
+# は sha をグループに入れて互いに独立させる: 同じグループで待機する実行は後続に置き換えられ、
+# 間のコミットの検査と octocov のベースライン保存が欠けるため、push はすべて完走させる
+# （グループが sha ごとに分かれるため cancel-in-progress は実質 PR にだけ効く）。
 concurrency:
-  group: verify-${{ github.ref }}
-  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+  group: verify-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  cancel-in-progress: true
 
 env:
   # CI だけで効く cargo / mise の設定（ローカルの開発環境には影響させない）。
@@ -305,14 +306,11 @@ jobs:
     name: octocov (coverage diff)
     runs-on: ubuntu-24.04
     timeout-minutes: 45
-    # coverage は main への push（ベースラインの保存）と手動実行だけに絞る。
+    # coverage は main での実行だけに絞る（push によるベースラインの保存と、main に対する手動実行）。
     # PR では実行しない: ゲートではなく情報提供のみで、マシン時間の割に使われていないため。
-    if: (github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'workflow_dispatch'
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     permissions:
       contents: read
-      # PR へのカバレッジコメント投稿に必要。fork PR の読み取り専用 token では投稿が
-      # スキップされるだけで job は落とさない。
-      pull-requests: write
       # base ブランチ（main）の過去レポート artifact の取得と、保存のたびに前の main の
       # レポート artifact を削除する掃除に必要（octocov-action の公式例が actions: write
       # を付与）。

@@ -1,11 +1,13 @@
 #!/usr/bin/env bash
 # verify.yml と security-scan.yml のトリガー構成の検査（Issue #1035）。
-# 次の構成がそろわないと、ドラフト中の無駄な実行・main の自己キャンセル・
+# yq でジョブごと・キーごとに照合する（ファイル全体の grep では、条件が
+# 別のジョブに付け替えられても件数が同じで通ってしまうため）。
+# 次の構成がそろわないと、ドラフト中の無駄な実行・main の検査欠け・
 # PR での coverage 実行が残る:
 #   1. pull_request の types に ready_for_review を含む 4 種
-#   2. 全ジョブがドラフトの PR では起動しない（job レベルの if）
-#   3. cancel-in-progress が main では無効
-#   4. coverage が main push と手動実行だけに絞られている
+#   2. 全ジョブがドラフトの PR では起動しない（ジョブごとの if）
+#   3. concurrency が PR では ref・push では sha でグループ化される
+#   4. coverage が main での push と手動実行だけに絞られている
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -13,41 +15,45 @@ VERIFY="$ROOT/.github/workflows/verify.yml"
 SECSCAN="$ROOT/.github/workflows/security-scan.yml"
 failures=()
 
-TYPES='    types: [opened, synchronize, reopened, ready_for_review]'
-DRAFT_IF="    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false"
+want() {
+  # want <name> <file> <yq-expression> <expected>
+  local got
+  got="$(yq -r "$3" "$2")"
+  [[ "$got" == "$4" ]] || failures+=("$1: got $(printf '%q' "$got"), want $(printf '%q' "$4")")
+}
 
-# --- verify.yml ---
-grep -qxF "$TYPES" "$VERIFY" || \
-  failures+=("verify.yml: pull_request types（ready_for_review を含む 4 種）が無い")
+DRAFT_IF="github.event_name != 'pull_request' || github.event.pull_request.draft == false"
+TYPES='[opened, synchronize, reopened, ready_for_review]'
 
-# ドラフト抑止の if は static / lint / test の 3 ジョブに必要（集約は always() 付きの別形）。
-count=$(grep -cxF "$DRAFT_IF" "$VERIFY")
-[[ "$count" -eq 3 ]] || \
-  failures+=("verify.yml: ドラフト抑止の if が 3 ジョブ（static/lint/test）に無い（$count 件）")
+# --- verify.yml: トリガーの types ---
+want verify-types "$VERIFY" '.["on"].pull_request.types' "$TYPES"
 
-grep -qxF "    if: always() && (github.event_name != 'pull_request' || github.event.pull_request.draft == false)" "$VERIFY" || \
-  failures+=("verify.yml: 集約 verify ジョブのドラフト抑止つき if が無い")
+# --- verify.yml: ジョブごとのドラフト抑止 ---
+want verify-static-if "$VERIFY" '.jobs.static["if"]' "$DRAFT_IF"
+want verify-lint-if "$VERIFY" '.jobs.lint["if"]' "$DRAFT_IF"
+want verify-test-if "$VERIFY" '.jobs.test["if"]' "$DRAFT_IF"
+want verify-aggregate-if "$VERIFY" '.jobs.verify["if"]' \
+  "always() && ($DRAFT_IF)"
+want verify-prsize-if "$VERIFY" '.jobs["pr-size"]["if"]' \
+  "github.event_name == 'pull_request' && github.event.pull_request.draft == false"
 
-grep -qxF "    if: github.event_name == 'pull_request' && github.event.pull_request.draft == false" "$VERIFY" || \
-  failures+=("verify.yml: pr-size のドラフト抑止つき if が無い")
+# --- verify.yml: coverage は main での push と手動実行だけ ---
+want verify-coverage-if "$VERIFY" '.jobs.coverage["if"]' \
+  "github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')"
 
-grep -qxF "  cancel-in-progress: \${{ github.ref != 'refs/heads/main' }}" "$VERIFY" || \
-  failures+=("verify.yml: main では cancel-in-progress を効かせない条件が無い")
+# --- verify.yml: concurrency は PR では ref・push では sha でグループ化 ---
+want verify-concurrency-group "$VERIFY" '.concurrency.group' \
+  'verify-${{ github.event_name == '"'"'pull_request'"'"' && github.ref || github.sha }}'
+want verify-concurrency-cancel "$VERIFY" '.concurrency["cancel-in-progress"]' 'true'
 
-grep -qxF "    if: (github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'workflow_dispatch'" "$VERIFY" || \
-  failures+=("verify.yml: coverage を main push と手動実行に絞る if が無い")
+# --- verify.yml: coverage が pull-requests: write を持たない ---
+want verify-coverage-no-pr-write "$VERIFY" '.jobs.coverage.permissions["pull-requests"]' 'null'
 
-if grep -qxF "    if: github.event_name != 'push' || github.ref == 'refs/heads/main'" "$VERIFY"; then
-  failures+=("verify.yml: coverage の古い if（PR でも実行する形）が残っている")
-fi
-
-# --- security-scan.yml ---
-grep -qxF "$TYPES" "$SECSCAN" || \
-  failures+=("security-scan.yml: pull_request types（ready_for_review を含む 4 種）が無い")
-
-count=$(grep -cxF "$DRAFT_IF" "$SECSCAN")
-[[ "$count" -eq 3 ]] || \
-  failures+=("security-scan.yml: ドラフト抑止の if が 3 ジョブ（gitleaks/semgrep/osv-scanner）に無い（$count 件）")
+# --- security-scan.yml: types とジョブごとのドラフト抑止 ---
+want secscan-types "$SECSCAN" '.["on"].pull_request.types' "$TYPES"
+want secscan-gitleaks-if "$SECSCAN" '.jobs.gitleaks["if"]' "$DRAFT_IF"
+want secscan-semgrep-if "$SECSCAN" '.jobs.semgrep["if"]' "$DRAFT_IF"
+want secscan-osv-if "$SECSCAN" '.jobs["osv-scanner"]["if"]' "$DRAFT_IF"
 
 if [[ ${#failures[@]} -gt 0 ]]; then
   printf '%s\n' "${failures[@]}" >&2
