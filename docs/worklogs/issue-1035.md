@@ -14,3 +14,15 @@
   確かめ方: verify ジョブの needs 評価の静的な読み取り（skipped を success 扱いにする分岐の有無）と、この Issue の PR で `mise run verify` チェックが success になること。
 - 失敗の筋: security-scan のドラフト抑止を verify とずらし、ドラフト PR で security-scan だけが走り続ける。
   確かめ方: 両ファイルのドラフト条件の静的な読み取りと、ドラフトの間の synchronize で security-scan のジョブも起動しないこと。
+
+## 実装者メモ（round 1）
+
+対象 head: 3a9018ae675305dbba069ef58e69696cd3ae1dd5
+
+1. 詰まった箇所: 手順 6: `mise run verify` が actions-lock-check（pullfrog.yml の unpinned uses）・hk trailing-whitespace（同じく pullfrog.yml）・verify-run.test.sh で失敗。いずれも `scripts/red-check origin/main` で main 単体に再現することを確かめ、自分の変更と無関係の既存の失敗と切り分けた。新規テストを executable bit 付きでコミットしたため agent-gh-resign が表現できず署名なしの push になり、mode を 644 に直す修正コミットを足した（main には hatai の署名なしコミットも既にあり、署名必須ではないと判断）。
+2. 曖昧だった文: 「変更を退避した同じツリーで再現する失敗は環境起因として、verify の内訳と再現確認を PR 本文の「確認方法/検証」に書いて先へ進めてよい」（docs/agents/implement-issue-details.md「verify の失敗が自分の変更と無関係に見えるとき」）。「退避した同じツリー」は stash による退避を指すと読めるが、red-check で origin/main 単体に再現させる方が厳密なためそちらで代用した。
+3. 仮定と解釈: 差分が workflow の YAML とドキュメントとシェルのテストだけで Rust のコードに触れないため、cargo の lint / test のローカル完走は検査対象として意味を持たないと判断し、変更面を覆う静的検査（jactionlint・shellcheck・script-test）の個別実行で担保する解釈を取った。coverage の needs 非含有は集約ジョブの定義を読んで確かめた。
+4. 足りなかった情報・検証手段: ドラフト抑止の実挙動（skipped ジョブが必須チェックをどう満たすか）は PR を Draft で運用するこの PR 自身でしか確かめられず、push 前に完全な検証はできない。
+5. 改善案: docs/agents/implement-issue-details.md の「verify の失敗が自分の変更と無関係に見えるとき」に「red-check で前の実装（または origin/main）に当てて再現を確かめる方法でもよい」旨を足す。scripts/tests/ のテストは実行ビットを付けない決まりであることが scripts/script-test.sh かスキルに書かれていると今回の mode のやり直しを防げる。
+
+使ったスキル: implement-issue、diagnosing-bugs（verify 失敗の切り分け）
