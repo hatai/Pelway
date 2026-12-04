@@ -36,7 +36,7 @@ skill `command-team` から、特定の条件でだけ必要になる詳細を�
    python3 -I scripts/review-extract --start <start> --end <end> --jobs 16 > "$work/extract.json"
    ```
 
-2. 本番の分類の前に、GLM の較正スレッドで参照例を確かめる。`docs/agents/review-finding-calibration.json` の `.inputs` だけを `$work/calibration-input.json` に写す。較正スレッドには、その入力を分類して `.expected` と同じ形の JSON だけを `$work/calibration-output.json` に書くよう指示し、出力が `.expected` と一致することを `jq -S` の出力比較で確かめる。一致しなければ本番の分類を始めず、分類表か参照例を改善ループに回す。較正が通ったら GLM の分類スレッドを 1 本立てる。T3 Code では `delegate_task` を使い、provider は `opencode`、model は `agent-team.toml` の `[agents.opencode]` に登録された GLM とする。棚卸し担当の指示は次の 4 行だけにする。分類の方法、出力契約、出力先の命名は `docs/agents/review-finding-classes.md`「分類スレッドの出力契約」に従うため、指示に繰り返し書かない。
+2. 本番の分類の前に、GLM の較正スレッドで参照例を確かめる。`docs/agents/review-finding-calibration.json` の `.inputs` だけを `$work/calibration-input.json` に写す。較正スレッドには、その入力を分類して `.expected` と同じ形の JSON だけを `$work/calibration-output.json` に書くよう指示する。一致は `jq -S .expected docs/agents/review-finding-calibration.json > $work/calibration-expected.json`、`jq -S . $work/calibration-output.json > $work/calibration-actual.json`、`cmp -s $work/calibration-expected.json $work/calibration-actual.json` で確かめる。参照例はこの PR のレビューで見る版管理済みの判断例とする。一致しなければ本番の分類を始めず、分類表か参照例を改善ループに回す。較正が通ったら GLM の分類スレッドを 1 本立てる。T3 Code では `delegate_task` を使い、provider は `opencode`、model は `agent-team.toml` の `[agents.opencode]` に登録された GLM とする。棚卸し担当の指示は次の 4 行だけにする。分類の方法、出力契約、出力先の命名は `docs/agents/review-finding-classes.md`「分類スレッドの出力契約」に従うため、指示に繰り返し書かない。
 
    ```text
    週次ダイジェストの分類スレッドとして、分類表の出力契約どおりに classification.json を作る。
