@@ -23,11 +23,51 @@ skill `command-team` から、特定の条件でだけ必要になる詳細を�
 - 判断期限を過ぎても判断が残っている PR は、報告の期限切れの一覧に書く。期限切れの検出は報告の到着を待たず、転記済みの「判断の記録」の期限を指揮役が毎回の巡回で GitHub の実状態と照合して行い（`docs/agents/grokbot-runbook.md` の「2. ボードと巡回」の巡回の処理順）、期限を過ぎて残っている判断は同書の「7. エスカレーションと停滞」に回す（回した判断はエスカレーションの記録で追跡し、巡回ごとに再通知しない。同項の決まり）。
 - 7 日という期間は目安であり、運用実績で見直す。
 
+
+### レビュー指摘の週次ダイジェスト
+
+棚卸し担当は、開いている PR の棚卸しと同じ週次処理で、レビュー指摘・QA 不合格・すり抜けのダイジェストを常設 Issue #1023 に投稿する。対象期間は実施日の前日で終わる 7 日間（UTC）とし、棚卸しが遅れたときも前回の実施日まで遡って期間を伸ばさない（週ごとの比較を保つため）。抽出スクリプトの `--start` と `--end` は両端を含む。
+
+1. 期間ごとの作業ディレクトリを gitignore 済みの `.eval-workspace/` の下に作り、前週分を抽出する。生データはコミットしない。
+
+   ```bash
+   work=".eval-workspace/review-digest/<start>-<end>"
+   mkdir -p "$work"
+   python3 -I scripts/review-extract --start <start> --end <end> --jobs 16 > "$work/extract.json"
+   ```
+
+2. GLM の分類スレッドを 1 本立てる。T3 Code では `delegate_task` を使い、provider は `opencode`、model は `agent-team.toml` の `[agents.opencode]` に登録された GLM とする。指揮役の指示は次の 4 行だけにする。分類の方法、出力契約、出力先の命名は `docs/agents/review-finding-classes.md`「分類スレッドの出力契約」に従うため、指示に繰り返し書かない。
+
+   ```text
+   週次ダイジェストの分類スレッドとして、分類表の出力契約どおりに classification.json を作る。
+   対象期間: <start>〜<end>（UTC）
+   分類表: docs/agents/review-finding-classes.md
+   抽出結果: .eval-workspace/review-digest/<start>-<end>/extract.json
+   ```
+
+   出力先は `.eval-workspace/review-digest/<start>-<end>/classification.json` で固定する。分類スレッドは同じ worktree の `.eval-workspace/` を読み書きできる。別の一時ディレクトリに置くときは、指示の抽出結果の行だけをそのパスに変える。リポジトリや GitHub は変更させない。
+
+3. 分類 JSON を受け取ったら、件数の集計と Markdown への変換は必ず決定的なスクリプトで行う。終了コード 1 のときは投稿せず、エラー行を分類スレッドに返して出力だけを直させる。
+
+   ```bash
+   python3 -I scripts/review-digest \
+     --extraction "$work/extract.json" \
+     --classification "$work/classification.json" \
+     --classes docs/agents/review-finding-classes.md \
+     > "$work/digest.md"
+   ```
+
+4. `digest.md` を常設 Issue #1023 に週次コメントとして投稿する。投稿後、コメント URL を `docs/worklogs/<日付>-inventory.md` に写し、棚卸しの報告 PR から辿れるようにする。
+
+   ```bash
+   scripts/agent-gh dev issue comment 1023 --body-file "$work/digest.md"
+   ```
+
 ### 成果の出し方
 
 棚卸し担当は main から作った自分の worktree でしか書き込めず、指揮役の作業ログ（巡回記録）には書けない。成果は次の 2 ファイルに書き、棚卸し Issue の主 PR（報告 PR）で指揮役に渡す。
 
-- `docs/worklogs/<日付>-inventory.md`: 対象にした PR ごとの判断案・理由・判断期限、期限切れの判断の一覧
+- `docs/worklogs/<日付>-inventory.md`: 対象にした PR ごとの判断案・理由・判断期限、期限切れの判断の一覧、週次ダイジェストのコメント URL
 - `docs/worklogs/<日付>-curation.md`: 定期キュレーションの候補リスト（`docs/agents/grokbot-runbook.md` の「12. 作業ログの定期キュレーション」の出力）
 
 棚卸し担当は棚卸し Issue の実装担当として、skill `implement-issue` の手順どおりに動く（Issue の占有・実装者メモ・Draft PR・レビューの委託と `[文書のずれ]` の nit の扱い・Approve の確認・Draft の解除・終わりの報告）。報告 PR の本文には `Closes #<棚卸し Issue の番号>` と、割り当ての行から写した `Implementer:` の行を書く。終わりの報告は指揮役の巡回と `finished` の通知で拾われる。
@@ -43,7 +83,7 @@ skill `command-team` から、特定の条件でだけ必要になる詳細を�
 ````markdown
 ### 目的
 
-開いている PR の週次の棚卸しと、作業ログの定期キュレーションを行い、成果を報告 PR で指揮役に渡す。
+開いている PR の週次の棚卸しと、作業ログの定期キュレーション、レビュー指摘の週次ダイジェストの投稿を行い、成果を報告 PR で指揮役に渡す。
 
 ### 背景・前提
 
@@ -51,8 +91,9 @@ skill `command-team` から、特定の条件でだけ必要になる詳細を�
 
 ### 受け入れ条件
 
-- `docs/worklogs/<日付>-inventory.md` に、対象にした PR ごとの判断案・理由・判断期限と、期限切れの判断の一覧がある → 該当ファイルを読む
+- `docs/worklogs/<日付>-inventory.md` に、対象にした PR ごとの判断案・理由・判断期限と、期限切れの判断の一覧と、週次ダイジェストのコメント URL がある → 該当ファイルを読む
 - `docs/worklogs/<日付>-curation.md` にキュレーションの候補リストがある → 該当ファイルを読む
+- 常設 Issue #1023 に、実施日の前日で終わる 7 日間（UTC）を対象にした週次ダイジェストのコメントがある → Issue #1023 のコメント
 - 上の 2 ファイルとこの Issue の実装者メモ（`docs/worklogs/issue-<この Issue の番号>.md`）だけを含む報告 PR がある → PR の変更ファイル一覧
 - `mise run verify` と `pr-size` が PR の head で通る → PR のチェック
 - マージまで行う

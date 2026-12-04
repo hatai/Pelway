@@ -19,6 +19,10 @@ are read from the single prescribed parenthesis and entries are deduplicated by 
 annotations re-quoted after the parenthesis are not part of the identity — (`[残る]` continuations are marked
 `carried_over` and never count as candidates; ledger entries match must-fix findings only)
 whose review was submitted before the declaration.
+
+`bug_investigations` lists merged PRs in the range whose body references a concrete
+`docs/worklogs/bugs/<slug>/report.md` path and whose diff actually adds that file. It is input for the weekly
+escapee classification in docs/agents/review-finding-classes.md.
 """
 import argparse
 from concurrent.futures import ThreadPoolExecutor
@@ -30,7 +34,7 @@ from datetime import date, datetime, time, timedelta, timezone
 from time import sleep
 from pathlib import Path
 from urllib.parse import urlencode
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 REVIEW_BOT = "pelway-review[bot]"
 DEV_BOT = "pelway-dev[bot]"
 QA_BOT = "pelway-qa[bot]"
@@ -38,6 +42,8 @@ TEAM_REVIEW_STATES = {"APPROVED", "CHANGES_REQUESTED", "DISMISSED"}
 SECTION_KINDS = {"## must-fix": "must-fix", "## 別 Issue": "separate-issue", "## nit": "nit"}
 RESOLUTION_RE = re.compile(r"^-\s+(?P<location>\S+)\s+(?P<marker>撤回|取り下げ|反論受入|反論受け入れ)\s*[:：]")
 LEDGER_HEADING = "## 撤回した指摘"
+REPORT_PATH_RE = re.compile(r"docs/worklogs/bugs/[^\s`)\]<>]+/report\.md")
+LINKED_ISSUE_RE = re.compile(r"(?:Part of|Closes)\s+#(\d+)")
 LEDGER_RE = re.compile(r"^-\s+(?P<location>\S+)\s+(?P<summary>.*?)（(?P<reason>反論による|再判定による|hatai の決定)[^）]*?撤回した round (?P<round>\d+)[^）]*）")
 def parse_ledger(line):
     match = LEDGER_RE.match(line)
@@ -453,6 +459,40 @@ def extract(args):
         current = by_number.get(number)
         if current is None or (pr.get("updated_at") or "") >= (current.get("updated_at") or ""):
             by_number[number] = pr
+    investigations = []
+    for number in sorted(by_number):
+        pr = by_number[number]
+        merged_at = pr.get("merged_at") or ""
+        if not merged_at or not in_period(merged_at):
+            continue
+        body = pr.get("body") or ""
+        report = REPORT_PATH_RE.search(body)
+        head = pr.get("head") or {}
+        head_ref = (head.get("ref") or "") if isinstance(head, dict) else ""
+        looks_like_report = (pr.get("title") or "").startswith("調査報告") or head_ref.startswith("agent/investigate-")
+        if not report and not looks_like_report:
+            continue
+        files = api_paginated(agent_gh, f"repos/{args.repo}/pulls/{number}/files", {})
+        report_paths = sorted(
+            item.get("filename") for item in files
+            if isinstance(item, dict) and item.get("status") == "added" and REPORT_PATH_RE.fullmatch(item.get("filename") or "")
+        )
+        if report and report.group(0) in report_paths:
+            report_path = report.group(0)
+        elif len(report_paths) == 1:
+            report_path = report_paths[0]
+        else:
+            continue
+        linked = LINKED_ISSUE_RE.search(body)
+        investigations.append({
+            "number": number,
+            "url": pr.get("html_url") or f"https://github.com/{args.repo}/pull/{number}",
+            "title": pr.get("title") or "",
+            "merged_at": merged_at,
+            "report_path": report_path,
+            "linked_issue": int(linked.group(1)) if linked else None,
+            "body": body,
+        })
     candidates = []
     for number in sorted(by_number):
         pr = by_number[number]
@@ -468,6 +508,7 @@ def extract(args):
     output_prs = [result for result in results if result is not None]
     return {"schema_version": SCHEMA_VERSION, "repo": args.repo, "range": {"start": args.start, "end": args.end, "timezone": "UTC",},
         "prs": output_prs,
+        "bug_investigations": investigations,
     }
 def main(argv=None):
     args = parse_args(argv)

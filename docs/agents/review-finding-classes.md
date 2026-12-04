@@ -18,3 +18,28 @@
 - 「その他」が繰り返し出るときは、分類の不足として改善ループの材料にする。
 ## 改訂
 この表の改訂は改善ループを通す。分類の追加・統合・削除・定義の変更は、skill `command-team` 手順 4「改善ループ」の材料として扱い、skill `improve-skills` の入口に乗せる。週次ダイジェストや個別の集計スクリプトで、この表と別の分類を足さない。
+
+## 分類スレッドの出力契約
+
+週次ダイジェストの分類スレッドは、この表と `scripts/review-extract` の出力を読み、次の JSON だけを成果物として書く。件数を数えるのは分類スレッドではなく `scripts/review-digest` であり、分類スレッドは件数表や Markdown を書かない。
+
+```json
+{
+  "schema_version": 1,
+  "classifications": [
+    {"finding_id": "r123-must-fix-1", "class": "テスト不足", "root_cause_pattern": "missing-negative-test"}
+  ],
+  "escapees": [
+    {"report_pr": 601, "cause_pr": 555, "basis": "報告が PR #555 の変更を原因と示している"}
+  ],
+  "non_escapees": [
+    {"report_pr": 602, "basis": "原因は外部サービスの障害で、merge 後の変更ではない"}
+  ]
+}
+```
+
+- `classifications` には、抽出 JSON で `in_period` が true のレビューに含まれる finding を全部入れる。`kind` が `must-fix`、`nit`、`separate-issue` のどれでも外さない。同じ内容が複数のレビューや round に現れたときも、抽出された finding ごとに分類する。週次コメントの「指摘」は、この出現項目の件数であり、重複を除いた論理的な件数ではない。
+- `class` は上の表の分類名を一字どおり使う。`root_cause_pattern` は小文字英数字とハイフンだけの 2〜80 文字の slug にし、同じ根本原因には週をまたいで同じ slug を使う。slug は分類ではなく、レビュー指摘を生んだ作業側の欠け方を短く表す（例: `missing-negative-test`、`scanned-responsibilities`、`premature-push`）。根本原因パターンは繰り返しを検出するための粗い単位とし、個別の指摘・PR・ファイル名を写した使い捨ての slug を作らない。近い意味の既存 slug があるときはそれを使う。
+- 抽出 JSON の `bug_investigations` には、対象期間にマージされ、報告ファイル `docs/worklogs/bugs/<slug>/report.md` を実際に追加した PR が入る。この報告 PR は、`escapees` と `non_escapees` のどちらか一方に 1 回だけ入れる。merge 後の変更がバグ調査の原因になったと報告から読めるものだけを `escapees` に入れる。原因の変更が PR 番号で読めるときは `cause_pr` に入れ、読めないときは `null` または `"unknown"` にする。`basis` には判断の根拠を 1 文で書く。
+- finding が多いときは、ID 順に 50 件程度へ分けて読み、分類した分を出力 JSON に追記しながら進める。最後に全 finding が 1 回ずつ入ったことを確かめる。キーワードの有無だけで機械的に分類せず、各 finding の本文を読んで分類と根本原因パターンを決める。
+- 出力先は、棚卸し担当が作った期間ごとの作業ディレクトリの `classification.json` とする。`scripts/review-digest` が終了コード 1 で拒否した出力は、指摘された行を直してから引き渡す。
