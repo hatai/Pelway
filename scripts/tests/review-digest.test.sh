@@ -104,7 +104,7 @@ check() {
 run_digest "$ROOT/classification.json" "$ROOT/out.md"
 rc=$?
 check "digest exits 0" test "$rc" -eq 0
-check "renders the headline counts" grep -q '指摘: 3 件（誤検知 3 件）' "$ROOT/out.md"
+check "renders the headline counts" grep -q '指摘: 3 件' "$ROOT/out.md" && grep -q '誤検知: 3 件' "$ROOT/out.md"
 check "renders excluded candidate count" grep -q '指摘ではない抽出候補: 1 件' "$ROOT/out.md"
 check "renders excluded candidate reasons" grep -q '| status-note | 1 |' "$ROOT/out.md"
 check "renders QA and escapee counts" bash -c 'grep -q "QA 不合格: 1 件" "$1" && grep -q "すり抜け: 1 件" "$1"' _ "$ROOT/out.md"
@@ -162,6 +162,9 @@ empty_escape_basis["escapees"][0]["basis"] = ""
 bad_cause = json.loads(json.dumps(base))
 bad_cause["escapees"][0]["cause_pr"] = True
 (root / "bad-cause.json").write_text(json.dumps(bad_cause, ensure_ascii=False), encoding="utf-8")
+for name, value in [("bad-cause-array", []), ("bad-cause-object", {})]:
+    row = json.loads(json.dumps(base)); row["escapees"][0]["cause_pr"] = value
+    (root / f"{name}.json").write_text(json.dumps(row, ensure_ascii=False), encoding="utf-8")
 uncovered = json.loads(json.dumps(base))
 del uncovered["non_escapees"]
 (root / "uncovered.json").write_text(json.dumps(uncovered, ensure_ascii=False), encoding="utf-8")
@@ -189,10 +192,11 @@ run_digest "$ROOT/old-schema.json" "$ROOT/old-schema.md"
 check "older classification schemas are rejected" test "$?" -ne 0
 run_digest "$ROOT/bad-escape.json" "$ROOT/bad-escape.md"
 check "escapees outside the extraction are rejected" test "$?" -ne 0
-run_digest "$ROOT/empty-escape-basis.json" "$ROOT/empty-escape-basis.md"
-check "empty escape bases are rejected" test "$?" -ne 0
-run_digest "$ROOT/bad-cause.json" "$ROOT/bad-cause.md"
-check "boolean cause_pr values are rejected" test "$?" -ne 0
+run_digest "$ROOT/empty-escape-basis.json" "$ROOT/empty-escape-basis.md"; rc=$?
+check "empty escape bases are rejected with exit 1 and a named error" bash -c 'test "$1" -eq 1 && grep -q "basis" "$2"' _ "$rc" "$ROOT/stderr"
+run_digest "$ROOT/bad-cause.json" "$ROOT/bad-cause.md"; rc=$?
+check "boolean cause_pr values are rejected with exit 1 and a named error" bash -c 'test "$1" -eq 1 && grep -q "cause_pr" "$2"' _ "$rc" "$ROOT/stderr"
+for bad in array object; do run_digest "$ROOT/bad-cause-$bad.json" "$ROOT/bad-cause-$bad.md"; rc=$?; check "non-scalar cause_pr $bad is rejected" bash -c 'test "$1" -eq 1 && grep -q "cause_pr" "$2"' _ "$rc" "$ROOT/stderr"; done
 run_digest "$ROOT/uncovered.json" "$ROOT/uncovered.md"
 check "bug investigations without an escape judgment are rejected" test "$?" -ne 0
 

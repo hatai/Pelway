@@ -211,9 +211,9 @@ def render(extraction, by_id, nonfindings, ordered_findings, findings, period_re
     classified_ids = [fid for fid in ordered_findings if fid in by_id]
     class_counts = Counter(row["class"] for row in by_id.values())
     events = resolution_events(extraction)
-    false_positive_ids = sorted({fid for fid, _kind in events})
-    withdrawn = len({fid for fid, kind in events if kind == "withdrawn"})
-    rebuttal = len({fid for fid, kind in events if kind == "rebuttal_accepted"})
+    false_positive_ids = sorted({fid for fid, _kind in events if fid not in nonfindings})
+    withdrawn = len({fid for fid, kind in events if kind == "withdrawn" and fid not in nonfindings})
+    rebuttal = len({fid for fid, kind in events if kind == "rebuttal_accepted" and fid not in nonfindings})
     stats = defaultdict(lambda: {"prs": set(), "reviews": 0, "findings": 0, "rounds": set()})
     for entry in period_reviews:
         reviewer = entry["review"].get("reviewer", {})
@@ -231,7 +231,8 @@ def render(extraction, by_id, nonfindings, ordered_findings, findings, period_re
     lines = [
         f"### 週次ダイジェスト {rng.get('start', 'unknown')}〜{rng.get('end', 'unknown')}（{rng.get('timezone', 'UTC')}）",
         "",
-        f"指摘: {len(classified_ids)} 件（誤検知 {len(false_positive_ids)} 件）",
+        f"指摘: {len(classified_ids)} 件",
+        f"誤検知: {len(false_positive_ids)} 件（成立週の集計。指摘件数の内数ではない）",
         f"指摘ではない抽出候補: {len(nonfindings)} 件",
         f"QA 不合格: {len(failures)} 件",
         f"すり抜け: {len(escape_keys)} 件",

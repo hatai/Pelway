@@ -34,7 +34,7 @@ import sys
 from datetime import date, datetime, time, timedelta, timezone
 from time import sleep
 from pathlib import Path
-from urllib.parse import urlencode
+from urllib.parse import quote, urlencode
 SCHEMA_VERSION = 2
 REVIEW_BOT = "pelway-review[bot]"
 DEV_BOT = "pelway-dev[bot]"
@@ -473,16 +473,25 @@ def extract(args):
             item.get("filename") for item in files
             if isinstance(item, dict) and item.get("status") == "added" and REPORT_PATH_RE.fullmatch(item.get("filename") or "")
         )
-        if report and report.group(0) in report_paths:
-            report_path = report.group(0)
-        elif len(report_paths) == 1:
-            report_path = report_paths[0]
-        else:
+        if not report_paths:
             continue
-        ref = pr.get("merge_commit_sha") or "main"
-        content = api_json(agent_gh, f"repos/{args.repo}/contents/{report_path}?{urlencode({'ref': ref})}")
+        report_path = report.group(0) if report and report.group(0) in report_paths else report_paths[0]
+        ref = pr.get("merge_commit_sha")
+        if not isinstance(ref, str) or not re.fullmatch(r"[0-9a-f]{40}", ref):
+            sys.stderr.write(f"review-extract: merged report PR {number} is missing merge_commit_sha\n")
+            raise SystemExit(1)
+        content = api_json(agent_gh, f"repos/{args.repo}/contents/{quote(report_path, safe='/')}?{urlencode({'ref': ref})}")
         encoded = content.get("content", "") if isinstance(content, dict) else ""
-        report_body = base64.b64decode(encoded.replace("\n", "")).decode("utf-8") if encoded else ""
+        report_bodies = {}
+        try:
+            for path in report_paths:
+                item = api_json(agent_gh, f"repos/{args.repo}/contents/{quote(path, safe='/')}?{urlencode({'ref': ref})}") if path != report_path else content
+                data = item.get("content", "") if isinstance(item, dict) else ""
+                report_bodies[path] = base64.b64decode(data.replace("\n", "")).decode("utf-8") if data else ""
+            report_body = report_bodies[report_path]
+        except (ValueError, UnicodeDecodeError) as exc:
+            sys.stderr.write(f"review-extract: cannot read report body for PR {number}: {exc}\n")
+            raise SystemExit(1)
         linked = LINKED_ISSUE_RE.search(body)
         investigations.append({
             "number": number,
@@ -493,6 +502,8 @@ def extract(args):
             "linked_issue": int(linked.group(1)) if linked else None,
             "merge_commit_sha": pr.get("merge_commit_sha"),
             "report_body": report_body,
+            "report_paths": report_paths,
+            "report_bodies": report_bodies,
             "body": body,
         })
     candidates = []

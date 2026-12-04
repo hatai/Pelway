@@ -24,7 +24,7 @@ def write(name, value):
     (root / name).write_text(json.dumps(value, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 def pull(number, updated, body="", merged=None, title=None):
     return {"number": number, "html_url": f"https://github.com/hatai/Pelway/pull/{number}", "updated_at": updated, "state": "closed",
-            "body": body, "merged_at": merged, "title": title or f"PR {number}"}
+            "body": body, "merged_at": merged, "title": title or f"PR {number}", "merge_commit_sha": (f"{number:040x}" if merged else None)}
 def review(number, rid, user, state, submitted, commit, body, linked=True):
     item = {"id": rid, "user": user, "state": state, "submitted_at": submitted, "commit_id": commit, "body": body}
     if linked:
@@ -178,7 +178,7 @@ case "$rest" in
   pulls/*/reviews*) n="${rest#pulls/}"; emit "reviews-${n%%/*}.json" ;;
   issues/*/comments*) n="${rest#issues/}"; emit "comments-${n%%/*}.json" ;;
   pulls/*/files*) n="${rest#pulls/}"; emit "files-${n%%/*}.json" ;;
-  contents/docs/worklogs/bugs/*) printf '%s' '{"content":"bWVyZ2UtdGltZSByZXBvcnQgYm9keQ==\n"}' ;;
+  contents/docs/worklogs/bugs/*) ref="${rest##*ref=}"; printf '{\"content\":\"%s\\n\"}' "$(printf 'merge-time report body %s' "$ref" | base64 -w0)" ;;
   *) echo "unexpected endpoint: $3" >&2; exit 9 ;;
 esac
 AGENTGH
@@ -235,7 +235,7 @@ check "reads the reason from the prescribed parenthesis only" jqok '.prs[7].roun
 check "counts distinct findings at one location once each" jqok '.prs[6].rounds[0].reviews[0].findings[1].resolution.withdrawn == true and .prs[6].rounds[0].reviews[1].findings[2].resolution.withdrawn == true'
 check "does not resolve when earlier candidates are ambiguous" jqok '.prs[4].number == 128 and ([.prs[4].rounds[0].reviews[0].findings[].resolution.withdrawn] == [false,false])'
 check "collects only merged bug investigation report PRs in the range" jqok '.bug_investigations | map(.number) == [135,141,142] and .[0].report_path == "docs/worklogs/bugs/legacy-assignment-rows/report.md" and .[0].linked_issue == 710 and .[0].merged_at == "2026-11-17T13:00:00Z"'
-check "keeps the report body at merge time" jqok '.bug_investigations[0].report_body == "merge-time report body"'
+check "keeps the report body at merge time" jqok '.bug_investigations[0].report_body == "merge-time report body 0000000000000000000000000000000000000087"'
 check "detects an unmarked PR by the added report file" jqok '.bug_investigations[2].number == 142 and .bug_investigations[2].report_path == "docs/worklogs/bugs/unmarked-report/report.md"'
 check "keeps the investigation body and link for classification" jqok '.bug_investigations[0].url == "https://github.com/hatai/Pelway/pull/135" and (.bug_investigations[0].body | contains("Part of #710"))'
 cp "$ROOT/out.json" "$ROOT/out-first.json"
