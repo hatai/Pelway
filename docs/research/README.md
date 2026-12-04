@@ -25,5 +25,6 @@ v0.7の技術選定を、既存のOSSと競合の構成と比べた調査です�
 |---|---|
 | [サンドボックス隔離の測定](sandbox-isolation-measurements.md) | WSL2+rootless PodmanでのgVisor（runsc）とcrunの比較。起動時間、syscall互換性、資源使用量、egress拒否、KVM可否 |
 | [Slint と Tauri＋React のクライアント比較](slint-tauri-client-measurements.md) | Slint 1.18.1 と Tauri を比較した過去の測定記録。読み上げ時の ListView の重さ（#3867）、可変高の仮想リスト、#10861 の再現可否、wry の Linux のインライン変換、型生成（ts-rs/specta）、wasm-opt の WASM サイズ |
+| [sandbox の中から書けるファイルがホストの権限で動くか](sandbox-host-exec-paths.md) | 開発環境（AI 開発チーム）の道具の調査で、v0.7 の技術選定には含めない。pitchfork 2.33.1 の supervisor が worktree の `pitchfork.toml` を読む条件（起動時のカレントディレクトリがプロジェクト内のときだけ。supervisor のログで確認）と、ホストの `mise run agent-watch-install` が sandbox 書き込み可の `~/.cargo`・`~/.rustup`・`~/.local/share/mise` から実行・読み込むファイルの実測（ptrace）。経路はあり。塞ぐための Issue は #976・#977（#570 の調査） |
 
 v0.7 の技術選定に含める文書の判定は「MVP前に検証」「将来の候補」「見送り」の3つです。開発環境（AI 開発チーム）の道具の調査は、文書ごとのおすすめに従います。記載は公式ドキュメントと公開リポジトリにもとづき、実機での検証はしていません（測定報告を除く）。
