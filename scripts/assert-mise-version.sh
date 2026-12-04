@@ -13,7 +13,11 @@ if [[ ! "$expected" =~ ^[0-9]{4}\.[0-9]+\.[0-9]+$ ]]; then
   echo "usage: $0 <YYYY.M.P>" >&2
   exit 2
 fi
-actual="$(mise --version | awk 'NR == 1 {print $1; exit}' || true)"
+if ! out="$(mise --version)"; then
+  echo "::error::mise --version failed"
+  exit 1
+fi
+actual="$(printf '%s\n' "$out" | awk 'NR == 1 {print $1; exit}')"
 if [[ "$actual" != "$expected" ]]; then
   echo "::error::mise version mismatch (expected ${expected}, got ${actual})"
   exit 1

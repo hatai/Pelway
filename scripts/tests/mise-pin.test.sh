@@ -38,32 +38,44 @@ ASSERT_EXEMPT="mise-bump.yml"
 # 埋め合わせられるため。base64 は、リテラルブロックなど複数行の値を 1 つの値のまま
 # 検査するため（改行で分けると、各行が形式に合う複数行の値が有効な pin に見える。
 # Action に渡るのは改行を含む 1 つの値で、版としては無効）。
+# 文字列でない値（数値など）は @base64 が落ちる前に BADTYPE:<値> にする。
 setup_versions() {
-  yq -r '.jobs[].steps[]? | select(.uses // "" | test("^jdx/mise-action@")) | (.with.version // "MISSING") | @base64' "$1"
+  yq -r '.jobs[].steps[]? | select(.uses // "" | test("^jdx/mise-action@")) | (.with.version // "MISSING") | if tag == "!!str" then . else "BADTYPE:" + tostring end | @base64' "$1"
 }
 
 # check_file <file>: 違反を 1 行 1 件で標準出力に出す。違反があれば 1、無ければ 0 を返す。
 check_file() {
-  local f="$1" base found=0 njobs i jname v pin uniq a
+  local f="$1" base found=0 njobs i jname v pin uniq a raw b64
   local versions=()
   base="$(basename "$f")"
   njobs="$(yq '.jobs | length' "$f")"
   for ((i = 0; i < njobs; i++)); do
     jname="$(yq -r ".jobs | to_entries[$i] | .key" "$f")"
-    while IFS= read -r b64; do
-      v="$(printf '%s' "$b64" | base64 -d)"
-      if [[ "$v" == "MISSING" ]]; then
-        printf '%s: job %s の mise-action に .with.version が無い\n' "$f" "$jname"
-        found=1
-        continue
-      fi
-      if [[ ! "$v" =~ ^v?[0-9]{4}\.[0-9]+\.[0-9]+$ ]]; then
-        printf '%s: job %s の mise-action の .with.version が YYYY.M.P 形式でない（%s）\n' "$f" "$jname" "$v"
-        found=1
-        continue
-      fi
-      versions+=("${v#v}")
-    done < <(yq -r ".jobs | to_entries[$i] | .value.steps[]? | select(.uses // \"\" | test(\"^jdx/mise-action@\")) | (.with.version // \"MISSING\") | @base64" "$f")
+    # yq の出力を一旦変数に取る（プロセス置換では yq の失敗を受け取れない）。
+    if ! raw="$(yq -r ".jobs | to_entries[$i] | .value.steps[]? | select(.uses // \"\" | test(\"^jdx/mise-action@\")) | (.with.version // \"MISSING\") | if tag == \"!!str\" then . else \"BADTYPE:\" + tostring end | @base64" "$f")"; then
+      printf '%s: job %s で .with.version の抽出に失敗した\n' "$f" "$jname"
+      found=1
+    elif [[ -n "$raw" ]]; then
+      while IFS= read -r b64; do
+        v="$(printf '%s' "$b64" | base64 -d)"
+        if [[ "$v" == "MISSING" ]]; then
+          printf '%s: job %s の mise-action に .with.version が無い\n' "$f" "$jname"
+          found=1
+          continue
+        fi
+        if [[ "$v" == "BADTYPE:"* ]]; then
+          printf '%s: job %s の mise-action の .with.version が文字列でない（%s）\n' "$f" "$jname" "${v#BADTYPE:}"
+          found=1
+          continue
+        fi
+        if [[ ! "$v" =~ ^v?[0-9]{4}\.[0-9]+\.[0-9]+$ ]]; then
+          printf '%s: job %s の mise-action の .with.version が YYYY.M.P 形式でない（%s）\n' "$f" "$jname" "$v"
+          found=1
+          continue
+        fi
+        versions+=("${v#v}")
+      done <<< "$raw"
+    fi
     # Assert は Setup の直後になければならない。step 列を S（mise-action）・A（Assert）・-（その他）に
     # 写し、SA の対を除いた残りに S・A があれば違反（順序の崩れと数の不一致の両方を検出する。
     # ファイル全体の総数だと job 間の相殺を、件数の一致だけだと順序の崩れを検出できない）。
@@ -131,7 +143,7 @@ check_file() {
 # （比べないと「workflow どうしで版が食い違う」は絶対に失敗しない）。
 # 違反を 1 行 1 件で標準出力に出す。違反があれば 1、無ければ 0。mise-action の workflow が無ければ 2。
 check_tree() {
-  local dir="$1" f out rc n=0 found=0 pair pairs="" distinct nuses
+  local dir="$1" f out rc n=0 found=0 pair pairs="" distinct nuses sv b64
   for f in "$dir"/*.yml "$dir"/*.yaml; do
     [[ -f "$f" ]] || continue
     # 対象判定も yq の parse に委ねる。テキストの prefilter だと、YAML として有効な
@@ -149,13 +161,18 @@ check_tree() {
       printf '%s\n' "$out"
       found=1
     fi
+    if ! sv="$(setup_versions "$f")"; then
+      printf '%s: .with.version の抽出に失敗した\n' "$f"
+      found=1
+      continue
+    fi
     while IFS= read -r b64; do
       [[ -n "$b64" ]] || continue
       pair="$(printf '%s' "$b64" | base64 -d)"
       if [[ "$pair" =~ ^v?[0-9]{4}\.[0-9]+\.[0-9]+$ ]]; then
         pairs+="${pair#v} $f"$'\n'
       fi
-    done < <(setup_versions "$f")
+    done <<< "$sv"
   done
   if [[ "$n" -eq 0 ]]; then
     printf '%s: mise-action を使う workflow が無い\n' "$dir"
@@ -277,6 +294,13 @@ expect_bad "$work/bad/env-decoy.yml" '.with.version が無い' "env の version 
 { job_head a; mise_setup; printf '        with:\n          version: |\n            v2026.12.0\n            v2026.12.0\n'; mise_assert 'bash scripts/assert-mise-version.sh 2026.12.0'; } >"$work/bad/multiline-pin.yml"
 expect_bad "$work/bad/multiline-pin.yml" 'YYYY.M.P 形式でない' "複数行の .with.version で失敗しない"
 
+# .with.version が数値（YAML の !!int）。GitHub Actions は数値の入力を文字列に
+# 変えるが、静的検査で版の指定そのものを見逃さない。正しい pin との混在も試す。
+{ job_head a; mise_setup v2026.12.0; mise_setup 2026; } >"$work/bad/numeric-pin.yml"
+expect_bad "$work/bad/numeric-pin.yml" '文字列でない' "数値の .with.version と正しい pin の混在で失敗しない"
+{ job_head a; mise_setup 2026; } >"$work/bad/numeric-only.yml"
+expect_bad "$work/bad/numeric-only.yml" '文字列でない' "版が数値だけの workflow で失敗しない"
+
 sa "$work/bad/assert-form.yml" 'bash scripts/assert-mise-version.sh v2026.12.0'
 expect_bad "$work/bad/assert-form.yml" 'run が厳密な形でない' "Assert の引数に v 付きの版を渡す形で失敗しない"
 
@@ -342,6 +366,11 @@ fi
 printf '#!/usr/bin/env bash\necho "2026.12.0 linux-x64 (2026-12-02)"\n' >"$mise_stub/mise"
 if PATH="$mise_stub:$PATH" bash "$ROOT/scripts/assert-mise-version.sh" 2026.12.1 >/dev/null 2>&1; then
   failures+=("assert-mise-version.sh が版の不一致で成功する")
+fi
+# 一致する版を出したあとに非 0 で終わる mise: 版の比較だけでは失敗にできない。
+printf '#!/usr/bin/env bash\necho "2026.12.0 linux-x64 (2026-12-02)"\nexit 1\n' >"$mise_stub/mise"
+if PATH="$mise_stub:$PATH" bash "$ROOT/scripts/assert-mise-version.sh" 2026.12.0 >/dev/null 2>&1; then
+  failures+=("assert-mise-version.sh が mise --version の失敗を握り潰す")
 fi
 
 # ---- ツリー（workflow 間）の検査の試験。
