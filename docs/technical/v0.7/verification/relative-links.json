@@ -117,6 +117,10 @@
   },
   {
     "from": "body/03-ai-bot-runtime.md",
+    "to": "../../../adr/0015-inspection-gate-fail-closed.md"
+  },
+  {
+    "from": "body/03-ai-bot-runtime.md",
     "to": "13-operational-defaults.md"
   },
   {
@@ -274,6 +278,10 @@
   {
     "from": "body/10-domestic-only.md",
     "to": "../../../adr/0009-hybrid-approval-with-preapproved-types.md"
+  },
+  {
+    "from": "body/11-integrations.md",
+    "to": "../../../adr/0015-inspection-gate-fail-closed.md"
   },
   {
     "from": "body/11-integrations.md",

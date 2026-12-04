@@ -39,7 +39,7 @@ Apple siliconのGPUをLinux VMから直接使える前提を置かない。ロ�
 
 Linuxはrootless Podmanを推奨。X11/Wayland、fcitx5/IBusを別試験にする。host kernel共有のcontainer隔離をmicroVMと同じ強度とは言わない。Apple containerのVMも構成・管理権限次第であり、他OSより無条件に安全とは断定しない。
 
-起動単位はpostgres、server、runner、integration gateway、sandbox controller、stub/local inference、dummy mail、task sandbox。`app` と `sandbox` networkを分け、DBはsandboxから到達不能にする。未確認のruntimeは外向き遮断を実証するまで機密実行に使わない。
+起動単位はpostgres、server、runner、integration gateway、sandbox controller、stub/local inference、dummy mail、task sandbox。`app`・`sandbox-internal`・`egress-external` のnetworkを分け、task sandboxはsandbox-internalだけに接続し、egress gatewayだけがsandbox-internalとegress-externalを結ぶ。DBはsandboxから到達不能にする。未確認のruntimeは外向き遮断を実証するまで機密実行に使わない。
 
 外部連携を使う場合だけ、gatewayから許可済みAdapterへの別出口を設ける。本体推論・DB・sandboxへ広いインターネット接続を与えない。外部サービスのcallbackを受けるためにローカルhostへ勝手にtunnelや公開portを作らない。polling/loopback bridgeで足りるか、公開ingressが将来必要かは11の制約として扱う。
 

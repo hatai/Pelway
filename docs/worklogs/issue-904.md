@@ -253,3 +253,19 @@
   確かめ方: 同テストの前半（旧版を検証する・部分エスケープ・`\x` 形式の各一時 workflow で失敗すること）と、anchored 照合に pin の版を厳密に埋め込むこと
 - なし（理由: 受け入れ条件 1 は切り分けコメント https://github.com/hatai/Pelway/issues/904#issuecomment-7337310604 に結果が残っており、コードで確かめるものではない）
 - なし（理由: 受け入れ条件 2〜4 は main に入った後の nightly の run で確かめるもので、この PR の差分では確かめられない）
+
+## 失敗の筋の見直し（round 8）
+
+変化なし（理由: origin/main の取り込みと docs/dev-environment.md の衝突解消だけで、確かめる差分の意味は変わっていない）
+
+## 実装者メモ（round 8）
+
+対象 head: このコミット自身（開発リードの指示に従い、merge commit にメモをまとめた）
+
+1. 詰まった箇所: 手順 6: ローカル verify が差分と無関係の環境要因で続けて落ちた。(a) 各コマンドが `--tmpfs /dev/shm` の新しい bwrap sandbox で走るため /dev/shm の中身は呼び出し間で持続しない（同じコマンド内で `mkdir` して渡す必要がある）、(b) ディスク残量が mbx の gc.min_free_size（既定 50GiB）を割り mbx gc が構築中の target を回収して書き込みが ENOENT になった、(c) TMPDIR=/tmp や worktree 内では verify-pelway の dir_chain_safe が nobody 所有の祖先（/tmp・/home）を拒否して FAIL、(d) worktree 内 TMPDIR は mbx session の unix socket が SUN_LEN を超えた。`cargo clean` で 45G 確保、`MBX_TARGET_KEEP=<worktree>` で managed target を gc から保護、TMPDIR=/dev/shm/<短い名> を実行コマンド内で作って通した（479 秒、全タスク pass）
+2. 曖昧だった文: 「main の取り込みは merge で行い、各 hunk を解消する前に、両側の変更の意図を一次情報（コミット・PR・Issue）まで遡って確かめる」（.agents/skills/implement-issue/SKILL.md の手順 9「修正依頼」）
+3. 仮定と解釈: docs/dev-environment.md の衝突は、版の記述（HEAD 側の v2026.12.0）と秘密の記述（main 側の Trunk Flaky Tests upload の secrets）が別の bullet で両立すると解釈し、両方残した。落とした側は無し
+4. 足りなかった情報・検証手段: 衝突は dev-environment.md だけで、workflow 各ファイルは自動 merge で pin が v2026.12.0 のまま残ることは、`git diff origin/main -- .github/workflows/` と `bash scripts/tests/mise-pin.test.sh`（PASS）で確かめた
+5. 改善案: docs/agents/implement-issue-details.md の「verify の失敗が自分の変更と無関係に見えるとき」に「容量・mbx gc の回収・TMPDIR の祖先の権限を先に確かめる」旨を足す
+
+使ったスキル: implement-issue
