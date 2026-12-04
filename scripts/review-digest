@@ -172,6 +172,32 @@ def validate_classification(classification, findings, allowed_classes, investiga
         die("missing escape judgments for report PRs: " + ", ".join(map(str, uncovered)))
     return by_id, nonfindings, valid_escapees
 
+def resolution_events(extraction):
+    rng = extraction.get("range", {})
+    start = rng.get("start", "")
+    end = rng.get("end", "")
+    submitted_by_url = {}
+    for pr in extraction.get("prs", []):
+        for round_item in pr.get("rounds", []):
+            for review in round_item.get("reviews", []):
+                submitted_by_url[review.get("url", "")] = review.get("submitted_at", "")
+    events = {}
+    for pr in extraction.get("prs", []):
+        for round_item in pr.get("rounds", []):
+            for review in round_item.get("reviews", []):
+                for finding in review.get("findings", []):
+                    fid = finding.get("id")
+                    for evidence in (finding.get("resolution") or {}).get("evidence", []):
+                        kind = evidence.get("type")
+                        if kind not in {"withdrawn", "rebuttal_accepted"}:
+                            continue
+                        submitted = evidence.get("submitted_at") or submitted_by_url.get(evidence.get("review_url", ""), "")
+                        if not (start <= submitted[:10] <= end):
+                            continue
+                        key = (fid, kind)
+                        events.setdefault(key, {"finding": finding, "evidence": evidence, "submitted_at": submitted})
+    return events
+
 def qa_failures(extraction):
     failures = []
     for pr in extraction.get("prs", []):
@@ -184,12 +210,10 @@ def qa_failures(extraction):
 def render(extraction, by_id, nonfindings, ordered_findings, findings, period_reviews, escapees, investigations, classes):
     classified_ids = [fid for fid in ordered_findings if fid in by_id]
     class_counts = Counter(row["class"] for row in by_id.values())
-    false_positive_ids = [
-        fid for fid in classified_ids
-        if findings[fid]["finding"].get("resolution", {}).get("withdrawn") or findings[fid]["finding"].get("resolution", {}).get("rebuttal_accepted")
-    ]
-    withdrawn = sum(1 for fid in false_positive_ids if findings[fid]["finding"].get("resolution", {}).get("withdrawn"))
-    rebuttal = sum(1 for fid in false_positive_ids if findings[fid]["finding"].get("resolution", {}).get("rebuttal_accepted"))
+    events = resolution_events(extraction)
+    false_positive_ids = sorted({fid for fid, _kind in events})
+    withdrawn = len({fid for fid, kind in events if kind == "withdrawn"})
+    rebuttal = len({fid for fid, kind in events if kind == "rebuttal_accepted"})
     stats = defaultdict(lambda: {"prs": set(), "reviews": 0, "findings": 0, "rounds": set()})
     for entry in period_reviews:
         reviewer = entry["review"].get("reviewer", {})
@@ -212,7 +236,7 @@ def render(extraction, by_id, nonfindings, ordered_findings, findings, period_re
         f"QA 不合格: {len(failures)} 件",
         f"すり抜け: {len(escape_keys)} 件",
         "",
-        "件数は `in_period` のレビューと QA だけを数える。すり抜けは、分類スレッドが merge 後の変更によるバグ調査と判定した報告を、原因の変更ごとに数える。",
+        "件数は `in_period` のレビューと QA だけを数える。誤検知は、取り下げ・反論受入が記録された週に数える。すり抜けは、分類スレッドが merge 後の変更によるバグ調査と判定した報告を、原因の変更ごとに数える。",
         "",
         "#### 分類別の件数",
         "",
@@ -275,10 +299,11 @@ def render(extraction, by_id, nonfindings, ordered_findings, findings, period_re
     lines += ["", "#### 誤検知", "", f"取り下げ: {withdrawn} 件 / 反論受入: {rebuttal} 件"]
     if false_positive_ids:
         for fid in false_positive_ids:
-            item = findings[fid]
-            finding = item["finding"]
-            label = by_id[fid]["class"]
-            lines.append(f"- [{cell(finding.get('location', fid))}]({finding.get('review_url', '')}): {cell(finding.get('text', ''))}（{cell(label)}）")
+            kinds = sorted(kind for event_fid, kind in events if event_fid == fid)
+            event = events[(fid, kinds[0])]
+            finding = event["finding"]
+            kind_text = "・".join("取り下げ" if kind == "withdrawn" else "反論受入" for kind in kinds)
+            lines.append(f"- [{cell(finding.get('location', fid))}]({finding.get('review_url', '')})（{kind_text}）")
     else:
         lines.append("- なし")
     lines += ["", "#### QA 不合格", ""]

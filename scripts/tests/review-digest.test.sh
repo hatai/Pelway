@@ -18,9 +18,14 @@ def write(name, value):
     text = value if isinstance(value, str) else json.dumps(value, ensure_ascii=False, indent=2) + "\n"
     (root / name).write_text(text, encoding="utf-8")
 def finding(fid, text, withdrawn=False, rebuttal=False):
+    evidence = []
+    if withdrawn:
+        evidence.append({"type": "withdrawn", "round": 2, "submitted_at": "2026-11-11T10:00:00Z", "review_url": "https://github.com/hatai/Pelway/pull/101#pullrequestreview-12", "line": "撤回"})
+    if rebuttal:
+        evidence.append({"type": "rebuttal_accepted", "round": 2, "submitted_at": "2026-11-11T10:00:00Z", "review_url": "https://github.com/hatai/Pelway/pull/101#pullrequestreview-13", "line": "反論受入"})
     return {"id": fid, "kind": "must-fix", "location": f"scripts/{fid}.sh:1", "text": text,
             "review_url": f"https://github.com/hatai/Pelway/pull/101#review-{fid}",
-            "resolution": {"withdrawn": withdrawn, "rebuttal_accepted": rebuttal, "evidence": []}}
+            "resolution": {"withdrawn": withdrawn, "rebuttal_accepted": rebuttal, "evidence": evidence}}
 def review(rid, agent, model, round_no, findings, in_period=True):
     return {"id": rid, "url": f"https://github.com/hatai/Pelway/pull/101#pullrequestreview-{rid}", "state": "CHANGES_REQUESTED",
             "verdict": "request-changes", "submitted_at": "2026-11-10T10:00:00Z", "head_sha": "a" * 40,
@@ -34,6 +39,7 @@ write("extract.json", {
         "number": 101, "url": "https://github.com/hatai/Pelway/pull/101", "round_count": 2, "in_period_round_count": 2,
         "reviewers": [],
         "rounds": [
+            {"round": 0, "reviews": [review(10, "codex", "gpt-6.1-terra", 0, [finding("f6", "前週の指摘", withdrawn=True)], in_period=False)]},
             {"round": 1, "reviews": [review(11, "codex", "gpt-6.1-terra", 1, [finding("f1", "テストが無い", withdrawn=True)])]},
             {"round": 2, "reviews": [
                 review(12, "codex", "gpt-6.1-terra", 2, [finding("f2", "責務が散らばっている"), finding("f5", "前回の指摘は修正済みです")]),
@@ -98,7 +104,7 @@ check() {
 run_digest "$ROOT/classification.json" "$ROOT/out.md"
 rc=$?
 check "digest exits 0" test "$rc" -eq 0
-check "renders the headline counts" grep -q '指摘: 3 件（誤検知 2 件）' "$ROOT/out.md"
+check "renders the headline counts" grep -q '指摘: 3 件（誤検知 3 件）' "$ROOT/out.md"
 check "renders excluded candidate count" grep -q '指摘ではない抽出候補: 1 件' "$ROOT/out.md"
 check "renders excluded candidate reasons" grep -q '| status-note | 1 |' "$ROOT/out.md"
 check "renders QA and escapee counts" bash -c 'grep -q "QA 不合格: 1 件" "$1" && grep -q "すり抜け: 1 件" "$1"' _ "$ROOT/out.md"

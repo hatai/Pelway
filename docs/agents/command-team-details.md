@@ -36,7 +36,7 @@ skill `command-team` から、特定の条件でだけ必要になる詳細を�
    python3 -I scripts/review-extract --start <start> --end <end> --jobs 16 > "$work/extract.json"
    ```
 
-2. GLM の分類スレッドを 1 本立てる。T3 Code では `delegate_task` を使い、provider は `opencode`、model は `agent-team.toml` の `[agents.opencode]` に登録された GLM とする。棚卸し担当の指示は次の 4 行だけにする。分類の方法、出力契約、出力先の命名は `docs/agents/review-finding-classes.md`「分類スレッドの出力契約」に従うため、指示に繰り返し書かない。
+2. 本番の分類の前に、GLM の較正スレッドで参照例を確かめる。`docs/agents/review-finding-calibration.json` の `.inputs` だけを `$work/calibration-input.json` に写す。較正スレッドには、その入力を分類して `.expected` と同じ形の JSON だけを `$work/calibration-output.json` に書くよう指示し、出力が `.expected` と一致することを `jq -S` の出力比較で確かめる。一致しなければ本番の分類を始めず、分類表か参照例を改善ループに回す。較正が通ったら GLM の分類スレッドを 1 本立てる。T3 Code では `delegate_task` を使い、provider は `opencode`、model は `agent-team.toml` の `[agents.opencode]` に登録された GLM とする。棚卸し担当の指示は次の 4 行だけにする。分類の方法、出力契約、出力先の命名は `docs/agents/review-finding-classes.md`「分類スレッドの出力契約」に従うため、指示に繰り返し書かない。
 
    ```text
    週次ダイジェストの分類スレッドとして、分類表の出力契約どおりに classification.json を作る。
@@ -57,7 +57,7 @@ skill `command-team` から、特定の条件でだけ必要になる詳細を�
      > "$work/digest.md"
    ```
 
-4. `digest.md` を常設 Issue #1023 に週次コメントとして投稿する。投稿後、コメント URL・分類スレッドのモデル・分類表の版（コミット）・分類スレッドの識別子・利用量や費用（provider が返す範囲。返らないときは取得不能であったこと）を件数とは別に `docs/worklogs/<日付>-inventory.md` に写し、棚卸しの報告 PR から辿れるようにする。
+4. `digest.md` を常設 Issue #1023 に週次コメントとして投稿する。投稿後、コメント URL・較正結果・分類スレッドのモデル・分類表と参照例の版（コミット）・分類スレッドの識別子・利用量や費用（provider が返す範囲。GLM が固定額の coding-plan で API ごとの費用を返さないときは、その旨と利用量の有無）を件数とは別に `docs/worklogs/<日付>-inventory.md` に写し、棚卸しの報告 PR から辿れるようにする。
 
    ```bash
    scripts/agent-gh dev issue comment 1023 --body-file "$work/digest.md"

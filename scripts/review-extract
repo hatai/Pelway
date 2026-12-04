@@ -20,11 +20,12 @@ annotations re-quoted after the parenthesis are not part of the identity — (`[
 `carried_over` and never count as candidates; ledger entries match must-fix findings only)
 whose review was submitted before the declaration.
 
-`bug_investigations` lists merged PRs in the range whose body references a concrete
-`docs/worklogs/bugs/<slug>/report.md` path and whose diff actually adds that file. It is input for the weekly
+`bug_investigations` lists merged PRs in the range whose diff actually adds a concrete
+`docs/worklogs/bugs/<slug>/report.md` file, and carries the report body at the merge commit. It is input for the weekly
 escapee classification in docs/agents/review-finding-classes.md.
 """
 import argparse
+import base64
 from concurrent.futures import ThreadPoolExecutor
 import json
 import re
@@ -478,6 +479,10 @@ def extract(args):
             report_path = report_paths[0]
         else:
             continue
+        ref = pr.get("merge_commit_sha") or "main"
+        content = api_json(agent_gh, f"repos/{args.repo}/contents/{report_path}?{urlencode({'ref': ref})}")
+        encoded = content.get("content", "") if isinstance(content, dict) else ""
+        report_body = base64.b64decode(encoded.replace("\n", "")).decode("utf-8") if encoded else ""
         linked = LINKED_ISSUE_RE.search(body)
         investigations.append({
             "number": number,
@@ -487,6 +492,7 @@ def extract(args):
             "report_path": report_path,
             "linked_issue": int(linked.group(1)) if linked else None,
             "merge_commit_sha": pr.get("merge_commit_sha"),
+            "report_body": report_body,
             "body": body,
         })
     candidates = []

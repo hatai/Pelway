@@ -48,6 +48,7 @@ write("pulls.json", [
     pull(139, "2026-11-17T12:00:00Z", body="Part of #714\n\n記録の置き場は `docs/worklogs/bugs/<slug>/report.md`", merged="2026-11-17T13:00:00Z", title="手順: 雛形の言及"),
     pull(140, "2026-11-17T12:00:00Z", body="Part of #715\n\n`docs/worklogs/bugs/legacy-assignment-rows/report.md` を更新", merged="2026-11-17T13:00:00Z", title="修正: 既存報告の更新"),
     pull(141, "2026-11-17T12:00:00Z", body="調査報告だけを追加", merged="2026-11-17T13:00:00Z", title="調査報告: パスを本文に書かない"),
+    pull(142, "2026-11-17T12:00:00Z", body="修正と調査記録を含む", merged="2026-11-17T13:00:00Z", title="修正: 見張りの停止"),
 ])
 review_round1 = "Verdict: request-changes\nReviewed: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n\n## must-fix\n- scripts/foo.sh:12 抽出スクリプトが無い。直し方: scripts/review-extract を足す\n- docs/agents/review-finding-classes.md:1 分類表が無い。直し方: 正本を足す\n\n## 別 Issue\n- scripts/foo.sh:30 週次集計は別 Issue に回す\n\n## nit\n- scripts/foo.sh:20 出力の並びをそろえる\n\n## 検査（PR のチェック）\n- mise run verify: pass\n- pr-size: pass\n\nReviewer: agent=codex model=gpt-6.1-terra effort=low run=7001\n"
 review_round2 = "Verdict: approve\nReviewed: bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\n\n## must-fix\n- なし\n\n## nit\n- なし\n\n## 後の確認\n- scripts/foo.sh:12 撤回: 指摘の前提だった配置の読み違いが分かった\n- docs/agents/review-finding-classes.md:1 反論受入: 実装側の根拠を確認した\n\nReviewer: agent=codex model=gpt-6.1-terra effort=high run=7002\n"
@@ -148,7 +149,7 @@ write("comments-127.json", [
     comment(127, 902, DEV_BOT, "2026-11-17T08:00:00Z", round1),
     comment(127, 903, DEV_BOT, "2026-11-17T09:00:00Z", round2, updated="2026-11-17T09:30:00Z"),
 ])
-for number in (135, 136, 137, 138, 139, 140, 141):
+for number in (135, 136, 137, 138, 139, 140, 141, 142):
     write(f"reviews-{number}.json", [])
     write(f"comments-{number}.json", [])
 write("files-135.json", [{"filename": "docs/worklogs/bugs/legacy-assignment-rows/report.md", "status": "added"}])
@@ -158,6 +159,7 @@ write("files-138.json", [{"filename": "scripts/foo.sh", "status": "modified"}])
 write("files-139.json", [{"filename": "docs/agents/guide.md", "status": "modified"}])
 write("files-140.json", [{"filename": "docs/worklogs/bugs/legacy-assignment-rows/report.md", "status": "modified"}])
 write("files-141.json", [{"filename": "docs/worklogs/bugs/no-body-path/report.md", "status": "added"}])
+write("files-142.json", [{"filename": "scripts/conductor-watch.sh", "status": "modified"}, {"filename": "docs/worklogs/bugs/unmarked-report/report.md", "status": "added"}])
 PY
 cat >"$FAKE/scripts/agent-gh" <<'AGENTGH'
 #!/usr/bin/env bash
@@ -176,6 +178,7 @@ case "$rest" in
   pulls/*/reviews*) n="${rest#pulls/}"; emit "reviews-${n%%/*}.json" ;;
   issues/*/comments*) n="${rest#issues/}"; emit "comments-${n%%/*}.json" ;;
   pulls/*/files*) n="${rest#pulls/}"; emit "files-${n%%/*}.json" ;;
+  contents/docs/worklogs/bugs/*) printf '%s' '{"content":"bWVyZ2UtdGltZSByZXBvcnQgYm9keQ==\n"}' ;;
   *) echo "unexpected endpoint: $3" >&2; exit 9 ;;
 esac
 AGENTGH
@@ -203,7 +206,7 @@ check "uses round summaries for the main round assignment" jqok '.prs[0].rounds[
 check "extracts must-fix nit and separate-issue findings" jqok '.prs[0].rounds[0].reviews[0].findings | map(.kind) == ["must-fix","must-fix","separate-issue","nit"]'
 check "does not extract dash-written none markers as findings" jqok '.prs[0].rounds[1].reviews[0].findings == []'
 check "extracts finding location text and review link" jqok '.prs[0].rounds[0].reviews[0].findings[0] | .location == "scripts/foo.sh:12" and .text == "抽出スクリプトが無い。直し方: scripts/review-extract を足す" and .review_url == "https://github.com/hatai/Pelway/pull/123#pullrequestreview-501"'
-check "marks the withdrawal in a later round" jqok '.prs[0].rounds[0].reviews[0].findings[0].resolution.withdrawn == true and .prs[0].rounds[0].reviews[0].findings[0].resolution.evidence[0].type == "withdrawn"'
+check "marks the withdrawal in a later round" jqok '.prs[0].rounds[0].reviews[0].findings[0].resolution.withdrawn == true and .prs[0].rounds[0].reviews[0].findings[0].resolution.evidence[0].type == "withdrawn" and (.prs[0].rounds[0].reviews[0].findings[0].resolution.evidence[0].submitted_at | length) > 0'
 check "marks the accepted rebuttal in a later round" jqok '.prs[0].rounds[0].reviews[0].findings[1].resolution.rebuttal_accepted == true and .prs[0].rounds[0].reviews[0].findings[1].resolution.evidence[0].type == "rebuttal_accepted"'
 check "does not resolve unrelated findings" jqok '.prs[0].rounds[0].reviews[0].findings[2].resolution.withdrawn == false and .prs[0].rounds[0].reviews[0].findings[2].resolution.rebuttal_accepted == false'
 check "reads the valid QA pass and ignores edited or non-QA comments" jqok '.prs[0].qa.verdict == "pass" and .prs[0].qa.sha == "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" and .prs[0].qa.run == "https://github.com/hatai/Pelway/actions/runs/12345"'
@@ -231,7 +234,9 @@ check "scopes ledger parsing to the withdrawal section" jqok '.prs[7].rounds[0].
 check "reads the reason from the prescribed parenthesis only" jqok '.prs[7].rounds[0].reviews[0].findings[2].resolution.withdrawn == true and .prs[7].rounds[0].reviews[0].findings[2].resolution.rebuttal_accepted == false'
 check "counts distinct findings at one location once each" jqok '.prs[6].rounds[0].reviews[0].findings[1].resolution.withdrawn == true and .prs[6].rounds[0].reviews[1].findings[2].resolution.withdrawn == true'
 check "does not resolve when earlier candidates are ambiguous" jqok '.prs[4].number == 128 and ([.prs[4].rounds[0].reviews[0].findings[].resolution.withdrawn] == [false,false])'
-check "collects only merged bug investigation report PRs in the range" jqok '.bug_investigations | map(.number) == [135,141] and .[0].report_path == "docs/worklogs/bugs/legacy-assignment-rows/report.md" and .[0].linked_issue == 710 and .[0].merged_at == "2026-11-17T13:00:00Z"'
+check "collects only merged bug investigation report PRs in the range" jqok '.bug_investigations | map(.number) == [135,141,142] and .[0].report_path == "docs/worklogs/bugs/legacy-assignment-rows/report.md" and .[0].linked_issue == 710 and .[0].merged_at == "2026-11-17T13:00:00Z"'
+check "keeps the report body at merge time" jqok '.bug_investigations[0].report_body == "merge-time report body"'
+check "detects an unmarked PR by the added report file" jqok '.bug_investigations[2].number == 142 and .bug_investigations[2].report_path == "docs/worklogs/bugs/unmarked-report/report.md"'
 check "keeps the investigation body and link for classification" jqok '.bug_investigations[0].url == "https://github.com/hatai/Pelway/pull/135" and (.bug_investigations[0].body | contains("Part of #710"))'
 cp "$ROOT/out.json" "$ROOT/out-first.json"
 run_extract "$ROOT/out-second.json"
