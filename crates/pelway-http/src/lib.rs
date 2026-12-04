@@ -140,6 +140,137 @@ const DRAIN_LIMIT_BYTES: usize = 1024 * 1024;
 const MEMBER_ID_HEADER: &str = "x-pelway-member-id";
 const MEMBER_KIND_HEADER: &str = "x-pelway-member-kind";
 
+/// CORS の許可 Origin を読む環境変数。値はカンマ区切りの完全一致 Origin。
+pub const CORS_ALLOWED_ORIGINS_ENV: &str = "PELWAY_CORS_ALLOWED_ORIGINS";
+
+const DEFAULT_CORS_ALLOWED_ORIGINS: [&str; 2] = ["pelway://app", "http://localhost:5173"];
+const CORS_ALLOW_METHODS: &str = "GET, POST";
+const CORS_ALLOW_HEADERS: &str = "content-type, x-pelway-member-id, x-pelway-member-kind";
+
+/// CORS 設定の読み取り失敗。入力値はエラー文言に含めない（設定値をログへ持ち出さない）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CorsConfigError(&'static str);
+
+impl std::fmt::Display for CorsConfigError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "invalid CORS origin list ({})", self.0)
+    }
+}
+
+impl std::error::Error for CorsConfigError {}
+
+/// CORS の Origin 許可リスト。比較は Origin ヘッダーの文字列との完全一致。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CorsConfig {
+    allowed_origins: Vec<String>,
+}
+
+impl Default for CorsConfig {
+    fn default() -> Self {
+        Self::new(DEFAULT_CORS_ALLOWED_ORIGINS).expect("default CORS origins are valid")
+    }
+}
+
+impl CorsConfig {
+    /// 許可リストを明示して作る。`*`・空要素・path/query/fragment 付きは拒否する。
+    ///
+    /// # Errors
+    /// 1 件でも Origin として使えない値があるとき [`CorsConfigError`]。
+    pub fn new<I, S>(origins: I) -> Result<Self, CorsConfigError>
+    where
+        I: IntoIterator<Item = S>,
+        S: Into<String>,
+    {
+        let mut allowed_origins = Vec::new();
+        for origin in origins {
+            let origin = origin.into();
+            if !valid_origin(&origin) {
+                return Err(CorsConfigError("not an exact origin"));
+            }
+            allowed_origins.push(origin);
+        }
+        if allowed_origins.is_empty() {
+            return Err(CorsConfigError("empty"));
+        }
+        Ok(Self { allowed_origins })
+    }
+
+    /// 環境変数 [`CORS_ALLOWED_ORIGINS_ENV`] から読む。未設定なら既定値。
+    ///
+    /// # Errors
+    /// 設定値がカンマ区切りの完全一致 Origin リストでないとき [`CorsConfigError`]。
+    pub fn from_env() -> Result<Self, CorsConfigError> {
+        Self::from_vars(|name| std::env::var(name).ok())
+    }
+
+    /// [`from_env`](Self::from_env) の本体。環境の読み取りを差し替えられる。
+    ///
+    /// # Errors
+    /// 設定値がカンマ区切りの完全一致 Origin リストでないとき [`CorsConfigError`]。
+    pub fn from_vars<F>(get: F) -> Result<Self, CorsConfigError>
+    where
+        F: Fn(&str) -> Option<String>,
+    {
+        match get(CORS_ALLOWED_ORIGINS_ENV) {
+            Some(value) => Self::new(value.split(',').map(str::trim)),
+            None => Ok(Self::default()),
+        }
+    }
+
+    /// `origin` が許可リストと完全一致するとき true。
+    #[must_use]
+    pub fn allows(&self, origin: &str) -> bool {
+        self.allowed_origins.iter().any(|allowed| allowed == origin)
+    }
+}
+
+/// Origin の構文だけを検査する。比較は正規化しない完全一致なので、ここでも
+/// 入力を書き換えない。`pelway://app` のような独自 scheme を許す。
+fn valid_origin(origin: &str) -> bool {
+    if origin.is_empty() || origin == "*" || origin.bytes().any(|b| b.is_ascii_whitespace()) {
+        return false;
+    }
+    let Some((scheme, authority)) = origin.split_once("://") else {
+        return false;
+    };
+    let mut scheme_chars = scheme.bytes();
+    if !scheme_chars.next().is_some_and(|b| b.is_ascii_alphabetic())
+        || !scheme_chars.all(|b| b.is_ascii_alphanumeric() || matches!(b, b'+' | b'-' | b'.'))
+    {
+        return false;
+    }
+    if authority.is_empty() || authority.contains(['/', '?', '#', '@']) || authority.contains('*') {
+        return false;
+    }
+    let (host, port) = if let Some(rest) = authority.strip_prefix('[') {
+        let Some((host, tail)) = rest.split_once(']') else {
+            return false;
+        };
+        let port = tail.strip_prefix(':');
+        if !tail.is_empty() && port.is_none() {
+            return false;
+        }
+        (host, port)
+    } else {
+        match authority.split_once(':') {
+            Some((host, port)) if !port.contains(':') => (host, Some(port)),
+            Some(_) => return false,
+            None => (authority, None),
+        }
+    };
+    if host.is_empty()
+        || !host
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'_'))
+    {
+        return false;
+    }
+    if let Some(port) = port {
+        return !port.is_empty() && port.bytes().all(|b| b.is_ascii_digit());
+    }
+    true
+}
+
 /// HTTP 層から見る台帳の共有状態。
 pub type SharedLedger = Arc<Mutex<ApprovalLedger>>;
 
@@ -153,6 +284,8 @@ pub enum ServeError {
     NotLoopback(SocketAddr),
     /// ソケットの失敗。
     Io(std::io::Error),
+    /// CORS の Origin 許可リストの設定が不正。
+    InvalidCorsConfig(CorsConfigError),
 }
 
 impl std::fmt::Display for ServeError {
@@ -162,6 +295,7 @@ impl std::fmt::Display for ServeError {
                 write!(f, "serve address must be exactly 127.0.0.1, got {addr}")
             }
             Self::Io(e) => write!(f, "{e}"),
+            Self::InvalidCorsConfig(e) => write!(f, "{e}"),
         }
     }
 }
@@ -191,6 +325,8 @@ pub enum HttpError {
     RequestTimeout,
     /// ヘッダーが大きすぎる、または行数が [`MAX_HEADER_LINES`] を超えた。
     HeadersTooLarge,
+    /// Origin が CORS の許可リストに無い。
+    OriginNotAllowed,
     /// ロックが poison するなど、内部状態に触れない。
     Internal,
 }
@@ -207,6 +343,7 @@ impl HttpError {
             Self::PayloadTooLarge => 413,
             Self::RequestTimeout => 408,
             Self::HeadersTooLarge => 431,
+            Self::OriginNotAllowed => 403,
             Self::Internal => 500,
         }
     }
@@ -216,6 +353,10 @@ impl HttpError {
 struct Response {
     status: u16,
     body: String,
+    /// CORS などの追加ヘッダー。本文や要求の中身は入れない。
+    headers: Vec<(&'static str, String)>,
+    /// JSON の Content-Type を付けるか。204 の空応答では付けない。
+    json_content_type: bool,
     /// 応答を書いた後に読み捨てる残りバイト数（413 のとき。本文を読み込む前に応答するため）。
     drain_after_write: Option<usize>,
     /// 拒否の結果コード。成功応答では `None`。
@@ -227,6 +368,8 @@ impl Response {
         Self {
             status,
             body: serde_json::to_string(value).expect("response serializes"),
+            headers: Vec::new(),
+            json_content_type: true,
             drain_after_write: None,
             code: None,
         }
@@ -236,9 +379,27 @@ impl Response {
         Self {
             status,
             body: serde_json::to_string(error).expect("error serializes"),
+            headers: Vec::new(),
+            json_content_type: true,
             drain_after_write: None,
             code: Some(code),
         }
+    }
+
+    fn empty(status: u16) -> Self {
+        Self {
+            status,
+            body: String::new(),
+            headers: Vec::new(),
+            json_content_type: false,
+            drain_after_write: None,
+            code: None,
+        }
+    }
+
+    fn with_header(mut self, name: &'static str, value: impl Into<String>) -> Self {
+        self.headers.push((name, value.into()));
+        self
     }
 }
 
@@ -256,6 +417,14 @@ fn headers_too_large() -> Response {
 
 fn internal_error() -> Response {
     Response::error(500, &HttpError::Internal, log::Code::Internal)
+}
+
+fn origin_not_allowed() -> Response {
+    Response::error(
+        403,
+        &HttpError::OriginNotAllowed,
+        log::Code::OriginNotAllowed,
+    )
 }
 
 /// 起動したサーバー。テスト用に待ち受けアドレスだけ返す。
@@ -457,6 +626,27 @@ pub(crate) fn serve_with_logger_salt_from(
     )
 }
 
+/// [`serve`] と同じだが、CORS の Origin 許可リストを明示する。テスト用。
+/// 通常の起動は [`CorsConfig::from_env`] を読む [`serve`] 系を使う。
+///
+/// # Errors
+/// 127.0.0.1 以外のアドレス、またはソケットの失敗。
+pub fn serve_with_cors_config(
+    addr: SocketAddr,
+    ledger: SharedLedger,
+    cors: CorsConfig,
+) -> Result<Server, ServeError> {
+    serve_inner_with_cors(
+        addr,
+        ledger,
+        Arc::new(Mutex::new(DataStore::new_demo_seeded(now_ms()))),
+        CONNECTION_DEADLINE,
+        Arc::new(log::Logger::disabled()),
+        None,
+        cors,
+    )
+}
+
 fn serve_inner(
     addr: SocketAddr,
     ledger: SharedLedger,
@@ -464,6 +654,27 @@ fn serve_inner(
     connection_deadline: std::time::Duration,
     logger: Arc<log::Logger>,
     runner: Option<Arc<pelway_runner::Runner>>,
+) -> Result<Server, ServeError> {
+    let cors = CorsConfig::from_env().map_err(ServeError::InvalidCorsConfig)?;
+    serve_inner_with_cors(
+        addr,
+        ledger,
+        store,
+        connection_deadline,
+        logger,
+        runner,
+        cors,
+    )
+}
+
+fn serve_inner_with_cors(
+    addr: SocketAddr,
+    ledger: SharedLedger,
+    store: SharedDataStore,
+    connection_deadline: std::time::Duration,
+    logger: Arc<log::Logger>,
+    runner: Option<Arc<pelway_runner::Runner>>,
+    cors: CorsConfig,
 ) -> Result<Server, ServeError> {
     // 待ち受けは 127.0.0.1 だけ（QA 18:21、リード決定 2026-11-09 19:14）。
     // 127.0.0.2 など 127/8 のほか、`::1` を含む IPv6 も拒否する。
@@ -474,12 +685,13 @@ fn serve_inner(
     let addr = listener.local_addr().map_err(ServeError::Io)?;
     std::thread::spawn(move || {
         for stream in listener.incoming() {
-            let (Ok(mut stream), ledger, store, logger, runner) = (
+            let (Ok(mut stream), ledger, store, logger, runner, cors) = (
                 stream,
                 Arc::clone(&ledger),
                 Arc::clone(&store),
                 Arc::clone(&logger),
                 runner.clone(),
+                cors.clone(),
             ) else {
                 continue;
             };
@@ -491,6 +703,7 @@ fn serve_inner(
                     connection_deadline,
                     &logger,
                     runner.as_deref(),
+                    &cors,
                 );
             });
         }
@@ -530,6 +743,7 @@ fn handle_conn(
     connection_deadline: std::time::Duration,
     logger: &log::Logger,
     runner: Option<&pelway_runner::Runner>,
+    cors: &CorsConfig,
 ) {
     let started = std::time::Instant::now();
     // 全体期限（リード決定 2026-11-09 19:15、20:36 に本文の読み取りへ拡大）:
@@ -537,7 +751,7 @@ fn handle_conn(
     // 1 回の読み取りのタイムアウトは read_once / drain が読み取りのたびに設定する。
     let deadline = deadline_at(std::time::Instant::now(), connection_deadline);
     let (response, route) = match read_request(stream, deadline) {
-        Ok(req) => route(&req, ledger, store, logger, runner),
+        Ok(req) => route(&req, ledger, store, logger, runner, cors),
         Err(resp) => (resp, log::Route::Unknown),
     };
     let elapsed_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
@@ -716,9 +930,9 @@ fn read_request(stream: &mut TcpStream, deadline: std::time::Instant) -> Result<
             _ => {}
         }
     }
-    let Some(content_length) = content_length else {
-        return Err(bad_request());
-    };
+    // HTTP/1.1 では Content-Length が無い要求の本文は空。ブラウザの GET と
+    // preflight（OPTIONS）は通常 Content-Length を付けない。
+    let content_length = content_length.unwrap_or(0);
 
     if content_length > MAX_BODY_BYTES {
         // 本文を読み込む前に 413 を返す（QA 18:21 の2点目）。
@@ -839,7 +1053,79 @@ fn match_path<'a>(template: &str, segments: &[&'a str]) -> Option<Vec<&'a str>> 
     Some(params)
 }
 
+/// CORS の preflight・actual request を経路処理の前に検査する。
+/// Origin の無い要求はブラウザ外の利用なので、これまでどおり経路処理へ進める。
 fn route(
+    req: &Request,
+    ledger: &SharedLedger,
+    store: &SharedDataStore,
+    logger: &log::Logger,
+    runner: Option<&pelway_runner::Runner>,
+    cors: &CorsConfig,
+) -> (Response, log::Route) {
+    if req.method == "OPTIONS" && header(req, "access-control-request-method").is_some() {
+        return (handle_preflight(req, cors), log::Route::Unknown);
+    }
+
+    let origin = header(req, "origin");
+    if let Some(origin) = origin
+        && !cors.allows(origin)
+    {
+        return (origin_not_allowed(), log::Route::Unknown);
+    }
+
+    let (mut response, route) = route_inner(req, ledger, store, logger, runner);
+    if let Some(origin) = origin {
+        response = response
+            .with_header("Access-Control-Allow-Origin", origin)
+            .with_header("Vary", "Origin");
+    }
+    (response, route)
+}
+
+fn requested_headers_allowed(value: Option<&str>) -> bool {
+    const ALLOWED: [&str; 3] = ["content-type", "x-pelway-member-id", "x-pelway-member-kind"];
+    value.is_none_or(|value| {
+        !value.trim().is_empty()
+            && value.split(',').map(str::trim).all(|name| {
+                ALLOWED
+                    .iter()
+                    .any(|allowed| name.eq_ignore_ascii_case(allowed))
+            })
+    })
+}
+
+fn handle_preflight(req: &Request, cors: &CorsConfig) -> Response {
+    let Some(origin) = header(req, "origin") else {
+        return origin_not_allowed();
+    };
+    if !cors.allows(origin) {
+        return origin_not_allowed();
+    }
+    if !matches!(
+        header(req, "access-control-request-method"),
+        Some("GET" | "POST")
+    ) {
+        return Response::error(
+            405,
+            &HttpError::MethodNotAllowed,
+            log::Code::MethodNotAllowed,
+        );
+    }
+    if !requested_headers_allowed(header(req, "access-control-request-headers")) {
+        return bad_request();
+    }
+    Response::empty(204)
+        .with_header("Access-Control-Allow-Origin", origin)
+        .with_header("Access-Control-Allow-Methods", CORS_ALLOW_METHODS)
+        .with_header("Access-Control-Allow-Headers", CORS_ALLOW_HEADERS)
+        .with_header(
+            "Vary",
+            "Origin, Access-Control-Request-Method, Access-Control-Request-Headers",
+        )
+}
+
+fn route_inner(
     req: &Request,
     ledger: &SharedLedger,
     store: &SharedDataStore,
@@ -1764,7 +2050,9 @@ fn handle_list_channel_messages(
 fn reason_phrase(status: u16) -> &'static str {
     match status {
         200 => "OK",
+        204 => "No Content",
         400 => "Bad Request",
+        403 => "Forbidden",
         404 => "Not Found",
         405 => "Method Not Allowed",
         408 => "Request Timeout",
@@ -1778,12 +2066,21 @@ fn reason_phrase(status: u16) -> &'static str {
 }
 
 fn write_response(stream: &mut TcpStream, resp: &Response) {
-    let head = format!(
-        "HTTP/1.1 {} {}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+    let mut head = format!(
+        "HTTP/1.1 {} {}\r\n",
         resp.status,
-        reason_phrase(resp.status),
-        resp.body.len()
+        reason_phrase(resp.status)
     );
+    if resp.json_content_type {
+        head.push_str("Content-Type: application/json\r\n");
+    }
+    for (name, value) in &resp.headers {
+        head.push_str(&format!("{name}: {value}\r\n"));
+    }
+    head.push_str(&format!(
+        "Content-Length: {}\r\nConnection: close\r\n\r\n",
+        resp.body.len()
+    ));
     let _ = stream.write_all(head.as_bytes());
     let _ = stream.write_all(resp.body.as_bytes());
     let _ = stream.flush();
