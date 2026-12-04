@@ -304,7 +304,7 @@ def apply_resolutions(rounds):
                 finding = candidates[0]
                 finding["resolution"][kind] = True
                 if not any(e["type"] == kind and e["line"] == line for e in finding["resolution"]["evidence"]):
-                    finding["resolution"]["evidence"].append({"type": kind, "round": round_item["round"], "review_url": review["url"], "line": line,})
+                    finding["resolution"]["evidence"].append({"type": kind, "round": round_item["round"], "submitted_at": review.get("submitted_at", ""), "review_url": review["url"], "line": line,})
     for round_item in rounds:
         for review in round_item["reviews"]:
             for finding in review["findings"]:
@@ -467,11 +467,6 @@ def extract(args):
             continue
         body = pr.get("body") or ""
         report = REPORT_PATH_RE.search(body)
-        head = pr.get("head") or {}
-        head_ref = (head.get("ref") or "") if isinstance(head, dict) else ""
-        looks_like_report = (pr.get("title") or "").startswith("調査報告") or head_ref.startswith("agent/investigate-")
-        if not report and not looks_like_report:
-            continue
         files = api_paginated(agent_gh, f"repos/{args.repo}/pulls/{number}/files", {})
         report_paths = sorted(
             item.get("filename") for item in files
@@ -491,6 +486,7 @@ def extract(args):
             "merged_at": merged_at,
             "report_path": report_path,
             "linked_issue": int(linked.group(1)) if linked else None,
+            "merge_commit_sha": pr.get("merge_commit_sha"),
             "body": body,
         })
     candidates = []

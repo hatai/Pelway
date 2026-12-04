@@ -143,8 +143,11 @@ def validate_classification(classification, findings, allowed_classes, investiga
             die(f"escapee report PR is outside the extraction: {report_pr}")
         if report_pr in seen_reports:
             die(f"duplicate escape judgment for report PR: {report_pr}")
-        if not (isinstance(cause_pr, int) or cause_pr in {None, "unknown"}):
+        if not ((isinstance(cause_pr, int) and not isinstance(cause_pr, bool)) or cause_pr is None or cause_pr == "unknown"):
             die(f"cause_pr for report PR {report_pr} must be an integer, null, or \"unknown\"")
+        basis = row.get("basis", "")
+        if not isinstance(basis, str) or not basis.strip():
+            die(f"escapee basis for report PR {report_pr} must be a non-empty string")
         seen_reports.add(report_pr)
         valid_escapees.append(row)
     non_escapees = classification.get("non_escapees", [])
@@ -160,6 +163,9 @@ def validate_classification(classification, findings, allowed_classes, investiga
             die(f"non_escapee report PR is outside the extraction: {report_pr}")
         if report_pr in seen_reports:
             die(f"duplicate escape judgment for report PR: {report_pr}")
+        basis = row.get("basis", "")
+        if not isinstance(basis, str) or not basis.strip():
+            die(f"non_escapee basis for report PR {report_pr} must be a non-empty string")
         seen_reports.add(report_pr)
     uncovered = sorted(set(investigations) - seen_reports)
     if uncovered:
@@ -289,8 +295,7 @@ def render(extraction, by_id, nonfindings, ordered_findings, findings, period_re
             report = investigations[row["report_pr"]]
             cause = row.get("cause_pr")
             cause_text = f"PR #{cause}" if isinstance(cause, int) else "原因の変更は未特定"
-            basis = row.get("basis") or "根拠の記載なし"
-            lines.append(f"- [PR #{row['report_pr']}]({report.get('url', '')})（{cell(report.get('report_path', ''))}）→ {cause_text}: {cell(basis)}")
+            lines.append(f"- [PR #{row['report_pr']}]({report.get('url', '')})（{cell(report.get('report_path', ''))}）→ {cause_text}")
     else:
         lines.append("- なし")
     lines.append("")

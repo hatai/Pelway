@@ -150,6 +150,12 @@ empty_basis["non_findings"][0]["basis"] = ""
 old_schema = json.loads(json.dumps(base))
 old_schema["schema_version"] = 1
 (root / "old-schema.json").write_text(json.dumps(old_schema, ensure_ascii=False), encoding="utf-8")
+empty_escape_basis = json.loads(json.dumps(base))
+empty_escape_basis["escapees"][0]["basis"] = ""
+(root / "empty-escape-basis.json").write_text(json.dumps(empty_escape_basis, ensure_ascii=False), encoding="utf-8")
+bad_cause = json.loads(json.dumps(base))
+bad_cause["escapees"][0]["cause_pr"] = True
+(root / "bad-cause.json").write_text(json.dumps(bad_cause, ensure_ascii=False), encoding="utf-8")
 uncovered = json.loads(json.dumps(base))
 del uncovered["non_escapees"]
 (root / "uncovered.json").write_text(json.dumps(uncovered, ensure_ascii=False), encoding="utf-8")
@@ -177,6 +183,10 @@ run_digest "$ROOT/old-schema.json" "$ROOT/old-schema.md"
 check "older classification schemas are rejected" test "$?" -ne 0
 run_digest "$ROOT/bad-escape.json" "$ROOT/bad-escape.md"
 check "escapees outside the extraction are rejected" test "$?" -ne 0
+run_digest "$ROOT/empty-escape-basis.json" "$ROOT/empty-escape-basis.md"
+check "empty escape bases are rejected" test "$?" -ne 0
+run_digest "$ROOT/bad-cause.json" "$ROOT/bad-cause.md"
+check "boolean cause_pr values are rejected" test "$?" -ne 0
 run_digest "$ROOT/uncovered.json" "$ROOT/uncovered.md"
 check "bug investigations without an escape judgment are rejected" test "$?" -ne 0
 
