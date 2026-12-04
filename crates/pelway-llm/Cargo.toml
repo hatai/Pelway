@@ -18,7 +18,7 @@ rig-core = { version = "=0.46.0", default-features = false }
 # rig のトランスポート実装。rig-http の HttpClientExt を reqwest 0.13 に適合させ、
 # rig-core からは HttpClientExt として見える。rustls は既定 feature のまま使う。
 # ライセンス: MIT。再試行の仕組みを独自に持たない（再送は呼出し側の責務）。
-rig-reqwest = { version = "=0.46.0" }
+rig-reqwest = { version = "=0.47.1" }
 # エラー分類で transport エラー（reqwest::Error の is_connect 等）を調べるために
 # 直接依存する。rig-reqwest と同じ 0.13 系。TLS は rustls のみ。
 # ライセンス: MIT OR Apache-2.0。
