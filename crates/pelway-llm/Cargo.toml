@@ -14,7 +14,7 @@ description = "Draft LLM gateway for Pelway: OpenAI-compatible chat and embeddin
 # 既定の feature（derive・rustls）は使わない: トランスポートは Pelway 側で作った
 # reqwest::Client を渡すため、共有クライアント（feature "reqwest"）も要らない。
 # エラーの分類（error.rs）が ProviderError から pelway 側の型への写すために使う。
-rig-core = { version = "=0.46.0", default-features = false }
+rig-core = { version = "=0.47.1", default-features = false }
 # rig のトランスポート実装。rig-http の HttpClientExt を reqwest 0.13 に適合させ、
 # rig-core からは HttpClientExt として見える。rustls は既定 feature のまま使う。
 # ライセンス: MIT。再試行の仕組みを独自に持たない（再送は呼出し側の責務）。
