@@ -159,7 +159,7 @@ write("files-138.json", [{"filename": "scripts/foo.sh", "status": "modified"}])
 write("files-139.json", [{"filename": "docs/agents/guide.md", "status": "modified"}])
 write("files-140.json", [{"filename": "docs/worklogs/bugs/legacy-assignment-rows/report.md", "status": "modified"}])
 write("files-141.json", [{"filename": "docs/worklogs/bugs/no-body-path/report.md", "status": "added"}])
-write("files-142.json", [{"filename": "scripts/conductor-watch.sh", "status": "modified"}, {"filename": "docs/worklogs/bugs/unmarked-report/report.md", "status": "added"}])
+write("files-142.json", [{"filename": "scripts/conductor-watch.sh", "status": "modified"}, {"filename": "docs/worklogs/bugs/unmarked-report/report.md", "status": "added"}, {"filename": "docs/worklogs/bugs/second-report/report.md", "status": "added"}])
 PY
 cat >"$FAKE/scripts/agent-gh" <<'AGENTGH'
 #!/usr/bin/env bash
@@ -236,7 +236,7 @@ check "counts distinct findings at one location once each" jqok '.prs[6].rounds[
 check "does not resolve when earlier candidates are ambiguous" jqok '.prs[4].number == 128 and ([.prs[4].rounds[0].reviews[0].findings[].resolution.withdrawn] == [false,false])'
 check "collects only merged bug investigation report PRs in the range" jqok '.bug_investigations | map(.number) == [135,141,142] and .[0].report_path == "docs/worklogs/bugs/legacy-assignment-rows/report.md" and .[0].linked_issue == 710 and .[0].merged_at == "2026-11-17T13:00:00Z"'
 check "keeps the report body at merge time" jqok '.bug_investigations[0].report_body == "merge-time report body 0000000000000000000000000000000000000087"'
-check "detects an unmarked PR by the added report file" jqok '.bug_investigations[2].number == 142 and .bug_investigations[2].report_path == "docs/worklogs/bugs/unmarked-report/report.md"'
+check "detects an unmarked PR by the added report file" jqok '.bug_investigations[2].number == 142 and (.bug_investigations[2].report_paths | index("docs/worklogs/bugs/unmarked-report/report.md") != null) and (.bug_investigations[2].report_paths | length == 2) and (.bug_investigations[2].report_bodies["docs/worklogs/bugs/second-report/report.md"] | contains("merge-time report body"))'
 check "keeps the investigation body and link for classification" jqok '.bug_investigations[0].url == "https://github.com/hatai/Pelway/pull/135" and (.bug_investigations[0].body | contains("Part of #710"))'
 cp "$ROOT/out.json" "$ROOT/out-first.json"
 run_extract "$ROOT/out-second.json"

@@ -2,13 +2,11 @@
 # scripts/review-digest のテスト（Issue #986）。固定の抽出 JSON と分類 JSON から、
 # 週次コメントの件数・表・詳細リンクが決定的に作られることと、不完全な分類を拒否することを確かめる。
 set -uo pipefail
-
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 ROOT="$(mktemp -d)"
 trap 'rm -rf "$ROOT"' EXIT
 failures=()
 TOOL="$REPO/scripts/review-digest"
-
 python3 - "$ROOT" <<'PY'
 import json
 import pathlib
@@ -58,7 +56,7 @@ write("extract.json", {
         {
             "number": 301, "url": "https://github.com/hatai/Pelway/pull/301", "title": "調査報告: 旧記録の割り当て行",
             "merged_at": "2026-11-10T13:00:00Z", "report_path": "docs/worklogs/bugs/legacy-assignment-rows/report.md",
-            "linked_issue": 710, "body": "原因は PR #297 の記録方式",
+            "linked_issue": 710, "body": "原因は PR #297 の記録方式", "report_paths": ["docs/worklogs/bugs/legacy-assignment-rows/report.md", "docs/worklogs/bugs/second-cause/report.md"], "report_bodies": {},
         },
         {
             "number": 302, "url": "https://github.com/hatai/Pelway/pull/302", "title": "調査報告: 外部サービスの障害",
@@ -75,8 +73,8 @@ write("classification.json", {
         {"finding_id": "f3", "class": "テスト不足", "root_cause_pattern": "missing-acceptance-test"},
     ],
     "non_findings": [{"finding_id": "f5", "reason": "status-note", "basis": "指摘ではなく修正済みの報告"}],
-    "escapees": [{"report_pr": 301, "cause_pr": 297, "basis": "報告本文が PR #297 の記録方式を原因としている"}],
-    "non_escapees": [{"report_pr": 302, "basis": "原因は外部サービスの障害"}],
+    "escapees": [{"report_pr": 301, "report_path": "docs/worklogs/bugs/legacy-assignment-rows/report.md", "cause_pr": 297, "basis": "報告本文が PR #297 の記録方式を原因としている"}, {"report_pr": 301, "report_path": "docs/worklogs/bugs/second-cause/report.md", "cause_pr": 298, "basis": "別報告は PR #298 を原因としている"}],
+    "non_escapees": [{"report_pr": 302, "report_path": "docs/worklogs/bugs/external-outage/report.md", "basis": "原因は外部サービスの障害"}],
 })
 write("classes.md", """# レビュー指摘の分類表
 ## 分類
@@ -91,7 +89,6 @@ write("classes.md", """# レビュー指摘の分類表
 | その他 | その他 | 例 |
 """)
 PY
-
 run_digest() {
   python3 -I "$TOOL" --extraction "$ROOT/extract.json" --classification "$1" --classes "$ROOT/classes.md" >"$2" 2>"$ROOT/stderr"
   return $?
@@ -100,14 +97,14 @@ check() {
   local name="$1"; shift
   if "$@"; then printf 'ok   %s\n' "$name"; else printf 'FAIL %s\n' "$name"; failures+=("$name"); fi
 }
-
 run_digest "$ROOT/classification.json" "$ROOT/out.md"
 rc=$?
 check "digest exits 0" test "$rc" -eq 0
-check "renders the headline counts" bash -c 'grep -q "指摘: 3 件" "$1" && grep -q "誤検知: 3 件" "$1"' _ "$ROOT/out.md"
+check "renders the headline counts" bash -c 'grep -q "指摘: 3 件" "$1" && grep -q "誤検知: 2 件" "$1"' _ "$ROOT/out.md"
+check "renders unconfirmed false positive count" grep -q '誤検知の未確認候補: 1 件' "$ROOT/out.md"
 check "renders excluded candidate count" grep -q '指摘ではない抽出候補: 1 件' "$ROOT/out.md"
 check "renders excluded candidate reasons" grep -q '| status-note | 1 |' "$ROOT/out.md"
-check "renders QA and escapee counts" bash -c 'grep -q "QA 不合格: 1 件" "$1" && grep -q "すり抜け: 1 件" "$1"' _ "$ROOT/out.md"
+check "renders QA and escapee counts" bash -c 'grep -q "QA 不合格: 1 件" "$1" && grep -q "すり抜け: 2 件" "$1"' _ "$ROOT/out.md"
 check "renders every classification row including zero rows" bash -c 'grep -q "| テスト不足 | 2 |" "$1" && grep -q "| 設計 | 1 |" "$1" && grep -q "| 形式・様式 | 0 |" "$1"' _ "$ROOT/out.md"
 check "renders root cause pattern counts with examples" grep -Fq '| テスト不足 | missing-acceptance-test | 2 | [scripts/f1.sh:1](https://github.com/hatai/Pelway/pull/101#review-f1), [scripts/f3.sh:1](https://github.com/hatai/Pelway/pull/101#review-f3) |' "$ROOT/out.md"
 check "groups reviewer and model statistics" grep -q '| codex | gpt-6.1-terra | 1 | 2 | 2 | 2 |' "$ROOT/out.md"
@@ -116,7 +113,6 @@ check "links false positive details" grep -q '\[scripts/f1.sh:1\](https://github
 check "links QA failures and escapees" bash -c 'grep -q "PR #101" "$1" && grep -q "run-1" "$1" && grep -q "PR #301" "$1" && grep -q "PR #297" "$1"' _ "$ROOT/out.md"
 run_digest "$ROOT/classification.json" "$ROOT/out-second.md"
 check "same input produces byte-identical markdown" cmp -s "$ROOT/out.md" "$ROOT/out-second.md"
-
 python3 - "$ROOT" <<'PY'
 import json
 import pathlib
@@ -169,7 +165,6 @@ uncovered = json.loads(json.dumps(base))
 del uncovered["non_escapees"]
 (root / "uncovered.json").write_text(json.dumps(uncovered, ensure_ascii=False), encoding="utf-8")
 PY
-
 run_digest "$ROOT/missing.json" "$ROOT/missing.md"
 check "missing classifications are rejected" test "$?" -ne 0
 run_digest "$ROOT/invalid.json" "$ROOT/invalid.md"
@@ -199,7 +194,6 @@ check "boolean cause_pr values are rejected with exit 1 and a named error" bash 
 for bad in array object; do run_digest "$ROOT/bad-cause-$bad.json" "$ROOT/bad-cause-$bad.md"; rc=$?; check "non-scalar cause_pr $bad is rejected" bash -c 'test "$1" -eq 1 && grep -q "cause_pr" "$2"' _ "$rc" "$ROOT/stderr"; done
 run_digest "$ROOT/uncovered.json" "$ROOT/uncovered.md"
 check "bug investigations without an escape judgment are rejected" test "$?" -ne 0
-
 if ((${#failures[@]})); then
   printf 'FAIL %s\n' "${failures[@]}"
   exit 1
