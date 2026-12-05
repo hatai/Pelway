@@ -311,3 +311,16 @@
 5. 改善案: プロセス置換はサブシェルの終了コードを捨てる。抽出の失敗を無視できない場面では、常に「変数に取って rc を見る」形を既定にする
 
 使ったスキル: implement-issue
+
+## 失敗の筋の見直し（round 11）
+変化なし（理由: origin/main の取り込みと衝突解消だけで、確かめる差分の意味は変わっていない）
+
+## 実装者メモ（round 11）
+対象 head: このコミット自身（開発リードの指示に従い、merge commit にメモをまとめた）
+1. 詰まった箇所: e08bd18 前の main への merge で verify が pullfrog.yml の未ピン違反（直接 push `31613dfd` が verify 未通過）で落ち、PR #1040 を待って取り込み直した
+2. 曖昧だった文: なし
+3. 仮定と解釈: docs/dev-environment.md の衝突は bullet ごとに、HEAD の mise 版の記述と main の secrets の記述に絞った
+4. 足りなかった情報・検証手段: main の変更に mise-action の使用が無いことは grep で、pin は mise-pin.test.sh（PASS）で確かめた
+5. 改善案: main への直接 push で検査を通っていない変更が入ると、取り込んだ全ブランチの verify が落ちる
+
+使ったスキル: implement-issue

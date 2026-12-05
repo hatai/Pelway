@@ -246,7 +246,7 @@ ${3:-}        run: ${2}
 EOF
 }
 
-# check_file（$1=check_file で固定）の結果が rc=$3・断片 $4 を含むことを確かめ、違えば $5 を記録する。
+# expect_bad <file> <out に含まれる部分> <fail メッセージ>: check_file が rc=1・断片を含むことを確かめる。
 expect_bad() {
   local out rc
   out="$(check_file "$1")"
@@ -377,46 +377,35 @@ fi
 mkdir -p "$work/goodtree"
 ok_job 2026.12.0 >"$work/goodtree/a.yml"
 { job_head a; printf '      - uses: jdx/mise-action@v5.3.0\n        with:\n          version: v2026.12.0\n'; mise_assert 'bash scripts/assert-mise-version.sh 2026.12.0'; } >"$work/goodtree/b.yaml"
-out="$(check_tree "$work/goodtree")"
-rc=$?
-if [[ "$rc" != 0 || -n "$out" ]]; then
-  failures+=("版の揃った workflow 群（*.yaml と 1 行書きを含む）で失敗する（rc=$rc, out=$out）")
-fi
+
+# expect_tree <dir> <期待の rc> <out に含まれる部分（空なら out が空であること）> <fail メッセージ>
+expect_tree() {
+  local out rc
+  out="$(check_tree "$1")"; rc=$?
+  if [[ "$rc" != "$2" || "$out" != *"$3"* || ( -z "$3" && -n "$out" ) ]]; then
+    failures+=("$4（rc=$rc, out=$out）")
+  fi
+}
+expect_tree "$work/goodtree" 0 "" "版の揃った workflow 群（*.yaml と 1 行書きを含む）で失敗する"
 
 mkdir -p "$work/badtree"
 ok_job 2026.12.0 >"$work/badtree/a.yml"
 ok_job 2027.1.0 >"$work/badtree/b.yml"
-out="$(check_tree "$work/badtree")"
-rc=$?
-if [[ "$rc" != 1 || "$out" != *"食い違う"* ]]; then
-  failures+=("workflow 間の版の食い違いで失敗しない（rc=$rc, out=$out）")
-fi
+expect_tree "$work/badtree" 1 "食い違う" "workflow 間の版の食い違いで失敗しない"
 
 mkdir -p "$work/badtree-inline"
 { job_head a; printf '      - uses: jdx/mise-action@v5.3.0\n        with:\n          version: v2026.11.5\n'; } >"$work/badtree-inline/old.yml"
-out="$(check_tree "$work/badtree-inline")"
-rc=$?
-if [[ "$rc" != 1 || "$out" != *"は v2026.12.0 未満"* ]]; then
-  failures+=("1 行書きの uses の workflow がツリー検査で失敗しない（rc=$rc, out=$out）")
-fi
+expect_tree "$work/badtree-inline" 1 "は v2026.12.0 未満" "1 行書きの uses の workflow がツリー検査で失敗しない"
 
 # 引用符付きの uses: YAML としては同じ値だが、テキストの prefilter では拾えない形。
 mkdir -p "$work/badtree-quoted"
 { job_head a; printf '      - name: Setup mise (official action)\n        uses: "jdx/mise-action@v5.3.0"\n'; } >"$work/badtree-quoted/q.yml"
-out="$(check_tree "$work/badtree-quoted")"
-rc=$?
-if [[ "$rc" != 1 || "$out" != *".with.version が無い"* ]]; then
-  failures+=("引用符付きの uses の workflow がツリー検査で失敗しない（rc=$rc, out=$out）")
-fi
+expect_tree "$work/badtree-quoted" 1 ".with.version が無い" "引用符付きの uses の workflow がツリー検査で失敗しない"
 
 # flow mapping の uses: これも YAML としては同じ値。
 mkdir -p "$work/badtree-flow"
 { job_head a; printf '      - {uses: "jdx/mise-action@v5.3.0"}\n'; } >"$work/badtree-flow/flow.yml"
-out="$(check_tree "$work/badtree-flow")"
-rc=$?
-if [[ "$rc" != 1 || "$out" != *".with.version が無い"* ]]; then
-  failures+=("flow mapping の uses の workflow がツリー検査で失敗しない（rc=$rc, out=$out）")
-fi
+expect_tree "$work/badtree-flow" 1 ".with.version が無い" "flow mapping の uses の workflow がツリー検査で失敗しない"
 
 # ---- リポジトリの workflow。
 out="$(check_tree "$ROOT/.github/workflows")"

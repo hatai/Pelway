@@ -26,8 +26,11 @@ fi
 
 grep -qxF '    branches: [main, "trunk-merge/**"]' "$VERIFY" || \
   failures+=("verify.yml: trunk-merge/** への push trigger が無い")
-grep -qx "    if: github.event_name != 'push' || github.ref == 'refs/heads/main'" "$VERIFY" || \
-  failures+=("verify.yml: trunk-merge push で coverage を外す条件が無い")
+# coverage は main push と手動実行だけに絞られ（verify-trigger.test.sh が pin）、
+# trunk-merge の push では実行されない。旧形（PR でも実行する条件）が残っていないことを確かめる。
+if grep -qxF "    if: github.event_name != 'push' || github.ref == 'refs/heads/main'" "$VERIFY"; then
+  failures+=("verify.yml: coverage の古い if（trunk-merge 以外の push でも PR で実行する形）が残っている")
+fi
 
 if [[ -f "$WORKFLOW" ]]; then
   grep -qx 'name: impacted-targets' "$WORKFLOW" || \
