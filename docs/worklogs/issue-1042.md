@@ -52,3 +52,15 @@
 5. 改善案: `docs/agents/human-actions.md` の H13 に「`gh actions-lock` は `uses:` を canonical tag に書き戻すことがあるため、full-length SHA を使う workflow では生成後に workflow 側の参照を再確認する」を足す
 
 使ったスキル: implement-issue
+
+## 実装者メモ（round 4）
+
+対象 head: e5d8f3457ef2e5bed758ab1c221c412977badc28
+
+1. 詰まった箇所: round 3 では `gh actions-lock` の canonical tag への書き戻しを受け入れ条件と衝突するものとして戻したが、濱田さんの指示（2026-12-05 14:15 JST「1040 action lock 使うようにさせて」）で actions.lock 方式を採用する方針に変わった
+2. 曖昧だった文: 「action lock がサブパス付きの参照をどう記録するかを確かめる」（同指示）
+3. 仮定と解釈: `pullfrog/pullfrog/pinned@v0.1.166` のサブパスは lock entry に残らず、`pullfrog/pullfrog@v0.1.166` としてリポジトリと ref 単位で記録される。`jactionlint --explain actions-lock` は sub action はリポジトリで lock されると説明し、`actions-lock-check` が pass するため、actions.lock と `pinned` サブパスは両立すると解釈した。受け入れ条件は濱田さんの指示に従って Issue #1042 で actions.lock 方式へ整理し直した
+4. 足りなかった情報・検証手段: `gh actions-lock` が workflow を書き換えることと、sub action を lock entry の見た目だけで判断できないこと
+5. 改善案: skill `implement-issue` の workflow 変更の注意に「actions.lock 方式では `uses:` は生成されたタグ参照のままにし、SHA に手で戻さない」を足す
+
+使ったスキル: implement-issue
