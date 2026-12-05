@@ -29,3 +29,14 @@
 5. 改善案: `docs/agents/command-team-details.md` の「レビュー指摘の週次ダイジェスト」に「範囲外の workflow 修正は独立 Issue に分ける」を足す
 
 使ったスキル: write-issue, implement-issue
+
+## 実装者メモ（round 2）
+対象 head: 63c204d35b4fa09c4fcfdea7df1584fde0a1b2d1
+1. 詰まった箇所: root action の SHA 固定だけでは、実行時に npm registry の最新 0.1.x を取得することがレビューで分かった。上流の `pinned` サブパスを使い、`scripts/agent-gh dev actions-lock` で lock も作り直した
+2. 曖昧だった文: 「別の PR・Issue に分けてください」（T3 Code 経由の修正指示）
+3. 仮定と解釈: `ready-for-agent` 未付の Issue #1042 への着手は default からの逸脱とし、許可した指示は #1024 の round 5 修正を求めた T3 Code 経由の運用メッセージ、範囲は PR #1040 の workflow 修正だけと記録する。発信者の個人名は T3 の記録から確認できない
+4. 足りなかった情報・検証手段: `pullfrog/pullfrog/pinned` が推移的な依存まで凍結するかは上流 npm パッケージの中身を実行せずには確かめられない。ただし固定 commit の `package.json` に runtime dependencies は無く、CLI は `dist/` に同梱されている
+5. 改善案: runtime を別経路で取得する action は、SHA 固定とは別に「実行時取得を凍結するか」をレビュー観点に入れる
+
+使ったスキル: implement-issue
+
