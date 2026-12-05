@@ -99,7 +99,7 @@ PR のチェックの結果を読む。ほかの検査より先に行う。必�
 scripts/agent-gh review pr checks <N> --json name,bucket
 ```
 
-この読むコマンドには `--required` を付けない（待つコマンドには付ける）。必須チェックがまだ 1 つも報告されていない head では、`--required` は一覧を返さず `no required checks reported` で失敗するため。返った一覧から、名前が `mise run verify` と `pr-size` の行だけを使う。同じ名前の行が複数あるときは、すべてが `pass` のときだけ pass とし、どれかが `fail` なら fail、どれかが `pending` なら pending とする。`mise run verify` と `pr-size` の `bucket` が `pass` なら pass、`fail` なら fail。pr-size が fail のときは、PR の現在の head の tree SHA に対し、作成者が `hatai`・未編集（`lastEditedAt` が無い）・本文先頭が `<!-- pr-size-exception tree=<40 桁の小文字 hex> -->` のコメントを `scripts/agent-gh review api graphql` でページングし、`scripts/pr-size-exception-check` と同じ条件（作成者 hatai・未編集・本文先頭の marker・tree 一致）を確かめたときだけ、must-fix に数えず、本文の検査の欄に `pr-size: fail（pr-size-exception）` と書く。`pr-size-exception` ラベルや閉じる Issue のコメントは承認条件に使わない。どちらかが `pending` か、見つからないときは、上の待ち方で待ち、終わってから読み直す。待ち始めから 60 分たっても終わらないときは、レビューを投稿せずに `verdict: failed`、`error: checks timeout` で報告する。
+この読むコマンドには `--required` を付けない（待つコマンドには付ける）。必須チェックがまだ 1 つも報告されていない head では、`--required` は一覧を返さず `no required checks reported` で失敗するため。返った一覧から、名前が `mise run verify` と `pr-size` の行だけを使う。同じ名前の行が複数あるときは、すべてが `pass` のときだけ pass とし、どれかが `fail` なら fail、どれかが `pending` なら pending とする。`mise run verify` と `pr-size` の `bucket` が `pass` なら pass、`fail` なら fail。pr-size が fail のときは、PR の現在の head の tree SHA に対し、作成者が `hatai`・未編集（`lastEditedAt` が無い）・本文先頭が `<!-- pr-size-exception tree=<40 桁の小文字 hex> -->` のコメントを `scripts/agent-gh review api graphql` でページングし、`scripts/pr-size-exception-check` と同じ条件（作成者 hatai・未編集・本文先頭の marker・tree 一致）を確かめたときだけ、must-fix に数えず、本文の検査の欄に `pr-size: fail（pr-size-exception）` と書く。`pr-size-exception` ラベルや閉じる Issue のコメントは承認条件に使わない。どちらかが `pending` か、見つからないときは、上の待ち方で待ち、終わってから読み直す。待ち始めから 60 分たっても終わらないときは、レビューを投稿せずに `verdict: failed`、`error: checks timeout` で報告する。`bucket` が `skipping` のときの扱い: PR が Draft で、verify.yml のドラフト抑止（ドラフトの PR では CI のジョブが起動しない）により `skipping` になっているときは、そのチェックを「未実行」として扱う。未実行は pass でも fail でもなく、待ちの対象にもしない（ドラフトの間はジョブが起動しないため、待っても変わらない）。レビュー本文の検査の欄には `mise run verify: 未実行（ドラフト）`、`pr-size: 未実行（ドラフト）` と書く。未実行でもレビューは行い、判定は差分とコードの読み取りで行う。CI の実実行は Draft の解除（`ready_for_review`）で初めて走り、その run の成功は QA が確かめる（必須チェックの成功はマージの条件で、検査抜きのマージはない）。PR が Draft でないのに `skipping` なら、未実行とはせず `pending` と同じく待って読み直す。
 
 差分に確かめ方を弱める変更があるかを、差分の `-` 行と `+` 行で確かめる。確かめ方を弱める変更は次のどれか:
 
@@ -235,8 +235,8 @@ Reviewed: <headRefOid>
 （security-review を行ったときだけ、ここに skill security-review の「投稿に書く」の手順の `## security-review` 節をその形のまま入れる）
 
 ## 検査（PR のチェック）
-- mise run verify: pass | fail
-- pr-size: pass | fail
+- mise run verify: pass | fail | 未実行（ドラフト）
+- pr-size: pass | fail | 未実行（ドラフト）
 - 確かめ方を弱める変更: なし | あり（理由あり <件数> / 理由なし <件数>）
 - 失敗の筋の確かめ方: 問題なし | 指摘あり
 - 観点ファイル: db-contracts-and-migrations, tests, client-ui のうち適用したもの | なし
