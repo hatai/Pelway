@@ -69,6 +69,9 @@ check_absent step2_commands_not_in_skeleton "$SK" 'git log -i --grep='
 check_absent report_template_not_in_skeleton "$SK" '- 報告の読み取り:'
 check_absent external_details_not_in_skeleton "$SK" '`EXPLAIN ANALYZE` は文を実際に実行する'
 
+# 手順 4 の骨格の見出しは詳細文書に置かない。
+check_absent step4_heading_not_in_details "$DET" '### 4. 根本原因を突き止める'
+
 # 止まる条件は骨格側に書く（手順 1 の不足、手順 2 の対応中、手順 4 の脆弱性の疑い、詳細文書を読めない）。
 check skeleton_stop_conditions "$SK" \
   '## 止まる条件' \
@@ -78,6 +81,7 @@ check skeleton_stop_conditions "$SK" \
   'どちらかに迷ったら疑いとして扱う。' \
   'その調査の報告ファイル（`docs/worklogs/bugs/<slug>/report.md`）を作らない' \
   '- 詳細文書（`docs/agents/investigate-bug-details.md`）の節の読む条件に当たったのに、その文書または節を読めない' \
+  '手順 4 で「手順 4 の詳細: 脆弱性の疑いの見分け方」の節を読めないときだけ' \
   '詳細文書の節の読む条件に当たったら、その節を読んでから進む。読めなければ進まずに止まる'
 
 # 飛ばせないステップと、様式から吸収した決まりを骨格に明記する。
