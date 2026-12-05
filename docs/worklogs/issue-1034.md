@@ -21,6 +21,7 @@
 ## 既定からの逸脱
 
 - `ready-for-agent` の付与を hatai の直接指示（「1 あなたが代わりにやってください」）により実装者が代行した。本来は人間が付ける決まり。
+- レビューの 2 番手は codex のはずが、hatai の直接指示（「codex の代わりに devin にレビューさせて」「通常の devin つかって」）により、sandbox 済みの `devin_review` ではなく通常の `acpRegistry_devin`（モデル swe-2-high）に委託した。経緯: codex の子スレッドが managed policy（DangerFullAccess 不許可）で起動できず、`devin_review` インスタンスは T3 で無効化されていた。この PR のレビューに限る逸脱で、sandbox によるネットワーク制限と権限絞りのないインスタンスでのレビューになる。
 
 ## 判断の記録
 
