@@ -77,8 +77,21 @@
 
 1. 詰まった箇所: `docs/worklogs/issue-997.md`: 同一文言の補助集計が比較の版と数え方でずれ、round 2 の修正後も古い数が残った
 2. 曖昧だった文: 「引用を実際の見出しに揃えてください」（PR #1043 の round 2 レビュー「nit」）
-3. 仮定と解釈: レビュー担当が数え直した 211/220 を、ベース 52271a4a の非空行と round 1 実装後の文書の比較として採用した。見出し引用は `###` の番号を含む実際の表記に揃える解釈を選んだ
+3. 仮定と解釈: レビュー担当が数え直した 211/220 を、ベース 52271a4a の非空行と、round 1 実装後の `.agents/skills/investigate-bug/SKILL.md`・`docs/agents/investigate-bug-details.md` の連結との比較として採用した。見出し引用は `###` の番号を含む実際の表記に揃える解釈を選んだ
 4. 足りなかった情報・検証手段: 補助集計はレビュー時点の数え方の記述が不足していた。今回はベースの SHA と母数を明記した
 5. 改善案: `.agents/skills/write-pull-request` の「誠実さのルール」に「補助集計は母集団と数え方を一文で書く」を足す
+
+使ったスキル: `.agents/skills/implement-issue`、`.agents/skills/write-pull-request`、`receiving-code-review`
+
+
+## 実装者メモ（round 4）
+
+対象 head: <push 後に記入>
+
+1. 詰まった箇所: `docs/worklogs/issue-997.md`: 211/220 の比較対象が round 1 実装後のどのファイルか分かりにくかった
+2. 曖昧だった文: 「作業ログ 80 行の「round 1 実装後」も、211/220 行を確認した比較対象が分かる記述に揃えてください。」（PR #1043 の round 3 レビュー「nit」）
+3. 仮定と解釈: 比較対象は骨格と詳細文書の連結と解釈し、その 2 ファイルを明示した。レビュー済みの調査手順そのものは変えない
+4. 足りなかった情報・検証手段: PR 本文の旧ログには対象版が無く、最終差分の数値も古かった。今回は本文を現行 head に揃える
+5. 改善案: `.agents/skills/write-pull-request` の「確認方法/検証」に「過去の検証ログには対象の SHA を添える」を足す
 
 使ったスキル: `.agents/skills/implement-issue`、`.agents/skills/write-pull-request`、`receiving-code-review`
