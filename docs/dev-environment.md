@@ -123,11 +123,20 @@ Cargo 系タスクはすべて `--locked` 付き。`Cargo.lock` が更新を要�
 | `pr-size` | `pr-size` | `scripts/pr-size.sh`（mise を使わない） | 使わない |
 | `verify` | `mise run verify` | 上の 3 ジョブの集約 | — |
 
-- `.github/workflows/verify.yml` が、`main` 向け Pull Request と手動実行（`workflow_dispatch`）で実行する。main への push でも実行し、その run が main のカバレッジレポートを artifact に保存する（カバレッジの増減表示はこの保存のあとの PR から出る）。Trunk Merge Queue のテスト用に `trunk-merge/**` への push でも実行し、このときは coverage を実行しない。`.trunk/trunk.yaml` はキューが待つ required status として `mise run verify` を登録する。
+- `.github/workflows/verify.yml` が、`main` 向け Pull Request と手動実行（`workflow_dispatch`）で実行する。main への push でも実行し、その run が main のカバレッジレポートを artifact に保存する。Trunk Merge Queue のテスト用に `trunk-merge/**` への push でも実行し、このときは coverage を実行しない。`.trunk/trunk.yaml` はキューが待つ required status として `mise run verify` を登録する。
+- Pull Request での実行タイミング: `pull_request` の types は `opened` / `synchronize` / `reopened` / `ready_for_review`（ドラフト解除でも走らせるため既定に `ready_for_review` を足す）。ドラフト状態の PR では verify の全ジョブ（集約 `mise run verify` と `pr-size` を含む）がジョブレベルの `if`（`draft == false`）で起動しない。実装中のイテレーションは、ゲートを通した push ではローカルの verify ゲート（`scripts/agent-gh-verify-gate`）で検査済みのため、ドラフト段階の CI は重複になる（`PELWAY_AGENT_SKIP_VERIFY_GATE` でゲートを外した push はドラフト段階では検出されず、ready 後の実行で検出される）。security-scan も同じ types とドラフト抑止に揃えてある。
+- concurrency: グループは `verify-${{ github.event_name == 'pull_request' && github.ref || github.sha }}` で、Pull Request では ref（PR ごと）、push（main・`trunk-merge/**`）では sha（コミットごと）に分かれる。`cancel-in-progress` は常に true だが、push はグループが sha ごとに分かれるため実質 PR にだけ効く。pull_request では同じ PR の古い run を打ち切り、push ではすべて完走させる。ref だけでグループ化すると、main で実行中の run がある間に push されたコミットが待機に入り、さらに次の push が待機を置き換えて間のコミットの検査とベースライン保存が欠けるため（GitHub Actions は同じグループで待機する run を 1 件だけしか持たず、新しい run が待機中の run を置き換える）。
+
+  | イベント | グループ | 古い run の打ち切り | 完走の保証 |
+  |---|---|---|---|
+  | pull_request（非ドラフト） | ref（PR ごと） | 同じ PR の古い run を打ち切る | 最新の push だけ |
+  | push（main） | sha（コミットごと） | なし | すべての push が完走 |
+  | push（trunk-merge/**） | sha（コミットごと） | なし | すべての検証が完走 |
+  | workflow_dispatch | sha | なし | すべて完走 |
 - `.github/workflows/impacted-targets.yml` が、`main` 向け Pull Request の head commit ごとに Trunk Merge Queue へ impacted targets を送る。Pelway には依存関係から build target を計算する Bazel / Nx のような仕組みが無いため、初期導入では `trunk mergequeue upload-impacted-targets --all` ですべての PR を全 target に影響するものとして送る。この申告は過小申告にならない代わりに、Parallel mode の検査対象を絞る効果は無い。top-level folder で推定すると folder をまたぐ相互作用を独立に扱ってしまうため使わない。認証には Trunk API token を使わず、`trunk-io/login` が GitHub Actions の OIDC token を短期の Trunk ログインに交換する。workflow レベルの権限は空にし、`upload` ジョブにだけ `id-token: write` を付与する。
 - クライアント（`yeslogic-fontconfig-sys` など）のビルドに必要な Linux システムパッケージは、cargo をビルドする `lint` / `test` / `coverage` の各ジョブで `apt-get` により `libfontconfig1-dev` を入れる（Ubuntu 24.04 では `libfontconfig-dev` を引く移行パッケージ。`fontconfig.pc` を提供する）。`static` ジョブは cargo を伴わないため要らない。`mise bootstrap`（apt:podman・sudo）は使わない。ツールのバージョンは `mise.toml` / `mise.lock` に従う。
 - mise の導入は公式 Action（`jdx/mise-action`）で行う。`version: v2026.11.5`・`install_args: --locked`・`cache: false` を指定し、導入後にバージョンを検証している。mise-action のツールキャッシュは復元内容を `mise.lock` と突き合わせない（公式の注意）ため無効化し、ダウンロード用のキャッシュも足さない。Action 参照の sha 固定には GitHub 公式 lockfile（`.github/workflows/actions.lock`、担当が `gh actions-lock` で生成）を使う。workflow 側の参照は `actions/checkout@v7.0.1`、`jdx/mise-action@v5.3.0`、`actions/cache@v6.1.0`。公式タグが指すコミットはそれぞれ `3d3c42e5aac5ba805825da76410c181273ba90b1`、`924e7c586e33d7d4bae9c14e26c5d22e2beb6e78`、`55cc8345863c7cc4c66a329aec7e433d2d1c52a9`。
-- この workflow の検査自体に秘密は不要だが、Trunk Flaky Tests への JUnit XML の upload が `secrets.TRUNK_ORG_URL_SLUG` と `secrets.TRUNK_API_TOKEN` を使う。workflow 全体の既定の権限は `contents: read` のみで、`coverage` ジョブだけがジョブ単位で `pull-requests: write`（PR コメント投稿）と `actions: write`（octocov の base ブランチの過去レポート artifact の取得と、保存のたびの前レポート削除）を追加する。`fnox-check` は `fnox list`（定義一覧の確認）のみで、秘密値の取得・表示はしない。
+- この workflow の検査自体に秘密は不要だが、Trunk Flaky Tests への JUnit XML の upload が `secrets.TRUNK_ORG_URL_SLUG` と `secrets.TRUNK_API_TOKEN` を使う。workflow 全体の既定の権限は `contents: read` のみで、`coverage` ジョブだけがジョブ単位で `actions: write`（octocov の過去レポート artifact の取得と、保存のたびの前レポート削除）を追加する。PR で coverage を実行しなくなったため `pull-requests: write`（PR コメント投稿用だった）は外してある。`fnox-check` は `fnox list`（定義一覧の確認）のみで、秘密値の取得・表示はしない。
 
 ### CI 固有の cargo 設定
 
@@ -166,10 +175,10 @@ debuginfo を落としても検査の中身（clippy の警告もテストの結
 
 ### カバレッジ
 
-- カバレッジの増減計測は同じ workflow の `coverage` ジョブで行う（品質ゲートとは独立）。cargo-llvm-cov（`--no-cfg-coverage` 付き。`cfg(coverage)` で nightly 専用 `#![feature]` を有効にする依存があると stable の E0554 になるため）で LCOV を `lcov.info` に出し、`.octocov.yml` の `comment:`（`if: is_pull_request`、`updatePrevious: true`）に従って octocov が PR へカバレッジコメントを投稿する。PR 本文への挿入（`body:`）は使わない。
+- カバレッジの計測は同じ workflow の `coverage` ジョブで行う（品質ゲートとは独立）。実行は main に対する push と main に対する手動実行だけに絞る（main 以外の ref への手動実行でも走らない）: ゲートではなく情報提供のみで、マシン時間の割に PR での増減表示は判断に使われていないため（Issue #1035）。main の run でベースラインのレポートが artifact に保存され、推移の計測は残る。cargo-llvm-cov（`--no-cfg-coverage` 付き。`cfg(coverage)` で nightly 専用 `#![feature]` を有効にする依存があると stable の E0554 になるため）で LCOV を `lcov.info` に出す。`.octocov.yml` の `comment:`（PR へのカバレッジコメント）は PR で coverage が走らなくなったため発火しない（設定は残置）。
 - coverage ジョブは PostgreSQL のサービスコンテナ（nightly の test ジョブと同じ 16 系・digest 固定）に `PELWAY_DATABASE_URL`（スーパーユーザーの `postgres` ユーザー）で接続し、pelway-db の RLS テストを実行したうえで計測する（#161。#157 の `--exclude pelway-db` を解除）。ロール（`pelway_app`・`pelway_admin`・`pelway_audit`）はマイグレーションが作るため、ジョブでのロール作成ステップは無い。RLS テストの失敗は coverage ジョブに閉じ、品質ゲート（`static` / `lint` / `test`）の必須チェックには影響しない。
 - cargo-llvm-cov は `mise.toml` の `[tools]` で `"aqua:taiki-e/cargo-llvm-cov" = "0.6.17"` と宣言し、`mise.lock` が URL と checksum で取得物を固定する（CI は `mise run coverage`。mise.toml のタスクが cargo-llvm-cov を呼ぶ）。ソースから `cargo install` するとビルドに 45 秒ほどかかるため、事前ビルド済みのバイナリを使う。
-- octocov も `mise.toml` の `[tools]` で `"aqua:k1LoW/octocov" = "0.83.5"` と宣言し、`mise.lock` が URL と checksum で取得物を固定する。CI での実行は公式の `k1LoW/octocov-action`（actions.lock で sha 固定）経由で行う。レポートの artifact 保存に必要な `ACTIONS_RUNTIME_TOKEN` は `run:` ステップには渡されず action のコンテキストでしか取れないためです（octocov 本体は action の `version` + `checksum` 入力で v0.83.5 に固定。checksum は `mise.lock` が固定するのと同一のリリースアセット `octocov_v0.83.5_linux_amd64.tar.gz` の sha256）。レポートの保存と比較は `.octocov.yml` の `report.datastores` / `diff.datastores`（GitHub Actions の artifact のみ）で行い、PR コメントに base ブランチ（main）の前回レポートとの増減を表示する。増減は main でレポートが保存されたあとの PR から出る（それまではカバレッジ値と patch coverage のみ）。
+- octocov も `mise.toml` の `[tools]` で `"aqua:k1LoW/octocov" = "0.83.5"` と宣言し、`mise.lock` が URL と checksum で取得物を固定する。CI での実行は公式の `k1LoW/octocov-action`（actions.lock で sha 固定）経由で行う。レポートの artifact 保存に必要な `ACTIONS_RUNTIME_TOKEN` は `run:` ステップには渡されず action のコンテキストでしか取れないためです（octocov 本体は action の `version` + `checksum` 入力で v0.83.5 に固定。checksum は `mise.lock` が固定するのと同一のリリースアセット `octocov_v0.83.5_linux_amd64.tar.gz` の sha256）。レポートの保存は `.octocov.yml` の `report.datastores`（GitHub Actions の artifact）で行う。PR で coverage を実行しないため、`.octocov.yml` には PR へのコメント（`comment:`）と比較（`diff:`）の設定を置かない。
 - rust にはカバレッジ計測用の `llvm-tools` 成分を `mise.toml` の `components` で宣言する。`toolchain-check` が sysroot 上の `llvm-profdata` / `llvm-cov` の存在を確認し、欠けていれば失敗する（暗黙の rustup 自動ダウンロードには頼らない）。`coverage` ジョブは `mise install` のあと、この検査を先に実行する。
 
 ### その他のジョブ
@@ -198,7 +207,7 @@ debuginfo を落としても検査の中身（clippy の警告もテストの結
 
 ### セキュリティスキャン（security-scan）
 
-- `.github/workflows/security-scan.yml` が、main 向け Pull Request・main への push・手動実行で、秘密情報・危ないコードのパターン・脆弱な依存関係を検出する（Issue #571）。すべて無料の OSS で、有料サービス・アカウント登録・スキャナー用のトークンは使わない（checkout は GitHub Actions が自動で発行する読み取り用のトークンを使う）。
+- `.github/workflows/security-scan.yml` が、main 向け Pull Request・main への push・手動実行で、秘密情報・危ないコードのパターン・脆弱な依存関係を検出する（Issue #571）。Pull Request での types とドラフト抑止は verify と同じ（ドラフトの PR では走らない）。すべて無料の OSS で、有料サービス・アカウント登録・スキャナー用のトークンは使わない（checkout は GitHub Actions が自動で発行する読み取り用のトークンを使う）。
 - 検出の一覧（場所と種類）はジョブサマリーに出す。次の検出が 1 件でもあれば、件数を `::error::` に出してジョブを失敗させる（`scripts/security-scan.sh` の終了コード 4）。それ以外の検出は件数を `::warning::` に出すだけで、ジョブは成功する（報告のみ）。ツール自体の失敗（ネットワーク断・設定の誤りなど）もジョブを失敗させる。必須チェックにはしていない（必須チェックにするかは hatai が決める）。本体は `scripts/security-scan.sh`、テストは `scripts/tests/security-scan.test.sh`。
   - Gitleaks: すべての検出。
   - Semgrep: 重大度が INFO 以外（WARNING・ERROR と、知らない重大度）の検出。INFO（`unsafe` の使用・`std::env::args`・`std::env::temp_dir` など、監査の目印にとどまる規則）は報告のみ。
@@ -767,6 +776,7 @@ bwrap が作る名前空間の要点:
 - 秘匿パス（`~/.ssh`・`~/.gnupg`・`~/.docker`・`~/.config/gh`・`~/.config/opencode`・`~/.config/devin`・`~/.t3/userdata` 等）は tmpfs で隠すかマウントしない。no-new-privileges により `sudo`/`doas`/`pkexec` も実行できない
 - ネットワークは遮断しない（ホストの経路をそのまま使う）。Issue #151 で hatai が「厳しくしすぎると調査が難しくなるので現時点では許可リストにしない」と指示したため
 - シェル環境から `T3_ACP_MCP_*`・`T3CODE_*` を落とし、次を渡す: `MISE_RUST_MR_BOXINGTON=0`（mbx 無効化の意図の宣言。cargo コマンドラッパー生成済みの環境では実行時に効かず cargo は mbx を通るが、そのキャッシュは下の `XDG_CACHE_HOME` により sandbox 専用の書き込み可ディレクトリに移る。worktree の `target` symlink は実ディレクトリに戻される）、`PELWAY_AGENT_SANDBOX=1`（sandbox 内であることを示す目印。ホスト専用のテストがこれを見て skip する）、`XDG_CACHE_HOME`（`~/.cache/agent-sandbox`。mbx・hk 等の `~/.cache` 配下のキャッシュの向き先。sandbox 専用なのでホストの `~/.cache/mbx` は見せないままにできる。`$HOME/.cache` が read-only で作れないネスト実行では `/tmp/pelway-sbx-cache-<uid>` に退避する）、`GIT_CONFIG_COUNT` 系の `commit.gpgsign=false`（`~/.ssh` を隠すため SSH 署名は必ず失敗する。push 後に `scripts/agent-gh-resign` が署名を作り直すので問題ない）
+- mise の trust は `sandbox-shell` が実行時に解決する。T3 の `~/.t3/worktrees/Pelway/` 配下で、git の top-level と一致し、origin が `hatai/Pelway` の worktree にある通常ファイル `mise.toml` だけを `MISE_TRUSTED_CONFIG_PATHS` の先頭にファイルパスで足す。パスに区切り文字 `:` を含む場合、symlink や通常ファイルでない場合、リポジトリを確かめられない場合は自動では足さない。呼び出し元の値は後ろに残す。入れ子の `mise.toml` と global config は対象外。`mise trust` は実行せず、mise の状態にも書かないため、新しい Pelway worktree でも git hook の `mise x` や implicit trust を持たない読み取り系コマンドが trust の追加操作なしに動く
 - `/etc/resolv.conf` が symlink のとき（WSL では `/mnt/wsl/resolv.conf`）、実体を正本パスに read-only で重ねてマウントし、リンク切れによる DNS 不通を防ぐ。このとき `/mnt/wsl` が名前空間に見えるが、見えるのはリンク先のファイルだけで `/mnt/c` 等の Windows 側は見えない。実ファイルなら `/etc` の ro-bind に含まれるため手当ては要らない
 - bwrap は広い bind を後から重ねると子の ro-bind が実質無効化されるため、マウントは「広い→狭い」の順で組み立てる（`scripts/tests/agent-sandbox.test.sh` で検証）
 
@@ -783,7 +793,7 @@ bwrap が作る名前空間の要点:
 
 ### 確認手順
 
-- `mise run script-test`（`scripts/tests/agent-sandbox.test.sh`）で wrapper の性質を検査する。worktree 内の書き込み・コミット成功、ホーム・`/etc` への書き込み拒否、秘匿パスの遮蔽、`sudo` 失敗、git の `config`/`hooks` の read-only、sandbox 無効化パスの read-only、環境変数の除去、`--wrap` モード、プラグインの実体パス検査（symlink 越しの拒否）、`XDG_CACHE_HOME` の向き先と書き込み可、ホストの `~/.cache/mbx` の read-only、cargo が mbx を通っても lock 取得に失敗しないこと、sandbox 内の DNS 解決を確認する。sandbox 内の実装スレッドではこのテスト自体は実行できない（`PELWAY_AGENT_SANDBOX` を検出して理由を出して skip する）
+- `mise run script-test` で wrapper の性質を検査する。`scripts/tests/agent-sandbox.test.sh` は worktree 内の書き込み・コミット成功、ホーム・`/etc` への書き込み拒否、秘匿パスの遮蔽、`sudo` 失敗、git の `config`/`hooks` の read-only、sandbox 無効化パスの read-only、環境変数の除去、`--wrap` モード、プラグインの実体パス検査（symlink 越しの拒否）、`XDG_CACHE_HOME` の向き先と書き込み可、ホストの `~/.cache/mbx` の read-only、cargo が mbx を通っても lock 取得に失敗しないこと、sandbox 内の DNS 解決を確認する。sandbox 内の実装スレッドではこのテスト自体は実行できない（`PELWAY_AGENT_SANDBOX` を検出して理由を出して skip する）。`scripts/tests/agent-sandbox-mise-trust.test.sh` は新しい Pelway worktree の通常ファイル `mise.toml` だけが trust され、別プロジェクト・別 origin・symlink・区切り文字を含むパス・入れ子の設定が自動では trust されないことを確認する（CI の環境変数を除いた明示的な環境で実行し、sandbox 内でも実行できる。CI で bwrap が無いときは SKIP になる）
 - 導入後の初回の実装スレッド（opencode と Devin それぞれ）で、スレッド内から次を実行して結果を記録する
   - `scripts/agent-gh dev api /rate_limit` が成功する（GitHub と fnox/age 鍵経路が通る）
   - `touch "$HOME/sbx-marker"` が失敗する（worktree 外への書き込み拒否）

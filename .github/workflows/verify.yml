@@ -22,15 +22,22 @@ on:
     branches: [main, "trunk-merge/**"]
   pull_request:
     branches: [main]
+    # ドラフト解除（ready_for_review）でも走らせるため types を明示する
+    # （既定は opened / synchronize / reopened で ready_for_review を含まない）。
+    # ドラフト状態での起動は、各ジョブの if（draft == false）で抑止する。
+    types: [opened, synchronize, reopened, ready_for_review]
   workflow_dispatch:
 
 # 権限は読み取りのみに制限する。秘密は Trunk への試験結果のアップロードだけが使う。
 permissions:
   contents: read
 
-# 同じPRで新しい push が来たら古い実行を打ち切る。
+# 同じ PR で新しい push が来たら古い実行を打ち切る。push イベント（main・trunk-merge/**）
+# は sha をグループに入れて互いに独立させる: 同じグループで待機する実行は後続に置き換えられ、
+# 間のコミットの検査と octocov のベースライン保存が欠けるため、push はすべて完走させる
+# （グループが sha ごとに分かれるため cancel-in-progress は実質 PR にだけ効く）。
 concurrency:
-  group: verify-${{ github.ref }}
+  group: verify-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
   cancel-in-progress: true
 
 env:
@@ -60,7 +67,8 @@ jobs:
   verify:
     name: mise run verify
     needs: [static, lint, test]
-    if: always()
+    # ドラフトの PR では集約も走らせない（needs が skipped になり失敗扱いになるのを防ぐ）。
+    if: always() && (github.event_name != 'pull_request' || github.event.pull_request.draft == false)
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -81,6 +89,8 @@ jobs:
   # cargo を伴わない検査。待ち時間は短い（ツール導入を含めても 1 分程度）。
   static:
     name: static (hk / fnox / pitchfork)
+    # ドラフトの PR では走らない（実装中のイテレーションはローカルの verify ゲートで検査済み）。
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -140,6 +150,8 @@ jobs:
   # 整形と clippy。clippy は型検査も行うため、cargo check は別に走らせない。
   lint:
     name: lint (fmt / clippy)
+    # ドラフトの PR では走らない（実装中のイテレーションはローカルの verify ゲートで検査済み）。
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -208,6 +220,8 @@ jobs:
   # テスト。cargo test は cargo build と同じ成果物を作るため、build は別に走らせない。
   test:
     name: test (cargo test)
+    # ドラフトの PR では走らない（実装中のイテレーションはローカルの verify ゲートで検査済み）。
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -292,13 +306,11 @@ jobs:
     name: octocov (coverage diff)
     runs-on: ubuntu-24.04
     timeout-minutes: 45
-    # trunk-merge/** への push には main / PR の文脈が無いため、coverage は実行しない。
-    if: github.event_name != 'push' || github.ref == 'refs/heads/main'
+    # coverage は main での実行だけに絞る（push によるベースラインの保存と、main に対する手動実行）。
+    # PR では実行しない: ゲートではなく情報提供のみで、マシン時間の割に使われていないため。
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     permissions:
       contents: read
-      # PR へのカバレッジコメント投稿に必要。fork PR の読み取り専用 token では投稿が
-      # スキップされるだけで job は落とさない。
-      pull-requests: write
       # base ブランチ（main）の過去レポート artifact の取得と、保存のたびに前の main の
       # レポート artifact を削除する掃除に必要（octocov-action の公式例が actions: write
       # を付与）。
@@ -419,7 +431,8 @@ jobs:
   # 数え方は scripts/pr-size.sh（linguist-generated とバイナリは除く）。
   pr-size:
     name: pr-size
-    if: github.event_name == 'pull_request'
+    # ドラフトの PR では走らない。
+    if: github.event_name == 'pull_request' && github.event.pull_request.draft == false
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:

@@ -257,6 +257,8 @@ PR を作るたびに、T3 のスレッドにそのスレッドの PR を全部�
 
 PR の必須チェック（`mise run verify` と `pr-size`）が通ったら、レビューを委託する。対象 head で verify が fail、必須チェックが未完了、または例外が承認されていない pr-size の失敗（例外判断が未着を含む）のときは委託しない（レビュー担当（skill `review-pr` の手順 2）は verify の fail と例外の無い pr-size の fail を must-fix に数えるため、内容を読む前に結論が決まり、委託が空振りになる）。例外が承認された pr-size の失敗は通過に数えるため、委託の可否は GitHub 上のチェックの見た目ではなく下の終了コードに従う。通過は、委託の直前に同梱の helper `.agents/skills/implement-issue/required-checks <PR 番号>` を実行し、その終了コードで確かめる（標準出力は 2 つのチェックの判定 `<名前>: <pass|fail|pending>`。同じ名前の行の集計と pr-size の例外の扱いは skill `review-pr` の手順 2 と同じ。`bucket` の `skipping` を pass、`cancel` を fail に数えることと、閉じる Issue をリポジトリと番号の組で照会することは helper だけの規則で、helper の冒頭のコメントに書いてある）。
 
+ドラフトの PR では、verify.yml のドラフト抑止により必須チェックのジョブが起動せず `skipping` になる。helper が `skipping` を pass に数えるのはこのためで、CI の検査に合格したという意味ではなく「ドラフトの段階では CI の結果を待たずにレビューを委託してよい」という判断である。ドラフト中のイテレーションはローカルの verify ゲートで検査済みの木だけが送られる決まりで、CI の実実行は Draft の解除（`ready_for_review`）で初めて走る。ready 後の run の成功は QA が確かめ、ready 後に CI が落ちたときは、通常の修正の round として直して push する（修正の push は非ドラフトの `synchronize` で CI が走る）。レビュー担当は `skipping` を「未実行」として記録し、verify の fail としては扱わない（skill `review-pr` の手順 2）。
+
 - 0（通過）: 委託記録（下の「委託記録」の段落）を残してから、`delegate_task` を呼ぶ
 - 1（失敗）: 手順 6 に戻って直す。pr-size の超過は「止まる条件」の表のとおり止まる
 - 2（待ち）: skill `pr-watch` の「待ち方」で待ってから、helper を実行し直す
