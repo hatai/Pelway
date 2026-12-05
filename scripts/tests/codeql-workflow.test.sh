@@ -62,7 +62,7 @@ tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 base="$ROOT/.github/workflows/codeql.yml"
 
-make_variant() { # $1 = 名前、stdin = sed プログラムを適用した写しを $tmp/$1.yml に作る
+make_variant() { # $1 = 名前。残りの引数を sed のプログラムとして本体に適用した写しを $tmp/$1.yml に作る
   local name="$1"; shift
   sed "$@" "$base" > "$tmp/$name.yml"
 }
@@ -84,10 +84,24 @@ make_variant buildmode -e 's/build-mode: none/build-mode: autobuild/'
 # security-events の欠落
 make_variant nosec -e 's/^      security-events: write$/      # security-events: write/'
 
+# 変異ごとに、落ちることだけでなく狙った理由で落ちることまで確かめる
+declare -A expect=(
+  [pr]="pull_request トリガーが残っている"
+  [prt]="pull_request_target トリガーが残っている"
+  [pushwide]="push branches が main のみでない"
+  [nosched]="schedule トリガーが無い"
+  [nodispatch]="workflow_dispatch が無い"
+  [nolang]="マトリクスに python が無い"
+  [buildmode]="rust の build-mode が none でない"
+  [nosec]="security-events: write が無い"
+)
 for v in pr prt pushwide nosched nodispatch nolang buildmode nosec; do
   [[ -s "$tmp/$v.yml" ]] || { failures+=("fixture $v の生成に失敗"); continue; }
-  if [[ -z "$(check_wf "$tmp/$v.yml")" ]]; then
+  got="$(check_wf "$tmp/$v.yml")"
+  if [[ -z "$got" ]]; then
     failures+=("negative fixture $v を検出できない")
+  elif [[ "$got" != *"${expect[$v]}"* ]]; then
+    failures+=("negative fixture $v が狙った理由で落ちていない（期待: ${expect[$v]}、実際: $got）")
   fi
 done
 
