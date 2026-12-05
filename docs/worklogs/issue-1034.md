@@ -1,5 +1,16 @@
 # Issue #1034 実装者メモ
 
+## 失敗の筋（実装前）
+
+- PR トリガーの復活（pull_request / pull_request_target）で PR ごとのスキャンが戻る
+- main push・週次・手動の欠落でスキャン自体が止まる
+- 言語マトリクスからの欠落でその言語のスキャンが消える
+- rust の build-mode 不備で初期化が失敗する
+- security-events: write の欠落でアップロードが権限不足で失敗する
+- デフォルトセットアップが有効な間、advanced の SARIF アップロードが拒否されて run が失敗する（マージ後・無効化前の期間）
+- 必須チェックではないため、main や週次の run が失敗し続けても気づかずスキャンが止まる
+- ランナーの rustup / cargo 依存で rust 抽出が失敗する
+
 ## スコープ
 
 - `.github/workflows/codeql.yml` を新設し、code scanning をデフォルトセットアップから advanced setup（main push・週次・手動）へ移す。
@@ -20,6 +31,13 @@
 ## 確かめ方を弱める変更
 
 - なし（配線テストの新設のみ）。
+
+## 失敗の筋（最終）
+
+- トリガー・言語・build-mode・権限の各筋は配線テスト `scripts/tests/codeql-workflow.test.sh` とその negative fixture 8 件で固定
+- デフォルトセットアップ無効化前のアップロード拒否は、無効化（hatai の手操作）で解消される一時的な状態として受け入れる。無効化までは main push の codeql run が失敗しうる
+- 失敗の見張りは必須チェックに乗らないため、マージ後の最初の main push と週次の最初の run の確認を引き継ぎ事項として残す
+- rust 抽出は ubuntu-latest のプリインストール toolchain に依存する。失敗したら mise での toolchain 導入を検討する
 
 ## 引き継ぎ
 
