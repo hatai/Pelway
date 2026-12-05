@@ -40,3 +40,15 @@
 
 使ったスキル: implement-issue
 
+
+## 実装者メモ（round 3）
+
+対象 head: 12fd996b59f90545b7f8586ff813ab60e77b8ded
+
+1. 詰まった箇所: `scripts/agent-gh dev actions-lock` は workflow の `uses:` を canonical tag に書き戻し、Issue #1042 の「差分で完全な commit SHA を確認できる」と衝突した。lock 再生成後に `uses:` を照合済み SHA へ戻し、`actions-lock-check` と `jactionlint` が通ることを確かめた
+2. 曖昧だった文: 「lock を作り直すことを検討してください」（round 1 の nit）
+3. 仮定と解釈: actions.lock は workflow の onboard とタグ参照先の記録として残し、実行参照そのものは Issue の受け入れ条件どおり workflow 内の full-length commit SHA で固定する。lock 生成コマンドが書き戻した tag 参照は採用しない
+4. 足りなかった情報・検証手段: `gh actions-lock` が workflow ファイル自体を書き換える副作用の事前の記述
+5. 改善案: `docs/agents/human-actions.md` の H13 に「`gh actions-lock` は `uses:` を canonical tag に書き戻すことがあるため、full-length SHA を使う workflow では生成後に workflow 側の参照を再確認する」を足す
+
+使ったスキル: implement-issue
