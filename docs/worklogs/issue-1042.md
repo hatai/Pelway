@@ -6,8 +6,8 @@
   確かめ方: `jactionlint` の missing-timeout が差分で解消することを PR チェックで確かめる
 - 失敗の筋: action のタグ参照が static 検査に反し、全 PR の static チェックを失敗させる。
   確かめ方: `jactionlint` の unpinned-uses が差分で解消することを PR チェックで確かめる
-- 失敗の筋: 固定した SHA が上流タグとずれ、または実行時に npm の最新版へ追従して、意図しない版を実行する。
-  確かめ方: `actions/checkout@v6` と `pullfrog/pullfrog@v0` のタグ参照先を GitHub API で照合し、`pullfrog/pullfrog/pinned@<sha>` が実行時の npm 版をその commit の `package.json` の版に凍結することを上流の `pinned/entry.ts` で確かめる
+- 失敗の筋: actions.lock の entry が欠けたり古かったりしてタグの移動に追従する、または root action が実行時に npm の最新版へ追従して、意図しない版を実行する。
+  確かめ方: `.github/workflows/actions.lock` の entry が `actions/checkout@v6.1.0` と `pullfrog/pullfrog@v0.1.166` のタグ参照先の commit SHA を記録すること、`actions-lock-check` と `jactionlint` が通ること、`pullfrog/pullfrog/pinned@v0.1.166` が実行時の npm 版をその commit の `package.json` の版に凍結することを上流の `pinned/entry.ts` で確かめる
 
 ## 失敗の筋（最終）
 
@@ -15,8 +15,8 @@
   確かめ方: `jactionlint` の missing-timeout が差分で解消することを PR チェックで確かめる
 - 失敗の筋: action のタグ参照が static 検査に反し、全 PR の static チェックを失敗させる。
   確かめ方: `jactionlint` の unpinned-uses が差分で解消することを PR チェックで確かめる
-- 失敗の筋: 固定した SHA が上流タグとずれ、または実行時に npm の最新版へ追従して、意図しない版を実行する。
-  確かめ方: `actions/checkout@v6` と `pullfrog/pullfrog@v0` のタグ参照先を GitHub API で照合し、`pullfrog/pullfrog/pinned@<sha>` が実行時の npm 版をその commit の `package.json` の版に凍結することを上流の `pinned/entry.ts` で確かめる
+- 失敗の筋: actions.lock の entry が欠けたり古かったりしてタグの移動に追従する、または root action が実行時に npm の最新版へ追従して、意図しない版を実行する。
+  確かめ方: `.github/workflows/actions.lock` の entry が `actions/checkout@v6.1.0` と `pullfrog/pullfrog@v0.1.166` のタグ参照先の commit SHA を記録すること、`actions-lock-check` と `jactionlint` が通ること、`pullfrog/pullfrog/pinned@v0.1.166` が実行時の npm 版をその commit の `package.json` の版に凍結することを上流の `pinned/entry.ts` で確かめる
 
 ## 実装者メモ（round 1）
 
