@@ -34,8 +34,8 @@ check triage_feature_scoring .agents/skills/triage/SKILL.md \
   'comparison aid only, not a priority' \
   '## Feature assessment'
 
-# investigate-bug: 手順 1 と手順 5 の両方に報告の読み取りの項目がある。
-check investigate_bug_fields .agents/skills/investigate-bug/SKILL.md \
+# investigate-bug: 手順 1 と手順 5 の報告の読み取りの項目は詳細文書にある。
+check investigate_bug_fields docs/agents/investigate-bug-details.md \
   '- 版:' \
   '- 回帰か:' \
   '- 最後に動いた版:' \
