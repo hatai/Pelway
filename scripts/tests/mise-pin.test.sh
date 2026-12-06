@@ -1,9 +1,8 @@
 #!/usr/bin/env bash
 # workflow が固定する mise 本体の版の検査（Issue #904）。 mise は 2026.11.5 では HTTP 618（release の download URL のキャッシュ済み 302 の JWT 失効）を成功扱いし、エラーページをダウンロードとして保存していた（jdx/mise #16284）。v2026.12.0 が これをリトライする（jdx/mise #16283）。そのため:
 #   - jdx/mise-action を使う step には .with.version があり、workflow 内でも workflow 間でも、v2026.12.0 以降のただ一つの版であること（テキストの行集めでは step と対応付かず、 env や別 action の version で埋め合わせられるため、yq で step に対応付けて検査する）
-#   - 各 Setup mise ステップの直後に Assert mise version があり、同じ版を検証すること （順序と数を job ごとの step 列で検査する。ファイル全体の総数だと job 間の相殺を、 件数の一致だけだと順序の崩れを検出できない）
+#   - 各 Setup mise ステップの直後に Assert mise version があり、同じ版を検証すること （順序と数を job ごとの step 列で検査する。ファイル全体の総数だと job 間の相殺を、 件数の一致だけだと順序の崩れを検出できない）。Assert を置く設計にしていない mise-bump.yml はファイル名で例外にする
 #   - Assert の run は `bash scripts/assert-mise-version.sh <YYYY.M.P>` の 1 コマンドだけであること。比較はスクリプト内で版の項目の完全一致で行い（grep の部分一致では 2026.12.1 と 2026.12.10 が当たる）、run 全体を厳密な形に照合するため、不一致でも 正常終了する追加の処理を紛れ込ませられない
-# 対象は mise-action を使うすべての workflow（verify・nightly・security-scan・mise-bump）。 前半で検査そのものを一時の workflow で確かめ、後半でリポジトリの workflow を検査する。
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -14,7 +13,6 @@ ver_ge() {
   if [[ "${a%%.*}" -gt "${b%%.*}" ]]; then return 0; fi
   [[ "${a%%.*}" -eq "${b%%.*}" && "${a#*.}" -ge "${b#*.}" ]]
 }
-# Assert を持たない workflow（ファイル名で明示する例外）。mise-bump.yml は週次のツール更新 PR を作るだけで、導入の直後に版を確かめる設計にしていない。
 ASSERT_EXEMPT="mise-bump.yml"
 # setup_versions <file>: 式の共通部分。mise-action の step の .with.version を 1 step につき 1 行の base64 で出す（with が無い・version が無い step は MISSING、 空文字列の step は EMPTY。空文字列のまま @base64 に通すと出力が空行になり、抽出の read と workflow 間比較の集計の両方をすり抜けるため、欠損と同じく sentinel にする）。 yq で parse するのは、テキストの行集めだと env や別 action の version: で件数を埋め合わせられるため。base64 は、リテラルブロックなど複数行の値を 1 つの値のまま 検査するため（改行で分けると、各行が形式に合う複数行の値が有効な pin に見える。Action に渡るのは改行を含む 1 つの値で、版としては無効）。
 # 文字列でない値（数値など）は @base64 が落ちる前に BADTYPE:<値> にする。Action 名の大文字・小文字は GitHub が同一 Action として解決するため（actions.lock の 照合も小文字に揃える）、対象判定と抽出はどちらも downcase で揃えて照合する。 アンカー・エイリアス（uses: *a）も GitHub は参照先を解決して実行するため、explode(.) で解決してから照合する（未解決のままでは参照先が検査をすり抜ける）。
@@ -22,7 +20,6 @@ ASSERT_EXEMPT="mise-bump.yml"
 setup_versions() {
   yq -r 'explode(.) | .jobs[].steps[]? | .. | select((.uses? // "") | downcase | test("^jdx/mise-action/?@")) | (.with.version // "MISSING") | if tag == "!!str" then (if . == "" then "EMPTY" else . end) else "BADTYPE:" + tostring end | @base64' "$1"
 }
-# check_file <file>: 違反を 1 行 1 件で標準出力に出す。違反があれば 1、無ければ 0 を返す。
 check_file() {
   local f="$1" base found=0 njobs i jname v pin uniq a raw b64
   local versions=()
@@ -30,8 +27,7 @@ check_file() {
   njobs="$(yq 'explode(.) | .jobs | length' "$f")"
   for ((i = 0; i < njobs; i++)); do
     jname="$(yq -r "explode(.) | .jobs | to_entries[$i] | .key" "$f")"
-    # yq の出力を一旦変数に取る（プロセス置換では yq の失敗を受け取れない）。
-    if ! raw="$(yq -r 'explode(.) | .jobs | to_entries['"$i"'] | .value.steps[]? | .. | select((.uses? // "") | downcase | test("^jdx/mise-action/?@")) | (.with.version // "MISSING") | if tag == "!!str" then (if . == "" then "EMPTY" else . end) else "BADTYPE:" + tostring end | @base64' "$f")"; then
+        if ! raw="$(yq -r 'explode(.) | .jobs | to_entries['"$i"'] | .value.steps[]? | .. | select((.uses? // "") | downcase | test("^jdx/mise-action/?@")) | (.with.version // "MISSING") | if tag == "!!str" then (if . == "" then "EMPTY" else . end) else "BADTYPE:" + tostring end | @base64' "$f")"; then
       printf '%s: job %s で .with.version の抽出に失敗した\n' "$f" "$jname"
       found=1
     elif [[ -n "$raw" ]]; then
@@ -52,8 +48,7 @@ check_file() {
     fi
   done
   if [[ "${#versions[@]}" -eq 0 ]]; then return "$found"; fi
-  # pin は使われている版の集合（重複を除く）。1 つでなければならない。
-  uniq="$(printf '%s\n' "${versions[@]}" | sort -u)"
+    uniq="$(printf '%s\n' "${versions[@]}" | sort -u)"
   if [[ "$(printf '%s\n' "$uniq" | grep -c .)" -gt 1 ]]; then printf '%s: mise-action の .with.version が 1 つの YYYY.M.P ではない（%s）\n' "$f" "$(printf '%s ' "${versions[@]}")"; return 1; fi
   pin="$uniq"
   if ! ver_ge "${pin%.*}" "$MIN_MAJOR.$MIN_MINOR"; then printf '%s: mise %s は v%s.%s.0 未満（HTTP 618 をリトライしない）\n' "$f" "$pin" "$MIN_MAJOR" "$MIN_MINOR"; found=1; fi
@@ -263,14 +258,14 @@ expect_bad "$work/bad/background.yml" '順序保証を無くす' "background の
 { job_head a; mise_setup v2026.12.0; printf '        continue-on-error: true\n'; mise_assert 'bash scripts/assert-mise-version.sh 2026.12.0'; } >"$work/bad/setup-coe.yml"
 expect_bad "$work/bad/setup-coe.yml" '失敗を許容する' "Setup の continue-on-error で失敗しない"
 mkdir -p "$work/bad/nif" "$work/bad/noinst"
-{ printf 'jobs:\n  hk-all:\n    steps:\n      - name: Setup mise (official action)\n        if: false\n        uses: jdx/mise-action@v5.3.0\n        with:\n          version: v2026.12.0\n'; mise_assert 'bash scripts/assert-mise-version.sh 2026.12.0'; } >"$work/bad/nif/nightly.yml"
+{ printf 'jobs:\n  hk-all:\n    steps:\n      - name: Setup mise (official action)\n        if: false\n        uses: jdx/mise-action@v5.3.0\n        with:\n          version: v2026.12.0\n          install_args: --locked\n'; mise_assert 'bash scripts/assert-mise-version.sh 2026.12.0'; } >"$work/bad/nif/nightly.yml"
 expect_bad "$work/bad/nif/nightly.yml" 'hk-all）の Setup が起動条件' "hk-all の Setup の if で失敗しない"
 { printf 'jobs:\n  hk-all:\n    steps:\n'; mise_setup v2026.12.0; printf '          install: false\n'; mise_assert 'bash scripts/assert-mise-version.sh 2026.12.0'; } >"$work/bad/noinst/nightly.yml"
 expect_bad "$work/bad/noinst/nightly.yml" 'ツール導入の指定を変えうる' "hk-all の Setup の install: false で失敗しない"
 mkdir -p "$work/bad/narg" "$work/bad/nboot"
 { printf 'jobs:\n  hk-all:\n    steps:\n      - name: Setup mise (official action)\n        uses: jdx/mise-action@v5.3.0\n        with:\n          version: v2026.12.0\n          install_args: --locked hk\n'; mise_assert 'bash scripts/assert-mise-version.sh 2026.12.0'; } >"$work/bad/narg/nightly.yml"
 expect_bad "$work/bad/narg/nightly.yml" 'ツール導入の指定を変えうる' "hk-all の Setup の install_args 絞り込みで失敗しない"
-{ printf 'jobs:\n  hk-all:\n    steps:\n      - name: Setup mise (official action)\n        uses: jdx/mise-action@v5.3.0\n        with:\n          version: v2026.12.0\n          bootstrap: true\n'; mise_assert 'bash scripts/assert-mise-version.sh 2026.12.0'; } >"$work/bad/nboot/nightly.yml"
+{ printf 'jobs:\n  hk-all:\n    steps:\n      - name: Setup mise (official action)\n        uses: jdx/mise-action@v5.3.0\n        with:\n          version: v2026.12.0\n          install_args: --locked\n          bootstrap: true\n'; mise_assert 'bash scripts/assert-mise-version.sh 2026.12.0'; } >"$work/bad/nboot/nightly.yml"
 expect_bad "$work/bad/nboot/nightly.yml" 'ツール導入の指定を変えうる' "hk-all の Setup の bootstrap: true で失敗しない"
 # ---- 共通スクリプト自体の試験。stub の mise を PATH の先頭に置き、版の項目の完全一致（部分一致で通らない）と不一致での非 0 を確かめる。
 mise_stub="$work/mise-stub"

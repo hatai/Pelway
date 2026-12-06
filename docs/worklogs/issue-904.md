@@ -417,3 +417,8 @@
 対象 head: このコミット自身（失敗の筋: bootstrap・install_args は導入指定の同種）
 1. 詰まった箇所・仮定と解釈・改善案: install: true でも bootstrap: true や install_args の絞り込みで一式をロックファイルどおり導入しない設定が通る。hk-all の Setup は install_args: --locked 必須・bootstrap は false か未指定に固定（HKARGS）。step の指定が結果を出す形のままかも検査する（曖昧だった文・足りなかった情報・検証手段はなし）
 使ったスキル: implement-issue
+
+## 実装者メモ（round 21）
+対象 head: このコミット自身（失敗の筋: 回帰試験の不十分さは試験品質の同種）
+1. 詰まった箇所・仮定と解釈・改善案: 指摘対象の条件だけで失敗する fixture にしないと、条件を消しても試験が通る（bootstrap・install: false・if: false の各 fixture に install_args: --locked を足して、狙った条件だけが違反になる形にした。曖昧だった文・足りなかった情報・検証手段はなし）
+使ったスキル: implement-issue
