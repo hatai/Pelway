@@ -5,7 +5,7 @@
 # 正常終了する追加の処理を workflow の run に書けないよう、比較と失敗をこの
 # 1 コマンドに閉じ込める。
 # 使い方: bash scripts/assert-mise-version.sh <YYYY.M.P>
-# 終了コード: 0 = 一致、1 = 不一致（::error:: を出す）、2 = 引数の誤り
+# 終了コード: 0 = 一致、1 = 不一致または mise --version の失敗（::error:: を出す）、2 = 引数の誤り
 
 expected="${1:-}"
 if [[ ! "$expected" =~ ^[0-9]{4}\.[0-9]+\.[0-9]+$ ]]; then
