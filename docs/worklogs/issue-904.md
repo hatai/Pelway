@@ -373,3 +373,15 @@
 4. 足りなかった情報・検証手段: なし
 5. 改善案: 無効化の置き場所は step・job・workflow と階層がある。1 箇所を塞ぐときは残りの階層も同じ基準で点検する
 使ったスキル: implement-issue
+
+## 失敗の筋の見直し（round 16）
+変化なし（理由: shell・working-directory・job の if は既存の筋（Assert の無効化・起動条件）と同じで、複合 Action への移動は確認対象 job の直接参照を固定する既存の形に収まる）
+
+## 実装者メモ（round 16）
+対象 head: このコミット自身
+1. 詰まった箇所: 実行方法（shell・working-directory）と起動条件（job の if）は step とは別の階層にあり、step 側だけ見ていた。継承を含めて workflow・job・step の 3 階層で閉じた
+2. 曖昧だった文: 「Assert には実行を保証できるシェルと作業ディレクトリを指定し」は、step に明示するか継承される設定が変えないことを検査するかで同じ効果になると解釈し、後者（上書きの禁止）で実装した
+3. 仮定と解釈: 許す job の if はドラフト抑止と coverage の main/dispatch 限定の 2 形式。複合 Action への移動を禁じるなら、Issue の確認対象である nightly の hk-all が直接参照を持つことを固定する、と解釈した
+4. 足りなかった情報・検証手段: なし
+5. 改善案: 「条件」や「実行方法」の指定場所は step・job・workflow・Action（複合・reusable）に散らばる。1 箇所を塞ぐときは全階層を並べて点検すると同種の抜けをまとめて見つけられる
+使ったスキル: implement-issue
