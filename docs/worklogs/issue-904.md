@@ -380,8 +380,7 @@
 ## 実装者メモ（round 16）
 対象 head: このコミット自身
 1. 詰まった箇所: 実行方法（shell・working-directory）と起動条件（job の if）は step とは別の階層にあり、step 側だけ見ていた。継承を含めて workflow・job・step の 3 階層で閉じた
-2. 曖昧だった文: 「Assert には実行を保証できるシェルと作業ディレクトリを指定し」は、step に明示するか継承される設定が変えないことを検査するかで同じ効果になると解釈し、後者（上書きの禁止）で実装した
-3. 仮定と解釈: 許す job の if はドラフト抑止と coverage の main/dispatch 限定の 2 形式。複合 Action への移動を禁じるなら、Issue の確認対象である nightly の hk-all が直接参照を持つことを固定する、と解釈した
+2. 曖昧だった文・仮定と解釈: 「Assert には実行を保証できるシェルと作業ディレクトリを指定し」は、継承される設定の上書き禁止で同じ効果にした。許す job の if はドラフト抑止と coverage の main/dispatch 限定の 2 形式。複合 Action への移動を禁じるなら、確認対象の nightly の hk-all が直接参照を持つことを固定する、と解釈した
 4. 足りなかった情報・検証手段: なし
 5. 改善案: 「条件」や「実行方法」の指定場所は step・job・workflow・Action（複合・reusable）に散らばる。1 箇所を塞ぐときは全階層を並べて点検すると同種の抜けをまとめて見つけられる
 使ったスキル: implement-issue
@@ -394,6 +393,16 @@
 1. 詰まった箇所: 値を区切り文字で bash に受け渡す形だと、YAML の値と区切り・欠損マーカー（absent・EMPTY）が衝突し、`//` で false を既定値に潰す誤読も残る。違反の判定をすべて yq の中でタグ（WDEF・WBASHENV・JCOE・JIF・JDEF・JNEEDS・JBASHENV・JPAR・JBG・AIF・ACOE・ARUN・ASHELL・AWD・ABASHENV）として出す形に変え、キーの有無は has(.) で調べた
 2. 曖昧だった文: 「実行される mise-action」は `..` の深さ優先で parallel の中まで拾う。ただし parallel の中にある Setup・Assert は順序を保証できないため、版の抽出対象でありつつ別の違反（JPAR）にした。許す job の if は workflow（basename）と job 名にひも付けた
 3. 仮定と解釈: nightly の hk-all は定期実行に needs を持たないことを、Assert を持つ job の needs を一律違反にして検査する。Assert の起動環境は BASH_ENV 未指定で固定する
-4. 足りなかった情報・検証手段: mikefarah yq v4 には def と empty と --arg が無い（query の中で使えるかは小さな YAML で確かめてから書く）。単引用の query 内の $i は展開されず全 job を走査する（見つかった job 名の取り違えになり得たため to_entries['"$i"'] で埋め込んだ）
-5. 改善案: 「照合する値」をシェル変数・区切り・sentinel で受け渡す検査は、値の形で抜け道が生まれる。比較は parse 結果の上で閉じ、シェルには「何が違反か」のタグだけを渡す
+4. 足りなかった情報・検証手段: mikefarah yq v4 には def・empty・--arg が無い（query の機能は小さな YAML で確かめる）。単引用 query の $i は展開されず全 job を走査する（job 名の取り違えになり得たため to_entries['"$i"'] で埋め込む）
+5. 改善案: 「照合する値」を区切り・sentinel で受け渡す検査は値の形で抜け道が生まれる。比較は parse 結果の上で閉じ、シェルには違反タグだけを渡す。値の式への展開は strenv/env で分離する
+使ったスキル: implement-issue
+
+## 失敗の筋の見直し（round 18）
+変化なし（理由: Setup の continue-on-error は失敗許容の同種、ファイル名の式への展開は区切り・sentinel 衝突の同種）
+
+## 実装者メモ（round 18）
+対象 head: このコミット自身
+1. 詰まった箇所・仮定と解釈: 失敗を許容する設定は Assert だけでなく Setup にも付く（Action は mise を PATH に足してから install するため、Setup が握り潰されるとツール未導入でも Assert が通りうる）。Assert を持つ job の mise-action step すべてで違反にした。ファイル名と期待 run は式に展開せず strenv() で渡す
+2. 曖昧だった文・足りなかった情報・検証手段: なし
+3. 改善案: 「実行を妨げる設定」の対象は名前付き step だけでなく、その step が前提にする他の step も含める
 使ったスキル: implement-issue

@@ -67,16 +67,16 @@ check_file() {
   for ((i = 0; i < njobs; i++)); do
     jname="$(yq -r "explode(.) | .jobs | to_entries[$i] | .key" "$f")"
     # job 側も見る。continue-on-error で失敗の許容、defaults.run で実行方法の変更、if・needs で起動条件の変更、 env.BASH_ENV で起動環境の変更、parallel・background で順序保証の喪失。step を無効化しなくても 版の不一致で workflow が落ちなくなる（Assert の run は pin と同じ版を渡す共通スクリプトの 1 コマンドに完全一致で照合する。shell・working-directory・env も実行方法・起動環境を変えられる）。
-    if ! tags="$(yq -r "explode(.) | .jobs | to_entries[$i] | .key as \$k | .value | [([.steps[]? | select(.name == \"Assert mise version\")] | length), if (.\"continue-on-error\" != null and .\"continue-on-error\" != false) then \"JCOE\" else \"\" end, if (has(\"if\") and (((.[\"if\"] | type) != \"!!str\") or ((.[\"if\"] | tostring) | if . == \"github.event_name != 'pull_request' || github.event.pull_request.draft == false\" then (\"$base\" == \"nightly.yml\") elif . == \"github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')\" then (\"$base\" != \"verify.yml\" or \$k != \"coverage\") else true end))) then \"JIF\" else \"\" end, if (((.defaults.run // {}) | has(\"shell\")) or ((.defaults.run // {}) | has(\"working-directory\"))) then \"JDEF\" else \"\" end, if has(\"needs\") then \"JNEEDS\" else \"\" end, if ((.env // {}) | has(\"BASH_ENV\")) then \"JBASHENV\" else \"\" end, if ([.steps[]? | select(has(\"parallel\")) | .parallel[]? | select(((.uses // \"\") | downcase | test(\"^jdx/mise-action/?@\")) or .name == \"Assert mise version\")] | length > 0) then \"JPAR\" else \"\" end, if ([.steps[]? | select(((.uses // \"\") | downcase | test(\"^jdx/mise-action/?@\")) or .name == \"Assert mise version\") | select(has(\"background\"))] | length > 0) then \"JBG\" else \"\" end] | join(\" \")" "$f")"; then printf '%s: job %s の検査のための parse に失敗した\n' "$f" "$jname"; found=1; continue; fi
+    if ! tags="$(BASE="$base" yq -r "explode(.) | .jobs | to_entries[$i] | .key as \$k | .value | [([.steps[]? | select(.name == \"Assert mise version\")] | length), if (.\"continue-on-error\" != null and .\"continue-on-error\" != false) then \"JCOE\" else \"\" end, if (has(\"if\") and (((.[\"if\"] | type) != \"!!str\") or ((.[\"if\"] | tostring) | if . == \"github.event_name != 'pull_request' || github.event.pull_request.draft == false\" then (strenv(BASE) == \"nightly.yml\") elif . == \"github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')\" then (strenv(BASE) != \"verify.yml\" or \$k != \"coverage\") else true end))) then \"JIF\" else \"\" end, if (((.defaults.run // {}) | has(\"shell\")) or ((.defaults.run // {}) | has(\"working-directory\"))) then \"JDEF\" else \"\" end, if has(\"needs\") then \"JNEEDS\" else \"\" end, if ([.steps[]? | select(((.uses // \"\") | downcase | test(\"^jdx/mise-action/?@\")) and (.\"continue-on-error\" != null and .\"continue-on-error\" != false))] | length > 0) then \"SCOE\" else \"\" end, if ((.env // {}) | has(\"BASH_ENV\")) then \"JBASHENV\" else \"\" end, if ([.steps[]? | select(has(\"parallel\")) | .parallel[]? | select(((.uses // \"\") | downcase | test(\"^jdx/mise-action/?@\")) or .name == \"Assert mise version\")] | length > 0) then \"JPAR\" else \"\" end, if ([.steps[]? | select(((.uses // \"\") | downcase | test(\"^jdx/mise-action/?@\")) or .name == \"Assert mise version\") | select(has(\"background\"))] | length > 0) then \"JBG\" else \"\" end] | join(\" \")" "$f")"; then printf '%s: job %s の検査のための parse に失敗した\n' "$f" "$jname"; found=1; continue; fi
     na2="${tags%% *}"; tags="${tags#* }"
-    if [[ "$na2" -gt 0 && "$tags" =~ JCOE ]]; then printf '%s: job %s が continue-on-error で失敗を許容する\n' "$f" "$jname"; found=1; fi
+    if [[ "$na2" -gt 0 && "$tags" =~ JCOE|SCOE ]]; then printf '%s: job %s が continue-on-error で失敗を許容する\n' "$f" "$jname"; found=1; fi
     if [[ "$na2" -gt 0 && "$tags" =~ JIF ]]; then printf '%s: job %s が if で起動条件を変える\n' "$f" "$jname"; found=1; fi
     if [[ "$na2" -gt 0 && "$tags" =~ JDEF ]]; then printf '%s: job %s の defaults.run が Assert の実行方法を変えうる\n' "$f" "$jname"; found=1; fi
     if [[ "$na2" -gt 0 && "$tags" =~ JNEEDS ]]; then printf '%s: job %s が needs で起動を依存させる\n' "$f" "$jname"; found=1; fi
     if [[ "$na2" -gt 0 && "$tags" =~ JBASHENV ]]; then printf '%s: job %s の env.BASH_ENV が Assert の起動環境を変えうる\n' "$f" "$jname"; found=1; fi
     if [[ "$tags" =~ JPAR|JBG ]]; then printf '%s: job %s が parallel・background で Setup・Assert の順序保証を無くす\n' "$f" "$jname"; found=1; fi
     for ((j = 0; j < na2; j++)); do
-      if ! tags="$(yq -r "explode(.) | [.jobs | to_entries[$i] | .value.steps[]? | select(.name == \"Assert mise version\")] | .[$j] | [if has(\"if\") then \"AIF\" else \"\" end, if (.\"continue-on-error\" != null and .\"continue-on-error\" != false) then \"ACOE\" else \"\" end, if .run != \"$expected\" then \"ARUN\" else \"\" end, if (has(\"shell\") and .shell != \"bash\") then \"ASHELL\" else \"\" end, if (has(\"working-directory\") and (((.[\"working-directory\"] | type) != \"!!str\") or (.[\"working-directory\"] != \".\" and .[\"working-directory\"] != \"\${{ github.workspace }}\"))) then \"AWD\" else \"\" end, if ((.env // {}) | has(\"BASH_ENV\")) then \"ABASHENV\" else \"\" end] | join(\" \")" "$f")"; then printf '%s: job %s の Assert の検査のための parse に失敗した\n' "$f" "$jname"; found=1; continue; fi
+      if ! tags="$(EXPECTED="$expected" yq -r "explode(.) | [.jobs | to_entries[$i] | .value.steps[]? | select(.name == \"Assert mise version\")] | .[$j] | [if has(\"if\") then \"AIF\" else \"\" end, if (.\"continue-on-error\" != null and .\"continue-on-error\" != false) then \"ACOE\" else \"\" end, if .run != strenv(EXPECTED) then \"ARUN\" else \"\" end, if (has(\"shell\") and .shell != \"bash\") then \"ASHELL\" else \"\" end, if (has(\"working-directory\") and (((.[\"working-directory\"] | type) != \"!!str\") or (.[\"working-directory\"] != \".\" and .[\"working-directory\"] != \"\${{ github.workspace }}\"))) then \"AWD\" else \"\" end, if ((.env // {}) | has(\"BASH_ENV\")) then \"ABASHENV\" else \"\" end] | join(\" \")" "$f")"; then printf '%s: job %s の Assert の検査のための parse に失敗した\n' "$f" "$jname"; found=1; continue; fi
       if [[ "$tags" =~ AIF ]]; then printf '%s: job %s の Assert mise version に if があり、無効化しうる\n' "$f" "$jname"; found=1; fi
       if [[ "$tags" =~ ACOE ]]; then printf '%s: job %s の Assert mise version が continue-on-error で無効化されている\n' "$f" "$jname"; found=1; fi
       if [[ "$tags" =~ ARUN ]]; then printf '%s: job %s の Assert mise version の run が厳密な形でない\n' "$f" "$jname"; found=1; fi
@@ -178,11 +178,9 @@ ok_job 2027.1.3 >"$work/good/later.yml"
 { job_head a; printf '      - uses: actions/checkout@v7.0.1\n'; } >"$work/good/no-action.yml"
 { job_head bump; mise_setup v2026.12.0; } >"$work/good/mise-bump.yml"
 { job_head a; printf '      - uses: JDX/Mise-Action@v5.3.0\n        with:\n          version: v2026.12.0\n'; mise_assert 'bash scripts/assert-mise-version.sh 2026.12.0'; } >"$work/good/case.yml"
-# 許す job の if（ドラフト抑止）を書いても通ること。
 { printf 'jobs:\n  a:\n    if: github.event_name != '"'"'pull_request'"'"' || github.event.pull_request.draft == false\n    steps:\n'; mise_setup v2026.12.0; mise_assert 'bash scripts/assert-mise-version.sh 2026.12.0'; } >"$work/good/job-if.yml"
-# continue-on-error: false は失敗を許容しないため通る（// は false を既定値に潰すため、has(.) で区別する）。
 { printf 'jobs:\n  a:\n    continue-on-error: false\n    steps:\n'; mise_setup v2026.12.0; mise_assert 'bash scripts/assert-mise-version.sh 2026.12.0'; } >"$work/good/job-coe-false.yml"
-out="$(check_file "$work/good/new.yml"; check_file "$work/good/later.yml"; check_file "$work/good/no-action.yml"; check_file "$work/good/case.yml"; check_file "$work/good/job-if.yml"; check_file "$work/good/job-coe-false.yml")"
+out="$(check_file "$work/good/new.yml"; check_file "$work/good/later.yml"; check_file "$work/good/no-action.yml"; check_file "$work/good/case.yml"; check_file "$work/good/job-if.yml"; check_file "$work/good/job-coe-false.yml"; cp "$work/good/new.yml" "$work/good/q\"f.yml"; check_file "$work/good/q\"f.yml")"
 if [[ -n "$out" ]]; then failures+=("v2026.12.0 以降の固定と、mise-action を使わない workflow が失敗する: $out"); fi
 out="$(check_file "$work/good/mise-bump.yml")"
 rc=$?
@@ -216,10 +214,8 @@ sa "$work/bad/assert-form.yml" 'bash scripts/assert-mise-version.sh v2026.12.0'
 expect_bad "$work/bad/assert-form.yml" 'run が厳密な形でない' "Assert の引数に v 付きの版を渡す形で失敗しない"
 { job_head a; mise_setup v2026.12.0; mise_setup v2026.12.0; mise_assert 'bash scripts/assert-mise-version.sh 2026.12.0'; } >"$work/bad/count.yml"
 expect_bad "$work/bad/count.yml" '直後に Assert mise version が無いか、数が合わない' "Setup と Assert の数の不一致で失敗しない"
-# job をまたいだ相殺: job a は Setup だけ、job b は Assert だけ。ファイル全体の総数では1 対 1 で揃うため、総数の比較では検出できない。
 { job_head a; mise_setup v2026.12.0; job_next b; mise_assert 'bash scripts/assert-mise-version.sh 2026.12.0'; } >"$work/bad/offset.yml"
 expect_bad "$work/bad/offset.yml" '直後に Assert mise version が無いか、数が合わない' "job 間で相殺した Assert で失敗しない"
-# 順序の崩れ: Setup と Assert の間に別 step がある。件数は合っていても検出できる。
 { job_head a; mise_setup v2026.12.0; printf '      - uses: actions/checkout@v7.0.1\n'; mise_assert 'bash scripts/assert-mise-version.sh 2026.12.0'; } >"$work/bad/order.yml"
 expect_bad "$work/bad/order.yml" '直後に Assert mise version が無いか、数が合わない' "Setup と Assert の間に別 step があっても失敗しない"
 { job_head a; printf '      - uses: jdx/mise-action@v5.3.0\n'; } >"$work/bad/inline-nopin.yml"
@@ -253,7 +249,6 @@ sa "$work/bad/assert-coe.yml" 'bash scripts/assert-mise-version.sh 2026.12.0' $'
 expect_bad "$work/bad/assert-coe.yml" 'continue-on-error で無効化されている' "continue-on-error の Assert で失敗しない"
 { printf 'jobs:\n  a:\n    continue-on-error: true\n    steps:\n'; mise_setup v2026.12.0; mise_assert 'bash scripts/assert-mise-version.sh 2026.12.0'; } >"$work/bad/job-coe.yml"
 expect_bad "$work/bad/job-coe.yml" '失敗を許容する' "job 側の continue-on-error で失敗しない"
-# shell・working-directory・defaults.run・job の if は Assert の実行方法や起動条件を変えるため違反。
 sa "$work/bad/assert-shell.yml" 'bash scripts/assert-mise-version.sh 2026.12.0' $'        shell: bash -n {0}\n'
 expect_bad "$work/bad/assert-shell.yml" '別の実行方法になる' "shell で実行しない Assert で失敗しない"
 sa "$work/bad/assert-wd.yml" 'bash scripts/assert-mise-version.sh 2026.12.0' $'        working-directory: /tmp\n'
@@ -264,7 +259,7 @@ expect_bad "$work/bad/defaults-shell.yml" 'defaults.run が Assert の実行方�
 expect_bad "$work/bad/job-defaults.yml" 'defaults.run が Assert の実行方法を変えうる' "job の defaults.run で失敗しない"
 { printf 'jobs:\n  a:\n    if: github.event_name != '"'"'schedule'"'"'\n    steps:\n'; mise_setup v2026.12.0; mise_assert 'bash scripts/assert-mise-version.sh 2026.12.0'; } >"$work/bad/job-if.yml"
 expect_bad "$work/bad/job-if.yml" '起動条件を変える' "Assert job の if で失敗しない"
-# 起動条件・起動環境・順序保証を崩す配置を違反にする。parallel の中の Setup・Assert は並列に実行されるため順序を保証できず、 step 列の探索からも漏れる（末尾スラッシュの uses は runner が同じ Action として解釈する）。
+# 起動条件（job の if・needs・if: false）・起動環境（BASH_ENV）・順序保証（parallel・background）・参照の正規化（末尾スラッシュは runner が同じ Action と解釈）・Setup の失敗許容（ツール未導入でも Assert が通りうる）を違反にする。ファイル名の二重引用符は strenv で式と分離するため検査式を壊さない。
 { printf 'jobs:\n  a:\n    if: false\n    steps:\n'; mise_setup v2026.12.0; mise_assert 'bash scripts/assert-mise-version.sh 2026.12.0'; } >"$work/bad/job-if-false.yml"
 expect_bad "$work/bad/job-if-false.yml" '起動条件を変える' "if: false の job で失敗しない"
 { printf 'jobs:\n  a:\n    needs: b\n    steps:\n'; mise_setup v2026.12.0; mise_assert 'bash scripts/assert-mise-version.sh 2026.12.0'; printf '  b:\n    steps: []\n'; } >"$work/bad/job-needs.yml"
@@ -277,6 +272,8 @@ expect_bad "$work/bad/parallel.yml" '順序保証を無くす' "parallel の中�
 expect_bad "$work/bad/slash-old.yml" 'は v2026.12.0 未満' "末尾スラッシュの uses で失敗しない"
 sa "$work/bad/background.yml" 'bash scripts/assert-mise-version.sh 2026.12.0' $'        background: true\n'
 expect_bad "$work/bad/background.yml" '順序保証を無くす' "background の Assert で失敗しない"
+{ job_head a; mise_setup v2026.12.0; printf '        continue-on-error: true\n'; mise_assert 'bash scripts/assert-mise-version.sh 2026.12.0'; } >"$work/bad/setup-coe.yml"
+expect_bad "$work/bad/setup-coe.yml" '失敗を許容する' "Setup の continue-on-error で失敗しない"
 # ---- 共通スクリプト自体の試験。stub の mise を PATH の先頭に置き、版の項目の完全一致（部分一致で通らない）と不一致での非 0 を確かめる。
 mise_stub="$work/mise-stub"
 mkdir -p "$mise_stub"
@@ -286,7 +283,6 @@ if PATH="$mise_stub:$PATH" bash "$ROOT/scripts/assert-mise-version.sh" 2026.12.1
 if ! PATH="$mise_stub:$PATH" bash "$ROOT/scripts/assert-mise-version.sh" 2026.12.10 >/dev/null 2>&1; then failures+=("assert-mise-version.sh が一致する版で失敗する"); fi
 printf '#!/usr/bin/env bash\necho "2026.12.0 linux-x64 (2026-12-02)"\n' >"$mise_stub/mise"
 if PATH="$mise_stub:$PATH" bash "$ROOT/scripts/assert-mise-version.sh" 2026.12.1 >/dev/null 2>&1; then failures+=("assert-mise-version.sh が版の不一致で成功する"); fi
-# 一致する版を出したあとに非 0 で終わる mise: 版の比較だけでは失敗にできない。
 printf '#!/usr/bin/env bash\necho "2026.12.0 linux-x64 (2026-12-02)"\nexit 1\n' >"$mise_stub/mise"
 if PATH="$mise_stub:$PATH" bash "$ROOT/scripts/assert-mise-version.sh" 2026.12.0 >/dev/null 2>&1; then failures+=("assert-mise-version.sh が mise --version の失敗を握り潰す"); fi
 # ---- ツリー（workflow 間）の検査の試験。
