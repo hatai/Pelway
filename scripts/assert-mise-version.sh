@@ -4,8 +4,7 @@
 # （pin が 2026.12.1 で出力が 2026.12.10 のとき grep が当たる）や、不一致でも
 # 正常終了する追加の処理を workflow の run に書けないよう、比較と失敗をこの
 # 1 コマンドに閉じ込める。
-# 使い方: bash scripts/assert-mise-version.sh <YYYY.M.P>
-# 終了コード: 0 = 一致、1 = 不一致または mise --version の失敗（::error:: を出す）、2 = 引数の誤り
+# 使い方: bash scripts/assert-mise-version.sh <YYYY.M.P>（終了コード: 0 = 一致、1 = 不一致または mise --version の失敗、2 = 第 1 引数の欠落または形式不正）
 
 expected="${1:-}"
 if [[ ! "$expected" =~ ^[0-9]{4}\.[0-9]+\.[0-9]+$ ]]; then

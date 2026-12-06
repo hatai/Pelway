@@ -35,7 +35,7 @@ permissions:
 # 同じ PR で新しい push が来たら古い実行を打ち切る。push イベント（main・trunk-merge/**）
 # は sha をグループに入れて互いに独立させる: 同じグループで待機する実行は後続に置き換えられ、
 # 間のコミットの検査と octocov のベースライン保存が欠けるため、push はすべて完走させる
-# （グループが sha ごとに分かれるため cancel-in-progress は実質 PR にだけ効く）。
+# （同じ sha の push と手動実行が重なったときは先行を打ち切る）
 concurrency:
   group: verify-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
   cancel-in-progress: true

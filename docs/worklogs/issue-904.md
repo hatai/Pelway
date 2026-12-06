@@ -427,3 +427,8 @@
 対象 head: このコミット自身（失敗の筋: fixture 修正の漏れと試験品質の同種）
 1. 詰まった箇所・仮定と解釈・改善案: 複数の同種 fixture を別々の書き方（mise_setup 内 / 別 printf）で出すと、一方だけの置換が黙って外れる（noinst の install_args 追加がパターン不一致で未適用だった）。置換は適用結果を試験で確かめる。あわせて if 抜けのインデントずれ・終了コード説明の不完全さを直した
 使ったスキル: implement-issue
+
+## 実装者メモ（round 22 追記）
+対象 head: このコミット自身（失敗の筋: 導入の設定元を変える入力は HKARGS の同種）
+1. 詰まった箇所・仮定と解釈・改善案: hk-all の Setup ではツール導入の条件だけでなく設定元を変える入力（working_directory・install_dir・mise_dir・mise_toml・tool_versions・mise_env・plugins）を拒否しないと、Assert の版検査を保ちながら導入元をずらせる。yq の `|` は `or` より強く結合するため、as 束縛より piped な has の or 列で書く（as $w 形だと or の後半が外側の入力で評価されて見落とす）
+使ったスキル: implement-issue
