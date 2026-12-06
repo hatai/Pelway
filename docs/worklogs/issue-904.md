@@ -412,3 +412,8 @@
 1. 詰まった箇所・仮定と解釈: Setup が実行されない・導入しない指定も Assert を通したままにする（Action は mise を PATH に足してから install する）。指摘の範囲（nightly の hk-all）に basename と job 名でひも付けたタグ（HKIF・HKINST）で対応した
 2. 曖昧だった文・足りなかった情報・検証手段: なし。改善案: step の実行を前提にする検査は起動条件と no-op 化する指定も対象に含める。pr-size に収めるため、fixture の回帰理由コメントは worklog に寄せて削った
 使ったスキル: implement-issue
+
+## 実装者メモ（round 20）
+対象 head: このコミット自身（失敗の筋: bootstrap・install_args は導入指定の同種）
+1. 詰まった箇所・仮定と解釈・改善案: install: true でも bootstrap: true や install_args の絞り込みで一式をロックファイルどおり導入しない設定が通る。hk-all の Setup は install_args: --locked 必須・bootstrap は false か未指定に固定（HKARGS）。step の指定が結果を出す形のままかも検査する（曖昧だった文・足りなかった情報・検証手段はなし）
+使ったスキル: implement-issue

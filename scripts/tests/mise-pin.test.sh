@@ -9,7 +9,6 @@ set -uo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 failures=()
 MIN_MAJOR=2026 MIN_MINOR=12
-# ver_ge <a> <b>: 版 a（YYYY.M）が b 以上なら 0。
 ver_ge() {
   local a="$1" b="$2"
   if [[ "${a%%.*}" -gt "${b%%.*}" ]]; then return 0; fi
@@ -67,7 +66,7 @@ check_file() {
   for ((i = 0; i < njobs; i++)); do
     jname="$(yq -r "explode(.) | .jobs | to_entries[$i] | .key" "$f")"
     # job 側も見る。continue-on-error で失敗の許容、defaults.run で実行方法の変更、if・needs で起動条件の変更、 env.BASH_ENV で起動環境の変更、parallel・background で順序保証の喪失。step を無効化しなくても 版の不一致で workflow が落ちなくなる（Assert の run は pin と同じ版を渡す共通スクリプトの 1 コマンドに完全一致で照合する。shell・working-directory・env も実行方法・起動環境を変えられる）。
-    if ! tags="$(BASE="$base" yq -r "explode(.) | .jobs | to_entries[$i] | .key as \$k | .value | [([.steps[]? | select(.name == \"Assert mise version\")] | length), if (.\"continue-on-error\" != null and .\"continue-on-error\" != false) then \"JCOE\" else \"\" end, if (has(\"if\") and (((.[\"if\"] | type) != \"!!str\") or ((.[\"if\"] | tostring) | if . == \"github.event_name != 'pull_request' || github.event.pull_request.draft == false\" then (strenv(BASE) == \"nightly.yml\") elif . == \"github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')\" then (strenv(BASE) != \"verify.yml\" or \$k != \"coverage\") else true end))) then \"JIF\" else \"\" end, if (((.defaults.run // {}) | has(\"shell\")) or ((.defaults.run // {}) | has(\"working-directory\"))) then \"JDEF\" else \"\" end, if has(\"needs\") then \"JNEEDS\" else \"\" end, if ([.steps[]? | select(((.uses // \"\") | downcase | test(\"^jdx/mise-action/?@\")) and (.\"continue-on-error\" != null and .\"continue-on-error\" != false))] | length > 0) then \"SCOE\" else \"\" end, if ((.env // {}) | has(\"BASH_ENV\")) then \"JBASHENV\" else \"\" end, if (strenv(BASE) == \"nightly.yml\" and \$k == \"hk-all\" and ([.steps[]? | select(((.uses // \"\") | downcase | test(\"^jdx/mise-action/?@\")) and has(\"if\"))] | length > 0)) then \"HKIF\" else \"\" end, if (strenv(BASE) == \"nightly.yml\" and \$k == \"hk-all\" and ([.steps[]? | select(((.uses // \"\") | downcase | test(\"^jdx/mise-action/?@\")) and (((.with // {}) | has(\"install\")) and .with.install != true))] | length > 0)) then \"HKINST\" else \"\" end, if ([.steps[]? | select(has(\"parallel\")) | .parallel[]? | select(((.uses // \"\") | downcase | test(\"^jdx/mise-action/?@\")) or .name == \"Assert mise version\")] | length > 0) then \"JPAR\" else \"\" end, if ([.steps[]? | select(((.uses // \"\") | downcase | test(\"^jdx/mise-action/?@\")) or .name == \"Assert mise version\") | select(has(\"background\"))] | length > 0) then \"JBG\" else \"\" end] | join(\" \")" "$f")"; then printf '%s: job %s の検査のための parse に失敗した\n' "$f" "$jname"; found=1; continue; fi
+    if ! tags="$(BASE="$base" yq -r "explode(.) | .jobs | to_entries[$i] | .key as \$k | .value | [([.steps[]? | select(.name == \"Assert mise version\")] | length), if (.\"continue-on-error\" != null and .\"continue-on-error\" != false) then \"JCOE\" else \"\" end, if (has(\"if\") and (((.[\"if\"] | type) != \"!!str\") or ((.[\"if\"] | tostring) | if . == \"github.event_name != 'pull_request' || github.event.pull_request.draft == false\" then (strenv(BASE) == \"nightly.yml\") elif . == \"github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')\" then (strenv(BASE) != \"verify.yml\" or \$k != \"coverage\") else true end))) then \"JIF\" else \"\" end, if (((.defaults.run // {}) | has(\"shell\")) or ((.defaults.run // {}) | has(\"working-directory\"))) then \"JDEF\" else \"\" end, if has(\"needs\") then \"JNEEDS\" else \"\" end, if ([.steps[]? | select(((.uses // \"\") | downcase | test(\"^jdx/mise-action/?@\")) and (.\"continue-on-error\" != null and .\"continue-on-error\" != false))] | length > 0) then \"SCOE\" else \"\" end, if ((.env // {}) | has(\"BASH_ENV\")) then \"JBASHENV\" else \"\" end, if (strenv(BASE) == \"nightly.yml\" and \$k == \"hk-all\" and ([.steps[]? | select(((.uses // \"\") | downcase | test(\"^jdx/mise-action/?@\")) and has(\"if\"))] | length > 0)) then \"HKIF\" else \"\" end, if (strenv(BASE) == \"nightly.yml\" and \$k == \"hk-all\" and ([.steps[]? | select(((.uses // \"\") | downcase | test(\"^jdx/mise-action/?@\")) and (((.with // {}) | has(\"install\")) and .with.install != true))] | length > 0)) then \"HKINST\" else \"\" end, if (strenv(BASE) == \"nightly.yml\" and \$k == \"hk-all\" and ([.steps[]? | select(((.uses // \"\") | downcase | test(\"^jdx/mise-action/?@\")) and (.with.install_args != \"--locked\" or (.with.bootstrap != false and .with.bootstrap != null)))] | length > 0)) then \"HKARGS\" else \"\" end, if ([.steps[]? | select(has(\"parallel\")) | .parallel[]? | select(((.uses // \"\") | downcase | test(\"^jdx/mise-action/?@\")) or .name == \"Assert mise version\")] | length > 0) then \"JPAR\" else \"\" end, if ([.steps[]? | select(((.uses // \"\") | downcase | test(\"^jdx/mise-action/?@\")) or .name == \"Assert mise version\") | select(has(\"background\"))] | length > 0) then \"JBG\" else \"\" end] | join(\" \")" "$f")"; then printf '%s: job %s の検査のための parse に失敗した\n' "$f" "$jname"; found=1; continue; fi
     na2="${tags%% *}"; tags="${tags#* }"
     if [[ "$na2" -gt 0 && "$tags" =~ JCOE|SCOE ]]; then printf '%s: job %s が continue-on-error で失敗を許容する\n' "$f" "$jname"; found=1; fi
     if [[ "$na2" -gt 0 && "$tags" =~ JIF ]]; then printf '%s: job %s が if で起動条件を変える\n' "$f" "$jname"; found=1; fi
@@ -75,7 +74,7 @@ check_file() {
     if [[ "$na2" -gt 0 && "$tags" =~ JNEEDS ]]; then printf '%s: job %s が needs で起動を依存させる\n' "$f" "$jname"; found=1; fi
     if [[ "$na2" -gt 0 && "$tags" =~ JBASHENV ]]; then printf '%s: job %s の env.BASH_ENV が Assert の起動環境を変えうる\n' "$f" "$jname"; found=1; fi
     if [[ "$tags" =~ JPAR|JBG ]]; then printf '%s: job %s が parallel・background で Setup・Assert の順序保証を無くす\n' "$f" "$jname"; found=1; fi
-    if [[ "$tags" =~ HKIF|HKINST ]]; then printf '%s: job %s（hk-all）の Setup が起動条件やツール導入の指定を変えうる\n' "$f" "$jname"; found=1; fi
+    if [[ "$tags" =~ HKIF|HKINST|HKARGS ]]; then printf '%s: job %s（hk-all）の Setup が起動条件やツール導入の指定を変えうる\n' "$f" "$jname"; found=1; fi
     for ((j = 0; j < na2; j++)); do
       if ! tags="$(EXPECTED="$expected" yq -r "explode(.) | [.jobs | to_entries[$i] | .value.steps[]? | select(.name == \"Assert mise version\")] | .[$j] | [if has(\"if\") then \"AIF\" else \"\" end, if (.\"continue-on-error\" != null and .\"continue-on-error\" != false) then \"ACOE\" else \"\" end, if .run != strenv(EXPECTED) then \"ARUN\" else \"\" end, if (has(\"shell\") and .shell != \"bash\") then \"ASHELL\" else \"\" end, if (has(\"working-directory\") and (((.[\"working-directory\"] | type) != \"!!str\") or (.[\"working-directory\"] != \".\" and .[\"working-directory\"] != \"\${{ github.workspace }}\"))) then \"AWD\" else \"\" end, if ((.env // {}) | has(\"BASH_ENV\")) then \"ABASHENV\" else \"\" end] | join(\" \")" "$f")"; then printf '%s: job %s の Assert の検査のための parse に失敗した\n' "$f" "$jname"; found=1; continue; fi
       if [[ "$tags" =~ AIF ]]; then printf '%s: job %s の Assert mise version に if があり、無効化しうる\n' "$f" "$jname"; found=1; fi
@@ -112,7 +111,6 @@ check_tree() {
   if [[ "$distinct" -gt 1 ]]; then printf 'mise の版が workflow 間で食い違う: %s\n' "$(printf '%s' "$pairs" | sort -u | tr '\n' ' ' | sed 's/ $//')"; found=1; fi
   return "$found"
 }
-# ---- 検査の試験（一時の workflow）。
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 ok_job() {
@@ -142,17 +140,14 @@ EOF
 EOF
   fi
 }
-# mise_assert <run>: Assert step。$1 は run の文字列。
 mise_assert() {
   cat <<EOF
       - name: Assert mise version
         run: ${1}
 EOF
 }
-# job_head <name> は jobs: を含む先頭の job、job_next <name> は後続の job の頭部を出す。
 job_head() { printf 'jobs:\n  %s:\n    steps:\n' "$1"; }
 job_next() { printf '  %s:\n    steps:\n' "$1"; }
-# pin 済みの Setup 1 つと Assert 1 つの 1 job workflow を $1 に書く。 $2 は Assert の run、$3 は Assert step の追加行（if: など、省略可）。
 sa() {
   cat >"$1" <<EOF
 jobs:
@@ -166,7 +161,6 @@ jobs:
 ${3:-}        run: ${2}
 EOF
 }
-# expect_bad <file> <out に含まれる部分> <fail メッセージ>: check_file が rc=1・断片を含むことを確かめる。
 expect_bad() {
   local out rc
   out="$(check_file "$1")"
@@ -273,6 +267,11 @@ mkdir -p "$work/bad/nif" "$work/bad/noinst"
 expect_bad "$work/bad/nif/nightly.yml" 'hk-all）の Setup が起動条件' "hk-all の Setup の if で失敗しない"
 { printf 'jobs:\n  hk-all:\n    steps:\n'; mise_setup v2026.12.0; printf '          install: false\n'; mise_assert 'bash scripts/assert-mise-version.sh 2026.12.0'; } >"$work/bad/noinst/nightly.yml"
 expect_bad "$work/bad/noinst/nightly.yml" 'ツール導入の指定を変えうる' "hk-all の Setup の install: false で失敗しない"
+mkdir -p "$work/bad/narg" "$work/bad/nboot"
+{ printf 'jobs:\n  hk-all:\n    steps:\n      - name: Setup mise (official action)\n        uses: jdx/mise-action@v5.3.0\n        with:\n          version: v2026.12.0\n          install_args: --locked hk\n'; mise_assert 'bash scripts/assert-mise-version.sh 2026.12.0'; } >"$work/bad/narg/nightly.yml"
+expect_bad "$work/bad/narg/nightly.yml" 'ツール導入の指定を変えうる' "hk-all の Setup の install_args 絞り込みで失敗しない"
+{ printf 'jobs:\n  hk-all:\n    steps:\n      - name: Setup mise (official action)\n        uses: jdx/mise-action@v5.3.0\n        with:\n          version: v2026.12.0\n          bootstrap: true\n'; mise_assert 'bash scripts/assert-mise-version.sh 2026.12.0'; } >"$work/bad/nboot/nightly.yml"
+expect_bad "$work/bad/nboot/nightly.yml" 'ツール導入の指定を変えうる' "hk-all の Setup の bootstrap: true で失敗しない"
 # ---- 共通スクリプト自体の試験。stub の mise を PATH の先頭に置き、版の項目の完全一致（部分一致で通らない）と不一致での非 0 を確かめる。
 mise_stub="$work/mise-stub"
 mkdir -p "$mise_stub"
@@ -284,11 +283,9 @@ printf '#!/usr/bin/env bash\necho "2026.12.0 linux-x64 (2026-12-02)"\n' >"$mise_
 if PATH="$mise_stub:$PATH" bash "$ROOT/scripts/assert-mise-version.sh" 2026.12.1 >/dev/null 2>&1; then failures+=("assert-mise-version.sh が版の不一致で成功する"); fi
 printf '#!/usr/bin/env bash\necho "2026.12.0 linux-x64 (2026-12-02)"\nexit 1\n' >"$mise_stub/mise"
 if PATH="$mise_stub:$PATH" bash "$ROOT/scripts/assert-mise-version.sh" 2026.12.0 >/dev/null 2>&1; then failures+=("assert-mise-version.sh が mise --version の失敗を握り潰す"); fi
-# ---- ツリー（workflow 間）の検査の試験。
 mkdir -p "$work/goodtree"
 ok_job 2026.12.0 >"$work/goodtree/a.yml"
 { printf 'x-mise: &mise jdx/mise-action@v5.3.0\n'; job_head a; printf '      - uses: *mise\n        with:\n          version: v2026.12.0\n'; mise_assert 'bash scripts/assert-mise-version.sh 2026.12.0'; } >"$work/goodtree/b.yaml"
-# expect_tree <dir> <期待の rc> <out に含まれる部分（空なら out が空であること）> <fail メッセージ>
 expect_tree() {
   local out rc
   out="$(check_tree "$1")"; rc=$?
@@ -314,11 +311,9 @@ expect_tree "$work/badtree-empty" 1 'が無いか空' "空の .with.version の 
 mkdir -p "$work/badtree-case"
 { job_head a; printf '      - uses: JDX/mise-action@v5.3.0\n'; } >"$work/badtree-case/case.yml"
 expect_tree "$work/badtree-case" 1 'が無いか空' "大文字表記の mise-action の workflow がツリー検査で失敗しない"
-# アンカー参照の uses: GitHub は参照先を解決して実行するが、参照先を読まない照合だと検査対象から抜ける。
 mkdir -p "$work/badtree-alias"
 { printf 'x-mise: &mise jdx/mise-action@v5.3.0\n'; job_head a; printf '      - uses: *mise\n'; } >"$work/badtree-alias/alias.yml"
 expect_tree "$work/badtree-alias" 1 'が無いか空' "エイリアス参照の mise-action の workflow がツリー検査で失敗しない"
-# ---- リポジトリの workflow。
 out="$(check_tree "$ROOT/.github/workflows")"
 rc=$?
 if [[ "$rc" -ne 0 ]]; then failures+=("$(printf '%s\n' "$out" | sed -e "s#^/##")"); fi
