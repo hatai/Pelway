@@ -406,3 +406,9 @@
 2. 曖昧だった文・足りなかった情報・検証手段: なし
 3. 改善案: 「実行を妨げる設定」の対象は名前付き step だけでなく、その step が前提にする他の step も含める
 使ったスキル: implement-issue
+
+## 実装者メモ（round 19）
+対象 head: このコミット自身（失敗の筋: Setup の if・with.install: false は起動条件・指定変更の同種）
+1. 詰まった箇所・仮定と解釈: Setup が実行されない・導入しない指定も Assert を通したままにする（Action は mise を PATH に足してから install する）。指摘の範囲（nightly の hk-all）に basename と job 名でひも付けたタグ（HKIF・HKINST）で対応した
+2. 曖昧だった文・足りなかった情報・検証手段: なし。改善案: step の実行を前提にする検査は起動条件と no-op 化する指定も対象に含める。pr-size に収めるため、fixture の回帰理由コメントは worklog に寄せて削った
+使ったスキル: implement-issue
