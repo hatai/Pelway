@@ -6,7 +6,6 @@
 # 1 コマンドに閉じ込める。
 # 使い方: bash scripts/assert-mise-version.sh <YYYY.M.P>
 # 終了コード: 0 = 一致、1 = 不一致（::error:: を出す）、2 = 引数の誤り
-set -uo pipefail
 
 expected="${1:-}"
 if [[ ! "$expected" =~ ^[0-9]{4}\.[0-9]+\.[0-9]+$ ]]; then
