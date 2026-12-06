@@ -1,7 +1,7 @@
 # Pelway のPR品質検査（main 向け Pull Request と main への push）。
 # ローカルの公式確認（mise run verify）と同じ検査を GitHub-hosted runner で回す。
 # 方針は docs/dev-environment.md に従う:
-#   - ツールのバージョンは mise.toml / mise.lock が単一の管理元（Rust 1.96.0、hk 2.11.1 等）
+#   - ツールのバージョンは mise.toml / mise.lock が単一の管理元（Rust 1.99.1、hk 2.11.1 等）
 #   - mise の導入は公式 Action（jdx/mise-action）。mise-action のツールキャッシュは
 #     復元内容を mise.lock と突き合わせないため使わない（cache: false）。cargo の
 #     レジストリとビルド成果物だけは actions/cache で保存する
@@ -35,7 +35,7 @@ permissions:
 # 同じ PR で新しい push が来たら古い実行を打ち切る。push イベント（main・trunk-merge/**）
 # は sha をグループに入れて互いに独立させる: 同じグループで待機する実行は後続に置き換えられ、
 # 間のコミットの検査と octocov のベースライン保存が欠けるため、push はすべて完走させる
-# （同じ sha の push と手動実行が重なったときは先行を打ち切る）
+# （sha でグループ化する push・workflow_dispatch では、同じ sha の実行が重なったときも先行を打ち切る）
 concurrency:
   group: verify-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
   cancel-in-progress: true
@@ -349,7 +349,7 @@ jobs:
           sudo DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=5 install -y --no-install-recommends libfontconfig1-dev
 
       # verify ジョブと同じ導入（mise 公式 Action・キャッシュなし・--locked）。
-      # rust 1.96.0 に llvm-tools-preview 成分が入る（mise.toml の components で宣言）。
+      # rust 1.99.1 に llvm-tools 成分が入る（mise.toml の components で宣言）。
       - name: Setup mise (official action)
         uses: jdx/mise-action@v5.3.0
         with:
@@ -366,7 +366,7 @@ jobs:
 
       # coverage ジョブは mise run verify を走らせないため、ここで同じ存在確認をする。
       # 欠けていれば cargo llvm-cov 実行中の暗黙の rustup 自動ダウンロードには頼らない。
-      - name: Assert llvm-tools-preview is present
+      - name: Assert llvm-tools is present
         run: mise run toolchain-check
 
       # 計測ビルドはプロファイルが通常と違うため、ゲートビルドとは別のキャッシュにする。
@@ -413,7 +413,7 @@ jobs:
           PELWAY_DATABASE_URL: postgres://postgres:postgres@localhost:5432/postgres
         run: mise run coverage
 
-      # octocov で PR コメント（増減表示）を作る。レポートの保存・比較は
+      # octocov で coverage レポート（増減表示）を作る。レポートの保存・比較は
       # GitHub Actions の artifact のみ（.octocov.yml の report.datastores / diff.datastores）。
       # artifact への保存には ACTIONS_RUNTIME_TOKEN が必要で、これは run: ステップには
       # 渡されず action のコンテキストでしか取れないため、公式の octocov-action 経由で

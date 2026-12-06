@@ -9,7 +9,7 @@
 | ツール | 役割 | このリポジトリでの採否 |
 |---|---|---|
 | [mise](https://mise.jdx.dev) | 言語・ツール・環境変数の管理 | 採用。`mise.toml` がバージョンの単一管理元。グローバル設定（`mise use -g`）は使わない |
-| Rust（rustc / cargo / rustfmt / clippy） | 言語とビルド | 採用。mise 経由で 1.96.0 を固定し、`components` に rustfmt・clippy を明示する。`rust-toolchain.toml` は置かない（バージョン宣言を mise.toml に一本化するため） |
+| Rust（rustc / cargo / rustfmt / clippy） | 言語とビルド | 採用。mise 経由で 1.99.1 を固定し、`components` に rustfmt・clippy を明示する。`rust-toolchain.toml` は置かない（バージョン宣言を mise.toml に一本化するため） |
 | [mr boxington](https://mr-boxington.jdx.dev)（`mbx`） | Cargo ビルドの共有キャッシュ | 採用。mise の `mr_boxington = true` オプションで cargo をラップ（ローカルキャッシュのみ。リモートキャッシュは設定しない） |
 | [hk](https://hk.jdx.dev) | git hook の管理 | 採用。`hk.pkl` に手順を定義し、フックはリポジトリローカルの Git 設定にインストール |
 | [typos](https://github.com/crate-ci/typos) | スペルチェッカ | 採用。`hk.pkl` の `Builtins.typos` ステップ（pre-commit と `hk check --all`＝CI で実行）。ツールは mise で 1.52.0 に固定し、除外は `typos.toml` に置く |
@@ -125,7 +125,7 @@ Cargo 系タスクはすべて `--locked` 付き。`Cargo.lock` が更新を要�
 
 - `.github/workflows/verify.yml` が、`main` 向け Pull Request と手動実行（`workflow_dispatch`）で実行する。main への push でも実行し、その run が main のカバレッジレポートを artifact に保存する。Trunk Merge Queue のテスト用に `trunk-merge/**` への push でも実行し、このときは coverage を実行しない。`.trunk/trunk.yaml` はキューが待つ required status として `mise run verify` を登録する。
 - Pull Request での実行タイミング: `pull_request` の types は `opened` / `synchronize` / `reopened` / `ready_for_review`（ドラフト解除でも走らせるため既定に `ready_for_review` を足す）。ドラフト状態の PR では verify の PR で動くジョブ（集約 `mise run verify` と `pr-size` を含む）がジョブレベルの `if`（`draft == false`）で起動しない（`coverage` は PR では実行しないため対象外で、main への push と手動実行に絞る別の `if` を持つ）。実装中のイテレーションは、ゲートを通した push ではローカルの verify ゲート（`scripts/agent-gh-verify-gate`）で検査済みのため、ドラフト段階の CI は重複になる（`PELWAY_AGENT_SKIP_VERIFY_GATE` でゲートを外した push はドラフト段階では検出されず、ready 後の実行で検出される）。security-scan も同じ types とドラフト抑止に揃えてある。
-- concurrency: グループは `verify-${{ github.event_name == 'pull_request' && github.ref || github.sha }}` で、Pull Request では ref（PR ごと）、push（main・`trunk-merge/**`）では sha（コミットごと）に分かれる。`cancel-in-progress` は常に true だが、push はグループが sha ごとに分かれるため、Pull Request の古い run の打ち切りと、同じ sha の push と workflow_dispatch が重なったとき（後から始まった実行が先行を打ち切る）に効く。pull_request では同じ PR の古い run を打ち切り、push では同じ sha の push や手動実行が重ならない限り完走する。ref だけでグループ化すると、main で実行中の run がある間に push されたコミットが待機に入り、さらに次の push が待機を置き換えて間のコミットの検査とベースライン保存が欠けるため（GitHub Actions は同じグループで待機する run を 1 件だけしか持たず、新しい run が待機中の run を置き換える）。
+- concurrency: グループは `verify-${{ github.event_name == 'pull_request' && github.ref || github.sha }}` で、Pull Request では ref（PR ごと）、push（main・`trunk-merge/**`）では sha（コミットごと）に分かれる。`cancel-in-progress` は常に true だが、push はグループが sha ごとに分かれるため、Pull Request の古い run の打ち切りと、sha でグループ化する push・workflow_dispatch で同じ sha の実行が重なったときに効く（後から始まった実行が先行を打ち切る）。pull_request では同じ PR の古い run を打ち切り、push では同じ sha の push や手動実行が重ならない限り完走する。ref だけでグループ化すると、main で実行中の run がある間に push されたコミットが待機に入り、さらに次の push が待機を置き換えて間のコミットの検査とベースライン保存が欠けるため（GitHub Actions は同じグループで待機する run を 1 件だけしか持たず、新しい run が待機中の run を置き換える）。
 
   | イベント | グループ | 古い run の打ち切り | 完走の保証 |
   |---|---|---|---|
@@ -190,7 +190,7 @@ debuginfo を落としても検査の中身（clippy の警告もテストの結
 
 ### nightly（main の総点検）
 
-- `.github/workflows/nightly.yml` が、毎日 21:00 UTC（06:00 JST）と手動実行（`workflow_dispatch`）で main に対して実行する。PR の verify では回せない重い検査を対象にし、merge 後の main の劣化を翌朝の指揮役の巡回までに検出する（Issue #180）。
+- `.github/workflows/nightly.yml` が、毎日 19:00 UTC（04:00 JST）と手動実行（`workflow_dispatch`）で main に対して実行する。PR の verify では回せない重い検査を対象にし、merge 後の main の劣化を翌朝の指揮役の巡回までに検出する（Issue #180）。
 - ジョブ構成:
 
 | ジョブ | 実行するもの | PR の verify との違い |
@@ -200,7 +200,7 @@ debuginfo を落としても検査の中身（clippy の警告もテストの結
 | `deps` | `mise run deny-check`（cargo-deny） | コードが変わらなくても新規 advisory で落ちうるため、main に対して毎晩確かめ直す |
 | `docs-v07` | `python3 docs/technical/v0.7/verification/verify.py` | PR では実行していない文書検証 |
 
-- fmt / clippy / fnox / pitchfork / jactionlint 等は PR の verify が各 PR で検査済みのため nightly では走らせない。
+- mise の個別タスク（fmt / clippy / fnox / pitchfork / jactionlint 等）は PR の verify が各 PR で検査済みのため nightly では走らせない（fmt・clippy 自体は hk-all の cargo_fmt・cargo_clippy ステップが実行する）。
 - `test` ジョブの PostgreSQL は `postgres:16-alpine` を digest 固定した service コンテナ（`PELWAY_DATABASE_URL` はスーパーユーザーの `postgres` ユーザー）。scratch database はテストごとに作られ、終了時に消える。
 - v0.7 の verify.py は、原本（`/workspace/pelway-technical-docs`）と凍結 ZIP が原本作成環境にだけ存在するため、それらを `not-run` として結果 JSON に記録し、リポジトリ内で確かめられる検査（コピーの hash・相対リンク・節対応・アンカー・UI 文言）だけで合否を判定する。
 - 通知は `notify-grokbot.yml` の `workflow_run`（`workflows` に `nightly` を登録）が担う。成功は `digest`、失敗は `immediate` で Grok Bot に届き、`run_url` から失敗ジョブを確認できる。
@@ -974,7 +974,7 @@ container run --rm alpine echo hello   # hello 程度の smoke
 
 ## mr boxington（mbx）について
 
-- `mise.toml` の `rust = { version = "1.96.0", mr_boxington = true }` と `mr-boxington = "1.29.2"` の組で、mise 経由の cargo が mbx を通る。
+- `mise.toml` の `rust = { version = "1.99.1", mr_boxington = true }` と `mr-boxington = "1.29.2"` の組で、mise 経由の cargo が mbx を通る。
 - ラップの確認方法: `command -v cargo` が `~/.local/share/mise/command-wrappers/bin/cargo` に解決されること、ビルド出力に `mbx[cache]:` 行が出ること。
 - キャッシュは `~/.cache/mbx`（ローカルのみ、自動GCあり。予算は `mbx settings ls` で確認）。`target` は `~/.cache/mbx/targets/...` への symlink になる（`.gitignore` 済み）。
 - `mbx doctor` の setup 検査は「Cargo shim is not installed」と警告しうる。mise ネイティブ統合では shim を使わないためで、mbx 公式ドキュメント（Getting started）に説明がある。ラップの実態は上の確認方法で判断する。

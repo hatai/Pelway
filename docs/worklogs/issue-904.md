@@ -432,3 +432,63 @@
 対象 head: このコミット自身（失敗の筋: 導入の設定元を変える入力は HKARGS の同種）
 1. 詰まった箇所・仮定と解釈・改善案: hk-all の Setup ではツール導入の条件だけでなく設定元を変える入力（working_directory・install_dir・mise_dir・mise_toml・tool_versions・mise_env・plugins）を拒否しないと、Assert の版検査を保ちながら導入元をずらせる。yq の `|` は `or` より強く結合するため、as 束縛より piped な has の or 列で書く（as $w 形だと or の後半が外側の入力で評価されて見落とす）
 使ったスキル: implement-issue
+
+## 実装者メモ（round 23）
+対象 head: このコミット自身（失敗の筋: キー名の大小と env 継承は with 入力と同種の抜け道）
+1. 詰まった箇所・仮定と解釈・改善案: ランナーはマップのキーを大文字・小文字で区別しないため、explode の直後に全マップのキーを downcase で正規化してから照合する（個別の入力名だけだと uses・env・if など他のキーが抜ける）。env は Setup・job・workflow の 3 段で設定元を変えうる MISE_* 変数だけを拒否する（機能フラグの MISE_RUST_MR_BOXINGTON を workflow で実際に使っているため、MISE_ 全部は広すぎる）
+使ったスキル: implement-issue
+
+## 実装者メモ（round 23 追記）
+対象 head: このコミット自身（失敗の筋: 既定値の復活と導入対象の絞り込みは HKARGS・HKENV の同種）
+1. 詰まった箇所・仮定と解釈・改善案: `cache: false` のキー削除は違反に見えないが Action の既定値 true でロックファイルと突き合わせないキャッシュが復活するため、値の一致だけでなくキーの有無も検査する（`.with.cache != false` は未指定でも真）。MISE_DISABLE_TOOLS・MISE_ENABLE_TOOLS・MISE_DISABLE_BACKENDS・MISE_LOCKFILE は導入対象・バックエンド・ロックファイル元を変えうるため HKENV の列挙に足した
+使ったスキル: implement-issue
+
+## 実装者メモ（round 24）
+対象 head: このコミット自身（失敗の筋: 列挙の漏れと fixture の遮蔽は検査の網羅性・独立性の同種）
+1. 詰まった箇所・仮定と解釈・改善案: 拒否リストの列挙は漏れ続ける（MISE_NO_CONFIG・MISE_CONFIG_DIR・MISE_SYSTEM_CONFIG_FILE が抜けていた）ため、HKENV は `^mise_` を拒否し実 workflow が使う mise_rust_mr_boxington だけを許可する allowlist に転換した。fixture の遮蔽: ある違反を調べる fixture に別の違反条件（cache 省略）が残ると、片方の検査が壊れても同じメッセージで試験が通る。fixture は狙った条件だけが違反になる形にする
+使ったスキル: implement-issue
+
+## 実装者メモ（round 25）
+対象 head: このコミット自身（失敗の筋: fixture が修正前の実装でも失敗するのは試験の検出力の同種）
+1. 詰まった箇所・仮定と解釈・改善案: 検査を広げたとき、fixture が旧実装で失敗する条件だけだと「広げた分を検出できる」ことを確かめられない（menv-* が旧リストの変数だけを使っていた）。検査範囲を広げたら、旧実装が通す条件を fixture に使う
+使ったスキル: implement-issue
+
+## 実装者メモ（round 26）
+対象 head: このコミット自身（失敗の筋: MISE_ 以外の設定元変数と bash 起動変数は env 検査の同種）
+1. 詰まった箇所・仮定と解釈・改善案: `^mise_` の allowlist は MISE_ 接頭辞の無い設定元変数（XDG_CONFIG_HOME 等・HOME・PATH）を通す。起動環境も同じで、BASH_ENV だけでは SHELLOPTS（noexec で実行を飛ばす）・BASHOPTS・ENV が抜ける。env の拒否は「何を実行・読み込みに使うか」で族に分けて洗い出す
+使ったスキル: implement-issue
+
+## 実装者メモ（round 27）
+対象 head: このコミット自身（失敗の筋: 拒否リストは抜け続けるため env は allowlist の同種）
+1. 詰まった箇所・仮定と解釈・改善案: 動的リンカー（LD_*）など拒否リストの列挙は際限がない。Assert・Setup の step env は現行が空なので has("env") で全拒否、Assert を持つ job env と workflow env は現行が使う変数名の allowlist にした（MISE_ でも XDG でも LD でも未承認なら落ちる）。検査を「悪いものを列挙」から「良いものだけ許可」に倒すと列挙漏れが構造的に無くなる
+使ったスキル: implement-issue
+
+## 実装者メモ（round 28）
+対象 head: このコミット自身（失敗の筋: ASSERT_EXEMPT の早期 return と versions==0 の早期 return が環境検査を飛ばす、MISE_ENV の値無制限）
+1. 詰まった箇所・仮定と解釈・改善案: 免除は Assert 必須の条件（seq 検査）だけに絞り、env・構造の検査は全ファイルに通した（mise-bump の Setup env も落ちる）。check_tree は Assert を持つだけのファイルも拾う。MISE_ENV は security-scan.yml で値が security の時だけ許可（job env では不許可）
+使ったスキル: implement-issue
+
+## 実装者メモ（round 29）
+対象 head: このコミット自身（失敗の筋: Assert 件数依存の検査抜け、Assert だけを持つ免除ファイル、ツリー経由の回帰不足）
+1. 詰まった箇所・仮定と解釈・改善案: job 側の検査（env・continue-on-error・if・needs・defaults）は Assert 件数ではなく「Setup か Assert を持つ job（PINJOB）」を条件にした。mise-bump の job env には bump_branch・gh_token をファイル限定で許可。免除ファイルでも Assert があるなら Setup（固定 pin）を要求（NASRT）。assert-only は expect_tree 経由にして check_tree 側の回帰も拾う
+使ったスキル: implement-issue
+
+## 実装者メモ（round 30）
+対象 head: このコミット自身（失敗の筋: 免除ファイルで別 job・逆順の Assert、`..` による step データの誤認、Setup if の未検査、schedule の削除検知なし）
+1. 詰まった箇所・仮定と解釈・改善案: seq 検査は免除ファイルでも「対を組めない A」は違反にした（S だけの残留は免除）。`..` の探索は step 内の env・with の同名キーを拾うため、step と parallel[]? の列挙に限定（setup_versions・raw・PINJOB・NASRT・nuses の 5 箇所）。Setup の if は全 job に拡張（SIF）。nightly は on.schedule の存在を要求（NOSCHED）。good/new.yml に env: {NAME: "Assert mise version", USES: ...} の step を入れて誤認の回帰を封じた
+使ったスキル: implement-issue
+
+## 実装者メモ（round 31）
+対象 head: このコミット自身（失敗の筋: 空 schedule の通過、parallel 内だけの pin をツリーが拾う回帰なし、`..` 表記の残ったコメント）
+1. 詰まった箇所・仮定と解釈・改善案: NOSCHED は schedule 項目の cron が非空文字列を 1 件要求。nightly.yml 名の異常系には全部有効な schedule を入れて条件を独立させた。parallel 内にだけ pin を持つファイルを badtree に入れて check_tree の選択を検証。コメントの `..` 記述を列挙に合わせて修正
+使ったスキル: implement-issue
+
+## 実装者メモ（round 32）
+対象 head: このコミット自身（失敗の筋: 毎日でない cron の通過、container.env の未検査）
+1. 詰まった箇所・仮定と解釈・改善案: NOSCHED は「日時を含む日次形式の cron（最後の 3 フィールドが *）を 1 件以上」に強化。空白や週次（* * 1）は違反。job の container.env も JENV の許可リストに合流（job env と同じリスト）。jq/yq の `,` と `|` の優先順位で select が最後の要素にしか効かない落とし穴を 2 連続で踏んだので、入れ子の括弧で stream 全体を包む形にした
+使ったスキル: implement-issue
+
+## 実装者メモ（round 33）
+対象 head: このコミット自身（失敗の筋: 範囲外の分・時の cron、container/options 経由の環境変数、octocov の文書ずれ）
+1. 詰まった箇所・仮定と解釈・改善案: cron の分（0-59）・時（0-23）を範囲つき正規表現で検査（*/n・a-b・列挙も許容）。container 経由の環境変数はイメージ既定も含めて静的に検証しきれないため、Setup/Assert を持つ job では container を全拒否（JCTNR、検証済み構成=なし）。verify.yml の octocov コメントを実態（main/dispatch 限定・PR コメント設定なし）に修正
+使ったスキル: implement-issue

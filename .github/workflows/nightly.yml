@@ -7,8 +7,10 @@
 #   （cargo を伴うステップを含む全ステップ。PR の hk-check タスクは cargo を伴わない
 #   3 ステップだけを選ぶ）、cargo deny（コードが変わらなくても新規 advisory で
 #   落ちうる依存の健全性）、v0.7 文書検証
-# - fmt / clippy / fnox / pitchfork / script-test 等は PR の verify が各 PR で
-#   検査済みのためここでは走らせない
+# - mise の個別タスク（fmt / clippy / fnox / pitchfork 等）は PR の verify が
+#   各 PR で検査済みのためここでは走らせない（fmt・clippy 自体は hk-all の
+#   cargo_fmt・cargo_clippy ステップが実行する。script-test は test ジョブが
+#   呼ぶ verify-test の依存に含まれる）
 # - 失敗の通知は notify-grokbot.yml の workflow_run（workflows に nightly を登録）が担う
 # - この workflow に秘密は不要（permissions: contents: read）
 
