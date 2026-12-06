@@ -237,7 +237,7 @@
 
 使ったスキル: implement-issue
 
-## 失敗の筋（round 7 の最終）
+## 失敗の筋（round 7）
 
 - 失敗の筋: Assert が `|| true` で握り潰される・echo やコメントに文字列があるだけ・`if: false` や `continue-on-error` で無効化されていると、版が違っても CI を落とさない。nightly は PR チェックで実際の Assert が走らないので、この静的検査が唯一の防衛
   確かめ方: `bash scripts/tests/mise-pin.test.sh` の前半（`|| true`・echo だけ・`if: false`・`continue-on-error` の各一時 workflow で失敗すること）と、Assert step を名前で特定し、run 全体を厳密な形（`mise --version | grep -q "<pin escaped>" || { …exit 1; }`）に anchored で照合し、`if`・`continue-on-error` を違反にすること（red 実証: round 6 の実装では `|| true`・`if: false` が rc=0 で通り、round 7 の実装は rc=1）
@@ -336,4 +336,16 @@
 4. 足りなかった情報・検証手段: なし
 5. 改善案: 抽出器の出力は「読み飛ばしてよい空」を持てない。後で足すフィルタ（空行 skip・個数判定）が sentinel 化を黙って打ち消すため、欠損・型違い・空は常に値として表す
 
+使ったスキル: implement-issue
+
+## 失敗の筋の見直し（round 13）
+変化なし（理由: Action 名の大小表記は既存の筋（YAML として有効な表記での検査対象からの抜け）と同じく、照合を downcase で揃える形に収まる）
+
+## 実装者メモ（round 13）
+対象 head: このコミット自身
+1. 詰まった箇所: yq v4.54.3 に ascii_downcase が無く（lexer が「cii_downcase」と崩れる）、downcase で揃えた
+2. 曖昧だった文: なし
+3. 仮定と解釈: 「対象の判定とバージョンの抽出で同じ照合を使う」は、対象判定・抽出・S/A 写し・件数集計の 4 箇所すべてで downcase を揃える形と解釈した
+4. 足りなかった情報・検証手段: なし
+5. 改善案: 文字列で対象を選ぶ検査は、ホスト側の解決規則（GitHub は owner/repo の大小を区別しない）に合わせて正規化してから照合する
 使ったスキル: implement-issue
