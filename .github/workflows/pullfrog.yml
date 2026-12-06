@@ -17,6 +17,7 @@ permissions:
 jobs:
   pullfrog:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions:
       id-token: write
       contents: read
@@ -27,7 +28,7 @@ jobs:
           fetch-depth: 1
           persist-credentials: false
       - name: Run agent
-        uses: pullfrog/pullfrog@v0.1.166
+        uses: pullfrog/pullfrog/pinned@v0.1.166
         with:
           prompt: ${{ inputs.prompt }}
         env:

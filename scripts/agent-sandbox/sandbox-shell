@@ -32,6 +32,7 @@ if [[ "${1:-}" == "--wrap" ]]; then
 fi
 
 home="$HOME"
+home_real="$(cd "$home" 2>/dev/null && pwd -P || printf '%s' "$home")"
 
 # sandbox 内の書き込みルート。opencode プラグインは PELWAY_SBX_ROOT を
 # 渡す。未指定なら git の toplevel、非 git ディレクトリなら cwd。
@@ -194,8 +195,34 @@ if [[ "$mode" == shell ]]; then
     env_args+=(-u "$v")
   done
 fi
+env_args+=(MISE_RUST_MR_BOXINGTON=0)
+
+# 新しい Pelway worktree でも mise trust の操作なしに mise を使えるように、
+# その worktree の mise.toml だけを信頼対象に足す。root は書き込み先であって
+# Pelway の識別ではないため、T3 の Pelway worktree のパス、git の top-level、
+# origin のリポジトリ、通常ファイルであること、パス一覧の区切り文字を含まないことを
+# すべて確かめる。どれかを確かめられないときは自動では信頼しない。
+auto_trust_config=""
+if [[ "$root" == "$home_real/.t3/worktrees/Pelway/"* && "$root" != *:* ]]; then
+  root_git="$(git -C "$root" rev-parse --show-toplevel 2>/dev/null || true)"
+  if [[ -n "$root_git" ]]; then
+    root_git="$(cd "$root_git" 2>/dev/null && pwd -P || true)"
+  fi
+  root_origin="$(git -C "$root" remote get-url origin 2>/dev/null || true)"
+  case "$root_origin" in
+    git@github.com:hatai/Pelway.git|ssh://git@github.com/hatai/Pelway.git|https://github.com/hatai/Pelway|https://github.com/hatai/Pelway.git)
+      if [[ "$root_git" == "$root" && -f "$root/mise.toml" && ! -L "$root/mise.toml" ]]; then
+        auto_trust_config="$root/mise.toml"
+      fi
+      ;;
+  esac
+fi
+if [[ -n "$auto_trust_config" ]]; then
+  # 入れ子の設定まで信頼しないよう、ディレクトリではなくファイルを指す。
+  env_args+=(MISE_TRUSTED_CONFIG_PATHS="$auto_trust_config${MISE_TRUSTED_CONFIG_PATHS:+:$MISE_TRUSTED_CONFIG_PATHS}")
+fi
+
 env_args+=(
-  MISE_RUST_MR_BOXINGTON=0
   # sandbox 内であることを示す目印。ホスト専用のテスト（agent-sandbox.test.sh
   # など）がこれを見て skip する（Issue #325）。
   PELWAY_AGENT_SANDBOX=1
