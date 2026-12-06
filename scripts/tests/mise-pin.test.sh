@@ -33,14 +33,16 @@ ver_ge() {
 ASSERT_EXEMPT="mise-bump.yml"
 
 # setup_versions <file>: 式の共通部分。mise-action の step の .with.version を
-# 1 step につき 1 行の base64 で出す（with が無い・version が無い step は MISSING）。
+# 1 step につき 1 行の base64 で出す（with が無い・version が無い step は MISSING、
+# 空文字列の step は EMPTY。空文字列のまま @base64 に通すと出力が空行になり、
+# 抽出の read と workflow 間比較の集計の両方をすり抜けるため、欠損と同じく sentinel にする）。
 # yq で parse するのは、テキストの行集めだと env や別 action の version: で件数を
 # 埋め合わせられるため。base64 は、リテラルブロックなど複数行の値を 1 つの値のまま
 # 検査するため（改行で分けると、各行が形式に合う複数行の値が有効な pin に見える。
 # Action に渡るのは改行を含む 1 つの値で、版としては無効）。
 # 文字列でない値（数値など）は @base64 が落ちる前に BADTYPE:<値> にする。
 setup_versions() {
-  yq -r '.jobs[].steps[]? | select(.uses // "" | test("^jdx/mise-action@")) | (.with.version // "MISSING") | if tag == "!!str" then . else "BADTYPE:" + tostring end | @base64' "$1"
+  yq -r '.jobs[].steps[]? | select(.uses // "" | test("^jdx/mise-action@")) | (.with.version // "MISSING") | if tag == "!!str" then (if . == "" then "EMPTY" else . end) else "BADTYPE:" + tostring end | @base64' "$1"
 }
 
 # check_file <file>: 違反を 1 行 1 件で標準出力に出す。違反があれば 1、無ければ 0 を返す。
@@ -52,14 +54,14 @@ check_file() {
   for ((i = 0; i < njobs; i++)); do
     jname="$(yq -r ".jobs | to_entries[$i] | .key" "$f")"
     # yq の出力を一旦変数に取る（プロセス置換では yq の失敗を受け取れない）。
-    if ! raw="$(yq -r ".jobs | to_entries[$i] | .value.steps[]? | select(.uses // \"\" | test(\"^jdx/mise-action@\")) | (.with.version // \"MISSING\") | if tag == \"!!str\" then . else \"BADTYPE:\" + tostring end | @base64" "$f")"; then
+    if ! raw="$(yq -r ".jobs | to_entries[$i] | .value.steps[]? | select(.uses // \"\" | test(\"^jdx/mise-action@\")) | (.with.version // \"MISSING\") | if tag == \"!!str\" then (if . == \"\" then \"EMPTY\" else . end) else \"BADTYPE:\" + tostring end | @base64" "$f")"; then
       printf '%s: job %s で .with.version の抽出に失敗した\n' "$f" "$jname"
       found=1
     elif [[ -n "$raw" ]]; then
       while IFS= read -r b64; do
         v="$(printf '%s' "$b64" | base64 -d)"
-        if [[ "$v" == "MISSING" ]]; then
-          printf '%s: job %s の mise-action に .with.version が無い\n' "$f" "$jname"
+        if [[ "$v" == "MISSING" || "$v" == "EMPTY" ]]; then
+          printf '%s: job %s の mise-action の .with.version が無いか空\n' "$f" "$jname"
           found=1
           continue
         fi
@@ -274,83 +276,67 @@ fi
 mkdir -p "$work/bad"
 ok_job 2026.11.5 >"$work/bad/old.yml"
 expect_bad "$work/bad/old.yml" 'は v2026.12.0 未満' "v2026.11.5 の固定で失敗しない"
-
 sa "$work/bad/assert.yml" 'bash scripts/assert-mise-version.sh 2026.11.5'
 expect_bad "$work/bad/assert.yml" 'run が厳密な形でない' "version: と Assert のずれで失敗しない"
-
 { job_head a; mise_setup v2026.12.0; mise_assert 'bash scripts/assert-mise-version.sh 2026.12.0'; job_next b; mise_setup v2026.11.5; mise_assert 'bash scripts/assert-mise-version.sh 2026.11.5'; } >"$work/bad/two.yml"
 expect_bad "$work/bad/two.yml" '1 つの YYYY.M.P ではない' "版が 2 つある workflow で一意性の違反が出ない"
-
 { job_head a; mise_setup; } >"$work/bad/nopin.yml"
 expect_bad "$work/bad/nopin.yml" '.with.version が無い' "mise-action に .with.version が無い workflow で失敗しない"
-
 # レビュー指摘の筋そのもの: uses に with を付けず、同じ step の env に version: を置いた囮。
 # テキストの行集めでは件数が合って通ってしまうが、mise-action には pin が無い。
 { job_head a; mise_setup; printf '        env:\n          version: v2026.12.0\n'; mise_assert 'bash scripts/assert-mise-version.sh 2026.12.0'; } >"$work/bad/env-decoy.yml"
 expect_bad "$work/bad/env-decoy.yml" '.with.version が無い' "env の version で埋め合わせる囮で失敗しない"
-
 # 改行を含む .with.version（リテラルブロック）。各行は形式に合うが、Action に渡るのは
 # 改行を含む 1 つの値で、版としては無効。行に分けて検査すると見逃す。
 { job_head a; mise_setup; printf '        with:\n          version: |\n            v2026.12.0\n            v2026.12.0\n'; mise_assert 'bash scripts/assert-mise-version.sh 2026.12.0'; } >"$work/bad/multiline-pin.yml"
 expect_bad "$work/bad/multiline-pin.yml" 'YYYY.M.P 形式でない' "複数行の .with.version で失敗しない"
-
 # .with.version が数値（YAML の !!int）。GitHub Actions は数値の入力を文字列に
 # 変えるが、静的検査で版の指定そのものを見逃さない。正しい pin との混在も試す。
 { job_head a; mise_setup v2026.12.0; mise_setup 2026; } >"$work/bad/numeric-pin.yml"
 expect_bad "$work/bad/numeric-pin.yml" '文字列でない' "数値の .with.version と正しい pin の混在で失敗しない"
 { job_head a; mise_setup 2026; } >"$work/bad/numeric-only.yml"
 expect_bad "$work/bad/numeric-only.yml" '文字列でない' "版が数値だけの workflow で失敗しない"
-
+# 空文字列の .with.version（version: ""）。base64 の出力が空行になり、抽出と workflow 間の比較の両方をすり抜ける形だった（レビュー指摘）。正しい pin との混在も試す。
+{ job_head a; mise_setup v2026.12.0; mise_setup '""'; } >"$work/bad/empty-pin.yml"
+expect_bad "$work/bad/empty-pin.yml" 'が無いか空' "空文字列の .with.version と正しい pin の混在で失敗しない"
+{ job_head a; mise_setup '""'; } >"$work/bad/empty-only.yml"
+expect_bad "$work/bad/empty-only.yml" 'が無いか空' "版が空文字列だけの workflow で失敗しない"
 sa "$work/bad/assert-form.yml" 'bash scripts/assert-mise-version.sh v2026.12.0'
 expect_bad "$work/bad/assert-form.yml" 'run が厳密な形でない' "Assert の引数に v 付きの版を渡す形で失敗しない"
-
 { job_head a; mise_setup v2026.12.0; mise_setup v2026.12.0; mise_assert 'bash scripts/assert-mise-version.sh 2026.12.0'; } >"$work/bad/count.yml"
 expect_bad "$work/bad/count.yml" '直後に Assert mise version が無いか、数が合わない' "Setup と Assert の数の不一致で失敗しない"
-
 # job をまたいだ相殺: job a は Setup だけ、job b は Assert だけ。ファイル全体の総数では
 # 1 対 1 で揃うため、総数の比較では検出できない。
 { job_head a; mise_setup v2026.12.0; job_next b; mise_assert 'bash scripts/assert-mise-version.sh 2026.12.0'; } >"$work/bad/offset.yml"
 expect_bad "$work/bad/offset.yml" '直後に Assert mise version が無いか、数が合わない' "job 間で相殺した Assert で失敗しない"
-
 # 順序の崩れ: Setup と Assert の間に別 step がある。件数は合っていても検出できる。
 { job_head a; mise_setup v2026.12.0; printf '      - uses: actions/checkout@v7.0.1\n'; mise_assert 'bash scripts/assert-mise-version.sh 2026.12.0'; } >"$work/bad/order.yml"
 expect_bad "$work/bad/order.yml" '直後に Assert mise version が無いか、数が合わない' "Setup と Assert の間に別 step があっても失敗しない"
-
 { job_head a; printf '      - uses: jdx/mise-action@v5.3.0\n'; } >"$work/bad/inline-nopin.yml"
 expect_bad "$work/bad/inline-nopin.yml" '.with.version が無い' "1 行書きの uses で pin 無しが違反にならない"
-
 { job_head a; mise_setup v2026.12.0; mise_setup; } >"$work/bad/mixed-pin.yml"
 expect_bad "$work/bad/mixed-pin.yml" '.with.version が無い' "片方だけ pin がある混在で失敗しない"
-
 { job_head a; mise_setup v2026.12.0; mise_setup latest; } >"$work/bad/latest-pin.yml"
 expect_bad "$work/bad/latest-pin.yml" 'YYYY.M.P 形式でない（latest）' "latest を pin した混在で失敗しない"
-
 # 旧形式（grep の部分一致）を残すと、pin 2026.12.1 に出力 2026.12.10 が当たる。
 sa "$work/bad/assert-form-x.yml" 'mise --version | grep -q "2026\.12\.0" || { echo "::error::mise version mismatch"; exit 1; }'
 expect_bad "$work/bad/assert-form-x.yml" 'run が厳密な形でない' "旧形式（grep の部分一致）の Assert で失敗しない"
-
 # `|| true` でスクリプトの失敗を握り潰す Assert。版が違っても CI を落とさない。
 sa "$work/bad/assert-or-true.yml" 'bash scripts/assert-mise-version.sh 2026.12.0 || true'
 expect_bad "$work/bad/assert-or-true.yml" 'run が厳密な形でない' "|| true の Assert で失敗しない"
-
 # 末尾に正常終了する処理を足した Assert。`.*` を許す照合だと見逃す。
 sa "$work/bad/assert-trailing.yml" 'bash scripts/assert-mise-version.sh 2026.12.0; echo done'
 expect_bad "$work/bad/assert-trailing.yml" 'run が厳密な形でない' "末尾に処理を足した Assert で失敗しない"
-
 # 先頭に別コマンドを置く Assert。スクリプトの結果で step が失敗しなくなる。
 sa "$work/bad/assert-prefix.yml" 'echo start && bash scripts/assert-mise-version.sh 2026.12.0'
 expect_bad "$work/bad/assert-prefix.yml" 'run が厳密な形でない' "先頭に処理を足した Assert で失敗しない"
-
 # echo に同じ文字列を書いただけの Assert。スクリプトは実行されない。
 sa "$work/bad/assert-echo.yml" 'echo "bash scripts/assert-mise-version.sh 2026.12.0"'
 expect_bad "$work/bad/assert-echo.yml" 'run が厳密な形でない' "echo だけの Assert で失敗しない"
-
 sa "$work/bad/assert-if-false.yml" 'bash scripts/assert-mise-version.sh 2026.12.0' $'        if: false\n'
 expect_bad "$work/bad/assert-if-false.yml" 'if があり、無効化しうる' "if: false の Assert で失敗しない"
-
 sa "$work/bad/assert-coe.yml" 'bash scripts/assert-mise-version.sh 2026.12.0' $'        continue-on-error: true\n'
 expect_bad "$work/bad/assert-coe.yml" 'continue-on-error: true で無効化されている' "continue-on-error の Assert で失敗しない"
-
 # ---- 共通スクリプト自体の試験。stub の mise を PATH の先頭に置き、版の項目の
 # 完全一致（部分一致で通らない）と不一致での非 0 を確かめる。
 mise_stub="$work/mise-stub"
@@ -392,21 +378,21 @@ mkdir -p "$work/badtree"
 ok_job 2026.12.0 >"$work/badtree/a.yml"
 ok_job 2027.1.0 >"$work/badtree/b.yml"
 expect_tree "$work/badtree" 1 "食い違う" "workflow 間の版の食い違いで失敗しない"
-
 mkdir -p "$work/badtree-inline"
 { job_head a; printf '      - uses: jdx/mise-action@v5.3.0\n        with:\n          version: v2026.11.5\n'; } >"$work/badtree-inline/old.yml"
 expect_tree "$work/badtree-inline" 1 "は v2026.12.0 未満" "1 行書きの uses の workflow がツリー検査で失敗しない"
-
 # 引用符付きの uses: YAML としては同じ値だが、テキストの prefilter では拾えない形。
 mkdir -p "$work/badtree-quoted"
 { job_head a; printf '      - name: Setup mise (official action)\n        uses: "jdx/mise-action@v5.3.0"\n'; } >"$work/badtree-quoted/q.yml"
 expect_tree "$work/badtree-quoted" 1 ".with.version が無い" "引用符付きの uses の workflow がツリー検査で失敗しない"
-
 # flow mapping の uses: これも YAML としては同じ値。
 mkdir -p "$work/badtree-flow"
 { job_head a; printf '      - {uses: "jdx/mise-action@v5.3.0"}\n'; } >"$work/badtree-flow/flow.yml"
 expect_tree "$work/badtree-flow" 1 ".with.version が無い" "flow mapping の uses の workflow がツリー検査で失敗しない"
-
+# 空の .with.version だけの workflow: 版が 1 つも集まらなくてもツリー検査で違反になる。
+mkdir -p "$work/badtree-empty"
+{ job_head a; printf '      - uses: jdx/mise-action@v5.3.0\n        with:\n          version: ""\n'; } >"$work/badtree-empty/empty.yml"
+expect_tree "$work/badtree-empty" 1 'が無いか空' "空の .with.version の workflow がツリー検査で失敗しない"
 # ---- リポジトリの workflow。
 out="$(check_tree "$ROOT/.github/workflows")"
 rc=$?
