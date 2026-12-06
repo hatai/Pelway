@@ -385,3 +385,15 @@
 4. 足りなかった情報・検証手段: なし
 5. 改善案: 「条件」や「実行方法」の指定場所は step・job・workflow・Action（複合・reusable）に散らばる。1 箇所を塞ぐときは全階層を並べて点検すると同種の抜けをまとめて見つけられる
 使ったスキル: implement-issue
+
+## 失敗の筋の見直し（round 17）
+変化なし（理由: `//` の false 潰し・needs・BASH_ENV は既存の筋（抽出の誤読・起動条件・起動環境）の同種で、parallel・末尾スラッシュ・background は抽出範囲と参照正規化・順序保証の同種。今回の修正は検査を yq の中で評価する形に変え、探索を `..` の深さ優先に変えた）
+
+## 実装者メモ（round 17）
+対象 head: このコミット自身
+1. 詰まった箇所: 値を区切り文字で bash に受け渡す形だと、YAML の値と区切り・欠損マーカー（absent・EMPTY）が衝突し、`//` で false を既定値に潰す誤読も残る。違反の判定をすべて yq の中でタグ（WDEF・WBASHENV・JCOE・JIF・JDEF・JNEEDS・JBASHENV・JPAR・JBG・AIF・ACOE・ARUN・ASHELL・AWD・ABASHENV）として出す形に変え、キーの有無は has(.) で調べた
+2. 曖昧だった文: 「実行される mise-action」は `..` の深さ優先で parallel の中まで拾う。ただし parallel の中にある Setup・Assert は順序を保証できないため、版の抽出対象でありつつ別の違反（JPAR）にした。許す job の if は workflow（basename）と job 名にひも付けた
+3. 仮定と解釈: nightly の hk-all は定期実行に needs を持たないことを、Assert を持つ job の needs を一律違反にして検査する。Assert の起動環境は BASH_ENV 未指定で固定する
+4. 足りなかった情報・検証手段: mikefarah yq v4 には def と empty と --arg が無い（query の中で使えるかは小さな YAML で確かめてから書く）。単引用の query 内の $i は展開されず全 job を走査する（見つかった job 名の取り違えになり得たため to_entries['"$i"'] で埋め込んだ）
+5. 改善案: 「照合する値」をシェル変数・区切り・sentinel で受け渡す検査は、値の形で抜け道が生まれる。比較は parse 結果の上で閉じ、シェルには「何が違反か」のタグだけを渡す
+使ったスキル: implement-issue
