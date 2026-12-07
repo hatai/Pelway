@@ -200,6 +200,12 @@ run_tool archive --digest-dir "$PARTIAL"
 rc=$?
 check "read-only archive sync exits 0 in a fresh worktree" test "$rc" -eq 0
 check "read-only archive sync materializes classification history" test -f "$PARTIAL/../review-digest-archive/2026-11-27-2026-12-03/classification.json"
+RESTORE="$ROOT/restore-input/digest"
+mkdir -p "$RESTORE/2026-11-27-2026-12-03"
+cp "$DIGEST/2026-11-27-2026-12-03/extract.json" "$RESTORE/2026-11-27-2026-12-03/"
+run_tool archive --digest-dir "$RESTORE"
+rc=$?
+check "archive-only week is restored in another worktree" bash -c 'test "$1" -eq 0 && jq -e ".actions[] | select(.action == \"restore\")" "$2" >/dev/null && cmp -s "$3/2026-11-27-2026-12-03/classification.json" "$4/2026-11-27-2026-12-03/classification.json"' _ "$rc" "$ROOT/out.json" "$RESTORE" "$RESTORE/../review-digest-archive"
 jq '.classifications |= map(if .finding_id == "f103" then .root_cause_pattern = "tampered-local-pattern" else . end)' "$PARTIAL/2026-11-27-2026-12-03/classification.json" >"$PARTIAL/classification.next" && mv "$PARTIAL/classification.next" "$PARTIAL/2026-11-27-2026-12-03/classification.json"
 run_tool archive --digest-dir "$PARTIAL"
 rc=$?
@@ -222,6 +228,8 @@ run_tool measurements --digest-dir "$DIGEST" --today 2026-12-11 --apply
 rc=$?
 check "measurements exits 0" test "$rc" -eq 0
 check "measurement comment is posted once" bash -c 'test "$(jq "[.[] | select(.issue == 200)] | length" "$FIXTURE/created-comments.json")" -eq 1'
+check "unclosed target issue receives no measurement" bash -c 'test "$(jq "[.[] | select(.issue == 201)] | length" "$FIXTURE/created-comments.json")" -eq 0'
+check "no unexpected measurement comments" bash -c 'test "$(jq "[.[] | select(.body | startswith(\"<!-- improvement-measurement \"))] | length" "$FIXTURE/created-comments.json")" -eq 1'
 check "measurement comment contains before and after counts" bash -c '
   body=$(jq -r ".[] | select(.issue == 200) | .body" "$FIXTURE/created-comments.json") &&
   grep -Fq "| 対象パターンの指摘（件/4週） | 3 | 2 | -1 |" <<<"$body" &&

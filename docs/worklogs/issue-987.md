@@ -26,3 +26,9 @@
 3. 仮定と解釈: 前後4週の外端もマージ時刻±28×24時間とし、週次データの有無だけ UTC 日付で確かめる。保存済みの週はローカル再分類より Issue #1023 の記録を正本とし、digest 投稿前の archive だけが書き込みを確定する。4. 足りなかった情報・検証手段: 分類スレッドへ渡す過去分類は GitHub の正本から親が事前に cache する必要があった。`archive` の read-only sync、archive 後の部分 worktree、local 改変、境界時刻を fake GitHub API で確かめた。
 5. 改善案: docs/agents/command-team-details.md の「レビュー指摘の週次ダイジェスト」に、機械記録だけ残って digest が無い週の再開手順を状態遷移図で足すとよい。
 使ったスキル: implement-issue、receiving-code-review
+## 実装者メモ（round 4）
+対象 head: 0e45ff7a7a0aeb2f98117e2c6f7d0b93ffabf3ab
+1. 詰まった箇所: 手順8。機械記録の cache には digest 再描画に足りない形へ正規化した extract しか入っていないため、extract は週の再抽出に任せ、分類だけを cache から戻す restore にした。2. 曖昧だった文: 「正規の extract.json と classification.json があるのに、それを W の入力として復元する手順が無い」（レビュー指摘）
+3. 仮定と解釈: 抽出は固定された期間と GitHub の記録から再実行できるため、機械記録の正本は分類の再現を担保すればよい。復元は既存 classification.json を上書きせず、extract だけがある週に限る。4. 足りなかった情報・検証手段: 別 worktree 相当の extract-only 入力で archive が分類を復元すること、閉じていない Issue 201 に測定コメントが付かないことを fake GitHub API で確かめた。cache の symlink は実体パス確認と no-follow 書き込みで拒否する。
+5. 改善案: 抽出結果が GitHub 側の編集で再現できなくなった場合の restore 失敗を、週次ダイジェストへ人が読める警告として出す運用を検討するとよい。
+使ったスキル: implement-issue、receiving-code-review

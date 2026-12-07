@@ -11,6 +11,7 @@ writes are made only with --apply. Without --apply the same planned actions are 
 import argparse
 import hashlib
 import json
+import os
 import re
 import subprocess
 import sys
@@ -199,12 +200,26 @@ def archived_weeks(agent_gh, repo, state_issue):
         if key in weeks: die(f"duplicate weekly record for {week['start'].isoformat()}..{week['end'].isoformat()}")
         weeks[key] = week
     return weeks
+def write_text_no_follow(path, text):
+    flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC
+    if hasattr(os, "O_NOFOLLOW"): flags |= os.O_NOFOLLOW
+    fd = os.open(path, flags, 0o644)
+    with os.fdopen(fd, "w", encoding="utf-8") as output: output.write(text)
 def write_archived_cache(cache_dir, week):
-    target = Path(cache_dir) / week["name"]
+    root = Path(cache_dir)
+    if root.is_symlink(): die(f"archive cache dir must not be a symlink: {root}")
+    root.mkdir(parents=True, exist_ok=True)
+    resolved_root = root.resolve()
+    if not resolved_root.is_relative_to(root.parent.resolve()): die(f"archive cache dir escapes its parent: {root}")
+    target = root / week["name"]
+    if target.is_symlink() or (target.exists() and not target.is_dir()): die(f"archive cache week must be a real directory: {target}")
     target.mkdir(parents=True, exist_ok=True)
+    if not target.resolve().is_relative_to(resolved_root): die(f"archive cache week escapes the cache dir: {target}")
     for name in ("extract.json", "classification.json"):
         value = week["extract"] if name == "extract.json" else week["classification"]
-        (target / name).write_text(json.dumps(value, ensure_ascii=False, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+        path = target / name
+        if path.is_symlink(): die(f"archive cache file must not be a symlink: {path}")
+        write_text_no_follow(path, json.dumps(value, ensure_ascii=False, indent=2, sort_keys=True) + "\n")
 def archive_cache_dir(digest_dir):
     return Path(digest_dir).with_name("review-digest-archive")
 def canonical_json(value):
@@ -236,9 +251,23 @@ def sync_weekly_records(args, local_weeks, cache_dir=None, report_archived=False
                 write_archived_cache(cache_dir, archived_week)
         actions.append(action)
     return sorted(combined.values(), key=lambda item: (item["start"], item["end"])), actions
+def restore_archived_classifications(digest_dir, cache_dir):
+    restored = []
+    base = Path(digest_dir)
+    cache = Path(cache_dir)
+    for path in sorted(base.iterdir()):
+        if not WEEK_DIR_RE.fullmatch(path.name) or not path.is_dir(): continue
+        if not (path / "extract.json").exists() or (path / "classification.json").exists(): continue
+        source = cache / path.name / "classification.json"
+        if not source.exists(): continue
+        write_text_no_follow(path / "classification.json", source.read_text(encoding="utf-8"))
+        restored.append({"action": "restore", "week": path.name})
+    return restored
 def run_archive(args):
     local_weeks = load_weeks(args.digest_dir)
-    _weeks, actions = sync_weekly_records(args, local_weeks, cache_dir=archive_cache_dir(args.digest_dir), report_archived=True)
+    cache_dir = archive_cache_dir(args.digest_dir)
+    _weeks, actions = sync_weekly_records(args, local_weeks, cache_dir=cache_dir, report_archived=True)
+    actions.extend(restore_archived_classifications(args.digest_dir, cache_dir))
     if not actions: actions.append({"action": "no-weekly-records"})
     sys.stdout.write(json.dumps({"actions": actions}, ensure_ascii=False, indent=2, sort_keys=True) + "\n")
     conflict = any(action.get("action") == "archive-conflict" for action in actions)
