@@ -1,41 +1,22 @@
 # Issue #987 の作業ログ
-
 ## 失敗の筋（実装前）
-
-- 失敗の筋: 直近4週の同じ分類＋根本原因パターンが3件以上あるのに候補 Issue が立たない、または閾値未満で立ってしまう
-  確かめ方: `scripts/tests/review-improvement.test.sh` を実行し、3件で作成・2件では作成しないことを確かめる
-- 失敗の筋: 候補 Issue の本文に一次記録の引用・リンク・対象とみられるスキル名が欠ける、または `ready-for-agent` が付く
-  確かめ方: `scripts/tests/review-improvement.test.sh` で fake GitHub API に送られた作成 JSON を検査する
-- 失敗の筋: 同じパターンの open な候補 Issue があるのに重複起票する、または既に記録した指摘を毎週重複追記する
-  確かめ方: `scripts/tests/review-improvement.test.sh` で既存 Issue の検出、追記、再実行時の no-op を確かめる
-- 失敗の筋: スキル改訂のマージ後に、前4週と後4週の対象パターン頻度と QA 不合格・すり抜け件数の変化が Issue に記録されない、または二重に記録される
-  確かめ方: `scripts/tests/review-improvement.test.sh` で測定コメントの本文と再実行時の no-op を確かめる
-- 失敗の筋: 候補化と測定の記録先・形式が command-team 手順4から参照できず、週次処理で実行されない
-  確かめ方: `scripts/tests/review-improvement.test.sh` で `docs/agents/command-team-details.md` と `.agents/skills/improve-skills/SKILL.md` の必要な参照を確かめる
-
+- 失敗の筋: 直近4週の同じ分類＋根本原因パターンが3件以上あるのに候補 Issue が立たない、または閾値未満で立つ。確かめ方: `scripts/tests/review-improvement.test.sh` で3件作成・2件非作成を確かめる。
+- 失敗の筋: 候補 Issue に一次記録・対象スキルが欠ける、`ready-for-agent` が付く、open/closed の既存候補と重複する。確かめ方: 同テストで fake GitHub API の作成 JSON・追記・closed candidate の非重複を確かめる。
+- 失敗の筋: マージ後の効果測定が記録されない、二重記録される、本文中の `Closes` 引用だけで測定する、マージ当日の前後を暦日で誤る。確かめ方: 同テストで GraphQL のクローズ関係、マージ時刻境界、再実行 no-op を確かめる。
+- 失敗の筋: worktree が変わると週次履歴を失い、投稿済み週の候補化・測定を再開できない。確かめ方: 同テストで Issue #1023 の機械記録だけを頼りに別 worktree 相当の入力から候補を再構成する。
+- 失敗の筋: 引用文中の marker らしき文字列を機械印と誤認する。確かめ方: 同テストで引用中の evidence/measurement marker を無視することを確かめる。
+- 失敗の筋: 候補化と測定の記録先・形式が command-team 手順4から参照できない。確かめ方: 同テストの文言 presence check と、レビュー担当が引用箇所を読む確認で確かめる（presence check は意味の保証ではない）。
 ## 失敗の筋（最終）
-
-- 失敗の筋: 直近4週の同じ分類＋根本原因パターンが3件以上あるのに候補 Issue が立たない、または閾値未満で立ってしまう
-  確かめ方: `scripts/tests/review-improvement.test.sh` を実行し、3件で作成・2件では作成しないことを確かめる
-- 失敗の筋: 候補 Issue の本文に一次記録の引用・リンク・対象とみられるスキル名が欠ける、または `ready-for-agent` が付く
-  確かめ方: `scripts/tests/review-improvement.test.sh` で fake GitHub API に送られた作成 JSON を検査する
-- 失敗の筋: 同じパターンの open な候補 Issue があるのに重複起票する、または既に記録した指摘を毎週重複追記する
-  確かめ方: `scripts/tests/review-improvement.test.sh` で既存 Issue の検出、追記、再実行時の no-op を確かめる
-- 失敗の筋: 引用されたレビュー本文に marker と同じ文字列があると、未記録の指摘を記録済みと誤認して追記が欠ける
-  確かめ方: `scripts/tests/review-improvement.test.sh` で、引用文中の evidence marker らしき文字列を無視し f202 を追記することを確かめる
-- 失敗の筋: スキル改訂のマージ後に、前4週と後4週の対象パターン頻度と QA 不合格・すり抜け件数の変化が Issue に記録されない、または二重に記録される
-  確かめ方: `scripts/tests/review-improvement.test.sh` で測定コメントの本文と再実行時の no-op を確かめる
-- 失敗の筋: 同じ QA 不合格コメントが複数週の抽出 JSONに載り、効果測定で二重に数える
-  確かめ方: `scripts/tests/review-improvement.test.sh` で、後続週に重複した QA verdict を置いても後4週が1件のままであることを確かめる
-- 失敗の筋: 候補化と測定の記録先・形式が command-team 手順4から参照できず、週次処理で実行されない
-  確かめ方: `scripts/tests/review-improvement.test.sh` で `docs/agents/command-team-details.md` と `.agents/skills/improve-skills/SKILL.md` の必要な参照を確かめる
-
+実装前の筋に加え、期間内で先に絞ってから escapee を重複排除する点、QA verdict の期間フラグを見る点を同テストで確かめる。
 ## 実装者メモ（round 1）
-
 対象 head: 8f5367ee1f41b37aba63d6d3ceddef4c4a511bb5
-
-1. 詰まった箇所: 手順 6: 最初の `mise run verify` はホームのディスク枯渇で失敗し、次は mbx の壊れた共有 target で dep-info 欠落になった。`CARGO_TARGET_DIR=/tmp/pelway-target-987 TMPDIR=/dev/shm` で verify を完走した。2. 曖昧だった文: 「前4週 vs 後4週の対象パターンの頻度と、ガードレール指標（QA 不合格・すり抜け件数）の変化が記録される。」（Issue #987「受け入れ条件」）
-3. 仮定と解釈: 前後4週は UTC の28日間で、マージ日を後4週の先頭に含める。頻度は週次ダイジェストと同じく分類された出現件数で、論理的な重複は除かない。ガードレールは全 PR の QA 不合格とすり抜けの件数とし、週をまたぐ抽出の重複は同じコメント・原因ごとに除く。候補 Issue は未ふるい分けなので `ready-for-agent` を付けず、対象スキルは引用と撤回の有無からの自動推定に留める。4. 足りなかった情報・検証手段: 既存の改訂 Issue には、どの分類・根本原因パターンを直したかを機械が読める構造化欄が無かったため、`improvement-target` marker を入口Aの形に足した
-5. 改善案: `docs/agents/review-finding-classes.md`の「分類スレッドの出力契約」に「根本原因パターンの slug を変えたときは、改善 Issue の `improvement-target` も同じ slug にそろえる」を足すと、分類の改名と測定対象のずれを防げる
-
+1. 詰まった箇所: 手順6。最初の `mise run verify` はホームのディスク枯渇、次は mbx の壊れた共有 target で失敗した。`CARGO_TARGET_DIR=/tmp/pelway-target-987 TMPDIR=/dev/shm` で完走した。2. 曖昧だった文: 「前4週 vs 後4週の対象パターンの頻度と、ガードレール指標（QA 不合格・すり抜け件数）の変化が記録される。」
+3. 仮定と解釈: round1 ではマージ日を後4週先頭に含めるとしたが、レビューで退けられ、round2 で実際のマージ時刻を境界にした。候補 Issue は未ふるい分けなので `ready-for-agent` を付けない。4. 足りなかった情報: 改訂 Issue に測定対象を機械が読める欄が無かったため `improvement-target` marker を足した。
+5. 改善案: 根本原因パターンの slug を変えたときは改善 Issue の `improvement-target` も同じ slug にそろえる決まりを分類表に足すとよい。
 使ったスキル: implement-issue、write-pull-request
+## 実装者メモ（round 2）
+対象 head: ec7868632434c13c6b5fe5942d4e71a8a51e45e1
+1. 詰まった箇所: 手順8。worktree をまたぐ履歴の正本が無かったため、Issue #1023 の未編集 bot コメントに週次機械記録を残し、local の `.eval-workspace` は当該週の入力/cache に限定した。2. 曖昧だった文: 「投稿済みでも候補化・測定が未完了の週を再開できる」（レビュー指摘）
+3. 仮定と解釈: 最初の `--apply` scan が履歴記録を投稿し、候補化は `--through` 以前の利用できる連続4週窓をすべて評価する。closed candidate の証拠だけでは再発とみなさず、closed な候補に記録されていない証拠が3件以上になったときだけ再起票する。4. 足りなかった情報: GitHub のクローズ関係は本文解析では取れないため GraphQL `closedByPullRequestsReferences` を使う。
+5. 改善案: 週次機械記録は JSON を直接人が読む形なのでサイズが大きい。運用で Issue コメント上限に近づくなら、週次ダイジェスト本体の例示数を絞るか記録表現を見直す候補にする。verify は RUSTSEC-2026-0649/0650 のため serde_json 1.0.157 への更新が必要だった。
+使ったスキル: implement-issue、receiving-code-review、write-pull-request
