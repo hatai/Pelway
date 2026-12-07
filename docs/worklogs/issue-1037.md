@@ -1,0 +1,37 @@
+# Issue #1037 の作業ログ
+
+## 失敗の筋（実装前）
+
+- 失敗の筋: Trunk 側の `createsPrsForTestingBranches` が true のままだと、キューがテスト用ドラフト PR を作り、同じコミットに対して push トリガーと pull_request トリガーの両方で verify が走る。
+  確かめ方: `GET https://api.trunk.io/v2/merge-queues` のレスポンスで、main 向けキューの `config.createsPrsForTestingBranches` が `false` であることを読む。読み取りの結果をこの作業ログに残す。
+- 失敗の筋: リポジトリ側の `trunk-merge/**` 受け口があっても Trunk 側が Draft PR モードのままだと、テスト用ドラフト PR で pull_request トリガーの verify が起動し、二重 CI が残る。
+  確かめ方: 切替後にキューを通った PR の `trunk-merge/**` の head SHA について、`scripts/agent-gh dev api "repos/hatai/Pelway/actions/runs?per_page=30"` の run 一覧で、同じ SHA の verify が push 由来だけで pull_request 由来と両立しないことを確かめる。run の URL とイベントの読み取りをこの作業ログに残す。
+- 失敗の筋: 文書が Draft PR モード前提のまま残ると、後続の運用で二重 CI を正常な状態と誤認する。
+  確かめ方: `docs/dev-environment.md` の CI の節に、キューの検証が Push-Triggered モードでテスト用ドラフト PR を作らない旨があることを引用で確かめる。`rg -n "Push-Triggered|createsPrsForTestingBranches" docs/` で場所を確かめる。
+
+## Trunk API の確認（切替前）
+
+- ローカルの環境変数と fnox の effective configuration に `TRUNK_API_TOKEN` は無かった。T3 の秘密入力カードも `cancelled` で終わり、このスレッドでは Trunk API の資格情報を得られなかった。
+- 資格情報なしで `ax https://api.trunk.io/v2/merge-queues` を実行した結果は HTTP 403 で、body は `RBAC: access denied` だった。API での読み取りと PATCH はどちらも実行できない。
+
+## リポジトリ側の検証
+
+- `TMPDIR=/dev/shm mise run verify` は exit 0 で終わった（ログ: `/tmp/pelway-issue-1037-scratch/verify-rerun.log`）。最初の実行は `target/debug` / `target/check/debug` 配下のファイルが途中で消えた環境要因で失敗し、再実行で通った。
+- `rg -n "Push-Triggered|createsPrsForTestingBranches" docs/` は `docs/dev-environment.md` とこの作業ログに一致がある。
+
+## 残る外部確認
+
+- Trunk API token をこのスレッドで得られなかったため、`createsPrsForTestingBranches=false` への変更と API での読み取りは未実施。hatai が UI で Merge Queue → `hatai/Pelway` → Settings → **Draft PR Creation** をオフにするか、更新権限を持つ API token を用意する必要がある。
+- 切替後にキューを通した PR の `trunk-merge/**` push 由来 verify run、同 SHA の pull_request 由来 verify が無いこと、必須チェック `mise run verify` でのマージは未確認。
+
+## 実装者メモ（round 1）
+
+対象 head: 985f8cabbd083af74e0ddec6b712374f0435933e
+
+1. 詰まった箇所: Trunk API: ローカルの環境変数と fnox に `TRUNK_API_TOKEN` が無く、無資格の `GET /v2/merge-queues` は HTTP 403 だった。T3 の秘密入力カードは `cancelled` で資格情報を得られなかった
+2. 曖昧だった文: 「API キーが権限を持たないときは、hatai が UI で切り替えたあと同じ読み取りで確かめる。」（Issue #1037「受け入れ条件」）
+3. 仮定と解釈: API キー不在は「権限を持たない」と同じく実装担当では設定を変えられない状態と解釈した。文書更新は先行して用意し、設定の確認と切替後検証は hatai の UI 操作かトークン提供を待つ
+4. 足りなかった情報・検証手段: 読み取り専用でもよいので Trunk API token が無く、キュー設定の現在値を API で確認できない
+5. 改善案: `.agents/skills/implement-issue` の「止まる条件」に、外部サービスの資格情報が無く受け入れ条件の確認コマンドを実行できない場合の行を足す
+
+使ったスキル: `.agents/skills/implement-issue`、`ja-text-communication`、`fnox`、`ax`
