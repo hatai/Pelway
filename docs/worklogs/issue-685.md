@@ -99,3 +99,11 @@
 4. 足りなかった情報・検証手段: secrets による実際の名前は衝突させられないため、fixture は test token で一時名を固定し、post-receive で head-mismatch を起こす実経路を使った。red-check では旧実装が test token を持たず、固定名を拒否せず別名のアラートを書くため、上書きそのものではなく拒否経路の不在を示す失敗になった。
 5. 改善案: キュー書き込み helper と conductor-watch の dir_fd 検査を共通実装に寄せる。
 使ったスキル: implement-issue、write-pull-request、write-issue、ja-text-communication
+## 実装者メモ（round 9）
+対象 head: 992ef6a3597bcefa5d6fb55a1c95e0569f020be9
+1. 詰まった箇所: 手順 4: traversal を再現するには `.resign-alert-x` と `resign-alert-x` を queue に置き、tmp と rename の両方で `..` を通す必要があった。行数上限に収めるため、既存テストの section 見出し前の空白行と長い断言行を詰めた（判定は変えていない）。
+2. 曖昧だった文: 「`/`・`.` を含まない `[A-Za-z0-9_-]{1,64}` などのファイル名用の形だけを受け付ける」
+3. 仮定と解釈: 「など」は例示ではなく上限付き ASCII 英数・`_`・`-` だけと解釈し、test hook の値だけでなく secrets が返す値も同じ regex で確かめる。不正値では通知を書かず helper を非 0 で終え、呼び出し側は従来どおり警告に留める。
+4. 足りなかった情報・検証手段: dir_fd が `..` を止めないことは queue の親に被害ファイルを置く fixture で確かめた。実装前は helper が rc=0 で victim を通知 JSON に置き換え、新しい test は rc=0 と上書きで赤、実装後は非 0 拒否と victim 不変になった。
+5. 改善案: alert helper の filename 検証を conductor-watch 側のキュー検証と共通の命名規則に寄せる。
+使ったスキル: implement-issue、write-pull-request、ja-text-communication
