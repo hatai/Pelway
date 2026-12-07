@@ -74,12 +74,14 @@ check implementer_out_of_scope .agents/skills/implement-issue/SKILL.md \
 
 # delegate_task の呼び出しを丸ごと写せるブロック。
 check implementer_delegate_block .agents/skills/implement-issue/SKILL.md \
-  '"runtimeMode": "auto-accept-edits"' \
+  '"runtimeMode": "<レビュー担当の runtimeMode>"' \
+  '`runtimeMode` は Codex・Claude では `auto-accept-edits`、Devin CLI では `approval-required` にする' \
   '"isolation": "worktree"' \
   '"role": "review"' \
   '"providerInstanceId": "<agent-team.toml の instance.review>"'
 check conductor_delegate_block .agents/skills/command-team/SKILL.md \
-  '"runtimeMode": "auto-accept-edits"' \
+  '"runtimeMode": "<レビュー担当の runtimeMode>"' \
+  '`runtimeMode` は Codex・Claude では `auto-accept-edits`、Devin CLI では `approval-required` にする' \
   '"isolation": "worktree"' \
   '"role": "review"' \
   '"providerInstanceId": "<agent-team.toml の instance.review>"'

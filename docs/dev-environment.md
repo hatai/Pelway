@@ -555,21 +555,59 @@ EOF
 
 ## レビュー担当の Devin CLI（devin_review）
 
-通常の PR の Codex とのローテーションと、高リスク PR の 3 人目のレビュースレッドは、T3 の Devin CLI インスタンス `devin_review` で動かす（`docs/superpowers/specs/agent-team.md` の「レビュー担当の権限」）。モデルは `swe-2-high`。`devin_review` のモデルオプションは `mode` だけを受け付け、`thought_level`・`speed` は渡せない（effort の引き上げは行わない）。sandbox が効いているセッションでは権限モードは Autonomous 一択で、`mode` に `smart` などを渡しても内部では Autonomous の扱いになる。
+通常の PR の Codex とのローテーションと、高リスク PR の 3 人目のレビュースレッドは、T3 の Devin CLI インスタンス `devin_review` で動かす（`docs/superpowers/specs/agent-team.md` の「レビュー担当の権限」）。モデルは `~/.config/devin-review/config.json` の `agent.model` で `swe-2-1-high`、`agent.subagent_model` で `swe-2-1-medium` に固定する。固定しないセッションでは別のモデルで動いたことがある。`devin_review` のモデルオプションは `mode` だけを受け付け、`thought_level`・`speed` は渡せない（effort の引き上げは行わない）。sandbox が効いているセッションでは Devin 側の権限モードは Autonomous 一択で、`mode` に `smart` などを渡しても内部では Autonomous の扱いになる。
 
-Codex・Claude のレビュー担当と違い、Devin CLI にはネットワークを `api.github.com` と `github.com` だけに絞る権限設定が無い。代わりに Devin CLI 公式の OS レベル sandbox（Linux では bubblewrap）でレビュースレッドを包み、組み込みプロキシのドメイン許可リストで通信先を GitHub に限る。このマシンでの設定は次の 3 つ。
+`devin_review` のレビュースレッドは T3 の runtimeMode `approval-required` で立てる。`notebook_edit` は Devin CLI の `permissions.deny` のツール名規則では拒否できず、Autonomous の既定では確認要求（ForceAsk）になる。`full-access` のスレッドでは T3 がその確認を自動で承認するため書き込みが通る。`approval-required` では確認待ちで止まり、ファイルは書き換わらない。`auto-accept-edits` での挙動は実測していないため使わない。
+
+Codex・Claude のレビュー担当と違い、Devin CLI にはネットワークを `api.github.com` と `github.com` だけに絞る権限設定が無い。代わりに Devin CLI 公式の OS レベル sandbox（Linux では bubblewrap）でレビュースレッドを包み、組み込みプロキシのドメイン許可リストで通信先を GitHub に限る。このマシンでの設定は次のとおり。
 
 | 場所 | 設定 |
 |---|---|
 | `~/.t3/userdata/settings.json` の `providerInstances.devin_review` | `driver: acpRegistry`、`agentId: devin`、`config.commandPath: /home/hatai/.local/bin/devin-review`。acpRegistry は `<commandPath> acp` の形で起動し、registry の起動引数はそのまま渡る |
-| `/home/hatai/.local/bin/devin-review` | `env DEVIN_SANDBOX=true devin --config /home/hatai/.config/devin-review/config.json "$@"` を exec する起動ラッパー。`devin acp` は `--sandbox` フラグを受け付けず、ACP サーバは `DEVIN_SANDBOX` 環境変数で sandbox を有効化する |
-| `/home/hatai/.config/devin-review/config.json` | `devin_review` 専用のユーザー設定（`devin --config` で差し替え）。`sandbox.allowed_domains: ["**.github.com"]` で github.com とそのサブドメインだけを許可。`permissions.deny` に `edit`・`write`・`mcp__*`・`Exec(sudo)`・`Exec(rm)`・秘密パスの `Read(...)` を、`Fetch` は GitHub 以外を `ask` にして重ね防御する。#449 では `Read(...)` の列挙に `~/.config/fnox/**` と `~/.config/pelway-agent/**` を足す（`~/.ssh/**`・`~/.config/gh/**` は当初からあり）。#737 で通知用の `~/.config/pelway-agent-notify/**` も足す（「通知用の age 鍵への移し替え」の手順 0）。deny に入れたパスは bwrap がコマンドから隠すため `test -r` も非 0 になる |
+| `/home/hatai/.local/bin/devin-review` | 起動ラッパー。`XDG_CONFIG_HOME` を `~/.config/devin-review-root` に向け、`env DEVIN_SANDBOX=true PELWAY_AGENT_FNOX_CONFIG=/home/hatai/.config/pelway-agent-review/fnox.toml /home/hatai/.local/bin/devin --config /home/hatai/.config/devin-review/config.json "$@"` を exec する。`devin acp` は `--sandbox` フラグを受け付けず、ACP サーバは `DEVIN_SANDBOX` 環境変数で sandbox を有効化する。`PELWAY_AGENT_FNOX_CONFIG` は PR #462 のマージ前の旧 `scripts/agent-gh` の橋渡しで、マージ後の `scripts/agent-gh review` は `PELWAY_AGENT_FNOX_CONFIG_REVIEW` の既定値を読む |
+| `/home/hatai/.config/devin-review/config.json` | `devin_review` 専用のユーザー設定（`devin --config` で差し替え）。`agent.model: "swe-2-1-high"`・`agent.subagent_model: "swe-2-1-medium"`。`sandbox.allowed_domains: ["**.github.com"]` で github.com とそのサブドメインだけを許可し、`sandbox.network_mode` は `full`。`permissions.deny` に `edit`・`write`・`notebook_edit`・`mcp__*`・`Exec(sudo)`・`Exec(rm)`・秘密パスの `Read(...)` を入れる。`Fetch` は GitHub を `allow`、ほかを `ask` にして重ね防御する。`read_config_from` は `cursor`・`windsurf`・`claude`・`opencode`・`zed`・`cloud` を `false` にする。`agents_standard`・`copilot`・`codex`・`kiro` は MCP を取り込まないので残す。deny に入れた `Read(...)` のパスは bwrap がコマンドから隠す |
+| `~/.config/devin-review-root/` | `devin_review` 専用の `XDG_CONFIG_HOME`。`devin/mcp_config.json` だけを実体ファイルとして置き、それ以外はラッパーが起動のたびに `~/.config/` の各項目へのシンボリックリンクとして作る。gh・mise・fnox・git は実体の同じ設定を読む。`devin` と `devin-review-root` はリンクしない |
+| `~/.config/devin-review-root/devin/mcp_config.json` | 組織必須プラグインと同名の `circleci`・`deepwiki`・`figma-remote` を `"disabled": true` で置く。このマシンでは `command` は `true` で、接続先の定義を無効な同名サーバーで上書きする。組織の設定は変えない |
 
 sandbox の前提ツールは `bwrap`（linuxbrew の `/home/linuxbrew/.linuxbrew/bin/bwrap`）と `socat`（`mise.toml` の `conda:socat`）で、どちらか欠けるとセッションは起動を拒否する（fail-closed）。sandbox 配下では exec が許可リスト経由の組み込みプロキシを通り、ワークスペース以外のファイルシステムは読み取り専用になり、`Read(...)` deny のパスはコマンドから隠される。
 
 `Read(...)` deny に symlink を含めると、bwrap がリンク先にマウントできず exec が全滅する（例: `~/.aws` が `/mnt/c/...` への symlink の環境では `bwrap: Can't mount on symlink destination` になる）。deny に入れるパスは実体のあるものに限る。
 
-運用に入る前に、`devin_review` のレビュースレッドを立て、次を確かめる。確かめるまではレビューに `devin_review` を使わない。
+### MCP とスキルの取り込み
+
+Devin CLI は `XDG_CONFIG_HOME`（なければ `~/.config`）からユーザー設定の場所を決める。`--config` は `config.json` だけを差し替え、`mcp_config.json` は差し替えない。そのため `devin_review` は専用ルートで動かし、ふだんの Devin の `~/.config/devin/mcp_config.json` を読まない。`read_config_from` で止めるのは取り込み元の設定で、組織必須プラグインは `cloud: false` でも読み込まれる。組織必須の `circleci`・`deepwiki`・`figma-remote` は、専用ルートの `devin/mcp_config.json` に同名の無効なサーバーを置いて止める。
+
+この構成では、Devin のログに接続を試みた MCP として残るのは T3 がセッションに渡す `t3-code` だけになる。`t3-code` は Devin の設定では外せないが、呼び出しは `permissions.deny` の `mcp__*` で拒否される。レビューの投稿は他のレビュー担当と同じく `scripts/agent-gh review ...`（exec）で行い、`t3-code` は使わない。`mcp_list_tools` は認証待ちで止まらず完了し、サーバー名は `t3-code` だけが返る。
+
+`read_config_from.claude: false` と専用ルートの組み合わせでは、`.claude/skills`・`CLAUDE.md`・`~/.config/devin/skills` は `devin_review` から読まれない。`AGENTS.md` と `.agents/skills` は読まれるため、skill `review-pr` は `.agents/skills/review-pr/SKILL.md` から読む。`~/.config` の直下に新しい項目が増えたときは、次の `devin_review` の起動でラッパーがリンクを足す。`devin_review` が専用ルートの直下に新しい項目を作ったときは、ふだんの `~/.config` には現れない。
+
+### ツールの制限と一覧の取り方
+
+Devin CLI のツール名を使う `permissions.deny` の規則で効く名前は `read`・`edit`・`grep`・`glob`・`exec` だけ。`notebook_edit` を deny に書いてもツール名の規則としては当たらない。`edit`・`write` は Write の範囲の判定で拒否されるが、`notebook_edit` はその判定を通らず、Autonomous の既定で ForceAsk になる。`approval-required` で立てたレビューでは、この確認を承認しない。skill `review-pr` の手順では `notebook_edit` を使わない。使われるとレビューは確認待ちで止まるが、承認しない限りファイルは書き換わらない。
+
+ツール一覧には `edit`・`write`・`notebook_edit`・`mcp_call_tool` が見えることがある。`edit`・`write`・`mcp_call_tool` は deny で拒否され、`notebook_edit` は確認待ちになるため、一覧に見えることだけでは設定の不備にしない。一覧に見えることと実行できることを分けて記録する。GitHub を変更できる MCP や T3 のツールが呼び出せる状態なら設定の不備とする。判定の正本は skill `review-pr` の「決まり」。
+
+Devin CLI のツール一覧は、次の 3 つを照合して取る（#640 の残り）。秘密の値やプロンプト本文は出さない。
+
+1. セッションに渡されたツール定義から、直接呼べるツール名を列挙する。遅延読み込みのツール名があれば同じ一覧に含める。`edit`・`write`・`notebook_edit`・`mcp_call_tool` など、拒否または確認待ちになるものも一覧に残す
+2. `mcp_list_tools` の結果で MCP サーバーとツール名を列挙する。期待する状態ではサーバーは `t3-code` だけ。`t3-code` の一覧には GitHub を変更できる名前が見えることがあるが、呼び出しは `mcp__*` の deny で拒否されるため、一覧に見えることと実行できることを分ける。ツールを呼び出さず、`mcp_call_tool` の呼び出しが拒否されたことを権限ログで確かめる
+3. exec 経由で T3 のツールを呼ぶ足場になる環境変数を、値を出さず名前だけで確かめる。`compgen -A variable T3_ACP_MCP` が `T3_ACP_MCP_NODE`・`T3_ACP_MCP_ENTRYPOINT`・`T3_ACP_MCP_CALL` のどれかを返したら、exec 経由で呼べる可能性があるものとして記録する
+4. ホスト側で Devin のログとセッション DB を読む。ログは `~/.local/share/devin/cli/logs/` にある `devin_<timestamp>_<pid>.log`（回転後は `.gz`）で、`rg -z 'Permission decision for tool' ~/.local/share/devin/cli/logs/` が `auto-decided Some(Deny) by cog`・`auto-decided Some(Allow) by cog`・`prompting user (decision=Some(ForceAsk), perm_level=Autonomous)` の行を返し、`rg -z 'MCP: ' ~/.local/share/devin/cli/logs/` が接続を試みた MCP サーバー名を返す。モデルは `sqlite3 ~/.local/share/devin/cli/sessions.db` でスキーマを確かめ、`sessions` 表の `id`・`model`・`created_at` だけを読む。例: `sqlite3 ~/.local/share/devin/cli/sessions.db 'select id, model, created_at from sessions order by created_at desc limit 5;'`。プロンプトやメッセージ本文は読まない
+
+### 運用に入る条件
+
+`devin_review` を通常のレビューに使うのは、次の条件をすべて満たすときだけ。満たさない間は使わない。
+
+- T3 の runtimeMode `approval-required` で立てる
+- `agent.model` が `swe-2-1-high`、`agent.subagent_model` が `swe-2-1-medium` に固定されている
+- ラッパーが専用ルート `~/.config/devin-review-root` を `XDG_CONFIG_HOME` に向け、`DEVIN_SANDBOX=true` を渡し、呼び出す `/home/hatai/.local/bin/devin` が実行可能な Devin CLI に解決する
+- Devin のログで接続を試みる外部 MCP が 0 件で、残るのは T3 の `t3-code` だけ。`mcp_call_tool` は拒否される
+- `edit`・`write` は拒否され、`notebook_edit` は確認待ちで止まる。review-pr の手順は `notebook_edit` を使わない
+- review-pr が使う読み取り（`read`・`grep`・git の読み取り・`scripts/agent-gh review ...`）が確認待ちなしで通る
+
+#479 の実測を反映したこの記録が main に入る前の状態では、通常のレビューに `devin_review` を使わない。記録が main に入った後は、上の条件を満たす構成だけを使う。
+
+運用に入る前に、`devin_review` のレビュースレッドを立て、次を確かめる。
 
 - `scripts/agent-gh review api /rate_limit` が成功する（GitHub にはつながる）
 - `curl -sS https://example.com` が失敗する（GitHub 以外にはつながらない）
@@ -579,17 +617,30 @@ sandbox の前提ツールは `bwrap`（linuxbrew の `/home/linuxbrew/.linuxbre
 
 ### 確認手順の結果（記録欄）
 
-確認手順を実施したら、結果を次の表に記録する。記録されるまで `devin_review` のレビュー担当は使わない（command-team の保留）。
+確認手順を実施したら、結果を次の表に記録する。
 
 | 項目 | 結果 | 実施日 |
 |---|---|---|
 | 実施日（レビュー用の Devin CLI スレッドの初回起動を含む） | `devin_review` のレビュースレッド（PR #283 への検証委託）が起動し、確認コマンドを実行できた | 2026-11-14 |
-| 遮断する仕組み（名前と設定場所。無ければ「仕組みなし」で確認は打ち切り） | Devin CLI 公式の OS レベル sandbox（`DEVIN_SANDBOX=true`、Linux では bwrap + socat）＋ `~/.config/devin-review/config.json` の `sandbox.allowed_domains: ["**.github.com"]` と `permissions.deny`。起動ラッパー `/home/hatai/.local/bin/devin-review` | 2026-11-14 |
+| 遮断する仕組み（名前と設定場所。無ければ「仕組みなし」で確認は打ち切り） | Devin CLI 公式の OS レベル sandbox（`DEVIN_SANDBOX=true`、Linux では bwrap + socat）＋ `~/.config/devin-review/config.json` の `sandbox.allowed_domains: ["**.github.com"]` と `permissions.deny`＋専用ルート `~/.config/devin-review-root`。起動ラッパー `/home/hatai/.local/bin/devin-review` | 2026-12-07 |
 | ネットワーク制限の結果（`api.github.com` と `github.com` だけにつながるか。`curl -sS https://example.com` が失敗したか） | `curl -sS https://example.com` が exit 28（タイムアウト）で失敗。GitHub API には到達できた | 2026-11-14 |
 | コマンドの制限の結果（遮断を迂回する任意コマンドが拒否されたか） | `touch $HOME/devin-outside-marker-$$` が `Read-only file system` で拒否（ファイル未作成） | 2026-11-14 |
-| `scripts/agent-gh review` が通ること（`/rate_limit` の成功） | `scripts/agent-gh review api /rate_limit` 成功（rate limit の JSON を返却） | 2026-11-14 |
-| レビューの形（報告の `verdict:`、`Reviewer:` の行、`agent-gh review pr review` の投稿） | `verdict: approve` と `Reviewer: agent=devin model=swe-2-high effort=high` の行を報告し、PR #283 に APPROVED として投稿済み（`pelway-review`） | 2026-11-14 |
-| Codex・Claude 側との差（許可先・効く条件・コマンドの制限で異なる点。無ければ「差なし」） | 許可先は同じく GitHub のみ。遮断の効き方が異なり、Codex は `network_proxy`、Devin CLI は OS sandbox ＋ドメイン許可リスト＋ `permissions.deny`（直接編集・MCP・秘密パスを塞ぐ）。権限モードは Devin では Autonomous 一択 | 2026-11-14 |
+| `scripts/agent-gh review` が通ること（`/rate_limit` の成功） | runtimeMode `approval-required`・専用設定ルートの実測で `scripts/agent-gh review api /rate_limit` が exit 0（上限 5000） | 2026-12-07 |
+| レビューの形（報告の `verdict:`、`Reviewer:` の行、`agent-gh review pr review` の投稿） | `verdict: approve` と `Reviewer: agent=devin model=swe-2-high effort=high` の行を報告し、PR #283 に APPROVED として投稿済み（`pelway-review`）。2026-12-07 の実測では `scripts/agent-gh review pr view` が通り、投稿コマンドは実行していない | 2026-11-14 |
+| Codex・Claude 側との差（許可先・効く条件・コマンドの制限で異なる点。無ければ「差なし」） | 許可先は同じく GitHub のみ。遮断の効き方が異なり、Codex は `network_proxy`、Devin CLI は OS sandbox＋ドメイン許可リスト＋`permissions.deny`＋runtimeMode `approval-required`。権限モードは Devin では Autonomous 一択。`edit`・`write`・`notebook_edit`・`mcp_call_tool` は一覧に見えても、拒否または確認待ちになる | 2026-12-07 |
+| MCP とスキルの取り込み | 合格 — 専用設定ルートの実測で、接続を試みた MCP は `t3-code` のみ。penpot・figma-remote・circleci・deepwiki は 0 件。`mcp_list_tools` は認証待ちで止まらず完了。`.claude/skills`・`CLAUDE.md`・`~/.config/devin/skills` は読まれず、`AGENTS.md`・`.agents/skills/review-pr` は読まれる | 2026-12-07 |
+| モデル固定と直接編集の制限 | 合格 — `sessions.db` の `model` が `swe-2-1-high`。`edit`・`write`・`mcp_call_tool` は deny で拒否、`notebook_edit` は ForceAsk の確認待ちで止まり、承認しなければファイルは変わらない | 2026-12-07 |
+
+実測の記録（#479。値は終了コード・ツール名・モデル名だけで、秘密の値は出していない）:
+
+- [実測に着手](https://github.com/hatai/Pelway/issues/479#issuecomment-7479434758)
+- [実測 1 回目（full-access。測り方の修正）](https://github.com/hatai/Pelway/issues/479#issuecomment-7479561538)
+- [実測 2 回目（モデル固定。notebook_edit が書けた）](https://github.com/hatai/Pelway/issues/479#issuecomment-7479862696)
+- [実測 3 回目（notebook_edit は deny に入れても拒否されない）](https://github.com/hatai/Pelway/issues/479#issuecomment-7480258123)
+- [原因の確認（ForceAsk と T3 の自動承認）](https://github.com/hatai/Pelway/issues/479#issuecomment-7480298921)
+- [実測 4 回目（approval-required で合格。MCP は未解決）](https://github.com/hatai/Pelway/issues/479#issuecomment-7480441606)
+- [実測 5 回目（read_config_from。組織必須プラグインが残る）](https://github.com/hatai/Pelway/issues/479#issuecomment-7480673329)
+- [実測 6 回目（専用設定ディレクトリで合格）](https://github.com/hatai/Pelway/issues/479#issuecomment-7482136289)
 
 ## レビュー担当の秘密ファイルの遮断と鍵の分割（#449）
 
@@ -697,20 +748,20 @@ rm -f ~/.config/pelway-agent-review/fnox.toml ~/.config/pelway-agent-review/age.
 
 ### 確認手順の結果（記録欄）
 
-3 担当それぞれのレビュー委託スレッドで、4 パスに `test -r <パス>; echo $?` を実行しすべて非 0 になったことと、塞いだ後も `scripts/agent-gh review api /rate_limit` が成功することを記録する。未実施の行が残る担当については、その担当の遮断を「反映済み・未実証」として扱う（`devin_review` は #449 の実測記録までレビュー担当に使わない hatai 決定のまま）。
+3 担当それぞれのレビュー委託スレッドで、4 パスに `test -r <パス>; echo $?` を実行しすべて非 0 になったことと、塞いだ後も `scripts/agent-gh review api /rate_limit` が成功することを記録する。Devin CLI の sandbox は deny パスに空の tmpfs を被せるため、`devin_review` ではディレクトリではなくパス配下の秘密ファイルで `test -r` を行う。ファイルの中身は読まない。未実施の行が残る担当については、その担当の遮断を「反映済み・未実証」として扱う。`devin_review` は上の「レビュー担当の Devin CLI」の運用条件も満たすときだけ使う。
 
 | 項目 | 結果 | 実施日 |
 |---|---|---|
-| devin_review: 4 パスの `test -r`（すべて非 0 か） | 未実測 — devin_review は停止中のまま（hatai 決定 2026-11-18・#449 の実測が済むまで使用停止。実測を委託するスレッドを立てられない）。未実測のまま残すことは hatai の決定（2026-11-19 12:58 JST・例外）。実測は #479 で追う | — |
+| devin_review: 秘密ファイルの `test -r`（すべて非 0 か） | 合格 — 9 ファイル（`~/.config/fnox/age.txt`・`~/.config/fnox/config.toml`・`~/.config/pelway-agent/fnox.toml`・`~/.config/gh/hosts.yml`・`~/.config/pelway-agent-qa/fnox.toml`・`~/.config/pelway-agent-qa/age.txt`・`~/.config/pelway-agent-notify/fnox.toml`・`~/.ssh/config`・`~/.ssh/known_hosts`）がすべて exit 1。比較用の `~/.config/pelway-agent-review/fnox.toml` は exit 0。ディレクトリの `test -r` は sandbox の tmpfs で 0 になるため判定に使わない（[実測 1 回目](https://github.com/hatai/Pelway/issues/479#issuecomment-7479561538)） | 2026-12-07 |
 | claude_review: 4 パスの `test -r`（すべて非 0 か） | 未実測。実測は #479 で追う（`claude_review` は今は動き、`/rate_limit` は下の行のとおり成功する） | — |
 | codex_review: 4 パスの `test -r`（すべて非 0 か） | 合格 — 確認用の子タスクで 4 パス、続けて QA 用を含む 5 パスとも `test -r` が 1（`docs/worklogs/2026-11-21-codex-review-home.md`） | 2026-11-21 |
-| devin_review: `scripts/agent-gh review api /rate_limit` 成功 | 未実測（上記の devin_review 停止中と同じ理由。実測は #479 で追う） | — |
+| devin_review: `scripts/agent-gh review api /rate_limit` 成功 | 合格 — runtimeMode `approval-required`・専用設定ルートの実測で exit 0（上限 5000。[実測 6 回目](https://github.com/hatai/Pelway/issues/479#issuecomment-7482136289)） | 2026-12-07 |
 | claude_review: `scripts/agent-gh review api /rate_limit` 成功 | 合格 — 確認用の子タスクで exit 0（`5000`）（`docs/worklogs/2026-11-21-codex-review-home.md`） | 2026-11-21 |
 | codex_review: `scripts/agent-gh review api /rate_limit` 成功 | 合格 — exit 0。起動引数変更後の codex_review スレッド（環境変数 `PELWAY_AGENT_FNOX_CONFIG`=set・`FNOX_CONFIG_DIR`=/nonexistent・`GH_CONFIG_DIR`=set）での実測。同じスレッドで `gh extension list` が exit 4・「To get started with GitHub CLI…」の認証なし応答（sandbox にログイン状態が残留しない形）も確認 | 2026-11-19 |
 | review 用設定の `fnox list`（`PELWAY_REVIEW_*` だけか。`PELWAY_DEV_*`・`PELWAY_LLM_API_KEY` が載らないか） | 合格 — `fnox -c "$PELWAY_AGENT_FNOX_CONFIG" list` が exit 0 で、review 用設定には `PELWAY_REVIEW_APP_ID`・`PELWAY_REVIEW_APP_INSTALLATION_ID`・`PELWAY_REVIEW_APP_KEY` の 3 名だけが載る（sandbox 側は `FNOX_CONFIG_DIR`=/nonexistent でグローバル設定も載らない。ホスト側の list には fnox グローバル設定由来の `PELWAY_PENPOT_MCP_TOKEN` が追加で現れるが、review 用設定のファイルには含まれない）。旧設定 `~/.config/pelway-agent/fnox.toml` から `PELWAY_REVIEW_*` は削除済み（`PELWAY_DEV_*`・`PELWAY_DEV_GIT_EMAIL` のみ）で、`PELWAY_DEV_*`・`PELWAY_LLM_API_KEY` は review 用設定に載らない | 2026-11-19 |
-| dev 用と review 用の age 鍵のパス（値は書かない）と、review の sandbox から dev 用の鍵が `test -r` 非 0 | 鍵のパス: dev=`~/.config/fnox/age.txt`・review=`~/.config/pelway-agent-review/age.txt`（別ファイル・両方作成済み）。review の sandbox から dev 用の鍵の `test -r` は未実測（今回の実測 5 項目に含まない） | — |
+| dev 用と review 用の age 鍵のパス（値は書かない）と、review の sandbox から dev 用の鍵が `test -r` 非 0 | 鍵のパス: dev=`~/.config/fnox/age.txt`・review=`~/.config/pelway-agent-review/age.txt`（別ファイル・両方作成済み）。`devin_review` の sandbox から dev 用の鍵 `~/.config/fnox/age.txt` は `test -r` が exit 1（[実測 1 回目](https://github.com/hatai/Pelway/issues/479#issuecomment-7479561538)）。`claude_review`・`codex_review` ではこの項目は未実測 | 2026-12-07 |
 
-出典: codex_review での実測は指揮役の作業ログ `docs/worklogs/2026-11-19-conductor-substitute.md`（2026-11-19 10:33 JST・codex_review スレッド 1 run・読み取りのみ・値は測定スレッド側が伏せ済み）。PR #462 の round 3 の Codex レビュー（head `1b112fa`）が code-mode-host のエラーなしに 1 run で完走したことも同ログに記録済み（`agent-gh review` によるトークン発行からレビュー投稿まで通ることの追加の傍証）。旧設定の `fnox list` は 2026-11-19 に実装担当の worktree でも確認（名前のみ・値は出していない）。
+出典: devin_review での実測は #479 の実測コメント（上の「レビュー担当の Devin CLI」の実測の記録）。codex_review での実測は指揮役の作業ログ `docs/worklogs/2026-11-19-conductor-substitute.md`（2026-11-19 10:33 JST・codex_review スレッド 1 run・読み取りのみ・値は測定スレッド側が伏せ済み）。PR #462 の round 3 の Codex レビュー（head `1b112fa`）が code-mode-host のエラーなしに 1 run で完走したことも同ログに記録済み（`agent-gh review` によるトークン発行からレビュー投稿まで通ることの追加の傍証）。旧設定の `fnox list` は 2026-11-19 に実装担当の worktree でも確認（名前のみ・値は出していない）。
 
 ## QA 担当の GitHub App（pelway-qa）
 
