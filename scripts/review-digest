@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Render a weekly review digest as Markdown.
-usage: scripts/review-digest --extraction EXTRACT.json --classification CLASSIFICATION.json --classes docs/agents/review-finding-classes.md
+usage: scripts/review-digest --extraction EXTRACT.json --classification CLASSIFICATION.json --classes docs/agents/review-finding-classes.md [--prior-classification-dir DIR]
 The extraction JSON is scripts/review-extract output. The classification JSON is the GLM classifier's
 schema_version=2 output documented in docs/agents/review-finding-classes.md. This script owns counting and
 formatting so the classifier does not count natural-language data by hand.
@@ -166,6 +166,32 @@ def validate_classification(classification, findings, allowed_classes, investiga
     if uncovered:
         die("missing escape judgments for reports: " + ", ".join(f"{number} {path}" for number, path in uncovered))
     return by_id, nonfindings, valid_escapees
+def prior_classification_paths(root, current_path):
+    if not root:
+        return []
+    base = Path(root)
+    if not base.is_dir():
+        die(f"cannot read prior classification dir: {root}")
+    current = Path(current_path).resolve()
+    return [path for path in sorted(base.glob("*/classification.json")) if path.resolve() != current]
+def prior_judgments(paths):
+    judgments = {}
+    for path in paths:
+        data = load_json(path, "prior classification")
+        if data.get("schema_version") != CLASS_SCHEMA_VERSION:
+            die(f"prior classification schema_version must be {CLASS_SCHEMA_VERSION}: {path}")
+        for key, positive in (("classifications", True), ("non_findings", False)):
+            rows = data.get(key, [])
+            if not isinstance(rows, list):
+                die(f"prior classification {key} must be a list: {path}")
+            for row in rows:
+                fid = row.get("finding_id") if isinstance(row, dict) else None
+                if not isinstance(fid, str) or not fid:
+                    die(f"a prior {key} row is missing finding_id: {path}")
+                if fid in judgments:
+                    die(f"duplicate prior finding judgment: {fid}")
+                judgments[fid] = positive
+    return judgments
 def resolution_events(extraction):
     rng = extraction.get("range", {})
     start = rng.get("start", "")
@@ -199,12 +225,14 @@ def qa_failures(extraction):
                 failures.append({"pr": pr, "verdict": verdict})
     failures.sort(key=lambda item: (item["verdict"].get("commented_at", ""), item["pr"].get("number", 0), item["verdict"].get("run", "")))
     return failures
-def render(extraction, by_id, nonfindings, ordered_findings, findings, period_reviews, escapees, investigations, classes):
+def render(extraction, by_id, nonfindings, ordered_findings, findings, period_reviews, escapees, investigations, classes, priorjudgments):
     classified_ids = [fid for fid in ordered_findings if fid in by_id]
     class_counts = Counter(row["class"] for row in by_id.values())
     events = resolution_events(extraction)
-    false_positive_ids = sorted({fid for fid, _kind in events if fid in by_id and fid not in nonfindings})
-    unconfirmed_fp_ids = sorted({fid for fid, _kind in events if fid not in findings})
+    positive_ids = set(by_id) | {fid for fid, positive in priorjudgments.items() if positive}
+    negative_ids = set(nonfindings) | {fid for fid, positive in priorjudgments.items() if not positive}
+    false_positive_ids = sorted({fid for fid, _kind in events if fid in positive_ids and fid not in negative_ids})
+    unconfirmed_fp_ids = sorted({fid for fid, _kind in events if fid not in positive_ids and fid not in negative_ids})
     withdrawn = len({fid for fid, kind in events if kind == "withdrawn" and fid in false_positive_ids})
     rebuttal = len({fid for fid, kind in events if kind == "rebuttal_accepted" and fid in false_positive_ids})
     stats = defaultdict(lambda: {"prs": set(), "reviews": 0, "findings": 0, "rounds": set()})
@@ -231,7 +259,7 @@ def render(extraction, by_id, nonfindings, ordered_findings, findings, period_re
         f"QA 不合格: {len(failures)} 件",
         f"すり抜け: {len(escape_keys)} 件",
         "",
-        "指摘と QA は `in_period` のレビューと QA だけを数える。誤検知は、取り下げ・反論受入が記録された週に数え、元の候補が今週の指摘と確かめられるものだけを件数に入れる。前週以前の候補は元の分類を参照できないため未確認候補に分ける。すり抜けは、分類スレッドが merge 後の変更によるバグ調査と判定した報告を、原因の変更ごとに数える。",
+        "指摘と QA は `in_period` のレビューと QA だけを数える。誤検知は、取り下げ・反論受入が記録された週に数え、元の候補が今週または前週以前の分類 JSON で指摘と確かめられるものだけを件数に入れる。前週以前の候補は、指摘ではないと分類されたものを除き、判定を参照できないものを未確認候補に分ける。すり抜けは、分類スレッドが merge 後の変更によるバグ調査と判定した報告を、原因の変更ごとに数える。",
         "",
         "#### 分類別の件数",
         "",
@@ -333,6 +361,7 @@ def parse_args(argv):
     parser.add_argument("--extraction", required=True)
     parser.add_argument("--classification", required=True)
     parser.add_argument("--classes", required=True)
+    parser.add_argument("--prior-classification-dir")
     return parser.parse_args(argv)
 def main(argv=None):
     args = parse_args(argv)
@@ -345,7 +374,8 @@ def main(argv=None):
     }
     period_reviews, findings, ordered_findings = collect_period(extraction)
     by_id, nonfindings, escapees = validate_classification(classification, findings, classes, investigations)
-    sys.stdout.write(render(extraction, by_id, nonfindings, ordered_findings, findings, period_reviews, escapees, investigations, classes))
+    priorjudgments = prior_judgments(prior_classification_paths(args.prior_classification_dir, args.classification))
+    sys.stdout.write(render(extraction, by_id, nonfindings, ordered_findings, findings, period_reviews, escapees, investigations, classes, priorjudgments))
     return 0
 if __name__ == "__main__":
     raise SystemExit(main())

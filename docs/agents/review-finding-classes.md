@@ -33,10 +33,10 @@
     {"finding_id": "r124-nit-2", "reason": "status-note", "basis": "指摘ではなく前回の指摘が直ったことの報告"}
   ],
   "escapees": [
-    {"report_pr": 601, "cause_pr": 555, "basis": "報告が PR #555 の変更を原因と示している"}
+    {"report_pr": 601, "report_path": "docs/worklogs/bugs/slug-a/report.md", "cause_pr": 555, "basis": "報告が PR #555 の変更を原因と示している"}
   ],
   "non_escapees": [
-    {"report_pr": 602, "basis": "原因は外部サービスの障害で、merge 後の変更ではない"}
+    {"report_pr": 602, "report_path": "docs/worklogs/bugs/slug-b/report.md", "basis": "原因は外部サービスの障害で、merge 後の変更ではない"}
   ]
 }
 ```
@@ -46,6 +46,6 @@
 - `non_findings` の `reason` は小文字英数字とハイフンだけの 2〜80 文字の slug にし、候補が指摘でない理由を短く表す（例: `status-note`、`acceptance-check`、`resolution-record`）。`basis` には判断の根拠を 1 文で書く。この行は分類別の件数に入れず、週次コメントでは「指摘ではない抽出候補」として別に数える。
 - `class` は上の表の分類名を一字どおり使う。`root_cause_pattern` は小文字英数字とハイフンだけの 2〜80 文字の slug にし、同じ根本原因には週をまたいで同じ slug を使う。slug は分類ではなく、レビュー指摘を生んだ作業側の欠け方を短く表す（例: `missing-negative-test`、`scanned-responsibilities`、`premature-push`）。根本原因パターンは繰り返しを検出するための粗い単位とし、個別の指摘・PR・ファイル名を写した使い捨ての slug を作らない。近い意味の既存 slug があるときはそれを使う。
 - 抽出 JSON の `bug_investigations` には、対象期間にマージされ、報告ファイル `docs/worklogs/bugs/<slug>/report.md` を実際に追加した PR が入る。追加された報告ファイルごとに、`escapees` と `non_escapees` のどちらか一方へ `report_pr` と `report_path` の組で 1 回だけ入れる。merge 後の変更がバグ調査の原因になったと報告から読めるものだけを `escapees` に入れる。判断には抽出 JSON の `body` だけでなく、抽出済みの `report_bodies` の全報告（`merge_commit_sha` の版）を読む。原因の変更が PR 番号で読めるときは `cause_pr` に入れ、読めないときは `null` または `"unknown"` にする。`basis` には判断の根拠を 1 文で書く。`basis` は監査用の内部記録で、週次コメントには写さない。
-- 棚卸し担当が指示に書いた親側の絶対パスにほかの週の `classification.json` があるときは読み、同じ根本原因には既存の slug を使う。初回の遡及集計で分類スレッドが並行しているときは、まだ無い週の出力を待たずに進める。
+- 棚卸し担当が指示に書いた親側の glob `<親の worktree>/.eval-workspace/review-digest/*/classification.json` に合うほかの週の分類 JSON は読み、同じ根本原因には既存の slug を使う。初回の遡及集計で分類スレッドが並行しているときは、まだ無い週の出力を待たずに進める。
 - finding が多いときは、ID 順に 50 件程度へ分けて読み、分類した分を出力 JSON に追記しながら進める。最後に全 finding が 1 回ずつ入ったことを確かめる。キーワードの有無だけで機械的に分類せず、各 finding の本文を読んで分類と根本原因パターンを決める。
 - 出力先は、子の worktree の `.eval-workspace/review-digest/<start>-<end>/classification.json` とする。`scripts/review-digest` が終了コード 1 で拒否した出力は、指摘された行を直してから引き渡す。
