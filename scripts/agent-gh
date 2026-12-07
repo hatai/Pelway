@@ -935,14 +935,14 @@ HOOK
             done < <(git remote 2>/dev/null)
             fallback_remote="$upstream_remote"
             fallback_branch="${upstream#*/}"
-            push_base=""
+            push_base="" push_sent=""
             if [[ -f "$hooks_dir/push-input" ]]; then
-              while read -r _lref _loid rref roid; do
-                [[ "$rref" == "refs/heads/$fallback_branch" ]] && push_base="$roid"
+              while read -r _lref loid rref roid; do
+                [[ "$rref" == "refs/heads/$fallback_branch" ]] && { push_base="$roid"; push_sent="$loid"; }
               done <"$hooks_dir/push-input"
             fi
             if [[ -n "$push_base" && "$actual_remote" == "$upstream_remote" ]]; then
-              GH_TOKEN="$token" bash "$resign" "$fallback_remote" "$fallback_branch" "$push_base" || resign_rc=$?
+              GH_TOKEN="$token" bash "$resign" "$fallback_remote" "$fallback_branch" "$push_base" "$push_sent" || resign_rc=$?
             else
               GH_TOKEN="$token" bash "$resign" || resign_rc=$?
             fi
@@ -951,14 +951,14 @@ HOOK
           fi
         fi
         for t in ${push_branches[@]+"${push_branches[@]}"}; do
-          push_base=""
+          push_base="" push_sent=""
           if [[ -f "$hooks_dir/push-input" ]]; then
-            while read -r _lref _loid rref roid; do
-              [[ "$rref" == "refs/heads/$t" ]] && push_base="$roid"
+            while read -r _lref loid rref roid; do
+              [[ "$rref" == "refs/heads/$t" ]] && { push_base="$roid"; push_sent="$loid"; }
             done <"$hooks_dir/push-input"
           fi
           if [[ -n "$push_base" ]]; then
-            GH_TOKEN="$token" bash "$resign" "$push_remote" "$t" "$push_base" || resign_rc=$?
+            GH_TOKEN="$token" bash "$resign" "$push_remote" "$t" "$push_base" "$push_sent" || resign_rc=$?
           else
             GH_TOKEN="$token" bash "$resign" "$push_remote" "$t" || resign_rc=$?
           fi

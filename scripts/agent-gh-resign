@@ -56,6 +56,7 @@ write_resign_alert() {
 remote="${1:-}"
 branch="${2:-}"
 base_arg="${3:-}"
+sent_arg="${4:-}"
 if [[ -z "$remote" || -z "$branch" ]]; then
   upstream="$(git rev-parse --abbrev-ref --symbolic-full-name '@{u}' 2>/dev/null || true)"
   if [[ -n "$upstream" ]]; then
@@ -80,6 +81,14 @@ if [[ -z "$tip" ]]; then
     warn "追跡 ref が無いため、$branch の署名を付け直せません（push 先は登録済みのリモート名ではありません）。push したコミットは署名なしのまま残ります"
   fi
   exit 0
+fi
+
+if [[ -n "$sent_arg" ]]; then
+  if [[ "$tip" != "$sent_arg" ]]; then
+    warn "追跡 ref $tracking の先頭が今回送ったコミットと一致しないため、$branch の署名を付け替えません。push したコミットは署名なしのまま残します"
+    exit 0
+  fi
+  tip="$sent_arg"
 fi
 
 if [[ -z "$base_arg" ]]; then
@@ -187,15 +196,32 @@ for ((i = 1; i < ${#unsigned[@]}; i++)); do
   }
 done
 
-# 5. 対象リポジトリの owner/repo を remote の URL から取る。取れなければ gh に解決させる。
-url="$(git remote get-url "$remote" 2>/dev/null || true)"
-repo=""
-case "$url" in
-  git@github.com:*) repo="${url#git@github.com:}" ;;
-  *github.com/*) repo="${url#*github.com/}" ;;
-esac
-repo="${repo%.git}"
-repo="${repo%/}"
+# 5. API・fetch・付け替えの対象を同じリポジトリに固定する。push URL が
+#    fetch URL と違うときは、両方が同じ owner/repo と確かめられる場合だけ続ける。
+repo_of_url() {
+  local u="$1" r="" hostpath=""
+  case "$u" in
+    git@github.com:*) r="${u#git@github.com:}" ;;
+    *://*)
+      hostpath="${u#*://}"; hostpath="${hostpath#*@}"
+      [[ "$hostpath" == github.com/* ]] && r="${hostpath#github.com/}"
+      ;;
+  esac
+  r="${r%/}"; r="${r%.git}"
+  [[ "$r" == */* && "$r" != /* && -n "${r%%/*}" && -n "${r#*/}" && "${r#*/}" != */* ]] || r=""
+  printf '%s' "$r"
+}
+fetch_url="$(git remote get-url "$remote" 2>/dev/null || true)"
+push_url="$(git remote get-url --push "$remote" 2>/dev/null || true)"
+fetch_repo="$(repo_of_url "$fetch_url")"
+push_repo="$(repo_of_url "$push_url")"
+if [[ "$fetch_url" != "$push_url" ]]; then
+  if [[ -z "$fetch_repo" || -z "$push_repo" || "$fetch_repo" != "$push_repo" ]]; then
+    warn "remote $remote の fetch URL と push URL が同じリポジトリと確かめられないため、$branch の署名を付け替えません。push したコミットは署名なしのまま残します"
+    exit 0
+  fi
+fi
+repo="$push_repo"
 if [[ -z "$repo" ]]; then
   repo="$(gh repo view --json nameWithOwner --jq .nameWithOwner 2>/dev/null || true)"
 fi

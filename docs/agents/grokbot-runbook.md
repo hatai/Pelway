@@ -315,7 +315,7 @@ t3 thread start --provider <provider> --model <モデル> --worktree origin/<PR�
 
 新しいスレッドへの最初の指示と、修正 round の子への依頼文には、対象の PR の番号（PR がまだ無ければ Issue の番号）、PR ブランチ名と、取り込み・push の形（`scripts/agent-gh dev git fetch origin <PRブランチ>` で `origin/<PRブランチ>` を取り、`scripts/agent-gh dev git push origin HEAD:<PRブランチ>` で push する）を入れる。PR がまだ無いときは、Draft PR を `scripts/agent-gh dev pr create --draft --head <PRブランチ>` で作り、作成後の `headRefName` が `<PRブランチ>` と同じことを確かめることも入れる（skill `implement-issue` の手順 7）。ローカルのブランチ名が PR ブランチと違うため、`git push origin HEAD` では `origin` に `<PRブランチ>-r<N>` の脇のブランチができるだけで、PR の head は動かない。
 
-新しいスレッドの最初の作業は、upstream を PR ブランチに向けること（`scripts/agent-gh` が明示した push 先を `agent-gh-resign` へ渡すため、`HEAD:<PRブランチ>` の形では upstream は署名対象に関係しない。ただし push 先を省略した形（refspec 無しの push など）では、実際の push repository が upstream の remote と一致すると確かめられるときだけ upstream が署名対象の fallback になるため、事故に備えて upstream も `<PRブランチ>-r<N>` ではなく PR ブランチに揃える。`--repo`・明示 remote・`branch.<branch>.pushRemote`・`remote.pushDefault` が upstream と違う形、URL など確定できない形は署名なしで残る）:
+新しいスレッドの最初の作業は、upstream を PR ブランチに向けること（`scripts/agent-gh` が明示した push 先を `agent-gh-resign` へ渡すため、`HEAD:<PRブランチ>` の形では upstream は署名対象に関係しない。ただし push 先を省略した形（refspec 無しの push など）では、実際の push repository を登録済み remote 名として upstream の remote と照合できるときだけ upstream が署名対象の fallback になるため、事故に備えて upstream も `<PRブランチ>-r<N>` ではなく PR ブランチに揃える。`--repo`・明示 remote・`branch.<branch>.pushRemote`・`remote.pushDefault` が upstream と違う形、URL など確定できない形は署名なしで残る。remote の fetch URL と push URL が違うときは、両方が同じ GitHub リポジトリと URL から確かめられる場合だけ再署名し、確かめられなければ署名なしで残る）:
 
 ```
 git branch --set-upstream-to=origin/<PRブランチ>
