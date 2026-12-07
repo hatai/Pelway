@@ -161,6 +161,12 @@ debuginfo を落としても検査の中身（clippy の警告もテストの結
 
 - `mise run fetch`（`cargo fetch --locked`）で依存クレートをビルド前に 1 回だけ取得する。取得の一時失敗（crates.io の障害など）が数分のビルドの途中で起きるのを避けるため。取得は cargo の設定（`CARGO_HTTP_MULTIPLEXING=false` / `CARGO_NET_RETRY`）で再試行する。
 
+### docs 系だけの PR での cargo ジョブ
+
+- Pull Request の差分が docs 系だけのとき、verify workflow の `lint`・`test` ジョブは cargo の依存取得とコンパイルを省く。ジョブ自体は起動して成功を返す。`lint` は `fmt-check`・`toolchain-check`・`hk-validate` を実行し、`test` は `script-test` を実行する。cargo のレジストリとビルド成果物のキャッシュ、ネイティブ依存の導入、`cargo fetch`、clippy・nextest の実行は行わない。
+- 判定は `scripts/ci-docs-only-changes` が行う。逆アプローチで、変更したファイルがすべて次のどれかに合致するときだけ docs 系とみなす: `docs/`、`.agents/skills/`、ルートの `AGENTS.md`・`CLAUDE.md`・`GLOSSARY.md`・`README.md`。これ以外のパス（例: `crates/`・`client/`・`Cargo.toml`・`Cargo.lock`・`mise.toml`・`mise.lock`・`scripts/`・`.github/`）が 1 つでも含まれればフル実行する。削除やリネームでは古いパスも判定する。
+- スキップは Pull Request だけに適用する。`main` への push、`trunk-merge/**` への push、手動実行では、docs 系だけの差分でも常にフル実行する。coverage ジョブは main での実行だけなので、このスキップ判定の対象外である。static ジョブは文書やスクリプトも検査するため、docs 系だけの PR でも常に実行する。
+
 ### ビルドキャッシュ
 
 - `actions/cache` を 2 段に分ける。cargo のレジストリ（`~/.cargo/registry`・`~/.cargo/git`）は 3 つの cargo ジョブで共有し、ビルド成果物（`target-ci`）はジョブごとに分ける。

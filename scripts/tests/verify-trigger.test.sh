@@ -22,6 +22,27 @@ want() {
   [[ "$got" == "$4" ]] || failures+=("$1: got $(printf '%q' "$got"), want $(printf '%q' "$4")")
 }
 
+want_step_if() {
+  # want_step_if <name> <job> <step-name> <expected-if>
+  local got
+  got="$(JOB="$2" STEP="$3" yq -r '([.jobs[env(JOB)].steps[] | select(.name == env(STEP)) | .["if"]])[0] // "null"' "$VERIFY")"
+  [[ "$got" == "$4" ]] || failures+=("$1: got $(printf '%q' "$got"), want $(printf '%q' "$4")")
+}
+
+want_step_count() {
+  # want_step_count <name> <job> <step-id> <expected-count>
+  local got
+  got="$(JOB="$2" STEP_ID="$3" yq -r '[.jobs[env(JOB)].steps[] | select(.id == env(STEP_ID))] | length' "$VERIFY")"
+  [[ "$got" == "$4" ]] || failures+=("$1: got $(printf '%q' "$got"), want $(printf '%q' "$4")")
+}
+
+want_step_run_contains() {
+  # want_step_run_contains <name> <job> <step-name> <expected-substring>
+  local got
+  got="$(JOB="$2" STEP="$3" yq -r '([.jobs[env(JOB)].steps[] | select(.name == env(STEP)) | .run])[0] // ""' "$VERIFY")"
+  [[ "$got" == *"$4"* ]] || failures+=("$1: run does not contain $(printf '%q' "$4")")
+}
+
 DRAFT_IF="github.event_name != 'pull_request' || github.event.pull_request.draft == false"
 TYPES='[opened, synchronize, reopened, ready_for_review]'
 
@@ -48,6 +69,35 @@ want verify-concurrency-cancel "$VERIFY" '.concurrency["cancel-in-progress"]' 't
 
 # --- verify.yml: coverage が pull-requests: write を持たない ---
 want verify-coverage-no-pr-write "$VERIFY" '.jobs.coverage.permissions["pull-requests"]' 'null'
+
+# --- verify.yml: docs 系だけの PR では lint・test の cargo 系ステップだけを抜く ---
+want verify-needs "$VERIFY" '.jobs.verify.needs' '[static, lint, test]'
+DOCS_SKIP_IF="steps.docs_only.outputs.skip != 'true'"
+UPLOAD_IF="\${{ !cancelled() && steps.docs_only.outputs.skip != 'true' }}"
+for job in lint test; do
+  want "verify-${job}-checkout-depth" "$VERIFY" ".jobs.${job}.steps[0].with[\"fetch-depth\"] // \"null\"" '0'
+  want_step_count "verify-${job}-docs-only-step" "$job" docs_only 1
+  want_step_run_contains "verify-${job}-docs-only-via-bash" "$job" "Detect docs-only changes" "bash scripts/ci-docs-only-changes"
+  for step in \
+    'Install Linux native dependencies for client builds' \
+    'Restore cargo registry cache' \
+    'Restore build cache' \
+    'Fetch dependencies'; do
+    want_step_if "verify-${job}-conditional-${step//[^A-Za-z0-9]/_}" "$job" "$step" "$DOCS_SKIP_IF"
+  done
+  for step in \
+    'Setup mise (official action)' \
+    'Assert mise version' \
+    'Trust project config'; do
+    want_step_if "verify-${job}-always-${step//[^A-Za-z0-9]/_}" "$job" "$step" 'null'
+  done
+done
+want_step_if verify-test-conditional-upload test 'Upload Test Results to Trunk' "$UPLOAD_IF"
+want_step_if verify-lint-always-verify lint 'Verify (mise run verify-lint)' 'null'
+want_step_if verify-test-always-verify test 'Verify (mise run verify-test)' 'null'
+want_step_run_contains verify-lint-docs-only-alternative-fmt lint 'Verify (mise run verify-lint)' 'mise run fmt-check'
+want_step_run_contains verify-lint-docs-only-alternative-hk lint 'Verify (mise run verify-lint)' 'mise run hk-validate'
+want_step_run_contains verify-test-docs-only-alternative test 'Verify (mise run verify-test)' 'mise run script-test'
 
 # --- security-scan.yml: types とジョブごとのドラフト抑止 ---
 want secscan-types "$SECSCAN" '.["on"].pull_request.types' "$TYPES"
