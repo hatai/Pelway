@@ -21,18 +21,18 @@ lockfile = true
 # mise は導入済みの成分の一覧に見つけられず、mise exec のたびに rust を入れ直して
 # mise lock の一覧を出す（#596。git hook の出力が毎回約 80 行増える）。
 # 1.99.1 は rig-core 0.46 の MSRV（1.97.1）を満たす版（ADR 0008、#95）。
-rust = { version = "1.99.1", mr_boxington = true, components = ["rustfmt", "clippy", "llvm-tools"] }
-mr-boxington = "1.29.2"
-hk = "2.11.1"
-fnox = "1.47.0"
-pitchfork = "2.33.1"
+rust = { version = "1.100.1", mr_boxington = true, components = ["rustfmt", "clippy", "llvm-tools"] }
+mr-boxington = { version = "1.31.0", workflow = "release.yml@refs/heads/main" }
+hk = { version = "2.14.0", workflow = "release.yml" }
+fnox = { version = "1.50.0", workflow = "release.yml" }
+pitchfork = { version = "2.36.0", workflow = "release.yml@refs/heads/main" }
 # スペルチェッカ（typos）。git hook（hk.pkl の Builtins.typos ステップ）と
 # hk check --all（verify タスク・CI）で実行する。担当が公式リリースを確認の上でピン。
 # 出典: https://github.com/crate-ci/typos/releases/tag/v1.52.0
-typos = "1.52.0"
+typos = "1.52.2"
 # CI（GitHub Actions）の workflow 静的 lint。担当が公式リリースを確認の上でピン。
 # 出典: https://github.com/jdx/jactionlint/releases/latest （v2.5.0）
-jactionlint = "2.5.0"
+jactionlint = { version = "2.7.0", workflow = "release.yaml" }
 # workflow YAML の構造をテストから確かめる YAML parser。actions.lock の照合自体は
 # jactionlint が担い、yq は workflow 配線テストだけに使う。担当が公式リリースを確認の上でピン。
 # 出典: https://github.com/mikefarah/yq/releases/tag/v4.54.3
@@ -51,19 +51,19 @@ yq = "4.54.3"
 # 経路。mise.lock が URL と checksum で取得物を固定する）。crates.io の同名
 # パッケージを cargo install するとソースビルドになるため使わない。
 # 出典: https://github.com/taiki-e/cargo-llvm-cov/releases/tag/v0.6.17
-"aqua:taiki-e/cargo-llvm-cov" = "0.6.17"
+"aqua:taiki-e/cargo-llvm-cov" = "0.9.2"
 # 依存クレートの脆弱性（RustSec）・ライセンス・重複・取得元の検査（cargo-deny）。
 # deny.toml が検査の設定を持ち、verify-static タスク（CI の static ジョブ）が
 # cargo deny check を実行する。crates.io の同名パッケージを cargo install すると
 # ソースビルドになるため、公式配布の事前ビルド済みバイナリを aqua バックエンドで導入する
 # （octocov・cargo-llvm-cov と同じ経路。mise.lock が URL と checksum で取得物を固定する）。
 # 出典: https://github.com/EmbarkStudios/cargo-deny/releases/tag/0.20.2
-"aqua:EmbarkStudios/cargo-deny" = "0.20.2"
+"aqua:EmbarkStudios/cargo-deny" = "0.22.2"
 age = "latest"
 # client/（Electron と Octane の画面。ADR 0014）の開発の道具を動かす Node とパッケージマネージャ。
 # アプリの中で動く Node は Electron に同梱のもので、この Node ではない。
 # Node は v26 の LTS（Lithium）。出典: https://nodejs.org/dist/index.json
-node = "26.13.1"
+node = "26.14.0"
 # bun の安定版。install・fmt・check・test に使う。lint は安定版に無いので、
 # client/package.json の devDependency に入れた canary 版の bun で回す（ADR 0014）。
 # 出典: https://github.com/oven-sh/bun/releases/tag/bun-v1.4.5
