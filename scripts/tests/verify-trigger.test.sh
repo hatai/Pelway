@@ -49,6 +49,10 @@ want verify-check-results-env "$VERIFY" \
   '.jobs.verify.steps[] | select(.name == "Check results") | .env | (.STATIC_RESULT == "${{ needs.static.result }}" and .LINT_RESULT == "${{ needs.lint.result }}" and .TEST_RESULT == "${{ needs.test.result }}")' 'true'
 want verify-check-results-no-coe "$VERIFY" \
   '.jobs.verify.steps[] | select(.name == "Check results") | (."continue-on-error" // false)' 'false'
+want verify-check-results-no-shell "$VERIFY" \
+  '.jobs.verify.steps[] | select(.name == "Check results") | has("shell")' 'false'
+want verify-aggregate-no-defshell "$VERIFY" \
+  '.jobs.verify | (.defaults.run.shell // null)' 'null'
 
 # --- verify.yml: coverage は main での push と手動実行だけ ---
 want verify-coverage-if "$VERIFY" '.jobs.coverage["if"]' \
