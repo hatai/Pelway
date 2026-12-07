@@ -52,7 +52,7 @@ want verify-check-results-no-coe "$VERIFY" \
 want verify-check-results-no-shell "$VERIFY" \
   '.jobs.verify.steps[] | select(.name == "Check results") | has("shell")' 'false'
 want verify-aggregate-no-defshell-env "$VERIFY" \
-  '.jobs.verify | (((.defaults.run.shell // null) == null) and (((.env // {}) | length) == 0))' 'true'
+  '.jobs.verify | (((.defaults.run.shell // null) == null) and (((.env // {}) | length) == 0) and ((."continue-on-error" // false) == false))' 'true'
 
 # --- verify.yml: coverage は main での push と手動実行だけ ---
 want verify-coverage-if "$VERIFY" '.jobs.coverage["if"]' \
