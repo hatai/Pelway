@@ -558,3 +558,10 @@ codex r44（head e92e81af）の request-changes（must-fix 8・nit 2）への対
 - must-fix 7: ver-delim（v2026.12x0）を追加し、版の区切り `\.` を `.` に弱める差分を検出。末尾改行がコマンド置換で落ちる挙動は round 43 のコメント修正済み。
 - must-fix 8: setup-bg（Setup だけに background: true）を追加し、JBG の対象を Assert だけに狭める差分を検出。
 - nit: dev-environment.md の `actions: write` の説明を「PR 作成・更新後の workflow_dispatch」に修正。NDBURL の診断を「件数・実行条件・順序が指定と違うか、接続先が無い」に分けて、if: false でも「接続先が無い」と出る誤解を解消。
+## 実装者メモ（round 45）
+codex r45（head c620ba34）の request-changes（must-fix 4・nit 2）への対応。
+- must-fix 1: SARGS で security-scan 以外の install を「省略かリテラルの true」に限定し、式指定（`install: ${{ ... }}`）を拒否。sinst-expr（install の式指定）と sargs-scan（security-scan で install: false を保ったまま install_args を追加）を追加。
+- must-fix 2: .with.version の yq 側の抽出に NUL バイト検査を加え、CTRL sentinel を Bash 側で「制御文字」として報告（ver-ctrl）。NUL はコマンド置換で脱落して通常の版に見えるため。改行は従来どおり形式違反のまま。
+- must-fix 3: pin を持つ job で `actions/checkout` の `with.ref` を拒否する CKREF を追加（ckref fixture）。
+- must-fix 4: security-scan の pin job は Assert より後に `mise install --locked ` で始まる run step を要求する SINST を追加（sinst-nolock fixture）。
+- nit: ver-delim1（v2026x12.0、先頭の区切りだけを変えた版）を追加。dev-environment.md の nightly の説明を「定期実行は main、手動実行は選択したブランチ」に修正。
