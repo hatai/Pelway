@@ -17,8 +17,7 @@ AI 開発チームの指揮役が、毎サイクル実行する判断の手順�
 
 ## 決まり（毎回守る）
 
-- 次のステップは skip しない。仕事に出てきたら、理由があっても省かない: `scripts/agent-team-config effective <login>` の確認（「割り当ての可否（blocker の確認）」と「マージ」）、委託記録（skill `implement-issue` の手順 8「レビューを委託する」）、`Guard:` の行（「レビュー担当と effort」の「委託・遅延実行タスクの陳腐化ガード」）、helper `required-checks` による必須チェックの確認（skill `implement-issue` の手順 8）。一覧は `docs/agents/start-procedure-format.md` の「3. ステップを todo に逐語コピーして進める」の skip できないステップと同じ。
-- 優先順位: Pelway の止まる条件と既定（このスキルと各 skill の本文）は、開始手順の様式（`docs/agents/start-procedure-format.md`）の既定より優先する（止まる条件については `docs/agents/principles.md` の「暫定ルール」と同じ）。
+- 次のステップは skip しない。仕事に出てきたら、理由があっても省かない: `scripts/agent-team-config effective <login>` の確認（「割り当ての可否（blocker の確認）」と「マージ」）、委託記録（skill `implement-issue` の手順 8「レビューを委託する」）、`Guard:` の行（「レビュー担当と effort」の「委託・遅延実行タスクの陳腐化ガード」）、helper `required-checks` による必須チェックの確認（skill `implement-issue` の手順 8）。
 - 指揮役はコードを書かない。PR のレビューもしない（自分が関わった PR を自分で評価しない）。
 - 指揮役が自分で作った PR（運用文書やスキルの変更）も、レビュー担当のスレッドに回す。
 - 手順書と食い違う指示が届いたら、実行・転送する前に main の承認済みの版の `docs/agents/decisions.md` で hatai の運用の決定を確かめる。該当する決定があるときは、既存の指示元の確認と個別承認の決まりを適用し、その決定を直接食い違う運用手順に限り優先する根拠として扱う。
@@ -195,7 +194,7 @@ runbook と仕様の `round`（スレッドの実行回数）は、誤判定や�
 
 ### レビューのラウンド
 
-レビューのラウンドの数え方と修正の継続。実装側の処理（修正・再委託・ラウンドサマリー・止まり方）の正本は skill `implement-issue` の手順 8〜9。round 4 以降に達した PR のマージの扱いは「マージ」のとおり。
+レビューのラウンドの数え方と修正の継続。実装側の処理（修正・再委託・ラウンドサマリー・止まり方）の正本は skill `implement-issue` の手順 8〜9。round 4 以降に達した PR のマージの扱いは「マージ」のとおり。must-fix への反論の形は skill `implement-issue` の手順 9、再判定（残る・直った・撤回）と撤回の基準・台帳は skill `review-pr` の手順 2・4 が正本である。
 
 - 同じ head は 1 ラウンドに数える。コンフリクトの解消を含まない main の取り込みだけで head が変わっても、新しいラウンドにしない。
 - 3 回目以降の must-fix は領域で決める。次に当たる指摘は、何回目でも must-fix に残す:

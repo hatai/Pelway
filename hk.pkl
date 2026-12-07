@@ -104,7 +104,7 @@ hooks {
     steps {
       ["cargo_test"] {
         // glob なしのステップはファイル選択に関係なく常に実行される。
-        check = "cargo test --workspace --locked --quiet"
+        check = "cargo nextest run --workspace --locked"
       }
     }
   }
