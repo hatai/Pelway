@@ -7,7 +7,7 @@
 - 失敗の筋: `version:` を上げても `Assert mise version` ステップが旧版を検証したままで、導入ステップの直後に落ちる
   確かめ方: `bash scripts/tests/mise-pin.test.sh` の前半（`version: v2026.12.0` と `grep -q "2026\.11\.5"` の組み合わせの一時 workflow で失敗すること）と後半（リポジトリの workflow で `version:` と Assert が一致すること）
 - 失敗の筋: workflow どうしで版が食い違う（片方だけ上げる）
-  確かめ方: 同テストの前半（`version:` が 2 つある一時 workflow で失敗すること）と後半（各 workflow の `version:` が 1 つであること）
+  確かめ方: 同テストの前半（別ファイルに異なる版を置いた一時 workflow 群で失敗すること）と後半（各 workflow の `version:` が 1 つであること）
 - なし（理由: 受け入れ条件 1（切り分け結果）は切り分けコメント https://github.com/hatai/Pelway/issues/904#issuecomment-7337310604 に残っており、コードで確かめるものではない）
 - なし（理由: 受け入れ条件 2〜4 は main に入った後の nightly の run で確かめるもので、この PR の差分では確かめられない）
 
@@ -30,7 +30,7 @@
 - 失敗の筋: `version:` を上げても `Assert mise version` ステップが旧版を検証したままで、導入ステップの直後に落ちる
   確かめ方: 同テストの前半（`version: v2026.12.0` に対し Assert が共通スクリプトへ旧版 `2026.11.5` を渡す一時 workflow で失敗すること）と後半（リポジトリの workflow で pin と Assert の引数が一致すること）
 - 失敗の筋: workflow どうしで版が食い違う
-  確かめ方: 同テストの前半（`version:` が 2 つある一時 workflow で失敗すること）と後半
+  確かめ方: 同テストの前半（別ファイルに異なる版を置いた一時 workflow 群で失敗すること）と後半
 - なし（理由: 受け入れ条件 1 は切り分けコメント https://github.com/hatai/Pelway/issues/904#issuecomment-7337310604 に結果が残っており、コードで確かめるものではない）
 - なし（理由: 受け入れ条件 2〜4 は main に入った後の nightly の run で確かめるもので、この PR の差分では確かめられない）
 
@@ -75,7 +75,7 @@
 - 失敗の筋: `version:` を上げても `Assert mise version` ステップが旧版を検証したままで、導入ステップの直後に落ちる
   確かめ方: 同テストの前半（`version: v2026.12.0` に対し Assert が共通スクリプトへ旧版 `2026.11.5` を渡す一時 workflow で失敗すること）と後半（リポジトリの workflow で pin と Assert の引数が一致すること）
 - 失敗の筋: workflow どうしで版が食い違う
-  確かめ方: 同テストの前半（`version:` が 2 つある一時 workflow で失敗すること）と後半
+  確かめ方: 同テストの前半（別ファイルに異なる版を置いた一時 workflow 群で失敗すること）と後半
 - なし（理由: 受け入れ条件 1 は切り分けコメント https://github.com/hatai/Pelway/issues/904#issuecomment-7337310604 に結果が残っており、コードで確かめるものではない）
 - なし（理由: 受け入れ条件 2〜4 は main に入った後の nightly の run で確かめるもので、この PR の差分では確かめられない）
 
@@ -105,7 +105,7 @@
 - 失敗の筋: Setup mise と Assert mise version の数が workflow 内で食い違う
   確かめ方: 同テストの前半（同じ版の Setup 2 つに Assert 1 つの一時 workflow で失敗すること）と後半（`n_assert` が 0 でないとき `n_setup` と一致を検査すること）
 - 失敗の筋: `- uses: jdx/mise-action@…` の 1 行書きや `*.yaml` の workflow は検査自体が飛ぶ
-  確かめ方: 同テストの前半（1 行書きで pin の無い一時 workflow、および 1 行書きで旧版を pin した一時 workflow がツリー検査で失敗すること。`*.yaml` は版の揃った良い fixture に混ぜて拾われることを確かめる）
+  確かめ方: 同テストの前半（1 行書きで pin の無い一時 workflow、および 1 行書きで旧版を pin した一時 workflow がツリー検査で失敗すること。`*.yaml` は `.yaml` 側だけ版を上げた一時 workflow 群で食い違いが出ることを確かめる）
 - 失敗の筋: Assert mise version の `run: mise --version | grep -q` の版の引数が `YYYY\.M\.P`（両ドットをエスケープ）の形で書かれていない。照合が任意文字一致に緩むうえ、検査器の抽出が 0 件になり Assert 関連の検査がすべて飛ぶ（round 1 の実害）
   確かめ方: 同テストの前半（Assert を `2026\.12.0` と書いた一時 workflow で失敗すること）と後半（`run: ... grep -q` の行数と抽出件数の一致を検査すること）
 - 失敗の筋: jdx/mise-action を使うのに `version:` の pin が無い workflow があり、pin の抽出が 0 件で検査が飛ぶ
@@ -183,7 +183,7 @@
 - 失敗の筋: workflow どうしで版が食い違う
   確かめ方: 同テストの前半（下限を満たす 2 版を別ファイルに置いた一時 workflow 群で `check_tree` が失敗すること）と後半（pin を workflow 間で集め、2 つ以上の版で違反にすること）
 - 失敗の筋: `- uses: jdx/mise-action@…` の 1 行書きや `*.yaml` の workflow は検査自体が飛ぶ
-  確かめ方: 同テストの前半（1 行書きで pin の無い一時 workflow、および 1 行書きで旧版を pin した一時 workflow がツリー検査で失敗すること。`*.yaml` は版の揃った良い fixture に混ぜて拾われることを確かめる）
+  確かめ方: 同テストの前半（1 行書きで pin の無い一時 workflow、および 1 行書きで旧版を pin した一時 workflow がツリー検査で失敗すること。`*.yaml` は `.yaml` 側だけ版を上げた一時 workflow 群で食い違いが出ることを確かめる）
 - 失敗の筋: Assert mise version の grep の引数が `YYYY\.M\.P`（両ドットをエスケープ）の形で書かれていない（`2026\.12.0` の部分エスケープや `2026\x12\x0` のような任意文字）。照合が緩むうえ抽出が 0 件になり検査が飛ぶ
   確かめ方: 同テストの前半（部分エスケープと `\x` 形式の各一時 workflow で失敗すること）と、step の `.run` から `\\\.` の厳密な形だけを抽出し、抽出件数と Assert step 数の一致を検査すること
 - 失敗の筋: `version:` を上げても `Assert mise version` ステップが旧版を検証したままで、導入ステップの直後に落ちる
@@ -518,3 +518,8 @@ codex r37（head b0596cdb）の request-changes（must-fix 3）への対応。
 codex r38（head 5bd9fae2）の request-changes（must-fix 5・nit 4）と r37b（head b0596cdb、quota 復帰後の遅延完了）の新規 2 件をまとめて対応。
 - 部分一致の残り: health-cmd は `--health-cmd "pg_isready -U postgres"` の閉じ引用符まで一致を要求（svc-port を `-U postgres -p 5433` の末尾引数型に差し替え）。action 参照は `^jdx/mise-action/*@` に正規化し `//@` を拾う（dslash fixture）。hk step の shell/env/working-directory/coe 各キー・wf/job の defaults.run 各キーの個別 fixture を追加。cron の逆順範囲（`59-0`）は yq で数値比較して拒否。verify_test step の `if` を VIF で拒否。
 - nit: bump-assert の期待文字列を NASRT 固有に、版の食い違い fixture を p.yml と別ディレクトリに分離、coverage の表示名を `octocov (coverage report)` に、dev-env の security-scan 例外に `mise install --locked` を明記。
+## 実装者メモ（round 39）
+codex r39（head e4b94ddf）の request-changes（must-fix 5・nit 3）への対応。
+- must-fix 1: verify.yml の test ジョブに `run: mise run verify-test` 完全一致・if/shell/env/working-directory/coe 無しの step がちょうど 1 つあることを VTSK で要求（vtsk-* fixture 群）。must-fix 2: 許可 job の postgres.options は文字列全体を strenv(PGOPTS) と完全一致（末尾の `--health-cmd "exit 1"` 追記 fixture=svc-dup）。must-fix 3: cron の逆順範囲検査は正規表現と同じ `split(" ") | map(select(. != ""))` でフィールド分割し連続空白 `0  23-0` を拾う（nosched-rev2）。must-fix 4: uses 正規化を `split("/") | map(select(. != "")) | join("/")` に変え owner と repo の間の `//` も潰す（jdxslash）。must-fix 5: hk の run 完全一致の fixture（hksub）・`.yaml` だけ版が違う badtree-yaml・if 式の置き場所別 fixture（vif-expr/nif-expr。JIF は式の文字列をファイル名・job 名の条件付きで完全一致化）・Setup 必須一覧から coverage を外す検出（pinloss-verify）を追加。
+- nit: dev-environment.md の `octocov (coverage diff)` を `octocov (coverage report)` に。作業ログの「workflow どうしで版が食い違う」の確かめ方をファイル間比較（badtree-diff）の記述に、`*.yaml` の確認を badtree-yaml（.yaml 側だけ別版）の記述に修正。steps がマップ形式の fixture（steps-map）追加（JSTEPS で `!!seq` 要求）。
+- 罠: yq v4.54.3 は Go 版で gojq ではない（gsub/splits/\u エスケープ不可）。二重引用符の yq プログラム内で比較文字列の引用符を書くには `\\\"` が要るが、今回は strenv(PGOPTS) に逃がして回避。python replace の同文マッチで `| tostring |` 残りと余分な閉じ括弧が混ざり parse 失敗したのは、抽出したプログラムを単体で yq に通して潰した。
