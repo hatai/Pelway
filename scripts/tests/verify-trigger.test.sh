@@ -43,7 +43,7 @@ want verify-check-results-present "$VERIFY" \
 want verify-check-results-no-if "$VERIFY" \
   '.jobs.verify.steps[] | select(.name == "Check results") | has("if")' 'false'
 want verify-check-results-run "$VERIFY" \
-  '.jobs.verify.steps[] | select(.name == "Check results") | .run | (test("TEST_RESULT") and test("exit 1"))' 'true'
+  '.jobs.verify.steps[] | select(.name == "Check results") | .run | (test("for [^\\n]*\\$STATIC_RESULT[^\\n]*\\$LINT_RESULT[^\\n]*\\$TEST_RESULT") and test("!= \"success\"") and test("exit 1"))' 'true'
 
 # --- verify.yml: coverage は main での push と手動実行だけ ---
 want verify-coverage-if "$VERIFY" '.jobs.coverage["if"]' \

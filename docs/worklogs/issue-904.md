@@ -579,3 +579,5 @@ codex r47（head c7ebac15）の request-changes（must-fix 4・nit 2）への対
 - must-fix 3: SINST に走査 step（security-scan.sh を呼ぶ run）の C マーカーを加え、`C.*I` を拒否（sinst-scanorder fixture）。
 - must-fix 4: sinst-osvtool（osv-scanner job の導入対象変更）と sinst-boot（security-scan の bootstrap）を追加し、各分岐の単独違反を検出。
 - nit: sbootstrap は `bootstrap: true` だけを追記（重複キーにしない）。SARGS の install 判定を「has(install) かつ != true」にして `install: null` も拒否、CKREF の診断に repository を追記。
+## 実装者メモ（round 48）
+codex r48（head d2cdd36a）の request-changes（must-fix 2・nit 1）への対応。must-fix 1: verify-check-results-run を `TEST_RESULT` の文字列存在から、for 文ヘッダが `$STATIC_RESULT`・`$LINT_RESULT`・`$TEST_RESULT` をこの順で列挙し `!= "success"` と `exit 1` を含む形に強化。must-fix 2: SINST の C マーカーを job ごとの走査 CLI（`security-scan.sh gitleaks` / `osv-scanner`）と照合し、列が `A.*I.*C` で `C`・`X`（別 CLI 走査）が I より前に無いことを要求（sinst-noscan・sinst-scancli）。nit: scfg-scan（security-scan の正常構成 + `working_directory`）で SARGS の scan 側分岐を単独検出。round 47 の push は pr-size 上限に抵触したためフィクスチャ行を再圧縮（三点差分なので origin/main の merge は不要）。
