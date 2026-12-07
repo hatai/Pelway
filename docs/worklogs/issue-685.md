@@ -107,3 +107,11 @@
 4. 足りなかった情報・検証手段: dir_fd が `..` を止めないことは queue の親に被害ファイルを置く fixture で確かめた。実装前は helper が rc=0 で victim を通知 JSON に置き換え、新しい test は rc=0 と上書きで赤、実装後は非 0 拒否と victim 不変になった。
 5. 改善案: alert helper の filename 検証を conductor-watch 側のキュー検証と共通の命名規則に寄せる。
 使ったスキル: implement-issue、write-pull-request、ja-text-communication
+## 実装者メモ（round 10）
+対象 head: b35dc1b67e2e27819898b0126479091ff5b0eb85
+1. 詰まった箇所: 手順 4: 通知を書いてから非 0 で終わる実装では、従来の非 0 と victim 不変の断言が通る。red では traversal token だけ安全な名前で書き、replace 後に非 0 へ変える一時 mutant を使い、新しい断言だけが落ちることを確かめた。verify は 1 回目に `core_api_surface_has_no_file_io` がテストの陽性対照ファイルを見て失敗し、同じツリーの再実行で通った。
+2. 曖昧だった文: 「`find "$qdir" -maxdepth 1 -type f` が空であること（または公開 `.json` と一時ファイルの両方が無いこと）を断言に足す」
+3. 仮定と解釈: queue の初期状態には `.resign-alert-x` と `resign-alert-x` の空 directory だけがあり、file は無いと解釈した。reviewer の案どおり maxdepth 1 の `-type f` が空であることを断言し、公開 `.json`・一時ファイル・その他の file が queue の root に残らないことを確かめる。
+4. 足りなかった情報・検証手段: 正しい helper は先に token を拒否するため、この隙間は実装そのものでは再現できない。red ではレビューの想定どおり通知を書いてから非 0 で終わる mutant を一時的に使い、`alert_token_traversal: queue file written` だけで失敗することを確かめた。green は正しい helper に戻して rc=0 を確かめた。
+5. 改善案: 通知を書いて失敗する経路を test 側の fixture として用意し、production helper を一時的に書き換えなくても同じ red を確かめられるようにする。
+使ったスキル: implement-issue、write-pull-request、ja-text-communication
