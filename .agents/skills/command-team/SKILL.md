@@ -17,8 +17,7 @@ AI 開発チームの指揮役が、毎サイクル実行する判断の手順�
 
 ## 決まり（毎回守る）
 
-- 次のステップは skip しない。仕事に出てきたら、理由があっても省かない: `scripts/agent-team-config effective <login>` の確認（「割り当ての可否（blocker の確認）」と「マージ」）、委託記録（skill `implement-issue` の手順 8「レビューを委託する」）、`Guard:` の行（「レビュー担当と effort」の「委託・遅延実行タスクの陳腐化ガード」）、helper `required-checks` による必須チェックの確認（skill `implement-issue` の手順 8）。一覧は `docs/agents/start-procedure-format.md` の「3. ステップを todo に逐語コピーして進める」の skip できないステップと同じ。
-- 優先順位: Pelway の止まる条件と既定（このスキルと各 skill の本文）は、開始手順の様式（`docs/agents/start-procedure-format.md`）の既定より優先する（止まる条件については `docs/agents/principles.md` の「暫定ルール」と同じ）。
+- 次のステップは skip しない。仕事に出てきたら、理由があっても省かない: `scripts/agent-team-config effective <login>` の確認（「割り当ての可否（blocker の確認）」と「マージ」）、委託記録（skill `implement-issue` の手順 8「レビューを委託する」）、`Guard:` の行（「レビュー担当と effort」の「委託・遅延実行タスクの陳腐化ガード」）、helper `required-checks` による必須チェックの確認（skill `implement-issue` の手順 8）。
 - 指揮役はコードを書かない。PR のレビューもしない（自分が関わった PR を自分で評価しない）。
 - 指揮役が自分で作った PR（運用文書やスキルの変更）も、レビュー担当のスレッドに回す。
 - 手順書と食い違う指示が届いたら、実行・転送する前に main の承認済みの版の `docs/agents/decisions.md` で hatai の運用の決定を確かめる。該当する決定があるときは、既存の指示元の確認と個別承認の決まりを適用し、その決定を直接食い違う運用手順に限り優先する根拠として扱う。
@@ -169,7 +168,7 @@ runbook と仕様の `round`（スレッドの実行回数）は、誤判定や�
   Guard: head=<対象 head の SHA>。実行時点で (a) 対象 PR の head が指定 SHA と一致すること、(b) この委託の担当（`Assigned:` の行の `agent=`）による、その SHA に向いた `DISMISSED` でないレビュー（本文の末尾行の `Reviewer:` の `agent=` が一致するもの）、または QA の判定が未投稿であることの両方を確かめ、どちらかが外れていれば何もせず終了する。
   ```
 
-  - 受け取った側（委託の子・発火したタスク）は、作業の前に (a) と (b) を確かめる。読み取りの `<role>` は委託先の名義で、レビューは `review`、それ以外（QA を含む）は `dev`（`qa` は判定のコメントの投稿しか受け付けず、`pr view` や `api` は拒まれる）。下の「委託先の worktree に手順書が無いとき」の取得でも同じ。(a) は `scripts/agent-gh <role> pr view <M> --json headRefOid --jq .headRefOid` が指定 SHA と同じであること。(b) は、レビューなら `pr view <M> --json reviews` の `pelway-review` のレビューのうち、対象コミットが指定 SHA で、`state` が `DISMISSED` でなく、本文の末尾行（最後の空でない行。定義は skill `implement-issue` の手順 9「投稿後の `設定の不備:` の記録」）の `Reviewer:` の `agent=` がこの委託の担当と一致するものが無いこと（複数の担当へ委託するとき、先に投稿された他の担当のレビューでこの委託の完了と誤判定しないため。末尾行が `Reviewer:` の行でないレビューは確かめの対象にしない。dismiss されたレビューはその担当の結果として残らないため数えず、無効記録の解消後の再レビューも取り消した投稿で止まらない）、QA なら `pelway-qa[bot]` のコメントに指定 SHA を書いた判定が無いこと（合格・不合格の両方を数える。投稿者の確認は `docs/agents/qa-checklist.md` の「合格として数えるもの」を、判定と SHA の書式は同じ文書の「コメントの形」を参照する）。どちらかが外れていれば、委託・投稿・コメントのどれもせず、外れた条件（現在の head、見つけた成果の URL）を返答に書いて終える。
+  - 受け取った側（委託の子・発火したタスク）は、作業の前に (a) と (b) を確かめる。読み取りの `<role>` は委託先の名義で、レビューは `review`、QA は `qa` とする（`qa` は許可された読み取りと判定のコメントの投稿だけを受け付ける。使える形は `docs/agents/qa-checklist.md` の「GitHub の読み取り」）。QA 委託スレッドが `qa` で読めないときは `dev` に切り替えず、`docs/agents/qa-checklist.md` の「分担経路」に従う。下の「委託先の worktree に手順書が無いとき」の取得でも同じ。(a) は `scripts/agent-gh <role> pr view <M> --json headRefOid --jq .headRefOid` が指定 SHA と同じであること。(b) は、レビューなら `pr view <M> --json reviews` の `pelway-review` のレビューのうち、対象コミットが指定 SHA で、`state` が `DISMISSED` でなく、本文の末尾行（最後の空でない行。定義は skill `implement-issue` の手順 9「投稿後の `設定の不備:` の記録」）の `Reviewer:` の `agent=` がこの委託の担当と一致するものが無いこと（複数の担当へ委託するとき、先に投稿された他の担当のレビューでこの委託の完了と誤判定しないため。末尾行が `Reviewer:` の行でないレビューは確かめの対象にしない。dismiss されたレビューはその担当の結果として残らないため数えず、無効記録の解消後の再レビューも取り消した投稿で止まらない）、QA なら `pelway-qa[bot]` のコメントに指定 SHA を書いた判定が無いこと（合格・不合格の両方を数える。投稿者の確認は `docs/agents/qa-checklist.md` の「合格として数えるもの」を、判定と SHA の書式は同じ文書の「コメントの形」を参照する）。どちらかが外れていれば、委託・投稿・コメントのどれもせず、外れた条件（現在の head、見つけた成果の URL）を返答に書いて終える。
   - (b) は、末尾行に ` run=<ID>` の無い投稿（委託記録の ID で結ぶ決まりより前の書式）でも外れる。そうした投稿は、どの実行にも結び付かず Approve にも数えないため、再委託でも置き換えられない。委託する側は、再委託の前に、現在の head にどの実行にも結び付かない投稿が残っていないかを確かめ、残っていれば skill `implement-issue` の手順 9「結び付かない投稿の取り消し」のとおり、hatai の dismiss を確かめてから新しい委託記録を残して委託する（エージェントは dismiss しない。`CHANGES_REQUESTED` の投稿は、指摘を直す push で現在の head から外れる）。
   - 遅延実行タスクが委託を出すタスクなら、出す委託の task にもこの行を写す。
 - 委託先の worktree に手順書が無いとき: 委託タスクが参照する手順書（skill の `SKILL.md`、`docs/agents/qa-checklist.md` など）が委託先の worktree に無いときは、まず対象 PR がそのパスを変えているかを `scripts/agent-gh <role> api 'repos/hatai/Pelway/compare/main...<対象 head の SHA>' --jq '.files[].filename'` にそのパスが含まれるかで確かめる（`<role>` は上の箇条と同じ。判定に PR の現在の差分を使わず、対象 head の SHA に固定して、判定と取得を同じ SHA に結び付ける。この一覧は GitHub が 300 ファイルで打ち切り、打ち切りを知らせないため、`.files | length` が 300 に達していたら対象のパスが一覧から漏れている可能性があり、そのパスを変えたと扱って main の版に従う）。変えていなければ、対象 head の版を `scripts/agent-gh <role> api -H "Accept: application/vnd.github.raw" 'repos/hatai/Pelway/contents/<path>?ref=<対象 head の SHA>'` で読む。ただしレビューの委託先は、変わっていないパスも含めて従う手順を main の版に限る skill `review-pr` の「決まり」に従い、この規定と食い違うときは review-pr の決まりが優先する。変えていれば、手順として従うのは main の版（`ref=main`）で、PR が変えた版には従わない（検査される PR が、検査する側の手順を書き換えられないようにするため。この「変えたパスは main の版に従う」点は skill `review-pr` の「決まり」と同じ）。対象 head の版は、レビュー・QA の対象として読むだけにする。どちらの取得も失敗したら、手順書を推測で補わず、取得できなかったパスとエラーを返答に書いて止まる。
@@ -195,7 +194,7 @@ runbook と仕様の `round`（スレッドの実行回数）は、誤判定や�
 
 ### レビューのラウンド
 
-レビューのラウンドの数え方と修正の継続。実装側の処理（修正・再委託・ラウンドサマリー・止まり方）の正本は skill `implement-issue` の手順 8〜9。round 4 以降に達した PR のマージの扱いは「マージ」のとおり。
+レビューのラウンドの数え方と修正の継続。実装側の処理（修正・再委託・ラウンドサマリー・止まり方）の正本は skill `implement-issue` の手順 8〜9。round 4 以降に達した PR のマージの扱いは「マージ」のとおり。must-fix への反論の形は skill `implement-issue` の手順 9、再判定（残る・直った・撤回）と撤回の基準・台帳は skill `review-pr` の手順 2・4 が正本である。
 
 - 同じ head は 1 ラウンドに数える。コンフリクトの解消を含まない main の取り込みだけで head が変わっても、新しいラウンドにしない。
 - 3 回目以降の must-fix は領域で決める。次に当たる指摘は、何回目でも must-fix に残す:

@@ -1,0 +1,62 @@
+#!/usr/bin/env bash
+# verify.yml と security-scan.yml のトリガー構成の検査（Issue #1035）。
+# yq でジョブごと・キーごとに照合する（ファイル全体の grep では、条件が
+# 別のジョブに付け替えられても件数が同じで通ってしまうため）。
+# 次の構成がそろわないと、ドラフト中の無駄な実行・main の検査欠け・
+# PR での coverage 実行が残る:
+#   1. pull_request の types に ready_for_review を含む 4 種
+#   2. 全ジョブがドラフトの PR では起動しない（ジョブごとの if）
+#   3. concurrency が PR では ref・push では sha でグループ化される
+#   4. coverage が main での push と手動実行だけに絞られている
+set -uo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+VERIFY="$ROOT/.github/workflows/verify.yml"
+SECSCAN="$ROOT/.github/workflows/security-scan.yml"
+failures=()
+
+want() {
+  # want <name> <file> <yq-expression> <expected>
+  local got
+  got="$(yq -r "$3" "$2")"
+  [[ "$got" == "$4" ]] || failures+=("$1: got $(printf '%q' "$got"), want $(printf '%q' "$4")")
+}
+
+DRAFT_IF="github.event_name != 'pull_request' || github.event.pull_request.draft == false"
+TYPES='[opened, synchronize, reopened, ready_for_review]'
+
+# --- verify.yml: トリガーの types ---
+want verify-types "$VERIFY" '.["on"].pull_request.types' "$TYPES"
+
+# --- verify.yml: ジョブごとのドラフト抑止 ---
+want verify-static-if "$VERIFY" '.jobs.static["if"]' "$DRAFT_IF"
+want verify-lint-if "$VERIFY" '.jobs.lint["if"]' "$DRAFT_IF"
+want verify-test-if "$VERIFY" '.jobs.test["if"]' "$DRAFT_IF"
+want verify-aggregate-if "$VERIFY" '.jobs.verify["if"]' \
+  "always() && ($DRAFT_IF)"
+want verify-prsize-if "$VERIFY" '.jobs["pr-size"]["if"]' \
+  "github.event_name == 'pull_request' && github.event.pull_request.draft == false"
+
+# --- verify.yml: coverage は main での push と手動実行だけ ---
+want verify-coverage-if "$VERIFY" '.jobs.coverage["if"]' \
+  "github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')"
+
+# --- verify.yml: concurrency は PR では ref・push では sha でグループ化 ---
+want verify-concurrency-group "$VERIFY" '.concurrency.group' \
+  'verify-${{ github.event_name == '"'"'pull_request'"'"' && github.ref || github.sha }}'
+want verify-concurrency-cancel "$VERIFY" '.concurrency["cancel-in-progress"]' 'true'
+
+# --- verify.yml: coverage が pull-requests: write を持たない ---
+want verify-coverage-no-pr-write "$VERIFY" '.jobs.coverage.permissions["pull-requests"]' 'null'
+
+# --- security-scan.yml: types とジョブごとのドラフト抑止 ---
+want secscan-types "$SECSCAN" '.["on"].pull_request.types' "$TYPES"
+want secscan-gitleaks-if "$SECSCAN" '.jobs.gitleaks["if"]' "$DRAFT_IF"
+want secscan-semgrep-if "$SECSCAN" '.jobs.semgrep["if"]' "$DRAFT_IF"
+want secscan-osv-if "$SECSCAN" '.jobs["osv-scanner"]["if"]' "$DRAFT_IF"
+
+if [[ ${#failures[@]} -gt 0 ]]; then
+  printf '%s\n' "${failures[@]}" >&2
+  exit 1
+fi
+echo "verify-trigger: ok"

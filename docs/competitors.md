@@ -10,7 +10,7 @@ Pelwayは、複数の人間と複数の専門AI同僚が同じチャンネルで
 
 「未確認」は今回の資料で裏付けられなかった項目を指し、機能が存在しないという意味ではない。複数モデルの選択と、複数AIの同席も区別する。VM、コンテナ、タスク別sandbox、ローカルPCは別の構成であり、「AIがPCを使う」だけでAI別の分離を推定しない。
 
-価格の確認日は2026-11-08（JST）。Google、Grok Bot、OpenBot、Otti、Bullpenの価格は2026-11-11（JST）に再確認した。Rakazoの価格は2026-11-13（JST）に確認した。金額は公式の米ドル表示を使い、円換算はしない。契約期間と追加費用を区別し、最安総額の順位は作らない。提供元は公式のブランドを基本とし、運営法人名を確認できない場合は明記する。
+価格の確認日は2026-11-08（JST）。Google、Grok Bot、CopilotKit の OpenBot、Otti、Bullpenの価格は2026-11-11（JST）に再確認した。Rakazoの価格は2026-11-13（JST）に確認した。金額は公式の米ドル表示を使い、円換算はしない。契約期間と追加費用を区別し、最安総額の順位は作らない。提供元は公式のブランドを基本とし、運営法人名を確認できない場合は明記する。
 
 ## サービス別の比較ドキュメント
 
@@ -18,7 +18,7 @@ Pelwayは、複数の人間と複数の専門AI同僚が同じチャンネルで
 
 | 区分 | 文書 |
 |---|---|
-| 既存チャットと個人・実行型エージェント | [Slack / Agentforce](competitors/slack-agentforce.md)、[Teams / Copilot](competitors/teams-copilot.md)、[Google Chat / Gemini](competitors/google-chat-gemini.md)、[Grok Bot](competitors/grok-bot.md)、[Muse](competitors/muse.md)、[OpenBot](competitors/openbot.md)、[Reason Machines](competitors/reason-machines.md)、[Rakazo](competitors/rakazo.md) |
+| 既存チャットと個人・実行型エージェント | [Slack / Agentforce](competitors/slack-agentforce.md)、[Teams / Copilot](competitors/teams-copilot.md)、[Google Chat / Gemini](competitors/google-chat-gemini.md)、[Grok Bot](competitors/grok-bot.md)、[Muse](competitors/muse.md)、[CopilotKit の OpenBot](competitors/openbot.md)、[Reason Machines](competitors/reason-machines.md)、[Rakazo](competitors/rakazo.md) |
 | 共有チャット・業務workspace | [Buzz](competitors/buzz.md)、[Otti ai](competitors/otti.md)、[CircleChat](competitors/circlechat.md)、[Context](competitors/context.md)、[Mantle Chat](competitors/mantle-chat.md)、[Cosmo](competitors/cosmo.md)、[GroupChat](competitors/groupchat.md)、[Bullpen](competitors/bullpen.md)、[GoodStrata](competitors/goodstrata.md)、[Elsewhere](competitors/elsewhere.md)、[Rerun](competitors/rerun.md) |
 
 ## 競合機能比較
@@ -32,11 +32,11 @@ Pelwayは、複数の人間と複数の専門AI同僚が同じチャンネルで
 | Google Chat / Gemini。Google。[公式発表][google] | Ask GeminiはChatのShortcutsから個別セッションで利用。複数専門AIがチャンネルメンバーとして同席する仕様は未確認。[公式発表][google] | 専門AIの複数配置は未確認。Ask Gemini導入時、ChatのGeminiサイドパネルからGemsへアクセスできなくなると記載。[公式発表][google] | Workspace横断検索、画像・更新文生成、会議・タスク管理。汎用VM・コード実行は未確認。[公式発表][google] | 管理者のGemini・Workspace Intelligence設定が利用条件。操作別承認は未確認。[公式発表][google] | Gmail、Drive、Calendar。Ask Gemini in Chatの任意MCP接続は未確認。[公式発表][google] | 対象はBusiness Standard/Plus、Enterprise Standard/Plusなど。Business Standard $16.80/人/月（Flexible、契約期間なし）・$14/人/月（Annual、1年以上の契約）、Business Plus $26.40・$22。Annualは期間中にユーザーを減らせない。Enterpriseは営業・販売店経由。[対象条件][google] [支払いプラン][googleplans] [公式料金][googleprice] |
 | Grok Bot。Cursor公式とx.ai公式資料で同定。[公式概要][grok] | 複数Botのgroupと引き継ぎを確認。標準groupへの複数人参加は未確認。共有BotのSlackチャンネル・group DM利用は説明あり。[概要][grok] [作業ガイド][grokwork] [組織向け][grokadmin] | 名前、仕事、役割、記憶、スキル、ルーティンを設定。[作業ガイド][grokwork] | 永続クラウドPCのブラウザ・ファイル・terminal。同一利用者のBotはPCとログインを共有し、画面はBot別。利用者間はFirecracker microVMで分離。共有Botには別条件がある。[作業ガイド][grokwork] [構成][grokadmin] | Auto-reviewと機微操作の承認、チーム・コネクタ管理。ネットワーク制御、Auto-review強制、アクション記録などはEnterprise限定。[組織向け][grokadmin] | MCP接続アプリ、ブラウザ、Cloud Agentへの開発委任。[組織向け][grokadmin] | 公式料金表はPremium $30/月、Super $100/月、Ultra $200/月、Teams $30〜/人/月にBotを表示。利用枠は他製品と共有。料金表のFree $0/月・Plus $8/月の欄にGrok Botの表示はない。概要は「全有料個人プラン」と書いており、料金表と記載が異なる。[価格][grokprice] [概要][grok] |
 | Muse。Meta。[公式発表][muse]・[muse.ai](https://muse.ai/) | 個人用agentとして説明。複数人＋複数専門AIの同一チャンネル参加は未確認。[発表][muse] [利用ガイド][museguide] | 名前・性格・好みの変更。複数の専門職AI配置は未確認。[利用ガイド][museguide] | Muse Secure VMの専用クラウドPC・ブラウザ、アプリ操作、文書生成。[発表][muse] [利用ガイド][museguide] | メール・購入などの確認、アクセス変更・解除、活動履歴、モデル外の重要な検査。確認要否は操作・connector・設定に依存。[安全性説明][musesafety] | 利用者が選ぶConnectorsとブラウザ。任意MCP接続は未確認。[安全性説明][musesafety] | 上限付き無料、Power $20/月、Maximum $100/月。地域・アカウントにより提供条件が変わる。[公式料金][museprice] |
-| OpenBot。CopilotKit。[Business公式][openbot] | 共有Bot、team workspace、Slack・Teams利用。宛先に2つ以上のBotを入れるとグループ会話になり、メールアドレスで人を追加できる。[Business公式][openbot] [グループ会話の実装][opengroup] | 自作AG-UI agent、組み込みBot、専門職とオーケストレーターの構成。[Business公式][openbot] | ブラウザ、ファイル、許可ツール、人による画面の引き継ぎ。ローカル・自社Kubernetes・ホスト運用。AI別VMの分離仕様は未確認。[Business公式][openbot] [公式README][openrepo] | Bot別ツール許可、禁止・承認ポリシー、監査、SSO・SCIM。[Business公式][openbot] | MCP、AG-UI、Slack、Teams、既存agent基盤の持ち込み。[Business公式][openbot] | MITライセンス、個人利用は無料でモデル費は提供元で別請求。Business Pay as you goは最大$29/利用者/月（月払い、契約期間の縛りなし）、Annualは個別見積もり。両プランとも組織の月間モデル利用額が$5,000を超えた分に5%。[公式README][openrepo] [公式料金][openprice] |
+| CopilotKit の OpenBot。CopilotKit。[Business公式][openbot] | 共有Bot、team workspace、Slack・Teams利用。宛先に2つ以上のBotを入れるとグループ会話になり、メールアドレスで人を追加できる。[Business公式][openbot] [グループ会話の実装][opengroup] | 自作AG-UI agent、組み込みBot、専門職とオーケストレーターの構成。[Business公式][openbot] | ブラウザ、ファイル、許可ツール、人による画面の引き継ぎ。ローカル・自社Kubernetes・ホスト運用。AI別VMの分離仕様は未確認。[Business公式][openbot] [公式README][openrepo] | Bot別ツール許可、禁止・承認ポリシー、監査、SSO・SCIM。[Business公式][openbot] | MCP、AG-UI、Slack、Teams、既存agent基盤の持ち込み。[Business公式][openbot] | MITライセンス、個人利用は無料でモデル費は提供元で別請求。Business Pay as you goは最大$29/利用者/月（月払い、契約期間の縛りなし）、Annualは個別見積もり。両プランとも組織の月間モデル利用額が$5,000を超えた分に5%。[公式README][openrepo] [公式料金][openprice] |
 | Reason / Reason Network。Reason Machines。[公式][reason] | teammate招待とagent間通信を確認。同一業務チャンネルで複数人＋複数AIが常駐する仕様は未確認。NetworkとReason本体を区別。[公式][reason] [プラン][reasonprice] | 名前と継続指示を持つReasonを職務別に作成、schedule・eventで起動。[AI employees][reasonjobs] | 自分のPCとcloud PCのコード編集・command実行、ブラウザ、ファイル、PR作成。[利用ガイド][reasonguide] [AI employees][reasonjobs] | 接続アカウントの権限。Gmail送信はプレビュー承認。他の重要操作はworkspaceルール・指示で承認を設定すると説明。[AI employees][reasonjobs] | Slack、Google Workspace、Stripe、PostHog、GitHub。開発連携にMCP・API・CLI。Networkは他agentとの通信。[利用ガイド][reasonguide] [AI employees][reasonjobs] | Pro $50/人/月、Max $200/人/月。週次creditsと追加購入、持ち込みモデルは提供元で別請求。Reason Networkは別の無料サービス。[公式プラン][reasonprice] |
 | Rakazo。開発はelie222（Elie Steinbock）、維持はInbox Zero Inc.。Apache-2.0で公開。[公式][rakazo] [リポジトリ][rakazorepo] | group chatは自分のボット2〜10体で、@Name・@everyoneで呼ぶ。複数人が同じgroup chatに入る仕様は未確認。共有スペースではメンバーがボットとチャットを共有し、ボットはメッセージを送った人のアカウントで動く。[グループ][rakazogroups] [スペース][rakazospaces] | ボットごとに名前・指示（上限2万字）・モデル・記憶（MEMORY.md、1行1事実・上限4 KB）を設定。テンプレートとスキル、ボットによるボット管理もある。[ボットとチャット][rakazobots] [ボット管理][rakazofleet] | ボットごとのコンピュータ（ブラウザ・ターミナル・ファイル・デスクトップ）。スペースで1台のTeam ComputerまたはPrivate。サンドボックス提供元は13種で、デスクトップアプリの自分のコンピュータも使える。[コンピュータ][rakazocomputer] [提供元][rakazoproviders] | Ask、Auto（承認モデルが依頼との一致を審査）、Never askの3モード。Allow once・Always allow（ツール・サイト単位）、Blockリスト優先、支出上限。カードへの応答はメッセージを送った本人だけ。承認者の別指定は未確認。[承認][rakazoapprovals] [スペース][rakazospaces] | カタログ連携（セルフホストではComposio/Pipedreamの設定時のみ）、任意のHTTPS MCPサーバー、OpenAPI・GraphQL。資格情報は暗号化。監査ログは常時有効で更新不可。[連携][rakazointegrations] [監査][rakazoaudit] | セルフホスト無料（Apache-2.0）。ホスト版はStandard $15/月（年払い$12/月、コンピュータ25時間）、Pro $49/月（100時間）、Max $99/月（200時間）、Rakazo creditsは$10/月から。7日間試用。2026-11-13 JST確認。[料金][rakazopricing] |
 
-`Muse`はMetaの製品、`open bot`はCopilotKitのOpenBotを、公式に確認できる比較対象として採用した。同名の別製品を混ぜていない。ただし元の表記だけから、依頼対象との対応を一意に確定したとは扱わない。[Meta][muse] [CopilotKit][openbot]
+`Muse`はMetaの製品、`open bot`はCopilotKit の OpenBotを指す表記として、公式に確認できる比較対象に採用した。同名の別製品を混ぜていない。ただし元の表記だけから、依頼対象との対応を一意に確定したとは扱わない。[Meta][muse] [CopilotKit][openbot]
 
 `reasone machine`と`reasoning machine`という表記自体は、提供元・公式URLとの一意の対応が未確認。上表のReason Machinesは関連名称と機能を持つ候補として、正式名称を分けて掲載した。元の表記と同一製品とは断定しない。[Reason Machines][reason]
 
@@ -61,7 +61,7 @@ ContextとCircleChatは、共有channel、専門AI、実行、承認を同じ製
 
 Teamsには他agentのメッセージ配信制約に加え、Copilot Studio agentをgroup chat・channelで使う場合、利用者認証が必要なSharePoint等のknowledge sourceを使えないという制約が記載される。これは特定経路の制約であり、Microsoft製品全体の非対応という意味ではない。[Teams会話仕様][teamsbots] [Copilot Studio制約][teams]
 
-Cosmoはprivate beta、OpenBot Businessはearly access。公開説明を一般提供・本番導入の保証へ読み替えない。Elsewhereは指定URLの現行製品を記載し、同名の別サービスを混ぜていない。[Cosmo][cosmo] [OpenBot][openbot] [Elsewhere][elsewhere]
+Cosmoはprivate beta、CopilotKit の OpenBot Businessはearly access。公開説明を一般提供・本番導入の保証へ読み替えない。Elsewhereは指定URLの現行製品を記載し、同名の別サービスを混ぜていない。[Cosmo][cosmo] [CopilotKit の OpenBot][openbot] [Elsewhere][elsewhere]
 
 ## 名称衝突
 
@@ -100,11 +100,11 @@ Pelwayに決まる前に検討し、既存利用を理由に見送った候補�
 ## 未確認事項
 
 - 製品同定：`reasone machine`・`reasoning machine`とReason Machinesの同一性。`Muse`・`open bot`が本書の提供元を指すかという名称上の一意性。Elsewhereの別サービスを意図した可能性。
-- 同席仕様：Slack・Teamsの複数AIの詳細制限、Grok Bot標準groupへの複数人参加、OpenBot独自workspace・Reason・GroupChatの同席、Google Chat・Muse・Ottiの複数専門AI。
+- 同席仕様：Slack・Teamsの複数AIの詳細制限、Grok Bot標準groupへの複数人参加、CopilotKit の OpenBot独自workspace・Reason・GroupChatの同席、Google Chat・Muse・Ottiの複数専門AI。
 - 実行境界：表で未確認としたVM仕様、永続性、資格情報の共有、network制御。公式説明に対する実機検証・攻撃耐性の検証は未実施。
 - 承認：表で未確認とした承認、複数承認者の競合、権限剥奪、内容変更時の再承認、二重実行防止、AI間で引き継いだ承認の範囲、監査log保全期間。
 - 連携：表で未確認としたMCP対応。MCP提供と任意MCP接続の違い、connector別read/write権限・業務アカウント条件。
-- 価格：Bullpenの年額、Cosmo、OpenBot Annual、Elsewhere、GroupChat managed agent単価、Ottiの課金期間・含有量、Contextの実行上限、Google Enterprise。日本向け税込総額・大量実行時の実費は未確認。
+- 価格：Bullpenの年額、Cosmo、CopilotKit の OpenBot Annual、Elsewhere、GroupChat managed agent単価、Ottiの課金期間・含有量、Contextの実行上限、Google Enterprise。日本向け税込総額・大量実行時の実費は未確認。
 - 提供条件：運営法人名が未確認の製品（Mantle Chat、GroupChat、Elsewhereなど）、日本語、地域、保存国、保持・削除、一般提供とbetaの範囲、SLA、導入実績。個別に裏付けた項目以外は未確認。
 - 名称：PELWAY教育製品の公式現行情報、Pellwayの用途。商標・domain利用可否は未調査。
 
@@ -132,8 +132,8 @@ Pelwayに決まる前に検討し、既存利用を理由に見送った候補�
 - [Meta：Muse利用ガイド](https://www.meta.com/help/superintelligence/1331373868832401/)
 - [Meta：Muse privacy, safety and security](https://www.meta.com/help/superintelligence/1047255454427887/)
 - [Meta：Muse subscriptions](https://www.meta.com/help/subscriptions/1021145227643680/)
-- [CopilotKit：OpenBot for Business](https://open.bot/business)
-- [CopilotKit：OpenBot公式README](https://github.com/CopilotKit/OpenBot)
+- [CopilotKit の OpenBot for Business](https://open.bot/business)
+- [CopilotKit の OpenBot公式README](https://github.com/CopilotKit/OpenBot)
 - [Reason Machines公式サイト](https://reasonmachines.com/)
 - [Reason Machines：How to use Reason](https://docs.reasonmachines.com/docs/guide)
 - [Reason Machines：Plans, prices and credits](https://docs.reasonmachines.com/docs/plans)
@@ -155,8 +155,8 @@ Pelwayに決まる前に検討し、既存利用を理由に見送った候補�
 - [Rerun公式・現行料金FAQ](https://rerun.build/)
 - [Slack：Slack MCP Server](https://docs.slack.dev/ai/slack-mcp-server)
 - [Slack：Slackbot MCP Client](https://docs.slack.dev/ai/slackbot-mcp-client)
-- [CopilotKit：OpenBot公式料金](https://open.bot/pricing)
-- [CopilotKit：OpenBotのグループ会話の実装](https://github.com/CopilotKit/OpenBot/blob/main/server/src/channels/group.ts)
+- [CopilotKit の OpenBot公式料金](https://open.bot/pricing)
+- [CopilotKit の OpenBotのグループ会話の実装](https://github.com/CopilotKit/OpenBot/blob/main/server/src/channels/group.ts)
 - [CircleChat：公開リポジトリ](https://github.com/tashfeenahmed/circlechat)
 - [Context：Terms](https://www.context.ai/terms)
 - [Context：Connectors](https://www.context.ai/product/connectors)

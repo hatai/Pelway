@@ -1,8 +1,10 @@
-# OpenBot（CopilotKit）
+# CopilotKit の OpenBot
 
 確認日：2026-11-11（JST、日本時間）
 
 一覧と比較の前提は[競合調査](../competitors.md)を参照する。「確認」は公式資料・公開リポジトリに記載があるという意味で、実機検証済みではない。「未確認」は今回の資料で裏付けられなかった項目で、機能がないという意味ではない。
+
+この文書は `CopilotKit の OpenBot` を扱う。`nightly-labs/openbot`（https://github.com/nightly-labs/openbot）とは別の製品であり、この文書の対象ではない。`nightly-labs/openbot` は Electron クライアントの構成を参考にした先であり、PolyForm Noncommercial 1.0.0 のためコードは写さない。
 
 ## 概要
 
@@ -13,7 +15,7 @@
 | 製品の説明 | AIの同僚（Bot）ごとにブラウザ・ファイル・ツールを持つコンピューターを与え、すべての操作を実行前に判定し、実行後に記録するセルフホスト可能なworkspace。自作のAG-UI agentを持ち込める。[README][repo] |
 | 提供段階 | Mac・Windowsのデスクトップアプリは配布中。iOS・Android・Slack・Teamsはearly access、Webは「Coming soon」。ホスト版はearly access。[Business公式][biz] [料金][price] |
 | ライセンス | アプリのテンプレートはMIT。永続的な会話・記憶などを担うCopilotKit Intelligenceは別ライセンスで、ローカル利用は無料のライセンス、Kubernetesでの本番利用は本番ライセンスが必要。[README][repo] |
-| 価格 | 個人利用は無料（モデル費は提供元が別請求）。OpenBot for Business Pay as you goは「Up to $29 / user / month」（説明文は「per active user per month」）、チームが大きくなると単価が下がる、カードで月払い、契約期間の縛りなし。Annualは個別見積もりで、SSO・RBAC、オフライン・エアギャップ環境、24時間サポートなどを含む。両プランとも組織ごとの月間モデル利用額が$5,000を超えた分に5%の利用料。セルフホストとホスト版は同じプラン価格。[料金][price] |
+| 価格 | 個人利用は無料（モデル費は提供元が別請求）。CopilotKit の OpenBot for Business Pay as you goは「Up to $29 / user / month」（説明文は「per active user per month」）、チームが大きくなると単価が下がる、カードで月払い、契約期間の縛りなし。Annualは個別見積もりで、SSO・RBAC、オフライン・エアギャップ環境、24時間サポートなどを含む。両プランとも組織ごとの月間モデル利用額が$5,000を超えた分に5%の利用料。セルフホストとホスト版は同じプラン価格。[料金][price] |
 
 ## 機能
 
@@ -59,9 +61,9 @@
 
 ## Pelwayとの比較［提案］
 
-この節は本書の整理と提案であり、OpenBotの資料が述べている内容ではない。Pelway側は[ビジョン](../vision.md)、[PRD](../prd.md)、[技術](../technical.md)の構想で、実装済みの機能ではない。
+この節は本書の整理と提案であり、CopilotKit の OpenBot の資料が述べている内容ではない。Pelway側は[ビジョン](../vision.md)、[PRD](../prd.md)、[技術](../technical.md)の構想で、実装済みの機能ではない。
 
-| 観点 | OpenBot | Pelway（構想） | Pelwayでの扱い |
+| 観点 | CopilotKit の OpenBot | Pelway（構想） | Pelwayでの扱い |
 |---|---|---|---|
 | 人とAIの同席 | グループ会話に複数Botと複数人を入れられる | 中核の方針 | 同席だけでは差別化にならない |
 | 外部操作前の承認 | 操作の種類で判定する承認カードとCELのポリシー、fail closed | 承認を実行内容に結び付ける | 判定の順序と4択のカードは参考になる。承認した中身（本文・宛先・添付）を固定し、変わったら再承認にする点は資料で確認できず、比較の観点にする |
@@ -82,20 +84,20 @@
 
 ## 出典
 
-- [CopilotKit：OpenBot README](https://github.com/CopilotKit/OpenBot)
-- [CopilotKit：OpenBot for Business](https://open.bot/business)
-- [CopilotKit：OpenBot pricing](https://open.bot/pricing)
-- [CopilotKit：OpenBot docs/approvals.md](https://github.com/CopilotKit/OpenBot/blob/main/docs/approvals.md)
-- [CopilotKit：OpenBot docs/coworkers.md](https://github.com/CopilotKit/OpenBot/blob/main/docs/coworkers.md)
-- [CopilotKit：OpenBot docs/architecture.md](https://github.com/CopilotKit/OpenBot/blob/main/docs/architecture.md)
-- [CopilotKit：OpenBot server/src/channels/group.ts](https://github.com/CopilotKit/OpenBot/blob/main/server/src/channels/group.ts)
-- [CopilotKit：OpenBot server/src/channels/events.ts](https://github.com/CopilotKit/OpenBot/blob/main/server/src/channels/events.ts)
-- [CopilotKit：OpenBot server/package.json](https://github.com/CopilotKit/OpenBot/blob/main/server/package.json)
-- [CopilotKit：OpenBot app/package.json](https://github.com/CopilotKit/OpenBot/blob/main/app/package.json)
-- [CopilotKit：OpenBot mobile/package.json](https://github.com/CopilotKit/OpenBot/blob/main/mobile/package.json)
-- [CopilotKit：OpenBot agent-computer/package.json](https://github.com/CopilotKit/OpenBot/blob/main/agent-computer/package.json)
-- [CopilotKit：OpenBot supervisor/package.json](https://github.com/CopilotKit/OpenBot/blob/main/supervisor/package.json)
-- [CopilotKit：OpenBot desktop/src-tauri/Cargo.toml](https://github.com/CopilotKit/OpenBot/blob/main/desktop/src-tauri/Cargo.toml)
+- [CopilotKit の OpenBot README](https://github.com/CopilotKit/OpenBot)
+- [CopilotKit の OpenBot for Business](https://open.bot/business)
+- [CopilotKit の OpenBot pricing](https://open.bot/pricing)
+- [CopilotKit の OpenBot docs/approvals.md](https://github.com/CopilotKit/OpenBot/blob/main/docs/approvals.md)
+- [CopilotKit の OpenBot docs/coworkers.md](https://github.com/CopilotKit/OpenBot/blob/main/docs/coworkers.md)
+- [CopilotKit の OpenBot docs/architecture.md](https://github.com/CopilotKit/OpenBot/blob/main/docs/architecture.md)
+- [CopilotKit の OpenBot server/src/channels/group.ts](https://github.com/CopilotKit/OpenBot/blob/main/server/src/channels/group.ts)
+- [CopilotKit の OpenBot server/src/channels/events.ts](https://github.com/CopilotKit/OpenBot/blob/main/server/src/channels/events.ts)
+- [CopilotKit の OpenBot server/package.json](https://github.com/CopilotKit/OpenBot/blob/main/server/package.json)
+- [CopilotKit の OpenBot app/package.json](https://github.com/CopilotKit/OpenBot/blob/main/app/package.json)
+- [CopilotKit の OpenBot mobile/package.json](https://github.com/CopilotKit/OpenBot/blob/main/mobile/package.json)
+- [CopilotKit の OpenBot agent-computer/package.json](https://github.com/CopilotKit/OpenBot/blob/main/agent-computer/package.json)
+- [CopilotKit の OpenBot supervisor/package.json](https://github.com/CopilotKit/OpenBot/blob/main/supervisor/package.json)
+- [CopilotKit の OpenBot desktop/src-tauri/Cargo.toml](https://github.com/CopilotKit/OpenBot/blob/main/desktop/src-tauri/Cargo.toml)
 
 [repo]: https://github.com/CopilotKit/OpenBot
 [biz]: https://open.bot/business

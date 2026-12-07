@@ -86,6 +86,7 @@ run_cycles() {
   echo 0 > "$MOCK/sleeps"
   MOCK="$MOCK" SLEEP_MAX="$1" XDG_STATE_HOME="$ROOT/state" PATH="$ROOT/bin:$PATH" \
     T3_BIN="$ROOT/bin/t3" PELWAY_BOARD_QUEUE_DIR="$ROOT/queue" \
+    PELWAY_BOARD_SNAPSHOT="" \
     setsid "${WRAP[@]}" bash "$ROOT/repo/scripts/conductor-watch.sh" >>"$ROOT/out.log" 2>&1 &
   WPID=$!
   for ((i = 0; i < 100; i++)); do kill -0 "$WPID" 2>/dev/null || break; /bin/sleep 0.1; done
@@ -126,6 +127,15 @@ count() { grep -c -- "$2" "$1"; }
 le() { (( $1 <= $2 )); }
 no_writes() { [[ ! -s "$MOCK/other-calls" ]]; }
 in_time() { [[ "$RUN_RC" == 0 ]]; }
+real_dir() { [[ -d "$1" && ! -L "$1" ]]; }
+same_bytes() {
+  python3 -I -c 'import sys
+sys.exit(0 if open(sys.argv[1], "rb").read() == open(sys.argv[2], "rb").read() else 1)' "$1" "$2"
+}
+tree_entries() {
+  python3 -I -c 'import os, sys
+print(sum(len(dirs) + len(files) for _, dirs, files in os.walk(sys.argv[1])))' "$1"
+}
 
 # 試験 1: 実装スレッドが completed で、最後の状態の行が working → 次の計算で conductor。
 # 元の値と時刻が watch.log の 1 行に残る。
@@ -337,10 +347,11 @@ run_cycles 1
 check "19: the inbox behind a symlinked pelway directory is not read" \
   has "$ROOT/out.log" "PATROL #60 waiting_on=conductor"
 check "19: the invalid parent directory is logged" has "$ROOT/out.log" "reason=dir-invalid"
+check "19: the outside pelway path is a real directory" real_dir "$ROOT/outside-pelway"
 check "19: the inbox behind the symlink is left byte-identical" \
-  cmp -s "$ROOT/outside-pelway/conductor-inbox.jsonl" "$ROOT/outside-inbox.orig"
+  same_bytes "$ROOT/outside-pelway/conductor-inbox.jsonl" "$ROOT/outside-inbox.orig"
 check "19: no file is created behind a symlinked pelway directory" \
-  eq "$(find "$ROOT/outside-pelway" -mindepth 1 | wc -l)" "1"
+  eq "$(tree_entries "$ROOT/outside-pelway")" "1"
 check "19: the cycle finishes within 10 seconds" in_time
 
 if ((${#failures[@]})); then
