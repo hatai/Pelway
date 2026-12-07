@@ -10,9 +10,7 @@
   確かめ方: `bash scripts/tests/agent-gh-resign.test.sh` の `resign_mutation_failure` で、失敗時に元ブランチへの PATCH が 0 回でリモート先頭が変わらないことを確かめる。
 - 失敗の筋: 付け替え後の食い違いが標準エラーだけに残り、巡回側が検知できない。
   確かめ方: `bash scripts/tests/agent-gh-resign.test.sh` の `resign_postverify_alert` と `bash scripts/tests/conductor-watch-resign-alert.test.sh` で、キューへの通知と conductor-watch の出力・消費を確かめる。
-
 ## 失敗の筋（最終）
-
 - 失敗の筋: `.github/workflows/` への変更を含む push を createCommitOnBranch で作り直そうとして失敗し、元ブランチが巻き戻ったまま残る。確かめ方: `bash scripts/tests/agent-gh-resign.test.sh` の `resign_workflow_guard` で、ref 作成・更新 API が呼ばれずリモート先頭が変わらないことを確かめる。
 - 失敗の筋: 以前からブランチに残っている署名なしコミットまで対象に拾い、今回 push した範囲外のコミットを不完全に作り直す。確かめ方: `bash scripts/tests/agent-gh-resign.test.sh` の `resign_current_push_only` で、mutation が今回の App コミット 1 件だけであることを確かめる。
 - 失敗の筋: author または committer の名前か email が対象 App でないコミットを API 上の App 名義に取り違えて再作成し、監査上の帰属を壊す。確かめ方: `bash scripts/tests/agent-gh-resign.test.sh` の `resign_human_in_push` と `resign_bot_email_mismatch` で、API 呼び出しが 0 回で警告が出ることを確かめる。
