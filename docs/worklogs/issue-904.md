@@ -531,3 +531,8 @@ codex r40（head a48f5c4b）の request-changes（must-fix 4）への対応。
 codex r41（head 4fdd79e7）の request-changes（must-fix 4・nit 1）への対応。
 - must-fix 1: マーカー列の T は `run` の一致だけでなく件数と同じ条件（if/shell/env/working-directory/coe 無し）を要求。vtsk-order に `if: false` の verify_test 追記を足して TAT 列を検出。must-fix 2/3: services.postgres の照合を小文字化済みの doc 上の tojson 比較から、未変換の doc に対する bash 側の tojson(0) 比較（`.jobs.<job>.services` 全体を PGSVC_TREE と完全一致）に移し、env のキー名の大小（svc-keycase）と services 自体の削除（svc-none）を検出。JSVC は構造の腕（postgres 以外の service・許可外 job）だけを残す。must-fix 4: svc-* fixture をすべて正常構成（digest 付き image・env・ports・正しい options）から 1 箇所だけ変える形に揃え、svc-img（digest 外し）・svc-ports を追加。
 - nit: 作業ログの vtsk-dup の説明を `== 0` への弱体化の検出に修正。
+## 実装者メモ（round 42）
+codex r42（head 2779d8c6）の request-changes（must-fix 4・nit 2）への対応。
+- must-fix 1: nightly.test の verify_test は `run: mise run verify-test` がちょうど 1 件かつ `env.pelway_database_url` が `postgres://postgres:postgres@localhost:5432/postgres` のものがちょうど 1 件を NDBURL で要求（接続先削除の ndb fixture）。must-fix 2: verify.yml 側のサービス異常系として coverage の ports 変更（vcov-ports）を追加。must-fix 3: 後置の無効な verify_test を属性ごと（if/shell/env/working-directory/coe）に差し替える vtord-* fixture 群で T の条件と件数の条件の差分を検出。must-fix 4: SCACHE で全 mise-action step の `with.cache == false` を要求。fixture 用の mise_setup・ok_job・sa を install_args+cache 込みの正常形に揃え、cache-none は cache を書かない手書き Setup に。
+- nit: mise.toml の octocov の説明を「カバレッジレポートの生成・保存」に、nightly.yml のキャッシュコメントを cargo-nextest と doctest に修正。
+- 罠: yq の `//` は false を null 扱いするため `.with.cache // null != false` は常に真（真値の cache: false も違反になる）。`(.with // {}) | .cache` の直接参照に変えた。

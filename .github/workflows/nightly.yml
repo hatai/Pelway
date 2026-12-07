@@ -107,7 +107,7 @@ jobs:
             ${{ runner.os }}-cargo-registry-
 
       # ビルド成果物のキャッシュ。ジョブ名 test は verify.yml の test ジョブと同じ
-      # 成果物（cargo test --workspace --locked）を作るためキャッシュを共有する。
+      # 成果物（cargo-nextest と doctest）を作るためキャッシュを共有する。
       - name: Restore build cache
         uses: actions/cache@v6.1.0
         with:
