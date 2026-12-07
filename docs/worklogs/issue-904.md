@@ -513,4 +513,8 @@ codex r36（head 84fde562）の request-changes（must-fix 3・nit 2）への対
 - nit: 作業ログの `grep -q` 照合の記述を共通スクリプト引数の照合に、base64 デコードの説明に `$(...)` が末尾改行を落とす旨を追記。二重引用符内の `""` が bash に吞まれる罠に再度ハマった。
 ## 実装者メモ（round 37）
 codex r37（head b0596cdb）の request-changes（must-fix 3）への対応。
-- must-fix 1: H の判定を `run == "mise exec -- hk check --all"` の完全一致＋ if/shell/env/working-directory/continue-on-error 無しに（echo fixture 追加）。or 列の中で `| not` は or ごと外に括弧が要る罠に再度ハマった。must-fix 2: 許可 job の health-cmd は `pg_isready -U postgres` の cmd+引数一致を要求（-p 5433 fixture 追加）。must-fix 3: night-svc fixture を正常な health-cmd に戻し job 範囲腕だけで検出（svc-opt が誤って正常化していたのは replace の同文マッチ）。
+- must-fix 1: H の判定を `run == "mise exec -- hk check --all"` の完全一致＋ if/shell/env/working-directory 無し・continue-on-error が truthy でないことに（echo fixture 追加）。or 列の中で `| not` は or ごと外に括弧が要る罠に再度ハマった。must-fix 2: 許可 job の health-cmd は `pg_isready -U postgres` の cmd+引数一致を要求（-p 5433 fixture 追加）。must-fix 3: night-svc fixture を正常な health-cmd に戻し job 範囲腕だけで検出（svc-opt が誤って正常化していたのは replace の同文マッチ）。
+## 実装者メモ（round 38）
+codex r38（head 5bd9fae2）の request-changes（must-fix 5・nit 4）と r37b（head b0596cdb、quota 復帰後の遅延完了）の新規 2 件をまとめて対応。
+- 部分一致の残り: health-cmd は `--health-cmd "pg_isready -U postgres"` の閉じ引用符まで一致を要求（svc-port を `-U postgres -p 5433` の末尾引数型に差し替え）。action 参照は `^jdx/mise-action/*@` に正規化し `//@` を拾う（dslash fixture）。hk step の shell/env/working-directory/coe 各キー・wf/job の defaults.run 各キーの個別 fixture を追加。cron の逆順範囲（`59-0`）は yq で数値比較して拒否。verify_test step の `if` を VIF で拒否。
+- nit: bump-assert の期待文字列を NASRT 固有に、版の食い違い fixture を p.yml と別ディレクトリに分離、coverage の表示名を `octocov (coverage report)` に、dev-env の security-scan 例外に `mise install --locked` を明記。
