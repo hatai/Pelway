@@ -536,3 +536,15 @@ codex r42（head 2779d8c6）の request-changes（must-fix 4・nit 2）への対
 - must-fix 1: nightly.test の verify_test は `run: mise run verify-test` がちょうど 1 件かつ `env.pelway_database_url` が `postgres://postgres:postgres@localhost:5432/postgres` のものがちょうど 1 件を NDBURL で要求（接続先削除の ndb fixture）。must-fix 2: verify.yml 側のサービス異常系として coverage の ports 変更（vcov-ports）を追加。must-fix 3: 後置の無効な verify_test を属性ごと（if/shell/env/working-directory/coe）に差し替える vtord-* fixture 群で T の条件と件数の条件の差分を検出。must-fix 4: SCACHE で全 mise-action step の `with.cache == false` を要求。fixture 用の mise_setup・ok_job・sa を install_args+cache 込みの正常形に揃え、cache-none は cache を書かない手書き Setup に。
 - nit: mise.toml の octocov の説明を「カバレッジレポートの生成・保存」に、nightly.yml のキャッシュコメントを cargo-nextest と doctest に修正。
 - 罠: yq の `//` は false を null 扱いするため `.with.cache // null != false` は常に真（真値の cache: false も違反になる）。`(.with // {}) | .cache` の直接参照に変えた。
+## 実装者メモ（round 43）
+codex r43（head 8dddba31）の request-changes（must-fix 9・nit 2）への対応。
+- must-fix 1: cache の異常系を scache-true（hk-all 以外の job で cache: true を重複キーでなく単独記述）と scache-none（cache キー省略）に作り直し、SCACHE を「明示的な true だけ拒否」に弱める差分を検出できるようにした。
+- must-fix 2: NDBURL は run 一致の件数に加え、verify_test が if/shell/working-directory/coe 無し・env 必須であることを要求し、env の中身は未変換 doc の `.env | tojson(0)` を DBENV_TREE と完全一致（キー名の大小と余分なキーを検出）。ndb-if（if: false）・ndb-keycase（pelway_database_url 小文字キー）・ndb-extra（接続先なしの 2 件目の呼び出し）を追加。
+- must-fix 3: Setup と Assert の件数を片側ずつ確かめる fixture として salone（Assert 無しの Setup）と assert-dup（正常対の直後に同じ Assert を複製）を追加。
+- must-fix 4: check_setup_presence の必須 job 一覧（nightly の hk-all/test/deps、verify の static/lint/test/coverage、security-scan の gitleaks/osv-scanner、mise-bump の bump）それぞれから 1 job だけ Setup を外した fixture をループで生成し、診断がその job 名を含むことを確かめる（pinloss-*）。
+- must-fix 5: svc-vtest（verify.yml の test job に正常 postgres を置く→許可 job 条件の単独検査）と svc-vimg（coverage の image から digest だけ外す→構成比較の単独検査）を追加。nightly の svc-* fixture 全件に verify_test_nightly（接続先つきの正常 verify_test）を足し、NDBURL との干渉を除いた。postgres 構成は pg_services helper に切り出し。
+- must-fix 6: with-only（with 内で version だけ欠ける）と badtree-jdxver（別ファイルの JDX/Mise-Action に下限を満たす別の版+対応 Assert→workflow 間集計でのみ検出）を追加。
+- must-fix 7: hk-order（hk check --all を Setup より前に置く→S.*A.*H の存在だけの弱体化を検出）と nosched の日欄 `0 19 1 * *`・月欄 `0 19 * 1 *` を限定する cron fixture を追加。
+- must-fix 8: SARGS で security-scan 以外の全 mise-action step に `with.install_args == "--locked"` を要求（sargs fixture）。security-scan には workflow env の `MISE_ENV: security` が存在することを MENV で要求（mise-env-none fixture。security-scan の Setup は install: false で install_args を持たない設計のため SARGS の対象外）。
+- must-fix 9: assert-mise-version.sh のスタブに `2026.11.5 linux-x64 2026.12.0`（先頭項目が不一致で後続に期待値）を追加し、先頭項目比較を固定。
+- nit: 冒頭コメントの複数行値の説明を「コマンド置換は末尾の改行を落とすため、値の途中の改行を検査する」に。dev-environment.md の workflow_dispatch の完走の記述を「同じ sha の実行が重ならない限り完走」に修正。
