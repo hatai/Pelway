@@ -34,7 +34,10 @@ skill `command-team` から、特定の条件でだけ必要になる詳細を�
    work=".eval-workspace/review-digest/<start>-<end>"
    mkdir -p "$work"
    python3 -I scripts/review-extract --start <start> --end <end> --jobs 16 > "$work/extract.json"
+   python3 -I scripts/review-improvement archive --digest-dir .eval-workspace/review-digest
    ```
+
+   抽出のあと、分類を始める前に `archive` を実行する。この段では現在の週に classification.json が無いため現在の週はまだ保存されず、Issue #1023 にある過去の週次機械記録が `.eval-workspace/review-digest-archive/` に読み取り専用の cache として広がる。この段では `--apply` を付けず、未検証のローカル入力は保存しない。
 
 2. 本番の分類の前に、GLM の較正スレッドで参照例を確かめる。`docs/agents/review-finding-calibration.json` の `.inputs` だけを `$work/calibration-input.json` に写す。較正スレッドには、その入力を分類し、findings は id・judgment（`class` または `non_finding`）・class または reason、reports は id・judgment（`escapee` または `non_escapee`）を持つ JSON だけを `$work/calibration-output.json` に書くよう指示する。比較は `jq -S '.expected | {findings: ([.findings[] | {id, judgment, class: (.class // "")}] | sort_by(.id)), reports: ([.reports[] | {id, judgment}] | sort_by(.id))}' docs/agents/review-finding-calibration.json > "$work/calibration-expected.json"`、`jq -S '{findings: ([.findings[] | {id, judgment, class: (.class // "")}] | sort_by(.id)), reports: ([.reports[] | {id, judgment}] | sort_by(.id))}' "$work/calibration-output.json" > "$work/calibration-actual.json"`、`diff -u "$work/calibration-expected.json" "$work/calibration-actual.json"` で確かめる。2 回の jq と diff がすべて終了コード 0 で、差分が無いときだけ較正が通ったとする。jq か diff が失敗したときは不一致ではなく判定不能として記録し、本番の分類を始めない。比較は id ごとの judgment と class だけに限る。参照例の追加・変更は PR のレビューを通す。一致しなければ本番の分類を始めず、分類表か参照例を改善ループに回す。較正が通ったら GLM の分類スレッドを 1 本立てる。T3 Code では `delegate_task` を使い、provider は `opencode`、model は `agent-team.toml` の `[agents.opencode]` に登録された GLM とする。棚卸し担当の指示は次の 6 行だけにする。分類の方法、出力契約、出力先の命名は `docs/agents/review-finding-classes.md`「分類スレッドの出力契約」に従うため、指示に繰り返し書かない。
 
@@ -43,7 +46,7 @@ skill `command-team` から、特定の条件でだけ必要になる詳細を�
    対象期間: <start>〜<end>（UTC）
    分類表: docs/agents/review-finding-classes.md
    抽出結果（読むだけ・絶対パス）: <親の worktree>/.eval-workspace/review-digest/<start>-<end>/extract.json
-   前の週の分類 JSON（読むだけ・親の worktree）: <親の worktree>/.eval-workspace/review-digest/*/classification.json
+   前の週の分類 JSON（読むだけ・親の worktree）: <親の worktree>/.eval-workspace/review-digest-archive/*/classification.json
    出力先（子の worktree）: .eval-workspace/review-digest/<start>-<end>/classification.json
    ```
 
@@ -56,17 +59,23 @@ skill `command-team` から、特定の条件でだけ必要になる詳細を�
      --extraction "$work/extract.json" \
      --classification "$work/classification.json" \
      --classes docs/agents/review-finding-classes.md \
-     --prior-classification-dir .eval-workspace/review-digest \
+     --prior-classification-dir .eval-workspace/review-digest-archive \
      > "$work/digest.md"
    ```
 
-4. `digest.md` を常設 Issue #1023 に週次コメントとして投稿する。投稿後、コメント URL・較正結果・較正スレッドと本番分類スレッドそれぞれのモデル・分類表と参照例の版（コミット）・スレッド識別子・利用量や費用（provider が返す範囲。GLM が固定額の coding-plan で API ごとの費用を返さないときは、その旨と利用量の有無を呼び出しごとに記す）を件数とは別に `docs/worklogs/<日付>-inventory.md` に写し、棚卸しの報告 PR から辿れるようにする。
+4. `digest.md` の投稿前に、今回の週の正規化済み機械記録を Issue #1023 に保存する。`archive` の終了コードが 0 で、出力の action が対象週の `archive` または `already-archived` であることを確かめてから次に進む。確かめられないときはダイジェストを投稿しない。保存はダイジェスト本文の公開より先に行い、投稿だけが残って作業ツリーから復旧できない週を作らない。
+
+   ```bash
+   python3 -I scripts/review-improvement archive --digest-dir .eval-workspace/review-digest --apply
+   ```
+
+5. `digest.md` を常設 Issue #1023 に週次コメントとして投稿する。投稿後、コメント URL・週次機械記録の action と URL・較正結果・較正スレッドと本番分類スレッドそれぞれのモデル・分類表と参照例の版（コミット）・スレッド識別子・利用量や費用（provider が返す範囲。GLM が固定額の coding-plan で API ごとの費用を返さないときは、その旨と利用量の有無を呼び出しごとに記す）を件数とは別に `docs/worklogs/<日付>-inventory.md` に写し、棚卸しの報告 PR から辿れるようにする。
 
    ```bash
    scripts/agent-gh dev issue comment 1023 --body-file "$work/digest.md"
    ```
 
-5. 投稿した週の分類 JSON が親の `.eval-workspace/review-digest/` にそろったら、候補化と効果測定を同じ週次処理で実行する。最初に実行した `--apply` つきの scan は、その週の正規化済み機械記録を hidden marker つき JSON として Issue #1023 の未編集 bot コメントに残し、以後の scan はこのコメントを正本の履歴として読む。`.eval-workspace/review-digest/` は当該週の入力と一時 cache であり、worktree をまたぐ履歴ではない。候補化は利用できる連続4週の窓を `--through` までさかのぼって全部評価するので、1週スキャンを逃しても次週以降に追いつく。ダイジェスト投稿後にこの段が失敗したときは、同じ `--through` で candidates を先に、次に measurements を再実行してよい。`--apply` を付けないときは書き込まず計画だけを JSON に出す。実行結果のアクション（履歴記録・起票・追記・効果測定コメント・insufficient-data）と URL を `docs/worklogs/<日付>-inventory.md` に写す。連続した4週がそろっていないときは `insufficient-data` が出て失敗ではない。分類環境の分離前で週次投稿を止めている間は、本番分類が無いのでこの段も実行しない。
+6. 投稿した週の分類 JSON が親の `.eval-workspace/review-digest/` にそろったら、候補化と効果測定を同じ週次処理で実行する。週次機械記録の正本は手順 4 で保存済みの Issue #1023 の未編集 bot コメントであり、candidates と measurements はこのコメントを履歴として読む。`.eval-workspace/review-digest/` は当該週の入力と一時 cache であり、worktree をまたぐ履歴ではない。保存済みの週と同じ日付のローカル JSON が内容を変えられていても、集計は保存済みの記録を使う。候補化は利用できる連続4週の窓を `--through` までさかのぼって全部評価するので、1週スキャンを逃しても次週以降に追いつく。ダイジェスト投稿後にこの段が失敗したときは、同じ `--through` で candidates を先に、次に measurements を再実行してよい。`--apply` を付けないときは GitHub には書き込まず計画だけを JSON に出す。実行結果のアクション（履歴記録・起票・追記・効果測定コメント・insufficient-data）と URL を `docs/worklogs/<日付>-inventory.md` に写す。連続した4週がそろっていないときは `insufficient-data` が出て失敗ではない。分類環境の分離前で週次投稿を止めている間は、本番分類が無いのでこの段も実行しない。
 
    ```bash
    python3 -I scripts/review-improvement candidates --digest-dir .eval-workspace/review-digest --through <end> --apply
@@ -253,7 +262,7 @@ hatai の指摘の伝達:
 - 同じ key の候補 Issue は open・closed の両方を探す。open な候補 Issue がすでにあるときは新たに立てず、その Issue に未記録の指摘だけを引用つきで追記する。closed な候補 Issue に記録済みの指摘だけでは重複起票しない。closed な候補に記録されていない指摘が3件以上集まったときだけ、新しい候補として起票し直す。記録済みの指摘は evidence marker で照合し、毎週の再実行で同じ指摘を重複して追記しない。
 - レビュー担当スキル（`review-pr`・`security-review`）の改訂では、改訂 Issue 本文に `<!-- improvement-target class=<分類> pattern=<根本原因パターン> skill=<スキル名> -->` を置く。自動起票の候補 Issue には最初から入っている。手で起票・改訂するときは skill `improve-skills` の入口Aの手順で同じ marker を入れる。
 - 改訂 Issue を GitHub の Issue↔PR のクローズ関係（本文中の文字列ではなく GraphQL の `closedByPullRequestsReferences`）で閉じたマージ済み PR があり、その後4週が終わると、`pelway-dev[bot]` はその Issue に1回だけ効果測定コメントを付ける。再実行の照合にはコメント先頭の hidden marker `<!-- improvement-measurement pr=<番号> class=<分類> pattern=<根本原因パターン> -->` を使う。
-- 効果測定コメントには、マージ前4週と後4週の対象パターンの指摘頻度（件/4週）と、ガードレールの QA 不合格件数・すり抜け件数を表で記録する。マージ当日は UTC の暦日で期間を切るのではなく、実際のマージ時刻を境に前後へ分ける。件数は週次ダイジェストと同じ母集団で数え、コメントでは結論を出さない。判断は指揮役が手順4で行う。対象期間の週次データがそろっていないときは `insufficient-data` を棚卸しの記録に残し、推測で補わない。
+- 効果測定コメントには、マージ前4週と後4週の対象パターンの指摘頻度（件/4週）と、ガードレールの QA 不合格件数・すり抜け件数を表で記録する。前後の外端は実際のマージ時刻から 28×24 時間ずつ戻した時刻と進めた時刻であり、UTC の午前 0 時に広げない。マージ当日は実際のマージ時刻を境に前後へ分ける。週次データのカバレッジの確認には UTC の日付を使い、件数は週次ダイジェストと同じ母集団で数える。コメントでは結論を出さない。判断は指揮役が手順4で行う。対象期間の週次データがそろっていないときは `insufficient-data` を棚卸しの記録に残し、推測で補わない。
 
 ### 効果を測る
 

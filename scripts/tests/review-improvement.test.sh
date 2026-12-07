@@ -21,19 +21,20 @@ def write(path, value):
     path.write_text(json.dumps(value, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 def key_hash(label, pattern): return hashlib.sha256(f"{label}\n{pattern}".encode()).hexdigest()
 start0 = date(2026, 10, 9)
-weeks = [(i, start0 + timedelta(days=7 * i), start0 + timedelta(days=7 * i + 6)) for i in range(8)]
+weeks = [(i, start0 + timedelta(days=7 * i), start0 + timedelta(days=7 * i + 6)) for i in range(9)]
 def finding(fid, text):
     n = fid[-1]
     return {"id": fid, "kind": "must-fix", "location": f"scripts/{fid}.sh:1", "text": text, "review_url": f"https://github.com/hatai/Pelway/pull/10{n}#review-{fid}", "resolution": {"withdrawn": False, "rebuttal_accepted": False, "evidence": []}}
-def review(fid, day, text):
-    return {"id": int(fid[1:]) + 1000, "url": f"https://github.com/hatai/Pelway/pull/10{fid[-1]}#pullrequestreview-{fid}", "state": "CHANGES_REQUESTED", "verdict": "request-changes", "submitted_at": day.isoformat() + "T10:00:00Z", "head_sha": "a" * 40, "in_period": True, "reviewer": {"agent": "codex", "model": "gpt-6.2-sol", "effort": "low"}, "run_id": "1", "round": 1, "round_assignment": "summary-interval", "findings": [finding(fid, text)]}
+def review(fid, day, text, at=None):
+    return {"id": int(fid[1:]) + 1000, "url": f"https://github.com/hatai/Pelway/pull/10{fid[-1]}#pullrequestreview-{fid}", "state": "CHANGES_REQUESTED", "verdict": "request-changes", "submitted_at": at or day.isoformat() + "T10:00:00Z", "head_sha": "a" * 40, "in_period": True, "reviewer": {"agent": "codex", "model": "gpt-6.2-sol", "effort": "low"}, "run_id": "1", "round": 1, "round_assignment": "summary-interval", "findings": [finding(fid, text)]}
 # 直近4週（W4〜W7）で3件: 新規起票・既存候補への追記・閾値未満の対照。
 candidate_rows = {"f101": ("テスト不足", "missing-acceptance-test", "受け入れ条件の確認が無い"), "f102": ("テスト不足", "missing-acceptance-test", "red の確認が無い"), "f103": ("テスト不足", "missing-acceptance-test", "失敗の筋が試されていない")}
 update_rows = {"f201": ("設計", "scanned-responsibilities", "責務の走査が散らばっている"), "f202": ("設計", "scanned-responsibilities", "境界の判定が複数箇所にある"), "f203": ("設計", "scanned-responsibilities", "同じ変換が三箇所にある")}
 below_rows = {"f301": ("形式・様式", "missing-reviewer-line", "Reviewer 行が無い"), "f302": ("形式・様式", "missing-reviewer-line", "run 番号が無い")}
-# 効果測定: 前4週（W0〜W3）で3件、後4週（W4〜W7）で1件。
-measure_rows = {"f401": ("テスト不足", "missing-negative-test", "異常系の入力が無い"), "f402": ("テスト不足", "missing-negative-test", "失敗する例が無い"), "f403": ("テスト不足", "missing-negative-test", "境界値の試験が無い"), "f404": ("テスト不足", "missing-negative-test", "異常系だけ残った")}
-placements = {"f101": 4, "f102": 5, "f103": 7, "f201": 4, "f202": 6, "f203": 7, "f301": 5, "f302": 6, "f401": 0, "f402": 1, "f403": 2, "f404": 5}
+# 効果測定: マージ時刻を境に前後それぞれ 28×24 時間で数え、両側の外端を境界データで確かめる。
+measure_rows = {"f401": ("テスト不足", "missing-negative-test", "異常系の入力が無い"), "f402": ("テスト不足", "missing-negative-test", "失敗する例が無い"), "f403": ("テスト不足", "missing-negative-test", "境界値の試験が無い"), "f404": ("テスト不足", "missing-negative-test", "異常系だけ残った"), "f405": ("テスト不足", "missing-negative-test", "前4週の外側"), "f406": ("テスト不足", "missing-negative-test", "後4週の外端の内側"), "f407": ("テスト不足", "missing-negative-test", "後4週の外端")}
+placements = {"f101": 4, "f102": 5, "f103": 7, "f201": 4, "f202": 6, "f203": 7, "f301": 5, "f302": 6, "f401": 0, "f402": 1, "f403": 2, "f404": 5, "f405": 0, "f406": 8, "f407": 8}
+timestamps = {"f405": "2026-10-09T09:59:59Z", "f406": "2026-12-04T09:59:59Z", "f407": "2026-12-04T10:00:00Z"}
 all_rows = {}
 for rows in (candidate_rows, update_rows, below_rows, measure_rows): all_rows.update(rows)
 for index, start, end in weeks:
@@ -42,7 +43,7 @@ for index, start, end in weeks:
     for fid, week_index in sorted(placements.items()):
         if week_index != index: continue
         label, pattern, text = all_rows[fid]
-        reviews.append(review(fid, day, text))
+        reviews.append(review(fid, day, text, timestamps.get(fid)))
         classifications.append({"finding_id": fid, "class": label, "root_cause_pattern": pattern})
     qa_verdicts = []
     if index in {0, 2, 5}: qa_verdicts.append({"verdict": "fail", "sha": f"{index + 1:040x}", "run": f"run-{index}", "url": f"https://github.com/hatai/Pelway/pull/20#issuecomment-qa-{index}", "commented_at": day.isoformat() + "T12:00:00Z", "in_period": True, "id": 700 + index})
@@ -156,7 +157,13 @@ check() {
   local name="$1"; shift
   if "$@"; then printf 'ok   %s\n' "$name"; else printf 'FAIL %s\n' "$name"; failures+=("$name"); fi
 }
-# 1. 候補スキャン: 既存候補には追記し、別パターンは新規起票する。閾値未満は起票しない。
+# 1. 週次機械記録の保存: ダイジェスト投稿に先立つ archive が履歴と分類 cache を作る。
+run_tool archive --digest-dir "$DIGEST" --apply
+rc=$?
+check "archive exits 0" test "$rc" -eq 0
+check "archive stores all weekly records" bash -c 'test "$(jq "[.[] | select(.issue == 1023)] | length" "$FIXTURE/created-comments.json")" -eq 9'
+check "archive materializes prior classifications for a new worktree" test -f "$DIGEST/../review-digest-archive/2026-11-27-2026-12-03/classification.json"
+# 2. 候補スキャン: 既存候補には追記し、別パターンは新規起票する。閾値未満は起票しない。
 run_tool candidates --digest-dir "$DIGEST" --through 2026-12-03 --apply
 rc=$?
 check "candidates exits 0" test "$rc" -eq 0
@@ -176,43 +183,60 @@ check "evidence comment contains only unrecorded findings" bash -c '
   body=$(jq -r ".[] | select(.issue == 150) | .body" "$FIXTURE/created-comments.json") &&
   grep -q "f202" <<<"$body" && grep -q "f203" <<<"$body" && ! grep -q "review-improvement-evidence finding=f201" <<<"$body"
 '
-# 2. 同じ入力の再実行では、作成も追記も増えない。
+# 3. 同じ入力の再実行では、作成も追記も増えない。同じ入力の archive 再実行は already-archived で成功する。
+run_tool archive --digest-dir "$DIGEST" --apply
+check "second archive with identical input exits 0" test "$?" -eq 0
 run_tool candidates --digest-dir "$DIGEST" --through 2026-12-03 --apply
 check "second candidates scan exits 0" test "$?" -eq 0
 check "second candidates scan is a no-op" bash -c 'test "$(jq length "$FIXTURE/created-issues.json")" -eq 2 && test "$(jq "[.[] | select(.issue == 150)] | length" "$FIXTURE/created-comments.json")" -eq 1'
-# 3. 週次機械記録は Issue #1023 に残り、今週分だけの別作業ツリーでも過去4週を再構成できる。
+# 4. 週次機械記録は Issue #1023 に残り、今週分だけの別作業ツリーでも過去4週を再構成できる。
 jq '[.[] | select(.issue == 1023)]' "$FIXTURE/created-comments.json" >"$FIXTURE/issue-comments-1023.json"
 jq '[.[] | select(.issue != 1023)]' "$FIXTURE/created-comments.json" >"$FIXTURE/created-comments.next" && mv "$FIXTURE/created-comments.next" "$FIXTURE/created-comments.json"
 printf '[]\n' >"$FIXTURE/created-issues.json"
-PARTIAL="$ROOT/partial-digest"
+PARTIAL="$ROOT/fresh-input/digest"
 mkdir -p "$PARTIAL"
 cp -R "$DIGEST/2026-11-27-2026-12-03" "$PARTIAL/"
+run_tool archive --digest-dir "$PARTIAL"
+rc=$?
+check "read-only archive sync exits 0 in a fresh worktree" test "$rc" -eq 0
+check "read-only archive sync materializes classification history" test -f "$PARTIAL/../review-digest-archive/2026-11-27-2026-12-03/classification.json"
+jq '.classifications |= map(if .finding_id == "f103" then .root_cause_pattern = "tampered-local-pattern" else . end)' "$PARTIAL/2026-11-27-2026-12-03/classification.json" >"$PARTIAL/classification.next" && mv "$PARTIAL/classification.next" "$PARTIAL/2026-11-27-2026-12-03/classification.json"
+run_tool archive --digest-dir "$PARTIAL"
+rc=$?
+check "conflicting local input does not block read-only archive sync" test "$rc" -eq 0
+run_tool archive --digest-dir "$PARTIAL" --apply
+rc=$?
+check "conflicting local input fails archive" bash -c 'test "$1" -ne 0 && jq -e ".actions[] | select(.action == \"archive-conflict\")" "$2" >/dev/null' _ "$rc" "$ROOT/out.json"
 run_tool candidates --digest-dir "$PARTIAL" --through 2026-12-03 --apply
 check "partial-worktree candidates scan exits 0" test "$?" -eq 0
 check "archived weekly records reconstruct candidates in another worktree" bash -c 'test "$(jq length "$FIXTURE/created-issues.json")" -eq 2 && test "$(jq "[.[] | select(.issue == 1023)] | length" "$FIXTURE/created-comments.json")" -eq 0'
+check "archived record wins over conflicting local input" bash -c 'grep -q missing-acceptance-test "$FIXTURE/created-issues.json" && ! grep -q tampered-local-pattern "$FIXTURE/created-issues.json"'
 check "weekly records use the first-line machine marker" bash -c 'jq -r ".[0].body" "$FIXTURE/issue-comments-1023.json" | grep -q "^<!-- review-improvement-weekly-record version=1 start=2026-10-09 end=2026-10-15 -->"'
-# 4. クローズ済み候補に記録済みの証拠では重複起票しない。
+# 5. クローズ済み候補に記録済みの証拠では重複起票しない。
 jq 'map(.state = "closed")' "$FIXTURE/created-issues.json" >"$FIXTURE/created-issues.next" && mv "$FIXTURE/created-issues.next" "$FIXTURE/created-issues.json"
 run_tool candidates --digest-dir "$PARTIAL" --through 2026-12-03 --apply
 check "closed-candidate scan exits 0" test "$?" -eq 0
 check "closed candidates do not duplicate recorded evidence" bash -c 'test "$(jq length "$FIXTURE/created-issues.json")" -eq 2'
-# 5. 効果測定: 改訂 Issue に前後4週の対象頻度とガードレールを記録する。
-run_tool measurements --digest-dir "$DIGEST" --today 2026-12-04 --apply
+# 6. 効果測定: 改訂 Issue に前後4週の対象頻度とガードレールを記録する。
+run_tool measurements --digest-dir "$DIGEST" --today 2026-12-11 --apply
 rc=$?
 check "measurements exits 0" test "$rc" -eq 0
 check "measurement comment is posted once" bash -c 'test "$(jq "[.[] | select(.issue == 200)] | length" "$FIXTURE/created-comments.json")" -eq 1'
 check "measurement comment contains before and after counts" bash -c '
   body=$(jq -r ".[] | select(.issue == 200) | .body" "$FIXTURE/created-comments.json") &&
-  grep -Fq "| 対象パターンの指摘（件/4週） | 3 | 1 | -2 |" <<<"$body" &&
+  grep -Fq "| 対象パターンの指摘（件/4週） | 3 | 2 | -1 |" <<<"$body" &&
   grep -Fq "| QA 不合格（件/4週） | 3 | 2 | -1 |" <<<"$body" &&
   grep -Fq "| すり抜け（件/4週） | 1 | 1 | 0 |" <<<"$body" &&
-  grep -q "結論は出さず" <<<"$body"
+  grep -q "結論は出さず" <<<"$body" &&
+  grep -q "2026-10-09T10:00:00+00:00" <<<"$body" &&
+  grep -q "2026-12-04T10:00:00+00:00" <<<"$body"
 '
-run_tool measurements --digest-dir "$DIGEST" --today 2026-12-04 --apply
+run_tool measurements --digest-dir "$DIGEST" --today 2026-12-11 --apply
 check "second measurements scan exits 0" test "$?" -eq 0
 check "second measurements scan is a no-op" bash -c 'test "$(jq "[.[] | select(.issue == 200)] | length" "$FIXTURE/created-comments.json")" -eq 1'
-# 6. 文書は週次処理と入口Aから自動化の置き場・形式へたどれる。
+# 7. 文書は週次処理と入口Aから自動化の置き場・形式へたどれる。
 check "weekly procedure scan references are present (presence check)" bash -c '
+  grep -q "scripts/review-improvement archive" docs/agents/command-team-details.md &&
   grep -q "scripts/review-improvement candidates" docs/agents/command-team-details.md &&
   grep -q "scripts/review-improvement measurements" docs/agents/command-team-details.md &&
   grep -q "候補化と効果測定の記録" docs/agents/command-team-details.md
