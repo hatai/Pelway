@@ -511,3 +511,6 @@ codex r36（head 84fde562）の request-changes（must-fix 3・nit 2）への対
 - must-fix 1: hk-all の step 列に H（無条件の `hk check --all`）を加え、nightly_hk_steps で S→A→H の順を要求。`if:` 付き hk step の fixture 追加。
 - must-fix 2: 許可 job の postgres.options が pg_isready のヘルスチェックを持つことも JSVC で要求（exit 1 差し替えの fixture 追加）。must-fix 3: job-container fixture に runs-on を補い、期待文字列を JCTNR 固有の文言にした。
 - nit: 作業ログの `grep -q` 照合の記述を共通スクリプト引数の照合に、base64 デコードの説明に `$(...)` が末尾改行を落とす旨を追記。二重引用符内の `""` が bash に吞まれる罠に再度ハマった。
+## 実装者メモ（round 37）
+codex r37（head b0596cdb）の request-changes（must-fix 3）への対応。
+- must-fix 1: H の判定を `run == "mise exec -- hk check --all"` の完全一致＋ if/shell/env/working-directory/continue-on-error 無しに（echo fixture 追加）。or 列の中で `| not` は or ごと外に括弧が要る罠に再度ハマった。must-fix 2: 許可 job の health-cmd は `pg_isready -U postgres` の cmd+引数一致を要求（-p 5433 fixture 追加）。must-fix 3: night-svc fixture を正常な health-cmd に戻し job 範囲腕だけで検出（svc-opt が誤って正常化していたのは replace の同文マッチ）。
