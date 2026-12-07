@@ -37,6 +37,14 @@ want verify-aggregate-if "$VERIFY" '.jobs.verify["if"]' \
 want verify-prsize-if "$VERIFY" '.jobs["pr-size"]["if"]' \
   "github.event_name == 'pull_request' && github.event.pull_request.draft == false"
 
+# --- verify.yml: 集約ジョブが needs の結果を必ず伝える ---
+want verify-check-results-present "$VERIFY" \
+  '[.jobs.verify.steps[]? | select(.name == "Check results")] | length' '1'
+want verify-check-results-no-if "$VERIFY" \
+  '.jobs.verify.steps[] | select(.name == "Check results") | has("if")' 'false'
+want verify-check-results-run "$VERIFY" \
+  '.jobs.verify.steps[] | select(.name == "Check results") | .run | (test("TEST_RESULT") and test("exit 1"))' 'true'
+
 # --- verify.yml: coverage は main での push と手動実行だけ ---
 want verify-coverage-if "$VERIFY" '.jobs.coverage["if"]' \
   "github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')"

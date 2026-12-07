@@ -572,3 +572,10 @@ codex r46（head 3a06eb4d）の request-changes（must-fix 4・nit 3）への対
 - must-fix 3: CKREF は `with.repository` も拒否（ckref-repo fixture）。
 - must-fix 4: `with.bootstrap` の非 false を全 Setup の違反に（sbootstrap fixture。hk-all の HKARGS とは別に SARGS の両腕に追加）。
 - nit: ver-under-y（v2025.12.0、前年の版）を追加。正常系はファイルごとに rc=0 も確認するループに変更。round 45 のメモの「改行は従来どおり形式違反」を「値の途中の改行」に限定し、末尾改行が落ちる挙動を明記。
+## 実装者メモ（round 47）
+codex r47（head c7ebac15）の request-changes（must-fix 4・nit 2）への対応。
+- must-fix 1: verify-trigger.test.sh に集約ジョブの回帰検査を追加（Check results step がちょうど 1 件・if 無し・run が TEST_RESULT と exit 1 を含む）。
+- must-fix 2: `working_directory`・`install_dir`・`mise_dir`・`mise_toml`・`tool_versions`・`mise_env`・`plugins` の拒否を SARGS の両腕に拡げ、hk-all 以外でも適用（scfg fixture）。
+- must-fix 3: SINST に走査 step（security-scan.sh を呼ぶ run）の C マーカーを加え、`C.*I` を拒否（sinst-scanorder fixture）。
+- must-fix 4: sinst-osvtool（osv-scanner job の導入対象変更）と sinst-boot（security-scan の bootstrap）を追加し、各分岐の単独違反を検出。
+- nit: sbootstrap は `bootstrap: true` だけを追記（重複キーにしない）。SARGS の install 判定を「has(install) かつ != true」にして `install: null` も拒否、CKREF の診断に repository を追記。
