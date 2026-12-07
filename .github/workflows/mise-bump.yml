@@ -13,8 +13,9 @@
 #     （mise.lock を共有するため分割の意味が薄く、verify CI の実行回数も増える）
 #   - PR 作成は GITHUB_TOKEN + gh CLI。専用 action（peter-evans/create-pull-request 等）は
 #     使わず、actions.lock の更新も不要にする
-#   - GITHUB_TOKEN による push / PR 作成では pull_request の workflow が起動しない（GitHub 仕様）。
-#     そこで PR を作成・更新した後に verify を workflow_dispatch で bump ブランチに対して起動する。
+#   - GITHUB_TOKEN による PR 作成では pull_request の run が承認待ちになり自動では走らない
+#     （GitHub 仕様。dev-environment.md 参照）。そこで PR を作成・更新した後に verify を
+#     workflow_dispatch で bump ブランチに対して起動する。
 #     これで main のブランチ保護が必須にしている "mise run verify" が head のコミットに付く
 #     （"pr-size" ジョブは pull_request 以外ではスキップされ、必須チェックとしては成功扱いになる）
 

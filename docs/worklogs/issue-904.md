@@ -500,3 +500,9 @@ codex r34（head c66323d1）の request-changes（must-fix 3・nit 1）への対
 - must-fix 2: PINJOB の job で `runs-on`（ubuntu-24.04 固定）・`environment`（承認待ち）・`services`（postgres のみ許可）を検査する JRUN/JAPP/JSVC を追加。fixture 3 件。fixture ヘルパ job_head/job_next/ok_job に runs-on を出させて実 job の形に寄せた。
 - must-fix 3: 4 ワークフローそれぞれに mise-action の Setup が残っていることを確認する存在検査を追加（check_tree が nuses=0 のファイルを読み飛ばすため、pin 削除ごとの退避を防ぐ）。
 - nit: verify.yml の octocov コメントから増減表示・diff.datastores の記述を削除（設定は report.datastores のみ）。
+## 実装者メモ（round 35）
+codex r35（head 47812cb2）の request-changes（must-fix 3・nit 2）への対応。
+- must-fix 1: ファイル単位の存在検査を job 単位にした（check_setup_presence）。既存の mise 利用 job（nightly: hk-all/test/deps、verify: static/lint/test/coverage、security-scan: gitleaks/osv-scanner、mise-bump: bump）それぞれに Setup を要求。1 job から pin を消した回帰 fixture 追加。
+- must-fix 2: services の postgres 許可を検証済み構成（nightly.test・verify.coverage）の job に限定。それ以外の job に service がある・postgres 以外の service 名は JSVC で違反。
+- must-fix 3: environment・services の fixture に runs-on を補い、狙った検査だけで失敗するようにした。jq の `not` は後置 pipe 専用（前置 `not(x)` は構文エラー）でハマった。
+- nit: verify.yml の octocov コメント「増減計測」を「レポートの生成・保存」に、mise-bump.yml の「pull_request が起動しない」を「承認待ちになる」に修正。

@@ -294,7 +294,7 @@ jobs:
           token: ${{ secrets.TRUNK_API_TOKEN }}
           previous-step-outcome: ${{ steps.verify_test.outcome }}
 
-  # カバレッジの増減計測（octocov）。品質ゲート（verify ジョブ）とは独立に走らせる:
+  # カバレッジレポートの生成・保存（octocov）。品質ゲート（verify ジョブ）とは独立に走らせる:
   #   - 計測ビルド（-C instrument-coverage）とゲートビルドの target / キャッシュを分離する
   #   - カバレッジツールの故障で品質ゲートがブロックされないようにする
   # （ジョブは並列なので PR の待ち時間は増えない）
