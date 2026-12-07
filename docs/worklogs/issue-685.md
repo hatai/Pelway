@@ -89,3 +89,12 @@
 4. 足りなかった情報・検証手段: 実 GitHub で fetch URL と push URL を別リポジトリに向けた挙動は確かめられず、local bare remote と mock API で fail-closed の境界を確かめた。送信 SHA の受け渡しは spy の `agent-gh-resign` で明示・省略の両経路を確かめた。
 5. 改善案: GitHub URL の normalize と remote 解決を一つの helper に寄せ、許可する表記の表を試験する。
 使ったスキル: implement-issue、write-pull-request、ja-text-communication
+
+## 実装者メモ（round 8）
+対象 head: 0f6d2983dcc1e3eb45caeac21fc38ae0f3ddb423
+1. 詰まった箇所: 手順 6: 最初に plain `git commit` で実装コミットを作り、push 時に pelway-dev[bot] 以外として拒否された。未 push のコミットを `scripts/agent-gh dev git commit --amend --reset-author` で作り直した。衝突を決定的に再現するため、通常は `secrets.token_hex(8)` の名前を test hook で固定した。
+2. 曖昧だった文: 「dir_fd と O_EXCL|O_NOFOLLOW で一時ファイルを作って書き、symlink または FIFO を置いた fixture が上書き・停止なしに拒否されることを試験する」
+3. 仮定と解釈: 予測不能な名前と O_EXCL|O_NOFOLLOW の両方が求められていると解釈し、書き込みだけを小さな Python helper に分けた。固定名は `PELWAY_RESIGN_ALERT_TEST_TOKEN` がある試験だけに使い、通常経路では secrets を使う。通知を書けなくても元の付け替え後検証失敗を隠さない従来の戻り値は変えない。
+4. 足りなかった情報・検証手段: secrets による実際の名前は衝突させられないため、fixture は test token で一時名を固定し、post-receive で head-mismatch を起こす実経路を使った。red-check では旧実装が test token を持たず、固定名を拒否せず別名のアラートを書くため、上書きそのものではなく拒否経路の不在を示す失敗になった。
+5. 改善案: キュー書き込み helper と conductor-watch の dir_fd 検査を共通実装に寄せる。
+使ったスキル: implement-issue、write-pull-request、write-issue、ja-text-communication
