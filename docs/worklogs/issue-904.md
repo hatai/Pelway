@@ -561,7 +561,14 @@ codex r44（head e92e81af）の request-changes（must-fix 8・nit 2）への対
 ## 実装者メモ（round 45）
 codex r45（head c620ba34）の request-changes（must-fix 4・nit 2）への対応。
 - must-fix 1: SARGS で security-scan 以外の install を「省略かリテラルの true」に限定し、式指定（`install: ${{ ... }}`）を拒否。sinst-expr（install の式指定）と sargs-scan（security-scan で install: false を保ったまま install_args を追加）を追加。
-- must-fix 2: .with.version の yq 側の抽出に NUL バイト検査を加え、CTRL sentinel を Bash 側で「制御文字」として報告（ver-ctrl）。NUL はコマンド置換で脱落して通常の版に見えるため。改行は従来どおり形式違反のまま。
+- must-fix 2: .with.version の yq 側の抽出に NUL バイト検査を加え、CTRL sentinel を Bash 側で「制御文字」として報告（ver-ctrl）。NUL はコマンド置換で脱落して通常の版に見えるため。値の途中の改行は従来どおり形式違反（末尾の改行はコマンド置換が落とすため通常の版と同じ扱い）。
 - must-fix 3: pin を持つ job で `actions/checkout` の `with.ref` を拒否する CKREF を追加（ckref fixture）。
 - must-fix 4: security-scan の pin job は Assert より後に `mise install --locked ` で始まる run step を要求する SINST を追加（sinst-nolock fixture）。
 - nit: ver-delim1（v2026x12.0、先頭の区切りだけを変えた版）を追加。dev-environment.md の nightly の説明を「定期実行は main、手動実行は選択したブランチ」に修正。
+## 実装者メモ（round 46）
+codex r46（head 3a06eb4d）の request-changes（must-fix 4・nit 3）への対応。
+- must-fix 1: SINST の I マーカーは if/shell/env/working-directory/coe 無しの run が、job ごとの導入コマンド（gitleaks = `mise install --locked aqua:gitleaks/gitleaks`、osv-scanner = `aqua:google/osv-scanner`）と完全一致を要求。sinst-if（if: false）・sinst-tool（別 CLI）・sinst-order（Assert より前）を追加。
+- must-fix 2: sinst-scan に正常な導入 step を足し、期待診断を SARGS 固有の `install_args` に絞って SINST 側の診断と交差しないようにした。
+- must-fix 3: CKREF は `with.repository` も拒否（ckref-repo fixture）。
+- must-fix 4: `with.bootstrap` の非 false を全 Setup の違反に（sbootstrap fixture。hk-all の HKARGS とは別に SARGS の両腕に追加）。
+- nit: ver-under-y（v2025.12.0、前年の版）を追加。正常系はファイルごとに rc=0 も確認するループに変更。round 45 のメモの「改行は従来どおり形式違反」を「値の途中の改行」に限定し、末尾改行が落ちる挙動を明記。
