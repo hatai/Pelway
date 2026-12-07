@@ -548,3 +548,13 @@ codex r43（head 8dddba31）の request-changes（must-fix 9・nit 2）への対
 - must-fix 8: SARGS で security-scan 以外の全 mise-action step に `with.install_args == "--locked"` を要求（sargs fixture）。security-scan には workflow env の `MISE_ENV: security` が存在することを MENV で要求（mise-env-none fixture。security-scan の Setup は install: false で install_args を持たない設計のため SARGS の対象外）。
 - must-fix 9: assert-mise-version.sh のスタブに `2026.11.5 linux-x64 2026.12.0`（先頭項目が不一致で後続に期待値）を追加し、先頭項目比較を固定。
 - nit: 冒頭コメントの複数行値の説明を「コマンド置換は末尾の改行を落とすため、値の途中の改行を検査する」に。dev-environment.md の workflow_dispatch の完走の記述を「同じ sha の実行が重ならない限り完走」に修正。
+## 実装者メモ（round 44）
+codex r44（head e92e81af）の request-changes（must-fix 8・nit 2）への対応。
+- must-fix 1: 行結合の際に残った行末の余分な `"` 4 箇所を除去し、svc-ports・svc-keycase・ndb の fixture が expect_bad の引数に呑まれて実行されなくなっていたのを修正。svc-port は interval・timeout・retries も削れていたので正常 options に戻し verify_test_nightly も追加。
+- must-fix 2/3: SARGS はファイルごとの install・install_args の組み合わせ照合に変更（security-scan は install: false かつ install_args 無し、それ以外は install: false でないかつ install_args: --locked）。sinst-scan（install: false 削除）・sinst-bump（bump への install: false 追加）・sargs-val（--yes への値変更）を追加。
+- must-fix 4: security-scan の env を未変換 doc の `.env.MISE_ENV` と `security` の完全一致で追加照合し、mise_env-key（キーの小文字化）を追加。yq 側の MENV（小文字化 doc での存在確認）は残す。
+- must-fix 5: pinloss-* の期待診断を `$f: job $miss` のファイル名・ジョブ名の組で照合するようにし、別ファイルの診断で通る弱体化を検出。
+- must-fix 6: NDBURL に Assert より前の T が無い（A.*T）のマーカー順序条件を追加し、ndb-shell・ndb-working-directory・ndb-continue-on-error（属性 1 つずつ）・ndb-order（verify_test を Setup の前に）・ndb-val（接続先 URL のポートだけ変更）を追加。
+- must-fix 7: ver-delim（v2026.12x0）を追加し、版の区切り `\.` を `.` に弱める差分を検出。末尾改行がコマンド置換で落ちる挙動は round 43 のコメント修正済み。
+- must-fix 8: setup-bg（Setup だけに background: true）を追加し、JBG の対象を Assert だけに狭める差分を検出。
+- nit: dev-environment.md の `actions: write` の説明を「PR 作成・更新後の workflow_dispatch」に修正。NDBURL の診断を「件数・実行条件・順序が指定と違うか、接続先が無い」に分けて、if: false でも「接続先が無い」と出る誤解を解消。
