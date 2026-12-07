@@ -28,7 +28,7 @@
 - 失敗の筋: mise-action を使う workflow の `version:` が、HTTP 618 をリトライしない v2026.12.0 未満の版のままになっている
   確かめ方: `bash scripts/tests/mise-pin.test.sh`（実装前は 4 workflow が失敗、実装後は `PASS mise-pin`）
 - 失敗の筋: `version:` を上げても `Assert mise version` ステップが旧版を検証したままで、導入ステップの直後に落ちる
-  確かめ方: 同テストの前半（`version: v2026.12.0` と `grep -q "2026\.11\.5"` の一時 workflow で失敗すること）と後半（リポジトリの workflow で一致すること）
+  確かめ方: 同テストの前半（`version: v2026.12.0` に対し Assert が共通スクリプトへ旧版 `2026.11.5` を渡す一時 workflow で失敗すること）と後半（リポジトリの workflow で pin と Assert の引数が一致すること）
 - 失敗の筋: workflow どうしで版が食い違う
   確かめ方: 同テストの前半（`version:` が 2 つある一時 workflow で失敗すること）と後半
 - なし（理由: 受け入れ条件 1 は切り分けコメント https://github.com/hatai/Pelway/issues/904#issuecomment-7337310604 に結果が残っており、コードで確かめるものではない）
@@ -73,7 +73,7 @@
 - 失敗の筋: jdx/mise-action を使うのに `version:` の pin が無い workflow があり、pin の抽出が 0 件で検査が飛ぶ
   確かめ方: 同テストの前半（`version:` の無い一時 workflow で失敗すること）と後半（`uses: jdx/mise-action` があって pin が 0 件なら違反にすること）
 - 失敗の筋: `version:` を上げても `Assert mise version` ステップが旧版を検証したままで、導入ステップの直後に落ちる
-  確かめ方: 同テストの前半（`version: v2026.12.0` と `grep -q "2026\.11\.5"` の一時 workflow で失敗すること）と後半（リポジトリの workflow で一致すること）
+  確かめ方: 同テストの前半（`version: v2026.12.0` に対し Assert が共通スクリプトへ旧版 `2026.11.5` を渡す一時 workflow で失敗すること）と後半（リポジトリの workflow で pin と Assert の引数が一致すること）
 - 失敗の筋: workflow どうしで版が食い違う
   確かめ方: 同テストの前半（`version:` が 2 つある一時 workflow で失敗すること）と後半
 - なし（理由: 受け入れ条件 1 は切り分けコメント https://github.com/hatai/Pelway/issues/904#issuecomment-7337310604 に結果が残っており、コードで確かめるものではない）
@@ -111,7 +111,7 @@
 - 失敗の筋: jdx/mise-action を使うのに `version:` の pin が無い workflow があり、pin の抽出が 0 件で検査が飛ぶ
   確かめ方: 同テストの前半（`version:` の無い一時 workflow で失敗すること）と後半（`uses: jdx/mise-action` があって pin が 0 件なら違反にすること）
 - 失敗の筋: `version:` を上げても `Assert mise version` ステップが旧版を検証したままで、導入ステップの直後に落ちる
-  確かめ方: 同テストの前半（`version: v2026.12.0` と `grep -q "2026\.11\.5"` の一時 workflow で失敗すること）と後半（リポジトリの workflow で一致すること）
+  確かめ方: 同テストの前半（`version: v2026.12.0` に対し Assert が共通スクリプトへ旧版 `2026.11.5` を渡す一時 workflow で失敗すること）と後半（リポジトリの workflow で pin と Assert の引数が一致すること）
 - なし（理由: 受け入れ条件 1 は切り分けコメント https://github.com/hatai/Pelway/issues/904#issuecomment-7337310604 に結果が残っており、コードで確かめるものではない）
 - なし（理由: 受け入れ条件 2〜4 は main に入った後の nightly の run で確かめるもので、この PR の差分では確かめられない）
 
@@ -151,7 +151,7 @@
 - 失敗の筋: jdx/mise-action を使うのに `version:` の pin が無い workflow があり、pin の抽出が 0 件で検査が飛ぶ
   確かめ方: 同テストの前半（`version:` の無い一時 workflow で失敗すること）と後半（`uses: jdx/mise-action` があって pin が 0 件なら違反にすること）
 - 失敗の筋: `version:` を上げても `Assert mise version` ステップが旧版を検証したままで、導入ステップの直後に落ちる
-  確かめ方: 同テストの前半（`version: v2026.12.0` と `grep -q "2026\.11\.5"` の一時 workflow で失敗すること）と後半（リポジトリの workflow で一致すること）
+  確かめ方: 同テストの前半（`version: v2026.12.0` に対し Assert が共通スクリプトへ旧版 `2026.11.5` を渡す一時 workflow で失敗すること）と後半（リポジトリの workflow で pin と Assert の引数が一致すること）
 - なし（理由: 受け入れ条件 1 は切り分けコメント https://github.com/hatai/Pelway/issues/904#issuecomment-7337310604 に結果が残っており、コードで確かめるものではない）
 - なし（理由: 受け入れ条件 2〜4 は main に入った後の nightly の run で確かめるもので、この PR の差分では確かめられない）
 
@@ -273,7 +273,7 @@
 ## 失敗の筋の見直し（round 9）
 
 - 失敗の筋: `.with.version` にリテラルブロックなど改行を含む値を置くと、行に分けて検査する実装では各行が形式に合い、重複除去と workflow 間比較で 1 つの pin に集約される。Action に渡るのは改行を含む 1 つの値で、版としては無効
-  確かめ方: 同テストの前半（2 行の `v2026.12.0` をリテラルブロックに入れた一時 workflow で失敗すること）と、step の値を base64 で 1 つずつ取り出して全体を照合すること
+  確かめ方: 同テストの前半（2 行の `v2026.12.0` をリテラルブロックに入れた一時 workflow で失敗すること）と、step の値を base64 で 1 つずつ取り出して全体を照合すること（デコードは `$(... | base64 -d)` で、コマンド置換が末尾の改行を落とす。mise-action も入力の前後空白を除くため、末尾改行だけの差で選ばれる版は変わらない）
 - 失敗の筋: Assert の `run` の厳密な形の照合に `.*` が残ると、末尾に正常終了する処理を足して版が違っても step を成功にできる。grep の部分一致では pin と別バージョンの出力（2026.12.1 と 2026.12.10）が当たる
   確かめ方: 同テストの前半（`|| true`・末尾に処理を足す・先頭に別コマンドを置く・旧形式の grep の各一時 workflow で失敗すること）と、共通スクリプト `scripts/assert-mise-version.sh` の機能試験（stub の mise で部分一致・不一致・一致を確かめる）
 - なし（理由: 受け入れ条件 1 は切り分けコメント https://github.com/hatai/Pelway/issues/904#issuecomment-7337310604 に結果が残っており、コードで確かめるものではない）
@@ -506,3 +506,8 @@ codex r35（head 47812cb2）の request-changes（must-fix 3・nit 2）への対
 - must-fix 2: services の postgres 許可を検証済み構成（nightly.test・verify.coverage）の job に限定。それ以外の job に service がある・postgres 以外の service 名は JSVC で違反。
 - must-fix 3: environment・services の fixture に runs-on を補い、狙った検査だけで失敗するようにした。jq の `not` は後置 pipe 専用（前置 `not(x)` は構文エラー）でハマった。
 - nit: verify.yml の octocov コメント「増減計測」を「レポートの生成・保存」に、mise-bump.yml の「pull_request が起動しない」を「承認待ちになる」に修正。
+## 実装者メモ（round 36）
+codex r36（head 84fde562）の request-changes（must-fix 3・nit 2）への対応。
+- must-fix 1: hk-all の step 列に H（無条件の `hk check --all`）を加え、nightly_hk_steps で S→A→H の順を要求。`if:` 付き hk step の fixture 追加。
+- must-fix 2: 許可 job の postgres.options が pg_isready のヘルスチェックを持つことも JSVC で要求（exit 1 差し替えの fixture 追加）。must-fix 3: job-container fixture に runs-on を補い、期待文字列を JCTNR 固有の文言にした。
+- nit: 作業ログの `grep -q` 照合の記述を共通スクリプト引数の照合に、base64 デコードの説明に `$(...)` が末尾改行を落とす旨を追記。二重引用符内の `""` が bash に吞まれる罠に再度ハマった。
