@@ -30,3 +30,25 @@
 6. 改善案: `.agents/skills/review-pr/SKILL.md` のツール一覧チェックは、Devin の `mcp_call_tool` が見えても拒否される点と exec 経由の確認方法をもっと早く区別して書ける。今回は `t3-code` の一覧と実行可否を分ける文と、`T3_ACP_MCP*` の名前だけを見る確認を足した
 
 使ったスキル: implement-issue、ja-text-communication、writing-for-agents
+
+## 失敗の筋（round 2 の最終）
+
+- 残した筋: PR が `Closes #479` のままだと、claude_review の実測が残る Issue 全体をこの PR が閉じた形になる。最終差分では PR 本文を `Refs #479` にし、本 PR が devin_review 分であることと claude_review の実測が Issue に残ることを明記する（開発リードの直接指示による）
+- 残した筋: Devin CLI のレビュー担当が runtimeMode を確認する術がなく、full-access と approval-required を区別できない。最終差分では委託・起動の `Assigned:` 行に runtimeMode を載せ、skill `review-pr` がその値を照合する
+- 外した筋: claude_review をこの round で実測して記録する筋。開発リードの指示が「実測するのではなく Issue に残す」なので対象外とした
+
+## 実装者メモ（round 2）
+
+対象 head: 032c44dd7858d8a02a3ba4a8501ef4cbeb5981ec
+
+レビュー（devin/swe-2-1-high/default、run 7484304010、verdict=request-changes、must-fix 2、文書のずれ nit 2）への対応:
+
+1. must-fix 1（`Closes #479` と claude_review の未実測）: 指摘どおり。開発リードの直接指示は claude_review を実測するのではなく `Refs #479` に変えて Issue を閉じない形なので、PR 本文の参照を `Refs #479` にし、devin_review 分であることと claude_review の実測が Issue に残ることを明記する。implement-issue の「`Closes #<N>` を入れる」既定から外れる根拠はこの直接指示で、範囲は PR #1052 の参照形式だけ
+2. must-fix 2（runtimeMode の確かめ方が無い）: 委託・起動の `Assigned:` 行に `runtimeMode=` を載せ、skill `review-pr` が 2 行目の値を期待値と照合する形にした。`Reviewer:` 行は従来どおり Assigned の残りをそのまま写すため runtimeMode も残る
+3. nit（「次の 3 つ」）: 実際の列挙は 4 項目なので「次の 4 つ」に直した
+4. nit（`T3_ACP_MCP_*` の扱い）: exec 経由の MCP 呼び出しは sandbox を迂回しうるため、緩い dev-environment の記述ではなく review-pr の fail-closed を正本にそろえた。1 つでも返れば設定の不備とし、運用条件にも「返さない」を足した
+5. 曖昧だった文: 「値は、指揮役の指示の 2 行目 `Assigned: role=implement agent=... model=... effort=...` から写す」（`.agents/skills/implement-issue/SKILL.md`「手順 7」）。Implementer 側には runtimeMode を足さず、reviewer の Assigned だけに足す範囲と解釈した
+6. 詰まった箇所: `error: wrong runtime` の立て直しが runbook では担当に関係なく `auto-accept-edits` になっていた。レビュー指摘の範囲を確かめる中で見つけた整合不足なので、Codex・Claude は `auto-accept-edits`、Devin CLI は `approval-required` に分けた
+7. 足りなかった情報・検証手段: runtimeMode そのものを T3 の側から独立に読む方法はこの PR では確かめていない。レビューで示された方針どおり、委託・起動の Assigned 行に書いた値との照合に留める
+
+使ったスキル: implement-issue、receiving-code-review
