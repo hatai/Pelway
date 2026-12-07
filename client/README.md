@@ -40,6 +40,12 @@ bun check          # 型検査
 bun test           # 試験
 ```
 
+## デモサーバーへの接続
+
+renderer はローカルのデモサーバーへ直接 fetch する。接続先は開発版と配布版で同じ `http://127.0.0.1:8787` とし、CSP の `connect-src` でもこの Origin だけを許す。サーバー側は `pelway://app`（配布版）と `http://localhost:5173`（electron-vite の開発版）の Origin だけを既定で許し、環境変数 `PELWAY_CORS_ALLOWED_ORIGINS` で差し替える。8787 は起動スクリプト（#390・#757）でも同じ固定ポートを使う前提の暫定値で、既存の通信層の仮既定と合わせてある。
+
+`PELWAY_CORS_ALLOWED_ORIGINS` はカンマ区切りの完全一致の Origin だけを受け付ける。例: `PELWAY_CORS_ALLOWED_ORIGINS=pelway://app,http://localhost:5173`。前後の空白は除くが、空白区切り、空要素、`*`、path/query/fragment 付きの値は起動失敗にする。
+
 ## IPC のチャンネルを足すとき
 
 `packages/contracts/src/ipc.ts` に宣言し、main のハンドラ（送り元を `isTrustedSender` で確かめる）、preload、画面の模擬（`@octanejs/electron` の `installElectronBridge`）を同じ変更で直す。`@octanejs/electron` から使うのは、`invoke`/`on` だけで動くフック（`useInvoke`・`useInvokeState`・`useIpcEvent`）と試験用の模擬だけで、組み込みの `octane:*` のチャンネルに頼るフックとヘルパー（アプリの情報と終了・窓の状態と操作・テーマ・ダイアログ・シェル・クリップボード・ディスプレイの情報）は使わない。

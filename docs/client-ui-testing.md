@@ -30,7 +30,7 @@
 - renderer の CSP は `client/apps/desktop/src/renderer/index.html` の `<meta http-equiv="Content-Security-Policy">` が正本。試験では HTML を読み、directive ごとに分解して確かめる（例は `client/apps/desktop/src/renderer/csp.test.ts`）。
 - `script-src 'self'` と `object-src 'none'` を外さない。外部のスクリプトや object を足す変更は、ADR 0014 のセキュリティの既定に反する。
 - `frame-ancestors` は `<meta>` の CSP では効かないので、HTML に書かない。窓の遷移と新しい窓は main の `hardenWebContents` で止める。
-- サーバーへ renderer から直接 fetch する通信を入れるときは、CSP に `connect-src` を足し、接続先を自前の server に絞る。具体的な値は #817 で決める。`connect-src` を足したら `csp.test.ts` も同じ変更で直す。
+- サーバーへ renderer から直接 fetch する通信では、CSP の `connect-src` で接続先を自前の server に絞る。現在の正本は `http://127.0.0.1:8787` で、開発版と配布版で同じ値を使う。`connect-src` を変えるときは `csp.test.ts` も同じ変更で直す。
 
 ## 5. この文書の試験で確かめられないもの
 

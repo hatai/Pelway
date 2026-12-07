@@ -196,15 +196,16 @@ fn header_line_without_colon_is_400() {
     assert_eq!(status, 400);
 }
 
-// Content-Length が無い要求は 400（ヘッダーのみで閉じる）。
+// Content-Length が無い要求の本文は空として読む。ブラウザの GET と preflight は
+// 通常 Content-Length を付けない。ここでは GET が経路に無いため 405 になる。
 #[test]
-fn missing_content_length_is_400() {
+fn missing_content_length_is_an_empty_body() {
     let server = serve("127.0.0.1:0".parse().unwrap(), ledger()).expect("serve");
     let (status, _) = raw(
         addr_of(&server),
         b"GET /v1/approvals/x/comments HTTP/1.1\r\nHost: demo.local\r\n\r\n",
     );
-    assert_eq!(status, 400);
+    assert_eq!(status, 405);
 }
 
 // 本文の途中で接続が切れたら 400。
