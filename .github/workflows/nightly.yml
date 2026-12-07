@@ -1,4 +1,4 @@
-# main の総点検（Issue #180）。PR の verify（verify.yml）では実行しない重い検査を、
+# main の総点検（Issue #180）。PR の verify（verify.yml）より重い検査を、
 # 毎晩 main に対して実行し、merge 後の main の劣化（テスト・文書検証・依存の健全性）を
 # 翌朝の指揮役の巡回までに検出する。
 #
