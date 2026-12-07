@@ -20,3 +20,9 @@
 3. 仮定と解釈: 最初の `--apply` scan が履歴記録を投稿し、候補化は `--through` 以前の利用できる連続4週窓をすべて評価する。closed candidate の証拠だけでは再発とみなさず、closed な候補に記録されていない証拠が3件以上になったときだけ再起票する。4. 足りなかった情報: GitHub のクローズ関係は本文解析では取れないため GraphQL `closedByPullRequestsReferences` を使う。
 5. 改善案: 週次機械記録は JSON を直接人が読む形なのでサイズが大きい。運用で Issue コメント上限に近づくなら、週次ダイジェスト本体の例示数を絞るか記録表現を見直す候補にする。verify は RUSTSEC-2026-0649/0650 のため serde_json 1.0.157 への更新が必要だった。
 使ったスキル: implement-issue、receiving-code-review、write-pull-request
+## 実装者メモ（round 3）
+対象 head: c665ef8dae5e2b756f3d048b560f2f761690a9d9
+1. 詰まった箇所: 手順6。最初に誤って worktree 内 target へ verify を書いて disk full になり、生成した build artifact だけを削除して `CARGO_TARGET_DIR=/tmp/pelway-target-987 TMPDIR=/dev/shm` に戻した。2. 曖昧だった文: 「マージ当日は UTC の暦日で期間を切るのではなく、実際のマージ時刻を境に前後へ分ける。」（docs/agents/command-team-details.md「候補化と効果測定の記録」）
+3. 仮定と解釈: 前後4週の外端もマージ時刻±28×24時間とし、週次データの有無だけ UTC 日付で確かめる。保存済みの週はローカル再分類より Issue #1023 の記録を正本とし、digest 投稿前の archive だけが書き込みを確定する。4. 足りなかった情報・検証手段: 分類スレッドへ渡す過去分類は GitHub の正本から親が事前に cache する必要があった。`archive` の read-only sync、archive 後の部分 worktree、local 改変、境界時刻を fake GitHub API で確かめた。
+5. 改善案: docs/agents/command-team-details.md の「レビュー指摘の週次ダイジェスト」に、機械記録だけ残って digest が無い週の再開手順を状態遷移図で足すとよい。
+使ったスキル: implement-issue、receiving-code-review
