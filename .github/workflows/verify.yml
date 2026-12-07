@@ -413,8 +413,8 @@ jobs:
           PELWAY_DATABASE_URL: postgres://postgres:postgres@localhost:5432/postgres
         run: mise run coverage
 
-      # octocov で coverage レポート（増減表示）を作る。レポートの保存・比較は
-      # GitHub Actions の artifact のみ（.octocov.yml の report.datastores / diff.datastores）。
+      # octocov で coverage レポートを作る。レポートの保存は
+      # GitHub Actions の artifact のみ（.octocov.yml の report.datastores）。
       # artifact への保存には ACTIONS_RUNTIME_TOKEN が必要で、これは run: ステップには
       # 渡されず action のコンテキストでしか取れないため、公式の octocov-action 経由で
       # 実行する（action は gh-setup で octocov 本体を導入し actions/github-script から

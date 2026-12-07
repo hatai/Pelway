@@ -492,3 +492,11 @@
 対象 head: このコミット自身（失敗の筋: 範囲外の分・時の cron、container/options 経由の環境変数、octocov の文書ずれ）
 1. 詰まった箇所・仮定と解釈・改善案: cron の分（0-59）・時（0-23）を範囲つき正規表現で検査（*/n・a-b・列挙も許容）。container 経由の環境変数はイメージ既定も含めて静的に検証しきれないため、Setup/Assert を持つ job では container を全拒否（JCTNR、検証済み構成=なし）。verify.yml の octocov コメントを実態（main/dispatch 限定・PR コメント設定なし）に修正
 使ったスキル: implement-issue
+
+## 実装者メモ（round 34）
+
+codex r34（head c66323d1）の request-changes（must-fix 3・nit 1）への対応。
+- must-fix 1: NOSCHED の cron 正規表現で `*/0` を排除（`/[0-9]+`→`/[1-9][0-9]*`）。`schedule` の型を `!!seq` に限定し、マップ値の `cron` を誤読しないようにした。fixture 2 件追加（ゼロ幅・マップ形式）。
+- must-fix 2: PINJOB の job で `runs-on`（ubuntu-24.04 固定）・`environment`（承認待ち）・`services`（postgres のみ許可）を検査する JRUN/JAPP/JSVC を追加。fixture 3 件。fixture ヘルパ job_head/job_next/ok_job に runs-on を出させて実 job の形に寄せた。
+- must-fix 3: 4 ワークフローそれぞれに mise-action の Setup が残っていることを確認する存在検査を追加（check_tree が nuses=0 のファイルを読み飛ばすため、pin 削除ごとの退避を防ぐ）。
+- nit: verify.yml の octocov コメントから増減表示・diff.datastores の記述を削除（設定は report.datastores のみ）。
