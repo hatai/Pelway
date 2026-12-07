@@ -46,13 +46,13 @@ want verify-check-results-run "$VERIFY" \
   '.jobs.verify.steps[] | select(.name == "Check results") | .run | @base64' 'ZWNobyAic3RhdGljPSRTVEFUSUNfUkVTVUxUIGxpbnQ9JExJTlRfUkVTVUxUIHRlc3Q9JFRFU1RfUkVTVUxUIgpmb3IgcmVzdWx0IGluICIkU1RBVElDX1JFU1VMVCIgIiRMSU5UX1JFU1VMVCIgIiRURVNUX1JFU1VMVCI7IGRvCiAgaWYgWyAiJHJlc3VsdCIgIT0gInN1Y2Nlc3MiIF07IHRoZW4KICAgIGVjaG8gIjo6ZXJyb3I6OuaknOafu+OCuOODp+ODluOBjOaIkOWKn+OBl+OBpuOBhOOBvuOBm+OCk++8iHN0YXRpYz0kU1RBVElDX1JFU1VMVCBsaW50PSRMSU5UX1JFU1VMVCB0ZXN0PSRURVNUX1JFU1VMVO+8iSIKICAgIGV4aXQgMQogIGZpCmRvbmUK'
 want verify-aggregate-needs "$VERIFY" '.jobs.verify.needs | sort' '[lint, static, test]'
 want verify-check-results-env "$VERIFY" \
-  '.jobs.verify.steps[] | select(.name == "Check results") | .env | (.STATIC_RESULT == "${{ needs.static.result }}" and .LINT_RESULT == "${{ needs.lint.result }}" and .TEST_RESULT == "${{ needs.test.result }}")' 'true'
+  '.jobs.verify.steps[] | select(.name == "Check results") | .env | (.STATIC_RESULT == "${{ needs.static.result }}" and .LINT_RESULT == "${{ needs.lint.result }}" and .TEST_RESULT == "${{ needs.test.result }}" and ((keys | sort | join(",")) == "LINT_RESULT,STATIC_RESULT,TEST_RESULT"))' 'true'
 want verify-check-results-no-coe "$VERIFY" \
   '.jobs.verify.steps[] | select(.name == "Check results") | (."continue-on-error" // false)' 'false'
 want verify-check-results-no-shell "$VERIFY" \
   '.jobs.verify.steps[] | select(.name == "Check results") | has("shell")' 'false'
-want verify-aggregate-no-defshell "$VERIFY" \
-  '.jobs.verify | (.defaults.run.shell // null)' 'null'
+want verify-aggregate-no-defshell-env "$VERIFY" \
+  '.jobs.verify | (((.defaults.run.shell // null) == null) and (((.env // {}) | length) == 0))' 'true'
 
 # --- verify.yml: coverage は main での push と手動実行だけ ---
 want verify-coverage-if "$VERIFY" '.jobs.coverage["if"]' \
@@ -64,7 +64,7 @@ want verify-concurrency-group "$VERIFY" '.concurrency.group' \
 want verify-concurrency-cancel "$VERIFY" '.concurrency["cancel-in-progress"]' 'true'
 
 # --- verify.yml: coverage が pull-requests: write を持たない ---
-want verify-coverage-no-pr-write "$VERIFY" '.jobs.coverage.permissions["pull-requests"]' 'null'
+want verify-coverage-no-pr-write "$VERIFY" '((.jobs.coverage.permissions? // .permissions? // {}) | .["pull-requests"])' 'null'
 
 # --- security-scan.yml: types とジョブごとのドラフト抑止 ---
 want secscan-types "$SECSCAN" '.["on"].pull_request.types' "$TYPES"

@@ -191,7 +191,7 @@ debuginfo を落としても検査の中身（clippy の警告もテストの結
 
 ### nightly（main の総点検）
 
-- `.github/workflows/nightly.yml` が、毎日 19:00 UTC（04:00 JST）の定期実行は main に対して行い、手動実行（`workflow_dispatch`）はブランチ制限がなく選択したブランチに対して実行する。PR の verify では回せない重い検査を対象にし、merge 後の main の劣化を翌朝の指揮役の巡回までに検出する（Issue #180）。
+- `.github/workflows/nightly.yml` が、毎日 19:00 UTC（04:00 JST）の定期実行は main に対して行い、手動実行（`workflow_dispatch`）はブランチ制限がなく選択したブランチに対して実行する。PR より重い検査（PostgreSQL ありの verify-test、hk check --all）と、依存関係の毎晩の再検査（deny-check は PR でも実行するが新規 advisory で落ちうる）を対象にし、merge 後の main の劣化を翌朝の指揮役の巡回までに検出する（Issue #180）。
 - ジョブ構成:
 
 | ジョブ | 実行するもの | PR の verify との違い |
