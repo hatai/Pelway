@@ -97,6 +97,9 @@ check review_runtime_assigned_check .agents/skills/review-pr/SKILL.md \
   '開始時の指示の 2 行目の `Assigned:` の行を読み' \
   '`runtimeMode=approval-required` が書かれていること'
 
+check reviewer_line_template_runtime .agents/skills/review-pr/SKILL.md \
+  'Reviewer: agent=<codex|claude|devin> model=<モデル名> effort=<effort> runtimeMode=<auto-accept-edits|approval-required> security=yes run=<委託記録のコメント ID>'
+
 # 委託・起動の前に instance.review が main の最新の版の dev-environment.md が名指す確認済みインスタンスと一致することを確かめる照合（PR #722 の指摘）。
 check instance_match_implement .agents/skills/implement-issue/SKILL.md \
   'main の最新の版の `docs/dev-environment.md`（読めなければ委託を止める）の「レビュー担当の Codex」「レビュー担当の Claude」「レビュー担当の Devin CLI」の節が名指すインスタンスと一致しなければ'

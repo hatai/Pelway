@@ -241,7 +241,7 @@ Reviewed: <headRefOid>
 - 失敗の筋の確かめ方: 問題なし | 指摘あり
 - 観点ファイル: db-contracts-and-migrations, tests, client-ui のうち適用したもの | なし
 
-Reviewer: agent=<codex|claude|devin> model=<モデル名> effort=<effort>
+Reviewer: agent=<codex|claude|devin> model=<モデル名> effort=<effort> runtimeMode=<auto-accept-edits|approval-required> security=yes run=<委託記録のコメント ID>
 ```
 
 must-fix がなければ「なし」と書く。2 回目以降の round では `## 直った指摘` と `## 撤回した指摘` も必ず書き、該当が無ければ「なし」と書く。自分の初回のレビューでは `## 直った指摘` は書かず、`## 撤回した指摘` には前のレビューの台帳と、hatai の反論によって自分が「hatai の決定」として載せる指摘を書く（どちらも無ければこの節も書かない）。`[残る]` の行は新しい指摘の行と同じく must-fix に数え、その件数を手順 5 の `must-fix:` の行に書く。
