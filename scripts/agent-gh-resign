@@ -35,19 +35,14 @@ trap 'rm -rf "$tmp_dir"' EXIT
 
 write_resign_alert() {
   # conductor-watch が処理するキューに、付け替え後検証の食い違いを残す。書けなくても
-  # 元の失敗を隠さないため、ここでは失敗を警告に留める。
-  local reason="$1" expected="$2" actual="$3" qdir name tmp
+  # 元の失敗を隠さないため、ここでは失敗を警告に留める。一時ファイルは dir_fd と
+  # O_EXCL|O_NOFOLLOW で作り、symlink や FIFO を置かれてもたどらない・停止しない。
+  local reason="$1" expected="$2" actual="$3" qdir name
   qdir="${PELWAY_BOARD_QUEUE_DIR:-/tmp/pelway-board-queue}"
   mkdir -p "$qdir" 2>/dev/null || { warn "conductor-watch への通知を書けません（queue dir を作れません）"; return 0; }
-  name="resign-alert-$(date +%s)-$$-$RANDOM.json"
-  tmp="$qdir/.${name}.tmp"
-  if jq -n --arg repo "$repo" --arg branch "$branch" --arg reason "$reason" \
-       --arg expected "$expected" --arg actual "$actual" \
-       '{kind:"resign-alert",repo:$repo,branch:$branch,reason:$reason,expected:$expected,actual:$actual}' \
-       >"$tmp" 2>/dev/null && mv "$tmp" "$qdir/$name" 2>/dev/null; then
+  if name="$(python3 -I "$(dirname "$0")/agent-gh-write-alert.py" "$qdir" "$repo" "$branch" "$reason" "$expected" "$actual" 2>/dev/null)"; then
     warn "付け替え後検証の食い違いを conductor-watch のキューに残しました（$name）"
   else
-    rm -f "$tmp" 2>/dev/null || true
     warn "conductor-watch への通知を書けませんでした"
   fi
 }

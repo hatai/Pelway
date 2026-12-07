@@ -28,8 +28,9 @@
 - 失敗の筋: createCommitOnBranch の途中に別の push が入り、元ブランチの force 付け替えがそのコミットを上書きする。確かめ方: `bash scripts/tests/agent-gh-resign.test.sh` の `resign_lease_race` で、並行 push fixture が元ブランチに残り、一時ブランチの DELETE が 1 回、非 0で終わることを確かめる。
 - 失敗の筋: 再署名開始前に別の push が追跡 ref を進め、今回送っていないコミットまで再署名の終点に含める。確かめ方: `bash scripts/tests/agent-gh-resign.test.sh` の `resign_track_race` で、追跡 ref が送信 SHA と違うとき API 0 回・リモート先頭不変で中止することを確かめる。
 - 失敗の筋: fetch URL と push URL が別リポジトリを指す remote で、API・fetch・付け替えの対象が分かれて誤った側に一時 ref を作る。確かめ方: `bash scripts/tests/agent-gh-resign.test.sh` の `resign_pushurl_mismatch` で、API 0 回・両側の元ブランチ不変・両側に一時 ref を作らないことを確かめる。
+- 失敗の筋: 付け替え後検証アラートの予測できる一時パスに symlink や FIFO を置き、キュー外のファイルを JSON で上書きする、または書き込みを止める。確かめ方: `bash scripts/tests/agent-gh-resign.test.sh` の `alert_guard_symlink` と `alert_guard_fifo` で、被害ファイル不変・アラート未作成・ timeout せず拒否されることを確かめる。
 
-実装前の筋のうち外したものはない。round 2 で upstream fallback の base 欠落と、bot 名に外部の email を組み合わせたコミットの筋を足した。round 3 でキューの型崩れ、tree 照合、署名済み・署名なしの混在、base 非直結の筋を足した。round 4 で位置引数と remote の取り違えの筋を足した。round 5 で refs/replace の筋を足した。round 6 で push repository の取り違えと並行 push の上書きの筋を足した。round 7 で送信 SHA 固定と fetch URL・push URL の相違の筋を足した。
+実装前の筋のうち外したものはない。round 2 で upstream fallback の base 欠落と、bot 名に外部の email を組み合わせたコミットの筋を足した。round 3 でキューの型崩れ、tree 照合、署名済み・署名なしの混在、base 非直結の筋を足した。round 4 で位置引数と remote の取り違えの筋を足した。round 5 で refs/replace の筋を足した。round 6 で push repository の取り違えと並行 push の上書きの筋を足した。round 7 で送信 SHA 固定と fetch URL・push URL の相違の筋を足した。round 8 でアラート一時ファイルの symlink/FIFO の筋を足した。
 ## 実装者メモ（round 1）
 対象 head: 1ed88f089cec861a336bddb6613c7a49cbf00f30
 1. 詰まった箇所: 手順 6 の `mise run verify`: 2 回ともホスト全体のディスク満杯で Rust のリンク段が `No space left on device` / Bus error で潰れ、コードの失敗と環境起因の失敗を分けるために空き容量とログを照合した。テスト番号の直し中にもディスク満杯でテスト末尾が欠け、直前の出力から復元して `bash -n` と対象テストで確かめた。
