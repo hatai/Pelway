@@ -26,8 +26,10 @@
 - 失敗の筋: refs/replace で内容だけを差し替えたコミットを読み、実際に push したものと違う内容に Verified 署名を付ける。確かめ方: `bash scripts/tests/agent-gh-resign.test.sh` の `resign_replace_fixture` で、replace ref を置いても元の内容が再現されることを確かめる。
 - 失敗の筋: fallback の実 push repository を upstream の remote と取り違え、今回 push していない remote の同名ブランチを見て署名しない、または範囲外を付け替える。確かめ方: `bash scripts/tests/agent-gh-resign.test.sh` の `pushreal_branch_pushremote_mismatch`・`pushreal_pushdefault_mismatch`・`pushreal_repo_only_mismatch`・`pushreal_positional_beats_repo`・`pushreal_url_single` で、upstream 側の ref API が 0 回であることを確かめる。
 - 失敗の筋: createCommitOnBranch の途中に別の push が入り、元ブランチの force 付け替えがそのコミットを上書きする。確かめ方: `bash scripts/tests/agent-gh-resign.test.sh` の `resign_lease_race` で、並行 push fixture が元ブランチに残り、一時ブランチの DELETE が 1 回、非 0で終わることを確かめる。
+- 失敗の筋: 再署名開始前に別の push が追跡 ref を進め、今回送っていないコミットまで再署名の終点に含める。確かめ方: `bash scripts/tests/agent-gh-resign.test.sh` の `resign_track_race` で、追跡 ref が送信 SHA と違うとき API 0 回・リモート先頭不変で中止することを確かめる。
+- 失敗の筋: fetch URL と push URL が別リポジトリを指す remote で、API・fetch・付け替えの対象が分かれて誤った側に一時 ref を作る。確かめ方: `bash scripts/tests/agent-gh-resign.test.sh` の `resign_pushurl_mismatch` で、API 0 回・両側の元ブランチ不変・両側に一時 ref を作らないことを確かめる。
 
-実装前の筋のうち外したものはない。round 2 で upstream fallback の base 欠落と、bot 名に外部の email を組み合わせたコミットの筋を足した。round 3 でキューの型崩れ、tree 照合、署名済み・署名なしの混在、base 非直結の筋を足した。round 4 で位置引数と remote の取り違えの筋を足した。round 5 で refs/replace の筋を足した。round 6 で push repository の取り違えと並行 push の上書きの筋を足した。
+実装前の筋のうち外したものはない。round 2 で upstream fallback の base 欠落と、bot 名に外部の email を組み合わせたコミットの筋を足した。round 3 でキューの型崩れ、tree 照合、署名済み・署名なしの混在、base 非直結の筋を足した。round 4 で位置引数と remote の取り違えの筋を足した。round 5 で refs/replace の筋を足した。round 6 で push repository の取り違えと並行 push の上書きの筋を足した。round 7 で送信 SHA 固定と fetch URL・push URL の相違の筋を足した。
 ## 実装者メモ（round 1）
 対象 head: 1ed88f089cec861a336bddb6613c7a49cbf00f30
 1. 詰まった箇所: 手順 6 の `mise run verify`: 2 回ともホスト全体のディスク満杯で Rust のリンク段が `No space left on device` / Bus error で潰れ、コードの失敗と環境起因の失敗を分けるために空き容量とログを照合した。テスト番号の直し中にもディスク満杯でテスト末尾が欠け、直前の出力から復元して `bash -n` と対象テストで確かめた。
@@ -76,4 +78,13 @@
 3. 仮定と解釈: pre-push の入力には ref 更新行だけで remote 引数は残らないため、Git と同じ優先順位（コマンド行の repository、`--repo`、`branch.<branch>.pushRemote`、`remote.pushDefault`、upstream）で解釈する方を取った。URL や未登録名は upstream の追跡 ref と対応付けられないため確定できず、base を渡さない。`--repo` より位置引数の repository を優先する。
 4. 足りなかった情報・検証手段: remote 解決の negative test は upstream 側に関係ない署名なしコミットを置いた実物の git remote で行い、誤って upstream を選ぶ旧実装だけが API を呼ぶことを red-check で確かめた。lease の race はローカル bare remote で mock graphql から並行 push を注入し、実物の git の lease 拒否を通した。実 GitHub の挙動そのものではない。
 5. 改善案: push repository 解決を独立 helper に切り、URL 正規化の表も試験する。付け替え後の tree 再検証は `FETCH_HEAD^{tree}` を読む形に分けて見直す。
+使ったスキル: implement-issue、write-pull-request、ja-text-communication
+
+## 実装者メモ（round 7）
+対象 head: a81ee51ab44c2434165af8410c824e128640abb5
+1. 詰まった箇所: pushurl mismatch の fixture では、other 側へ push すると other の追跡 ref にも同じコミットが見え、base 全ゼロでは今回の範囲が空になって URL 検査へ届かなかった。base をブランチ分岐点に固定して再現した。
+2. 曖昧だった文: 「実際の push 先と API・fetch 先が一致すると確かめられる場合だけ一時 ref を作る」。
+3. 仮定と解釈: `git remote get-url` / `git remote get-url --push` が返す実効 URL を比べ、文字列が違うときは両方から同じ owner/repo を parse できる場合だけ続ける。parse できない相違は fail-closed にし、文字列が同じ local bare remote は従来の `gh repo view` fallback を残す。nit は、318 行目が登録名照合と URL 相違時の扱いを説明できていなかったため直した。
+4. 足りなかった情報・検証手段: 実 GitHub で fetch URL と push URL を別リポジトリに向けた挙動は確かめられず、local bare remote と mock API で fail-closed の境界を確かめた。送信 SHA の受け渡しは spy の `agent-gh-resign` で明示・省略の両経路を確かめた。
+5. 改善案: GitHub URL の normalize と remote 解決を一つの helper に寄せ、許可する表記の表を試験する。
 使ったスキル: implement-issue、write-pull-request、ja-text-communication
