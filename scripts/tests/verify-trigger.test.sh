@@ -44,6 +44,11 @@ want verify-check-results-no-if "$VERIFY" \
   '.jobs.verify.steps[] | select(.name == "Check results") | has("if")' 'false'
 want verify-check-results-run "$VERIFY" \
   '.jobs.verify.steps[] | select(.name == "Check results") | .run | (test("for [^\\n]*\\$STATIC_RESULT[^\\n]*\\$LINT_RESULT[^\\n]*\\$TEST_RESULT") and test("!= \"success\"") and test("exit 1"))' 'true'
+want verify-aggregate-needs "$VERIFY" '.jobs.verify.needs | sort' '[lint, static, test]'
+want verify-check-results-env "$VERIFY" \
+  '.jobs.verify.steps[] | select(.name == "Check results") | .env | (.STATIC_RESULT == "${{ needs.static.result }}" and .LINT_RESULT == "${{ needs.lint.result }}" and .TEST_RESULT == "${{ needs.test.result }}")' 'true'
+want verify-check-results-no-coe "$VERIFY" \
+  '.jobs.verify.steps[] | select(.name == "Check results") | (."continue-on-error" // false)' 'false'
 
 # --- verify.yml: coverage は main での push と手動実行だけ ---
 want verify-coverage-if "$VERIFY" '.jobs.coverage["if"]' \
