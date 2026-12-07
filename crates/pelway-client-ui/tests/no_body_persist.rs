@@ -9,9 +9,11 @@
 //! 経路は存在しないため、この試験は「無いこと」を固定する:
 //! - (a) 合成 canary 入りの会話状態をメモリに載せたあと、サンドボックスと環境変数が
 //!   指すディレクトリ（字面と symlink の解決先の両方で worktree 内のものだけ）を走査し、
-//!   canary が 0 件であること。サンドボックスは `target/gdpr-13-sandbox/` を基本とし、
-//!   `target/` が worktree 外へ解決される symlink（mbx 管理等）の環境では worktree 内の
-//!   退避先（`.gdpr-13-sandbox/`・git 管理外）へ置く。
+//!   canary が 0 件であること。サンドボックスは `target/gdpr-13-sandbox/` の下の
+//!   テストプロセスごとの leaf を基本とし、`target/` が worktree 外へ解決される
+//!   symlink（mbx 管理等）の環境では worktree 内の退避先（`.gdpr-13-sandbox/`・
+//!   git 管理外）の下の leaf へ置く。nextest がテストを別プロセスで並走させても、
+//!   一方の陽性対照を他方の全体走査が拾わないようにするためである。
 //! - (b) クライアントの動作中の標準出力・標準エラーに canary が出ないこと
 //!   （このテストバイナリを子プロセスとして起動して吸い取る）。
 //! - (c) 陽性対照: 検査関数に canary を含む文字列を渡すと「見つかった」と判定される
@@ -38,6 +40,7 @@
 use std::fs;
 use std::path::{Component, Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use pelway_client_core::approval::{ApprovalMachine, CardView, CommentAttempt, Effect};
 use pelway_client_core::contract::{ApproveError, CardId, TaskState};
@@ -254,17 +257,34 @@ fn keep_inside(root: &Path, candidates: &[PathBuf]) -> (Vec<PathBuf>, Vec<PathBu
     (kept, dropped)
 }
 
+/// このテストプロセスだけが使うサンドボックスの leaf の名前。nextest はテストを
+/// 別プロセスで実行するため、プロセス番号と初期化時刻で leaf を分ける。cargo test が
+/// 同じプロセスで複数のテストを並走させるときは、leaf は共有になるため `sandbox_lock`
+/// がプロセス内の直列化を担う。
+fn sandbox_scope() -> &'static str {
+    static SCOPE: OnceLock<String> = OnceLock::new();
+    SCOPE.get_or_init(|| {
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|duration| duration.as_nanos())
+            .unwrap_or(0);
+        format!("test-run-{}-{nanos:x}", std::process::id())
+    })
+}
+
 /// 走査・陽性対照に使うサンドボックス。解決先が worktree 内の実ディレクトリで
-/// なければならない。基本は `target/gdpr-13-sandbox` だが、`target/` が worktree
-/// 外へ解決される symlink（mbx 管理の共有ストア等）の環境ではその下に作らず
-/// （canary を worktree の外へ書かない）、worktree 内の退避先（`.gdpr-13-sandbox/`・
-/// git 管理外・コミットしない）へ置く。戻り値は解決済み（canonical）パス。
+/// なければならない。基本は `target/gdpr-13-sandbox/<テストプロセスごとの leaf>` だが、
+/// `target/` が worktree 外へ解決される symlink（mbx 管理の共有ストア等）の環境では
+/// その下に作らず（canary を worktree の外へ書かない）、worktree 内の退避先
+/// （`.gdpr-13-sandbox/<テストプロセスごとの leaf>`・git 管理外・コミットしない）へ置く。
+/// 戻り値は解決済み（canonical）パス。
 fn sandbox_dir(root: &Path, root_real: &Path) -> PathBuf {
-    let primary = root.join("target").join("gdpr-13-sandbox");
+    let scope = sandbox_scope();
+    let primary = root.join("target").join("gdpr-13-sandbox").join(scope);
     if let Some(real) = ensure_dir_inside(root_real, &primary) {
         return real;
     }
-    let fallback = root.join(".gdpr-13-sandbox");
+    let fallback = root.join(".gdpr-13-sandbox").join(scope);
     ensure_dir_inside(root_real, &fallback)
         .expect("退避サンドボックスが worktree 内の実ディレクトリとして作れること")
 }
@@ -294,12 +314,38 @@ fn scan_roots() -> Vec<PathBuf> {
     kept
 }
 
-/// サンドボックス全体を走査する試験どうしの並走を避ける鍵（(a)(c)(d)(f) で共有）。
-/// 陽性対照 (c)・(f) が一時的に canary 入りファイルを作るため、(a)(d) の走査と
-/// 直列に動かす。
+/// 同じテストプロセス内でサンドボックス全体を走査する試験どうしの並走を避ける鍵
+/// （(a)(c)(d)(f) で共有）。cargo test では複数のテストが同じ leaf を使うため、
+/// 陽性対照 (c)・(f) が一時的に canary 入りファイルを作る間は (a)(d) の走査と直列に
+/// 動かす。nextest が分ける別プロセス間では、leaf 自体がプロセスごとに分かれる。
 fn sandbox_lock() -> &'static Mutex<()> {
     static LOCK: OnceLock<Mutex<()>> = OnceLock::new();
     LOCK.get_or_init(|| Mutex::new(()))
+}
+
+/// sandbox はテストプロセスごとの leaf に分かれていること。nextest がテストを
+/// 別プロセスで並走させても、一方の陽性対照を他方の全体走査が拾わない前提を固定する。
+#[test]
+fn sandbox_dir_is_scoped_to_the_test_process() {
+    let sandbox = sandbox_dir(&workspace_root(), &worktree_real());
+    let scope = sandbox
+        .file_name()
+        .and_then(|name| name.to_str())
+        .expect("sandbox の leaf が UTF-8 の名前を持つこと");
+    assert!(
+        scope.starts_with(&format!("test-run-{}-", std::process::id())),
+        "sandbox がテストプロセスごとの leaf であること: {}",
+        sandbox.display()
+    );
+    let base = sandbox
+        .parent()
+        .and_then(|parent| parent.file_name())
+        .and_then(|name| name.to_str());
+    assert!(
+        matches!(base, Some("gdpr-13-sandbox") | Some(".gdpr-13-sandbox")),
+        "プロセスごとの leaf が既存の sandbox 基盤の下にあること: {}",
+        sandbox.display()
+    );
 }
 
 // ---- クライアントを canary 入りで動かす（メモリ上だけ） ----
