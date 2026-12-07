@@ -3,6 +3,9 @@
 # Docs: https://gh.io/actions-lockfile
 version: 'v0.0.3'
 workflows:
+    '.github/workflows/codeql.yml':
+        - 'actions/checkout@v7.0.1'
+        - 'github/codeql-action@v4.39.5'
     '.github/workflows/impacted-targets.yml':
         - 'trunk-io/login@v1.0.1'
     '.github/workflows/mise-bump.yml':
@@ -46,6 +49,11 @@ dependencies:
         commit: 'sha1-3a2844b7e9c422d3c10d287c895573f7108da1b3'
         owner_id: 44036562
         repo_id: 205262760
+    'github/codeql-action@v4.39.5':
+        ref: 'v4.39.5'
+        commit: 'sha1-915412ff23e8b7659517e607487dbeae018f2934'
+        owner_id: 9919
+        repo_id: 259445878
     'jdx/mise-action@v5.3.0':
         ref: 'v5.3.0'
         commit: 'sha1-924e7c586e33d7d4bae9c14e26c5d22e2beb6e78'
