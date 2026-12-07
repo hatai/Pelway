@@ -525,5 +525,9 @@ codex r39（head e4b94ddf）の request-changes（must-fix 5・nit 3）への対
 - 罠: yq v4.54.3 は Go 版で gojq ではない（gsub/splits/\u エスケープ不可）。二重引用符の yq プログラム内で比較文字列の引用符を書くには `\\\"` が要るが、今回は strenv(PGOPTS) に逃がして回避。python replace の同文マッチで `| tostring |` 残りと余分な閉じ括弧が混ざり parse 失敗したのは、抽出したプログラムを単体で yq に通して潰した。
 ## 実装者メモ（round 40）
 codex r40（head a48f5c4b）の request-changes（must-fix 4）への対応。
-- must-fix 1: VTSK は verify_test の件数に加え、step 列を A（Assert）/T（verify-test）のマーカー列に変え `A.*T` を要求（Assert より後）。Assert より前に置く vtsk-order fixture 追加。must-fix 2: 許可 job の services.postgres は options ではなくマップ全体を tojson(0) で strenv(PGSVC) と完全一致（image・env・ports・options の digest 込み構成）。options を変えず env だけ空にする svc-env fixture。must-fix 3: verify_test が 2 件の vtsk-dup fixture（`!= 1` の右辺を 0 に弱める変更を検出）。must-fix 4: nif-expr の job を `coverage` に変え、JIF の verify.yml 限定を独立に検証。
+- must-fix 1: VTSK は verify_test の件数に加え、step 列を A（Assert）/T（verify-test）のマーカー列に変え `A.*T` を要求（Assert より後）。Assert より前に置く vtsk-order fixture 追加。must-fix 2: 許可 job の services.postgres は options ではなくマップ全体を tojson(0) で strenv(PGSVC) と完全一致（image・env・ports・options の digest 込み構成）。options を変えず env だけ空にする svc-env fixture。must-fix 3: verify_test が 2 件の vtsk-dup fixture（0 件だけを拒否する `== 0` への弱体化を検出）。must-fix 4: nif-expr の job を `coverage` に変え、JIF の verify.yml 限定を独立に検証。
 - 罠: yq（Go 版）の `and`/`or` の右オペランドでは `as $s` の束縛が空になる（`index`・`last`・`first` も未実装）ため、`as` 無しで step 列を 2 回走査する形にした。service 構成の完全一致は tojson(0)（コンパクト JSON）を env 変数と文字列比較で済ませ、プログラム内に引用符を置かない。
+## 実装者メモ（round 41）
+codex r41（head 4fdd79e7）の request-changes（must-fix 4・nit 1）への対応。
+- must-fix 1: マーカー列の T は `run` の一致だけでなく件数と同じ条件（if/shell/env/working-directory/coe 無し）を要求。vtsk-order に `if: false` の verify_test 追記を足して TAT 列を検出。must-fix 2/3: services.postgres の照合を小文字化済みの doc 上の tojson 比較から、未変換の doc に対する bash 側の tojson(0) 比較（`.jobs.<job>.services` 全体を PGSVC_TREE と完全一致）に移し、env のキー名の大小（svc-keycase）と services 自体の削除（svc-none）を検出。JSVC は構造の腕（postgres 以外の service・許可外 job）だけを残す。must-fix 4: svc-* fixture をすべて正常構成（digest 付き image・env・ports・正しい options）から 1 箇所だけ変える形に揃え、svc-img（digest 外し）・svc-ports を追加。
+- nit: 作業ログの vtsk-dup の説明を `== 0` への弱体化の検出に修正。
