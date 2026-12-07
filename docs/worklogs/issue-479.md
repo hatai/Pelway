@@ -52,3 +52,17 @@
 7. 足りなかった情報・検証手段: runtimeMode そのものを T3 の側から独立に読む方法はこの PR では確かめていない。レビューで示された方針どおり、委託・起動の Assigned 行に書いた値との照合に留める
 
 使ったスキル: implement-issue、receiving-code-review
+
+## 実装者メモ（round 3）
+
+対象 head: 15bd28b9d7b004b5a3414c9d7044d317af17356e
+
+Approve（devin/swe-2-1-high/default、run 7485706733）に残った `[文書のずれ]` nit 1 件への対応:
+
+1. nit（`Reviewer:` 行の型に runtimeMode が無い）: 指摘どおり。テンプレートだけを見ると runtimeMode・security・run を写し漏らすため、型の行を Assigned から写す完全な形（`runtimeMode=<auto-accept-edits|approval-required> security=yes run=<委託記録のコメント ID>`）にそろえた
+2. 曖昧だった文: 「値は、指示の 2 行目 `Assigned: role=review agent=... model=... effort=... runtimeMode=...` から写す」（`.agents/skills/review-pr/SKILL.md`「手順 4」）
+3. 仮定と解釈: `security=yes` は不要な委託では Assigned に無く、その場合は写さない。テンプレートは項目の並びの完全形を示すもので、常に security-review を要求する意味には読まない
+4. 詰まった箇所: この round は `[文書のずれ]` の nit だけを直す再対応なので、レビューのラウンド数には数えない。実装者メモの round は作業の記録として 3 に進めた
+5. 足りなかった情報・検証手段: テンプレートのずれを検出する既存 pin が無かったため、`scripts/tests/review-delegation-docs.test.sh` に完全形の存在確認を足した。意味の判定はレビューに委ねる
+
+使ったスキル: implement-issue、receiving-code-review
