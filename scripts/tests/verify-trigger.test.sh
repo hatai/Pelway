@@ -29,6 +29,13 @@ want_step_if() {
   [[ "$got" == "$4" ]] || failures+=("$1: got $(printf '%q' "$got"), want $(printf '%q' "$4")")
 }
 
+want_step_run_not_contains() {
+  # want_step_run_not_contains <name> <job> <step-name> <forbidden-substring>
+  local got
+  got="$(JOB="$2" STEP="$3" yq -r '([.jobs[env(JOB)].steps[] | select(.name == env(STEP)) | .run])[0] // ""' "$VERIFY")"
+  [[ "$got" != *"$4"* ]] || failures+=("$1: run must not contain $(printf '%q' "$4")")
+}
+
 want_step_count() {
   # want_step_count <name> <job> <step-id> <expected-count>
   local got
@@ -77,7 +84,10 @@ UPLOAD_IF="\${{ !cancelled() && steps.docs_only.outputs.skip != 'true' }}"
 for job in lint test; do
   want "verify-${job}-checkout-depth" "$VERIFY" ".jobs.${job}.steps[0].with[\"fetch-depth\"] // \"null\"" '0'
   want_step_count "verify-${job}-docs-only-step" "$job" docs_only 1
-  want_step_run_contains "verify-${job}-docs-only-via-bash" "$job" "Detect docs-only changes" "bash scripts/ci-docs-only-changes"
+  want_step_run_contains "verify-${job}-docs-only-base-version" "$job" "Detect docs-only changes" 'git show "$BASE_SHA:scripts/ci-docs-only-changes"'
+  want_step_run_contains "verify-${job}-docs-only-fallback" "$job" "Detect docs-only changes" 'echo "skip=false" >> "$GITHUB_OUTPUT"'
+  want_step_run_not_contains "verify-${job}-docs-only-no-pr-version" "$job" "Detect docs-only changes" "bash scripts/ci-docs-only-changes"
+  want_step_run_contains "verify-${job}-docs-only-merge-sha" "$job" "Detect docs-only changes" '--merge-sha "$(git rev-parse HEAD)"'
   for step in \
     'Install Linux native dependencies for client builds' \
     'Restore cargo registry cache' \
@@ -98,6 +108,12 @@ want_step_if verify-test-always-verify test 'Verify (mise run verify-test)' 'nul
 want_step_run_contains verify-lint-docs-only-alternative-fmt lint 'Verify (mise run verify-lint)' 'mise run fmt-check'
 want_step_run_contains verify-lint-docs-only-alternative-hk lint 'Verify (mise run verify-lint)' 'mise run hk-validate'
 want_step_run_contains verify-test-docs-only-alternative test 'Verify (mise run verify-test)' 'mise run script-test'
+# skip=false のとき従来の検査（clippy を含む verify-lint / nextest を含む verify-test）が動くこと、
+# skip=true のとき代替の検査が動くこと、判定が両方の分岐につながっていることを pin する。
+want_step_run_contains verify-lint-full-command lint 'Verify (mise run verify-lint)' 'mise run verify-lint'
+want_step_run_contains verify-test-full-command test 'Verify (mise run verify-test)' 'mise run verify-test'
+want_step_run_contains verify-lint-branch lint 'Verify (mise run verify-lint)' 'if [[ "$DOCS_ONLY_SKIP" == "true" ]]'
+want_step_run_contains verify-test-branch test 'Verify (mise run verify-test)' 'if [[ "$DOCS_ONLY_SKIP" == "true" ]]'
 
 # --- security-scan.yml: types とジョブごとのドラフト抑止 ---
 want secscan-types "$SECSCAN" '.["on"].pull_request.types' "$TYPES"

@@ -17,6 +17,54 @@
 - 失敗の筋: どのパスが docs 系かの規則がスクリプトと `docs/dev-environment.md` で食い違い、運用者が逆アプローチを読み取れない
   確かめ方: 確認の手順の条件として、実装後に `docs/dev-environment.md` の該当節と `scripts/ci-docs-only-changes` のパターンを PR 本文に引用してレビューする（wording pin のテストには置き換えない）
 
+## 失敗の筋（round 1 の最終）
+
+実装前の筋から変わった点: lint・test のジョブは起動したまま cargo 系ステップだけを抜く形になったため、mise 導入・バージョン確認・trust（docs-only 経路の fmt-check・toolchain-check・hk-validate・script-test の土台）と検証のステップには skip 条件が無い。skip 条件が付くのはネイティブ依存の導入・cargo のキャッシュ復元・依存 fetch・Trunk upload だけ。
+
+- 失敗の筋: docs 系だけの差分でも lint・test が cargo の依存取得・コンパイル・検査を実行し、docs だけの PR で無駄なビルド時間が残る
+  確かめ方: `scripts/tests/docs-only-changes.test.sh` が docs 系パスだけの入力で `skip=true` を返すこと、`scripts/tests/verify-trigger.test.sh` で lint・test の cargo 系ステップ（ネイティブ依存・cargo キャッシュ・依存 fetch）と Trunk upload に `steps.docs_only.outputs.skip != 'true'` の条件があること
+- 失敗の筋: 判定が順アプローチや広すぎる一致になり、`crates/`・`Cargo.toml`・`scripts/`・`.github/` などを含む PR を誤ってスキップし、Rust の検査が抜ける
+  確かめ方: 同テストでコード・構成パスを含む入力が `skip=false` になること、未知パスでも false に倒れること
+- 失敗の筋: リネームや削除で古いパスを見落とし、Rust のコードを消す・移す変更を docs 系だけと誤認する
+  確かめ方: 一時 git リポジトリの `git_delete_code_false`・`git_rename_code_to_docs_false`
+- 失敗の筋: pull_request 以外（main・trunk-merge/** への push、手動実行）でもスキップが効き、キューや main の検証が抜ける
+  確かめ方: 同テストで event が `push`・`workflow_dispatch` のときに docs 系だけでも `skip=false` になること
+- 失敗の筋: ジョブ全体を skipped にすると、公式ドキュメントどおり needs 先も skipped になり、必須チェック `mise run verify` が成功で返らない
+  確かめ方: `scripts/tests/verify-trigger.test.sh` で lint・test のジョブ自体は起動したまま cargo 系ステップだけを条件で抜けること、verify 集約ジョブの `needs` と `if: always()` を確かめる
+- 失敗の筋: どのパスが docs 系かの規則がスクリプトと `docs/dev-environment.md` で食い違い、運用者が逆アプローチを読み取れない
+  確かめ方: 実装後に `docs/dev-environment.md` の該当節と `scripts/ci-docs-only-changes` のパターンを PR 本文に引用してレビューする（wording pin のテストには置き換えない）
+
+## 失敗の筋（round 2 の最終）
+
+round 1 の最終から変わった点: 判定の対象は `base...head` だけでなく、CI が checkout したマージ結果とその第 1 親の差分も含む（どちらかでも許可範囲外ならフル実行）。判定 script は workflow が base 側の版を `git show` で取り出して実行する。
+
+- 失敗の筋: docs 系だけの差分でも lint・test が cargo の依存取得・コンパイル・検査を実行し、docs だけの PR で無駄なビルド時間が残る
+  確かめ方: `scripts/tests/docs-only-changes.test.sh` が docs 系パスだけの入力で `skip=true` を返すこと、`scripts/tests/verify-trigger.test.sh` で lint・test の cargo 系ステップ（ネイティブ依存・cargo キャッシュ・依存 fetch）と Trunk upload に `steps.docs_only.outputs.skip != 'true'` の条件があること
+- 失敗の筋: 判定が順アプローチや広すぎる一致になり、`crates/`・`Cargo.toml`・`scripts/`・`.github/` などを含む PR を誤ってスキップし、Rust の検査が抜ける
+  確かめ方: 同テストでコード・構成パスを含む入力が `skip=false` になること、未知パスでも false に倒れること
+- 失敗の筋: リネームや削除で古いパスを見落とし、Rust のコードを消す・移す変更を docs 系だけと誤認する
+  確かめ方: 一時 git リポジトリの `git_delete_code_false`・`git_rename_code_to_docs_false`
+- 失敗の筋: 判定が `base...head` の差分だけを読み、base 側でパスが移動したあと PR の編集がマージ時に移動先へ反映されると、CI が検査するマージ結果に許可範囲外の変更があっても clippy と nextest を省く
+  確かめ方: `git_diverged_rename_false`（移動先がコード側なら false）・`git_diverged_docs_true`（移動先が docs のままなら true）・`git_merge_not_merge_false`・`git_merge_parent_mismatch_false`（マージ結果を証明できない形では full に倒す）
+- 失敗の筋: PR 投稿者が判定 script を `skip=true` 固定に変える差分とコードの差分を同じ PR に積んで、cargo の検査を抜ける
+  確かめ方: `scripts/tests/verify-trigger.test.sh` で workflow が base 側の版を `git show` で取り出して実行し、PR 側の版を直接実行しないことを pin する
+- 失敗の筋: `skip=false` のとき従来の検査（verify-lint・verify-test）が動かない、または判定結果が分岐につながっていない
+  確かめ方: `scripts/tests/verify-trigger.test.sh` で両ジョブの run に `mise run verify-lint` / `mise run verify-test` と分岐の `if` があること、および代替側（fmt-check・hk-validate・script-test）があることを pin する
+- 失敗の筋: 判定できない入力（base・head の sha が無い・解決できない・diff を測れない）でジョブが成功し、集約チェックが緑になる
+  確かめ方: 終了コード 2・stdout 空を pin するテスト（`missing_args_exit2`・`bad_sha_exit2` など）。マージ結果がマージコミットでない・親が食い違う場合は fail ではなく full 実行に倒すことを `git_merge_not_merge_false`・`git_merge_parent_mismatch_false` で pin する
+- 失敗の筋: typechange など `A`・`M`・`D`・`R`・`C` 以外の status を通常パスとして誤認し、docs の symlink 経由で検査を抜ける
+  確かめ方: `git_typechange_false`
+- 失敗の筋: copy の扱いを誤り、コード側への copy を見落とす、または docs 側への copy を過剰に full に倒す
+  確かめ方: `git_copy_docs_to_code_false`・`git_copy_code_to_docs_true`（copy は検出しない。copy 先は必ず追加として差分に現れる）
+- 失敗の筋: pull_request 以外（main・trunk-merge/** への push、手動実行）でもスキップが効き、キューや main の検証が抜ける
+  確かめ方: 同テストで event が `push`・`workflow_dispatch` のときに docs 系だけでも `skip=false` になること
+- 失敗の筋: ジョブ全体を skipped にすると、公式ドキュメントどおり needs 先も skipped になり、必須チェック `mise run verify` が成功で返らない
+  確かめ方: `scripts/tests/verify-trigger.test.sh` で lint・test のジョブ自体は起動したまま cargo 系ステップだけを条件で抜けること、verify 集約ジョブの `needs` と `if: always()` を確かめる
+- 失敗の筋: docs-only のとき nextest を実行しないのに Trunk へのアップロードが走る、または文書の説明と条件がずれる
+  確かめ方: `scripts/tests/trunk-nextest-upload.test.sh` の条件 pin と、verify.yml のコメントが docs-only の場合も送らない旨を説明していることのレビュー
+- 失敗の筋: どのパスが docs 系かの規則がスクリプトと `docs/dev-environment.md` で食い違い、運用者が逆アプローチを読み取れない
+  確かめ方: 実装後に `docs/dev-environment.md` の該当節と `scripts/ci-docs-only-changes` のパターンを PR 本文に引用してレビューする（wording pin のテストには置き換えない）
+
 ## 実装者メモ（round 1）
 
 対象 head: c42878e3361f9ae94eebced2e38e6c51de0b866f

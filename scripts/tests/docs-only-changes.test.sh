@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # scripts/ci-docs-only-changes のテスト。docs 系だけの逆アプローチ判定、
-# pull_request 以外のフル実行、リネーム・削除を含む git diff の扱いを確かめる。
+# pull_request 以外のフル実行、リネーム・削除を含む git diff の扱い、
+# CI が検査するマージ結果との照合を確かめる。
 set -uo pipefail
 
 SCRIPT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/ci-docs-only-changes"
@@ -58,6 +59,13 @@ for event in push workflow_dispatch; do
   [[ "$out" == "skip=false" ]] || failures+=("event_${event}_false: got '$out', want 'skip=false'")
 done
 
+# 判定できない入力は終了コード 2 で止まり、stdout には何も出さない（workflow では step の
+# 失敗でジョブが落ちる fail-closed。skip=false を出す形に変わったときに気付けるよう pin する）。
+out="$(bash "$SCRIPT" --event-name pull_request 2>"$ROOT/missing-args.err")"
+rc=$?
+[[ "$rc" == 2 ]] || failures+=("missing_args_exit2: exit $rc, want 2")
+[[ -z "$out" ]] || failures+=("missing_args_stdout_empty: got '$out', want empty")
+
 # 一時 git リポジトリで、実際の git diff からリネーム・削除の古いパスを拾うことを確かめる。
 new_repo() {
   local dir
@@ -75,12 +83,27 @@ new_repo() {
   printf '%s\n' "$dir"
 }
 
+# pr_end <repo>: pr ブランチの先端を main に --no-ff でマージし、CI が checkout する
+# マージ結果に相当するマージコミットを作る。"<head> <merge>" を出力する。
+pr_end() {
+  local repo="$1" head merge
+  head="$(git -C "$repo" rev-parse HEAD)"
+  git -C "$repo" checkout -q main
+  git -C "$repo" merge -q --no-ff -m merge pr
+  merge="$(git -C "$repo" rev-parse HEAD)"
+  printf '%s %s\n' "$head" "$merge"
+}
+
 # run_git_case <name> <repo> <base> <expected-skip>
+# 呼び出し前に pr ブランチで変更を commit しておく。main にマージしたうえで、
+# base・head・マージ結果を CI と同じ形で script に渡す。
 run_git_case() {
   local name="$1" repo="$2" base="$3" want="$4"
-  local head out rc
-  head="$(git -C "$repo" rev-parse HEAD)"
-  out="$(cd "$repo" && bash "$SCRIPT" --event-name pull_request --base-sha "$base" --head-sha "$head" 2>"$ROOT/$name.err")"
+  local res head merge out rc
+  res="$(pr_end "$repo")"
+  head="${res% *}"
+  merge="${res#* }"
+  out="$(cd "$repo" && bash "$SCRIPT" --event-name pull_request --base-sha "$base" --head-sha "$head" --merge-sha "$merge" 2>"$ROOT/$name.err")"
   rc=$?
   [[ "$rc" == 0 ]] || failures+=("$name: exit $rc, want 0 ($(cat "$ROOT/$name.err"))")
   [[ "$out" == "skip=$want" ]] || failures+=("$name: got '$out', want 'skip=$want'")
@@ -90,6 +113,7 @@ run_git_case() {
 repo_info="$(new_repo)"
 base="$(head -n1 <<<"$repo_info")"
 repo="$(tail -n1 <<<"$repo_info")"
+git -C "$repo" checkout -q -b pr
 printf 'more\n' >>"$repo/docs/guide.md"
 printf 'space\n' >"$repo/docs/my document.md"
 git -C "$repo" add -A
@@ -100,6 +124,7 @@ run_git_case git_docs_only_true "$repo" "$base" true
 repo_info="$(new_repo)"
 base="$(head -n1 <<<"$repo_info")"
 repo="$(tail -n1 <<<"$repo_info")"
+git -C "$repo" checkout -q -b pr
 rm "$repo/crates/pelway-contract/src/lib.rs"
 git -C "$repo" add -A
 git -C "$repo" commit -q -m delete-code
@@ -109,15 +134,134 @@ run_git_case git_delete_code_false "$repo" "$base" false
 repo_info="$(new_repo)"
 base="$(head -n1 <<<"$repo_info")"
 repo="$(tail -n1 <<<"$repo_info")"
+git -C "$repo" checkout -q -b pr
 git -C "$repo" mv crates/pelway-contract/src/lib.rs docs/lib.md
 git -C "$repo" commit -q -m rename-code-to-docs
 run_git_case git_rename_code_to_docs_false "$repo" "$base" false
 
-# 差分が空なら false（証明できない方向には倒さない）。
+# 解決できない sha は終了コード 2 で stdout は空。
 repo_info="$(new_repo)"
 base="$(head -n1 <<<"$repo_info")"
 repo="$(tail -n1 <<<"$repo_info")"
+head="$(git -C "$repo" rev-parse HEAD)"
+out="$(cd "$repo" && bash "$SCRIPT" --event-name pull_request --base-sha 0000000000000000000000000000000000000000 --head-sha "$head" --merge-sha "$head" 2>"$ROOT/bad-sha.err")"
+rc=$?
+[[ "$rc" == 2 ]] || failures+=("bad_sha_exit2: exit $rc, want 2")
+[[ -z "$out" ]] || failures+=("bad_sha_stdout_empty: got '$out', want empty")
+
+# typechange（ファイルから symlink への変更）は A/M/D/R/C 以外の status なので、
+# docs のパスでも証明できない方向に倒して false。
+repo_info="$(new_repo)"
+base="$(head -n1 <<<"$repo_info")"
+repo="$(tail -n1 <<<"$repo_info")"
+git -C "$repo" checkout -q -b pr
+rm "$repo/docs/guide.md"
+ln -s ../crates/pelway-contract/src/lib.rs "$repo/docs/guide.md"
+git -C "$repo" add -A
+git -C "$repo" commit -q -m typechange-docs
+run_git_case git_typechange_false "$repo" "$base" false
+
+# docs からコード側への copy は、copy 先が non-docs の追加として現れるため false
+# （copy の検出は要らない。git diff は既定で copy を検出せず、検出されても copy 先は必ず判定に入る）。
+repo_info="$(new_repo)"
+base="$(head -n1 <<<"$repo_info")"
+repo="$(tail -n1 <<<"$repo_info")"
+git -C "$repo" checkout -q -b pr
+cp "$repo/docs/guide.md" "$repo/crates/pelway-contract/src/copy.rs"
+git -C "$repo" add -A
+git -C "$repo" commit -q -m copy-docs-to-code
+run_git_case git_copy_docs_to_code_false "$repo" "$base" false
+
+# コードから docs への copy は、copy 元のコードが残り docs への追加だけが増えるため true
+# （docs/ はコンパイルの入力ではないため、中身がコードでも docs だけの変更）。
+repo_info="$(new_repo)"
+base="$(head -n1 <<<"$repo_info")"
+repo="$(tail -n1 <<<"$repo_info")"
+git -C "$repo" checkout -q -b pr
+cp "$repo/crates/pelway-contract/src/lib.rs" "$repo/docs/lib-copy.md"
+git -C "$repo" add -A
+git -C "$repo" commit -q -m copy-code-to-docs
+run_git_case git_copy_code_to_docs_true "$repo" "$base" true
+
+# 差分が空なら false（全部が docs 系と証明できない方向に倒す）。
+# 空の変更の PR は --allow-empty の commit で再現する。
+repo_info="$(new_repo)"
+base="$(head -n1 <<<"$repo_info")"
+repo="$(tail -n1 <<<"$repo_info")"
+git -C "$repo" checkout -q -b pr
+git -C "$repo" commit -q --allow-empty -m empty
 run_git_case git_empty_diff_false "$repo" "$base" false
+
+# マージ結果がマージコミットでないときは証明できない方向に倒して false（fail ではなく full 実行）。
+repo_info="$(new_repo)"
+base="$(head -n1 <<<"$repo_info")"
+repo="$(tail -n1 <<<"$repo_info")"
+git -C "$repo" checkout -q -b pr
+printf 'more\n' >>"$repo/docs/guide.md"
+git -C "$repo" add -A
+git -C "$repo" commit -q -m docs-only
+head="$(git -C "$repo" rev-parse HEAD)"
+out="$(cd "$repo" && bash "$SCRIPT" --event-name pull_request --base-sha "$base" --head-sha "$head" --merge-sha "$head" 2>"$ROOT/not-merge.err")"
+rc=$?
+[[ "$rc" == 0 ]] || failures+=("git_merge_not_merge_false: exit $rc, want 0 ($(cat "$ROOT/not-merge.err"))")
+[[ "$out" == "skip=false" ]] || failures+=("git_merge_not_merge_false: got '$out', want 'skip=false'")
+
+# マージ結果の親が base/head と食い違うときは、検査対象のツリーが PR と対応しないため false。
+repo_info="$(new_repo)"
+base="$(head -n1 <<<"$repo_info")"
+repo="$(tail -n1 <<<"$repo_info")"
+git -C "$repo" checkout -q -b pr
+printf 'more\n' >>"$repo/docs/guide.md"
+git -C "$repo" add -A
+git -C "$repo" commit -q -m docs-only
+res="$(pr_end "$repo")"
+head="${res% *}"
+merge="${res#* }"
+other="$(git -C "$repo" rev-parse main^)"
+out="$(cd "$repo" && bash "$SCRIPT" --event-name pull_request --base-sha "$base" --head-sha "$other" --merge-sha "$merge" 2>"$ROOT/parent-mismatch.err")"
+rc=$?
+[[ "$rc" == 0 ]] || failures+=("git_merge_parent_mismatch_false: exit $rc, want 0 ($(cat "$ROOT/parent-mismatch.err"))")
+[[ "$out" == "skip=false" ]] || failures+=("git_merge_parent_mismatch_false: got '$out', want 'skip=false'")
+
+# 分岐の回帰試験: base 側で docs のファイルがコード側へ移動し、PR 側の編集がマージ時に
+# 移動先へ反映される場合。base...head の差分だけなら docs の編集に見えるが、CI が検査する
+# マージ結果ではコードのパスが変わるため false。
+repo_info="$(new_repo)"
+repo="$(tail -n1 <<<"$repo_info")"
+git -C "$repo" checkout -q -b pr
+printf 'pr edit\n' >>"$repo/docs/guide.md"
+git -C "$repo" add -A
+git -C "$repo" commit -q -m edit-doc
+head="$(git -C "$repo" rev-parse HEAD)"
+git -C "$repo" checkout -q main
+git -C "$repo" mv docs/guide.md crates/pelway-contract/src/guide.md
+git -C "$repo" commit -q -m move-doc-to-code
+base="$(git -C "$repo" rev-parse HEAD)"
+git -C "$repo" merge -q --no-ff -m merge pr 2>"$ROOT/diverged-merge.err" || failures+=("git_diverged_setup: merge failed ($(cat "$ROOT/diverged-merge.err"))")
+merge="$(git -C "$repo" rev-parse HEAD)"
+out="$(cd "$repo" && bash "$SCRIPT" --event-name pull_request --base-sha "$base" --head-sha "$head" --merge-sha "$merge" 2>"$ROOT/diverged.err")"
+rc=$?
+[[ "$rc" == 0 ]] || failures+=("git_diverged_rename_false: exit $rc, want 0 ($(cat "$ROOT/diverged.err"))")
+[[ "$out" == "skip=false" ]] || failures+=("git_diverged_rename_false: got '$out', want 'skip=false'")
+# 対照: 同じ形で移動先が docs のままなら、マージ結果も docs だけなので true。
+repo_info="$(new_repo)"
+repo="$(tail -n1 <<<"$repo_info")"
+mkdir -p "$repo/docs/guides"
+git -C "$repo" checkout -q -b pr
+printf 'pr edit\n' >>"$repo/docs/guide.md"
+git -C "$repo" add -A
+git -C "$repo" commit -q -m edit-doc
+head="$(git -C "$repo" rev-parse HEAD)"
+git -C "$repo" checkout -q main
+git -C "$repo" mv docs/guide.md docs/guides/guide.md
+git -C "$repo" commit -q -m move-doc-within-docs
+base="$(git -C "$repo" rev-parse HEAD)"
+git -C "$repo" merge -q --no-ff -m merge pr 2>"$ROOT/diverged-docs-merge.err" || failures+=("git_diverged_docs_setup: merge failed ($(cat "$ROOT/diverged-docs-merge.err"))")
+merge="$(git -C "$repo" rev-parse HEAD)"
+out="$(cd "$repo" && bash "$SCRIPT" --event-name pull_request --base-sha "$base" --head-sha "$head" --merge-sha "$merge" 2>"$ROOT/diverged-docs.err")"
+rc=$?
+[[ "$rc" == 0 ]] || failures+=("git_diverged_docs_true: exit $rc, want 0 ($(cat "$ROOT/diverged-docs.err"))")
+[[ "$out" == "skip=true" ]] || failures+=("git_diverged_docs_true: got '$out', want 'skip=true'")
 
 if ((${#failures[@]})); then
   printf 'FAIL %s\n' "${failures[@]}"

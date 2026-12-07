@@ -167,11 +167,24 @@ jobs:
           EVENT_NAME: ${{ github.event_name }}
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        # 判定 script は base（main 側）の版を実行する。PR 側の版を実行すると、script を
+        # skip=true 固定に変える差分とコードの差分を同じ PR に積んで cargo の検査を抜けられる
+        # （.github/ を変えない PR は admin マージの対象外のため、script 側は base を信頼の境界にする）。
+        # base に script が無いとき（この仕組みを入れる PR 自身など）は full 実行に倒す。
         run: |
-          bash scripts/ci-docs-only-changes \
-            --event-name "$EVENT_NAME" \
-            --base-sha "$BASE_SHA" \
-            --head-sha "$HEAD_SHA" >> "$GITHUB_OUTPUT"
+          script_file="$(mktemp)"
+          if git show "$BASE_SHA:scripts/ci-docs-only-changes" >"$script_file" 2>/dev/null; then
+            # HEAD は actions/checkout が取ってきたマージ結果。base...head の差分は PR 側の
+            # 座標で、検査するツリーとずれうるため、script 側でマージ結果との照合も行う。
+            bash "$script_file" \
+              --event-name "$EVENT_NAME" \
+              --base-sha "$BASE_SHA" \
+              --head-sha "$HEAD_SHA" \
+              --merge-sha "$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          else
+            echo "ci-docs-only-changes: base に script が無いため full 実行に倒す" >&2
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+          fi
 
       # クライアント（yeslogic-fontconfig-sys など）のビルドに必要な Linux システムパッケージ。
       # GitHub-hosted ubuntu-24.04 には fontconfig.pc が無い。今回足りなかった
@@ -263,11 +276,24 @@ jobs:
           EVENT_NAME: ${{ github.event_name }}
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        # 判定 script は base（main 側）の版を実行する。PR 側の版を実行すると、script を
+        # skip=true 固定に変える差分とコードの差分を同じ PR に積んで cargo の検査を抜けられる
+        # （.github/ を変えない PR は admin マージの対象外のため、script 側は base を信頼の境界にする）。
+        # base に script が無いとき（この仕組みを入れる PR 自身など）は full 実行に倒す。
         run: |
-          bash scripts/ci-docs-only-changes \
-            --event-name "$EVENT_NAME" \
-            --base-sha "$BASE_SHA" \
-            --head-sha "$HEAD_SHA" >> "$GITHUB_OUTPUT"
+          script_file="$(mktemp)"
+          if git show "$BASE_SHA:scripts/ci-docs-only-changes" >"$script_file" 2>/dev/null; then
+            # HEAD は actions/checkout が取ってきたマージ結果。base...head の差分は PR 側の
+            # 座標で、検査するツリーとずれうるため、script 側でマージ結果との照合も行う。
+            bash "$script_file" \
+              --event-name "$EVENT_NAME" \
+              --base-sha "$BASE_SHA" \
+              --head-sha "$HEAD_SHA" \
+              --merge-sha "$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          else
+            echo "ci-docs-only-changes: base に script が無いため full 実行に倒す" >&2
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+          fi
 
       - name: Install Linux native dependencies for client builds
         if: steps.docs_only.outputs.skip != 'true'
@@ -331,7 +357,8 @@ jobs:
           fi
 
       # cargo-nextest が書く JUnit XML を Trunk に送る。verify-test が失敗したときも送り、
-      # キャンセルされたときだけ送らない。アップロードの失敗で検査の結果を上書きしない。
+      # キャンセルされたときと docs 系だけの PR（nextest を実行しないので送る結果が無い）の
+      # ときは送らない。アップロードの失敗で検査の結果を上書きしない。
       # 2 回の nextest 実行は profile ごとに別の target/nextest/<profile>/junit.xml に出る。
       - name: Upload Test Results to Trunk
         if: ${{ !cancelled() && steps.docs_only.outputs.skip != 'true' }}

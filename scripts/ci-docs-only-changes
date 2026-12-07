@@ -5,10 +5,17 @@ set -euo pipefail
 usage() {
   cat >&2 <<'USAGE'
 usage: scripts/ci-docs-only-changes --classify
-       scripts/ci-docs-only-changes --event-name <name> [--base-sha <sha>] [--head-sha <sha>]
+       scripts/ci-docs-only-changes --event-name <name> [--base-sha <sha>] [--head-sha <sha>] [--merge-sha <sha>]
 
 --classify は、標準入力の改行区切りのパスを判定する。CI モードは stdout に
 skip=true または skip=false の 1 行を出す。判定できないときは終了コード 2。
+status が A/M/D/R/C 以外（typechange など）のときは証明できない方向に倒し
+skip=false。copy は検出しない（copy 先は必ず追加として現れパスで判定される
+ため。docs/ への copy はコンパイルに影響せず、コード側への copy は non-docs
+で full になる）。pull_request では --merge-sha（CI が checkout したマージ結果）
+も必要。base...head の差分に加えて merge-sha の第 1 親との差分も判定し、どちらか
+でも許可範囲外なら skip=false（base 側の移動でマージ時にパスが変わるため）。
+merge-sha がマージコミットでない・親が base/head と食い違うときも skip=false。
 USAGE
 }
 
@@ -43,6 +50,7 @@ classify_mode=0
 event_name=""
 base_sha=""
 head_sha=""
+merge_sha=""
 while (($#)); do
   case "$1" in
     --classify)
@@ -64,6 +72,11 @@ while (($#)); do
       head_sha="$2"
       shift 2
       ;;
+    --merge-sha)
+      (($# >= 2)) || { usage; exit 2; }
+      merge_sha="$2"
+      shift 2
+      ;;
     -h|--help)
       usage
       exit 0
@@ -76,7 +89,7 @@ while (($#)); do
 done
 
 if ((classify_mode)); then
-  if [[ -n "$event_name" || -n "$base_sha" || -n "$head_sha" ]]; then
+  if [[ -n "$event_name" || -n "$base_sha" || -n "$head_sha" || -n "$merge_sha" ]]; then
     echo "ci-docs-only-changes: --classify と CI の引数は一緒に使えない" >&2
     exit 2
   fi
@@ -100,8 +113,8 @@ if [[ "$event_name" != "pull_request" ]]; then
   exit 0
 fi
 
-if [[ -z "$base_sha" || -z "$head_sha" ]]; then
-  echo "ci-docs-only-changes: pull_request では --base-sha と --head-sha が必要" >&2
+if [[ -z "$base_sha" || -z "$head_sha" || -z "$merge_sha" ]]; then
+  echo "ci-docs-only-changes: pull_request では --base-sha と --head-sha と --merge-sha が必要" >&2
   exit 2
 fi
 
@@ -120,6 +133,16 @@ fi
 
 paths=()
 while IFS= read -r -d '' status; do
+  case "$status" in
+    A|M|D|R*|C*) ;;
+    *)
+      # typechange など、パスの並びを確かめられない status は証明できない方向に倒す。
+      # 読み進めずここで終える（後続のエントリのパス数が分からないため）。
+      echo "ci-docs-only-changes: 判定対象外の status ($status) のため full 実行に倒す" >&2
+      echo "skip=false"
+      exit 0
+      ;;
+  esac
   if ! IFS= read -r -d '' path; then
     echo "ci-docs-only-changes: git diff --name-status -z の出力を読めない" >&2
     exit 2
@@ -133,5 +156,56 @@ while IFS= read -r -d '' status; do
     paths+=("$renamed_path")
   fi
 done <"$diff_file"
+
+# CI が検査するマージ結果との照合。base...head の差分は PR ブランチ側の座標で、
+# checkout したマージ結果のツリーとはずれうる（base 側でパスが移動し、PR の編集が
+# マージ時に移動先へ反映されると、PR 側の差分には旧パスしか見えない）。マージ結果と
+# その第 1 親（base）の差分も判定し、どちらかでも許可範囲外なら full に倒す。
+# マージ結果がマージコミットでない・親が base/head と食い違うときは、検査対象の
+# ツリーが PR と対応しないため証明できない方向に倒す（skip=false。fail ではなく
+# full 実行で進める）。
+merge_parent1=""
+merge_parent2=""
+if merge_parent1="$(git rev-parse --verify --quiet "$merge_sha^1")" &&
+   merge_parent2="$(git rev-parse --verify --quiet "$merge_sha^2")"; then
+  if [[ "$merge_parent1" != "$base_sha" || "$merge_parent2" != "$head_sha" ]]; then
+    echo "ci-docs-only-changes: merge の親が base/head と食い違う（古い merge ref か対応しない checkout）ため full 実行に倒す" >&2
+    echo "skip=false"
+    exit 0
+  fi
+else
+  echo "ci-docs-only-changes: merge-sha がマージコミットとして解決できないため full 実行に倒す" >&2
+  echo "skip=false"
+  exit 0
+fi
+
+merge_diff_file="$(mktemp)"
+if ! git diff --name-status -z "$merge_sha^1" "$merge_sha" >"$merge_diff_file"; then
+  echo "ci-docs-only-changes: merge の diff を測れない（merge=$merge_sha）" >&2
+  exit 2
+fi
+
+while IFS= read -r -d '' status; do
+  case "$status" in
+    A|M|D|R*|C*) ;;
+    *)
+      echo "ci-docs-only-changes: merge 側で判定対象外の status ($status) のため full 実行に倒す" >&2
+      echo "skip=false"
+      exit 0
+      ;;
+  esac
+  if ! IFS= read -r -d '' path; then
+    echo "ci-docs-only-changes: merge の git diff --name-status -z の出力を読めない" >&2
+    exit 2
+  fi
+  paths+=("$path")
+  if [[ "$status" == R* || "$status" == C* ]]; then
+    if ! IFS= read -r -d '' renamed_path; then
+      echo "ci-docs-only-changes: merge の rename/copy の新しいパスを読めない" >&2
+      exit 2
+    fi
+    paths+=("$renamed_path")
+  fi
+done <"$merge_diff_file"
 
 classify_paths "${paths[@]}"
