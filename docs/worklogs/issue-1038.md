@@ -76,3 +76,15 @@ round 1 の最終から変わった点: 判定の対象は `base...head` だけ�
 5. 改善案: `.agents/skills/write-issue/SKILL.md`の「受け入れ条件の書き方」に「CI の挙動を変える Issue では、検証用 PR を本 PR のマージ前に作れるかを書く」を足す
 
 使ったスキル: `.agents/skills/implement-issue`
+
+## 実装者メモ（round 2）
+
+対象 head: 411224390b2741c34edd447b02e0222d9b52f727
+
+1. 詰まった箇所: マージ結果との照合を試験するには、既存の直線 history の git 試験を全部 branch + `--no-ff` マージの形に作り直す必要があった。空差分の PR は `git merge` では作れないため `--allow-empty` の commit で再現した。verify は main 既存の `no_body_persist` のテスト競合（走査系テストが陽性対照の bait を並走時に検出する。`sandbox_lock` がプロセス内 Mutex で nextest の process-per-test 実行をまたいで効かない）で 2 回連続失敗し、当該テストだけの 5 回実行で pass=2/fail=3 を確認して hatai に判断を仰いだ（Issue #1038 コメント）
+2. 曖昧だった文: レビュー指摘「マージ結果を対応する base 親と比較」の「対応する base 親」
+3. 仮定と解釈: マージ結果の第 1 親と解釈し、親が base・head と食い違う場合は古い merge ref か対応しない checkout として full 実行に倒す（fail ではない）解釈を選んだ。copy を検出しないのは git diff の既定が copy を検出せず copy 先が必ず追加として現れるためで、検出されても copy 先は必ず判定に入ると解釈した
+4. 足りなかった情報・検証手段: docs-only の実 run は workflow を main に入れないと作れず、マージ結果との照合の実動作も main マージ後でないと CI では観測できない
+5. 改善案: `.agents/skills/review-pr` またはレビュー観点に「CI が checkout するツリーと判定・検査の対象が一致するか（マージ結果と PR 側の差分のずれ）」を足す
+
+使ったスキル: `.agents/skills/implement-issue`、`.agents/skills/receiving-code-review`
