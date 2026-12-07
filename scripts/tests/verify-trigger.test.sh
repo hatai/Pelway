@@ -53,6 +53,7 @@ want verify-check-results-no-shell "$VERIFY" \
   '.jobs.verify.steps[] | select(.name == "Check results") | has("shell")' 'false'
 want verify-aggregate-no-defshell-env "$VERIFY" \
   '.jobs.verify | (((.defaults.run.shell // null) == null) and (((.env // {}) | length) == 0) and ((."continue-on-error" // false) == false))' 'true'
+vb="$(mktemp -d)" && yq '.jobs.verify["continue-on-error"] = true' "$VERIFY" >"$vb/verify.yml" && [[ "$(yq -r '.jobs.verify | (((.defaults.run.shell // null) == null) and (((.env // {}) | length) == 0) and ((."continue-on-error" // false) == false))' "$vb/verify.yml")" == "false" ]] || failures+=("verify job の continue-on-error: true を見逃す"); rm -rf "$vb"
 
 # --- verify.yml: coverage は main での push と手動実行だけ ---
 want verify-coverage-if "$VERIFY" '.jobs.coverage["if"]' \
