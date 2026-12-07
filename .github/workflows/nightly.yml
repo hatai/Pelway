@@ -2,7 +2,7 @@
 # 毎晩 main に対して実行し、merge 後の main の劣化（テスト・文書検証・依存の健全性）を
 # 翌朝の指揮役の巡回までに検出する。
 #
-# - 対象は PR の verify と重複しない範囲: PostgreSQL を立てた全テスト
+# - 対象は PR より重い検査と毎晩の再検査（verify-test・deny-check は PR でも実行）: PostgreSQL を立てた全テスト
 #   （PR では PELWAY_DATABASE_URL 未設定で飛ぶ DB 結合テストを含む）、hk check --all
 #   （cargo を伴うステップを含む全ステップ。PR の hk-check タスクは cargo を伴わない
 #   3 ステップだけを選ぶ）、cargo deny（コードが変わらなくても新規 advisory で
