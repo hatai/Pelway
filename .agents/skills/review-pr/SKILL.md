@@ -29,7 +29,7 @@ AI 開発チームのレビュー担当が、PR 1 本をレビューして GitHu
 
 ### 1. 実行環境を確かめ、材料を集める
 
-まず、自分の実行環境を確かめる。ハーネスが示す作業ディレクトリが T3 の worktree（`~/.t3/worktrees/` の下）であること。Codex・Claude では権限が `auto-accept-edits`（コマンドが sandbox の中で動く。Codex なら sandbox が `danger-full-access` でない、Claude なら permission mode が `acceptEdits`）であること。Devin CLI（`devin_review`）では runtimeMode `approval-required` であること。`full-access` では `notebook_edit` の確認を T3 が自動で承認するため使わない。Devin の sandbox は起動ラッパーが掛ける。どれかが違えば、何も読まず投稿もせず、`verdict: failed`、`error: wrong runtime` で報告して止まる（sandbox の外ではネットワークと書き込みの制限が効かない）。
+まず、自分の実行環境を確かめる。ハーネスが示す作業ディレクトリが T3 の worktree（`~/.t3/worktrees/` の下）であること。開始時の指示の 2 行目の `Assigned:` の行を読み、Codex・Claude では `runtimeMode=auto-accept-edits`、Devin CLI（`devin_review`）では `runtimeMode=approval-required` が書かれていること。`runtimeMode=` が無い、または値が違うときは `error: wrong runtime` とする。Codex・Claude ではあわせて実際の権限が `auto-accept-edits`（コマンドが sandbox の中で動く。Codex なら sandbox が `danger-full-access` でない、Claude なら permission mode が `acceptEdits`）であること。`full-access` では `notebook_edit` の確認を T3 が自動で承認するため使わない。Devin の sandbox は起動ラッパーが掛ける。どれかが違えば、何も読まず投稿もせず、`verdict: failed`、`error: wrong runtime` で報告して止まる（sandbox の外ではネットワークと書き込みの制限が効かない）。
 
 ```bash
 scripts/agent-gh review pr view <N> --json title,body,author,headRefName,headRefOid,isDraft,closingIssuesReferences
@@ -250,7 +250,7 @@ must-fix と nit の各行は `<file>:<line>` で始める（`[文書のずれ]`
 
 `## 撤回した指摘` は、その PR で撤回した指摘の全件を書く台帳で、担当ごとに分けない。手順 2 の「2 回目以降の round」の `pr view <N> --json reviews` のコマンドで読める、その PR の `pelway-review` の過去のレビュー本文（自分が出したものとほかの担当が出したものの両方）の `## 撤回した指摘` に書かれた全項目と、今回自分が撤回した指摘を書く。前のレビューから書き写すときは、括弧の中も根拠の行も変えない。`<R>` は、その撤回を初めてレビュー本文に書いたラウンドで、今回初めて載せるときは今回のレビューのラウンドとする。hatai の反論が出た指摘は、出した担当の判定を待たずに「hatai の決定」として載せる。撤回の正本は過去のレビュー全部である。その PR の `pelway-review` のレビュー本文の `## 撤回した指摘` の節に書かれた指摘は、以後のレビューで must-fix にしない（前のレビューの書き写しが欠けていても、過去のレビュー本文から拾う）。撤回の根拠となった部分がその後の差分で変わったときだけ、新しい指摘として再び出せる。撤回の種類（反論による・再判定による・hatai の決定による）でこの決まりに違いは無く、hatai の決定による撤回の根拠は hatai の `[rebuttal]` のコメントの根拠の行である。再び出すときは、その指摘の行に「round <撤回したラウンド> に撤回した指摘の根拠が変わったため再び出した」と書き、台帳のその項目に「round <今回のラウンド> に再び出した」を添える。再び出した指摘は新しい指摘として扱い、実装担当の反論はその指摘につきもう 1 回できる。再び出した指摘をまた撤回したときは、前の項目を変えずに別の項目として追記する。`## 直った指摘` はそのラウンドだけで、次のレビューには書き写さない。
 
-最後の `Reviewer:` の行は必ず書く。値は、指示の 2 行目 `Assigned: role=review agent=... model=... effort=...` から写す（`role=review` を除いた残りを、順番も表記も変えずに書く）。指示は、指揮役のスレッド指示（指揮役自身の PR・外部投入）か、実装担当のレビュー委託（`delegate_task`）の指示のどちらかである。割り当ての行の末尾の `run=<ID>`（委託記録のコメント ID）も、そのまま写す。委託者はこの値で投稿を委託の実行に結び付ける（skill `implement-issue` の手順 8 の「実行の投稿」）。指示に `Assigned:` の行が無いときは、`Reviewer: agent=<codex|claude|devin> model=unknown effort=unknown` と書く。改善ループが集計するので、自由文にしない。
+最後の `Reviewer:` の行は必ず書く。値は、指示の 2 行目 `Assigned: role=review agent=... model=... effort=... runtimeMode=...` から写す（`role=review` を除いた残りを、順番も表記も変えずに書く）。指示は、指揮役のスレッド指示（指揮役自身の PR・外部投入）か、実装担当のレビュー委託（`delegate_task`）の指示のどちらかである。割り当ての行の末尾の `run=<ID>`（委託記録のコメント ID）も、そのまま写す。委託者はこの値で投稿を委託の実行に結び付ける（skill `implement-issue` の手順 8 の「実行の投稿」）。指示に `Assigned:` の行が無いときは、`Reviewer: agent=<codex|claude|devin> model=unknown effort=unknown runtimeMode=unknown` と書く。改善ループが集計するので、自由文にしない。
 
 PR が Draft のままでも投稿する。
 

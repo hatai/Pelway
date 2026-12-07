@@ -278,10 +278,10 @@ PR の必須チェック（`mise run verify` と `pr-size`）が通ったら、�
 
 ```
 PR #<M> をレビューする。skill review-pr に従う。
-Assigned: role=review agent=<codex|claude|devin> model=<モデル名> effort=<effort> security=yes run=<委託記録のコメント ID>
+Assigned: role=review agent=<codex|claude|devin> model=<モデル名> effort=<effort> runtimeMode=<auto-accept-edits|approval-required> security=yes run=<委託記録のコメント ID>
 ```
 
-`security=yes` が不要なときは書かない。`run=` には、この委託のために起動の前に残した委託記録（下の「委託記録」の段落）のコメント ID を書く。この ID がその委託の実行 ID で、レビュー担当は割り当ての行を本文の末尾行 `Reviewer:` にそのまま写すため、投稿は末尾行の ` run=<ID>` でその実行に結び付く。target・options は担当に応じる:
+`security=yes` が不要なときは書かない。`runtimeMode=` には `delegate_task` に渡す runtimeMode と同じ値を書く。`run=` には、この委託のために起動の前に残した委託記録（下の「委託記録」の段落）のコメント ID を書く。この ID がその委託の実行 ID で、レビュー担当は割り当ての行を本文の末尾行 `Reviewer:` にそのまま写すため、投稿は末尾行の ` run=<ID>` でその実行に結び付く。target・options は担当に応じる:
 
 | 担当 | `target.providerInstanceId` | `target.model` | `target.options` |
 |---|---|---|---|
@@ -303,7 +303,7 @@ Assigned: role=review agent=<codex|claude|devin> model=<モデル名> effort=<ef
   "role": "review",
   "runtimeMode": "<レビュー担当の runtimeMode>",
   "isolation": "worktree",
-  "task": "PR #<M> をレビューする。skill review-pr に従う。\nAssigned: role=review agent=<codex|claude|devin> model=<モデル名> effort=<effort> security=yes run=<委託記録のコメント ID>"
+  "task": "PR #<M> をレビューする。skill review-pr に従う。\nAssigned: role=review agent=<codex|claude|devin> model=<モデル名> effort=<effort> runtimeMode=<auto-accept-edits|approval-required> security=yes run=<委託記録のコメント ID>"
 }
 ```
 
