@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Extract Pelway PR review findings and QA verdicts as deterministic JSON.
+"""Extract Pelway PR review finding candidates and QA verdicts as deterministic JSON.
 
 usage: scripts/review-extract --start YYYY-MM-DD --end YYYY-MM-DD [--repo OWNER/REPO] [--jobs N]
 
-Dates are inclusive UTC calendar dates. A PR is included when it has team review activity or a valid QA verdict
+Finding rows are syntactic candidates from the finding sections. The weekly classifier decides whether each row is an actual finding or a non-finding record left in those sections. Dates are inclusive UTC calendar dates. A PR is included when it has team review activity or a valid QA verdict
 in the range; all of its team reviews are then emitted. Rounds use round-summary intervals when available, head
 order when summaries are missing. `round_assignment` records the review's position relative to the summaries at
 posting time: `after-last-summary` means it arrived after the last summary, even when same-head folding moves it
@@ -19,8 +19,13 @@ are read from the single prescribed parenthesis and entries are deduplicated by 
 annotations re-quoted after the parenthesis are not part of the identity — (`[残る]` continuations are marked
 `carried_over` and never count as candidates; ledger entries match must-fix findings only)
 whose review was submitted before the declaration.
+
+`bug_investigations` lists merged PRs in the range whose diff actually adds a concrete
+`docs/worklogs/bugs/<slug>/report.md` file, and carries the report body at the merge commit. It is input for the weekly
+escapee classification in docs/agents/review-finding-classes.md.
 """
 import argparse
+import base64
 from concurrent.futures import ThreadPoolExecutor
 import json
 import re
@@ -29,8 +34,8 @@ import sys
 from datetime import date, datetime, time, timedelta, timezone
 from time import sleep
 from pathlib import Path
-from urllib.parse import urlencode
-SCHEMA_VERSION = 1
+from urllib.parse import quote, urlencode
+SCHEMA_VERSION = 2
 REVIEW_BOT = "pelway-review[bot]"
 DEV_BOT = "pelway-dev[bot]"
 QA_BOT = "pelway-qa[bot]"
@@ -38,6 +43,8 @@ TEAM_REVIEW_STATES = {"APPROVED", "CHANGES_REQUESTED", "DISMISSED"}
 SECTION_KINDS = {"## must-fix": "must-fix", "## 別 Issue": "separate-issue", "## nit": "nit"}
 RESOLUTION_RE = re.compile(r"^-\s+(?P<location>\S+)\s+(?P<marker>撤回|取り下げ|反論受入|反論受け入れ)\s*[:：]")
 LEDGER_HEADING = "## 撤回した指摘"
+REPORT_PATH_RE = re.compile(r"docs/worklogs/bugs/[^\s`)\]<>]+/report\.md")
+LINKED_ISSUE_RE = re.compile(r"(?:Part of|Closes)\s+#(\d+)")
 LEDGER_RE = re.compile(r"^-\s+(?P<location>\S+)\s+(?P<summary>.*?)（(?P<reason>反論による|再判定による|hatai の決定)[^）]*?撤回した round (?P<round>\d+)[^）]*）")
 def parse_ledger(line):
     match = LEDGER_RE.match(line)
@@ -50,7 +57,7 @@ TOKEN_RE = re.compile(r"^(?P<key>[A-Za-z][A-Za-z0-9_-]*)=(?P<value>[^\s]+)$")
 def parse_args(argv):
     parser = argparse.ArgumentParser(
         prog="scripts/review-extract",
-        description="Extract Pelway PR review findings and QA verdicts as deterministic JSON.",
+        description="Extract Pelway PR review finding candidates and QA verdicts as deterministic JSON.",
     )
     parser.add_argument("--start", required=True, help="first UTC date to include, YYYY-MM-DD")
     parser.add_argument("--end", required=True, help="last UTC date to include, YYYY-MM-DD")
@@ -298,7 +305,7 @@ def apply_resolutions(rounds):
                 finding = candidates[0]
                 finding["resolution"][kind] = True
                 if not any(e["type"] == kind and e["line"] == line for e in finding["resolution"]["evidence"]):
-                    finding["resolution"]["evidence"].append({"type": kind, "round": round_item["round"], "review_url": review["url"], "line": line,})
+                    finding["resolution"]["evidence"].append({"type": kind, "round": round_item["round"], "submitted_at": review.get("submitted_at", ""), "review_url": review["url"], "line": line,})
     for round_item in rounds:
         for review in round_item["reviews"]:
             for finding in review["findings"]:
@@ -453,6 +460,55 @@ def extract(args):
         current = by_number.get(number)
         if current is None or (pr.get("updated_at") or "") >= (current.get("updated_at") or ""):
             by_number[number] = pr
+    investigations = []
+    for number in sorted(by_number):
+        pr = by_number[number]
+        merged_at = pr.get("merged_at") or ""
+        if not merged_at or not in_period(merged_at):
+            continue
+        body = pr.get("body") or ""
+        report = REPORT_PATH_RE.search(body)
+        files = api_paginated(agent_gh, f"repos/{args.repo}/pulls/{number}/files", {})
+        report_paths = sorted(
+            item.get("filename") for item in files
+            if isinstance(item, dict) and item.get("status") == "added" and REPORT_PATH_RE.fullmatch(item.get("filename") or "")
+        )
+        if not report_paths:
+            continue
+        report_path = report.group(0) if report and report.group(0) in report_paths else report_paths[0]
+        ref = pr.get("merge_commit_sha")
+        if not isinstance(ref, str) or not re.fullmatch(r"[0-9a-f]{40}", ref):
+            sys.stderr.write(f"review-extract: merged report PR {number} is missing merge_commit_sha\n")
+            raise SystemExit(1)
+        content = api_json(agent_gh, f"repos/{args.repo}/contents/{quote(report_path, safe='/')}?{urlencode({'ref': ref})}")
+        encoded = content.get("content", "") if isinstance(content, dict) else ""
+        report_bodies = {}
+        try:
+            for path in report_paths:
+                item = api_json(agent_gh, f"repos/{args.repo}/contents/{quote(path, safe='/')}?{urlencode({'ref': ref})}") if path != report_path else content
+                data = item.get("content", "") if isinstance(item, dict) else ""
+                if not data:
+                    sys.stderr.write(f"review-extract: empty report body for PR {number}: {path}\n")
+                    raise SystemExit(1)
+                report_bodies[path] = base64.b64decode(data.replace("\n", "")).decode("utf-8")
+            report_body = report_bodies[report_path]
+        except (ValueError, UnicodeDecodeError) as exc:
+            sys.stderr.write(f"review-extract: cannot read report body for PR {number}: {exc}\n")
+            raise SystemExit(1)
+        linked = LINKED_ISSUE_RE.search(body)
+        investigations.append({
+            "number": number,
+            "url": pr.get("html_url") or f"https://github.com/{args.repo}/pull/{number}",
+            "title": pr.get("title") or "",
+            "merged_at": merged_at,
+            "report_path": report_path,
+            "linked_issue": int(linked.group(1)) if linked else None,
+            "merge_commit_sha": pr.get("merge_commit_sha"),
+            "report_body": report_body,
+            "report_paths": report_paths,
+            "report_bodies": report_bodies,
+            "body": body,
+        })
     candidates = []
     for number in sorted(by_number):
         pr = by_number[number]
@@ -468,6 +524,7 @@ def extract(args):
     output_prs = [result for result in results if result is not None]
     return {"schema_version": SCHEMA_VERSION, "repo": args.repo, "range": {"start": args.start, "end": args.end, "timezone": "UTC",},
         "prs": output_prs,
+        "bug_investigations": investigations,
     }
 def main(argv=None):
     args = parse_args(argv)
