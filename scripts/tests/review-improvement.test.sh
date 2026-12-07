@@ -45,29 +45,41 @@ for index, start, end in weeks:
         reviews.append(review(fid, day, text))
         classifications.append({"finding_id": fid, "class": label, "root_cause_pattern": pattern})
     qa_verdicts = []
-    if index in {0, 2, 5}:
-        qa_verdicts.append({"verdict": "fail", "sha": f"{index + 1:040x}", "run": f"run-{index}", "url": f"https://github.com/hatai/Pelway/pull/20#issuecomment-qa-{index}", "commented_at": day.isoformat() + "T12:00:00Z", "in_period": True})
-    if index == 6:
-        qa_verdicts.append({"verdict": "fail", "sha": f"{6:040x}", "run": "run-5", "url": "https://github.com/hatai/Pelway/pull/20#issuecomment-qa-5", "commented_at": (start - timedelta(days=6)).isoformat() + "T12:00:00Z", "in_period": False})
+    if index in {0, 2, 5}: qa_verdicts.append({"verdict": "fail", "sha": f"{index + 1:040x}", "run": f"run-{index}", "url": f"https://github.com/hatai/Pelway/pull/20#issuecomment-qa-{index}", "commented_at": day.isoformat() + "T12:00:00Z", "in_period": True, "id": 700 + index})
+    if index == 4:
+        qa_verdicts.append({"verdict": "fail", "sha": "f" * 40, "run": "merge-pre", "url": "https://github.com/hatai/Pelway/pull/20#issuecomment-qa-pre", "commented_at": "2026-11-06T09:00:00Z", "in_period": True, "id": 791})
+        qa_verdicts.append({"verdict": "fail", "sha": "e" * 40, "run": "merge-post", "url": "https://github.com/hatai/Pelway/pull/20#issuecomment-qa-post", "commented_at": "2026-11-06T11:00:00Z", "in_period": True, "id": 792})
+    if index == 6: qa_verdicts.append({"verdict": "fail", "sha": f"{6:040x}", "run": "run-5", "url": "https://github.com/hatai/Pelway/pull/20#issuecomment-qa-5", "commented_at": (start - timedelta(days=6)).isoformat() + "T12:00:00Z", "in_period": False})
     investigations, escapees = [], []
     if index == 1:
         body = "原因は PR #49"
         investigations.append({"number": 50, "url": "https://github.com/hatai/Pelway/pull/50", "title": "調査報告: すり抜け", "merged_at": day.isoformat() + "T13:00:00Z", "report_path": "docs/worklogs/bugs/escape/report.md", "linked_issue": 60, "merge_commit_sha": "b" * 40, "report_body": body, "report_paths": ["docs/worklogs/bugs/escape/report.md"], "report_bodies": {"docs/worklogs/bugs/escape/report.md": body}, "body": body})
         escapees.append({"report_pr": 50, "report_path": "docs/worklogs/bugs/escape/report.md", "cause_pr": 49, "basis": "報告本文が PR #49 を原因としている"})
+    if index == 5:
+        body = "原因は PR #49 の別報告"
+        investigations.append({"number": 51, "url": "https://github.com/hatai/Pelway/pull/51", "title": "調査報告: 同じ原因の後の報告", "merged_at": day.isoformat() + "T13:00:00Z", "report_path": "docs/worklogs/bugs/escape-later/report.md", "linked_issue": 61, "merge_commit_sha": "c" * 40, "report_body": body, "report_paths": ["docs/worklogs/bugs/escape-later/report.md"], "report_bodies": {"docs/worklogs/bugs/escape-later/report.md": body}, "body": body})
+        escapees.append({"report_pr": 51, "report_path": "docs/worklogs/bugs/escape-later/report.md", "cause_pr": 49, "basis": "後の報告も PR #49 を原因としている"})
     write(digest / f"{start.isoformat()}-{end.isoformat()}" / "extract.json", {"schema_version": 2, "repo": "hatai/Pelway", "range": {"start": start.isoformat(), "end": end.isoformat(), "timezone": "UTC"}, "prs": [{"number": 20, "url": "https://github.com/hatai/Pelway/pull/20", "round_count": 1, "in_period_round_count": 1, "reviewers": [], "rounds": [{"round": 1, "reviews": reviews}], "qa": {"verdict": "none", "in_period": False}, "qa_verdicts": qa_verdicts}], "bug_investigations": investigations})
     write(digest / f"{start.isoformat()}-{end.isoformat()}" / "classification.json", {"schema_version": 2, "classifications": classifications, "non_findings": [], "escapees": escapees, "non_escapees": []})
 existing_key = key_hash("設計", "scanned-responsibilities")
 existing_body = f"<!-- review-improvement-candidate key={existing_key} -->\n<!-- improvement-target class=設計 pattern=scanned-responsibilities skill=implement-issue -->\n<!-- review-improvement-evidence finding=f201 -->\n### 目的\n\n既存の候補。引用文中の <!-- review-improvement-evidence finding=f202 --> は記録済みの印ではない。\n"
-write(fixture / "open-issues.json", [{"number": 150, "title": "スキル改訂候補: implement-issue で scanned-responsibilities を減らす", "body": existing_body, "html_url": "https://github.com/hatai/Pelway/issues/150", "user": {"login": "pelway-dev[bot]", "type": "Bot"}, "labels": []}])
+write(fixture / "open-issues.json", [{"number": 150, "state": "open", "title": "スキル改訂候補: implement-issue で scanned-responsibilities を減らす", "body": existing_body, "html_url": "https://github.com/hatai/Pelway/issues/150", "user": {"login": "pelway-dev[bot]", "type": "Bot"}, "labels": []}])
 write(fixture / "issue-comments-150.json", [])
-write(fixture / "issue-200.json", {"number": 200, "title": "スキル改訂: review-pr に異常系の見落としを減らす", "body": "<!-- improvement-target class=テスト不足 pattern=missing-negative-test skill=review-pr -->\n### 目的\n\nreview-pr を改訂する。", "html_url": "https://github.com/hatai/Pelway/issues/200", "user": {"login": "pelway-dev[bot]", "type": "Bot"}})
-write(fixture / "issue-comments-200.json", [])
-write(fixture / "pulls.json", [{"number": 250, "title": "スキル改訂: review-pr に異常系の見落としを減らす", "html_url": "https://github.com/hatai/Pelway/pull/250", "state": "closed", "merged_at": "2026-11-06T10:00:00Z", "body": "## 概要\n\nCloses #200\n"}])
+issue200 = {"number": 200, "state": "closed", "title": "スキル改訂: review-pr に異常系の見落としを減らす", "body": "<!-- improvement-target class=テスト不足 pattern=missing-negative-test skill=review-pr -->\n### 目的\n\nreview-pr を改訂する。", "html_url": "https://github.com/hatai/Pelway/issues/200", "user": {"login": "hatai", "type": "User"}}
+issue201 = {"number": 201, "state": "closed", "title": "引用だけの改訂 Issue", "body": "<!-- improvement-target class=テスト不足 pattern=missing-negative-test skill=review-pr -->\n### 目的\n\n本文に Closes #201 と書いた PR があるだけで、実際のクローズ関係はない。", "html_url": "https://github.com/hatai/Pelway/issues/201", "user": {"login": "hatai", "type": "User"}}
+write(fixture / "closed-issues.json", [issue200, issue201])
+write(fixture / "issue-200.json", issue200)
+write(fixture / "issue-201.json", issue201)
+write(fixture / "issue-comments-200.json", [{"id": 1, "body": "引用: <!-- improvement-measurement pr=250 class=テスト不足 pattern=missing-negative-test --> は引用であって測定済みの印ではない", "user": {"login": "pelway-dev[bot]", "type": "Bot"}, "created_at": "2026-12-01T00:00:00Z", "updated_at": "2026-12-01T00:00:00Z"}])
+write(fixture / "issue-comments-201.json", [])
+write(fixture / "issue-comments-1023.json", [])
+write(fixture / "closing-200.json", [{"number": 250, "url": "https://github.com/hatai/Pelway/pull/250", "merged": True, "mergedAt": "2026-11-06T10:00:00Z"}])
+write(fixture / "closing-201.json", [])
 write(fixture / "milestones.json", [{"number": 8, "title": "D0 開発の土台・見張り", "state": "open"}])
 PY
 cat > "$FIXTURE/agent-gh" <<'PYGH'
 #!/usr/bin/env python3
-import json, os, pathlib, sys
+import json, os, pathlib, re, sys
 from urllib.parse import parse_qs, urlparse
 fixture = pathlib.Path(os.environ["FIXTURE"])
 def load(name, default):
@@ -95,12 +107,15 @@ path, query = parsed.path, parse_qs(parsed.query)
 page = int(query.get("page", ["1"])[0])
 def paged(items): return items if page == 1 else []
 if method == "GET" and path == "repos/hatai/Pelway/milestones": print(json.dumps(load("milestones.json", []), ensure_ascii=False))
-elif method == "GET" and path == "repos/hatai/Pelway/issues" and query.get("state") == ["open"]: print(json.dumps(paged(load("open-issues.json", []) + created()), ensure_ascii=False))
+elif method == "GET" and path == "repos/hatai/Pelway/issues":
+    rows = load("open-issues.json", []) + load("closed-issues.json", []) + created()
+    if query.get("state") == ["open"]: rows = [row for row in rows if row.get("state") != "closed"]
+    print(json.dumps(paged(rows), ensure_ascii=False))
 elif method == "POST" and path == "repos/hatai/Pelway/issues":
     payload = json.loads(input_path.read_text(encoding="utf-8"))
     items = created()
     number = 300 + len(items)
-    item = {"number": number, "title": payload["title"], "body": payload["body"], "milestone": {"number": payload.get("milestone")}, "html_url": f"https://github.com/hatai/Pelway/issues/{number}", "user": {"login": "pelway-dev[bot]", "type": "Bot"}, "labels": payload.get("labels", []), "payload": payload}
+    item = {"number": number, "state": "open", "title": payload["title"], "body": payload["body"], "milestone": {"number": payload.get("milestone")}, "html_url": f"https://github.com/hatai/Pelway/issues/{number}", "user": {"login": "pelway-dev[bot]", "type": "Bot"}, "labels": payload.get("labels", []), "payload": payload}
     items.append(item)
     write("created-issues.json", items)
     print(json.dumps(item, ensure_ascii=False))
@@ -123,7 +138,11 @@ elif method == "GET" and path.startswith("repos/hatai/Pelway/issues/"):
         sys.stderr.write(f"unknown issue {number}\n")
         raise SystemExit(9)
     print(json.dumps(item, ensure_ascii=False))
-elif method == "GET" and path == "repos/hatai/Pelway/pulls": print(json.dumps(paged(load("pulls.json", [])), ensure_ascii=False))
+elif method == "POST" and path == "graphql":
+    payload = json.loads(input_path.read_text(encoding="utf-8"))
+    repository = {}
+    for number in sorted({int(value) for value in re.findall(r"issue\((?:number: )?(\d+)\)|issue(\d+): issue", payload.get("query", "")) for value in value if value}): repository[f"i{number}"] = {"closedByPullRequestsReferences": {"nodes": load(f"closing-{number}.json", [])}}
+    print(json.dumps({"data": {"repository": repository}}, ensure_ascii=False))
 else:
     sys.stderr.write(f"unexpected endpoint: {method} {endpoint}\n")
     raise SystemExit(9)
@@ -141,7 +160,7 @@ check() {
 run_tool candidates --digest-dir "$DIGEST" --through 2026-12-03 --apply
 rc=$?
 check "candidates exits 0" test "$rc" -eq 0
-check "creates one new candidate issue" bash -c 'test "$(jq length "$FIXTURE/created-issues.json")" -eq 1'
+check "creates new candidate issues for qualifying windows" bash -c 'test "$(jq length "$FIXTURE/created-issues.json")" -eq 2'
 check "does not create a candidate below the threshold" bash -c '! grep -q missing-reviewer-line "$FIXTURE/created-issues.json"'
 check "created issue has evidence links quotes target skill and no ready label" bash -c '
   body=$(jq -r ".[0].body" "$FIXTURE/created-issues.json") &&
@@ -160,8 +179,24 @@ check "evidence comment contains only unrecorded findings" bash -c '
 # 2. 同じ入力の再実行では、作成も追記も増えない。
 run_tool candidates --digest-dir "$DIGEST" --through 2026-12-03 --apply
 check "second candidates scan exits 0" test "$?" -eq 0
-check "second candidates scan is a no-op" bash -c 'test "$(jq length "$FIXTURE/created-issues.json")" -eq 1 && test "$(jq "[.[] | select(.issue == 150)] | length" "$FIXTURE/created-comments.json")" -eq 1'
-# 3. 効果測定: 改訂 Issue に前後4週の対象頻度とガードレールを記録する。
+check "second candidates scan is a no-op" bash -c 'test "$(jq length "$FIXTURE/created-issues.json")" -eq 2 && test "$(jq "[.[] | select(.issue == 150)] | length" "$FIXTURE/created-comments.json")" -eq 1'
+# 3. 週次機械記録は Issue #1023 に残り、今週分だけの別作業ツリーでも過去4週を再構成できる。
+jq '[.[] | select(.issue == 1023)]' "$FIXTURE/created-comments.json" >"$FIXTURE/issue-comments-1023.json"
+jq '[.[] | select(.issue != 1023)]' "$FIXTURE/created-comments.json" >"$FIXTURE/created-comments.next" && mv "$FIXTURE/created-comments.next" "$FIXTURE/created-comments.json"
+printf '[]\n' >"$FIXTURE/created-issues.json"
+PARTIAL="$ROOT/partial-digest"
+mkdir -p "$PARTIAL"
+cp -R "$DIGEST/2026-11-27-2026-12-03" "$PARTIAL/"
+run_tool candidates --digest-dir "$PARTIAL" --through 2026-12-03 --apply
+check "partial-worktree candidates scan exits 0" test "$?" -eq 0
+check "archived weekly records reconstruct candidates in another worktree" bash -c 'test "$(jq length "$FIXTURE/created-issues.json")" -eq 2 && test "$(jq "[.[] | select(.issue == 1023)] | length" "$FIXTURE/created-comments.json")" -eq 0'
+check "weekly records use the first-line machine marker" bash -c 'jq -r ".[0].body" "$FIXTURE/issue-comments-1023.json" | grep -q "^<!-- review-improvement-weekly-record version=1 start=2026-10-09 end=2026-10-15 -->"'
+# 4. クローズ済み候補に記録済みの証拠では重複起票しない。
+jq 'map(.state = "closed")' "$FIXTURE/created-issues.json" >"$FIXTURE/created-issues.next" && mv "$FIXTURE/created-issues.next" "$FIXTURE/created-issues.json"
+run_tool candidates --digest-dir "$PARTIAL" --through 2026-12-03 --apply
+check "closed-candidate scan exits 0" test "$?" -eq 0
+check "closed candidates do not duplicate recorded evidence" bash -c 'test "$(jq length "$FIXTURE/created-issues.json")" -eq 2'
+# 5. 効果測定: 改訂 Issue に前後4週の対象頻度とガードレールを記録する。
 run_tool measurements --digest-dir "$DIGEST" --today 2026-12-04 --apply
 rc=$?
 check "measurements exits 0" test "$rc" -eq 0
@@ -169,20 +204,20 @@ check "measurement comment is posted once" bash -c 'test "$(jq "[.[] | select(.i
 check "measurement comment contains before and after counts" bash -c '
   body=$(jq -r ".[] | select(.issue == 200) | .body" "$FIXTURE/created-comments.json") &&
   grep -Fq "| 対象パターンの指摘（件/4週） | 3 | 1 | -2 |" <<<"$body" &&
-  grep -Fq "| QA 不合格（件/4週） | 2 | 1 | -1 |" <<<"$body" &&
-  grep -Fq "| すり抜け（件/4週） | 1 | 0 | -1 |" <<<"$body" &&
+  grep -Fq "| QA 不合格（件/4週） | 3 | 2 | -1 |" <<<"$body" &&
+  grep -Fq "| すり抜け（件/4週） | 1 | 1 | 0 |" <<<"$body" &&
   grep -q "結論は出さず" <<<"$body"
 '
 run_tool measurements --digest-dir "$DIGEST" --today 2026-12-04 --apply
 check "second measurements scan exits 0" test "$?" -eq 0
 check "second measurements scan is a no-op" bash -c 'test "$(jq "[.[] | select(.issue == 200)] | length" "$FIXTURE/created-comments.json")" -eq 1'
-# 4. 文書は週次処理と入口Aから自動化の置き場・形式へたどれる。
-check "weekly procedure runs candidate and measurement scans" bash -c '
+# 6. 文書は週次処理と入口Aから自動化の置き場・形式へたどれる。
+check "weekly procedure scan references are present (presence check)" bash -c '
   grep -q "scripts/review-improvement candidates" docs/agents/command-team-details.md &&
   grep -q "scripts/review-improvement measurements" docs/agents/command-team-details.md &&
   grep -q "候補化と効果測定の記録" docs/agents/command-team-details.md
 '
-check "improve-skills documents the measurement target marker" bash -c 'grep -q "improvement-target" .agents/skills/improve-skills/SKILL.md'
+check "improve-skills target marker wording is present (presence check)" bash -c 'grep -q "improvement-target" .agents/skills/improve-skills/SKILL.md'
 if ((${#failures[@]})); then
   printf 'FAIL %s\n' "${failures[@]}"
   exit 1

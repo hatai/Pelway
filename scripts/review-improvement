@@ -14,14 +14,15 @@ import subprocess
 import sys
 import tempfile
 from collections import defaultdict
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, datetime, time, timedelta, timezone
 from pathlib import Path
 from urllib.parse import urlencode
 DEV_BOT = "pelway-dev[bot]"
 CANDIDATE_RE = re.compile(r"^<!-- review-improvement-candidate key=([0-9a-f]{64}) -->$", re.MULTILINE)
 EVIDENCE_RE = re.compile(r"^<!-- review-improvement-evidence finding=([^\s]+) -->$", re.MULTILINE)
 TARGET_RE = re.compile(r"^<!-- improvement-target class=(\S+) pattern=([a-z0-9-]+) skill=([a-z0-9-]+) -->$", re.MULTILINE)
-MEASUREMENT_RE = re.compile(r"<!-- improvement-measurement pr=(\d+) class=(\S+) pattern=([a-z0-9-]+) -->")
+MEASUREMENT_RE = re.compile(r"^<!-- improvement-measurement pr=(\d+) class=(\S+) pattern=([a-z0-9-]+) -->$")
+WEEK_RECORD_RE = re.compile(r"^<!-- review-improvement-weekly-record version=1 start=(\d{4}-\d{2}-\d{2}) end=(\d{4}-\d{2}-\d{2}) -->$")
 WEEK_DIR_RE = re.compile(r"^(\d{4}-\d{2}-\d{2})-(\d{4}-\d{2}-\d{2})$")
 ROOT_PATTERN_RE = re.compile(r"^[a-z0-9][a-z0-9-]{1,79}$")
 SKILL_PATH_RE = re.compile(r"\.agents/skills/([a-z0-9-]+)")
@@ -39,19 +40,25 @@ def parse_day(value, name):
         die(f"{name} must be YYYY-MM-DD: {value}")
 def parse_ts(value):
     return datetime.fromisoformat(value.replace("Z", "+00:00"))
+def marker_header(text):
+    lines = []
+    for line in (text or "").splitlines():
+        if line.startswith("<!--") and line.endswith("-->"):
+            lines.append(line)
+            continue
+        break
+    return "\n".join(lines)
 def load_json_file(path, name):
     try:
         value = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as exc:
         die(f"cannot read {name}: {exc}")
-    if not isinstance(value, dict):
-        die(f"{name} must be a JSON object")
+    if not isinstance(value, dict): die(f"{name} must be a JSON object")
     return value
 def api_json(agent_gh, endpoint, method="GET", payload=None):
     cmd = [str(agent_gh), "dev", "api", endpoint]
     temporary = None
-    if method != "GET":
-        cmd += ["-X", method]
+    if method != "GET": cmd += ["-X", method]
     if payload is not None:
         temporary = tempfile.NamedTemporaryFile("w", encoding="utf-8", delete=False)
         with temporary:
@@ -61,10 +68,8 @@ def api_json(agent_gh, endpoint, method="GET", payload=None):
     try:
         proc = subprocess.run(cmd, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=False)
     finally:
-        if temporary is not None:
-            Path(temporary.name).unlink(missing_ok=True)
-    if proc.returncode != 0:
-        die(f"GitHub API failed for {endpoint}: {proc.stderr.strip() or proc.returncode}")
+        if temporary is not None: Path(temporary.name).unlink(missing_ok=True)
+    if proc.returncode != 0: die(f"GitHub API failed for {endpoint}: {proc.stderr.strip() or proc.returncode}")
     try:
         return json.loads(proc.stdout)
     except json.JSONDecodeError as exc:
@@ -77,30 +82,45 @@ def api_paginated(agent_gh, base, params):
         query["per_page"] = "100"
         query["page"] = str(page)
         chunk = api_json(agent_gh, f"{base}?{urlencode(query)}")
-        if not isinstance(chunk, list):
-            die(f"expected a JSON array from {base}")
+        if not isinstance(chunk, list): die(f"expected a JSON array from {base}")
         items.extend(chunk)
-        if len(chunk) < 100:
-            return items
+        if len(chunk) < 100: return items
         page += 1
+def graphql_json(agent_gh, query, variables):
+    data = api_json(agent_gh, "graphql", method="POST", payload={"query": query, "variables": variables})
+    if data.get("errors"): die("GitHub GraphQL failed: " + json.dumps(data["errors"], ensure_ascii=False))
+    if not isinstance(data.get("data"), dict): die("GitHub GraphQL returned no data object")
+    return data["data"]
+def closed_pull_requests(agent_gh, repo, issue_numbers):
+    owner, name = repo.split("/", 1)
+    result = {}
+    numbers = sorted(set(issue_numbers))
+    for offset in range(0, len(numbers), 20):
+        batch = numbers[offset:offset + 20]
+        fields = []
+        for number in batch: fields.append(f"i{number}: issue(number: {number}) {{ closedByPullRequestsReferences(first: 100) {{ nodes {{ number url merged mergedAt }} }} }}")
+        query = "query($owner: String!, $name: String!) { repository(owner: $owner, name: $name) { " + " ".join(fields) + " } }"
+        data = graphql_json(agent_gh, query, {"owner": owner, "name": name}).get("repository")
+        if not isinstance(data, dict): die("GitHub GraphQL returned no repository object")
+        for number in batch:
+            item = data.get(f"i{number}")
+            nodes = (((item or {}).get("closedByPullRequestsReferences") or {}).get("nodes") or [])
+            result[number] = [node for node in nodes if isinstance(node, dict) and node.get("merged") is True and node.get("mergedAt")]
+    return result
 def load_weeks(root):
     base = Path(root)
-    if not base.is_dir():
-        die(f"cannot read digest dir: {root}")
+    if not base.is_dir(): die(f"cannot read digest dir: {root}")
     weeks = []
     for path in sorted(base.iterdir()):
         match = WEEK_DIR_RE.fullmatch(path.name)
-        if not match or not path.is_dir():
-            continue
+        if not match or not path.is_dir(): continue
         start = date.fromisoformat(match.group(1))
         end = date.fromisoformat(match.group(2))
         extract_path = path / "extract.json"
         classification_path = path / "classification.json"
-        if not extract_path.exists() or not classification_path.exists():
-            continue
+        if not extract_path.exists() or not classification_path.exists(): continue
         extract = load_json_file(extract_path, f"extraction {path.name}")
-        if extract.get("schema_version") != 2:
-            die(f"extraction schema_version must be 2: {path.name}")
+        if extract.get("schema_version") != 2: die(f"extraction schema_version must be 2: {path.name}")
         weeks.append({
             "start": start,
             "end": end,
@@ -110,19 +130,88 @@ def load_weeks(root):
         })
     weeks.sort(key=lambda item: (item["start"], item["end"]))
     return weeks
+def machine_week(week):
+    reviews, classifications, qa, investigations, escape_rows = [], [], [], {}, []
+    for row in classification_rows(week):
+        finding = row["finding"]
+        evidence = [{"type": item.get("type")} for item in (finding.get("resolution") or {}).get("evidence") or [] if item.get("type") in {"withdrawn", "rebuttal_accepted"}]
+        reduced = {"id": row["id"], "location": finding.get("location", row["id"]), "text": finding.get("text", ""), "review_url": finding.get("review_url") or row["review"].get("url", ""), "resolution": {"evidence": evidence}}
+        reviews.append({"url": reduced["review_url"], "submitted_at": row.get("submitted_at", ""), "in_period": True, "findings": [reduced]})
+        classifications.append({"finding_id": row["id"], "class": row["class"], "root_cause_pattern": row["pattern"]})
+    for pr in week["extract"].get("prs", []):
+        for verdict in pr.get("qa_verdicts", []):
+            if verdict.get("in_period") is True and verdict.get("verdict") == "fail": qa.append({key: verdict.get(key) for key in ("url", "sha", "run", "commented_at", "id", "verdict")})
+    reports = {item.get("number"): item for item in week["extract"].get("bug_investigations", []) if isinstance(item, dict)}
+    rows_in = week["classification"].get("escapees", [])
+    if not isinstance(rows_in, list): die(f"classification.escapees must be a list: {week['name']}")
+    for row in rows_in:
+        if not isinstance(row, dict): die(f"escapee rows must be objects: {week['name']}")
+        report_pr = row.get("report_pr")
+        report = reports.get(report_pr)
+        if not isinstance(report_pr, int) or isinstance(report_pr, bool) or report is None: die(f"escapee report PR is outside the extraction: {report_pr} ({week['name']})")
+        cause = row.get("cause_pr")
+        if not ((isinstance(cause, int) and not isinstance(cause, bool)) or cause is None or cause == "unknown"): die(f"cause_pr for report PR {report_pr} must be an integer, null, or \"unknown\"")
+        investigations.setdefault(report_pr, {"number": report_pr, "merged_at": report.get("merged_at", ""), "report_path": row.get("report_path", "")})
+        escape_rows.append({"report_pr": report_pr, "report_path": row.get("report_path", ""), "cause_pr": cause})
+    extract = {"schema_version": 2, "prs": [{"rounds": [{"reviews": reviews}], "qa_verdicts": qa}], "bug_investigations": list(investigations.values())}
+    classification = {"schema_version": 2, "classifications": classifications, "escapees": escape_rows}
+    return {"schema_version": 1, "start": week["start"].isoformat(), "end": week["end"].isoformat(), "extract": extract, "classification": classification}
+def render_week_record(record):
+    marker = f"<!-- review-improvement-weekly-record version=1 start={record['start']} end={record['end']} -->"
+    return marker + "\n" + json.dumps(record, ensure_ascii=False, sort_keys=True, separators=(",", ":")) + "\n"
+def parse_week_record(body):
+    lines = (body or "").splitlines()
+    marker = WEEK_RECORD_RE.fullmatch(lines[0]) if lines else None
+    if marker is None: return None
+    try: record = json.loads("\n".join(lines[1:]))
+    except json.JSONDecodeError as exc: die(f"weekly record JSON is invalid: {exc}")
+    if not isinstance(record, dict) or record.get("schema_version") != 1: die("weekly record schema_version must be 1")
+    if record.get("start") != marker.group(1) or record.get("end") != marker.group(2): die("weekly record marker dates do not match the payload")
+    try: start, end = date.fromisoformat(record["start"]), date.fromisoformat(record["end"])
+    except (TypeError, ValueError): die("weekly record dates must be YYYY-MM-DD")
+    if not isinstance(record.get("extract"), dict) or not isinstance(record.get("classification"), dict): die("weekly record is missing extract or classification")
+    week = {"start": start, "end": end, "extract": record["extract"], "classification": record["classification"], "name": f"{record['start']}-{record['end']}"}
+    digest_data([week])
+    for row in classification_rows(week): parse_ts(row.get("submitted_at", ""))
+    for verdict in [item for pr in week["extract"].get("prs", []) for item in pr.get("qa_verdicts", [])]: parse_ts(verdict.get("commented_at", ""))
+    for item in week["extract"].get("bug_investigations", []): parse_ts(item.get("merged_at", ""))
+    return week
+def archived_weeks(agent_gh, repo, state_issue):
+    comments = issue_comments(agent_gh, repo, state_issue)
+    weeks = {}
+    for comment in comments:
+        if not isinstance(comment, dict) or (comment.get("user") or {}).get("login") != DEV_BOT: continue
+        if comment.get("created_at") != comment.get("updated_at"): continue
+        week = parse_week_record(comment.get("body") or "")
+        if week is None: continue
+        key = (week["start"], week["end"])
+        if key in weeks: die(f"duplicate weekly record for {week['start'].isoformat()}..{week['end'].isoformat()}")
+        weeks[key] = week
+    return weeks
+def sync_weekly_records(args, local_weeks):
+    archived = archived_weeks(args.agent_gh, args.repo, args.state_issue)
+    combined = dict(archived)
+    actions = []
+    for week in local_weeks:
+        key = (week["start"], week["end"])
+        combined[key] = week
+        if key in archived: continue
+        action = {"action": "archive", "week": f"{week['start'].isoformat()}..{week['end'].isoformat()}"}
+        if args.apply:
+            created = api_json(args.agent_gh, f"repos/{args.repo}/issues/{args.state_issue}/comments", method="POST", payload={"body": render_week_record(machine_week(week))})
+            action["comment_url"] = created.get("html_url")
+        actions.append(action)
+    return sorted(combined.values(), key=lambda item: (item["start"], item["end"])), actions
 def finding_index(extraction):
     indexed = {}
     for pr in extraction.get("prs", []):
         for round_item in pr.get("rounds", []):
             for review in round_item.get("reviews", []):
-                if review.get("in_period") is not True:
-                    continue
+                if review.get("in_period") is not True: continue
                 for finding in review.get("findings", []):
                     fid = finding.get("id")
-                    if not fid:
-                        die("a finding is missing id")
-                    if fid in indexed:
-                        die(f"duplicate finding id in one extraction: {fid}")
+                    if not fid: die("a finding is missing id")
+                    if fid in indexed: die(f"duplicate finding id in one extraction: {fid}")
                     indexed[fid] = {
                         "finding": finding,
                         "review": review,
@@ -131,41 +220,33 @@ def finding_index(extraction):
                     }
     return indexed
 def classification_rows(week):
-    if week["classification"].get("schema_version") != 2:
-        die(f"classification schema_version must be 2: {week['name']}")
+    if week["classification"].get("schema_version") != 2: die(f"classification schema_version must be 2: {week['name']}")
     rows = week["classification"].get("classifications")
-    if not isinstance(rows, list):
-        die(f"classification.classifications must be a list: {week['name']}")
+    if not isinstance(rows, list): die(f"classification.classifications must be a list: {week['name']}")
     indexed = finding_index(week["extract"])
     output = []
     for row in rows:
-        if not isinstance(row, dict):
-            die(f"classification rows must be objects: {week['name']}")
+        if not isinstance(row, dict): die(f"classification rows must be objects: {week['name']}")
         fid = row.get("finding_id")
         label = row.get("class")
         pattern = row.get("root_cause_pattern")
-        if not isinstance(fid, str) or not fid:
-            die(f"a classification row is missing finding_id: {week['name']}")
-        if not isinstance(label, str) or not label:
-            die(f"a classification row is missing class: {fid}")
-        if not isinstance(pattern, str) or not ROOT_PATTERN_RE.fullmatch(pattern):
-            die(f"root_cause_pattern for {fid} must be a lowercase hyphenated slug")
+        if not isinstance(fid, str) or not fid: die(f"a classification row is missing finding_id: {week['name']}")
+        if not isinstance(label, str) or not label: die(f"a classification row is missing class: {fid}")
+        if re.search(r"\s", label): die(f"classification class must not contain whitespace: {fid}")
+        if not isinstance(pattern, str) or not ROOT_PATTERN_RE.fullmatch(pattern): die(f"root_cause_pattern for {fid} must be a lowercase hyphenated slug")
         found = indexed.get(fid)
-        if found is None:
-            die(f"classification refers to a finding outside the extraction: {fid} ({week['name']})")
+        if found is None: die(f"classification refers to a finding outside the extraction: {fid} ({week['name']})")
         output.append({"id": fid, "class": label, "pattern": pattern, **found})
     return output
 def contiguous_weeks(weeks, through, count):
     current_index = next((index for index, week in enumerate(weeks) if week["end"] == through), None)
-    if current_index is None:
-        return None
+    if current_index is None: return None
     selected = [weeks[current_index]]
     cursor = weeks[current_index]
     index = current_index - 1
     while len(selected) < count and index >= 0:
         previous = weeks[index]
-        if previous["end"] != cursor["start"] - timedelta(days=1):
-            return None
+        if previous["end"] != cursor["start"] - timedelta(days=1): return None
         selected.insert(0, previous)
         cursor = previous
         index -= 1
@@ -178,13 +259,12 @@ def infer_skill(label, rows):
         explicit = SKILL_PATH_RE.search(text) or SKILL_TEXT_RE.search(text) or explicit
         evidence = (row["finding"].get("resolution") or {}).get("evidence") or []
         reviewer_side = reviewer_side or any(item.get("type") in {"withdrawn", "rebuttal_accepted"} for item in evidence)
-    if explicit:
-        return explicit.group(1)
+    if explicit: return explicit.group(1)
     return "review-pr" if reviewer_side else "implement-issue"
 def candidate_key(label, pattern):
     return hashlib.sha256(f"{label}\n{pattern}".encode("utf-8")).hexdigest()
 def md_cell(value):
-    return str(value).replace("|", "\\|").replace("\n", " ").strip()
+    return str(value).replace("|", "\\|").replace("\n", " ").replace("<", "&lt;").strip()
 def evidence_rows(evidence):
     lines = []
     for row in evidence:
@@ -265,109 +345,120 @@ def render_evidence_comment(label, pattern, evidence):
     ])
 def milestone_number(agent_gh, repo, title):
     rows = api_paginated(agent_gh, f"repos/{repo}/milestones", {"state": "open"})
-    if not isinstance(rows, list):
-        die("milestones endpoint must return a list")
+    if not isinstance(rows, list): die("milestones endpoint must return a list")
     matches = [row.get("number") for row in rows if isinstance(row, dict) and row.get("title") == title and row.get("state") == "open"]
-    if len(matches) != 1 or not isinstance(matches[0], int):
-        die(f"open milestone not found exactly once: {title}")
+    if len(matches) != 1 or not isinstance(matches[0], int): die(f"open milestone not found exactly once: {title}")
     return matches[0]
-def open_candidates(agent_gh, repo):
-    rows = api_paginated(agent_gh, f"repos/{repo}/issues", {"state": "open"})
-    candidates = {}
+def candidate_issues(agent_gh, repo):
+    rows = api_paginated(agent_gh, f"repos/{repo}/issues", {"state": "all"})
+    candidates = defaultdict(list)
     for row in rows:
-        if not isinstance(row, dict) or "pull_request" in row:
-            continue
-        if (row.get("user") or {}).get("login") != DEV_BOT:
-            continue
-        match = CANDIDATE_RE.search(row.get("body") or "")
-        if match:
-            candidates[match.group(1)] = row
+        if not isinstance(row, dict) or "pull_request" in row: continue
+        if (row.get("user") or {}).get("login") != DEV_BOT: continue
+        match = CANDIDATE_RE.search(marker_header(row.get("body") or ""))
+        if match: candidates[match.group(1)].append(row)
+    for key in candidates: candidates[key].sort(key=lambda item: item.get("number", 0))
     return candidates
 def issue_comments(agent_gh, repo, number):
     return api_paginated(agent_gh, f"repos/{repo}/issues/{number}/comments", {})
 def collect_recorded_findings(*texts):
     recorded = set()
-    for text in texts:
-        recorded.update(EVIDENCE_RE.findall(text or ""))
+    for text in texts: recorded.update(EVIDENCE_RE.findall(marker_header(text or "")))
     return recorded
-def select_threshold_rows(selected_weeks, threshold):
-    grouped = defaultdict(list)
-    for week in selected_weeks:
-        for row in classification_rows(week):
-            row = dict(row)
-            row["week_start"] = week["start"].isoformat()
-            row["week_end"] = week["end"].isoformat()
-            grouped[(row["class"], row["pattern"])].append(row)
-    return {
-        key: sorted(rows, key=lambda item: (item.get("submitted_at", ""), item["id"]))
-        for key, rows in grouped.items() if len(rows) >= threshold
-    }
+def contiguous_windows(weeks, through, count):
+    windows = []
+    ends = sorted({week["end"] for week in weeks if week["end"] <= through})
+    for end in ends:
+        selected = contiguous_weeks(weeks, end, count)
+        if selected is not None: windows.append(selected)
+    return windows
+def select_threshold_rows(windows, threshold):
+    grouped = {}
+    for selected in windows:
+        by_key = defaultdict(list)
+        for week in selected:
+            for row in classification_rows(week):
+                row = dict(row)
+                row["week_start"] = week["start"].isoformat()
+                row["week_end"] = week["end"].isoformat()
+                by_key[(row["class"], row["pattern"])].append(row)
+        for key, rows in by_key.items():
+            if len(rows) < threshold: continue
+            target = grouped.setdefault(key, {})
+            for row in rows: target[row["id"]] = row
+    return {key: sorted(rows.values(), key=lambda item: (item.get("submitted_at", ""), item["id"])) for key, rows in grouped.items()}
 def run_candidates(args):
     through = parse_day(args.through, "--through")
-    weeks = load_weeks(args.digest_dir)
-    selected = contiguous_weeks(weeks, through, args.weeks)
-    actions = []
-    if selected is None:
-        actions.append({"action": "insufficient-data", "through": args.through, "required_weeks": args.weeks})
-        sys.stdout.write(json.dumps({"actions": actions}, ensure_ascii=False, indent=2, sort_keys=True) + "\n")
+    local_weeks = load_weeks(args.digest_dir)
+    weeks, sync_actions = sync_weekly_records(args, local_weeks)
+    windows = contiguous_windows(weeks, through, args.weeks)
+    scan_actions = []
+    if not windows:
+        scan_actions.append({"action": "insufficient-data", "through": args.through, "required_weeks": args.weeks})
+        sys.stdout.write(json.dumps({"actions": sync_actions + scan_actions}, ensure_ascii=False, indent=2, sort_keys=True) + "\n")
         return 0
-    grouped = select_threshold_rows(selected, args.threshold)
-    existing = open_candidates(args.agent_gh, args.repo)
+    grouped = select_threshold_rows(windows, args.threshold)
+    existing = candidate_issues(args.agent_gh, args.repo)
     milestone = milestone_number(args.agent_gh, args.repo, args.milestone_title) if grouped else None
     for (label, pattern), rows in sorted(grouped.items()):
         key = candidate_key(label, pattern)
         skill = infer_skill(label, rows)
-        issue = existing.get(key)
-        if issue is None:
-            body = render_candidate_issue(label, pattern, skill, rows)
-            action = {"action": "create", "class": label, "pattern": pattern, "skill": skill, "evidence": [row["id"] for row in rows]}
+        entries = existing.get(key, [])
+        texts = []
+        for entry in entries:
+            texts.append(entry.get("body") or "")
+            comments = issue_comments(args.agent_gh, args.repo, entry["number"])
+            texts.extend(comment.get("body") or "" for comment in comments if isinstance(comment, dict) and (comment.get("user") or {}).get("login") == DEV_BOT)
+        recorded = collect_recorded_findings(*texts)
+        fresh_rows = [row for row in rows if row["id"] not in recorded]
+        open_issue = next((entry for entry in entries if entry.get("state") != "closed"), None)
+        closed = [entry for entry in entries if entry.get("state") == "closed"]
+        if open_issue is None and closed and len(fresh_rows) < args.threshold:
+            scan_actions.append({"action": "no-op", "class": label, "pattern": pattern, "issue": closed[0].get("number"), "url": closed[0].get("html_url"), "reason": "closed candidate already recorded the qualifying evidence"})
+            continue
+        if open_issue is None:
+            create_rows = fresh_rows if closed else rows
+            body = render_candidate_issue(label, pattern, skill, create_rows)
+            action = {"action": "create", "class": label, "pattern": pattern, "skill": skill, "evidence": [row["id"] for row in create_rows]}
             if args.apply:
                 created = api_json(args.agent_gh, f"repos/{args.repo}/issues", method="POST", payload={"title": f"スキル改訂候補: {skill} で {pattern} を減らす", "body": body, "milestone": milestone})
                 number = created.get("number")
-                if not isinstance(number, int):
-                    die("created candidate issue is missing an integer number")
+                if not isinstance(number, int): die("created candidate issue is missing an integer number")
                 readback = api_json(args.agent_gh, f"repos/{args.repo}/issues/{number}")
                 if (readback.get("milestone") or {}).get("number") != milestone:
                     api_json(args.agent_gh, f"repos/{args.repo}/issues/{number}", method="PATCH", payload={"milestone": milestone})
                     readback = api_json(args.agent_gh, f"repos/{args.repo}/issues/{number}")
-                if (readback.get("milestone") or {}).get("number") != milestone:
-                    die(f"created candidate issue #{number} is not in milestone {milestone}")
+                if (readback.get("milestone") or {}).get("number") != milestone: die(f"created candidate issue #{number} is not in milestone {milestone}")
                 action.update({"issue": number, "url": created.get("html_url")})
-            actions.append(action)
+            scan_actions.append(action)
             continue
-        comments = issue_comments(args.agent_gh, args.repo, issue["number"])
-        recorded = collect_recorded_findings(issue.get("body") or "", *(comment.get("body") or "" for comment in comments if isinstance(comment, dict) and (comment.get("user") or {}).get("login") == DEV_BOT))
-        new_rows = [row for row in rows if row["id"] not in recorded]
-        if not new_rows:
-            actions.append({"action": "no-op", "class": label, "pattern": pattern, "issue": issue.get("number"), "url": issue.get("html_url"), "reason": "evidence already recorded"})
+        if not fresh_rows:
+            scan_actions.append({"action": "no-op", "class": label, "pattern": pattern, "issue": open_issue.get("number"), "url": open_issue.get("html_url"), "reason": "evidence already recorded"})
             continue
-        body = render_evidence_comment(label, pattern, new_rows)
-        action = {"action": "comment", "class": label, "pattern": pattern, "issue": issue.get("number"), "url": issue.get("html_url"), "evidence": [row["id"] for row in new_rows]}
+        body = render_evidence_comment(label, pattern, fresh_rows)
+        action = {"action": "comment", "class": label, "pattern": pattern, "issue": open_issue.get("number"), "url": open_issue.get("html_url"), "evidence": [row["id"] for row in fresh_rows]}
         if args.apply:
-            created = api_json(args.agent_gh, f"repos/{args.repo}/issues/{issue['number']}/comments", method="POST", payload={"body": body})
+            created = api_json(args.agent_gh, f"repos/{args.repo}/issues/{open_issue['number']}/comments", method="POST", payload={"body": body})
             action["comment_url"] = created.get("html_url")
-        actions.append(action)
-    if not actions:
-        actions.append({"action": "no-candidates", "through": args.through})
-    sys.stdout.write(json.dumps({"actions": actions}, ensure_ascii=False, indent=2, sort_keys=True) + "\n")
+        scan_actions.append(action)
+    if not scan_actions: scan_actions.append({"action": "no-candidates", "through": args.through})
+    sys.stdout.write(json.dumps({"actions": sync_actions + scan_actions}, ensure_ascii=False, indent=2, sort_keys=True) + "\n")
     return 0
-def in_window(moment, start, end):
-    if not moment:
-        return False
-    day = parse_ts(moment).date()
-    return start <= day <= end
+def in_range(moment, start, end):
+    if not moment: return False
+    return start <= parse_ts(moment) < end
 def digest_data(weeks):
     findings = {}
     qa = {}
-    escapees = {}
+    escapees = []
     investigations = {}
     for week in weeks:
         for row in classification_rows(week):
-            if row["id"] not in findings:
-                findings[row["id"]] = {"class": row["class"], "pattern": row["pattern"], "submitted_at": row.get("submitted_at", ""), "id": row["id"]}
+            if row["id"] not in findings: findings[row["id"]] = {"class": row["class"], "pattern": row["pattern"], "submitted_at": row.get("submitted_at", ""), "id": row["id"]}
         for pr in week["extract"].get("prs", []):
             for verdict in pr.get("qa_verdicts", []):
-                key = (verdict.get("url", ""), verdict.get("sha", ""), verdict.get("run", ""), verdict.get("commented_at", ""))
+                if verdict.get("in_period") is not True: continue
+                key = verdict.get("id") or (verdict.get("url", ""), verdict.get("sha", ""), verdict.get("run", ""), verdict.get("commented_at", ""))
                 qa[key] = verdict
         investigations_by_pr = {
             item.get("number"): item for item in week["extract"].get("bug_investigations", [])
@@ -375,41 +466,34 @@ def digest_data(weeks):
         }
         investigations.update(investigations_by_pr)
         rows = week["classification"].get("escapees", [])
-        if not isinstance(rows, list):
-            die(f"classification.escapees must be a list: {week['name']}")
+        if not isinstance(rows, list): die(f"classification.escapees must be a list: {week['name']}")
         for row in rows:
-            if not isinstance(row, dict):
-                continue
+            if not isinstance(row, dict): continue
             report_pr = row.get("report_pr")
             report = investigations_by_pr.get(report_pr)
-            if report is None:
-                continue
+            if report is None: continue
             cause = row.get("cause_pr")
             key = f"pr:{cause}" if isinstance(cause, int) and not isinstance(cause, bool) else f"report:{report_pr}:{row.get('report_path')}"
-            escapees[key] = {"key": key, "merged_at": report.get("merged_at", "")}
+            escapees.append({"key": key, "merged_at": report.get("merged_at", "")})
     return {"findings": findings, "qa": qa, "escapees": escapees, "investigations": investigations}
 def coverage_ok(weeks, start, end):
     covered = sorted((week["start"], week["end"]) for week in weeks)
-    if not covered:
-        return False
+    if not covered: return False
     cursor = start
     for week_start, week_end in covered:
-        if week_end < cursor:
-            continue
-        if week_start > cursor:
-            return False
+        if week_end < cursor: continue
+        if week_start > cursor: return False
         cursor = max(cursor, week_end + timedelta(days=1))
-        if cursor > end:
-            return True
+        if cursor > end: return True
     return cursor > end
 def count_window(data, label, pattern, start, end):
     target = sum(
         1 for row in data["findings"].values()
-        if row["class"] == label and row["pattern"] == pattern and in_window(row.get("submitted_at", ""), start, end)
+        if row["class"] == label and row["pattern"] == pattern and in_range(row.get("submitted_at", ""), start, end)
     )
-    qa = sum(1 for row in data["qa"].values() if row.get("verdict") == "fail" and in_window(row.get("commented_at", ""), start, end))
-    escaped = sum(1 for row in data["escapees"].values() if in_window(row.get("merged_at", ""), start, end))
-    return {"target": target, "qa": qa, "escapees": escaped}
+    qa = sum(1 for row in data["qa"].values() if row.get("verdict") == "fail" and in_range(row.get("commented_at", ""), start, end))
+    escape_keys = {row["key"] for row in data["escapees"] if in_range(row.get("merged_at", ""), start, end)}
+    return {"target": target, "qa": qa, "escapees": len(escape_keys)}
 def render_measurement(pr, issue, label, pattern, pre_start, pre_end, post_start, post_end, before, after):
     marker = f"<!-- improvement-measurement pr={pr['number']} class={label} pattern={pattern} -->"
     def delta(name, a, b):
@@ -419,7 +503,7 @@ def render_measurement(pr, issue, label, pattern, pre_start, pre_end, post_start
         "### 効果測定記録（前4週 vs 後4週）",
         "",
         f"対象: PR #{pr['number']}（{pr.get('html_url', '')}）が閉じた改訂 Issue #{issue['number']} の `{label}` / `{pattern}`。",
-        f"前4週: {pre_start.isoformat()}〜{pre_end.isoformat()}（UTC）。後4週: {post_start.isoformat()}〜{post_end.isoformat()}（UTC）。",
+        f"前4週: {pre_start.isoformat()}T00:00:00Z からマージ時刻 {pr.get('merged_at', '')} 直前まで。後4週: マージ時刻から {(post_end + timedelta(days=1)).isoformat()}T00:00:00Z 直前まで（いずれもUTC）。マージ当日はマージ時刻を境に分ける。",
         "この記録は command-team 手順4の判断材料であり、ここでは結論は出さずに件数だけを残す。",
         "",
         "| 指標 | 前4週 | 後4週 | 変化 |",
@@ -428,55 +512,64 @@ def render_measurement(pr, issue, label, pattern, pre_start, pre_end, post_start
         delta("QA 不合格（件/4週）", before["qa"], after["qa"]),
         delta("すり抜け（件/4週）", before["escapees"], after["escapees"]),
         "",
-        "件数は週次ダイジェストと同じ母集団で数える。QA 不合格は期間内の有効な `QA: fail` コメント、すり抜けは分類スレッドが merge 後の変更によるバグ調査と判定した報告の原因の変更ごとの件数である。",
+        "件数は週次ダイジェストと同じ母集団で数える。QA 不合格は期間内の有効な `QA: fail` コメント、すり抜けは分類スレッドが merge 後の変更によるバグ調査と判定した報告を、期間内で原因の変更ごとに重複を除いた件数である。",
         "",
     ])
+def improvement_target_issues(agent_gh, repo):
+    rows = api_paginated(agent_gh, f"repos/{repo}/issues", {"state": "all"})
+    targets = []
+    for row in rows:
+        if not isinstance(row, dict) or "pull_request" in row: continue
+        found = TARGET_RE.findall(marker_header(row.get("body") or ""))
+        if found: targets.append((row, found))
+    return targets
 def run_measurements(args):
     today = parse_day(args.today, "--today") if args.today else datetime.now(timezone.utc).date()
-    weeks = load_weeks(args.digest_dir)
+    local_weeks = load_weeks(args.digest_dir)
+    weeks, actions = sync_weekly_records(args, local_weeks)
     data = digest_data(weeks)
-    pulls = api_paginated(args.agent_gh, f"repos/{args.repo}/pulls", {"state": "all", "sort": "created", "direction": "desc"})
-    actions = []
-    for pr in sorted((row for row in pulls if isinstance(row, dict) and row.get("merged_at")), key=lambda row: row.get("number", 0)):
-        merged_day = parse_ts(pr["merged_at"]).date()
-        linked = sorted({int(match) for match in CLOSES_RE.findall(pr.get("body") or "")})
-        if not linked:
-            continue
-        for issue_number in linked:
-            issue = api_json(args.agent_gh, f"repos/{args.repo}/issues/{issue_number}")
-            if not isinstance(issue, dict):
-                continue
-            targets = TARGET_RE.findall(issue.get("body") or "")
+    target_rows = improvement_target_issues(args.agent_gh, args.repo)
+    closing = closed_pull_requests(args.agent_gh, args.repo, [issue["number"] for issue, _targets in target_rows]) if target_rows else {}
+    for issue, targets in sorted(target_rows, key=lambda item: item[0].get("number", 0)):
+        issue_number = issue["number"]
+        pulls = sorted(closing.get(issue_number, []), key=lambda row: row.get("number", 0))
+        for node in pulls:
+            pr = {"number": node.get("number"), "html_url": node.get("url", ""), "merged_at": node.get("mergedAt")}
+            merged_ts = parse_ts(pr["merged_at"])
+            merged_day = merged_ts.date()
+            post_end_day = merged_day + timedelta(days=27)
+            pre_start_day = merged_day - timedelta(days=28)
+            pre_start_dt = datetime.combine(pre_start_day, time.min, tzinfo=timezone.utc)
+            post_end_dt = datetime.combine(merged_day + timedelta(days=28), time.min, tzinfo=timezone.utc)
             for label, pattern, skill in targets:
                 if skill not in REVIEWER_SKILLS:
                     actions.append({"action": "skip", "issue": issue_number, "pr": pr.get("number"), "class": label, "pattern": pattern, "reason": "not a reviewer-side skill"})
                     continue
-                post_start = merged_day
-                post_end = merged_day + timedelta(days=27)
-                pre_end = merged_day - timedelta(days=1)
-                pre_start = pre_end - timedelta(days=27)
-                if today < post_end:
-                    actions.append({"action": "pending", "issue": issue_number, "pr": pr.get("number"), "class": label, "pattern": pattern, "available_after": post_end.isoformat()})
+                if today < post_end_day:
+                    actions.append({"action": "pending", "issue": issue_number, "pr": pr.get("number"), "class": label, "pattern": pattern, "available_after": post_end_day.isoformat()})
                     continue
-                if not coverage_ok(weeks, pre_start, post_end):
-                    actions.append({"action": "insufficient-data", "issue": issue_number, "pr": pr.get("number"), "class": label, "pattern": pattern, "required_range": f"{pre_start.isoformat()}..{post_end.isoformat()}"})
+                if not coverage_ok(weeks, pre_start_day, post_end_day):
+                    actions.append({"action": "insufficient-data", "issue": issue_number, "pr": pr.get("number"), "class": label, "pattern": pattern, "required_range": f"{pre_start_day.isoformat()}..{post_end_day.isoformat()}"})
                     continue
                 comments = issue_comments(args.agent_gh, args.repo, issue_number)
                 marker = f"<!-- improvement-measurement pr={pr['number']} class={label} pattern={pattern} -->"
-                already = any(isinstance(comment, dict) and (comment.get("user") or {}).get("login") == DEV_BOT and marker in (comment.get("body") or "") for comment in comments)
+                already = any(
+                    isinstance(comment, dict) and (comment.get("user") or {}).get("login") == DEV_BOT
+                    and (comment.get("body") or "").splitlines()[:1] == [marker]
+                    for comment in comments
+                )
                 if already:
                     actions.append({"action": "no-op", "issue": issue_number, "pr": pr.get("number"), "class": label, "pattern": pattern, "reason": "measurement already recorded"})
                     continue
-                before = count_window(data, label, pattern, pre_start, pre_end)
-                after = count_window(data, label, pattern, post_start, post_end)
-                body = render_measurement(pr, issue, label, pattern, pre_start, pre_end, post_start, post_end, before, after)
+                before = count_window(data, label, pattern, pre_start_dt, merged_ts)
+                after = count_window(data, label, pattern, merged_ts, post_end_dt)
+                body = render_measurement(pr, issue, label, pattern, pre_start_day, merged_day - timedelta(days=1), merged_day, post_end_day, before, after)
                 action = {"action": "comment", "issue": issue_number, "pr": pr.get("number"), "class": label, "pattern": pattern, "before": before, "after": after}
                 if args.apply:
                     created = api_json(args.agent_gh, f"repos/{args.repo}/issues/{issue_number}/comments", method="POST", payload={"body": body})
                     action["comment_url"] = created.get("html_url")
                 actions.append(action)
-    if not actions:
-        actions.append({"action": "no-measurements"})
+    if not actions: actions.append({"action": "no-measurements"})
     sys.stdout.write(json.dumps({"actions": actions}, ensure_ascii=False, indent=2, sort_keys=True) + "\n")
     return 0
 def add_common(parser):
@@ -484,6 +577,7 @@ def add_common(parser):
     parser.add_argument("--repo", default="hatai/Pelway")
     parser.add_argument("--agent-gh", default=str(Path(__file__).resolve().parent / "agent-gh"))
     parser.add_argument("--apply", action="store_true", help="write issues or comments; default is a read-only plan")
+    parser.add_argument("--state-issue", type=int, default=1023, help="issue that stores durable weekly machine records")
 def parse_args(argv):
     parser = argparse.ArgumentParser(prog="scripts/review-improvement")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -499,12 +593,9 @@ def parse_args(argv):
     return parser.parse_args(argv)
 def main(argv=None):
     args = parse_args(argv)
-    if not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", args.repo):
-        die("--repo must be in OWNER/REPO form")
+    if not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", args.repo): die("--repo must be in OWNER/REPO form")
     if args.command == "candidates":
-        if args.weeks < 1 or args.threshold < 1:
-            die("--weeks and --threshold must be positive")
+        if args.weeks < 1 or args.threshold < 1: die("--weeks and --threshold must be positive")
         return run_candidates(args)
     return run_measurements(args)
-if __name__ == "__main__":
-    raise SystemExit(main())
+if __name__ == "__main__": raise SystemExit(main())
