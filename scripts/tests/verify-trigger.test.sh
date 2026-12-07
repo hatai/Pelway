@@ -43,7 +43,7 @@ want verify-check-results-present "$VERIFY" \
 want verify-check-results-no-if "$VERIFY" \
   '.jobs.verify.steps[] | select(.name == "Check results") | has("if")' 'false'
 want verify-check-results-run "$VERIFY" \
-  '.jobs.verify.steps[] | select(.name == "Check results") | .run | (test("for [^\\n]*\\$STATIC_RESULT[^\\n]*\\$LINT_RESULT[^\\n]*\\$TEST_RESULT") and test("!= \"success\"") and test("exit 1"))' 'true'
+  '.jobs.verify.steps[] | select(.name == "Check results") | .run | @base64' 'ZWNobyAic3RhdGljPSRTVEFUSUNfUkVTVUxUIGxpbnQ9JExJTlRfUkVTVUxUIHRlc3Q9JFRFU1RfUkVTVUxUIgpmb3IgcmVzdWx0IGluICIkU1RBVElDX1JFU1VMVCIgIiRMSU5UX1JFU1VMVCIgIiRURVNUX1JFU1VMVCI7IGRvCiAgaWYgWyAiJHJlc3VsdCIgIT0gInN1Y2Nlc3MiIF07IHRoZW4KICAgIGVjaG8gIjo6ZXJyb3I6OuaknOafu+OCuOODp+ODluOBjOaIkOWKn+OBl+OBpuOBhOOBvuOBm+OCk++8iHN0YXRpYz0kU1RBVElDX1JFU1VMVCBsaW50PSRMSU5UX1JFU1VMVCB0ZXN0PSRURVNUX1JFU1VMVO+8iSIKICAgIGV4aXQgMQogIGZpCmRvbmUK'
 want verify-aggregate-needs "$VERIFY" '.jobs.verify.needs | sort' '[lint, static, test]'
 want verify-check-results-env "$VERIFY" \
   '.jobs.verify.steps[] | select(.name == "Check results") | .env | (.STATIC_RESULT == "${{ needs.static.result }}" and .LINT_RESULT == "${{ needs.lint.result }}" and .TEST_RESULT == "${{ needs.test.result }}")' 'true'
