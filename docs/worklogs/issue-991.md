@@ -86,3 +86,28 @@
 5. 改善案: `docs/dev-environment.md` の「実装担当の sandbox」に「新しい worktree の初回 `hk check --all` が `couldn't create a temp dir` で落ちたときは、`target` が実ディレクトリになったことを確かめて同じコマンドをやり直す」を足す。
 
 使ったスキル: implement-issue、write-pull-request、ja-text-communication、receiving-code-review、command-team、verification-before-completion
+
+## round 2 レビューへの対応（round 3）
+
+- codex の must-fix: PR 本文の「minimumReleaseAge も効く」は、この変更で行う `bun install --frozen-lockfile` の防御として正確ではない。Bun の公開後日数の制限は依存の版を新たに解決するときに効くもので、ロックファイルに記録済みの版をそのまま導入する nightly の動作を止めるものではない。PR 本文では、今回の導入に効く防御をロックファイルによる版の固定と依存のインストールスクリプトの無効化に限定する。
+- codex の `[文書のずれ]` nit: 「最後に検証した sha」と「確認方法/検証」に書いた受け入れ条件の実行対象が食い違って見えるため、round 3 の push 後に最終 head で受け入れ条件を再実行し、PR 本文の検証記録と sha をそろえる。
+- round 3 の verify は、依存していた serde_json 1.0.154 に RUSTSEC-2026-0649 と RUSTSEC-2026-0650 の advisory が出たため `cargo-deny` で落ちた。`cargo update -p serde_json` で 1.0.157 に上げ、`cargo deny check advisories` が exit 0 になることを確かめた。
+- opencode のレビューは `設定の不備` で投稿前に終わった。投稿が無いことを確認したうえで停止していたが、開発リードの再開指示に従い、round 3 では 2 本目のレビューを Devin に委託する。
+
+## 検証（round 3）
+
+- 初回の round 3 verify は、serde_json 1.0.154 に対する RUSTSEC-2026-0649 と RUSTSEC-2026-0650 のため `cargo-deny` で終了コード 1 だった。`cargo update -p serde_json` で 1.0.157 に上げたあと、`cargo deny check advisories` は終了コード 0 で `advisories ok` だった（ログ `/tmp/cargo-deny-serde-check.log`）。
+- serde_json 更新後の `TMPDIR=/dev/shm/pelway991-verify-r3b.wwHBTH mise run verify` は終了コード 0。`script-test: 84 tests ok`、`Finished in 451.42s` だった（ログ `/tmp/verify-issue991-round3.log`）。`PELWAY_AGENT_SKIP_VERIFY_GATE` は使っていない。
+- 実装コミット後の `mise run pr-size` は終了コード 0 で `pr-size: +182 / -0（追加の上限 800、削除の上限 2000）` だった（ログ `/tmp/pr-size-991-round3.log`）。
+
+## 実装者メモ（round 3）
+
+対象 head: dca46ea689c1068deeb514415075a7ba1e670c45
+
+1. 詰まった箇所: 手順 9: opencode のレビューは、委託先に書き込み系ツールが見える環境だったため review-pr の fail-closed の確認で投稿前に終わり、指示で見なかったことにできなかった。
+2. 曖昧だった文: 「GLM はレビューに使わない方針になったので、2本目のレビューを Devin（acpRegistry_devin）で立て直してください」（開発リードの再開指示）
+3. 仮定と解釈: codex の指摘どおり、minimumReleaseAge は `--frozen-lockfile` で記録済みの版を導入する経路を止める防御ではないと解釈し、PR 本文の防御の説明をロックファイルによる版の固定と依存のインストールスクリプトの無効化に限定する。レビュー担当の既定からの逸脱は、高リスクでも Claude と GLM を使わず 2 本目を Devin にする今回の再開指示で、範囲は PR #1010 round 3 に限る。
+4. 足りなかった情報・検証手段: opencode をレビュー専用の権限に隔離できないとき、レビューに使えないことを割り当て前に確かめる手段。
+5. 改善案: `agent-team.toml` の opencode の登録にレビューの役割が無いことを保ちつつ、`docs/dev-environment.md` に「opencode はレビュー専用の隔離が無いためレビューに使わない」を明記する。
+
+使ったスキル: implement-issue、write-pull-request、ja-text-communication、receiving-code-review、command-team、verification-before-completion
