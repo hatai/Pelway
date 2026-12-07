@@ -440,6 +440,7 @@ parent="$ROOT/alert-traversal"; qdir="$parent/q"; mkdir -p "$qdir/.resign-alert-
 export PELWAY_RESIGN_ALERT_TEST_TOKEN='x/../../evil'; timeout 5 python3 -I "$(dirname "$SCRIPT")/agent-gh-write-alert.py" "$qdir" hatai/Pelway agent/test-branch head-mismatch expected actual >/dev/null 2>&1; RC=$?; unset PELWAY_RESIGN_ALERT_TEST_TOKEN
 [[ "$RC" != 0 && "$RC" != 124 ]] || failures+=("alert_token_traversal: rc $RC, want refusal without timeout")
 [[ "$(cat "$parent/evil.json")" == victim ]] || failures+=("alert_token_traversal: queue outside file overwritten")
+[[ -z "$(find "$qdir" -maxdepth 1 -type f -print -quit)" ]] || failures+=("alert_token_traversal: queue file written")
 # --- 14. 以前からリモートにあった人間の署名なしコミットは今回 push の対象に入れない（#685） ---
 git -C "$REPO" switch -qc agent/human-mixed origin/main; echo human >"$REPO/human.txt"; git -C "$REPO" add human.txt; git -C "$REPO" -c user.name=hatai -c user.email=hatai@example.invalid commit -qm "fix: human commit"; human_sha="$(git -C "$REPO" rev-parse HEAD)"; git -C "$REPO" push -q origin HEAD
 echo bot >"$REPO/bot.txt"; git -C "$REPO" add bot.txt; git -C "$REPO" commit -qm "fix: bot commit"
