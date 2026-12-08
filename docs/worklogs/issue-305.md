@@ -53,3 +53,26 @@
 ## TMPDIR の逸脱（2026-12-01）
 
 sandbox 内では `/tmp`・`/home` が `nobody:nogroup` 所有に見え（ホストでは root:root）、verify-pelway の `dir_chain_safe` が `mktemp` の一時ディレクトリを全て拒否して verify が `make_run_dir` / `locks_dir_ready` で失敗する。sandbox 内で所有者が自分（または root）に見えて書ける場所は `/dev/shm`（hatai:hatai・tmpfs 20GB）だけだったため、`TMPDIR=/dev/shm mise run verify` で実行する。`TMPDIR=/dev/shm bash .agents/skills/verify-pelway/verify-run.test.sh` が全件合格することを確認済み。安全チェック自体は正当に動いており、検査を弱める変更ではない（一時ディレクトリの置き場を変えるだけ）。
+
+## round 1 のレビュー指摘への対応（2026-12-08）
+
+対象のレビュー: devin_review（codex 代行）の request-changes（must-fix 3・nit 3）。2 本目に立てた acpRegistry_devin のレビューは、1 本目と同じ `agent=devin` の担当と判定されて重複委託で失敗した（末尾行の担当がどちらも devin になるため。再委託のしかたは指揮役の判断待ち）。
+
+### must-fix 1: `pr` の後ろに persistent flag を挟むと検査を通り抜ける（対応した）
+
+cobra では `gh pr --repo <owner/repo> review ...` のように親の persistent flag を subcommand の前に置ける。`review_gh_args_allowed` で `-R`・`--repo`（`=` 形・短い形の結合を含む）を値ごと読み飛ばしてから subcommand を特定し、それ以外のフラグが subcommand より先に来る形は拒否側に倒すようにした。`--repo` を挟んだ `--body-file <file>` の拒否テスト 4 件と、分からないフラグの拒否・`--repo` を挟んだ `--body-file -` が通ることのテストを足した。
+
+### must-fix 2: `api` の一律拒否が review-pr の graphql 手順と矛盾する（REST GET に改めて対応した）
+
+reviewer の示した 2 択のうち、hatai の決定を要しない方（GET-only の方針に合わせてレビュー手順を REST の GET に改める）を取った。`.agents/skills/review-pr/SKILL.md` の 2 箇所（split-plan の確認・pr-size exception の確認）を `scripts/agent-gh review api --paginate repos/hatai/Pelway/issues/<N>/comments` の REST GET に書き換え、未編集の判定を graphql の `lastEditedAt` から REST の `created_at` == `updated_at` に読み替えた。head の tree SHA は `scripts/agent-gh review api repos/hatai/Pelway/git/commits/<sha> --jq .tree.sha` で読む手順を足した。この変更で差分が `.agents/skills/review-pr/` を触るため、再レビューの委託は implement-issue 手順 8 の委託しない条件に当たり、指揮役に回る（state: waiting-conductor）。
+
+### must-fix 3: claude_review での実測が未実施（hatai の判断待ちのまま）
+
+受け入れ条件の実測は、委譲の子が委託元のコミットを checkout する決まりとレビュー担当が PR のコードを実行しない決まりに衝突するため実施できず、受け入れ条件を変える hatai の決定も Issue に無い。実測の手順（merge 後に main のコミットで委譲して測る運用など）か受け入れ条件の変更を hatai に決めてもらう必要がある。この PR では直せず、判断待ちとしてラウンドサマリーに書く。
+
+### nit（[文書のずれ] の 2 件だけ対応）
+
+- docs/dev-environment.md: マージで残った古い箇条書き（`scripts/agent-gh review api --hostname example.com /` を使う確認手順）を消した（直前の行と重複し、#305 の検査で使えないコマンドだった）
+- scripts/agent-gh の help: トークンの渡し方を役割ごとの説明に直した（dev・qa は GH_TOKEN、review の gh は一時 GH_CONFIG_DIR の hosts.yml、review の git は GH_TOKEN）
+
+nit の残り（`pr review` の positive allowlist 化）は [文書のずれ] の印が無いため、この round では直さない（implement-issue 手順 9 の決まり）。

@@ -660,6 +660,17 @@ review_deny review_api_method_override api -H 'X-HTTP-Method-Override: PATCH' /x
 review_deny review_pr_review_file pr review 1 --approve --body-file /tmp/secret.md
 review_deny review_pr_review_file_eq pr review 1 --approve --body-file=/tmp/secret.md
 review_deny review_pr_review_short_file pr review 1 --approve -F /tmp/secret.md
+# 親コマンド pr の persistent flag（-R/--repo）を subcommand の前に挟んでも同じ検査に掛かる
+review_deny review_pr_review_repo_inject pr --repo hatai/Pelway review 1 --approve --body-file /tmp/secret.md
+review_deny review_pr_review_repo_inject_eq pr --repo=hatai/Pelway review 1 --approve --body-file /tmp/secret.md
+review_deny review_pr_review_repo_short pr -R hatai/Pelway review 1 --approve --body-file /tmp/secret.md
+review_deny review_pr_review_repo_attached pr -Rhatai/Pelway review 1 --approve --body-file /tmp/secret.md
+# subcommand の前に来る分からないフラグは拒否側に倒す
+review_deny review_pr_unknown_flag_before pr --verbose review 1 --approve --body-file -
+
+run review_gh_pr_review_repo_stdin review pr --repo hatai/Pelway review 1 --approve --body-file -
+expect_review_auth review_gh_pr_review_repo_stdin
+expect_log review_gh_pr_review_repo_stdin "ARGS=pr --repo hatai/Pelway review 1 --approve --body-file -"
 
 # qa ロール: `qa comment <番号> --body-file <path|->` と、許可リストに挙げた読み取り操作だけを許可する（許可リスト方式）。
 # それ以外の呼び出しは、fnox（秘密の読み出し）と gh / git（ネットワーク）のどちらも呼ばずに拒否する。

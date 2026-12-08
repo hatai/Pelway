@@ -356,7 +356,7 @@ help() {
     "  $0 dev issue rewrite <番号> --body-file <path|-> --comment-file <path|->   Issue の本文を書き換え、読み直して渡した本文と同じことを確かめてからコメントを付ける" \
     "  $0 -h | --help                      この使い方を標準出力に出して終了する" \
     "" \
-    "呼ばれるたびに App のインストールトークン（1 時間有効）を発行し、GH_TOKEN として子プロセスにだけ渡す。画面には出さない。" \
+    "呼ばれるたびに App のインストールトークン（1 時間有効）を発行する。dev・qa では GH_TOKEN として子プロセスにだけ渡す。review では、gh には使い捨ての一時 GH_CONFIG_DIR の hosts.yml（所有者だけが読める形）で渡し GH_TOKEN を環境に置かない（許可した読み取り系の --jq / --template から環境を読まれてトークンが出るのを防ぐため）。review の git には hosts.yml を読めないため GH_TOKEN で渡す。どれも画面には出さない。" \
     "git push の成功後は scripts/agent-gh-resign がコミットを GitHub API の署名付きに付け替える（止めるときは PELWAY_AGENT_SKIP_RESIGN=1）。" \
     "git push は、push するコミット（origin の追跡 ref から辿れないもの）の author と committer がその役割の App（pelway-<dev|review>[bot]）でなければ止める。確認を外す引数は受け付けない: サブコマンドは許可リスト（git_allowed_subcommands）の名前と完全一致するものだけ、グローバルオプションは無し、転送のコマンドのオプション（--upload-pack・--receive-pack・--exec）と push の --no-verify は拒否。範囲は手元の追跡 ref（refs/remotes/origin/*）で決まるため、追跡 ref を手元で動かした経路と、git が起動する別プロセス（設定の diff・merge のドライバなど）を経由する経路は対象外。" \
     "git push は、同じ pre-push フックで、送るブランチの木が mise run verify が成功したときに残す印と一致するか（差が docs/worklogs/ の下だけか）を確かめる。印が無ければ止める。確かめずに通すときは PELWAY_AGENT_SKIP_VERIFY_GATE=1（通したことを標準エラーに出す）。" \
@@ -511,8 +511,32 @@ review_gh_args_allowed() {
       review_api_args_allowed "${@:2}"
       ;;
     pr)
-      if [[ "${2:-}" == "review" ]]; then
-        review_pr_review_args_allowed "${@:3}"
+      # cobra では親コマンド pr の persistent flag（-R/--repo）を subcommand の前に
+      # 置けるため、値ごと読み飛ばしてから subcommand を特定する。分からないフラグが
+      # subcommand より先に来る形は拒否側に倒す（値を取るフラグの読み違いで review を
+      # 取りこぼさないため）。
+      shift
+      while (($#)); do
+        case "$1" in
+          --repo)
+            shift
+            (($#)) || return 1
+            shift
+            ;;
+          --repo=*) shift ;;
+          -R)
+            shift
+            (($#)) || return 1
+            shift
+            ;;
+          -R?*) shift ;;
+          -*) return 1 ;;
+          *) break ;;
+        esac
+      done
+      if [[ "${1:-}" == "review" ]]; then
+        shift
+        review_pr_review_args_allowed "$@"
       fi
       ;;
   esac
