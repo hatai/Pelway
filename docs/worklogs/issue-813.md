@@ -49,3 +49,15 @@
 5. 改善案: `.agents/skills/implement-issue/SKILL.md` の手順 7 に「Draft PR を作る前に `## 失敗の筋（最終）` が作業ログにあることを確認する」を足す
 
 使ったスキル: implement-issue、write-pull-request、diagnosing-bugs
+
+## 実装者メモ（round 3）
+
+対象 head: e2fce1747d65813e7f7f3f62e6bfa9f96a5089e7
+
+1. 詰まった箇所: 手順 6: `mise run pr-size` は +136 / -74 で通ったが、ローカルブランチの古い `gh-merge-base` が push 先ブランチを指していたため pre-push ゲートが main 取り込み分を数えて止まった。detached HEAD で同じ head を `HEAD:agent/813-split-implement-issue` に push し、既定の base=origin/main で測らせた
+2. 曖昧だった文: 「`mise run pr-size` はコミット済みの差分だけを数える。必ずコミットの後、push の前に実行する」（`.agents/skills/implement-issue/SKILL.md` 手順 6）
+3. 仮定と解釈: 手元の `gh-merge-base` は積み上げ PR の名残で、現在の baseRefName=main には合わないと解釈した。git config を書き換えず、push 元を detached HEAD にする回避を選び、force push・rebase・素の `git push` は選ばなかった
+4. 足りなかった情報・検証手段: main 側で増えた例外手順の差分は stage1/2/3 と `git diff origin/main` で照合し、`bash scripts/tests/review-delegation-docs.test.sh`、`TMPDIR=/dev/shm mise run verify`（exit 0、Finished in 631.60s）、`mise run pr-size`（+136 / -74）で確かめた
+5. 改善案: `docs/agents/implement-issue-details.md` の「手順 6 の詳細」に「main を merge で取り込んだ PR で、ローカルの `gh-merge-base` が push 先ブランチを指していると pre-push ゲートが main 取り込み分を数える。baseRefName が main なら detached HEAD から同じ head を `HEAD:<PRブランチ>` に push するか、指揮役に `gh-merge-base` の修正を求める」を足す
+
+使ったスキル: implement-issue、fix-merge-conflicts、diagnosing-bugs
