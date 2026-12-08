@@ -149,6 +149,42 @@ else:
     raise SystemExit(9)
 PYGH
 chmod +x "$FIXTURE/agent-gh"
+LARGE="$ROOT/large-digest"
+mkdir -p "$LARGE"
+python3 - "$LARGE" <<'PYGEN'
+import json, pathlib, sys
+from datetime import date, timedelta
+root = pathlib.Path(sys.argv[1])
+def write(path, value):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(value, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+start0 = date(2027, 1, 1)
+for week_index in range(4):
+    start = start0 + timedelta(days=7 * week_index)
+    end = start + timedelta(days=6)
+    reviews, classifications = [], []
+    for item in range(120):
+        number = week_index * 120 + item
+        fid = f"lf{number:04d}"
+        text = (f"大規模週の指摘 {number}。" + "長い引用文。" * 40)[:600]
+        reviews.append({
+            "id": 20000 + number,
+            "url": f"https://github.com/hatai/Pelway/pull/30#pullrequestreview-{fid}",
+            "state": "CHANGES_REQUESTED",
+            "verdict": "request-changes",
+            "submitted_at": (start + timedelta(days=1)).isoformat() + "T10:00:00Z",
+            "head_sha": "d" * 40,
+            "in_period": True,
+            "reviewer": {"agent": "codex", "model": "gpt-6.2-sol", "effort": "low"},
+            "run_id": "1",
+            "round": 1,
+            "round_assignment": "summary-interval",
+            "findings": [{"id": fid, "kind": "must-fix", "location": f"scripts/large-{number}.sh:1", "text": text, "review_url": f"https://github.com/hatai/Pelway/pull/30#review-{fid}", "resolution": {"withdrawn": False, "rebuttal_accepted": False, "evidence": []}}],
+        })
+        classifications.append({"finding_id": fid, "class": "テスト不足", "root_cause_pattern": "large-scale-pattern"})
+    write(root / f"{start.isoformat()}-{end.isoformat()}" / "extract.json", {"schema_version": 2, "repo": "hatai/Pelway", "range": {"start": start.isoformat(), "end": end.isoformat(), "timezone": "UTC"}, "prs": [{"number": 30, "url": "https://github.com/hatai/Pelway/pull/30", "round_count": 1, "in_period_round_count": 1, "reviewers": [], "rounds": [{"round": 1, "reviews": reviews}], "qa": {"verdict": "none", "in_period": False}, "qa_verdicts": []}], "bug_investigations": []})
+    write(root / f"{start.isoformat()}-{end.isoformat()}" / "classification.json", {"schema_version": 2, "classifications": classifications, "non_findings": [], "escapees": [], "non_escapees": []})
+PYGEN
 run_tool() {
   (cd "$REPO" && python3 -I "$TOOL" "$@" --agent-gh "$FIXTURE/agent-gh") >"$ROOT/out.json" 2>"$ROOT/stderr"
   return $?
@@ -206,6 +242,17 @@ cp "$DIGEST/2026-11-27-2026-12-03/extract.json" "$RESTORE/2026-11-27-2026-12-03/
 run_tool archive --digest-dir "$RESTORE"
 rc=$?
 check "archive-only week is restored in another worktree" bash -c 'test "$1" -eq 0 && jq -e ".actions[] | select(.action == \"restore\")" "$2" >/dev/null && cmp -s "$3/2026-11-27-2026-12-03/classification.json" "$4/2026-11-27-2026-12-03/classification.json"' _ "$rc" "$ROOT/out.json" "$RESTORE" "$RESTORE/../review-digest-archive"
+# archived 後の rounds で撤回された指摘があっても、復元した週の分類と指摘 id が同じなら正規履歴を競合扱いしない。
+jq '(.prs[0].rounds[0].reviews[] | select(.findings[0].id == "f103") | .findings[0].resolution.evidence) = [{"type": "withdrawn", "url": "https://github.com/hatai/Pelway/pull/103#discussion-withdrawn"}]' "$RESTORE/2026-11-27-2026-12-03/extract.json" >"$RESTORE/extract.next" && mv "$RESTORE/extract.next" "$RESTORE/2026-11-27-2026-12-03/extract.json"
+run_tool archive --digest-dir "$RESTORE" --apply
+rc=$?
+check "post-period withdrawal does not conflict with the archived record" bash -c 'test "$1" -eq 0 && jq -r ".actions[].action" "$2" | grep -qx already-archived && ! jq -r ".actions[].action" "$2" | grep -qx archive-conflict' _ "$rc" "$ROOT/out.json"
+SYMLINK_INPUT="$ROOT/symlink-input/digest"
+mkdir -p "$SYMLINK_INPUT"
+ln -s "$DIGEST/2026-11-27-2026-12-03" "$SYMLINK_INPUT/2026-11-27-2026-12-03"
+run_tool archive --digest-dir "$SYMLINK_INPUT"
+rc=$?
+check "symlinked digest week is rejected" bash -c 'test "$1" -ne 0 && grep -q "must not be a symlink" "$2"' _ "$rc" "$ROOT/stderr"
 jq '.classifications |= map(if .finding_id == "f103" then .root_cause_pattern = "tampered-local-pattern" else . end)' "$PARTIAL/2026-11-27-2026-12-03/classification.json" >"$PARTIAL/classification.next" && mv "$PARTIAL/classification.next" "$PARTIAL/2026-11-27-2026-12-03/classification.json"
 run_tool archive --digest-dir "$PARTIAL"
 rc=$?
@@ -217,7 +264,7 @@ run_tool candidates --digest-dir "$PARTIAL" --through 2026-12-03 --apply
 check "partial-worktree candidates scan exits 0" test "$?" -eq 0
 check "archived weekly records reconstruct candidates in another worktree" bash -c 'test "$(jq length "$FIXTURE/created-issues.json")" -eq 2 && test "$(jq "[.[] | select(.issue == 1023)] | length" "$FIXTURE/created-comments.json")" -eq 0'
 check "archived record wins over conflicting local input" bash -c 'grep -q missing-acceptance-test "$FIXTURE/created-issues.json" && ! grep -q tampered-local-pattern "$FIXTURE/created-issues.json"'
-check "weekly records use the first-line machine marker" bash -c 'jq -r ".[0].body" "$FIXTURE/issue-comments-1023.json" | grep -q "^<!-- review-improvement-weekly-record version=1 start=2026-10-09 end=2026-10-15 -->"'
+check "weekly records use the first-line machine marker" bash -c 'jq -r ".[0].body" "$FIXTURE/issue-comments-1023.json" | grep -q "^<!-- review-improvement-weekly-record version=1 start=2026-10-09 end=2026-10-15 part=1/1 -->"'
 # 5. クローズ済み候補に記録済みの証拠では重複起票しない。
 jq 'map(.state = "closed")' "$FIXTURE/created-issues.json" >"$FIXTURE/created-issues.next" && mv "$FIXTURE/created-issues.next" "$FIXTURE/created-issues.json"
 run_tool candidates --digest-dir "$PARTIAL" --through 2026-12-03 --apply
@@ -250,6 +297,75 @@ check "weekly procedure scan references are present (presence check)" bash -c '
   grep -q "候補化と効果測定の記録" docs/agents/command-team-details.md
 '
 check "improve-skills target marker wording is present (presence check)" bash -c 'grep -q "improvement-target" .agents/skills/improve-skills/SKILL.md'
+# 7. 数百件規模でも、週次機械記録・候補本文・証拠コメントは GitHub の本文上限内に分割される。
+run_tool archive --digest-dir "$LARGE" --state-issue 2023 --apply
+rc=$?
+check "large-scale archive exits 0" test "$rc" -eq 0
+check "large-scale weekly records are split into numbered parts" bash -c 'test "$(jq "[.[] | select(.issue == 2023)] | length" "$FIXTURE/created-comments.json")" -gt 4 && jq -e ".[] | select(.issue == 2023) | .body | select(contains(\"part=2/\"))" "$FIXTURE/created-comments.json" >/dev/null'
+check "large-scale weekly record parts fit the GitHub body limit" bash -c 'test "$(jq "[.[] | select(.issue == 2023) | (.body | length)] | max" "$FIXTURE/created-comments.json")" -le 65536'
+EMPTY_LARGE="$ROOT/empty-large/digest"
+mkdir -p "$EMPTY_LARGE"
+run_tool archive --digest-dir "$EMPTY_LARGE" --state-issue 2023
+rc=$?
+check "large-scale archived records materialize in a fresh worktree" bash -c 'test "$1" -eq 0 && test "$(jq ".classifications | length" "$2/../review-digest-archive/2027-01-01-2027-01-07/classification.json")" -eq 120' _ "$rc" "$EMPTY_LARGE"
+python3 - <<'PY'
+import json, pathlib, os
+fixture = pathlib.Path(os.environ["FIXTURE"])
+rows = json.loads((fixture / "created-comments.json").read_text(encoding="utf-8"))
+part1 = [dict(row, issue=2024) for row in rows if row.get("issue") == 2023 and "start=2027-01-01 end=2027-01-07 part=1/" in row.get("body", "")]
+if len(part1) != 1: raise SystemExit(1)
+(fixture / "issue-comments-2024.json").write_text(json.dumps(part1, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+PY
+PARTIAL_ONE="$ROOT/partial-one/digest"
+mkdir -p "$PARTIAL_ONE"
+cp -R "$LARGE/2027-01-01-2027-01-07" "$PARTIAL_ONE/"
+EMPTY_PARTIAL="$ROOT/empty-partial/digest"
+mkdir -p "$EMPTY_PARTIAL"
+run_tool archive --digest-dir "$EMPTY_PARTIAL" --state-issue 2024
+rc=$?
+check "incomplete weekly record parts are not used as history" bash -c 'test "$1" -eq 0 && ! test -f "$2/../review-digest-archive/2027-01-01-2027-01-07/classification.json"' _ "$rc" "$EMPTY_PARTIAL"
+run_tool archive --digest-dir "$PARTIAL_ONE" --state-issue 2024 --apply
+rc=$?
+check "missing weekly record parts are completed without duplicating part 1" bash -c '
+  test "$1" -eq 0 && FIXTURE="$2" python3 - <<'"'"'PY'"'"'
+import json, os, pathlib, re, sys
+fixture = pathlib.Path(os.environ["FIXTURE"])
+rows = json.loads((fixture / "issue-comments-2024.json").read_text(encoding="utf-8"))
+rows += [row for row in json.loads((fixture / "created-comments.json").read_text(encoding="utf-8")) if row.get("issue") == 2024]
+parts = {}
+total = None
+for row in rows:
+    match = re.search(r"start=2027-01-01 end=2027-01-07 part=(\d+)/(\d+)", row.get("body", ""))
+    if not match: continue
+    part, total = int(match.group(1)), int(match.group(2))
+    parts[part] = parts.get(part, 0) + 1
+if total is None or len(parts) != total or any(count != 1 for count in parts.values()):
+    sys.exit(1)
+PY
+' _ "$rc" "$FIXTURE"
+run_tool candidates --digest-dir "$EMPTY_LARGE" --state-issue 2023 --through 2027-01-28 --apply
+rc=$?
+check "large-scale candidates scan exits 0" test "$rc" -eq 0
+check "large-scale candidate and evidence comments are bounded and complete" bash -c '
+  FIXTURE="$1" python3 - <<'"'"'PYCHECK'"'"'
+import json, os, pathlib, sys
+fixture = pathlib.Path(os.environ["FIXTURE"])
+issues = json.loads((fixture / "created-issues.json").read_text(encoding="utf-8"))
+comments = json.loads((fixture / "created-comments.json").read_text(encoding="utf-8"))
+matches = [issue for issue in issues if "large-scale-pattern" in issue.get("body", "")]
+if len(matches) != 1:
+    sys.exit(1)
+issue = matches[0]
+number = issue["number"]
+bodies = [issue["body"]] + [row["body"] for row in comments if row.get("issue") == number]
+if not bodies or max(len(body) for body in bodies) > 65536:
+    sys.exit(1)
+count = sum(body.count("<!-- review-improvement-evidence finding=lf") for body in bodies)
+if count != 480:
+    sys.exit(1)
+PYCHECK
+' _ "$FIXTURE"
+
 if ((${#failures[@]})); then
   printf 'FAIL %s\n' "${failures[@]}"
   exit 1

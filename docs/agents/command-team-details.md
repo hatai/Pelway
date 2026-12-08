@@ -65,6 +65,12 @@ skill `command-team` から、特定の条件でだけ必要になる詳細を�
 
 4. `digest.md` の投稿前に、今回の週の正規化済み機械記録を Issue #1023 に保存する。`archive` の終了コードが 0 で、出力の action が対象週の `archive` または `already-archived` であることを確かめてから次に進む。確かめられないときはダイジェストを投稿しない。保存はダイジェスト本文の公開より先に行い、投稿だけが残って作業ツリーから復旧できない週を作らない。
 
+   週次機械記録は GitHub のコメント本文上限を超えることがあるため、見出しに `part=<i>/<n>` を持つ連番コメントに分ける。`archive` は全部の part が未編集の `pelway-dev[bot]` コメントとしてそろったものだけを履歴として読む。対象週の入力がある再実行で part が欠けているときは、同じ内容の不足分だけを補って完了させ、既存 part と本文が食い違うときは書き込まず停止する。
+
+   archive 済みの週は、後の rounds で指摘の撤回・反論受理が起きて抽出結果を再実行したときの値が変わっても、履歴を再計算し直さない。ローカル入力との照合では分類（`classifications`・`non_findings`・`escapees`・`non_escapees`）と分類対象の指摘 id だけを見る。どちらかが archived record と違うときは `archive-conflict` を報告し、`--apply` は終了コード 1 で止まる。このときダイジェストは投稿せず、ローカルの分類 JSON を正本 cache（`.eval-workspace/review-digest-archive/`）と照合して戻す。正本そのものの分類誤りが疑われるときは履歴コメントを編集せず、週・分類・指摘 id を示して人に判断を求める。
+
+   archive だけが残って digest が投稿されていない週を別 worktree で再開するときは、同じ期間を再抽出して `extract.json` だけを置き、`archive --apply` を実行する。`archive` が cache から `classification.json` を復元したことを確かめてから `review-digest` と投稿に進む。既存の `classification.json` は復元で上書きしない。
+
    ```bash
    python3 -I scripts/review-improvement archive --digest-dir .eval-workspace/review-digest --apply
    ```

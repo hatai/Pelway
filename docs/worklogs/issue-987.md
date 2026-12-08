@@ -7,7 +7,7 @@
 - 失敗の筋: 引用文中の marker らしき文字列を機械印と誤認する。確かめ方: 同テストで引用中の evidence/measurement marker を無視することを確かめる。
 - 失敗の筋: 候補化と測定の記録先・形式が command-team 手順4から参照できない。確かめ方: 同テストの文言 presence check と、レビュー担当が引用箇所を読む確認で確かめる（presence check は意味の保証ではない）。
 ## 失敗の筋（最終）
-実装前の筋に加え、期間内で先に絞ってから escapee を重複排除する点、QA verdict の期間フラグを見る点を同テストで確かめる。
+実装前の筋に加え、期間内で先に絞ってから escapee を重複排除する点、QA verdict の期間フラグを見る点を同テストで確かめる。数百件規模の週で週次機械記録・候補本文・証拠コメントが GitHub の 65,536 文字上限を超えないこと、分割した記録から同じ分類件数と証拠件数を復元できることも同テストで確かめる。archive 済み週を別 worktree で復元したあと、期間後の撤回で抽出結果が変わっても分類と指摘 id が同じなら `archive-conflict` にしないこと、分類が変われば失敗することも同テストで確かめる。
 ## 実装者メモ（round 1）
 対象 head: 8f5367ee1f41b37aba63d6d3ceddef4c4a511bb5
 1. 詰まった箇所: 手順6。最初の `mise run verify` はホームのディスク枯渇、次は mbx の壊れた共有 target で失敗した。`CARGO_TARGET_DIR=/tmp/pelway-target-987 TMPDIR=/dev/shm` で完走した。2. 曖昧だった文: 「前4週 vs 後4週の対象パターンの頻度と、ガードレール指標（QA 不合格・すり抜け件数）の変化が記録される。」
@@ -31,4 +31,11 @@
 1. 詰まった箇所: 手順8。機械記録の cache には digest 再描画に足りない形へ正規化した extract しか入っていないため、extract は週の再抽出に任せ、分類だけを cache から戻す restore にした。2. 曖昧だった文: 「正規の extract.json と classification.json があるのに、それを W の入力として復元する手順が無い」（レビュー指摘）
 3. 仮定と解釈: 抽出は固定された期間と GitHub の記録から再実行できるため、機械記録の正本は分類の再現を担保すればよい。復元は既存 classification.json を上書きせず、extract だけがある週に限る。4. 足りなかった情報・検証手段: 別 worktree 相当の extract-only 入力で archive が分類を復元すること、閉じていない Issue 201 に測定コメントが付かないことを fake GitHub API で確かめた。cache の symlink は実体パス確認と no-follow 書き込みで拒否する。
 5. 改善案: 抽出結果が GitHub 側の編集で再現できなくなった場合の restore 失敗を、週次ダイジェストへ人が読める警告として出す運用を検討するとよい。
+使ったスキル: implement-issue、receiving-code-review
+
+## 実装者メモ（round 5）
+対象 head: f3cb911732573a64014a2a490ce9c0e9ab36a0b8
+1. 詰まった箇所: 手順9。round 4 のレビューで、週次機械記録・候補本文・証拠コメントが実際の数百件規模で GitHub の 65,536 文字上限を超えることと、archive-only 復元が期間後の撤回で再発的に `archive-conflict` になることが指摘された。2. 曖昧だった文: 「archived record wins」は抽出結果のどの部分までを固定するか。
+3. 仮定と解釈: 一般則として、archive 済み履歴の正本は週の分類と分類対象の指摘 id であり、撤回・反論受理のように期間後に変わりうる抽出状態を混ぜて再判定しない。撤回後の抽出差は already-archived とし、分類または指摘 id の差だけを conflict にする。GitHub 投稿は 64,000 文字を内部予算として連番へ分け、週次記録は全部の part がそろったときだけ履歴にする。候補 Issue は本文に入る先頭分と残りの証拠コメントへ分け、長い引用は抜粋して一次記録へリンクする。4. 足りなかった情報・検証手段: 480 件の同一パターンを持つ 4 週で、各週記録の連番分割・cache 復元・候補本文/証拠コメントの上限と 480 件の evidence marker 完備を fake GitHub API で確かめた。撤回後抽出、symlink 週ディレクトリ拒否、既存の分類改変 conflict も同テストで確かめた。
+5. 改善案: part の一部が人に編集されて信頼できる履歴が欠けたときの復旧は、現状は人手判断にエスカレーションするだけなので、監査用の再保存手順を別 Issue で検討するとよい。
 使ったスキル: implement-issue、receiving-code-review
