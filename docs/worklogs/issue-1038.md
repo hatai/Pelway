@@ -95,3 +95,5 @@ round 1 の最終から変わった点: 判定の対象は `base...head` だけ�
 - must-fix 1: `continue-on-error` の pin を `has()` の不在に変えた（式形式 `${{ true }}` は値比較をすり抜ける。Check results・AGG_ENV_EXPR の同型も）。must-fix 2: ジョブレベルの面（defaults/env/container/services/permissions/coe の不在）を static/lint/test に、トップレベル env のキー集合を pin。coverage は permissions・services を正当に持つため対象外。陰性 fixture 4 件。nit 対応: ラウンドサマリーを正本の形（`### review round <R>`）に戻した。
 ## round 5（claude の request-changes への対応）
 - must-fix: round 4 の圧縮で 4 件の `want_step_run_exact` を `;` なしで 1 行に並べ、2〜4 件目が位置引数化して lint・test の Detect の pin が外れていた。`;` 区切りに直し、verify.yml の Detect の変異で発火を実測。行数を減らす圧縮は意味を変えないことを確認してから入れる。
+## round 6（[文書のずれ] nit のみの修正）
+- 両レビューの approve に残った `[文書のずれ]` nit（dev-environment.md の「base ブランチ側の版を実行する」が非 PR イベントでは checkout 版になるずれ）を、文書を実際の動きに合わせる側で直した。workflow は未変更（非 PR では script が `skip=false` を返すため実害が無い既存の動き）。
