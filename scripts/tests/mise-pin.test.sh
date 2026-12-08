@@ -132,7 +132,7 @@ for kv in 'if: false' 'shell: bash -n {0}' 'working-directory: subdir' 'continue
   expect_bad "$work/bad/vtsk-key-$k/verify.yml" '検査呼び出し' "verify_test の $k で失敗しない";
 done
 # env の欠落・値のずれ・余分なキー。
-mkdir -p "$work/bad/vtsk-noenv"; { vtsk_hdr; vtsk_step_good | grep -v -e 'DOCS_ONLY_SKIP' -e '^        env:$'; } >"$work/bad/vtsk-noenv/verify.yml"
+mkdir -p "$work/bad/vtsk-noenv"; { vtsk_hdr; vtsk_step_good | grep -v -e '^          DOCS_ONLY_SKIP:' -e '^        env:$'; } >"$work/bad/vtsk-noenv/verify.yml"
 expect_bad "$work/bad/vtsk-noenv/verify.yml" '検査呼び出し' "verify_test の env 欠落で失敗しない";
 mkdir -p "$work/bad/vtsk-badenv"; { vtsk_hdr; vtsk_step_good | sed 's#steps.docs_only.outputs.skip#steps.other.outputs.skip#'; } >"$work/bad/vtsk-badenv/verify.yml"
 expect_bad "$work/bad/vtsk-badenv/verify.yml" '検査呼び出し' "verify_test の env の値のずれで失敗しない";
