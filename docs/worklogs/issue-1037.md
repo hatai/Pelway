@@ -51,3 +51,15 @@
 5. 改善案: `.agents/skills/implement-issue` の「止まる条件」に、外部サービスの資格情報が無く受け入れ条件の確認コマンドを実行できない場合の行を足す
 
 使ったスキル: `.agents/skills/implement-issue`、`ja-text-communication`、`fnox`、`ax`
+
+## 実装者メモ（round 2）
+
+対象 head: 52d8fc03d9627a95f8348a9e8f31673c3057e615（main の merge を含む push のため、この実装コミットは GitHub App の Verified 署名に書き換えられなかった）
+
+1. 詰まった箇所: Trunk API token が無く、`createsPrsForTestingBranches=false` の API 確認はできなかった。今回は開発リードの指示で未確認のまま記録し、Trunk・GitHub の設定は変えずに読み取り可能な GitHub 側の状態だけを確かめた
+2. 曖昧だった文: 「切り替え後の確認を、読み取りで確かめられる範囲で行う」（開発リードの再開指示）
+3. 仮定と解釈: hatai の 2026-12-08 17:22 JST の切替は申告として記録し、API で確かめた事実にはしないと解釈した。切替後の queue 実例が無いため、push 由来 verify だけが走ることと必須チェックでのマージは未確認のまま残すと解釈した
+4. 足りなかった情報・検証手段: Trunk API token と、切替後にキューを通った PR。main を merge した push では `agent-gh-resign` が merge commit を API で表現できず、実装コミットも署名なしのまま残った
+5. 改善案: 手順書に、main merge を含むブランチで実装者メモの「対象 head」が署名付きに書き換えられない場合の記録方法を足す
+
+使ったスキル: `.agents/skills/implement-issue`、`ja-text-communication`、`fnox`、`ax`
