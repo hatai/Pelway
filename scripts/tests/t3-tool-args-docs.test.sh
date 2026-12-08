@@ -101,11 +101,22 @@ else
   if [[ "$(jq -r '.runtimeMode' <<<"$review_launch_json")" != "auto-accept-edits" ]]; then
     fail "cond_review_launch_runtimeMode: レビュー用例の runtimeMode が auto-accept-edits でない"
   fi
+  if ! jq -e '.workspaceStrategy.type == "worktree" and .workspaceStrategy.baseRef == "main"' >/dev/null <<<"$review_launch_json"; then
+    fail "cond_review_launch_worktree_main: レビュー用例の workspaceStrategy が main 起点の worktree でない"
+  fi
   if ! jq -r '.workspaceStrategy.branch // empty' <<<"$review_launch_json" | grep -q '^review/'; then
     fail "cond_review_launch_branch: レビュー用例の workspaceStrategy.branch が review/ で始まらない"
   fi
-  if ! jq -r '.message' <<<"$review_launch_json" | grep -q '^Assigned: role=review '; then
+  assigned_line="$(jq -r '.message' <<<"$review_launch_json" | grep '^Assigned: role=review ' | head -n 1 || true)"
+  if [[ -z "$assigned_line" ]]; then
     fail "cond_review_launch_assigned: レビュー用例の message に Assigned: role=review の行が無い"
+  else
+    assigned_agent="$(sed -n 's/^Assigned: role=review agent=\([^ ]*\).*/\1/p' <<<"$assigned_line")"
+    review_instance="$(jq -r '.modelSelection.instanceId' <<<"$review_launch_json")"
+    case "$review_instance:$assigned_agent" in
+      codex_review:codex|claude_review:claude|devin_review:devin) : ;;
+      *) fail "cond_review_launch_agent_instance: レビュー用例の Assigned の担当（$assigned_agent）が instanceId（$review_instance）と一致しない" ;;
+    esac
   fi
 fi
 
