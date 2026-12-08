@@ -6,15 +6,16 @@
 #     TOML を直接書き換えない
 #   - --minimum-release-age 7d で公開から7日未満の版を除外する（供給網衛生。
 #     exact pin にも有効）
-#   - 対象は [tools] のみ。mise 本体（mise.toml の min_version と verify.yml の
-#     jdx/mise-action version ピン）は「検証済みバージョン」として意図的に固定しており、
-#     この workflow では更新しない
+#   - 対象は [tools] のみ。mise 本体（mise.toml の min_version と verify・nightly・
+#     security-scan・mise-bump の 4 workflow の jdx/mise-action version ピン。docs/dev-environment.md
+#     参照）は「検証済みバージョン」として意図的に固定しており、この workflow では更新しない
 #   - PR は1本のローリング PR（branch: chore/mise-tools-bump）。ツールごとに分けない
 #     （mise.lock を共有するため分割の意味が薄く、verify CI の実行回数も増える）
 #   - PR 作成は GITHUB_TOKEN + gh CLI。専用 action（peter-evans/create-pull-request 等）は
 #     使わず、actions.lock の更新も不要にする
-#   - GITHUB_TOKEN による push / PR 作成では pull_request の workflow が起動しない（GitHub 仕様）。
-#     そこで PR を作成・更新した後に verify を workflow_dispatch で bump ブランチに対して起動する。
+#   - GITHUB_TOKEN による PR 作成では pull_request の run が承認待ちになり自動では走らない
+#     （GitHub 仕様。dev-environment.md 参照）。そこで PR を作成・更新した後に verify を
+#     workflow_dispatch で bump ブランチに対して起動する。
 #     これで main のブランチ保護が必須にしている "mise run verify" が head のコミットに付く
 #     （"pr-size" ジョブは pull_request 以外ではスキップされ、必須チェックとしては成功扱いになる）
 
@@ -55,17 +56,19 @@ jobs:
         uses: actions/checkout@v7.0.1
 
       # mise 本体とプロジェクトツールを導入する。verify.yml と同じピン
-      # （jdx/mise-action v5.2.9 / mise v2026.11.5 / cache: false）。
-      # install は省略できない: ツールが未導入（[MISSING]）の状態で mise upgrade を
+      # （jdx/mise-action v5.3.0 / mise v2026.12.0 / cache: false）。
+      # install: false にはできない（キー自体は省略で既定の true）: ツールが未導入（[MISSING]）の状態で mise upgrade を
       # 実行すると、各ツールを「最新の eligible 版」として install しようとし、
-      # 公開から日が浅いピン（例: jactionlint 2.5.0）を旧版へ書き戻してしまう。
-      # --locked で mise.lock 通りに導入してから upgrade させる。
+      # 公開から日が浅いピン（例: jactionlint 2.5.0）を旧版へ書き戻してしまう。--locked で mise.lock 通りに導入してから upgrade させる。
       - name: Setup mise (official action)
-        uses: jdx/mise-action@v5.2.9
+        uses: jdx/mise-action@v5.4.0
         with:
-          version: v2026.11.5
+          version: v2026.12.0
           install_args: --locked
           cache: false
+
+      - name: Assert mise version
+        run: bash scripts/assert-mise-version.sh 2026.12.0
 
       - name: Trust project config
         run: mise trust
