@@ -88,16 +88,10 @@ round 1 の最終から変わった点: 判定の対象は `base...head` だけ�
 5. 改善案: `.agents/skills/review-pr` またはレビュー観点に「CI が checkout するツリーと判定・検査の対象が一致するか（マージ結果と PR 側の差分のずれ）」を足す。workflow の構造を pin するテストを書くときは、陰性ケースの陽性側の形が変わると空転する（vtord が素の形のまま残って検出の根拠にならなくなった）ため、形を変える PR では陰性ケースの土台も同時に見直す決まりをどこかに書く
 
 使ったスキル: `.agents/skills/implement-issue`、`.agents/skills/receiving-code-review`
-
 ## round 3（claude の request-changes への対応）
-
 - must-fix 1: `scripts/tests/verify-trigger.test.sh` の lint・test の検査ステップと Detect の pin を厳密一致に強めた。`run` は base64 の完全一致、`env` はキー集合と値の厳密一致、無効化キー（if/shell/working-directory/continue-on-error）の不在を両ジョブで pin し、env の値の変更・`|| true` の追加・Detect の出力の差し替えの陰性 fixture を足した。従来の部分一致 pin（contains 系 11 件）は厳密一致に包含されるため削除。yq の `|` と `and` の優先順位で `| (A) and (B)` が `(| A) and (B)` に分かれる落とし穴があり、連言全体を外側の括弧で囲む形にした。
 - must-fix 2: PR 本文に「確かめ方を弱める変更」の見出しを立て、vtord 5 件の削除と VTSK の分岐形への拡張（hatai の決定 2026-12-08 14:11 JST、出典はラウンドサマリーと本メモ）をファイル・行つきで記載した。
-
 ## round 4（devin の request-changes への対応）
-
 - must-fix 1: `continue-on-error` の pin を `has()` の不在に変えた（式形式 `${{ true }}` は値比較をすり抜ける。Check results・AGG_ENV_EXPR の同型も）。must-fix 2: ジョブレベルの面（defaults/env/container/services/permissions/coe の不在）を static/lint/test に、トップレベル env のキー集合を pin。coverage は permissions・services を正当に持つため対象外。陰性 fixture 4 件。nit 対応: ラウンドサマリーを正本の形（`### review round <R>`）に戻した。
-
 ## round 5（claude の request-changes への対応）
-
 - must-fix: round 4 の圧縮で 4 件の `want_step_run_exact` を `;` なしで 1 行に並べ、2〜4 件目が位置引数化して lint・test の Detect の pin が外れていた。`;` 区切りに直し、verify.yml の Detect の変異で発火を実測。行数を減らす圧縮は意味を変えないことを確認してから入れる。
