@@ -79,7 +79,7 @@ round 1 の最終から変わった点: 判定の対象は `base...head` だけ�
 
 ## 実装者メモ（round 2）
 
-対象 head: ee3fe23ebb062646d36ffc6b4d61f0256ca23ea3（レビュー対応の実装は 411224390b2741c34edd447b02e0222d9b52f727、mise-pin の pin の形の調整は ee3fe23ebb062646d36ffc6b4d61f0256ca23ea3）
+対象 head: efae35795c6b37761ddf07cabd9990428fe47cd0（レビュー対応の実装は 01f9407d4b54b681f8177664c93aa5113c47e77d、mise-pin の pin の形の調整は 97f0c5fe2b79777504775eba8c28d1a16f679835。push 時に名義の作り直しで書き換わる前の SHA は 411224390b・ee3fe23e）
 
 1. 詰まった箇所: マージ結果との照合を試験するには、既存の直線 history の git 試験を全部 branch + `--no-ff` マージの形に作り直す必要があった。空差分の PR は `git merge` では作れないため `--allow-empty` の commit で再現した。verify は main 既存の `no_body_persist` のテスト競合（走査系テストが陽性対照の bait を並走時に検出する。`sandbox_lock` がプロセス内 Mutex で nextest の process-per-test 実行をまたいで効かない）で 2 回連続失敗し、当該テストだけの 5 回実行で pass=2/fail=3 を確認して hatai に判断を仰いだ（Issue #1038 コメント）。#1013 の修正のマージ後に再開したところ、main 由来の `scripts/tests/mise-pin.test.sh`（Issue #904。test ジョブの検査ステップを無条件の厳密一致に固定する pin）が docs-only の分岐と衝突し verify が通らず、hatai の決定（2026-12-08「テスト側の固定を、docs だけかどうかで分けた形に合わせて直す」）で pin を分岐形への厳密一致に直した。yq の `==` は map を深く比較しない（`{"a":"x"} == {"a":"x"}` が false）ため、env の照合はキーと値を別々に比べる形にした
 2. 曖昧だった文: レビュー指摘「マージ結果を対応する base 親と比較」の「対応する base 親」
