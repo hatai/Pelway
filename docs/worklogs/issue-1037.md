@@ -9,6 +9,10 @@
 - 失敗の筋: 文書が Draft PR モード前提のまま残ると、後続の運用で二重 CI を正常な状態と誤認する。
   確かめ方: `docs/dev-environment.md` の CI の節に、キューの検証が Push-Triggered モードでテスト用ドラフト PR を作らない旨があることを引用で確かめる。`rg -n "Push-Triggered|createsPrsForTestingBranches" docs/` で場所を確かめる。
 
+## 失敗の筋の見直し（round 2）
+
+変化なし（理由: この round は main の取り込みと外部設定の読み取り結果の記録だけで、リポジトリ内の挙動を変えない）。
+
 ## Trunk API の確認（切替前）
 
 - ローカルの環境変数と fnox の effective configuration に `TRUNK_API_TOKEN` は無かった。T3 の秘密入力カードも `cancelled` で終わり、このスレッドでは Trunk API の資格情報を得られなかった。
@@ -17,12 +21,24 @@
 ## リポジトリ側の検証
 
 - `TMPDIR=/dev/shm mise run verify` は exit 0 で終わった（ログ: `/tmp/pelway-issue-1037-scratch/verify-rerun.log`）。最初の実行は `target/debug` / `target/check/debug` 配下のファイルが途中で消えた環境要因で失敗し、再実行で通った。
+- round 2 では main merge 後の head で `TMPDIR=/dev/shm MBX_DISABLE=1 mise run verify` を実行し、exit 0 で終わった（ログ: `/tmp/pelway-issue-1037-scratch/verify-round2.log`）。
 - `rg -n "Push-Triggered|createsPrsForTestingBranches" docs/` は `docs/dev-environment.md` とこの作業ログに一致がある。
+
+## 切替後の確認（2026-12-08）
+
+- hatai の申告: 2026-12-08 17:22 JST に Trunk Merge Queue の **Draft PR Creation** をオフにした。これは申告の記録で、API での確認ではない。
+- このスレッドの環境変数と fnox の effective configuration には `TRUNK_API_TOKEN` が無いままだった。したがって `GET /v2/merge-queues` の `config.createsPrsForTestingBranches` は未確認で、false と確かめたことにはしない。
+- GitHub のルールセット `main`（id `26958258`）は `enforcement: active`、対象は `~DEFAULT_BRANCH`。rule は `deletion`、`non_fast_forward`、`required_status_checks`、`pull_request` だった。`required_status_checks` は `mise run verify` だけで `integration_id: 15368`、`strict_required_status_checks_policy: false`。`apps/github-actions` の読み取りでは id `15368` は GitHub Actions だった。`pr-size` は ruleset の required status check に入っていなかった。
+- 同じ ruleset の `pull_request` rule は `required_approving_review_count: 0`、`allowed_merge_methods: [merge, squash, rebase]` だった。`bypass_actors` の配列は空だった。
+- ほかに active の ruleset `main-1`（id `28631855`）があり、`refs/heads/main` に `deletion` と `non_fast_forward` だけを課していた。`main-2`（id `28631856`）は disabled だった。
+- Classic branch protection の `repos/hatai/Pelway/branches/main/protection` は pelway-dev の token では HTTP 403 `Resource not accessible by integration` で読めなかった。
+- 切替時刻（2026-12-08 08:22 UTC）以降の直近 Actions run の読み取りでは、`trunk-merge/` で始まる branch の run は 0 件、`verify` の push 由来 run も pull_request 由来 run も 0 件だった。remote に `refs/heads/trunk-merge/*` は無かった。切替後にキューを通った PR はまだ観測できていない。
+- 切替後に更新された直近 50 件の PR のうち、head branch か author に `trunk` を含むものは無かった。
 
 ## 残る外部確認
 
-- Trunk API token をこのスレッドで得られなかったため、`createsPrsForTestingBranches=false` への変更と API での読み取りは未実施。hatai が UI で Merge Queue → `hatai/Pelway` → Settings → **Draft PR Creation** をオフにするか、更新権限を持つ API token を用意する必要がある。
-- 切替後にキューを通した PR の `trunk-merge/**` push 由来 verify run、同 SHA の pull_request 由来 verify が無いこと、必須チェック `mise run verify` でのマージは未確認。
+- Trunk API token をこのスレッドで得られなかったため、hatai の申告どおり `createsPrsForTestingBranches=false` になっているかは未確認。更新権限または読み取り権限を持つ API token が必要。
+- 切替後にキューを通った PR がまだ無いため、`trunk-merge/**` push 由来 verify run、同 SHA の pull_request 由来 verify が無いこと、必須チェック `mise run verify` でのマージは未確認。
 
 ## 実装者メモ（round 1）
 
