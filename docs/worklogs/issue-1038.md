@@ -93,3 +93,9 @@ round 1 の最終から変わった点: 判定の対象は `base...head` だけ�
 
 - must-fix 1: `scripts/tests/verify-trigger.test.sh` の lint・test の検査ステップと Detect の pin を厳密一致に強めた。`run` は base64 の完全一致、`env` はキー集合と値の厳密一致、無効化キー（if/shell/working-directory/continue-on-error）の不在を両ジョブで pin し、env の値の変更・`|| true` の追加・Detect の出力の差し替えの陰性 fixture を足した。従来の部分一致 pin（contains 系 11 件）は厳密一致に包含されるため削除。yq の `|` と `and` の優先順位で `| (A) and (B)` が `(| A) and (B)` に分かれる落とし穴があり、連言全体を外側の括弧で囲む形にした。
 - must-fix 2: PR 本文に「確かめ方を弱める変更」の見出しを立て、vtord 5 件の削除と VTSK の分岐形への拡張（hatai の決定 2026-12-08 14:11 JST、出典はラウンドサマリーと本メモ）をファイル・行つきで記載した。
+
+## round 4（devin の request-changes への対応）
+
+- must-fix 1: `continue-on-error` の pin を `// false == true` の値比較から `has()` の不在に変えた（式形式 `${{ true }}` は値比較をすり抜ける）。集約ジョブの Check results と AGG_ENV_EXPR 内の同型も揃えて直した（nit の指摘どおり同時に直る形）。
+- must-fix 2: ジョブレベルの面（defaults/env/container/services/permissions の不在と continue-on-error の不在）を static/lint/test に pin し、トップレベル env のキー集合を pin した。coverage は permissions（actions: write）と services（postgres）を正当に持つため対象外。陰性 fixture は defaults.run.shell・job env・container・式形式 coe の 4 件。
+- nit: ラウンドサマリーを正本の形（1 行目 `### review round <R>`）に戻す。番号は canonical で round 3 とする（直前の「round 3 完了」サマリーが canonical では round 2 の応答だったため）。
