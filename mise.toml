@@ -37,7 +37,7 @@ jactionlint = "2.5.0"
 # jactionlint が担い、yq は workflow 配線テストだけに使う。担当が公式リリースを確認の上でピン。
 # 出典: https://github.com/mikefarah/yq/releases/tag/v4.54.3
 yq = "4.54.3"
-# CI のカバレッジ増減表示（octocov）。担当が公式リリースを確認の上でピン。
+# CI のカバレッジレポートの生成・保存（octocov）。担当が公式リリースを確認の上でピン。
 # 出典: https://github.com/k1LoW/octocov/releases/tag/v0.83.5
 # 短縮名 octocov は mise レジストリに無い（tool not found）。octocov 向けの packslip
 # バックエンドも無いため、mise.lock に URL と checksum が残る aqua バックエンドで宣言する。
