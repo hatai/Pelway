@@ -25,7 +25,9 @@ check disk_full_stop_row .agents/skills/implement-issue/SKILL.md \
   '| `mise run verify` が `No space left on device` で失敗した | 失敗したコマンドとエラー文、`df -h ~/.t3/worktrees/Pelway` の出力 |'
 
 # 条件 2: 手順 6 の「環境起因として先へ進めてよい」失敗にディスク満杯を含めない。
-check disk_full_not_environmental .agents/skills/implement-issue/SKILL.md \
+# 例外の本文は手順 6 の詳細文書（docs/agents/implement-issue-details.md）にあり、
+# 手順 6 はそこを読む形になっている（SKILL.md は詳細文書への案内だけ）。
+check disk_full_not_environmental docs/agents/implement-issue-details.md \
   '変更を退避した同じツリーで再現する失敗は環境起因として、verify の内訳と再現確認を PR 本文の「確認方法/検証」に書いて先へ進めてよいが、ディスク満杯（`No space left on device`）はこの扱いに含まれず、「止まる条件」の表に従って止まる。'
 
 # 条件 3: 止まり方は共通の形（Issue コメント、needs-human、stopped/state の行）のままである。

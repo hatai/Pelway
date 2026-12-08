@@ -38,17 +38,24 @@ check implement_step6 .agents/skills/implement-issue/SKILL.md \
   '`scripts/agent-gh-pr-size-gate` は例外の無い上限超過の push を止める'
 check_absent implement_no_consult_push .agents/skills/implement-issue/SKILL.md \
   '相談のため'
+check_absent implement_no_consult_push_details docs/agents/implement-issue-details.md \
+  '相談のため'
 
-# 例外が認められたあとは、push 先に対応する開いた PR のラベルと、その PR が閉じる Issue のコメントを確かめてから push し、メモと必須チェックを経て手順 8 へ戻る。
-check implement_exception_resume .agents/skills/implement-issue/SKILL.md \
+# 例外が認められたあとは、push 先に対応する開いた PR で hatai の未編集の tree 承認コメントを確かめてから push し、メモと必須チェックを経て手順 8 へ戻る。
+# 再開の手順の本文は skill implement-issue の詳細文書（手順 6 の詳細）にあり、骨格は読む条件とその節を指す。
+check implement_exception_resume_pointer .agents/skills/implement-issue/SKILL.md \
   '例外が認められたあとに再開するときは' \
-  'push 先のリポジトリとブランチを head とする開いた PR に `pr-size-exception` ラベルがあり' \
-  'その PR が閉じる Issue に hatai が書いた本文先頭が `<!-- pr-size-exception -->` のコメントがあること' \
+  '「例外が認められたあとに再開するとき」を読む'
+check implement_exception_resume docs/agents/implement-issue-details.md \
+  '例外が認められたあとに再開するときは' \
+  'push 先のリポジトリとブランチを head とする開いた PR に、hatai が書いた未編集で本文先頭が `<!-- pr-size-exception tree=<push する head の tree SHA> -->` のコメントがあること' \
+  '`pr-size-exception` ラベルは人向けの表示で、承認条件ではない' \
   '必須チェックを確かめて手順 8 から再開する'
 
 # 既存の PR があり、上限超過で未 push のコミットを残して止まったあとに例外が認められたときは、
 # チェックやレビュー結果で分岐する前に手順 6 へ戻る。
-check implement_exception_restart .agents/skills/implement-issue/SKILL.md \
+# 巡回から定型の指示を受けたときの再開の表は skill implement-issue の詳細文書にある。
+check implement_exception_restart docs/agents/implement-issue-details.md \
   '手元の `git rev-parse HEAD` が Issue の pr-size の止まりのコメントに書かれた手元の head の SHA と一致し' \
   'その SHA が PR の head の後に積まれている' \
   '手順 6 の同じ項に戻り、未 push のコミットを push する' \
@@ -58,10 +65,14 @@ check implement_exception_restart .agents/skills/implement-issue/SKILL.md \
 check command_team_exception .agents/skills/command-team/SKILL.md \
   '実装担当は例外が認められる前の上限超過の差分を push せずに止まる' \
   'push 先のリポジトリとブランチを head とする開いた PR で' \
-  'その PR が閉じる Issue に hatai が、本文先頭が `<!-- pr-size-exception -->` のコメントで超過を認めた理由を書き' \
+  'その PR に、hatai が、本文先頭が `<!-- pr-size-exception tree=<現在の head の tree SHA> -->` の未編集のコメントで超過を認めた理由を書き' \
   'PR がまだ無いときは例外を選ばず分割を指示する'
-check command_team_split .agents/skills/command-team/SKILL.md \
-  '分割案・手元の head の SHA・`git diff --stat origin/main...HEAD` の出力'
+# 分割の手順の本文は skill command-team から詳細文書へ移した（Issue #945）。骨格には止まる条件を残す。
+check command_team_split_stop .agents/skills/command-team/SKILL.md \
+  'base が main でない PR にはレビュースレッドを立てず、`automerge` も付けない'
+check command_team_split docs/agents/command-team-details.md \
+  '分割案・手元の head の SHA と tree SHA・`git diff --stat origin/main...HEAD` の出力' \
+  'base が main でない PR にはレビュースレッドを立てず、`automerge` も付けない'
 
 if ((${#failures[@]})); then
   printf 'FAIL: %s\n' "${failures[@]}" >&2

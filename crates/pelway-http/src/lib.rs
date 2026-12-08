@@ -102,6 +102,11 @@ use pelway_contract::store::{
 };
 use serde::Serialize;
 
+/// デモ用サーバー実行バイナリ（`pelway-demo-server`）の既定の待ち受けアドレス。
+/// 固定ポートはクライアント側の接続先と揃えるためのデモ専用の値。
+/// 環境変数 `PELWAY_DEMO_BIND_ADDR` で差し替えられるが、待ち受けは `127.0.0.1` のみに限る（`127.0.0.2` や `::1` も拒否する）。
+pub const DEMO_SERVER_DEFAULT_BIND_ADDR: &str = "127.0.0.1:8787";
+
 pub mod log;
 pub mod trace;
 
