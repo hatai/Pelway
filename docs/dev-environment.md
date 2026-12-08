@@ -370,7 +370,7 @@ rm -f ~/.config/pelway-agent-notify/age.txt
 
 review 名義の gh は、インストールトークンを環境変数ではなく、呼び出しごとの一時 `GH_CONFIG_DIR` の `hosts.yml`（0600）で受け取る。api と読み取り系に許した `--jq` / `--template` から gh の環境変数は読めるため、`GH_TOKEN` に載せると許可したコマンドの出力からトークンを取り出せた。`hosts.yml` は `GH_CONFIG_DIR` ごと終了時に消える。dev / qa は GH_TOKEN で渡すまま（dev は自分の名義のトークンで sandbox の境界をまたがず、qa はコメント投稿の 1 形だけ）。
 
-確かめた事実と未確定の点は分けて考える。
+確かめた事実と未対応の点は分けて考える。
 
 確かめた事実:
 
