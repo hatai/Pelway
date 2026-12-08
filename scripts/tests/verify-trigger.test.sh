@@ -102,10 +102,6 @@ UPLOAD_IF="\${{ !cancelled() && steps.docs_only.outputs.skip != 'true' }}"
 for job in lint test; do
   want "verify-${job}-checkout-depth" "$VERIFY" ".jobs.${job}.steps[0].with[\"fetch-depth\"] // \"null\"" '0'
   want_step_count "verify-${job}-docs-only-step" "$job" docs_only 1
-  want_step_run_contains "verify-${job}-docs-only-base-version" "$job" "Detect docs-only changes" 'git show "$BASE_SHA:scripts/ci-docs-only-changes"'
-  want_step_run_contains "verify-${job}-docs-only-fallback" "$job" "Detect docs-only changes" 'echo "skip=false" >> "$GITHUB_OUTPUT"'
-  want_step_run_not_contains "verify-${job}-docs-only-no-pr-version" "$job" "Detect docs-only changes" "bash scripts/ci-docs-only-changes"
-  want_step_run_contains "verify-${job}-docs-only-merge-sha" "$job" "Detect docs-only changes" '--merge-sha "$(git rev-parse HEAD)"'
   for step in \
     'Install Linux native dependencies for client builds' \
     'Restore cargo registry cache' \
@@ -123,15 +119,33 @@ done
 want_step_if verify-test-conditional-upload test 'Upload Test Results to Trunk' "$UPLOAD_IF"
 want_step_if verify-lint-always-verify lint 'Verify (mise run verify-lint)' 'null'
 want_step_if verify-test-always-verify test 'Verify (mise run verify-test)' 'null'
-want_step_run_contains verify-lint-docs-only-alternative-fmt lint 'Verify (mise run verify-lint)' 'mise run fmt-check'
-want_step_run_contains verify-lint-docs-only-alternative-hk lint 'Verify (mise run verify-lint)' 'mise run hk-validate'
-want_step_run_contains verify-test-docs-only-alternative test 'Verify (mise run verify-test)' 'mise run script-test'
-# skip=false のとき従来の検査（clippy を含む verify-lint / nextest を含む verify-test）が動くこと、
-# skip=true のとき代替の検査が動くこと、判定が両方の分岐につながっていることを pin する。
-want_step_run_contains verify-lint-full-command lint 'Verify (mise run verify-lint)' 'mise run verify-lint'
-want_step_run_contains verify-test-full-command test 'Verify (mise run verify-test)' 'mise run verify-test'
-want_step_run_contains verify-lint-branch lint 'Verify (mise run verify-lint)' 'if [[ "$DOCS_ONLY_SKIP" == "true" ]]'
-want_step_run_contains verify-test-branch test 'Verify (mise run verify-test)' 'if [[ "$DOCS_ONLY_SKIP" == "true" ]]'
+
+# skip=false のとき従来の検査・skip=true のとき代替の検査が動くことは、run の厳密一致で pin する。
+# 部分一致では env の値の変更・|| true の追加・Detect の出力の差し替え（要求文字列はコメントに残す）
+# で lint の clippy・test の nextest を抜けたまま pin が通ってしまう。env（キー集合と値）と
+# 無効化キー（if/shell/working-directory/continue-on-error）の不在も厳密に pin する。
+want_step_run_exact() { # <name> <job> <step-name> <expected-base64>: run の厳密一致
+  local got; got="$(JOB="$2" STEP="$3" yq -r '([.jobs[env(JOB)].steps[] | select(.name == env(STEP)) | .run])[0] | @base64' "$VERIFY")"; [[ "$got" == "$4" ]] || failures+=("$1: run does not exactly match the pinned shape"); }
+want_step_env_exact() { # <name> <job> <step-name>: env が DOCS_ONLY_SKIP だけで値が判定の出力に結び付く
+  local got; got="$(JOB="$2" STEP="$3" yq -r '([.jobs[env(JOB)].steps[] | select(.name == env(STEP)) | .env])[0] // {} | ((.DOCS_ONLY_SKIP == "${{ steps.docs_only.outputs.skip }}") and ((keys | length) == 1))' "$VERIFY")"; [[ "$got" == "true" ]] || failures+=("$1: env is not exactly {DOCS_ONLY_SKIP: steps.docs_only.outputs.skip}"); }
+want_step_no_disable_keys() { # <name> <job> <step-name>: 無効化キー（if/shell/working-directory/continue-on-error）の不在
+  local got; got="$(JOB="$2" STEP="$3" yq -r '([.jobs[env(JOB)].steps[] | select(.name == env(STEP))])[0] | (has("if") or has("shell") or has("working-directory") or ((."continue-on-error" // false) == true))' "$VERIFY")"; [[ "$got" == "false" ]] || failures+=("$1: disabling key present (if/shell/working-directory/continue-on-error)"); }
+want_step_run_exact verify-lint-verify-run-exact lint 'Verify (mise run verify-lint)' 'aWYgW1sgIiRET0NTX09OTFlfU0tJUCIgPT0gInRydWUiIF1dOyB0aGVuCiAgbWlzZSBydW4gZm10LWNoZWNrCiAgbWlzZSBydW4gdG9vbGNoYWluLWNoZWNrCiAgbWlzZSBydW4gaGstdmFsaWRhdGUKZWxzZQogIG1pc2UgcnVuIHZlcmlmeS1saW50CmZpCg=='
+want_step_run_exact verify-test-verify-run-exact test 'Verify (mise run verify-test)' 'aWYgW1sgIiRET0NTX09OTFlfU0tJUCIgPT0gInRydWUiIF1dOyB0aGVuCiAgbWlzZSBydW4gc2NyaXB0LXRlc3QKZWxzZQogIG1pc2UgcnVuIHZlcmlmeS10ZXN0CmZpCg=='
+want_step_run_exact verify-lint-detect-run-exact lint 'Detect docs-only changes' 'c2NyaXB0X2ZpbGU9IiQobWt0ZW1wKSIKaWYgZ2l0IHNob3cgIiRCQVNFX1NIQTpzY3JpcHRzL2NpLWRvY3Mtb25seS1jaGFuZ2VzIiA+IiRzY3JpcHRfZmlsZSIgMj4vZGV2L251bGw7IHRoZW4KICAjIEhFQUQg44GvIGFjdGlvbnMvY2hlY2tvdXQg44GM5Y+W44Gj44Gm44GN44Gf44Oe44O844K457WQ5p6c44CCYmFzZS4uLmhlYWQg44Gu5beu5YiG44GvIFBSIOWBtOOBrgogICMg5bqn5qiZ44Gn44CB5qSc5p+744GZ44KL44OE44Oq44O844Go44Ga44KM44GG44KL44Gf44KB44CBc2NyaXB0IOWBtOOBp+ODnuODvOOCuOe1kOaenOOBqOOBrueFp+WQiOOCguihjOOBhuOAggogIGJhc2ggIiRzY3JpcHRfZmlsZSIgXAogICAgLS1ldmVudC1uYW1lICIkRVZFTlRfTkFNRSIgXAogICAgLS1iYXNlLXNoYSAiJEJBU0VfU0hBIiBcCiAgICAtLWhlYWQtc2hhICIkSEVBRF9TSEEiIFwKICAgIC0tbWVyZ2Utc2hhICIkKGdpdCByZXYtcGFyc2UgSEVBRCkiID4+ICIkR0lUSFVCX09VVFBVVCIKZWxzZQogIGVjaG8gImNpLWRvY3Mtb25seS1jaGFuZ2VzOiBiYXNlIOOBqyBzY3JpcHQg44GM54Sh44GE44Gf44KBIGZ1bGwg5a6f6KGM44Gr5YCS44GZIiA+JjIKICBlY2hvICJza2lwPWZhbHNlIiA+PiAiJEdJVEhVQl9PVVRQVVQiCmZpCg=='
+want_step_run_exact verify-test-detect-run-exact test 'Detect docs-only changes' 'c2NyaXB0X2ZpbGU9IiQobWt0ZW1wKSIKaWYgZ2l0IHNob3cgIiRCQVNFX1NIQTpzY3JpcHRzL2NpLWRvY3Mtb25seS1jaGFuZ2VzIiA+IiRzY3JpcHRfZmlsZSIgMj4vZGV2L251bGw7IHRoZW4KICAjIEhFQUQg44GvIGFjdGlvbnMvY2hlY2tvdXQg44GM5Y+W44Gj44Gm44GN44Gf44Oe44O844K457WQ5p6c44CCYmFzZS4uLmhlYWQg44Gu5beu5YiG44GvIFBSIOWBtOOBrgogICMg5bqn5qiZ44Gn44CB5qSc5p+744GZ44KL44OE44Oq44O844Go44Ga44KM44GG44KL44Gf44KB44CBc2NyaXB0IOWBtOOBp+ODnuODvOOCuOe1kOaenOOBqOOBrueFp+WQiOOCguihjOOBhuOAggogIGJhc2ggIiRzY3JpcHRfZmlsZSIgXAogICAgLS1ldmVudC1uYW1lICIkRVZFTlRfTkFNRSIgXAogICAgLS1iYXNlLXNoYSAiJEJBU0VfU0hBIiBcCiAgICAtLWhlYWQtc2hhICIkSEVBRF9TSEEiIFwKICAgIC0tbWVyZ2Utc2hhICIkKGdpdCByZXYtcGFyc2UgSEVBRCkiID4+ICIkR0lUSFVCX09VVFBVVCIKZWxzZQogIGVjaG8gImNpLWRvY3Mtb25seS1jaGFuZ2VzOiBiYXNlIOOBqyBzY3JpcHQg44GM54Sh44GE44Gf44KBIGZ1bGwg5a6f6KGM44Gr5YCS44GZIiA+JjIKICBlY2hvICJza2lwPWZhbHNlIiA+PiAiJEdJVEhVQl9PVVRQVVQiCmZpCg=='
+for job in lint test; do
+  want_step_env_exact "verify-${job}-verify-env-exact" "$job" "Verify (mise run verify-${job})"
+  want_step_no_disable_keys "verify-${job}-verify-no-disable-keys" "$job" "Verify (mise run verify-${job})"
+  want_step_no_disable_keys "verify-${job}-detect-no-disable-keys" "$job" 'Detect docs-only changes'
+done
+
+# 陰性: env の値の変更・|| true の追加・Detect の出力の差し替えは pin を外さなければならない
+# （主張する条件では絶対に失敗しない test にしない）。
+vd="$(mktemp -d)"
+sed 's|DOCS_ONLY_SKIP: \${{ steps.docs_only.outputs.skip }}|DOCS_ONLY_SKIP: "true"|' "$VERIFY" >"$vd/env.yml"; JOB=lint STEP='Verify (mise run verify-lint)' yq -r '([.jobs[env(JOB)].steps[] | select(.name == env(STEP)) | .env])[0] | ((.DOCS_ONLY_SKIP == "${{ steps.docs_only.outputs.skip }}") and ((keys | length) == 1))' "$vd/env.yml" | grep -qx false || failures+=("lint Verify の env の値の変更を見逃す")
+sed 's|if \[\[ "\$DOCS_ONLY_SKIP" == "true" \]\]; then|if [[ "\$DOCS_ONLY_SKIP" == "true" ]] \|\| true; then|' "$VERIFY" >"$vd/ortrue.yml"; got="$(JOB=lint STEP='Verify (mise run verify-lint)' yq -r '([.jobs[env(JOB)].steps[] | select(.name == env(STEP)) | .run])[0] | @base64' "$vd/ortrue.yml")"; [[ "$got" != 'aWYgW1sgIiRET0NTX09OTFlfU0tJUCIgPT0gInRydWUiIF1dOyB0aGVuCiAgbWlzZSBydW4gZm10LWNoZWNrCiAgbWlzZSBydW4gdG9vbGNoYWluLWNoZWNrCiAgbWlzZSBydW4gaGstdmFsaWRhdGUKZWxzZQogIG1pc2UgcnVuIHZlcmlmeS1saW50CmZpCg==' ]] || failures+=("lint Verify の run への || true 追加を見逃す")
+yq '(.jobs.lint.steps[] | select(.id == "docs_only")).run = "echo \"skip=true\" >> \"\$GITHUB_OUTPUT\"\n# git show \"\$BASE_SHA:scripts/ci-docs-only-changes\"\n# --merge-sha \"\$(git rev-parse HEAD)\""' "$VERIFY" >"$vd/detect.yml"; got="$(JOB=lint STEP='Detect docs-only changes' yq -r '([.jobs[env(JOB)].steps[] | select(.name == env(STEP)) | .run])[0] | @base64' "$vd/detect.yml" 2>/dev/null)"; [[ "$got" != 'c2NyaXB0X2ZpbGU9IiQobWt0ZW1wKSIKaWYgZ2l0IHNob3cgIiRCQVNFX1NIQTpzY3JpcHRzL2NpLWRvY3Mtb25seS1jaGFuZ2VzIiA+IiRzY3JpcHRfZmlsZSIgMj4vZGV2L251bGw7IHRoZW4KICAjIEhFQUQg44GvIGFjdGlvbnMvY2hlY2tvdXQg44GM5Y+W44Gj44Gm44GN44Gf44Oe44O844K457WQ5p6c44CCYmFzZS4uLmhlYWQg44Gu5beu5YiG44GvIFBSIOWBtOOBrgogICMg5bqn5qiZ44Gn44CB5qSc5p+744GZ44KL44OE44Oq44O844Go44Ga44KM44GG44KL44Gf44KB44CBc2NyaXB0IOWBtOOBp+ODnuODvOOCuOe1kOaenOOBqOOBrueFp+WQiOOCguihjOOBhuOAggogIGJhc2ggIiRzY3JpcHRfZmlsZSIgXAogICAgLS1ldmVudC1uYW1lICIkRVZFTlRfTkFNRSIgXAogICAgLS1iYXNlLXNoYSAiJEJBU0VfU0hBIiBcCiAgICAtLWhlYWQtc2hhICIkSEVBRF9TSEEiIFwKICAgIC0tbWVyZ2Utc2hhICIkKGdpdCByZXYtcGFyc2UgSEVBRCkiID4+ICIkR0lUSFVCX09VVFBVVCIKZWxzZQogIGVjaG8gImNpLWRvY3Mtb25seS1jaGFuZ2VzOiBiYXNlIOOBqyBzY3JpcHQg44GM54Sh44GE44Gf44KBIGZ1bGwg5a6f6KGM44Gr5YCS44GZIiA+JjIKICBlY2hvICJza2lwPWZhbHNlIiA+PiAiJEdJVEhVQl9PVVRQVVQiCmZpCg==' ]] || failures+=("Detect の出力の差し替えを見逃す"); rm -rf "$vd"
 
 # --- security-scan.yml: types とジョブごとのドラフト抑止 ---
 want secscan-types "$SECSCAN" '.["on"].pull_request.types' "$TYPES"
