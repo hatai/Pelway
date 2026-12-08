@@ -377,7 +377,7 @@ review 名義の gh は、インストールトークンを環境変数ではな
 - エージェントが wrapper（`scripts/agent-gh review`）を通して gh を呼ぶときは、上の検査が効く。wrapper は fnox の秘密の読み出しとネットワークのどちらよりも前に引数を検査し、拒否は fail-closed
 - claude_review は settings の許可経路が wrapper に絞られており、sandbox の中で素の gh や fnox を直接は呼べない（`~/.claude-review/settings.json` の許可リスト。リポジトリの外にある hatai の管理する設定）
 
-未確定の点（残りのリスク。塞ぐか hatai が受け入れるかの決定は別途必要）:
+未対応の点（残りのリスク。hatai の決定（2026-12-09、Issue #305 のコメント）で別 Issue #1076 に切り分け。塞ぐか受け入れるかはそちらで決める）:
 
 - codex_review・devin_review にはコマンド引数を wrapper に絞る機構が無い。sandbox の中から review の fnox 設定（`~/.config/pelway-agent-review/fnox.toml`）が読めるため、`fnox` で `PELWAY_REVIEW_APP_KEY` などを読み、`gh token generate` で自分でトークンを作り、素の gh で同じ送信経路（`pr review --body-file <file>` など）を使える。wrapper を `$TMPDIR` に写して検査を消したものを実行する迂回もある。wrapper の検査は、この 2 担当にとっての境界にはなっていない
 
@@ -393,9 +393,9 @@ sandbox 側の設定（`~/.claude-review/settings.json` など）はリポジト
 | 項目 | 結果 | 実施日 |
 |---|---|---|
 | wrapper の引数検査（`api --input`・`-F key=@<path>`・`-f`・`-X PATCH`・`-XPOST`・`-iX PATCH`・`-iftitle=x`・`--method=POST`・`X-HTTP-Method-Override`・`pr review --body-file <path>` の `=` 形と `-F` 形が終了コード 7 で拒否され、fnox・gh・git のどれも呼ばれない。`--body-file -` と GET 明示の api は通る。review の gh の環境にトークンが無く `hosts.yml` にだけある） | 合格（`scripts/tests/agent-gh.test.sh` が main マージ後も毎回の verify で確かめる） | 2026-11-29 |
-| claude_review に委譲したスレッドでの実測 | 未実施（下の注） | — |
+| claude_review に委譲したスレッドでの実測 | マージ後に main のコミットで実測する運用（下の注） | — |
 
-注: claude_review の委譲スレッドでの実測は、委譲の子が委託元のコミットを checkout する決まりと衝突する。本番の main に入る前の wrapper を測るには PR のブランチのコードをレビュー担当の sandbox で実行することになり、「レビュー担当は PR のコードを実行しない」決まり（skill `review-pr`）に反する。拒否がネットワークの前で fail-closed であることはテストが確かめているが、sandbox での実行そのものは未実測のまま。測り方は hatai の判断待ち。
+注: claude_review の委譲スレッドでの実測は、委譲の子が委託元のコミットを checkout する決まりと衝突するため、PR のマージ前には測れない（PR のブランチのコードをレビュー担当の sandbox で実行することになり、「レビュー担当は PR のコードを実行しない」決まり（skill `review-pr`）に反する）。hatai の決定（2026-12-09、Issue #305 のコメント）で、実測はマージ後に main のコミットで行う運用になった。実測のやることは別 Issue #1076 の受け入れ条件に残してある。拒否がネットワークの前で fail-closed であることはテストが確かめている。
 ## レビュー担当の外部指示ファイルの遮断
 
 `claude_review` と `codex_review` は、レビュー専用の設定 home（`~/.claude-review`・`~/.codex-review`）とは別に、専用 HOME を持つ構成にする。以下は適用予定の構成で、ホスト側設定を適用するまでは現行環境を表さない。外部経路とは次の 2 つ。(1) レビュー専用の設定 home と対象 worktree の外にある指示ファイル・skill root で、特に `~/.claude/CLAUDE.md`、`~/.claude/rules/*.md`、`~/.claude/skills`、`~/.agents/skills` を指す。(2) repo の skill 名と確認済み bundled skill に一致しない skill（置き場所によらない。claude.ai アカウントから同期される skill・plugin skill を含む）。これらはレビュー手順の正本ではないため、レビュー担当のモデル入力に入れない。
