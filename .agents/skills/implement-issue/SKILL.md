@@ -207,7 +207,7 @@ scripts/agent-gh dev git push origin HEAD
 - 「対象 head」の記入を含むメモのコミットは、必ずレビュー委託（手順 8）の前に行う。メモはメモコミットの親の実装コミット（反論だけで直すものが無い round では前の round の head）に対応するため、メモを独立したコミットにしてよい。
 - 反論だけで直すものが無い round（手順 9「Request changes のとき」の「反論するとき」。実装担当の反論も hatai の反論も同じ）では、実装者メモのコミットだけを push して head を動かす（実装のコミットは無い）。head が動けば、あとは通常の round と同じく再委託できる。メモの「対象 head」はメモのコミットの親（前の round の head）とする。push の前の `mise run verify` は今までどおり行う。
 
-このステップで止まる条件: `mise run pr-size` が追加 800 行または削除 2000 行の上限を超える（push せずに止まる。上の pr-size の項と「止まる条件」の表の pr-size の行）、`.github/workflows/` の push が権限で拒否された、sandbox に拒否された、読む条件に当たった詳細文書の節を読めない（「止まる条件」の表の詳細文書の行）。
+このステップで止まる条件: `mise run pr-size` が追加 800 行または削除 2000 行の上限を超える（push せずに止まる。上の pr-size の項と「止まる条件」の表の pr-size の行）、`mise run verify` が `No space left on device` で失敗した（「止まる条件」の表のディスク満杯の行）、`.github/workflows/` の push が権限で拒否された、sandbox に拒否された、読む条件に当たった詳細文書の節を読めない（「止まる条件」の表の詳細文書の行）。
 
 ### 7. Draft PR を作る（初回だけ）
 

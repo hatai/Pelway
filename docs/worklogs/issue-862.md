@@ -18,7 +18,7 @@
 - 失敗の筋: 「止まる条件」の表にディスク満杯の行が無く、実装担当が `mise run verify` の `No space left on device` を環境起因のまま扱って先へ進む
   確かめ方: `.agents/skills/implement-issue/SKILL.md` の「止まる条件」の表にある行を読み、`bash scripts/tests/implement-issue-disk-full-docs.test.sh` で必須文言の存在を確かめる
 - 失敗の筋: 手順 6 の環境起因の説明がディスク満杯を例外にしないため、表に行があっても手順 6 の文と矛盾する
-  確かめ方: `.agents/skills/implement-issue/SKILL.md` の手順 6 にある例外文を読み、`bash scripts/tests/implement-issue-disk-full-docs.test.sh` で必須文言の存在を確かめる
+  確かめ方: `docs/agents/implement-issue-details.md` の「verify の失敗が自分の変更と無関係に見えるとき」にある例外文を読み（手順 6 は詳細文書を案内する形で、例外の本文は詳細文書にある）、`bash scripts/tests/implement-issue-disk-full-docs.test.sh` で必須文言の存在を確かめる
 - 失敗の筋: 止まったときの報告に失敗したコマンド・エラー文・`df -h ~/.t3/worktrees/Pelway` の出力のどれかが欠け、指揮役がディスク逼迫を判断できない
   確かめ方: `.agents/skills/implement-issue/SKILL.md` の「止まる条件」の行の「Issue に書くこと」を読み、`bash scripts/tests/implement-issue-disk-full-docs.test.sh` で必須文言の存在を確かめる
 - 失敗の筋: ディスク満杯だけ特別な報告手順を足し、ほかの止まる条件と違う運用になる
@@ -48,6 +48,6 @@
 2. 曖昧だった文: 「origin/main を通常の merge で取り込み、コンフリクトを解消する（rebase しない）」（開発リードの指示 2026-12-08）
 3. 仮定と解釈: 受け入れ条件の「手順 6 で環境起因の例外にディスク満杯を含めない」は、例外の本文が移った詳細文書に書くことで意味を保つと解釈した（手順 6 は詳細文書を読む形のため）。文言 pin テストの対象も詳細文書に移した
 4. 足りなかった情報・検証手段: なし（main の再構成は詳細文書の配置が明確で追従できた）
-5. 改善案: 特になし
+5. 改善案: なしと判断した理由: コンフリクトの解消は main の再構成（詳細文書への移動）に追従するだけで済み、手順書の配置が明確で迷う点が無かった。文言 pin テストの対象移動も同じ PR に含められた
 
 使ったスキル: `.agents/skills/implement-issue`
