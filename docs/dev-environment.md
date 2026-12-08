@@ -365,7 +365,7 @@ rm -f ~/.config/pelway-agent-notify/age.txt
 `scripts/agent-gh review` は、fnox の秘密の読み出しとネットワークのどちらよりも前に gh の引数を検査し、ローカルファイルを GitHub へ送れる形を終了コード 7 で拒否する（#305）。拒否では引数の値を標準エラーに複製しない。
 
 - `gh api` は GET だけを許す。許す引数は endpoint の位置引数と、`--paginate`・`--slurp`・`-H`/`--header`・`-q`/`--jq`・`-t`/`--template`・`-X`/`--method` の GET 形だけ。ファイルや本文を送る `--input`・`-f`/`--raw-field`・`-F`/`--field`、GET 以外のメソッド指定（`-XPOST`・`-iX PATCH` などの束ね書きを含む）、`X-HTTP-Method-Override` ヘッダ、許可リストに無いフラグは拒否する。
-- `gh pr review` の `--body-file`（短い形 `-F`）は標準入力を示す `-` だけを許し、ファイルの指定（`--body-file=<path>` の形を含む）は拒否する。レビュー本文は skill `review-pr` のとおり標準入力から渡す。
+- `gh pr review` は必要なフラグの正の許可リストで検査する。許すのは `--approve`・`--request-changes`・`--comment`・`--body`・`--repo`・`--body-file`（短い形は `-a`・`-r`・`-c`・`-b`・`-R`・`-F`）だけで、知らない長い・短いオプションは拒否する。`--body-file`（短い形 `-F`）は標準入力を示す `-` だけを許し、ファイルの指定（`--body-file=<path>` の形を含む）は拒否する。レビュー本文は skill `review-pr` のとおり標準入力から渡す。親コマンド `pr` の persistent flag（`-R`・`--repo`）が subcommand の前に来る形も同じ検査に掛け、subcommand より先に来る分からないフラグは拒否側に倒す。
 - サブコマンドを問わず、すべての引数について `--input` と `--body-file`（短い形 `-F`）のファイル指定を拒否する通用の検査を掛ける（`gh pr comment`・`gh pr edit` など pr review 以外の経路も同じ形で塞ぐ）。標準入力を示す `-` はどのサブコマンドでも許す。サブコマンド自体の絞り込みや git の絞り込みは #295 の範囲で、この制限の対象外。
 
 review 名義の gh は、インストールトークンを環境変数ではなく、呼び出しごとの一時 `GH_CONFIG_DIR` の `hosts.yml`（0600）で受け取る。api と読み取り系に許した `--jq` / `--template` から gh の環境変数は読めるため、`GH_TOKEN` に載せると許可したコマンドの出力からトークンを取り出せた。`hosts.yml` は `GH_CONFIG_DIR` ごと終了時に消える。dev / qa は GH_TOKEN で渡すまま（dev は自分の名義のトークンで sandbox の境界をまたがず、qa はコメント投稿の 1 形だけ）。

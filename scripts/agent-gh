@@ -15,7 +15,8 @@
 # 削除 2000 行）を超えて例外（PR の hatai の未編集の tree 付き承認コメント）が無ければ止める（#642。scripts/agent-gh-pr-size-gate）。
 # 呼ばれるたびに App のインストールトークン（1 時間有効）を発行し、子プロセスにだけ渡す。画面には出さない。
 # dev / qa は GH_TOKEN で渡し、review は一時 GH_CONFIG_DIR の hosts.yml で渡す（許可した gh の --jq / --template から
-# 環境変数を読まれてもトークンが出ないようにするため）。review 名義の gh は許可リストで検査し、api は GET だけを許す。
+# 環境変数を読まれてもトークンが出ないようにするため）。review 名義の gh は、すべての引数に掛かる共通の検査（--input と
+# --body-file / -F のファイル指定の拒否）に加え、api は GET だけを許す許可リスト、pr review は必要なフラグの正の許可リストで検査する。
 # gh は毎回空の一時 GH_CONFIG_DIR で呼ぶ。~/.config/gh や呼び出し元の GH_CONFIG_DIR（外部の hosts.yml）は
 # 参照もフォールバックもさせない（#522。レビュー sandbox が ~/.config/gh を読めないのと、人間のトークンへの
 # 黙ったフォールバックを防ぐため）。一時ディレクトリは終了時に消す。
@@ -363,8 +364,8 @@ help() {
     "dev の git push は、同じ pre-push フックで Git が送るブランチの更新ごとに差分を scripts/pr-size.sh で測り、上限（追加 800 行・削除 2000 行）を超えたら、接続先の GitHub リポジトリの PR に hatai の未編集の、本文先頭が <!-- pr-size-exception tree=<送る head の tree SHA> --> のコメントがあるときだけ通す（--dry-run の試行も同じ検査を通る）。" \
     "qa は dev / review と違い PELWAY_AGENT_FNOX_CONFIG に既定値を持ちません（~/.config/pelway-agent-qa/fnox.toml を指してください）。" \
     "dev issue rewrite は、gh issue edit で本文を書き換えたあと読み直し、渡した本文（--body-file）と同じときだけ --comment-file の文でコメントを付けます。書き換えに失敗したとき・読み直した本文と渡した本文の一致を確認できなかったときはコメントを付けません。本文とコメントはファイルで渡します（片方だけ - で標準入力）。本文かコメントのどちらかが空（空白だけを含む）のときは何も送らず終了コード 2 です。本文とコメントは一時ファイルに写してから検査し、その写しを gh に渡します。読み直した本文は、gh の --jq が足す末尾の改行を除いて、渡した本文とバイト単位で比べます。" \
-    "非 ASCII の文字列は argv 経由で渡せません（\\uXXXX に潰れます）。--body-file / api --input / git commit -F などファイル経由で渡してください。" \
-    "終了コード: 2 = 役割・引数の誤り（qa の許可外の呼び出しと dev issue rewrite の空の入力を含む）、3 = トークンを取れない、4 = 署名の付け替えに失敗、5 = 引数に \\uXXXX エスケープ混入、6 = 読み直した Issue 本文と渡した本文の一致を確認できなかった（コメントは付かない）、それ以外は gh / git の終了コード"
+    "非 ASCII の文字列は argv 経由で渡せません（\\uXXXX に潰れます）。--body-file / api --input / git commit -F などファイル経由で渡してください（review 名義ではファイル指定は拒否されるため --body-file - の標準入力）。" \
+    "終了コード: 2 = 役割・引数の誤り（qa の許可外の呼び出しと dev issue rewrite の空の入力を含む）、3 = トークンを取れない、4 = 署名の付け替えに失敗、5 = 引数に \\uXXXX エスケープ混入、6 = 読み直した Issue 本文と渡した本文の一致を確認できなかった（コメントは付かない）、7 = review 名義で許可されていない呼び出し、それ以外は gh / git の終了コード"
   exit 0
 }
 
@@ -728,7 +729,7 @@ case "$role" in
   review)
     # 許可外の呼び出しは、fnox（秘密の読み出し）と gh / git（ネットワーク）のどちらよりも前に拒否する。
     if [[ "${1:-}" != "git" ]] && ! review_gh_args_allowed "$@"; then
-      echo "agent-gh: review 名義の gh api は GET のみ、pr review --body-file は標準入力（-）のみ使えます" >&2
+      echo "agent-gh: review 名義では、gh api は GET のみ、pr review は必要なフラグの許可リストの形だけ使えます。すべてのサブコマンドで --input と --body-file / -F のファイル指定（標準入力の - 以外）は拒否されます" >&2
       exit 7
     fi
     fnox_config="$review_fnox_config"
