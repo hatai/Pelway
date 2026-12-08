@@ -71,3 +71,10 @@
 検証（round 1）: `bash scripts/tests/agent-gh.test.sh` ok、`bash scripts/tests/agent-ruleset.test.sh` ok、`mise run pr-size` +314/-2、`TMPDIR=/dev/shm/pelway-tmp-684 mise run verify` exit 0（Finished in 384.06s、script-test 74 件 ok）。対象 head は push 後も変わらない（merge コミットを含むため resign は表現不能でスキップ）。
 
 使ったスキル: implement-issue、write-issue、write-pull-request、pr-watch、grilling、rust-supply-chain
+
+## round 3: main 取り込みと verify（2026-12-08）
+
+- origin/main を 2 回 merge（コンフリクトなし）。conductor-watch-ensure の stall 試験は #1006 で main 側が修正済み
+- serde_json の RUSTSEC-2026-0649/0650 で deny-check が止まったが、main 側で 1.0.157 修正済みのものを取り込み解消
+- 検証: `TMPDIR=$(mktemp -d /dev/shm/…) mise run verify` 通過（VERIFY_RC=0。sandbox で /tmp が nobody 所有のため make_run_dir の所有権検査に引っかかり、所有する /dev/shm 配下を使用）。`mise run pr-size` +328/-2
+- 既定からの逸脱（hatai/開発リードの直接指示による）: `scripts/agent-gh` を変える PR だがレビューを実装担当から委託する（codex_review・devin_review の 2 本。Claude・GLM は使わない）
