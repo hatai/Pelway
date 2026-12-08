@@ -49,3 +49,15 @@
 5. 改善案: `docs/agents/implement-issue-details.md` の「手順 4 の詳細」に「依存版だけの Issue では、永続試験を足さず受け入れ条件のコマンドの赤と緑を実装者メモに残す」を足す
 
 使ったスキル: `.agents/skills/implement-issue/SKILL.md`、`.agents/skills/write-pull-request/SKILL.md`
+
+## 実装者メモ（round 2）
+
+対象 head: a39f6ef46bafd6d5f60622296a0627fd0da469a6
+
+1. 詰まった箇所: レビュー対応: Claude の approve に付いた `[文書のずれ]` nit 1 件だけを直した。`write-pull-request` は main にあるが `ax` は repo の skill ではなかったため、repo 内の 2 つの SKILL.md を明示する形にした。round 2 の verify は exit 0（`Finished in 303.22s`）
+2. 曖昧だった文: 「使ったスキル: <この作業で使った skill 名を列挙する。輸入スキルは `.agents/skills/<name>` のパスで書き、`tdd` を使ったときは選んだ seam も併記する。無ければ「なし」>」（.agents/skills/implement-issue/SKILL.md「5. 実装者メモ」）
+3. 仮定と解釈: このメモに書く skill は、読み手が main で確かめられる repo 内のものに限ると解釈し、外部のユーザー skill は列挙から外した。codex の代わりに devin_review を使うのは、指揮役が伝えた hatai の決定（2026-12-07 22:20 JST）による PR #1069 だけの一時例外と解釈した
+4. 足りなかった情報・検証手段: レビュー本文だけでは `.agents/skills/write-pull-request` の有無を確かめられず、GitHub の contents API と `git cat-file` で main の `.agents/skills/write-pull-request/SKILL.md` が存在し `.agents/skills/ax/SKILL.md` が無いことを確かめた
+5. 改善案: `.agents/skills/implement-issue/SKILL.md` の「5. 実装者メモ」に「外部のユーザースキルは repo のパスに見せず、使った場合は外部スキルと明記する」を足す
+
+使ったスキル: `.agents/skills/implement-issue/SKILL.md`、`.agents/skills/review-pr/SKILL.md`（nit の確認）
