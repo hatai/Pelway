@@ -81,3 +81,27 @@ nit の残り（`pr review` の positive allowlist 化）は [文書のずれ] �
 
 - 対象 head: 7a16c6583f0626c8ef09e3f924f896dabd2f59b7
 - 検証: `bash scripts/tests/agent-gh.test.sh` 終了コード 0、`mise run verify` 通過（377 秒、script-test 93 tests ok。TMPDIR はセッション内の `/v305t`）
+
+## round 2 のレビュー指摘への対応（2026-12-08）
+
+対象のレビュー: claude_review（指揮役が main から立てたレビュースレッド）の request-changes（reviewed: 70a88ac5、must-fix 3・nit 5）。
+
+### must-fix 1: pr review と api 以外のサブコマンドが素通し（対応した）
+
+レビューの引用どおり、hatai の決定コメントは「`--body-file`（`-` 以外）…は、すべて拒否する」でサブコマンドを限っていなかった。`pr comment`・`pr edit` などでも `--body-file <file>` が通り、#305 が塞ぐ経路と同じ筋が残っていた。サブコマンドを問わず全引数に掛かる通用の検査 `review_args_file_input_free` を足し、`--input`・`--body-file` / `-F` のファイル指定（`-` 以外）を一律に拒否するようにした。あわせて `pr review` の長いオプションを正の許可リスト（`--approve`・`--request-changes`・`--comment`・`--body`・`--repo`・`--body-file`）にした（前 round の nit でもあった指摘）。拒否テスト 8 件と通過テスト 1 件を足した。通用の検査は値を取る短いオプションの結合形（`-R<値>` など）を誤って拒否することがあるが、拒否側にだけ倒れる設計で、レビュー手順が使う形（`-F -`・`--body-file -`・長い形の `--repo`）は通る。
+
+### must-fix 2: 「3 担当に共通して効く」は確かめた範囲を超えた断定（文書を分けた）
+
+docs/dev-environment.md の記述を「確かめた事実」（wrapper 経由の呼び出しには効く・claude_review は settings で wrapper に絞られる）と「未確定の点」（codex_review・devin_review は sandbox から review の fnox 設定が読め、自分でトークンを作って素の gh で同じ経路を使える。wrapper の検査は 2 担当にとっての境界でない）に分けた。迂回経路を塞ぐか受け入れるかは sandbox の構成の決定で、この PR の範囲を超えるため、hatai の判断を仰ぐ論点としてラウンドサマリーに書く。
+
+### must-fix 3: claude_review での実測が未実施（round 1 と同じく hatai の判断待ち）
+
+round 1 と同じ論点。実測の手順か受け入れ条件の変更を hatai に決めてもらう必要がある。
+
+### nit（[文書のずれ] の 3 件だけ対応）
+
+- docs/dev-environment.md（claude_review の egress 確認手順）: `api --hostname example.com` は #305 の検査で拒否され実測にならないため、フル URL の GET 形（`api https://example.com/`）に替えた
+- scripts/agent-gh（unicode 拒否の案内）: review 名義では `--body-file` のファイル指定と `api --input` が拒否されるため、案内を `--body-file -`（標準入力）に分けた
+- PR 本文: 「CI（この PR のレビュー投稿自体）が end-to-end の実測になる」はレビュー担当が main の worktree で投稿するため成り立たない。消し、マージ後の確認手順に回す文に替えた
+
+印の無い nit（残る経路への stdin リダイレクトの記録・束ね書きテストの経路名）は implement-issue 手順 9 の決まりで直さない。

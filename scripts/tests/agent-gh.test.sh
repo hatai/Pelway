@@ -667,6 +667,21 @@ review_deny review_pr_review_repo_short pr -R hatai/Pelway review 1 --approve --
 review_deny review_pr_review_repo_attached pr -Rhatai/Pelway review 1 --approve --body-file /tmp/secret.md
 # subcommand の前に来る分からないフラグは拒否側に倒す
 review_deny review_pr_unknown_flag_before pr --verbose review 1 --approve --body-file -
+# pr review 以外のサブコマンドでも、ローカルファイルを読む形は拒否する（#305 round 2）
+review_deny review_pr_comment_file pr comment 932 --body-file /tmp/secret.md
+review_deny review_pr_edit_file pr edit 932 --body-file /tmp/secret.md
+review_deny review_issue_comment_file issue comment 1 --body-file /tmp/secret.md
+review_deny review_pr_comment_short_file pr comment 932 -F /tmp/secret.md
+review_deny review_pr_comment_cluster_file pr comment 932 -aF/tmp/secret.md
+review_deny review_pr_create_input pr create --input /tmp/secret.md
+review_deny review_run_view_input run view --input=/tmp/secret.md
+# pr review の知らない長いオプションは通さない（正の許可リスト）
+review_deny review_pr_review_unknown_long pr review 1 --approve --future-file-flag /tmp/secret.md
+
+# ファイルを読まない形はサブコマンドを問わず通る
+run review_gh_pr_comment_text review pr comment 932 --body hello
+expect_review_auth review_gh_pr_comment_text
+expect_log review_gh_pr_comment_text "ARGS=pr comment 932 --body hello"
 
 run review_gh_pr_review_repo_stdin review pr --repo hatai/Pelway review 1 --approve --body-file -
 expect_review_auth review_gh_pr_review_repo_stdin

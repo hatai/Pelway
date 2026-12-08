@@ -463,7 +463,15 @@ review_pr_review_args_allowed() {
         ;;
       --body-file=-) ;;
       --body-file=*) return 1 ;;
-      --?*) ;;
+      --approve|--request-changes|--comment) ;;
+      --body|--repo)
+        (($# >= 1)) || return 1
+        shift
+        ;;
+      --body=*|--repo=*) ;;
+      # 知らない長いオプションは通さない。gh にファイルを読むフラグが増えたときに
+      # 黙って開かないよう、必要なものだけを並べる
+      --*) return 1 ;;
       -*)
         cluster="${arg#-}"
         while [[ -n "$cluster" ]]; do
@@ -502,10 +510,56 @@ review_pr_review_args_allowed() {
   return 0
 }
 
+# review_args_file_input_free <args...>: review 名義の gh の引数すべてについて、サブコマンドを
+# 問わずローカルファイルを読む形（--input・--body-file / -F のファイル指定）が無いことを確かめる。
+# 標準入力を示す `-` だけを許す。短いオプションの束ね書きは F 以外の文字を値を取らないものとして
+# 読み進めるため、値を取る短いオプションの結合形（-R<値> など）では誤って拒否することがあるが、
+# 拒否側にだけ倒れる（取りこぼしは無い）。
+review_args_file_input_free() {
+  local arg cluster ch val
+  while (($#)); do
+    arg="$1"
+    shift
+    case "$arg" in
+      --input|--input=*) return 1 ;;
+      --body-file)
+        (($# >= 1)) || return 1
+        [[ "$1" == "-" ]] || return 1
+        shift
+        ;;
+      --body-file=-) ;;
+      --body-file=*) return 1 ;;
+      --*) ;;
+      -*)
+        cluster="${arg#-}"
+        while [[ -n "$cluster" ]]; do
+          ch="${cluster:0:1}"
+          cluster="${cluster:1}"
+          if [[ "$ch" == "F" ]]; then
+            if [[ -n "$cluster" ]]; then
+              val="${cluster#=}"
+            else
+              (($# >= 1)) || return 1
+              val="$1"
+              shift
+            fi
+            [[ "$val" == "-" ]] || return 1
+            cluster=""
+          fi
+        done
+        ;;
+      *) ;;
+    esac
+  done
+  return 0
+}
+
 # review_gh_args_allowed <args...>: review 名義の gh の引数のうち、ローカルファイルを読む形と
-# GET 以外の api を検査する。api は上の許可リストで GET に限定し、pr review は --body-file の
-# ファイル指定を拒否する。それ以外のサブコマンドの絞り込みは #295 の範囲で、ここでは渡す。
+# GET 以外の api を検査する。すべての引数を上の通用の検査に掛けたうえで、api は許可リストで
+# GET に限定し、pr review は必要なフラグの正の許可リストで検査する。それ以外のサブコマンドの
+# 絞り込みは #295 の範囲で、ここでは通用の検査だけを掛けて渡す。
 review_gh_args_allowed() {
+  review_args_file_input_free "$@" || return 1
   case "${1:-}" in
     api)
       review_api_args_allowed "${@:2}"
@@ -644,7 +698,11 @@ for arg in "$@"; do
   arg_i=$((arg_i + 1))
   if [[ "$arg" == *\\u[0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F]* ]]; then
     echo "agent-gh: ${arg_i} 番目の引数に \\uXXXX のエスケープが残っています（非 ASCII は argv 経由で渡せません）" >&2
-    echo "agent-gh: 文字列はファイル経由で渡してください（gh: --body-file / api --input、git: commit -F、タイトルは api -X PATCH --input）" >&2
+    if [[ "$role" == review ]]; then
+      echo "agent-gh: review 名義ではファイル指定の --body-file と api --input は拒否されるため、--body-file -（標準入力）で渡してください" >&2
+    else
+      echo "agent-gh: 文字列はファイル経由で渡してください（gh: --body-file / api --input、git: commit -F、タイトルは api -X PATCH --input）" >&2
+    fi
     exit 5
   fi
 done

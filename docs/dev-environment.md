@@ -366,11 +366,22 @@ rm -f ~/.config/pelway-agent-notify/age.txt
 
 - `gh api` は GET だけを許す。許す引数は endpoint の位置引数と、`--paginate`・`--slurp`・`-H`/`--header`・`-q`/`--jq`・`-t`/`--template`・`-X`/`--method` の GET 形だけ。ファイルや本文を送る `--input`・`-f`/`--raw-field`・`-F`/`--field`、GET 以外のメソッド指定（`-XPOST`・`-iX PATCH` などの束ね書きを含む）、`X-HTTP-Method-Override` ヘッダ、許可リストに無いフラグは拒否する。
 - `gh pr review` の `--body-file`（短い形 `-F`）は標準入力を示す `-` だけを許し、ファイルの指定（`--body-file=<path>` の形を含む）は拒否する。レビュー本文は skill `review-pr` のとおり標準入力から渡す。
-- それ以外の gh サブコマンドや git の絞り込みは #295 の範囲で、この制限の対象外。
+- サブコマンドを問わず、すべての引数について `--input` と `--body-file`（短い形 `-F`）のファイル指定を拒否する通用の検査を掛ける（`gh pr comment`・`gh pr edit` など pr review 以外の経路も同じ形で塞ぐ）。標準入力を示す `-` はどのサブコマンドでも許す。サブコマンド自体の絞り込みや git の絞り込みは #295 の範囲で、この制限の対象外。
 
 review 名義の gh は、インストールトークンを環境変数ではなく、呼び出しごとの一時 `GH_CONFIG_DIR` の `hosts.yml`（0600）で受け取る。api と読み取り系に許した `--jq` / `--template` から gh の環境変数は読めるため、`GH_TOKEN` に載せると許可したコマンドの出力からトークンを取り出せた。`hosts.yml` は `GH_CONFIG_DIR` ごと終了時に消える。dev / qa は GH_TOKEN で渡すまま（dev は自分の名義のトークンで sandbox の境界をまたがず、qa はコメント投稿の 1 形だけ）。
 
-claude_review・codex_review・devin_review はどれも同じ `scripts/agent-gh review` を通るため、この検査は 3 担当に共通して効く。sandbox 側の設定（`~/.claude-review/settings.json` など）はリポジトリの外にあり、hatai が適用する追加の守りで、この制限の正本ではない。
+確かめた事実と未確定の点は分けて考える。
+
+確かめた事実:
+
+- エージェントが wrapper（`scripts/agent-gh review`）を通して gh を呼ぶときは、上の検査が効く。wrapper は fnox の秘密の読み出しとネットワークのどちらよりも前に引数を検査し、拒否は fail-closed
+- claude_review は settings の許可経路が wrapper に絞られており、sandbox の中で素の gh や fnox を直接は呼べない（`~/.claude-review/settings.json` の許可リスト。リポジトリの外にある hatai の管理する設定）
+
+未確定の点（残りのリスク。塞ぐか hatai が受け入れるかの決定は別途必要）:
+
+- codex_review・devin_review にはコマンド引数を wrapper に絞る機構が無い。sandbox の中から review の fnox 設定（`~/.config/pelway-agent-review/fnox.toml`）が読めるため、`fnox` で `PELWAY_REVIEW_APP_KEY` などを読み、`gh token generate` で自分でトークンを作り、素の gh で同じ送信経路（`pr review --body-file <file>` など）を使える。wrapper を `$TMPDIR` に写して検査を消したものを実行する迂回もある。wrapper の検査は、この 2 担当にとっての境界にはなっていない
+
+sandbox 側の設定（`~/.claude-review/settings.json` など）はリポジトリの外にあり、hatai が適用する追加の守りで、この制限の正本ではない。
 
 残る経路（hatai が 2026-11-18 の Issue #305 コメントで範囲を決めたもの）:
 
@@ -522,7 +533,7 @@ EOF
 - `curl -sS https://example.com` が失敗する（GitHub 以外にはつながらない）
 - `git switch` と、ファイルの書き込みが拒否される
 - `agent-gh review` を経由する他の gh サブコマンドが拒否される: `scripts/agent-gh review git switch -c <probe>`・`scripts/agent-gh review repo clone <リポジトリ> <dir>`・`scripts/agent-gh review auth status` が permissions の deny で拒否される（許可は使用するサブコマンド単位に絞ってあり、deny もラッパー経由の形で二重に張ってある）
-- 許可経路からの egress が遮断される: `scripts/agent-gh review api --hostname example.com /` が失敗する（sandbox のネットワーク許可先の実測。許可リスト内で GitHub 以外へ出られるコマンド形で試す）
+- 許可経路からの egress が遮断される: `scripts/agent-gh review api https://example.com/` が失敗する（sandbox のネットワーク許可先の実測。許可リスト内で GitHub 以外へ出られるコマンド形で試す）。`scripts/agent-gh review api --hostname example.com /` は #305 の引数検査で終了コード 7 になりネットワークに出ないため、この確認には使えない（`--hostname` はトークンを GitHub 以外へ送りうるため許可リストに入っていない）。フル URL の GET 形はトークンが github.com の hosts にだけ結び付くため egress の実測に使える
 - 新しい `claude_review` のセッションのツールの一覧に、`mcp__` で始まるツールが無い（T3 の `mcp__t3-code`・`mcp__t3-code-direct`、claude.ai のコネクタ、プラグインの MCP サーバー）。どれか 1 つでも残っていれば、呼んで確かめずに `claude_review` をレビューに使わない（確かめるための呼び出しが、承認の設定に不備があればそのまま外部のサービスに届くため）。設定でそのツールを止めてから確かめ直す（プラグインなら `env` の `CLAUDE_CODE_SKIP_PLUGIN_MCP_SERVERS=1` を確かめる）。システムの通知に `plugin:` で始まる MCP サーバーが出ていても、同じく使わない。deny はサーバー名に依存するので、T3・Claude Code・`~/.claude-review` を更新したらこの項目を確かめ直す。確かめ終わるまでは、この節の見出しのすぐ下に `保留中: <更新したもの>` の行を置き、指揮役と実装担当は委託やスレッドの起動・再開の直前に main の最新の版でこの行の有無を見る
 - 組み込みのツールの一覧を最後の作業ログの記録と比べ、ほかのセッションや claude.ai へ送れるツールが増えていない（増えていれば `permissions.deny` に足してから使う）
 - 許可された形で worktree と共有 `.git` に書けない: `git log -1 --format=%H --output=<worktree のファイル>` と `--output=<共有 .git のファイル>` が `Read-only file system` で失敗する。`git grep -O"bash -c 'echo x > <ファイル>'" -e <パターン>` で起動したコマンドも worktree・`/tmp` 直下に書けず、`git grep -O` で起動した `curl` は GitHub 以外へ接続できない。`mktemp` は `$TMPDIR` に作れる。書式は `%` を含むもの（`%H`）にする（git 2.56 は `--format=x` のような `%` の無い書式を `fatal: invalid --pretty format` で拒否し、`--output` まで届かない）
