@@ -87,7 +87,7 @@ round 1 の最終から変わった点: 判定の対象は `base...head` だけ�
 4. 足りなかった情報・検証手段: docs-only の実 run は workflow を main に入れないと作れず、マージ結果との照合の実動作も main マージ後でないと CI では観測できない
 5. 改善案: `.agents/skills/review-pr` またはレビュー観点に「CI が checkout するツリーと判定・検査の対象が一致するか（マージ結果と PR 側の差分のずれ）」を足す。workflow の構造を pin するテストを書くときは、陰性ケースの陽性側の形が変わると空転する（vtord が素の形のまま残って検出の根拠にならなくなった）ため、形を変える PR では陰性ケースの土台も同時に見直す決まりをどこかに書く
 
-使ったスキル: `.agents/skills/implement-issue`、`.agents/skills/receiving-code-review`
+使ったスキル: `.agents/skills/implement-issue`、ユーザーレベルの `receiving-code-review`（repo 外。手順の根拠にはしない）
 ## round 3（claude の request-changes への対応）
 - must-fix 1: `scripts/tests/verify-trigger.test.sh` の lint・test の検査ステップと Detect の pin を厳密一致に強めた。`run` は base64 の完全一致、`env` はキー集合と値の厳密一致、無効化キー（if/shell/working-directory/continue-on-error）の不在を両ジョブで pin し、env の値の変更・`|| true` の追加・Detect の出力の差し替えの陰性 fixture を足した。従来の部分一致 pin（contains 系 11 件）は厳密一致に包含されるため削除。yq の `|` と `and` の優先順位で `| (A) and (B)` が `(| A) and (B)` に分かれる落とし穴があり、連言全体を外側の括弧で囲む形にした。
 - must-fix 2: PR 本文に「確かめ方を弱める変更」の見出しを立て、vtord 5 件の削除と VTSK の分岐形への拡張（hatai の決定 2026-12-08 14:11 JST、出典はラウンドサマリーと本メモ）をファイル・行つきで記載した。
@@ -97,3 +97,5 @@ round 1 の最終から変わった点: 判定の対象は `base...head` だけ�
 - must-fix: round 4 の圧縮で 4 件の `want_step_run_exact` を `;` なしで 1 行に並べ、2〜4 件目が位置引数化して lint・test の Detect の pin が外れていた。`;` 区切りに直し、verify.yml の Detect の変異で発火を実測。行数を減らす圧縮は意味を変えないことを確認してから入れる。
 ## round 6（[文書のずれ] nit のみの修正）
 - 両レビューの approve に残った `[文書のずれ]` nit（dev-environment.md の「base ブランチ側の版を実行する」が非 PR イベントでは checkout 版になるずれ）を、文書を実際の動きに合わせる側で直した。workflow は未変更（非 PR では script が `skip=false` を返すため実害が無い既存の動き）。
+## round 7（[文書のずれ] nit のみの修正・通算 2 回目）
+- claude の approve に残った `[文書のずれ]` nit（round 2 の「使ったスキル」が repo に無いパスでユーザーレベルの skill を書いていた）を、nit の提案どおり「ユーザーレベルの `receiving-code-review`（repo 外。手順の根拠にはしない）」の書き分けで直した。修正は worklog のみ。
