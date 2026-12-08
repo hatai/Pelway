@@ -1,0 +1,381 @@
+#!/usr/bin/env python3
+"""Render a weekly review digest as Markdown.
+usage: scripts/review-digest --extraction EXTRACT.json --classification CLASSIFICATION.json --classes docs/agents/review-finding-classes.md [--prior-classification-dir DIR]
+The extraction JSON is scripts/review-extract output. The classification JSON is the GLM classifier's
+schema_version=2 output documented in docs/agents/review-finding-classes.md. This script owns counting and
+formatting so the classifier does not count natural-language data by hand.
+"""
+import argparse
+import json
+import re
+import sys
+from collections import Counter, defaultdict
+from pathlib import Path
+CLASS_SCHEMA_VERSION = 2
+ROOT_PATTERN_RE = re.compile(r"^[a-z0-9][a-z0-9-]{1,79}$")
+def die(message):
+    sys.stderr.write(f"review-digest: {message}\n")
+    raise SystemExit(1)
+def load_json(path, name):
+    try:
+        value = json.loads(Path(path).read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        die(f"cannot read {name}: {exc}")
+    if not isinstance(value, dict):
+        die(f"{name} must be a JSON object")
+    return value
+def parse_classes(path):
+    try:
+        lines = Path(path).read_text(encoding="utf-8").splitlines()
+    except OSError as exc:
+        die(f"cannot read classes: {exc}")
+    in_table = False
+    classes = []
+    for line in lines:
+        if line.startswith("## "):
+            in_table = line.strip() == "## 分類"
+            continue
+        if not in_table or not line.startswith("|"):
+            continue
+        cells = [cell.strip() for cell in line.strip().strip("|").split("|")]
+        if len(cells) < 3 or cells[0] in {"分類", "---"} or set(cells[0]) == {"-"}:
+            continue
+        if cells[0] not in classes:
+            classes.append(cells[0])
+    if not classes:
+        die(f"no classification rows found in {path}")
+    return classes
+def cell(value):
+    return str(value).replace("|", "\\|").replace("\n", " ")
+def collect_period(extraction):
+    period_reviews = []
+    findings = {}
+    ordered_findings = []
+    for pr in extraction.get("prs", []):
+        if not isinstance(pr, dict):
+            die("prs entries must be objects")
+        for round_item in pr.get("rounds", []):
+            for review in round_item.get("reviews", []):
+                if review.get("in_period") is not True:
+                    continue
+                entry = {"pr": pr, "round": round_item.get("round"), "review": review}
+                period_reviews.append(entry)
+                for finding in review.get("findings", []):
+                    fid = finding.get("id")
+                    if not fid:
+                        die("a finding is missing id")
+                    if fid in findings:
+                        die(f"duplicate finding id in extraction: {fid}")
+                    findings[fid] = {"pr": pr, "round": round_item.get("round"), "review": review, "finding": finding}
+                    ordered_findings.append(fid)
+    return period_reviews, findings, ordered_findings
+def validate_classification(classification, findings, allowed_classes, investigations):
+    if classification.get("schema_version") != CLASS_SCHEMA_VERSION:
+        die(f"classification schema_version must be {CLASS_SCHEMA_VERSION}")
+    rows = classification.get("classifications")
+    if not isinstance(rows, list):
+        die("classification.classifications must be a list")
+    by_id = {}
+    required = set(findings)
+    for row in rows:
+        if not isinstance(row, dict):
+            die("classification rows must be objects")
+        fid = row.get("finding_id")
+        label = row.get("class")
+        if not isinstance(fid, str) or not fid:
+            die("a classification row is missing finding_id")
+        if fid not in required:
+            die(f"classification refers to a finding outside the period: {fid}")
+        if fid in by_id:
+            die(f"duplicate classification for finding: {fid}")
+        if label not in allowed_classes:
+            die(f"unknown class for {fid}: {label}")
+        pattern = row.get("root_cause_pattern")
+        if not isinstance(pattern, str) or not ROOT_PATTERN_RE.fullmatch(pattern):
+            die(f"root_cause_pattern for {fid} must be a lowercase hyphenated slug")
+        by_id[fid] = row
+    nonfinding_rows = classification.get("non_findings")
+    if not isinstance(nonfinding_rows, list):
+        die("classification.non_findings must be a list")
+    nonfindings = {}
+    for row in nonfinding_rows:
+        if not isinstance(row, dict):
+            die("non_finding rows must be objects")
+        fid = row.get("finding_id")
+        if not isinstance(fid, str) or not fid:
+            die("a non_finding row is missing finding_id")
+        if fid not in required:
+            die(f"non_finding refers to a finding outside the period: {fid}")
+        if fid in by_id or fid in nonfindings:
+            die(f"duplicate finding judgment: {fid}")
+        reason = row.get("reason")
+        if not isinstance(reason, str) or not ROOT_PATTERN_RE.fullmatch(reason):
+            die(f"non_finding reason for {fid} must be a lowercase hyphenated slug")
+        basis = row.get("basis", "")
+        if not isinstance(basis, str) or not basis.strip():
+            die(f"non_finding basis for {fid} must be a non-empty string")
+        nonfindings[fid] = row
+    missing = sorted(required - set(by_id) - set(nonfindings))
+    if missing:
+        die("missing finding judgments: " + ", ".join(missing))
+    escapees = classification.get("escapees", [])
+    if not isinstance(escapees, list):
+        die("classification.escapees must be a list")
+    def report_paths(report_pr):
+        item = investigations[report_pr]
+        paths = item.get("report_paths")
+        return paths if isinstance(paths, list) and paths else [item.get("report_path")]
+    def check_report_row(row, kind):
+        if not isinstance(row, dict):
+            die(f"{kind} rows must be objects")
+        report_pr = row.get("report_pr")
+        report_path = row.get("report_path")
+        if not isinstance(report_pr, int) or isinstance(report_pr, bool):
+            die(f"a {kind} row is missing integer report_pr")
+        if report_pr not in investigations:
+            die(f"{kind} report PR is outside the extraction: {report_pr}")
+        if not isinstance(report_path, str) or not report_path:
+            die(f"{kind} row for report PR {report_pr} is missing report_path")
+        if report_path not in report_paths(report_pr):
+            die(f"{kind} report path is outside the extraction: {report_pr} {report_path}")
+        basis = row.get("basis", "")
+        if not isinstance(basis, str) or not basis.strip():
+            die(f"{kind} basis for report PR {report_pr} {report_path} must be a non-empty string")
+        return (report_pr, report_path)
+    valid_escapees = []
+    seen_reports = set()
+    for row in escapees:
+        key = check_report_row(row, "escapee")
+        cause_pr = row.get("cause_pr")
+        if key in seen_reports:
+            die(f"duplicate escape judgment for report: {key[0]} {key[1]}")
+        if not ((isinstance(cause_pr, int) and not isinstance(cause_pr, bool)) or cause_pr is None or cause_pr == "unknown"):
+            die(f"cause_pr for report PR {key[0]} must be an integer, null, or \"unknown\"")
+        seen_reports.add(key)
+        valid_escapees.append(row)
+    non_escapees = classification.get("non_escapees", [])
+    if not isinstance(non_escapees, list):
+        die("classification.non_escapees must be a list")
+    for row in non_escapees:
+        key = check_report_row(row, "non_escapee")
+        if key in seen_reports:
+            die(f"duplicate escape judgment for report: {key[0]} {key[1]}")
+        seen_reports.add(key)
+    required_reports = {(number, path) for number in investigations for path in report_paths(number)}
+    uncovered = sorted(required_reports - seen_reports)
+    if uncovered:
+        die("missing escape judgments for reports: " + ", ".join(f"{number} {path}" for number, path in uncovered))
+    return by_id, nonfindings, valid_escapees
+def prior_classification_paths(root, current_path):
+    if not root:
+        return []
+    base = Path(root)
+    if not base.is_dir():
+        die(f"cannot read prior classification dir: {root}")
+    current = Path(current_path).resolve()
+    return [path for path in sorted(base.glob("*/classification.json")) if path.resolve() != current]
+def prior_judgments(paths):
+    judgments = {}
+    for path in paths:
+        data = load_json(path, "prior classification")
+        if data.get("schema_version") != CLASS_SCHEMA_VERSION:
+            die(f"prior classification schema_version must be {CLASS_SCHEMA_VERSION}: {path}")
+        for key, positive in (("classifications", True), ("non_findings", False)):
+            rows = data.get(key, [])
+            if not isinstance(rows, list):
+                die(f"prior classification {key} must be a list: {path}")
+            for row in rows:
+                fid = row.get("finding_id") if isinstance(row, dict) else None
+                if not isinstance(fid, str) or not fid:
+                    die(f"a prior {key} row is missing finding_id: {path}")
+                if fid in judgments:
+                    die(f"duplicate prior finding judgment: {fid}")
+                judgments[fid] = positive
+    return judgments
+def resolution_events(extraction):
+    rng = extraction.get("range", {})
+    start = rng.get("start", "")
+    end = rng.get("end", "")
+    submitted_by_url = {}
+    for pr in extraction.get("prs", []):
+        for round_item in pr.get("rounds", []):
+            for review in round_item.get("reviews", []):
+                submitted_by_url[review.get("url", "")] = review.get("submitted_at", "")
+    events = {}
+    for pr in extraction.get("prs", []):
+        for round_item in pr.get("rounds", []):
+            for review in round_item.get("reviews", []):
+                for finding in review.get("findings", []):
+                    fid = finding.get("id")
+                    for evidence in (finding.get("resolution") or {}).get("evidence", []):
+                        kind = evidence.get("type")
+                        if kind not in {"withdrawn", "rebuttal_accepted"}:
+                            continue
+                        submitted = evidence.get("submitted_at") or submitted_by_url.get(evidence.get("review_url", ""), "")
+                        if not (start <= submitted[:10] <= end):
+                            continue
+                        key = (fid, kind)
+                        events.setdefault(key, {"finding": finding, "evidence": evidence, "submitted_at": submitted})
+    return events
+def qa_failures(extraction):
+    failures = []
+    for pr in extraction.get("prs", []):
+        for verdict in pr.get("qa_verdicts", []):
+            if verdict.get("in_period") is True and verdict.get("verdict") == "fail":
+                failures.append({"pr": pr, "verdict": verdict})
+    failures.sort(key=lambda item: (item["verdict"].get("commented_at", ""), item["pr"].get("number", 0), item["verdict"].get("run", "")))
+    return failures
+def render(extraction, by_id, nonfindings, ordered_findings, findings, period_reviews, escapees, investigations, classes, priorjudgments):
+    classified_ids = [fid for fid in ordered_findings if fid in by_id]
+    class_counts = Counter(row["class"] for row in by_id.values())
+    events = resolution_events(extraction)
+    positive_ids = set(by_id) | {fid for fid, positive in priorjudgments.items() if positive}
+    negative_ids = set(nonfindings) | {fid for fid, positive in priorjudgments.items() if not positive}
+    false_positive_ids = sorted({fid for fid, _kind in events if fid in positive_ids and fid not in negative_ids})
+    unconfirmed_fp_ids = sorted({fid for fid, _kind in events if fid not in positive_ids and fid not in negative_ids})
+    withdrawn = len({fid for fid, kind in events if kind == "withdrawn" and fid in false_positive_ids})
+    rebuttal = len({fid for fid, kind in events if kind == "rebuttal_accepted" and fid in false_positive_ids})
+    stats = defaultdict(lambda: {"prs": set(), "reviews": 0, "findings": 0, "rounds": set()})
+    for entry in period_reviews:
+        reviewer = entry["review"].get("reviewer", {})
+        key = (reviewer.get("agent", "unknown"), reviewer.get("model", "unknown"))
+        stats[key]["prs"].add(entry["pr"].get("number"))
+        stats[key]["reviews"] += 1
+        stats[key]["findings"] += sum(1 for finding in entry["review"].get("findings", []) if finding.get("id") in by_id)
+        stats[key]["rounds"].add((entry["pr"].get("number"), entry["round"]))
+    failures = qa_failures(extraction)
+    escape_keys = set()
+    for row in escapees:
+        cause = row.get("cause_pr")
+        escape_keys.add(f"pr:{cause}" if isinstance(cause, int) else f"report:{row['report_pr']}:{row['report_path']}")
+    rng = extraction.get("range", {})
+    lines = [
+        f"### 週次ダイジェスト {rng.get('start', 'unknown')}〜{rng.get('end', 'unknown')}（{rng.get('timezone', 'UTC')}）",
+        "",
+        f"指摘: {len(classified_ids)} 件",
+        f"誤検知: {len(false_positive_ids)} 件（成立週の集計。指摘件数の内数ではない）",
+        f"誤検知の未確認候補: {len(unconfirmed_fp_ids)} 件",
+        f"指摘ではない抽出候補: {len(nonfindings)} 件",
+        f"QA 不合格: {len(failures)} 件",
+        f"すり抜け: {len(escape_keys)} 件",
+        "",
+        "指摘と QA は `in_period` のレビューと QA だけを数える。誤検知は、取り下げ・反論受入が記録された週に数え、元の候補が今週または前週以前の分類 JSON で指摘と確かめられるものだけを件数に入れる。前週以前の候補は、指摘ではないと分類されたものを除き、判定を参照できないものを未確認候補に分ける。すり抜けは、分類スレッドが merge 後の変更によるバグ調査と判定した報告を、原因の変更ごとに数える。",
+        "",
+        "#### 分類別の件数",
+        "",
+        "| 分類 | 件数 |",
+        "|---|---:|",
+    ]
+    for label in classes:
+        lines.append(f"| {cell(label)} | {class_counts.get(label, 0)} |")
+    pattern_stats = defaultdict(lambda: {"count": 0, "examples": []})
+    for fid in classified_ids:
+        row = by_id[fid]
+        key = (row["class"], row["root_cause_pattern"])
+        pattern_stats[key]["count"] += 1
+        if len(pattern_stats[key]["examples"]) < 3:
+            finding = findings[fid]["finding"]
+            pattern_stats[key]["examples"].append(f"[{cell(finding.get('location', fid))}]({finding.get('review_url', '')})")
+    lines += [
+        "",
+        "#### 分類・根本原因パターン別の件数",
+        "",
+        "| 分類 | 根本原因パターン | 件数 | 例 |",
+        "|---|---|---:|---|",
+    ]
+    for (label, pattern), value in sorted(pattern_stats.items()):
+        lines.append(f"| {cell(label)} | {cell(pattern)} | {value['count']} | {', '.join(value['examples'])} |")
+    if not pattern_stats:
+        lines.append("| なし | なし | 0 | なし |")
+    lines += [
+        "",
+        "#### レビュワー・モデル別の件数とラウンド数",
+        "",
+        "| レビュワー | モデル | PR | レビュー | 指摘 | ラウンド |",
+        "|---|---|---:|---:|---:|---:|",
+    ]
+    for (agent, model), value in sorted(stats.items()):
+        lines.append(f"| {cell(agent)} | {cell(model)} | {len(value['prs'])} | {value['reviews']} | {value['findings']} | {len(value['rounds'])} |")
+    if not stats:
+        lines.append("| なし | なし | 0 | 0 | 0 | 0 |")
+    exclusion_stats = defaultdict(lambda: {"count": 0, "examples": []})
+    for fid in ordered_findings:
+        row = nonfindings.get(fid)
+        if row is None:
+            continue
+        value = exclusion_stats[row["reason"]]
+        value["count"] += 1
+        if len(value["examples"]) < 3:
+            finding = findings[fid]["finding"]
+            value["examples"].append(f"[{cell(finding.get('location', fid))}]({finding.get('review_url', '')})")
+    lines += [
+        "",
+        "#### 抽出候補から除外",
+        "",
+        "| 理由 | 件数 | 例 |",
+        "|---|---:|---|",
+    ]
+    for reason, value in sorted(exclusion_stats.items()):
+        lines.append(f"| {cell(reason)} | {value['count']} | {', '.join(value['examples'])} |")
+    if not exclusion_stats:
+        lines.append("| なし | 0 | なし |")
+    lines += ["", "#### 誤検知", "", f"取り下げ: {withdrawn} 件 / 反論受入: {rebuttal} 件"]
+    if false_positive_ids:
+        for fid in false_positive_ids:
+            kinds = sorted(kind for event_fid, kind in events if event_fid == fid)
+            event = events[(fid, kinds[0])]
+            finding = event["finding"]
+            kind_text = "・".join("取り下げ" if kind == "withdrawn" else "反論受入" for kind in kinds)
+            lines.append(f"- [{cell(finding.get('location', fid))}]({finding.get('review_url', '')})（{kind_text}）")
+    else:
+        lines.append("- なし")
+    if unconfirmed_fp_ids:
+        lines.append("")
+        lines.append("未確認候補（元の候補が指摘だったかを参照できないため件数に入れない）:")
+        for fid in unconfirmed_fp_ids:
+            kinds = sorted(kind for event_fid, kind in events if event_fid == fid)
+            event = events[(fid, kinds[0])]
+            finding = event["finding"]
+            lines.append(f"- [{cell(finding.get('location', fid))}]({finding.get('review_url', '')})")
+    lines += ["", "#### QA 不合格", ""]
+    if failures:
+        for item in failures:
+            pr = item["pr"]
+            verdict = item["verdict"]
+            lines.append(f"- [PR #{pr.get('number')}]({pr.get('url', '')}) `{cell(verdict.get('run', ''))}` sha `{cell((verdict.get('sha') or '')[:12])}` ([コメント]({verdict.get('url', '')}))")
+    else:
+        lines.append("- なし")
+    lines += ["", "#### すり抜け", ""]
+    if escapees:
+        for row in sorted(escapees, key=lambda item: (item.get("cause_pr") is None, item.get("cause_pr") if isinstance(item.get("cause_pr"), int) else 0, item["report_pr"])):
+            report = investigations[row["report_pr"]]
+            cause = row.get("cause_pr")
+            cause_text = f"PR #{cause}" if isinstance(cause, int) else "原因の変更は未特定"
+            lines.append(f"- [PR #{row['report_pr']}]({report.get('url', '')})（{cell(row['report_path'])}）→ {cause_text}")
+    else:
+        lines.append("- なし")
+    lines.append("")
+    return "\n".join(lines)
+def parse_args(argv):
+    parser = argparse.ArgumentParser(prog="scripts/review-digest")
+    parser.add_argument("--extraction", required=True)
+    parser.add_argument("--classification", required=True)
+    parser.add_argument("--classes", required=True)
+    parser.add_argument("--prior-classification-dir")
+    return parser.parse_args(argv)
+def main(argv=None):
+    args = parse_args(argv)
+    extraction = load_json(args.extraction, "extraction")
+    classification = load_json(args.classification, "classification")
+    classes = parse_classes(args.classes)
+    investigations = {
+        item.get("number"): item for item in extraction.get("bug_investigations", [])
+        if isinstance(item, dict) and isinstance(item.get("number"), int)
+    }
+    period_reviews, findings, ordered_findings = collect_period(extraction)
+    by_id, nonfindings, escapees = validate_classification(classification, findings, classes, investigations)
+    priorjudgments = prior_judgments(prior_classification_paths(args.prior_classification_dir, args.classification))
+    sys.stdout.write(render(extraction, by_id, nonfindings, ordered_findings, findings, period_reviews, escapees, investigations, classes, priorjudgments))
+    return 0
+if __name__ == "__main__":
+    raise SystemExit(main())

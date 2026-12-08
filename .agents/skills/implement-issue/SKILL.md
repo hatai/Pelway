@@ -49,7 +49,7 @@ AI 開発チームの実装担当が、GitHub Issue 1 件を Draft PR 1 本に�
 | 委託したレビューが `failed` で、`error:` が `設定の不備:` で始まる（レビュー担当の環境の確認で外したツールが残っている。skill `review-pr` の「決まり」）。再委託しない | `error:` の行と、委託した担当。手順 9「投稿後の `設定の不備:` の記録」で確かめた投稿の有無（投稿前と確認／記録を残した（記録の内容）／投稿を特定できず `review: unknown` で記録） |
 | 委託の結果を投稿に結び付けられない（手順 9: 報告を受けた実行の投稿が 0 件・2 件以上・状態の不一致のまま、または報告を待つ実行が無いのに、現在の head に報告を受けた実行の投稿でない `pelway-review[bot]` の `APPROVED`・`CHANGES_REQUESTED` の投稿（どの実行にも結び付かない投稿と、報告を確かめられない実行の投稿）が残る。PR にも `needs-human` を付ける） | 委託記録の ID と担当、見つかった投稿の id・`commit_id`・`state`・末尾行。報告を受けた実行の投稿でない投稿が残るときは、hatai にその投稿の dismiss を頼むこと（手順 9「結び付かない投稿の取り消し」） |
 | 手順 8 の helper `required-checks` が、実行し直しても続けて 3（判定できない）を返した | 2 回の実行の標準エラー出力と、対象の PR 番号 |
-| レビューの委託が `runtimeMode: "auto-accept-edits"` で受け付けられず、子タスクが作られなかった。`auto`・`full-access` に変えて委託し直さない | 委託の指定（`target`・`runtimeMode`）と、返ったエラー文 |
+| レビューの委託が担当に応じた `runtimeMode`（Codex・Claude では `auto-accept-edits`、Devin CLI では `approval-required`）で受け付けられず、子タスクが作られなかった。`auto`・`full-access` に変えて委託し直さない | 委託の指定（`target`・`runtimeMode`）と、返ったエラー文 |
 | 合成済みの設定で必須の役に当たる担当が使えない（手順 8・9 の `effective` の JSON の `missing` に担当が入る）のに、レビューの委託または Draft の解除に進もうとした。PR は Draft のまま、委託も解除もしない（理由は skill `command-team` の「マージ」の codex 担当の条件） | `missing` に入った担当と、それを出した実行の対象（login・ファイル）。Draft のまま置いた PR の番号と、人が選ぶ選択肢（codex を `use` に戻す・人が担当を割り当て直す・codex の復帰を待つ） |
 | レビューの must-fix に反論して「残る」と判定され、その指摘を直さずに進もうとした（反論は 1 つの指摘につき PR ごとに 1 回まで。手順 9） | 反論した指摘（`<file>:<line>` と、`[残る]` の行のあるレビューの URL、反論のコメントの URL）と、直さない理由。判断を仰ぐ相手（hatai）。撤回の判断は `[rebuttal] review: <レビューの URL>` の形の PR コメントで伝えてもらう必要があることを書くこと |
 | 3 回目以降も must-fix に残る領域（手順 9 の 1 のリスト）の must-fix に反論したところ、レビューの `[残る]` の行に「セキュリティ領域のため hatai の判断が要る」と書かれた（手順 9） | 反論した指摘（`<file>:<line>` と、`[残る]` の行のあるレビューの URL、反論のコメントの URL）と根拠の要点。hatai に撤回するか直すかの判断を仰ぐこと。撤回の判断は `[rebuttal] review: <レビューの URL>` の形の PR コメントで伝えてもらう必要があることを書くこと |
@@ -278,10 +278,10 @@ PR の必須チェック（`mise run verify` と `pr-size`）が通ったら、�
 
 ```
 PR #<M> をレビューする。skill review-pr に従う。
-Assigned: role=review agent=<codex|claude|devin> model=<モデル名> effort=<effort> security=yes run=<委託記録のコメント ID>
+Assigned: role=review agent=<codex|claude|devin> model=<モデル名> effort=<effort> runtimeMode=<auto-accept-edits|approval-required> security=yes run=<委託記録のコメント ID>
 ```
 
-`security=yes` が不要なときは書かない。`run=` には、この委託のために起動の前に残した委託記録（下の「委託記録」の段落）のコメント ID を書く。この ID がその委託の実行 ID で、レビュー担当は割り当ての行を本文の末尾行 `Reviewer:` にそのまま写すため、投稿は末尾行の ` run=<ID>` でその実行に結び付く。target・options は担当に応じる:
+`security=yes` が不要なときは書かない。`runtimeMode=` には `delegate_task` に渡す runtimeMode と同じ値を書く。`run=` には、この委託のために起動の前に残した委託記録（下の「委託記録」の段落）のコメント ID を書く。この ID がその委託の実行 ID で、レビュー担当は割り当ての行を本文の末尾行 `Reviewer:` にそのまま写すため、投稿は末尾行の ` run=<ID>` でその実行に結び付く。target・options は担当に応じる:
 
 | 担当 | `target.providerInstanceId` | `target.model` | `target.options` |
 |---|---|---|---|
@@ -291,7 +291,7 @@ Assigned: role=review agent=<codex|claude|devin> model=<モデル名> effort=<ef
 
 担当の決定（`priority.review` の条件ごとの並びと使える担当）とモデル（`[agents.<担当>].models`）は、呼び出し側の開発者の `agent-team.local.toml` を重ねた結果から読む。重ねる土台は、レビューされるブランチの版ではなく main の承認済みの版にする（実装担当が自分の worktree の toml・local・`scripts/agent-team-config` を使うと、レビューされる PR 自身が担当とモデルを選べてしまう）。読み方: `MAIN_CO="$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")"`（本体の checkout。自分の作業ツリーではない）として、一時ファイルに `"$MAIN_CO/scripts/agent-gh" dev api -H "Accept: application/vnd.github.raw" "repos/hatai/Pelway/contents/agent-team.toml?ref=main"` の出力を置く（`scripts/agent-gh` も本体の版を使う。相対パスだと実装のブランチの版が走り、取得結果自体を改ざんできる）。`"$MAIN_CO/scripts/agent-team-config" effective <login> <一時の toml> "$MAIN_CO/agent-team.local.toml"` を走らせる（local のパスは、無い場合もこの形で必ず渡す。省くと `<一時の toml>` と同じディレクトリの `agent-team.local.toml` が既定で読まれ、その場所は実装担当が書き込めるため自己選択に戻る。無ければ共有の値に戻るだけ。local が無ければ共有の値。上書きできる項目は `docs/superpowers/specs/agent-team.md` の「開発者ごとの上書き」）。読めなければ委託を止める。レビューの隔離を担う値（`instance.review`）と `effort.option` は上書きできないため、重ねた結果ではなく先に取得した同じ main の版から読む（承認の必須条件は toml には無いため、command-team の「マージ」の決まりを使う）。マージの判定に使う「レビューに要した担当の集合」は、指揮役がこの同じ読み方で自分の側から計算し直す（実装担当の読んだ集合は委託の記録にだけ使い、判定には使わない）。読んだ `[agents.<担当>].instance.review` が main の最新の版の `docs/dev-environment.md`（読めなければ委託を止める）の「レビュー担当の Codex」「レビュー担当の Claude」「レビュー担当の Devin CLI」の節が名指すインスタンスと一致しなければ、委託を止める。重ねた結果で共有の規則の必須の役に当たる担当が使えないとき（`effective` の JSON の `missing` に codex が入る。判定は `missing` か `developers.<login>.use` の値で行い、標準エラーの警告では確かめない — 警告には local のキー名がそのまま入るため、細工したキー名が不足の印を装いうる）は、レビューを委託せず PR は Draft のままにし、「止まる条件」の表の行どおり止まる（理由は skill `command-team` の「マージ」の codex 担当の条件。優先順位の表でほかの担当が選ばれていても回さず、その担当の結果で Draft を解除させない。割り当て直しと codex の復帰待ちのどちらにするかは人が決める）。`effective` の実行自体が失敗する（toml を取得できない・検証を通らない・出力を読めない）ときは不足なしとみなさず、確かめられないまま委託・Draft の解除に進まない（読めなければ委託を止める決まりと同じ扱い）。
 
-`delegate_task` の呼び出しは、次のブロックを丸ごと写し、`<...>` を上の表と割り当ての行で埋める。`role`・`runtimeMode`・`isolation` は担当によらず同じ値で、省かない（省くと子が sandbox の外の権限で動き、レビュー担当は `error: wrong runtime` で止まる）。devin の `options` は `{}` にする。`task` の値は最初の 2 行だけを示し、下の段落の `Guard:` の行を足してから使う。委託が拒否されても `auto`・`full-access` に変えない。`auto-accept-edits` で委託できないときは、委託せずに止まる（「止まる条件」の行。状態の行は `stopped`）。
+`delegate_task` の呼び出しは、次のブロックを丸ごと写し、`<...>` を上の表と割り当ての行で埋める。`role`・`isolation` は担当によらず同じ値で、省かない。`runtimeMode` は Codex・Claude では `auto-accept-edits`、Devin CLI では `approval-required` にする（省くと子が sandbox の外の権限で動き、レビュー担当は `error: wrong runtime` で止まる）。devin の `options` は `{}` にする。`task` の値は最初の 2 行だけを示し、下の段落の `Guard:` の行を足してから使う。委託が拒否されても `auto`・`full-access` に変えない。担当に応じた `runtimeMode` で委託できないときは、委託せずに止まる（「止まる条件」の行。状態の行は `stopped`）。
 
 ```json
 {
@@ -301,9 +301,9 @@ Assigned: role=review agent=<codex|claude|devin> model=<モデル名> effort=<ef
     "options": {"<担当の effort.option>": "<effort>"}
   },
   "role": "review",
-  "runtimeMode": "auto-accept-edits",
+  "runtimeMode": "<レビュー担当の runtimeMode>",
   "isolation": "worktree",
-  "task": "PR #<M> をレビューする。skill review-pr に従う。\nAssigned: role=review agent=<codex|claude|devin> model=<モデル名> effort=<effort> security=yes run=<委託記録のコメント ID>"
+  "task": "PR #<M> をレビューする。skill review-pr に従う。\nAssigned: role=review agent=<codex|claude|devin> model=<モデル名> effort=<effort> runtimeMode=<auto-accept-edits|approval-required> security=yes run=<委託記録のコメント ID>"
 }
 ```
 
@@ -327,7 +327,7 @@ scripts/agent-gh dev pr comment <M> --body "[review-request] head: <SHA> to: <�
 
 必要な実行: ある head のレビューに要る実行の集合は、委託の時点で決まる。必要な担当は、skill `command-team` の「レビュー担当と effort」の表でその PR に割り当てる担当すべてと、その head に向けた委託記録（1 行目が `[review-request] head: <その head> to: <担当>`）のある担当とを合わせたもの。担当ごとの必要な実行は、その head に向けた委託記録の実行のうち、その head を向いた `DISMISSED` でない実行の投稿（下の段落の定義）をちょうど 1 件持つ、最新の記録の実行とする。投稿の無い記録は飛ばす（`failed` の後に再委託した実行も、`Guard:` の (b) で投稿せずに終えた再委託の実行も、投稿が無ければ数えない）。そうした実行が無い担当（まだ投稿の無い担当、投稿が dismiss された担当）が 1 つでもあれば、その head の結果はそろっていない。その head の結果がそろうのは、必要な担当のすべてに必要な実行があり、そのすべてから `approve` か `request-changes` の報告を受け、そのすべての実行の投稿がその head を向いてちょうど 1 件ずつあるときだけ。報告は、委託の子の報告か、指揮役が「続きをやり直す」などに添えた `run <ID>: <approve|request-changes>` の行（下の「巡回から定型の指示を受けたとき」）で受ける。手順 9・10 と skill `command-team` の「マージ」で結果の確定を確かめるところは、すべてこの定義による。
 
-このステップで止まる条件（「止まる条件」の表の行）: helper `required-checks` が実行し直しても続けて 3 を返した、`effective` の JSON の `missing` に担当（codex）が入る、`auto-accept-edits` で委託できない、委託が 2 回連続で `failed`。`effective` の実行が失敗したときと、読んだ `instance.review` が `docs/dev-environment.md` と一致しないときは、上の段落のとおり委託を止める。
+このステップで止まる条件（「止まる条件」の表の行）: helper `required-checks` が実行し直しても続けて 3 を返した、`effective` の JSON の `missing` に担当（codex）が入る、担当に応じた `runtimeMode` で委託できない、委託が 2 回連続で `failed`。`effective` の実行が失敗したときと、読んだ `instance.review` が `docs/dev-environment.md` と一致しないときは、上の段落のとおり委託を止める。
 
 ### 9. レビュー結果を処理する
 
