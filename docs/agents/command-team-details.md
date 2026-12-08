@@ -194,9 +194,9 @@ hatai の指摘の伝達:
 
 ## 分割を認めるとき
 
-読む条件: 実装担当が pr-size の超過で止まり、分割を認めるかを決めるとき、または分割で親 PR のブランチに積んだ PR（後の PR）を扱うとき（skill `command-team` の「マージ」の一部）。止まる条件は skill `command-team` の「分割を認めるとき」にも同じ文言で残してある。
+読む条件: 実装担当が pr-size の超過で止まり、split-plan の採否を hatai の決定に付すとき、または分割で親 PR のブランチに積んだ PR（後の PR）を扱うとき（skill `command-team` の「マージ」の一部）。止まる条件は skill `command-team` の「分割を認めるとき」にも同じ文言で残してある。
 
-実装担当が pr-size の超過で止まったときは、止まりのコメントに書かれた分割案・手元の head の SHA と tree SHA・`git diff --stat origin/main...HEAD` の出力を使い、分割案が追加行の境目できれいに分かれるかを見る。分かれるときは、分割を認める。Issue に、行頭が `<!-- split-plan -->` で始まるコメントで、PR ごとの範囲と、その PR で確かめる受け入れ条件を表にして書く。受け入れ条件は skill `write-issue` の「受け入れ条件の書き方」に従う。レビュー担当（skill `review-pr`）は、この表でそれぞれの PR を判定する。運用まわりの PR が pr-size を超えたときは、例外（`<!-- pr-size-exception tree=... -->`）の提案より先にこの分割を提案する。
+実装担当が pr-size の超過で止まったときは、止まりのコメントに書かれた分割案・手元の head の SHA と tree SHA・`git diff --stat origin/main...HEAD` の出力を使い、指揮役は分割案が追加行の境目できれいに分かれるかを分析し、分割か例外かの推薦を hatai に出す。split-plan の採否は hatai が決める。hatai が分割を選んだときは、その決定を Issue に、行頭が `<!-- split-plan -->` で始まる hatai 名義のコメントで記録し、PR ごとの範囲と、その PR で確かめる受け入れ条件を表にして書く。受け入れ条件は skill `write-issue` の「受け入れ条件の書き方」に従う。レビュー担当（skill `review-pr`）は、この表でそれぞれの PR を判定する。運用まわりの PR が pr-size を超えたときは、例外（`<!-- pr-size-exception tree=... -->`）の提案より先にこの分割を提案する。
 
 後の PR は前の PR（親 PR）のブランチに積ませる。積んだ PR は base が main でないあいだ、必須チェック（`mise run verify` と `pr-size`）が走らない（`.github/workflows/verify.yml` は base が main の PR だけで動く）。base は親 PR のマージの前には替えない（skill `command-team` の「マージ」の積んだ PR の項）。親 PR のマージの後に実装担当が main を merge で取り込み、push の前に GitHub 上の base が main になっていることを確かめ、なっていなければ `scripts/agent-gh dev pr edit <後の PR> --base main` で替えてから push し、必須チェックが通ってからレビューを委託する（skill `implement-issue` の手順 8）。指揮役は親 PR のマージを検知して実装担当へ再開を指示し、レビュー・マージの段階で積んだ PR の base が main になっていることを確認する。base が main でない PR にはレビュースレッドを立てず、`automerge` も付けない。
 

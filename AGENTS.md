@@ -1,9 +1,5 @@
 # Pelway
 
-## Ownership
-
-This codebase is yours: what it's for and how it's built are your call, and you'll keep building on it.
-
 ## Rules and defaults
 
 The rules in this file are divided into hard rules and defaults. References and descriptions of current state that are not rules go in `Guidance`. A rule's strength is determined by the section it belongs to, not by its wording.
@@ -20,7 +16,7 @@ Permanently changing a rule or its classification requires hatai's explicit deci
 
 - Before implementing a feature you are unfamiliar with, present the approaches to the user as options, each with what to adopt and what to drop and why, and wait for their choice.
 - Implement the chosen approach in this codebase's own code: borrow the design, write the code fresh.
-- `gh search repos` and `gh search code` are allowed even where an agent's network access is otherwise restricted.
+- Searching GitHub with `gh search repos` and `gh search code` is allowed even where an agent's network access is otherwise restricted; agents invoke these searches through `scripts/agent-gh`.
 - An agent running autonomously (no user in the session) waits for the choice this way: it posts the comparison as a comment on the issue, adds the `needs-human` label, and stops.
 
 ### Code over docs
@@ -36,7 +32,7 @@ Permanently changing a rule or its classification requires hatai's explicit deci
 
 ### Agent workflow
 
-- The AI dev team (the conductor, T3 Code, opencode, Codex, Claude) follows `docs/superpowers/specs/agent-team.md`.
+- The AI dev team follows `docs/superpowers/specs/agent-team.md`. That document defines the team roster; `agent-team.toml` is the machine-readable configuration for the agents and limits named there.
 - Issues for the team are written with the `write-issue` skill.
 - Bug and incident reports whose cause is not yet understood go through an investigation thread (the `investigate-bug` skill) before filing.
 - The report is published as a report-only Draft PR, and the conductor reads the report on that PR.
@@ -45,17 +41,21 @@ Permanently changing a rule or its classification requires hatai's explicit deci
 - Implementer threads follow the `implement-issue` skill and leave an implementer memo; reviewer threads follow the `review-pr` skill.
 - The conductor (Grok Bot, or a substitute agent named by the human) follows `docs/agents/grokbot-runbook.md` for events and the `command-team` skill for routing, escalation, merging, the improvement loop, and substitution.
 - Shared rules and skills live only where every tool reads them: `AGENTS.md`, `agent-team.toml`, `.agents/skills/`, `docs/`. After a change, `diff -r .claude/skills/<name> .agents/skills/<name>` must be empty.
-- Agents run `gh` and `git` against GitHub through `scripts/agent-gh <dev|review>`, never through plain `gh`, so that PRs are authored by the GitHub App `pelway-dev[bot]` and reviews by the GitHub App `pelway-review[bot]`. The exceptions are the human's fallback `gh pr merge --admin` — merges are done by Kodiak, and the manual merge applies only to PRs in the admin-merge category (the canonical rule is the `command-team` skill's "マージ") — and the conductor's marker comments (`<!-- split-plan -->` on the Issue, and `<!-- pr-size-exception tree=<tree SHA> -->` on the target PR), which reviewers trust only when authored by `hatai` and unedited (see the `command-team` skill).
-- To stop re-signing, use `PELWAY_AGENT_SKIP_RESIGN=1`.
+- Agents run `gh` and `git` against GitHub through `scripts/agent-gh <dev|review>`, never through plain `gh`, so that PRs are authored by the GitHub App `pelway-dev[bot]` and reviews by the GitHub App `pelway-review[bot]`. This rule applies to operations performed by agents, not to hatai's own manual operations. The agent-workflow exceptions are only the team-level exceptions defined in `docs/superpowers/specs/agent-team.md` "制約": documented GitHub Projects board operations, conductor marker comments (`<!-- split-plan -->` on the Issue, and `<!-- pr-size-exception tree=<tree SHA> -->` on the target PR) posted under hatai's account after hatai has explicitly chosen the decision or wording, and regeneration of `.github/workflows/actions.lock` with its associated push for `ci(deps):` Action-update PRs. References to `gh search repos` and `gh search code` name the search capability; agents invoke them through `scripts/agent-gh`. hatai's fallback `gh pr merge --admin` is a manual operation outside this rule — merges are done by Kodiak, and the manual merge applies only to PRs in the admin-merge category (the canonical rule is the `command-team` skill's "マージ").
+- `PELWAY_AGENT_SKIP_RESIGN=1` may be set only by the agent performing the push, and only when re-signing is technically impossible or has failed twice consecutively for the same branch and head (the initial attempt plus one retry). The agent must record the reason and evidence in the implementer memo or PR. A commit that the GitHub API cannot represent may remain unsigned as a technical limitation. The operational procedure is defined by the `implement-issue` skill.
 - A PR is merged only when all of these hold for its current head: a valid approval (as defined in the `command-team` skill, "hatai のレビューの扱い"), the required checks passing, and a QA pass comment by the GitHub App `pelway-qa` that names the same SHA and the run QA checked. A PR is not treated as passed before QA has checked that SHA. The conductor adds `automerge` only then, and only when the PR is not in the admin-merge category (see `docs/agents/qa-checklist.md` and the `command-team` skill, "マージ").
-- An overrun of the PR size limit requires the conductor's approval as an unedited `hatai` comment on the target PR whose body starts with `<!-- pr-size-exception tree=<40 lowercase hex chars> -->` and whose tree SHA matches the PR head tree. The `pr-size-exception` label is informational only and is not part of approval.
+- An overrun of the PR size limit requires hatai's decision. The conductor may analyze, recommend, record hatai's decision, and apply labels, but cannot approve it independently. The approval is valid only as an unedited `hatai` comment on the target PR whose body starts with `<!-- pr-size-exception tree=<40 lowercase hex chars> -->` and whose tree SHA matches the PR head tree. The `pr-size-exception` label is informational only and is not part of approval. The operational procedure is defined by the `command-team` skill.
 - Write hatai's judgment through tools that post under the human's account (such as T3's `comment_on_issue`) only when hatai has explicitly chosen the wording or the option; when supplementing the content, show the wording first and confirm.
 
 ## Defaults
 
+### Ownership
+
+- For the agent reading this file, ownership means acting as the codebase's steward within the authority delegated by the current task and these rules: the agent decides how the codebase is built, maintains implementation quality and continuity, and carries work forward. hatai retains authority over product direction, hard rules and their classification, security boundaries, external commitments, and irreversible operations.
+
 ### Prior art first
 
-- Before implementing a feature you are unfamiliar with, search GitHub for open-source projects that already solve it (`gh search repos`, `gh search code`) and compare at least two of their approaches.
+- Before implementing a feature you are unfamiliar with, search GitHub for open-source projects that already solve it by invoking `gh search repos` or `gh search code` through `scripts/agent-gh`, and compare at least two of their approaches.
 
 ### Code over docs
 
@@ -101,7 +101,7 @@ Skills and docs state facts only: rules, procedures, definitions, current state.
 
 - The form `.github/ISSUE_TEMPLATE/agent-task.yml` mirrors the `write-issue` skill.
 - See the entry points in `docs/superpowers/specs/agent-team.md`.
-- After a successful `git push` through `scripts/agent-gh`, `scripts/agent-gh-resign` rewrites unsigned commits into signed commits recreated with `createCommitOnBranch` (the GitHub API) and moves the ref to them (the GitHub App's Verified signature). Local signing configuration (`commit.gpgsign`) is not applied to commits authored by the App. A push containing changes the API cannot represent (new executable files, mode changes, symlinks, submodules, merges, empty commits) remains unsigned.
+- After a successful `git push` through `scripts/agent-gh`, `scripts/agent-gh-resign` rewrites unsigned commits into signed commits recreated with `createCommitOnBranch` (the GitHub API) and moves the ref to them (the GitHub App's Verified signature). Local signing configuration (`commit.gpgsign`) is not applied to commits authored by the App. A push containing changes the API cannot represent (new executable files, mode changes, symlinks, submodules, merges, empty commits) remains unsigned. The implementation treats any non-empty `PELWAY_AGENT_SKIP_RESIGN` value as enabled; `=1` is the canonical documented form.
 - Labels and who sets them: `docs/agents/triage-labels.md`.
 - The invariants a reorganization must not weaken, each with its location and the eval case or test that detects a break: `docs/agents/invariants.md`.
 
