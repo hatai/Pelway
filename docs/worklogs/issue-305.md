@@ -105,3 +105,8 @@ round 1 と同じ論点。実測の手順か受け入れ条件の変更を hatai
 - PR 本文: 「CI（この PR のレビュー投稿自体）が end-to-end の実測になる」はレビュー担当が main の worktree で投稿するため成り立たない。消し、マージ後の確認手順に回す文に替えた
 
 印の無い nit（残る経路への stdin リダイレクトの記録・束ね書きテストの経路名）は implement-issue 手順 9 の決まりで直さない。
+
+### round 2 の対象 head
+
+- 対象 head: 3265f77a10756b6905c89591dd9a9c70bd064ca8（実装コミット。メモコミットはこのあと）
+- 検証: `bash scripts/tests/agent-gh.test.sh` 終了コード 0、`mise run verify` 通過（364 秒、script-test 93 tests ok。TMPDIR はセッション内の `/v305t`）
