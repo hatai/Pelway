@@ -9,9 +9,13 @@
 //! 経路は存在しないため、この試験は「無いこと」を固定する:
 //! - (a) 合成 canary 入りの会話状態をメモリに載せたあと、サンドボックスと環境変数が
 //!   指すディレクトリ（字面と symlink の解決先の両方で worktree 内のものだけ）を走査し、
-//!   canary が 0 件であること。サンドボックスは `target/gdpr-13-sandbox/` を基本とし、
-//!   `target/` が worktree 外へ解決される symlink（mbx 管理等）の環境では worktree 内の
-//!   退避先（`.gdpr-13-sandbox/`・git 管理外）へ置く。
+//!   canary が 0 件であること。サンドボックスは `target/gdpr-13-sandbox/` の
+//!   基盤ディレクトリとその下のテストプロセスごとの leaf を走査し、`target/` が
+//!   worktree 外へ解決される symlink（mbx 管理等）の環境では worktree 内の退避先
+//!   （`.gdpr-13-sandbox/`・git 管理外）の基盤と leaf を同じように走査する。
+//!   nextest がテストを別プロセスで並走させても、一方の陽性対照を他方の全体走査が
+//!   拾わないよう、基盤直下は走査したまま、ほかのプロセスに属する leaf だけを
+//!   再帰走査から外す。
 //! - (b) クライアントの動作中の標準出力・標準エラーに canary が出ないこと
 //!   （このテストバイナリを子プロセスとして起動して吸い取る）。
 //! - (c) 陽性対照: 検査関数に canary を含む文字列を渡すと「見つかった」と判定される
@@ -38,6 +42,7 @@
 use std::fs;
 use std::path::{Component, Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use pelway_client_core::approval::{ApprovalMachine, CardView, CommentAttempt, Effect};
 use pelway_client_core::contract::{ApproveError, CardId, TaskState};
@@ -126,6 +131,8 @@ fn bytes_contain(haystack: &[u8], needle: &[u8]) -> bool {
 }
 
 /// ディレクトリ以下を再帰的に走査し、canary を含むファイルのパスを返す。
+/// sandbox 基盤の直下にあるほかのテストプロセスの leaf には入らない（テストの
+/// 陽性対照をプロセス間で拾わないため）。それ以外の基盤直下と自分の leaf は走査する。
 /// 読めない場所は何も無いのと同じ扱い。子の symlink は辿らない。さらに開始パスも
 /// 再帰する各ディレクトリも、symlink を解決した先（canonical）が worktree ルート
 /// （同じく canonical）の外なら、そこに入って読まない・列挙しない（走査ルート
@@ -136,7 +143,31 @@ fn scan_tree(root: &Path, needles: &[String]) -> Vec<PathBuf> {
     hits
 }
 
+/// パスが sandbox 基盤直下の、ほかのテストプロセスに属する leaf かどうか。
+/// 陽性対照を置く leaf はこの試験だけが使う実行時の置き場であり、クライアントの
+/// 出力先ではない。共通の親を環境変数経由で走査するときも、ほかのプロセスが
+/// 一時的に書いた陽性対照だけを除外し、基盤直下と自分の leaf は従来どおり走査する。
+fn is_foreign_sandbox_scope(path: &Path) -> bool {
+    let Some(scope) = path.file_name().and_then(|name| name.to_str()) else {
+        return false;
+    };
+    if scope == sandbox_scope() || !scope.starts_with("test-run-") {
+        return false;
+    }
+    let Some(base) = path
+        .parent()
+        .and_then(|parent| parent.file_name())
+        .and_then(|name| name.to_str())
+    else {
+        return false;
+    };
+    matches!(base, "gdpr-13-sandbox" | ".gdpr-13-sandbox")
+}
+
 fn walk_tree(dir: &Path, worktree_real: &Path, needles: &[String], hits: &mut Vec<PathBuf>) {
+    if is_foreign_sandbox_scope(dir) {
+        return;
+    }
     let Some(real_dir) = resolved_dir_inside(worktree_real, dir) else {
         return;
     };
@@ -254,28 +285,52 @@ fn keep_inside(root: &Path, candidates: &[PathBuf]) -> (Vec<PathBuf>, Vec<PathBu
     (kept, dropped)
 }
 
+/// このテストプロセスだけが使うサンドボックスの leaf の名前。nextest はテストを
+/// 別プロセスで実行するため、プロセス番号と初期化時刻で leaf を分ける。cargo test が
+/// 同じプロセスで複数のテストを並走させるときは、leaf は共有になるため `sandbox_lock`
+/// がプロセス内の直列化を担う。
+fn sandbox_scope() -> &'static str {
+    static SCOPE: OnceLock<String> = OnceLock::new();
+    SCOPE.get_or_init(|| {
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|duration| duration.as_nanos())
+            .unwrap_or(0);
+        format!("test-run-{}-{nanos:x}", std::process::id())
+    })
+}
+
 /// 走査・陽性対照に使うサンドボックス。解決先が worktree 内の実ディレクトリで
-/// なければならない。基本は `target/gdpr-13-sandbox` だが、`target/` が worktree
-/// 外へ解決される symlink（mbx 管理の共有ストア等）の環境ではその下に作らず
-/// （canary を worktree の外へ書かない）、worktree 内の退避先（`.gdpr-13-sandbox/`・
-/// git 管理外・コミットしない）へ置く。戻り値は解決済み（canonical）パス。
+/// なければならない。基本は `target/gdpr-13-sandbox/<テストプロセスごとの leaf>` だが、
+/// `target/` が worktree 外へ解決される symlink（mbx 管理の共有ストア等）の環境では
+/// その下に作らず（canary を worktree の外へ書かない）、worktree 内の退避先
+/// （`.gdpr-13-sandbox/<テストプロセスごとの leaf>`・git 管理外・コミットしない）へ置く。
+/// 戻り値は解決済み（canonical）パス。
 fn sandbox_dir(root: &Path, root_real: &Path) -> PathBuf {
-    let primary = root.join("target").join("gdpr-13-sandbox");
+    let scope = sandbox_scope();
+    let primary = root.join("target").join("gdpr-13-sandbox").join(scope);
     if let Some(real) = ensure_dir_inside(root_real, &primary) {
         return real;
     }
-    let fallback = root.join(".gdpr-13-sandbox");
+    let fallback = root.join(".gdpr-13-sandbox").join(scope);
     ensure_dir_inside(root_real, &fallback)
         .expect("退避サンドボックスが worktree 内の実ディレクトリとして作れること")
 }
 
-/// 走査対象のルート一覧。サンドボックスと、環境変数（HOME・TMPDIR・XDG_*）が指す
-/// ディレクトリのうち、字面と symlink の解決先の両方で worktree 内のもの。
-fn scan_roots() -> Vec<PathBuf> {
-    let root = workspace_root();
-    let root_real = worktree_real();
-    let sandbox = sandbox_dir(&root, &root_real);
-    let mut candidates = vec![sandbox];
+/// 走査対象のルート一覧を、ルートと環境変数の読み取りを指定して組み立てる。
+/// 環境変数を差し替えられるように分け、共通の親を指す場合の回帰試験をプロセスの
+/// 環境を変えずに書けるようにする。
+fn scan_roots_for(
+    root: &Path,
+    root_real: &Path,
+    env_value: impl Fn(&str) -> Option<PathBuf>,
+) -> Vec<PathBuf> {
+    let sandbox = sandbox_dir(root, root_real);
+    let sandbox_base = sandbox
+        .parent()
+        .expect("sandbox leaf には基盤ディレクトリの親があること")
+        .to_path_buf();
+    let mut candidates = vec![sandbox, sandbox_base];
     for key in [
         "HOME",
         "TMPDIR",
@@ -284,22 +339,161 @@ fn scan_roots() -> Vec<PathBuf> {
         "XDG_CONFIG_HOME",
         "XDG_STATE_HOME",
     ] {
-        if let Some(value) = std::env::var_os(key) {
-            candidates.push(PathBuf::from(value));
+        if let Some(value) = env_value(key) {
+            candidates.push(value);
         }
     }
-    let (mut kept, _dropped) = keep_inside(&root, &candidates);
+    let (mut kept, _dropped) = keep_inside(root, &candidates);
     kept.sort();
     kept.dedup();
     kept
 }
 
-/// サンドボックス全体を走査する試験どうしの並走を避ける鍵（(a)(c)(d)(f) で共有）。
-/// 陽性対照 (c)・(f) が一時的に canary 入りファイルを作るため、(a)(d) の走査と
-/// 直列に動かす。
+/// 走査対象のルート一覧。sandbox の基盤ディレクトリと自分のプロセスの leaf、
+/// 環境変数（HOME・TMPDIR・XDG_*）が指すディレクトリのうち、字面と symlink の
+/// 解決先の両方で worktree 内のもの。
+fn scan_roots() -> Vec<PathBuf> {
+    scan_roots_for(&workspace_root(), &worktree_real(), |key| {
+        std::env::var_os(key).map(PathBuf::from)
+    })
+}
+
+/// 同じテストプロセス内でサンドボックス全体を走査する試験どうしの並走を避ける鍵
+/// （(a)(c)(d)(f) で共有）。cargo test では複数のテストが同じ leaf を使うため、
+/// 陽性対照 (c)・(f) が一時的に canary 入りファイルを作る間は (a)(d) の走査と直列に
+/// 動かす。nextest が分ける別プロセス間では、基盤を走査するときにほかのプロセスの
+/// leaf を外す。
 fn sandbox_lock() -> &'static Mutex<()> {
     static LOCK: OnceLock<Mutex<()>> = OnceLock::new();
     LOCK.get_or_init(|| Mutex::new(()))
+}
+
+/// sandbox はテストプロセスごとの leaf に分かれていること。nextest がテストを
+/// 別プロセスで並走させても、一方の陽性対照を他方の全体走査が拾わない前提を固定する。
+#[test]
+fn sandbox_dir_is_scoped_to_the_test_process() {
+    let sandbox = sandbox_dir(&workspace_root(), &worktree_real());
+    let scope = sandbox
+        .file_name()
+        .and_then(|name| name.to_str())
+        .expect("sandbox の leaf が UTF-8 の名前を持つこと");
+    assert!(
+        scope.starts_with(&format!("test-run-{}-", std::process::id())),
+        "sandbox がテストプロセスごとの leaf であること: {}",
+        sandbox.display()
+    );
+    let base = sandbox
+        .parent()
+        .and_then(|parent| parent.file_name())
+        .and_then(|name| name.to_str());
+    assert!(
+        matches!(base, Some("gdpr-13-sandbox") | Some(".gdpr-13-sandbox")),
+        "プロセスごとの leaf が既存の sandbox 基盤の下にあること: {}",
+        sandbox.display()
+    );
+}
+
+/// 環境変数が共通の親を指しても、従来の基盤ディレクトリ直下は走査しつつ、
+/// ほかのテストプロセスの leaf にある陽性対照は拾わないこと。
+#[test]
+fn shared_parent_scan_covers_base_and_ignores_foreign_process_leaves() {
+    let _guard = sandbox_lock().lock().unwrap_or_else(|p| p.into_inner());
+    let root = workspace_root();
+    let root_real = worktree_real();
+    let sandbox = sandbox_dir(&root, &root_real);
+    let base = sandbox
+        .parent()
+        .expect("sandbox leaf には基盤ディレクトリの親があること")
+        .to_path_buf();
+    let roots_without_env = scan_roots_for(&root, &root_real, |_| None);
+    assert!(
+        roots_without_env.contains(&base),
+        "環境変数の追加対象がなくても基盤ディレクトリを走査対象に残すこと: {roots_without_env:?}"
+    );
+    let roots = scan_roots_for(&root, &root_real, |key| {
+        (key == "TMPDIR").then(|| base.clone())
+    });
+    assert!(
+        roots.contains(&base),
+        "環境変数が共通の親を指す場合も基盤ディレクトリを走査対象に残すこと: {roots:?}"
+    );
+    assert!(
+        roots.contains(&sandbox),
+        "自分のプロセスの leaf も走査対象に残ること: {roots:?}"
+    );
+
+    // 実際の共通基盤へ canary を置くとほかのプロセスの走査と競合するため、
+    // 自分の leaf の中に同じ名前構造の fixture を作って走査規則を確かめる。
+    let fixture = sandbox.join("shared-parent-fixture");
+    let fixture_base = fixture.join("gdpr-13-sandbox");
+    let foreign_scope = fixture_base.join("test-run-0-foreign");
+    fs::create_dir_all(&foreign_scope).expect("fixture の外部プロセス leaf を作れること");
+    let direct_file = fixture_base.join("direct-bait.txt");
+    let foreign_file = foreign_scope.join("bait.txt");
+    fs::write(&direct_file, canary_body().as_bytes()).expect("基盤直下の陽性対照を書けること");
+    fs::write(&foreign_file, canary_body().as_bytes())
+        .expect("外部プロセス leaf の陽性対照を書けること");
+
+    let hits = scan_tree(&fixture_base, &canaries());
+    assert!(
+        hits.contains(&direct_file),
+        "基盤ディレクトリ直下の canary は従来どおり検出すること: {hits:?}"
+    );
+    assert!(
+        !hits.contains(&foreign_file),
+        "ほかのテストプロセスの leaf の canary は拾わないこと: {hits:?}"
+    );
+
+    fs::remove_dir_all(&fixture).expect("fixture を消すこと");
+}
+
+/// `target/` が worktree の外へ解決されるとき、プロセス専用 leaf が worktree 内の
+/// 退避先に作られ、実際の走査対象になること。外を指す symlink を fixture の中に
+/// 置くだけで、外へは書き込まない。
+#[cfg(unix)]
+#[test]
+fn sandbox_falls_back_to_worktree_and_is_scanned() {
+    let _guard = sandbox_lock().lock().unwrap_or_else(|p| p.into_inner());
+    let sandbox = sandbox_dir(&workspace_root(), &worktree_real());
+    let fixture_root = sandbox.join("fallback-fixture-root");
+    fs::create_dir_all(&fixture_root).expect("退避先 fixture のルートを作れること");
+    let fixture_real = fs::canonicalize(&fixture_root).expect("fixture ルートが解決できること");
+    std::os::unix::fs::symlink("/tmp", fixture_root.join("target"))
+        .expect("外を指す target symlink を作れること");
+
+    let chosen = sandbox_dir(&fixture_root, &fixture_real);
+    let fallback_base = fixture_real.join(".gdpr-13-sandbox");
+    assert!(
+        chosen.starts_with(&fallback_base),
+        "target が外へ解決されるときは退避先を選ぶこと: {}",
+        chosen.display()
+    );
+    assert_eq!(
+        chosen.file_name().and_then(|name| name.to_str()),
+        Some(sandbox_scope()),
+        "退避先でも自分のプロセスの leaf を使うこと: {}",
+        chosen.display()
+    );
+
+    let bait_file = chosen.join("fallback-bait.txt");
+    fs::write(&bait_file, canary_body().as_bytes()).expect("退避先の陽性対照を書けること");
+    let roots = scan_roots_for(&fixture_root, &fixture_real, |_| None);
+    assert!(
+        roots.contains(&chosen),
+        "退避先のプロセス専用 leaf が走査対象に含まれること: {roots:?}"
+    );
+    let hits = roots
+        .iter()
+        .flat_map(|scan_root| scan_tree(scan_root, &canaries()))
+        .collect::<Vec<_>>();
+    assert!(
+        hits.contains(&bait_file),
+        "退避先に置かれた canary を走査で検出できること: {hits:?}"
+    );
+
+    fs::remove_file(&bait_file).expect("退避先の陽性対照を消すこと");
+    fs::remove_file(fixture_root.join("target")).expect("target symlink を消すこと");
+    fs::remove_dir_all(&fixture_root).expect("退避先 fixture を消すこと");
 }
 
 // ---- クライアントを canary 入りで動かす（メモリ上だけ） ----

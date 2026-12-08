@@ -3,22 +3,31 @@
 # Docs: https://gh.io/actions-lockfile
 version: 'v0.0.3'
 workflows:
+    '.github/workflows/codeql.yml':
+        - 'actions/checkout@v7.0.1'
+        - 'github/codeql-action@v4.39.5'
+    '.github/workflows/impacted-targets.yml':
+        - 'trunk-io/login@v1.0.1'
     '.github/workflows/mise-bump.yml':
         - 'actions/checkout@v7.0.1'
-        - 'jdx/mise-action@v5.2.9'
+        - 'jdx/mise-action@v5.4.0'
     '.github/workflows/nightly.yml':
         - 'actions/cache@v6.1.0'
         - 'actions/checkout@v7.0.1'
-        - 'jdx/mise-action@v5.2.9'
+        - 'jdx/mise-action@v5.4.0'
     '.github/workflows/notify-grokbot.yml': []
+    '.github/workflows/pullfrog.yml':
+        - 'actions/checkout@v7.0.1'
+        - 'pullfrog/pullfrog@v0.1.166'
     '.github/workflows/security-scan.yml':
         - 'actions/checkout@v7.0.1'
-        - 'jdx/mise-action@v5.2.9'
+        - 'jdx/mise-action@v5.4.0'
     '.github/workflows/verify.yml':
         - 'actions/cache@v6.1.0'
         - 'actions/checkout@v7.0.1'
-        - 'jdx/mise-action@v5.2.9'
+        - 'jdx/mise-action@v5.4.0'
         - 'k1low/octocov-action@v1.5.2'
+        - 'trunk-io/analytics-uploader@v3.0.0'
 dependencies:
     'actions/cache@v6.1.0':
         ref: 'v6.1.0'
@@ -35,9 +44,14 @@ dependencies:
         commit: 'sha1-3a2844b7e9c422d3c10d287c895573f7108da1b3'
         owner_id: 44036562
         repo_id: 205262760
-    'jdx/mise-action@v5.2.9':
-        ref: 'v5.2.9'
-        commit: 'sha1-236a21c3b91f5db6d4e174b348674a0f0caac06d'
+    'github/codeql-action@v4.39.5':
+        ref: 'v4.39.5'
+        commit: 'sha1-915412ff23e8b7659517e607487dbeae018f2934'
+        owner_id: 9919
+        repo_id: 259445878
+    'jdx/mise-action@v5.4.0':
+        ref: 'v5.4.0'
+        commit: 'sha1-3277a0f272901982804abc53abd93520db809be4'
         owner_id: 216188
         repo_id: 738284564
     'k1low/gh-setup@5fb38d34ea857e5a942b6fe10f1723e55055f6c0':
@@ -53,3 +67,18 @@ dependencies:
         uses:
             - 'actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3'
             - 'k1low/gh-setup@5fb38d34ea857e5a942b6fe10f1723e55055f6c0'
+    'pullfrog/pullfrog@v0.1.166':
+        ref: 'v0.1.166'
+        commit: 'sha1-f06b548b3709782e60cb21d47a70bf083c82d783'
+        owner_id: 223181266
+        repo_id: 1032749534
+    'trunk-io/analytics-uploader@v3.0.0':
+        ref: 'v3.0.0'
+        commit: 'sha1-6bc623e3c4b7a80d7a35badde2a8e8be1e78605d'
+        owner_id: 74779146
+        repo_id: 734080967
+    'trunk-io/login@v1.0.1':
+        ref: 'v1.0.1'
+        commit: 'sha1-56cd136b2088485e35a80e433a7c3b1d13b8bd6c'
+        owner_id: 74779146
+        repo_id: 1385957810

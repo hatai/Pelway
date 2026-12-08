@@ -3,11 +3,11 @@
 
 ## 結び付かない投稿の取り消し
 
-現在の head に、報告を受けた実行の投稿でない `pelway-review[bot]` の `APPROVED`・`CHANGES_REQUESTED` の投稿が、報告を待つ実行が無いのに残ると、その head の Approve は数えられず、同じ担当の再委託も `Guard:` の (b) で止まる。この形になるのは、末尾行に ` run=<ID>` の無い、委託記録の ID で結ぶ決まりより前の書式の投稿（移行）と、報告を確かめられない実行の投稿（前のスレッドが受けた報告を、引き継いだスレッドが読めないときなど）である。エージェントはこの投稿を dismiss しない（取り消しの確認は人間が行う）。
+現在の head に、報告を受けた実行の投稿でない `pelway-review[bot]` の `APPROVED`・`CHANGES_REQUESTED` の投稿が、報告を待つ実行が無いのに残ると、その head の Approve は数えられず、同じ担当の再委託も `Guard:` の (b)（skill `command-team` の「レビュー担当と effort」の「委託・遅延実行タスクの陳腐化ガード」）に当たる。この形になるのは、末尾行に ` run=<ID>` の無い、委託記録の ID で結ぶ決まりより前の書式の投稿（移行）と、報告を確かめられない実行の投稿（前のスレッドが受けた報告を、引き継いだスレッドが読めないときなど）である。エージェントはこの投稿を dismiss しない（取り消しの確認は人間が行う）。
 
 - その投稿が `CHANGES_REQUESTED` なら、その指摘を must-fix として `.agents/skills/implement-issue/SKILL.md` の手順 9 の「Request changes のとき」で直す。修正の push で head が動けば、その投稿は現在の head から外れる
 - それ以外は、`.agents/skills/implement-issue/SKILL.md` の「止まる条件」の表の「委託の結果を投稿に結び付けられない」の行のとおり、PR に `needs-human` を付け、Issue に投稿の id・`commit_id`・`state`・末尾行と、hatai にその投稿の dismiss を頼むことを書いて止まる
-- 再開は、その投稿のすべてが hatai の手で dismiss されたこと（このファイルの「投稿後の `設定の不備:` の記録」の記録の読み出しのブロックの 2 行目で、`review_id` がその投稿の id、`actor` が `hatai`、`by_push` が `false`）を確かめてから。新しい委託記録を残して `.agents/skills/implement-issue/SKILL.md` の手順 8 で再委託する（`Guard:` の (b) は `DISMISSED` を数えないため止まらない）。差分が `.agents/skills/implement-issue/SKILL.md` の手順 8 の委託しない条件に当たるときは、`waiting-conductor` で終えて指揮役が立てる
+- 再開は、その投稿のすべてが hatai の手で dismiss されたこと（このファイルの「投稿後の `設定の不備:` の記録」の記録の読み出しのブロックの 2 行目で、`review_id` がその投稿の id、`actor` が `hatai`、`by_push` が `false`）を確かめてから。新しい委託記録を残して `.agents/skills/implement-issue/SKILL.md` の手順 8 で再委託する（dismiss した投稿と `Guard:` の (b) の関係は skill `command-team` の「レビュー担当と effort」の「委託・遅延実行タスクの陳腐化ガード」）。差分が `.agents/skills/implement-issue/SKILL.md` の手順 8 の委託しない条件に当たるときは、`waiting-conductor` で終えて指揮役が立てる
 
 ## 投稿後の `設定の不備:` の記録（無効記録）
 
@@ -16,8 +16,8 @@
 委託の時刻 `<T0>`: 失敗した実行の委託記録（その子の割り当ての行の `run=` の ID のコメント。指揮役のレビュースレッドでも同じ）の `created_at`。委託記録は起動の前に残すため、その実行の投稿はすべて `<T0>` 以後に付く。レビューは投稿した時点の head に付き、委託した head とは限らないため、対象のレビューは head ではなく `<T0>` で絞る。実行と委託記録の対応を確かめられないとき（割り当ての行に `run=` が無い・引き継いだスレッドで失敗した子の割り当ての行を読めない・その ID のコメントが無い・コメントが対象 PR のものでない（`issue_url` が `/issues/<M>` で終わらない）・作成者が `pelway-dev[bot]` でない・1 行目が `[review-request] ` で始まり ` to: <担当>` で終わる形でない）は、`<T0>` を同じ担当の別の委託記録や推測で補わず、この節の 2 の `review: unknown` に進む。
 
 1. 投稿の有無を確かめる。1 行目のコマンドで失敗した実行の委託記録（`<ID>`）の作成者・対象 PR・時刻・1 行目を読み、2 行目のコマンドで、`<T0>` 以後に `pelway-review[bot]` 名義で投稿された `APPROVED`・`CHANGES_REQUESTED`・`DISMISSED` のレビュー（`COMMENTED` は Approve にも Request changes にも数えず、dismiss もできないため除く。報告の前に push で取り消された投稿も、失敗した実行の投稿として記録に残すため `DISMISSED` を含める）の id・対象のコミット・末尾行の `run=` の値を読み、次の 3 つに分ける。担当と時刻だけでは分けない（同じ担当の別の実行が、失敗の報告を処理する前に投稿していることがあるため）:
-   - 失敗した実行の投稿: 末尾行が ` run=<ID>` で終わる
-   - 別の実行の投稿と確かめたもの: 末尾行が `Reviewer: agent=<codex|claude|devin> ` で始まって ` run=<X>`（`<X>` は `<ID>` と違う）で終わり、`<X>` を 1 行目のコマンドで読むと委託記録として数えられ（`.agents/skills/implement-issue/SKILL.md` の手順 8 の「実行の投稿」の最後の文）、その 1 行目が ` to: <末尾行の agent= の担当>` で終わり、`created_at` がその投稿の `submitted_at`（2 行目の出力）以前で、`<X>` の実行の投稿（`.agents/skills/implement-issue/SKILL.md` の手順 8）がその 1 件だけのもの。この帰属の確認に限り、`<X>` の実行の投稿は状態が `DISMISSED` の投稿も同じ条件で照合して数える（取得の時点で取り消されていた投稿も、別の実行の投稿と確かめられるように。承認の採用（`.agents/skills/implement-issue/SKILL.md` の手順 9・10 と skill `command-team`）では `DISMISSED` を数えない）。`<X>` の委託記録の `created_at` が `<T0>` より前なら、2 行目のコマンドの `<T0>` をその `created_at` に替えて読み直してから数える。対象から外す
+   - 失敗した実行の投稿: `<ID>` の実行の投稿（`.agents/skills/implement-issue/SKILL.md` の手順 8「レビューを委託する」の「実行の投稿」）。この分類に限り、末尾行の担当が委託記録の `to:` と一致しない投稿と、状態が `DISMISSED` の投稿も含める
+   - 別の実行の投稿と確かめたもの: 末尾行の `run=` の値 `<X>`（`<ID>` と違う）の委託記録を 1 行目のコマンドで読み、その投稿が `<X>` の実行の投稿（`.agents/skills/implement-issue/SKILL.md` の手順 8「レビューを委託する」の「実行の投稿」。担当は `codex`・`claude`・`devin` のどれか。`submitted_at` は 2 行目の出力）と確かめられ、`<X>` の実行の投稿がその 1 件だけのもの。この帰属の確認に限り、`<X>` の実行の投稿は状態が `DISMISSED` の投稿も同じ条件で照合して数える（取得の時点で取り消されていた投稿も、別の実行の投稿と確かめられるように。承認の採用（`.agents/skills/implement-issue/SKILL.md` の手順 9・10 と skill `command-team`）では `DISMISSED` を数えない）。`<X>` の委託記録の `created_at` が `<T0>` より前なら、2 行目のコマンドの `<T0>` をその `created_at` に替えて読み直してから数える。対象から外す
    - 対応を判別できないもの: 上の 2 つのどちらでもない（末尾行に `run=` が無い・担当を見分けられない・`<X>` を確かめられないなど）
 
    ```bash
@@ -50,5 +50,5 @@ scripts/agent-gh dev api --paginate repos/hatai/Pelway/issues/<M>/comments --jq 
 
 未解消の記録が PR に 1 件でもあるあいだは、その PR のどのレビューも（記録のレビューに限らず、別の担当の Approve も）有効なレビューに数えず、再開も再委託もしない（環境の修復とレビューの dismiss は人間が扱うため、dismiss の確認まで停止を維持する。記録の head が現在の head と違っても同じ）。すべての記録が解消した後、記録の対象の head のどれかが現在の head なら、その head の Approve は、その記録の `to:` の担当の再レビューがそろうまで数えない（同じ head の別の担当の結果はそのまま使う）。記録の対象の head は、dismiss で解消した記録では記録の `head:`（対象のレビューの `commit_id`）、解消コメントで解消した記録では、記録の `head:` によらず現在の head とする（対象の投稿の head を確定できないため）。再レビューとして数えるのは、すべての記録の解消の時刻より後に残した委託記録 `[review-request] head: <現在の head> to: <担当>`（`pelway-dev[bot]` 作）の実行の投稿（`.agents/skills/implement-issue/SKILL.md` の手順 8）で、現在の head を向いた `DISMISSED` でないものだけ。再レビューは次のどちらかで始める。どちらも委託記録を先に残してから始める:
 
-- 差分が `.agents/skills/implement-issue/SKILL.md` の手順 8 の委託しない条件（`.agents/skills/review-pr/` の変更など）に当たらない: `.agents/skills/implement-issue/SKILL.md` の手順 8 で `to:` の担当に再委託する（`Guard:` の行を付ける。`Guard:` の (b) は `DISMISSED` のレビューを数えないため、取り消した投稿で止まらない）
+- 差分が `.agents/skills/implement-issue/SKILL.md` の手順 8 の委託しない条件（`.agents/skills/review-pr/` の変更など）に当たらない: `.agents/skills/implement-issue/SKILL.md` の手順 8 で `to:` の担当に再委託する（`Guard:` の行は `.agents/skills/implement-issue/SKILL.md` の手順 8 のとおり付ける。取り消した投稿と `Guard:` の (b) の関係は skill `command-team` の「レビュー担当と effort」の「委託・遅延実行タスクの陳腐化ガード」）
 - 当たる: 自分では委託せず `waiting-conductor` で終える。指揮役が委託記録を残してから、main 由来の worktree で `to:` の担当のレビュースレッドを立てる（runbook「毎回の巡回でスレッドを点検する」の `state: waiting-conductor` の行）。指揮役のレビュースレッドで失敗した記録も、記録を残した指揮役が同じように立て直す
