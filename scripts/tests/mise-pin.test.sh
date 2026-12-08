@@ -118,47 +118,12 @@ out="$(check_file "$work/good/vtsk/verify.yml")"; if [[ "$out" == *'検査呼び
 # ステップの削除。
 mkdir -p "$work/bad/vtsk-del"; { vtsk_hdr; } >"$work/bad/vtsk-del/verify.yml"
 expect_bad "$work/bad/vtsk-del/verify.yml" '検査呼び出し' "verify_test ステップの削除で失敗しない";
-# verify-test を呼ばない経路（else 側で verify-test を呼ばない）。
-mkdir -p "$work/bad/vtsk-noverify"; { vtsk_hdr; cat <<'EOF'
-      - id: verify_test
-        env:
-          DOCS_ONLY_SKIP: ${{ steps.docs_only.outputs.skip }}
-        run: |
-          if [[ "$DOCS_ONLY_SKIP" == "true" ]]; then
-            mise run script-test
-          else
-            echo skipped
-          fi
-EOF
-} >"$work/bad/vtsk-noverify/verify.yml"
+# 無効化の変異は正しい形への sed の編集で作る（編集が正しい形に当たらないと陽性と同じになり、その場合は検出できずここで FAIL になる）。
+mkdir -p "$work/bad/vtsk-noverify"; { vtsk_hdr; vtsk_step_good | sed 's/mise run verify-test/echo skipped/'; } >"$work/bad/vtsk-noverify/verify.yml"
 expect_bad "$work/bad/vtsk-noverify/verify.yml" '検査呼び出し' "verify-test を呼ばない経路で失敗しない";
-# 常に省く条件（条件が常に真で script-test だけが走る）。
-mkdir -p "$work/bad/vtsk-alwaysskip"; { vtsk_hdr; cat <<'EOF'
-      - id: verify_test
-        env:
-          DOCS_ONLY_SKIP: ${{ steps.docs_only.outputs.skip }}
-        run: |
-          if [[ "true" == "true" ]]; then
-            mise run script-test
-          else
-            mise run verify-test
-          fi
-EOF
-} >"$work/bad/vtsk-alwaysskip/verify.yml"
+mkdir -p "$work/bad/vtsk-alwaysskip"; { vtsk_hdr; vtsk_step_good | sed 's/\$DOCS_ONLY_SKIP/true/'; } >"$work/bad/vtsk-alwaysskip/verify.yml"
 expect_bad "$work/bad/vtsk-alwaysskip/verify.yml" '検査呼び出し' "常に省く条件で失敗しない";
-# 分岐の論理の反転（verify-test と script-test が逆になる）。
-mkdir -p "$work/bad/vtsk-invert"; { vtsk_hdr; cat <<'EOF'
-      - id: verify_test
-        env:
-          DOCS_ONLY_SKIP: ${{ steps.docs_only.outputs.skip }}
-        run: |
-          if [[ "$DOCS_ONLY_SKIP" != "true" ]]; then
-            mise run script-test
-          else
-            mise run verify-test
-          fi
-EOF
-} >"$work/bad/vtsk-invert/verify.yml"
+mkdir -p "$work/bad/vtsk-invert"; { vtsk_hdr; vtsk_step_good | sed 's/== "true"/!= "true"/'; } >"$work/bad/vtsk-invert/verify.yml"
 expect_bad "$work/bad/vtsk-invert/verify.yml" '検査呼び出し' "分岐の反転で失敗しない";
 # 正しい形に無効化のキーを足したもの（if・shell・working-directory・continue-on-error）。
 for kv in 'if: false' 'shell: bash -n {0}' 'working-directory: subdir' 'continue-on-error: true'; do
@@ -167,16 +132,7 @@ for kv in 'if: false' 'shell: bash -n {0}' 'working-directory: subdir' 'continue
   expect_bad "$work/bad/vtsk-key-$k/verify.yml" '検査呼び出し' "verify_test の $k で失敗しない";
 done
 # env の欠落・値のずれ・余分なキー。
-mkdir -p "$work/bad/vtsk-noenv"; { vtsk_hdr; cat <<'EOF'
-      - id: verify_test
-        run: |
-          if [[ "$DOCS_ONLY_SKIP" == "true" ]]; then
-            mise run script-test
-          else
-            mise run verify-test
-          fi
-EOF
-} >"$work/bad/vtsk-noenv/verify.yml"
+mkdir -p "$work/bad/vtsk-noenv"; { vtsk_hdr; vtsk_step_good | grep -v -e 'DOCS_ONLY_SKIP' -e '^        env:$'; } >"$work/bad/vtsk-noenv/verify.yml"
 expect_bad "$work/bad/vtsk-noenv/verify.yml" '検査呼び出し' "verify_test の env 欠落で失敗しない";
 mkdir -p "$work/bad/vtsk-badenv"; { vtsk_hdr; vtsk_step_good | sed 's#steps.docs_only.outputs.skip#steps.other.outputs.skip#'; } >"$work/bad/vtsk-badenv/verify.yml"
 expect_bad "$work/bad/vtsk-badenv/verify.yml" '検査呼び出し' "verify_test の env の値のずれで失敗しない";
