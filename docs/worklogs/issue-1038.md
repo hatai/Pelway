@@ -79,12 +79,12 @@ round 1 の最終から変わった点: 判定の対象は `base...head` だけ�
 
 ## 実装者メモ（round 2）
 
-対象 head: 411224390b2741c34edd447b02e0222d9b52f727
+対象 head: ee3fe23ebb062646d36ffc6b4d61f0256ca23ea3（レビュー対応の実装は 411224390b2741c34edd447b02e0222d9b52f727、mise-pin の pin の形の調整は ee3fe23ebb062646d36ffc6b4d61f0256ca23ea3）
 
-1. 詰まった箇所: マージ結果との照合を試験するには、既存の直線 history の git 試験を全部 branch + `--no-ff` マージの形に作り直す必要があった。空差分の PR は `git merge` では作れないため `--allow-empty` の commit で再現した。verify は main 既存の `no_body_persist` のテスト競合（走査系テストが陽性対照の bait を並走時に検出する。`sandbox_lock` がプロセス内 Mutex で nextest の process-per-test 実行をまたいで効かない）で 2 回連続失敗し、当該テストだけの 5 回実行で pass=2/fail=3 を確認して hatai に判断を仰いだ（Issue #1038 コメント）
+1. 詰まった箇所: マージ結果との照合を試験するには、既存の直線 history の git 試験を全部 branch + `--no-ff` マージの形に作り直す必要があった。空差分の PR は `git merge` では作れないため `--allow-empty` の commit で再現した。verify は main 既存の `no_body_persist` のテスト競合（走査系テストが陽性対照の bait を並走時に検出する。`sandbox_lock` がプロセス内 Mutex で nextest の process-per-test 実行をまたいで効かない）で 2 回連続失敗し、当該テストだけの 5 回実行で pass=2/fail=3 を確認して hatai に判断を仰いだ（Issue #1038 コメント）。#1013 の修正のマージ後に再開したところ、main 由来の `scripts/tests/mise-pin.test.sh`（Issue #904。test ジョブの検査ステップを無条件の厳密一致に固定する pin）が docs-only の分岐と衝突し verify が通らず、hatai の決定（2026-12-08「テスト側の固定を、docs だけかどうかで分けた形に合わせて直す」）で pin を分岐形への厳密一致に直した。yq の `==` は map を深く比較しない（`{"a":"x"} == {"a":"x"}` が false）ため、env の照合はキーと値を別々に比べる形にした
 2. 曖昧だった文: レビュー指摘「マージ結果を対応する base 親と比較」の「対応する base 親」
 3. 仮定と解釈: マージ結果の第 1 親と解釈し、親が base・head と食い違う場合は古い merge ref か対応しない checkout として full 実行に倒す（fail ではない）解釈を選んだ。copy を検出しないのは git diff の既定が copy を検出せず copy 先が必ず追加として現れるためで、検出されても copy 先は必ず判定に入ると解釈した
 4. 足りなかった情報・検証手段: docs-only の実 run は workflow を main に入れないと作れず、マージ結果との照合の実動作も main マージ後でないと CI では観測できない
-5. 改善案: `.agents/skills/review-pr` またはレビュー観点に「CI が checkout するツリーと判定・検査の対象が一致するか（マージ結果と PR 側の差分のずれ）」を足す
+5. 改善案: `.agents/skills/review-pr` またはレビュー観点に「CI が checkout するツリーと判定・検査の対象が一致するか（マージ結果と PR 側の差分のずれ）」を足す。workflow の構造を pin するテストを書くときは、陰性ケースの陽性側の形が変わると空転する（vtord が素の形のまま残って検出の根拠にならなくなった）ため、形を変える PR では陰性ケースの土台も同時に見直す決まりをどこかに書く
 
 使ったスキル: `.agents/skills/implement-issue`、`.agents/skills/receiving-code-review`
