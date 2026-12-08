@@ -257,7 +257,7 @@ hatai への報告は、変化があった回だけ出す。変化は、判断�
 
 レビューのスレッドでは、`modelSelection.instanceId` にレビュー専用インスタンスの実値 `codex_review`・`claude_review`・`devin_review` を書き、`modelSelection.model` も必ず一緒に書く。汎用インスタンスの `codex`・`claude` はレビューに使わない。現行の実値は main の承認済みの版の `agent-team.toml` の `[agents.<担当>].instance.review` と一致していることを起動のたびに確かめ、一致しなければ起動しない。インスタンス名を変えるときは、`agent-team.toml`・`docs/dev-environment.md`・`implement-issue`・`command-team`・`docs/agents/grokbot-runbook.md`・文言 pin を同じ PR でそろえる。起動の前に汎用インスタンスを指定しようとしていることに気づいたときも起動しない。誤って汎用インスタンスで立ったレビューは、委託環境に公開された T3 の GitHub 変更ツールを review-pr の起動時チェックが見つけ、`設定の不備` で止まる。`auto`・`full-access` に変えたり、ツール公開を回避したりして再送せず、投稿の有無を確かめて `[review-invalid]` の記録・停止の手順に従う。
 
-レビュースレッドを `t3_thread_launch` で立てるときの引数の例。Claude では `modelSelection.instanceId` を `claude_review`、ブランチを `review/<M>-c<k>`、割り当ての行の `agent=` を `claude` に換える。Devin CLI では `modelSelection.instanceId` を `devin_review`、ブランチを `review/<M>-d<k>`、割り当ての行の `agent=` を `devin` に換え、`runtimeMode` の行を外し、`modelSelection.options` には `mode` だけを入れる。
+レビュースレッドを `t3_thread_launch` で立てるときの引数の例。Claude では `modelSelection.instanceId` を `claude_review`、ブランチを `review/<M>-c<k>`、割り当ての行の `agent=` を `claude` に換える。Devin CLI では `modelSelection.instanceId` を `devin_review`、ブランチを `review/<M>-d<k>`、割り当ての行の `agent=` を `devin` に換え、`runtimeMode` を `approval-required` に換え（割り当ての行の `runtimeMode=` も `approval-required`）、`modelSelection.options` には `mode` だけを入れる。
 
 ```json
 {
@@ -270,7 +270,7 @@ hatai への報告は、変化があった回だけ出す。変化は、判断�
   },
   "runtimeMode": "auto-accept-edits",
   "workspaceStrategy": {"type": "worktree", "branch": "review/<M>-<k>", "baseRef": "main"},
-  "message": "PR #<M> をレビューする。skill review-pr に従う。\nAssigned: role=review agent=codex model=<モデル名> effort=<effort> security=yes run=<委託記録のコメント ID>",
+  "message": "PR #<M> をレビューする。skill review-pr に従う。\nAssigned: role=review agent=codex model=<モデル名> effort=<effort> runtimeMode=auto-accept-edits security=yes run=<委託記録のコメント ID>",
   "clientRequestId": "<新しく作る一意の ID>"
 }
 ```

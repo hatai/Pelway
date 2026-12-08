@@ -117,6 +117,13 @@ else
       codex_review:codex|claude_review:claude|devin_review:devin) : ;;
       *) fail "cond_review_launch_agent_instance: レビュー用例の Assigned の担当（$assigned_agent）が instanceId（$review_instance）と一致しない" ;;
     esac
+    assigned_runtime="$(sed -n 's/^Assigned:.* runtimeMode=\([^ ]*\).*/\1/p' <<<"$assigned_line")"
+    launch_runtime="$(jq -r '.runtimeMode' <<<"$review_launch_json")"
+    if [[ -z "$assigned_runtime" ]]; then
+      fail "cond_review_launch_assigned_runtime: レビュー用例の Assigned 行に runtimeMode= が無い"
+    elif [[ "$assigned_runtime" != "$launch_runtime" ]]; then
+      fail "cond_review_launch_assigned_runtime: レビュー用例の Assigned 行の runtimeMode（$assigned_runtime）が最上位の runtimeMode（$launch_runtime）と一致しない"
+    fi
   fi
 fi
 
