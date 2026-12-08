@@ -242,3 +242,8 @@ round 1 と同じ論点。実測の手順か受け入れ条件の変更を hatai
 - PR 本文: round 2 の変更（正の許可リスト・共通の検査）を「変更内容」「失敗の筋」「リスク」に反映。docs/dev-environment.md の `pr review` の項に正の許可リストを追記
 
 印の無い nit（`--field` の `@` 値・`--notes-file` など api の外で通る長いフラグ）は手順 9 の決まりで直さない（#295 のサブコマンド正の許可リストで扱う筋のもの）。
+
+### round 3 の対象 head
+
+- 対象 head: 1ac92be1b0af87950c3b37d72502ba5a05a1db7d（実装コミット。メモコミットはこのあと）
+- 検証: `bash scripts/tests/agent-gh.test.sh` 終了コード 0、`mise run verify` 通過（314 秒、script-test 93 tests ok）
