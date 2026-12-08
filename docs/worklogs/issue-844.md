@@ -52,3 +52,19 @@
 3. 仮定と解釈: 注記の形は改善ループの集計で「使った回」に数えられる恐れが残るため、一覧から外す方を選んだ。`grilling` を依頼で指定された経緯と詰問を行わなかった判断は round 1 のメモ 4 に残っているため、記録としては失われないと判断した。nit 2 件は行頭に `[文書のずれ]` の印が無いため手順どおり直さなかった。round 2 の修正は `docs/worklogs/` の内だけで、文書の手順や文言 pin の対象文書には触れていない。
 4. 足りなかった情報・検証手段: RUSTSEC-2026-0620 に修正版があるか、main の CI が現時点で同じ失敗を起こすかは、この round では切り分けの再現確認までで踏み込んでいない。codex の round 1 レビューは利用上限で snooze 中のまま head が進んだため、Guard で止まり投稿は来ない見込み。round 2 の再委託は必須チェックの結果を見てから行う。
 5. 改善案: `deny-check` のような時刻依存の外部失敗が verify 全体の印を消す運用だと、docs/worklogs の内だけの修正 round でも必須チェックが通せずに止まる。verify の印の世代管理か、advisory 失敗時の扱い（nightly に任せる範囲の明確化）を別 Issue で検討する価値がある。
+
+## 失敗の筋の見直し（round 3）
+
+変化なし（理由: round 3 の修正はテストの検査の強化と文書のずれの修正で、手順や文書の挙動を変えないため）
+
+## 実装者メモ（round 3）
+
+対象 head: b43430c784f36296bd494e6831e2ced839d70c50（round 3 の実装・merge の head。実装者メモのコミットはこのあと独立したコミットで積む）
+
+レビュー指摘（run 7304451468、codex、head 341039d、request-changes must-fix 1）への対応 round。
+
+1. 詰まった箇所: Codex must-fix は `scripts/tests/t3-tool-args-docs.test.sh` のレビュー起動例の検査で、worktree が main 起点（`workspaceStrategy.type == "worktree"` と `workspaceStrategy.baseRef == "main"`）であることと、`Assigned:` の `agent=codex` が `codex_review` の起動と一致することを構造的に確かめるよう強化するものだった。既存の文書例は正しい構造を既に持っていたため、テスト強化だけでは red にならないため、変異で確かめた: 起動例の `baseRef` を `mainX` に変異すると `cond_review_launch_worktree_main` で FAIL、`agent=` を `claude` に変異すると `cond_review_launch_agent_instance` で FAIL（いずれも復元後は PASS）。`origin/main` との merge では `.agents/skills/command-team/SKILL.md`・`.agents/skills/implement-issue/SKILL.md`・`docs/agents/grokbot-runbook.md` が衝突し、main 側の runtimeMode 分担（Codex・Claude は `auto-accept-edits`、Devin CLI は `approval-required`）と本ブランチ側の実値明示（`codex_review`・`claude_review`・`devin_review`）の両方を残す解消にした。コミット時の pre-commit が `client_typecheck` で失敗したのは client の依存未導入が原因で、`mise run client:bootstrap` で依存を入れて解消した。
+2. 曖昧だった文: nit の「PR 本文に `PELWAY_AGENT_SKIP_VERIFY_GATE=1` を使った記録を足す」は、round 2 の検証行のどこに書くかが指定されていなかった。
+3. 仮定と解釈: nit は round 2 の verify の記録行に括弧書きで足し、round 3 以降の verify は skip gate なしで通ったことと区別した。round 3 のレビュー再委託は、開発リードの直接の指示（round 3 着手依頼）で「通常の優先順位どおり codex を使う」既定から外れ、Codex の番を `devin_review`（model `swe-2-1-high`、runtimeMode `approval-required`、options `{}`）に代える。根拠は hatai の 12/7 22:20 JST の決定と依頼文の記載。範囲は round 3 の再委託のみ。なお 12/8 の開発リードの直接の指示で前回の「Claude は使わない」は取り消され、Claude（claude_review）も使ってよい。devin 担当の effort は引き上げられないため、codex の番の xhigh には届かず、devin の Assigned 行はこれまでの devin レビューの例に倣い effort=high とする。この既定からの逸脱は PR 本文にも記す。
+4. 足りなかった情報・検証手段: レビュー担当へ「head を checkout する」「verify を動かす」とは書かない指示のため、テスト強化の効果は実装者側の変異確認までで、レビュー側の実環境での検証は委託の結果に委ねる。round 3 の `mise run verify`（head b43430c7、TMPDIR=/tmp/pelway-844-tmp）は exit 1 で 2/93 が失敗した。`.agents/skills/verify-pelway/verify-run.test.sh` の make_run_dir・locks_dir_ready 系 6 件は、変更を退避した同じツリー（tree f46a5f0）での再実行（TMPDIR=/tmp/pelway-844-t3）でも同じ 6 件が再現した。原因はこのマシンの `/tmp` が `nobody` 所有で、verify-run の `dir_chain_safe` がチェーンの各要素に自分か root の所有を要求するため、/tmp 配下の TMPDIR では必ず失敗すること（/tmp や PC の設定の変更には hatai の許可が要るため、この環境では解消できない）。`scripts/tests/conductor-rebuild.test.sh` のタイミング系 2 件は退避した状態では再現せず単独実行では通るため、負荷下のフレーク。退避した状態での再現は環境起因とみなして先へ進める例外（docs/agents/implement-issue-details.md の手順 6 の定のめ、hatai の 12/7 22:55 JST の決定）に従い、push は `PELWAY_AGENT_SKIP_VERIFY_GATE=1` で行う。このことは PR 本文の「確認方法/検証」にも書く。
+5. 改善案: 委託の雛形の検査が wording pin と JSON 形のテストに分かれているため、起動例の構造変更のたびに両方を直す必要がある。JSON 例を生成する共通ヘルパーを別 Issue で検討する価値がある。
