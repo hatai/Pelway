@@ -74,15 +74,31 @@ check implementer_out_of_scope .agents/skills/implement-issue/SKILL.md \
 
 # delegate_task の呼び出しを丸ごと写せるブロック。
 check implementer_delegate_block .agents/skills/implement-issue/SKILL.md \
-  '"runtimeMode": "auto-accept-edits"' \
+  '"runtimeMode": "<レビュー担当の runtimeMode>"' \
+  '`runtimeMode` は Codex・Claude では `auto-accept-edits`、Devin CLI では `approval-required` にする' \
   '"isolation": "worktree"' \
   '"role": "review"' \
   '"providerInstanceId": "<agent-team.toml の instance.review>"'
 check conductor_delegate_block .agents/skills/command-team/SKILL.md \
-  '"runtimeMode": "auto-accept-edits"' \
+  '"runtimeMode": "<レビュー担当の runtimeMode>"' \
+  '`runtimeMode` は Codex・Claude では `auto-accept-edits`、Devin CLI では `approval-required` にする' \
   '"isolation": "worktree"' \
   '"role": "review"' \
   '"providerInstanceId": "<agent-team.toml の instance.review>"'
+
+# レビュー担当が runtimeMode を照合できるよう、Assigned 行にも値を載せる（PR #1052 round 1 の指摘）。
+check assigned_runtime_implement .agents/skills/implement-issue/SKILL.md \
+  'runtimeMode=<auto-accept-edits|approval-required> security=yes run=<委託記録のコメント ID>'
+check assigned_runtime_command_team .agents/skills/command-team/SKILL.md \
+  'runtimeMode=<auto-accept-edits|approval-required> security=yes run=<委託記録のコメント ID>'
+check assigned_runtime_runbook docs/agents/grokbot-runbook.md \
+  'runtimeMode=auto-accept-edits security=yes run=<委託記録のコメント ID>'
+check review_runtime_assigned_check .agents/skills/review-pr/SKILL.md \
+  '開始時の指示の 2 行目の `Assigned:` の行を読み' \
+  '`runtimeMode=approval-required` が書かれていること'
+
+check reviewer_line_template_runtime .agents/skills/review-pr/SKILL.md \
+  'Reviewer: agent=<codex|claude|devin> model=<モデル名> effort=<effort> runtimeMode=<auto-accept-edits|approval-required> security=yes run=<委託記録のコメント ID>'
 
 # 委託・起動の前に instance.review が main の最新の版の dev-environment.md が名指す確認済みインスタンスと一致することを確かめる照合（PR #722 の指摘）。
 check instance_match_implement .agents/skills/implement-issue/SKILL.md \
