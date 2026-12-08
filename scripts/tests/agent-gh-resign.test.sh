@@ -99,7 +99,7 @@ if [[ "$endpoint" == "graphql" ]]; then
   if [[ "${CORRUPT_BEFORE_MOVE:-}" == 1 && -n "${CONCURRENT_BRANCH:-}" && ! -e "$REMOTE_DIR/.concurrent-push-done" ]]; then
     cur="$(git -C "$REMOTE_DIR" rev-parse "refs/heads/$CONCURRENT_BRANCH")"
     tree="$(git -C "$REMOTE_DIR" rev-parse "$cur^{tree}")"
-    concurrent="$(printf 'concurrent push\n' | git -C "$REMOTE_DIR" commit-tree "$tree" -p "$cur")"
+    concurrent="$(printf 'concurrent push\n' | GIT_AUTHOR_NAME='Concurrent Test' GIT_AUTHOR_EMAIL='concurrent@example.invalid' GIT_COMMITTER_NAME='Concurrent Test' GIT_COMMITTER_EMAIL='concurrent@example.invalid' git -C "$REMOTE_DIR" commit-tree "$tree" -p "$cur")"
     git -C "$REMOTE_DIR" update-ref "refs/heads/$CONCURRENT_BRANCH" "$concurrent"
     : >"$REMOTE_DIR/.concurrent-push-done"
   fi
