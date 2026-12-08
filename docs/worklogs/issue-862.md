@@ -39,3 +39,15 @@
 5. 改善案: `.agents/skills/implement-issue/SKILL.md` の「7. Draft PR を作る」に「直接スレッドで実行モデルが分かるときはその値を使い、不明なときだけ `model=unknown effort=unknown` とする」を足す。`.agents/skills/verify-pelway/SKILL.md` に「sandbox では `/tmp` ではなく、検証コマンドと同じ実行内で作った `/dev/shm` 配下を TMPDIR に使う」旨を足す。
 
 使ったスキル: .agents/skills/implement-issue, .agents/skills/write-pull-request, .agents/skills/pr-watch, grilling
+
+## 実装者メモ（round 1、main 取り込み後の再開）
+
+対象 head: dc9a26a6c449a05d12efd59edac8cc8058a98fb1
+
+1. 詰まった箇所: 手順 6: main で手順 6 が詳細文書（docs/agents/implement-issue-details.md）への案内に再構成され、環境起因の例外の本文が SKILL.md から詳細文書に移っていた。コンフリクトは SKILL.md の構造を main に合わせ、除外の文言は詳細文書に写す形で解消した
+2. 曖昧だった文: 「origin/main を通常の merge で取り込み、コンフリクトを解消する（rebase しない）」（開発リードの指示 2026-12-08）
+3. 仮定と解釈: 受け入れ条件の「手順 6 で環境起因の例外にディスク満杯を含めない」は、例外の本文が移った詳細文書に書くことで意味を保つと解釈した（手順 6 は詳細文書を読む形のため）。文言 pin テストの対象も詳細文書に移した
+4. 足りなかった情報・検証手段: なし（main の再構成は詳細文書の配置が明確で追従できた）
+5. 改善案: 特になし
+
+使ったスキル: `.agents/skills/implement-issue`
