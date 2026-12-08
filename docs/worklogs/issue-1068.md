@@ -48,4 +48,4 @@
 4. 足りなかった情報・検証手段: crates.io index の checksum と lock を比較する既存の補助が無く、`tomllib` と `urllib` を使う一回限りの Python コマンドで確かめた
 5. 改善案: `docs/agents/implement-issue-details.md` の「手順 4 の詳細」に「依存版だけの Issue では、永続試験を足さず受け入れ条件のコマンドの赤と緑を実装者メモに残す」を足す
 
-使ったスキル: `.agents/skills/implement-issue`、`.agents/skills/write-pull-request`、`ax`
+使ったスキル: `.agents/skills/implement-issue/SKILL.md`、`.agents/skills/write-pull-request/SKILL.md`
