@@ -65,7 +65,7 @@
 
 1. 詰まった箇所: Codex must-fix は `scripts/tests/t3-tool-args-docs.test.sh` のレビュー起動例の検査で、worktree が main 起点（`workspaceStrategy.type == "worktree"` と `workspaceStrategy.baseRef == "main"`）であることと、`Assigned:` の `agent=codex` が `codex_review` の起動と一致することを構造的に確かめるよう強化するものだった。既存の文書例は正しい構造を既に持っていたため、テスト強化だけでは red にならないため、変異で確かめた: 起動例の `baseRef` を `mainX` に変異すると `cond_review_launch_worktree_main` で FAIL、`agent=` を `claude` に変異すると `cond_review_launch_agent_instance` で FAIL（いずれも復元後は PASS）。`origin/main` との merge では `.agents/skills/command-team/SKILL.md`・`.agents/skills/implement-issue/SKILL.md`・`docs/agents/grokbot-runbook.md` が衝突し、main 側の runtimeMode 分担（Codex・Claude は `auto-accept-edits`、Devin CLI は `approval-required`）と本ブランチ側の実値明示（`codex_review`・`claude_review`・`devin_review`）の両方を残す解消にした。コミット時の pre-commit が `client_typecheck` で失敗したのは client の依存未導入が原因で、`mise run client:bootstrap` で依存を入れて解消した。
 2. 曖昧だった文: nit の「PR 本文に `PELWAY_AGENT_SKIP_VERIFY_GATE=1` を使った記録を足す」は、round 2 の検証行のどこに書くかが指定されていなかった。
-3. 仮定と解釈: nit は round 2 の verify の記録行に括弧書きで足し、round 3 以降の verify は skip gate なしで通ったことと区別した。round 3 のレビュー再委託は、開発リードの直接の指示（round 3 着手依頼）で「通常の優先順位どおり codex を使う」既定から外れ、Codex の番を `devin_review`（model `swe-2-1-high`、runtimeMode `approval-required`、options `{}`）に代える。根拠は hatai の 12/7 22:20 JST の決定と依頼文の記載。範囲は round 3 の再委託のみ。なお 12/8 の開発リードの直接の指示で前回の「Claude は使わない」は取り消され、Claude（claude_review）も使ってよい。devin 担当の effort は引き上げられないため、codex の番の xhigh には届かず、devin の Assigned 行はこれまでの devin レビューの例に倣い effort=high とする。【round 4 での訂正】実際に round 4 の委託で使ったモデルは `swe-2-1-medium`（thought_level high、options `{"thought_level": "high"}`）。`swe-2-1-high` は `devin_review` が advertise しないため委託できず（12/8 の implementer-note）、hatai の決定（12/8 の開発リードの指示 (1)）で `swe-2-1-medium`（thought high）に確定した。12/10 16:50 JST までは devin_review の approve を Codex approve の代わりにできる。この既定からの逸脱は PR 本文にも記す。
+3. 仮定と解釈: nit は round 2 の verify の記録行に括弧書きで足し、round 3 以降の verify は skip gate なしで通ったことと区別した。round 3 のレビュー再委託は、開発リードの直接の指示（round 3 着手依頼）で「通常の優先順位どおり codex を使う」既定から外れ、Codex の番を `devin_review`（model `swe-2-1-high`、runtimeMode `approval-required`、options `{}`）に代える。根拠は hatai の 12/7 22:20 JST の決定と依頼文の記載。範囲は round 3 の再委託のみ。なお 12/8 の開発リードの直接の指示で前回の「Claude は使わない」は取り消され、Claude（claude_review）も使ってよい。devin 担当の effort は引き上げられないため、codex の番の xhigh には届かず、devin の Assigned 行はこれまでの devin レビューの例に倣い effort=high とする。【round 4 での訂正】実際に round 4 の委託で使ったモデルは `swe-2-1-medium` で、options には `{"thought_level": "high"}` を渡した。受け付けられ、レビューは完了した。`swe-2-1-high` は `devin_review` が advertise しないため委託できず（12/8 の implementer-note）、hatai の決定（12/8 の開発リードの指示 (1)）で `swe-2-1-medium`（thought high）に確定した。12/10 16:50 JST までは devin_review の approve を Codex approve の代わりにできる。【round 5 での訂正】options `{"thought_level": "high"}` を渡すことは main の implement-issue（devin の `options` は `{}`）の既定から外れる。根拠の指示は hatai の 12/8 の決定（「`swe-2-1-medium`（thought high）を使う」。thought level high は options で表すしかなく、効いた指定として受け付けられた）。範囲は round 4・round 5 の devin_review への委託のみ。main の docs/dev-environment.md の記述（`devin_review` のモデルオプションは `mode` だけ）は実際の挙動と食い違うため、その旨を指揮役に伝える（dev-environment.md の直しはこの PR の対象外）。この既定からの逸脱は PR 本文にも記す。
 4. 足りなかった情報・検証手段: レビュー担当へ「head を checkout する」「verify を動かす」とは書かない指示のため、テスト強化の効果は実装者側の変異確認までで、レビュー側の実環境での検証は委託の結果に委ねる。round 3 の `mise run verify`（head b43430c7、TMPDIR=/tmp/pelway-844-tmp）は exit 1 で 2/93 が失敗した。`.agents/skills/verify-pelway/verify-run.test.sh` の make_run_dir・locks_dir_ready 系 6 件は、変更を退避した同じツリー（tree f46a5f0）での再実行（TMPDIR=/tmp/pelway-844-t3）でも同じ 6 件が再現した。原因はこのマシンの `/tmp` が `nobody` 所有で、verify-run の `dir_chain_safe` がチェーンの各要素に自分か root の所有を要求するため、/tmp 配下の TMPDIR では必ず失敗すること（/tmp や PC の設定の変更には hatai の許可が要るため、この環境では解消できない）。`scripts/tests/conductor-rebuild.test.sh` のタイミング系 2 件は退避した状態では再現せず単独実行では通るため、負荷下のフレーク。退避した状態での再現は環境起因とみなして先へ進める例外（docs/agents/implement-issue-details.md の手順 6 の定のめ、hatai の 12/7 22:55 JST の決定）に従い、push は `PELWAY_AGENT_SKIP_VERIFY_GATE=1` で行う。このことは PR 本文の「確認方法/検証」にも書く。
 5. 改善案: 委託の雛形の検査が wording pin と JSON 形のテストに分かれているため、起動例の構造変更のたびに両方を直す必要がある。JSON 例を生成する共通ヘルパーを別 Issue で検討する価値がある。
 
@@ -84,3 +84,34 @@
 3. 仮定と解釈: 開発リードはこの round を round 4 と呼ぶが、セキュリティ停止の判定は skill command-team「レビューのラウンド」のとおり「連続したラウンドサマリーの履歴に残る最大の `<R>`」で行う（現在のラウンド数ではない、と明記されている）。履歴は 1・2 で最大 2 のため、この round のサマリーは 3 であり停止条件（最大が 4 以上）には達していないと判断して修正に進んだ。この解釈のずれは報告でも明示する。
 4. 足りなかった情報・検証手段: round 4 の verify は round 3 と同じ環境で、verify-run.test.sh は /tmp が nobody 所有のため確定的に失敗する見込み。round 3 で退避ツリーでの再現を済ませているため、同じ失敗なら環境起因の例外の扱いを続用する。
 5. 改善案: main の決まりが変わったとき、例・写し方の文言・文言 pin の 3 点が同じ PR でそろうかを機械的に確かめる方法（pin の強化か生成の共通化）を別 Issue で検討する価値がある。
+
+## 失敗の筋（round 4 の最終）
+
+- 失敗の筋: 委託の雛形が `instance.review` の間接表現だけに留まり、実装担当が担当名の `codex`・`claude` を provider インスタンス名に写す経路が残る
+  確かめ方: `.agents/skills/implement-issue/SKILL.md` と `.agents/skills/command-team/SKILL.md` の委託表・JSON 例に実値 `codex_review`・`claude_review`・`devin_review` があることを読み、`bash scripts/tests/review-delegation-docs.test.sh` で必須文言の存在を確かめる
+- 失敗の筋: runbook に実装スレッド用の JSON 例だけがあり、レビュー用 `t3_thread_launch` で `modelSelection.instanceId` と `model` の両方をどう入れるかが分からない
+  確かめ方: `docs/agents/grokbot-runbook.md` のレビュー用 JSON 例を読み、`bash scripts/tests/t3-tool-args-docs.test.sh` で最上位キー、`instanceId`、空でない `model`、`runtimeMode`、レビュー用ブランチ、Assigned 行を確かめる
+- 失敗の筋: implement-issue・command-team・runbook のどれかだけが更新され、委託経路ごとに違う手順を読む
+  確かめ方: `bash scripts/tests/review-delegation-docs.test.sh` で 3 文書の同じ規則を確かめ、PR 本文の引用で文面どおり意味を読む
+- 失敗の筋: 具体名を書くことで `agent-team.toml` や `docs/dev-environment.md` との将来のずれが黙って残る
+  確かめ方: 3 文書に main の toml との照合、dev-environment との照合、改名時に同じ PR でそろえる規則があることを読み、`bash scripts/tests/review-delegation-docs.test.sh` で必須文言の存在を確かめる
+- 失敗の筋: レビュー用の起動例の割り当ての行が、実際に渡す runtimeMode と食い違う（Assigned 行に `runtimeMode=` が無い、または Devin CLI 向けの写し方が「外す」になっていて `approval-required` を保証できない）
+  確かめ方: `bash scripts/tests/t3-tool-args-docs.test.sh` で Assigned 行の runtimeMode が最上位の runtimeMode と一致することを確かめ、`bash scripts/tests/review-delegation-docs.test.sh` で Devin CLI 向けが「`approval-required` に換える」手順の文言であることを確かめる
+- 失敗の筋: レビュー用 JSON 例が Codex の形だけを示し、Claude・Devin CLI で必要なブランチ名や Assigned 行の `agent=`、Devin CLI の `runtimeMode` 扱いまで同じに写す
+  確かめ方: `docs/agents/grokbot-runbook.md` の例の直前の説明に、Claude・Devin CLI で換える項目が列挙されていることを読み、`bash scripts/tests/review-delegation-docs.test.sh` で必須文言の存在を確かめる
+
+## 実装者メモ（round 5）
+
+対象 head: b8dbfccfe1026ceee2af209411172bcd3c8655aa（round 5 のレビューが向いた head。修正のコミットはこのあと積む）
+
+レビュー指摘（run 7519769668、devin、request-changes must-fix 1。run 7519770642、claude、approve must-fix 0。いずれも head b8dbfccf）への対応 round。
+
+1. 詰まった箇所: round 4 で失敗の筋を 1 件追加して PR 本文を更新したが、implement-issue:213 の定める `## 失敗の筋（round 4 の最終）` を worklog に書く手順を落とし、最新の最終版（round 1 の 5 項目）と PR 本文（6 項目）がずれたままにした。round 4 の作業で「見直し」の追加だけ書けば足りると読み違えた。
+2. 曖昧だった文: なし。
+3. 仮定と解釈: `(PR)` の印だけの nit（濾田・濱田の表記）は round 4 では対象外としたが、round 5 の devin レビューでは `[文書のずれ]` の印が付いたため対象として直す。名前は自分では確かめられないため、開発リードの指示の伝言どおりであることを明記する形に直す。
+4. 足りなかった情報・検証手段: `thought_level` の指定は T3 のツール説明では devin の options として案内されており、実際に受け付けられた。main の docs/dev-environment.md の記述との食い違いは実環境の挙動が正として指揮役に伝える。
+5. 改善案: 失敗の筋の最終版と PR 本文の項目数がそろっているかを確かめる検査（wording pin か台数の照合）を別 Issue で検討する価値がある。
+
+## 失敗の筋（round 5 の最終）
+
+round 5 は worklog の記録と skill の言い回しの明確化のみで、失敗の筋の項目は round 4 の最終と同じ 6 項目（上の `## 失敗の筋（round 4 の最終）` を参照）。
