@@ -1,14 +1,16 @@
-# main の総点検（Issue #180）。PR の verify（verify.yml）では実行しない重い検査を、
+# main の総点検（Issue #180）。PR の verify（verify.yml）より重い検査を、
 # 毎晩 main に対して実行し、merge 後の main の劣化（テスト・文書検証・依存の健全性）を
 # 翌朝の指揮役の巡回までに検出する。
 #
-# - 対象は PR の verify と重複しない範囲: PostgreSQL を立てた全テスト
+# - 対象は PR より重い検査と毎晩の再検査（verify-test・deny-check は PR でも実行）: PostgreSQL を立てた全テスト
 #   （PR では PELWAY_DATABASE_URL 未設定で飛ぶ DB 結合テストを含む）、hk check --all
 #   （cargo を伴うステップを含む全ステップ。PR の hk-check タスクは cargo を伴わない
 #   3 ステップだけを選ぶ）、cargo deny（コードが変わらなくても新規 advisory で
 #   落ちうる依存の健全性）、v0.7 文書検証
-# - fmt / clippy / fnox / pitchfork / script-test 等は PR の verify が各 PR で
-#   検査済みのためここでは走らせない
+# - mise の個別タスク（fmt / clippy / fnox / pitchfork 等）は PR の verify が
+#   各 PR で検査済みのためここでは走らせない（fmt・clippy 自体は hk-all の
+#   cargo_fmt・cargo_clippy ステップが実行する。script-test は test ジョブが
+#   呼ぶ verify-test の依存に含まれる）
 # - 失敗の通知は notify-grokbot.yml の workflow_run（workflows に nightly を登録）が担う
 # - この workflow に秘密は不要（permissions: contents: read）
 
@@ -80,15 +82,15 @@ jobs:
 
       # verify.yml と同じ導入（mise 公式 Action・キャッシュなし・--locked）。
       - name: Setup mise (official action)
-        uses: jdx/mise-action@v5.3.0
+        uses: jdx/mise-action@v5.4.0
         with:
-          version: v2026.11.5
+          version: v2026.12.0
           install: true
           install_args: --locked
           cache: false
 
       - name: Assert mise version
-        run: mise --version | grep -q "2026\.11\.5" || { echo "::error::mise version mismatch (expected 2026.11.5)"; exit 1; }
+        run: bash scripts/assert-mise-version.sh 2026.12.0
 
       - name: Trust project config
         run: mise trust
@@ -105,7 +107,7 @@ jobs:
             ${{ runner.os }}-cargo-registry-
 
       # ビルド成果物のキャッシュ。ジョブ名 test は verify.yml の test ジョブと同じ
-      # 成果物（cargo test --workspace --locked）を作るためキャッシュを共有する。
+      # 成果物（cargo-nextest と doctest）を作るためキャッシュを共有する。
       - name: Restore build cache
         uses: actions/cache@v6.1.0
         with:
@@ -144,15 +146,15 @@ jobs:
           sudo DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=5 install -y --no-install-recommends libfontconfig1-dev
 
       - name: Setup mise (official action)
-        uses: jdx/mise-action@v5.3.0
+        uses: jdx/mise-action@v5.4.0
         with:
-          version: v2026.11.5
+          version: v2026.12.0
           install: true
           install_args: --locked
           cache: false
 
       - name: Assert mise version
-        run: mise --version | grep -q "2026\.11\.5" || { echo "::error::mise version mismatch (expected 2026.11.5)"; exit 1; }
+        run: bash scripts/assert-mise-version.sh 2026.12.0
 
       - name: Trust project config
         run: mise trust
@@ -178,6 +180,9 @@ jobs:
       - name: Fetch dependencies
         run: mise run fetch
 
+      - name: Install client dependencies
+        run: mise run client:bootstrap
+
       # cargo_fmt / cargo_clippy / cargo_check を含む全ステップ。
       # cargo を伴う検査が二重に走るのは nightly なので許容する（PR の CI 方針とは別）。
       - name: hk check --all
@@ -196,15 +201,15 @@ jobs:
           persist-credentials: false
 
       - name: Setup mise (official action)
-        uses: jdx/mise-action@v5.3.0
+        uses: jdx/mise-action@v5.4.0
         with:
-          version: v2026.11.5
+          version: v2026.12.0
           install: true
           install_args: --locked
           cache: false
 
       - name: Assert mise version
-        run: mise --version | grep -q "2026\.11\.5" || { echo "::error::mise version mismatch (expected 2026.11.5)"; exit 1; }
+        run: bash scripts/assert-mise-version.sh 2026.12.0
 
       - name: Trust project config
         run: mise trust
