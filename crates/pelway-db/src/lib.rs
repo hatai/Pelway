@@ -27,7 +27,7 @@
 //!
 //! ```sh
 //! PELWAY_DATABASE_URL=postgres://pelway:pelway-dev@127.0.0.1:55432/pelway \
-//!   cargo test -p pelway-db -- --nocapture
+//!   cargo nextest run -p pelway-db --no-capture
 //! ```
 
 #![forbid(unsafe_code)]

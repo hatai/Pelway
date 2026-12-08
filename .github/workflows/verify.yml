@@ -1,7 +1,7 @@
 # Pelway のPR品質検査（main 向け Pull Request と main への push）。
 # ローカルの公式確認（mise run verify）と同じ検査を GitHub-hosted runner で回す。
 # 方針は docs/dev-environment.md に従う:
-#   - ツールのバージョンは mise.toml / mise.lock が単一の管理元（Rust 1.96.0、hk 2.11.1 等）
+#   - ツールのバージョンは mise.toml / mise.lock が単一の管理元（Rust 1.99.1、hk 2.11.1 等）
 #   - mise の導入は公式 Action（jdx/mise-action）。mise-action のツールキャッシュは
 #     復元内容を mise.lock と突き合わせないため使わない（cache: false）。cargo の
 #     レジストリとビルド成果物だけは actions/cache で保存する
@@ -19,18 +19,25 @@ on:
   # main への push でも走らせる: octocov が main のカバレッジレポートを artifact に保存する
   # （main のレポートは main での run でしか保存されない。octocov README v0.83.5）。
   push:
-    branches: [main]
+    branches: [main, "trunk-merge/**"]
   pull_request:
     branches: [main]
+    # ドラフト解除（ready_for_review）でも走らせるため types を明示する
+    # （既定は opened / synchronize / reopened で ready_for_review を含まない）。
+    # ドラフト状態での起動は、各ジョブの if（draft == false）で抑止する。
+    types: [opened, synchronize, reopened, ready_for_review]
   workflow_dispatch:
 
-# この workflow は秘密を使わないため、権限は読み取りのみに制限する。
+# 権限は読み取りのみに制限する。秘密は Trunk への試験結果のアップロードだけが使う。
 permissions:
   contents: read
 
-# 同じPRで新しい push が来たら古い実行を打ち切る。
+# 同じ PR で新しい push が来たら古い実行を打ち切る。push イベント（main・trunk-merge/**）
+# は sha をグループに入れて互いに独立させる: 同じグループで待機する実行は後続に置き換えられ、
+# 間のコミットの検査と octocov のベースライン保存が欠けるため、異なる SHA の push は互いに打ち切らない
+# （sha でグループ化する push・workflow_dispatch では、同じ sha の実行が重なったときも先行を打ち切る）
 concurrency:
-  group: verify-${{ github.ref }}
+  group: verify-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
   cancel-in-progress: true
 
 env:
@@ -60,7 +67,8 @@ jobs:
   verify:
     name: mise run verify
     needs: [static, lint, test]
-    if: always()
+    # ドラフトの PR では集約も走らせない（needs が skipped になり失敗扱いになるのを防ぐ）。
+    if: always() && (github.event_name != 'pull_request' || github.event.pull_request.draft == false)
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -81,6 +89,8 @@ jobs:
   # cargo を伴わない検査。待ち時間は短い（ツール導入を含めても 1 分程度）。
   static:
     name: static (hk / fnox / pitchfork)
+    # ドラフトの PR では走らない（実装中のイテレーションはローカルの verify ゲートで検査済み）。
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -92,22 +102,22 @@ jobs:
           persist-credentials: false
 
       # mise 公式 Action で mise 本体の導入とツールの導入を行う（curl / インストーラ不使用）。
-      # - version: mise 本体を 2026.11.5 に固定（mise.toml の min_version を満たす検証済みバージョン）
+      # - version: mise 本体を 2026.12.0 に固定（mise.toml の min_version を満たす検証済みバージョン。HTTP 618 をリトライする最初の版、Issue #904）
       # - install_args: --locked で mise.lock 通りの導入を強制（lock と不一致なら fail）
       # - cache: false — mise-action のツールキャッシュは復元内容を mise.lock と突き合わせない
       #   （公式の注意）。リモートキャッシュを使わない方針のため無効化する。追加の cache も足さない。
       # jdx/mise-action のコミット sha は GitHub 公式 lockfile（.github/workflows/actions.lock）
-      # で固定する。workflow 側は公式 lock 生成が書き換えた具体タグ @v5.2.9 を参照する。
+      # で固定する。workflow 側は公式 lock 生成が書き換えた具体タグ @v5.3.0 を参照する。
       - name: Setup mise (official action)
-        uses: jdx/mise-action@v5.3.0
+        uses: jdx/mise-action@v5.4.0
         with:
-          version: v2026.11.5
+          version: v2026.12.0
           install: true
           install_args: --locked
           cache: false
 
       - name: Assert mise version
-        run: mise --version | grep -q "2026\.11\.5" || { echo "::error::mise version mismatch (expected 2026.11.5)"; exit 1; }
+        run: bash scripts/assert-mise-version.sh 2026.12.0
 
       # 公式 Action が mise install --locked 済み。ここでは信頼登録のみ（冪等）。
       - name: Trust project config
@@ -120,11 +130,28 @@ jobs:
 
       # hk / fnox / pitchfork の検査。cargo を伴わないためビルド成果物のキャッシュは不要。
       - name: Verify (mise run verify-static)
+        id: verify_static
         run: mise run verify-static
+
+      # client の bun test が書く JUnit XML を Trunk に送る。verify-static が失敗したときも送り、
+      # キャンセルされたときだけ送らない。アップロードの失敗で検査の結果を上書きしない。
+      # trunk-io/analytics-uploader のコミット sha は .github/workflows/actions.lock で固定する。
+      - name: Upload Test Results to Trunk
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        uses: trunk-io/analytics-uploader@v3.0.0
+        with:
+          junit-paths: client/junit.xml
+          org-slug: ${{ secrets.TRUNK_ORG_URL_SLUG }}
+          test-collection-id: J5pQTJbf
+          token: ${{ secrets.TRUNK_API_TOKEN }}
+          previous-step-outcome: ${{ steps.verify_static.outcome }}
 
   # 整形と clippy。clippy は型検査も行うため、cargo check は別に走らせない。
   lint:
     name: lint (fmt / clippy)
+    # ドラフトの PR では走らない（実装中のイテレーションはローカルの verify ゲートで検査済み）。
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -144,15 +171,15 @@ jobs:
           sudo DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=5 install -y --no-install-recommends libfontconfig1-dev
 
       - name: Setup mise (official action)
-        uses: jdx/mise-action@v5.3.0
+        uses: jdx/mise-action@v5.4.0
         with:
-          version: v2026.11.5
+          version: v2026.12.0
           install: true
           install_args: --locked
           cache: false
 
       - name: Assert mise version
-        run: mise --version | grep -q "2026\.11\.5" || { echo "::error::mise version mismatch (expected 2026.11.5)"; exit 1; }
+        run: bash scripts/assert-mise-version.sh 2026.12.0
 
       - name: Trust project config
         run: mise trust
@@ -193,6 +220,8 @@ jobs:
   # テスト。cargo test は cargo build と同じ成果物を作るため、build は別に走らせない。
   test:
     name: test (cargo test)
+    # ドラフトの PR では走らない（実装中のイテレーションはローカルの verify ゲートで検査済み）。
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -207,15 +236,15 @@ jobs:
           sudo DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=5 install -y --no-install-recommends libfontconfig1-dev
 
       - name: Setup mise (official action)
-        uses: jdx/mise-action@v5.3.0
+        uses: jdx/mise-action@v5.4.0
         with:
-          version: v2026.11.5
+          version: v2026.12.0
           install: true
           install_args: --locked
           cache: false
 
       - name: Assert mise version
-        run: mise --version | grep -q "2026\.11\.5" || { echo "::error::mise version mismatch (expected 2026.11.5)"; exit 1; }
+        run: bash scripts/assert-mise-version.sh 2026.12.0
 
       - name: Trust project config
         run: mise trust
@@ -248,9 +277,24 @@ jobs:
 
       # ローカルと同じ検査: test / script-test
       - name: Verify (mise run verify-test)
+        id: verify_test
         run: mise run verify-test
 
-  # カバレッジの増減計測（octocov）。品質ゲート（verify ジョブ）とは独立に走らせる:
+      # cargo-nextest が書く JUnit XML を Trunk に送る。verify-test が失敗したときも送り、
+      # キャンセルされたときだけ送らない。アップロードの失敗で検査の結果を上書きしない。
+      # 2 回の nextest 実行は profile ごとに別の target/nextest/<profile>/junit.xml に出る。
+      - name: Upload Test Results to Trunk
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        uses: trunk-io/analytics-uploader@v3.0.0
+        with:
+          junit-paths: target/nextest/**/junit.xml
+          org-slug: ${{ secrets.TRUNK_ORG_URL_SLUG }}
+          test-collection-id: feM4PSyc
+          token: ${{ secrets.TRUNK_API_TOKEN }}
+          previous-step-outcome: ${{ steps.verify_test.outcome }}
+
+  # カバレッジレポートの生成・保存（octocov）。品質ゲート（verify ジョブ）とは独立に走らせる:
   #   - 計測ビルド（-C instrument-coverage）とゲートビルドの target / キャッシュを分離する
   #   - カバレッジツールの故障で品質ゲートがブロックされないようにする
   # （ジョブは並列なので PR の待ち時間は増えない）
@@ -259,14 +303,14 @@ jobs:
   # 添えて計測対象に戻す。RLS テストの失敗はこのジョブに閉じ、品質ゲート（static / lint /
   # test）の必須チェックには影響しない（verify 集約ジョブの needs に coverage は無い）。
   coverage:
-    name: octocov (coverage diff)
+    name: octocov (coverage report)
     runs-on: ubuntu-24.04
     timeout-minutes: 45
+    # coverage は main での実行だけに絞る（push によるベースラインの保存と、main に対する手動実行）。
+    # PR では実行しない: ゲートではなく情報提供のみで、マシン時間の割に使われていないため。
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     permissions:
       contents: read
-      # PR へのカバレッジコメント投稿に必要。fork PR の読み取り専用 token では投稿が
-      # スキップされるだけで job は落とさない。
-      pull-requests: write
       # base ブランチ（main）の過去レポート artifact の取得と、保存のたびに前の main の
       # レポート artifact を削除する掃除に必要（octocov-action の公式例が actions: write
       # を付与）。
@@ -305,24 +349,24 @@ jobs:
           sudo DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=5 install -y --no-install-recommends libfontconfig1-dev
 
       # verify ジョブと同じ導入（mise 公式 Action・キャッシュなし・--locked）。
-      # rust 1.96.0 に llvm-tools-preview 成分が入る（mise.toml の components で宣言）。
+      # rust 1.99.1 に llvm-tools 成分が入る（mise.toml の components で宣言）。
       - name: Setup mise (official action)
-        uses: jdx/mise-action@v5.3.0
+        uses: jdx/mise-action@v5.4.0
         with:
-          version: v2026.11.5
+          version: v2026.12.0
           install: true
           install_args: --locked
           cache: false
 
       - name: Assert mise version
-        run: mise --version | grep -q "2026\.11\.5" || { echo "::error::mise version mismatch (expected 2026.11.5)"; exit 1; }
+        run: bash scripts/assert-mise-version.sh 2026.12.0
 
       - name: Trust project config
         run: mise trust
 
       # coverage ジョブは mise run verify を走らせないため、ここで同じ存在確認をする。
       # 欠けていれば cargo llvm-cov 実行中の暗黙の rustup 自動ダウンロードには頼らない。
-      - name: Assert llvm-tools-preview is present
+      - name: Assert llvm-tools is present
         run: mise run toolchain-check
 
       # 計測ビルドはプロファイルが通常と違うため、ゲートビルドとは別のキャッシュにする。
@@ -369,8 +413,8 @@ jobs:
           PELWAY_DATABASE_URL: postgres://postgres:postgres@localhost:5432/postgres
         run: mise run coverage
 
-      # octocov で PR コメント（増減表示）を作る。レポートの保存・比較は
-      # GitHub Actions の artifact のみ（.octocov.yml の report.datastores / diff.datastores）。
+      # octocov で coverage レポートを作る。レポートの保存は
+      # GitHub Actions の artifact のみ（.octocov.yml の report.datastores）。
       # artifact への保存には ACTIONS_RUNTIME_TOKEN が必要で、これは run: ステップには
       # 渡されず action のコンテキストでしか取れないため、公式の octocov-action 経由で
       # 実行する（action は gh-setup で octocov 本体を導入し actions/github-script から
@@ -387,7 +431,8 @@ jobs:
   # 数え方は scripts/pr-size.sh（linguist-generated とバイナリは除く）。
   pr-size:
     name: pr-size
-    if: github.event_name == 'pull_request'
+    # ドラフトの PR では走らない。
+    if: github.event_name == 'pull_request' && github.event.pull_request.draft == false
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:

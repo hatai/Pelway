@@ -16,6 +16,9 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
+    # verify と足並みを揃え、ドラフト解除（ready_for_review）でも走らせる。
+    # ドラフト状態での起動は、各ジョブの if（draft == false）で抑止する。
+    types: [opened, synchronize, reopened, ready_for_review]
   workflow_dispatch:
 
 # この workflow は秘密を使わず、結果も書き戻さないため、権限は読み取りのみに制限する。
@@ -33,6 +36,8 @@ env:
 jobs:
   gitleaks:
     name: gitleaks (secrets)
+    # ドラフトの PR では走らない（verify と足並みを揃える）。
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -45,14 +50,14 @@ jobs:
 
       # mise.toml の全ツール（rust など）は入れず、このジョブで使う CLI だけを --locked で入れる。
       - name: Setup mise (official action)
-        uses: jdx/mise-action@v5.3.0
+        uses: jdx/mise-action@v5.4.0
         with:
-          version: v2026.11.5
+          version: v2026.12.0
           install: false
           cache: false
 
       - name: Assert mise version
-        run: mise --version | grep -q "2026\.11\.5" || { echo "::error::mise version mismatch (expected 2026.11.5)"; exit 1; }
+        run: bash scripts/assert-mise-version.sh 2026.12.0
 
       - name: Trust project config
         run: mise trust
@@ -79,6 +84,8 @@ jobs:
   # 出典: https://hub.docker.com/r/semgrep/semgrep （タグ 1.186.0 の manifest list の digest）
   semgrep:
     name: semgrep (code patterns)
+    # ドラフトの PR では走らない（verify と足並みを揃える）。
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     container:
@@ -94,6 +101,8 @@ jobs:
 
   osv-scanner:
     name: osv-scanner (dependencies)
+    # ドラフトの PR では走らない（verify と足並みを揃える）。
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -103,14 +112,14 @@ jobs:
           persist-credentials: false
 
       - name: Setup mise (official action)
-        uses: jdx/mise-action@v5.3.0
+        uses: jdx/mise-action@v5.4.0
         with:
-          version: v2026.11.5
+          version: v2026.12.0
           install: false
           cache: false
 
       - name: Assert mise version
-        run: mise --version | grep -q "2026\.11\.5" || { echo "::error::mise version mismatch (expected 2026.11.5)"; exit 1; }
+        run: bash scripts/assert-mise-version.sh 2026.12.0
 
       - name: Trust project config
         run: mise trust
