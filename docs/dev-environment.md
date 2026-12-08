@@ -9,7 +9,7 @@
 | ツール | 役割 | このリポジトリでの採否 |
 |---|---|---|
 | [mise](https://mise.jdx.dev) | 言語・ツール・環境変数の管理 | 採用。`mise.toml` がバージョンの単一管理元。グローバル設定（`mise use -g`）は使わない |
-| Rust（rustc / cargo / rustfmt / clippy） | 言語とビルド | 採用。mise 経由で 1.96.0 を固定し、`components` に rustfmt・clippy を明示する。`rust-toolchain.toml` は置かない（バージョン宣言を mise.toml に一本化するため） |
+| Rust（rustc / cargo / rustfmt / clippy） | 言語とビルド | 採用。mise 経由で 1.99.1 を固定し、`components` に rustfmt・clippy を明示する。`rust-toolchain.toml` は置かない（バージョン宣言を mise.toml に一本化するため） |
 | [mr boxington](https://mr-boxington.jdx.dev)（`mbx`） | Cargo ビルドの共有キャッシュ | 採用。mise の `mr_boxington = true` オプションで cargo をラップ（ローカルキャッシュのみ。リモートキャッシュは設定しない） |
 | [hk](https://hk.jdx.dev) | git hook の管理 | 採用。`hk.pkl` に手順を定義し、フックはリポジトリローカルの Git 設定にインストール |
 | [typos](https://github.com/crate-ci/typos) | スペルチェッカ | 採用。`hk.pkl` の `Builtins.typos` ステップ（pre-commit と `hk check --all`＝CI で実行）。ツールは mise で 1.52.0 に固定し、除外は `typos.toml` に置く |
@@ -119,25 +119,26 @@ Cargo 系タスクはすべて `--locked` 付き。`Cargo.lock` が更新を要�
 | `static` | `static (hk / fnox / pitchfork)` | `verify-static`（hk / fnox / pitchfork / cargo-deny / actions-lock / shellcheck / client）＋ `mise exec -- jactionlint` | 使わない（cargo-deny は cargo metadata を読むだけでコンパイルしない） |
 | `lint` | `lint (fmt / clippy)` | `verify-lint` | clippy |
 | `test` | `test (cargo test)`（表示名。実際の通常テストは cargo-nextest） | `verify-test` | test |
-| `coverage` | `octocov (coverage diff)` | `coverage` タスク ＋ `k1LoW/octocov-action`（octocov 本体は v0.83.5 に固定） | 計測ビルド |
+| `coverage` | `octocov (coverage report)` | `coverage` タスク ＋ `k1LoW/octocov-action`（octocov 本体は v0.83.5 に固定） | 計測ビルド |
 | `pr-size` | `pr-size` | `scripts/pr-size.sh`（mise を使わない） | 使わない |
 | `verify` | `mise run verify` | 上の 3 ジョブの集約 | — |
 
 - `.github/workflows/verify.yml` が、`main` 向け Pull Request と手動実行（`workflow_dispatch`）で実行する。main への push でも実行し、その run が main のカバレッジレポートを artifact に保存する。Trunk Merge Queue のテスト用に `trunk-merge/**` への push でも実行し、このときは coverage を実行しない。`.trunk/trunk.yaml` はキューが待つ required status として `mise run verify` を登録する。
-- Pull Request での実行タイミング: `pull_request` の types は `opened` / `synchronize` / `reopened` / `ready_for_review`（ドラフト解除でも走らせるため既定に `ready_for_review` を足す）。ドラフト状態の PR では verify の全ジョブ（集約 `mise run verify` と `pr-size` を含む）がジョブレベルの `if`（`draft == false`）で起動しない。実装中のイテレーションは、ゲートを通した push ではローカルの verify ゲート（`scripts/agent-gh-verify-gate`）で検査済みのため、ドラフト段階の CI は重複になる（`PELWAY_AGENT_SKIP_VERIFY_GATE` でゲートを外した push はドラフト段階では検出されず、ready 後の実行で検出される）。security-scan も同じ types とドラフト抑止に揃えてある。
-- concurrency: グループは `verify-${{ github.event_name == 'pull_request' && github.ref || github.sha }}` で、Pull Request では ref（PR ごと）、push（main・`trunk-merge/**`）では sha（コミットごと）に分かれる。`cancel-in-progress` は常に true だが、push はグループが sha ごとに分かれるため実質 PR にだけ効く。pull_request では同じ PR の古い run を打ち切り、push ではすべて完走させる。ref だけでグループ化すると、main で実行中の run がある間に push されたコミットが待機に入り、さらに次の push が待機を置き換えて間のコミットの検査とベースライン保存が欠けるため（GitHub Actions は同じグループで待機する run を 1 件だけしか持たず、新しい run が待機中の run を置き換える）。
+- Pull Request での実行タイミング: `pull_request` の types は `opened` / `synchronize` / `reopened` / `ready_for_review`（ドラフト解除でも走らせるため既定に `ready_for_review` を足す）。ドラフト状態の PR では verify の PR で動くジョブ（集約 `mise run verify` と `pr-size` を含む）がジョブレベルの `if`（`draft == false`）で起動しない（`coverage` は PR では実行しないため対象外で、main への push と手動実行に絞る別の `if` を持つ）。実装中のイテレーションは、ゲートを通した push ではローカルの verify ゲート（`scripts/agent-gh-verify-gate`）で検査済みのため、ドラフト段階の CI は重複になる（`PELWAY_AGENT_SKIP_VERIFY_GATE` でゲートを外した push はドラフト段階では検出されず、ready 後の実行で検出される）。security-scan も同じ types とドラフト抑止に揃えてある。
+- concurrency: グループは `verify-${{ github.event_name == 'pull_request' && github.ref || github.sha }}` で、Pull Request では ref（PR ごと）、push（main・`trunk-merge/**`）では sha（コミットごと）に分かれる。`cancel-in-progress` は常に true だが、push はグループが sha ごとに分かれるため、Pull Request の古い run の打ち切りと、sha でグループ化する push・workflow_dispatch で同じ sha の実行が重なったときに効く（後から始まった実行が先行を打ち切る）。pull_request では同じ PR の古い run を打ち切り、push では同じ sha の push や手動実行が重ならない限り完走する。ref だけでグループ化すると、main で実行中の run がある間に push されたコミットが待機に入り、さらに次の push が待機を置き換えて間のコミットの検査とベースライン保存が欠けるため（GitHub Actions は同じグループで待機する run を 1 件だけしか持たず、新しい run が待機中の run を置き換える）。
 
   | イベント | グループ | 古い run の打ち切り | 完走の保証 |
   |---|---|---|---|
   | pull_request（非ドラフト） | ref（PR ごと） | 同じ PR の古い run を打ち切る | 最新の push だけ |
-  | push（main） | sha（コミットごと） | なし | すべての push が完走 |
-  | push（trunk-merge/**） | sha（コミットごと） | なし | すべての検証が完走 |
-  | workflow_dispatch | sha | なし | すべて完走 |
+  | push（main） | sha（コミットごと） | 同じ sha の push・手動実行が重なれば打ち切られる | 重ならない限りすべての push が完走 |
+  | push（trunk-merge/**） | sha（コミットごと） | 同じ sha の push・手動実行が重なれば打ち切られる | 重ならない限りすべての push が完走 |
+  | workflow_dispatch | sha | 同じ sha の古い run を打ち切る | 同じ sha の実行が重ならない限り完走 |
 - `.github/workflows/codeql.yml` が、Code Scanning（CodeQL）を advanced setup で実行する（Issue #1034。以前は GitHub のデフォルトセットアップが PR ごとに走っていた）。トリガーは main への push・週 1 回の schedule・`workflow_dispatch` で、Pull Request では走らない。言語マトリクスは `rust` / `actions` / `javascript-typescript` / `python` の 4 言語で、rust は `build-mode: none`（rust-analyzer による抽出。フルビルドは要らないがランナーに rustup / cargo が必要で、ubuntu-latest のプリインストールを使う）。デフォルトセットアップとの二重構成を避けるため、リポジトリ設定のデフォルトセットアップ側は無効化してある前提で、無効化はコードでは行えずリポジトリ設定画面での操作になる。concurrency は sha ごとのグループで、同じ sha の重複だけが打ち切られ、異なる push のスキャンはすべて完走する。
 - `.github/workflows/impacted-targets.yml` が、`main` 向け Pull Request の head commit ごとに Trunk Merge Queue へ impacted targets を送る。Pelway には依存関係から build target を計算する Bazel / Nx のような仕組みが無いため、初期導入では `trunk mergequeue upload-impacted-targets --all` ですべての PR を全 target に影響するものとして送る。この申告は過小申告にならない代わりに、Parallel mode の検査対象を絞る効果は無い。top-level folder で推定すると folder をまたぐ相互作用を独立に扱ってしまうため使わない。認証には Trunk API token を使わず、`trunk-io/login` が GitHub Actions の OIDC token を短期の Trunk ログインに交換する。workflow レベルの権限は空にし、`upload` ジョブにだけ `id-token: write` を付与する。
 - クライアント（`yeslogic-fontconfig-sys` など）のビルドに必要な Linux システムパッケージは、cargo をビルドする `lint` / `test` / `coverage` の各ジョブで `apt-get` により `libfontconfig1-dev` を入れる（Ubuntu 24.04 では `libfontconfig-dev` を引く移行パッケージ。`fontconfig.pc` を提供する）。`static` ジョブは cargo を伴わないため要らない。`mise bootstrap`（apt:podman・sudo）は使わない。ツールのバージョンは `mise.toml` / `mise.lock` に従う。
-- mise の導入は公式 Action（`jdx/mise-action`）で行う。`version: v2026.11.5`・`install_args: --locked`・`cache: false` を指定し、導入後にバージョンを検証している。mise-action のツールキャッシュは復元内容を `mise.lock` と突き合わせない（公式の注意）ため無効化し、ダウンロード用のキャッシュも足さない。Action 参照の sha 固定には GitHub 公式 lockfile（`.github/workflows/actions.lock`、担当が `gh actions-lock` で生成）を使う。workflow 側の参照は `actions/checkout@v7.0.1`、`jdx/mise-action@v5.3.0`、`actions/cache@v6.1.0`。公式タグが指すコミットはそれぞれ `3d3c42e5aac5ba805825da76410c181273ba90b1`、`924e7c586e33d7d4bae9c14e26c5d22e2beb6e78`、`55cc8345863c7cc4c66a329aec7e433d2d1c52a9`。
+- mise の導入は公式 Action（`jdx/mise-action`）で行う。`version: v2026.12.0`・`install_args: --locked`・`cache: false` を指定し、導入後に `scripts/assert-mise-version.sh` でバージョンを検証している（例外: `security-scan` は `install: false` で mise 本体だけを入れ、Assert の後に各 CLI を `mise install --locked` で導入する）。mise 本体は v2026.12.0 以降に固定する。上流では v2026.11.5 が HTTP 618（release の download URL のキャッシュ済み 302 の JWT 失効）を成功扱いし、エラーページをダウンロードとして保存する不具合があり、v2026.12.0 がこれをリトライする（jdx/mise #16284・#16283）。Pelway で観測されたのは、`mise install --locked` が `Checksum mismatch` や packslip の JSON エラーで落ちる形で、応答の中身は復元できなかったため同じ不具合に当たったとの推定（Issue #904 の切り分けコメント）。版は workflow 間で 1 つに揃え、`scripts/tests/mise-pin.test.sh` が `version:` と `Assert mise version` の一致を検査する。上げるときは同リリースの Breaking Changes が `mise.toml` に無いことと、上げる先の版で `mise install --locked` と `mise run verify` が通ることを確かめる。mise-action のツールキャッシュは復元内容を `mise.lock` と突き合わせない（公式の注意）ため無効化し、ダウンロード用のキャッシュも足さない。Action 参照の sha 固定には GitHub 公式 lockfile（`.github/workflows/actions.lock`、担当が `gh actions-lock` で生成）を使う。workflow 側の参照は `actions/checkout@v7.0.1`、`jdx/mise-action@v5.3.0`、`actions/cache@v6.1.0`。公式タグが指すコミットはそれぞれ `3d3c42e5aac5ba805825da76410c181273ba90b1`、`924e7c586e33d7d4bae9c14e26c5d22e2beb6e78`、`55cc8345863c7cc4c66a329aec7e433d2d1c52a9`。
 - この workflow の検査自体に秘密は不要だが、Trunk Flaky Tests への JUnit XML の upload が `secrets.TRUNK_ORG_URL_SLUG` と `secrets.TRUNK_API_TOKEN` を使う。workflow 全体の既定の権限は `contents: read` のみで、`coverage` ジョブだけがジョブ単位で `actions: write`（octocov の過去レポート artifact の取得と、保存のたびの前レポート削除）を追加する。PR で coverage を実行しなくなったため `pull-requests: write`（PR コメント投稿用だった）は外してある。`fnox-check` は `fnox list`（定義一覧の確認）のみで、秘密値の取得・表示はしない。
+
 
 ### CI 固有の cargo 設定
 
@@ -176,7 +177,7 @@ debuginfo を落としても検査の中身（clippy の警告もテストの結
 
 ### カバレッジ
 
-- カバレッジの計測は同じ workflow の `coverage` ジョブで行う（品質ゲートとは独立）。実行は main に対する push と main に対する手動実行だけに絞る（main 以外の ref への手動実行でも走らない）: ゲートではなく情報提供のみで、マシン時間の割に PR での増減表示は判断に使われていないため（Issue #1035）。main の run でベースラインのレポートが artifact に保存され、推移の計測は残る。cargo-llvm-cov（`--no-cfg-coverage` 付き。`cfg(coverage)` で nightly 専用 `#![feature]` を有効にする依存があると stable の E0554 になるため）で LCOV を `lcov.info` に出す。`.octocov.yml` の `comment:`（PR へのカバレッジコメント）は PR で coverage が走らなくなったため発火しない（設定は残置）。
+- カバレッジの計測は同じ workflow の `coverage` ジョブで行う（品質ゲートとは独立）。実行は main に対する push と main に対する手動実行だけに絞る（main 以外の ref への手動実行でも走らない）: ゲートではなく情報提供のみで、マシン時間の割に PR での増減表示は判断に使われていないため（Issue #1035）。main の run でベースラインのレポートが artifact に保存され、推移の計測は残る。cargo-llvm-cov（`--no-cfg-coverage` 付き。`cfg(coverage)` で nightly 専用 `#![feature]` を有効にする依存があると stable の E0554 になるため）で LCOV を `lcov.info` に出す。`.octocov.yml` の `comment:`（PR へのカバレッジコメント）は PR で coverage が走らなくなったため削除してある。
 - coverage ジョブは PostgreSQL のサービスコンテナ（nightly の test ジョブと同じ 16 系・digest 固定）に `PELWAY_DATABASE_URL`（スーパーユーザーの `postgres` ユーザー）で接続し、pelway-db の RLS テストを実行したうえで計測する（#161。#157 の `--exclude pelway-db` を解除）。ロール（`pelway_app`・`pelway_admin`・`pelway_audit`）はマイグレーションが作るため、ジョブでのロール作成ステップは無い。RLS テストの失敗は coverage ジョブに閉じ、品質ゲート（`static` / `lint` / `test`）の必須チェックには影響しない。
 - cargo-llvm-cov は `mise.toml` の `[tools]` で `"aqua:taiki-e/cargo-llvm-cov" = "0.6.17"` と宣言し、`mise.lock` が URL と checksum で取得物を固定する（CI は `mise run coverage`。mise.toml のタスクが cargo-llvm-cov を呼ぶ）。ソースから `cargo install` するとビルドに 45 秒ほどかかるため、事前ビルド済みのバイナリを使う。
 - octocov も `mise.toml` の `[tools]` で `"aqua:k1LoW/octocov" = "0.83.5"` と宣言し、`mise.lock` が URL と checksum で取得物を固定する。CI での実行は公式の `k1LoW/octocov-action`（actions.lock で sha 固定）経由で行う。レポートの artifact 保存に必要な `ACTIONS_RUNTIME_TOKEN` は `run:` ステップには渡されず action のコンテキストでしか取れないためです（octocov 本体は action の `version` + `checksum` 入力で v0.83.5 に固定。checksum は `mise.lock` が固定するのと同一のリリースアセット `octocov_v0.83.5_linux_amd64.tar.gz` の sha256）。レポートの保存は `.octocov.yml` の `report.datastores`（GitHub Actions の artifact）で行う。PR で coverage を実行しないため、`.octocov.yml` には PR へのコメント（`comment:`）と比較（`diff:`）の設定を置かない。
@@ -185,12 +186,12 @@ debuginfo を落としても検査の中身（clippy の警告もテストの結
 ### その他のジョブ
 
 - workflow の静的検査は jactionlint（`mise.toml` で `2.5.0` をピン）を `static` ジョブの mise-action のあとに実行する。jactionlint は actions.lock による sha 固定を受け付ける。lock 生成後、暫定の inline ignore は撤去済み。
-- `.github/workflows/mise-bump.yml` が、毎週月曜（UTC）と手動実行で、`mise upgrade --bump --no-global --minimum-release-age 7d --yes` により `[tools]` のバージョンを更新し、`chore/mise-tools-bump` ブランチのローリング PR を1本作る・更新する。dependabot は mise.toml を解釈できないため mise 自身に更新させる（rust の inline table を含む mise.toml と mise.lock を一貫して書き換える）。`--minimum-release-age 7d` で公開直後の版を除外する。mise 本体（`min_version`・mise-action の `version` ピン）は対象外。PR 作成は `GITHUB_TOKEN` + `gh` CLI で、専用 action は使わない。workflow レベルの `permissions` は空で、bump ジョブにだけ `contents: write` / `pull-requests: write` を付与する。GITHUB_TOKEN 製 PR の `pull_request` run は承認待ちになるため、`verify` が自動で走らない場合は PR の checks から `Approve workflows to run` を一度押す。
+- `.github/workflows/mise-bump.yml` が、毎週月曜（UTC）と手動実行で、`mise upgrade --bump --no-global --minimum-release-age 7d --yes` により `[tools]` のバージョンを更新し、`chore/mise-tools-bump` ブランチのローリング PR を1本作る・更新する。dependabot は mise.toml を解釈できないため mise 自身に更新させる（rust の inline table を含む mise.toml と mise.lock を一貫して書き換える）。`--minimum-release-age 7d` で公開直後の版を除外する。mise 本体（`min_version`・mise-action の `version` ピン）は対象外。PR 作成は `GITHUB_TOKEN` + `gh` CLI で、専用 action は使わない。workflow レベルの `permissions` は空で、bump ジョブにだけ `contents: write` / `pull-requests: write` / `actions: write` を付与する（`actions: write` は PR 作成・更新後に verify を bump ブランチへ workflow_dispatch で起動するため）。GITHUB_TOKEN 製 PR の `pull_request` run は承認待ちになるため、`verify` が自動で走らない場合は PR の checks から `Approve workflows to run` を一度押す。
 - GitHub 上での実際の run は未確認（作業ログ: `docs/worklogs/2026-11-10-platform-pr-ci-r1.md`）。
 
 ### nightly（main の総点検）
 
-- `.github/workflows/nightly.yml` が、毎日 21:00 UTC（06:00 JST）と手動実行（`workflow_dispatch`）で main に対して実行する。PR の verify では回せない重い検査を対象にし、merge 後の main の劣化を翌朝の指揮役の巡回までに検出する（Issue #180）。
+- `.github/workflows/nightly.yml` が、毎日 19:00 UTC（04:00 JST）の定期実行は main に対して行い、手動実行（`workflow_dispatch`）はブランチ制限がなく選択したブランチに対して実行する。PR より重い検査（PostgreSQL ありの verify-test、hk check --all）と、依存関係の毎晩の再検査（deny-check は PR でも実行するが新規 advisory で落ちうる）を対象にし、merge 後の main の劣化を翌朝の指揮役の巡回までに検出する（Issue #180）。
 - ジョブ構成:
 
 | ジョブ | 実行するもの | PR の verify との違い |
@@ -200,7 +201,7 @@ debuginfo を落としても検査の中身（clippy の警告もテストの結
 | `deps` | `mise run deny-check`（cargo-deny） | コードが変わらなくても新規 advisory で落ちうるため、main に対して毎晩確かめ直す |
 | `docs-v07` | `python3 docs/technical/v0.7/verification/verify.py` | PR では実行していない文書検証 |
 
-- fmt / clippy / fnox / pitchfork / jactionlint 等は PR の verify が各 PR で検査済みのため nightly では走らせない。
+- mise の個別タスク（fmt / clippy / fnox / pitchfork / jactionlint 等）は PR の verify が各 PR で検査済みのため nightly では走らせない（fmt・clippy 自体は hk-all の cargo_fmt・cargo_clippy ステップが実行する）。
 - `test` ジョブの PostgreSQL は `postgres:16-alpine` を digest 固定した service コンテナ（`PELWAY_DATABASE_URL` はスーパーユーザーの `postgres` ユーザー）。scratch database はテストごとに作られ、終了時に消える。
 - v0.7 の verify.py は、原本（`/workspace/pelway-technical-docs`）と凍結 ZIP が原本作成環境にだけ存在するため、それらを `not-run` として結果 JSON に記録し、リポジトリ内で確かめられる検査（コピーの hash・相対リンク・節対応・アンカー・UI 文言）だけで合否を判定する。
 - 通知は `notify-grokbot.yml` の `workflow_run`（`workflows` に `nightly` を登録）が担う。成功は `digest`、失敗は `immediate` で Grok Bot に届き、`run_url` から失敗ジョブを確認できる。
@@ -974,7 +975,7 @@ container run --rm alpine echo hello   # hello 程度の smoke
 
 ## mr boxington（mbx）について
 
-- `mise.toml` の `rust = { version = "1.96.0", mr_boxington = true }` と `mr-boxington = "1.29.2"` の組で、mise 経由の cargo が mbx を通る。
+- `mise.toml` の `rust = { version = "1.99.1", mr_boxington = true }` と `mr-boxington = "1.29.2"` の組で、mise 経由の cargo が mbx を通る。
 - ラップの確認方法: `command -v cargo` が `~/.local/share/mise/command-wrappers/bin/cargo` に解決されること、ビルド出力に `mbx[cache]:` 行が出ること。
 - キャッシュは `~/.cache/mbx`（ローカルのみ、自動GCあり。予算は `mbx settings ls` で確認）。`target` は `~/.cache/mbx/targets/...` への symlink になる（`.gitignore` 済み）。
 - `mbx doctor` の setup 検査は「Cargo shim is not installed」と警告しうる。mise ネイティブ統合では shim を使わないためで、mbx 公式ドキュメント（Getting started）に説明がある。ラップの実態は上の確認方法で判断する。
