@@ -76,3 +76,8 @@ reviewer の示した 2 択のうち、hatai の決定を要しない方（GET-o
 - scripts/agent-gh の help: トークンの渡し方を役割ごとの説明に直した（dev・qa は GH_TOKEN、review の gh は一時 GH_CONFIG_DIR の hosts.yml、review の git は GH_TOKEN）
 
 nit の残り（`pr review` の positive allowlist 化）は [文書のずれ] の印が無いため、この round では直さない（implement-issue 手順 9 の決まり）。
+
+### round 1 の対象 head
+
+- 対象 head: 7a16c6583f0626c8ef09e3f924f896dabd2f59b7
+- 検証: `bash scripts/tests/agent-gh.test.sh` 終了コード 0、`mise run verify` 通過（377 秒、script-test 93 tests ok。TMPDIR はセッション内の `/v305t`）
