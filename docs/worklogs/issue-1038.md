@@ -96,10 +96,8 @@ round 1 の最終から変わった点: 判定の対象は `base...head` だけ�
 
 ## round 4（devin の request-changes への対応）
 
-- must-fix 1: `continue-on-error` の pin を `// false == true` の値比較から `has()` の不在に変えた（式形式 `${{ true }}` は値比較をすり抜ける）。集約ジョブの Check results と AGG_ENV_EXPR 内の同型も揃えて直した（nit の指摘どおり同時に直る形）。
-- must-fix 2: ジョブレベルの面（defaults/env/container/services/permissions の不在と continue-on-error の不在）を static/lint/test に pin し、トップレベル env のキー集合を pin した。coverage は permissions（actions: write）と services（postgres）を正当に持つため対象外。陰性 fixture は defaults.run.shell・job env・container・式形式 coe の 4 件。
-- nit: ラウンドサマリーを正本の形（1 行目 `### review round <R>`）に戻す。番号は canonical で round 3 とする（直前の「round 3 完了」サマリーが canonical では round 2 の応答だったため）。
+- must-fix 1: `continue-on-error` の pin を `has()` の不在に変えた（式形式 `${{ true }}` は値比較をすり抜ける。Check results・AGG_ENV_EXPR の同型も）。must-fix 2: ジョブレベルの面（defaults/env/container/services/permissions/coe の不在）を static/lint/test に、トップレベル env のキー集合を pin。coverage は permissions・services を正当に持つため対象外。陰性 fixture 4 件。nit 対応: ラウンドサマリーを正本の形（`### review round <R>`）に戻した。
 
 ## round 5（claude の request-changes への対応）
 
-- must-fix: round 4 の圧縮で 4 件の `want_step_run_exact` 呼び出しを `;` なしで 1 行に並べてしまい、2〜4 件目が位置引数化して lint・test の Detect の厳密一致 pin が実質外れていた（claude が指摘しなければ見えないまま通るところだった）。`;` 区切りに直し、verify.yml の Detect を実際に変異させて `verify-lint-detect-run-exact` が発火することを実測で確認した。pr-size の上限ちょうど（+800）で圧縮を余儀なくされたことが原因だが、行数を減らす圧縮は意味を変えないことを確認してから入れるべきだった。
+- must-fix: round 4 の圧縮で 4 件の `want_step_run_exact` を `;` なしで 1 行に並べ、2〜4 件目が位置引数化して lint・test の Detect の pin が外れていた。`;` 区切りに直し、verify.yml の Detect の変異で発火を実測。行数を減らす圧縮は意味を変えないことを確認してから入れる。
