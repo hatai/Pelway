@@ -101,7 +101,7 @@ if [[ -n "${CALL_LOG:-}" ]]; then
 else
   log_file="$(cat "$test_root/current-call-log" 2>/dev/null || printf '%s\n' "$test_root/default-call.log")"
 fi
-{ printf 'GH_TOKEN=%s\n' "${GH_TOKEN:-}"; printf 'GH_CONFIG_DIR=%s\n' "${GH_CONFIG_DIR:-}"; printf 'GH_NO_UPDATE_NOTIFIER=%s\n' "${GH_NO_UPDATE_NOTIFIER:-}"; printf 'GH_TELEMETRY=%s\n' "${GH_TELEMETRY:-}"; printf 'DO_NOT_TRACK=%s\n' "${DO_NOT_TRACK:-}"; printf 'ARGS=%s\n' "$*"; } >"$log_file"
+{ printf 'GH_TOKEN=%s\n' "${GH_TOKEN:-}"; printf 'GH_CONFIG_DIR=%s\n' "${GH_CONFIG_DIR:-}"; printf 'GH_HOST=%s\n' "${GH_HOST:-}"; printf 'GH_ENTERPRISE_TOKEN=%s\n' "${GH_ENTERPRISE_TOKEN:-}"; printf 'GH_FORCE_TTY=%s\n' "${GH_FORCE_TTY:-}"; printf 'GH_PAGER=%s\n' "${GH_PAGER:-}"; printf 'PAGER=%s\n' "${PAGER:-}"; printf 'GH_NO_UPDATE_NOTIFIER=%s\n' "${GH_NO_UPDATE_NOTIFIER:-}"; printf 'GH_TELEMETRY=%s\n' "${GH_TELEMETRY:-}"; printf 'DO_NOT_TRACK=%s\n' "${DO_NOT_TRACK:-}"; printf 'ARGS=%s\n' "$*"; } >"$log_file"
 # review 名義は GH_CONFIG_DIR/hosts.yml でトークンを受け取る。環境の全体も残す
 [ -z "${GH_CONFIG_DIR:-}" ] || cat "$GH_CONFIG_DIR/hosts.yml" >"$log_file.hosts" 2>/dev/null || :
 env >"$log_file.env"
@@ -534,6 +534,8 @@ expect_push_targets push_refs_heads_branch "origin/refs/topic" 0
 
 run bad_role admin pr list
 [[ "$RC" == 2 ]] || failures+=("bad_role: exit $RC, want 2")
+grep -qF 'qa issue view <番号> --json <fields> [--jq <expr>]' <<<"$OUT" || failures+=("bad_role: usage lacks qa issue view")
+grep -qF 'qa api <許可された GET endpoint> [--paginate] [--jq <expr>]' <<<"$OUT" || failures+=("bad_role: usage lacks qa api")
 
 # run_help <name> <args...>: run と同じだが stderr を <name>.stderr に分け、OUT には標準出力だけを入れる。
 run_help() {
@@ -659,7 +661,7 @@ review_deny review_pr_review_file pr review 1 --approve --body-file /tmp/secret.
 review_deny review_pr_review_file_eq pr review 1 --approve --body-file=/tmp/secret.md
 review_deny review_pr_review_short_file pr review 1 --approve -F /tmp/secret.md
 
-# qa ロール: `qa comment <番号> --body-file <path|->` の 1 形だけ許可する（許可リスト方式）。
+# qa ロール: `qa comment <番号> --body-file <path|->` と、許可リストに挙げた読み取り操作だけを許可する（許可リスト方式）。
 # それ以外の呼び出しは、fnox（秘密の読み出し）と gh / git（ネットワーク）のどちらも呼ばずに拒否する。
 printf 'qa body\n' >"$ROOT/qa-body.md"
 
@@ -686,6 +688,112 @@ expect_log qa_comment_stdin "GH_TOKEN=qa-token"
 expect_log qa_comment_stdin "issue comment 7"
 expect_log qa_comment_stdin "--body-file -"
 
+
+# qa の読み取り操作: issue view / pr view / pr diff / pr checks と、GET で許可 endpoint に限った api。
+# どれも pelway-qa の App ID（555）でトークンを発行し、dev / review の秘密を読まない。
+expect_qa_only_secrets() {
+  local name="$1"
+  grep -qF -- "--app-id 555 --installation-id 666" "$ROOT/$name.log.token-args" 2>/dev/null ||
+    failures+=("$name: token generate args wrong")
+  grep -qE 'PELWAY_(DEV|REVIEW)_' "$ROOT/$name.log.fnox-args" 2>/dev/null &&
+    failures+=("$name: dev or review secret was read")
+  [[ "$OUT" != *qa-pem-body* && "$OUT" != *qa-token* ]] || failures+=("$name: secret printed")
+}
+
+run qa_read_issue_view qa issue view 703 --json body --jq .body
+[[ "$RC" == 0 ]] || failures+=("qa_read_issue_view: exit $RC, want 0 ($OUT)")
+expect_log qa_read_issue_view "GH_TOKEN=qa-token"
+expect_log qa_read_issue_view "ARGS=issue view 703 --json body --jq .body --repo hatai/Pelway"
+expect_qa_only_secrets qa_read_issue_view
+
+run qa_read_issue_view_multiple_fields qa issue view 703 --json title,body
+[[ "$RC" == 0 ]] || failures+=("qa_read_issue_view_multiple_fields: exit $RC, want 0 ($OUT)")
+expect_log qa_read_issue_view_multiple_fields "ARGS=issue view 703 --json title,body --repo hatai/Pelway"
+expect_qa_only_secrets qa_read_issue_view_multiple_fields
+
+run qa_read_pr_view qa pr view 650 --json headRefOid --jq .headRefOid
+[[ "$RC" == 0 ]] || failures+=("qa_read_pr_view: exit $RC, want 0 ($OUT)")
+expect_log qa_read_pr_view "GH_TOKEN=qa-token"
+expect_log qa_read_pr_view "ARGS=pr view 650 --json headRefOid --jq .headRefOid --repo hatai/Pelway"
+expect_qa_only_secrets qa_read_pr_view
+
+run qa_read_pr_diff qa pr diff 650 --name-only
+[[ "$RC" == 0 ]] || failures+=("qa_read_pr_diff: exit $RC, want 0 ($OUT)")
+expect_log qa_read_pr_diff "ARGS=pr diff 650 --name-only --repo hatai/Pelway"
+expect_qa_only_secrets qa_read_pr_diff
+
+run qa_read_pr_diff_patch qa pr diff 650
+[[ "$RC" == 0 ]] || failures+=("qa_read_pr_diff_patch: exit $RC, want 0 ($OUT)")
+expect_log qa_read_pr_diff_patch "ARGS=pr diff 650 --repo hatai/Pelway"
+expect_qa_only_secrets qa_read_pr_diff_patch
+
+run qa_read_pr_checks qa pr checks 650
+[[ "$RC" == 0 ]] || failures+=("qa_read_pr_checks: exit $RC, want 0 ($OUT)")
+expect_log qa_read_pr_checks "ARGS=pr checks 650 --repo hatai/Pelway"
+expect_qa_only_secrets qa_read_pr_checks
+
+run qa_read_pr_checks_required qa pr checks 650 --required
+[[ "$RC" == 0 ]] || failures+=("qa_read_pr_checks_required: exit $RC, want 0 ($OUT)")
+expect_log qa_read_pr_checks_required "ARGS=pr checks 650 --required --repo hatai/Pelway"
+expect_qa_only_secrets qa_read_pr_checks_required
+
+sha40=0123456789012345678901234567890123456789
+run qa_read_api_issue qa api repos/hatai/Pelway/issues/703
+[[ "$RC" == 0 ]] || failures+=("qa_read_api_issue: exit $RC, want 0 ($OUT)")
+expect_log qa_read_api_issue "ARGS=api repos/hatai/Pelway/issues/703"
+expect_qa_only_secrets qa_read_api_issue
+
+run qa_read_api_comments qa api repos/hatai/Pelway/issues/650/comments --paginate --jq '.[].body'
+[[ "$RC" == 0 ]] || failures+=("qa_read_api_comments: exit $RC, want 0 ($OUT)")
+expect_log qa_read_api_comments "ARGS=api repos/hatai/Pelway/issues/650/comments --paginate --jq .[].body"
+expect_qa_only_secrets qa_read_api_comments
+
+# docs/agents/qa-checklist.md の陳腐化ガードが指示する式は、--jq の拒否リストに引っかからず通る。
+run qa_read_api_stale_guard_jq qa api repos/hatai/Pelway/issues/650/comments --paginate --jq '.[] | select(.user.login == "pelway-qa[bot]" and .user.type == "Bot" and .created_at == .updated_at) | .body'
+[[ "$RC" == 0 ]] || failures+=("qa_read_api_stale_guard_jq: exit $RC, want 0 ($OUT)")
+expect_log qa_read_api_stale_guard_jq 'ARGS=api repos/hatai/Pelway/issues/650/comments --paginate --jq .[] | select(.user.login == "pelway-qa[bot]" and .user.type == "Bot" and .created_at == .updated_at) | .body'
+expect_qa_only_secrets qa_read_api_stale_guard_jq
+
+run qa_read_api_compare qa api "repos/hatai/Pelway/compare/main...$sha40" --jq '.files[].filename'
+[[ "$RC" == 0 ]] || failures+=("qa_read_api_compare: exit $RC, want 0 ($OUT)")
+expect_log qa_read_api_compare "ARGS=api repos/hatai/Pelway/compare/main...$sha40 --jq .files[].filename"
+expect_qa_only_secrets qa_read_api_compare
+
+run qa_read_api_contents qa api "repos/hatai/Pelway/contents/docs/agents/qa-checklist.md?ref=$sha40" --jq .content
+[[ "$RC" == 0 ]] || failures+=("qa_read_api_contents: exit $RC, want 0 ($OUT)")
+expect_log qa_read_api_contents "ARGS=api repos/hatai/Pelway/contents/docs/agents/qa-checklist.md?ref=$sha40 --jq .content"
+expect_qa_only_secrets qa_read_api_contents
+
+run qa_read_api_contents_main qa api 'repos/hatai/Pelway/contents/docs/agents/qa-checklist.md?ref=main' --jq .content
+[[ "$RC" == 0 ]] || failures+=("qa_read_api_contents_main: exit $RC, want 0 ($OUT)")
+expect_log qa_read_api_contents_main "ARGS=api repos/hatai/Pelway/contents/docs/agents/qa-checklist.md?ref=main --jq .content"
+expect_qa_only_secrets qa_read_api_contents_main
+
+run qa_read_api_check_runs qa api "repos/hatai/Pelway/commits/$sha40/check-runs" --paginate
+[[ "$RC" == 0 ]] || failures+=("qa_read_api_check_runs: exit $RC, want 0 ($OUT)")
+expect_log qa_read_api_check_runs "ARGS=api repos/hatai/Pelway/commits/$sha40/check-runs --paginate"
+expect_qa_only_secrets qa_read_api_check_runs
+
+# 呼び出し元の GH_HOST / GH_ENTERPRISE_TOKEN は gh に渡さない（GH_TOKEN を別ホストへ送る入口にしない）。
+GH_HOST=evil.example GH_ENTERPRISE_TOKEN=outer-token run qa_host_unset qa issue view 703 --json body --jq .body
+[[ "$RC" == 0 ]] || failures+=("qa_host_unset: exit $RC, want 0 ($OUT)")
+grep -qx 'GH_HOST=' "$ROOT/qa_host_unset.log" || failures+=("qa_host_unset: GH_HOST reached gh")
+grep -qx 'GH_ENTERPRISE_TOKEN=' "$ROOT/qa_host_unset.log" || failures+=("qa_host_unset: GH_ENTERPRISE_TOKEN reached gh")
+expect_log qa_host_unset "GH_TOKEN=qa-token"
+expect_qa_only_secrets qa_host_unset
+
+# 呼び出し元の pager / TTY 指定で gh の子プロセスに GH_TOKEN を継がせない。gh は
+# GH_PAGER=cat を pager を起動しない指定として扱うため、偽 gh には cat が見える。
+export GH_FORCE_TTY=1 GH_PAGER=evil-pager PAGER=evil-pager
+run qa_pager_disabled qa pr diff 650 --name-only
+unset GH_FORCE_TTY GH_PAGER PAGER
+[[ "$RC" == 0 ]] || failures+=("qa_pager_disabled: exit $RC, want 0 ($OUT)")
+grep -qx 'GH_FORCE_TTY=' "$ROOT/qa_pager_disabled.log" || failures+=("qa_pager_disabled: GH_FORCE_TTY reached gh")
+grep -qx 'GH_PAGER=cat' "$ROOT/qa_pager_disabled.log" || failures+=("qa_pager_disabled: GH_PAGER is not pinned to cat")
+grep -qx 'PAGER=cat' "$ROOT/qa_pager_disabled.log" || failures+=("qa_pager_disabled: PAGER is not pinned to cat")
+expect_log qa_pager_disabled "GH_TOKEN=qa-token"
+expect_qa_only_secrets qa_pager_disabled
+
 # qa_reject <name> <args...>: `qa` の後に続く引数が許可の形でなければ、終了コード 2 で何も呼ばずに拒否する
 qa_reject() {
   local name="$1"
@@ -709,6 +817,39 @@ qa_reject qa_rejects_bad_flag comment 1 --body "$ROOT/qa-body.md"
 qa_reject qa_rejects_no_body_file comment 1 --body-file
 qa_reject qa_rejects_extra_arg comment 1 --body-file "$ROOT/qa-body.md" --silent
 qa_reject qa_rejects_body_file_missing comment 1 --body-file "$ROOT/nonexistent.md"
+
+qa_reject qa_rejects_api_write_method api repos/hatai/Pelway/issues/1/comments -X POST
+qa_reject qa_rejects_api_input api repos/hatai/Pelway/issues/1/comments --input /tmp/body.json
+qa_reject qa_rejects_api_field api repos/hatai/Pelway/issues/1/comments -f body=x
+qa_reject qa_rejects_api_raw_field api repos/hatai/Pelway/issues/1/comments -F body=@/tmp/x
+qa_reject qa_rejects_api_no_path api
+qa_reject qa_rejects_api_missing_jq_value api repos/hatai/Pelway/issues/1/comments --jq
+qa_reject qa_rejects_api_jq_env api repos/hatai/Pelway/issues/1/comments --jq 'env.GH_TOKEN'
+qa_reject qa_rejects_api_jq_env_whitespace api repos/hatai/Pelway/issues/1/comments --jq ' . as $x | env | keys '
+qa_reject qa_rejects_api_jq_input api repos/hatai/Pelway/issues/1/comments --jq 'input'
+qa_reject qa_rejects_api_jq_inputs api repos/hatai/Pelway/issues/1/comments --jq 'inputs'
+qa_reject qa_rejects_issue_view_jq_env issue view 703 --json body --jq 'env.GH_TOKEN'
+qa_reject qa_rejects_issue_view_jq_env_nested issue view 703 --json body --jq '. as $x | env.GH_TOKEN'
+qa_reject qa_rejects_pr_view_jq_env pr view 650 --json headRefOid --jq '$ENV.GH_TOKEN'
+qa_reject qa_rejects_pr_view_jq_inputs pr view 650 --json headRefOid --jq 'inputs'
+qa_reject qa_rejects_api_unknown_flag api repos/hatai/Pelway/issues/1/comments --preview foo
+qa_reject qa_rejects_api_unlisted_path api repos/hatai/Pelway/actions/secrets
+qa_reject qa_rejects_api_other_repo api repos/hatai/other/issues/1/comments
+qa_reject qa_rejects_api_git_data api repos/hatai/Pelway/git/trees/main
+qa_reject qa_rejects_api_traversal api repos/hatai/Pelway/../Pelway/issues/1/comments
+qa_reject qa_rejects_api_contents_traversal api "repos/hatai/Pelway/contents/../agent-gh?ref=$sha40"
+qa_reject qa_rejects_api_contents_encoded_traversal api "repos/hatai/Pelway/contents/%2e%2e/agent-gh?ref=$sha40"
+qa_reject qa_rejects_api_contents_reflike_traversal api "repos/hatai/Pelway/contents/xaref=../agent-gh?ref=$sha40"
+qa_reject qa_rejects_api_fragment api 'repos/hatai/Pelway/issues/1/comments#x'
+qa_reject qa_rejects_issue_view_no_json issue view 703
+qa_reject qa_rejects_issue_view_bad_number issue view abc --json body
+qa_reject qa_rejects_issue_view_extra issue view 703 --json body --watch
+qa_reject qa_rejects_pr_view_no_json pr view 650
+qa_reject qa_rejects_pr_view_extra pr view 650 --json headRefOid --repo hatai/Pelway
+qa_reject qa_rejects_pr_diff_unknown_flag pr diff 650 --color always
+qa_reject qa_rejects_pr_checks_watch pr checks 650 --watch
+qa_reject qa_rejects_pr_checks_interval pr checks 650 --required --interval 30
+qa_reject qa_rejects_pr_list_read pr list --state open
 
 # PELWAY_AGENT_FNOX_CONFIG 未設定の qa は、既定値（dev/review 用の設定）に落ちず終了コード 3 で拒否する
 export CALL_LOG="$ROOT/qa_missing_config.log"

@@ -19,18 +19,25 @@ on:
   # main への push でも走らせる: octocov が main のカバレッジレポートを artifact に保存する
   # （main のレポートは main での run でしか保存されない。octocov README v0.83.5）。
   push:
-    branches: [main]
+    branches: [main, "trunk-merge/**"]
   pull_request:
     branches: [main]
+    # ドラフト解除（ready_for_review）でも走らせるため types を明示する
+    # （既定は opened / synchronize / reopened で ready_for_review を含まない）。
+    # ドラフト状態での起動は、各ジョブの if（draft == false）で抑止する。
+    types: [opened, synchronize, reopened, ready_for_review]
   workflow_dispatch:
 
-# この workflow は秘密を使わないため、権限は読み取りのみに制限する。
+# 権限は読み取りのみに制限する。秘密は Trunk への試験結果のアップロードだけが使う。
 permissions:
   contents: read
 
-# 同じPRで新しい push が来たら古い実行を打ち切る。
+# 同じ PR で新しい push が来たら古い実行を打ち切る。push イベント（main・trunk-merge/**）
+# は sha をグループに入れて互いに独立させる: 同じグループで待機する実行は後続に置き換えられ、
+# 間のコミットの検査と octocov のベースライン保存が欠けるため、push はすべて完走させる
+# （グループが sha ごとに分かれるため cancel-in-progress は実質 PR にだけ効く）。
 concurrency:
-  group: verify-${{ github.ref }}
+  group: verify-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
   cancel-in-progress: true
 
 env:
@@ -60,7 +67,8 @@ jobs:
   verify:
     name: mise run verify
     needs: [static, lint, test]
-    if: always()
+    # ドラフトの PR では集約も走らせない（needs が skipped になり失敗扱いになるのを防ぐ）。
+    if: always() && (github.event_name != 'pull_request' || github.event.pull_request.draft == false)
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -81,6 +89,8 @@ jobs:
   # cargo を伴わない検査。待ち時間は短い（ツール導入を含めても 1 分程度）。
   static:
     name: static (hk / fnox / pitchfork)
+    # ドラフトの PR では走らない（実装中のイテレーションはローカルの verify ゲートで検査済み）。
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -99,7 +109,7 @@ jobs:
       # jdx/mise-action のコミット sha は GitHub 公式 lockfile（.github/workflows/actions.lock）
       # で固定する。workflow 側は公式 lock 生成が書き換えた具体タグ @v5.2.9 を参照する。
       - name: Setup mise (official action)
-        uses: jdx/mise-action@v5.2.9
+        uses: jdx/mise-action@v5.3.0
         with:
           version: v2026.11.5
           install: true
@@ -120,11 +130,28 @@ jobs:
 
       # hk / fnox / pitchfork の検査。cargo を伴わないためビルド成果物のキャッシュは不要。
       - name: Verify (mise run verify-static)
+        id: verify_static
         run: mise run verify-static
+
+      # client の bun test が書く JUnit XML を Trunk に送る。verify-static が失敗したときも送り、
+      # キャンセルされたときだけ送らない。アップロードの失敗で検査の結果を上書きしない。
+      # trunk-io/analytics-uploader のコミット sha は .github/workflows/actions.lock で固定する。
+      - name: Upload Test Results to Trunk
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        uses: trunk-io/analytics-uploader@v3.0.0
+        with:
+          junit-paths: client/junit.xml
+          org-slug: ${{ secrets.TRUNK_ORG_URL_SLUG }}
+          test-collection-id: J5pQTJbf
+          token: ${{ secrets.TRUNK_API_TOKEN }}
+          previous-step-outcome: ${{ steps.verify_static.outcome }}
 
   # 整形と clippy。clippy は型検査も行うため、cargo check は別に走らせない。
   lint:
     name: lint (fmt / clippy)
+    # ドラフトの PR では走らない（実装中のイテレーションはローカルの verify ゲートで検査済み）。
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -144,7 +171,7 @@ jobs:
           sudo DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=5 install -y --no-install-recommends libfontconfig1-dev
 
       - name: Setup mise (official action)
-        uses: jdx/mise-action@v5.2.9
+        uses: jdx/mise-action@v5.3.0
         with:
           version: v2026.11.5
           install: true
@@ -193,6 +220,8 @@ jobs:
   # テスト。cargo test は cargo build と同じ成果物を作るため、build は別に走らせない。
   test:
     name: test (cargo test)
+    # ドラフトの PR では走らない（実装中のイテレーションはローカルの verify ゲートで検査済み）。
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -207,7 +236,7 @@ jobs:
           sudo DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=5 install -y --no-install-recommends libfontconfig1-dev
 
       - name: Setup mise (official action)
-        uses: jdx/mise-action@v5.2.9
+        uses: jdx/mise-action@v5.3.0
         with:
           version: v2026.11.5
           install: true
@@ -248,7 +277,22 @@ jobs:
 
       # ローカルと同じ検査: test / script-test
       - name: Verify (mise run verify-test)
+        id: verify_test
         run: mise run verify-test
+
+      # cargo-nextest が書く JUnit XML を Trunk に送る。verify-test が失敗したときも送り、
+      # キャンセルされたときだけ送らない。アップロードの失敗で検査の結果を上書きしない。
+      # 2 回の nextest 実行は profile ごとに別の target/nextest/<profile>/junit.xml に出る。
+      - name: Upload Test Results to Trunk
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        uses: trunk-io/analytics-uploader@v3.0.0
+        with:
+          junit-paths: target/nextest/**/junit.xml
+          org-slug: ${{ secrets.TRUNK_ORG_URL_SLUG }}
+          test-collection-id: feM4PSyc
+          token: ${{ secrets.TRUNK_API_TOKEN }}
+          previous-step-outcome: ${{ steps.verify_test.outcome }}
 
   # カバレッジの増減計測（octocov）。品質ゲート（verify ジョブ）とは独立に走らせる:
   #   - 計測ビルド（-C instrument-coverage）とゲートビルドの target / キャッシュを分離する
@@ -262,11 +306,11 @@ jobs:
     name: octocov (coverage diff)
     runs-on: ubuntu-24.04
     timeout-minutes: 45
+    # coverage は main での実行だけに絞る（push によるベースラインの保存と、main に対する手動実行）。
+    # PR では実行しない: ゲートではなく情報提供のみで、マシン時間の割に使われていないため。
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     permissions:
       contents: read
-      # PR へのカバレッジコメント投稿に必要。fork PR の読み取り専用 token では投稿が
-      # スキップされるだけで job は落とさない。
-      pull-requests: write
       # base ブランチ（main）の過去レポート artifact の取得と、保存のたびに前の main の
       # レポート artifact を削除する掃除に必要（octocov-action の公式例が actions: write
       # を付与）。
@@ -307,7 +351,7 @@ jobs:
       # verify ジョブと同じ導入（mise 公式 Action・キャッシュなし・--locked）。
       # rust 1.96.0 に llvm-tools-preview 成分が入る（mise.toml の components で宣言）。
       - name: Setup mise (official action)
-        uses: jdx/mise-action@v5.2.9
+        uses: jdx/mise-action@v5.3.0
         with:
           version: v2026.11.5
           install: true
@@ -387,7 +431,8 @@ jobs:
   # 数え方は scripts/pr-size.sh（linguist-generated とバイナリは除く）。
   pr-size:
     name: pr-size
-    if: github.event_name == 'pull_request'
+    # ドラフトの PR では走らない。
+    if: github.event_name == 'pull_request' && github.event.pull_request.draft == false
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
