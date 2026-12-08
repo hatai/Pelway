@@ -1708,6 +1708,23 @@ run dev_allows_pr_comment_reply dev api repos/hatai/Pelway/pulls/1/comments/2/re
 run dev_allows_job_log_get dev api repos/hatai/Pelway/actions/jobs/123/logs --allow-escape-sequences
 [[ "$RC" == 0 ]] || failures+=("dev_allows_job_log_get: exit $RC, want 0 ($OUT)")
 
+# round 4 (review must-fix): 連結ショートハンドと未知の引数は解析不能として拒否する（fail-closed）。
+dev_reject dev_rejects_concat_method_delete api repos/hatai/Pelway/git/refs/heads/x -XDELETE
+dev_reject dev_rejects_concat_field_commit api repos/hatai/Pelway/git/commits -fmessage=x
+dev_reject dev_rejects_concat_method_merge api repos/hatai/Pelway/pulls/1/merge -XPUT
+dev_reject dev_rejects_unknown_long_flag api repos/hatai/Pelway/issues --bogus-flag
+dev_reject dev_rejects_hostname api repos/hatai/Pelway/issues --hostname evil.example.com
+dev_reject dev_rejects_hostname_eq api repos/hatai/Pelway/issues --hostname=evil.example.com
+
+run dev_allows_milestone_post dev api repos/hatai/Pelway/milestones -f title=x
+[[ "$RC" == 0 ]] || failures+=("dev_allows_milestone_post: exit $RC, want 0 ($OUT)")
+
+run dev_allows_placeholder_issue_post dev api 'repos/{owner}/{repo}/issues' -f title=x
+[[ "$RC" == 0 ]] || failures+=("dev_allows_placeholder_issue_post: exit $RC, want 0 ($OUT)")
+
+run dev_allows_placeholder_comment_post dev api 'repos/{owner}/{repo}/issues/1/comments' -X POST --input /dev/null
+[[ "$RC" == 0 ]] || failures+=("dev_allows_placeholder_comment_post: exit $RC, want 0 ($OUT)")
+
 if ((${#failures[@]})); then
   printf 'FAIL %s\n' "${failures[@]}"
   exit 1

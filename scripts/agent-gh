@@ -351,15 +351,16 @@ dev_check_api() {
         shift ;;
       --field=query=*|--raw-field=query=*) writeish=1; graphql_query="${a#*=query=}" ;;
       --field=*|--raw-field=*) writeish=1 ;;
-      --jq|-q|--template|-t|--hostname|-H|--header|--header=*|--jq=*|--template=*|--hostname=*)
+      --hostname|--hostname=*) dev_reject_gh ;;
+      --jq|-q|--template|-t|-H|--header|--header=*|--jq=*|--template=*)
         case "$a" in
-          --jq=*|--template=*|--hostname=*|--header=*) ;;
+          --jq=*|--template=*|--header=*) ;;
           --*) (($#)) && shift ;;
           -q|-t|-H) (($#)) && shift ;;
         esac ;;
       --paginate|--slurp|--include|-i|--silent|--allow-escape-sequences|--no-print-headers) ;;
       --) ;;
-      -*) ;;
+      -*) dev_reject_gh ;;
       *) [[ -z "$endpoint" ]] && endpoint="$a" ;;
     esac
   done
@@ -367,6 +368,10 @@ dev_check_api() {
   [[ "$endpoint" != *://* ]] || dev_reject_gh
   endpoint="/${endpoint#/}"
   endpoint="${endpoint%%\?*}"
+  # gh は {owner}/{repo} をリポジトリに解決する。agent-gh は対象を hatai/Pelway に固定しているため、
+  # 比較の前にプレースホルダをリテラルに置き換えて許可リストの形を揃える。
+  endpoint="${endpoint//\{owner\}/hatai}"
+  endpoint="${endpoint//\{repo\}/Pelway}"
   if [[ "$endpoint" == /graphql || "$endpoint" == /graphql/ ]]; then
     # GraphQL は REST のメソッドで読み書きを分けられない。運用で必要な読み取り query だけを許し、
     # mutation / subscription と --input は拒否する。query の文字列検査は事故防止の近似であり、境界ではない。
@@ -388,7 +393,7 @@ dev_check_api() {
     GET|HEAD) return 0 ;;
   esac
   case "$method $endpoint" in
-    "POST /repos/hatai/Pelway/issues"|"POST /repos/hatai/Pelway/issues/"*"/comments"|"PATCH /repos/hatai/Pelway/issues/"*|"PATCH /repos/hatai/Pelway/pulls/"*|"POST /repos/hatai/Pelway/pulls/"*"/comments/"*"/replies"|"POST /repos/hatai/Pelway/actions/runs/"*"/rerun"|"POST /repos/hatai/Pelway/actions/runs/"*"/rerun-failed-jobs") ;;
+    "POST /repos/hatai/Pelway/issues"|"POST /repos/hatai/Pelway/milestones"|"POST /repos/hatai/Pelway/issues/"*"/comments"|"PATCH /repos/hatai/Pelway/issues/"*|"PATCH /repos/hatai/Pelway/pulls/"*|"POST /repos/hatai/Pelway/pulls/"*"/comments/"*"/replies"|"POST /repos/hatai/Pelway/actions/runs/"*"/rerun"|"POST /repos/hatai/Pelway/actions/runs/"*"/rerun-failed-jobs") ;;
     *) dev_reject_gh ;;
   esac
 }

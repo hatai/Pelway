@@ -1,6 +1,6 @@
 # Issue #684 実装者メモ
 
-## 失敗の筋
+## 失敗の筋（実装前）
 
 - 失敗の筋: `gh api` のオプションが endpoint の前に置かれると、検査が endpoint を取り違えて危険な書き込みを通す。
   確かめ方: `bash scripts/tests/agent-gh.test.sh` で Git Data API の POST/PATCH が拒否され、GET と運用で使う POST/PATCH が通ることを確かめる。
@@ -48,7 +48,7 @@
 - `agent-gh-resign` は wrapper を通らず plain `gh` を GH_TOKEN 付きで直接呼ぶため、今回の許可リストは署名付け替えフローに影響しないことを確認した。
 - ruleset の無効化の戻し手順を `-X PATCH -f enforcement=disabled` から `-X PUT --input`（jq で enforcement を disabled にした JSON）に直した。GitHub REST の repository ruleset 更新は PUT であり PATCH は存在しない。
 
-### 失敗の筋（追加）
+## 失敗の筋の見直し（round 2）
 
 - 失敗の筋: GraphQL の文字列検査をすり抜けて mutation を送る。確かめ方: mutation・subscription・createCommitOnBranch を含む query は拒否、読み取り query（`query { viewer { login } }`）は通ることを `bash scripts/tests/agent-gh.test.sh` で確かめる。この検査は事故防止の近似であり、攻撃者への境界ではない（docs/agents/agent-rulesets.md に明記）。
 
@@ -78,3 +78,18 @@
 - serde_json の RUSTSEC-2026-0649/0650 で deny-check が止まったが、main 側で 1.0.157 修正済みのものを取り込み解消
 - 検証: `TMPDIR=$(mktemp -d /dev/shm/…) mise run verify` 通過（VERIFY_RC=0。sandbox で /tmp が nobody 所有のため make_run_dir の所有権検査に引っかかり、所有する /dev/shm 配下を使用）。`mise run pr-size` +328/-2
 - 既定からの逸脱（hatai/開発リードの直接指示による）: `scripts/agent-gh` を変える PR だがレビューを実装担当から委託する（codex_review・devin_review の 2 本。Claude・GLM は使わない）
+
+## round 4: レビュー must-fix への対応
+
+### 失敗の筋の見直し（round 4）
+
+- 失敗の筋: `-XDELETE`・`-fmessage=x` などの連結ショートハンドが `-*)` に落ちて解析されず、GET 扱いで検査をすり抜ける（devin レビュー指摘。Git Data API 書き込み・ref 削除・PR マージが通る）。確かめ方: `dev_rejects_concat_method_delete`・`dev_rejects_concat_field_commit`・`dev_rejects_concat_method_merge` が終了コード 2 で拒否することを `bash scripts/tests/agent-gh.test.sh` で確かめる。
+- 失敗の筋: 解析できない未知の `-` 引数を通すと、値を取るオプションの解釈ずれで検査と実挙動が食い違う。確かめ方: `dev_rejects_unknown_long_flag`・`dev_rejects_hostname`・`dev_rejects_hostname_eq` の拒否を同じテストで確かめる。
+- 失敗の筋: 許可リストが運用経路を拒否し起票が止まる（`POST /milestones` と `{owner}/{repo}` プレースホルダ形）。確かめ方: `dev_allows_milestone_post`・`dev_allows_placeholder_issue_post`・`dev_allows_placeholder_comment_post` が exit 0 で通ることを同じテストで確かめる。
+
+## 失敗の筋（round 4 の最終）
+
+- 失敗の筋: 連結ショートハンド・未知の引数による検査すり抜け。確かめ方: 上記 dev_rejects_concat_*・dev_rejects_unknown・dev_rejects_hostname 各テスト。
+- 失敗の筋: GraphQL の文字列検査をすり抜けた mutation。確かめ方: dev_rejects_api_graphql_mutation ほか（round 2 から継続）。
+- 失敗の筋: Git Data API への書き込みによる署名なし bot コミット。確かめ方: dev_rejects_git_commit_create ほか Git Data 系の拒否テスト（round 1 から継続）。
+- 外した筋: なし。
