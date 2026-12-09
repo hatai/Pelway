@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+# temp に TypeScript を生成して整形し、committed generated と一致することを確かめる。
+# committed generated には書き込まない。
+set -euo pipefail
+
+root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+tmp="$(mktemp -d "$root/client/.contract-typegen-check.XXXXXX")"
+cleanup() {
+  rm -rf -- "$tmp"
+}
+trap cleanup EXIT
+
+cargo run --quiet -p pelway-contract --features ts-rs --bin export-contract-types --locked -- \
+  --out-dir "$tmp"
+(cd "$root/client" && bun fmt "$tmp" >/dev/null)
+bash "$root/scripts/contract-generated-diff" "$tmp" "$root/client/packages/contracts/src/generated"
