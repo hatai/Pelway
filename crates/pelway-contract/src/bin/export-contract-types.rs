@@ -42,46 +42,21 @@ fn validate_generated_file(path: &Path) -> Result<()> {
 
 // 生成先か途中の親が symlink だと is_dir・read_dir はリンク先をたどり、
 // 別の作業ツリーにあるファイルを消し書きするため、実体を確かめて拒否する。
-// 最後に確かめた成分の dev・ino を返す。検査と捕捉が同じ syscall なので、検査のあとに
-// パスが差し替われば pin した実体の inode と必ずずれ、照合で検出できる。
-#[cfg(unix)]
-fn reject_symlink_components(path: &Path) -> Result<(u64, u64)> {
-    use std::os::unix::fs::MetadataExt;
-    let mut prefix = PathBuf::new();
-    let mut last = None;
-    for component in path.components() {
-        prefix.push(component.as_os_str());
-        match fs::symlink_metadata(&prefix) {
-            Ok(metadata) if metadata.file_type().is_symlink() => {
-                return Err(format!(
-                    "{} is a symlink; refusing to write through it",
-                    prefix.display()
-                )
-                .into());
-            }
-            Ok(metadata) => last = Some((metadata.dev(), metadata.ino())),
-            Err(_) => break,
-        }
-    }
-    Ok(last.unwrap_or((0, 0)))
-}
-
-#[cfg(not(unix))]
-fn reject_symlink_components(path: &Path) -> Result<(u64, u64)> {
+fn reject_symlink_components(path: &Path) -> Result<()> {
     let mut prefix = PathBuf::new();
     for component in path.components() {
         prefix.push(component.as_os_str());
-        if let Ok(metadata) = fs::symlink_metadata(&prefix) {
-            if metadata.file_type().is_symlink() {
-                return Err(format!(
-                    "{} is a symlink; refusing to write through it",
-                    prefix.display()
-                )
-                .into());
-            }
+        if let Ok(metadata) = fs::symlink_metadata(&prefix)
+            && metadata.file_type().is_symlink()
+        {
+            return Err(format!(
+                "{} is a symlink; refusing to write through it",
+                prefix.display()
+            )
+            .into());
         }
     }
-    Ok((0, 0))
+    Ok(())
 }
 
 // 検査済みのディレクトリを基点に操作するため、chdir で出力先の実体に pin する。
@@ -99,21 +74,20 @@ fn enter_output_dir(out_dir: &Path) -> Result<()> {
     }
     // 検査と捕捉が同じ syscall になるよう、存在が確かな最終形で検査し直して inode を受け取る。
     // これ以降にパスが差し替われば pin した実体とずれるため、パスをたどり直さずに検出できる。
-    let validated = reject_symlink_components(out_dir)?;
+    reject_symlink_components(out_dir)?;
     env::set_current_dir(out_dir)?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::MetadataExt;
-        let pinned = fs::metadata(".")?;
-        if (pinned.dev(), pinned.ino()) != validated {
-            return Err(format!(
-                "{} was swapped while being opened; refusing to write",
-                out_dir.display()
-            )
-            .into());
-        }
+    // pin の正当性はパスではなく実体で確かめる。検査中に親が差し替わって着いた先が別の
+    // 作業ツリーなら、その実体の canonical パスは要求したパスと必ずずれる。一致するときだけ
+    // カレントディレクトリは要求どおりの実体で、以降の相対操作はそこにだけ及ぶ。
+    let landed = fs::canonicalize(".")?;
+    if landed != out_dir {
+        return Err(format!(
+            "{} resolves to {}; refusing to write",
+            out_dir.display(),
+            landed.display()
+        )
+        .into());
     }
-    let _ = validated;
     Ok(())
 }
 

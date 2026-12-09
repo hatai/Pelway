@@ -73,6 +73,10 @@ if [[ ! -x "$compare" ]]; then fail "$compare is missing or not executable"; els
   reset_case
   printf '%s' "$marker" >"$ROOT/actual/X.ts"; printf '%s' "$marker" >"$ROOT/committed/X.ts"
   expect_compare ok "comparator rejects a note-only file without a trailing newline"
+  rm -rf "$ROOT/actual"; mkdir "$ROOT/real-target"; write_generated "$ROOT/real-target/X.ts"; ln -s real-target "$ROOT/actual"
+  mkdir -p "$ROOT/committed"; printf '%s\n\nexport type X = string;\n' "$marker" >"$ROOT/committed/X.ts" 2>/dev/null
+  expect_compare_reason "comparator accepts a symlinked generated root with identical content" "is a symlink"
+  rm -f "$ROOT/actual"; mkdir "$ROOT/actual"
 fi
 
 # @pelway/contracts は生成した型を明示的に公開する。
