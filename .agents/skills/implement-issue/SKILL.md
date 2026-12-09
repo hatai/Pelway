@@ -447,10 +447,13 @@ hatai の指示がこの手順と食い違うとき（例: 「nit 対応して�
 ```
 ### review round <R>
 Reviewer: agent=<担当> model=<モデル名> effort=<effort>
+reviewer-version: instructions=<sha> action=<ver> model=<id> taxonomy=<ver>
 verdict: approve | request-changes（must-fix <件数>）
 must-fix: <対応した内容。直さずに反論した指摘は「反論した」と書く（hatai の反論によるものは「hatai が反論した」と書く）。Approve のときは「なし」>
 別 Issue: <別 Issue に回した指摘と理由 1 行。無ければ「なし」>
 ```
+
+`reviewer-version:` の行は、処理したレビューの reviewer-version 行から写す。値は `instructions`・`action`・`model`・`taxonomy` の 4 つを順番どおりに書き、版の組を自由文にしない。レビューが版の記録の導入前のもので reviewer-version 行を持たないときだけ、欠けた値を `unknown` とする。
 
 このステップで止まる条件（「止まる条件」の表の行）: `error:` が `設定の不備:` で始まる `failed`（再委託しない）、委託の結果を投稿に結び付けられない、round 4 以降のセキュリティ停止、ラウンドサマリーの履歴から round の記録を確かめられない、委託が 2 回連続で `failed`、Draft の解除の直前の `effective` の JSON の `missing` に担当が入る。
 
