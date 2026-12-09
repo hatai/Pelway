@@ -25,13 +25,13 @@
 ## 失敗の筋（最終）
 
 - 失敗の筋: skill `review-pr` が Devin CLI の汎用 MCP ツール 4 つのうち `mcp_call_tool` だけを例外らしく扱い、`mcp_list_tools`・`mcp_list_servers`・`mcp_read_resource` の扱いがレビュー担当のモデル判断に残る
-  確かめ方: `.agents/skills/review-pr/SKILL.md` の「決まり」を読み、4 つの名前と「一覧にあることだけでは設定の不備にしない」条件がそろっていることを確認する
+  確かめ方: `.agents/skills/review-pr/SKILL.md` の「決まり」を読み、4 つの名前と「一覧に見えるだけ」とみなす条件がそろっていることを確認する
 - 失敗の筋: 「一覧に見えるだけ」と実行できることの区別が、権限ログで拒否を確かめる条件と MCP サーバーが `t3-code` だけである条件の両方を明示しないままだと、レビュー担当が `mcp_call_tool` の表示だけで fail-closed に止まる、または逆に呼び出せる状態を見逃す
-  確かめ方: `.agents/skills/review-pr/SKILL.md` に権限ログと `t3-code` だけであることを組み合わせた判定条件があり、ホスト側で確かめる環境条件とレビュー担当がセッション内で確かめる項目の区別が書いてあることを確認する
+  確かめ方: `.agents/skills/review-pr/SKILL.md` に権限ログと `t3-code` だけであることを組み合わせた判定条件があることを確認する
 - 失敗の筋: `docs/dev-environment.md` が `mcp__*` の deny を `mcp_call_tool` に効く理由のように書くが、Devin CLI の権限文書では `mcp__*` は MCP サーバーのツール名に当たる規則なので、実際に何が拒否しているかを再現できない
   確かめ方: 2026-12-09 の実測どおり、権限ログ上の拒否対象が解決後の `mcp__t3-code__orchestrator_capabilities` であることを `docs/dev-environment.md` の記述と突き合わせる
 - 失敗の筋: `docs/dev-environment.md` と skill `review-pr` が別々の条件を書き、正本である skill `review-pr` と環境側の記録が食い違う
-  確かめ方: 両方の該当箇所を並べて読み、4 つの名前・`t3-code`・`mcp__*`・権限ログの Deny・ホスト側の環境条件とセッション内確認の区別・使わないツールの扱いがそろっていることを確認する
+  確かめ方: 両方の該当箇所を並べて読み、4 つの名前・`t3-code`・`mcp__*`・権限ログの Deny・使わないツールの扱いがそろっていることを確認する
 - 失敗の筋: 汎用 MCP ツールの例外を広げるときに、T3 の `pull_request_*` など GitHub を変更できるツールまで例外に含め、fail-closed を弱める
   確かめ方: skill `review-pr` の差分を読み、例外が Devin CLI の汎用 MCP ツール 4 つと条件を満たす場合だけに限られること、GitHub を変更できるツールが呼び出せる場合は従来どおり設定の不備であることを確認する
 
@@ -79,5 +79,17 @@
 3. 仮定と解釈: 権限設定と権限ログは各レビューセッションの判定材料ではなく、`devin_review` を運用に入れる前にホスト側で満たす環境条件と解釈した。レビュー担当は main の版の `docs/dev-environment.md` にある運用条件と確認手順の結果の記録を根拠に環境条件を引き、セッション内では到達可能な観測（MCP サーバー構成と `T3_ACP_MCP*` の有無）だけを確認する。
 4. 足りなかった情報・検証手段: main の運用記録と現在のホスト状態がずれたときに、レビュー担当がセッション内から検出する手段は無い。このずれはホスト側の運用確認で防ぐ。
 5. 改善案: `docs/dev-environment.md` の「レビュー担当の Devin CLI（devin_review）」に「運用条件を定期的に再実測し、確認手順の結果を更新する」と足す。
+
+使ったスキル: `.agents/skills/implement-issue`、`.agents/skills/write-pull-request`、`receiving-code-review`
+
+## 実装者メモ（round 2・[文書のずれ] の nit のみ）
+
+対象 head: a7b927519c8cc5aa718cb833445fa6b4ecb7f5db
+
+1. 詰まった箇所: 手順 9「Approve のとき」: round 2 の Approve に `[文書のずれ]` nit 1 件が残り、`permissions.deny` の `mcp__*` が「運用に入る条件」の箇条に無かった。箇条へ追加した。
+2. 曖昧だった文: 「613 の項目に『`permissions.deny` に `mcp__*` がある（上の表の `config.json` の行）』を足してください。」（PR #1081 review 6255403880 の `[文書のずれ]` nit）
+3. 仮定と解釈: 印の nit だけを直す round とし、レビューのラウンド数には数えない。あわせて、同じレビューで指摘された round 1 の「失敗の筋（最終）」の書き換えは、手順の「round ごとの最終版は消さない」に反するため 43bb7f2 の文に戻した。`これらは使わない` の対象は、直前の 3 ツールと読めるが、誤読を残さないため `edit`・`write`・`notebook_edit` と明示した。
+4. 足りなかった情報・検証手段: 「運用に入る条件」の箇条が、前文で環境条件とした権限設定をすべて網羅しているかを確かめる仕組みが無い。
+5. 改善案: `docs/dev-environment.md` の条件箇条と `review-pr` の条件の対応を確かめる wording pin を足す。
 
 使ったスキル: `.agents/skills/implement-issue`、`.agents/skills/write-pull-request`、`receiving-code-review`
