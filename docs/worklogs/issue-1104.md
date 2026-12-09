@@ -15,3 +15,9 @@
 5. 改善案: `docs/agents/implement-issue-details.md`の「手順 6 の詳細」に「cherry-pick を取り込むときは `--no-commit` で適用し、コミットは `scripts/agent-gh dev git commit` で作る」を足す。
 
 使ったスキル: implement-issue, write-pull-request, mutation-testing
+
+## 失敗の筋（最終）
+- 失敗の筋: 生成先ディレクトリの実体が要求した canonical パスとずれるとき、生成コマンドが書き込み先を誤る。確かめ方: `crates/pelway-contract/src/bin/export-contract-types.rs` の `enter_output_dir` における `fs::canonicalize(".")` と `out_dir` の照合、および `bash scripts/tests/contract-typegen.test.sh` の生成コマンド guard 試験。
+- 失敗の筋: `generated` 自体が symlink のとき、比較器がリンク先を committed generated と比較する。確かめ方: `scripts/contract-generated-diff` の `[[ -L "$dir" ]]` による拒否と、`bash scripts/tests/contract-typegen.test.sh` の symlinked generated root 試験（stderr に `is a symlink`）。
+- 失敗の筋: fmt を生成先に pin しないと、別の基準で整形が掛かり生成物がずれる。確かめ方: `scripts/contract-typegen` が `(cd "$out" && bun fmt . >/dev/null)` であること。
+- 失敗の筋: canonical でない `--out-dir`（`.` や `..` を含む形など）を拒否し、生成が安全側に止まる。確かめ方: `enter_output_dir` が canonical パス一致だけを通すこと。`scripts/contract-typegen` は `git rev-parse --show-toplevel` 起点の canonical パスを渡す。
