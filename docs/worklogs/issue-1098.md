@@ -55,3 +55,26 @@
 5. 改善案: `docs/agents/qa-checklist.md` の「QA の委託記録」に、effort と `runtimeMode` を省略したときは未記録と分かる書き方を足す。`docs/superpowers/specs/agent-team.md` の「マージキュー」に、ルールセットの値を読み直す API コマンドを足す。
 
 使ったスキル: implement-issue、write-pull-request、diagnosing-bugs（verify 失敗の切り分け）
+
+## 失敗の筋（round 2 の最終）
+
+- 失敗の筋: Trunk 移行の書き換えで、codex 担当の有効な Approve、レビュー結果の GitHub 照合、round 4 履歴の本人確認を落とし、承認の弱い PR をキューに投入できる
+  確かめ方: `bash scripts/tests/review-round-record-docs.test.sh`、`bash scripts/tests/review-delegation-docs.test.sh`
+- 失敗の筋: 手順書に Kodiak や `automerge` ラベルを前提にした投入手順が残り、指揮役が Trunk Merge Queue に投入できない
+  確かめ方: `bash scripts/tests/board-patrol-docs.test.sh`、`bash scripts/tests/doc-drift-nit-docs.test.sh`
+- 失敗の筋: QA の委託記録 `[qa-request]`、開発リードが委託する主体、担当とモードの実測表が文書に入らず、次の QA 委託が形を再現できない
+  確かめ方: `bash scripts/tests/review-delegation-docs.test.sh` と `docs/agents/qa-checklist.md` の「QA の委託記録」
+- 失敗の筋: Trunk の未実測の動作まで実測済みのように書き、投入後の確認や競合時の手当てを誤る
+  確かめ方: `.agents/skills/command-team/SKILL.md`・`docs/agents/grokbot-runbook.md`・`docs/superpowers/specs/agent-team.md` の「未確認」の記載
+
+## 実装者メモ（round 2）
+
+対象 head: 6bcab68feb69e3b59ccc8a0e91e58a8c4b610e92
+
+1. 詰まった箇所: 手順 6: main の取り込みが無かったため、修正前に `origin/main` を merge した。round 1 レビューでは関門 3 件の退行が見つかり、旧文を投入の語だけ置き換えて戻した。印の無い nit は手順どおり今回の修正に混ぜなかった。
+2. 曖昧だった文: 「`git diff origin/main -- .agents/skills/command-team/SKILL.md` で項目の削除が無いことを確かめ」（Issue #1098 の受け入れ条件）
+3. 仮定と解釈: 「項目の削除が無い」は箇条の数だけでなく、codex approve・結果確定・round 4 履歴確認の本文を弱めないことと解釈した。Facts over history の既定からの逸脱は、Issue が要求する日付入りの現在状態と QA 実測表の範囲に限る。
+4. 足りなかった情報・検証手段: `codex_review` は利用上限で round 1 を実行できず、再レビューは上限の回復待ち。Trunk の投入後の head 変更の扱いは実測できていない。
+5. 改善案: `scripts/tests/review-round-record-docs.test.sh` と `scripts/tests/review-delegation-docs.test.sh` に、本人確認と GitHub 照合を外した退行を検出する wording pin を足した。
+
+使ったスキル: implement-issue, write-pull-request, `.agents/skills/diagnosing-bugs`
