@@ -110,8 +110,8 @@ local を置く場所: 本体の checkout に置くと worktree 作成時に `sc
 
 マージキューとして Trunk Merge Queue を採用する。マージ待ち・検査用の merge branch の検査・マージ実行をキューに任せ、実装スレッドと指揮役がマージ完了まで張り付く負担をなくす。App・org 設定とルールセットの変更は hatai の操作であり、リポジトリに届けるのは設定ファイルと文書である。Trunk の動作の公式文書は https://docs.trunk.io/merge-queue/using-the-queue/reference.md と https://docs.trunk.io/merge-queue/getting-started.md 。管理設定は https://docs.trunk.io/merge-queue/administration/advanced-settings.md を参照する。main への追いつき方・競合時の通知・`/trunk cancel` の効果はこのリポジトリでは未確認である。
 
-- 投入は PR への `/trunk merge` コメントで行う。ケース A（`pelway-dev[bot]` 承認済み）では指揮役がコメントし、ケース B（承認が外れた・投入が断られたときの予備）では hatai 本人が `/trunk merge` をコメントするか、trunk-io のコメントのチェックボックスに印を付ける。`pelway-dev[bot]` の現在の承認状態の記録は skill `command-team` の「マージ」の 1 か所だけに置き、ここには写さない
-- キューに入ったことは `trunk-io[bot]` のコメントで確かめ、マージされたことはマージコミットの作者が `trunk-io[bot]` であることと PR の `closed`・`merged: true` の通知で確かめる。承認済みの bot が投入に成功したときのコメントの文言は未確認である
+- 投入は PR への `/trunk merge` コメントで行う。ケース A（`pelway-dev[bot]` 承認済み）では指揮役が `[trunk-merge-request] head: <現在の head>` を残してコメントし、ケース B（承認が外れた・投入が断られたときの予備）では hatai 本人が `/trunk merge` をコメントするか、trunk-io のコメントのチェックボックスに印を付ける。`pelway-dev[bot]` の現在の承認状態の記録は skill `command-team` の「マージ」の 1 か所だけに置き、ここには写さない
+- キューに入ったことは `trunk-io[bot]` のコメントで確かめ、マージされたことはマージコミットの作者が `trunk-io[bot]` であることと PR の `closed`・`merged: true` の通知で確かめる。マージごとの投入記録・有効な Approve・同じ SHA の QA 合格・admin マージ対象外の照合は skill `command-team` の「マージ」に従い、外れるものは手順違反として hatai に報告する。承認済みの bot が投入に成功したときのコメントの文言は未確認である
 - `.trunk/trunk.yaml` は `mise run verify` を Trunk Merge Queue の required status に登録している（リポジトリ内で確認できる）。手順上はこれに加えて `pr-size` も投入条件として確かめる
 - `.kodiak.toml` の削除は別の Issue（この Issue の対象外: #1102）。Trunk 移行前の運用に使った旧設定であり、現在の投入手順では使わない
 - 役割分担: レビュー担当は従来どおり Approve・Request changes を投稿する。指揮役は Approve と必須チェックの通過と、現在の head と同じ SHA の QA の合格コメントと、admin マージの対象に当たらないことを確かめて（条件の正本は skill `command-team` の「マージ」。`[文書のずれ]` の nit が残っていないことも含む）ケース A・ケース B のどちらの手順かで投入し、Trunk のマージを確認してから `agent:working` を外して人間に報告する。巡回での検知と手当は runbook の「マージキュー待ちの PR」。キューの切り戻しは、admin マージの対象に当たる PR の admin マージで行う

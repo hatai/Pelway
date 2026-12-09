@@ -89,10 +89,10 @@ PR を Trunk Merge Queue に投入してよいのは、skill `command-team` の�
 
 ### マージキュー待ちの PR
 
-Trunk Merge Queue への投入は `/trunk merge` のコメントで行う。旧運用の Kodiak は廃止した。`pelway-dev[bot]` の現在の承認状態の記録は skill `command-team` の「マージ」の 1 か所だけに置き、この手順書には写さない。ケース A（`pelway-dev[bot]` 承認済み）では指揮役が `scripts/agent-gh dev pr comment <M> --body '/trunk merge'` で投入する。ケース B（承認が外れた・投入が断られたときの予備）では指揮役は投入せず、投入の条件がそろったことを開発リード経由で hatai に伝え、hatai 本人が `/trunk merge` をコメントするか、trunk-io のコメントのチェックボックスに印を付けて投入する。指揮役は投入後の確認だけを行う。
+Trunk Merge Queue への投入は `/trunk merge` のコメントで行う。旧運用の Kodiak は廃止した。`pelway-dev[bot]` の現在の承認状態の記録は skill `command-team` の「マージ」の 1 か所だけに置き、この手順書には写さない。ケース A（`pelway-dev[bot]` 承認済み）では指揮役が `[trunk-merge-request] head: <現在の head>` を残した直後に `scripts/agent-gh dev pr comment <M> --body '/trunk merge'` で投入する。ケース B（承認が外れた・投入が断られたときの予備）では指揮役は投入せず、投入の条件がそろったことを開発リード経由で hatai に伝え、hatai 本人が `/trunk merge` をコメントするか、trunk-io のコメントのチェックボックスに印を付けて投入する。チェックボックスで投入したときは、hatai にその旨を PR にコメントしてもらう。指揮役は投入後の確認だけを行う。
 
 - キューに入ったことは `trunk-io[bot]` のコメントで確かめる。2026-12-09 の実測では未承認のエラーコメントだけを確認しており、承認済みの bot が投入に成功したときのコメントの文言は未確認である
-- マージされたことは、マージコミットの作者が `trunk-io[bot]` であることと、PR の `closed`・`merged: true` の通知で確かめる。補助記録では `waiting_on=merge` のままとし、巡回スクリプトの `next_owner` は `conductor (PR #<M>)` を出すが、実際の待ち先は Trunk Merge Queue として扱う
+- マージされたことは、マージコミットの作者が `trunk-io[bot]` であることと、PR の `closed`・`merged: true` の通知で確かめる。マージごとの投入記録・有効な Approve・同じ SHA の QA 合格・admin マージ対象外の照合は skill `command-team` の「マージ」に従い、外れるもの・確かめられないものは手順違反として hatai に報告する。補助記録では `waiting_on=merge` のままとし、巡回スクリプトの `next_owner` は `conductor (PR #<M>)` を出すが、実際の待ち先は Trunk Merge Queue として扱う
 - 投入したあとに新しい push や Draft への戻しがあったら、または主 PR に未解消の `[review-invalid]` の記録か `needs-human` が付いたら、投入の条件が崩れたものとして hatai に報告する。`/trunk cancel` で取り消せるかは未決のため、指揮役は自分では取り消さない。条件が再び揃ったら（Approve と QA のやり直しを含む）投入し直す
 - Trunk の main への追いつき方・競合時の通知・`/trunk cancel` の効果はこのリポジトリでは未確認である。未確認の動作を実測済みのように扱わない。Trunk の動作の公式文書: https://docs.trunk.io/merge-queue/using-the-queue/reference.md 、https://docs.trunk.io/merge-queue/getting-started.md 、https://docs.trunk.io/merge-queue/administration/advanced-settings.md
 - Trunk が競合や必須チェックで進めないまま PR が長時間 open のときは、手当スレッドを立てて main の取り込みと衝突解消をさせ、hatai にも報告する。コンフリクトの解消を含む push ではレビューと QA をやり直す。キューが詰まる・応答しないときも hatai に知らせる（admin マージは、command-team「マージ」の admin マージの対象に当たる PR だけ）
@@ -452,7 +452,7 @@ Assigned: role=implement agent=devin model=<モデル名> effort=high"
 
 | 出来事 | `urgency` | すること |
 |---|---|---|
-| PR がマージされた（`pull_request` `closed`、`merged: true`） | `immediate` | Issue から `agent:working` と `agent:devin` を外す。実装の枠が 1 つ空く |
+| PR がマージされた（`pull_request` `closed`、`merged: true`） | `immediate` | 「マージキュー待ちの PR」の投入後照合を行ってから、Issue から `agent:working` と `agent:devin` を外す。実装の枠が 1 つ空く |
 | PR がマージされずに閉じた | `immediate` | 部屋で人間に知らせ、Issue に `needs-human` を付ける |
 | 人間のレビュー（Request changes・Comment・インラインコメント・通常の PR コメント。Approve は除く） | `immediate` | 「2. ボードと巡回」の「hatai のレビューに関する連動」に従い、紐づく Issue を Changes requested にし実装スレッドへ伝達する（送る直前に「5. イベントごとの対応」の `pelway.agent-watch/v1` の「送り先の照合」を行い、確定できなければ保留する）。通知は補助で、検知は巡回を正とする（`needs-human` 付きでは伝達と対応済みの記録だけを行い、ステータスは Needs human のまま） |
 | verify が失敗 | `immediate` | 何もしない（2 回続いたら見張り役が `ci-failed-twice` を送る） |

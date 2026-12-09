@@ -273,15 +273,15 @@ admin マージの対象（マージを hatai の admin マージで行う。こ
 
 キューの切り戻しと、必須チェックが失敗したままのマージ（`pr-size-exception`）は、admin マージの対象には加えない（対象は上の 3 つだけ。これ以外に広げない）。キューでマージできないこれらの PR は、上の 3 つのどれかに当たるときだけ admin マージされる。
 
-`pelway-dev[bot]` の承認状態の記録はこの節のこの行だけに置く。現在の状態: 承認済み（2026-12-09 21:06 JST、濱田さんが Trunk Bots で承認）。承認済みの状態では `scripts/agent-gh dev` を使う全担当が `/trunk merge` を投稿できる。`/trunk merge` の出どころの検査は Issue #1100 の未決事項で今は無い。この検査が無い間も、ケース A を通常の経路とする。
+`pelway-dev[bot]` の承認状態の記録はこの節のこの行だけに置く。現在の状態: 承認済み（2026-12-09 21:06 JST、濱田さんが Trunk Bots で承認）。承認済みの状態では `scripts/agent-gh dev` を使う全担当が `/trunk merge` を投稿できる。`/trunk merge` の出どころの検査は Issue #1100 の未決事項で今は無い。この検査が無い間も、ケース A を通常の経路とする。この承認者は GitHub 上の hatai を指す。承認を続けるか外すかは hatai が決める。
 
-- ケース A（`pelway-dev[bot]` が承認済み）: 指揮役は上の条件を確かめたあと、`scripts/agent-gh dev pr comment <M> --body '/trunk merge'` で PR に `/trunk merge` をコメントして投入する。これが通常の経路である。
-- ケース B（承認が外れた・投入が断られたときの予備）: 指揮役は投入せず、投入の条件がそろったことを開発リード経由で hatai に伝える。hatai 本人が `/trunk merge` をコメントするか、trunk-io のコメントのチェックボックスに印を付けて投入する。指揮役は投入後の確認だけを行う。
+- ケース A（`pelway-dev[bot]` が承認済み）: 指揮役は上の条件を確かめたあと、投入の記録として PR に `[trunk-merge-request] head: <現在の head>` を残し、直後に `scripts/agent-gh dev pr comment <M> --body '/trunk merge'` で PR に `/trunk merge` をコメントして投入する。これが通常の経路である。
+- ケース B（承認が外れた・投入が断られたときの予備）: 指揮役は投入せず、投入の条件がそろったことを開発リード経由で hatai に伝える。hatai 本人が `/trunk merge` をコメントするか、trunk-io のコメントのチェックボックスに印を付けて投入する。チェックボックスで投入したときは、hatai にその旨を PR にコメントしてもらう。指揮役は投入後の確認だけを行う。
 
 投入したあと:
 
 - キューに入ったことは `trunk-io[bot]` のコメントで確かめる。2026-12-09 の実測では未承認のエラーコメント（`This bot has not been approved to submit a PR to the queue.`）だけを確認しており、承認済みの bot が投入に成功したときのコメントの文言は未確認である
-- マージされたことは、マージコミットの作者が `trunk-io[bot]` であることと、PR の `closed`・`merged: true` の通知で確かめる。マージの検知は notify-grokbot の `pull_request`（`merged: true`）の通知と巡回で行う
+- マージされたことは、マージコミットの作者が `trunk-io[bot]` であることと、PR の `closed`・`merged: true` の通知で確かめる。マージの検知は notify-grokbot の `pull_request`（`merged: true`）の通知と巡回で行う。`trunk-io[bot]` のマージごとに、マージされた head と同じ SHA の `[trunk-merge-request]`（`pelway-dev[bot]` の未編集のコメント）か、hatai 本人の `/trunk merge` コメントか投入した旨の未編集のコメントがあることを確かめ、あわせてマージされた head に有効な Approve と同じ SHA の QA 合格があり、admin マージの対象でなかったことを確かめる。外れるもの・確かめられないものは手順違反として hatai に報告する（Issue #1100 の検査が入るまでの手作業の照合）
 - 新しい push や Draft への戻しがあったら、または主 PR に未解消の `[review-invalid]` の記録か `needs-human` が付いたら、投入の条件が崩れたものとして hatai に報告する。`/trunk cancel` で取り消せるかは未決のため、指揮役は自分では取り消さない。条件が再び揃ったら（Approve と QA のやり直しを含む）投入し直す
 - main への追いつき方・競合時の通知・`/trunk cancel` の効果はこのリポジトリでは未確認である。未確認の動作を実測済みのように扱わない。Trunk の動作の公式文書: https://docs.trunk.io/merge-queue/using-the-queue/reference.md 、https://docs.trunk.io/merge-queue/getting-started.md 、https://docs.trunk.io/merge-queue/administration/advanced-settings.md
 - Trunk が競合や必須チェックで進めないまま PR が長時間 open のときは、実装担当に main の取り込みと衝突解消を頼み、hatai にも報告する。コンフリクトの解消を含む push ではレビューと QA をやり直す
