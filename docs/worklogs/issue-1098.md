@@ -78,3 +78,22 @@
 5. 改善案: `scripts/tests/review-round-record-docs.test.sh` と `scripts/tests/review-delegation-docs.test.sh` に、本人確認と GitHub 照合を外した退行を検出する wording pin を足した。
 
 使ったスキル: implement-issue, write-pull-request, `.agents/skills/diagnosing-bugs`
+
+## 失敗の筋（round 3 の最終）
+
+- 失敗の筋: `pelway-dev[bot]` 承認後に、出どころを検査しない `/trunk merge` でレビュー・QA 前の PR を投入できる
+  確かめ方: `bash scripts/tests/board-patrol-docs.test.sh`
+- 失敗の筋: 承認状態の値をテストに固定し、1 か所変更の受け入れ条件を壊す
+  確かめ方: `bash scripts/tests/board-patrol-docs.test.sh`
+
+## 実装者メモ（round 3）
+
+対象 head: b4a3ed982f13820e1ff412ee2b219321a6c66c16
+
+1. 詰まった箇所: 手順 9: `/trunk merge` は出どころを検査できず、ケース A をそのまま使えないことが分かった。
+2. 曖昧だった文: 「承認済み・未承認の両方の手順」（Issue #1098 の目的）
+3. 仮定と解釈: 両方の手順を残しつつ、出どころ検査が入るまではケース A を運用で使わないと解釈した。Facts over history からの逸脱範囲は round 2 と同じ。
+4. 足りなかった情報・検証手段: Trunk に出どころ検査の仕組みがあるかは未実測で、Issue #1100 の未決事項のまま。
+5. 改善案: `scripts/tests/board-patrol-docs.test.sh` では承認状態の値ではなく記録場所の prefix を固定する。
+
+使ったスキル: implement-issue, write-pull-request, `.agents/skills/diagnosing-bugs`
