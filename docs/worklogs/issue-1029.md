@@ -9,9 +9,20 @@
 - 失敗の筋: 既知の見落とし約 5 件の根拠が曖昧になり、再現できない。
   確かめ方: 抽出結果の `bug_investigations` と抜き取りレビューの記録から PR と根拠を特定し、各件に URL を付ける。
 
+## 失敗の筋（round 1 の最終）
+
+- 失敗の筋: review モードの投稿抑制を過大に評価し、本番 PR に影のレビューが出る。
+  確かめ方: `docs/research/pullfrog-shadow-operations.md` の前提 6 と「実行方法の記録」。`action.yml` lines 36-37 の根拠を示す。
+- 失敗の筋: 評価セットのサイズ層が偏る。
+  確かめ方: 同文書の small / medium / large の表。10 件ずつ固定した。
+- 失敗の筋: known-miss の根拠が追えない。
+  確かめ方: 同文書の known-miss 表に、調査報告・Issue・security-review 記録への対応を書いた。
+- 失敗の筋: ソース確認を実機確認と誤認し、#1030 の評価設計が成り立たない。
+  確かめ方: 同文書の結論表に「確認の手段」列を置き、実機未確認の前提を明示した。実応答と summary snapshot の実動作は #1030 に残す。
+
 ## round 1
 
-対象 head: 未確定（push 前）
+対象 head: 047f13d85c98a60bfeaa4dd2123b8f9b52e25609
 
 1. 詰まった箇所: `scripts/review-extract --start 2026-11-12 --end 2026-12-09 --jobs 8` は 11 分経っても終わらず、stdout は最後にまとめて書くため途中の進捗を読めなかった。評価セットの抽出は、同じ `scripts/review-extract` の parsing functions（reviewer 識別、finding section、round、撤回・反論受入の解決）を import し、GitHub GraphQL で必要な PR・review・comment を一括取得する方法に切り替えた。GraphQL 100 件ページは HTTP 504 だったため 20 件ページに分け、更新 PR 430 件を取得した。
 2. 曖昧だった文: 「直近 4 週間」。実施日 2026-12-09 に合わせ、UTC 2026-11-12〜2026-12-09（両端を含む）に固定した。評価を再現できるよう、調査文書に期間を明示した。
@@ -28,5 +39,15 @@
 ### 検証
 
 - `mise run verify-static`: exit 0（hk / fnox / pitchfork / cargo-deny / actions-lock / shellcheck / client。shellcheck は 129 files checked, 0 findings。client は 55 pass）。
-- `mise run pr-size`: exit 0。`+0 / -0`（新規ファイルは untracked 時点の計測では PR 差分に入らない表示だったため、最終 diff は `git diff --stat origin/main...HEAD` でも確認する）。
+- `mise run pr-size`: exit 0。初回は新規ファイルが untracked の時点で `+0 / -0` だったため、コミット後に測り直し、`+195 / -0` を確認した。
 - `mise run verify`: exit 1。Rust の test は通り script-test は 94/95 まで進んだが、`.agents/skills/verify-pelway/verify-run.test.sh` が `make_run_dir` 系で失敗した。単体再実行でも同じ失敗。`/tmp` は `drwxrwxrwt nobody nogroup` で、既知の環境起因 Issue #692 と同じ見え方だった。この PR の差分は Markdown のみで、失敗した shell helper のテストに触れていない。
+
+
+## round 2
+
+対象 head: 20acefdf6d42f4f13cc230aa9c9481123209a9ba
+
+1. 詰まった箇所: claude の round 1 レビューで、前提表がソース確認を実機確認のように読めること、README の行番号の引用が実在しないこと、実装者メモに最終の失敗の筋が無いことが指摘された。指摘を確認すると、前提表は「実機は未確認」を列ごと明示していない形で、README lines 105-111・176-180・24-37, 111 の引用は v0.1.166 の本文とずれていた。実機確認を行わずに Issue を閉じる根拠は無いため、PR 本文は `Closes #1029` から `Part of #1029` に変える。
+2. 曖昧だった文: 「実行方法の決定」。実機確認の完了ではなく、ソース確認に基づく評価開始時の運用決定と解釈し、文書にその一文を足した。
+3. 仮定と解釈: 実機で確認できない前提を隠したまま `Closes` にするより、確認の手段と未確認の範囲を明示して部分 PR として残す方を選んだ。#1030 で summary snapshot・z.ai 応答・console 権限を実機確認する。
+4. 足りなかった情報・検証手段: `mise run verify` は前回と同じ環境起因が残るため、round 2 では `mise run verify-static`（exit 0）と `mise run pr-size`（exit 0、`+195 / -0`）を確認した。push は前回と同じ理由で `PELWAY_AGENT_SKIP_VERIFY_GATE=1` を使う。
