@@ -20,4 +20,25 @@
 - 失敗の筋: 生成先ディレクトリの実体が要求した canonical パスとずれるとき、生成コマンドが書き込み先を誤る。確かめ方: `crates/pelway-contract/src/bin/export-contract-types.rs` の `enter_output_dir` における `fs::canonicalize(".")` と `out_dir` の照合、および `bash scripts/tests/contract-typegen.test.sh` の生成コマンド guard 試験。
 - 失敗の筋: `generated` 自体が symlink のとき、比較器がリンク先を committed generated と比較する。確かめ方: `scripts/contract-generated-diff` の `[[ -L "$dir" ]]` による拒否と、`bash scripts/tests/contract-typegen.test.sh` の symlinked generated root 試験（stderr に `is a symlink`）。
 - 失敗の筋: fmt を生成先に pin しないと、別の基準で整形が掛かり生成物がずれる。確かめ方: `scripts/contract-typegen` が `(cd "$out" && bun fmt . >/dev/null)` であること。
-- 失敗の筋: canonical でない `--out-dir`（`.` や `..` を含む形など）を拒否し、生成が安全側に止まる。確かめ方: `enter_output_dir` が canonical パス一致だけを通すこと。`scripts/contract-typegen` は `git rev-parse --show-toplevel` 起点の canonical パスを渡す。
+- 失敗の筋: `..` を含む、または symlink を含む `--out-dir` は拒否され、生成が安全側に止まる。`.` は `Path` の正規化で同じ実体として通る。確かめ方: `enter_output_dir` が canonical パス一致だけを通し、symlink 成分を拒否すること。`scripts/contract-typegen` は `cd ... && pwd` の論理パスを渡すため、symlink を含む経路では安全側に止まる。
+
+## 失敗の筋の見直し（round 2）
+- 失敗の筋: canonical パス照合だけを通る負の経路が試験に無く、照合を外す変更を検出できない。確かめ方: `scripts/tests/contract-typegen.test.sh` の `output dir path contains a parent component` 試験。
+- ほかの筋は round 1 の最終版から変化なし（理由: 今回の修正は試験・コメント・記述の訂正で、生成先 pin・比較器・fmt の設計は変えない）。
+
+## 実装者メモ（round 2）
+
+対象 head: bf2fe81ae9c35a8f04bb36879241908ca05f73e4
+1. 詰まった箇所: 手順 9: codex_review は利用上限で failed（再開予定は 2026-12-10 16:50）だったが、claude_review の must-fix 2 が現在 head に残るため、codex の結果を待たず修正 round に入った。canonical 照合そのものは round 1 にあったため、must-fix 1 は `..` を含む負の fixture を足す形にした。
+2. 曖昧だった文: 「nit は、`pelway-review` のレビューの nit のうち行頭に `[文書のずれ]` の印があるものだけを一緒に直し、ほかの nit は直さない」（`.agents/skills/implement-issue/SKILL.md`「Request changes のとき」）
+3. 仮定と解釈: 行頭に `[文書のずれ]` が無い nit（bunfig の探索、比較器の末尾 `/`）はこの round では直さないと解釈した。`security-review` の指摘に重複する末尾 `/` も、レビュー本文の分類が nit である限りこの決まりに従う。hatai の `[rebuttal]` は無かった。
+4. 足りなかった情報・検証手段: `bun fmt` が親の `bunfig.toml` を辿るかは未検証のまま。親ディレクトリの差し替え競合は deterministic に起こせないが、`..` を含む経路なら canonical 照合だけを確実に通る。`scripts/red-check origin/main --keep scripts/tests/contract-typegen.test.sh -- bash scripts/tests/contract-typegen.test.sh` は 6 件で red、現在の木では `contract-typegen.test.sh: ok`。
+5. 改善案: `docs/agents/implement-issue-details.md`の「手順 9 の詳細」に「`security-review` で重複した指摘でも、レビュー本文の分類が nit で `[文書のずれ]` の印が無ければ次の round に送る」を足す。
+
+使ったスキル: implement-issue, write-pull-request, mutation-testing, receiving-code-review
+
+## 失敗の筋（round 2 の最終）
+- 失敗の筋: 生成先ディレクトリの実体が要求した canonical パスとずれるとき、生成コマンドが書き込み先を誤る。確かめ方: `crates/pelway-contract/src/bin/export-contract-types.rs` の `enter_output_dir` における `fs::canonicalize(".")` と `out_dir` の照合、および `bash scripts/tests/contract-typegen.test.sh` の生成コマンド guard 試験。
+- 失敗の筋: `generated` 自体が symlink のとき、比較器がリンク先を committed generated と比較する。確かめ方: `scripts/contract-generated-diff` の `[[ -L "$dir" ]]` による拒否と、`bash scripts/tests/contract-typegen.test.sh` の symlinked generated root 試験（stderr に `is a symlink`）。
+- 失敗の筋: fmt を生成先に pin しないと、別の基準で整形が掛かり生成物がずれる。確かめ方: `scripts/contract-typegen` が `(cd "$out" && bun fmt . >/dev/null)` であること。
+- 失敗の筋: `..` を含む、または symlink を含む `--out-dir` は拒否され、生成が安全側に止まる。`.` は `Path` の正規化で同じ実体として通る。確かめ方: `enter_output_dir` が canonical パス一致だけを通し、symlink 成分を拒否すること。`scripts/contract-typegen` は `cd ... && pwd` の論理パスを渡すため、symlink を含む経路では安全側に止まる。
