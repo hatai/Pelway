@@ -170,12 +170,12 @@ check fail_closed_record_command_team .agents/skills/command-team/SKILL.md \
 check fail_closed_record_runbook docs/agents/grokbot-runbook.md \
   '[review-invalid]' \
   '`pelway-dev[bot]` のコメントだけ' \
-  '記録のある PR の Approve の数え方と、記録の解消まで止める作業（その Issue の作業の再開・Ready to merge・`automerge`）は、skill `command-team` の「hatai のレビューの扱い」の「有効な Approve」が正本'
+  '記録のある PR の Approve の数え方と、記録の解消まで止める作業（その Issue の作業の再開・Ready to merge・キュー投入）は、skill `command-team` の「hatai のレビューの扱い」の「有効な Approve」が正本'
 
 # 担当は本文の末尾行だけで見分け、対象のレビューは委託の時刻で絞る。投稿を特定できないときも
 # review: unknown の記録を残し、PR に needs-human を付ける。解消は hatai の手での dismiss で確かめ、
 # 解消の後の再レビューは解消より後の委託記録の後のレビューだけを数える。Guard (b) は DISMISSED を数えない。
-# 結果の確定前の投稿はキュー投入の承認に使わず、記録を見つけた PR の automerge は外す（Issue #581 r5）。
+# 結果の確定前の投稿はキュー投入の承認に使わず、記録を見つけた PR が投入済みなら hatai に報告する（Issue #581 r5）。
 # いずれも文言の存在確認で、意味はレビューで引用を読んで判定する。
 check fail_closed_r5_implement .agents/skills/implement-issue/SKILL.md \
   'レビューの担当は本文の最後の空でない行（末尾行' \
@@ -190,8 +190,8 @@ check fail_closed_r5_command_team .agents/skills/command-team/SKILL.md \
   'その Approve を投稿したレビューの委託の結果が確定している' \
   'キュー投入の承認に使わない'
 check fail_closed_r5_runbook docs/agents/grokbot-runbook.md \
-  'Kodiak は PR の `needs-human` でマージを止める' \
-  '記録を見つけた PR に `automerge` が付いていれば、指揮役がすぐ外す' \
+  '投入前の条件に PR に `needs-human` が無いことが含まれる' \
+  '記録を見つけた PR がキューに投入済みなら、hatai に報告する（取り消しの方法は未決）' \
   'その定義をそのまま当てて判定する'
 
 # 委託記録は起動の前に残し、そのコメント ID を割り当ての行の run= に書いて、投稿の末尾行の run= で実行に結び付ける。
@@ -239,6 +239,15 @@ check fail_closed_r7_runbook docs/agents/grokbot-runbook.md \
   '最初の `approve` で次に進まず残りの報告を待つ' \
   'run 7140000001: approve' \
   '上の 6 の In review の判定では、その PR の最新の委託記録コメントだけを証跡とする'
+
+
+# QA の委託記録と担当・モードの実測表（Issue #1098）。形と実測の存在確認で、正規の担当は未決。
+check qa_delegation_record docs/agents/qa-checklist.md \
+  '[qa-request] head: <40 桁の SHA> to: <担当>' \
+  'QA を行う主体は、開発リードが立てて委託する QA 委託スレッドである。指揮役は QA を立てない' \
+  '委託する理由・担当（インスタンス・モデル・effort・`runtimeMode`）・根拠・確認項目' \
+  '正規の担当とモード' \
+  '未決（この Issue の未決事項）'
 
 # GitHub を変更できるツールは名前・提供元を問わず設定の不備として止まる。失敗した実行の帰属の確認では
 # DISMISSED の投稿も同じ条件で照合し、submitted_at を出力に含める。巡回は PR 全体の承認と担当ごとの

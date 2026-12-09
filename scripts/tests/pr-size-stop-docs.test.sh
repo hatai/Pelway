@@ -69,7 +69,7 @@ check command_team_exception .agents/skills/command-team/SKILL.md \
   'PR がまだ無いときは例外を選ばず分割を指示する'
 # 分割の手順の本文は skill command-team から詳細文書へ移した（Issue #945）。骨格には止まる条件を残す。
 check command_team_split_stop .agents/skills/command-team/SKILL.md \
-  'base が main でない PR にはレビュースレッドを立てず、`automerge` も付けない'
+  'base が main でない PR にはレビュースレッドを立てず、キューにも投入しない'
 check command_team_split docs/agents/command-team-details.md \
   '分割案・手元の head の SHA と tree SHA・`git diff --stat origin/main...HEAD` の出力' \
   'base が main でない PR にはレビュースレッドを立てず、`automerge` も付けない'
