@@ -26,8 +26,20 @@
 - 失敗の筋: 交代後のレビュー担当が未解消 must-fix・撤回済み・反論中・確認済み SHA を読まず、継続の代わりに context を失った再レビューになる
   確かめ方: `docs/agents/command-team-details.md` の引き継ぎ台帳の項目と `.agents/skills/implement-issue/SKILL.md` の委託文に台帳 URL を渡す行を確認する
 - 失敗の筋: 比較期間には `owner:` の行が無いため、同一 PR 内比較を owner 行だけで数えると試行前と試行中で母集団が揃わない
-  確かめ方: `docs/agents/command-team-details.md` の「測定と記録」の同一 PR 内比較を読み、比較期間と試行期間で共通に使える実際のレビュー担当の agent・model で数えることが書かれていることを確認する
+  確かめ方: `docs/agents/command-team-details.md` の「測定と記録」の同一 PR 内比較を読み、比較期間と試行期間で共通に使える実際のレビュー担当の agent で数え、model の格上げを新規レビュー担当に数えないことが書かれていることを確認する
 - 外した筋: 2 週間試行そのものをこの実装 PR の期間内に完了させる筋。開始前に hatai が数値目標を決める必要があり、14 暦日の観測は実装 PR のレビュー期間を超えるため、本 PR では開始・運用・測定・巻き戻しの手順を main に置き、試行の実施は指揮役の巡回に委ねる解釈を選んだ
+
+
+## 失敗の筋（round 2 の最終）
+
+- 失敗の筋: 主担当の固定を agent・model の組にすると、security・高リスク・round 数によるモデル格上げが主担当に効かず、弱いモデルのままレビューが進む
+  確かめ方: `.agents/skills/command-team/SKILL.md` の「主担当の継続（Issue #1028 の試行）」を読み、固定するのは agent だけで、model は委託ごとの表で選び、いったん上がった model を下げないことを確認する
+- 失敗の筋: 委託する側の設定の誤り（`wrong runtime`・runtimeMode の拒否）やレビュー環境の起動失敗・設定の不備を環境故障に入れると、既存の再委託・停止の手順を飛ばして副担当へ恒久的に交代できる
+  確かめ方: `.agents/skills/command-team/SKILL.md` の交代理由を読み、これらが環境故障に含まれず、既存の扱いまたは hatai の判断後の `reason=hatai` になることを確認する
+- 失敗の筋: 引き継ぎ台帳の連鎖を agent・model で照合すると、正しいモデル格上げで連鎖が欠け、正しい交代でも人間確認に止まる
+  確かめ方: `docs/agents/command-team-details.md` の引き継ぎ台帳を読み、`from`・`to`・`next-secondary` が agent だけで、連鎖の照合も agent だけであることを確認する
+- 失敗の筋: 比較期間には `owner:` の行が無いため、同一 PR 内比較を owner 行だけで数えると試行前と試行中で母集団が揃わない
+  確かめ方: `docs/agents/command-team-details.md` の「測定と記録」の同一 PR 内比較を読み、比較期間と試行期間で共通に使える実際のレビュー担当の agent で数え、model の格上げを新規レビュー担当に数えないことを確認する
 
 ## 実装者メモ（round 1）
 
@@ -46,10 +58,12 @@
 
 対象 head: 6a00d4d33289875ec6fd143d66b19a3c2df53cb2
 
-1. 詰まった箇所: 主担当の固定単位。round 1 では agent・model の組で固定したが、レビュー指摘どおり security 向けのモデル格上げを無効にするため、agent だけを固定し model は委託ごとの表で上げる形に直した
+1. 詰まった箇所: 主担当の固定単位。round 1 では agent・model の組で固定したが、レビュー指摘どおり security 向けのモデル格上げが主担当に効かなくなる問題を直すため、agent だけを固定し model は委託ごとの表で上げる形に直した
 2. 曖昧だった文: 試行終了後も期間中に指名した PR の継続を適用するか。終了日の後に始めるレビューには適用しないと決め、新しい PR への適用停止と同じ扱いにそろえた
 3. 仮定と解釈: `設定の不備:` は環境故障ではなく既存の停止条件を優先する。交代する場合も hatai の判断後で `reason=hatai` とした
 4. 足りなかった情報・検証手段: なし
 5. 改善案: 試行系の手順では、有効期間の終了後に進行中の PR をどう扱うかを受け入れ条件に書く
 
 使ったスキル: `.agents/skills/implement-issue`、`.agents/skills/writing-for-agents`
+
+
