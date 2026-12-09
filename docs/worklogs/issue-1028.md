@@ -67,3 +67,14 @@
 使ったスキル: `.agents/skills/implement-issue`、`.agents/skills/writing-for-agents`
 
 
+## 実装者メモ（round 3）
+
+対象 head: 798272eaab7d8b42652ecabc6900d5dfcaa1f921
+
+1. 詰まった箇所: 環境故障の境界。`wrong runtime` と runtimeMode の拒否は委託する側の設定の誤りで、レビュー環境の起動失敗も既存の停止条件と重なるため、環境故障は `missing`・確認保留に限った
+2. 曖昧だった文: 引き継ぎ台帳の `from`・`to`・`next-secondary` に model を残すか。主担当の固定単位は agent なので、台帳と連鎖の照合から model を外した
+3. 仮定と解釈: `closed` の結果コメントは開始記録の期間と一致する未編集のものがちょうど 1 件あるときだけ有効とし、複数なら推測せず人間に確かめる
+4. 足りなかった情報・検証手段: なし。自分で読み直して、5 ラウンド以上の割合の目標比較が `上回っても` になっていた誤記を `下回っても` に直した
+5. 改善案: 交代理由を追加するときは、既存の失敗ごとの再委託・停止条件との境界を先に表にする
+
+使ったスキル: `.agents/skills/implement-issue`、`.agents/skills/writing-for-agents`
