@@ -142,7 +142,7 @@ pub fn approve_path(card_id: &CardId) -> String {
 }
 
 /// コメント本文の上限。単位は Unicode のコードポイント数（Rust の `str::chars().count()`）。
-/// 数え方は [`comment_len`] に一本化する。サーバーもクライアントもこの定数と関数を使う。
+/// サーバーもクライアントもこの定数を使い、公開している長さの数え方は [`comment_len`] と同じにする。
 pub const COMMENT_MAX_CHARS: usize = 4000;
 
 fn comment_body_is_not_blank(value: &str) -> bool {

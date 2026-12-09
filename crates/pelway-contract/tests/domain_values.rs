@@ -38,6 +38,10 @@ fn parse_comment_body_maps_errors_to_the_contract_error() {
             max_chars: COMMENT_MAX_CHARS
         })
     );
+    assert_eq!(
+        parse_comment_body(" ".repeat(COMMENT_MAX_CHARS + 1)),
+        Err(CommentError::EmptyBody)
+    );
     assert!(parse_comment_body("了解").is_ok());
 }
 
