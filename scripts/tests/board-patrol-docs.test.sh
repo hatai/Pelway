@@ -188,7 +188,9 @@ check cond7d_runbook_no_assign docs/agents/grokbot-runbook.md \
 # pelway-dev[bot] の承認状態は 1 か所に書き、ケース A/B の両方の手順を残す。
 check cond6d_command_team_trunk_merge .agents/skills/command-team/SKILL.md \
   '旧運用の Kodiak と `automerge` ラベルは廃止した' \
-  '現在の状態: 未承認（2026-12-09 19:20 JST に hatai が確認）' \
+  '`pelway-dev[bot]` の承認状態の記録はこの節のこの行だけに置く。現在の状態: ' \
+  '出どころの検査は Issue #1100 の未決事項で今は無い' \
+  'その検査が入るまでケース A は使わず' \
   'ケース A（`pelway-dev[bot]` が承認済み）' \
   'ケース B（`pelway-dev[bot]` が未承認）' \
   'scripts/agent-gh dev pr comment <M> --body' \

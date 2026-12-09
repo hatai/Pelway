@@ -273,9 +273,9 @@ admin マージの対象（マージを hatai の admin マージで行う。こ
 
 キューの切り戻しと、必須チェックが失敗したままのマージ（`pr-size-exception`）は、admin マージの対象には加えない（対象は上の 3 つだけ。これ以外に広げない）。キューでマージできないこれらの PR は、上の 3 つのどれかに当たるときだけ admin マージされる。
 
-`pelway-dev[bot]` の承認状態の記録はこの節のこの行だけに置く。現在の状態: 未承認（2026-12-09 19:20 JST に hatai が確認）。`pelway-dev[bot]` を Trunk の Bots 設定で承認するかどうかは hatai が決める。
+`pelway-dev[bot]` の承認状態の記録はこの節のこの行だけに置く。現在の状態: 未承認（2026-12-09 19:20 JST に hatai が確認）。`pelway-dev[bot]` を Trunk の Bots 設定で承認するかどうかは hatai が決める。承認すると `scripts/agent-gh dev` を使う全担当が `/trunk merge` を投稿できる。`/trunk merge` の出どころの検査は Issue #1100 の未決事項で今は無いため、その検査が入るまでケース A は使わず、承認済みでも投入は hatai に限る（ケース B と同じ）。
 
-- ケース A（`pelway-dev[bot]` が承認済み）: 指揮役は上の条件を確かめたあと、`scripts/agent-gh dev pr comment <M> --body '/trunk merge'` で PR に `/trunk merge` をコメントして投入する。
+- ケース A（`pelway-dev[bot]` が承認済み）: 出どころの検査が入ったあとだけ、指揮役は上の条件を確かめて`scripts/agent-gh dev pr comment <M> --body '/trunk merge'` で PR に `/trunk merge` をコメントして投入する。
 - ケース B（`pelway-dev[bot]` が未承認）: 指揮役は投入せず、投入の条件がそろったことを開発リード経由で hatai に伝える。hatai 本人が `/trunk merge` をコメントするか、trunk-io のコメントのチェックボックスに印を付けて投入する。指揮役は投入後の確認だけを行う。
 
 投入したあと:
