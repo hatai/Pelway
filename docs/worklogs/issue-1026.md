@@ -7,10 +7,10 @@
 - 失敗の筋: 仮説対応表の 5〜12 が欠けたまま、または判定だけで根拠が無い。確かめ方: `scripts/tests/reviewer-version-docs.test.sh` で 5 番と 12 番の行、判定列、根拠列の存在を確認し、表の意味は PR レビューで読む
 
 ## 失敗の筋（最終）
-- 失敗の筋: reviewer-version 行がレビュー本文に無い、または置き場がぶれて人手・機械の両方で読めない。確かめ方: `scripts/tests/reviewer-version-docs.test.sh` が必須の形と `Reviewer:` 直前の置き場を確認し、`scripts/tests/review-extract.test.sh` が既存の `Reviewer:` 抽出と併存することを確かめる
+- 失敗の筋: reviewer-version 行がレビュー本文に無い、または置き場がぶれて人手・機械の両方で読めない。確かめ方: `scripts/tests/reviewer-version-docs.test.sh` が必須文言の存在を確認する（wording pin）。置き場の意味はレビューで読み、`scripts/tests/review-extract.test.sh` が既存の `Reviewer:` 抽出と併存することを確かめる
 - 失敗の筋: round サマリーに版の組が写らず、レビュー本文を辿らないと判定時の版が分からない。確かめ方: `scripts/tests/reviewer-version-docs.test.sh` が round サマリーの形と転記規則を確認する
 - 失敗の筋: 抽出器が末尾より前の記録や重複した reviewer-version 行を実際の宣言と誤読し、過去のレビューと新しいレビューで出力の形が揺れる。確かめ方: `scripts/tests/review-extract.test.sh` が重複行では末尾の宣言を選ぶ fixture、末尾 4 行より前の宣言を unknown にする fixture、4値の出力を固定する
-- 失敗の筋: 仮説対応表の 5〜12 が欠けたまま、または判定だけで根拠が無い。確かめ方: `scripts/tests/reviewer-version-docs.test.sh` が 5 番と 12 番の行、判定列、根拠列の存在を確認し、表の意味は PR レビューで読む
+- 失敗の筋: 仮説対応表の 5〜12 が欠けたまま、または判定だけで根拠が無い。確かめ方: `scripts/tests/reviewer-version-docs.test.sh` が表の見出し、5〜12 の各行、判定値、空でない根拠を確認し、表の意味は PR レビューで読む
 
 ## 実装者メモ（round 1）
 
@@ -35,3 +35,15 @@
 5. 改善案: `.agents/skills/review-pr/SKILL.md` の「4. 投稿する」に「round 1 固定を導入するときは、値の転記ではなく同じ instructions SHA の手順を実際に読む」を足す
 
 使ったスキル: implement-issue、receiving-code-review、write-pull-request
+
+## 実装者メモ（round 3）
+
+対象 head: `1435092d7e9932e81552fcaaf6296b9b680bef44`
+
+1. 詰まった箇所: `.agents/skills/implement-issue/SKILL.md`: main の主担当継続の記録と reviewer-version の転記規則が同じ位置に入って衝突した。両方を残し、転記規則、試行時追加行の順に解消した
+2. 曖昧だった文: 「コンフリクトの解消を含まない main の取り込みだけで head が変わっても、新しいラウンドにしない。」（`.agents/skills/command-team/SKILL.md`「レビューのラウンド」）
+3. 仮定と解釈: 今回は本文衝突を手で解消したため新しいラウンドと解釈した。Issue #1028 に試行開始記録が無いことを確認し、`owner:` と `owner-change:` は round サマリーに入れない
+4. 足りなかった情報・検証手段: コンフリクト解消だけを確かめる専用テストは無く、`reviewer-version-docs`・`review-extract`・`review-main-docs-read-docs`・`implement-issue-disk-full-docs` と `mise run verify` で確認した
+5. 改善案: `.agents/skills/implement-issue/SKILL.md` の「9. レビュー結果を処理する」に「round サマリーの必須行を追加するときはテンプレートと直後の説明のどちらに入れるか」を足す
+
+使ったスキル: implement-issue、write-pull-request
