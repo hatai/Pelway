@@ -460,10 +460,13 @@ hatai の指示がこの手順と食い違うとき（例: 「nit 対応して�
 ```
 ### review round <R>
 Reviewer: agent=<担当> model=<モデル名> effort=<effort>
+reviewer-version: instructions=<sha> action=<ver> model=<id> taxonomy=<ver>
 verdict: approve | request-changes（must-fix <件数>）
 must-fix: <対応した内容。直さずに反論した指摘は「反論した」と書く（hatai の反論によるものは「hatai が反論した」と書く）。Approve のときは「なし」>
 別 Issue: <別 Issue に回した指摘と理由 1 行。無ければ「なし」>
 ```
+
+`reviewer-version:` の行は、処理したレビューの reviewer-version 行から写す。値は `instructions`・`action`・`model`・`taxonomy` の 4 つを順番どおりに書き、版の組を自由文にしない。レビューが版の記録の導入前のもので reviewer-version 行を持たないときだけ、欠けた値を `unknown` とする。
 
 主担当の継続の 2 週間試行の対象の PR では、ラウンドサマリーに次の 2 行も必ず入れる。`<model>` はその round の委託で使った主担当のモデル、`<secondary>` は現在有効な副担当の agent とする。交代が無い round では `owner-change: no reason=none` と書く。交代があった round では `owner-change: yes from=<前の主担当> to=<新しい主担当> reason=<quota|environment|hatai> handoff=<引き継ぎ台帳のコメント URL>` と書く。交代の有無と理由を省略したり、自由文に置き換えたりしない。
 
