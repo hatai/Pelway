@@ -1,0 +1,162 @@
+# Pullfrog 影の運用の前提と評価セット
+
+Issue #1029 のための調査。Pullfrog を Pelway のレビュー基盤として影で動かす前に、(1) 更新後の再レビュー、(2) 実行間の文脈、(3) 指示の解釈元、(4) GLM-5.4 の指定、(5) 起動者の制限、(6) PR に投稿しない結果保持の 6 点を確認し、比較用の評価セットを固定する。確認は Pullfrog v0.1.166 のソース、README、Pelway の workflow、Issue #1029 の設定記録に基づく。Pullfrog console での実実行はまだ行っていない。
+
+## 結論
+
+| 前提 | 判定 | 影の運用への意味 |
+|---|---|---|
+| 1. `synchronize` で再レビューできるか | **できる** | 更新後の再レビューは `review.re-review` と IncrementalReview で実現できる。ただし Pelway では自動化が全て OFF なので、初期の影運用では手動 dispatch で再現する。 |
+| 2. 以前の指摘・撤回の文脈を引き継ぐか | **引き継ぐ** | Pullfrog は PR ごとの summary snapshot をサーバー側に保存し、次回実行へ種として渡す。IncrementalReview は以前のレビューと open thread も読む。 |
+| 3. 指示は base と head のどちらから読むか | **混在する** | workflow と action のコードは dispatch した base/default branch 側。レビュー手順は `checkout_pr` で head に切り替えるため、 checkout 後に読む `AGENTS.md` 等は head の影響を受ける。base だけを信頼する設計ではない。 |
+| 4. z.ai 経由で GLM-5.4 を指定できるか | **指定できる** | Pullfrog は OpenAI-compatible endpoint と model ID を指定できる。Pelway では console に Custom (OAI) として z.ai の coding endpoint と `glm-5.4` を登録済み。実際の推論成功は #1030 の初回実行で確認する。 |
+| 5. 起動を collaborator に限定できるか | **イベント起動ではできる。console 手動起動は未確定** | PR/issue/mention の自動化には non-collaborator 許可 toggle があり、OFF なら collaborator だけを対象にできる。non-collaborator が起動した run でも権限は制限される。console 側の手動起動が GitHub のどの権限を要求するかは公開ソースだけでは確定しない。 |
+| 6. PR に投稿せず結果を保持できるか | **review モードではできない。standalone 出力ではできる** | `set_output` と action output はあるが、PR に対する Review / IncrementalReview は最終結果を review または progress に書く設計で、progress comments を OFF にしても最終 review・result comment・失敗報告は残る。品質評価で本物の review モードを使うなら、本番 PR では投稿を防げない。 |
+
+**実行方法の決定: 評価専用コピー repo を使う。** console 手動トリガーそのものは使えるが、対象はコピー repo 側の複製 PR にする。理由は前提 6 である。review モードの出力を本番 PR に投稿せず保持する方法はなく、プロンプトで「投稿するな」と頼むだけでは review モードの仕様から外れ、測定対象が変わる。コピー repo では Pullfrog が review や progress を投稿しても本番 PR に影響しない。結果の正本はコピー repo の review・workflow output・run log として保持し、評価側で抽出する。GitHub Actions 側を直接 `workflow_dispatch` する方法もあるが、今回 `pelway-dev[bot]` の token では `POST /dispatches` が 403 であり、少なくとも現行の App 権限では使えない。
+
+## 根拠
+
+### 1. 更新後の再レビュー
+
+Pullfrog の設定項目には `review.re-review` があり、説明は "re-review PRs after updates" である。同じ設定表には PR 作成時の挙動 `review.mode` と non-collaborator の扱いもある [pullfrog-configuration (2026/12), `configuration.ts` lines 187-204]。内部イベントには `pull_request_synchronize` と、増分範囲を計算する `before_sha` がある [pullfrog-external (2026/12), `external.ts` lines 373-381]。
+
+再レビューの安全網は、レビュー済み SHA から PR head が進み、PR が open のままで、draft 条件にも合うとき、`pull_request_synchronize` の follow-up run を `silent: true` で dispatch する。無進行の自己再 dispatch を防ぐ guard もある [pullfrog-review-cleanup (2026/12), `reviewCleanup.ts` lines 62-128]。Review のほかに IncrementalReview モードがあり、説明は "Re-review a PR after new commits are pushed; focus on new changes since the last review" で、前回レビュー以降の差分を先に読む手順になっている [pullfrog-modes (2026/12), `modes.ts` lines 243-311]。
+
+Pelway 側では、console の自動化は Review PRs を含めて全て OFF と記録されている。したがって機能の有無と、現行 Pelway で自動発火するかは分けて扱う [issue-1029-setup (2026/12), Issue #1029 comment]。
+
+### 2. 実行間の文脈
+
+Pullfrog は PR 単位の summary snapshot を Markdown ファイルとしてエージェントに編集させ、終了時に `WorkflowRun.summarySnapshot` へ保存する。コメントには "durable cross-run context" とあり、人間向け表示ではなく次回のエージェント実行が読む内部 artifact と明記されている [pullfrog-pr-summary (2026/12), `prSummary.ts` lines 9-24]。次回実行時には API から snapshot を取得し、十分な長さがあれば scaffold の代わりにファイルへ seed する [pullfrog-pr-summary (2026/12), `prSummary.ts` lines 55-67, 85-132]。
+
+IncrementalReview の手順は、以前のレビューと各レビューのコメントを取得し、Pullfrog 由来の open thread が解決したかを判定して、解決済みなら reply と resolve を行う。未解決のものは重複指摘の抑止に使う [pullfrog-modes (2026/12), `modes.ts` lines 262-275]。したがって、撤回や既存指摘の文脈は少なくとも summary snapshot、以前の review body、open thread の 3 経路で次回に入る。
+
+### 3. 指示の解釈元
+
+workflow dispatch は PR base repository の default branch を `ref` にして起動される [pullfrog-review-cleanup (2026/12), `reviewCleanup.ts` lines 122-128]。そのため workflow YAML と `uses:` で参照する action の版は base/default branch 側である。Pelway の workflow も `workflow_dispatch` だけを持ち、`pullfrog/pullfrog/pinned@v0.1.166` を使う [pelway-pullfrog-workflow (2026/12), `.github/workflows/pullfrog.yml` lines 4-33]。
+
+一方、Review / IncrementalReview の最初の実作業は `checkout_pr` であり、この tool は PR head repository と head ref を読み、ローカル branch `pr-<number>` を checkout する。返り値には head repository、base、diff path が含まれる [pullfrog-checkout (2026/12), `checkout.ts` lines 804-820, 1043-1055]。Pullfrog の共通指示は `AGENTS.md` または相当ファイルを探して読み、Security/System/Mode instructions に矛盾しなければ従えと言う [pullfrog-instructions (2026/12), `instructions.ts` lines 407-409]。
+
+したがって、workflow 自体は base 側、レビュー中にエージェントが読む repository 文書は checkout 後の head 側になりうる。外部 contributor の PR を許す運用では、head の `AGENTS.md` がプロンプトインジェクション経路になる。影の評価では、Pelway のレビュー基準は base/main のものを明示的に読ませる必要がある。
+
+### 4. z.ai と GLM-5.4
+
+Pullfrog の model 解決は、`PULLFROG_MODEL`、repo config/payload の slug、自動選択の順である。OpenAI-compatible endpoint では `<set>` の env から model ID を読み、`openai-compatible/<model-id>` として CLI に渡す。curated alias でない slash 付きの値も raw models.dev specifier として通る [pullfrog-agent-model (2026/12), `utils/agent.ts` lines 106-120, 152-180]。action input にも `model` があり、curated slug か raw models.dev specifier を受け、repo settings を上書きすると README にある [pullfrog-readme (2026/12), README lines 176-180]。
+
+Pelway の console 設定は Custom (OAI) で、Base URL `https://api.z.ai/api/coding/paas/v4`、Model ID `glm-5.4`、Context `131072`、Max output `16384`、Coding Plan key 名「Pullfrog Pelway Coding」と記録されている。従量課金キーは削除済みで、GLM Coding Pro は 2027-01-22 まで有効と記録されている [issue-1029-zai (2026/12), Issue #1029 comment]。この時点で「指定できる」ことは確認済みだが、z.ai が実際に応答するかは未確認であり、初回の影実行で確かめる方針も同じ記録にある。
+
+### 5. collaborator 限定
+
+Pullfrog のイベント payload には `authorPermission` があり、`admin`・`maintain`・`write` を collaborator と定義する [pullfrog-payload-permission (2026/12), `utils/payload.ts` lines 90-105]。設定には mention、review、issue それぞれの non-collaborator 許可 toggle があり、例えば `review.non-collaborators` は "review PRs from non-collaborators"、`mention.non-collaborators` は "allow mentions from non-collaborators" である [pullfrog-configuration (2026/12), `configuration.ts` lines 172-198]。これらを OFF にすれば、自動化イベントの対象を collaborator に限定できる。
+
+また non-collaborator が起動に関わった run では、shell は少なくとも restricted に落とされ、push は disabled にされる。reader/runner の GitHub write tool も自分の thread 以外への書き込みや新規 thread 作成を拒否する [pullfrog-payload-clamp (2026/12), `utils/payload.ts` lines 357-388; pullfrog-current-object (2026/12), `mcp/currentObject.ts`]。
+
+console の手動起動については、README が GitHub App installation token と GitHub 側アクセスを使い、利用者は自分がアクセスできる repo だけを見ると説明する [pullfrog-readme (2026/12), README lines 24-37, 111]。ただし public repository の read アクセスだけで起動できるのか、collaborator 権限が必要なのかは公開ソースの範囲では確定しなかった。影の評価では repo 作成者または collaborator だけが console を操作する運用にし、権限境界を GitHub 側でも別途確認する。
+
+### 6. 結果保持と投稿
+
+Pullfrog の共通指示は、assistant の生のメッセージは run log にしか残らず、利用者に見せる結果は `report_progress` などの write tool を通す必要があると言う。standalone run では `set_output` で action output に返せる [pullfrog-instructions (2026/12), `instructions.ts` lines 397-401; pullfrog-action (2026/12), `action.yml` lines 47-49]。`output_schema` を付けると structured output が必須になり、`result` output として返る [pullfrog-readme (2026/12), README lines 169-180]。
+
+ただし review モードの出口は、実質的なレビューなら `create_pull_request_review`、非実質的な場合でも `report_progress` のどちらか 1 つである [pullfrog-modes (2026/12), `modes.ts` lines 305-311]。README は Progress comments を OFF にできるが、"Final reviews, result comments, and failure reports are unaffected" と明記する [pullfrog-readme (2026/12), README lines 105-111]。したがって review 品質をそのまま測る限り、PR への投稿を完全に止める設定はない。standalone 出力だけに変えると、測りたい review モードではなくなる。これがコピー repo を選ぶ直接の根拠である。
+
+## 評価セット
+
+### 抽出と選定
+
+対象期間は 2026-11-12 から 2026-12-09（UTC、両端を含む）に固定する。GitHub GraphQL で同期間に更新された PR 430 件を取り、`scripts/review-extract` の parsing functions（reviewer の識別、finding section、round、撤回・反論受入の解決）を使って決定的に集計した。team review または QA 判定が期間内にある PR は 330 件、確定 must-fix を 1 件以上持つ PR は 180 件だった。ここで「確定 must-fix」は、`## must-fix` の構文的候補のうち `[残る]` でなく、同じ reviewer が後 round で撤回・反論受入していないものである。自然言語の意味判断はまだ行っていない。
+
+サイズ層は additions + deletions で、small `<100`、medium `100-499`、large `500以上` とする。各層から、マージ済み・確定 must-fix 件数が多い順に 10 件ずつ選んだ。同一 PR を base set と known-miss set に重複させない。base set は 30 PR、確定 must-fix 合計 664 件である。QA verdict は集計時点の最終状態を示す補助情報で、選定条件には使っていない。
+
+### base set（small）
+
+| PR | 題名 | 変更行数 | 確定 must-fix | rounds | QA |
+|---|---|---:|---:|---:|---|
+| #586 | レビュー担当の GitHub の読み書きを agent-gh review にそろえ、レビュー委託の権限を auto-accept-edits に固定する | 27 | 16 | 12 | pass |
+| #662 | 再委託・遅延実行タスクの陳腐化ガードと、委託先に無い手順書の取得経路を command-team に明文化 | 96 | 5 | 6 | pass |
+| #349 | implement-issue に実装者メモ「対象 head」の定義と Approve 後 push 禁止を明文化 | 44 | 3 | 2 | none |
+| #1012 | 読み方の決まりの正本を追加し、実装・調査スキルから参照する | 52 | 3 | 1 | none |
+| #117 | アーキテクチャの文書を技術仕様 v0.7 にそろえる | 71 | 2 | 2 | none |
+| #215 | 承認を個別承認と事前決裁された型のハイブリッドにするADR 0009を追加し、関連文書を整合させる | 72 | 2 | 2 | none |
+| #496 | 外部エージェントの種別の宣言項目を ADR 0013 として定める | 84 | 2 | 2 | none |
+| #619 | 同じ種類の must-fix を全経路まとめて扱う手順と、push 前に PR ブランチの先端を取り込む手順を足す | 99 | 2 | 2 | pass |
+| #831 | hatai の運用の決定を decisions.md に集約する | 37 | 2 | 2 | pass |
+| #1040 | pullfrog workflow の static 検査違反を直す | 88 | 2 | 4 | none |
+
+### base set（medium）
+
+| PR | 題名 | 変更行数 | 確定 must-fix | rounds | QA |
+|---|---|---:|---:|---:|---|
+| #695 | レビュー委託の fail-closed ツール一覧チェックを標準手順に明記する | 414 | 32 | 10 | pass |
+| #679 | 巡回状態にスレッド連絡の帳簿（thread_contacts）と棚卸し手順を定義 | 156 | 19 | 11 | pass |
+| #650 | 調査報告: 孤立が報告されたスレッド 13 件の調査（report-only） | 221 | 18 | 12 | pass |
+| #698 | agent-gh：push の前に pr-size を測り、例外が無ければ上限超えの push を止める | 423 | 18 | 3 | pass |
+| #842 | microsandbox を実装担当の sandbox に使えるかを、導入せずに確かめて記録 | 392 | 18 | 10 | pass |
+| #464 | 発言への添付の保存の仕様を技術仕様に「添付の保存（提案）」節として追加する | 438 | 16 | 8 | pass |
+| #835 | 修正ラウンドの回数上限を外し、must-fix がなくなるまで再レビューを続ける決まりにする | 283 | 15 | 7 | pass |
+| #482 | マージの運用とレビューのラウンドのルールを手順書とスキルに明文化 | 351 | 14 | 12 | pass |
+| #587 | レビュー担当の Codex を専用の home で動かし、T3 の MCP サーバーと GitHub 連携を止める | 167 | 14 | 11 | pass |
+| #722 | 同時数の上限と担当の登録情報の正本を agent-team.toml に移す | 378 | 13 | 12 | pass |
+
+### base set（large）
+
+| PR | 題名 | 変更行数 | 確定 must-fix | rounds | QA |
+|---|---|---:|---:|---:|---|
+| #697 | runbook：既存の PR ブランチの引き継ぎを専用作業ツリーの手順に決める | 668 | 76 | 17 | pass |
+| #833 | agent-team.toml を worktree 作成時に揃え、開発者ごとの local オーバーレイを足す | 2604 | 73 | 18 | pass |
+| #841 | agent-watch: 同じ承認待ちでは1回だけ起こし、起こしの間を最低5分空ける | 1846 | 53 | 14 | none |
+| #834 | ボード読み取りスナップショット: 指揮役が人間の gh 認証無しでボードを読めるようにする | 1189 | 46 | 9 | fail |
+| #572 | スキル verify-pelway を追加し、デモのバックエンドを起動から後片付けまで証拠つきで確かめる | 1735 | 41 | 15 | pass |
+| #721 | conductor-watch に枠の使用数の SLOTS 行を出す | 817 | 37 | 17 | pass |
+| #832 | agent-gh の push に verify 済みの木を要求する門を追加 | 1450 | 32 | 17 | pass |
+| #934 | レビュー担当の外部指示ファイルを測定し専用HOMEで遮断する手順を追加 | 766 | 31 | 6 | pass |
+| #561 | agent-watch：知らせを指揮役の受信箱に書き、いまの指揮役を起こす | 1944 | 30 | 13 | none |
+| #610 | conductor-watch で needs-decision 超過を知らせ、指揮役がいなければ needs-human に替える | 833 | 29 | 17 | pass |
+
+### known-miss set（抜き取り再レビュー用）
+
+known-miss は base set とは別に 5 件に固定する。いずれも、初回または当時のレビューで問題を十分に拾えず、後続 round・調査報告・別 Issue で確認された事例である。評価では Pullfrog が同じ head でこれらを見つけられるかを個別に採点する。
+
+| PR | 使う理由 | 変更行数 | 確定 must-fix |
+|---|---|---:|---:|
+| #286 | 広い process 選択で見張り以外へ SIGTERM を送る欠陥が、後に Issue #808 と PR #843 の調査・修正で確認された。対象報告は `docs/worklogs/bugs/verify-flaky-script-tests/report.md`。 | 383 | 1 |
+| #466 | 最初のレビューは所見 0 で approve だったが、2 回目で must-fix 2 件が出た。`docs/worklogs/2026-11-12-security-review-trial.md` に取りこぼしと後続評価の記録がある。 | 899 | 15 |
+| #562 | 停止スレッド検知を追加したが、スレッド列挙失敗を空配列として扱う構造が残り、後の孤立スレッド調査で構造的弱点として確認された。対象報告は `docs/worklogs/bugs/orphaned-impl-threads/report.md`。 | 256 | 0 |
+| #705 | `patrol-state.json` は symlink 等へ強くしたが、同じ `pelway/` 配下の受信箱側に親ディレクトリ symlink の穴が残り、Issue #707・PR #872 で確認・修正された。 | 554 | 7 |
+| #888 | shell 起動時注入への防御を入れた PR だが、`SHELLOPTS=xtrace` と `PS4` の残存経路は後続レビューで範囲外指摘となり、Issue #890 として独立起票された。 | 626 | 2 |
+
+## 実行方法の記録
+
+**決定: 評価専用コピー repo で、console の手動トリガーを使う。**
+
+- 本番 `hatai/Pelway` では review モードの結果投稿を止められないため、本番 PR に対して実行しない。
+- コピー repo では、Pullfrog の投稿自体はレビュー品質の一部として残す。結果はコピー repo の review / comment / workflow run output / log を抽出して保持する。
+- console の自動化は OFF のままにし、1 PR ずつ手動で起動する。これは親 Issue #1025 の「自動化は切り、console から手動で起動する。結果が PR に投稿されるなら評価専用コピー repo を使う」という分岐に合う。
+- コピー repo 側では、base/main の指示と PR head の指示を分ける必要がある。head の `AGENTS.md` を信用しないプロンプトまたは wrapper を用意するかどうかは #1030 で決める。
+- `pelway-dev[bot]` からの直接 `workflow_dispatch` は 403 であった。console 手動起動が使えない場合に備え、GitHub Actions 側の dispatch 権限を人間が確認する必要がある。
+
+## 残っている不確かさ
+
+1. console 手動起動に必要な GitHub 権限は公開ソースだけでは確定しない。少なくともイベント側には collaborator 限定と non-collaborator の権限 clamp がある。
+2. z.ai Custom (OAI) 設定で実際に `glm-5.4` が応答するかは未確認。#1030 の初回実行で確認する。
+3. head 側 `AGENTS.md` を Pullfrog が必ず読むかはエージェント行動依存であり、強制ではない。ただし読んだ場合は head の指示が入るため、CI 移行設計では base/main の信頼境界を明示する必要がある。
+4. 評価セットの「確定 must-fix」は構文的抽出と撤回台帳の機械的解決である。意味的な真値は #1030 で LLM judge と reviewed examples を使って確定する。
+
+## 出典
+
+- [issue-1029-setup (2026/12)] hatai. 「初期設定の完了（2026-12-05、Muse）」. https://github.com/hatai/Pelway/issues/1029#issuecomment-7426626091
+- [issue-1029-zai (2026/12)] hatai. 「初期設定の完了その2（2026-12-05、Muse）」. https://github.com/hatai/Pelway/issues/1029#issuecomment-7427006171
+- [pelway-pullfrog-workflow (2026/12)] Pelway. `.github/workflows/pullfrog.yml`（この作業 branch の版）
+- [pullfrog-readme (2026/12)] Pullfrog. `README.md`. https://github.com/pullfrog/pullfrog/blob/v0.1.166/README.md
+- [pullfrog-action (2026/12)] Pullfrog. `action.yml`. https://github.com/pullfrog/pullfrog/blob/v0.1.166/action.yml
+- [pullfrog-configuration (2026/12)] Pullfrog. `configuration.ts`. https://github.com/pullfrog/pullfrog/blob/v0.1.166/configuration.ts
+- [pullfrog-external (2026/12)] Pullfrog. `external.ts`. https://github.com/pullfrog/pullfrog/blob/v0.1.166/external.ts
+- [pullfrog-modes (2026/12)] Pullfrog. `modes.ts`. https://github.com/pullfrog/pullfrog/blob/v0.1.166/modes.ts
+- [pullfrog-pr-summary (2026/12)] Pullfrog. `utils/prSummary.ts`. https://github.com/pullfrog/pullfrog/blob/v0.1.166/utils/prSummary.ts
+- [pullfrog-review-cleanup (2026/12)] Pullfrog. `utils/reviewCleanup.ts`. https://github.com/pullfrog/pullfrog/blob/v0.1.166/utils/reviewCleanup.ts
+- [pullfrog-instructions (2026/12)] Pullfrog. `utils/instructions.ts`. https://github.com/pullfrog/pullfrog/blob/v0.1.166/utils/instructions.ts
+- [pullfrog-checkout (2026/12)] Pullfrog. `mcp/checkout.ts`. https://github.com/pullfrog/pullfrog/blob/v0.1.166/mcp/checkout.ts
+- [pullfrog-agent-model (2026/12)] Pullfrog. `utils/agent.ts`. https://github.com/pullfrog/pullfrog/blob/v0.1.166/utils/agent.ts
+- [pullfrog-payload-permission (2026/12)] Pullfrog. `utils/payload.ts`. https://github.com/pullfrog/pullfrog/blob/v0.1.166/utils/payload.ts
+- [pullfrog-current-object (2026/12)] Pullfrog. `mcp/currentObject.ts`. https://github.com/pullfrog/pullfrog/blob/v0.1.166/mcp/currentObject.ts
+- [pelway-security-trial (2026/11)] Pelway. `docs/worklogs/2026-11-12-security-review-trial.md`
+- [pelway-bug-reports (2026/11)] Pelway. `docs/worklogs/bugs/`

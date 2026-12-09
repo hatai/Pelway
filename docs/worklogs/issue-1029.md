@@ -1,0 +1,32 @@
+# Issue #1029 の作業ログ
+
+## 失敗の筋（実装前）
+
+- 失敗の筋: Pullfrog の前提 (1)〜(6) をソースの断片や console 設定の記録だけから楽観的に断定し、レビュー結果が PR に出る経路と出ない経路の区別を誤る。
+  確かめ方: Pullfrog v0.1.166 のソース（`pullfrog/pullfrog`）でイベント、コンテキスト、checkout、出力、権限の経路を辿り、本文に証拠の場所を残す。
+- 失敗の筋: 評価セットを must-fix 件数だけで選び、PR サイズ層が偏る。
+  確かめ方: `scripts/review-extract --start 2026-11-12 --end 2026-12-09` の出力と PR ごとの増減行数を集計し、サイズ層別の件数を本文に残す。
+- 失敗の筋: 既知の見落とし約 5 件の根拠が曖昧になり、再現できない。
+  確かめ方: 抽出結果の `bug_investigations` と抜き取りレビューの記録から PR と根拠を特定し、各件に URL を付ける。
+
+## round 1
+
+対象 head: 未確定（push 前）
+
+1. 詰まった箇所: `scripts/review-extract --start 2026-11-12 --end 2026-12-09 --jobs 8` は 11 分経っても終わらず、stdout は最後にまとめて書くため途中の進捗を読めなかった。評価セットの抽出は、同じ `scripts/review-extract` の parsing functions（reviewer 識別、finding section、round、撤回・反論受入の解決）を import し、GitHub GraphQL で必要な PR・review・comment を一括取得する方法に切り替えた。GraphQL 100 件ページは HTTP 504 だったため 20 件ページに分け、更新 PR 430 件を取得した。
+2. 曖昧だった文: 「直近 4 週間」。実施日 2026-12-09 に合わせ、UTC 2026-11-12〜2026-12-09（両端を含む）に固定した。評価を再現できるよう、調査文書に期間を明示した。
+3. 仮定と解釈: 「確定 must-fix」は自然言語の最終判定ではなく、抽出器の構文的候補から `[残る]`・撤回・反論受入を除いた件数とした。意味的な真値と LLM judge は #1030 の範囲と解釈した。「サイズ層」は additions+deletions で small `<100`、medium `100-499`、large `500以上` とした。
+4. 足りなかった情報・検証手段: console 手動起動に必要な GitHub 権限は公開ソースでは確定できなかった。`pelway-dev[bot]` で `workflow_dispatch` を試すと HTTP 403 だったため、直接 dispatch は現行 App 権限では使えないことだけ確認した。z.ai の実応答も hatai の記録どおり初回影実行に残る。
+5. 改善案: `scripts/review-extract` に進捗の stderr 出力か逐条出力があり、PR ごとの additions/deletions も入ると、今回のような評価セット選定を同じ正規経路だけで再現しやすい。
+
+### 確認したこと
+
+- Pullfrog v0.1.166 のソースを `/tmp/pelway-issue-1029/pullfrog-src/pullfrog-pullfrog-f06b548` に展開し、`configuration.ts`、`external.ts`、`utils/reviewCleanup.ts`、`utils/prSummary.ts`、`utils/instructions.ts`、`mcp/checkout.ts`、`utils/agent.ts`、`utils/payload.ts`、`mcp/currentObject.ts`、`modes.ts`、`action.yml`、README を読んだ。
+- `docs/research/pullfrog-shadow-operations.md` に 6 前提の判定、根拠、30+5 件の評価セット、実行方法の決定を書いた。
+- 実行方法は「評価専用コピー repo で console の手動トリガー」と決めた。根拠は、review モードでは最終 review/result comment/failure report を止められず、standalone output に変えると測定対象の review モードではなくなるため。
+
+### 検証
+
+- `mise run verify-static`: exit 0（hk / fnox / pitchfork / cargo-deny / actions-lock / shellcheck / client。shellcheck は 129 files checked, 0 findings。client は 55 pass）。
+- `mise run pr-size`: exit 0。`+0 / -0`（新規ファイルは untracked 時点の計測では PR 差分に入らない表示だったため、最終 diff は `git diff --stat origin/main...HEAD` でも確認する）。
+- `mise run verify`: exit 1。Rust の test は通り script-test は 94/95 まで進んだが、`.agents/skills/verify-pelway/verify-run.test.sh` が `make_run_dir` 系で失敗した。単体再実行でも同じ失敗。`/tmp` は `drwxrwxrwt nobody nogroup` で、既知の環境起因 Issue #692 と同じ見え方だった。この PR の差分は Markdown のみで、失敗した shell helper のテストに触れていない。
