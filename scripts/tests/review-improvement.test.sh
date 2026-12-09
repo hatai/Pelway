@@ -264,7 +264,7 @@ run_tool candidates --digest-dir "$PARTIAL" --through 2026-12-03 --apply
 check "partial-worktree candidates scan exits 0" test "$?" -eq 0
 check "archived weekly records reconstruct candidates in another worktree" bash -c 'test "$(jq length "$FIXTURE/created-issues.json")" -eq 2 && test "$(jq "[.[] | select(.issue == 1023)] | length" "$FIXTURE/created-comments.json")" -eq 0'
 check "archived record wins over conflicting local input" bash -c 'grep -q missing-acceptance-test "$FIXTURE/created-issues.json" && ! grep -q tampered-local-pattern "$FIXTURE/created-issues.json"'
-check "weekly records use the first-line machine marker" bash -c 'jq -r ".[0].body" "$FIXTURE/issue-comments-1023.json" | grep -q "^<!-- review-improvement-weekly-record version=1 start=2026-10-09 end=2026-10-15 part=1/1 -->"'
+check "weekly records use the first-line machine marker" bash -c 'jq -r ".[0].body" "$FIXTURE/issue-comments-1023.json" | grep -Eq "^<!-- review-improvement-weekly-record version=1 start=2026-10-09 end=2026-10-15 part=1/1 sha256=[0-9a-f]{64} -->"'
 # 5. クローズ済み候補に記録済みの証拠では重複起票しない。
 jq 'map(.state = "closed")' "$FIXTURE/created-issues.json" >"$FIXTURE/created-issues.next" && mv "$FIXTURE/created-issues.next" "$FIXTURE/created-issues.json"
 run_tool candidates --digest-dir "$PARTIAL" --through 2026-12-03 --apply
@@ -315,6 +315,8 @@ rows = json.loads((fixture / "created-comments.json").read_text(encoding="utf-8"
 part1 = [dict(row, issue=2024) for row in rows if row.get("issue") == 2023 and "start=2027-01-01 end=2027-01-07 part=1/" in row.get("body", "")]
 if len(part1) != 1: raise SystemExit(1)
 (fixture / "issue-comments-2024.json").write_text(json.dumps(part1, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+part1_2025 = [dict(row, issue=2025) for row in part1]
+(fixture / "issue-comments-2025.json").write_text(json.dumps(part1_2025, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 PY
 PARTIAL_ONE="$ROOT/partial-one/digest"
 mkdir -p "$PARTIAL_ONE"
@@ -324,6 +326,38 @@ mkdir -p "$EMPTY_PARTIAL"
 run_tool archive --digest-dir "$EMPTY_PARTIAL" --state-issue 2024
 rc=$?
 check "incomplete weekly record parts are not used as history" bash -c 'test "$1" -eq 0 && ! test -f "$2/../review-digest-archive/2027-01-01-2027-01-07/classification.json"' _ "$rc" "$EMPTY_PARTIAL"
+DIVERGENT="$ROOT/divergent-partial/digest"
+mkdir -p "$DIVERGENT"
+cp -R "$LARGE/2027-01-01-2027-01-07" "$DIVERGENT/"
+jq '(.prs[0].rounds[0].reviews[0].findings[0].resolution.evidence) = [{"type": "withdrawn", "url": "https://github.com/hatai/Pelway/pull/30#discussion-withdrawn"}]' "$DIVERGENT/2027-01-01-2027-01-07/extract.json" >"$DIVERGENT/extract.next" && mv "$DIVERGENT/extract.next" "$DIVERGENT/2027-01-01-2027-01-07/extract.json"
+jq '.classifications[0].root_cause_pattern = "tampered-large-pattern"' "$DIVERGENT/2027-01-01-2027-01-07/classification.json" >"$DIVERGENT/classification.next" && mv "$DIVERGENT/classification.next" "$DIVERGENT/2027-01-01-2027-01-07/classification.json"
+EMPTY_DIVERGENT="$ROOT/empty-divergent/digest"
+mkdir -p "$EMPTY_DIVERGENT"
+run_tool archive --digest-dir "$EMPTY_DIVERGENT" --state-issue 2025
+rc=$?
+check "incomplete legacy partial does not become history for divergent input" bash -c 'test "$1" -eq 0 && ! test -f "$2/../review-digest-archive/2027-01-01-2027-01-07/classification.json"' _ "$rc" "$EMPTY_DIVERGENT"
+run_tool archive --digest-dir "$DIVERGENT" --state-issue 2025 --apply
+rc=$?
+check "divergent partial week archive exits 0" test "$rc" -eq 0
+check "divergent partial week is completed as one hashed record" bash -c '
+  FIXTURE="$1" python3 - <<'"'"'PY'"'"'
+import json, os, pathlib, re, sys
+fixture = pathlib.Path(os.environ["FIXTURE"])
+rows = json.loads((fixture / "issue-comments-2025.json").read_text(encoding="utf-8"))
+rows += [row for row in json.loads((fixture / "created-comments.json").read_text(encoding="utf-8")) if row.get("issue") == 2025]
+groups = {}
+for row in rows:
+    match = re.search(r"start=2027-01-01 end=2027-01-07 part=(\d+)/(\d+) sha256=([0-9a-f]{64})", row.get("body", ""))
+    if not match: continue
+    part, total, digest = int(match.group(1)), int(match.group(2)), match.group(3)
+    group = groups.setdefault(digest, {"total": total, "parts": set()})
+    group["parts"].add(part)
+complete = [group for group in groups.values() if len(group["parts"]) == group["total"]]
+if len(complete) != 1 or len(groups) < 2:
+    sys.exit(1)
+PY
+' _ "$FIXTURE"
+check "divergent completed record is the restored history" bash -c 'test -f "$1/../review-digest-archive/2027-01-01-2027-01-07/classification.json" && jq -e ".classifications[0].root_cause_pattern == \"tampered-large-pattern\"" "$1/../review-digest-archive/2027-01-01-2027-01-07/classification.json" >/dev/null' _ "$DIVERGENT"
 run_tool archive --digest-dir "$PARTIAL_ONE" --state-issue 2024 --apply
 rc=$?
 check "missing weekly record parts are completed without duplicating part 1" bash -c '

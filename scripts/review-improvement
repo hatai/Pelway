@@ -25,7 +25,7 @@ CANDIDATE_RE = re.compile(r"^<!-- review-improvement-candidate key=([0-9a-f]{64}
 EVIDENCE_RE = re.compile(r"^<!-- review-improvement-evidence finding=([^\s]+) -->$", re.MULTILINE)
 TARGET_RE = re.compile(r"^<!-- improvement-target class=(\S+) pattern=([a-z0-9-]+) skill=([a-z0-9-]+) -->$", re.MULTILINE)
 MEASUREMENT_RE = re.compile(r"^<!-- improvement-measurement pr=(\d+) class=(\S+) pattern=([a-z0-9-]+) -->$")
-WEEK_RECORD_RE = re.compile(r"^<!-- review-improvement-weekly-record version=1 start=(\d{4}-\d{2}-\d{2}) end=(\d{4}-\d{2}-\d{2})(?: part=(\d+)/(\d+))? -->$")
+WEEK_RECORD_RE = re.compile(r"^<!-- review-improvement-weekly-record version=1 start=(\d{4}-\d{2}-\d{2}) end=(\d{4}-\d{2}-\d{2})(?: part=(\d+)/(\d+))?(?: sha256=([0-9a-f]{64}))? -->$")
 WEEK_DIR_RE = re.compile(r"^(\d{4}-\d{2}-\d{2})-(\d{4}-\d{2}-\d{2})$")
 ROOT_PATTERN_RE = re.compile(r"^[a-z0-9][a-z0-9-]{1,79}$")
 SKILL_PATH_RE = re.compile(r"\.agents/skills/([a-z0-9-]+)")
@@ -172,27 +172,30 @@ def machine_week(week):
         "non_escapees": week["classification"].get("non_escapees", []),
     }
     return {"schema_version": 1, "start": week["start"].isoformat(), "end": week["end"].isoformat(), "extract": extract, "classification": classification}
-def week_record_marker(record, part, total):
-    return f"<!-- review-improvement-weekly-record version=1 start={record['start']} end={record['end']} part={part}/{total} -->"
+def week_record_marker(record, part, total, digest):
+    return f"<!-- review-improvement-weekly-record version=1 start={record['start']} end={record['end']} part={part}/{total} sha256={digest} -->"
 def render_week_record_parts(record):
     payload = canonical_json(record)
+    digest = hashlib.sha256(payload.encode("utf-8")).hexdigest()
     capacity = BODY_BUDGET - 160
     chunks = [payload[offset:offset + capacity] for offset in range(0, len(payload), capacity)] or [""]
     total = len(chunks)
     parts = []
     for index, chunk in enumerate(chunks, 1):
-        body = week_record_marker(record, index, total) + "\n" + chunk + "\n"
+        body = week_record_marker(record, index, total, digest) + "\n" + chunk + "\n"
         if len(body) > GITHUB_BODY_LIMIT: die("internal error: weekly record part exceeds the GitHub body limit")
-        parts.append({"part": index, "total": total, "payload": chunk, "body": body})
+        parts.append({"part": index, "total": total, "payload": chunk, "body": body, "hash": digest})
     return parts
 def parse_week_record_part(body):
-    lines = (body or "").splitlines()
-    marker = WEEK_RECORD_RE.fullmatch(lines[0]) if lines else None
+    if "\n" not in (body or ""): return None
+    first, rest = body.split("\n", 1)
+    marker = WEEK_RECORD_RE.fullmatch(first)
     if marker is None: return None
     part = int(marker.group(3) or 1)
     total = int(marker.group(4) or 1)
     if part < 1 or total < 1 or part > total: die("weekly record part numbers are invalid")
-    return {"start": marker.group(1), "end": marker.group(2), "part": part, "total": total, "payload": "\n".join(lines[1:])}
+    payload = rest[:-1] if rest.endswith("\n") else rest
+    return {"start": marker.group(1), "end": marker.group(2), "part": part, "total": total, "payload": payload, "hash": marker.group(5)}
 def week_from_record_payload(record):
     if not isinstance(record, dict) or record.get("schema_version") != 1: die("weekly record schema_version must be 1")
     try: start, end = date.fromisoformat(record["start"]), date.fromisoformat(record["end"])
@@ -207,27 +210,37 @@ def week_from_record_payload(record):
 def archived_weeks(agent_gh, repo, state_issue):
     comments = issue_comments(agent_gh, repo, state_issue)
     groups = {}
-    for comment in comments:
+    for order, comment in enumerate(comments):
         if not isinstance(comment, dict) or (comment.get("user") or {}).get("login") != DEV_BOT: continue
         if comment.get("created_at") != comment.get("updated_at"): continue
         part = parse_week_record_part(comment.get("body") or "")
         if part is None: continue
-        key = (part["start"], part["end"])
-        group = groups.setdefault(key, {"total": part["total"], "parts": {}})
+        key = (part["start"], part["end"], part["hash"] or "")
+        group = groups.setdefault(key, {"total": part["total"], "parts": {}, "hash": part["hash"], "order": order})
         if group["total"] != part["total"]: die(f"inconsistent weekly record part count for {key[0]}..{key[1]}")
         if part["part"] in group["parts"]: die(f"duplicate weekly record part for {key[0]}..{key[1]}")
         group["parts"][part["part"]] = part["payload"]
-    weeks, incomplete = {}, {}
-    for (start_text, end_text), group in groups.items():
+    complete = defaultdict(list)
+    incomplete = defaultdict(list)
+    for (start_text, end_text, digest), group in groups.items():
         key = (date.fromisoformat(start_text), date.fromisoformat(end_text))
         if len(group["parts"]) != group["total"]:
-            incomplete[key] = group
+            incomplete[key].append(group)
             continue
         payload = "".join(group["parts"][index] for index in range(1, group["total"] + 1))
+        if digest and hashlib.sha256(payload.encode("utf-8")).hexdigest() != digest: die(f"weekly record hash does not match its payload for {start_text}..{end_text}")
         try: record = json.loads(payload)
         except json.JSONDecodeError as exc: die(f"weekly record JSON is invalid: {exc}")
         if record.get("start") != start_text or record.get("end") != end_text: die("weekly record marker dates do not match the payload")
-        weeks[key] = week_from_record_payload(record)
+        group["record"] = record
+        complete[key].append(group)
+    weeks = {}
+    for key, rows in complete.items():
+        rows.sort(key=lambda group: group["order"])
+        canonical = rows[0]["record"]
+        for group in rows[1:]:
+            if not same_record_identity(canonical, group["record"]): die(f"conflicting complete weekly records for {key[0].isoformat()}..{key[1].isoformat()}")
+        weeks[key] = week_from_record_payload(canonical)
     return weeks, incomplete
 def write_text_no_follow(path, text):
     flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC
@@ -283,7 +296,7 @@ def sync_weekly_records(args, local_weeks, cache_dir=None, report_archived=False
         parts = render_week_record_parts(record)
         action["parts"] = len(parts)
         if args.apply:
-            existing = incomplete.get(key)
+            existing = next((group for group in incomplete.get(key, []) if group.get("hash") == parts[0]["hash"]), None)
             if existing is not None and existing["total"] != len(parts): die(f"partial archived weekly record has a different part count for {week['name']}")
             comment_urls = []
             for part in parts:
