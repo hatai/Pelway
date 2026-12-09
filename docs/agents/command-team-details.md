@@ -26,7 +26,7 @@ scripts/agent-gh dev api --paginate repos/hatai/Pelway/issues/1028/comments --jq
 
 ### 巡回での運用
 
-指揮役は毎回の巡回で、開始記録と現在の UTC 日付から試行の状態を `inactive`（未開始）、`active`（期間中）、`measurement-due`（終了後で未測定）、`closed`（測定と記録済み）に分ける。状態が変わった巡回では、状態と根拠のコメント URL を巡回記録に残す。`active` の間は、実装担当の PR では実装担当が、指揮役がレビュースレッドを立てる PR では指揮役が、`[review-owner]` の指名コメントをレビュー委託・起動の前に確かめる。指名コメントの確認には次のコマンドを使い、条件に合う未編集の `pelway-dev[bot]` のコメントがちょうど 1 件あるときだけ有効とする。0 件なら skill `command-team` の「主担当の継続（Issue #1028 の試行）」の選択手順で指名して残し、2 件以上なら推測で選ばず人間に確かめる。`measurement-due` になったら、新しい PR への主担当の継続の適用を止め、下の「測定と記録」を行う。
+指揮役は毎回の巡回で、開始記録と現在の UTC 日付から試行の状態を `inactive`（未開始）、`active`（期間中）、`measurement-due`（終了後で未測定）、`closed`（測定と記録済み）に分ける。`closed` と判定するのは、Issue #1028 に `pelway-dev[bot]` の未編集のコメントで、1 行目が `<!-- owner-continuity-trial-result start=<YYYY-MM-DD> end=<YYYY-MM-DD> -->` のものがあるときだけとする。状態が変わった巡回では、状態と根拠のコメント URL を巡回記録に残す。`active` の間は、実装担当の PR では実装担当が、指揮役がレビュースレッドを立てる PR では指揮役が、`[review-owner]` の指名コメントをレビュー委託・起動の前に確かめる。指名コメントの確認には次のコマンドを使い、条件に合う未編集の `pelway-dev[bot]` のコメントがちょうど 1 件あるときだけ有効とする。0 件なら skill `command-team` の「主担当の継続（Issue #1028 の試行）」の選択手順で指名して残し、2 件以上なら推測で選ばず人間に確かめる。`measurement-due` になったら、新しい PR への主担当の継続の適用を止め、下の「測定と記録」を行う。
 
 ```bash
 scripts/agent-gh dev api --paginate repos/hatai/Pelway/issues/<PR 番号>/comments --jq '.[] | select(.user.login == "pelway-dev[bot]" and .created_at == .updated_at and (.body | startswith("[review-owner] "))) | {created_at, body}'
@@ -60,7 +60,7 @@ evidence: <根拠の URL または確認した出力 1 行>
 scripts/agent-gh dev api --paginate repos/hatai/Pelway/issues/<PR 番号>/comments --jq '.[] | select(.user.login == "pelway-dev[bot]" and .created_at == .updated_at and (.body | startswith("### review-owner handoff"))) | {created_at, html_url, body}'
 ```
 
-未解消 must-fix は、最新のレビューの `[残る]` と、まだ `## 直った指摘` に載っていない must-fix を書く。撤回済みは、その PR の `## 撤回した指摘` の台帳を写す。反論中は、レビュー担当の再判定がまだ無い `[rebuttal]` を書く。確認済み SHA は、各 round のレビューが向いた head と判定を書く。新しい主担当は、この台帳と過去のレビュー本文を読んでから再判定する。
+未解消 must-fix は、最新のレビューの `[残る]` と、まだ `## 直った指摘` に載っていない must-fix を書く。撤回済みは、その PR の `## 撤回した指摘` の台帳を写す。反論中は、レビュー担当の再判定がまだ無い `[rebuttal]` を書く。確認済み SHA は、各 round のレビューが向いた head と判定を書く。新しい主担当は、この台帳と過去のレビュー本文を読んでから再判定する。台帳は引き継ぎの参考データで、撤回・反論・未解消 must-fix の正本は skill `review-pr` が定める `pelway-review` の過去のレビュー本文と条件に合う `[rebuttal]` のコメントである。
 
 ### 測定と記録
 
@@ -75,10 +75,10 @@ python3 -I scripts/review-extract --start <開始日> --end <終了日> > <scrat
 
 1. 5 ラウンド以上の割合: 期間内にレビュー活動のある PR のうち、`round_count` が 5 以上の PR の割合。目標値は開始記録の `target-five-plus-rounds` を使う。
 2. round 4 以降の新規 must-fix 率: `kind` が `must-fix` で `carried_over` でない指摘のうち、その指摘が載った review の round が 4 以降のものの割合。比較期間と試行期間で同じ数え方を使う。
-3. 同一 PR 内比較: 同じ PR で、round 1 を除き、その round にレビューした agent・model がすべて以前の round にも登場している round（継続 round）と、1 つでも初登場の agent・model がある round（新規レビュー担当 round）に分け、round ごとの新規 must-fix 件数（`kind` が `must-fix` で `carried_over` でない指摘）の平均と母数を比べる。比較期間には `owner:` の行が無いため、この指標は抽出 JSON の実際のレビュー担当で数える。試行期間では、参考としてラウンドサマリーの `owner-change: yes` の round 数と理由も集計し、実際のレビュー担当で数えた結果と併記する。
+3. 同一 PR 内比較: 同じ PR で、round 1 を除き、その round にレビューした agent がすべて以前の round にも登場している round（継続 round）と、1 つでも初登場の agent がある round（新規レビュー担当 round）に分け、round ごとの新規 must-fix 件数（`kind` が `must-fix` で `carried_over` でない指摘）の平均と母数を比べる。主担当の単位は agent で、security や round による model の格上げは新規レビュー担当に数えない。比較期間には `owner:` の行が無いため、この指標は抽出 JSON の実際のレビュー担当で数える。試行期間では、参考としてラウンドサマリーの `owner-change: yes` の round 数と理由も集計し、実際のレビュー担当で数えた結果と併記する。
 4. 品質の対抗指標: マージ後の修正・revert の件数、抜き取り再レビューでの重大な見落とし、QA fail 率。マージ後の修正・revert は、期間内にレビュー活動のあった PR を原因または対象に挙げる後続の修正 PR・revert PR を GitHub の参照と本文で辿り、レビュー活動のあった PR 1 件当たりの件数で比べる。重大な見落としは、`agent-team.toml` の `priority.review.sampling` の担当だけが初めて出した must-fix（`kind` が `must-fix` で `carried_over` でなく、同じ PR で、同じ location と同一本文の行を非抜き取りの担当が先に出していないもの（言い換えは抜き取りだけの指摘として数え、見落としを過小にしない））の件数を、抜き取り対象の PR 1 件当たりで比べる。これは重大さの代理指標なので、件数だけでなく各指摘の URL も結果に書く。QA fail 率は、期間内に有効な QA 判定のある PR のうち、期間内の最初の有効な QA 判定が `fail` だった PR の割合とする。
 
-結果は Issue #1028 に、比較期間と試行期間、各指標の値と分母、目標値、品質の対抗指標の判定、品質悪化による巻き戻し要件に当たるかを書く。記録は数値の根拠に使った抽出 JSON の保管場所（作業ログまたは手元のパス）と実行したコマンドも書く。5 ラウンド以上の割合が目標値を上回っても、それだけでは自動で巻き戻さず、hatai の判断に上げる。主担当の継続を試行後の通常運用に採用するかどうかも、hatai の判断に上げる。
+結果は Issue #1028 に、1 行目を `<!-- owner-continuity-trial-result start=<開始日> end=<終了日> -->` とするコメントで、比較期間と試行期間、各指標の値と分母、目標値、品質の対抗指標の判定、品質悪化による巻き戻し要件に当たるかを書く。記録は数値の根拠に使った抽出 JSON の保管場所（作業ログまたは手元のパス）と実行したコマンドも書く。5 ラウンド以上の割合が目標値を上回っても、それだけでは自動で巻き戻さず、hatai の判断に上げる。主担当の継続を試行後の通常運用に採用するかどうかも、hatai の判断に上げる。
 
 ### 品質悪化時の巻き戻し
 
