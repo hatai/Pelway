@@ -97,3 +97,22 @@
 5. 改善案: `scripts/tests/board-patrol-docs.test.sh` では承認状態の値ではなく記録場所の prefix を固定する。
 
 使ったスキル: implement-issue, write-pull-request, `.agents/skills/diagnosing-bugs`
+
+## 失敗の筋（round 4 の最終）
+
+- 失敗の筋: 承認済みになった後も状態が未承認のまま残り、ケース A を通常経路にできない
+  確かめ方: `bash scripts/tests/board-patrol-docs.test.sh`
+- 失敗の筋: ケース B を未承認時の主経路のまま残し、承認が外れた・投入が断られたときの予備と区別できない
+  確かめ方: `docs/agents/grokbot-runbook.md`・`docs/superpowers/specs/agent-team.md`・`.agents/skills/command-team/SKILL.md` のケース B
+
+## 実装者メモ（round 4）
+
+対象 head: 2aab6754483306fdc8b178f089d907859595a0d2
+
+1. 詰まった箇所: 手順 9: レビュー待ちの間に bot 承認済みという事実更新が入り、承認状態とケース A/B の意味を改めて分ける必要が出た。
+2. 曖昧だった文: 「ケース B（濱田さんが手でキューに入れる）は、承認が外れた・投入が断られたときの予備として残す」（開発リードの追加指示）
+3. 仮定と解釈: 出どころ検査が未決でも、人間の承認後はケース A を通常経路にする判断が出たと解釈した。Facts over history からの逸脱は承認日時の記録に限る。
+4. 足りなかった情報・検証手段: 承認済み bot の投入成功コメントと、出どころ検査の仕組みは未実測・未決のまま。
+5. 改善案: `scripts/tests/board-patrol-docs.test.sh` は承認状態の値ではなく記録場所とケース A/B の役割を固定する。
+
+使ったスキル: implement-issue, write-pull-request, `.agents/skills/diagnosing-bugs`
