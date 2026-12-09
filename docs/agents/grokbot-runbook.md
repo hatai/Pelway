@@ -85,7 +85,7 @@ sandbox に止められた操作（書き込み・実行・ネットワークな
 
 PR を Trunk Merge Queue に投入してよいのは、skill `command-team` の「マージ」の「キューに投入する条件」がすべてそろったときだけ。条件の列挙と確かめ方はそこが正本で、この手順書には写さない（有効な Approve、その Approve の委託の結果が確定していること、PR に `needs-human` が無いこと、`[文書のずれ]` の nit が残っていないこと、必須チェック、Draft でも `WIP:` でもないこと、現在の head と同じ SHA の `pelway-qa` の合格、admin マージの対象に当たらないこと、Approve と QA の合格の後の push がコンフリクトの解消を含まない main の取り込みだけであること、衝突を解消したらレビューと QA をやり直すこと、などを含む）。admin マージの対象に当たる PR はキューに投入せず、QA の合格のあと（下の段落）に hatai の admin マージに回す。
 
-正本の条件のうち「admin マージの対象に当たらないこと」を除く条件が、QA の合格以外はそろっている PR は QA 待ちである。キュー投入か admin マージかは QA の合格のあとに分ける。QA の合格とは、現在の head と同じ SHA の `pelway-qa` の合格コメントで、形と数え方は `docs/agents/qa-checklist.md` に従う。投入せず、QA に確認を頼む。同じ SHA の QA の合格が出たら、admin マージの対象に当たる PR は hatai の admin マージに回し、当たらない PR は投入条件の確認に進める。巡回スクリプトはこの PR にも `waiting_on=merge` を出すが、実際の待ち先は QA として扱う。
+正本の条件のうち「admin マージの対象に当たらないこと」を除く条件が、QA の合格以外はそろっている PR は QA 待ちである。キュー投入か admin マージかは QA の合格のあとに分ける。QA の合格とは、現在の head と同じ SHA の `pelway-qa` の合格コメントで、形と数え方は `docs/agents/qa-checklist.md` に従う。投入せず、開発リードに QA の委託を頼む。同じ SHA の QA の合格が出たら、admin マージの対象に当たる PR は hatai の admin マージに回し、当たらない PR は投入条件の確認に進める。巡回スクリプトはこの PR にも `waiting_on=merge` を出すが、実際の待ち先は QA として扱う。
 
 ### マージキュー待ちの PR
 

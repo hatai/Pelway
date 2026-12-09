@@ -26,7 +26,9 @@ check round4_record_command_team .agents/skills/command-team/SKILL.md \
   'round 4 以降に達したかは、現在のラウンド数ではなく、連続したラウンドサマリーの履歴に残る最大の `<R>` で判定する' \
   '実装担当の終わりの報告のラウンド数ではなく、ラウンドサマリーの履歴で確かめる' \
   '初回の投入と再投入の前に' \
+  'REST の `user.login` が `pelway-dev[bot]` で `user.type` が `Bot`' \
   '`created_at` と `updated_at` が同じ（未編集の）コメント' \
+  '1 行目が `### review round <R>` のものを履歴として' \
   '最大が 4 以上なら、後で 1 から数え直しても round 4 以降に達した PR のままとする' \
   '履歴を読めない・編集されたサマリーがある・番号の欠けがあるときは round 数を確かめられないので、キュー投入の対象外と判断せず `needs-human` で人間に確かめる' \
   '確かめられないとき、または未編集のラウンドサマリーが 1 件も無いときは、キューに投入せずに `needs-human` で人間に確かめる' \

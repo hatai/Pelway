@@ -188,6 +188,10 @@ check fail_closed_r5_implement .agents/skills/implement-issue/SKILL.md \
 check fail_closed_r5_command_team .agents/skills/command-team/SKILL.md \
   'その SHA に向いた `DISMISSED` でないレビュー' \
   'その Approve を投稿したレビューの委託の結果が確定している' \
+  '指揮役は、報告の ID ごとに、その head に向けた委託記録' \
+  'その実行の投稿の `id`・`state`・`commit_id` を GitHub で確かめる' \
+  'どの実行にも結び付かない投稿（末尾行に `run=` が無いものを含む）' \
+  'hatai の dismiss を待つ' \
   'キュー投入の承認に使わない'
 check fail_closed_r5_runbook docs/agents/grokbot-runbook.md \
   '投入前の条件に PR に `needs-human` が無いことが含まれる' \
