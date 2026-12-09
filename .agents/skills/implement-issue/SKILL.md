@@ -184,6 +184,7 @@ mise run pr-size
 scripts/agent-gh dev git push origin HEAD
 ```
 
+- 再署名は `scripts/agent-gh` の push 後に自動で行われる。push 自体が成功して再署名に失敗したときは、同じ branch と head で再度 push して retry する。初回と retry の 2 回連続で失敗したとき、または再署名が技術的に不可能と分かっているときだけ、`PELWAY_AGENT_SKIP_RESIGN=1` を付けて push してよい。使ったときは、失敗の evidence（終了コードと stderr の該当行など）と理由を実装者メモまたは PR 本文に書く。GitHub API で表現できない commit が署名なしのまま残る場合は manual skip ではなく technical limitation として扱う。
 - ローカルのブランチ名が PR ブランチと違うとき（別名の作業ツリーで引き継いだとき）は、push の前に詳細文書の「手順 6 の詳細」の「ローカルのブランチ名が PR ブランチと違うとき」を読む（実装コミットと実装者メモの両方の push 先を `HEAD:<PRブランチ>` に置き換える）。
 - 修正の round では、push の前の段で PR ブランチの remote の先端をもう一度 fetch し、修正の間にまた進んでいれば（`scripts/agent-gh dev git merge-base --is-ancestor origin/<ブランチ> HEAD` が非 0）、詳細文書の「手順 6 の詳細」の「push の前に PR ブランチの remote の先端が進んでいたとき」のとおり merge で取り込む。rebase や force push はしない。
 - `mise run verify` の出力は 1 万行を超え、手元で約 2〜3 分かかる（ビルドのキャッシュが冷えているときや他のビルドと競合するときは 20 分を超える）。コマンドの時間制限を 10 分（600 秒）にするか、バックグラウンドで実行して完了の通知を待つ。出力はファイルに書き出し、全部は読まない。読むのは終了コード、`grep -nE 'FAIL|ERROR' <scratchpad>/verify.log` の行、最後の要約の行（`tail -n 3 <scratchpad>/verify.log`。通れば `Finished in <秒>s`）だけにする。
@@ -191,8 +192,8 @@ scripts/agent-gh dev git push origin HEAD
 - 差分がミューテーションテスト対象の crate（`.cargo/mutants.toml` の examine_globs）のロジックに触れるときは、詳細文書の「手順 6 の詳細」の「ミューテーションテスト対象の crate に触れるとき」を読む（`mise run mutants:diff`）。
 - `mise run pr-size` はコミット済みの差分だけを数える。必ずコミットの後、push の前に実行する。追加 800 行または削除 2000 行の上限を超えたときは、例外が認められる前に push しない。`scripts/agent-gh-pr-size-gate` は例外の無い上限超過の push を止めるため、Draft PR を作るための push もしない。
 - 上限を超えたら、「止まる条件」の表の pr-size の行のとおり止まる。Issue のコメントには、分割案（PR ごとの範囲と見込み行数）、手元の head の SHA（`git rev-parse HEAD`）と tree SHA（`git rev-parse HEAD^{tree}`）、`git diff --stat origin/main...HEAD` の出力を書く。
-- 分けるとき（分割が認められて PR を複数に分けて出すとき）は、Issue に hatai 名義の `<!-- split-plan -->` のコメントが入るまでレビューを委託しない（手順 8）。「止まる条件」の表の pr-size の行の決まりである。レビュー担当は hatai 名義の `<!-- split-plan -->` だけを分割の根拠に数え、実装担当が止まりのコメントに書いた分割案は数えないため（skill `review-pr` の手順 1）。
-- 例外が認められたあとに再開するときは、詳細文書の「手順 6 の詳細」の「例外が認められたあとに再開するとき」を読む。そこにある承認コメントを確かめるまで push しない。
+- 分けるとき（hatai が分割を選んで PR を複数に分けて出すとき）は、Issue に hatai 名義の `<!-- split-plan -->` のコメントが入るまでレビューを委託しない（手順 8）。「止まる条件」の表の pr-size の行の決まりである。レビュー担当は hatai 名義の `<!-- split-plan -->` だけを分割の根拠に数え、実装担当が止まりのコメントに書いた分割案は数えないため（skill `review-pr` の手順 1）。
+- hatai が例外を認めたあとに再開するときは、詳細文書の「手順 6 の詳細」の「例外が認められたあとに再開するとき」を読む。そこにある承認コメントを確かめるまで push しない。
 - 積み上げ PR（分割計画で親 PR のブランチに積む PR。GitHub 上の base が main ではない PR）では、詳細文書の「手順 6 の詳細」の「積み上げ PR」の測り方で測る（`mise run pr-size` のままでは親 PR の差分まで数える）。
 
 次に、実装コミットを push した後の PR の head の SHA を確かめ（push 後は `scripts/agent-gh-resign` による署名付け替えで SHA が変わるため、必ず push 後の値を取る。2 round 目以降は `scripts/agent-gh dev pr view <PR 番号> --json headRefOid --jq .headRefOid`。初回は Draft PR の作成が手順 7 のため PR 番号がまだ無く、手順 7 の後に行うか、push 後の `scripts/agent-gh dev git rev-parse HEAD` で確かめる（`agent-gh-resign` が push の成功後にローカル ref を署名付きコミットに付け替えるため、remote の `headRefOid` と同じ値になる））、それを手順 5 のメモの「対象 head」に記入して、メモだけを独立したコミットにして push する:

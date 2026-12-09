@@ -1,6 +1,6 @@
 # Issue tracker: GitHub
 
-Issues and specs for this repo live as GitHub issues. Use the `gh` CLI for all operations.
+Issues and specs for this repo live as GitHub issues. The examples below use `gh` command names to identify issue-tracker operations. Pelway agents must execute those operations through `scripts/agent-gh <dev|review>` rather than plain `gh`; hatai's manual use of `gh` is outside that agent rule.
 
 ## Conventions
 

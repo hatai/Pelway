@@ -15,7 +15,7 @@ App は 2 つに分ける。同じ名義では自分の PR を Approve できな
 
 役割の変更は、同じ主体への役割の追加として行わない。担当を変える必要があるとき（調査から実装への引き渡しなど）は、別の担当への割り当て替えとして扱う。
 
-人間が行うのは次の 3 つだけ。
+人間が通常の運用で直接行うのは次の 3 つだけ。これらとは別に、hard rule または個別の Issue が hatai の判断とする例外決定は hatai が行う。
 
 1. タスク定義: Issue Form `agent-task` で Issue を書き、`ready-for-agent` を付ける（GitHub Projects のボードの Backlog に載る）
 2. 処理の合図: ボードで、処理してよい Issue のカードを Backlog から Todo へ動かす
@@ -57,8 +57,9 @@ App は 2 つに分ける。同じ名義では自分の PR を Approve できな
 
 ## 制約
 
+- エージェントの GitHub への操作は `scripts/agent-gh <dev|review>` で行い、素の `gh` は使わない。hatai 本人の手操作はこの決まりの外にある。エージェント運用での例外は次の 3 つだけ: GitHub Projects のボードの読み書き（人間の名義の `gh`。下の項）、hatai が決定または文面を明示した後に指揮役が hatai 名義で書く marker comment（`<!-- split-plan -->`、`<!-- pr-size-exception tree=<tree SHA> -->`）、`ci(deps):` の Action 更新 PR での `.github/workflows/actions.lock` の再生成とその push を人間が行う場合（Workflows 権限が無いとき。条件は次の項）。`gh search repos` / `gh search code` は検索 capability の名前で、エージェントは `scripts/agent-gh` 経由で呼ぶ（素の `gh` の例外ではない）
 - `.github/workflows/` の変更と push は、`pelway-dev` に GitHub App の Workflows 権限が付いているときは実装担当が `pelway-dev` の名義で行う。権限が付いていないときは GitHub が push を拒むので、実装担当は止まって人間に回す（skill `implement-issue` の「止まる条件」）。権限の付与は人間の GitHub 側の操作で、付いているかの現状は `docs/agents/human-actions.md` の H13 に置く。push で動く workflow は承認前に secret を読めるため、`.github/` の下を変える PR は高リスクのレビューを受け、マージは hatai の admin マージで行う（skill `command-team` の「レビュー担当と effort」と「マージ」）。Dependabot が onboard 済み workflow の action 更新で `actions.lock` を同じ PR に更新する通常の場合、再生成は要らない。`actions.lock` を再生成するのは、workflow の追加・改名・削除、step-level の `uses:` の追加・削除・手動変更、step-level の action を更新する Dependabot の PR で lockfile entry の更新が欠けた場合（reusable workflow の呼び出しだけを更新する PR を除く）などで、再生成と結果の push は `.github/workflows/` の変更と同じ条件で行う
-- PR 1 本の差分は追加 800 行・削除 2000 行まで（`mise run pr-size` が追加行と削除行を分けて数える）。`.gitattributes` で `linguist-generated` を付けたファイルは数えない。指揮役が対象 PR に、現在の head の tree SHA を指す hatai の未編集の承認コメント（`<!-- pr-size-exception tree=<40 桁の小文字 hex> -->`）を書いた PR は、レビューでは pr-size の失敗を must-fix に数えない。`pr-size-exception` ラベルは人向けの表示で、承認条件ではない。pr-size の失敗したままの PR は必須チェックを通らないため Kodiak ではマージできず、`automerge` ラベルは付けずに hatai の例外の判断に回す（`pr-size-exception` 自体は admin マージの対象には加えない）
+- PR 1 本の差分は追加 800 行・削除 2000 行まで（`mise run pr-size` が追加行と削除行を分けて数える）。`.gitattributes` で `linguist-generated` を付けたファイルは数えない。超過を認めるかは hatai が決め、指揮役は分析と推薦・決定の記録・ラベルの適用を行えるが単独では承認しない。レビューでは、対象 PR に現在の head の tree SHA を指す hatai の未編集の承認コメント（本文先頭が `<!-- pr-size-exception tree=<40 桁の小文字 hex> -->`）があるときだけ、pr-size の失敗を must-fix に数えない。`pr-size-exception` ラベルは人向けの表示で、承認条件ではない。運用の手順の正本は skill `command-team`（「マージ」と「分割を認めるとき」）。pr-size の失敗したままの PR は必須チェックを通らないため Kodiak ではマージできず、`automerge` ラベルは付けずに hatai の例外の判断に回す（`pr-size-exception` 自体は admin マージの対象には加えない）
 - 実装と調査のスレッドの同時枠の上限は、`agent-team.toml` の `[developers.<login>.slots]` が正本（GLM は実装と調査の合算、Devin CLI は実装の枠）。枠の消費数は、open な Issue の `agent:working` の数から、実際の停止を確認できるもの（補助記録の作業状態の印が停止中・再開処理中・再開待ちのもののうち、runbook の「ボードと巡回」の「枠の数え方」の手順で停止を確認できたものだけ。確認できないものは使用中として数える）を除いた数に、Issue を持たない入口B の調査の稼働中スレッド数（巡回記録の割り当て表から数える）を加えたもの。GLM 枠と Devin CLI 枠の内訳は Issue の `agent:devin` ラベルの有無で判定する。実装の枠を超えた分は指揮役が順番待ちにする（満杯時の優先の判断は `docs/agents/command-team-details.md` の「調査（入口B）」）
 - GitHub Projects のボードの読み書きは人間の名義の `gh` で行う（読み取り `read:project`、書き込み `project` スコープ）。`scripts/agent-gh` は使わない（人間の名義で行う操作の既存の枠と同じ扱い）。ボードの読み取りは、ホスト側の見張りが人間名義で書き出すスナップショット経由で行い、真正性の境界は ADR `docs/adr/0015-board-snapshot-readonly-boundary.md` のとおり、指揮役側で `ST_RDONLY` と確認できる読み取り専用マウントに限る。スナップショットが読めない・古いとき（人間名義のスコープが無い・認証が切れたときも、書き出しが止まってスナップショットが古くなるため同じ扱いになる）、巡回はボードの状態に依存する処理だけを止め、手元の確定情報で進められる処理は続ける。止める条件と報告先（hatai への依頼）は runbook の「ボード読み取りスナップショット」に従う
 - レビューの同時数の目安は、`agent-team.toml` の `[developers.<login>.review_limits]` が正本で、順番待ちの管理をしない。通常の PR のレビューは実装担当が委託するため全局管理はせず、実装担当は自分の PR のレビューを 1 件ずつ順に委託し、修正とレビューの繰り返しは直列に回す。指揮役が立てるレビュースレッド（指揮役自身の PR・外部投入）の同時数はこの目安内に収める。待ち時間や利用上限に実害が出たら、改善ループで見直す
@@ -104,7 +105,7 @@ local を置く場所: 本体の checkout に置くと worktree 作成時に `sc
 
 - 表は深く重ね、配列は丸ごと置き換える。上書きできない項目は「`<file>: warning: <キー>: <理由>`」を標準エラーに出して無視する。警告と検証エラーには local の値を出さず、キー名と理由だけを出す（`effective` などの正常な出力には、設計どおり重ねた結果の値が入る）。黙って適用も黙って無視もしない
 - 重ねた結果は共有の toml と同じ検証を通す。通らなければ `validate`・`slots`・`effective` は非 0 で止まる（共有の規則を local が下げることはできない）。use から担当を外したとき、その担当への共有から継いだ参照（`slots`・`review_limits`・`priority` 内の並び）は重ねた結果から落ちる（残すと検証で止まり、外す上書き自体が書けなくなるため。落とした項目も警告する）。local が明示した項目は落とさずに検証にかける。優先順位の並びが空になる条件は、local が並びを置き換えて埋める
-- 共有の規則で必須の役に当たる担当が local の use で使えなくなるとき（例: codex を外す）は、キー名と直し方（codex を `use` に戻すか、人が担当を割り当て直す）つきの警告を出す（自動で別の担当に回さない）。足りない必須の担当は、`slots` の標準出力の `missing <担当>` の行から見張りが `slots.json` の `missing` と watch.log の `SLOTS missing <担当>` の行に写す（機械向けの経路は標準出力の行。警告のキー名には local のキー名が入るため、見張りは標準エラーからは拾わない）。codex が使えないあいだは skill `command-team` の「マージ」の codex 担当の条件を満たせないため、指揮役は高リスク・security=yes の仕事の着手を止める（それ以外の優先順位の仕事は止めない。正本は skill `command-team` の「割り当ての可否（blocker の確認）」）。扱いは実装役が `needs-decision` で指揮役に上げる
+- 共有の規則で必須の役に当たる担当が local の use で使えなくなるとき（例: codex を外す）は、キー名と直し方（codex を `use` に戻すか、人が担当を割り当て直す）つきの警告を出す（自動で別の担当に回さない）。足りない必須の担当は、`slots` の標準出力の `missing <担当>` の行から見張りが `slots.json` の `missing` と watch.log の `SLOTS missing <担当>` の行に写す（機械向けの経路は標準出力の行。警告のキー名には local のキー名が入るため、見張りは標準エラーからは拾わない）。codex が使えないあいだは skill `command-team` の「マージ」の codex 担当の条件を満たせないため、指揮役は高リスク・security=yes の仕事の着手を止める（それ以外の優先順位の仕事は止めない。正本は skill `command-team` の「割り当ての可否（blocker の確認）」）。不足の扱いは指揮役が持ち、指揮役への routing を伴う決定待ちとして `needs-decision` を付ける。実装役は `needs-decision` を付けない
 
 ## マージキュー
 
@@ -131,7 +132,7 @@ local を置く場所: 本体の checkout に置くと worktree 作成時に `sc
 - 正本は GitHub Issues と GitHub Projects のボード（`users/hatai/projects/7`「Pelway agent team」）
 - 指揮役スレッドのコンテキスト圧縮は、状態の正本が GitHub と巡回記録にあるため、外部化と復元検証を伴う手順として仕組み化できる。詳細は skill `command-team` の「コンテキスト管理」
 - ボードの Status（Backlog・Todo・Working・In review・Changes requested・Ready to merge・Needs human・Done）が Issue の処理状態を表す。Status は巡回が導出規則（runbook の「ボードと巡回」）で補正した後の確定状態が正
-- ラベルは `ready-for-agent`（人間が付ける入場の条件。ボードへの自動追加の合図で、着手後も外さない）、`agent:working`（割り当て中。指揮役が割り当てで付け、実装スレッドが着手時に自分の占有として引き継いで、誰が・何時（JST）に取ったかを Issue にコメントする。付いていなければ実装スレッドが付ける。すでに付いている Issue は取らない。手放すときは実装スレッドが外してコメントする。放置時の期限は未定。手順は skill `implement-issue` の手順 2）、`agent:devin`（Devin CLI に割り当てたときに指揮役が付ける）、`needs-human`（人間の判断待ち）の 4 つ。このほか PR には `automerge`（マージの指示。指揮役が付ける。Kodiak のキューの合図。「マージキュー」参照）がある
+- ラベルは `ready-for-agent`（人間が付ける入場の条件。ボードへの自動追加の合図で、着手後も外さない）、`agent:working`（割り当て中。指揮役が割り当てで付け、実装スレッドが着手時に自分の占有として引き継いで、誰が・何時（JST）に取ったかを Issue にコメントする。付いていなければ実装スレッドが付ける。すでに付いている Issue は取らない。手放すときは実装スレッドが外してコメントする。放置時の期限は未定。手順は skill `implement-issue` の手順 2）、`agent:devin`（Devin CLI に割り当てたときに指揮役が付ける）、`needs-human`（人間の判断待ち。実装担当の通常の停止もこちら）、`needs-decision`（workflow が指揮役への routing を伴う決定待ちで止まっているときだけ指揮役が使う限定的な運用ラベル。実装担当の通常の停止には使わない）の 5 つ。このほか PR には `automerge`（マージの指示。指揮役が付ける。Kodiak のキューの合図。「マージキュー」参照）がある
 - 「レビュー待ち」「修正待ち」「マージ待ち」は PR の Draft 状態・レビュー状態・CI 結果と委託記録から、巡回が Status に反映する
 
 ## 見張り役と通知
