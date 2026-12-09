@@ -18,7 +18,7 @@ Grok Bot は Issue を実装・調査スレッドに割り振り、通知を受�
 | Issue・PR・レビュー・CI の結果を読む | GitHub |
 | スレッドのモデル・effort を変える | T3 Connect の MCP（`t3_thread_configure`） |
 | 終わったスレッドを settle する | T3 のスレッドの操作（`t3_thread_organize` の `action: settle`。Grok Bot は MCP 経由）。PR をスレッドに紐付けたものはマージで自動 settle |
-| `pelway-review` が Approve し、必須チェックが通り、現在の head と同じ SHA の QA の合格コメント（SHA と run を書いたもの。`docs/agents/qa-checklist.md`）があり、admin マージの対象に当たらない PR を Trunk Merge Queue に投入し、マージを確認する | ケース A（`pelway-dev[bot]` 承認済み）では `scripts/agent-gh dev pr comment <M> --body '/trunk merge'`。ケース B（未承認）では hatai 本人に投入してもらう（条件と現在の承認状態の記録は skill `command-team` の「マージ」）。マージの実行は Trunk Merge Queue が行い、指揮役がマージコマンドを叩くことはない。hatai の admin マージの対象は、round 4 以降に達した PR、`.github/` の下を変える PR、`fnox.toml` を変える PR だけ（これ以外に広げない） |
+| `pelway-review` が Approve し、必須チェックが通り、現在の head と同じ SHA の QA の合格コメント（SHA と run を書いたもの。`docs/agents/qa-checklist.md`）があり、admin マージの対象に当たらない PR を Trunk Merge Queue に投入し、マージを確認する | ケース A（`pelway-dev[bot]` 承認済み）では `scripts/agent-gh dev pr comment <M> --body '/trunk merge'`。ケース B（承認が外れた・投入が断られたときの予備）では hatai 本人に投入してもらう（条件と現在の承認状態の記録は skill `command-team` の「マージ」）。マージの実行は Trunk Merge Queue が行い、指揮役がマージコマンドを叩くことはない。hatai の admin マージの対象は、round 4 以降に達した PR、`.github/` の下を変える PR、`fnox.toml` を変える PR だけ（これ以外に広げない） |
 
 見張り（conductor-watch）がしてよいラベル操作は、指揮役が動いていないときの `needs-decision` から `needs-human` への付け替えだけである（判定と手順は「指揮役の定期巡回（スケジュール起床）」）。
 
@@ -89,7 +89,7 @@ PR を Trunk Merge Queue に投入してよいのは、skill `command-team` の�
 
 ### マージキュー待ちの PR
 
-Trunk Merge Queue への投入は `/trunk merge` のコメントで行う。旧運用の Kodiak は廃止した。`pelway-dev[bot]` の現在の承認状態の記録は skill `command-team` の「マージ」の 1 か所だけに置き、この手順書には写さない。ケース A（`pelway-dev[bot]` 承認済み）では指揮役が `scripts/agent-gh dev pr comment <M> --body '/trunk merge'` で投入する。ケース B（`pelway-dev[bot]` 未承認）では指揮役は投入せず、投入の条件がそろったことを開発リード経由で hatai に伝え、hatai 本人が `/trunk merge` をコメントするか、trunk-io のコメントのチェックボックスに印を付けて投入する。指揮役は投入後の確認だけを行う。
+Trunk Merge Queue への投入は `/trunk merge` のコメントで行う。旧運用の Kodiak は廃止した。`pelway-dev[bot]` の現在の承認状態の記録は skill `command-team` の「マージ」の 1 か所だけに置き、この手順書には写さない。ケース A（`pelway-dev[bot]` 承認済み）では指揮役が `scripts/agent-gh dev pr comment <M> --body '/trunk merge'` で投入する。ケース B（承認が外れた・投入が断られたときの予備）では指揮役は投入せず、投入の条件がそろったことを開発リード経由で hatai に伝え、hatai 本人が `/trunk merge` をコメントするか、trunk-io のコメントのチェックボックスに印を付けて投入する。指揮役は投入後の確認だけを行う。
 
 - キューに入ったことは `trunk-io[bot]` のコメントで確かめる。2026-12-09 の実測では未承認のエラーコメントだけを確認しており、承認済みの bot が投入に成功したときのコメントの文言は未確認である
 - マージされたことは、マージコミットの作者が `trunk-io[bot]` であることと、PR の `closed`・`merged: true` の通知で確かめる。補助記録では `waiting_on=merge` のままとし、巡回スクリプトの `next_owner` は `conductor (PR #<M>)` を出すが、実際の待ち先は Trunk Merge Queue として扱う

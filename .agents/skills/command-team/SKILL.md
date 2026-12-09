@@ -249,7 +249,7 @@ hatai へのレビュー依頼（「hatai 待ち」の定型コメント・終�
 
 ### マージ
 
-旧運用の Kodiak と `automerge` ラベルは廃止した。マージは Trunk Merge Queue が行い、指揮役が行うのはキューへの投入と投入後の確認だけである。キュー全体の正本は `docs/superpowers/specs/agent-team.md` の「マージキュー」。実装スレッドは自分の PR を投入しない。指揮役はマージコマンドを叩かず、条件を満たしたら下のケースに従って `/trunk merge` で投入し、マージを確認してから Issue から `agent:working` を外し、人間に報告する。
+旧運用の Kodiak と `automerge` ラベルは廃止した。`automerge` ラベルだけではキューに入らない。マージは Trunk Merge Queue が行い、指揮役が行うのはキューへの投入と投入後の確認だけである。キュー全体の正本は `docs/superpowers/specs/agent-team.md` の「マージキュー」。実装スレッドは自分の PR を投入しない。指揮役はマージコマンドを叩かず、条件を満たしたら下のケースに従って `/trunk merge` で投入し、マージを確認してから Issue から `agent:working` を外し、人間に報告する。
 
 キューに投入する条件（初回の投入と再投入の両方で、すべて確かめてから投入する）:
 
@@ -273,10 +273,10 @@ admin マージの対象（マージを hatai の admin マージで行う。こ
 
 キューの切り戻しと、必須チェックが失敗したままのマージ（`pr-size-exception`）は、admin マージの対象には加えない（対象は上の 3 つだけ。これ以外に広げない）。キューでマージできないこれらの PR は、上の 3 つのどれかに当たるときだけ admin マージされる。
 
-`pelway-dev[bot]` の承認状態の記録はこの節のこの行だけに置く。現在の状態: 未承認（2026-12-09 19:20 JST に hatai が確認）。`pelway-dev[bot]` を Trunk の Bots 設定で承認するかどうかは hatai が決める。承認すると `scripts/agent-gh dev` を使う全担当が `/trunk merge` を投稿できる。`/trunk merge` の出どころの検査は Issue #1100 の未決事項で今は無いため、その検査が入るまでケース A は使わず、承認済みでも投入は hatai に限る（ケース B と同じ）。
+`pelway-dev[bot]` の承認状態の記録はこの節のこの行だけに置く。現在の状態: 承認済み（2026-12-09 21:06 JST、濱田さんが Trunk Bots で承認）。承認済みの状態では `scripts/agent-gh dev` を使う全担当が `/trunk merge` を投稿できる。`/trunk merge` の出どころの検査は Issue #1100 の未決事項で今は無い。この検査が無い間も、ケース A を通常の経路とする。
 
-- ケース A（`pelway-dev[bot]` が承認済み）: 出どころの検査が入ったあとだけ、指揮役は上の条件を確かめて`scripts/agent-gh dev pr comment <M> --body '/trunk merge'` で PR に `/trunk merge` をコメントして投入する。
-- ケース B（`pelway-dev[bot]` が未承認）: 指揮役は投入せず、投入の条件がそろったことを開発リード経由で hatai に伝える。hatai 本人が `/trunk merge` をコメントするか、trunk-io のコメントのチェックボックスに印を付けて投入する。指揮役は投入後の確認だけを行う。
+- ケース A（`pelway-dev[bot]` が承認済み）: 指揮役は上の条件を確かめたあと、`scripts/agent-gh dev pr comment <M> --body '/trunk merge'` で PR に `/trunk merge` をコメントして投入する。これが通常の経路である。
+- ケース B（承認が外れた・投入が断られたときの予備）: 指揮役は投入せず、投入の条件がそろったことを開発リード経由で hatai に伝える。hatai 本人が `/trunk merge` をコメントするか、trunk-io のコメントのチェックボックスに印を付けて投入する。指揮役は投入後の確認だけを行う。
 
 投入したあと:
 
