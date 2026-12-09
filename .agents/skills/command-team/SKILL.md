@@ -327,7 +327,7 @@ runbook 7 の手順に従う。人間に上げる前に、手順 2 の「effort 
 - 書き込み先は両方のツールが読む場所だけ: `AGENTS.md`、`.agents/skills/`、`docs/`、`agent-team.toml`。
 - `.claude/skills/<name>` は `.agents/skills/<name>` へのシンボリックリンクにする。変更したら `diff -r .claude/skills/<name> .agents/skills/<name>` の差分がゼロであることを確かめてから完了とする。
 - 変更は PR にして、レビュー担当のスレッドに回す。
-- キュレーションは候補の提案までとし、正本（AGENTS.md、スキル、runbook）を直接編集しない。正本の変更が要る候補は Issue 化を人間に提案し、Issue の作成と `ready-for-agent` の判断は従来どおり人間の関与する流れに乗せる
+- キュレーションは候補の提案までとし、正本（AGENTS.md、スキル、runbook）を直接編集しない。正本の変更が要る候補はレビュー指摘由来の候補と同じ候補プールに入れ、詳細文書の「候補への事前承認と割り当て」で判定する。証拠条件を満たす自前スキルまたは `docs/agents/` の候補には hatai の事前承認として `ready-for-agent` を自動付与してよい。AGENTS.md の hard rules に触れる候補は対象外とし、自動付与は記録して週次報告し、2 週間以内の割り当てと効果測定後の停止判断を同じ節に従って行う
 
 ## 5. 代行の開始と終了
 
