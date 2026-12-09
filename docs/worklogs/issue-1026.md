@@ -1,0 +1,25 @@
+# Issue #1026 の作業ログ
+
+## 失敗の筋（実装前）
+- 失敗の筋: reviewer-version 行がレビュー本文に無い、または `Reviewer:` の行と入れ替わって既存の末尾行照合を壊す。確かめ方: `scripts/tests/reviewer-version-docs.test.sh` で必須の形と値の決め方を確認し、既存の `scripts/tests/review-extract.test.sh` で `Reviewer:` の読み取りが残ることを確かめる
+- 失敗の筋: round サマリーに版の組が写らず、レビュー本文を辿らないと判定時の版が分からない。確かめ方: `scripts/tests/reviewer-version-docs.test.sh` で round サマリーの形と転記規則を確認する
+- 失敗の筋: 抽出器が reviewer-version 行を読めず、過去のレビューと新しいレビューで出力の形が揺れる。確かめ方: `scripts/tests/review-extract.test.sh` で版の組の出力と、行が無いレビューの unknown を固定する
+- 失敗の筋: 仮説対応表の 5〜12 が欠けたまま、または判定だけで根拠が無い。確かめ方: `scripts/tests/reviewer-version-docs.test.sh` で 5 番と 12 番の行、判定列、根拠列の存在を確認し、表の意味は PR レビューで読む
+
+## 失敗の筋（最終）
+- 失敗の筋: reviewer-version 行がレビュー本文に無い、または置き場がぶれて人手・機械の両方で読めない。確かめ方: `scripts/tests/reviewer-version-docs.test.sh` が必須の形と `Reviewer:` 直前の置き場を確認し、`scripts/tests/review-extract.test.sh` が既存の `Reviewer:` 抽出と併存することを確かめる
+- 失敗の筋: round サマリーに版の組が写らず、レビュー本文を辿らないと判定時の版が分からない。確かめ方: `scripts/tests/reviewer-version-docs.test.sh` が round サマリーの形と転記規則を確認する
+- 失敗の筋: 抽出器がレビュー本文中の例示行を実際の宣言と誤読し、過去のレビューと新しいレビューで出力の形が揺れる。確かめ方: `scripts/tests/review-extract.test.sh` が例示行より末尾の宣言を選ぶ fixture、4値の出力、行が無いレビューの unknown を固定する
+- 失敗の筋: 仮説対応表の 5〜12 が欠けたまま、または判定だけで根拠が無い。確かめ方: `scripts/tests/reviewer-version-docs.test.sh` が 5 番と 12 番の行、判定列、根拠列の存在を確認し、表の意味は PR レビューで読む
+
+## 実装者メモ（round 1）
+
+対象 head: `2512f496b1aa13eba23ddcd2946a3b82857e694f`
+
+1. 詰まった箇所: `mise run verify`: 以前の aws-lc キャッシュでオブジェクト欠損が出て、その後は `/tmp` の所有者が root ではない環境差で `.agents/skills/verify-pelway/verify-run.test.sh` が落ちた。`mise run clippy` 単独は通り、変更なしの `git archive HEAD` でも同じ固定具が落ちることを確かめた
+2. 曖昧だった文: 「レビュー投稿末尾の機械可読な1行 `<!-- reviewer-version: ... -->` が必須化される」（Issue #1026「受け入れ条件」）
+3. 仮定と解釈: 「末尾」は投稿末尾の記録領域と解釈し、既存の末尾行照合を壊さないため `Reviewer:` の直前に置く。`Reviewer:` の後ろに置く解釈は末尾行の定義を広く直すため採らなかった。現在の委託実行は GitHub Action ではないため `action=none`、分類表に版が無かったため `1` を導入し表の変更で増やす決まりにした
+4. 足りなかった情報・検証手段: 仮説対応表 1〜4 の元表。Issue #1025 の本文・コメント、repo 内検索、T3 の active thread 検索では見つからず、親 Issue の仕様の測定値と設計決定から表を再構成した
+5. 改善案: `.agents/skills/review-pr/SKILL.md` の「4. 投稿する」に「複数担当で最初の reviewer-version が競合したときの決め方」を足す
+
+使ったスキル: implement-issue、write-pull-request、diagnosing-bugs
