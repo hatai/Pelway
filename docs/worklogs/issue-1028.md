@@ -39,4 +39,17 @@
 4. 足りなかった情報・検証手段: 数値目標の値と「重大な見落とし」の severity 定義は Issue に無かった。数値目標は開始記録で hatai が固定する形にし、重大な見落としは週次分類に依存せず再現できるよう、抜き取り担当だけが先に出した must-fix の代理指標に置いた。受け入れ条件は文書の確認条件なので新しい wording pin は足さず、実装前に該当語句が無いことを `rg` で確かめ、既存の docs pin を通した
 5. 改善案: レビュー測定の Issue では、主担当の単位（agent か agent・model か）、枠切れの種類、品質対抗指標の operational definition を受け入れ条件に書く
 
-使ったスキル: `.agents/skills/implement-issue`、`.agents/skills/writing-for-agents`、`diagnosing-bugs`、`ja-text-communication`
+使ったスキル: `.agents/skills/implement-issue`、`.agents/skills/writing-for-agents`
+
+
+## 実装者メモ（round 2）
+
+対象 head: 6a00d4d33289875ec6fd143d66b19a3c2df53cb2
+
+1. 詰まった箇所: 主担当の固定単位。round 1 では agent・model の組で固定したが、レビュー指摘どおり security 向けのモデル格上げを無効にするため、agent だけを固定し model は委託ごとの表で上げる形に直した
+2. 曖昧だった文: 試行終了後も期間中に指名した PR の継続を適用するか。終了日の後に始めるレビューには適用しないと決め、新しい PR への適用停止と同じ扱いにそろえた
+3. 仮定と解釈: `設定の不備:` は環境故障ではなく既存の停止条件を優先する。交代する場合も hatai の判断後で `reason=hatai` とした
+4. 足りなかった情報・検証手段: なし
+5. 改善案: 試行系の手順では、有効期間の終了後に進行中の PR をどう扱うかを受け入れ条件に書く
+
+使ったスキル: `.agents/skills/implement-issue`、`.agents/skills/writing-for-agents`
