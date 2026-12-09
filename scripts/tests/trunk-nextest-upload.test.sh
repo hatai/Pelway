@@ -80,8 +80,8 @@ if [[ -n "$test_job" ]]; then
   if [[ -n "$upload" ]]; then
     grep -qF 'id: verify_test' <<<"$test_job" || \
       failures+=("verify.yml: verify-test ステップに id: verify_test が無い")
-    grep -qF 'if: ${{ !cancelled() }}' <<<"$upload" || \
-      failures+=("verify.yml: Trunk upload に if: !cancelled() が無い")
+    grep -qF "if: \${{ !cancelled() && steps.docs_only.outputs.skip != 'true' }}" <<<"$upload" || \
+      failures+=("verify.yml: Trunk upload に docs-only 抑止を含む if 条件が無い")
     grep -qF 'continue-on-error: true' <<<"$upload" || \
       failures+=("verify.yml: Trunk upload に continue-on-error: true が無い")
     grep -qF 'uses: trunk-io/analytics-uploader@v3.0.0' <<<"$upload" || \

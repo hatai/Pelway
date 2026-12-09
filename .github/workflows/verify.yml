@@ -158,13 +158,40 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v7.0.1
         with:
+          fetch-depth: 0
           persist-credentials: false
+
+      - name: Detect docs-only changes
+        id: docs_only
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        # 判定 script は base（main 側）の版を実行する。PR 側の版を実行すると、script を
+        # skip=true 固定に変える差分とコードの差分を同じ PR に積んで cargo の検査を抜けられる
+        # （.github/ を変えない PR は admin マージの対象外のため、script 側は base を信頼の境界にする）。
+        # base に script が無いとき（この仕組みを入れる PR 自身など）は full 実行に倒す。
+        run: |
+          script_file="$(mktemp)"
+          if git show "$BASE_SHA:scripts/ci-docs-only-changes" >"$script_file" 2>/dev/null; then
+            # HEAD は actions/checkout が取ってきたマージ結果。base...head の差分は PR 側の
+            # 座標で、検査するツリーとずれうるため、script 側でマージ結果との照合も行う。
+            bash "$script_file" \
+              --event-name "$EVENT_NAME" \
+              --base-sha "$BASE_SHA" \
+              --head-sha "$HEAD_SHA" \
+              --merge-sha "$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          else
+            echo "ci-docs-only-changes: base に script が無いため full 実行に倒す" >&2
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+          fi
 
       # クライアント（yeslogic-fontconfig-sys など）のビルドに必要な Linux システムパッケージ。
       # GitHub-hosted ubuntu-24.04 には fontconfig.pc が無い。今回足りなかった
       # libfontconfig1-dev を入れる（noble では libfontconfig-dev を引く移行パッケージ）。
       # mise bootstrap（apt:podman）は docs/dev-environment.md の CI 方針どおり使わない。
       - name: Install Linux native dependencies for client builds
+        if: steps.docs_only.outputs.skip != 'true'
         # runner の名前解決が一時的に失敗することがあるので、apt に取得の再試行をさせる。
         run: |
           sudo apt-get -o Acquire::Retries=5 update
@@ -189,6 +216,7 @@ jobs:
       # 依存やツールのバージョンが変わったら新しいキャッシュになる。
       # crates.io の取得キャッシュ。3 つの cargo ジョブで共有する（target は別）。
       - name: Restore cargo registry cache
+        if: steps.docs_only.outputs.skip != 'true'
         uses: actions/cache@v6.1.0
         with:
           path: |
@@ -200,6 +228,7 @@ jobs:
 
       # ビルド成果物のキャッシュ。clippy と test は成果物が別なのでジョブごとに分ける。
       - name: Restore build cache
+        if: steps.docs_only.outputs.skip != 'true'
         uses: actions/cache@v6.1.0
         with:
           path: target-ci
@@ -211,11 +240,21 @@ jobs:
       # 数分のビルドの途中で起きるのを避けるため。取得は cargo の設定
       # （CARGO_HTTP_MULTIPLEXING=false / CARGO_NET_RETRY）で再試行する。
       - name: Fetch dependencies
+        if: steps.docs_only.outputs.skip != 'true'
         run: mise run fetch
 
       # ローカルと同じ検査: fmt-check / clippy / toolchain-check / hk-validate
       - name: Verify (mise run verify-lint)
-        run: mise run verify-lint
+        env:
+          DOCS_ONLY_SKIP: ${{ steps.docs_only.outputs.skip }}
+        run: |
+          if [[ "$DOCS_ONLY_SKIP" == "true" ]]; then
+            mise run fmt-check
+            mise run toolchain-check
+            mise run hk-validate
+          else
+            mise run verify-lint
+          fi
 
   # テスト。cargo test は cargo build と同じ成果物を作るため、build は別に走らせない。
   test:
@@ -228,9 +267,36 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v7.0.1
         with:
+          fetch-depth: 0
           persist-credentials: false
 
+      - name: Detect docs-only changes
+        id: docs_only
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        # 判定 script は base（main 側）の版を実行する。PR 側の版を実行すると、script を
+        # skip=true 固定に変える差分とコードの差分を同じ PR に積んで cargo の検査を抜けられる
+        # （.github/ を変えない PR は admin マージの対象外のため、script 側は base を信頼の境界にする）。
+        # base に script が無いとき（この仕組みを入れる PR 自身など）は full 実行に倒す。
+        run: |
+          script_file="$(mktemp)"
+          if git show "$BASE_SHA:scripts/ci-docs-only-changes" >"$script_file" 2>/dev/null; then
+            # HEAD は actions/checkout が取ってきたマージ結果。base...head の差分は PR 側の
+            # 座標で、検査するツリーとずれうるため、script 側でマージ結果との照合も行う。
+            bash "$script_file" \
+              --event-name "$EVENT_NAME" \
+              --base-sha "$BASE_SHA" \
+              --head-sha "$HEAD_SHA" \
+              --merge-sha "$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          else
+            echo "ci-docs-only-changes: base に script が無いため full 実行に倒す" >&2
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Install Linux native dependencies for client builds
+        if: steps.docs_only.outputs.skip != 'true'
         run: |
           sudo apt-get -o Acquire::Retries=5 update
           sudo DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=5 install -y --no-install-recommends libfontconfig1-dev
@@ -251,6 +317,7 @@ jobs:
 
       # crates.io の取得キャッシュ。3 つの cargo ジョブで共有する（target は別）。
       - name: Restore cargo registry cache
+        if: steps.docs_only.outputs.skip != 'true'
         uses: actions/cache@v6.1.0
         with:
           path: |
@@ -262,6 +329,7 @@ jobs:
 
       # ビルド成果物のキャッシュ。clippy と test は成果物が別なのでジョブごとに分ける。
       - name: Restore build cache
+        if: steps.docs_only.outputs.skip != 'true'
         uses: actions/cache@v6.1.0
         with:
           path: target-ci
@@ -273,18 +341,27 @@ jobs:
       # 数分のビルドの途中で起きるのを避けるため。取得は cargo の設定
       # （CARGO_HTTP_MULTIPLEXING=false / CARGO_NET_RETRY）で再試行する。
       - name: Fetch dependencies
+        if: steps.docs_only.outputs.skip != 'true'
         run: mise run fetch
 
       # ローカルと同じ検査: test / script-test
       - name: Verify (mise run verify-test)
         id: verify_test
-        run: mise run verify-test
+        env:
+          DOCS_ONLY_SKIP: ${{ steps.docs_only.outputs.skip }}
+        run: |
+          if [[ "$DOCS_ONLY_SKIP" == "true" ]]; then
+            mise run script-test
+          else
+            mise run verify-test
+          fi
 
       # cargo-nextest が書く JUnit XML を Trunk に送る。verify-test が失敗したときも送り、
-      # キャンセルされたときだけ送らない。アップロードの失敗で検査の結果を上書きしない。
+      # キャンセルされたときと docs 系だけの PR（nextest を実行しないので送る結果が無い）の
+      # ときは送らない。アップロードの失敗で検査の結果を上書きしない。
       # 2 回の nextest 実行は profile ごとに別の target/nextest/<profile>/junit.xml に出る。
       - name: Upload Test Results to Trunk
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.docs_only.outputs.skip != 'true' }}
         continue-on-error: true
         uses: trunk-io/analytics-uploader@v3.0.0
         with:
