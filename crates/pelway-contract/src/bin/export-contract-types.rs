@@ -72,8 +72,7 @@ fn enter_output_dir(out_dir: &Path) -> Result<()> {
     if !out_dir.is_dir() {
         return Err(format!("{} is not a directory", out_dir.display()).into());
     }
-    // 検査と捕捉が同じ syscall になるよう、存在が確かな最終形で検査し直して inode を受け取る。
-    // これ以降にパスが差し替われば pin した実体とずれるため、パスをたどり直さずに検出できる。
+    // create_dir_all で新たにできた成分を含め、chdir 前に symlink が無いことを検査し直す。
     reject_symlink_components(out_dir)?;
     env::set_current_dir(out_dir)?;
     // pin の正当性はパスではなく実体で確かめる。検査中に親が差し替わって着いた先が別の
