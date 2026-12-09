@@ -176,3 +176,8 @@ round 3 のレビュー 2 件（claude run=7521405751・devin run=7521404554）�
 ## round 6 の対応（2026-12-09）
 
 hatai 名義の決定コメント（`<!-- grokbot-human-decision -->` 付き・未編集、issuecomment-7535395964）が Issue #305 に投稿された。round 5 の must-fix 2 件の直し方どおり、docs/dev-environment.md の 380 行と 398 行の「Issue #305 のコメント」をそのコメントへのリンクに差し替えた。ほかにコードや文書は変えていない（レビューの「ほかにコードや文書を変える必要は無い」とおり）
+
+### round 6 の対象 head
+
+- 対象 head: ee3cf55c8b4e1ad8450a801ab89d8aa59c36d200（実装コミット。メモコミットはこのあと）
+- 検証: `mise run verify` 通過（322 秒、script-test 93 tests ok）
