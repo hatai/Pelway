@@ -4,16 +4,16 @@ Issue #1029 のための調査。Pullfrog を Pelway のレビュー基盤とし
 
 ## 結論
 
-| 前提 | 判定 | 影の運用への意味 |
-|---|---|---|
-| 1. `synchronize` で再レビューできるか | **できる** | 更新後の再レビューは `review.re-review` と IncrementalReview で実現できる。ただし Pelway では自動化が全て OFF なので、初期の影運用では手動 dispatch で再現する。 |
-| 2. 以前の指摘・撤回の文脈を引き継ぐか | **引き継ぐ** | Pullfrog は PR ごとの summary snapshot をサーバー側に保存し、次回実行へ種として渡す。IncrementalReview は以前のレビューと open thread も読む。 |
-| 3. 指示は base と head のどちらから読むか | **混在する** | workflow と action のコードは dispatch した base/default branch 側。レビュー手順は `checkout_pr` で head に切り替えるため、 checkout 後に読む `AGENTS.md` 等は head の影響を受ける。base だけを信頼する設計ではない。 |
-| 4. z.ai 経由で GLM-5.4 を指定できるか | **指定できる** | Pullfrog は OpenAI-compatible endpoint と model ID を指定できる。Pelway では console に Custom (OAI) として z.ai の coding endpoint と `glm-5.4` を登録済み。実際の推論成功は #1030 の初回実行で確認する。 |
-| 5. 起動を collaborator に限定できるか | **イベント起動ではできる。console 手動起動は未確定** | PR/issue/mention の自動化には non-collaborator 許可 toggle があり、OFF なら collaborator だけを対象にできる。non-collaborator が起動した run でも権限は制限される。console 側の手動起動が GitHub のどの権限を要求するかは公開ソースだけでは確定しない。 |
-| 6. PR に投稿せず結果を保持できるか | **review モードではできない。standalone 出力ではできる** | `set_output` と action output はあるが、PR に対する Review / IncrementalReview は最終結果を review または progress に書く設計で、progress comments を OFF にしても最終 review・result comment・失敗報告は残る。品質評価で本物の review モードを使うなら、本番 PR では投稿を防げない。 |
+| 前提 | 判定 | 確認の手段 | 影の運用への意味 |
+|---|---|---|---|
+| 1. `synchronize` で再レビューできるか | **ソース上はできる。実機は未確認** | ソース＋設定記録 | 更新後の再レビューは `review.re-review` と IncrementalReview で実現できる設計である。ただし Pelway では自動化が全て OFF で、初回の影実行まで実機確認は残る。 |
+| 2. 以前の指摘・撤回の文脈を引き継ぐか | **ソース上は引き継ぐ。実機は未確認** | ソース | Pullfrog は PR ごとの summary snapshot をサーバー側に保存し、次回実行へ種として渡す設計である。IncrementalReview は以前のレビューと open thread も読む。BYOK Custom (OAI) とコピー repo で同じ経路が動くかは #1030 で確かめる。 |
+| 3. 指示は base と head のどちらから読むか | **ソース上は混在する。実機は未確認** | ソース | workflow と action のコードは dispatch した base/default branch 側。レビュー手順は `checkout_pr` で head に切り替えるため、 checkout 後に読む `AGENTS.md` 等は head の影響を受けうる。base だけを信頼する設計ではない。 |
+| 4. z.ai 経由で GLM-5.4 を指定できるか | **指定できる。実応答は未確認** | ソース＋設定記録 | Pullfrog は OpenAI-compatible endpoint と model ID を指定できる。Pelway では console に Custom (OAI) として z.ai の coding endpoint と `glm-5.4` を登録済み。実際の推論成功は #1030 の初回実行で確認する。 |
+| 5. 起動を collaborator に限定できるか | **イベント起動ではソース上できる。console 手動起動は未確定** | ソース | PR/issue/mention の自動化には non-collaborator 許可 toggle があり、OFF なら collaborator だけを対象にできる設計である。non-collaborator が起動した run でも権限は制限される。console 側の手動起動が GitHub のどの権限を要求するかは公開ソースだけでは確定しない。 |
+| 6. PR に投稿せず結果を保持できるか | **ソース上、review モードではできない。standalone 出力ではできる** | ソース | `set_output` と action output はあるが、PR に対する Review / IncrementalReview は最終結果を review または progress に書く設計で、progress comments を OFF にしても最終 review・result comment・失敗報告は残る。品質評価で本物の review モードを使うなら、本番 PR では投稿を防げない。 |
 
-**実行方法の決定: 評価専用コピー repo を使う。** console 手動トリガーそのものは使えるが、対象はコピー repo 側の複製 PR にする。理由は前提 6 である。review モードの出力を本番 PR に投稿せず保持する方法はなく、プロンプトで「投稿するな」と頼むだけでは review モードの仕様から外れ、測定対象が変わる。コピー repo では Pullfrog が review や progress を投稿しても本番 PR に影響しない。結果の正本はコピー repo の review・workflow output・run log として保持し、評価側で抽出する。GitHub Actions 側を直接 `workflow_dispatch` する方法もあるが、今回 `pelway-dev[bot]` の token では `POST /dispatches` が 403 であり、少なくとも現行の App 権限では使えない。
+**実行方法の決定: 評価専用コピー repo を使う。** これはソース確認に基づく運用決定であり、実機確認の完了を意味しない。 console 手動トリガーそのものは使えるが、対象はコピー repo 側の複製 PR にする。理由は前提 6 である。review モードの出力を本番 PR に投稿せず保持する方法はなく、プロンプトで「投稿するな」と頼むだけでは review モードの仕様から外れ、測定対象が変わる。コピー repo では Pullfrog が review や progress を投稿しても本番 PR に影響しない。結果の正本はコピー repo の review・workflow output・run log として保持し、評価側で抽出する。GitHub Actions 側を直接 `workflow_dispatch` する方法もあるが、今回 `pelway-dev[bot]` の token では `POST /dispatches` が 403 であり、少なくとも現行の App 権限では使えない。
 
 ## 根拠
 
@@ -41,7 +41,7 @@ workflow dispatch は PR base repository の default branch を `ref` にして�
 
 ### 4. z.ai と GLM-5.4
 
-Pullfrog の model 解決は、`PULLFROG_MODEL`、repo config/payload の slug、自動選択の順である。OpenAI-compatible endpoint では `<set>` の env から model ID を読み、`openai-compatible/<model-id>` として CLI に渡す。curated alias でない slash 付きの値も raw models.dev specifier として通る [pullfrog-agent-model (2026/12), `utils/agent.ts` lines 106-120, 152-180]。action input にも `model` があり、curated slug か raw models.dev specifier を受け、repo settings を上書きすると README にある [pullfrog-readme (2026/12), README lines 176-180]。
+Pullfrog の model 解決は、`PULLFROG_MODEL`、repo config/payload の slug、自動選択の順である。OpenAI-compatible endpoint では `<set>` の env から model ID を読み、`openai-compatible/<model-id>` として CLI に渡す。curated alias でない slash 付きの値も raw models.dev specifier として通る [pullfrog-agent-model (2026/12), `utils/agent.ts` lines 106-120, 152-180]。action input にも `model` があり、curated slug か raw models.dev specifier を受け、repo settings を上書きすると `action.yml` にある [pullfrog-action (2026/12), `action.yml` lines 15-16]。
 
 Pelway の console 設定は Custom (OAI) で、Base URL `https://api.z.ai/api/coding/paas/v4`、Model ID `glm-5.4`、Context `131072`、Max output `16384`、Coding Plan key 名「Pullfrog Pelway Coding」と記録されている。従量課金キーは削除済みで、GLM Coding Pro は 2027-01-22 まで有効と記録されている [issue-1029-zai (2026/12), Issue #1029 comment]。この時点で「指定できる」ことは確認済みだが、z.ai が実際に応答するかは未確認であり、初回の影実行で確かめる方針も同じ記録にある。
 
@@ -51,13 +51,13 @@ Pullfrog のイベント payload には `authorPermission` があり、`admin`�
 
 また non-collaborator が起動に関わった run では、shell は少なくとも restricted に落とされ、push は disabled にされる。reader/runner の GitHub write tool も自分の thread 以外への書き込みや新規 thread 作成を拒否する [pullfrog-payload-clamp (2026/12), `utils/payload.ts` lines 357-388; pullfrog-current-object (2026/12), `mcp/currentObject.ts`]。
 
-console の手動起動については、README が GitHub App installation token と GitHub 側アクセスを使い、利用者は自分がアクセスできる repo だけを見ると説明する [pullfrog-readme (2026/12), README lines 24-37, 111]。ただし public repository の read アクセスだけで起動できるのか、collaborator 権限が必要なのかは公開ソースの範囲では確定しなかった。影の評価では repo 作成者または collaborator だけが console を操作する運用にし、権限境界を GitHub 側でも別途確認する。
+console の手動起動については、README が GitHub App installation token と GitHub 側アクセスを使い、利用者は自分がアクセスできる repo だけを見ると説明する [pullfrog-readme (2026/12), README lines 74, 76]。ただし public repository の read アクセスだけで起動できるのか、collaborator 権限が必要なのかは公開ソースの範囲では確定しなかった。影の評価では repo 作成者または collaborator だけが console を操作する運用にし、権限境界を GitHub 側でも別途確認する。
 
 ### 6. 結果保持と投稿
 
-Pullfrog の共通指示は、assistant の生のメッセージは run log にしか残らず、利用者に見せる結果は `report_progress` などの write tool を通す必要があると言う。standalone run では `set_output` で action output に返せる [pullfrog-instructions (2026/12), `instructions.ts` lines 397-401; pullfrog-action (2026/12), `action.yml` lines 47-49]。`output_schema` を付けると structured output が必須になり、`result` output として返る [pullfrog-readme (2026/12), README lines 169-180]。
+Pullfrog の共通指示は、assistant の生のメッセージは run log にしか残らず、利用者に見せる結果は `report_progress` などの write tool を通す必要があると言う。standalone run では `set_output` で action output に返せる [pullfrog-instructions (2026/12), `instructions.ts` lines 397-401; pullfrog-action (2026/12), `action.yml` lines 47-49]。`output_schema` を付けると structured output が必須になり、`result` output として返る [pullfrog-readme (2026/12), README lines 177-180; pullfrog-action (2026/12), `action.yml` lines 39-40, 47-49]。
 
-ただし review モードの出口は、実質的なレビューなら `create_pull_request_review`、非実質的な場合でも `report_progress` のどちらか 1 つである [pullfrog-modes (2026/12), `modes.ts` lines 305-311]。README は Progress comments を OFF にできるが、"Final reviews, result comments, and failure reports are unaffected" と明記する [pullfrog-readme (2026/12), README lines 105-111]。したがって review 品質をそのまま測る限り、PR への投稿を完全に止める設定はない。standalone 出力だけに変えると、測りたい review モードではなくなる。これがコピー repo を選ぶ直接の根拠である。
+ただし review モードの出口は、実質的なレビューなら `create_pull_request_review`、非実質的な場合でも `report_progress` のどちらか 1 つである [pullfrog-modes (2026/12), `modes.ts` lines 305-311]。`action.yml` の `progress_comments` は progress comment の live updates を止められるが、初期の progress comment は repository setting だけが止め、"Final reviews, result comments, and failure reports are unaffected" と明記する [pullfrog-action (2026/12), `action.yml` lines 36-37]。したがって review 品質をそのまま測る限り、PR への投稿を完全に止める設定はない。standalone 出力だけに変えると、測りたい review モードではなくなる。これがコピー repo を選ぶ直接の根拠である。
 
 ## 評価セット
 
