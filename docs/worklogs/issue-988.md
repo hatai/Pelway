@@ -15,7 +15,7 @@
 - 失敗の筋: 既存のラベル定義が「人間だけが付ける」のまま残り、自動付与の手順と矛盾する
   確かめ方: `docs/agents/triage-labels.md` と `docs/superpowers/specs/agent-team.md` の `ready-for-agent` の説明で、通常経路と改善ループの事前承認の例外が区別されていることを PR 本文に引用して確認する
 
-## 失敗の筋（実装後）
+## 失敗の筋（最終）
 
 - 失敗の筋: 事前承認の条件が「同種3件以上」の意味を特定せずに書かれ、指揮役が一次記録の裏付けの無い候補に `ready-for-agent` を付ける
   確かめ方: `docs/agents/command-team-details.md` の「候補への事前承認と割り当て」で、証拠の件数・一次記録の引用・対象範囲・hard rules の除外を規定した文を読む
@@ -47,3 +47,30 @@
 - 候補の出どころ: Issue #988 の「背景・前提」（2026-12-02 の診断と grilling で確定した Q1〜Q5）
 - 対象の改善点: `command-team` 手順 4 と定期キュレーションの手順の欠落（事前承認・記録と報告・割り当て期限・効果なし時の停止）
 - 期待する変化: 証拠条件を満たす改善候補が人間の個別承認待ちで滞留せず、自動付与・割り当て・効果測定後の停止まで指揮役の手順で追えるようになる
+
+## 失敗の筋（round 2 の最終）
+
+- 失敗の筋: 事前承認の条件が「同種3件以上」の意味を特定せずに書かれ、指揮役が一次記録の裏付けの無い候補に `ready-for-agent` を付ける
+  確かめ方: `docs/agents/command-team-details.md` の「候補への事前承認と割り当て」で、証拠の件数・一次記録の引用・対象範囲・hard rules と defaults の除外・同じ対象パターンの停止条件を規定した文を読む
+- 失敗の筋: 自動付与された候補 Issue の本文が AGENTS.md の defaults を外す根拠になり、指揮役または bot の下書きだけで default が外れる
+  確かめ方: 同じ節で defaults を外す指示を含む候補を除外し、自動付与された候補 Issue の本文を defaults を外す根拠にしないと規定した文を読む。`.agents/skills/write-issue/SKILL.md`、`docs/agents/triage-labels.md`、`docs/superpowers/specs/agent-team.md` に同じ区別があることを読む
+- 失敗の筋: ラベル付与の名義と監査の記録が曖昧で、GitHub の上で hatai の承認と自動付与を区別できない
+  確かめ方: 同じ節と `docs/agents/grokbot-runbook.md` の「役割と触ってよい範囲」で、付与を `scripts/agent-gh dev` 経由の `pelway-dev[bot]` 名義に限り、`<!-- improvement-preapproval -->` の監査コメントを残す文を読む
+- 失敗の筋: 自動付与した候補が Backlog に残り、Todo への移動を人間が行わないため 2 週間以内に割り当てられない
+  確かめ方: 同じ節と `docs/agents/grokbot-runbook.md` の「実装を始める」で、自動付与を事前の着手の合図として扱い、監査コメントを確かめてから指揮役がカードを Todo に置く文を読む
+- 失敗の筋: 効果測定待ち・効果なし・`insufficient-data` の同じ対象パターンに、自動の次の改訂が続く
+  確かめ方: 同じ節の事前承認の条件 4 と効果測定後の停止の文を読む
+- 失敗の筋: 定期キュレーションの候補だけが従来の人間承認経路に残り、レビュー指摘由来の候補と別ルールのまま分岐する
+  確かめ方: `bash scripts/tests/worklog-curation.test.sh` と、`docs/agents/grokbot-runbook.md` の「作業ログの定期キュレーション」ならびに `docs/agents/command-team-details.md` の「定期キュレーション（worklog の走査）」で同じ候補プールと事前承認条件に載る文を読む
+
+## 実装者メモ（round 2）
+
+対象 head: dfbbe1a0a925e025db9c296c9372a083f5636938
+
+1. 詰まった箇所: 手順 9: レビュー指摘のうち、2 週間以内の割り当てと「人間がカードを Todo へ動かす」運用の整合は、既存の割り当て経路だけでは解けなかった。
+2. 曖昧だった文: 「`ready-for-agent` は GitHub Projects のボードへの掲載条件でもある。ラベルを付けた Issue はボードの Backlog に自動で載り、人間がカードを Todo へ動かすことが着手の合図になる」（`.agents/skills/write-issue/SKILL.md`「決まり」）
+3. 仮定と解釈: Issue #988 の割り当て保証を優先し、自動付与は hatai が事前に与えた着手の合図と解釈した。そのため Backlog から直接割り当てるのではなく、監査コメントを確かめた候補だけを指揮役がボード Status 更新キューで Todo に置き、既存の Todo の割り当て経路に乗せる解釈を選んだ。自動付与された候補 Issue の本文は AGENTS.md の defaults を外す根拠にしないと解釈し、黙って通常の `ready-for-agent` と同じ扱いにする解釈は選ばなかった。
+4. 足りなかった情報・検証手段: `ready-for-agent` の自動付与を GitHub 上で監査できる既存の型が無かったため、`pelway-dev[bot]` 名義の操作と `<!-- improvement-preapproval -->` の監査コメントを足した。
+5. 改善案: `docs/agents/command-team-details.md` の「候補への事前承認と割り当て」に、ラベル付与の名義・監査コメント・defaults の除外・同じ対象パターンの停止条件を足す。
+
+使ったスキル: implement-issue、receiving-code-review、write-pull-request、ja-text-communication
