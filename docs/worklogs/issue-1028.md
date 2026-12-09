@@ -1,0 +1,42 @@
+# Issue #1028 の作業ログ
+
+## 失敗の筋（実装前）
+
+- 失敗の筋: 主担当と副担当を PR ごとに固定する決まりが command-team のレビュー担当の手順に無く、実装担当がラウンドごとに担当を選び直す
+  確かめ方: `.agents/skills/command-team/SKILL.md` の「レビュー担当と effort」と `.agents/skills/implement-issue/SKILL.md` の手順 8 を読み、主担当・副担当の固定と継続の手順があるかを確認する
+- 失敗の筋: 交代の例外と引き継ぎ台帳の形式が無く、枠切れ・環境故障・hatai の指示以外の理由で担当が代わっても監査できない
+  確かめ方: `.agents/skills/command-team/SKILL.md` と `docs/agents/command-team-details.md` を読み、交代理由の制限と台帳の型があるかを確認する
+- 失敗の筋: ラウンドサマリーに交代の有無と理由を書く行が無く、2 週間の試行の集計で交代率と理由を再現できない
+  確かめ方: `.agents/skills/implement-issue/SKILL.md` の手順 9 のラウンドサマリーの形を読み、交代の有無と理由の行があるかを確認する
+- 失敗の筋: 2 週間試行の開始条件・全 PR への適用・固定指標・巻き戻しの手順が無く、指揮役の巡回で運用を再現できない
+  確かめ方: `.agents/skills/command-team/SKILL.md`・`docs/agents/command-team-details.md`・`docs/agents/grokbot-runbook.md` を読み、試行の運用手順があるかを確認する
+
+## 失敗の筋（最終）
+
+- 失敗の筋: 主担当と副担当を PR ごとに固定する決まりが command-team のレビュー担当の手順に無く、実装担当がラウンドごとに担当を選び直す
+  確かめ方: `.agents/skills/command-team/SKILL.md` の「主担当の継続（Issue #1028 の試行）」を読み、`[review-owner]` の指名、主担当・副担当の選び方、2 回目以降の継続があることを確認する
+- 失敗の筋: 交代の例外と引き継ぎ台帳の形式が無く、枠切れ・環境故障・hatai の指示以外の理由で担当が代わっても監査できない
+  確かめ方: `.agents/skills/command-team/SKILL.md` の同じ節と `docs/agents/command-team-details.md` の「引き継ぎ台帳」を読み、交代理由の制限、台帳の項目、連鎖の確かめ方があることを確認する
+- 失敗の筋: ラウンドサマリーに交代の有無と理由を書く行が無く、2 週間の試行の集計で交代率と理由を再現できない
+  確かめ方: `.agents/skills/implement-issue/SKILL.md` の手順 9 を読み、`owner:` と `owner-change:` の 2 行の形があることを確認する
+- 失敗の筋: 2 週間試行の開始条件・全 PR への適用・固定指標・巻き戻しの手順が無く、指揮役の巡回で運用を再現できない
+  確かめ方: `docs/agents/command-team-details.md` の「開始の記録と期間」「巡回での運用」「測定と記録」「品質悪化時の巻き戻し」と `docs/agents/grokbot-runbook.md` の巡回の処理順 5 を読み、運用の入口から記録まで辿れることを確認する
+- 失敗の筋: 指名コメントや引き継ぎ台帳が複数・枝分かれしたときに、新しいものや都合のよいものを推測で選び、監査上の主担当が分岐する
+  確かめ方: `docs/agents/command-team-details.md` の指名コメントと引き継ぎ台帳の確認手順を読み、ちょうど 1 件・連鎖の一致だけを有効とし、分岐時は人間に確かめることが書かれていることを確認する
+- 失敗の筋: 交代後のレビュー担当が未解消 must-fix・撤回済み・反論中・確認済み SHA を読まず、継続の代わりに context を失った再レビューになる
+  確かめ方: `docs/agents/command-team-details.md` の引き継ぎ台帳の項目と `.agents/skills/implement-issue/SKILL.md` の委託文に台帳 URL を渡す行を確認する
+- 失敗の筋: 比較期間には `owner:` の行が無いため、同一 PR 内比較を owner 行だけで数えると試行前と試行中で母集団が揃わない
+  確かめ方: `docs/agents/command-team-details.md` の「測定と記録」の同一 PR 内比較を読み、比較期間と試行期間で共通に使える実際のレビュー担当の agent・model で数えることが書かれていることを確認する
+- 外した筋: 2 週間試行そのものをこの実装 PR の期間内に完了させる筋。開始前に hatai が数値目標を決める必要があり、14 暦日の観測は実装 PR のレビュー期間を超えるため、本 PR では開始・運用・測定・巻き戻しの手順を main に置き、試行の実施は指揮役の巡回に委ねる解釈を選んだ
+
+## 実装者メモ（round 1）
+
+対象 head: e1a401013955fe50f94e2c7503b642314d7704d3
+
+1. 詰まった箇所: `docs/agents/command-team-details.md` の測定。比較期間には `owner:` の行が無く、同一 PR 内比較を owner 行で数えると試行前後で測り方が変わるため、実際のレビュー担当の agent・model の初登場で数える形にした
+2. 曖昧だった文: Issue #1028 の「例外は枠切れ・環境故障・hatai の指示に限定」と「数値目標（5 ラウンド以上の割合の目標値）は hatai と相談して開始前に決める」
+3. 仮定と解釈: 「枠切れ」は同時レビュー枠の不足と provider の利用上限の両方を含むと解釈した。主担当の単位は agent だけでなく agent・model の組と解釈した（round や追加行によるモデル変更も新しい担当として測定されてきたため）。2 週間試行はこの実装 PR 内で完結できないため、開始は hatai の未編集の開始記録コメント、運用と測定は指揮役の巡回と解釈した
+4. 足りなかった情報・検証手段: 数値目標の値と「重大な見落とし」の severity 定義は Issue に無かった。数値目標は開始記録で hatai が固定する形にし、重大な見落としは週次分類に依存せず再現できるよう、抜き取り担当だけが先に出した must-fix の代理指標に置いた。受け入れ条件は文書の確認条件なので新しい wording pin は足さず、実装前に該当語句が無いことを `rg` で確かめ、既存の docs pin を通した
+5. 改善案: レビュー測定の Issue では、主担当の単位（agent か agent・model か）、枠切れの種類、品質対抗指標の operational definition を受け入れ条件に書く
+
+使ったスキル: `.agents/skills/implement-issue`、`.agents/skills/writing-for-agents`、`diagnosing-bugs`、`ja-text-communication`
