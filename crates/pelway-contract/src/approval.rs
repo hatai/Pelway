@@ -145,6 +145,52 @@ pub fn approve_path(card_id: &CardId) -> String {
 /// 数え方は [`comment_len`] に一本化する。サーバーもクライアントもこの定数と関数を使う。
 pub const COMMENT_MAX_CHARS: usize = 4000;
 
+fn comment_body_is_not_blank(value: &str) -> bool {
+    !value.trim().is_empty()
+}
+
+/// 検証済みのコメント本文。空白だけではなく、長さは [`COMMENT_MAX_CHARS`]
+/// コードポイント以内。`try_new` と serde の脱直列化のどちらでも同じ検証を通る。
+///
+/// 要求型 [`SaveCommentRequest`] の `body` はあえて `String` のままにする。
+/// nutype を要求型に直接使うと不正な本文が serde の脱直列化エラーになり、
+/// 現在の 422 `empty_body` / `too_long` を返す契約が 400 に変わるため。
+#[cfg(feature = "serde")]
+#[nutype::nutype(
+    validate(predicate = comment_body_is_not_blank, len_char_max = COMMENT_MAX_CHARS),
+    derive(Debug, Clone, PartialEq, Eq, Hash, AsRef, Serialize, Deserialize),
+)]
+#[serde(transparent)]
+pub struct CommentBody(String);
+
+/// 検証済みのコメント本文（serde なしのビルド）。
+#[cfg(not(feature = "serde"))]
+#[nutype::nutype(
+    validate(predicate = comment_body_is_not_blank, len_char_max = COMMENT_MAX_CHARS),
+    derive(Debug, Clone, PartialEq, Eq, Hash, AsRef),
+)]
+pub struct CommentBody(String);
+
+/// コメント本文を検査して検証済みの値にする。
+///
+/// # Errors
+/// 空白だけなら [`CommentError::EmptyBody`]、[`comment_len`] が
+/// [`COMMENT_MAX_CHARS`] を超えたら [`CommentError::TooLong`]。
+pub fn parse_comment_body(body: impl Into<String>) -> Result<CommentBody, CommentError> {
+    CommentBody::try_new(body).map_err(CommentError::from)
+}
+
+impl From<CommentBodyError> for CommentError {
+    fn from(error: CommentBodyError) -> Self {
+        match error {
+            CommentBodyError::PredicateViolated => Self::EmptyBody,
+            CommentBodyError::LenCharMaxViolated => Self::TooLong {
+                max_chars: COMMENT_MAX_CHARS,
+            },
+        }
+    }
+}
+
 /// コメント本文の長さ（Unicode コードポイント数）。
 ///
 /// 書記素（見た目の 1 文字）ではない。例：`"é"` を `e` + 結合用アクセントで書くと 2、
@@ -160,15 +206,7 @@ pub fn comment_len(body: &str) -> usize {
 /// # Errors
 /// 上のとおり。
 pub fn validate_comment(body: &str) -> Result<(), CommentError> {
-    if body.trim().is_empty() {
-        return Err(CommentError::EmptyBody);
-    }
-    if comment_len(body) > COMMENT_MAX_CHARS {
-        return Err(CommentError::TooLong {
-            max_chars: COMMENT_MAX_CHARS,
-        });
-    }
-    Ok(())
+    parse_comment_body(body).map(|_| ())
 }
 
 /// 承認カード。1 枚が 1 つの不変 `ActionSnapshot`（の現在版）を表す。
@@ -217,7 +255,7 @@ pub struct CardComment {
     pub author_id: MemberId,
     pub member_kind: MemberKind,
     /// 改行（Enter で挿入されたもの）をそのまま含む。
-    pub body: String,
+    pub body: CommentBody,
 }
 
 /// `POST /v1/approvals/{card_id}/comments` の入力。書き手は認証済みセッションから決める。
@@ -284,29 +322,33 @@ pub struct ApproveOutcome {
 }
 
 /// 承認 API のエラー。どれも新たな送信を起こさない。
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "serde", serde(tag = "code", rename_all = "snake_case"))]
 pub enum ApproveError {
+    #[error("approval card not found")]
     CardNotFound,
+    #[error("card_id in path and body differ")]
     CardIdMismatch,
     /// 操作した人はこのカードの承認者ではない（ADR 0002・#86）。
     /// 承認者に解決される人（指名された1人、または役割を持つ人）だけが承認できる。
+    #[error("operator is not the approval card decider")]
     NotDecider,
     /// 画面の版が古い。最新の版を読み直してから承認し直す。
-    VersionConflict {
-        current_version: u64,
-    },
+    #[error("approval card version conflict (current version: {current_version})")]
+    VersionConflict { current_version: u64 },
     /// 画面の snapshot が古い（payload 改訂のあと）。読み直してから承認し直す。
+    #[error("snapshot hash does not match the current payload")]
     SnapshotMismatch,
     /// 送信承認待ちではない（承認済み・送信済み・止まっている等）。
-    NotAwaitingApproval {
-        state: TaskState,
-    },
+    #[error("approval card is not awaiting approval (state: {state:?})")]
+    NotAwaitingApproval { state: TaskState },
     /// 同じ冪等キー・同じ内容の承認がまだ処理中。送信はしていない（この要求では）。
     /// 少し待って同じキーで送り直すと、完了後は最初の結果が返る。
+    #[error("approval is already in progress")]
     ApprovalInProgress,
     /// 同じ冪等キーが別の内容（card_id・card_version・snapshot_hash のどれか）に使われた。
+    #[error("idempotency key was reused with different approval content")]
     IdempotencyKeyReused,
 }
 
@@ -328,33 +370,36 @@ impl ApproveError {
 
 /// カード作成（合成データ）の失敗（ADR 0002・#86）。
 /// 作成の経路は HTTP に無く台帳メソッドのみなので、HTTP ステータスとの対応は持たない。
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum CreateCardError {
     /// 同じ card_id のカードが既にある。
+    #[error("approval card already exists")]
     DuplicateCardId,
     /// 依頼者が承認者を兼ねることは、このワークスペースの設定
     /// （[`ApprovalPolicy::allow_requester_as_decider`]）で許されていない。
+    #[error("requester cannot also be the approval card decider")]
     RequesterAsDeciderNotAllowed,
     /// 承認者の役割が解決できない（代表が未設定など）。
+    #[error("approval card decider role could not be resolved")]
     UnresolvedDeciderRole,
 }
 
 /// コメント保存 API のエラー。
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "serde", serde(tag = "code", rename_all = "snake_case"))]
 pub enum CommentError {
+    #[error("approval card not found")]
     CardNotFound,
+    #[error("comment body must not be blank")]
     EmptyBody,
-    TooLong {
-        max_chars: usize,
-    },
+    #[error("comment body exceeds {max_chars} characters")]
+    TooLong { max_chars: usize },
     /// 送信承認待ちではない（送信中・送信済み等）。承認が確定したカードの
     /// 議論欄を後から変えないために断る（`snapshot_hash` はコメントでは
     /// 変わらないので、hash 整合のためではない）。
-    NotAwaitingApproval {
-        state: TaskState,
-    },
+    #[error("approval card is not awaiting approval (state: {state:?})")]
+    NotAwaitingApproval { state: TaskState },
 }
 
 impl CommentError {

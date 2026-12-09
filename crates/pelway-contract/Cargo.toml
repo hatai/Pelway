@@ -10,12 +10,14 @@ description = "Draft API contract types for the Pelway demo backend. Not a fixed
 [features]
 # serde は既定で有効（ワイヤ形式の derive）。
 default = ["serde"]
-serde = ["dep:serde"]
+serde = ["dep:serde", "nutype/serde"]
 
 [dependencies]
+nutype = { version = "0.8" }
 serde = { version = "1", features = ["derive"], optional = true }
 # snapshot_hash の計算（正規化した操作の中身の hash）に使う。
 sha2 = { version = "0.11", default-features = false }
+thiserror = "2"
 tracing = "0.1"
 
 [dev-dependencies]

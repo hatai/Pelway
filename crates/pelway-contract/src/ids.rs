@@ -100,16 +100,9 @@ string_id!(
 pub struct IdempotencyKey(String);
 
 /// 冪等キーの書式エラー。
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[error("idempotency_key must be 16-128 chars of [A-Za-z0-9_-]")]
 pub struct InvalidIdempotencyKey;
-
-impl fmt::Display for InvalidIdempotencyKey {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("idempotency_key must be 16-128 chars of [A-Za-z0-9_-]")
-    }
-}
-
-impl std::error::Error for InvalidIdempotencyKey {}
 
 impl IdempotencyKey {
     pub const MIN_LEN: usize = 16;
