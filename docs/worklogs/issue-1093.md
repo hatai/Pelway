@@ -61,10 +61,26 @@
   確かめ方: `cargo test -p pelway-contract --test domain_values`
 - 失敗の筋: serde ありきの型定義にすると、`pelway-contract` を `default-features = false` で使う `pelway-db` のビルドが壊れる
   確かめ方: `cargo check -p pelway-contract --no-default-features` と `cargo check -p pelway-db`
+- 失敗の筋: thiserror derive と main の ts-rs derive を同じエラー enum に併記すると、TypeScript 型の生成や committed generated との一致が壊れる
+  確かめ方: `cargo check -p pelway-contract --all-features --locked` と `bash scripts/contract-typegen-check`
 - 失敗の筋: `CommentBody` にすることで台帳やクライアントの既存コードが `String` を期待したままになり、保存した本文や改行が失われる
   確かめ方: `cargo test -p pelway-contract` と `cargo test -p pelway-client-core`
 
 外した筋: 「標準エラーとして扱えず boilerplate も残る」は最終差分では解消済みのため、PR 本文の失敗の筋からは外し、この記録に留める。
 
-- verify: `TMPDIR=/v1093r1 MISE_RUST_MR_BOXINGTON=0 mise run verify` は exit 0。`script-test: 95 tests ok`、`Finished in 483.99s`。
-- pr-size: `mise run pr-size` は exit 0、`+320 / -77`。
+- verify（round 2）: `mise run verify` は exit 0。`script-test: 98 tests ok`、`Finished in 347.40s`。
+- pr-size（round 2）: `mise run pr-size` は exit 0、`+320 / -77`。
+- mutation testing（round 2）: `mise run mutants:diff` は exit 0。8 mutants tested、4 caught、4 unviable。
+- contract type generation（round 2）: `bash scripts/contract-typegen-check` は exit 0。`cargo check -p pelway-contract --all-features --locked` / `--no-default-features --locked` も通過。
+
+## 実装者メモ（round 2）
+
+対象 head: af63b7ac5482f9fd5ba9a9afed97a918a32e3a26
+
+1. 詰まった箇所: `crates/pelway-contract/src/approval.rs` / `decision.rs`: main の ts-rs derive とこの PR の thiserror derive が、同じエラー enum の属性群で衝突した。両方の意図を残して属性を併記した。
+2. 曖昧だった文: 「両立する変更は両側残す。片方を採るときは、落とした側と理由を round サマリーに書く」（`.agents/skills/implement-issue/SKILL.md` の「修正依頼」）
+3. 仮定と解釈: ts-rs の TypeScript export と thiserror の標準エラー実装は独立に両立すると解釈し、片方を落とさなかった。`serde` feature は nutype/serde を維持し、`ts-rs` feature は main の形を残した。
+4. 足りなかった情報・検証手段: 両方の derive を付けた enum を ts-rs の derive が処理できるか。`cargo check -p pelway-contract --all-features --locked` と `bash scripts/contract-typegen-check` で確かめた。
+5. 改善案: `.agents/skills/implement-issue/SKILL.md` の「修正依頼」に「属性だけの衝突でも、生成物のチェックを両立の証拠にする」を足す。
+
+使ったスキル: `.agents/skills/implement-issue/SKILL.md`、`.agents/skills/m06-error-handling/SKILL.md`、`.agents/skills/m13-domain-error/SKILL.md`、`.agents/skills/mutation-testing/SKILL.md`
