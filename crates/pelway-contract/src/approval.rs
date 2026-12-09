@@ -222,6 +222,7 @@ pub struct CardComment {
 
 /// `POST /v1/approvals/{card_id}/comments` の入力。書き手は認証済みセッションから決める。
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "ts-rs", derive(ts_rs::TS))]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "serde", serde(deny_unknown_fields))]
 pub struct SaveCommentRequest {
@@ -233,6 +234,7 @@ pub struct SaveCommentRequest {
 /// （コメントは hash に含まれない、#87）。クライアントは承認にこの
 /// `snapshot_hash` と `card_version` をそのまま使える。
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "ts-rs", derive(ts_rs::TS))]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "serde", serde(deny_unknown_fields))]
 pub struct CommentSaved {
@@ -245,6 +247,7 @@ pub struct CommentSaved {
 
 /// `POST /v1/approvals/{card_id}/approve` の入力。4 項目すべて必須。
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "ts-rs", derive(ts_rs::TS))]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "serde", serde(deny_unknown_fields))]
 pub struct ApproveRequest {
@@ -272,6 +275,7 @@ impl ApproveRequest {
 
 /// 承認の結果。冪等リプレイでは最初と同じ値を返す。
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "ts-rs", derive(ts_rs::TS))]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "serde", serde(deny_unknown_fields))]
 pub struct ApproveOutcome {
@@ -285,6 +289,7 @@ pub struct ApproveOutcome {
 
 /// 承認 API のエラー。どれも新たな送信を起こさない。
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "ts-rs", derive(ts_rs::TS))]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "serde", serde(tag = "code", rename_all = "snake_case"))]
 pub enum ApproveError {
@@ -341,6 +346,7 @@ pub enum CreateCardError {
 
 /// コメント保存 API のエラー。
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "ts-rs", derive(ts_rs::TS))]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "serde", serde(tag = "code", rename_all = "snake_case"))]
 pub enum CommentError {

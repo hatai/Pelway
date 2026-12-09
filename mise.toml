@@ -123,7 +123,7 @@ run = "cargo check --workspace --all-targets --locked"
 
 [tasks.clippy]
 description = "clippy を -D warnings（警告即エラー）で実行する（--locked）。pelway-gateway は feature `acp` 後ろのコード（#133）も検査する"
-run = "cargo clippy --workspace --all-targets --locked -- -D warnings && cargo clippy -p pelway-gateway --all-targets --all-features --locked -- -D warnings"
+run = "cargo clippy --workspace --all-targets --locked -- -D warnings && cargo clippy -p pelway-gateway --all-targets --all-features --locked -- -D warnings && cargo clippy -p pelway-contract --all-targets --features ts-rs --locked -- -D warnings"
 
 [tasks.test]
 description = "全テストを cargo-nextest で実行する（--locked）。pelway-gateway は feature `acp` 後ろの試験（#133）も実行し、doctest は cargo test --doc で実行する"
@@ -342,6 +342,17 @@ done
 description = "見張り役 pelway-agent-watch を ~/.local/bin にインストールする（pitchfork の agent-watch が動かすバイナリ）"
 run = "cargo install --path crates/pelway-agent-watch --locked --root ~/.local --force"
 
+# pelway-contract の型から client/packages/contracts/src/generated を書き直す。
+# 生成物は bun fmt の整形に合わせる（client:verify の bun fmt --check と同じ形）。
+[tasks."contract:typegen"]
+description = "pelway-contract から TypeScript の型を client/packages/contracts/src/generated に書き出す"
+run = "bash scripts/contract-typegen"
+
+# temp に書き出して committed generated と再帰比較する。committed generated には書き込まない。
+[tasks."contract:typegen-check"]
+description = "pelway-contract から TypeScript の型を temp に書き出し、committed generated と差分が無いことを確かめる"
+run = "bash scripts/contract-typegen-check"
+
 [tasks.verify]
 description = "開発環境の一括確認（3 グループは並列実行）"
 # 検査は 3 つのグループに分ける。CI でも同じグループを 1 ジョブずつ走らせる
@@ -353,10 +364,10 @@ description = "開発環境の一括確認（3 グループは並列実行）"
 # 検証した作業ツリーの木の印を残す（#807。agent-gh の push の verify ゲートが確かめる）。
 run = "python3 -I scripts/agent-verify-run"
 
-# cargo fmt / clippy と、ツールチェーン・hk.pkl の構文を確かめる。
+# cargo fmt / clippy・ツールチェーン・hk.pkl の構文・契約型の生成差分を確かめる。
 [tasks.verify-lint]
-description = "整形・clippy・ツールチェーンの検査"
-depends = ["fmt-check", "clippy", "toolchain-check", "hk-validate"]
+description = "整形・clippy・ツールチェーン・契約型生成差分の検査"
+depends = ["fmt-check", "clippy", "toolchain-check", "hk-validate", "contract:typegen-check"]
 
 # テストと、スクリプトのテスト。
 [tasks.verify-test]
