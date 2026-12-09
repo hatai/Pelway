@@ -28,6 +28,7 @@ workflows:
         - 'jdx/mise-action@v5.4.0'
         - 'k1low/octocov-action@v1.5.2'
         - 'trunk-io/analytics-uploader@v3.0.0'
+        - 'trunk-io/dynamic-ci@v0.1.14'
 dependencies:
     'actions/cache@v6.1.0':
         ref: 'v6.1.0'
@@ -77,6 +78,11 @@ dependencies:
         commit: 'sha1-6bc623e3c4b7a80d7a35badde2a8e8be1e78605d'
         owner_id: 74779146
         repo_id: 734080967
+    'trunk-io/dynamic-ci@v0.1.14':
+        ref: 'v0.1.14'
+        commit: 'sha1-b663a10c10bc4f10c2e09cffc8d6972ac0e5e79e'
+        owner_id: 74779146
+        repo_id: 1331135888
     'trunk-io/login@v1.0.1':
         ref: 'v1.0.1'
         commit: 'sha1-56cd136b2088485e35a80e433a7c3b1d13b8bd6c'

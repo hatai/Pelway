@@ -61,7 +61,33 @@ env:
   CARGO_NET_RETRY: "10"
 
 jobs:
-  # 品質ゲート。static / lint / test の 3 ジョブがすべて成功した場合だけ成功する。
+  dynamic-ci:
+    name: Dynamic CI
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    if: >-
+      github.event_name == 'pull_request' ||
+      startsWith(github.ref, 'refs/heads/trunk-merge/')
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      lint: ${{ steps.dynamic-ci.outputs.lint }}
+      test: ${{ steps.dynamic-ci.outputs.test }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7.0.1
+        with:
+          clean: false
+          persist-credentials: false
+      - id: dynamic-ci
+        name: Trunk Dynamic CI
+        uses: trunk-io/dynamic-ci@v0.1.14
+        with:
+          token: ${{ secrets.TRUNK_API_TOKEN }}
+          job-keys: lint,test
+
+  # 品質ゲート。static が成功し、lint / test が成功または Dynamic CI で skip された場合だけ成功する。
   # ジョブ名は PR の必須チェック名として使うため "mise run verify" のままにする
   # （docs/agents/grokbot-runbook.md と .agents/skills/review-pr/SKILL.md が参照する）。
   verify:
@@ -79,8 +105,12 @@ jobs:
           TEST_RESULT: ${{ needs.test.result }}
         run: |
           echo "static=$STATIC_RESULT lint=$LINT_RESULT test=$TEST_RESULT"
-          for result in "$STATIC_RESULT" "$LINT_RESULT" "$TEST_RESULT"; do
-            if [ "$result" != "success" ]; then
+          if [ "$STATIC_RESULT" != "success" ]; then
+            echo "::error::検査ジョブが成功していません（static=$STATIC_RESULT lint=$LINT_RESULT test=$TEST_RESULT）"
+            exit 1
+          fi
+          for result in "$LINT_RESULT" "$TEST_RESULT"; do
+            if [ "$result" != "success" ] && [ "$result" != "skipped" ]; then
               echo "::error::検査ジョブが成功していません（static=$STATIC_RESULT lint=$LINT_RESULT test=$TEST_RESULT）"
               exit 1
             fi
@@ -150,8 +180,12 @@ jobs:
   # 整形と clippy。clippy は型検査も行うため、cargo check は別に走らせない。
   lint:
     name: lint (fmt / clippy)
+    needs: [dynamic-ci]
     # ドラフトの PR では走らない（実装中のイテレーションはローカルの verify ゲートで検査済み）。
-    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
+    if: >-
+      !cancelled() &&
+      needs.dynamic-ci.outputs.lint != 'false' &&
+      (github.event_name != 'pull_request' || github.event.pull_request.draft == false)
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -259,8 +293,12 @@ jobs:
   # テスト。cargo test は cargo build と同じ成果物を作るため、build は別に走らせない。
   test:
     name: test (cargo test)
+    needs: [dynamic-ci]
     # ドラフトの PR では走らない（実装中のイテレーションはローカルの verify ゲートで検査済み）。
-    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
+    if: >-
+      !cancelled() &&
+      needs.dynamic-ci.outputs.test != 'false' &&
+      (github.event_name != 'pull_request' || github.event.pull_request.draft == false)
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
