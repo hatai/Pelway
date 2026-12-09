@@ -74,3 +74,29 @@
 5. 改善案: `docs/agents/command-team-details.md` の「候補への事前承認と割り当て」に、ラベル付与の名義・監査コメント・defaults の除外・同じ対象パターンの停止条件を足す。
 
 使ったスキル: implement-issue、receiving-code-review、write-pull-request、ja-text-communication
+
+## 失敗の筋の見直し（round 3）
+
+- 失敗の筋: `pelway-dev[bot]` の名義を使える別のエージェントが偽の監査コメントと `ready-for-agent` を付けても、指揮役が名義だけを見て Todo に置き、hatai の事前承認が無い実装が始まる
+  確かめ方: `docs/agents/grokbot-runbook.md` の「実装を始める」と `docs/agents/command-team-details.md` の「候補への事前承認と割り当て」で、監査コメントを承認の根拠にせず、指揮役自身の作業ログの記録と事前承認の条件 1〜4 を確かめ直してから Todo に置く文を読む
+- 失敗の筋: 実装担当が自動付与された候補を見分けられず、AGENTS.md の一般則どおり本文を defaults を外す根拠にしてしまう
+  確かめ方: `.agents/skills/implement-issue/SKILL.md` の「Issue を読む」で、自動付与された候補の見分け方と、その本文を defaults や恒久的な規則変更の根拠にしない扱いを読む
+
+## 失敗の筋（round 3 の最終）
+
+- 失敗の筋: `pelway-dev[bot]` の名義を使える別のエージェントが偽の監査コメントと `ready-for-agent` を付けても、指揮役が名義だけを見て Todo に置き、hatai の事前承認が無い実装が始まる
+  確かめ方: `docs/agents/grokbot-runbook.md` の「実装を始める」と `docs/agents/command-team-details.md` の「候補への事前承認と割り当て」で、監査コメントの URL と付与の記録を指揮役自身の作業ログと照合し、事前承認の条件 1〜4 を一次記録で確かめ直してから Todo に置く文を読む。監査コメントを承認の根拠に使わない文も読む
+- 失敗の筋: 実装担当が自動付与された候補を見分けられず、AGENTS.md の一般則どおり本文を defaults を外す根拠にしてしまう
+  確かめ方: `.agents/skills/implement-issue/SKILL.md` の「Issue を読む」で、`<!-- improvement-preapproval -->` のコメントがある Issue の本文を defaults や恒久的な規則変更の根拠にせず、defaults を外す指示を見つけたら `needs-human` にする文を読む
+
+## 実装者メモ（round 3）
+
+対象 head: b140946c7b15285cb503ddeb77b64a7b13217652
+
+1. 詰まった箇所: 手順 9: 偽の監査コメントを防ぐには、GitHub 上の名義だけでなく、指揮役だけが持つ付与の記録と条件の再確認を組み合わせる必要があった。
+2. 曖昧だった文: 「指揮役は、候補 Issue に 1 行目が `<!-- improvement-preapproval -->` で、REST の `user.login` が `pelway-dev[bot]` かつ `created_at` と `updated_at` が同じ監査コメントがあることを確かめ、ボードの自動追加でカードが現れたらボード Status 更新キューで Todo に置いてから、通常の Todo の割り当てに回す。」（`docs/agents/grokbot-runbook.md`「実装を始める」）
+3. 仮定と解釈: `pelway-dev[bot]` は複数のエージェントが共有する名義なので、名義と未編集の確認だけでは承認の根拠に足りないと解釈した。監査コメントを承認の根拠にはせず、指揮役自身の作業ログと一次記録の再確認を条件にする解釈を選び、コメントの形を複雑にして偽装を難しくする解釈は選ばなかった。
+4. 足りなかった情報・検証手段: 自動付与された候補を実装担当が見分ける手順が implement-issue に無かったため、`<!-- improvement-preapproval -->` の未編集コメントを目印にする 1 行を足した。
+5. 改善案: `docs/agents/command-team-details.md` の「候補への事前承認と割り当て」と `docs/agents/grokbot-runbook.md` の「実装を始める」に、監査コメントは承認の根拠にせず、作業ログの照合と条件 1〜4 の再確認を経てから Todo に置く文を足す。
+
+使ったスキル: implement-issue、receiving-code-review、write-pull-request、ja-text-communication
