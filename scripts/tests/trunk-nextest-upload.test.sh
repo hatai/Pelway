@@ -80,19 +80,15 @@ if [[ -n "$test_job" ]]; then
   if [[ -n "$upload" ]]; then
     grep -qF 'id: verify_test' <<<"$test_job" || \
       failures+=("verify.yml: verify-test ステップに id: verify_test が無い")
-    grep -qF 'if: ${{ !cancelled() }}' <<<"$upload" || \
-      failures+=("verify.yml: Trunk upload に if: !cancelled() が無い")
+    grep -qF "if: \${{ !cancelled() && steps.docs_only.outputs.skip != 'true' }}" <<<"$upload" || \
+      failures+=("verify.yml: Trunk upload に docs-only 抑止を含む if 条件が無い")
     grep -qF 'continue-on-error: true' <<<"$upload" || \
       failures+=("verify.yml: Trunk upload に continue-on-error: true が無い")
     grep -qF 'uses: trunk-io/analytics-uploader@v3.0.0' <<<"$upload" || \
       failures+=("verify.yml: Trunk upload の uses: trunk-io/analytics-uploader@v3.0.0 が無い")
-    grep -qF 'TRUNK_API_TOKEN: ${{ secrets.TRUNK_API_TOKEN }}' <<<"$upload" || \
-      failures+=("verify.yml: Trunk upload の env に TRUNK_API_TOKEN が無い")
-    grep -qF 'TRUNK_TEST_COLLECTION_ID: feM4PSyc' <<<"$upload" || \
-      failures+=("verify.yml: Trunk upload の env に collection feM4PSyc が無い")
     grep -qF 'junit-paths: target/nextest/**/junit.xml' <<<"$upload" || \
       failures+=("verify.yml: Trunk upload の junit-paths が target/nextest/**/junit.xml でない")
-    grep -qF 'org-slug: ${{ vars.TRUNK_ORG_URL_SLUG }}' <<<"$upload" || \
+    grep -qF 'org-slug: ${{ secrets.TRUNK_ORG_URL_SLUG }}' <<<"$upload" || \
       failures+=("verify.yml: Trunk upload に org-slug が無い")
     grep -qF 'test-collection-id: feM4PSyc' <<<"$upload" || \
       failures+=("verify.yml: Trunk upload の input に collection feM4PSyc が無い")

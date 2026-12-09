@@ -1,0 +1,31 @@
+# Trunk Merge Queue の graph mode（Parallel）が要求する impacted targets を PR ごとに送る。
+# Pelway には依存関係から build target を計算する Bazel / Nx のような仕組みが無い。
+# top-level folder で分けると、folder をまたぐ相互作用を持つ変更を独立に扱ってしまうため、
+# 初期導入ではすべての PR を全 target に影響するものとして送る。
+name: impacted-targets
+
+on:
+  pull_request:
+    branches: [main]
+
+permissions: {}
+
+concurrency:
+  group: impacted-targets-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  upload:
+    name: Upload impacted targets to Trunk
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    # checkout も PR のコード実行もしない。権限は Trunk への login に使う OIDC token だけに絞る。
+    permissions:
+      id-token: write
+    steps:
+      # trunk-io/login のコミット sha は .github/workflows/actions.lock で固定する。
+      - name: Log in to Trunk
+        uses: trunk-io/login@v1.0.1
+
+      - name: Upload impacted targets
+        run: trunk mergequeue upload-impacted-targets --all
