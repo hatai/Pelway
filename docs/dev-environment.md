@@ -610,6 +610,7 @@ Devin CLI のツール一覧は、次の 4 つを照合して取る（#640 の�
 - T3 の runtimeMode `approval-required` で立てる
 - `agent.model` が `swe-2-1-high`、`agent.subagent_model` が `swe-2-1-medium` に固定されている
 - ラッパーが専用ルート `~/.config/devin-review-root` を `XDG_CONFIG_HOME` に向け、`DEVIN_SANDBOX=true` を渡し、呼び出す `/home/hatai/.local/bin/devin` が実行可能な Devin CLI に解決する
+- `permissions.deny` に `mcp__*` がある（上の表の `config.json` の行）
 - Devin のログで接続を試みる外部 MCP が 0 件で、残るのは T3 の `t3-code` だけ。`mcp_call_tool` による MCP ツールの呼び出しは、解決後の `mcp__<server>__<tool>` として Devin CLI の権限ログに Deny と記録される。`compgen -A variable T3_ACP_MCP` が何も返さない。`mcp_call_tool`・`mcp_list_tools`・`mcp_list_servers`・`mcp_read_resource` が一覧にあることだけでは設定の不備にしない
 - `edit`・`write` は拒否され、`notebook_edit` は確認待ちで止まる。review-pr の手順は `notebook_edit` を使わない
 - review-pr が使う読み取り（`read`・`grep`・git の読み取り・`scripts/agent-gh review ...`）が確認待ちなしで通る
