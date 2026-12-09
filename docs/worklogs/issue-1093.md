@@ -26,25 +26,25 @@
 
 - 対象: `StoreError`・`InvalidIdempotencyKey` の手書き `Display` / `Error` 実装を thiserror の derive に置き換えた。表示文は `error_impls.rs` で固定し、変わっていない。
 - 削減行数: 既存の手書き実装では `StoreError` が 15 行（`use std::fmt`・`impl fmt::Display`・`impl std::error::Error`）、`InvalidIdempotencyKey` が 7 行で、derive 側の `#[error]` はそれぞれ 3 行と 1 行。差し引き 18 行減。
-- 残った手書き実装: pelway-contract / pelway-client-core のドメインエラーでは残っていない。ID newtype の `Display` はエラー実装ではないため対象外。
+- 残った手書き実装: pelway-contract / pelway-client-core のドメインエラーでは残っていない。pelway-client-core には独自のドメインエラー enum が無く、対象は pelway-contract 側だけだった。ID newtype の `Display` はエラー実装ではないため対象外。
 - 実測で分かった前提とのずれ: `ApproveError`・`CommentError`・`DecisionError`・`CreateDecisionError`・`HandoffError`・`CreateCardError` には、そもそも `Display` / `Error` の実装が無かった。ワイヤ形式を持つ型付きエラーを標準エラーとして扱えるようにするため、これらにも thiserror の derive を追加した。boilerplate の置き換えではなく新規の標準実装なので、この部分は行数削減に入れていない。
 
 ## nutype 試行の記録（round 1）
 
 - 対象: コメント本文を `CommentBody` にした。保存済みコメント（`CardComment.body`）だけを検証つき newtype にし、要求 DTO の `SaveCommentRequest.body` は `String` のまま残した。
 - 生成時検証の効果: `CommentBody::try_new` を通らない値は型として作れず、`CardComment` の内部表現では「空白だけ」「4000 コードポイント超過」を表せない。台帳は `parse_comment_body` で `CommentError` へ写像してから保存する。
-- serde との統合: nutype 0.8 の `derive(Serialize, Deserialize)` と `#[serde(transparent)]` で、ワイヤ上は従来どおり文字列になる。脱直列化でも検証が走ることを `domain_values.rs` で確認した。ただし pelway-contract は serde を optional feature にしているため、serde あり・なしで `#[nutype]` の定義を 2 つ書く必要があった。この重複は導入コストである。
+- serde との統合: nutype 0.8 の `derive(Serialize, Deserialize)` と `#[serde(transparent)]` で、ワイヤ上は従来どおり文字列になる。脱直列化でも検証が走ることを `domain_values.rs` で確認した。ただし pelway-contract は serde を optional feature にしているため、serde あり・なしで `#[nutype]` の定義を 2 つ書く必要があった。nutype 0.8 の `cfg_attr(feature = "serde", derive(Serialize, Deserialize))` も試したが、serde なしのビルドでも macro が `Serialize` を検査して失敗したため、単一定義にはできなかった。この重複は導入コストである。
 - エラー型の扱い: nutype の生成エラーは `PredicateViolated` / `LenCharMaxViolated` で、API が返す `EmptyBody` / `TooLong` とは粒度が違う。そのまま要求 DTO に使うと serde の 400 に変わるため、`SaveCommentRequest` には採用せず、台帳の入口で `CommentError` に写像した。
 - 全面採用の推奨: 全面採用は推奨しない。`CardComment` のように所有するドメイン値で、ワイヤエラーの粒度を落としてよい値には段階導入してよい。要求 DTO や、エラーの理由ごとに別の API コードを返す必要がある値には採用しない。
 
 ## 実装者メモ（round 1）
 
-対象 head: 2d447202ad7f38cf4b05dfea96bebf9636810721
+対象 head: e61eec1a376e19be7a04ef88dae2773b0f4a8bfa
 
 1. 詰まった箇所: `crates/pelway-contract/src/approval.rs`: nutype を serde optional feature と両立させるため、serde あり・なしで `CommentBody` の定義を分けた。`SaveCommentRequest` に適用すると 422 の契約が崩れるため、保存済みコメントだけを対象にした。
 2. 曖昧だった文: 「ドメインエラーは型付き enum で手書きされている（ApproveError、CommentError など）」（Issue #1093 の「背景・前提」）
-3. 仮定と解釈: 「手書きされている」は enum そのものではなく `Display` / `Error` 実装のことと解釈した。実際に手書き実装があった `StoreError`・`InvalidIdempotencyKey` は置き換え、標準エラー実装が無かった API エラーにも derive を足す範囲を選んだ。`validate_comment` は公開 API なので残し、内部は `parse_comment_body` に寄せた。
-4. 足りなかった情報・検証手段: nutype の `derive(Serialize, Deserialize)` を optional serde に条件付きで適用する 1 定義だけの書き方。公開ドキュメントでは cfg 分割が必要で、重複を避けられなかった。
+3. 仮定と解釈: 「手書きされている」は enum そのものではなく `Display` / `Error` 実装のことと解釈した。実際に手書き実装があった `StoreError`・`InvalidIdempotencyKey` は置き換え、標準エラー実装が無かった API エラーにも derive を足す範囲を選んだ。`validate_comment` は公開 API なので残し、内部は `parse_comment_body` に寄せた。 レビュー担当の通常順（PR 番号の偶数では codex）からの逸脱は、hatai の指示「指揮役を待たずに進めます」に従い、codex_review の利用上限を受けて PR #1096 の round 1 は claude_review に委託する。
+4. 足りなかった情報・検証手段: nutype の `cfg_attr` が feature off のビルドでも `derive(Serialize, Deserialize)` を検査すること。1 定義化を試し、`cargo check -p pelway-contract --no-default-features` で失敗を確かめて cfg 分割へ戻した。
 5. 改善案: `docs/agents/implement-issue-details.md` の「輸入スキル」に「エラー型の設計では `.agents/skills/m06-error-handling` と `.agents/skills/m13-domain-error` を読む」を足す。
 
 使ったスキル: `.agents/skills/implement-issue/SKILL.md`、`.agents/skills/m06-error-handling/SKILL.md`、`.agents/skills/m13-domain-error/SKILL.md`、`.agents/skills/mutation-testing/SKILL.md`、外部スキル `ja-text-communication`、外部スキル `deslop`
@@ -66,5 +66,5 @@
 
 外した筋: 「標準エラーとして扱えず boilerplate も残る」は最終差分では解消済みのため、PR 本文の失敗の筋からは外し、この記録に留める。
 
-- verify: `TMPDIR=/v1093 MISE_RUST_MR_BOXINGTON=0 mise run verify` は exit 0。`script-test: 95 tests ok`、`Finished in 458.75s`。
-- pr-size: `mise run pr-size` は exit 0、`+245 / -76`。
+- verify: `TMPDIR=/v1093r1 MISE_RUST_MR_BOXINGTON=0 mise run verify` は exit 0。`script-test: 95 tests ok`、`Finished in 483.99s`。
+- pr-size: `mise run pr-size` は exit 0、`+320 / -77`。
