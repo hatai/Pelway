@@ -1,0 +1,57 @@
+# Issue #1098 の作業ログ
+
+## 失敗の筋（実装前）
+
+- 失敗の筋: 手順書に Kodiak や `automerge` ラベルを前提にした投入手順が残り、指揮役が Trunk Merge Queue に投入できない
+  確かめ方: `bash scripts/tests/board-patrol-docs.test.sh` と `bash scripts/tests/doc-drift-nit-docs.test.sh`、および `rg -n -i 'kodiak|automerge' .agents/skills/command-team/SKILL.md docs/agents/grokbot-runbook.md` の出力確認
+- 失敗の筋: キュー投入条件の項目を書き換えるときに、有効な Approve・QA 合格・`needs-human`・Draft/WIP・admin マージ対象などの既存の関門を落とす
+  確かめ方: `bash scripts/tests/review-round-record-docs.test.sh` と `git diff origin/main -- .agents/skills/command-team/SKILL.md` の確認
+- 失敗の筋: QA の委託記録 `[qa-request]`、開発リードが委託する主体、担当とモードの実測表が文書に入らず、次の QA 委託が形を再現できない
+  確かめ方: `bash scripts/tests/review-delegation-docs.test.sh` と `rg -n '^\\[qa-request\\] head:|未決' docs/agents/qa-checklist.md` の確認
+- 失敗の筋: Trunk の未実測の動作まで実測済みのように書き、投入後の確認や競合時の手当てを誤る
+  確かめ方: `rg -n '未確認' .agents/skills/command-team/SKILL.md docs/agents/grokbot-runbook.md` の出力と、PR 本文への該当文引用による確認
+- 失敗の筋: 5 本の docs テストが旧文言を要求したまま残り、`mise run verify` が通らない
+  確かめ方: `bash scripts/tests/board-patrol-docs.test.sh scripts/tests/doc-drift-nit-docs.test.sh` は不正な引数なので使わず、5 本を個別に `bash scripts/tests/<name>` で実行し、最後に `mise run verify` を実行する
+
+## 直した文書
+
+- `.agents/skills/command-team/SKILL.md`
+- `docs/agents/grokbot-runbook.md`
+- `docs/superpowers/specs/agent-team.md`
+- `docs/agents/qa-checklist.md`
+- `scripts/tests/review-delegation-docs.test.sh`
+- `scripts/tests/doc-drift-nit-docs.test.sh`
+- `scripts/tests/review-round-record-docs.test.sh`
+- `scripts/tests/pr-size-stop-docs.test.sh`
+- `scripts/tests/board-patrol-docs.test.sh`
+
+## 未確認の項目
+
+- 承認済みの `pelway-dev[bot]` が `/trunk merge` の投入に成功したときの `trunk-io[bot]` のコメントの文言
+- Trunk Merge Queue の main への追いつき方
+- 競合時の通知の形
+- `/trunk cancel` の効果
+- 複数の PR を同時に投入したときのキューの順序と直列性
+- classic branch protection と `enforce_admins` の現在値（`pelway-dev` のトークンでは読めない）
+
+## 失敗の筋（最終）
+
+- 手順書に Kodiak や `automerge` ラベルを前提にした投入手順が残り、指揮役が Trunk Merge Queue に投入できない
+- キュー投入条件の項目を書き換えるときに、有効な Approve・QA 合格・`needs-human`・Draft/WIP・admin マージ対象などの既存の関門を落とす
+- QA の委託記録 `[qa-request]`、開発リードが委託する主体、担当とモードの実測表が文書に入らず、次の QA 委託が形を再現できない
+- Trunk の未実測の動作まで実測済みのように書き、投入後の確認や競合時の手当てを誤る
+- 5 本の docs テストが旧文言を要求したまま残り、`mise run verify` が通らない
+
+外した筋: なし。
+
+## 実装者メモ（round 1）
+
+対象 head: `39171b2e3c6e81dfd23670c9c6c748cc5664f4e5`
+
+1. 詰まった箇所: 手順 6: 1 回目の `mise run verify` が `pelway-agent-watch::once send_deadline_covers_secrets_and_curl` の `No such file or directory` で失敗した。単体再実行は pass だった。verify 再実行では `.agents/skills/verify-pelway/verify-run.test.sh` の 6 件が失敗し、変更を退避した同じツリーでも同じ失敗が再現したため、この PR の変更と無関係な環境起因と切り分けた（この実行環境では `/tmp` の所有者が root または自分でなく、`dir_chain_safe` が失敗する）。
+2. 曖昧だった文: 「`docs/agents/qa-checklist.md` に、委託記録の形が書かれている。」（Issue #1098「受け入れ条件」）
+3. 仮定と解釈: `pelway-dev[bot]` は未承認のままとし、承認後・未承認の両方で使える手順にした。実測表の effort は #1083・#1081 の委託記録に無いため「未記録」とし、正規の担当とモードは推定せず「未決」にした。ルールセットの値は `pelway-dev` で読めた API 応答だけを現在値とした。
+4. 足りなかった情報・検証手段: 承認済み bot の投入成功コメント、Trunk の競合時通知、`/trunk cancel` の効果、複数投入の順序は実測できず、手順書では「未確認」とした。
+5. 改善案: `docs/agents/qa-checklist.md` の「QA の委託記録」に、effort と `runtimeMode` を省略したときは未記録と分かる書き方を足す。`docs/superpowers/specs/agent-team.md` の「マージキュー」に、ルールセットの値を読み直す API コマンドを足す。
+
+使ったスキル: implement-issue、write-pull-request、diagnosing-bugs（verify 失敗の切り分け）
