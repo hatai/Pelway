@@ -25,13 +25,13 @@
 ## 失敗の筋（最終）
 
 - 失敗の筋: skill `review-pr` が Devin CLI の汎用 MCP ツール 4 つのうち `mcp_call_tool` だけを例外らしく扱い、`mcp_list_tools`・`mcp_list_servers`・`mcp_read_resource` の扱いがレビュー担当のモデル判断に残る
-  確かめ方: `.agents/skills/review-pr/SKILL.md` の「決まり」を読み、4 つの名前と「一覧に見えるだけ」とみなす条件がそろっていることを確認する
+  確かめ方: `.agents/skills/review-pr/SKILL.md` の「決まり」を読み、4 つの名前と「一覧にあることだけでは設定の不備にしない」条件がそろっていることを確認する
 - 失敗の筋: 「一覧に見えるだけ」と実行できることの区別が、権限ログで拒否を確かめる条件と MCP サーバーが `t3-code` だけである条件の両方を明示しないままだと、レビュー担当が `mcp_call_tool` の表示だけで fail-closed に止まる、または逆に呼び出せる状態を見逃す
-  確かめ方: `.agents/skills/review-pr/SKILL.md` に権限ログと `t3-code` だけであることを組み合わせた判定条件があることを確認する
+  確かめ方: `.agents/skills/review-pr/SKILL.md` に権限ログと `t3-code` だけであることを組み合わせた判定条件があり、ホスト側で確かめる環境条件とレビュー担当がセッション内で確かめる項目の区別が書いてあることを確認する
 - 失敗の筋: `docs/dev-environment.md` が `mcp__*` の deny を `mcp_call_tool` に効く理由のように書くが、Devin CLI の権限文書では `mcp__*` は MCP サーバーのツール名に当たる規則なので、実際に何が拒否しているかを再現できない
   確かめ方: 2026-12-09 の実測どおり、権限ログ上の拒否対象が解決後の `mcp__t3-code__orchestrator_capabilities` であることを `docs/dev-environment.md` の記述と突き合わせる
 - 失敗の筋: `docs/dev-environment.md` と skill `review-pr` が別々の条件を書き、正本である skill `review-pr` と環境側の記録が食い違う
-  確かめ方: 両方の該当箇所を並べて読み、4 つの名前・`t3-code`・`mcp__*`・権限ログの Deny・使わないツールの扱いがそろっていることを確認する
+  確かめ方: 両方の該当箇所を並べて読み、4 つの名前・`t3-code`・`mcp__*`・権限ログの Deny・ホスト側の環境条件とセッション内確認の区別・使わないツールの扱いがそろっていることを確認する
 - 失敗の筋: 汎用 MCP ツールの例外を広げるときに、T3 の `pull_request_*` など GitHub を変更できるツールまで例外に含め、fail-closed を弱める
   確かめ方: skill `review-pr` の差分を読み、例外が Devin CLI の汎用 MCP ツール 4 つと条件を満たす場合だけに限られること、GitHub を変更できるツールが呼び出せる場合は従来どおり設定の不備であることを確認する
 
@@ -40,9 +40,44 @@
 対象 head: 77b697c5b12926ec739feb2aabaf12d8e0bb41f4
 
 1. 詰まった箇所: 手順 2: 実装 sandbox では Devin CLI の認証情報を読めず、仮 HOME の直接測定は認証で止まった。T3 が認証を供給する read-only の `devin_review` 子スレッドで測定した。
-2. 曖昧だった文: 「実測は、少なくとも 1 つは Devin CLI 3000.16.16 の実測で確かめる。仮の HOME / XDG_CONFIG_HOME / --config で実設定を汚さず、read-only のプロンプトで確かめる」（Issue #1080「受け入れ条件」）
-3. 仮定と解釈: `devin_review` の専用 `XDG_CONFIG_HOME` と `--config` は実設定を汚さない測定構成と解釈した。秘密を写す直接測定は選ばず、T3 の認証供給下で read-only に測る解釈を選んだ。
+2. 曖昧だった文: 「Devin を実際に走らせる測定は、読み取りだけのプロンプト・一時ファイルの設定で行い、ツールの呼び出しが拒否されたことは権限ログで確かめる」（Issue #1080「受け入れ条件」）
+3. 仮定と解釈: 「一時ファイルの設定」を、実設定を変更しない測定用の設定ファイルを使う意味と読んだ。仮の HOME・XDG_CONFIG_HOME・`--config` の直接測定は認証で止まり、採用した `devin_review` 子スレッドの測定は実運用の専用設定を read-only に使う形なので、文言どおりの一時ファイル設定ではない。実設定を変更せず、読み取りだけのプロンプトで拒否と権限ログを確かめる目的に沿う解釈を選んだ。
 4. 足りなかった情報・検証手段: Devin CLI の `mcp_read_resource` を拒否ログまで確かめる read-only の安全な URI が無く、存在しない URI では拒否と resource エラーを分けられなかった。
 5. 改善案: `docs/dev-environment.md` の「ツールの制限と一覧の取り方」に「`mcp_read_resource` の権限ログを確かめるための安全な固定 resource を用意する」と足す。
 
 使ったスキル: `.agents/skills/implement-issue`、`.agents/skills/write-pull-request`
+
+## 実装中の記録（round 2）
+
+- round 1 レビュー（run 7541993112）の must-fix: (2) 権限設定と (3) 権限ログの Deny をレビュー担当がセッション内で確かめる形に読めるため、worktree 外の設定とログを読めないレビュー担当は結局 `設定の不備: mcp_call_tool` で止まる。レビュー担当が確かめる範囲と、ホスト側の運用条件を根拠にする範囲を分ける必要がある。
+- round 2 の修正: skill `review-pr` と `docs/dev-environment.md` で、(2) 権限設定と (3) 権限ログの Deny はホスト側で「運用に入る条件」として運用前に確かめる環境条件と明記した。レビュー担当は main の版の同じ節に運用条件と確認手順の結果の記録があることを根拠に (2)・(3) を満たしているとみなし、セッション内では (1) `mcp_list_tools` のサーバー構成と `compgen -A variable T3_ACP_MCP` だけを確かめる形にした。
+- round 2 の修正: `docs/dev-environment.md` の確認手順の結果に、2026-12-09 の read-only 実測（判定上のツール名 `mcp__t3-code__orchestrator_capabilities`、decision は Deny、MCP サーバーは `t3-code` のみ、`T3_ACP_MCP*` なし）を追加した。
+- round 2 の修正: `mcp__*` が当たって拒否されたという表現を、実測事実（解決後のツール名と decision）と権限規則からの読み取りに分けた。
+- round 2 の文書のずれ対応: round 1 の実装者メモに Issue 本文に無い文を引用していたため、Issue の実際の文言「読み取りだけのプロンプト・一時ファイルの設定で行い」に直し、採用した `devin_review` の実運用設定を使った測定が文言どおりの一時ファイル設定ではないことを明記した。
+
+- round 2 の verify: TMPDIR 未指定の `mise run verify` は exit 1 で、`.agents/skills/verify-pelway/verify-run.test.sh` の `make_run_dir`・`locks_dir_ready` 6 件だけが失敗した。この sandbox では `/tmp` の所有者が uid 65534（nobody）に見え、同じ試験の単独実行も TMPDIR 未指定では exit 1、`TMPDIR=/dev/shm/pelway-1080-tmp` では exit 0 だった。文書差分とは無関係の環境要因と判断し、`TMPDIR=/dev/shm/pelway-1080-tmp mise run verify` を実行した。結果は exit 0、`script-test: 94 tests ok`、`Finished in 463.81s`。
+
+## 失敗の筋（round 2 の最終）
+
+- 失敗の筋: skill `review-pr` が Devin CLI の汎用 MCP ツール 4 つの扱いを曖昧なままにすると、レビュー担当のモデル判断で `mcp_call_tool` の表示だけで fail-closed に止まる、または逆に呼び出せる状態を見逃す
+  確かめ方: `.agents/skills/review-pr/SKILL.md` の「決まり」を読み、4 つの名前・`t3-code`・`mcp__*`・権限ログの Deny・ホスト側の環境条件とセッション内確認の区別が書いてあることを確認する
+- 失敗の筋: 権限設定と権限ログをレビュー担当がセッション内で確かめる条件にすると、worktree 外を読めないレビュー担当は条件を確認できず、従来どおり `設定の不備: mcp_call_tool` で止まる
+  確かめ方: `.agents/skills/review-pr/SKILL.md` で、(2)・(3) はホスト側で `docs/dev-environment.md` の「運用に入る条件」として確かめる環境条件であり、セッション内で確かめるのは (1) と `compgen -A variable T3_ACP_MCP` だけと書いてあることを確認する
+- 失敗の筋: main の運用記録と現在のホスト状態がずれると、レビュー担当は記録を根拠に環境条件が満たされているとみなし、呼び出せる状態を見逃す
+  確かめ方: `docs/dev-environment.md` の「運用に入る条件」と「確認手順の結果」に、権限ログの Deny・MCP サーバーが `t3-code` のみ・`T3_ACP_MCP*` なしの記録があることを確認する。現在のホスト状態とのずれはホスト側の運用確認で防ぐ
+- 失敗の筋: `docs/dev-environment.md` が実測事実と権限規則からの推論を分けずに書くと、`mcp__*` が汎用ツール名 `mcp_call_tool` に直接効くように読め、拒否の再現条件を誤る
+  確かめ方: `docs/dev-environment.md` で、実測事実（判定上のツール名 `mcp__t3-code__orchestrator_capabilities` と decision の Deny）と、`mcp__*` に当たるという読み取りが分かれていることを確認する
+- 失敗の筋: 汎用 MCP ツールの例外を広げるときに、T3 の `pull_request_*` など GitHub を変更できるツールまで例外に含め、fail-closed を弱める
+  確かめ方: skill `review-pr` の差分を読み、例外が Devin CLI の汎用 MCP ツール 4 つと条件を満たす場合だけに限られること、GitHub を変更できるツールが呼び出せる場合は従来どおり設定の不備であることを確認する
+
+## 実装者メモ（round 2）
+
+対象 head: 5c65829bcdc844926b98426f087ebc07cd852f4f
+
+1. 詰まった箇所: 手順 9: round 1 はホスト側の設定と権限ログを、レビュー担当がセッション内で確かめる条件のように書いていた。レビュー担当の権限では worktree 外の設定とログを読めないため、環境条件とセッション内確認に分けた。
+2. 曖昧だった文: 「レビュー担当がセッションの中で確かめるのは (1) と `compgen -A variable T3_ACP_MCP` だけと書き、何を根拠に (2)(3) が満たされているとみなすか（例: 「運用に入る条件」の記録が main にあること）も書いてください。」（PR #1081 review 6254933966）
+3. 仮定と解釈: 権限設定と権限ログは各レビューセッションの判定材料ではなく、`devin_review` を運用に入れる前にホスト側で満たす環境条件と解釈した。レビュー担当は main の版の `docs/dev-environment.md` にある運用条件と確認手順の結果の記録を根拠に環境条件を引き、セッション内では到達可能な観測（MCP サーバー構成と `T3_ACP_MCP*` の有無）だけを確認する。
+4. 足りなかった情報・検証手段: main の運用記録と現在のホスト状態がずれたときに、レビュー担当がセッション内から検出する手段は無い。このずれはホスト側の運用確認で防ぐ。
+5. 改善案: `docs/dev-environment.md` の「レビュー担当の Devin CLI（devin_review）」に「運用条件を定期的に再実測し、確認手順の結果を更新する」と足す。
+
+使ったスキル: `.agents/skills/implement-issue`、`.agents/skills/write-pull-request`、`receiving-code-review`
