@@ -181,3 +181,7 @@ hatai 名義の決定コメント（`<!-- grokbot-human-decision -->` 付き・�
 
 - 対象 head: ee3cf55c8b4e1ad8450a801ab89d8aa59c36d200（実装コミット。メモコミットはこのあと）
 - 検証: `mise run verify` 通過（322 秒、script-test 93 tests ok）
+
+## main の取り込み（2026-12-10）
+
+hatai の承認（12/10 19:19、開発リード経由）で origin/main（1230162f1、#1108 の ecdsa 0.17.1・p521 0.14.1 を含む）を merge で取り込んだ。競合なし。yanked の依存は main と一致（Cargo.lock・Cargo.toml の diff はゼロ）。`mise run verify` 通過（393 秒、script-test 99 tests ok）
