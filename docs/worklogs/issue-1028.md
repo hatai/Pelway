@@ -91,6 +91,13 @@
 - 失敗の筋: 終了日の翌日に抽出した JSON を 8 日後に投稿すると、その間のラウンドサマリーで抽出済みの round が変わり、結果の根拠が再現できない
   確かめ方: `docs/agents/command-team-details.md` の「測定と記録」を読み、抽出も結果コメントの投稿も終了日の 8 日後の `00:00:00Z` 以降に限ることを確認する
 
+- 失敗の筋: 期間末前のサマリーの後に同じ round の再レビューが来ても、head が違えば次の round とみなすと、5 ラウンド以上の割合と round 別の must-fix 率を水増しする
+  確かめ方: `docs/agents/command-team-details.md` の round 再構成を読み、後続サマリー・`verdict:`・委託記録の前後で同じ round の再対応と新しい round を区別し、区別できない場合は `判定不能` にすることを確認する
+- 失敗の筋: 同じ round で先の SHA に抜き取りレビューが投稿された後、main の取り込みで後の SHA の抜き取りを省略すると、round に 1 行だけの skipped が実施済みの証跡を消す
+  確かめ方: `.agents/skills/implement-issue/SKILL.md` のラウンドサマリーの形と `docs/agents/command-team-details.md` の抜き取り集計を読み、`sampling:` を SHA・委託 ID ごとの複数行で記録し、skipped が他の SHA の done を消さないことを確認する
+- 失敗の筋: rollback PR の差分だけで委託手順の除去を確かめると、main 側で残った適用手順を見落とし、`closed` が成立する前に片付け PR が再開手順を消す
+  確かめ方: `docs/agents/command-team-details.md` の「品質悪化時の巻き戻し」を読み、完了コメントの前にマージコミットの版で command-team と implement-issue を取得し、片付けは `closed` の成立後に限ることを確認する
+
 ## 実装者メモ（round 1）
 
 対象 head: e1a401013955fe50f94e2c7503b642314d7704d3
@@ -166,3 +173,15 @@
 5. 改善案: 外部から差し替えられる運用の採用・巻き戻し手順では、候補の認証（作成者・フォーク・base・件数）と、手順自体を消す変更の二段階化を受け入れ条件に書く
 
 使ったスキル: `.agents/skills/implement-issue`、`.agents/skills/writing-for-agents`、`.agents/skills/diagnosing-bugs`（Phase 2 の退避再現）
+
+## 実装者メモ（round 6）
+
+対象 head: e1bc81cd4141b39671b40d99f3282a08a80155c2
+
+1. 詰まった箇所: round 再構成。同じ round の再レビューと新しい round は、head が違うだけでは区別できず、後続サマリー・`verdict:`・委託記録の前後でも区別できない場合があるため、証跡不足は `判定不能` に倒した
+2. 曖昧だった文: round に 1 行の `sampling:`。同じ round で先の SHA に投稿済みの抜き取りがあり、後の SHA で省略された場合にどちらを書くか決まっていなかった
+3. 仮定と解釈: 抜き取りの記録は SHA・委託記録 ID ごとの事実として複数行に残し、skipped はその SHA の判断だけを表す。rollback 完了の確認は PR 差分ではなく merge commit の版で行い、片付けは `closed` の成立後に限る
+4. 足りなかった情報・検証手段: 試行が未開始のため、実際の期間末データで round 再構成を実行できない。文書手順の照合と docs test で確認する
+5. 改善案: 測定用の状態遷移を作るときは、同じ状態に留まる再試行と次の状態への遷移を観測できるイベントで区別し、区別できない場合の扱いを受け入れ条件に書く
+
+使ったスキル: `.agents/skills/implement-issue`、`.agents/skills/writing-for-agents`
