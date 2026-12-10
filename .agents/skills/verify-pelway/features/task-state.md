@@ -3,7 +3,7 @@
 ## Sub-features
 
 - 状態の定義: `TaskState` は技術仕様 03 §3 の 9 状態（`Requested` / `Working` / `AwaitingDecision` / `AwaitingSendApproval` / `Sending` / `SentAwaitingReply` / `OutcomeUnknown` / `Stopped` / `Done`）。正規定義は `crates/pelway-contract/src/task.rs` の 1 つだけ
-- runner が作る遷移（`crates/pelway-runner`、メモリだけの runner-lite）: メンションでタスクを `Working` で登録（`Requested` は経由しない）→ A/B 案を投稿して `AwaitingDecision` → 決定の確定で `Working`（下書き生成）に戻り → 下書きを投稿して `AwaitingSendApproval`。LLM の検証失敗は 1 回だけ再試行し、それでもだめなら台本に落ちる。タイムアウトや台本でも進めない失敗は `Stopped`
+- runner が作る遷移（`crates/pelway-runner`、メモリだけの runner-lite）: メンションでタスクを `Working` で登録（`Requested` は経由しない）→ A/B 案を投稿して `AwaitingDecision` → 決定の確定で `Working`（下書き生成）に戻り → 下書きを投稿して `AwaitingSendApproval`。LLM の検証失敗は 1 回だけ再試行し、それでもだめな場合やタイムアウト・提供元の失敗は台本の応答に落ちて進む（`Stopped` を経由しない）。`Stopped` に入るのは、LLM を呼ぶ根拠（設定された目的がワークスペースで有効であること）が確認できないとき（LLM も台本も試さず、そのまま止まる）と、台本でも完了できない失敗である
 - 決定の続行の検査: 判断待ちの決定を受け付けるのは、runner が作った未決の決定と `decision_id` が一致するときだけ。一致しない決定の確定では下書き生成に進まない
 - 台帳が作る遷移（`crates/pelway-contract/src/ledger.rs`）: 承認で `AwaitingSendApproval` → `Sending` →（疑似送信）→ `SentAwaitingReply`。送信前の中止では `Sending` から `AwaitingSendApproval` に戻る
 - まだ作られない状態: `Requested`・`OutcomeUnknown`・`Done` を出力する経路は今の main に無い。`OutcomeUnknown` は受信トレイ（`inbox.rs`）が表示側として読むが、そこへ遷移させる実装は無い
@@ -14,7 +14,7 @@
 
 ## Driving it with verify-run
 
-`verify-run --feature decision` は、メンション → A/B 案の投稿（`Working` → `AwaitingDecision` に対応）→ 決定までを利用者と同じ HTTP の経路で動かすが、タスクの状態そのものは観測しない（観測する経路が無い）。決定後の下書き生成は `features/mail-draft.md` のとおり失敗のままである。
+`verify-run --feature decision` は、メンション → A/B 案の投稿（`Working` → `AwaitingDecision` に対応）→ 決定までを利用者と同じ HTTP の経路で動かすが、タスクの状態そのものは観測しない（観測する経路が無い）。決定後の下書きの生成と投稿は進むが、`verify-run --feature mail-draft` は保存先から読み直す経路が無いため `features/mail-draft.md` のとおり失敗のままである。
 
 代わりの確かめ方（crate レベルの証拠。`verify-run` の合否には入らない）:
 
@@ -25,6 +25,6 @@
 
 - 進捗の投稿は状態遷移の写しではない。「依頼を受け付けました」などの行は固定段階の 1 行で、投稿に成功しても状態が進んだ証拠にはならず、投稿が無くても状態が進んでいることがある。チャンネルの投稿から状態を逆引きするのはこの領域のよくつく嘘である
 - 状態はメモリにだけある。プロセスを止めるとタスクは消え、再開しても状態は復元されない。永続化された正本（技術仕様の目標構成では DB）に読み直す経路は無い
-- `Stopped` は LLM の失敗そのものを意味しない。検証失敗・タイムアウト・キー不足では台本に落ちて進むため、`Stopped` に至るのは台本でも進めない失敗だけである。`Stopped` のタスクは runner の API（`provide_fallback`）では A/B の形の返信で進め直せるが、その API を呼ぶ HTTP の経路はまだ無い
+- `Stopped` は LLM の失敗そのものを意味しない。検証失敗・タイムアウト・キー不足では台本に落ちて進む。`Stopped` に至るのは、LLM を呼ぶ根拠が確認できず最初から止まる場合（台本も試さない）と、台本でも進めない失敗である。`Stopped` のタスクは runner の API（`provide_fallback`）では A/B の形の返信で進め直せるが、その API を呼ぶ HTTP の経路はまだ無い
 - `AwaitingSendApproval` から先へは進まない。承認カードを作る実装（#332）が無く、デモの流れはここで止まる。`Sending` 以降はカードを直接作ったテストの中でだけ観測できる
 - 9 状態のうち 3 状態（`Requested`・`OutcomeUnknown`・`Done`）は定義だけが先にあり、遷移を作る実装はまだ無い。「状態がある」と「その状態に到達できる」を混同しない

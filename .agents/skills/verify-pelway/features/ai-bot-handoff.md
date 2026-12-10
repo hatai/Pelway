@@ -5,7 +5,7 @@
 - Bot の進捗表示: ハル（`m-hal`、種別 `bot`）へのメンションでタスクが立ち、固定段階の進捗行がチャンネルに投稿される。「依頼を受け付けました。A/B 案を作成しています。」→ A/B 案の投稿 → 決定後に「決定を受け付けました。メール下書きを作成しています。」→ 下書きの投稿。LLM から応答を得られないときは「台本の応答で進めます」の進捗行が出る
 - A/B 案の提示: LLM（または台本）が作った 2 案を Bot が投稿し、判断待ちの決定が決定者（デモでは山本）に届く（`features/decision.md`）
 - Bot → Bot の引き継ぎ（#89）: `POST /v1/approvals/{card_id}/handoffs`。引き継ぎの 5 項目（決まったこと・送った内容・今の状態・残っている作業・誰の判断待ちか）を持つ記録としてサーバーを通す。段数（`depth`）と記録 ID はサーバーが決め、要求には含めない。段数は 3 段までで、同じ 2 者の間の行き来は受理しない
-- 引き継ぎの拒否: 段数の上限または行き来の検出では、HTTP の失敗（4xx）ではなく 200 で「拒否」の業務結果を返す。チャンネルへの通知を結果に含め、タスクの担当（カードの `decider`）を依頼者に戻す。現在の担当だけが受け渡せ、依頼先が依頼元と同じ要求や権限の無い要求は 4xx で、カードも記録も変えない
+- 引き継ぎの拒否: 段数の上限または行き来の検出では、HTTP の失敗（4xx）ではなく 200 で「拒否」の業務結果を返す。チャンネルへの通知を結果に含め、タスクの担当（カードの `decider`）を依頼者に戻す。現在の担当だけが受け渡せ、依頼先が依頼元と同じ要求や経路と本文の card_id が合わない要求は 4xx で、カードも記録も変えない。台帳が確かめるのは本文の `from` とカードの担当の一致だけで、操作者の本人性はどこにも検査されない（デモの HTTP 経路に認証は無く、`from` は要求本文の宣言にすぎない）。担当不一致の 4xx は本人認証が効いた証拠にはならない
 - 画面での表示: デスクトップのクライアント画面は土台表示だけで、Bot の投稿も判断待ちも表示されない（`features/client-ui.md`）
 
 ## How to get to it (user POV)
@@ -16,12 +16,14 @@
 
 ## Driving it with verify-run
 
-進捗表示は `verify-run --feature decision` が駆動する。段 2（メンションの投稿）のあと、ハルの A/B 案の投稿と判断待ちを確かめる（段 4・5。証拠は `steps/NN-decisions-pending.resp`・`steps/NN-messages-after-mention.resp`）。決定後の「下書き生成中」と下書きの投稿は `verify-run --feature mail-draft` の段 10 が見るが、読み直す経路が無いため `features/mail-draft.md` のとおり FAIL のままである。LLM は verify-run では台本モードで、台本へのフォールバックそのものは駆動しない。
+`verify-run --feature decision` は、メンションの投稿のあと、ハルの A/B 案の投稿（案A・案B が台本の合成応答と一致すること）と判断待ちの冪等を確かめ、台本モードではフォールバックの進捗行（「台本の応答で進めます」）が無いことを確かめる（証拠は `steps/NN-decisions-pending.resp`・`steps/NN-messages-after-mention.resp`）。固定の進捗行（受付・下書き生成中）そのものは verify-run では確かめない。`verify-run --feature mail-draft` の段 10 は案A を含む Bot の投稿を数えるだけで、「下書き生成中」の行や下書きの形を確かめたことにはならない（読み直す経路が無いため `features/mail-draft.md` のとおり FAIL のままである）。LLM は verify-run では台本モードで、台本へのフォールバックそのものは駆動しない。
+
+固定の進捗行の検証は runner のテストが行う（`mention_creates_task_and_posts_fixed_stage_progress`。`verify-run` の合否には入らない、crate レベルの証拠）: `mise exec -- cargo test -p pelway-runner --locked --offline --test runner`
 
 引き継ぎは `verify-run` が駆動しない（カードを作る経路が無い）。代わりの確かめ方（crate レベルの証拠）:
 
-- HTTP 境界（受け入れとサーバーが決める段数、拒否が 4xx ではなく 200 の業務結果であること、検査の失敗が 4xx で状態を変えないこと）: `mise exec -- cargo test -p pelway-http --locked --offline --test handoff`
-- 台帳の不変条件（段数の上限、行き来の検出、依頼者への担当の復帰）: `mise exec -- cargo test -p pelway-contract --locked --offline ledger`
+- HTTP 境界: 拒否が 4xx ではなく 200 の業務結果で、通知と依頼者への担当戻しを本文と台帳で照合する。検査の失敗については 4xx と応答コードまでで、状態が変わらないことの照合は無い: `mise exec -- cargo test -p pelway-http --locked --offline --test handoff`
+- 台帳の不変条件と状態（5 項目の保持、段数の上限、行き来の検出、拒否で担当が依頼者に戻ること。`handoff::tests` にあり、名前フィルタの `ledger` では選ばれない）: `mise exec -- cargo test -p pelway-contract --locked --offline --lib handoff::tests`
 
 ## Gotchas
 

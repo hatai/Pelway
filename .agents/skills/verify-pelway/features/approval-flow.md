@@ -3,8 +3,8 @@
 ## Sub-features
 
 - コメント保存: `POST /v1/approvals/{card_id}/comments`、本文 `SaveCommentRequest`。コメントを保存するだけで、状態・`card_version`・`snapshot_hash` のいずれも変えず、送信もしない。現在の `snapshot_hash` を返す。送信承認待ちでないカードには 409 `not_awaiting_approval`
-- 承認（疑似送信）: `POST /v1/approvals/{card_id}/approve`、本文 `ApproveRequest`。`card_id`・`card_version`・`snapshot_hash` がすべて現在のカードと一致したときだけ受け付け、疑似送信を 1 回だけ行う。状態は `AwaitingSendApproval` → `Sending` → `SentAwaitingReply` と進む。外部への実送信は無い（契約 `approval.rs` の冒頭: 実外部 I/O は無効）
-- 冪等キー: 承認の本文に冪等キーを付ける。同じキー・同じ内容の再送は、完了済みなら最初と同じ結果を返し 2 回目の送信をしない。処理中なら 409 `approval_in_progress`。同じキーで違う内容なら 422 `idempotency_key_reused` で前の結果は返さない。送信前の検査で失敗した場合はキーを記録しない
+- 承認（疑似送信）: `POST /v1/approvals/{card_id}/approve`、本文 `ApproveRequest`。新規の承認は `card_id`・`card_version`・`snapshot_hash` がすべて現在のカードと一致したときだけ受け付け、疑似送信を 1 回だけ行う。状態は `AwaitingSendApproval` → `Sending` → `SentAwaitingReply` と進む。外部への実送信は無い（契約 `approval.rs` の冒頭: 実外部 I/O は無効）
+- 冪等キー: 承認の本文に冪等キーを付ける。冪等キーの照合は現在のカードの版の検査より先で、記録済みの要求と比べる。同じキー・同じ内容の再送は、完了済みなら最初と同じ結果を返し 2 回目の送信をしない（送信後にカードの版が進んでいても、元の要求の再送は記録済みの結果を返す）。処理中なら 409 `approval_in_progress`。同じキーで違う内容なら 422 `idempotency_key_reused` で前の結果は返さない。送信前の検査で失敗した場合はキーを記録しない
 - 承認者の検査: カードの承認者（`decider`）でなければ 403 `not_decider`。操作者は合成ヘッダー `x-pelway-member-id`・`x-pelway-member-kind` で受け、身元の検査は member_id だけで行う（デモ用で認証は無い）
 - コメントと承認の分離: コメント欄での Enter は承認にも送信にもならず、承認は承認ボタンの操作だけ、という区別は UI の防御で、HTTP 要求からは区別できない。サーバーが保証するのは `approve` が呼ばれない限り何も送らないことだけ（`approval.rs` の冒頭）
 
@@ -20,9 +20,9 @@
 
 代わりの確かめ方（いずれも `verify-run` の合否には入らない、crate レベルの証拠）:
 
-- HTTP 境界の振る舞い（コメント保存が状態・版・snapshot を変えないこと、承認者でない操作の 403、冪等キーの処理中 409 と再利用 422、同時承認で送信がちょうど 1 回であること）。テストは台帳に直接カードを作る fixture で行う（公開の経路ではカードを作れないため）: `mise exec -- cargo test -p pelway-http --locked --offline --test http`
-- 台帳の振る舞い（版・snapshot・冪等キーの検査、送信の 1 回性、中止で `AwaitingSendApproval` に戻ること）: `mise exec -- cargo test -p pelway-contract --locked --offline ledger`
-- 境界の形式（経路と本文の card_id の不一致、ヘッダー欠損の 400、GET の 405）: `mise exec -- cargo test -p pelway-http --locked --offline --test edge`
+- HTTP 境界の振る舞い（コメント成功時の応答の版と状態、承認者でない操作の 403、冪等キーの処理中 409 と再利用 422、同時承認で送信がちょうど 1 回であること、経路と本文の card_id の不一致の 422）。テストは台帳に直接カードを作る fixture で行う（公開の経路ではカードを作れないため）: `mise exec -- cargo test -p pelway-http --locked --offline --test http`
+- 台帳の振る舞い（コメント保存の前後で `snapshot_hash` と版が変わらないことは `comment_keeps_snapshot_hash_and_version`、版・snapshot・冪等キーの検査、送信の 1 回性、中止で `AwaitingSendApproval` に戻ること）: `mise exec -- cargo test -p pelway-contract --locked --offline ledger`
+- 境界の形式（ヘッダー欠損の 400、GET の 405、形式の合わない要求の応答）: `mise exec -- cargo test -p pelway-http --locked --offline --test edge`
 
 ## Gotchas
 
