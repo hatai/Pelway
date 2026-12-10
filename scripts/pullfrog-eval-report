@@ -1,0 +1,337 @@
+#!/usr/bin/env python3
+"""Render Pullfrog replay evaluation metrics as deterministic Markdown.
+
+usage: scripts/pullfrog-eval-report --cases CASES.json --judgments JUDGMENTS.json
+
+The input is the LLM judge's structured output defined in
+docs/research/pullfrog-replay-rubric.md. This script owns validation, counting, and
+formatting so the judge does not count natural-language data by hand.
+"""
+import argparse
+import datetime as dt
+import json
+import re
+import sys
+from pathlib import Path
+
+SCHEMA_VERSION = 1
+RUBRIC_VERSION = 1
+CLASSES = ["形式・様式", "テスト不足", "設計", "止まる条件系", "事実誤認", "範囲外", "その他"]
+SCORED_CLASSES = set(CLASSES) - {"範囲外"}
+SEVERITIES = {"major", "minor"}
+SCORING_VALUES = {"main", "auxiliary"}
+SHA_RE = re.compile(r"^[0-9a-f]{40}$")
+CASE_ID_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,79}$")
+FINDING_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,79}$")
+REPO_RE = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
+
+
+def die(message):
+    sys.stderr.write(f"pullfrog-eval-report: {message}\n")
+    raise SystemExit(1)
+
+
+def load_json(path, label):
+    try:
+        value = json.loads(Path(path).read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        die(f"cannot read {label}: {exc}")
+    if not isinstance(value, dict):
+        die(f"{label} must be a JSON object")
+    return value
+
+
+def load_fixed_cases(path):
+    data = load_json(path, "cases")
+    if data.get("schema_version") != SCHEMA_VERSION:
+        die(f"cases.schema_version must be {SCHEMA_VERSION}")
+    rows = data.get("cases")
+    if not isinstance(rows, list) or not rows:
+        die("cases.cases must be a non-empty list")
+    fixed = {}
+    for index, row in enumerate(rows, 1):
+        label = f"cases.cases[{index}]"
+        if not isinstance(row, dict):
+            die(f"{label} must be an object")
+        case_id = require_string(row, "case_id", label)
+        if not CASE_ID_RE.fullmatch(case_id):
+            die(f"{label}.case_id must be a lowercase hyphenated id")
+        if case_id in fixed:
+            die(f"duplicate fixed case_id: {case_id}")
+        source_pr = require_positive_int(row, "source_pr", f"{label}.source_pr")
+        base_sha = require_sha(row, "base_sha", f"{label}.base_sha")
+        head_sha = require_sha(row, "head_sha", f"{label}.head_sha")
+        fixed[case_id] = {"source_pr": source_pr, "base_sha": base_sha, "head_sha": head_sha}
+    return fixed
+
+
+def require_string(row, key, label, nonempty=True):
+    value = row.get(key)
+    if not isinstance(value, str) or (nonempty and not value.strip()):
+        die(f"{label} must be a non-empty string")
+    return value
+
+
+def require_sha(row, key, label):
+    value = require_string(row, key, label)
+    if not SHA_RE.fullmatch(value):
+        die(f"{label} must be a 40-character lowercase hex SHA")
+    return value
+
+
+def require_positive_int(row, key, label):
+    value = row.get(key)
+    if not isinstance(value, int) or isinstance(value, bool) or value <= 0:
+        die(f"{label} must be a positive integer")
+    return value
+
+
+def validate_execution(execution, label):
+    if not isinstance(execution, dict):
+        die(f"{label}.execution must be an object")
+    target_repo = require_string(execution, "target_repo", f"{label}.execution.target_repo")
+    if not REPO_RE.fullmatch(target_repo):
+        die(f"{label}.execution.target_repo must be OWNER/REPO")
+    require_positive_int(execution, "target_pr", f"{label}.execution.target_pr")
+    require_sha(execution, "instructions_sha", f"{label}.execution.instructions_sha")
+    for key in ("action_version", "model_id", "taxonomy_version", "run_url", "started_at"):
+        require_string(execution, key, f"{label}.execution.{key}")
+    if not execution["taxonomy_version"].isdigit():
+        die(f"{label}.execution.taxonomy_version must be numeric")
+    if not execution["run_url"].startswith("https://"):
+        die(f"{label}.execution.run_url must be an https URL")
+    try:
+        started_at = dt.datetime.fromisoformat(execution["started_at"].replace("Z", "+00:00"))
+    except ValueError:
+        die(f"{label}.execution.started_at must be ISO-8601")
+    if started_at.tzinfo is None:
+        die(f"{label}.execution.started_at must include a timezone")
+    return execution
+
+
+def validate_finding(row, label, expected=False):
+    if not isinstance(row, dict):
+        die(f"{label} must be an object")
+    fid = require_string(row, "id", label)
+    if not FINDING_ID_RE.fullmatch(fid):
+        die(f"{label}.id must be an alphanumeric finding id")
+    cls = row.get("class")
+    if cls not in CLASSES:
+        die(f"{label}.class is unknown: {cls}")
+    severity = row.get("severity")
+    if severity not in SEVERITIES:
+        die(f"{label}.severity is unknown: {severity}")
+    scoring = row.get("scoring")
+    if scoring not in SCORING_VALUES:
+        die(f"{label}.scoring must be main or auxiliary")
+    if cls == "範囲外" and scoring != "auxiliary":
+        die(f"{label}.class 範囲外 must have auxiliary scoring")
+    require_string(row, "basis", label)
+    result = {"id": fid, "class": cls, "severity": severity, "scoring": scoring, "basis": row["basis"]}
+    if not expected:
+        match = row.get("match_expected")
+        if match is not None and (not isinstance(match, str) or not match):
+            die(f"{label}.match_expected must be null or a non-empty string")
+        result["match_expected"] = match
+    return result
+
+
+def validate_judge(row):
+    if not isinstance(row, dict):
+        die("judge must be an object")
+    model_id = require_string(row, "model_id", "judge")
+    for key in ("calls", "input_tokens", "output_tokens"):
+        value = row.get(key)
+        if not isinstance(value, int) or isinstance(value, bool) or value < 0:
+            die(f"judge.{key} must be a non-negative integer")
+    cost = require_string(row, "cost", "judge.cost")
+    errors = row.get("errors")
+    if not isinstance(errors, list) or any(not isinstance(item, str) for item in errors):
+        die("judge.errors must be a list of strings")
+    if errors:
+        die("judge errors are cannot-judge results, not usable input: " + "; ".join(errors))
+    return {"model_id": model_id, "calls": row["calls"], "input_tokens": row["input_tokens"], "output_tokens": row["output_tokens"], "cost": cost}
+
+
+def validate(data, fixed_cases):
+    if data.get("schema_version") != SCHEMA_VERSION:
+        die(f"schema_version must be {SCHEMA_VERSION}")
+    if data.get("rubric_version") != RUBRIC_VERSION:
+        die(f"rubric_version must be {RUBRIC_VERSION}")
+    judge = validate_judge(data.get("judge"))
+    rows = data.get("cases")
+    if not isinstance(rows, list) or not rows:
+        die("cases must be a non-empty list")
+    cases = []
+    case_ids = set()
+    for index, row in enumerate(rows, 1):
+        label = f"cases[{index}]"
+        if not isinstance(row, dict):
+            die(f"{label} must be an object")
+        case_id = require_string(row, "case_id", label)
+        if not CASE_ID_RE.fullmatch(case_id):
+            die(f"{label}.case_id must be a lowercase hyphenated id")
+        if case_id in case_ids:
+            die(f"duplicate case_id: {case_id}")
+        case_ids.add(case_id)
+        fixed = fixed_cases.get(case_id)
+        if fixed is None:
+            die(f"{label}.case_id is not in the fixed evaluation set: {case_id}")
+        require_positive_int(row, "source_pr", f"{label}.source_pr")
+        base_sha = require_sha(row, "base_sha", f"{label}.base_sha")
+        head_sha = require_sha(row, "head_sha", f"{label}.head_sha")
+        if row["source_pr"] != fixed["source_pr"] or base_sha != fixed["base_sha"] or head_sha != fixed["head_sha"]:
+            die(f"{label} does not match the fixed evaluation case: {case_id}")
+        execution = validate_execution(row.get("execution"), label)
+        expected_rows = row.get("expected_findings")
+        pullfrog_rows = row.get("pullfrog_findings")
+        if not isinstance(expected_rows, list):
+            die(f"{label}.expected_findings must be a list")
+        if not isinstance(pullfrog_rows, list):
+            die(f"{label}.pullfrog_findings must be a list")
+        expected = []
+        expected_ids = set()
+        for finding_index, finding_row in enumerate(expected_rows, 1):
+            finding = validate_finding(finding_row, f"{label}.expected_findings[{finding_index}]", expected=True)
+            if finding["id"] in expected_ids:
+                die(f"{label} has duplicate expected finding id: {finding['id']}")
+            expected_ids.add(finding["id"])
+            expected.append(finding)
+        findings = []
+        finding_ids = set()
+        for finding_index, finding_row in enumerate(pullfrog_rows, 1):
+            finding = validate_finding(finding_row, f"{label}.pullfrog_findings[{finding_index}]")
+            if finding["id"] in finding_ids:
+                die(f"{label} has duplicate Pullfrog finding id: {finding['id']}")
+            finding_ids.add(finding["id"])
+            match = finding["match_expected"]
+            if match is not None and match not in expected_ids:
+                die(f"{label}.pullfrog_findings[{finding_index}] refers to unknown expected finding: {match}")
+            if match is not None:
+                expected_scoring = next(item["scoring"] for item in expected if item["id"] == match)
+                if finding["scoring"] != expected_scoring:
+                    die(f"{label}.pullfrog_findings[{finding_index}] scoring does not match its expected finding")
+            findings.append(finding)
+        cases.append({
+            "case_id": case_id,
+            "source_pr": row["source_pr"],
+            "base_sha": base_sha,
+            "head_sha": head_sha,
+            "execution": execution,
+            "expected_findings": expected,
+            "pullfrog_findings": findings,
+        })
+    missing = sorted(set(fixed_cases) - case_ids)
+    if missing:
+        die("judgments are missing fixed evaluation cases: " + ", ".join(missing))
+    return judge, cases
+
+
+def count_case(case):
+    matched_expected = set()
+    main_expected = [item for item in case["expected_findings"] if item["scoring"] == "main"]
+    main_expected_ids = {item["id"] for item in main_expected}
+    true_positive = 0
+    false_positive = 0
+    rows = []
+    for finding in case["pullfrog_findings"]:
+        match = finding["match_expected"]
+        main = finding["scoring"] == "main"
+        scored_match = main and match is not None and match in main_expected_ids and finding["class"] in SCORED_CLASSES
+        duplicate = scored_match and match in matched_expected
+        if scored_match:
+            matched_expected.add(match)
+        if not main:
+            outcome = "out-of-scope" if finding["class"] == "範囲外" else "auxiliary"
+        elif scored_match and not duplicate:
+            outcome = "tp"
+            true_positive += 1
+        else:
+            outcome = "fp"
+            false_positive += 1
+        rows.append((finding, outcome))
+    major_expected = [item for item in main_expected if item["severity"] == "major" and item["class"] in SCORED_CLASSES]
+    missed = [item for item in major_expected if item["id"] not in matched_expected]
+    return {
+        "tp": true_positive,
+        "fp": false_positive,
+        "fn": len(missed),
+        "major_total": len(major_expected),
+        "major_matched": len(major_expected) - len(missed),
+        "finding_rows": rows,
+        "missed": missed,
+        "auxiliary_expected": [item for item in case["expected_findings"] if item["scoring"] == "auxiliary"],
+        "auxiliary_pullfrog": [item for item in case["pullfrog_findings"] if item["scoring"] == "auxiliary"],
+    }
+
+
+def mdcell(value):
+    return str(value).replace("|", "\\|").replace("\n", " ")
+
+
+def ratio(numerator, denominator):
+    if denominator == 0:
+        return "n/a"
+    return f"{numerator / denominator:.3f}"
+
+
+def render(judge, cases):
+    totals = {"tp": 0, "fp": 0, "fn": 0, "major_total": 0, "major_matched": 0}
+    per_case = []
+    for case in cases:
+        counted = count_case(case)
+        for key in totals:
+            totals[key] += counted[key]
+        per_case.append((case, counted))
+    precision_denominator = totals["tp"] + totals["fp"]
+    lines = [
+        "# Pullfrog replay 評価集計",
+        "",
+        f"judge: model={judge['model_id']} calls={judge['calls']} input_tokens={judge['input_tokens']} output_tokens={judge['output_tokens']} cost={judge['cost']}",
+        f"適合率: {ratio(totals['tp'], precision_denominator)} ({totals['tp']}/{precision_denominator})",
+        f"再現率: {ratio(totals['major_matched'], totals['major_total'])} ({totals['major_matched']}/{totals['major_total']})",
+        f"誤検知: {totals['fp']} 件",
+        f"重大な見落とし: {totals['fn']} 件",
+        f"補助記録: 期待 {sum(len(counted['auxiliary_expected']) for _case, counted in per_case)} 件 / Pullfrog {sum(len(counted['auxiliary_pullfrog']) for _case, counted in per_case)} 件",
+        "",
+        "## ケースごとの集計",
+        "",
+        "| case | 元 PR | 対象 PR | TP | FP | FN |",
+        "|---|---:|---:|---:|---:|---:|",
+    ]
+    for case, counted in per_case:
+        lines.append(f"| {mdcell(case['case_id'])} | {case['source_pr']} | {mdcell(case['execution']['target_repo'])}#{case['execution']['target_pr']} | {counted['tp']} | {counted['fp']} | {counted['fn']} |")
+    lines.extend(["", "## 実行の版", "", "| case | instructions | action | model | taxonomy | run | started_at |", "|---|---|---|---|---|---|---|"])
+    for case, _counted in per_case:
+        execution = case["execution"]
+        lines.append(
+            f"| {mdcell(case['case_id'])} | instructions={execution['instructions_sha']} | action={mdcell(execution['action_version'])} | model={mdcell(execution['model_id'])} | taxonomy={mdcell(execution['taxonomy_version'])} | {mdcell(execution['run_url'])} | {mdcell(execution['started_at'])} |"
+        )
+    lines.extend(["", "## Pullfrog 指摘の判定", "", "| case | finding | class | outcome | match | basis |", "|---|---|---|---|---|---|"])
+    for case, counted in per_case:
+        for finding, outcome in counted["finding_rows"]:
+            match = finding["match_expected"] or "-"
+            lines.append(f"| {mdcell(case['case_id'])} | {mdcell(finding['id'])} | {mdcell(finding['class'])} | {outcome} | {mdcell(match)} | {mdcell(finding['basis'])} |")
+    lines.extend(["", "## 重大な見落とし", "", "| case | expected | class | basis |", "|---|---|---|---|"])
+    for case, counted in per_case:
+        for expected in counted["missed"]:
+            lines.append(f"| {mdcell(case['case_id'])} | {mdcell(expected['id'])} | {mdcell(expected['class'])} | {mdcell(expected['basis'])} |")
+    lines.extend(["", "## 補助の期待指摘", "", "| case | expected | class | severity | basis |", "|---|---|---|---|---|"])
+    for case, counted in per_case:
+        for expected in counted["auxiliary_expected"]:
+            lines.append(f"| {mdcell(case['case_id'])} | {mdcell(expected['id'])} | {mdcell(expected['class'])} | {expected['severity']} | {mdcell(expected['basis'])} |")
+    return "\n".join(lines) + "\n"
+
+
+def main(argv):
+    parser = argparse.ArgumentParser(prog="scripts/pullfrog-eval-report", description="Render Pullfrog replay evaluation metrics as Markdown.")
+    parser.add_argument("--cases", required=True, help="fixed evaluation cases JSON")
+    parser.add_argument("--judgments", required=True, help="LLM judge output JSON")
+    args = parser.parse_args(argv)
+    judge, cases = validate(load_json(args.judgments, "judgments"), load_fixed_cases(args.cases))
+    sys.stdout.write(render(judge, cases))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main(sys.argv[1:]))
