@@ -26,7 +26,7 @@ pelway/evidence/<label>-<sha>/<run-id>/
 | `env-check.txt` | 現行: 起動対象の PID、実行ファイル、listen endpoint、環境の照合結果。将来の surface では、起動引数の照合結果も同じファイルに記録する。 |
 | `tools.txt` | 使った実行ファイルの種類と version。 |
 | `build.json` / `build.log` | build 対象、artifact、compiler の結果。client build で JSON が無い場合は、同等の artifact 記録と log に読み替える。 |
-| `network.txt` | 現行: `ss` で取得した TCP/UDP の socket snapshot のうち、この run の PID または待ち受け address に関係する行と、取得失敗や検査失敗の印を残す。集計処理まで進んだ場合は最後の集計行を残すが、開いているファイルの検査、`ss` の inode 突き合わせ、種類を確かめられないソケットの検出で先に失敗した場合は、失敗の印だけが残り、集計行は残らない。スナップショットの間や観測区間外、TCP/UDP 以外の通信が未検証であることは `summary.txt` の PASS の判定行に書く。FAIL の判定行は `network.txt` と `proc-fd.txt` を指すだけで、この注記を繰り返さない。将来の surface では、観測区間、対象 process/address/protocol、取得方式、欠測の有無を `network.txt` に書き、その範囲内で検出した listen/connect/非 loopback を判定する。範囲外の通信は未検証と書く。 |
+| `network.txt` | 現行: `ss` で取得した TCP/UDP の socket snapshot のうち、この run の PID または待ち受け address に関係する行と、取得失敗や検査失敗の印を残す。`network_check` の集計処理まで進み、集計行の書き込みに成功した場合は最後の集計行を残す。開いているファイルの検査、`ss` の inode 突き合わせ、種類を確かめられないソケットの検出で先に失敗した場合は、それまでに書いた観測行を残したまま失敗の印を足し、集計行を書かずに戻る。集計処理まで進んでも、集計行の書き込みに失敗すればネットワークの検査は FAIL になる。`network_check` まで進まずに止まった run では、集計行、`network_check` の失敗の印、`summary.txt` のネットワーク判定行は無く、最初の HTTP 要求の前に止まった run では `network.txt` 自体も無い。スナップショットの間や観測区間外、TCP/UDP 以外の通信が未検証であることは `summary.txt` の PASS の判定行に書く。FAIL の判定行は `network.txt` と `proc-fd.txt` を指すだけで、この注記を繰り返さない。将来の surface では、観測区間、対象 process/address/protocol、取得方式、欠測の有無を `network.txt` に書き、その範囲内で検出した listen/connect/非 loopback を判定する。範囲外の通信は未検証と書く。 |
 | `proc-fd.txt` | run が所有した process/fd/socket の一覧と許可範囲の確認。 |
 | `server.stdout` / `server.stderr` | 起動対象の出力。client-ui では `ui/app.log` に対応付ける。 |
 | `cleanup.txt` | cleanup の操作と結果。残存物があれば FAIL として扱う根拠。 |
