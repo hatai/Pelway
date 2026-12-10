@@ -51,9 +51,9 @@
 
 ## 実装者メモ（round 1）
 
-対象 head: 未記入（push 後に記入）
+対象 head: fab892e66cc0042187c20e7adaaec52b55450a69
 
-1. 詰まった箇所: 手順 6: sandbox の `/tmp` 所有者では verify-run の証拠検査が落ちたため、owner が hatai で短い `/dev/shm` を TMPDIR にした。最後の full `mise run verify` は exit 0、`script-test: 100 tests ok`、`Finished in 484.70s`（log: `.eval-workspace/issue-1030/verify-final-r1-devshm-root.log`）。z.ai Coding Plan の key と Pullfrog console の実機確認は人手待ちで、judge の実実行と live replay は未実施。
+1. 詰まった箇所: 手順 6: sandbox の `/tmp` 所有者では verify-run の証拠検査が落ちたため、owner が hatai で短い `/dev/shm` を TMPDIR にした。最後の full `mise run verify` は exit 0、`script-test: 100 tests ok`、`Finished in 484.70s`（log: `.eval-workspace/issue-1030/verify-final-r1-devshm-root.log`）。z.ai Coding Plan の key と Pullfrog console の実機確認は人手待ちで、judge の実実行と live replay は未実施。実装コミットの push は成功したが、`scripts/pullfrog-eval-report` が新規 executable file のため `agent-gh-resign` の `createCommitOnBranch` に載らず、署名なしのまま残った。
 2. 曖昧だった文: 「既存 PR に投稿なしで当てられるなら fork は不要で本体で進める。」（Issue #1030 の 2026-12-10 23:35 JST の hatai 決定コメント）
 3. 仮定と解釈: 「投稿なし」は review・comment・status を元 PR に残さず console だけで結果を読める状態と解釈した。本体実行と copy repo 実行の両方を監査できるよう、版の組とは別に `target_repo`・`target_pr` を記録する解釈を選び、`copy_pr` だけを必須にする解釈は選ばなかった。文脈継続の確認に使う 2 回目の run は集計に入れない。
 4. 足りなかった情報・検証手段: z.ai Coding Plan の API key、console で固定 head を指定できるか、結果を console 内に留められるか、copy repo への ref push で verify ゲートを外す hatai 承認。
