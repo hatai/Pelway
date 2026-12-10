@@ -51,3 +51,10 @@
 2. 曖昧だった文: 「実行方法の決定」。実機確認の完了ではなく、ソース確認に基づく評価開始時の運用決定と解釈し、文書にその一文を足した。
 3. 仮定と解釈: 実機で確認できない前提を隠したまま `Closes` にするより、確認の手段と未確認の範囲を明示して部分 PR として残す方を選んだ。#1030 で summary snapshot・z.ai 応答・console 権限を実機確認する。
 4. 足りなかった情報・検証手段: `mise run verify` は前回と同じ環境起因が残るため、round 2 では `mise run verify-static`（exit 0）と `mise run pr-size`（exit 0、`+195 / -0`）を確認した。push は前回と同じ理由で `PELWAY_AGENT_SKIP_VERIFY_GATE=1` を使う。
+
+
+### main の取り込み（CI 修正）
+
+対象 head: 5d4fb6afcaf06c450bc3533ecba49a3e79b79ef6
+
+ready 後の CI で `static` が `cargo-deny` の yanked crate `ecdsa 0.17.0` で失敗した。差分は Markdown のみで原因は main 側の `Cargo.lock` であり、main では `ecdsa 0.17.1` への修正が入っていたため、merge で `origin/main` を取り込んだ。コンフリクトはなかった。取り込み後の確認は `mise run verify-static` exit 0（shellcheck 136 files / 0 findings）と `mise run pr-size` exit 0（`+216 / -0`）。マージコミットは `agent-gh-resign` が GitHub API で表現できないため署名なしのままである。
