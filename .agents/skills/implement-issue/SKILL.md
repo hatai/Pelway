@@ -280,7 +280,7 @@ PR の必須チェック（`mise run verify` と `pr-size`）が通ったら、�
 
 委託の直前に、main の最新の `docs/dev-environment.md` で、割り当てる担当と回し先の両方の節（「専用 home での確認」と「レビュー担当の Claude」）の `保留中:` の行の有無を確かめる。保留の間は、使えない担当の番をもう片方の担当に回し（Codex の保留なら Claude、Claude の保留なら Codex）、両方使えなければ人間に知らせる。主担当の継続の試行が有効な期間でも、追加のレビュー担当が使えないときの回し方はこの決まりのままとする。
 
-主担当の継続の試行が有効な期間の抜き取り対象の通常 PR では、主担当の交代と確認保留の振り替えを適用した後の実効担当で、抜き取りの独立性を確かめる。実効の `sampling` の担当が、同じ SHA の抜き取り以外の必要なレビュー担当（現在有効な主担当を含む）と重なるときは、抜き取りを委託せず、その round の必要な実行にも含めない。設定どおりの `sampling` の担当が現在有効な主担当と同じときはラウンドサマリーに `sampling: skipped reason=owner-overlap`、確認保留の振り替えなどで重なったときは `sampling: skipped reason=no-independent-reviewer` を書く。独立しているときだけ抜き取りを委託し、ラウンドサマリーに `sampling: done agent=<agent> run=<委託記録のコメント ID>` を書く。最初の抜き取り委託では独立していたが、投稿の無い失敗の後の再委託時に新たに重なったときも再委託せず、その round は `sampling: skipped reason=no-independent-reviewer` にする。投稿済みの抜き取りレビューは遡って取り消さない。
+主担当の継続の試行が有効な期間の抜き取り対象の通常 PR では、主担当の交代と確認保留の振り替えを適用した後の実効担当で、抜き取りの独立性を確かめる。実効の `sampling` の担当が、同じ SHA の抜き取り以外の必要なレビュー担当（現在有効な主担当を含む）と重なるときは、抜き取りを委託せず、その round の必要な実行にも含めない。設定どおりの `sampling` の担当が現在有効な主担当と同じときはラウンドサマリーに `sampling: skipped reason=owner-overlap head=<そのときの対象 SHA>`、確認保留の振り替えなどで重なったときは `sampling: skipped reason=no-independent-reviewer head=<そのときの対象 SHA>` を書く。独立しているときだけ抜き取りを委託し、ラウンドサマリーに `sampling: done agent=<agent> run=<委託記録のコメント ID> head=<レビュー対象の SHA>` を書く。最初の抜き取り委託では独立していたが、投稿の無い失敗の後の再委託時に新たに重なったときも再委託せず、その round には `sampling: skipped reason=no-independent-reviewer head=<再委託をやめた対象 SHA>` を書く。投稿済みの抜き取りレビューは遡って取り消さない。
 
 `delegate_task` で、ラウンドごとに新規に委託する（同じ委託への追記送信はしない）。task の最初の 2 行は次のとおりにする（1 行目が skill 指示、2 行目が割り当ての行。`Guard:` の行は下の段落で足す）:
 
@@ -473,7 +473,7 @@ owner: primary=<agent> model=<model> secondary=<secondary>
 owner-change: no reason=none
 ```
 
-主担当の継続の試行の対象で、抜き取り対象の通常 PR（PR 番号を 4 で割った余りが 0）では、さらに `sampling:` の行を必ず入れる。抜き取りを委託しなかった round は `sampling: skipped reason=<owner-overlap|no-independent-reviewer>`、独立した抜き取りを委託した round は `sampling: done agent=<agent> run=<委託記録のコメント ID>` と書く。`<委託記録のコメント ID>` は、その round の抜き取りレビューの末尾行の `run=` と同じ値で、その実行を委託した `[review-request]` コメントの ID である。失敗して投稿が無かった実行の ID ではなく、実際に投稿があった再委託の ID を使う。どちらでもない自由文にしない。抜き取り対象でない PR と高リスクの PR ではこの行を書かない。
+主担当の継続の試行の対象で、抜き取り対象の通常 PR（PR 番号を 4 で割った余りが 0）では、さらに `sampling:` の行を必ず入れる。抜き取りを委託しなかったときは `sampling: skipped reason=<owner-overlap|no-independent-reviewer> head=<対象 SHA>`、独立した抜き取りを委託したときは `sampling: done agent=<agent> run=<委託記録のコメント ID> head=<レビュー対象の SHA>` と書く。同じ round で実施と省略の両方があったときは、SHA・委託 ID ごとに複数行を書き、どちらか一方だけで丸めない。`<委託記録のコメント ID>` は、その round の抜き取りレビューの末尾行の `run=` と同じ値で、その実行を委託した `[review-request]` コメントの ID である。失敗して投稿が無かった実行の ID ではなく、実際に投稿があった再委託の ID を使う。どちらでもない自由文にしない。抜き取り対象でない PR と高リスクの PR ではこの行を書かない。
 
 このステップで止まる条件（「止まる条件」の表の行）: `error:` が `設定の不備:` で始まる `failed`（再委託しない）、委託の結果を投稿に結び付けられない、round 4 以降のセキュリティ停止、ラウンドサマリーの履歴から round の記録を確かめられない、委託が 2 回連続で `failed`、Draft の解除の直前の `effective` の JSON の `missing` に担当が入る。
 
