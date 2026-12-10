@@ -1750,6 +1750,70 @@ export CALL_LOG="$ROOT/hint_streams.log"
 hint_stdout="$(FAKE_GH_HINT=1 bash "$SCRIPT" dev pr view 1 2>/dev/null)"
 [[ "$hint_stdout" == STDOUT-BODY ]] || failures+=("hint_streams: stdout is '$hint_stdout', want only STDOUT-BODY")
 
+# --- #684: dev の gh 経路の許可リスト（事故防止。拒否は fnox と gh の前）---
+dev_reject() {
+  local name="$1"
+  shift
+  run "$name" dev "$@"
+  [[ "$RC" == 2 ]] || failures+=("$name: exit $RC, want 2")
+  expect_no_calls "$name"
+}
+
+dev_reject dev_rejects_auth_token auth token
+dev_reject dev_rejects_auth_status auth status
+dev_reject dev_rejects_auth_git_credential auth git-credential
+dev_reject dev_rejects_pr_merge pr merge 1
+dev_reject dev_rejects_api_graphql_mutation api graphql -f query='mutation { createCommitOnBranch(input: {}) { commit { oid } } }'
+dev_reject dev_rejects_api_graphql_input api graphql --input /dev/null
+dev_reject dev_rejects_api_graphql_missing_query api graphql -f owner=hatai
+dev_reject dev_rejects_git_commit_create api repos/hatai/Pelway/git/commits -X POST --input /dev/null
+dev_reject dev_rejects_git_ref_create api repos/hatai/Pelway/git/refs -X POST --input /dev/null
+dev_reject dev_rejects_git_ref_update api repos/hatai/Pelway/git/refs/heads/x -X PATCH --input /dev/null
+dev_reject dev_rejects_git_tree_create api repos/hatai/Pelway/git/trees -X POST --input /dev/null
+dev_reject dev_rejects_git_blob_create api repos/hatai/Pelway/git/blobs -X POST --input /dev/null
+dev_reject dev_rejects_git_blob_create_input_first api --input /dev/null repos/hatai/Pelway/git/blobs -X POST
+dev_reject dev_rejects_unlisted_write api repos/hatai/Pelway/branches/main/protection -X PUT --input /dev/null
+dev_reject dev_rejects_full_url api https://api.github.com/repos/hatai/Pelway/git/commits -X POST --input /dev/null
+
+run dev_allows_api_get dev api repos/hatai/Pelway/pulls/1/reviews --paginate --jq '.[]'
+[[ "$RC" == 0 ]] || failures+=("dev_allows_api_get: exit $RC, want 0 ($OUT)")
+expect_log dev_allows_api_get "ARGS=api repos/hatai/Pelway/pulls/1/reviews --paginate --jq .[]"
+
+run dev_allows_git_data_get dev api repos/hatai/Pelway/git/refs/heads/main
+[[ "$RC" == 0 ]] || failures+=("dev_allows_git_data_get: exit $RC, want 0 ($OUT)")
+
+run dev_allows_pr_title_patch dev api --method PATCH /repos/hatai/Pelway/pulls/1 --input /dev/null
+[[ "$RC" == 0 ]] || failures+=("dev_allows_pr_title_patch: exit $RC, want 0 ($OUT)")
+
+run dev_allows_issue_comment_post dev api repos/hatai/Pelway/issues/1/comments -X POST --input /dev/null
+[[ "$RC" == 0 ]] || failures+=("dev_allows_issue_comment_post: exit $RC, want 0 ($OUT)")
+
+run dev_allows_graphql_query dev api graphql -f query='query { viewer { login } }' --jq .data.viewer.login
+[[ "$RC" == 0 ]] || failures+=("dev_allows_graphql_query: exit $RC, want 0 ($OUT)")
+
+run dev_allows_pr_comment_reply dev api repos/hatai/Pelway/pulls/1/comments/2/replies -f body=test
+[[ "$RC" == 0 ]] || failures+=("dev_allows_pr_comment_reply: exit $RC, want 0 ($OUT)")
+
+run dev_allows_job_log_get dev api repos/hatai/Pelway/actions/jobs/123/logs --allow-escape-sequences
+[[ "$RC" == 0 ]] || failures+=("dev_allows_job_log_get: exit $RC, want 0 ($OUT)")
+
+# round 4 (review must-fix): 連結ショートハンドと未知の引数は解析不能として拒否する（fail-closed）。
+dev_reject dev_rejects_concat_method_delete api repos/hatai/Pelway/git/refs/heads/x -XDELETE
+dev_reject dev_rejects_concat_field_commit api repos/hatai/Pelway/git/commits -fmessage=x
+dev_reject dev_rejects_concat_method_merge api repos/hatai/Pelway/pulls/1/merge -XPUT
+dev_reject dev_rejects_unknown_long_flag api repos/hatai/Pelway/issues --bogus-flag
+dev_reject dev_rejects_hostname api repos/hatai/Pelway/issues --hostname evil.example.com
+dev_reject dev_rejects_hostname_eq api repos/hatai/Pelway/issues --hostname=evil.example.com
+
+run dev_allows_milestone_post dev api repos/hatai/Pelway/milestones -f title=x
+[[ "$RC" == 0 ]] || failures+=("dev_allows_milestone_post: exit $RC, want 0 ($OUT)")
+
+run dev_allows_placeholder_issue_post dev api 'repos/{owner}/{repo}/issues' -f title=x
+[[ "$RC" == 0 ]] || failures+=("dev_allows_placeholder_issue_post: exit $RC, want 0 ($OUT)")
+
+run dev_allows_placeholder_comment_post dev api 'repos/{owner}/{repo}/issues/1/comments' -X POST --input /dev/null
+[[ "$RC" == 0 ]] || failures+=("dev_allows_placeholder_comment_post: exit $RC, want 0 ($OUT)")
+
 if ((${#failures[@]})); then
   printf 'FAIL %s\n' "${failures[@]}"
   exit 1

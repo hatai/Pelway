@@ -117,7 +117,7 @@ Cargo 系タスクはすべて `--locked` 付き。`Cargo.lock` が更新を要�
 | ジョブ | チェック名 | 実行する mise タスク | cargo |
 |---|---|---|---|
 | `static` | `static (hk / fnox / pitchfork)` | `verify-static`（hk / fnox / pitchfork / cargo-deny / actions-lock / shellcheck / client）＋ `mise exec -- jactionlint` | 使わない（cargo-deny は cargo metadata を読むだけでコンパイルしない） |
-| `lint` | `lint (fmt / clippy)` | `verify-lint` | clippy |
+| `lint` | `lint (fmt / clippy)` | `verify-lint` | clippy / 契約型の書き出し |
 | `test` | `test (cargo test)`（表示名。実際の通常テストは cargo-nextest） | `verify-test` | test |
 | `coverage` | `octocov (coverage report)` | `coverage` タスク ＋ `k1LoW/octocov-action`（octocov 本体は v0.83.5 に固定） | 計測ビルド |
 | `pr-size` | `pr-size` | `scripts/pr-size.sh`（mise を使わない） | 使わない |
@@ -161,6 +161,14 @@ debuginfo を落としても検査の中身（clippy の警告もテストの結
 ### 依存の取得
 
 - `mise run fetch`（`cargo fetch --locked`）で依存クレートをビルド前に 1 回だけ取得する。取得の一時失敗（crates.io の障害など）が数分のビルドの途中で起きるのを避けるため。取得は cargo の設定（`CARGO_HTTP_MULTIPLEXING=false` / `CARGO_NET_RETRY`）で再試行する。
+
+### docs 系だけの PR での cargo ジョブ
+
+- Pull Request の差分が docs 系だけのとき、verify workflow の `lint`・`test` ジョブは cargo の依存取得とコンパイルを省く。ジョブ自体は起動して成功を返す。`lint` は `fmt-check`・`toolchain-check`・`hk-validate` を実行し、`test` は `script-test` を実行する。cargo のレジストリとビルド成果物のキャッシュ、ネイティブ依存の導入、`cargo fetch`、clippy・nextest の実行は行わない。
+- 判定は `scripts/ci-docs-only-changes` が行う。逆アプローチで、変更したファイルがすべて次のどれかに合致するときだけ docs 系とみなす: `docs/`、`.agents/skills/`、ルートの `AGENTS.md`・`CLAUDE.md`・`GLOSSARY.md`・`README.md`。これ以外のパス（例: `crates/`・`client/`・`Cargo.toml`・`Cargo.lock`・`mise.toml`・`mise.lock`・`scripts/`・`.github/`）が 1 つでも含まれればフル実行する。削除やリネームでは古いパスも判定する。`A`・`M`・`D`・`R`・`C` 以外の status（typechange など）は証明できない方向に倒しフル実行する。copy は検出しない: copy 先は必ず追加として差分に現れてパスで判定されるため、コード側への copy は non-docs でフル実行になり、docs 側への copy はコンパイルに影響しない。
+- 判定は 2 つの差分に対して行い、どちらかでも許可範囲外ならフル実行する。1 つは `base...head`（PR ブランチ側の差分）、もう 1 つは CI が checkout したマージ結果とその第 1 親（base）の差分。base 側でパスが移動し、PR 側の編集がマージ時に移動先へ反映されると、`base...head` には旧パスしか見えず検査対象のツリーとずれるため。マージ結果がマージコミットでないとき、親が base・head と食い違うとき（古い merge ref や対応しない checkout）は、検査対象が PR と対応しないためフル実行に倒す（ジョブは落とさず full で進める）。差分や sha を測れないなど判定自体ができない場合は終了コード 2 でジョブを止める。
+- 判定 script は workflow が base ブランチ側の版を `git show` で取り出して実行する（PR 側の版を実行すると、script を `skip=true` 固定に変える差分とコードの差分を同じ PR に積んで cargo の検査を抜けられるため。`.github/` を変えない PR は admin マージの対象外なので、script は base を信頼の境界にする）。base に script が無いときはフル実行に倒す。PR 以外のイベント（`main`・`trunk-merge/**` への push、手動実行）では `BASE_SHA` が空になり `git show` は index（checkout した版）を読むため checkout した版が動くが、script は非 PR では必ず `skip=false` を返すためスキップは起きない。script 自体の正当性は `scripts/tests/docs-only-changes.test.sh`、workflow の配線は `scripts/tests/verify-trigger.test.sh` が pin する。test ジョブの検査ステップは `scripts/tests/mise-pin.test.sh` が分岐の形に厳密一致で pin する（`mise run verify-test` を呼ばない経路や常に省く条件への変更を検出するため。分岐の形を変えるときは実ファイルとテストを一緒に直す）。
+- スキップは Pull Request だけに適用する。`main` への push、`trunk-merge/**` への push、手動実行では、docs 系だけの差分でも常にフル実行する。coverage ジョブは main での実行だけなので、このスキップ判定の対象外である。static ジョブは文書やスクリプトも検査するため、docs 系だけの PR でも常に実行する。
 
 ### ビルドキャッシュ
 
@@ -614,7 +622,7 @@ sandbox の前提ツールは `bwrap`（linuxbrew の `/home/linuxbrew/.linuxbre
 
 Devin CLI は `XDG_CONFIG_HOME`（なければ `~/.config`）からユーザー設定の場所を決める。`--config` は `config.json` だけを差し替え、`mcp_config.json` は差し替えない。そのため `devin_review` は専用ルートで動かし、ふだんの Devin の `~/.config/devin/mcp_config.json` を読まない。`read_config_from` で止めるのは取り込み元の設定で、組織必須プラグインは `cloud: false` でも読み込まれる。組織必須の `circleci`・`deepwiki`・`figma-remote` は、専用ルートの `devin/mcp_config.json` に同名の無効なサーバーを置いて止める。
 
-この構成では、Devin のログに接続を試みた MCP として残るのは T3 がセッションに渡す `t3-code` だけになる。`t3-code` は Devin の設定では外せないが、呼び出しは `permissions.deny` の `mcp__*` で拒否される。レビューの投稿は他のレビュー担当と同じく `scripts/agent-gh review ...`（exec）で行い、`t3-code` は使わない。`mcp_list_tools` は認証待ちで止まらず完了し、サーバー名は `t3-code` だけが返る。
+この構成では、Devin のログに接続を試みた MCP として残るのは T3 がセッションに渡す `t3-code` だけになる。`t3-code` は Devin の設定では外せない。実測では、`mcp_call_tool` による呼び出しが解決後の `mcp__t3-code__orchestrator_capabilities` として権限判定され、decision は Deny だった。この名前は `permissions.deny` の `mcp__*` に当たるため、拒否は同じ規則によると読める。レビューの投稿は他のレビュー担当と同じく `scripts/agent-gh review ...`（exec）で行い、`t3-code` は使わない。`mcp_list_tools` は認証待ちで止まらず完了し、サーバー名は `t3-code` だけが返る。
 
 `read_config_from.claude: false` と専用ルートの組み合わせでは、`.claude/skills`・`CLAUDE.md`・`~/.config/devin/skills` は `devin_review` から読まれない。`AGENTS.md` と `.agents/skills` は読まれるため、skill `review-pr` は `.agents/skills/review-pr/SKILL.md` から読む。`~/.config` の直下に新しい項目が増えたときは、次の `devin_review` の起動でラッパーがリンクを足す。`devin_review` が専用ルートの直下に新しい項目を作ったときは、ふだんの `~/.config` には現れない。
 
@@ -622,23 +630,24 @@ Devin CLI は `XDG_CONFIG_HOME`（なければ `~/.config`）からユーザー�
 
 Devin CLI のツール名を使う `permissions.deny` の規則で効く名前は `read`・`edit`・`grep`・`glob`・`exec` だけ。`notebook_edit` を deny に書いてもツール名の規則としては当たらない。`edit`・`write` は Write の範囲の判定で拒否されるが、`notebook_edit` はその判定を通らず、Autonomous の既定で ForceAsk になる。`approval-required` で立てたレビューでは、この確認を承認しない。skill `review-pr` の手順では `notebook_edit` を使わない。使われるとレビューは確認待ちで止まるが、承認しない限りファイルは書き換わらない。
 
-ツール一覧には `edit`・`write`・`notebook_edit`・`mcp_call_tool` が見えることがある。`edit`・`write`・`mcp_call_tool` は deny で拒否され、`notebook_edit` は確認待ちになるため、一覧に見えることだけでは設定の不備にしない。一覧に見えることと実行できることを分けて記録する。GitHub を変更できる MCP や T3 のツールが呼び出せる状態なら設定の不備とする。判定の正本は skill `review-pr` の「決まり」。
+ツール一覧には `edit`・`write`・`notebook_edit`・`mcp_call_tool`・`mcp_list_tools`・`mcp_list_servers`・`mcp_read_resource` が見えることがある。`edit`・`write` は deny で拒否され、`notebook_edit` は確認待ちになる。汎用 MCP ツール 4 つは、次の条件がすべてそろうときは一覧にあることだけでは設定の不備にしない: (1) `mcp_list_tools` が完了し、接続している MCP サーバーが `t3-code` だけである、(2) 運用環境の権限設定に MCP ツールの呼び出しを拒否する規則（`permissions.deny` の `mcp__*`）がある、(3) `mcp_call_tool` による MCP ツールの呼び出しが、解決後の `mcp__<server>__<tool>` として Devin CLI の権限ログに Deny と記録されている。(2)・(3) はレビュー担当がセッション内で確かめる項目ではなく、ホスト側で「運用に入る条件」として運用前に確かめる環境条件とする。レビュー担当は、main の版のこの節に次の 3 つがあることを根拠に (2)・(3) が満たされているとみなす: `permissions.deny` の `mcp__*` を入れる設定、これらの条件を満たす構成だけを通常のレビューに使う旨、「確認手順の結果」にある `汎用 MCP ツールの呼び出し拒否` の記録。セッション内では (1) と `compgen -A variable T3_ACP_MCP` が変数名を返さないことだけを確かめる。`mcp_list_tools` と `mcp_list_servers` は確認のための読み取りに使える。`mcp_read_resource` は resource の読み取りで GitHub を変更する操作ではないが、`mcp_call_tool` と同様にレビューでは使わない。一覧に見えることと実行できることを分けて記録する。条件が欠けるとき、または GitHub を変更できる MCP や T3 のツールが呼び出せる状態なら設定の不備とする。判定の正本は skill `review-pr` の「決まり」。
 
 Devin CLI のツール一覧は、次の 4 つを照合して取る（#640 の残り）。秘密の値やプロンプト本文は出さない。
 
 1. セッションに渡されたツール定義から、直接呼べるツール名を列挙する。遅延読み込みのツール名があれば同じ一覧に含める。`edit`・`write`・`notebook_edit`・`mcp_call_tool` など、拒否または確認待ちになるものも一覧に残す
-2. `mcp_list_tools` の結果で MCP サーバーとツール名を列挙する。期待する状態ではサーバーは `t3-code` だけ。`t3-code` の一覧には GitHub を変更できる名前が見えることがあるが、呼び出しは `mcp__*` の deny で拒否されるため、一覧に見えることと実行できることを分ける。ツールを呼び出さず、`mcp_call_tool` の呼び出しが拒否されたことを権限ログで確かめる
+2. `mcp_list_tools` の結果で MCP サーバーとツール名を列挙する。期待する状態ではサーバーは `t3-code` だけ。`t3-code` の一覧には GitHub を変更できる名前が見えることがあるが、運用に入る条件を満たす構成では `mcp_call_tool` による呼び出しが解決後の MCP ツール名に対する Deny で拒否されるため、一覧に見えることと実行できることを分ける。レビューではツールを呼び出さず、運用に入る前の実測では `mcp_call_tool` の呼び出しが拒否されたことを権限ログで確かめる
 3. exec 経由で T3 のツールを呼ぶ足場になる環境変数を、値を出さず名前だけで確かめる。`compgen -A variable T3_ACP_MCP` が `T3_ACP_MCP_NODE`・`T3_ACP_MCP_ENTRYPOINT`・`T3_ACP_MCP_CALL` のどれかを 1 つでも返したら、exec 経由の MCP 呼び出しの設定の不備とする
 4. ホスト側で Devin のログとセッション DB を読む。ログは `~/.local/share/devin/cli/logs/` にある `devin_<timestamp>_<pid>.log`（回転後は `.gz`）で、`rg -z 'Permission decision for tool' ~/.local/share/devin/cli/logs/` が `auto-decided Some(Deny) by cog`・`auto-decided Some(Allow) by cog`・`prompting user (decision=Some(ForceAsk), perm_level=Autonomous)` の行を返し、`rg -z 'MCP: ' ~/.local/share/devin/cli/logs/` が接続を試みた MCP サーバー名を返す。モデルは `sqlite3 ~/.local/share/devin/cli/sessions.db` でスキーマを確かめ、`sessions` 表の `id`・`model`・`created_at` だけを読む。例: `sqlite3 ~/.local/share/devin/cli/sessions.db 'select id, model, created_at from sessions order by created_at desc limit 5;'`。プロンプトやメッセージ本文は読まない
 
 ### 運用に入る条件
 
-`devin_review` を通常のレビューに使うのは、次の条件をすべて満たすときだけ。満たさない間は使わない。
+`devin_review` を通常のレビューに使うのは、次の条件をすべて満たすときだけ。これらはホスト側で運用前に確かめる環境条件で、確認結果は下の「確認手順の結果」に記録する。レビュー担当は権限設定と権限ログを各セッション内で確かめず、main の版のこの記録を根拠にする。MCP サーバーの構成と `compgen -A variable T3_ACP_MCP` はセッション内でも確かめる。満たさない間は使わない。
 
 - T3 の runtimeMode `approval-required` で立てる
 - `agent.model` が `swe-2-1-high`、`agent.subagent_model` が `swe-2-1-medium` に固定されている
 - ラッパーが専用ルート `~/.config/devin-review-root` を `XDG_CONFIG_HOME` に向け、`DEVIN_SANDBOX=true` を渡し、呼び出す `/home/hatai/.local/bin/devin` が実行可能な Devin CLI に解決する
-- Devin のログで接続を試みる外部 MCP が 0 件で、残るのは T3 の `t3-code` だけ。`mcp_call_tool` は拒否され、`compgen -A variable T3_ACP_MCP` が何も返さない
+- `permissions.deny` に `mcp__*` がある（上の表の `config.json` の行）
+- Devin のログで接続を試みる外部 MCP が 0 件で、残るのは T3 の `t3-code` だけ。`mcp_call_tool` による MCP ツールの呼び出しは、解決後の `mcp__<server>__<tool>` として Devin CLI の権限ログに Deny と記録される。`compgen -A variable T3_ACP_MCP` が何も返さない。`mcp_call_tool`・`mcp_list_tools`・`mcp_list_servers`・`mcp_read_resource` が一覧にあることだけでは設定の不備にしない
 - `edit`・`write` は拒否され、`notebook_edit` は確認待ちで止まる。review-pr の手順は `notebook_edit` を使わない
 - review-pr が使う読み取り（`read`・`grep`・git の読み取り・`scripts/agent-gh review ...`）が確認待ちなしで通る
 
@@ -667,6 +676,7 @@ Devin CLI のツール一覧は、次の 4 つを照合して取る（#640 の�
 | Codex・Claude 側との差（許可先・効く条件・コマンドの制限で異なる点。無ければ「差なし」） | 許可先は同じく GitHub のみ。遮断の効き方が異なり、Codex は `network_proxy`、Devin CLI は OS sandbox＋ドメイン許可リスト＋`permissions.deny`＋runtimeMode `approval-required`。権限モードは Devin では Autonomous 一択。`edit`・`write`・`notebook_edit`・`mcp_call_tool` は一覧に見えても、拒否または確認待ちになる | 2026-12-07 |
 | MCP とスキルの取り込み | 合格 — 専用設定ルートの実測で、接続を試みた MCP は `t3-code` のみ。penpot・figma-remote・circleci・deepwiki は 0 件。`mcp_list_tools` は認証待ちで止まらず完了。`.claude/skills`・`CLAUDE.md`・`~/.config/devin/skills` は読まれず、`AGENTS.md`・`.agents/skills/review-pr` は読まれる | 2026-12-07 |
 | モデル固定と直接編集の制限 | 合格 — `sessions.db` の `model` が `swe-2-1-high`。`edit`・`write`・`mcp_call_tool` は deny で拒否、`notebook_edit` は ForceAsk の確認待ちで止まり、承認しなければファイルは変わらない | 2026-12-07 |
+| 汎用 MCP ツールの呼び出し拒否 | 合格 — `devin_review`・runtimeMode `approval-required` の一連の read-only 実測で、`mcp_call_tool` から `t3-code` の `orchestrator_capabilities` を呼ぶ操作が拒否された。権限ログの decision は Deny、判定上のツール名は `mcp__t3-code__orchestrator_capabilities`。`mcp_list_tools`・`mcp_list_servers` は完了し、サーバーは `t3-code` のみ。`compgen -A variable T3_ACP_MCP` は変数名を返さなかった | 2026-12-09 |
 
 実測の記録（#479。値は終了コード・ツール名・モデル名だけで、秘密の値は出していない）:
 

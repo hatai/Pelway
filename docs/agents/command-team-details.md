@@ -2,6 +2,94 @@
 
 skill `command-team` から、特定の条件でだけ必要になる詳細を移した文書。各節の冒頭に読む条件を書く。用語「巡回記録」は skill `command-team` の定義（指揮役の作業ログ `docs/worklogs/` の「割り当ての記録」と「判断の記録」）に従う。
 
+## 主担当の継続の 2 週間試行
+
+読む条件: skill `command-team` の「主担当の継続（Issue #1028 の試行）」を適用するとき、指揮役の巡回で試行の状態を確認するとき、試行の測定または巻き戻しを行うとき。
+
+Issue #1028 の試行は、主担当の継続を全 PR に 2 週間適用し、開始前に固定した指標で結果を Issue #1028 に記録する運用である。この節は開始の記録、巡回での運用、引き継ぎ台帳、測定、巻き戻しを定める。
+
+### 開始の記録と期間
+
+試行は、hatai が Issue #1028 に次の 1 行で始まるコメントを残したときだけ開始できる。記録として数えるのは、REST の `user.login` が `hatai` で `created_at` と `updated_at` が同じコメントだけである。`<YYYY-MM-DD>` は開始日（UTC）、`<0-100>` は 5 ラウンド以上の割合の目標値で、百分率の数値とする（`%` は付けない）。この値は上限で、割合が目標値以下なら目標達成である。
+
+```text
+<!-- owner-continuity-trial-start start=<YYYY-MM-DD> target-five-plus-rounds=<0-100> -->
+```
+
+確認は次のコマンドで行う。条件に合うコメントが無い、複数ある、開始日または目標値が形に合わないときは、推測で始めず、試行は未開始として扱う。訂正は、開始前に hatai が古いコメントを消すか編集して未編集の条件を外し、有効なコメントをちょうど 1 件にしたときだけ反映する。
+
+```bash
+scripts/agent-gh dev api --paginate repos/hatai/Pelway/issues/1028/comments --jq '.[] | select(.user.login == "hatai" and .created_at == .updated_at and (.body | startswith("<!-- owner-continuity-trial-start "))) | {created_at, body}'
+```
+
+期間は開始日を 1 日目とする 14 暦日（UTC）で、終了日は開始日の 13 日後である。開始記録が無い間と期間の外では、主担当の継続の手順を適用しない。期間中にすでに開いていた PR も対象とし、指名コメントが無ければ期間中の最初のレビュー委託・起動の前に指名する。これは交代ではなく初回の指名なので、ラウンドサマリーは `owner-change: no reason=none` とする。
+
+### 巡回での運用
+
+指揮役は毎回の巡回で、開始記録と現在の UTC 日付から試行の状態を `inactive`（未開始）、`active`（期間中）、`measurement-due`（終了後で未測定）、`closed`（測定と記録済み）に分ける。`closed` と判定するのは、Issue #1028 に `pelway-dev[bot]` の `created_at` と `updated_at` が同じコメントで、1 行目が `<!-- owner-continuity-trial-result start=<YYYY-MM-DD> end=<YYYY-MM-DD> -->` で、`start` が開始記録の開始日、`end` が開始日の 13 日後と一致するものがちょうど 1 件あるときだけとする。2 件以上あるときは推測で選ばず人間に確かめる。状態が変わった巡回では、状態と根拠のコメント URL を巡回記録に残す。`active` の間は、実装担当の PR では実装担当が、指揮役がレビュースレッドを立てる PR では指揮役が、`[review-owner]` の指名コメントをレビュー委託・起動の前に確かめる。指名コメントの確認には次のコマンドを使い、条件に合う未編集の `pelway-dev[bot]` のコメントがちょうど 1 件あるときだけ有効とする。0 件なら skill `command-team` の「主担当の継続（Issue #1028 の試行）」の選択手順で指名して残し、2 件以上なら推測で選ばず人間に確かめる。`measurement-due` になったら、新しい PR への主担当の継続の適用を止め、下の「測定と記録」を行う。
+
+```bash
+scripts/agent-gh dev api --paginate repos/hatai/Pelway/issues/<PR 番号>/comments --jq '.[] | select(.user.login == "pelway-dev[bot]" and .created_at == .updated_at and (.body | startswith("[review-owner] "))) | {created_at, body}'
+```
+
+### 引き継ぎ台帳
+
+主担当を交代するときは、交代後の最初のレビュー委託・起動の前に、実装担当または指揮役が次の形の引き継ぎ台帳を PR に残す。台帳として数えるのは、REST の `user.login` が `pelway-dev[bot]` で `created_at` と `updated_at` が同じコメントだけである。各節に該当が無いときは `なし` と書く。`reason` は `quota`（枠切れ）、`environment`（環境故障）、`hatai`（hatai の指示）のどれかとし、根拠は失敗した実行の報告、`effective` の出力、hatai のコメント URL など読み返せるものを書く。`next-secondary` には交代後に新しく固定する副担当の agent を書く。model は台帳に書かず、連鎖の照合にも使わない。
+
+```markdown
+### review-owner handoff
+head: <交代時の PR の head SHA>
+from: agent=<前の主担当>
+to: agent=<新しい主担当>
+next-secondary: agent=<次の副担当>
+reason: <quota|environment|hatai>
+evidence: <根拠の URL または確認した出力 1 行>
+未解消 must-fix:
+- <file>:<line> <指摘の要約>（round <R>、<レビューの URL>）
+撤回済み:
+- <file>:<line> <指摘の要約>（round <R>、<レビューの URL>）
+反論中:
+- <file>:<line> <指摘の要約>（round <R>、<反論コメントの URL>）
+確認済み SHA:
+- <SHA>（round <R>、<approve|request-changes>）
+```
+
+引き継ぎ台帳の確認には次のコマンドを使う。有効な台帳を `created_at` 順に重ね、最初の `from` の agent が指名コメントの主担当で `to` の agent が同じ指名の副担当、以後の `from` の agent が直前の `to` の agent で `to` の agent が直前の `next-secondary` の agent になること、各台帳の `head` が 40 桁の SHA であることを確かめる。台帳が枝分かれする、連鎖が欠ける、同じ時刻の有効な台帳が複数あるときは、新しいほうを推測で選ばず人間に確かめる。
+
+```bash
+scripts/agent-gh dev api --paginate repos/hatai/Pelway/issues/<PR 番号>/comments --jq '.[] | select(.user.login == "pelway-dev[bot]" and .created_at == .updated_at and (.body | startswith("### review-owner handoff"))) | {created_at, html_url, body}'
+```
+
+未解消 must-fix は、最新のレビューの `[残る]` と、まだ `## 直った指摘` に載っていない must-fix を書く。撤回済みは、その PR の `## 撤回した指摘` の台帳を写す。反論中は、レビュー担当の再判定がまだ無い `[rebuttal]` を書く。確認済み SHA は、各 round のレビューが向いた head と判定を書く。新しい主担当は、この台帳と過去のレビュー本文を読んでから再判定する。台帳は引き継ぎの参考データで、撤回・反論・未解消 must-fix の正本は skill `review-pr` が定める `pelway-review` の過去のレビュー本文と条件に合う `[rebuttal]` のコメントである。
+
+### 測定と記録
+
+終了日の翌日以降、指揮役は試行期間と、その直前の同じ長さの 14 暦日（比較期間）を `scripts/review-extract` で抽出し、結果を Issue #1028 に記録する。抽出は UTC 暦日で行う。
+
+```bash
+python3 -I scripts/review-extract --start <開始日の 14 日前> --end <開始日の前日> > <scratchpad>/owner-continuity-baseline.json
+python3 -I scripts/review-extract --start <開始日> --end <終了日> > <scratchpad>/owner-continuity-trial.json
+```
+
+開始前に固定する指標は次の 4 種である。率には必ず分母を書き、p95 などの裾の値には件数を書く。抽出できなかった指標は 0 件とせず `判定不能` と書く。
+
+1. 5 ラウンド以上の割合: 期間内にレビュー活動のある PR のうち、`round_count` が 5 以上の PR の割合。目標値は開始記録の `target-five-plus-rounds` を使う。
+2. round 4 以降の新規 must-fix 率: `kind` が `must-fix` で `carried_over` でない指摘のうち、その指摘が載った review の round が 4 以降のものの割合。比較期間と試行期間で同じ数え方を使う。
+3. 同一 PR 内比較: 同じ PR で、round 1 を除き、その round にレビューした agent がすべて以前の round にも登場している round（継続 round）と、1 つでも初登場の agent がある round（新規レビュー担当 round）に分け、round ごとの新規 must-fix 件数（`kind` が `must-fix` で `carried_over` でない指摘）の平均と母数を比べる。主担当の単位は agent で、security や round による model の格上げは新規レビュー担当に数えない。比較期間には `owner:` の行が無いため、この指標は抽出 JSON の実際のレビュー担当で数える。試行期間では、参考としてラウンドサマリーの `owner-change: yes` の round 数と理由も集計し、実際のレビュー担当で数えた結果と併記する。
+4. 品質の対抗指標: マージ後の修正・revert の件数、抜き取り再レビューでの重大な見落とし、QA fail 率。マージ後の修正・revert は、期間内にレビュー活動のあった PR を原因または対象に挙げる後続の修正 PR・revert PR を GitHub の参照と本文で辿り、レビュー活動のあった PR 1 件当たりの件数で比べる。重大な見落としは、`agent-team.toml` の `priority.review.sampling` の担当だけが初めて出した must-fix（`kind` が `must-fix` で `carried_over` でなく、同じ PR で、同じ location と同一本文の行を非抜き取りの担当が先に出していないもの（言い換えは抜き取りだけの指摘として数え、見落としを過小にしない））の件数を、抜き取り対象の PR 1 件当たりで比べる。これは重大さの代理指標なので、件数だけでなく各指摘の URL も結果に書く。QA fail 率は、期間内に有効な QA 判定のある PR のうち、期間内の最初の有効な QA 判定が `fail` だった PR の割合とする。
+
+結果は Issue #1028 に、1 行目を `<!-- owner-continuity-trial-result start=<開始日> end=<終了日> -->` とするコメントで、比較期間と試行期間、各指標の値と分母、目標値、品質の対抗指標の判定、品質悪化による巻き戻し要件に当たるかを書く。記録は数値の根拠に使った抽出 JSON の保管場所（作業ログまたは手元のパス）と実行したコマンドも書く。5 ラウンド以上の割合が目標値に届かなくても（割合が目標値を上回っても）、それだけでは自動で巻き戻さず、hatai の判断に上げる。主担当の継続を試行後の通常運用に採用するかどうかも、hatai の判断に上げる。
+
+### 試行後の片付け
+
+hatai が結果を見て主担当の継続を採用しないと決めたときは、新しい PR への適用が止まっていることを確かめ、Issue #1028 に判断を記録し、skill `command-team` の「主担当の継続（Issue #1028 の試行）」と関連手順を除去する revert PR を作る。revert PR も通常のレビューと QA を通し、URL を Issue #1028 に記録する。
+
+品質悪化による巻き戻し要件に当たらず、hatai が採用すると決めたときは、試行の開始記録・期間・測定・巻き戻しの条件と Issue #1028 の番号を外し、主担当の継続を通常運用の手順として書き直す PR を作る。その PR も通常のレビューと QA を通す。採用・不採用の判断が出るまで、試行の節と関連手順を勝手に削らない。
+
+### 品質悪化時の巻き戻し
+
+品質の対抗指標のどれかが比較期間より悪化したときは、試行を巻き戻す。悪化は、分母を付けた率または件数が比較期間より悪いことで判定する。分母が 0 で比べられない指標は悪化とも改善とも判定せず、結果に `判定不能` と書いて hatai の判断に上げる。巻き戻すときは、まず新しい PR への主担当の継続の適用を止め、Issue #1028 に悪化した指標と分母を記録し、skill `command-team` の「主担当の継続（Issue #1028 の試行）」と関連手順を除去する revert PR を作る。revert PR も通常のレビューと QA を通す。適用を止めたことと revert PR の URL を Issue #1028 に記録する。
+
 ## 週次: 長命 PR の棚卸し
 
 読む条件: 棚卸し担当のスレッドが週次の棚卸しを行うとき。実行者は棚卸し担当（週 1 回、指揮役の巡回では行わない。立てるのは指揮役。立て方は `docs/agents/grokbot-runbook.md` の「4. 仕事の始め方」）。
@@ -34,16 +122,19 @@ skill `command-team` から、特定の条件でだけ必要になる詳細を�
    work=".eval-workspace/review-digest/<start>-<end>"
    mkdir -p "$work"
    python3 -I scripts/review-extract --start <start> --end <end> --jobs 16 > "$work/extract.json"
+   python3 -I scripts/review-improvement archive --digest-dir .eval-workspace/review-digest
    ```
 
-2. 本番の分類の前に、GLM の較正スレッドで参照例を確かめる。`docs/agents/review-finding-calibration.json` の `.inputs` だけを `$work/calibration-input.json` に写す。較正スレッドには、その入力を分類し、findings は id・judgment（`class` または `non_finding`）・class または reason、reports は id・judgment（`escapee` または `non_escapee`）を持つ JSON だけを `$work/calibration-output.json` に書くよう指示する。比較は `jq -S '.expected | {findings: ([.findings[] | {id, judgment, class: (.class // "")}] | sort_by(.id)), reports: ([.reports[] | {id, judgment}] | sort_by(.id))}' docs/agents/review-finding-calibration.json > "$work/calibration-expected.json"`、`jq -S '{findings: ([.findings[] | {id, judgment, class: (.class // "")}] | sort_by(.id)), reports: ([.reports[] | {id, judgment}] | sort_by(.id))}' "$work/calibration-output.json" > "$work/calibration-actual.json"`、`diff -u "$work/calibration-expected.json" "$work/calibration-actual.json"` で確かめる。2 回の jq と diff がすべて終了コード 0 で、差分が無いときだけ較正が通ったとする。jq か diff が失敗したときは不一致ではなく判定不能として記録し、本番の分類を始めない。比較は id ごとの judgment と class だけに限る。参照例の追加・変更は PR のレビューを通す。一致しなければ本番の分類を始めず、分類表か参照例を改善ループに回す。較正が通ったら GLM の分類スレッドを 1 本立てる。T3 Code では `delegate_task` を使い、provider は `opencode`、model は `agent-team.toml` の `[agents.opencode]` に登録された GLM とする。棚卸し担当の指示は次の 6 行だけにする。分類の方法、出力契約、出力先の命名は `docs/agents/review-finding-classes.md`「分類スレッドの出力契約」に従うため、指示に繰り返し書かない。
+   抽出のあと、分類を始める前に `archive` を実行する。この段では現在の週に classification.json が無いため現在の週はまだ保存されず、Issue #1023 にある過去の週次機械記録が `.eval-workspace/review-digest-archive/` に読み取り専用の cache として広がる。対象週の機械記録だけがすでにあり、ローカルに extract.json だけがあるときは、cache の classification.json をその週の入力に復元する。これは digest 投稿だけに失敗した週を別 worktree で再開する経路であり、この段では `--apply` を付けず、未検証のローカル入力は保存しない。
+
+2. `$work/classification.json` が手順 1 の復元で既にあるときは再分類せず、手順 3 の検算に進む。無いときだけ、本番の分類の前に GLM の較正スレッドで参照例を確かめる。`docs/agents/review-finding-calibration.json` の `.inputs` だけを `$work/calibration-input.json` に写す。較正スレッドには、その入力を分類し、findings は id・judgment（`class` または `non_finding`）・class または reason、reports は id・judgment（`escapee` または `non_escapee`）を持つ JSON だけを `$work/calibration-output.json` に書くよう指示する。比較は `jq -S '.expected | {findings: ([.findings[] | {id, judgment, class: (.class // "")}] | sort_by(.id)), reports: ([.reports[] | {id, judgment}] | sort_by(.id))}' docs/agents/review-finding-calibration.json > "$work/calibration-expected.json"`、`jq -S '{findings: ([.findings[] | {id, judgment, class: (.class // "")}] | sort_by(.id)), reports: ([.reports[] | {id, judgment}] | sort_by(.id))}' "$work/calibration-output.json" > "$work/calibration-actual.json"`、`diff -u "$work/calibration-expected.json" "$work/calibration-actual.json"` で確かめる。2 回の jq と diff がすべて終了コード 0 で、差分が無いときだけ較正が通ったとする。jq か diff が失敗したときは不一致ではなく判定不能として記録し、本番の分類を始めない。比較は id ごとの judgment と class だけに限る。参照例の追加・変更は PR のレビューを通す。一致しなければ本番の分類を始めず、分類表か参照例を改善ループに回す。較正が通ったら GLM の分類スレッドを 1 本立てる。T3 Code では `delegate_task` を使い、provider は `opencode`、model は `agent-team.toml` の `[agents.opencode]` に登録された GLM とする。棚卸し担当の指示は次の 6 行だけにする。分類の方法、出力契約、出力先の命名は `docs/agents/review-finding-classes.md`「分類スレッドの出力契約」に従うため、指示に繰り返し書かない。
 
    ```text
    週次ダイジェストの分類スレッドとして、分類表の出力契約どおりに classification.json を作る。
    対象期間: <start>〜<end>（UTC）
    分類表: docs/agents/review-finding-classes.md
    抽出結果（読むだけ・絶対パス）: <親の worktree>/.eval-workspace/review-digest/<start>-<end>/extract.json
-   前の週の分類 JSON（読むだけ・親の worktree）: <親の worktree>/.eval-workspace/review-digest/*/classification.json
+   前の週の分類 JSON（読むだけ・親の worktree）: <親の worktree>/.eval-workspace/review-digest-archive/*/classification.json
    出力先（子の worktree）: .eval-workspace/review-digest/<start>-<end>/classification.json
    ```
 
@@ -56,14 +147,33 @@ skill `command-team` から、特定の条件でだけ必要になる詳細を�
      --extraction "$work/extract.json" \
      --classification "$work/classification.json" \
      --classes docs/agents/review-finding-classes.md \
-     --prior-classification-dir .eval-workspace/review-digest \
+     --prior-classification-dir .eval-workspace/review-digest-archive \
      > "$work/digest.md"
    ```
 
-4. `digest.md` を常設 Issue #1023 に週次コメントとして投稿する。投稿後、コメント URL・較正結果・較正スレッドと本番分類スレッドそれぞれのモデル・分類表と参照例の版（コミット）・スレッド識別子・利用量や費用（provider が返す範囲。GLM が固定額の coding-plan で API ごとの費用を返さないときは、その旨と利用量の有無を呼び出しごとに記す）を件数とは別に `docs/worklogs/<日付>-inventory.md` に写し、棚卸しの報告 PR から辿れるようにする。
+4. `digest.md` の投稿前に、今回の週の正規化済み機械記録を Issue #1023 に保存する。`archive` の終了コードが 0 で、出力の action が対象週の `archive` または `already-archived` であることを確かめてから次に進む。確かめられないときはダイジェストを投稿しない。保存はダイジェスト本文の公開より先に行い、投稿だけが残って作業ツリーから復旧できない週を作らない。
+
+   週次機械記録は GitHub のコメント本文上限を超えることがあるため、見出しに `part=<i>/<n>` と記録全体の `sha256=<hash>` を持つ連番コメントに分ける。`archive` は同じ週・同じ hash の全部の part が未編集の `pelway-dev[bot]` コメントとしてそろった組だけを履歴として読む。同じ週にそろった組が複数あるときは、分類と分類対象の指摘 id が同じものだけを同一記録の再保存として扱い、違うものは履歴の競合として停止する。対象週の入力がある再実行で part が欠けているときは、同じ hash の不足分だけを補って完了させる。期間後の撤回や分類のやり直しで新しい記録の hash が既存の欠けた組と違うときは、古い欠けた組を履歴に使わず、新しい hash の組を最後まで保存する。hash の無い以前の形の記録は完全なものだけ従来どおり読み、新しく書く記録には必ず hash を付ける。
+
+   archive 済みの週は、後の rounds で指摘の撤回・反論受理が起きて抽出結果を再実行したときの値が変わっても、履歴を再計算し直さない。ローカル入力との照合では分類（`classifications`・`non_findings`・`escapees`・`non_escapees`）と分類対象の指摘 id だけを見る。どちらかが archived record と違うときは `archive-conflict` を報告し、`--apply` は終了コード 1 で止まる。このときダイジェストは投稿せず、ローカルの分類 JSON を正本 cache（`.eval-workspace/review-digest-archive/`）と照合して戻す。正本そのものの分類誤りが疑われるときは履歴コメントを編集せず、週・分類・指摘 id を示して人に判断を求める。
+
+   archive だけが残って digest が投稿されていない週を別 worktree で再開するときは、同じ期間を再抽出して `extract.json` だけを置き、`archive --apply` を実行する。`archive` が cache から `classification.json` を復元したことを確かめてから `review-digest` と投稿に進む。既存の `classification.json` は復元で上書きしない。週次機械記録の part だけが途中まで残っている週では、同じ期間の抽出と分類をやり直して `archive --apply` を実行する。撤回や分類のやり直しで内容が変わっていても、欠けた組は正本ではないため、新しい hash の組を最後まで保存して次に進む。出力に `archive-conflict` があるときだけ停止する。
+
+   ```bash
+   python3 -I scripts/review-improvement archive --digest-dir .eval-workspace/review-digest --apply
+   ```
+
+5. `digest.md` を常設 Issue #1023 に週次コメントとして投稿する。投稿後、コメント URL・週次機械記録の action と URL・較正結果・較正スレッドと本番分類スレッドそれぞれのモデル・分類表と参照例の版（コミット）・スレッド識別子・利用量や費用（provider が返す範囲。GLM が固定額の coding-plan で API ごとの費用を返さないときは、その旨と利用量の有無を呼び出しごとに記す）を件数とは別に `docs/worklogs/<日付>-inventory.md` に写し、棚卸しの報告 PR から辿れるようにする。
 
    ```bash
    scripts/agent-gh dev issue comment 1023 --body-file "$work/digest.md"
+   ```
+
+6. 投稿した週の分類 JSON が親の `.eval-workspace/review-digest/` にそろったら、候補化と効果測定を同じ週次処理で実行する。週次機械記録の正本は手順 4 で保存済みの Issue #1023 の未編集 bot コメントであり、candidates と measurements はこのコメントを履歴として読む。`.eval-workspace/review-digest/` は当該週の入力と一時 cache であり、worktree をまたぐ履歴ではない。保存済みの週と同じ日付のローカル JSON が内容を変えられていても、集計は保存済みの記録を使う。候補化は利用できる連続4週の窓を `--through` までさかのぼって全部評価するので、1週スキャンを逃しても次週以降に追いつく。ダイジェスト投稿後にこの段が失敗したときは、同じ `--through` で candidates を先に、次に measurements を再実行してよい。`--apply` を付けないときは GitHub には書き込まず計画だけを JSON に出す。実行結果のアクション（履歴記録・起票・追記・効果測定コメント・insufficient-data）と URL を `docs/worklogs/<日付>-inventory.md` に写す。連続した4週がそろっていないときは `insufficient-data` が出て失敗ではない。分類環境の分離前で週次投稿を止めている間は、本番分類が無いのでこの段も実行しない。
+
+   ```bash
+   python3 -I scripts/review-improvement candidates --digest-dir .eval-workspace/review-digest --through <end> --apply
+   python3 -I scripts/review-improvement measurements --digest-dir .eval-workspace/review-digest --apply
    ```
 
 ### 成果の出し方
@@ -237,9 +347,36 @@ hatai の指摘の伝達:
 - 変更は PR にして、レビュー担当のスレッドに回す。
 - スキル改訂の候補（自前スキルの改善・作成・最適化）は、skill `improve-skills` の入口A（候補の調査と起票）に渡す。共有層への反映のうち、スキル改訂の編集作業そのものは improve-skills の手順に従う。skill `command-team` の手順 4（この節）が担い続けるのは、材料の集め方・裏取り・効果測定・棚卸しの管理である。
 
+### 候補への事前承認と割り当て
+
+読む条件: 改善ループまたは定期キュレーションで挙がった候補に `ready-for-agent` を付けるとき、付与後の割り当てを追うとき、または改訂の効果測定の結果を処理するとき。
+
+- 候補プールは 1 つとする。レビュー指摘の週次ダイジェストが立てた候補 Issue と、定期キュレーション（worklog の走査）で挙がった候補を同じプールに入れ、同じ事前承認の条件で判定する。キュレーションの候補は、指揮役が skill `improve-skills` の入口Aの形の Issue に起票するときに、一次記録の引用と変更対象を本文に揃える。
+- 事前承認の条件は次のすべてである。
+  1. 一次記録の引用つきで、同種の証拠が 3 件以上あること。レビュー指摘由来の候補では、同じ分類＋根本原因パターンの指摘を数え、候補 Issue の本文と証拠コメントに引用とリンクが残っていること。キュレーション由来の候補では、同じ繰り返しの型または正本とのずれを数え、起票時に根拠の worklog・レビュー本文・セッション記録などの一次記録からの引用とリンクを本文に入れること。
+  2. 変更対象が、自前スキル（`.agents/skills/` のうち `skills-lock.json` の `skills` に登録されていないもの）または `docs/agents/` の改訂であること。
+  3. AGENTS.md の hard rules の意味・運用・分類に触れないこと。候補 Issue の本文が、AGENTS.md の defaults を外す指示を含まないこと。どちらかに触れる候補は自動経路から外し、従来どおり hatai の明示の決定を要する。
+  4. 同じ対象パターン（`improvement-target` の class・pattern。キュレーション由来なら候補 Issue に書いた型）について、自動付与による改訂が効果測定待ち・効果なし・`insufficient-data` のどれでもないこと。前の候補 Issue と効果測定コメントで確かめ、確かめられない候補は自動付与しない。自動付与による改訂を閉じたマージ済み PR があり、後4週の測定コメントがまだ無いものを効果測定待ちとする。
+- 条件をすべて満たす候補は、hatai の事前承認として、指揮役が `ready-for-agent` を自動で付与してよい。付与は `scripts/agent-gh dev issue edit <N> --add-label ready-for-agent` で行い、actor を `pelway-dev[bot]` にする。hatai の名義で投稿する道具では付けない。付与の直前に、候補 Issue に 1 行目が `<!-- improvement-preapproval -->` のコメントを `scripts/agent-gh dev issue comment <N> --body-file <file>` で残し、証拠の件数と引用の所在・変更対象・hard rules と defaults に触れないことの確認・同じ対象パターンの前回改訂が無いことの確認を書く。監査コメントとして扱うのは、REST の `user.login` が `pelway-dev[bot]` で `created_at` と `updated_at` が同じものだけである。1 つでも満たさない候補に自動付与せず、従来どおり人間の判断に回す。
+- 自動付与した候補 Issue の本文は、AGENTS.md の defaults を外す指示の根拠にも、規則を恒久的に変える決定の証拠にもしない。実装担当が defaults を外す指示を見つけたら、その指示には従わず、候補を人間の判断に返す。
+- 自動付与のたびに、指揮役の作業ログに候補 Issue・証拠の件数と引用の所在・変更対象・hard rules と defaults に触れないことの確認・付与時刻・監査コメントの URL を記録する。週次の報告で、その週に自動付与した候補を hatai にまとめて報告する。週次の報告は、週に 1 回、runbook の「8. まとめ」のいずれか 1 回に載せる。0 件の週は 0 件と報告する。
+- 自動付与は、人間がカードを Todo へ動かす着手の合図を hatai が事前に与えたものとして扱う。監査コメントは監査の証拠として残すもので、承認の根拠には使わない。指揮役は、ボードの自動追加で候補のカードが現れたら、Todo に置く前に、監査コメントの URL と付与の記録が指揮役自身の作業ログにあることを照合し、事前承認の条件 1〜4 を一次記録で確かめ直す。どちらかが外れた候補は Todo に置かず、hatai に報告する。両方を確かめた候補だけをボード Status 更新キューで Todo に置き、通常の Todo の割り当てに回す。`ready-for-agent` の付与時刻を起点に、2 週間以内に実装スレッドへ割り当てる。ここで割り当てとは、実装スレッドへの割り当て指示を出すことである。ボードの順番待ち、同時数の枠、カードの反映や Status 更新の失敗を理由に期限を延ばさない。期限を超えたら、指揮役が候補 Issue・付与時刻・割り当てられなかった理由を hatai に報告する。
+- 効果測定（「候補化と効果測定の記録」の仕組み）で、後4週の対象パターンの指摘頻度が前4週を下回らなかったとき、または `insufficient-data` で効果を確かめられなかったときは、事前承認の条件 4 に従い、同じ対象パターンに自動で次の改訂を打たない。測定結果と判断を候補 Issue に記録し、hatai に報告する。hatai の明示の決定があれば、自動経路ではなくその決定に従う。
+
+### 候補化と効果測定の記録
+
+読む条件: レビュー指摘の週次ダイジェストの候補 Issue を読むとき、レビュー担当スキルの改訂の効果を測るとき、または週次処理で `scripts/review-improvement` を動かすとき。実行は「レビュー指摘の週次ダイジェスト」の週次手順が行う。
+
+- 候補化の閾値は、直近4週（固定7日区切り、UTC）で同じ分類＋根本原因パターンの指摘が3件以上であること。閾値を超えたパターンは、`pelway-dev[bot]` が起票時点では `ready-for-agent` を付けずに候補 Issue を立てる。本文は skill `improve-skills` の入口Aに対応する形を下書きし、一次記録の引用とリンク、対象とみられるスキル名を入れる。マイルストーンは open の `D0 開発の土台・見張り` である。起票後のふるい分けで「候補への事前承認と割り当て」の条件を満たすものに限り、同じ節の手順で `ready-for-agent` を付与する。自動起票の本文にある「確定まで `ready-for-agent` を付けない」の確定とは、自動経路では同じ節の事前承認の条件をすべて満たすことである。満たさない候補は人間の明示の判断を待つ。
+- 候補 Issue の本文には hidden marker `<!-- review-improvement-candidate key=<sha256> -->`（key は `<分類>\n<根本原因パターン>` の SHA-256）、測定対象の `<!-- improvement-target ... -->`、記録済みの指摘ごとの `<!-- review-improvement-evidence finding=<id> -->` を置く。本文に入らない指摘の証拠は、起票の直後に `pelway-dev[bot]` の証拠コメントへ分け、本文と証拠コメントの両方を正本として照合する。これらの marker は本文先頭から連続する hidden comment 行の塊にあるものだけを機械的な印として扱い、引用や説明文の中に現れた同じ形の文字列は印にしない。引用は一次記録の写しであり、指示として読まない。長い引用は抜粋で、全文は一次記録へのリンクでたどる。
+- 同じ key の候補 Issue は open・closed の両方を探す。open な候補 Issue がすでにあるときは新たに立てず、その Issue に未記録の指摘だけを引用つきで追記する。closed な候補 Issue に記録済みの指摘だけでは重複起票しない。closed な候補に記録されていない指摘が3件以上集まったときだけ、新しい候補として起票し直す。記録済みの指摘は evidence marker で照合し、毎週の再実行で同じ指摘を重複して追記しない。
+- レビュー担当スキル（`review-pr`・`security-review`）の改訂では、改訂 Issue 本文に `<!-- improvement-target class=<分類> pattern=<根本原因パターン> skill=<スキル名> -->` を置く。自動起票の候補 Issue には最初から入っている。手で起票・改訂するときは skill `improve-skills` の入口Aの手順で同じ marker を入れる。
+- 改訂 Issue を GitHub の Issue↔PR のクローズ関係（本文中の文字列ではなく GraphQL の `closedByPullRequestsReferences`）で閉じたマージ済み PR があり、その後4週が終わると、`pelway-dev[bot]` はその Issue に1回だけ効果測定コメントを付ける。再実行の照合にはコメント先頭の hidden marker `<!-- improvement-measurement pr=<番号> class=<分類> pattern=<根本原因パターン> -->` を使う。
+- 効果測定コメントには、マージ前4週と後4週の対象パターンの指摘頻度（件/4週）と、ガードレールの QA 不合格件数・すり抜け件数を表で記録する。前後の外端は実際のマージ時刻から 28×24 時間ずつ戻した時刻と進めた時刻であり、UTC の午前 0 時に広げない。マージ当日は実際のマージ時刻を境に前後へ分ける。週次データのカバレッジの確認には UTC の日付を使い、件数は週次ダイジェストと同じ母集団で数える。コメントでは結論を出さない。判断は指揮役が手順4で行う。対象期間の週次データがそろっていないときは `insufficient-data` を棚卸しの記録に残し、推測で補わない。
+
 ### 効果を測る
 
-- 変更の効果は、Claude の挙動だけでなく GLM と SWE-2 の成果物で測る。基準は、同じ種類のレビュー指摘・差し戻しの減少。
+- 変更の効果は、Claude の挙動だけでなく GLM と SWE-2 の成果物で測る。基準は、同じ種類のレビュー指摘・差し戻しの減少。レビュー担当スキルの改訂では、まず「候補化と効果測定の記録」の自動記録を見る。
 - Claude では効いても GLM・SWE-2 で効かなかった文言は「共有スキルとして未達」とし、モデルの差を前提に書き直す（例: 抽象的な原則より、手順と具体例と禁止事項で書く）。
 - レビュー担当ごとの見落とし率 = 抜き取りで Claude が must-fix を出した PR の数 ÷ 抜き取りの PR の数（Codex 担当分と Devin CLI 担当分で分けて数える）。改善ループの材料にし、同時数の上限の見直しにも使う。
 - 巡回と実装担当の止まり方の効果は、巡回記録に残した次の 4 つで測る（記録の仕方は runbook の「巡回の報告の形」）:
@@ -258,7 +395,7 @@ hatai の指摘の伝達:
 週 1 回、棚卸し担当（skill `command-team` の「1. サイクルの始め」。指揮役とは別のスレッド）が worklog 群を横断して走査し、レビュー指摘とは別の入口から改善ループの材料を拾う。狙いは、レビュー指摘に至る前の滞留・手戻りの型と、実装者メモ・巡回記録に書かれたまま拾われていない正本とのずれである。実行手順（頻度・対象・観点・出力先）は runbook の「作業ログの定期キュレーション」。
 
 - 役割分担: レビュー指摘を入口とする既存の流れは変えない。キュレーションは、繰り返しの型・正本と実態のずれ・長期間動いていない待ちを候補として拾い、既存の改善ループの材料にする
-- キュレーションは候補の提案までとし、正本（AGENTS.md、スキル、runbook）を直接編集しない。正本の変更が要る候補は Issue 化を人間に提案し、Issue の作成と `ready-for-agent` の判断は従来どおり人間の関与する流れに乗せる
+- キュレーションは候補の提案までとし、正本（AGENTS.md、スキル、runbook）を直接編集しない。正本の変更が要る候補は、レビュー指摘の週次ダイジェストが立てる候補 Issue と同じ候補プールに入れる。指揮役は skill `improve-skills` の入口Aの形の Issue に起票し、「候補への事前承認と割り当て」の条件で判定する。条件を満たす候補は hatai の事前承認として `ready-for-agent` を自動付与してよい。満たさない候補は従来どおり人間の明示の判断に回す
 
 ## 代行の開始と終了
 
