@@ -20,8 +20,11 @@ lockfile = true
 # 成分名は rustup が一覧に出す名前（llvm-tools）で書く。別名の llvm-tools-preview で書くと、
 # mise は導入済みの成分の一覧に見つけられず、mise exec のたびに rust を入れ直して
 # mise lock の一覧を出す（#596。git hook の出力が毎回約 80 行増える）。
+# rust-analyzer と rust-src は rust-analyzer-mcp の試行（Issue #1121）のための成分。
+# rust-src が無いと rust-analyzer は標準ライブラリを読めず、誤りの診断を出す。
+# 試行で不採用になったときは、この 2 つを components と mise.lock から外して戻す。
 # 1.99.1 は rig-core 0.46 の MSRV（1.97.1）を満たす版（ADR 0008、#95）。
-rust = { version = "1.99.1", mr_boxington = true, components = ["rustfmt", "clippy", "llvm-tools"] }
+rust = { version = "1.99.1", mr_boxington = true, components = ["rustfmt", "clippy", "llvm-tools", "rust-analyzer", "rust-src"] }
 mr-boxington = "1.29.2"
 hk = "2.11.1"
 fnox = "1.47.0"
