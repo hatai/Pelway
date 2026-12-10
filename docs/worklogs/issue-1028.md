@@ -98,6 +98,11 @@
 - 失敗の筋: rollback PR の差分だけで委託手順の除去を確かめると、main 側で残った適用手順を見落とし、`closed` が成立する前に片付け PR が再開手順を消す
   確かめ方: `docs/agents/command-team-details.md` の「品質悪化時の巻き戻し」を読み、完了コメントの前にマージコミットの版で command-team と implement-issue を取得し、片付けは `closed` の成立後に限ることを確認する
 
+- 失敗の筋: 同じ round で approve と request-changes のサマリーが混ざるのに最後の approve だけを見ると、修正後の新しい round を approve 済みの古い round に戻し、5 ラウンド以上の割合と round 別の must-fix 率を誤る
+  確かめ方: `docs/agents/command-team-details.md` の round 再構成を読み、最大 round の有効なサマリーをすべて見て、すべて approve で対象 head への委託記録があるときだけ同じ round とし、判定が割れる・委託記録を特定できない場合は `判定不能` にすることを確認する
+- 失敗の筋: rollback 完了前の確認から運用仕様を抜くと、仕様に委託手順が残ったまま完了コメントを書き、`closed` が成立しないのに再開できない
+  確かめ方: `docs/agents/command-team-details.md` の「品質悪化時の巻き戻し」を読み、command-team・implement-issue・`docs/superpowers/specs/agent-team.md` の 3 つを同じマージコミットの版で取得し、取得成功・見出し・委託手順の除去を確かめてから完了コメントを書くことを確認する
+
 ## 実装者メモ（round 1）
 
 対象 head: e1a401013955fe50f94e2c7503b642314d7704d3
@@ -183,5 +188,17 @@
 3. 仮定と解釈: 抜き取りの記録は SHA・委託記録 ID ごとの事実として複数行に残し、skipped はその SHA の判断だけを表す。rollback 完了の確認は PR 差分ではなく merge commit の版で行い、片付けは `closed` の成立後に限る
 4. 足りなかった情報・検証手段: 試行が未開始のため、実際の期間末データで round 再構成を実行できない。文書手順の照合と docs test で確認する
 5. 改善案: 測定用の状態遷移を作るときは、同じ状態に留まる再試行と次の状態への遷移を観測できるイベントで区別し、区別できない場合の扱いを受け入れ条件に書く
+
+使ったスキル: `.agents/skills/implement-issue`、`.agents/skills/writing-for-agents`
+
+## 実装者メモ（round 7）
+
+対象 head: c41c7a11cbce7b189badcf12dbf61533809f884b
+
+1. 詰まった箇所: round 再構成で同じ round に複数担当のサマリーがある扱い。最後の 1 件だけでは判定が割れた round を approve に見せられるため、最大 round の有効なサマリーすべてを見る形にした
+2. 曖昧だった文: rollback 完了前の「実装担当と仕様の手順」。command-team と implement-issue だけでなく `docs/superpowers/specs/agent-team.md` も対象にそろえた
+3. 仮定と解釈: 最大 round のサマリーがすべて approve で、対象 head への委託記録が approve の後にあるときだけ同じ round の再対応とし、request-changes が混ざる・委託記録を特定できない場合は `判定不能` にする
+4. 足りなかった情報・検証手段: 実際の試行データが無く、判定が割れた round を含む期間末データで再現できない。文書手順の照合と docs test で確認する
+5. 改善案: 複数担当の結果を時系列で処理する測定では、round 単位の集合として判定する規則と、判定が割れた場合の fail-closed を受け入れ条件に書く
 
 使ったスキル: `.agents/skills/implement-issue`、`.agents/skills/writing-for-agents`
