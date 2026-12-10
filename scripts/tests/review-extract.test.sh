@@ -77,6 +77,10 @@ verify_days = {
         workflow_run(6412, "2026-11-10T10:02:00Z", "agent/test-148", "b" * 39 + "a1"),
         workflow_run(6420, "2026-11-10T09:01:30Z", "agent/test-149", "x" * 39 + "x1"),
         workflow_run(6421, "2026-11-10T10:00:00Z", "agent/test-149", "y" * 39 + "y1"),
+        workflow_run(6430, "2026-11-10T10:00:05Z", "agent/test-153", "b" * 39 + "b5"),
+        workflow_run(6431, "2026-11-10T10:02:00Z", "agent/test-153", "b" * 39 + "b5"),
+        workflow_run(6440, "2026-11-10T11:00:00Z", "agent/test-154", "a" * 39 + "a5"),
+        workflow_run(6450, "2026-11-10T10:02:00Z", "agent/test-155", "b" * 39 + "b9"),
     ],
     "2026-11-13": [
         workflow_run(6303, "2026-11-13T10:00:00Z", "agent/shared-x", "cc" * 20),
@@ -105,6 +109,14 @@ notify_days = {
         workflow_run(7450, "2026-11-10T09:00:03Z", "agent/test-146", "xx" * 20, title="notify #146 opened"),
         workflow_run(7410, "2026-11-10T10:00:02Z", "agent/test-148", "b" * 39 + "a1", title="notify #148 synchronize"),
         workflow_run(7411, "2026-11-10T09:00:03Z", "agent/test-148", "a" * 39 + "a9", title="notify #148 opened"),
+        workflow_run(7420, "2026-11-10T09:00:03Z", "agent/test-153", "a" * 39 + "a4", title="notify #153 opened"),
+        workflow_run(7421, "2026-11-10T10:00:02Z", "agent/test-153", "b" * 39 + "b5", title="notify #153 synchronize"),
+        workflow_run(7422, "2026-11-10T10:01:00Z", "agent/test-153", "c" * 39 + "c5", title="notify #153 synchronize"),
+        workflow_run(7430, "2026-11-10T09:00:03Z", "agent/test-154", "a" * 39 + "a5", title="notify #154 opened"),
+        workflow_run(7431, "2026-11-10T10:00:02Z", "agent/test-154", "b" * 39 + "b6", title="notify #154 synchronize"),
+        workflow_run(7440, "2026-11-10T09:00:03Z", "agent/test-155", "a" * 39 + "a6", title="notify #155 opened"),
+        workflow_run(7441, "2026-11-10T10:00:02Z", "agent/test-155", "b" * 39 + "b9", title="notify #155 synchronize"),
+        workflow_run(7442, "2026-11-10T10:01:00Z", "agent/test-155", "c" * 39 + "c9", title="notify #155 synchronize"),
     ],
     "2026-11-15": [
         workflow_run(7004, "2026-11-15T09:30:04Z", "agent/123-test", "c" * 40, title="notify #123 synchronize"),
@@ -129,9 +141,12 @@ write("pulls.json", [
     pull(145, "2026-11-17T12:00:00Z", created="2026-11-10T09:00:00Z", branch="agent/test-145"),
     pull(146, "2026-11-17T12:00:00Z", created="2026-11-10T09:00:00Z", branch="agent/test-146"),
     pull(147, "2026-11-17T12:00:00Z", created="2026-11-10T09:00:00Z", branch="agent/test-147"),
+    pull(153, "2026-11-17T12:00:00Z", created="2026-11-10T09:00:00Z", branch="agent/test-153"),
+    pull(154, "2026-11-17T12:00:00Z", created="2026-11-10T09:00:00Z", branch="agent/test-154"),
+    pull(155, "2026-11-17T12:00:00Z", created="2026-11-10T09:00:00Z", branch="agent/test-155"),
     pull(148, "2026-11-17T12:00:00Z", created="2026-11-10T09:00:00Z", branch="agent/test-148"),
     pull(149, "2026-11-17T12:00:00Z", created="2026-11-10T09:00:00Z", branch="agent/test-149"),
-    pull(150, "2026-11-17T12:00:00Z", created="2026-11-17T09:00:00Z", branch="agent/test-150"),
+    pull(150, "2026-11-17T12:00:00Z", created="2026-11-17T09:00:00Z", branch="agent/test-153"),
 ])
 review_round1 = "Verdict: request-changes\nReviewed: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n\n## must-fix\n- scripts/foo.sh:12 抽出スクリプトが無い。直し方: scripts/review-extract を足す\n- docs/agents/review-finding-classes.md:1 分類表が無い。直し方: 正本を足す\n\n## 別 Issue\n- scripts/foo.sh:30 週次集計は別 Issue に回す\n\n## nit\n- scripts/foo.sh:20 出力の並びをそろえる\n\n## 検査（PR のチェック）\n- mise run verify: pass\n- pr-size: pass\n\n<!-- reviewer-version: instructions=bad action=bad model=bad taxonomy=bad -->\n<!-- reviewer-version: instructions=0123456789abcdef0123456789abcdef01234567 action=none model=gpt-6.1-terra taxonomy=1 -->\nReviewer: agent=codex model=gpt-6.1-terra effort=low run=7001\n"
 review_round2 = "Verdict: approve\nReviewed: bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\n\n## must-fix\n- なし\n\n## nit\n- なし\n\n<!-- reviewer-version: instructions=stale action=stale model=stale taxonomy=stale -->\n## 後の確認\n- scripts/foo.sh:12 撤回: 指摘の前提だった配置の読み違いが分かった\n- docs/agents/review-finding-classes.md:1 反論受入: 実装側の根拠を確認した\n\nReviewer: agent=codex model=gpt-6.1-terra effort=high run=7002\n"
@@ -235,7 +250,7 @@ write("comments-127.json", [
     comment(127, 902, DEV_BOT, "2026-11-17T08:00:00Z", round1),
     comment(127, 903, DEV_BOT, "2026-11-17T09:00:00Z", round2, updated="2026-11-17T09:30:00Z"),
 ])
-for number in (135, 136, 137, 138, 139, 140, 141, 142, 144, 145, 146, 147, 148, 149, 150):
+for number in (135, 136, 137, 138, 139, 140, 141, 142, 144, 145, 146, 147, 148, 149, 150, 153, 154, 155):
     write(f"reviews-{number}.json", [])
     write(f"comments-{number}.json", [])
 write("reviews-143.json", [])
@@ -245,7 +260,7 @@ for number in (143, 144, 145, 146, 147):
         review(number, 2000 + number, REVIEW_BOT, "APPROVED", "2026-11-16T10:00:00Z", "a" * 40, VBMIN),
     ])
 write("files-143.json", [])
-for number in list(range(122, 151)):
+for number in list(range(122, 156)):
     write(f"timeline-{number}.json", [])
 def tl_event(kind, when, eid):
     return {"event": kind, "created_at": when, "id": eid}
@@ -331,7 +346,7 @@ jqok() { jq -e "$1" "$ROOT/out.json" >/dev/null; }
 run_extract "$ROOT/out.json"
 rc=$?
 check "extract exits 0" test "$rc" -eq 0
-check "selects PRs created, pushed, reviewed or QAed in the range" jqok '.prs | map(.number) == [123,124,125,126,127,128,129,130,131,134,135,136,137,138,139,140,141,142,143,144,145,146,147,148,149,150]'
+check "selects PRs created, pushed, reviewed or QAed in the range" jqok '.prs | map(.number) == [123,124,125,126,127,128,129,130,131,134,135,136,137,138,139,140,141,142,143,144,145,146,147,148,149,150,153,154,155]'
 check "excludes PRs with activity only outside the period" jqok '([.prs[].number] | index(132) == null) and ([.prs[].number] | index(133) == null)'
 check "marks out-of-period reviews and QA in a mixed PR" jqok '.prs[] | select(.number == 134) | .rounds[0].reviews[0].in_period == true and .qa_verdicts[0].in_period == true'
 check "does not count out-of-period activity in a mixed PR" jqok '.prs[] | select(.number == 134) | .in_period_round_count == 1 and ([.rounds[].reviews[] | select(.in_period == false)] | length == 1) and ([.qa_verdicts[] | select(.in_period == false)] | length == 1)'
@@ -351,6 +366,9 @@ check "drops runs outside every open window on a shared branch" jqok '[.prs[].sy
 check "drops a same-branch run whose head repository does not match the PR repo" jqok '[.prs[].synchronize_events[].run_id] | index(6308) == null'
 check "ignores pull request links to a PR not yet open at the run time" jqok '(.prs[] | select(.number == 144) | [.synchronize_events[].run_id] | any(. == 6301 or . == 6302) | not) and (.prs[] | select(.number == 143) | [.synchronize_events[].run_id] | all(. != 6303))'
 check "keeps rapid B C B pushes within the notify dedupe window" jqok '.prs[] | select(.number == 148) | .synchronize_events | map(.run_id) == [7410,6411,6412]'
+check "keeps a verify-only push back to an earlier head when notify shows a sha change in between" jqok '.prs[] | select(.number == 153) | .synchronize_events | map(.run_id) == [7421,7422,6431]'
+check "keeps a push returning to the creation head when a preceding notify moved the head" jqok '.prs[] | select(.number == 154) | .synchronize_events | map(.run_id) == [7431,6440]'
+check "does not dedupe a verify run across an intervening notify with a different sha" jqok '.prs[] | select(.number == 155) | .synchronize_events | map(.run_id) == [7441,7442,6450]'
 check "does not treat a fast first push within two minutes as the opening run" jqok '.prs[] | select(.number == 149) | .synchronize_events | map(.run_id) == [6420,6421] and .[0].opening_ambiguous == true and .[0].head_sha == ("x" * 39 + "x1")'
 check "includes a PR created in the range without reviews or QA" jqok '.prs[] | select(.number == 150) | .rounds == [] and .created_at == "2026-11-17T09:00:00Z"'
 check "keeps the extraction schema version at 2" jqok '.schema_version == 2'

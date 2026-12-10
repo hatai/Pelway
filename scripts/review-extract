@@ -606,33 +606,60 @@ def synchronize_events_for_pr(pr, verify_runs, notify_typed, in_period):
             continue
         relevant.append(run)
     relevant.sort(key=lambda item: (item.get("created_at") or "", item.get("id") or 0))
-    transitions = []
-    current_head = None
+    # notify の実記録を正とし、verify の run は直前の確定状態（creation head・notify・
+    # 保持済みの verify 遷移を時系列で辿ったもの）から sha の変わるものだけを遷移とする。
+    # verify の連続判定に通知で確認できる sha の変化を反映するため、両方の記録を時系列で
+    # 一本に辿る。作成時の sha に戻る push は、先行する notify が head を動かしていれば
+    # 確定状態と異なるため残る。
+    merged = []
+    for entry in exact:
+        merged.append((parse_ts(entry["occurred_at"]), 0, entry.get("run_id") or 0, "notify", entry))
     for run in relevant:
-        head = run.get("head_sha")
-        if head == current_head:
+        merged.append((parse_ts(run["created_at"]), 1, run.get("id") or 0, "verify", run))
+    merged.sort(key=lambda item: (item[0], item[1], item[2]))
+    state = creation_head
+    transitions = []
+    for moment, order, run_id, kind, payload in merged:
+        if kind == "notify":
+            state = payload["head_sha"]
             continue
-        current_head = head
-        transitions.append(run)
+        head = payload.get("head_sha")
+        if state is not None and head == state:
+            continue
+        transitions.append(payload)
+        state = head
+    exact_sorted = sorted(exact, key=lambda entry: (entry["occurred_at"], entry.get("run_id") or 0))
     consumed = set()
-    for item in sorted(exact, key=lambda entry: (entry["occurred_at"], entry.get("run_id") or 0)):
+    for item in exact_sorted:
         moment = parse_ts(item["occurred_at"])
         best = None
         best_delta = None
         for index, run in enumerate(transitions):
             if index in consumed or run.get("head_sha") != item["head_sha"]:
                 continue
-            delta = abs(parse_ts(run["created_at"]) - moment)
-            if delta <= timedelta(minutes=5) and (best is None or delta < best_delta):
+            run_moment = parse_ts(run["created_at"])
+            delta = abs(run_moment - moment)
+            if delta > timedelta(minutes=5):
+                continue
+            # 2 件の記録の間に別の sha への notify があれば、同じ push の重複ではなく
+            # いったん離れて戻った別の push なので重複排除しない。
+            lower = min(moment, run_moment)
+            upper = max(moment, run_moment)
+            invalidated = any(
+                other is not item
+                and other.get("head_sha") != item["head_sha"]
+                and lower < parse_ts(other["occurred_at"]) < upper
+                for other in exact_sorted
+            )
+            if invalidated:
+                continue
+            if best is None or delta < best_delta:
                 best = index
                 best_delta = delta
         if best is not None:
             consumed.add(best)
     inferred = []
     for index, run in enumerate(transitions):
-        head = run.get("head_sha")
-        if index == 0 and creation_head is not None and head == creation_head:
-            continue
         if index in consumed:
             continue
         occurred_at = run.get("created_at") or ""
