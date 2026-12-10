@@ -22,9 +22,9 @@ import sys
 root = pathlib.Path(sys.argv[1])
 def write(name, value):
     (root / name).write_text(json.dumps(value, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-def pull(number, updated, body="", merged=None, title=None, created=None, branch=None):
+def pull(number, updated, body="", merged=None, title=None, created=None, branch=None, repoid=999):
     return {"number": number, "html_url": f"https://github.com/hatai/Pelway/pull/{number}", "updated_at": updated, "state": "closed",
-            "created_at": created or "2026-11-01T00:00:00Z", "head": {"ref": branch or f"agent/test-{number}", "sha": "0" * 40},
+            "created_at": created or "2026-11-01T00:00:00Z", "head": {"ref": branch or f"agent/test-{number}", "sha": "0" * 40, "repo": {"id": repoid}},
             "body": body, "merged_at": merged, "title": title or f"PR {number}", "merge_commit_sha": (f"{number:040x}" if merged else None)}
 def review(number, rid, user, state, submitted, commit, body, linked=True):
     item = {"id": rid, "user": user, "state": state, "submitted_at": submitted, "commit_id": commit, "body": body}
@@ -37,9 +37,10 @@ def comment(number, cid, user, created, body, updated=None):
 REVIEW_BOT = {"login": "pelway-review[bot]", "type": "Bot"}
 DEV_BOT = {"login": "pelway-dev[bot]", "type": "Bot"}
 QA_BOT = {"login": "pelway-qa[bot]", "type": "Bot"}
-def workflow_run(rid, created, branch, sha, prs=None, title=None):
+def workflow_run(rid, created, branch, sha, prs=None, title=None, repoid=999):
     item = {"id": rid, "created_at": created, "head_branch": branch, "head_sha": sha,
-            "html_url": f"https://github.com/hatai/Pelway/actions/runs/{rid}", "pull_requests": [{"number": n} for n in (prs or [])]}
+            "html_url": f"https://github.com/hatai/Pelway/actions/runs/{rid}", "pull_requests": [{"number": n} for n in (prs or [])],
+            "head_repository": {"id": repoid}}
     if title:
         item["display_title"] = title
     return item
@@ -51,10 +52,12 @@ verify_days = {
         workflow_run(6011, "2026-11-01T01:00:00Z", "agent/test-125", "f" * 40),
     ],
     "2026-11-05": [
-        workflow_run(6301, "2026-11-05T09:00:05Z", "agent/shared-x", "aa" * 20),
+        workflow_run(6301, "2026-11-05T09:00:05Z", "agent/shared-x", "aa" * 20, prs=[144]),
     ],
     "2026-11-06": [
-        workflow_run(6302, "2026-11-06T10:00:00Z", "agent/shared-x", "bb" * 20),
+        workflow_run(6302, "2026-11-06T10:00:00Z", "agent/shared-x", "bb" * 20, prs=[144]),
+        workflow_run(6307, "2026-11-11T10:00:00Z", "agent/shared-x", "gg" * 20),
+        workflow_run(6308, "2026-11-11T11:00:00Z", "agent/shared-x", "hh" * 20, repoid=888),
         workflow_run(6306, "2026-11-06T11:00:00Z", "agent/shared-x", "ff" * 20, prs=[143]),
     ],
     "2026-11-10": [
@@ -69,6 +72,11 @@ verify_days = {
         workflow_run(6502, "2026-11-10T10:30:00Z", "agent/test-146", "yy" * 20),
         workflow_run(6601, "2026-11-10T09:30:00Z", "agent/test-147", "zz" * 20),
         workflow_run(6602, "2026-11-10T11:00:00Z", "agent/test-147", "z" * 39 + "1"),
+        workflow_run(6410, "2026-11-10T10:00:00Z", "agent/test-148", "b" * 39 + "a1"),
+        workflow_run(6411, "2026-11-10T10:01:00Z", "agent/test-148", "c" * 39 + "c1"),
+        workflow_run(6412, "2026-11-10T10:02:00Z", "agent/test-148", "b" * 39 + "a1"),
+        workflow_run(6420, "2026-11-10T09:01:30Z", "agent/test-149", "x" * 39 + "x1"),
+        workflow_run(6421, "2026-11-10T10:00:00Z", "agent/test-149", "y" * 39 + "y1"),
     ],
     "2026-11-13": [
         workflow_run(6303, "2026-11-13T10:00:00Z", "agent/shared-x", "cc" * 20),
@@ -92,7 +100,11 @@ write_runs("verify-runs-plus-overflow.json", overflow_days)
 notify_days = {
     "2026-11-10": [
         workflow_run(7401, "2026-11-10T10:00:01Z", "agent/test-145", "bb" * 19 + "bb01", title="notify #145 synchronize"),
+        workflow_run(7402, "2026-11-10T09:00:04Z", "agent/test-145", "aa" * 19 + "aa01", title="notify #145 opened"),
+        workflow_run(7403, "2026-11-10T09:00:02Z", "agent/123-test", "a" * 40, title="notify #123 opened"),
         workflow_run(7450, "2026-11-10T09:00:03Z", "agent/test-146", "xx" * 20, title="notify #146 opened"),
+        workflow_run(7410, "2026-11-10T10:00:02Z", "agent/test-148", "b" * 39 + "a1", title="notify #148 synchronize"),
+        workflow_run(7411, "2026-11-10T09:00:03Z", "agent/test-148", "a" * 39 + "a9", title="notify #148 opened"),
     ],
     "2026-11-15": [
         workflow_run(7004, "2026-11-15T09:30:04Z", "agent/123-test", "c" * 40, title="notify #123 synchronize"),
@@ -103,7 +115,7 @@ write("pulls.json", [
     pull(123, "2026-11-20T12:00:00Z", created="2026-11-10T09:00:00Z", branch="agent/123-test"), pull(124, "2026-11-19T12:00:00Z"), pull(125, "2026-11-18T12:00:00Z"),
     pull(126, "2026-10-15T12:00:00Z"), pull(126, "2026-11-17T12:00:00Z"), pull(127, "2026-11-17T12:00:00Z"),
     pull(128, "2026-11-16T12:00:00Z"), pull(122, "2026-10-31T12:00:00Z"), pull(129, "2026-11-17T12:00:00Z"),
-    pull(130, "2026-11-17T12:00:00Z"), pull(131, "2026-11-17T12:00:00Z"), pull(132, "2026-11-17T12:00:00Z"), pull(133, "2026-11-17T12:00:00Z"), pull(134, "2026-11-17T12:00:00Z"),
+    pull(130, "2026-11-17T12:00:00Z"), pull(131, "2026-11-17T12:00:00Z"), pull(132, "2026-11-17T12:00:00Z", created="2026-10-25T00:00:00Z"), pull(133, "2026-11-17T12:00:00Z", created="2026-10-25T00:00:00Z"), pull(134, "2026-11-17T12:00:00Z"),
     pull(135, "2026-11-17T12:00:00Z", body="## 概要\n\nPart of #710\n\n- `docs/worklogs/bugs/legacy-assignment-rows/report.md` を追加", merged="2026-11-17T13:00:00Z", title="調査報告: 旧記録の割り当て行"),
     pull(136, "2026-11-17T12:00:00Z", body="Part of #711\n\n- `docs/worklogs/bugs/old-report/report.md` を追加", merged="2026-10-31T13:00:00Z", title="調査報告: 期間外"),
     pull(137, "2026-11-17T12:00:00Z", body="Part of #712\n\n- `docs/research/not-a-bug.md` を追加", merged="2026-11-17T13:00:00Z", title="調査報告: バグではない"),
@@ -112,11 +124,14 @@ write("pulls.json", [
     pull(140, "2026-11-17T12:00:00Z", body="Part of #715\n\n`docs/worklogs/bugs/legacy-assignment-rows/report.md` を更新", merged="2026-11-17T13:00:00Z", title="修正: 既存報告の更新"),
     pull(141, "2026-11-17T12:00:00Z", body="調査報告だけを追加", merged="2026-11-17T13:00:00Z", title="調査報告: パスを本文に書かない"),
     pull(142, "2026-11-17T12:00:00Z", body="修正と調査記録を含む", merged="2026-11-17T13:00:00Z", title="修正: 見張りの停止"),
-    pull(143, "2026-11-17T12:00:00Z", created="2026-11-05T09:00:00Z", branch="agent/shared-x", merged="2026-11-12T12:00:00Z"),
-    pull(144, "2026-11-17T12:00:00Z", created="2026-11-15T09:00:00Z", branch="agent/shared-x"),
+    pull(143, "2026-11-18T12:00:00Z", created="2026-11-05T09:00:00Z", branch="agent/shared-x"),
+    pull(144, "2026-11-17T12:00:00Z", created="2026-11-13T09:00:00Z", branch="agent/shared-x"),
     pull(145, "2026-11-17T12:00:00Z", created="2026-11-10T09:00:00Z", branch="agent/test-145"),
     pull(146, "2026-11-17T12:00:00Z", created="2026-11-10T09:00:00Z", branch="agent/test-146"),
     pull(147, "2026-11-17T12:00:00Z", created="2026-11-10T09:00:00Z", branch="agent/test-147"),
+    pull(148, "2026-11-17T12:00:00Z", created="2026-11-10T09:00:00Z", branch="agent/test-148"),
+    pull(149, "2026-11-17T12:00:00Z", created="2026-11-10T09:00:00Z", branch="agent/test-149"),
+    pull(150, "2026-11-17T12:00:00Z", created="2026-11-17T09:00:00Z", branch="agent/test-150"),
 ])
 review_round1 = "Verdict: request-changes\nReviewed: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n\n## must-fix\n- scripts/foo.sh:12 抽出スクリプトが無い。直し方: scripts/review-extract を足す\n- docs/agents/review-finding-classes.md:1 分類表が無い。直し方: 正本を足す\n\n## 別 Issue\n- scripts/foo.sh:30 週次集計は別 Issue に回す\n\n## nit\n- scripts/foo.sh:20 出力の並びをそろえる\n\n## 検査（PR のチェック）\n- mise run verify: pass\n- pr-size: pass\n\n<!-- reviewer-version: instructions=bad action=bad model=bad taxonomy=bad -->\n<!-- reviewer-version: instructions=0123456789abcdef0123456789abcdef01234567 action=none model=gpt-6.1-terra taxonomy=1 -->\nReviewer: agent=codex model=gpt-6.1-terra effort=low run=7001\n"
 review_round2 = "Verdict: approve\nReviewed: bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\n\n## must-fix\n- なし\n\n## nit\n- なし\n\n<!-- reviewer-version: instructions=stale action=stale model=stale taxonomy=stale -->\n## 後の確認\n- scripts/foo.sh:12 撤回: 指摘の前提だった配置の読み違いが分かった\n- docs/agents/review-finding-classes.md:1 反論受入: 実装側の根拠を確認した\n\nReviewer: agent=codex model=gpt-6.1-terra effort=high run=7002\n"
@@ -220,7 +235,7 @@ write("comments-127.json", [
     comment(127, 902, DEV_BOT, "2026-11-17T08:00:00Z", round1),
     comment(127, 903, DEV_BOT, "2026-11-17T09:00:00Z", round2, updated="2026-11-17T09:30:00Z"),
 ])
-for number in (135, 136, 137, 138, 139, 140, 141, 142, 144, 145, 146, 147):
+for number in (135, 136, 137, 138, 139, 140, 141, 142, 144, 145, 146, 147, 148, 149, 150):
     write(f"reviews-{number}.json", [])
     write(f"comments-{number}.json", [])
 write("reviews-143.json", [])
@@ -230,6 +245,18 @@ for number in (143, 144, 145, 146, 147):
         review(number, 2000 + number, REVIEW_BOT, "APPROVED", "2026-11-16T10:00:00Z", "a" * 40, VBMIN),
     ])
 write("files-143.json", [])
+for number in list(range(122, 151)):
+    write(f"timeline-{number}.json", [])
+def tl_event(kind, when, eid):
+    return {"event": kind, "created_at": when, "id": eid}
+write("timeline-143.json", [
+    tl_event("closed", "2026-11-12T12:00:00Z", 1),
+    tl_event("reopened", "2026-11-16T09:00:00Z", 2),
+    tl_event("closed", "2026-11-18T09:00:00Z", 3),
+])
+write("timeline-144.json", [
+    tl_event("closed", "2026-11-14T12:00:00Z", 1),
+])
 write("files-135.json", [{"filename": "docs/worklogs/bugs/legacy-assignment-rows/report.md", "status": "added"}])
 write("files-136.json", [{"filename": "docs/worklogs/bugs/old-report/report.md", "status": "added"}])
 write("files-137.json", [])
@@ -285,6 +312,7 @@ case "$rest" in
   actions/workflows/notify-grokbot.yml/runs*) serve_runs notify-runs.json notify-runs.json notify-grokbot "$rest" ;;
   pulls/*/reviews*) n="${rest#pulls/}"; emit "reviews-${n%%/*}.json" ;;
   issues/*/comments*) n="${rest#issues/}"; emit "comments-${n%%/*}.json" ;;
+  issues/*/timeline*) n="${rest#issues/}"; emit "timeline-${n%%/*}.json" ;;
   pulls/*/files*) n="${rest#pulls/}"; emit "files-${n%%/*}.json" ;;
   contents/docs/worklogs/bugs/*) ref="${rest##*ref=}"; printf '{\"content\":\"%s\\n\"}' "$(printf 'merge-time report body %s' "$ref" | base64 -w0)" ;;
   *) echo "unexpected endpoint: $3" >&2; exit 9 ;;
@@ -303,64 +331,70 @@ jqok() { jq -e "$1" "$ROOT/out.json" >/dev/null; }
 run_extract "$ROOT/out.json"
 rc=$?
 check "extract exits 0" test "$rc" -eq 0
-check "selects only PRs with team review or QA activity in the range" jqok '.prs | map(.number) == [123,125,126,127,128,129,130,131,134,143,144,145,146,147]'
+check "selects PRs created, pushed, reviewed or QAed in the range" jqok '.prs | map(.number) == [123,124,125,126,127,128,129,130,131,134,135,136,137,138,139,140,141,142,143,144,145,146,147,148,149,150]'
 check "excludes PRs with activity only outside the period" jqok '([.prs[].number] | index(132) == null) and ([.prs[].number] | index(133) == null)'
 check "marks out-of-period reviews and QA in a mixed PR" jqok '.prs[] | select(.number == 134) | .rounds[0].reviews[0].in_period == true and .qa_verdicts[0].in_period == true'
 check "does not count out-of-period activity in a mixed PR" jqok '.prs[] | select(.number == 134) | .in_period_round_count == 1 and ([.rounds[].reviews[] | select(.in_period == false)] | length == 1) and ([.qa_verdicts[] | select(.in_period == false)] | length == 1)'
 check "does not fetch the PR outside the range" env FIXTURE="$FIXTURE" bash -c '! grep -q "/122/" "$FIXTURE/calls.log"'
-check "reports reviewer identity from the Reviewer line" jqok '.prs[0].rounds[0].reviews[0].reviewer == {"agent":"codex","model":"gpt-6.1-terra","effort":"low"}'
-check "extracts reviewer version tuple" jqok '.prs[0].rounds[0].reviews[0].reviewer_version == {"instructions":"0123456789abcdef0123456789abcdef01234567","action":"none","model":"gpt-6.1-terra","taxonomy":"1"}'
-check "fills missing reviewer version fields with unknown" jqok '.prs[1].rounds[0].reviews[0].reviewer_version == {"instructions":"unknown","action":"unknown","model":"unknown","taxonomy":"unknown"}'
-check "ignores a reviewer version declaration outside the trailing lines" jqok '.prs[0].rounds[1].reviews[0].reviewer_version == {"instructions":"unknown","action":"unknown","model":"unknown","taxonomy":"unknown"}'
-check "includes the PR creation time" jqok '.prs[0].created_at == "2026-11-10T09:00:00Z"'
-check "extracts synchronize events for new heads only" jqok '.prs[0].synchronize_events | map(.head_sha) == ["bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","cccccccccccccccccccccccccccccccccccccccc"]'
-check "keeps synchronize event time source run and period marker" jqok '.prs[0].synchronize_events[0] | .occurred_at == "2026-11-10T11:00:05Z" and .run_id == 6002 and .source == "verify-workflow-run" and .run_url == "https://github.com/hatai/Pelway/actions/runs/6002" and .in_period == true'
-check "ignores repeated same-head and other-branch workflow runs" jqok '.prs[0].synchronize_events | length == 2'
-check "prefers an exact notify synchronize record over the inferred verify run" jqok '.prs[0].synchronize_events[1] | .occurred_at == "2026-11-15T09:30:04Z" and .run_id == 7004 and .source == "notify-workflow-run" and .run_url == "https://github.com/hatai/Pelway/actions/runs/7004"'
-check "attributes same-branch runs to the PR open at the run time" jqok '.prs[] | select(.number == 143) | .synchronize_events | map(.run_id) == [6302,6306]'
-check "does not attribute a later same-branch PR's runs to the closed PR" jqok '(.prs[] | select(.number == 143) | [.synchronize_events[].run_id] | any(. == 6304 or . == 6305) | not) and (.prs[] | select(.number == 144) | .synchronize_events | map(.run_id) == [6305])'
-check "drops runs outside every open window on a shared branch" jqok '[.prs[].synchronize_events[].run_id] | index(6303) == null'
+check "reports reviewer identity from the Reviewer line" jqok '([.prs[] | select(.number == 123)][0]).rounds[0].reviews[0].reviewer == {"agent":"codex","model":"gpt-6.1-terra","effort":"low"}'
+check "extracts reviewer version tuple" jqok '([.prs[] | select(.number == 123)][0]).rounds[0].reviews[0].reviewer_version == {"instructions":"0123456789abcdef0123456789abcdef01234567","action":"none","model":"gpt-6.1-terra","taxonomy":"1"}'
+check "fills missing reviewer version fields with unknown" jqok '([.prs[] | select(.number == 125)][0]).rounds[0].reviews[0].reviewer_version == {"instructions":"unknown","action":"unknown","model":"unknown","taxonomy":"unknown"}'
+check "ignores a reviewer version declaration outside the trailing lines" jqok '([.prs[] | select(.number == 123)][0]).rounds[1].reviews[0].reviewer_version == {"instructions":"unknown","action":"unknown","model":"unknown","taxonomy":"unknown"}'
+check "includes the PR creation time" jqok '([.prs[] | select(.number == 123)][0]).created_at == "2026-11-10T09:00:00Z"'
+check "extracts synchronize events for new heads only" jqok '([.prs[] | select(.number == 123)][0]).synchronize_events | map(.head_sha) == ["bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","cccccccccccccccccccccccccccccccccccccccc"]'
+check "keeps synchronize event time source run and period marker" jqok '([.prs[] | select(.number == 123)][0]).synchronize_events[0] | .occurred_at == "2026-11-10T11:00:05Z" and .run_id == 6002 and .source == "verify-workflow-run" and .run_url == "https://github.com/hatai/Pelway/actions/runs/6002" and .in_period == true'
+check "ignores repeated same-head and other-branch workflow runs" jqok '([.prs[] | select(.number == 123)][0]).synchronize_events | length == 2'
+check "prefers an exact notify synchronize record over the inferred verify run" jqok '([.prs[] | select(.number == 123)][0]).synchronize_events[1] | .occurred_at == "2026-11-15T09:30:04Z" and .run_id == 7004 and .source == "notify-workflow-run" and .run_url == "https://github.com/hatai/Pelway/actions/runs/7004"'
+check "attributes same-branch runs to the PR open at the run time using reopen history" jqok '.prs[] | select(.number == 143) | .synchronize_events | map(.run_id) == [6301,6302,6306,6307,6305]'
+check "attributes a run in the reopened gap to the then-open same-branch PR" jqok '(.prs[] | select(.number == 144) | .synchronize_events | map(.run_id) == [6303]) and (.prs[] | select(.number == 143) | [.synchronize_events[].run_id] | any(. == 6303) | not)'
+check "drops runs outside every open window on a shared branch" jqok '[.prs[].synchronize_events[].run_id] | index(6304) == null'
+check "drops a same-branch run whose head repository does not match the PR repo" jqok '[.prs[].synchronize_events[].run_id] | index(6308) == null'
+check "ignores pull request links to a PR not yet open at the run time" jqok '(.prs[] | select(.number == 144) | [.synchronize_events[].run_id] | any(. == 6301 or . == 6302) | not) and (.prs[] | select(.number == 143) | [.synchronize_events[].run_id] | all(. != 6303))'
+check "keeps rapid B C B pushes within the notify dedupe window" jqok '.prs[] | select(.number == 148) | .synchronize_events | map(.run_id) == [7410,6411,6412]'
+check "does not treat a fast first push within two minutes as the opening run" jqok '.prs[] | select(.number == 149) | .synchronize_events | map(.run_id) == [6420,6421] and .[0].opening_ambiguous == true and .[0].head_sha == ("x" * 39 + "x1")'
+check "includes a PR created in the range without reviews or QA" jqok '.prs[] | select(.number == 150) | .rounds == [] and .created_at == "2026-11-17T09:00:00Z"'
+check "keeps the extraction schema version at 2" jqok '.schema_version == 2'
 check "keeps a push returning to an earlier head (B C B) with overlapping verify runs" jqok '.prs[] | select(.number == 145) | .synchronize_events | map(.run_id) == [7401,6403,6404]'
 check "excludes only the verify run overlapping the exact notify event" jqok '(.prs[] | select(.number == 145) | [.synchronize_events[].run_id] | index(6402) == null) and (.prs[] | select(.number == 145) | .synchronize_events[0].source == "notify-workflow-run" and .synchronize_events[1].source == "verify-workflow-run" and .synchronize_events[2].source == "verify-workflow-run")'
 check "uses the exact notify opened head to skip a late opening-head run" jqok '.prs[] | select(.number == 146) | .synchronize_events | map(.run_id) == [6502]'
 check "marks the first head opening-ambiguous when the creation head is unknown" jqok '.prs[] | select(.number == 147) | .synchronize_events[0].opening_ambiguous == true and .synchronize_events[0].run_id == 6601 and (.synchronize_events[1] | has("opening_ambiguous") | not)'
-check "extracts review-request delegation comments tied to heads" jqok '.prs[0].review_requests | length == 1 and .[0].head_sha == "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" and .[0].occurred_at == "2026-11-10T11:05:00Z" and .[0].agent == "codex" and .[0].comment_id == 807 and .[0].in_period == true'
+check "extracts review-request delegation comments tied to heads" jqok '([.prs[] | select(.number == 123)][0]).review_requests | length == 1 and .[0].head_sha == "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" and .[0].occurred_at == "2026-11-10T11:05:00Z" and .[0].agent == "codex" and .[0].comment_id == 807 and .[0].in_period == true'
 check "ignores review-request-shaped comments by other authors or malformed bodies" jqok '[.prs[].review_requests[]] | length == 1'
 check "reports workflow run fetch status" jqok '.workflow_runs == {"verify.yml":"ok","notify-grokbot.yml":"ok"}'
-check "counts the first new head when no opening run is near creation" jqok '.prs[] | select(.number == 125) | .synchronize_events | map(.head_sha) == ["eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee","ffffffffffffffffffffffffffffffffffffffff"]'
-check "counts the review rounds" jqok '.prs[0].round_count == 3 and (.prs[0].rounds | map(.round) == [1,2,3])'
-check "uses round summaries for the main round assignment" jqok '.prs[0].rounds[0].reviews[0].round_assignment == "summary-interval" and .prs[0].rounds[1].reviews[0].round_assignment == "summary-interval"'
-check "extracts must-fix nit and separate-issue findings" jqok '.prs[0].rounds[0].reviews[0].findings | map(.kind) == ["must-fix","must-fix","separate-issue","nit"]'
-check "does not extract dash-written none markers as findings" jqok '.prs[0].rounds[1].reviews[0].findings == []'
-check "extracts finding location text and review link" jqok '.prs[0].rounds[0].reviews[0].findings[0] | .location == "scripts/foo.sh:12" and .text == "抽出スクリプトが無い。直し方: scripts/review-extract を足す" and .review_url == "https://github.com/hatai/Pelway/pull/123#pullrequestreview-501"'
-check "marks the withdrawal in a later round" jqok '.prs[0].rounds[0].reviews[0].findings[0].resolution.withdrawn == true and .prs[0].rounds[0].reviews[0].findings[0].resolution.evidence[0].type == "withdrawn" and (.prs[0].rounds[0].reviews[0].findings[0].resolution.evidence[0].submitted_at | length) > 0'
-check "marks the accepted rebuttal in a later round" jqok '.prs[0].rounds[0].reviews[0].findings[1].resolution.rebuttal_accepted == true and .prs[0].rounds[0].reviews[0].findings[1].resolution.evidence[0].type == "rebuttal_accepted"'
-check "does not resolve unrelated findings" jqok '.prs[0].rounds[0].reviews[0].findings[2].resolution.withdrawn == false and .prs[0].rounds[0].reviews[0].findings[2].resolution.rebuttal_accepted == false'
-check "reads the valid QA pass and ignores edited or non-QA comments" jqok '.prs[0].qa.verdict == "pass" and .prs[0].qa.sha == "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" and .prs[0].qa.run == "https://github.com/hatai/Pelway/actions/runs/12345"'
-check "marks reviews and QA in the requested period" jqok '.prs[0].rounds[0].reviews[0].in_period == true and .prs[0].qa.in_period == true'
-check "keeps valid QA verdict history and in-period round count" jqok '(.prs[0].qa_verdicts | length == 1) and .prs[0].in_period_round_count == 3 and .prs[1].in_period_round_count == 2'
-check "fills missing reviewer fields with unknown" jqok '.prs[1].rounds[0].reviews[0].reviewer == {"agent":"unknown","model":"unknown","effort":"unknown"} and .prs[1].rounds[0].reviews[0].run_id == null'
-check "fills a missing review link and reports missing QA as none" jqok '.prs[1].rounds[0].reviews[0].url == "https://github.com/hatai/Pelway/pull/125#pullrequestreview-701" and .prs[1].qa.verdict == "none"'
-check "infers a head round when round summaries are missing" jqok '.prs[1].round_count == 2 and .prs[1].rounds[0].reviews[0].round_assignment == "inferred-head"'
-check "includes a PR with only a QA verdict in the range" jqok '.prs[2].number == 126 and .prs[2].qa.verdict == "fail" and (.prs[2].rounds | length == 0)'
-check "uses after-last-summary and ignores edited summaries" jqok '.prs[3].number == 127 and .prs[3].rounds[1].reviews[0].round_assignment == "after-last-summary" and .prs[3].round_count == 2'
-check "keeps reviews of the same head in one round" jqok '.prs[3].rounds[0].reviews | map(.id) == [900,901]'
-check "reads legacy escaped-newline review bodies" jqok '.prs[1].rounds[0].reviews[0].verdict == "approve" and .prs[1].rounds[0].reviews[0].findings[0].location == "scripts/legacy.sh:1" and (.prs[1].rounds[0].reviews[0].findings[0].text | contains("旧形式の指摘😀"))'
-check "keeps lone surrogates as literal escapes" jqok '.prs[1].rounds[0].reviews[0].findings[0].text | endswith("\\ud83d")'
-check "does not resolve declarations of unknown reviewers" jqok '.prs[1].rounds[0].reviews[0].findings[0].resolution.withdrawn == false and .prs[1].rounds[0].reviews[0].findings[0].resolution.rebuttal_accepted == false'
+check "marks the first head opening-ambiguous when no opening run is near creation" jqok '.prs[] | select(.number == 125) | .synchronize_events | map(.head_sha) == ["eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee","ffffffffffffffffffffffffffffffffffffffff"] and .[0].opening_ambiguous == true and (.[1] | has("opening_ambiguous") | not)'
+check "counts the review rounds" jqok '([.prs[] | select(.number == 123)][0]).round_count == 3 and (([.prs[] | select(.number == 123)][0]).rounds | map(.round) == [1,2,3])'
+check "uses round summaries for the main round assignment" jqok '([.prs[] | select(.number == 123)][0]).rounds[0].reviews[0].round_assignment == "summary-interval" and ([.prs[] | select(.number == 123)][0]).rounds[1].reviews[0].round_assignment == "summary-interval"'
+check "extracts must-fix nit and separate-issue findings" jqok '([.prs[] | select(.number == 123)][0]).rounds[0].reviews[0].findings | map(.kind) == ["must-fix","must-fix","separate-issue","nit"]'
+check "does not extract dash-written none markers as findings" jqok '([.prs[] | select(.number == 123)][0]).rounds[1].reviews[0].findings == []'
+check "extracts finding location text and review link" jqok '([.prs[] | select(.number == 123)][0]).rounds[0].reviews[0].findings[0] | .location == "scripts/foo.sh:12" and .text == "抽出スクリプトが無い。直し方: scripts/review-extract を足す" and .review_url == "https://github.com/hatai/Pelway/pull/123#pullrequestreview-501"'
+check "marks the withdrawal in a later round" jqok '([.prs[] | select(.number == 123)][0]).rounds[0].reviews[0].findings[0].resolution.withdrawn == true and ([.prs[] | select(.number == 123)][0]).rounds[0].reviews[0].findings[0].resolution.evidence[0].type == "withdrawn" and (([.prs[] | select(.number == 123)][0]).rounds[0].reviews[0].findings[0].resolution.evidence[0].submitted_at | length) > 0'
+check "marks the accepted rebuttal in a later round" jqok '([.prs[] | select(.number == 123)][0]).rounds[0].reviews[0].findings[1].resolution.rebuttal_accepted == true and ([.prs[] | select(.number == 123)][0]).rounds[0].reviews[0].findings[1].resolution.evidence[0].type == "rebuttal_accepted"'
+check "does not resolve unrelated findings" jqok '([.prs[] | select(.number == 123)][0]).rounds[0].reviews[0].findings[2].resolution.withdrawn == false and ([.prs[] | select(.number == 123)][0]).rounds[0].reviews[0].findings[2].resolution.rebuttal_accepted == false'
+check "reads the valid QA pass and ignores edited or non-QA comments" jqok '([.prs[] | select(.number == 123)][0]).qa.verdict == "pass" and ([.prs[] | select(.number == 123)][0]).qa.sha == "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" and ([.prs[] | select(.number == 123)][0]).qa.run == "https://github.com/hatai/Pelway/actions/runs/12345"'
+check "marks reviews and QA in the requested period" jqok '([.prs[] | select(.number == 123)][0]).rounds[0].reviews[0].in_period == true and ([.prs[] | select(.number == 123)][0]).qa.in_period == true'
+check "keeps valid QA verdict history and in-period round count" jqok '(([.prs[] | select(.number == 123)][0]).qa_verdicts | length == 1) and ([.prs[] | select(.number == 123)][0]).in_period_round_count == 3 and ([.prs[] | select(.number == 125)][0]).in_period_round_count == 2'
+check "fills missing reviewer fields with unknown" jqok '([.prs[] | select(.number == 125)][0]).rounds[0].reviews[0].reviewer == {"agent":"unknown","model":"unknown","effort":"unknown"} and ([.prs[] | select(.number == 125)][0]).rounds[0].reviews[0].run_id == null'
+check "fills a missing review link and reports missing QA as none" jqok '([.prs[] | select(.number == 125)][0]).rounds[0].reviews[0].url == "https://github.com/hatai/Pelway/pull/125#pullrequestreview-701" and ([.prs[] | select(.number == 125)][0]).qa.verdict == "none"'
+check "infers a head round when round summaries are missing" jqok '([.prs[] | select(.number == 125)][0]).round_count == 2 and ([.prs[] | select(.number == 125)][0]).rounds[0].reviews[0].round_assignment == "inferred-head"'
+check "includes a PR with only a QA verdict in the range" jqok '([.prs[] | select(.number == 126)][0]).number == 126 and ([.prs[] | select(.number == 126)][0]).qa.verdict == "fail" and (([.prs[] | select(.number == 126)][0]).rounds | length == 0)'
+check "uses after-last-summary and ignores edited summaries" jqok '([.prs[] | select(.number == 127)][0]).number == 127 and ([.prs[] | select(.number == 127)][0]).rounds[1].reviews[0].round_assignment == "after-last-summary" and ([.prs[] | select(.number == 127)][0]).round_count == 2'
+check "keeps reviews of the same head in one round" jqok '([.prs[] | select(.number == 127)][0]).rounds[0].reviews | map(.id) == [900,901]'
+check "reads legacy escaped-newline review bodies" jqok '([.prs[] | select(.number == 125)][0]).rounds[0].reviews[0].verdict == "approve" and ([.prs[] | select(.number == 125)][0]).rounds[0].reviews[0].findings[0].location == "scripts/legacy.sh:1" and (([.prs[] | select(.number == 125)][0]).rounds[0].reviews[0].findings[0].text | contains("旧形式の指摘😀"))'
+check "keeps lone surrogates as literal escapes" jqok '([.prs[] | select(.number == 125)][0]).rounds[0].reviews[0].findings[0].text | endswith("\\ud83d")'
+check "does not resolve declarations of unknown reviewers" jqok '([.prs[] | select(.number == 125)][0]).rounds[0].reviews[0].findings[0].resolution.withdrawn == false and ([.prs[] | select(.number == 125)][0]).rounds[0].reviews[0].findings[0].resolution.rebuttal_accepted == false'
 check "keeps a duplicated PR row once in the output" jqok '[.prs[].number] | map(select(. == 126)) | length == 1'
-check "folds same-head reviews across summary intervals into one round" jqok '.prs[0].rounds[0].reviews | map(.id) == [501,504]'
-check "keeps a resolution when the same location is found again later" jqok '.prs[0].rounds[2].reviews[0].findings[0].location == "scripts/foo.sh:12" and .prs[0].rounds[2].reviews[0].findings[0].resolution.withdrawn == false and .prs[0].rounds[0].reviews[0].findings[0].resolution.withdrawn == true'
-check "ignores a late same-round review in resolution matching" jqok '.prs[0].rounds[0].reviews[1].id == 504 and .prs[0].rounds[0].reviews[1].findings[0].location == "scripts/foo.sh:12" and .prs[0].rounds[0].reviews[1].findings[0].resolution.withdrawn == false and .prs[0].rounds[0].reviews[1].findings[0].resolution.rebuttal_accepted == false'
-check "reads formal withdrawal ledger and strips the remaining marker" jqok '.prs[5].number == 129 and .prs[5].rounds[0].reviews[0].findings[0].resolution.rebuttal_accepted == true and .prs[5].rounds[0].reviews[0].findings[0].resolution.withdrawn == false and .prs[5].rounds[0].reviews[0].findings[1].location == "scripts/led.sh:9"'
-check "does not double count transcribed ledger entries" jqok '[.prs[5].rounds[0].reviews[0].findings[0].resolution.evidence[] | select(.type == "rebuttal_accepted")] | length == 1'
-check "attributes same-round transcription only to the withdrawing agent with one evidence" jqok '.prs[6].rounds[0].reviews[0].findings[0].resolution.withdrawn == true and ([.prs[6].rounds[0].reviews[0].findings[0].resolution.evidence[] | select(.type == "withdrawn")] | length == 1) and .prs[6].rounds[0].reviews[1].findings[0].resolution.withdrawn == false'
-check "leaves resolution undetermined when the first appearance mismatches the claimed round" jqok '.prs[6].rounds[0].reviews[1].findings[1].resolution.withdrawn == false'
-check "collapses continued findings to the original and skips nits in ledger matching" jqok '.prs[7].rounds[0].reviews[0].findings[0].resolution.withdrawn == true and .prs[7].rounds[0].reviews[0].findings[3].resolution.withdrawn == false'
-check "scopes ledger parsing to the withdrawal section" jqok '.prs[7].rounds[0].reviews[0].findings[1].resolution.withdrawn == false'
-check "reads the reason from the prescribed parenthesis only" jqok '.prs[7].rounds[0].reviews[0].findings[2].resolution.withdrawn == true and .prs[7].rounds[0].reviews[0].findings[2].resolution.rebuttal_accepted == false'
-check "counts distinct findings at one location once each" jqok '.prs[6].rounds[0].reviews[0].findings[1].resolution.withdrawn == true and .prs[6].rounds[0].reviews[1].findings[2].resolution.withdrawn == true'
-check "does not resolve when earlier candidates are ambiguous" jqok '.prs[4].number == 128 and ([.prs[4].rounds[0].reviews[0].findings[].resolution.withdrawn] == [false,false])'
+check "folds same-head reviews across summary intervals into one round" jqok '([.prs[] | select(.number == 123)][0]).rounds[0].reviews | map(.id) == [501,504]'
+check "keeps a resolution when the same location is found again later" jqok '([.prs[] | select(.number == 123)][0]).rounds[2].reviews[0].findings[0].location == "scripts/foo.sh:12" and ([.prs[] | select(.number == 123)][0]).rounds[2].reviews[0].findings[0].resolution.withdrawn == false and ([.prs[] | select(.number == 123)][0]).rounds[0].reviews[0].findings[0].resolution.withdrawn == true'
+check "ignores a late same-round review in resolution matching" jqok '([.prs[] | select(.number == 123)][0]).rounds[0].reviews[1].id == 504 and ([.prs[] | select(.number == 123)][0]).rounds[0].reviews[1].findings[0].location == "scripts/foo.sh:12" and ([.prs[] | select(.number == 123)][0]).rounds[0].reviews[1].findings[0].resolution.withdrawn == false and ([.prs[] | select(.number == 123)][0]).rounds[0].reviews[1].findings[0].resolution.rebuttal_accepted == false'
+check "reads formal withdrawal ledger and strips the remaining marker" jqok '([.prs[] | select(.number == 129)][0]).number == 129 and ([.prs[] | select(.number == 129)][0]).rounds[0].reviews[0].findings[0].resolution.rebuttal_accepted == true and ([.prs[] | select(.number == 129)][0]).rounds[0].reviews[0].findings[0].resolution.withdrawn == false and ([.prs[] | select(.number == 129)][0]).rounds[0].reviews[0].findings[1].location == "scripts/led.sh:9"'
+check "does not double count transcribed ledger entries" jqok '[([.prs[] | select(.number == 129)][0]).rounds[0].reviews[0].findings[0].resolution.evidence[] | select(.type == "rebuttal_accepted")] | length == 1'
+check "attributes same-round transcription only to the withdrawing agent with one evidence" jqok '([.prs[] | select(.number == 130)][0]).rounds[0].reviews[0].findings[0].resolution.withdrawn == true and ([([.prs[] | select(.number == 130)][0]).rounds[0].reviews[0].findings[0].resolution.evidence[] | select(.type == "withdrawn")] | length == 1) and ([.prs[] | select(.number == 130)][0]).rounds[0].reviews[1].findings[0].resolution.withdrawn == false'
+check "leaves resolution undetermined when the first appearance mismatches the claimed round" jqok '([.prs[] | select(.number == 130)][0]).rounds[0].reviews[1].findings[1].resolution.withdrawn == false'
+check "collapses continued findings to the original and skips nits in ledger matching" jqok '([.prs[] | select(.number == 131)][0]).rounds[0].reviews[0].findings[0].resolution.withdrawn == true and ([.prs[] | select(.number == 131)][0]).rounds[0].reviews[0].findings[3].resolution.withdrawn == false'
+check "scopes ledger parsing to the withdrawal section" jqok '([.prs[] | select(.number == 131)][0]).rounds[0].reviews[0].findings[1].resolution.withdrawn == false'
+check "reads the reason from the prescribed parenthesis only" jqok '([.prs[] | select(.number == 131)][0]).rounds[0].reviews[0].findings[2].resolution.withdrawn == true and ([.prs[] | select(.number == 131)][0]).rounds[0].reviews[0].findings[2].resolution.rebuttal_accepted == false'
+check "counts distinct findings at one location once each" jqok '([.prs[] | select(.number == 130)][0]).rounds[0].reviews[0].findings[1].resolution.withdrawn == true and ([.prs[] | select(.number == 130)][0]).rounds[0].reviews[1].findings[2].resolution.withdrawn == true'
+check "does not resolve when earlier candidates are ambiguous" jqok '([.prs[] | select(.number == 128)][0]).number == 128 and ([([.prs[] | select(.number == 128)][0]).rounds[0].reviews[0].findings[].resolution.withdrawn] == [false,false])'
 check "collects only merged bug investigation report PRs in the range" jqok '.bug_investigations | map(.number) == [135,141,142] and .[0].report_path == "docs/worklogs/bugs/legacy-assignment-rows/report.md" and .[0].linked_issue == 710 and .[0].merged_at == "2026-11-17T13:00:00Z"'
 check "keeps the report body at merge time" jqok '.bug_investigations[0].report_body == "merge-time report body 0000000000000000000000000000000000000087"'
 check "detects an unmarked PR by the added report file" jqok '.bug_investigations[2].number == 142 and (.bug_investigations[2].report_paths | index("docs/worklogs/bugs/unmarked-report/report.md") != null) and (.bug_investigations[2].report_paths | length == 2) and (.bug_investigations[2].report_bodies["docs/worklogs/bugs/second-report/report.md"] | contains("merge-time report body"))'
@@ -382,7 +416,7 @@ check "the cap failure names the truncation" grep -q 'truncates workflow runs' "
 rc=$?
 check "a missing verify workflow does not stop the extraction" test "$rc" -eq 0
 check "the missing workflow is marked not-found while others stay ok" jq -e '.workflow_runs["verify.yml"] == "not-found" and .workflow_runs["notify-grokbot.yml"] == "ok"' "$ROOT/out-404.json" >/dev/null
-check "extraction without verify history keeps exact notify events and reviews" jq -e '.prs[0] as $pr | ($pr.synchronize_events | map(.run_id)) == [7004] and ($pr.rounds | length) == 3' "$ROOT/out-404.json" >/dev/null
+check "extraction without verify history keeps exact notify events and reviews" jq -e '([.prs[] | select(.number == 123)][0]) as $pr | ($pr.synchronize_events | map(.run_id)) == [7004] and ($pr.rounds | length) == 3' "$ROOT/out-404.json" >/dev/null
 ( FIXTURE_WF500=verify; run_extract "$ROOT/out-500.json" )
 rc=$?
 check "a workflow fetch failure stays fatal" test "$rc" -eq 1

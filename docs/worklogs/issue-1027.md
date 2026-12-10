@@ -57,7 +57,7 @@ round 1 のレビュー（request-changes、must-fix 6）で、round 1 の筋に
 
 1. 詰まった箇所: GitHub の workflow run の `pull_requests` リンクは PR が open の間だけで、close・merge 後は空になる。そのため merged な PR にはブランチと open 期間による一意特定が必要で、両方を組み合わせる帰属にした。テストでは bash の関数への前置代入が呼び出し後も残る仕様にはまり、fixture 切り替えはサブシェルに閉じ込めた。
 2. 曖昧だった文: レビュー must-fix の「委託コメントの時刻を着手に近い代理値として対象 SHA にひも付け」（round 1 レビュー、scripts/review-extract:536）
-3. 仮定と解釈: 作成時の head は notify opened があればそれを正とし、無ければ作成後 2 分以内の最初の verify run から推定し、どちらも無い最初の head は push と区別できないため `opening_ambiguous` の印を付けて集計では外す。推定イベントの重複除外は同じ head の正確な通知から 5 分以内に限り、B、C、B の列で最後の B を残す。再レビュー着手の代理は head の一致する最初の `[review-request]` コメントとし、開業時間を含む `submitted_at` は使わない。
+3. 仮定と解釈: 作成時の head は notify opened があればそれを正とし、無ければ作成後 2 分以内の最初の verify run から推定し、どちらも無い最初の head は push と区別できないため `opening_ambiguous` の印を付けて集計では外す。推定イベントの重複除外は同じ head の正確な通知から 5 分以内に限り、B、C、B の列で最後の B を残す。再レビュー着手の代理は head の一致する最初の `[review-request]` コメントとし、レビュー作業時間を含む `submitted_at` は使わない。
 4. 足りなかった情報・検証手段: close 後の run は `pull_requests` が空でブランチと時刻に頼るため、open 期間の重なる同名ブランチの PR がある run は帰属不能として落とすほかなく、実データにその例があるかは分布への影響として残る。
 5. 改善案: `docs/agents/command-team-details.md` の週次ダイジェストの節に「待ち時間の測定では `opening_ambiguous` のイベントを外し、観測不能件数を併記する」と足す。
 

@@ -3,18 +3,22 @@
 
 usage: scripts/review-extract --start YYYY-MM-DD --end YYYY-MM-DD [--repo OWNER/REPO] [--jobs N]
 
-Finding rows are syntactic candidates from the finding sections. The weekly classifier decides whether each row is an actual finding or a non-finding record left in those sections. Dates are inclusive UTC calendar dates. A PR is included when it has team review activity or a valid QA verdict
-in the range; all of its team reviews are then emitted. Each PR row carries `created_at`, `synchronize_events`, and `review_requests`.
+Finding rows are syntactic candidates from the finding sections. The weekly classifier decides whether each row is an actual finding or a non-finding record left in those sections. Dates are inclusive UTC calendar dates. A PR is included when it was created in the range, has a push in the range, or has team review activity or a valid QA verdict
+in the range (PRs without any review or QA still appear so review-wait measurement can count them); all of its team reviews are then emitted. Each PR row carries `created_at`, `synchronize_events`, and `review_requests`.
 A synchronize event is exact when the notify-grokbot workflow recorded `notify #<PR> synchronize`; every distinct notify run is
 kept even when several pushes share one head. Because that workflow did not cover the whole history, older events are inferred
 from verify workflow runs at each head change after creation. The creation head is exact when `notify #<PR> opened` records it,
-or inferred from a verify run within two minutes of creation. A first head-change transition matching the creation head is the
-opening run, not a push. When the creation head is unknown, the first transition is emitted with `opening_ambiguous: true`
+only; there is no inference from early runs, because a fast first push within minutes of creation cannot be told apart from the
+opening run. A first head-change transition matching the creation head is the opening run, not a push. When the creation head is unknown, the first transition is emitted with `opening_ambiguous: true`
 because the run cannot be distinguished from the opening run; downstream aggregation must state how it treats such events.
-An inferred event is dropped only when an exact notify event of the same head exists within five minutes, so a later push
-returning to an earlier head (push sequence B, C, B) is preserved. Verify runs are attributed to PRs by the `pull_requests`
-links on the run when present (populated while a PR is open); runs without links fall back to branch attribution, and only
-when exactly one PR on that branch was open at the run's time — runs in overlapping or empty windows are unattributable
+Each exact notify event drops at most one inferred transition — the nearest same-head transition within five minutes — so
+rapid push sequences such as B, C, B within minutes keep the later transitions. Verify runs are attributed to PRs by the
+`pull_requests` links on the run when present, but a link counts only when the linked PR was open at the run's time (the API
+populates links for currently open PRs whose head matches, not necessarily the PR that triggered the run); otherwise the run
+falls back to branch attribution. Branch attribution uses the open intervals rebuilt from each PR's timeline (closed, merged
+and reopened events — a reopened PR's current state alone cannot say whether it was open at an earlier time) and requires the
+run's head repository id to match the PR's head repo id, so same-named branches on different repositories never mix. A run
+whose time falls in exactly one PR's open interval is attributed; runs in overlapping or empty windows are unattributable
 and dropped, so a closed PR never absorbs the runs of a later PR reusing its branch.
 `review_requests` lists pelway-dev[bot] comments whose first line matches `[review-request] head: <sha> to: <agent>`; it is
 the closest observable proxy for when a review round started, tied to the reviewed head.
@@ -51,7 +55,7 @@ from datetime import date, datetime, time, timedelta, timezone
 from time import sleep
 from pathlib import Path
 from urllib.parse import quote, urlencode
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 2
 REVIEW_BOT = "pelway-review[bot]"
 DEV_BOT = "pelway-dev[bot]"
 QA_BOT = "pelway-qa[bot]"
@@ -476,27 +480,59 @@ def workflow_run_event(run, source):
         "run_url": run.get("html_url") or "",
         "source": source,
     }
-def pr_open_at(pr, when):
-    created_raw = pr.get("created_at") or ""
-    if not created_raw or parse_ts(created_raw) > when:
-        return False
-    end_raw = pr.get("closed_at") or pr.get("merged_at") or ""
-    if end_raw and parse_ts(end_raw) < when:
-        return False
-    return True
-def attribute_verify_runs(runs, prs):
+def open_intervals(events, created):
+    intervals = []
+    open_since = created
+    ordered = sorted(
+        (item for item in events if isinstance(item, dict) and item.get("created_at")),
+        key=lambda item: (item.get("created_at") or "", item.get("id") or 0),
+    )
+    for item in ordered:
+        kind = item.get("event") or ""
+        moment = parse_ts(item["created_at"])
+        if kind in ("closed", "merged"):
+            if open_since is not None and moment >= open_since:
+                intervals.append((open_since, moment))
+                open_since = None
+        elif kind == "reopened":
+            if open_since is None:
+                open_since = moment
+    if open_since is not None:
+        intervals.append((open_since, None))
+    return intervals
+def open_at_intervals(intervals, when):
+    for start, end in intervals:
+        if start <= when and (end is None or when < end):
+            return True
+    return False
+def attribute_verify_runs(runs, prs, intervals_by_number):
     by_number = {}
     branch_pool = {}
+    pr_by_number = {}
+    for pr in prs:
+        if isinstance(pr.get("number"), int):
+            pr_by_number[pr["number"]] = pr
+    def linked_open(run):
+        when = parse_ts(run["created_at"])
+        numbers = []
+        for item in (run.get("pull_requests") or []):
+            if not isinstance(item, dict) or not isinstance(item.get("number"), int):
+                continue
+            number = item["number"]
+            intervals = intervals_by_number.get(number)
+            if intervals is not None and open_at_intervals(intervals, when):
+                numbers.append(number)
+        return numbers
+    def same_repo(run, pr):
+        run_repo = (run.get("head_repository") or {}).get("id")
+        pr_repo = ((pr.get("head") or {}).get("repo") or {}).get("id")
+        return isinstance(run_repo, int) and isinstance(pr_repo, int) and run_repo == pr_repo
     for run in runs:
         if not isinstance(run, dict):
             continue
         if not run.get("head_sha") or not run.get("created_at"):
             continue
-        numbers = [
-            item.get("number")
-            for item in (run.get("pull_requests") or [])
-            if isinstance(item, dict) and isinstance(item.get("number"), int)
-        ]
+        numbers = linked_open(run) if run.get("pull_requests") else []
         if numbers:
             for number in numbers:
                 by_number.setdefault(number, []).append(run)
@@ -513,7 +549,10 @@ def attribute_verify_runs(runs, prs):
         owners = branch_prs.get(branch, [])
         for run in branch_runs:
             when = parse_ts(run["created_at"])
-            matches = [pr for pr in owners if pr_open_at(pr, when)]
+            matches = [
+                pr for pr in owners
+                if open_at_intervals(intervals_by_number.get(pr.get("number"), []), when) and same_repo(run, pr)
+            ]
             if len(matches) == 1:
                 by_number.setdefault(matches[0].get("number"), []).append(run)
     for number in by_number:
@@ -567,10 +606,6 @@ def synchronize_events_for_pr(pr, verify_runs, notify_typed, in_period):
             continue
         relevant.append(run)
     relevant.sort(key=lambda item: (item.get("created_at") or "", item.get("id") or 0))
-    if creation_head is None and relevant:
-        first = relevant[0]
-        if parse_ts(first["created_at"]) - created <= timedelta(minutes=2):
-            creation_head = first.get("head_sha")
     transitions = []
     current_head = None
     for run in relevant:
@@ -579,19 +614,28 @@ def synchronize_events_for_pr(pr, verify_runs, notify_typed, in_period):
             continue
         current_head = head
         transitions.append(run)
+    consumed = set()
+    for item in sorted(exact, key=lambda entry: (entry["occurred_at"], entry.get("run_id") or 0)):
+        moment = parse_ts(item["occurred_at"])
+        best = None
+        best_delta = None
+        for index, run in enumerate(transitions):
+            if index in consumed or run.get("head_sha") != item["head_sha"]:
+                continue
+            delta = abs(parse_ts(run["created_at"]) - moment)
+            if delta <= timedelta(minutes=5) and (best is None or delta < best_delta):
+                best = index
+                best_delta = delta
+        if best is not None:
+            consumed.add(best)
     inferred = []
     for index, run in enumerate(transitions):
         head = run.get("head_sha")
         if index == 0 and creation_head is not None and head == creation_head:
             continue
-        occurred_at = run.get("created_at") or ""
-        moment = parse_ts(occurred_at)
-        duplicated = any(
-            item["head_sha"] == head and abs(moment - parse_ts(item["occurred_at"])) <= timedelta(minutes=5)
-            for item in exact
-        )
-        if duplicated:
+        if index in consumed:
             continue
+        occurred_at = run.get("created_at") or ""
         event = workflow_run_event(run, "verify-workflow-run")
         event["in_period"] = in_period(occurred_at)
         if index == 0 and creation_head is None:
@@ -660,7 +704,10 @@ def extract(args):
                 "findings": extract_findings(body, url, raw.get("id")),
             })
         qa, qa_in_period, qa_verdicts = parse_qa(comments, in_period)
-        if not any(review["in_period"] for review in reviews) and not qa_in_period:
+        sync_events = synchronize_events_for_pr(pr, verify_runs_by_number.get(number, []), notify_runs, in_period)
+        created_in_period = in_period(pr.get("created_at") or "")
+        pushed_in_period = any(event.get("in_period") for event in sync_events)
+        if not (created_in_period or pushed_in_period or any(review["in_period"] for review in reviews) or qa_in_period):
             return None
         reviews.sort(key=lambda item: (item["submitted_at"], item["id"]))
         summaries = parse_round_summaries(comments)
@@ -684,7 +731,7 @@ def extract(args):
             "number": number,
             "url": pr.get("html_url") or f"https://github.com/{args.repo}/pull/{number}",
             "created_at": pr.get("created_at") or "",
-            "synchronize_events": synchronize_events_for_pr(pr, verify_runs_by_number.get(number, []), notify_runs, in_period),
+            "synchronize_events": sync_events,
             "review_requests": parse_review_requests(comments, in_period),
             "round_count": round_count,
             "in_period_round_count": in_period_round_count,
@@ -730,7 +777,15 @@ def extract(args):
         notify_run_list = workflow_runs_by_day(agent_gh, args.repo, "notify-grokbot.yml", run_window_start, args.end_date)
         workflow_status["verify.yml"] = "not-found" if verify_runs is None else "ok"
         workflow_status["notify-grokbot.yml"] = "not-found" if notify_run_list is None else "ok"
-        verify_runs_by_number = attribute_verify_runs(verify_runs or [], list(by_number.values()))
+        intervals_by_number = {}
+        def fetch_timeline(candidate):
+            return candidate.get("number"), api_paginated(agent_gh, f"repos/{args.repo}/issues/{candidate.get('number')}/timeline", {})
+        with ThreadPoolExecutor(max_workers=args.jobs) as pool:
+            for number, events in pool.map(fetch_timeline, candidates):
+                created = parse_ts((by_number[number].get("created_at") or "")) if by_number.get(number, {}).get("created_at") else None
+                if created is not None:
+                    intervals_by_number[number] = open_intervals(events, created)
+        verify_runs_by_number = attribute_verify_runs(verify_runs or [], list(by_number.values()), intervals_by_number)
         notify_runs = group_notify_runs(notify_run_list or [])
     investigations = []
     for number in sorted(by_number):
