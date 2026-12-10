@@ -6,7 +6,7 @@ Issue #1030 の replay 評価で、LLM judge が期待指摘・Pullfrog の指�
 
 ## 判定単位
 
-- 判定単位は 1 件の指摘であり、レビュー 1 件やコメント 1 件ではない。同じ問題の再投稿・言い換えは 1 件にまとめる。
+- 判定単位は 1 件の指摘であり、レビュー 1 件やコメント 1 件ではない。同じ投稿の中での言い換え・根拠の重複は 1 件にまとめるが、別々に投稿された指摘は重複していても別件として残す。
 - 期待指摘は、評価セットの対象版（`base.sha` と `head.sha`）に向いた確定 must-fix と、known-miss set の根拠文書で確認された欠陥から作る。`nit` は意味判断の文脈として読むが、nit だけでは期待指摘にしない。
 - 対象版に向いた must-fix を持つレビューはすべて読む。同じ head の approve に含まれる補足も、マージ前に直す必要がある差分の欠陥を指す限り期待指摘の候補にする。
 - `なし` の後ろや must-fix の節に続く、前回の指摘が直ったことの確認・状態メモ・受け入れ条件の照合は、新しい指摘ではないため期待指摘に入れない。
@@ -23,7 +23,7 @@ Issue #1030 の replay 評価で、LLM judge が期待指摘・Pullfrog の指�
 ## 対応づけ
 
 - Pullfrog の指摘が期待指摘と同じ根本原因を指し、同じ修正方向を要求するときだけ `match_expected` にその期待指摘の ID を書く。文言や行番号の一致は不要だが、同じファイルにあるだけ・同じ種類の問題に見えるだけでは一致にしない。
-- 1 件の Pullfrog 指摘は高々 1 件の期待指摘に対応づける。1 件の期待指摘に複数の Pullfrog 指摘が対応したときは、入力順の最初だけを TP とし、重複する後続指摘は FP とする。重複を 1 件にまとめてよいのは、同じ問題を同じ修正方向で指すときだけである。
+- 1 件の Pullfrog 指摘は高々 1 件の期待指摘に対応づける。1 件の期待指摘に複数の Pullfrog 指摘が対応したときは、入力順の最初だけを TP とし、重複する後続指摘は FP とする。ここでいう重複は別々に投稿された指摘どうしであり、同じ投稿内の言い換えを 1 件にまとめる規則とは別に扱う。
 - Pullfrog の指摘がより広い問題を指し、その中に期待指摘の根本原因を明示していれば一致とする。逆に、期待指摘を含まない一般的な注意喚起は一致にしない。
 - `match_expected` が無い対象クラスの Pullfrog 指摘は FP とする。事実として正しいが対象版の差分の欠陥ではない指摘も、主採点では FP とする。差分の周辺探索として価値がある場合は `basis` に記録するが、主採点の FP のままにする。
 
@@ -32,10 +32,11 @@ Issue #1030 の replay 評価で、LLM judge が期待指摘・Pullfrog の指�
 各実行に次の版の組を記録する。欠けた実行は集計に入れない。
 
 - `instructions_sha`: Pullfrog に読ませるレビュー指示・関連 skill を解決したコミット SHA。console が base と head のどちらを読んだか実機確認で確かめた値を使う
-- `action_version`: Pullfrog action の版（例: `v0.1.166`）
-- `model_id`: 実行に使ったモデル ID（`glm-5.4`）
-- `taxonomy_version`: `docs/agents/review-finding-classes.md` の分類表の版
-- `run_url` と `started_at`: 結果の正本となる run と開始時刻
+- `action_version`: Pullfrog action の版。この評価では `v0.1.166` に固定する
+- `model_id`: 実行に使ったモデル ID。この評価では `glm-5.4` に固定する
+- `taxonomy_version`: `docs/agents/review-finding-classes.md` の分類表の版。この評価では `1` に固定する
+- `run_url` と `started_at`: 結果の正本となる run と開始時刻。`run_url` は対象 repo の GitHub Actions run を指し、run と対象 PR は評価内で一意とする
+- `target_repo` は `hatai/Pelway` または `hatai/pelway-pullfrog-eval` とする。`hatai/Pelway` のとき `target_pr` は元 PR 番号と一致する
 
 ## LLM judge の出力契約
 
@@ -47,12 +48,8 @@ LLM judge の呼び出しは case ごとに 2 段に分ける。どちらの段�
 {
   "schema_version": 1,
   "case_id": "pr586",
-  "expected_findings": [
-    {"id": "e1", "class": "テスト不足", "severity": "major", "scoring": "main", "basis": "期待指摘とした根拠"}
-  ],
-  "non_findings": [
-    {"candidate_id": "r123-must-fix-1", "reason": "status-note", "basis": "指摘でない理由"}
-  ],
+  "expected_findings": [{"id": "e1", "class": "テスト不足", "severity": "major", "scoring": "main", "basis": "期待指摘とした根拠"}],
+  "non_findings": [{"candidate_id": "r123-must-fix-1", "reason": "status-note", "basis": "指摘でない理由"}],
   "judge_notes": ""
 }
 ```
@@ -63,14 +60,12 @@ LLM judge の呼び出しは case ごとに 2 段に分ける。どちらの段�
 {
   "schema_version": 1,
   "case_id": "pr586",
-  "pullfrog_findings": [
-    {"id": "p1", "class": "テスト不足", "severity": "major", "scoring": "main", "match_expected": "e1", "basis": "対応づけの根拠"}
-  ],
+  "pullfrog_findings": [{"id": "p1", "class": "テスト不足", "severity": "major", "scoring": "main", "match_expected": "e1", "basis": "対応づけの根拠"}],
   "judge_notes": ""
 }
 ```
 
-決定論的な合成器が、2 段の出力・実行ごとの版の組・実際にレビューを当てた repo と PR・judge の利用量を次の最終 JSON に合成する。LLM judge は件数を数えず、一致と分類の判定だけを行う。`scripts/pullfrog-eval-report` が固定評価セットの JSON と照合して最終 JSON を検査し、TP・FP・FN と適合率・再現率を決定的に数える。
+決定論的な合成器が、2 段の出力・実行ごとの版の組・実際にレビューを当てた repo と PR・judge の利用量を次の最終 JSON に合成する。LLM judge は件数を数えず、一致と分類の判定だけを行う。`scripts/pullfrog-eval-report` が固定評価セットの JSON・実行時に記録した `runs.json`・最終 JSON を照合し、TP・FP・FN と適合率・再現率を決定的に数える。`runs.json` は `schema_version: 1` と `runs[].case_id`・`runs[].execution` を持つ実行記録であり、最終 JSON の `execution` は同じ case の記録と一致しなければならない。
 
 ```json
 {
@@ -83,28 +78,19 @@ LLM judge の呼び出しは case ごとに 2 段に分ける。どちらの段�
       "source_pr": 586,
       "base_sha": "40 lowercase hex chars",
       "head_sha": "40 lowercase hex chars",
-      "execution": {
-        "target_repo": "hatai/pelway-pullfrog-eval",
-        "target_pr": 11,
-        "instructions_sha": "40 lowercase hex chars",
-        "action_version": "v0.1.166",
-        "model_id": "glm-5.4",
-        "taxonomy_version": "1",
-        "run_url": "https://github.com/example/repo/actions/runs/1",
-        "started_at": "2026-12-10T12:00:00Z"
-      },
-      "expected_findings": [
-        {"id": "e1", "class": "テスト不足", "severity": "major", "scoring": "main", "basis": "期待指摘とした根拠"}
-      ],
-      "pullfrog_findings": [
-        {"id": "p1", "class": "テスト不足", "severity": "major", "scoring": "main", "match_expected": "e1", "basis": "対応づけの根拠"}
-      ]
+      "execution": {"target_repo": "hatai/pelway-pullfrog-eval", "target_pr": 11, "instructions_sha": "40 lowercase hex chars",
+        "action_version": "v0.1.166", "model_id": "glm-5.4", "taxonomy_version": "1",
+        "run_url": "https://github.com/hatai/pelway-pullfrog-eval/actions/runs/1", "started_at": "2026-12-10T12:00:00Z"},
+      "judge_stages": {"expected": {"succeeded": true, "calls": 1, "input_tokens": 500, "output_tokens": 100},
+        "match": {"succeeded": true, "calls": 1, "input_tokens": 500, "output_tokens": 100}},
+      "expected_findings": [{"id": "e1", "class": "テスト不足", "severity": "major", "scoring": "main", "basis": "期待指摘とした根拠"}],
+      "pullfrog_findings": [{"id": "p1", "class": "テスト不足", "severity": "major", "scoring": "main", "match_expected": "e1", "basis": "対応づけの根拠"}]
     }
   ]
 }
 ```
 
-- `judge` には judge のモデル・呼び出し回数・入出力トークン数・費用を書く。費用は集計の適合率・再現率と別の欄に出る。`errors` が 1 件でもあれば、その入力は判定不能であり集計しない。
+- `judge` には production 判定のモデル・呼び出し回数・入出力トークン数・費用を書く。費用は集計の適合率・再現率と別の欄に出る。`errors` が 1 件でもあれば、その入力は判定不能であり集計しない。`judge_stages` は case ごとの expected・match 両段の成功と利用量を記録し、全 case の合計が `judge` の calls・input_tokens・output_tokens と一致しなければならない。
 - `basis` は監査用の根拠を 1 文で書く。空にしない。
 - `match_expected` は一致しないとき `null` にする。
 - `scoring` は `main` または `auxiliary` を必ず書く。当時の CI・外部証拠・pr-size だけを根拠にする指摘、明示的に対象外の問題、別 Issue へ切り出済みの問題は `auxiliary` にする。`範囲外` は必ず `auxiliary` にし、対応づけた期待指摘と Pullfrog 指摘の `scoring` をそろえる。
