@@ -37,21 +37,68 @@ def comment(number, cid, user, created, body, updated=None):
 REVIEW_BOT = {"login": "pelway-review[bot]", "type": "Bot"}
 DEV_BOT = {"login": "pelway-dev[bot]", "type": "Bot"}
 QA_BOT = {"login": "pelway-qa[bot]", "type": "Bot"}
-def workflow_run(rid, created, branch, sha):
-    return {"id": rid, "created_at": created, "head_branch": branch, "head_sha": sha,
-            "html_url": f"https://github.com/hatai/Pelway/actions/runs/{rid}"}
-write("verify-runs.json", {"total_count": 7, "workflow_runs": [
-    workflow_run(6001, "2026-11-10T09:00:05Z", "agent/123-test", "a" * 40),
-    workflow_run(6002, "2026-11-10T11:00:05Z", "agent/123-test", "b" * 40),
-    workflow_run(6003, "2026-11-10T12:00:05Z", "agent/123-test", "b" * 40),
-    workflow_run(6004, "2026-11-15T09:30:05Z", "agent/123-test", "c" * 40),
-    workflow_run(6005, "2026-11-15T10:30:05Z", "agent/other", "d" * 40),
-    workflow_run(6010, "2026-11-01T00:10:00Z", "agent/test-125", "e" * 40),
-    workflow_run(6011, "2026-11-01T01:00:00Z", "agent/test-125", "f" * 40),
-]})
-notify_sync = workflow_run(7004, "2026-11-15T09:30:04Z", "agent/123-test", "c" * 40)
-notify_sync["display_title"] = "notify #123 synchronize"
-write("notify-runs.json", {"total_count": 1, "workflow_runs": [notify_sync]})
+def workflow_run(rid, created, branch, sha, prs=None, title=None):
+    item = {"id": rid, "created_at": created, "head_branch": branch, "head_sha": sha,
+            "html_url": f"https://github.com/hatai/Pelway/actions/runs/{rid}", "pull_requests": [{"number": n} for n in (prs or [])]}
+    if title:
+        item["display_title"] = title
+    return item
+def write_runs(name, days):
+    write(name, {"days": {day: runs for day, runs in sorted(days.items())}})
+verify_days = {
+    "2026-11-01": [
+        workflow_run(6010, "2026-11-01T00:10:00Z", "agent/test-125", "e" * 40),
+        workflow_run(6011, "2026-11-01T01:00:00Z", "agent/test-125", "f" * 40),
+    ],
+    "2026-11-05": [
+        workflow_run(6301, "2026-11-05T09:00:05Z", "agent/shared-x", "aa" * 20),
+    ],
+    "2026-11-06": [
+        workflow_run(6302, "2026-11-06T10:00:00Z", "agent/shared-x", "bb" * 20),
+        workflow_run(6306, "2026-11-06T11:00:00Z", "agent/shared-x", "ff" * 20, prs=[143]),
+    ],
+    "2026-11-10": [
+        workflow_run(6001, "2026-11-10T09:00:05Z", "agent/123-test", "a" * 40),
+        workflow_run(6002, "2026-11-10T11:00:05Z", "agent/123-test", "b" * 40),
+        workflow_run(6003, "2026-11-10T12:00:05Z", "agent/123-test", "b" * 40),
+        workflow_run(6401, "2026-11-10T09:00:05Z", "agent/test-145", "aa" * 19 + "aa01"),
+        workflow_run(6402, "2026-11-10T10:00:00Z", "agent/test-145", "bb" * 19 + "bb01"),
+        workflow_run(6403, "2026-11-10T11:00:00Z", "agent/test-145", "cc" * 19 + "cc01"),
+        workflow_run(6404, "2026-11-10T12:00:00Z", "agent/test-145", "bb" * 19 + "bb01"),
+        workflow_run(6501, "2026-11-10T09:30:00Z", "agent/test-146", "xx" * 20),
+        workflow_run(6502, "2026-11-10T10:30:00Z", "agent/test-146", "yy" * 20),
+        workflow_run(6601, "2026-11-10T09:30:00Z", "agent/test-147", "zz" * 20),
+        workflow_run(6602, "2026-11-10T11:00:00Z", "agent/test-147", "z" * 39 + "1"),
+    ],
+    "2026-11-13": [
+        workflow_run(6303, "2026-11-13T10:00:00Z", "agent/shared-x", "cc" * 20),
+    ],
+    "2026-11-15": [
+        workflow_run(6004, "2026-11-15T09:30:05Z", "agent/123-test", "c" * 40),
+        workflow_run(6005, "2026-11-15T10:30:05Z", "agent/other", "d" * 40),
+        workflow_run(6304, "2026-11-15T09:00:05Z", "agent/shared-x", "dd" * 20),
+    ],
+    "2026-11-16": [
+        workflow_run(6305, "2026-11-16T10:00:00Z", "agent/shared-x", "ee" * 20),
+    ],
+}
+write_runs("verify-runs.json", verify_days)
+overflow_days = {day: list(runs) for day, runs in verify_days.items()}
+overflow_days["2026-11-20"] = [
+    workflow_run(90000 + i, f"2026-11-20T{i // 3600:02d}:{(i // 60) % 60:02d}:{i % 60:02d}Z", "agent/test-125", f"{i:040x}")
+    for i in range(1001)
+]
+write_runs("verify-runs-plus-overflow.json", overflow_days)
+notify_days = {
+    "2026-11-10": [
+        workflow_run(7401, "2026-11-10T10:00:01Z", "agent/test-145", "bb" * 19 + "bb01", title="notify #145 synchronize"),
+        workflow_run(7450, "2026-11-10T09:00:03Z", "agent/test-146", "xx" * 20, title="notify #146 opened"),
+    ],
+    "2026-11-15": [
+        workflow_run(7004, "2026-11-15T09:30:04Z", "agent/123-test", "c" * 40, title="notify #123 synchronize"),
+    ],
+}
+write_runs("notify-runs.json", notify_days)
 write("pulls.json", [
     pull(123, "2026-11-20T12:00:00Z", created="2026-11-10T09:00:00Z", branch="agent/123-test"), pull(124, "2026-11-19T12:00:00Z"), pull(125, "2026-11-18T12:00:00Z"),
     pull(126, "2026-10-15T12:00:00Z"), pull(126, "2026-11-17T12:00:00Z"), pull(127, "2026-11-17T12:00:00Z"),
@@ -65,6 +112,11 @@ write("pulls.json", [
     pull(140, "2026-11-17T12:00:00Z", body="Part of #715\n\n`docs/worklogs/bugs/legacy-assignment-rows/report.md` を更新", merged="2026-11-17T13:00:00Z", title="修正: 既存報告の更新"),
     pull(141, "2026-11-17T12:00:00Z", body="調査報告だけを追加", merged="2026-11-17T13:00:00Z", title="調査報告: パスを本文に書かない"),
     pull(142, "2026-11-17T12:00:00Z", body="修正と調査記録を含む", merged="2026-11-17T13:00:00Z", title="修正: 見張りの停止"),
+    pull(143, "2026-11-17T12:00:00Z", created="2026-11-05T09:00:00Z", branch="agent/shared-x", merged="2026-11-12T12:00:00Z"),
+    pull(144, "2026-11-17T12:00:00Z", created="2026-11-15T09:00:00Z", branch="agent/shared-x"),
+    pull(145, "2026-11-17T12:00:00Z", created="2026-11-10T09:00:00Z", branch="agent/test-145"),
+    pull(146, "2026-11-17T12:00:00Z", created="2026-11-10T09:00:00Z", branch="agent/test-146"),
+    pull(147, "2026-11-17T12:00:00Z", created="2026-11-10T09:00:00Z", branch="agent/test-147"),
 ])
 review_round1 = "Verdict: request-changes\nReviewed: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n\n## must-fix\n- scripts/foo.sh:12 抽出スクリプトが無い。直し方: scripts/review-extract を足す\n- docs/agents/review-finding-classes.md:1 分類表が無い。直し方: 正本を足す\n\n## 別 Issue\n- scripts/foo.sh:30 週次集計は別 Issue に回す\n\n## nit\n- scripts/foo.sh:20 出力の並びをそろえる\n\n## 検査（PR のチェック）\n- mise run verify: pass\n- pr-size: pass\n\n<!-- reviewer-version: instructions=bad action=bad model=bad taxonomy=bad -->\n<!-- reviewer-version: instructions=0123456789abcdef0123456789abcdef01234567 action=none model=gpt-6.1-terra taxonomy=1 -->\nReviewer: agent=codex model=gpt-6.1-terra effort=low run=7001\n"
 review_round2 = "Verdict: approve\nReviewed: bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\n\n## must-fix\n- なし\n\n## nit\n- なし\n\n<!-- reviewer-version: instructions=stale action=stale model=stale taxonomy=stale -->\n## 後の確認\n- scripts/foo.sh:12 撤回: 指摘の前提だった配置の読み違いが分かった\n- docs/agents/review-finding-classes.md:1 反論受入: 実装側の根拠を確認した\n\nReviewer: agent=codex model=gpt-6.1-terra effort=high run=7002\n"
@@ -125,6 +177,9 @@ write("comments-123.json", [
     comment(123, 803, QA_BOT, "2026-11-15T13:00:00Z", qa_pass),
     comment(123, 804, QA_BOT, "2026-11-15T14:00:00Z", "QA: fail\nsha: bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\nrun: https://github.com/hatai/Pelway/actions/runs/99999\n", updated="2026-11-15T14:30:00Z"),
     comment(123, 805, {"login": "hatai", "type": "User"}, "2026-11-15T15:00:00Z", "QA: fail\nsha: bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\nrun: https://github.com/hatai/Pelway/actions/runs/88888\n"),
+    comment(123, 807, DEV_BOT, "2026-11-10T11:05:00Z", "[review-request] head: " + "b" * 40 + " to: codex\n\n本文の続き"),
+    comment(123, 808, QA_BOT, "2026-11-10T11:06:00Z", "[review-request] head: " + "b" * 40 + " to: codex\n"),
+    comment(123, 809, DEV_BOT, "2026-11-10T11:07:00Z", "[review-request] 形式の違う委託記録\n"),
 ])
 write("comments-124.json", [])
 write("comments-125.json", [])
@@ -165,9 +220,16 @@ write("comments-127.json", [
     comment(127, 902, DEV_BOT, "2026-11-17T08:00:00Z", round1),
     comment(127, 903, DEV_BOT, "2026-11-17T09:00:00Z", round2, updated="2026-11-17T09:30:00Z"),
 ])
-for number in (135, 136, 137, 138, 139, 140, 141, 142):
+for number in (135, 136, 137, 138, 139, 140, 141, 142, 144, 145, 146, 147):
     write(f"reviews-{number}.json", [])
     write(f"comments-{number}.json", [])
+write("reviews-143.json", [])
+write("comments-143.json", [])
+for number in (143, 144, 145, 146, 147):
+    write(f"reviews-{number}.json", [
+        review(number, 2000 + number, REVIEW_BOT, "APPROVED", "2026-11-16T10:00:00Z", "a" * 40, VBMIN),
+    ])
+write("files-143.json", [])
 write("files-135.json", [{"filename": "docs/worklogs/bugs/legacy-assignment-rows/report.md", "status": "added"}])
 write("files-136.json", [{"filename": "docs/worklogs/bugs/old-report/report.md", "status": "added"}])
 write("files-137.json", [])
@@ -189,10 +251,38 @@ emit() {
   fi
 }
 rest="${3#repos/hatai/Pelway/}"
+serve_runs() {
+  local normal="$1" overflow="$2" wf="$3" endpoint="$4"
+  if [[ "${FIXTURE_WF404:-}" == "$wf" ]]; then
+    printf 'gh: Not Found (HTTP 404)\n' >&2; exit 1
+  fi
+  if [[ "${FIXTURE_WF500:-}" == "$wf" ]]; then
+    printf 'gh: HTTP 500 (Internal Server Error)\n' >&2; exit 1
+  fi
+  local file="$normal"
+  if [[ "${FIXTURE_OVERFLOW:-}" == 1 ]]; then file="$overflow"; fi
+  local query="${endpoint#*\?}"
+  local created page day endday
+  created="$(printf '%s' "$query" | tr '&' '\n' | sed -n 's/^created=//p' | head -1)"
+  page="$(printf '%s' "$query" | tr '&' '\n' | sed -n 's/^page=//p' | head -1)"
+  day="${created%%..*}"
+  endday="${created##*..}"
+  if [[ -z "$created" || "$day" != "$endday" || -z "$day" ]]; then
+    printf '{"total_count":0,"workflow_runs":[]}\n'
+    return
+  fi
+  local rev=false
+  if [[ "${FIXTURE_REVERSED:-}" == 1 ]]; then rev=true; fi
+  jq -c --arg day "$day" --argjson page "${page:-1}" --argjson rev "$rev" '
+    (.days[$day] // []) as $runs
+    | {total_count: ($runs | length),
+       workflow_runs: ($runs | (if $rev then reverse else . end) | .[(($page - 1) * 100):($page * 100)])}
+  ' "$FIXTURE/$file"
+}
 case "$rest" in
   'pulls?state=all&sort=created&direction=desc&per_page=100&page=1') emit pulls.json ;;
-  actions/workflows/verify.yml/runs*) emit verify-runs.json ;;
-  actions/workflows/notify-grokbot.yml/runs*) emit notify-runs.json ;;
+  actions/workflows/verify.yml/runs*) serve_runs verify-runs.json verify-runs-plus-overflow.json verify "$rest" ;;
+  actions/workflows/notify-grokbot.yml/runs*) serve_runs notify-runs.json notify-runs.json notify-grokbot "$rest" ;;
   pulls/*/reviews*) n="${rest#pulls/}"; emit "reviews-${n%%/*}.json" ;;
   issues/*/comments*) n="${rest#issues/}"; emit "comments-${n%%/*}.json" ;;
   pulls/*/files*) n="${rest#pulls/}"; emit "files-${n%%/*}.json" ;;
@@ -203,7 +293,7 @@ AGENTGH
 chmod +x "$FAKE/scripts/agent-gh"
 : >"$FIXTURE/calls.log"
 run_extract() {
-  (cd "$ROOT" && FIXTURE="$FIXTURE" FIXTURE_REVERSED="${FIXTURE_REVERSED:-}" python3 -I "$FAKE/scripts/review-extract" --start 2026-11-01 --end 2026-11-30) >"$1" 2>"$ROOT/stderr"
+  (cd "$ROOT" && env FIXTURE="$FIXTURE" FIXTURE_REVERSED="${FIXTURE_REVERSED:-}" FIXTURE_OVERFLOW="${FIXTURE_OVERFLOW:-}" FIXTURE_WF404="${FIXTURE_WF404:-}" FIXTURE_WF500="${FIXTURE_WF500:-}" python3 -I "$FAKE/scripts/review-extract" --start 2026-11-01 --end 2026-11-30) >"$1" 2>"$ROOT/stderr"
 }
 check() {
   local name="$1"; shift
@@ -213,7 +303,7 @@ jqok() { jq -e "$1" "$ROOT/out.json" >/dev/null; }
 run_extract "$ROOT/out.json"
 rc=$?
 check "extract exits 0" test "$rc" -eq 0
-check "selects only PRs with team review or QA activity in the range" jqok '.prs | map(.number) == [123,125,126,127,128,129,130,131,134]'
+check "selects only PRs with team review or QA activity in the range" jqok '.prs | map(.number) == [123,125,126,127,128,129,130,131,134,143,144,145,146,147]'
 check "excludes PRs with activity only outside the period" jqok '([.prs[].number] | index(132) == null) and ([.prs[].number] | index(133) == null)'
 check "marks out-of-period reviews and QA in a mixed PR" jqok '.prs[] | select(.number == 134) | .rounds[0].reviews[0].in_period == true and .qa_verdicts[0].in_period == true'
 check "does not count out-of-period activity in a mixed PR" jqok '.prs[] | select(.number == 134) | .in_period_round_count == 1 and ([.rounds[].reviews[] | select(.in_period == false)] | length == 1) and ([.qa_verdicts[] | select(.in_period == false)] | length == 1)'
@@ -227,6 +317,16 @@ check "extracts synchronize events for new heads only" jqok '.prs[0].synchronize
 check "keeps synchronize event time source run and period marker" jqok '.prs[0].synchronize_events[0] | .occurred_at == "2026-11-10T11:00:05Z" and .run_id == 6002 and .source == "verify-workflow-run" and .run_url == "https://github.com/hatai/Pelway/actions/runs/6002" and .in_period == true'
 check "ignores repeated same-head and other-branch workflow runs" jqok '.prs[0].synchronize_events | length == 2'
 check "prefers an exact notify synchronize record over the inferred verify run" jqok '.prs[0].synchronize_events[1] | .occurred_at == "2026-11-15T09:30:04Z" and .run_id == 7004 and .source == "notify-workflow-run" and .run_url == "https://github.com/hatai/Pelway/actions/runs/7004"'
+check "attributes same-branch runs to the PR open at the run time" jqok '.prs[] | select(.number == 143) | .synchronize_events | map(.run_id) == [6302,6306]'
+check "does not attribute a later same-branch PR's runs to the closed PR" jqok '(.prs[] | select(.number == 143) | [.synchronize_events[].run_id] | any(. == 6304 or . == 6305) | not) and (.prs[] | select(.number == 144) | .synchronize_events | map(.run_id) == [6305])'
+check "drops runs outside every open window on a shared branch" jqok '[.prs[].synchronize_events[].run_id] | index(6303) == null'
+check "keeps a push returning to an earlier head (B C B) with overlapping verify runs" jqok '.prs[] | select(.number == 145) | .synchronize_events | map(.run_id) == [7401,6403,6404]'
+check "excludes only the verify run overlapping the exact notify event" jqok '(.prs[] | select(.number == 145) | [.synchronize_events[].run_id] | index(6402) == null) and (.prs[] | select(.number == 145) | .synchronize_events[0].source == "notify-workflow-run" and .synchronize_events[1].source == "verify-workflow-run" and .synchronize_events[2].source == "verify-workflow-run")'
+check "uses the exact notify opened head to skip a late opening-head run" jqok '.prs[] | select(.number == 146) | .synchronize_events | map(.run_id) == [6502]'
+check "marks the first head opening-ambiguous when the creation head is unknown" jqok '.prs[] | select(.number == 147) | .synchronize_events[0].opening_ambiguous == true and .synchronize_events[0].run_id == 6601 and (.synchronize_events[1] | has("opening_ambiguous") | not)'
+check "extracts review-request delegation comments tied to heads" jqok '.prs[0].review_requests | length == 1 and .[0].head_sha == "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" and .[0].occurred_at == "2026-11-10T11:05:00Z" and .[0].agent == "codex" and .[0].comment_id == 807 and .[0].in_period == true'
+check "ignores review-request-shaped comments by other authors or malformed bodies" jqok '[.prs[].review_requests[]] | length == 1'
+check "reports workflow run fetch status" jqok '.workflow_runs == {"verify.yml":"ok","notify-grokbot.yml":"ok"}'
 check "counts the first new head when no opening run is near creation" jqok '.prs[] | select(.number == 125) | .synchronize_events | map(.head_sha) == ["eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee","ffffffffffffffffffffffffffffffffffffffff"]'
 check "counts the review rounds" jqok '.prs[0].round_count == 3 and (.prs[0].rounds | map(.round) == [1,2,3])'
 check "uses round summaries for the main round assignment" jqok '.prs[0].rounds[0].reviews[0].round_assignment == "summary-interval" and .prs[0].rounds[1].reviews[0].round_assignment == "summary-interval"'
@@ -268,12 +368,24 @@ check "keeps the investigation body and link for classification" jqok '.bug_inve
 cp "$ROOT/out.json" "$ROOT/out-first.json"
 run_extract "$ROOT/out-second.json"
 check "same input produces byte-identical output" cmp -s "$ROOT/out-first.json" "$ROOT/out-second.json"
-FIXTURE_REVERSED=1 run_extract "$ROOT/out-reversed.json"
+( FIXTURE_REVERSED=1; run_extract "$ROOT/out-reversed.json" )
 check "input ordering does not change the output" cmp -s "$ROOT/out-first.json" "$ROOT/out-reversed.json"
 python3 -I "$FAKE/scripts/review-extract" --start 2026-11-30 --end 2026-11-01 >"$ROOT/bad-out" 2>"$ROOT/bad-err"
 rc=$?
 check "end before start is rejected with exit 2" test "$rc" -eq 2
 check "usage is printed for bad dates" grep -q '^usage:' "$ROOT/bad-err"
+( FIXTURE_OVERFLOW=1; run_extract "$ROOT/out-overflow.json" )
+rc=$?
+check "a day over the workflow run cap fails the extraction" test "$rc" -eq 1
+check "the cap failure names the truncation" grep -q 'truncates workflow runs' "$ROOT/stderr"
+( FIXTURE_WF404=verify; run_extract "$ROOT/out-404.json" )
+rc=$?
+check "a missing verify workflow does not stop the extraction" test "$rc" -eq 0
+check "the missing workflow is marked not-found while others stay ok" jq -e '.workflow_runs["verify.yml"] == "not-found" and .workflow_runs["notify-grokbot.yml"] == "ok"' "$ROOT/out-404.json" >/dev/null
+check "extraction without verify history keeps exact notify events and reviews" jq -e '.prs[0] as $pr | ($pr.synchronize_events | map(.run_id)) == [7004] and ($pr.rounds | length) == 3' "$ROOT/out-404.json" >/dev/null
+( FIXTURE_WF500=verify; run_extract "$ROOT/out-500.json" )
+rc=$?
+check "a workflow fetch failure stays fatal" test "$rc" -eq 1
 if ((${#failures[@]})); then
   printf 'FAIL %s\n' "${failures[@]}"
   exit 1
