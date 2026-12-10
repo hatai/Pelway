@@ -76,3 +76,7 @@
 5. 改善案: `.agents/skills/verify-pelway/features/README.md` の「規約」に「map に確かめ方（テスト名・verify-run の段）を書くときは、そのテストや段が実際にその条件を検査することをテストのコードか一覧の出力で確かめてから書く」を足す（round 1 のずれの大半の再発防止）。
 
 使ったスキル: implement-issue、writing-for-agents、ja-text-communication
+
+## 失敗の筋の見直し（round 3）
+
+変化なし（理由: round 3 の修正も round 2 のレビュー指摘（棚卸しの上限を列挙前に固定する順序、進捗行ごとの検証状況、`client_msg_id` の応答での省略、`Stopped` の完了失敗の経路）をコードに合わせるもので、受け入れ条件と確かめ方の追加・変更を伴わないため）。ただし「map の記述が実際の検証内容やコードとずれる」筋は 2 round 続いた同じ種類と判断し、implement-issue 手順 9 の決まりに従って、指摘された経路だけでなく全経路に当てる決まりを決めた（実装者メモ round 3 の「仮定と解釈」）。

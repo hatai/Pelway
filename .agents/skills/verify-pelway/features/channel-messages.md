@@ -5,7 +5,7 @@
 - チャンネル一覧（メンバーと種別つき）: `GET /v1/workspaces/{workspace_id}/channels?actor=<member_id>`
 - 投稿: `POST /v1/channels/{channel_id}/messages`。本文は `{"client_msg_id", "body", "thread_root"}`。操作者は合成ヘッダー `x-pelway-member-id`・`x-pelway-member-kind: human`
 - 取得と差分: `GET /v1/channels/{channel_id}/messages?actor=<member_id>&after_seq=<seq>`（`seq` より後だけ）
-- メッセージの形（`crates/pelway-contract/src/message.rs`）: `seq` はチャンネル内で単調に進む採番で、発言の順序はこれで決まる。`member_kind` は必須で 4 値（`human` / `bot` / `external_agent` / `external_tool`）。`client_msg_id` は冪等のための利用者側の ID で、公開の型（HTTP の入力 `PostMessageRequest` と応答の `Message`）では必須。`thread_root` はスレッドの根のメッセージ ID で、無ければ無しで保存される。内部の保存型（`store.rs`）では `client_msg_id` は `Option` だが、HTTP の経路では必須なので、無しで保存されることは今の経路では起きない
+- メッセージの形（`crates/pelway-contract/src/store.rs` の `StoredMessage`）: `seq` はチャンネル内で単調に進む採番で、発言の順序はこれで決まる。`member_kind` は必須で 4 値（`human` / `bot` / `external_agent` / `external_tool`）。`client_msg_id` は冪等のための利用者側の ID で、HTTP の投稿の入力（`PostMessageRequest`）では必須だが、保存型では `Option` で、応答は保存型をそのまま返すため、無い発言ではキー自体が省略される。HTTP の投稿経路を通らない発言（デモの初期発言・Bot の投稿）は `client_msg_id` を持たず、GET の応答でも省略される。`thread_root` はスレッドの根のメッセージ ID で、無ければ無しで保存される。契約の `Message` 型（`message.rs`）は `client_msg_id` を必須とするが、保存部は意図的にそちらを使わず `StoredMessage` を使う（store.rs の冒頭の注記）
 - スレッド: `thread_root` は保存されて応答に返るが、スレッド単位で読む経路や表示はまだ無い。保存されることと、スレッドの機能があることは別である
 
 ## How to get to it (user POV)

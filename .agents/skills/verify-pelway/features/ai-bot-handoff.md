@@ -18,7 +18,7 @@
 
 `verify-run --feature decision` は、メンションの投稿のあと、ハルの A/B 案の投稿（案A・案B が台本の合成応答と一致すること）と判断待ちの冪等を確かめ、台本モードではフォールバックの進捗行（「台本の応答で進めます」）が無いことを確かめる（証拠は `steps/NN-decisions-pending.resp`・`steps/NN-messages-after-mention.resp`）。固定の進捗行（受付・下書き生成中）そのものは verify-run では確かめない。`verify-run --feature mail-draft` の段 10 は案A を含む Bot の投稿を数えるだけで、「下書き生成中」の行や下書きの形を確かめたことにはならない（読み直す経路が無いため `features/mail-draft.md` のとおり FAIL のままである）。LLM は verify-run では台本モードで、台本へのフォールバックそのものは駆動しない。
 
-固定の進捗行の検証は runner のテストが行う（`mention_creates_task_and_posts_fixed_stage_progress`。`verify-run` の合否には入らない、crate レベルの証拠）: `mise exec -- cargo test -p pelway-runner --locked --offline --test runner`
+固定の進捗行の検証状況は行ごとに違う。「依頼を受け付けました。A/B 案を作成しています。」の行は runner のテスト（`mention_creates_task_and_posts_fixed_stage_progress`）が照合する。「決定を受け付けました。メール下書きを作成しています。」の行を照合するテストは無く、この行を出す処理を除いても既存の検査では検出できない。下書きのデータと投稿そのものは `decision_generates_mail_draft` が照合する（いずれも `verify-run` の合否には入らない、crate レベルの証拠）: `mise exec -- cargo test -p pelway-runner --locked --offline --test runner`
 
 引き継ぎは `verify-run` が駆動しない（カードを作る経路が無い）。代わりの確かめ方（crate レベルの証拠）:
 
