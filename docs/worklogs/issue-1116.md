@@ -40,3 +40,29 @@
 5. 改善案: `docs/agents/implement-issue-details.md` の「verify の失敗が自分の変更と無関係に見えるとき」に「`/tmp` が nobody 所有に見える環境では `verify-run.test.sh` の `make_run_dir` 系だけが落ちるかを先に確かめる」を足す。
 
 使ったスキル: implement-issue、`.agents/skills/diagnosing-bugs`、research、writing-for-agents、documenting-with-sources、ja-text-communication、stop-ai-slop-jp
+
+## 失敗の筋（round 2 の最終）
+
+- 失敗の筋: 調査文書が内部実装や外部資料と食い違い、骨格が間違った前提のまま残る。確かめ方: `docs/research/verify-pelway-driving.md` の現状・実測・出典を分けて読み、Playwright の制約は pin した起動実装の出典と照合する。
+- 失敗の筋: Playwright Electron を第一候補にすると書くだけで、sandbox・環境継承・Node inspector の隔離条件が抜ける。確かめ方: 比較表と採用判断のたたき台にその 3 条件があり、`references/command-surface.md` の起動契約が同じ条件を FAIL 側にしていることを読む。
+- 失敗の筋: ネットワーク証拠がスナップショット観測なのに「外部通信が無い」まで断言し、観測区間外を未検証のまま隠す。確かめ方: `references/evidence-format.md` の `network.txt` と `network.jsonl` の記述が観測区間・対象・方式・欠測を要求し、範囲外の否定を禁じていることを読む。
+- 失敗の筋: `SHA256SUMS` だけを証拠と同じ場所に置き、証拠一式の差し替えを検出できない。確かめ方: 一覧と実ファイル集合の照合、run の報告に残した `evidence_sha256` との照合、照合不能を FAIL にする記述を読む。
+- 失敗の筋: 骨格だけを読むと、まだ無い `launch` / `drive` / `prove` / `cleanup` を実行できると誤解する。確かめ方: `SKILL.md` と `references/command-surface.md` の冒頭で、現在の実行入口が `verify-run` だけであることを確かめる。
+- 失敗の筋: CDP の probe で入力が通ったことを、アプリの利用者経路が通る証拠と誤読する。確かめ方: 調査文書の protocol 疎通確認と機能証明の区別、`features/client-ui.md` の利用者経路が失敗のままであることを確かめる。
+- 失敗の筋: skip 規則が緩く、required な未検証を PASS に畳める。確かめ方: `references/skip-reporting.md` が `SKIP` を PASS に数えず、required skip を未証明として扱うことを確かめる。
+- 失敗の筋: UI 証拠が screenshot や内部状態の操作中心になり、利用者経路の証明にならない。確かめ方: `references/evidence-format.md` で screenshot を補助証拠、内部状態の変更を fixture/診断に限定していることを確かめる。
+- 失敗の筋: 将来の駆動実装が remote debugging port や Node inspector を外部へ公開したり、利用者プロファイルに接続したりする。確かめ方: `references/command-surface.md` で loopback 限定、起動後の debug 用 listen address と所有の確認、run 専用プロファイル、未知のインスタンスへの接続拒否を確かめる。
+
+外した筋: 既存 `verify-run` の実行を壊す筋は、実行本体に変更を入れない差分なので最終版から外した。代わりに full verify で退行が無いことを確かめる。実際の Playwright 起動や Node inspector の bind 先を確かめないまま事実として書く筋は、公開 API 文書の記述と pin した起動実装の確認に限定し、未実測であることを明記して外した。
+
+## 実装者メモ（round 2）
+
+対象 head: c6c420dcc0d8a863b0ab6da4f66e8087271b514b
+
+1. 詰まった箇所: PR #1127 round 1 の Codex must-fix で、Playwright Electron の公開 API 文書だけでは起動時の Chromium sandbox、環境継承、main process の Node inspector が見えないことが分かった。pin した `electron.ts` を読んで制約を比較表と起動契約へ足し、ネットワーク観測と証拠ハッシュの契約が現行 `verify-run` の実測範囲を超えていた分も狭めた。
+2. 曖昧だった文: 「共通形式では、観測区間、対象プロセス、通信方式、欠測の有無を記録し、その範囲内で検出した結果に判定を限定してください。」（PR #1127 round 1 の Codex must-fix）
+3. 仮定と解釈: これらは将来の駆動実装が満たす契約であり、現行 `verify-run` が連続して通信を観測する、または独立した manifest で余分なファイルまで照合すると主張する意味にはしない。sandbox を維持できない環境は例外的に許すより FAIL にする方を選んだ。`[文書のずれ]` の無い nit は implement-issue の決まりどおり直していない。
+4. 足りなかった情報・検証手段: Playwright Electron 自体の起動と Node inspector の実際の bind 先は未実測で、今回は pin した起動実装の確認どまり。最初の CDP probe は listen address を記録していないため、後から推測で補わず未計測と書いた。
+5. 改善案: `docs/agents/implement-issue-details.md` の「手順 4 の詳細」に「driver や起動基盤を比較するときは、公開 API 文書だけでなく起動実装の既定引数・環境継承・開く待ち受けを一次実装で確かめる」を足す。
+
+使ったスキル: implement-issue、receiving-code-review、writing-for-agents、ja-text-communication、stop-ai-slop-jp
