@@ -58,3 +58,14 @@
 対象 head: 5d4fb6afcaf06c450bc3533ecba49a3e79b79ef6
 
 ready 後の CI で `static` が `cargo-deny` の yanked crate `ecdsa 0.17.0` で失敗した。差分は Markdown のみで原因は main 側の `Cargo.lock` であり、main では `ecdsa 0.17.1` への修正が入っていたため、merge で `origin/main` を取り込んだ。コンフリクトはなかった。取り込み後の確認は `mise run verify-static` exit 0（shellcheck 136 files / 0 findings）と `mise run pr-size` exit 0（`+216 / -0`）。マージコミットは `agent-gh-resign` が GitHub API で表現できないため署名なしのままである。
+
+
+## round 3
+
+対象 head: 8be05fd7e2a6ce1955e42818242e9a85329d562b
+
+1. 詰まった箇所: codex round 2 の評価版固定・採点範囲・出典修正に対応した。hatai の判断コメント 7580719430 で scope が確定した。
+2. 曖昧だった文: 「確定 must-fix」は最終 head の期待値ではなく意味判断の入力と解釈した。
+3. 仮定と解釈: 元 PR で対象外またはマージ前レビュー済みの問題は主採点から外し、補助指標にする。
+4. 足りなかった情報・検証手段: `mise run verify` は既知の環境起因で 1 件失敗。`verify-static` exit 0、`pr-size` exit 0（+223 / -0）、CI を正本にする。
+5. 改善案: 抽出時に base/head SHA と最終レビュー URL を保存する。
