@@ -77,3 +77,26 @@ round 1 のレビュー（request-changes、must-fix 6）で、round 1 の筋に
   確かめ方: `scripts/tests/review-extract.test.sh` の `a missing verify workflow does not stop the extraction`、`the missing workflow is marked not-found while others stay ok`、`a workflow fetch failure stays fatal`。
 - 失敗の筋: fixture が日・ページによらず同じ応答を返すと、日分割をやめた実装でもテストが通り、古い push の欠損を検知できない。
   確かめ方: fixture が `created` の日と `page` で応答を変え、複数日の範囲や日またぎでは空を返すこと；`a day over the workflow run cap fails the extraction`。
+
+## 実装者メモ（round 3）
+
+対象 head: （署名付け替え後に記入）
+
+round 2 のレビュー（codex 4 件・claude 2 件の must-fix）への対応。
+
+### 変えたこと
+
+- verify run の帰属を作り直した。`pull_requests` リンクは API の仕様上「現在 open で head が一致する PR」であって起こした PR とは限らないため、リンクは run 時刻にその PR が open だった場合にだけ使う。ブランチでの帰属は PR のタイムライン（closed・merged・reopened）から組み立てた開区間の列で判定し、ブランチが同じでも送り元リポジトリが違う run は捨てる（run の `head_repository.id` と PR の `head.repo.id` の両方があり一致するときだけ使う）。reopen した PR は現在の状態だけでは過去の開閉が分からないため、この履歴が必須である。
+- 作成直後 2 分以内の verify run を作成時 head と推定する筋を外した。作成の 90 秒後に最初の push が来た場合に区別できず、実際の push を opening run と誤って落としていた。作成時 head は `notify #<PR> opened` の実記録があるときだけ確定し、それ以外では最初の遷移を `opening_ambiguous` で出す。
+- notify と verify の重複排除を 1 対 1 の対応付けに変えた。1 件の notify は±5 分で最も近い同じ head の遷移を高々 1 件だけ消す。B・C・B と数分で連続した push で、10:00 の notify が 10:02 の 2 回目の B まで消すことがなくなった。
+- 抽出の対象を広げた。期間内に作成または push された PR は、チームレビュー・QA が無くても行を出す（rounds は空になる）。待ち時間の集計がレビュー・QA の出力条件に左右されず、観測不能・打ち切りを数えられるようにするため。`[review-request]` の記録がある PR も同じ条件で残る。
+- schema_version は 2 のままに戻した。既存のキーを変えずキーを足すだけなので後方互換であり、`scripts/review-improvement` の `load_weeks`（schema_version 2 を要求）を止めないため。
+
+### 失敗の筋（round 3 の最終）
+
+- ブランチ再利用・reopen・フォーク同名ブランチでは、run の時刻にどの PR が開いていたかをタイムラインで引く。履歴が取れない PR ではブランチ帰属に回らない run は落ちる（0 か 2 件以上の一致で捨てる扱いは変わらず）。
+- 最初の遷移は、notify opened の記録が無い限り opened の実行か最初の push か区別できないため `opening_ambiguous` を付けて出し、下流の集計で扱いを明示する。
+- notify の実記録と verify 推定の重複は 1 対 1 で消す。連続した push では残るべき遷移が残る。
+- 待ち時間の母集団は期間内に作成または push された PR すべてで、レビュー・QA の有無で絞らない。
+
+テストは先に書き、round 2 の実装で 16 件 FAIL を確かめてから実装した（red の証拠）。fixture は日・ページ対応の構造を保ち、reopen 履歴・フォーク・無効リンク・rapid B C B・2 分推定・未レビュー PR の各シナリオを足した。ラウンドサマリーに関わらない位置参照のテストは番号選択に直した。
