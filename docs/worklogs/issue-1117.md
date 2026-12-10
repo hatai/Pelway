@@ -1,0 +1,62 @@
+# Issue #1117 の作業ログ
+
+## 失敗の筋（実装前）
+
+- 失敗の筋: feature map がコードの実際とずれ、まだ無い経路（利用者の操作からの承認カード生成、クライアント画面からの操作、監査チェックポイントのサーバー統合）を「動く」と書いてしまう。
+  確かめ方: 各ファイルの `Driving it with verify-run` で、verify-run が駆動する経路と駆動しない経路を分けて書き、crate のテスト・HTTP テストの実行コマンドを併記する。PR 本文で該当箇所を引用して確認する。
+- 失敗の筋: 5 領域のファイルが 4 問の見出し（`Sub-features` / `How to get to it (user POV)` / `Driving it with verify-run` / `Gotchas`）のどれかを欠き、利用者の道筋と駆動の区別がつかない。
+  確かめ方: 5 ファイルそれぞれに 4 つの見出しがあることを目視で確認し、PR 本文に確認したことを書く。
+- 失敗の筋: README が既存の機能表の焼き直しになり、規約・前提条件・証拠と skip の報告規則・sweep の順序のどれかが抜ける。または、証拠と skip の規則を `references/` の正本と二重定義して食い違う。
+  確かめ方: README に 4 つの要素がそれぞれ書かれていることを確認する。証拠と skip は `references/` の正本への参照と運用に必要な最小の要点に留め、判定規則そのものは複写しないことを読んで確認する。
+- 失敗の筋: implement-issue への組み込みが、読み飛ばされる位置や曖昧な条件（「振る舞い」の範囲が分からない）になり、守られない規則になる。
+  確かめ方: 組み込んだ箇所で、いつ（どの round で）・何を（どの領域の振る舞いの変更に）・どう確かめるかが具体的に書かれていることを、PR 本文で引用して確認する。
+- 失敗の筋: 週次ループへの相乗りが README の宣言だけで、週次の棚卸しの手順（`docs/agents/command-team-details.md`）に載らず、実際には回らない。または逆に、正本の手順だけに書いて README から辿れず、map を保守する側が気づかない。
+  確かめ方: `docs/agents/command-team-details.md` の週次の棚卸しの節に feature map の棚卸しの手順があり、README からその節への参照があることを確認する。
+- 失敗の筋: `channel-messages.md` を核の領域の map として広げるとき、既存の verify-run の段や証拠ファイルへの言及を壊し、README の表の「動く」という状態と矛盾する。
+  確かめ方: 既存の段番号と証拠ファイル名の言及を残したまま、核の領域として不足する契約（メッセージの形・`member_kind`・スレッド）だけを足す。`mise run verify` で退行が無いことを確かめる。
+- 失敗の筋: 棚卸しの手順が、週次の棚卸し担当の権限（正本を編集しない、成果は報告ファイルに書く）と矛盾し、map を直接直させる形になる。
+  確かめ方: 棚卸しの手順が、ずれの検出と報告ファイルへの記録までに留まり、map の修正は振る舞いを変える PR または別 Issue に委ねる形になっていることを確認する。
+
+実装前の不在確認（2026-12-11、`agent/1117-feature-map-core`、base `ccb7a2cbc`）:
+
+- `.agents/skills/verify-pelway/features/` に承認フロー・タスク状態遷移・AI Bot 表示と引き継ぎ・監査チェックポイントのファイルは無い（既存は `channel-messages.md`・`mention-proposal.md`・`decision.md`・`mail-draft.md`・`client-ui.md` の 5 件）。
+- `features/README.md` に規約・前提条件・証拠と skip の報告規則・sweep の順序の記述は無い（機能の表と 4 見出しの決まりだけ）。
+- `.agents/skills/implement-issue/SKILL.md` に feature map の記述は無い。
+- `docs/agents/command-team-details.md` に feature map の記述は無い。
+
+受け入れ条件はすべて文書確認型（skill `implement-issue` の詳細文書「確かめ方が確認の手順の条件」に当たる）のため、red テストは書かず、実装後に PR 本文で該当箇所を引用して確認する。
+
+## 失敗の筋（最終）
+
+- 失敗の筋: feature map がコードの実際とずれ、まだ無い経路（利用者の操作からの承認カード生成、クライアント画面からの操作、監査チェックポイントのサーバー統合）を「動く」と書いてしまう。
+  確かめ方: 各ファイルの `Driving it with verify-run` で verify-run が駆動する経路と駆動しない経路を分け、crate のテストの実行コマンドを併記していることを読む。`How to get to it (user POV)` で利用者の道筋が通っていない領域は通っていないと明記していることを読む。
+- 失敗の筋: 5 領域のファイルが 4 問の見出し（`Sub-features` / `How to get to it (user POV)` / `Driving it with verify-run` / `Gotchas`）のどれかを欠く。
+  確かめ方: 5 ファイル（`approval-flow.md`・`task-state.md`・`channel-messages.md`・`ai-bot-handoff.md`・`audit-checkpoint.md`）それぞれに 4 つの見出しがあることを目視で確認する。
+- 失敗の筋: README が規約・前提条件・証拠と skip の報告規則・sweep の順序のどれかを欠く。または証拠と skip の規則を `references/` の正本と二重定義して食い違う。
+  確かめ方: README に 4 つの節があることを確認する。証拠と skip は正本への参照と要点に留め、判定規則の複写が無いことを読む。
+- 失敗の筋: implement-issue への組み込みが、いつ・何を・どう確かめるかの曖昧な規則になり、守られない。
+  確かめ方: `.agents/skills/implement-issue/SKILL.md` の手順 4 に、対象となる差分・読むべき map・確かめる時点（コミットの前）が具体的に書かれていることを読む。
+- 失敗の筋: 週次ループへの相乗りが README の宣言だけで、週次の棚卸しの手順に載らず実際には回らない。
+  確かめ方: `docs/agents/command-team-details.md` に「feature map の棚卸し」の節と棚卸し Issue のテンプレートの受け入れ条件があり、README から週次の節への参照があることを読む。
+- 失敗の筋: `channel-messages.md` を核の領域の map として広げるとき、既存の verify-run の段や証拠ファイルへの言及を壊す。
+  確かめ方: 段番号（起動の合図・段 2・3・5・9）と証拠ファイル名の言及が残っていることを読む。`mise run verify` で退行が無いことを確かめる。
+- 失敗の筋: 棚卸しの手順が棚卸し担当の権限（正本を編集しない、対象の PR にコメントしない）と矛盾し、map を直接直させる形になる。
+  確かめ方: 「feature map の棚卸し」の節で、ずれの修正は棚卸し担当も指揮役も行わず改善ループの候補または別 Issue で扱うと書かれていることを読む。
+- 失敗の筋: `mail-draft.md` の既存のずれ（main にある下書き生成を「無い」とする記述）を直すときに、verify-run の段 10 の実際の判定と食い違う直し方をする。
+  確かめ方: `verify-run` の段 10（案A を含む投稿があっても読み直す経路が無ければ FAIL）と `mail-draft.md` の記述が一致していることを読む。
+- 失敗の筋: 核の 5 領域と既存のデモの流れのファイルで同じ振る舞いを二重に書き、片方だけが古くなる。
+  確かめ方: 重なる内容（A/B 案の提示・判断待ち・下書き）は新しいファイルから既存ファイルへの参照に留め、手順や段の細部を複写していないことを読む。
+
+外した筋: なし。
+
+## 実装者メモ（round 1）
+
+対象 head: 16e28f959025ae4e7311be6f5f989d0092135274
+
+1. 詰まった箇所: 手順 4: 受け入れ条件がすべて文書確認型で red テストを書けないため、詳細文書どおり実装前の不在確認と PR 本文への引用に置き換えた。既存の `features/mail-draft.md` が「main に決定後のメール下書き生成が無い」と main のコード（`crates/pelway-runner/src/lib.rs` の `complete_draft` が下書きを投稿して `AwaitingSendApproval` に進める）に矛盾していることを見つけ、初版の map として矛盾を残せないため同じ PR で実態に合わせた。verify のログ置き場に gitignore されていない `.scratch-1117/` を選び hk-check の trailing_whitespace に引っかかったため、gitignore 済みの `.pelway-verify/` の下に変えた。またこの実行環境では `/tmp` と `/home` が nobody 所有に再マップされていて verify-run のディレクトリチェーン検査のテストが決定論的に失敗するため、先例（`docs/worklogs/2026-12-03-trunk-nextest-upload.md`）どおり `TMPDIR=/dev/shm`（所有者が自分）を付けて `mise run verify` を実行した。検査ロジック自体は変えていない。
+2. 曖昧だった文: 「保守規則「振る舞いを変える PR は feature map も同じ PR で更新する」が implement-issue の受け入れ条件に組み込まれる。」（Issue #1117「受け入れ条件」）
+3. 仮定と解釈: 「implement-issue の受け入れ条件に組み込む」を、手順 4 で受け入れ条件を処理する段に、map に載る領域の振る舞いの変更なら map の更新が同じ PR の受け入れ条件に含まれると書く形と解釈した。review-pr 側への組み込みは受け入れ条件に無いため見送り、週次の棚卸しを安全網にした。「§8 の週次ループ」は親 spec（Issue #1110）が §8 と呼ぶ自己改善ループの週次処理（棚卸し担当の週次の棚卸し）と解釈し、`docs/agents/command-team-details.md` の週次の節と棚卸し Issue のテンプレートに組み込んだ。選ばなかった解釈: README だけに宣言を書く形（手順書に載らず実際には回らないため）。
+4. 足りなかった情報・検証手段: poteto/verification-skill-example の feature map の実物（ファイル分割の粒度の例）は調査記録 `docs/research/verify-pelway-driving.md` の要約だけで、原本の個別ファイルは読んでいない。粒度は Issue の未決事項どおり初版を作りながら決め、核の領域とデモの流れの機能を表で分けた。
+5. 改善案: `.agents/skills/verify-pelway/features/README.md` の「棚卸し（週次ループへの相乗り）」に「ずれを見つけたときに改善ループの候補と別 Issue のどちらを選ぶかの基準」を、週次の運用が回り始めて事例が溜まったら足す。
+
+使ったスキル: implement-issue、writing-for-agents、ja-text-communication
