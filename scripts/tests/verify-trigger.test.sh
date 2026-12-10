@@ -5,7 +5,7 @@
 # 次の構成がそろわないと、ドラフト中の無駄な実行・main の検査欠け・
 # PR での coverage 実行が残る:
 #   1. pull_request の types に ready_for_review を含む 4 種
-#   2. 全ジョブがドラフトの PR では起動しない（ジョブごとの if）
+#   2. 検査ジョブがドラフトの PR では起動しない（ジョブごとの if）
 #   3. concurrency が PR では ref・push では sha でグループ化される
 #   4. coverage が main での push と手動実行だけに絞られている
 set -uo pipefail
@@ -51,6 +51,8 @@ want_step_run_contains() {
 }
 
 DRAFT_IF="github.event_name != 'pull_request' || github.event.pull_request.draft == false"
+LINT_DYNAMIC_IF="!cancelled() && needs.dynamic-ci.outputs.lint != 'false' && ($DRAFT_IF)"
+TEST_DYNAMIC_IF="!cancelled() && needs.dynamic-ci.outputs.test != 'false' && ($DRAFT_IF)"
 TYPES='[opened, synchronize, reopened, ready_for_review]'
 
 # --- verify.yml: トリガーの types ---
@@ -58,12 +60,26 @@ want verify-types "$VERIFY" '.["on"].pull_request.types' "$TYPES"
 
 # --- verify.yml: ジョブごとのドラフト抑止 ---
 want verify-static-if "$VERIFY" '.jobs.static["if"]' "$DRAFT_IF"
-want verify-lint-if "$VERIFY" '.jobs.lint["if"]' "$DRAFT_IF"
-want verify-test-if "$VERIFY" '.jobs.test["if"]' "$DRAFT_IF"
+want verify-lint-if "$VERIFY" '.jobs.lint["if"]' "$LINT_DYNAMIC_IF"
+want verify-test-if "$VERIFY" '.jobs.test["if"]' "$TEST_DYNAMIC_IF"
 want verify-aggregate-if "$VERIFY" '.jobs.verify["if"]' \
   "always() && ($DRAFT_IF)"
 want verify-prsize-if "$VERIFY" '.jobs["pr-size"]["if"]' \
   "github.event_name == 'pull_request' && github.event.pull_request.draft == false"
+
+# --- verify.yml: Dynamic CI は lint / test だけをゲートし、pull_request と trunk-merge ブランチで起動する ---
+want verify-dynamic-if "$VERIFY" '.jobs["dynamic-ci"]["if"]' \
+  "github.event_name == 'pull_request' || startsWith(github.ref, 'refs/heads/trunk-merge/')"
+want verify-dynamic-permissions "$VERIFY" \
+  '.jobs["dynamic-ci"].permissions | (.contents == "read" and .["pull-requests"] == "read" and ((keys | sort | join(",")) == "contents,pull-requests"))' 'true'
+want verify-dynamic-outputs "$VERIFY" \
+  '.jobs["dynamic-ci"].outputs | (.lint == "${{ steps.dynamic-ci.outputs.lint }}" and .test == "${{ steps.dynamic-ci.outputs.test }}" and ((keys | sort | join(",")) == "lint,test"))' 'true'
+want verify-dynamic-action "$VERIFY" \
+  '.jobs["dynamic-ci"].steps[] | select(.id == "dynamic-ci") | .uses' 'trunk-io/dynamic-ci@v0.1.14'
+want verify-dynamic-job-keys "$VERIFY" \
+  '.jobs["dynamic-ci"].steps[] | select(.id == "dynamic-ci") | .with["job-keys"]' 'lint,test'
+want verify-lint-needs "$VERIFY" '.jobs.lint.needs' '[dynamic-ci]'
+want verify-test-needs "$VERIFY" '.jobs.test.needs' '[dynamic-ci]'
 
 # --- verify.yml: 集約ジョブが needs の結果を必ず伝える ---
 want verify-check-results-present "$VERIFY" \
@@ -71,7 +87,7 @@ want verify-check-results-present "$VERIFY" \
 want verify-check-results-no-if "$VERIFY" \
   '.jobs.verify.steps[] | select(.name == "Check results") | has("if")' 'false'
 want verify-check-results-run "$VERIFY" \
-  '.jobs.verify.steps[] | select(.name == "Check results") | .run | @base64' 'ZWNobyAic3RhdGljPSRTVEFUSUNfUkVTVUxUIGxpbnQ9JExJTlRfUkVTVUxUIHRlc3Q9JFRFU1RfUkVTVUxUIgpmb3IgcmVzdWx0IGluICIkU1RBVElDX1JFU1VMVCIgIiRMSU5UX1JFU1VMVCIgIiRURVNUX1JFU1VMVCI7IGRvCiAgaWYgWyAiJHJlc3VsdCIgIT0gInN1Y2Nlc3MiIF07IHRoZW4KICAgIGVjaG8gIjo6ZXJyb3I6OuaknOafu+OCuOODp+ODluOBjOaIkOWKn+OBl+OBpuOBhOOBvuOBm+OCk++8iHN0YXRpYz0kU1RBVElDX1JFU1VMVCBsaW50PSRMSU5UX1JFU1VMVCB0ZXN0PSRURVNUX1JFU1VMVO+8iSIKICAgIGV4aXQgMQogIGZpCmRvbmUK'
+  '.jobs.verify.steps[] | select(.name == "Check results") | .run | @base64' 'ZWNobyAic3RhdGljPSRTVEFUSUNfUkVTVUxUIGxpbnQ9JExJTlRfUkVTVUxUIHRlc3Q9JFRFU1RfUkVTVUxUIgppZiBbICIkU1RBVElDX1JFU1VMVCIgIT0gInN1Y2Nlc3MiIF07IHRoZW4KICBlY2hvICI6OmVycm9yOjrmpJzmn7vjgrjjg6fjg5bjgYzmiJDlip/jgZfjgabjgYTjgb7jgZvjgpPvvIhzdGF0aWM9JFNUQVRJQ19SRVNVTFQgbGludD0kTElOVF9SRVNVTFQgdGVzdD0kVEVTVF9SRVNVTFTvvIkiCiAgZXhpdCAxCmZpCmZvciByZXN1bHQgaW4gIiRMSU5UX1JFU1VMVCIgIiRURVNUX1JFU1VMVCI7IGRvCiAgaWYgWyAiJHJlc3VsdCIgIT0gInN1Y2Nlc3MiIF0gJiYgWyAiJHJlc3VsdCIgIT0gInNraXBwZWQiIF07IHRoZW4KICAgIGVjaG8gIjo6ZXJyb3I6OuaknOafu+OCuOODp+ODluOBjOaIkOWKn+OBl+OBpuOBhOOBvuOBm+OCk++8iHN0YXRpYz0kU1RBVElDX1JFU1VMVCBsaW50PSRMSU5UX1JFU1VMVCB0ZXN0PSRURVNUX1JFU1VMVO+8iSIKICAgIGV4aXQgMQogIGZpCmRvbmUK'
 want verify-aggregate-needs "$VERIFY" '.jobs.verify.needs | sort' '[lint, static, test]'
 want verify-check-results-env "$VERIFY" \
   '.jobs.verify.steps[] | select(.name == "Check results") | .env | (.STATIC_RESULT == "${{ needs.static.result }}" and .LINT_RESULT == "${{ needs.lint.result }}" and .TEST_RESULT == "${{ needs.test.result }}" and ((keys | sort | join(",")) == "LINT_RESULT,STATIC_RESULT,TEST_RESULT"))' 'true'

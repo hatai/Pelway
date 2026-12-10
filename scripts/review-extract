@@ -53,6 +53,7 @@ def parse_ledger(line):
     kind = "rebuttal_accepted" if match.group("reason") == "反論による" else "withdrawn"
     return match.group("location"), kind, int(match.group("round")), match.group("summary")
 ROUND_RE = re.compile(r"^### review round (?P<round>[0-9]+)\s*$")
+REVIEWER_VERSION_RE = re.compile(r"^<!--\s*reviewer-version:\s*(?P<fields>.*?)\s*-->\s*$")
 TOKEN_RE = re.compile(r"^(?P<key>[A-Za-z][A-Za-z0-9_-]*)=(?P<value>[^\s]+)$")
 def parse_args(argv):
     parser = argparse.ArgumentParser(
@@ -117,6 +118,24 @@ def reviewer_from_body(body):
     fields = parse_key_value_line(lines[-1], "Reviewer:") or {}
     reviewer = {"agent": fields.get("agent", "unknown"), "model": fields.get("model", "unknown"), "effort": fields.get("effort", "unknown"),}
     return reviewer, fields.get("run")
+def reviewer_version_from_body(body):
+    trailing = [line for line in body.splitlines() if line.strip()][-4:]
+    fields = {}
+    for line in reversed(trailing):
+        match = REVIEWER_VERSION_RE.match(line)
+        if not match:
+            continue
+        for token in match.group("fields").split():
+            token_match = TOKEN_RE.match(token)
+            if token_match:
+                fields[token_match.group("key")] = token_match.group("value")
+        break
+    return {
+        "instructions": fields.get("instructions", "unknown"),
+        "action": fields.get("action", "unknown"),
+        "model": fields.get("model", "unknown"),
+        "taxonomy": fields.get("taxonomy", "unknown"),
+    }
 def verdict_from_body(body):
     for line in body.splitlines():
         if line.startswith("Verdict:"):
@@ -411,6 +430,7 @@ def extract(args):
                 "head_sha": raw.get("commit_id", ""),
                 "in_period": in_period(raw.get("submitted_at", "")),
                 "reviewer": reviewer,
+                "reviewer_version": reviewer_version_from_body(body),
                 "run_id": run_id,
                 "body": body,
                 "findings": extract_findings(body, url, raw.get("id")),

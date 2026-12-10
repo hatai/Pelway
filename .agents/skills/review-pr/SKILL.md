@@ -37,13 +37,14 @@ scripts/agent-gh review pr diff <N>
 scripts/agent-gh review issue view <Issue 番号> --json body
 ```
 
-main の版の手順書（AGENTS.md・skill）を GitHub API で読むときは、次のコマンドで中身のまま読む。
+main の版の手順書（AGENTS.md・skill）を GitHub API で読むときは、先に main のコミット SHA を読み、その SHA を指示の解決に使う。
 
 ```bash
-scripts/agent-gh review api -H "Accept: application/vnd.github.raw" "repos/hatai/Pelway/contents/<パス>?ref=main"
+scripts/agent-gh review api repos/hatai/Pelway/branches/main --jq .commit.sha
+scripts/agent-gh review api -H "Accept: application/vnd.github.raw" "repos/hatai/Pelway/contents/<パス>?ref=<instructions sha>"
 ```
 
-raw 形式で受け取るため、main の版の手順書を `--jq .content`（base64）で読まない。復号のために git・`scripts/agent-gh review` 以外のコマンドを実行しない。
+`<instructions sha>` には、最初のコマンドが返した 40 桁の SHA を書き写す。main のコミット SHA を読めないときは指示を解決できないため、レビューを投稿せず `verdict: failed` で報告する。raw 形式で受け取るため、main の版の手順書を `--jq .content`（base64）で読まない。復号のために git・`scripts/agent-gh review` 以外のコマンドを実行しない。
 
 バグ・インシデントの調査の報告の PR（ブランチが `agent/investigate-` で始まる）には、基準になる Issue が無い。この場合は Issue 本文の取得と下の `<!-- split-plan -->` の確認を省き、報告ファイルを基準にする: 報告が skill `investigate-bug` の手順 5 の形式（報告の読み取り（期待、実際、対象、場所、版、時刻、頻度、回帰か、最後に動いた版、重さ）、症状、修正済みか、再現、根本原因、修正案、未解決の問い、使ったスキル）で `docs/worklogs/bugs/<slug>/report.md` に保存されており、脆弱性の疑いで止めた調査の詳細が混ざっていないことを確かめる。
 
@@ -241,6 +242,7 @@ Reviewed: <headRefOid>
 - 失敗の筋の確かめ方: 問題なし | 指摘あり
 - 観点ファイル: db-contracts-and-migrations, tests, client-ui のうち適用したもの | なし
 
+<!-- reviewer-version: instructions=<sha> action=<ver> model=<id> taxonomy=<ver> -->
 Reviewer: agent=<codex|claude|devin> model=<モデル名> effort=<effort> runtimeMode=<auto-accept-edits|approval-required> security=yes run=<委託記録のコメント ID>
 ```
 
@@ -249,6 +251,8 @@ must-fix がなければ「なし」と書く。2 回目以降の round では `
 must-fix と nit の各行は `<file>:<line>` で始める（`[文書のずれ]` の印の nit と `[残る]` の印の must-fix だけは、印の後に `<file>:<line>` を書く）。`<line>` は `headRefOid` の版の行番号で、差分の表示上の位置ではない。委託者は複数のレビュー担当の指摘をこの位置で突き合わせるため、同じ問題は同じ位置を指す。同じ問題が複数の行にあるときは 1 行にまとめ、最初の位置を先頭に書き、ほかの位置は本文に挙げる。特定の行を持たない指摘（verify・pr-size の失敗、PR の作成者の食い違い、受け入れ条件に対応する変更がどこにも無いもの）は、行番号を作らず、`<file>:<line>` の代わりに `(PR)` か、対象のファイルだけ（`<file>`）を書く（印を付ける行では、印の後に `(PR)` か `<file>` を書く）。消したこと自体が問題の指摘（検査・制限・手順を消した）は、head の版で消えた箇所のすぐ前後に残っている行を `<file>:<line>` に書き、本文で何が消えたかを差分の `-` 行から引く。ファイルごと消えたときは `<file>` だけを書く。
 
 `## 撤回した指摘` は、その PR で撤回した指摘の全件を書く台帳で、担当ごとに分けない。手順 2 の「2 回目以降の round」の `pr view <N> --json reviews` のコマンドで読める、その PR の `pelway-review` の過去のレビュー本文（自分が出したものとほかの担当が出したものの両方）の `## 撤回した指摘` に書かれた全項目と、今回自分が撤回した指摘を書く。前のレビューから書き写すときは、括弧の中も根拠の行も変えない。`<R>` は、その撤回を初めてレビュー本文に書いたラウンドで、今回初めて載せるときは今回のレビューのラウンドとする。hatai の反論が出た指摘は、出した担当の判定を待たずに「hatai の決定」として載せる。撤回の正本は過去のレビュー全部である。その PR の `pelway-review` のレビュー本文の `## 撤回した指摘` の節に書かれた指摘は、以後のレビューで must-fix にしない（前のレビューの書き写しが欠けていても、過去のレビュー本文から拾う）。撤回の根拠となった部分がその後の差分で変わったときだけ、新しい指摘として再び出せる。撤回の種類（反論による・再判定による・hatai の決定による）でこの決まりに違いは無く、hatai の決定による撤回の根拠は hatai の `[rebuttal]` のコメントの根拠の行である。再び出すときは、その指摘の行に「round <撤回したラウンド> に撤回した指摘の根拠が変わったため再び出した」と書き、台帳のその項目に「round <今回のラウンド> に再び出した」を添える。再び出した指摘は新しい指摘として扱い、実装担当の反論はその指摘につきもう 1 回できる。再び出した指摘をまた撤回したときは、前の項目を変えずに別の項目として追記する。`## 直った指摘` はそのラウンドだけで、次のレビューには書き写さない。
+
+`Reviewer:` の直前に reviewer-version の 1 行を必ず書く。値にはそのレビューで実際に使ったものを書き、前のレビューから写さない。instructions には、実際に従った手順を解決したコミット SHA を書く。worktree の手順に従うときは `git log -1 --format=%H` で読んだ worktree の HEAD の SHA、GitHub API で main の版の手順書を読んだときは `<instructions sha>` を書く。instructions を決める SHA を読めないときは版を確定できないため、レビューを投稿せず `verdict: failed` で報告する。action にはレビュー実行に使った GitHub Action の版を書く。GitHub Action として実行していない現在の委託・指揮役スレッドでは action=none とする。model には `Assigned:` の行の model と同じ値を書き、`Assigned:` の行が無いときは `unknown` とする。taxonomy には、実際に従った指示の版にある docs/agents/review-finding-classes.md にある「分類表の版」の値を書く。
 
 最後の `Reviewer:` の行は必ず書く。値は、指示の 2 行目 `Assigned: role=review agent=... model=... effort=... runtimeMode=...` から写す（`role=review` を除いた残りを、順番も表記も変えずに書く）。指示は、指揮役のスレッド指示（指揮役自身の PR・外部投入）か、実装担当のレビュー委託（`delegate_task`）の指示のどちらかである。割り当ての行の末尾の `run=<ID>`（委託記録のコメント ID）も、そのまま写す。委託者はこの値で投稿を委託の実行に結び付ける（skill `implement-issue` の手順 8 の「実行の投稿」）。指示に `Assigned:` の行が無いときは、`Reviewer: agent=<codex|claude|devin> model=unknown effort=unknown runtimeMode=unknown` と書く。改善ループが集計するので、自由文にしない。
 
