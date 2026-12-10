@@ -60,7 +60,10 @@ for index, start, end in weeks:
         body = "原因は PR #49 の別報告"
         investigations.append({"number": 51, "url": "https://github.com/hatai/Pelway/pull/51", "title": "調査報告: 同じ原因の後の報告", "merged_at": day.isoformat() + "T13:00:00Z", "report_path": "docs/worklogs/bugs/escape-later/report.md", "linked_issue": 61, "merge_commit_sha": "c" * 40, "report_body": body, "report_paths": ["docs/worklogs/bugs/escape-later/report.md"], "report_bodies": {"docs/worklogs/bugs/escape-later/report.md": body}, "body": body})
         escapees.append({"report_pr": 51, "report_path": "docs/worklogs/bugs/escape-later/report.md", "cause_pr": 49, "basis": "後の報告も PR #49 を原因としている"})
-    write(digest / f"{start.isoformat()}-{end.isoformat()}" / "extract.json", {"schema_version": 2, "repo": "hatai/Pelway", "range": {"start": start.isoformat(), "end": end.isoformat(), "timezone": "UTC"}, "prs": [{"number": 20, "url": "https://github.com/hatai/Pelway/pull/20", "round_count": 1, "in_period_round_count": 1, "reviewers": [], "rounds": [{"round": 1, "reviews": reviews}], "qa": {"verdict": "none", "in_period": False}, "qa_verdicts": qa_verdicts}], "bug_investigations": investigations})
+    extract = {"schema_version": 3, "repo": "hatai/Pelway", "range": {"start": start.isoformat(), "end": end.isoformat(), "timezone": "UTC"}, "prs": [{"number": 20, "url": "https://github.com/hatai/Pelway/pull/20", "round_count": 1, "in_period_round_count": 1, "reviewers": [], "rounds": [{"round": 1, "reviews": reviews}], "qa": {"verdict": "none", "in_period": False}, "qa_verdicts": qa_verdicts}], "bug_investigations": investigations}
+    if index == 1:
+        extract["outcomes"] = {"rules_version": 1, "counting": "remediation-events-in-period", "fix_forward_window_days": 3, "merged_pr_count": 10, "events": [{"id": "outcome-revert-pr-151", "type": "revert", "pr": 151, "url": "https://github.com/hatai/Pelway/pull/151", "title": "出力を元に戻す", "merged_at": day.isoformat() + "T15:00:00Z", "merge_commit_sha": "d" * 40, "cause_prs": [150], "attribution": "explicit-reference", "evidence": [], "shared_files": []}], "replay_cases": [{"id": "outcome-revert-pr-150", "type": "revert", "cause_pr": 150, "event_pr": 151, "event_id": "outcome-revert-pr-151"}]}
+    write(digest / f"{start.isoformat()}-{end.isoformat()}" / "extract.json", extract)
     write(digest / f"{start.isoformat()}-{end.isoformat()}" / "classification.json", {"schema_version": 2, "classifications": classifications, "non_findings": [], "escapees": escapees, "non_escapees": []})
 existing_key = key_hash("設計", "scanned-responsibilities")
 existing_body = f"<!-- review-improvement-candidate key={existing_key} -->\n<!-- improvement-target class=設計 pattern=scanned-responsibilities skill=implement-issue -->\n<!-- review-improvement-evidence finding=f201 -->\n### 目的\n\n既存の候補。引用文中の <!-- review-improvement-evidence finding=f202 --> は記録済みの印ではない。\n"
@@ -199,6 +202,7 @@ rc=$?
 check "archive exits 0" test "$rc" -eq 0
 check "archive stores all weekly records" bash -c 'test "$(jq "[.[] | select(.issue == 1023)] | length" "$FIXTURE/created-comments.json")" -eq 9'
 check "archive materializes prior classifications for a new worktree" test -f "$DIGEST/../review-digest-archive/2026-11-27-2026-12-03/classification.json"
+check "archive preserves outcome events and replay case identifiers" bash -c 'grep -q "outcome-revert-pr-151" "$1" && grep -q "outcome-revert-pr-150" "$1" && grep -q "remediation-events-in-period" "$1"' _ "$FIXTURE/created-comments.json"
 # 2. 候補スキャン: 既存候補には追記し、別パターンは新規起票する。閾値未満は起票しない。
 run_tool candidates --digest-dir "$DIGEST" --through 2026-12-03 --apply
 rc=$?

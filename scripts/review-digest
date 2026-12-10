@@ -217,6 +217,43 @@ def resolution_events(extraction):
                         key = (fid, kind)
                         events.setdefault(key, {"finding": finding, "evidence": evidence, "submitted_at": submitted})
     return events
+def outcome_stats(extraction):
+    outcomes = extraction.get("outcomes")
+    if outcomes is None:
+        return None
+    if not isinstance(outcomes, dict):
+        die("extraction.outcomes must be an object")
+    merged = outcomes.get("merged_pr_count")
+    if not isinstance(merged, int) or isinstance(merged, bool) or merged < 0:
+        die("outcomes.merged_pr_count must be a non-negative integer")
+    events = outcomes.get("events")
+    if not isinstance(events, list):
+        die("outcomes.events must be a list")
+    valid_events = []
+    for event in events:
+        if not isinstance(event, dict):
+            die("outcome events must be objects")
+        if event.get("type") not in {"revert", "fix_forward"}:
+            die(f"unknown outcome event type: {event.get('type')}")
+        if not isinstance(event.get("pr"), int) or isinstance(event.get("pr"), bool):
+            die("an outcome event is missing integer pr")
+        valid_events.append(event)
+    reverts = [event for event in valid_events if event["type"] == "revert"]
+    fixes = [event for event in valid_events if event["type"] == "fix_forward"]
+    named = sum(1 for event in fixes if event.get("attribution") == "named-reference")
+    same_files = sum(1 for event in fixes if event.get("attribution") == "same-files-estimate")
+    replay_cases = outcomes.get("replay_cases", [])
+    if not isinstance(replay_cases, list):
+        die("outcomes.replay_cases must be a list")
+    return {
+        "merged": merged,
+        "events": sorted(valid_events, key=lambda item: (item.get("merged_at") or "", item.get("pr") or 0)),
+        "reverts": reverts,
+        "fixes": fixes,
+        "named": named,
+        "same_files": same_files,
+        "replay_cases": replay_cases,
+    }
 def qa_failures(extraction):
     failures = []
     for pr in extraction.get("prs", []):
@@ -244,6 +281,7 @@ def render(extraction, by_id, nonfindings, ordered_findings, findings, period_re
         stats[key]["findings"] += sum(1 for finding in entry["review"].get("findings", []) if finding.get("id") in by_id)
         stats[key]["rounds"].add((entry["pr"].get("number"), entry["round"]))
     failures = qa_failures(extraction)
+    outcome = outcome_stats(extraction)
     escape_keys = set()
     for row in escapees:
         cause = row.get("cause_pr")
@@ -258,8 +296,16 @@ def render(extraction, by_id, nonfindings, ordered_findings, findings, period_re
         f"指摘ではない抽出候補: {len(nonfindings)} 件",
         f"QA 不合格: {len(failures)} 件",
         f"すり抜け: {len(escape_keys)} 件",
+        *(
+            [
+                f"revert 率: {len(outcome['reverts']) * 1000 / outcome['merged'] if outcome['merged'] else 0.0:.1f} / 1,000マージ（revert PR {len(outcome['reverts'])} 件 / マージ {outcome['merged']} 件）",
+                f"fix-forward: {len(outcome['fixes'])} 件（参照確認 {outcome['named']} 件・ファイル推定 {outcome['same_files']} 件）",
+            ]
+            if outcome is not None else
+            ["outcome: データなし（抽出に outcomes が無い）"]
+        ),
         "",
-        "指摘と QA は `in_period` のレビューと QA だけを数える。誤検知は、取り下げ・反論受入が記録された週に数え、元の候補が今週または前週以前の分類 JSON で指摘と確かめられるものだけを件数に入れる。前週以前の候補は、指摘ではないと分類されたものを除き、判定を参照できないものを未確認候補に分ける。すり抜けは、分類スレッドが merge 後の変更によるバグ調査と判定した報告を、原因の変更ごとに数える。",
+        "指摘と QA は `in_period` のレビューと QA だけを数える。誤検知は、取り下げ・反論受入が記録された週に数え、元の候補が今週または前週以前の分類 JSON で指摘と確かめられるものだけを件数に入れる。前週以前の候補は、指摘ではないと分類されたものを除き、判定を参照できないものを未確認候補に分ける。すり抜けは、分類スレッドが merge 後の変更によるバグ調査と判定した報告を、原因の変更ごとに数える。outcome は、抽出期間にマージされた revert PR と fix-forward PR を数える。fix-forward は、先行 PR への明示参照があるものと、3 日以内の同一ファイル重なりから推定したものを分けて表示する。",
         "",
         "#### 分類別の件数",
         "",
@@ -354,6 +400,29 @@ def render(extraction, by_id, nonfindings, ordered_findings, findings, period_re
             lines.append(f"- [PR #{row['report_pr']}]({report.get('url', '')})（{cell(row['report_path'])}）→ {cause_text}")
     else:
         lines.append("- なし")
+    if outcome is not None:
+        lines += ["", "#### outcome", ""]
+        if outcome["events"]:
+            cases = {}
+            for row in outcome["replay_cases"]:
+                if isinstance(row, dict):
+                    cases[(row.get("type"), row.get("cause_pr"))] = row.get("id", "")
+            for event in outcome["events"]:
+                label = "revert PR" if event["type"] == "revert" else "fix-forward PR"
+                causes = event.get("cause_prs") if isinstance(event.get("cause_prs"), list) else []
+                if causes:
+                    parts = []
+                    for cause in causes:
+                        case_id = cases.get((event["type"], cause), "")
+                        suffix = f"、case `{cell(case_id)}`" if case_id else ""
+                        parts.append(f"PR #{cause}{suffix}")
+                    cause_text = "、".join(parts)
+                else:
+                    cause_text = "原因 PR は未特定"
+                attribution = event.get("attribution", "unknown")
+                lines.append(f"- [{label} #{event['pr']}]({event.get('url', '')}) → {cause_text}（{cell(attribution)}）")
+        else:
+            lines.append("- なし")
     lines.append("")
     return "\n".join(lines)
 def parse_args(argv):

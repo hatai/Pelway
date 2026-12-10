@@ -52,6 +52,22 @@ write("extract.json", {
             {"verdict": "fail", "sha": "c" * 40, "run": "run-3", "url": "https://github.com/hatai/Pelway/pull/101#issuecomment-3", "commented_at": "2026-10-01T12:00:00Z", "in_period": False},
         ],
     }],
+    "outcomes": {
+        "rules_version": 1,
+        "counting": "remediation-events-in-period",
+        "fix_forward_window_days": 3,
+        "merged_pr_count": 40,
+        "events": [
+            {"id": "outcome-revert-pr-901", "type": "revert", "pr": 901, "url": "https://github.com/hatai/Pelway/pull/901", "title": "出力を元に戻す", "merged_at": "2026-11-10T15:00:00Z", "merge_commit_sha": "9" * 40, "cause_prs": [900], "attribution": "explicit-reference", "evidence": [], "shared_files": []},
+            {"id": "outcome-fix-forward-pr-902", "type": "fix_forward", "pr": 902, "url": "https://github.com/hatai/Pelway/pull/902", "title": "入力の失敗を直す", "merged_at": "2026-11-11T15:00:00Z", "merge_commit_sha": "8" * 40, "cause_prs": [903], "attribution": "named-reference", "evidence": [], "shared_files": []},
+            {"id": "outcome-fix-forward-pr-904", "type": "fix_forward", "pr": 904, "url": "https://github.com/hatai/Pelway/pull/904", "title": "表示の回帰を修正", "merged_at": "2026-11-12T15:00:00Z", "merge_commit_sha": "7" * 40, "cause_prs": [905], "attribution": "same-files-estimate", "evidence": [], "shared_files": ["scripts/display.sh"]},
+        ],
+        "replay_cases": [
+            {"id": "outcome-revert-pr-900", "type": "revert", "cause_pr": 900, "event_pr": 901, "event_id": "outcome-revert-pr-901"},
+            {"id": "outcome-fix-forward-pr-903", "type": "fix_forward", "cause_pr": 903, "event_pr": 902, "event_id": "outcome-fix-forward-pr-902"},
+            {"id": "outcome-fix-forward-pr-905", "type": "fix_forward", "cause_pr": 905, "event_pr": 904, "event_id": "outcome-fix-forward-pr-904"},
+        ],
+    },
     "bug_investigations": [
         {
             "number": 301, "url": "https://github.com/hatai/Pelway/pull/301", "title": "調査報告: 旧記録の割り当て行",
@@ -116,8 +132,27 @@ check "groups reviewer and model statistics" grep -q '| codex | gpt-6.1-terra | 
 check "keeps distinct reviewer rows" grep -q '| claude | claude-opus-5-5 | 1 | 1 | 1 | 1 |' "$ROOT/out.md"
 check "links false positive details" bash -c 'grep -q "\[scripts/f6.sh:1\](https://github.com/hatai/Pelway/pull/101#review-f6)" "$1" && ! grep -q "review-f7" "$1" && grep -q "review-f8" "$1"' _ "$ROOT/out.md"
 check "links QA failures and escapees" bash -c 'grep -q "PR #101" "$1" && grep -q "run-1" "$1" && grep -q "PR #301" "$1" && grep -q "PR #297" "$1"' _ "$ROOT/out.md"
+check "renders outcome headline metrics" bash -c 'grep -Fq "revert 率: 25.0 / 1,000マージ（revert PR 1 件 / マージ 40 件）" "$1" && grep -Fq "fix-forward: 2 件（参照確認 1 件・ファイル推定 1 件）" "$1"' _ "$ROOT/out.md"
+check "links outcome details and replay case identifiers" bash -c 'grep -q "PR #901" "$1" && grep -q "PR #900" "$1" && grep -q "outcome-revert-pr-900" "$1" && grep -q "outcome-fix-forward-pr-905" "$1"' _ "$ROOT/out.md"
 run_digest "$ROOT/classification.json" "$ROOT/out-second.md"
 check "same input produces byte-identical markdown" cmp -s "$ROOT/out.md" "$ROOT/out-second.md"
+python3 - "$ROOT" <<'PYFIXTURE'
+import json, pathlib, sys
+root = pathlib.Path(sys.argv[1])
+base = json.loads((root / "extract.json").read_text(encoding="utf-8"))
+zero = json.loads(json.dumps(base))
+zero["outcomes"]["merged_pr_count"] = 0
+zero["outcomes"]["events"] = []
+zero["outcomes"]["replay_cases"] = []
+(root / "extract-zero-outcome.json").write_text(json.dumps(zero, ensure_ascii=False), encoding="utf-8")
+legacy = json.loads(json.dumps(base))
+legacy.pop("outcomes")
+(root / "extract-legacy.json").write_text(json.dumps(legacy, ensure_ascii=False), encoding="utf-8")
+PYFIXTURE
+python3 -I "$TOOL" --extraction "$ROOT/extract-zero-outcome.json" --classification "$ROOT/classification.json" --classes "$ROOT/classes.md" --prior-classification-dir "$ROOT/prior" >"$ROOT/out-zero.md" 2>"$ROOT/stderr"
+check "zero merges render a zero revert rate" grep -Fq 'revert 率: 0.0 / 1,000マージ（revert PR 0 件 / マージ 0 件）' "$ROOT/out-zero.md"
+python3 -I "$TOOL" --extraction "$ROOT/extract-legacy.json" --classification "$ROOT/classification.json" --classes "$ROOT/classes.md" --prior-classification-dir "$ROOT/prior" >"$ROOT/out-legacy.md" 2>"$ROOT/stderr"
+check "legacy extraction without outcomes is explicit" grep -Fq 'outcome: データなし（抽出に outcomes が無い）' "$ROOT/out-legacy.md"
 python3 - "$ROOT" <<'PY'
 import json, pathlib, sys
 root = pathlib.Path(sys.argv[1])

@@ -127,7 +127,7 @@ def load_weeks(root):
         classification_path = path / "classification.json"
         if not extract_path.exists() or not classification_path.exists(): continue
         extract = load_json_file(extract_path, f"extraction {path.name}")
-        if extract.get("schema_version") != 2: die(f"extraction schema_version must be 2: {path.name}")
+        if extract.get("schema_version") not in {2, 3}: die(f"extraction schema_version must be 2 or 3: {path.name}")
         weeks.append({
             "start": start,
             "end": end,
@@ -163,7 +163,9 @@ def machine_week(week):
         if not ((isinstance(cause, int) and not isinstance(cause, bool)) or cause is None or cause == "unknown"): die(f"cause_pr for report PR {report_pr} must be an integer, null, or \"unknown\"")
         investigations.setdefault(report_pr, {"number": report_pr, "merged_at": report.get("merged_at", ""), "report_path": row.get("report_path", "")})
         escape_rows.append({"report_pr": report_pr, "report_path": row.get("report_path", ""), "cause_pr": cause, "basis": row.get("basis", "")})
-    extract = {"schema_version": 2, "prs": [{"rounds": [{"reviews": reviews}], "qa_verdicts": qa}], "bug_investigations": list(investigations.values())}
+    extract = {"schema_version": week["extract"].get("schema_version", 2), "prs": [{"rounds": [{"reviews": reviews}], "qa_verdicts": qa}], "bug_investigations": list(investigations.values())}
+    if isinstance(week["extract"].get("outcomes"), dict):
+        extract["outcomes"] = week["extract"]["outcomes"]
     classification = {
         "schema_version": 2,
         "classifications": classifications,
