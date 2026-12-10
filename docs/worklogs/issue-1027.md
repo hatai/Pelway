@@ -122,3 +122,46 @@ round 2 のレビュー（codex 4 件・claude 2 件の must-fix）への対応�
   確かめ方: `scripts/tests/review-extract.test.sh` の `same input produces byte-identical output` と `input ordering does not change the output`。
 
 テストは先に書き、round 2 の実装で 16 件 FAIL を確かめてから実装した（red の証拠）。fixture は日・ページ対応の構造を保ち、reopen 履歴・フォーク・無効リンク・rapid B C B・2 分推定・未レビュー PR の各シナリオを足した。ラウンドサマリーに関わらない位置参照のテストは番号選択に直した。
+
+## 実装者メモ（round 4）
+
+対象 head: 6a2a30f72d0b84bef798acb83d97d3c16296c357
+
+round 3 のレビュー（codex 1 件の must-fix・claude の approve と `[文書のずれ]` の nit 3 件）への対応。
+
+### 変えたこと
+
+- notify と verify の統合を状態機械に作り替えた。verify の run の連続判定を verify 単独の並びで行うと、notify にだけある sha の変化（C）をまたいで同じ sha（B）の run がまとめられ、B、C、B の最後の B が欠けていた。両方の記録を時系列で一本に辿り、creation head・notify・保持済みの verify 遷移からなる確定状態と sha の異なる run だけを遷移とするようにした。作成時の sha への push も、先行する notify が head を動かしていれば確定状態と異なるため残る。
+- 重複排除に無効化の条件を足した。notify と verify の 2 件の記録の間に別の sha への notify があれば、同じ push の重複ではなくいったん離れて戻った別の push なので、対応付けない。
+- `[文書のずれ]` の nit 3 件（round 3 の対象 head を署名付け替え後の sha に直す、実装者メモを手順 5 の形にする、round 3 の最終の失敗の筋を `##` の見出しにして確かめ方を書く）に対応した。
+
+1. 詰まった箇所: fixture の PR 番号 150 が既存のシナリオで使われていて重複し、抽出全体が落ちた。採番の空きを確かめてから足すこと。同じ種類の must-fix が 2 round 続いたため、指摘された経路だけでなく統合の全経路に当てる決まりを先に決めた。
+2. 曖昧だった文: codex の must-fix「通知で確認できる SHA の変化を verify 側の連続判定にも反映し」（round 3 レビュー、scripts/review-extract:613）。「連続判定」が verify の連なりのまとめだけを指すのか、重複排除の対応付けも含むのかが曖昧だった。
+3. 仮定と解釈: 統合の全経路に当てる決まりとして「notify の実記録を正とし、verify の run は直前の確定状態（creation head・notify・保持済みの verify 遷移を時系列で辿ったもの）と sha の変わるものだけを遷移とする。notify と verify の 2 件の記録は、間に別の sha への notify が無いときだけ同じ push の重複と見なす」と決めた。この決まりは連続判定・作成時 sha の判定・重複排除の 3 経路すべてに一貫する。notify の記録は sha が同じでも実記録として残し、verify 側だけを確定状態との差分で絞る。
+4. 足りなかった情報・検証手段: notify の synchronize が欠ける実データの頻度は分からず、重複排除の無効化が実データで効く場面は限られると見られる。round 4 の実装で過去4週を取り直したところ分布は変わらず（抽出は https://github.com/hatai/Pelway/issues/1027#issuecomment-7586081183 と同じ値）、実データにはこの筋の欠損は無かったと読める。
+5. 改善案: `docs/agents/command-team-details.md` の週次ダイジェストの節に「push の時系列は notify と verify の両方の記録から確定状態方式で復元する。片方だけの記録を連なりでまとめない」と足す。
+
+使ったスキル: `implement-issue`（`.agents/skills/implement-issue`）。輸入スキル `tdd` は試行の指定がないため未使用。
+
+## 失敗の筋（round 4 の最終）
+
+- 失敗の筋: verify の run をブランチ名と現在の状態だけで PR に結び付けると、reopen した PR・同じブランチを使う別 PR・フォークの同名ブランチの run が混ざり、push の時刻が歪むか静かに欠ける。
+  確かめ方: `scripts/tests/review-extract.test.sh` の `attributes same-branch runs to the PR open at the run time using reopen history`、`attributes a run in the reopened gap to the then-open same-branch PR`、`drops runs outside every open window on a shared branch`、`drops a same-branch run whose head repository does not match the PR repo`、`ignores pull request links to a PR not yet open at the run time`。
+- 失敗の筋: 作成時の head が分からないとき、最初の run を push と確定したり逆に捨てたりして、件数と待ち時間が両方向に歪む。作成直後 2 分以内の推定では、作成の 90 秒後に来た実際の push を opening の run と誤って落とす。
+  確かめ方: `scripts/tests/review-extract.test.sh` の `uses the exact notify opened head to skip a late opening-head run`、`marks the first head opening-ambiguous when the creation head is unknown`、`does not treat a fast first push within two minutes as the opening run`。
+- 失敗の筋: notify と verify の統合で、B、C、B の順に push すると最後の B が欠け、それに対する待ち時間が計算できない。verify 単独の連なりでまとめると notify にだけある sha の変化をまたいで欠け、1 件の notify が複数の遷移を消しても欠け、別の sha をはさむ重複排除でも欠ける。
+  確かめ方: `scripts/tests/review-extract.test.sh` の `keeps a push returning to an earlier head (B C B) with overlapping verify runs`、`excludes only the verify run overlapping the exact notify event`、`keeps rapid B C B pushes within the notify dedupe window`、`keeps a verify-only push back to an earlier head when notify shows a sha change in between`、`keeps a push returning to the creation head when a preceding notify moved the head`、`does not dedupe a verify run across an intervening notify with a different sha`。
+- 失敗の筋: 抽出の対象が期間内のレビュー・QA に依存すると、期間内に作成・push された PR が行ごと欠け、待ち時間の母集団が歪み、観測不能・打ち切りの件数も数えられない。
+  確かめ方: `scripts/tests/review-extract.test.sh` の `includes a PR created in the range without reviews or QA`。
+- 失敗の筋: 再レビューの投稿時刻を着手とするとレビュー作業時間が混ざり、「push → 再レビュー着手」の待ち時間を分離できない。
+  確かめ方: `scripts/tests/review-extract.test.sh` の `extracts review-request delegation comments tied to heads`、`ignores review-request-shaped comments by other authors or malformed bodies`。
+- 失敗の筋: schema_version を上げると、抽出結果を読む `scripts/review-improvement` の `load_weeks` が週次機械記録の保存・候補化・効果測定で止まる。
+  確かめ方: `scripts/tests/review-extract.test.sh` の `keeps the extraction schema version at 2`。
+- 失敗の筋: `--repo` の先に workflow が無いと 404 で抽出全体が止まり、レビュー・QA の JSON も出力できない。
+  確かめ方: `scripts/tests/review-extract.test.sh` の `a missing verify workflow does not stop the extraction`、`the missing workflow is marked not-found while others stay ok`、`a workflow fetch failure stays fatal`。
+- 失敗の筋: workflow runs API の 1 クエリ 1000 件の打ち切りで古い push が静かに欠け、過去4週の分布が新しい PR に偏る。
+  確かめ方: `scripts/tests/review-extract.test.sh` の `a day over the workflow run cap fails the extraction`。
+- 失敗の筋: workflow run の並びやページの順序で出力が変わり、週次集計を再実行したときに結果がずれる。
+  確かめ方: `scripts/tests/review-extract.test.sh` の `same input produces byte-identical output` と `input ordering does not change the output`。
+
+テストは先に書き、round 3 の実装で 3 件 FAIL を確かめてから実装した（red の証拠）。
