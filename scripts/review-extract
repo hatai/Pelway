@@ -4,8 +4,11 @@
 usage: scripts/review-extract --start YYYY-MM-DD --end YYYY-MM-DD [--repo OWNER/REPO] [--jobs N]
 
 Finding rows are syntactic candidates from the finding sections. The weekly classifier decides whether each row is an actual finding or a non-finding record left in those sections. Dates are inclusive UTC calendar dates. A PR is included when it has team review activity or a valid QA verdict
-in the range; all of its team reviews are then emitted. Rounds use round-summary intervals when available, head
-order when summaries are missing. `round_assignment` records the review's position relative to the summaries at
+in the range; all of its team reviews are then emitted. Each PR row carries `created_at` and `synchronize_events`.
+A synchronize event is exact when the notify-grokbot workflow recorded `notify #<PR> synchronize`; because that
+workflow did not cover the whole history, older events are inferred from verify workflow runs as the first run of
+each new head after an opening run observed within two minutes of creation (same-head ready_for_review runs are therefore excluded). Rounds use round-summary
+intervals when available, head order when summaries are missing. `round_assignment` records the review's position relative to the summaries at
 posting time: `after-last-summary` means it arrived after the last summary, even when same-head folding moves it
 back into an earlier round. The same head is kept in one round; after the last summary each new head starts a
 new round, so a merge-only head change can split reviews that the team's round counting would keep in one round.
@@ -45,6 +48,7 @@ RESOLUTION_RE = re.compile(r"^-\s+(?P<location>\S+)\s+(?P<marker>撤回|取り�
 LEDGER_HEADING = "## 撤回した指摘"
 REPORT_PATH_RE = re.compile(r"docs/worklogs/bugs/[^\s`)\]<>]+/report\.md")
 LINKED_ISSUE_RE = re.compile(r"(?:Part of|Closes)\s+#(\d+)")
+NOTIFY_SYNC_RE = re.compile(r"^notify #(?P<number>\d+) synchronize$")
 LEDGER_RE = re.compile(r"^-\s+(?P<location>\S+)\s+(?P<summary>.*?)（(?P<reason>反論による|再判定による|hatai の決定)[^）]*?撤回した round (?P<round>\d+)[^）]*）")
 def parse_ledger(line):
     match = LEDGER_RE.match(line)
@@ -400,6 +404,128 @@ def api_paginated(agent_gh, base, params):
         if len(chunk) < 100:
             return items
         page += 1
+def api_paginated_object(agent_gh, base, params, key):
+    items = []
+    page = 1
+    while True:
+        query = dict(params)
+        query["per_page"] = "100"
+        query["page"] = str(page)
+        endpoint = f"{base}?{urlencode(query)}"
+        payload = api_json(agent_gh, endpoint)
+        if not isinstance(payload, dict) or not isinstance(payload.get(key), list):
+            sys.stderr.write(f"review-extract: expected a JSON object with a {key} array from {endpoint}\n")
+            raise SystemExit(1)
+        chunk = payload[key]
+        items.extend(chunk)
+        if page >= 10 and len(chunk) == 100 and (payload.get("total_count") or 0) > 1000:
+            sys.stderr.write(f"review-extract: GitHub truncates workflow runs at 1000 results for {endpoint}\n")
+            raise SystemExit(1)
+        if len(chunk) < 100:
+            return items
+        page += 1
+def workflow_runs_by_day(agent_gh, repo, workflow, start_day, end_day):
+    runs = []
+    seen_ids = set()
+    day = start_day
+    while day <= end_day:
+        day_text = day.isoformat()
+        chunk = api_paginated_object(
+            agent_gh,
+            f"repos/{repo}/actions/workflows/{workflow}/runs",
+            {"event": "pull_request", "created": f"{day_text}..{day_text}"},
+            "workflow_runs",
+        )
+        for run in chunk:
+            run_id = run.get("id") if isinstance(run, dict) else None
+            if run_id in seen_ids:
+                continue
+            if run_id is not None:
+                seen_ids.add(run_id)
+            runs.append(run)
+        day += timedelta(days=1)
+    return runs
+def workflow_run_event(run, source):
+    occurred_at = run.get("created_at") or ""
+    run_id = run.get("id")
+    return {
+        "head_sha": run.get("head_sha") or "",
+        "occurred_at": occurred_at,
+        "run_id": run_id,
+        "run_url": run.get("html_url") or "",
+        "source": source,
+    }
+def group_verify_runs(runs):
+    grouped = {}
+    for run in runs:
+        if not isinstance(run, dict):
+            continue
+        branch = run.get("head_branch")
+        if not branch or not run.get("head_sha") or not run.get("created_at"):
+            continue
+        grouped.setdefault(branch, []).append(run)
+    for branch in grouped:
+        grouped[branch].sort(key=lambda item: (item.get("created_at") or "", item.get("id") or 0))
+    return grouped
+def group_notify_synchronize_runs(runs):
+    grouped = {}
+    for run in runs:
+        if not isinstance(run, dict):
+            continue
+        match = NOTIFY_SYNC_RE.match(run.get("display_title") or "")
+        if not match or not run.get("head_sha") or not run.get("created_at"):
+            continue
+        grouped.setdefault(int(match.group("number")), []).append(run)
+    for number in grouped:
+        grouped[number].sort(key=lambda item: (item.get("created_at") or "", item.get("id") or 0))
+    return grouped
+def infer_verify_synchronize_events(pr, runs, created, in_period):
+    initial_head_seen = False
+    seen_heads = set()
+    events = []
+    for run in runs:
+        occurred_at = run.get("created_at") or ""
+        if not occurred_at or parse_ts(occurred_at) < created:
+            continue
+        head = run.get("head_sha") or ""
+        if not head or head in seen_heads:
+            continue
+        seen_heads.add(head)
+        if not initial_head_seen:
+            initial_head_seen = True
+            if parse_ts(occurred_at) - created <= timedelta(minutes=2):
+                continue
+        event = workflow_run_event(run, "verify-workflow-run")
+        event["in_period"] = in_period(occurred_at)
+        events.append(event)
+    return events
+def synchronize_events_for_pr(pr, verify_runs, notify_runs, in_period):
+    created_raw = pr.get("created_at") or ""
+    if not created_raw:
+        return []
+    created = parse_ts(created_raw)
+    number = pr.get("number")
+    exact = []
+    exact_heads = set()
+    for run in notify_runs.get(number, []):
+        occurred_at = run.get("created_at") or ""
+        if not occurred_at or parse_ts(occurred_at) < created:
+            continue
+        head = run.get("head_sha") or ""
+        if head in exact_heads:
+            continue
+        exact_heads.add(head)
+        event = workflow_run_event(run, "notify-workflow-run")
+        event["in_period"] = in_period(occurred_at)
+        exact.append(event)
+    branch = (pr.get("head") or {}).get("ref") or ""
+    inferred = [
+        event for event in infer_verify_synchronize_events(pr, verify_runs.get(branch, []), created, in_period)
+        if event["head_sha"] not in exact_heads
+    ]
+    events = exact + inferred
+    events.sort(key=lambda item: (item["occurred_at"], item.get("run_id") or 0, item["head_sha"]))
+    return events
 def extract(args):
     agent_gh = Path(args.agent_gh) if args.agent_gh else Path(__file__).resolve().parent / "agent-gh"
     start_dt = utc_day(args.start_date)
@@ -459,6 +585,8 @@ def extract(args):
         return {
             "number": number,
             "url": pr.get("html_url") or f"https://github.com/{args.repo}/pull/{number}",
+            "created_at": pr.get("created_at") or "",
+            "synchronize_events": synchronize_events_for_pr(pr, verify_runs_by_branch, notify_runs_by_number, in_period),
             "round_count": round_count,
             "in_period_round_count": in_period_round_count,
             "reviewers": [
@@ -480,6 +608,28 @@ def extract(args):
         current = by_number.get(number)
         if current is None or (pr.get("updated_at") or "") >= (current.get("updated_at") or ""):
             by_number[number] = pr
+    candidates = []
+    for number in sorted(by_number):
+        pr = by_number[number]
+        updated = pr.get("updated_at")
+        if updated and parse_ts(updated) < start_dt:
+            continue
+        candidates.append(pr)
+    run_window_start = args.start_date
+    created_days = []
+    for pr in candidates:
+        created_raw = pr.get("created_at") or ""
+        if created_raw:
+            created_days.append(parse_ts(created_raw).date())
+    if created_days:
+        run_window_start = min(run_window_start, min(created_days))
+    verify_runs_by_branch = {}
+    notify_runs_by_number = {}
+    if candidates:
+        verify_runs = workflow_runs_by_day(agent_gh, args.repo, "verify.yml", run_window_start, args.end_date)
+        notify_runs = workflow_runs_by_day(agent_gh, args.repo, "notify-grokbot.yml", run_window_start, args.end_date)
+        verify_runs_by_branch = group_verify_runs(verify_runs)
+        notify_runs_by_number = group_notify_synchronize_runs(notify_runs)
     investigations = []
     for number in sorted(by_number):
         pr = by_number[number]
@@ -529,13 +679,6 @@ def extract(args):
             "report_bodies": report_bodies,
             "body": body,
         })
-    candidates = []
-    for number in sorted(by_number):
-        pr = by_number[number]
-        updated = pr.get("updated_at")
-        if updated and parse_ts(updated) < start_dt:
-            continue
-        candidates.append(pr)
     if args.jobs == 1:
         results = [build_pr(pr) for pr in candidates]
     else:

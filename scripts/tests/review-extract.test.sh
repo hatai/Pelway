@@ -22,8 +22,9 @@ import sys
 root = pathlib.Path(sys.argv[1])
 def write(name, value):
     (root / name).write_text(json.dumps(value, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-def pull(number, updated, body="", merged=None, title=None):
+def pull(number, updated, body="", merged=None, title=None, created=None, branch=None):
     return {"number": number, "html_url": f"https://github.com/hatai/Pelway/pull/{number}", "updated_at": updated, "state": "closed",
+            "created_at": created or "2026-11-01T00:00:00Z", "head": {"ref": branch or f"agent/test-{number}", "sha": "0" * 40},
             "body": body, "merged_at": merged, "title": title or f"PR {number}", "merge_commit_sha": (f"{number:040x}" if merged else None)}
 def review(number, rid, user, state, submitted, commit, body, linked=True):
     item = {"id": rid, "user": user, "state": state, "submitted_at": submitted, "commit_id": commit, "body": body}
@@ -36,8 +37,23 @@ def comment(number, cid, user, created, body, updated=None):
 REVIEW_BOT = {"login": "pelway-review[bot]", "type": "Bot"}
 DEV_BOT = {"login": "pelway-dev[bot]", "type": "Bot"}
 QA_BOT = {"login": "pelway-qa[bot]", "type": "Bot"}
+def workflow_run(rid, created, branch, sha):
+    return {"id": rid, "created_at": created, "head_branch": branch, "head_sha": sha,
+            "html_url": f"https://github.com/hatai/Pelway/actions/runs/{rid}"}
+write("verify-runs.json", {"total_count": 7, "workflow_runs": [
+    workflow_run(6001, "2026-11-10T09:00:05Z", "agent/123-test", "a" * 40),
+    workflow_run(6002, "2026-11-10T11:00:05Z", "agent/123-test", "b" * 40),
+    workflow_run(6003, "2026-11-10T12:00:05Z", "agent/123-test", "b" * 40),
+    workflow_run(6004, "2026-11-15T09:30:05Z", "agent/123-test", "c" * 40),
+    workflow_run(6005, "2026-11-15T10:30:05Z", "agent/other", "d" * 40),
+    workflow_run(6010, "2026-11-01T00:10:00Z", "agent/test-125", "e" * 40),
+    workflow_run(6011, "2026-11-01T01:00:00Z", "agent/test-125", "f" * 40),
+]})
+notify_sync = workflow_run(7004, "2026-11-15T09:30:04Z", "agent/123-test", "c" * 40)
+notify_sync["display_title"] = "notify #123 synchronize"
+write("notify-runs.json", {"total_count": 1, "workflow_runs": [notify_sync]})
 write("pulls.json", [
-    pull(123, "2026-11-20T12:00:00Z"), pull(124, "2026-11-19T12:00:00Z"), pull(125, "2026-11-18T12:00:00Z"),
+    pull(123, "2026-11-20T12:00:00Z", created="2026-11-10T09:00:00Z", branch="agent/123-test"), pull(124, "2026-11-19T12:00:00Z"), pull(125, "2026-11-18T12:00:00Z"),
     pull(126, "2026-10-15T12:00:00Z"), pull(126, "2026-11-17T12:00:00Z"), pull(127, "2026-11-17T12:00:00Z"),
     pull(128, "2026-11-16T12:00:00Z"), pull(122, "2026-10-31T12:00:00Z"), pull(129, "2026-11-17T12:00:00Z"),
     pull(130, "2026-11-17T12:00:00Z"), pull(131, "2026-11-17T12:00:00Z"), pull(132, "2026-11-17T12:00:00Z"), pull(133, "2026-11-17T12:00:00Z"), pull(134, "2026-11-17T12:00:00Z"),
@@ -167,7 +183,7 @@ printf '%s\n' "$3" >>"$FIXTURE/calls.log"
 [[ "$1 $2" == "dev api" ]] || exit 9
 emit() {
   if [[ "${FIXTURE_REVERSED:-}" == 1 ]]; then
-    jq 'reverse' "$FIXTURE/$1"
+    jq 'if type == "array" then reverse elif has("workflow_runs") then .workflow_runs |= reverse else . end' "$FIXTURE/$1"
   else
     cat "$FIXTURE/$1"
   fi
@@ -175,6 +191,8 @@ emit() {
 rest="${3#repos/hatai/Pelway/}"
 case "$rest" in
   'pulls?state=all&sort=created&direction=desc&per_page=100&page=1') emit pulls.json ;;
+  actions/workflows/verify.yml/runs*) emit verify-runs.json ;;
+  actions/workflows/notify-grokbot.yml/runs*) emit notify-runs.json ;;
   pulls/*/reviews*) n="${rest#pulls/}"; emit "reviews-${n%%/*}.json" ;;
   issues/*/comments*) n="${rest#issues/}"; emit "comments-${n%%/*}.json" ;;
   pulls/*/files*) n="${rest#pulls/}"; emit "files-${n%%/*}.json" ;;
@@ -204,6 +222,12 @@ check "reports reviewer identity from the Reviewer line" jqok '.prs[0].rounds[0]
 check "extracts reviewer version tuple" jqok '.prs[0].rounds[0].reviews[0].reviewer_version == {"instructions":"0123456789abcdef0123456789abcdef01234567","action":"none","model":"gpt-6.1-terra","taxonomy":"1"}'
 check "fills missing reviewer version fields with unknown" jqok '.prs[1].rounds[0].reviews[0].reviewer_version == {"instructions":"unknown","action":"unknown","model":"unknown","taxonomy":"unknown"}'
 check "ignores a reviewer version declaration outside the trailing lines" jqok '.prs[0].rounds[1].reviews[0].reviewer_version == {"instructions":"unknown","action":"unknown","model":"unknown","taxonomy":"unknown"}'
+check "includes the PR creation time" jqok '.prs[0].created_at == "2026-11-10T09:00:00Z"'
+check "extracts synchronize events for new heads only" jqok '.prs[0].synchronize_events | map(.head_sha) == ["bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","cccccccccccccccccccccccccccccccccccccccc"]'
+check "keeps synchronize event time source run and period marker" jqok '.prs[0].synchronize_events[0] | .occurred_at == "2026-11-10T11:00:05Z" and .run_id == 6002 and .source == "verify-workflow-run" and .run_url == "https://github.com/hatai/Pelway/actions/runs/6002" and .in_period == true'
+check "ignores repeated same-head and other-branch workflow runs" jqok '.prs[0].synchronize_events | length == 2'
+check "prefers an exact notify synchronize record over the inferred verify run" jqok '.prs[0].synchronize_events[1] | .occurred_at == "2026-11-15T09:30:04Z" and .run_id == 7004 and .source == "notify-workflow-run" and .run_url == "https://github.com/hatai/Pelway/actions/runs/7004"'
+check "counts the first new head when no opening run is near creation" jqok '.prs[] | select(.number == 125) | .synchronize_events | map(.head_sha) == ["eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee","ffffffffffffffffffffffffffffffffffffffff"]'
 check "counts the review rounds" jqok '.prs[0].round_count == 3 and (.prs[0].rounds | map(.round) == [1,2,3])'
 check "uses round summaries for the main round assignment" jqok '.prs[0].rounds[0].reviews[0].round_assignment == "summary-interval" and .prs[0].rounds[1].reviews[0].round_assignment == "summary-interval"'
 check "extracts must-fix nit and separate-issue findings" jqok '.prs[0].rounds[0].reviews[0].findings | map(.kind) == ["must-fix","must-fix","separate-issue","nit"]'
