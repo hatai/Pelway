@@ -264,6 +264,16 @@ runbook と仕様の `round`（スレッドの実行回数）は、誤判定や�
 
 hatai へのレビュー依頼（「hatai 待ち」の定型コメント・終了条件・Status の扱い）と、hatai が紐づく PR にレビュー・コメントを投稿したときの伝達の手順は、`docs/agents/command-team-details.md` の「hatai のレビューの扱い」に従う。巡回での検知と Status の反映は runbook の「ボードと巡回」の「hatai のレビューに関する連動」が正本。
 
+### PR Steward（承認後の番人）
+
+PR Steward は、有効な Approve が付いた PR をマージまで運ぶ役割である。担い手は指揮役と見張り（conductor-watch）で、新しい bot は作らない。見張りは PR・CI・マージキューの変化を検知して指揮役へ渡し、指揮役は通知と巡回で次の手配を行う。
+
+- コンフリクト解消の手配: `CONFLICTING` の PR と、Kodiak がコンフリクトで `automerge` を外した PR について、実装担当または手当スレッドに main の取り込みと衝突解消を指示する。解消後の head は変更として扱い、「マージ」の条件どおりレビューと QA をやり直す。
+- CI 失敗の切り分けと再依頼: `verify` の失敗を、PR の変更に起因する失敗・インフラの失敗・main の劣化に分ける。PR に起因する失敗は実装担当へ修正を再依頼し、インフラ失敗の証拠が確かなときだけ Actions の再実行を手配する。切り分けの基準は skill `pr-watch` の「失敗のトリアージ」に従う。
+- main が壊れたら待って再開: 失敗の原因が main の劣化なら、その PR への修正依頼や Actions の再実行を繰り返さず、runbook の `nightly` の行に従って main の修復の手配を先に進める。main の検査が通る状態に戻ったら、待たせていた PR のブランチ最新化・必須チェック・レビューと QA の要否を「マージ」の条件で確かめて再開する。
+
+境界: PR Steward は承認もマージもしない。Approve はレビュー担当だけが行い、マージは Kodiak または hatai の admin マージだけが行う。マージキューへの投入は従来どおり「マージ」の条件をすべて満たしたときに指揮役が `automerge` ラベルを付ける形に限る。
+
 ### マージ
 
 マージは Kodiak（ホスト版の GitHub App。正本は `docs/superpowers/specs/agent-team.md` の「マージキュー」）が行う。原則は、条件を満たしたら指揮役が `automerge` ラベルを付けて Kodiak がマージする、である。指揮役が行うのはキューへの投入だけ: 下の条件を確かめて、PR に `automerge` ラベルを付ける（`scripts/agent-gh dev pr edit <M> --add-label automerge`）。このラベルを付けることがマージの指示であり、付けるのは指揮役だけ。実装スレッドは自分の PR に付けない。ラベルが付くと、Kodiak がブランチの最新化とマージを直列に進める。指揮役はマージを確認してから Issue から `agent:working` を外し、人間に報告する。
