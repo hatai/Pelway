@@ -117,6 +117,7 @@ notify_days = {
         workflow_run(7440, "2026-11-10T09:00:03Z", "agent/test-155", "a" * 39 + "a6", title="notify #155 opened"),
         workflow_run(7441, "2026-11-10T10:00:02Z", "agent/test-155", "b" * 39 + "b9", title="notify #155 synchronize"),
         workflow_run(7442, "2026-11-10T10:01:00Z", "agent/test-155", "c" * 39 + "c9", title="notify #155 synchronize"),
+        workflow_run(7499, "2026-11-10T10:01:30Z", "agent/test-153", "e" * 39 + "e1", title="notify #153 synchronize", repoid=888),
     ],
     "2026-11-15": [
         workflow_run(7004, "2026-11-15T09:30:04Z", "agent/123-test", "c" * 40, title="notify #123 synchronize"),
@@ -367,6 +368,7 @@ check "drops a same-branch run whose head repository does not match the PR repo"
 check "ignores pull request links to a PR not yet open at the run time" jqok '(.prs[] | select(.number == 144) | [.synchronize_events[].run_id] | any(. == 6301 or . == 6302) | not) and (.prs[] | select(.number == 143) | [.synchronize_events[].run_id] | all(. != 6303))'
 check "keeps rapid B C B pushes within the notify dedupe window" jqok '.prs[] | select(.number == 148) | .synchronize_events | map(.run_id) == [7410,6411,6412]'
 check "keeps a verify-only push back to an earlier head when notify shows a sha change in between" jqok '.prs[] | select(.number == 153) | .synchronize_events | map(.run_id) == [7421,7422,6431]'
+check "drops a notify run whose head repository does not match the PR repo" jqok '.prs[] | select(.number == 153) | .synchronize_events | map(.run_id) | index(7499) == null'
 check "keeps a push returning to the creation head when a preceding notify moved the head" jqok '.prs[] | select(.number == 154) | .synchronize_events | map(.run_id) == [7431,6440]'
 check "does not dedupe a verify run across an intervening notify with a different sha" jqok '.prs[] | select(.number == 155) | .synchronize_events | map(.run_id) == [7441,7442,6450]'
 check "does not treat a fast first push within two minutes as the opening run" jqok '.prs[] | select(.number == 149) | .synchronize_events | map(.run_id) == [6420,6421] and .[0].opening_ambiguous == true and .[0].head_sha == ("x" * 39 + "x1")'
