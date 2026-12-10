@@ -15,18 +15,19 @@
 
 ## 検証記録（round 1）
 
-- `TMPDIR=/dev/shm/pelway-1113-tmp mise run verify` は終了コード 0。`script-test: 99 tests ok`、`Finished in 391.35s` だった。
-- 実装コミット後の `mise run pr-size` は終了コード 0 で `pr-size: +62 / -0（追加の上限 800、削除の上限 2000）` だった。
+- 初回実装では `TMPDIR=/dev/shm/pelway-1113-tmp mise run verify` が終了コード 0。`script-test: 99 tests ok`、`Finished in 391.35s` だった。
+- PR 作成前の点検で、gateway/adapter の役割、監査と DB の記述、検証スクリプトの参照を正本に照合して文書を修正した。修正後は `TMPDIR=/dev/shm/pelway-1113-tmp-revised2 mise run verify` が終了コード 0。`script-test: 99 tests ok`、`Finished in 349.03s` だった。検証した作業ツリーの tree `9a68a3bf6b4eb8c6d836eb7aa8074195f9aa1f0b` は、実装コミット `7853c60afd6dc0fd1b82eea40c8b86b81cfebafb` の tree と一致した。
+- 実装コミット後の `mise run pr-size` は終了コード 0 で `pr-size: +94 / -0（追加の上限 800、削除の上限 2000）` だった。
 - `TMPDIR` を外した最初の verify は、このマシンの `/tmp` が `nobody:nogroup` であるため `verify-run.test.sh` の `make_run_dir` 検査に失敗した。変更とは無関係な環境差なので、既存の作業ログと同じく `/dev/shm` を一時ディレクトリにして再実行した。
 
 ## 実装者メモ（round 1）
 
-対象 head: e3aa6d5e761694e0e21e8189f792488b332a484c
+対象 head: 7853c60afd6dc0fd1b82eea40c8b86b81cfebafb
 
 1. 詰まった箇所: `docs/agents/review-risk-input.md`: #1091 の TCB 一覧が main に無く、受け入れ条件の相互リンクをどこまでこの PR で完成させるかが分かれ目だった
 2. 曖昧だった文: 「#1091 の完了を待つか、先行して下書きを作るかは着手時に決める。」（Issue #1113「未決事項」）
 3. 仮定と解釈: hatai の「着手できるものはしていって」を受け、先行して下書きを作ると解釈した。TCB の境界は本書で定義せず、#1091 の一覧を作る PR が戻りリンクを足して相互リンクを完成させる形にした。一覧の完成を待つ解釈は採らなかった
-4. 足りなかった情報・検証手段: TCB 一覧の予定パスが無く、本書から一覧文書へ直接リンクできなかった。受け入れ条件は文書の確認条件なので新しいテストは書かず、実装前の `rg` と PR 本文の引用で確かめる形にした
+4. 足りなかった情報・検証手段: TCB 一覧の予定パスが無く、本書から一覧文書へ直接リンクできなかった。受け入れ条件は文書の確認条件なので新しいテストは書かず、実装前の `rg` と PR 本文の引用で確かめる形にした。また実装後の点検で、gateway/adapter の役割、監査と DB の記述、検証スクリプトの参照を正本に照合し直す必要があった
 5. 改善案: Issue #1091 の受け入れ条件に「TCB 一覧のファイル名」と「リスク分類の入力文書への戻りリンク」を明記する
 
 使ったスキル: implement-issue、write-pull-request、writing-for-agents、stop-ai-slop-jp、ja-text-communication
