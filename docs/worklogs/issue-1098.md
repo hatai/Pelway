@@ -123,3 +123,15 @@
   確かめ方: `bash scripts/tests/board-patrol-docs.test.sh`、`.agents/skills/command-team/SKILL.md` の投入後照合
 - 失敗の筋: 事後照合が PR コメントだけを見て、指揮役の巡回記録・必須チェックを確かめず、実装担当の投入や必須チェック未通過のマージを見逃す
   確かめ方: `bash scripts/tests/board-patrol-docs.test.sh`、`.agents/skills/command-team/SKILL.md`・`docs/agents/grokbot-runbook.md`・`docs/superpowers/specs/agent-team.md` の照合条件
+
+## 実装者メモ（round 5）
+
+対象 head: c1055d08b2bd7736e87730a2a92c8c260c1c103c
+
+1. 詰まった箇所: 手順 9: round 4 のセキュリティ停止から再開したとき、未 push の修正のあとに main が進んでおり、取り込みの merge が実装コミットの後に必要だった。
+2. 曖昧だった文: 「`pelway-dev[bot]` の `/trunk merge` に事後照合（キューに入れた主体が指揮役か hatai であること、approve と QA 合格が同じ sha であることの確認）を足して直す。」（Issue #1098 の人間の判断の記録）
+3. 仮定と解釈: GitHub 上は指揮役も実装担当も同じ `pelway-dev[bot]` なので、PR の記録だけでは投入主体を区別できないと解釈し、指揮役の巡回記録との照合を足した。hatai の例に無かった必須チェックの通過も、AGENTS.md の hard rule のマージ条件なので照合に入れた。
+4. 足りなかった情報・検証手段: 指揮役の巡回記録のどの項目を投入 ID として使うかの既定が無く、今回は操作発行時の記録の存在を確かめる形に留めた。承認済み bot の投入成功コメントの文言は未実測のまま。
+5. 改善案: `.agents/skills/command-team/SKILL.md` の「マージ」に、`[trunk-merge-request]` と巡回記録を結び付ける一意な ID の形を足す。
+
+使ったスキル: implement-issue, write-pull-request
