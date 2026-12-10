@@ -195,7 +195,9 @@ check cond6d_command_team_trunk_merge .agents/skills/command-team/SKILL.md \
   'ケース A（`pelway-dev[bot]` が承認済み）' \
   'ケース B（承認が外れた・投入が断られたときの予備）' \
   '`[trunk-merge-request] head: <現在の head>` を残し' \
-  'マージされた head に有効な Approve と同じ SHA の QA 合格があり' \
+  'マージされた head に有効な Approve と必須チェックの通過と同じ SHA の QA 合格があり' \
+  '同じ head の投入が指揮役の巡回記録にあるか' \
+  '実装担当は自分の PR に `/trunk merge` を投稿しない' \
   '手順違反として hatai に報告する' \
   'scripts/agent-gh dev pr comment <M> --body' \
   '`/trunk merge` をコメントして投入する' \

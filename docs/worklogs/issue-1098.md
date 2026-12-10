@@ -116,3 +116,10 @@
 5. 改善案: `scripts/tests/board-patrol-docs.test.sh` は承認状態の値ではなく記録場所とケース A/B の役割を固定する。
 
 使ったスキル: implement-issue, write-pull-request, `.agents/skills/diagnosing-bugs`
+
+## 失敗の筋の見直し（round 5）
+
+- 失敗の筋: `pelway-dev[bot]` 承認後に、出どころを検査しない `/trunk merge` でレビュー・QA 前の PR を投入できる
+  確かめ方: `bash scripts/tests/board-patrol-docs.test.sh`、`.agents/skills/command-team/SKILL.md` の投入後照合
+- 失敗の筋: 事後照合が PR コメントだけを見て、指揮役の巡回記録・必須チェックを確かめず、実装担当の投入や必須チェック未通過のマージを見逃す
+  確かめ方: `bash scripts/tests/board-patrol-docs.test.sh`、`.agents/skills/command-team/SKILL.md`・`docs/agents/grokbot-runbook.md`・`docs/superpowers/specs/agent-team.md` の照合条件
