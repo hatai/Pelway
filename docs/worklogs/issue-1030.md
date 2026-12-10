@@ -70,3 +70,15 @@ round 1 の最終で挙げた筋に加え、修正後の差分では次を確か
 5. 改善案: `docs/dev-environment.md` の「verify ゲート」に「`PELWAY_AGENT_SKIP_VERIFY_GATE=1` の一回の使用を認める決定者と記録場所」を足す。
 
 使ったスキル: implement-issue
+
+## 実装者メモ（round 2）
+
+対象 head: 74de49e0828503ba3d27a16fae9666ee8492bc21
+
+1. 詰まった箇所: scripts/pullfrog-eval-report: judgment の `execution` だけを検査すると転記を再確認するだけで独立した証跡にならなかったため、runs.json を必須入力にし、固定版・対象・run の一意性と転記一致を検査する形にした。negative fixture は shallow copy が valid 本体を壊して別理由で落ちたため deep copy に直した。console の観察は Issue #1030 comment 7596658758 に証拠として記録した。
+2. 曖昧だった文: 「本文の「概要」の最後に `Closes #<N>` を入れる」（.agents/skills/implement-issue/SKILL.md の PR 作成手順）は、基盤だけの PR で Issue の受け入れ条件が未達のときに `Closes` と `Part of` のどちらを取るかを決めていなかった。
+3. 仮定と解釈: `Closes #1030` は手順とレビュー指摘が衝突するため、Issue #1030 comment 7596080991 で hatai の判断待ちとし、本文を変えない解釈を取った。runs.json は実行時に記録する正本入力で、集計器は URL の実在を問い合わせず、対象 repo/PR/run の一意性・固定版・転記一致までを fail-closed に検査すると解釈した。
+4. 足りなかった情報・検証手段: `Closes` / `Part of` の hatai 判断、z.ai API key、PR #117 console run の結果。
+5. 改善案: `.agents/skills/implement-issue/SKILL.md` の PR 作成手順に「受け入れ条件を分割する基盤 PR では `Part of` を使い、どちらか迷うときは止まる」を足す。
+
+使ったスキル: implement-issue
