@@ -103,6 +103,9 @@
 - 失敗の筋: rollback 完了前の確認から運用仕様を抜くと、仕様に委託手順が残ったまま完了コメントを書き、`closed` が成立しないのに再開できない
   確かめ方: `docs/agents/command-team-details.md` の「品質悪化時の巻き戻し」を読み、command-team・implement-issue・`docs/superpowers/specs/agent-team.md` の 3 つを同じマージコミットの版で取得し、取得成功・見出し・委託手順の除去を確かめてから完了コメントを書くことを確認する
 
+- 失敗の筋: 最大 round のサマリーがすべて approve でも、その後の委託が Approve 後の同じ round の再対応か、Draft 解除後の CI 修正による新しい round かを区別できず、round 5 を round 4 に戻して集計する
+  確かめ方: `docs/agents/command-team-details.md` の round 再構成を読み、レビューを `run=`・SHA・作成時刻で委託記録に結び付けた上でも、期間末前の後続サマリーが無ければ round を推測せず `判定不能` にすることを確認する
+
 ## 実装者メモ（round 1）
 
 対象 head: e1a401013955fe50f94e2c7503b642314d7704d3
@@ -200,5 +203,17 @@
 3. 仮定と解釈: 最大 round のサマリーがすべて approve で、対象 head への委託記録が approve の後にあるときだけ同じ round の再対応とし、request-changes が混ざる・委託記録を特定できない場合は `判定不能` にする
 4. 足りなかった情報・検証手段: 実際の試行データが無く、判定が割れた round を含む期間末データで再現できない。文書手順の照合と docs test で確認する
 5. 改善案: 複数担当の結果を時系列で処理する測定では、round 単位の集合として判定する規則と、判定が割れた場合の fail-closed を受け入れ条件に書く
+
+使ったスキル: `.agents/skills/implement-issue`、`.agents/skills/writing-for-agents`
+
+## 実装者メモ（round 8）
+
+対象 head: a358935480b6a8b6c540631fb4e3e86fbab98c23
+
+1. 詰まった箇所: 最大 round のサマリーがすべて approve の場合。nit 再対応・main 取り込み・Draft 解除後の CI 修正を、サマリーと委託記録だけでは区別できないため、positive な round 推定をやめて `判定不能` に倒した
+2. 曖昧だった文: 「同じ round の再対応だと確かめられた場合」。期間末前の後続サマリーがある場合だけ確かめられたとみなし、それ以外は推測しない
+3. 仮定と解釈: round 再構成は recall を下げてでも误った round を出さないことを優先し、round を使う指標は `判定不能` にする
+4. 足りなかった情報・検証手段: Draft 解除時刻や CI 修正理由を委託記録だけからは復元できない。実際の試行データが無いため文書手順の照合で確認する
+5. 改善案: round を測定したい運用では、委託記録かサマリーに次のレビューの round を明示するか、区別できない場合を最初から `判定不能` にする設計にする
 
 使ったスキル: `.agents/skills/implement-issue`、`.agents/skills/writing-for-agents`
