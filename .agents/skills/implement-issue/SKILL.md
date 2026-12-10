@@ -274,11 +274,13 @@ PR の必須チェック（`mise run verify` と `pr-size`）が通ったら、�
 
 担当と effort は skill `command-team` の「レビュー担当と effort」の表で決める（通常は PR 番号の偶奇、高リスクは使える担当全て、抜き取りは PR 番号を 4 で割った余りが 0 のとき `sampling` の担当を追加。自分が Devin CLI で実装した PR には Devin CLI を付けない）。差分が `unsafe` を足している、`.github/workflows/`・`scripts/agent-gh`・`AGENTS.md`・`.agents/skills/`・`docs/agents/` のどれかが変わっている、`agent-team.toml` を変えている、認証・認可・トークン・鍵・暗号・sandbox・egress・gateway・テナント分離・監査に触れている、のどれかに当たるときは Assigned 行に `security=yes` を付ける。
 
-主担当の継続の 2 週間試行が有効な期間は、レビュー担当を上の表で毎回選び直さず、PR の `[review-owner]` の指名コメントと有効な引き継ぎ台帳から辿る現在有効な主担当の agent を使い、model は委託のたびに既存のモデル選択表で選ぶ。試行期間中にすでに開いていた PR などで指名コメントがまだ無いときは、最初の委託の前に skill `command-team` の「主担当の継続（Issue #1028 の試行）」に従って指名して残す。高リスクの追加担当・抜き取りの担当・マージの関門で必要な codex は、skill `command-team` の「レビュー担当と effort」の表どおりに別途付ける。ただし抜き取り対象の通常 PR で現在有効な主担当の agent が `sampling` の担当と同じときは、抜き取りを委託せず、ラウンドサマリーに `sampling: skipped reason=owner-overlap` を書く。主担当が枠切れ・環境故障・hatai の指示のどれかで使えないときだけ副担当に交代し、交代後の最初の委託の前に `docs/agents/command-team-details.md` の「主担当の継続の 2 週間試行」が定める引き継ぎ台帳を PR に残す。指名コメントが読めない・複数解釈になるときは、推測で担当を選ばず、`docs/agents/command-team-details.md` の同じ節の確認手順で確かめる。
+主担当の継続の 2 週間試行が有効な期間は、レビュー担当を上の表で毎回選び直さず、PR の `[review-owner]` の指名コメントと有効な引き継ぎ台帳から辿る現在有効な主担当の agent を使い、model は委託のたびに既存のモデル選択表で選ぶ。試行期間中にすでに開いていた PR などで指名コメントがまだ無いときは、最初の委託の前に skill `command-team` の「主担当の継続（Issue #1028 の試行）」に従って指名して残す。高リスクの追加担当・抜き取りの担当・マージの関門で必要な codex は、skill `command-team` の「レビュー担当と effort」の表どおりに別途付ける。主担当が枠切れ・環境故障・hatai の指示のどれかで使えないときだけ副担当に交代し、交代後の最初の委託の前に `docs/agents/command-team-details.md` の「主担当の継続の 2 週間試行」が定める引き継ぎ台帳を PR に残す。指名コメントが読めない・複数解釈になるときは、推測で担当を選ばず、`docs/agents/command-team-details.md` の同じ節の確認手順で確かめる。
 
-委託の直前に、main の最新の `docs/dev-environment.md` で、割り当てる担当と回し先の両方の節（「専用 home での確認」と「レビュー担当の Claude」）の `保留中:` の行の有無を確かめる。保留の間は、使えない担当の番をもう片方の担当に回し（Codex の保留なら Claude、Claude の保留なら Codex）、両方使えなければ人間に知らせる。
+主担当の継続の試行が有効な期間に主担当が `missing`・確認保留で使えないときは、下の一般の回し先ではなく、固定された副担当に交代し、引き継ぎ台帳を残す。副担当も使えなければ人間に知らせる。この主担当の交代を先に解決してから、追加のレビュー担当の確認保留を次のとおり振り替える。
 
-主担当の継続の試行が有効な期間に主担当が `missing`・確認保留で使えないときは、この段落の一般の回し先ではなく、固定された副担当に交代し、引き継ぎ台帳を残す。副担当も使えなければ人間に知らせる。追加のレビュー担当が使えないときの回し方は、この段落の既存の決まりのままとする。
+委託の直前に、main の最新の `docs/dev-environment.md` で、割り当てる担当と回し先の両方の節（「専用 home での確認」と「レビュー担当の Claude」）の `保留中:` の行の有無を確かめる。保留の間は、使えない担当の番をもう片方の担当に回し（Codex の保留なら Claude、Claude の保留なら Codex）、両方使えなければ人間に知らせる。主担当の継続の試行が有効な期間でも、追加のレビュー担当が使えないときの回し方はこの決まりのままとする。
+
+主担当の継続の試行が有効な期間の抜き取り対象の通常 PR では、主担当の交代と確認保留の振り替えを適用した後の実効担当で、抜き取りの独立性を確かめる。実効の `sampling` の担当が、同じ SHA の抜き取り以外の必要なレビュー担当（現在有効な主担当を含む）と重なるときは、抜き取りを委託せず、その round の必要な実行にも含めない。設定どおりの `sampling` の担当が現在有効な主担当と同じときはラウンドサマリーに `sampling: skipped reason=owner-overlap`、確認保留の振り替えなどで重なったときは `sampling: skipped reason=no-independent-reviewer` を書く。独立しているときだけ抜き取りを委託し、ラウンドサマリーに `sampling: done agent=<agent> run=<委託記録のコメント ID>` を書く。最初の抜き取り委託では独立していたが、投稿の無い失敗の後の再委託時に新たに重なったときも再委託せず、その round は `sampling: skipped reason=no-independent-reviewer` にする。投稿済みの抜き取りレビューは遡って取り消さない。
 
 `delegate_task` で、ラウンドごとに新規に委託する（同じ委託への追記送信はしない）。task の最初の 2 行は次のとおりにする（1 行目が skill 指示、2 行目が割り当ての行。`Guard:` の行は下の段落で足す）:
 
@@ -337,7 +339,7 @@ scripts/agent-gh dev pr comment <M> --body "[review-request] head: <SHA> to: <�
 
 実行の投稿: 委託記録 `<ID>` の実行の投稿とは、`pelway-review[bot]` 名義の `APPROVED`・`CHANGES_REQUESTED` のレビューのうち、末尾行（手順 9 の定義）が `Reviewer: agent=<その記録の to: の担当> ` で始まって ` run=<ID>` で終わり、`submitted_at` がその記録の `created_at` 以後のもの。手順 9 と skill `command-team` で投稿を委託の実行に結び付けるところは、すべてこの定義による。委託記録として数えるのは、対象 PR のコメント（REST の `issue_url` が `/issues/<M>` で終わる）で、`user.login` が `pelway-dev[bot]`、1 行目が `[review-request] ` で始まるものだけ。
 
-必要な実行: ある head のレビューに要る実行の集合は、委託の時点で決まる。必要な担当は、skill `command-team` の「レビュー担当と effort」の表でその PR に割り当てる担当すべてと、その head に向けた委託記録（1 行目が `[review-request] head: <その head> to: <担当>`）のある担当とを合わせたもの。担当ごとの必要な実行は、その head に向けた委託記録の実行のうち、その head を向いた `DISMISSED` でない実行の投稿（下の段落の定義）をちょうど 1 件持つ、最新の記録の実行とする。投稿の無い記録は飛ばす（`failed` の後に再委託した実行も、`Guard:` の (b) で投稿せずに終えた再委託の実行も、投稿が無ければ数えない）。そうした実行が無い担当（まだ投稿の無い担当、投稿が dismiss された担当）が 1 つでもあれば、その head の結果はそろっていない。その head の結果がそろうのは、必要な担当のすべてに必要な実行があり、そのすべてから `approve` か `request-changes` の報告を受け、そのすべての実行の投稿がその head を向いてちょうど 1 件ずつあるときだけ。報告は、委託の子の報告か、指揮役が「続きをやり直す」などに添えた `run <ID>: <approve|request-changes>` の行（下の「巡回から定型の指示を受けたとき」）で受ける。手順 9・10 と skill `command-team` の「マージ」で結果の確定を確かめるところは、すべてこの定義による。
+必要な実行: ある head のレビューに要る実行の集合は、委託の時点で決まる。必要な担当は、skill `command-team` の「レビュー担当と effort」の表でその PR に割り当てる担当すべてと、その head に向けた委託記録（1 行目が `[review-request] head: <その head> to: <担当>`）のある担当とを合わせたもの。主担当の継続の試行が有効な期間の抜き取り対象の通常 PR では、主担当の交代と確認保留の振り替えを適用した後に `sampling` の実効担当が抜き取り以外の必要な担当と重なり、委託しないことにした抜き取りは必要な担当に含めない。その省略はその round のラウンドサマリーに `sampling: skipped` で記録し、投稿の欠落として扱わない。再委託時の重なりで抜き取りをやめた round では、投稿の無い抜き取りの委託記録だけでは抜き取りを必要な担当にしない。投稿済みの抜き取りレビューがある round では、後から重なっても必要な実行から外さない。担当ごとの必要な実行は、その head に向けた委託記録の実行のうち、その head を向いた `DISMISSED` でない実行の投稿（下の段落の定義）をちょうど 1 件持つ、最新の記録の実行とする。投稿の無い記録は飛ばす（`failed` の後に再委託した実行も、`Guard:` の (b) で投稿せずに終えた再委託の実行も、投稿が無ければ数えない）。そうした実行が無い担当（まだ投稿の無い担当、投稿が dismiss された担当）が 1 つでもあれば、その head の結果はそろっていない。その head の結果がそろうのは、必要な担当のすべてに必要な実行があり、そのすべてから `approve` か `request-changes` の報告を受け、そのすべての実行の投稿がその head を向いてちょうど 1 件ずつあるときだけ。報告は、委託の子の報告か、指揮役が「続きをやり直す」などに添えた `run <ID>: <approve|request-changes>` の行（下の「巡回から定型の指示を受けたとき」）で受ける。手順 9・10 と skill `command-team` の「マージ」で結果の確定を確かめるところは、すべてこの定義による。
 
 このステップで止まる条件（「止まる条件」の表の行）: helper `required-checks` が実行し直しても続けて 3 を返した、`effective` の JSON の `missing` に担当（codex）が入る、担当に応じた `runtimeMode` で委託できない、委託が 2 回連続で `failed`。`effective` の実行が失敗したときと、読んだ `instance.review` が `docs/dev-environment.md` と一致しないときは、上の段落のとおり委託を止める。
 
@@ -471,7 +473,7 @@ owner: primary=<agent> model=<model> secondary=<secondary>
 owner-change: no reason=none
 ```
 
-主担当の継続の試行の対象で、抜き取り対象の通常 PR（PR 番号を 4 で割った余りが 0）では、さらに `sampling:` の行を必ず入れる。現在有効な主担当の agent が `sampling` の担当と同じで抜き取りを委託しなかった round は `sampling: skipped reason=owner-overlap`、独立した抜き取りを委託した round は `sampling: done agent=<agent>` と書く。どちらでもない自由文にしない。抜き取り対象でない PR と高リスクの PR ではこの行を書かない。
+主担当の継続の試行の対象で、抜き取り対象の通常 PR（PR 番号を 4 で割った余りが 0）では、さらに `sampling:` の行を必ず入れる。抜き取りを委託しなかった round は `sampling: skipped reason=<owner-overlap|no-independent-reviewer>`、独立した抜き取りを委託した round は `sampling: done agent=<agent> run=<委託記録のコメント ID>` と書く。`<委託記録のコメント ID>` は、その round の抜き取りレビューの末尾行の `run=` と同じ値で、その実行を委託した `[review-request]` コメントの ID である。失敗して投稿が無かった実行の ID ではなく、実際に投稿があった再委託の ID を使う。どちらでもない自由文にしない。抜き取り対象でない PR と高リスクの PR ではこの行を書かない。
 
 このステップで止まる条件（「止まる条件」の表の行）: `error:` が `設定の不備:` で始まる `failed`（再委託しない）、委託の結果を投稿に結び付けられない、round 4 以降のセキュリティ停止、ラウンドサマリーの履歴から round の記録を確かめられない、委託が 2 回連続で `failed`、Draft の解除の直前の `effective` の JSON の `missing` に担当が入る。
 
