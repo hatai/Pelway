@@ -66,3 +66,34 @@
 5. 改善案: `docs/agents/implement-issue-details.md` の「手順 4 の詳細」に「driver や起動基盤を比較するときは、公開 API 文書だけでなく起動実装の既定引数・環境継承・開く待ち受けを一次実装で確かめる」を足す。
 
 使ったスキル: implement-issue、receiving-code-review、writing-for-agents、ja-text-communication、stop-ai-slop-jp
+
+## 失敗の筋（round 3 の最終）
+
+- 失敗の筋: 調査文書が内部実装や外部資料と食い違い、骨格が間違った前提のまま残る。確かめ方: `docs/research/verify-pelway-driving.md` の現状・実測・出典を分けて読み、Playwright の制約は pin した起動実装の出典と照合する。
+- 失敗の筋: Playwright Electron を第一候補にすると書くだけで、sandbox・環境継承・Node inspector の隔離条件が抜ける。確かめ方: 比較表と採用判断のたたき台にその 3 条件があり、`references/command-surface.md` の起動契約が同じ条件を FAIL 側にしていることを読む。
+- 失敗の筋: 証拠の既定の置き場を worktree metadata と誤記し、worktree の除去や prune で消える場所を選ぶ。確かめ方: `references/evidence-format.md` の置き場が共有 git dir の `pelway/evidence/` を既定とし、worktree metadata を避けることを読む。
+- 失敗の筋: 共通証拠の表が現行実装の記録と将来の要件を混ぜ、現行 `verify-run` に無い確認があると誤読する。確かめ方: `env-check.txt`、`network.txt`、`SHA256SUMS` の行で「現行」「将来の surface」「証拠を読む側」が分かれていることを読む。
+- 失敗の筋: ネットワーク証拠がスナップショット観測なのに「外部通信が無い」まで断言し、観測区間外を未検証のまま隠す。確かめ方: `references/evidence-format.md` の `network.txt` と `network.jsonl` の記述が観測区間・対象・方式・欠測を要求し、範囲外の否定を禁じていることを読む。
+- 失敗の筋: `SHA256SUMS` だけを証拠と同じ場所に置き、証拠一式の差し替えを検出できない。確かめ方: 一覧と実ファイル集合の照合、run の報告に残した `evidence_sha256` との照合、照合不能を FAIL にする記述を読む。
+- 失敗の筋: 骨格だけを読むと、まだ無い `launch` / `drive` / `prove` / `cleanup` を実行できると誤解する。確かめ方: `SKILL.md` と `references/command-surface.md` の冒頭で、現在の実行入口が `verify-run` だけであることを確かめる。
+- 失敗の筋: CDP の probe で入力が通ったことを、アプリの利用者経路が通る証拠と誤読する。確かめ方: 調査文書の protocol 疎通確認と機能証明の区別、`features/client-ui.md` の利用者経路が失敗のままであることを確かめる。
+- 失敗の筋: skip 規則が緩く、required な未検証を PASS に畳める。確かめ方: `references/skip-reporting.md` が `SKIP` を PASS に数えず、required skip を未証明として扱うことを確かめる。
+- 失敗の筋: UI 証拠が screenshot や内部状態の操作中心になり、利用者経路の証明にならない。確かめ方: `references/evidence-format.md` で screenshot を補助証拠、内部状態の変更を fixture/診断に限定していることを確かめる。
+- 失敗の筋: 将来の駆動実装が remote debugging port や Node inspector を外部へ公開したり、利用者プロファイルに接続したりする。確かめ方: `references/command-surface.md` で loopback 限定、起動後の debug 用 listen address と所有の確認、run 専用プロファイル、未知のインスタンスへの接続拒否を確かめる。
+
+外した筋: 既存 `verify-run` の実行を壊す筋は、実行本体に変更を入れない差分なので最終版から外した。代わりに full verify で退行が無いことを確かめる。`HOME` の引き渡しと共有ホスト上の loopback 接続元に関する印の無い nit は、implement-issue の決まりどおりこの round では直さない。
+
+## 実装者メモ（round 3・印の nit だけを直す round。通算 1 回目）
+
+対象 head: 67173d7146ff2c75c81b5ebc25135210a4cde84c
+PR: #1127
+
+レビュー指摘（run 7588250051 codex approve・`[文書のずれ]` の印付き nit 2 件、run 7588250982 claude approve・印付き nit 1 件。ともに head 4043929e855688ffcd400c0d847ad77ca19bb445）への対応。両者とも approve のため、印の nit だけを直す round（レビューのラウンド数に数えない。この PR では通算 1 回目）として入った。
+
+1. 詰まった箇所: PR #1127 round 2 は両担当とも approve だったが、両方のレビューに `[文書のずれ]` の nit が残っていた。`evidence-format.md` の既定の置き場を worktree metadata と誤記していたことと、共通証拠の表で現行実装の記録・将来の surface の要件・証拠を読む側の確認が混ざっていたことを、現行 `verify-run` の evidence root・`env-check.txt`・`network.txt`・`publish_verdict` に照合して直した。
+2. 曖昧だった文: 「置き場の説明と 13 行目の規則にこの例外を反映してください。」（PR #1127 round 2 の Codex nit）
+3. 仮定と解釈: この例外は、現行 `verify-run` が共有 git dir の下の `--evidence-root` を許し、それ以外では worktree 内を拒否することを説明する意味と解釈した。現行の run が行わない余分なファイルの照合は、現行実装へ遡及させず、証拠を読む側または将来の surface の検証に置いた。`[文書のずれ]` の無い nit は implement-issue の決まりどおり直していない。
+4. 足りなかった情報・検証手段: worktree metadata が除去・prune で消えることは git の worktree の構造からの整理で、今回の差分では実際に worktree を消して再確認していない。現行 `verify-run` の保存先判定・起動確認・通信観測・証拠確定は実装を直接読んで確認した。
+5. 改善案: 証拠形式やコマンド契約を書くときは、最初から「現行」「将来」「読む側」の列またはラベルを付け、1 つの表に時制の違う要件を無印で混ぜない。
+
+使ったスキル: implement-issue、receiving-code-review、writing-for-agents、ja-text-communication、stop-ai-slop-jp
