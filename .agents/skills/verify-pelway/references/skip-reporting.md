@@ -54,9 +54,9 @@ SKIP feature=client-ui surface=client-ui item=native-file-dialog required=no rea
 - timeout: まず `FAIL`。環境起因と証明できたときだけ `environment` で skip できる
 - 実行時間が長い、壊れやすい、実装が難しい: skip の理由にしない。対象外にするなら Issue/ADR で範囲を決める
 
-## レビューで見る点
+## 証拠を読むときに見る点
 
-レビュー担当は skip 行について、少なくとも次を確かめる。
+証拠を読む QA・実装担当は skip 行について、少なくとも次を確かめる。
 
 1. `reason_class` と具体理由が一致している。
 2. required scope の skip が PASS に畳まれていない。

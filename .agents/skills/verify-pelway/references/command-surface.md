@@ -50,7 +50,8 @@ doctor → launch → drive → prove → cleanup
 - client-ui のユーザーデータは run 専用の一時領域に置き、証拠に必要な部分だけを選んで残す。利用者の開発プロファイルや共有プロファイルは読み取りにも使わない。
 - 起動引数と環境変数を記録する。secret は値ではなく名前だけ記録する。
 - readiness を公開境界で待つ。process が生きていることだけを準備完了の証拠にしない。
-- CDP/remote debugging を使うときは loopback に限定する。引数だけで信頼せず、起動後の listen address でも確かめる。本物の利用者プロファイル、共有プロファイル、run 外の既存インスタンスには接続しない。
+- client-ui を Electron で起動するときは、呼び出し元の環境をそのまま継承しない。`PATH`・`HOME`・表示サーバーなど必要な名前だけの許可リストを作り、秘密を含む環境では起動しない。driver が既定で `--no-sandbox` を付ける場合でも、Chromium sandbox を維持する option または起動方法を選び、維持できない環境では FAIL にする。
+- CDP/remote debugging、main process の Node inspector などの debug interface は loopback に限定する。引数だけで信頼せず、起動後にすべての debug 用 listen address と所有 process を確かめる。本物の利用者プロファイル、共有プロファイル、run 外の既存インスタンスには接続しない。
 
 出力:
 
@@ -108,9 +109,9 @@ doctor → launch → drive → prove → cleanup
 
 | 骨格の段 | 現在の実装 |
 |---|---|
-| `doctor` | git/toolchain/道具/lock/build target の確認と `env_check` |
-| `launch` | `cargo build`、`demo-serve` の起動、ready 行と `seed_ready` |
-| `drive` | `operate` の各 curl |
+| `doctor` | git/toolchain/道具/lock/build target の確認 |
+| `launch` | `cargo build`、`demo-serve` の起動、ready 行、起動後の `env_check`、`seed_ready` |
+| `drive` | `operate` の各 HTTP 要求 |
 | `prove` | PASS/FAIL 行、steps/env/tools/build/network/proc-fd/server/demo-check |
 | `cleanup` | `cleanup` と `publish_verdict` の checksum |
 

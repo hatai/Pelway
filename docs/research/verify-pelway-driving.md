@@ -6,11 +6,11 @@
 
 ## 1. 結論
 
-1. **CDP で駆動できる。** 調査時点の main の本番ビルド（`electron-vite build` の出力）を、run 専用の `--user-data-dir` と loopback の `--remote-debugging-port` で起動すると、`pelway://app/index.html` の page target が現れた。CDP の WebSocket に接続し、`Input.dispatchMouseEvent` のクリックを renderer に通し、`Runtime.evaluate` で本文と probe 用の count を読み、`Page.captureScreenshot` で 11,443 バイトの PNG を取れた（実測は 3 節）。
+1. **CDP で駆動できる。** 調査時点の main の本番ビルド（`electron-vite build` の出力）を、run 専用の `--user-data-dir` と `--remote-debugging-port` で起動すると、`pelway://app/index.html` の page target が現れた。loopback から CDP の WebSocket に接続し、`Input.dispatchMouseEvent` のクリックを renderer に通し、`Runtime.evaluate` で本文と probe 用の count を読み、`Page.captureScreenshot` で 11,443 バイトの PNG を取れた（実測は 3 節）。
 2. **raw CDP は可能だが、第一候補にはしない。** CDP は入力・DOM・スクリーンショットを直接出せる一方、WebSocket 接続、target 管理、待機、座標計算、再試行、証拠収集を Pelway 側で育てる必要がある。Playwright Electron は `_electron.launch`、`firstWindow`、Locator、スクリーンショット、main process への `evaluate` を公式に持ち、ADR 0014 と Issue #762 の方向とも揃う。
 3. **推奨する自動化の深さは段階的である。** 業務ロジックと HTTP 契約は既存の API 駆動を主証拠に残し、UI は主要な利用者の流れだけを実ブラウザ相当の Electron で証明する。OS ネイティブのメニュー・ダイアログ・IME・実際の読み上げ・ピクセル一致は初期の自動化範囲に入れない。
 4. **調査時点の main では UI の業務流れを証明できない。** 画面は土台表示だけで、サーバーとの同時起動は #757、通信結線は #333、Electron からデモサーバーへの接続は #817 が未マージである。したがって、現段階で作れるのは駆動面の骨格と制約の記録までである。
-5. **CDP を使う場合でも実験用の裏口を作らない。** remote debugging port は loopback に限定し、検証専用の user data dir と run-id で隔離する。本物の利用者プロファイルや永続ログイン状態へ接続してはいけない。
+5. **CDP を使う場合でも実験用の裏口を作らない。** remote debugging port は loopback に限定する設計にし、検証専用の user data dir と run-id で隔離する。本物の利用者プロファイルや永続ログイン状態へ接続してはいけない。今回の probe は loopback への接続を確認したが、listen address そのものは記録していない。正式な検証では起動後に確認する。
 
 ## 2. 前提となる現状
 
@@ -41,6 +41,7 @@ cd client/apps/desktop
 - `Page.captureScreenshot` は 11,443 バイトの PNG を返した。画像には「Pelway」と土台の文が写っていた。
 - 入力経路の probe では、ページに一時的な click listener を置き、`Input.dispatchMouseEvent` の `mouseMoved` → `mousePressed` → `mouseReleased` を送った。listener の count は `1` になり、CDP から renderer へ入力イベントを通せた。これは protocol の疎通確認であり、アプリの機能証明ではない。
 - 起動後にプロセスを停止した。正式な検証 run の証拠形式ではなく、駆動可否の probe として記録した。
+- listen address そのものは今回の probe では記録していない。loopback へ接続できたことの実測と、将来の検証で loopback だけを確認する契約は分ける。
 
 制約:
 
@@ -56,7 +57,7 @@ cd client/apps/desktop
 | 方式 | 分かっていること | 採用したい点 | 落としたい点 |
 |---|---|---|---|
 | raw CDP | DevTools Protocol は `Input.dispatchMouseEvent` などの入力命令を持つ [CDP Input]。今回の実測で Pelway の `page` ターゲット、マウス入力、DOM 読み取り、スクリーンショットを確認した。 | 依存が少なく、起動中アプリを直接観測できる。障害時に低水準へ降りられる。 | WebSocket、target/session、待機、再試行、Locator、入力座標、証拠収集を自前で育てる費用。`Runtime.evaluate` に頼るとユーザー経路ではなく内部操作に化けやすい。 |
-| Playwright Electron | 公式に `_electron.launch({ args })`、`electronApp.evaluate()`、`firstWindow()`、window の click/screenshot/title、browserWindow の操作がある [Playwright Electron] [ElectronApplication]。 | 起動、窓、Locator、待機、入力、screenshot、複数 window の扱いが揃う。ADR 0014 と #762 の方向に一致する。 | Electron 対応は experimental と明記される。`nodeCliInspect` fuse を false にしたアプリでは起動が timeout になることが公式に案内される。OS ネイティブ dialog そのものは intercept できず、main process の dialog API を `evaluate` で stub する形が案内される。`evaluate` を証明の主経路にすると内部操作になるので、証拠上は入力と可視状態を主にする。 |
+| Playwright Electron | 公式に `_electron.launch({ args })`、`electronApp.evaluate()`、`firstWindow()`、window の click/screenshot/title、browserWindow の操作がある [Playwright Electron] [ElectronApplication]。起動実装は main process 用の Node inspector（`--inspect=0`）と Chromium の remote debugging port（`--remote-debugging-port=0`）を足し、Linux では `chromiumSandbox` を有効にしなければ `--no-sandbox` を足す。`env` を指定しなければ呼び出し元の環境を継承する [Playwright launch implementation]。 | 起動、窓、Locator、待機、入力、screenshot、複数 window の扱いが揃う。ADR 0014 と #762 の方向に一致する。 | Electron 対応は experimental と明記される。`nodeCliInspect` fuse を false にしたアプリでは起動が timeout になることが公式に案内される。OS ネイティブ dialog そのものは intercept できず、main process の dialog API を `evaluate` で stub する形が案内される。`evaluate` を証明の主経路にすると内部操作になるので、証拠上は入力と可視状態を主にする。採用時は Chromium sandbox を維持する起動条件、子プロセスへ渡す環境の許可リスト、Node inspector を含むすべてのデバッグ用待ち受けの loopback と所有の確認を満たせない構成にしない。 |
 | WebdriverIO + wdio-electron-service | Electron 26 以降では Chromedriver の setup、binary 検出、main process 実行、API mocking、window management を service が担う [wdio-electron-service]。 | Electron 特化の test runner 機能。window management や mocking もある。 | WebdriverIO という別の runner ecosystem を入れる。Pelway では Playwright を採る予定が既にあるのに二重化する。 |
 | Electron Stagewright | Electron 用 MCP server。起動/attach、accessibility tree の stable refs、状態 assertion、証拠、token cost、CLI 駆動を掲げる [Stagewright README]。 | エージェントが実アプリを操作する用途に近く、accessibility tree を中心にする設計は Pelway の QA と相性がよい。 | 採用実績と保守性をまだ見極められない。MCP server の追加はエージェント環境の変更であり、検証スキルの依存として未検討のまま入れられない。 |
 | OS レベルの UI automation / 手動操作 | 実際の focus、IME、読み上げ、ネイティブ dialog、OS 統合まで届く。 | 最終的な OS 統合や accessibility の受け入れに必要。 | OS ごとの差と権限が大きく、CI で安定させにくい。初期の自動化基盤には重い。 |
@@ -79,6 +80,8 @@ cd client/apps/desktop
 ## 5. 採用判断のたたき台
 
 **第一案: Playwright Electron を UI 駆動の既定候補にし、raw CDP は診断用の退路に置く。**
+
+ただし、この第一案は Chromium sandbox を維持する起動条件、子プロセスへ渡す環境の許可リスト、Node inspector を含むすべてのデバッグ用待ち受けの loopback と所有の確認を実装契約で満たせる場合に限る。満たせない構成なら Playwright だから採用する理由にはしない。
 
 理由:
 
@@ -125,6 +128,7 @@ cd client/apps/desktop
 - [Issue #757 / #333 / #817] hatai/Pelway. サーバー同時起動、通信結線、CORS/CSP の Issue（2026-12-10 確認時点で open）。https://github.com/hatai/Pelway/issues/757 https://github.com/hatai/Pelway/issues/333 https://github.com/hatai/Pelway/issues/817
 - [Playwright Electron] microsoft/playwright. "class: Electron." commit `2bd93655b4dbc01b2688bad2ade512482234f3f3`. https://github.com/microsoft/playwright/blob/2bd93655b4dbc01b2688bad2ade512482234f3f3/docs/src/electron-api/class-electron.md
 - [ElectronApplication] microsoft/playwright. "class: ElectronApplication." commit `2bd93655b4dbc01b2688bad2ade512482234f3f3`. https://github.com/microsoft/playwright/blob/2bd93655b4dbc01b2688bad2ade512482234f3f3/docs/src/electron-api/class-electronapplication.md
+- [Playwright launch implementation] microsoft/playwright. `packages/playwright-core/src/server/electron/electron.ts`. commit `2bd93655b4dbc01b2688bad2ade512482234f3f3`. https://github.com/microsoft/playwright/blob/2bd93655b4dbc01b2688bad2ade512482234f3f3/packages/playwright-core/src/server/electron/electron.ts
 - [wdio-electron-service] webdriverio-community/wdio-electron-service README と `docs/electron-apis/accessing-apis.md`、`docs/window-management.md`. commit `1736ebedaaa60fd0c03c85fcdf37a1bb98161864`. https://github.com/webdriverio-community/wdio-electron-service/tree/1736ebedaaa60fd0c03c85fcdf37a1bb98161864
 - [Stagewright README] electron-stagewright/electron-stagewright README. commit `743e252f0225404430c4f213dc87720225179596`. https://github.com/electron-stagewright/electron-stagewright/blob/743e252f0225404430c4f213dc87720225179596/README.md
 - [CDP Input] ChromeDevTools/devtools-protocol. `Input.dispatchMouseEvent` command definition. commit `b93c739124ab9ed1d9476b76508886489affd09c`. https://github.com/ChromeDevTools/devtools-protocol/blob/b93c739124ab9ed1d9476b76508886489affd09c/pdl/domains/Input.pdl
