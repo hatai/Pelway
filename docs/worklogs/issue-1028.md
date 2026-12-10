@@ -75,13 +75,13 @@
 ## 失敗の筋（round 5 の最終）
 
 - 失敗の筋: 抜き取り担当が確認保留で振り替えられた後に独立性を確かめないと、主担当と同じ agent が同じ SHA を重ねてレビューし、`sampling: done` とも `owner-overlap` とも記録できない
-  確かめ方: `.agents/skills/command-team/SKILL.md` の「主担当の継続（Issue #1028 の試行）」と `.agents/skills/implement-issue/SKILL.md` の手順 8 を読み、主担当の交代と確認保留の振り替えを適用した後に独立性を確かめ、独立した担当を確保できない round は `sampling: skipped reason=<owner-overlap|no-independent-reviewer>` で必要な実行から外すことを確認する
+  確かめ方: `.agents/skills/command-team/SKILL.md` の「主担当の継続（Issue #1028 の試行）」と `.agents/skills/implement-issue/SKILL.md` の手順 8 を読み、主担当の交代と確認保留の振り替えを適用した後に独立性を確かめ、独立した担当を確保できない対象 SHA は `sampling: skipped reason=<owner-overlap|no-independent-reviewer> head=<対象 SHA>` で必要な実行から外すことを確認する
 - 失敗の筋: 試行期間の round を抽出 JSON の `round` や `round_count` で数えると、期間末後に投稿されたラウンドサマリーで同じレビューの round が変わり、5 ラウンド以上の割合と round 別の must-fix 率が抽出時刻で変わる
   確かめ方: `docs/agents/command-team-details.md` の「測定と記録」を読み、抽出 JSON の round 系の値を使わず、期間末前の有効なラウンドサマリーと head SHA から再構成し、再構成できない PR は `判定不能` とすることを確認する
 - 失敗の筋: 同じ PR で `sampling: done` と `sampling: skipped` の round が混ざるのに PR 単位で skip とすると、有効な独立した抜き取りの実績まで分母から落ちる
-  確かめ方: 同じ節を読み、skip はその round だけに適用し、期間内に有効な独立した抜き取りレビューが 1 件でもある PR は分母に残すことを確認する
+  確かめ方: 同じ節を読み、skip はその行の `head=` の SHA と round だけに適用し、期間内に有効な独立した抜き取りレビューが 1 件でもある PR は分母に残すことを確認する
 - 失敗の筋: 委託記録の `to:` だけで抜き取りを判定すると、主担当・再委託・抜き取りで同じ agent の委託を区別できず、役割を取り違える
-  確かめ方: `.agents/skills/implement-issue/SKILL.md` のラウンドサマリーの形と `docs/agents/command-team-details.md` の抜き取り集計を読み、`sampling: done agent=<agent> run=<委託記録のコメント ID>`、レビュー末尾行の `run=`、同じ PR の `[review-request]` の ID・`head:`・`to:`・作成時刻を突き合わせることを確認する
+  確かめ方: `.agents/skills/implement-issue/SKILL.md` のラウンドサマリーの形と `docs/agents/command-team-details.md` の抜き取り集計を読み、`sampling: done agent=<agent> run=<委託記録のコメント ID> head=<SHA>`、レビュー末尾行の `run=`、同じ PR の `[review-request]` の ID・`head:`・`to:`・作成時刻を突き合わせることを確認する
 - 失敗の筋: rollback PR を本文の目印だけで探すと、公開リポジトリでは誰でも同じ `start`・`end` を書いた fork PR を開き、指揮役に外部の差分を rollback として採用させられる
   確かめ方: `docs/agents/command-team-details.md` の「品質悪化時の巻き戻し」と「巡回での運用」を読み、作成者 `app/pelway-dev`、フォークでないこと、base が `main`、同じ目印、一致ちょうど 1 件を候補検索と `closed` 判定の両方で確かめることを確認する
 - 失敗の筋: rollback PR の作成からマージまでの途中で巡回が止まると、URL が記録されず同じ rollback を二重に作るか、無関係な PR を完了記録に書く
@@ -91,17 +91,23 @@
 - 失敗の筋: 終了日の翌日に抽出した JSON を 8 日後に投稿すると、その間のラウンドサマリーで抽出済みの round が変わり、結果の根拠が再現できない
   確かめ方: `docs/agents/command-team-details.md` の「測定と記録」を読み、抽出も結果コメントの投稿も終了日の 8 日後の `00:00:00Z` 以降に限ることを確認する
 
+## 失敗の筋（round 6 の最終）
+
 - 失敗の筋: 期間末前のサマリーの後に同じ round の再レビューが来ても、head が違えば次の round とみなすと、5 ラウンド以上の割合と round 別の must-fix 率を水増しする
   確かめ方: `docs/agents/command-team-details.md` の round 再構成を読み、後続サマリー・`verdict:`・委託記録の前後で同じ round の再対応と新しい round を区別し、区別できない場合は `判定不能` にすることを確認する
 - 失敗の筋: 同じ round で先の SHA に抜き取りレビューが投稿された後、main の取り込みで後の SHA の抜き取りを省略すると、round に 1 行だけの skipped が実施済みの証跡を消す
   確かめ方: `.agents/skills/implement-issue/SKILL.md` のラウンドサマリーの形と `docs/agents/command-team-details.md` の抜き取り集計を読み、`sampling:` を SHA・委託 ID ごとの複数行で記録し、skipped が他の SHA の done を消さないことを確認する
 - 失敗の筋: rollback PR の差分だけで委託手順の除去を確かめると、main 側で残った適用手順を見落とし、`closed` が成立する前に片付け PR が再開手順を消す
-  確かめ方: `docs/agents/command-team-details.md` の「品質悪化時の巻き戻し」を読み、完了コメントの前にマージコミットの版で command-team と implement-issue を取得し、片付けは `closed` の成立後に限ることを確認する
+  確かめ方: `docs/agents/command-team-details.md` の「品質悪化時の巻き戻し」を読み、完了コメントの前にマージコミットの版で command-team・implement-issue・`docs/superpowers/specs/agent-team.md` の 3 つを取得し、片付けは `closed` の成立後に限ることを確認する
+
+## 失敗の筋（round 7 の最終）
 
 - 失敗の筋: 同じ round で approve と request-changes のサマリーが混ざるのに最後の approve だけを見ると、修正後の新しい round を approve 済みの古い round に戻し、5 ラウンド以上の割合と round 別の must-fix 率を誤る
   確かめ方: `docs/agents/command-team-details.md` の round 再構成を読み、最大 round の有効なサマリーをすべて見て、すべて approve で対象 head への委託記録があるときだけ同じ round とし、判定が割れる・委託記録を特定できない場合は `判定不能` にすることを確認する
 - 失敗の筋: rollback 完了前の確認から運用仕様を抜くと、仕様に委託手順が残ったまま完了コメントを書き、`closed` が成立しないのに再開できない
   確かめ方: `docs/agents/command-team-details.md` の「品質悪化時の巻き戻し」を読み、command-team・implement-issue・`docs/superpowers/specs/agent-team.md` の 3 つを同じマージコミットの版で取得し、取得成功・見出し・委託手順の除去を確かめてから完了コメントを書くことを確認する
+
+## 失敗の筋（round 8 の最終）
 
 - 失敗の筋: 最大 round のサマリーがすべて approve でも、その後の委託が Approve 後の同じ round の再対応か、Draft 解除後の CI 修正による新しい round かを区別できず、round 5 を round 4 に戻して集計する
   確かめ方: `docs/agents/command-team-details.md` の round 再構成を読み、レビューを `run=`・SHA・作成時刻で委託記録に結び付けた上でも、期間末前の後続サマリーが無ければ round を推測せず `判定不能` にすることを確認する
@@ -208,12 +214,12 @@
 
 ## 実装者メモ（round 8）
 
-対象 head: 3750aa53fc0dc92e3d01697f5ca835f20b3bb385
+対象 head: c054ca1347263fa7040f5aa2b19a79a0699f167f
 
-1. 詰まった箇所: 最大 round のサマリーがすべて approve の場合。nit 再対応・main 取り込み・Draft 解除後の CI 修正を、サマリーと委託記録だけでは区別できないため、positive な round 推定をやめて `判定不能` に倒した
-2. 曖昧だった文: 「同じ round の再対応だと確かめられた場合」。期間末前の後続サマリーがある場合だけ確かめられたとみなし、それ以外は推測しない
-3. 仮定と解釈: round 再構成は recall を下げてでも误った round を出さないことを優先し、round を使う指標は `判定不能` にする
-4. 足りなかった情報・検証手段: Draft 解除時刻や CI 修正理由を委託記録だけからは復元できない。実際の試行データが無いため文書手順の照合で確認する
-5. 改善案: round を測定したい運用では、委託記録かサマリーに次のレビューの round を明示するか、区別できない場合を最初から `判定不能` にする設計にする
+1. 詰まった箇所: 最大 round のサマリーがすべて approve の場合。nit 再対応・main 取り込み・Draft 解除後の CI 修正を、サマリーと委託記録だけでは区別できないため、positive な round 推定をやめて `判定不能` に倒した。抜き取りの skip は round ではなく対象 SHA に効くため、投稿済みの抜き取りを別 SHA の必要な実行にしない境界を明確にした
+2. 曖昧だった文: 「同じ round の再対応だと確かめられた場合」。期間末前の後続サマリーがある場合だけ確かめられたとみなし、それ以外は推測しない。「その round は skipped」も対象 SHA が見えないため、SHA 単位に書き換えた
+3. 仮定と解釈: round 再構成は recall を下げてでも誤った round を出さないことを優先し、round を使う指標は `判定不能` にする。rollback PR の候補一覧は指揮役の文脈に本文を出さず、作成者・フォーク・base・目印で絞った候補と取得件数だけを返す
+4. 足りなかった情報・検証手段: Draft 解除時刻や CI 修正理由を委託記録だけからは復元できない。実際の試行データが無いため文書手順の照合で確認する。候補一覧の jq は実コマンドで構文を確認した
+5. 改善案: round を測定したい運用では、委託記録かサマリーに次のレビューの round を明示するか、区別できない場合を最初から `判定不能` にする設計にする。外部入力を一覧する運用手順では、最初から必要な字段だけを出力する形を受け入れ条件に書く
 
 使ったスキル: `.agents/skills/implement-issue`、`.agents/skills/writing-for-agents`
