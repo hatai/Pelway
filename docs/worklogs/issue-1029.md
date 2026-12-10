@@ -69,3 +69,14 @@ ready 後の CI で `static` が `cargo-deny` の yanked crate `ecdsa 0.17.0` �
 3. 仮定と解釈: 元 PR で対象外またはマージ前レビュー済みの問題は主採点から外し、補助指標にする。
 4. 足りなかった情報・検証手段: `mise run verify` は既知の環境起因で 1 件失敗。`verify-static` exit 0、`pr-size` exit 0（+223 / -0）、CI を正本にする。
 5. 改善案: 抽出時に base/head SHA と最終レビュー URL を保存する。
+
+
+## round 4
+
+対象 head: 8ba88a2f259cac9ad6feee434db88293ecf1a981
+
+1. 詰まった箇所: codex round 3 で、再評価版の表が最終 head を使いながら以前の head のレビューを根拠にしていたことが指摘された。#466 では既に修正された既知見落としを最終 head の期待値にできないことも指摘された。
+2. 曖昧だった文: 「最終レビュー」。dismiss 後の最終レビューではなく、期待指摘の根拠となるレビューと解釈し直し、列名を「対象版レビュー」にした。
+3. 仮定と解釈: base set は request-changes を出したレビューの `commit_id` を対象版にする。known-miss は、#286/#466/#562 では欠陥が存在した版、#705/#888 では補助指標として最終承認版を使う。`base.sha` はコピー repo で変更系列を再現する固定起点として、元 PR の最初のコミットの親を使う。
+4. 足りなかった情報・検証手段: 35 件について `base.sha` が `head.sha` の ancestor であることを `git merge-base --is-ancestor` で確認した。`mise run verify-static` exit 0（shellcheck 136 files / 0 findings）、`mise run pr-size` exit 0（`+277 / -0`）。
+5. 改善案: 評価セット抽出の正規経路に、レビューの `commit_id`、最初のコミットの親、後続修正コミットの対応を保存する。
