@@ -80,7 +80,7 @@ round 1 のレビュー（request-changes、must-fix 6）で、round 1 の筋に
 
 ## 実装者メモ（round 3）
 
-対象 head: （署名付け替え後に記入）
+対象 head: 670ea52665e8e6a8dbb503c056e16e5d70972667
 
 round 2 のレビュー（codex 4 件・claude 2 件の must-fix）への対応。
 
