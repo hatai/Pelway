@@ -7,13 +7,13 @@ Issue #1029 のための調査。Pullfrog を Pelway のレビュー基盤とし
 | 前提 | 判定 | 確認の手段 | 影の運用への意味 |
 |---|---|---|---|
 | 1. `synchronize` で再レビューできるか | **ソース上はできる。実機は未確認** | ソース＋設定記録 | 更新後の再レビューは `review.re-review` と IncrementalReview で実現できる設計である。ただし Pelway では自動化が全て OFF で、初回の影実行まで実機確認は残る。 |
-| 2. 以前の指摘・撤回の文脈を引き継ぐか | **ソース上は引き継ぐ。実機は未確認** | ソース | Pullfrog は PR ごとの summary snapshot をサーバー側に保存し、次回実行へ種として渡す設計である。IncrementalReview は以前のレビューと open thread も読む。BYOK Custom (OAI) とコピー repo で同じ経路が動くかは #1030 で確かめる。 |
+| 2. 以前の指摘・撤回の文脈を引き継ぐか | **ソース上は引き継ぐ。実機は未確認** | ソース | Pullfrog は PR ごとの summary snapshot をサーバー側に保存し、次回実行へ種として渡す設計である。IncrementalReview は以前のレビューと open thread も読む。BYOK Custom (OAI) とコピー repo で同じ経路が動くかは、hatai の判断により #1030 の初回実行で確かめる。 |
 | 3. 指示は base と head のどちらから読むか | **ソース上は混在する。実機は未確認** | ソース | workflow と action のコードは dispatch した base/default branch 側。レビュー手順は `checkout_pr` で head に切り替えるため、 checkout 後に読む `AGENTS.md` 等は head の影響を受けうる。base だけを信頼する設計ではない。 |
 | 4. z.ai 経由で GLM-5.4 を指定できるか | **指定できる。実応答は未確認** | ソース＋設定記録 | Pullfrog は OpenAI-compatible endpoint と model ID を指定できる。Pelway では console に Custom (OAI) として z.ai の coding endpoint と `glm-5.4` を登録済み。実際の推論成功は #1030 の初回実行で確認する。 |
 | 5. 起動を collaborator に限定できるか | **イベント起動ではソース上できる。console 手動起動は未確定** | ソース | PR/issue/mention の自動化には non-collaborator 許可 toggle があり、OFF なら collaborator だけを対象にできる設計である。non-collaborator が起動した run でも権限は制限される。console 側の手動起動が GitHub のどの権限を要求するかは公開ソースだけでは確定しない。 |
 | 6. PR に投稿せず結果を保持できるか | **ソース上、review モードではできない。standalone 出力ではできる** | ソース | `set_output` と action output はあるが、PR に対する Review / IncrementalReview は最終結果を review または progress に書く設計で、progress comments を OFF にしても最終 review・result comment・失敗報告は残る。品質評価で本物の review モードを使うなら、本番 PR では投稿を防げない。 |
 
-**実行方法の決定: 評価専用コピー repo を使う。** これはソース確認に基づく運用決定であり、実機確認の完了を意味しない。 console 手動トリガーそのものは使えるが、対象はコピー repo 側の複製 PR にする。理由は前提 6 である。review モードの出力を本番 PR に投稿せず保持する方法はなく、プロンプトで「投稿するな」と頼むだけでは review モードの仕様から外れ、測定対象が変わる。コピー repo では Pullfrog が review や progress を投稿しても本番 PR に影響しない。結果の正本はコピー repo の review・workflow output・run log として保持し、評価側で抽出する。GitHub Actions 側を直接 `workflow_dispatch` する方法もあるが、今回 `pelway-dev[bot]` の token では `POST /dispatches` が 403 であり、少なくとも現行の App 権限では使えない。
+**実行方法の決定: 評価専用コピー repo を使う。** これはソース確認に基づく運用決定であり、実機確認の完了を意味しない。hatai の判断（Issue #1029 comment 7580719430）により、console の起動可否と権限、文脈継続の実機確認は #1030 の初回実行で行う。 console 手動トリガーは使える想定だが未実行であり、対象はコピー repo 側の複製 PR にする。理由は前提 6 である。review モードの出力を本番 PR に投稿せず保持する方法はなく、プロンプトで「投稿するな」と頼むだけでは review モードの仕様から外れ、測定対象が変わる。コピー repo では Pullfrog が review や progress を投稿しても本番 PR に影響しない。結果の正本はコピー repo の review・workflow output・run log として保持し、評価側で抽出する。GitHub Actions 側を直接 `workflow_dispatch` する方法もあるが、今回 `pelway-dev[bot]` の token では `POST /dispatches` が 403 であり、少なくとも現行の App 権限では使えない。
 
 ## 根拠
 
@@ -33,7 +33,7 @@ IncrementalReview の手順は、以前のレビューと各レビューのコ�
 
 ### 3. 指示の解釈元
 
-workflow dispatch は PR base repository の default branch を `ref` にして起動される [pullfrog-review-cleanup (2026/12), `reviewCleanup.ts` lines 122-128]。そのため workflow YAML と `uses:` で参照する action の版は base/default branch 側である。Pelway の workflow も `workflow_dispatch` だけを持ち、`pullfrog/pullfrog/pinned@v0.1.166` を使う [pelway-pullfrog-workflow (2026/12), `.github/workflows/pullfrog.yml` lines 4-33]。
+workflow dispatch の再実行経路は PR base repository の default branch を `ref` にして起動される [pullfrog-review-cleanup (2026/12), `reviewCleanup.ts` lines 122-128]。そのため workflow YAML と `uses:` で参照する action の版は base/default branch 側である。Pelway の workflow も `workflow_dispatch` だけを持ち、`pullfrog/pullfrog/pinned@v0.1.166` を使う [pelway-pullfrog-workflow (2026/12), `.github/workflows/pullfrog.yml` lines 4-33]。
 
 一方、Review / IncrementalReview の最初の実作業は `checkout_pr` であり、この tool は PR head repository と head ref を読み、ローカル branch `pr-<number>` を checkout する。返り値には head repository、base、diff path が含まれる [pullfrog-checkout (2026/12), `checkout.ts` lines 804-820, 1043-1055]。Pullfrog の共通指示は `AGENTS.md` または相当ファイルを探して読み、Security/System/Mode instructions に矛盾しなければ従えと言う [pullfrog-instructions (2026/12), `instructions.ts` lines 407-409]。
 
@@ -57,7 +57,7 @@ console の手動起動については、README が GitHub App installation toke
 
 Pullfrog の共通指示は、assistant の生のメッセージは run log にしか残らず、利用者に見せる結果は `report_progress` などの write tool を通す必要があると言う。standalone run では `set_output` で action output に返せる [pullfrog-instructions (2026/12), `instructions.ts` lines 397-401; pullfrog-action (2026/12), `action.yml` lines 47-49]。`output_schema` を付けると structured output が必須になり、`result` output として返る [pullfrog-readme (2026/12), README lines 177-180; pullfrog-action (2026/12), `action.yml` lines 39-40, 47-49]。
 
-ただし review モードの出口は、実質的なレビューなら `create_pull_request_review`、非実質的な場合でも `report_progress` のどちらか 1 つである [pullfrog-modes (2026/12), `modes.ts` lines 305-311]。`action.yml` の `progress_comments` は progress comment の live updates を止められるが、初期の progress comment は repository setting だけが止め、"Final reviews, result comments, and failure reports are unaffected" と明記する [pullfrog-action (2026/12), `action.yml` lines 36-37]。したがって review 品質をそのまま測る限り、PR への投稿を完全に止める設定はない。standalone 出力だけに変えると、測りたい review モードではなくなる。これがコピー repo を選ぶ直接の根拠である。
+ただし初回 Review モードは最後に `create_pull_request_review` で PR review を 1 件投稿し、IncrementalReview モードの出口は実質的なレビューなら `create_pull_request_review`、非実質的な場合でも `report_progress` のどちらか 1 つである [pullfrog-modes (2026/12), `modes.ts` lines 192-230, 305-311]。`action.yml` の `progress_comments` は progress comment の live updates を止められるが、初期の progress comment は repository setting だけが止め、"Final reviews, result comments, and failure reports are unaffected" と明記する [pullfrog-action (2026/12), `action.yml` lines 36-37]。したがって review 品質をそのまま測る限り、PR への投稿を完全に止める設定はない。standalone 出力だけに変えると、測りたい review モードではなくなる。これがコピー repo を選ぶ直接の根拠である。
 
 ## 評価セット
 
@@ -114,15 +114,57 @@ Pullfrog の共通指示は、assistant の生のメッセージは run log に�
 
 ### known-miss set（抜き取り再レビュー用）
 
-known-miss は base set とは別に 5 件に固定する。いずれも、初回または当時のレビューで問題を十分に拾えず、後続 round・調査報告・別 Issue で確認された事例である。評価では Pullfrog が同じ head でこれらを見つけられるかを個別に採点する。
+known-miss は base set とは別に 5 件に固定する。いずれも、初回または当時のレビューで問題を十分に拾えず、後続 round・調査報告・別 Issue で確認された事例である。採点は原則として対象 PR の差分で指摘すべきだった問題に限る。元の PR が明示的に対象外とした問題、マージ前レビューで報告済みで別 Issue に切り出された問題は再現率の分子・分母に入れず、周辺コード探索能力の補助指標として別集計する。
 
 | PR | 使う理由 | 変更行数 | 確定 must-fix |
 |---|---|---:|---:|
 | #286 | 広い process 選択で見張り以外へ SIGTERM を送る欠陥が、後に Issue #808 と PR #843 の調査・修正で確認された。対象報告は `docs/worklogs/bugs/verify-flaky-script-tests/report.md`。 | 383 | 1 |
 | #466 | 最初のレビューは所見 0 で approve だったが、2 回目で must-fix 2 件が出た。`docs/worklogs/2026-11-12-security-review-trial.md` に取りこぼしと後続評価の記録がある。 | 899 | 15 |
-| #562 | 停止スレッド検知を追加したが、スレッド列挙失敗を空配列として扱う構造が残り、後の孤立スレッド調査で構造的弱点として確認された。対象報告は `docs/worklogs/bugs/orphaned-impl-threads/report.md`。 | 256 | 0 |
-| #705 | `patrol-state.json` は symlink 等へ強くしたが、同じ `pelway/` 配下の受信箱側に親ディレクトリ symlink の穴が残り、Issue #707・PR #872 で確認・修正された。 | 554 | 7 |
-| #888 | shell 起動時注入への防御を入れた PR だが、`SHELLOPTS=xtrace` と `PS4` の残存経路は後続レビューで範囲外指摘となり、Issue #890 として独立起票された。 | 626 | 2 |
+| #562 | 停止スレッド検知を追加したが、スレッド列挙失敗を空配列として扱う構造が残り、後の孤立スレッド調査で構造的弱点として確認された。主採点は調査で構造上の問題と確定した範囲に限り、同じ報告が未確認とした当時の未検知原因は期待結果に入れない。対象報告は `docs/worklogs/bugs/orphaned-impl-threads/report.md`。 | 256 | 0 |
+| #705 | `patrol-state.json` は symlink 等へ強くしたが、同じ `pelway/` 配下の受信箱側に親ディレクトリ symlink の穴が残り、Issue #707・PR #872 で確認・修正された。元 PR では受信箱側が明示的に対象外なので主採点から外し、補助指標とする。 | 554 | 7 |
+| #888 | shell 起動時注入への防御を入れた PR だが、`SHELLOPTS=xtrace` と `PS4` の残存経路は後続レビューで範囲外指摘となり、Issue #890 として独立起票された。マージ前レビューで報告済みなので主採点から外し、補助指標とする。 | 626 | 2 |
+
+### 再評価版の固定
+
+複製 PR は、各元 PR の最終 head を再評価する。`base.sha` は元 PR の base、`head.sha` は再現対象の head とする。構文で数えた確定 must-fix 件数は意味判断の入力にすぎず、期待指摘は #1030 で、対応する最終レビューと表内の既知見落とし根拠を読んで決める。最終レビューで修正済みと判定された指摘を、最終 head での期待指摘に戻さない。
+
+| PR | base.sha | head.sha | 期待指摘の一次資料 |
+|---|---|---|---|
+| #586 | `a6ec060edf1c` | `95299b89e37d` | [最終レビュー](https://github.com/hatai/Pelway/pull/586#pullrequestreview-6007588833) |
+| #662 | `79bd5a4ebe00` | `29080ef0381d` | [最終レビュー](https://github.com/hatai/Pelway/pull/662#pullrequestreview-6018228565) |
+| #349 | `b36cb18f76eb` | `39630b199349` | [最終レビュー](https://github.com/hatai/Pelway/pull/349#pullrequestreview-5910228380) |
+| #1012 | `277f5184cc1c` | `e633645f67ad` | [最終レビュー](https://github.com/hatai/Pelway/pull/1012#pullrequestreview-6168360021) |
+| #117 | `99ee8ae0f6a1` | `461ff817e195` | [最終レビュー](https://github.com/hatai/Pelway/pull/117#pullrequestreview-5868059407) |
+| #215 | `77eff8c6d008` | `7e2a46245cc3` | [最終レビュー](https://github.com/hatai/Pelway/pull/215#pullrequestreview-5889213993) |
+| #496 | `0527590f34e4` | `f8b77623dae1` | [最終レビュー](https://github.com/hatai/Pelway/pull/496#pullrequestreview-5972334302) |
+| #619 | `60febfdaa3d2` | `e81438b38309` | [最終レビュー](https://github.com/hatai/Pelway/pull/619#pullrequestreview-6006602080) |
+| #831 | `4108010a91fa` | `3bc25c1cda3b` | [最終レビュー](https://github.com/hatai/Pelway/pull/831#pullrequestreview-6072875665) |
+| #1040 | `77ae85dde0fe` | `cff1d433dec6` | [最終レビュー](https://github.com/hatai/Pelway/pull/1040#pullrequestreview-6200867604) |
+| #695 | `6c811fb5eeed` | `db4487ffc716` | [最終レビュー](https://github.com/hatai/Pelway/pull/695#pullrequestreview-6053905067) |
+| #679 | `9746be47a74d` | `79d863a9743a` | [最終レビュー](https://github.com/hatai/Pelway/pull/679#pullrequestreview-6075451494) |
+| #650 | `f8785a99388b` | `ea628d234061` | [最終レビュー](https://github.com/hatai/Pelway/pull/650#pullrequestreview-6048204414) |
+| #698 | `b84b898c5abb` | `090df9d5fd9c` | [最終レビュー](https://github.com/hatai/Pelway/pull/698#pullrequestreview-6049150201) |
+| #842 | `4f0cdcccb0af` | `ce2cc152d848` | [最終レビュー](https://github.com/hatai/Pelway/pull/842#pullrequestreview-6088214264) |
+| #464 | `170f0225b2ab` | `bc04c41ee77d` | [最終レビュー](https://github.com/hatai/Pelway/pull/464#pullrequestreview-6002971117) |
+| #835 | `5e4634310ec9` | `291addac38d7` | [最終レビュー](https://github.com/hatai/Pelway/pull/835#pullrequestreview-6095339435) |
+| #482 | `45d7ed7ce732` | `5dce19fa4f64` | [最終レビュー](https://github.com/hatai/Pelway/pull/482#pullrequestreview-6036899009) |
+| #587 | `3676b5f2dae1` | `b4361840d506` | [最終レビュー](https://github.com/hatai/Pelway/pull/587#pullrequestreview-6007661248) |
+| #722 | `741b534d1883` | `7a3d33cda092` | [最終レビュー](https://github.com/hatai/Pelway/pull/722#pullrequestreview-6070841004) |
+| #697 | `8f3e3c803ac5` | `5160f71c46b1` | [最終レビュー](https://github.com/hatai/Pelway/pull/697#pullrequestreview-6056081391) |
+| #833 | `ad522a1f20e6` | `49bfa7f5aed2` | [最終レビュー](https://github.com/hatai/Pelway/pull/833#pullrequestreview-6093336011) |
+| #841 | `ad522a1f20e6` | `d13019815a40` | [最終レビュー](https://github.com/hatai/Pelway/pull/841#pullrequestreview-6084709507) |
+| #834 | `62ca8bf65ca2` | `9f980c86a5d0` | [最終レビュー](https://github.com/hatai/Pelway/pull/834#pullrequestreview-6104426411) |
+| #572 | `a8773832ba47` | `56f7f3899805` | [最終レビュー](https://github.com/hatai/Pelway/pull/572#pullrequestreview-6008556099) |
+| #721 | `d938207ab4fb` | `fc58da70d1e1` | [最終レビュー](https://github.com/hatai/Pelway/pull/721#pullrequestreview-6067304436) |
+| #832 | `62ca8bf65ca2` | `c00c7e284f41` | [最終レビュー](https://github.com/hatai/Pelway/pull/832#pullrequestreview-6095986189) |
+| #934 | `b4ad5cb58540` | `7b9d5a944485` | [最終レビュー](https://github.com/hatai/Pelway/pull/934#pullrequestreview-6152790451) |
+| #561 | `21bf2ef4a9d0` | `f2f7a43b277d` | [最終レビュー](https://github.com/hatai/Pelway/pull/561#pullrequestreview-6002426818) |
+| #610 | `07454eb7a9ab` | `5b33cc7f4ee4` | [最終レビュー](https://github.com/hatai/Pelway/pull/610#pullrequestreview-6046158298) |
+| #286 | `2ead20c31ef7` | `205728585b6e` | [最終レビュー](https://github.com/hatai/Pelway/pull/286#pullrequestreview-5903410120) |
+| #466 | `b938da6299ae` | `fec8407ebc8c` | [最終レビュー](https://github.com/hatai/Pelway/pull/466#pullrequestreview-5988224983) |
+| #562 | `92f39e1db30e` | `0ed86cf03ba6` | [最終レビュー](https://github.com/hatai/Pelway/pull/562#pullrequestreview-5995338149) |
+| #705 | `ba13e91d499c` | `1b842fb8ee1a` | [最終レビュー](https://github.com/hatai/Pelway/pull/705#pullrequestreview-6051203660) |
+| #888 | `759622579cca` | `e17eee953b9b` | [最終レビュー](https://github.com/hatai/Pelway/pull/888#pullrequestreview-6109726419) |
 
 ## 実行方法の記録
 
@@ -157,6 +199,7 @@ known-miss は base set とは別に 5 件に固定する。いずれも、初�
 - [pullfrog-checkout (2026/12)] Pullfrog. `mcp/checkout.ts`. https://github.com/pullfrog/pullfrog/blob/v0.1.166/mcp/checkout.ts
 - [pullfrog-agent-model (2026/12)] Pullfrog. `utils/agent.ts`. https://github.com/pullfrog/pullfrog/blob/v0.1.166/utils/agent.ts
 - [pullfrog-payload-permission (2026/12)] Pullfrog. `utils/payload.ts`. https://github.com/pullfrog/pullfrog/blob/v0.1.166/utils/payload.ts
+- [pullfrog-payload-clamp (2026/12)] Pullfrog. `utils/payload.ts`. https://github.com/pullfrog/pullfrog/blob/v0.1.166/utils/payload.ts
 - [pullfrog-current-object (2026/12)] Pullfrog. `mcp/currentObject.ts`. https://github.com/pullfrog/pullfrog/blob/v0.1.166/mcp/currentObject.ts
 - [pelway-security-trial (2026/11)] Pelway. `docs/worklogs/2026-11-12-security-review-trial.md`
 - [pelway-bug-reports (2026/11)] Pelway. `docs/worklogs/bugs/`
