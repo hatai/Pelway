@@ -35,3 +35,15 @@
 5. 改善案: `.agents/skills/implement-issue/SKILL.md` または詳細文書の verify の項に、sandbox では `TMPDIR` を所有者が自分か root の場所へ向け、同じ worktree の古い verify 実行が残っていないかを先に確かめることを足す。
 
 使ったスキル: implement-issue、write-pull-request、writing-for-agents、ja-text-communication、stop-ai-slop-jp、pr
+
+## 実装者メモ（round 1・[文書のずれ] の nit のみ・2 回目）
+
+対象 head: a4ad531370ce7c5ae1f9a8fcc2ec4b556eb27ddd
+
+1. 詰まった箇所: 手順 9「Approve のとき」: c0d0842 への approve に新たな `[文書のずれ]` nit が残ったため、レビューのラウンド数に数えない同じ round 1 のまま 2 回目の nit 修正を行った。PR の監視通知が codex の子タスク完了通知より先に届いたため、run 付きレビュー投稿を GitHub で照合してから処理した。
+2. 曖昧だった文: 「2 箇条めの例外は「PR の変更で起きた正しさ・安全性の欠陥」しか挙げていない。」（PR #1124 の claude round 1 再レビュー）
+3. 仮定と解釈: 「受け入れ条件・必須チェック・作成者の確認」は round 2 以降の再確認規則の一覧をこの節へ複写する意味ではなく、skill `review-pr` の手順 2 への参照として書くと解釈した。履歴が分岐したときの全体確認も同じ参照に含めた。選ばなかった解釈: verify・pr-size・作成者の食い違いの判定を個別にこの節へ再定義する（`review-pr` との二重定義になる）。
+4. 足りなかった情報・検証手段: 最終確認は `TMPDIR=/dev/shm/pelway-1114-verify-tmp-r1nit2 mise run verify` → 終了コード 0（`script-test: 99 tests ok`、412.56 秒）。実装コミット後の `mise run pr-size` → `pr-size: +47 / -0`。
+5. 改善案: `.agents/skills/write-issue/SKILL.md`の「受け入れ条件の書き方」に「後続ラウンドの範囲を書く文書 Issue では、毎ラウンド繰り返す確認と新規変更だけに絞る対象を分けて書く」を足す。
+
+使ったスキル: implement-issue、write-pull-request、writing-for-agents、ja-text-communication、stop-ai-slop-jp、pr
