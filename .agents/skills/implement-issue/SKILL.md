@@ -463,6 +463,7 @@ hatai の指示がこの手順と食い違うとき（例: 「nit 対応して�
 ### review round <R>
 Reviewer: agent=<担当> model=<モデル名> effort=<effort>
 reviewer-version: instructions=<sha> action=<ver> model=<id> taxonomy=<ver>
+review: run=<処理したレビューの委託記録コメント ID> head=<レビュー対象の SHA>
 verdict: approve | request-changes（must-fix <件数>）
 must-fix: <対応した内容。直さずに反論した指摘は「反論した」と書く（hatai の反論によるものは「hatai が反論した」と書く）。Approve のときは「なし」>
 別 Issue: <別 Issue に回した指摘と理由 1 行。無ければ「なし」>
@@ -470,10 +471,11 @@ must-fix: <対応した内容。直さずに反論した指摘は「反論した
 
 `reviewer-version:` の行は、処理したレビューの reviewer-version 行から写す。値は `instructions`・`action`・`model`・`taxonomy` の 4 つを順番どおりに書き、版の組を自由文にしない。レビューが版の記録の導入前のもので reviewer-version 行を持たないときだけ、欠けた値を `unknown` とする。
 
-主担当の継続の 2 週間試行の対象の PR では、ラウンドサマリーに次の 3 行も必ず入れる。`<model>` はその round の委託で使った主担当のモデル、`<secondary>` は現在有効な副担当の agent とする。`review:` の行には、そのサマリーが処理したレビューの委託記録コメント ID とレビュー対象の head SHA を書く。失敗して投稿が無かった実行の ID ではなく、実際に投稿があったレビューの `run=` と同じ ID を使い、分からないまま空欄や推測で書かない。交代が無い round では `owner-change: no reason=none` と書く。交代があった round では `owner-change: yes from=<前の主担当> to=<新しい主担当> reason=<quota|environment|hatai> handoff=<引き継ぎ台帳のコメント URL>` と書く。交代の有無と理由を省略したり、自由文に置き換えたりしない。
+`review:` の行は、すべてのラウンドサマリーに必ず入れる。そのサマリーが処理したレビューの委託記録コメント ID とレビュー対象の head SHA を書く。失敗して投稿が無かった実行の ID ではなく、実際に投稿があったレビューの `run=` と同じ ID を使う。委託記録 ID または対象 SHA を確かめられないときは、推測で埋めず、「止まる条件」の委託の結果を投稿に結び付けられない場合として止まる。
+
+主担当の継続の 2 週間試行の対象の PR では、ラウンドサマリーに次の 2 行も必ず入れる。`<model>` はその round の委託で使った主担当のモデル、`<secondary>` は現在有効な副担当の agent とする。交代が無い round では `owner-change: no reason=none` と書く。交代があった round では `owner-change: yes from=<前の主担当> to=<新しい主担当> reason=<quota|environment|hatai> handoff=<引き継ぎ台帳のコメント URL>` と書く。交代の有無と理由を省略したり、自由文に置き換えたりしない。
 
 ```text
-review: run=<処理したレビューの委託記録コメント ID> head=<レビュー対象の SHA>
 owner: primary=<agent> model=<model> secondary=<secondary>
 owner-change: no reason=none
 ```
