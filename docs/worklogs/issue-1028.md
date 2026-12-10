@@ -193,7 +193,7 @@
 
 ## 実装者メモ（round 7）
 
-対象 head: c41c7a11cbce7b189badcf12dbf61533809f884b
+対象 head: a8cf4b8c39e5727443edabc764aaa0e362314f9f
 
 1. 詰まった箇所: round 再構成で同じ round に複数担当のサマリーがある扱い。最後の 1 件だけでは判定が割れた round を approve に見せられるため、最大 round の有効なサマリーすべてを見る形にした
 2. 曖昧だった文: rollback 完了前の「実装担当と仕様の手順」。command-team と implement-issue だけでなく `docs/superpowers/specs/agent-team.md` も対象にそろえた
