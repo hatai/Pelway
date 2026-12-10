@@ -72,3 +72,17 @@
 慣行からの逸脱: implement-issue 手順 7 の「`Closes #<N>` を入れる」から外れ、この PR では概要行だけを `Refs #1113` にする。根拠は、相互リンクの受け入れ条件が未完であること、レビュー round 1 の must-fix、通常のレビュー委託とマージ関門で進める hatai の実施方法の記録（https://github.com/hatai/Pelway/issues/1113#issuecomment-7583705562 ）で、範囲は PR #1125 の参照形式だけとする。
 
 使ったスキル: implement-issue、write-pull-request、writing-for-agents、stop-ai-slop-jp、ja-text-communication、`.agents/skills/diagnosing-bugs`
+
+## 実装者メモ（round 3）
+
+対象 head: a7ced8f33a7a9c3a936b42b4b09e6f3fbd7d0d24
+
+1. 詰まった箇所: 手順 9: レビュー round 2 の must-fix は hatai の判断を Issue に記録することだけを要求し、実装担当が判断を代筆できなかった。hatai の判断が記録された後は、既存の `Refs #1113` とクローズしない構成が判断どおりだったため、実装差分は無かった
+2. 曖昧だった文: 「PR のレビュー委託とマージ関門は通常の流れどおり。」（Issue #1113 の hatai の実施方法の記録）
+3. 仮定と解釈: この文は通常の手順で進める指示で、受け入れ条件が未完のまま先行マージしてよいかまでは決めていないと解釈した。hatai の判断（https://github.com/hatai/Pelway/issues/1113#issuecomment-7589266092 ）で文書先行のマージが許可されたため、PR #1125 では Issue を閉じず、両方向リンクの確認を #1091 側の PR に残す形を続ける。入力文書への追加は要らないと解釈し、TCB 一覧を待つ解釈とこの PR で #1113 を閉じる解釈は採らなかった
+4. 足りなかった情報・検証手段: 先行マージの可否、両方向リンクの確認を担う PR、Issue を閉じる時点についての hatai の明示した判断。コメント 7589266092 が hatai 名義で未編集であることを確かめた
+5. 改善案: `.agents/skills/implement-issue/SKILL.md` の手順 9 に「must-fix が後続の hatai の判断だけで解消した round は、実装差分が無ければ実装者メモだけを push して再委託する」と足す
+
+慣行からの逸脱: implement-issue 手順 7 の「`Closes #<N>` を入れる」から外れ、この PR では概要行だけを `Refs #1113` にする。根拠は hatai の判断（https://github.com/hatai/Pelway/issues/1113#issuecomment-7589266092 ）で、範囲は PR #1125 の参照形式と Issue #1113 のクローズ時点だけとする。
+
+使ったスキル: implement-issue、receiving-code-review、write-pull-request、writing-for-agents、stop-ai-slop-jp、ja-text-communication
