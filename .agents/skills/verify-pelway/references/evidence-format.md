@@ -4,33 +4,33 @@
 
 ## 置き場
 
-run ごとの証拠の既定の置き場は、共有 git dir の worktree metadata に置く。現行 `verify-run` は `--evidence-root` で別の置き場に変えられるが、worktree 内は拒否する。
+run ごとの証拠の既定の置き場は、共有 git dir（`git rev-parse --git-common-dir`）の `pelway/evidence/` の下に置く。現行 `verify-run` は `--evidence-root` で別の置き場に変えられる。別の置き場は絶対パスで指定し、共有 git dir の中なら許し、それ以外では worktree 内を拒否する。
 
 ```text
 pelway/evidence/<label>-<sha>/<run-id>/
 ```
 
-- worktree 内には置かない。worktree cleanup で消えないようにするためである。
+- 原則として worktree 内には置かない。worktree cleanup で消えないようにするためである。現行 `verify-run` は共有 git dir の中をこの原則の例外として許す。将来の surface でも共有 git dir の `worktrees/<id>/`（worktree metadata）の下には置かない。worktree metadata は worktree の除去や prune で消える。
 - `<label>` は検証対象を短く表す。例: `mvp`、`client-ui`。
 - `<sha>` は対象 checkout の head SHA の全桁で、run-id は時刻・pid・乱数などで一意にする。
 - evidence dir は `chmod 700` と同程度に制限し、token・cookie・secret を書かない。
 
 ## 共通で必須のファイル
 
-現行 `verify-run` が使う名前を残し、将来の surface も同じ意味で使う。
+現行 `verify-run` が使う名前を残し、将来の surface も同じ意味で使う。表の「内容」は、現行実装が記録しているものか、将来の surface または証拠を読む側が満たす要件かを分けて書く。分けのない行は、現行と同じ意味を将来も使う契約である。
 
 | path | 内容 |
 |---|---|
 | `summary.txt` | run-id、対象 SHA、dirty/allow-dirty、feature、検証項目ごとの `PASS` / `FAIL`（`SKIP` を導入した場合は `SKIP` も）、全体 verdict。 |
 | `steps/` | 操作ごとの要求と応答。backend は現行どおり `<nn>-<name>.req` / `.resp`。client-ui の操作は `ui/actions.jsonl` に対応付ける。 |
-| `env-check.txt` | 起動対象の PID、実行ファイル、listen endpoint、起動引数/環境の照合結果。 |
+| `env-check.txt` | 現行: 起動対象の PID、実行ファイル、listen endpoint、環境の照合結果。将来の surface では、起動引数の照合結果も同じファイルに記録する。 |
 | `tools.txt` | 使った実行ファイルの種類と version。 |
 | `build.json` / `build.log` | build 対象、artifact、compiler の結果。client build で JSON が無い場合は、同等の artifact 記録と log に読み替える。 |
-| `network.txt` | 通信観測の範囲と結果。観測区間、対象 process/address/protocol、取得方式、欠測の有無を書き、その範囲内で検出した listen/connect/非 loopback を判定する。スナップショットの間や観測区間外の通信は未検証と書く。 |
+| `network.txt` | 現行: `ss` で取得した TCP/UDP の socket snapshot のうち、この run の PID または待ち受け address に関係する行、取得失敗や検査失敗の印、最後の集計行を残す。スナップショットの間や観測区間外、TCP/UDP 以外の通信が未検証であることは `summary.txt` の判定行に書く。将来の surface では、観測区間、対象 process/address/protocol、取得方式、欠測の有無を `network.txt` に書き、その範囲内で検出した listen/connect/非 loopback を判定する。範囲外の通信は未検証と書く。 |
 | `proc-fd.txt` | run が所有した process/fd/socket の一覧と許可範囲の確認。 |
 | `server.stdout` / `server.stderr` | 起動対象の出力。client-ui では `ui/app.log` に対応付ける。 |
 | `cleanup.txt` | cleanup の操作と結果。残存物があれば FAIL として扱う根拠。 |
-| `SHA256SUMS` | cleanup 後の証拠ファイル一覧と各ファイルの checksum。検証では一覧と実ファイル集合を照合し、一覧自体のハッシュを run の報告に残した `evidence_sha256` と照合する。不一致または照合不能は FAIL にする。 |
+| `SHA256SUMS` | 現行: cleanup 後の証拠ファイル一覧と各ファイルの checksum を作り、一覧にある各ファイルの checksum を照合し、一覧自体のハッシュを run の報告に `evidence_sha256` として出す。証拠を読む側または将来の surface の検証では、一覧と実ファイル集合を照合し、一覧自体のハッシュを run の報告に残した `evidence_sha256` と照合する。不一致または照合不能は FAIL にする。 |
 
 現行 backend では、上のほかに `survivors-before.txt` / `survivors-after.txt`、`pitchfork-before.txt` / `pitchfork-after.txt`、`demo-check.txt` が入る。これらは常駐プロセスを殺していないことと、証拠に secret/canary が紛れていないことの証拠なので、client-ui にも同じ考え方で引き継ぐ。
 
@@ -68,7 +68,7 @@ ui/
 3. **読み戻しを残す。** 書き込み成功応答だけでなく、公開境界または UI から再度読んだ結果を残す。
 4. **失敗も証拠。** 例外や打ち切りで終わった場合も、ここまでの log、cleanup、checksum を残す。
 5. **redaction。** token、cookie、password、secret file の中身は書かない。代わりに `<redacted>` と変数名を残す。
-6. **完全性。** `SHA256SUMS` は cleanup 後に作る。検証ではファイル一覧と実ファイル集合を照合し、`SHA256SUMS` 自体のハッシュを run の報告に残した `evidence_sha256` と照合する。一覧・内容・報告値のどれかが合わない、または照合できない証拠は FAIL にする。run 完了後にファイルを編集した証拠は、checksum を更新して修復したことにせず、不正な証拠として扱う。
+6. **完全性。** `SHA256SUMS` は cleanup 後に作る。現行の run は、一覧にある各ファイルの checksum を照合し、`SHA256SUMS` 自体のハッシュを `evidence_sha256` として報告に出す。証拠を読む側、または将来の surface の検証では、ファイル一覧と実ファイル集合を照合し、`SHA256SUMS` 自体のハッシュを run の報告に残した `evidence_sha256` と照合する。一覧・内容・報告値のどれかが合わない、または照合できない証拠は FAIL にする。run 完了後にファイルを編集した証拠は、checksum を更新して修復したことにせず、不正な証拠として扱う。
 
 ## 出力の読み方
 
