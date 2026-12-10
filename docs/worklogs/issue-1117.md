@@ -92,3 +92,7 @@
 5. 改善案: `docs/agents/command-team-details.md` のように順序が意味を持つ手順を書くときは、「先に X を固定し、その X を入力として Y を列挙する」のようにステップ間の入力・出力の依存を明記する書き方を writing-for-agents 系の規約に足す（round 2 の must-fix 1 のような、上限を列挙の後に固定する順序の誤りの再発防止）。
 
 使ったスキル: implement-issue、writing-for-agents、ja-text-communication
+
+## 失敗の筋の見直し（round 3 の nit 対応）
+
+変化なし（理由: approve のレビューに残った `[文書のずれ]` の nit 2 件（「失敗」と対象外・未評価の区別、停止処理に入る条件と状態の記録の区別）をコードに合わせる修正で、受け入れ条件と確かめ方の追加・変更を伴わないため）。
