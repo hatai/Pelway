@@ -23,3 +23,15 @@
 5. 改善案: `.agents/skills/write-issue/SKILL.md`の「受け入れ条件の書き方」に「正本の所在だけを導入する文書 Issue では、どの文書を定義としどの文書を参照にするかを受け入れ条件に書く」を足す。
 
 使ったスキル: implement-issue、write-pull-request、writing-for-agents、ja-text-communication、stop-ai-slop-jp、pr
+
+## 実装者メモ（round 1・[文書のずれ] の nit のみ）
+
+対象 head: e8b1200929c96c9ae1605951679601ac92197fea
+
+1. 詰まった箇所: 手順 9「Approve のとき」: round 1 の 2 件の approve に残った `[文書のずれ]` nit だけを直す対応で、レビューのラウンド数には数えない。手順 6: sandbox の `/tmp` の所有者が root ではなく `verify-run.test.sh` の `make_run_dir` 検査が失敗し、同じ worktree に残った前の verify 実行がロックを待ち合わせていた。古い実行を止め、`TMPDIR` を `/dev/shm` 側に作って最後の実行を通した。
+2. 曖昧だった文: 「既存問題は別 Issue または PR 外の所見に回す規則と、`review-pr` 手順 3 が範囲外の非セキュリティ所見を nit に併記できる規則の関係が曖昧です。」（PR #1124 の codex round 1 レビュー）
+3. 仮定と解釈: `command-team` の「PR の指摘」は must-fix を指すと解釈し、nit の対象を定めないことを正本に明記した。パターン単位に束ねる規則は、個別の手順が実例ごとの判定を求めるとき、その判定を束ねた指摘の中へ列挙する規則と解釈した。範囲外の非セキュリティ所見は、現行の `review-pr` の規則で nit に併記できると解釈した。選ばなかった解釈: nit の分類そのものをこの節に移す（Issue #1031 と重なる）。
+4. 足りなかった情報・検証手段: 最終確認は `TMPDIR=/dev/shm/pelway-1114-verify-tmp mise run verify` → 終了コード 0（`script-test: 99 tests ok`、444.46 秒）。実装コミット後の `mise run pr-size` → `pr-size: +35 / -0`。
+5. 改善案: `.agents/skills/implement-issue/SKILL.md` または詳細文書の verify の項に、sandbox では `TMPDIR` を所有者が自分か root の場所へ向け、同じ worktree の古い verify 実行が残っていないかを先に確かめることを足す。
+
+使ったスキル: implement-issue、write-pull-request、writing-for-agents、ja-text-communication、stop-ai-slop-jp、pr
