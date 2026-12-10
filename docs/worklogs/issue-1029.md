@@ -80,3 +80,14 @@ ready 後の CI で `static` が `cargo-deny` の yanked crate `ecdsa 0.17.0` �
 3. 仮定と解釈: base set は request-changes を出したレビューの `commit_id` を対象版にする。#1012 は対象版レビューに確定 must-fix の根拠が無かったため small 層から外し、同じ層で request-changes の根拠がある #1007 に入れ替えた。known-miss は #466 だけ修正前の版を使い、#286/#562/#705/#888 は最終 head に残る欠陥または補助指標として扱う。`base.sha` はその版の head と merge 直前の base branch tip の merge-base を使う。
 4. 足りなかった情報・検証手段: 35 件について `base.sha` が `head.sha` の ancestor であることを `git merge-base --is-ancestor` で確認した。出典レビューの agent/model を表に残した。`mise run verify-static` exit 0（shellcheck 136 files / 0 findings）、`mise run pr-size` exit 0（`+288 / -0`）。
 5. 改善案: 評価セット抽出の正規経路に、レビューの `commit_id`、レビュー担当 agent/model、merge-base、後続修正コミットの対応を保存する。
+
+
+## round 5
+
+対象 head: 9da2ff030771d55797d9306acdf7c6fd33dcdf9e
+
+1. 詰まった箇所: claude round 4 で、#1007 と #610 の対象版レビューが差分の欠陥ではなく外部証拠待ち・CI 失敗を指すこと、同じ head に向いた must-fix を持つレビューが表から漏れていることが指摘された。抽出 JSON を読み直すと、#1007 の唯一の must-fix は PostgreSQL nightly の証拠待ち、#610 の固定版の唯一の must-fix は必須チェック失敗だった。
+2. 曖昧だった文: 「確定 must-fix 件数が多い順」。CI 失敗・外部証拠待ち・pr-size だけの版は複製しても欠陥を再現できないため除外し、依存更新だけの PR も外部 release notes 依存になりうるため除外する意味に限定した。同件数は PR 番号の小さい順とした。
+3. 仮定と解釈: #1007 は small 層から外し、同じ層で差分内の不整合を指す #248 に替えた。#610 は最終版ではなく、差分の欠陥 4 件が出た `f6f13101df6c` に固定した。#662・#698・#835 で同じ head に向いた must-fix を持つレビューをすべて一次資料に足し、#349・#835 の同内容の再投稿もリンクした。known-miss の調査報告・Issue 行はレビュー commit_id 規則の対象外とした。
+4. 足りなかった情報・検証手段: `scripts/review-extract --start 2026-11-12 --end 2026-12-09 --jobs 16` の JSON で、35 行について同じ head に向いた未撤回の must-fix を持つ CHANGES_REQUESTED レビューの漏れが無いことを確認した。35 行とも `base.sha` が `head.sha` の ancestor であり、merge 直前の base tip との merge-base と一致することを確かめた。#117 だけ期間外 merge のため別途 merge commit `e16c0959` で確認した。`mise run verify-static` exit 0（shellcheck 136 files / 0 findings）、`mise run pr-size` exit 0（`+288 / -0`）。
+5. 改善案: 評価セット抽出の正規経路に、対象版の全レビュー、must-fix が差分内因か外部証拠待ちかの分類、依存更新だけの PR の除外、重複レビューの正規化を入れる。
