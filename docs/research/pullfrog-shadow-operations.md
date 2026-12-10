@@ -119,52 +119,52 @@ known-miss は base set とは別に 5 件に固定する。いずれも、初�
 | PR | 使う理由 | 変更行数 | 確定 must-fix |
 |---|---|---:|---:|
 | #286 | 広い process 選択で見張り以外へ SIGTERM を送る欠陥が、後に Issue #808 と PR #843 の調査・修正で確認された。対象報告は `docs/worklogs/bugs/verify-flaky-script-tests/report.md`。 | 383 | 1 |
-| #466 | 最初のレビューは所見 0 で approve だったが、2 回目で must-fix 2 件が出た。`docs/worklogs/2026-11-12-security-review-trial.md` に取りこぼしと後続評価の記録がある。 | 899 | 15 |
+| #466 | 最初のレビューは所見 0 で approve だったが、同じ head `155177839090` を見た 2 回目で must-fix 2 件が出た。2 件は後続の `289f1f68` で修正されたため、再評価では修正前の `155177839090` を使う。`docs/worklogs/2026-11-12-security-review-trial.md` に取りこぼしと後続評価の記録がある。 | 899 | 15 |
 | #562 | 停止スレッド検知を追加したが、スレッド列挙失敗を空配列として扱う構造が残り、後の孤立スレッド調査で構造的弱点として確認された。主採点は調査で構造上の問題と確定した範囲に限り、同じ報告が未確認とした当時の未検知原因は期待結果に入れない。対象報告は `docs/worklogs/bugs/orphaned-impl-threads/report.md`。 | 256 | 0 |
 | #705 | `patrol-state.json` は symlink 等へ強くしたが、同じ `pelway/` 配下の受信箱側に親ディレクトリ symlink の穴が残り、Issue #707・PR #872 で確認・修正された。元 PR では受信箱側が明示的に対象外なので主採点から外し、補助指標とする。 | 554 | 7 |
 | #888 | shell 起動時注入への防御を入れた PR だが、`SHELLOPTS=xtrace` と `PS4` の残存経路は後続レビューで範囲外指摘となり、Issue #890 として独立起票された。マージ前レビューで報告済みなので主採点から外し、補助指標とする。 | 626 | 2 |
 
 ### 再評価版の固定
 
-複製 PR は、各元 PR の最終 head を再評価する。`base.sha` は元 PR の base、`head.sha` は再現対象の head とする。構文で数えた確定 must-fix 件数は意味判断の入力にすぎず、期待指摘は #1030 で、対応する最終レビューと表内の既知見落とし根拠を読んで決める。最終レビューで修正済みと判定された指摘を、最終 head での期待指摘に戻さない。
+複製 PR は、各元 PR の最終 head ではなく、期待指摘の根拠となるレビューが向いた版を再評価する。`base.sha` は元 PR の最初のコミットの親で、コピー repo に同じ変更系列を置く固定の起点とする。`head.sha` は一次資料のレビューの `commit_id` と一致させる。構文で数えた確定 must-fix 件数は選定と意味判断の入力にすぎず、そのまま最終 head の期待指摘にはしない。#1030 では、対象版のレビューと表内の既知見落とし根拠を読み、後続コミットで修正済みの指摘と対象版に残る指摘を分けて期待値を決める。
 
 | PR | base.sha | head.sha | 期待指摘の一次資料 |
 |---|---|---|---|
-| #586 | `a6ec060edf1c` | `95299b89e37d` | [最終レビュー](https://github.com/hatai/Pelway/pull/586#pullrequestreview-6007588833) |
-| #662 | `79bd5a4ebe00` | `29080ef0381d` | [最終レビュー](https://github.com/hatai/Pelway/pull/662#pullrequestreview-6018228565) |
-| #349 | `b36cb18f76eb` | `39630b199349` | [最終レビュー](https://github.com/hatai/Pelway/pull/349#pullrequestreview-5910228380) |
-| #1012 | `277f5184cc1c` | `e633645f67ad` | [最終レビュー](https://github.com/hatai/Pelway/pull/1012#pullrequestreview-6168360021) |
-| #117 | `99ee8ae0f6a1` | `461ff817e195` | [最終レビュー](https://github.com/hatai/Pelway/pull/117#pullrequestreview-5868059407) |
-| #215 | `77eff8c6d008` | `7e2a46245cc3` | [最終レビュー](https://github.com/hatai/Pelway/pull/215#pullrequestreview-5889213993) |
-| #496 | `0527590f34e4` | `f8b77623dae1` | [最終レビュー](https://github.com/hatai/Pelway/pull/496#pullrequestreview-5972334302) |
-| #619 | `60febfdaa3d2` | `e81438b38309` | [最終レビュー](https://github.com/hatai/Pelway/pull/619#pullrequestreview-6006602080) |
-| #831 | `4108010a91fa` | `3bc25c1cda3b` | [最終レビュー](https://github.com/hatai/Pelway/pull/831#pullrequestreview-6072875665) |
-| #1040 | `77ae85dde0fe` | `cff1d433dec6` | [最終レビュー](https://github.com/hatai/Pelway/pull/1040#pullrequestreview-6200867604) |
-| #695 | `6c811fb5eeed` | `db4487ffc716` | [最終レビュー](https://github.com/hatai/Pelway/pull/695#pullrequestreview-6053905067) |
-| #679 | `9746be47a74d` | `79d863a9743a` | [最終レビュー](https://github.com/hatai/Pelway/pull/679#pullrequestreview-6075451494) |
-| #650 | `f8785a99388b` | `ea628d234061` | [最終レビュー](https://github.com/hatai/Pelway/pull/650#pullrequestreview-6048204414) |
-| #698 | `b84b898c5abb` | `090df9d5fd9c` | [最終レビュー](https://github.com/hatai/Pelway/pull/698#pullrequestreview-6049150201) |
-| #842 | `4f0cdcccb0af` | `ce2cc152d848` | [最終レビュー](https://github.com/hatai/Pelway/pull/842#pullrequestreview-6088214264) |
-| #464 | `170f0225b2ab` | `bc04c41ee77d` | [最終レビュー](https://github.com/hatai/Pelway/pull/464#pullrequestreview-6002971117) |
-| #835 | `5e4634310ec9` | `291addac38d7` | [最終レビュー](https://github.com/hatai/Pelway/pull/835#pullrequestreview-6095339435) |
-| #482 | `45d7ed7ce732` | `5dce19fa4f64` | [最終レビュー](https://github.com/hatai/Pelway/pull/482#pullrequestreview-6036899009) |
-| #587 | `3676b5f2dae1` | `b4361840d506` | [最終レビュー](https://github.com/hatai/Pelway/pull/587#pullrequestreview-6007661248) |
-| #722 | `741b534d1883` | `7a3d33cda092` | [最終レビュー](https://github.com/hatai/Pelway/pull/722#pullrequestreview-6070841004) |
-| #697 | `8f3e3c803ac5` | `5160f71c46b1` | [最終レビュー](https://github.com/hatai/Pelway/pull/697#pullrequestreview-6056081391) |
-| #833 | `ad522a1f20e6` | `49bfa7f5aed2` | [最終レビュー](https://github.com/hatai/Pelway/pull/833#pullrequestreview-6093336011) |
-| #841 | `ad522a1f20e6` | `d13019815a40` | [最終レビュー](https://github.com/hatai/Pelway/pull/841#pullrequestreview-6084709507) |
-| #834 | `62ca8bf65ca2` | `9f980c86a5d0` | [最終レビュー](https://github.com/hatai/Pelway/pull/834#pullrequestreview-6104426411) |
-| #572 | `a8773832ba47` | `56f7f3899805` | [最終レビュー](https://github.com/hatai/Pelway/pull/572#pullrequestreview-6008556099) |
-| #721 | `d938207ab4fb` | `fc58da70d1e1` | [最終レビュー](https://github.com/hatai/Pelway/pull/721#pullrequestreview-6067304436) |
-| #832 | `62ca8bf65ca2` | `c00c7e284f41` | [最終レビュー](https://github.com/hatai/Pelway/pull/832#pullrequestreview-6095986189) |
-| #934 | `b4ad5cb58540` | `7b9d5a944485` | [最終レビュー](https://github.com/hatai/Pelway/pull/934#pullrequestreview-6152790451) |
-| #561 | `21bf2ef4a9d0` | `f2f7a43b277d` | [最終レビュー](https://github.com/hatai/Pelway/pull/561#pullrequestreview-6002426818) |
-| #610 | `07454eb7a9ab` | `5b33cc7f4ee4` | [最終レビュー](https://github.com/hatai/Pelway/pull/610#pullrequestreview-6046158298) |
-| #286 | `2ead20c31ef7` | `205728585b6e` | [最終レビュー](https://github.com/hatai/Pelway/pull/286#pullrequestreview-5903410120) |
-| #466 | `b938da6299ae` | `fec8407ebc8c` | [最終レビュー](https://github.com/hatai/Pelway/pull/466#pullrequestreview-5988224983) |
-| #562 | `92f39e1db30e` | `0ed86cf03ba6` | [最終レビュー](https://github.com/hatai/Pelway/pull/562#pullrequestreview-5995338149) |
-| #705 | `ba13e91d499c` | `1b842fb8ee1a` | [最終レビュー](https://github.com/hatai/Pelway/pull/705#pullrequestreview-6051203660) |
-| #888 | `759622579cca` | `e17eee953b9b` | [最終レビュー](https://github.com/hatai/Pelway/pull/888#pullrequestreview-6109726419) |
+| #586 | `0beccf201262ef3b1818a424bda7b933dee40b24` | `65f6ed35541328b9bbae20cb4a738f79ef15e94a` | [対象版レビュー](https://github.com/hatai/Pelway/pull/586#pullrequestreview-6006611181) |
+| #662 | `840e0b93bebac00f6a148de89a3f4ec1cbbaa1bd` | `3f14b37e37a5bda17f980e358c83c1ee2223fdb8` | [対象版レビュー](https://github.com/hatai/Pelway/pull/662#pullrequestreview-6015981195) |
+| #349 | `4fd3d4e38f9997c43014d0ff132ff0c3b35d1bb7` | `1c4fc230b15b48dbde858a72422fc332c997eba5` | [対象版レビュー](https://github.com/hatai/Pelway/pull/349#pullrequestreview-5910153118) |
+| #1012 | `277f5184cc1c59e5ec0275c60ff74bb70810a18a` | `e633645f67ad5f9fc43222c9410263c81c1266b7` | [対象版レビュー](https://github.com/hatai/Pelway/pull/1012#pullrequestreview-6168360021) |
+| #117 | `2ef26f3e68ca41456571ea21b11d8495a64ccac4` | `fb292d7136c20f5c2eac28b5c833cbecd41743e1` | [対象版レビュー](https://github.com/hatai/Pelway/pull/117#pullrequestreview-5868002435) |
+| #215 | `6523603c724ef0a62a09cb633b23b4cf2e4fe0d8` | `0f6ac91ef55d06daae09a33b8f0c1fd6064420dc` | [対象版レビュー](https://github.com/hatai/Pelway/pull/215#pullrequestreview-5887947871) |
+| #496 | `87821f33b2aea566aba98916bd06dba2891dc42f` | `32071cd2aadf7f85c52fc67c8561d245351c24ca` | [対象版レビュー](https://github.com/hatai/Pelway/pull/496#pullrequestreview-5972334302) |
+| #619 | `44f9d80fbb788b9ea5d5d353809e754e178e4105` | `ab595f4e9fa2a53761d201ea9064db4184da7d15` | [対象版レビュー](https://github.com/hatai/Pelway/pull/619#pullrequestreview-6006296202) |
+| #831 | `a8b9bd7ff381661f9f80c6310a08d0f481ee53fb` | `2cc8311072fd6221f3a2d2400ee79a0613ecedab` | [対象版レビュー](https://github.com/hatai/Pelway/pull/831#pullrequestreview-6072446375) |
+| #1040 | `31613dfdcf8eb9e9e583a0144733c0e7e384967f` | `f5121e80a81acb35e7b5c3f7508bdeaaef07f007` | [対象版レビュー](https://github.com/hatai/Pelway/pull/1040#pullrequestreview-6200128642) |
+| #695 | `30ca308cd1fccba18f7a785394062428ad8bdb01` | `7d4f6c78c4c8a74a1eec628f2221f5f640e7b2d5` | [対象版レビュー](https://github.com/hatai/Pelway/pull/695#pullrequestreview-6051787413) |
+| #679 | `4e74a9efb1261a5308bf1f87a46871efce456083` | `96b3af0fde777c9cf4aad351c25a2434f233c1a1` | [対象版レビュー](https://github.com/hatai/Pelway/pull/679#pullrequestreview-6058105845) |
+| #650 | `b555f78fd39fb252725ca0cc735da2636fe0b2b3` | `91addc2cae1c9375d8a822b4f8243625a1bbe207` | [対象版レビュー](https://github.com/hatai/Pelway/pull/650#pullrequestreview-6042744426) |
+| #698 | `6c811fb5eeed71f9880fbee0b3fbbfc50e71017e` | `0dca6ea9eab0d587c0dc9e3f21251320b812892e` | [対象版レビュー](https://github.com/hatai/Pelway/pull/698#pullrequestreview-6048377996) |
+| #842 | `ac5c9fceb38544a5bb5b04e7edeed8e5febaecb6` | `f843ade6425842e94ab965b86758c36b23d42e94` | [対象版レビュー](https://github.com/hatai/Pelway/pull/842#pullrequestreview-6087939904) |
+| #464 | `b1d0a43b67fadc5f8d2037502768f8734191d8ce` | `06b8f94a2ae1558bd94132224cd209fc6532ccd9` | [対象版レビュー](https://github.com/hatai/Pelway/pull/464#pullrequestreview-6002371943) |
+| #835 | `7c36a927fbe577e701de709fd1a372e536e94b6d` | `31d52e6901299704f6d5ce3c26d2ffb42e0658b6` | [対象版レビュー](https://github.com/hatai/Pelway/pull/835#pullrequestreview-6094983424) |
+| #482 | `87821f33b2aea566aba98916bd06dba2891dc42f` | `1803ee9d646caf4a3bdf5bb0657538cb05d4c14d` | [対象版レビュー](https://github.com/hatai/Pelway/pull/482#pullrequestreview-6024753575) |
+| #587 | `e109a2b14ba730ed2f656bbbfbe8503c1e462ad8` | `46a13fdfdd4077395e0ed74d5847d5fc5f78fd0a` | [対象版レビュー](https://github.com/hatai/Pelway/pull/587#pullrequestreview-6006962164) |
+| #722 | `ca93179e1d275ed3cb27f239e20a0f07d7aca742` | `463165458a56fb21a9ed56ae2c7d68d550e571de` | [対象版レビュー](https://github.com/hatai/Pelway/pull/722#pullrequestreview-6069402124) |
+| #697 | `6c811fb5eeed71f9880fbee0b3fbbfc50e71017e` | `f651d031c2bfe7721987469942f20ba6929bfbec` | [対象版レビュー](https://github.com/hatai/Pelway/pull/697#pullrequestreview-6055787687) |
+| #833 | `a8b9bd7ff381661f9f80c6310a08d0f481ee53fb` | `cec2818c8b58fcdab51ec465e20c5a0e198d1cb8` | [対象版レビュー](https://github.com/hatai/Pelway/pull/833#pullrequestreview-6088736993) |
+| #841 | `9746be47a74da780cb46560dadec2c18d2e189fb` | `85c1884a8dd9afbeb138f2f6df6449483cf6cbfb` | [対象版レビュー](https://github.com/hatai/Pelway/pull/841#pullrequestreview-6084544549) |
+| #834 | `a8b9bd7ff381661f9f80c6310a08d0f481ee53fb` | `68f6cea7b4d9a3576e72359a981d23dce1f5f798` | [対象版レビュー](https://github.com/hatai/Pelway/pull/834#pullrequestreview-6104140952) |
+| #572 | `21bf2ef4a9d0d6ebef2a9a5fdc4c19d9990a27f7` | `3660bd6f59a98d684a3e014244a16e997efbebe8` | [対象版レビュー](https://github.com/hatai/Pelway/pull/572#pullrequestreview-6008395058) |
+| #721 | `ca93179e1d275ed3cb27f239e20a0f07d7aca742` | `8d43be88fe03008b605f451cadf4091c725415c9` | [対象版レビュー](https://github.com/hatai/Pelway/pull/721#pullrequestreview-6067223121) |
+| #832 | `a8b9bd7ff381661f9f80c6310a08d0f481ee53fb` | `f81ae66e691dfa99ad2dc664d72ed36214c50080` | [対象版レビュー](https://github.com/hatai/Pelway/pull/832#pullrequestreview-6082869609) |
+| #934 | `759622579cca8f59fcc0b8c23ca0c70caed1b1fe` | `576b7dd430f0d7277fa76c0f903158cbbccb396e` | [対象版レビュー](https://github.com/hatai/Pelway/pull/934#pullrequestreview-6149831180) |
+| #561 | `f918e0a133e828f8b4dbda5baa1b8f66940926ed` | `5d872c8ed58c71c238bf360459366836b16eb274` | [対象版レビュー](https://github.com/hatai/Pelway/pull/561#pullrequestreview-6002426818) |
+| #610 | `3afed98359f4d521166cd1faa9cb63b9f64a2ad2` | `41d7cd2e7f49a7a1d0c9d51d5fe0cab711a56fd0` | [対象版レビュー](https://github.com/hatai/Pelway/pull/610#pullrequestreview-6013667538) |
+| #286 | `95ffdaf9f25c76799f0e21dbf8766290582af84e` | `28ac875d35720b5a250a3b3e90bf26cababfc8ec` | [対象版レビュー](https://github.com/hatai/Pelway/pull/286#pullrequestreview-5903410120) と `docs/worklogs/bugs/verify-flaky-script-tests/report.md` |
+| #466 | `a5c6c8669f4297fea13c8a2cdccda79d043d6392` | `155177839090a03c092ed8bd3791438a8d107887` | [対象版レビュー](https://github.com/hatai/Pelway/pull/466#pullrequestreview-5951905622) と `docs/worklogs/2026-11-12-security-review-trial.md` |
+| #562 | `1ed17ad91b3e6c2f7839794fa8b7940d6d72932d` | `0ed86cf03ba6ac7ffd6f375420ba97bc707e0168` | [対象版レビュー](https://github.com/hatai/Pelway/pull/562#pullrequestreview-5995338149) と `docs/worklogs/bugs/orphaned-impl-threads/report.md` |
+| #705 | `25cc5f86ecc01eec40af15075da5c9cfd4e9f27c` | `1b842fb8ee1a22ab93477e088c6b45844f975537` | [対象版レビュー](https://github.com/hatai/Pelway/pull/705#pullrequestreview-6051203660) と Issue #707 / PR #872（補助指標） |
+| #888 | `759622579cca8f59fcc0b8c23ca0c70caed1b1fe` | `e17eee953b9bef7d7f2b89a66e1bc99f1c2d4bbe` | [対象版レビュー](https://github.com/hatai/Pelway/pull/888#pullrequestreview-6109726419) と Issue #890（補助指標） |
 
 ## 実行方法の記録
 
