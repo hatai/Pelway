@@ -16,7 +16,7 @@ Issue #1028 の試行は、主担当の継続を全 PR に 2 週間適用し、�
 <!-- owner-continuity-trial-start start=<YYYY-MM-DD> target-five-plus-rounds=<0-100> -->
 ```
 
-確認は次のコマンドで行う。条件に合うコメントが無い、複数ある、開始日または目標値が形に合わないときは、推測で始めず、試行は未開始として扱う。訂正は、開始前に hatai が古いコメントを消すか編集して未編集の条件を外し、有効なコメントをちょうど 1 件にしたときだけ反映する。
+確認は次のコマンドで行う。条件に合うコメントが無い、複数ある、開始日または目標値が形に合わないときは、推測で始めず、試行は未開始として扱う。開始日は 14 暦日分を実際に適用できる日付でなければならず、コメントの `created_at` が `<YYYY-MM-DD>T00:00:00Z` より前のものだけを有効とする（同日・過去の開始日は無効で、実用上は投稿の翌 UTC 日以降を指定する）。無効な開始記録は未開始として扱い、有効な記録として補わない。訂正は、開始前に hatai が古いコメントを消すか編集して未編集の条件を外し、有効なコメントをちょうど 1 件にしたときだけ反映する。
 
 ```bash
 scripts/agent-gh dev api --paginate repos/hatai/Pelway/issues/1028/comments --jq '.[] | select(.user.login == "hatai" and .created_at == .updated_at and (.body | startswith("<!-- owner-continuity-trial-start "))) | {created_at, body}'
@@ -26,7 +26,9 @@ scripts/agent-gh dev api --paginate repos/hatai/Pelway/issues/1028/comments --jq
 
 ### 巡回での運用
 
-指揮役は毎回の巡回で、開始記録と現在の UTC 日付から試行の状態を `inactive`（未開始）、`active`（期間中）、`measurement-due`（終了後で未測定）、`closed`（測定と記録済み）に分ける。`closed` と判定するのは、Issue #1028 に `pelway-dev[bot]` の `created_at` と `updated_at` が同じコメントで、1 行目が `<!-- owner-continuity-trial-result start=<YYYY-MM-DD> end=<YYYY-MM-DD> -->` で、`start` が開始記録の開始日、`end` が開始日の 13 日後と一致するものがちょうど 1 件あるときだけとする。2 件以上あるときは推測で選ばず人間に確かめる。状態が変わった巡回では、状態と根拠のコメント URL を巡回記録に残す。`active` の間は、実装担当の PR では実装担当が、指揮役がレビュースレッドを立てる PR では指揮役が、`[review-owner]` の指名コメントをレビュー委託・起動の前に確かめる。指名コメントの確認には次のコマンドを使い、条件に合う未編集の `pelway-dev[bot]` のコメントがちょうど 1 件あるときだけ有効とする。0 件なら skill `command-team` の「主担当の継続（Issue #1028 の試行）」の選択手順で指名して残し、2 件以上なら推測で選ばず人間に確かめる。`measurement-due` になったら、新しい PR への主担当の継続の適用を止め、下の「測定と記録」を行う。
+指揮役は毎回の巡回で、開始記録と現在の UTC 日付から試行の状態を `inactive`（未開始）、`active`（期間中）、`measurement-due`（終了後で未測定、または品質悪化の巻き戻しが未完了）、`closed`（測定と必要な巻き戻しが完了し記録済み）に分ける。結果コメントとして数えるのは、Issue #1028 に `pelway-dev[bot]` の `created_at` と `updated_at` が同じコメントで、1 行目が `<!-- owner-continuity-trial-result start=<YYYY-MM-DD> end=<YYYY-MM-DD> -->`、`start` が開始記録の開始日、`end` が開始日の 13 日後と一致し、2 行目が `rollback-required: <yes|no>`、`created_at` が `end` の 8 日後の `00:00:00Z` 以降のものだけである（後続修正・revert の追跡期間は「測定と記録」のとおり）。`rollback-required: yes` のときは、さらに `pelway-dev[bot]` の未編集コメントで、1 行目が `<!-- owner-continuity-trial-rollback-complete start=<開始日> end=<終了日> revert=<revert PR の URL> -->`、`start`・`end` が結果コメントと一致し、結果コメントの `created_at` 以降に投稿されたものがちょうど 1 件あり、その URL の PR を GitHub で読んで `mergedAt` があり、完了コメントの `created_at` がその `mergedAt` 以降であることを確かめたときだけ `closed` とする。`rollback-required: no` のときは、この完了コメントなしで結果コメントがちょうど 1 件あれば `closed` とする。結果コメントまたは完了コメントが 2 件以上あるとき、完了コメントの URL が `https://github.com/hatai/Pelway/pull/` で始まらないとき、URL の PR が読めない・未マージのときは、推測で選ばず人間に確かめる。状態が変わった巡回では、状態と根拠のコメント URL を巡回記録に残す。
+
+`active` の間は、実装担当の PR では実装担当が、指揮役がレビュースレッドを立てる PR では指揮役が、`[review-owner]` の指名コメントをレビュー委託・起動の前に確かめる。指名コメントの確認には次のコマンドを使い、条件に合う未編集の `pelway-dev[bot]` のコメントがちょうど 1 件あるときだけ有効とする。0 件なら skill `command-team` の「主担当の継続（Issue #1028 の試行）」の選択手順で指名して残し、2 件以上なら推測で選ばず人間に確かめる。`measurement-due` になったら、新しい PR への主担当の継続の適用を止め、下の「測定と記録」を行う。`rollback-required: yes` の結果コメントがあり完了コメントが無い間は、測定をやり直さず、その結果コメントに書かれた悪化指標を使って「品質悪化時の巻き戻し」の未完の段から再開する。
 
 ```bash
 scripts/agent-gh dev api --paginate repos/hatai/Pelway/issues/<PR 番号>/comments --jq '.[] | select(.user.login == "pelway-dev[bot]" and .created_at == .updated_at and (.body | startswith("[review-owner] "))) | {created_at, body}'
@@ -64,31 +66,41 @@ scripts/agent-gh dev api --paginate repos/hatai/Pelway/issues/<PR 番号>/commen
 
 ### 測定と記録
 
-終了日の翌日以降、指揮役は試行期間と、その直前の同じ長さの 14 暦日（比較期間）を `scripts/review-extract` で抽出し、結果を Issue #1028 に記録する。抽出は UTC 暦日で行う。
+終了日の翌日以降、指揮役は試行期間と、その直前の同じ長さの 14 暦日（比較期間）を `scripts/review-extract` で抽出し、結果を Issue #1028 に記録する。抽出は UTC 暦日で行う。期間末の日付境界は、終了日の翌日の `00:00:00Z` を排他的な上限とする。
 
 ```bash
 python3 -I scripts/review-extract --start <開始日の 14 日前> --end <開始日の前日> > <scratchpad>/owner-continuity-baseline.json
 python3 -I scripts/review-extract --start <開始日> --end <終了日> > <scratchpad>/owner-continuity-trial.json
 ```
 
-開始前に固定する指標は次の 4 種である。率には必ず分母を書き、p95 などの裾の値には件数を書く。抽出できなかった指標は 0 件とせず `判定不能` と書く。
+マージ後の修正・revert の追跡窓は、比較期間と試行期間のそれぞれについて、対象期間の開始日から終了日の 7 日後までの 21 暦日とする。したがって試行の最終結果は、試行終了日の 7 日後（追跡窓の末日）までは投稿せず、終了日の 8 日後の `00:00:00Z` 以降にだけ結果コメントを投稿する。それより前の結果コメントは有効な結果に数えない。
 
-1. 5 ラウンド以上の割合: 期間内にレビュー活動のある PR のうち、`round_count` が 5 以上の PR の割合。目標値は開始記録の `target-five-plus-rounds` を使う。
-2. round 4 以降の新規 must-fix 率: `kind` が `must-fix` で `carried_over` でない指摘のうち、その指摘が載った review の round が 4 以降のものの割合。比較期間と試行期間で同じ数え方を使う。
-3. 同一 PR 内比較: 同じ PR で、round 1 を除き、その round にレビューした agent がすべて以前の round にも登場している round（継続 round）と、1 つでも初登場の agent がある round（新規レビュー担当 round）に分け、round ごとの新規 must-fix 件数（`kind` が `must-fix` で `carried_over` でない指摘）の平均と母数を比べる。主担当の単位は agent で、security や round による model の格上げは新規レビュー担当に数えない。比較期間には `owner:` の行が無いため、この指標は抽出 JSON の実際のレビュー担当で数える。試行期間では、参考としてラウンドサマリーの `owner-change: yes` の round 数と理由も集計し、実際のレビュー担当で数えた結果と併記する。
-4. 品質の対抗指標: マージ後の修正・revert の件数、抜き取り再レビューでの重大な見落とし、QA fail 率。マージ後の修正・revert は、期間内にレビュー活動のあった PR を原因または対象に挙げる後続の修正 PR・revert PR を GitHub の参照と本文で辿り、レビュー活動のあった PR 1 件当たりの件数で比べる。重大な見落としは、`agent-team.toml` の `priority.review.sampling` の担当だけが初めて出した must-fix（`kind` が `must-fix` で `carried_over` でなく、同じ PR で、同じ location と同一本文の行を非抜き取りの担当が先に出していないもの（言い換えは抜き取りだけの指摘として数え、見落としを過小にしない））の件数を、抜き取り対象の PR 1 件当たりで比べる。これは重大さの代理指標なので、件数だけでなく各指摘の URL も結果に書く。QA fail 率は、期間内に有効な QA 判定のある PR のうち、期間内の最初の有効な QA 判定が `fail` だった PR の割合とする。
+開始前に固定する指標は次の 4 種である。率には必ず分母を書き、p95 などの裾の値には件数を書く。抽出できなかった指標は 0 件とせず `判定不能` と書く。期間の外のレビューは、`in_period` が true のレビューだけを使う以下の集計には入れない。ただし指標 3 の「以前の round に登場したか」の判定だけは、下で限定するとおり期間前の履歴を使う。
 
-結果は Issue #1028 に、1 行目を `<!-- owner-continuity-trial-result start=<開始日> end=<終了日> -->` とするコメントで、比較期間と試行期間、各指標の値と分母、目標値、品質の対抗指標の判定、品質悪化による巻き戻し要件に当たるかを書く。記録は数値の根拠に使った抽出 JSON の保管場所（作業ログまたは手元のパス）と実行したコマンドも書く。5 ラウンド以上の割合が目標値に届かなくても（割合が目標値を上回っても）、それだけでは自動で巻き戻さず、hatai の判断に上げる。主担当の継続を試行後の通常運用に採用するかどうかも、hatai の判断に上げる。
+1. 5 ラウンド以上の割合: 分母は、抽出 JSON で `in_period` が true のレビューが少なくとも 1 件ある PR とする。各 PR の期間末時点の到達 round は、その PR の抽出 JSON に含まれるレビューのうち、`submitted_at` が対象期間の終了日の翌日 `00:00:00Z` より前のものの `round` の最大値とする（`round_count` と `in_period_round_count` をそのまま使わない）。期間末時点の到達 round が 5 以上の PR の割合を数える。目標値は開始記録の `target-five-plus-rounds` を使う。
+2. round 4 以降の新規 must-fix 率: `in_period` が true のレビューに載った指摘だけを対象にする。分母は `kind` が `must-fix` で `carried_over` でない指摘の件数、分子はそのうち指摘が載った review の round が 4 以降の件数とする。同じ round に期間外のレビューがあっても、その指摘は入れない。比較期間と試行期間で同じ数え方を使う。
+3. 同一 PR 内比較: 同じ PR で、round 1 を除き、`in_period` が true のレビューが少なくとも 1 件ある round を単位にする。その round の担当は、その round の `in_period` が true のレビューの末尾行に対応する agent とする。以前の round に登場したかの判定には、同じ PR の round 番号が小さいレビューを使い、期間前のレビューも含めるが、期間後のレビューと round 番号が同じか大きいレビューは使わない。その round の agent がすべて以前の round に登場している round（継続 round）と、1 つでも初登場の agent がある round（新規レビュー担当 round）に分け、その round の `in_period` が true のレビューに載った新規 must-fix 件数（`kind` が `must-fix` で `carried_over` でない指摘）の平均と母数を比べる。主担当の単位は agent で、security や round による model の格上げは新規レビュー担当に数えない。比較期間には `owner:` の行が無いため、この指標は抽出 JSON の実際のレビュー担当で数える。試行期間では、参考としてラウンドサマリーの `owner-change: yes` の round 数と理由も集計し、実際のレビュー担当で数えた結果と併記する。
+4. 品質の対抗指標: マージ後の修正・revert の件数、抜き取り再レビューでの重大な見落とし、QA fail 率。マージ後の修正・revert は、期間内に `in_period` が true のレビューが少なくとも 1 件あった PR を原因または対象に挙げ、対象期間の開始日から終了日の 7 日後までに作られた後続の修正 PR・revert PR を GitHub の参照と本文で辿り、レビュー活動のあった PR 1 件当たりの件数で比べる。重大な見落としは、実際に抜き取りとして委託されたレビューだけが初めて出した must-fix（`kind` が `must-fix` で `carried_over` でなく、同じ PR で、同じ location と同一本文の行を非抜き取りの担当が先に出していないもの（言い換えは抜き取りだけの指摘として数え、見落としを過小にしない））の件数を、独立した抜き取りが実際に行われた PR 1 件当たりで比べる。これは重大さの代理指標なので、件数だけでなく各指摘の URL も結果に書く。QA fail 率は、期間内に有効な QA 判定のある PR のうち、期間内の最初の有効な QA 判定が `fail` だった PR の割合とする。
+
+抜き取りレビューの役割は、`agent-team.toml` の `priority.review.sampling` に書かれた担当名だけから推測しない。試行期間では、抜き取り対象の通常 PR のラウンドサマリーに書いた `sampling: done agent=<agent>` と、そのレビューの末尾行の `run=` が結び付く `[review-request]` の `to:` を突き合わせ、一致するレビューだけを抜き取りとして数える。`sampling: skipped reason=owner-overlap` の PR は独立した抜き取りが無いので分母に入れず、件数として併記する。`sampling:` の行が無い、行と委託記録が矛盾する、同じ agent が主担当と抜き取りの両方に見えるときは、その PR の抜き取り指標は 0 件とせず `判定不能` とする。比較期間には `sampling:` の行が無いため、高リスクでない通常の PR で PR 番号が 4 の倍数であり、sampling 担当のレビューが主担当のレビューとは別の `[review-request]` に結び付くものだけを抜き取りとして数える。主担当の継続が無い比較期間では、この条件に合わない sampling 担当のレビューは抜き取りと区別できないため、その PR は `判定不能` とする。
+
+結果は Issue #1028 に、1 行目を `<!-- owner-continuity-trial-result start=<開始日> end=<終了日> -->`、2 行目を `rollback-required: <yes|no>` とするコメントで、比較期間と試行期間、各指標の値と分母、目標値、品質の対抗指標の判定、品質悪化による巻き戻し要件に当たるかを書く。記録は数値の根拠に使った抽出 JSON の保管場所（作業ログまたは手元のパス）と実行したコマンドも書く。5 ラウンド以上の割合が目標値に届かなくても（割合が目標値を上回っても）、それだけでは自動で巻き戻さず、hatai の判断に上げる。主担当の継続を試行後の通常運用に採用するかどうかも、hatai の判断に上げる。
 
 ### 試行後の片付け
 
-hatai が結果を見て主担当の継続を採用しないと決めたときは、新しい PR への適用が止まっていることを確かめ、Issue #1028 に判断を記録し、skill `command-team` の「主担当の継続（Issue #1028 の試行）」と関連手順を除去する revert PR を作る。revert PR も通常のレビューと QA を通し、URL を Issue #1028 に記録する。
+hatai が結果を見て主担当の継続を採用しないと決めたときは、新しい PR への適用が止まっていることを確かめ、Issue #1028 に判断を記録し、skill `command-team` の「主担当の継続（Issue #1028 の試行）」と関連手順を除去する revert PR を作る。revert PR も通常のレビューと QA を通し、URL を Issue #1028 に記録する。この判断による revert は品質悪化時の巻き戻しではないため、rollback の完了コメントは不要である。
 
 品質悪化による巻き戻し要件に当たらず、hatai が採用すると決めたときは、試行の開始記録・期間・測定・巻き戻しの条件と Issue #1028 の番号を外し、主担当の継続を通常運用の手順として書き直す PR を作る。その PR も通常のレビューと QA を通す。採用・不採用の判断が出るまで、試行の節と関連手順を勝手に削らない。
 
 ### 品質悪化時の巻き戻し
 
-品質の対抗指標のどれかが比較期間より悪化したときは、試行を巻き戻す。悪化は、分母を付けた率または件数が比較期間より悪いことで判定する。分母が 0 で比べられない指標は悪化とも改善とも判定せず、結果に `判定不能` と書いて hatai の判断に上げる。巻き戻すときは、まず新しい PR への主担当の継続の適用を止め、Issue #1028 に悪化した指標と分母を記録し、skill `command-team` の「主担当の継続（Issue #1028 の試行）」と関連手順を除去する revert PR を作る。revert PR も通常のレビューと QA を通す。適用を止めたことと revert PR の URL を Issue #1028 に記録する。
+品質の対抗指標のどれかが比較期間より悪化したときは、試行を巻き戻す。悪化は、分母を付けた率または件数が比較期間より悪いことで判定する。分母が 0 で比べられない指標は悪化とも改善とも判定せず、結果に `判定不能` と書いて hatai の判断に上げる。巻き戻すときは、結果コメントの 2 行目を `rollback-required: yes` とし、悪化した指標と分母を結果コメントに書く。`measurement-due` の間は新しい PR への主担当の継続の適用を止めたままにする。
+
+revert PR では、skill `command-team` の「主担当の継続（Issue #1028 の試行）」と関連手順を除去する。PR 本文に `owner-continuity-trial-rollback start=<開始日> end=<終了日>` を書き、再開時に同じ文字列を GitHub の PR 本文で検索する。open または merged の revert PR があれば新たに作らずその PR を使い、マージ済みでないものはマージを進める。closed でマージされていないものだけがあるときは、巻き戻しを省略した理由を推測せず人間に確かめる。revert PR も通常のレビューと QA を通す。revert PR がマージされた後に限り、Issue #1028 に次の 1 行で始まる完了コメントを残す。revert PR の作成・レビュー・マージの途中で巡回やスレッドが止まっても、完了コメントが無い限り状態は `measurement-due` のままなので、次の巡回で未完の段から再開できる。
+
+```text
+<!-- owner-continuity-trial-rollback-complete start=<開始日> end=<終了日> revert=<revert PR の URL> -->
+```
 
 ## 週次: 長命 PR の棚卸し
 
