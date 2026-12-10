@@ -146,3 +146,18 @@ PR: #1127
 - 失敗の筋: 将来の駆動実装が remote debugging port や Node inspector を外部へ公開したり、利用者プロファイルに接続したりする。確かめ方: `references/command-surface.md` で loopback 限定、起動後の debug 用 listen address と所有の確認、run 専用プロファイル、未知のインスタンスへの接続拒否を確かめる。
 
 外した筋: 既存 `verify-run` の実行を壊す筋は、実行本体に変更を入れない差分なので最終版から外した。代わりに full verify で退行が無いことを確かめる。`HOME` の引き渡し、共有ホスト上の loopback 接続元、`SHA256SUMS` を読む側の手順、worktree metadata の下を指す上書きに関する印の無い nit は、implement-issue の決まりどおりこの round では直さない。
+
+## 実装者メモ（round 5・印の nit だけを直す round。通算 3 回目）
+
+対象 head: b2fec282618a577da577538a269a32fd7d3a1c9f
+PR: #1127
+
+レビュー指摘（run 7596612070 codex approve・`[文書のずれ]` の印付き nit 1 件、run 7596613064 claude approve・`[文書のずれ]` の印付き nit 1 件。ともに head b1af52ecedcde994cf2d2a900306f5c9194850bf）への対応。両者とも approve のため、印の nit だけを直す round（レビューのラウンド数に数えない。この PR では通算 3 回目）として入った。
+
+1. 詰まった箇所: PR #1127 round 2 再確認の Codex と Claude の nit で、round 4 の説明が早期失敗時に観測行まで消えるように読めることと、`network_check` に到達しない run の欠け方を書いていないことが分かった。`observe_sockets`、`network_check`、seed 読み取りと操作後の判定行に照合し、観測行・失敗の印・集計行・判定行の残る条件を分けて書いた。
+2. 曖昧だった文: 「`network_check` まで進まずに止まった run では、集計行・`network_check` の失敗の印・判定行は無く、最初の HTTP 要求の前に止まった run では `network.txt` も無い」を足す。（PR #1127 round 2 再確認の Claude nit）
+3. 仮定と解釈: 実行本体を変えず、現行の失敗時の記録条件を証拠形式に明示する意味と解釈した。証拠表を中断位置ごとの完全な状態一覧には広げず、レビューで指摘された `network_check` 内の早期失敗、`network_check` 未到達、最初の HTTP 要求前の停止、集計行の書き込み失敗に限定して現行実装へ合わせた。`[文書のずれ]` の無い nit は implement-issue の決まりどおり直していない。
+4. 足りなかった情報・検証手段: 早期失敗や中断時の証拠一式を実際に生成したわけではなく、失敗経路は `verify-run` のコードを読んで確認した。full verify では既存の成功経路の退行が無いことを確かめる。
+5. 改善案: 証拠形式を書くときは、検査の中で失敗した場合・その検査に進む前に止まった場合・証拠の書き込み自体に失敗した場合を分けて確認する。
+
+使ったスキル: implement-issue、receiving-code-review、writing-for-agents、ja-text-communication、stop-ai-slop-jp
