@@ -469,18 +469,18 @@ must-fix: <対応した内容。直さずに反論した指摘は「反論した
 別 Issue: <別 Issue に回した指摘と理由 1 行。無ければ「なし」>
 ```
 
-`reviewer-version:` の行は、処理したレビューの reviewer-version 行から写す。値は `instructions`・`action`・`model`・`taxonomy` の 4 つを順番どおりに書き、版の組を自由文にしない。レビューが版の記録の導入前のもので reviewer-version 行を持たないときだけ、欠けた値を `unknown` とする。
+レビューを処理した round では、`reviewer-version:` の行は、処理したレビューの reviewer-version 行から写す。値は `instructions`・`action`・`model`・`taxonomy` の 4 つを順番どおりに書き、版の組を自由文にしない。レビューが版の記録の導入前のもので reviewer-version 行を持たないときだけ、欠けた値を `unknown` とする。
 
-`review:` の行は、すべてのラウンドサマリーに必ず入れる。そのサマリーが処理したレビューの委託記録コメント ID とレビュー対象の head SHA を書く。失敗して投稿が無かった実行の ID ではなく、実際に投稿があったレビューの `run=` と同じ ID を使う。委託記録 ID または対象 SHA を確かめられないときは、推測で埋めず、「止まる条件」の委託の結果を投稿に結び付けられない場合として止まる。
+`review:` の行は、すべてのラウンドサマリーに必ず入れる。レビューを処理した round では、そのサマリーが処理したレビューの委託記録コメント ID とレビュー対象の head SHA を書く。失敗して投稿が無かった実行の ID ではなく、実際に投稿があったレビューの `run=` と同じ ID を使う。委託記録 ID または対象 SHA を確かめられないときは、推測で埋めず、「止まる条件」の委託の結果を投稿に結び付けられない場合として止まる。レビュー結果を介さない修正指示だけを処理した round（CONFLICTING の解消だけ、人間のレビューによる修正だけなど）のラウンドサマリーでは、`Reviewer: none`、`reviewer-version: none`、`review: none`、`verdict: none` と書く。この形を使えるのは、その round で処理したレビューが 1 件も無いときだけで、`must-fix:` の行には修正依頼への対応を書く。レビューの処理と修正依頼の解消を同じ round で行ったときは通常の形を使い、直前のレビューの `run=` と head を `review: none` の round に写さない。`review: none` を書く round では、委託記録 ID が無いことを理由に「委託の結果を投稿に結び付けられない」停止条件に入らない。
 
-主担当の継続の 2 週間試行の対象の PR では、ラウンドサマリーに次の 2 行も必ず入れる。`<model>` はその round の委託で使った主担当のモデル、`<secondary>` は現在有効な副担当の agent とする。交代が無い round では `owner-change: no reason=none` と書く。交代があった round では `owner-change: yes from=<前の主担当> to=<新しい主担当> reason=<quota|environment|hatai> handoff=<引き継ぎ台帳のコメント URL>` と書く。交代の有無と理由を省略したり、自由文に置き換えたりしない。
+主担当の継続の 2 週間試行の対象の PR では、ラウンドサマリーに次の 2 行も必ず入れる。`<model>` はその round の委託で使った主担当のモデル、`<secondary>` は現在有効な副担当の agent とする。レビュー結果を介さない修正指示だけを処理した round では、その round の委託が無いため `model=none` とする。交代が無い round では `owner-change: no reason=none` と書く。交代があった round では `owner-change: yes from=<前の主担当> to=<新しい主担当> reason=<quota|environment|hatai> handoff=<引き継ぎ台帳のコメント URL>` と書く。交代の有無と理由を省略したり、自由文に置き換えたりしない。
 
 ```text
 owner: primary=<agent> model=<model> secondary=<secondary>
 owner-change: no reason=none
 ```
 
-主担当の継続の試行の対象で、抜き取り対象の通常 PR（PR 番号を 4 で割った余りが 0）では、さらに `sampling:` の行を必ず入れる。抜き取りを委託しなかったときは `sampling: skipped reason=<owner-overlap|no-independent-reviewer> head=<対象 SHA>`、独立した抜き取りを委託したときは `sampling: done agent=<agent> run=<委託記録のコメント ID> head=<レビュー対象の SHA>` と書く。同じ round で実施と省略の両方があったときは、SHA・委託 ID ごとに複数行を書き、どちらか一方だけで丸めない。`<委託記録のコメント ID>` は、その round の抜き取りレビューの末尾行の `run=` と同じ値で、その実行を委託した `[review-request]` コメントの ID である。失敗して投稿が無かった実行の ID ではなく、実際に投稿があった再委託の ID を使う。どちらでもない自由文にしない。抜き取り対象でない PR と高リスクの PR ではこの行を書かない。
+主担当の継続の試行の対象で、抜き取り対象の通常 PR（PR 番号を 4 で割った余りが 0）では、さらに `sampling:` の行を必ず入れる。レビュー結果を介さない修正指示だけを処理した round では `sampling: none` と書く。それ以外の round で、抜き取りを委託しなかったときは `sampling: skipped reason=<owner-overlap|no-independent-reviewer> head=<対象 SHA>`、独立した抜き取りを委託したときは `sampling: done agent=<agent> run=<委託記録のコメント ID> head=<レビュー対象の SHA>` と書く。同じ round で実施と省略の両方があったときは、SHA・委託 ID ごとに複数行を書き、どちらか一方だけで丸めない。`<委託記録のコメント ID>` は、その round の抜き取りレビューの末尾行の `run=` と同じ値で、その実行を委託した `[review-request]` コメントの ID である。失敗して投稿が無かった実行の ID ではなく、実際に投稿があった再委託の ID を使う。どちらでもない自由文にしない。抜き取り対象でない PR と高リスクの PR ではこの行を書かない。
 
 このステップで止まる条件（「止まる条件」の表の行）: `error:` が `設定の不備:` で始まる `failed`（再委託しない）、委託の結果を投稿に結び付けられない、round 4 以降のセキュリティ停止、ラウンドサマリーの履歴から round の記録を確かめられない、委託が 2 回連続で `failed`、Draft の解除の直前の `effective` の JSON の `missing` に担当が入る。
 
