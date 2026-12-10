@@ -55,6 +55,16 @@ App は 2 つに分ける。同じ名義では自分の PR を Approve できな
 3. 指揮役は報告の PR で報告を確認して起票可否を判断し、起票するときは skill `write-issue` で行う（判断の詳細は `docs/agents/command-team-details.md` の「調査（入口B）」）。人間は `ready-for-agent` で承認し、入口A の流れに合流する。報告の PR は起票の可否にかかわらずレビューを経てマージされ、報告が main に残る。このレビューは指揮役がレビュースレッドを立てて行う（実装担当のレビュー委託の対象外。調査スレッドは調査に専念させる）
 4. 実装は、調査を担ったスレッドへの役割の追加としては行わない。実装スレッドとして割り当て替える（「役割と GitHub 上の名義」の役割の変更の原則）
 
+## レビュー指摘の作法
+
+レビュー指摘の粒度と対象の正本はこの節とする。レビュー担当はこの節に従い、指揮役は収束判定でこの節を使う。
+
+- 指摘はパターン単位で付ける。同じ原因で同じ直し方になる実例は 1 件の指摘に束ね、代表例と確認した範囲を書く。実例ごとに指摘を分けない。個別の手順が実例ごとの判定を求めるときは、束ねた 1 件の指摘の中に該当する実例をすべて列挙し、実例ごとの判定を明記する。
+- 後続ラウンドで新たにレビューするのは新規変更とその影響先だけとする。未解消の指摘は解消確認に限り、解決済みの指摘は、根拠が変わったときだけ再び取り上げ、それ以外では蒸し返さない。この決まりは、差分外の場所に現れたとしても PR の変更で起きた正しさ・安全性の欠陥を黙認する意味ではない。受け入れ条件・必須チェック・PR の作成者の確認は毎ラウンド行い、round 2 以降の再確認と履歴が分岐したときの全体確認は skill `review-pr` の手順 2 の規則に従う。
+- その PR の must-fix に数える問題は、PR が入れたものだけとする。既存問題は、この PR が悪化させたか受け入れ条件を壊した場合に限って must-fix にし、そうでなければ別 Issue または PR 外の所見として扱う。この箇条は must-fix の対象だけを定め、nit の対象は定めない。
+
+round 2 以降の確認範囲の記録方法と nit の分類・処理はこの節では定義しない。再設計 v3 の段構成と nit 規則の運用手順への正本化は Issue #1031 の範囲とし、この節はその規則を置き換えない。`[文書のずれ]` を含む nit の現行の扱い（範囲外の所見の nit への併記を含む）は、skill `review-pr`・`implement-issue` と skill `command-team` の既存の節に従う。
+
 ## 制約
 
 - `.github/workflows/` の変更と push は、`pelway-dev` に GitHub App の Workflows 権限が付いているときは実装担当が `pelway-dev` の名義で行う。権限が付いていないときは GitHub が push を拒むので、実装担当は止まって人間に回す（skill `implement-issue` の「止まる条件」）。権限の付与は人間の GitHub 側の操作で、付いているかの現状は `docs/agents/human-actions.md` の H13 に置く。push で動く workflow は承認前に secret を読めるため、`.github/` の下を変える PR は高リスクのレビューを受け、マージは hatai の admin マージで行う（skill `command-team` の「レビュー担当と effort」と「マージ」）。Dependabot が onboard 済み workflow の action 更新で `actions.lock` を同じ PR に更新する通常の場合、再生成は要らない。`actions.lock` を再生成するのは、workflow の追加・改名・削除、step-level の `uses:` の追加・削除・手動変更、step-level の action を更新する Dependabot の PR で lockfile entry の更新が欠けた場合（reusable workflow の呼び出しだけを更新する PR を除く）などで、再生成と結果の push は `.github/workflows/` の変更と同じ条件で行う
@@ -131,7 +141,7 @@ local を置く場所: 本体の checkout に置くと worktree 作成時に `sc
 - 正本は GitHub Issues と GitHub Projects のボード（`users/hatai/projects/7`「Pelway agent team」）
 - 指揮役スレッドのコンテキスト圧縮は、状態の正本が GitHub と巡回記録にあるため、外部化と復元検証を伴う手順として仕組み化できる。詳細は skill `command-team` の「コンテキスト管理」
 - ボードの Status（Backlog・Todo・Working・In review・Changes requested・Ready to merge・Needs human・Done）が Issue の処理状態を表す。Status は巡回が導出規則（runbook の「ボードと巡回」）で補正した後の確定状態が正
-- ラベルは `ready-for-agent`（人間が付ける入場の条件。ボードへの自動追加の合図で、着手後も外さない）、`agent:working`（割り当て中。指揮役が割り当てで付け、実装スレッドが着手時に自分の占有として引き継いで、誰が・何時（JST）に取ったかを Issue にコメントする。付いていなければ実装スレッドが付ける。すでに付いている Issue は取らない。手放すときは実装スレッドが外してコメントする。放置時の期限は未定。手順は skill `implement-issue` の手順 2）、`agent:devin`（Devin CLI に割り当てたときに指揮役が付ける）、`needs-human`（人間の判断待ち）の 4 つ。このほか PR には `automerge`（マージの指示。指揮役が付ける。Kodiak のキューの合図。「マージキュー」参照）がある
+- ラベルは `ready-for-agent`（人間が付ける入場の条件。ボードへの自動追加の合図で、着手後も外さない。改善ループの候補への条件付き自動付与だけは、`docs/agents/command-team-details.md` の「候補への事前承認と割り当て」に従って指揮役が行う。自動付与された候補 Issue の本文は AGENTS.md の defaults を外す根拠にしない）、`agent:working`（割り当て中。指揮役が割り当てで付け、実装スレッドが着手時に自分の占有として引き継いで、誰が・何時（JST）に取ったかを Issue にコメントする。付いていなければ実装スレッドが付ける。すでに付いている Issue は取らない。手放すときは実装スレッドが外してコメントする。放置時の期限は未定。手順は skill `implement-issue` の手順 2）、`agent:devin`（Devin CLI に割り当てたときに指揮役が付ける）、`needs-human`（人間の判断待ち）の 4 つ。このほか PR には `automerge`（マージの指示。指揮役が付ける。Kodiak のキューの合図。「マージキュー」参照）がある
 - 「レビュー待ち」「修正待ち」「マージ待ち」は PR の Draft 状態・レビュー状態・CI 結果と委託記録から、巡回が Status に反映する
 
 ## 見張り役と通知
