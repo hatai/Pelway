@@ -57,6 +57,20 @@
 - 失敗の筋: 比較期間には `owner:` の行が無いため、同一 PR 内比較を owner 行だけで数えると試行前後で母集団が揃わない
   確かめ方: `docs/agents/command-team-details.md` の「測定と記録」の同一 PR 内比較を読み、比較期間と試行期間で共通に使える実際のレビュー担当の agent で数え、model の格上げを新規レビュー担当に数えないことを確認する
 
+
+## 失敗の筋（round 4 の最終）
+
+- 失敗の筋: 開始記録の投稿時刻を開始日と照合しないと、過去の開始日でも有効になり、14 暦日分を適用していないのに測定と結果記録へ進める
+  確かめ方: `docs/agents/command-team-details.md` の「開始の記録と期間」を読み、開始記録の `created_at` が開始日の `00:00:00Z` より前のものだけを有効とすることを確認する
+- 失敗の筋: 結果コメントがあるだけで試行を `closed` にすると、品質悪化の記録直後に巡回が止まったとき巻き戻しが再開されない
+  確かめ方: `docs/agents/command-team-details.md` の「巡回での運用」と「品質悪化時の巻き戻し」を読み、`rollback-required: yes` では revert PR のマージを確かめた完了コメントがあるまで `measurement-due` のままで、未完の段から再開することを確認する
+- 失敗の筋: 抽出 JSON が期間外のレビューも含むのに `round_count` や全指摘を使うと、期間後に進んだ round や期間外の指摘を比較期間・試行期間の結果に混ぜる
+  確かめ方: `docs/agents/command-team-details.md` の「測定と記録」を読み、指標 1 は期間末時点の到達 round、指標 2・3 は `in_period` が true のレビューだけで数えることを確認する
+- 失敗の筋: 後続修正・revert の追跡期間が比較期間と試行期間で違うと、古い期間ほど長く観測できる分だけ品質が悪く見える
+  確かめ方: `docs/agents/command-team-details.md` の「測定と記録」を読み、両期間とも対象期間の開始日から終了日の 7 日後までの 21 暦日に固定し、試行の最終結果を終了日の 8 日後まで待つことを確認する
+- 失敗の筋: 主担当と抜き取り担当が同じ agent になると、委託ガードで独立した抜き取りを立てられず、主担当の指摘を抜き取りだけの発見に誤って数える
+  確かめ方: `.agents/skills/command-team/SKILL.md` の主担当の継続の節と `.agents/skills/implement-issue/SKILL.md` のラウンドサマリーを読み、重なったときは抜き取りを委託せず `sampling: skipped reason=owner-overlap` と記録し、実施時だけ `sampling: done agent=<agent>` とすることを確認する
+
 ## 実装者メモ（round 1）
 
 対象 head: e1a401013955fe50f94e2c7503b642314d7704d3
@@ -107,3 +121,16 @@
 5. 改善案: 率の目標値を書くときは、良い向き（大きいほど良いか、小さいほど良いか）と上限・下限を受け入れ条件に書く
 
 使ったスキル: `.agents/skills/implement-issue`、`.agents/skills/writing-for-agents`
+
+## 実装者メモ（round 4）
+
+対象 head: 091c53aaef573c06afc3b2d49b4191517f288a5e
+
+1. 詰まった箇所: 抜き取り担当と主担当が重なったときの扱い。即席の代替担当にすると測定の意味が変わるため、独立した抜き取りは行わず、ラウンドサマリーに skip を残す形にした
+2. 曖昧だった文: マージ後の修正・revert をどこまで追うか。両期間で同じ長さにする必要があるため、対象期間の開始日から終了日の 7 日後までの 21 暦日と決め、試行の最終結果は終了日の 8 日後以降に限るとした
+3. 仮定と解釈: 比較期間の抜き取りは `sampling:` の行が無いため、高リスクでない通常の PR で PR 番号が 4 の倍数、sampling 担当のレビューが主担当とは別の `[review-request]` に結び付くものだけを抜き取りとみなす。区別できない PR は 0 件にせず `判定不能` にする
+4. 足りなかった情報・検証手段: `TMPDIR=/ mise run verify` は `deny-check` で失敗した。`p521 0.14.0` の RUSTSEC-2026-0662 と `ecdsa 0.17.0`・`p521 0.14.0` の yanked 検出で、変更を stash した同じツリーでも `TMPDIR=/ mise run deny-check` が exit=1 で再現したため、この round の文書変更とは無関係の外部 advisory 更新と切り分けた。`deny.toml`・`Cargo.lock` はこの docs-only PR に混ぜず、push は詳細文書の手順に従って `PELWAY_AGENT_SKIP_VERIFY_GATE=1` を使う
+5. 改善案: 期間比較の指標には、追跡窓の長さと役割の記録形式を受け入れ条件に書く
+
+使ったスキル: `.agents/skills/implement-issue`、`.agents/skills/writing-for-agents`
+
