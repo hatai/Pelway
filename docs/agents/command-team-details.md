@@ -77,7 +77,7 @@ python3 -I scripts/review-extract --start <開始日> --end <終了日> > <scrat
 
 開始前に固定する指標は次の 4 種である。率には必ず分母を書き、p95 などの裾の値には件数を書く。抽出できなかった指標は 0 件とせず `判定不能` と書く。期間の外のレビューは、`in_period` が true のレビューだけを使う以下の集計には入れない。ただし round の再構成と指標 3 の「以前の round に登場したか」の判定だけは、下で限定するとおり期間前の履歴を使う。
 
-抽出 JSON の `round`、`round_count`、`in_period_round_count`、`round_assignment` は測定に使わない。これらは抽出実行後に投稿されたラウンドサマリーで変わりうるため、round は測定締切までに作られた証跡から PR ごとに再構成する。測定締切は、試行終了日の 8 日後の `00:00:00Z` とする。比較期間の再構成にも同じ測定締切を使う。抽出はこの時刻以降にだけ行うため、締切前に作られたコメントは結果を再現できる。再構成には、抽出 JSON のレビューに加えて、その PR の Issue コメントを次のコマンドで取得する。出力には自由文の本文を入れず、照合に使う ID・作成時刻・更新時刻・作成者・定型行だけを返す。
+抽出 JSON の `round`、`round_count`、`in_period_round_count`、`round_assignment` は測定に使わない。これらは抽出実行後に投稿されたラウンドサマリーで変わりうるため、round は測定締切までに作られた証跡から PR ごとに再構成する。測定締切は、比較期間と試行期間のそれぞれについて、その期間の終了日の 8 日後の `00:00:00Z` とする。抽出は試行期間の測定締切以降にだけ行うため、両期間の測定締切前に作られたコメントは結果を再現できる。再構成には、抽出 JSON のレビューに加えて、その PR の Issue コメントを次のコマンドで取得する。出力には自由文の本文を入れず、照合に使う ID・作成時刻・更新時刻・作成者・定型行だけを返す。
 
 ```bash
 scripts/agent-gh dev api --paginate repos/hatai/Pelway/issues/<PR 番号>/comments --jq '.[] | {id,created_at,updated_at,user:{login:.user.login,type:.user.type},lines:[(.body // "") | split("\n")[] | select(startswith("### review round ") or startswith("Reviewer: ") or startswith("verdict: ") or startswith("review: ") or startswith("[review-request] ") or startswith("sampling: ") or startswith("owner: ") or startswith("owner-change: "))]}'
