@@ -71,6 +71,26 @@
 - 失敗の筋: 主担当と抜き取り担当が同じ agent になると、委託ガードで独立した抜き取りを立てられず、主担当の指摘を抜き取りだけの発見に誤って数える
   確かめ方: `.agents/skills/command-team/SKILL.md` の主担当の継続の節と `.agents/skills/implement-issue/SKILL.md` のラウンドサマリーを読み、重なったときは抜き取りを委託せず `sampling: skipped reason=owner-overlap` と記録し、実施時だけ `sampling: done agent=<agent>` とすることを確認する
 
+
+## 失敗の筋（round 5 の最終）
+
+- 失敗の筋: 抜き取り担当が確認保留で振り替えられた後に独立性を確かめないと、主担当と同じ agent が同じ SHA を重ねてレビューし、`sampling: done` とも `owner-overlap` とも記録できない
+  確かめ方: `.agents/skills/command-team/SKILL.md` の「主担当の継続（Issue #1028 の試行）」と `.agents/skills/implement-issue/SKILL.md` の手順 8 を読み、主担当の交代と確認保留の振り替えを適用した後に独立性を確かめ、独立した担当を確保できない round は `sampling: skipped reason=<owner-overlap|no-independent-reviewer>` で必要な実行から外すことを確認する
+- 失敗の筋: 試行期間の round を抽出 JSON の `round` や `round_count` で数えると、期間末後に投稿されたラウンドサマリーで同じレビューの round が変わり、5 ラウンド以上の割合と round 別の must-fix 率が抽出時刻で変わる
+  確かめ方: `docs/agents/command-team-details.md` の「測定と記録」を読み、抽出 JSON の round 系の値を使わず、期間末前の有効なラウンドサマリーと head SHA から再構成し、再構成できない PR は `判定不能` とすることを確認する
+- 失敗の筋: 同じ PR で `sampling: done` と `sampling: skipped` の round が混ざるのに PR 単位で skip とすると、有効な独立した抜き取りの実績まで分母から落ちる
+  確かめ方: 同じ節を読み、skip はその round だけに適用し、期間内に有効な独立した抜き取りレビューが 1 件でもある PR は分母に残すことを確認する
+- 失敗の筋: 委託記録の `to:` だけで抜き取りを判定すると、主担当・再委託・抜き取りで同じ agent の委託を区別できず、役割を取り違える
+  確かめ方: `.agents/skills/implement-issue/SKILL.md` のラウンドサマリーの形と `docs/agents/command-team-details.md` の抜き取り集計を読み、`sampling: done agent=<agent> run=<委託記録のコメント ID>`、レビュー末尾行の `run=`、同じ PR の `[review-request]` の ID・`head:`・`to:`・作成時刻を突き合わせることを確認する
+- 失敗の筋: rollback PR を本文の目印だけで探すと、公開リポジトリでは誰でも同じ `start`・`end` を書いた fork PR を開き、指揮役に外部の差分を rollback として採用させられる
+  確かめ方: `docs/agents/command-team-details.md` の「品質悪化時の巻き戻し」と「巡回での運用」を読み、作成者 `app/pelway-dev`、フォークでないこと、base が `main`、同じ目印、一致ちょうど 1 件を候補検索と `closed` 判定の両方で確かめることを確認する
+- 失敗の筋: rollback PR の作成からマージまでの途中で巡回が止まると、URL が記録されず同じ rollback を二重に作るか、無関係な PR を完了記録に書く
+  確かめ方: 同じ節を読み、rollback PR をマージ前または採用時に `owner-continuity-trial-rollback-pr` のコメントで Issue #1028 に記録し、完了コメントの URL がちょうど 1 件の記録と一致することを確認する
+- 失敗の筋: rollback PR が状態判定と完了コメントの手順まで消すと、Kodiak の非同期マージ後の次の巡回では main に再開入口が残らず、完了コメントを書けない
+  確かめ方: 同じ節を読み、運用の適用を止める rollback PR と、完了コメントを確認した後の片付け PR に分け、状態判定・完了記録の手順を rollback PR では残すことを確認する
+- 失敗の筋: 終了日の翌日に抽出した JSON を 8 日後に投稿すると、その間のラウンドサマリーで抽出済みの round が変わり、結果の根拠が再現できない
+  確かめ方: `docs/agents/command-team-details.md` の「測定と記録」を読み、抽出も結果コメントの投稿も終了日の 8 日後の `00:00:00Z` 以降に限ることを確認する
+
 ## 実装者メモ（round 1）
 
 対象 head: e1a401013955fe50f94e2c7503b642314d7704d3
@@ -134,3 +154,15 @@
 
 使ったスキル: `.agents/skills/implement-issue`、`.agents/skills/writing-for-agents`
 
+
+## 実装者メモ（round 5）
+
+対象 head: 2b4f6787cfb51c6aedce8faa4bb0616be3951b2c
+
+1. 詰まった箇所: `.agents/skills/implement-issue/SKILL.md` の抜き取り。重複判定が確認保留の振り替えより前にあり、振り替え後に同じ agent になると記録できなかったため、交代と振り替えを適用した後の実効担当で判定し、投稿の無い失敗後の再委託で新たに重なった場合も skip にそろえた
+2. 曖昧だった文: 「open または merged の revert PR があれば新たに作らずその PR を使い、マージ済みでないものはマージを進める」（`docs/agents/command-team-details.md` の「品質悪化時の巻き戻し」）
+3. 仮定と解釈: rollback PR は作成者 `app/pelway-dev`・フォークでない・base が `main`・同じ目印・状態を問わず候補 1 件に限り、Issue #1028 の rollback PR 記録を再開の正本にする。適用停止と完了記録の手順除去は分け、完了コメントを確認するまで状態判定の入口を main に残す。round は抽出 JSON の再計算値ではなく期間末前のラウンドサマリーと head SHA から再構成し、証跡不足は 0 ではなく `判定不能` とする
+4. 足りなかった情報・検証手段: 文書手順の意味を直接確かめる実行済みの巡回環境が無いため、受け入れ条件は手順の照合に留めた。`TMPDIR=/ mise run verify` は `p521 0.14.0` の RUSTSEC-2026-0662 と `ecdsa 0.17.0`・`p521 0.14.0` の yanked 検出で `deny-check` に失敗し、変更を HEAD の版に戻した同じツリーでも `TMPDIR=/ mise run deny-check` が exit=1 で再現した。依存更新は混ぜず push は `PELWAY_AGENT_SKIP_VERIFY_GATE=1` を使った。標準の resign は core API rate limit で失敗したため、同じ tree のコミットを `scripts/agent-gh dev api graphql` の `createCommitOnBranch` で作り直して署名付け替えた
+5. 改善案: 外部から差し替えられる運用の採用・巻き戻し手順では、候補の認証（作成者・フォーク・base・件数）と、手順自体を消す変更の二段階化を受け入れ条件に書く
+
+使ったスキル: `.agents/skills/implement-issue`、`.agents/skills/writing-for-agents`、`.agents/skills/diagnosing-bugs`（Phase 2 の退避再現）
