@@ -51,3 +51,24 @@
 - 失敗の筋: 更新責任と更新タイミングが無く、構成や不変条件を変える PR で文書だけが古いまま残る。
   確かめ方: 「更新責任とタイミング」で、構成・信頼境界・承認や状態遷移・監査の不変条件・検証やマージの関門を変える PR の実装担当が見直すことと、見直す変更の例を読む。
 - 外した筋: なし。
+
+## 検証記録（round 2）
+
+- 1 回目の `TMPDIR=/dev/shm/pelway-1113-round2-tmp mise run verify` は終了コード 1。`scripts/tests/agent-gh-verify-gate.test.sh` の `verify_record_inherits_lock` だけが失敗し、出力は `early=1`、`mv_done=no` だった。
+- 切り分けでは、同じ作業ツリーでの単体実行 `TMPDIR=/dev/shm/pelway-1113-gate-test-current bash scripts/tests/agent-gh-verify-gate.test.sh` と、round 2 の変更を載せない `TMPDIR=/dev/shm/pelway-1113-gate-test-base scripts/red-check HEAD -- bash scripts/tests/agent-gh-verify-gate.test.sh` がどちらも終了コード 0 だった。失敗は同時実行の検査が多い環境で起き、試験内の最初の verify が待ち合わせに間に合わなかった不安定さと判断し、差分を変えずに全体をやり直した。
+- 2 回目の `TMPDIR=/dev/shm/pelway-1113-round2-verify-rerun mise run verify` は終了コード 0。`script-test: 99 tests ok`、`Finished in 586.89s` だった。
+- 実装コミット後の `mise run pr-size` は終了コード 0 で `pr-size: +115 / -0（追加の上限 800、削除の上限 2000）` だった。
+
+## 実装者メモ（round 2）
+
+対象 head: bc5879818944324534ee83666ff2cd8aa3a59f10
+
+1. 詰まった箇所: 手順 9: TCB 一覧が無いままの先行マージで、受け入れ条件の相互リンクと Issue の自動クローズをどう分けるかが分かれ目だった。あわせて、verify の `verify_record_inherits_lock` が同時実行の多い環境で不安定に失敗した
+2. 曖昧だった文: 「#1091 の TCB 一覧と相互にリンクされる。」（Issue #1113「受け入れ条件」）
+3. 仮定と解釈: hatai の実施方法の記録にある「PR のレビュー委託とマージ関門は通常の流れどおり」を受けて入力文書は先行して進めるが、相互リンクが未完の Issue をこの PR で自動クローズしないと解釈した。#1091 の一覧を追加する PR が一覧から本書へリンクし、本書の Issue #1091 参照を一覧への直接リンクに更新して、両方向が main にそろったことを確認してから #1113 を閉じる。一覧を待つ解釈と、この PR で #1113 を閉じる解釈は採らなかった
+4. 足りなかった情報・検証手段: TCB 一覧の予定パスが無く、本書からの直接リンクは #1091 側の PR に残る。#1033 は組み込みの実施ではなく、測定結果を見て組み込みの可否を判断する Issue だった。現行デモが状態と承認台帳をメモリに持つため、PostgreSQL・gateway の説明は目標構成と明示する必要があった
+5. 改善案: `.agents/skills/write-issue/SKILL.md` の受け入れ条件の書き方に「依存する後続 PR で完成する条件は、どの PR が両側を更新し、どの時点に元の Issue を閉じるかを書く」を足す
+
+慣行からの逸脱: implement-issue 手順 7 の「`Closes #<N>` を入れる」から外れ、この PR では概要行だけを `Refs #1113` にする。根拠は、相互リンクの受け入れ条件が未完であること、レビュー round 1 の must-fix、通常のレビュー委託とマージ関門で進める hatai の実施方法の記録（https://github.com/hatai/Pelway/issues/1113#issuecomment-7583705562 ）で、範囲は PR #1125 の参照形式だけとする。
+
+使ったスキル: implement-issue、write-pull-request、writing-for-agents、stop-ai-slop-jp、ja-text-communication、`.agents/skills/diagnosing-bugs`
