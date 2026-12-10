@@ -26,5 +26,6 @@ v0.7の技術選定を、既存のOSSと競合の構成と比べた調査です�
 |---|---|
 | [サンドボックス隔離の測定](sandbox-isolation-measurements.md) | WSL2+rootless PodmanでのgVisor（runsc）とcrunの比較。起動時間、syscall互換性、資源使用量、egress拒否、KVM可否 |
 | [Slint と Tauri＋React のクライアント比較](slint-tauri-client-measurements.md) | Slint 1.18.1 と Tauri を比較した過去の測定記録。読み上げ時の ListView の重さ（#3867）、可変高の仮想リスト、#10861 の再現可否、wry の Linux のインライン変換、型生成（ts-rs/specta）、wasm-opt の WASM サイズ |
+| [Pelway デスクトップの検証駆動面の調査](verify-pelway-driving.md) | Electron/CDP での起動・入力・DOM 観測・スクリーンショット取得の実測、Playwright Electron・wdio-electron-service・Electron Stagewright・OS レベル自動化・API 駆動の比較、verify-pelway の骨格と段階導入の推奨 |
 
 v0.7 の技術選定に含める文書の判定は「MVP前に検証」「将来の候補」「見送り」の3つです。開発環境（AI 開発チーム）の道具の調査は、文書ごとのおすすめに従います。記載は公式ドキュメントと公開リポジトリにもとづき、実機での検証はしていません（測定報告を除く）。
