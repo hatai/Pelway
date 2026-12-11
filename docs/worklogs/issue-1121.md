@@ -97,7 +97,7 @@
 
 ## 実装者メモ（round 5）
 
-対象 head: 85e10fe3af6272e4e4a09830b95f53fca7d94c7c
+対象 head: 678b60ddfbe7ad1a6dd604e293bc05bd4df98e29
 
 1. 詰まった箇所: 手順 9「Request changes のとき」: must-fix は、既存の同名項目を保持する登録 script が検証済みと違う起動設定を通常環境に残し得る点と、検証環境の親に T3 の変数が無いと継承の遮断を判定できない点だった。既存項目を自動で上書きするか、不一致なら止めるかを迷い、後者にした。手順 6 の `mise run verify` は exit 1（実時間 414.79 秒、6 分 54 秒）。失敗は `script-test` の 99 件中 2 件。`.agents/skills/verify-pelway/verify-run.test.sh` は同じ 6 件で、`scripts/red-check origin/main -- bash .agents/skills/verify-pelway/verify-run.test.sh` も exit 1 で同じ 6 件に失敗した。この sandbox では `/tmp` が uid 65534（nobody）所有で mode 1777、`dir_chain_safe` がユーザーまたは root 所有を求める親ディレクトリの条件に合わない。`scripts/tests/conductor-rebuild.test.sh` は `first read at zero limit: returns at the floor` の 1 件だけが失敗したが、origin/main への `red-check` と今の木での単独実行 2 回はすべて pass した。この test は 8 秒の遅延を 1 秒で打ち切る処理全体を wall clock 6 秒未満に制限するもので、verify 並行時の負荷で落ちる timing の失敗と切り分けた。このため `PELWAY_AGENT_SKIP_VERIFY_GATE=1` で push した。
 2. 曖昧だった文: 「環境変数の遮蔽は、検証環境の親プロセスに置いた無害な代替値がサーバーと子プロセスに渡らないこと、または通常環境と同じ起動経路で変数が明示的に除去される根拠で確かめてください。」（PR #1129 review 6297205712 の must-fix）
