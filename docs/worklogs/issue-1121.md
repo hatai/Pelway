@@ -16,6 +16,8 @@
 - 上の 2 つ。内容と確かめ方は同じ。
 - 失敗の筋: worklog に開発機のホスト名など、外に出す必要のない環境情報が残る（レビュー round 1 で見つかった）。
   確かめ方: `git diff origin/main...HEAD -- docs/worklogs/` に開発機のホスト名が無いこと。
+- 失敗の筋: 監査の結論が、同じ worklog に書いた証拠と矛盾する（レビュー round 2 で見つかった）。
+  確かめ方: `set_workspace`・build script・proc-macro・`file_path` の制限について書いた節と、監査条件との照合・推奨を読み合わせ、読み取り専用と言える条件が結論と同じであること。
 
 ## 実装者メモ（round 1）
 
@@ -40,3 +42,15 @@
 5. 改善案: `docs/agents/investigate-bug-details.md` の「手順 5 の詳細: 報告と Draft PR」に、報告 PR の「対象」と実装者メモの要否を書く。
 
 使ったスキル: `implement-issue`（手順 5・6・8・9 を参照）、`investigate-bug`、`write-pull-request`、`ja-text-communication`
+
+## 実装者メモ（round 3）
+
+対象 head: b12f45ad799ddb9fa92b43985f81f2885edd96b0
+
+1. 詰まった箇所: レビュー round 2 の must-fix は、worklog が証拠として書いていた `set_workspace` と build script・proc-macro の経路を、監査条件の結論へ反映できていなかった点だった。結論を「満たさない」に倒すか、試行の前提を足すかの取り方を迷った。手順 6 の `mise run verify` では、初回は target の競合で cargo が `couldn't create a temp dir` で落ち、再実行ではそれが消えたが `.agents/skills/verify-pelway/verify-run.test.sh` が失敗した。この sandbox では `/tmp` が root ではなく nobody 所有で、round 3 の変更を含まない `HEAD` から取り出した同じ試験を単独実行しても同じ 6 件が失敗するため、環境起因として `PELWAY_AGENT_SKIP_VERIFY_GATE=1` で push する。
+2. 曖昧だった文: 「読み取り専用で切れること。書き込み系ツールを無効化できるかを監査で確認し、レビュー環境の fail-closed 問題（#1089）を悪化させない」（親 Issue #1085 の spec、worklog の「監査条件との照合」に引用）。サーバー自身にファイルを書き換えるツールが無いことまでなのか、sandbox の外側で任意の build script を動かせる経路まで含めるのか。
+3. 仮定と解釈: sandbox の内側で動くならエージェント自身が `cargo check` をするのと同じ信頼関係になるが、sandbox の外なら読み取り専用とは言えない、と解釈した。選ばなかった解釈は、サーバー自身の直接の書き込みだけを見て読み取り専用と判定すること。
+4. 足りなかった情報・検証手段: Devin が起動する MCP サーバーのプロセスが `devin-impl` の bwrap の内側で動くか。レビュー担当も未確認としていたため、worklog では試行の前提として残した。
+5. 改善案: `docs/agents/investigate-bug-details.md` の「手順 5 の詳細: 報告と Draft PR」に「監査系の報告では、ツール自身の直接の入出力だけでなく、起動する子プロセスと切り替え可能な対象が sandbox の内外のどちらで動くかを、結論の表と同じ節で照合する」を足す。
+
+使ったスキル: `implement-issue`（手順 5・6・8・9 を参照）、`investigate-bug`、`write-pull-request`、`ja-text-communication`、`receiving-code-review`
