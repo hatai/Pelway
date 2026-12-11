@@ -11,8 +11,8 @@
 ## 0. 結論
 
 1. Rust Skills は新規に導入する素材ではありません。38 スキルが既に輸入されており、その版は上流 main の先頭と同じです。したがって Rust Skills の差分は「輸入済みスキルの中身」と「Pelway の正本や役割スキルが実際に参照する範囲」の差になります。38 件のうち使うように参照されているのは 5 件で、31 件はどこからも参照されていません。
-2. BeautifulRust v1.6.0 は未輸入です。その判断規則の大半は、Rust Skills の輸入済みスキルか Pelway の security-review と重なります。Pelway の正本に無い判断規則のうち、レビュー指摘の再発が確認できたのは 1 つ（早期リターンで後始末を飛ばさないよう、後始末を drop guard にする）です。
-3. 両素材が既定から変える clippy 項目（BeautifulRust の `lints.toml` と Rust Skills の `pedantic = "warn"`）は、clippy 0.1.99 ではすべて既定が allow の項目です。Issue #1090 の閾値（直近 4 週で同種 3 件以上、かつ機械的に検査できる）に数の上で達するのは `clippy::undocumented_unsafe_blocks` の 1 件だけです（レビュー指摘 3 件、main に未修正の箇所が 2 箇所）。ただし 3 件はすべて nit で、うち 2 件は同じ箇所の再掲です。
+2. BeautifulRust v1.6.0 は未輸入です。その判断規則の大半は、Rust Skills の輸入済みスキルか Pelway の security-review と重なります。Pelway の正本に無い判断規則のうち、レビュー指摘が繰り返し（2 回以上）確認できたのは 1 つ（早期リターンで後始末を飛ばさないよう、後始末を drop guard にする）です。1 件だけの指摘は A5（近いもの）・A7 と `as_conversions` 系にありますが、繰り返しには数えません。
+3. 両素材が今の Pelway より厳しくする clippy 項目（BeautifulRust の `lints.toml` と Rust Skills の `pedantic = "warn"`）は、clippy 0.1.99 ではすべて既定が allow の項目です。BeautifulRust の表では `module_inception` だけが既定（warn）より緩くなる項目です（7 節の 4）。Issue #1090 の閾値（直近 4 週で同種 3 件以上、かつ機械的に検査できる）に数の上で達するのは `clippy::undocumented_unsafe_blocks` の 1 件だけです（レビュー指摘 3 件、main に未修正の箇所が 2 箇所）。ただし 3 件はすべて nit で、うち 2 件は同じ箇所の再掲です。
 4. 取り込みを推奨しないものは、rust-router を最初に読むルーティング、新規プロジェクトの既定設定（`unsafe_code = "warn"` は Pelway より緩い）、ソース内の lint 属性、ロック毒化の規則（Pelway の正本と既存コードと逆）、rust-review の 3 段分類、rust-port、参照されていない 31 スキルです。
 5. 参考として、読めた 3 週間（2026-11-13〜12-03）のレビュー指摘 3,808 件のうち `.rs` ファイルを指すものは 412 件（10.8%）でした。件数の多い根本原因パターンは文書とコードの不一致と保護検査の不備で、両素材はこの 2 つを減らす規則を持っていません（この読み取りは調査者によるものです）。
 
@@ -67,6 +67,8 @@ Issue #1123 は不具合の報告ではなく差分の棚卸しの依頼なの�
 ### 3.1 方法
 
 コードは変更せずに、BeautifulRust の `lints/clippy.toml` の写しを `CLIPPY_CONF_DIR` に置き、`mise run clippy` と同じ 3 本の対象に、pedantic と restriction のグループ、`clippy::redundant_clone`、rustc の `unsafe_op_in_unsafe_fn`、`missing_debug_implementations`、`missing_docs`、`unreachable_pub`、`rust_2018_idioms` を `-W` で渡しました。環境は Rust 1.99.1、clippy 0.1.99 です。
+
+`CLIPPY_CONF_DIR` の設定が効いていることは、`clippy::unwrap_used` だけを有効にした 2 回の実行で確かめました（2026-12-11 16:21 JST、`--workspace --all-targets --locked`）。設定ありでは 90 件、設定なしでは 794 件（`tests/` の下 660、本体 134）でした。設定ありの 90 件はすべて `tests/` の下にあり、90 件すべてで、遡った関数定義に `#[test]` 系の属性がありませんでした（ヘルパー関数など）。これは `allow-unwrap-in-tests = true` が `#[test]` を付けた関数の中だけを許す設定であることと整合します。
 
 件数は lint×ファイル×行の組で重複を除いた数です（bin が lib のソースを再検査するため、検査対象ごとの生の件数は約 1.6 倍になります）。「本体」は `crates/*/src/` の下、「テスト・例」は `crates/*/tests/` と `crates/*/examples/` の下です。「うち直近 4 週」は、`git blame` の author-time が 2026-11-13T00:00:00Z 以降の行での件数です。
 
@@ -228,9 +230,20 @@ AGENTS.md の「Code over docs」に従い、見つけた食い違いを挙げ�
 - 上流から取得したファイル: `/tmp/opencode/rust-skills/` と `/tmp/opencode/beautifulrust/`。
 - レビュー指摘の分類結果: `/home/hatai/.t3/worktrees/Pelway/t3-ed788207-87cdbd02f51dbabc/.eval-workspace/review-digest/` の 3 週分（結合した抜き出しは `/tmp/opencode/i1123/digest/rows.json`）。
 
-計測の再現コマンドです（`<フラグ>` は 3.1 の `-W` の並び）。
+計測の再現コマンドです。`<作業ディレクトリ>` に BeautifulRust の `lints/clippy.toml` を置き、`CLIPPY_CONF_DIR` と `CARGO_TARGET_DIR` に指定します。3 本の対象は `mise.toml:126` の `mise run clippy` と同じです。
 
 ```bash
-CLIPPY_CONF_DIR=<BeautifulRust の clippy.toml を置いたディレクトリ> \
-  cargo clippy --workspace --all-targets --locked --message-format=json -- <フラグ>
+FLAGS='-W clippy::pedantic -W clippy::restriction -W clippy::redundant_clone -W unsafe_op_in_unsafe_fn -W missing_debug_implementations -W missing_docs -W unreachable_pub -W rust_2018_idioms'
+export CLIPPY_CONF_DIR=<作業ディレクトリ> CARGO_TARGET_DIR=<作業ディレクトリ>/target
+mise exec -- cargo clippy --workspace --all-targets --locked --message-format=json -- $FLAGS > ws.json
+mise exec -- cargo clippy -p pelway-gateway --all-targets --all-features --locked --message-format=json -- $FLAGS > gw.json
+mise exec -- cargo clippy -p pelway-contract --all-targets --features ts-rs --locked --message-format=json -- $FLAGS > ct.json
 ```
+
+件数は、3 つの出力を合わせて `crates/` の下の警告を lint×ファイル×行で重複なく数えます（lint 名は `message.code.code`、位置は最初の span の `file_name` と `line_start`）。「本体」と「テスト・例」はファイルのパスで分けます。
+
+```bash
+cat ws.json gw.json ct.json | jq -r 'select(.reason=="compiler-message") | .message as $m | select($m.level=="warning") | select(($m.spans[0].file_name // "") | startswith("crates/")) | [($m.code.code // "none"), $m.spans[0].file_name, ($m.spans[0].line_start|tostring)] | @tsv' | sort -u
+```
+
+「うち直近 4 週」は、ヒットした各行の `git blame --line-porcelain` の author-time が 2026-11-13T00:00:00Z 以降かで分けます。
