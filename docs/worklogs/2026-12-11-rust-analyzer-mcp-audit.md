@@ -10,16 +10,16 @@
 - rust-analyzer-mcp（Rust の言語サーバー rust-analyzer を MCP サーバーとして公開する道具。MCP は Model Context Protocol の略で、エージェントが外部の道具を呼ぶためのプロトコルです）自身がファイルを書き込む経路は、監査した版（main の `6b0e839`）に 1 件もありませんでした。公開する 12 個のツールのうち 8 個は照会、3 個は編集内容をデータとして返すもの、1 個は解析対象の workspace を切り替えるものです。
 - ツールを絞る機能はありません。12 個のツールは常にすべて公開され、`rust_analyzer_rename`・`rust_analyzer_format`・`rust_analyzer_set_workspace` を隠す指定も、読み取り専用であることを機械的に示す注釈（MCP の `annotations`）もありません。
 - T3 の機能で配ると、レビュー担当 3 系統すべてに同じツールが見えます。レビュー担当 `devin_review` の「接続している MCP サーバーは `t3-code` だけ」という条件に反するため、Issue #1089 の fail-closed（設定の不備なら何もせず止まる運用）を増やします。この経路は監査条件を満たしません。
-- 実装担当の Devin だけに配るには、Devin 自身のユーザー層設定（`~/.config/devin/mcp_config.json`）を使うことになります。この経路は、MCP サーバーが `devin-impl` の bwrap の内側で動くと確認できる場合に限り監査条件を満たす見込みです。実際には配って確かめていません。
-- 計測の結果、採用の判断に効く事実が 3 つ分かりました。Pelway の toolchain には `rust-analyzer` と `rust-src` の部品が無く、`rust-src` が無い状態では clean なファイルに誤りの診断 93 件を出します。解析対象ごとの初回起動は 34〜40 秒かかり、最初の照会は 1 回失敗します。起動の長さは機械の負荷に強く依存し、負荷の平均が 20〜27 のときは同じコピーで最初の応答まで 220 秒かかりました。
-- Devin による試行（受け入れ条件の 3 番目）は、プロジェクト外の MCP 登録と、sandbox の内側で動くことの確認が未完了のため実施していません。この記録の試行の節は、同じ問い合わせをスクリプトで流した代用の記録です。
+- 実装担当の Devin だけに配るには、Devin 自身のユーザー層設定（`~/.config/devin/mcp_config.json`）を使うことになります。この経路は、MCP サーバーとその子プロセスが、エージェントの exec と同等以上で、`~/.config/devin`・`~/.local/share/devin` の資格情報と T3 の接続用環境変数を隠す隔離の内側で動くと確認できる場合に限り監査条件を満たす見込みです。`devin-impl` の外側の bwrap の内側にいるだけでは、Devin 本体と同じく資格情報を読めるため足りません。実際には配って確かめていません。
+- 計測の結果、採用の判断に効く事実が 3 つ分かりました。計測対象の `9a50ed27` では Pelway の toolchain に `rust-analyzer` と `rust-src` の部品が無く、`rust-src` が無い状態では clean なファイルに誤りの診断 93 件を出します。解析対象ごとの初回起動は 34〜40 秒かかり、最初の照会は 1 回失敗します。起動の長さは機械の負荷に強く依存し、負荷の平均が 20〜27 のときは同じコピーで最初の応答まで 220 秒かかりました。
+- Devin による試行（受け入れ条件の 3 番目）は、プロジェクト外の MCP 登録と、資格情報の遮蔽を含む隔離の確認が未完了のため実施していません。この記録の試行の節は、同じ問い合わせをスクリプトで流した代用の記録です。
 
 ## 1. 報告の読み取り
 
 Issue #1121 は不具合の報告ではなく道具の監査の依頼なので、skill `investigate-bug` の 10 項目は次の内容で読みました。
 
 - 期待: rust-analyzer-mcp が読み取り専用で使えるか、そして実装エージェントの型・参照に関する推測を照会で置き換えられるかが、数字で判断できる。
-- 実際: 監査と計測は済み、Devin による試行は未実施（プロジェクト外の MCP 登録と、sandbox の内側で動くことの確認が未完了）。
+- 実際: 監査と計測は済み、Devin による試行は未実施（プロジェクト外の MCP 登録と、資格情報の遮蔽を含む隔離の確認が未完了）。
 - 対象: `zeenix/rust-analyzer-mcp`（MIT ライセンス）と、配る相手である T3 の実装担当 Devin。
 - 場所: T3 の worktree 群（開発機）。計測は調査スレッドの sandbox 内の `/tmp/opencode/i1121/` で実施。
 - 版: 監査対象は main の `6b0e839d06017a5a5ac6b4e28a4a5bf389e53993`（2026-10-30）。公開版は crates.io の 0.4.0（タグ `v0.4.0` = `78966b1`、2026-08-22）。Pelway 側は `9a50ed27`。
@@ -85,7 +85,7 @@ GitHub API（2026-12-11 JST）の値です。スター 107、fork 23、open な 
 | 確認したこと | 起動時の指定 | 結果 |
 |---|---|---|
 | feature で隠れたコードを解析できる | `--features pelway-gateway/acp` | 指定なしでは `acp.rs` の `MaybeUndefined` の hover が `null`。指定ありでは `agent_client_protocol::serde_util` の enum と分かった |
-| clippy を診断に使える | `--config check.command=clippy` | clippy 専用の指摘（`needless_bool`、`len_zero`）が警告 2 件として出た。指定なしでは 0 件 |
+| rust-analyzer 経由で clippy を診断に使える | `--config check.command=clippy` | clippy 専用の指摘（`needless_bool`、`len_zero`）が警告 2 件として出た。指定なしでは 0 件 |
 | `-D warnings` を渡せる | さらに `--config 'check.extraArgs=["--","-D","warnings"]'` | 同じ 2 件が警告ではなくエラーになった |
 
 限界が 2 つあります。
@@ -97,7 +97,7 @@ GitHub API（2026-12-11 JST）の値です。スター 107、fork 23、open な 
 
 - 依存は `Cargo.lock` に 292 パッケージ（名前が同じで版が違うもの 18 組）、このうち実行時に必要なもの 80 パッケージ（`cargo tree -e normal`）。git を取得元にする依存は 0 件です。
 - Pelway の `deny.toml` で cargo-deny 0.20.2 を上流の `Cargo.lock` に掛けると、`advisories FAILED, bans FAILED, licenses ok, sources ok` でした。advisories の失敗 8 件（脆弱性 7 件と取り下げ 1 件）のうち実行時の依存に当たるのは、`bytes` 1.10.1（RUSTSEC-2026-0007）、`serde_json` 1.0.143（RUSTSEC-2026-0649・0650・0659）、`url` 2.5.7（RUSTSEC-2026-0592）の 3 クレート 5 件と、取り下げ済みの `pin-project-lite` 0.2.16 です。`crossbeam-epoch` と `h2` の 2 件は開発用の依存だけにあります。bans の失敗は、開発用依存 `test-support = { path = "test-support" }` を Pelway の規則が版の指定の無い依存（ワイルドカード）と数えたものです。
-- 通信経路は標準入出力だけなので、ネットワークからこの脆弱性を突く経路はありません。ただし上流の `Cargo.lock` のまま `--locked` で build すると、修正版がある依存を古いまま取り込みます。
+- MCP サーバー自身の通信経路は標準入出力だけで、ネットワークに接続口を公開しません。子プロセスの通信や解析対象からの入力経路はここでは確認していません。ただし上流の `Cargo.lock` のまま `--locked` で build すると、修正版がある依存を古いまま取り込みます。
 - 上流の CI は Action をタグで指定しています（`release.yml` の 58・63・73 行目と `rust.yml` の 84 行目）。コミット hash での固定はありません。crates.io への公開は release-plz が自動で行います（`release-plz.toml` の `publish = true`）。
 - 公開版 0.4.0 には、workspace の読み込みが終わる前に照会へ `null` や `[]` を返す欠陥があります。main のコミット `b40f37f`（2026-09-12）が 30 秒まで待って理由を返すように直しましたが、未公開です（v0.4.0 のコードを読んで分かったことで、v0.4.0 を実行して確かめてはいません）。main の版も `--version` は `0.4.0` と出るので、版番号では両者を区別できません。
 
@@ -131,12 +131,12 @@ GitHub API（2026-12-11 JST）の値です。スター 107、fork 23、open な 
 各列の意味は次のとおりです。
 
 - 「失敗した hover の往復」は、`rust-analyzer is still loading the workspace after 30s. …` というエラーで返った呼び出しの回数です。冷間では 1 回目が 30.0 秒待って失敗し、2 回目が成功しました。
-- 「clean なファイルの診断」は `crates/pelway-contract/src/approval.rs` を `rust_analyzer_diagnostics` で調べた `errors` の件数です。main の検査が通っているはずのコードです（この調査では Pelway のコピーへ clippy を走らせていません）。
+- 「clean なファイルの診断」は `crates/pelway-contract/src/approval.rs` を `rust_analyzer_diagnostics` で調べた `errors` の件数です。main の検査が通っているはずのコードです。2.5 の確認では、rust-analyzer-mcp に `check.command=clippy` を指定し、rust-analyzer 経由で clippy の診断を出させています。独立した比較検証として、Pelway のコピーへ `cargo clippy` を直接走らせてはいません。
 - 「プロセス群の最大メモリ」は、MCP サーバーとその子プロセス（rust-analyzer、proc-macro サーバー、cargo、rustc）の RSS（プロセスが使っている物理メモリ）の合計の最大値を 0.5 秒間隔で測ったものです。
 
 読み取れること:
 
-- `rust-src` が無いと、誤りの診断が出ます。内訳は `unresolved-macro-call` 66 件、E0425 が 13 件、E0599 が 12 件、E0282 が 2 件で、rust-analyzer の stderr に `ERROR can't load standard library, try installing rust-src` が出ています。`rust_analyzer_workspace_diagnostics` は同じ状態で 2 ファイル合計 556 件を返しました。Pelway の toolchain は `mise.toml` で `rustfmt`、`clippy`、`llvm-tools` の 3 部品だけを宣言しており、`rust-analyzer` も `rust-src` も入っていません。
+- `rust-src` が無いと、誤りの診断が出ます。内訳は `unresolved-macro-call` 66 件、E0425 が 13 件、E0599 が 12 件、E0282 が 2 件で、rust-analyzer の stderr に `ERROR can't load standard library, try installing rust-src` が出ています。`rust_analyzer_workspace_diagnostics` は同じ状態で 2 ファイル合計 556 件を返しました。計測対象の `9a50ed27` における Pelway の toolchain は `mise.toml` で `rustfmt`、`clippy`、`llvm-tools` の 3 部品だけを宣言しており、`rust-analyzer` も `rust-src` も入っていません。
 - 正しさは、hover・definition・references では `rust-src` の有無にかかわらず正解と一致しました（4 回の実行すべて）。definition は 1 か所、references は 2 か所で検索結果と同じです。
 - 冷間の 1 回の起動で、`target/` は 2.4 GB、CPU 時間は 10 分 8 秒〜10 分 43 秒（user）になりました。
 
@@ -165,13 +165,15 @@ GitHub API（2026-12-11 JST）の値です。スター 107、fork 23、open な 
   - `devin_review`: `mcp_list_tools` で「サーバーは `t3-code` だけ」であることを確認する運用です（`docs/dev-environment.md` の「ツールの制限と一覧の取り方」）。サーバーが 1 つ増えるとこの条件に反します。
   - `codex_review`: T3 のサーバーを `~/.codex-review/config.toml` の `[mcp_servers.*]` で名前を指定して止める運用です（`docs/dev-environment.md:421`）。新しいサーバー分の記述を足さないと見えます。
   - `claude_review`: `mcp__` で始まるツールが一覧に無いことを確認する運用です（`docs/dev-environment.md:509`）。`mcp__<サーバー名>__…` が増えます。
-- skill `review-pr` の fail-closed の基準は「GitHub を変更できるツール」です（`.agents/skills/review-pr/SKILL.md:23`）。rust-analyzer-mcp のツールは GitHub を変更できないので、`codex_review` と `claude_review` では即座の fail-closed に当たらないと読めます。ただし判定はレビュー担当の判断で、`rename`、`format`、`set_workspace` を書き込み系と読む余地は残ります（推定）。
+- skill `review-pr` の fail-closed の基準は担当ごとに違います。`claude_review` では、GitHub を変更できるかに関わらず `mcp__` で始まるツールが一覧に残っていれば運用に使えません（`docs/dev-environment.md:509`）。`codex_review` での fail-closed の基準は「GitHub を変更できるツール」です（`.agents/skills/review-pr/SKILL.md:23`）。rust-analyzer-mcp のツールは GitHub を変更できないので、`codex_review` ではこの基準だけでは即座の fail-closed に当たらないと読めます。ただし判定はレビュー担当の判断で、`rename`、`format`、`set_workspace` を書き込み系と読む余地は残ります（推定）。
 - Devin だけに配る経路は、Devin のユーザー層設定です。`docs/dev-environment.md` の「MCP とスキルの取り込み」に、Devin CLI は `XDG_CONFIG_HOME`（既定は `~/.config`）の `devin/mcp_config.json` を読むこと、`devin_review` は専用のルートで動かすのでふだんの `~/.config/devin/mcp_config.json` は読まないことが書かれています。実装担当の起動ラッパー `scripts/agent-sandbox/devin-impl` は `XDG_CONFIG_HOME` を変えていません。リポジトリ内の `.devin/mcp_config.json` を使う方法は適しません。`docs/dev-environment.md:545` はこのファイルを Devin CLI がプロジェクト層として読むファイルに挙げており、委託のレビューは PR の head の checkout で動くため、PR が足した設定を `devin_review` が読みうるためです（`devin_review` で実際に読まれるかは試していません）。
 - この経路は T3 の機能ではなく、リポジトリの外の設定です。`docs/dev-environment.md` の記載例では、リポジトリ外の設定は hatai が手で適用しています。
 
+`docs/dev-environment.md` の「実装担当の sandbox（agent-sandbox）」では、Devin のプロセスは `credentials.toml` を読める一方、agent のコマンドは `~/.local/share/devin` がマスクされたネストした namespace で動くと説明されています。そのため、Devin 本体側の wrap namespace にいるだけでは、コマンド側と同じ遮蔽とは言えません。
+
 確かめていないこと:
 
-- Devin の `mcp_config.json` の書式と、Devin が起動する MCP サーバーのプロセスが `devin-impl` の bwrap の内側で動くか。
+- Devin の `mcp_config.json` の書式と、Devin が起動する MCP サーバーとその子プロセスが、エージェントの exec と同等以上で、資格情報を隠す隔離の内側で動くか。`devin-impl` の外側の bwrap の内側にいるだけでは不十分です。
 - T3 に登録した標準入出力のサーバーが sandbox の外で動くか。
 
 ## 5. 監査条件との照合
@@ -180,10 +182,10 @@ GitHub API（2026-12-11 JST）の値です。スター 107、fork 23、open な 
 
 | 条件 | T3 の機能で配る場合 | Devin のユーザー層設定だけで配る場合 |
 |---|---|---|
-| 読み取り専用で切れること | 満たさない。書き込み系ツールは 0 件だが、T3 が起動する標準入出力サーバーが各エージェントの sandbox の内側で動くことは確認できず、sandbox の外なら `set_workspace` と build script・proc-macro の経路で任意のコードを実行できる | 条件付き。MCP サーバーが `devin-impl` の bwrap の内側で動くことを確認できれば、エージェント自身が `cargo check` をするのと同じ信頼関係になる。確認できるまでは満たさない |
+| 読み取り専用で切れること | 満たさない。書き込み系ツールは 0 件だが、T3 が起動する標準入出力サーバーが各エージェントの sandbox の内側で動くことは確認できず、sandbox の外なら `set_workspace` と build script・proc-macro の経路で任意のコードを実行できる | 条件付き。MCP サーバーとその子プロセスが、エージェントの exec と同等以上で、`~/.config/devin`・`~/.local/share/devin` の資格情報と T3 の接続用環境変数を隠す隔離の内側で動くことを確認できれば、エージェント自身が `cargo check` をするのと同じ信頼関係になる。`devin-impl` の外側の bwrap の内側にいるだけでは不十分で、確認できるまでは満たさない |
 | #1089 を悪化させない | 満たさない（`devin_review` の条件に反する） | レビュー担当には見えない見込み（未検証） |
 
-監査は経路によって落ち方が分かれました。T3 の機能で配る限りは監査で落ちます。Devin のユーザー層設定に限る場合は、MCP サーバーが `devin-impl` の bwrap の内側で動くことを確認できれば落ちない見込みです。その確認ができるまでは、「読み取り専用で切れる」を満たしたとは言えません。計測の数値はこの配置の確認に関係なく必要なため、経路の判断を待たずに実施しました。
+監査は経路によって落ち方が分かれました。T3 の機能で配る限りは監査で落ちます。Devin のユーザー層設定に限る場合は、MCP サーバーとその子プロセスが、エージェントの exec と同等以上で、資格情報を隠す隔離の内側で動くことを確認できれば落ちない見込みです。`devin-impl` の外側の bwrap への所属だけでは不十分で、その確認ができるまでは、「読み取り専用で切れる」を満たしたとは言えません。計測の数値はこの配置の確認に関係なく必要なため、経路の判断を待たずに実施しました。
 
 ## 6. 試行の記録（スクリプトによる代用）
 
@@ -208,13 +210,13 @@ Devin による試行は実施していません。代わりに、3.1 の手順�
 ## 7. 推奨
 
 - T3 の MCP サーバー機能（環境またはプロジェクト単位の `mcpServers`）への組み込みは、推奨しません。レビュー担当 3 系統すべてにツールが見えて #1089 を悪化させ、ツールを絞って避けることもできないためです。
-- 実装担当の Devin だけに配ることは、Devin のユーザー層設定で、かつ MCP サーバーが `devin-impl` の bwrap の内側で動くと確認できるなら、監査条件を満たす見込みです。試す場合は次の前提が要ります。
-  1. Devin が起動する MCP サーバーのプロセスが `devin-impl` の bwrap の内側で動くことを確認する。確認できない場合は試行しない。
+- 実装担当の Devin だけに配ることは、Devin のユーザー層設定で、かつ MCP サーバーとその子プロセスが、エージェントの exec と同等以上で、資格情報を隠す隔離の内側で動くと確認できるなら、監査条件を満たす見込みです。試す場合は次の前提が要ります。
+  1. Devin が起動する MCP サーバーとその子プロセスが、エージェントの exec と同等以上で、`~/.config/devin`・`~/.local/share/devin` の資格情報と T3 の接続用環境変数を隠す隔離の内側で動くことを確認する。`devin-impl` の外側の bwrap にいるだけでは確認にならない。確認できない場合は試行しない。
   2. toolchain に `rust-analyzer` と `rust-src` を足す（`mise.toml` の `rust.components` の変更）。足さないと診断は使えません。
   3. 起動引数で `check.command=clippy`、`check.extraArgs=["--","-D","warnings"]`、対象の feature を指定する。
   4. 解析対象ごとに、初回は 34〜40 秒と 1 回の失敗した往復、最大メモリ 5〜10 GB、`target/` 2.4 GB を受け入れる。
   5. main の `6b0e839` をコミット hash で固定して build する。公開版 0.4.0 は読み込み中に無答を返します。build 時は上流の `Cargo.lock` の既知の脆弱性を `cargo update -p` で解消する。
-- 受け入れ条件の 3 番目（Devin による試行）は、プロジェクト外の MCP 登録と、sandbox の内側で動くことの確認が未完了のため実施していません。
+- 受け入れ条件の 3 番目（Devin による試行）は、プロジェクト外の MCP 登録と、資格情報の遮蔽を含む隔離の確認が未完了のため実施していません。
 
 ## 8. hatai の判断と残りの確認
 
@@ -231,9 +233,9 @@ Devin による試行は実施していません。代わりに、3.1 の手順�
 
 1. 配り方は (a) の Devin のユーザー層設定で試すこと、`mise.toml` の `rust.components` への追加を試行に含めることが決まりました（[hatai の判断、2026-12-11 00:38 JST](https://github.com/hatai/Pelway/issues/1121#issuecomment-7591392045)）。`rust.components` の変更は [PR #1132](https://github.com/hatai/Pelway/pull/1132) として main に入りました。
 2. 試行の題材は候補 A（`DecideRequest` の改名）に決まりました（[hatai 決定、2026-12-11 09:37 JST](https://github.com/hatai/Pelway/issues/1121#issuecomment-7605525008)）。
-3. rust-analyzer-mcp と cratesio-mcp の登録は 1 回に統合することになり、手順は [Issue #1122 の統合手順書](https://github.com/hatai/Pelway/issues/1122#issuecomment-7607650040) に集約されました。
+3. rust-analyzer-mcp と cratesio-mcp の登録は 1 回に統合することになり、手順は [Issue #1122 の統合手順書](https://github.com/hatai/Pelway/issues/1122#issuecomment-7607650040) に集約されました。この監査の条件に合わせ、統合手順書にも資格情報の遮蔽の確認を試行前の必須条件として反映しています。
 
-残っているのは、プロジェクト外の `~/.config/devin/mcp_config.json` への登録と、Devin のスレッドでツールが見えること・レビュー担当 3 系統に見えないことの確認です。これらは hatai の手作業と別の試行の範囲なので、この PR には含めません。
+残っているのは、プロジェクト外の `~/.config/devin/mcp_config.json` への登録、MCP サーバーとその子プロセスが資格情報を読めず T3 の接続用環境変数も引き継がない隔離で動くことの確認、Devin のスレッドでツールが見えること・レビュー担当 3 系統に見えないことの確認です。これらは hatai の手作業と別の試行の範囲なので、この PR には含めません。
 
 ## 9. 既定からの逸脱
 
