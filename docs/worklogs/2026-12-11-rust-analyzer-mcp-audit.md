@@ -12,14 +12,14 @@
 - T3 の機能で配ると、レビュー担当 3 系統すべてに同じツールが見えます。レビュー担当 `devin_review` の「接続している MCP サーバーは `t3-code` だけ」という条件に反するため、Issue #1089 の fail-closed（設定の不備なら何もせず止まる運用）を増やします。この経路は監査条件を満たしません。
 - 実装担当の Devin だけに配るには、Devin 自身のユーザー層設定（`~/.config/devin/mcp_config.json`）を使うことになります。この経路は、MCP サーバーが `devin-impl` の bwrap の内側で動くと確認できる場合に限り監査条件を満たす見込みです。実際には配って確かめていません。
 - 計測の結果、採用の判断に効く事実が 3 つ分かりました。Pelway の toolchain には `rust-analyzer` と `rust-src` の部品が無く、`rust-src` が無い状態では clean なファイルに誤りの診断 93 件を出します。解析対象ごとの初回起動は 34〜40 秒かかり、最初の照会は 1 回失敗します。起動の長さは機械の負荷に強く依存し、負荷の平均が 20〜27 のときは同じコピーで最初の応答まで 220 秒かかりました。
-- Devin による試行（受け入れ条件の 3 番目）は、配り方の判断が要るため実施していません。この記録の試行の節は、同じ問い合わせをスクリプトで流した代用の記録です。
+- Devin による試行（受け入れ条件の 3 番目）は、プロジェクト外の MCP 登録と、sandbox の内側で動くことの確認が未完了のため実施していません。この記録の試行の節は、同じ問い合わせをスクリプトで流した代用の記録です。
 
 ## 1. 報告の読み取り
 
 Issue #1121 は不具合の報告ではなく道具の監査の依頼なので、skill `investigate-bug` の 10 項目は次の内容で読みました。
 
 - 期待: rust-analyzer-mcp が読み取り専用で使えるか、そして実装エージェントの型・参照に関する推測を照会で置き換えられるかが、数字で判断できる。
-- 実際: 監査と計測は済み、Devin による試行は未実施（配り方の判断待ち）。
+- 実際: 監査と計測は済み、Devin による試行は未実施（プロジェクト外の MCP 登録と、sandbox の内側で動くことの確認が未完了）。
 - 対象: `zeenix/rust-analyzer-mcp`（MIT ライセンス）と、配る相手である T3 の実装担当 Devin。
 - 場所: T3 の worktree 群（開発機）。計測は調査スレッドの sandbox 内の `/tmp/opencode/i1121/` で実施。
 - 版: 監査対象は main の `6b0e839d06017a5a5ac6b4e28a4a5bf389e53993`（2026-10-30）。公開版は crates.io の 0.4.0（タグ `v0.4.0` = `78966b1`、2026-08-22）。Pelway 側は `9a50ed27`。
@@ -58,7 +58,7 @@ GitHub API（2026-12-11 JST）の値です。スター 107、fork 23、open な 
 
 ### 2.3 書き込み系の有無
 
-- サーバー自身のファイルへの書き込みは 0 件です。`src/` のファイル操作は `tokio::fs::read_to_string` の 4 か所だけです（`src/mcp/server.rs:76`、`:103`、`src/mcp/handlers.rs:354`、`:372`）。`std::fs::write`、`File::create`、`remove_file` に一致する箇所はありません。
+- サーバー自身のファイルへの書き込みは 0 件です。`src/` の本番コードのファイル操作は `tokio::fs::read_to_string` の 4 か所だけです（`src/mcp/server.rs:76`、`:103`、`src/mcp/handlers.rs:354`、`:372`）。`#[cfg(test)]` の試験コードには `std::fs::read_to_string` がありますが（`src/mcp/server.rs:453`）、実行時の経路ではありません。`std::fs::write`、`File::create`、`remove_file` に一致する箇所はありません。
 - `rust_analyzer_rename` は編集内容を返すだけです。`src/mcp/handlers.rs:290` から `:343` までが該当し、実際の出力には `"applied": false` が付いていました。モジュール名を変えたときのファイル操作（作成・改名・削除）も `file_operations` というデータとして返します。
 - `rust_analyzer_format` は `src/mcp/handlers.rs:244` から `:261` までで、整形の差分を返すだけです。
 - LSP（言語サーバーとその利用側の間のプロトコル）の `workspace/applyEdit` で編集を受け取る経路はありません。クライアントの能力宣言（`src/lsp/client.rs:266` から `:345`）に `applyEdit` が無く、rust-analyzer からの要求に答える `answer_request`（`src/lsp/connection.rs:275` から `:312`）が受け付けるのは `workspace/configuration` と `window/workDoneProgress/create` の 2 種だけで、ほかは辞退します。
@@ -166,7 +166,7 @@ GitHub API（2026-12-11 JST）の値です。スター 107、fork 23、open な 
   - `codex_review`: T3 のサーバーを `~/.codex-review/config.toml` の `[mcp_servers.*]` で名前を指定して止める運用です（`docs/dev-environment.md:421`）。新しいサーバー分の記述を足さないと見えます。
   - `claude_review`: `mcp__` で始まるツールが一覧に無いことを確認する運用です（`docs/dev-environment.md:509`）。`mcp__<サーバー名>__…` が増えます。
 - skill `review-pr` の fail-closed の基準は「GitHub を変更できるツール」です（`.agents/skills/review-pr/SKILL.md:23`）。rust-analyzer-mcp のツールは GitHub を変更できないので、`codex_review` と `claude_review` では即座の fail-closed に当たらないと読めます。ただし判定はレビュー担当の判断で、`rename`、`format`、`set_workspace` を書き込み系と読む余地は残ります（推定）。
-- Devin だけに配る経路は、Devin のユーザー層設定です。`docs/dev-environment.md` の「MCP とスキルの取り込み」に、Devin CLI は `XDG_CONFIG_HOME`（既定は `~/.config`）の `devin/mcp_config.json` を読むこと、`devin_review` は専用のルートで動かすのでふだんの `~/.config/devin/mcp_config.json` は読まないことが書かれています。実装担当の起動ラッパー `scripts/agent-sandbox/devin-impl` は `XDG_CONFIG_HOME` を変えていません。リポジトリ内の `.devin/mcp_config.json` を使う方法は適しません。`docs/dev-environment.md:545` はこのファイルを Devin CLI がプロジェクト層として読むファイルに挙げており、`devin_review` も main から作る worktree で動くためです（`devin_review` で実際に読まれるかは試していません）。
+- Devin だけに配る経路は、Devin のユーザー層設定です。`docs/dev-environment.md` の「MCP とスキルの取り込み」に、Devin CLI は `XDG_CONFIG_HOME`（既定は `~/.config`）の `devin/mcp_config.json` を読むこと、`devin_review` は専用のルートで動かすのでふだんの `~/.config/devin/mcp_config.json` は読まないことが書かれています。実装担当の起動ラッパー `scripts/agent-sandbox/devin-impl` は `XDG_CONFIG_HOME` を変えていません。リポジトリ内の `.devin/mcp_config.json` を使う方法は適しません。`docs/dev-environment.md:545` はこのファイルを Devin CLI がプロジェクト層として読むファイルに挙げており、委託のレビューは PR の head の checkout で動くため、PR が足した設定を `devin_review` が読みうるためです（`devin_review` で実際に読まれるかは試していません）。
 - この経路は T3 の機能ではなく、リポジトリの外の設定です。`docs/dev-environment.md` の記載例では、リポジトリ外の設定は hatai が手で適用しています。
 
 確かめていないこと:
@@ -214,9 +214,11 @@ Devin による試行は実施していません。代わりに、3.1 の手順�
   3. 起動引数で `check.command=clippy`、`check.extraArgs=["--","-D","warnings"]`、対象の feature を指定する。
   4. 解析対象ごとに、初回は 34〜40 秒と 1 回の失敗した往復、最大メモリ 5〜10 GB、`target/` 2.4 GB を受け入れる。
   5. main の `6b0e839` をコミット hash で固定して build する。公開版 0.4.0 は読み込み中に無答を返します。build 時は上流の `Cargo.lock` の既知の脆弱性を `cargo update -p` で解消する。
-- 受け入れ条件の 3 番目（Devin による試行）は、配り方の判断が要るため実施していません。
+- 受け入れ条件の 3 番目（Devin による試行）は、プロジェクト外の MCP 登録と、sandbox の内側で動くことの確認が未完了のため実施していません。
 
-## 8. hatai の判断待ち
+## 8. hatai の判断と残りの確認
+
+初回報告時点（2026-12-11 00 時台 JST）では、次の 3 点が hatai の判断待ちでした。
 
 1. Devin による試行をどう進めるか。
    - (a) Devin のユーザー層設定 `~/.config/devin/mcp_config.json` に hatai が手で登録して試す。レビュー担当には見えない見込みですが、T3 の外の設定です。
@@ -224,6 +226,14 @@ Devin による試行は実施していません。代わりに、3.1 の手順�
    - (c) 試さずにこの記録で終える。受け入れ条件の 3 番目は未達のままです。
 2. 試す場合、`mise.toml` の `rust.components` への `rust-analyzer` と `rust-src` の追加を試行に含めるか。含めない場合は診断ツール 2 個が誤情報を返す状態で使うことになります。
 3. 試す場合の題材 Issue（Issue 本文の未決事項）。
+
+その後、Issue #1121 に次の決定が記録されています。
+
+1. 配り方は (a) の Devin のユーザー層設定で試すこと、`mise.toml` の `rust.components` への追加を試行に含めることが決まりました（[hatai の判断、2026-12-11 00:38 JST](https://github.com/hatai/Pelway/issues/1121#issuecomment-7591392045)）。`rust.components` の変更は [PR #1132](https://github.com/hatai/Pelway/pull/1132) として main に入りました。
+2. 試行の題材は候補 A（`DecideRequest` の改名）に決まりました（[hatai 決定、2026-12-11 09:37 JST](https://github.com/hatai/Pelway/issues/1121#issuecomment-7605525008)）。
+3. rust-analyzer-mcp と cratesio-mcp の登録は 1 回に統合することになり、手順は [Issue #1122 の統合手順書](https://github.com/hatai/Pelway/issues/1122#issuecomment-7607650040) に集約されました。
+
+残っているのは、プロジェクト外の `~/.config/devin/mcp_config.json` への登録と、Devin のスレッドでツールが見えること・レビュー担当 3 系統に見えないことの確認です。これらは hatai の手作業と別の試行の範囲なので、この PR には含めません。
 
 ## 9. 既定からの逸脱
 
