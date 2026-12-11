@@ -118,3 +118,32 @@
 5. 改善案: `docs/agents/investigate-bug-details.md` の「手順 5 の詳細: 報告と Draft PR」に「設定ファイルを置く導入手順では、書いたファイルの照合と起動経路が実際に参照する設定の照合を分け、後者が確かめられないときは起動しない」を足す。
 
 使ったスキル: `implement-issue`（手順 5・6・8・9 を参照）、`investigate-bug`、`write-pull-request`、`ja-text-communication`、`receiving-code-review`
+
+## 失敗の筋の見直し（round 8）
+
+round 7 の approve と Draft 解除の後に、必須チェックの static が `owned_ttf_parser` の yank で失敗した。見張りからの修正指示を受け、round 8 の筋をここに記録する。
+
+- 失敗の筋: yank を回避するために依存検査や CI 側の確かめ方を弱める。
+  確かめ方: PR の差分に `deny.toml`・`deny-warn.toml`・`.github/workflows/`・`mise.toml`・`mise.lock`・`crates/*/Cargo.toml` が無いこと。
+- 失敗の筋: `cargo update` が必要な 2 クレート以外まで更新し、監査 PR と関係ない依存更新が `Cargo.lock` に混ざる。
+  確かめ方: `git diff origin/main...HEAD -- Cargo.lock` が `ab_glyph` と `owned_ttf_parser` の version と checksum だけの変更であること。
+- 失敗の筋: yank の直後に公開された版を、上流のタグと crate の内容の対応や差分を確かめずに入れる。
+  確かめ方: `.cargo_vcs_info.json` の commit が上流のタグと一致すること、crate の `src/` と `Cargo.toml.orig` が上流タグの内容と一致すること、0.25.1 から 0.25.3 と 0.2.32 から 0.2.33 の差分を確認した記録が実装者メモにあること。
+- 失敗の筋: `owned_ttf_parser` だけを更新し、`ab_glyph` 0.2.32 が参照する公開フィールドの廃止でコンパイルできない組み合わせにする。
+  確かめ方: `cargo check -p pelway-client-ui -p pelway-dev-client-probe` が終了コード 0 で終わること。
+
+## 失敗の筋（round 8 の最終）
+
+- 上の 4 つ。内容と確かめ方は同じ。
+
+## 実装者メモ（round 8）
+
+対象 head: 373dd5298491ca22be61656ea6ca188247bb50b5
+
+1. 詰まった箇所: 手順 9「修正依頼」: round 7 の approve と Draft 解除の後、必須チェックの static が `error[yanked]: detected yanked crate (try cargo update -p owned_ttf_parser)` で失敗した。今の木で `mise run deny-check` は終了コード 1、`scripts/red-check origin/main -- mise run deny-check` も終了コード 1 で、どちらも `owned_ttf_parser 0.25.1` が `ab_glyph 0.2.32` 経由で入る同じ失敗だった。この PR のそれまでの差分は `docs/worklogs/` だけだったため、main 側の既存問題と切り分けた。`cargo update -p owned_ttf_parser` は 0.25.3 を選んだが、crate の差分で `PreParsedSubtables.face` が公開フィールドではなくなり、`ab_glyph` 0.2.32 がそのフィールドを直接参照していることを確認した。crates.io では 0.25.3 に続いて `ab_glyph` 0.2.33 が公開され、その changelog は `owned_ttf_parser` の下限を 0.25.3 に上げた版だった。`cargo update -p ab_glyph` も行い、`Cargo.lock` の差分は 2 クレートの version と checksum の 8 行に収まった。`TMPDIR=/dev/shm/pelway-1129-tmp mise run verify` は終了コード 0（実時間 6 分 43.55 秒）。`grep -nE 'FAIL|ERROR' .pelway-verify/resume-1121/verify-ci-fix.log` は該当行なしだった。
+2. 曖昧だった文: 「変更が Cargo.lock の更新程度に収まり pr-size 等の関門を壊さないなら、修正して push」（見張りからの継続指示）
+3. 仮定と解釈: `owned_ttf_parser` だけでなく `ab_glyph` も要る更新でも、`Cargo.lock` の差分がこの 2 クレートに限られるなら「Cargo.lock の更新程度」と解釈した。0.25.0 と 0.25.1 はどちらも yank 済みで、`ab_glyph` 0.2.33 は 0.25.3 を下限にするため、yank されていない古い版へ戻す選択肢は取らなかった。公開から間もない版なので、そのまま信用せず、`.cargo_vcs_info.json` の commit（`owned_ttf_parser` は 74ba37b4fedac573f78982e83ed434c9121a82fe、`ab_glyph` は 91b8e46a772ee99fc05427eb9f45b4a8a7a674c3）が上流タグと一致すること、crate の `src/` と `Cargo.toml.orig` が上流タグの内容と一致すること、`src/` の差分に `std::process`・ネットワーク・ファイル書き込みなどの追加が無いことを確認した。`owned_ttf_parser` の実質的な差分は `face` を非公開にして `face()` と `into_face()` を足す変更、`ab_glyph` の実質的な差分はそのアクセサに合わせる変更と `use` 宣言の並び替えだった。永続の退行試験は足さず、外部の yank 状態を検査する既存の `mise run deny-check` をこの修正の確認に使う形にした。選ばなかった解釈は、`deny.toml` に例外を足すこと、公開から日数の浅い版を一切使わず main 側修正待ちにすること、依存の更新を別 Issue に回すこと。
+4. 足りなかった情報・検証手段: 上流が 0.25.0 と 0.25.1 を yank した理由の一次情報。crate の差分からは、公開フィールドが自己参照の構造を外部から崩せる状態を直した可能性は読めたが、上流の説明は確認できなかった。
+5. 改善案: `docs/agents/implement-issue-details.md` の「巡回から定型の指示を受けたとき」に「必須チェックの yank されたクレートの失敗では、main で再現するかを切り分け、公開直後の修正版を使うときは上流タグと crate 内容の対応・依存側の互換版・lock 差分の範囲を確かめる」を足す。
+
+使ったスキル: `implement-issue`（手順 5・6・8・9 を参照）、`write-pull-request`、`ja-text-communication`、`diagnosing-bugs`、外部スキル `ax`
