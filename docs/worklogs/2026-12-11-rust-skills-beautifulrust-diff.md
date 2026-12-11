@@ -199,7 +199,7 @@ Issue #1090 の lint 昇格、正本改訂、不採用の 3 つで分けます�
 
 AGENTS.md の「Code over docs」に従い、見つけた食い違いを挙げます。
 
-1. `.agents/skills/coding-guidelines/clippy-lints/_index.md`（輸入品で、review-pr が Rust 差分の観点として読ませる）の分類が clippy 0.1.99 と食い違います。9 行の `linkedlist`（Perf）、12 行の `wildcard_imports`（Style）、10 行の `transmute_ptr_to_ptr`（Safety）は、実際はすべて pedantic（既定 allow）です。6 行の `needless_clone` は clippy 0.1.99 に存在しない lint 名です（近いのは nursery の `redundant_clone`）。
+1. `.agents/skills/coding-guidelines/clippy-lints/_index.md`（輸入品で、review-pr が Rust 差分の観点として読ませる）の分類が clippy 0.1.99 と食い違います。8 行の `linkedlist`（Perf）、9 行の `wildcard_imports`（Style）、12 行の `transmute_ptr_to_ptr`（Safety）は、実際はすべて pedantic（既定 allow）です。6 行の `needless_clone` は clippy 0.1.99 に存在しない lint 名です（近いのは nursery の `redundant_clone`）。
 2. `.agents/skills/coding-guidelines/SKILL.md:92` は `#![warn(clippy::all)]` を推奨しますが、Pelway はソースに lint 属性を置かず CI の `-D warnings` で課しています。取り込みの discipline により正本が優先されます。
 3. 上流 AGENTS.md と CLAUDE.md の既定設定 `unsafe_code = "warn"` は、Pelway の 9 クレートの `forbid` より緩いです。
 4. BeautifulRust `lints/lints.toml:70`〜73 は 4 つの lint を「ノイズの多い pedantic」として allow にしますが、`module_name_repetitions` は restriction、`module_inception` は style（既定 warn）です。表をそのまま貼ると `module_inception` が許され、Pelway の現在の検査より緩くなります（現在 0 件なので影響は今はありません）。
