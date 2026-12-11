@@ -54,3 +54,15 @@
 5. 改善案: `docs/agents/investigate-bug-details.md` の「手順 5 の詳細: 報告と Draft PR」に「監査系の報告では、ツール自身の直接の入出力だけでなく、起動する子プロセスと切り替え可能な対象が sandbox の内外のどちらで動くかを、結論の表と同じ節で照合する」を足す。
 
 使ったスキル: `implement-issue`（手順 5・6・8・9 を参照）、`investigate-bug`、`write-pull-request`、`ja-text-communication`、`receiving-code-review`
+
+## 実装者メモ（round 3・[文書のずれ] の nit のみ）
+
+対象 head: af29e26904f1e88c287a1c95796be468050c762b
+
+1. 詰まった箇所: 手順 9「Approve のとき」: round 3 の Approve に `[文書のずれ]` nit 3 件が残った。初回報告のあとに hatai の決定が記録されたため、worklog を現在の状態に合わせるか、初回報告時点の記録だと明示するかの取り方を迷った。修正後の `mise run verify` は exit 1（実時間 7 分 07 秒）。失敗は `script-test` の 99 件中 1 件（`.agents/skills/verify-pelway/verify-run.test.sh` の同じ 6 件）だけで、`scripts/red-check origin/main -- bash .agents/skills/verify-pelway/verify-run.test.sh` も exit 1 で同じ 6 件に失敗した。この sandbox では `/tmp` が uid 65534（nobody）所有で mode 1777、`dir_chain_safe` がユーザーまたは root 所有を求める親ディレクトリの条件に合わないため、差分に関係なく失敗すると切り分けた。
+2. 曖昧だった文: 「`devin_review` も main から作る worktree で動く」とありますが、引用先の `docs/dev-environment.md:545` は委託のレビューが PR の head の checkout で動くとしています。（PR #1129 review 6294343290 の `[文書のずれ]` nit）
+3. 仮定と解釈: 印の nit だけを直す round とし、レビューのラウンド数には数えない。8 節には初回報告時点であることと後続の決定への参照の両方を残し、同じずれが出ていた 0 節・1 節・7 節の「配り方の判断待ち」も現在の待ち理由に合わせた。選ばなかった解釈は、8 節にだけ時点を書き、ほかの節の古い表現を残すこと。
+4. 足りなかった情報・検証手段: 委託のレビューが PR の head の checkout で動くことを示す一次情報の位置。`docs/dev-environment.md:545` にその旨があった。
+5. 改善案: `docs/agents/investigate-bug-details.md` の「手順 5 の詳細: 報告と Draft PR」に「判断待ちを書いた監査報告では、後続の決定が出たら節に時点と決定への参照を足す」を足す。
+
+使ったスキル: `implement-issue`（手順 5・6・8・9 を参照）、`investigate-bug`、`write-pull-request`、`ja-text-communication`、`receiving-code-review`
