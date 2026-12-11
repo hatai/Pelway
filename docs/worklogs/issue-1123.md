@@ -59,3 +59,19 @@
 5. 改善案: docs/agents/investigate-bug-details.md の「手順 5 の詳細: 報告と Draft PR」に「結論が閾値や件数を参照するときは、確認できた期間と母数を結論の文に書く」を足す。同じ文書の「手順 3 の詳細: 証拠の集め方」に「素材の設定や lint は、適用先ごとに今より緩くなるか厳しくなるかを分けて数える」を足す。
 
 使ったスキル: `implement-issue`（手順 9）、`ja-text-communication`
+
+## 失敗の筋の見直し（round 3）
+
+変化なし（理由: round 2 のレビューの must-fix は、上流の `unsafe_code = "warn"` の強さをコンパイル対象ごとに書き分けるもので、失敗の筋とその確かめ方は round 2 の最終から変わらない）。
+
+## 実装者メモ（round 3）
+
+対象 head: 34f404a4635db3d7f0859fc45c4a3b6326191023
+
+1. 詰まった箇所: `docs/worklogs/2026-12-11-rust-skills-beautifulrust-diff.md` の A18 と 4.2 の `unsafe_code` の行。上流の `unsafe_code = "warn"` の強さをクレートの単位で書いていたが、`forbid`・`deny` の属性はライブラリの `src/lib.rs` にだけあり、同じパッケージのバイナリ（例: pelway-contract の `export-contract-types`。`ts-rs` 機能でビルド）には効かない（round 2 のレビューの must-fix）。コンパイル対象（ライブラリ・バイナリ・結合テスト・例）の単位で書き直し、機能を有効にした 2 本でも `-W unsafe_code` を計測して 0 件であることを確かめた。A18 の行を直したときに表のセルが 1 つ増え、列がずれたのに気付いて直した。
+2. 曖昧だった文: 「同じ PR の 2 回目以降のレビューは 1 段上げる。3 回目のレビューで改めて effort を上げる運用はやめる（skill `implement-issue` の手順 9 も同じ）。」（.agents/skills/command-team/SKILL.md「レビュー担当と effort」）。3 回目は 2 回目と同じ `xhigh` のままにした。
+3. 仮定と解釈: Cargo.toml の `[lints]` は rustc への引数になるため、ライブラリ以外のコンパイル対象にも付くと解釈した（Cargo の文書の `[lints]` の節「show up first on the command-line to tools like rustc」による。Cargo.toml に置いての実測はしていない）。`deny` の属性は上流の `warn` より強いため変わらないと解釈した。印の無い nit 2 件は skill `implement-issue` 手順 9 の決まりどおり直していない。
+4. 足りなかった情報・検証手段: 上流の設定を Cargo.toml に置いて実際にビルドした場合の警告件数。コマンドラインの `-W unsafe_code` で代用した。
+5. 改善案: docs/agents/investigate-bug-details.md の「手順 3 の詳細: 証拠の集め方」に「lint の強さはコンパイル対象（ライブラリ・バイナリ・結合テスト・例）ごとに数える。クレートの入口の属性はライブラリのターゲットにだけ効く」を足す。
+
+使ったスキル: `implement-issue`（手順 9）、`ja-text-communication`
