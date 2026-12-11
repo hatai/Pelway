@@ -76,3 +76,17 @@
 5. 改善案: `docs/agents/implement-issue-details.md` の「手順 6 の詳細」に「verify の前に `python3 -m py_compile` などで `__pycache__` を作ったときは消してから verify する」と足す。
 
 使ったスキル: implement-issue, receiving-code-review, tdd（seam: `scripts/review-improvement` の cache 更新と復元の境界）
+
+## 失敗の筋の見直し（round 4）
+
+- 失敗の筋: 初回の走査のあと復元の読み取りの前に抽出元が別リポジトリへ差し替わり、復元側の照合が無ければ別リポジトリの抽出へ分類を書き込む。
+  確かめ方: `scripts/tests/review-improvement.test.sh` で、走査後に抽出元を差し替える fault injection を行い、終了コードの失敗と分類を書き込まないことを確かめる。
+- 失敗の筋: cache のルートや週ディレクトリが symlink だと、cache の書き込みが検証した作業ディレクトリの外へ出る。
+  確かめ方: `scripts/tests/review-improvement.test.sh` で、cache のルートと週をそれぞれ symlink にして、拒否されることとリンク先が変わらないことを確かめる。
+
+## 失敗の筋（round 4 の最終）
+
+- 失敗の筋: 初回の走査のあと復元の読み取りの前に抽出元が別リポジトリへ差し替わり、復元側の照合が無ければ別リポジトリの抽出へ分類を書き込む。
+  確かめ方: `scripts/tests/review-improvement.test.sh` の `restore rejects an extraction whose repo changes after the initial scan`。復元直前の照合を外す変異でこの試験が失敗することを確かめた。
+- 失敗の筋: cache のルートや週ディレクトリが symlink だと、cache の書き込みが検証した作業ディレクトリの外へ出る。
+  確かめ方: `scripts/tests/review-improvement.test.sh` の `archive rejects a symlinked cache root` と `archive rejects a symlinked cache week`。`open_child_dir` から `O_NOFOLLOW` を外す変異で両方の試験が失敗することを確かめた。

@@ -357,8 +357,7 @@ with contextlib.redirect_stdout(out):
 if rc != 0:
     sys.exit(1)
 restored = json.loads((digest / "classification.json").read_text(encoding="utf-8"))
-classes = json.dumps(restored, ensure_ascii=False)
-if "current-state-issue-pattern" in classes and "foreign-state-issue-pattern" not in classes:
+if restored == current:
     sys.exit(0)
 sys.exit(1)
 PY
@@ -372,6 +371,66 @@ cp "$DIGEST/2026-11-27-2026-12-03/extract.json" "$JUNK_NAMES/2026-11-27-2026-12-
 touch "$JUNK_NAMES/2026-14-01-2026-14-07"
 run_tool archive --digest-dir "$JUNK_NAMES"; rc=$?
 check "week-shaped names with invalid dates are skipped" bash -c 'test "$1" -eq 0 && jq -e ".actions[] | select(.action == \"restore\")" "$2" >/dev/null && test -f "$3/2026-11-27-2026-12-03/classification.json"' _ "$rc" "$ROOT/out.json" "$JUNK_NAMES"
+# 初回の走査では正しいリポジトリの抽出が、復元の読み取りの前に別リポジトリへ差し替わる。復元側の照合が
+# 終了コードで失敗を返し、分類を書き込まないことを確かめる。
+check "restore rejects an extraction whose repo changes after the initial scan" python3 -I - "$TOOL" "$ROOT" "$DIGEST" <<'PY'
+import contextlib, importlib.util, io, json, os, sys, types
+from datetime import date
+from importlib.machinery import SourceFileLoader
+from pathlib import Path
+
+tool, root, source_digest = sys.argv[1], Path(sys.argv[2]), Path(sys.argv[3])
+week = "2026-11-27-2026-12-03"
+base = root / "swap-repo"
+digest = base / "digest" / week
+digest.mkdir(parents=True)
+original = (source_digest / week / "extract.json").read_text(encoding="utf-8")
+(digest / "extract.json").write_text(original, encoding="utf-8")
+
+sys.dont_write_bytecode = True
+loader = SourceFileLoader("review_improvement", tool)
+spec = importlib.util.spec_from_loader(loader.name, loader)
+module = importlib.util.module_from_spec(spec)
+loader.exec_module(module)
+
+key = (date(2026, 11, 27), date(2026, 12, 3))
+record_classification = {"schema_version": 2, "classifications": [{"finding_id": "f103", "class": "x", "root_cause_pattern": "y"}], "non_findings": [], "escapees": [], "non_escapees": []}
+archived_week = {"start": key[0], "end": key[1], "extract": {}, "classification": record_classification, "name": week, "record": {}}
+module.archived_weeks = lambda *a: ({key: archived_week}, {})
+
+real_load_weeks = module.load_weeks
+def swapping_load_weeks(digest_fd, repo):
+    weeks = real_load_weeks(digest_fd, repo)
+    # 初回の走査のあと、復元の読み取りの前に抽出元が別リポジトリへ差し替わる。
+    foreign = json.loads(original)
+    foreign["repo"] = "hatai/Private"
+    (digest / "extract.json").write_text(json.dumps(foreign, ensure_ascii=False) + "\n", encoding="utf-8")
+    return weeks
+module.load_weeks = swapping_load_weeks
+
+args = types.SimpleNamespace(digest_dir=str(base / "digest"), repo="hatai/Pelway", state_issue=1995, apply=False, agent_gh=None)
+err = io.StringIO()
+try:
+    with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err):
+        rc = module.run_archive(args)
+except SystemExit:
+    rc = 1
+if rc == 0:
+    sys.exit(1)
+if (digest / "classification.json").exists():
+    sys.exit(1)
+sys.exit(0 if "repository mismatch" in err.getvalue() else 1)
+PY
+CACHE_ROOT_LINK="$ROOT/cache-root-link"; mkdir -p "$CACHE_ROOT_LINK/digest/2026-11-27-2026-12-03" "$CACHE_ROOT_LINK/elsewhere"
+cp "$DIGEST/2026-11-27-2026-12-03/extract.json" "$CACHE_ROOT_LINK/digest/2026-11-27-2026-12-03/"
+ln -s "$CACHE_ROOT_LINK/elsewhere" "$CACHE_ROOT_LINK/review-digest-archive"
+run_tool archive --digest-dir "$CACHE_ROOT_LINK/digest"; rc=$?
+check "archive rejects a symlinked cache root" bash -c 'test "$1" -ne 0 && test -z "$(ls -A "$2")" && grep -q "symlink" "$3"' _ "$rc" "$CACHE_ROOT_LINK/elsewhere" "$ROOT/stderr"
+CACHE_WEEK_LINK="$ROOT/cache-week-link"; mkdir -p "$CACHE_WEEK_LINK/digest/2026-11-27-2026-12-03" "$CACHE_WEEK_LINK/review-digest-archive" "$CACHE_WEEK_LINK/elsewhere"
+cp "$DIGEST/2026-11-27-2026-12-03/extract.json" "$CACHE_WEEK_LINK/digest/2026-11-27-2026-12-03/"
+ln -s "$CACHE_WEEK_LINK/elsewhere" "$CACHE_WEEK_LINK/review-digest-archive/2026-11-27-2026-12-03"
+run_tool archive --digest-dir "$CACHE_WEEK_LINK/digest"; rc=$?
+check "archive rejects a symlinked cache week" bash -c 'test "$1" -ne 0 && test -z "$(ls -A "$2")" && grep -q "symlink" "$3"' _ "$rc" "$CACHE_WEEK_LINK/elsewhere" "$ROOT/stderr"
 # archived 後の rounds で撤回された指摘があっても、復元した週の分類と指摘 id が同じなら正規履歴を競合扱いしない。
 jq '(.prs[0].rounds[0].reviews[] | select(.findings[0].id == "f103") | .findings[0].resolution.evidence) = [{"type": "withdrawn", "url": "https://github.com/hatai/Pelway/pull/103#discussion-withdrawn"}]' "$RESTORE/2026-11-27-2026-12-03/extract.json" >"$RESTORE/extract.next" && mv "$RESTORE/extract.next" "$RESTORE/2026-11-27-2026-12-03/extract.json"
 run_tool archive --digest-dir "$RESTORE" --apply
