@@ -78,7 +78,10 @@ pulls.extend([
     outcome_pull(179, "2026-11-15T06:00:00Z", "未知の変更を取り下げる", body="Reverts hatai/Pelway#999"),
     outcome_pull(180, "2026-11-15T07:00:00Z", "外部の変更を取り下げる", body="Reverts example/other#153"),
     outcome_pull(181, "2026-11-15T08:00:00Z", "Revert output handling"),
-    outcome_pull(182, "2026-11-15T09:00:00Z", "入力処理を更新", body="PR #158 で入れた変更の修正。"),
+    outcome_pull(182, "2026-11-15T09:00:00Z", "入力処理を更新", body="PR hatai/Pelway#158 で入れた変更の修正。"),
+    outcome_pull(183, "2026-11-15T10:00:00Z", "外部の変更を元に戻す", body="other/tool-#153 より前の状態に戻す"),
+    outcome_pull(184, "2026-11-15T11:00:00Z", "Revert external output", body="other/tool.#153 を rollback"),
+    outcome_pull(185, "2026-11-15T12:00:00Z", "外部起因の入力の失敗を直す", body="other/tool-#158 の修正"),
     outcome_pull(173, "2026-11-13T10:00:00Z", "計測の置き方を変える"),
     outcome_pull(174, "2026-11-13T11:00:00Z", "作業記録の置き方を変える"),
     outcome_pull(175, "2026-11-14T02:00:00Z", "作業記録の失敗を直す"),
@@ -189,7 +192,7 @@ write("comments-127.json", [
     comment(127, 902, DEV_BOT, "2026-11-17T08:00:00Z", round1),
     comment(127, 903, DEV_BOT, "2026-11-17T09:00:00Z", round2, updated="2026-11-17T09:30:00Z"),
 ])
-for number in (135, 136, 137, 138, 139, 140, 141, 142, 150, 151, 152, 153, 154, 155, 156, 157, 158, 159, 161, 162, 163, 164, 165, 166, 167, 168, 169, 170, 171, 172, 173, 174, 175, 176, 177, 179, 180, 181, 182):
+for number in (135, 136, 137, 138, 139, 140, 141, 142, 150, 151, 152, 153, 154, 155, 156, 157, 158, 159, 161, 162, 163, 164, 165, 166, 167, 168, 169, 170, 171, 172, 173, 174, 175, 176, 177, 179, 180, 181, 182, 183, 184, 185):
     write(f"reviews-{number}.json", [])
     write(f"comments-{number}.json", [])
 write("files-135.json", [{"filename": "docs/worklogs/bugs/legacy-assignment-rows/report.md", "status": "added"}])
@@ -228,6 +231,9 @@ write("files-179.json", [])
 write("files-180.json", [])
 write("files-181.json", [])
 write("files-182.json", [{"filename": "scripts/input.sh", "status": "modified"}])
+write("files-183.json", [])
+write("files-184.json", [])
+write("files-185.json", [])
 write("files-161.json", [{"filename": "scripts/old-input.sh", "status": "modified"}])
 write("files-162.json", [{"filename": "scripts/old-input.sh", "status": "modified"}])
 write("files-163.json", [{"filename": "scripts/outcome.sh", "status": "modified"}])
@@ -312,7 +318,7 @@ check "collects only merged bug investigation report PRs in the range" jqok '.bu
 check "keeps the report body at merge time" jqok '.bug_investigations[0].report_body == "merge-time report body 0000000000000000000000000000000000000087"'
 check "detects an unmarked PR by the added report file" jqok '.bug_investigations[2].number == 142 and (.bug_investigations[2].report_paths | index("docs/worklogs/bugs/unmarked-report/report.md") != null) and (.bug_investigations[2].report_paths | length == 2) and (.bug_investigations[2].report_bodies["docs/worklogs/bugs/second-report/report.md"] | contains("merge-time report body"))'
 check "keeps the investigation body and link for classification" jqok '.bug_investigations[0].url == "https://github.com/hatai/Pelway/pull/135" and (.bug_investigations[0].body | contains("Part of #710"))'
-check "extracts outcome schema and merged denominator" jqok '.schema_version == 3 and .outcomes.merged_pr_count == 37 and .outcomes.fix_forward_window_days == 3 and .outcomes.counting == "llm-judged-remediation-events-in-period"'
+check "extracts outcome schema and merged denominator" jqok '.schema_version == 3 and .outcomes.merged_pr_count == 40 and .outcomes.fix_forward_window_days == 3 and .outcomes.counting == "llm-judged-remediation-events-in-period"'
 check "exposes a manual Japanese rollback as a revert candidate with a cause hint" jqok '.outcomes.candidates[] | select(.pr == 151) | .candidate_type == "revert" and .candidate_cause_prs == [150] and .attribution_hint == "explicit-reference"'
 check "exposes an unattributed rollback title as a candidate" jqok '.outcomes.candidates[] | select(.pr == 164) | .candidate_type == "revert" and .candidate_cause_prs == [] and .attribution_hint == "unattributed"'
 check "keeps rewind prevention as a judge candidate" jqok '.outcomes.candidates[] | select(.pr == 167) | .candidate_type == "revert" and .candidate_cause_prs == []'
@@ -333,12 +339,35 @@ check "exposes outcome rows as candidates rather than counted events" jqok '.out
 check "keeps unresolved standard reverts as candidates without local causes" jqok '.outcomes.candidates[] | select(.pr == 179) | .candidate_type == "revert" and .candidate_cause_prs == []'
 check "exposes an English revert title as a candidate" jqok '.outcomes.candidates[] | select(.pr == 181) | .candidate_type == "revert" and .candidate_cause_prs == []'
 check "does not resolve cross-repository references as local causes" jqok '.outcomes.candidates[] | select(.pr == 180) | .candidate_type == "revert" and .candidate_cause_prs == []'
+check "does not resolve decorated cross-repository rollback or fix references" jqok '(.outcomes.candidates[] | select(.pr == 183) | .candidate_type == "revert" and .candidate_cause_prs == []) and (.outcomes.candidates[] | select(.pr == 184) | .candidate_type == "revert" and .candidate_cause_prs == []) and (.outcomes.candidates[] | select(.pr == 185) | .candidate_type == "fix_forward" and .candidate_cause_prs == [])'
 check "emits stable replay case identifiers once per cause" jqok '.outcomes.replay_case_candidates | map(.id) == ["outcome-revert-pr-150", "outcome-fix-forward-pr-155", "outcome-revert-pr-153", "outcome-fix-forward-pr-158", "outcome-fix-forward-pr-161"]'
 cp "$ROOT/out.json" "$ROOT/out-first.json"
 run_extract "$ROOT/out-second.json"
 check "same input produces byte-identical output" cmp -s "$ROOT/out-first.json" "$ROOT/out-second.json"
 FIXTURE_REVERSED=1 run_extract "$ROOT/out-reversed.json"
 check "input ordering does not change the output" cmp -s "$ROOT/out-first.json" "$ROOT/out-reversed.json"
+cp -R "$FIXTURE" "$ROOT/window-fixture"
+FIXTURE="$ROOT/window-fixture" python3 - <<'PY'
+import json, os, pathlib
+root = pathlib.Path(os.environ["FIXTURE"])
+def write(name, value): (root / name).write_text(json.dumps(value, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+pulls = json.loads((root / "pulls.json").read_text(encoding="utf-8"))
+pulls.extend([
+    {"number": 900, "html_url": "https://github.com/hatai/Pelway/pull/900", "updated_at": "2026-10-31T23:00:00Z", "state": "closed", "body": "", "merged_at": "2026-10-31T23:00:00Z", "title": "境界前の表示を変える", "merge_commit_sha": "9" * 40, "labels": []},
+    {"number": 901, "html_url": "https://github.com/hatai/Pelway/pull/901", "updated_at": "2026-11-01T00:30:00Z", "state": "closed", "body": "", "merged_at": "2026-11-01T00:30:00Z", "title": "境界の表示の失敗を直す", "merge_commit_sha": "8" * 40, "labels": []},
+])
+write("pulls.json", pulls)
+for number in (122, 900, 901):
+    write(f"reviews-{number}.json", [])
+    write(f"comments-{number}.json", [])
+    if number != 122: write(f"files-{number}.json", [{"filename": "scripts/window.sh", "status": "modified"}])
+PY
+run_window_extract() {
+  (cd "$ROOT" && FIXTURE="$ROOT/window-fixture" python3 -I "$FAKE/scripts/review-extract" --start "$1" --end "$2") >"$3" 2>"$ROOT/window-stderr"
+}
+run_window_extract 2026-10-31 2026-11-01 "$ROOT/window-wide.json"
+run_window_extract 2026-11-01 2026-11-01 "$ROOT/window-narrow.json"
+check "same-files cause lookup does not depend on the extraction start" bash -c 'test "$(jq -c ".outcomes.candidates[] | select(.pr == 901) | {cause:.candidate_cause_prs,hint:.attribution_hint,files:.shared_files}" "$1")" = "$(jq -c ".outcomes.candidates[] | select(.pr == 901) | {cause:.candidate_cause_prs,hint:.attribution_hint,files:.shared_files}" "$2")" && jq -e ".outcomes.candidates[] | select(.pr == 901) | .candidate_cause_prs == [900] and .attribution_hint == \"same-files-estimate\"" "$2" >/dev/null' _ "$ROOT/window-wide.json" "$ROOT/window-narrow.json"
 python3 -I "$FAKE/scripts/review-extract" --start 2026-11-30 --end 2026-11-01 >"$ROOT/bad-out" 2>"$ROOT/bad-err"
 rc=$?
 check "end before start is rejected with exit 2" test "$rc" -eq 2

@@ -51,7 +51,10 @@ for index, start, end in weeks:
         qa_verdicts.append({"verdict": "fail", "sha": "f" * 40, "run": "merge-pre", "url": "https://github.com/hatai/Pelway/pull/20#issuecomment-qa-pre", "commented_at": "2026-11-06T09:00:00Z", "in_period": True, "id": 791})
         qa_verdicts.append({"verdict": "fail", "sha": "e" * 40, "run": "merge-post", "url": "https://github.com/hatai/Pelway/pull/20#issuecomment-qa-post", "commented_at": "2026-11-06T11:00:00Z", "in_period": True, "id": 792})
     if index == 6: qa_verdicts.append({"verdict": "fail", "sha": f"{6:040x}", "run": "run-5", "url": "https://github.com/hatai/Pelway/pull/20#issuecomment-qa-5", "commented_at": (start - timedelta(days=6)).isoformat() + "T12:00:00Z", "in_period": False})
-    investigations, escapees = [], []
+    investigations, escapees, non_findings = [], [], []
+    if index == 0:
+        reviews.append(review("f408", day, "指摘ではない候補"))
+        non_findings.append({"finding_id": "f408", "reason": "not-a-finding", "basis": "レビュー本文の候補は指摘ではない"})
     if index == 1:
         body = "原因は PR #49"
         investigations.append({"number": 50, "url": "https://github.com/hatai/Pelway/pull/50", "title": "調査報告: すり抜け", "merged_at": day.isoformat() + "T13:00:00Z", "report_path": "docs/worklogs/bugs/escape/report.md", "linked_issue": 60, "merge_commit_sha": "b" * 40, "report_body": body, "report_paths": ["docs/worklogs/bugs/escape/report.md"], "report_bodies": {"docs/worklogs/bugs/escape/report.md": body}, "body": body})
@@ -64,7 +67,7 @@ for index, start, end in weeks:
     if index == 1:
         extract["outcomes"] = {"rules_version": 2, "counting": "llm-judged-remediation-events-in-period", "candidate_extraction": "broad-signals-not-counted", "fix_forward_window_days": 3, "merged_pr_count": 10, "candidates": [{"id": "outcome-candidate-revert-pr-151", "candidate_type": "revert", "pr": 151, "url": "https://github.com/hatai/Pelway/pull/151", "title": "出力を元に戻す", "body": "#150 より前の版に戻す", "merged_at": day.isoformat() + "T15:00:00Z", "merge_commit_sha": "d" * 40, "labels": [], "head_ref": "", "candidate_cause_prs": [150], "attribution_hint": "explicit-reference", "signals": [], "shared_files": []}], "replay_case_candidates": [{"id": "outcome-revert-pr-150", "type": "revert", "cause_pr": 150, "event_pr": 151, "candidate_id": "outcome-candidate-revert-pr-151"}]}
     write(digest / f"{start.isoformat()}-{end.isoformat()}" / "extract.json", extract)
-    write(digest / f"{start.isoformat()}-{end.isoformat()}" / "classification.json", {"schema_version": (3 if index == 1 else 2), **({"outcome_rubric_version": 1} if index == 1 else {}), "classifications": classifications, "non_findings": [], "escapees": escapees, "non_escapees": [], **({"outcome_judgments": [{"candidate_id": "outcome-candidate-revert-pr-151", "judgment": "revert", "cause_prs": [150], "basis": "本文が PR #150 への rollback を示す"}]} if index == 1 else {})})
+    write(digest / f"{start.isoformat()}-{end.isoformat()}" / "classification.json", {"schema_version": (3 if index == 1 else 2), **({"outcome_rubric_version": 1} if index == 1 else {}), "classifications": classifications, "non_findings": non_findings, "escapees": escapees, "non_escapees": [], **({"outcome_judgments": [{"candidate_id": "outcome-candidate-revert-pr-151", "judgment": "revert", "cause_prs": [150], "basis": "本文が PR #150 への rollback を示す"}]} if index == 1 else {})})
 existing_key = key_hash("設計", "scanned-responsibilities")
 existing_body = f"<!-- review-improvement-candidate key={existing_key} -->\n<!-- improvement-target class=設計 pattern=scanned-responsibilities skill=implement-issue -->\n<!-- review-improvement-evidence finding=f201 -->\n### 目的\n\n既存の候補。引用文中の <!-- review-improvement-evidence finding=f202 --> は記録済みの印ではない。\n"
 write(fixture / "open-issues.json", [{"number": 150, "state": "open", "title": "スキル改訂候補: implement-issue で scanned-responsibilities を減らす", "body": existing_body, "html_url": "https://github.com/hatai/Pelway/issues/150", "user": {"login": "pelway-dev[bot]", "type": "Bot"}, "labels": []}])
@@ -206,13 +209,13 @@ def write(name, value):
     (root / name).write_text(json.dumps(value, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 finding = {"id": "compat-f1", "kind": "must-fix", "location": "scripts/compat.sh:1", "text": "移行期の指摘", "review_url": "https://github.com/hatai/Pelway/pull/40#review-compat-f1", "resolution": {"withdrawn": False, "rebuttal_accepted": False, "evidence": []}}
 review = {"id": 4001, "url": "https://github.com/hatai/Pelway/pull/40#pullrequestreview-compat-f1", "state": "CHANGES_REQUESTED", "verdict": "request-changes", "submitted_at": "2028-01-02T10:00:00Z", "head_sha": "c" * 40, "in_period": True, "reviewer": {"agent": "codex", "model": "gpt-6.2-sol", "effort": "low"}, "run_id": "1", "round": 1, "round_assignment": "summary-interval", "findings": [finding]}
-write("extract.json", {"schema_version": 3, "repo": "hatai/Pelway", "range": {"start": "2028-01-01", "end": "2028-01-07", "timezone": "UTC"}, "prs": [{"number": 40, "url": "https://github.com/hatai/Pelway/pull/40", "round_count": 1, "in_period_round_count": 1, "reviewers": [], "rounds": [{"round": 1, "reviews": [review]}], "qa": {"verdict": "none", "in_period": False}, "qa_verdicts": []}], "bug_investigations": [], "outcomes": {"rules_version": 2, "counting": "llm-judged-remediation-events-in-period", "candidate_extraction": "broad-signals-not-counted", "fix_forward_window_days": 3, "merged_pr_count": 1, "candidates": [], "replay_case_candidates": []}})
+write("extract.json", {"schema_version": 3, "repo": "hatai/Pelway", "range": {"start": "2028-01-01", "end": "2028-01-07", "timezone": "UTC"}, "prs": [{"number": 40, "url": "https://github.com/hatai/Pelway/pull/40", "round_count": 1, "in_period_round_count": 1, "reviewers": [], "rounds": [{"round": 1, "reviews": [review]}], "qa": {"verdict": "none", "in_period": False}, "qa_verdicts": []}], "bug_investigations": [], "outcomes": {"rules_version": 2, "counting": "llm-judged-remediation-events-in-period", "candidate_extraction": "broad-signals-not-counted", "fix_forward_window_days": 3, "merged_pr_count": 1, "candidates": [{"id": "outcome-candidate-revert-pr-41", "candidate_type": "revert", "pr": 41}], "replay_case_candidates": []}})
 write("classification.json", {"schema_version": 2, "classifications": [{"finding_id": "compat-f1", "class": "テスト不足", "root_cause_pattern": "compat-pattern"}], "non_findings": [], "escapees": [], "non_escapees": []})
 PYCOMPAT
 run_tool archive --digest-dir "$COMPAT" --apply --state-issue 1999
 rc=$?
 check "schema 3 extraction with schema 2 classification archives during transition" test "$rc" -eq 0
-check "transitional archive stores outcome candidates without requiring judgments" jq -e '.[] | select(.issue == 1999) | .body | select(contains("outcome-candidate") == false and contains("\"schema_version\":3") and contains("\"schema_version\":2"))' "$FIXTURE/created-comments.json" >/dev/null
+check "transitional archive stores outcome candidates without requiring judgments" bash -c 'jq -r ".[] | select(.issue == 1999) | .body" "$1" | tail -n +2 | jq -e ".extract.schema_version == 3 and .extract.outcomes.candidates[0].id == \"outcome-candidate-revert-pr-41\" and .classification.schema_version == 2 and (.classification | has(\"outcome_judgments\") | not)" >/dev/null' _ "$FIXTURE/created-comments.json"
 # 1. 週次機械記録の保存: ダイジェスト投稿に先立つ archive が履歴と分類 cache を作る。
 run_tool archive --digest-dir "$DIGEST" --apply
 rc=$?
@@ -259,14 +262,22 @@ rc=$?
 check "read-only archive sync exits 0 in a fresh worktree" test "$rc" -eq 0
 check "read-only archive sync materializes classification history" test -f "$PARTIAL/../review-digest-archive/2026-11-27-2026-12-03/classification.json"
 RESTORE="$ROOT/restore-input/digest"
-mkdir -p "$RESTORE/2026-10-16-2026-10-22" "$RESTORE/2026-11-27-2026-12-03"
+mkdir -p "$RESTORE/2026-10-09-2026-10-15" "$RESTORE/2026-10-16-2026-10-22" "$RESTORE/2026-11-27-2026-12-03"
+cp "$DIGEST/2026-10-09-2026-10-15/extract.json" "$RESTORE/2026-10-09-2026-10-15/"
 cp "$DIGEST/2026-10-16-2026-10-22/extract.json" "$RESTORE/2026-10-16-2026-10-22/"
 cp "$DIGEST/2026-11-27-2026-12-03/extract.json" "$RESTORE/2026-11-27-2026-12-03/"
+jq '.outcomes = {"stale": true}' "$RESTORE/2026-10-09-2026-10-15/extract.json" >"$RESTORE/extract.next" && mv "$RESTORE/extract.next" "$RESTORE/2026-10-09-2026-10-15/extract.json"
 jq '.outcomes.merged_pr_count = 999' "$RESTORE/2026-10-16-2026-10-22/extract.json" >"$RESTORE/extract.next" && mv "$RESTORE/extract.next" "$RESTORE/2026-10-16-2026-10-22/extract.json"
+ln "$RESTORE/2026-10-16-2026-10-22/extract.json" "$ROOT/external-extract.json"
 run_tool archive --digest-dir "$RESTORE"
 rc=$?
 check "archive-only week is restored in another worktree" bash -c 'test "$1" -eq 0 && jq -e ".actions[] | select(.action == \"restore\")" "$2" >/dev/null && cmp -s "$3/2026-10-16-2026-10-22/classification.json" "$4/2026-10-16-2026-10-22/classification.json"' _ "$rc" "$ROOT/out.json" "$RESTORE" "$RESTORE/../review-digest-archive"
 check "archive-only restore uses archived outcomes over a divergent re-extract" bash -c 'test "$(jq -r .outcomes.merged_pr_count "$1/2026-10-16-2026-10-22/extract.json")" = 10 && jq -e ".outcomes.candidates[0].id == \"outcome-candidate-revert-pr-151\"" "$1/2026-10-16-2026-10-22/extract.json" >/dev/null' _ "$RESTORE"
+check "archive-only restore keeps the re-extracted extraction shape" jq -e '.range.start == "2026-10-09" and .repo == "hatai/Pelway" and .prs[0].number == 20 and .prs[0].url == "https://github.com/hatai/Pelway/pull/20" and (.outcomes | not)' "$RESTORE/2026-10-09-2026-10-15/extract.json" >/dev/null
+check "archive-only restore replaces a hardlink without rewriting its other link" bash -c 'test "$(jq -r .outcomes.merged_pr_count "$1")" = 999 && test "$(jq -r .outcomes.merged_pr_count "$2/2026-10-16-2026-10-22/extract.json")" = 10' _ "$ROOT/external-extract.json" "$RESTORE"
+python3 -I "$REPO/scripts/review-digest" --extraction "$RESTORE/2026-10-09-2026-10-15/extract.json" --classification "$RESTORE/2026-10-09-2026-10-15/classification.json" --classes "$REPO/docs/agents/review-finding-classes.md" >"$ROOT/restored-digest.md" 2>"$ROOT/restored-digest.err"
+rc=$?
+check "restored week with non-findings renders a digest" bash -c 'test "$1" -eq 0 && test "$(sed -n "1p" "$2")" = "### 週次ダイジェスト 2026-10-09〜2026-10-15（UTC）"' _ "$rc" "$ROOT/restored-digest.md"
 # archived 後の rounds で撤回された指摘があっても、復元した週の分類と指摘 id が同じなら正規履歴を競合扱いしない。
 jq '(.prs[0].rounds[0].reviews[] | select(.findings[0].id == "f103") | .findings[0].resolution.evidence) = [{"type": "withdrawn", "url": "https://github.com/hatai/Pelway/pull/103#discussion-withdrawn"}]' "$RESTORE/2026-11-27-2026-12-03/extract.json" >"$RESTORE/extract.next" && mv "$RESTORE/extract.next" "$RESTORE/2026-11-27-2026-12-03/extract.json"
 run_tool archive --digest-dir "$RESTORE" --apply
