@@ -106,3 +106,15 @@
 5. 改善案: `docs/agents/investigate-bug-details.md` の「手順 5 の詳細: 報告と Draft PR」に「資格情報に関わる登録手順では、既存の同名設定が検証済みと違うとき警告で進めず、一致するまで起動できない fail-closed にする」を足す。
 
 使ったスキル: `implement-issue`（手順 5・6・8・9 を参照）、`investigate-bug`、`write-pull-request`、`ja-text-communication`、`receiving-code-review`、`diagnosing-bugs`
+
+## 実装者メモ（round 6）
+
+対象 head: 19a6a71538640923e515336eaa4a4457efe5a584
+
+1. 詰まった箇所: 手順 9「Request changes のとき」: must-fix は、`~/.config/devin/mcp_config.json` のファイル照合と `mcp list` の名前確認だけでは、`XDG_CONFIG_HOME` などで通常の起動経路が別の設定を参照する場合を排除できない点だった。ファイルの照合を強くするだけにするか、通常の起動経路で Devin CLI が解決する定義の照合まで必須にするかを迷い、後者にした。手順 6 の `mise run verify` は exit 1（実時間 7 分 00.59 秒）。失敗は `script-test` の 99 件中 1 件（`.agents/skills/verify-pelway/verify-run.test.sh`）だけで、`scripts/red-check origin/main -- bash .agents/skills/verify-pelway/verify-run.test.sh` も exit 1 で同じ 6 件（`make_run_dir` 4 件、`locks_dir_ready` 2 件）に失敗した。この sandbox では `/tmp` が uid 65534（nobody）所有で mode 1777、`dir_chain_safe` がユーザーまたは root 所有を求める親ディレクトリの条件に合わないため、差分に関係なく失敗すると切り分けた。このため `PELWAY_AGENT_SKIP_VERIFY_GATE=1` で push した。
+2. 曖昧だった文: 「§3.3 で最初のスレッドを起動する前に、通常の起動経路と作業ディレクトリで実際に参照する設定を確定し、両サーバーの有効な定義を §2.3 で使った最終形と照合してください。」（PR #1129 review 6297524339 の must-fix）
+3. 仮定と解釈: 「実際に参照する設定」は、参照される `mcp_config.json` のパスの確定と、通常の起動経路で Devin CLI が解決する定義の両方と解釈した。確定した参照先が `~/.config/devin/mcp_config.json` でないときは、この手順のレビュー担当 3 系統からの隔離の前提が変わるため、別ルートへ登録するのでなく手順を止めることにした。有効な定義の照合は名前の表示では足りず、`command`・`args`・`env`・`disabledTools` を含む定義全体が必要と解釈した。選ばなかった解釈は、ファイルの完全一致だけを根拠にすること、別の設定ルートでも同じ内容なら進めること、名前が表示されれば起動経路の確認にするとすること。
+4. 足りなかった情報・検証手段: T3 が実装担当を起動するときの実際の環境と、Devin CLI の `mcp get` が定義全体を表示しサーバーへ接続しないかの実測。この PR では通常環境に接続せず、統合手順の起動前の fail-closed 条件として残した。
+5. 改善案: `docs/agents/investigate-bug-details.md` の「手順 5 の詳細: 報告と Draft PR」に「設定ファイルを置く導入手順では、書いたファイルの照合と起動経路が実際に参照する設定の照合を分け、後者が確かめられないときは起動しない」を足す。
+
+使ったスキル: `implement-issue`（手順 5・6・8・9 を参照）、`investigate-bug`、`write-pull-request`、`ja-text-communication`、`receiving-code-review`
