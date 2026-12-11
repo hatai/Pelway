@@ -1,4 +1,4 @@
-# cratesio-mcp の監査と計測: 29 tool はすべて読み取り専用、外部通信は 5 host への GET と OSV への crate 名の POST
+# cratesio-mcp の監査と計測: 29 tool はすべて読み取り専用、計測で観測した外部通信は 5 host
 
 調査の対象は Issue #1122（親 #1085 の「Rust エージェント向けツールの監査と試行」の cratesio-mcp）。joshrotenberg/cratesio-mcp v0.7.0 をコード監査し、隔離 worktree でビルドして計測した。採用の決定と本流への組み込みはしていない（決定は試行の数字を見て hatai が行う）。§6 で判断を仰いだ 3 点は hatai の決定で済み、試行用の binary（§1.10）と登録の手順書（§4）を用意した。Devin による試行は hatai の手作業のあとに行う。
 
@@ -7,8 +7,8 @@
 | 確認したこと | 結果 | 根拠 |
 |---|---|---|
 | MCP の tool に書き込み系があるか | なし。29 tool すべて `readOnlyHint=true` `destructiveHint=false` `idempotentHint=true`。tool から状態を変える経路は 0 | `tools/list` の実測 29/29。§1.1・§1.2 |
-| crates.io・OSV へ送る情報 | crate 名・版のほかに、自由文の検索語（`search_crates`、256 文字まで）と GitHub の username、keyword・category の slug も送る。OSV へ送るのは crate 名だけ（版は送らない） | 記録プロキシで 553 要求を捕捉。§1.4 |
-| spec に名前のない通信先 | 3 つある。docs.rs、raw.githubusercontent.com、static.crates.io（README の redirect 先） | 同上 |
+| crates.io・OSV へ送る情報 | crate 名・版のほかに、自由文の検索語（`search_crates`、256 文字まで）と GitHub の username、keyword・category の slug も送る。OSV への tool の問い合わせに crate の版は含まれない。POST には crate 名と ecosystem が入り、`audit_dependencies` は OSV が返した advisory id を GET の path に送る。ページが続く場合は応答の page token も後続の POST の対応する query に入る | 記録プロキシで 553 要求を捕捉。§1.3・§1.4 |
+| spec に名前のない通信先 | 3 つある。docs.rs、raw.githubusercontent.com、static.crates.io（crates.io の README 応答の redirect 先として観測）。初期 URL の host は固定だが、redirect 先は制限されていない（§1.3） | 同上 |
 | 存在しない crate・版を弾けるか | 弾けた。架空の crate 名 20/20、架空の版 20/20 が `not found`。実在する crate 45/45、実在する版 20/20 が取得できた | §2.2 |
 | レジストリとの一致 | `max_stable_version` が sparse index と 45/45 一致。版の一覧 45/45、yank の旗は 3 crate・392 版で不一致 0 | §2.3 |
 | 脆弱性の通知（`audit_dependencies`・`get_crate_health`） | 判断に使えない。版を送らず名前だけで問い合わせるため、最新版の 22 crate 中 16 で「既知の脆弱性あり」と出る（同じ版を指定して OSV に直接聞くと 16 のうち 15 は 0 件、chrono は 1 件） | §1.7 |
@@ -86,26 +86,28 @@
 
 ### 1.3 外部通信（静的）
 
-宛先は固定で、環境変数や引数では変えられない。
+初期 URL の host はコードに固定で、環境変数や引数では変えられない。ただし cratesio-mcp は reqwest の redirect 既定を変えていない。crates.io・OSV・docs.rs の client はいずれも `reqwest::Client::builder()` に redirect policy を渡さない（`src/client/mod.rs:214-217`、`src/client/osv.rs:178-181`、`src/client/docsrs.rs:130-133`）。reqwest 0.12.28 の既定は redirect を 10 hop まで追う（`reqwest/src/redirect.rs:3-4`、`:160-164`）。したがって応答が別 host へ redirect した場合、cratesio-mcp はその host への接続を拒否しない。ここでは初期 URL と、計測で観測した redirect 先を分ける。
 
 | 宛先 | 送るもの | 根拠 |
 |---|---|---|
 | `https://crates.io/api/v1` | GET のみ。crate 名（先頭が ASCII 英字、英数字と `-` `_`、64 文字まで）、正確な semver の版、page・sort、検索語 `q`（256 文字まで）、`ids[]`（crate 名の一括照会）、username、slug | `src/client/mod.rs:204`、`src/client/crates.rs:22-33`、`src/client/validate.rs:21`、`:86-122`、`:146-156` |
-| `https://static.crates.io` | README の本体。crates.io の `/crates/{name}/{version}/readme` が 302 で向ける先（redirect を追う） | 実測（§1.4）、`src/client/mod.rs:214-217` |
-| `https://api.osv.dev/v1` | POST の JSON。`{"package":{"name":<crate 名>,"ecosystem":"crates.io"}}`。tool が呼ぶのは版を含まない問い合わせだけ | `src/client/osv.rs:169`、`:219-230`、`:243-315` |
+| `https://static.crates.io`（観測した redirect 先） | README の本体。crates.io の `/crates/{name}/{version}/readme` が 302 で向ける先を、今回の計測ではこの host と観測した。固定の初期 URL ではなく、redirect 先が変われば client はその先へも接続しうる | 実測（§1.4）、`src/client/mod.rs:214-217` |
+| `https://api.osv.dev/v1` | `POST /v1/query` は top-level に `{"package":{"name":<crate 名>,"ecosystem":"crates.io"}}` を持ち、`POST /v1/querybatch` は `queries` の各要素に同じ `package` を持つ。tool が呼ぶ問い合わせでは `version` はどちらでも常に省略される。`querybatch` の応答に `next_page_token` があると、後続の POST の対応する query にはその token も入る。`audit_dependencies` は応答にあった advisory id を `GET /v1/vulns/{id}` の path に入れて詳細を取る | `src/client/osv.rs:169`、`:219-230`、`:243-315`、`:317-323`、`src/tools/audit.rs:165-184` |
 | `https://docs.rs` | GET `/crate/{name}/{version}/json.gz`。版は `latest` か正確な semver | `src/client/docsrs.rs:121`、`:156-164` |
 | `https://raw.githubusercontent.com` | GET `/{owner}/{repo}/HEAD/[{crate 名}/]{changelog の file 名}`。owner・repo は crates.io の crate metadata の `repository` から取り、file 名は 8 通りの固定値 | `src/client/mod.rs:221`、`src/client/changelog.rs:116-125`、`:159`、`:204-221` |
 
+client library には版を指定する `query_package(name, version)` もある（`src/client/osv.rs:199-216`）が、v0.7.0 の MCP tool からは呼ばれない。tool が使うのは、`get_crate_health` の版を持たない `query_package_any`（`src/tools/health_check.rs:103`）と、`audit_dependencies` の `query_packages_any`（`src/tools/audit.rs:171`）だけである。つまり版を送る能力は client library には残るが、この MCP server の tool 経路では POST に crate の版は載らない。
+
 要求 header は `User-Agent`（`cratesio-mcp (https://github.com/joshrotenberg/cratesio-mcp)`、`src/state.rs:60`）と `Accept`、`Accept-Encoding`、`Host` だけだった（POST には `Content-Type`・`Content-Length`、static.crates.io には redirect 元の `Referer` もある）。
 
-ADR-0008（製品の LLM 推論の国内完結）が対象とする製品データは、この tool が送るものに含まれない。ただし tool の引数は agent が書いたものがそのまま送られる。`search_crates` の `query` は自由文なので、code の断片や未公開の crate 名を貼ればそれも crates.io へ送られる。
+ADR-0008（製品の LLM 推論の国内完結）が対象とする製品データは、この tool が自動に送る項目には含まれない。ただし tool の引数は agent が書いたものがそのまま送られる。`search_crates` の `query` は自由文で、上流の検証は 256 文字までという長さだけで、内容が公開情報かどうかは見ない（`src/client/validate.rs:150-156`）。code の断片や未公開の crate 名を貼ればそれも crates.io へ送られる。
 
 ### 1.4 外部通信（動的）
 
 server の外向きをすべて記録プロキシを通して、10 回の実行（発見、全 tool、幻覚の検出、入力検証、脚本、etc.）を捕捉した。
 
-- CONNECT 48、要求 553、対応する host は 5 つ: crates.io GET 420、api.osv.dev POST 30・GET 76、docs.rs GET 11、raw.githubusercontent.com GET 9、static.crates.io GET 7。
-- `Authorization`・`Cookie` を送った要求は 0。要求の body は api.osv.dev の `POST /v1/query`（23）と `POST /v1/querybatch`（7）だけで、30 件のうち `"version"` を含むものは 0。
+- CONNECT 48、要求 553、計測で観測した host は 5 つ: crates.io GET 420、api.osv.dev POST 30・GET 76、docs.rs GET 11、raw.githubusercontent.com GET 9、static.crates.io GET 7。これは実行時の制限ではなく、今回の応答・入力で観測した範囲である（redirect の扱いは §1.3）。
+- `Authorization`・`Cookie` を送った要求は 0。要求の body は api.osv.dev の `POST /v1/query`（23）と `POST /v1/querybatch`（7）だけで、30 件のうち `"version"` を含むものは 0。GET 76 件はすべて、OSV が返した advisory id を path に入れる `GET /v1/vulns/{id}` だった。page token はコード上の条件つきの送信項目だが、今回の記録では POST body に現れなかった。確かめた範囲では、OSV へ送ったのは crate 名・ecosystem・advisory id だけで、crate の版と page token は送っていない。
 - crates.io への path の形: `/api/v1/crates/{name}` 182、`/api/v1/crates/{name}/{version}` 141、`/api/v1/crates/{name}/{version}/dependencies` 68、`/api/v1/crates?q=…` 8、`/api/v1/crates?ids[]…` 2 など。
 - 発見（`initialize`・`tools/list`・`prompts/list`・`resources/templates/list`）の間の外向きは 0 件。
 
@@ -158,7 +160,7 @@ OPENSSL_LIB_DIR=/usr/lib/x86_64-linux-gnu OPENSSL_INCLUDE_DIR=/usr/include \
 | 本物への照会 | 環境変数を `HOME` と `PATH` だけにして（proxy・`SSL_CERT_FILE` なし）`get_crate_version serde 1.0.230` が成功 |
 
 - 再現性: 同じ手順を、別のディレクトリに置いた source と空の `target/` でもう 2 回行い、3 回とも同じ sha256 になった（片方は GitHub の archive を `curl` で取る、統合手順書どおりの形）。確認したのはこの machine だけ。ほかの machine では未確認。
-- 計測のやり直し: この binary で §2 の主な計測をやり直した。件数は同じだった（架空の crate 名 20/20、架空の版 20/20、実在 45/45・20/20、`max_stable_version` の一致 45/45、yank の旗の不一致 0、入力検証 43/43、脆弱性の通知の食い違い 16/22）。`get_crate_info` の遅延は最小 0.30 s・中央値 0.99 s・p95 1.43 s・最大 1.52 s。通信先は同じ 5 host で、記録プロキシの error は 0 件。版の一覧や yank の件数の一部は registry が進んだ分だけ前回と違う（例: chrono が 96 版）。
+- 計測のやり直し: この binary で §2 の主な計測をやり直した。件数は同じだった（架空の crate 名 20/20、架空の版 20/20、実在 45/45・20/20、`max_stable_version` の一致 45/45、yank の旗の不一致 0、入力検証 43/43、脆弱性の通知の食い違い 16/22）。`get_crate_info` の遅延は最小 0.30 s・中央値 0.99 s・p95 1.43 s・最大 1.52 s。計測で観測した host は同じ 5 つで、記録プロキシの error は 0 件。版の一覧や yank の件数の一部は registry が進んだ分だけ前回と違う（例: chrono が 96 版）。
 - 留保: lock は監査したまま使う（serde_json 1.0.149 の RustSec 3 件は残る。§1.8）。`cargo update -p serde_json` はしていない。
 
 ## 2. 計測
@@ -264,13 +266,13 @@ hatai の決定（Q3）を受けて、この経路で登録する手順書を [I
 
 ## 6. 判断を仰ぐ点
 
-- Q1（関門）: spec §4 は「crates.io / OSV への照会は可。送る情報が crate 名・バージョンのみであることを監査で確認する」と書く。実際には (a) docs.rs と raw.githubusercontent.com（と static.crates.io）への照会がある、(b) `search_crates` は自由文を送る、(c) OSV へ送るのは crate 名だけ、の 3 点が字義と違う。監査を通したと見なすか。私は製品データや秘密は送られないので通す側だが、決めない。
+- Q1（関門）: spec §4 は「crates.io / OSV への照会は可。送る情報が crate 名・バージョンのみであることを監査で確認する」と書く。実際には (a) docs.rs と raw.githubusercontent.com（と redirect 先の static.crates.io）への照会がある、(b) `search_crates` は caller の書いた自由文を送る、(c) OSV への tool の問い合わせは版を送らないものの、crate 名と ecosystem のほかに advisory id と条件つきの page token も送る、の 3 点が字義と違う。監査を通したと見なすか。私は、試行で送る入力を公開してよい crate 名・版・検索語に限るなら通す側だが、tool 自体が製品データや秘密を送らないと確認したわけではない。
 - Q2（binary）: (i) upstream の release binary（そのまま起動する。出どころは upstream の CI で attestation は無い）、(ii) pinned な source からの自前 build（`LD_LIBRARY_PATH` か OpenSSL の指定が要る。serde_json 3 件を `cargo update -p serde_json` で除くなら公開された lock と差が出る）、のどちらで試すか。
 - Q3（試行の形）: Devin による試行には host の `~/.config/devin/mcp_config.json` への登録（hatai が行う）が要る。登録して Devin の実装スレッドで試すか、この報告の脚本つきの例（§3）で受け入れ条件の「試行記録」は足りると見なすか。
 
 hatai の決定（[Issue #1122 の決定コメント](https://github.com/hatai/Pelway/issues/1122#issuecomment-7605524570)、2026-12-11 09:37 JST）:
 
-- Q1: 監査は通った。字義との差は通す。
+- Q1: 監査は通った。字義との差は通す。この決定は採用判断であって、tool が入力内容を制限するという確認ではない。`search_crates` の検索語が公開情報かどうかを制限する仕組みは tool に無く、将来の試行で何を入力してよいかは運用側の条件になる。今回の計測で `search_crates` に送った語は、公開してよい一般的な語と crate 名だけだった（再現手順の入力一覧）。試行の入力条件そのものはこの監査では決めていない。
 - Q2: pinned な source からの自前 build（§1.10）。
 - Q3: [Issue #1121](https://github.com/hatai/Pelway/issues/1121) の rust-analyzer-mcp と同じ `~/.config/devin/mcp_config.json` で一緒に登録し、実装担当 Devin に限って試す。ユーザーの手作業は 1 回（[統合手順書](https://github.com/hatai/Pelway/issues/1122#issuecomment-7607650040)）。
 
@@ -289,8 +291,14 @@ hatai の決定（[Issue #1122 の決定コメント](https://github.com/hatai/P
 3. 記録プロキシ（CONNECT を受けて TLS を終端し、要求と応答の要約を JSON Lines に出すもの）を `127.0.0.1` に立てる。
 4. server を `HTTPS_PROXY=http://127.0.0.1:<port>`、`SSL_CERT_FILE=<proxy の CA>`、`LD_LIBRARY_PATH=/home/linuxbrew/.linuxbrew/lib` で `--transport stdio` として起動し、newline 区切りの JSON-RPC で `initialize`、`tools/list`、`tools/call` を送る。
 5. 正解は `https://index.crates.io/<path>` と `https://api.osv.dev/v1/query`（version を含む）で直接取って比べる。
+6. 件数を取り直すときの照会入力と集計条件は次のとおり。入力は公開の crate 名・版・検索語か、監査用に作った架空の名前だけで、非公開の情報は含めない。架空の名前は時点によって第三者に登録されうるので、使うたびに sparse index で無いことを確かめる。
+   - 架空の crate 名 20 件: `serde-validated`、`async-lru-cache`、`http-retry-middleware`、`clap-derive-ext`、`tracing-json-format`、`reqwest-middleware-retry`、`uuid-v8`、`rand-secureros`、`anyhow-context`、`tower-retry-layer`、`regex-lite-utils`、`chrono-tz-ext`、`sqlx-migrate-diff`、`rmcp-client`、`rig-agent-tools`、`webauthn-passkeys`、`nutype-derive-more`、`slint-material`、`ed25519-batch`、`hkdf-sha512`。`get_crate_info` と `get_crate_version`（版 `0.1.0`）が `not found` かを数える。先頭 5 件では `audit_dependencies`・`get_crate_health`・`get_crate_versions`・`get_crate_docs`・`get_dependency_tree` も `isError` かを数える。`search_crates` は曖昧一致で別の crate を返すことがあるため、実在の判定には使わない。
+   - 架空の版 20 件: `aes-gcm 0.11.2`、`agent-client-protocol 5.8.1`、`axum 0.8.10`、`base64 0.23.2`、`chrono 0.4.47`、`chrono-tz 0.10.5`、`croner 5.0.3`、`ed25519-dalek 3.0.1`、`fluent-bundle 0.16.1`、`futures 0.3.35`、`getrandom 0.4.5`、`hkdf 0.13.1`、`http 1.6.1`、`i-slint-backend-testing 1.19.2`、`libc 0.2.192`、`nutype 0.8.1`、`object_store 0.14.3`、`openidconnect 4.1.1`、`rand 0.10.6`、`reqwest 0.13.6`。これらは計測時点で最新安定版の patch を 1 つ上げた版なので、取り直し時に実在していればさらに patch を上げる。`get_crate_version` が `not found` かを数え、先頭 5 件では `get_dependencies`・`get_crate_readme`・`audit_dependencies` も `isError` かを数える。
+   - 実在する crate 45 件: `aes-gcm`、`agent-client-protocol`、`axum`、`base64`、`chrono`、`chrono-tz`、`croner`、`ed25519-dalek`、`fluent-bundle`、`futures`、`getrandom`、`hkdf`、`http`、`i-slint-backend-testing`、`libc`、`nutype`、`object_store`、`openidconnect`、`rand`、`reqwest`、`rig-core`、`rig-reqwest`、`riverqueue`、`rmcp`、`rsa`、`serde`、`serde_json`、`sha2`、`slint`、`slint-build`、`sqlx`、`thiserror`、`tokio`、`tokio-util`、`tower`、`tracing`、`tracing-subscriber`、`ts-rs`、`unic-langid`、`url`、`uuid`、`wasm-bindgen`、`webauthn-authenticator-rs`、`webauthn-rs`、`zeroize`。`get_crate_info` が成功するかを数え、`max_stable_version` と sparse index の最新の非 yank・非 pre-release が一致するかを数える。
+   - 実在する版 20 件: `rig-core 0.46.0`、`rig-reqwest 0.46.0`、`riverqueue 0.6.0`、`rmcp 3.12.0`、`rsa 0.10.0-rc.19`、`serde 1.0.230`、`serde_json 1.0.157`、`sha2 0.10.9`、`slint 1.18.1`、`slint-build 1.18.1`、`sqlx 0.9.1`、`thiserror 1.0.69`、`tokio 1.54.1`、`tokio-util 0.7.20`、`tower 0.5.3`、`tracing 0.1.44`、`tracing-subscriber 0.3.23`、`ts-rs 12.0.1`、`unic-langid 0.9.6`、`url 2.5.9`。`get_crate_version` が成功し、応答の `num` が要求した版と一致するかを数える。
+   - `search_crates` に実際に送った語: `error handling`、`rmcp`、`serde-validated`、`async-lru-cache`、`http-retry-middleware`、`clap-derive-ext`、`tracing-json-format`、`json serde serialization`、`serialization json serde`。いずれも公開してよい語で、製品データや秘密ではない。これは今回の計測で送信した入力の記録であり、将来の入力を tool が制限するという意味ではない。
 
-記録（proxy の log、各実行の JSON、script）は `/tmp/opencode/i1122/` に置いた。PR には含めていない。
+記録（proxy の log、各実行の JSON、script）は `/tmp/opencode/i1122/` に置いた。PR には含めていない。上の入力と集計条件は、一時ディレクトリが残っていなくても件数の意味を追えるように、公開してよい範囲でここに残す。
 
 ## 使ったスキル
 
@@ -302,9 +310,10 @@ hatai の決定（[Issue #1122 の決定コメント](https://github.com/hatai/P
 - 調査の成果物は worktree の外の `/tmp/opencode/i1122/` に置いた（write の tool は worktree の外に書けない。sandbox は `/tmp` への書き込みを許す）。
 - GitHub からの読み取りは `scripts/agent-gh dev api`（GET）と `scripts/agent-gh dev release download` だけにした。素の `gh`・`git clone` は使っていない。追記: 試行用 binary の再現手順（§1.10）を確かめるときに、GitHub の archive を `curl` で 1 回取得した。
 - 第三者の code を sandbox の中で実行した: 依存 crate の build script と proc-macro、build した server、および upstream の release binary（発見だけ）。
-- `mise run verify` は sandbox の中では通らない。報告を置く前の状態で 1 回、置いたあとで 1 回実行した。
+- `mise run verify` は sandbox の中では通らない。報告を置く前の状態で 1 回、初版の報告を置いたあとで 1 回、hatai の決定を反映した追記のあとで 1 回、計 3 回実行した。
   - 1 回目は終了コード 101。`script-test` が `verify-run.test.sh` の 6 件の FAIL で落ちた（`/tmp` の所有者が sandbox の中では uid 65534 に見えるため。Issue #692）。clippy と test の build 中に `target/` の下が消えて `No such file or directory` でも落ちた（消した主体は特定していない）。
   - 2 回目は終了コード 1。落ちた task は `script-test` だけで、`script-test: 2/99 failed`（`verify-run.test.sh` の同じ 6 件と、`conductor-rebuild.test.sh` の 1 件 `retry read killed at the limit: retried once`）。`conductor-rebuild.test.sh` をこの sandbox で単独に走らせると 24 件落ちた。原因は調べていない（同じ file の不安定さを扱う Issue #1036 がある）。
+  - 3 回目（hatai の決定を反映した追記を含む状態）: 終了コード 1。落ちた task は `script-test` だけで `script-test: 1/99 failed`。`verify-run.test.sh` の同じ 6 件のみで、ほかのグループに失敗は無かった。
   - 報告は `docs/worklogs/` の下の文書だけで、落ちた試験はどちらもこの報告を読まない。失敗が報告を置く前の木でも起きることを確かめたので、push は skill `investigate-bug` の手順 5 の例外手順どおり `PELWAY_AGENT_SKIP_VERIFY_GATE=1` を付けて行った。
 - この thread への指示に `Assigned:` 行が無いので、PR の `Implementer:` 行は `model=unknown effort=unknown` にした。起動時の provider と model は `orchestrator_capabilities` の読み取りでは `opencode` / `zai-coding-plan/glm-5.4`。
 - 追記（2026-12-11、hatai の決定のあと）: §1.9 の計測に使った binary の toolchain が Pelway の 1.99.1 ではなかったことを §1.9 の末尾と §1.10 に書き、試行用の binary（§1.10）で計測をやり直した。1 回目の verify で `target/` の下が消えた原因は、verify の実行中に別の shell コマンドを実行したことと読んでいる（この sandbox は shell を起動するごとに worktree の `target` を実ディレクトリへ戻す。Issue #1121 のスレッドが同じ症状を記している。2 回目は verify 中に shell を使わず、消えなかった）。
