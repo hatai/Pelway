@@ -146,3 +146,15 @@ round 2 の最終で挙げた筋に加え、修正後の差分では次を確か
   確かめ方: 台紙の記録項目（固定版・対象 repo/PR・実際にレビューした base/head・copy PR 対応表・judge 両段の利用量）が `docs/research/pullfrog-replay-rubric.md` と `scripts/pullfrog-eval-report` の入力名に対応することを PR レビューで読む。
 - 失敗の筋: 子 PR の行数や差分を main 基準で見ると、親 PR の採点基盤まで子 PR の差分に数えて scope を誤る。
   確かめ方: `bash scripts/pr-size.sh --base origin/agent/1030-replay-eval` で親ブランチ基準の行数を確かめ、PR 本文とレビューでは base が `agent/1030-replay-eval` であることを確認する。
+
+## 実装者メモ（子 PR round 1）
+
+対象 head: 3a2c3b800c314844fc3bb46000b96c32f7550b59
+
+1. 詰まった箇所: 子 PR の full `TMPDIR=/dev/shm mise run verify` は exit 0（`script-test: 100 tests ok`、`Finished in 413.27s`）。積み上げ差分の `bash scripts/pr-size.sh --base origin/agent/1030-replay-eval` は `+179 / -18`。新規ブランチには `gh-merge-base` が無く、最初の push は main 基準 `+935 / -0` で止まったため、git config を書き換えず、push するコマンドにだけ `GIT_CONFIG_PARAMETERS` で `branch.agent/1030-replay-eval-record.gh-merge-base=agent/1030-replay-eval` を渡した。
+2. 曖昧だった文: 「子 PR（PR #1131 のブランチに積み上げ、`Part of #1030`）」
+3. 仮定と解釈: 完全な worklog は round 1〜3 の時系列に加えて、PR #1131 側の分割後メモと子 PR の失敗の筋も残す形と解釈した。評価記録の項目は集計器の入力名 `target_repo`・`target_pr`・`reviewed_base_sha`・`reviewed_head_sha`・`copy_prs` にそろえる。
+4. 足りなかった情報・検証手段: 親 PR #1131 のマージ後に GitHub の base が main へ変わるか、BYOK 再設定後の console run、z.ai API key。
+5. 改善案: implement-issue の積み上げ PR の節に、新規ブランチの最初の push で `gh-merge-base` が無いときの進め方を書く。
+
+使ったスキル: implement-issue
