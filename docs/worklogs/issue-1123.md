@@ -34,3 +34,28 @@
 5. 改善案: docs/agents/investigate-bug-details.md の「手順 5 の詳細: 報告と Draft PR」に「不具合でない調査（棚卸し・監査）の報告は `docs/worklogs/<日付>-<slug>.md` に置き、保存先を PR 本文に書く」を足す。同じ節に「clippy の計測は `CARGO_TARGET_DIR` と `CLIPPY_CONF_DIR` を `/tmp/opencode` の下に置くと worktree の `target/` を使わない」を足す。
 
 使ったスキル: `investigate-bug`、`ja-text-communication`、`write-pull-request`、`implement-issue`（報告 PR の着地。手順 8〜10）
+
+## 失敗の筋の見直し（round 2）
+
+変化あり（理由: round 1 のレビューの must-fix 1）。「未確認のことを確認済みと読ませる」の確かめ方に、0 節の結論と 4.1・4.2 の「推奨」の列と 5 節の照合を足した。ほかの 2 つの筋は変化なし（理由: 文書の差分だけで、確かめ方の枠は変わらない）。
+
+## 失敗の筋（round 2 の最終）
+
+- 失敗の筋: worklog に秘密（トークン・鍵）や攻撃に使える詳細が紛れる。
+  確かめ方: `git diff origin/main...HEAD` を読み、トークンらしき文字列が無いこと。
+- 失敗の筋: worklog の数値が、消えた証拠と照合できなくなる。
+  確かめ方: worklog の 3.1 節に集計の定義（重複を除く単位、「本体」と「テスト・例」の範囲、「直近 4 週」の定義）、10 節に再現コマンドを書いてあり、手順どおりに再計測できること。
+- 失敗の筋: 未確認のことを確認済みと読ませる。
+  確かめ方: worklog の 9 節「未確認・できなかったこと」に、計測していない対象と読めていない範囲が列挙してあること。0 節の結論が、4.1・4.2 の各表の「推奨」の列と 5 節と食い違わないこと。Issue #1090 の閾値を満たすかは未確認と書いてあること。
+
+## 実装者メモ（round 2）
+
+対象 head: 854491d0d270fb23519cf78a319da364dc17e532
+
+1. 詰まった箇所: `docs/worklogs/2026-12-11-rust-skills-beautifulrust-diff.md` の 4.2 の表。上流の `unsafe_code = "warn"` を「Pelway より緩い」と一律に扱い、禁止の属性が無い 8 クレートでは厳しくなる対象を分類 B に入れていなかった（round 1 のレビューの must-fix 2）。`-W unsafe_code` を渡して 16 件を計測し、行を足した。
+2. 曖昧だった文: 「昇格の閾値: 直近4週で同種（分類＋根本原因）が3件以上（既存の候補化閾値を流用）」（Issue #1090 の本文「背景・前提」）。4 週間のうち 1 週間分を読めないまま、「数の上で閾値に達する」と結論に書いてしまった。
+3. 仮定と解釈: `allow-unwrap-in-tests` は `#[test]` を付けた関数だけを許すと解釈していた。rust-1.99.0 の `clippy_utils/src/lib.rs` の `is_in_test` は `#[cfg(test)]` の親も調べるため、`src/` の下の `#[cfg(test)]` のコードも対象になる。上流の `unsafe_code = "warn"` の強さは、属性がある 9 クレート（緩くなる）と属性が無い 8 クレート（厳しくなる）に分けて書いた。
+4. 足りなかった情報・検証手段: `unsafe_code` の警告件数。最初の計測では `unsafe_op_in_unsafe_fn` だけを有効にしていて、別の lint である `unsafe_code` は計測していなかった。
+5. 改善案: docs/agents/investigate-bug-details.md の「手順 5 の詳細: 報告と Draft PR」に「結論が閾値や件数を参照するときは、確認できた期間と母数を結論の文に書く」を足す。同じ文書の「手順 3 の詳細: 証拠の集め方」に「素材の設定や lint は、適用先ごとに今より緩くなるか厳しくなるかを分けて数える」を足す。
+
+使ったスキル: `implement-issue`（手順 9）、`ja-text-communication`
