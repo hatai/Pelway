@@ -24,7 +24,7 @@
 
 ## 実装者メモ（round 1）
 
-対象 head: 0384aea126eab164da30f9f166709e62390daeca
+対象 head: 8450a2cedf148099c9003283504bf33552b28e58
 
 1. 詰まった箇所: `/tmp/opencode/i1123/blame.tsv` の作成。`git blame --line-porcelain` はコミットのグループの先頭行にだけヘッダーを出し、`author-time` は各行に出す。最初はヘッダーの行番号だけを記録し、グループの 2 行目以降が欠けた。別の集計では、lint 名を `tr '_' '-'` で変換したときにファイル名の `_` も変わった。どちらも報告の投稿前に気付き、blame を行ごとに展開し、ファイル名は変えずに集計し直した。
 2. 曖昧だった文: 「同じ内容を `docs/worklogs/bugs/<slug>/report.md` に保存する（`<slug>` は症状の短い
