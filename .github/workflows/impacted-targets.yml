@@ -17,7 +17,7 @@ concurrency:
 jobs:
   upload:
     name: Upload impacted targets to Trunk
-    runs-on: ubuntu-24.04
+    runs-on: checklane-4vcpu-ubuntu-2404
     timeout-minutes: 5
     # checkout も PR のコード実行もしない。権限は Trunk への login に使う OIDC token だけに絞る。
     permissions:
