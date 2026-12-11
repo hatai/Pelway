@@ -21,11 +21,15 @@
 
 比較した先行例は 2 つ。`pingu1m/rust-template/docs/delivery-metrics.md` は revert 率と fix-forward 率をマージ PR 母数に対する outcome として数え、fix-forward を見ないと revert だけでは失敗を見落とすとしていた。`ychampion/ystack` の `review-metrics.ts` は、明示された PR 参照を優先し、無ければ同じファイルの重なりで直近の原因 PR を推定し、lockfile・changelog・多数の PR が触れるファイルを外していた。ここへ加えて、原因の実装ではなく記録へ後から触れるだけの重なりを避けるため、`docs/worklogs/` の時系列記録は同一ファイル推定から外す。さらに 1 ファイルだけの弱い重なりでは帰属せず、一意な共有ファイルが 2 件以上あるか、両方の実質的な変更が同じ 1 ファイルだけのときに限る。
 
-採用する形は、ystack の「明示参照を優先し、同一ファイルは推定と明示する」帰属と、delivery-metrics の「revert は率、fix-forward も別に見る」指標化である。ただし ystack が使うブランチ名の信号は捨て、このリポジトリでは Issue の種別を示すだけのブランチ名が多いため件名とラベルに絞る。明示参照も、`#<番号> の修正` や `#<番号> が原因` のような明示の因果表現だけを原因に数える。fix-forward の窓は 3 日とする。14 日窓はこのリポジトリのマージ頻度では同一ファイルの誤帰属が増え、長期化した不具合は quick fix-forward より既存のバグ調査・すり抜け分類に近いためである。fix-forward は率ではなく件数にする。小さい週では率が不安定で、Issue の受け入れ条件も件数を求めているためである。
+round 1 では、これらの参照・キーワード・ファイル重なりを決定的な outcome event として数える形にした。round 1 のレビューは、この形が自然言語の意味をキーワードで採点する AGENTS.md の hard rule「LLM judges」に触れると指摘した。hatai の判断コメント https://github.com/hatai/Pelway/issues/1111#issuecomment-7589266771 は、案2の改良版「候補は広く拾い、判定は LLM judge」を選んだ。最終形は 3 段である。`scripts/review-extract` は構造化信号に加えてキーワード・正規表現の命中も候補に入れるが、候補を件数にしない。LLM judge が版管理した outcome 判定基準版 1 と較正例に従って `revert`・`fix_forward`・`not_outcome`・`cannot_judge` を判定する。`scripts/review-digest` は judge が `revert` または `fix_forward` と判定した候補だけを数える。
 
-集計は remediation PR がマージされた週のイベント集計とし、原因 PR が週の外にあっても remediation PR が週の内なら数える。原因 PR の週へ遡って書き換える形にすると、archive 済みの週次機械記録が未来の PR で変わるため採用しない。revert は GitHub 標準の revert に加え、`#<番号>` 参照を伴う日本語のロールバック文と、状態や版を戻す件名を検出する。fix-forward は外部依存の yank など原因 PR に結び付かない修正を数えないよう、参照確認または保守的な同一ファイル推定で原因へ結び付いたものだけを数える。
+fix-forward の意味判定に日数の上限は置かない。先行 PR 起因の問題だと LLM judge が読み取れるなら、3 日を過ぎた修正も fix-forward である。3 日窓は、因果表現のない修正をファイル重なりで発見するときの候補抽出の区切りにだけ使う。14 日窓はこのリポジトリのマージ頻度では同一ファイルの誤帰属が増えるためである。このリポジトリではスクリプト・skill・運用文書が agent workflow の実装なので、それらの誤りや欠陥を直す PR も対象にし、因果関係のない改善は外す。fix-forward は率ではなく件数にする。小さい週では率が不安定で、Issue の受け入れ条件も件数を求めているためである。集計は remediation PR がマージされた週のイベント集計とし、原因 PR が週の外にあっても remediation PR が週の内なら数える。原因 PR の週へ遡って書き換える形にすると、archive 済みの週次機械記録が未来の PR で変わるため採用しない。
 
-## 初回ベースライン（過去4週）
+候補抽出では、GitHub 標準の revert、日本語の手動 rollback、ブランチ名や件名の戻す表現、修正語、因果参照、3 日以内の保守的な同一ファイル重なりを広く候補にする。`candidate_cause_prs` は judge へ渡す手がかりであり、確定した原因ではない。他リポジトリの参照はローカル PR に解決せず、解決できない GitHub 標準 revert も候補に残す。`cannot_judge` は outcome に入れず、judge の失敗も成功扱いにしない。
+
+## 初回ベースライン（round 1・破棄）
+
+この節は round 1 の決定的な heuristic と週の区切りの誤りに基づくため、最終値ではない。監査のため残し、round 2 の再測定が正とする値である。
 
 対象期間は週次ダイジェストの 7 日区切りにそろえ、2026-11-13〜2026-12-09（UTC）の完了した 4 週とした。抽出は GitHub GraphQL の PR・files データを `scripts/review-extract` の outcome 判定と同じ入力形に写し、同じ `extract_outcomes` にかけた。REST を使う実抽出でも 2026-12-08 分を end-to-end で確認し、PR #1069 が `outcome-revert-pr-1058` として抽出されることを確かめた。この記録は初回ベースラインであり、Issue #1023 の週次投稿を再開したものではない。Issue 側の記録は https://github.com/hatai/Pelway/issues/1111#issuecomment-7586597835 。
 
@@ -39,7 +43,7 @@
 
 検出したイベント: fix-forward は PR #276（推定原因 PR #272、`scripts/agent-gh-resign` とそのテストの重なり）と PR #652（推定原因 PR #576、security-scan workflow・スクリプト・テストの重なり）。revert は PR #1069（明示原因 PR #1058）で、replay case id は `outcome-revert-pr-1058`。replay case id は fix-forward について `outcome-fix-forward-pr-272`・`outcome-fix-forward-pr-576` である。
 
-## 失敗の筋（最終）
+## 失敗の筋（round 1 の最終）
 
 - 失敗の筋: `#<番号>` の一般的な背景参照や、状態をよくする `戻す` を outcome の因果として拾い、revert・fix-forward が過大になる。
   確かめ方: `scripts/tests/review-extract.test.sh` で、無因果の `PR #N` 参照、`green に戻す`、失敗の筋としての巻き戻し記述、`must-fix`、`fix-forward`、`修正ラウンド` を含む件名が outcome event にならないことを確かめる。
@@ -67,3 +71,67 @@
 5. 改善案: `docs/agents/implement-issue-details.md` の「verify の失敗が自分の変更と無関係に見えるとき」に、`mktemp` の所有者検査で失敗するときは `TMPDIR` を作業ツリー外の検査を通る場所にして再現を切り分ける手順を足す。
 
 使ったスキル: implement-issue、write-pull-request
+
+## 失敗の筋の見直し（round 2）
+
+- 失敗の筋: キーワード・正規表現に当たった候補を、LLM judge の確認なしに outcome 件数へ入れ、意味の誤判定がそのまま週次指標になる。
+  確かめ方: `scripts/tests/review-digest.test.sh` で、候補が抽出にあっても `outcome_judgments` が無い・抜けている分類 JSON を拒否し、revert / fix-forward / not_outcome / cannot_judge の判定だけを件数に反映する。
+- 失敗の筋: 候補抽出を構造化信号だけに狭め、`#1058 より前の版に戻す` 型の日本語手動 rollback が LLM judge に届かない。
+  確かめ方: `scripts/tests/review-extract.test.sh` で日本語手動 rollback が `outcomes.candidates` に上がり、`docs/agents/review-finding-calibration.json` の較正例で judge が revert と原因 PR を返す形を固定する。
+- 失敗の筋: 未解決・外部リポジトリ・巨大な番号の参照で抽出が落ちる、または別リポジトリの番号を同じ番号のローカル PR と混同する。
+  確かめ方: 同じテストで巨大番号を無害に外し、外部リポジトリ参照をローカル原因へ解決せず、未解決の GitHub 標準 revert も候補に残す。
+- 失敗の筋: archive 済みの outcome と再抽出した outcome がずれたまま digest 再開に進み、機械記録と公開 digest が分かれる。
+  確かめ方: `scripts/tests/review-improvement.test.sh` で archive-only 再開時にローカル抽出の `outcomes` が archived record の値へ戻ることを確かめる。
+- 失敗の筋: 初回ベースラインの週の区切りを誤り、完了していない 6 日間を 4 週目に数える。
+  確かめ方: 2026-11-06〜2026-12-03（UTC）の完了した 7 日区切り 4 週で測り直し、Issue コメント・PR 本文・この作業ログを同じ値にそろえる。
+
+## 初回ベースライン（round 2）
+
+対象期間は hatai の判断コメントで訂正された、2026-11-06〜2026-12-03（UTC）の完了した 7 日区切り 4 週である。抽出は `scripts/review-extract` の outcome 候補抽出規則版 2 を使い、4 週とも GitHub REST からの full extraction で schema_version 3 の出力を作った。full extraction の `outcomes` が判定へ使う候補入力と一致することを 4 週とも確かめた。
+
+判定は `opencode` / `zai-coding-plan/glm-5.4` を使い、較正 1 回と週ごとの判定 4 回を独立した session に分けた。較正入力・週ごとの候補入力は使い回しの判定出力のない場所に置き、judge には過去の outcome 判定・較正出力・ほかの週の入力・git 履歴・PR を読まないよう指示した。較正では `docs/agents/review-finding-calibration.json` 版 4 / outcome 判定基準版 1 の findings 3 件・reports 2 件・outcomes 9 件について、id ごとの judgment・findings の class・outcomes の cause_prs が canonical JSON 比較で一致した（`diff` 終了コード 0）。4 週とも outcome 判定基準版 1 で、候補 id と判定 id の集合が一致し、未知の候補 id・判定漏れ・重複はなかった。provider は利用量・費用を返さなかったため、judge の費用は未測定である。新しい鍵や追加課金は使っていない。Issue 側の記録は https://github.com/hatai/Pelway/issues/1111#issuecomment-7607798545 で、それ以前の中間値は破棄する。この記録は初回ベースラインであり、Issue #1023 の週次投稿を再開したものではない。
+
+| 週（UTC） | マージ PR | outcome 候補 | revert PR | revert 率 / 1,000マージ | fix-forward | 原因 PR 特定 | 原因 PR 未特定 | cannot_judge | replay case |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 2026-11-06〜2026-11-12 | 89 | 5 | 0 | 0.0 | 4 | 0 | 4 | 0 | 0 |
+| 2026-11-13〜2026-11-19 | 136 | 8 | 0 | 0.0 | 6 | 0 | 6 | 0 | 0 |
+| 2026-11-20〜2026-11-26 | 98 | 6 | 0 | 0.0 | 1 | 0 | 1 | 0 | 0 |
+| 2026-11-27〜2026-12-03 | 74 | 3 | 0 | 0.0 | 1 | 0 | 1 | 0 | 0 |
+| 合計 | 397 | 22 | 0 | 0.0 | 12 | 0 | 12 | 0 | 0 |
+
+judge が fix-forward と判定した PR は、2026-11-06〜2026-11-12 が #68・#69・#79・#125、2026-11-13〜2026-11-19 が #260・#276・#469・#502・#508・#515、2026-11-20〜2026-11-26 が #704、2026-11-27〜2026-12-03 が #912 である。revert と判定された PR は無かった。残り 10 候補は not_outcome で、`cannot_judge` は無かった。12 件の fix-forward はいずれも PR 本文から直接の原因 PR 番号を読み取れず、judge 確認の原因 PR が無かったため、baseline 由来の replay case id は 0 件である。id の生成規則は digest の固定入力テストで確かめ、実測値を推測で埋めていない。
+
+## 失敗の筋（round 2 の最終）
+
+- 失敗の筋: キーワード・正規表現に当たった候補を、LLM judge の確認なしに outcome 件数へ入れ、意味の誤判定がそのまま週次指標になる。
+  確かめ方: `scripts/tests/review-digest.test.sh` で、候補が抽出にあっても `outcome_judgments` が無い・抜けている分類 JSON を拒否し、revert / fix-forward / not_outcome / cannot_judge の判定だけを件数に反映する。
+- 失敗の筋: 候補抽出を構造化信号だけに狭め、`#1058 より前の版に戻す` 型の日本語手動 rollback が LLM judge に届かない。
+  確かめ方: `scripts/tests/review-extract.test.sh` で日本語手動 rollback が `outcomes.candidates` に上がり、`docs/agents/review-finding-calibration.json` の較正例で judge が revert と原因 PR を返す形を固定する。
+- 失敗の筋: 文書・運用手順の修正を一律に外したり、逆に因果関係のない文書改善を入れたりして、agent workflow の実装に対する outcome が実態とずれる。
+  確かめ方: `docs/agents/review-finding-calibration.json` で、先行 PR 起因の文書修正 `o6` を fix-forward、因果関係のない文書改善 `o7` を not_outcome、修正と改善の混在 `o8` を fix-forward とし、canonical JSON 比較が通ることを確かめる。
+- 失敗の筋: 未解決・外部リポジトリ・巨大な番号の参照で抽出が落ちる、または別リポジトリの番号を同じ番号のローカル PR と混同する。
+  確かめ方: `scripts/tests/review-extract.test.sh` で巨大番号を無害に外し、外部リポジトリ参照をローカル原因へ解決せず、未解決の GitHub 標準 revert も候補に残す。
+- 失敗の筋: archive 済みの outcome と再抽出した outcome がずれたまま digest 再開に進み、機械記録と公開 digest が分かれる。
+  確かめ方: `scripts/tests/review-improvement.test.sh` で archive-only 再開時にローカル抽出の `outcomes` が archived record の値へ戻り、分類・指摘 id・outcomes のずれを archive-conflict として止めることを確かめる。
+- 失敗の筋: fix-forward の 3 日窓を意味判定の期限と混同し、明示された古い因果修正を外したり、逆にファイル推定を期間開始日に依存させたりする。
+  確かめ方: `docs/agents/review-outcome-metrics.md` で 3 日窓が因果表現のない候補抽出だけに効くことを固定し、`scripts/tests/review-extract.test.sh` で窓外の明示因果が候補に残ることと窓の起点が修正候補のマージ時刻だけであることを確かめる。
+- 失敗の筋: judge が過去の判定や較正の答えを読んで anchoring し、独立した意味判定にならない。
+  確かめ方: `docs/agents/review-outcome-metrics.md` で outcome の根拠を当週の候補入力と基準だけに限定し、baseline では過去の出力のない入力場所と読み取り禁止の指示を使ったことをこの節の測定方法に記録する。
+- 失敗の筋: extraction schema 3 が先に入り、digest 側の分類契約が schema 2 の移行期に archive が止まり、週次処理が親 PR だけで壊れる。
+  確かめ方: `scripts/tests/review-improvement.test.sh` で outcome 候補を持つ schema 3 extraction と schema 2 classification の組でも archive が成功し、outcome 候補が機械記録に残ることを確かめる。
+- 失敗の筋: 分母を間違えたり 0 件で割ったりして、週次ダイジェストの revert 率が狂う。
+  確かめ方: `scripts/tests/review-digest.test.sh` で率の分子・分母と 0 件時の表示を固定入力で確かめる。
+- 失敗の筋: judge が原因 PR を返さない outcome から replay case id を作り、推測のケースを #1030 へ渡す。
+  確かめ方: `scripts/tests/review-digest.test.sh` で judge が確認した原因 PR だけから id を作り、抽出段階の `replay_case_candidates` をそのまま最終 id に使わないことを確かめる。
+
+## 実装者メモ（round 2）
+
+対象 head: 2bcfb9eb6fc6060188dbf6a380cea0e54e20a6b5
+
+1. 詰まった箇所: 手順 4〜6: 最初の judge が判定用ディレクトリと他週の出力を読み blind ではなく、full extraction は REST rate limit で一度止まった。入力場所を分け、週ごとの独立 session でやり直した。
+2. 曖昧だった文: 「fix-forward の判定基準（マージ後何日以内の修正を数えるか）は実装時に決め、根拠を記録する。」（Issue #1111 本文「受け入れ条件」）
+3. 仮定と解釈: 3 日は意味判定の期限ではなく候補抽出だけの区切りと置き、期限とする解釈は取らなかった。script・skill・運用文書は agent-workflow implementation に含め、原因不明だけでは `cannot_judge` にしないと解釈した。
+4. 足りなかった情報・検証手段: PR の本文だけでは多くの原因 PR を確かめられず、opencode/GLM は利用量と費用を返さなかった。verify は `/tmp` の所有者と権限で `verify-run.test.sh` が落ちるため、`TMPDIR` を作業ツリー外の検査を通る場所に向ける必要があった。
+5. 改善案: `docs/agents/implement-issue-details.md` の「積み上げ PR」に、force push や rebase をせず親 PR へ子範囲を戻す commit を重ねてから子ブランチで再適用する分割手順を足す。
+
+使ったスキル: implement-issue, write-pull-request, `.agents/skills/diagnosing-bugs`（verify の環境切り分け）
