@@ -94,3 +94,15 @@
 5. 改善案: `docs/agents/investigate-bug-details.md` の「手順 5 の詳細: 報告と Draft PR」に「隔離の確認を要する導入手順では、資格情報を持たない検証環境での確認を通常環境での有効化より先に置く」を足す。
 
 使ったスキル: `implement-issue`（手順 5・6・8・9 を参照）、`investigate-bug`、`write-pull-request`、`ja-text-communication`、`receiving-code-review`
+
+## 実装者メモ（round 5）
+
+対象 head: 85e10fe3af6272e4e4a09830b95f53fca7d94c7c
+
+1. 詰まった箇所: 手順 9「Request changes のとき」: must-fix は、既存の同名項目を保持する登録 script が検証済みと違う起動設定を通常環境に残し得る点と、検証環境の親に T3 の変数が無いと継承の遮断を判定できない点だった。既存項目を自動で上書きするか、不一致なら止めるかを迷い、後者にした。手順 6 の `mise run verify` は exit 1（実時間 414.79 秒、6 分 54 秒）。失敗は `script-test` の 99 件中 2 件。`.agents/skills/verify-pelway/verify-run.test.sh` は同じ 6 件で、`scripts/red-check origin/main -- bash .agents/skills/verify-pelway/verify-run.test.sh` も exit 1 で同じ 6 件に失敗した。この sandbox では `/tmp` が uid 65534（nobody）所有で mode 1777、`dir_chain_safe` がユーザーまたは root 所有を求める親ディレクトリの条件に合わない。`scripts/tests/conductor-rebuild.test.sh` は `first read at zero limit: returns at the floor` の 1 件だけが失敗したが、origin/main への `red-check` と今の木での単独実行 2 回はすべて pass した。この test は 8 秒の遅延を 1 秒で打ち切る処理全体を wall clock 6 秒未満に制限するもので、verify 並行時の負荷で落ちる timing の失敗と切り分けた。このため `PELWAY_AGENT_SKIP_VERIFY_GATE=1` で push した。
+2. 曖昧だった文: 「環境変数の遮蔽は、検証環境の親プロセスに置いた無害な代替値がサーバーと子プロセスに渡らないこと、または通常環境と同じ起動経路で変数が明示的に除去される根拠で確かめてください。」（PR #1129 review 6297205712 の must-fix）
+3. 仮定と解釈: 「既存分を含む有効な起動設定が検証済みの設定と一致する」は、登録 script が 2 項目を object として完全一致させることと解釈し、同名項目が違うときは警告ではなく何も書かず exit 1 にした。環境変数の確認は、手順に挙げた 6 変数へ本物でない canary を親に置く方法を既定とし、置けないときだけ明示的な除去の根拠を認めることにした。印の無い nit（推奨節の番号順）は hatai 決定 comment 7616745333 が許可した同種の順序・前提条件の指摘と解釈して併せて直した。選ばなかった解釈は、既存項目を script で自動上書きすること、親に変数が無いだけの確認を証拠に数えること、印の無い nit を残すこと。
+4. 足りなかった情報・検証手段: Devin が実際に MCP サーバーと子プロセスへ掛ける隔離の実測。この PR では実行せず、統合手順の事前条件に残した。登録 script は、新規作成・既存 2 項目が一致する no-op・不一致で変更せず exit 1・`mcpServers` の無い既存ファイルへの追記を一時ファイルで確認した。
+5. 改善案: `docs/agents/investigate-bug-details.md` の「手順 5 の詳細: 報告と Draft PR」に「資格情報に関わる登録手順では、既存の同名設定が検証済みと違うとき警告で進めず、一致するまで起動できない fail-closed にする」を足す。
+
+使ったスキル: `implement-issue`（手順 5・6・8・9 を参照）、`investigate-bug`、`write-pull-request`、`ja-text-communication`、`receiving-code-review`、`diagnosing-bugs`
