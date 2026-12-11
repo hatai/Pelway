@@ -82,3 +82,15 @@
 5. 改善案: `docs/agents/investigate-bug-details.md` の「手順 5 の詳細: 報告と Draft PR」に「sandbox の内側という条件を書くときは、本体側の wrap とコマンド側のネストした隔離を分け、資格情報の遮蔽まで条件に含める」を足す。
 
 使ったスキル: `implement-issue`（手順 5・6・8・9 を参照）、`investigate-bug`、`write-pull-request`、`ja-text-communication`、`receiving-code-review`
+
+## 実装者メモ（round 4）
+
+対象 head: b902d43e0f870df637dfe6b16e0bccb102dfa906
+
+1. 詰まった箇所: 手順 9「Request changes のとき」: must-fix は統合手順の実行順で、資格情報を持たない検証環境の作り方をどこまで具体化するか迷った。hatai 決定（comment 7616745333）の範囲で統合手順 comment 7607650040 を編集した。手順 6 の `mise run verify` は exit 1（実時間 6 分 31 秒）。失敗は `script-test` の 99 件中 1 件（`.agents/skills/verify-pelway/verify-run.test.sh` の同じ 6 件）だけで、`scripts/red-check origin/main -- bash .agents/skills/verify-pelway/verify-run.test.sh` も exit 1 で同じ 6 件に失敗した。この sandbox では `/tmp` が uid 65534（nobody）所有で mode 1777、`dir_chain_safe` がユーザーまたは root 所有を求める親ディレクトリの条件に合わないため、差分に関係なく失敗すると切り分けた。このため `PELWAY_AGENT_SKIP_VERIFY_GATE=1` で push した。
+2. 曖昧だった文: 「資格情報を持たない検証環境で起動経路と子プロセスの隔離を確認し、合格してから通常の Devin 環境で設定を有効にして照会する順にしてください。」（PR #1129 review 6295910504 の must-fix）
+3. 仮定と解釈: 「資格情報を持たない」は有効な認証情報も置かないと解釈し、無効なダミーでは MCP サーバーまで起動できない場合は手順を進めないことにした。検証環境の形は VM・container・専用ユーザーに限定せず、満たす条件と合格条件を書いた。試行の binary は監査・計測と同じ上流 lock のものを使い、依存の更新は採用時に行うと監査報告と統合手順をそろえた。選ばなかった解釈は、検証用の有効な使い捨て資格情報を許すことと、試行の binary にも依存更新を必須にすること。
+4. 足りなかった情報・検証手段: Devin が無効な認証情報で MCP サーバーまで起動するかの実測。この PR では実行せず、統合手順の事前条件に残した。`MCP_CONFIG_PATH` を足した登録 script は、一時ファイルへの新規作成と既存 2 項目を変えずに終了することを確認した。
+5. 改善案: `docs/agents/investigate-bug-details.md` の「手順 5 の詳細: 報告と Draft PR」に「隔離の確認を要する導入手順では、資格情報を持たない検証環境での確認を通常環境での有効化より先に置く」を足す。
+
+使ったスキル: `implement-issue`（手順 5・6・8・9 を参照）、`investigate-bug`、`write-pull-request`、`ja-text-communication`、`receiving-code-review`
