@@ -18,6 +18,8 @@
   確かめ方: `git diff origin/main...HEAD -- docs/worklogs/` に開発機のホスト名が無いこと。
 - 失敗の筋: 監査の結論が、同じ worklog に書いた証拠と矛盾する（レビュー round 2 で見つかった）。
   確かめ方: `set_workspace`・build script・proc-macro・`file_path` の制限について書いた節と、監査条件との照合・推奨を読み合わせ、読み取り専用と言える条件が結論と同じであること。
+- 失敗の筋: 「sandbox の内側」という条件が、資格情報の読める本体側の wrap と、コマンド側のネストした隔離を取り違え、監査条件を誤って満たす（レビュー round 3 で見つかった）。
+  確かめ方: 監査条件との照合・推奨・残りの確認が、MCP サーバーとその子プロセスについて、ファイルの資格情報と T3 の接続用環境変数を隠す隔離の確認を試行前の必須条件にしていること。
 
 ## 実装者メモ（round 1）
 
@@ -64,5 +66,17 @@
 3. 仮定と解釈: 印の nit だけを直す round とし、レビューのラウンド数には数えない。8 節には初回報告時点であることと後続の決定への参照の両方を残し、同じずれが出ていた 0 節・1 節・7 節の「配り方の判断待ち」も現在の待ち理由に合わせた。選ばなかった解釈は、8 節にだけ時点を書き、ほかの節の古い表現を残すこと。
 4. 足りなかった情報・検証手段: 委託のレビューが PR の head の checkout で動くことを示す一次情報の位置。`docs/dev-environment.md:545` にその旨があった。
 5. 改善案: `docs/agents/investigate-bug-details.md` の「手順 5 の詳細: 報告と Draft PR」に「判断待ちを書いた監査報告では、後続の決定が出たら節に時点と決定への参照を足す」を足す。
+
+使ったスキル: `implement-issue`（手順 5・6・8・9 を参照）、`investigate-bug`、`write-pull-request`、`ja-text-communication`、`receiving-code-review`
+
+## 実装者メモ（round 3・must-fix 再対応）
+
+対象 head: 1b6a0b4162d594307a4cacf4354a1d28f44ed1cf
+
+1. 詰まった箇所: 手順 9「Request changes のとき」: codex の must-fix は資格情報の遮蔽で、監査報告だけでなく Issue #1122 の統合手順への反映も求めていた。bot 作成の手順コメントを直接編集してよいか、補足コメントにするかを迷った。手順 6 の `mise run verify` は exit 1（実時間 6 分 40 秒）。失敗は `script-test` の 99 件中 1 件（`.agents/skills/verify-pelway/verify-run.test.sh` の同じ 6 件）だけで、`scripts/red-check origin/main -- bash .agents/skills/verify-pelway/verify-run.test.sh` も exit 1 で同じ 6 件に失敗した。この sandbox では `/tmp` が uid 65534（nobody）所有で mode 1777、`dir_chain_safe` がユーザーまたは root 所有を求める親ディレクトリの条件に合わないため、差分に関係なく失敗すると切り分けた。このため `PELWAY_AGENT_SKIP_VERIFY_GATE=1` で push した。
+2. 曖昧だった文: 「その確認を試行前の必須条件として、結論・推奨・236 行目の残作業と、参照する統合手順にも反映してください。」（PR #1129 review 6295129688 の must-fix）
+3. 仮定と解釈: 「参照する統合手順」は Issue #1122 comment 7607650040 の bot 作成の手順書と解釈し、決定コメントではないため本文を訂正した。選ばなかった解釈は、旧手順を残したまま新しい補足コメントだけを足すこと。印の無い 100 行目の nit は対象外とも読めたが、確認範囲を狭めるだけの修正だったため併せて直した。
+4. 足りなかった情報・検証手段: Devin が MCP サーバーを起動するときに、ファイルの資格情報と T3 の接続用環境変数を隠すネストした sandbox を掛けるかの実測。この PR では未確認のまま試行前の必須条件として残した。
+5. 改善案: `docs/agents/investigate-bug-details.md` の「手順 5 の詳細: 報告と Draft PR」に「sandbox の内側という条件を書くときは、本体側の wrap とコマンド側のネストした隔離を分け、資格情報の遮蔽まで条件に含める」を足す。
 
 使ったスキル: `implement-issue`（手順 5・6・8・9 を参照）、`investigate-bug`、`write-pull-request`、`ja-text-communication`、`receiving-code-review`
