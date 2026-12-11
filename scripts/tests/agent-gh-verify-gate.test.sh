@@ -525,8 +525,8 @@ printf 'review implementation\n' >"$REPO_DIR/work/code.txt"
 work_git add code.txt
 (cd "$REPO_DIR/work" && as 'pelway-review[bot]' commit -q -m implementation)
 push_role review_role review -u origin HEAD
-[[ "$RC" != 0 && "$ERR" == *'mise run verify'* ]] ||
-  failures+=("push_review_role: not stopped: rc=$RC $ERR")
+[[ "$RC" == 2 && "$ERR" == *'review 名義'* ]] ||
+  failures+=("push_review_role: not denied before the verify gate: rc=$RC $ERR")
 [[ -z "$(remote_ref agent/review_role)" ]] || failures+=("push_review_role: remote ref changed")
 # --- ブランチの削除とタグだけの push は印が無くても通し、ブランチ更新を含む push は止める ---
 setup_repo delete_only
