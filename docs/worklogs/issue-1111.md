@@ -25,3 +25,24 @@
 5. 改善案: `docs/agents/implement-issue-details.md` の「積み上げ PR」に「main 基準の security 子 PR では、親 PR が直す既存の問題を子 PR で直さず、親マージ後の競合解決で統合する」と足す。
 
 使ったスキル: implement-issue, write-pull-request
+
+## 失敗の筋（round 2 の最終）
+
+- 失敗の筋: 保存先リポジトリを切り替えたあと、現在の `--repo` の保存先 Issue に無い週の cache が残り、その分類を同じ週名の抽出へ復元する。
+  確かめ方: `scripts/tests/review-improvement.test.sh` で、cache にだけある別リポジトリの週が restore されないことを確かめる。
+- 失敗の筋: digest と cache の親を別々に開くあいだに親が差し替わり、cache の書き込み先が digest と別の実ディレクトリになる。
+  確かめ方: `scripts/tests/review-improvement.test.sh` で、親の差し替えを差し込んでも digest と cache が同じ親に留まることと、所有者の書き込み権限の無い親を拒否することを確かめる。
+- 失敗の筋: digest ディレクトリの中から `--digest-dir .` を渡すと、現在のディレクトリを開けずに candidates・measurements が止まる。
+  確かめ方: `scripts/tests/review-improvement.test.sh` で、digest ディレクトリに入って `--digest-dir .` の candidates が JSON を返すことを確かめる。
+
+## 実装者メモ（round 2）
+
+対象 head: 10cb15073dea3609fb130897f10d85ada98e08d6
+
+1. 詰まった箇所: `scripts/review-improvement`: cache は毎回 archived record から書き直すが、現在の repo に無い週は残るため、restore を archived の週に限った。
+2. 曖昧だった文: 「復元元を現在のリポジトリの保存先 Issue で確認できた記録に限定するなど、出所を照合してください。」（PR #1149 review 6299541474）
+3. 仮定と解釈: restore 前に sync が archived 週の cache を書き直すので、cache の分類自体を再照合せず、archived に無い週を読まない形で出所を固定すると置いた。cache をやめて record を直接読む形は親 PR との統合を大きくするため選ばなかった。
+4. 足りなかった情報・検証手段: 別利用者が親を入れ替える race は CLI の外から決定的に再現できず、`scripts/tests/patrol-state-update.test.sh` と同じく OS 呼び出しを差し替える fault injection で確かめた。
+5. 改善案: `docs/agents/implement-issue-details.md`の「手順 6 の詳細」に「パス競合の fault injection は patrol-state-update.test.sh の import 形式を参照する」と足す。
+
+使ったスキル: implement-issue, receiving-code-review, tdd（seam: `scripts/review-improvement` の CLI と検証済みディレクトリ記述子の境界）
