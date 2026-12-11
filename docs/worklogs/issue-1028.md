@@ -357,3 +357,15 @@
 5. 改善案: 件数を集計する規約では、容器の件数（レビュー数）と要素の件数（指摘数）を名詞で分け、集計対象の JSON 字段と条件を受け入れ条件に書く
 
 使ったスキル: `.agents/skills/implement-issue`、`.agents/skills/write-issue`、`.agents/skills/write-pull-request`、`.agents/skills/writing-for-agents`
+
+## 実装者メモ（round 15）
+
+対象 head: 14e149ea9fd21c37bdcb34eaf355cdcbacbe2658
+
+1. 詰まった箇所: round 再構成の `verdict` 抽出。ラウンドサマリーの書式は `verdict: approve` と読め、実データにも括弧なしの承認と `approve（must-fix 0）` が混在するのに、抽出式は承認にも括弧付きの件数を要求していた
+2. 曖昧だった文: 「`verdict: approve | request-changes（must-fix <件数>）`」（`.agents/skills/implement-issue/SKILL.md` のラウンドサマリーの形）と、`docs/agents/command-team-details.md` の `verdict` 抽出の括弧付き件数を必須にする jq
+3. 仮定と解釈: 既存の有効なサマリーに両方の形があるため、測定側では承認・request-changes のどちらでも `（must-fix <件数>）` を任意として読むと解釈した。サマリーの書式そのものはこの round では変えず、末尾に余計な文字がある形は読まない
+4. 足りなかった情報・検証手段: 試行が未開始で実際の測定データは無く、round 再構成全体を通した期間末データでも再現できない。文書から取り出した jq を合成コメントに実行し、bare approve・件数付き approve・request-changes を読み、末尾の余計な文字を弾くことを確かめ、targeted script-test と verify で確認する
+5. 改善案: 証跡の書式と抽出式を別々に書くときは、任意部分を両方で明示し、実データに存在する代表形を抽出の確認例に入れる。後方互換が要る抽出では、書式を変える前に両方の形を読めることを確かめる
+
+使ったスキル: `.agents/skills/implement-issue`、`.agents/skills/write-pull-request`、`.agents/skills/writing-for-agents`
