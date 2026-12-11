@@ -13,6 +13,8 @@ import hashlib
 import json
 import os
 import re
+import secrets
+import stat
 import subprocess
 import sys
 import tempfile
@@ -54,13 +56,70 @@ def marker_header(text):
             continue
         break
     return "\n".join(lines)
-def load_json_file(path, name):
+def load_json_file(path, name, dir_fd=None):
     try:
-        value = json.loads(path.read_text(encoding="utf-8"))
+        fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK | getattr(os, "O_NOFOLLOW", 0), dir_fd=dir_fd)
+        if not stat.S_ISREG(os.fstat(fd).st_mode): die(f"{name} must be a regular file")
+        with os.fdopen(fd, "r", encoding="utf-8") as input: value = json.load(input)
     except (OSError, json.JSONDecodeError) as exc:
         die(f"cannot read {name}: {exc}")
     if not isinstance(value, dict): die(f"{name} must be a JSON object")
     return value
+def checked_dir(fd, label):
+    st = os.fstat(fd)
+    if not stat.S_ISDIR(st.st_mode) or st.st_uid != os.geteuid() or stat.S_IMODE(st.st_mode) & 0o022:
+        os.close(fd)
+        die(f"{label} must be owned by the current user and must not be group/world writable")
+    return fd
+def intermediate_dir_ok(fd):
+    st = os.fstat(fd)
+    mode = stat.S_IMODE(st.st_mode)
+    return stat.S_ISDIR(st.st_mode) and ((mode & 0o022) == 0 or (mode & stat.S_ISVTX) != 0)
+def open_dir_components(path, label):
+    raw = os.fspath(path)
+    if not os.path.isabs(raw): raw = os.path.join(os.getcwd(), raw)
+    parts = Path(raw).parts
+    if ".." in parts: die(f"{label} must not contain ..")
+    fd = os.open(os.sep, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        for part in parts[1:]:
+            if not intermediate_dir_ok(fd): die(f"{label} parent must not be writable without the sticky bit")
+            try: next_fd = os.open(part, os.O_RDONLY | os.O_DIRECTORY | getattr(os, "O_NOFOLLOW", 0), dir_fd=fd)
+            except OSError as exc: die(f"cannot open {label} without following symlinks: {exc}")
+            os.close(fd)
+            fd = next_fd
+        if not intermediate_dir_ok(fd): die(f"{label} parent must not be writable without the sticky bit")
+    except BaseException:
+        os.close(fd)
+        raise
+    return fd
+def open_verified_dir(path, label, create=False):
+    path = Path(path)
+    parent_fd = open_dir_components(path.parent, f"{label} parent")
+    try:
+        if create:
+            try: os.mkdir(path.name, 0o700, dir_fd=parent_fd)
+            except FileExistsError: pass
+        try: fd = os.open(path.name, os.O_RDONLY | os.O_DIRECTORY | getattr(os, "O_NOFOLLOW", 0), dir_fd=parent_fd)
+        except OSError as exc: die(f"cannot open {label} without following symlinks: {exc}")
+    finally:
+        os.close(parent_fd)
+    return checked_dir(fd, label)
+def open_child_dir(parent_fd, name, label, create=False):
+    if create:
+        try: os.mkdir(name, 0o700, dir_fd=parent_fd)
+        except FileExistsError: pass
+    try: fd = os.open(name, os.O_RDONLY | os.O_DIRECTORY | getattr(os, "O_NOFOLLOW", 0), dir_fd=parent_fd)
+    except OSError as exc: die(f"{label} must not be a symlink and must be a readable directory: {name} ({exc})")
+    return checked_dir(fd, label)
+def exists_at(dir_fd, name):
+    try:
+        os.stat(name, dir_fd=dir_fd, follow_symlinks=False)
+        return True
+    except FileNotFoundError:
+        return False
+def require_extract_repo(extract, repo, name):
+    if extract.get("repo") != repo: die(f"repository mismatch for {name}: extraction is {extract.get('repo')}, expected {repo}")
 def api_json(agent_gh, endpoint, method="GET", payload=None):
     cmd = [str(agent_gh), "dev", "api", endpoint]
     temporary = None
@@ -113,28 +172,31 @@ def closed_pull_requests(agent_gh, repo, issue_numbers):
             nodes = (((item or {}).get("closedByPullRequestsReferences") or {}).get("nodes") or [])
             result[number] = [node for node in nodes if isinstance(node, dict) and node.get("merged") is True and node.get("mergedAt")]
     return result
-def load_weeks(root):
-    base = Path(root)
-    if not base.is_dir(): die(f"cannot read digest dir: {root}")
+def load_weeks(digest_fd, repo):
     weeks = []
-    for path in sorted(base.iterdir()):
-        match = WEEK_DIR_RE.fullmatch(path.name)
-        if not match or not path.is_dir(): continue
-        if path.is_symlink(): die(f"digest week dir must not be a symlink: {path}")
-        start = date.fromisoformat(match.group(1))
-        end = date.fromisoformat(match.group(2))
-        extract_path = path / "extract.json"
-        classification_path = path / "classification.json"
-        if not extract_path.exists() or not classification_path.exists(): continue
-        extract = load_json_file(extract_path, f"extraction {path.name}")
-        if extract.get("schema_version") != 2: die(f"extraction schema_version must be 2: {path.name}")
-        weeks.append({
-            "start": start,
-            "end": end,
-            "extract": extract,
-            "classification": load_json_file(classification_path, f"classification {path.name}"),
-            "name": path.name,
-        })
+    for name in sorted(os.listdir(digest_fd)):
+        match = WEEK_DIR_RE.fullmatch(name)
+        if match is None: continue
+        try: st = os.stat(name, dir_fd=digest_fd, follow_symlinks=False)
+        except FileNotFoundError: continue
+        if stat.S_ISLNK(st.st_mode): die(f"digest week dir must not be a symlink: {name}")
+        if not stat.S_ISDIR(st.st_mode): continue
+        week_fd = open_child_dir(digest_fd, name, "digest week dir")
+        try:
+            if not exists_at(week_fd, "extract.json"): continue
+            extract = load_json_file("extract.json", f"extraction {name}", dir_fd=week_fd)
+            require_extract_repo(extract, repo, name)
+            if extract.get("schema_version") != 2: die(f"extraction schema_version must be 2: {name}")
+            if not exists_at(week_fd, "classification.json"): continue
+            weeks.append({
+                "start": date.fromisoformat(match.group(1)),
+                "end": date.fromisoformat(match.group(2)),
+                "extract": extract,
+                "classification": load_json_file("classification.json", f"classification {name}", dir_fd=week_fd),
+                "name": name,
+            })
+        finally:
+            os.close(week_fd)
     weeks.sort(key=lambda item: (item["start"], item["end"]))
     return weeks
 def machine_week(week):
@@ -242,26 +304,28 @@ def archived_weeks(agent_gh, repo, state_issue):
             if not same_record_identity(canonical, group["record"]): die(f"conflicting complete weekly records for {key[0].isoformat()}..{key[1].isoformat()}")
         weeks[key] = week_from_record_payload(canonical)
     return weeks, incomplete
-def write_text_no_follow(path, text):
-    flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC
-    if hasattr(os, "O_NOFOLLOW"): flags |= os.O_NOFOLLOW
-    fd = os.open(path, flags, 0o644)
-    with os.fdopen(fd, "w", encoding="utf-8") as output: output.write(text)
-def write_archived_cache(cache_dir, week):
-    root = Path(cache_dir)
-    if root.is_symlink(): die(f"archive cache dir must not be a symlink: {root}")
-    root.mkdir(parents=True, exist_ok=True)
-    resolved_root = root.resolve()
-    if not resolved_root.is_relative_to(root.parent.resolve()): die(f"archive cache dir escapes its parent: {root}")
-    target = root / week["name"]
-    if target.is_symlink() or (target.exists() and not target.is_dir()): die(f"archive cache week must be a real directory: {target}")
-    target.mkdir(parents=True, exist_ok=True)
-    if not target.resolve().is_relative_to(resolved_root): die(f"archive cache week escapes the cache dir: {target}")
-    for name in ("extract.json", "classification.json"):
-        value = week["extract"] if name == "extract.json" else week["classification"]
-        path = target / name
-        if path.is_symlink(): die(f"archive cache file must not be a symlink: {path}")
-        write_text_no_follow(path, json.dumps(value, ensure_ascii=False, indent=2, sort_keys=True) + "\n")
+def write_text_no_follow(dir_fd, name, text):
+    if Path(name).name != name: die(f"internal error: anchored write is not a file name: {name}")
+    temporary = f".{name}.{secrets.token_hex(8)}.tmp"
+    fd = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0), 0o600, dir_fd=dir_fd)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as output:
+            output.write(text)
+            output.flush()
+            os.fsync(output.fileno())
+        os.replace(temporary, name, src_dir_fd=dir_fd, dst_dir_fd=dir_fd)
+    except BaseException:
+        try: os.unlink(temporary, dir_fd=dir_fd)
+        except FileNotFoundError: pass
+        raise
+def write_archived_cache(cache_fd, week):
+    target_fd = open_child_dir(cache_fd, week["name"], "archive cache week", create=True)
+    try:
+        for name in ("extract.json", "classification.json"):
+            value = week["extract"] if name == "extract.json" else week["classification"]
+            write_text_no_follow(target_fd, name, json.dumps(value, ensure_ascii=False, indent=2, sort_keys=True) + "\n")
+    finally:
+        os.close(target_fd)
 def archive_cache_dir(digest_dir):
     return Path(digest_dir).with_name("review-digest-archive")
 def canonical_json(value):
@@ -274,13 +338,12 @@ def same_record_identity(local_record, archived_record):
         canonical_json(local_record.get("classification")) == canonical_json(archived_record.get("classification"))
         and positive_finding_ids(local_record) == positive_finding_ids(archived_record)
     )
-def sync_weekly_records(args, local_weeks, cache_dir=None, report_archived=False):
+def sync_weekly_records(args, local_weeks, cache_fd=None, report_archived=False):
     archived, incomplete = archived_weeks(args.agent_gh, args.repo, args.state_issue)
     combined = dict(archived)
     actions = []
-    if cache_dir is not None:
-        Path(cache_dir).mkdir(parents=True, exist_ok=True)
-        for week in archived.values(): write_archived_cache(cache_dir, week)
+    if cache_fd is not None:
+        for week in archived.values(): write_archived_cache(cache_fd, week)
     for week in local_weeks:
         key = (week["start"], week["end"])
         if key in archived:
@@ -306,29 +369,60 @@ def sync_weekly_records(args, local_weeks, cache_dir=None, report_archived=False
                 created = api_json(args.agent_gh, f"repos/{args.repo}/issues/{args.state_issue}/comments", method="POST", payload={"body": part["body"]})
                 if created.get("html_url"): comment_urls.append(created.get("html_url"))
             if comment_urls: action["comment_url"] = comment_urls[0]
-            if cache_dir is not None:
+            if cache_fd is not None:
                 archived_week = {"start": week["start"], "end": week["end"], "extract": record["extract"], "classification": record["classification"], "name": week["name"], "record": record}
-                write_archived_cache(cache_dir, archived_week)
+                write_archived_cache(cache_fd, archived_week)
         actions.append(action)
     return sorted(combined.values(), key=lambda item: (item["start"], item["end"])), actions
-def restore_archived_classifications(digest_dir, cache_dir):
+def restore_archived_classifications(digest_fd, cache_fd, repo):
     restored = []
-    base = Path(digest_dir)
-    cache = Path(cache_dir)
-    for path in sorted(base.iterdir()):
-        if not WEEK_DIR_RE.fullmatch(path.name) or not path.is_dir(): continue
-        if path.is_symlink(): die(f"digest week dir must not be a symlink: {path}")
-        if not (path / "extract.json").exists() or (path / "classification.json").exists(): continue
-        source = cache / path.name / "classification.json"
-        if not source.exists(): continue
-        write_text_no_follow(path / "classification.json", source.read_text(encoding="utf-8"))
-        restored.append({"action": "restore", "week": path.name})
+    for name in sorted(os.listdir(digest_fd)):
+        match = WEEK_DIR_RE.fullmatch(name)
+        if match is None: continue
+        try: st = os.stat(name, dir_fd=digest_fd, follow_symlinks=False)
+        except FileNotFoundError: continue
+        if stat.S_ISLNK(st.st_mode): die(f"digest week dir must not be a symlink: {name}")
+        if not stat.S_ISDIR(st.st_mode): continue
+        week_fd = open_child_dir(digest_fd, name, "digest week dir")
+        try:
+            if not exists_at(week_fd, "extract.json") or exists_at(week_fd, "classification.json"): continue
+            local_extract = load_json_file("extract.json", f"extraction {name}", dir_fd=week_fd)
+            require_extract_repo(local_extract, repo, name)
+            try: cache_st = os.stat(name, dir_fd=cache_fd, follow_symlinks=False)
+            except FileNotFoundError: continue
+            if stat.S_ISLNK(cache_st.st_mode): die(f"archive cache week must not be a symlink: {name}")
+            if not stat.S_ISDIR(cache_st.st_mode): continue
+            cache_week_fd = open_child_dir(cache_fd, name, "archive cache week")
+            try:
+                if not exists_at(cache_week_fd, "classification.json"): continue
+                classification = load_json_file("classification.json", f"archive cache classification {name}", dir_fd=cache_week_fd)
+            finally:
+                os.close(cache_week_fd)
+            write_text_no_follow(week_fd, "classification.json", json.dumps(classification, ensure_ascii=False, indent=2, sort_keys=True) + "\n")
+            restored.append({"action": "restore", "week": name})
+        finally:
+            os.close(week_fd)
     return restored
+def open_digest_and_cache(args):
+    digest_fd = open_verified_dir(args.digest_dir, "digest dir")
+    try: cache_fd = open_verified_dir(archive_cache_dir(args.digest_dir), "archive cache dir", create=True)
+    except BaseException:
+        os.close(digest_fd)
+        raise
+    return digest_fd, cache_fd
+def load_local_weeks(args):
+    digest_fd = open_verified_dir(args.digest_dir, "digest dir")
+    try: return load_weeks(digest_fd, args.repo)
+    finally: os.close(digest_fd)
 def run_archive(args):
-    local_weeks = load_weeks(args.digest_dir)
-    cache_dir = archive_cache_dir(args.digest_dir)
-    _weeks, actions = sync_weekly_records(args, local_weeks, cache_dir=cache_dir, report_archived=True)
-    actions.extend(restore_archived_classifications(args.digest_dir, cache_dir))
+    digest_fd, cache_fd = open_digest_and_cache(args)
+    try:
+        local_weeks = load_weeks(digest_fd, args.repo)
+        _weeks, actions = sync_weekly_records(args, local_weeks, cache_fd=cache_fd, report_archived=True)
+        actions.extend(restore_archived_classifications(digest_fd, cache_fd, args.repo))
+    finally:
+        os.close(cache_fd)
+        os.close(digest_fd)
     if not actions: actions.append({"action": "no-weekly-records"})
     sys.stdout.write(json.dumps({"actions": actions}, ensure_ascii=False, indent=2, sort_keys=True) + "\n")
     conflict = any(action.get("action") == "archive-conflict" for action in actions)
@@ -562,7 +656,7 @@ def select_threshold_rows(windows, threshold):
     return {key: sorted(rows.values(), key=lambda item: (item.get("submitted_at", ""), item["id"])) for key, rows in grouped.items()}
 def run_candidates(args):
     through = parse_day(args.through, "--through")
-    local_weeks = load_weeks(args.digest_dir)
+    local_weeks = load_local_weeks(args)
     weeks, sync_actions = sync_weekly_records(args, local_weeks)
     windows = contiguous_windows(weeks, through, args.weeks)
     scan_actions = []
@@ -707,7 +801,7 @@ def improvement_target_issues(agent_gh, repo):
     return targets
 def run_measurements(args):
     today = parse_day(args.today, "--today") if args.today else datetime.now(timezone.utc).date()
-    local_weeks = load_weeks(args.digest_dir)
+    local_weeks = load_local_weeks(args)
     weeks, actions = sync_weekly_records(args, local_weeks)
     data = digest_data(weeks)
     target_rows = improvement_target_issues(args.agent_gh, args.repo)

@@ -242,6 +242,22 @@ cp "$DIGEST/2026-11-27-2026-12-03/extract.json" "$RESTORE/2026-11-27-2026-12-03/
 run_tool archive --digest-dir "$RESTORE"
 rc=$?
 check "archive-only week is restored in another worktree" bash -c 'test "$1" -eq 0 && jq -e ".actions[] | select(.action == \"restore\")" "$2" >/dev/null && cmp -s "$3/2026-11-27-2026-12-03/classification.json" "$4/2026-11-27-2026-12-03/classification.json"' _ "$rc" "$ROOT/out.json" "$RESTORE" "$RESTORE/../review-digest-archive"
+REPO_MISMATCH="$ROOT/repo-mismatch/digest"; mkdir -p "$REPO_MISMATCH/2026-11-27-2026-12-03"
+cp "$DIGEST/2026-11-27-2026-12-03/extract.json" "$DIGEST/2026-11-27-2026-12-03/classification.json" "$REPO_MISMATCH/2026-11-27-2026-12-03/"
+jq '.repo = "hatai/Private"' "$REPO_MISMATCH/2026-11-27-2026-12-03/extract.json" >"$REPO_MISMATCH/extract.next" && mv "$REPO_MISMATCH/extract.next" "$REPO_MISMATCH/2026-11-27-2026-12-03/extract.json"
+run_tool archive --digest-dir "$REPO_MISMATCH" --apply --state-issue 1997; rc=$?
+check "extraction from another repository is not archived" bash -c 'test "$1" -ne 0 && test "$(jq "[.[] | select(.issue == 1997)] | length" "$2")" -eq 0 && grep -q "repository mismatch" "$3"' _ "$rc" "$FIXTURE/created-comments.json" "$ROOT/stderr"
+REPO_RESTORE="$ROOT/repo-restore/digest"; mkdir -p "$REPO_RESTORE/2026-11-27-2026-12-03"
+cp "$DIGEST/2026-11-27-2026-12-03/extract.json" "$REPO_RESTORE/2026-11-27-2026-12-03/"
+cp "$REPO_RESTORE/2026-11-27-2026-12-03/extract.json" "$REPO_RESTORE/original-extract.json"
+jq '.repo = "hatai/Private"' "$REPO_RESTORE/2026-11-27-2026-12-03/extract.json" >"$REPO_RESTORE/extract.next" && mv "$REPO_RESTORE/extract.next" "$REPO_RESTORE/2026-11-27-2026-12-03/extract.json"
+run_tool archive --digest-dir "$REPO_RESTORE"; rc=$?
+check "extraction from another repository is not restored" bash -c 'test "$1" -ne 0 && ! test -e "$2/2026-11-27-2026-12-03/classification.json" && test "$(jq -r .repo "$2/2026-11-27-2026-12-03/extract.json")" = hatai/Private' _ "$rc" "$REPO_RESTORE"
+PARENT_REAL="$ROOT/parent-real"; mkdir -p "$PARENT_REAL/digest/2026-11-27-2026-12-03"
+cp "$DIGEST/2026-11-27-2026-12-03/extract.json" "$PARENT_REAL/digest/2026-11-27-2026-12-03/"
+ln -s "$PARENT_REAL" "$ROOT/parent-link"
+run_tool archive --digest-dir "$ROOT/parent-link/digest"; rc=$?
+check "restore rejects a symlinked digest parent" bash -c 'test "$1" -ne 0 && ! test -e "$2/digest/2026-11-27-2026-12-03/classification.json" && grep -q "symlink" "$3"' _ "$rc" "$PARENT_REAL" "$ROOT/stderr"
 # archived 後の rounds で撤回された指摘があっても、復元した週の分類と指摘 id が同じなら正規履歴を競合扱いしない。
 jq '(.prs[0].rounds[0].reviews[] | select(.findings[0].id == "f103") | .findings[0].resolution.evidence) = [{"type": "withdrawn", "url": "https://github.com/hatai/Pelway/pull/103#discussion-withdrawn"}]' "$RESTORE/2026-11-27-2026-12-03/extract.json" >"$RESTORE/extract.next" && mv "$RESTORE/extract.next" "$RESTORE/2026-11-27-2026-12-03/extract.json"
 run_tool archive --digest-dir "$RESTORE" --apply
