@@ -59,7 +59,7 @@ Issue #1123 は不具合の報告ではなく差分の棚卸しの依頼なの�
 
 - ルートの `Cargo.toml`（13 行）にも各クレートの `Cargo.toml` にも `[lints]` がなく、`clippy.toml` もありません。
 - `mise run clippy` は 3 本です: `cargo clippy --workspace --all-targets --locked -- -D warnings`、pelway-gateway の `--all-features`、pelway-contract の `--features ts-rs`（`mise.toml:124`〜126）。
-- ソース内の属性は、8 クレートの `lib.rs` の `#![forbid(unsafe_code)]`、pelway-client-ui の `#![deny(unsafe_code)]`、`#[allow(...)]` 8 箇所（`crates/pelway-gateway/src/acp.rs` に 4、`crates/dev-llm-eval/src/lib.rs` に 2、`crates/pelway-contract/src/ledger.rs:431`、`crates/pelway-llm/tests/gateway.rs:695`）です。`#[expect(...)]` は 0 箇所です。
+- ソース内の属性は、ライブラリ全体にかかるものが 9 件（8 クレートの `lib.rs` の `#![forbid(unsafe_code)]` と、pelway-client-ui の `lib.rs` の `#![deny(unsafe_code)]`）、ライブラリの入口以外にあるモジュール単位の `#![forbid(unsafe_code)]` が 3 箇所（`crates/pelway-http/src/trace.rs:13`、`crates/pelway-contract/src/trace.rs:16`、`crates/pelway-at-rest/src/attachments.rs:16`。`pelway-http` はライブラリ全体には禁止の属性がなく、`trace` モジュールにだけあります）、`#[allow(...)]` 8 箇所（`crates/pelway-gateway/src/acp.rs` に 4、`crates/dev-llm-eval/src/lib.rs` に 2、`crates/pelway-contract/src/ledger.rs:431`、`crates/pelway-llm/tests/gateway.rs:695`）です。`#[expect(...)]` は 0 箇所です。
 - クレートの入口（`lib.rs` か `main.rs`）に forbid も deny も無いものが 8 クレート 10 ファイルあります（dev-client-probe、dev-llm-eval、dev-queue-compare、dev-smoke、pelway-agent-watch、pelway-http、pelway-llm、pelway-runner）。unsafe を使うファイルは 4 つです（`crates/dev-client-probe/src/bin/perf.rs`、`crates/pelway-agent-watch/src/io.rs`、`crates/pelway-llm/tests/gateway.rs`、`crates/pelway-llm/tests/pure.rs`）。
 
 ## 3. 計測（clippy）
@@ -153,13 +153,13 @@ Issue の本文が例に挙げた「`.clone()` で誤魔化さない推論の型
 | `missing_docs` | rustc | BR 19 行 | 445（57） | 2（2） | 0 | 不採用（判断 2） |
 | `unreachable_pub` | rustc | BR 20 行 | 26（19） | 8（0） | 0 | 不採用（26 件すべて pelway-agent-watch の bin） |
 | `unsafe_op_in_unsafe_fn` と `rust_2018_idioms` | rustc | BR 17・21 行 | 0 | 0 | 0 | 不採用 |
-| rustc の `unsafe_code` | rustc（既定 allow） | 上流 AGENTS.md 15 行（未輸入）の既定設定 `unsafe_code = "warn"` | 10（9） | 6（0） | 0 | 不採用。適用先で強さが変わります。`forbid`（8 クレート）と `deny`（pelway-client-ui）はライブラリのターゲットにだけある属性で、これらのライブラリでは上流の `warn` より強いため変わりません。バイナリ・結合テスト・例（同じパッケージのものも含む）と、属性が無い 8 クレートのライブラリでは今より厳しくなります。16 件はライブラリ以外の対象だけで、`crates/pelway-agent-watch/src/io.rs`（バイナリ）が 9 件、`crates/dev-client-probe/src/bin/perf.rs`（バイナリ）が 1 件、`crates/pelway-llm/tests/`（結合テスト）が 6 件です |
+| rustc の `unsafe_code` | rustc（既定 allow） | 上流 AGENTS.md 15 行（未輸入）の既定設定 `unsafe_code = "warn"` | 10（9） | 6（0） | 0 | 不採用。適用先で強さが変わります。`forbid`（8 クレート）と `deny`（pelway-client-ui）はライブラリの `src/lib.rs` にある属性で、これらのライブラリでは上流の `warn` より強いため変わりません。バイナリ・結合テスト・例（同じパッケージのものも含む）と、属性が無い 8 クレートのライブラリでは今より厳しくなります。16 件はライブラリ以外の対象だけで、`crates/pelway-agent-watch/src/io.rs`（バイナリ）が 9 件、`crates/dev-client-probe/src/bin/perf.rs`（バイナリ）が 1 件、`crates/pelway-llm/tests/`（結合テスト）が 6 件です |
 | `pedantic` のグループ指定 | グループ | 上流 AGENTS.md 19 行（未輸入） | 303（127） | 158（53） | 0 | 不採用（個別に判断する。件数の多い `doc_markdown` は文書の書式） |
 | `#![warn(clippy::all)]` | グループ | RS coding-guidelines 92 行 | 該当なし | 該当なし | 0 | 不採用（C1） |
 
 「指摘 1 件」は PR #372 の nit で、廃止予定の pelway-client-ui（Issue #766）を指しています。
 
-rustc の `unsafe_code` の 16 件は、2026-12-11 20:55 JST に `-W unsafe_code` をワークスペース全体（`--all-targets`、`CLIPPY_CONF_DIR` なし）に渡して計測しました（ほかの表の数値は 05:04〜05:09 JST の計測です）。`unsafe_op_in_unsafe_fn` は `unsafe fn` の中の各操作を `unsafe` ブロックで囲むかを検査する別の lint です。16 件は 3.1 と同じ 3 本の構成（ワークスペースの既定の機能、pelway-gateway の全機能、pelway-contract の `ts-rs`）で計測した数です。機能を有効にした 2 本（`export-contract-types` などのバイナリを含む）では警告は 0 件で、合計は 16 件のままでした（22:00 JST に確認）。ライブラリからは警告が出ていません。
+rustc の `unsafe_code` の 16 件は、2026-12-11 20:55 JST に `-W unsafe_code` をワークスペース全体（`--all-targets`、`CLIPPY_CONF_DIR` なし）に渡して計測しました（ほかの表の数値は 05:04〜05:09 JST の計測です）。`unsafe_op_in_unsafe_fn` は `unsafe fn` の中の各操作を `unsafe` ブロックで囲むかを検査する別の lint です。16 件は 3.1 と同じ 3 本の構成（ワークスペースの既定の機能、pelway-gateway の全機能、pelway-contract の `ts-rs`）で `-W unsafe_code` をコマンドラインで渡して計測した数です（Cargo.toml の `[lints]` に置いてビルドした結果ではありません）。機能を有効にした 2 本（`export-contract-types` などのバイナリを含む）では警告は 0 件で、合計は 16 件のままでした（22:00 JST に確認）。ライブラリからは警告が出ていません。
 
 ### 4.3 分類 C: 既に正本にあるもの
 
@@ -206,7 +206,7 @@ AGENTS.md の「Code over docs」に従い、見つけた食い違いを挙げ�
 
 1. `.agents/skills/coding-guidelines/clippy-lints/_index.md`（輸入品で、review-pr が Rust 差分の観点として読ませる）の分類が clippy 0.1.99 と食い違います。8 行の `linkedlist`（Perf）、9 行の `wildcard_imports`（Style）、12 行の `transmute_ptr_to_ptr`（Safety）は、実際はすべて pedantic（既定 allow）です。6 行の `needless_clone` は clippy 0.1.99 に存在しない lint 名です（近いのは nursery の `redundant_clone`）。
 2. `.agents/skills/coding-guidelines/SKILL.md:92` は `#![warn(clippy::all)]` を推奨しますが、調査対象版の Pelway には `#![warn(clippy::all)]` も `#![deny(warnings)]` も無く、警告をエラーにする指定は `mise.toml:126` にあります（2.4 節に挙げた `forbid`・`deny`・`allow` の属性は別にあります）。取り込みの discipline により正本が優先されます。
-3. 上流 AGENTS.md と CLAUDE.md の既定設定 `unsafe_code = "warn"` は、Pelway の 8 クレートの `forbid` と pelway-client-ui の `deny` より緩く、バイナリ・結合テスト・例と属性が無い 8 クレートのライブラリ（2.4 節）よりは厳しいです。後者に適用すると警告が 16 件増えます（4.2）。
+3. 上流 AGENTS.md と CLAUDE.md の既定設定 `unsafe_code = "warn"` は、Pelway の 8 クレートの `forbid` と pelway-client-ui の `deny` より緩く、バイナリ・結合テスト・例と属性が無い 8 クレートのライブラリ（2.4 節）よりは厳しいです。後者の対象に `-W unsafe_code` を渡して 3 通りの構成で計測すると、警告が 16 件出ました（4.2）。Cargo.toml に設定を置いてビルドした結果までは確認していません。
 4. BeautifulRust `lints/lints.toml:70`〜73 は 4 つの lint を「ノイズの多い pedantic」として allow にしますが、`module_name_repetitions` は restriction、`module_inception` は style（既定 warn）です。表をそのまま貼ると `module_inception` が許され、Pelway の現在の検査より緩くなります（現在 0 件なので影響は今はありません）。
 5. BeautifulRust 執筆 §5 の「ロックの毒化は致命的、`into_inner` で回復しない」は、`security-review/references/rust.md:75`（毒化を `unwrap` して全要求の停止に広げないかを見る）と、`crates/pelway-auth/src/lib.rs:93` の「poison したロックは中身を取り出して使い続ける」という既存コードと逆です。
 
@@ -262,7 +262,14 @@ cat ws.json gw.json ct.json | jq -r 'select(.reason=="compiler-message") | .mess
 
 「うち直近 4 週」は、ヒットした各行の `git blame --line-porcelain` の author-time が 2026-11-13T00:00:00Z 以降かで分けます。
 
-rustc の `unsafe_code` の 16 件（4.2）は、上の 3 本のコマンドで `-- $FLAGS` を `-- -W unsafe_code` に替えたものを実行し、その出力（`uws.json`、`ugw.json`、`uct.json`）を次で数えます。
+rustc の `unsafe_code` の 16 件（4.2）は、上の 3 本のコマンドについて、`CLIPPY_CONF_DIR` を解除して（`unset CLIPPY_CONF_DIR`。この計測では設定していません）、`-- $FLAGS` を `-- -W unsafe_code` に替えたものを実行し、その出力（`uws.json`、`ugw.json`、`uct.json`）を次で数えます。`CARGO_TARGET_DIR` は上で設定したものを使います。
+
+```bash
+unset CLIPPY_CONF_DIR
+mise exec -- cargo clippy --workspace --all-targets --locked --message-format=json -- -W unsafe_code > uws.json
+mise exec -- cargo clippy -p pelway-gateway --all-targets --all-features --locked --message-format=json -- -W unsafe_code > ugw.json
+mise exec -- cargo clippy -p pelway-contract --all-targets --features ts-rs --locked --message-format=json -- -W unsafe_code > uct.json
+```
 
 ```bash
 cat uws.json ugw.json uct.json | jq -r 'select(.reason=="compiler-message") | .message as $m | select(($m.code.code // "") == "unsafe_code") | select(($m.spans[0].file_name // "") | startswith("crates/")) | [$m.spans[0].file_name, ($m.spans[0].line_start|tostring)] | @tsv' | sort -u
