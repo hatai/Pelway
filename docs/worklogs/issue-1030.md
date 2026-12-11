@@ -72,3 +72,15 @@ round 3 の最終で挙げた筋に加え、修正後の差分では次を確か
 5. 改善案: split-plan に worklog を親子へ分けるときの配置例を足す。
 
 使ったスキル: implement-issue, diagnosing-bugs
+
+## 実装者メモ（round 4）
+
+対象 head: 6e921130ace1f2778e1933a41590f5ae244f2499
+
+1. 詰まった箇所: cases JSON と正本の固定表を別入力にすると同じ写し間違いをそろえて通せたため、正本の Markdown を直接読む形に変えた。fixture が 2 case では固定表全体を確かめられないため、正本から 35 case を生成する形にした。実装コミットの full `TMPDIR=/dev/shm mise run verify` は exit 0（`script-test: 100 tests ok`、`Finished in 354.34s`、log: `.eval-workspace/issue-1030/verify-r4-implementation.log`）。push 後に実装コミットは `agent-gh-resign` で署名付き `6e921130ace1f2778e1933a41590f5ae244f2499` に付け替わり、tree は検証時と同じ `809e4c51852ca30c6d2f900e51ed95394b6c02d4` だった。
+2. 曖昧だった文: 「実行の出力を識別する値」と「正本または正本から確定した版」
+3. 仮定と解釈: 出力証拠は collector が保存したファイルの SHA-256 と解釈し、正本は生成 JSON ではなくリポジトリ内の Markdown 固定表そのものと解釈した。round 1・2 の最終版は行数制限内に収まったため親 PR に戻し、時系列の詳細は従来どおり子 PR の完全版に残す。
+4. 足りなかった情報・検証手段: 実際の Pullfrog 出力証拠ファイルを collector がどう保存するかの live データ、BYOK 再設定後の console run、z.ai API key。
+5. 改善案: implement-issue に「分割 PR で round ごとの失敗の筋を 800 行以内に残す圧縮例」を足す。
+
+使ったスキル: implement-issue
