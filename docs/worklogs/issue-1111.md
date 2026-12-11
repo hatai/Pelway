@@ -64,3 +64,15 @@
   確かめ方: `scripts/tests/review-improvement.test.sh` の `archive refuses a digest dir that is the cache dir` で、cache ディレクトリを digest として指定した run が入力を変えずに拒否されることを確かめる。
 - 失敗の筋: 週名の形に一致するが暦上無効な名前の通常ファイルや空ディレクトリで `archive` が `ValueError` で止まり、`--apply` では GitHub への投稿後に途中停止する。
   確かめ方: `scripts/tests/review-improvement.test.sh` の `week-shaped names with invalid dates are skipped` で、無効な名前を置いても archive が終了コード 0 で有効な週を復元することを確かめる。
+
+## 実装者メモ（round 3）
+
+対象 head: fc8fe4cbf66b537f4b9547817bc569b7ee99dac3
+
+1. 詰まった箇所: `scripts/review-improvement`: round 2 では sync の cache 書き直しで復元の出所が固定できると置いたが、同じ親を共有する別の保存先の run と cache 更新が重なりうるため、復元は検証済みの record の分類を直接使う形に変えた。
+2. 曖昧だった文: 「両方の保存先に同じ週がある場合も、復元内容が現在の保存先の記録と一致することを確かめてください。」（PR #1149 review 6300404369）
+3. 仮定と解釈: cache は週次分類の入力へ広げる読み取り専用の写しにとどめ、復元の権威ではないと置いた。単一の run では sync の書き直しで cache が記録と一致するため、欠陥は並行実行の重なりでのみ現れると解釈し、cache 更新を無効化する fault injection で確かめた。暦上無効な週名は入力の検証ではなく復元の探索側の問題と解釈し、検証済みの記録の週名で照合する形に変えた。
+4. 足りなかった情報・検証手段: 実際の並行実行はタイミングに依存し決定的に再現できない。verify の木の印には untracked の `scripts/__pycache__` が入るため、push ゲートの前に消す必要があることを確認した。
+5. 改善案: `docs/agents/implement-issue-details.md` の「手順 6 の詳細」に「verify の前に `python3 -m py_compile` などで `__pycache__` を作ったときは消してから verify する」と足す。
+
+使ったスキル: implement-issue, receiving-code-review, tdd（seam: `scripts/review-improvement` の cache 更新と復元の境界）
