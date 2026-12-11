@@ -150,6 +150,16 @@ judge が fix-forward と判定した PR は、2026-11-06〜2026-11-12 が #68�
 - 失敗の筋: schema 3 extraction と schema 2 classification の移行期試験が候補 0 件のため、outcome 候補を落とす変更を見逃す。
   確かめ方: `scripts/tests/review-improvement.test.sh` で候補 1 件を通し、投稿された機械記録を JSON として読み戻して候補 ID・schema・`outcome_judgments` の不在を確かめる。
 
+
+## digest 側の失敗の筋（PR #1140）
+
+- 失敗の筋: 抽出候補や `replay_case_candidates` を `outcome_judgments` の確認なしに件数や最終 replay case id に使い、LLM judge の意味判定を通っていない値が digest に出る。
+  確かめ方: `scripts/tests/review-digest.test.sh` で候補が抽出にあっても `outcome_judgments` が無い・抜けている分類 JSON を拒否し、revert / fix_forward / not_outcome / cannot_judge の判定だけを件数に反映し、抽出段階の attribution hint を確定根拠として表示しないことを確かめる。
+- 失敗の筋: 分母を間違えたり 0 件で割ったりして、週次ダイジェストの revert 率が狂う。
+  確かめ方: `scripts/tests/review-digest.test.sh` で率の分子・分母と 0 件時の表示を固定入力で確かめる。
+- 失敗の筋: judge が原因 PR を返さない outcome から replay case id を作り、推測のケースを #1030 へ渡す。
+  確かめ方: `scripts/tests/review-digest.test.sh` で judge が確認した原因 PR だけから id を作り、抽出段階の `replay_case_candidates` をそのまま最終 id に使わないことを確かめる。
+
 ## 実装者メモ（round 3）
 
 対象 head: 679e9cffa26be16e8a1d4371b283e2e4ad75a722
