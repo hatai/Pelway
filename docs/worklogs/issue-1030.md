@@ -23,3 +23,15 @@
   確かめ方: 同じテストの `pr662-round1` で、2 件目の重複指摘が FP になり、集計行が `TP=1 FP=1 FN=1` になることを確かめる。
 - 失敗の筋: `範囲外` や補助指摘を主採点に入れると、対象版で採点できない問題が適合率・再現率を歪める。
   確かめ方: 同じテストで、`範囲外` の main 採点と対応づけ先との scoring 不一致を拒否し、`out-of-scope` の補助指摘が適合率に入らないことを確かめる。
+
+## 実装者メモ（round 3、分割後）
+
+対象 head: 13715d2684212c5cd2c2dafbe12cf72c57d6c504
+
+1. 詰まった箇所: round 3 の未 push コミットが hatai 名義で push gate に止められたため、remote head から同じ tree を持つ実装コミットを pelway-dev[bot] 名義で作り直した。分割後の full verify は 1 回目が無関係な conductor-watch-patrol-state の case 10 で落ち、単独再実行は pass、2 回目の `TMPDIR=/dev/shm mise run verify` は exit 0（`script-test: 100 tests ok`、`Finished in 387.51s`）。
+2. 曖昧だった文: 「worklog の残り（`docs/worklogs/issue-1030.md` の経緯・実装者メモの完全版）」
+3. 仮定と解釈: PR #1131 には最終的な採点基盤を説明する短い記録とこのメモを置き、round 1〜3 の時系列と詳細な経緯は子 PR の完全版に残すと解釈した。受け入れ条件の帰属は変えていない。
+4. 足りなかった情報・検証手段: 親 PR のマージ後に子 PR の base を main に確認する手順、BYOK 再設定後の console run、z.ai API key。
+5. 改善案: split-plan に worklog を親子へ分けるときの配置例を足す。
+
+使ったスキル: implement-issue, diagnosing-bugs
