@@ -15,7 +15,7 @@ import sys
 root = pathlib.Path(sys.argv[1])
 def execution(target_pr=11, repo="hatai/pelway-pullfrog-eval", run_id=None, **overrides):
     run_id = target_pr if run_id is None else run_id
-    value = {"target_repo": repo, "target_pr": target_pr, "instructions_sha": "9" * 40, "action_version": "v0.1.166",
+    value = {"target_repo": repo, "target_pr": target_pr, "reviewed_base_sha": "b" * 40, "reviewed_head_sha": "c" * 40, "instructions_sha": "9" * 40, "action_version": "v0.1.166",
              "model_id": "glm-5.4", "taxonomy_version": "1", "run_url": f"https://github.com/{repo}/actions/runs/{run_id}", "started_at": "2026-12-10T12:00:00Z"}
     value.update(overrides)
     return value
@@ -55,16 +55,40 @@ def main_execution(row):
 write("valid.json", valid)
 valid_main = main_execution(json.loads(json.dumps(valid)))
 write("valid-main.json", valid_main)
-def runs_from(row):
-    return {"schema_version": 1, "runs": [{"case_id": item["case_id"], "execution": json.loads(json.dumps(item["execution"]))} for item in row["cases"]]}
-write("runs.json", runs_from(valid))
+def runs_from(row, include_copy=False):
+    value = {"schema_version": 1, "runs": [{"case_id": item["case_id"], "execution": json.loads(json.dumps(item["execution"]))} for item in row["cases"]]}
+    if include_copy:
+        value["copy_prs"] = [{"case_id": item["case_id"], "target_pr": item["execution"]["target_pr"]} for item in row["cases"]]
+    return value
+write("runs.json", runs_from(valid, include_copy=True))
 write("runs-main.json", runs_from(valid_main))
-runs_missing = runs_from(valid)
+write("runs-main-with-copy-map.json", runs_from(valid_main, include_copy=True))
+runs_missing = runs_from(valid, include_copy=True)
 runs_missing["runs"].pop(1)
 write("runs-missing-case.json", runs_missing)
-runs_mismatch = runs_from(valid)
+runs_mismatch = runs_from(valid, include_copy=True)
 runs_mismatch["runs"][0]["execution"]["run_url"] = "https://github.com/hatai/pelway-pullfrog-eval/actions/runs/99"
 write("runs-mismatch.json", runs_mismatch)
+write("runs-no-copy-map.json", runs_from(valid))
+wrong_reviewed_copy = json.loads(json.dumps(valid))
+wrong_reviewed_copy["cases"][0]["execution"]["reviewed_head_sha"] = "d" * 40
+write("wrong-reviewed-copy.json", wrong_reviewed_copy)
+write("runs-wrong-reviewed-copy.json", runs_from(wrong_reviewed_copy, include_copy=True))
+wrong_reviewed_main = main_execution(json.loads(json.dumps(valid)))
+wrong_reviewed_main["cases"][0]["execution"]["reviewed_base_sha"] = "d" * 40
+write("wrong-reviewed-main.json", wrong_reviewed_main)
+write("runs-wrong-reviewed-main.json", runs_from(wrong_reviewed_main))
+main_target_mismatch = main_execution(json.loads(json.dumps(valid)))
+main_target_mismatch["cases"][0]["execution"]["target_pr"] = 12
+write("main-target-mismatch.json", main_target_mismatch)
+write("runs-main-target-mismatch.json", runs_from(main_target_mismatch))
+swapped_copy = json.loads(json.dumps(valid))
+swapped_copy["cases"][0]["execution"]["target_pr"] = 12
+swapped_copy["cases"][1]["execution"]["target_pr"] = 11
+write("swapped-copy-prs.json", swapped_copy)
+runs_swapped_copy = runs_from(swapped_copy, include_copy=True)
+runs_swapped_copy["copy_prs"] = [{"case_id": item["case_id"], "target_pr": item["execution"]["target_pr"]} for item in valid["cases"]]
+write("runs-swapped-copy-prs.json", runs_swapped_copy)
 write("cases.json", {"schema_version": 1, "cases": [
     {"case_id": "pr586-round1", "source_pr": 586, "base_sha": "b" * 40, "head_sha": "c" * 40},
     {"case_id": "pr662-round1", "source_pr": 662, "base_sha": "b" * 40, "head_sha": "c" * 40}]})
@@ -83,6 +107,8 @@ variants = [
     ("bad-target-repo.json", "malformed target repositories are rejected", "execution.target_repo must be OWNER/REPO", lambda row: row["cases"][0]["execution"].__setitem__("target_repo", "not a repo")),
     ("unsupported-target-repo.json", "unsupported target repositories are rejected", "execution.target_repo must be hatai/Pelway or hatai/pelway-pullfrog-eval", lambda row: row["cases"][0]["execution"].__setitem__("target_repo", "example/repo")),
     ("missing-instructions.json", "missing instructions SHAs are rejected", "execution.instructions_sha must be a non-empty string", lambda row: row["cases"][0]["execution"].pop("instructions_sha")),
+    ("missing-reviewed-base.json", "missing reviewed base SHAs are rejected", "execution.reviewed_base_sha must be a non-empty string", lambda row: row["cases"][0]["execution"].pop("reviewed_base_sha")),
+    ("bad-reviewed-head.json", "malformed reviewed head SHAs are rejected", "execution.reviewed_head_sha must be a 40-character lowercase hex SHA", lambda row: row["cases"][0]["execution"].__setitem__("reviewed_head_sha", "C" * 40)),
     ("bad-instructions.json", "malformed instructions SHAs are rejected", "execution.instructions_sha must be a 40-character lowercase hex SHA", lambda row: row["cases"][0]["execution"].__setitem__("instructions_sha", "A" * 40)),
     ("empty-model.json", "empty model ids are rejected", "execution.model_id must be a non-empty string", lambda row: row["cases"][0]["execution"].__setitem__("model_id", "")),
     ("wrong-model.json", "wrong model ids are rejected", "execution.model_id must be glm-5.4", lambda row: row["cases"][0]["execution"].__setitem__("model_id", "glm-5.3")),
@@ -111,7 +137,7 @@ variants = [
     ("failed-stage.json", "unsuccessful judge stages are rejected", "judge_stages.expected.succeeded must be true", lambda row: row["cases"][0]["judge_stages"]["expected"].__setitem__("succeeded", False)),
     ("judge-calls-mismatch.json", "judge call totals must match case records", "judge.calls must equal the sum of case judge_stages", lambda row: row["judge"].__setitem__("calls", 3)),
     ("judge-tokens-mismatch.json", "judge token totals must match case records", "judge.input_tokens must equal the sum of case judge_stages", lambda row: row["judge"].__setitem__("input_tokens", 999)),
-    ("main-target-mismatch.json", "main-repo target PR mismatches are rejected", "execution.target_pr must match source_pr for hatai/Pelway", lambda row: row["cases"][0]["execution"].__setitem__("target_pr", 12), valid_main),
+    ("judge-output-tokens-mismatch.json", "judge output token totals must match case records", "judge.output_tokens must equal the sum of case judge_stages", lambda row: row["judge"].__setitem__("output_tokens", 199)),
 ]
 for spec in variants:
     variant(spec[0], spec[3], start=(spec[4] if len(spec) == 5 else None))
@@ -155,6 +181,24 @@ check "cases missing from run records reason" grep -qF "has no execution record 
 run_report "$ROOT/valid.json" "$ROOT/runs-mismatch.md" "$ROOT/runs-mismatch.json"
 check "execution records that differ from runs are rejected" test "$?" -ne 0
 check "execution records that differ from runs reason" grep -qF "execution does not match the recorded run" "$ROOT/stderr"
+run_report "$ROOT/valid.json" "$ROOT/no-copy-map.md" "$ROOT/runs-no-copy-map.json"
+check "copy mode without a copy PR mapping is rejected" test "$?" -ne 0
+check "copy mode without a copy PR mapping reason" grep -qF "runs.copy_prs is required for hatai/pelway-pullfrog-eval" "$ROOT/stderr"
+run_report "$ROOT/wrong-reviewed-copy.json" "$ROOT/wrong-reviewed-copy.md" "$ROOT/runs-wrong-reviewed-copy.json"
+check "copy runs for the wrong reviewed head are rejected" test "$?" -ne 0
+check "copy runs for the wrong reviewed head reason" grep -qF "execution.reviewed_head_sha must match the fixed evaluation case head_sha" "$ROOT/stderr"
+run_report "$ROOT/wrong-reviewed-main.json" "$ROOT/wrong-reviewed-main.md" "$ROOT/runs-wrong-reviewed-main.json"
+check "main runs for the wrong reviewed base are rejected" test "$?" -ne 0
+check "main runs for the wrong reviewed base reason" grep -qF "execution.reviewed_base_sha must match the fixed evaluation case base_sha" "$ROOT/stderr"
+run_report "$ROOT/main-target-mismatch.json" "$ROOT/main-target-mismatch.md" "$ROOT/runs-main-target-mismatch.json"
+check "main-repo target PR mismatches are rejected" test "$?" -ne 0
+check "main-repo target PR mismatches are rejected reason" grep -qF "execution.target_pr must match source_pr for hatai/Pelway" "$ROOT/stderr"
+run_report "$ROOT/valid-main.json" "$ROOT/main-with-copy-map.md" "$ROOT/runs-main-with-copy-map.json"
+check "main runs with a copy PR mapping are rejected" test "$?" -ne 0
+check "main runs with a copy PR mapping reason" grep -qF "runs.copy_prs is only valid for hatai/pelway-pullfrog-eval" "$ROOT/stderr"
+run_report "$ROOT/swapped-copy-prs.json" "$ROOT/swapped-copy-prs.md" "$ROOT/runs-swapped-copy-prs.json"
+check "swapped copy PR assignments are rejected" test "$?" -ne 0
+check "swapped copy PR assignments reason" grep -qF "execution.target_pr does not match the copy PR mapping" "$ROOT/stderr"
 
 if ((${#failures[@]})); then
   printf 'FAIL %s\n' "${failures[@]}"

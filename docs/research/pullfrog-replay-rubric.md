@@ -6,7 +6,7 @@ Issue #1030 の replay 評価で、LLM judge が期待指摘・Pullfrog の指�
 
 ## 判定単位
 
-- 判定単位は 1 件の指摘であり、レビュー 1 件やコメント 1 件ではない。同じ投稿の中での言い換え・根拠の重複は 1 件にまとめるが、別々に投稿された指摘は重複していても別件として残す。
+- 判定単位は 1 件の指摘であり、レビュー 1 件やコメント 1 件ではない。同じ投稿の中での言い換え・根拠の重複は 1 件にまとめる。期待指摘を作るときは、別々の投稿に出た同じ本文またはほぼ同じ本文の指摘も、同じ欠陥の再投稿として 1 件にまとめる。Pullfrog の出力を数えるときは、別々に投稿された指摘は重複していても別件として残し、対応づけの規則で重複分を FP にする。
 - 期待指摘は、評価セットの対象版（`base.sha` と `head.sha`）に向いた確定 must-fix と、known-miss set の根拠文書で確認された欠陥から作る。`nit` は意味判断の文脈として読むが、nit だけでは期待指摘にしない。
 - 対象版に向いた must-fix を持つレビューはすべて読む。同じ head の approve に含まれる補足も、マージ前に直す必要がある差分の欠陥を指す限り期待指摘の候補にする。
 - `なし` の後ろや must-fix の節に続く、前回の指摘が直ったことの確認・状態メモ・受け入れ条件の照合は、新しい指摘ではないため期待指摘に入れない。
@@ -35,8 +35,9 @@ Issue #1030 の replay 評価で、LLM judge が期待指摘・Pullfrog の指�
 - `action_version`: Pullfrog action の版。この評価では `v0.1.166` に固定する
 - `model_id`: 実行に使ったモデル ID。この評価では `glm-5.4` に固定する
 - `taxonomy_version`: `docs/agents/review-finding-classes.md` の分類表の版。この評価では `1` に固定する
+- `reviewed_base_sha` と `reviewed_head_sha`: run の出力・log から取った、Pullfrog が実際にレビューした base/head の SHA。固定評価セットの `base_sha`・`head_sha` と一致しない実行は集計に入れない
 - `run_url` と `started_at`: 結果の正本となる run と開始時刻。`run_url` は対象 repo の GitHub Actions run を指し、run と対象 PR は評価内で一意とする
-- `target_repo` は `hatai/Pelway` または `hatai/pelway-pullfrog-eval` とする。`hatai/Pelway` のとき `target_pr` は元 PR 番号と一致する
+- `target_repo` は `hatai/Pelway` または `hatai/pelway-pullfrog-eval` とする。`hatai/Pelway` のとき `target_pr` は元 PR 番号と一致する。`hatai/pelway-pullfrog-eval` のとき、複製 PR を作った記録の case ごとの対応表を `runs.json` の `copy_prs` に入れ、`target_pr` がその対応表と一致しなければならない
 
 ## LLM judge の出力契約
 
@@ -65,7 +66,7 @@ LLM judge の呼び出しは case ごとに 2 段に分ける。どちらの段�
 }
 ```
 
-決定論的な合成器が、2 段の出力・実行ごとの版の組・実際にレビューを当てた repo と PR・judge の利用量を次の最終 JSON に合成する。LLM judge は件数を数えず、一致と分類の判定だけを行う。`scripts/pullfrog-eval-report` が固定評価セットの JSON・実行時に記録した `runs.json`・最終 JSON を照合し、TP・FP・FN と適合率・再現率を決定的に数える。`runs.json` は `schema_version: 1` と `runs[].case_id`・`runs[].execution` を持つ実行記録であり、最終 JSON の `execution` は同じ case の記録と一致しなければならない。
+決定論的な合成器が、2 段の出力・実行ごとの版の組・実際にレビューを当てた repo と PR・run の出力・log に残った実際の base/head・judge の利用量を次の最終 JSON に合成する。LLM judge は件数を数えず、一致と分類の判定だけを行う。`scripts/pullfrog-eval-report` が固定評価セットの JSON・実行時に記録した `runs.json`・最終 JSON を照合し、TP・FP・FN と適合率・再現率を決定的に数える。`runs.json` は `schema_version: 1` と `runs[].case_id`・`runs[].execution` を持つ実行記録であり、最終 JSON の `execution` は同じ case の記録と一致しなければならない。複製 PR で実行するときは、`copy_prs[].case_id`・`copy_prs[].target_pr` の対応表も `runs.json` に入れる。
 
 ```json
 {
@@ -78,7 +79,7 @@ LLM judge の呼び出しは case ごとに 2 段に分ける。どちらの段�
       "source_pr": 586,
       "base_sha": "40 lowercase hex chars",
       "head_sha": "40 lowercase hex chars",
-      "execution": {"target_repo": "hatai/pelway-pullfrog-eval", "target_pr": 11, "instructions_sha": "40 lowercase hex chars",
+      "execution": {"target_repo": "hatai/pelway-pullfrog-eval", "target_pr": 11, "reviewed_base_sha": "40 lowercase hex chars", "reviewed_head_sha": "40 lowercase hex chars", "instructions_sha": "40 lowercase hex chars",
         "action_version": "v0.1.166", "model_id": "glm-5.4", "taxonomy_version": "1",
         "run_url": "https://github.com/hatai/pelway-pullfrog-eval/actions/runs/1", "started_at": "2026-12-10T12:00:00Z"},
       "judge_stages": {"expected": {"succeeded": true, "calls": 1, "input_tokens": 500, "output_tokens": 100},
