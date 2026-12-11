@@ -564,6 +564,20 @@ def same_repo(run, pr):
     run_repo = (run.get("head_repository") or {}).get("id")
     pr_repo = ((pr.get("head") or {}).get("repo") or {}).get("id")
     return isinstance(run_repo, int) and isinstance(pr_repo, int) and run_repo == pr_repo
+def notify_owner_numbers(run, prs, intervals_by_number):
+    branch = run.get("head_branch")
+    created_at = run.get("created_at")
+    if not branch or not created_at:
+        return set()
+    when = parse_ts(created_at)
+    owners = set()
+    for pr in prs:
+        if (pr.get("head") or {}).get("ref") != branch or not same_repo(run, pr):
+            continue
+        number = pr.get("number")
+        if isinstance(number, int) and open_at_intervals(intervals_by_number.get(number, []), when):
+            owners.add(number)
+    return owners
 def group_notify_runs(runs):
     grouped = {}
     for run in runs:
@@ -578,7 +592,7 @@ def group_notify_runs(runs):
         for event in grouped[number]:
             grouped[number][event].sort(key=lambda item: (item.get("created_at") or "", item.get("id") or 0))
     return grouped
-def synchronize_events_for_pr(pr, verify_runs, notify_typed, in_period):
+def synchronize_events_for_pr(pr, verify_runs, notify_typed, in_period, all_prs, intervals_by_number):
     created_raw = pr.get("created_at") or ""
     if not created_raw:
         return []
@@ -587,11 +601,14 @@ def synchronize_events_for_pr(pr, verify_runs, notify_typed, in_period):
     typed = notify_typed.get(number, {})
     exact = []
     seen_exact_ids = set()
+    def owned_notify(run):
+        owners = notify_owner_numbers(run, all_prs, intervals_by_number)
+        return len(owners) == 1 and number in owners
     for run in typed.get("synchronize", []):
         occurred_at = run.get("created_at") or ""
         if not occurred_at or parse_ts(occurred_at) < created:
             continue
-        if not same_repo(run, pr):
+        if not owned_notify(run):
             continue
         run_id = run.get("id")
         if run_id in seen_exact_ids:
@@ -603,7 +620,7 @@ def synchronize_events_for_pr(pr, verify_runs, notify_typed, in_period):
     creation_head = None
     opened_runs = [
         run for run in typed.get("opened", [])
-        if run.get("created_at") and parse_ts(run["created_at"]) >= created and run.get("head_sha") and same_repo(run, pr)
+        if run.get("created_at") and parse_ts(run["created_at"]) >= created and run.get("head_sha") and owned_notify(run)
     ]
     if opened_runs:
         creation_head = opened_runs[0]["head_sha"]
@@ -625,16 +642,24 @@ def synchronize_events_for_pr(pr, verify_runs, notify_typed, in_period):
     for run in relevant:
         merged.append((parse_ts(run["created_at"]), 1, run.get("id") or 0, "verify", run))
     merged.sort(key=lambda item: (item[0], item[1], item[2]))
+    positions = {}
+    for position, item in enumerate(merged):
+        kind = item[3]
+        payload = item[4]
+        positions[(kind, payload.get("run_id") if kind == "notify" else payload.get("id"))] = position
     state = creation_head
     transitions = []
+    transition_known = []
     for moment, order, run_id, kind, payload in merged:
         if kind == "notify":
             state = payload["head_sha"]
             continue
         head = payload.get("head_sha")
-        if state is not None and head == state:
+        known = state is not None
+        if known and head == state:
             continue
         transitions.append(payload)
+        transition_known.append(known)
         state = head
     exact_sorted = sorted(exact, key=lambda entry: (entry["occurred_at"], entry.get("run_id") or 0))
     consumed = set()
@@ -649,15 +674,17 @@ def synchronize_events_for_pr(pr, verify_runs, notify_typed, in_period):
             delta = abs(run_moment - moment)
             if delta > timedelta(minutes=5):
                 continue
-            # 2 件の記録の間に別の sha への notify があれば、同じ push の重複ではなく
+            # 2 件の記録の間に別の sha の記録があれば、同じ push の重複ではなく
             # いったん離れて戻った別の push なので重複排除しない。
-            lower = min(moment, run_moment)
-            upper = max(moment, run_moment)
+            notify_position = positions.get(("notify", item.get("run_id")))
+            verify_position = positions.get(("verify", run.get("id")))
+            if notify_position is None or verify_position is None:
+                continue
+            lower = min(notify_position, verify_position)
+            upper = max(notify_position, verify_position)
             invalidated = any(
-                other is not item
-                and other.get("head_sha") != item["head_sha"]
-                and lower < parse_ts(other["occurred_at"]) < upper
-                for other in exact_sorted
+                merged_item[4].get("head_sha") != item["head_sha"]
+                for merged_item in merged[lower + 1:upper]
             )
             if invalidated:
                 continue
@@ -673,7 +700,7 @@ def synchronize_events_for_pr(pr, verify_runs, notify_typed, in_period):
         occurred_at = run.get("created_at") or ""
         event = workflow_run_event(run, "verify-workflow-run")
         event["in_period"] = in_period(occurred_at)
-        if index == 0 and creation_head is None:
+        if not transition_known[index]:
             event["opening_ambiguous"] = True
         inferred.append(event)
     events = exact + inferred
@@ -739,7 +766,14 @@ def extract(args):
                 "findings": extract_findings(body, url, raw.get("id")),
             })
         qa, qa_in_period, qa_verdicts = parse_qa(comments, in_period)
-        sync_events = synchronize_events_for_pr(pr, verify_runs_by_number.get(number, []), notify_runs, in_period)
+        sync_events = synchronize_events_for_pr(
+            pr,
+            verify_runs_by_number.get(number, []),
+            notify_runs,
+            in_period,
+            list(by_number.values()),
+            intervals_by_number,
+        )
         created_in_period = in_period(pr.get("created_at") or "")
         pushed_in_period = any(event.get("in_period") for event in sync_events)
         if not (created_in_period or pushed_in_period or any(review["in_period"] for review in reviews) or qa_in_period):
