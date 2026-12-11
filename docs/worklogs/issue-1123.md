@@ -75,3 +75,19 @@
 5. 改善案: docs/agents/investigate-bug-details.md の「手順 3 の詳細: 証拠の集め方」に「lint の強さはコンパイル対象（ライブラリ・バイナリ・結合テスト・例）ごとに数える。クレートの入口の属性はライブラリのターゲットにだけ効く」を足す。
 
 使ったスキル: `implement-issue`（手順 9）、`ja-text-communication`
+
+## 失敗の筋の見直し（round 3 の nit 対応）
+
+変化なし（理由: round 3 のレビューの `[文書のずれ]` の nit 3 件は、属性の一覧と計測の条件の説明を正確にするもので、失敗の筋とその確かめ方は round 2 の最終から変わらない）。
+
+## 実装者メモ（round 3 の nit 対応）
+
+対象 head: cb950da43ae5ab27d77d281ba7f510dd75f58287
+
+1. 詰まった箇所: `docs/worklogs/2026-12-11-rust-skills-beautifulrust-diff.md` の 2.4 節の属性の一覧。`#![forbid(unsafe_code)]` を `lib.rs`・`main.rs` だけで数え、モジュール単位の 3 箇所（`pelway-http/src/trace.rs`、`pelway-contract/src/trace.rs`、`pelway-at-rest/src/attachments.rs`）を抜かしていた（round 3 のレビューの `[文書のずれ]` の nit）。全体で 12 箇所を検索し直して書き直した。
+2. 曖昧だった文: 「16 件は 3.1 と同じ 3 本の構成（ワークスペースの既定の機能、pelway-gateway の全機能、pelway-contract の `ts-rs`）で計測した数です。」（round 3 で自分で書いた docs/worklogs/2026-12-11-rust-skills-beautifulrust-diff.md の 4.2 の注記）。コマンドラインの `-W unsafe_code` による計測か、Cargo.toml に置いた結果かが書かれていなかった。
+3. 仮定と解釈: 16 件は `-W unsafe_code` をコマンドラインで渡した代用の計測で、Cargo.toml の `[lints]` に置いた結果ではない、と明記した。`unsafe_code` は rustc の lint なので `CLIPPY_CONF_DIR` は結果に影響しないが、計測時の条件どおりに再現手順で解除することを書いた。
+4. 足りなかった情報・検証手段: Cargo.toml の `[lints.rust]` に `unsafe_code = "warn"` を置いてビルドした結果（確認していない）。10 節に書いた `unsafe_code` の 3 本のコマンドを実行し、16 件が再現され、前の計測と一致することを確かめた（2026-12-11 23:14 JST）。
+5. 改善案: docs/agents/investigate-bug-details.md の「手順 3 の詳細: 証拠の集め方」に「ソース内の属性を数えるときは、クレートの入口とモジュール単位の両方をファイル単位で検索し、数えた範囲を書く」を足す。
+
+使ったスキル: `implement-issue`（手順 9）、`ja-text-communication`
