@@ -29,13 +29,14 @@ Issue #1030 の replay 評価で、LLM judge が期待指摘・Pullfrog の指�
 
 ## 版の記録
 
-各実行に次の版の組を記録する。欠けた実行は集計に入れない。
+各実行に次の版の組を記録する。欠けた実行が 1 件でもあれば評価全体を拒否し、その実行をやり直す。
 
 - `instructions_sha`: Pullfrog に読ませるレビュー指示・関連 skill を解決したコミット SHA。console が base と head のどちらを読んだか実機確認で確かめた値を使う
 - `action_version`: Pullfrog action の版。この評価では `v0.1.166` に固定する
 - `model_id`: 実行に使ったモデル ID。この評価では `glm-5.4` に固定する
 - `taxonomy_version`: `docs/agents/review-finding-classes.md` の分類表の版。この評価では `1` に固定する
-- `reviewed_base_sha` と `reviewed_head_sha`: run の出力・log から取った、Pullfrog が実際にレビューした base/head の SHA。固定評価セットの `base_sha`・`head_sha` と一致しない実行は集計に入れない
+- `reviewed_base_sha` と `reviewed_head_sha`: run の出力・log から取った、Pullfrog が実際にレビューした base/head の SHA。固定評価セットの `base_sha`・`head_sha` と一致しない実行が 1 件でもあれば評価全体を拒否する
+- `output_evidence_sha256`: Pullfrog が残した review/comment または console 出力を collector が保存した証拠ファイルの SHA-256。collector が run ごとに記録し、match judge は実際に読んだ同じファイルの SHA-256 を match 段に記録する。両者が違う入力は別 run の判定の使い回しとして評価全体を拒否する
 - `run_url` と `started_at`: 結果の正本となる run と開始時刻。`run_url` は対象 repo の GitHub Actions run を指し、run と対象 PR は評価内で一意とする
 - `target_repo` は `hatai/Pelway` または `hatai/pelway-pullfrog-eval` とする。`hatai/Pelway` のとき `target_pr` は元 PR 番号と一致する。`hatai/pelway-pullfrog-eval` のとき、複製 PR を作った記録の case ごとの対応表を `runs.json` の `copy_prs` に入れ、`target_pr` がその対応表と一致しなければならない
 
@@ -66,7 +67,7 @@ LLM judge の呼び出しは case ごとに 2 段に分ける。どちらの段�
 }
 ```
 
-決定論的な合成器が、2 段の出力・実行ごとの版の組・実際にレビューを当てた repo と PR・run の出力・log に残った実際の base/head・judge の利用量を次の最終 JSON に合成する。LLM judge は件数を数えず、一致と分類の判定だけを行う。`scripts/pullfrog-eval-report` が固定評価セットの JSON・実行時に記録した `runs.json`・最終 JSON を照合し、TP・FP・FN と適合率・再現率を決定的に数える。`runs.json` は `schema_version: 1` と `runs[].case_id`・`runs[].execution` を持つ実行記録であり、最終 JSON の `execution` は同じ case の記録と一致しなければならない。複製 PR で実行するときは、`copy_prs[].case_id`・`copy_prs[].target_pr` の対応表も `runs.json` に入れる。
+決定論的な合成器が、2 段の出力・実行ごとの版の組・実際にレビューを当てた repo と PR・run の出力・log に残った実際の base/head・judge の利用量を次の最終 JSON に合成する。LLM judge は件数を数えず、一致と分類の判定だけを行う。`scripts/pullfrog-eval-report` はリポジトリ内の正本 `docs/research/pullfrog-shadow-operations.md` の固定表を直接読み、実行時に記録した `runs.json`・最終 JSON と照合して TP・FP・FN と適合率・再現率を決定的に数える。`runs.json` は `schema_version: 1` と `runs[].case_id`・`runs[].execution` を持つ実行記録であり、最終 JSON の `execution` は同じ case の記録と一致しなければならない。複製 PR で実行するときは、`copy_prs[].case_id`・`copy_prs[].target_pr` の対応表も `runs.json` に入れる。
 
 ```json
 {
@@ -80,10 +81,10 @@ LLM judge の呼び出しは case ごとに 2 段に分ける。どちらの段�
       "base_sha": "40 lowercase hex chars",
       "head_sha": "40 lowercase hex chars",
       "execution": {"target_repo": "hatai/pelway-pullfrog-eval", "target_pr": 11, "reviewed_base_sha": "40 lowercase hex chars", "reviewed_head_sha": "40 lowercase hex chars", "instructions_sha": "40 lowercase hex chars",
-        "action_version": "v0.1.166", "model_id": "glm-5.4", "taxonomy_version": "1",
+        "action_version": "v0.1.166", "model_id": "glm-5.4", "taxonomy_version": "1", "output_evidence_sha256": "64 lowercase hex chars",
         "run_url": "https://github.com/hatai/pelway-pullfrog-eval/actions/runs/1", "started_at": "2026-12-10T12:00:00Z"},
       "judge_stages": {"expected": {"succeeded": true, "calls": 1, "input_tokens": 500, "output_tokens": 100},
-        "match": {"succeeded": true, "calls": 1, "input_tokens": 500, "output_tokens": 100}},
+        "match": {"succeeded": true, "calls": 1, "input_tokens": 500, "output_tokens": 100, "output_evidence_sha256": "64 lowercase hex chars"}},
       "expected_findings": [{"id": "e1", "class": "テスト不足", "severity": "major", "scoring": "main", "basis": "期待指摘とした根拠"}],
       "pullfrog_findings": [{"id": "p1", "class": "テスト不足", "severity": "major", "scoring": "main", "match_expected": "e1", "basis": "対応づけの根拠"}]
     }
@@ -91,7 +92,7 @@ LLM judge の呼び出しは case ごとに 2 段に分ける。どちらの段�
 }
 ```
 
-- `judge` には production 判定のモデル・呼び出し回数・入出力トークン数・費用を書く。費用は集計の適合率・再現率と別の欄に出る。`errors` が 1 件でもあれば、その入力は判定不能であり集計しない。`judge_stages` は case ごとの expected・match 両段の成功と利用量を記録し、全 case の合計が `judge` の calls・input_tokens・output_tokens と一致しなければならない。
+- `judge` には production 判定のモデル・呼び出し回数・入出力トークン数・費用を書く。費用は集計の適合率・再現率と別の欄に出る。`errors` が 1 件でもあれば、その入力は判定不能であり集計しない。`judge_stages` は case ごとの expected・match 両段の成功と利用量を記録し、全 case の合計が `judge` の calls・input_tokens・output_tokens と一致しなければならない。match 段の `output_evidence_sha256` は同じ case の `execution.output_evidence_sha256` と一致しなければならない。
 - `basis` は監査用の根拠を 1 文で書く。空にしない。
 - `match_expected` は一致しないとき `null` にする。
 - `scoring` は `main` または `auxiliary` を必ず書く。当時の CI・外部証拠・pr-size だけを根拠にする指摘、明示的に対象外の問題、別 Issue へ切り出済みの問題は `auxiliary` にする。`範囲外` は必ず `auxiliary` にし、対応づけた期待指摘と Pullfrog 指摘の `scoring` をそろえる。

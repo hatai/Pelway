@@ -1,8 +1,7 @@
 #!/usr/bin/env python3
 """Render Pullfrog replay evaluation metrics as deterministic Markdown.
-
-usage: scripts/pullfrog-eval-report --cases CASES.json --runs RUNS.json --judgments JUDGMENTS.json
-The inputs are the fixed cases, recorded run evidence, and LLM judge output defined in docs/research/pullfrog-replay-rubric.md.
+usage: scripts/pullfrog-eval-report --runs RUNS.json --judgments JUDGMENTS.json
+The inputs are recorded run evidence and LLM judge output defined in docs/research/pullfrog-replay-rubric.md. The fixed cases are read directly from docs/research/pullfrog-shadow-operations.md.
 """
 import argparse
 import datetime as dt
@@ -10,7 +9,6 @@ import json
 import re
 import sys
 from pathlib import Path
-
 SCHEMA_VERSION = 1
 RUBRIC_VERSION = 1
 CLASSES = ["形式・様式", "テスト不足", "設計", "止まる条件系", "事実誤認", "範囲外", "その他"]
@@ -18,6 +16,9 @@ SCORED_CLASSES = set(CLASSES) - {"範囲外"}
 SEVERITIES = {"major", "minor"}
 SCORING_VALUES = {"main", "auxiliary"}
 SHA_RE = re.compile(r"^[0-9a-f]{40}$")
+SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
+FIXED_TABLE_RE = re.compile(r"^\| #(\d+) \| `([0-9a-f]{40})` \| `([0-9a-f]{40})` \|")
+EXPECTED_FIXED_CASE_COUNT = 35
 CASE_ID_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,79}$")
 FINDING_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,79}$")
 REPO_RE = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
@@ -26,11 +27,9 @@ EXPECTED_ACTION_VERSION = "v0.1.166"
 EXPECTED_MODEL_ID = "glm-5.4"
 EXPECTED_TAXONOMY_VERSION = "1"
 ALLOWED_TARGET_REPOS = {"hatai/pelway", "hatai/pelway-pullfrog-eval"}
-
 def die(message):
     sys.stderr.write(f"pullfrog-eval-report: {message}\n")
     raise SystemExit(1)
-
 def load_json(path, label):
     try:
         value = json.loads(Path(path).read_text(encoding="utf-8"))
@@ -39,61 +38,49 @@ def load_json(path, label):
     if not isinstance(value, dict):
         die(f"{label} must be a JSON object")
     return value
-
-def load_fixed_cases(path):
-    data = load_json(path, "cases")
-    require_exact_int(data, "schema_version", SCHEMA_VERSION, "cases.schema_version")
-    rows = data.get("cases")
-    if not isinstance(rows, list) or not rows:
-        die("cases.cases must be a non-empty list")
+def load_fixed_cases():
+    path = Path(__file__).resolve().parents[1] / "docs/research/pullfrog-shadow-operations.md"
+    try:
+        lines = path.read_text(encoding="utf-8").splitlines()
+    except OSError as exc:
+        die(f"cannot read fixed evaluation set: {exc}")
     fixed = {}
-    for index, row in enumerate(rows, 1):
-        label = f"cases.cases[{index}]"
-        if not isinstance(row, dict):
-            die(f"{label} must be an object")
-        case_id = require_string(row, "case_id", label)
-        if not CASE_ID_RE.fullmatch(case_id):
-            die(f"{label}.case_id must be a lowercase hyphenated id")
+    for line in lines:
+        match = FIXED_TABLE_RE.match(line)
+        if not match:
+            continue
+        source_pr = int(match.group(1))
+        case_id = f"pr{source_pr}"
         if case_id in fixed:
             die(f"duplicate fixed case_id: {case_id}")
-        source_pr = require_positive_int(row, "source_pr", f"{label}.source_pr")
-        base_sha = require_sha(row, "base_sha", f"{label}.base_sha")
-        head_sha = require_sha(row, "head_sha", f"{label}.head_sha")
-        fixed[case_id] = {"source_pr": source_pr, "base_sha": base_sha, "head_sha": head_sha}
+        fixed[case_id] = {"source_pr": source_pr, "base_sha": match.group(2), "head_sha": match.group(3)}
+    if len(fixed) != EXPECTED_FIXED_CASE_COUNT:
+        die(f"fixed evaluation set must contain {EXPECTED_FIXED_CASE_COUNT} cases")
     return fixed
-
 def require_string(row, key, label, nonempty=True):
     value = row.get(key)
     if not isinstance(value, str) or (nonempty and not value.strip()):
         die(f"{label} must be a non-empty string")
     return value
-
 def require_sha(row, key, label):
     value = require_string(row, key, label)
     if not SHA_RE.fullmatch(value):
         die(f"{label} must be a 40-character lowercase hex SHA")
     return value
-
-def require_exact_int(row, key, expected, label):
-    value = row.get(key)
-    if not isinstance(value, int) or isinstance(value, bool) or value != expected:
-        die(f"{label} must be integer {expected}")
+def require_sha256(row, key, label):
+    value = require_string(row, key, label)
+    if not SHA256_RE.fullmatch(value):
+        die(f"{label} must be a 64-character lowercase hex SHA-256")
     return value
-
-def require_nonnegative_int(row, key, label):
+def require_int(row, key, label, expected=None, minimum=None):
     value = row.get(key)
-    if not isinstance(value, int) or isinstance(value, bool) or value < 0:
-        die(f"{label} must be a non-negative integer")
+    invalid = not isinstance(value, int) or isinstance(value, bool)
+    invalid = invalid or (expected is not None and value != expected) or (minimum is not None and value < minimum)
+    if invalid:
+        requirement = f"integer {expected}" if expected is not None else ("a positive integer" if minimum == 1 else "a non-negative integer")
+        die(f"{label} must be {requirement}")
     return value
-
-def require_positive_int(row, key, label):
-    value = row.get(key)
-    if not isinstance(value, int) or isinstance(value, bool) or value <= 0:
-        die(f"{label} must be a positive integer")
-    return value
-
-EXECUTION_KEYS = ("target_repo", "target_pr", "reviewed_base_sha", "reviewed_head_sha", "instructions_sha", "action_version", "model_id", "taxonomy_version", "run_url", "started_at")
-
+EXECUTION_KEYS = ("target_repo", "target_pr", "reviewed_base_sha", "reviewed_head_sha", "output_evidence_sha256", "instructions_sha", "action_version", "model_id", "taxonomy_version", "run_url", "started_at")
 def validate_execution(execution, label):
     if not isinstance(execution, dict):
         die(f"{label}.execution must be an object")
@@ -102,9 +89,10 @@ def validate_execution(execution, label):
         die(f"{label}.execution.target_repo must be OWNER/REPO")
     if target_repo.lower() not in ALLOWED_TARGET_REPOS:
         die(f"{label}.execution.target_repo must be hatai/Pelway or hatai/pelway-pullfrog-eval")
-    require_positive_int(execution, "target_pr", f"{label}.execution.target_pr")
+    require_int(execution, "target_pr", f"{label}.execution.target_pr", minimum=1)
     require_sha(execution, "reviewed_base_sha", f"{label}.execution.reviewed_base_sha")
     require_sha(execution, "reviewed_head_sha", f"{label}.execution.reviewed_head_sha")
+    require_sha256(execution, "output_evidence_sha256", f"{label}.execution.output_evidence_sha256")
     require_sha(execution, "instructions_sha", f"{label}.execution.instructions_sha")
     for key in ("action_version", "model_id", "taxonomy_version", "run_url", "started_at"):
         require_string(execution, key, f"{label}.execution.{key}")
@@ -127,7 +115,6 @@ def validate_execution(execution, label):
     if started_at.tzinfo is None:
         die(f"{label}.execution.started_at must include a timezone")
     return execution, run_match.group(3)
-
 def validate_finding(row, label, expected=False):
     if not isinstance(row, dict):
         die(f"{label} must be an object")
@@ -155,7 +142,6 @@ def validate_finding(row, label, expected=False):
             die(f"{label}.match_expected must be null or a non-empty string")
         result["match_expected"] = match
     return result
-
 def validate_judge(row):
     if not isinstance(row, dict):
         die("judge must be an object")
@@ -171,10 +157,9 @@ def validate_judge(row):
     if errors:
         die("judge errors are cannot-judge results, not usable input: " + "; ".join(errors))
     return {"model_id": model_id, "calls": row["calls"], "input_tokens": row["input_tokens"], "output_tokens": row["output_tokens"], "cost": cost}
-
 def load_runs(path):
     data = load_json(path, "runs")
-    require_exact_int(data, "schema_version", SCHEMA_VERSION, "runs.schema_version")
+    require_int(data, "schema_version", "runs.schema_version", expected=SCHEMA_VERSION)
     rows = data.get("runs")
     if not isinstance(rows, list) or not rows:
         die("runs.runs must be a non-empty list")
@@ -204,9 +189,8 @@ def load_runs(path):
                 die(f"{label}.case_id must be a lowercase hyphenated id")
             if case_id in copy_prs:
                 die(f"duplicate copy_prs case_id: {case_id}")
-            copy_prs[case_id] = require_positive_int(row, "target_pr", f"{label}.target_pr")
+            copy_prs[case_id] = require_int(row, "target_pr", f"{label}.target_pr", minimum=1)
     return runs, copy_prs
-
 def validate_case_judge(row, label):
     if not isinstance(row, dict):
         die(f"{label} must be an object")
@@ -218,14 +202,14 @@ def validate_case_judge(row, label):
             die(f"{stage_label} must be an object")
         if stage_row.get("succeeded") is not True:
             die(f"{stage_label}.succeeded must be true")
-        totals["calls"] += require_positive_int(stage_row, "calls", f"{stage_label}.calls")
-        totals["input_tokens"] += require_nonnegative_int(stage_row, "input_tokens", f"{stage_label}.input_tokens")
-        totals["output_tokens"] += require_nonnegative_int(stage_row, "output_tokens", f"{stage_label}.output_tokens")
-    return totals
-
+        totals["calls"] += require_int(stage_row, "calls", f"{stage_label}.calls", minimum=1)
+        totals["input_tokens"] += require_int(stage_row, "input_tokens", f"{stage_label}.input_tokens", minimum=0)
+        totals["output_tokens"] += require_int(stage_row, "output_tokens", f"{stage_label}.output_tokens", minimum=0)
+    match_output = require_sha256(row["match"], "output_evidence_sha256", f"{label}.match.output_evidence_sha256")
+    return totals, match_output
 def validate(data, fixed_cases, runs, copy_prs):
-    require_exact_int(data, "schema_version", SCHEMA_VERSION, "schema_version")
-    require_exact_int(data, "rubric_version", RUBRIC_VERSION, "rubric_version")
+    require_int(data, "schema_version", "schema_version", expected=SCHEMA_VERSION)
+    require_int(data, "rubric_version", "rubric_version", expected=RUBRIC_VERSION)
     judge = validate_judge(data.get("judge"))
     rows = data.get("cases")
     if not isinstance(rows, list) or not rows:
@@ -249,7 +233,7 @@ def validate(data, fixed_cases, runs, copy_prs):
         fixed = fixed_cases.get(case_id)
         if fixed is None:
             die(f"{label}.case_id is not in the fixed evaluation set: {case_id}")
-        require_positive_int(row, "source_pr", f"{label}.source_pr")
+        require_int(row, "source_pr", f"{label}.source_pr", minimum=1)
         base_sha = require_sha(row, "base_sha", f"{label}.base_sha")
         head_sha = require_sha(row, "head_sha", f"{label}.head_sha")
         if row["source_pr"] != fixed["source_pr"] or base_sha != fixed["base_sha"] or head_sha != fixed["head_sha"]:
@@ -283,7 +267,9 @@ def validate(data, fixed_cases, runs, copy_prs):
         run_execution, run_id = run
         if any(execution[key] != run_execution[key] for key in EXECUTION_KEYS):
             die(f"{label}.execution does not match the recorded run")
-        case_judge_totals = validate_case_judge(row.get("judge_stages"), f"{label}.judge_stages")
+        case_judge_totals, match_output = validate_case_judge(row.get("judge_stages"), f"{label}.judge_stages")
+        if match_output != execution["output_evidence_sha256"]:
+            die(f"{label}.judge_stages.match.output_evidence_sha256 must match execution.output_evidence_sha256")
         for total_key in judge_totals:
             judge_totals[total_key] += case_judge_totals[total_key]
         expected_rows = row.get("expected_findings")
@@ -331,7 +317,6 @@ def validate(data, fixed_cases, runs, copy_prs):
         if judge[total_key] != total:
             die(f"judge.{total_key} must equal the sum of case judge_stages")
     return judge, cases
-
 def count_case(case):
     matched_expected = set()
     main_expected = [item for item in case["expected_findings"] if item["scoring"] == "main"]
@@ -361,15 +346,12 @@ def count_case(case):
             "major_matched": len(major_expected) - len(missed), "finding_rows": rows, "missed": missed,
             "auxiliary_expected": [item for item in case["expected_findings"] if item["scoring"] == "auxiliary"],
             "auxiliary_pullfrog": [item for item in case["pullfrog_findings"] if item["scoring"] == "auxiliary"]}
-
 def mdcell(value):
     return str(value).replace("|", "\\|").replace("\r", " ").replace("\n", " ")
-
 def ratio(numerator, denominator):
     if denominator == 0:
         return "n/a"
     return f"{numerator / denominator:.3f}"
-
 def render(judge, cases):
     totals = {"tp": 0, "fp": 0, "fn": 0, "major_total": 0, "major_matched": 0}
     per_case = []
@@ -406,17 +388,14 @@ def render(judge, cases):
         for expected in counted["auxiliary_expected"]:
             lines.append(f"| {mdcell(case['case_id'])} | {mdcell(expected['id'])} | {mdcell(expected['class'])} | {expected['severity']} | {mdcell(expected['basis'])} |")
     return "\n".join(lines) + "\n"
-
 def main(argv):
     parser = argparse.ArgumentParser(prog="scripts/pullfrog-eval-report", description="Render Pullfrog replay evaluation metrics as Markdown.")
-    parser.add_argument("--cases", required=True, help="fixed evaluation cases JSON")
     parser.add_argument("--runs", required=True, help="recorded replay runs JSON")
     parser.add_argument("--judgments", required=True, help="LLM judge output JSON")
     args = parser.parse_args(argv)
     runs, copy_prs = load_runs(args.runs)
-    judge, cases = validate(load_json(args.judgments, "judgments"), load_fixed_cases(args.cases), runs, copy_prs)
+    judge, cases = validate(load_json(args.judgments, "judgments"), load_fixed_cases(), runs, copy_prs)
     sys.stdout.write(render(judge, cases))
     return 0
-
 if __name__ == "__main__":
     raise SystemExit(main(sys.argv[1:]))
