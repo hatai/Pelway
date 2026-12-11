@@ -52,6 +52,21 @@ write("extract.json", {
             {"verdict": "fail", "sha": "c" * 40, "run": "run-3", "url": "https://github.com/hatai/Pelway/pull/101#issuecomment-3", "commented_at": "2026-10-01T12:00:00Z", "in_period": False},
         ],
     }],
+    "outcomes": {
+        "rules_version": 2,
+        "counting": "llm-judged-remediation-events-in-period",
+        "candidate_extraction": "broad-signals-not-counted",
+        "fix_forward_window_days": 3,
+        "merged_pr_count": 40,
+        "candidates": [
+            {"id": "outcome-candidate-revert-pr-901", "candidate_type": "revert", "pr": 901, "url": "https://github.com/hatai/Pelway/pull/901", "title": "出力を元に戻す", "body": "#900 より前の版に戻す", "merged_at": "2026-11-10T15:00:00Z", "merge_commit_sha": "9" * 40, "labels": [], "head_ref": "", "candidate_cause_prs": [900], "attribution_hint": "explicit-reference", "signals": [], "shared_files": []},
+            {"id": "outcome-candidate-fix-forward-pr-902", "candidate_type": "fix_forward", "pr": 902, "url": "https://github.com/hatai/Pelway/pull/902", "title": "入力の失敗を直す", "body": "PR #903 の修正", "merged_at": "2026-11-11T15:00:00Z", "merge_commit_sha": "8" * 40, "labels": [], "head_ref": "", "candidate_cause_prs": [903], "attribution_hint": "named-reference", "signals": [], "shared_files": []},
+            {"id": "outcome-candidate-fix-forward-pr-904", "candidate_type": "fix_forward", "pr": 904, "url": "https://github.com/hatai/Pelway/pull/904", "title": "表示の回帰を修正", "body": "", "merged_at": "2026-11-12T15:00:00Z", "merge_commit_sha": "7" * 40, "labels": [], "head_ref": "", "candidate_cause_prs": [905], "attribution_hint": "same-files-estimate", "signals": [], "shared_files": ["scripts/display.sh"]},
+            {"id": "outcome-candidate-fix-forward-pr-906", "candidate_type": "fix_forward", "pr": 906, "url": "https://github.com/hatai/Pelway/pull/906", "title": "依存の yank を解消", "body": "", "merged_at": "2026-11-12T16:00:00Z", "merge_commit_sha": "6" * 40, "labels": [], "head_ref": "", "candidate_cause_prs": [], "attribution_hint": "unattributed", "signals": [], "shared_files": []},
+            {"id": "outcome-candidate-revert-pr-907", "candidate_type": "revert", "pr": 907, "url": "https://github.com/hatai/Pelway/pull/907", "title": "Revert かどうか読めない", "body": "", "merged_at": "2026-11-12T17:00:00Z", "merge_commit_sha": "5" * 40, "labels": [], "head_ref": "", "candidate_cause_prs": [], "attribution_hint": "unattributed", "signals": [], "shared_files": []},
+        ],
+        "replay_case_candidates": [],
+    },
     "bug_investigations": [
         {
             "number": 301, "url": "https://github.com/hatai/Pelway/pull/301", "title": "調査報告: 旧記録の割り当て行",
@@ -66,7 +81,15 @@ write("extract.json", {
     ],
 })
 write("classification.json", {
-    "schema_version": 2,
+    "schema_version": 3,
+    "outcome_rubric_version": 1,
+    "outcome_judgments": [
+        {"candidate_id": "outcome-candidate-revert-pr-901", "judgment": "revert", "cause_prs": [900], "basis": "PR #900 への rollback と読める"},
+        {"candidate_id": "outcome-candidate-fix-forward-pr-902", "judgment": "fix_forward", "cause_prs": [903], "basis": "PR #903 の修正と書かれている"},
+        {"candidate_id": "outcome-candidate-fix-forward-pr-904", "judgment": "fix_forward", "cause_prs": [905], "basis": "同じ表示経路の回帰修正と読める"},
+        {"candidate_id": "outcome-candidate-fix-forward-pr-906", "judgment": "not_outcome", "cause_prs": [], "basis": "外部依存の障害で先行 PR の outcome ではない"},
+        {"candidate_id": "outcome-candidate-revert-pr-907", "judgment": "cannot_judge", "cause_prs": [], "basis": "判定材料が足りない"},
+    ],
     "classifications": [
         {"finding_id": "f1", "class": "テスト不足", "root_cause_pattern": "missing-acceptance-test"},
         {"finding_id": "f2", "class": "設計", "root_cause_pattern": "scanned-responsibilities"},
@@ -116,8 +139,35 @@ check "groups reviewer and model statistics" grep -q '| codex | gpt-6.1-terra | 
 check "keeps distinct reviewer rows" grep -q '| claude | claude-opus-5-5 | 1 | 1 | 1 | 1 |' "$ROOT/out.md"
 check "links false positive details" bash -c 'grep -q "\[scripts/f6.sh:1\](https://github.com/hatai/Pelway/pull/101#review-f6)" "$1" && ! grep -q "review-f7" "$1" && grep -q "review-f8" "$1"' _ "$ROOT/out.md"
 check "links QA failures and escapees" bash -c 'grep -q "PR #101" "$1" && grep -q "run-1" "$1" && grep -q "PR #301" "$1" && grep -q "PR #297" "$1"' _ "$ROOT/out.md"
+check "renders outcome headline metrics" bash -c 'grep -Fq "revert 率: 25.0 / 1,000マージ（revert PR 1 件 / マージ 40 件）" "$1" && grep -Fq "fix-forward: 2 件（原因 PR 特定 2 件・未特定 0 件）" "$1" && grep -Fq "outcome 判定不能: 1 件" "$1"' _ "$ROOT/out.md"
+check "links outcome details and replay case identifiers" bash -c 'grep -q "PR #901" "$1" && grep -q "PR #900" "$1" && grep -q "outcome-revert-pr-900" "$1" && grep -q "outcome-fix-forward-pr-905" "$1"' _ "$ROOT/out.md"
+check "does not present extraction attribution hints as confirmed evidence" bash -c '! grep -q "(named-reference)" "$1" && ! grep -q "(same-files-estimate)" "$1"' _ "$ROOT/out.md"
 run_digest "$ROOT/classification.json" "$ROOT/out-second.md"
 check "same input produces byte-identical markdown" cmp -s "$ROOT/out.md" "$ROOT/out-second.md"
+python3 - "$ROOT" <<'PYFIXTURE'
+import json, pathlib, sys
+root = pathlib.Path(sys.argv[1])
+base = json.loads((root / "extract.json").read_text(encoding="utf-8"))
+zero = json.loads(json.dumps(base))
+zero["outcomes"]["merged_pr_count"] = 0
+zero["outcomes"]["candidates"] = []
+zero["outcomes"]["replay_case_candidates"] = []
+(root / "extract-zero-outcome.json").write_text(json.dumps(zero, ensure_ascii=False), encoding="utf-8")
+zero_class = json.loads((root / "classification.json").read_text(encoding="utf-8"))
+zero_class["outcome_judgments"] = []
+(root / "classification-zero-outcome.json").write_text(json.dumps(zero_class, ensure_ascii=False), encoding="utf-8")
+legacy = json.loads(json.dumps(base))
+legacy.pop("outcomes")
+(root / "extract-legacy.json").write_text(json.dumps(legacy, ensure_ascii=False), encoding="utf-8")
+legacy_class = json.loads((root / "classification.json").read_text(encoding="utf-8"))
+legacy_class["schema_version"] = 2
+legacy_class.pop("outcome_judgments", None)
+(root / "classification-legacy.json").write_text(json.dumps(legacy_class, ensure_ascii=False), encoding="utf-8")
+PYFIXTURE
+python3 -I "$TOOL" --extraction "$ROOT/extract-zero-outcome.json" --classification "$ROOT/classification-zero-outcome.json" --classes "$ROOT/classes.md" --prior-classification-dir "$ROOT/prior" >"$ROOT/out-zero.md" 2>"$ROOT/stderr"
+check "zero merges render a zero revert rate" grep -Fq 'revert 率: 0.0 / 1,000マージ（revert PR 0 件 / マージ 0 件）' "$ROOT/out-zero.md"
+python3 -I "$TOOL" --extraction "$ROOT/extract-legacy.json" --classification "$ROOT/classification-legacy.json" --classes "$ROOT/classes.md" --prior-classification-dir "$ROOT/prior" >"$ROOT/out-legacy.md" 2>"$ROOT/stderr"
+check "legacy extraction without outcomes is explicit" grep -Fq 'outcome: データなし（抽出に outcomes が無い）' "$ROOT/out-legacy.md"
 python3 - "$ROOT" <<'PY'
 import json, pathlib, sys
 root = pathlib.Path(sys.argv[1])
@@ -136,6 +186,12 @@ variant("missing-nonfinding", lambda row: row.pop("non_findings"))
 variant("bad-reason", lambda row: row["non_findings"][0].__setitem__("reason", "Status Note"))
 variant("empty-basis", lambda row: row["non_findings"][0].__setitem__("basis", ""))
 variant("old-schema", lambda row: row.__setitem__("schema_version", 1))
+variant("schema2-with-candidates", lambda row: (row.__setitem__("schema_version", 2), row.pop("outcome_judgments")))
+variant("missing-outcome-judgments", lambda row: row.pop("outcome_judgments"))
+variant("bad-outcome-rubric", lambda row: row.__setitem__("outcome_rubric_version", 0))
+variant("skipped-outcome-judgment", lambda row: row.__setitem__("outcome_judgments", row["outcome_judgments"][:-1]))
+variant("unknown-outcome-judgment", lambda row: row["outcome_judgments"][0].__setitem__("candidate_id", "outcome-candidate-revert-pr-999"))
+variant("bad-outcome-judgment", lambda row: row["outcome_judgments"][0].__setitem__("judgment", "pass"))
 variant("empty-escape-basis", lambda row: row["escapees"][0].__setitem__("basis", ""))
 variant("bad-cause", lambda row: row["escapees"][0].__setitem__("cause_pr", True))
 for name, value in [("bad-cause-array", []), ("bad-cause-object", {})]:
@@ -156,6 +212,12 @@ missing-nonfinding.json|missing non_findings are rejected
 bad-reason.json|non_finding reasons outside slug form are rejected
 empty-basis.json|empty non_finding bases are rejected
 old-schema.json|older classification schemas are rejected
+schema2-with-candidates.json|schema 2 is rejected when outcome candidates exist
+missing-outcome-judgments.json|missing outcome judgments key is rejected
+bad-outcome-rubric.json|unknown outcome rubric versions are rejected
+skipped-outcome-judgment.json|incomplete outcome judgments are rejected
+unknown-outcome-judgment.json|outcome judgments outside candidates are rejected
+bad-outcome-judgment.json|unknown outcome judgment values are rejected
 bad-escape.json|escapees outside the extraction are rejected
 EOF
 run_digest "$ROOT/empty-escape-basis.json" "$ROOT/empty-escape-basis.md"; rc=$?
@@ -165,6 +227,7 @@ check "boolean cause_pr values are rejected with exit 1 and a named error" bash 
 for bad in array object; do run_digest "$ROOT/bad-cause-$bad.json" "$ROOT/bad-cause-$bad.md"; rc=$?; check "non-scalar cause_pr $bad is rejected" bash -c 'test "$1" -eq 1 && grep -q "cause_pr" "$2"' _ "$rc" "$ROOT/stderr"; done
 run_digest "$ROOT/uncovered.json" "$ROOT/uncovered.md"
 check "bug investigations without an escape judgment are rejected" test "$?" -ne 0
+check "outcome calibration examples cover rollback fix-forward negatives and cannot judge" jq -e '.version == 4 and .outcome_rubric_version == 1 and ([.expected.outcomes[].judgment] | sort == ["cannot_judge", "fix_forward", "fix_forward", "fix_forward", "fix_forward", "not_outcome", "not_outcome", "not_outcome", "revert"]) and (.expected.outcomes[] | select(.id == "o1") | .judgment == "revert" and .cause_prs == [1058]) and (.expected.outcomes[] | select(.id == "o6") | .judgment == "fix_forward" and .cause_prs == [140]) and (.expected.outcomes[] | select(.id == "o7") | .judgment == "not_outcome" and .cause_prs == []) and (.expected.outcomes[] | select(.id == "o8") | .judgment == "fix_forward" and .cause_prs == [210]) and (.expected.outcomes[] | select(.id == "o9") | .judgment == "fix_forward" and .cause_prs == [180]) and ((.inputs.outcomes[] | select(.id == "o1") | .body | contains("#1058 より前の版に戻す")) == true) and ((.inputs.outcomes[] | select(.id == "o8") | .body | contains("あわせて")) == true) and ((.inputs.outcomes[] | select(.id == "o9") | .body | contains("10日前")) == true)' docs/agents/review-finding-calibration.json >/dev/null
 if ((${#failures[@]})); then
   printf 'FAIL %s\n' "${failures[@]}"
   exit 1

@@ -2,7 +2,7 @@
 """Render a weekly review digest as Markdown.
 usage: scripts/review-digest --extraction EXTRACT.json --classification CLASSIFICATION.json --classes docs/agents/review-finding-classes.md [--prior-classification-dir DIR]
 The extraction JSON is scripts/review-extract output. The classification JSON is the GLM classifier's
-schema_version=2 output documented in docs/agents/review-finding-classes.md. This script owns counting and
+schema_version=2 or 3 output documented in docs/agents/review-finding-classes.md. This script owns counting and
 formatting so the classifier does not count natural-language data by hand.
 """
 import argparse
@@ -11,7 +11,8 @@ import re
 import sys
 from collections import Counter, defaultdict
 from pathlib import Path
-CLASS_SCHEMA_VERSION = 2
+CLASS_SCHEMA_VERSIONS = {2, 3}
+OUTCOME_JUDGMENT_VALUES = {"revert", "fix_forward", "not_outcome", "cannot_judge"}
 ROOT_PATTERN_RE = re.compile(r"^[a-z0-9][a-z0-9-]{1,79}$")
 def die(message):
     sys.stderr.write(f"review-digest: {message}\n")
@@ -69,9 +70,38 @@ def collect_period(extraction):
                     findings[fid] = {"pr": pr, "round": round_item.get("round"), "review": review, "finding": finding}
                     ordered_findings.append(fid)
     return period_reviews, findings, ordered_findings
-def validate_classification(classification, findings, allowed_classes, investigations):
-    if classification.get("schema_version") != CLASS_SCHEMA_VERSION:
-        die(f"classification schema_version must be {CLASS_SCHEMA_VERSION}")
+def outcome_candidate_rows(extraction):
+    outcomes = extraction.get("outcomes")
+    if outcomes is None:
+        return None
+    if not isinstance(outcomes, dict):
+        die("extraction.outcomes must be an object")
+    rows = outcomes.get("candidates")
+    if not isinstance(rows, list):
+        die("outcomes.candidates must be a list")
+    seen = set()
+    valid = []
+    for row in rows:
+        if not isinstance(row, dict):
+            die("outcome candidates must be objects")
+        cid = row.get("id")
+        if not isinstance(cid, str) or not cid:
+            die("an outcome candidate is missing id")
+        if cid in seen:
+            die(f"duplicate outcome candidate id: {cid}")
+        seen.add(cid)
+        if row.get("candidate_type") not in {"revert", "fix_forward"}:
+            die(f"unknown outcome candidate type: {row.get('candidate_type')}")
+        if not isinstance(row.get("pr"), int) or isinstance(row.get("pr"), bool):
+            die(f"outcome candidate {cid} is missing integer pr")
+        valid.append(row)
+    return valid
+def validate_classification(classification, findings, allowed_classes, investigations, outcome_candidates):
+    schema_version = classification.get("schema_version")
+    if schema_version not in CLASS_SCHEMA_VERSIONS:
+        die("classification schema_version must be 2 or 3")
+    if outcome_candidates is not None and schema_version != 3:
+        die("classification schema_version must be 3 when extraction has outcome candidates")
     rows = classification.get("classifications")
     if not isinstance(rows, list):
         die("classification.classifications must be a list")
@@ -165,7 +195,42 @@ def validate_classification(classification, findings, allowed_classes, investiga
     uncovered = sorted(required_reports - seen_reports)
     if uncovered:
         die("missing escape judgments for reports: " + ", ".join(f"{number} {path}" for number, path in uncovered))
-    return by_id, nonfindings, valid_escapees
+    outcome_judgments = {}
+    outcome_rows = classification.get("outcome_judgments")
+    if schema_version == 3 and classification.get("outcome_rubric_version") != 1:
+        die("classification outcome_rubric_version must be 1")
+    if schema_version == 3 and not isinstance(outcome_rows, list):
+        die("classification.outcome_judgments must be a list")
+    if outcome_rows is None:
+        outcome_rows = []
+    if outcome_rows and outcome_candidates is None:
+        die("outcome judgments require outcome candidates in the extraction")
+    if outcome_candidates is not None:
+        required_candidates = {row["id"] for row in outcome_candidates}
+        for row in outcome_rows:
+            if not isinstance(row, dict):
+                die("outcome judgment rows must be objects")
+            cid = row.get("candidate_id")
+            if not isinstance(cid, str) or not cid:
+                die("an outcome judgment row is missing candidate_id")
+            if cid not in required_candidates:
+                die(f"outcome judgment refers to a candidate outside the extraction: {cid}")
+            if cid in outcome_judgments:
+                die(f"duplicate outcome judgment: {cid}")
+            judgment = row.get("judgment")
+            if judgment not in OUTCOME_JUDGMENT_VALUES:
+                die(f"unknown outcome judgment for {cid}: {judgment}")
+            causes = row.get("cause_prs")
+            if not isinstance(causes, list) or any(not isinstance(cause, int) or isinstance(cause, bool) or cause < 1 for cause in causes):
+                die(f"cause_prs for outcome candidate {cid} must be positive integers")
+            basis = row.get("basis", "")
+            if not isinstance(basis, str) or not basis.strip():
+                die(f"outcome judgment basis for {cid} must be a non-empty string")
+            outcome_judgments[cid] = row
+        missing_outcomes = sorted(required_candidates - set(outcome_judgments))
+        if missing_outcomes:
+            die("missing outcome judgments: " + ", ".join(missing_outcomes))
+    return by_id, nonfindings, valid_escapees, outcome_judgments
 def prior_classification_paths(root, current_path):
     if not root:
         return []
@@ -178,8 +243,8 @@ def prior_judgments(paths):
     judgments = {}
     for path in paths:
         data = load_json(path, "prior classification")
-        if data.get("schema_version") != CLASS_SCHEMA_VERSION:
-            die(f"prior classification schema_version must be {CLASS_SCHEMA_VERSION}: {path}")
+        if data.get("schema_version") not in CLASS_SCHEMA_VERSIONS:
+            die(f"prior classification schema_version must be 2 or 3: {path}")
         for key, positive in (("classifications", True), ("non_findings", False)):
             rows = data.get(key, [])
             if not isinstance(rows, list):
@@ -217,6 +282,56 @@ def resolution_events(extraction):
                         key = (fid, kind)
                         events.setdefault(key, {"finding": finding, "evidence": evidence, "submitted_at": submitted})
     return events
+def outcome_stats(extraction, judgments):
+    outcomes = extraction.get("outcomes")
+    if outcomes is None:
+        return None
+    merged = outcomes.get("merged_pr_count")
+    if not isinstance(merged, int) or isinstance(merged, bool) or merged < 0:
+        die("outcomes.merged_pr_count must be a non-negative integer")
+    candidates = outcome_candidate_rows(extraction)
+    confirmed = []
+    cannot_judge = []
+    not_outcome = []
+    for candidate in candidates:
+        row = judgments.get(candidate["id"])
+        if row is None:
+            die(f"missing outcome judgment: {candidate['id']}")
+        judgment = row["judgment"]
+        if judgment in {"revert", "fix_forward"}:
+            event = dict(candidate)
+            event["type"] = judgment
+            event["cause_prs"] = list(row["cause_prs"])
+            confirmed.append(event)
+        elif judgment == "cannot_judge":
+            cannot_judge.append(candidate)
+        else:
+            not_outcome.append(candidate)
+    confirmed.sort(key=lambda item: (item.get("merged_at") or "", item.get("pr") or 0))
+    reverts = [event for event in confirmed if event["type"] == "revert"]
+    fixes = [event for event in confirmed if event["type"] == "fix_forward"]
+    caused = sum(1 for event in fixes if event.get("cause_prs"))
+    uncaused = len(fixes) - caused
+    replay_cases = []
+    seen_cases = set()
+    for event in confirmed:
+        for cause in event.get("cause_prs", []):
+            case_id = f"outcome-{event['type'].replace('_', '-')}-pr-{cause}"
+            if case_id in seen_cases:
+                continue
+            seen_cases.add(case_id)
+            replay_cases.append({"id": case_id, "type": event["type"], "cause_pr": cause, "event_pr": event.get("pr"), "candidate_id": event.get("id")})
+    return {
+        "merged": merged,
+        "events": confirmed,
+        "reverts": reverts,
+        "fixes": fixes,
+        "caused": caused,
+        "uncaused": uncaused,
+        "cannot_judge": cannot_judge,
+        "not_outcome": not_outcome,
+        "replay_cases": replay_cases,
+    }
 def qa_failures(extraction):
     failures = []
     for pr in extraction.get("prs", []):
@@ -225,7 +340,7 @@ def qa_failures(extraction):
                 failures.append({"pr": pr, "verdict": verdict})
     failures.sort(key=lambda item: (item["verdict"].get("commented_at", ""), item["pr"].get("number", 0), item["verdict"].get("run", "")))
     return failures
-def render(extraction, by_id, nonfindings, ordered_findings, findings, period_reviews, escapees, investigations, classes, priorjudgments):
+def render(extraction, by_id, nonfindings, ordered_findings, findings, period_reviews, escapees, investigations, classes, priorjudgments, outcome_judgments):
     classified_ids = [fid for fid in ordered_findings if fid in by_id]
     class_counts = Counter(row["class"] for row in by_id.values())
     events = resolution_events(extraction)
@@ -244,6 +359,7 @@ def render(extraction, by_id, nonfindings, ordered_findings, findings, period_re
         stats[key]["findings"] += sum(1 for finding in entry["review"].get("findings", []) if finding.get("id") in by_id)
         stats[key]["rounds"].add((entry["pr"].get("number"), entry["round"]))
     failures = qa_failures(extraction)
+    outcome = outcome_stats(extraction, outcome_judgments)
     escape_keys = set()
     for row in escapees:
         cause = row.get("cause_pr")
@@ -258,8 +374,17 @@ def render(extraction, by_id, nonfindings, ordered_findings, findings, period_re
         f"指摘ではない抽出候補: {len(nonfindings)} 件",
         f"QA 不合格: {len(failures)} 件",
         f"すり抜け: {len(escape_keys)} 件",
+        *(
+            [
+                f"revert 率: {len(outcome['reverts']) * 1000 / outcome['merged'] if outcome['merged'] else 0.0:.1f} / 1,000マージ（revert PR {len(outcome['reverts'])} 件 / マージ {outcome['merged']} 件）",
+                f"fix-forward: {len(outcome['fixes'])} 件（原因 PR 特定 {outcome['caused']} 件・未特定 {outcome['uncaused']} 件）",
+                f"outcome 判定不能: {len(outcome['cannot_judge'])} 件",
+            ]
+            if outcome is not None else
+            ["outcome: データなし（抽出に outcomes が無い）"]
+        ),
         "",
-        "指摘と QA は `in_period` のレビューと QA だけを数える。誤検知は、取り下げ・反論受入が記録された週に数え、元の候補が今週または前週以前の分類 JSON で指摘と確かめられるものだけを件数に入れる。前週以前の候補は、指摘ではないと分類されたものを除き、判定を参照できないものを未確認候補に分ける。すり抜けは、分類スレッドが merge 後の変更によるバグ調査と判定した報告を、原因の変更ごとに数える。",
+        "指摘と QA は `in_period` のレビューと QA だけを数える。誤検知は、取り下げ・反論受入が記録された週に数え、元の候補が今週または前週以前の分類 JSON で指摘と確かめられるものだけを件数に入れる。前週以前の候補は、指摘ではないと分類されたものを除き、判定を参照できないものを未確認候補に分ける。すり抜けは、分類スレッドが merge 後の変更によるバグ調査と判定した報告を、原因の変更ごとに数える。outcome は、抽出期間にマージされた候補のうち、LLM judge が revert PR または fix-forward PR と判定したものだけを数える。候補抽出のキーワード・正規表現の命中は件数に入れない。fix-forward は、judge が直接の原因 PR を返したものと未特定のものに分けて表示し、判定不能は outcome に入れず別に数える。",
         "",
         "#### 分類別の件数",
         "",
@@ -354,6 +479,31 @@ def render(extraction, by_id, nonfindings, ordered_findings, findings, period_re
             lines.append(f"- [PR #{row['report_pr']}]({report.get('url', '')})（{cell(row['report_path'])}）→ {cause_text}")
     else:
         lines.append("- なし")
+    if outcome is not None:
+        lines += ["", "#### outcome", ""]
+        if outcome["events"]:
+            cases = {}
+            for row in outcome["replay_cases"]:
+                if isinstance(row, dict):
+                    cases[(row.get("type"), row.get("cause_pr"))] = row.get("id", "")
+            for event in outcome["events"]:
+                label = "revert PR" if event["type"] == "revert" else "fix-forward PR"
+                causes = event.get("cause_prs") if isinstance(event.get("cause_prs"), list) else []
+                if causes:
+                    parts = []
+                    for cause in causes:
+                        case_id = cases.get((event["type"], cause), "")
+                        suffix = f"、case `{cell(case_id)}`" if case_id else ""
+                        parts.append(f"PR #{cause}{suffix}")
+                    cause_text = "、".join(parts)
+                else:
+                    cause_text = "原因 PR は未特定"
+                lines.append(f"- [{label} #{event['pr']}]({event.get('url', '')}) → {cause_text}")
+        else:
+            lines.append("- なし")
+        if outcome["cannot_judge"]:
+            links = "、".join(f"[PR #{row['pr']}]({row.get('url', '')})" for row in outcome["cannot_judge"])
+            lines.append(f"- 判定不能の候補: {len(outcome['cannot_judge'])} 件（{links}）。outcome の件数には入れない")
     lines.append("")
     return "\n".join(lines)
 def parse_args(argv):
@@ -373,9 +523,9 @@ def main(argv=None):
         if isinstance(item, dict) and isinstance(item.get("number"), int)
     }
     period_reviews, findings, ordered_findings = collect_period(extraction)
-    by_id, nonfindings, escapees = validate_classification(classification, findings, classes, investigations)
+    by_id, nonfindings, escapees, outcome_judgments = validate_classification(classification, findings, classes, investigations, outcome_candidate_rows(extraction))
     priorjudgments = prior_judgments(prior_classification_paths(args.prior_classification_dir, args.classification))
-    sys.stdout.write(render(extraction, by_id, nonfindings, ordered_findings, findings, period_reviews, escapees, investigations, classes, priorjudgments))
+    sys.stdout.write(render(extraction, by_id, nonfindings, ordered_findings, findings, period_reviews, escapees, investigations, classes, priorjudgments, outcome_judgments))
     return 0
 if __name__ == "__main__":
     raise SystemExit(main())
