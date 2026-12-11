@@ -191,3 +191,15 @@ round 3 の最終で挙げた筋に加え、修正後の差分では次を確か
 5. 改善案: implement-issue の積み上げ PR の節に、新規ブランチの最初の push で `gh-merge-base` が無いときの進め方を書く。
 
 使ったスキル: implement-issue
+
+## 実装者メモ（子 PR round 2）
+
+対象 head: ef86339477077f80f5ea53bd75b912f898d196ab
+
+1. 詰まった箇所: 親 head `73b2c7cbbdd11245f01b65bfc5702b5e56f7392c` を merge で取り込むと `docs/worklogs/issue-1030.md` が競合したため、子 PR の時系列と親 PR round 4 の記録を両方残して解消した。期待指摘ハッシュは fixture 生成と集計器が同じ手順でも配列順の誤りを検出できないため、順序を変える正例を足した。full `TMPDIR=/dev/shm mise run verify` は exit 0（`script-test: 100 tests ok`、`Finished in 354.38s`、log: `.eval-workspace/issue-1030/verify-child-r2.log`）、`bash scripts/tests/pullfrog-eval-report.test.sh` は exit 0、`bash scripts/pr-size.sh --base origin/agent/1030-replay-eval` は `+208 / -12`。push には merge commit が含まれ、`agent-gh-resign` は署名付け替えを行わず、head は `ef86339477077f80f5ea53bd75b912f898d196ab` のままだった。
+2. 曖昧だった文: 「match 段への実行識別子と期待指摘の正規化ハッシュ（`expected_sha256` 等）の必須化・照合」（Issue #1030 comment 7616757019 の PR #1143 の範囲）
+3. 仮定と解釈: 実行識別子は `runs.json` に既にある一意の `run_url` と解釈し、GitHub Actions の rerun attempt を表す新しい識別子は足さなかった。期待指摘ハッシュは schema の 5 項目（`id`・`class`・`severity`・`scoring`・`basis`）に限定し、`id` 昇順・キー名昇順・空白なし・非 ASCII を UTF-8 のままの JSON の SHA-256 と解釈した。
+4. 足りなかった情報・検証手段: collector が match judge に渡す単一の evidence file の live データ、GitHub Actions rerun attempt を実行識別子に入れるべきかを確かめる live 例、BYOK 再設定後の console run、z.ai API key。
+5. 改善案: `docs/agents/implement-issue-details.md` の「積み上げ PR」に、git config を書かず `GIT_CONFIG_PARAMETERS` で `gh-merge-base` を渡すときの quoting 例を足す。
+
+使ったスキル: implement-issue
