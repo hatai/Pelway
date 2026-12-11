@@ -1,0 +1,36 @@
+# Issue #1123 の作業ログ
+
+## 失敗の筋（実装前）
+
+- 失敗の筋: Rust Skills を新規の素材として扱い、輸入済みの 38 スキルの中身と Pelway の正本が参照する範囲との差を、差分表から漏らす。
+  確かめ方: `skills-lock.json` の `actionbook/rust-skills` 由来のエントリを数えること（38 件）。GitHub の `compare/5c40d3ad785193231b7d0dbfb8e1eb447e5edd94...main` が `identical` を返すこと（worklog の 2.1 節）。
+- 失敗の筋: clippy の計測で、bin が lib のソースを再検査する重複と `git blame --line-porcelain` の行の展開を誤り、lint 別の「うち直近 4 週」の件数を過小に数える。
+  確かめ方: lint×ファイル×行の組で重複を除いた数を使うこと。ヒットした全行が blame で解決できること（集計時の `hits without blame` が 0 であること）。
+- 失敗の筋: レビュー指摘の再発を語の検索だけで決め、Issue #1090 の閾値の判定を誤る。
+  確かめ方: 週次ダイジェストの分類結果の件数を数え、該当する根本原因パターンの `.rs` の指摘本文を読んでから規則に対応づけること（worklog の 6 節）。
+- 失敗の筋: worklog に秘密（トークン・鍵）や攻撃に使える詳細が紛れる。
+  確かめ方: `git diff origin/main...HEAD` を読み、トークンらしき文字列が無いこと。
+
+## 失敗の筋（最終）
+
+- 失敗の筋: worklog に秘密（トークン・鍵）や攻撃に使える詳細が紛れる。
+  確かめ方: `git diff origin/main...HEAD` を読み、トークンらしき文字列が無いこと。
+- 失敗の筋: worklog の数値が、消えた証拠と照合できなくなる。
+  確かめ方: worklog の 3.1 節に集計の定義（重複を除く単位、「本体」と「テスト・例」の範囲、「直近 4 週」の定義）、10 節に再現コマンドを書いてあり、手順どおりに再計測できること。
+- 失敗の筋: 未確認のことを確認済みと読ませる。
+  確かめ方: worklog の 9 節「未確認・できなかったこと」に、計測していない対象と読めていない範囲が列挙してあること。
+
+実装前の 1 番から 3 番は調査の中で確認した筋で、最終的な差分には該当が残っていません（1 番は worklog の 2.1 節、2 番と 3 番は 3 節と 6 節の確認結果）。4 番は最終版にそのまま残しました。
+
+## 実装者メモ（round 1）
+
+対象 head: 0384aea126eab164da30f9f166709e62390daeca
+
+1. 詰まった箇所: `/tmp/opencode/i1123/blame.tsv` の作成。`git blame --line-porcelain` はコミットのグループの先頭行にだけヘッダーを出し、`author-time` は各行に出す。最初はヘッダーの行番号だけを記録し、グループの 2 行目以降が欠けた。別の集計では、lint 名を `tr '_' '-'` で変換したときにファイル名の `_` も変わった。どちらも報告の投稿前に気付き、blame を行ごとに展開し、ファイル名は変えずに集計し直した。
+2. 曖昧だった文: 「同じ内容を `docs/worklogs/bugs/<slug>/report.md` に保存する（`<slug>` は症状の短い
+英小文字とハイフン。ログの断片やキャプチャは同じディレクトリに置く）。」（docs/agents/investigate-bug-details.md「手順 5 の詳細: 報告と Draft PR」）
+3. 仮定と解釈: 不具合ではない棚卸しには「症状」が無いので、保存先を Issue #1121 の報告と同じ日付付き worklog にした。`docs/worklogs/bugs/` は選ばなかった。「直近 4 週」は `git blame` の author-time が 2026-11-13T00:00:00Z 以降の行と解釈した（committer-time は選ばなかった）。
+4. 足りなかった情報・検証手段: 2026-12-04〜12-10 の週のダイジェストの分類結果（手元に 3 週分しか無い）。clippy の `cargo` グループと `large_stack_arrays` の計測。指示に `Assigned:` の行が無く、PR 本文の `Implementer:` は `model=unknown effort=unknown` とした。
+5. 改善案: docs/agents/investigate-bug-details.md の「手順 5 の詳細: 報告と Draft PR」に「不具合でない調査（棚卸し・監査）の報告は `docs/worklogs/<日付>-<slug>.md` に置き、保存先を PR 本文に書く」を足す。同じ節に「clippy の計測は `CARGO_TARGET_DIR` と `CLIPPY_CONF_DIR` を `/tmp/opencode` の下に置くと worktree の `target/` を使わない」を足す。
+
+使ったスキル: `investigate-bug`、`ja-text-communication`、`write-pull-request`、`implement-issue`（報告 PR の着地。手順 8〜10）
