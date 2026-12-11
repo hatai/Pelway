@@ -1,6 +1,6 @@
 # cratesio-mcp の監査と計測: 29 tool はすべて読み取り専用、外部通信は 5 host への GET と OSV への crate 名の POST
 
-調査の対象は Issue #1122（親 #1085 の「Rust エージェント向けツールの監査と試行」の cratesio-mcp）。joshrotenberg/cratesio-mcp v0.7.0 をコード監査し、隔離 worktree でビルドして計測した。採用の決定、本流への組み込み、Devin による試行はしていない（決定は hatai、試行は配布方法の判断待ち。§6）。
+調査の対象は Issue #1122（親 #1085 の「Rust エージェント向けツールの監査と試行」の cratesio-mcp）。joshrotenberg/cratesio-mcp v0.7.0 をコード監査し、隔離 worktree でビルドして計測した。採用の決定と本流への組み込みはしていない（決定は試行の数字を見て hatai が行う）。§6 で判断を仰いだ 3 点は hatai の決定で済み、試行用の binary（§1.10）と登録の手順書（§4）を用意した。Devin による試行は hatai の手作業のあとに行う。
 
 ## 結論
 
@@ -15,8 +15,9 @@
 | ドキュメントの tool（`get_doc_item` など） | 項目の path の解決が不完全。実在する `semver::Version::parse` が `not found` になる | §1.7 |
 | T3 で実装担当（Devin）に配れるか | T3 の MCP の登録は環境または project 単位で、担当ごとの範囲は無い。Devin の実装担当だけに渡す候補は host 側の Devin の設定（`~/.config/devin/mcp_config.json`）だけ。実機では未検証 | §4 |
 | 依存の既知の問題 | pinned な Cargo.lock の serde_json 1.0.149 に RustSec 3 件。yank 済みの pin-project-lite 0.2.16 を含む | §1.8 |
+| 試行用 binary | hatai の決定どおり pinned な source から自前 build した。system の OpenSSL に link するので `LD_LIBRARY_PATH` も登録項目の `env` も要らない。sha256 は `caa769ac…` で、この machine では build し直しても同じ値になる | §1.10 |
 
-推奨（§5）: 限定つきで Devin による試行に進む価値はある。使うのは実在・版・yank・metadata・feature・依存の照会に限る。脆弱性の通知とドキュメントの tool は判断に使わない。先へ進むには §6 の判断が要る。
+推奨（§5）: 限定つきで Devin による試行に進む価値はある。使うのは実在・版・yank・metadata・feature・依存の照会に限る。脆弱性の通知とドキュメントの tool は判断に使わない。§6 の 3 点は hatai の決定で済んだ（§6）。
 
 ## 報告の読み取り
 
@@ -134,6 +135,32 @@ server の外向きをすべて記録プロキシを通して、10 回の実行�
 
 pinned な source を `cargo build --release --locked` で build すると 58.70 s（wall clock 64.65 s、最大 RSS 約 1.3 GB）、binary は 19,245,712 byte。Cargo.lock は変わらなかった（sha256 `093f90a9…`）。ただし、この binary は linuxbrew の OpenSSL 4 に動的 link し（`libssl.so.4`・`libcrypto.so.4`）、`LD_LIBRARY_PATH=/home/linuxbrew/.linuxbrew/lib` を付けないと起動しない（`error while loading shared libraries: libssl.so.4`）。upstream の release binary（x86_64-unknown-linux-gnu、`libssl.so.3` を要求）は何も付けずに起動し、tool の一覧・注釈・入力 schema は自前の build と同じだった（29/29）。
 
+この binary を build したのは rustc 1.94.1（rustup の stable）と linuxbrew の OpenSSL 4.1.1 で、Pelway の toolchain 1.99.1 ではなかった（build を `mise.toml` の効かない場所で行ったため）。§2 の計測はこの binary で行った。
+
+### 1.10 試行用 binary（pinned な source からの自前 build）
+
+hatai の決定（[Issue #1122 の決定コメント](https://github.com/hatai/Pelway/issues/1122#issuecomment-7605524570)）は upstream の release binary ではなく pinned な source の自前 build だったので、§1.9 の 2 つの問題（`LD_LIBRARY_PATH` が要ること、toolchain が Pelway と違うこと）を解消した binary を作った。登録の手順は [Issue #1122 の統合手順書](https://github.com/hatai/Pelway/issues/1122#issuecomment-7607650040) に置いた。
+
+```bash
+OPENSSL_LIB_DIR=/usr/lib/x86_64-linux-gnu OPENSSL_INCLUDE_DIR=/usr/include \
+  cargo +1.99.1-x86_64-unknown-linux-gnu build --release --locked
+```
+
+| 項目 | 値 |
+|---|---|
+| source | commit `025b7bdf`（§「報告の読み取り」の版と同じ）。`Cargo.lock` の sha256 は `093f90a9…` のまま |
+| toolchain | rustc 1.99.1 (58cf8f9c3 2026-10-13) と cargo 1.99.1。rustc は binary の `.comment` section、cargo は `--version` で確認 |
+| OpenSSL | system の 3.0.13（`libssl-dev`）。`OPENSSL_LIB_DIR` と `OPENSSL_INCLUDE_DIR` で指定。付けないと linuxbrew の OpenSSL が選ばれて §1.9 の binary になる |
+| 所要 | 50.51 s（wall clock 57.80 s、最大 RSS 約 1.3 GB、207 crate） |
+| 成果物 | 20,231,792 byte、sha256 `caa769ac8fb1c3c6a7a3fc43f1fda8e7370cd5fbeab899965a40e9d7dd2ffff4` |
+| 動的 link | `libssl.so.3`・`libcrypto.so.3`・`libgcc_s.so.1`・`libm.so.6`・`libc.so.6`（`readelf -d`）。既定の検索 path にあるので `LD_LIBRARY_PATH` は要らない |
+| 起動 | `env -i <binary> --version` が `cratesio-mcp 0.7.0` を出す（終了コード 0） |
+| 本物への照会 | 環境変数を `HOME` と `PATH` だけにして（proxy・`SSL_CERT_FILE` なし）`get_crate_version serde 1.0.230` が成功 |
+
+- 再現性: 同じ手順を、別のディレクトリに置いた source と空の `target/` でもう 2 回行い、3 回とも同じ sha256 になった（片方は GitHub の archive を `curl` で取る、統合手順書どおりの形）。確認したのはこの machine だけ。ほかの machine では未確認。
+- 計測のやり直し: この binary で §2 の主な計測をやり直した。件数は同じだった（架空の crate 名 20/20、架空の版 20/20、実在 45/45・20/20、`max_stable_version` の一致 45/45、yank の旗の不一致 0、入力検証 43/43、脆弱性の通知の食い違い 16/22）。`get_crate_info` の遅延は最小 0.30 s・中央値 0.99 s・p95 1.43 s・最大 1.52 s。通信先は同じ 5 host で、記録プロキシの error は 0 件。版の一覧や yank の件数の一部は registry が進んだ分だけ前回と違う（例: chrono が 96 版）。
+- 留保: lock は監査したまま使う（serde_json 1.0.149 の RustSec 3 件は残る。§1.8）。`cargo update -p serde_json` はしていない。
+
 ## 2. 計測
 
 実行は 2026-12-10 23:57 から 2026-12-11 00:47 まで（JST）。server は自前の build（§1.9）を使った。
@@ -223,6 +250,8 @@ Devin による試行ではない。調査スレッドが stdio の client か�
 
 host の設定（`~/.config/devin/mcp_config.json`）は sandbox の外なので、この調査では触っていない。
 
+hatai の決定（Q3）を受けて、この経路で登録する手順書を [Issue #1122 のコメント](https://github.com/hatai/Pelway/issues/1122#issuecomment-7607650040) に出した（Issue #1121 の rust-analyzer-mcp と 2 サーバー分を 1 回で登録する）。cratesio-mcp の登録項目は `command`、`args`（`--transport stdio --minimal`）、`disabledTools`（判断に使わない 5 tool）で、`env` は無し。追記の script は一時ディレクトリで 11 通りの場合で試した。
+
 ## 5. 採用可否の推奨
 
 判断は hatai。数字を見た限りの推奨は次のとおり。
@@ -230,7 +259,7 @@ host の設定（`~/.config/devin/mcp_config.json`）は sandbox の外なので
 - 進める価値はある（限定つき）。実在・版・yank・metadata（MSRV・license・公開日）・feature・依存の一覧の照会は、sparse index との一致が 45/45・392 版で不一致 0 で、架空の crate 名・版を 20/20・20/20 で弾く。記憶による最新版の推定が 8/8 古かったのに対して、1 往復 1〜2 s で正しい版が取れる。
 - 限定: `audit_dependencies` と `get_crate_health` の「Known vulnerabilities」、`get_doc_item`・`search_docs` の `not found` は判断に使わない。`search_crates` の結果は実在の保証ではない。`get_crate_info` は版の一覧が大きいので、版だけなら `get_crate_versions`（`limit` を指定）を使う。
 - 構成: local の stdio だけ（`--transport stdio`。prompt・resource が要らなければ `--minimal`）。hosted instance は使わない。HTTP transport は立てない。
-- binary の選択は §6 の Q2 に合わせて決める。
+- binary は §1.10 の自前 build（hatai の決定 Q2）。
 - 展開は Devin の実装担当 1 系統だけ（§4 の host 側の設定）。T3 の project 単位の登録は使わない。
 
 ## 6. 判断を仰ぐ点
@@ -239,12 +268,19 @@ host の設定（`~/.config/devin/mcp_config.json`）は sandbox の外なので
 - Q2（binary）: (i) upstream の release binary（そのまま起動する。出どころは upstream の CI で attestation は無い）、(ii) pinned な source からの自前 build（`LD_LIBRARY_PATH` か OpenSSL の指定が要る。serde_json 3 件を `cargo update -p serde_json` で除くなら公開された lock と差が出る）、のどちらで試すか。
 - Q3（試行の形）: Devin による試行には host の `~/.config/devin/mcp_config.json` への登録（hatai が行う）が要る。登録して Devin の実装スレッドで試すか、この報告の脚本つきの例（§3）で受け入れ条件の「試行記録」は足りると見なすか。
 
+hatai の決定（[Issue #1122 の決定コメント](https://github.com/hatai/Pelway/issues/1122#issuecomment-7605524570)、2026-12-11 09:37 JST）:
+
+- Q1: 監査は通った。字義との差は通す。
+- Q2: pinned な source からの自前 build（§1.10）。
+- Q3: [Issue #1121](https://github.com/hatai/Pelway/issues/1121) の rust-analyzer-mcp と同じ `~/.config/devin/mcp_config.json` で一緒に登録し、実装担当 Devin に限って試す。ユーザーの手作業は 1 回（[統合手順書](https://github.com/hatai/Pelway/issues/1122#issuecomment-7607650040)）。
+
 ## 7. 未解決の問い・未検証
 
-- Devin が `~/.config/devin/mcp_config.json` の stdio server を実際に起動できるか、tool がどう見えるか（`structuredContent` を model に渡すか、token 数はどれだけか）。未検証。
-- `.devin/mcp_config.json`（project 層）を Devin CLI が読むか。未検証（文書の記載のみ）。
+- Devin が `~/.config/devin/mcp_config.json` の stdio server を実際に起動できるか、tool がどう見えるか（`disabledTools` が効くか、`structuredContent` を model に渡すか、token 数はどれだけか）。未検証。統合手順書の 3.2 で確かめる。
+- `.devin/mcp_config.json`（project 層）を Devin CLI が読むか。未検証（文書の記載のみ）。採用する経路では使わない。
 - 並列で複数のスレッドがそれぞれ server を立てたときの crates.io 側の制限。server は 1 process あたり 1 要求/秒で、thread ごとに process が立つ。crates.io 側の上限は今回確認していない。
 - 並列数を増やしたときの遅延と失敗の仕方（429・retry）。未検証。
+- Devin による試行の記録（受け入れ条件の 3 番目）。未実施。統合手順書の 4 に進め方と観測項目を置いた。
 
 ## 再現手順
 
@@ -264,10 +300,11 @@ host の設定（`~/.config/devin/mcp_config.json`）は sandbox の外なので
 
 - 監査で字義との差（§6 の Q1）が出た時点で止めずに計測まで進めた。差は公開 registry への問い合わせの範囲で、計測を無駄にする種類ではないと読んだため。通否の判断は §6 で仰ぐ。
 - 調査の成果物は worktree の外の `/tmp/opencode/i1122/` に置いた（write の tool は worktree の外に書けない。sandbox は `/tmp` への書き込みを許す）。
-- GitHub からの読み取りは `scripts/agent-gh dev api`（GET）と `scripts/agent-gh dev release download` だけにした。素の `gh`・`git clone` は使っていない。
+- GitHub からの読み取りは `scripts/agent-gh dev api`（GET）と `scripts/agent-gh dev release download` だけにした。素の `gh`・`git clone` は使っていない。追記: 試行用 binary の再現手順（§1.10）を確かめるときに、GitHub の archive を `curl` で 1 回取得した。
 - 第三者の code を sandbox の中で実行した: 依存 crate の build script と proc-macro、build した server、および upstream の release binary（発見だけ）。
 - `mise run verify` は sandbox の中では通らない。報告を置く前の状態で 1 回、置いたあとで 1 回実行した。
   - 1 回目は終了コード 101。`script-test` が `verify-run.test.sh` の 6 件の FAIL で落ちた（`/tmp` の所有者が sandbox の中では uid 65534 に見えるため。Issue #692）。clippy と test の build 中に `target/` の下が消えて `No such file or directory` でも落ちた（消した主体は特定していない）。
   - 2 回目は終了コード 1。落ちた task は `script-test` だけで、`script-test: 2/99 failed`（`verify-run.test.sh` の同じ 6 件と、`conductor-rebuild.test.sh` の 1 件 `retry read killed at the limit: retried once`）。`conductor-rebuild.test.sh` をこの sandbox で単独に走らせると 24 件落ちた。原因は調べていない（同じ file の不安定さを扱う Issue #1036 がある）。
   - 報告は `docs/worklogs/` の下の文書だけで、落ちた試験はどちらもこの報告を読まない。失敗が報告を置く前の木でも起きることを確かめたので、push は skill `investigate-bug` の手順 5 の例外手順どおり `PELWAY_AGENT_SKIP_VERIFY_GATE=1` を付けて行った。
 - この thread への指示に `Assigned:` 行が無いので、PR の `Implementer:` 行は `model=unknown effort=unknown` にした。起動時の provider と model は `orchestrator_capabilities` の読み取りでは `opencode` / `zai-coding-plan/glm-5.4`。
+- 追記（2026-12-11、hatai の決定のあと）: §1.9 の計測に使った binary の toolchain が Pelway の 1.99.1 ではなかったことを §1.9 の末尾と §1.10 に書き、試行用の binary（§1.10）で計測をやり直した。1 回目の verify で `target/` の下が消えた原因は、verify の実行中に別の shell コマンドを実行したことと読んでいる（この sandbox は shell を起動するごとに worktree の `target` を実ディレクトリへ戻す。Issue #1121 のスレッドが同じ症状を記している。2 回目は verify 中に shell を使わず、消えなかった）。
