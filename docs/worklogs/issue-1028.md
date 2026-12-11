@@ -340,3 +340,15 @@
 5. 改善案: 反実仮想を列挙する測定では、列挙より先に運用制約と否定の証跡で不可能な配分を除き、「悪化する配分がある」と「比較できないだけ」を分けて受け入れ条件に書く
 
 使ったスキル: `.agents/skills/implement-issue`、`.agents/skills/writing-for-agents`
+
+## 実装者メモ（round 14）
+
+対象 head: 2de81f97afd6fc595a3a1a0b0ee2213522ad1363
+
+1. 詰まった箇所: `docs/agents/command-team-details.md` の指標 3。round 単位にまとめた後の「レビューの件数の合計」がレビュー数とも読め、1 件のレビューに複数の新規 must-fix がある場合の値を潰していた
+2. 曖昧だった文: 「単位の新規 must-fix 件数は、その単位に含める `in_period` が true のレビューの件数の合計とする。」（`docs/agents/command-team-details.md` の「主担当の継続の 2 週間試行」）
+3. 仮定と解釈: 単位の値はレビュー数ではなく、抽出 JSON の各レビューの `findings` のうち `kind` が `must-fix` で `carried_over` が false の指摘の件数を合計すると解釈した。round 番号を確定できないレビューを前後の round に合算する列挙はレビュー担当が別 Issue に分類したため、この PR では直さず #1136 に分けた
+4. 足りなかった情報・検証手段: 試行が未開始で実データが無く、主担当の履歴と複数 must-fix を持つ未確定 round が同時に起きる期間末データでは再現できない。レビューで挙がった 2 件・0 件・0/5 件の例を Python で再計算し、targeted script-test と verify で確認する
+5. 改善案: 件数を集計する規約では、容器の件数（レビュー数）と要素の件数（指摘数）を名詞で分け、集計対象の JSON 字段と条件を受け入れ条件に書く
+
+使ったスキル: `.agents/skills/implement-issue`、`.agents/skills/write-issue`、`.agents/skills/write-pull-request`、`.agents/skills/writing-for-agents`
