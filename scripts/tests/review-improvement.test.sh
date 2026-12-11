@@ -253,11 +253,70 @@ cp "$REPO_RESTORE/2026-11-27-2026-12-03/extract.json" "$REPO_RESTORE/original-ex
 jq '.repo = "hatai/Private"' "$REPO_RESTORE/2026-11-27-2026-12-03/extract.json" >"$REPO_RESTORE/extract.next" && mv "$REPO_RESTORE/extract.next" "$REPO_RESTORE/2026-11-27-2026-12-03/extract.json"
 run_tool archive --digest-dir "$REPO_RESTORE"; rc=$?
 check "extraction from another repository is not restored" bash -c 'test "$1" -ne 0 && ! test -e "$2/2026-11-27-2026-12-03/classification.json" && test "$(jq -r .repo "$2/2026-11-27-2026-12-03/extract.json")" = hatai/Private' _ "$rc" "$REPO_RESTORE"
+FOREIGN_CACHE="$ROOT/foreign-cache/digest"; mkdir -p "$FOREIGN_CACHE/2026-11-27-2026-12-03" "$FOREIGN_CACHE/../review-digest-archive/2026-11-27-2026-12-03"
+cp "$DIGEST/2026-11-27-2026-12-03/extract.json" "$FOREIGN_CACHE/2026-11-27-2026-12-03/"
+cp "$DIGEST/2026-11-27-2026-12-03/classification.json" "$FOREIGN_CACHE/../review-digest-archive/2026-11-27-2026-12-03/"
+cp "$DIGEST/2026-11-27-2026-12-03/extract.json" "$FOREIGN_CACHE/../review-digest-archive/2026-11-27-2026-12-03/"
+jq '.repo = "hatai/Private"' "$FOREIGN_CACHE/../review-digest-archive/2026-11-27-2026-12-03/extract.json" >"$FOREIGN_CACHE/../review-digest-archive/extract.next" && mv "$FOREIGN_CACHE/../review-digest-archive/extract.next" "$FOREIGN_CACHE/../review-digest-archive/2026-11-27-2026-12-03/extract.json"
+run_tool archive --digest-dir "$FOREIGN_CACHE" --state-issue 1998; rc=$?
+check "cache from another repository is not restored" bash -c 'test "$1" -eq 0 && ! test -e "$2/2026-11-27-2026-12-03/classification.json" && ! jq -e ".actions[] | select(.action == \"restore\")" "$3" >/dev/null' _ "$rc" "$FOREIGN_CACHE" "$ROOT/out.json"
 PARENT_REAL="$ROOT/parent-real"; mkdir -p "$PARENT_REAL/digest/2026-11-27-2026-12-03"
 cp "$DIGEST/2026-11-27-2026-12-03/extract.json" "$PARENT_REAL/digest/2026-11-27-2026-12-03/"
 ln -s "$PARENT_REAL" "$ROOT/parent-link"
 run_tool archive --digest-dir "$ROOT/parent-link/digest"; rc=$?
 check "restore rejects a symlinked digest parent" bash -c 'test "$1" -ne 0 && ! test -e "$2/digest/2026-11-27-2026-12-03/classification.json" && grep -q "symlink" "$3"' _ "$rc" "$PARENT_REAL" "$ROOT/stderr"
+check "digest and cache stay in one parent when the parent is replaced" python3 -I - "$TOOL" "$ROOT" <<'PY'
+import importlib.util, os, sys, types
+from importlib.machinery import SourceFileLoader
+from pathlib import Path
+
+tool, root = sys.argv[1], Path(sys.argv[2])
+parent = root / "race-parent"
+original_parent = root / "race-parent-original"
+replacement_parent = root / "race-parent-replacement"
+(parent / "digest" / "2026-11-27-2026-12-03").mkdir(parents=True)
+replacement_parent.mkdir()
+sys.dont_write_bytecode = True
+loader = SourceFileLoader("review_improvement", tool)
+spec = importlib.util.spec_from_loader(loader.name, loader)
+module = importlib.util.module_from_spec(spec)
+loader.exec_module(module)
+
+real_open_dir_components = module.open_dir_components
+calls = []
+def replacing_open_dir_components(path, label):
+    fd = real_open_dir_components(path, label)
+    calls.append(fd)
+    if len(calls) == 1:
+        os.rename(parent, original_parent)
+        os.rename(replacement_parent, parent)
+    return fd
+module.open_dir_components = replacing_open_dir_components
+
+args = types.SimpleNamespace(digest_dir=str(parent / "digest"))
+try:
+    digest_fd, cache_fd = module.open_digest_and_cache(args)
+except SystemExit:
+    sys.exit(1)
+try:
+    digest_parent = os.stat("..", dir_fd=digest_fd)
+    cache_parent = os.stat("..", dir_fd=cache_fd)
+finally:
+    os.close(cache_fd)
+    os.close(digest_fd)
+same_parent = (digest_parent.st_dev, digest_parent.st_ino) == (cache_parent.st_dev, cache_parent.st_ino)
+sys.exit(0 if same_parent else 1)
+PY
+PARENT_NOWRITE="$ROOT/parent-nowrite"; mkdir -p "$PARENT_NOWRITE/digest" "$PARENT_NOWRITE/review-digest-archive"
+chmod 0500 "$PARENT_NOWRITE"
+run_tool archive --digest-dir "$PARENT_NOWRITE/digest"; rc=$?
+chmod 0700 "$PARENT_NOWRITE"
+check "archive rejects a parent without owner write permission" bash -c 'test "$1" -ne 0 && grep -q "owned and writable" "$2"' _ "$rc" "$ROOT/stderr"
+DOT_INPUT="$ROOT/dot-input/digest"; mkdir -p "$DOT_INPUT"
+cp -R "$DIGEST/2026-11-27-2026-12-03" "$DOT_INPUT/"
+(cd "$DOT_INPUT" && python3 -I "$TOOL" candidates --digest-dir . --through 2026-12-03 --state-issue 1998 --agent-gh "$FIXTURE/agent-gh") >"$ROOT/out.json" 2>"$ROOT/stderr"
+rc=$?
+check "dot digest dir is accepted" bash -c 'test "$1" -eq 0 && jq -e ".actions" "$2" >/dev/null' _ "$rc" "$ROOT/out.json"
 # archived 後の rounds で撤回された指摘があっても、復元した週の分類と指摘 id が同じなら正規履歴を競合扱いしない。
 jq '(.prs[0].rounds[0].reviews[] | select(.findings[0].id == "f103") | .findings[0].resolution.evidence) = [{"type": "withdrawn", "url": "https://github.com/hatai/Pelway/pull/103#discussion-withdrawn"}]' "$RESTORE/2026-11-27-2026-12-03/extract.json" >"$RESTORE/extract.next" && mv "$RESTORE/extract.next" "$RESTORE/2026-11-27-2026-12-03/extract.json"
 run_tool archive --digest-dir "$RESTORE" --apply

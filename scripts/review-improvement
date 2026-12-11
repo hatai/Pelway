@@ -93,8 +93,16 @@ def open_dir_components(path, label):
         os.close(fd)
         raise
     return fd
+def normalized_dir_path(path, label):
+    raw = os.fspath(path)
+    if not os.path.isabs(raw): raw = os.path.join(os.getcwd(), raw)
+    if ".." in Path(raw).parts: die(f"{label} must not contain ..")
+    raw = os.path.normpath(raw)
+    path = Path(raw)
+    if not path.name: die(f"{label} must not be the filesystem root")
+    return path
 def open_verified_dir(path, label, create=False):
-    path = Path(path)
+    path = normalized_dir_path(path, label)
     parent_fd = open_dir_components(path.parent, f"{label} parent")
     try:
         if create:
@@ -327,7 +335,7 @@ def write_archived_cache(cache_fd, week):
     finally:
         os.close(target_fd)
 def archive_cache_dir(digest_dir):
-    return Path(digest_dir).with_name("review-digest-archive")
+    return normalized_dir_path(digest_dir, "digest dir").with_name("review-digest-archive")
 def canonical_json(value):
     return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
 def positive_finding_ids(record):
@@ -373,12 +381,14 @@ def sync_weekly_records(args, local_weeks, cache_fd=None, report_archived=False)
                 archived_week = {"start": week["start"], "end": week["end"], "extract": record["extract"], "classification": record["classification"], "name": week["name"], "record": record}
                 write_archived_cache(cache_fd, archived_week)
         actions.append(action)
-    return sorted(combined.values(), key=lambda item: (item["start"], item["end"])), actions
-def restore_archived_classifications(digest_fd, cache_fd, repo):
+    return sorted(combined.values(), key=lambda item: (item["start"], item["end"])), actions, archived
+def restore_archived_classifications(digest_fd, cache_fd, repo, archived):
     restored = []
     for name in sorted(os.listdir(digest_fd)):
         match = WEEK_DIR_RE.fullmatch(name)
         if match is None: continue
+        key = (date.fromisoformat(match.group(1)), date.fromisoformat(match.group(2)))
+        if key not in archived: continue
         try: st = os.stat(name, dir_fd=digest_fd, follow_symlinks=False)
         except FileNotFoundError: continue
         if stat.S_ISLNK(st.st_mode): die(f"digest week dir must not be a symlink: {name}")
@@ -403,12 +413,24 @@ def restore_archived_classifications(digest_fd, cache_fd, repo):
         finally:
             os.close(week_fd)
     return restored
+def owned_writable_dir_ok(fd):
+    st = os.fstat(fd)
+    mode = stat.S_IMODE(st.st_mode)
+    return stat.S_ISDIR(st.st_mode) and st.st_uid == os.geteuid() and (mode & 0o022) == 0 and (mode & stat.S_IWUSR) != 0
 def open_digest_and_cache(args):
-    digest_fd = open_verified_dir(args.digest_dir, "digest dir")
-    try: cache_fd = open_verified_dir(archive_cache_dir(args.digest_dir), "archive cache dir", create=True)
-    except BaseException:
-        os.close(digest_fd)
-        raise
+    digest_path = normalized_dir_path(args.digest_dir, "digest dir")
+    cache_path = archive_cache_dir(args.digest_dir)
+    parent_fd = open_dir_components(digest_path.parent, "digest/cache parent")
+    try:
+        if not owned_writable_dir_ok(parent_fd): die("digest/cache parent must be owned and writable by the current user and must not be group/world writable")
+        digest_fd = open_child_dir(parent_fd, digest_path.name, "digest dir")
+        try:
+            cache_fd = open_child_dir(parent_fd, cache_path.name, "archive cache dir", create=True)
+        except BaseException:
+            os.close(digest_fd)
+            raise
+    finally:
+        os.close(parent_fd)
     return digest_fd, cache_fd
 def load_local_weeks(args):
     digest_fd = open_verified_dir(args.digest_dir, "digest dir")
@@ -418,8 +440,8 @@ def run_archive(args):
     digest_fd, cache_fd = open_digest_and_cache(args)
     try:
         local_weeks = load_weeks(digest_fd, args.repo)
-        _weeks, actions = sync_weekly_records(args, local_weeks, cache_fd=cache_fd, report_archived=True)
-        actions.extend(restore_archived_classifications(digest_fd, cache_fd, args.repo))
+        _weeks, actions, archived = sync_weekly_records(args, local_weeks, cache_fd=cache_fd, report_archived=True)
+        actions.extend(restore_archived_classifications(digest_fd, cache_fd, args.repo, archived))
     finally:
         os.close(cache_fd)
         os.close(digest_fd)
@@ -657,7 +679,7 @@ def select_threshold_rows(windows, threshold):
 def run_candidates(args):
     through = parse_day(args.through, "--through")
     local_weeks = load_local_weeks(args)
-    weeks, sync_actions = sync_weekly_records(args, local_weeks)
+    weeks, sync_actions, _archived = sync_weekly_records(args, local_weeks)
     windows = contiguous_windows(weeks, through, args.weeks)
     scan_actions = []
     if not windows:
@@ -802,7 +824,7 @@ def improvement_target_issues(agent_gh, repo):
 def run_measurements(args):
     today = parse_day(args.today, "--today") if args.today else datetime.now(timezone.utc).date()
     local_weeks = load_local_weeks(args)
-    weeks, actions = sync_weekly_records(args, local_weeks)
+    weeks, actions, _archived = sync_weekly_records(args, local_weeks)
     data = digest_data(weeks)
     target_rows = improvement_target_issues(args.agent_gh, args.repo)
     closing = closed_pull_requests(args.agent_gh, args.repo, [issue["number"] for issue, _targets in target_rows]) if target_rows else {}
