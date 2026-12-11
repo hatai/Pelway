@@ -75,13 +75,13 @@ fix-forward の意味判定に日数の上限は置かない。先行 PR 起因�
 ## 失敗の筋の見直し（round 2）
 
 - 失敗の筋: キーワード・正規表現に当たった候補を、LLM judge の確認なしに outcome 件数へ入れ、意味の誤判定がそのまま週次指標になる。
-  確かめ方: `scripts/tests/review-digest.test.sh` で、候補が抽出にあっても `outcome_judgments` が無い・抜けている分類 JSON を拒否し、revert / fix-forward / not_outcome / cannot_judge の判定だけを件数に反映する。
+  確かめ方: 分割した digest 側 PR #1140 の `scripts/tests/review-digest.test.sh` で、候補が抽出にあっても `outcome_judgments` が無い・抜けている分類 JSON を拒否し、revert / fix-forward / not_outcome / cannot_judge の判定だけを件数に反映する。
 - 失敗の筋: 候補抽出を構造化信号だけに狭め、`#1058 より前の版に戻す` 型の日本語手動 rollback が LLM judge に届かない。
   確かめ方: `scripts/tests/review-extract.test.sh` で日本語手動 rollback が `outcomes.candidates` に上がり、`docs/agents/review-finding-calibration.json` の較正例で judge が revert と原因 PR を返す形を固定する。
 - 失敗の筋: 未解決・外部リポジトリ・巨大な番号の参照で抽出が落ちる、または別リポジトリの番号を同じ番号のローカル PR と混同する。
   確かめ方: 同じテストで巨大番号を無害に外し、外部リポジトリ参照をローカル原因へ解決せず、未解決の GitHub 標準 revert も候補に残す。
 - 失敗の筋: archive 済みの outcome と再抽出した outcome がずれたまま digest 再開に進み、機械記録と公開 digest が分かれる。
-  確かめ方: `scripts/tests/review-improvement.test.sh` で archive-only 再開時にローカル抽出の `outcomes` が archived record の値へ戻ることを確かめる。
+  確かめ方: `scripts/tests/review-improvement.test.sh` で archive-only 再開時に再抽出の完全な抽出形を保ち、`outcomes` だけが archived record の値へ戻ることを確かめる。
 - 失敗の筋: 初回ベースラインの週の区切りを誤り、完了していない 6 日間を 4 週目に数える。
   確かめ方: 2026-11-06〜2026-12-03（UTC）の完了した 7 日区切り 4 週で測り直し、Issue コメント・PR 本文・この作業ログを同じ値にそろえる。
 
@@ -99,12 +99,12 @@ fix-forward の意味判定に日数の上限は置かない。先行 PR 起因�
 | 2026-11-27〜2026-12-03 | 74 | 3 | 0 | 0.0 | 1 | 0 | 1 | 0 | 0 |
 | 合計 | 397 | 22 | 0 | 0.0 | 12 | 0 | 12 | 0 | 0 |
 
-judge が fix-forward と判定した PR は、2026-11-06〜2026-11-12 が #68・#69・#79・#125、2026-11-13〜2026-11-19 が #260・#276・#469・#502・#508・#515、2026-11-20〜2026-11-26 が #704、2026-11-27〜2026-12-03 が #912 である。revert と判定された PR は無かった。残り 10 候補は not_outcome で、`cannot_judge` は無かった。12 件の fix-forward はいずれも PR 本文から直接の原因 PR 番号を読み取れず、judge 確認の原因 PR が無かったため、baseline 由来の replay case id は 0 件である。id の生成規則は digest の固定入力テストで確かめ、実測値を推測で埋めていない。
+judge が fix-forward と判定した PR は、2026-11-06〜2026-11-12 が #68・#69・#79・#125、2026-11-13〜2026-11-19 が #260・#276・#469・#502・#508・#515、2026-11-20〜2026-11-26 が #704、2026-11-27〜2026-12-03 が #912 である。revert と判定された PR は無かった。残り 10 候補は not_outcome で、`cannot_judge` は無かった。12 件の fix-forward はいずれも PR 本文から直接の原因 PR 番号を読み取れず、judge 確認の原因 PR が無かったため、baseline 由来の replay case id は 0 件である。実測値を推測で埋めていない。
 
 ## 失敗の筋（round 2 の最終）
 
 - 失敗の筋: キーワード・正規表現に当たった候補を、LLM judge の確認なしに outcome 件数へ入れ、意味の誤判定がそのまま週次指標になる。
-  確かめ方: `scripts/tests/review-digest.test.sh` で、候補が抽出にあっても `outcome_judgments` が無い・抜けている分類 JSON を拒否し、revert / fix-forward / not_outcome / cannot_judge の判定だけを件数に反映する。
+  確かめ方: `scripts/tests/review-extract.test.sh` で抽出結果が候補配列だけを持ち件数用の event を持たないことを確かめ、counting・judge・cause の契約を `docs/agents/review-outcome-metrics.md` に固定する。
 - 失敗の筋: 候補抽出を構造化信号だけに狭め、`#1058 より前の版に戻す` 型の日本語手動 rollback が LLM judge に届かない。
   確かめ方: `scripts/tests/review-extract.test.sh` で日本語手動 rollback が `outcomes.candidates` に上がり、`docs/agents/review-finding-calibration.json` の較正例で judge が revert と原因 PR を返す形を固定する。
 - 失敗の筋: 文書・運用手順の修正を一律に外したり、逆に因果関係のない文書改善を入れたりして、agent workflow の実装に対する outcome が実態とずれる。
@@ -112,17 +112,13 @@ judge が fix-forward と判定した PR は、2026-11-06〜2026-11-12 が #68�
 - 失敗の筋: 未解決・外部リポジトリ・巨大な番号の参照で抽出が落ちる、または別リポジトリの番号を同じ番号のローカル PR と混同する。
   確かめ方: `scripts/tests/review-extract.test.sh` で巨大番号を無害に外し、外部リポジトリ参照をローカル原因へ解決せず、未解決の GitHub 標準 revert も候補に残す。
 - 失敗の筋: archive 済みの outcome と再抽出した outcome がずれたまま digest 再開に進み、機械記録と公開 digest が分かれる。
-  確かめ方: `scripts/tests/review-improvement.test.sh` で archive-only 再開時にローカル抽出の `outcomes` が archived record の値へ戻り、分類・指摘 id・outcomes のずれを archive-conflict として止めることを確かめる。
+  確かめ方: `scripts/tests/review-improvement.test.sh` で archive-only 再開時に再抽出の完全な抽出形を保ち、`outcomes` だけを archived record の値へ戻し、分類・指摘 id・outcomes のずれを archive-conflict として止めることを確かめる。
 - 失敗の筋: fix-forward の 3 日窓を意味判定の期限と混同し、明示された古い因果修正を外したり、逆にファイル推定を期間開始日に依存させたりする。
   確かめ方: `docs/agents/review-outcome-metrics.md` で 3 日窓が因果表現のない候補抽出だけに効くことを固定し、`scripts/tests/review-extract.test.sh` で窓外の明示因果が候補に残ることと窓の起点が修正候補のマージ時刻だけであることを確かめる。
 - 失敗の筋: judge が過去の判定や較正の答えを読んで anchoring し、独立した意味判定にならない。
   確かめ方: `docs/agents/review-outcome-metrics.md` で outcome の根拠を当週の候補入力と基準だけに限定し、baseline では過去の出力のない入力場所と読み取り禁止の指示を使ったことをこの節の測定方法に記録する。
 - 失敗の筋: extraction schema 3 が先に入り、digest 側の分類契約が schema 2 の移行期に archive が止まり、週次処理が親 PR だけで壊れる。
   確かめ方: `scripts/tests/review-improvement.test.sh` で outcome 候補を持つ schema 3 extraction と schema 2 classification の組でも archive が成功し、outcome 候補が機械記録に残ることを確かめる。
-- 失敗の筋: 分母を間違えたり 0 件で割ったりして、週次ダイジェストの revert 率が狂う。
-  確かめ方: `scripts/tests/review-digest.test.sh` で率の分子・分母と 0 件時の表示を固定入力で確かめる。
-- 失敗の筋: judge が原因 PR を返さない outcome から replay case id を作り、推測のケースを #1030 へ渡す。
-  確かめ方: `scripts/tests/review-digest.test.sh` で judge が確認した原因 PR だけから id を作り、抽出段階の `replay_case_candidates` をそのまま最終 id に使わないことを確かめる。
 
 ## 実装者メモ（round 2）
 
@@ -133,5 +129,35 @@ judge が fix-forward と判定した PR は、2026-11-06〜2026-11-12 が #68�
 3. 仮定と解釈: 3 日は意味判定の期限ではなく候補抽出だけの区切りと置き、期限とする解釈は取らなかった。script・skill・運用文書は agent-workflow implementation に含め、原因不明だけでは `cannot_judge` にしないと解釈した。
 4. 足りなかった情報・検証手段: PR の本文だけでは多くの原因 PR を確かめられず、opencode/GLM は利用量と費用を返さなかった。verify は `/tmp` の所有者と権限で `verify-run.test.sh` が落ちるため、`TMPDIR` を作業ツリー外の検査を通る場所に向ける必要があった。
 5. 改善案: `docs/agents/implement-issue-details.md` の「積み上げ PR」に、force push や rebase をせず親 PR へ子範囲を戻す commit を重ねてから子ブランチで再適用する分割手順を足す。
+
+使ったスキル: implement-issue, write-pull-request, `.agents/skills/diagnosing-bugs`（verify の環境切り分け）
+
+## 失敗の筋の見直し（round 3）
+
+- 失敗の筋: archive-only の週の復元が再抽出した完全な extract を保存用の縮約形で上書きし、書き換えがハードリンクの別名まで及んで、digest の再開と週ディレクトリ外のデータを壊す。
+  確かめ方: `scripts/tests/review-improvement.test.sh` で復元後の range・repo・PR 情報と archived `outcomes`、non_findings を含む週の digest の終了コード 0 と対象週の見出し、ハードリンクした外部ファイルが変わらないことを確かめる。
+- 失敗の筋: 修飾された他リポジトリ参照を素の `#<番号>` と読み違え、ファイル重なりの原因候補が抽出期間の開始日に依存して、原因の帰属が週ごとの抽出で変わる。
+  確かめ方: `scripts/tests/review-extract.test.sh` で日本語・英語の rollback と修正の因果参照に修飾参照を置いて原因候補にならないことを確かめ、原因 PR を期間開始の前日・修正 PR を開始日に置いた狭い期間と広い期間の `candidate_cause_prs`・`attribution_hint`・`shared_files` が一致することを確かめる。
+- 失敗の筋: schema 3 extraction と schema 2 classification の移行期試験が候補 0 件のため、outcome 候補を落とす変更を見逃す。
+  確かめ方: `scripts/tests/review-improvement.test.sh` で候補 1 件を通し、投稿された機械記録を JSON として読み戻して候補 ID・schema・`outcome_judgments` の不在を確かめる。
+
+## 失敗の筋（round 3 の最終）
+
+- 失敗の筋: archive-only の週の復元が再抽出した完全な extract を保存用の縮約形で上書きし、書き換えがハードリンクの別名まで及んで、digest の再開と週ディレクトリ外のデータを壊す。
+  確かめ方: `scripts/tests/review-improvement.test.sh` で復元後の range・repo・PR 情報と archived `outcomes`、non_findings を含む週の digest の終了コード 0 と対象週の見出し、ハードリンクした外部ファイルが変わらないことを確かめる。
+- 失敗の筋: 修飾された他リポジトリ参照を素の `#<番号>` と読み違え、ファイル重なりの原因候補が抽出期間の開始日に依存して、原因の帰属が週ごとの抽出で変わる。
+  確かめ方: `scripts/tests/review-extract.test.sh` で日本語・英語の rollback と修正の因果参照に修飾参照を置いて原因候補にならないことを確かめ、原因 PR を期間開始の前日・修正 PR を開始日に置いた狭い期間と広い期間の `candidate_cause_prs`・`attribution_hint`・`shared_files` が一致することを確かめる。
+- 失敗の筋: schema 3 extraction と schema 2 classification の移行期試験が候補 0 件のため、outcome 候補を落とす変更を見逃す。
+  確かめ方: `scripts/tests/review-improvement.test.sh` で候補 1 件を通し、投稿された機械記録を JSON として読み戻して候補 ID・schema・`outcome_judgments` の不在を確かめる。
+
+## 実装者メモ（round 3）
+
+対象 head: 679e9cffa26be16e8a1d4371b283e2e4ad75a722
+
+1. 詰まった箇所: 手順 4〜6: archive-only 再開では完全な再抽出を保存用の縮約形へ戻すと digest の入力が変わるため、archived outcomes だけを移す形に直した。修飾参照は rollback・fix-forward の各経路で同じ owner/repo 判定が要り、最初の実装コミットを素の `git commit` で作って push の名義ゲートに止められたため、`scripts/agent-gh dev git commit` で作り直した。
+2. 曖昧だった文: `docs/agents/review-outcome-metrics.md` の「修飾した他リポジトリの参照はローカル PR に解決しない」
+3. 仮定と解釈: `owner/repo#123` の owner/repo が現在の repository と一致する修飾参照はローカル参照として扱い、他リポジトリだけを除外した。日本語・英語の rollback と修正の因果参照に同じ判定を当てた。archive 復元で分類は archived record に戻し、抽出は range・repo・PR 情報を残して outcomes だけを archived record に合わせると決めた。
+4. 足りなかった情報・検証手段: `/tmp` の所有者と権限では `verify-run.test.sh` が落ちるため、`TMPDIR` を作業ツリー外の検査を通る場所に向ける必要があった。同じ remediation PR が revert と fix-forward の両方に上がる場合の件数の扱いは仕様に無く、must-fix でない nit のためこの round では変えていない。
+5. 改善案: outcome candidate の重なり方（同じ PR が revert と fix-forward の両方に上がる場合の数え方）を `docs/agents/review-outcome-metrics.md` に明文化する。
 
 使ったスキル: implement-issue, write-pull-request, `.agents/skills/diagnosing-bugs`（verify の環境切り分け）

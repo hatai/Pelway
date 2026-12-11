@@ -58,12 +58,12 @@ OUTCOME_COUNTING = "llm-judged-remediation-events-in-period"
 OUTCOME_CANDIDATE_EXTRACTION = "broad-signals-not-counted"
 STANDARD_REVERT_RE = re.compile(r"\bReverts\s+(?:(?P<repo>[\w.-]+/[\w.-]+))?#(?P<number>\d{1,10})(?!\d)", re.IGNORECASE)
 COMMIT_REVERT_RE = re.compile(r"\bThis reverts commit\s+([0-9a-f]{7,40})", re.IGNORECASE)
-JA_CAUSAL_ROLLBACK_RE = re.compile(r"(?<![\w/])#(\d{1,10})(?!\d)\s*(?:(?:より前|以前)(?:の状態|の版)?|の状態|の版)[^\n#]{0,20}(?:戻し|戻す|戻った|巻き戻)|(?<![\w/])#(\d{1,10})(?!\d)\s*(?:に戻し|に戻す|に戻った|へ戻し|へ戻す|へ戻った|(?:を)?元に戻し|(?:を)?元に戻す|巻き戻し|巻き戻す)")
+JA_CAUSAL_ROLLBACK_RE = re.compile(r"#(\d{1,10})(?!\d)\s*(?:(?:より前|以前)(?:の状態|の版)?|の状態|の版)[^\n#]{0,20}(?:戻し|戻す|戻った|巻き戻)|#(\d{1,10})(?!\d)\s*(?:に戻し|に戻す|に戻った|へ戻し|へ戻す|へ戻った|(?:を)?元に戻し|(?:を)?元に戻す|巻き戻し|巻き戻す)")
 JA_BROAD_TITLE_ROLLBACK_RE = re.compile(r"(?:戻す|戻し|戻った|巻き戻)", re.IGNORECASE)
 JA_TITLE_ROLLBACK_RE = re.compile(r"(?:版|バージョン|\d+(?:\.\d+)+|コミット|commit)[^。]{0,30}(?:(?:に|へ|元に)戻(?:す|して|った)|巻き戻(?:す|して|った))", re.IGNORECASE)
-EN_CAUSAL_ROLLBACK_RE = re.compile(r"\b(?:revert|rollback)\s+(?:of\s+)?#(\d{1,10})(?!\d)|(?<![\w/])#(\d{1,10})(?!\d)\s*(?:を)?\s*(?:revert|rollback)\b", re.IGNORECASE)
+EN_CAUSAL_ROLLBACK_RE = re.compile(r"\b(?:revert|rollback)\s+(?:of\s+)?#(\d{1,10})(?!\d)|#(\d{1,10})(?!\d)\s*(?:を)?\s*(?:revert|rollback)\b", re.IGNORECASE)
 FIX_WORD_RE = re.compile(r"(?:(?<!must-)(?<![a-z])(?:fix|fixes|fixed|hotfix|bugfix|regression)(?![a-z-])|を修正|を直す|を直し|に直す|へ直す|を解消|を復旧|^修正[:：]\s*|修正する)", re.IGNORECASE)
-CAUSAL_FIX_REF_RE = re.compile(r"(?<![\w/])#(\d{1,10})(?!\d)\s*(?:で入れた変更の修正|の変更の修正|の修正|を修正|を直す|を直し|が原因|の不具合を修正|で壊れた|で発生した問題を修正)|\bfix(?:es|ed)?\s+(?:of\s+)?#(\d{1,10})(?!\d)|(?<![\w/])#(\d{1,10})(?!\d)\s+(?:broke|caused|introduced)\b", re.IGNORECASE)
+CAUSAL_FIX_REF_RE = re.compile(r"#(\d{1,10})(?!\d)\s*(?:で入れた変更の修正|の変更の修正|の修正|を修正|を直す|を直し|が原因|の不具合を修正|で壊れた|で発生した問題を修正)|\bfix(?:es|ed)?\s+(?:of\s+)?#(\d{1,10})(?!\d)|#(\d{1,10})(?!\d)\s+(?:broke|caused|introduced)\b", re.IGNORECASE)
 IGNORED_OUTCOME_FILE_RE = re.compile(r"^docs/worklogs/|(^|/)(CHANGELOG[^/]*|CHANGES[^/]*|[^/]*\.lock|bun\.lockb|package-lock\.json|go\.sum|pnpm-lock\.yaml|yarn\.lock|Cargo\.lock)$", re.IGNORECASE)
 LEDGER_RE = re.compile(r"^-\s+(?P<location>\S+)\s+(?P<summary>.*?)（(?P<reason>反論による|再判定による|hatai の決定)[^）]*?撤回した round (?P<round>\d+)[^）]*）")
 def parse_ledger(line):
@@ -390,12 +390,23 @@ def valid_cause_numbers(numbers, candidate, merged_by_number):
         if parse_ts(cause.get("merged_at")) < candidate_merged:
             valid.append(number)
     return valid
-def numeric_match_group(match):
-    for group in match.groups():
-        if isinstance(group, str) and re.fullmatch(r"\d{1,10}", group):
+def local_reference_number(match, repo):
+    for index, group in enumerate(match.groups(), 1):
+        if not (isinstance(group, str) and re.fullmatch(r"\d{1,10}", group)):
+            continue
+        number_start = match.start(index)
+        hash_pos = number_start - 1
+        if hash_pos < 0 or match.string[hash_pos] != "#":
             return int(group)
+        prefix_start = hash_pos
+        while prefix_start > 0 and match.string[prefix_start - 1] in "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_./-":
+            prefix_start -= 1
+        prefix = match.string[prefix_start:hash_pos]
+        if not prefix or prefix.lower() == repo.lower():
+            return int(group)
+        return None
     return None
-def rollback_reference_targets(text, candidate, merged_by_number):
+def rollback_reference_targets(text, candidate, merged_by_number, repo):
     targets = []
     evidence = []
     def add(number, rule, pos):
@@ -404,7 +415,7 @@ def rollback_reference_targets(text, candidate, merged_by_number):
             evidence.append({"rule": rule, "text": outcome_text_clip(text, max(0, pos - 100), min(len(text), pos + 140))})
     for pattern in (JA_CAUSAL_ROLLBACK_RE, EN_CAUSAL_ROLLBACK_RE):
         for match in pattern.finditer(text):
-            number = numeric_match_group(match)
+            number = local_reference_number(match, repo)
             if number is not None:
                 add(number, "rollback-reference", match.start())
     return targets, valid_cause_numbers(targets, candidate, merged_by_number), evidence
@@ -441,7 +452,7 @@ def detect_revert(pr, merged_by_number, merged_by_sha, merged_titles, repo):
         quoted_title = re.sub(r"\s*\(#\d+\)\s*$", "", quoted.group(1)).strip()
         quoted_numbers = list(merged_titles.get(quoted_title, []))
         evidence.append({"rule": "revert-title", "text": outcome_text_clip(title)})
-    rollback_refs, rollback_numbers, rollback_evidence = rollback_reference_targets(text, pr, merged_by_number)
+    rollback_refs, rollback_numbers, rollback_evidence = rollback_reference_targets(text, pr, merged_by_number, repo)
     evidence.extend(rollback_evidence)
     direct_numbers = valid_cause_numbers(standard_numbers + commit_numbers + quoted_numbers, pr, merged_by_number)
     cause_prs = sorted(set(direct_numbers + rollback_numbers))
@@ -468,18 +479,18 @@ def detect_revert(pr, merged_by_number, merged_by_sha, merged_titles, repo):
         evidence.append({"rule": "branch-name", "text": branch})
     event["signals"] = evidence[:4]
     return event
-def is_fix_candidate(pr):
+def is_fix_candidate(pr, repo):
     title = pr.get("title") or ""
     if FIX_WORD_RE.search(title):
         return True
-    if causal_fix_reference_numbers(pr):
+    if causal_fix_reference_numbers(pr, repo):
         return True
     return any(label.lower() in {"bug", "regression", "hotfix"} for label in pr_label_names(pr))
-def causal_fix_reference_numbers(pr):
+def causal_fix_reference_numbers(pr, repo):
     text = (pr.get("title") or "") + "\n" + (pr.get("body") or "")
     numbers = set()
     for match in CAUSAL_FIX_REF_RE.finditer(text):
-        number = numeric_match_group(match)
+        number = local_reference_number(match, repo)
         if number is not None:
             numbers.add(number)
     return numbers
@@ -511,9 +522,9 @@ def same_files_fix_cause(agent_gh, repo, fix_pr, earlier, cache):
             return item, shared
     return None, []
 def detect_fix_forward(agent_gh, repo, pr, earlier, file_cache, merged_by_number):
-    if not is_fix_candidate(pr):
+    if not is_fix_candidate(pr, repo):
         return None
-    causal_references = causal_fix_reference_numbers(pr)
+    causal_references = causal_fix_reference_numbers(pr, repo)
     named = valid_cause_numbers(sorted(causal_references), pr, merged_by_number)
     shared = []
     attribution = "unattributed"
@@ -581,7 +592,7 @@ def extract_outcomes(agent_gh, repo, pulls, start_dt, end_exclusive, jobs=4):
     candidate_rows = []
     file_numbers = set()
     for pr in period:
-        if not is_fix_candidate(pr):
+        if not is_fix_candidate(pr, repo):
             continue
         earlier = [
             item for item in merged_all
@@ -590,7 +601,7 @@ def extract_outcomes(agent_gh, repo, pulls, start_dt, end_exclusive, jobs=4):
             and pr["_merged_ts"] - item["_merged_ts"] <= window
         ]
         candidate_rows.append((pr, earlier))
-        if not causal_fix_reference_numbers(pr):
+        if not causal_fix_reference_numbers(pr, repo):
             file_numbers.add(pr.get("number"))
             file_numbers.update(item.get("number") for item in earlier)
     def fetch_files(number):
