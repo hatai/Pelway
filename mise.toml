@@ -195,7 +195,7 @@ description = "LLMゲートウェイの測定（#95）。合成データでス�
 run = "cargo run --quiet -p pelway-dev-llm-eval --locked"
 
 [tasks.toolchain-check]
-description = "rustfmt・cargo-clippy・llvm-tools 成分の存在確認（欠けていれば失敗し、暗黙の自動ダウンロードには頼らない）"
+description = "rust.components の全成分の名前の照合（rustup の導入済み一覧と）と、rustfmt・cargo-clippy・llvm-tools の実体の存在確認（欠けていれば失敗し、暗黙の自動ダウンロードには頼らない）"
 run = """
 rustc --version
 cargo --version
