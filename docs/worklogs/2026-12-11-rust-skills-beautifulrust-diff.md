@@ -13,7 +13,7 @@
 1. Rust Skills は新規に導入する素材ではありません。38 スキルが既に輸入されており、その版は上流 main の先頭と同じです。したがって Rust Skills の差分は「輸入済みスキルの中身」と「Pelway の正本や役割スキルが実際に参照する範囲」の差になります。38 件のうち使うように参照されているのは 5 件で、31 件はどこからも参照されていません。
 2. BeautifulRust v1.6.0 は未輸入です。その判断規則の大半は、Rust Skills の輸入済みスキルか Pelway の security-review と重なります。Pelway の正本に無い判断規則のうち、レビュー指摘が繰り返し（2 回以上）確認できたのは 1 つ（早期リターンで後始末を飛ばさないよう、後始末を drop guard にする）です。1 件だけの指摘は A5（近いもの）・A7 と `as_conversions` 系にありますが、繰り返しには数えません。
 3. 両素材が今の Pelway より厳しくする clippy 項目（BeautifulRust の `lints.toml` と Rust Skills の `pedantic = "warn"`）は、clippy 0.1.99 ではすべて既定が allow の項目です。BeautifulRust の表では `module_inception` だけが既定（warn）より緩くなる項目です（7 節の 4）。Issue #1090 の閾値（直近 4 週で同種 3 件以上、かつ機械的に検査できる）について、読めた 3 週間（2026-11-13〜12-03）にレビュー指摘 3 件が確認できたのは `clippy::undocumented_unsafe_blocks` の 1 件だけです（main に未修正の箇所が 2 箇所）。ただし 3 件はすべて nit で、うち 2 件は同じ箇所の再掲で、4 週間のうち 1 週間分（2026-12-04〜12-10）は確認できていません。hatai の決定（ https://github.com/hatai/Pelway/issues/1123#issuecomment-7605539952 ）で #1090 の lint 昇格の候補として引き継ぎました。昇格条件を満たすかは、#1090 の手順で判定されるまで未確認です。
-4. 取り込みを推奨しないものは、rust-router を最初に読むルーティング、新規プロジェクトの既定設定（`unsafe_code = "warn"` は、禁止の属性がある 9 クレートよりは緩く、属性が無い 8 クレートよりは厳しい。4.2 に 16 件の計測を記載）、ソース内の lint 属性、ロック毒化の規則（Pelway の正本と既存コードと逆）、rust-review の 3 段分類、rust-port、参照されていない 31 スキルです。
+4. 取り込みを推奨しないものは、rust-router を最初に読むルーティング、新規プロジェクトの既定設定（`unsafe_code = "warn"` は、`forbid` や `deny` の属性がある 9 クレートのライブラリよりは緩く、バイナリ・結合テスト・例と、属性が無い 8 クレートのライブラリでは今より厳しい。4.2 に説明と 16 件の計測を記載）、ソース内の lint 属性、ロック毒化の規則（Pelway の正本と既存コードと逆）、rust-review の 3 段分類、rust-port、参照されていない 31 スキルです。
 5. 参考として、読めた 3 週間（2026-11-13〜12-03）のレビュー指摘 3,808 件のうち `.rs` ファイルを指すものは 412 件（10.8%）でした。件数の多い根本原因パターンは文書とコードの不一致と保護検査の不備で、両素材はこの 2 つを減らす規則を持っていません（この読み取りは調査者によるものです）。
 
 ## 1. 報告の読み取り
@@ -114,7 +114,7 @@ Issue #1123 は不具合の報告ではなく差分の棚卸しの依頼なの�
 | A15 | エラーを聞き手ごとに分類し、回復戦略（再試行・後退・遮断器・期限）を決める | RS m13（154〜156 行）。BR には無い | 無い | 不可 | 確認せず | 不採用 |
 | A16 | `static` に `G_` 接頭辞を付ける、std の mpsc を crossbeam に、std の Mutex を parking_lot に | RS coding-guidelines（17・81・82 行） | 無い。既存コードの慣習（std と tokio）と異なる | 不可 | 該当なし | 不採用 |
 | A17 | rust-router を最初に読み、問いを分類してから専門スキルへ振り分ける | 上流 CLAUDE.md（3〜49 行、未輸入）、RS rust-router（76〜110 行） | pr-watch の 71 行だけがエラー番号からの振り分けとして参照 | 該当なし | 該当なし | 不採用（手順の二重管理） |
-| A18 | 新規プロジェクトの既定設定（`[lints.rust] unsafe_code = "warn"`、`pedantic = "warn"`、edition 2024、rust-version 1.85） | 上流 AGENTS.md（5〜20 行、未輸入） | `unsafe_code = "warn"` は、9 クレートの `forbid` か `deny` より緩く、属性が無い 8 クレート（2.4 節）よりは厳しい。toolchain は `mise.toml:24` で 1.99.1 を固定 | `pedantic` と rustc の `unsafe_code` は 4.2 | 該当なし | 不採用 |
+| A18 | 新規プロジェクトの既定設定（`[lints.rust] unsafe_code = "warn"`、`pedantic = "warn"`、edition 2024、rust-version 1.85） | 上流 AGENTS.md（5〜20 行、未輸入） | `unsafe_code = "warn"`（Cargo.toml の `[lints]`）は rustc への引数として渡されるため、ライブラリだけでなく同じパッケージのバイナリ・結合テスト・例にも付きます。`forbid`（8 クレート）と `deny`（pelway-client-ui）はライブラリの `src/lib.rs` にある属性で、これらのライブラリでは上流の `warn` より強いため変わりません。バイナリ・結合テスト・例と、属性が無い 8 クレートのライブラリ（2.4 節）では今より厳しくなります。toolchain は `mise.toml:24` で 1.99.1 を固定 | `pedantic` と rustc の `unsafe_code` は 4.2 | 該当なし | 不採用 |
 | A19 | レビューの 3 段分類（Must fix・Should fix・Consider）、最初に clippy を実行する、良い点も書く | BR レビュー §2・§4 | review-pr の must-fix と nit の 2 分類と「PR のコードを実行しない」規則 | 該当なし | 該当なし | 不採用 |
 | A20 | 他言語から Rust への移植手順（先にテストを移植する、API を先に設計する） | BR rust-port 全体 | 該当なし | 該当なし | 該当なし | 不採用（移植の題材が今は無い） |
 | A21 | 参照されていない 31 スキル（domain-*、LSP 系、core-*、rust-daily、rust-learner など） | RS | `docs/agents/external-skills.md:12` が未定義と記載 | 該当なし | 該当なし | 不採用（除去は本 Issue の対象外。LSP 系は Issue #1121 と同じ領域） |
@@ -153,13 +153,13 @@ Issue の本文が例に挙げた「`.clone()` で誤魔化さない推論の型
 | `missing_docs` | rustc | BR 19 行 | 445（57） | 2（2） | 0 | 不採用（判断 2） |
 | `unreachable_pub` | rustc | BR 20 行 | 26（19） | 8（0） | 0 | 不採用（26 件すべて pelway-agent-watch の bin） |
 | `unsafe_op_in_unsafe_fn` と `rust_2018_idioms` | rustc | BR 17・21 行 | 0 | 0 | 0 | 不採用 |
-| rustc の `unsafe_code` | rustc（既定 allow） | 上流 AGENTS.md 15 行（未輸入）の既定設定 `unsafe_code = "warn"` | 10（9） | 6（0） | 0 | 不採用。適用先で強さが変わります。禁止の属性がある 9 クレートでは今より緩い指定になり、属性が無い 8 クレートでは今より厳しくなります。16 件は `crates/pelway-agent-watch/src/io.rs` が 9 件、`crates/dev-client-probe/src/bin/perf.rs` が 1 件、`crates/pelway-llm/tests/` が 6 件です |
+| rustc の `unsafe_code` | rustc（既定 allow） | 上流 AGENTS.md 15 行（未輸入）の既定設定 `unsafe_code = "warn"` | 10（9） | 6（0） | 0 | 不採用。適用先で強さが変わります。`forbid`（8 クレート）と `deny`（pelway-client-ui）はライブラリのターゲットにだけある属性で、これらのライブラリでは上流の `warn` より強いため変わりません。バイナリ・結合テスト・例（同じパッケージのものも含む）と、属性が無い 8 クレートのライブラリでは今より厳しくなります。16 件はライブラリ以外の対象だけで、`crates/pelway-agent-watch/src/io.rs`（バイナリ）が 9 件、`crates/dev-client-probe/src/bin/perf.rs`（バイナリ）が 1 件、`crates/pelway-llm/tests/`（結合テスト）が 6 件です |
 | `pedantic` のグループ指定 | グループ | 上流 AGENTS.md 19 行（未輸入） | 303（127） | 158（53） | 0 | 不採用（個別に判断する。件数の多い `doc_markdown` は文書の書式） |
 | `#![warn(clippy::all)]` | グループ | RS coding-guidelines 92 行 | 該当なし | 該当なし | 0 | 不採用（C1） |
 
 「指摘 1 件」は PR #372 の nit で、廃止予定の pelway-client-ui（Issue #766）を指しています。
 
-rustc の `unsafe_code` の 16 件は、2026-12-11 20:55 JST に `-W unsafe_code` をワークスペース全体（`--all-targets`、`CLIPPY_CONF_DIR` なし）に渡して計測しました（ほかの表の数値は 05:04〜05:09 JST の計測です）。`unsafe_op_in_unsafe_fn` は `unsafe fn` の中の各操作を `unsafe` ブロックで囲むかを検査する別の lint です。
+rustc の `unsafe_code` の 16 件は、2026-12-11 20:55 JST に `-W unsafe_code` をワークスペース全体（`--all-targets`、`CLIPPY_CONF_DIR` なし）に渡して計測しました（ほかの表の数値は 05:04〜05:09 JST の計測です）。`unsafe_op_in_unsafe_fn` は `unsafe fn` の中の各操作を `unsafe` ブロックで囲むかを検査する別の lint です。16 件は 3.1 と同じ 3 本の構成（ワークスペースの既定の機能、pelway-gateway の全機能、pelway-contract の `ts-rs`）で計測した数です。機能を有効にした 2 本（`export-contract-types` などのバイナリを含む）では警告は 0 件で、合計は 16 件のままでした（22:00 JST に確認）。ライブラリからは警告が出ていません。
 
 ### 4.3 分類 C: 既に正本にあるもの
 
@@ -167,7 +167,7 @@ rustc の `unsafe_code` の 16 件は、2026-12-11 20:55 JST に `-W unsafe_code
 |---|---|---|
 | 警告をエラーにするのは CI の `-D warnings` で、ソースに `#![deny(warnings)]` を置かない | BR 執筆 §2（49〜50 行） | `mise.toml:126`、`docs/dev-environment.md:57`。ソースに `deny(warnings)` は 0 箇所 |
 | `unsafe` のブロックごとに `// SAFETY:` を書く | BR 執筆 §8（390〜392 行）、RS unsafe-checker の safety-09 | `security-review/references/rust.md:81`。ただし未修正の 2 箇所が 4.2 に残る |
-| `unsafe` を使わない | 上流 AGENTS.md は `unsafe_code = "warn"` | 9 クレートで `forbid` か `deny`（この 9 クレートでは素材より厳しい。属性が無い 8 クレートでは素材の方が厳しく、4.2 に記載） |
+| `unsafe` を使わない | 上流 AGENTS.md は `unsafe_code = "warn"` | 9 クレートのライブラリで `forbid` か `deny`（これらのライブラリでは素材より厳しい。バイナリ・結合テスト・例と、属性が無い 8 クレートのライブラリでは素材の方が厳しく、4.2 に記載） |
 | ロックの guard を `.await` をまたいで持たない | BR 執筆 §7（375〜377 行）、RS m07（182 行） | `security-review/references/rust.md:72`。clippy `await_holding_lock` は既定で有効 |
 | 外部入力への `unwrap`・`expect`・添字、再帰の深さ、読み込みの大きさの上限 | BR レビュー §3、BR 執筆 §5 | `security-review/references/rust.md:27`〜29 |
 | 秘密を `Debug` や `Display` で出さない | BR 執筆 §4（166〜167 行） | `security-review/references/rust.md:34`〜37 |
@@ -206,7 +206,7 @@ AGENTS.md の「Code over docs」に従い、見つけた食い違いを挙げ�
 
 1. `.agents/skills/coding-guidelines/clippy-lints/_index.md`（輸入品で、review-pr が Rust 差分の観点として読ませる）の分類が clippy 0.1.99 と食い違います。8 行の `linkedlist`（Perf）、9 行の `wildcard_imports`（Style）、12 行の `transmute_ptr_to_ptr`（Safety）は、実際はすべて pedantic（既定 allow）です。6 行の `needless_clone` は clippy 0.1.99 に存在しない lint 名です（近いのは nursery の `redundant_clone`）。
 2. `.agents/skills/coding-guidelines/SKILL.md:92` は `#![warn(clippy::all)]` を推奨しますが、調査対象版の Pelway には `#![warn(clippy::all)]` も `#![deny(warnings)]` も無く、警告をエラーにする指定は `mise.toml:126` にあります（2.4 節に挙げた `forbid`・`deny`・`allow` の属性は別にあります）。取り込みの discipline により正本が優先されます。
-3. 上流 AGENTS.md と CLAUDE.md の既定設定 `unsafe_code = "warn"` は、Pelway の 9 クレートの `forbid` より緩く、禁止の属性が無い 8 クレート（2.4 節）よりは厳しいです。後者に適用すると警告が 16 件増えます（4.2）。
+3. 上流 AGENTS.md と CLAUDE.md の既定設定 `unsafe_code = "warn"` は、Pelway の 8 クレートの `forbid` と pelway-client-ui の `deny` より緩く、バイナリ・結合テスト・例と属性が無い 8 クレートのライブラリ（2.4 節）よりは厳しいです。後者に適用すると警告が 16 件増えます（4.2）。
 4. BeautifulRust `lints/lints.toml:70`〜73 は 4 つの lint を「ノイズの多い pedantic」として allow にしますが、`module_name_repetitions` は restriction、`module_inception` は style（既定 warn）です。表をそのまま貼ると `module_inception` が許され、Pelway の現在の検査より緩くなります（現在 0 件なので影響は今はありません）。
 5. BeautifulRust 執筆 §5 の「ロックの毒化は致命的、`into_inner` で回復しない」は、`security-review/references/rust.md:75`（毒化を `unwrap` して全要求の停止に広げないかを見る）と、`crates/pelway-auth/src/lib.rs:93` の「poison したロックは中身を取り出して使い続ける」という既存コードと逆です。
 
@@ -261,3 +261,9 @@ cat ws.json gw.json ct.json | jq -r 'select(.reason=="compiler-message") | .mess
 ```
 
 「うち直近 4 週」は、ヒットした各行の `git blame --line-porcelain` の author-time が 2026-11-13T00:00:00Z 以降かで分けます。
+
+rustc の `unsafe_code` の 16 件（4.2）は、上の 3 本のコマンドで `-- $FLAGS` を `-- -W unsafe_code` に替えたものを実行し、その出力（`uws.json`、`ugw.json`、`uct.json`）を次で数えます。
+
+```bash
+cat uws.json ugw.json uct.json | jq -r 'select(.reason=="compiler-message") | .message as $m | select(($m.code.code // "") == "unsafe_code") | select(($m.spans[0].file_name // "") | startswith("crates/")) | [$m.spans[0].file_name, ($m.spans[0].line_start|tostring)] | @tsv' | sort -u
+```
