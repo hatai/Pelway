@@ -62,7 +62,7 @@ concurrency:
 jobs:
   notify:
     name: notify-grokbot
-    runs-on: ubuntu-24.04
+    runs-on: checklane-4vcpu-ubuntu-2404
     timeout-minutes: 5
     # 同じ PR・同じ head sha の synchronize run だけを直列にして、dedup（下の
     # Check duplicate notification step）が直前の run の送信を確実に見られる
