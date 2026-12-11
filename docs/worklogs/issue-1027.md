@@ -221,9 +221,9 @@ round 5 のレビュー（claude run 7594217213、codex run 7596214093）で、�
 
 ## 実装者メモ（round 6）
 
-対象 head: acce998982e777b5d99a341b8f3dc2c5d039aaa3
+対象 head: 19983b72eaefa70f323919cbf7e790f92fd30f45
 
-round 5 のレビューで残った 4 件の must-fix への対応。親 PR #1097 は head `b07882a61ce9111f5f14508c0d3bbd687f64b531` に固定し、この修正は split-plan に従って子ブランチへ積んだ。
+round 5 のレビューで残った 4 件と、親 PR #1097 の round 6 レビューで出た `[review-request]` 記録の整合性 must-fix への対応。親 PR #1097 は head `b07882a61ce9111f5f14508c0d3bbd687f64b531` に固定し、この修正は split-plan と 2026-12-11 の hatai の判断に従って子ブランチへ積んだ。
 
 ### 変えたこと
 
@@ -231,11 +231,12 @@ round 5 のレビューで残った 4 件の must-fix への対応。親 PR #109
 - notify と verify の run を時刻順に 1 本へ並べてから、push の遷移と重複を判定するようにした。verify だけの連なりで圧縮せず、間に別の head がある run は重複と見なさない。これにより B、C、B の順に戻った push の最後の B を残す。
 - 遷移の判定で「その時点までに head が分かっていたか」を保持するようにした。notify で前の push が確定している場合、その後に verify の run だけで見えた遷移を `opening_ambiguous` にしない。作成時の head が分からない最初の遷移は、従来どおり `opening_ambiguous` にする。
 - 同じリポジトリの別ブランチ、close 後、reopen の隙間、head repository の違う opened、短時間の B・C・B、verify だけで前の head へ戻る入力の fixture を足した。
+- `[review-request]` の委託記録は `pelway-dev[bot]` の Bot コメントで未編集のものだけに限り、先頭行全体が定型に一致するものだけを採用するようにした。編集済み・自由文付き・Bot でない入力を fixture で落とす。
 
 1. 詰まった箇所: `mise run verify` が `.agents/skills/verify-pelway` の試験で失敗した。原因はこの環境の `/tmp` の所有者が `nobody` で、`verify-run` のディレクトリ所有者の検査が一時ディレクトリを拒否したことである。実装差分とは無関係に親 head でも同じ失敗が出たため、worktree 内のユーザー所有ディレクトリを `TMPDIR` に指定して再実行し、exit 0 を確かめた。`agent-gh` の積層ブランチ用 `gh-merge-base` は、共通 `.git/config` が読み取り専用で恒久設定にできなかった。`scripts/agent-gh` が Git push と同じ設定範囲として扱う `GIT_CONFIG_PARAMETERS` に、この push に限って `branch.agent/1027-review-wait-metrics-attribution.gh-merge-base=agent/1027-review-wait-metrics` を渡し、push 時の一時フックは外さずに通した。
 2. 曖昧だった文: なし。
-3. 仮定と解釈: notify の run で opened の記録も synchronize の記録も、同じブランチを使う PR が時刻上複数ある場合は一意に帰属できない入力として落とす。正確な記録を増やすより、誤った記録を入れないことを優先する。verify の run について、round 5 の必須修正は notify の帰属と遷移の判定に限られると読んだため、verify の `pull_requests[].number` 経路に `head_repository` 照合を追加する Claude の nit はこの子 PR の必須範囲に入れなかった。
-4. 足りなかった情報・検証手段: `red-check` で重ねる試験ファイルを `--keep` に指定しないと、親実装ではなく親時点の試験を実行するだけになることを最初見落とした。正しく `scripts/tests/review-extract.test.sh` を重ねると、親 head で 11 件の異なる回帰試験が失敗した。出力の `FAIL` は 22 行だが、この試験は終了時に失敗名をもう一度一覧するため、同じ 11 件が 2 回ずつ出たものである。
+3. 仮定と解釈: notify の run で opened の記録も synchronize の記録も、同じブランチを使う PR が時刻上複数ある場合は一意に帰属できない入力として落とす。正確な記録を増やすより、誤った記録を入れないことを優先する。verify の run について、round 5 の必須修正は notify の帰属と遷移の判定に限られると読んだため、verify の `pull_requests[].number` 経路に `head_repository` 照合を追加する Claude の nit はこの子 PR の必須範囲に入れなかった。委託記録は運用上 1 行目だけを機械形式として扱うため、1 行目全体の一致で採否を決め、2 行目以降の有無では落とさない。
+4. 足りなかった情報・検証手段: `red-check` で重ねる試験ファイルを `--keep` に指定しないと、親実装ではなく親時点の試験を実行するだけになることを最初見落とした。正しく `scripts/tests/review-extract.test.sh` を重ねると、親 head で 11 件の異なる回帰試験が失敗した。出力の `FAIL` は 22 行だが、この試験は終了時に失敗名をもう一度一覧するため、同じ 11 件が 2 回ずつ出たものである。round 6 の委託記録では、編集済み・自由文付き・Bot でない fixture を足した時点で、実装前に同じ 2 件の check が落ちることを確かめた。
 5. 改善案: `scripts/red-check` を使う検証記録では、重ねたファイルと重ねなかったファイルをコマンドと一緒に書く。積層ブランチでは `gh-merge-base` をどう設定したかを、恒久設定か一時設定かも含めて実装者メモに残す。
 
 使ったスキル: `implement-issue`（`.agents/skills/implement-issue`）。輸入スキル `tdd` は試行の指定がないため未使用。
@@ -250,5 +251,7 @@ round 5 のレビューで残った 4 件の must-fix への対応。親 PR #109
   確かめ方: `scripts/tests/review-extract.test.sh` の `keeps rapid B C B pushes within the notify dedupe window`、`keeps a verify-only push back to an earlier head when notify shows a sha change in between`、`keeps a push returning to an earlier head (B C B) with overlapping verify runs`。
 - 失敗の筋: notify で前の push が確定した後の遷移まで `opening_ambiguous` にすると、実際には観測できた push が分布から外れ、母数と中央値・p95 が小さく歪む。
   確かめ方: `scripts/tests/review-extract.test.sh` の `keeps a verify-only transition after a confirmed notify push without opening ambiguity`。
+- 失敗の筋: 編集済みや自由文付きの `[review-request]` を採用すると、編集後に書き換えられた head が投稿時刻に結び付き、push→再レビュー着手の待ち時間が静かに歪む。
+  確かめ方: `scripts/tests/review-extract.test.sh` の `extracts review-request delegation comments tied to heads`、`ignores review-request-shaped comments by other authors or malformed bodies`。
 
-テストは先に書き、`scripts/red-check agent/1027-review-wait-metrics --keep scripts/tests/review-extract.test.sh -- bash scripts/tests/review-extract.test.sh` で親 head の実装に対して 11 件の異なる回帰試験が失敗することを確かめてから実装した（red の証拠）。修正後は同じ試験ファイルの 89 件の check が exit 0 で通った。
+テストは先に書き、`scripts/red-check agent/1027-review-wait-metrics --keep scripts/tests/review-extract.test.sh -- bash scripts/tests/review-extract.test.sh` で親 head の実装に対して round 5 時点は 11 件、round 6 の委託記録を含む最終形では 13 件の異なる回帰試験が失敗することを確かめてから実装した（red の証拠）。委託記録の fixture も先に足し、編集済み・自由文付き・Bot でない入力のそれぞれで実装前の失敗を確かめた。修正後は同じ試験ファイルの 89 件の check が exit 0 で通った。
