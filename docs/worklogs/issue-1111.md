@@ -149,3 +149,15 @@ judge が fix-forward と判定した PR は、2026-11-06〜2026-11-12 が #68�
   確かめ方: `scripts/tests/review-extract.test.sh` で日本語・英語の rollback と修正の因果参照に修飾参照を置いて原因候補にならないことを確かめ、原因 PR を期間開始の前日・修正 PR を開始日に置いた狭い期間と広い期間の `candidate_cause_prs`・`attribution_hint`・`shared_files` が一致することを確かめる。
 - 失敗の筋: schema 3 extraction と schema 2 classification の移行期試験が候補 0 件のため、outcome 候補を落とす変更を見逃す。
   確かめ方: `scripts/tests/review-improvement.test.sh` で候補 1 件を通し、投稿された機械記録を JSON として読み戻して候補 ID・schema・`outcome_judgments` の不在を確かめる。
+
+## 実装者メモ（round 3）
+
+対象 head: 679e9cffa26be16e8a1d4371b283e2e4ad75a722
+
+1. 詰まった箇所: 手順 4〜6: archive-only 再開では完全な再抽出を保存用の縮約形へ戻すと digest の入力が変わるため、archived outcomes だけを移す形に直した。修飾参照は rollback・fix-forward の各経路で同じ owner/repo 判定が要り、最初の実装コミットを素の `git commit` で作って push の名義ゲートに止められたため、`scripts/agent-gh dev git commit` で作り直した。
+2. 曖昧だった文: `docs/agents/review-outcome-metrics.md` の「修飾した他リポジトリの参照はローカル PR に解決しない」
+3. 仮定と解釈: `owner/repo#123` の owner/repo が現在の repository と一致する修飾参照はローカル参照として扱い、他リポジトリだけを除外した。日本語・英語の rollback と修正の因果参照に同じ判定を当てた。archive 復元で分類は archived record に戻し、抽出は range・repo・PR 情報を残して outcomes だけを archived record に合わせると決めた。
+4. 足りなかった情報・検証手段: `/tmp` の所有者と権限では `verify-run.test.sh` が落ちるため、`TMPDIR` を作業ツリー外の検査を通る場所に向ける必要があった。同じ remediation PR が revert と fix-forward の両方に上がる場合の件数の扱いは仕様に無く、must-fix でない nit のためこの round では変えていない。
+5. 改善案: outcome candidate の重なり方（同じ PR が revert と fix-forward の両方に上がる場合の数え方）を `docs/agents/review-outcome-metrics.md` に明文化する。
+
+使ったスキル: implement-issue, write-pull-request, `.agents/skills/diagnosing-bugs`（verify の環境切り分け）
