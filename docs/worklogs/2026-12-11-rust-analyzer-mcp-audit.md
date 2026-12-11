@@ -10,7 +10,7 @@
 - rust-analyzer-mcp（Rust の言語サーバー rust-analyzer を MCP サーバーとして公開する道具。MCP は Model Context Protocol の略で、エージェントが外部の道具を呼ぶためのプロトコルです）自身がファイルを書き込む経路は、監査した版（main の `6b0e839`）に 1 件もありませんでした。公開する 12 個のツールのうち 8 個は照会、3 個は編集内容をデータとして返すもの、1 個は解析対象の workspace を切り替えるものです。
 - ツールを絞る機能はありません。12 個のツールは常にすべて公開され、`rust_analyzer_rename`・`rust_analyzer_format`・`rust_analyzer_set_workspace` を隠す指定も、読み取り専用であることを機械的に示す注釈（MCP の `annotations`）もありません。
 - T3 の機能で配ると、レビュー担当 3 系統すべてに同じツールが見えます。レビュー担当 `devin_review` の「接続している MCP サーバーは `t3-code` だけ」という条件に反するため、Issue #1089 の fail-closed（設定の不備なら何もせず止まる運用）を増やします。この経路は監査条件を満たしません。
-- 実装担当の Devin だけに配るには、Devin 自身のユーザー層設定（`~/.config/devin/mcp_config.json`）を使うことになります。この経路は文書からは成立する見込みですが、実際には配って確かめていません。
+- 実装担当の Devin だけに配るには、Devin 自身のユーザー層設定（`~/.config/devin/mcp_config.json`）を使うことになります。この経路は、MCP サーバーが `devin-impl` の bwrap の内側で動くと確認できる場合に限り監査条件を満たす見込みです。実際には配って確かめていません。
 - 計測の結果、採用の判断に効く事実が 3 つ分かりました。Pelway の toolchain には `rust-analyzer` と `rust-src` の部品が無く、`rust-src` が無い状態では clean なファイルに誤りの診断 93 件を出します。解析対象ごとの初回起動は 34〜40 秒かかり、最初の照会は 1 回失敗します。起動の長さは機械の負荷に強く依存し、負荷の平均が 20〜27 のときは同じコピーで最初の応答まで 220 秒かかりました。
 - Devin による試行（受け入れ条件の 3 番目）は、配り方の判断が要るため実施していません。この記録の試行の節は、同じ問い合わせをスクリプトで流した代用の記録です。
 
@@ -69,11 +69,13 @@ GitHub API（2026-12-11 JST）の値です。スター 107、fork 23、open な 
 - サーバーは `rust-analyzer` を PATH から探して起動します（`src/lsp/client.rs:93` から `:117`）。`rust-analyzer` は cargo を動かすので、依存クレートの build script と proc-macro のコードが実行され、`target/` に成果物が書かれます。計測では `target/` は 2.4 GB になりました。エージェントがその workspace で `cargo check` をするのと同じ信頼関係です。
 - `rust_analyzer_set_workspace` は受け取ったパスを制限しません（`src/mcp/handlers.rs:509` から `:537`）。計測では、最初の workspace の外のディレクトリへ 0.3〜0.4 秒で切り替わりました。切り替え先で cargo が動くので、このサーバーが sandbox の外で動いていると、worktree の外へ書き込む経路になります。
 
+この 2 つ目の経路があるため、「サーバー自身がソースファイルを書き換えるツールを持たない」ことと「読み取り専用の道具として切れる」ことは別です。`set_workspace` は任意のパスを受け、切り替え先で rust-analyzer を自動起動します。rust-analyzer へ渡す既定の設定では build script と proc-macro が有効です（`src/settings.rs:93` から `:110`）。各ツールの `file_path` も absolute path と `file://` URI を受け、workspace の中に制限されません（`src/mcp/tools.rs:13` など）。したがって、MCP サーバーがエージェントの sandbox の外で動く配置では、プロンプト注入を受けたエージェントが指定した workspace の build script や proc-macro を sandbox の外で実行させられます。
+
 ### 2.4 無効化可否
 
 - 書き込み系のツールは 2.3 のとおり 0 件なので、無効化する対象はありません。
-- ツールを絞る指定はありません。`tools/list` は `get_tools()` の固定の一覧を返し（`src/mcp/server.rs:298`）、コマンド行の選択肢は `--all-features`、`--features`、`--no-default-features`、`--config` の 4 つだけです（`src/cli.rs:70` から `:78`）。
-- 環境変数は `XDG_CACHE_HOME`、`CARGO_TARGET_DIR`、`TMPDIR`（`src/lsp/client.rs:105` から `:113`）と `HOME`（`:585`）を読むだけで、`rust-analyzer` の場所や公開するツールを指定する変数はありません。
+- ツールを絞る指定はありません。`tools/list` は `get_tools()` の固定の一覧を返し（`src/mcp/server.rs:298`）。ビルド設定を変えるコマンド行の選択肢は `--all-features`、`--features`、`--no-default-features`、`--config` の 4 つだけです（`src/cli.rs:70` から `:78`）。
+- `rust-analyzer` は `PATH` から探し（`src/lsp/client.rs:582` から `:591`）、見つからなければ `HOME/.cargo/bin/rust-analyzer` を試します。子プロセスへ明示的に渡す環境変数は `XDG_CACHE_HOME`、`CARGO_TARGET_DIR`、`TMPDIR` の 3 つだけで（`src/lsp/client.rs:105` から `:113`）、`rust-analyzer` の場所や公開するツールを指定する変数はありません。
 - MCP の注釈はありません。ツール定義は `name`、`description`、`inputSchema` の 3 項目だけです（`src/protocol/mcp.rs:36`）。`initialize` の応答も `capabilities: {"tools": {}}` です。計測でも、注釈を持つツールは 12 個中 0 個でした。
 
 ### 2.5 `--features` / `--config` で実ビルド設定に合わせられるか
@@ -111,7 +113,7 @@ GitHub API（2026-12-11 JST）の値です。スター 107、fork 23、open な 
 
 - 対象: Pelway の `9a50ed27` を `git archive` で `/tmp/opencode/i1121/pelway-snap` に展開したコピー（1804 ファイル、`Cargo.lock` に 873 パッケージ、17 クレート）。どの worktree にも書き込まないためにコピーを使いました。このコピーでは rust-analyzer がファイル監視の警告 `notify error: No path was found.` を実行ごとに数回出しました（原因は調べていません）。
 - 使った版: rust-analyzer-mcp は main の `6b0e839` を `cargo build --release --locked` で build（実時間 23.7 秒、CPU 時間 55.5 秒、binary 2.63 MB）。rust-analyzer は 1.99.1（`58cf8f9`、2026-10-13）、rust-src も 1.99.1。両方とも Rust の配布サーバー `static.rust-lang.org/dist/2026-10-15/` から取り、sha256 が `channel-rust-1.99.1.toml` の記載と一致することを確かめました（rust-analyzer `5f2613d6…57bf`、rust-src `e485a88c…f22d`）。共有の toolchain には足していません。
-- 環境: 調査スレッドの sandbox 内。CPU 24 コード、負荷の平均 0.8〜5.0。cargo は toolchain のものを直接使い、mbx を経由させませんでした。crates.io のキャッシュは既に 1942 件ありました。`target/` は冷間の実行では空から始めました。「冷間・`rust-src` あり」の 1 回だけは、2.5 の確認のために `pelway-contract` へ小さな module を 1 つ加えたコピーで実施しました（`i1121_probe.rs`。clippy の指摘 2 件を含む関数 1 つ）。
+- 環境: 調査スレッドの sandbox 内。論理 CPU 24 個、負荷の平均 0.8〜5.0。cargo は toolchain のものを直接使い、mbx を経由させませんでした。crates.io のキャッシュは既に 1942 件ありました。`target/` は冷間の実行では空から始めました。「冷間・`rust-src` あり」の 1 回だけは、2.5 の確認のために `pelway-contract` へ小さな module を 1 つ加えたコピーで実施しました（`i1121_probe.rs`。clippy の指摘 2 件を含む関数 1 つ）。
 - 手順: MCP の要求を stdio で送る Python の script（`/tmp/opencode/i1121/harness.py`）で、`initialize`、`tools/list`、`resolve_decider`（`crates/pelway-contract/src/approval.rs:118`）への hover・definition・references・`workspace_symbols`、`diagnostics`、`format`、`rename`、`code_actions`、`workspace_diagnostics`、`set_workspace` をこの順に 1 回ずつ呼びました。失敗や「不完全」の注記を返した呼び出しは、エージェントがやり直すのと同じように呼び直しました。
 - 正解との比べ方: definition の位置と references の件数は、`crates/` 以下の `.rs` ファイルを語の一致で検索した結果（定義 1 か所、使用 1 か所の計 2 か所）と比べました。
 
@@ -178,10 +180,10 @@ GitHub API（2026-12-11 JST）の値です。スター 107、fork 23、open な 
 
 | 条件 | T3 の機能で配る場合 | Devin のユーザー層設定だけで配る場合 |
 |---|---|---|
-| 読み取り専用で切れること | 書き込み系は 0 件なので読み取り専用としては成立。ただしツールを絞ることはできず、注釈も無い | 同左 |
+| 読み取り専用で切れること | 満たさない。書き込み系ツールは 0 件だが、T3 が起動する標準入出力サーバーが各エージェントの sandbox の内側で動くことは確認できず、sandbox の外なら `set_workspace` と build script・proc-macro の経路で任意のコードを実行できる | 条件付き。MCP サーバーが `devin-impl` の bwrap の内側で動くことを確認できれば、エージェント自身が `cargo check` をするのと同じ信頼関係になる。確認できるまでは満たさない |
 | #1089 を悪化させない | 満たさない（`devin_review` の条件に反する） | レビュー担当には見えない見込み（未検証） |
 
-監査は経路によって落ち方が分かれました。T3 の機能で配る限りは監査で落ちます。Devin のユーザー層設定に限る場合は落ちない見込みです。計測は、読み取り専用であることには変わりがないことと、経路によらない数値が必要なことから、経路の判断を待たずに実施しました。
+監査は経路によって落ち方が分かれました。T3 の機能で配る限りは監査で落ちます。Devin のユーザー層設定に限る場合は、MCP サーバーが `devin-impl` の bwrap の内側で動くことを確認できれば落ちない見込みです。その確認ができるまでは、「読み取り専用で切れる」を満たしたとは言えません。計測の数値はこの配置の確認に関係なく必要なため、経路の判断を待たずに実施しました。
 
 ## 6. 試行の記録（スクリプトによる代用）
 
@@ -206,11 +208,12 @@ Devin による試行は実施していません。代わりに、3.1 の手順�
 ## 7. 推奨
 
 - T3 の MCP サーバー機能（環境またはプロジェクト単位の `mcpServers`）への組み込みは、推奨しません。レビュー担当 3 系統すべてにツールが見えて #1089 を悪化させ、ツールを絞って避けることもできないためです。
-- 実装担当の Devin だけに配ることは、Devin のユーザー層設定なら監査条件を満たす見込みです。試す場合は次の前提が要ります。
-  1. toolchain に `rust-analyzer` と `rust-src` を足す（`mise.toml` の `rust.components` の変更）。足さないと診断は使えません。
-  2. 起動引数で `check.command=clippy`、`check.extraArgs=["--","-D","warnings"]`、対象の feature を指定する。
-  3. 解析対象ごとに、初回は 34〜40 秒と 1 回の失敗した往復、最大メモリ 5〜10 GB、`target/` 2.4 GB を受け入れる。
-  4. main の `6b0e839` をコミット hash で固定して build する。公開版 0.4.0 は読み込み中に無答を返します。build 時は上流の `Cargo.lock` の既知の脆弱性を `cargo update -p` で解消する。
+- 実装担当の Devin だけに配ることは、Devin のユーザー層設定で、かつ MCP サーバーが `devin-impl` の bwrap の内側で動くと確認できるなら、監査条件を満たす見込みです。試す場合は次の前提が要ります。
+  1. Devin が起動する MCP サーバーのプロセスが `devin-impl` の bwrap の内側で動くことを確認する。確認できない場合は試行しない。
+  2. toolchain に `rust-analyzer` と `rust-src` を足す（`mise.toml` の `rust.components` の変更）。足さないと診断は使えません。
+  3. 起動引数で `check.command=clippy`、`check.extraArgs=["--","-D","warnings"]`、対象の feature を指定する。
+  4. 解析対象ごとに、初回は 34〜40 秒と 1 回の失敗した往復、最大メモリ 5〜10 GB、`target/` 2.4 GB を受け入れる。
+  5. main の `6b0e839` をコミット hash で固定して build する。公開版 0.4.0 は読み込み中に無答を返します。build 時は上流の `Cargo.lock` の既知の脆弱性を `cargo update -p` で解消する。
 - 受け入れ条件の 3 番目（Devin による試行）は、配り方の判断が要るため実施していません。
 
 ## 8. hatai の判断待ち
