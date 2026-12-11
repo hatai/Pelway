@@ -161,3 +161,14 @@ judge が fix-forward と判定した PR は、2026-11-06〜2026-11-12 が #68�
 5. 改善案: outcome candidate の重なり方（同じ PR が revert と fix-forward の両方に上がる場合の数え方）を `docs/agents/review-outcome-metrics.md` に明文化する。
 
 使ったスキル: implement-issue, write-pull-request, `.agents/skills/diagnosing-bugs`（verify の環境切り分け）
+
+## 失敗の筋の見直し（round 4）
+
+- 失敗の筋: archive 復元がローカルの cache と入力ファイルを正しい信用境界で扱わず、別の保存先 Issue の outcomes を持ち込む・所有者専用の抽出内容を広げる・通常ファイル以外の入力で待ち続ける。
+  確かめ方: `scripts/tests/review-improvement.test.sh` で、別 state issue の cache を復元しないこと、復元 extract と再作成 cache の mode 600、通常ファイル以外の拒否を確かめる。
+
+## 失敗の筋（round 4 の最終）
+
+- 失敗の筋: archive 復元がローカルの cache と入力ファイルを正しい信用境界で扱わず、別の保存先 Issue の outcomes を持ち込む・所有者専用の抽出内容を広げる・通常ファイル以外の入力で待ち続ける。
+  確かめ方: `scripts/tests/review-improvement.test.sh` で、別 state issue の cache を復元しないこと、復元 extract と再作成 cache の mode 600、通常ファイル以外の拒否を確かめる。
+
