@@ -169,6 +169,11 @@
 - 失敗の筋: 指標 3 の未確定単位の値を `in_period` が true のレビューの件数で数えると、1 件のレビューに複数の新規 must-fix が載っても 1 件に潰れ、平均差の符号を誤る
   確かめ方: `docs/agents/command-team-details.md` の指標 3 を読み、単位の値が、その単位に含める `in_period` が true の各レビューの `findings` のうち `kind` が `must-fix` で `carried_over` が false の指摘の件数の合計であることを確認する。確定した新規 round 1 つの新規 must-fix が 2 件、継続 round 1 つが 0 件、未確定 round が `in_period` が true のレビュー 2 件で 0 件と 5 件なら、指摘件数の合計では round 単位の平均差が +3.5 または −0.5 となり比較は `判定不能` だが、未確定 round だけをレビュー件数 2 件で数えると平均差が +2 または +1 となり、比較不能なのに新規レビュー担当 round の方が多いと誤ることを確認する
 
+## 失敗の筋（round 15 の最終）
+
+- 失敗の筋: round 再構成の `verdict` 抽出が承認にも括弧付きの件数を要求すると、`verdict: approve` のラウンドサマリーで verdict が null になり、対象レビューを round に対応づけられず `判定不能` に倒れる。全員が Approve した head では同じ head に割り戻せる別の証跡が無く、期間内に承認で終わった PR が指標 1 の両端を広げる
+  確かめ方: `docs/agents/command-team-details.md` の round 再構成の jq を読み、`（must-fix <件数>）` の部分が任意になっていて、`verdict: approve` と `verdict: approve（must-fix 0）` の両方から `approve` を取り、`verdict: request-changes（must-fix 1）` から `request-changes` を取り、末尾に余計な文字がある形は弾くことを確認する。実データでは PR #1109 の round 10 の承認サマリーが `verdict: approve`、round 4・5 の承認サマリーが `verdict: approve（must-fix 0）` なので両方読める必要がある
+
 ## 実装者メモ（round 1）
 
 対象 head: e1a401013955fe50f94e2c7503b642314d7704d3
