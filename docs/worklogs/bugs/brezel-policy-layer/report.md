@@ -73,10 +73,10 @@
 
 - API の既定は拒否。`B/internal/domain/types.go:85-89` の `AllowInternet` は bool の零値が `false`。`B/spec/v1alpha1/sandbox.schema.json` は `allow_internet` を required、default `false` にする。`validation.go:73-80`（`ValidateNetwork`）は空欄と改行だけを見る。
 - 提供元が既定拒否を強制できないときは sandbox を作らない。`B/internal/backend/backend.go:169-175`（`Preflight`）。
-- 要求の組立て。`B/internal/backend/e2b/client.go:172-214`（`Create`）は `allow_internet_access` と `allowPublicTraffic: false`、`allowOut`、`denyOut`（ALL_TRAFFIC の哨兵 `0.0.0.0/0` を足す。`client.go:38`、`188-199`）を engine に渡す。
+- 要求の組立て。`B/internal/backend/e2b/client.go:172-214`（`Create`）は `allow_internet_access`、`allowPublicTraffic: false`、`allowOut`、`denyOut` を engine に渡す。`denyOut` には、許可先のリスト（`allowOut`）が空でなく、`allow_internet` が false で、外向き通信の全範囲を表す `0.0.0.0/0` がまだ無いときだけ、`0.0.0.0/0` を足す（`client.go:38`、`188-199`）。
 - パケットを落とすのは engine 側で、未確認。egress や network のパッチは `B/third_party/e2b-runtime/patches/` の 24 枚に無い（rootfs、NBD、snapshot、CPU、envd process など）。
 - host 側の firewall はゲストの egress を許す。`B/deploy/single-host/install.sh:519-540` は UFW が有効で `10.11.0.0/24`（Firecracker のゲスト network）の許可が 2 本以上あることを要求し、無ければ `ufw route allow out on <egress-interface> from 10.11.0.0/24` を案内する。遮断は sandbox ごとの engine 側の規則に任せている。
-- egress が閉じたことを確かめる検査は見つからなかった。conformance の 29 手（`B/internal/conformance/run.go:155-509`）に外へ出られないことを確かめる手は無い。単体試験は要求の組立てだけ（`B/internal/backend/e2b/client_test.go:91-109`、`145-190`）。`qualify.sh` と `install.sh` を `allowOut`、`denyOut`、`internet` で探すと warm pool の設定だけが当たった。benchmark と drill の script は未確認。
+- 要求の組立てを確認したことと、通信が遮断されたことを確認したことは分ける。前者は単体試験が確認している（`B/internal/backend/e2b/client_test.go:91-109`、`145-190`）。後者は、確認した経路ではパケットの遮断を検証する手順を見つけられなかった。確認した経路は、conformance の 29 手（`B/internal/conformance/run.go:155-509`）、ゲスト内でコマンドを実行する箇所（`run.go:314`、`322`、`328`、`B/internal/perfbench/client.go:257`、`B/internal/perfbench/runner.go:291`、`402`、`817-821`、`B/deploy/qualification/dual-independent-hosts.sh:322-325`）、`B/deploy/` 以下の script、`.github/workflows/` の 4 本。いずれも sandbox の中から外へ出ようとする操作はしていなかった。`deploy/` 以下の `curl` と `wget` は、host や `brezeld` のコンテナから API の readiness を見るものだけだった。実際に通信が遮断されることは未確認で、外部コードを実行して確かめてもいない。
 - `allow_internet: true` は明示の逃げ道で、connector の制御を迂回する（`B/docs/API.md`「Sandboxes」）。統合層は顧客がこれを選べなくしている（§3.1）。
 
 **(2) Pelway との重なり**: 重なる。
@@ -88,7 +88,7 @@
 
 **(3) 推奨**: 方式は借りない。入口を 1 つ借りる。
 
-- 借りない理由: Pelway は #389 で「sandbox は内部 network だけに接続し、egress gateway だけが外へ出る」を host 側の構成で決めていて、pasta や slirp4netns でも効くようにしている。Brezel は host 側でゲストの egress を許し、sandbox ごとの engine の規則に頼る。Pelway の方式のほうが host 側の不変条件が多い。加えて Brezel は egress が閉じたことを資格確認で確かめていない。
+- 借りない理由: Pelway は #389 で「sandbox は内部 network だけに接続し、egress gateway だけが外へ出る」を host 側の構成で決めていて、pasta や slirp4netns でも効くようにしている。Brezel は host 側でゲストの egress を許し、sandbox ごとの engine の規則に頼る。Pelway の方式のほうが host 側の不変条件が多い。加えて、確認した経路には Brezel が egress の遮断を検証する手順が見つからなかった（§3.2）。遮断されていないことを確かめたわけではない。
 - 借りるのは `Preflight` の形。提供元が「既定拒否を強制できる」ことを宣言しており、宣言が無ければ外へ出せない sandbox を作らない（`B/internal/backend/backend.go:173-175`）。統合層も同じく能力が揃わなければ 503 を返す（`I/internal/controlapi/native_sandboxes.go:183-201` の `managedSandboxCapabilitiesReady`）。
 - 行き先: #184。提供元インターフェースの能力条件に「既定拒否を強制できること、確かめられない場合は sandbox を作らないこと」を足す。
 
@@ -123,7 +123,7 @@
 - stdin を開かず、PTY の data が来たら error にする。`B/internal/backend/e2b/guest.go:87-92`、`153-154`。
 - 開始は 1 回だけ。stream が切れたら同じ process に再接続し、journal の続きを受け取る。開始を送り直さない（`guest.go:194-199` の注釈、`245-310` の `recoverGuestProcess`。再接続は 3 回まで）。journal が無ければ終了状態だけ待ち、出力は不完全として返す。
 - 利用者から見ると、終端の event が無いまま終わった stream は結果不明。`B/internal/httpapi/server.go:652-702` は `error` event を足して終える。成功の exit code 0 も必ず `exit_code` を付ける（`server.go:704-734`）。
-- SDK は再試行しない。`B/sdk/python/src/brezel/client.py:255-324`。argv が文字列でなければ `ValueError`、exit code が無ければ `command_indeterminate`。redirect も追わない。
+- SDK は再試行しない。`B/sdk/python/src/brezel/client.py:255-324`。argv は文字列の空でない並びだけを受け付け、単体の文字列、バイト列、文字列以外の要素を含む入力は `ValueError` で拒否する（`client.py:265-266`）。exit code が無ければ `command_indeterminate`。redirect も追わない。
 - 冪等性の対象を分けている。lifecycle の変更は `Idempotency-Key` を必須にし、コマンド実行とファイル書き込みと preview の lease は対象外（`B/docs/API.md:11-12`、`B/docs/THREAT_MODEL.md:344-347`）。
 - 統合層はさらに狭くする。`I/internal/controlapi/native_sandboxes.go:756-785`（argv は 128 個まで、cwd は `/workspace` の下だけ、env はプレースホルダーだけ）。結果は `command.completed`、`command.unconfirmed`、`command.cancelled` に分けて記録する（`816-835`）。
 
@@ -173,7 +173,7 @@
 **(3) 推奨**: 借りる。
 
 - 借りるのは 3 つ。(a) 稼働中の版に結んだ資格確認の状態を API が常に返し、無ければ `unverified` と示すこと。(b) 証拠文書の並び（確認した対象、直接観測したこと、意図的に主張しないこと）。(c) 証拠の段階の表。
-- 借りないのは、証拠文書に host の IP アドレスや公開 endpoint の名前を書く形。InferCrane の証拠文書はこれらを含む。Pelway の ADR-0012 の単一 host の運用情報は公開しない。
+- 借りないのは、証拠文書に host の IP アドレスや公開 endpoint の名前を書く形。InferCrane の証拠文書はこれらを含む。これは調査担当の推奨で、Pelway に本番 host の IP アドレスや公開 endpoint 名を文書に載せない規則は見つかっていない。近い観点は skill security-review の「秘密と個人の情報の露出」（開発機のホスト名が `docs/worklogs/` やコメントに出ていないこと）だけである。
 - 行き先: (a) は #184（提供元の能力開示に資格確認の状態を含める）。(b) と (c) は `docs/research/` の調査文書と検証記録の書式。既存の「この文書の前提と読み方」の節に足す小さな変更で、新規 Issue にするかは hatai の判断（§8）。
 
 ### 3.6 内容を記録しない usage ledger
@@ -185,7 +185,7 @@
 - metrics の label は閉じた enum。`B/internal/telemetry/metrics.go:1-5`。`B/internal/telemetry/command_diagnostics.go` の `CommandDiagnostic` は拡張できる label を持たず、`ObserveEvent` は payload を受け取らない。
 - access log は request ID、method、route の pattern、status、所要時間だけ。`B/internal/httpapi/server.go:1045-1051`。
 - 試験: `B/internal/httpapi/server_test.go:1984-2055`（argv、ファイルの内容、path が永続状態に含まれないことを `bytes.Contains` で確かめる）、`:2397`、`:2435`。
-- usage ledger の実体は統合層。表 `sandbox_usage_events`（`I/internal/store/migrations/068_native_sandboxes.sql`）の列は、稼働と待機のミリ秒、command の所要時間と exit の分類、ファイルの出入りの byte 数、preview の要求数だけで、内容を入れる列が無い。
+- usage ledger の実体は統合層。表 `sandbox_usage_events`（`I/internal/store/migrations/068_native_sandboxes.sql`）には、ID と種類の文字列の列（`event_id`、`tenant_id`、`sandbox_id`、`provider_operation_id`、`event_type`、`template_id`、`runtime_class`、`command_exit_class`）と、数値の列（稼働と待機のミリ秒、command の所要時間、ファイルの出入りの byte 数、preview の要求数）がある。書き込み側（`I/internal/store/native_sandboxes.go:249-259`）はこれらの列を保存する。コマンド本文、stdout、ファイル名や path を入れる専用の列は無い。文字列の列に入る値は書き込み側で組み立てたものに限られ、`provider_operation_id` には provider の操作 ID、要求ごとの hash、状態観測の識別子、冪等 key から派生した文字列が入り、`command_exit_class` には command の終了時に `success`、`nonzero`、`unknown`、`cancelled` のどれかが入り、それ以外の event では空になる。表の側にこれらの文字列の値を縛る CHECK 制約は無い（数値の列には 0 以上の CHECK がある）。
 - 稼働時間は状態が変わったときに 1 回だけ計上する。`I/internal/store/native_sandboxes.go:193-247`（`RecordNativeSandboxTransition`）。`FOR UPDATE` で行を取り、経過時間を前の状態に応じて稼働か待機に足し、event ID を sha256 で作って `ON CONFLICT DO NOTHING` で入れる。
 - 顧客の操作は計上の起点を動かさない。`I/internal/store/migrations/074_managed_sandbox_spend.sql` の注釈。
 - event の追加は冪等で、tenant に属する sandbox だけ（`I/internal/store/native_sandboxes.go:249-270`）。集計は tenant ごと（`272-276`）。event の details は allowlist だけ通す（`I/internal/brezelsandbox/client.go:779-797`）。
@@ -199,7 +199,7 @@
 
 **(3) 推奨**: 借りる。
 
-- 借りるのは 2 つ。(a) 計量の表を数値の列だけにして、内容を入れられないようにすること（Brezel 本体の自由な map ではなく統合層の表の形）。(b) 状態が変わったときに冪等に区間を計上し、顧客の操作で起点を動かさないこと。
+- 借りるのは 2 つ。(a) 計量の値を数値の列に入れ、内容を渡す専用の列を持たない表にすること（Brezel 本体の自由な map ではなく統合層の表の形）。先行事例の表にも ID と種類の文字列の列はある。Pelway 側で表を数値の列だけにするのは、先行事例の形をさらに狭めた Pelway 側の追加提案である。(b) 状態が変わったときに冪等に区間を計上し、顧客の操作で起点を動かさないこと。
 - 理由: Pelway は監査で「記録しない項目」を決めているが、稼働時間の計量にはまだ当てられていない。#210 が単位を決めるときに、表の形ごと決めれば後から内容を足しにくい。
 - 行き先: #210。
 
@@ -228,8 +228,8 @@
 
 **(3) 推奨**: 一部借りる。
 
-- 借りるのは 4 つ。(a) 秘密は gateway の外に置き、ゲストには project、sandbox、connector の revision、期限、nonce に結んだ署名付き lease だけ渡すこと。(b) 要求ごとに現在の状態を確かめてから注入すること。(c) gateway が上流の method、path、あて先（DNS の解決後の IP）を絞り、応答の中の秘密を消すこと。(d) broker が無ければ接続付きの sandbox を作らないこと。
-- 借りないのは 3 つ。bearer で更新する形そのもの（Brezel 自身が限界と書いている）。file resolver（vault との連携は #190 の対象）。lease を環境変数で渡す形（ADR-0013 は環境変数を許可リストの既定拒否にしている。lease を渡すなら許可リストに明示して載せるか別の経路にするかは #190 で決める）。
+- 借りるのは 4 つ。(a) 秘密は gateway の外に置き、ゲストには project、sandbox、connector の revision、期限、nonce に結んだ署名付き lease だけ渡すこと。渡し方の経路はここでは決めず、#190 で扱う。(b) 要求ごとに現在の状態を確かめてから注入すること。(c) gateway が上流の method、path、あて先（DNS の解決後の IP）を絞り、応答の中の秘密を消すこと。(d) broker が無ければ接続付きの sandbox を作らないこと。
+- 借りないのは 3 つ。bearer で更新する形そのもの（Brezel 自身が限界と書いている）。file resolver（vault との連携は #190 の対象）。lease を環境変数で渡す形。ADR-0013 の「環境変数の継承規則」は、Pelway の秘密を許可リストに載せられないとし、拒否する名前を資格情報 broker のトークンの名前から導くとしている。したがって broker の token や lease を許可リストへ載せる選択肢は外す。資格情報を sandbox へ届ける経路の設計は #190 で扱う。
 - ADR-0008 との関係: connector の鍵が tenant の BYOK か Pelway 本体の鍵かで、保管の主体と監査の帰属が変わる。この分担は #190 で整理する。
 - 行き先: #190。
 
@@ -242,7 +242,7 @@ Brezel 本体:
 - 認証と認可を別々の結果で返す。`B/internal/httpapi/server.go:59-64`（`Authorizer`）。実装は `B/internal/access/policy.go:117-131`。token は SHA-256 の digest だけで保持し、定数時間で比べ、project の allowlist と突き合わせる。401 と 403 を分ける（`server.go:1083-1114`）。
 - 操作ごとに project の範囲で引き直す。`guest.go:237-311`（`acquireGuestOperation`）。許可の引き渡しは process の中だけの要素で、bearer の資格ではない（`B/internal/node/dataplane.go:39-58`、`126-137`）。
 - 公開する view から提供元の ID を外す。`server.go:891-912`（`sandboxView` は backend ID、node ID、route ID、generation を出さない）、`940-953`（`connectorView` は `CredentialRef` を出さない）。
-- preview の応答から内部の header を落とす。`server.go:471-491`（`copyResponseHeaders`）、`283-285`（Cookie、Forwarded、Origin、Referer、X-Forwarded-*）。
+- preview の要求と応答で内部の header を落とす。ブラウザからの要求をゲストへ送るときに Cookie、Forwarded、Origin、Referer、X-Forwarded-* を除く（`server.go:283-285`）。ゲストからの応答をブラウザへ返すときに `set-cookie`、`proxy-authorization`、`x-access-token` などを除く（`server.go:471-491` の `copyResponseHeaders`）。
 - 試験: `B/internal/httpapi/server_test.go:1660`、`:1385`。
 - 限界: 開発用の `trustedOperatorToken` は 1 つの token ですべての project を許す（`server.go:66-71`。明示的な switch のときだけ）。
 
@@ -313,7 +313,7 @@ Brezel と InferCrane 側の所見。Pelway の採否には影響しないが、
 1. **schema と実装の revision ID が合わない**。`B/spec/v1alpha1/sandbox.schema.json` は `environment_revision` を `^envr_[a-f0-9]{64}$` にするが、`B/internal/service/service.go:2217-2223` の `revisionID` は sha256 の先頭 24 hex を使う。`B/spec/schema_test.go` は JSON の重複 key だけを検査し、pattern と実装の一致は見ていない。
 2. **環境の主張は目標の記述**。`B/docs/ARCHITECTURE.md`「Environment and image」は「In the target architecture」として「a sandbox always launches a resolved digest」と書く。現行は template 名を受け取り、`ImageDigest` は省略できる（`B/internal/domain/types.go:72`）。
 3. **脅威モデルの記述に未実装がある**。`B/docs/THREAT_MODEL.md`「Network and credential boundary」は gateway が rate と concurrency の上限を課すと書くが、`B/internal/connector/broker.go` には byte 数の上限しか無い。ADR 0003 と `ARCHITECTURE.md` は同じものを private profile の要件（未着手）としている。
-4. **egress の既定拒否を資格確認で確かめていない**（§3.2）。
+4. **確認した経路に egress の遮断を検証する手順が無かった**。要求の組立てを確認する単体試験はある。パケットが実際に遮断されることは未確認（§3.2）。
 5. **host の firewall はゲストの egress を許す**（§3.2）。
 6. **connector に「資格確認済み」の状態は無い**。`service.go:318-321` の status は `registered_unenforced` か `broker_configured_unqualified`。
 7. **パッチの枚数**。`B/docs/ARTIFACT-SUPPLY-CHAIN.md` は「the 23 local patches」と書くが、`B/third_party/e2b-runtime/patches/` と `B/deploy/single-host/engine.lock` の digest は 24 である。
@@ -355,16 +355,16 @@ hatai の判断を要するもの。
 2. 概念 3 の standby を入れるか。使い捨て container のままでは要らない。
 3. 概念 5 の (b)(c) の文書の書式を新規 Issue にするか、#184・#210 の PR に含めるか。
 4. 概念 8 の提供元の ID の間接層は、外部の提供元を使うかどうかの判断（#184 の対象外）と並べて決める必要がある。先に間接層だけ決めるか。
-5. 概念 7 の lease を環境変数で渡す形を採るか（ADR-0013 の許可リストとの関係）。#190 で扱う。
+5. 概念 7 の資格情報を sandbox へ届ける経路。環境変数で渡す形は ADR-0013 の規則により選択肢から外した。#190 で扱う。
 
 調査側で確かめられなかったもの。
 
-- engine がパケットを落とす実装（§3.2）。実行していないので未確認。
-- Brezel の `qualify.sh` 以外の資格確認の script（benchmark、host の再起動の drill、`B/deploy/qualification/`）に egress の検査があるか。未確認。
+- engine がパケットを落とす実装（§3.2）。実行していないので未確認。engine 側（upstream の E2B Runtime と `B/third_party/e2b-runtime/patches/`）に遮断の実装とその試験があるかは読んでいない。パッチ 24 枚の名前に egress や network は無い。
 - `B/internal/node/relay_server.go` と `relay_client.go` の再接続の詳細。`AcquireOperation` と `ReplayCache` は読んだが、relay 経由のコマンドの再接続が in-process の `recoverGuestProcess` と同じかは読んでいない。
 - infercrane/infercrane の認証 (`a.auth`) の中身と、`managedsandbox/reconciler.go` の `cleanup_pending` の回収。未確認。
 
 ## 9. 使ったスキル
 
 - `investigate-bug`
-- `write-pull-request`（報告の Draft PR を出すとき）
+- `write-pull-request`（報告の Draft PR を出すときと、PR 本文の更新）
+- `receiving-code-review`（PR #1144 の review round 1 の指摘を確かめて直すとき）
