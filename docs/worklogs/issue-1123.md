@@ -91,3 +91,19 @@
 5. 改善案: docs/agents/investigate-bug-details.md の「手順 3 の詳細: 証拠の集め方」に「ソース内の属性を数えるときは、クレートの入口とモジュール単位の両方をファイル単位で検索し、数えた範囲を書く」を足す。
 
 使ったスキル: `implement-issue`（手順 9）、`ja-text-communication`
+
+## 失敗の筋の見直し（round 3 の nit 対応・2 回目）
+
+変化なし（理由: round 3 の nit 対応へのレビューの `[文書のずれ]` の nit 1 件は、`allow` を指定する属性の内訳を正確にするもので、失敗の筋とその確かめ方は round 2 の最終から変わらない）。
+
+## 実装者メモ（round 3 の nit 対応・2 回目）
+
+対象 head: 95e2dfffc1d4e6c937191b4d73f0c74d0e678e5c
+
+1. 詰まった箇所: `docs/worklogs/2026-12-11-rust-skills-beautifulrust-diff.md` の 2.4 節の属性の一覧。`allow` を指定する属性 8 箇所をすべて `#[allow(...)]` と書いていたが、`crates/pelway-contract/src/ledger.rs:431` は `#[cfg_attr(not(test), allow(dead_code))]` だった（round 3 の nit 対応へのレビューの `[文書のずれ]` の nit）。前回の見直しでは `#![forbid(unsafe_code)]` だけを検索し直し、同じ行にある `allow` の属性は検索し直さなかった。調査対象のコミット（`ccb7a2cb`）の木で `allow(` を指定する属性を検索し直し、内訳（`#[allow(...)]` が 7 箇所、`cfg_attr` が 1 箇所）を書いた。
+2. 曖昧だった文: 「`#[allow(...)]` 8 箇所（`crates/pelway-gateway/src/acp.rs` に 4、`crates/dev-llm-eval/src/lib.rs` に 2、`crates/pelway-contract/src/ledger.rs:431`、`crates/pelway-llm/tests/gateway.rs:695`）です。」（調査の時点で自分で書いた docs/worklogs/2026-12-11-rust-skills-beautifulrust-diff.md の 2.4 節）
+3. 仮定と解釈: 「`allow` を指定する属性」は、`#[allow(...)]` の形の属性と、`#[cfg_attr(..., allow(...))]` の形で `allow` を指定する属性の両方を数えるとした。4.2 の `allow_attributes` の行の「直す箇所は 8 箇所」と同じ集合だと解釈した。
+4. 足りなかった情報・検証手段: 前回の見直しで `allow` の属性を検索し直さなかったこと。今回は `git grep -nE '#!?\[(cfg_attr\([^]]*\)?, *)?allow\(' ccb7a2cb -- 'crates/*.rs'` で 8 箇所を確認した。3.1 の計測と同じ 3 本の出力（`clippy.json`、`clippy-gw.json`、`clippy-ct.json`）を合わせた `clippy::allow_attributes` の指摘も、同じ 8 箇所（本体 7、テスト・例 1）だった。
+5. 改善案: docs/agents/investigate-bug-details.md の「手順 3 の詳細: 証拠の集め方」の前回の改善案に「条件付きの形（`cfg_attr` の中で指定される `allow` など）も含める」を足す。
+
+使ったスキル: `implement-issue`（手順 9）、`ja-text-communication`
