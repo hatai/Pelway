@@ -172,3 +172,14 @@ judge が fix-forward と判定した PR は、2026-11-06〜2026-11-12 が #68�
 - 失敗の筋: archive 復元がローカルの cache と入力ファイルを正しい信用境界で扱わず、別の保存先 Issue の outcomes を持ち込む・所有者専用の抽出内容を広げる・通常ファイル以外の入力で待ち続ける。
   確かめ方: `scripts/tests/review-improvement.test.sh` で、別 state issue の cache を復元しないこと、復元 extract と再作成 cache の mode 600、通常ファイル以外の拒否を確かめる。
 
+## 実装者メモ（round 4）
+
+対象 head: 5c56816eb96708bdc8a86444de59a5e7dbff4227
+
+1. 詰まった箇所: `scripts/review-improvement`: 復元元の provenance、atomic 置換後の権限、通常ファイルの検査が同じ復元経路に集まっていた。先に書いた 4 件の回帰テストは実装修正前に終了コード 1 で失敗し、修正後は 58 件とも通った。
+2. 曖昧だった文: 「対象週の機械記録だけがすでにあり、ローカルに extract.json だけがあるときは、cache の classification.json をその週の入力に復元する。」（`docs/agents/command-team-details.md`「候補化と効果測定の記録」）
+3. 仮定と解釈: cache は復元権威ではなく、現在の `--repo`・`--state-issue` から取得して作成者・未編集・完全性を確認した機械記録だけを復元元にすると置いた。ローカルの機械記録は非公開リポジトリ由来の本文を含みうるため、既存ファイルが広い権限でも 0600 を超えない atomic 置換にし、従来の umask 互換より strict 側を選んだ。
+4. 足りなかった情報・検証手段: 既存ファイルの mode だけでは、利用者が意図して広げた権限か以前の writer が残した権限かを区別できなかった。GitHub の必須チェックは Draft 抑止で未実行のため、引き続きローカル verify が検証根拠になる。
+5. 改善案: `docs/agents/command-team-details.md`の「候補化と効果測定の記録」に「復元元は cache ではなく現在の repo/state issue から検証した完全な機械記録」と足す。
+
+使ったスキル: implement-issue, write-pull-request
