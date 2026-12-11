@@ -183,3 +183,15 @@ judge が fix-forward と判定した PR は、2026-11-06〜2026-11-12 が #68�
 5. 改善案: `docs/agents/command-team-details.md`の「候補化と効果測定の記録」に「復元元は cache ではなく現在の repo/state issue から検証した完全な機械記録」と足す。
 
 使ったスキル: implement-issue, write-pull-request
+
+## 実装者メモ（round 5）
+
+対象 head: fdf5de138b4f99986bc0776d90f58ee033541b56
+
+1. 詰まった箇所: `docs/agents/review-outcome-metrics.md`: pr-size が上限ちょうどのため、集計時期と参照接頭辞の説明を同じ行数の文へ置き換えた。
+2. 曖昧だった文: 「週次手順を扱う PR #1140 で両方の記述をそろえてください。」（PR #1128 review 6299536131・6296250553）
+3. 仮定と解釈: `docs/agents/command-team-details.md` は split-plan で PR #1140 の範囲なので、この PR では触らず、レビュー担当が指定した PR #1140 で正本をそろえると解釈した。それ以外の `[文書のずれ]` はこの PR で直す。
+4. 足りなかった情報・検証手段: `mise run verify` は yank された `owned_ttf_parser 0.25.1` の `deny-check` で止まり、変更を退避した同じツリーでも再現した。Issue #1148 の修正待ちなので、push は `PELWAY_AGENT_SKIP_VERIFY_GATE=1` で行う。
+5. 改善案: `docs/agents/implement-issue-details.md`の「修正依頼の round」に「レビュー担当が nit の修正先を別 PR と指定したときは、ラウンドサマリーに帰属を書く」と足す。
+
+使ったスキル: implement-issue, receiving-code-review
