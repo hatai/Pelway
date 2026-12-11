@@ -218,9 +218,11 @@ write("comments-123.json", [
     comment(123, 803, QA_BOT, "2026-11-15T13:00:00Z", qa_pass),
     comment(123, 804, QA_BOT, "2026-11-15T14:00:00Z", "QA: fail\nsha: bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\nrun: https://github.com/hatai/Pelway/actions/runs/99999\n", updated="2026-11-15T14:30:00Z"),
     comment(123, 805, {"login": "hatai", "type": "User"}, "2026-11-15T15:00:00Z", "QA: fail\nsha: bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\nrun: https://github.com/hatai/Pelway/actions/runs/88888\n"),
-    comment(123, 807, DEV_BOT, "2026-11-10T11:05:00Z", "[review-request] head: " + "b" * 40 + " to: codex\n\n本文の続き"),
+    comment(123, 807, DEV_BOT, "2026-11-10T11:05:00Z", "[review-request] head: " + "b" * 40 + " to: codex"),
     comment(123, 808, QA_BOT, "2026-11-10T11:06:00Z", "[review-request] head: " + "b" * 40 + " to: codex\n"),
-    comment(123, 809, DEV_BOT, "2026-11-10T11:07:00Z", "[review-request] 形式の違う委託記録\n"),
+    comment(123, 809, DEV_BOT, "2026-11-10T11:07:00Z", "[review-request] head: " + "c" * 40 + " to: codex 追記"),
+    comment(123, 810, DEV_BOT, "2026-11-10T11:08:00Z", "[review-request] head: " + "b" * 40 + " to: codex", updated="2026-11-10T11:09:00Z"),
+    comment(123, 811, {"login": "pelway-dev[bot]", "type": "User"}, "2026-11-10T11:10:00Z", "[review-request] head: " + "b" * 40 + " to: codex"),
 ])
 write("comments-124.json", [])
 write("comments-125.json", [])
