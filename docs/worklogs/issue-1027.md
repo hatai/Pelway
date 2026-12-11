@@ -209,3 +209,46 @@ round 4 のレビュー（claude 1 件のセキュリティ must-fix）への対
   確かめ方: `scripts/tests/review-extract.test.sh` の `same input produces byte-identical output` と `input ordering does not change the output`。
 
 テストは先に書き、round 4 の実装で 2 件 FAIL（悪意の run が PR 153 に入る）を確かめてから実装した（red の証拠）。
+
+## 失敗の筋の見直し（round 6）
+
+round 5 のレビュー（claude run 7594217213、codex run 7596214093）で、次の 4 件が must-fix として残った。いずれも、入力の帰属を誤るか、実際にあった push を落とすと、待ち時間の分布と週次ダイジェストの入力が印の無いまま変わるという筋である。
+
+- 同じリポジトリの別ブランチから来た notify の run を、ブランチ名と時刻だけで PR に結び付けていた。
+- B、C、B の順に短時間で push したとき、notify の重複除外または verify だけの連なりの圧縮で最後の B を落としていた。
+- notify で前の push が確定した後でも、verify の run だけで見えた遷移を「最初の push かどうか分からない」ものとして扱っていた。
+- opened の notify で head repository が違う入力を落とす否定形の fixture がなく、round 5 のリポジトリ照合が opened 側でも外れたまま戻る可能性があった。
+
+## 実装者メモ（round 6）
+
+対象 head: acce998982e777b5d99a341b8f3dc2c5d039aaa3
+
+round 5 のレビューで残った 4 件の must-fix への対応。親 PR #1097 は head `b07882a61ce9111f5f14508c0d3bbd687f64b531` に固定し、この修正は split-plan に従って子ブランチへ積んだ。
+
+### 変えたこと
+
+- notify の run を PR に結び付ける条件を、ブランチ名・`head_repository.id`・その時刻に開いていた PR の 3 つが一意にそろう場合に限定した。開いていた PR が複数ある場合や 1 件もない場合は、その run を落とす。synchronize と opened の両方で同じ判定を使う。
+- notify と verify の run を時刻順に 1 本へ並べてから、push の遷移と重複を判定するようにした。verify だけの連なりで圧縮せず、間に別の head がある run は重複と見なさない。これにより B、C、B の順に戻った push の最後の B を残す。
+- 遷移の判定で「その時点までに head が分かっていたか」を保持するようにした。notify で前の push が確定している場合、その後に verify の run だけで見えた遷移を `opening_ambiguous` にしない。作成時の head が分からない最初の遷移は、従来どおり `opening_ambiguous` にする。
+- 同じリポジトリの別ブランチ、close 後、reopen の隙間、head repository の違う opened、短時間の B・C・B、verify だけで前の head へ戻る入力の fixture を足した。
+
+1. 詰まった箇所: `mise run verify` が `.agents/skills/verify-pelway` の試験で失敗した。原因はこの環境の `/tmp` の所有者が `nobody` で、`verify-run` のディレクトリ所有者の検査が一時ディレクトリを拒否したことである。実装差分とは無関係に親 head でも同じ失敗が出たため、worktree 内のユーザー所有ディレクトリを `TMPDIR` に指定して再実行し、exit 0 を確かめた。`agent-gh` の積層ブランチ用 `gh-merge-base` は、共通 `.git/config` が読み取り専用で恒久設定にできなかった。`scripts/agent-gh` が Git push と同じ設定範囲として扱う `GIT_CONFIG_PARAMETERS` に、この push に限って `branch.agent/1027-review-wait-metrics-attribution.gh-merge-base=agent/1027-review-wait-metrics` を渡し、push 時の一時フックは外さずに通した。
+2. 曖昧だった文: なし。
+3. 仮定と解釈: notify の run で opened の記録も synchronize の記録も、同じブランチを使う PR が時刻上複数ある場合は一意に帰属できない入力として落とす。正確な記録を増やすより、誤った記録を入れないことを優先する。verify の run について、round 5 の必須修正は notify の帰属と遷移の判定に限られると読んだため、verify の `pull_requests[].number` 経路に `head_repository` 照合を追加する Claude の nit はこの子 PR の必須範囲に入れなかった。
+4. 足りなかった情報・検証手段: `red-check` で重ねる試験ファイルを `--keep` に指定しないと、親実装ではなく親時点の試験を実行するだけになることを最初見落とした。正しく `scripts/tests/review-extract.test.sh` を重ねると、親 head で 11 件の異なる回帰試験が失敗した。出力の `FAIL` は 22 行だが、この試験は終了時に失敗名をもう一度一覧するため、同じ 11 件が 2 回ずつ出たものである。
+5. 改善案: `scripts/red-check` を使う検証記録では、重ねたファイルと重ねなかったファイルをコマンドと一緒に書く。積層ブランチでは `gh-merge-base` をどう設定したかを、恒久設定か一時設定かも含めて実装者メモに残す。
+
+使ったスキル: `implement-issue`（`.agents/skills/implement-issue`）。輸入スキル `tdd` は試行の指定がないため未使用。
+
+## 失敗の筋（round 6 の最終）
+
+- 失敗の筋: notify の run をブランチ名や表示名だけで PR に結び付けると、同じリポジトリの別ブランチ・close 後・reopen の隙間の run が混ざり、実際には別 PR か無効な入力の push 時刻がこの PR の待ち時間に入る。
+  確かめ方: `scripts/tests/review-extract.test.sh` の `drops a notify run for a same-branch PR that was not open then`、`drops a notify run after its PR closed`、`drops an opened notify run from another branch in the same repository`、`drops a synchronize notify run from another branch in the same repository`。
+- 失敗の筋: opened の notify で head repository を照合しないと、fork から `run-name` を書き換えた入力が PR 作成時の head を偽装し、最初の push の区別と待ち時間の起点が変わる。
+  確かめ方: `scripts/tests/review-extract.test.sh` の `drops an opened notify run whose head repository does not match the PR repo`。
+- 失敗の筋: notify と verify の統合で別の head をはさむ run を重複と見なすと、B、C、B の順に push した最後の B や verify だけで前の head へ戻る push が静かに欠け、その push に対する再レビュー待ち時間が観測不能になる。
+  確かめ方: `scripts/tests/review-extract.test.sh` の `keeps rapid B C B pushes within the notify dedupe window`、`keeps a verify-only push back to an earlier head when notify shows a sha change in between`、`keeps a push returning to an earlier head (B C B) with overlapping verify runs`。
+- 失敗の筋: notify で前の push が確定した後の遷移まで `opening_ambiguous` にすると、実際には観測できた push が分布から外れ、母数と中央値・p95 が小さく歪む。
+  確かめ方: `scripts/tests/review-extract.test.sh` の `keeps a verify-only transition after a confirmed notify push without opening ambiguity`。
+
+テストは先に書き、`scripts/red-check agent/1027-review-wait-metrics --keep scripts/tests/review-extract.test.sh -- bash scripts/tests/review-extract.test.sh` で親 head の実装に対して 11 件の異なる回帰試験が失敗することを確かめてから実装した（red の証拠）。修正後は同じ試験ファイルの 89 件の check が exit 0 で通った。
