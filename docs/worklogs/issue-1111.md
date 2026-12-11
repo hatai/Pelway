@@ -90,3 +90,15 @@
   確かめ方: `scripts/tests/review-improvement.test.sh` の `restore rejects an extraction whose repo changes after the initial scan`。復元直前の照合を外す変異でこの試験が失敗することを確かめた。
 - 失敗の筋: cache のルートや週ディレクトリが symlink だと、cache の書き込みが検証した作業ディレクトリの外へ出る。
   確かめ方: `scripts/tests/review-improvement.test.sh` の `archive rejects a symlinked cache root` と `archive rejects a symlinked cache week`。`open_child_dir` から `O_NOFOLLOW` を外す変異で両方の試験が失敗することを確かめた。
+
+## 実装者メモ（round 4）
+
+対象 head: 6bd97bd32f3be6a2ce38e43ed624d3631f2ae0c6
+
+1. 詰まった箇所: `scripts/tests/review-improvement.test.sh`: 復元時の repository 照合は既存の試験が初回の走査で止まる形しか確かめておらず、復元側の照合が無くても通っていた。cache 開放の symlink 拒否も同じで、防御はあるが試験が支えていなかった。
+2. 曖昧だった文: 「初回の走査後に復元対象の抽出元が変わる条件で、復元側が終了コードで失敗を返し、分類を書き込まないことを確かめてください。」（PR #1149 review 6301601578）
+3. 仮定と解釈: 単一の run の内側で入力が変わる条件は並行する書き換えでのみ起きると解釈し、`load_weeks` を包む fault injection で走査後の差し替えを再現した。試験の追加が目的の指摘なので、変異検証で試験が防御を捉えることを確かめるまでを対応と置いた。
+4. 足りなかった情報・検証手段: mutation testing の仕組みは repo に無く、防御を一時的に外して試験が落ちることを手で確かめる形にとどまる。
+5. 改善案: `docs/agents/implement-issue-details.md` の「手順 6 の詳細」に「防御の試験を足す指摘では、防御を外す変異で試験が落ちることを確かめ、確かめたことを PR 本文に書く」と足す。
+
+使ったスキル: implement-issue, receiving-code-review, tdd（seam: `scripts/review-improvement` の復元と cache 開放の境界）
