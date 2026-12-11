@@ -29,7 +29,7 @@ and dropped, so a closed PR never absorbs the runs of a later PR reusing its bra
 `review_requests` lists unedited pelway-dev[bot] Bot comments whose first line is exactly `[review-request] head: <sha> to: <agent>`;
 it is the closest observable proxy for when a review round started, tied to the reviewed head.
 The top-level `workflow_runs` object records per-workflow fetch status: `ok` or `not-found`. When a workflow does not exist
-in the target repo (the API answers 404), extraction continues with empty run history for it and the status says `not-found`;
+in the target repo (the fetch failure text indicates `404` or `Not Found`), extraction continues with empty run history for it and the status says `not-found`;
 other fetch failures remain fatal. Rounds use round-summary
 intervals when available, head order when summaries are missing. `round_assignment` records the review's position relative to the summaries at
 posting time: `after-last-summary` means it arrived after the last summary, even when same-head folding moves it

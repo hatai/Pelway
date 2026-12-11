@@ -188,7 +188,7 @@ round 4 のレビュー（claude 1 件のセキュリティ must-fix）への対
 ## 失敗の筋（round 5 の最終）
 
 - 失敗の筋: notify の run を表示名だけで PR に結び付けると、fork から `run-name` を書き換えた PR で任意の PR の正確な push 記録・作成時の head・抽出対象を偽装でき、待ち時間の分布と週次ダイジェストの入力がエラーも印も無く変わる。
-  確かめ方: `scripts/tests/review-extract.test.sh` の `drops a notify run whose head repository does not match the PR repo`。
+  確かめ方: `scripts/tests/review-extract.test.sh` の `drops a notify run whose head repository does not match the PR repo` と `drops an opened notify run whose head repository does not match the PR repo`。
 - 失敗の筋: verify の run をブランチ名と現在の状態だけで PR に結び付けると、reopen した PR・同じブランチを使う別 PR・フォークの同名ブランチの run が混ざり、push の時刻が歪むか静かに欠ける。
   確かめ方: `scripts/tests/review-extract.test.sh` の `attributes same-branch runs to the PR open at the run time using reopen history`、`attributes a run in the reopened gap to the then-open same-branch PR`、`drops runs outside every open window on a shared branch`、`drops a same-branch run whose head repository does not match the PR repo`、`ignores pull request links to a PR not yet open at the run time`。
 - 失敗の筋: 作成時の head が分からないとき、最初の run を push と確定したり逆に捨てたりして、件数と待ち時間が両方向に歪む。作成直後 2 分以内の推定では、作成の 90 秒後に来た実際の push を opening の run と誤って落とす。
@@ -239,6 +239,10 @@ round 5 のレビューで残った 4 件と、親 PR #1097 の round 6 レビ�
 4. 足りなかった情報・検証手段: `red-check` で重ねる試験ファイルを `--keep` に指定しないと、親実装ではなく親時点の試験を実行するだけになることを最初見落とした。正しく `scripts/tests/review-extract.test.sh` を重ねると、親 head で 11 件の異なる回帰試験が失敗した。出力の `FAIL` は 22 行だが、この試験は終了時に失敗名をもう一度一覧するため、同じ 11 件が 2 回ずつ出たものである。round 6 の委託記録では、編集済み・自由文付き・Bot でない fixture を足した時点で、実装前に同じ 2 件の check が落ちることを確かめた。
 5. 改善案: `scripts/red-check` を使う検証記録では、重ねたファイルと重ねなかったファイルをコマンドと一緒に書く。積層ブランチでは `gh-merge-base` をどう設定したかを、恒久設定か一時設定かも含めて実装者メモに残す。
 
+親 PR #1097 の codex approve に残った `[文書のずれ]` 3 件は、hatai の未編集の決定（https://github.com/hatai/Pelway/issues/1027#issuecomment-7621873592 ）で子 PR の基準へ移した。skill `implement-issue` 手順 9 の既定（親 PR で直して再レビュー）からの逸脱は、親 PR の head を固定したまま進め、この子 PR で説明文と実装の対応をそろえる範囲に限る。
+`scripts/review-extract` 冒頭の通知帰属と B/C/B の説明は、この子 PR の帰属・重複判定の実装で説明どおりになったため本文は変えない。
+`scripts/review-extract` 冒頭の 404 の説明は失敗文の `404` / `Not Found` 判定にそろえ、round 5 の失敗の筋の確かめ方は opened の否定 fixture `drops an opened notify run whose head repository does not match the PR repo` も明示した。
+
 使ったスキル: `implement-issue`（`.agents/skills/implement-issue`）。輸入スキル `tdd` は試行の指定がないため未使用。
 
 ## 失敗の筋（round 6 の最終）
@@ -255,3 +259,10 @@ round 5 のレビューで残った 4 件と、親 PR #1097 の round 6 レビ�
   確かめ方: `scripts/tests/review-extract.test.sh` の `extracts review-request delegation comments tied to heads`、`ignores review-request-shaped comments by other authors or malformed bodies`。
 
 テストは先に書き、`scripts/red-check agent/1027-review-wait-metrics --keep scripts/tests/review-extract.test.sh -- bash scripts/tests/review-extract.test.sh` で親 head の実装に対して round 5 時点は 11 件、round 6 の委託記録を含む最終形では 13 件の異なる回帰試験が失敗することを確かめてから実装した（red の証拠）。委託記録の fixture も先に足し、編集済み・自由文付き・Bot でない入力のそれぞれで実装前の失敗を確かめた。修正後は同じ試験ファイルの 89 件の check が exit 0 で通った。
+
+## 過去4週の再照合（round 6 の最終）
+
+最終記録は Issue #1027 のコメント（https://github.com/hatai/Pelway/issues/1027#issuecomment-7618514926 ）に投稿した。対象は UTC 2026-11-12〜2026-12-09（両端を含む 28 日分）で、コマンドは `scripts/review-extract --start 2026-11-12 --end 2026-12-09 --jobs 16`、exit 0・stderr 空だった。
+`review_requests` は厳密化前の 1341 件から 1236 件に減り、作成→初回レビュー着手は n=198・中央値 10.8 分・p95 1421.3 分、push→再レビュー着手は n=532・中央値 8.4 分・p95 84.8 分だった。
+期間内作成 PR 435 件のうち委託記録の無いものは 237 件（記録開始前 82 件、開始後 155 件）。期間内 push 2301 件のうち分布に入ったのは 532 件、委託記録の無いものは 1463 件（5 分以内に次の push で置き換わったものを 660 件含む）、`opening_ambiguous` は 306 件だった。
+push イベント集合は round 5・round 6 の修正前の最終照合と同じ 2301 件で、ソース内訳は notify 494 件・verify 1807 件。分布の変化は `[review-request]` の厳密化によるもので、2026-12-09 終了時点で未委託の区間は右側打ち切りである。
