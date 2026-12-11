@@ -166,13 +166,17 @@ def machine_week(week):
     extract = {"schema_version": week["extract"].get("schema_version", 2), "prs": [{"rounds": [{"reviews": reviews}], "qa_verdicts": qa}], "bug_investigations": list(investigations.values())}
     if isinstance(week["extract"].get("outcomes"), dict):
         extract["outcomes"] = week["extract"]["outcomes"]
+    classification_schema = week["classification"].get("schema_version", 2)
     classification = {
-        "schema_version": 2,
+        "schema_version": classification_schema,
         "classifications": classifications,
         "non_findings": week["classification"].get("non_findings", []),
         "escapees": escape_rows,
         "non_escapees": week["classification"].get("non_escapees", []),
     }
+    if classification_schema == 3:
+        classification["outcome_rubric_version"] = week["classification"].get("outcome_rubric_version")
+        classification["outcome_judgments"] = week["classification"].get("outcome_judgments", [])
     return {"schema_version": 1, "start": week["start"].isoformat(), "end": week["end"].isoformat(), "extract": extract, "classification": classification}
 def week_record_marker(record, part, total, digest):
     return f"<!-- review-improvement-weekly-record version=1 start={record['start']} end={record['end']} part={part}/{total} sha256={digest} -->"
@@ -275,6 +279,7 @@ def same_record_identity(local_record, archived_record):
     return (
         canonical_json(local_record.get("classification")) == canonical_json(archived_record.get("classification"))
         and positive_finding_ids(local_record) == positive_finding_ids(archived_record)
+        and canonical_json(local_record.get("extract", {}).get("outcomes")) == canonical_json(archived_record.get("extract", {}).get("outcomes"))
     )
 def sync_weekly_records(args, local_weeks, cache_dir=None, report_archived=False):
     archived, incomplete = archived_weeks(args.agent_gh, args.repo, args.state_issue)
@@ -289,7 +294,7 @@ def sync_weekly_records(args, local_weeks, cache_dir=None, report_archived=False
             if report_archived:
                 action = {"action": "already-archived", "week": f"{week['start'].isoformat()}..{week['end'].isoformat()}"}
                 if not same_record_identity(machine_week(week), archived[key]["record"]):
-                    action.update({"action": "archive-conflict", "reason": "local classification or finding ids differ from the archived weekly record"})
+                    action.update({"action": "archive-conflict", "reason": "local classification, finding ids, or outcomes differ from the archived weekly record"})
                 actions.append(action)
             continue
         combined[key] = week
@@ -322,7 +327,9 @@ def restore_archived_classifications(digest_dir, cache_dir):
         if path.is_symlink(): die(f"digest week dir must not be a symlink: {path}")
         if not (path / "extract.json").exists() or (path / "classification.json").exists(): continue
         source = cache / path.name / "classification.json"
-        if not source.exists(): continue
+        source_extract = cache / path.name / "extract.json"
+        if not source.exists() or not source_extract.exists(): continue
+        write_text_no_follow(path / "extract.json", source_extract.read_text(encoding="utf-8"))
         write_text_no_follow(path / "classification.json", source.read_text(encoding="utf-8"))
         restored.append({"action": "restore", "week": path.name})
     return restored
@@ -353,7 +360,32 @@ def finding_index(extraction):
                     }
     return indexed
 def classification_rows(week):
-    if week["classification"].get("schema_version") != 2: die(f"classification schema_version must be 2: {week['name']}")
+    schema_version = week["classification"].get("schema_version")
+    if schema_version not in {2, 3}: die(f"classification schema_version must be 2 or 3: {week['name']}")
+    candidates = week["extract"].get("outcomes", {}).get("candidates") if isinstance(week["extract"].get("outcomes"), dict) else None
+    if schema_version == 3:
+        if week["classification"].get("outcome_rubric_version") != 1: die(f"classification outcome_rubric_version must be 1: {week['name']}")
+        outcome_rows = week["classification"].get("outcome_judgments")
+        if not isinstance(outcome_rows, list): die(f"classification.outcome_judgments must be a list: {week['name']}")
+        if outcome_rows and candidates is None: die(f"outcome judgments require outcome candidates: {week['name']}")
+        required = set()
+        if candidates is not None:
+            if not isinstance(candidates, list): die(f"outcomes.candidates must be a list: {week['name']}")
+            for row in candidates:
+                if not isinstance(row, dict) or not isinstance(row.get("id"), str) or not row.get("id"): die(f"invalid outcome candidate row: {week['name']}")
+                if row["id"] in required: die(f"duplicate outcome candidate id: {week['name']}")
+                required.add(row["id"])
+        seen = set()
+        for row in outcome_rows:
+            causes = row.get("cause_prs") if isinstance(row, dict) else None
+            valid_causes = isinstance(causes, list) and all(isinstance(cause, int) and not isinstance(cause, bool) and cause > 0 for cause in causes)
+            basis = row.get("basis") if isinstance(row, dict) else None
+            valid_basis = isinstance(basis, str) and bool(basis.strip())
+            valid_candidate = isinstance(row, dict) and (candidates is None or row.get("candidate_id") in required)
+            if not valid_candidate or row.get("judgment") not in {"revert", "fix_forward", "not_outcome", "cannot_judge"} or not valid_causes or not valid_basis: die(f"invalid outcome judgment row: {week['name']}")
+            if row.get("candidate_id") in seen: die(f"duplicate outcome judgment: {week['name']}")
+            seen.add(row.get("candidate_id"))
+        if candidates is not None and seen != required: die(f"outcome judgments do not cover extraction candidates: {week['name']}")
     rows = week["classification"].get("classifications")
     if not isinstance(rows, list): die(f"classification.classifications must be a list: {week['name']}")
     indexed = finding_index(week["extract"])

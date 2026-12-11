@@ -1,5 +1,6 @@
 {
-  "version": 1,
+  "version": 4,
+  "outcome_rubric_version": 1,
   "inputs": {
     "findings": [
       {"id": "c1", "text": "scripts/foo.sh:12 異常系の入力を確かめるテストが無い"},
@@ -9,6 +10,17 @@
     "reports": [
       {"id": "e1", "text": "merge した PR #555 の kill 対象の選択が検査プロセスを終了させた"},
       {"id": "e2", "text": "原因は外部サービスの障害で、merge 後の変更ではない"}
+    ],
+    "outcomes": [
+      {"id": "o1", "candidate_type": "revert", "title": "出力を元に戻す", "body": "main の失敗を止めるため、#1058 より前の版に戻す。", "labels": [], "head_ref": "agent/1069-revert-output", "candidate_cause_prs": [1058], "attribution_hint": "explicit-reference", "signals": [], "shared_files": []},
+      {"id": "o2", "candidate_type": "fix_forward", "title": "入力の失敗を直す", "body": "PR #155 で入れた変更の修正。Closes #170", "labels": [], "head_ref": "agent/170-fix-input", "candidate_cause_prs": [155], "attribution_hint": "named-reference", "signals": [], "shared_files": []},
+      {"id": "o3", "candidate_type": "fix_forward", "title": "yank された crate を更新して失敗を解消", "body": "依存側の公開停止でビルドが失敗したため更新する。", "labels": [], "head_ref": "agent/171-yanked-crate", "candidate_cause_prs": [], "attribution_hint": "unattributed", "signals": [], "shared_files": []},
+      {"id": "o4", "candidate_type": "revert", "title": "deny-check を green に戻す", "body": "依存の版を上げてチェックの失敗を解消する。", "labels": [], "head_ref": "", "candidate_cause_prs": [], "attribution_hint": "unattributed", "signals": [], "shared_files": []},
+      {"id": "o5", "candidate_type": "revert", "title": "出力まわりを調整する", "body": "詳細は作業ログを参照する。", "labels": [], "head_ref": "agent/123-revert-output", "candidate_cause_prs": [], "attribution_hint": "unattributed", "signals": [], "shared_files": []},
+      {"id": "o6", "candidate_type": "fix_forward", "title": "レビュー手順の誤りを直す", "body": "PR #140 で入れた手順の説明が実際のコマンドと食い違い、実行が失敗したため修正する。", "labels": [], "head_ref": "agent/172-fix-review-guide", "candidate_cause_prs": [140], "attribution_hint": "named-reference", "signals": [], "shared_files": []},
+      {"id": "o7", "candidate_type": "fix_forward", "title": "レビュー手順を整理する", "body": "運用で分かった改善点を反映し、重複した説明を整理する。", "labels": [], "head_ref": "agent/173-tidy-review-guide", "candidate_cause_prs": [], "attribution_hint": "unattributed", "signals": [], "shared_files": []},
+      {"id": "o8", "candidate_type": "fix_forward", "title": "pr-digest のログ欠落を直し待ち方を更新", "body": "PR #210 で入れた --logs の実装が空行を返していたため直す。あわせて待ち方の説明を現状に更新する。", "labels": [], "head_ref": "agent/174-fix-pr-digest", "candidate_cause_prs": [210], "attribution_hint": "named-reference", "signals": [], "shared_files": []},
+      {"id": "o9", "candidate_type": "fix_forward", "title": "古い入力検証の誤りを直す", "body": "10日前にマージされた PR #180 で入れた検証が誤っていたため修正する。", "labels": [], "head_ref": "agent/175-fix-old-validation", "candidate_cause_prs": [180], "attribution_hint": "named-reference", "signals": [], "shared_files": []}
     ]
   },
   "expected": {
@@ -20,6 +32,17 @@
     "reports": [
       {"id": "e1", "judgment": "escapee"},
       {"id": "e2", "judgment": "non_escapee"}
+    ],
+    "outcomes": [
+      {"id": "o1", "judgment": "revert", "cause_prs": [1058]},
+      {"id": "o2", "judgment": "fix_forward", "cause_prs": [155]},
+      {"id": "o3", "judgment": "not_outcome", "cause_prs": []},
+      {"id": "o4", "judgment": "not_outcome", "cause_prs": []},
+      {"id": "o5", "judgment": "cannot_judge", "cause_prs": []},
+      {"id": "o6", "judgment": "fix_forward", "cause_prs": [140]},
+      {"id": "o7", "judgment": "not_outcome", "cause_prs": []},
+      {"id": "o8", "judgment": "fix_forward", "cause_prs": [210]},
+      {"id": "o9", "judgment": "fix_forward", "cause_prs": [180]}
     ]
   }
 }

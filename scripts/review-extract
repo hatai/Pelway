@@ -24,11 +24,12 @@ whose review was submitted before the declaration.
 `docs/worklogs/bugs/<slug>/report.md` file, and carries the report body at the merge commit. It is input for the weekly
 escapee classification in docs/agents/review-finding-classes.md.
 
-`outcomes` lists revert and fix-forward remediation PRs merged in the range. The count is event-based so an archived
-week does not change when later PRs appear. Revert causes use GitHub's standard revert markers and explicit rollback
-references. Fix-forward causes use explicit causal PR references first; when no causal reference exists, a three-day
-same-file fallback is emitted as an estimate, ignoring lockfiles/changelogs/worklogs and files touched by more than one earlier PR in the window.
-`replay_cases` carries stable cause-PR identifiers for the replay evaluation set.
+`outcomes` lists broadly extracted revert and fix-forward candidates for remediation PRs merged in the range. These
+candidates are evidence rows only: keyword or regex hits are never counted as outcomes. The weekly outcome judge decides
+whether each candidate is a revert, a fix-forward, neither, or cannot be judged. Candidate extraction is event-based so an
+archived week does not change when later PRs appear. Cause numbers attached to candidates are deterministic resolution
+hints, not semantic judgments. `replay_case_candidates` carries stable cause-PR identifier candidates for the replay
+evaluation set.
 """
 import argparse
 import base64
@@ -50,17 +51,19 @@ SECTION_KINDS = {"## must-fix": "must-fix", "## 別 Issue": "separate-issue", "#
 RESOLUTION_RE = re.compile(r"^-\s+(?P<location>\S+)\s+(?P<marker>撤回|取り下げ|反論受入|反論受け入れ)\s*[:：]")
 LEDGER_HEADING = "## 撤回した指摘"
 REPORT_PATH_RE = re.compile(r"docs/worklogs/bugs/[^\s`)\]<>]+/report\.md")
-LINKED_ISSUE_RE = re.compile(r"(?:Part of|Closes)\s+#(\d+)")
-OUTCOME_RULES_VERSION = 1
+LINKED_ISSUE_RE = re.compile(r"(?:Part of|Closes)\s+#(\d{1,10})(?!\d)")
+OUTCOME_RULES_VERSION = 2
 FIX_FORWARD_WINDOW_DAYS = 3
-OUTCOME_COUNTING = "remediation-events-in-period"
-STANDARD_REVERT_RE = re.compile(r"\bReverts\s+(?:[\w.-]+/[\w.-]+)?#(\d+)", re.IGNORECASE)
+OUTCOME_COUNTING = "llm-judged-remediation-events-in-period"
+OUTCOME_CANDIDATE_EXTRACTION = "broad-signals-not-counted"
+STANDARD_REVERT_RE = re.compile(r"\bReverts\s+(?:(?P<repo>[\w.-]+/[\w.-]+))?#(?P<number>\d{1,10})(?!\d)", re.IGNORECASE)
 COMMIT_REVERT_RE = re.compile(r"\bThis reverts commit\s+([0-9a-f]{7,40})", re.IGNORECASE)
-JA_CAUSAL_ROLLBACK_RE = re.compile(r"(?<![\w/])#(\d+)\s*(?:(?:より前|以前)(?:の状態|の版)?|の状態|の版)[^\n#]{0,20}(?:戻し|戻す|戻った|巻き戻)|(?<![\w/])#(\d+)\s*(?:に戻し|に戻す|に戻った|へ戻し|へ戻す|へ戻った|(?:を)?元に戻し|(?:を)?元に戻す|巻き戻し|巻き戻す)")
+JA_CAUSAL_ROLLBACK_RE = re.compile(r"(?<![\w/])#(\d{1,10})(?!\d)\s*(?:(?:より前|以前)(?:の状態|の版)?|の状態|の版)[^\n#]{0,20}(?:戻し|戻す|戻った|巻き戻)|(?<![\w/])#(\d{1,10})(?!\d)\s*(?:に戻し|に戻す|に戻った|へ戻し|へ戻す|へ戻った|(?:を)?元に戻し|(?:を)?元に戻す|巻き戻し|巻き戻す)")
+JA_BROAD_TITLE_ROLLBACK_RE = re.compile(r"(?:戻す|戻し|戻った|巻き戻)", re.IGNORECASE)
 JA_TITLE_ROLLBACK_RE = re.compile(r"(?:版|バージョン|\d+(?:\.\d+)+|コミット|commit)[^。]{0,30}(?:(?:に|へ|元に)戻(?:す|して|った)|巻き戻(?:す|して|った))", re.IGNORECASE)
-EN_CAUSAL_ROLLBACK_RE = re.compile(r"\b(?:revert|rollback)\s+(?:of\s+)?#(\d+)|(?<![\w/])#(\d+)\s*(?:を)?\s*(?:revert|rollback)\b", re.IGNORECASE)
-FIX_WORD_RE = re.compile(r"(?:(?<!must-)(?<![a-z])(?:fix|fixes|fixed|hotfix|bugfix|regression)(?![a-z])|を修正|を直す|を直し|に直す|へ直す|を解消|を復旧|^修正[:：]\s*|修正する)", re.IGNORECASE)
-CAUSAL_FIX_REF_RE = re.compile(r"(?<![\w/])#(\d+)\s*(?:で入れた変更の修正|の変更の修正|の修正|を修正|を直す|を直し|が原因|の不具合を修正|で壊れた|で発生した問題を修正)|\bfix(?:es|ed)?\s+(?:of\s+)?#(\d+)|(?<![\w/])#(\d+)\s+(?:broke|caused|introduced)\b", re.IGNORECASE)
+EN_CAUSAL_ROLLBACK_RE = re.compile(r"\b(?:revert|rollback)\s+(?:of\s+)?#(\d{1,10})(?!\d)|(?<![\w/])#(\d{1,10})(?!\d)\s*(?:を)?\s*(?:revert|rollback)\b", re.IGNORECASE)
+FIX_WORD_RE = re.compile(r"(?:(?<!must-)(?<![a-z])(?:fix|fixes|fixed|hotfix|bugfix|regression)(?![a-z-])|を修正|を直す|を直し|に直す|へ直す|を解消|を復旧|^修正[:：]\s*|修正する)", re.IGNORECASE)
+CAUSAL_FIX_REF_RE = re.compile(r"(?<![\w/])#(\d{1,10})(?!\d)\s*(?:で入れた変更の修正|の変更の修正|の修正|を修正|を直す|を直し|が原因|の不具合を修正|で壊れた|で発生した問題を修正)|\bfix(?:es|ed)?\s+(?:of\s+)?#(\d{1,10})(?!\d)|(?<![\w/])#(\d{1,10})(?!\d)\s+(?:broke|caused|introduced)\b", re.IGNORECASE)
 IGNORED_OUTCOME_FILE_RE = re.compile(r"^docs/worklogs/|(^|/)(CHANGELOG[^/]*|CHANGES[^/]*|[^/]*\.lock|bun\.lockb|package-lock\.json|go\.sum|pnpm-lock\.yaml|yarn\.lock|Cargo\.lock)$", re.IGNORECASE)
 LEDGER_RE = re.compile(r"^-\s+(?P<location>\S+)\s+(?P<summary>.*?)（(?P<reason>反論による|再判定による|hatai の決定)[^）]*?撤回した round (?P<round>\d+)[^）]*）")
 def parse_ledger(line):
@@ -359,19 +362,22 @@ def pr_label_names(pr):
     if not isinstance(labels, list):
         return []
     return [item.get("name", "") for item in labels if isinstance(item, dict)]
-def outcome_event_base(kind, pr):
+def outcome_candidate_base(kind, pr):
     number = pr.get("number")
     return {
-        "id": f"outcome-{kind.replace('_', '-')}-pr-{number}",
-        "type": kind,
+        "id": f"outcome-candidate-{kind.replace('_', '-')}-pr-{number}",
+        "candidate_type": kind,
         "pr": number,
         "url": pr.get("html_url") or "",
         "title": pr.get("title") or "",
+        "body": pr.get("body") or "",
         "merged_at": pr.get("merged_at") or "",
         "merge_commit_sha": pr.get("merge_commit_sha"),
-        "cause_prs": [],
-        "attribution": "unattributed",
-        "evidence": [],
+        "labels": pr_label_names(pr),
+        "head_ref": pr_head_ref(pr),
+        "candidate_cause_prs": [],
+        "attribution_hint": "unattributed",
+        "signals": [],
         "shared_files": [],
     }
 def valid_cause_numbers(numbers, candidate, merged_by_number):
@@ -384,6 +390,11 @@ def valid_cause_numbers(numbers, candidate, merged_by_number):
         if parse_ts(cause.get("merged_at")) < candidate_merged:
             valid.append(number)
     return valid
+def numeric_match_group(match):
+    for group in match.groups():
+        if isinstance(group, str) and re.fullmatch(r"\d{1,10}", group):
+            return int(group)
+    return None
 def rollback_reference_targets(text, candidate, merged_by_number):
     targets = []
     evidence = []
@@ -393,78 +404,85 @@ def rollback_reference_targets(text, candidate, merged_by_number):
             evidence.append({"rule": rule, "text": outcome_text_clip(text, max(0, pos - 100), min(len(text), pos + 140))})
     for pattern in (JA_CAUSAL_ROLLBACK_RE, EN_CAUSAL_ROLLBACK_RE):
         for match in pattern.finditer(text):
-            number = next((int(group) for group in match.groups() if group is not None), None)
-            suffix = text[match.end():match.end() + 24]
-            if number is not None and not re.match(r"(?:事故|リスク|恐れ|可能性|ように|ないよう)", suffix):
+            number = numeric_match_group(match)
+            if number is not None:
                 add(number, "rollback-reference", match.start())
-    return valid_cause_numbers(targets, candidate, merged_by_number), evidence
-def detect_revert(pr, merged_by_number, merged_by_sha, merged_titles):
+    return targets, valid_cause_numbers(targets, candidate, merged_by_number), evidence
+def detect_revert(pr, merged_by_number, merged_by_sha, merged_titles, repo):
     title = pr.get("title") or ""
     body = pr.get("body") or ""
     branch = pr_head_ref(pr)
     text = title + "\n" + body
-    standard_numbers = [int(match.group(1)) for match in STANDARD_REVERT_RE.finditer(text)]
+    standard_matches = list(STANDARD_REVERT_RE.finditer(text))
+    standard_numbers = []
+    for match in standard_matches:
+        qualifier = (match.group("repo") or "").lower()
+        if qualifier and qualifier != repo.lower():
+            continue
+        standard_numbers.append(int(match.group("number")))
     evidence = []
-    if standard_numbers:
-        pos = text.find("Reverts")
+    if standard_matches:
+        pos = standard_matches[0].start()
         evidence.append({"rule": "standard-revert-reference", "text": outcome_text_clip(text, max(0, pos - 80), pos + 180)})
     commit_numbers = []
-    for match in COMMIT_REVERT_RE.finditer(text):
-        target = merged_by_sha.get(match.group(1).lower())
+    commit_matches = list(COMMIT_REVERT_RE.finditer(text))
+    for match in commit_matches:
+        sha = match.group(1).lower()
+        target = merged_by_sha.get(sha)
+        if target is None and len(sha) < 40:
+            matches = [number for full, number in merged_by_sha.items() if full.startswith(sha)]
+            target = matches[0] if len(matches) == 1 else None
         if target is not None:
             commit_numbers.append(target)
-            evidence.append({"rule": "reverted-commit", "text": outcome_text_clip(text, max(0, match.start() - 80), match.end() + 100)})
+        evidence.append({"rule": "reverted-commit", "text": outcome_text_clip(text, max(0, match.start() - 80), match.end() + 100)})
     quoted_numbers = []
-    quoted = re.match(r"\s*Revert\s+\"(.+)\"\s*$", title, re.IGNORECASE)
+    quoted = re.match(r'\s*Revert\s+"(.+)"\s*$', title, re.IGNORECASE)
     if quoted:
         quoted_title = re.sub(r"\s*\(#\d+\)\s*$", "", quoted.group(1)).strip()
         quoted_numbers = list(merged_titles.get(quoted_title, []))
-        if quoted_numbers:
-            evidence.append({"rule": "revert-title", "text": outcome_text_clip(title)})
-    rollback_numbers, rollback_evidence = rollback_reference_targets(text, pr, merged_by_number)
+        evidence.append({"rule": "revert-title", "text": outcome_text_clip(title)})
+    rollback_refs, rollback_numbers, rollback_evidence = rollback_reference_targets(text, pr, merged_by_number)
     evidence.extend(rollback_evidence)
     direct_numbers = valid_cause_numbers(standard_numbers + commit_numbers + quoted_numbers, pr, merged_by_number)
     cause_prs = sorted(set(direct_numbers + rollback_numbers))
-    explicit = bool(cause_prs)
-    standard = bool(direct_numbers)
-    is_revert = bool(
+    standard = bool(standard_matches or commit_matches or quoted)
+    is_candidate = bool(
         standard
-        or rollback_numbers
+        or rollback_refs
         or re.match(r"\s*revert\b", title, re.IGNORECASE)
         or JA_TITLE_ROLLBACK_RE.search(title)
+        or JA_BROAD_TITLE_ROLLBACK_RE.search(title)
         or "revert" in branch.lower()
     )
-    if not is_revert:
+    if not is_candidate:
         return None
-    event = outcome_event_base("revert", pr)
-    event["cause_prs"] = cause_prs
+    event = outcome_candidate_base("revert", pr)
+    event["candidate_cause_prs"] = cause_prs
     if standard:
-        event["attribution"] = "standard-revert"
-    elif explicit:
-        event["attribution"] = "explicit-reference"
-    if not evidence and JA_TITLE_ROLLBACK_RE.search(title):
+        event["attribution_hint"] = "standard-revert"
+    elif rollback_refs:
+        event["attribution_hint"] = "explicit-reference"
+    if not evidence and (JA_TITLE_ROLLBACK_RE.search(title) or JA_BROAD_TITLE_ROLLBACK_RE.search(title)):
         evidence.append({"rule": "rollback-title", "text": outcome_text_clip(title)})
     if not evidence and branch:
         evidence.append({"rule": "branch-name", "text": branch})
-    event["evidence"] = evidence[:4]
+    event["signals"] = evidence[:4]
     return event
 def is_fix_candidate(pr):
     title = pr.get("title") or ""
     if FIX_WORD_RE.search(title):
+        return True
+    if causal_fix_reference_numbers(pr):
         return True
     return any(label.lower() in {"bug", "regression", "hotfix"} for label in pr_label_names(pr))
 def causal_fix_reference_numbers(pr):
     text = (pr.get("title") or "") + "\n" + (pr.get("body") or "")
     numbers = set()
     for match in CAUSAL_FIX_REF_RE.finditer(text):
-        number = next((int(group) for group in match.groups() if group is not None), None)
+        number = numeric_match_group(match)
         if number is not None:
             numbers.add(number)
     return numbers
-def named_fix_causes(pr, earlier):
-    numbers = causal_fix_reference_numbers(pr)
-    hits = [item for item in earlier if item.get("number") in numbers]
-    return sorted((item.get("number") for item in hits if isinstance(item.get("number"), int)))
 def outcome_files(agent_gh, repo, number, cache):
     if number not in cache:
         rows = api_paginated(agent_gh, f"repos/{repo}/pulls/{number}/files", {})
@@ -492,34 +510,42 @@ def same_files_fix_cause(agent_gh, repo, fix_pr, earlier, cache):
         if len(shared) >= 2 or exact_singleton:
             return item, shared
     return None, []
-def detect_fix_forward(agent_gh, repo, pr, earlier, file_cache):
+def detect_fix_forward(agent_gh, repo, pr, earlier, file_cache, merged_by_number):
     if not is_fix_candidate(pr):
         return None
     causal_references = causal_fix_reference_numbers(pr)
-    named = named_fix_causes(pr, earlier)
+    named = valid_cause_numbers(sorted(causal_references), pr, merged_by_number)
     shared = []
-    attribution = ""
+    attribution = "unattributed"
     cause_prs = []
     evidence = []
+    text = (pr.get("title") or "") + "\n" + (pr.get("body") or "")
     if named:
         cause_prs = named
         attribution = "named-reference"
-        text = (pr.get("title") or "") + "\n" + (pr.get("body") or "")
         first = min((text.find(f"#{number}") for number in named if text.find(f"#{number}") >= 0), default=0)
         evidence.append({"rule": "named-pull-reference", "text": outcome_text_clip(text, max(0, first - 100), first + 160)})
     elif causal_references:
-        return None
+        attribution = "named-reference"
+        positions = [text.find(f"#{number}") for number in sorted(causal_references) if text.find(f"#{number}") >= 0]
+        first = min(positions, default=0)
+        evidence.append({"rule": "unresolved-pull-reference", "text": outcome_text_clip(text, max(0, first - 100), first + 160)})
     else:
         cause, shared = same_files_fix_cause(agent_gh, repo, pr, earlier, file_cache)
-        if cause is None:
-            return None
-        cause_prs = [cause.get("number")]
-        attribution = "same-files-estimate"
-        evidence.append({"rule": "same-files", "text": ", ".join(shared[:5])})
-    event = outcome_event_base("fix_forward", pr)
-    event["cause_prs"] = cause_prs
-    event["attribution"] = attribution
-    event["evidence"] = evidence
+        if cause is not None:
+            cause_prs = [cause.get("number")]
+            attribution = "same-files-estimate"
+            evidence.append({"rule": "same-files", "text": ", ".join(shared[:5])})
+    if not evidence and FIX_WORD_RE.search(pr.get("title") or ""):
+        evidence.append({"rule": "fix-title", "text": outcome_text_clip(pr.get("title") or "")})
+    if not evidence:
+        labels = [label for label in pr_label_names(pr) if label.lower() in {"bug", "regression", "hotfix"}]
+        if labels:
+            evidence.append({"rule": "fix-label", "text": ", ".join(labels)})
+    event = outcome_candidate_base("fix_forward", pr)
+    event["candidate_cause_prs"] = cause_prs
+    event["attribution_hint"] = attribution
+    event["signals"] = evidence
     event["shared_files"] = shared
     return event
 def extract_outcomes(agent_gh, repo, pulls, start_dt, end_exclusive, jobs=4):
@@ -545,23 +571,21 @@ def extract_outcomes(agent_gh, repo, pulls, start_dt, end_exclusive, jobs=4):
         title = (pr.get("title") or "").strip()
         if title:
             merged_titles.setdefault(title, []).append(pr.get("number"))
-    revert_events = {}
+    candidates = []
     for pr in period:
-        event = detect_revert(pr, merged_by_number, merged_by_sha, merged_titles)
+        event = detect_revert(pr, merged_by_number, merged_by_sha, merged_titles, repo)
         if event is not None:
-            revert_events[pr.get("number")] = event
+            candidates.append(event)
     file_cache = {}
-    events = list(revert_events.values())
     window = timedelta(days=FIX_FORWARD_WINDOW_DAYS)
     candidate_rows = []
     file_numbers = set()
     for pr in period:
-        if pr.get("number") in revert_events or not is_fix_candidate(pr):
+        if not is_fix_candidate(pr):
             continue
         earlier = [
             item for item in merged_all
             if item.get("number") != pr.get("number")
-            and item.get("number") not in revert_events
             and item["_merged_ts"] < pr["_merged_ts"]
             and pr["_merged_ts"] - item["_merged_ts"] <= window
         ]
@@ -581,29 +605,30 @@ def extract_outcomes(agent_gh, repo, pulls, start_dt, end_exclusive, jobs=4):
             for number, files in executor.map(fetch_files, sorted(file_numbers)):
                 file_cache[number] = files
     for pr, earlier in candidate_rows:
-        event = detect_fix_forward(agent_gh, repo, pr, earlier, file_cache)
+        event = detect_fix_forward(agent_gh, repo, pr, earlier, file_cache, merged_by_number)
         if event is not None:
-            events.append(event)
-    events.sort(key=lambda item: (item.get("merged_at") or "", item.get("pr") or 0))
+            candidates.append(event)
+    candidates.sort(key=lambda item: (item.get("merged_at") or "", item.get("pr") or 0))
     replay_cases = []
     seen_cases = set()
-    for event in events:
-        for cause in event.get("cause_prs", []):
-            kind = event.get("type")
+    for event in candidates:
+        for cause in event.get("candidate_cause_prs", []):
+            kind = event.get("candidate_type")
             case_id = f"outcome-{kind.replace('_', '-')}-pr-{cause}"
             if case_id in seen_cases:
                 continue
             seen_cases.add(case_id)
-            replay_cases.append({"id": case_id, "type": kind, "cause_pr": cause, "event_pr": event.get("pr"), "event_id": event.get("id")})
+            replay_cases.append({"id": case_id, "type": kind, "cause_pr": cause, "event_pr": event.get("pr"), "candidate_id": event.get("id")})
     for pr in merged_all:
         pr.pop("_merged_ts", None)
     return {
         "rules_version": OUTCOME_RULES_VERSION,
         "counting": OUTCOME_COUNTING,
+        "candidate_extraction": OUTCOME_CANDIDATE_EXTRACTION,
         "fix_forward_window_days": FIX_FORWARD_WINDOW_DAYS,
         "merged_pr_count": len(period),
-        "events": events,
-        "replay_cases": replay_cases,
+        "candidates": candidates,
+        "replay_case_candidates": replay_cases,
     }
 def parse_qa(comments, in_period):
     valid = []

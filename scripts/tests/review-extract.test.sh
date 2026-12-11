@@ -60,7 +60,7 @@ pulls.extend([
     outcome_pull(150, "2026-11-10T01:00:00Z", "出力の形式を変える"),
     outcome_pull(151, "2026-11-12T01:00:00Z", "出力を元に戻す", body="main の失敗を止めるため、#153 の変更は残したまま #150より前の状態に戻します。#153 の更新まで巻き戻す事故は避ける。Closes #160", head="agent/160-revert-output"),
     outcome_pull(153, "2026-11-10T02:00:00Z", "入力の形式を変える"),
-    outcome_pull(152, "2026-11-13T01:00:00Z", 'Revert "入力の形式を変える"', body="Reverts hatai/Pelway#153"),
+    outcome_pull(152, "2026-11-13T01:00:00Z", 'Revert "入力の形式を変える"', body="Reverts hatai/Pelway#153\n\nThis reverts commit 0000099."),
     outcome_pull(155, "2026-11-11T01:00:00Z", "入力の束ね方を変える"),
     outcome_pull(154, "2026-11-12T02:00:00Z", "入力の失敗を直す", body="PR #155で入れた変更の修正。Closes #170", head="agent/170-fix-input"),
     outcome_pull(156, "2026-11-12T03:00:00Z", "yank された crate を更新して失敗を解消", body="Closes #171", head="agent/171-yanked-crate"),
@@ -69,12 +69,16 @@ pulls.extend([
     outcome_pull(157, "2026-11-14T01:00:00Z", "表示の回帰を修正", body="Closes #172", head="agent/172-display-fix"),
     outcome_pull(164, "2026-11-15T01:00:00Z", "依存の版を元に戻す"),
     outcome_pull(165, "2026-11-16T01:00:00Z", "評価データを追加", body="PR #158 を未取り込みでマージして main を壊したインシデントを記録する。", head="agent/180-fix-eval-data"),
-    outcome_pull(166, "2026-11-16T02:00:00Z", "入力の失敗を直す", body="関連 PR #158。Closes #181", head="agent/181-fix-input-unrelated"),
+    outcome_pull(166, "2026-11-16T02:00:00Z", "入力の失敗を直す", body="関連 PR #158。PR #999999999999999999999999 の修正。Closes #181", head="agent/181-fix-input-unrelated"),
     outcome_pull(167, "2026-11-16T03:00:00Z", "offset の巻き戻りを防ぐ"),
     outcome_pull(168, "2026-11-16T04:00:00Z", "インシデント記録を修正", body="PR #158 を未取り込みでマージして main を壊したインシデントを記録する。"),
     outcome_pull(169, "2026-11-16T05:00:00Z", "deny-check を green に戻す"),
     outcome_pull(170, "2026-11-16T06:00:00Z", "利用の上限で失敗した場合の再開を手順書に明記"),
-    outcome_pull(171, "2026-11-14T05:00:00Z", "修正ラウンドの回数上限を外し、must-fix がなくなるまで再レビューを続ける決まりにする"),
+    outcome_pull(171, "2026-11-14T05:00:00Z", "週次ダイジェストの fix-forward 表示を整える"),
+    outcome_pull(179, "2026-11-15T06:00:00Z", "未知の変更を取り下げる", body="Reverts hatai/Pelway#999"),
+    outcome_pull(180, "2026-11-15T07:00:00Z", "外部の変更を取り下げる", body="Reverts example/other#153"),
+    outcome_pull(181, "2026-11-15T08:00:00Z", "Revert output handling"),
+    outcome_pull(182, "2026-11-15T09:00:00Z", "入力処理を更新", body="PR #158 で入れた変更の修正。"),
     outcome_pull(173, "2026-11-13T10:00:00Z", "計測の置き方を変える"),
     outcome_pull(174, "2026-11-13T11:00:00Z", "作業記録の置き方を変える"),
     outcome_pull(175, "2026-11-14T02:00:00Z", "作業記録の失敗を直す"),
@@ -185,7 +189,7 @@ write("comments-127.json", [
     comment(127, 902, DEV_BOT, "2026-11-17T08:00:00Z", round1),
     comment(127, 903, DEV_BOT, "2026-11-17T09:00:00Z", round2, updated="2026-11-17T09:30:00Z"),
 ])
-for number in (135, 136, 137, 138, 139, 140, 141, 142, 150, 151, 152, 153, 154, 155, 156, 157, 158, 159, 161, 162, 163, 164, 165, 166, 167, 168, 169, 170, 171, 172, 173, 174, 175, 176, 177):
+for number in (135, 136, 137, 138, 139, 140, 141, 142, 150, 151, 152, 153, 154, 155, 156, 157, 158, 159, 161, 162, 163, 164, 165, 166, 167, 168, 169, 170, 171, 172, 173, 174, 175, 176, 177, 179, 180, 181, 182):
     write(f"reviews-{number}.json", [])
     write(f"comments-{number}.json", [])
 write("files-135.json", [{"filename": "docs/worklogs/bugs/legacy-assignment-rows/report.md", "status": "added"}])
@@ -220,6 +224,10 @@ write("files-156.json", [{"filename": "Cargo.lock", "status": "modified"}])
 write("files-157.json", [{"filename": "scripts/fallback.sh", "status": "modified"}, {"filename": "scripts/display-extra.sh", "status": "modified"}, {"filename": "scripts/common.sh", "status": "modified"}])
 write("files-158.json", [{"filename": "scripts/fallback.sh", "status": "modified"}, {"filename": "scripts/display-extra.sh", "status": "modified"}, {"filename": "scripts/common.sh", "status": "modified"}])
 write("files-159.json", [{"filename": "scripts/common.sh", "status": "modified"}])
+write("files-179.json", [])
+write("files-180.json", [])
+write("files-181.json", [])
+write("files-182.json", [{"filename": "scripts/input.sh", "status": "modified"}])
 write("files-161.json", [{"filename": "scripts/old-input.sh", "status": "modified"}])
 write("files-162.json", [{"filename": "scripts/old-input.sh", "status": "modified"}])
 write("files-163.json", [{"filename": "scripts/outcome.sh", "status": "modified"}])
@@ -304,22 +312,28 @@ check "collects only merged bug investigation report PRs in the range" jqok '.bu
 check "keeps the report body at merge time" jqok '.bug_investigations[0].report_body == "merge-time report body 0000000000000000000000000000000000000087"'
 check "detects an unmarked PR by the added report file" jqok '.bug_investigations[2].number == 142 and (.bug_investigations[2].report_paths | index("docs/worklogs/bugs/unmarked-report/report.md") != null) and (.bug_investigations[2].report_paths | length == 2) and (.bug_investigations[2].report_bodies["docs/worklogs/bugs/second-report/report.md"] | contains("merge-time report body"))'
 check "keeps the investigation body and link for classification" jqok '.bug_investigations[0].url == "https://github.com/hatai/Pelway/pull/135" and (.bug_investigations[0].body | contains("Part of #710"))'
-check "extracts outcome schema and merged denominator" jqok '.schema_version == 3 and .outcomes.merged_pr_count == 33 and .outcomes.fix_forward_window_days == 3 and .outcomes.counting == "remediation-events-in-period"'
-check "detects a manual semantic revert and its cause" jqok '.outcomes.events[] | select(.pr == 151) | .type == "revert" and .cause_prs == [150] and .attribution == "explicit-reference"'
-check "detects an unattributed semantic rollback title" jqok '.outcomes.events[] | select(.pr == 164) | .type == "revert" and .cause_prs == [] and .attribution == "unattributed"'
-check "does not count rewind prevention as a revert" jqok '[.outcomes.events[].pr] | index(167) == null'
-check "does not count restoring a check status as a revert" jqok '[.outcomes.events[].pr] | index(169) == null'
-check "detects a GitHub standard revert" jqok '.outcomes.events[] | select(.pr == 152) | .type == "revert" and .cause_prs == [153] and .attribution == "standard-revert"'
-check "detects a named fix-forward" jqok '.outcomes.events[] | select(.pr == 154) | .type == "fix_forward" and .cause_prs == [155] and .attribution == "named-reference"'
-check "detects a same-files fix-forward estimate" jqok '.outcomes.events[] | select(.pr == 157) | .type == "fix_forward" and .cause_prs == [158] and .attribution == "same-files-estimate" and (.shared_files | index("scripts/fallback.sh") != null) and (.shared_files | index("scripts/common.sh") == null)'
-check "does not count external or late fixes as fix-forwards" jqok '([.outcomes.events[].pr] | index(156) == null) and ([.outcomes.events[].pr] | index(162) == null) and ([.outcomes.events[].pr] | index(172) == null)'
-check "does not count branch-only or noncausal references as fix-forwards" jqok '([.outcomes.events[].pr] | index(165) == null) and ([.outcomes.events[].pr] | index(166) == null) and ([.outcomes.events[].pr] | index(168) == null)'
-check "does not count failure documentation as a fix-forward" jqok '[.outcomes.events[].pr] | index(170) == null'
-check "does not count the noun fix-forward as a fix action" jqok '[.outcomes.events[].pr] | index(171) == null'
-check "does not attribute a fix-forward through a worklog-only overlap" jqok '[.outcomes.events[].pr] | index(175) == null'
-check "does not attribute a fix-forward through one weak file overlap" jqok '[.outcomes.events[].pr] | index(177) == null'
-check "excludes outcome events outside the extraction period" jqok '[.outcomes.events[].pr] | index(163) == null'
-check "emits stable replay case identifiers once per cause" jqok '.outcomes.replay_cases | map(.id) == ["outcome-revert-pr-150", "outcome-fix-forward-pr-155", "outcome-revert-pr-153", "outcome-fix-forward-pr-158"]'
+check "extracts outcome schema and merged denominator" jqok '.schema_version == 3 and .outcomes.merged_pr_count == 37 and .outcomes.fix_forward_window_days == 3 and .outcomes.counting == "llm-judged-remediation-events-in-period"'
+check "exposes a manual Japanese rollback as a revert candidate with a cause hint" jqok '.outcomes.candidates[] | select(.pr == 151) | .candidate_type == "revert" and .candidate_cause_prs == [150] and .attribution_hint == "explicit-reference"'
+check "exposes an unattributed rollback title as a candidate" jqok '.outcomes.candidates[] | select(.pr == 164) | .candidate_type == "revert" and .candidate_cause_prs == [] and .attribution_hint == "unattributed"'
+check "keeps rewind prevention as a judge candidate" jqok '.outcomes.candidates[] | select(.pr == 167) | .candidate_type == "revert" and .candidate_cause_prs == []'
+check "keeps status restoration as a judge candidate" jqok '.outcomes.candidates[] | select(.pr == 169) | .candidate_type == "revert" and .candidate_cause_prs == []'
+check "exposes a GitHub standard revert as a candidate" jqok '.outcomes.candidates[] | select(.pr == 152) | .candidate_type == "revert" and .candidate_cause_prs == [153] and .attribution_hint == "standard-revert"'
+check "exposes a named fix-forward candidate" jqok '.outcomes.candidates[] | select(.pr == 154) | .candidate_type == "fix_forward" and .candidate_cause_prs == [155] and .attribution_hint == "named-reference"'
+check "keeps a body-only causal fix as a candidate" jqok '.outcomes.candidates[] | select(.pr == 182) | .candidate_type == "fix_forward" and .candidate_cause_prs == [158] and .attribution_hint == "named-reference"'
+check "exposes a same-files fix-forward estimate candidate" jqok '.outcomes.candidates[] | select(.pr == 157) | .candidate_type == "fix_forward" and .candidate_cause_prs == [158] and .attribution_hint == "same-files-estimate" and (.shared_files | index("scripts/fallback.sh") != null) and (.shared_files | index("scripts/common.sh") == null)'
+check "keeps external fixes as judge candidates and resolves out-of-window explicit causes" jqok '(.outcomes.candidates[] | select(.pr == 156) | .candidate_type == "fix_forward" and .candidate_cause_prs == [] and .attribution_hint == "unattributed") and (.outcomes.candidates[] | select(.pr == 162) | .candidate_type == "fix_forward" and .candidate_cause_prs == [161] and .attribution_hint == "named-reference") and (.outcomes.candidates[] | select(.pr == 172) | .candidate_type == "fix_forward" and .candidate_cause_prs == [161] and .attribution_hint == "named-reference")'
+check "keeps noncausal and documentation fix titles as judge candidates but not branch-only matches" jqok '([.outcomes.candidates[].pr] | index(165) == null) and (.outcomes.candidates[] | select(.pr == 166) | .candidate_type == "fix_forward" and .candidate_cause_prs == [] and .attribution_hint == "unattributed") and (.outcomes.candidates[] | select(.pr == 168) | .candidate_type == "fix_forward" and .candidate_cause_prs == [] and .attribution_hint == "unattributed")'
+check "does not raise failure documentation as a candidate" jqok '[.outcomes.candidates[].pr] | index(170) == null'
+check "does not raise the noun fix-forward as a candidate" jqok '[.outcomes.candidates[].pr] | index(171) == null'
+check "does not use a worklog-only overlap as a cause hint" jqok '.outcomes.candidates[] | select(.pr == 175) | .candidate_type == "fix_forward" and .candidate_cause_prs == [] and .attribution_hint == "unattributed" and .shared_files == []'
+check "does not use one weak file overlap as a cause hint" jqok '.outcomes.candidates[] | select(.pr == 177) | .candidate_type == "fix_forward" and .candidate_cause_prs == [] and .attribution_hint == "unattributed" and .shared_files == []'
+check "excludes outcome candidates outside the extraction period" jqok '[.outcomes.candidates[].pr] | index(163) == null'
+
+check "exposes outcome rows as candidates rather than counted events" jqok '.outcomes.candidate_extraction == "broad-signals-not-counted" and (.outcomes.candidates | type == "array") and (.outcomes | has("events") | not)'
+check "keeps unresolved standard reverts as candidates without local causes" jqok '.outcomes.candidates[] | select(.pr == 179) | .candidate_type == "revert" and .candidate_cause_prs == []'
+check "exposes an English revert title as a candidate" jqok '.outcomes.candidates[] | select(.pr == 181) | .candidate_type == "revert" and .candidate_cause_prs == []'
+check "does not resolve cross-repository references as local causes" jqok '.outcomes.candidates[] | select(.pr == 180) | .candidate_type == "revert" and .candidate_cause_prs == []'
+check "emits stable replay case identifiers once per cause" jqok '.outcomes.replay_case_candidates | map(.id) == ["outcome-revert-pr-150", "outcome-fix-forward-pr-155", "outcome-revert-pr-153", "outcome-fix-forward-pr-158", "outcome-fix-forward-pr-161"]'
 cp "$ROOT/out.json" "$ROOT/out-first.json"
 run_extract "$ROOT/out-second.json"
 check "same input produces byte-identical output" cmp -s "$ROOT/out-first.json" "$ROOT/out-second.json"
