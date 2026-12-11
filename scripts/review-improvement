@@ -382,13 +382,10 @@ def sync_weekly_records(args, local_weeks, cache_fd=None, report_archived=False)
                 write_archived_cache(cache_fd, archived_week)
         actions.append(action)
     return sorted(combined.values(), key=lambda item: (item["start"], item["end"])), actions, archived
-def restore_archived_classifications(digest_fd, cache_fd, repo, archived):
+def restore_archived_classifications(digest_fd, repo, archived):
     restored = []
-    for name in sorted(os.listdir(digest_fd)):
-        match = WEEK_DIR_RE.fullmatch(name)
-        if match is None: continue
-        key = (date.fromisoformat(match.group(1)), date.fromisoformat(match.group(2)))
-        if key not in archived: continue
+    for key in sorted(archived):
+        name = archived[key]["name"]
         try: st = os.stat(name, dir_fd=digest_fd, follow_symlinks=False)
         except FileNotFoundError: continue
         if stat.S_ISLNK(st.st_mode): die(f"digest week dir must not be a symlink: {name}")
@@ -398,16 +395,7 @@ def restore_archived_classifications(digest_fd, cache_fd, repo, archived):
             if not exists_at(week_fd, "extract.json") or exists_at(week_fd, "classification.json"): continue
             local_extract = load_json_file("extract.json", f"extraction {name}", dir_fd=week_fd)
             require_extract_repo(local_extract, repo, name)
-            try: cache_st = os.stat(name, dir_fd=cache_fd, follow_symlinks=False)
-            except FileNotFoundError: continue
-            if stat.S_ISLNK(cache_st.st_mode): die(f"archive cache week must not be a symlink: {name}")
-            if not stat.S_ISDIR(cache_st.st_mode): continue
-            cache_week_fd = open_child_dir(cache_fd, name, "archive cache week")
-            try:
-                if not exists_at(cache_week_fd, "classification.json"): continue
-                classification = load_json_file("classification.json", f"archive cache classification {name}", dir_fd=cache_week_fd)
-            finally:
-                os.close(cache_week_fd)
+            classification = archived[key]["classification"]
             write_text_no_follow(week_fd, "classification.json", json.dumps(classification, ensure_ascii=False, indent=2, sort_keys=True) + "\n")
             restored.append({"action": "restore", "week": name})
         finally:
@@ -431,6 +419,11 @@ def open_digest_and_cache(args):
             raise
     finally:
         os.close(parent_fd)
+    digest_st, cache_st = os.fstat(digest_fd), os.fstat(cache_fd)
+    if (digest_st.st_dev, digest_st.st_ino) == (cache_st.st_dev, cache_st.st_ino):
+        os.close(cache_fd)
+        os.close(digest_fd)
+        die("digest dir and archive cache dir must not be the same directory")
     return digest_fd, cache_fd
 def load_local_weeks(args):
     digest_fd = open_verified_dir(args.digest_dir, "digest dir")
@@ -441,7 +434,7 @@ def run_archive(args):
     try:
         local_weeks = load_weeks(digest_fd, args.repo)
         _weeks, actions, archived = sync_weekly_records(args, local_weeks, cache_fd=cache_fd, report_archived=True)
-        actions.extend(restore_archived_classifications(digest_fd, cache_fd, args.repo, archived))
+        actions.extend(restore_archived_classifications(digest_fd, args.repo, archived))
     finally:
         os.close(cache_fd)
         os.close(digest_fd)

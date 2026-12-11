@@ -317,6 +317,61 @@ cp -R "$DIGEST/2026-11-27-2026-12-03" "$DOT_INPUT/"
 (cd "$DOT_INPUT" && python3 -I "$TOOL" candidates --digest-dir . --through 2026-12-03 --state-issue 1998 --agent-gh "$FIXTURE/agent-gh") >"$ROOT/out.json" 2>"$ROOT/stderr"
 rc=$?
 check "dot digest dir is accepted" bash -c 'test "$1" -eq 0 && jq -e ".actions" "$2" >/dev/null' _ "$rc" "$ROOT/out.json"
+# 復元する分類は cache でなく、今回の保存先 Issue から確認した記録に結び付く。並行する別の保存先の
+# archive が cache を上書きした状態を、cache 更新の無効化と外部記録の事前投入で再現する。
+check "restore uses the verified record when the cache holds another state issue classification" python3 -I - "$TOOL" "$ROOT" "$DIGEST" <<'PY'
+import contextlib, importlib.util, io, json, os, sys, types
+from datetime import date
+from importlib.machinery import SourceFileLoader
+from pathlib import Path
+
+tool, root, source_digest = sys.argv[1], Path(sys.argv[2]), Path(sys.argv[3])
+week = "2026-11-27-2026-12-03"
+base = root / "race-restore"
+digest = base / "digest" / week
+cache = base / "review-digest-archive" / week
+digest.mkdir(parents=True)
+cache.mkdir(parents=True)
+(digest / "extract.json").write_text((source_digest / week / "extract.json").read_text(encoding="utf-8"), encoding="utf-8")
+foreign = {"schema_version": 2, "classifications": [{"finding_id": "f103", "class": "foreign-state-issue-pattern", "root_cause_pattern": "foreign-state-issue-pattern"}], "non_findings": [], "escapees": [], "non_escapees": []}
+(cache / "classification.json").write_text(json.dumps(foreign, ensure_ascii=False) + "\n", encoding="utf-8")
+(cache / "extract.json").write_text((source_digest / week / "extract.json").read_text(encoding="utf-8"), encoding="utf-8")
+current = {"schema_version": 2, "classifications": [{"finding_id": "f103", "class": "current-state-issue-pattern", "root_cause_pattern": "current-state-issue-pattern"}], "non_findings": [], "escapees": [], "non_escapees": []}
+
+sys.dont_write_bytecode = True
+loader = SourceFileLoader("review_improvement", tool)
+spec = importlib.util.spec_from_loader(loader.name, loader)
+module = importlib.util.module_from_spec(spec)
+loader.exec_module(module)
+
+key = (date(2026, 11, 27), date(2026, 12, 3))
+archived_week = {"start": key[0], "end": key[1], "extract": {}, "classification": current, "name": week, "record": {}}
+module.archived_weeks = lambda *a: ({key: archived_week}, {})
+# この run の cache 更新は、並行する別の保存先の run に上書きされて残らない（cache は検証済み記録の写しではない）。
+module.write_archived_cache = lambda *a, **k: None
+
+args = types.SimpleNamespace(digest_dir=str(base / "digest"), repo="hatai/Pelway", state_issue=1995, apply=False, agent_gh=None)
+out = io.StringIO()
+with contextlib.redirect_stdout(out):
+    rc = module.run_archive(args)
+if rc != 0:
+    sys.exit(1)
+restored = json.loads((digest / "classification.json").read_text(encoding="utf-8"))
+classes = json.dumps(restored, ensure_ascii=False)
+if "current-state-issue-pattern" in classes and "foreign-state-issue-pattern" not in classes:
+    sys.exit(0)
+sys.exit(1)
+PY
+SAME_AS_CACHE="$ROOT/same-as-cache"; mkdir -p "$SAME_AS_CACHE/review-digest-archive/2026-11-27-2026-12-03"
+cp "$DIGEST/2026-11-27-2026-12-03/extract.json" "$SAME_AS_CACHE/review-digest-archive/2026-11-27-2026-12-03/"
+cp "$DIGEST/2026-11-27-2026-12-03/extract.json" "$SAME_AS_CACHE/original-extract.json"
+run_tool archive --digest-dir "$SAME_AS_CACHE/review-digest-archive"; rc=$?
+check "archive refuses a digest dir that is the cache dir" bash -c 'test "$1" -ne 0 && cmp -s "$2" "$3" && grep -q "same directory" "$4"' _ "$rc" "$SAME_AS_CACHE/original-extract.json" "$SAME_AS_CACHE/review-digest-archive/2026-11-27-2026-12-03/extract.json" "$ROOT/stderr"
+JUNK_NAMES="$ROOT/junk-names/digest"; mkdir -p "$JUNK_NAMES/2026-13-01-2026-13-07" "$JUNK_NAMES/2026-11-27-2026-12-03"
+cp "$DIGEST/2026-11-27-2026-12-03/extract.json" "$JUNK_NAMES/2026-11-27-2026-12-03/"
+touch "$JUNK_NAMES/2026-14-01-2026-14-07"
+run_tool archive --digest-dir "$JUNK_NAMES"; rc=$?
+check "week-shaped names with invalid dates are skipped" bash -c 'test "$1" -eq 0 && jq -e ".actions[] | select(.action == \"restore\")" "$2" >/dev/null && test -f "$3/2026-11-27-2026-12-03/classification.json"' _ "$rc" "$ROOT/out.json" "$JUNK_NAMES"
 # archived 後の rounds で撤回された指摘があっても、復元した週の分類と指摘 id が同じなら正規履歴を競合扱いしない。
 jq '(.prs[0].rounds[0].reviews[] | select(.findings[0].id == "f103") | .findings[0].resolution.evidence) = [{"type": "withdrawn", "url": "https://github.com/hatai/Pelway/pull/103#discussion-withdrawn"}]' "$RESTORE/2026-11-27-2026-12-03/extract.json" >"$RESTORE/extract.next" && mv "$RESTORE/extract.next" "$RESTORE/2026-11-27-2026-12-03/extract.json"
 run_tool archive --digest-dir "$RESTORE" --apply

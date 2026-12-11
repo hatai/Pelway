@@ -46,3 +46,21 @@
 5. 改善案: `docs/agents/implement-issue-details.md`の「手順 6 の詳細」に「パス競合の fault injection は patrol-state-update.test.sh の import 形式を参照する」と足す。
 
 使ったスキル: implement-issue, receiving-code-review, tdd（seam: `scripts/review-improvement` の CLI と検証済みディレクトリ記述子の境界）
+
+## 失敗の筋の見直し（round 3）
+
+- 失敗の筋: cache を経由した復元が、同じ親ディレクトリを共有する並行する別の保存先の run の cache 更新と重なり、現在の保存先 Issue で確認した記録と違う分類を同じ週名の抽出へ復元する。
+  確かめ方: `scripts/tests/review-improvement.test.sh` で、cache に別の保存先の分類が残る状態を再現し、復元内容が現在の保存先の記録と一致することを確かめる。
+- 失敗の筋: `--digest-dir` に cache と同じ実ディレクトリを指定すると、cache 同期が入力の `extract.json` を縮約形で上書きし、`repo` を失った入力が次回の照合で拒否される。
+  確かめ方: `scripts/tests/review-improvement.test.sh` で、cache ディレクトリを digest として指定した run が入力を変えずに拒否されることを確かめる。
+- 失敗の筋: 週名の形に一致するが暦上無効な名前の通常ファイルや空ディレクトリで `archive` が `ValueError` で止まり、`--apply` では GitHub への投稿後に途中停止する。
+  確かめ方: `scripts/tests/review-improvement.test.sh` で、無効な名前を置いても archive が終了コード 0 で有効な週を復元することを確かめる。
+
+## 失敗の筋（round 3 の最終）
+
+- 失敗の筋: cache を経由した復元が、同じ親ディレクトリを共有する並行する別の保存先の run の cache 更新と重なり、現在の保存先 Issue で確認した記録と違う分類を同じ週名の抽出へ復元する。
+  確かめ方: `scripts/tests/review-improvement.test.sh` の `restore uses the verified record when the cache holds another state issue classification` で、cache に別の保存先の分類が残る状態を再現し、復元内容が現在の保存先の記録と一致することを確かめる。
+- 失敗の筋: `--digest-dir` に cache と同じ実ディレクトリを指定すると、cache 同期が入力の `extract.json` を縮約形で上書きし、`repo` を失った入力が次回の照合で拒否される。
+  確かめ方: `scripts/tests/review-improvement.test.sh` の `archive refuses a digest dir that is the cache dir` で、cache ディレクトリを digest として指定した run が入力を変えずに拒否されることを確かめる。
+- 失敗の筋: 週名の形に一致するが暦上無効な名前の通常ファイルや空ディレクトリで `archive` が `ValueError` で止まり、`--apply` では GitHub への投稿後に途中停止する。
+  確かめ方: `scripts/tests/review-improvement.test.sh` の `week-shaped names with invalid dates are skipped` で、無効な名前を置いても archive が終了コード 0 で有効な週を復元することを確かめる。
