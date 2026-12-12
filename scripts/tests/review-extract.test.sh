@@ -24,7 +24,7 @@ def write(name, value):
     (root / name).write_text(json.dumps(value, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 def pull(number, updated, body="", merged=None, title=None, created=None, branch=None, repoid=999):
     return {"number": number, "html_url": f"https://github.com/hatai/Pelway/pull/{number}", "updated_at": updated, "state": "closed",
-            "created_at": created or "2026-11-01T00:00:00Z", "head": {"ref": branch or f"agent/test-{number}", "sha": "0" * 40, "repo": {"id": repoid}},
+            "created_at": created or "2026-11-01T00:00:00Z", "closed_at": merged or updated, "head": {"ref": branch or f"agent/test-{number}", "sha": "0" * 40, "repo": {"id": repoid}},
             "body": body, "merged_at": merged, "title": title or f"PR {number}", "merge_commit_sha": (f"{number:040x}" if merged else None)}
 def review(number, rid, user, state, submitted, commit, body, linked=True):
     item = {"id": rid, "user": user, "state": state, "submitted_at": submitted, "commit_id": commit, "body": body}
@@ -81,6 +81,44 @@ verify_days = {
         workflow_run(6431, "2026-11-10T10:02:00Z", "agent/test-153", "b" * 39 + "b5"),
         workflow_run(6440, "2026-11-10T11:00:00Z", "agent/test-154", "a" * 39 + "a5"),
         workflow_run(6450, "2026-11-10T10:02:00Z", "agent/test-155", "b" * 39 + "b9"),
+        workflow_run(6460, "2026-11-10T10:02:00Z", "agent/test-156", "c" * 39 + "c7"),
+        workflow_run(6470, "2026-11-10T09:00:00Z", "agent/prestart-shared", "d" * 40),
+        workflow_run(6590, "2026-11-10T10:00:01Z", "agent/test-159", "b" * 39 + "b2"),
+        workflow_run(6591, "2026-11-10T10:00:02Z", "agent/test-159", "c" * 39 + "c2"),
+        workflow_run(6690, "2026-11-10T10:00:01Z", "agent/test-160", "b" * 39 + "b3"),
+        workflow_run(6691, "2026-11-10T10:01:00Z", "agent/test-160", "b" * 39 + "b3"),
+        workflow_run(6790, "2026-11-10T10:00:59Z", "agent/test-161", "g" * 39 + "g1"),
+        workflow_run(6791, "2026-11-10T10:01:00Z", "agent/test-161", "h" * 39 + "h1"),
+        workflow_run(6792, "2026-11-10T10:01:02Z", "agent/test-161", "g" * 39 + "g1"),
+        workflow_run(6890, "2026-11-10T10:00:02Z", "agent/test-162", "j" * 39 + "j1"),
+        workflow_run(6990, "2026-11-10T10:00:59Z", "agent/test-163", "l" * 39 + "l1"),
+        workflow_run(6991, "2026-11-10T10:01:00Z", "agent/test-163", "m" * 39 + "m1"),
+        workflow_run(6992, "2026-11-10T10:01:00Z", "agent/test-163", "l" * 39 + "l1"),
+        workflow_run(6993, "2026-11-10T10:01:02Z", "agent/test-163", "l" * 39 + "l1"),
+        workflow_run(6940, "2026-11-10T10:00:58Z", "agent/test-164", "p" * 39 + "p1"),
+        workflow_run(6941, "2026-11-10T10:01:00Z", "agent/test-164", "q" * 39 + "q1"),
+        workflow_run(6942, "2026-11-10T10:01:00Z", "agent/test-164", "p" * 39 + "p1"),
+        workflow_run(6943, "2026-11-10T10:01:01Z", "agent/test-164", "p" * 39 + "p1"),
+        workflow_run(6944, "2026-11-10T10:01:02Z", "agent/test-164", "q" * 39 + "q1"),
+        workflow_run(6950, "2026-11-10T10:00:00Z", "agent/test-165", "r" * 39 + "r1"),
+        workflow_run(6951, "2026-11-10T10:00:01Z", "agent/test-165", "s" * 39 + "s1"),
+        workflow_run(6952, "2026-11-10T10:00:01Z", "agent/test-165", "r" * 39 + "r1"),
+        workflow_run(6960, "2026-11-10T10:00:00Z", "agent/test-166", "t" * 39 + "t1"),
+        workflow_run(6961, "2026-11-10T10:00:00Z", "agent/test-166", "u" * 39 + "u1"),
+        workflow_run(6962, "2026-11-10T10:00:01Z", "agent/test-166", "t" * 39 + "t1"),
+        workflow_run(6963, "2026-11-10T10:00:02Z", "agent/test-166", "u" * 39 + "u1"),
+        workflow_run(6970, "2026-11-10T10:00:00Z", "agent/test-167", "w" * 39 + "w1"),
+        workflow_run(6971, "2026-11-10T10:00:01Z", "agent/test-167", "v" * 39 + "v1"),
+        workflow_run(6972, "2026-11-10T10:00:01Z", "agent/test-167", "w" * 39 + "w1"),
+        workflow_run(6980, "2026-11-10T10:00:00Z", "agent/test-168", "c" * 39 + "c8"), workflow_run(6981, "2026-11-10T10:00:00Z", "agent/test-168", "b" * 39 + "b8"),
+        workflow_run(6982, "2026-11-10T10:00:01Z", "agent/test-168", "c" * 39 + "c8"), workflow_run(6983, "2026-11-10T10:00:01Z", "agent/test-168", "b" * 39 + "b8"),
+        workflow_run(6984, "2026-11-10T10:00:02Z", "agent/test-168", "b" * 39 + "b8"),
+        workflow_run(6900, "2026-11-10T10:00:00Z", "agent/test-169", "b" * 39 + "b9"), workflow_run(6901, "2026-11-10T10:00:01Z", "agent/test-169", "c" * 39 + "c9"),
+        workflow_run(6902, "2026-11-10T10:00:01Z", "agent/test-169", "b" * 39 + "b9"), workflow_run(6903, "2026-11-10T10:00:02Z", "agent/test-169", "b" * 39 + "b9"),
+        workflow_run(6910, "2026-11-10T10:00:00Z", "agent/test-170", "c" * 39 + "c0"), workflow_run(6911, "2026-11-10T10:00:00Z", "agent/test-170", "b" * 39 + "b0"),
+        workflow_run(6912, "2026-11-10T10:00:01Z", "agent/test-170", "c" * 39 + "c0"),
+        workflow_run(6921, "2026-11-10T10:00:00Z", "agent/test-171", "b" * 39 + "b1"), workflow_run(6922, "2026-11-10T10:01:00Z", "agent/test-171", "c" * 39 + "c1"), workflow_run(6923, "2026-11-10T10:08:00Z", "agent/test-171", "b" * 39 + "b1"),
+        workflow_run(6931, "2026-11-10T10:01:00Z", "agent/test-172", "e" * 39 + "e2"), workflow_run(6932, "2026-11-10T10:08:00Z", "agent/test-172", "d" * 39 + "d2"),
     ],
     "2026-11-13": [
         workflow_run(6303, "2026-11-13T10:00:00Z", "agent/shared-x", "cc" * 20),
@@ -102,6 +140,12 @@ overflow_days["2026-11-20"] = [
 ]
 write_runs("verify-runs-plus-overflow.json", overflow_days)
 notify_days = {
+    "2026-11-01": [
+        workflow_run(7470, "2026-11-01T09:00:03Z", "agent/prestart-shared", "p" * 40, title="notify #158 opened"),
+    ],
+    "2026-11-03": [
+        workflow_run(7471, "2026-11-03T10:00:00Z", "agent/prestart-shared", "d" * 40, title="notify #158 synchronize"),
+    ],
     "2026-11-10": [
         workflow_run(7401, "2026-11-10T10:00:01Z", "agent/test-145", "bb" * 19 + "bb01", title="notify #145 synchronize"),
         workflow_run(7402, "2026-11-10T09:00:04Z", "agent/test-145", "aa" * 19 + "aa01", title="notify #145 opened"),
@@ -117,7 +161,39 @@ notify_days = {
         workflow_run(7440, "2026-11-10T09:00:03Z", "agent/test-155", "a" * 39 + "a6", title="notify #155 opened"),
         workflow_run(7441, "2026-11-10T10:00:02Z", "agent/test-155", "b" * 39 + "b9", title="notify #155 synchronize"),
         workflow_run(7442, "2026-11-10T10:01:00Z", "agent/test-155", "c" * 39 + "c9", title="notify #155 synchronize"),
+        workflow_run(7451, "2026-11-10T10:00:02Z", "agent/test-156", "b" * 39 + "b7", title="notify #156 synchronize"),
+        workflow_run(7580, "2026-11-10T09:00:03Z", "agent/test-159", "a" * 39 + "a8", title="notify #159 opened"),
+        workflow_run(7590, "2026-11-10T10:00:00Z", "agent/test-159", "b" * 39 + "b2", title="notify #159 synchronize"),
+        workflow_run(7591, "2026-11-10T10:00:01Z", "agent/test-159", "c" * 39 + "c2", title="notify #159 synchronize"),
+        workflow_run(7680, "2026-11-10T09:00:03Z", "agent/test-160", "a" * 39 + "a7", title="notify #160 opened"),
+        workflow_run(7690, "2026-11-10T10:00:00Z", "agent/test-160", "b" * 39 + "b3", title="notify #160 synchronize"),
+        workflow_run(7691, "2026-11-10T10:00:01Z", "agent/test-160", "c" * 39 + "c3", title="notify #160 synchronize"),
+        workflow_run(7780, "2026-11-10T09:00:03Z", "agent/test-161", "f" * 39 + "f1", title="notify #161 opened"),
+        workflow_run(7791, "2026-11-10T10:01:00Z", "agent/test-161", "g" * 39 + "g1", title="notify #161 synchronize"),
+        workflow_run(7880, "2026-11-10T09:00:03Z", "agent/test-162", "i" * 39 + "i1", title="notify #162 opened"),
+        workflow_run(7890, "2026-11-10T10:00:02Z", "agent/test-162", "j" * 39 + "j1", title="notify #162 synchronize"),
+        workflow_run(7980, "2026-11-10T09:00:03Z", "agent/test-163", "k" * 39 + "k1", title="notify #163 opened"),
+        workflow_run(7991, "2026-11-10T10:01:00Z", "agent/test-163", "l" * 39 + "l1", title="notify #163 synchronize"),
+        workflow_run(7940, "2026-11-10T09:00:03Z", "agent/test-164", "n" * 39 + "n1", title="notify #164 opened"),
+        workflow_run(7941, "2026-11-10T10:01:00Z", "agent/test-164", "p" * 39 + "p1", title="notify #164 synchronize"),
+        workflow_run(7950, "2026-11-10T09:00:03Z", "agent/test-165", "n" * 39 + "n1", title="notify #165 opened"),
+        workflow_run(7951, "2026-11-10T10:00:00Z", "agent/test-165", "s" * 39 + "s1", title="notify #165 synchronize"),
+        workflow_run(7960, "2026-11-10T09:00:03Z", "agent/test-166", "n" * 39 + "n1", title="notify #166 opened"),
+        workflow_run(7970, "2026-11-10T09:00:03Z", "agent/test-167", "w" * 39 + "w1", title="notify #167 opened"),
+        workflow_run(7971, "2026-11-10T10:00:00Z", "agent/test-167", "v" * 39 + "v1", title="notify #167 synchronize"),
+        workflow_run(7985, "2026-11-10T09:00:03Z", "agent/test-168", "a" * 39 + "a8", title="notify #168 opened"),
+        workflow_run(7990, "2026-11-10T09:00:03Z", "agent/test-169", "a" * 39 + "a9", title="notify #169 opened"), workflow_run(7992, "2026-11-10T10:00:00Z", "agent/test-169", "c" * 39 + "c9", title="notify #169 synchronize"),
+        workflow_run(7920, "2026-11-10T10:00:00Z", "agent/test-170", "c" * 39 + "c0", title="notify #170 opened"),
+        workflow_run(7933, "2026-11-10T09:00:03Z", "agent/test-171", "a" * 39 + "a1", title="notify #171 opened"), workflow_run(7934, "2026-11-10T10:02:00Z", "agent/test-171", "b" * 39 + "b1", title="notify #171 synchronize"),
+        workflow_run(7935, "2026-11-10T09:00:03Z", "agent/test-172", "d" * 39 + "d2", title="notify #172 opened"), workflow_run(7936, "2026-11-10T10:02:00Z", "agent/test-172", "d" * 39 + "d2", title="notify #172 synchronize"),
+        workflow_run(7496, "2026-11-10T09:00:30Z", "agent/test-149", "u" * 39 + "u1", title="notify #149 opened", repoid=888),
+        workflow_run(7497, "2026-11-10T09:00:30Z", "agent/other-149", "v" * 39 + "v1", title="notify #149 opened"),
+        workflow_run(7498, "2026-11-10T10:01:30Z", "agent/other-153", "w" * 39 + "w1", title="notify #153 synchronize"),
         workflow_run(7499, "2026-11-10T10:01:30Z", "agent/test-153", "e" * 39 + "e1", title="notify #153 synchronize", repoid=888),
+    ],
+    "2026-11-13": [
+        workflow_run(7460, "2026-11-13T10:00:00Z", "agent/shared-x", "n" * 40, title="notify #143 synchronize"),
+        workflow_run(7461, "2026-11-13T11:00:00Z", "agent/test-145", "o" * 40, title="notify #145 synchronize"),
     ],
     "2026-11-15": [
         workflow_run(7004, "2026-11-15T09:30:04Z", "agent/123-test", "c" * 40, title="notify #123 synchronize"),
@@ -148,6 +224,20 @@ write("pulls.json", [
     pull(148, "2026-11-17T12:00:00Z", created="2026-11-10T09:00:00Z", branch="agent/test-148"),
     pull(149, "2026-11-17T12:00:00Z", created="2026-11-10T09:00:00Z", branch="agent/test-149"),
     pull(150, "2026-11-17T12:00:00Z", created="2026-11-17T09:00:00Z", branch="agent/test-153"),
+    pull(156, "2026-11-17T12:00:00Z", created="2026-11-10T09:00:00Z", branch="agent/test-156"),
+    pull(157, "2026-11-05T12:00:00Z", created="2026-10-20T09:00:00Z", branch="agent/prestart-shared"),
+    pull(158, "2026-11-17T12:00:00Z", created="2026-11-01T09:00:00Z", branch="agent/prestart-shared"),
+    pull(159, "2026-11-17T12:00:00Z", created="2026-11-10T09:00:00Z", branch="agent/test-159"),
+    pull(160, "2026-11-17T12:00:00Z", created="2026-11-10T09:00:00Z", branch="agent/test-160"),
+    pull(161, "2026-11-17T12:00:00Z", created="2026-11-10T09:00:00Z", branch="agent/test-161"),
+    pull(162, "2026-11-17T12:00:00Z", created="2026-11-10T09:00:00Z", branch="agent/test-162"),
+    pull(163, "2026-11-17T12:00:00Z", created="2026-11-10T09:00:00Z", branch="agent/test-163"),
+    pull(164, "2026-11-17T12:00:00Z", created="2026-11-10T09:00:00Z", branch="agent/test-164"),
+    pull(165, "2026-11-17T12:00:00Z", created="2026-11-10T09:00:00Z", branch="agent/test-165"),
+    pull(166, "2026-11-17T12:00:00Z", created="2026-11-10T09:00:00Z", branch="agent/test-166"),
+    pull(167, "2026-11-17T12:00:00Z", created="2026-11-10T09:00:00Z", branch="agent/test-167"), pull(168, "2026-11-17T12:00:00Z", created="2026-11-10T09:00:00Z", branch="agent/test-168"),
+    pull(169, "2026-11-17T12:00:00Z", created="2026-11-10T09:00:00Z", branch="agent/test-169"), pull(170, "2026-11-17T12:00:00Z", created="2026-11-10T09:00:00Z", branch="agent/test-170"),
+    pull(171, "2026-11-17T12:00:00Z", created="2026-11-10T09:00:00Z", branch="agent/test-171"), pull(172, "2026-11-17T12:00:00Z", created="2026-11-10T09:00:00Z", branch="agent/test-172"),
 ])
 review_round1 = "Verdict: request-changes\nReviewed: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n\n## must-fix\n- scripts/foo.sh:12 抽出スクリプトが無い。直し方: scripts/review-extract を足す\n- docs/agents/review-finding-classes.md:1 分類表が無い。直し方: 正本を足す\n\n## 別 Issue\n- scripts/foo.sh:30 週次集計は別 Issue に回す\n\n## nit\n- scripts/foo.sh:20 出力の並びをそろえる\n\n## 検査（PR のチェック）\n- mise run verify: pass\n- pr-size: pass\n\n<!-- reviewer-version: instructions=bad action=bad model=bad taxonomy=bad -->\n<!-- reviewer-version: instructions=0123456789abcdef0123456789abcdef01234567 action=none model=gpt-6.1-terra taxonomy=1 -->\nReviewer: agent=codex model=gpt-6.1-terra effort=low run=7001\n"
 review_round2 = "Verdict: approve\nReviewed: bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\n\n## must-fix\n- なし\n\n## nit\n- なし\n\n<!-- reviewer-version: instructions=stale action=stale model=stale taxonomy=stale -->\n## 後の確認\n- scripts/foo.sh:12 撤回: 指摘の前提だった配置の読み違いが分かった\n- docs/agents/review-finding-classes.md:1 反論受入: 実装側の根拠を確認した\n\nReviewer: agent=codex model=gpt-6.1-terra effort=high run=7002\n"
@@ -210,7 +300,9 @@ write("comments-123.json", [
     comment(123, 805, {"login": "hatai", "type": "User"}, "2026-11-15T15:00:00Z", "QA: fail\nsha: bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\nrun: https://github.com/hatai/Pelway/actions/runs/88888\n"),
     comment(123, 807, DEV_BOT, "2026-11-10T11:05:00Z", "[review-request] head: " + "b" * 40 + " to: codex\n\n本文の続き"),
     comment(123, 808, QA_BOT, "2026-11-10T11:06:00Z", "[review-request] head: " + "b" * 40 + " to: codex\n"),
-    comment(123, 809, DEV_BOT, "2026-11-10T11:07:00Z", "[review-request] 形式の違う委託記録\n"),
+    comment(123, 809, DEV_BOT, "2026-11-10T11:07:00Z", "[review-request] head: " + "c" * 40 + " to: codex 追記"),
+    comment(123, 810, DEV_BOT, "2026-11-10T11:08:00Z", "[review-request] head: " + "b" * 40 + " to: codex", updated="2026-11-10T11:09:00Z"),
+    comment(123, 811, {"login": "pelway-dev[bot]", "type": "User"}, "2026-11-10T11:10:00Z", "[review-request] head: " + "b" * 40 + " to: codex"),
 ])
 write("comments-124.json", [])
 write("comments-125.json", [])
@@ -251,7 +343,7 @@ write("comments-127.json", [
     comment(127, 902, DEV_BOT, "2026-11-17T08:00:00Z", round1),
     comment(127, 903, DEV_BOT, "2026-11-17T09:00:00Z", round2, updated="2026-11-17T09:30:00Z"),
 ])
-for number in (135, 136, 137, 138, 139, 140, 141, 142, 144, 145, 146, 147, 148, 149, 150, 153, 154, 155):
+for number in (135, 136, 137, 138, 139, 140, 141, 142, 144, 145, 146, 147, 148, 149, 150, 153, 154, 155, 156, 157, 158, 159, 160, 161, 162, 163, 164, 165, 166, 167, 168, 169, 170, 171, 172):
     write(f"reviews-{number}.json", [])
     write(f"comments-{number}.json", [])
 write("reviews-143.json", [])
@@ -261,7 +353,7 @@ for number in (143, 144, 145, 146, 147):
         review(number, 2000 + number, REVIEW_BOT, "APPROVED", "2026-11-16T10:00:00Z", "a" * 40, VBMIN),
     ])
 write("files-143.json", [])
-for number in list(range(122, 156)):
+for number in list(range(122, 173)):
     write(f"timeline-{number}.json", [])
 def tl_event(kind, when, eid):
     return {"event": kind, "created_at": when, "id": eid}
@@ -272,6 +364,15 @@ write("timeline-143.json", [
 ])
 write("timeline-144.json", [
     tl_event("closed", "2026-11-14T12:00:00Z", 1),
+])
+write("timeline-145.json", [
+    tl_event("closed", "2026-11-12T12:00:00Z", 1),
+])
+write("timeline-157.json", [
+    tl_event("closed", "2026-11-05T12:00:00Z", 1),
+])
+write("timeline-158.json", [
+    tl_event("closed", "2026-11-18T12:00:00Z", 1),
 ])
 write("files-135.json", [{"filename": "docs/worklogs/bugs/legacy-assignment-rows/report.md", "status": "added"}])
 write("files-136.json", [{"filename": "docs/worklogs/bugs/old-report/report.md", "status": "added"}])
@@ -336,18 +437,26 @@ esac
 AGENTGH
 chmod +x "$FAKE/scripts/agent-gh"
 : >"$FIXTURE/calls.log"
+run_extract_range() {
+  local start="$1" end="$2" out="$3"
+  (cd "$ROOT" && env FIXTURE="$FIXTURE" FIXTURE_REVERSED="${FIXTURE_REVERSED:-}" FIXTURE_OVERFLOW="${FIXTURE_OVERFLOW:-}" FIXTURE_WF404="${FIXTURE_WF404:-}" FIXTURE_WF500="${FIXTURE_WF500:-}" python3 -I "$FAKE/scripts/review-extract" --start "$start" --end "$end") >"$out" 2>"$ROOT/stderr"
+}
 run_extract() {
-  (cd "$ROOT" && env FIXTURE="$FIXTURE" FIXTURE_REVERSED="${FIXTURE_REVERSED:-}" FIXTURE_OVERFLOW="${FIXTURE_OVERFLOW:-}" FIXTURE_WF404="${FIXTURE_WF404:-}" FIXTURE_WF500="${FIXTURE_WF500:-}" python3 -I "$FAKE/scripts/review-extract" --start 2026-11-01 --end 2026-11-30) >"$1" 2>"$ROOT/stderr"
+  run_extract_range 2026-11-01 2026-11-30 "$1"
 }
 check() {
   local name="$1"; shift
   if "$@"; then printf 'ok   %s\n' "$name"; else printf 'FAIL %s\n' "$name"; failures+=("$name"); fi
 }
 jqok() { jq -e "$1" "$ROOT/out.json" >/dev/null; }
+jqpre() { jq -e "$1" "$ROOT/out-prestart.json" >/dev/null; }
 run_extract "$ROOT/out.json"
 rc=$?
+run_extract_range 2026-11-10 2026-11-30 "$ROOT/out-prestart.json"
+prestart_rc=$?
 check "extract exits 0" test "$rc" -eq 0
-check "selects PRs created, pushed, reviewed or QAed in the range" jqok '.prs | map(.number) == [123,124,125,126,127,128,129,130,131,134,135,136,137,138,139,140,141,142,143,144,145,146,147,148,149,150,153,154,155]'
+check "pre-start extraction exits 0" test "$prestart_rc" -eq 0
+check "selects PRs created, pushed, reviewed or QAed in the range" jqok '.prs | map(.number) == [123,124,125,126,127,128,129,130,131,134,135,136,137,138,139,140,141,142,143,144,145,146,147,148,149,150,153,154,155,156,158,159,160,161,162,163,164,165,166,167,168,169,170,171,172]'
 check "excludes PRs with activity only outside the period" jqok '([.prs[].number] | index(132) == null) and ([.prs[].number] | index(133) == null)'
 check "marks out-of-period reviews and QA in a mixed PR" jqok '.prs[] | select(.number == 134) | .rounds[0].reviews[0].in_period == true and .qa_verdicts[0].in_period == true'
 check "does not count out-of-period activity in a mixed PR" jqok '.prs[] | select(.number == 134) | .in_period_round_count == 1 and ([.rounds[].reviews[] | select(.in_period == false)] | length == 1) and ([.qa_verdicts[] | select(.in_period == false)] | length == 1)'
@@ -363,12 +472,42 @@ check "ignores repeated same-head and other-branch workflow runs" jqok '([.prs[]
 check "prefers an exact notify synchronize record over the inferred verify run" jqok '([.prs[] | select(.number == 123)][0]).synchronize_events[1] | .occurred_at == "2026-11-15T09:30:04Z" and .run_id == 7004 and .source == "notify-workflow-run" and .run_url == "https://github.com/hatai/Pelway/actions/runs/7004"'
 check "attributes same-branch runs to the PR open at the run time using reopen history" jqok '.prs[] | select(.number == 143) | .synchronize_events | map(.run_id) == [6301,6302,6306,6307,6305]'
 check "attributes a run in the reopened gap to the then-open same-branch PR" jqok '(.prs[] | select(.number == 144) | .synchronize_events | map(.run_id) == [6303]) and (.prs[] | select(.number == 143) | [.synchronize_events[].run_id] | any(. == 6303) | not)'
+check "drops a notify run for a same-branch PR that was not open then" jqok '(.prs[] | select(.number == 143) | [.synchronize_events[].run_id] | any(. == 7460) | not) and (.prs[] | select(.number == 144) | [.synchronize_events[].run_id] | any(. == 7460) | not)'
+check "drops a notify run after its PR closed" jqok '.prs[] | select(.number == 145) | [.synchronize_events[].run_id] | any(. == 7461) | not'
+check "drops opened and synchronize notify events overlapping a pre-range closed same-branch PR" jqpre '(.prs[] | select(.number == 158) | [.synchronize_events[].run_id]) as $ids | ($ids | index(7470) == null) and ($ids | index(7471) == null)'
+check "keeps the first in-period verify opening-ambiguous when overlapping notify is ambiguous" jqpre '(.prs[] | select(.number == 158) | .synchronize_events | map(.run_id)) == [6470] and (.prs[] | select(.number == 158) | .synchronize_events[0].opening_ambiguous == true)'
 check "drops runs outside every open window on a shared branch" jqok '[.prs[].synchronize_events[].run_id] | index(6304) == null'
 check "drops a same-branch run whose head repository does not match the PR repo" jqok '[.prs[].synchronize_events[].run_id] | index(6308) == null'
 check "ignores pull request links to a PR not yet open at the run time" jqok '(.prs[] | select(.number == 144) | [.synchronize_events[].run_id] | any(. == 6301 or . == 6302) | not) and (.prs[] | select(.number == 143) | [.synchronize_events[].run_id] | all(. != 6303))'
 check "keeps rapid B C B pushes within the notify dedupe window" jqok '.prs[] | select(.number == 148) | .synchronize_events | map(.run_id) == [7410,6411,6412]'
+check "does not double count pushes when cross-head evidence shares one second" jqok '.prs[] | select(.number == 159) | .synchronize_events | map(.run_id) == [7590,7591]'
+check "keeps both exact notify pushes without inferred duplicates when cross-head records share one second" jqok '.prs[] | select(.number == 159) | .synchronize_events | length == 2 and all(.[]; .source == "notify-workflow-run")'
+check "keeps the final return-to-B verify when the same-second echo is dropped" jqok '.prs[] | select(.number == 160) | .synchronize_events | map(.run_id) == [7690,7691,6691]'
+check "emits the surviving return-to-B push as a verify transition" jqok '.prs[] | select(.number == 160) | .synchronize_events[2] | .run_id == 6691 and .source == "verify-workflow-run" and (.opening_ambiguous | not)'
+check "keeps the final return-to-B verify when one notify faces two time-separated verifies" jqok '.prs[] | select(.number == 161) | .synchronize_events | map(.run_id) == [6791,7791,6792]'
+check "emits the time-separated return-to-B push as a verify transition" jqok '.prs[] | select(.number == 161) | .synchronize_events[2] | .run_id == 6792 and .source == "verify-workflow-run" and (.opening_ambiguous | not)'
+check "drops a verify run sharing one second with the same push notify" jqok '.prs[] | select(.number == 162) | .synchronize_events | map(.run_id) == [7890]'
+check "keeps the separated return-to-B verify when a same-second echo is the nearest candidate" jqok '.prs[] | select(.number == 163) | .synchronize_events | map(.run_id) == [6991,7991,6993]'
+check "emits the coexisting return-to-B push as a verify transition" jqok '.prs[] | select(.number == 163) | .synchronize_events[2] | .run_id == 6993 and .source == "verify-workflow-run" and (.opening_ambiguous | not)'
+check "keeps the final C verify when the absorbed echo extends past a same-second C" jqok '.prs[] | select(.number == 164) | .synchronize_events | map(.run_id) == [6940,6941,7941,6944]'
+check "emits the final return-to-C push as a verify transition" jqok '.prs[] | select(.number == 164) | .synchronize_events[3] | .run_id == 6944 and .source == "verify-workflow-run" and (.opening_ambiguous | not)'
+check "keeps one C push when all interleaving evidence shares endpoint seconds" jqok '.prs[] | select(.number == 165) | .synchronize_events | map(.run_id) == [6950,7951]'
+check "keeps exactly one verify-sourced push when all interleaving evidence shares endpoint seconds" jqok '.prs[] | select(.number == 165) | [.synchronize_events[] | select(.source == "verify-workflow-run")] | length == 1'
+check "keeps the strictly separated return-to-C verify when the duplicate echo is dropped" jqok '.prs[] | select(.number == 166) | .synchronize_events | map(.run_id) == [6960,6961,6963]'
+check "emits the final return-to-C push as a verify transition without a notify" jqok '.prs[] | select(.number == 166) | .synchronize_events[2] | .run_id == 6963 and .source == "verify-workflow-run" and (.opening_ambiguous | not)'
+check "keeps the return-to-C verify separated from the creation push by a notify" jqok '.prs[] | select(.number == 167) | .synchronize_events | map(.run_id) == [7971,6972]'
+check "emits the creation-separated return-to-C push as a verify transition" jqok '.prs[] | select(.number == 167) | .synchronize_events[1] | .run_id == 6972 and .source == "verify-workflow-run" and (.opening_ambiguous | not)'
+check "keeps the strictly separated final same-head verify when cluster positions tie" jqok '(.prs[] | select(.number == 168) | .synchronize_events) as $e | ($e | map(.run_id)) == [6980,6981,6984] and ($e[-1] | .occurred_at == "2026-11-10T10:00:02Z" and .source == "verify-workflow-run")'
+check "keeps the strictly separated final same-head verify when a notify absorbs the evidence" jqok '(.prs[] | select(.number == 169) | .synchronize_events) as $e | ($e | map(.run_id)) == [6900,7992,6903] and ($e[-1] | .occurred_at == "2026-11-10T10:00:02Z" and .source == "verify-workflow-run")'
+check "does not emit verifies indistinguishable from the creation push" jqok '.prs[] | select(.number == 170) | .synchronize_events | map(.run_id) == [6911]'
+check "does not repeat a notified return with a later same-head verify" jqok '.prs[] | select(.number == 171) | .synchronize_events | map(.run_id) == [6921,6922,7934]'
+check "does not repeat a notified return to the creation head" jqok '.prs[] | select(.number == 172) | .synchronize_events | map(.run_id) == [6931,7936]'
 check "keeps a verify-only push back to an earlier head when notify shows a sha change in between" jqok '.prs[] | select(.number == 153) | .synchronize_events | map(.run_id) == [7421,7422,6431]'
 check "drops a notify run whose head repository does not match the PR repo" jqok '.prs[] | select(.number == 153) | .synchronize_events | map(.run_id) | index(7499) == null'
+check "drops an opened notify run whose head repository does not match the PR repo" jqok '.prs[] | select(.number == 149) | .synchronize_events | map(.run_id) == [6420,6421] and .[0].opening_ambiguous == true and .[0].head_sha == ("x" * 39 + "x1")'
+check "drops an opened notify run from another branch in the same repository" jqok '.prs[] | select(.number == 149) | .synchronize_events[0].opening_ambiguous == true and .synchronize_events[0].head_sha == ("x" * 39 + "x1")'
+check "drops a synchronize notify run from another branch in the same repository" jqok '.prs[] | select(.number == 153) | .synchronize_events | map(.run_id) | index(7498) == null'
+check "keeps a verify-only transition after a confirmed notify push without opening ambiguity" jqok '.prs[] | select(.number == 156) | .synchronize_events | map(.run_id) == [7451,6460] and (.[1] | has("opening_ambiguous") | not)'
 check "keeps a push returning to the creation head when a preceding notify moved the head" jqok '.prs[] | select(.number == 154) | .synchronize_events | map(.run_id) == [7431,6440]'
 check "does not dedupe a verify run across an intervening notify with a different sha" jqok '.prs[] | select(.number == 155) | .synchronize_events | map(.run_id) == [7441,7442,6450]'
 check "does not treat a fast first push within two minutes as the opening run" jqok '.prs[] | select(.number == 149) | .synchronize_events | map(.run_id) == [6420,6421] and .[0].opening_ambiguous == true and .[0].head_sha == ("x" * 39 + "x1")'

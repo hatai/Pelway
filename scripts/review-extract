@@ -5,31 +5,61 @@ usage: scripts/review-extract --start YYYY-MM-DD --end YYYY-MM-DD [--repo OWNER/
 
 Finding rows are syntactic candidates from the finding sections. The weekly classifier decides whether each row is an actual finding or a non-finding record left in those sections. Dates are inclusive UTC calendar dates. A PR is included when it was created in the range, has a push in the range, or has team review activity or a valid QA verdict
 in the range (PRs without any review or QA still appear so review-wait measurement can count them); all of its team reviews are then emitted. Each PR row carries `created_at`, `synchronize_events`, and `review_requests`.
-A synchronize event is exact when the notify-grokbot workflow recorded `notify #<PR> synchronize`; every distinct notify run is
-kept even when several pushes share one head. Because that workflow did not cover the whole history, older events are inferred
-from verify workflow runs at each head change after creation. The creation head is exact when `notify #<PR> opened` records it,
-only; there is no inference from early runs, because a fast first push within minutes of creation cannot be told apart from the
-opening run. Notify runs count only when the run's head repository id matches the PR's head repo id, so a forked pull request
-overwriting the notify workflow's run-name cannot forge exact records. Verify transitions follow a confirmed-state walk: both
-record streams are read in time order and a verify run becomes a transition only when its head differs from the state confirmed
-so far (the creation head, exact notify events and previously kept transitions), so a return to an earlier head — including the
-creation head — after the head moved is a real push, while an opening run that never left the creation head is not. When the
-creation head is unknown, the first transition is emitted with `opening_ambiguous: true`
-because the run cannot be distinguished from the opening run; downstream aggregation must state how it treats such events.
-Each exact notify event drops at most one inferred transition — the nearest same-head transition within five minutes, and only
-when no exact notify event with a different head lies between the two records — so rapid push sequences such as B, C, B within
-minutes keep the later transitions. Verify runs are attributed to PRs by the
+A synchronize event is exact when the notify-grokbot workflow recorded `notify #<PR> synchronize` and the run passes the
+ownership rule below; every distinct owned notify run is kept even when several pushes share one head. Because that workflow did
+not cover the whole history, older events are inferred from verify workflow runs at each head change after creation. The creation
+head is exact only when an owned `notify #<PR> opened` run records it; there is no inference from early runs, because a fast
+first push within minutes of creation cannot be told apart from the opening run. A notify run is owned only when its head branch,
+head repository id, and the open interval at the run time identify exactly one PR, and the repository id matches that PR's head
+repo id. This keeps a forked pull request overwriting the notify workflow's run-name from forging exact records, and keeps
+same-branch or closed/reopened PRs from absorbing one another's records. Verify transitions follow a confirmed-state walk: both record streams are read in time order and a verify run becomes
+a transition when its head differs from the state confirmed so far (the creation head, exact notify events and previously
+kept transitions), or when strict different-head evidence opened its cluster. A return to an earlier head — including the creation head — after the head moved is a real push, while
+an opening run that never left the creation head is not. When no head has been confirmed yet, the first verify transition is
+emitted with `opening_ambiguous: true` because the run cannot be distinguished from the opening run; once an exact notify event
+or kept transition has confirmed a head, later transitions do not receive that marker. Downstream aggregation must state how it
+treats ambiguous events. Before the state walk, a verify run is judged a same-push duplicate when a same-head notify
+record exists within five minutes, no notify or verify record with a different head lies strictly between the two records,
+and the narrowing per notify below admits it, and duplicates are excluded from the walk so they neither become transitions
+nor move the confirmed state — a duplicate left in the walk could move the state back to an older head and make a later
+real transition look like a same-head repeat. Workflow-run
+timestamps have second resolution, so the order of records sharing one second cannot be observed: a different-head record counts
+as intervening only when its timestamp is strictly between the two records' timestamps, and a record sharing a second with
+either endpoint never blocks the exclusion. A re-push sequence whose intervening evidence shares a second with either endpoint
+cannot be told apart from same-push duplicates and is treated as one push, while push sequences such as B, C, B whose evidence
+is separated by full seconds keep the later transitions. One notify record is the echo of one push only: its absorbable candidates are the same-head verify
+runs within five minutes with no strictly intervening different-head record against the notify, taken in order of
+increasing distance, and a candidate is absorbed only when it is not separated by strictly intervening different-head
+evidence from every candidate already absorbed for that notify — so two verifies strictly sandwiching a different-head
+record are never excluded together, and a time-separated push survives even when the separating record shares a second
+with the notify. Surviving verify runs of one head are deduplicated against each other the same way, clustered per
+head so that a run joins the open cluster only when strictly intervening different-head evidence separates it from no
+member of that cluster, with the creation push (the opened notify's time and head) anchoring the first cluster. The
+creation-anchored cluster emits no verify event, because every member is indistinguishable from the opening push. Excluded
+duplicates still count as cluster members, and the surviving representative of each non-creation cluster is walked at the
+cluster's latest member timestamp. A representative whose cluster was opened by strict separation is a distinct return
+push and is emitted even when the coarse state walk has already confirmed the same head, unless an exact same-head notify
+after that separating evidence has already recorded the return; other representatives are emitted only when no head has
+been confirmed or when they differ from the confirmed state. The scan order is
+kept consistent with those assignments: a notify's position in the walk uses the latest timestamp of the verify runs it
+absorbed when that is later than its own. These timestamps are workflow run creation times with second resolution, so this
+positioning is an ordering convention for records the evidence cannot strictly order, not a verified fact about real-time
+push order: when an absorbed echo lies strictly after a same-second different-head record the push is walked after that
+record, and a cluster split by strict evidence is emitted even if that ordering leaves the confirmed state at the same
+head, subject to the same-notify suppression above; output events keep their real timestamps. Verify runs are attributed to PRs by the
 `pull_requests` links on the run when present, but a link counts only when the linked PR was open at the run's time (the API
-populates links for currently open PRs whose head matches, not necessarily the PR that triggered the run); otherwise the run
-falls back to branch attribution. Branch attribution uses the open intervals rebuilt from each PR's timeline (closed, merged
+populates links for currently open PRs whose head matches, not necessarily the PR that triggered the run), and when several
+linked PRs are open at the run's time the run is attributed to each of them; otherwise the run falls back to branch attribution. Branch attribution uses the open intervals rebuilt from each PR's timeline (closed, merged
 and reopened events — a reopened PR's current state alone cannot say whether it was open at an earlier time) and requires the
-run's head repository id to match the PR's head repo id, so same-named branches on different repositories never mix. A run
-whose time falls in exactly one PR's open interval is attributed; runs in overlapping or empty windows are unattributable
-and dropped, so a closed PR never absorbs the runs of a later PR reusing its branch.
-`review_requests` lists pelway-dev[bot] comments whose first line matches `[review-request] head: <sha> to: <agent>`; it is
-the closest observable proxy for when a review round started, tied to the reviewed head.
+run's head repository id to match the PR's head repo id, so same-named branches on different repositories never mix. Open
+intervals are rebuilt not only for output candidate PRs but also for same-branch or linked PRs that can overlap the workflow-run
+fetch window, so a PR closed before the aggregation range still participates in attribution. In branch attribution and in the notify ownership
+rule, a run whose time falls in exactly one PR's open interval is attributed; runs in overlapping or empty windows are
+unattributable and dropped, so a closed PR never absorbs the runs of a later PR reusing its branch.
+`review_requests` lists unedited pelway-dev[bot] Bot comments whose first line is exactly `[review-request] head: <sha> to: <agent>`;
+it is the closest observable proxy for when a review round started, tied to the reviewed head.
 The top-level `workflow_runs` object records per-workflow fetch status: `ok` or `not-found`. When a workflow does not exist
-in the target repo (the API answers 404), extraction continues with empty run history for it and the status says `not-found`;
+in the target repo (the fetch failure text indicates `404` or `Not Found`), extraction continues with empty run history for it and the status says `not-found`;
 other fetch failures remain fatal. Rounds use round-summary
 intervals when available, head order when summaries are missing. `round_assignment` records the review's position relative to the summaries at
 posting time: `after-last-summary` means it arrived after the last summary, even when same-head folding moves it
@@ -72,7 +102,7 @@ LEDGER_HEADING = "## 撤回した指摘"
 REPORT_PATH_RE = re.compile(r"docs/worklogs/bugs/[^\s`)\]<>]+/report\.md")
 LINKED_ISSUE_RE = re.compile(r"(?:Part of|Closes)\s+#(\d+)")
 NOTIFY_EVENT_RE = re.compile(r"^notify #(?P<number>\d+) (?P<event>[a-z_]+)$")
-REVIEW_REQUEST_RE = re.compile(r"^\[review-request\] head: (?P<sha>[0-9a-f]{40}) to: (?P<agent>\S+)")
+REVIEW_REQUEST_RE = re.compile(r"^\[review-request\] head: (?P<sha>[0-9a-f]{40}) to: (?P<agent>\S+)$")
 LEDGER_RE = re.compile(r"^-\s+(?P<location>\S+)\s+(?P<summary>.*?)（(?P<reason>反論による|再判定による|hatai の決定)[^）]*?撤回した round (?P<round>\d+)[^）]*）")
 def parse_ledger(line):
     match = LEDGER_RE.match(line)
@@ -564,6 +594,20 @@ def same_repo(run, pr):
     run_repo = (run.get("head_repository") or {}).get("id")
     pr_repo = ((pr.get("head") or {}).get("repo") or {}).get("id")
     return isinstance(run_repo, int) and isinstance(pr_repo, int) and run_repo == pr_repo
+def notify_owner_numbers(run, prs, intervals_by_number):
+    branch = run.get("head_branch")
+    created_at = run.get("created_at")
+    if not branch or not created_at:
+        return set()
+    when = parse_ts(created_at)
+    owners = set()
+    for pr in prs:
+        if (pr.get("head") or {}).get("ref") != branch or not same_repo(run, pr):
+            continue
+        number = pr.get("number")
+        if isinstance(number, int) and open_at_intervals(intervals_by_number.get(number, []), when):
+            owners.add(number)
+    return owners
 def group_notify_runs(runs):
     grouped = {}
     for run in runs:
@@ -578,7 +622,7 @@ def group_notify_runs(runs):
         for event in grouped[number]:
             grouped[number][event].sort(key=lambda item: (item.get("created_at") or "", item.get("id") or 0))
     return grouped
-def synchronize_events_for_pr(pr, verify_runs, notify_typed, in_period):
+def synchronize_events_for_pr(pr, verify_runs, notify_typed, in_period, all_prs, intervals_by_number):
     created_raw = pr.get("created_at") or ""
     if not created_raw:
         return []
@@ -587,11 +631,14 @@ def synchronize_events_for_pr(pr, verify_runs, notify_typed, in_period):
     typed = notify_typed.get(number, {})
     exact = []
     seen_exact_ids = set()
+    def owned_notify(run):
+        owners = notify_owner_numbers(run, all_prs, intervals_by_number)
+        return len(owners) == 1 and number in owners
     for run in typed.get("synchronize", []):
         occurred_at = run.get("created_at") or ""
         if not occurred_at or parse_ts(occurred_at) < created:
             continue
-        if not same_repo(run, pr):
+        if not owned_notify(run):
             continue
         run_id = run.get("id")
         if run_id in seen_exact_ids:
@@ -603,7 +650,7 @@ def synchronize_events_for_pr(pr, verify_runs, notify_typed, in_period):
     creation_head = None
     opened_runs = [
         run for run in typed.get("opened", [])
-        if run.get("created_at") and parse_ts(run["created_at"]) >= created and run.get("head_sha") and same_repo(run, pr)
+        if run.get("created_at") and parse_ts(run["created_at"]) >= created and run.get("head_sha") and owned_notify(run)
     ]
     if opened_runs:
         creation_head = opened_runs[0]["head_sha"]
@@ -615,7 +662,9 @@ def synchronize_events_for_pr(pr, verify_runs, notify_typed, in_period):
         relevant.append(run)
     relevant.sort(key=lambda item: (item.get("created_at") or "", item.get("id") or 0))
     # notify の実記録を正とし、verify の run は直前の確定状態（creation head・notify・
-    # 保持済みの verify 遷移を時系列で辿ったもの）から sha の変わるものだけを遷移とする。
+    # 保持済みの verify 遷移を時系列で辿ったもの）から sha の変わるものを遷移とする。厳密な
+    # 区切りで開いたクラスタは同じ sha でも遷移にできるが、区切りの後の同じ head の notify が
+    # 復帰を記録済みなら足さない。
     # verify の連続判定に通知で確認できる sha の変化を反映するため、両方の記録を時系列で
     # 一本に辿る。作成時の sha に戻る push は、先行する notify が head を動かしていれば
     # 確定状態と異なるため残る。
@@ -625,55 +674,175 @@ def synchronize_events_for_pr(pr, verify_runs, notify_typed, in_period):
     for run in relevant:
         merged.append((parse_ts(run["created_at"]), 1, run.get("id") or 0, "verify", run))
     merged.sort(key=lambda item: (item[0], item[1], item[2]))
+    # 同じ push の重複の判定は走査より先に、レコードどうしの関係だけで行う。同じ head の
+    # notify が 5 分以内にあり、2 件の厳密な間に別 head の記録が無い verify は重複の候補で、
+    # 実際に外すのは下の notify ごとの絞り込みを通ったものだけである。重複を走査に残すと、同じ秒の並びで確定状態を古い head
+    # に戻し、後続の本物の遷移が同じ head の連続として捨てられる。2 件の記録の間に別の
+    # sha の記録があれば、同じ push の重複ではなくいったん離れて戻った別の push なので
+    # 重複としない。workflow run の時刻は秒単位で、同じ秒の記録どうしの順序は観測できない
+    # ため、「間にある」と言えるのは時刻が厳密に両端の間にある記録だけに限る。同じ秒を
+    # 共有する記録は間にあるかどうか確かめられず、重複判定を阻害しない。
+    # 1 件の notify が重複として落とせるのは 1 回の push 分だけなので、notify ごとに
+    # 近い候補から順に、すでに重複と決めた候補のどれとも別 head の記録で時刻上区切られて
+    # いないものだけを重複に足す。重複の集合の内部で別 head の記録を厳密に挟む組が残ると、
+    # 時刻で区別できる往復の push が消える。個別の対では両端と同じ秒に潰れて阻害に
+    # ならなくても、2 件の verify の間では厳密な間に入りうるため、集合の内部の区切りを
+    # 確かめる。区切られた候補は、いったん離れて戻った別の push の記録なので残す。
+    duplicate_verify_ids = set()
+    echo_latest = {}
+    def intervening_moments(head, lower_moment, upper_moment):
+        for merged_item in merged:
+            if merged_item[4].get("head_sha") != head and lower_moment < merged_item[0] < upper_moment:
+                yield merged_item[0]
+    def strictly_intervening(head, lower_moment, upper_moment):
+        return any(True for _ in intervening_moments(head, lower_moment, upper_moment))
+    for entry in exact:
+        moment = parse_ts(entry["occurred_at"])
+        head = entry["head_sha"]
+        candidates = []
+        for run in relevant:
+            if run.get("head_sha") != head:
+                continue
+            run_moment = parse_ts(run["created_at"])
+            if abs(run_moment - moment) > timedelta(minutes=5):
+                continue
+            if not strictly_intervening(head, min(moment, run_moment), max(moment, run_moment)):
+                candidates.append(run)
+        if not candidates:
+            continue
+        ordered = sorted(
+            candidates,
+            key=lambda item: (
+                abs(parse_ts(item["created_at"]) - moment),
+                item.get("created_at") or "",
+                item.get("id") or 0,
+            ),
+        )
+        cluster_moments = []
+        for run in ordered:
+            run_moment = parse_ts(run["created_at"])
+            separated = any(
+                strictly_intervening(head, min(run_moment, other), max(run_moment, other))
+                for other in cluster_moments
+            )
+            if separated:
+                continue
+            cluster_moments.append(run_moment)
+            duplicate_verify_ids.add(run.get("id"))
+        if cluster_moments:
+            echo_latest[entry.get("run_id")] = max(cluster_moments)
+    # notify の重複の絞り込みを通らずに残った verify どうしにも同じ境界を置く。同じ head の
+    # verify の厳密な間に別 head の記録が無いとき、後ろの verify は同じ push の重複と区別が
+    # つかないため外す。外さないと、走査の並びで head が行き来したように見えるだけの入力
+    # （間の記録が両端と同じ秒に潰れる並び）で、後ろの verify が別 push として二重計上される。
+    # 厳密な間に別 head の記録がある組はクラスタを分ける。作成時の push を含まない
+    # 新しいクラスタの代表は、いったん離れて戻った別の push として残す。基準は直前の
+    # verify だけではなく、同じ head のクラスタに入った全件と、作成時の push
+    # （opened の notify の時刻・head）を含める。作成時の push を含むクラスタの verify は
+    # どれも作成時の push と区別がつかないため、代表も出力しない。
+    # 重複として外す verify もクラスタの時刻には数える。外れた verify の時刻が別 head の
+    # 復帰を厳密に区切る証拠になることがあり、厳密な区切りで開いたクラスタは、走査の
+    # 確定状態がすでに同じ head のときも別の push として出力する。ただし、区切る証拠より後で
+    # その verify より前に同じ head の notify が復帰を記録しているときは、その notify が残るため
+    # verify は足さない。
+    verify_cluster_max = {}
+    verify_cluster_split = {}
+    verify_cluster_split_evidence = {}
+    open_clusters = {}
+    creation_moment = parse_ts(opened_runs[0]["created_at"]) if opened_runs else None
+    def close_verify_cluster(cluster):
+        if cluster["rep"] is None:
+            return
+        verify_cluster_max[cluster["rep"]] = cluster["max_moment"]
+        verify_cluster_split[cluster["rep"]] = cluster["split"]
+        verify_cluster_split_evidence[cluster["rep"]] = cluster["evidence"]
+        if cluster["creation"]:
+            duplicate_verify_ids.add(cluster["rep"])
+    for run in sorted(relevant, key=lambda item: (parse_ts(item["created_at"]), item.get("id") or 0)):
+        if run.get("id") in duplicate_verify_ids:
+            continue
+        head = run.get("head_sha")
+        run_moment = parse_ts(run["created_at"])
+        run_id = run.get("id")
+        cluster = open_clusters.get(head)
+        if cluster is None:
+            members = []
+            if creation_head is not None and head == creation_head and creation_moment is not None:
+                members.append(creation_moment)
+            cluster = {"members": members, "rep": None, "max_moment": None, "split": False, "creation": bool(members), "evidence": None}
+            open_clusters[head] = cluster
+        separated = any(
+            strictly_intervening(head, min(run_moment, other), max(run_moment, other))
+            for other in cluster["members"]
+        )
+        if separated:
+            close_verify_cluster(cluster)
+            evidence = max(
+                (
+                    evidence_moment for other in cluster["members"]
+                    for evidence_moment in intervening_moments(head, min(run_moment, other), max(run_moment, other))
+                ),
+                default=None,
+            )
+            cluster = {"members": [], "rep": None, "max_moment": None, "split": True, "creation": False, "evidence": evidence}
+            open_clusters[head] = cluster
+        if cluster["rep"] is None:
+            cluster["rep"] = run_id
+            cluster["members"].append(run_moment)
+            cluster["max_moment"] = run_moment
+        else:
+            duplicate_verify_ids.add(run_id)
+            cluster["members"].append(run_moment)
+            cluster["max_moment"] = max(cluster["max_moment"], run_moment)
+    for cluster in open_clusters.values():
+        close_verify_cluster(cluster)
+    # 走査の並びは、重複に割り当てた verify の時刻と整合させる。notify が重複として
+    # 割り当てた verify のうち最も遅い時刻、verify のクラスタでは重複を含む最も遅い時刻を、
+    # その push の確定の効く時刻とみなし、並び位置に使う。記録の時刻は workflow run の作成時刻で秒単位のため、
+    # 吸収した verify が notify と同じ秒の別 head の記録より厳密に後ろにあっても、実際の
+    # push の前後は確かめられず、この位置づけは前後を確かめた記録ではなく同じ秒を含む場合の
+    # 推定の手順である。notify を先に置く決め打ちの並びでは head が先に移り、厳密に区切られた
+    # 後続の遷移が同じ head の繰り返しとして捨てられるため、その欠け方を避ける推定として
+    # この並びを使う。効く時刻が同じときは元の時刻、種類、id で
+    # 決める。出力のイベントの時刻は実際の記録の時刻のまま変えない。
+    def effective_key(item):
+        moment, order, run_id, kind, payload = item
+        if kind == "notify":
+            effective = max(moment, echo_latest.get(run_id, moment))
+            return (effective, moment, order, run_id)
+        return (max(moment, verify_cluster_max.get(run_id, moment)), moment, order, run_id)
+    merged.sort(key=effective_key)
+    notify_moments = {}
+    for entry in exact:
+        notify_moments.setdefault(entry["head_sha"], []).append(parse_ts(entry["occurred_at"]))
     state = creation_head
     transitions = []
+    transition_known = []
     for moment, order, run_id, kind, payload in merged:
         if kind == "notify":
             state = payload["head_sha"]
             continue
-        head = payload.get("head_sha")
-        if state is not None and head == state:
+        if run_id in duplicate_verify_ids:
             continue
-        transitions.append(payload)
-        state = head
-    exact_sorted = sorted(exact, key=lambda entry: (entry["occurred_at"], entry.get("run_id") or 0))
-    consumed = set()
-    for item in exact_sorted:
-        moment = parse_ts(item["occurred_at"])
-        best = None
-        best_delta = None
-        for index, run in enumerate(transitions):
-            if index in consumed or run.get("head_sha") != item["head_sha"]:
-                continue
-            run_moment = parse_ts(run["created_at"])
-            delta = abs(run_moment - moment)
-            if delta > timedelta(minutes=5):
-                continue
-            # 2 件の記録の間に別の sha への notify があれば、同じ push の重複ではなく
-            # いったん離れて戻った別の push なので重複排除しない。
-            lower = min(moment, run_moment)
-            upper = max(moment, run_moment)
-            invalidated = any(
-                other is not item
-                and other.get("head_sha") != item["head_sha"]
-                and lower < parse_ts(other["occurred_at"]) < upper
-                for other in exact_sorted
+        head = payload.get("head_sha")
+        known = state is not None
+        if known and head == state:
+            evidence = verify_cluster_split_evidence.get(run_id)
+            notified = evidence is not None and any(
+                evidence < notify_moment < moment
+                for notify_moment in notify_moments.get(head, [])
             )
-            if invalidated:
+            if not verify_cluster_split.get(run_id, False) or notified:
                 continue
-            if best is None or delta < best_delta:
-                best = index
-                best_delta = delta
-        if best is not None:
-            consumed.add(best)
+        transitions.append(payload)
+        transition_known.append(known)
+        state = head
     inferred = []
     for index, run in enumerate(transitions):
-        if index in consumed:
-            continue
         occurred_at = run.get("created_at") or ""
         event = workflow_run_event(run, "verify-workflow-run")
         event["in_period"] = in_period(occurred_at)
-        if index == 0 and creation_head is None:
+        if not transition_known[index]:
             event["opening_ambiguous"] = True
         inferred.append(event)
     events = exact + inferred
@@ -684,7 +853,10 @@ def parse_review_requests(comments, in_period):
     for comment in comments:
         if not isinstance(comment, dict):
             continue
-        if (comment.get("user") or {}).get("login") != "pelway-dev[bot]":
+        user = comment.get("user") or {}
+        if user.get("login") != "pelway-dev[bot]" or user.get("type") != "Bot":
+            continue
+        if comment.get("created_at") != comment.get("updated_at"):
             continue
         body = comment.get("body") or ""
         match = REVIEW_REQUEST_RE.match(body.split("\n", 1)[0] if body else "")
@@ -739,7 +911,14 @@ def extract(args):
                 "findings": extract_findings(body, url, raw.get("id")),
             })
         qa, qa_in_period, qa_verdicts = parse_qa(comments, in_period)
-        sync_events = synchronize_events_for_pr(pr, verify_runs_by_number.get(number, []), notify_runs, in_period)
+        sync_events = synchronize_events_for_pr(
+            pr,
+            verify_runs_by_number.get(number, []),
+            notify_runs,
+            in_period,
+            attribution_prs,
+            intervals_by_number,
+        )
         created_in_period = in_period(pr.get("created_at") or "")
         pushed_in_period = any(event.get("in_period") for event in sync_events)
         if not (created_in_period or pushed_in_period or any(review["in_period"] for review in reviews) or qa_in_period):
@@ -813,14 +992,50 @@ def extract(args):
         workflow_status["verify.yml"] = "not-found" if verify_runs is None else "ok"
         workflow_status["notify-grokbot.yml"] = "not-found" if notify_run_list is None else "ok"
         intervals_by_number = {}
+        run_window_start_dt = utc_day(run_window_start)
+        run_branches = set()
+        linked_numbers = set()
+        for run in (verify_runs or []) + (notify_run_list or []):
+            if not isinstance(run, dict):
+                continue
+            branch = run.get("head_branch")
+            if branch:
+                run_branches.add(branch)
+            for item in (run.get("pull_requests") or []):
+                if isinstance(item, dict) and isinstance(item.get("number"), int):
+                    linked_numbers.add(item["number"])
+        candidate_numbers = {pr.get("number") for pr in candidates}
+        def may_overlap_run_window(pr):
+            created_raw = pr.get("created_at") or ""
+            if created_raw and parse_ts(created_raw) >= end_exclusive:
+                return False
+            if (pr.get("state") or "") == "open":
+                return True
+            closed_raw = pr.get("closed_at") or pr.get("merged_at") or ""
+            if closed_raw and parse_ts(closed_raw) < run_window_start_dt:
+                return False
+            return True
+        attribution_prs = []
+        seen_attribution_numbers = set()
+        for pr in sorted(by_number.values(), key=lambda item: item.get("number") or 0):
+            number = pr.get("number")
+            if not isinstance(number, int) or number in seen_attribution_numbers:
+                continue
+            branch = (pr.get("head") or {}).get("ref")
+            is_candidate = number in candidate_numbers
+            is_context = (number in linked_numbers or branch in run_branches) and may_overlap_run_window(pr)
+            if not (is_candidate or is_context):
+                continue
+            attribution_prs.append(pr)
+            seen_attribution_numbers.add(number)
         def fetch_timeline(candidate):
             return candidate.get("number"), api_paginated(agent_gh, f"repos/{args.repo}/issues/{candidate.get('number')}/timeline", {})
         with ThreadPoolExecutor(max_workers=args.jobs) as pool:
-            for number, events in pool.map(fetch_timeline, candidates):
+            for number, events in pool.map(fetch_timeline, attribution_prs):
                 created = parse_ts((by_number[number].get("created_at") or "")) if by_number.get(number, {}).get("created_at") else None
                 if created is not None:
                     intervals_by_number[number] = open_intervals(events, created)
-        verify_runs_by_number = attribute_verify_runs(verify_runs or [], list(by_number.values()), intervals_by_number)
+        verify_runs_by_number = attribute_verify_runs(verify_runs or [], attribution_prs, intervals_by_number)
         notify_runs = group_notify_runs(notify_run_list or [])
     investigations = []
     for number in sorted(by_number):
