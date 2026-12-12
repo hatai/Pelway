@@ -203,3 +203,15 @@ round 3 の最終で挙げた筋に加え、修正後の差分では次を確か
 5. 改善案: `docs/agents/implement-issue-details.md` の「積み上げ PR」に、git config を書かず `GIT_CONFIG_PARAMETERS` で `gh-merge-base` を渡すときの quoting 例を足す。
 
 使ったスキル: implement-issue
+
+## 実装者メモ（子 PR round 3）
+
+対象 head: 7674687bab42d12facfe67e67b9a7d28914b8696
+
+1. 詰まった箇所: 親 PR #1131 の merge commit `9a9500214a95dd8592b6e80d5fc51e09ac964a42` を含む `origin/main` を merge で取り込んだ。競合はなく、両側の変更を削らずに済んだ。取り込み後の main 基準の差分は 5 ファイル +220/-12 で、改訂2 split-plan の子分（評価記録の台紙、完全な worklog、round 4 の 1 件）だけだった。full `TMPDIR=/dev/shm mise run verify` は exit 0（`script-test: 101 tests ok`、`Finished in 406.12s`、log: `.eval-workspace/issue-1030/verify-child-main-merge.log`）、`mise run pr-size` は +220/-12。push には merge commit が含まれ、`agent-gh-resign` は署名付け替えを行わず、head は `7674687bab42d12facfe67e67b9a7d28914b8696` のままだった。
+2. 曖昧だった文: 「SKIPPED を通過扱いにしないでください」（2026-12-12 の Muse 見張りジョブの継続指示）
+3. 仮定と解釈: Draft 中の GitHub チェックの `skipping` は CI の合格ではなく未実行と解釈した。レビュー委託の可否は正本の helper の判断に従うが、Ready 後の実実行が済むまで GitHub 上の必須チェックが合格したとは書かない。main の取り込みは merge commit で行い、rebase しないと解釈した。
+4. 足りなかった情報・検証手段: Draft のまま `pr-size` ジョブを GitHub 上で実実行する正規の方法、Ready 化の前に GitHub 上の必須チェックをそろえる方法。
+5. 改善案: implement-issue の積み上げ PR の手順に、親マージ後の main 取り込みで Draft 中の `skipping` を「CI 合格」ではなく「レビュー委託可否の判断」として記録する書き方を足す。
+
+使ったスキル: implement-issue
