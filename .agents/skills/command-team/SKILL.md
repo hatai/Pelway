@@ -91,7 +91,7 @@ PR がすでにあり、そのブランチが `origin` にある引き継ぎ・�
 
 ### 状態を前提にした指示
 
-PR の head・approve・QA の合格のどれかがそろっていることを理由に、次の操作（`pr ready`、レビューや QA の再委託、修正の中継、`automerge` の前の連絡）を求める指示を `t3_thread_send` で送るときは、送る直前に GitHub から値を取り直して指示に書く。前の巡回やスレッドの報告で読んだ値を前提のまま送ると、受け取った側が古い head 向けに動く。受け取った側が指示の前提と今の head のずれにすぐ気づいて止まれるようにするためである。
+PR の head・approve・QA の合格のどれかがそろっていることを理由に、次の操作（`pr ready`、レビューや QA の再委託、修正の中継、キュー投入の前の連絡）を求める指示を `t3_thread_send` で送るときは、送る直前に GitHub から値を取り直して指示に書く。前の巡回やスレッドの報告で読んだ値を前提のまま送ると、受け取った側が古い head 向けに動く。受け取った側が指示の前提と今の head のずれにすぐ気づいて止まれるようにするためである。
 
 1. 送る直前に skill `pr-watch` の `pr-digest` を出し、`shas` 行を取り直す。行は PR の head の 40 桁の SHA、`pelway-review` の担当ごとの最新の Approve の commit の SHA、`docs/agents/qa-checklist.md` の「合格として数えるもの」の条件を満たす最新の QA の合格の `sha:` を 1 行で出す（読み方は skill `pr-watch` の「digest の行の読み方」）。
 2. 取り直した値が指示の前提（approve か QA がその head にそろっていること）と合わなければ、指示を送らず、その PR は巡回で扱い直す（レビューや QA の再委託を要する状態なら、それぞれの手順で委託し直す）。
@@ -102,7 +102,7 @@ PR の head・approve・QA の合格のどれかがそろっていることを�
 ## 1. サイクルの始め
 
 1. `scripts/conductor-watch-ensure.sh` を実行する（冪等の起動入口。動いていなければ起き、動いていれば何もしない）
-2. `t3 thread list --json` と `scripts/agent-gh dev pr list` で、settle されていないチームのスレッド全部（実行中のものと、終わって止まっているもの）、Draft の PR、レビュー待ちの PR を数え、runbook の「毎回の巡回でスレッドを点検する」で分類して、settle・指示・`automerge` を行う。巡回の間隔は runbook の「指揮役の定期巡回（スケジュール起床）」、報告の形は同じく「巡回の報告の形」。PR の中身（チェック・レビュー・コメントの状態）を見るときは、生の `gh api` を読む代わりに skill `pr-watch` の `pr-digest` を使う
+2. `t3 thread list --json` と `scripts/agent-gh dev pr list` で、settle されていないチームのスレッド全部（実行中のものと、終わって止まっているもの）、Draft の PR、レビュー待ちの PR を数え、runbook の「毎回の巡回でスレッドを点検する」で分類して、settle・指示・キュー投入を行う。巡回の間隔は runbook の「指揮役の定期巡回（スケジュール起床）」、報告の形は同じく「巡回の報告の形」。PR の中身（チェック・レビュー・コメントの状態）を見るときは、生の `gh api` を読む代わりに skill `pr-watch` の `pr-digest` を使う
 3. 実行中のスレッドのタイトルが「スレッド名」の形式に合っているかを見て、合わないものを直す
 4. runbook の「同時数と順番待ち」の順で、次の一手を 1 つずつ決める。新しい実装・調査スレッドを立てる前に、見張りの状態ディレクトリの `slots.json`（watch.log の `SLOTS` の行と同じ使用数を見張り自身が書く記録）で枠の使用数を確かめる。`status` が `ok` で `updated_at` の記録（使用数の根拠のうち最も古い取得開始時刻）から 60 秒以内で、`slots.json` の `patrol_at` が `state.json` の `patrol_at` と一致するものに限る（一致しなければ最新の巡回で記録を公開できていない）。`slots.json` が無い・条件を満たさないときは、runbook の同じ節の表の数え方で数える（補助記録が `patrol-state.json` の `items` という旧形の記録しか無い環境では、初回移行前であることを積極的に確かめられるときだけ（runbook「10. 巡回状態の補助記録」の移行手順の確かめ方）、同じ節の「実際の停止を確認できるもの」の旧形の記録の扱いに従う。それ以外で `patrol-items.json` が無い・読めないときは（公開したかどうか自体を確かめられない回を含む）、現在の割り当てを別の根拠で確かめて数え直すまで使用中に数える―旧形の記録は移行後に復活しうるため、その記録だけを根拠に枠を空けない。`items` を作り直すときも、印が再開処理中・再開待ちの項目は起動の照合が残る可能性として扱い、実際の割り当て ID が復元できるものは `rollback` で照合を続け、復元できないものは「確認待ち」で使用中のまま保留する（runbook「10. 巡回状態の補助記録」の移行と復旧の決まりと同じ））。記録の `usage` は直前の巡回時点のものなので、割り当て・再開を行ったあとは、新しい記録の `usage` にその変更が載ったと確かめられるまで、自分が動かした分を `usage` に足して数える。`updated_at` が進んだだけでは確かめられない（一覧の取得から記録の公開までの間に挟んだ割り当ては、その回の記録に載らない）。確かめられないまま続けて割り当てると上限を超えるため、確かめられないときは、次の割り当ての前に現在の使用数を実測で数える。watch.log の `SLOTS` の行は、キューに置けるファイル名がそのまま行になる経路があるため、単独では使わない
 5. 実装スレッドがレビュー委託の完了待ちの間も、指揮役は何も割り当てない（修正とレビューの繰り返しは実装スレッドの内側で進む）。実装スレッドの終わりの報告（`pr:` と `ready: done`）を runbook の「報告行の扱い」で確かめられたら、マージの判断（下の「マージ」）に進む
@@ -230,7 +230,7 @@ runbook と仕様の `round`（スレッドの実行回数）は、誤判定や�
 - セキュリティ領域が誤って回されていたら、マージを止める。
 - セキュリティ以外の must-fix には、具体的な失敗の筋道を書く。
 - 仕様の穴（拒否リストや検知の規則から抜け道が出続けるもの）は仕様に戻し、ラウンドを 1 から数え直す。hatai の OK なしの数え直しは 1 回まで。
-- ラウンドを数え直しても、round 4 到達の記録は残す。round 4 以降に達したかは、現在のラウンド数ではなく、連続したラウンドサマリーの履歴に残る最大の `<R>` で判定する。最大が 4 以上なら、後で 1 から数え直しても round 4 以降に達した PR のままとする。履歴は、1 から最大 `<R>` までの各番号が少なくとも 1 件あるときだけ連続とする（同じ番号が複数あるのは同じラウンドの再対応として許す）。ラウンドサマリーは round 4 到達の記録にも使うので、実装担当の PR では skill `implement-issue`、実装担当のいない PR では runbook のとおり、止まる経路も含めて各ラウンドの結果への対応のたびに残す。履歴を読めない・編集されたサマリーがある・番号の欠けがあるときは round 数を確かめられないので、automerge の対象外と判断せず `needs-human` で人間に確かめる。
+- ラウンドを数え直しても、round 4 到達の記録は残す。round 4 以降に達したかは、現在のラウンド数ではなく、連続したラウンドサマリーの履歴に残る最大の `<R>` で判定する。最大が 4 以上なら、後で 1 から数え直しても round 4 以降に達した PR のままとする。履歴は、1 から最大 `<R>` までの各番号が少なくとも 1 件あるときだけ連続とする（同じ番号が複数あるのは同じラウンドの再対応として許す）。ラウンドサマリーは round 4 到達の記録にも使うので、実装担当の PR では skill `implement-issue`、実装担当のいない PR では runbook のとおり、止まる経路も含めて各ラウンドの結果への対応のたびに残す。履歴を読めない・編集されたサマリーがある・番号の欠けがあるときは round 数を確かめられないので、キュー投入の対象外と判断せず `needs-human` で人間に確かめる。
 - 人の作業待ちの項目は、その間は合格ではなく未検証として扱い、担当・期限・sha を記録する。ラウンドには数えない。
 - must-fix が残ったままマージしない。ラウンドの回数では止めず、must-fix が残る限り修正と再レビューを続ける。round 4 以降に進むこと自体に hatai の例外の判断は要らない。
 - round 4 以降のレビューでセキュリティ領域（上のリスト）の must-fix が出たら、そのラウンドのサマリーを PR に残してから止めて、hatai の判断に戻す。`must-fix:` には未対応のまま止まる旨を書く。must-fix の一覧と止まった head の sha を Issue に書く。手元にすでに修正があれば、worktree に置いたまま push も削除もしない。止まっている間は、指揮役も修正を中継しない。
@@ -263,7 +263,7 @@ runbook と仕様の `round`（スレッドの実行回数）は、誤判定や�
 
 ### hatai のレビューの扱い
 
-有効な Approve: `pelway-review` の最新の有効なレビューが APPROVED で、対象が主 PR の現在の head であるもの（head が変われば失効し、レビューが無いものとして扱う。dismiss されたレビューは数えない）。投稿したレビュー担当が後から `error:` が `設定の不備:` で始まる `verdict: failed` を報告したレビューは、Approve・Request changes のどちらも数えない（fail-closed のツール一覧チェックに失敗したレビューは結果を採用しない決まりによる。GitHub 上の投稿は残るため、環境の修復と投稿の dismiss は人間が扱う。同じ環境では同じ結果になるため、再委託では置き換えない）。その報告の対象は、対象 PR に残される `[review-invalid]` の記録（対象の PR・SHA・レビューを特定する定型コメント。形・記録として数える作成者（`pelway-dev[bot]` だけ）・解消の照合は skill `implement-issue` の手順 9「投稿後の `設定の不備:` の記録」が正本）で確かめる。未解消の記録が主 PR に 1 件でもあるあいだは、記録のレビューに限らず、その PR のどの Approve も有効な Approve に数えない（同じ head に別の担当の Approve が先にあっても数えない）。承認の判定はこの定義を通るため、環境の修復とすべての記録の解消までは、その PR の作業の再開も Ready to merge も `automerge` も行わない。記録の解消は、記録のレビューを hatai が手で dismiss したこと（push による自動の取り消しは数えない）か、`review: unknown` の記録と対象を dismiss で確かめられない記録では hatai の解消コメント（`[review-invalid-resolved]`。エージェントは書かない）で確かめる。すべての記録が解消した後も、記録の対象の head（解消コメントで解消した記録では現在の head）が現在の head なら、記録の `to:` の担当の再レビュー（すべての記録の解消の後に残した委託記録の実行の投稿で、同じ head を向いた、dismiss されていないもの。条件と始め方は同じ節）がそろうまで、その head の Approve を数えない。
+有効な Approve: `pelway-review` の最新の有効なレビューが APPROVED で、対象が主 PR の現在の head であるもの（head が変われば失効し、レビューが無いものとして扱う。dismiss されたレビューは数えない）。投稿したレビュー担当が後から `error:` が `設定の不備:` で始まる `verdict: failed` を報告したレビューは、Approve・Request changes のどちらも数えない（fail-closed のツール一覧チェックに失敗したレビューは結果を採用しない決まりによる。GitHub 上の投稿は残るため、環境の修復と投稿の dismiss は人間が扱う。同じ環境では同じ結果になるため、再委託では置き換えない）。その報告の対象は、対象 PR に残される `[review-invalid]` の記録（対象の PR・SHA・レビューを特定する定型コメント。形・記録として数える作成者（`pelway-dev[bot]` だけ）・解消の照合は skill `implement-issue` の手順 9「投稿後の `設定の不備:` の記録」が正本）で確かめる。未解消の記録が主 PR に 1 件でもあるあいだは、記録のレビューに限らず、その PR のどの Approve も有効な Approve に数えない（同じ head に別の担当の Approve が先にあっても数えない）。承認の判定はこの定義を通るため、環境の修復とすべての記録の解消までは、その PR の作業の再開も Ready to merge もキュー投入も行わない。記録の解消は、記録のレビューを hatai が手で dismiss したこと（push による自動の取り消しは数えない）か、`review: unknown` の記録と対象を dismiss で確かめられない記録では hatai の解消コメント（`[review-invalid-resolved]`。エージェントは書かない）で確かめる。すべての記録が解消した後も、記録の対象の head（解消コメントで解消した記録では現在の head）が現在の head なら、記録の `to:` の担当の再レビュー（すべての記録の解消の後に残した委託記録の実行の投稿で、同じ head を向いた、dismiss されていないもの。条件と始め方は同じ節）がそろうまで、その head の Approve を数えない。
 
 hatai へのレビュー依頼（「hatai 待ち」の定型コメント・終了条件・Status の扱い）と、hatai が紐づく PR にレビュー・コメントを投稿したときの伝達の手順は、`docs/agents/command-team-details.md` の「hatai のレビューの扱い」に従う。巡回での検知と Status の反映は runbook の「ボードと巡回」の「hatai のレビューに関する連動」が正本。
 
@@ -279,20 +279,20 @@ PR Steward は、有効な Approve が付いた PR をマージまで運ぶ役�
 
 ### マージ
 
-マージは Kodiak（ホスト版の GitHub App。正本は `docs/superpowers/specs/agent-team.md` の「マージキュー」）が行う。原則は、条件を満たしたら指揮役が `automerge` ラベルを付けて Kodiak がマージする、である。指揮役が行うのはキューへの投入だけ: 下の条件を確かめて、PR に `automerge` ラベルを付ける（`scripts/agent-gh dev pr edit <M> --add-label automerge`）。このラベルを付けることがマージの指示であり、付けるのは指揮役だけ。実装スレッドは自分の PR に付けない。ラベルが付くと、Kodiak がブランチの最新化とマージを直列に進める。指揮役はマージを確認してから Issue から `agent:working` を外し、人間に報告する。
+旧運用の Kodiak と `automerge` ラベルは廃止した。`automerge` ラベルだけではキューに入らない。マージは Trunk Merge Queue が行い、指揮役が行うのはキューへの投入と投入後の確認だけである。キュー全体の正本は `docs/superpowers/specs/agent-team.md` の「マージキュー」。実装スレッドは自分の PR を投入しない。指揮役はマージコマンドを叩かず、条件を満たしたら下のケースに従って `/trunk merge` で投入し、マージを確認してから Issue から `agent:working` を外し、人間に報告する。
 
-`automerge` ラベルを付ける条件（初回の付与と付け直しの両方で、すべて確かめてから付ける）:
+キューに投入する条件（初回の投入と再投入の両方で、すべて確かめてから投入する）:
 
-- admin マージの対象（下の 3 つ）に当たらないこと。当たる PR には `automerge` を付けず、hatai の admin マージに回す。round 4 以降に達したかは、実装担当の終わりの報告のラウンド数ではなく、ラウンドサマリーの履歴で確かめる。初回の付与と付け直しの前に、対象 PR のコメントを `scripts/agent-gh dev api --paginate repos/hatai/Pelway/issues/<M>/comments` で読み、REST の `user.login` が `pelway-dev[bot]` で `user.type` が `Bot`、`created_at` と `updated_at` が同じ（未編集の）コメントのうち、1 行目が `### review round <R>` のものを履歴として、round 4 以降に達していないことを「レビューのラウンド」の判定で確かめる（round 4 以降に達したかの条件と、履歴から確かめられないときの条件は、その節が正本）。確かめられないとき、または未編集のラウンドサマリーが 1 件も無いときは、`automerge` を付けずに `needs-human` で人間に確かめる
-- 有効な Approve（上の「hatai のレビューの扱い」）がある
-- 現在の head への codex 担当の有効な Approve がある（委託記録の `to:` が codex の実行の投稿（skill `implement-issue` の手順 8「レビューを委託する」の「実行の投稿」）のうち、有効な Approve の条件を満たすもの。マージの関門は toml ではなく GitHub 上の approve で、上の「レビュー担当と effort」の表・`agent-team.toml`・`agent-team.local.toml` の `use`・`priority.review`（high_risk を含む）の変更ではこの条件を下げられない。Issue #804 の hatai 決定）。現在の head に向けた codex の委託記録が無い（優先順位の表で codex が選ばれていない PR）ときは、委託記録を残す前に `scripts/agent-team-config effective <login>` を実行し、その JSON の `missing` で codex の可否を確かめる（判定は JSON の `missing`・`developers.<login>.use` で行い、`slots.json` の記録や標準エラーの警告は使わない）。codex が使えるときだけ委託記録を残して codex のレビュースレッドを立て、その実行の結果の確定を待つ（レビュースレッドの立て方は runbook「4. 仕事の始め方」の「レビューを始める」）。`missing` に codex がある・`effective` を実行できない・出力を読めないときは委託記録もスレッドも残さず、ほかの担当を代理に振らないで `needs-decision` で人間に上げる（codex が使えないあいだはこの条件を満たせず、ラベルは付けない）
+- admin マージの対象（下の 3 つ）に当たらないこと。当たる PR はキューに投入せず、hatai の admin マージに回す。round 4 以降に達したかは、実装担当の終わりの報告のラウンド数ではなく、ラウンドサマリーの履歴で確かめる。初回の投入と再投入の前に、対象 PR のコメントを `scripts/agent-gh dev api --paginate repos/hatai/Pelway/issues/<M>/comments` で読み、REST の `user.login` が `pelway-dev[bot]` で `user.type` が `Bot`、`created_at` と `updated_at` が同じ（未編集の）コメントのうち、1 行目が `### review round <R>` のものを履歴として、round 4 以降に達していないことを「レビューのラウンド」の判定で確かめる（round 4 以降に達したかの条件と、履歴から確かめられないときの条件は、その節が正本）。確かめられないとき、または未編集のラウンドサマリーが 1 件も無いときは、キューに投入せずに `needs-human` で人間に確かめる
+- 現在の head に有効な Approve がある（「hatai のレビューの扱い」の「有効な Approve」に従う）
+- 現在の head への codex 担当の有効な Approve がある（委託記録の `to:` が codex の実行の投稿（skill `implement-issue` の手順 8「レビューを委託する」の「実行の投稿」）のうち、有効な Approve の条件を満たすもの。マージの関門は toml ではなく GitHub 上の approve で、上の「レビュー担当と effort」の表・`agent-team.toml`・`agent-team.local.toml` の `use`・`priority.review`（high_risk を含む）の変更ではこの条件を下げられない。Issue #804 の hatai 決定）。現在の head に向けた codex の委託記録が無い（優先順位の表で codex が選ばれていない PR）ときは、委託記録を残す前に `scripts/agent-team-config effective <login>` を実行し、その JSON の `missing` で codex の可否を確かめる（判定は JSON の `missing`・`developers.<login>.use` で行い、`slots.json` の記録や標準エラーの警告は使わない）。codex が使えるときだけ委託記録を残して codex のレビュースレッドを立て、その実行の結果の確定を待つ（レビュースレッドの立て方は runbook「4. 仕事の始め方」の「レビューを始める」）。`missing` に codex がある・`effective` を実行できない・出力を読めないときは委託記録もスレッドも残さず、ほかの担当を代理に振らないで `needs-decision` で人間に上げる（codex が使えないあいだはこの条件を満たせず、投入しない）
 - その Approve を投稿したレビューの委託の結果が確定している: 現在の head の結果がそろっていて（必要な担当・必要な実行・結果がそろう条件の正本は skill `implement-issue` の手順 8「レビューを委託する」の「必要な実行」）、さらに現在の head を向いた `pelway-review[bot]` の `APPROVED`・`CHANGES_REQUESTED` の投稿（dismiss されたものを除く）のすべてが、結果の報告を受けた実行の投稿（skill `implement-issue` の手順 8「レビューを委託する」の「実行の投稿」。実行ごとにちょうど 1 件）である。結果の報告は、実装スレッドの終わりの報告（`state: done`）では `pr:` の行がその head を指し、`review:` の行の `run` にその実行の ID があること、指揮役が立てたレビュースレッドでは、その実行（スレッドを立てる前に残した委託記録の ID）から `verdict: approve` か `verdict: request-changes` の報告を受けていること。指揮役は、報告の ID ごとに、その head に向けた委託記録（委託記録として数える条件は skill `implement-issue` の手順 8「レビューを委託する」の「実行の投稿」の最後の文、その head に向けた記録は同じ手順 8 の「必要な実行」）と、その実行の投稿の `id`・`state`・`commit_id` を GitHub で確かめる。現在の head の結果がそろっていない（同じ手順 8 の「必要な実行」）か、報告の無い実行の投稿・どの実行にも結び付かない投稿（末尾行に `run=` が無いものを含む）が現在の head に 1 件でもあれば、先に結果の確定した担当の Approve がそろっていても、最新のレビューが `APPROVED` でもキュー投入の承認に使わない。結び付かない投稿は、skill `implement-issue` の手順 9「結び付かない投稿の取り消し」のとおり hatai の dismiss を待つ（レビュー担当は投稿の後に `設定の不備:` で失敗を報告することがあり、同じ App の名義で複数の担当が投稿するため。skill `review-pr` の「決まり」）
 - PR に `needs-human` が付いていない
 - その Approve のレビューの nit に行頭が `[文書のずれ]` のものが残っていないこと（残っていれば実装担当に直させる。skill `implement-issue` の手順 9「Approve のとき」）
 - 必須チェック（`mise run verify` と `pr-size`）が通っている
 - Draft ではなく、タイトルに `WIP:` がない
 - 現在の head と同じ SHA の QA の合格コメントがある（QA 合格コメントの形と数え方は `docs/agents/qa-checklist.md` の「合格として数えるもの」が正本。この節の末尾も見る）。SHA が head と違う合格・`pelway-qa` 名義でない合格・編集された合格・`run:` の無い合格は数えない。QA が確かめるまでは合格として扱わない
-- Approve と QA 合格のあとに許すのは、コンフリクトの解消を含まない main の取り込みだけ。指揮役は、取り込みのコミットに main 以外の差分がないことを確かめてからラベルを付ける（`git rev-list <Approve した sha>..<head> --no-merges ^origin/main` が 0 件。それ以外のコミットがあればレビューと QA をやり直す。Kodiak がブランチ最新化で作る main 取り込みのマージコミットはこの条件を壊さない）
+- Approve と QA 合格のあとに許すのは、コンフリクトの解消を含まない main の取り込みだけ。指揮役は、取り込みのコミットに main 以外の差分がないことを確かめてから投入する（`git rev-list <Approve した sha>..<head> --no-merges ^origin/main` が 0 件。それ以外のコミットがあればレビューと QA をやり直す）
 - コンフリクトを解消したときは変更として扱い、新しい head でレビューと QA をやり直す
 
 admin マージの対象（マージを hatai の admin マージで行う。これ以外には広げない）:
@@ -301,12 +301,21 @@ admin マージの対象（マージを hatai の admin マージで行う。こ
 - `.github/` の下を変える PR
 - `fnox.toml` を変える PR
 
-Kodiak が応答しない・詰まった場合（キューの切り戻し）と、必須チェックが失敗したままのマージ（`pr-size-exception`）は、admin マージの対象には加えない（対象は上の 3 つだけ。これ以外に広げない）。Kodiak でマージできないこれらの PR は、上の 3 つのどれかに当たるときだけ admin マージされる。`scripts/conductor-merge-queue.sh` は hatai の admin マージの補助として残す。
+キューの切り戻しと、必須チェックが失敗したままのマージ（`pr-size-exception`）は、admin マージの対象には加えない（対象は上の 3 つだけ。これ以外に広げない）。キューでマージできないこれらの PR は、上の 3 つのどれかに当たるときだけ admin マージされる。
 
-ラベルを付けたあと:
+`pelway-dev[bot]` の承認状態の記録はこの節のこの行だけに置く。現在の状態: 承認済み（2026-12-09 21:06 JST、濱田さんが Trunk Bots で承認）。承認済みの状態では `scripts/agent-gh dev` を使う全担当が `/trunk merge` を投稿できる。`/trunk merge` の出どころの検査は Issue #1100 の未決事項で今は無い。この検査が無い間も、ケース A を通常の経路とする。この承認者は GitHub 上の hatai を指す。承認を続けるか外すかは hatai が決める。実装担当は自分の PR に `/trunk merge` を投稿しない。
 
-- 新しい push や Draft への戻しがあったら、指揮役がラベルを外す。条件が再び揃ったら（Approve のやり直しを含む）付け直す
-- Kodiak の自動更新（main への追いつき）が取り込みを行ったあとも、指揮役は取り込みのコミットに main 以外の差分がないことを確かめる。Kodiak はコンフリクトを解消しないため、その取り込みは「コンフリクトの解消を含まない main の取り込み」に当たる（hatai の決定、Issue #480）。検知と手当は runbook の「マージキュー待ちの PR」
+- ケース A（`pelway-dev[bot]` が承認済み）: 指揮役は上の条件を確かめたあと、投入の記録として PR に `[trunk-merge-request] head: <現在の head>` を残し、直後に `scripts/agent-gh dev pr comment <M> --body '/trunk merge'` で PR に `/trunk merge` をコメントして投入する。この投入は結果を伴う操作なので、指揮役は操作発行時の記録（常時ルール）に従って巡回記録に残す。これが通常の経路である。
+- ケース B（承認が外れた・投入が断られたときの予備）: 指揮役は投入せず、投入の条件がそろったことを開発リード経由で hatai に伝える。hatai 本人が `/trunk merge` をコメントするか、trunk-io のコメントのチェックボックスに印を付けて投入する。チェックボックスで投入したときは、hatai にその旨を PR にコメントしてもらう。指揮役は投入後の確認だけを行う。
+
+投入したあと:
+
+- キューに入ったことは `trunk-io[bot]` のコメントで確かめる。2026-12-09 の実測では未承認のエラーコメント（`This bot has not been approved to submit a PR to the queue.`）だけを確認しており、承認済みの bot が投入に成功したときのコメントの文言は未確認である
+- マージされたことは、マージコミットの作者が `trunk-io[bot]` であることと、PR の `closed`・`merged: true` の通知で確かめる。マージの検知は notify-grokbot の `pull_request`（`merged: true`）の通知と巡回で行う。`trunk-io[bot]` のマージごとに、マージされた head と同じ SHA の `[trunk-merge-request]`（`pelway-dev[bot]` の未編集のコメント）があり、同じ head の投入が指揮役の巡回記録にあるか、hatai 本人の `/trunk merge` コメントか投入した旨の未編集のコメントがあることを確かめ、あわせてマージされた head に有効な Approve と必須チェックの通過と同じ SHA の QA 合格があり、admin マージの対象でなかったことを確かめる。外れるもの・確かめられないものは手順違反として hatai に報告する（Issue #1100 の検査が入るまでの手作業の照合）
+- 新しい push や Draft への戻しがあったら、または主 PR に未解消の `[review-invalid]` の記録か `needs-human` が付いたら、投入の条件が崩れたものとして hatai に報告する。`/trunk cancel` で取り消せるかは未決のため、指揮役は自分では取り消さない。条件が再び揃ったら（Approve と QA のやり直しを含む）投入し直す
+- main への追いつき方・競合時の通知・`/trunk cancel` の効果はこのリポジトリでは未確認である。未確認の動作を実測済みのように扱わない。Trunk の動作の公式文書: https://docs.trunk.io/merge-queue/using-the-queue/reference.md 、https://docs.trunk.io/merge-queue/getting-started.md 、https://docs.trunk.io/merge-queue/administration/advanced-settings.md
+- Trunk が競合や必須チェックで進めないまま PR が長時間 open のときは、実装担当に main の取り込みと衝突解消を頼み、hatai にも報告する。コンフリクトの解消を含む push ではレビューと QA をやり直す
+- 複数の PR を投入してよい。投入の時点で各 PR が上の条件を満たしていることを確かめる。キューの順序と直列性は Trunk の公式文書に従う（上の URL）が、このリポジトリでの複数同時投入の実測は未確認である
 
 部屋や指揮役の報告と GitHub が食い違ったら GitHub を正とし、報告の値では動かない。指揮役は報告を GitHub の CI 結果・sha・PR の状態と突き合わせてから動く（runbook の「報告行の扱い」と同じ原則）。
 
@@ -315,19 +324,18 @@ QA 合格コメント:
 - QA の合格は PR コメントで残す。PR 本文だけの「合格」は無効。形と、合格として数える条件（`pelway-qa[bot]` の Bot であること・投稿の後に編集されていないこと・1 行目・`sha:`・`run:`）と確かめ方のコマンドは、`docs/agents/qa-checklist.md` の「合格として数えるもの」に従う
 - 作成者の login だけでは足りない。実装担当の App（`pelway-dev`）など Issues・PR の書き込み権限を持つ名義は、ほかの名義のコメントを編集できるため、古い合格コメントの `sha:` を新しい head に書き換えると、作成者・1 行目・SHA の一致がすべて通ってしまう。編集されたコメントは、作成者が `pelway-qa[bot]` でも数えない
 - ほかの作成者のコメントは、本文の形と SHA が合っていても QA の合格に数えない。hatai の名義のコメントも QA の合格に数えず、`pelway-qa` の名義のコメントは hatai 本人の裏付けに数えない（Issue #480 の決定）
-- `pelway-qa` の名義で合格コメントを投稿できないあいだ（App のトークンが使えないなど）は、QA の合格をもとに `automerge` を付けない。ラベルを付けずに止め、hatai に報告する（admin マージの対象には加えない。対象は上の 3 つだけ）
-- 指揮役は、コメントの `sha:` が PR の現在の head と一致することを確かめてからラベルを付ける（head が変わったら QA のやり直しを依頼する）
+- `pelway-qa` の名義で合格コメントを投稿できないあいだ（App のトークンが使えないなど）は、QA の合格をもとにキューへ投入しない。投入せずに止め、hatai に報告する（admin マージの対象には加えない。対象は上の 3 つだけ）
+- 指揮役は、コメントの `sha:` が PR の現在の head と一致することを確かめてから投入する（head が変わったら QA のやり直しを依頼する）
 
 マージ以外の PR・Issue への操作（base の変更、Draft の扱い、Issue のクローズ）は、先に「手当て・引き継ぎの前の確認」を通す。`<!-- split-plan -->` は人間の名義の `gh issue comment` で、pr-size 例外の承認（`<!-- pr-size-exception tree=<40 桁の小文字 hex> -->`）は人間の名義の `gh pr comment` で対象 PR に書く。tree SHA は実装担当の止まりのコメントの値か `git rev-parse <head SHA>^{tree}` で確かめる。レビュー担当は作成者が `hatai` で未編集であることで、実装担当（`pelway-dev`）や第三者のコメントと区別する。それ以外の GitHub の操作（読み取り、ラベル、ふつうのコメント）は `scripts/agent-gh dev` で行う。
 
-- 実装担当は例外が認められる前の上限超過の差分を push せずに止まる。pr-size の失敗が許されるのは、push 先のリポジトリとブランチを head とする開いた PR で、その PR に、hatai が、本文先頭が `<!-- pr-size-exception tree=<現在の head の tree SHA> -->` の未編集のコメントで超過を認めた理由を書き、その tree が現在の head の tree と一致するときだけ。`pr-size-exception` ラベルは人向けの表示として付けてよいが、承認条件には使わない（`scripts/agent-gh dev pr edit <M> --add-label pr-size-exception`）。PR がまだ無いときは例外を選ばず分割を指示する（承認コメントを書く PR が無く、push のゲートが通らないため）。レビュー担当（skill `review-pr`）は同じ承認コメントを確かめてから、pr-size の失敗を must-fix に数えない。レビューの指示に例外の文を足さない。pr-size の失敗したままの PR は必須チェックを通らないため Kodiak ではマージできず、`automerge` ラベルは付けずに hatai の例外の判断に回す（admin マージの対象は上の 3 つだけで、pr-size-exception 自体は対象に加えない）。運用まわりの PR（主な変更先が skill `write-issue` の手順 4 の「運用まわりの Issue」の定義に当たる PR）が pr-size を超えたときは、例外を提案するより先に `<!-- split-plan -->` での分割を提案する（下の「分割を認めるとき」）。
-- 必須チェックの完了待ち（ラベルを付ける前の CI 待ち、巡回での PR のベビーシット）は、ポーリングせず skill `pr-watch` の「待ち方」に従う（T3 のスレッドでは `watch_pull_request`）。マージの実行は Kodiak が行うため、指揮役がマージコマンドを叩くことはない。
-- skill `pr-watch` の `VERDICT green` は、その SHA でチェックが完走して通過していることの確認要素の 1 つ。上の「`automerge` ラベルを付ける条件」を置き換えない。
-- ブランチの最新化はルールセットが「マージ前にブランチを最新化すること」で必須とし、実行は Kodiak が行う。指揮役が `pr update-branch` で手動に取り込む操作は、手当スレッドでの衝突解消などの例外を除き原則しない。
-- 別の PR に積んだ PR（後の PR）の base は、親 PR（前の PR）のマージの前には替えない（下の「分割を認めるとき」）。親 PR のマージで head ブランチが削除されると、GitHub はそのブランチを base にする open な PR の base を、親 PR の base（main）へ自動で替える。`automerge` ラベルを付ける時点で、積んだ PR の base が main であることを確かめる（base が親 PR のブランチのままだと、マージ先が main にならない）。
-- 複数の PR に `automerge` ラベルを付けてよい。Kodiak が直列に 1 本ずつマージする。ただしラベルを付ける時点で各 PR が上の条件を満たしていることを確かめる。
-- PR ができたら mergeable を確かめる（`scripts/agent-gh dev pr view <M> --json mergeable`）。`CONFLICTING` の PR には GitHub が `pull_request` の workflow を動かさず、チェックが 1 つも付かない。実装担当に「main を取り込んで衝突を解消し、verify を通す」を送る。`automerge` ラベルを付けた後に Kodiak がマージできなかったときは、runbook の「マージキュー待ちの PR」に従う。
-- マージしたら Issue から `agent:working` と `agent:devin` を外し、人間に報告する。マージの検知は notify-grokbot の `pull_request`（`merged: true`）の通知と巡回で行う。
+- 実装担当は例外が認められる前の上限超過の差分を push せずに止まる。pr-size の失敗が許されるのは、push 先のリポジトリとブランチを head とする開いた PR で、その PR に、hatai が、本文先頭が `<!-- pr-size-exception tree=<現在の head の tree SHA> -->` の未編集のコメントで超過を認めた理由を書き、その tree が現在の head の tree と一致するときだけ。`pr-size-exception` ラベルは人向けの表示として付けてよいが、承認条件には使わない（`scripts/agent-gh dev pr edit <M> --add-label pr-size-exception`）。PR がまだ無いときは例外を選ばず分割を指示する（承認コメントを書く PR が無く、push のゲートが通らないため）。レビュー担当（skill `review-pr`）は同じ承認コメントを確かめてから、pr-size の失敗を must-fix に数えない。レビューの指示に例外の文を足さない。pr-size の失敗したままの PR は必須チェックを通らないためキューでマージできず、投入せずに hatai の例外の判断に回す（admin マージの対象は上の 3 つだけで、pr-size-exception 自体は対象に加えない）。運用まわりの PR（主な変更先が skill `write-issue` の手順 4 の「運用まわりの Issue」の定義に当たる PR）が pr-size を超えたときは、例外を提案するより先に `<!-- split-plan -->` での分割を提案する（下の「分割を認めるとき」）。
+- 必須チェックの完了待ち（投入前の CI 待ち、巡回での PR のベビーシット）は、ポーリングせず skill `pr-watch` の「待ち方」に従う（T3 のスレッドでは `watch_pull_request`）。マージの実行は Trunk Merge Queue が行うため、指揮役がマージコマンドを叩くことはない。
+- skill `pr-watch` の `VERDICT green` は、その SHA でチェックが完走して通過していることの確認要素の 1 つ。上の「キューに投入する条件」を置き換えない。
+- ブランチの最新化はキュー側で検査用の merge branch が扱う（公式文書は上の URL）。このリポジトリでは `.trunk/trunk.yaml` が `mise run verify` を Trunk Merge Queue の required status に登録している。指揮役が `pr update-branch` で手動に取り込む操作は、手当スレッドでの衝突解消などの例外を除き原則しない。
+- 別の PR に積んだ PR（後の PR）の base は、親 PR（前の PR）のマージの前には替えない（下の「分割を認めるとき」）。親 PR のマージで head ブランチが削除されると、GitHub はそのブランチを base にする open な PR の base を、親 PR の base（main）へ自動で替える。キューに投入する時点で、積んだ PR の base が main であることを確かめる（base が親 PR のブランチのままだと、マージ先が main にならない）。
+- PR ができたら mergeable を確かめる（`scripts/agent-gh dev pr view <M> --json mergeable`）。`CONFLICTING` の PR には GitHub が `pull_request` の workflow を動かさず、チェックが 1 つも付かない。実装担当に「main を取り込んで衝突を解消し、verify を通す」を送る。投入後に Trunk がマージできなかったときは、runbook の「マージキュー待ちの PR」に従う。
+- マージしたら Issue から `agent:working` と `agent:devin` を外し、人間に報告する。
 - マージが完了したら、ローカルの `main` を `origin/main` へ一致させる。`git fetch origin main` の後、ローカルの `main` が `origin/main` の先祖になっていることを確かめ（`git merge-base --is-ancestor main origin/main`）、`git merge --ff-only origin/main` を `main` で実行して fast-forward のみで行う。ローカルの `main` に origin に無いコミットがあって fast-forward できないときは、強制せず（rebase も reset もしない）そこで止めて、指揮役（代行の場合は hatai）へ報告する。
 - Dependabot の PR の扱い（minor・patch の通常扱い、major・0.x の移行 Issue 化、Action の更新 PR での lockfile entry の確認と、欠けた場合の人間による fallback）は `docs/agents/command-team-details.md` の「Dependabot の PR の扱い」に従う。
 
@@ -338,7 +346,7 @@ QA 合格コメント:
 この手順で止まる条件（詳細文書と同じ文言。参照先に移さない）:
 
 - base は親 PR のマージの前には替えない。
-- base が main でない PR にはレビュースレッドを立てず、`automerge` も付けない。
+- base が main でない PR にはレビュースレッドを立てず、キューにも投入しない。
 
 ### 利用上限で止まったとき
 

@@ -116,7 +116,7 @@ check cond6b_spec_missing_gate docs/superpowers/specs/agent-team.md \
 # であることが runbook と仕様に書かれ、仕様にはその関門の正本（command-team「マージ」の
 # codex 担当の条件）への参照があること（文言の存在確認）。
 check cond6c_command_team_merge_gate .agents/skills/command-team/SKILL.md \
-  '`automerge` ラベルを付ける条件' \
+  'キューに投入する条件' \
   'codex 担当の有効な Approve' \
   '委託記録の `to:` が codex の実行の投稿' \
   'codex の委託記録が無い'
@@ -182,6 +182,37 @@ check cond7c_runbook_slots docs/agents/grokbot-runbook.md \
 check cond7d_runbook_no_assign docs/agents/grokbot-runbook.md \
   '使用数か上限を確認できなければ'
 
+
+
+# 条件6d（Issue #1098）: マージキューは Trunk Merge Queue。投入は `/trunk merge`、
+# pelway-dev[bot] の承認状態は 1 か所に書き、ケース A/B の両方の手順を残す。
+check cond6d_command_team_trunk_merge .agents/skills/command-team/SKILL.md \
+  '旧運用の Kodiak と `automerge` ラベルは廃止した' \
+  '`automerge` ラベルだけではキューに入らない' \
+  '`pelway-dev[bot]` の承認状態の記録はこの節のこの行だけに置く。現在の状態: ' \
+  '出どころの検査は Issue #1100 の未決事項で今は無い' \
+  'この検査が無い間も、ケース A を通常の経路とする' \
+  'ケース A（`pelway-dev[bot]` が承認済み）' \
+  'ケース B（承認が外れた・投入が断られたときの予備）' \
+  '`[trunk-merge-request] head: <現在の head>` を残し' \
+  'マージされた head に有効な Approve と必須チェックの通過と同じ SHA の QA 合格があり' \
+  '同じ head の投入が指揮役の巡回記録にあるか' \
+  '実装担当は自分の PR に `/trunk merge` を投稿しない' \
+  '手順違反として hatai に報告する' \
+  'scripts/agent-gh dev pr comment <M> --body' \
+  '`/trunk merge` をコメントして投入する' \
+  'キューに入ったことは `trunk-io[bot]` のコメントで確かめる' \
+  'マージコミットの作者が `trunk-io[bot]`'
+check cond6d_runbook_trunk_merge docs/agents/grokbot-runbook.md \
+  'ケース A' \
+  'ケース B' \
+  '`/trunk merge`' \
+  'スクリプトの書き換え（対象外の Issue #1100）が入るまでの現状' \
+  'https://docs.trunk.io/merge-queue/using-the-queue/reference.md'
+check cond6d_spec_trunk_merge docs/superpowers/specs/agent-team.md \
+  'マージキューとして Trunk Merge Queue を採用する' \
+  '`.kodiak.toml` の削除は別の Issue（この Issue の対象外: #1102）' \
+  'hatai の設定。未確認'
 
 if ((${#failures[@]})); then
   printf 'FAIL: %s\n' "${failures[@]}" >&2

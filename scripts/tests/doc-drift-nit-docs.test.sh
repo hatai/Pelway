@@ -36,10 +36,10 @@ check implementer_fixes_on_approve .agents/skills/implement-issue/SKILL.md \
 check implementer_dont_table .agents/skills/implement-issue/SKILL.md \
   '`[文書のずれ]` の印の nit だけ直す'
 
-# 指揮役: automerge の前に印の nit が残っていないことを確かめる。
+# 指揮役: キュー投入の前に印の nit が残っていないことを確かめる。
 check conductor_merge_check .agents/skills/command-team/SKILL.md \
   'その Approve のレビューの nit に行頭が `[文書のずれ]` のものが残っていないこと' \
-  '上の「`automerge` ラベルを付ける条件」を置き換えない'
+  '上の「キューに投入する条件」を置き換えない'
 
 # 印の nit だけの round はレビューのラウンド数に数えない。回数で止めない決まりを仕様と実装手順に固定する。
 check implementer_no_round_cap .agents/skills/implement-issue/SKILL.md \
