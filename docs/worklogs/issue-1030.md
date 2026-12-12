@@ -277,3 +277,15 @@ round 3 の最終で挙げた筋に加え、修正後の差分では次を確か
   確かめ方: `docs/research/pullfrog-replay-evaluation.md` の手順 1 が、固定 base/head の両方、読める console 出力、外部投稿なし、`mode_selected` が Review であることを本体 replay の必要条件にし、live replay を PR #1143 の main マージ後に限定していることを読む。
 - 失敗の筋: 子 PR の行数や差分を親ブランチ基準のまま見ると、親 PR #1131 のマージ後も親側の採点基盤まで子 PR の差分に数えて scope を誤る。
   確かめ方: `mise run pr-size` で main 基準の行数を確かめ、PR 本文とレビューでは GitHub の base が `main` であることを確認する。
+
+## 実装者メモ（子 PR round 5）
+
+対象 head: d3ecbebb2d0c69a947bae3353f52e1f866dc44c2
+
+1. 詰まった箇所: `scripts/tests/pullfrog-eval-report.test.sh` の既存 fixture は judgments と runs.json の両方を attempt 2 にし match だけを 1 に残していたため、`EXECUTION_KEYS` から `run_attempt` を除いても拒否自体は起き、テストは通ってしまった。一時写しで `run_attempt` を除く変更を試してこの穴を再現し、新しい fixture だけが失敗することを確かめた。`bash scripts/tests/pullfrog-eval-report.test.sh`（終了コード 0）、`TMPDIR=/dev/shm mise run verify`（終了コード 0、`script-test: 101 tests ok`、345.30 秒、log: `.eval-workspace/issue-1030/verify-child-r5.log`）、`mise run pr-size`（終了コード 0、+322 / -19）。round 2 の委託記録コメント `7647201952` は `[review-request] head: <SHA> to: <担当>` の形ではなく、監査上の委託記録としては不正だったため、そのレビューは未結合の request-changes として処理し、round 3 では正しい形の記録を残す。ブランチに merge commit が含まれるため、この push も署名なしのまま。
+2. 曖昧だった文: 「mode_selected: the Pullfrog mode you selected, or null」（[実行依頼](https://github.com/hatai/Pelway/issues/1030#issuecomment-7595800696)）。agent が選んだモードの自己申告なのか、実行側が適用を確認したモードなのかは書かれていない。
+3. 仮定と解釈: `mode_selected` は自己申告と解釈し、独立証拠には同じ run の `select_mode` 成功応答か切替拒否の `still in "Review"` 記録を使うと決めた。自己申告だけなら copy PR に進まず本体 replay を保留し、Review mode でないことが独立証拠で確かめられたときだけ copy PR に進むと解釈した。
+4. 足りなかった情報・検証手段: Pullfrog console が同じ run の `select_mode` ツール応答をどこまで保存するか、切替拒否を発生させずに適用中の mode を外部から確認する方法、BYOK 再設定後の実 run。
+5. 改善案: `.agents/skills/implement-issue/SKILL.md` の「委託記録」に、コメント ID を `run=` に使う前に 1 行目が `[review-request] head: <SHA> to: <担当>` であることを読み返す一文を足す。
+
+使ったスキル: implement-issue, receiving-code-review, write-pull-request
