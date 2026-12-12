@@ -508,12 +508,12 @@ round 7 のレビュー（codex run 7647601063）で、round 12 の走査位置�
 
 - 失敗の筋: 厳密な間に別 head の記録が無い同じ headの verify を両方走査に残すと、間の記録が両端と同じ秒に潰れる並びで、走査の並びが作る見かけの行き来だけで後ろの verify が別 push に二重計上される。push 件数と分布の母数が増え、待ち時間の中央値・p95 が静かに歪む。
   確かめ方: `scripts/tests/review-extract.test.sh` の `keeps one C push when all interleaving evidence shares endpoint seconds` と `keeps exactly one verify-sourced push when all interleaving evidence shares endpoint seconds`。
-- 失敗の筋（不変の確認）: 厳密な時刻差で区別できる同じ head の verify は別 push のまま残ること。fixture #164 の 2 件の C の verify（厳密な間に B の記録がある）は 2 件とも残ること。同じ push の重複は全部外れること、証拠が両端と同じ秒に潰れる並びを同じ push とみなす扱いは変わらない。
+- 失敗の筋（不変の確認）: 厳密な時刻差で区別できる同じ head の verify は別 push のまま残ること。fixture #164 の 2 件の C の verify（厳密な間に B の記録がある）は 2 件とも残ること。同じ push の重複は全部外れること、証拠が両端と同じ秒に潰れる並びを同じ push とみなす扱いは変わらない。（round 14 での訂正: 「厳密な間に別 head の記録がある組は両方残る」は round 13 の実装では成り立たず、区切る証拠自体が重複として外れる入力や、作成時の push との区切りが効く入力では後ろが消えていた。round 14 で、クラスタの時刻に外れた verify を数えて代表の走査位置に使い、作成時の push を最初のクラスタの基準に含める形に直した後に成り立つ条件である。）
   確かめ方: fixture #164 の check（`keeps the final C verify when the absorbed echo extends past a same-second C`、`emits the final return-to-C push as a verify transition`）と fixture #159〜#163、既存の `keeps rapid B C B pushes within the notify dedupe window`、`does not dedupe a verify run across an intervening notify with a different sha`、`keeps a verify-only push back to an earlier head when notify shows a sha change in between`、`keeps a push returning to an earlier head (B C B) with overlapping verify runs` が変わらず通ること。
 
 テストは先に書き、round 13 の fixture #165 を足して実装を変える前に実行した `bash scripts/tests/review-extract.test.sh` は exit 1 で、新規の 2 件（`keeps one C push when all interleaving evidence shares endpoint seconds` と `keeps exactly one verify-sourced push when all interleaving evidence shares endpoint seconds`）だけが失敗した。既存の 101 件は変わらず通っていた（1 件目の check は初め verify の先頭だけを見る弱い形で red を再現できず、verify 由来の件数を確かめる形に直してから red を確かめた）。修正後は 103 件の check（`grep -cE '^ok   '` の行数）が exit 0 で通った。
 
-round 13 の実装では、notify の重複の絞り込みを通らずに残った verify どうしにも同じ境界を置いた。同じ head の verify の厳密な間に別 head の記録が無いとき、後ろの verify は同じ push の重複と区別がつかないため外す。厳密な間に別 head の記録がある組は、いったん離れて戻った別の push なので両方残す。round 12 の走査位置の整合はこの境界と両立し、fixture #164 の厳密に区切られた 2 件の C は変わらず残る。round 7 レビューの nit への対応として、走査の並びの位置づけが実際の push の前後を確かめた記録ではなく、秒単位の記録では前後を確かめられない場合の推定の手順であることを、冒頭の説明・インラインコメント・round 12 の記述 3 箇所と実装者メモに明記した。
+round 13 の実装では、notify の重複の絞り込みを通らずに残った verify どうしにも同じ境界を置いた。同じ head の verify の厳密な間に別 head の記録が無いとき、後ろの verify は同じ push の重複と区別がつかないため外す。round 12 の走査位置の整合はこの境界と両立し、fixture #164 の厳密に区切られた 2 件の C は変わらず残る。（round 14 での訂正: 当初ここに「厳密な間に別 head の記録がある組は両方残す」と書いたが、round 13 の実装では直前の verify だけを基準にしていたため、区切る証拠自体が重複で外れる入力と、作成時の push との区切りで復帰が決まる入力では後ろが残らなかった。round 8 レビューの must-fix として round 14 で直した。）round 7 レビューの nit への対応として、走査の並びの位置づけが実際の push の前後を確かめた記録ではなく、秒単位の記録では前後を確かめられない場合の推定の手順であることを、冒頭の説明・インラインコメント・round 12 の記述 3 箇所と実装者メモに明記した。
 
 ## 過去4週の再照合（round 13 の verify どうしの重複判定後）
 
@@ -525,9 +525,36 @@ round 13 の実装では、notify の重複の絞り込みを通らずに残っ�
 対象 head: 73c2e15449ee53ddf21f1a3b2689285a44d9d2af
 
 1. 曖昧だった文: 「走査時刻の同値だけで別 push を確定させず、この入力では C が 1 件、厳密な時刻差がある既存の #164 では C が 2 件になることを fixture で確かめてください」（round 7 レビューの must-fix）
-2. 仮定と解釈: 「走査時刻の同値だけで別 push を確定させない」は、notify 由来の重複と同じ境界を verify どうしにも置くことと解釈した。厳密な間に別 head の記録が無い同じ headの verify は、同じ push の重複と区別がつかないため後ろを外し、厳密な間に別 head の記録がある組は別 push として両方残す。走査の並びの整合（round 12）はこの境界と独立に保ち、厳密に区切られた遷移は残る。
+2. 仮定と解釈: 「走査時刻の同値だけで別 push を確定させない」は、notify 由来の重複と同じ境界を verify どうしにも置くことと解釈した。厳密な間に別 head の記録が無い同じ headの verify は、同じ push の重複と区別がつかないため後ろを外し、厳密な間に別 head の記録がある組は別 push として両方残す。走査の並びの整合（round 12）はこの境界と独立に保ち、厳密に区切られた遷移は残る。（round 14 での訂正: 「両方残す」は round 13 の実装では成り立たず、区切る証拠自体が重複で外れる入力と、作成時の push との区切りで復帰が決まる入力では後ろが消えた。round 14 でクラスタに外れた verify の時刻を数えて代表の走査位置に使い、作成時の push を基準に含めた後に成り立つ条件である。）
 3. 詰まった箇所: 手順 4: 最初に書いた 2 件目の check は verify の先頭だけを見る形で、修正前の出力でも通ってしまい red を再現できなかった。verify 由来の件数を確かめる形に直してから red を確かめた。check が失敗の筋を実際に捉えるか（修正前で落ちるか）を、件数や識別子の列で確かめる必要があった。
 4. 足りなかった情報・検証手段: round 12 では走査位置の変更が遷移を「残す」方向だけを fixture で確かめ、遅れた位置づけが新たに「生やす」遷移（厳密な証拠の無い二重計上）を fixture に置かなかった。
 5. 改善案: 並びや位置づけを変えるときは、消える遷移（欠損）と生える遷移（二重計上）の両方向の入力を fixture に置く。round 6 と round 7 は同じ変更の表裏で、片方だけの確かめでは他方を壊す。
 
 使ったスキル: `implement-issue`（`.agents/skills/implement-issue`）。輸入スキル `tdd` は試行の指定がないため未使用。
+
+## 失敗の筋の見直し（round 14）
+
+round 8 のレビュー（codex run 7648157234）で、round 13 の verify どうしの重複除外が、別 head への復帰を区切る証拠と作成時の head を含む走査の状態を考慮していない must-fix が出た。round 13 は直前の同じ head の verify だけを基準に重複を決め、外した verify を走査から除いたままだった。外れる verify 自体は同じ push の重複で正しくても、その時刻が別 head の復帰を厳密に区切る証拠になる入力では、走査が復帰を見られず後続の遷移を消す。また作成時の head を基準に入れないため、作成時の push と厳密に区切られた復帰の verify まで重複と判定する。
+
+- 失敗の筋: 作成時の head が A で verify が B・C の順に 10:00:00、B が 10:00:01、C が 10:00:02 の並び（notify 無し）で、10:00:01 の B は最初の B と区別がつかず重複で正しいが、その時刻は 2 件の C の厳密な間に入る。走査から消えると復帰が見えず、最後の C が同じ head の繰り返しとして捨てられ、push 件数と分布の母数が減って待ち時間の中央値・p95 が静かに歪む。
+  確かめ方: `scripts/tests/review-extract.test.sh` の fixture #166（上の時刻の並び）で、最初の B・最初の C・最後の C の 3 件が残ること。
+- 失敗の筋: 作成時の head が C で、B の synchronize notify・C の verify が 10:00:00、B の verify・C の verify が 10:00:01 の並びで、最初の C は作成時の push と区別がつかないが、作成時の push と 2 件目の C の厳密な間には B の notify が入る。直前の verify だけを基準にすると 2 件目の C が重複と判定され、時刻で区別できる復帰の push と標本が欠ける。
+  確かめ方: fixture #167（上の時刻の並び）で、B の notify と 2 件目の C の 2 件が残ること。
+- 失敗の筋（不変の確認）: fixture #164 の厳密に区切られた 2 件の C は 2 件とも残ること、fixture #165 の同じ秒に潰れる並びでは C は 1 件のままであること、同じ push の重複は全部外れること。
+  確かめ方: fixture #164・#165 の check と fixture #159〜#163、既存の `keeps rapid B C B pushes within the notify dedupe window`、`does not dedupe a verify run across an intervening notify with a different sha`、`keeps a verify-only push back to an earlier head when notify shows a sha change in between`、`keeps a push returning to an earlier head (B C B) with overlapping verify runs` が変わらず通ること。
+
+## 失敗の筋（round 14 の最終）
+
+- 失敗の筋: 重複として外す verify の時刻を走査の証拠から消すと、その時刻が厳密に区切る別 head の復帰が走査から見えず、後続の厳密に区切られた遷移が同じ head の繰り返しとして捨てられる。直前の verify だけを基準にすると、作成時の push との厳密な区切りで決まる復帰も重複と判定される。push 件数と分布の母数が減って待ち時間の中央値・p95 が静かに歪む。
+  確かめ方: `scripts/tests/review-extract.test.sh` の `keeps the strictly separated return-to-C verify when the duplicate echo is dropped`、`emits the final return-to-C push as a verify transition without a notify`、`keeps the return-to-C verify separated from the creation push by a notify`、`emits the creation-separated return-to-C push as a verify transition`。
+- 失敗の筋（不変の確認）: fixture #164 の厳密に区切られた 2 件の C は 2 件とも残ること、fixture #165 の同じ秒に潰れる並びでは C は 1 件のままであること、同じ push の重複は全部外れること。
+  確かめ方: fixture #164・#165 の check と fixture #159〜#163、既存の `keeps rapid B C B pushes within the notify dedupe window`、`does not dedupe a verify run across an intervening notify with a different sha`、`keeps a verify-only push back to an earlier head when notify shows a sha change in between`、`keeps a push returning to an earlier head (B C B) with overlapping verify runs` が変わらず通ること。
+
+テストは先に書き、round 14 の fixture #166・#167 を足して実装を変える前に実行した `bash scripts/tests/review-extract.test.sh` は exit 1 で、新規の 4 件（`keeps the strictly separated return-to-C verify when the duplicate echo is dropped`、`emits the final return-to-C push as a verify transition without a notify`、`keeps the return-to-C verify separated from the creation push by a notify`、`emits the creation-separated return-to-C push as a verify transition`）だけが失敗した。既存の 103 件は変わらず通っていた。修正後は 107 件の check（`grep -cE '^ok   '` の行数）が exit 0 で通った。
+
+round 14 の実装では、verify の重複判定を head ごとのクラスタに変えた。作成時の push（opened の notify の時刻・head）を最初のクラスタの基準に含め、verify は現在のクラスタの全件と厳密に区切られていないときだけ重複としてクラスタに入り、どれか 1 件とでも厳密に区切られていれば別の push として新しいクラスタを開く。重複として外す verify もクラスタの時刻に数え、残した代表の走査位置をクラスタの最も遅い時刻に置く。外れた verify の時刻が別 head の復帰を厳密に区切る証拠になる入力でも、走査はその復帰を見られるため、後続の厳密に区切られた遷移が残る。round 8 レビューの nit への対応として、「厳密な間に別 head を挟む 2 件は別 push として残る」が成り立つ条件（クラスタに外れた verify の時刻を数え、作成時の push を基準に含めた後）を冒頭の説明に明記し、round 13 の記述 3 箇所に訂正を入れた。
+
+## 過去4週の再照合（round 14 の verify クラスタ化後）
+
+対象は UTC 2026-11-12〜2026-12-09（両端を含む 28 日分）で、コマンドは `scripts/review-extract --start 2026-11-12 --end 2026-12-09 --jobs 16`。round 14 の抽出器（SHA-256 `c60bd551b4c6fd5b843cba084a869965b1eb3fbf560f5f2b3afd1763bbb4a883`）で exit 0・stderr 空だった。
+出力 JSON は round 13・round 12・round 11・round 10・round 9・round 8・round 7 の出力とバイト単位で一致し（SHA-256 `710dfc757ed63c54da2d8b9c5b7cb71f4acf7c93947c01fa824f9eb80720f9d0`、11,939,559 bytes、schema version 2・438 件の PR 行）、集計の値は round 8 の記録と同じである。出力のバイト一致が示すのは、この期間では round 14 のクラスタ化が出力を変えなかったことだけで、条件に当たる並びが実データに無かったかどうかはこの照合だけでは確かめられない（除かれた run は出力に残らないため）。
