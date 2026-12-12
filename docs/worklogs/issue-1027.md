@@ -408,3 +408,15 @@ round 10 の実装では、重複判定を notify ごとに行い、候補（同
 
 対象は UTC 2026-11-12〜2026-12-09（両端を含む 28 日分）で、コマンドは `scripts/review-extract --start 2026-11-12 --end 2026-12-09 --jobs 16`。round 10 の抽出器（SHA-256 `4f13854ba778b2e7b18df433f535e351e313e298dbcf9bd4ddccb9dc258f5417`）で exit 0・stderr 空だった。
 出力 JSON は round 9・round 8・round 7 の出力とバイト単位で一致し（SHA-256 `710dfc757ed63c54da2d8b9c5b7cb71f4acf7c93947c01fa824f9eb80720f9d0`、11,939,559 bytes、schema version 2・438 件の PR 行）、集計の値は round 8 の記録と同じである。出力のバイト一致が示すのは、この期間では round 10 の notify ごとの絞り込みが出力を変えなかったことだけで、条件に当たる並びが実データに無かったかどうかはこの照合だけでは確かめられない（除かれた run は出力に残らないため）。
+
+## 実装者メモ（round 10）
+
+対象 head: 8503551f301fa770619d5bf4140af0722493c5d4
+
+1. 曖昧だった文: 「重複は走査前に除きつつ、別 head の verify で時刻上区切られた 2 回の遷移に同じ notify を割り当てないようにしてください」（round 4 レビューの must-fix）
+2. 仮定と解釈: 1 件の notify が落とせるのは 1 回の push 分だけと解釈し、notify ごとに最も近い候補を 1 件選び、それと別 head の記録で時刻上区切られていない候補だけを重複とする構造にした。時刻差の同じ候補が複数あるときは早い方を選ぶが、この順序は観測できない同じ秒の組でしか効かず、fixture で確かめる筋には影響しない。round 4 レビューの nit が挙げた fixture #155 は同じ head の notify と verify が同じ秒の fixture ではなかった（notify が 10:00:02、verify が 10:02:00）ため、指摘のとおりには書き分けず、同じ秒の組み合わせを確かめる fixture #162 を新たに足して根拠にした。
+3. 詰まった箇所: 手順 6: round 9 の記録にあった `/tmp` の所有者問題を失念して `TMPDIR` なしで verify を走らせ、verify-pelway 自身のテスト（`make_run_dir`・`locks_dir_ready`）が環境起因で失敗した。`/dev/shm/pv` は one-shot のコマンド実行の間でマウント名前空間が分かれて消えるため、同じシェルセッション内で作成と実行を行う必要があった。
+4. 詰まった箇所: 手順 6: verify の実行中にテストファイルを編集し、ツリーが確定する前に verify を始めてしまった。編集をすべて終えてから verify を始めるべきだった。
+5. 改善案: verify はツリーの編集をすべて終えてから開始し、実行中はツリーに触らない。環境依存の失敗とその回避（`TMPDIR` の指定）は round 9 の PR 本文に書かれていたので、開始前に直前の round の記録を読み直す。
+
+使ったスキル: `implement-issue`（`.agents/skills/implement-issue`）。輸入スキル `tdd` は試行の指定がないため未使用。
