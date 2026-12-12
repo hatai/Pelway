@@ -1,0 +1,211 @@
+# Issue #1027 の作業ログ
+
+## 失敗の筋（実装前）
+
+- 失敗の筋: PR の `created_at` が抽出結果に入らず、PR 作成から初回レビューまでの待ち時間を同じ入力から計算できない。
+  確かめ方: `scripts/tests/review-extract.test.sh` で、fixture の PR 作成時刻が `.prs[].created_at` に出ることを確かめる。
+- 失敗の筋: `synchronize` の時刻が入らない、または `opened`・`ready_for_review` を push と混同して、push から再レビュー着手までの待ち時間が歪む。
+  確かめ方: `scripts/tests/review-extract.test.sh` で、fixture の verify workflow run から初回 head を除き、新しい head の run だけが `.prs[].synchronize_events` に出ることを確かめる。
+- 失敗の筋: workflow run の並びやページの順序で出力が変わり、週次集計を再実行したときに結果がずれる。
+  確かめ方: `scripts/tests/review-extract.test.sh` の既存のバイト一致テストに加え、逆順入力でも同じ `synchronize_events` になることを確かめる。
+
+## 実装者メモ（round 1）
+
+対象 head: bc82cde08455bd546a2b394227c699aef489dc0d
+
+1. 詰まった箇所: 手順 4: GitHub の REST timeline には `synchronize` が出ず、GraphQL の `Commit.pushedDate` も createCommitOnBranch 由来の commit では null だったため、workflow run の記録を使う方式に切り替えた。実機抽出では workflow runs API が 1 クエリ 1000 件で打ち切られることも分かり、日ごとの取得に分けた。
+2. 曖昧だった文: 「scripts/review-extract の出力に PR の created_at と push（synchronize）イベントの時刻が含まれる」（Issue #1027「受け入れ条件」）
+3. 仮定と解釈: `notify #<PR> synchronize` の run を正確な記録とし、それより前は verify workflow run で、作成直後 2 分以内の opened run を除き、初めて現れる head を push とみなす。head の変わらない `ready_for_review` を push に含めない解釈を選び、GraphQL timeline の並びから時刻を推測する解釈は選ばなかった。
+4. 足りなかった情報・検証手段: GitHub API には synchronize そのものの時刻を返す読み取り endpoint が無く、実データでの近似精度は notify と verify の run が同じ second で作られることの照合までだった。
+5. 改善案: `docs/agents/command-team-details.md`の「レビュー指摘の週次ダイジェスト」に「待ち時間の測定では `synchronize_events[].source` を併記し、verify 推定分と notify 実記録分を分けて読む」と足す。
+
+使ったスキル: `implement-issue`（`.agents/skills/implement-issue`）。輸入スキル `tdd` は試行の指定がないため未使用。
+
+## 失敗の筋（最終）
+
+- 失敗の筋: PR の `created_at` が抽出結果に入らず、PR 作成から初回レビューまでの待ち時間を同じ入力から計算できない。
+  確かめ方: `scripts/tests/review-extract.test.sh` の `includes the PR creation time`。
+- 失敗の筋: `opened`・`ready_for_review` を push と混同する、または opened の run が無い PR で最初の push を落とし、push から再レビュー着手までの待ち時間が歪む。
+  確かめ方: `scripts/tests/review-extract.test.sh` の `extracts synchronize events for new heads only`、`ignores repeated same-head and other-branch workflow runs`、`counts the first new head when no opening run is near creation`。
+- 失敗の筋: notify-grokbot が記録した実際の synchronize と verify run からの推定が重なり、同じ push を二重に数える。
+  確かめ方: `scripts/tests/review-extract.test.sh` の `prefers an exact notify synchronize record over the inferred verify run`。
+- 失敗の筋: workflow runs API の 1 クエリ 1000 件の打ち切りで古い push が静かに欠け、過去4週の分布が新しい PR に偏る。
+  確かめ方: `scripts/review-extract` が日ごとの範囲に分けて取得し、1000 件を超える範囲ではエラーで止まること；実機で PR #110 の 2026-11-11〜12 の run が抽出できることを確認する。
+- 失敗の筋: workflow run の並びやページの順序で出力が変わり、週次集計を再実行したときに結果がずれる。
+  確かめ方: `scripts/tests/review-extract.test.sh` の `same input produces byte-identical output` と `input ordering does not change the output`。
+
+## 失敗の筋の見直し（round 2）
+
+round 1 のレビュー（request-changes、must-fix 6）で、round 1 の筋に無かった次の筋を足す。既存の筋は残る。
+
+- 失敗の筋: verify の run をブランチ名だけで PR に結び付けると、同じブランチを使う別 PR の run が混ざり、push の時刻が歪む。
+  確かめ方: `scripts/tests/review-extract.test.sh` で、ブランチ名の一致する別 PR のある fixture で、PR 番号のひも付く run と open 期間で一意に定まる run だけが対象の PR に入ることを確かめる。
+- 失敗の筋: 作成時の head が分からないとき、最初の run を push と確定したり逆に捨てたりして、件数と待ち時間が両方向に歪む。
+  確かめ方: notify opened・作成直後の verify run で裏付けられる場合と、裏付けられず uncertain の印が付く場合の fixture で確かめる。
+- 失敗の筋: B、C、B の順に push すると 2 度目の B が落ち、最後の B に対する待ち時間が計算できない。
+  確かめ方: B、C、B と各 push に重複する verify run の fixture で、3 件とも残ることを確かめる。
+- 失敗の筋: 再レビューの投稿時刻を着手とするとレビュー作業時間が混ざり、「push → 再レビュー着手」の待ち時間を分離できない。
+  確かめ方: `[review-request]` コメントの fixture で、`.prs[].review_requests` に head と時刻が出ることを確かめる。
+- 失敗の筋: `--repo` の先に workflow が無いと 404 で抽出全体が止まり、レビュー・QA の JSON も出力できない。
+  確かめ方: workflow が 404 の fixture で抽出が続き、取得できなかった旨の印が出ることを確かめる。
+- 失敗の筋: fixture が日・ページによらず同じ応答を返すと、日分割をやめた実装でもテストが通り、古い push の欠損を検知できない。
+  確かめ方: 日・ページで応答の変わる fixture にし、1 日が上限を超えた場合のエラーを確かめる。
+
+## 実装者メモ（round 2）
+
+親 head: 6253f8225f1225fafba4398bbf73c086107a0508（round 1 のレビュー対象。その後 main（1230162f1）へ rebase し、依存修正の cherry-pick は main の PR #1108 と重複するため外した）、対象 head: 1e1b598c0327cd8be391cdfdfea1ccbe8f7e182d
+
+1. 詰まった箇所: GitHub の workflow run の `pull_requests` リンクは PR が open の間だけで、close・merge 後は空になる。そのため merged な PR にはブランチと open 期間による一意特定が必要で、両方を組み合わせる帰属にした。テストでは bash の関数への前置代入が呼び出し後も残る仕様にはまり、fixture 切り替えはサブシェルに閉じ込めた。
+2. 曖昧だった文: レビュー must-fix の「委託コメントの時刻を着手に近い代理値として対象 SHA にひも付け」（round 1 レビュー、scripts/review-extract:536）
+3. 仮定と解釈: 作成時の head は notify opened があればそれを正とし、無ければ作成後 2 分以内の最初の verify run から推定し、どちらも無い最初の head は push と区別できないため `opening_ambiguous` の印を付けて集計では外す。推定イベントの重複除外は同じ head の正確な通知から 5 分以内に限り、B、C、B の列で最後の B を残す。再レビュー着手の代理は head の一致する最初の `[review-request]` コメントとし、レビュー作業時間を含む `submitted_at` は使わない。
+4. 足りなかった情報・検証手段: close 後の run は `pull_requests` が空でブランチと時刻に頼るため、open 期間の重なる同名ブランチの PR がある run は帰属不能として落とすほかなく、実データにその例があるかは分布への影響として残る。
+5. 改善案: `docs/agents/command-team-details.md` の週次ダイジェストの節に「待ち時間の測定では `opening_ambiguous` のイベントを外し、観測不能件数を併記する」と足す。
+
+使ったスキル: `implement-issue`（`.agents/skills/implement-issue`）。輸入スキル `tdd` は試行の指定がないため未使用。
+
+## 失敗の筋（round 2 の最終）
+
+- 失敗の筋: verify の run をブランチ名だけで PR に結び付けると、同じブランチを使う別 PR の run が混ざり、push の時刻が歪む。
+  確かめ方: `scripts/tests/review-extract.test.sh` の `attributes same-branch runs to the PR open at the run time`、`does not attribute a later same-branch PR's runs to the closed PR`、`drops runs outside every open window on a shared branch`。
+- 失敗の筋: 作成時の head が分からないとき、最初の run を push と確定したり逆に捨てたりして、件数と待ち時間が両方向に歪む。
+  確かめ方: `scripts/tests/review-extract.test.sh` の `uses the exact notify opened head to skip a late opening-head run`、`marks the first head opening-ambiguous when the creation head is unknown`。
+- 失敗の筋: B、C、B の順に push すると 2 度目の B が落ち、最後の B に対する待ち時間が計算できない。
+  確かめ方: `scripts/tests/review-extract.test.sh` の `keeps a push returning to an earlier head (B C B) with overlapping verify runs`、`excludes only the verify run overlapping the exact notify event`。
+- 失敗の筋: 再レビューの投稿時刻を着手とするとレビュー作業時間が混ざり、「push → 再レビュー着手」の待ち時間を分離できない。
+  確かめ方: `scripts/tests/review-extract.test.sh` の `extracts review-request delegation comments tied to heads`、`ignores review-request-shaped comments by other authors or malformed bodies`。
+- 失敗の筋: `--repo` の先に workflow が無いと 404 で抽出全体が止まり、レビュー・QA の JSON も出力できない。
+  確かめ方: `scripts/tests/review-extract.test.sh` の `a missing verify workflow does not stop the extraction`、`the missing workflow is marked not-found while others stay ok`、`a workflow fetch failure stays fatal`。
+- 失敗の筋: fixture が日・ページによらず同じ応答を返すと、日分割をやめた実装でもテストが通り、古い push の欠損を検知できない。
+  確かめ方: fixture が `created` の日と `page` で応答を変え、複数日の範囲や日またぎでは空を返すこと；`a day over the workflow run cap fails the extraction`。
+
+## 実装者メモ（round 3）
+
+対象 head: cdac5fc40a89cb0e4a765be376df3a64c19dd5b1
+
+round 2 のレビュー（codex 4 件・claude 2 件の must-fix）への対応。
+
+### 変えたこと
+
+- verify run の帰属を作り直した。`pull_requests` リンクは API の仕様上「現在 open で head が一致する PR」であって起こした PR とは限らないため、リンクは run 時刻にその PR が open だった場合にだけ使う。ブランチでの帰属は PR のタイムライン（closed・merged・reopened）から組み立てた開区間の列で判定し、ブランチが同じでも送り元リポジトリが違う run は捨てる（run の `head_repository.id` と PR の `head.repo.id` の両方があり一致するときだけ使う）。reopen した PR は現在の状態だけでは過去の開閉が分からないため、この履歴が必須である。
+- 作成直後 2 分以内の verify run を作成時 head と推定する筋を外した。作成の 90 秒後に最初の push が来た場合に区別できず、実際の push を opening run と誤って落としていた。作成時 head は `notify #<PR> opened` の実記録があるときだけ確定し、それ以外では最初の遷移を `opening_ambiguous` で出す。
+- notify と verify の重複排除を 1 対 1 の対応付けに変えた。1 件の notify は±5 分で最も近い同じ head の遷移を高々 1 件だけ消す。B・C・B と数分で連続した push で、10:00 の notify が 10:02 の 2 回目の B まで消すことがなくなった。
+- 抽出の対象を広げた。期間内に作成または push された PR は、チームレビュー・QA が無くても行を出す（rounds は空になる）。待ち時間の集計がレビュー・QA の出力条件に左右されず、観測不能・打ち切りを数えられるようにするため。`[review-request]` の記録がある PR も同じ条件で残る。
+- schema_version は 2 のままに戻した。既存のキーを変えずキーを足すだけなので後方互換であり、`scripts/review-improvement` の `load_weeks`（schema_version 2 を要求）を止めないため。
+
+1. 詰まった箇所: 実データの 4 週間分の抽出で、GitHub App のレート制限（installation 全体の共有予算をほかの作業と分け合う）と、sandbox のローカルリゾルバの断続的な DNS 失敗（`lookup api.github.com on [::1]:53: connection refused`）に連続して当たり、レート制限の回復直後に 1 回だけ実行する形で通した。テストでは、位置インデックス（`.prs[N]`）の assertion が行の追加でずれて一斉に壊れたため、番号選択に機械的に変換した。
+2. 曖昧だった文: codex の must-fix「送り元リポジトリを照合し、開閉履歴を使うか、履歴を確かめられないケースを明示してください」（round 2 レビュー、scripts/review-extract:516）。「明示」とは出力に印を付けるのか落とすのかが曖昧だった。
+3. 仮定と解釈: タイムラインが取れない・`head_repository.id` か `head.repo.id` が欠ける run は、確かめられないケースとしてブランチ帰属では落とす（誤帰属より欠損のほうが下流で扱える）。リンクの番号は PR 番号で一意なので、リンクを使う経路ではリポジトリの照合を要さず、開区間の判定だけを行う。 reopened の連続しないタイムライン（close 無しの reopened など）は、時系列で走査し close・merged で区間を閉じ reopened で開く単純な規則で解釈する。テストの追加が後方互換なので schema_version は 2 のままとし、`scripts/review-improvement` を止めないことを優先した。
+4. 足りなかった情報・検証手段: フォークの同名ブランチからの PR は Pelway ではほぼ無く、実データでの帰属の効果は reopen の履歴のほうが支配的と見られるが、分布への影響は分けて計っていない。抽出のレート制限の扱いは運用（回復後の再実行）に頼り、抽出器自身の再試行は変えていない。
+5. 改善案: `docs/agents/command-team-details.md` の週次ダイジェストの節に「抽出は GitHub App のレート予算を大きく使うため、週次の実行は回復直後などほかの作業と重ならない時刻に寄せる」と足す。
+
+使ったスキル: `implement-issue`（`.agents/skills/implement-issue`）。輸入スキル `tdd` は試行の指定がないため未使用。
+
+## 失敗の筋（round 3 の最終）
+
+- 失敗の筋: verify の run をブランチ名と現在の状態だけで PR に結び付けると、reopen した PR・同じブランチを使う別 PR・フォークの同名ブランチの run が混ざり、push の時刻が歪むか静かに欠ける。
+  確かめ方: `scripts/tests/review-extract.test.sh` の `attributes same-branch runs to the PR open at the run time using reopen history`、`attributes a run in the reopened gap to the then-open same-branch PR`、`drops runs outside every open window on a shared branch`、`drops a same-branch run whose head repository does not match the PR repo`、`ignores pull request links to a PR not yet open at the run time`。
+- 失敗の筋: 作成時の head が分からないとき、最初の run を push と確定したり逆に捨てたりして、件数と待ち時間が両方向に歪む。作成直後 2 分以内の推定では、作成の 90 秒後に来た実際の push を opening の run と誤って落とす。
+  確かめ方: `scripts/tests/review-extract.test.sh` の `uses the exact notify opened head to skip a late opening-head run`、`marks the first head opening-ambiguous when the creation head is unknown`、`does not treat a fast first push within two minutes as the opening run`。
+- 失敗の筋: B、C、B の順に push すると 2 度目の B が落ち、最後の B に対する待ち時間が計算できない。1 件の notify が 5 分以内の複数の遷移を消すと、数分で連続した push 列でも同じ静かな欠損が起きる。
+  確かめ方: `scripts/tests/review-extract.test.sh` の `keeps a push returning to an earlier head (B C B) with overlapping verify runs`、`excludes only the verify run overlapping the exact notify event`、`keeps rapid B C B pushes within the notify dedupe window`。
+- 失敗の筋: 抽出の対象が期間内のレビュー・QA に依存すると、期間内に作成・push された PR が行ごと欠け、待ち時間の母集団が歪み、観測不能・打ち切りの件数も数えられない。
+  確かめ方: `scripts/tests/review-extract.test.sh` の `includes a PR created in the range without reviews or QA`。
+- 失敗の筋: 再レビューの投稿時刻を着手とするとレビュー作業時間が混ざり、「push → 再レビュー着手」の待ち時間を分離できない。
+  確かめ方: `scripts/tests/review-extract.test.sh` の `extracts review-request delegation comments tied to heads`、`ignores review-request-shaped comments by other authors or malformed bodies`。
+- 失敗の筋: schema_version を上げると、抽出結果を読む `scripts/review-improvement` の `load_weeks` が週次機械記録の保存・候補化・効果測定で止まる。
+  確かめ方: `scripts/tests/review-extract.test.sh` の `keeps the extraction schema version at 2`。
+- 失敗の筋: `--repo` の先に workflow が無いと 404 で抽出全体が止まり、レビュー・QA の JSON も出力できない。
+  確かめ方: `scripts/tests/review-extract.test.sh` の `a missing verify workflow does not stop the extraction`、`the missing workflow is marked not-found while others stay ok`、`a workflow fetch failure stays fatal`。
+- 失敗の筋: workflow runs API の 1 クエリ 1000 件の打ち切りで古い push が静かに欠け、過去4週の分布が新しい PR に偏る。
+  確かめ方: `scripts/tests/review-extract.test.sh` の `a day over the workflow run cap fails the extraction`。
+- 失敗の筋: workflow run の並びやページの順序で出力が変わり、週次集計を再実行したときに結果がずれる。
+  確かめ方: `scripts/tests/review-extract.test.sh` の `same input produces byte-identical output` と `input ordering does not change the output`。
+
+テストは先に書き、round 2 の実装で 16 件 FAIL を確かめてから実装した（red の証拠）。fixture は日・ページ対応の構造を保ち、reopen 履歴・フォーク・無効リンク・rapid B C B・2 分推定・未レビュー PR の各シナリオを足した。ラウンドサマリーに関わらない位置参照のテストは番号選択に直した。
+
+## 実装者メモ（round 4）
+
+対象 head: 6a2a30f72d0b84bef798acb83d97d3c16296c357
+
+round 3 のレビュー（codex 1 件の must-fix・claude の approve と `[文書のずれ]` の nit 3 件）への対応。
+
+### 変えたこと
+
+- notify と verify の統合を状態機械に作り替えた。verify の run の連続判定を verify 単独の並びで行うと、notify にだけある sha の変化（C）をまたいで同じ sha（B）の run がまとめられ、B、C、B の最後の B が欠けていた。両方の記録を時系列で一本に辿り、creation head・notify・保持済みの verify 遷移からなる確定状態と sha の異なる run だけを遷移とするようにした。作成時の sha への push も、先行する notify が head を動かしていれば確定状態と異なるため残る。
+- 重複排除に無効化の条件を足した。notify と verify の 2 件の記録の間に別の sha への notify があれば、同じ push の重複ではなくいったん離れて戻った別の push なので、対応付けない。
+- `[文書のずれ]` の nit 3 件（round 3 の対象 head を署名付け替え後の sha に直す、実装者メモを手順 5 の形にする、round 3 の最終の失敗の筋を `##` の見出しにして確かめ方を書く）に対応した。
+
+1. 詰まった箇所: fixture の PR 番号 150 が既存のシナリオで使われていて重複し、抽出全体が落ちた。採番の空きを確かめてから足すこと。同じ種類の must-fix が 2 round 続いたため、指摘された経路だけでなく統合の全経路に当てる決まりを先に決めた。
+2. 曖昧だった文: codex の must-fix「通知で確認できる SHA の変化を verify 側の連続判定にも反映し」（round 3 レビュー、scripts/review-extract:613）。「連続判定」が verify の連なりのまとめだけを指すのか、重複排除の対応付けも含むのかが曖昧だった。
+3. 仮定と解釈: 統合の全経路に当てる決まりとして「notify の実記録を正とし、verify の run は直前の確定状態（creation head・notify・保持済みの verify 遷移を時系列で辿ったもの）と sha の変わるものだけを遷移とする。notify と verify の 2 件の記録は、間に別の sha への notify が無いときだけ同じ push の重複と見なす」と決めた。この決まりは連続判定・作成時 sha の判定・重複排除の 3 経路すべてに一貫する。notify の記録は sha が同じでも実記録として残し、verify 側だけを確定状態との差分で絞る。
+4. 足りなかった情報・検証手段: notify の synchronize が欠ける実データの頻度は分からず、重複排除の無効化が実データで効く場面は限られると見られる。round 4 の実装で過去4週を取り直したところ分布は変わらず（抽出は https://github.com/hatai/Pelway/issues/1027#issuecomment-7586081183 と同じ値）、実データにはこの筋の欠損は無かったと読める。
+5. 改善案: `docs/agents/command-team-details.md` の週次ダイジェストの節に「push の時系列は notify と verify の両方の記録から確定状態方式で復元する。片方だけの記録を連なりでまとめない」と足す。
+
+使ったスキル: `implement-issue`（`.agents/skills/implement-issue`）。輸入スキル `tdd` は試行の指定がないため未使用。
+
+## 失敗の筋（round 4 の最終）
+
+- 失敗の筋: verify の run をブランチ名と現在の状態だけで PR に結び付けると、reopen した PR・同じブランチを使う別 PR・フォークの同名ブランチの run が混ざり、push の時刻が歪むか静かに欠ける。
+  確かめ方: `scripts/tests/review-extract.test.sh` の `attributes same-branch runs to the PR open at the run time using reopen history`、`attributes a run in the reopened gap to the then-open same-branch PR`、`drops runs outside every open window on a shared branch`、`drops a same-branch run whose head repository does not match the PR repo`、`ignores pull request links to a PR not yet open at the run time`。
+- 失敗の筋: 作成時の head が分からないとき、最初の run を push と確定したり逆に捨てたりして、件数と待ち時間が両方向に歪む。作成直後 2 分以内の推定では、作成の 90 秒後に来た実際の push を opening の run と誤って落とす。
+  確かめ方: `scripts/tests/review-extract.test.sh` の `uses the exact notify opened head to skip a late opening-head run`、`marks the first head opening-ambiguous when the creation head is unknown`、`does not treat a fast first push within two minutes as the opening run`。
+- 失敗の筋: notify と verify の統合で、B、C、B の順に push すると最後の B が欠け、それに対する待ち時間が計算できない。verify 単独の連なりでまとめると notify にだけある sha の変化をまたいで欠け、1 件の notify が複数の遷移を消しても欠け、別の sha をはさむ重複排除でも欠ける。
+  確かめ方: `scripts/tests/review-extract.test.sh` の `keeps a push returning to an earlier head (B C B) with overlapping verify runs`、`excludes only the verify run overlapping the exact notify event`、`keeps rapid B C B pushes within the notify dedupe window`、`keeps a verify-only push back to an earlier head when notify shows a sha change in between`、`keeps a push returning to the creation head when a preceding notify moved the head`、`does not dedupe a verify run across an intervening notify with a different sha`。
+- 失敗の筋: 抽出の対象が期間内のレビュー・QA に依存すると、期間内に作成・push された PR が行ごと欠け、待ち時間の母集団が歪み、観測不能・打ち切りの件数も数えられない。
+  確かめ方: `scripts/tests/review-extract.test.sh` の `includes a PR created in the range without reviews or QA`。
+- 失敗の筋: 再レビューの投稿時刻を着手とするとレビュー作業時間が混ざり、「push → 再レビュー着手」の待ち時間を分離できない。
+  確かめ方: `scripts/tests/review-extract.test.sh` の `extracts review-request delegation comments tied to heads`、`ignores review-request-shaped comments by other authors or malformed bodies`。
+- 失敗の筋: schema_version を上げると、抽出結果を読む `scripts/review-improvement` の `load_weeks` が週次機械記録の保存・候補化・効果測定で止まる。
+  確かめ方: `scripts/tests/review-extract.test.sh` の `keeps the extraction schema version at 2`。
+- 失敗の筋: `--repo` の先に workflow が無いと 404 で抽出全体が止まり、レビュー・QA の JSON も出力できない。
+  確かめ方: `scripts/tests/review-extract.test.sh` の `a missing verify workflow does not stop the extraction`、`the missing workflow is marked not-found while others stay ok`、`a workflow fetch failure stays fatal`。
+- 失敗の筋: workflow runs API の 1 クエリ 1000 件の打ち切りで古い push が静かに欠け、過去4週の分布が新しい PR に偏る。
+  確かめ方: `scripts/tests/review-extract.test.sh` の `a day over the workflow run cap fails the extraction`。
+- 失敗の筋: workflow run の並びやページの順序で出力が変わり、週次集計を再実行したときに結果がずれる。
+  確かめ方: `scripts/tests/review-extract.test.sh` の `same input produces byte-identical output` と `input ordering does not change the output`。
+
+テストは先に書き、round 3 の実装で 3 件 FAIL を確かめてから実装した（red の証拠）。
+
+## 実装者メモ（round 5）
+
+対象 head: 12f725865b8d057574465f9ce2b790cbbebe3a8b
+
+round 4 のレビュー（claude 1 件のセキュリティ must-fix）への対応。round 4 以降のセキュリティ停止に一度当たったが、hatai の判断（2026-12-11、Issue #1027 のコメント）でレビュー案どおり直して続行することになった。
+
+### 変えたこと
+
+- notify の run を PR に結び付けるとき、表示名に加えて run の `head_repository.id` と PR の `head.repo.id` の一致を要求するようにした（synchronize と opened の両方）。このリポジトリは公開で fork を許しており、`pull_request` の workflow は `run-name` を含めて PR 側の定義で動くため、fork から `run-name` を `notify #<PR> synchronize` に書き換えた PR で正確な push 記録を偽装できた。照合は verify 側と同じ `same_repo` に揃え、モジュールの関数に出して共有した。id が欠ける run は確かめられないケースとして落とす。
+- `[文書のずれ]` の nit 2 件（docstring を確定状態方式と無効化の条件に合わせる、PR 本文の試験件数を数え直す）に対応した。
+
+1. 詰まった箇所: なし（指摘に筋書きと直し方が書かれており、そのまま当てた）。
+2. 曖昧だった文: なし。
+3. 仮定と解釈: id の欠ける notify の run は、round 4 の「確かめられないケースは誤帰属より落とす」の決まりに従い落とす。実データの notify の run には `head_repository` があるため、正規の経路に影響は無い。fork からの workflow run はそもそも Pelway の運用では起きないが、公開リポジトリでは外から開けるため入力として信用しない。
+4. 足りなかった情報・検証手段: 初回の貢献者の承認待ちで止まっている fork の PR の run にも PR 側の `run-name` が付くかは未確認（レビューの「未確認」のとおり）。照合は id の一致だけに依存し、この挙動には寄らない。
+5. 改善案: `docs/agents/command-team-details.md` に「外部入力を正確な記録として扱う経路は、送り元のリポジトリを照合する」と足す。
+
+使ったスキル: `implement-issue`（`.agents/skills/implement-issue`）。輸入スキル `tdd` は試行の指定がないため未使用。
+
+## 失敗の筋（round 5 の最終）
+
+- 失敗の筋: notify の run を表示名だけで PR に結び付けると、fork から `run-name` を書き換えた PR で任意の PR の正確な push 記録・作成時の head・抽出対象を偽装でき、待ち時間の分布と週次ダイジェストの入力がエラーも印も無く変わる。
+  確かめ方: `scripts/tests/review-extract.test.sh` の `drops a notify run whose head repository does not match the PR repo`。
+- 失敗の筋: verify の run をブランチ名と現在の状態だけで PR に結び付けると、reopen した PR・同じブランチを使う別 PR・フォークの同名ブランチの run が混ざり、push の時刻が歪むか静かに欠ける。
+  確かめ方: `scripts/tests/review-extract.test.sh` の `attributes same-branch runs to the PR open at the run time using reopen history`、`attributes a run in the reopened gap to the then-open same-branch PR`、`drops runs outside every open window on a shared branch`、`drops a same-branch run whose head repository does not match the PR repo`、`ignores pull request links to a PR not yet open at the run time`。
+- 失敗の筋: 作成時の head が分からないとき、最初の run を push と確定したり逆に捨てたりして、件数と待ち時間が両方向に歪む。作成直後 2 分以内の推定では、作成の 90 秒後に来た実際の push を opening の run と誤って落とす。
+  確かめ方: `scripts/tests/review-extract.test.sh` の `uses the exact notify opened head to skip a late opening-head run`、`marks the first head opening-ambiguous when the creation head is unknown`、`does not treat a fast first push within two minutes as the opening run`。
+- 失敗の筋: notify と verify の統合で、B、C、B の順に push すると最後の B が欠け、それに対する待ち時間が計算できない。verify 単独の連なりでまとめると notify にだけある sha の変化をまたいで欠け、1 件の notify が複数の遷移を消しても欠け、別の sha をはさむ重複排除でも欠ける。
+  確かめ方: `scripts/tests/review-extract.test.sh` の `keeps a push returning to an earlier head (B C B) with overlapping verify runs`、`excludes only the verify run overlapping the exact notify event`、`keeps rapid B C B pushes within the notify dedupe window`、`keeps a verify-only push back to an earlier head when notify shows a sha change in between`、`keeps a push returning to the creation head when a preceding notify moved the head`、`does not dedupe a verify run across an intervening notify with a different sha`。
+- 失敗の筋: 抽出の対象が期間内のレビュー・QA に依存すると、期間内に作成・push された PR が行ごと欠け、待ち時間の母集団が歪み、観測不能・打ち切りの件数も数えられない。
+  確かめ方: `scripts/tests/review-extract.test.sh` の `includes a PR created in the range without reviews or QA`。
+- 失敗の筋: 再レビューの投稿時刻を着手とするとレビュー作業時間が混ざり、「push → 再レビュー着手」の待ち時間を分離できない。
+  確かめ方: `scripts/tests/review-extract.test.sh` の `extracts review-request delegation comments tied to heads`、`ignores review-request-shaped comments by other authors or malformed bodies`。
+- 失敗の筋: schema_version を上げると、抽出結果を読む `scripts/review-improvement` の `load_weeks` が週次機械記録の保存・候補化・効果測定で止まる。
+  確かめ方: `scripts/tests/review-extract.test.sh` の `keeps the extraction schema version at 2`。
+- 失敗の筋: `--repo` の先に workflow が無いと 404 で抽出全体が止まり、レビュー・QA の JSON も出力できない。
+  確かめ方: `scripts/tests/review-extract.test.sh` の `a missing verify workflow does not stop the extraction`、`the missing workflow is marked not-found while others stay ok`、`a workflow fetch failure stays fatal`。
+- 失敗の筋: workflow runs API の 1 クエリ 1000 件の打ち切りで古い push が静かに欠け、過去4週の分布が新しい PR に偏る。
+  確かめ方: `scripts/tests/review-extract.test.sh` の `a day over the workflow run cap fails the extraction`。
+- 失敗の筋: workflow run の並びやページの順序で出力が変わり、週次集計を再実行したときに結果がずれる。
+  確かめ方: `scripts/tests/review-extract.test.sh` の `same input produces byte-identical output` と `input ordering does not change the output`。
+
+テストは先に書き、round 4 の実装で 2 件 FAIL（悪意の run が PR 153 に入る）を確かめてから実装した（red の証拠）。
