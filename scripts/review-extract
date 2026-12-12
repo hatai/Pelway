@@ -32,7 +32,10 @@ runs within five minutes with no strictly intervening different-head record agai
 increasing distance, and a candidate is absorbed only when it is not separated by strictly intervening different-head
 evidence from every candidate already absorbed for that notify — so two verifies strictly sandwiching a different-head
 record are never excluded together, and a time-separated push survives even when the separating record shares a second
-with the notify. Verify runs are attributed to PRs by the
+with the notify. The scan order is kept consistent with those assignments: a notify's position in the walk
+uses the latest timestamp of the verify runs it absorbed when that is later than its own, so when an absorbed echo lies
+strictly after a same-second different-head record the push is walked after that record and a later strictly separated
+transition is not dropped as a same-head repeat; output events keep their real timestamps. Verify runs are attributed to PRs by the
 `pull_requests` links on the run when present, but a link counts only when the linked PR was open at the run's time (the API
 populates links for currently open PRs whose head matches, not necessarily the PR that triggered the run), and when several
 linked PRs are open at the run's time the run is attributed to each of them; otherwise the run falls back to branch attribution. Branch attribution uses the open intervals rebuilt from each PR's timeline (closed, merged
@@ -673,6 +676,7 @@ def synchronize_events_for_pr(pr, verify_runs, notify_typed, in_period, all_prs,
     # ならなくても、2 件の verify の間では厳密な間に入りうるため、集合の内部の区切りを
     # 確かめる。区切られた候補は、いったん離れて戻った別の push の記録なので残す。
     duplicate_verify_ids = set()
+    echo_latest = {}
     def strictly_intervening(head, lower_moment, upper_moment):
         return any(
             merged_item[4].get("head_sha") != head
@@ -712,6 +716,22 @@ def synchronize_events_for_pr(pr, verify_runs, notify_typed, in_period, all_prs,
                 continue
             cluster_moments.append(run_moment)
             duplicate_verify_ids.add(run.get("id"))
+        if cluster_moments:
+            echo_latest[entry.get("run_id")] = max(cluster_moments)
+    # 走査の並びは、重複に割り当てた verify の時刻と整合させる。notify が重複として
+    # 割り当てた verify のうち最も遅い時刻を、その push の確定の効く時刻とみなし、
+    # notify の並び位置に使う。吸収した verify が notify と同じ秒の別 head の記録より
+    # 厳密に後ろにあるとき、その push は別 head の記録の後ろにあったはずなので、
+    # notify を先に置く決め打ちの並びでは head が移り、厳密に区切られた後続の遷移が
+    # 同じ head の繰り返しとして捨てられる。効く時刻が同じときは元の時刻、種類、id で
+    # 決める。出力のイベントの時刻は実際の記録の時刻のまま変えない。
+    def effective_key(item):
+        moment, order, run_id, kind, payload = item
+        if kind == "notify":
+            effective = max(moment, echo_latest.get(run_id, moment))
+            return (effective, moment, order, run_id)
+        return (moment, moment, order, run_id)
+    merged.sort(key=effective_key)
     state = creation_head
     transitions = []
     transition_known = []

@@ -95,6 +95,11 @@ verify_days = {
         workflow_run(6991, "2026-11-10T10:01:00Z", "agent/test-163", "m" * 39 + "m1"),
         workflow_run(6992, "2026-11-10T10:01:00Z", "agent/test-163", "l" * 39 + "l1"),
         workflow_run(6993, "2026-11-10T10:01:02Z", "agent/test-163", "l" * 39 + "l1"),
+        workflow_run(6940, "2026-11-10T10:00:58Z", "agent/test-164", "p" * 39 + "p1"),
+        workflow_run(6941, "2026-11-10T10:01:00Z", "agent/test-164", "q" * 39 + "q1"),
+        workflow_run(6942, "2026-11-10T10:01:00Z", "agent/test-164", "p" * 39 + "p1"),
+        workflow_run(6943, "2026-11-10T10:01:01Z", "agent/test-164", "p" * 39 + "p1"),
+        workflow_run(6944, "2026-11-10T10:01:02Z", "agent/test-164", "q" * 39 + "q1"),
     ],
     "2026-11-13": [
         workflow_run(6303, "2026-11-13T10:00:00Z", "agent/shared-x", "cc" * 20),
@@ -150,6 +155,8 @@ notify_days = {
         workflow_run(7890, "2026-11-10T10:00:02Z", "agent/test-162", "j" * 39 + "j1", title="notify #162 synchronize"),
         workflow_run(7980, "2026-11-10T09:00:03Z", "agent/test-163", "k" * 39 + "k1", title="notify #163 opened"),
         workflow_run(7991, "2026-11-10T10:01:00Z", "agent/test-163", "l" * 39 + "l1", title="notify #163 synchronize"),
+        workflow_run(7940, "2026-11-10T09:00:03Z", "agent/test-164", "n" * 39 + "n1", title="notify #164 opened"),
+        workflow_run(7941, "2026-11-10T10:01:00Z", "agent/test-164", "p" * 39 + "p1", title="notify #164 synchronize"),
         workflow_run(7496, "2026-11-10T09:00:30Z", "agent/test-149", "u" * 39 + "u1", title="notify #149 opened", repoid=888),
         workflow_run(7497, "2026-11-10T09:00:30Z", "agent/other-149", "v" * 39 + "v1", title="notify #149 opened"),
         workflow_run(7498, "2026-11-10T10:01:30Z", "agent/other-153", "w" * 39 + "w1", title="notify #153 synchronize"),
@@ -196,6 +203,7 @@ write("pulls.json", [
     pull(161, "2026-11-17T12:00:00Z", created="2026-11-10T09:00:00Z", branch="agent/test-161"),
     pull(162, "2026-11-17T12:00:00Z", created="2026-11-10T09:00:00Z", branch="agent/test-162"),
     pull(163, "2026-11-17T12:00:00Z", created="2026-11-10T09:00:00Z", branch="agent/test-163"),
+    pull(164, "2026-11-17T12:00:00Z", created="2026-11-10T09:00:00Z", branch="agent/test-164"),
 ])
 review_round1 = "Verdict: request-changes\nReviewed: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n\n## must-fix\n- scripts/foo.sh:12 抽出スクリプトが無い。直し方: scripts/review-extract を足す\n- docs/agents/review-finding-classes.md:1 分類表が無い。直し方: 正本を足す\n\n## 別 Issue\n- scripts/foo.sh:30 週次集計は別 Issue に回す\n\n## nit\n- scripts/foo.sh:20 出力の並びをそろえる\n\n## 検査（PR のチェック）\n- mise run verify: pass\n- pr-size: pass\n\n<!-- reviewer-version: instructions=bad action=bad model=bad taxonomy=bad -->\n<!-- reviewer-version: instructions=0123456789abcdef0123456789abcdef01234567 action=none model=gpt-6.1-terra taxonomy=1 -->\nReviewer: agent=codex model=gpt-6.1-terra effort=low run=7001\n"
 review_round2 = "Verdict: approve\nReviewed: bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\n\n## must-fix\n- なし\n\n## nit\n- なし\n\n<!-- reviewer-version: instructions=stale action=stale model=stale taxonomy=stale -->\n## 後の確認\n- scripts/foo.sh:12 撤回: 指摘の前提だった配置の読み違いが分かった\n- docs/agents/review-finding-classes.md:1 反論受入: 実装側の根拠を確認した\n\nReviewer: agent=codex model=gpt-6.1-terra effort=high run=7002\n"
@@ -301,7 +309,7 @@ write("comments-127.json", [
     comment(127, 902, DEV_BOT, "2026-11-17T08:00:00Z", round1),
     comment(127, 903, DEV_BOT, "2026-11-17T09:00:00Z", round2, updated="2026-11-17T09:30:00Z"),
 ])
-for number in (135, 136, 137, 138, 139, 140, 141, 142, 144, 145, 146, 147, 148, 149, 150, 153, 154, 155, 156, 157, 158, 159, 160, 161, 162, 163):
+for number in (135, 136, 137, 138, 139, 140, 141, 142, 144, 145, 146, 147, 148, 149, 150, 153, 154, 155, 156, 157, 158, 159, 160, 161, 162, 163, 164):
     write(f"reviews-{number}.json", [])
     write(f"comments-{number}.json", [])
 write("reviews-143.json", [])
@@ -311,7 +319,7 @@ for number in (143, 144, 145, 146, 147):
         review(number, 2000 + number, REVIEW_BOT, "APPROVED", "2026-11-16T10:00:00Z", "a" * 40, VBMIN),
     ])
 write("files-143.json", [])
-for number in list(range(122, 164)):
+for number in list(range(122, 165)):
     write(f"timeline-{number}.json", [])
 def tl_event(kind, when, eid):
     return {"event": kind, "created_at": when, "id": eid}
@@ -414,7 +422,7 @@ run_extract_range 2026-11-10 2026-11-30 "$ROOT/out-prestart.json"
 prestart_rc=$?
 check "extract exits 0" test "$rc" -eq 0
 check "pre-start extraction exits 0" test "$prestart_rc" -eq 0
-check "selects PRs created, pushed, reviewed or QAed in the range" jqok '.prs | map(.number) == [123,124,125,126,127,128,129,130,131,134,135,136,137,138,139,140,141,142,143,144,145,146,147,148,149,150,153,154,155,156,158,159,160,161,162,163]'
+check "selects PRs created, pushed, reviewed or QAed in the range" jqok '.prs | map(.number) == [123,124,125,126,127,128,129,130,131,134,135,136,137,138,139,140,141,142,143,144,145,146,147,148,149,150,153,154,155,156,158,159,160,161,162,163,164]'
 check "excludes PRs with activity only outside the period" jqok '([.prs[].number] | index(132) == null) and ([.prs[].number] | index(133) == null)'
 check "marks out-of-period reviews and QA in a mixed PR" jqok '.prs[] | select(.number == 134) | .rounds[0].reviews[0].in_period == true and .qa_verdicts[0].in_period == true'
 check "does not count out-of-period activity in a mixed PR" jqok '.prs[] | select(.number == 134) | .in_period_round_count == 1 and ([.rounds[].reviews[] | select(.in_period == false)] | length == 1) and ([.qa_verdicts[] | select(.in_period == false)] | length == 1)'
@@ -439,7 +447,7 @@ check "drops a same-branch run whose head repository does not match the PR repo"
 check "ignores pull request links to a PR not yet open at the run time" jqok '(.prs[] | select(.number == 144) | [.synchronize_events[].run_id] | any(. == 6301 or . == 6302) | not) and (.prs[] | select(.number == 143) | [.synchronize_events[].run_id] | all(. != 6303))'
 check "keeps rapid B C B pushes within the notify dedupe window" jqok '.prs[] | select(.number == 148) | .synchronize_events | map(.run_id) == [7410,6411,6412]'
 check "does not double count pushes when cross-head evidence shares one second" jqok '.prs[] | select(.number == 159) | .synchronize_events | map(.run_id) == [7590,7591]'
-check "keeps both same-second pushes as exact notify events without inferred duplicates" jqok '.prs[] | select(.number == 159) | .synchronize_events | length == 2 and all(.[]; .source == "notify-workflow-run")'
+check "keeps both exact notify pushes without inferred duplicates when cross-head records share one second" jqok '.prs[] | select(.number == 159) | .synchronize_events | length == 2 and all(.[]; .source == "notify-workflow-run")'
 check "keeps the final return-to-B verify when the same-second echo is dropped" jqok '.prs[] | select(.number == 160) | .synchronize_events | map(.run_id) == [7690,7691,6691]'
 check "emits the surviving return-to-B push as a verify transition" jqok '.prs[] | select(.number == 160) | .synchronize_events[2] | .run_id == 6691 and .source == "verify-workflow-run" and (.opening_ambiguous | not)'
 check "keeps the final return-to-B verify when one notify faces two time-separated verifies" jqok '.prs[] | select(.number == 161) | .synchronize_events | map(.run_id) == [6791,7791,6792]'
@@ -447,6 +455,8 @@ check "emits the time-separated return-to-B push as a verify transition" jqok '.
 check "drops a verify run sharing one second with the same push notify" jqok '.prs[] | select(.number == 162) | .synchronize_events | map(.run_id) == [7890]'
 check "keeps the separated return-to-B verify when a same-second echo is the nearest candidate" jqok '.prs[] | select(.number == 163) | .synchronize_events | map(.run_id) == [6991,7991,6993]'
 check "emits the coexisting return-to-B push as a verify transition" jqok '.prs[] | select(.number == 163) | .synchronize_events[2] | .run_id == 6993 and .source == "verify-workflow-run" and (.opening_ambiguous | not)'
+check "keeps the final C verify when the absorbed echo extends past a same-second C" jqok '.prs[] | select(.number == 164) | .synchronize_events | map(.run_id) == [6940,6941,7941,6944]'
+check "emits the final return-to-C push as a verify transition" jqok '.prs[] | select(.number == 164) | .synchronize_events[3] | .run_id == 6944 and .source == "verify-workflow-run" and (.opening_ambiguous | not)'
 check "keeps a verify-only push back to an earlier head when notify shows a sha change in between" jqok '.prs[] | select(.number == 153) | .synchronize_events | map(.run_id) == [7421,7422,6431]'
 check "drops a notify run whose head repository does not match the PR repo" jqok '.prs[] | select(.number == 153) | .synchronize_events | map(.run_id) | index(7499) == null'
 check "drops an opened notify run whose head repository does not match the PR repo" jqok '.prs[] | select(.number == 149) | .synchronize_events | map(.run_id) == [6420,6421] and .[0].opening_ambiguous == true and .[0].head_sha == ("x" * 39 + "x1")'

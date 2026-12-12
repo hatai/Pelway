@@ -318,11 +318,11 @@ round 2 のレビュー（codex run 7644032482）で、同じ秒に記録され�
 ## 失敗の筋（round 8 の最終）
 
 - 失敗の筋: 秒が同じ notify と verify の順序を種類で決め打ちすると、別 push の notify が同じ pushの verify の前に割り込み、2 回の push が 4 件のイベントに二重計上される。push 件数と分布の母数が増え、待ち時間の中央値・p95 が静かに歪む。
-  確かめ方: `scripts/tests/review-extract.test.sh` の `does not double count pushes when cross-head evidence shares one second` と `keeps both same-second pushes as exact notify events without inferred duplicates`。
+  確かめ方: `scripts/tests/review-extract.test.sh` の `does not double count pushes when cross-head evidence shares one second` と `keeps both exact notify pushes without inferred duplicates when cross-head records share one second`。
 - 失敗の筋: 重複判定の「間にある記録」を厳密な時刻で確かめないと、順序の確かめられない記録まで証拠に使い、同じ push の重複を残すか別 push を落とすかが入力の秒の丸めで揺れる。
   確かめ方: 既存の `keeps rapid B C B pushes within the notify dedupe window`、`does not dedupe a verify run across an intervening notify with a different sha`、`keeps a verify-only push back to an earlier head when notify shows a sha change in between`、`keeps a push returning to an earlier head (B C B) with overlapping verify runs` が変わらず通ること。
 
-テストは先に書き、round 8 の fixture を足して実装を変える前に実行した `bash scripts/tests/review-extract.test.sh` は exit 1 で、新規の 2 件（`does not double count pushes when cross-head evidence shares one second` と `keeps both same-second pushes as exact notify events without inferred duplicates`）だけが失敗した。既存の 90 件は変わらず通っていた。修正後は 92 件の check（`grep -cE '^ok   '` の行数）が exit 0 で通った。
+テストは先に書き、round 8 の fixture を足して実装を変える前に実行した `bash scripts/tests/review-extract.test.sh` は exit 1 で、新規の 2 件（`does not double count pushes when cross-head evidence shares one second` と `keeps both exact notify pushes without inferred duplicates when cross-head records share one second`）だけが失敗した。既存の 90 件は変わらず通っていた。修正後は 92 件の check（`grep -cE '^ok   '` の行数）が exit 0 で通った。
 
 round 8 の実装では、GitHub の workflow run の時刻が秒単位で同じ秒の順序が観測できないことを契約として定めた。重複判定で「間にある」と数えるのは、時刻が厳密に両端の間にある別 head の記録だけに限り、どちらかの端と同じ秒の記録は阻害しない。この扱いは main の厳密な時刻比較と同じ方向で、1 秒でも離れていれば B・C・B の最後の B は残り、証拠が両端と同じ秒に潰れる並びだけは同じ push の重複と区別できないものとして重複排除を選ぶ。遷移の走査の並び自体は変えず、重複判定の阻害の判定だけを厳密な時刻に変えた。
 
@@ -352,14 +352,14 @@ round 3 のレビュー（codex run 7645171937）で、重複として除かれ�
 - 失敗の筋: 同じ秒の並びで別 push の notify より後に置かれた verify が確定状態を古い head に戻すと、B に戻る本物の push の verify が同じ head の連続として走査で捨てられ、重複判定で古い verify を除いた後には B・C の notify だけが残る。C の notify が最初の B と最後の B の厳密な間にあっても最後の push が消え、push 件数と分布の母数が減り、待ち時間の中央値・p95 が静かに歪む。
   確かめ方: `scripts/tests/review-extract.test.sh` の fixture #160（B の notify が 10:00:00、B の verify と C の notify が 10:00:01、B に戻る push の verify が 10:01:00 で、戻る push の notify と C の verify は無い）で、B・C の notify と最後の B の verify の 3 件が残ること。
 - 失敗の筋（不変の確認）: 同じ push の notify と verify が同じ秒に並んでも二重計上しない round 8 の契約と、厳密に時刻の離れた B・C・B の最後の B が残る契約は変わらない。
-  確かめ方: round 8 の `does not double count pushes when cross-head evidence shares one second` と `keeps both same-second pushes as exact notify events without inferred duplicates`、既存の `keeps rapid B C B pushes within the notify dedupe window`・`does not dedupe a verify run across an intervening notify with a different sha`・`keeps a verify-only push back to an earlier head when notify shows a sha change in between`・`keeps a push returning to an earlier head (B C B) with overlapping verify runs` が変わらず通ること。
+  確かめ方: round 8 の `does not double count pushes when cross-head evidence shares one second` と `keeps both exact notify pushes without inferred duplicates when cross-head records share one second`、既存の `keeps rapid B C B pushes within the notify dedupe window`・`does not dedupe a verify run across an intervening notify with a different sha`・`keeps a verify-only push back to an earlier head when notify shows a sha change in between`・`keeps a push returning to an earlier head (B C B) with overlapping verify runs` が変わらず通ること。
 
 ## 失敗の筋（round 9 の最終）
 
 - 失敗の筋: 重複として除く verify を走査に残すと、同じ秒の並びで確定状態を古い head に戻し、後続の本物の遷移が同じ head の連続として捨てられる。C の notify が最初の B と最後の B の厳密な間にあっても最後の push が消え、push 件数と分布の母数が減り、待ち時間の中央値・p95 が静かに歪む。
   確かめ方: `scripts/tests/review-extract.test.sh` の `keeps the final return-to-B verify when the same-second echo is dropped` と `emits the surviving return-to-B push as a verify transition`。
 - 失敗の筋: 重複判定を遷移の走査より先にレコードどうしの関係だけで行わないと、重複の除き方が走査の出力に依存し、走査が重複で汚れた状態を前提に判定することになる。
-  確かめ方: round 8 の `does not double count pushes when cross-head evidence shares one second` と `keeps both same-second pushes as exact notify events without inferred duplicates`、既存の `keeps rapid B C B pushes within the notify dedupe window`、`does not dedupe a verify run across an intervening notify with a different sha`、`keeps a verify-only push back to an earlier head when notify shows a sha change in between`、`keeps a push returning to an earlier head (B C B) with overlapping verify runs` が変わらず通ること。
+  確かめ方: round 8 の `does not double count pushes when cross-head evidence shares one second` と `keeps both exact notify pushes without inferred duplicates when cross-head records share one second`、既存の `keeps rapid B C B pushes within the notify dedupe window`、`does not dedupe a verify run across an intervening notify with a different sha`、`keeps a verify-only push back to an earlier head when notify shows a sha change in between`、`keeps a push returning to an earlier head (B C B) with overlapping verify runs` が変わらず通ること。
 
 テストは先に書き、round 9 の fixture #160 を足して実装を変える前に実行した `bash scripts/tests/review-extract.test.sh` は exit 1 で、新規の 2 件（`keeps the final return-to-B verify when the same-second echo is dropped` と `emits the surviving return-to-B push as a verify transition`）だけが失敗した。既存の 92 件は変わらず通っていた。修正後は 94 件の check（`grep -cE '^ok   '` の行数）が exit 0 で通った。
 
@@ -398,7 +398,7 @@ round 4 のレビュー（codex run 7645755239）で、1 件の notify が別 he
 - 失敗の筋: 1 件の notify が別 head の記録で時刻上区切られた 2 件の verify を両方重複と判定すると、B に戻る最後の push が消え、push 件数と分布の母数が減り、待ち時間の中央値・p95 が静かに歪む。個別の対では別 head の証拠が notify と同じ秒に潰れて阻害にならなくても、2 件の verify の間では厳密な間に入りうる。
   確かめ方: `scripts/tests/review-extract.test.sh` の `keeps the final return-to-B verify when one notify faces two time-separated verifies` と `emits the time-separated return-to-B push as a verify transition`。
 - 失敗の筋（不変の確認）: 1 件の notify が落とせるのは 1 回の push 分だけという絞り込みを戻しても、同じ push の重複は全部外れないと verify が notify より先に着く並びで二重計上する。最も近い候補と区切られていない候補も重複に含める必要がある。
-  確かめ方: round 8・round 9 の check（`does not double count pushes when cross-head evidence shares one second`、`keeps both same-second pushes as exact notify events without inferred duplicates`、`keeps the final return-to-B verify when the same-second echo is dropped`、`emits the surviving return-to-B push as a verify transition`）と、既存の `keeps rapid B C B pushes within the notify dedupe window`、`does not dedupe a verify run across an intervening notify with a different sha`、`keeps a verify-only push back to an earlier head when notify shows a sha change in between`、`keeps a push returning to an earlier head (B C B) with overlapping verify runs` が変わらず通ること。
+  確かめ方: round 8・round 9 の check（`does not double count pushes when cross-head evidence shares one second`、`keeps both exact notify pushes without inferred duplicates when cross-head records share one second`、`keeps the final return-to-B verify when the same-second echo is dropped`、`emits the surviving return-to-B push as a verify transition`）と、既存の `keeps rapid B C B pushes within the notify dedupe window`、`does not dedupe a verify run across an intervening notify with a different sha`、`keeps a verify-only push back to an earlier head when notify shows a sha change in between`、`keeps a push returning to an earlier head (B C B) with overlapping verify runs` が変わらず通ること。
 
 テストは先に書き、round 10 の fixture #161 を足して実装を変える前に実行した `bash scripts/tests/review-extract.test.sh` は exit 1 で、新規の 2 件（`keeps the final return-to-B verify when one notify faces two time-separated verifies` と `emits the time-separated return-to-B push as a verify transition`）だけが失敗した。既存の 94 件は変わらず通っていた。修正後は 96 件の check（`grep -cE '^ok   '` の行数）が exit 0 で通った。
 
@@ -451,9 +451,35 @@ round 11 の実装では、notify ごとの絞り込みを、近い候補から�
 対象 head: 0220bceca9f5517613aed2470a8f0bb434a0c4b2
 
 1. 曖昧だった文: 「1 件の notify に割り当てる verify の集合全体で、別 head を厳密に挟む組を同時に除外しないようにしてください」（round 5 レビューの must-fix）
-2. 仮定と解釈: 重複の集合の内部で別 head の記録を厳密に挟む組が残らないことが、「1 件の notify が落とせるのは 1 回の push 分だけ」の正確な言い換えと解釈した。近い候補から順に、すでに集合に入れた候補のどれとも区切られていないものだけを足す貪欲な集め方にした。集め方は候補の選び方を決め打ちするが、証拠が両端と同じ秒に潰れる並びではどの解釈でも区別がつかないため、分布への影響はfixture で確かめる筋に限られる。
+2. 仮定と解釈: 重複の集合の内部で別 head の記録を厳密に挟む組が残らないことが、「1 件の notify が落とせるのは 1 回の push 分だけ」の正確な言い換えと解釈した。近い候補から順に、すでに集合に入れた候補のどれとも区切られていないものだけを足す貪欲な集め方にした。集め方は候補の選び方を決め打ちするが、証拠が両端と同じ秒に潰れる並びではどの解釈でも区別がつかない。（round 12 での訂正: 当初「分布への影響は fixture で確かめる筋に限られる」と書いたが、fixture #163 の時刻差を変えた入力（fixture #164）では重複に割り当てた verify の時刻と走査の並びの矛盾で最後の遷移が欠けた。fixture が確認するのは記述した並びの筋だけで、過去4週の再抽出で出力が変わらなかったのは実測の事実であって、条件に当たる並びの無さを示すものではない。）
 3. 詰まった箇所: 手順 4: round 10 のメモで「時刻差の同じ候補は同じ秒の組でしか効かない」と書いたが、notify の 1 秒前と 1 秒後の候補も同じ時刻差で、tie-break が残る verify を変えうる（round 5 レビューの nit）。時刻差の組み合わせを実際に確かめずに断定したことが原因で、メモに訂正を入れた。
 4. 足りなかった情報・検証手段: round 10 で notify と同じ秒の verify が最寄り候補になる入力を fixture に置かなかった。fixture #161 だけでは軸との区切りを見る絞り込みの穴が見えず、fixture #163（同じ秒の候補と時刻で区別できる前後の候補の共存）で初めて見えた。
 5. 改善案: 絞り込みの条件を変えるときは、条件の極端な入力（同じ秒・ちょうど 5 分・前後に候補が両方ある並び）を fixture に列挙してから実装する。
 
 使ったスキル: `implement-issue`（`.agents/skills/implement-issue`）。輸入スキル `tdd` は試行の指定がないため未使用。
+
+## 失敗の筋の見直し（round 12）
+
+round 6 のレビュー（codex run 7647023872）で、重複に割り当てた verify の時刻と走査の同じ秒の並びが矛盾し、時刻で区別できる C→B→C の最後の C が消える must-fix が出た。round 11 までは重複の判定だけをレコードどうしの関係で行い、走査は notify を verify より先に置く決め打ちの並びのままだった。notify と同じ秒の別 head の verify より厳密に後ろの時刻の verify を重複に割り当てると、その push は実際には別 head の verify の後ろにあったはずなのに、走査では notify が先に処理されて head が移り、最後の遷移が同じ head の繰り返しとして捨てられる。
+
+- 失敗の筋: B の verifyが 10:00:58、C の verify・B の notify・B の verify が 10:01:00、B の verify が 10:01:01、C の verify が 10:01:02 の並びで、10:01:00 と 10:01:01 の B の verify が重複に吸収されると、走査では notify が先に処理されて同じ秒の終わりに head は C になり、10:01:02 の C の verify が同じ head の繰り返しとして捨てられる。2 件の C の verify の厳密な間に B の記録があるのに、最後の C の push と待ち時間の標本が欠け、分布の母数が減って中央値・p95 が静かに歪む。
+  確かめ方: `scripts/tests/review-extract.test.sh` の fixture #164（上の時刻の並び）で、最初の B の verify・C の verify・B の notify・最後の C の verify の 4 件が残ること。
+- 失敗の筋（不変の確認）: 同じ push の重複は全部外れること、重複の集合の内部で別 head を厳密に挟む組を同時に除外しないこと、証拠が両端と同じ秒に潰れる並びを同じ push とみなす扱いは変わらない。
+  確かめ方: fixture #159〜#163 の check と、既存の `keeps rapid B C B pushes within the notify dedupe window`・`does not dedupe a verify run across an intervening notify with a different sha`・`keeps a verify-only push back to an earlier head when notify shows a sha change in between`・`keeps a push returning to an earlier head (B C B) with overlapping verify runs` が変わらず通ること。
+
+## 失敗の筋（round 12 の最終）
+
+- 失敗の筋: 重複に割り当てた verify の時刻と走査の同じ秒の並びが矛盾すると、厳密に区切られた後続の遷移が同じ head の繰り返しとして捨てられ、push 件数と分布の母数が減って待ち時間の中央値・p95 が静かに歪む。notify と同じ秒の別 head の記録より厳密に後ろの verify を重複に割り当てたとき、その push は別 head の記録の後ろにあったはずなのに、notify を先に置く並びでは head が先に移る。
+  確かめ方: `scripts/tests/review-extract.test.sh` の `keeps the final C verify when the absorbed echo extends past a same-second C` と `emits the final return-to-C push as a verify transition`。
+- 失敗の筋（不変の確認）: 同じ push の重複は全部外れること、重複の集合の内部で別 head を厳密に挟む組を同時に除外しないこと、証拠が両端と同じ秒に潰れる並びを同じ push とみなす扱いは変わらない。
+  確かめ方: fixture #159〜#163 の check（`does not double count pushes when cross-head evidence shares one second`、`keeps both exact notify pushes without inferred duplicates when cross-head records share one second`、`drops a verify run sharing one second with the same push notify` など）と、既存の `keeps rapid B C B pushes within the notify dedupe window`、`does not dedupe a verify run across an intervening notify with a different sha`、`keeps a verify-only push back to an earlier head when notify shows a sha change in between`、`keeps a push returning to an earlier head (B C B) with overlapping verify runs` が変わらず通ること。
+
+テストは先に書き、round 12 の fixture #164 を足して実装を変える前に実行した `bash scripts/tests/review-extract.test.sh` は exit 1 で、新規の 2 件（`keeps the final C verify when the absorbed echo extends past a same-second C` と `emits the final return-to-C push as a verify transition`）だけが失敗した。既存の 99 件は変わらず通っていた。修正後は 101 件の check（`grep -cE '^ok   '` の行数）が exit 0 で通った。
+
+round 12 の実装では、走査の並びを重複の割り当てと整合させた。notify が重複として割り当てた verify の最も遅い時刻が notify 自身の時刻より後ろにあるとき、その時刻を push の確定の効く時刻として走査の並び位置に使う。吸収した verify が notify と同じ秒の別 head の記録より厳密に後ろにあると、その push は別 head の記録の後ろにあったはずなので、notify を先に置く決め打ちの並びでは head が移り、厳密に区切られた後続の遷移が同じ head の繰り返しとして捨てられていた。効く時刻が同じときは元の時刻・種類・id で決め、出力のイベントの時刻は実際の記録の時刻のまま変えない。round 6 レビューの nit への対応として、check `keeps both same-second pushes as exact notify events without inferred duplicates` を入力にそろえて `keeps both exact notify pushes without inferred duplicates when cross-head records share one second` に改名し（fixture #159 の 2 件の exact push は 10:00:00 と 10:00:01 で、同じ秒なのは別 head の verify と notify の組）、worklog の参照 5 箇所を新しい名前にそろえ、round 11 のメモの記述に訂正を入れた。
+
+## 過去4週の再照合（round 12 の走査の並びの整合後）
+
+対象は UTC 2026-11-12〜2026-12-09（両端を含む 28 日分）で、コマンドは `scripts/review-extract --start 2026-11-12 --end 2026-12-09 --jobs 16`。round 12 の抽出器（SHA-256 `202b2a47bd17b10f798bb49c091341783f0d5814a8a351cab2f67fbf528af256`）で exit 0・stderr 空だった。
+出力 JSON は round 11・round 10・round 9・round 8・round 7 の出力とバイト単位で一致し（SHA-256 `710dfc757ed63c54da2d8b9c5b7cb71f4acf7c93947c01fa824f9eb80720f9d0`、11,939,559 bytes、schema version 2・438 件の PR 行）、集計の値は round 8 の記録と同じである。出力のバイト一致が示すのは、この期間では round 12 の並びの整合が出力を変えなかったことだけで、条件に当たる並びが実データに無かったかどうかはこの照合だけでは確かめられない（除かれた run は出力に残らないため）。
+
