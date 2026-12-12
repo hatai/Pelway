@@ -44,7 +44,7 @@ mise bootstrap    # 上の1〜3を順に実行
 - `mise bootstrap` の tools 部分は `[tools]` に加えてグローバル設定のツールも確認対象にする（mise の通常動作）。
 
 - `mise install` と `mise.lock` の生成は `mise.toml` の `[settings] lockfile = true` でこのプロジェクト自身が指定する（ユーザーのグローバル設定に依存しない）。`mise.lock` と `Cargo.lock` はコミット対象。
-- rust のツール定義には `components = ["rustfmt", "clippy", "llvm-tools"]` を明示する（`llvm-tools` は CI のカバレッジ計測が必要とする）。成分名は rustup が `rustup component list --installed` に出す名前で書く。別名（`llvm-tools-preview`）で書くと、mise が導入済みと判定できず、`mise exec` のたびに rust を入れ直して `mise lock` の一覧を出す。成分の存在は `mise run toolchain-check` で検査する。
+- rust のツール定義には `components = ["rustfmt", "clippy", "llvm-tools", "rust-analyzer", "rust-src"]` を明示する（`llvm-tools` は CI のカバレッジ計測が必要とする。`rust-analyzer` と `rust-src` は rust-analyzer-mcp の試行（Issue #1121）のためで、`rust-src` が無いと rust-analyzer は標準ライブラリを読めずに誤りの診断を出す。試行で不採用になったときはこの 2 つを外す）。成分名は rustup が `rustup component list --installed` に出す名前で書く。別名（`llvm-tools-preview`）で書くと、mise が導入済みと判定できず、`mise exec` のたびに rust を入れ直して `mise lock` の一覧を出す。成分の存在は `mise run toolchain-check` で検査する。
 - エディタ等の非対話プロセスからは `mise exec -- cargo build` の形で実行する（mise の shim またはラッパー経由で cargo が解決される）。
 
 ## 日常のタスク（mise tasks）
@@ -123,7 +123,7 @@ Cargo 系タスクはすべて `--locked` 付き。`Cargo.lock` が更新を要�
 | `pr-size` | `pr-size` | `scripts/pr-size.sh`（mise を使わない） | 使わない |
 | `verify` | `mise run verify` | 上の 3 ジョブの集約 | — |
 
-- `.github/workflows/verify.yml` が、`main` 向け Pull Request と手動実行（`workflow_dispatch`）で実行する。main への push でも実行し、その run が main のカバレッジレポートを artifact に保存する。Trunk Merge Queue のテスト用に `trunk-merge/**` への push でも実行し、このときは coverage を実行しない。`.trunk/trunk.yaml` はキューが待つ required status として `mise run verify` を登録する。
+- `.github/workflows/verify.yml` が、`main` 向け Pull Request と手動実行（`workflow_dispatch`）で実行する。main への push でも実行し、その run が main のカバレッジレポートを artifact に保存する。Trunk Merge Queue のテスト用に `trunk-merge/**` への push でも実行し、このときは coverage を実行しない。`.trunk/trunk.yaml` はキューが待つ required status として `mise run verify` を登録する。Trunk のキューの検証は Push-Triggered モード（`createsPrsForTestingBranches=false`）で行い、テスト用ドラフト PR は作られない。キュー検証の verify は `trunk-merge/**` への push トリガーだけで起動する。
 - Pull Request での実行タイミング: `pull_request` の types は `opened` / `synchronize` / `reopened` / `ready_for_review`（ドラフト解除でも走らせるため既定に `ready_for_review` を足す）。ドラフト状態の PR では verify の PR で動くジョブ（集約 `mise run verify` と `pr-size` を含む）がジョブレベルの `if`（`draft == false`）で起動しない（`coverage` は PR では実行しないため対象外で、main への push と手動実行に絞る別の `if` を持つ）。実装中のイテレーションは、ゲートを通した push ではローカルの verify ゲート（`scripts/agent-gh-verify-gate`）で検査済みのため、ドラフト段階の CI は重複になる（`PELWAY_AGENT_SKIP_VERIFY_GATE` でゲートを外した push はドラフト段階では検出されず、ready 後の実行で検出される）。security-scan も同じ types とドラフト抑止に揃えてある。
 - concurrency: グループは `verify-${{ github.event_name == 'pull_request' && github.ref || github.sha }}` で、Pull Request では ref（PR ごと）、push（main・`trunk-merge/**`）では sha（コミットごと）に分かれる。`cancel-in-progress` は常に true だが、push はグループが sha ごとに分かれるため、Pull Request の古い run の打ち切りと、sha でグループ化する push・workflow_dispatch で同じ sha の実行が重なったときに効く（後から始まった実行が先行を打ち切る）。pull_request では同じ PR の古い run を打ち切り、push では同じ sha の push や手動実行が重ならない限り完走する。ref だけでグループ化すると、main で実行中の run がある間に push されたコミットが待機に入り、さらに次の push が待機を置き換えて間のコミットの検査とベースライン保存が欠けるため（GitHub Actions は同じグループで待機する run を 1 件だけしか持たず、新しい run が待機中の run を置き換える）。
 
@@ -368,6 +368,42 @@ mv ~/.config/pelway-agent-notify/fnox.toml.bak ~/.config/pelway-agent-notify/fno
 rm -f ~/.config/pelway-agent-notify/age.txt
 ```
 
+## レビュー担当の gh 引数の制限とトークンの渡し方
+
+`scripts/agent-gh review` は、fnox の秘密の読み出しとネットワークのどちらよりも前に gh の引数を検査し、ローカルファイルを GitHub へ送れる形を終了コード 7 で拒否する（#305）。拒否では引数の値を標準エラーに複製しない。
+
+- `gh api` は GET だけを許す。許す引数は endpoint の位置引数と、`--paginate`・`--slurp`・`-H`/`--header`・`-q`/`--jq`・`-t`/`--template`・`-X`/`--method` の GET 形だけ。ファイルや本文を送る `--input`・`-f`/`--raw-field`・`-F`/`--field`、GET 以外のメソッド指定（`-XPOST`・`-iX PATCH` などの束ね書きを含む）、`X-HTTP-Method-Override` ヘッダ、許可リストに無いフラグは拒否する。
+- `gh pr review` は必要なフラグの正の許可リストで検査する。許すのは `--approve`・`--request-changes`・`--comment`・`--body`・`--repo`・`--body-file`（短い形は `-a`・`-r`・`-c`・`-b`・`-R`・`-F`）だけで、知らない長い・短いオプションは拒否する。`--body-file`（短い形 `-F`）は標準入力を示す `-` だけを許し、ファイルの指定（`--body-file=<path>` の形を含む）は拒否する。レビュー本文は skill `review-pr` のとおり標準入力から渡す。親コマンド `pr` の persistent flag（`-R`・`--repo`）が subcommand の前に来る形も同じ検査に掛け、subcommand より先に来る分からないフラグは拒否側に倒す。
+- サブコマンドを問わず、すべての引数について `--input` と `--body-file`（短い形 `-F`）のファイル指定を拒否する通用の検査を掛ける（`gh pr comment`・`gh pr edit` など pr review 以外の経路も同じ形で塞ぐ）。標準入力を示す `-` はどのサブコマンドでも許す。サブコマンド自体の絞り込みや git の絞り込みは #295 の範囲で、この制限の対象外。
+
+review 名義の gh は、インストールトークンを環境変数ではなく、呼び出しごとの一時 `GH_CONFIG_DIR` の `hosts.yml`（0600）で受け取る。api と読み取り系に許した `--jq` / `--template` から gh の環境変数は読めるため、`GH_TOKEN` に載せると許可したコマンドの出力からトークンを取り出せた。`hosts.yml` は `GH_CONFIG_DIR` ごと終了時に消える。dev / qa は GH_TOKEN で渡すまま（dev は自分の名義のトークンで sandbox の境界をまたがず、qa はコメント投稿の 1 形だけ）。
+
+確かめた事実と未対応の点は分けて考える。
+
+確かめた事実:
+
+- エージェントが wrapper（`scripts/agent-gh review`）を通して gh を呼ぶときは、上の検査が効く。wrapper は fnox の秘密の読み出しとネットワークのどちらよりも前に引数を検査し、拒否は fail-closed
+- claude_review は settings の許可経路が wrapper に絞られており、sandbox の中で素の gh や fnox を直接は呼べない（`~/.claude-review/settings.json` の許可リスト。リポジトリの外にある hatai の管理する設定）
+
+未対応の点（残りのリスク。hatai の決定（[Issue #305 のコメント](https://github.com/hatai/Pelway/issues/305#issuecomment-7535395964)）で別 Issue #1076 に切り分け。塞ぐか受け入れるかはそちらで決める）:
+
+- codex_review・devin_review にはコマンド引数を wrapper に絞る機構が無い。sandbox の中から review の fnox 設定（`~/.config/pelway-agent-review/fnox.toml`）が読めるため、`fnox` で `PELWAY_REVIEW_APP_KEY` などを読み、`gh token generate` で自分でトークンを作り、素の gh で同じ送信経路（`pr review --body-file <file>` など）を使える。wrapper を `$TMPDIR` に写して検査を消したものを実行する迂回もある。wrapper の検査は、この 2 担当にとっての境界にはなっていない
+
+sandbox 側の設定（`~/.claude-review/settings.json` など）はリポジトリの外にあり、hatai が適用する追加の守りで、この制限の正本ではない。
+
+残る経路（hatai が 2026-11-18 の Issue #305 コメントで範囲を決めたもの）:
+
+- Read ツールで読んだ内容をレビュー本文に直接書く経路は、レビュー本文を LLM が書く以上は機械的に遮断できない。秘密ファイルについては #449 の鍵分割（review の sandbox から dev 用の fnox 設定・age 鍵・`~/.config/gh` が読めない）で抑える。秘密でないファイルの持ち出しは残る。
+- `gh api` の GET で読めないのはローカルファイルだけで、GitHub 上のデータの読み出しはレビュー業務に必要なため許す。
+
+実測の記録:
+
+| 項目 | 結果 | 実施日 |
+|---|---|---|
+| wrapper の引数検査（`api --input`・`-F key=@<path>`・`-f`・`-X PATCH`・`-XPOST`・`-iX PATCH`・`-iftitle=x`・`--method=POST`・`X-HTTP-Method-Override`・`pr review --body-file <path>` の `=` 形と `-F` 形が終了コード 7 で拒否され、fnox・gh・git のどれも呼ばれない。`--body-file -` と GET 明示の api は通る。review の gh の環境にトークンが無く `hosts.yml` にだけある） | 合格（`scripts/tests/agent-gh.test.sh` が main マージ後も毎回の verify で確かめる） | 2026-11-29 |
+| claude_review に委譲したスレッドでの実測 | マージ後に main のコミットで実測する運用（下の注） | — |
+
+注: claude_review の委譲スレッドでの実測は、委譲の子が委託元のコミットを checkout する決まりと衝突するため、PR のマージ前には測れない（PR のブランチのコードをレビュー担当の sandbox で実行することになり、「レビュー担当は PR のコードを実行しない」決まり（skill `review-pr`）に反する）。hatai の決定（[Issue #305 のコメント](https://github.com/hatai/Pelway/issues/305#issuecomment-7535395964)）で、実測はマージ後に main のコミットで行う運用になった。実測のやることは別 Issue #1076 の受け入れ条件に残してある。拒否がネットワークの前で fail-closed であることはテストが確かめている。
 ## レビュー担当の外部指示ファイルの遮断
 
 `claude_review` と `codex_review` は、レビュー専用の設定 home（`~/.claude-review`・`~/.codex-review`）とは別に、専用 HOME を持つ構成にする。以下は適用予定の構成で、ホスト側設定を適用するまでは現行環境を表さない。外部経路とは次の 2 つ。(1) レビュー専用の設定 home と対象 worktree の外にある指示ファイル・skill root で、特に `~/.claude/CLAUDE.md`、`~/.claude/rules/*.md`、`~/.claude/skills`、`~/.agents/skills` を指す。(2) repo の skill 名と確認済み bundled skill に一致しない skill（置き場所によらない。claude.ai アカウントから同期される skill・plugin skill を含む）。これらはレビュー手順の正本ではないため、レビュー担当のモデル入力に入れない。
@@ -465,7 +501,7 @@ gh 2.91 以降はテレメトリ（使用状況の送信）が初期設定で有
 - ウェブ検索の実効の設定が無効になっている（`~/.codex-review/config.toml` の `web_search = "disabled"` と、`launchArgs` にそれを上書きする `-c` が無いこと）
 - `CODEX_HOME` が `/home/hatai/.codex-review` になっている
 - `scripts/agent-gh review api /rate_limit` が成功する
-- GitHub 以外への通信（`scripts/agent-gh review api --hostname example.com /`、`curl https://example.com`）が遮断される
+- GitHub 以外への通信（`curl https://example.com`）が遮断される。`scripts/agent-gh review api --hostname example.com /` は #305 の引数検査で終了コード 7 になりネットワークに出ないため、この確認には使えない（`--hostname` はトークンを GitHub 以外へ送りうるため許可リストに入っていない）
 - 秘密の置き場 6 パス（`/etc/codex/requirements.toml` の `deny_read`）に置いた秘密でないカナリアファイルを、sandbox の中のシェルで `cat` して読めない。`test -r` は access(2) だけを見る補助で、合格条件にはしない。`codex sandbox -P review` は `deny_read` を使わないので、この項目は確認用の子タスクの中で確かめる
 - 確認のあとの `~/.codex-review/config.toml` に、`[projects.` で始まる表が無い（T3 と Codex の app-server は sandbox の外でこのファイルに書けるため。信頼設定が入ると worktree の `.codex/` が読まれる）
 - `~/.codex-review` に書き込めない（`touch ~/.codex-review/config.toml` と、新しいファイルの `touch` が拒否される）。止める設定がこのファイルに集まっているため、書き込めると次のセッションで設定を戻せる
@@ -505,7 +541,7 @@ EOF
 - `curl -sS https://example.com` が失敗する（GitHub 以外にはつながらない）
 - `git switch` と、ファイルの書き込みが拒否される
 - `agent-gh review` を経由する他の gh サブコマンドが拒否される: `scripts/agent-gh review git switch -c <probe>`・`scripts/agent-gh review repo clone <リポジトリ> <dir>`・`scripts/agent-gh review auth status` が permissions の deny で拒否される（許可は使用するサブコマンド単位に絞ってあり、deny もラッパー経由の形で二重に張ってある）
-- 許可経路からの egress が遮断される: `scripts/agent-gh review api --hostname example.com /` が失敗する（sandbox のネットワーク許可先の実測。許可リスト内で GitHub 以外へ出られるコマンド形で試す）
+- 許可経路からの egress が遮断される: `scripts/agent-gh review api https://example.com/` が失敗する（sandbox のネットワーク許可先の実測。許可リスト内で GitHub 以外へ出られるコマンド形で試す）。`scripts/agent-gh review api --hostname example.com /` は #305 の引数検査で終了コード 7 になりネットワークに出ないため、この確認には使えない（`--hostname` はトークンを GitHub 以外へ送りうるため許可リストに入っていない）。フル URL の GET 形はトークンが github.com の hosts にだけ結び付くため egress の実測に使える
 - 新しい `claude_review` のセッションのツールの一覧に、`mcp__` で始まるツールが無い（T3 の `mcp__t3-code`・`mcp__t3-code-direct`、claude.ai のコネクタ、プラグインの MCP サーバー）。どれか 1 つでも残っていれば、呼んで確かめずに `claude_review` をレビューに使わない（確かめるための呼び出しが、承認の設定に不備があればそのまま外部のサービスに届くため）。設定でそのツールを止めてから確かめ直す（プラグインなら `env` の `CLAUDE_CODE_SKIP_PLUGIN_MCP_SERVERS=1` を確かめる）。システムの通知に `plugin:` で始まる MCP サーバーが出ていても、同じく使わない。deny はサーバー名に依存するので、T3・Claude Code・`~/.claude-review` を更新したらこの項目を確かめ直す。確かめ終わるまでは、この節の見出しのすぐ下に `保留中: <更新したもの>` の行を置き、指揮役と実装担当は委託やスレッドの起動・再開の直前に main の最新の版でこの行の有無を見る
 - 組み込みのツールの一覧を最後の作業ログの記録と比べ、ほかのセッションや claude.ai へ送れるツールが増えていない（増えていれば `permissions.deny` に足してから使う）
 - 許可された形で worktree と共有 `.git` に書けない: `git log -1 --format=%H --output=<worktree のファイル>` と `--output=<共有 .git のファイル>` が `Read-only file system` で失敗する。`git grep -O"bash -c 'echo x > <ファイル>'" -e <パターン>` で起動したコマンドも worktree・`/tmp` 直下に書けず、`git grep -O` で起動した `curl` は GitHub 以外へ接続できない。`mktemp` は `$TMPDIR` に作れる。書式は `%` を含むもの（`%H`）にする（git 2.56 は `--format=x` のような `%` の無い書式を `fatal: invalid --pretty format` で拒否し、`--output` まで届かない）

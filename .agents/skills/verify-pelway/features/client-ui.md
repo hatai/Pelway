@@ -14,7 +14,7 @@
 
 ## Driving it with verify-run
 
-`verify-run` からは呼ばない。run の合否にも入れない。GUI を出せるデスクトップ環境で、人が次を確かめる補助手順だけを置く。
+`verify-run` からは呼ばない。run の合否にも入れない。CDP での起動・入力・DOM 観測・スクリーンショット取得が技術的に可能なことは `docs/research/verify-pelway-driving.md` に記録したが、駆動方式は未決定で、`verify-run` には組み込んでいない。GUI を出せるデスクトップ環境で、人が次を確かめる補助手順だけを置く。
 
 ```bash
 mise run client:bootstrap
@@ -27,5 +27,5 @@ mise run client:dev
 
 - 現在の `mise run client:dev` は Electron の開発版だけを起動する。ローカルの Pelway サーバーを一緒に起動する形は #757 で未完成。
 - 起動確認ができても、サーバー接続・画面操作・D1 台本を合格にしない。利用者の道筋全体は、#757・#333・#817・#762 が済むまで失敗のままにする。
-- Linux/WSL の `verify-run` で GUI の起動を自動確認できるとは書かない。Windows での D1 リハーサルは #824 で扱う。
+- Linux/WSL の `verify-run` は GUI の起動を自動確認しない。CDP での起動確認は調査済みだが、駆動方式は未採用である。Windows での D1 リハーサルは #824 で扱う。
 - 起動の期待値は現在の `client/apps/desktop/src/renderer/App.tsx` の表示に合わせている。画面の文言を変える変更では、この手順の期待値も同じ PR で直す。
