@@ -5,6 +5,7 @@ The inputs are recorded run evidence and LLM judge output defined in docs/resear
 """
 import argparse
 import datetime as dt
+import hashlib
 import json
 import re
 import sys
@@ -72,6 +73,10 @@ def require_sha256(row, key, label):
     if not SHA256_RE.fullmatch(value):
         die(f"{label} must be a 64-character lowercase hex SHA-256")
     return value
+def expected_findings_sha256(expected):
+    normalized = sorted(expected, key=lambda item: item["id"])
+    canonical = json.dumps(normalized, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 def require_int(row, key, label, expected=None, minimum=None):
     value = row.get(key)
     invalid = not isinstance(value, int) or isinstance(value, bool)
@@ -80,7 +85,7 @@ def require_int(row, key, label, expected=None, minimum=None):
         requirement = f"integer {expected}" if expected is not None else ("a positive integer" if minimum == 1 else "a non-negative integer")
         die(f"{label} must be {requirement}")
     return value
-EXECUTION_KEYS = ("target_repo", "target_pr", "reviewed_base_sha", "reviewed_head_sha", "output_evidence_sha256", "instructions_sha", "action_version", "model_id", "taxonomy_version", "run_url", "started_at")
+EXECUTION_KEYS = ("target_repo", "target_pr", "reviewed_base_sha", "reviewed_head_sha", "output_evidence_sha256", "instructions_sha", "action_version", "model_id", "taxonomy_version", "run_url", "run_attempt", "started_at")
 def validate_execution(execution, label):
     if not isinstance(execution, dict):
         die(f"{label}.execution must be an object")
@@ -90,6 +95,7 @@ def validate_execution(execution, label):
     if target_repo.lower() not in ALLOWED_TARGET_REPOS:
         die(f"{label}.execution.target_repo must be hatai/Pelway or hatai/pelway-pullfrog-eval")
     require_int(execution, "target_pr", f"{label}.execution.target_pr", minimum=1)
+    require_int(execution, "run_attempt", f"{label}.execution.run_attempt", minimum=1)
     require_sha(execution, "reviewed_base_sha", f"{label}.execution.reviewed_base_sha")
     require_sha(execution, "reviewed_head_sha", f"{label}.execution.reviewed_head_sha")
     require_sha256(execution, "output_evidence_sha256", f"{label}.execution.output_evidence_sha256")
@@ -205,8 +211,12 @@ def validate_case_judge(row, label):
         totals["calls"] += require_int(stage_row, "calls", f"{stage_label}.calls", minimum=1)
         totals["input_tokens"] += require_int(stage_row, "input_tokens", f"{stage_label}.input_tokens", minimum=0)
         totals["output_tokens"] += require_int(stage_row, "output_tokens", f"{stage_label}.output_tokens", minimum=0)
-    match_output = require_sha256(row["match"], "output_evidence_sha256", f"{label}.match.output_evidence_sha256")
-    return totals, match_output
+    match_stage = row["match"]
+    match_output = require_sha256(match_stage, "output_evidence_sha256", f"{label}.match.output_evidence_sha256")
+    match_run_url = require_string(match_stage, "run_url", f"{label}.match.run_url")
+    match_run_attempt = require_int(match_stage, "run_attempt", f"{label}.match.run_attempt", minimum=1)
+    match_expected = require_sha256(match_stage, "expected_sha256", f"{label}.match.expected_sha256")
+    return totals, match_output, match_run_url, match_run_attempt, match_expected
 def validate(data, fixed_cases, runs, copy_prs):
     require_int(data, "schema_version", "schema_version", expected=SCHEMA_VERSION)
     require_int(data, "rubric_version", "rubric_version", expected=RUBRIC_VERSION)
@@ -267,9 +277,13 @@ def validate(data, fixed_cases, runs, copy_prs):
         run_execution, run_id = run
         if any(execution[key] != run_execution[key] for key in EXECUTION_KEYS):
             die(f"{label}.execution does not match the recorded run")
-        case_judge_totals, match_output = validate_case_judge(row.get("judge_stages"), f"{label}.judge_stages")
+        case_judge_totals, match_output, match_run_url, match_run_attempt, match_expected_hash = validate_case_judge(row.get("judge_stages"), f"{label}.judge_stages")
         if match_output != execution["output_evidence_sha256"]:
             die(f"{label}.judge_stages.match.output_evidence_sha256 must match execution.output_evidence_sha256")
+        if match_run_url != execution["run_url"]:
+            die(f"{label}.judge_stages.match.run_url must match execution.run_url")
+        if match_run_attempt != execution["run_attempt"]:
+            die(f"{label}.judge_stages.match.run_attempt must match execution.run_attempt")
         for total_key in judge_totals:
             judge_totals[total_key] += case_judge_totals[total_key]
         expected_rows = row.get("expected_findings")
@@ -286,6 +300,8 @@ def validate(data, fixed_cases, runs, copy_prs):
                 die(f"{label} has duplicate expected finding id: {finding['id']}")
             expected_ids.add(finding["id"])
             expected.append(finding)
+        if match_expected_hash != expected_findings_sha256(expected):
+            die(f"{label}.judge_stages.match.expected_sha256 must match the canonical expected_findings hash")
         findings = []
         finding_ids = set()
         for finding_index, finding_row in enumerate(pullfrog_rows, 1):
@@ -370,10 +386,10 @@ def render(judge, cases):
         "", "## ケースごとの集計", "", "| case | 元 PR | 対象 PR | TP | FP | FN |", "|---|---:|---:|---:|---:|---:|"]
     for case, counted in per_case:
         lines.append(f"| {mdcell(case['case_id'])} | {case['source_pr']} | {mdcell(case['execution']['target_repo'])}#{case['execution']['target_pr']} | {counted['tp']} | {counted['fp']} | {counted['fn']} |")
-    lines.extend(["", "## 実行の版", "", "| case | instructions | action | model | taxonomy | run | started_at |", "|---|---|---|---|---|---|---|"])
+    lines.extend(["", "## 実行の版", "", "| case | instructions | action | model | taxonomy | run | attempt | started_at |", "|---|---|---|---|---|---|---|---|"])
     for case, _counted in per_case:
         execution = case["execution"]
-        lines.append(f"| {mdcell(case['case_id'])} | instructions={execution['instructions_sha']} | action={mdcell(execution['action_version'])} | model={mdcell(execution['model_id'])} | taxonomy={mdcell(execution['taxonomy_version'])} | {mdcell(execution['run_url'])} | {mdcell(execution['started_at'])} |")
+        lines.append(f"| {mdcell(case['case_id'])} | instructions={execution['instructions_sha']} | action={mdcell(execution['action_version'])} | model={mdcell(execution['model_id'])} | taxonomy={mdcell(execution['taxonomy_version'])} | {mdcell(execution['run_url'])} | {execution['run_attempt']} | {mdcell(execution['started_at'])} |")
     lines.extend(["", "## Pullfrog 指摘の判定", "", "| case | finding | class | outcome | match | basis |", "|---|---|---|---|---|---|"])
     for case, counted in per_case:
         for finding, outcome in counted["finding_rows"]:
