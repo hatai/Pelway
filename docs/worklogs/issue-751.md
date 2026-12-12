@@ -73,6 +73,6 @@
 1. 詰まった箇所: なし。
 2. 曖昧だった文: 「実行ファイルの場所を cargo に聞くか、cargo run で起動する」（PR #884 の claude レビュー）
 3. 仮定と解釈: verify-run と同じ `cargo metadata` の型を選んだ（cargo run は起動ごとに cargo の stderr が混ざり、理由の grep と相性が悪い）。jq は verify-run など既存のスクリプトが使うため依存に足してよいと判断。guard の stderr 検査は、symlink 拒否・生成印拒否のどちらも fail-closed のまま理由を絞った。
-4. 足りなかった情報・検証手段: CI の `CARGO_TARGET_DIR` あり・なしの両方で `contract-typegen.test.sh` を実行して確かめた。Codex の指摘（投稿なし・run 7371468608）も同じ round に含めた: 検査後のパスたどり直し（TOCTOU）は chdir で出力先の実体に pin し、検査時に捕捉した inode と pin した実体を照合する形に直し（パスのたどり直しはしない）、生成印の改行の食い違いは両側とも `\n` だけで区切る形にそろえた（CRLF は両側とも手書き扱い、末尾改行なしは両側とも生成物扱い。試験で一致を確かめた）。
+4. 足りなかった情報・検証手段: CI の `CARGO_TARGET_DIR` あり・なしの両方で `contract-typegen.test.sh` を実行して確かめた。Codex の指摘（投稿なし・run 7371468608）も同じ round に含めた: 検査後のパスたどり直し（TOCTOU）は chdir で出力先の実体に pin し、chdir で pin した実体の canonical パスと要求パスを照合する形に直し（検査中の差し替えで別実体に着いても必ずずれて拒否。fmt も cd して相対で掛ける）、生成印の改行の食い違いは両側とも `\n` だけで区切る形にそろえた（CRLF は両側とも手書き扱い、末尾改行なしは両側とも生成物扱い。試験で一致を確かめた）。
 5. 改善案: なし。
 使ったスキル: implement-issue

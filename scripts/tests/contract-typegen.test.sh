@@ -73,6 +73,10 @@ if [[ ! -x "$compare" ]]; then fail "$compare is missing or not executable"; els
   reset_case
   printf '%s' "$marker" >"$ROOT/actual/X.ts"; printf '%s' "$marker" >"$ROOT/committed/X.ts"
   expect_compare ok "comparator rejects a note-only file without a trailing newline"
+  rm -rf "$ROOT/actual"; mkdir "$ROOT/real-target"; write_generated "$ROOT/real-target/X.ts"; ln -s real-target "$ROOT/actual"
+  mkdir -p "$ROOT/committed"; printf '%s\n\nexport type X = string;\n' "$marker" >"$ROOT/committed/X.ts" 2>/dev/null
+  expect_compare_reason "comparator accepts a symlinked generated root with identical content" "is a symlink"
+  rm -f "$ROOT/actual"; mkdir "$ROOT/actual"
 fi
 
 # @pelway/contracts は生成した型を明示的に公開する。
@@ -118,6 +122,8 @@ if cargo build -p pelway-contract --features ts-rs --bin export-contract-types -
     mkdir -p "$ROOT/guard-parent/real/out"; write_generated_x "$ROOT/guard-parent/real/out/keep.ts"
     ln -s real "$ROOT/guard-parent/link"
     expect_guarded "output dir parent is a symlink" "$ROOT/guard-parent/link/out" "$ROOT/guard-parent/real/out/keep.ts" "is a symlink"
+    mkdir -p "$ROOT/guard-dotdot/sub" "$ROOT/guard-dotdot/out"; write_generated_x "$ROOT/guard-dotdot/out/keep.ts"
+    expect_guarded "output dir path contains a parent component" "$ROOT/guard-dotdot/sub/../out" "$ROOT/guard-dotdot/out/keep.ts" "resolves to"
     mkdir -p "$ROOT/guard-crlf/out"
     printf '%s\r\n\nexport type X = string;\n' "$marker" >"$ROOT/guard-crlf/out/Crlf.ts"
     expect_guarded "file with a CRLF ts-rs note" "$ROOT/guard-crlf/out" "$ROOT/guard-crlf/out/Crlf.ts" "lacks the ts-rs generated-file note"
