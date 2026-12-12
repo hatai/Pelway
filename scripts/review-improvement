@@ -13,6 +13,7 @@ import hashlib
 import json
 import os
 import re
+import stat
 import subprocess
 import sys
 import tempfile
@@ -56,7 +57,9 @@ def marker_header(text):
     return "\n".join(lines)
 def load_json_file(path, name):
     try:
-        value = json.loads(path.read_text(encoding="utf-8"))
+        fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK | getattr(os, "O_NOFOLLOW", 0))
+        if not stat.S_ISREG(os.fstat(fd).st_mode): die(f"{name} must be a regular file")
+        with os.fdopen(fd, "r", encoding="utf-8") as input: value = json.load(input)
     except (OSError, json.JSONDecodeError) as exc:
         die(f"cannot read {name}: {exc}")
     if not isinstance(value, dict): die(f"{name} must be a JSON object")
@@ -127,7 +130,7 @@ def load_weeks(root):
         classification_path = path / "classification.json"
         if not extract_path.exists() or not classification_path.exists(): continue
         extract = load_json_file(extract_path, f"extraction {path.name}")
-        if extract.get("schema_version") != 2: die(f"extraction schema_version must be 2: {path.name}")
+        if extract.get("schema_version") not in {2, 3}: die(f"extraction schema_version must be 2 or 3: {path.name}")
         weeks.append({
             "start": start,
             "end": end,
@@ -163,14 +166,17 @@ def machine_week(week):
         if not ((isinstance(cause, int) and not isinstance(cause, bool)) or cause is None or cause == "unknown"): die(f"cause_pr for report PR {report_pr} must be an integer, null, or \"unknown\"")
         investigations.setdefault(report_pr, {"number": report_pr, "merged_at": report.get("merged_at", ""), "report_path": row.get("report_path", "")})
         escape_rows.append({"report_pr": report_pr, "report_path": row.get("report_path", ""), "cause_pr": cause, "basis": row.get("basis", "")})
-    extract = {"schema_version": 2, "prs": [{"rounds": [{"reviews": reviews}], "qa_verdicts": qa}], "bug_investigations": list(investigations.values())}
+    extract = {"schema_version": week["extract"].get("schema_version", 2), "prs": [{"rounds": [{"reviews": reviews}], "qa_verdicts": qa}], "bug_investigations": list(investigations.values())}
+    if isinstance(week["extract"].get("outcomes"), dict): extract["outcomes"] = week["extract"]["outcomes"]
+    classification_schema = week["classification"].get("schema_version", 2)
     classification = {
-        "schema_version": 2,
+        "schema_version": classification_schema,
         "classifications": classifications,
         "non_findings": week["classification"].get("non_findings", []),
         "escapees": escape_rows,
         "non_escapees": week["classification"].get("non_escapees", []),
     }
+    if classification_schema == 3: classification["outcome_rubric_version"] = week["classification"].get("outcome_rubric_version"); classification["outcome_judgments"] = week["classification"].get("outcome_judgments", [])
     return {"schema_version": 1, "start": week["start"].isoformat(), "end": week["end"].isoformat(), "extract": extract, "classification": classification}
 def week_record_marker(record, part, total, digest):
     return f"<!-- review-improvement-weekly-record version=1 start={record['start']} end={record['end']} part={part}/{total} sha256={digest} -->"
@@ -243,10 +249,17 @@ def archived_weeks(agent_gh, repo, state_issue):
         weeks[key] = week_from_record_payload(canonical)
     return weeks, incomplete
 def write_text_no_follow(path, text):
-    flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC
-    if hasattr(os, "O_NOFOLLOW"): flags |= os.O_NOFOLLOW
-    fd = os.open(path, flags, 0o644)
-    with os.fdopen(fd, "w", encoding="utf-8") as output: output.write(text)
+    path = Path(path)
+    if path.is_symlink(): die(f"refusing to write through a symlink: {path}")
+    fd, temporary = tempfile.mkstemp(prefix=f".{path.name}.", dir=path.parent)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as output:
+            output.write(text); output.flush(); os.fsync(output.fileno())
+        os.replace(temporary, path)
+    except BaseException:
+        try: os.unlink(temporary)
+        except FileNotFoundError: pass
+        raise
 def write_archived_cache(cache_dir, week):
     root = Path(cache_dir)
     if root.is_symlink(): die(f"archive cache dir must not be a symlink: {root}")
@@ -273,6 +286,7 @@ def same_record_identity(local_record, archived_record):
     return (
         canonical_json(local_record.get("classification")) == canonical_json(archived_record.get("classification"))
         and positive_finding_ids(local_record) == positive_finding_ids(archived_record)
+        and canonical_json(local_record.get("extract", {}).get("outcomes")) == canonical_json(archived_record.get("extract", {}).get("outcomes"))
     )
 def sync_weekly_records(args, local_weeks, cache_dir=None, report_archived=False):
     archived, incomplete = archived_weeks(args.agent_gh, args.repo, args.state_issue)
@@ -287,7 +301,7 @@ def sync_weekly_records(args, local_weeks, cache_dir=None, report_archived=False
             if report_archived:
                 action = {"action": "already-archived", "week": f"{week['start'].isoformat()}..{week['end'].isoformat()}"}
                 if not same_record_identity(machine_week(week), archived[key]["record"]):
-                    action.update({"action": "archive-conflict", "reason": "local classification or finding ids differ from the archived weekly record"})
+                    action.update({"action": "archive-conflict", "reason": "local classification, finding ids, or outcomes differ from the archived weekly record"})
                 actions.append(action)
             continue
         combined[key] = week
@@ -311,24 +325,27 @@ def sync_weekly_records(args, local_weeks, cache_dir=None, report_archived=False
                 write_archived_cache(cache_dir, archived_week)
         actions.append(action)
     return sorted(combined.values(), key=lambda item: (item["start"], item["end"])), actions
-def restore_archived_classifications(digest_dir, cache_dir):
+def restore_archived_classifications(digest_dir, records):
     restored = []
     base = Path(digest_dir)
-    cache = Path(cache_dir)
     for path in sorted(base.iterdir()):
         if not WEEK_DIR_RE.fullmatch(path.name) or not path.is_dir(): continue
         if path.is_symlink(): die(f"digest week dir must not be a symlink: {path}")
         if not (path / "extract.json").exists() or (path / "classification.json").exists(): continue
-        source = cache / path.name / "classification.json"
-        if not source.exists(): continue
-        write_text_no_follow(path / "classification.json", source.read_text(encoding="utf-8"))
+        if (week := records.get((date.fromisoformat(path.name[:10]), date.fromisoformat(path.name[11:])))) is None: continue
+        local_extract = load_json_file(path / "extract.json", f"extraction {path.name}")
+        archived_extract = week["extract"]
+        if isinstance(archived_extract.get("outcomes"), dict): local_extract["outcomes"] = archived_extract["outcomes"]
+        else: local_extract.pop("outcomes", None)
+        write_text_no_follow(path / "extract.json", json.dumps(local_extract, ensure_ascii=False, indent=2, sort_keys=True) + "\n")
+        write_text_no_follow(path / "classification.json", json.dumps(week["classification"], ensure_ascii=False, indent=2, sort_keys=True) + "\n")
         restored.append({"action": "restore", "week": path.name})
     return restored
 def run_archive(args):
     local_weeks = load_weeks(args.digest_dir)
     cache_dir = archive_cache_dir(args.digest_dir)
-    _weeks, actions = sync_weekly_records(args, local_weeks, cache_dir=cache_dir, report_archived=True)
-    actions.extend(restore_archived_classifications(args.digest_dir, cache_dir))
+    weeks, actions = sync_weekly_records(args, local_weeks, cache_dir=cache_dir, report_archived=True)
+    actions.extend(restore_archived_classifications(args.digest_dir, {(week["start"], week["end"]): week for week in weeks if "record" in week}))
     if not actions: actions.append({"action": "no-weekly-records"})
     sys.stdout.write(json.dumps({"actions": actions}, ensure_ascii=False, indent=2, sort_keys=True) + "\n")
     conflict = any(action.get("action") == "archive-conflict" for action in actions)
@@ -351,7 +368,29 @@ def finding_index(extraction):
                     }
     return indexed
 def classification_rows(week):
-    if week["classification"].get("schema_version") != 2: die(f"classification schema_version must be 2: {week['name']}")
+    candidates = week["extract"].get("outcomes", {}).get("candidates") if isinstance(week["extract"].get("outcomes"), dict) else None; schema_version = week["classification"].get("schema_version")
+    if schema_version not in {2, 3}: die(f"classification schema_version must be 2 or 3: {week['name']}")
+    if schema_version == 3:
+        if week["classification"].get("outcome_rubric_version") != 1: die(f"classification outcome_rubric_version must be 1: {week['name']}")
+        outcome_rows = week["classification"].get("outcome_judgments")
+        if not isinstance(outcome_rows, list): die(f"classification.outcome_judgments must be a list: {week['name']}")
+        if outcome_rows and candidates is None: die(f"outcome judgments require outcome candidates: {week['name']}")
+        required = set()
+        if candidates is not None:
+            if not isinstance(candidates, list): die(f"outcomes.candidates must be a list: {week['name']}")
+            for row in candidates:
+                if not isinstance(row, dict) or not isinstance(row.get("id"), str) or not row.get("id"): die(f"invalid outcome candidate row: {week['name']}")
+                if row["id"] in required: die(f"duplicate outcome candidate id: {week['name']}")
+                required.add(row["id"])
+        seen = set()
+        for row in outcome_rows:
+            causes = row.get("cause_prs") if isinstance(row, dict) else None; valid_causes = isinstance(causes, list) and all(isinstance(cause, int) and not isinstance(cause, bool) and cause > 0 for cause in causes)
+            basis = row.get("basis") if isinstance(row, dict) else None; valid_basis = isinstance(basis, str) and bool(basis.strip())
+            valid_candidate = isinstance(row, dict) and (candidates is None or row.get("candidate_id") in required)
+            if not valid_candidate or row.get("judgment") not in {"revert", "fix_forward", "not_outcome", "cannot_judge"} or not valid_causes or not valid_basis: die(f"invalid outcome judgment row: {week['name']}")
+            if row.get("candidate_id") in seen: die(f"duplicate outcome judgment: {week['name']}")
+            seen.add(row.get("candidate_id"))
+        if candidates is not None and seen != required: die(f"outcome judgments do not cover extraction candidates: {week['name']}")
     rows = week["classification"].get("classifications")
     if not isinstance(rows, list): die(f"classification.classifications must be a list: {week['name']}")
     indexed = finding_index(week["extract"])

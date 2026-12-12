@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # scripts/review-extract のテスト（Issue #985）。偽の scripts/agent-gh が返す固定の GitHub API 応答で、
 # 対象期間の PR の選択、レビュー本文からの指摘の抽出、ラウンドへの割り付け、後のラウンドの
-# 取り下げ・反論受入の判定、QA 合否、同じ入力に対する出力のバイト一致を確かめる。
+# 取り下げ・反論受入の判定、QA 合否、outcome（revert・fix-forward）の検出、同じ入力に対する出力のバイト一致を確かめる。
 set -uo pipefail
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -22,9 +22,13 @@ import sys
 root = pathlib.Path(sys.argv[1])
 def write(name, value):
     (root / name).write_text(json.dumps(value, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-def pull(number, updated, body="", merged=None, title=None):
-    return {"number": number, "html_url": f"https://github.com/hatai/Pelway/pull/{number}", "updated_at": updated, "state": "closed",
+def pull(number, updated, body="", merged=None, title=None, head=None, labels=()):
+    item = {"number": number, "html_url": f"https://github.com/hatai/Pelway/pull/{number}", "updated_at": updated, "state": "closed",
             "body": body, "merged_at": merged, "title": title or f"PR {number}", "merge_commit_sha": (f"{number:040x}" if merged else None)}
+    if head is not None:
+        item["head"] = {"ref": head}
+    item["labels"] = [{"name": label} for label in labels]
+    return item
 def review(number, rid, user, state, submitted, commit, body, linked=True):
     item = {"id": rid, "user": user, "state": state, "submitted_at": submitted, "commit_id": commit, "body": body}
     if linked:
@@ -36,7 +40,7 @@ def comment(number, cid, user, created, body, updated=None):
 REVIEW_BOT = {"login": "pelway-review[bot]", "type": "Bot"}
 DEV_BOT = {"login": "pelway-dev[bot]", "type": "Bot"}
 QA_BOT = {"login": "pelway-qa[bot]", "type": "Bot"}
-write("pulls.json", [
+pulls = [
     pull(123, "2026-11-20T12:00:00Z"), pull(124, "2026-11-19T12:00:00Z"), pull(125, "2026-11-18T12:00:00Z"),
     pull(126, "2026-10-15T12:00:00Z"), pull(126, "2026-11-17T12:00:00Z"), pull(127, "2026-11-17T12:00:00Z"),
     pull(128, "2026-11-16T12:00:00Z"), pull(122, "2026-10-31T12:00:00Z"), pull(129, "2026-11-17T12:00:00Z"),
@@ -49,7 +53,46 @@ write("pulls.json", [
     pull(140, "2026-11-17T12:00:00Z", body="Part of #715\n\n`docs/worklogs/bugs/legacy-assignment-rows/report.md` を更新", merged="2026-11-17T13:00:00Z", title="修正: 既存報告の更新"),
     pull(141, "2026-11-17T12:00:00Z", body="調査報告だけを追加", merged="2026-11-17T13:00:00Z", title="調査報告: パスを本文に書かない"),
     pull(142, "2026-11-17T12:00:00Z", body="修正と調査記録を含む", merged="2026-11-17T13:00:00Z", title="修正: 見張りの停止"),
+]
+def outcome_pull(number, merged, title, body="", head=None, labels=()):
+    return pull(number, merged, body=body, merged=merged, title=title, head=head, labels=labels)
+pulls.extend([
+    outcome_pull(150, "2026-11-10T01:00:00Z", "出力の形式を変える"),
+    outcome_pull(151, "2026-11-12T01:00:00Z", "出力を元に戻す", body="main の失敗を止めるため、#153 の変更は残したまま #150より前の状態に戻します。#153 の更新まで巻き戻す事故は避ける。Closes #160", head="agent/160-revert-output"),
+    outcome_pull(153, "2026-11-10T02:00:00Z", "入力の形式を変える"),
+    outcome_pull(152, "2026-11-13T01:00:00Z", 'Revert "入力の形式を変える"', body="Reverts hatai/Pelway#153\n\nThis reverts commit 0000099."),
+    outcome_pull(155, "2026-11-11T01:00:00Z", "入力の束ね方を変える"),
+    outcome_pull(154, "2026-11-12T02:00:00Z", "入力の失敗を直す", body="PR #155で入れた変更の修正。Closes #170", head="agent/170-fix-input"),
+    outcome_pull(156, "2026-11-12T03:00:00Z", "yank された crate を更新して失敗を解消", body="Closes #171", head="agent/171-yanked-crate"),
+    outcome_pull(158, "2026-11-13T02:00:00Z", "表示経路を変える"),
+    outcome_pull(159, "2026-11-13T03:00:00Z", "共通部品を変える"),
+    outcome_pull(157, "2026-11-14T01:00:00Z", "表示の回帰を修正", body="Closes #172", head="agent/172-display-fix"),
+    outcome_pull(164, "2026-11-15T01:00:00Z", "依存の版を元に戻す"),
+    outcome_pull(165, "2026-11-16T01:00:00Z", "評価データを追加", body="PR #158 を未取り込みでマージして main を壊したインシデントを記録する。", head="agent/180-fix-eval-data"),
+    outcome_pull(166, "2026-11-16T02:00:00Z", "入力の失敗を直す", body="関連 PR #158。PR #999999999999999999999999 の修正。Closes #181", head="agent/181-fix-input-unrelated"),
+    outcome_pull(167, "2026-11-16T03:00:00Z", "offset の巻き戻りを防ぐ"),
+    outcome_pull(168, "2026-11-16T04:00:00Z", "インシデント記録を修正", body="PR #158 を未取り込みでマージして main を壊したインシデントを記録する。"),
+    outcome_pull(169, "2026-11-16T05:00:00Z", "deny-check を green に戻す"),
+    outcome_pull(170, "2026-11-16T06:00:00Z", "利用の上限で失敗した場合の再開を手順書に明記"),
+    outcome_pull(171, "2026-11-14T05:00:00Z", "週次ダイジェストの fix-forward 表示を整える"),
+    outcome_pull(179, "2026-11-15T06:00:00Z", "未知の変更を取り下げる", body="Reverts hatai/Pelway#999"),
+    outcome_pull(180, "2026-11-15T07:00:00Z", "外部の変更を取り下げる", body="Reverts example/other#153"),
+    outcome_pull(181, "2026-11-15T08:00:00Z", "Revert output handling"),
+    outcome_pull(182, "2026-11-15T09:00:00Z", "入力処理を更新", body="PR hatai/Pelway#158 で入れた変更の修正。"),
+    outcome_pull(183, "2026-11-15T10:00:00Z", "外部の変更を元に戻す", body="other/tool-#153 より前の状態に戻す"),
+    outcome_pull(184, "2026-11-15T11:00:00Z", "Revert external output", body="other/tool.#153 を rollback"),
+    outcome_pull(185, "2026-11-15T12:00:00Z", "外部起因の入力の失敗を直す", body="other/tool-#158 の修正"),
+    outcome_pull(173, "2026-11-13T10:00:00Z", "計測の置き方を変える"),
+    outcome_pull(174, "2026-11-13T11:00:00Z", "作業記録の置き方を変える"),
+    outcome_pull(175, "2026-11-14T02:00:00Z", "作業記録の失敗を直す"),
+    outcome_pull(176, "2026-11-13T12:00:00Z", "弱い重なりの元変更"),
+    outcome_pull(177, "2026-11-14T03:00:00Z", "弱い重なりの失敗を直す"),
+    outcome_pull(172, "2026-11-14T04:00:00Z", "古い入力の失敗を直す", body="PR #161 の修正。Closes #182"),
+    outcome_pull(161, "2026-11-01T01:00:00Z", "古い入力を変える"),
+    outcome_pull(162, "2026-11-20T01:00:00Z", "古い入力の失敗を直す", body="PR #161 の修正。Closes #173", head="agent/173-late-fix"),
+    outcome_pull(163, "2026-12-01T01:00:00Z", "出力を再び戻す", body="#150 より前の状態に戻します。", head="agent/174-revert-output-again"),
 ])
+write("pulls.json", pulls)
 review_round1 = "Verdict: request-changes\nReviewed: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n\n## must-fix\n- scripts/foo.sh:12 抽出スクリプトが無い。直し方: scripts/review-extract を足す\n- docs/agents/review-finding-classes.md:1 分類表が無い。直し方: 正本を足す\n\n## 別 Issue\n- scripts/foo.sh:30 週次集計は別 Issue に回す\n\n## nit\n- scripts/foo.sh:20 出力の並びをそろえる\n\n## 検査（PR のチェック）\n- mise run verify: pass\n- pr-size: pass\n\n<!-- reviewer-version: instructions=bad action=bad model=bad taxonomy=bad -->\n<!-- reviewer-version: instructions=0123456789abcdef0123456789abcdef01234567 action=none model=gpt-6.1-terra taxonomy=1 -->\nReviewer: agent=codex model=gpt-6.1-terra effort=low run=7001\n"
 review_round2 = "Verdict: approve\nReviewed: bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\n\n## must-fix\n- なし\n\n## nit\n- なし\n\n<!-- reviewer-version: instructions=stale action=stale model=stale taxonomy=stale -->\n## 後の確認\n- scripts/foo.sh:12 撤回: 指摘の前提だった配置の読み違いが分かった\n- docs/agents/review-finding-classes.md:1 反論受入: 実装側の根拠を確認した\n\nReviewer: agent=codex model=gpt-6.1-terra effort=high run=7002\n"
 review_cross_agent = "Verdict: approve\nReviewed: " + "a" * 40 + "\n\n## 後の確認\n- scripts/foo.sh:30 撤回: 別担当の確認\n\nReviewer: agent=claude model=claude-opus-5-5 effort=high run=7003\n"
@@ -149,7 +192,7 @@ write("comments-127.json", [
     comment(127, 902, DEV_BOT, "2026-11-17T08:00:00Z", round1),
     comment(127, 903, DEV_BOT, "2026-11-17T09:00:00Z", round2, updated="2026-11-17T09:30:00Z"),
 ])
-for number in (135, 136, 137, 138, 139, 140, 141, 142):
+for number in (135, 136, 137, 138, 139, 140, 141, 142, 150, 151, 152, 153, 154, 155, 156, 157, 158, 159, 161, 162, 163, 164, 165, 166, 167, 168, 169, 170, 171, 172, 173, 174, 175, 176, 177, 179, 180, 181, 182, 183, 184, 185):
     write(f"reviews-{number}.json", [])
     write(f"comments-{number}.json", [])
 write("files-135.json", [{"filename": "docs/worklogs/bugs/legacy-assignment-rows/report.md", "status": "added"}])
@@ -160,6 +203,40 @@ write("files-139.json", [{"filename": "docs/agents/guide.md", "status": "modifie
 write("files-140.json", [{"filename": "docs/worklogs/bugs/legacy-assignment-rows/report.md", "status": "modified"}])
 write("files-141.json", [{"filename": "docs/worklogs/bugs/no-body-path/report.md", "status": "added"}])
 write("files-142.json", [{"filename": "scripts/conductor-watch.sh", "status": "modified"}, {"filename": "docs/worklogs/bugs/unmarked-report/report.md", "status": "added"}, {"filename": "docs/worklogs/bugs/second-report/report.md", "status": "added"}])
+write("files-164.json", [{"filename": "scripts/dependency.sh", "status": "modified"}])
+write("files-165.json", [{"filename": "evals/incident.json", "status": "added"}])
+write("files-166.json", [{"filename": "scripts/unrelated-input.sh", "status": "modified"}])
+write("files-167.json", [{"filename": "scripts/offset.sh", "status": "modified"}])
+write("files-168.json", [{"filename": "evals/incident-followup.json", "status": "modified"}])
+write("files-169.json", [{"filename": "Cargo.lock", "status": "modified"}])
+write("files-170.json", [{"filename": "scripts/fallback.sh", "status": "modified"}])
+write("files-171.json", [{"filename": "scripts/mustfix.sh", "status": "modified"}])
+write("files-172.json", [{"filename": "scripts/input.sh", "status": "modified"}])
+write("files-173.json", [{"filename": "scripts/mustfix.sh", "status": "modified"}])
+write("files-174.json", [{"filename": "docs/worklogs/issue-900.md", "status": "modified"}])
+write("files-175.json", [{"filename": "docs/worklogs/issue-900.md", "status": "modified"}])
+write("files-176.json", [{"filename": "scripts/weak.sh", "status": "modified"}, {"filename": "scripts/cause-extra.sh", "status": "modified"}])
+write("files-177.json", [{"filename": "scripts/weak.sh", "status": "modified"}, {"filename": "scripts/fix-extra.sh", "status": "modified"}])
+write("files-150.json", [{"filename": "scripts/outcome.sh", "status": "modified"}])
+write("files-151.json", [{"filename": "scripts/outcome.sh", "status": "modified"}])
+write("files-152.json", [{"filename": "scripts/input.sh", "status": "modified"}])
+write("files-153.json", [{"filename": "scripts/input.sh", "status": "modified"}])
+write("files-154.json", [{"filename": "scripts/input.sh", "status": "modified"}])
+write("files-155.json", [{"filename": "scripts/input.sh", "status": "modified"}])
+write("files-156.json", [{"filename": "Cargo.lock", "status": "modified"}])
+write("files-157.json", [{"filename": "scripts/fallback.sh", "status": "modified"}, {"filename": "scripts/display-extra.sh", "status": "modified"}, {"filename": "scripts/common.sh", "status": "modified"}])
+write("files-158.json", [{"filename": "scripts/fallback.sh", "status": "modified"}, {"filename": "scripts/display-extra.sh", "status": "modified"}, {"filename": "scripts/common.sh", "status": "modified"}])
+write("files-159.json", [{"filename": "scripts/common.sh", "status": "modified"}])
+write("files-179.json", [])
+write("files-180.json", [])
+write("files-181.json", [])
+write("files-182.json", [{"filename": "scripts/input.sh", "status": "modified"}])
+write("files-183.json", [])
+write("files-184.json", [])
+write("files-185.json", [])
+write("files-161.json", [{"filename": "scripts/old-input.sh", "status": "modified"}])
+write("files-162.json", [{"filename": "scripts/old-input.sh", "status": "modified"}])
+write("files-163.json", [{"filename": "scripts/outcome.sh", "status": "modified"}])
 PY
 cat >"$FAKE/scripts/agent-gh" <<'AGENTGH'
 #!/usr/bin/env bash
@@ -241,11 +318,56 @@ check "collects only merged bug investigation report PRs in the range" jqok '.bu
 check "keeps the report body at merge time" jqok '.bug_investigations[0].report_body == "merge-time report body 0000000000000000000000000000000000000087"'
 check "detects an unmarked PR by the added report file" jqok '.bug_investigations[2].number == 142 and (.bug_investigations[2].report_paths | index("docs/worklogs/bugs/unmarked-report/report.md") != null) and (.bug_investigations[2].report_paths | length == 2) and (.bug_investigations[2].report_bodies["docs/worklogs/bugs/second-report/report.md"] | contains("merge-time report body"))'
 check "keeps the investigation body and link for classification" jqok '.bug_investigations[0].url == "https://github.com/hatai/Pelway/pull/135" and (.bug_investigations[0].body | contains("Part of #710"))'
+check "extracts outcome schema and merged denominator" jqok '.schema_version == 3 and .outcomes.merged_pr_count == 40 and .outcomes.fix_forward_window_days == 3 and .outcomes.counting == "llm-judged-remediation-events-in-period"'
+check "exposes a manual Japanese rollback as a revert candidate with a cause hint" jqok '.outcomes.candidates[] | select(.pr == 151) | .candidate_type == "revert" and .candidate_cause_prs == [150] and .attribution_hint == "explicit-reference"'
+check "exposes an unattributed rollback title as a candidate" jqok '.outcomes.candidates[] | select(.pr == 164) | .candidate_type == "revert" and .candidate_cause_prs == [] and .attribution_hint == "unattributed"'
+check "keeps rewind prevention as a judge candidate" jqok '.outcomes.candidates[] | select(.pr == 167) | .candidate_type == "revert" and .candidate_cause_prs == []'
+check "keeps status restoration as a judge candidate" jqok '.outcomes.candidates[] | select(.pr == 169) | .candidate_type == "revert" and .candidate_cause_prs == []'
+check "exposes a GitHub standard revert as a candidate" jqok '.outcomes.candidates[] | select(.pr == 152) | .candidate_type == "revert" and .candidate_cause_prs == [153] and .attribution_hint == "standard-revert"'
+check "exposes a named fix-forward candidate" jqok '.outcomes.candidates[] | select(.pr == 154) | .candidate_type == "fix_forward" and .candidate_cause_prs == [155] and .attribution_hint == "named-reference"'
+check "keeps a body-only causal fix as a candidate" jqok '.outcomes.candidates[] | select(.pr == 182) | .candidate_type == "fix_forward" and .candidate_cause_prs == [158] and .attribution_hint == "named-reference"'
+check "exposes a same-files fix-forward estimate candidate" jqok '.outcomes.candidates[] | select(.pr == 157) | .candidate_type == "fix_forward" and .candidate_cause_prs == [158] and .attribution_hint == "same-files-estimate" and (.shared_files | index("scripts/fallback.sh") != null) and (.shared_files | index("scripts/common.sh") == null)'
+check "keeps external fixes as judge candidates and resolves out-of-window explicit causes" jqok '(.outcomes.candidates[] | select(.pr == 156) | .candidate_type == "fix_forward" and .candidate_cause_prs == [] and .attribution_hint == "unattributed") and (.outcomes.candidates[] | select(.pr == 162) | .candidate_type == "fix_forward" and .candidate_cause_prs == [161] and .attribution_hint == "named-reference") and (.outcomes.candidates[] | select(.pr == 172) | .candidate_type == "fix_forward" and .candidate_cause_prs == [161] and .attribution_hint == "named-reference")'
+check "keeps noncausal and documentation fix titles as judge candidates but not branch-only matches" jqok '([.outcomes.candidates[].pr] | index(165) == null) and (.outcomes.candidates[] | select(.pr == 166) | .candidate_type == "fix_forward" and .candidate_cause_prs == [] and .attribution_hint == "unattributed") and (.outcomes.candidates[] | select(.pr == 168) | .candidate_type == "fix_forward" and .candidate_cause_prs == [] and .attribution_hint == "unattributed")'
+check "does not raise failure documentation as a candidate" jqok '[.outcomes.candidates[].pr] | index(170) == null'
+check "does not raise the noun fix-forward as a candidate" jqok '[.outcomes.candidates[].pr] | index(171) == null'
+check "does not use a worklog-only overlap as a cause hint" jqok '.outcomes.candidates[] | select(.pr == 175) | .candidate_type == "fix_forward" and .candidate_cause_prs == [] and .attribution_hint == "unattributed" and .shared_files == []'
+check "does not use one weak file overlap as a cause hint" jqok '.outcomes.candidates[] | select(.pr == 177) | .candidate_type == "fix_forward" and .candidate_cause_prs == [] and .attribution_hint == "unattributed" and .shared_files == []'
+check "excludes outcome candidates outside the extraction period" jqok '[.outcomes.candidates[].pr] | index(163) == null'
+
+check "exposes outcome rows as candidates rather than counted events" jqok '.outcomes.candidate_extraction == "broad-signals-not-counted" and (.outcomes.candidates | type == "array") and (.outcomes | has("events") | not)'
+check "keeps unresolved standard reverts as candidates without local causes" jqok '.outcomes.candidates[] | select(.pr == 179) | .candidate_type == "revert" and .candidate_cause_prs == []'
+check "exposes an English revert title as a candidate" jqok '.outcomes.candidates[] | select(.pr == 181) | .candidate_type == "revert" and .candidate_cause_prs == []'
+check "does not resolve cross-repository references as local causes" jqok '.outcomes.candidates[] | select(.pr == 180) | .candidate_type == "revert" and .candidate_cause_prs == []'
+check "does not resolve decorated cross-repository rollback or fix references" jqok '(.outcomes.candidates[] | select(.pr == 183) | .candidate_type == "revert" and .candidate_cause_prs == []) and (.outcomes.candidates[] | select(.pr == 184) | .candidate_type == "revert" and .candidate_cause_prs == []) and (.outcomes.candidates[] | select(.pr == 185) | .candidate_type == "fix_forward" and .candidate_cause_prs == [])'
+check "emits stable replay case identifiers once per cause" jqok '.outcomes.replay_case_candidates | map(.id) == ["outcome-revert-pr-150", "outcome-fix-forward-pr-155", "outcome-revert-pr-153", "outcome-fix-forward-pr-158", "outcome-fix-forward-pr-161"]'
 cp "$ROOT/out.json" "$ROOT/out-first.json"
 run_extract "$ROOT/out-second.json"
 check "same input produces byte-identical output" cmp -s "$ROOT/out-first.json" "$ROOT/out-second.json"
 FIXTURE_REVERSED=1 run_extract "$ROOT/out-reversed.json"
 check "input ordering does not change the output" cmp -s "$ROOT/out-first.json" "$ROOT/out-reversed.json"
+cp -R "$FIXTURE" "$ROOT/window-fixture"
+FIXTURE="$ROOT/window-fixture" python3 - <<'PY'
+import json, os, pathlib
+root = pathlib.Path(os.environ["FIXTURE"])
+def write(name, value): (root / name).write_text(json.dumps(value, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+pulls = json.loads((root / "pulls.json").read_text(encoding="utf-8"))
+pulls.extend([
+    {"number": 900, "html_url": "https://github.com/hatai/Pelway/pull/900", "updated_at": "2026-10-31T23:00:00Z", "state": "closed", "body": "", "merged_at": "2026-10-31T23:00:00Z", "title": "境界前の表示を変える", "merge_commit_sha": "9" * 40, "labels": []},
+    {"number": 901, "html_url": "https://github.com/hatai/Pelway/pull/901", "updated_at": "2026-11-01T00:30:00Z", "state": "closed", "body": "", "merged_at": "2026-11-01T00:30:00Z", "title": "境界の表示の失敗を直す", "merge_commit_sha": "8" * 40, "labels": []},
+])
+write("pulls.json", pulls)
+for number in (122, 900, 901):
+    write(f"reviews-{number}.json", [])
+    write(f"comments-{number}.json", [])
+    if number != 122: write(f"files-{number}.json", [{"filename": "scripts/window.sh", "status": "modified"}])
+PY
+run_window_extract() {
+  (cd "$ROOT" && FIXTURE="$ROOT/window-fixture" python3 -I "$FAKE/scripts/review-extract" --start "$1" --end "$2") >"$3" 2>"$ROOT/window-stderr"
+}
+run_window_extract 2026-10-31 2026-11-01 "$ROOT/window-wide.json"
+run_window_extract 2026-11-01 2026-11-01 "$ROOT/window-narrow.json"
+check "same-files cause lookup does not depend on the extraction start" bash -c 'test "$(jq -c ".outcomes.candidates[] | select(.pr == 901) | {cause:.candidate_cause_prs,hint:.attribution_hint,files:.shared_files}" "$1")" = "$(jq -c ".outcomes.candidates[] | select(.pr == 901) | {cause:.candidate_cause_prs,hint:.attribution_hint,files:.shared_files}" "$2")" && jq -e ".outcomes.candidates[] | select(.pr == 901) | .candidate_cause_prs == [900] and .attribution_hint == \"same-files-estimate\"" "$2" >/dev/null' _ "$ROOT/window-wide.json" "$ROOT/window-narrow.json"
 python3 -I "$FAKE/scripts/review-extract" --start 2026-11-30 --end 2026-11-01 >"$ROOT/bad-out" 2>"$ROOT/bad-err"
 rc=$?
 check "end before start is rejected with exit 2" test "$rc" -eq 2
