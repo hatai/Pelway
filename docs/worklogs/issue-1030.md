@@ -214,7 +214,7 @@ round 3 の最終で挙げた筋に加え、修正後の差分では次を確か
 4. 足りなかった情報・検証手段: 実際の live rerun で保存される console output、pullfrog の分類、投稿内容、copy PR の対応、`.agent-run/pullfrog/config.zai.json`、z.ai API key。
 5. 改善案: `.agents/skills/implement-issue/SKILL.md` のレビュー修正手順に、GitHub Actions の証跡を扱う変更では rerun で不変な run URL だけでなく `GITHUB_RUN_ATTEMPT` も確認対象に含める一文を足す。
 
-使ったスキル: implement-issue, receiving-code-review
+使ったスキル: implement-issue, receiving-code-review, write-pull-request
 
 ## 実装者メモ（子 PR round 3）
 
@@ -314,5 +314,16 @@ round 3 の最終で挙げた筋に加え、修正後の差分では次を確か
 3. 仮定と解釈: `mode_selected` は自己申告と解釈し、独立証拠には同じ run の `select_mode` 成功応答か切替拒否の `still in "Review"` 記録を使うと決めた。自己申告だけなら copy PR に進まず本体 replay を保留し、Review mode でないことが独立証拠で確かめられたときだけ copy PR に進むと解釈した。
 4. 足りなかった情報・検証手段: Pullfrog console が同じ run の `select_mode` ツール応答をどこまで保存するか、切替拒否を発生させずに適用中の mode を外部から確認する方法、BYOK 再設定後の実 run。
 5. 改善案: `.agents/skills/implement-issue/SKILL.md` の「委託記録」に、コメント ID を `run=` に使う前に 1 行目が `[review-request] head: <SHA> to: <担当>` であることを読み返す一文を足す。
+
+使ったスキル: implement-issue, receiving-code-review, write-pull-request
+
+## 実装者メモ（子 PR round 6）
+
+対象 head: 0348b8fd653792c3b87bee9700ea6f789258ff6b
+1. 詰まった箇所: `docs/research/pullfrog-replay-evaluation.md`: `findings` / `no_findings` を読めるだけでは停止 JSON と正常終了を区別できず、GitHub Actions の再実行では run URL だけでは試行を区別できなかった。`bash scripts/tests/pullfrog-eval-report.test.sh`（終了コード 0）、`TMPDIR=/dev/shm mise run verify`（終了コード 0、`script-test: 101 tests ok`、446.30 秒、log: `.eval-workspace/issue-1030/verify-child-r6.log`）、`mise run pr-size`（終了コード 0、+361 / -19）。初回の実装コミットを素の `git commit` で作ってしまったため、push 前に `scripts/agent-gh dev git commit --amend --no-edit` で同じ tree のコミットを作り直した。push 後の実装 head は `0348b8fd653792c3b87bee9700ea6f789258ff6b` で、merge commit を含むため署名なしのまま。
+2. 曖昧だった文: 「`set_output`・Actions output・run log のどれかに JSON が残り、findings または no_findings を読めれば「console-only 完了」です。」（Issue #1030 の実行依頼「成功/失敗の判定基準」）
+3. 仮定と解釈: `COMPLETED_CONSOLE_ONLY` も agent の出力ではあるが、完了の主張として必要な最低条件と解釈し、同じ試行の Actions run/job の success と、post-run hard-fail・unsubmitted review・途中停止・タイムアウトが無いことを独立した正常終了の裏付けにした。mode の独立証跡は同じ `run_url` かつ同じ `run_attempt` に限定し、試行を特定できないときは copy PR に進まず本体 replay を保留すると解釈した。
+4. 足りなかった情報・検証手段: Pullfrog console が `select_mode` 応答・completion status・post-run error を構造化して残す実 run、同じ run の attempt 別ログを実機で見る方法、BYOK 再設定後の console run。
+5. 改善案: `docs/agents/implement-issue-details.md` のレビュー修正の節に「run の証拠を結び付けるときは URL だけでなく `run_attempt` まで照合し、完了は終了ステータスと異常終了の無しで確認する」例を足す。
 
 使ったスキル: implement-issue, receiving-code-review, write-pull-request
