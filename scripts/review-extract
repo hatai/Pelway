@@ -19,17 +19,20 @@ an opening run that never left the creation head is not. When no head has been c
 emitted with `opening_ambiguous: true` because the run cannot be distinguished from the opening run; once an exact notify event
 or kept transition has confirmed a head, later transitions do not receive that marker. Downstream aggregation must state how it
 treats ambiguous events. Before the state walk, a verify run is judged a same-push duplicate when a same-head notify
-record exists within five minutes and no notify or verify record with a different head lies between the two records, and
-duplicates are excluded from the walk so they neither become transitions nor move the confirmed state — a duplicate left in
-the walk could move the state back to an older head and make a later real transition look like a same-head repeat. Workflow-run
+record exists within five minutes, no notify or verify record with a different head lies strictly between the two records,
+and the narrowing per notify below admits it, and duplicates are excluded from the walk so they neither become transitions
+nor move the confirmed state — a duplicate left in the walk could move the state back to an older head and make a later
+real transition look like a same-head repeat. Workflow-run
 timestamps have second resolution, so the order of records sharing one second cannot be observed: a different-head record counts
 as intervening only when its timestamp is strictly between the two records' timestamps, and a record sharing a second with
 either endpoint never blocks the exclusion. A re-push sequence whose intervening evidence shares a second with either endpoint
 cannot be told apart from same-push duplicates and is treated as one push, while push sequences such as B, C, B whose evidence
-is separated by full seconds keep the later transitions. One notify record is the echo of one push only: the candidates it
-can absorb are the nearest same-head verify within five minutes plus any further candidates not separated from that nearest
-one by strictly intervening different-head evidence, so a candidate time-separated from the nearest by a different-head
-record — even one sharing a second with the notify endpoint — survives as a distinct push. Verify runs are attributed to PRs by the
+is separated by full seconds keep the later transitions. One notify record is the echo of one push only: its absorbable candidates are the same-head verify
+runs within five minutes with no strictly intervening different-head record against the notify, taken in order of
+increasing distance, and a candidate is absorbed only when it is not separated by strictly intervening different-head
+evidence from every candidate already absorbed for that notify — so two verifies strictly sandwiching a different-head
+record are never excluded together, and a time-separated push survives even when the separating record shares a second
+with the notify. Verify runs are attributed to PRs by the
 `pull_requests` links on the run when present, but a link counts only when the linked PR was open at the run's time (the API
 populates links for currently open PRs whose head matches, not necessarily the PR that triggered the run), and when several
 linked PRs are open at the run's time the run is attributed to each of them; otherwise the run falls back to branch attribution. Branch attribution uses the open intervals rebuilt from each PR's timeline (closed, merged
@@ -656,18 +659,19 @@ def synchronize_events_for_pr(pr, verify_runs, notify_typed, in_period, all_prs,
         merged.append((parse_ts(run["created_at"]), 1, run.get("id") or 0, "verify", run))
     merged.sort(key=lambda item: (item[0], item[1], item[2]))
     # 同じ push の重複の判定は走査より先に、レコードどうしの関係だけで行う。同じ head の
-    # notify が 5 分以内にあり、2 件の厳密な間に別 head の記録が無い verify は同じ push の
-    # 重複として走査の入力から外す。重複を走査に残すと、同じ秒の並びで確定状態を古い head
+    # notify が 5 分以内にあり、2 件の厳密な間に別 head の記録が無い verify は重複の候補で、
+    # 実際に外すのは下の notify ごとの絞り込みを通ったものだけである。重複を走査に残すと、同じ秒の並びで確定状態を古い head
     # に戻し、後続の本物の遷移が同じ head の連続として捨てられる。2 件の記録の間に別の
     # sha の記録があれば、同じ push の重複ではなくいったん離れて戻った別の push なので
     # 重複としない。workflow run の時刻は秒単位で、同じ秒の記録どうしの順序は観測できない
     # ため、「間にある」と言えるのは時刻が厳密に両端の間にある記録だけに限る。同じ秒を
     # 共有する記録は間にあるかどうか確かめられず、重複判定を阻害しない。
     # 1 件の notify が重複として落とせるのは 1 回の push 分だけなので、notify ごとに
-    # 最も近い候補を 1 件選び、それと別 head の記録で時刻上区切られていない候補だけを
-    # 重複とする。最も近い候補との厳密な間に別 head の記録がある候補は、いったん離れて
-    # 戻った別の push の記録なので残す。個別の対では両端と同じ秒に潰れて阻害にならなくても、
-    # 2 件の verify の間では厳密な間に入りうるため、候補どうしの区切りを別に確かめる。
+    # 近い候補から順に、すでに重複と決めた候補のどれとも別 head の記録で時刻上区切られて
+    # いないものだけを重複に足す。重複の集合の内部で別 head の記録を厳密に挟む組が残ると、
+    # 時刻で区別できる往復の push が消える。個別の対では両端と同じ秒に潰れて阻害に
+    # ならなくても、2 件の verify の間では厳密な間に入りうるため、集合の内部の区切りを
+    # 確かめる。区切られた候補は、いったん離れて戻った別の push の記録なので残す。
     duplicate_verify_ids = set()
     def strictly_intervening(head, lower_moment, upper_moment):
         return any(
@@ -689,7 +693,7 @@ def synchronize_events_for_pr(pr, verify_runs, notify_typed, in_period, all_prs,
                 candidates.append(run)
         if not candidates:
             continue
-        nearest = min(
+        ordered = sorted(
             candidates,
             key=lambda item: (
                 abs(parse_ts(item["created_at"]) - moment),
@@ -697,14 +701,17 @@ def synchronize_events_for_pr(pr, verify_runs, notify_typed, in_period, all_prs,
                 item.get("id") or 0,
             ),
         )
-        nearest_moment = parse_ts(nearest["created_at"])
-        for run in candidates:
-            if run.get("id") == nearest.get("id"):
-                duplicate_verify_ids.add(run.get("id"))
-                continue
+        cluster_moments = []
+        for run in ordered:
             run_moment = parse_ts(run["created_at"])
-            if not strictly_intervening(head, min(run_moment, nearest_moment), max(run_moment, nearest_moment)):
-                duplicate_verify_ids.add(run.get("id"))
+            separated = any(
+                strictly_intervening(head, min(run_moment, other), max(run_moment, other))
+                for other in cluster_moments
+            )
+            if separated:
+                continue
+            cluster_moments.append(run_moment)
+            duplicate_verify_ids.add(run.get("id"))
     state = creation_head
     transitions = []
     transition_known = []
