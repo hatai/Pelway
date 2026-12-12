@@ -331,3 +331,16 @@ round 8 の実装では、GitHub の workflow run の時刻が秒単位で同じ
 対象は UTC 2026-11-12〜2026-12-09（両端を含む 28 日分）で、コマンドは `scripts/review-extract --start 2026-11-12 --end 2026-12-09 --jobs 16`。round 8 の抽出器（SHA-256 `5cd4cab7ca2033c8723f9df5e6af3e2935dc2169dd95c88a52c520aecf40e265`）で exit 0・stderr 空だった。
 出力 JSON は round 7 の出力とバイト単位で一致し（SHA-256 `710dfc757ed63c54da2d8b9c5b7cb71f4acf7c93947c01fa824f9eb80720f9d0`、11,939,559 bytes、schema version 2・438 件の PR 行）、集計も PR 作成→初回レビュー着手 n=198・中央値 10.8 分・p95 1421.3 分、push→再レビュー着手 n=532・中央値 8.4 分・p95 84.8 分、期間内 push 2301 件（notify 494・verify 1807）、`opening_ambiguous` 306 件とすべて同じだった。
 過去4週の実データでは、別 head の記録が重複判定の両端と同じ秒に潰れる並びは現れず、round 8 の重複判定の厳密化は分布・件数・ソース内訳を変えなかった。同じ push の notify と verify が同じ秒に並ぶ実例（PR #1106）への対応は fixture #159 で確かめた。
+
+## 実装者メモ（round 8）
+
+対象 head: a9bb1270b2ebed5600c0b6e50b2dcec508b5d728
+
+1. 詰まった箇所: 手順 4: fixture を足した最初の red 確認で全 check が FAIL した。timeline の既定生成が `range(122, 159)`、reviews/comments の既定生成も 158 までで、PR159 の分が無く抽出自体が落ちていた。新規 check だけの赤にするため、既定生成を広げてから red を取り直した。
+2. 詰まった箇所: 手順 6: 構文確認のため作業ツリーで `python3 -m py_compile` を実行し、`scripts/__pycache__`（gitignore の対象外）が verify の印の木に混入して push がゲートに止められた。verify を clean な木でやり直した。構文確認は作業ツリーを汚さない方法で行うべきだった。
+3. 曖昧だった文: 「区別できる B→C→B の最後の B を残す」（round 2 レビューの must-fix）
+4. 仮定と解釈: 「区別できる」を、介在する証拠の時刻が重複判定の両端と同じ秒に潰れない並びと解釈した。同じ秒に潰れる並びは順序を確かめられず、同じ push の重複と区別できないため重複排除を選ぶ。この方向は main の厳密な時刻比較と同じで、レビューが求める二重計上の解消と矛盾しない。
+5. 足りなかった情報・検証手段: PR 本文の round 7 の記録の「92 件の check」が実測（90 件＋終了マーカー行）と食い違っていた。round 8 では `grep -cE '^ok   '` の行数で数えて記録し、PR 本文の記述も直した。
+6. 改善案: `scripts/tests/review-extract.test.sh` の終了行に check 件数を出し、件数の写し間違いを防ぐ。
+
+使ったスキル: `implement-issue`（`.agents/skills/implement-issue`）。輸入スキル `tdd` は試行の指定がないため未使用。
