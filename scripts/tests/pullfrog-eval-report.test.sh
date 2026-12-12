@@ -35,7 +35,7 @@ def execution(fixed, index, target_pr=None, repo_name="hatai/pelway-pullfrog-eva
     run_id = target_pr if run_id is None else run_id
     value = {"target_repo": repo_name, "target_pr": target_pr, "reviewed_base_sha": fixed["base_sha"], "reviewed_head_sha": fixed["head_sha"],
              "output_evidence_sha256": output_hash(fixed["case_id"]), "instructions_sha": "9" * 40, "action_version": "v0.1.166",
-             "model_id": "glm-5.4", "taxonomy_version": "1", "run_url": f"https://github.com/{repo_name}/actions/runs/{run_id}", "started_at": "2026-12-10T12:00:00Z"}
+             "model_id": "glm-5.4", "taxonomy_version": "1", "run_url": f"https://github.com/{repo_name}/actions/runs/{run_id}", "run_attempt": 1, "started_at": "2026-12-10T12:00:00Z"}
     value.update(overrides)
     return value
 def stage(case_id, match=False, input_tokens=250, output_tokens=50):
@@ -50,6 +50,7 @@ def case(fixed, index, expected=None, findings=None, **overrides):
     execution_value = execution(fixed, index)
     stages = judge_stages(fixed["case_id"])
     stages["match"]["run_url"] = execution_value["run_url"]
+    stages["match"]["run_attempt"] = execution_value["run_attempt"]
     stages["match"]["expected_sha256"] = canonical_expected_hash(expected_rows)
     value = {"case_id": fixed["case_id"], "source_pr": fixed["source_pr"], "base_sha": fixed["base_sha"], "head_sha": fixed["head_sha"],
              "execution": execution_value, "judge_stages": stages,
@@ -129,6 +130,10 @@ same_output_new_run = copy_row(valid)
 same_output_new_run["cases"][0]["execution"]["run_url"] = "https://github.com/hatai/pelway-pullfrog-eval/actions/runs/999"
 write("same-output-new-run.json", same_output_new_run)
 write("runs-same-output-new-run.json", runs_from(same_output_new_run, include_copy=True))
+same_output_new_attempt = copy_row(valid)
+same_output_new_attempt["cases"][0]["execution"]["run_attempt"] = 2
+write("same-output-new-attempt.json", same_output_new_attempt)
+write("runs-same-output-new-attempt.json", runs_from(same_output_new_attempt, include_copy=True))
 def same_id_different_expected(row):
     finding = row["cases"][0]["expected_findings"][0]
     finding["class"] = "設計"
@@ -146,7 +151,8 @@ variants = [
     ("bad-schema.json", "newer schemas are rejected", "schema_version must be integer 1", lambda row: row.__setitem__("schema_version", 2)), ("bool-schema.json", "boolean schemas are rejected", "schema_version must be integer 1", lambda row: row.__setitem__("schema_version", True)),
     ("float-rubric.json", "decimal rubric versions are rejected", "rubric_version must be integer 1", lambda row: row.__setitem__("rubric_version", 1.0)), ("missing-version.json", "missing action versions are rejected", "execution.action_version must be a non-empty string", lambda row: row["cases"][0]["execution"].pop("action_version")),
     ("wrong-action-version.json", "wrong action versions are rejected", "execution.action_version must be v0.1.166", lambda row: row["cases"][0]["execution"].__setitem__("action_version", "v0.1.165")), ("missing-target.json", "missing target PRs are rejected", "execution.target_pr must be a positive integer", lambda row: row["cases"][0]["execution"].pop("target_pr")),
-    ("bad-started-at.json", "malformed start times are rejected", "execution.started_at must be ISO-8601", lambda row: row["cases"][0]["execution"].__setitem__("started_at", "not-a-time")), ("bad-target-repo.json", "malformed target repositories are rejected", "execution.target_repo must be OWNER/REPO", lambda row: row["cases"][0]["execution"].__setitem__("target_repo", "not a repo")),
+    ("bad-started-at.json", "malformed start times are rejected", "execution.started_at must be ISO-8601", lambda row: row["cases"][0]["execution"].__setitem__("started_at", "not-a-time")), ("missing-run-attempt.json", "missing run attempts are rejected", "execution.run_attempt must be a positive integer", lambda row: row["cases"][0]["execution"].pop("run_attempt")),
+    ("bad-target-repo.json", "malformed target repositories are rejected", "execution.target_repo must be OWNER/REPO", lambda row: row["cases"][0]["execution"].__setitem__("target_repo", "not a repo")),
     ("unsupported-target-repo.json", "unsupported target repositories are rejected", "execution.target_repo must be hatai/Pelway or hatai/pelway-pullfrog-eval", lambda row: row["cases"][0]["execution"].__setitem__("target_repo", "example/repo")), ("missing-instructions.json", "missing instructions SHAs are rejected", "execution.instructions_sha must be a non-empty string", lambda row: row["cases"][0]["execution"].pop("instructions_sha")),
     ("missing-reviewed-base.json", "missing reviewed base SHAs are rejected", "execution.reviewed_base_sha must be a non-empty string", lambda row: row["cases"][0]["execution"].pop("reviewed_base_sha")), ("bad-reviewed-head.json", "malformed reviewed head SHAs are rejected", "execution.reviewed_head_sha must be a 40-character lowercase hex SHA", lambda row: row["cases"][0]["execution"].__setitem__("reviewed_head_sha", "C" * 40)),
     ("missing-output-evidence.json", "missing output evidence hashes are rejected", "execution.output_evidence_sha256 must be a non-empty string", lambda row: row["cases"][0]["execution"].pop("output_evidence_sha256")), ("bad-instructions.json", "malformed instructions SHAs are rejected", "execution.instructions_sha must be a 40-character lowercase hex SHA", lambda row: row["cases"][0]["execution"].__setitem__("instructions_sha", "A" * 40)),
@@ -163,7 +169,8 @@ variants = [
     ("main-out-of-scope.json", "out-of-scope findings in main scoring are rejected", "class 範囲外 must have auxiliary scoring", lambda row: row["cases"][0]["pullfrog_findings"][0].__setitem__("scoring", "main")), ("scoring-mismatch.json", "matches with inconsistent scoring are rejected", "scoring does not match its expected finding", lambda row: row["cases"][0]["pullfrog_findings"][1].__setitem__("scoring", "auxiliary")),
     ("missing-judge-stages.json", "missing per-case judge records are rejected", "judge_stages must be an object", lambda row: row["cases"][0].pop("judge_stages")), ("missing-match-stage.json", "missing match-stage records are rejected", "judge_stages.match must be an object", lambda row: row["cases"][0]["judge_stages"].pop("match")),
     ("missing-match-output.json", "missing match-stage output hashes are rejected", "judge_stages.match.output_evidence_sha256 must be a non-empty string", lambda row: row["cases"][0]["judge_stages"]["match"].pop("output_evidence_sha256")), ("stale-output-judgment.json", "judgments reused across runs are rejected", "judge_stages.match.output_evidence_sha256 must match execution.output_evidence_sha256", lambda row: row["cases"][0]["judge_stages"]["match"].__setitem__("output_evidence_sha256", "0" * 64)),
-    ("missing-match-run-url.json", "missing match-stage execution identifiers are rejected", "judge_stages.match.run_url must be a non-empty string", lambda row: row["cases"][0]["judge_stages"]["match"].pop("run_url")), ("missing-expected-hash.json", "missing expected-finding hashes are rejected", "judge_stages.match.expected_sha256 must be a non-empty string", lambda row: row["cases"][0]["judge_stages"]["match"].pop("expected_sha256")),
+    ("missing-match-run-url.json", "missing match-stage execution identifiers are rejected", "judge_stages.match.run_url must be a non-empty string", lambda row: row["cases"][0]["judge_stages"]["match"].pop("run_url")), ("missing-match-run-attempt.json", "missing match-stage run attempts are rejected", "judge_stages.match.run_attempt must be a positive integer", lambda row: row["cases"][0]["judge_stages"]["match"].pop("run_attempt")),
+    ("missing-expected-hash.json", "missing expected-finding hashes are rejected", "judge_stages.match.expected_sha256 must be a non-empty string", lambda row: row["cases"][0]["judge_stages"]["match"].pop("expected_sha256")),
     ("stale-expected-hash.json", "stale expected-finding hashes are rejected", "judge_stages.match.expected_sha256 must match the canonical expected_findings hash", lambda row: row["cases"][0]["judge_stages"]["match"].__setitem__("expected_sha256", "0" * 64)), ("same-id-different-expected.json", "matches reused after the same id is assigned to a different defect are rejected", "judge_stages.match.expected_sha256 must match the canonical expected_findings hash", same_id_different_expected),
     ("failed-stage.json", "unsuccessful judge stages are rejected", "judge_stages.expected.succeeded must be true", lambda row: row["cases"][0]["judge_stages"]["expected"].__setitem__("succeeded", False)), ("judge-calls-mismatch.json", "judge call totals must match case records", "judge.calls must equal the sum of case judge_stages", lambda row: row["judge"].__setitem__("calls", 3)),
     ("judge-tokens-mismatch.json", "judge token totals must match case records", "judge.input_tokens must equal the sum of case judge_stages", lambda row: row["judge"].__setitem__("input_tokens", 999)), ("judge-output-tokens-mismatch.json", "judge output token totals must match case records", "judge.output_tokens must equal the sum of case judge_stages", lambda row: row["judge"].__setitem__("output_tokens", 199)),
@@ -197,6 +204,7 @@ check "renders precision and recall" bash -c 'grep -q "適合率: 0.500 (2/4)" "
 check "renders false positives and misses" bash -c 'grep -q "誤検知: 2 件" "$1" && grep -q "重大な見落とし: 1 件" "$1"' _ "$ROOT/out.md"
 check "renders per-case rows" bash -c 'grep -q "| pr586 | 586 | hatai/pelway-pullfrog-eval#11 | 1 | 1 | 0 |" "$1" && grep -q "| pr662 | 662 | hatai/pelway-pullfrog-eval#12 | 1 | 1 | 1 |" "$1"' _ "$ROOT/out.md"
 check "renders execution versions" bash -c 'grep -q "instructions=9999999999999999999999999999999999999999" "$1" && grep -q "action=v0.1.166" "$1" && grep -q "model=glm-5.4" "$1" && grep -q "taxonomy=1" "$1"' _ "$ROOT/out.md"
+check "renders run attempts" grep -q "| https://github.com/hatai/pelway-pullfrog-eval/actions/runs/11 | 1 | 2026-12-10T12:00:00Z |" "$ROOT/out.md"
 check "renders judge cost separately" grep -q 'judge: model=judge-model calls=70 input_tokens=17500 output_tokens=3500 cost=USD 0.01' "$ROOT/out.md"
 check "out-of-scope auxiliary findings do not affect precision" grep -q '| p3 | 範囲外 | out-of-scope |' "$ROOT/out.md"
 check "renders auxiliary records" bash -c 'grep -q "補助記録: 期待 1 件 / Pullfrog 1 件" "$1" && grep -q "| pr586 | eaux | 設計 | major | basis eaux |" "$1"' _ "$ROOT/out.md"
@@ -217,6 +225,7 @@ expect_fail "main-repo target PR mismatches are rejected" "execution.target_pr m
 expect_fail "main runs with a copy PR mapping are rejected" "runs.copy_prs is only valid for hatai/pelway-pullfrog-eval" "valid-main.json" "runs-main-with-copy-map.json"
 expect_fail "swapped copy PR assignments are rejected" "execution.target_pr does not match the copy PR mapping" "swapped-copy-prs.json" "runs-swapped-copy-prs.json"
 expect_fail "same output from a different run is rejected" "judge_stages.match.run_url must match execution.run_url" "same-output-new-run.json" "runs-same-output-new-run.json"
+expect_fail "same output from a different run attempt is rejected" "judge_stages.match.run_attempt must match execution.run_attempt" "same-output-new-attempt.json" "runs-same-output-new-attempt.json"
 if ((${#failures[@]})); then
   printf 'FAIL %s\n' "${failures[@]}"
   exit 1

@@ -167,7 +167,7 @@ round 3 の最終で挙げた筋に加え、修正後の差分では次を確か
 - hatai の改訂2 split-plan（Issue #1030 comment 7616757019）に従い、親 PR #1131 の進んだ head `73b2c7cbbdd11245f01b65bfc5702b5e56f7392c` を merge で取り込んだ。`docs/worklogs/issue-1030.md` の競合は、子 PR の完全な時系列と親 PR の round 4 の記録の両方を残して解消した。
 - 親 PR round 4 から移管された must-fix に従い、match 段へ実行識別子 `run_url` と期待指摘の正規化ハッシュ `expected_sha256` を必須化し、集計器・否定 fixture・rubric・評価記録の台紙をそろえた。
 
-## 失敗の筋（子 PR の最終）
+## 失敗の筋（子 PR round 2 の最終）
 
 - 失敗の筋: 未実行の console 確認・live replay・GLM judge・CI 移行推奨を済んだ形で書くと、後続 PR の判断が捏造された数字や証拠に依存する。
   確かめ方: `docs/research/pullfrog-replay-evaluation.md` の状態表・結果・推奨が未実行の項目を未実行のまま示し、数字の入る欄が空または未記録であることを PR レビューで読む。
@@ -215,3 +215,27 @@ round 3 の最終で挙げた筋に加え、修正後の差分では次を確か
 5. 改善案: implement-issue の積み上げ PR の手順に、親マージ後の main 取り込みで Draft 中の `skipping` を「CI 合格」ではなく「レビュー委託可否の判断」として記録する書き方を足す。
 
 使ったスキル: implement-issue
+
+## 実装中の記録（子 PR round 4）
+
+- codex round 1 のレビュー（run=7646798401）は、review request `7646798401` に対応し、current head `434a30c50654ef96ee09b6df7b419ddc3f03d872` に対する request-changes だった。must-fix は GitHub Actions rerun の attempt、本体 replay に進む条件、main 基準へそろえる最終版の失敗の筋の 3 件で、console-only の観察値を足す nit も同時に直す。
+- match 段と実行証跡の両方に正の整数 `run_attempt` を必須化し、`run_url`・`run_attempt`・`output_evidence_sha256`・`expected_sha256` を照合する形へそろえた。同じ URL・同じ出力・別 attempt の否定 fixture を追加し、実装前の直接テストでは意図どおり失敗することを確かめた。
+- 本体で replay する条件を実行依頼の判定基準 2・3・5 にそろえ、固定 base/head の両方、読める console 出力、外部投稿なし、`mode_selected` が Review であることを必要条件にした。live replay は PR #1143 の main マージ後に開始する条件も台紙に記した。
+- PR #117 への新規投稿 0 件は観察値として残しつつ、agent 未起動のため console-only 完了の証拠にはしない形へ実機確認表を直した。
+
+## 失敗の筋（子 PR round 4 の最終）
+
+- 失敗の筋: 未実行の console 確認・live replay・GLM judge・CI 移行推奨を済んだ形で書くと、後続 PR の判断が捏造された数字や証拠に依存する。
+  確かめ方: `docs/research/pullfrog-replay-evaluation.md` の状態表・結果・推奨が未実行の項目を未実行のまま示し、数字の入る欄が空または未記録であることを PR レビューで読む。
+- 失敗の筋: console 1 件目の失敗を成功や未観察と書き分けずに残すと、固定 head・投稿先・console-only の判断を誤る。
+  確かめ方: 同じファイルの実機確認表が、誤って tour プロンプトを送ったこと、BYOK 401、PR #117 への新規投稿 0 件、agent 未起動のため console-only の可否は未確認であることを Issue #1030 comment 7607140747 へのリンクつきで示すことを読む。
+- 失敗の筋: 評価記録の台紙が PR #1131 の契約と違う項目名や版の組を求めると、live replay で集計器に入らない記録を作る。
+  確かめ方: 台紙の記録項目（固定版・対象 repo/PR・実際にレビューした base/head・`run_url`・`run_attempt`・copy PR 対応表・judge 両段の利用量）が `docs/research/pullfrog-replay-rubric.md` と `scripts/pullfrog-eval-report` の入力名に対応することを PR レビューで読む。
+- 失敗の筋: 同じ Pullfrog 出力を残す別 run に古い match 判定を付け替える、または expected 段をやり直した別の期待指摘に同じ ID で古い match を再利用すると、検出していない指摘を TP にして再現率を水増しできる。
+  確かめ方: `bash scripts/tests/pullfrog-eval-report.test.sh` で、match 段の `run_url` が実行記録と違う入力、`expected_sha256` が正規化した期待指摘と違う入力、同じ ID を持つ別の期待指摘への付け替えを拒否することを確かめる。
+- 失敗の筋: GitHub Actions の再実行では run URL と run ID が変わらず `run_attempt` だけが進むため、同じ出力を残す再実行に前回 attempt の match 判定を付け替えると、実際に判定していない実行を集計できる。
+  確かめ方: `bash scripts/tests/pullfrog-eval-report.test.sh` で、同じ URL・同じ出力・別 attempt の入力が `judge_stages.match.run_attempt must match execution.run_attempt` で拒否されることを確かめる。
+- 失敗の筋: standalone mode の console-only 実行を Review mode の実機確認と混同すると、本体 replay の可否を誤り、Review mode の適合率・再現率に別モードの結果が混ざる。
+  確かめ方: `docs/research/pullfrog-replay-evaluation.md` の手順 1 が、固定 base/head の両方、読める console 出力、外部投稿なし、`mode_selected` が Review であることを本体 replay の必要条件にし、live replay を PR #1143 の main マージ後に限定していることを読む。
+- 失敗の筋: 子 PR の行数や差分を親ブランチ基準のまま見ると、親 PR #1131 のマージ後も親側の採点基盤まで子 PR の差分に数えて scope を誤る。
+  確かめ方: `mise run pr-size` で main 基準の行数を確かめ、PR 本文とレビューでは GitHub の base が `main` であることを確認する。
