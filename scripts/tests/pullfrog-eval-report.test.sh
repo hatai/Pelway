@@ -226,6 +226,7 @@ expect_fail "main runs with a copy PR mapping are rejected" "runs.copy_prs is on
 expect_fail "swapped copy PR assignments are rejected" "execution.target_pr does not match the copy PR mapping" "swapped-copy-prs.json" "runs-swapped-copy-prs.json"
 expect_fail "same output from a different run is rejected" "judge_stages.match.run_url must match execution.run_url" "same-output-new-run.json" "runs-same-output-new-run.json"
 expect_fail "same output from a different run attempt is rejected" "judge_stages.match.run_attempt must match execution.run_attempt" "same-output-new-attempt.json" "runs-same-output-new-attempt.json"
+expect_fail "recorded runs from a different attempt are rejected" "execution does not match the recorded run" "valid.json" "runs-same-output-new-attempt.json"
 if ((${#failures[@]})); then
   printf 'FAIL %s\n' "${failures[@]}"
   exit 1

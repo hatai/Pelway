@@ -56,7 +56,7 @@ LLM judge の呼び出しは case ごとに 2 段に分ける。どちらの段�
 }
 ```
 
-2. match judge: expected judge の出力・対象版の patch・Pullfrog が残した review/comment を読み、次の形で Pullfrog の指摘と対応づけだけを返す。match 段を呼び出す側は、実際に渡した実行の `run_url`・`run_attempt`・Pullfrog 出力の `output_evidence_sha256`・expected judge が返した `expected_findings` の正規化ハッシュ `expected_sha256` を判定結果と一緒に記録する。`expected_sha256` は、`expected_findings` を `id` 昇順に並べ、各 object を `basis`・`class`・`id`・`scoring`・`severity` のキーだけにそろえてキー名昇順の JSON とし、非 ASCII を UTF-8 のまま・空白を入れずに符号化した文字列の SHA-256 とする。
+2. match judge: expected judge の出力・対象版の patch・`output_evidence_sha256` を計算した証拠ファイル（Pullfrog が残した review/comment または console 出力）を読み、次の形で Pullfrog の指摘と対応づけだけを返す。match 段を呼び出す側は、実際に渡した実行の `run_url`・`run_attempt`・Pullfrog 出力の `output_evidence_sha256`・expected judge が返した `expected_findings` の正規化ハッシュ `expected_sha256` を判定結果と一緒に記録する。`expected_sha256` は、`expected_findings` を `id` 昇順に並べ、各 object を `basis`・`class`・`id`・`scoring`・`severity` のキーだけにそろえてキー名昇順の JSON とし、非 ASCII を UTF-8 のまま・空白を入れずに符号化した文字列の SHA-256 とする。
 
 ```json
 {
