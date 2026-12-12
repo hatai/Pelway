@@ -63,7 +63,7 @@ env:
 jobs:
   dynamic-ci:
     name: Dynamic CI
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
     timeout-minutes: 5
     if: >-
       github.event_name == 'pull_request' ||
@@ -95,7 +95,7 @@ jobs:
     needs: [static, lint, test]
     # ドラフトの PR では集約も走らせない（needs が skipped になり失敗扱いになるのを防ぐ）。
     if: always() && (github.event_name != 'pull_request' || github.event.pull_request.draft == false)
-    runs-on: ubuntu-24.04
+    runs-on: checklane-2vcpu-ubuntu-2404
     timeout-minutes: 5
     steps:
       - name: Check results
@@ -121,7 +121,7 @@ jobs:
     name: static (hk / fnox / pitchfork)
     # ドラフトの PR では走らない（実装中のイテレーションはローカルの verify ゲートで検査済み）。
     if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
-    runs-on: ubuntu-24.04
+    runs-on: checklane-2vcpu-ubuntu-2404
     timeout-minutes: 10
     steps:
       - name: Checkout
@@ -186,7 +186,7 @@ jobs:
       !cancelled() &&
       needs.dynamic-ci.outputs.lint != 'false' &&
       (github.event_name != 'pull_request' || github.event.pull_request.draft == false)
-    runs-on: ubuntu-24.04
+    runs-on: checklane-2vcpu-ubuntu-2404
     timeout-minutes: 30
     steps:
       - name: Checkout
@@ -299,7 +299,7 @@ jobs:
       !cancelled() &&
       needs.dynamic-ci.outputs.test != 'false' &&
       (github.event_name != 'pull_request' || github.event.pull_request.draft == false)
-    runs-on: ubuntu-24.04
+    runs-on: checklane-4vcpu-ubuntu-2404
     timeout-minutes: 30
     steps:
       - name: Checkout
@@ -419,7 +419,7 @@ jobs:
   # test）の必須チェックには影響しない（verify 集約ジョブの needs に coverage は無い）。
   coverage:
     name: octocov (coverage report)
-    runs-on: ubuntu-24.04
+    runs-on: checklane-2vcpu-ubuntu-2404
     timeout-minutes: 45
     # coverage は main での実行だけに絞る（push によるベースラインの保存と、main に対する手動実行）。
     # PR では実行しない: ゲートではなく情報提供のみで、マシン時間の割に使われていないため。
@@ -548,7 +548,7 @@ jobs:
     name: pr-size
     # ドラフトの PR では走らない。
     if: github.event_name == 'pull_request' && github.event.pull_request.draft == false
-    runs-on: ubuntu-24.04
+    runs-on: checklane-2vcpu-ubuntu-2404
     timeout-minutes: 5
     steps:
       - name: Checkout
