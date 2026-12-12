@@ -26,7 +26,10 @@ timestamps have second resolution, so the order of records sharing one second ca
 as intervening only when its timestamp is strictly between the two records' timestamps, and a record sharing a second with
 either endpoint never blocks the exclusion. A re-push sequence whose intervening evidence shares a second with either endpoint
 cannot be told apart from same-push duplicates and is treated as one push, while push sequences such as B, C, B whose evidence
-is separated by full seconds keep the later transitions. Verify runs are attributed to PRs by the
+is separated by full seconds keep the later transitions. One notify record is the echo of one push only: the candidates it
+can absorb are the nearest same-head verify within five minutes plus any further candidates not separated from that nearest
+one by strictly intervening different-head evidence, so a candidate time-separated from the nearest by a different-head
+record — even one sharing a second with the notify endpoint — survives as a distinct push. Verify runs are attributed to PRs by the
 `pull_requests` links on the run when present, but a link counts only when the linked PR was open at the run's time (the API
 populates links for currently open PRs whose head matches, not necessarily the PR that triggered the run), and when several
 linked PRs are open at the run's time the run is attributed to each of them; otherwise the run falls back to branch attribution. Branch attribution uses the open intervals rebuilt from each PR's timeline (closed, merged
@@ -660,25 +663,48 @@ def synchronize_events_for_pr(pr, verify_runs, notify_typed, in_period, all_prs,
     # 重複としない。workflow run の時刻は秒単位で、同じ秒の記録どうしの順序は観測できない
     # ため、「間にある」と言えるのは時刻が厳密に両端の間にある記録だけに限る。同じ秒を
     # 共有する記録は間にあるかどうか確かめられず、重複判定を阻害しない。
+    # 1 件の notify が重複として落とせるのは 1 回の push 分だけなので、notify ごとに
+    # 最も近い候補を 1 件選び、それと別 head の記録で時刻上区切られていない候補だけを
+    # 重複とする。最も近い候補との厳密な間に別 head の記録がある候補は、いったん離れて
+    # 戻った別の push の記録なので残す。個別の対では両端と同じ秒に潰れて阻害にならなくても、
+    # 2 件の verify の間では厳密な間に入りうるため、候補どうしの区切りを別に確かめる。
     duplicate_verify_ids = set()
-    for run in relevant:
-        run_moment = parse_ts(run["created_at"])
-        for entry in exact:
-            if entry["head_sha"] != run.get("head_sha"):
+    def strictly_intervening(head, lower_moment, upper_moment):
+        return any(
+            merged_item[4].get("head_sha") != head
+            and lower_moment < merged_item[0] < upper_moment
+            for merged_item in merged
+        )
+    for entry in exact:
+        moment = parse_ts(entry["occurred_at"])
+        head = entry["head_sha"]
+        candidates = []
+        for run in relevant:
+            if run.get("head_sha") != head:
                 continue
-            moment = parse_ts(entry["occurred_at"])
+            run_moment = parse_ts(run["created_at"])
             if abs(run_moment - moment) > timedelta(minutes=5):
                 continue
-            lower_moment = min(moment, run_moment)
-            upper_moment = max(moment, run_moment)
-            invalidated = any(
-                merged_item[4].get("head_sha") != run.get("head_sha")
-                and lower_moment < merged_item[0] < upper_moment
-                for merged_item in merged
-            )
-            if not invalidated:
+            if not strictly_intervening(head, min(moment, run_moment), max(moment, run_moment)):
+                candidates.append(run)
+        if not candidates:
+            continue
+        nearest = min(
+            candidates,
+            key=lambda item: (
+                abs(parse_ts(item["created_at"]) - moment),
+                item.get("created_at") or "",
+                item.get("id") or 0,
+            ),
+        )
+        nearest_moment = parse_ts(nearest["created_at"])
+        for run in candidates:
+            if run.get("id") == nearest.get("id"):
                 duplicate_verify_ids.add(run.get("id"))
-                break
+                continue
+            run_moment = parse_ts(run["created_at"])
+            if not strictly_intervening(head, min(run_moment, nearest_moment), max(run_moment, nearest_moment)):
+                duplicate_verify_ids.add(run.get("id"))
     state = creation_head
     transitions = []
     transition_known = []
