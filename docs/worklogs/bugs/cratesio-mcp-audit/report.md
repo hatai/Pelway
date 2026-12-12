@@ -15,7 +15,7 @@
 | ドキュメントの tool（`get_doc_item` など） | 項目の path の解決が不完全。実在する `semver::Version::parse` が `not found` になる | §1.7 |
 | T3 で実装担当（Devin）に配れるか | T3 の MCP の登録は環境または project 単位で、担当ごとの範囲は無い。Devin の実装担当だけに渡す候補は host 側の Devin の設定（`~/.config/devin/mcp_config.json`）だけ。実機では未検証 | §4 |
 | 依存の既知の問題 | pinned な Cargo.lock の serde_json 1.0.149 に RustSec 3 件。yank 済みの pin-project-lite 0.2.16 を含む | §1.8 |
-| 試行用 binary | hatai の決定どおり pinned な source から自前 build した。system の OpenSSL に link するので `LD_LIBRARY_PATH` も登録項目の `env` も要らない。sha256 は `caa769ac…` で、この machine では build し直しても同じ値になる | §1.10 |
+| 試行用 binary | hatai の決定どおり pinned な source から自前 build した。system の OpenSSL に link するので `LD_LIBRARY_PATH` も登録項目の `env` も要らない。sha256 は toolchain と system の gcc の組で決まる（2026-12-11 は `caa769ac…`、gcc の更新後の 2026-12-12 は `b93a6f20…`） | §1.10 |
 
 推奨（§5）: 限定つきで Devin による試行に進む価値はある。使うのは実在・版・yank・metadata・feature・依存の照会に限る。脆弱性の通知とドキュメントの tool は判断に使わない。§6 の 3 点は hatai の決定で済んだ（§6）。
 
@@ -154,12 +154,13 @@ OPENSSL_LIB_DIR=/usr/lib/x86_64-linux-gnu OPENSSL_INCLUDE_DIR=/usr/include \
 | toolchain | rustc 1.99.1 (58cf8f9c3 2026-10-13) と cargo 1.99.1。rustc は binary の `.comment` section、cargo は `--version` で確認 |
 | OpenSSL | system の 3.0.13（`libssl-dev`）。`OPENSSL_LIB_DIR` と `OPENSSL_INCLUDE_DIR` で指定。付けないと linuxbrew の OpenSSL が選ばれて §1.9 の binary になる |
 | 所要 | 50.51 s（wall clock 57.80 s、最大 RSS 約 1.3 GB、207 crate） |
-| 成果物 | 20,231,792 byte、sha256 `caa769ac8fb1c3c6a7a3fc43f1fda8e7370cd5fbeab899965a40e9d7dd2ffff4` |
+| 成果物 | 20,231,792 byte。sha256 は 2026-12-11 の build が `caa769ac8fb1c3c6a7a3fc43f1fda8e7370cd5fbeab899965a40e9d7dd2ffff4`、2026-12-12 の再 build が `b93a6f20ab0e1c6397efcc26fb654a98734e8c02217e9c9f29aee811ecee63c6`（同じ byte 数。理由は「再現性」の項） |
 | 動的 link | `libssl.so.3`・`libcrypto.so.3`・`libgcc_s.so.1`・`libm.so.6`・`libc.so.6`（`readelf -d`）。既定の検索 path にあるので `LD_LIBRARY_PATH` は要らない |
 | 起動 | `env -i <binary> --version` が `cratesio-mcp 0.7.0` を出す（終了コード 0） |
 | 本物への照会 | 環境変数を `HOME` と `PATH` だけにして（proxy・`SSL_CERT_FILE` なし）`get_crate_version serde 1.0.230` が成功 |
 
-- 再現性: 同じ手順を、別のディレクトリに置いた source と空の `target/` でもう 2 回行い、3 回とも同じ sha256 になった（片方は GitHub の archive を `curl` で取る、統合手順書どおりの形）。確認したのはこの machine だけ。ほかの machine では未確認。
+- 再現性: sha256 は toolchain と system の gcc（依存 crate の C の部分と binary の `.comment` section）の組で決まる。2026-12-11 は同じ手順を 3 回（置き場所と `target/` を変える）行い、3 回とも `caa769ac…` だった（片方は GitHub の archive を `curl` で取る、統合手順書どおりの形）。2026-12-12 の machine の再起動時に gcc-13 が `13.3.0-6ubuntu2~24.04.1` から `13.3.0-6ubuntu2~24.04.2` に更新され（`/var/log/dpkg.log`）、同じ手順の 2 回の build は 2 回とも `b93a6f20…` になった。source・`Cargo.lock`・rustc・OpenSSL は同じ。確認したのはこの machine だけ。ほかの machine では未確認。
+- 2026-12-12 の再 build では、起動（`env -i`）と `get_crate_version serde 1.0.230` の照会（環境変数は `HOME` と `PATH` だけ）だけを確認した。下の「計測のやり直し」は 2026-12-11 の binary で行った。
 - 計測のやり直し: この binary で §2 の主な計測をやり直した。件数は同じだった（架空の crate 名 20/20、架空の版 20/20、実在 45/45・20/20、`max_stable_version` の一致 45/45、yank の旗の不一致 0、入力検証 43/43、脆弱性の通知の食い違い 16/22）。`get_crate_info` の遅延は最小 0.30 s・中央値 0.99 s・p95 1.43 s・最大 1.52 s。計測で観測した host は同じ 5 つで、記録プロキシの error は 0 件。版の一覧や yank の件数の一部は registry が進んだ分だけ前回と違う（例: chrono が 96 版）。
 - 留保: lock は監査したまま使う（serde_json 1.0.149 の RustSec 3 件は残る。§1.8）。`cargo update -p serde_json` はしていない。
 
@@ -308,7 +309,7 @@ hatai の決定（[Issue #1122 の決定コメント](https://github.com/hatai/P
 
 - 監査で字義との差（§6 の Q1）が出た時点で止めずに計測まで進めた。差は公開 registry への問い合わせの範囲で、計測を無駄にする種類ではないと読んだため。通否の判断は §6 で仰ぐ。
 - 調査の成果物は worktree の外の `/tmp/opencode/i1122/` に置いた（write の tool は worktree の外に書けない。sandbox は `/tmp` への書き込みを許す）。
-- GitHub からの読み取りは `scripts/agent-gh dev api`（GET）と `scripts/agent-gh dev release download` だけにした。素の `gh`・`git clone` は使っていない。追記: 試行用 binary の再現手順（§1.10）を確かめるときに、GitHub の archive を `curl` で 1 回取得した。
+- GitHub からの読み取りは `scripts/agent-gh dev api`（GET）と `scripts/agent-gh dev release download` だけにした。素の `gh`・`git clone` は使っていない。追記: 試行用 binary の再現手順（§1.10）を確かめるときに、GitHub の archive を `curl` で取得した（2026-12-11 に 1 回、2026-12-12 に 1 回）。
 - 第三者の code を sandbox の中で実行した: 依存 crate の build script と proc-macro、build した server、および upstream の release binary（発見だけ）。
 - `mise run verify` は sandbox の中では通らない。報告を置く前の状態で 1 回、初版の報告を置いたあとで 1 回、hatai の決定を反映した追記のあとで 1 回、計 3 回実行した。
   - 1 回目は終了コード 101。`script-test` が `verify-run.test.sh` の 6 件の FAIL で落ちた（`/tmp` の所有者が sandbox の中では uid 65534 に見えるため。Issue #692）。clippy と test の build 中に `target/` の下が消えて `No such file or directory` でも落ちた（消した主体は特定していない）。
@@ -317,3 +318,4 @@ hatai の決定（[Issue #1122 の決定コメント](https://github.com/hatai/P
   - 報告は `docs/worklogs/` の下の文書だけで、落ちた試験はどちらもこの報告を読まない。失敗が報告を置く前の木でも起きることを確かめたので、push は skill `investigate-bug` の手順 5 の例外手順どおり `PELWAY_AGENT_SKIP_VERIFY_GATE=1` を付けて行った。
 - この thread への指示に `Assigned:` 行が無いので、PR の `Implementer:` 行は `model=unknown effort=unknown` にした。起動時の provider と model は `orchestrator_capabilities` の読み取りでは `opencode` / `zai-coding-plan/glm-5.4`。
 - 追記（2026-12-11、hatai の決定のあと）: §1.9 の計測に使った binary の toolchain が Pelway の 1.99.1 ではなかったことを §1.9 の末尾と §1.10 に書き、試行用の binary（§1.10）で計測をやり直した。1 回目の verify で `target/` の下が消えた原因は、verify の実行中に別の shell コマンドを実行したことと読んでいる（この sandbox は shell を起動するごとに worktree の `target` を実ディレクトリへ戻す。Issue #1121 のスレッドが同じ症状を記している。2 回目は verify 中に shell を使わず、消えなかった）。
+- 追記（2026-12-12）: machine の再起動で `/tmp` が消え、計測の生の記録（記録プロキシの log、各実行の JSON、計測の script）と試行用 binary の置き場所が失われた。報告の数字は「再現手順」で取り直せるが、生の記録はもう無い。binary は同じ手順で build し直して `/tmp/opencode/i1122/stage/` に置いた（sha256 が変わった理由は §1.10）。
