@@ -214,7 +214,7 @@ round 4 のレビュー（claude 1 件のセキュリティ must-fix）への対
 
 round 5 のレビュー（claude run 7594217213、codex run 7596214093）で、次の 4 件が must-fix として残った。いずれも、入力の帰属を誤るか、実際にあった push を落とすと、待ち時間の分布と週次ダイジェストの入力が印の無いまま変わるという筋である。
 
-- 同じリポジトリの別ブランチから来た notify の run を、ブランチ名と時刻だけで PR に結び付けていた。
+- 同じリポジトリの別ブランチから来た notify の run を PR に結び付けていた。修正前の照合は表示名の PR 番号・repository ID・PR 作成より前の run の除外で、branch と開区間の照合が欠けていた。
 - B、C、B の順に短時間で push したとき、notify の重複除外または verify だけの連なりの圧縮で最後の B を落としていた。
 - notify で前の push が確定した後でも、verify の run だけで見えた遷移を「最初の push かどうか分からない」ものとして扱っていた。
 - opened の notify で head repository が違う入力を落とす否定形の fixture がなく、round 5 のリポジトリ照合が opened 側でも外れたまま戻る可能性があった。
@@ -285,7 +285,7 @@ push イベント集合は round 5・round 6 の修正前の最終照合と同�
 - 失敗の筋: `[review-request]` の先頭行だけを機械形式とする契約を確かめないと、本文全体の一致に変えたときに正規の委託記録が欠け、push→再レビュー着手の待ち時間が観測不能になる。
   確かめ方: `scripts/tests/review-extract.test.sh` の `extracts review-request delegation comments tied to heads` と `ignores review-request-shaped comments by other authors or malformed bodies`。
 
-テストは先に書き、round 7 の fixture を足して実装を変える前に実行した `bash scripts/tests/review-extract.test.sh` は exit 1 で、2 件の異なる check（pre-range closed PR の opened/synchronize と、最初の verify の `opening_ambiguous`）が失敗した。出力の `FAIL` は 4 行だが、この試験は終了時に失敗名をもう一度一覧するため、同じ 2 件が 2 回ずつ出たものである。修正後は同じ試験ファイルの 92 件の check が exit 0 で通った。
+テストは先に書き、round 7 の fixture を足して実装を変える前に実行した `bash scripts/tests/review-extract.test.sh` は exit 1 で、2 件の異なる check（pre-range closed PR の opened/synchronize と、最初の verify の `opening_ambiguous`）が失敗した。出力の `FAIL` は 4 行だが、この試験は終了時に失敗名をもう一度一覧するため、同じ 2 件が 2 回ずつ出たものである。修正後は同じ試験ファイルの 90 件の check（`grep -cE '^ok   '` の行数）が exit 0 で通った。
 
 ## 過去4週の再照合（round 7 の帰属文脈分離後）
 
@@ -305,3 +305,29 @@ push イベント集合は round 5・round 6 の修正前の最終照合と同�
 5. 改善案: `.agents/skills/write-issue/SKILL.md` の「受け入れ条件の書き方」に「抽出器や集計の修正では、どの round の出力で再測定するかを書く」を足す。
 
 使ったスキル: `implement-issue`（`.agents/skills/implement-issue`）。輸入スキル `tdd` は試行の指定がないため未使用。
+
+## 失敗の筋の見直し（round 8）
+
+round 2 のレビュー（codex run 7644032482）で、同じ秒に記録された notify と verify の並び順で 2 回の push が 4 回と数えられる must-fix が残った。GitHub の workflow run の時刻は秒単位で、同じ push の notify と verify が同じ秒に並ぶ実例（PR #1106）がある。秒が同じレコードの順序は観測できないのに、notify を verify より先に置く決め打ちの並びが、別 push の notify を同じ pushの verify の前に割り込ませ、双方の重複判定を「間に別 head がある」と阻害していた。
+
+- 失敗の筋: 同じ秒に並んだ別 push の notify が、同じ pushの verify を重複判定から外し、1 回の push が notify と verify の 2 件に二重計上される。push 件数と分布の母数が増え、待ち時間の中央値・p95 が静かに歪む。
+  確かめ方: `scripts/tests/review-extract.test.sh` の `does not double count same-second notify and verify runs of the same push`。
+- 失敗の筋（不変の確認）: 厳密に時刻の離れた B・C・B の最後の B は、間の記録が確実に「間にある」と言えるため従来どおり残る。秒の一致する記録だけが「間にある」と言えない扱いになる。
+  確かめ方: 既存の `keeps rapid B C B pushes within the notify dedupe window`、`does not dedupe a verify run across an intervening notify with a different sha`、`keeps a verify-only push back to an earlier head when notify shows a sha change in between` が変わらず通ること。
+
+## 失敗の筋（round 8 の最終）
+
+- 失敗の筋: 秒が同じ notify と verify の順序を種類で決め打ちすると、別 push の notify が同じ pushの verify の前に割り込み、2 回の push が 4 件のイベントに二重計上される。push 件数と分布の母数が増え、待ち時間の中央値・p95 が静かに歪む。
+  確かめ方: `scripts/tests/review-extract.test.sh` の `does not double count same-second notify and verify runs of the same push` と `keeps both same-second pushes as exact notify events without inferred duplicates`。
+- 失敗の筋: 重複判定の「間にある記録」を厳密な時刻で確かめないと、順序の確かめられない記録まで証拠に使い、同じ push の重複を残すか別 push を落とすかが入力の秒の丸めで揺れる。
+  確かめ方: 既存の `keeps rapid B C B pushes within the notify dedupe window`、`does not dedupe a verify run across an intervening notify with a different sha`、`keeps a verify-only push back to an earlier head when notify shows a sha change in between`、`keeps a push returning to an earlier head (B C B) with overlapping verify runs` が変わらず通ること。
+
+テストは先に書き、round 8 の fixture を足して実装を変える前に実行した `bash scripts/tests/review-extract.test.sh` は exit 1 で、新規の 2 件（`does not double count same-second notify and verify runs of the same push` と `keeps both same-second pushes as exact notify events without inferred duplicates`）だけが失敗した。既存の 90 件は変わらず通っていた。修正後は 92 件の check（`grep -cE '^ok   '` の行数）が exit 0 で通った。
+
+round 8 の実装では、GitHub の workflow run の時刻が秒単位で同じ秒の順序が観測できないことを契約として定めた。重複判定で「間にある」と数えるのは、時刻が厳密に両端の間にある別 head の記録だけに限り、どちらかの端と同じ秒の記録は阻害しない。この扱いは main の厳密な時刻比較と同じ方向で、1 秒でも離れていれば B・C・B の最後の B は残り、証拠が両端と同じ秒に潰れる並びだけは同じ push の重複と区別できないものとして重複排除を選ぶ。遷移の走査の並び自体は変えず、重複判定の阻害の判定だけを厳密な時刻に変えた。
+
+## 過去4週の再照合（round 8 の同時刻の重複判定の修正後）
+
+対象は UTC 2026-11-12〜2026-12-09（両端を含む 28 日分）で、コマンドは `scripts/review-extract --start 2026-11-12 --end 2026-12-09 --jobs 16`。round 8 の抽出器（SHA-256 `5cd4cab7ca2033c8723f9df5e6af3e2935dc2169dd95c88a52c520aecf40e265`）で exit 0・stderr 空だった。
+出力 JSON は round 7 の出力とバイト単位で一致し（SHA-256 `710dfc757ed63c54da2d8b9c5b7cb71f4acf7c93947c01fa824f9eb80720f9d0`、11,939,559 bytes、schema version 2・438 件の PR 行）、集計も PR 作成→初回レビュー着手 n=198・中央値 10.8 分・p95 1421.3 分、push→再レビュー着手 n=532・中央値 8.4 分・p95 84.8 分、期間内 push 2301 件（notify 494・verify 1807）、`opening_ambiguous` 306 件とすべて同じだった。
+過去4週の実データでは、別 head の記録が重複判定の両端と同じ秒に潰れる並びは現れず、round 8 の重複判定の厳密化は分布・件数・ソース内訳を変えなかった。同じ push の notify と verify が同じ秒に並ぶ実例（PR #1106）への対応は fixture #159 で確かめた。

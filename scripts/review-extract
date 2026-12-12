@@ -19,17 +19,21 @@ an opening run that never left the creation head is not. When no head has been c
 emitted with `opening_ambiguous: true` because the run cannot be distinguished from the opening run; once an exact notify event
 or kept transition has confirmed a head, later transitions do not receive that marker. Downstream aggregation must state how it
 treats ambiguous events. Each exact notify event drops at most one inferred transition — the nearest same-head transition within
-five minutes, and only when no intervening notify or verify record with a different head lies between the two records — so rapid
-push sequences such as B, C, B within minutes keep the later transitions. Verify runs are attributed to PRs by the
+five minutes, and only when no notify or verify record with a different head lies between the two records. Workflow-run
+timestamps have second resolution, so the order of records sharing one second cannot be observed: a different-head record counts
+as intervening only when its timestamp is strictly between the two records' timestamps, and a record sharing a second with
+either endpoint never blocks the drop. A re-push sequence whose intervening evidence shares a second with either endpoint
+cannot be told apart from same-push duplicates and is treated as one push, while push sequences such as B, C, B whose evidence
+is separated by full seconds keep the later transitions. Verify runs are attributed to PRs by the
 `pull_requests` links on the run when present, but a link counts only when the linked PR was open at the run's time (the API
-populates links for currently open PRs whose head matches, not necessarily the PR that triggered the run); otherwise the run
-falls back to branch attribution. Branch attribution uses the open intervals rebuilt from each PR's timeline (closed, merged
+populates links for currently open PRs whose head matches, not necessarily the PR that triggered the run), and when several
+linked PRs are open at the run's time the run is attributed to each of them; otherwise the run falls back to branch attribution. Branch attribution uses the open intervals rebuilt from each PR's timeline (closed, merged
 and reopened events — a reopened PR's current state alone cannot say whether it was open at an earlier time) and requires the
 run's head repository id to match the PR's head repo id, so same-named branches on different repositories never mix. Open
 intervals are rebuilt not only for output candidate PRs but also for same-branch or linked PRs that can overlap the workflow-run
-fetch window, so a PR closed before the aggregation range still participates in attribution. A run whose time falls in exactly
-one PR's open interval is attributed; runs in overlapping or empty windows are unattributable and dropped, so a closed PR never
-absorbs the runs of a later PR reusing its branch.
+fetch window, so a PR closed before the aggregation range still participates in attribution. In branch attribution and in the notify ownership
+rule, a run whose time falls in exactly one PR's open interval is attributed; runs in overlapping or empty windows are
+unattributable and dropped, so a closed PR never absorbs the runs of a later PR reusing its branch.
 `review_requests` lists unedited pelway-dev[bot] Bot comments whose first line is exactly `[review-request] head: <sha> to: <agent>`;
 it is the closest observable proxy for when a review round started, tied to the reviewed head.
 The top-level `workflow_runs` object records per-workflow fetch status: `ok` or `not-found`. When a workflow does not exist
@@ -646,11 +650,6 @@ def synchronize_events_for_pr(pr, verify_runs, notify_typed, in_period, all_prs,
     for run in relevant:
         merged.append((parse_ts(run["created_at"]), 1, run.get("id") or 0, "verify", run))
     merged.sort(key=lambda item: (item[0], item[1], item[2]))
-    positions = {}
-    for position, item in enumerate(merged):
-        kind = item[3]
-        payload = item[4]
-        positions[(kind, payload.get("run_id") if kind == "notify" else payload.get("id"))] = position
     state = creation_head
     transitions = []
     transition_known = []
@@ -679,16 +678,16 @@ def synchronize_events_for_pr(pr, verify_runs, notify_typed, in_period, all_prs,
             if delta > timedelta(minutes=5):
                 continue
             # 2 件の記録の間に別の sha の記録があれば、同じ push の重複ではなく
-            # いったん離れて戻った別の push なので重複排除しない。
-            notify_position = positions.get(("notify", item.get("run_id")))
-            verify_position = positions.get(("verify", run.get("id")))
-            if notify_position is None or verify_position is None:
-                continue
-            lower = min(notify_position, verify_position)
-            upper = max(notify_position, verify_position)
+            # いったん離れて戻った別の push なので重複排除しない。workflow run の
+            # 時刻は秒単位で、同じ秒の記録どうしの順序は観測できないため、「間にある」
+            # と言えるのは時刻が厳密に両端の間にある記録だけに限る。同じ秒を共有する
+            # 記録は間にあるかどうか確かめられず、重複判定を阻害しない。
+            lower_moment = min(moment, run_moment)
+            upper_moment = max(moment, run_moment)
             invalidated = any(
                 merged_item[4].get("head_sha") != item["head_sha"]
-                for merged_item in merged[lower + 1:upper]
+                and lower_moment < merged_item[0] < upper_moment
+                for merged_item in merged
             )
             if invalidated:
                 continue
