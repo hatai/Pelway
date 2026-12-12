@@ -242,6 +242,195 @@ cp "$DIGEST/2026-11-27-2026-12-03/extract.json" "$RESTORE/2026-11-27-2026-12-03/
 run_tool archive --digest-dir "$RESTORE"
 rc=$?
 check "archive-only week is restored in another worktree" bash -c 'test "$1" -eq 0 && jq -e ".actions[] | select(.action == \"restore\")" "$2" >/dev/null && cmp -s "$3/2026-11-27-2026-12-03/classification.json" "$4/2026-11-27-2026-12-03/classification.json"' _ "$rc" "$ROOT/out.json" "$RESTORE" "$RESTORE/../review-digest-archive"
+REPO_MISMATCH="$ROOT/repo-mismatch/digest"; mkdir -p "$REPO_MISMATCH/2026-11-27-2026-12-03"
+cp "$DIGEST/2026-11-27-2026-12-03/extract.json" "$DIGEST/2026-11-27-2026-12-03/classification.json" "$REPO_MISMATCH/2026-11-27-2026-12-03/"
+jq '.repo = "hatai/Private"' "$REPO_MISMATCH/2026-11-27-2026-12-03/extract.json" >"$REPO_MISMATCH/extract.next" && mv "$REPO_MISMATCH/extract.next" "$REPO_MISMATCH/2026-11-27-2026-12-03/extract.json"
+run_tool archive --digest-dir "$REPO_MISMATCH" --apply --state-issue 1997; rc=$?
+check "extraction from another repository is not archived" bash -c 'test "$1" -ne 0 && test "$(jq "[.[] | select(.issue == 1997)] | length" "$2")" -eq 0 && grep -q "repository mismatch" "$3"' _ "$rc" "$FIXTURE/created-comments.json" "$ROOT/stderr"
+REPO_RESTORE="$ROOT/repo-restore/digest"; mkdir -p "$REPO_RESTORE/2026-11-27-2026-12-03"
+cp "$DIGEST/2026-11-27-2026-12-03/extract.json" "$REPO_RESTORE/2026-11-27-2026-12-03/"
+cp "$REPO_RESTORE/2026-11-27-2026-12-03/extract.json" "$REPO_RESTORE/original-extract.json"
+jq '.repo = "hatai/Private"' "$REPO_RESTORE/2026-11-27-2026-12-03/extract.json" >"$REPO_RESTORE/extract.next" && mv "$REPO_RESTORE/extract.next" "$REPO_RESTORE/2026-11-27-2026-12-03/extract.json"
+run_tool archive --digest-dir "$REPO_RESTORE"; rc=$?
+check "extraction from another repository is not restored" bash -c 'test "$1" -ne 0 && ! test -e "$2/2026-11-27-2026-12-03/classification.json" && test "$(jq -r .repo "$2/2026-11-27-2026-12-03/extract.json")" = hatai/Private' _ "$rc" "$REPO_RESTORE"
+FOREIGN_CACHE="$ROOT/foreign-cache/digest"; mkdir -p "$FOREIGN_CACHE/2026-11-27-2026-12-03" "$FOREIGN_CACHE/../review-digest-archive/2026-11-27-2026-12-03"
+cp "$DIGEST/2026-11-27-2026-12-03/extract.json" "$FOREIGN_CACHE/2026-11-27-2026-12-03/"
+cp "$DIGEST/2026-11-27-2026-12-03/classification.json" "$FOREIGN_CACHE/../review-digest-archive/2026-11-27-2026-12-03/"
+cp "$DIGEST/2026-11-27-2026-12-03/extract.json" "$FOREIGN_CACHE/../review-digest-archive/2026-11-27-2026-12-03/"
+jq '.repo = "hatai/Private"' "$FOREIGN_CACHE/../review-digest-archive/2026-11-27-2026-12-03/extract.json" >"$FOREIGN_CACHE/../review-digest-archive/extract.next" && mv "$FOREIGN_CACHE/../review-digest-archive/extract.next" "$FOREIGN_CACHE/../review-digest-archive/2026-11-27-2026-12-03/extract.json"
+run_tool archive --digest-dir "$FOREIGN_CACHE" --state-issue 1998; rc=$?
+check "cache from another repository is not restored" bash -c 'test "$1" -eq 0 && ! test -e "$2/2026-11-27-2026-12-03/classification.json" && ! jq -e ".actions[] | select(.action == \"restore\")" "$3" >/dev/null' _ "$rc" "$FOREIGN_CACHE" "$ROOT/out.json"
+PARENT_REAL="$ROOT/parent-real"; mkdir -p "$PARENT_REAL/digest/2026-11-27-2026-12-03"
+cp "$DIGEST/2026-11-27-2026-12-03/extract.json" "$PARENT_REAL/digest/2026-11-27-2026-12-03/"
+ln -s "$PARENT_REAL" "$ROOT/parent-link"
+run_tool archive --digest-dir "$ROOT/parent-link/digest"; rc=$?
+check "restore rejects a symlinked digest parent" bash -c 'test "$1" -ne 0 && ! test -e "$2/digest/2026-11-27-2026-12-03/classification.json" && grep -q "symlink" "$3"' _ "$rc" "$PARENT_REAL" "$ROOT/stderr"
+check "digest and cache stay in one parent when the parent is replaced" python3 -I - "$TOOL" "$ROOT" <<'PY'
+import importlib.util, os, sys, types
+from importlib.machinery import SourceFileLoader
+from pathlib import Path
+
+tool, root = sys.argv[1], Path(sys.argv[2])
+parent = root / "race-parent"
+original_parent = root / "race-parent-original"
+replacement_parent = root / "race-parent-replacement"
+(parent / "digest" / "2026-11-27-2026-12-03").mkdir(parents=True)
+replacement_parent.mkdir()
+sys.dont_write_bytecode = True
+loader = SourceFileLoader("review_improvement", tool)
+spec = importlib.util.spec_from_loader(loader.name, loader)
+module = importlib.util.module_from_spec(spec)
+loader.exec_module(module)
+
+real_open_dir_components = module.open_dir_components
+calls = []
+def replacing_open_dir_components(path, label):
+    fd = real_open_dir_components(path, label)
+    calls.append(fd)
+    if len(calls) == 1:
+        os.rename(parent, original_parent)
+        os.rename(replacement_parent, parent)
+    return fd
+module.open_dir_components = replacing_open_dir_components
+
+args = types.SimpleNamespace(digest_dir=str(parent / "digest"))
+try:
+    digest_fd, cache_fd = module.open_digest_and_cache(args)
+except SystemExit:
+    sys.exit(1)
+try:
+    digest_parent = os.stat("..", dir_fd=digest_fd)
+    cache_parent = os.stat("..", dir_fd=cache_fd)
+finally:
+    os.close(cache_fd)
+    os.close(digest_fd)
+same_parent = (digest_parent.st_dev, digest_parent.st_ino) == (cache_parent.st_dev, cache_parent.st_ino)
+sys.exit(0 if same_parent else 1)
+PY
+PARENT_NOWRITE="$ROOT/parent-nowrite"; mkdir -p "$PARENT_NOWRITE/digest" "$PARENT_NOWRITE/review-digest-archive"
+chmod 0500 "$PARENT_NOWRITE"
+run_tool archive --digest-dir "$PARENT_NOWRITE/digest"; rc=$?
+chmod 0700 "$PARENT_NOWRITE"
+check "archive rejects a parent without owner write permission" bash -c 'test "$1" -ne 0 && grep -q "owned and writable" "$2"' _ "$rc" "$ROOT/stderr"
+DOT_INPUT="$ROOT/dot-input/digest"; mkdir -p "$DOT_INPUT"
+cp -R "$DIGEST/2026-11-27-2026-12-03" "$DOT_INPUT/"
+(cd "$DOT_INPUT" && python3 -I "$TOOL" candidates --digest-dir . --through 2026-12-03 --state-issue 1998 --agent-gh "$FIXTURE/agent-gh") >"$ROOT/out.json" 2>"$ROOT/stderr"
+rc=$?
+check "dot digest dir is accepted" bash -c 'test "$1" -eq 0 && jq -e ".actions" "$2" >/dev/null' _ "$rc" "$ROOT/out.json"
+# 復元する分類は cache でなく、今回の保存先 Issue から確認した記録に結び付く。並行する別の保存先の
+# archive が cache を上書きした状態を、cache 更新の無効化と外部記録の事前投入で再現する。
+check "restore uses the verified record when the cache holds another state issue classification" python3 -I - "$TOOL" "$ROOT" "$DIGEST" <<'PY'
+import contextlib, importlib.util, io, json, os, sys, types
+from datetime import date
+from importlib.machinery import SourceFileLoader
+from pathlib import Path
+
+tool, root, source_digest = sys.argv[1], Path(sys.argv[2]), Path(sys.argv[3])
+week = "2026-11-27-2026-12-03"
+base = root / "race-restore"
+digest = base / "digest" / week
+cache = base / "review-digest-archive" / week
+digest.mkdir(parents=True)
+cache.mkdir(parents=True)
+(digest / "extract.json").write_text((source_digest / week / "extract.json").read_text(encoding="utf-8"), encoding="utf-8")
+foreign = {"schema_version": 2, "classifications": [{"finding_id": "f103", "class": "foreign-state-issue-pattern", "root_cause_pattern": "foreign-state-issue-pattern"}], "non_findings": [], "escapees": [], "non_escapees": []}
+(cache / "classification.json").write_text(json.dumps(foreign, ensure_ascii=False) + "\n", encoding="utf-8")
+(cache / "extract.json").write_text((source_digest / week / "extract.json").read_text(encoding="utf-8"), encoding="utf-8")
+current = {"schema_version": 2, "classifications": [{"finding_id": "f103", "class": "current-state-issue-pattern", "root_cause_pattern": "current-state-issue-pattern"}], "non_findings": [], "escapees": [], "non_escapees": []}
+
+sys.dont_write_bytecode = True
+loader = SourceFileLoader("review_improvement", tool)
+spec = importlib.util.spec_from_loader(loader.name, loader)
+module = importlib.util.module_from_spec(spec)
+loader.exec_module(module)
+
+key = (date(2026, 11, 27), date(2026, 12, 3))
+archived_week = {"start": key[0], "end": key[1], "extract": {}, "classification": current, "name": week, "record": {}}
+module.archived_weeks = lambda *a: ({key: archived_week}, {})
+# この run の cache 更新は、並行する別の保存先の run に上書きされて残らない（cache は検証済み記録の写しではない）。
+module.write_archived_cache = lambda *a, **k: None
+
+args = types.SimpleNamespace(digest_dir=str(base / "digest"), repo="hatai/Pelway", state_issue=1995, apply=False, agent_gh=None)
+out = io.StringIO()
+with contextlib.redirect_stdout(out):
+    rc = module.run_archive(args)
+if rc != 0:
+    sys.exit(1)
+restored = json.loads((digest / "classification.json").read_text(encoding="utf-8"))
+if restored == current:
+    sys.exit(0)
+sys.exit(1)
+PY
+SAME_AS_CACHE="$ROOT/same-as-cache"; mkdir -p "$SAME_AS_CACHE/review-digest-archive/2026-11-27-2026-12-03"
+cp "$DIGEST/2026-11-27-2026-12-03/extract.json" "$SAME_AS_CACHE/review-digest-archive/2026-11-27-2026-12-03/"
+cp "$DIGEST/2026-11-27-2026-12-03/extract.json" "$SAME_AS_CACHE/original-extract.json"
+run_tool archive --digest-dir "$SAME_AS_CACHE/review-digest-archive"; rc=$?
+check "archive refuses a digest dir that is the cache dir" bash -c 'test "$1" -ne 0 && cmp -s "$2" "$3" && grep -q "same directory" "$4"' _ "$rc" "$SAME_AS_CACHE/original-extract.json" "$SAME_AS_CACHE/review-digest-archive/2026-11-27-2026-12-03/extract.json" "$ROOT/stderr"
+JUNK_NAMES="$ROOT/junk-names/digest"; mkdir -p "$JUNK_NAMES/2026-13-01-2026-13-07" "$JUNK_NAMES/2026-11-27-2026-12-03"
+cp "$DIGEST/2026-11-27-2026-12-03/extract.json" "$JUNK_NAMES/2026-11-27-2026-12-03/"
+touch "$JUNK_NAMES/2026-14-01-2026-14-07"
+run_tool archive --digest-dir "$JUNK_NAMES"; rc=$?
+check "week-shaped names with invalid dates are skipped" bash -c 'test "$1" -eq 0 && jq -e ".actions[] | select(.action == \"restore\")" "$2" >/dev/null && test -f "$3/2026-11-27-2026-12-03/classification.json"' _ "$rc" "$ROOT/out.json" "$JUNK_NAMES"
+# 初回の走査では正しいリポジトリの抽出が、復元の読み取りの前に別リポジトリへ差し替わる。復元側の照合が
+# 終了コードで失敗を返し、分類を書き込まないことを確かめる。
+check "restore rejects an extraction whose repo changes after the initial scan" python3 -I - "$TOOL" "$ROOT" "$DIGEST" <<'PY'
+import contextlib, importlib.util, io, json, os, sys, types
+from datetime import date
+from importlib.machinery import SourceFileLoader
+from pathlib import Path
+
+tool, root, source_digest = sys.argv[1], Path(sys.argv[2]), Path(sys.argv[3])
+week = "2026-11-27-2026-12-03"
+base = root / "swap-repo"
+digest = base / "digest" / week
+digest.mkdir(parents=True)
+original = (source_digest / week / "extract.json").read_text(encoding="utf-8")
+(digest / "extract.json").write_text(original, encoding="utf-8")
+
+sys.dont_write_bytecode = True
+loader = SourceFileLoader("review_improvement", tool)
+spec = importlib.util.spec_from_loader(loader.name, loader)
+module = importlib.util.module_from_spec(spec)
+loader.exec_module(module)
+
+key = (date(2026, 11, 27), date(2026, 12, 3))
+record_classification = {"schema_version": 2, "classifications": [{"finding_id": "f103", "class": "x", "root_cause_pattern": "y"}], "non_findings": [], "escapees": [], "non_escapees": []}
+archived_week = {"start": key[0], "end": key[1], "extract": {}, "classification": record_classification, "name": week, "record": {}}
+module.archived_weeks = lambda *a: ({key: archived_week}, {})
+
+real_load_weeks = module.load_weeks
+def swapping_load_weeks(digest_fd, repo):
+    weeks = real_load_weeks(digest_fd, repo)
+    # 初回の走査のあと、復元の読み取りの前に抽出元が別リポジトリへ差し替わる。
+    foreign = json.loads(original)
+    foreign["repo"] = "hatai/Private"
+    (digest / "extract.json").write_text(json.dumps(foreign, ensure_ascii=False) + "\n", encoding="utf-8")
+    return weeks
+module.load_weeks = swapping_load_weeks
+
+args = types.SimpleNamespace(digest_dir=str(base / "digest"), repo="hatai/Pelway", state_issue=1995, apply=False, agent_gh=None)
+err = io.StringIO()
+try:
+    with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err):
+        rc = module.run_archive(args)
+except SystemExit:
+    rc = 1
+if rc == 0:
+    sys.exit(1)
+if (digest / "classification.json").exists():
+    sys.exit(1)
+sys.exit(0 if "repository mismatch" in err.getvalue() else 1)
+PY
+CACHE_ROOT_LINK="$ROOT/cache-root-link"; mkdir -p "$CACHE_ROOT_LINK/digest/2026-11-27-2026-12-03" "$CACHE_ROOT_LINK/elsewhere"
+cp "$DIGEST/2026-11-27-2026-12-03/extract.json" "$CACHE_ROOT_LINK/digest/2026-11-27-2026-12-03/"
+ln -s "$CACHE_ROOT_LINK/elsewhere" "$CACHE_ROOT_LINK/review-digest-archive"
+run_tool archive --digest-dir "$CACHE_ROOT_LINK/digest"; rc=$?
+check "archive rejects a symlinked cache root" bash -c 'test "$1" -ne 0 && test -z "$(ls -A "$2")" && grep -q "symlink" "$3"' _ "$rc" "$CACHE_ROOT_LINK/elsewhere" "$ROOT/stderr"
+CACHE_WEEK_LINK="$ROOT/cache-week-link"; mkdir -p "$CACHE_WEEK_LINK/digest/2026-11-27-2026-12-03" "$CACHE_WEEK_LINK/review-digest-archive" "$CACHE_WEEK_LINK/elsewhere"
+cp "$DIGEST/2026-11-27-2026-12-03/extract.json" "$CACHE_WEEK_LINK/digest/2026-11-27-2026-12-03/"
+ln -s "$CACHE_WEEK_LINK/elsewhere" "$CACHE_WEEK_LINK/review-digest-archive/2026-11-27-2026-12-03"
+run_tool archive --digest-dir "$CACHE_WEEK_LINK/digest"; rc=$?
+check "archive rejects a symlinked cache week" bash -c 'test "$1" -ne 0 && test -z "$(ls -A "$2")" && grep -q "symlink" "$3"' _ "$rc" "$CACHE_WEEK_LINK/elsewhere" "$ROOT/stderr"
 # archived 後の rounds で撤回された指摘があっても、復元した週の分類と指摘 id が同じなら正規履歴を競合扱いしない。
 jq '(.prs[0].rounds[0].reviews[] | select(.findings[0].id == "f103") | .findings[0].resolution.evidence) = [{"type": "withdrawn", "url": "https://github.com/hatai/Pelway/pull/103#discussion-withdrawn"}]' "$RESTORE/2026-11-27-2026-12-03/extract.json" >"$RESTORE/extract.next" && mv "$RESTORE/extract.next" "$RESTORE/2026-11-27-2026-12-03/extract.json"
 run_tool archive --digest-dir "$RESTORE" --apply
