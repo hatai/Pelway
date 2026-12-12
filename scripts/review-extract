@@ -38,14 +38,15 @@ member of that cluster, with the creation push (the opened notify's time and hea
 creation-anchored cluster emits no verify event, because every member is indistinguishable from the opening push. Excluded
 duplicates still count as cluster members, and the surviving representative of each non-creation cluster is walked at the
 cluster's latest member timestamp. A representative whose cluster was opened by strict separation is a distinct return
-push and is emitted even when the coarse state walk has already confirmed the same head; other representatives are emitted
-only when no head has been confirmed or when they differ from the confirmed state. The scan order is
+push and is emitted even when the coarse state walk has already confirmed the same head, unless an exact same-head notify
+after that separating evidence has already recorded the return; other representatives are emitted only when no head has
+been confirmed or when they differ from the confirmed state. The scan order is
 kept consistent with those assignments: a notify's position in the walk uses the latest timestamp of the verify runs it
 absorbed when that is later than its own. These timestamps are workflow run creation times with second resolution, so this
 positioning is an ordering convention for records the evidence cannot strictly order, not a verified fact about real-time
 push order: when an absorbed echo lies strictly after a same-second different-head record the push is walked after that
 record, and a cluster split by strict evidence is emitted even if that ordering leaves the confirmed state at the same
-head; output events keep their real timestamps. Verify runs are attributed to PRs by the
+head, subject to the same-notify suppression above; output events keep their real timestamps. Verify runs are attributed to PRs by the
 `pull_requests` links on the run when present, but a link counts only when the linked PR was open at the run's time (the API
 populates links for currently open PRs whose head matches, not necessarily the PR that triggered the run), and when several
 linked PRs are open at the run's time the run is attributed to each of them; otherwise the run falls back to branch attribution. Branch attribution uses the open intervals rebuilt from each PR's timeline (closed, merged
@@ -661,7 +662,9 @@ def synchronize_events_for_pr(pr, verify_runs, notify_typed, in_period, all_prs,
         relevant.append(run)
     relevant.sort(key=lambda item: (item.get("created_at") or "", item.get("id") or 0))
     # notify の実記録を正とし、verify の run は直前の確定状態（creation head・notify・
-    # 保持済みの verify 遷移を時系列で辿ったもの）から sha の変わるものだけを遷移とする。
+    # 保持済みの verify 遷移を時系列で辿ったもの）から sha の変わるものを遷移とする。厳密な
+    # 区切りで開いたクラスタは同じ sha でも遷移にできるが、区切りの後の同じ head の notify が
+    # 復帰を記録済みなら足さない。
     # verify の連続判定に通知で確認できる sha の変化を反映するため、両方の記録を時系列で
     # 一本に辿る。作成時の sha に戻る push は、先行する notify が head を動かしていれば
     # 確定状態と異なるため残る。
@@ -687,12 +690,12 @@ def synchronize_events_for_pr(pr, verify_runs, notify_typed, in_period, all_prs,
     # 確かめる。区切られた候補は、いったん離れて戻った別の push の記録なので残す。
     duplicate_verify_ids = set()
     echo_latest = {}
+    def intervening_moments(head, lower_moment, upper_moment):
+        for merged_item in merged:
+            if merged_item[4].get("head_sha") != head and lower_moment < merged_item[0] < upper_moment:
+                yield merged_item[0]
     def strictly_intervening(head, lower_moment, upper_moment):
-        return any(
-            merged_item[4].get("head_sha") != head
-            and lower_moment < merged_item[0] < upper_moment
-            for merged_item in merged
-        )
+        return any(True for _ in intervening_moments(head, lower_moment, upper_moment))
     for entry in exact:
         moment = parse_ts(entry["occurred_at"])
         head = entry["head_sha"]
@@ -739,9 +742,12 @@ def synchronize_events_for_pr(pr, verify_runs, notify_typed, in_period, all_prs,
     # どれも作成時の push と区別がつかないため、代表も出力しない。
     # 重複として外す verify もクラスタの時刻には数える。外れた verify の時刻が別 head の
     # 復帰を厳密に区切る証拠になることがあり、厳密な区切りで開いたクラスタは、走査の
-    # 確定状態がすでに同じ head のときも別の push として出力する。
+    # 確定状態がすでに同じ head のときも別の push として出力する。ただし、区切る証拠より後で
+    # その verify より前に同じ head の notify が復帰を記録しているときは、その notify が残るため
+    # verify は足さない。
     verify_cluster_max = {}
     verify_cluster_split = {}
+    verify_cluster_split_evidence = {}
     open_clusters = {}
     creation_moment = parse_ts(opened_runs[0]["created_at"]) if opened_runs else None
     def close_verify_cluster(cluster):
@@ -749,6 +755,7 @@ def synchronize_events_for_pr(pr, verify_runs, notify_typed, in_period, all_prs,
             return
         verify_cluster_max[cluster["rep"]] = cluster["max_moment"]
         verify_cluster_split[cluster["rep"]] = cluster["split"]
+        verify_cluster_split_evidence[cluster["rep"]] = cluster["evidence"]
         if cluster["creation"]:
             duplicate_verify_ids.add(cluster["rep"])
     for run in sorted(relevant, key=lambda item: (parse_ts(item["created_at"]), item.get("id") or 0)):
@@ -762,7 +769,7 @@ def synchronize_events_for_pr(pr, verify_runs, notify_typed, in_period, all_prs,
             members = []
             if creation_head is not None and head == creation_head and creation_moment is not None:
                 members.append(creation_moment)
-            cluster = {"members": members, "rep": None, "max_moment": None, "split": False, "creation": bool(members)}
+            cluster = {"members": members, "rep": None, "max_moment": None, "split": False, "creation": bool(members), "evidence": None}
             open_clusters[head] = cluster
         separated = any(
             strictly_intervening(head, min(run_moment, other), max(run_moment, other))
@@ -770,7 +777,14 @@ def synchronize_events_for_pr(pr, verify_runs, notify_typed, in_period, all_prs,
         )
         if separated:
             close_verify_cluster(cluster)
-            cluster = {"members": [], "rep": None, "max_moment": None, "split": True, "creation": False}
+            evidence = max(
+                (
+                    evidence_moment for other in cluster["members"]
+                    for evidence_moment in intervening_moments(head, min(run_moment, other), max(run_moment, other))
+                ),
+                default=None,
+            )
+            cluster = {"members": [], "rep": None, "max_moment": None, "split": True, "creation": False, "evidence": evidence}
             open_clusters[head] = cluster
         if cluster["rep"] is None:
             cluster["rep"] = run_id
@@ -798,6 +812,9 @@ def synchronize_events_for_pr(pr, verify_runs, notify_typed, in_period, all_prs,
             return (effective, moment, order, run_id)
         return (max(moment, verify_cluster_max.get(run_id, moment)), moment, order, run_id)
     merged.sort(key=effective_key)
+    notify_moments = {}
+    for entry in exact:
+        notify_moments.setdefault(entry["head_sha"], []).append(parse_ts(entry["occurred_at"]))
     state = creation_head
     transitions = []
     transition_known = []
@@ -809,8 +826,14 @@ def synchronize_events_for_pr(pr, verify_runs, notify_typed, in_period, all_prs,
             continue
         head = payload.get("head_sha")
         known = state is not None
-        if known and head == state and not verify_cluster_split.get(run_id, False):
-            continue
+        if known and head == state:
+            evidence = verify_cluster_split_evidence.get(run_id)
+            notified = evidence is not None and any(
+                evidence < notify_moment < moment
+                for notify_moment in notify_moments.get(head, [])
+            )
+            if not verify_cluster_split.get(run_id, False) or notified:
+                continue
         transitions.append(payload)
         transition_known.append(known)
         state = head
