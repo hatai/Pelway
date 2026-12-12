@@ -2,4 +2,4 @@
 profile: default
 
 self-hosted-runner:
-  labels: [checklane-*]
+  labels: [checklane-2vcpu-ubuntu-2404, checklane-4vcpu-ubuntu-2404]
