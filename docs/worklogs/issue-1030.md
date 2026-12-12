@@ -228,6 +228,33 @@ round 3 の最終で挙げた筋に加え、修正後の差分では次を確か
 
 使ったスキル: implement-issue
 
+## 実装中の記録（子 PR round 6）
+
+- codex round 3 のレビュー（run=7647725600）は、current head `839eadcde88fd1147046b4c25bc03828f07b29dd` に対する request-changes だった。must-fix は、停止・失敗 JSON を本体 replay の根拠から外すことと、Review mode の独立証跡を出力 JSON と同じ試行へ結び付けることの 2 件。
+- console-only 完了は `findings` または `no_findings` を読めるだけにせず、JSON の `status` が `COMPLETED_CONSOLE_ONLY` で、同じ試行の Actions run/job が success で終わり、post-run hard-fail・unsubmitted review・途中停止・タイムアウトが無いことにした。`CANNOT_TARGET_FIXED_HEAD`・`CANNOT_COMPLETE_WITHOUT_POSTING`・`FAILED` の JSON は本体 replay の根拠にしない。
+- Review mode の独立証跡は、GitHub Actions の再実行で同じ run URL が使われるため、出力 JSON と同じ `run_url` かつ同じ `run_attempt` の証跡に限定した。試行を特定できない証跡では本体 replay を保留する。
+
+## 失敗の筋（子 PR round 6 の最終）
+
+- 失敗の筋: 未実行の console 確認・live replay・GLM judge・CI 移行推奨を済んだ形で書くと、後続 PR の判断が捏造された数字や証拠に依存する。
+  確かめ方: `docs/research/pullfrog-replay-evaluation.md` の状態表・結果・推奨が未実行の項目を未実行のまま示し、数字の入る欄が空または未記録であることを PR レビューで読む。
+- 失敗の筋: console 1件目の失敗を成功や未観察と書き分けずに残すと、固定 head・投稿先・console-only の判断を誤る。
+  確かめ方: 同じファイルの実機確認表が、誤って tour プロンプトを送ったこと、BYOK 401、PR #117 への新規投稿 0 件、agent 未起動のため console-only の可否は未確認であることを Issue #1030 comment 7607140747 へのリンクつきで示すことを読む。
+- 失敗の筋: 評価記録の台紙が PR #1131 の契約と違う項目名や版の組を求めると、live replay で集計器に入らない記録を作る。
+  確かめ方: 台紙の記録項目（固定版・対象 repo/PR・実際にレビューした base/head・`run_url`・`run_attempt`・copy PR 対応表・judge 両段の利用量）が `docs/research/pullfrog-replay-rubric.md` と `scripts/pullfrog-eval-report` の入力名に対応することを PR レビューで読む。
+- 失敗の筋: 同じ Pullfrog 出力を残す別 run に古い match 判定を付け替える、または expected 段をやり直した別の期待指摘に同じ ID で古い match を再利用すると、検出していない指摘を TP にして再現率を水増しできる。
+  確かめ方: `bash scripts/tests/pullfrog-eval-report.test.sh` で、match 段の `run_url` または `run_attempt` が実行記録と違う入力、`expected_sha256` が正規化した期待指摘と違う入力、同じ ID を持つ別の期待指摘への付け替えを拒否することを確かめる。
+- 失敗の筋: judgments 内の execution と match が同じ attempt でも、独立した `runs.json` の実行記録が別 attempt を指すと、run 記録と最終 JSON の合成時の取り違えを見逃す。
+  確かめ方: `bash scripts/tests/pullfrog-eval-report.test.sh` で、`valid.json` と `runs-same-output-new-attempt.json` の組合せが `execution does not match the recorded run` で拒否されることを確かめる。
+- 失敗の筋: match judge が `output_evidence_sha256` を計算した証拠ファイルと別の出力を読むと、ハッシュが一致していても実際に判定した Pullfrog 出力が証跡とずれる。
+  確かめ方: `docs/research/pullfrog-replay-rubric.md` の match judge の入力が、review/comment または console 出力のどちらでも `output_evidence_sha256` を計算した同じ証拠ファイルを指すことを PR レビューで読む。
+- 失敗の筋: `findings` または `no_findings` を読めるだけの JSON を console-only 完了と扱うと、`CANNOT_COMPLETE_WITHOUT_POSTING` や失敗で止まった実行を正常終了と取り違え、投稿を必要とする workflow で本体 replay を始める。
+  確かめ方: `docs/research/pullfrog-replay-evaluation.md` の手順 1 が、JSON の `status` が `COMPLETED_CONSOLE_ONLY` で、同じ試行の Actions run/job が success で、post-run hard-fail・unsubmitted review・途中停止・タイムアウトが無いことを要求し、停止・失敗 JSON を本体 replay の根拠から外していることを読む。
+- 失敗の筋: agent が出力 JSON に書く `mode_selected` と、同じ run URL だけで結び付けた mode 証拠を使うと、GitHub Actions の再実行で初回の Review 証跡と別モードの再実行結果を合成し、Review mode の適合率・再現率に別モードの結果が混ざる。
+  確かめ方: `docs/research/pullfrog-replay-evaluation.md` の手順 1 が、出力 JSON と同じ `run_url` かつ同じ `run_attempt` の `select_mode` 成功応答または切替拒否の `still in "Review"` 記録を要求し、試行を特定できない証跡や自己申告だけの場合は本体 replay を保留することを読む。
+- 失敗の筋: 子 PR の行数や差分を親ブランチ基準のまま見ると、親 PR #1131 のマージ後も親側の採点基盤まで子 PR の差分に数えて scope を誤る。
+  確かめ方: `mise run pr-size` で main 基準の行数を確かめ、PR 本文とレビューでは GitHub の base が `main` であることを確認する。
+
 ## 実装中の記録（子 PR round 5）
 
 - codex round 2 のレビュー（run=7647201952）は、current head `964045ce065cb63be9c3caf4ae2dc626ba908640` に対する request-changes だった。must-fix は runs.json の独立した attempt 照合を固定する否定 fixture と、mode の独立証拠の 2 件で、match judge の入力文と存在しない引用元の nit 2 件も同時に直す。
