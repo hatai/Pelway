@@ -204,6 +204,18 @@ round 3 の最終で挙げた筋に加え、修正後の差分では次を確か
 
 使ったスキル: implement-issue
 
+## 実装者メモ（子 PR round 4）
+
+対象 head: e872e169b5b5f9781a2c811e14fca81d4acf71f9
+
+1. 詰まった箇所: 子 PR round 2 のメモでは live rerun の実例がないため run ID の変化を未確定として省略していたが、round 1 レビューで GitHub Actions の rerun には run URL と同じ識別子を使えないことが指摘された。GitHub Docs で `GITHUB_RUN_ATTEMPT` が最初の実行を 1 として再実行ごとに増えることを確認し、実行証跡と match 段の両方で必須にした。`bash scripts/tests/pullfrog-eval-report.test.sh`（終了コード 0）、`TMPDIR=/dev/shm mise run verify`（終了コード 0、`script-test: 101 tests ok`、398.06 秒、log: `.eval-workspace/issue-1030/verify-child-r4.log`）、`mise run pr-size`（終了コード 0、+276 / -19）。ブランチに merge commit が含まれるため、`agent-gh-resign` は createCommitOnBranch で表現できず、この push は署名なしのまま。
+2. 曖昧だった文: 「console output に instructions の版、レビュー対象の repo と PR、実際にレビューした base/head SHA、発生したエラー、実行結果の JSON を読めること」（`docs/research/pullfrog-replay-execution-request.md`）。出力を読めない場合に copy PR へ進んでよいかは書かれていない。
+3. 仮定と解釈: `run_attempt` は正の整数の JSON number とし、実行証跡と match 段の両方に必須で、値の一致まで要求すると解釈した。ルーブリックの `taxonomy_version` は live replay に使う前の契約確定段階なので 1 のままとした。console output を読めない場合は copy PR へ進まず、本体 repo での replay を止める。copy PR は本体 repo での条件が揃わないときだけの代替とした。
+4. 足りなかった情報・検証手段: 実際の live rerun で保存される console output、pullfrog の分類、投稿内容、copy PR の対応、`.agent-run/pullfrog/config.zai.json`、z.ai API key。
+5. 改善案: `.agents/skills/implement-issue/SKILL.md` のレビュー修正手順に、GitHub Actions の証跡を扱う変更では rerun で不変な run URL だけでなく `GITHUB_RUN_ATTEMPT` も確認対象に含める一文を足す。
+
+使ったスキル: implement-issue, receiving-code-review
+
 ## 実装者メモ（子 PR round 3）
 
 対象 head: 7674687bab42d12facfe67e67b9a7d28914b8696
