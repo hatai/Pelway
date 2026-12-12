@@ -13,8 +13,8 @@ first push within minutes of creation cannot be told apart from the opening run.
 head repository id, and the open interval at the run time identify exactly one PR, and the repository id matches that PR's head
 repo id. This keeps a forked pull request overwriting the notify workflow's run-name from forging exact records, and keeps
 same-branch or closed/reopened PRs from absorbing one another's records. Verify transitions follow a confirmed-state walk: both record streams are read in time order and a verify run becomes
-a transition only when its head differs from the state confirmed so far (the creation head, exact notify events and previously
-kept transitions), so a return to an earlier head — including the creation head — after the head moved is a real push, while
+a transition when its head differs from the state confirmed so far (the creation head, exact notify events and previously
+kept transitions), or when strict different-head evidence opened its cluster. A return to an earlier head — including the creation head — after the head moved is a real push, while
 an opening run that never left the creation head is not. When no head has been confirmed yet, the first verify transition is
 emitted with `opening_ambiguous: true` because the run cannot be distinguished from the opening run; once an exact notify event
 or kept transition has confirmed a head, later transitions do not receive that marker. Downstream aggregation must state how it
@@ -34,18 +34,18 @@ evidence from every candidate already absorbed for that notify — so two verifi
 record are never excluded together, and a time-separated push survives even when the separating record shares a second
 with the notify. Surviving verify runs of one head are deduplicated against each other the same way, clustered per
 head so that a run joins the open cluster only when strictly intervening different-head evidence separates it from no
-member of that cluster, with the creation push (the opened notify's time and head) anchoring the first cluster: a run
-separated even from the creation push alone is a distinct return push, while a run separated from no member cannot be told
-apart from a same-push duplicate and is excluded. Excluded duplicates still count as cluster members, and the surviving
-representative of each cluster is walked at the cluster's latest member timestamp, so a pair of same-head runs strictly
-sandwiching different-head evidence survives as distinct pushes in the output even when the separating evidence is itself
-an excluded duplicate. The scan order is
+member of that cluster, with the creation push (the opened notify's time and head) anchoring the first cluster. The
+creation-anchored cluster emits no verify event, because every member is indistinguishable from the opening push. Excluded
+duplicates still count as cluster members, and the surviving representative of each non-creation cluster is walked at the
+cluster's latest member timestamp. A representative whose cluster was opened by strict separation is a distinct return
+push and is emitted even when the coarse state walk has already confirmed the same head; other representatives are emitted
+only when no head has been confirmed or when they differ from the confirmed state. The scan order is
 kept consistent with those assignments: a notify's position in the walk uses the latest timestamp of the verify runs it
 absorbed when that is later than its own. These timestamps are workflow run creation times with second resolution, so this
 positioning is an ordering convention for records the evidence cannot strictly order, not a verified fact about real-time
 push order: when an absorbed echo lies strictly after a same-second different-head record the push is walked after that
-record and a later strictly separated transition is not dropped as a same-head repeat; output events keep their real
-timestamps. Verify runs are attributed to PRs by the
+record, and a cluster split by strict evidence is emitted even if that ordering leaves the confirmed state at the same
+head; output events keep their real timestamps. Verify runs are attributed to PRs by the
 `pull_requests` links on the run when present, but a link counts only when the linked PR was open at the run's time (the API
 populates links for currently open PRs whose head matches, not necessarily the PR that triggered the run), and when several
 linked PRs are open at the run's time the run is attributed to each of them; otherwise the run falls back to branch attribution. Branch attribution uses the open intervals rebuilt from each PR's timeline (closed, merged
@@ -732,17 +732,25 @@ def synchronize_events_for_pr(pr, verify_runs, notify_typed, in_period, all_prs,
     # verify の厳密な間に別 head の記録が無いとき、後ろの verify は同じ push の重複と区別が
     # つかないため外す。外さないと、走査の並びで head が行き来したように見えるだけの入力
     # （間の記録が両端と同じ秒に潰れる並び）で、後ろの verify が別 push として二重計上される。
-    # 厳密な間に別 head の記録がある組は、いったん離れて戻った別の push なので両方残す。
-    # 基準は直前の verify だけではなく、同じ head のクラスタに入った全件と、作成時の push
-    # （opened の notify の時刻・head）を含める。直前の verify だけでは区別がつかなくても
-    # 作成時の push との厳密な間に別 head の記録が入る復帰は、別の push として残す。
+    # 厳密な間に別 head の記録がある組はクラスタを分ける。作成時の push を含まない
+    # 新しいクラスタの代表は、いったん離れて戻った別の push として残す。基準は直前の
+    # verify だけではなく、同じ head のクラスタに入った全件と、作成時の push
+    # （opened の notify の時刻・head）を含める。作成時の push を含むクラスタの verify は
+    # どれも作成時の push と区別がつかないため、代表も出力しない。
     # 重複として外す verify もクラスタの時刻には数える。外れた verify の時刻が別 head の
-    # 復帰を厳密に区切る証拠になることがあり、残した代表の走査位置をクラスタの最も遅い
-    # 時刻に置くことで、復帰を厳密に区切られた後続の遷移が同じ head の繰り返しとして
-    # 捨てられないようにする。
+    # 復帰を厳密に区切る証拠になることがあり、厳密な区切りで開いたクラスタは、走査の
+    # 確定状態がすでに同じ head のときも別の push として出力する。
     verify_cluster_max = {}
+    verify_cluster_split = {}
     open_clusters = {}
     creation_moment = parse_ts(opened_runs[0]["created_at"]) if opened_runs else None
+    def close_verify_cluster(cluster):
+        if cluster["rep"] is None:
+            return
+        verify_cluster_max[cluster["rep"]] = cluster["max_moment"]
+        verify_cluster_split[cluster["rep"]] = cluster["split"]
+        if cluster["creation"]:
+            duplicate_verify_ids.add(cluster["rep"])
     for run in sorted(relevant, key=lambda item: (parse_ts(item["created_at"]), item.get("id") or 0)):
         if run.get("id") in duplicate_verify_ids:
             continue
@@ -754,16 +762,15 @@ def synchronize_events_for_pr(pr, verify_runs, notify_typed, in_period, all_prs,
             members = []
             if creation_head is not None and head == creation_head and creation_moment is not None:
                 members.append(creation_moment)
-            cluster = {"members": members, "rep": None, "max_moment": None}
+            cluster = {"members": members, "rep": None, "max_moment": None, "split": False, "creation": bool(members)}
             open_clusters[head] = cluster
         separated = any(
             strictly_intervening(head, min(run_moment, other), max(run_moment, other))
             for other in cluster["members"]
         )
         if separated:
-            if cluster["rep"] is not None:
-                verify_cluster_max[cluster["rep"]] = cluster["max_moment"]
-            cluster = {"members": [], "rep": None, "max_moment": None}
+            close_verify_cluster(cluster)
+            cluster = {"members": [], "rep": None, "max_moment": None, "split": True, "creation": False}
             open_clusters[head] = cluster
         if cluster["rep"] is None:
             cluster["rep"] = run_id
@@ -774,8 +781,7 @@ def synchronize_events_for_pr(pr, verify_runs, notify_typed, in_period, all_prs,
             cluster["members"].append(run_moment)
             cluster["max_moment"] = max(cluster["max_moment"], run_moment)
     for cluster in open_clusters.values():
-        if cluster["rep"] is not None:
-            verify_cluster_max[cluster["rep"]] = cluster["max_moment"]
+        close_verify_cluster(cluster)
     # 走査の並びは、重複に割り当てた verify の時刻と整合させる。notify が重複として
     # 割り当てた verify のうち最も遅い時刻、verify のクラスタでは重複を含む最も遅い時刻を、
     # その push の確定の効く時刻とみなし、並び位置に使う。記録の時刻は workflow run の作成時刻で秒単位のため、
@@ -803,7 +809,7 @@ def synchronize_events_for_pr(pr, verify_runs, notify_typed, in_period, all_prs,
             continue
         head = payload.get("head_sha")
         known = state is not None
-        if known and head == state:
+        if known and head == state and not verify_cluster_split.get(run_id, False):
             continue
         transitions.append(payload)
         transition_known.append(known)
