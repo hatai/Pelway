@@ -24,7 +24,7 @@ def write(name, value):
     (root / name).write_text(json.dumps(value, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 def pull(number, updated, body="", merged=None, title=None, created=None, branch=None, repoid=999):
     return {"number": number, "html_url": f"https://github.com/hatai/Pelway/pull/{number}", "updated_at": updated, "state": "closed",
-            "created_at": created or "2026-11-01T00:00:00Z", "head": {"ref": branch or f"agent/test-{number}", "sha": "0" * 40, "repo": {"id": repoid}},
+            "created_at": created or "2026-11-01T00:00:00Z", "closed_at": merged or updated, "head": {"ref": branch or f"agent/test-{number}", "sha": "0" * 40, "repo": {"id": repoid}},
             "body": body, "merged_at": merged, "title": title or f"PR {number}", "merge_commit_sha": (f"{number:040x}" if merged else None)}
 def review(number, rid, user, state, submitted, commit, body, linked=True):
     item = {"id": rid, "user": user, "state": state, "submitted_at": submitted, "commit_id": commit, "body": body}
@@ -72,7 +72,7 @@ verify_days = {
         workflow_run(6502, "2026-11-10T10:30:00Z", "agent/test-146", "yy" * 20),
         workflow_run(6601, "2026-11-10T09:30:00Z", "agent/test-147", "zz" * 20),
         workflow_run(6602, "2026-11-10T11:00:00Z", "agent/test-147", "z" * 39 + "1"),
-        workflow_run(6410, "2026-11-10T10:00:03Z", "agent/test-148", "b" * 39 + "a1"),
+        workflow_run(6410, "2026-11-10T10:00:00Z", "agent/test-148", "b" * 39 + "a1"),
         workflow_run(6411, "2026-11-10T10:01:00Z", "agent/test-148", "c" * 39 + "c1"),
         workflow_run(6412, "2026-11-10T10:02:00Z", "agent/test-148", "b" * 39 + "a1"),
         workflow_run(6420, "2026-11-10T09:01:30Z", "agent/test-149", "x" * 39 + "x1"),
@@ -82,6 +82,7 @@ verify_days = {
         workflow_run(6440, "2026-11-10T11:00:00Z", "agent/test-154", "a" * 39 + "a5"),
         workflow_run(6450, "2026-11-10T10:02:00Z", "agent/test-155", "b" * 39 + "b9"),
         workflow_run(6460, "2026-11-10T10:02:00Z", "agent/test-156", "c" * 39 + "c7"),
+        workflow_run(6470, "2026-11-10T09:00:00Z", "agent/prestart-shared", "d" * 40),
     ],
     "2026-11-13": [
         workflow_run(6303, "2026-11-13T10:00:00Z", "agent/shared-x", "cc" * 20),
@@ -103,6 +104,12 @@ overflow_days["2026-11-20"] = [
 ]
 write_runs("verify-runs-plus-overflow.json", overflow_days)
 notify_days = {
+    "2026-11-01": [
+        workflow_run(7470, "2026-11-01T09:00:03Z", "agent/prestart-shared", "p" * 40, title="notify #158 opened"),
+    ],
+    "2026-11-03": [
+        workflow_run(7471, "2026-11-03T10:00:00Z", "agent/prestart-shared", "d" * 40, title="notify #158 synchronize"),
+    ],
     "2026-11-10": [
         workflow_run(7401, "2026-11-10T10:00:01Z", "agent/test-145", "bb" * 19 + "bb01", title="notify #145 synchronize"),
         workflow_run(7402, "2026-11-10T09:00:04Z", "agent/test-145", "aa" * 19 + "aa01", title="notify #145 opened"),
@@ -158,6 +165,8 @@ write("pulls.json", [
     pull(149, "2026-11-17T12:00:00Z", created="2026-11-10T09:00:00Z", branch="agent/test-149"),
     pull(150, "2026-11-17T12:00:00Z", created="2026-11-17T09:00:00Z", branch="agent/test-153"),
     pull(156, "2026-11-17T12:00:00Z", created="2026-11-10T09:00:00Z", branch="agent/test-156"),
+    pull(157, "2026-11-05T12:00:00Z", created="2026-10-20T09:00:00Z", branch="agent/prestart-shared"),
+    pull(158, "2026-11-17T12:00:00Z", created="2026-11-01T09:00:00Z", branch="agent/prestart-shared"),
 ])
 review_round1 = "Verdict: request-changes\nReviewed: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n\n## must-fix\n- scripts/foo.sh:12 抽出スクリプトが無い。直し方: scripts/review-extract を足す\n- docs/agents/review-finding-classes.md:1 分類表が無い。直し方: 正本を足す\n\n## 別 Issue\n- scripts/foo.sh:30 週次集計は別 Issue に回す\n\n## nit\n- scripts/foo.sh:20 出力の並びをそろえる\n\n## 検査（PR のチェック）\n- mise run verify: pass\n- pr-size: pass\n\n<!-- reviewer-version: instructions=bad action=bad model=bad taxonomy=bad -->\n<!-- reviewer-version: instructions=0123456789abcdef0123456789abcdef01234567 action=none model=gpt-6.1-terra taxonomy=1 -->\nReviewer: agent=codex model=gpt-6.1-terra effort=low run=7001\n"
 review_round2 = "Verdict: approve\nReviewed: bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\n\n## must-fix\n- なし\n\n## nit\n- なし\n\n<!-- reviewer-version: instructions=stale action=stale model=stale taxonomy=stale -->\n## 後の確認\n- scripts/foo.sh:12 撤回: 指摘の前提だった配置の読み違いが分かった\n- docs/agents/review-finding-classes.md:1 反論受入: 実装側の根拠を確認した\n\nReviewer: agent=codex model=gpt-6.1-terra effort=high run=7002\n"
@@ -218,7 +227,7 @@ write("comments-123.json", [
     comment(123, 803, QA_BOT, "2026-11-15T13:00:00Z", qa_pass),
     comment(123, 804, QA_BOT, "2026-11-15T14:00:00Z", "QA: fail\nsha: bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\nrun: https://github.com/hatai/Pelway/actions/runs/99999\n", updated="2026-11-15T14:30:00Z"),
     comment(123, 805, {"login": "hatai", "type": "User"}, "2026-11-15T15:00:00Z", "QA: fail\nsha: bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\nrun: https://github.com/hatai/Pelway/actions/runs/88888\n"),
-    comment(123, 807, DEV_BOT, "2026-11-10T11:05:00Z", "[review-request] head: " + "b" * 40 + " to: codex"),
+    comment(123, 807, DEV_BOT, "2026-11-10T11:05:00Z", "[review-request] head: " + "b" * 40 + " to: codex\n\n本文の続き"),
     comment(123, 808, QA_BOT, "2026-11-10T11:06:00Z", "[review-request] head: " + "b" * 40 + " to: codex\n"),
     comment(123, 809, DEV_BOT, "2026-11-10T11:07:00Z", "[review-request] head: " + "c" * 40 + " to: codex 追記"),
     comment(123, 810, DEV_BOT, "2026-11-10T11:08:00Z", "[review-request] head: " + "b" * 40 + " to: codex", updated="2026-11-10T11:09:00Z"),
@@ -263,7 +272,7 @@ write("comments-127.json", [
     comment(127, 902, DEV_BOT, "2026-11-17T08:00:00Z", round1),
     comment(127, 903, DEV_BOT, "2026-11-17T09:00:00Z", round2, updated="2026-11-17T09:30:00Z"),
 ])
-for number in (135, 136, 137, 138, 139, 140, 141, 142, 144, 145, 146, 147, 148, 149, 150, 153, 154, 155, 156):
+for number in (135, 136, 137, 138, 139, 140, 141, 142, 144, 145, 146, 147, 148, 149, 150, 153, 154, 155, 156, 157, 158):
     write(f"reviews-{number}.json", [])
     write(f"comments-{number}.json", [])
 write("reviews-143.json", [])
@@ -273,7 +282,7 @@ for number in (143, 144, 145, 146, 147):
         review(number, 2000 + number, REVIEW_BOT, "APPROVED", "2026-11-16T10:00:00Z", "a" * 40, VBMIN),
     ])
 write("files-143.json", [])
-for number in list(range(122, 157)):
+for number in list(range(122, 159)):
     write(f"timeline-{number}.json", [])
 def tl_event(kind, when, eid):
     return {"event": kind, "created_at": when, "id": eid}
@@ -287,6 +296,12 @@ write("timeline-144.json", [
 ])
 write("timeline-145.json", [
     tl_event("closed", "2026-11-12T12:00:00Z", 1),
+])
+write("timeline-157.json", [
+    tl_event("closed", "2026-11-05T12:00:00Z", 1),
+])
+write("timeline-158.json", [
+    tl_event("closed", "2026-11-18T12:00:00Z", 1),
 ])
 write("files-135.json", [{"filename": "docs/worklogs/bugs/legacy-assignment-rows/report.md", "status": "added"}])
 write("files-136.json", [{"filename": "docs/worklogs/bugs/old-report/report.md", "status": "added"}])
@@ -351,18 +366,26 @@ esac
 AGENTGH
 chmod +x "$FAKE/scripts/agent-gh"
 : >"$FIXTURE/calls.log"
+run_extract_range() {
+  local start="$1" end="$2" out="$3"
+  (cd "$ROOT" && env FIXTURE="$FIXTURE" FIXTURE_REVERSED="${FIXTURE_REVERSED:-}" FIXTURE_OVERFLOW="${FIXTURE_OVERFLOW:-}" FIXTURE_WF404="${FIXTURE_WF404:-}" FIXTURE_WF500="${FIXTURE_WF500:-}" python3 -I "$FAKE/scripts/review-extract" --start "$start" --end "$end") >"$out" 2>"$ROOT/stderr"
+}
 run_extract() {
-  (cd "$ROOT" && env FIXTURE="$FIXTURE" FIXTURE_REVERSED="${FIXTURE_REVERSED:-}" FIXTURE_OVERFLOW="${FIXTURE_OVERFLOW:-}" FIXTURE_WF404="${FIXTURE_WF404:-}" FIXTURE_WF500="${FIXTURE_WF500:-}" python3 -I "$FAKE/scripts/review-extract" --start 2026-11-01 --end 2026-11-30) >"$1" 2>"$ROOT/stderr"
+  run_extract_range 2026-11-01 2026-11-30 "$1"
 }
 check() {
   local name="$1"; shift
   if "$@"; then printf 'ok   %s\n' "$name"; else printf 'FAIL %s\n' "$name"; failures+=("$name"); fi
 }
 jqok() { jq -e "$1" "$ROOT/out.json" >/dev/null; }
+jqpre() { jq -e "$1" "$ROOT/out-prestart.json" >/dev/null; }
 run_extract "$ROOT/out.json"
 rc=$?
+run_extract_range 2026-11-10 2026-11-30 "$ROOT/out-prestart.json"
+prestart_rc=$?
 check "extract exits 0" test "$rc" -eq 0
-check "selects PRs created, pushed, reviewed or QAed in the range" jqok '.prs | map(.number) == [123,124,125,126,127,128,129,130,131,134,135,136,137,138,139,140,141,142,143,144,145,146,147,148,149,150,153,154,155,156]'
+check "pre-start extraction exits 0" test "$prestart_rc" -eq 0
+check "selects PRs created, pushed, reviewed or QAed in the range" jqok '.prs | map(.number) == [123,124,125,126,127,128,129,130,131,134,135,136,137,138,139,140,141,142,143,144,145,146,147,148,149,150,153,154,155,156,158]'
 check "excludes PRs with activity only outside the period" jqok '([.prs[].number] | index(132) == null) and ([.prs[].number] | index(133) == null)'
 check "marks out-of-period reviews and QA in a mixed PR" jqok '.prs[] | select(.number == 134) | .rounds[0].reviews[0].in_period == true and .qa_verdicts[0].in_period == true'
 check "does not count out-of-period activity in a mixed PR" jqok '.prs[] | select(.number == 134) | .in_period_round_count == 1 and ([.rounds[].reviews[] | select(.in_period == false)] | length == 1) and ([.qa_verdicts[] | select(.in_period == false)] | length == 1)'
@@ -380,6 +403,8 @@ check "attributes same-branch runs to the PR open at the run time using reopen h
 check "attributes a run in the reopened gap to the then-open same-branch PR" jqok '(.prs[] | select(.number == 144) | .synchronize_events | map(.run_id) == [6303]) and (.prs[] | select(.number == 143) | [.synchronize_events[].run_id] | any(. == 6303) | not)'
 check "drops a notify run for a same-branch PR that was not open then" jqok '(.prs[] | select(.number == 143) | [.synchronize_events[].run_id] | any(. == 7460) | not) and (.prs[] | select(.number == 144) | [.synchronize_events[].run_id] | any(. == 7460) | not)'
 check "drops a notify run after its PR closed" jqok '.prs[] | select(.number == 145) | [.synchronize_events[].run_id] | any(. == 7461) | not'
+check "drops opened and synchronize notify events overlapping a pre-range closed same-branch PR" jqpre '(.prs[] | select(.number == 158) | [.synchronize_events[].run_id]) as $ids | ($ids | index(7470) == null) and ($ids | index(7471) == null)'
+check "keeps the first in-period verify opening-ambiguous when overlapping notify is ambiguous" jqpre '(.prs[] | select(.number == 158) | .synchronize_events | map(.run_id)) == [6470] and (.prs[] | select(.number == 158) | .synchronize_events[0].opening_ambiguous == true)'
 check "drops runs outside every open window on a shared branch" jqok '[.prs[].synchronize_events[].run_id] | index(6304) == null'
 check "drops a same-branch run whose head repository does not match the PR repo" jqok '[.prs[].synchronize_events[].run_id] | index(6308) == null'
 check "ignores pull request links to a PR not yet open at the run time" jqok '(.prs[] | select(.number == 144) | [.synchronize_events[].run_id] | any(. == 6301 or . == 6302) | not) and (.prs[] | select(.number == 143) | [.synchronize_events[].run_id] | all(. != 6303))'

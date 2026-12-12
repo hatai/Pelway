@@ -240,7 +240,7 @@ round 5 のレビューで残った 4 件と、親 PR #1097 の round 6 レビ�
 5. 改善案: `scripts/red-check` を使う検証記録では、重ねたファイルと重ねなかったファイルをコマンドと一緒に書く。積層ブランチでは `gh-merge-base` をどう設定したかを、恒久設定か一時設定かも含めて実装者メモに残す。
 
 親 PR #1097 の codex approve に残った `[文書のずれ]` 3 件は、hatai の未編集の決定（https://github.com/hatai/Pelway/issues/1027#issuecomment-7621873592 ）で子 PR の基準へ移した。skill `implement-issue` 手順 9 の既定（親 PR で直して再レビュー）からの逸脱は、親 PR の head を固定したまま進め、この子 PR で説明文と実装の対応をそろえる範囲に限る。
-`scripts/review-extract` 冒頭の通知帰属と B/C/B の説明は、この子 PR の帰属・重複判定の実装で説明どおりになったため本文は変えない。
+`scripts/review-extract` 冒頭の通知帰属は、この子 PR の実装どおり branch・repository・open 区間の一意な組にそろえた。B/C/B と `opening_ambiguous` の説明は、子 PR の round 1 レビューで不足が分かり、作業 round 7 で実装どおりに更新した。
 `scripts/review-extract` 冒頭の 404 の説明は失敗文の `404` / `Not Found` 判定にそろえ、round 5 の失敗の筋の確かめ方は opened の否定 fixture `drops an opened notify run whose head repository does not match the PR repo` も明示した。
 
 使ったスキル: `implement-issue`（`.agents/skills/implement-issue`）。輸入スキル `tdd` は試行の指定がないため未使用。
@@ -266,3 +266,29 @@ round 5 のレビューで残った 4 件と、親 PR #1097 の round 6 レビ�
 `review_requests` は厳密化前の 1341 件から 1236 件に減り、作成→初回レビュー着手は n=198・中央値 10.8 分・p95 1421.3 分、push→再レビュー着手は n=532・中央値 8.4 分・p95 84.8 分だった。
 期間内作成 PR 435 件のうち委託記録の無いものは 237 件（記録開始前 82 件、開始後 155 件）。期間内 push 2301 件のうち分布に入ったのは 532 件、委託記録の無いものは 1463 件（5 分以内に次の push で置き換わったものを 660 件含む）、`opening_ambiguous` は 306 件だった。
 push イベント集合は round 5・round 6 の修正前の最終照合と同じ 2301 件で、ソース内訳は notify 494 件・verify 1807 件。分布の変化は `[review-request]` の厳密化によるもので、2026-12-09 終了時点で未委託の区間は右側打ち切りである。
+
+## 失敗の筋の見直し（round 7）
+
+- 失敗の筋: 出力対象の PR と帰属判定に使う PR を同じ集合にすると、集計開始前に閉じた同じ repo・branch の PR の開区間を見落とし、期間内に残る PR の opened・synchronize を一意な通知と誤判定する。最初の verify が確定済みの head と同じ扱いで消えたり、開いた時点が不明なのに `opening_ambiguous` が付かなくなったりする。
+  確かめ方: `scripts/tests/review-extract.test.sh` の `drops opened and synchronize notify events overlapping a pre-range closed same-branch PR` と `keeps the first in-period verify opening-ambiguous when overlapping notify is ambiguous`。
+- 失敗の筋: 通知の重複排除の fixture を通知より後の verify だけにすると、同じ head の候補が通知の前後に両方ある順序を確かめられず、B・C・B の最後の B を落とす、または最初の B と二重に数える回帰を見逃す。
+  確かめ方: `scripts/tests/review-extract.test.sh` の `keeps rapid B C B pushes within the notify dedupe window`。
+- 失敗の筋: `[review-request]` の fixture を 1 行だけにすると、先頭行が完全一致すれば本文の続きがあっても採用する契約を確かめられず、抽出器を本文全体の一致に変えたときに正規の委託記録が欠ける。
+  確かめ方: `scripts/tests/review-extract.test.sh` の `extracts review-request delegation comments tied to heads` と `ignores review-request-shaped comments by other authors or malformed bodies`。
+
+## 失敗の筋（round 7 の最終）
+
+- 失敗の筋: 出力対象の PR と帰属判定に使う PR を同じ集合にすると、集計開始前に閉じた同じ repo・branch の PR の開区間を見落とし、期間内に残る PR の opened・synchronize を一意な通知と誤判定する。最初の verify が確定済みの head と同じ扱いで消えたり、開いた時点が不明なのに `opening_ambiguous` が付かなくなったりする。
+  確かめ方: `scripts/tests/review-extract.test.sh` の `drops opened and synchronize notify events overlapping a pre-range closed same-branch PR` と `keeps the first in-period verify opening-ambiguous when overlapping notify is ambiguous`。
+- 失敗の筋: 通知の重複排除で同じ head の verify が通知の前後に両方ある順序を確かめないと、B・C・B の最後の B を落とす、または最初の B と二重に数える回帰を見逃す。
+  確かめ方: `scripts/tests/review-extract.test.sh` の `keeps rapid B C B pushes within the notify dedupe window`。
+- 失敗の筋: `[review-request]` の先頭行だけを機械形式とする契約を確かめないと、本文全体の一致に変えたときに正規の委託記録が欠け、push→再レビュー着手の待ち時間が観測不能になる。
+  確かめ方: `scripts/tests/review-extract.test.sh` の `extracts review-request delegation comments tied to heads` と `ignores review-request-shaped comments by other authors or malformed bodies`。
+
+テストは先に書き、round 7 の fixture を足して実装を変える前に実行した `bash scripts/tests/review-extract.test.sh` は exit 1 で、2 件の異なる check（pre-range closed PR の opened/synchronize と、最初の verify の `opening_ambiguous`）が失敗した。出力の `FAIL` は 4 行だが、この試験は終了時に失敗名をもう一度一覧するため、同じ 2 件が 2 回ずつ出たものである。修正後は同じ試験ファイルの 92 件の check が exit 0 で通った。
+
+## 過去4週の再照合（round 7 の帰属文脈分離後）
+
+対象は UTC 2026-11-12〜2026-12-09（両端を含む 28 日分）で、コマンドは `scripts/review-extract --start 2026-11-12 --end 2026-12-09 --jobs 16`。round 7 の抽出器（SHA-256 `dd2f7e7c6bc8e10408a44db04d1d7b19868c8c53460ed7d97eae7c134b8a105f`）で exit 0・stderr 空、出力 JSON は schema version 2・438 件の PR 行・SHA-256 `710dfc757ed63c54da2d8b9c5b7cb71f4acf7c93947c01fa824f9eb80720f9d0` だった。
+集計の定義は round 3・round 6 と同じで、PR 作成→初回レビュー着手は n=198・中央値 10.8 分・p95 1421.3 分、push→再レビュー着手は n=532・中央値 8.4 分・p95 84.8 分だった。期間内作成 PR 435 件のうち委託記録の無いものは 237 件（記録開始前 82 件、開始後 155 件）、期間内 push 2301 件のうち分布に入ったのは 532 件、委託記録の無いものは 1463 件（5 分以内に次の push で置き換わったものを 660 件含む）、`opening_ambiguous` は 306 件、ソース内訳は notify 494 件・verify 1807 件だった。
+これらは round 6 の最終記録と同じで、round 7 の出力対象と帰属文脈の分離は、過去4週の分布・`opening_ambiguous` 件数・push イベントの件数とソース内訳を変えなかった。期間内の `[review-request]` は 1209 件だった。round 6 の記録の 1236 件は期間外を含む当時の抽出済み件数で、今回の抽出では期間外を含む総数は 1237 件である。

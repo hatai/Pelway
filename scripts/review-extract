@@ -5,27 +5,31 @@ usage: scripts/review-extract --start YYYY-MM-DD --end YYYY-MM-DD [--repo OWNER/
 
 Finding rows are syntactic candidates from the finding sections. The weekly classifier decides whether each row is an actual finding or a non-finding record left in those sections. Dates are inclusive UTC calendar dates. A PR is included when it was created in the range, has a push in the range, or has team review activity or a valid QA verdict
 in the range (PRs without any review or QA still appear so review-wait measurement can count them); all of its team reviews are then emitted. Each PR row carries `created_at`, `synchronize_events`, and `review_requests`.
-A synchronize event is exact when the notify-grokbot workflow recorded `notify #<PR> synchronize`; every distinct notify run is
-kept even when several pushes share one head. Because that workflow did not cover the whole history, older events are inferred
-from verify workflow runs at each head change after creation. The creation head is exact when `notify #<PR> opened` records it,
-only; there is no inference from early runs, because a fast first push within minutes of creation cannot be told apart from the
-opening run. Notify runs count only when the run's head repository id matches the PR's head repo id, so a forked pull request
-overwriting the notify workflow's run-name cannot forge exact records. Verify transitions follow a confirmed-state walk: both
-record streams are read in time order and a verify run becomes a transition only when its head differs from the state confirmed
-so far (the creation head, exact notify events and previously kept transitions), so a return to an earlier head — including the
-creation head — after the head moved is a real push, while an opening run that never left the creation head is not. When the
-creation head is unknown, the first transition is emitted with `opening_ambiguous: true`
-because the run cannot be distinguished from the opening run; downstream aggregation must state how it treats such events.
-Each exact notify event drops at most one inferred transition — the nearest same-head transition within five minutes, and only
-when no exact notify event with a different head lies between the two records — so rapid push sequences such as B, C, B within
-minutes keep the later transitions. Verify runs are attributed to PRs by the
+A synchronize event is exact when the notify-grokbot workflow recorded `notify #<PR> synchronize` and the run passes the
+ownership rule below; every distinct owned notify run is kept even when several pushes share one head. Because that workflow did
+not cover the whole history, older events are inferred from verify workflow runs at each head change after creation. The creation
+head is exact only when an owned `notify #<PR> opened` run records it; there is no inference from early runs, because a fast
+first push within minutes of creation cannot be told apart from the opening run. A notify run is owned only when its head branch,
+head repository id, and the open interval at the run time identify exactly one PR, and the repository id matches that PR's head
+repo id. This keeps a forked pull request overwriting the notify workflow's run-name from forging exact records, and keeps
+same-branch or closed/reopened PRs from absorbing one another's records. Verify transitions follow a confirmed-state walk: both record streams are read in time order and a verify run becomes
+a transition only when its head differs from the state confirmed so far (the creation head, exact notify events and previously
+kept transitions), so a return to an earlier head — including the creation head — after the head moved is a real push, while
+an opening run that never left the creation head is not. When no head has been confirmed yet, the first verify transition is
+emitted with `opening_ambiguous: true` because the run cannot be distinguished from the opening run; once an exact notify event
+or kept transition has confirmed a head, later transitions do not receive that marker. Downstream aggregation must state how it
+treats ambiguous events. Each exact notify event drops at most one inferred transition — the nearest same-head transition within
+five minutes, and only when no intervening notify or verify record with a different head lies between the two records — so rapid
+push sequences such as B, C, B within minutes keep the later transitions. Verify runs are attributed to PRs by the
 `pull_requests` links on the run when present, but a link counts only when the linked PR was open at the run's time (the API
 populates links for currently open PRs whose head matches, not necessarily the PR that triggered the run); otherwise the run
 falls back to branch attribution. Branch attribution uses the open intervals rebuilt from each PR's timeline (closed, merged
 and reopened events — a reopened PR's current state alone cannot say whether it was open at an earlier time) and requires the
-run's head repository id to match the PR's head repo id, so same-named branches on different repositories never mix. A run
-whose time falls in exactly one PR's open interval is attributed; runs in overlapping or empty windows are unattributable
-and dropped, so a closed PR never absorbs the runs of a later PR reusing its branch.
+run's head repository id to match the PR's head repo id, so same-named branches on different repositories never mix. Open
+intervals are rebuilt not only for output candidate PRs but also for same-branch or linked PRs that can overlap the workflow-run
+fetch window, so a PR closed before the aggregation range still participates in attribution. A run whose time falls in exactly
+one PR's open interval is attributed; runs in overlapping or empty windows are unattributable and dropped, so a closed PR never
+absorbs the runs of a later PR reusing its branch.
 `review_requests` lists unedited pelway-dev[bot] Bot comments whose first line is exactly `[review-request] head: <sha> to: <agent>`;
 it is the closest observable proxy for when a review round started, tied to the reviewed head.
 The top-level `workflow_runs` object records per-workflow fetch status: `ok` or `not-found`. When a workflow does not exist
@@ -774,7 +778,7 @@ def extract(args):
             verify_runs_by_number.get(number, []),
             notify_runs,
             in_period,
-            list(by_number.values()),
+            attribution_prs,
             intervals_by_number,
         )
         created_in_period = in_period(pr.get("created_at") or "")
@@ -850,14 +854,50 @@ def extract(args):
         workflow_status["verify.yml"] = "not-found" if verify_runs is None else "ok"
         workflow_status["notify-grokbot.yml"] = "not-found" if notify_run_list is None else "ok"
         intervals_by_number = {}
+        run_window_start_dt = utc_day(run_window_start)
+        run_branches = set()
+        linked_numbers = set()
+        for run in (verify_runs or []) + (notify_run_list or []):
+            if not isinstance(run, dict):
+                continue
+            branch = run.get("head_branch")
+            if branch:
+                run_branches.add(branch)
+            for item in (run.get("pull_requests") or []):
+                if isinstance(item, dict) and isinstance(item.get("number"), int):
+                    linked_numbers.add(item["number"])
+        candidate_numbers = {pr.get("number") for pr in candidates}
+        def may_overlap_run_window(pr):
+            created_raw = pr.get("created_at") or ""
+            if created_raw and parse_ts(created_raw) >= end_exclusive:
+                return False
+            if (pr.get("state") or "") == "open":
+                return True
+            closed_raw = pr.get("closed_at") or pr.get("merged_at") or ""
+            if closed_raw and parse_ts(closed_raw) < run_window_start_dt:
+                return False
+            return True
+        attribution_prs = []
+        seen_attribution_numbers = set()
+        for pr in sorted(by_number.values(), key=lambda item: item.get("number") or 0):
+            number = pr.get("number")
+            if not isinstance(number, int) or number in seen_attribution_numbers:
+                continue
+            branch = (pr.get("head") or {}).get("ref")
+            is_candidate = number in candidate_numbers
+            is_context = (number in linked_numbers or branch in run_branches) and may_overlap_run_window(pr)
+            if not (is_candidate or is_context):
+                continue
+            attribution_prs.append(pr)
+            seen_attribution_numbers.add(number)
         def fetch_timeline(candidate):
             return candidate.get("number"), api_paginated(agent_gh, f"repos/{args.repo}/issues/{candidate.get('number')}/timeline", {})
         with ThreadPoolExecutor(max_workers=args.jobs) as pool:
-            for number, events in pool.map(fetch_timeline, candidates):
+            for number, events in pool.map(fetch_timeline, attribution_prs):
                 created = parse_ts((by_number[number].get("created_at") or "")) if by_number.get(number, {}).get("created_at") else None
                 if created is not None:
                     intervals_by_number[number] = open_intervals(events, created)
-        verify_runs_by_number = attribute_verify_runs(verify_runs or [], list(by_number.values()), intervals_by_number)
+        verify_runs_by_number = attribute_verify_runs(verify_runs or [], attribution_prs, intervals_by_number)
         notify_runs = group_notify_runs(notify_run_list or [])
     investigations = []
     for number in sorted(by_number):
