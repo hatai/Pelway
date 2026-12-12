@@ -9,6 +9,8 @@ client/bun.lock linguist-generated=true
 .claude/skills/** linguist-generated=true
 # 型生成の結果（生成物。UPDATE_GOLDEN=1 で作り直せる）。
 crates/dev-client-probe/bindings/** linguist-generated=true
+# pelway-contract から ts-rs で書き出す client の型（生成物。mise run contract:typegen で作り直せる）。
+client/packages/contracts/src/generated/** linguist-generated=true
 # Claude Design の書き出しと検査ツールの結果（生成物。docs/design-system/tokens/README.md 参照）。
 docs/design-system/tokens/pelway.tokens.json linguist-generated=true
 docs/design-system/tokens/check-result.json linguist-generated=true

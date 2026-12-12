@@ -18,6 +18,7 @@ v0.7の技術選定を、既存のOSSと競合の構成と比べた調査です�
 | [microsandbox を実装担当の sandbox に使えるかの調査](microsandbox.md) | 開発環境（AI 開発チーム）の道具の調査で、v0.7 の技術選定には含めない。libkrun＋KVM でマイクロ VM を起動するランタイム microsandbox を、現行の bwrap 方式と Docker Sandboxes（`docker-sandboxes.md`）と比べる（ファイル・git・ネットワーク・資格情報・性能・キャッシュ・条件）。導入はせず、公式リポジトリーと公開 Issue で確認。おすすめ（条件付きで試す。ホストと共有するフォルダーの不具合の修正を待って、`sbx` より先に試す） |
 | [Dependabot と actions.lock の更新挙動の調査](dependabot-actions-lock.md) | 開発環境（AI 開発チーム）の道具の調査で、v0.7 の技術選定には含めない。Dependabot が onboard 済み workflow の lockfile entry を同じ PR で更新すること、未 onboard の workflow と action を新たに onboard しないこと、reusable workflow の呼び出しが caller 側の lockfile で固定されないことを整理。人間が `gh actions-lock` を実行する条件の根拠 |
 | [Buildkite GitHub Actions Compatibility の調査](buildkite-gha-github-actions-compatibility.md) | 開発環境（AI 開発チーム）の道具の調査で、v0.7 の技術選定には含めない。Buildkite の compile-time expression、workflow レベルの concurrency に対する `github.run_id` の例外、未対応 trigger、schedule、cancellation、secret の扱いを整理。notify-grokbot の修正方式の根拠 |
+| [Pullfrog 影の運用の前提と評価セット](pullfrog-shadow-operations.md) | 開発環境（AI 開発チーム）の道具の調査で、v0.7 の技術選定には含めない。Pullfrog の再レビュー・文脈継続・指示の解釈元・GLM-5.4 指定・collaborator 限定・結果保持の前提確認と、影評価用の 30+5 PR セット。実行方法は評価専用コピー repo での console 手動トリガー |
 
 測定報告（実機検証）:
 
@@ -25,5 +26,6 @@ v0.7の技術選定を、既存のOSSと競合の構成と比べた調査です�
 |---|---|
 | [サンドボックス隔離の測定](sandbox-isolation-measurements.md) | WSL2+rootless PodmanでのgVisor（runsc）とcrunの比較。起動時間、syscall互換性、資源使用量、egress拒否、KVM可否 |
 | [Slint と Tauri＋React のクライアント比較](slint-tauri-client-measurements.md) | Slint 1.18.1 と Tauri を比較した過去の測定記録。読み上げ時の ListView の重さ（#3867）、可変高の仮想リスト、#10861 の再現可否、wry の Linux のインライン変換、型生成（ts-rs/specta）、wasm-opt の WASM サイズ |
+| [Pelway デスクトップの検証駆動面の調査](verify-pelway-driving.md) | Electron/CDP での起動・入力・DOM 観測・スクリーンショット取得の実測、Playwright Electron・wdio-electron-service・Electron Stagewright・OS レベル自動化・API 駆動の比較、verify-pelway の骨格と段階導入の推奨 |
 
 v0.7 の技術選定に含める文書の判定は「MVP前に検証」「将来の候補」「見送り」の3つです。開発環境（AI 開発チーム）の道具の調査は、文書ごとのおすすめに従います。記載は公式ドキュメントと公開リポジトリにもとづき、実機での検証はしていません（測定報告を除く）。

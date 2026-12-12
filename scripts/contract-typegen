@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+# committed generated を Rust の契約型から書き直し、bun fmt の整形に合わせる。
+set -euo pipefail
+
+root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+out="$root/client/packages/contracts/src/generated"
+
+cargo run --quiet -p pelway-contract --features ts-rs --bin export-contract-types --locked -- \
+  --out-dir "$out"
+(cd "$out" && bun fmt . >/dev/null)
+echo "contract-typegen: wrote $out"

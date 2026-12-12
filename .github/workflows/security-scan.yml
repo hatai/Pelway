@@ -38,7 +38,7 @@ jobs:
     name: gitleaks (secrets)
     # ドラフトの PR では走らない（verify と足並みを揃える）。
     if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
-    runs-on: ubuntu-24.04
+    runs-on: checklane-2vcpu-ubuntu-2404
     timeout-minutes: 10
     steps:
       - name: Checkout
@@ -86,7 +86,7 @@ jobs:
     name: semgrep (code patterns)
     # ドラフトの PR では走らない（verify と足並みを揃える）。
     if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
-    runs-on: ubuntu-24.04
+    runs-on: checklane-2vcpu-ubuntu-2404
     timeout-minutes: 15
     container:
       image: semgrep/semgrep@sha256:25251de66c3b0fdea1c1c519bbc130170349f3da79edd517335b847f30d3c493
@@ -103,7 +103,7 @@ jobs:
     name: osv-scanner (dependencies)
     # ドラフトの PR では走らない（verify と足並みを揃える）。
     if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
-    runs-on: ubuntu-24.04
+    runs-on: checklane-2vcpu-ubuntu-2404
     timeout-minutes: 10
     steps:
       - name: Checkout
