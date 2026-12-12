@@ -7,5 +7,5 @@ out="$root/client/packages/contracts/src/generated"
 
 cargo run --quiet -p pelway-contract --features ts-rs --bin export-contract-types --locked -- \
   --out-dir "$out"
-(cd "$root/client" && bun fmt "$out" >/dev/null)
+(cd "$out" && bun fmt . >/dev/null)
 echo "contract-typegen: wrote $out"

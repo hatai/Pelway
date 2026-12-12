@@ -50,7 +50,7 @@ jobs:
   # dev-queue-compare のキュー比較）がここで初めて実際に走る。
   test:
     name: test (cargo test + PostgreSQL)
-    runs-on: ubuntu-24.04
+    runs-on: checklane-4vcpu-ubuntu-2404
     timeout-minutes: 60
     services:
       postgres:
@@ -132,7 +132,7 @@ jobs:
   # cargo_fmt / cargo_clippy / cargo_check を含む全ステップを実行する。
   hk-all:
     name: hk check --all (all steps)
-    runs-on: ubuntu-24.04
+    runs-on: checklane-2vcpu-ubuntu-2404
     timeout-minutes: 45
     steps:
       - name: Checkout
@@ -192,7 +192,7 @@ jobs:
   # 変わらなくても新規の RustSec advisory で落ちうるため、main に対して毎晩確かめ直す。
   deps:
     name: cargo deny check
-    runs-on: ubuntu-24.04
+    runs-on: checklane-2vcpu-ubuntu-2404
     timeout-minutes: 15
     steps:
       - name: Checkout
@@ -223,7 +223,7 @@ jobs:
   # それらを not-run として記録し、リポジトリ内で確かめられる検査だけで判定する。
   docs-v07:
     name: v0.7 verification (verify.py)
-    runs-on: ubuntu-24.04
+    runs-on: checklane-2vcpu-ubuntu-2404
     timeout-minutes: 10
     steps:
       - name: Checkout

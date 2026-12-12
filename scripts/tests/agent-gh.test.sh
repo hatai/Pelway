@@ -102,6 +102,9 @@ else
   log_file="$(cat "$test_root/current-call-log" 2>/dev/null || printf '%s\n' "$test_root/default-call.log")"
 fi
 { printf 'GH_TOKEN=%s\n' "${GH_TOKEN:-}"; printf 'GH_CONFIG_DIR=%s\n' "${GH_CONFIG_DIR:-}"; printf 'GH_HOST=%s\n' "${GH_HOST:-}"; printf 'GH_ENTERPRISE_TOKEN=%s\n' "${GH_ENTERPRISE_TOKEN:-}"; printf 'GH_FORCE_TTY=%s\n' "${GH_FORCE_TTY:-}"; printf 'GH_PAGER=%s\n' "${GH_PAGER:-}"; printf 'PAGER=%s\n' "${PAGER:-}"; printf 'GH_NO_UPDATE_NOTIFIER=%s\n' "${GH_NO_UPDATE_NOTIFIER:-}"; printf 'GH_TELEMETRY=%s\n' "${GH_TELEMETRY:-}"; printf 'DO_NOT_TRACK=%s\n' "${DO_NOT_TRACK:-}"; printf 'ARGS=%s\n' "$*"; } >"$log_file"
+# review 名義は GH_CONFIG_DIR/hosts.yml でトークンを受け取る。環境の全体も残す
+[ -z "${GH_CONFIG_DIR:-}" ] || cat "$GH_CONFIG_DIR/hosts.yml" >"$log_file.hosts" 2>/dev/null || :
+env >"$log_file.env"
 # pr-size の例外の照会（#642）: 呼び出しを呼び出し先ファイルの指すログに追記し、応答ファイルを返す。
 # 環境変数は env -i で消毒されるゲートの中でも使えるよう、応答と失敗の指定はファイルに置く（#701）。
 case "${1:-} ${2:-}" in
@@ -183,7 +186,7 @@ run() {
   local name="$1"
   shift
   export CALL_LOG="$ROOT/$name.log"
-  rm -f "$CALL_LOG" "$CALL_LOG.fnox-args"
+  rm -f "$CALL_LOG" "$CALL_LOG.fnox-args" "$CALL_LOG.env" "$CALL_LOG.hosts"
   OUT="$(bash "$SCRIPT" "$@" 2>&1)"
   RC=$?
 }
@@ -191,6 +194,21 @@ run() {
 expect_log() {
   local name="$1" pattern="$2"
   grep -qF -- "$pattern" "$ROOT/$name.log" 2>/dev/null || failures+=("$name: log lacks '$pattern'")
+}
+
+# expect_review_auth <name>: review の gh がトークンを環境変数ではなく一時 GH_CONFIG_DIR/hosts.yml で受け取り、
+# 終了後に設定ディレクトリが消えたことを確かめる。
+expect_review_auth() {
+  local name="$1" log="$ROOT/$1.log" cfgdir v
+  [[ "$(head -n1 "$log" 2>/dev/null)" == "GH_TOKEN=" ]] || failures+=("$name: GH_TOKEN in gh env")
+  [[ -s "$log.env" ]] || failures+=("$name: gh env not recorded")
+  ! grep -qF -- 'review-token' "$log.env" 2>/dev/null || failures+=("$name: review token in gh env")
+  for v in GH_TOKEN GITHUB_TOKEN GH_ENTERPRISE_TOKEN GITHUB_ENTERPRISE_TOKEN; do
+    ! grep -q "^$v=" "$log.env" 2>/dev/null || failures+=("$name: inherited $v reaches gh")
+  done
+  grep -qF 'oauth_token: review-token' "$log.hosts" 2>/dev/null || failures+=("$name: hosts.yml lacks review token")
+  cfgdir="$(sed -n 's/^GH_CONFIG_DIR=//p' "$log" 2>/dev/null | head -1)"
+  [[ -n "$cfgdir" && ! -e "$cfgdir" ]] || failures+=("$name: GH_CONFIG_DIR left behind")
 }
 
 run dev_mints_token dev pr list
@@ -206,8 +224,8 @@ grep -qF -- "-c $ROOT/agent-fnox.toml get PELWAY_DEV_APP_ID" "$ROOT/dev_mints_to
 run token_not_leaked dev pr list
 [[ "$OUT" != *dev-token* ]] || failures+=("token_not_leaked: token printed")
 
-run review_mints_token review pr review 1 --approve
-expect_log review_mints_token "GH_TOKEN=review-token"
+run review_mints_token review pr review 1 --approve --body-file -
+expect_review_auth review_mints_token
 expect_log review_mints_token "ARGS=pr review 1 --approve"
 grep -qF -- "--app-id 111 --installation-id 222" "$ROOT/review_mints_token.log.token-args" 2>/dev/null ||
   failures+=("review_mints_token: token generate args wrong")
@@ -234,7 +252,7 @@ grep -qF -- "-c $ROOT/agent-fnox.toml get PELWAY_DEV_APP_ID" "$ROOT/dev_uses_dev
   failures+=("dev_uses_dev_config: dev role read the review config")
 
 # review 用の設定に秘密が無ければ fail-closed（exit 3）。gh も呼ばない
-FAKE_PELWAY_REVIEW_APP_KEY="" run review_missing_secret_fails_closed review pr list
+FAKE_PELWAY_REVIEW_APP_KEY="" run review_missing_secret_fails_closed review pr view 1
 [[ "$RC" == 3 ]] || failures+=("review_missing_secret_fails_closed: exit $RC, want 3")
 [[ ! -e "$ROOT/review_missing_secret_fails_closed.log" ]] || failures+=("review_missing_secret_fails_closed: gh was called")
 
@@ -598,6 +616,77 @@ run unicode_guard_capital_u dev pr list --search 'a\U3042'
 [[ "$RC" == 0 ]] || failures+=("unicode_guard_capital_u: exit $RC, want 0")
 expect_log unicode_guard_capital_u 'ARGS=pr list --search a\U3042'
 
+# Issue #305: review ロールはファイル入力と GET 以外の api をトークン発行前に拒否する。
+run review_gh_api_get review api -X GET /rate_limit
+expect_review_auth review_gh_api_get
+expect_log review_gh_api_get "ARGS=api -X GET /rate_limit"
+
+run review_gh_api_paginate review api --paginate repos/hatai/Pelway/pulls/1/reviews --jq '.[].id'
+expect_review_auth review_gh_api_paginate
+expect_log review_gh_api_paginate "ARGS=api --paginate repos/hatai/Pelway/pulls/1/reviews --jq .[].id"
+
+run review_gh_pr_review_stdin review pr review 1 --request-changes --body-file -
+expect_review_auth review_gh_pr_review_stdin
+expect_log review_gh_pr_review_stdin "ARGS=pr review 1 --request-changes --body-file -"
+
+# 呼び出し元から継承した認証変数と export 済みの token は review の gh に届かない。
+token=inherited GH_TOKEN=human-pat GITHUB_TOKEN=human-pat2 GH_ENTERPRISE_TOKEN=ent-pat GITHUB_ENTERPRISE_TOKEN=ent-pat2 \
+  run review_inherited_env review pr review 1 --approve --body-file -
+expect_review_auth review_inherited_env
+! grep -q '^token=' "$ROOT/review_inherited_env.log.env" 2>/dev/null || failures+=("review_inherited_env: token variable reaches gh")
+
+# review_deny <name> <args...>: 終了コード 7 で拒否され、fnox・gh・git のどれも呼ばれない。
+review_deny() {
+  local name="$1"
+  shift
+  run "$name" review "$@"
+  [[ "$RC" == 7 ]] || failures+=("$name: exit $RC, want 7")
+  [[ "$OUT" == *'review 名義'* ]] || failures+=("$name: no guidance on stderr")
+  expect_no_calls "$name"
+}
+
+review_deny review_api_input api --input /tmp/body.json /x
+review_deny review_api_field api -F 'key=@/etc/passwd' /x
+review_deny review_api_field_long api --field 'key=@/etc/passwd' /x
+review_deny review_api_raw_field api -f 'x=1' /x
+review_deny review_api_raw_field_long api --raw-field 'x=1' /x
+review_deny review_api_patch api -X PATCH /repos/hatai/Pelway/pulls/1
+review_deny review_api_method_post api --method=POST /x
+review_deny review_api_short_inline api -XPOST /x
+review_deny review_api_cluster_x api -iX PATCH /x
+review_deny review_api_cluster_f api -iftitle=x /x
+review_deny review_api_unknown_long api --nonexistent /x
+review_deny review_api_method_override api -H 'X-HTTP-Method-Override: PATCH' /x
+review_deny review_pr_review_file pr review 1 --approve --body-file /tmp/secret.md
+review_deny review_pr_review_file_eq pr review 1 --approve --body-file=/tmp/secret.md
+review_deny review_pr_review_short_file pr review 1 --approve -F /tmp/secret.md
+# 親コマンド pr の persistent flag（-R/--repo）を subcommand の前に挟んでも同じ検査に掛かる
+review_deny review_pr_review_repo_inject pr --repo hatai/Pelway review 1 --approve --body-file /tmp/secret.md
+review_deny review_pr_review_repo_inject_eq pr --repo=hatai/Pelway review 1 --approve --body-file /tmp/secret.md
+review_deny review_pr_review_repo_short pr -R hatai/Pelway review 1 --approve --body-file /tmp/secret.md
+review_deny review_pr_review_repo_attached pr -Rhatai/Pelway review 1 --approve --body-file /tmp/secret.md
+# subcommand の前に来る分からないフラグは拒否側に倒す
+review_deny review_pr_unknown_flag_before pr --verbose review 1 --approve --body-file -
+# pr review 以外のサブコマンドでも、ローカルファイルを読む形は拒否する（#305 round 2）
+review_deny review_pr_comment_file pr comment 932 --body-file /tmp/secret.md
+review_deny review_pr_edit_file pr edit 932 --body-file /tmp/secret.md
+review_deny review_issue_comment_file issue comment 1 --body-file /tmp/secret.md
+review_deny review_pr_comment_short_file pr comment 932 -F /tmp/secret.md
+review_deny review_pr_comment_cluster_file pr comment 932 -aF/tmp/secret.md
+review_deny review_pr_create_input pr create --input /tmp/secret.md
+review_deny review_run_view_input run view --input=/tmp/secret.md
+# pr review の知らない長いオプションは通さない（正の許可リスト）
+review_deny review_pr_review_unknown_long pr review 1 --approve --future-file-flag /tmp/secret.md
+
+# ファイルを読まない形はサブコマンドを問わず通る
+run review_gh_pr_comment_text review pr comment 932 --body hello
+expect_review_auth review_gh_pr_comment_text
+expect_log review_gh_pr_comment_text "ARGS=pr comment 932 --body hello"
+
+run review_gh_pr_review_repo_stdin review pr --repo hatai/Pelway review 1 --approve --body-file -
+expect_review_auth review_gh_pr_review_repo_stdin
+expect_log review_gh_pr_review_repo_stdin "ARGS=pr --repo hatai/Pelway review 1 --approve --body-file -"
+
 # qa ロール: `qa comment <番号> --body-file <path|->` と、許可リストに挙げた読み取り操作だけを許可する（許可リスト方式）。
 # それ以外の呼び出しは、fnox（秘密の読み出し）と gh / git（ネットワーク）のどちらも呼ばずに拒否する。
 printf 'qa body\n' >"$ROOT/qa-body.md"
@@ -828,7 +917,7 @@ tok="$(sed -n 's/^GH_CONFIG_DIR=//p' "$ROOT/gh_config_isolated.log.token-env")"
 [[ -e "$fake_gh_dir/hosts.yml" ]] || failures+=("gh_config_isolated: fake hosts.yml disturbed")
 
 # review ロール（~/.config/gh が読めないレビュー sandbox が発端）でも同じ隔離
-GH_CONFIG_DIR="$fake_gh_dir" run gh_config_isolated_review review pr list
+GH_CONFIG_DIR="$fake_gh_dir" run gh_config_isolated_review review pr view 1
 [[ "$RC" == 0 ]] || failures+=("gh_config_isolated_review: exit $RC, want 0 ($OUT)")
 used="$(used_gh_config gh_config_isolated_review)"
 [[ -n "$used" && "$used" != "$fake_gh_dir" && ! -e "$used" ]] || failures+=("gh_config_isolated_review: GH_CONFIG_DIR not isolated/removed")
@@ -853,7 +942,7 @@ expect_no_telemetry() {
   grep -qx 'GH_TELEMETRY=false' "$2" || failures+=("$1: GH_TELEMETRY=false not set ($(basename "$2"))")
   grep -qx 'DO_NOT_TRACK=1' "$2" || failures+=("$1: DO_NOT_TRACK=1 not set ($(basename "$2"))")
 }
-for t in "telemetry_dev:dev pr list" "telemetry_review:review pr list" "telemetry_git:dev git status" \
+for t in "telemetry_dev:dev pr list" "telemetry_review:review pr view 1" "telemetry_git:dev git status" \
   "telemetry_qa:qa comment 1 --body-file $ROOT/qa-body.md"; do
   name="${t%%:*}"
   read -r -a targs <<<"${t#*:}"
