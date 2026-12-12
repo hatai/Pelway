@@ -78,13 +78,37 @@ check implementer_delegate_block .agents/skills/implement-issue/SKILL.md \
   '`runtimeMode` は Codex・Claude では `auto-accept-edits`、Devin CLI では `approval-required` にする' \
   '"isolation": "worktree"' \
   '"role": "review"' \
-  '"providerInstanceId": "<agent-team.toml の instance.review>"'
+  '"providerInstanceId": "codex_review"'
 check conductor_delegate_block .agents/skills/command-team/SKILL.md \
   '"runtimeMode": "<レビュー担当の runtimeMode>"' \
   '`runtimeMode` は Codex・Claude では `auto-accept-edits`、Devin CLI では `approval-required` にする' \
   '"isolation": "worktree"' \
   '"role": "review"' \
-  '"providerInstanceId": "<agent-team.toml の instance.review>"'
+  '"providerInstanceId": "codex_review"'
+
+# Codex・Claude・Devin CLI のレビューは、レビュー専用インスタンスの実値で委託・起動する。
+# 汎用インスタンスを使わないこと、誤って立ったときの起動時チェックと停止手順を 3 文書にそろえる（Issue #844）。
+check review_instance_values_implement .agents/skills/implement-issue/SKILL.md \
+  'Codex・Claude・Devin CLI のレビューでは、`target.providerInstanceId` にレビュー専用インスタンスの実値 `codex_review`・`claude_review`・`devin_review` を書き、`target.model` も必ず一緒に書く。' \
+  '汎用インスタンスの `codex`・`claude` はレビューに使わない。' \
+  '誤って汎用インスタンスで立ったレビューは、委託環境に公開された T3 の GitHub 変更ツールを review-pr の起動時チェックが見つけ、`設定の不備` で止まる。' \
+  '`auto`・`full-access` に変えたり、ツール公開を回避したりして再送せず、投稿の有無を確かめて `[review-invalid]` の記録・停止の手順に従う。' \
+  'インスタンス名を変えるときは、`agent-team.toml`・`docs/dev-environment.md`・`implement-issue`・`command-team`・`docs/agents/grokbot-runbook.md`・文言 pin を同じ PR でそろえる。'
+check review_instance_values_command_team .agents/skills/command-team/SKILL.md \
+  'Codex・Claude・Devin CLI のレビューでは、`target.providerInstanceId` にレビュー専用インスタンスの実値 `codex_review`・`claude_review`・`devin_review` を書き、`target.model` も必ず一緒に書く。' \
+  '汎用インスタンスの `codex`・`claude` はレビューに使わない。' \
+  '誤って汎用インスタンスで立ったレビューは、委託環境に公開された T3 の GitHub 変更ツールを review-pr の起動時チェックが見つけ、`設定の不備` で止まる。' \
+  '`auto`・`full-access` に変えたり、ツール公開を回避したりして再送せず、投稿の有無を確かめて `[review-invalid]` の記録・停止の手順に従う。' \
+  'インスタンス名を変えるときは、`agent-team.toml`・`docs/dev-environment.md`・`implement-issue`・`command-team`・`docs/agents/grokbot-runbook.md`・文言 pin を同じ PR でそろえる。'
+check review_instance_values_runbook docs/agents/grokbot-runbook.md \
+  'レビューのスレッドでは、`modelSelection.instanceId` にレビュー専用インスタンスの実値 `codex_review`・`claude_review`・`devin_review` を書き、`modelSelection.model` も必ず一緒に書く。' \
+  '汎用インスタンスの `codex`・`claude` はレビューに使わない。' \
+  't3 thread start --provider codex_review --model' \
+  'レビュースレッドを `t3_thread_launch` で立てるときの引数の例。Claude では `modelSelection.instanceId` を `claude_review`、ブランチを `review/<M>-c<k>`、割り当ての行の `agent=` を `claude` に換える。Devin CLI では `modelSelection.instanceId` を `devin_review`、ブランチを `review/<M>-d<k>`、割り当ての行の `agent=` を `devin` に換え、`runtimeMode` を `approval-required` に換え（割り当ての行の `runtimeMode=` も `approval-required`）、`modelSelection.options` には `mode` だけを入れる。' \
+  'Codex のレビュー用インスタンスは `codex_review`、Claude のレビュー用インスタンスは `claude_review`、Devin CLI のレビュー用インスタンスは `devin_review` で、汎用インスタンスの `codex`・`claude` はレビューに使わない。' \
+  '誤って汎用インスタンスで立ったレビューは、委託環境に公開された T3 の GitHub 変更ツールを review-pr の起動時チェックが見つけ、`設定の不備` で止まる。' \
+  '`auto`・`full-access` に変えたり、ツール公開を回避したりして再送せず、投稿の有無を確かめて `[review-invalid]` の記録・停止の手順に従う。' \
+  'インスタンス名を変えるときは、`agent-team.toml`・`docs/dev-environment.md`・`implement-issue`・`command-team`・`docs/agents/grokbot-runbook.md`・文言 pin を同じ PR でそろえる。'
 
 # レビュー担当が runtimeMode を照合できるよう、Assigned 行にも値を載せる（PR #1052 round 1 の指摘）。
 check assigned_runtime_implement .agents/skills/implement-issue/SKILL.md \
