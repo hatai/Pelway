@@ -1,0 +1,401 @@
+#!/usr/bin/env python3
+"""Render Pullfrog replay evaluation metrics as deterministic Markdown.
+usage: scripts/pullfrog-eval-report --runs RUNS.json --judgments JUDGMENTS.json
+The inputs are recorded run evidence and LLM judge output defined in docs/research/pullfrog-replay-rubric.md. The fixed cases are read directly from docs/research/pullfrog-shadow-operations.md.
+"""
+import argparse
+import datetime as dt
+import json
+import re
+import sys
+from pathlib import Path
+SCHEMA_VERSION = 1
+RUBRIC_VERSION = 1
+CLASSES = ["形式・様式", "テスト不足", "設計", "止まる条件系", "事実誤認", "範囲外", "その他"]
+SCORED_CLASSES = set(CLASSES) - {"範囲外"}
+SEVERITIES = {"major", "minor"}
+SCORING_VALUES = {"main", "auxiliary"}
+SHA_RE = re.compile(r"^[0-9a-f]{40}$")
+SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
+FIXED_TABLE_RE = re.compile(r"^\| #(\d+) \| `([0-9a-f]{40})` \| `([0-9a-f]{40})` \|")
+EXPECTED_FIXED_CASE_COUNT = 35
+CASE_ID_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,79}$")
+FINDING_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,79}$")
+REPO_RE = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
+RUN_URL_RE = re.compile(r"^https://github\.com/([^/]+)/([^/]+)/actions/runs/([0-9]+)(?:/job/[0-9]+)?/?$")
+EXPECTED_ACTION_VERSION = "v0.1.166"
+EXPECTED_MODEL_ID = "glm-5.4"
+EXPECTED_TAXONOMY_VERSION = "1"
+ALLOWED_TARGET_REPOS = {"hatai/pelway", "hatai/pelway-pullfrog-eval"}
+def die(message):
+    sys.stderr.write(f"pullfrog-eval-report: {message}\n")
+    raise SystemExit(1)
+def load_json(path, label):
+    try:
+        value = json.loads(Path(path).read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        die(f"cannot read {label}: {exc}")
+    if not isinstance(value, dict):
+        die(f"{label} must be a JSON object")
+    return value
+def load_fixed_cases():
+    path = Path(__file__).resolve().parents[1] / "docs/research/pullfrog-shadow-operations.md"
+    try:
+        lines = path.read_text(encoding="utf-8").splitlines()
+    except OSError as exc:
+        die(f"cannot read fixed evaluation set: {exc}")
+    fixed = {}
+    for line in lines:
+        match = FIXED_TABLE_RE.match(line)
+        if not match:
+            continue
+        source_pr = int(match.group(1))
+        case_id = f"pr{source_pr}"
+        if case_id in fixed:
+            die(f"duplicate fixed case_id: {case_id}")
+        fixed[case_id] = {"source_pr": source_pr, "base_sha": match.group(2), "head_sha": match.group(3)}
+    if len(fixed) != EXPECTED_FIXED_CASE_COUNT:
+        die(f"fixed evaluation set must contain {EXPECTED_FIXED_CASE_COUNT} cases")
+    return fixed
+def require_string(row, key, label, nonempty=True):
+    value = row.get(key)
+    if not isinstance(value, str) or (nonempty and not value.strip()):
+        die(f"{label} must be a non-empty string")
+    return value
+def require_sha(row, key, label):
+    value = require_string(row, key, label)
+    if not SHA_RE.fullmatch(value):
+        die(f"{label} must be a 40-character lowercase hex SHA")
+    return value
+def require_sha256(row, key, label):
+    value = require_string(row, key, label)
+    if not SHA256_RE.fullmatch(value):
+        die(f"{label} must be a 64-character lowercase hex SHA-256")
+    return value
+def require_int(row, key, label, expected=None, minimum=None):
+    value = row.get(key)
+    invalid = not isinstance(value, int) or isinstance(value, bool)
+    invalid = invalid or (expected is not None and value != expected) or (minimum is not None and value < minimum)
+    if invalid:
+        requirement = f"integer {expected}" if expected is not None else ("a positive integer" if minimum == 1 else "a non-negative integer")
+        die(f"{label} must be {requirement}")
+    return value
+EXECUTION_KEYS = ("target_repo", "target_pr", "reviewed_base_sha", "reviewed_head_sha", "output_evidence_sha256", "instructions_sha", "action_version", "model_id", "taxonomy_version", "run_url", "started_at")
+def validate_execution(execution, label):
+    if not isinstance(execution, dict):
+        die(f"{label}.execution must be an object")
+    target_repo = require_string(execution, "target_repo", f"{label}.execution.target_repo")
+    if not REPO_RE.fullmatch(target_repo):
+        die(f"{label}.execution.target_repo must be OWNER/REPO")
+    if target_repo.lower() not in ALLOWED_TARGET_REPOS:
+        die(f"{label}.execution.target_repo must be hatai/Pelway or hatai/pelway-pullfrog-eval")
+    require_int(execution, "target_pr", f"{label}.execution.target_pr", minimum=1)
+    require_sha(execution, "reviewed_base_sha", f"{label}.execution.reviewed_base_sha")
+    require_sha(execution, "reviewed_head_sha", f"{label}.execution.reviewed_head_sha")
+    require_sha256(execution, "output_evidence_sha256", f"{label}.execution.output_evidence_sha256")
+    require_sha(execution, "instructions_sha", f"{label}.execution.instructions_sha")
+    for key in ("action_version", "model_id", "taxonomy_version", "run_url", "started_at"):
+        require_string(execution, key, f"{label}.execution.{key}")
+    if execution["action_version"] != EXPECTED_ACTION_VERSION:
+        die(f"{label}.execution.action_version must be {EXPECTED_ACTION_VERSION}")
+    if execution["model_id"] != EXPECTED_MODEL_ID:
+        die(f"{label}.execution.model_id must be {EXPECTED_MODEL_ID}")
+    if execution["taxonomy_version"] != EXPECTED_TAXONOMY_VERSION:
+        die(f"{label}.execution.taxonomy_version must be {EXPECTED_TAXONOMY_VERSION}")
+    run_match = RUN_URL_RE.fullmatch(execution["run_url"])
+    if not run_match:
+        die(f"{label}.execution.run_url must be a GitHub Actions run URL")
+    run_repo = f"{run_match.group(1)}/{run_match.group(2)}"
+    if run_repo.lower() != target_repo.lower():
+        die(f"{label}.execution.run_url must belong to target_repo")
+    try:
+        started_at = dt.datetime.fromisoformat(execution["started_at"].replace("Z", "+00:00"))
+    except ValueError:
+        die(f"{label}.execution.started_at must be ISO-8601")
+    if started_at.tzinfo is None:
+        die(f"{label}.execution.started_at must include a timezone")
+    return execution, run_match.group(3)
+def validate_finding(row, label, expected=False):
+    if not isinstance(row, dict):
+        die(f"{label} must be an object")
+    fid = require_string(row, "id", label)
+    if not FINDING_ID_RE.fullmatch(fid):
+        die(f"{label}.id must be an alphanumeric finding id")
+    cls = row.get("class")
+    if cls not in CLASSES:
+        die(f"{label}.class is unknown: {cls}")
+    severity = row.get("severity")
+    if severity not in SEVERITIES:
+        die(f"{label}.severity is unknown: {severity}")
+    scoring = row.get("scoring")
+    if scoring not in SCORING_VALUES:
+        die(f"{label}.scoring must be main or auxiliary")
+    if cls == "範囲外" and scoring != "auxiliary":
+        die(f"{label}.class 範囲外 must have auxiliary scoring")
+    require_string(row, "basis", f"{label}.basis")
+    result = {"id": fid, "class": cls, "severity": severity, "scoring": scoring, "basis": row["basis"]}
+    if not expected:
+        if "match_expected" not in row:
+            die(f"{label}.match_expected key is required")
+        match = row["match_expected"]
+        if match is not None and (not isinstance(match, str) or not match):
+            die(f"{label}.match_expected must be null or a non-empty string")
+        result["match_expected"] = match
+    return result
+def validate_judge(row):
+    if not isinstance(row, dict):
+        die("judge must be an object")
+    model_id = require_string(row, "model_id", "judge")
+    for key in ("calls", "input_tokens", "output_tokens"):
+        value = row.get(key)
+        if not isinstance(value, int) or isinstance(value, bool) or value < 0:
+            die(f"judge.{key} must be a non-negative integer")
+    cost = require_string(row, "cost", "judge.cost")
+    errors = row.get("errors")
+    if not isinstance(errors, list) or any(not isinstance(item, str) for item in errors):
+        die("judge.errors must be a list of strings")
+    if errors:
+        die("judge errors are cannot-judge results, not usable input: " + "; ".join(errors))
+    return {"model_id": model_id, "calls": row["calls"], "input_tokens": row["input_tokens"], "output_tokens": row["output_tokens"], "cost": cost}
+def load_runs(path):
+    data = load_json(path, "runs")
+    require_int(data, "schema_version", "runs.schema_version", expected=SCHEMA_VERSION)
+    rows = data.get("runs")
+    if not isinstance(rows, list) or not rows:
+        die("runs.runs must be a non-empty list")
+    runs = {}
+    for index, row in enumerate(rows, 1):
+        label = f"runs.runs[{index}]"
+        if not isinstance(row, dict):
+            die(f"{label} must be an object")
+        case_id = require_string(row, "case_id", f"{label}.case_id")
+        if not CASE_ID_RE.fullmatch(case_id):
+            die(f"{label}.case_id must be a lowercase hyphenated id")
+        if case_id in runs:
+            die(f"duplicate run case_id: {case_id}")
+        runs[case_id] = validate_execution(row.get("execution"), label)
+    copy_prs = None
+    copy_rows = data.get("copy_prs")
+    if copy_rows is not None:
+        if not isinstance(copy_rows, list) or not copy_rows:
+            die("runs.copy_prs must be a non-empty list when present")
+        copy_prs = {}
+        for index, row in enumerate(copy_rows, 1):
+            label = f"runs.copy_prs[{index}]"
+            if not isinstance(row, dict):
+                die(f"{label} must be an object")
+            case_id = require_string(row, "case_id", f"{label}.case_id")
+            if not CASE_ID_RE.fullmatch(case_id):
+                die(f"{label}.case_id must be a lowercase hyphenated id")
+            if case_id in copy_prs:
+                die(f"duplicate copy_prs case_id: {case_id}")
+            copy_prs[case_id] = require_int(row, "target_pr", f"{label}.target_pr", minimum=1)
+    return runs, copy_prs
+def validate_case_judge(row, label):
+    if not isinstance(row, dict):
+        die(f"{label} must be an object")
+    totals = {"calls": 0, "input_tokens": 0, "output_tokens": 0}
+    for stage in ("expected", "match"):
+        stage_row = row.get(stage)
+        stage_label = f"{label}.{stage}"
+        if not isinstance(stage_row, dict):
+            die(f"{stage_label} must be an object")
+        if stage_row.get("succeeded") is not True:
+            die(f"{stage_label}.succeeded must be true")
+        totals["calls"] += require_int(stage_row, "calls", f"{stage_label}.calls", minimum=1)
+        totals["input_tokens"] += require_int(stage_row, "input_tokens", f"{stage_label}.input_tokens", minimum=0)
+        totals["output_tokens"] += require_int(stage_row, "output_tokens", f"{stage_label}.output_tokens", minimum=0)
+    match_output = require_sha256(row["match"], "output_evidence_sha256", f"{label}.match.output_evidence_sha256")
+    return totals, match_output
+def validate(data, fixed_cases, runs, copy_prs):
+    require_int(data, "schema_version", "schema_version", expected=SCHEMA_VERSION)
+    require_int(data, "rubric_version", "rubric_version", expected=RUBRIC_VERSION)
+    judge = validate_judge(data.get("judge"))
+    rows = data.get("cases")
+    if not isinstance(rows, list) or not rows:
+        die("cases must be a non-empty list")
+    cases = []
+    case_ids = set()
+    target_repos = set()
+    target_prs = {}
+    run_ids = {}
+    judge_totals = {"calls": 0, "input_tokens": 0, "output_tokens": 0}
+    for index, row in enumerate(rows, 1):
+        label = f"cases[{index}]"
+        if not isinstance(row, dict):
+            die(f"{label} must be an object")
+        case_id = require_string(row, "case_id", label)
+        if not CASE_ID_RE.fullmatch(case_id):
+            die(f"{label}.case_id must be a lowercase hyphenated id")
+        if case_id in case_ids:
+            die(f"duplicate case_id: {case_id}")
+        case_ids.add(case_id)
+        fixed = fixed_cases.get(case_id)
+        if fixed is None:
+            die(f"{label}.case_id is not in the fixed evaluation set: {case_id}")
+        require_int(row, "source_pr", f"{label}.source_pr", minimum=1)
+        base_sha = require_sha(row, "base_sha", f"{label}.base_sha")
+        head_sha = require_sha(row, "head_sha", f"{label}.head_sha")
+        if row["source_pr"] != fixed["source_pr"] or base_sha != fixed["base_sha"] or head_sha != fixed["head_sha"]:
+            die(f"{label} does not match the fixed evaluation case: {case_id}")
+        execution, run_id = validate_execution(row.get("execution"), label)
+        if execution["reviewed_base_sha"] != fixed["base_sha"]:
+            die(f"{label}.execution.reviewed_base_sha must match the fixed evaluation case base_sha")
+        if execution["reviewed_head_sha"] != fixed["head_sha"]:
+            die(f"{label}.execution.reviewed_head_sha must match the fixed evaluation case head_sha")
+        target_repo_key = execution["target_repo"].lower()
+        target_repos.add(target_repo_key)
+        if execution["target_pr"] in target_prs:
+            die(f"{label}.execution.target_pr duplicates {target_prs[execution['target_pr']]}")
+        target_prs[execution["target_pr"]] = case_id
+        if target_repo_key == "hatai/pelway":
+            if copy_prs is not None:
+                die("runs.copy_prs is only valid for hatai/pelway-pullfrog-eval")
+            if execution["target_pr"] != row["source_pr"]:
+                die(f"{label}.execution.target_pr must match source_pr for hatai/Pelway")
+        if target_repo_key == "hatai/pelway-pullfrog-eval":
+            if copy_prs is None:
+                die("runs.copy_prs is required for hatai/pelway-pullfrog-eval")
+            if copy_prs.get(case_id) != execution["target_pr"]:
+                die(f"{label}.execution.target_pr does not match the copy PR mapping")
+        if run_id in run_ids:
+            die(f"{label}.execution.run_url duplicates the run used by {run_ids[run_id]}")
+        run_ids[run_id] = case_id
+        run = runs.get(case_id)
+        if run is None:
+            die(f"{label}.case_id has no execution record in runs: {case_id}")
+        run_execution, run_id = run
+        if any(execution[key] != run_execution[key] for key in EXECUTION_KEYS):
+            die(f"{label}.execution does not match the recorded run")
+        case_judge_totals, match_output = validate_case_judge(row.get("judge_stages"), f"{label}.judge_stages")
+        if match_output != execution["output_evidence_sha256"]:
+            die(f"{label}.judge_stages.match.output_evidence_sha256 must match execution.output_evidence_sha256")
+        for total_key in judge_totals:
+            judge_totals[total_key] += case_judge_totals[total_key]
+        expected_rows = row.get("expected_findings")
+        pullfrog_rows = row.get("pullfrog_findings")
+        if not isinstance(expected_rows, list):
+            die(f"{label}.expected_findings must be a list")
+        if not isinstance(pullfrog_rows, list):
+            die(f"{label}.pullfrog_findings must be a list")
+        expected = []
+        expected_ids = set()
+        for finding_index, finding_row in enumerate(expected_rows, 1):
+            finding = validate_finding(finding_row, f"{label}.expected_findings[{finding_index}]", expected=True)
+            if finding["id"] in expected_ids:
+                die(f"{label} has duplicate expected finding id: {finding['id']}")
+            expected_ids.add(finding["id"])
+            expected.append(finding)
+        findings = []
+        finding_ids = set()
+        for finding_index, finding_row in enumerate(pullfrog_rows, 1):
+            finding = validate_finding(finding_row, f"{label}.pullfrog_findings[{finding_index}]")
+            if finding["id"] in finding_ids:
+                die(f"{label} has duplicate Pullfrog finding id: {finding['id']}")
+            finding_ids.add(finding["id"])
+            match = finding["match_expected"]
+            if match is not None and match not in expected_ids:
+                die(f"{label}.pullfrog_findings[{finding_index}] refers to unknown expected finding: {match}")
+            if match is not None:
+                expected_scoring = next(item["scoring"] for item in expected if item["id"] == match)
+                if finding["scoring"] != expected_scoring:
+                    die(f"{label}.pullfrog_findings[{finding_index}] scoring does not match its expected finding")
+            findings.append(finding)
+        cases.append({"case_id": case_id, "source_pr": row["source_pr"], "base_sha": base_sha, "head_sha": head_sha,
+                      "execution": execution, "expected_findings": expected, "pullfrog_findings": findings})
+    missing = sorted(set(fixed_cases) - case_ids)
+    if missing:
+        die("judgments are missing fixed evaluation cases: " + ", ".join(missing))
+    extra_runs = sorted(set(runs) - case_ids)
+    if extra_runs:
+        die("runs have cases outside the judgments: " + ", ".join(extra_runs))
+    if copy_prs is not None and set(copy_prs) != set(runs):
+        die("runs.copy_prs must cover the same cases as runs")
+    if len(target_repos) != 1:
+        die("execution.target_repo must be one repository across the evaluation")
+    for total_key, total in judge_totals.items():
+        if judge[total_key] != total:
+            die(f"judge.{total_key} must equal the sum of case judge_stages")
+    return judge, cases
+def count_case(case):
+    matched_expected = set()
+    main_expected = [item for item in case["expected_findings"] if item["scoring"] == "main"]
+    main_expected_ids = {item["id"] for item in main_expected}
+    true_positive = 0
+    false_positive = 0
+    rows = []
+    for finding in case["pullfrog_findings"]:
+        match = finding["match_expected"]
+        main = finding["scoring"] == "main"
+        scored_match = main and match is not None and match in main_expected_ids and finding["class"] in SCORED_CLASSES
+        duplicate = scored_match and match in matched_expected
+        if scored_match:
+            matched_expected.add(match)
+        if not main:
+            outcome = "out-of-scope" if finding["class"] == "範囲外" else "auxiliary"
+        elif scored_match and not duplicate:
+            outcome = "tp"
+            true_positive += 1
+        else:
+            outcome = "fp"
+            false_positive += 1
+        rows.append((finding, outcome))
+    major_expected = [item for item in main_expected if item["severity"] == "major" and item["class"] in SCORED_CLASSES]
+    missed = [item for item in major_expected if item["id"] not in matched_expected]
+    return {"tp": true_positive, "fp": false_positive, "fn": len(missed), "major_total": len(major_expected),
+            "major_matched": len(major_expected) - len(missed), "finding_rows": rows, "missed": missed,
+            "auxiliary_expected": [item for item in case["expected_findings"] if item["scoring"] == "auxiliary"],
+            "auxiliary_pullfrog": [item for item in case["pullfrog_findings"] if item["scoring"] == "auxiliary"]}
+def mdcell(value):
+    return str(value).replace("|", "\\|").replace("\r", " ").replace("\n", " ")
+def ratio(numerator, denominator):
+    if denominator == 0:
+        return "n/a"
+    return f"{numerator / denominator:.3f}"
+def render(judge, cases):
+    totals = {"tp": 0, "fp": 0, "fn": 0, "major_total": 0, "major_matched": 0}
+    per_case = []
+    for case in cases:
+        counted = count_case(case)
+        for key in totals:
+            totals[key] += counted[key]
+        per_case.append((case, counted))
+    precision_denominator = totals["tp"] + totals["fp"]
+    lines = ["# Pullfrog replay 評価集計", "",
+        f"judge: model={mdcell(judge['model_id'])} calls={judge['calls']} input_tokens={judge['input_tokens']} output_tokens={judge['output_tokens']} cost={mdcell(judge['cost'])}",
+        f"適合率: {ratio(totals['tp'], precision_denominator)} ({totals['tp']}/{precision_denominator})",
+        f"再現率: {ratio(totals['major_matched'], totals['major_total'])} ({totals['major_matched']}/{totals['major_total']})",
+        f"誤検知: {totals['fp']} 件", f"重大な見落とし: {totals['fn']} 件",
+        f"補助記録: 期待 {sum(len(counted['auxiliary_expected']) for _case, counted in per_case)} 件 / Pullfrog {sum(len(counted['auxiliary_pullfrog']) for _case, counted in per_case)} 件",
+        "", "## ケースごとの集計", "", "| case | 元 PR | 対象 PR | TP | FP | FN |", "|---|---:|---:|---:|---:|---:|"]
+    for case, counted in per_case:
+        lines.append(f"| {mdcell(case['case_id'])} | {case['source_pr']} | {mdcell(case['execution']['target_repo'])}#{case['execution']['target_pr']} | {counted['tp']} | {counted['fp']} | {counted['fn']} |")
+    lines.extend(["", "## 実行の版", "", "| case | instructions | action | model | taxonomy | run | started_at |", "|---|---|---|---|---|---|---|"])
+    for case, _counted in per_case:
+        execution = case["execution"]
+        lines.append(f"| {mdcell(case['case_id'])} | instructions={execution['instructions_sha']} | action={mdcell(execution['action_version'])} | model={mdcell(execution['model_id'])} | taxonomy={mdcell(execution['taxonomy_version'])} | {mdcell(execution['run_url'])} | {mdcell(execution['started_at'])} |")
+    lines.extend(["", "## Pullfrog 指摘の判定", "", "| case | finding | class | outcome | match | basis |", "|---|---|---|---|---|---|"])
+    for case, counted in per_case:
+        for finding, outcome in counted["finding_rows"]:
+            match = finding["match_expected"] or "-"
+            lines.append(f"| {mdcell(case['case_id'])} | {mdcell(finding['id'])} | {mdcell(finding['class'])} | {outcome} | {mdcell(match)} | {mdcell(finding['basis'])} |")
+    lines.extend(["", "## 重大な見落とし", "", "| case | expected | class | basis |", "|---|---|---|---|"])
+    for case, counted in per_case:
+        for expected in counted["missed"]:
+            lines.append(f"| {mdcell(case['case_id'])} | {mdcell(expected['id'])} | {mdcell(expected['class'])} | {mdcell(expected['basis'])} |")
+    lines.extend(["", "## 補助の期待指摘", "", "| case | expected | class | severity | basis |", "|---|---|---|---|---|"])
+    for case, counted in per_case:
+        for expected in counted["auxiliary_expected"]:
+            lines.append(f"| {mdcell(case['case_id'])} | {mdcell(expected['id'])} | {mdcell(expected['class'])} | {expected['severity']} | {mdcell(expected['basis'])} |")
+    return "\n".join(lines) + "\n"
+def main(argv):
+    parser = argparse.ArgumentParser(prog="scripts/pullfrog-eval-report", description="Render Pullfrog replay evaluation metrics as Markdown.")
+    parser.add_argument("--runs", required=True, help="recorded replay runs JSON")
+    parser.add_argument("--judgments", required=True, help="LLM judge output JSON")
+    args = parser.parse_args(argv)
+    runs, copy_prs = load_runs(args.runs)
+    judge, cases = validate(load_json(args.judgments, "judgments"), load_fixed_cases(), runs, copy_prs)
+    sys.stdout.write(render(judge, cases))
+    return 0
+if __name__ == "__main__":
+    raise SystemExit(main(sys.argv[1:]))
