@@ -73,3 +73,33 @@
 5. 改善案: `docs/dev-environment.md` の「確認手順の結果」に「再確認で読んだ権限文書の Devin CLI バージョンと、測定に使った `t3-code` のツール名を残す」
 
 使ったスキル: implement-issue、receiving-code-review、writing-for-agents、writing-skills、ja-text-communication、stop-ai-slop-jp、write-pull-request、pr、deslop
+
+## 失敗の筋の見直し（round 3）
+
+- 失敗の筋: Devin CLI の Deny 実測と `mcp__*` の権限文書が別々の版にまたがり、運用中の版も未確認のまま一覧上の例外を適用する。
+  確かめ方: `bash scripts/tests/review-delegation-docs.test.sh` で、運用版と同じ版でそろえる要件、Devin CLI 3000.17.16 の同じログにある version・ACP server PID・Deny、版が一致しない場合に `devin_review` を使わない文言を確かめる。意味は PR 本文の引用とレビューに委ねる。
+- 失敗の筋: main の版に `mcp__*` の設定と停止条件だけがあり、確認記録が運用版と同じ版かを見なくてもレビュー担当が環境条件を満たしたとみなす。
+  確かめ方: 同じテストで、skill `review-pr` が「確認手順の結果」の版明示と「MCP ツール呼び出し拒否の根拠」の版の一致を要求する文言を確かめる。
+
+## 失敗の筋（round 3 の最終）
+
+round 2 の最終のうち、Devin CLI の拒否根拠に関する筋は次へ置き換わる。ほかの筋は round 2 の最終と同じ。
+
+- 失敗の筋: Devin CLI の Deny 実測と `mcp__*` の権限文書が別々の版にまたがり、運用中の版も未確認のまま一覧上の例外を適用する。
+  確かめ方: `bash scripts/tests/review-delegation-docs.test.sh` で、運用版と同じ版でそろえる要件、ログ `devin_20261213-163332_1473622.log` の version・ACP server PID・Deny、版が一致しない場合に `devin_review` を使わない文言を確かめる。意味は PR 本文の引用を読んで確認する。
+- 失敗の筋: main の版に `mcp__*` の設定と停止条件だけがあり、確認記録が運用版と同じ版かを見なくてもレビュー担当が環境条件を満たしたとみなす。
+  確かめ方: 同じテストで、skill `review-pr` が「確認手順の結果」の版明示と「MCP ツール呼び出し拒否の根拠」の版の一致を要求する文言を確かめる。round 3 の実装後には、運用版条件・Deny 判定行・review-pr の版一致要求を外す一時変更で、対応する pin が失敗することを確認した。
+- 失敗の筋: 拒否確認の再測定に表に載るサーバーのツールを使うと、拒否が効いていない場合に外部の状態を変えうる。
+  確かめ方: 同じテストで、再確認には表に載るサーバーのツールを使わず `t3-code` の read-only なツールで測る文言を確かめる。round 3 の実測でも checklane のツールは呼ばず、checklane の接続を含むログで `t3-code` の read-only なツールへの Deny だけを確かめた。
+
+## 実装者メモ（round 3）
+
+対象 head: 未記入
+
+1. 詰まった箇所: 手順 4: 最初の測定子スレッドは `/proc` の親連鎖で起動前からあった別の Devin プロセスを選び、版の根拠に使えなかった。2 回目の測定では、ホスト側のプロセス捕捉が `devin acp` の連続文字列だけを見ていたため `--config` を挟む実際のコマンドを取りこぼした。最終的には、測定セッション自身の権限ログに version・ACP server PID・Deny decision が同じファイル内でそろうことを直接読んで確かめた。実装中の点検では、`docs/dev-environment.md` 側にも弱い 4 条件の写しが残っていたため、skill `review-pr` と同じ版一致要求にそろえた。
+2. 曖昧だった文: 「運用する同一版の権限文書と、同じ版で read-only な `t3-code` ツールが解決後の名前に対して Deny になった記録を版付きでそろえ、欠落・不一致なら `devin_review` を使わない条件にしてください。」（PR #1161 codex review 6318372153 の must-fix）
+3. 仮定と解釈: 「同じ版」は同じバイナリファイルのパスまで一致させることではなく、運用する `devin_review` のプロセスが報告した CLI 版と、その版番号のインストールに同梱の権限文書、同じ版のプロセスが残した Deny 記録を一致させることと解釈した。測定セッションは T3 の provider instance `devin_review`・runtimeMode `approval-required` で立てた。T3 の測定スレッドの item ID に現れるセッション名 `neat-xylophone` と、ログ `devin_20261213-163332_1473622.log` の 86 行目の `Created new session: neat-xylophone` が一致したため、このログを測定セッションに結び付けた。同じログの 4 行目が `version=3000.17.16 commit=fd34b432f577`、11 行目が `ACP server PID: 1473622`、127 行目が `mcp__t3-code__orchestrator_capabilities` に対する `Some(Deny)` だったため、版と Deny を同じ ACP サーバーに結び付けた。同じログは `t3-code` と `checklane` の接続成功を記録した。測定で呼んだのは read-only な `orchestrator_capabilities` への 1 回の `mcp_call_tool` だけで、checklane のツールは呼んでいない。
+4. 足りなかった情報・検証手段: `/proc/<pid>/exe` は権限で読めず、起動中プロセスから実行実体の最終パスは取れなかった。補助的に見えた 2026-12-13 16:41 JST のプロセスの cmdline は `/home/hatai/.local/bin/devin --config /home/hatai/.config/devin-review/config.json acp` だったが、この行は版の根拠には使っていない。round 3 の測定では `compgen -A variable T3_ACP_MCP` を再確認していない。測定セッションでは `mcp_list_tools` を接続サーバーと引数形の確認に 1 回使い、`mcp_call_tool` の実行は read-only な `orchestrator_capabilities` への 1 回だけだった。
+5. 改善案: Devin CLI の権限を再測定するときは、`/proc` の親連鎖に頼らず、測定セッションのログファイル名・セッション名・provider instance・version 行・ACP server PID・対象の permission decision 行を同じ作業ログに残す手順を `docs/dev-environment.md` に書く。
+
+使ったスキル: implement-issue、receiving-code-review、writing-for-agents、write-pull-request、pr

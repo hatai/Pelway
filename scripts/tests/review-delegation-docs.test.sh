@@ -224,18 +224,31 @@ check_section t3_mcp_exception_devin_section docs/dev-environment.md '## レビ�
   '期待する状態ではサーバーは `t3-code` と「T3 設定で有効化した MCP サーバーの扱い」の表に載るサーバーだけ'
 check t3_mcp_exception_devin_deny_basis_review_pr .agents/skills/review-pr/SKILL.md \
   '1 サーバーの実測で全サーバーに効く根拠が `docs/dev-environment.md` の「MCP ツール呼び出し拒否の根拠」にあり' \
-  '次の 4 つがあることを根拠に (2)・(3) が満たされているとみなす' \
-  '「MCP ツール呼び出し拒否の根拠」にある 1 サーバーの実測で全サーバーに効く根拠'
+  '次の 4 つがそろっていることを根拠に (2)・(3) が満たされているとみなす' \
+  '「確認手順の結果」で `汎用 MCP ツールの呼び出し拒否` の記録が運用する CLI 版と同じ版を明示していること' \
+  '「MCP ツール呼び出し拒否の根拠」で同じ版の権限文書と Deny 記録が結び付けられていること'
 check t3_mcp_exception_devin_deny_basis_dev_env docs/dev-environment.md \
   '### MCP ツール呼び出し拒否の根拠' \
-  'Devin CLI 3000.17.16 に同梱の権限文書' \
+  '運用する `devin_review` の Devin CLI と同じ版でそろえる' \
+  '「確認手順の結果」で `汎用 MCP ツールの呼び出し拒否` の記録が運用する CLI 版と同じ版を明示していること' \
+  '「MCP ツール呼び出し拒否の根拠」で同じ版の権限文書と Deny 記録が結び付けられていること' \
+  '`devin_20261213-163332_1473622.log`' \
+  'ログの 86 行目の `Created new session: neat-xylophone`' \
+  '`devin_review` の測定セッションに結び付く' \
+  'ログの 4 行目は `version=3000.17.16 commit=fd34b432f577`' \
+  '11 行目は `ACP server PID: 1473622`' \
+  '127 行目は `Permission decision for tool mcp__t3-code__orchestrator_capabilities: auto-decided Some(Deny) by cog`' \
+  '実測で確認した運用版と同じ Devin CLI 3000.17.16 に同梱の権限文書' \
   '`mcp_call_tool` の拒否確認は、表に載るサーバーごとではなく 1 つの MCP サーバーで行う' \
   '権限判定の入力は汎用ツール名 `mcp_call_tool` ではなく解決後の `mcp__<server>__<tool>`' \
   '`reference/permissions.mdx` の `MCP Tool Permissions`' \
   '`mcp__*` を `All MCP tools everywhere`（すべての MCP ツール）に当たる規則と定義する' \
   '再確認でも表に載るサーバーのツールは使わず、`t3-code` の read-only なツールで測る' \
   '1 サーバーの実測で全サーバーに効く根拠は、判定入力が解決後の MCP ツール名であることと、`mcp__*` がサーバー名を限定しないことの 2 つである' \
-  'この根拠を main の版のこの節で確認できない状態では、`devin_review` を通常のレビューに使わない'
+  '権限文書または Deny 記録の Devin CLI 版が運用版と一致しない記録' \
+  '運用版の確認、同じ版の権限文書の定義、同じ版の権限ログの形を確かめ直す' \
+  'この根拠を main の版のこの節で確認できない状態では、`devin_review` を通常のレビューに使わない' \
+  '拒否の根拠は、運用する Devin CLI と同じ版の権限文書と、同じ版の Deny 記録で確認できていること'
 check t3_mcp_exception_summaries .agents/skills/implement-issue/SKILL.md \
   '表に載るサーバー由来のツールは、一覧に見えることだけでは設定の不備にせず、レビューでは使わない'
 check t3_mcp_exception_summaries_command_team .agents/skills/command-team/SKILL.md \
