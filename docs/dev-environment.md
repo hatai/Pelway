@@ -10,7 +10,7 @@
 |---|---|---|
 | [mise](https://mise.jdx.dev) | 言語・ツール・環境変数の管理 | 採用。`mise.toml` がバージョンの単一管理元。グローバル設定（`mise use -g`）は使わない |
 | Rust（rustc / cargo / rustfmt / clippy） | 言語とビルド | 採用。mise 経由で 1.99.1 を固定し、`components` に rustfmt・clippy を明示する。`rust-toolchain.toml` は置かない（バージョン宣言を mise.toml に一本化するため） |
-| [mr boxington](https://mr-boxington.jdx.dev)（`mbx`） | Cargo ビルドの共有キャッシュ | 採用。mise の `mr_boxington = true` オプションで cargo をラップ（ローカルキャッシュのみ。リモートキャッシュは設定しない） |
+| [mr boxington](https://mr-boxington.jdx.dev)（`mbx`） | Cargo ビルドの共有キャッシュ | 採用。`mise.toml` の `wrappers.cargo`（`command = "mbx"`）で cargo をラップし、ローカルでも CI でも常に mbx を通す（`rust` の `mr_boxington = true` も併記してあるが、`wrappers.cargo` が優先する）。ローカルキャッシュのみで、リモートキャッシュは設定しない |
 | [hk](https://hk.jdx.dev) | git hook の管理 | 採用。`hk.pkl` に手順を定義し、フックはリポジトリローカルの Git 設定にインストール |
 | [typos](https://github.com/crate-ci/typos) | スペルチェッカ | 採用。`hk.pkl` の `Builtins.typos` ステップ（pre-commit と `hk check --all`＝CI で実行）。ツールは mise で 1.52.0 に固定し、除外は `typos.toml` に置く |
 | [fnox](https://fnox.jdx.dev) | シークレットの管理 | 採用。`fnox.toml` にはシークレットの名前と秘密を含まないテンプレートだけを置く |
@@ -143,7 +143,7 @@ Cargo 系タスクはすべて `--locked` 付き。`Cargo.lock` が更新を要�
 - `.github/workflows/codeql.yml` が、Code Scanning（CodeQL）を advanced setup で実行する（Issue #1034。以前は GitHub のデフォルトセットアップが PR ごとに走っていた）。トリガーは main への push・週 1 回の schedule・`workflow_dispatch` で、Pull Request では走らない。言語マトリクスは `rust` / `actions` / `javascript-typescript` / `python` の 4 言語で、rust は `build-mode: none`（rust-analyzer による抽出。フルビルドは要らないがランナーに rustup / cargo が必要で、ubuntu-latest のプリインストールを使う）。デフォルトセットアップとの二重構成を避けるため、リポジトリ設定のデフォルトセットアップ側は無効化してある前提で、無効化はコードでは行えずリポジトリ設定画面での操作になる。concurrency は sha ごとのグループで、同じ sha の重複だけが打ち切られ、異なる push のスキャンはすべて完走する。
 - `.github/workflows/impacted-targets.yml` が、`main` 向け Pull Request の head commit ごとに Trunk Merge Queue へ impacted targets を送る。Pelway には依存関係から build target を計算する Bazel / Nx のような仕組みが無いため、初期導入では `trunk mergequeue upload-impacted-targets --all` ですべての PR を全 target に影響するものとして送る。この申告は過小申告にならない代わりに、Parallel mode の検査対象を絞る効果は無い。top-level folder で推定すると folder をまたぐ相互作用を独立に扱ってしまうため使わない。認証には Trunk API token を使わず、`trunk-io/login` が GitHub Actions の OIDC token を短期の Trunk ログインに交換する。workflow レベルの権限は空にし、`upload` ジョブにだけ `id-token: write` を付与する。
 - クライアント（`yeslogic-fontconfig-sys` など）のビルドに必要な Linux システムパッケージは、cargo をビルドする `lint` / `test` / `coverage` の各ジョブで `apt-get` により `libfontconfig1-dev` を入れる（Ubuntu 24.04 では `libfontconfig-dev` を引く移行パッケージ。`fontconfig.pc` を提供する）。`static` ジョブは cargo を伴わないため要らない。`mise bootstrap`（apt:podman・sudo）は使わない。ツールのバージョンは `mise.toml` / `mise.lock` に従う。
-- mise の導入は公式 Action（`jdx/mise-action`）で行う。`version: v2026.12.0`・`install_args: --locked`・`cache: false` を指定し、導入後に `scripts/assert-mise-version.sh` でバージョンを検証している（例外: `security-scan` は `install: false` で mise 本体だけを入れ、Assert の後に各 CLI を `mise install --locked` で導入する）。mise 本体は v2026.12.0 以降に固定する。上流では v2026.11.5 が HTTP 618（release の download URL のキャッシュ済み 302 の JWT 失効）を成功扱いし、エラーページをダウンロードとして保存する不具合があり、v2026.12.0 がこれをリトライする（jdx/mise #16284・#16283）。Pelway で観測されたのは、`mise install --locked` が `Checksum mismatch` や packslip の JSON エラーで落ちる形で、応答の中身は復元できなかったため同じ不具合に当たったとの推定（Issue #904 の切り分けコメント）。版は workflow 間で 1 つに揃え、`scripts/tests/mise-pin.test.sh` が `version:` と `Assert mise version` の一致を検査する。上げるときは同リリースの Breaking Changes が `mise.toml` に無いことと、上げる先の版で `mise install --locked` と `mise run verify` が通ることを確かめる。mise-action のツールキャッシュは復元内容を `mise.lock` と突き合わせない（公式の注意）ため無効化し、ダウンロード用のキャッシュも足さない。Action 参照の sha 固定には GitHub 公式 lockfile（`.github/workflows/actions.lock`、担当が `gh actions-lock` で生成）を使う。workflow 側の参照は `actions/checkout@v7.0.1`、`jdx/mise-action@v5.3.0`、`actions/cache@v6.1.0`。公式タグが指すコミットはそれぞれ `3d3c42e5aac5ba805825da76410c181273ba90b1`、`924e7c586e33d7d4bae9c14e26c5d22e2beb6e78`、`55cc8345863c7cc4c66a329aec7e433d2d1c52a9`。
+- mise の導入は公式 Action（`jdx/mise-action`）で行う。`version: v2026.12.0`・`install_args: --locked`・`cache: false` を指定し、導入後に `scripts/assert-mise-version.sh` でバージョンを検証している（例外: `security-scan` は `install: false` で mise 本体だけを入れ、Assert の後に各 CLI を `mise install --locked` で導入する）。mise 本体は v2026.12.0 以降に固定する。上流では v2026.11.5 が HTTP 618（release の download URL のキャッシュ済み 302 の JWT 失効）を成功扱いし、エラーページをダウンロードとして保存する不具合があり、v2026.12.0 がこれをリトライする（jdx/mise #16284・#16283）。Pelway で観測されたのは、`mise install --locked` が `Checksum mismatch` や packslip の JSON エラーで落ちる形で、応答の中身は復元できなかったため同じ不具合に当たったとの推定（Issue #904 の切り分けコメント）。版は workflow 間で 1 つに揃え、`scripts/tests/mise-pin.test.sh` が `version:` と `Assert mise version` の一致を検査する。上げるときは同リリースの Breaking Changes が `mise.toml` に無いことと、上げる先の版で `mise install --locked` と `mise run verify` が通ることを確かめる。mise-action のツールキャッシュは復元内容を `mise.lock` と突き合わせない（公式の注意）ため無効化し、ダウンロード用のキャッシュも足さない。Action 参照の sha 固定には GitHub 公式 lockfile（`.github/workflows/actions.lock`、担当が `gh actions-lock` で生成）を使う。workflow 側の参照は `actions/checkout@v7.0.1`、`jdx/mise-action@v5.4.0`、`actions/cache@v6.1.0`、`jdx/mr-boxington-action@v1.10.0`。公式タグが指すコミットはそれぞれ `3d3c42e5aac5ba805825da76410c181273ba90b1`、`3277a0f272901982804abc53abd93520db809be4`、`55cc8345863c7cc4c66a329aec7e433d2d1c52a9`、`3f106fb3da31d787c9c05b5b3fdb3f9b4ffca0b6`。
 - この workflow の検査自体に秘密は不要だが、Trunk Flaky Tests への JUnit XML の upload が `secrets.TRUNK_ORG_URL_SLUG` と `secrets.TRUNK_API_TOKEN` を使う。workflow 全体の既定の権限は `contents: read` のみで、`coverage` ジョブだけがジョブ単位で `actions: write`（octocov の過去レポート artifact の取得と、保存のたびの前レポート削除）を追加する。PR で coverage を実行しなくなったため `pull-requests: write`（PR コメント投稿用だった）は外してある。`fnox-check` は `fnox list`（定義一覧の確認）のみで、秘密値の取得・表示はしない。
 
 
@@ -156,8 +156,7 @@ workflow レベルの `env` で、ローカルの開発環境には影響させ�
 | `CARGO_INCREMENTAL` | `0` | 1 回きりのビルドでは incremental は無駄なオーバーヘッドになる |
 | `CARGO_PROFILE_DEV_DEBUG` | `0` | debuginfo の生成とリンクを省いてビルドを短縮する |
 | `CARGO_PROFILE_TEST_DEBUG` | `0` | 同上（test プロファイル） |
-| `MISE_RUST_MR_BOXINGTON` | `0` | CI では mbx を使わず素の cargo にする。mbx は `target` を `~/.cache/mbx` への symlink にするため、次のキャッシュに `target` を保存できない |
-| `CARGO_TARGET_DIR` | `${{ github.workspace }}/target-ci` | ビルド成果物の置き場所。mbx の symlink 先が変わってもキャッシュが壊れないよう `target` とは別の固定の場所に置く |
+| `CARGO_TARGET_DIR` | `${{ github.workspace }}/target-ci`（`lint`・`test` と nightly の `test` はジョブの `env` で `${{ github.workspace }}/target` に上書き） | ビルド成果物の置き場所。`target` とは別の固定の場所に置く。`target-ci` を使うのは coverage と nightly の `hk-all` だけ（`actions/cache` で保存・復元する）。`lint`・`test` は `jdx/mr-boxington-action` が workspace の `target/` を運ぶため、ジョブの `env` で `target` に戻す（Action は `CARGO_TARGET_DIR` で移した先を運ばない。「ビルドキャッシュ」参照） |
 | `CARGO_HTTP_MULTIPLEXING` | `false` | crates.io の取得で起きる既知の不具合（HTTP/2 の多重化による "Error in the HTTP2 framing layer"）を避ける |
 | `CARGO_NET_RETRY` | `10` | crates.io の一時的な障害で取得が失敗したときの再試行回数を増やす（既定は 2） |
 
@@ -165,13 +164,15 @@ debuginfo を落としても検査の中身（clippy の警告もテストの結
 
 `CARGO_HTTP_MULTIPLEXING` と `CARGO_NET_RETRY` は `mise.toml` の `[env]` にも同じ値を置いてある。CI ではないコンテキスト（エディタや補助スクリプト）から cargo を直接呼ぶときにも効かせるためで、ローカルでも取得の失敗を減らす。
 
+CI で mbx を外すための環境変数（`MISE_RUST_MR_BOXINGTON`）は置かない。cargo が mbx を通るかどうかの管理元は `mise.toml` だけで、CI はローカルと同じ経路で cargo を実行する。`mise.toml` の `wrappers.cargo` は `mr_boxington` オプション（環境変数 `MISE_RUST_MR_BOXINGTON` で上書きできる）より優先するため、この変数を workflow に置いても cargo は mbx を通る。`scripts/tests/mise-pin.test.sh` が、この変数が workflow・job の `env` に無いことを検査する。
+
 ### 依存の取得
 
-- `mise run fetch`（`cargo fetch --locked`）で依存クレートをビルド前に 1 回だけ取得する。取得の一時失敗（crates.io の障害など）が数分のビルドの途中で起きるのを避けるため。取得は cargo の設定（`CARGO_HTTP_MULTIPLEXING=false` / `CARGO_NET_RETRY`）で再試行する。
+- `mise run fetch`（`cargo fetch --locked`）で依存クレートをビルド前に 1 回だけ取得する。取得の一時失敗（crates.io の障害など）が数分のビルドの途中で起きるのを避けるため。取得は cargo の設定（`CARGO_HTTP_MULTIPLEXING=false` / `CARGO_NET_RETRY`）で再試行する。`lint`・`test` では mbx のビルドキャッシュのエントリに registry も入っているため、温まった run では取得は発生しない。
 
 ### docs 系だけの PR での cargo ジョブ
 
-- Pull Request の差分が docs 系だけのとき、verify workflow の `lint`・`test` ジョブは cargo の依存取得とコンパイルを省く。ジョブ自体は起動して成功を返す。`lint` は `fmt-check`・`toolchain-check`・`hk-validate` を実行し、`test` は検査ステップを実行しない（`script-test` は `script-test-1`〜`script-test-3` ジョブが docs 系だけの PR でも実行する）。cargo のレジストリとビルド成果物のキャッシュ、ネイティブ依存の導入、`cargo fetch`、clippy・nextest の実行は行わない。
+- Pull Request の差分が docs 系だけのとき、verify workflow の `lint`・`test` ジョブは cargo の依存取得とコンパイルを省く。ジョブ自体は起動して成功を返す。`lint` は `fmt-check`・`toolchain-check`・`hk-validate` を実行し、`test` は検査ステップを実行しない（`script-test` は `script-test-1`〜`script-test-3` ジョブが docs 系だけの PR でも実行する）。mbx のビルドキャッシュの復元と保存、ネイティブ依存の導入、`cargo fetch`、clippy・nextest の実行は行わない。
 - 判定は `scripts/ci-docs-only-changes` が行う。逆アプローチで、変更したファイルがすべて次のどれかに合致するときだけ docs 系とみなす: `docs/`、`.agents/skills/`、ルートの `AGENTS.md`・`CLAUDE.md`・`GLOSSARY.md`・`README.md`。これ以外のパス（例: `crates/`・`client/`・`Cargo.toml`・`Cargo.lock`・`mise.toml`・`mise.lock`・`scripts/`・`.github/`）が 1 つでも含まれればフル実行する。削除やリネームでは古いパスも判定する。`A`・`M`・`D`・`R`・`C` 以外の status（typechange など）は証明できない方向に倒しフル実行する。copy は検出しない: copy 先は必ず追加として差分に現れてパスで判定されるため、コード側への copy は non-docs でフル実行になり、docs 側への copy はコンパイルに影響しない。
 - 判定は 2 つの差分に対して行い、どちらかでも許可範囲外ならフル実行する。1 つは `base...head`（PR ブランチ側の差分）、もう 1 つは CI が checkout したマージ結果とその第 1 親（base）の差分。base 側でパスが移動し、PR 側の編集がマージ時に移動先へ反映されると、`base...head` には旧パスしか見えず検査対象のツリーとずれるため。マージ結果がマージコミットでないとき、親が base・head と食い違うとき（古い merge ref や対応しない checkout）は、検査対象が PR と対応しないためフル実行に倒す（ジョブは落とさず full で進める）。差分や sha を測れないなど判定自体ができない場合は終了コード 2 でジョブを止める。
 - 判定 script は workflow が base ブランチ側の版を `git show` で取り出して実行する（PR 側の版を実行すると、script を `skip=true` 固定に変える差分とコードの差分を同じ PR に積んで cargo の検査を抜けられるため。`.github/` を変えない PR は admin マージの対象外なので、script は base を信頼の境界にする）。base に script が無いときはフル実行に倒す。PR 以外のイベント（`main`・`trunk-merge/**` への push、手動実行）では `BASE_SHA` が空になり `git show` は index（checkout した版）を読むため checkout した版が動くが、script は非 PR では必ず `skip=false` を返すためスキップは起きない。script 自体の正当性は `scripts/tests/docs-only-changes.test.sh`、workflow の配線は `scripts/tests/verify-trigger.test.sh` が pin する。`test` ジョブの検査ステップは `scripts/tests/mise-pin.test.sh` が形に厳密一致で pin する（`mise run test` を呼ばない経路・常に省く条件・条件の欠落への変更を検出するため。形を変えるときは実ファイルとテストを一緒に直す）。
@@ -179,16 +180,26 @@ debuginfo を落としても検査の中身（clippy の警告もテストの結
 
 ### ビルドキャッシュ
 
-- `actions/cache` を 2 段に分ける。cargo のレジストリ（`~/.cargo/registry`・`~/.cargo/git`）は 3 つの cargo ジョブで共有し、ビルド成果物（`target-ci`）はジョブごとに分ける。
+- verify.yml の `lint`・`test` と nightly.yml の `test` は、`jdx/mr-boxington-action`（mbx の公式 Action。`backend` は既定の `github`）で Cargo の `target/` と registry を GitHub Actions cache に保存・復元する。coverage（計測ビルド）と nightly の `hk-all` は `actions/cache` を使う。
+- Action を使う理由: CI の cargo は mbx を通す。mbx は build script の出力を `~/.cache/mbx` に置くため、`target` ディレクトリだけを `actions/cache` で復元しても、生成されたソースを含むクレートと依存先は毎回再コンパイルされる（実測: run 49079192609 の attempt 2 で `lint` は `target-ci` を exact hit で復元したのに 73 行を再コンパイルした。Action で復元した試行のジョブは 1 行）。Action は `MBX_SHARE_OUT_DIR=0` でこの共有を切り、`target/` と registry を 1 つのエントリで運ぶ。
+- Action の入力は `cache-key-suffix: ${{ github.job }}`、`cache-generation: v1-${{ github.job }}`、`incremental: false` の 3 つだけ（`scripts/tests/verify-trigger.test.sh` が固定する）。
+  - `cache-key-suffix`: 主キーの末尾に付き、エントリをジョブごとに分ける。clippy はメタデータ、test はコード生成で、成果物が別のため。
+  - `cache-generation`: 復元キーの接頭辞（主キーに一致するエントリが無いときに前方一致で探す `<platform>-<arch>-mbx-<generation>-target-rust-<rustc>-`）にジョブ ID を含める。接頭辞には digest も `cache-key-suffix` も含まれないため、共通のままだと依存の digest が変わったときに `lint` と `test` が互いのエントリを復元してしまう。nightly の `test` は verify.yml の `test` とジョブ ID が同じで、同じエントリを復元する。
+  - `incremental: false`: ワークスペースクレートの incremental の状態は持たない（エントリを小さくする。変わったクレートはゼロからコンパイルする）。
+  - `version` は指定しない（mise-action が PATH に出す mbx を使う）。`save-on-*` は置かない（保存は main への push だけ。PR は復元のみ。fork からの PR と schedule の run は保存しない）。
+- エントリの大きい方は依存の digest（`Cargo.lock`、各 `Cargo.toml`、`.cargo/config`、`rust-toolchain`、RUST 系と CARGO 系の環境変数）ごとに 1 つで、キーは `<platform>-<arch>-mbx-<generation>-target-rust-<rustc>-deps-<digest>-<job>`。digest が変わった最初の run は主キーに一致するエントリが無いため、同じジョブの前の世代のエントリ（復元キーの接頭辞に一致する最新のもの）を復元してから、変わった依存をビルドする。各ジョブの `Report mbx cache state` ステップが `mbx=<版> cache-hit=<true/false> save=<true/false> (<理由>) key=<キー>` を 1 行に出す。
+- coverage と nightly の `hk-all` の `actions/cache` は 2 段で、レジストリ（`~/.cargo/registry`・`~/.cargo/git`）とビルド成果物（`target-ci`）を分ける。この 2 ジョブはジョブの `env` に `MBX_SHARE_OUT_DIR: "0"` を置く。mbx は既定で build script の出力を `~/.cache/mbx` 配下に置くため、そのままだと復元した `target-ci` の成果物は毎回 dirty になり、生成されたソースを使うクレートと依存先が再コンパイルされる（main の run 48987238689 の coverage は exact hit の後に 232 ユニットを再コンパイルした）。共有を切ると出力は `target-ci` の中に置かれ、キャッシュと一致する。
+
   | 対象 | キャッシュキー | 共有 |
   |---|---|---|
-  | レジストリ | `<os>-cargo-registry-<hash(Cargo.lock)>` | 3 ジョブで共有 |
+  | レジストリ | `<os>-cargo-registry-<hash(Cargo.lock)>` | 2 ジョブで共有 |
   | ビルド成果物 | `<os>-cargo-target-<job>-<hash(Cargo.lock, mise.toml)>` | ジョブごと |
-- 依存やツールのバージョンが変わるとキーが変わるため、古いキャッシュを黙って使い回さない。`restore-keys` で同じジョブ（レジストリは全体）の直前のキャッシュにフォールバックする。
-- clippy と test は成果物が別（clippy はメタデータ、test はコード生成）なので、ビルド成果物のキャッシュを共有しない。
+
+  依存やツールのバージョンが変わるとキーが変わる。`restore-keys` で同じジョブ（レジストリは全体）の直前のキャッシュにフォールバックする。
 - mise-action のツールキャッシュは有効化しない（復元内容を `mise.lock` と突き合わせないため。上の注意を参照）。
-- ローカルの mbx はローカルキャッシュ（`~/.cache/mbx`）のみで完結する。S3 等の外部キャッシュサーバは使わない。
-- キャッシュの容量を考える。リポジトリのキャッシュ上限は 10GB で、7 日以上アクセスされないエントリは失効する。`restore-keys` は一致するエントリのうち**最新**の 1 件だけを復元するため、各ジョブで生き残るのは最新の 1 世代だけである。実測で 1 世代あたりレジストリ約 250MB・ビルド成果物約 400MB（ジョブごと）。`Cargo.lock` が変わると 1 世代増えるので、依存が増えるペース（直近 30 日で 12 回）と合わせて数 GB の範囲に収まる。上限に達した場合 oldest から失効するため、CI は止まらない（キャッシュが効かなくなるだけ）。
+- mbx 自体にはリモートキャッシュを設定しない（S3 等の外部キャッシュサーバを使わない）。ローカルの mbx はローカルキャッシュ（`~/.cache/mbx`）のみで完結する。
+- キャッシュの容量を考える。リポジトリのキャッシュ上限は 10GB で、7 日以上アクセスされないエントリは失効し、上限を超えると古いものから追い出される。実測では `lint` のエントリは本体が 724,545,389 バイト（約 691 MiB）。`test` のエントリの大きさは未測定（従来の `Linux-cargo-target-test-*` は約 4.1 GB だった）。依存の digest が変わるたびに古いエントリが残り、追い出されるまで容量を占める。
+- 従来の `actions/cache` のエントリ（`Linux-cargo-target-lint-*` と、verify.yml の `test` が保存していた `Linux-cargo-target-test-*`）は使われなくなり、7 日で失効する。
 
 ### カバレッジ
 
@@ -903,7 +914,7 @@ bwrap が作る名前空間の要点:
 - 共有 git dir（worktree の commondir）はコミットのため書き込み可だが、`config`・`config.worktree`・`hooks/` には read-only を重ねてマウントする（url rewrite や hook の仕込みを防ぐ）
 - 秘匿パス（`~/.ssh`・`~/.gnupg`・`~/.docker`・`~/.config/gh`・`~/.config/opencode`・`~/.config/devin`・`~/.t3/userdata` 等）は tmpfs で隠すかマウントしない。no-new-privileges により `sudo`/`doas`/`pkexec` も実行できない
 - ネットワークは遮断しない（ホストの経路をそのまま使う）。Issue #151 で hatai が「厳しくしすぎると調査が難しくなるので現時点では許可リストにしない」と指示したため
-- シェル環境から `T3_ACP_MCP_*`・`T3CODE_*` を落とし、次を渡す: `MISE_RUST_MR_BOXINGTON=0`（mbx 無効化の意図の宣言。cargo コマンドラッパー生成済みの環境では実行時に効かず cargo は mbx を通るが、そのキャッシュは下の `XDG_CACHE_HOME` により sandbox 専用の書き込み可ディレクトリに移る。worktree の `target` symlink は実ディレクトリに戻される）、`PELWAY_AGENT_SANDBOX=1`（sandbox 内であることを示す目印。ホスト専用のテストがこれを見て skip する）、`XDG_CACHE_HOME`（`~/.cache/agent-sandbox`。mbx・hk 等の `~/.cache` 配下のキャッシュの向き先。sandbox 専用なのでホストの `~/.cache/mbx` は見せないままにできる。`$HOME/.cache` が read-only で作れないネスト実行では `/tmp/pelway-sbx-cache-<uid>` に退避する）、`GIT_CONFIG_COUNT` 系の `commit.gpgsign=false`（`~/.ssh` を隠すため SSH 署名は必ず失敗する。push 後に `scripts/agent-gh-resign` が署名を作り直すので問題ない）
+- シェル環境から `T3_ACP_MCP_*`・`T3CODE_*` を落とし、次を渡す: `MISE_RUST_MR_BOXINGTON=0`（mbx 無効化の意図の宣言。`mise.toml` の `wrappers.cargo` が `mr_boxington` オプションより優先するため実行時には効かず、cargo は mbx を通る。そのキャッシュは下の `XDG_CACHE_HOME` により sandbox 専用の書き込み可ディレクトリに移る。worktree の `target` symlink は実ディレクトリに戻される）、`PELWAY_AGENT_SANDBOX=1`（sandbox 内であることを示す目印。ホスト専用のテストがこれを見て skip する）、`XDG_CACHE_HOME`（`~/.cache/agent-sandbox`。mbx・hk 等の `~/.cache` 配下のキャッシュの向き先。sandbox 専用なのでホストの `~/.cache/mbx` は見せないままにできる。`$HOME/.cache` が read-only で作れないネスト実行では `/tmp/pelway-sbx-cache-<uid>` に退避する）、`GIT_CONFIG_COUNT` 系の `commit.gpgsign=false`（`~/.ssh` を隠すため SSH 署名は必ず失敗する。push 後に `scripts/agent-gh-resign` が署名を作り直すので問題ない）
 - mise の trust は `sandbox-shell` が実行時に解決する。T3 の `~/.t3/worktrees/Pelway/` 配下で、git の top-level と一致し、origin が `hatai/Pelway` の worktree にある通常ファイル `mise.toml` だけを `MISE_TRUSTED_CONFIG_PATHS` の先頭にファイルパスで足す。パスに区切り文字 `:` を含む場合、symlink や通常ファイルでない場合、リポジトリを確かめられない場合は自動では足さない。呼び出し元の値は後ろに残す。入れ子の `mise.toml` と global config は対象外。`mise trust` は実行せず、mise の状態にも書かないため、新しい Pelway worktree でも git hook の `mise x` や implicit trust を持たない読み取り系コマンドが trust の追加操作なしに動く
 - `/etc/resolv.conf` が symlink のとき（WSL では `/mnt/wsl/resolv.conf`）、実体を正本パスに read-only で重ねてマウントし、リンク切れによる DNS 不通を防ぐ。このとき `/mnt/wsl` が名前空間に見えるが、見えるのはリンク先のファイルだけで `/mnt/c` 等の Windows 側は見えない。実ファイルなら `/etc` の ro-bind に含まれるため手当ては要らない
 - bwrap は広い bind を後から重ねると子の ro-bind が実質無効化されるため、マウントは「広い→狭い」の順で組み立てる（`scripts/tests/agent-sandbox.test.sh` で検証）
@@ -1101,12 +1112,12 @@ container run --rm alpine echo hello   # hello 程度の smoke
 
 ## mr boxington（mbx）について
 
-- `mise.toml` の `rust = { version = "1.99.1", mr_boxington = true }` と `mr-boxington = "1.29.2"` の組で、mise 経由の cargo が mbx を通る。
+- `mise.toml` の `wrappers.cargo`（`command = "mbx"`）で、mise 経由の cargo が常に mbx を通る（ローカルも CI も同じ）。`rust` のツールオプション `mr_boxington = true` も併記してあるが、cargo の経路は `wrappers.cargo` が決める（`wrappers.cargo` は `mr_boxington` オプションより優先する）。mbx 本体のバージョンは `[tools]` の `mr-boxington` で固定する。
 - ラップの確認方法: `command -v cargo` が `~/.local/share/mise/command-wrappers/bin/cargo` に解決されること、ビルド出力に `mbx[cache]:` 行が出ること。
 - キャッシュは `~/.cache/mbx`（ローカルのみ、自動GCあり。予算は `mbx settings ls` で確認）。`target` は `~/.cache/mbx/targets/...` への symlink になる（`.gitignore` 済み）。
 - `mbx doctor` の setup 検査は「Cargo shim is not installed」と警告しうる。mise ネイティブ統合では shim を使わないためで、mbx 公式ドキュメント（Getting started）に説明がある。ラップの実態は上の確認方法で判断する。
-- mbx 自体にはリモートキャッシュを設定しない（S3 等の外部キャッシュサーバを使わない）。CI の `actions/cache` は mbx とは別の仕組みで、CI ジョブでは mbx を有効にしない（`MISE_RUST_MR_BOXINGTON=0`）。CI 側の説明は「CI（GitHub Actions）」節にある。
-- 実装担当の sandbox（「実装担当の sandbox（agent-sandbox）」参照）は `/home` を読み取り専用にし、書き込み可能なパスをツールキャッシュの列挙（`~/.cargo`・`~/.rustup`・`~/.cache/{mise,pkl,fnox}`・`~/.cache/agent-sandbox` など）に限る。`~/.cache/mbx` はハードリンクキャッシュ経由の書き換え経路として意図的に含めない。cargo コマンドラッパー生成済みの環境では `MISE_RUST_MR_BOXINGTON=0` は実行時に効かず cargo は mbx を通るため、sandbox は代わりに `XDG_CACHE_HOME` を `~/.cache/agent-sandbox` に向ける。mbx・hk 等のキャッシュはこの sandbox 専用ディレクトリに移り、lock 取得とキャッシュ書き込みが通る（Issue #325）。
+- mbx 自体にはリモートキャッシュを設定しない（S3 等の外部キャッシュサーバを使わない）。CI の cargo ジョブでも mbx を通し、CI 側で mbx を外す環境変数は置かない。verify.yml の `lint`・`test` と nightly.yml の `test` のビルドキャッシュは `jdx/mr-boxington-action` が GitHub Actions cache に保存・復元する。coverage と nightly の `hk-all` は `actions/cache`（mbx とは別の仕組み）で `target-ci` を保存・復元する。CI 側の説明は「CI（GitHub Actions）」節にある。
+- 実装担当の sandbox（「実装担当の sandbox（agent-sandbox）」参照）は `/home` を読み取り専用にし、書き込み可能なパスをツールキャッシュの列挙（`~/.cargo`・`~/.rustup`・`~/.cache/{mise,pkl,fnox}`・`~/.cache/agent-sandbox` など）に限る。`~/.cache/mbx` はハードリンクキャッシュ経由の書き換え経路として意図的に含めない。`MISE_RUST_MR_BOXINGTON=0` を渡しても cargo は mbx を通るため（`mise.toml` の `wrappers.cargo` が `mr_boxington` オプションより優先する）、sandbox は代わりに `XDG_CACHE_HOME` を `~/.cache/agent-sandbox` に向ける。mbx・hk 等のキャッシュはこの sandbox 専用ディレクトリに移り、lock 取得とキャッシュ書き込みが通る（Issue #325）。
 
 ## pitchfork について
 
