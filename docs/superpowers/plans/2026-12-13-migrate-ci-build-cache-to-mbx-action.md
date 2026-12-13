@@ -75,3 +75,8 @@ Task 1〜3 の実装後に別コンテキストのレビューを受け（Critic
 - Important: ジョブの面（`defaults`・`container`・ジョブ `env`）についての陰性の検査 3 つが、`lint`・`test` がジョブ `env` を持つようになったことで空転していた。`lint`・`test` 用の式（`JOB_FACET_EXPR_NOENV` と `MBX_JOB_ENV_OK`）を使うようにした。
 - Minor: nightly.yml の `test` の手順の順序を `nightly-test-step-order` で固定した。coverage ジョブの `actions/cache` のコメントを、使うのが coverage と nightly の `hk-all` だけという実態に合わせた。`docs/dev-environment.md` の Action の一覧を更新した（`jdx/mise-action@v5.4.0` のコミットと `jdx/mr-boxington-action@v1.10.0` を追加）。`verify.yml` のコメントに残っていた `@v5.3.0` を `@v5.4.0` に直した。
 - Minor（未対応）: `Report mbx cache state` の形（env の 5 つの `CACHE_STATE_*`、`run`、無効化キーの不在）は verify.yml では `MBX_` で始まる env 名の不在しか検査しておらず、nightly.yml では検査していない。
+
+## CodeRabbit の指摘への対応
+
+- `actions/cache` を使うままにした coverage と nightly の `hk-all` では、mbx の OUT_DIR 共有が有効なままなので `target-ci` を復元しても再コンパイルが起きる（main の run 48987238689 の coverage で exact hit の後に 232 ユニットを再コンパイル）。両ジョブのジョブの `env` に `MBX_SHARE_OUT_DIR: "0"` を置いた。`scripts/tests/mise-pin.test.sh` の job レベルの env の許可リストに `mbx_share_out_dir` を足し、`scripts/tests/verify-trigger.test.sh` が両ジョブの `env` がこの 1 つだけであることを固定する。Global Constraints の「coverage と nightly の `hk-all` は変えない」から、この env の追加だけを除く。
+- `docs/dev-environment.md` の「ビルドキャッシュ」で、表の直後の説明文が表の一部として表示されないよう空行を入れた。

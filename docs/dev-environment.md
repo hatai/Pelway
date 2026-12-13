@@ -188,11 +188,13 @@ CI で mbx を外すための環境変数（`MISE_RUST_MR_BOXINGTON`）は置か
   - `incremental: false`: ワークスペースクレートの incremental の状態は持たない（エントリを小さくする。変わったクレートはゼロからコンパイルする）。
   - `version` は指定しない（mise-action が PATH に出す mbx を使う）。`save-on-*` は置かない（保存は main への push だけ。PR は復元のみ。fork からの PR と schedule の run は保存しない）。
 - エントリの大きい方は依存の digest（`Cargo.lock`、各 `Cargo.toml`、`.cargo/config`、`rust-toolchain`、RUST 系と CARGO 系の環境変数）ごとに 1 つで、キーは `<platform>-<arch>-mbx-<generation>-target-rust-<rustc>-deps-<digest>-<job>`。digest が変わった最初の run は主キーに一致するエントリが無いため、同じジョブの前の世代のエントリ（復元キーの接頭辞に一致する最新のもの）を復元してから、変わった依存をビルドする。各ジョブの `Report mbx cache state` ステップが `mbx=<版> cache-hit=<true/false> save=<true/false> (<理由>) key=<キー>` を 1 行に出す。
-- coverage と nightly の `hk-all` の `actions/cache` は 2 段で、レジストリ（`~/.cargo/registry`・`~/.cargo/git`）とビルド成果物（`target-ci`）を分ける。
+- coverage と nightly の `hk-all` の `actions/cache` は 2 段で、レジストリ（`~/.cargo/registry`・`~/.cargo/git`）とビルド成果物（`target-ci`）を分ける。この 2 ジョブはジョブの `env` に `MBX_SHARE_OUT_DIR: "0"` を置く。mbx は既定で build script の出力を `~/.cache/mbx` 配下に置くため、そのままだと復元した `target-ci` の成果物は毎回 dirty になり、生成されたソースを使うクレートと依存先が再コンパイルされる（main の run 48987238689 の coverage は exact hit の後に 232 ユニットを再コンパイルした）。共有を切ると出力は `target-ci` の中に置かれ、キャッシュと一致する。
+
   | 対象 | キャッシュキー | 共有 |
   |---|---|---|
   | レジストリ | `<os>-cargo-registry-<hash(Cargo.lock)>` | 2 ジョブで共有 |
   | ビルド成果物 | `<os>-cargo-target-<job>-<hash(Cargo.lock, mise.toml)>` | ジョブごと |
+
   依存やツールのバージョンが変わるとキーが変わる。`restore-keys` で同じジョブ（レジストリは全体）の直前のキャッシュにフォールバックする。
 - mise-action のツールキャッシュは有効化しない（復元内容を `mise.lock` と突き合わせないため。上の注意を参照）。
 - mbx 自体にはリモートキャッシュを設定しない（S3 等の外部キャッシュサーバを使わない）。ローカルの mbx はローカルキャッシュ（`~/.cache/mbx`）のみで完結する。

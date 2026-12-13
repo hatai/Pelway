@@ -221,9 +221,13 @@ MBX_LINT_ORDER='Checkout > Detect docs-only changes > Install Linux native depen
 MBX_TEST_ORDER='Checkout > Detect docs-only changes > Install Linux native dependencies for client builds > Setup mise (official action) > Assert mise version > Trust project config > Setup mbx cache (mr-boxington-action) > Report mbx cache state > Fetch dependencies > Verify (mise run test) > Upload Test Results to Trunk'
 want mbx-lint-step-order "$VERIFY" '[.jobs.lint.steps[].name] | join(" > ")' "$MBX_LINT_ORDER"
 want mbx-test-step-order "$VERIFY" '[.jobs.test.steps[].name] | join(" > ")' "$MBX_TEST_ORDER"
-# coverage（main の push だけ）は actions/cache のまま。
+# coverage（main の push だけ）は actions/cache のまま。ジョブの env は MBX_SHARE_OUT_DIR だけ（CARGO_TARGET_DIR は
+# 上書きしない）。actions/cache で target-ci を復元するジョブでは mbx の OUT_DIR 共有を切り、build script の出力を
+# target-ci の中に置かせないと、復元した成果物は毎回 dirty になる。
+MBX_JOB_SHARE_OUT_DIR_OFF='.env | (.MBX_SHARE_OUT_DIR == "0" and ((keys | sort | join(",")) == "MBX_SHARE_OUT_DIR"))'
 want mbx-coverage-keeps-actions-cache "$VERIFY" '.jobs.coverage | '"$MBX_JOB_NO_CACHE" '2'
-want mbx-coverage-no-job-env "$VERIFY" '.jobs.coverage | has("env")' 'false'
+want mbx-coverage-env "$VERIFY" '.jobs.coverage | '"$MBX_JOB_SHARE_OUT_DIR_OFF" 'true'
+want mbx-coverage-no-target-dir-override "$VERIFY" '.jobs.coverage.env | has("CARGO_TARGET_DIR")' 'false'
 
 # --- nightly.yml: test は verify.yml の test と同じジョブ ID で同じエントリを共有する。hk-all は actions/cache のまま ---
 # nightly.yml の Action のステップに if は付けない（docs 系だけの PR の判定は nightly に無い）。式全体を括弧で
@@ -236,6 +240,7 @@ want nightly-test-mbx-action-count "$NIGHTLY" '[.jobs.test.steps[]? | select((.u
 want nightly-test-no-actions-cache "$NIGHTLY" '.jobs.test | '"$MBX_JOB_NO_CACHE" '0'
 want nightly-test-env "$NIGHTLY" '.jobs.test | '"$MBX_JOB_ENV_OK" 'true'
 want nightly-hk-all-keeps-actions-cache "$NIGHTLY" '.jobs["hk-all"] | '"$MBX_JOB_NO_CACHE" '2'
+want nightly-hk-all-env "$NIGHTLY" '.jobs["hk-all"] | '"$MBX_JOB_SHARE_OUT_DIR_OFF" 'true'
 want nightly-action-jobs "$NIGHTLY" "$MBX_ACTION_JOBS" 'test'
 # 陰性: 変異を加えた写しでは、対応する検査の式が正常な値を返さないこと。
 expect_detected() { local got; got="$(yq -r "$3" "$2" 2>/dev/null)"; [[ -n "$got" && "$got" != "$4" ]] || failures+=("$1: 変異を検出しない（got $(printf '%q' "$got")）"); }

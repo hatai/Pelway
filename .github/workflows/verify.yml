@@ -568,6 +568,13 @@ jobs:
     name: octocov (coverage report)
     runs-on: checklane-2vcpu-ubuntu-2404
     timeout-minutes: 45
+    env:
+      # このジョブは actions/cache で target-ci を保存・復元する。mbx は既定で build script の出力を
+      # ~/.cache/mbx 配下に置くため、そのままだと復元した target-ci の成果物は毎回 dirty になり、
+      # 生成されたソースを使うクレートと依存先が再コンパイルされる（main の run 48987238689 では
+      # exact hit の後に 232 ユニットを再コンパイル）。共有を切って出力を target-ci の中に置き、
+      # 復元したキャッシュと一致させる（lint / test では jdx/mr-boxington-action が同じ設定をする）。
+      MBX_SHARE_OUT_DIR: "0"
     # coverage は main での実行だけに絞る（push によるベースラインの保存と、main に対する手動実行）。
     # PR では実行しない: ゲートではなく情報提供のみで、マシン時間の割に使われていないため。
     if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')

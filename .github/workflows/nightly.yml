@@ -138,6 +138,10 @@ jobs:
     name: hk check --all (all steps)
     runs-on: checklane-2vcpu-ubuntu-2404
     timeout-minutes: 45
+    env:
+      # このジョブは actions/cache で target-ci を保存・復元する。mbx の OUT_DIR 共有を切り、build script の
+      # 出力を target-ci の中に置いて復元したキャッシュと一致させる（verify.yml の coverage と同じ理由）。
+      MBX_SHARE_OUT_DIR: "0"
     steps:
       - name: Checkout
         uses: actions/checkout@v7.0.1
