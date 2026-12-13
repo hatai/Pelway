@@ -322,7 +322,7 @@ Codex・Claude・Devin CLI のレビューでは、`target.providerInstanceId` �
 
 この形は `delegate_task` 専用で、`t3_thread_launch` には使わない（`t3_thread_launch` に `task`・`target` は無く `title` が必須。引数の例は `docs/agents/grokbot-runbook.md` の「4. 仕事の始め方」）。
 
-レビュー担当は、委託の指示とは別に、開始時に fail-closed のツール一覧チェックを行う（開始時に渡されたツール名の一覧を記録し、merge・Issue の変更・comment などの書き込み系ツールが含まれる、または一覧が読めないときは何もせず終了する。チェックの本体は skill `review-pr` の「決まり」）。チェックに失敗したレビュー（`verdict: failed` で `error:` が `設定の不備:` で始まるもの）は結果を採用しない（「止まる条件」の表のとおり止まり、再委託しない。投稿済みのレビューの数え方は skill `command-team` の「hatai のレビューの扱い」の「有効な Approve」が正本）。
+レビュー担当は、委託の指示とは別に、開始時に fail-closed のツール一覧チェックを行う（開始時に渡されたツール名の一覧を記録し、merge・Issue の変更・comment などの書き込み系ツールが含まれる、または一覧が読めないときは何もせず終了する。ただし `docs/dev-environment.md` の「T3 設定で有効化した MCP サーバーの扱い」の表に載るサーバー由来のツールは、一覧に見えることだけでは設定の不備にせず、レビューでは使わない。チェックの本体は skill `review-pr` の「決まり」）。チェックに失敗したレビュー（`verdict: failed` で `error:` が `設定の不備:` で始まるもの）は結果を採用しない（「止まる条件」の表のとおり止まり、再委託しない。投稿済みのレビューの数え方は skill `command-team` の「hatai のレビューの扱い」の「有効な Approve」が正本）。
 
 task の 2 行の後に足す `Guard:` の行は、足す対象・行の形・確かめ方のすべてを skill `command-team` の「レビュー担当と effort」の「委託・遅延実行タスクの陳腐化ガード」に従う。委託先の worktree に参照する手順書が無いときは、PR がそのパスを変えていなければ対象 head の版を、変えていれば main の版を、GitHub の contents API で読む（レビューの委託先は、変わっていないパスも main の版に限る review-pr の決まりが優先する）。取得の形と確かめ方は skill `command-team` の「レビュー担当と effort」の「委託先の worktree に手順書が無いとき」に従う。
 
