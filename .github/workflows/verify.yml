@@ -259,15 +259,18 @@ jobs:
 
       # mbx のビルドキャッシュ（Issue #1155）。Cargo の target/ と registry を GitHub Actions cache で
       # 保存・復元する。保存は main への push だけで、PR は復元のみ（Action の既定。save-on-* は置かない）。
-      # エントリはジョブごとに分ける（cache-key-suffix）。incremental: false でワークスペースクレートの
-      # incremental の状態は持たない（エントリを小さくする。変わったクレートはゼロからコンパイルする）。
-      # version は指定しない（mise-action が PATH に出す mbx を使う）。docs 系だけの PR では復元も保存もしない。
+      # cache-key-suffix で主キーをジョブごとに分け、cache-generation にジョブ ID を含めて復元キーの接頭辞も
+      # 分ける（接頭辞が共通だと、依存の digest が変わったときに lint と test が互いのエントリを復元する）。
+      # incremental: false でワークスペースクレートの incremental の状態は持たない（エントリを小さくする。
+      # 変わったクレートはゼロからコンパイルする）。version は指定しない（mise-action が PATH に出す mbx を
+      # 使う）。docs 系だけの PR では復元も保存もしない。
       - name: Setup mbx cache (mr-boxington-action)
         id: mbx
         if: steps.docs_only.outputs.skip != 'true'
         uses: jdx/mr-boxington-action@v1.10.0
         with:
           cache-key-suffix: ${{ github.job }}
+          cache-generation: v1-${{ github.job }}
           incremental: false
 
       # 記録用に、Action の出力（mbx の版・キャッシュヒット・保存可否・キー）を 1 行に出す。
@@ -368,14 +371,15 @@ jobs:
       - name: Trust project config
         run: mise trust
 
-      # mbx のビルドキャッシュ。lint ジョブと同じ設定。エントリはジョブごとに分かれるため、test の
-      # 成果物（nextest と doctest）は lint のもの（clippy のメタデータ）と混ざらない。
+      # mbx のビルドキャッシュ。lint ジョブと同じ設定（cache-generation にジョブ ID を含めるため、test の
+      # 成果物（nextest と doctest）は lint のもの（clippy のメタデータ）と別のエントリになり、復元も混ざらない）。
       - name: Setup mbx cache (mr-boxington-action)
         id: mbx
         if: steps.docs_only.outputs.skip != 'true'
         uses: jdx/mr-boxington-action@v1.10.0
         with:
           cache-key-suffix: ${{ github.job }}
+          cache-generation: v1-${{ github.job }}
           incremental: false
 
       # 記録用に、Action の出力を 1 行に出す（lint ジョブと同じ）。

@@ -8,7 +8,7 @@
 #   3. concurrency が PR では ref・push では sha でグループ化される
 #   4. coverage が main での push と手動実行だけに絞られている
 #   5. jdx/mr-boxington-action は verify.yml の lint / test と nightly.yml の test にだけ置かれ、保存を PR に
-#      広げる save-on-* が無く、 Action のステップは trust の直後・fetch の直前にあること
+#      広げる save-on-* が無く、Action のステップは trust の直後・fetch の直前にあること
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -156,9 +156,12 @@ yq '(.jobs.lint.steps[] | select(.id == "docs_only")).run = "echo \"skip=true\" 
 JOB_FACET_EXPR='(((.defaults // null) == null) and ((.env // null) == null) and ((.container // null) == null) and ((.services // null) == null) and ((.permissions // null) == null) and (has("continue-on-error") | not))'
 # lint / test はジョブの env に CARGO_TARGET_DIR を 1 つだけ持つ（下の mbx-<job>-env が固定する）。ほかの面は static と同じ。
 JOB_FACET_EXPR_NOENV='(((.defaults // null) == null) and ((.container // null) == null) and ((.services // null) == null) and ((.permissions // null) == null) and (has("continue-on-error") | not))'
+# lint / test と nightly.yml の test のジョブの env は CARGO_TARGET_DIR だけ（mbx-<job>-env と nightly-test-env が固定する）。
+MBX_JOB_ENV_OK='.env | (.CARGO_TARGET_DIR == "${{ github.workspace }}/target" and ((keys | sort | join(",")) == "CARGO_TARGET_DIR"))'
 want verify-static-job-facets "$VERIFY" ".jobs.static | $JOB_FACET_EXPR" 'true'; for job in lint test; do want "verify-${job}-job-facets" "$VERIFY" ".jobs.${job} | $JOB_FACET_EXPR_NOENV" 'true'; done
 want verify-top-level-env-keys "$VERIFY" '.env | keys | sort | join(",")' 'CARGO_HTTP_MULTIPLEXING,CARGO_INCREMENTAL,CARGO_NET_RETRY,CARGO_PROFILE_DEV_DEBUG,CARGO_PROFILE_TEST_DEBUG,CARGO_TARGET_DIR'
-vb="$(mktemp -d)"; yq '.jobs.lint.defaults.run.shell = "true"' "$VERIFY" >"$vb/a.yml"; [[ "$(yq -r ".jobs.lint | $JOB_FACET_EXPR" "$vb/a.yml")" == "false" ]] || failures+=("lint の defaults.run.shell の追加を見逃す"); yq '.jobs.test.env.BASH_ENV = "/tmp/x"' "$VERIFY" >"$vb/b.yml"; [[ "$(yq -r ".jobs.test | $JOB_FACET_EXPR" "$vb/b.yml")" == "false" ]] || failures+=("test の job env の追加を見逃す"); yq '.jobs.lint.container.image = "x"' "$VERIFY" >"$vb/c.yml"; [[ "$(yq -r ".jobs.lint | $JOB_FACET_EXPR" "$vb/c.yml")" == "false" ]] || failures+=("lint の container の追加を見逃す"); yq '(.jobs.lint.steps[] | select(.id == "docs_only"))."continue-on-error" = "${{ true }}"' "$VERIFY" >"$vb/d.yml"; got="$(JOB=lint STEP='Detect docs-only changes' yq -r '([.jobs[env(JOB)].steps[] | select(.name == env(STEP))])[0] | (has("if") or has("shell") or has("working-directory") or has("continue-on-error"))' "$vb/d.yml")"; [[ "$got" == "true" ]] || failures+=("式形式の continue-on-error を見逃す"); rm -rf "$vb"
+# 陰性には lint / test に合わせた式を使う（JOB_FACET_EXPR は env の不在を求めるため、env を持つ lint / test では変異なしでも false を返し空転する）。
+vb="$(mktemp -d)"; yq '.jobs.lint.defaults.run.shell = "true"' "$VERIFY" >"$vb/a.yml"; [[ "$(yq -r ".jobs.lint | $JOB_FACET_EXPR_NOENV" "$vb/a.yml")" == "false" ]] || failures+=("lint の defaults.run.shell の追加を見逃す"); yq '.jobs.test.env.BASH_ENV = "/tmp/x"' "$VERIFY" >"$vb/b.yml"; [[ "$(yq -r ".jobs.test | $MBX_JOB_ENV_OK" "$vb/b.yml")" == "false" ]] || failures+=("test の job env の追加を見逃す"); yq '.jobs.lint.container.image = "x"' "$VERIFY" >"$vb/c.yml"; [[ "$(yq -r ".jobs.lint | $JOB_FACET_EXPR_NOENV" "$vb/c.yml")" == "false" ]] || failures+=("lint の container の追加を見逃す"); yq '(.jobs.lint.steps[] | select(.id == "docs_only"))."continue-on-error" = "${{ true }}"' "$VERIFY" >"$vb/d.yml"; got="$(JOB=lint STEP='Detect docs-only changes' yq -r '([.jobs[env(JOB)].steps[] | select(.name == env(STEP))])[0] | (has("if") or has("shell") or has("working-directory") or has("continue-on-error"))' "$vb/d.yml")"; [[ "$got" == "true" ]] || failures+=("式形式の continue-on-error を見逃す"); rm -rf "$vb"
 
 # --- verify.yml: lint / test のビルドキャッシュは jdx/mr-boxington-action（Issue #1155 の採用） ---
 # Action は lint と test にだけ置く（coverage は actions/cache のまま）。保存ポリシーは既定（main への push だけ
@@ -172,9 +175,11 @@ want mbx-action-jobs "$VERIFY" "$MBX_ACTION_JOBS" 'lint,test'
 want mbx-trial-job-removed "$VERIFY" '.jobs | has("lint-mbx-trial")' 'false'
 # ジョブ <job> の Action のステップ。
 mbx_action_step() { printf '%s' 'explode(.) | .jobs["'"$1"'"].steps[]? | select(.name == "Setup mbx cache (mr-boxington-action)")'; }
-# Action のステップの形。env を付けられると MBX_* で Action の動作を変えられるため env も禁じる。入力は 2 つだけ。
-MBX_ACTION_STEP_OK='(.uses == "jdx/mr-boxington-action@v1.10.0" and .id == "mbx" and ((has("env")) | not) and ((has("continue-on-error")) | not) and ((has("shell")) | not) and ((has("working-directory")) | not) and .with["cache-key-suffix"] == "${{ github.job }}" and .with.incremental == false and ((.with | keys | sort | join(",")) == "cache-key-suffix,incremental"))'
-MBX_JOB_ENV_OK='.env | (.CARGO_TARGET_DIR == "${{ github.workspace }}/target" and ((keys | sort | join(",")) == "CARGO_TARGET_DIR"))'
+# Action のステップの形。env を付けられると MBX_* で Action の動作を変えられるため env も禁じる。入力は 3 つだけ。
+# cache-generation にジョブ ID を含め、復元キーの接頭辞もジョブごとに分ける。接頭辞が共通だと（cache-key-suffix は
+# 主キーの末尾に付くだけなので）、依存の digest が変わったときに lint と test が互いのエントリを復元してしまう。
+# nightly.yml の test はジョブ ID が同じため verify.yml の test と同じ接頭辞になり、同じエントリを共有する。
+MBX_ACTION_STEP_OK='(.uses == "jdx/mr-boxington-action@v1.10.0" and .id == "mbx" and ((has("env")) | not) and ((has("continue-on-error")) | not) and ((has("shell")) | not) and ((has("working-directory")) | not) and .with["cache-key-suffix"] == "${{ github.job }}" and .with["cache-generation"] == "v1-${{ github.job }}" and .with.incremental == false and ((.with | keys | sort | join(",")) == "cache-generation,cache-key-suffix,incremental"))'
 MBX_JOB_NO_CACHE='[.steps[]? | select((.uses? // "") | downcase | test("^actions/cache"))] | length'
 for job in lint test; do
   want "mbx-${job}-env" "$VERIFY" ".jobs.${job} | $MBX_JOB_ENV_OK" 'true'
@@ -193,7 +198,12 @@ want mbx-coverage-keeps-actions-cache "$VERIFY" '.jobs.coverage | '"$MBX_JOB_NO_
 want mbx-coverage-no-job-env "$VERIFY" '.jobs.coverage | has("env")' 'false'
 
 # --- nightly.yml: test は verify.yml の test と同じジョブ ID で同じエントリを共有する。hk-all は actions/cache のまま ---
-want nightly-test-mbx-action "$NIGHTLY" "$(mbx_action_step test)"' | '"$MBX_ACTION_STEP_OK"' and ((has("if")) | not)' 'true'
+# nightly.yml の Action のステップに if は付けない（docs 系だけの PR の判定は nightly に無い）。式全体を括弧で
+# 囲む。yq 4.54 は `A and (B | not)` の右辺 (B | not) を文脈なしで評価するため、囲まないと if を付けても true になる。
+NIGHTLY_TEST_ORDER='Checkout > Install Linux native dependencies for client builds > Setup mise (official action) > Assert mise version > Trust project config > Setup mbx cache (mr-boxington-action) > Report mbx cache state > Fetch dependencies > Verify (mise run verify-test)'
+NIGHTLY_TEST_ACTION="$(mbx_action_step test)"' | ('"$MBX_ACTION_STEP_OK"' and ((has("if")) | not))'
+want nightly-test-mbx-action "$NIGHTLY" "$NIGHTLY_TEST_ACTION" 'true'
+want nightly-test-step-order "$NIGHTLY" '[.jobs.test.steps[].name] | join(" > ")' "$NIGHTLY_TEST_ORDER"
 want nightly-test-mbx-action-count "$NIGHTLY" '[.jobs.test.steps[]? | select((.uses? // "") | downcase | test("mr-boxington-action"))] | length' '1'
 want nightly-test-no-actions-cache "$NIGHTLY" '.jobs.test | '"$MBX_JOB_NO_CACHE" '0'
 want nightly-test-env "$NIGHTLY" '.jobs.test | '"$MBX_JOB_ENV_OK" 'true'
@@ -207,6 +217,8 @@ awk '/^  pr-size:$/ { t=1 } t && /^    steps:$/ { print; print "      - name: x"
 yq '(.jobs.lint.steps[] | select(.name == "Setup mbx cache (mr-boxington-action)").with.save-on-pull-request) = true' "$VERIFY" >"$vt/save.yml"; expect_detected "lint の save-on-pull-request" "$vt/save.yml" "$(mbx_action_step lint)"' | '"$MBX_ACTION_STEP_OK" "true"
 yq 'del(.jobs.lint.env)' "$VERIFY" >"$vt/noenv.yml"; expect_detected "lint の env の削除" "$vt/noenv.yml" '.jobs.lint | '"$MBX_JOB_ENV_OK" "true"
 yq '(.jobs.test.steps[] | select(.name == "Setup mbx cache (mr-boxington-action)").env) = {"MBX_GC_AUTO": "0"}' "$VERIFY" >"$vt/stepenv.yml"; expect_detected "Action のステップへの env" "$vt/stepenv.yml" "$(mbx_action_step test)"' | '"$MBX_ACTION_STEP_OK" "true"
+yq '(.jobs.test.steps[] | select(.name == "Setup mbx cache (mr-boxington-action)").if) = false' "$NIGHTLY" >"$vt/nightly-if.yml"; expect_detected "nightly の Action のステップへの if" "$vt/nightly-if.yml" "$NIGHTLY_TEST_ACTION" "true"
+yq 'del(.jobs.lint.steps[] | select(.name == "Setup mbx cache (mr-boxington-action)").with["cache-generation"])' "$VERIFY" >"$vt/gen.yml"; expect_detected "lint の cache-generation の削除" "$vt/gen.yml" "$(mbx_action_step lint)"' | '"$MBX_ACTION_STEP_OK" "true"
 rm -rf "$vt"
 
 # --- security-scan.yml: types とジョブごとのドラフト抑止 ---

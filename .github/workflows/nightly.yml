@@ -99,13 +99,14 @@ jobs:
         run: mise trust
 
       # mbx のビルドキャッシュ（verify.yml の test ジョブと同じ設定）。ジョブ ID が同じ test のため、
-      # verify.yml の test ジョブが main の push で保存したエントリをそのまま復元する。schedule の run は
-      # 復元のみで保存しない（Action の既定）。
+      # cache-key-suffix も cache-generation も同じになり、verify.yml の test ジョブが main の push で保存した
+      # エントリをそのまま復元する。schedule の run は復元のみで保存しない（Action の既定）。
       - name: Setup mbx cache (mr-boxington-action)
         id: mbx
         uses: jdx/mr-boxington-action@v1.10.0
         with:
           cache-key-suffix: ${{ github.job }}
+          cache-generation: v1-${{ github.job }}
           incremental: false
 
       # 記録用に、Action の出力（mbx の版・キャッシュヒット・保存可否・キー）を 1 行に出す。
