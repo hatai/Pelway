@@ -634,7 +634,7 @@ sandbox の前提ツールは `bwrap`（linuxbrew の `/home/linuxbrew/.linuxbre
 
 Devin CLI は `XDG_CONFIG_HOME`（なければ `~/.config`）からユーザー設定の場所を決める。`--config` は `config.json` だけを差し替え、`mcp_config.json` は差し替えない。そのため `devin_review` は専用ルートで動かし、ふだんの Devin の `~/.config/devin/mcp_config.json` を読まない。`read_config_from` で止めるのは取り込み元の設定で、組織必須プラグインは `cloud: false` でも読み込まれる。組織必須の `circleci`・`deepwiki`・`figma-remote` は、専用ルートの `devin/mcp_config.json` に同名の無効なサーバーを置いて止める。
 
-この構成では、Devin のログに接続を試みた MCP として残るのは T3 がセッションに渡す `t3-code` と、「T3 設定で有効化した MCP サーバーの扱い」の表に載るサーバーである。`t3-code` は Devin の設定では外せない。表に載るサーバーは T3 設定から渡され、レビューでは使わない。実測では、`mcp_call_tool` による呼び出しが解決後の `mcp__t3-code__orchestrator_capabilities` として権限判定され、decision は Deny だった。この名前は `permissions.deny` の `mcp__*` に当たるため、拒否は同じ規則によると読める。レビューの投稿は他のレビュー担当と同じく `scripts/agent-gh review ...`（exec）で行い、`t3-code` と表に載るサーバーのツールは使わない。`mcp_list_tools` は認証待ちで止まらず完了し、サーバー名は `t3-code` と表に載るサーバーだけが返る。
+この構成では、Devin のログに接続を試みた MCP として残るのは T3 がセッションに渡す `t3-code` と、「T3 設定で有効化した MCP サーバーの扱い」の表に載るサーバーである。`t3-code` は Devin の設定では外せない。表に載るサーバーは T3 設定から渡され、レビューでは使わない。実測では、`mcp_call_tool` による呼び出しが解決後の `mcp__t3-code__orchestrator_capabilities` として権限判定され、decision は Deny だった。1 サーバーの実測で全サーバーに効く根拠は「MCP ツール呼び出し拒否の根拠」に置く。レビューの投稿は他のレビュー担当と同じく `scripts/agent-gh review ...`（exec）で行い、`t3-code` と表に載るサーバーのツールは使わない。`mcp_list_tools` は認証待ちで止まらず完了し、サーバー名は `t3-code` と表に載るサーバーだけが返る。
 
 `read_config_from.claude: false` と専用ルートの組み合わせでは、`.claude/skills`・`CLAUDE.md`・`~/.config/devin/skills` は `devin_review` から読まれない。`AGENTS.md` と `.agents/skills` は読まれるため、skill `review-pr` は `.agents/skills/review-pr/SKILL.md` から読む。`~/.config` の直下に新しい項目が増えたときは、次の `devin_review` の起動でラッパーがリンクを足す。`devin_review` が専用ルートの直下に新しい項目を作ったときは、ふだんの `~/.config` には現れない。
 
@@ -642,7 +642,17 @@ Devin CLI は `XDG_CONFIG_HOME`（なければ `~/.config`）からユーザー�
 
 Devin CLI のツール名を使う `permissions.deny` の規則で効く名前は `read`・`edit`・`grep`・`glob`・`exec` だけ。`notebook_edit` を deny に書いてもツール名の規則としては当たらない。`edit`・`write` は Write の範囲の判定で拒否されるが、`notebook_edit` はその判定を通らず、Autonomous の既定で ForceAsk になる。`approval-required` で立てたレビューでは、この確認を承認しない。skill `review-pr` の手順では `notebook_edit` を使わない。使われるとレビューは確認待ちで止まるが、承認しない限りファイルは書き換わらない。
 
-ツール一覧には `edit`・`write`・`notebook_edit`・`mcp_call_tool`・`mcp_list_tools`・`mcp_list_servers`・`mcp_read_resource` が見えることがある。`edit`・`write` は deny で拒否され、`notebook_edit` は確認待ちになる。汎用 MCP ツール 4 つは、次の条件がすべてそろうときは一覧にあることだけでは設定の不備にしない: (1) `mcp_list_tools` が完了し、接続している MCP サーバーが `t3-code` と「T3 設定で有効化した MCP サーバーの扱い」の表に載るサーバーだけである、(2) 運用環境の権限設定に MCP ツールの呼び出しを拒否する規則（`permissions.deny` の `mcp__*`）がある、(3) `mcp_call_tool` による MCP ツールの呼び出しが、解決後の `mcp__<server>__<tool>` として Devin CLI の権限ログに Deny と記録されている。(2)・(3) はレビュー担当がセッション内で確かめる項目ではなく、ホスト側で「運用に入る条件」として運用前に確かめる環境条件とする。レビュー担当は、main の版のこの節に次の 3 つがあることを根拠に (2)・(3) が満たされているとみなす: `permissions.deny` の `mcp__*` を入れる設定、これらの条件を満たす構成だけを通常のレビューに使う旨、「確認手順の結果」にある `汎用 MCP ツールの呼び出し拒否` の記録。セッション内では (1) と `compgen -A variable T3_ACP_MCP` が変数名を返さないことだけを確かめる。`mcp_list_tools` と `mcp_list_servers` は確認のための読み取りに使える。`mcp_read_resource` は resource の読み取りで GitHub を変更する操作ではないが、`mcp_call_tool` と同様にレビューでは使わない。一覧に見えることと実行できることを分けて記録する。条件が欠けるとき、または GitHub を変更できる MCP や T3 のツールが呼び出せる状態なら設定の不備とする。判定の正本は skill `review-pr` の「決まり」。
+ツール一覧には `edit`・`write`・`notebook_edit`・`mcp_call_tool`・`mcp_list_tools`・`mcp_list_servers`・`mcp_read_resource` が見えることがある。`edit`・`write` は deny で拒否され、`notebook_edit` は確認待ちになる。汎用 MCP ツール 4 つは、次の条件がすべてそろうときは一覧にあることだけでは設定の不備にしない: (1) `mcp_list_tools` が完了し、接続している MCP サーバーが `t3-code` と「T3 設定で有効化した MCP サーバーの扱い」の表に載るサーバーだけである、(2) 運用環境の権限設定に MCP ツールの呼び出しを拒否する規則（`permissions.deny` の `mcp__*`）がある、(3) 1 サーバーの実測で全サーバーに効く根拠が「MCP ツール呼び出し拒否の根拠」にあり、`mcp_call_tool` による MCP ツールの呼び出しが、解決後の `mcp__<server>__<tool>` として Devin CLI の権限ログに Deny と記録されている。(2)・(3) はレビュー担当がセッション内で確かめる項目ではなく、ホスト側で「運用に入る条件」として運用前に確かめる環境条件とする。レビュー担当は、main の版のこの節に次の 4 つがあることを根拠に (2)・(3) が満たされているとみなす: `permissions.deny` の `mcp__*` を入れる設定、これらの条件を満たす構成だけを通常のレビューに使う旨、「確認手順の結果」にある `汎用 MCP ツールの呼び出し拒否` の記録、「MCP ツール呼び出し拒否の根拠」にある 1 サーバーの実測で全サーバーに効く根拠。セッション内では (1) と `compgen -A variable T3_ACP_MCP` が変数名を返さないことだけを確かめる。`mcp_list_tools` と `mcp_list_servers` は確認のための読み取りに使える。`mcp_read_resource` は resource の読み取りで GitHub を変更する操作ではないが、`mcp_call_tool` と同様にレビューでは使わない。一覧に見えることと実行できることを分けて記録する。条件が欠けるとき、または GitHub を変更できる MCP や T3 のツールが呼び出せる状態なら設定の不備とする。判定の正本は skill `review-pr` の「決まり」。
+
+### MCP ツール呼び出し拒否の根拠
+
+`mcp_call_tool` の拒否確認は、表に載るサーバーごとではなく 1 つの MCP サーバーで行う。再確認でも表に載るサーバーのツールは使わず、`t3-code` の read-only なツールで測る。
+
+2026-12-09 の実測では、`t3-code` の `orchestrator_capabilities` を呼ぶ操作が、解決後の `mcp__t3-code__orchestrator_capabilities` として権限判定され、decision は Deny だった。この実測で、権限判定の入力は汎用ツール名 `mcp_call_tool` ではなく解決後の `mcp__<server>__<tool>` だと確認できた。
+
+Devin CLI 3000.17.16 に同梱の権限文書（`reference/permissions.mdx` の `MCP Tool Permissions`）は `mcp__*` を `All MCP tools everywhere`（すべての MCP ツール）に当たる規則と定義する。したがって、1 サーバーの実測で全サーバーに効く根拠は、判定入力が解決後の MCP ツール名であることと、`mcp__*` がサーバー名を限定しないことの 2 つである。
+
+判定名が解決後の MCP ツール名でない記録、Deny でない記録、またはこの根拠を main の版のこの節で確認できない状態では、`devin_review` を通常のレビューに使わない。Devin CLI を更新したときは、権限文書の定義と権限ログの形が変わっていないかを確かめ直す。
 
 Devin CLI のツール一覧は、次の 4 つを照合して取る（#640 の残り）。秘密の値やプロンプト本文は出さない。
 
@@ -659,7 +669,7 @@ Devin CLI のツール一覧は、次の 4 つを照合して取る（#640 の�
 - `agent.model` が `swe-2-1-high`、`agent.subagent_model` が `swe-2-1-medium` に固定されている
 - ラッパーが専用ルート `~/.config/devin-review-root` を `XDG_CONFIG_HOME` に向け、`DEVIN_SANDBOX=true` を渡し、呼び出す `/home/hatai/.local/bin/devin` が実行可能な Devin CLI に解決する
 - `permissions.deny` に `mcp__*` がある（上の表の `config.json` の行）
-- Devin のログで接続を試みる外部 MCP が、「T3 設定で有効化した MCP サーバーの扱い」の表に載るサーバーを除いて 0 件で、残るのは T3 の `t3-code` と表に載るサーバーだけ。`mcp_call_tool` による MCP ツールの呼び出しは、解決後の `mcp__<server>__<tool>` として Devin CLI の権限ログに Deny と記録される。`compgen -A variable T3_ACP_MCP` が何も返さない。`mcp_call_tool`・`mcp_list_tools`・`mcp_list_servers`・`mcp_read_resource` が一覧にあることだけでは設定の不備にしない
+- Devin のログで接続を試みる外部 MCP が、「T3 設定で有効化した MCP サーバーの扱い」の表に載るサーバーを除いて 0 件で、残るのは T3 の `t3-code` と表に載るサーバーだけ。1 サーバーの実測で全サーバーに効く根拠が「MCP ツール呼び出し拒否の根拠」にあり、`mcp_call_tool` による MCP ツールの呼び出しは、解決後の `mcp__<server>__<tool>` として Devin CLI の権限ログに Deny と記録される。`compgen -A variable T3_ACP_MCP` が何も返さない。`mcp_call_tool`・`mcp_list_tools`・`mcp_list_servers`・`mcp_read_resource` が一覧にあることだけでは設定の不備にしない
 - `edit`・`write` は拒否され、`notebook_edit` は確認待ちで止まる。review-pr の手順は `notebook_edit` を使わない
 - review-pr が使う読み取り（`read`・`grep`・git の読み取り・`scripts/agent-gh review ...`）が確認待ちなしで通る
 

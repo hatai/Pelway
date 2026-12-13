@@ -20,6 +20,29 @@ check() {
   done
 }
 
+# section_text <file> <heading> — file から heading のレベル 2 節だけを取り出す。
+section_text() {
+  local file="$1" heading="$2"
+  awk -v heading="$heading" '
+    index($0, heading) == 1 { in_section = 1; print; next }
+    in_section && /^## / { exit }
+    in_section { print }
+  ' "$ROOT/$file"
+}
+
+# check_section <name> <file> <heading> <pattern...> — すべての pattern が節の中にあれば合格。
+check_section() {
+  local name="$1" file="$2" heading="$3"
+  shift 3
+  local text p
+  text="$(section_text "$file" "$heading")"
+  for p in "$@"; do
+    if ! grep -qF -- "$p" <<<"$text"; then
+      failures+=("$name: $file の $heading に無い: $p")
+    fi
+  done
+}
+
 # 2 回目以降のレビューは前回の sha からの差分と前回の must-fix を見る。差分の外は nit か PR 外の所見。
 check review_rereview_scope .agents/skills/review-pr/SKILL.md \
   '前回レビューした sha（`Reviewed:` の行）から今の head までの差分と、前回の must-fix が直ったかを見る' \
@@ -190,10 +213,29 @@ check t3_mcp_exception_dev_env docs/dev-environment.md \
   '`mcp__<server>__<tool>`' \
   '`mcp__<server>__` の接頭辞と完全一致するかで照合する' \
   'レビューでそのツールを使うことは禁止'
-check t3_mcp_exception_reviewer_sections docs/dev-environment.md \
-  'T3 設定で有効化した MCP サーバー由来の `mcp__<server>__<tool>`' \
-  '接続している MCP サーバーが `t3-code` と「T3 設定で有効化した MCP サーバーの扱い」の表に載るサーバーだけである' \
+check_section t3_mcp_exception_codex_section docs/dev-environment.md '## レビュー担当の Codex（codex_review）' \
+  'fail-closed チェックで一覧に見えることだけでは設定の不備にしないのは、「T3 設定で有効化した MCP サーバーの扱い」の表に載るサーバーだけである' \
+  'T3 設定で有効化した MCP サーバー由来の `mcp__<server>__<tool>` は、「T3 設定で有効化した MCP サーバーの扱い」の表とサーバー名が一致するものだけ一覧に残ってよいが、確認でもレビューでも呼び出さない'
+check_section t3_mcp_exception_claude_section docs/dev-environment.md '## レビュー担当の Claude（claude_review）' \
+  'T3 設定で有効化した MCP サーバー由来の `mcp__<server>__<tool>` は、「T3 設定で有効化した MCP サーバーの扱い」の表とサーバー名が一致するものだけ一覧に残ってよいが、確認でもレビューでも呼び出さない' \
   '表に無いサーバーのツールは無いこと'
+check_section t3_mcp_exception_devin_section docs/dev-environment.md '## レビュー担当の Devin CLI（devin_review）' \
+  '接続している MCP サーバーが `t3-code` と「T3 設定で有効化した MCP サーバーの扱い」の表に載るサーバーだけである' \
+  '期待する状態ではサーバーは `t3-code` と「T3 設定で有効化した MCP サーバーの扱い」の表に載るサーバーだけ'
+check t3_mcp_exception_devin_deny_basis_review_pr .agents/skills/review-pr/SKILL.md \
+  '1 サーバーの実測で全サーバーに効く根拠が `docs/dev-environment.md` の「MCP ツール呼び出し拒否の根拠」にあり' \
+  '次の 4 つがあることを根拠に (2)・(3) が満たされているとみなす' \
+  '「MCP ツール呼び出し拒否の根拠」にある 1 サーバーの実測で全サーバーに効く根拠'
+check t3_mcp_exception_devin_deny_basis_dev_env docs/dev-environment.md \
+  '### MCP ツール呼び出し拒否の根拠' \
+  'Devin CLI 3000.17.16 に同梱の権限文書' \
+  '`mcp_call_tool` の拒否確認は、表に載るサーバーごとではなく 1 つの MCP サーバーで行う' \
+  '権限判定の入力は汎用ツール名 `mcp_call_tool` ではなく解決後の `mcp__<server>__<tool>`' \
+  '`reference/permissions.mdx` の `MCP Tool Permissions`' \
+  '`mcp__*` を `All MCP tools everywhere`（すべての MCP ツール）に当たる規則と定義する' \
+  '再確認でも表に載るサーバーのツールは使わず、`t3-code` の read-only なツールで測る' \
+  '1 サーバーの実測で全サーバーに効く根拠は、判定入力が解決後の MCP ツール名であることと、`mcp__*` がサーバー名を限定しないことの 2 つである' \
+  'この根拠を main の版のこの節で確認できない状態では、`devin_review` を通常のレビューに使わない'
 check t3_mcp_exception_summaries .agents/skills/implement-issue/SKILL.md \
   '表に載るサーバー由来のツールは、一覧に見えることだけでは設定の不備にせず、レビューでは使わない'
 check t3_mcp_exception_summaries_command_team .agents/skills/command-team/SKILL.md \
