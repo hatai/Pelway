@@ -6,6 +6,7 @@
 # mr_boxington オプション（cargo を mbx 経由にする）には mise 2026.9.2 以上が必要。
 # それ未満の mise はエラーで停止する（ハード最小値）。
 min_version = "2026.9.2"
+wrappers = { cargo = { command = "mbx", env = { MBX_CARGO_SHIM_MODE = "1" } } }
 
 [settings]
 # このプロジェクトで mise.lock を生成・使用する（ユーザーのグローバル設定に依存しない）。
