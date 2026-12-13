@@ -14,7 +14,7 @@ head repository id, and the open interval at the run time identify exactly one P
 repo id. This keeps a forked pull request overwriting the notify workflow's run-name from forging exact records, and keeps
 same-branch or closed/reopened PRs from absorbing one another's records. Verify transitions follow a confirmed-state walk: both record streams are read in time order and a verify run becomes
 a transition when its head differs from the state confirmed so far (the creation head, exact notify events and previously
-kept transitions), or when strict different-head evidence opened its cluster and the return is not already recorded by an exact same-head notify whose effective position (including absorbed verify echoes) lies after the separating evidence. A return to an earlier head — including the creation head — after the head moved is a real push, while
+kept transitions), or when strict different-head evidence opened its cluster and the return is not already recorded by an exact same-head notify whose effective position (including absorbed verify echoes) lies strictly after the separating evidence and before the representative. A return to an earlier head — including the creation head — after the head moved is a real push, while
 an opening run that never left the creation head is not. When no head has been confirmed yet, the first verify transition is
 emitted with `opening_ambiguous: true` because the run cannot be distinguished from the opening run; once an exact notify event
 or kept transition has confirmed a head, later transitions do not receive that marker. Downstream aggregation must state how it
