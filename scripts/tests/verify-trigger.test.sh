@@ -8,6 +8,8 @@
 #   2. 検査ジョブがドラフトの PR では起動しない（ジョブごとの if）
 #   3. concurrency が PR では ref・push では sha でグループ化される
 #   4. coverage が main での push と手動実行だけに絞られている
+#   5. mbx 試行の影ジョブ（lint-mbx-trial）が集約の対象外で、jdx/mr-boxington-action と
+#      save-on-pull-request はそこにだけ置かれ、検査の中身が lint と同じこと
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -152,8 +154,59 @@ yq '(.jobs.lint.steps[] | select(.id == "docs_only")).run = "echo \"skip=true\" 
 
 # ジョブレベルの面（defaults.run.shell の true 系は run: を空転させ、job env の BASH_ENV は run: の前に source される、container/services は実行環境を差し替える）とトップレベル env のキー集合を pin する。continue-on-error は式形式（${{ true }}）でも効くため has() の不在で見る。
 JOB_FACET_EXPR='(((.defaults // null) == null) and ((.env // null) == null) and ((.container // null) == null) and ((.services // null) == null) and ((.permissions // null) == null) and (has("continue-on-error") | not))'; for job in static lint test; do want "verify-${job}-job-facets" "$VERIFY" ".jobs.${job} | $JOB_FACET_EXPR" 'true'; done
-want verify-top-level-env-keys "$VERIFY" '.env | keys | sort | join(",")' 'CARGO_HTTP_MULTIPLEXING,CARGO_INCREMENTAL,CARGO_NET_RETRY,CARGO_PROFILE_DEV_DEBUG,CARGO_PROFILE_TEST_DEBUG,CARGO_TARGET_DIR,MISE_RUST_MR_BOXINGTON'
+want verify-top-level-env-keys "$VERIFY" '.env | keys | sort | join(",")' 'CARGO_HTTP_MULTIPLEXING,CARGO_INCREMENTAL,CARGO_NET_RETRY,CARGO_PROFILE_DEV_DEBUG,CARGO_PROFILE_TEST_DEBUG,CARGO_TARGET_DIR'
 vb="$(mktemp -d)"; yq '.jobs.lint.defaults.run.shell = "true"' "$VERIFY" >"$vb/a.yml"; [[ "$(yq -r ".jobs.lint | $JOB_FACET_EXPR" "$vb/a.yml")" == "false" ]] || failures+=("lint の defaults.run.shell の追加を見逃す"); yq '.jobs.test.env.BASH_ENV = "/tmp/x"' "$VERIFY" >"$vb/b.yml"; [[ "$(yq -r ".jobs.test | $JOB_FACET_EXPR" "$vb/b.yml")" == "false" ]] || failures+=("test の job env の追加を見逃す"); yq '.jobs.lint.container.image = "x"' "$VERIFY" >"$vb/c.yml"; [[ "$(yq -r ".jobs.lint | $JOB_FACET_EXPR" "$vb/c.yml")" == "false" ]] || failures+=("lint の container の追加を見逃す"); yq '(.jobs.lint.steps[] | select(.id == "docs_only"))."continue-on-error" = "${{ true }}"' "$VERIFY" >"$vb/d.yml"; got="$(JOB=lint STEP='Detect docs-only changes' yq -r '([.jobs[env(JOB)].steps[] | select(.name == env(STEP))])[0] | (has("if") or has("shell") or has("working-directory") or has("continue-on-error"))' "$vb/d.yml")"; [[ "$got" == "true" ]] || failures+=("式形式の continue-on-error を見逃す"); rm -rf "$vb"
+
+# --- verify.yml: Issue #1155 の試行の影ジョブ lint (mbx trial) ---
+# 集約の対象外（verify-aggregate-needs が固定する）。jdx/mr-boxington-action と、保存を PR に広げる
+# save-on-pull-request はこのジョブにだけ置く。検査の中身は lint と同じ（Verify と Detect の run はバイト単位で一致）。
+want mbx-trial-present "$VERIFY" '.jobs["lint-mbx-trial"] | (.name == "lint (mbx trial)" and has("steps"))' 'true'
+want mbx-trial-no-needs "$VERIFY" '.jobs["lint-mbx-trial"] | (has("steps") and ((has("needs")) | not))' 'true'
+want mbx-trial-if "$VERIFY" '.jobs["lint-mbx-trial"]["if"]' "$DRAFT_IF"
+want mbx-trial-runs-on "$VERIFY" '.jobs["lint-mbx-trial"]["runs-on"]' 'checklane-2vcpu-ubuntu-2404'
+want mbx-trial-env "$VERIFY" '.jobs["lint-mbx-trial"].env | (.CARGO_TARGET_DIR == "${{ github.workspace }}/target" and ((keys | sort | join(",")) == "CARGO_TARGET_DIR"))' 'true'
+# Action を使うジョブ名の一覧。yq 4.54 では `.key as $k | … | select(…) | $k` が選択に関係なく全ジョブ名を返すため、
+# ジョブ名と一致した uses を 1 つの文字列にしてから絞る。アンカー・エイリアス（uses: *a）も GitHub は参照先を
+# 解決して実行するため、explode(.) で解決してから照合する（本体のジョブへの紛れ込みをエイリアスで隠せないようにする）。
+MBX_ACTION_JOBS='[explode(.) | .jobs | to_entries[] | .key + "=" + ([.value.steps[]? | (., .parallel[]?) | select((.uses? // "") | downcase | test("mr-boxington-action")) | .uses] | join(","))] | map(select(test("=.+"))) | map(split("=")[0]) | unique | join(",")'
+want mbx-action-jobs "$VERIFY" "$MBX_ACTION_JOBS" 'lint-mbx-trial'
+MBX_TRIAL_ACTION='explode(.) | .jobs["lint-mbx-trial"].steps[]? | select((.uses? // "") | downcase | test("mr-boxington-action"))'
+want mbx-action-ref "$VERIFY" "$MBX_TRIAL_ACTION"' | .uses' 'jdx/mr-boxington-action@v1.10.0'
+want mbx-action-with "$VERIFY" "$MBX_TRIAL_ACTION"' | .with | (.["cache-key-suffix"] == "${{ github.job }}" and .["cache-generation"] == "trial-1155" and .["save-on-pull-request"] == true and ((keys | sort | join(",")) == "cache-generation,cache-key-suffix,save-on-pull-request"))' 'true'
+MBX_TRIAL_ACTION_STEP='explode(.) | .jobs["lint-mbx-trial"].steps[] | select(.name == "Setup mbx cache (mr-boxington-action)")'
+# Action のステップに env を付けられると MBX_* で Action の動作を変えられてジョブ env の固定 (mbx-trial-env) を迂回できるため、env も禁じる。
+MBX_TRIAL_ACTION_KEYS='(has("continue-on-error") or has("shell") or has("working-directory") or has("env"))'
+want mbx-trial-action-id "$VERIFY" "$MBX_TRIAL_ACTION_STEP"' | .id' 'mbx'
+want mbx-trial-action-no-extra "$VERIFY" "$MBX_TRIAL_ACTION_STEP"' | '"$MBX_TRIAL_ACTION_KEYS" 'false'
+want_step_if mbx-trial-action-skip lint-mbx-trial 'Setup mbx cache (mr-boxington-action)' "$DOCS_SKIP_IF"
+want_step_if mbx-trial-report-skip lint-mbx-trial 'Report mbx cache state' "$DOCS_SKIP_IF"
+want "mbx-trial-checkout-depth" "$VERIFY" '.jobs["lint-mbx-trial"].steps[0].with["fetch-depth"] // "null"' '0'
+want_step_count mbx-trial-docs-only-step lint-mbx-trial docs_only 1
+for step in 'Install Linux native dependencies for client builds' 'Fetch dependencies'; do want_step_if "mbx-trial-conditional-${step//[^A-Za-z0-9]/_}" lint-mbx-trial "$step" "$DOCS_SKIP_IF"; done
+for step in 'Setup mise (official action)' 'Assert mise version' 'Trust project config'; do want_step_if "mbx-trial-always-${step//[^A-Za-z0-9]/_}" lint-mbx-trial "$step" 'null'; done
+want_step_if mbx-trial-always-verify lint-mbx-trial 'Verify (mise run verify-lint)' 'null'
+want_step_env_exact mbx-trial-verify-env-exact lint-mbx-trial 'Verify (mise run verify-lint)'
+want_step_no_disable_keys mbx-trial-verify-no-disable-keys lint-mbx-trial 'Verify (mise run verify-lint)'
+want_step_no_disable_keys mbx-trial-detect-no-disable-keys lint-mbx-trial 'Detect docs-only changes'
+# 検査の中身が lint と同じことは、ステップ全体を正規化した JSON（キー順を揃え、コメントを落とす）で比べる。
+# 対象は導入から検査まで（キャッシュの段と記録用の Report を除く）。定数を複製しない。
+step_json() { JOB="$2" STEP="$3" yq -o=json -I=0 'sort_keys(..) | .jobs[env(JOB)].steps[] | select(.name == env(STEP))' "$1" 2>/dev/null; }
+for step in 'Checkout' 'Detect docs-only changes' 'Install Linux native dependencies for client builds' 'Setup mise (official action)' 'Assert mise version' 'Trust project config' 'Fetch dependencies' 'Verify (mise run verify-lint)'; do
+  a="$(step_json "$VERIFY" lint "$step")"; b="$(step_json "$VERIFY" lint-mbx-trial "$step")"; [[ -n "$b" && "$a" == "$b" ]] || failures+=("mbx-trial-step-same-as-lint: '$step' が lint と違う")
+done
+# 手順の順序。Action は mise の導入と trust のあと、fetch と検査の前に置く（PATH の mbx と rustc でキャッシュのキーを作るため）。
+MBX_TRIAL_STEP_ORDER='Checkout > Detect docs-only changes > Install Linux native dependencies for client builds > Setup mise (official action) > Assert mise version > Trust project config > Setup mbx cache (mr-boxington-action) > Report mbx cache state > Fetch dependencies > Verify (mise run verify-lint)'
+MBX_TRIAL_ORDER='[.jobs["lint-mbx-trial"].steps[].name] | join(" > ")'
+want mbx-trial-step-order "$VERIFY" "$MBX_TRIAL_ORDER" "$MBX_TRIAL_STEP_ORDER"
+# 陰性: 変異を加えた写しでは、対応する検査の式が正常な値を返さないこと。
+expect_detected() { local got; got="$(yq -r "$3" "$2" 2>/dev/null)"; [[ -n "$got" && "$got" != "$4" ]] || failures+=("$1: 変異を検出しない（got $(printf '%q' "$got")）"); }
+vt="$(mktemp -d)"
+yq '.jobs.lint.steps += [{"name": "x", "uses": "jdx/mr-boxington-action@v1.10.0"}]' "$VERIFY" >"$vt/other.yml"; expect_detected "lint に Action" "$vt/other.yml" "$MBX_ACTION_JOBS" "lint-mbx-trial"
+awk '/^  test:$/ { t=1 } t && /^    steps:$/ { print; print "      - name: x"; print "        uses: *mbx_uses"; t=0; next } /^        uses: jdx\/mr-boxington-action@v1\.10\.0$/ { print "        uses: &mbx_uses jdx/mr-boxington-action@v1.10.0"; next } { print }' "$VERIFY" >"$vt/alias.yml"; expect_detected "test のエイリアス経由の Action" "$vt/alias.yml" "$MBX_ACTION_JOBS" "lint-mbx-trial"
+yq '(.jobs["lint-mbx-trial"].steps[] | select(.name == "Detect docs-only changes").env.BASE_SHA) = "${{ github.event.pull_request.head.sha }}"' "$VERIFY" >"$vt/detect.yml"; [[ "$(step_json "$vt/detect.yml" lint-mbx-trial 'Detect docs-only changes')" != "$(step_json "$vt/detect.yml" lint 'Detect docs-only changes')" ]] || failures+=("Detect の env の変更を検出しない")
+yq '.jobs["lint-mbx-trial"].steps |= map(select(.name != "Trust project config"))' "$VERIFY" >"$vt/order.yml"; expect_detected "手順の削除" "$vt/order.yml" "$MBX_TRIAL_ORDER" "$MBX_TRIAL_STEP_ORDER"
+yq '(.jobs["lint-mbx-trial"].steps[] | select(.name == "Setup mbx cache (mr-boxington-action)").env) = {"MBX_GC_AUTO": "0"}' "$VERIFY" >"$vt/stepenv.yml"; expect_detected "Action のステップへの env" "$vt/stepenv.yml" "$MBX_TRIAL_ACTION_STEP"' | '"$MBX_TRIAL_ACTION_KEYS" "false"
+rm -rf "$vt"
 
 # --- security-scan.yml: types とジョブごとのドラフト抑止 ---
 want secscan-types "$SECSCAN" '.["on"].pull_request.types' "$TYPES"
