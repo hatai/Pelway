@@ -552,3 +552,11 @@ round 16 で記録した出力ハッシュ `710dfc757ed63c54da2d8b9c5b7cb71f4acf
 4. 足りなかった情報・検証手段: 冒頭条件の上限、echo の無い経路、round 16 時点の確認範囲、repo 内の tdd の有無をレビューで指摘されるまで実装とずれたままにしていた。round 18 の抽出器（SHA-256 `235552211c58f7e577f7bb79edeaa74a584c7df8d5b35fa5bb1636744756475e`）を同じ期間に実行した出力は exit 0・stderr 空・11,939,559 bytes・SHA-256 `d64f40fb7a0d0c2d6722937e76bd46e0d18a1a3302c34430a3a521c0f2265a80` で、round 17 の出力と cmp exit 0・leaf diff 0 件だった。
 5. 改善案: 条件文を直すときは、その条件を満たす最小入力（今回は吸収した echo の無い notify）と確認を追加した round を対応付けて書き、条件の下限と上限の両方を同じ文に置く。
 使った skill: implement-issue（`.agents/skills/implement-issue/SKILL.md`）。輸入 skill の tdd は、指揮役が試行として明示した割り当てではなかったため未使用。
+## 実装者メモ（round 19）
+- 対象 head: 1e2ce04978583959f8ee096e3f01f98aae9a425d
+1. 詰まった箇所: 手順 6: round 18 では空行を詰めた範囲の記述が実際の差分より狭く、実装前と round 1〜3 の見出し直後の分を漏らした。今回は内容行を削らず、round 7 以降に足した章の章間の空行をさらに 8 行だけ詰めて上限内に戻す。
+2. 曖昧だった文: 「修正依頼のたびに round を 1 つ増やして書き足し、前の round は消さない。」（`.agents/skills/implement-issue/SKILL.md` の「実装者メモを書く（コミットの前に毎回）」）
+3. 仮定と解釈: `[文書のずれ]` だけを直す今回も実装の round として数え、レビューの round 数には数えないと解釈した。挙動は変わらないため fixture・失敗の筋・過去4週の再照合は新たに足さず、空行の削除は内容の削除ではなく書式の調整と解釈した。
+4. 足りなかった情報・検証手段: round 18 で空行を詰めた範囲を `git diff` の行単位で照合していなかった。round 19 では実装前と round 1〜3 の削除を確かめ、`scripts/review-extract` が変わらないため再照合は不要と判断した。verify は exit 0（`Finished in 364.86s`）だった。
+5. 改善案: 行数のために空行を詰めたときは、内容行を削っていないことと対象範囲を `git diff --unified=0` で確かめ、PR 本文と実装者メモに同じ範囲を書く。
+使った skill: implement-issue（`.agents/skills/implement-issue/SKILL.md`）。輸入 skill の tdd は、指揮役が試行として明示した割り当てではなかったため未使用。
