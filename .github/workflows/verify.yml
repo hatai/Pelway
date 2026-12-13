@@ -3,8 +3,9 @@
 # 方針は docs/dev-environment.md に従う:
 #   - ツールのバージョンは mise.toml / mise.lock が単一の管理元（Rust・mbx・hk 等。バージョンは workflow に書かず mise.toml を参照）
 #   - mise の導入は公式 Action（jdx/mise-action）。mise-action のツールキャッシュは
-#     復元内容を mise.lock と突き合わせないため使わない（cache: false）。cargo の
-#     レジストリとビルド成果物だけは actions/cache で保存する
+#     復元内容を mise.lock と突き合わせないため使わない（cache: false）。cargo のビルドキャッシュは
+#     lint / test が jdx/mr-boxington-action（Cargo の target/ と registry を GitHub Actions cache で
+#     保存・復元する）、coverage が actions/cache で保存する
 #   - CI では mise bootstrap（apt:podman・sudo）を実行しない。クライアントビルド用の libfontconfig1-dev は
 #     cargo をビルドするジョブで apt-get により入れる
 #   - fnox-check は fnox list（定義一覧の確認）だけで、秘密値の取得・表示はしない
@@ -46,18 +47,18 @@ env:
   # - CARGO_INCREMENTAL=0: 1 回きりのビルドでは incremental は無駄なオーバーヘッドになる。
   # - CARGO_PROFILE_DEV_DEBUG=0 / CARGO_PROFILE_TEST_DEBUG=0: debuginfo の生成とリンクを
   #   省いてビルドを短縮する。検査の中身（clippy の警告もテストの結果も）は変わらない。
-  # - CARGO_TARGET_DIR: ビルド成果物の置き場所。target とは別の固定の場所に置く。
-  #   CI の cargo は mise.toml の wrappers.cargo の設定どおり mbx を通す。mbx は
-  #   CARGO_TARGET_DIR で指定したディレクトリを ~/.cache/mbx 配下への symlink に
-  #   替えないため、下の actions/cache でこのディレクトリを保存・復元できる。
+  # - CARGO_TARGET_DIR: ビルド成果物の置き場所。target とは別の固定の場所に置く。ここで指定した
+  #   target-ci を使うのは coverage（actions/cache で保存・復元する）だけ。lint / test はジョブの
+  #   env で target に戻す（jdx/mr-boxington-action の target ペイロードは CARGO_TARGET_DIR で
+  #   移した先を運ばないため）。
   # - mbx を CI で外すための環境変数（MISE_RUST_MR_BOXINGTON）は置かない。cargo の経路の
   #   管理元は mise.toml だけにする。mise.toml の wrappers.cargo は mr_boxington
   #   オプション（環境変数 MISE_RUST_MR_BOXINGTON で上書きできる）より優先して効くため、
   #   この変数を置いても cargo は mbx を通る。
-  #   なお mbx のキャッシュ（~/.cache/mbx）は actions/cache の対象外で、リモートキャッシュも
-  #   使わないため、ランナーではジョブごとに空から始まる。ジョブをまたぐビルド成果物の再利用は
-  #   actions/cache が復元した target-ci を cargo が再利用することで担う。例外は試行の影ジョブ
-  #   lint (mbx trial) だけで、このジョブは jdx/mr-boxington-action でキャッシュを保存・復元する。
+  # - lint / test のビルドキャッシュは jdx/mr-boxington-action が GitHub Actions cache に保存・
+  #   復元する（mbx 自身のリモートキャッシュは設定しない）。mbx は build script の出力を
+  #   ~/.cache/mbx に置くため、target ディレクトリだけを actions/cache で復元しても依存は
+  #   毎回再コンパイルされる。Action は target/ と registry を一緒に運び、この共有を切る。
   CARGO_INCREMENTAL: "0"
   CARGO_PROFILE_DEV_DEBUG: "0"
   CARGO_PROFILE_TEST_DEBUG: "0"
@@ -195,6 +196,10 @@ jobs:
       (github.event_name != 'pull_request' || github.event.pull_request.draft == false)
     runs-on: checklane-2vcpu-ubuntu-2404
     timeout-minutes: 30
+    env:
+      # jdx/mr-boxington-action の target ペイロードは workspace の target/ を運ぶ。CARGO_TARGET_DIR で
+      # 移した先（workflow の env の target-ci）は運ばれないため、このジョブでは target/ に戻す。
+      CARGO_TARGET_DIR: ${{ github.workspace }}/target
     steps:
       - name: Checkout
         uses: actions/checkout@v7.0.1
@@ -252,30 +257,30 @@ jobs:
       - name: Trust project config
         run: mise trust
 
-      # 依存クレートのダウンロードとビルド成果物のキャッシュ。cargo の registry と
-      # target-ci を対象にする。キーに Cargo.lock と mise.toml のハッシュを入れるため、
-      # 依存やツールのバージョンが変わったら新しいキャッシュになる。
-      # crates.io の取得キャッシュ。3 つの cargo ジョブで共有する（target は別）。
-      - name: Restore cargo registry cache
+      # mbx のビルドキャッシュ（Issue #1155）。Cargo の target/ と registry を GitHub Actions cache で
+      # 保存・復元する。保存は main への push だけで、PR は復元のみ（Action の既定。save-on-* は置かない）。
+      # エントリはジョブごとに分ける（cache-key-suffix）。incremental: false でワークスペースクレートの
+      # incremental の状態は持たない（エントリを小さくする。変わったクレートはゼロからコンパイルする）。
+      # version は指定しない（mise-action が PATH に出す mbx を使う）。docs 系だけの PR では復元も保存もしない。
+      - name: Setup mbx cache (mr-boxington-action)
+        id: mbx
         if: steps.docs_only.outputs.skip != 'true'
-        uses: actions/cache@v6.1.0
+        uses: jdx/mr-boxington-action@v1.10.0
         with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-          key: ${{ runner.os }}-cargo-registry-${{ hashFiles('Cargo.lock') }}
-          restore-keys: |
-            ${{ runner.os }}-cargo-registry-
+          cache-key-suffix: ${{ github.job }}
+          incremental: false
 
-      # ビルド成果物のキャッシュ。clippy と test は成果物が別なのでジョブごとに分ける。
-      - name: Restore build cache
+      # 記録用に、Action の出力（mbx の版・キャッシュヒット・保存可否・キー）を 1 行に出す。
+      # 変数名に MBX_ を使わない（mbx は MBX_* を設定名として読むため）。
+      - name: Report mbx cache state
         if: steps.docs_only.outputs.skip != 'true'
-        uses: actions/cache@v6.1.0
-        with:
-          path: target-ci
-          key: ${{ runner.os }}-cargo-target-${{ github.job }}-${{ hashFiles('Cargo.lock', 'mise.toml') }}
-          restore-keys: |
-            ${{ runner.os }}-cargo-target-${{ github.job }}-
+        env:
+          CACHE_STATE_MBX_VERSION: ${{ steps.mbx.outputs.mbx-version }}
+          CACHE_STATE_HIT: ${{ steps.mbx.outputs.cache-hit }}
+          CACHE_STATE_SAVE: ${{ steps.mbx.outputs.cache-save-eligible }}
+          CACHE_STATE_SAVE_REASON: ${{ steps.mbx.outputs.cache-save-reason }}
+          CACHE_STATE_KEY: ${{ steps.mbx.outputs.cache-primary-key }}
+        run: echo "mbx=${CACHE_STATE_MBX_VERSION} cache-hit=${CACHE_STATE_HIT} save=${CACHE_STATE_SAVE} (${CACHE_STATE_SAVE_REASON}) key=${CACHE_STATE_KEY}"
 
       # 依存クレートはビルド前に 1 回だけ取得する。取得の一時失敗（crates.io の障害など）が
       # 数分のビルドの途中で起きるのを避けるため。取得は cargo の設定
@@ -297,27 +302,19 @@ jobs:
             mise run verify-lint
           fi
 
-  # Issue #1155 の試行（影ジョブ）。mbx のキャッシュを GitHub Actions cache で持ち回る方式
-  # （jdx/mr-boxington-action）と、上の lint ジョブの actions/cache 方式の所要時間を、同じ
-  # コミットで比べる。検査の中身（mise run verify-lint）は lint と同じ。
-  # - 集約ジョブ（mise run verify）の needs には入れない。結果は必須チェックに影響しない。
-  # - needs と Dynamic CI の条件は付けない（scripts/tests/mise-pin.test.sh は needs: [dynamic-ci]
-  #   と Dynamic CI 条件付きの if を lint / test にだけ許す）。docs 系だけの PR では lint と
-  #   同じ判定で cargo を伴うステップを省く。
-  # - Action の既定の target ペイロードは workspace の target/ を運ぶ。CARGO_TARGET_DIR で
-  #   移した先（target-ci）は運ばれないため、このジョブでは target/ に戻す。
-  # - 保存は main への push に加えて same-repository の PR でも行う（save-on-pull-request。
-  #   Issue #1155 で hatai が承認。エントリはその PR の merge ref に閉じられる）。
-  #   cache-generation に trial-1155 を指定し、試行のエントリを本体と分ける。
-  # - version は指定しない。mise-action が PATH に出す mbx（mise.toml の版）を使う。
-  # 試行が済んだら、このジョブを lint に置き換えるか取り除き、キーが
-  # Linux-x64-mbx-trial-1155- で始まるキャッシュを消す（docs/dev-environment.md「CI（GitHub Actions）」）。
-  lint-mbx-trial:
-    name: lint (mbx trial)
-    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
-    runs-on: checklane-2vcpu-ubuntu-2404
+  # テスト。cargo test は cargo build と同じ成果物を作るため、build は別に走らせない。
+  test:
+    name: test (cargo test)
+    needs: [dynamic-ci]
+    # ドラフトの PR では走らない（実装中のイテレーションはローカルの verify ゲートで検査済み）。
+    if: >-
+      !cancelled() &&
+      needs.dynamic-ci.outputs.test != 'false' &&
+      (github.event_name != 'pull_request' || github.event.pull_request.draft == false)
+    runs-on: checklane-4vcpu-ubuntu-2404
     timeout-minutes: 30
     env:
+      # lint ジョブと同じ理由で target/ に戻す（jdx/mr-boxington-action の target ペイロード）。
       CARGO_TARGET_DIR: ${{ github.workspace }}/target
     steps:
       - name: Checkout
@@ -351,11 +348,8 @@ jobs:
             echo "skip=false" >> "$GITHUB_OUTPUT"
           fi
 
-      # クライアント（yeslogic-fontconfig-sys など）のビルドに必要な Linux システムパッケージ。
-      # lint ジョブと同じ。
       - name: Install Linux native dependencies for client builds
         if: steps.docs_only.outputs.skip != 'true'
-        # runner の名前解決が一時的に失敗することがあるので、apt に取得の再試行をさせる。
         run: |
           sudo apt-get -o Acquire::Retries=5 update
           sudo DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=5 install -y --no-install-recommends libfontconfig1-dev
@@ -374,134 +368,26 @@ jobs:
       - name: Trust project config
         run: mise trust
 
-      # mbx のビルドキャッシュ。Cargo の target/ と registry を GitHub Actions cache で保存・復元する。
-      # lint ジョブの actions/cache 2 ステップの代わり。Action はこのステップ以降のジョブに MBX_* を
-      # 設定する（管理対象の target のビューを無効にし MBX_TARGET_VIEWS=0。Linux ではネイティブの
-      # リンクキャッシュを有効にし MBX_CACHE_LINKS=1。Cargo は workspace の target/ にビルドする）。
-      # docs 系だけの PR では復元も保存もしない。
+      # mbx のビルドキャッシュ。lint ジョブと同じ設定。エントリはジョブごとに分かれるため、test の
+      # 成果物（nextest と doctest）は lint のもの（clippy のメタデータ）と混ざらない。
       - name: Setup mbx cache (mr-boxington-action)
         id: mbx
         if: steps.docs_only.outputs.skip != 'true'
         uses: jdx/mr-boxington-action@v1.10.0
         with:
           cache-key-suffix: ${{ github.job }}
-          cache-generation: trial-1155
-          save-on-pull-request: true
+          incremental: false
 
-      # 試行の記録用に、Action の出力（mbx の版・キャッシュヒット・保存可否・キー）を 1 行に出す。
-      # 変数名に MBX_ を使わない（mbx は MBX_* を設定名として読むため）。
+      # 記録用に、Action の出力を 1 行に出す（lint ジョブと同じ）。
       - name: Report mbx cache state
         if: steps.docs_only.outputs.skip != 'true'
         env:
-          TRIAL_MBX_VERSION: ${{ steps.mbx.outputs.mbx-version }}
-          TRIAL_CACHE_HIT: ${{ steps.mbx.outputs.cache-hit }}
-          TRIAL_CACHE_SAVE: ${{ steps.mbx.outputs.cache-save-eligible }}
-          TRIAL_CACHE_SAVE_REASON: ${{ steps.mbx.outputs.cache-save-reason }}
-          TRIAL_CACHE_KEY: ${{ steps.mbx.outputs.cache-primary-key }}
-        run: echo "mbx=${TRIAL_MBX_VERSION} cache-hit=${TRIAL_CACHE_HIT} save=${TRIAL_CACHE_SAVE} (${TRIAL_CACHE_SAVE_REASON}) key=${TRIAL_CACHE_KEY}"
-
-      # 依存クレートはビルド前に 1 回だけ取得する（lint ジョブと同じ）。
-      - name: Fetch dependencies
-        if: steps.docs_only.outputs.skip != 'true'
-        run: mise run fetch
-
-      # ローカルと同じ検査: fmt-check / clippy / toolchain-check / hk-validate
-      - name: Verify (mise run verify-lint)
-        env:
-          DOCS_ONLY_SKIP: ${{ steps.docs_only.outputs.skip }}
-        run: |
-          if [[ "$DOCS_ONLY_SKIP" == "true" ]]; then
-            mise run fmt-check
-            mise run toolchain-check
-            mise run hk-validate
-          else
-            mise run verify-lint
-          fi
-
-  # テスト。cargo test は cargo build と同じ成果物を作るため、build は別に走らせない。
-  test:
-    name: test (cargo test)
-    needs: [dynamic-ci]
-    # ドラフトの PR では走らない（実装中のイテレーションはローカルの verify ゲートで検査済み）。
-    if: >-
-      !cancelled() &&
-      needs.dynamic-ci.outputs.test != 'false' &&
-      (github.event_name != 'pull_request' || github.event.pull_request.draft == false)
-    runs-on: checklane-4vcpu-ubuntu-2404
-    timeout-minutes: 30
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v7.0.1
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-
-      - name: Detect docs-only changes
-        id: docs_only
-        env:
-          EVENT_NAME: ${{ github.event_name }}
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-        # 判定 script は base（main 側）の版を実行する。PR 側の版を実行すると、script を
-        # skip=true 固定に変える差分とコードの差分を同じ PR に積んで cargo の検査を抜けられる
-        # （.github/ を変えない PR は admin マージの対象外のため、script 側は base を信頼の境界にする）。
-        # base に script が無いとき（この仕組みを入れる PR 自身など）は full 実行に倒す。
-        run: |
-          script_file="$(mktemp)"
-          if git show "$BASE_SHA:scripts/ci-docs-only-changes" >"$script_file" 2>/dev/null; then
-            # HEAD は actions/checkout が取ってきたマージ結果。base...head の差分は PR 側の
-            # 座標で、検査するツリーとずれうるため、script 側でマージ結果との照合も行う。
-            bash "$script_file" \
-              --event-name "$EVENT_NAME" \
-              --base-sha "$BASE_SHA" \
-              --head-sha "$HEAD_SHA" \
-              --merge-sha "$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
-          else
-            echo "ci-docs-only-changes: base に script が無いため full 実行に倒す" >&2
-            echo "skip=false" >> "$GITHUB_OUTPUT"
-          fi
-
-      - name: Install Linux native dependencies for client builds
-        if: steps.docs_only.outputs.skip != 'true'
-        run: |
-          sudo apt-get -o Acquire::Retries=5 update
-          sudo DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=5 install -y --no-install-recommends libfontconfig1-dev
-
-      - name: Setup mise (official action)
-        uses: jdx/mise-action@v5.4.0
-        with:
-          version: v2026.12.0
-          install: true
-          install_args: --locked
-          cache: false
-
-      - name: Assert mise version
-        run: bash scripts/assert-mise-version.sh 2026.12.0
-
-      - name: Trust project config
-        run: mise trust
-
-      # crates.io の取得キャッシュ。3 つの cargo ジョブで共有する（target は別）。
-      - name: Restore cargo registry cache
-        if: steps.docs_only.outputs.skip != 'true'
-        uses: actions/cache@v6.1.0
-        with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-          key: ${{ runner.os }}-cargo-registry-${{ hashFiles('Cargo.lock') }}
-          restore-keys: |
-            ${{ runner.os }}-cargo-registry-
-
-      # ビルド成果物のキャッシュ。clippy と test は成果物が別なのでジョブごとに分ける。
-      - name: Restore build cache
-        if: steps.docs_only.outputs.skip != 'true'
-        uses: actions/cache@v6.1.0
-        with:
-          path: target-ci
-          key: ${{ runner.os }}-cargo-target-${{ github.job }}-${{ hashFiles('Cargo.lock', 'mise.toml') }}
-          restore-keys: |
-            ${{ runner.os }}-cargo-target-${{ github.job }}-
+          CACHE_STATE_MBX_VERSION: ${{ steps.mbx.outputs.mbx-version }}
+          CACHE_STATE_HIT: ${{ steps.mbx.outputs.cache-hit }}
+          CACHE_STATE_SAVE: ${{ steps.mbx.outputs.cache-save-eligible }}
+          CACHE_STATE_SAVE_REASON: ${{ steps.mbx.outputs.cache-save-reason }}
+          CACHE_STATE_KEY: ${{ steps.mbx.outputs.cache-primary-key }}
+        run: echo "mbx=${CACHE_STATE_MBX_VERSION} cache-hit=${CACHE_STATE_HIT} save=${CACHE_STATE_SAVE} (${CACHE_STATE_SAVE_REASON}) key=${CACHE_STATE_KEY}"
 
       # 依存クレートはビルド前に 1 回だけ取得する。取得の一時失敗（crates.io の障害など）が
       # 数分のビルドの途中で起きるのを避けるため。取得は cargo の設定

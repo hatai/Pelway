@@ -51,6 +51,10 @@ jobs:
     name: test (cargo test + PostgreSQL)
     runs-on: checklane-4vcpu-ubuntu-2404
     timeout-minutes: 60
+    env:
+      # verify.yml の test ジョブと同じく target/ に戻す（jdx/mr-boxington-action の target ペイロードは
+      # CARGO_TARGET_DIR で移した先を運ばないため）。
+      CARGO_TARGET_DIR: ${{ github.workspace }}/target
     services:
       postgres:
         # docs/research/ の計測と dev-queue-compare の手順例に合わせて 16 系。
@@ -94,26 +98,26 @@ jobs:
       - name: Trust project config
         run: mise trust
 
-      # crates.io の取得キャッシュ。verify.yml の cargo ジョブと共有する（target は別）。
-      - name: Restore cargo registry cache
-        uses: actions/cache@v6.1.0
+      # mbx のビルドキャッシュ（verify.yml の test ジョブと同じ設定）。ジョブ ID が同じ test のため、
+      # verify.yml の test ジョブが main の push で保存したエントリをそのまま復元する。schedule の run は
+      # 復元のみで保存しない（Action の既定）。
+      - name: Setup mbx cache (mr-boxington-action)
+        id: mbx
+        uses: jdx/mr-boxington-action@v1.10.0
         with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-          key: ${{ runner.os }}-cargo-registry-${{ hashFiles('Cargo.lock') }}
-          restore-keys: |
-            ${{ runner.os }}-cargo-registry-
+          cache-key-suffix: ${{ github.job }}
+          incremental: false
 
-      # ビルド成果物のキャッシュ。ジョブ名 test は verify.yml の test ジョブと同じ
-      # 成果物（cargo-nextest と doctest）を作るためキャッシュを共有する。
-      - name: Restore build cache
-        uses: actions/cache@v6.1.0
-        with:
-          path: target-ci
-          key: ${{ runner.os }}-cargo-target-${{ github.job }}-${{ hashFiles('Cargo.lock', 'mise.toml') }}
-          restore-keys: |
-            ${{ runner.os }}-cargo-target-${{ github.job }}-
+      # 記録用に、Action の出力（mbx の版・キャッシュヒット・保存可否・キー）を 1 行に出す。
+      # 変数名に MBX_ を使わない（mbx は MBX_* を設定名として読むため）。
+      - name: Report mbx cache state
+        env:
+          CACHE_STATE_MBX_VERSION: ${{ steps.mbx.outputs.mbx-version }}
+          CACHE_STATE_HIT: ${{ steps.mbx.outputs.cache-hit }}
+          CACHE_STATE_SAVE: ${{ steps.mbx.outputs.cache-save-eligible }}
+          CACHE_STATE_SAVE_REASON: ${{ steps.mbx.outputs.cache-save-reason }}
+          CACHE_STATE_KEY: ${{ steps.mbx.outputs.cache-primary-key }}
+        run: echo "mbx=${CACHE_STATE_MBX_VERSION} cache-hit=${CACHE_STATE_HIT} save=${CACHE_STATE_SAVE} (${CACHE_STATE_SAVE_REASON}) key=${CACHE_STATE_KEY}"
 
       - name: Fetch dependencies
         run: mise run fetch
