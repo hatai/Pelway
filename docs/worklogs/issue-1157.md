@@ -103,3 +103,31 @@ round 2 の最終のうち、Devin CLI の拒否根拠に関する筋は次へ�
 5. 改善案: Devin CLI の権限を再測定するときは、`/proc` の親連鎖に頼らず、測定セッションのログファイル名・セッション名・provider instance・version 行・ACP server PID・対象の permission decision 行を同じ作業ログに残す手順を `docs/dev-environment.md` に書く。
 
 使ったスキル: implement-issue、receiving-code-review、writing-for-agents、write-pull-request、pr
+
+## 失敗の筋の見直し（round 4）
+
+- 失敗の筋: 仕様が Draft PR の必須チェックの CI 完了をレビュー委託の条件にすると、verify.yml のドラフト抑止でチェックが `skipping` のままとなり、実装担当が委託できない、または仕様と実際の手順がずれたままになる。
+  確かめ方: `bash scripts/tests/doc-drift-nit-docs.test.sh` で、Draft PR では CI の完了を待たず、ローカルの verify と pr-size を通した head で委託する文言を確かめる。
+- 失敗の筋: PR 本文の「最後に検証した sha」に実装者メモのコミットや未検証の head を書くと、verify・pr-size の証拠と実装の実体の対応が崩れる。
+  確かめ方: round 4 では実装コミットの前に `mise run verify` を通し、push 後の実装コミットの SHA を `python3 -I scripts/pr-body-update 1161 --verified <sha>` に渡す。意味は PR 本文の引用をレビューで読んで確認する。
+
+## 失敗の筋（round 4 の最終）
+
+round 3 の最終の筋に加えて、round 4 の差分では次を確かめる。
+
+- 失敗の筋: 仕様が Draft PR の必須チェックの CI 完了をレビュー委託の条件にすると、verify.yml のドラフト抑止でチェックが `skipping` のままとなり、実装担当が委託できない、または仕様と実際の手順がずれたままになる。
+  確かめ方: `bash scripts/tests/doc-drift-nit-docs.test.sh` で、Draft PR では CI の完了を待たず、ローカルの verify と pr-size を通した head で委託する文言を確かめる。`scripts/red-check 2dc55ff72c273f9857beb732cd64f3b7cc4622c9 --keep scripts/tests/doc-drift-nit-docs.test.sh -- bash scripts/tests/doc-drift-nit-docs.test.sh` が前の実装で失敗することも確かめた。
+- 失敗の筋: PR 本文の「最後に検証した sha」に実装者メモのコミットや未検証の head を書くと、verify・pr-size の証拠と実装の実体の対応が崩れる。
+  確かめ方: round 4 では実装コミットの前に `mise run verify` を通し、push 後の実装コミットの SHA を `python3 -I scripts/pr-body-update 1161 --verified <sha>` に渡す。意味は PR 本文の引用をレビューで読んで確認する。
+
+## 実装者メモ（round 4）
+
+対象 head: 未記入
+
+1. 詰まった箇所: 手順 7: round 3 では最終 head で verify をやり直した事実があったが、正本の監査は「最後に検証した sha」を実装コミットに結び付けるため、実装者メモのコミットの SHA を書くと対応がずれた。round 4 では仕様文書の実装もあるため、通常どおり実装コミットの前に verify を通し、その push 後 SHA を使う。
+2. 曖昧だった文: 「`--verified 44d5ef4e1f923bf3bdb575639fb065504d767783` に戻し、検証後の差分が実装者メモだけであることを示すか、`2dc55ff...` で verify・pr-size を実際にやり直した記録にしてください。」（PR #1161 devin review 6318887556 の must-fix）
+3. 仮定と解釈: devin が示した 2 択のうち、round 4 の実装コミットがある本 round では、古い実装コミットに戻すのでもメモコミットを検証済みと見せるのでもなく、新しい実装コミットを正本手順どおり検証してその SHA を書くと解釈した。`[文書のずれ]` の nit は approve 待ちだけでなく Request changes の round でも直す決まりなので、この round で仕様文書を直す。
+4. 足りなかった情報・検証手段: codex のレビューは PR 本文の更新前に投稿されていたが、本文だけを直しても現在の head に向いた `CHANGES_REQUESTED` は残り、再レビューの guard 上は新しい head が要る。round 4 は仕様文書の差分があるため、メモだけで head を動かす特例には頼らない。devin の must-fix は「データの消失と整合性」に分類されたため一度 round 4 のセキュリティ停止に入ったが、hatai の 2026-12-13 19:28 JST の判断で指摘どおり直して続行することになった。
+5. 改善案: PR 本文の行名を「最後に検証した実装コミットの sha」に変え、実装者メモのコミットの SHA を書けない形にするかを別 Issue で検討する。
+
+使ったスキル: implement-issue、receiving-code-review、writing-for-agents、write-pull-request、pr
