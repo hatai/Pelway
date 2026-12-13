@@ -119,6 +119,10 @@ verify_days = {
         workflow_run(6912, "2026-11-10T10:00:01Z", "agent/test-170", "c" * 39 + "c0"),
         workflow_run(6921, "2026-11-10T10:00:00Z", "agent/test-171", "b" * 39 + "b1"), workflow_run(6922, "2026-11-10T10:01:00Z", "agent/test-171", "c" * 39 + "c1"), workflow_run(6923, "2026-11-10T10:08:00Z", "agent/test-171", "b" * 39 + "b1"),
         workflow_run(6931, "2026-11-10T10:01:00Z", "agent/test-172", "e" * 39 + "e2"), workflow_run(6932, "2026-11-10T10:08:00Z", "agent/test-172", "d" * 39 + "d2"),
+        workflow_run(6831, "2026-11-10T10:00:00Z", "agent/test-173", "b" * 39 + "b3"), workflow_run(6832, "2026-11-10T10:06:00Z", "agent/test-173", "c" * 39 + "c3"),
+        workflow_run(6833, "2026-11-10T10:07:00Z", "agent/test-173", "b" * 39 + "b3"), workflow_run(6834, "2026-11-10T10:12:00Z", "agent/test-173", "b" * 39 + "b3"),
+        workflow_run(6842, "2026-11-10T10:06:00Z", "agent/test-174", "e" * 39 + "e3"), workflow_run(6843, "2026-11-10T10:07:00Z", "agent/test-174", "d" * 39 + "d3"), workflow_run(6844, "2026-11-10T10:12:00Z", "agent/test-174", "d" * 39 + "d3"),
+        workflow_run(6851, "2026-11-10T10:00:00Z", "agent/test-175", "g" * 39 + "g3"), workflow_run(6853, "2026-11-10T10:07:00Z", "agent/test-175", "g" * 39 + "g3"), workflow_run(6854, "2026-11-10T10:12:00Z", "agent/test-175", "g" * 39 + "g3"), workflow_run(6861, "2026-11-10T10:00:00Z", "agent/test-176", "b" * 39 + "b4"), workflow_run(6862, "2026-11-10T10:06:00Z", "agent/test-176", "c" * 39 + "c4"), workflow_run(6863, "2026-11-10T10:06:00Z", "agent/test-176", "b" * 39 + "b4"), workflow_run(6864, "2026-11-10T10:12:00Z", "agent/test-176", "b" * 39 + "b4"),
     ],
     "2026-11-13": [
         workflow_run(6303, "2026-11-13T10:00:00Z", "agent/shared-x", "cc" * 20),
@@ -186,6 +190,9 @@ notify_days = {
         workflow_run(7920, "2026-11-10T10:00:00Z", "agent/test-170", "c" * 39 + "c0", title="notify #170 opened"),
         workflow_run(7933, "2026-11-10T09:00:03Z", "agent/test-171", "a" * 39 + "a1", title="notify #171 opened"), workflow_run(7934, "2026-11-10T10:02:00Z", "agent/test-171", "b" * 39 + "b1", title="notify #171 synchronize"),
         workflow_run(7935, "2026-11-10T09:00:03Z", "agent/test-172", "d" * 39 + "d2", title="notify #172 opened"), workflow_run(7936, "2026-11-10T10:02:00Z", "agent/test-172", "d" * 39 + "d2", title="notify #172 synchronize"),
+        workflow_run(7831, "2026-11-10T09:00:03Z", "agent/test-173", "a" * 39 + "a3", title="notify #173 opened"), workflow_run(7832, "2026-11-10T10:06:00Z", "agent/test-173", "b" * 39 + "b3", title="notify #173 synchronize"),
+        workflow_run(7841, "2026-11-10T09:00:03Z", "agent/test-174", "d" * 39 + "d3", title="notify #174 opened"), workflow_run(7842, "2026-11-10T10:06:00Z", "agent/test-174", "d" * 39 + "d3", title="notify #174 synchronize"),
+        workflow_run(7850, "2026-11-10T09:00:03Z", "agent/test-175", "f" * 39 + "f3", title="notify #175 opened"), workflow_run(7851, "2026-11-10T10:06:00Z", "agent/test-175", "h" * 39 + "h3", title="notify #175 synchronize"), workflow_run(7852, "2026-11-10T10:06:00Z", "agent/test-175", "g" * 39 + "g3", title="notify #175 synchronize"), workflow_run(7860, "2026-11-10T09:00:03Z", "agent/test-176", "a" * 39 + "a4", title="notify #176 opened"), workflow_run(7861, "2026-11-10T10:06:00Z", "agent/test-176", "b" * 39 + "b4", title="notify #176 synchronize"),
         workflow_run(7496, "2026-11-10T09:00:30Z", "agent/test-149", "u" * 39 + "u1", title="notify #149 opened", repoid=888),
         workflow_run(7497, "2026-11-10T09:00:30Z", "agent/other-149", "v" * 39 + "v1", title="notify #149 opened"),
         workflow_run(7498, "2026-11-10T10:01:30Z", "agent/other-153", "w" * 39 + "w1", title="notify #153 synchronize"),
@@ -238,6 +245,7 @@ write("pulls.json", [
     pull(167, "2026-11-17T12:00:00Z", created="2026-11-10T09:00:00Z", branch="agent/test-167"), pull(168, "2026-11-17T12:00:00Z", created="2026-11-10T09:00:00Z", branch="agent/test-168"),
     pull(169, "2026-11-17T12:00:00Z", created="2026-11-10T09:00:00Z", branch="agent/test-169"), pull(170, "2026-11-17T12:00:00Z", created="2026-11-10T09:00:00Z", branch="agent/test-170"),
     pull(171, "2026-11-17T12:00:00Z", created="2026-11-10T09:00:00Z", branch="agent/test-171"), pull(172, "2026-11-17T12:00:00Z", created="2026-11-10T09:00:00Z", branch="agent/test-172"),
+    pull(173, "2026-11-17T12:00:00Z", created="2026-11-10T09:00:00Z", branch="agent/test-173"), pull(174, "2026-11-17T12:00:00Z", created="2026-11-10T09:00:00Z", branch="agent/test-174"), pull(175, "2026-11-17T12:00:00Z", created="2026-11-10T09:00:00Z", branch="agent/test-175"), pull(176, "2026-11-17T12:00:00Z", created="2026-11-10T09:00:00Z", branch="agent/test-176"),
 ])
 review_round1 = "Verdict: request-changes\nReviewed: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n\n## must-fix\n- scripts/foo.sh:12 抽出スクリプトが無い。直し方: scripts/review-extract を足す\n- docs/agents/review-finding-classes.md:1 分類表が無い。直し方: 正本を足す\n\n## 別 Issue\n- scripts/foo.sh:30 週次集計は別 Issue に回す\n\n## nit\n- scripts/foo.sh:20 出力の並びをそろえる\n\n## 検査（PR のチェック）\n- mise run verify: pass\n- pr-size: pass\n\n<!-- reviewer-version: instructions=bad action=bad model=bad taxonomy=bad -->\n<!-- reviewer-version: instructions=0123456789abcdef0123456789abcdef01234567 action=none model=gpt-6.1-terra taxonomy=1 -->\nReviewer: agent=codex model=gpt-6.1-terra effort=low run=7001\n"
 review_round2 = "Verdict: approve\nReviewed: bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\n\n## must-fix\n- なし\n\n## nit\n- なし\n\n<!-- reviewer-version: instructions=stale action=stale model=stale taxonomy=stale -->\n## 後の確認\n- scripts/foo.sh:12 撤回: 指摘の前提だった配置の読み違いが分かった\n- docs/agents/review-finding-classes.md:1 反論受入: 実装側の根拠を確認した\n\nReviewer: agent=codex model=gpt-6.1-terra effort=high run=7002\n"
@@ -343,7 +351,7 @@ write("comments-127.json", [
     comment(127, 902, DEV_BOT, "2026-11-17T08:00:00Z", round1),
     comment(127, 903, DEV_BOT, "2026-11-17T09:00:00Z", round2, updated="2026-11-17T09:30:00Z"),
 ])
-for number in (135, 136, 137, 138, 139, 140, 141, 142, 144, 145, 146, 147, 148, 149, 150, 153, 154, 155, 156, 157, 158, 159, 160, 161, 162, 163, 164, 165, 166, 167, 168, 169, 170, 171, 172):
+for number in (135, 136, 137, 138, 139, 140, 141, 142, 144, 145, 146, 147, 148, 149, 150, 153, 154, 155, 156, 157, 158, 159, 160, 161, 162, 163, 164, 165, 166, 167, 168, 169, 170, 171, 172, 173, 174, 175, 176):
     write(f"reviews-{number}.json", [])
     write(f"comments-{number}.json", [])
 write("reviews-143.json", [])
@@ -353,7 +361,7 @@ for number in (143, 144, 145, 146, 147):
         review(number, 2000 + number, REVIEW_BOT, "APPROVED", "2026-11-16T10:00:00Z", "a" * 40, VBMIN),
     ])
 write("files-143.json", [])
-for number in list(range(122, 173)):
+for number in list(range(122, 177)):
     write(f"timeline-{number}.json", [])
 def tl_event(kind, when, eid):
     return {"event": kind, "created_at": when, "id": eid}
@@ -456,7 +464,7 @@ run_extract_range 2026-11-10 2026-11-30 "$ROOT/out-prestart.json"
 prestart_rc=$?
 check "extract exits 0" test "$rc" -eq 0
 check "pre-start extraction exits 0" test "$prestart_rc" -eq 0
-check "selects PRs created, pushed, reviewed or QAed in the range" jqok '.prs | map(.number) == [123,124,125,126,127,128,129,130,131,134,135,136,137,138,139,140,141,142,143,144,145,146,147,148,149,150,153,154,155,156,158,159,160,161,162,163,164,165,166,167,168,169,170,171,172]'
+check "selects PRs created, pushed, reviewed or QAed in the range" jqok '.prs | map(.number) == [123,124,125,126,127,128,129,130,131,134,135,136,137,138,139,140,141,142,143,144,145,146,147,148,149,150,153,154,155,156,158,159,160,161,162,163,164,165,166,167,168,169,170,171,172,173,174,175,176]'
 check "excludes PRs with activity only outside the period" jqok '([.prs[].number] | index(132) == null) and ([.prs[].number] | index(133) == null)'
 check "marks out-of-period reviews and QA in a mixed PR" jqok '.prs[] | select(.number == 134) | .rounds[0].reviews[0].in_period == true and .qa_verdicts[0].in_period == true'
 check "does not count out-of-period activity in a mixed PR" jqok '.prs[] | select(.number == 134) | .in_period_round_count == 1 and ([.rounds[].reviews[] | select(.in_period == false)] | length == 1) and ([.qa_verdicts[] | select(.in_period == false)] | length == 1)'
@@ -502,6 +510,10 @@ check "keeps the strictly separated final same-head verify when a notify absorbs
 check "does not emit verifies indistinguishable from the creation push" jqok '.prs[] | select(.number == 170) | .synchronize_events | map(.run_id) == [6911]'
 check "does not repeat a notified return with a later same-head verify" jqok '.prs[] | select(.number == 171) | .synchronize_events | map(.run_id) == [6921,6922,7934]'
 check "does not repeat a notified return to the creation head" jqok '.prs[] | select(.number == 172) | .synchronize_events | map(.run_id) == [6931,7936]'
+check "does not repeat a notified return when the absorbed echo postdates the separator" jqok '.prs[] | select(.number == 173) | .synchronize_events | map(.run_id) == [6831,6832,7832]'
+check "does not repeat a notified creation-head return when the absorbed echo postdates the separator" jqok '.prs[] | select(.number == 174) | .synchronize_events | map(.run_id) == [6842,7842]'
+check "does not repeat a notified return when the separator is a notify" jqok '.prs[] | select(.number == 175) | .synchronize_events | map(.run_id) == [6851,7851,7852]'
+check "keeps an unrecorded return when the absorbed echo shares the separator second" jqok '.prs[] | select(.number == 176) | .synchronize_events | map(.run_id) == [6861,6862,7861,6864]'
 check "keeps a verify-only push back to an earlier head when notify shows a sha change in between" jqok '.prs[] | select(.number == 153) | .synchronize_events | map(.run_id) == [7421,7422,6431]'
 check "drops a notify run whose head repository does not match the PR repo" jqok '.prs[] | select(.number == 153) | .synchronize_events | map(.run_id) | index(7499) == null'
 check "drops an opened notify run whose head repository does not match the PR repo" jqok '.prs[] | select(.number == 149) | .synchronize_events | map(.run_id) == [6420,6421] and .[0].opening_ambiguous == true and .[0].head_sha == ("x" * 39 + "x1")'

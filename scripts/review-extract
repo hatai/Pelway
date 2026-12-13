@@ -14,7 +14,7 @@ head repository id, and the open interval at the run time identify exactly one P
 repo id. This keeps a forked pull request overwriting the notify workflow's run-name from forging exact records, and keeps
 same-branch or closed/reopened PRs from absorbing one another's records. Verify transitions follow a confirmed-state walk: both record streams are read in time order and a verify run becomes
 a transition when its head differs from the state confirmed so far (the creation head, exact notify events and previously
-kept transitions), or when strict different-head evidence opened its cluster. A return to an earlier head — including the creation head — after the head moved is a real push, while
+kept transitions), or when strict different-head evidence opened its cluster and the return is not already recorded by an exact same-head notify whose effective position (including absorbed verify echoes) lies after the separating evidence. A return to an earlier head — including the creation head — after the head moved is a real push, while
 an opening run that never left the creation head is not. When no head has been confirmed yet, the first verify transition is
 emitted with `opening_ambiguous: true` because the run cannot be distinguished from the opening run; once an exact notify event
 or kept transition has confirmed a head, later transitions do not receive that marker. Downstream aggregation must state how it
@@ -38,8 +38,7 @@ member of that cluster, with the creation push (the opened notify's time and hea
 creation-anchored cluster emits no verify event, because every member is indistinguishable from the opening push. Excluded
 duplicates still count as cluster members, and the surviving representative of each non-creation cluster is walked at the
 cluster's latest member timestamp. A representative whose cluster was opened by strict separation is a distinct return
-push and is emitted even when the coarse state walk has already confirmed the same head, unless an exact same-head notify
-after that separating evidence has already recorded the return; other representatives are emitted only when no head has
+push and is emitted even when the coarse state walk has already confirmed the same head, unless the return is already recorded by an exact same-head notify whose effective position (its own time or the latest absorbed verify echo) lies strictly after that separating evidence and before the representative; other representatives are emitted only when no head has
 been confirmed or when they differ from the confirmed state. The scan order is
 kept consistent with those assignments: a notify's position in the walk uses the latest timestamp of the verify runs it
 absorbed when that is later than its own. These timestamps are workflow run creation times with second resolution, so this
@@ -667,7 +666,8 @@ def synchronize_events_for_pr(pr, verify_runs, notify_typed, in_period, all_prs,
     # 復帰を記録済みなら足さない。
     # verify の連続判定に通知で確認できる sha の変化を反映するため、両方の記録を時系列で
     # 一本に辿る。作成時の sha に戻る push は、先行する notify が head を動かしていれば
-    # 確定状態と異なるため残る。
+    # 確定状態と異なるため残る。記録済み復帰の判定には、notify が吸収した verify まで
+    # 含めた確定の効く時刻を使う。
     merged = []
     for entry in exact:
         merged.append((parse_ts(entry["occurred_at"]), 0, entry.get("run_id") or 0, "notify", entry))
@@ -812,9 +812,10 @@ def synchronize_events_for_pr(pr, verify_runs, notify_typed, in_period, all_prs,
             return (effective, moment, order, run_id)
         return (max(moment, verify_cluster_max.get(run_id, moment)), moment, order, run_id)
     merged.sort(key=effective_key)
-    notify_moments = {}
+    notify_effective_moments = {}
     for entry in exact:
-        notify_moments.setdefault(entry["head_sha"], []).append(parse_ts(entry["occurred_at"]))
+        moment = parse_ts(entry["occurred_at"])
+        notify_effective_moments.setdefault(entry["head_sha"], []).append(max(moment, echo_latest.get(entry.get("run_id"), moment)))
     state = creation_head
     transitions = []
     transition_known = []
@@ -830,7 +831,7 @@ def synchronize_events_for_pr(pr, verify_runs, notify_typed, in_period, all_prs,
             evidence = verify_cluster_split_evidence.get(run_id)
             notified = evidence is not None and any(
                 evidence < notify_moment < moment
-                for notify_moment in notify_moments.get(head, [])
+                for notify_moment in notify_effective_moments.get(head, [])
             )
             if not verify_cluster_split.get(run_id, False) or notified:
                 continue

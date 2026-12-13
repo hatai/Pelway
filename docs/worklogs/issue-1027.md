@@ -528,8 +528,8 @@ round 10 のレビュー（codex run 7650519350）で、round 15 の厳密な区
 ## 失敗の筋（round 16 の最終）
 - 失敗の筋: 厳密な区切りで開いた同じ head のクラスタを無条件に残すと、区切りの後に同じ head への synchronize notify が復帰を記録済みでも、notify より後の同じ head の verify を追加の push として数える。Draft 解除など push を伴わない verify で push 件数と分布の母数が増え、再レビュー待ち時間の中央値・p95 が静かに歪む。初めの B が verify の入力と、初めの B が作成時の head の入力の両方に当たる。
   確かめ方: `scripts/tests/review-extract.test.sh` の `does not repeat a notified return with a later same-head verify` と `does not repeat a notified return to the creation head` で 10:08 の run が出力に入らないこと。
-- 失敗の筋（不変の確認）: 区切りの後に同じ head への notify が無い、厳密に区切られた復帰は残ること。作成時の push と区別できない verify は出力しないこと。同じ秒に潰れた並びでは余分な復帰を作らないこと。
-  確かめ方: fixture #168〜#170 の `keeps the strictly separated final same-head verify when cluster positions tie`、`keeps the strictly separated final same-head verify when a notify absorbs the evidence`、`does not emit verifies indistinguishable from the creation push` と、fixture #159〜#167 の既存の check が変わらず通ること。
+- 失敗の筋（不変の確認）: 区切りの後に同じ head への notify が無い、厳密に区切られた復帰は残ること。作成時の push と区別できない verify は出力しないこと。同じ秒の記録だけでは前後を決めず、notify が吸収した verify が区切りより後にある復帰は記録済みとみなして余分な復帰を作らないこと。
+  確かめ方: fixture #168〜#170 の `keeps the strictly separated final same-head verify when cluster positions tie`、`keeps the strictly separated final same-head verify when a notify absorbs the evidence`、`does not emit verifies indistinguishable from the creation push`、fixture #173〜#176 の記録済み復帰と同じ秒の境界の check と、fixture #159〜#167 の既存の check が変わらず通ること。
 テストは先に書き、round 16 の fixture #171・#172 を足したテストファイルを `scripts/red-check HEAD --keep scripts/tests/review-extract.test.sh -- bash scripts/tests/review-extract.test.sh` で前の実装に当てた。終了コードは 1 で、新規の 2 件（`does not repeat a notified return with a later same-head verify`、`does not repeat a notified return to the creation head`）だけが失敗し、既存の 110 件は変わらず通っていた。修正後は 112 件の check（`grep -cE '^ok   '` の行数）が exit 0 で通った。
 round 16 の実装では、厳密な区切りで新しいクラスタを開くときに、区切る別 head の記録の最も遅い時刻を保持する。確定状態がすでに同じ head のとき、split のある代表はその証拠より後で verify より前に同じ head の synchronize notify が無いときだけ出力し、notify が復帰を記録済みなら出力しない。split の無い代表は従来どおり確定状態と異なるときだけ出力する。round 10 レビューの `[文書のずれ]` nit への対応として、走査のインラインコメントと冒頭の説明をこの条件にそろえた。
 
@@ -545,3 +545,16 @@ round 16 の実装では、厳密な区切りで新しいクラスタを開く�
 4. 足りなかった情報・検証手段: round 15 では厳密な区切りで残す条件だけを fixture に置き、同じ復帰を notify が先に記録する入力がなかった。fixture #171・#172 で、初めの B が verify の場合と作成時 head の場合の両方を再現した。
 5. 改善案: 状態を後付けで推定する判定を変えるときは、同じ真実を 2 種類の記録（notify・verify）が表す入力を先に列挙し、どちらを正とするかを fixture に固定する。
 使ったスキル: `implement-issue`（`.agents/skills/implement-issue`）。輸入スキル `tdd` は試行の指定がないため未使用。
+## 失敗の筋の見直し（round 17）
+round 11 のレビュー（codex run 7671367361）で、round 16 の記録済み復帰の判定が notify の元の時刻だけを見て、notify が吸収した verify の時刻を見ていない must-fix が出た。
+- 失敗の筋: 作成時の head が A で、B の verify が 10:00、C の記録と B へ戻る synchronize notify が同じ 10:06、その push の B の verify が 10:07、push せずに Draft を解除した B の verify が 10:12 に作られると、notify の確定は 10:07 に効くのに元の 10:06 では C と同じ秒で記録済みと判定できず、実際の push が無い 10:12 まで出力される。初めの B を作成時の head に替えた場合と、C の記録が verify・synchronize notify のどちらでも同じ過計上になる。
+  確かめ方: `scripts/tests/review-extract.test.sh` の fixture #173〜#175 で 10:12 の run が出力に入らず、fixture #176 で吸収した echo が区切りと同じ秒のときだけは 10:12 の run が残り、fixture #168〜#172 の期待が変わらないこと。
+## 失敗の筋（round 17 の最終）
+- 失敗の筋: 記録済み復帰の判定に notify の元の時刻だけを使うと、notify が吸収した verify が区切りより後ろにある入力で、notify が確定状態を戻した後でも記録済みと判定できず、push を伴わない後続の同じ head の verify を追加の push として数える。再レビュー待ち時間に実在しない起点が入り、中央値・p95 が静かに歪む。
+  確かめ方: fixture #173（C が verify）・#174（初めの B が作成時 head）・#175（C が synchronize notify）で 10:12 の run が出力に入らないこと。fixture #176（吸収した echo が区切りと同じ秒）で 10:12 の run が残ること。fixture #168〜#172 の既存の期待が変わらないこと。
+テストは先に書き、fixture #173〜#175 を足したテストファイルを `scripts/red-check HEAD --keep scripts/tests/review-extract.test.sh -- bash scripts/tests/review-extract.test.sh` で前の実装に当てた。終了コードは 1 で、失敗は異なる新規の 3 件の check（出力の FAIL 行は各 3 回ずつ）だけで、既存の 112 件は変わらず通っていた。修正後は 116 件の check（`grep -cE '^ok   '` の行数）が exit 0 で通った。fixture #176 は同じ秒だけでは順序を立てない境界の不変条件で、前の実装でも通る。
+round 17 の実装では、記録済み復帰の判定に使う notify の時刻を、notify が吸収した verify の最も遅い時刻まで含めた確定の効く時刻にそろえた。同じ秒は前後を確かめられないため境界に含めない規則は変えず、吸収した verify が区切りより厳密に後ろにあるときだけ記録済みと判定する。round 11 レビューの `[文書のずれ]` nit への対応として、冒頭の遷移条件と round 16 の確認範囲の記述をこの判定にそろえた。
+## 過去4週の再照合（round 17 の notify の効く時刻の判定後）
+修正後の抽出器（SHA-256 `703f8f840e974b3d32356bb6218548e8a4d5e425b9e6272ffb02e28c8a96c8e7`）と `HEAD` の round 16 相当の抽出器（SHA-256 `4e1af861db1938069914b2e99790ed4684e7d7441325751a8b0606988fdd7312`）を、UTC 2026-11-12 から 2026-12-09 までの同じ期間に続けて実行した。両方の stderr は空で、出力はどちらも 11,939,559 bytes・SHA-256 `d64f40fb7a0d0c2d6722937e76bd46e0d18a1a3302c34430a3a521c0f2265a80`、schema version 2・438 件の PR 行だった。`cmp` の終了コードは 0 で、構造上の leaf の差も 0 件だった。
+集計の値は round 8 の記録と同じで、PR 作成→初回レビュー着手は n=198・中央値 10.8 分・p95 1421.3 分、push→再レビュー着手は n=532・中央値 8.4 分・p95 84.8 分、期間内 push は 2301 件（notify 494・verify 1807）、`opening_ambiguous` は 306 件だった。連続した修正前後の出力がバイト単位で一致したことは、この期間では round 17 の判定変更が出力を変えなかったことを示す。条件に当たる並びが実データに無かったかどうかは、この照合だけでは確かめられない。
+round 16 で記録した出力ハッシュ `710dfc757ed63c54da2d8b9c5b7cb71f4acf7c93947c01fa824f9eb80720f9d0` と今回のハッシュは一致しない。ただし抽出結果は期間内の出来事だけの固定資料ではなく、期間外のレビュー状態やレビュー依頼も写す API スナップショットで、今回の出力にも期間外のレビュー 25 件・レビュー依頼 28 件・QA verdict 1 件が入る。round 16 の出力ファイルそのものは残っていないため差分を直接確かめられず、時刻をまたいだハッシュ不一致を修正の効果や実データへの影響と結び付けない。今回の記録は、同じ時期に続けて実行した修正前後の比較を証拠にする。
