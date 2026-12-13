@@ -551,3 +551,12 @@ round 16 で記録した出力ハッシュ `710dfc757ed63c54da2d8b9c5b7cb71f4acf
 - 詰まった箇所: 手順 4: red にする fixture 群が verify・notify の記録の種類と重複の割り当てにまたがり、初回は harness 側の入力不足で赤にならなかった。fixture ごとに作成時 head・区切りの記録・吸収される echo を分けて、原因だけが失敗する形にした。手順 6: verify は最初、長い TMPDIR で mbx の socket パス長に当たり、短くした `/tmp/v1027` では sandbox 内の `/tmp` の所有者が root ではないため verify-run.test.sh の証拠ディレクトリ検査で落ちた。`TMPDIR=/dev/shm/pv bash .agents/skills/verify-pelway/verify-run.test.sh` が通る最小確認で切り分け、ログは sandbox ごと消える `/dev/shm` ではなく `/tmp/v1027` に残す形にした。手順 6 の再照合: round 17 の新しい出力が round16 の記録とバイト一致しなかったため、同じ期間に修正前後の抽出器を続けて当てる比較に切り替えた。
 - 足りなかった情報・検証手段: round 16 では notify が吸収した verify を確定状態へ反映する走査位置と、記録済み復帰を判定する notify の時刻が同じ根拠を見ていなかった。吸収した echo が区切りより後ろにある入力と、echo が区切りと同じ秒の入力が fixture に無かった。以前の抽出出力そのものが残っていないため、時刻をまたいだバイト比較ではなく、時期を近づけて修正前後を続けて実行する比較で差を確かめる必要があった。
 - 残リスク / Follow-up: 実データでこの並びが無ければ分布は変わらない。過去4週の再照合では修正前後で出力が変わらなかったが、実在の並びを網羅した証明にはならない。抽出結果は期間外のレビュー状態やコメントも写すスナップショットなので、時刻をまたいだバイト一致は分布の正しさの直接の証拠にしない。
+## 実装者メモ（round 18）
+- 対象 head: 6fabc50806e253e7cbeb6e5e149e74ecf16728a9
+- 失敗の筋（最終）: レビュー 12（codex run 7672743899 / devin run 7672744470）で approve に残った `[文書のずれ]` nit 4 件を直した。挙動は変えず、記録済み復帰の両端条件、round 16・round 17 の確認記録、tdd 未使用の理由、PR 本文の red-check コマンドを実装と事実にそろえた。
+1. 詰まった箇所: 手順 6: pr-size が +799/-74 と上限直下で、内容・fixture を削らず round 7 以降に足した章の空行だけを詰めた。`devin_review` は `agent-team.toml` の `swe-2-1-high` を advertise せず、round 11 と同じく `swe-2-1-medium` で委託した。
+2. 曖昧だった文: 「挙動を変える 2 round 目以降では、コードを直す前に `## 失敗の筋の見直し（round <R>）` を書く。変化が無いときは `変化なし（理由: <理由>）` と書く。」（`.agents/skills/implement-issue/SKILL.md` の「テストを書く」）
+3. 仮定と解釈: 今回は `[文書のずれ]` だけを直し挙動を変えない round と解釈し、新しい fixture と失敗の筋の見直しは足さなかった。`scripts/review-extract` の説明だけでもファイルのハッシュが変わるため、過去4週の再照合はやり直す。`evidence < notify effective < representative` の notify effective は吸収した echo が無ければ notify 自身の時刻と解釈した。
+4. 足りなかった情報・検証手段: 冒頭条件の上限、echo の無い経路、round 16 時点の確認範囲、repo 内の tdd の有無をレビューで指摘されるまで実装とずれたままにしていた。round 18 の抽出器（SHA-256 `235552211c58f7e577f7bb79edeaa74a584c7df8d5b35fa5bb1636744756475e`）を同じ期間に実行した出力は exit 0・stderr 空・11,939,559 bytes・SHA-256 `d64f40fb7a0d0c2d6722937e76bd46e0d18a1a3302c34430a3a521c0f2265a80` で、round 17 の出力と cmp exit 0・leaf diff 0 件だった。
+5. 改善案: 条件文を直すときは、その条件を満たす最小入力（今回は吸収した echo の無い notify）と確認を追加した round を対応付けて書き、条件の下限と上限の両方を同じ文に置く。
+使った skill: implement-issue（`.agents/skills/implement-issue/SKILL.md`）。輸入 skill の tdd は、指揮役が試行として明示した割り当てではなかったため未使用。
