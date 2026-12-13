@@ -26,6 +26,7 @@ workflows:
         - 'actions/cache@v6.1.0'
         - 'actions/checkout@v7.0.1'
         - 'jdx/mise-action@v5.4.0'
+        - 'jdx/mr-boxington-action@v1.10.0'
         - 'k1low/octocov-action@v1.5.2'
         - 'trunk-io/analytics-uploader@v3.0.0'
         - 'trunk-io/dynamic-ci@v0.1.14'
@@ -55,6 +56,11 @@ dependencies:
         commit: 'sha1-3277a0f272901982804abc53abd93520db809be4'
         owner_id: 216188
         repo_id: 738284564
+    'jdx/mr-boxington-action@v1.10.0':
+        ref: 'v1.10.0'
+        commit: 'sha1-3f106fb3da31d787c9c05b5b3fdb3f9b4ffca0b6'
+        owner_id: 216188
+        repo_id: 1345301886
     'k1low/gh-setup@5fb38d34ea857e5a942b6fe10f1723e55055f6c0':
         ref: 'v1.11.9'
         commit: 'sha1-5fb38d34ea857e5a942b6fe10f1723e55055f6c0'

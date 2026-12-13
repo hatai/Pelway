@@ -297,6 +297,117 @@ jobs:
             mise run verify-lint
           fi
 
+  # Issue #1155 の試行（影ジョブ）。mbx のキャッシュを GitHub Actions cache で持ち回る方式
+  # （jdx/mr-boxington-action）と、lint ジョブの actions/cache 方式の所要時間を同じコミットで
+  # 比べる。検査の中身は lint と同じで、集約ジョブの needs には入れない。
+  # needs と Dynamic CI の条件は付けない。Draft PR では通常走らないが、この試行ブランチでは
+  # レビュー前の測定のため走らせる。PR スコープのキャッシュに保存するのもこのブランチだけで、
+  # ほかの PR は復元だけに留める。Action の target ペイロードは workspace の target/ を運び、
+  # CARGO_TARGET_DIR で移した target-ci は運ばないため、このジョブでは target/ を使う。
+  # 試行後に本体へ移すか、このジョブとキーが Linux-x64-mbx-trial-1155- で始まるキャッシュを消す。
+  lint-mbx-trial:
+    name: lint (mbx trial)
+    if: >-
+      github.event_name != 'pull_request' ||
+      github.event.pull_request.draft == false ||
+      github.head_ref == 'agent/1155-mr-boxington-ci-trial'
+    runs-on: checklane-2vcpu-ubuntu-2404
+    timeout-minutes: 30
+    env:
+      CARGO_TARGET_DIR: ${{ github.workspace }}/target
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Detect docs-only changes
+        id: docs_only
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        # 判定 script は base（main 側）の版を実行する。PR 側の版を実行すると、script を
+        # skip=true 固定に変える差分とコードの差分を同じ PR に積んで cargo の検査を抜けられる
+        # （.github/ を変えない PR は admin マージの対象外のため、script 側は base を信頼の境界にする）。
+        # base に script が無いとき（この仕組みを入れる PR 自身など）は full 実行に倒す。
+        run: |
+          script_file="$(mktemp)"
+          if git show "$BASE_SHA:scripts/ci-docs-only-changes" >"$script_file" 2>/dev/null; then
+            # HEAD は actions/checkout が取ってきたマージ結果。base...head の差分は PR 側の
+            # 座標で、検査するツリーとずれうるため、script 側でマージ結果との照合も行う。
+            bash "$script_file" \
+              --event-name "$EVENT_NAME" \
+              --base-sha "$BASE_SHA" \
+              --head-sha "$HEAD_SHA" \
+              --merge-sha "$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          else
+            echo "ci-docs-only-changes: base に script が無いため full 実行に倒す" >&2
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Install Linux native dependencies for client builds
+        if: steps.docs_only.outputs.skip != 'true'
+        # runner の名前解決が一時的に失敗することがあるので、apt に取得の再試行をさせる。
+        run: |
+          sudo apt-get -o Acquire::Retries=5 update
+          sudo DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=5 install -y --no-install-recommends libfontconfig1-dev
+
+      - name: Setup mise (official action)
+        uses: jdx/mise-action@v5.4.0
+        with:
+          version: v2026.12.0
+          install: true
+          install_args: --locked
+          cache: false
+
+      - name: Assert mise version
+        run: bash scripts/assert-mise-version.sh 2026.12.0
+
+      - name: Trust project config
+        run: mise trust
+
+      # 既存ジョブの actions/cache 2 ステップの代わりに、mbx の target ペイロードを
+      # GitHub Actions cache で保存・復元する。保存を PR に広げるのはこの試行ブランチだけ。
+      - name: Setup mbx cache (mr-boxington-action)
+        id: mbx
+        if: steps.docs_only.outputs.skip != 'true'
+        uses: jdx/mr-boxington-action@v1.10.0
+        with:
+          cache-key-suffix: ${{ github.job }}
+          cache-generation: trial-1155-${{ github.job }}
+          incremental: true
+          save-on-pull-request: ${{ github.head_ref == 'agent/1155-mr-boxington-ci-trial' }}
+
+      # 試行の記録用に、Action の出力（mbx の版・キャッシュヒット・保存可否・キー）を 1 行に出す。
+      # 変数名に MBX_ を使わない（mbx は MBX_* を設定名として読むため）。
+      - name: Report mbx cache state
+        if: steps.docs_only.outputs.skip != 'true'
+        env:
+          TRIAL_MBX_VERSION: ${{ steps.mbx.outputs.mbx-version }}
+          TRIAL_CACHE_HIT: ${{ steps.mbx.outputs.cache-hit }}
+          TRIAL_CACHE_SAVE: ${{ steps.mbx.outputs.cache-save-eligible }}
+          TRIAL_CACHE_SAVE_REASON: ${{ steps.mbx.outputs.cache-save-reason }}
+          TRIAL_CACHE_KEY: ${{ steps.mbx.outputs.cache-primary-key }}
+        run: echo "mbx=${TRIAL_MBX_VERSION} cache-hit=${TRIAL_CACHE_HIT} save=${TRIAL_CACHE_SAVE} (${TRIAL_CACHE_SAVE_REASON}) key=${TRIAL_CACHE_KEY}"
+
+      - name: Fetch dependencies
+        if: steps.docs_only.outputs.skip != 'true'
+        run: mise run fetch
+
+      - name: Verify (mise run verify-lint)
+        env:
+          DOCS_ONLY_SKIP: ${{ steps.docs_only.outputs.skip }}
+        run: |
+          if [[ "$DOCS_ONLY_SKIP" == "true" ]]; then
+            mise run fmt-check
+            mise run toolchain-check
+            mise run hk-validate
+          else
+            mise run verify-lint
+          fi
+
   # テスト。cargo test は cargo build と同じ成果物を作るため、build は別に走らせない。
   # script-test はこのジョブでは走らせず、下の script-test-1〜3 ジョブで走らせる。
   test:
@@ -412,6 +523,109 @@ jobs:
           test-collection-id: feM4PSyc
           token: ${{ secrets.TRUNK_API_TOKEN }}
           previous-step-outcome: ${{ steps.verify_test.outcome }}
+
+  # Issue #1155 の試行（影ジョブ）。mbx のキャッシュを GitHub Actions cache で持ち回る方式
+  # （jdx/mr-boxington-action）と、test ジョブの actions/cache 方式の所要時間を同じコミットで
+  # 比べる。検査の中身は test と同じで、集約ジョブの needs には入れない。
+  # needs と Dynamic CI の条件は付けない。Draft PR では通常走らないが、この試行ブランチでは
+  # レビュー前の測定のため走らせる。PR スコープのキャッシュに保存するのもこのブランチだけで、
+  # ほかの PR は復元だけに留める。Action の target ペイロードは workspace の target/ を運び、
+  # CARGO_TARGET_DIR で移した target-ci は運ばないため、このジョブでは target/ を使う。
+  # 試行後に本体へ移すか、このジョブとキーが Linux-x64-mbx-trial-1155- で始まるキャッシュを消す。
+  test-mbx-trial:
+    name: test (mbx trial)
+    if: >-
+      github.event_name != 'pull_request' ||
+      github.event.pull_request.draft == false ||
+      github.head_ref == 'agent/1155-mr-boxington-ci-trial'
+    runs-on: checklane-4vcpu-ubuntu-2404
+    timeout-minutes: 30
+    env:
+      CARGO_TARGET_DIR: ${{ github.workspace }}/target
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Detect docs-only changes
+        id: docs_only
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        # 判定 script は base（main 側）の版を実行する。PR 側の版を実行すると、script を
+        # skip=true 固定に変える差分とコードの差分を同じ PR に積んで cargo の検査を抜けられる
+        # （.github/ を変えない PR は admin マージの対象外のため、script 側は base を信頼の境界にする）。
+        # base に script が無いとき（この仕組みを入れる PR 自身など）は full 実行に倒す。
+        run: |
+          script_file="$(mktemp)"
+          if git show "$BASE_SHA:scripts/ci-docs-only-changes" >"$script_file" 2>/dev/null; then
+            # HEAD は actions/checkout が取ってきたマージ結果。base...head の差分は PR 側の
+            # 座標で、検査するツリーとずれうるため、script 側でマージ結果との照合も行う。
+            bash "$script_file" \
+              --event-name "$EVENT_NAME" \
+              --base-sha "$BASE_SHA" \
+              --head-sha "$HEAD_SHA" \
+              --merge-sha "$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          else
+            echo "ci-docs-only-changes: base に script が無いため full 実行に倒す" >&2
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Install Linux native dependencies for client builds
+        if: steps.docs_only.outputs.skip != 'true'
+        run: |
+          sudo apt-get -o Acquire::Retries=5 update
+          sudo DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=5 install -y --no-install-recommends libfontconfig1-dev
+
+      - name: Setup mise (official action)
+        uses: jdx/mise-action@v5.4.0
+        with:
+          version: v2026.12.0
+          install: true
+          install_args: --locked
+          cache: false
+
+      - name: Assert mise version
+        run: bash scripts/assert-mise-version.sh 2026.12.0
+
+      - name: Trust project config
+        run: mise trust
+
+      # 既存ジョブの actions/cache 2 ステップの代わりに、mbx の target ペイロードを
+      # GitHub Actions cache で保存・復元する。保存を PR に広げるのはこの試行ブランチだけ。
+      - name: Setup mbx cache (mr-boxington-action)
+        id: mbx
+        if: steps.docs_only.outputs.skip != 'true'
+        uses: jdx/mr-boxington-action@v1.10.0
+        with:
+          cache-key-suffix: ${{ github.job }}
+          cache-generation: trial-1155-${{ github.job }}
+          incremental: true
+          save-on-pull-request: ${{ github.head_ref == 'agent/1155-mr-boxington-ci-trial' }}
+
+      # 試行の記録用に、Action の出力（mbx の版・キャッシュヒット・保存可否・キー）を 1 行に出す。
+      # 変数名に MBX_ を使わない（mbx は MBX_* を設定名として読むため）。
+      - name: Report mbx cache state
+        if: steps.docs_only.outputs.skip != 'true'
+        env:
+          TRIAL_MBX_VERSION: ${{ steps.mbx.outputs.mbx-version }}
+          TRIAL_CACHE_HIT: ${{ steps.mbx.outputs.cache-hit }}
+          TRIAL_CACHE_SAVE: ${{ steps.mbx.outputs.cache-save-eligible }}
+          TRIAL_CACHE_SAVE_REASON: ${{ steps.mbx.outputs.cache-save-reason }}
+          TRIAL_CACHE_KEY: ${{ steps.mbx.outputs.cache-primary-key }}
+        run: echo "mbx=${TRIAL_MBX_VERSION} cache-hit=${TRIAL_CACHE_HIT} save=${TRIAL_CACHE_SAVE} (${TRIAL_CACHE_SAVE_REASON}) key=${TRIAL_CACHE_KEY}"
+
+      - name: Fetch dependencies
+        if: steps.docs_only.outputs.skip != 'true'
+        run: mise run fetch
+
+      - name: Verify (mise run test)
+        id: verify_test
+        if: steps.docs_only.outputs.skip != 'true'
+        run: mise run test
 
   # script-test（シェルスクリプトのテスト。scripts/script-test.sh が集めて実行する）を 3 つの
   # ジョブに分けて並列に走らせる（Issue #1160）。test ジョブの律速は cargo のテストではなく
