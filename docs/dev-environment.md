@@ -107,9 +107,9 @@ Cargo 系タスクはすべて `--locked` 付き。`Cargo.lock` が更新を要�
 
 ### 規約：CI とローカルで同じ検査を行う
 
-- CI とローカルで**一致させるのは検査の中身**であり、実行の単位ではない。検査は `mise.toml` のタスクに置き、CI でもローカルでも同じタスクを呼ぶ。ローカルでは `mise run verify` が 3 グループ（`verify-lint` / `verify-test` / `verify-static`）を並列実行し、CI では 1 グループを 1 ジョブで走らせる。どちらも同じタスクなので、検査の追加・変更は `mise.toml` の 1 箇所だけを直せば済む。
-- 品質ゲートのチェック名は `mise run verify` のままにする（PR の必須チェック名として使う。`docs/agents/grokbot-runbook.md` と `.agents/skills/review-pr/SKILL.md` が参照する）。集約ジョブは `static` / `lint` / `test` の 3 ジョブの成否を集約し、1 つでも失敗すれば失敗する。
-- cargo でコンパイルするグループは `verify-lint` と `verify-test` の 2 つだけに絞る。同じジョブで clippy と test を走らせると、同じ依存クレートを 2 回コンパイルすることになるため（cargo は target を共有する）。
+- CI とローカルで**一致させるのは検査の中身**であり、実行の単位ではない。検査は `mise.toml` のタスクに置き、CI でもローカルでも同じタスクを呼ぶ。ローカルでは `mise run verify` が 3 グループ（`verify-lint` / `verify-test` / `verify-static`）を並列実行し、CI では 1 グループを 1 ジョブで走らせる（`script-test` だけは 3 ジョブに分ける。下の「ジョブ構成」）。どちらも同じタスクなので、検査の追加・変更は `mise.toml` の 1 箇所だけを直せば済む。
+- 品質ゲートのチェック名は `mise run verify` のままにする（PR の必須チェック名として使う。`docs/agents/grokbot-runbook.md` と `.agents/skills/review-pr/SKILL.md` が参照する）。集約ジョブは `static` / `lint` / `test` / `script-test-1` / `script-test-2` / `script-test-3` の 6 ジョブの成否を集約し、1 つでも失敗すれば失敗する。
+- cargo でコンパイルするグループは `verify-lint` と `verify-test` の 2 つだけに絞る。同じジョブで clippy と test を走らせると、同じ依存クレートを 2 回コンパイルすることになるため（cargo は target を共有する）。`script-test` の 3 ジョブは cargo のキャッシュ（`actions/cache`）を持たない。cargo を使うテストは `scripts/tests/contract-typegen.test.sh` の 1 つで、このテストを含むシャードのジョブだけが、テストがビルドする `pelway-contract` とその依存（36 クレート）をコンパイルする。
 - `cargo check` は clippy が型検査も行うため、`verify` には含めない。`cargo build` はテスト実行が同じ成果物を作るため、`verify` には含めない。`check` / `build` のタスク自体は残してあり、単独で実行できる。
 
 ### ジョブ構成
@@ -118,10 +118,17 @@ Cargo 系タスクはすべて `--locked` 付き。`Cargo.lock` が更新を要�
 |---|---|---|---|
 | `static` | `static (hk / fnox / pitchfork)` | `verify-static`（hk / fnox / pitchfork / cargo-deny / actions-lock / shellcheck / client）＋ `mise exec -- jactionlint` | 使わない（cargo-deny は cargo metadata を読むだけでコンパイルしない） |
 | `lint` | `lint (fmt / clippy)` | `verify-lint` | clippy / 契約型の書き出し |
-| `test` | `test (cargo test)`（表示名。実際の通常テストは cargo-nextest） | `verify-test` | test |
+| `test` | `test (cargo test)`（表示名。実際の通常テストは cargo-nextest） | `test`（cargo のテスト。`script-test` は下の 3 ジョブが担当） | test |
+| `script-test-1` / `script-test-2` / `script-test-3` | `script-test (1/3)` / `script-test (2/3)` / `script-test (3/3)` | `script-test` に `-- --shard <m>/3` を渡す | `scripts/tests/contract-typegen.test.sh` がビルドする `pelway-contract` とその依存だけ（キャッシュは使わない） |
 | `coverage` | `octocov (coverage report)` | `coverage` タスク ＋ `k1LoW/octocov-action`（octocov 本体は v0.83.5 に固定） | 計測ビルド |
 | `pr-size` | `pr-size` | `scripts/pr-size.sh`（mise を使わない） | 使わない |
-| `verify` | `mise run verify` | 上の 3 ジョブの集約 | — |
+| `verify` | `mise run verify` | `static` / `lint` / `test` / `script-test-1`〜`script-test-3` の 6 ジョブの集約 | — |
+
+- `script-test` を 3 ジョブに分ける理由（Issue #1160）: `script-test` はテストファイルを 1 個ずつ直列に実行し、その所要時間が `test` ジョブの律速であった（cargo のテストより長い）。3 つに分けて並列に走らせることで、検査が終わるまでの待ち時間が cargo のテストのジョブの所要時間まで縮む。
+- `script-test` の 3 ジョブの割り方は `scripts/script-test.sh --shard <m>/<n>` が担う。収集したテストをバイト順に並べた一覧の 0 始点の行番号を `n` で割った余りが `m - 1` のファイルだけを実行する。全シャードの和が `--list` と等しく、シャード間で重ならないことを `scripts/tests/script-test.test.sh` が確かめる。`--shard` を付けない実行（ローカルの `mise run verify`、`nightly.yml` の `test` ジョブ）は全ファイルを直列に実行する。
+- `script-test` の 3 ジョブの起動条件（`needs` と `if`）は `test` ジョブと同じである。ドラフトの PR では起動せず、Trunk Dynamic CI が `test` を skip と判定したときも起動しない。docs 系だけの差分の PR でも実行する。
+- `script-test` の 3 ジョブは GitHub Actions の matrix で書かず、3 ジョブを明示して書く。集約ジョブは `needs.<job_id>.result` をジョブごとに読む。matrix で生成したジョブの結果を 1 つにまとめる規則は GitHub の公式ドキュメントに載っていないため、必須チェックの集約をそれに頼らない。
+- `script-test` の 3 ジョブのステップは同じ形で、違うのは `--shard <m>/3` の `<m>` だけである。ジョブの構成（`runs-on`・`timeout-minutes`・`needs`・`if`・ステップの形・`strategy` と `actions/cache` が無いこと）と、集約ジョブが 6 ジョブの結果を `success` か `skipped` のときだけ成功として扱うことは、`scripts/tests/verify-trigger.test.sh` が固定する。
 
 - `.github/workflows/verify.yml` が、`main` 向け Pull Request と手動実行（`workflow_dispatch`）で実行する。main への push でも実行し、その run が main のカバレッジレポートを artifact に保存する。Trunk Merge Queue のテスト用に `trunk-merge/**` への push でも実行し、このときは coverage を実行しない。`.trunk/trunk.yaml` はキューが待つ required status として `mise run verify` を登録する。Trunk のキューの検証は Push-Triggered モード（`createsPrsForTestingBranches=false`）で行い、テスト用ドラフト PR は作られない。キュー検証の verify は `trunk-merge/**` への push トリガーだけで起動する。
 - Pull Request での実行タイミング: `pull_request` の types は `opened` / `synchronize` / `reopened` / `ready_for_review`（ドラフト解除でも走らせるため既定に `ready_for_review` を足す）。ドラフト状態の PR では verify の PR で動くジョブ（集約 `mise run verify` と `pr-size` を含む）がジョブレベルの `if`（`draft == false`）で起動しない（`coverage` は PR では実行しないため対象外で、main への push と手動実行に絞る別の `if` を持つ）。実装中のイテレーションは、ゲートを通した push ではローカルの verify ゲート（`scripts/agent-gh-verify-gate`）で検査済みのため、ドラフト段階の CI は重複になる（`PELWAY_AGENT_SKIP_VERIFY_GATE` でゲートを外した push はドラフト段階では検出されず、ready 後の実行で検出される）。security-scan も同じ types とドラフト抑止に揃えてある。
@@ -165,10 +172,10 @@ CI で mbx を外すための環境変数（`MISE_RUST_MR_BOXINGTON`）は置か
 
 ### docs 系だけの PR での cargo ジョブ
 
-- Pull Request の差分が docs 系だけのとき、verify workflow の `lint`・`test` ジョブは cargo の依存取得とコンパイルを省く。ジョブ自体は起動して成功を返す。`lint` は `fmt-check`・`toolchain-check`・`hk-validate` を実行し、`test` は `script-test` を実行する。mbx のビルドキャッシュの復元と保存、ネイティブ依存の導入、`cargo fetch`、clippy・nextest の実行は行わない。
+- Pull Request の差分が docs 系だけのとき、verify workflow の `lint`・`test` ジョブは cargo の依存取得とコンパイルを省く。ジョブ自体は起動して成功を返す。`lint` は `fmt-check`・`toolchain-check`・`hk-validate` を実行し、`test` は検査ステップを実行しない（`script-test` は `script-test-1`〜`script-test-3` ジョブが docs 系だけの PR でも実行する）。mbx のビルドキャッシュの復元と保存、ネイティブ依存の導入、`cargo fetch`、clippy・nextest の実行は行わない。
 - 判定は `scripts/ci-docs-only-changes` が行う。逆アプローチで、変更したファイルがすべて次のどれかに合致するときだけ docs 系とみなす: `docs/`、`.agents/skills/`、ルートの `AGENTS.md`・`CLAUDE.md`・`GLOSSARY.md`・`README.md`。これ以外のパス（例: `crates/`・`client/`・`Cargo.toml`・`Cargo.lock`・`mise.toml`・`mise.lock`・`scripts/`・`.github/`）が 1 つでも含まれればフル実行する。削除やリネームでは古いパスも判定する。`A`・`M`・`D`・`R`・`C` 以外の status（typechange など）は証明できない方向に倒しフル実行する。copy は検出しない: copy 先は必ず追加として差分に現れてパスで判定されるため、コード側への copy は non-docs でフル実行になり、docs 側への copy はコンパイルに影響しない。
 - 判定は 2 つの差分に対して行い、どちらかでも許可範囲外ならフル実行する。1 つは `base...head`（PR ブランチ側の差分）、もう 1 つは CI が checkout したマージ結果とその第 1 親（base）の差分。base 側でパスが移動し、PR 側の編集がマージ時に移動先へ反映されると、`base...head` には旧パスしか見えず検査対象のツリーとずれるため。マージ結果がマージコミットでないとき、親が base・head と食い違うとき（古い merge ref や対応しない checkout）は、検査対象が PR と対応しないためフル実行に倒す（ジョブは落とさず full で進める）。差分や sha を測れないなど判定自体ができない場合は終了コード 2 でジョブを止める。
-- 判定 script は workflow が base ブランチ側の版を `git show` で取り出して実行する（PR 側の版を実行すると、script を `skip=true` 固定に変える差分とコードの差分を同じ PR に積んで cargo の検査を抜けられるため。`.github/` を変えない PR は admin マージの対象外なので、script は base を信頼の境界にする）。base に script が無いときはフル実行に倒す。PR 以外のイベント（`main`・`trunk-merge/**` への push、手動実行）では `BASE_SHA` が空になり `git show` は index（checkout した版）を読むため checkout した版が動くが、script は非 PR では必ず `skip=false` を返すためスキップは起きない。script 自体の正当性は `scripts/tests/docs-only-changes.test.sh`、workflow の配線は `scripts/tests/verify-trigger.test.sh` が pin する。test ジョブの検査ステップは `scripts/tests/mise-pin.test.sh` が分岐の形に厳密一致で pin する（`mise run verify-test` を呼ばない経路や常に省く条件への変更を検出するため。分岐の形を変えるときは実ファイルとテストを一緒に直す）。
+- 判定 script は workflow が base ブランチ側の版を `git show` で取り出して実行する（PR 側の版を実行すると、script を `skip=true` 固定に変える差分とコードの差分を同じ PR に積んで cargo の検査を抜けられるため。`.github/` を変えない PR は admin マージの対象外なので、script は base を信頼の境界にする）。base に script が無いときはフル実行に倒す。PR 以外のイベント（`main`・`trunk-merge/**` への push、手動実行）では `BASE_SHA` が空になり `git show` は index（checkout した版）を読むため checkout した版が動くが、script は非 PR では必ず `skip=false` を返すためスキップは起きない。script 自体の正当性は `scripts/tests/docs-only-changes.test.sh`、workflow の配線は `scripts/tests/verify-trigger.test.sh` が pin する。`test` ジョブの検査ステップは `scripts/tests/mise-pin.test.sh` が形に厳密一致で pin する（`mise run test` を呼ばない経路・常に省く条件・条件の欠落への変更を検出するため。形を変えるときは実ファイルとテストを一緒に直す）。
 - スキップは Pull Request だけに適用する。`main` への push、`trunk-merge/**` への push、手動実行では、docs 系だけの差分でも常にフル実行する。coverage ジョブは main での実行だけなので、このスキップ判定の対象外である。static ジョブは文書やスクリプトも検査するため、docs 系だけの PR でも常に実行する。
 
 ### ビルドキャッシュ

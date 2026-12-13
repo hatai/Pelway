@@ -13,6 +13,9 @@
 #     同じグループを 1 ジョブずつ走らせ、cargo でコンパイルするグループを 2 つに絞ることで
 #     依存クレートの二重コンパイルを避ける（cargo は target を共有するため、同じジョブで
 #     clippy と test を走らせると同じ依存を 2 回コンパイルすることになる）
+#   - verify-test のうち script-test（シェルスクリプトのテスト）だけは 3 ジョブに分けて並列に
+#     走らせる。test ジョブの律速は cargo のテストではなく script-test の直列実行であるため
+#     （Issue #1160）
 
 name: verify
 
@@ -95,12 +98,12 @@ jobs:
           token: ${{ secrets.TRUNK_API_TOKEN }}
           job-keys: lint,test
 
-  # 品質ゲート。static が成功し、lint / test が成功または Dynamic CI で skip された場合だけ成功する。
+  # 品質ゲート。static が成功し、lint / test / script-test-1〜3 が成功または Dynamic CI で skip された場合だけ成功する。
   # ジョブ名は PR の必須チェック名として使うため "mise run verify" のままにする
   # （docs/agents/grokbot-runbook.md と .agents/skills/review-pr/SKILL.md が参照する）。
   verify:
     name: mise run verify
-    needs: [static, lint, test]
+    needs: [static, lint, test, script-test-1, script-test-2, script-test-3]
     # ドラフトの PR では集約も走らせない（needs が skipped になり失敗扱いになるのを防ぐ）。
     if: always() && (github.event_name != 'pull_request' || github.event.pull_request.draft == false)
     runs-on: checklane-2vcpu-ubuntu-2404
@@ -111,15 +114,19 @@ jobs:
           STATIC_RESULT: ${{ needs.static.result }}
           LINT_RESULT: ${{ needs.lint.result }}
           TEST_RESULT: ${{ needs.test.result }}
+          SCRIPT_TEST_1_RESULT: ${{ needs['script-test-1'].result }}
+          SCRIPT_TEST_2_RESULT: ${{ needs['script-test-2'].result }}
+          SCRIPT_TEST_3_RESULT: ${{ needs['script-test-3'].result }}
         run: |
-          echo "static=$STATIC_RESULT lint=$LINT_RESULT test=$TEST_RESULT"
+          results="static=$STATIC_RESULT lint=$LINT_RESULT test=$TEST_RESULT script-test=$SCRIPT_TEST_1_RESULT,$SCRIPT_TEST_2_RESULT,$SCRIPT_TEST_3_RESULT"
+          echo "$results"
           if [ "$STATIC_RESULT" != "success" ]; then
-            echo "::error::検査ジョブが成功していません（static=$STATIC_RESULT lint=$LINT_RESULT test=$TEST_RESULT）"
+            echo "::error::検査ジョブが成功していません（$results）"
             exit 1
           fi
-          for result in "$LINT_RESULT" "$TEST_RESULT"; do
+          for result in "$LINT_RESULT" "$TEST_RESULT" "$SCRIPT_TEST_1_RESULT" "$SCRIPT_TEST_2_RESULT" "$SCRIPT_TEST_3_RESULT"; do
             if [ "$result" != "success" ] && [ "$result" != "skipped" ]; then
-              echo "::error::検査ジョブが成功していません（static=$STATIC_RESULT lint=$LINT_RESULT test=$TEST_RESULT）"
+              echo "::error::検査ジョブが成功していません（$results）"
               exit 1
             fi
           done
@@ -306,6 +313,7 @@ jobs:
           fi
 
   # テスト。cargo test は cargo build と同じ成果物を作るため、build は別に走らせない。
+  # script-test はこのジョブでは走らせず、下の script-test-1〜3 ジョブで走らせる。
   test:
     name: test (cargo test)
     needs: [dynamic-ci]
@@ -400,19 +408,15 @@ jobs:
         if: steps.docs_only.outputs.skip != 'true'
         run: mise run fetch
 
-      # ローカルと同じ検査: test / script-test
-      - name: Verify (mise run verify-test)
+      # ローカルと同じ検査: test（cargo のテスト）。script-test を呼ぶ verify-test ではなく test を
+      # 呼ぶ（script-test は別ジョブで走らせる。ここでも呼ぶと 2 回走る）。
+      # docs 系だけの差分のときはスキップする（script-test は別ジョブが docs 系だけの PR でも走る）。
+      - name: Verify (mise run test)
         id: verify_test
-        env:
-          DOCS_ONLY_SKIP: ${{ steps.docs_only.outputs.skip }}
-        run: |
-          if [[ "$DOCS_ONLY_SKIP" == "true" ]]; then
-            mise run script-test
-          else
-            mise run verify-test
-          fi
+        if: steps.docs_only.outputs.skip != 'true'
+        run: mise run test
 
-      # cargo-nextest が書く JUnit XML を Trunk に送る。verify-test が失敗したときも送り、
+      # cargo-nextest が書く JUnit XML を Trunk に送る。mise run test が失敗したときも送り、
       # キャンセルされたときと docs 系だけの PR（nextest を実行しないので送る結果が無い）の
       # ときは送らない。アップロードの失敗で検査の結果を上書きしない。
       # 2 回の nextest 実行は profile ごとに別の target/nextest/<profile>/junit.xml に出る。
@@ -426,6 +430,131 @@ jobs:
           test-collection-id: feM4PSyc
           token: ${{ secrets.TRUNK_API_TOKEN }}
           previous-step-outcome: ${{ steps.verify_test.outcome }}
+
+  # script-test（シェルスクリプトのテスト。scripts/script-test.sh が集めて実行する）を 3 つの
+  # ジョブに分けて並列に走らせる（Issue #1160）。test ジョブの律速は cargo のテストではなく
+  # script-test の直列実行であるため、これを分けると検査が終わるまでの待ち時間が縮む。
+  #   - 割り方は scripts/script-test.sh --shard <m>/<n>（収集したテストをバイト順に並べ、
+  #     上から順にシャードへ交互に割る）。3 ジョブの和が全ファイルになり、ジョブ間で重ならない
+  #     ことは scripts/tests/script-test.test.sh が確かめる。
+  #   - matrix ではなく 3 ジョブを明示して書く。集約ジョブは needs.<job_id>.result をジョブごとに
+  #     読む。matrix で生成したジョブの結果を 1 つにまとめる規則は GitHub の公式ドキュメントに
+  #     載っていないため、必須チェックの集約をそれに頼らない。
+  #   - 起動条件（needs と if）は test ジョブと同じ。ドラフトの PR では走らず、Dynamic CI が
+  #     test を skip と判定したときは走らない。docs 系だけの差分の PR でも走る。
+  #   - cargo のキャッシュ（actions/cache）は復元しない。cargo を使うテストは
+  #     scripts/tests/contract-typegen.test.sh（pelway-contract をビルドする）の 1 つで、
+  #     依存は 36 クレートと小さい。3 分割では cargo のジョブ（test）が律速になるため、この
+  #     ビルドは待ち時間に影響しない。
+  #   - 3 ジョブのステップは同じ形で、違うのは --shard <m>/3 の <m> だけ。配線は
+  #     scripts/tests/verify-trigger.test.sh が固定する。
+  script-test-1:
+    name: script-test (1/3)
+    needs: [dynamic-ci]
+    # ドラフトの PR では走らない（test ジョブと同じ）。
+    if: >-
+      !cancelled() &&
+      needs.dynamic-ci.outputs.test != 'false' &&
+      (github.event_name != 'pull_request' || github.event.pull_request.draft == false)
+    runs-on: checklane-2vcpu-ubuntu-2404
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        # ほかの検査ジョブ（lint・test）と同じく全履歴を取る。認証情報は後続ステップで使わないため
+        # 残置しない（jactionlint artipacked）。
+        uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Setup mise (official action)
+        uses: jdx/mise-action@v5.4.0
+        with:
+          version: v2026.12.0
+          install: true
+          install_args: --locked
+          cache: false
+
+      - name: Assert mise version
+        run: bash scripts/assert-mise-version.sh 2026.12.0
+
+      - name: Trust project config
+        run: mise trust
+
+      - name: Verify (mise run script-test)
+        run: mise run script-test -- --shard 1/3
+
+  script-test-2:
+    name: script-test (2/3)
+    needs: [dynamic-ci]
+    # ドラフトの PR では走らない（test ジョブと同じ）。
+    if: >-
+      !cancelled() &&
+      needs.dynamic-ci.outputs.test != 'false' &&
+      (github.event_name != 'pull_request' || github.event.pull_request.draft == false)
+    runs-on: checklane-2vcpu-ubuntu-2404
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        # ほかの検査ジョブ（lint・test）と同じく全履歴を取る。認証情報は後続ステップで使わないため
+        # 残置しない（jactionlint artipacked）。
+        uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Setup mise (official action)
+        uses: jdx/mise-action@v5.4.0
+        with:
+          version: v2026.12.0
+          install: true
+          install_args: --locked
+          cache: false
+
+      - name: Assert mise version
+        run: bash scripts/assert-mise-version.sh 2026.12.0
+
+      - name: Trust project config
+        run: mise trust
+
+      - name: Verify (mise run script-test)
+        run: mise run script-test -- --shard 2/3
+
+  script-test-3:
+    name: script-test (3/3)
+    needs: [dynamic-ci]
+    # ドラフトの PR では走らない（test ジョブと同じ）。
+    if: >-
+      !cancelled() &&
+      needs.dynamic-ci.outputs.test != 'false' &&
+      (github.event_name != 'pull_request' || github.event.pull_request.draft == false)
+    runs-on: checklane-2vcpu-ubuntu-2404
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        # ほかの検査ジョブ（lint・test）と同じく全履歴を取る。認証情報は後続ステップで使わないため
+        # 残置しない（jactionlint artipacked）。
+        uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Setup mise (official action)
+        uses: jdx/mise-action@v5.4.0
+        with:
+          version: v2026.12.0
+          install: true
+          install_args: --locked
+          cache: false
+
+      - name: Assert mise version
+        run: bash scripts/assert-mise-version.sh 2026.12.0
+
+      - name: Trust project config
+        run: mise trust
+
+      - name: Verify (mise run script-test)
+        run: mise run script-test -- --shard 3/3
 
   # カバレッジレポートの生成・保存（octocov）。品質ゲート（verify ジョブ）とは独立に走らせる:
   #   - 計測ビルド（-C instrument-coverage）とゲートビルドの target / キャッシュを分離する
