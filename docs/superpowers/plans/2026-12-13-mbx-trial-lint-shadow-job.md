@@ -42,6 +42,8 @@
 
 - [ ] **Step 1: 検査を書く**
 
+下のコードは初版の形である。現行の検査は `scripts/tests/verify-trigger.test.sh` を参照する（アンカー・エイリアスの展開、`lint` とステップ全体の比較、手順の順序の固定を含む）。
+
 `want` と `want_step_if` を使い、次を追加する。`${{ }}` を含む式は bash の単一引用符で書く。
 
 ```bash
@@ -162,16 +164,3 @@ GitHub API で、同じ run の `lint (fmt / clippy)` と `lint (mbx trial)` に
 - [ ] **Step 3: 表で Issue #1155 に記録する**
 
 上の数字と、`test` ジョブを試行の対象外にした理由（verify-test ステップの長さは `script-test` 101 本の時間で決まり、Rust 側の `test` タスクは並走して先に終わるため）、nightly と coverage を対象外にした理由、`save-on-pull-request` を影ジョブに限って有効にした承認の記録を書く。採用するかどうかの判断は hatai が行う。
-
-## 最終レビューでの修正
-
-Task 1〜3 の実装後に別コンテキストのレビューを受け、検査の検出力と文書の正確さを次のように直した。Task 1 のコード例は修正前の形なので、実物は `scripts/tests/verify-trigger.test.sh` を参照する。
-
-- Action を使うジョブを数える式など 3 式は `explode(.) | ` で始める。YAML のアンカー・エイリアス（`uses: *a`）で本体のジョブに Action を隠す変異を検出できるようにするため。
-- `lint` との一致は `run` だけでなくステップ全体（正規化した JSON）で比べる。対象は Checkout、Detect、Install、Setup mise、Assert、Trust、Fetch、Verify の 8 ステップ。
-- 手順の順序を `mbx-trial-step-order` で固定する。
-- Action のステップに `env` を付ける変更を `mbx-trial-action-no-extra` が検出する。
-- 陰性の検査を 5 つ（lint への追加、test へのエイリアス経由の追加、Detect の env 変更、手順の削除、Action ステップへの env 付加）に増やす。
-- `Report mbx cache state` の環境変数名を `TRIAL_` で始める（mbx は `MBX_*` を設定名として読むため）。
-- workflow のコメントを直す。Action の `target` ペイロードは管理対象 target のビューだけを無効にし（`MBX_TARGET_VIEWS=0`）、Linux ではネイティブのリンクキャッシュを有効にする（`MBX_CACHE_LINKS=1`）。
-- `docs/dev-environment.md` の、ネイティブ依存を入れるジョブと docs 系だけの PR で cargo を省くジョブの一覧に `lint-mbx-trial` を加え、「ビルドキャッシュ」の冒頭に影ジョブが `actions/cache` を使わない旨を書く。

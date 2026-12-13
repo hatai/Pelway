@@ -13,8 +13,8 @@
 ## Global Constraints
 
 - 変更は PR #1156 のブランチ `mrboxington-stup` に入れる。コミットと push は hatai の指示により agent が `scripts/agent-gh dev git` で行う。
-- 対象は verify.yml の `lint`・`test` と nightly.yml の `test` の 3 ジョブ。coverage（verify.yml）と nightly の `hk-all`・`deps`・`docs-v07` は変えない。
-- Action のステップ名は `Setup mbx cache (mr-boxington-action)`、`id` は `mbx`、`uses` は `jdx/mr-boxington-action@v1.10.0`。`with` は `cache-key-suffix: ${{ github.job }}`、`cache-generation: v1-${{ github.job }}`、`incremental: false` の 3 つだけ。`version`・`backend`・`save-on-*` は置かない。`cache-generation` は最終レビューで追加した（「最終レビューでの修正」参照）。
+- 対象は verify.yml の `lint`・`test` と nightly.yml の `test` の 3 ジョブ。coverage（verify.yml）と nightly の `hk-all` は `actions/cache` のままだが、ジョブの `env` に `MBX_SHARE_OUT_DIR: "0"` を置く（mbx の OUT_DIR 共有を切り、build script の出力を `target-ci` の中に置いて復元したキャッシュと一致させる）。nightly の `deps`・`docs-v07` は変えない。
+- Action のステップ名は `Setup mbx cache (mr-boxington-action)`、`id` は `mbx`、`uses` は `jdx/mr-boxington-action@v1.10.0`。`with` は `cache-key-suffix: ${{ github.job }}`、`cache-generation: v1-${{ github.job }}`、`incremental: false` の 3 つだけ。`version`・`backend`・`save-on-*` は置かない。
 - verify.yml の 2 ジョブでは Action のステップに `if: steps.docs_only.outputs.skip != 'true'` を付ける。nightly.yml には付けない。
 - 3 ジョブともジョブの `env` は `CARGO_TARGET_DIR: ${{ github.workspace }}/target` の 1 つだけ。
 - Action の直後に `Report mbx cache state` ステップを置く。環境変数名は `CACHE_STATE_` で始める（mbx は `MBX_*` を設定名として読むため `MBX_` を使わない）。
@@ -30,7 +30,9 @@
 - Action のステップに `env` が付き、`MBX_*` で動作を変えられる → `MBX_ACTION_STEP_OK` が検出する（陰性の検査「Action のステップへの env」）。
 - 手順の順序が崩れて検査は緑のままキャッシュが効かない → `mbx-lint-step-order`、`mbx-test-step-order`、`nightly-test-step-order` が検出する。
 - `cache-generation` が落ちて `lint` と `test` の復元キーの接頭辞が共通になり、依存の digest が変わったときに互いのエントリを復元する → `MBX_ACTION_STEP_OK` が検出する（陰性の検査「lint の cache-generation の削除」）。
+- coverage と nightly の `hk-all` の `env` が `MBX_SHARE_OUT_DIR: "0"` 1 つでなくなる（他のキーの追加、`CARGO_TARGET_DIR` の上書き）、`mbx_share_out_dir` が許可された 2 ジョブ以外に置かれる → `mbx-coverage-env`、`mbx-coverage-no-target-dir-override`、`nightly-hk-all-env` と、`mise-pin.test.sh` の job レベルの env の許可リスト（`mbx_share_out_dir` は verify.yml の `coverage` と nightly.yml の `hk-all` にだけ許す）が検出する。
 - test のエントリの大きさと、`target/nextest/`（nextest のストア。JUnit とアーカイブが入る）がペイロードに含まれるか → ローカルでは検証できない。マージ後の最初の main の push の run で確かめる。
+- `coverage` と nightly の `hk-all` で `MBX_SHARE_OUT_DIR: "0"` が再コンパイルを無くすこと → この 2 ジョブは main への push と schedule でしか動かないため、マージ前に検証できない（Task 4）。
 
 ---
 
@@ -51,6 +53,7 @@
 - [x] **Step 2: nightly.yml** — `test` にジョブの `env` を足し、`actions/cache` の 2 ステップを Action と `Report mbx cache state` に置き換える。
 - [x] **Step 3: actions.lock** — nightly.yml の一覧に `jdx/mr-boxington-action@v1.10.0` を足す。
 - [x] **Step 4: 検査が通ることを確認する** — `verify-trigger.test.sh`、`mise-pin.test.sh`、`mise exec -- jactionlint`、`scripts/actions-lock-check.sh`、`mise run shellcheck` がすべて終了コード 0。
+- [x] **Step 5: coverage と nightly の `hk-all`** — 両ジョブのジョブの `env` に `MBX_SHARE_OUT_DIR: "0"` を置く。`scripts/tests/mise-pin.test.sh` の job レベルの env の許可リストで `mbx_share_out_dir` をこの 2 ジョブにだけ許し、`scripts/tests/verify-trigger.test.sh` が両ジョブの `env` を固定する。
 
 ### Task 3: ドキュメント
 
@@ -65,18 +68,8 @@
 - 依存の digest が変わった最初の main への push でも、各ジョブが自分の前の世代のエントリを復元していること（`Report mbx cache state` の行と Action の保存ログで確認する）。
 - PR の run と再実行で温まった状態の所要時間（Issue #1155 に記録する）。
 - 従来の `Linux-cargo-target-lint-*` と `Linux-cargo-target-test-*`、試行の `trial-1155` のエントリが失効または削除されること。
+- マージ後の最初の main への push の `coverage` と、最初の nightly の `hk-all` で、`target-ci` を exact hit で復元したあとの再コンパイルの単位数が減っていること（`MBX_SHARE_OUT_DIR: "0"` の効果。run 48987238689 の `coverage` は exact hit の後に 232 ユニットを再コンパイルした）。この 2 ジョブは Action を使わないため、Action が `lint`・`test` のジョブに設定する `MBX_EAGER_INCREMENTAL`・`MBX_SHARED_INCREMENTAL`・`MBX_CACHE_LINKS`・`MBX_TARGET_VIEWS` は出ない。`lint`・`test` と完全に同じ設定ではない。
 
-## 最終レビューでの修正
+## 検査がカバーしていないこと
 
-Task 1〜3 の実装後に別コンテキストのレビューを受け（Critical 0、Important 3、Minor 5）、次を直した。
-
-- Important: `lint` と `test` が復元キーの接頭辞を共有し、依存の digest が変わったときに互いのエントリを復元していた。`cache-generation: v1-${{ github.job }}` を 3 ジョブに足して接頭辞をジョブごとに分けた（Global Constraints から「`cache-generation` は置かない」を外した）。`docs/dev-environment.md` の「digest が変わった最初の run はフルビルドになる」という記述を、前の世代を復元してからビルドするという実態に直した。
-- Important: nightly.yml の「Action のステップに `if` を付けない」検査が、yq 4.54 の `A and (B | not)` の評価（右辺が文脈なしで評価される）により常に true になっていた。式全体を括弧で囲み、`if` を付ける変異の陰性の検査を足した。
-- Important: ジョブの面（`defaults`・`container`・ジョブ `env`）についての陰性の検査 3 つが、`lint`・`test` がジョブ `env` を持つようになったことで空転していた。`lint`・`test` 用の式（`JOB_FACET_EXPR_NOENV` と `MBX_JOB_ENV_OK`）を使うようにした。
-- Minor: nightly.yml の `test` の手順の順序を `nightly-test-step-order` で固定した。coverage ジョブの `actions/cache` のコメントを、使うのが coverage と nightly の `hk-all` だけという実態に合わせた。`docs/dev-environment.md` の Action の一覧を更新した（`jdx/mise-action@v5.4.0` のコミットと `jdx/mr-boxington-action@v1.10.0` を追加）。`verify.yml` のコメントに残っていた `@v5.3.0` を `@v5.4.0` に直した。
-- Minor（未対応）: `Report mbx cache state` の形（env の 5 つの `CACHE_STATE_*`、`run`、無効化キーの不在）は verify.yml では `MBX_` で始まる env 名の不在しか検査しておらず、nightly.yml では検査していない。
-
-## CodeRabbit の指摘への対応
-
-- `actions/cache` を使うままにした coverage と nightly の `hk-all` では、mbx の OUT_DIR 共有が有効なままなので `target-ci` を復元しても再コンパイルが起きる（main の run 48987238689 の coverage で exact hit の後に 232 ユニットを再コンパイル）。両ジョブのジョブの `env` に `MBX_SHARE_OUT_DIR: "0"` を置いた。`scripts/tests/mise-pin.test.sh` の job レベルの env の許可リストに `mbx_share_out_dir` を足し、`scripts/tests/verify-trigger.test.sh` が両ジョブの `env` がこの 1 つだけであることを固定する。Global Constraints の「coverage と nightly の `hk-all` は変えない」から、この env の追加だけを除く。
-- `docs/dev-environment.md` の「ビルドキャッシュ」で、表の直後の説明文が表の一部として表示されないよう空行を入れた。
+- `Report mbx cache state` の形（env の 5 つの `CACHE_STATE_*`、`run`、無効化キーの不在）は検査していない。verify.yml では `MBX_` で始まる env 名の不在だけを検査し、nightly.yml では検査していない。
