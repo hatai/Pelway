@@ -152,7 +152,7 @@ jobs:
       # - cache: false — mise-action のツールキャッシュは復元内容を mise.lock と突き合わせない
       #   （公式の注意）。リモートキャッシュを使わない方針のため無効化する。追加の cache も足さない。
       # jdx/mise-action のコミット sha は GitHub 公式 lockfile（.github/workflows/actions.lock）
-      # で固定する。workflow 側は公式 lock 生成が書き換えた具体タグ @v5.3.0 を参照する。
+      # で固定する。workflow 側は公式 lock 生成が書き換えた具体タグ @v5.4.0 を参照する。
       - name: Setup mise (official action)
         uses: jdx/mise-action@v5.4.0
         with:
@@ -632,7 +632,8 @@ jobs:
         run: mise run toolchain-check
 
       # 計測ビルドはプロファイルが通常と違うため、ゲートビルドとは別のキャッシュにする。
-      # crates.io の取得キャッシュ。3 つの cargo ジョブで共有する（target は別）。
+      # crates.io の取得キャッシュ。actions/cache を使うのはこのジョブと nightly.yml の hk-all だけ
+      # （lint / test は jdx/mr-boxington-action が registry も一緒に運ぶ）。
       - name: Restore cargo registry cache
         uses: actions/cache@v6.1.0
         with:
@@ -643,7 +644,7 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-cargo-registry-
 
-      # ビルド成果物のキャッシュ。clippy と test は成果物が別なのでジョブごとに分ける。
+      # ビルド成果物のキャッシュ。計測ビルド専用にジョブごとに分ける。
       - name: Restore build cache
         uses: actions/cache@v6.1.0
         with:
