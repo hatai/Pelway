@@ -66,3 +66,15 @@ PR-2 は 1 本で追加 1622 行（`mise run pr-size`）になり上限（800 �
 5. 改善案: `docs/dev-environment.md` の「実装担当の sandbox（agent-sandbox）」に「積み上げ PR の push に要る `branch.<名>.gh-merge-base` は sandbox から書けない。親 PR のマージ後まで待つか、ホスト側で設定する」を足す
 
 使ったスキル: implement-issue、write-pull-request、ja-text-communication
+
+## 実装者メモ（round 2 / PR-2a）
+
+対象 head: 02e7eb072f1b1d6dfb258f33f97e821825257a8a
+
+1. 詰まった箇所: 手順 9「修正依頼」: main（`12221c43`）の取り込みで `client/packages/contracts/src/index.ts` が衝突した（PR-2a の export と #884 が足した生成型の export）。両側を残して解消した。手順 6: `scripts/agent-gh-resign` はマージコミットを `createCommitOnBranch` で表現できないため、マージを含む push は署名なしのままになる
+2. 曖昧だった文: 「PR-2a 用には別の worktree か別名のローカルブランチ（例: agent/333-client-foundation-r1）を使い、upstream は origin/agent/333-client-foundation に揃える。」（開発リードの指示 2026-12-14）
+3. 仮定と解釈: upstream の設定は sandbox の `.git/config` には残らないため、push は `HEAD:agent/333-client-foundation` の明示で行い、upstream には依存しなかった。main の取り込みはコンフリクトの解消だけにとどめ、`wire.ts` の ID の型を #884 の生成物（`generated/ids.ts`）へ切り替えることはこの round ではしなかった（取り込みの範囲を広げないため）
+4. 足りなかった情報・検証手段: 作業中に main が `12221c43` から `9e24bb90` へ進んだ（PR #877。差分は `client/` に触れない）。新しい main との衝突の有無は `git merge-tree --write-tree HEAD origin/main`（終了コード 0）で確かめた
+5. 改善案: `docs/agents/grokbot-runbook.md` の「既存の PR ブランチを引き継ぐ」に「sandbox では upstream の設定は `.git/config` に残らない。push は `HEAD:<PRブランチ>` の明示で足りる」を足す
+
+使ったスキル: implement-issue、write-pull-request、ja-text-communication
