@@ -5,6 +5,7 @@
 #   1. .config/nextest.toml が ci profile の retry を止めて JUnit XML を出す
 #   2. mise.toml の test タスクが pelway-gateway all-features に別 profile を使う
 #   3. verify.yml の test ジョブが両方の junit.xml を collection feM4PSyc へ送る
+# （検査ステップは mise run test。script-test は Issue #1160 で別ジョブに分かれた）
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -65,12 +66,12 @@ fi
 test_job="$(job_block test)"
 [[ -n "$test_job" ]] || failures+=("verify.yml: test ジョブのブロックが見つからない")
 if [[ -n "$test_job" ]]; then
-  verify_line="$(grep -nF 'name: Verify (mise run verify-test)' <<<"$test_job" | cut -d: -f1)"
+  verify_line="$(grep -nF 'name: Verify (mise run test)' <<<"$test_job" | cut -d: -f1)"
   upload_line="$(grep -nF 'name: Upload Test Results to Trunk' <<<"$test_job" | cut -d: -f1)"
-  [[ -n "$verify_line" ]] || failures+=("verify.yml: test ジョブに verify-test のステップが無い")
+  [[ -n "$verify_line" ]] || failures+=("verify.yml: test ジョブに mise run test のステップが無い")
   [[ -n "$upload_line" ]] || failures+=("verify.yml: test ジョブに Trunk upload のステップが無い")
   if [[ -n "$verify_line" && -n "$upload_line" && "$upload_line" -le "$verify_line" ]]; then
-    failures+=("verify.yml: Trunk upload が verify-test の前に置かれている")
+    failures+=("verify.yml: Trunk upload が mise run test の前に置かれている")
   fi
 
   upload=""
@@ -79,9 +80,9 @@ if [[ -n "$test_job" ]]; then
   fi
   if [[ -n "$upload" ]]; then
     grep -qF 'id: verify_test' <<<"$test_job" || \
-      failures+=("verify.yml: verify-test ステップに id: verify_test が無い")
-    grep -qF 'if: ${{ !cancelled() }}' <<<"$upload" || \
-      failures+=("verify.yml: Trunk upload に if: !cancelled() が無い")
+      failures+=("verify.yml: mise run test のステップに id: verify_test が無い")
+    grep -qF "if: \${{ !cancelled() && steps.docs_only.outputs.skip != 'true' }}" <<<"$upload" || \
+      failures+=("verify.yml: Trunk upload に docs-only 抑止を含む if 条件が無い")
     grep -qF 'continue-on-error: true' <<<"$upload" || \
       failures+=("verify.yml: Trunk upload に continue-on-error: true が無い")
     grep -qF 'uses: trunk-io/analytics-uploader@v3.0.0' <<<"$upload" || \
