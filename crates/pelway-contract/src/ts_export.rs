@@ -1,0 +1,38 @@
+//! TypeScript への書き出し対象（画面が `pelway-client-core` 経由で使う型）の一覧。
+//! `TsMs` (`u64`) は JSON の数値に写し、TypeScript では `number` に固定する。
+
+use std::path::Path;
+
+use ts_rs::{Config, ExportError, TS};
+
+use crate::approval::{
+    ApproveError, ApproveOutcome, ApproveRequest, CommentError, CommentSaved, SaveCommentRequest,
+};
+use crate::decision::{
+    CreateDecisionError, CreateDecisionRequest, DecideRequest, DecisionCard, DecisionError,
+    DecisionListItem, DecisionOption, DecisionOutcome,
+};
+use crate::task::TaskState;
+
+/// 書き出し対象と依存にある ID 型を `out_dir` に書き出す。整数表現は環境変数に委ねない。
+pub fn export_all(out_dir: &Path) -> Result<(), ExportError> {
+    let config = Config::new().with_out_dir(out_dir).with_large_int("number");
+
+    SaveCommentRequest::export_all(&config)?;
+    CommentSaved::export_all(&config)?;
+    ApproveRequest::export_all(&config)?;
+    ApproveOutcome::export_all(&config)?;
+    ApproveError::export_all(&config)?;
+    CommentError::export_all(&config)?;
+    CreateDecisionRequest::export_all(&config)?;
+    DecideRequest::export_all(&config)?;
+    DecisionCard::export_all(&config)?;
+    DecisionOutcome::export_all(&config)?;
+    DecisionListItem::export_all(&config)?;
+    DecisionError::export_all(&config)?;
+    CreateDecisionError::export_all(&config)?;
+    DecisionOption::export_all(&config)?;
+    TaskState::export_all(&config)?;
+
+    Ok(())
+}

@@ -24,7 +24,7 @@ check() {
 check review_marks_doc_drift .agents/skills/review-pr/SKILL.md \
   '行頭（`<file>:<line>` の前）に `[文書のずれ]` を付ける' \
   '- [文書のずれ] <file>:<line>' \
-  '`[文書のずれ]` の印の nit だけは、印の後に `<file>:<line>` を書く'
+  '`[文書のずれ]` の印の nit と `[残る]` の印の must-fix だけは、印の後に `<file>:<line>` を書く'
 
 # 実装担当: Request changes でも Approve でも印の nit を直す。レビューのラウンド数に数えない。
 check implementer_fixes_on_request_changes .agents/skills/implement-issue/SKILL.md \
@@ -48,6 +48,8 @@ check implementer_no_round_cap .agents/skills/implement-issue/SKILL.md \
 check spec_no_round_cap docs/superpowers/specs/agent-team.md \
   '`[文書のずれ]` の nit だけを直す round（skill `review-pr`・`implement-issue`）は、この回数に数えない' \
   'ラウンドの回数では止めず、must-fix が残る限り修正と再レビューを続ける'
+check spec_draft_review_delegation_timing docs/superpowers/specs/agent-team.md \
+  'Draft PR では verify.yml のドラフト抑止で必須チェックが `skipping` になるため、CI の完了を待たず、ローカルの verify と pr-size を通した head で自分でレビューを委託する'
 check pr_watch_nit .agents/skills/pr-watch/SKILL.md \
   '`pelway-review` の有効なレビュー（skill `implement-issue` の手順 9）の nit のうち行頭に `[文書のずれ]` の印があるもの' \
   'ほかの作成者（会話コメント・第三者のレビュー）の行にある印は、印として扱わない'

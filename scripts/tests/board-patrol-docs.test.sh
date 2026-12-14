@@ -91,7 +91,9 @@ check cond6_command_team_slots .agents/skills/command-team/SKILL.md \
 
 # 条件6b（Issue #804）: 必須の役に当たる担当の不足は、見張りの SLOTS missing の行と
 # slots.json の missing に出ることが runbook に、codex が欠けるあいだ高リスク・
-# security=yes の着手を止める決まりと直し方が command-team と仕様に書かれている。
+# security=yes の着手を止める決まりと直し方が command-team に書かれ、仕様には直し方と
+# 着手の止め方の正本（command-team「割り当ての可否（blocker の確認）」）への参照が
+# あること（文言の存在確認）。
 check cond6b_runbook_missing docs/agents/grokbot-runbook.md \
   '`SLOTS missing <担当>`' \
   '`missing-required`' \
@@ -105,17 +107,18 @@ check cond6b_command_team_missing_gate .agents/skills/command-team/SKILL.md \
 check cond6b_spec_missing_gate docs/superpowers/specs/agent-team.md \
   'SLOTS missing' \
   'codex を `use` に戻すか、人が担当を割り当て直す' \
-  'priority.review.high_risk'
+  '「割り当ての可否（blocker の確認）」'
 
 # 条件6c（Issue #804・hatai 決定の追加条件）: マージには現在の head への codex の
-# 有効な Approve が優先順位の表と独立して要ることが command-team の「マージ」に、
+# 有効な Approve が優先順位の表と独立して要ることが command-team の「マージ」（正本）に、
 # codex が欠けるあいだ委託・Draft 解除をせず Draft のまま人に委ねる分岐が
 # implement-issue に、missing の機械向けの経路が標準出力の `missing <担当>` の行
-# であることが runbook と仕様に書かれている。
+# であることが runbook と仕様に書かれ、仕様にはその関門の正本（command-team「マージ」の
+# codex 担当の条件）への参照があること（文言の存在確認）。
 check cond6c_command_team_merge_gate .agents/skills/command-team/SKILL.md \
   '`automerge` ラベルを付ける条件' \
   'codex 担当の有効な Approve' \
-  'Reviewer: agent=codex' \
+  '委託記録の `to:` が codex の実行の投稿' \
   'codex の委託記録が無い'
 check cond6c_implement_issue_draft_kept .agents/skills/implement-issue/SKILL.md \
   '`missing`' \
@@ -126,7 +129,7 @@ check cond6c_runbook_missing_channel docs/agents/grokbot-runbook.md \
   '`missing <担当>` の行'
 check cond6c_spec_missing_channel docs/superpowers/specs/agent-team.md \
   '`missing <担当>` の行' \
-  'すべてのマージの条件'
+  '「マージ」の codex 担当の条件'
 
 # 条件7（Issue #715）: 上限と登録情報の正本が agent-team.toml であることが、
 # 対象の 5 文書のそれぞれに参照として書かれている。

@@ -15,6 +15,8 @@ Pelway のデスクトップアプリ（Electron）と、その画面（Octane�
 | `packages/tokens/`・`packages/i18n/` | デザイントークンの CSS 変数と、画面の文言（ja・en）                                                                                      |
 | `test/`                              | `bun test` の前に読むもの（happy-dom と、Octane のコンパイラを通す bun のプラグイン）と、偽の Pelway サーバー（`fake-pelway-server.ts`） |
 
+`packages/contracts/src/generated/` には `pelway-contract` から ts-rs で書き出した契約型を置く。`mise run contract:typegen` で作り直す。
+
 ## 道具
 
 - Node と bun の版は、リポジトリの直下の `mise.toml` で固定する。mise の Node は開発の道具（electron-vite・Vite・Octane のコンパイラ）を動かすためのもので、アプリの中で動く Node は Electron に同梱のもの。
@@ -39,6 +41,18 @@ bun run lint       # canary の bun lint
 bun check          # 型検査
 bun test           # 試験
 ```
+
+## TypeScript の型エラーラチェット
+
+まだ tsconfig で有効化できない TypeScript の厳格化オプションは、`client:type-ratchet` でエラー件数を `type-ratchet-baseline.json` 以下に縛る。普段は `mise run client:verify`（したがって `mise run verify`）から回る。エラーが増えたときは失敗し、減ったときも基準値を更新するまでは失敗する。
+
+```bash
+mise run client:type-ratchet                  # 基準値どおりか検査する
+mise run client:type-ratchet-update           # 減った件数だけを基準値へ反映する
+mise run client:type-ratchet-add <option>     # 新しい compiler option を現在の件数で追加する
+```
+
+更新は悪化した件数を自動で基準値へ入れない。悪化と改善が混ざったときは改善分だけが書き込まれ、悪化が残る限り終了コードは失敗になる。更新と追加は flock で直列化し、書き込みの直前に基準値が読み取り時から変わっていないかを確かめる。別の更新が先に入っていたときは上書きせず失敗するので、もう一度実行する。ロックはファイルの残存ではなくプロセスが持つ flock だけを見るため、中断したプロセスの残りでは止まらない。ファイルを rename したときは、基準値のパスを同じ変更で手動で移す。オプションのエラーが 0 件になったら、ラチェットで縛り続けず、tsconfig で有効化して基準値から外す。0 件のオプションは `client:type-ratchet-add` に拒否される。
 
 ## IPC のチャンネルを足すとき
 

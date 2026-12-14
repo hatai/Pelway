@@ -1,10 +1,11 @@
 # Pelway のPR品質検査（main 向け Pull Request と main への push）。
 # ローカルの公式確認（mise run verify）と同じ検査を GitHub-hosted runner で回す。
 # 方針は docs/dev-environment.md に従う:
-#   - ツールのバージョンは mise.toml / mise.lock が単一の管理元（Rust 1.96.0、hk 2.11.1 等）
+#   - ツールのバージョンは mise.toml / mise.lock が単一の管理元（Rust・mbx・hk 等。バージョンは workflow に書かず mise.toml を参照）
 #   - mise の導入は公式 Action（jdx/mise-action）。mise-action のツールキャッシュは
-#     復元内容を mise.lock と突き合わせないため使わない（cache: false）。cargo の
-#     レジストリとビルド成果物だけは actions/cache で保存する
+#     復元内容を mise.lock と突き合わせないため使わない（cache: false）。cargo のビルドキャッシュは
+#     lint / test が jdx/mr-boxington-action（Cargo の target/ と registry を GitHub Actions cache で
+#     保存・復元する）、coverage が actions/cache で保存する
 #   - CI では mise bootstrap（apt:podman・sudo）を実行しない。クライアントビルド用の libfontconfig1-dev は
 #     cargo をビルドするジョブで apt-get により入れる
 #   - fnox-check は fnox list（定義一覧の確認）だけで、秘密値の取得・表示はしない
@@ -12,6 +13,9 @@
 #     同じグループを 1 ジョブずつ走らせ、cargo でコンパイルするグループを 2 つに絞ることで
 #     依存クレートの二重コンパイルを避ける（cargo は target を共有するため、同じジョブで
 #     clippy と test を走らせると同じ依存を 2 回コンパイルすることになる）
+#   - verify-test のうち script-test（シェルスクリプトのテスト）だけは 3 ジョブに分けて並列に
+#     走らせる。test ジョブの律速は cargo のテストではなく script-test の直列実行であるため
+#     （Issue #1160）
 
 name: verify
 
@@ -19,18 +23,25 @@ on:
   # main への push でも走らせる: octocov が main のカバレッジレポートを artifact に保存する
   # （main のレポートは main での run でしか保存されない。octocov README v0.83.5）。
   push:
-    branches: [main]
+    branches: [main, "trunk-merge/**"]
   pull_request:
     branches: [main]
+    # ドラフト解除（ready_for_review）でも走らせるため types を明示する
+    # （既定は opened / synchronize / reopened で ready_for_review を含まない）。
+    # ドラフト状態での起動は、各ジョブの if（draft == false）で抑止する。
+    types: [opened, synchronize, reopened, ready_for_review]
   workflow_dispatch:
 
-# この workflow は秘密を使わないため、権限は読み取りのみに制限する。
+# 権限は読み取りのみに制限する。秘密は Trunk への試験結果のアップロードだけが使う。
 permissions:
   contents: read
 
-# 同じPRで新しい push が来たら古い実行を打ち切る。
+# 同じ PR で新しい push が来たら古い実行を打ち切る。push イベント（main・trunk-merge/**）
+# は sha をグループに入れて互いに独立させる: 同じグループで待機する実行は後続に置き換えられ、
+# 間のコミットの検査と octocov のベースライン保存が欠けるため、異なる SHA の push は互いに打ち切らない
+# （sha でグループ化する push・workflow_dispatch では、同じ sha の実行が重なったときも先行を打ち切る）
 concurrency:
-  group: verify-${{ github.ref }}
+  group: verify-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
   cancel-in-progress: true
 
 env:
@@ -39,14 +50,21 @@ env:
   # - CARGO_INCREMENTAL=0: 1 回きりのビルドでは incremental は無駄なオーバーヘッドになる。
   # - CARGO_PROFILE_DEV_DEBUG=0 / CARGO_PROFILE_TEST_DEBUG=0: debuginfo の生成とリンクを
   #   省いてビルドを短縮する。検査の中身（clippy の警告もテストの結果も）は変わらない。
-  # - MISE_RUST_MR_BOXINGTON=0: CI では mbx を使わず素の cargo にする。mbx は target を
-  #   ~/.cache/mbx への symlink にするため、下の actions/cache で target を保存できない。
-  # - CARGO_TARGET_DIR: ビルド成果物の置き場所。mbx の symlink 先が変わってもキャッシュが
-  #   壊れないよう、target とは別の固定の場所に置く。
+  # - CARGO_TARGET_DIR: ビルド成果物の置き場所。target とは別の固定の場所に置く。ここで指定した
+  #   target-ci を使うのは coverage（actions/cache で保存・復元する）だけ。lint / test はジョブの
+  #   env で target に戻す（jdx/mr-boxington-action の target ペイロードは CARGO_TARGET_DIR で
+  #   移した先を運ばないため）。
+  # - mbx を CI で外すための環境変数（MISE_RUST_MR_BOXINGTON）は置かない。cargo の経路の
+  #   管理元は mise.toml だけにする。mise.toml の wrappers.cargo は mr_boxington
+  #   オプション（環境変数 MISE_RUST_MR_BOXINGTON で上書きできる）より優先して効くため、
+  #   この変数を置いても cargo は mbx を通る。
+  # - lint / test のビルドキャッシュは jdx/mr-boxington-action が GitHub Actions cache に保存・
+  #   復元する（mbx 自身のリモートキャッシュは設定しない）。mbx は build script の出力を
+  #   ~/.cache/mbx に置くため、target ディレクトリだけを actions/cache で復元しても依存は
+  #   毎回再コンパイルされる。Action は target/ と registry を一緒に運び、この共有を切る。
   CARGO_INCREMENTAL: "0"
   CARGO_PROFILE_DEV_DEBUG: "0"
   CARGO_PROFILE_TEST_DEBUG: "0"
-  MISE_RUST_MR_BOXINGTON: "0"
   CARGO_TARGET_DIR: ${{ github.workspace }}/target-ci
   # crates.io の取得設定は mise.toml の [env] にも同じ値を置いてある（CI ではない
   # コンテキストでも cargo を直接呼ぶため、ここにも置く）。
@@ -54,14 +72,41 @@ env:
   CARGO_NET_RETRY: "10"
 
 jobs:
-  # 品質ゲート。static / lint / test の 3 ジョブがすべて成功した場合だけ成功する。
+  dynamic-ci:
+    name: Dynamic CI
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    if: >-
+      github.event_name == 'pull_request' ||
+      startsWith(github.ref, 'refs/heads/trunk-merge/')
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      lint: ${{ steps.dynamic-ci.outputs.lint }}
+      test: ${{ steps.dynamic-ci.outputs.test }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7.0.1
+        with:
+          clean: false
+          persist-credentials: false
+      - id: dynamic-ci
+        name: Trunk Dynamic CI
+        uses: trunk-io/dynamic-ci@v0.1.14
+        with:
+          token: ${{ secrets.TRUNK_API_TOKEN }}
+          job-keys: lint,test
+
+  # 品質ゲート。static が成功し、lint / test / script-test-1〜3 が成功または Dynamic CI で skip された場合だけ成功する。
   # ジョブ名は PR の必須チェック名として使うため "mise run verify" のままにする
   # （docs/agents/grokbot-runbook.md と .agents/skills/review-pr/SKILL.md が参照する）。
   verify:
     name: mise run verify
-    needs: [static, lint, test]
-    if: always()
-    runs-on: ubuntu-24.04
+    needs: [static, lint, test, script-test-1, script-test-2, script-test-3]
+    # ドラフトの PR では集約も走らせない（needs が skipped になり失敗扱いになるのを防ぐ）。
+    if: always() && (github.event_name != 'pull_request' || github.event.pull_request.draft == false)
+    runs-on: checklane-2vcpu-ubuntu-2404
     timeout-minutes: 5
     steps:
       - name: Check results
@@ -69,11 +114,19 @@ jobs:
           STATIC_RESULT: ${{ needs.static.result }}
           LINT_RESULT: ${{ needs.lint.result }}
           TEST_RESULT: ${{ needs.test.result }}
+          SCRIPT_TEST_1_RESULT: ${{ needs['script-test-1'].result }}
+          SCRIPT_TEST_2_RESULT: ${{ needs['script-test-2'].result }}
+          SCRIPT_TEST_3_RESULT: ${{ needs['script-test-3'].result }}
         run: |
-          echo "static=$STATIC_RESULT lint=$LINT_RESULT test=$TEST_RESULT"
-          for result in "$STATIC_RESULT" "$LINT_RESULT" "$TEST_RESULT"; do
-            if [ "$result" != "success" ]; then
-              echo "::error::検査ジョブが成功していません（static=$STATIC_RESULT lint=$LINT_RESULT test=$TEST_RESULT）"
+          results="static=$STATIC_RESULT lint=$LINT_RESULT test=$TEST_RESULT script-test=$SCRIPT_TEST_1_RESULT,$SCRIPT_TEST_2_RESULT,$SCRIPT_TEST_3_RESULT"
+          echo "$results"
+          if [ "$STATIC_RESULT" != "success" ]; then
+            echo "::error::検査ジョブが成功していません（$results）"
+            exit 1
+          fi
+          for result in "$LINT_RESULT" "$TEST_RESULT" "$SCRIPT_TEST_1_RESULT" "$SCRIPT_TEST_2_RESULT" "$SCRIPT_TEST_3_RESULT"; do
+            if [ "$result" != "success" ] && [ "$result" != "skipped" ]; then
+              echo "::error::検査ジョブが成功していません（$results）"
               exit 1
             fi
           done
@@ -81,7 +134,9 @@ jobs:
   # cargo を伴わない検査。待ち時間は短い（ツール導入を含めても 1 分程度）。
   static:
     name: static (hk / fnox / pitchfork)
-    runs-on: ubuntu-24.04
+    # ドラフトの PR では走らない（実装中のイテレーションはローカルの verify ゲートで検査済み）。
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
+    runs-on: checklane-2vcpu-ubuntu-2404
     timeout-minutes: 10
     steps:
       - name: Checkout
@@ -92,22 +147,22 @@ jobs:
           persist-credentials: false
 
       # mise 公式 Action で mise 本体の導入とツールの導入を行う（curl / インストーラ不使用）。
-      # - version: mise 本体を 2026.11.5 に固定（mise.toml の min_version を満たす検証済みバージョン）
+      # - version: mise 本体を 2026.12.0 に固定（mise.toml の min_version を満たす検証済みバージョン。HTTP 618 をリトライする最初の版、Issue #904）
       # - install_args: --locked で mise.lock 通りの導入を強制（lock と不一致なら fail）
       # - cache: false — mise-action のツールキャッシュは復元内容を mise.lock と突き合わせない
       #   （公式の注意）。リモートキャッシュを使わない方針のため無効化する。追加の cache も足さない。
       # jdx/mise-action のコミット sha は GitHub 公式 lockfile（.github/workflows/actions.lock）
-      # で固定する。workflow 側は公式 lock 生成が書き換えた具体タグ @v5.2.9 を参照する。
+      # で固定する。workflow 側は公式 lock 生成が書き換えた具体タグ @v5.4.0 を参照する。
       - name: Setup mise (official action)
-        uses: jdx/mise-action@v5.2.9
+        uses: jdx/mise-action@v5.4.0
         with:
-          version: v2026.11.5
+          version: v2026.12.0
           install: true
           install_args: --locked
           cache: false
 
       - name: Assert mise version
-        run: mise --version | grep -q "2026\.11\.5" || { echo "::error::mise version mismatch (expected 2026.11.5)"; exit 1; }
+        run: bash scripts/assert-mise-version.sh 2026.12.0
 
       # 公式 Action が mise install --locked 済み。ここでは信頼登録のみ（冪等）。
       - name: Trust project config
@@ -120,137 +175,388 @@ jobs:
 
       # hk / fnox / pitchfork の検査。cargo を伴わないためビルド成果物のキャッシュは不要。
       - name: Verify (mise run verify-static)
+        id: verify_static
         run: mise run verify-static
+
+      # client の bun test が書く JUnit XML を Trunk に送る。verify-static が失敗したときも送り、
+      # キャンセルされたときだけ送らない。アップロードの失敗で検査の結果を上書きしない。
+      # trunk-io/analytics-uploader のコミット sha は .github/workflows/actions.lock で固定する。
+      - name: Upload Test Results to Trunk
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        uses: trunk-io/analytics-uploader@v3.0.0
+        with:
+          junit-paths: client/junit.xml
+          org-slug: ${{ secrets.TRUNK_ORG_URL_SLUG }}
+          test-collection-id: J5pQTJbf
+          token: ${{ secrets.TRUNK_API_TOKEN }}
+          previous-step-outcome: ${{ steps.verify_static.outcome }}
 
   # 整形と clippy。clippy は型検査も行うため、cargo check は別に走らせない。
   lint:
     name: lint (fmt / clippy)
-    runs-on: ubuntu-24.04
+    needs: [dynamic-ci]
+    # ドラフトの PR では走らない（実装中のイテレーションはローカルの verify ゲートで検査済み）。
+    if: >-
+      !cancelled() &&
+      needs.dynamic-ci.outputs.lint != 'false' &&
+      (github.event_name != 'pull_request' || github.event.pull_request.draft == false)
+    runs-on: checklane-2vcpu-ubuntu-2404
     timeout-minutes: 30
+    env:
+      # jdx/mr-boxington-action の target ペイロードは workspace の target/ を運ぶ。CARGO_TARGET_DIR で
+      # 移した先（workflow の env の target-ci）は運ばれないため、このジョブでは target/ に戻す。
+      CARGO_TARGET_DIR: ${{ github.workspace }}/target
     steps:
       - name: Checkout
         uses: actions/checkout@v7.0.1
         with:
+          fetch-depth: 0
           persist-credentials: false
+
+      - name: Detect docs-only changes
+        id: docs_only
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        # 判定 script は base（main 側）の版を実行する。PR 側の版を実行すると、script を
+        # skip=true 固定に変える差分とコードの差分を同じ PR に積んで cargo の検査を抜けられる
+        # （.github/ を変えない PR は admin マージの対象外のため、script 側は base を信頼の境界にする）。
+        # base に script が無いとき（この仕組みを入れる PR 自身など）は full 実行に倒す。
+        run: |
+          script_file="$(mktemp)"
+          if git show "$BASE_SHA:scripts/ci-docs-only-changes" >"$script_file" 2>/dev/null; then
+            # HEAD は actions/checkout が取ってきたマージ結果。base...head の差分は PR 側の
+            # 座標で、検査するツリーとずれうるため、script 側でマージ結果との照合も行う。
+            bash "$script_file" \
+              --event-name "$EVENT_NAME" \
+              --base-sha "$BASE_SHA" \
+              --head-sha "$HEAD_SHA" \
+              --merge-sha "$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          else
+            echo "ci-docs-only-changes: base に script が無いため full 実行に倒す" >&2
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+          fi
 
       # クライアント（yeslogic-fontconfig-sys など）のビルドに必要な Linux システムパッケージ。
       # GitHub-hosted ubuntu-24.04 には fontconfig.pc が無い。今回足りなかった
       # libfontconfig1-dev を入れる（noble では libfontconfig-dev を引く移行パッケージ）。
       # mise bootstrap（apt:podman）は docs/dev-environment.md の CI 方針どおり使わない。
       - name: Install Linux native dependencies for client builds
+        if: steps.docs_only.outputs.skip != 'true'
         # runner の名前解決が一時的に失敗することがあるので、apt に取得の再試行をさせる。
         run: |
           sudo apt-get -o Acquire::Retries=5 update
           sudo DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=5 install -y --no-install-recommends libfontconfig1-dev
 
       - name: Setup mise (official action)
-        uses: jdx/mise-action@v5.2.9
+        uses: jdx/mise-action@v5.4.0
         with:
-          version: v2026.11.5
+          version: v2026.12.0
           install: true
           install_args: --locked
           cache: false
 
       - name: Assert mise version
-        run: mise --version | grep -q "2026\.11\.5" || { echo "::error::mise version mismatch (expected 2026.11.5)"; exit 1; }
+        run: bash scripts/assert-mise-version.sh 2026.12.0
 
       - name: Trust project config
         run: mise trust
 
-      # 依存クレートのダウンロードとビルド成果物のキャッシュ。cargo の registry と
-      # target-ci を対象にする。キーに Cargo.lock と mise.toml のハッシュを入れるため、
-      # 依存やツールのバージョンが変わったら新しいキャッシュになる。
-      # crates.io の取得キャッシュ。3 つの cargo ジョブで共有する（target は別）。
-      - name: Restore cargo registry cache
-        uses: actions/cache@v6.1.0
+      # mbx のビルドキャッシュ（Issue #1155）。Cargo の target/ と registry を GitHub Actions cache で
+      # 保存・復元する。保存は main への push だけで、PR は復元のみ（Action の既定。save-on-* は置かない）。
+      # cache-key-suffix で主キーをジョブごとに分け、cache-generation にジョブ ID を含めて復元キーの接頭辞も
+      # 分ける（接頭辞が共通だと、依存の digest が変わったときに lint と test が互いのエントリを復元する）。
+      # incremental: false でワークスペースクレートの incremental の状態は持たない（エントリを小さくする。
+      # 変わったクレートはゼロからコンパイルする）。version は指定しない（mise-action が PATH に出す mbx を
+      # 使う）。docs 系だけの PR では復元も保存もしない。
+      - name: Setup mbx cache (mr-boxington-action)
+        id: mbx
+        if: steps.docs_only.outputs.skip != 'true'
+        uses: jdx/mr-boxington-action@v1.10.0
         with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-          key: ${{ runner.os }}-cargo-registry-${{ hashFiles('Cargo.lock') }}
-          restore-keys: |
-            ${{ runner.os }}-cargo-registry-
+          cache-key-suffix: ${{ github.job }}
+          cache-generation: v1-${{ github.job }}
+          incremental: false
 
-      # ビルド成果物のキャッシュ。clippy と test は成果物が別なのでジョブごとに分ける。
-      - name: Restore build cache
-        uses: actions/cache@v6.1.0
-        with:
-          path: target-ci
-          key: ${{ runner.os }}-cargo-target-${{ github.job }}-${{ hashFiles('Cargo.lock', 'mise.toml') }}
-          restore-keys: |
-            ${{ runner.os }}-cargo-target-${{ github.job }}-
+      # 記録用に、Action の出力（mbx の版・キャッシュヒット・保存可否・キー）を 1 行に出す。
+      # 変数名に MBX_ を使わない（mbx は MBX_* を設定名として読むため）。
+      - name: Report mbx cache state
+        if: steps.docs_only.outputs.skip != 'true'
+        env:
+          CACHE_STATE_MBX_VERSION: ${{ steps.mbx.outputs.mbx-version }}
+          CACHE_STATE_HIT: ${{ steps.mbx.outputs.cache-hit }}
+          CACHE_STATE_SAVE: ${{ steps.mbx.outputs.cache-save-eligible }}
+          CACHE_STATE_SAVE_REASON: ${{ steps.mbx.outputs.cache-save-reason }}
+          CACHE_STATE_KEY: ${{ steps.mbx.outputs.cache-primary-key }}
+        run: echo "mbx=${CACHE_STATE_MBX_VERSION} cache-hit=${CACHE_STATE_HIT} save=${CACHE_STATE_SAVE} (${CACHE_STATE_SAVE_REASON}) key=${CACHE_STATE_KEY}"
 
       # 依存クレートはビルド前に 1 回だけ取得する。取得の一時失敗（crates.io の障害など）が
       # 数分のビルドの途中で起きるのを避けるため。取得は cargo の設定
       # （CARGO_HTTP_MULTIPLEXING=false / CARGO_NET_RETRY）で再試行する。
       - name: Fetch dependencies
+        if: steps.docs_only.outputs.skip != 'true'
         run: mise run fetch
 
       # ローカルと同じ検査: fmt-check / clippy / toolchain-check / hk-validate
       - name: Verify (mise run verify-lint)
-        run: mise run verify-lint
+        env:
+          DOCS_ONLY_SKIP: ${{ steps.docs_only.outputs.skip }}
+        run: |
+          if [[ "$DOCS_ONLY_SKIP" == "true" ]]; then
+            mise run fmt-check
+            mise run toolchain-check
+            mise run hk-validate
+          else
+            mise run verify-lint
+          fi
 
   # テスト。cargo test は cargo build と同じ成果物を作るため、build は別に走らせない。
+  # script-test はこのジョブでは走らせず、下の script-test-1〜3 ジョブで走らせる。
   test:
     name: test (cargo test)
-    runs-on: ubuntu-24.04
+    needs: [dynamic-ci]
+    # ドラフトの PR では走らない（実装中のイテレーションはローカルの verify ゲートで検査済み）。
+    if: >-
+      !cancelled() &&
+      needs.dynamic-ci.outputs.test != 'false' &&
+      (github.event_name != 'pull_request' || github.event.pull_request.draft == false)
+    runs-on: checklane-4vcpu-ubuntu-2404
     timeout-minutes: 30
+    env:
+      # lint ジョブと同じ理由で target/ に戻す（jdx/mr-boxington-action の target ペイロード）。
+      CARGO_TARGET_DIR: ${{ github.workspace }}/target
     steps:
       - name: Checkout
         uses: actions/checkout@v7.0.1
         with:
+          fetch-depth: 0
           persist-credentials: false
 
+      - name: Detect docs-only changes
+        id: docs_only
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        # 判定 script は base（main 側）の版を実行する。PR 側の版を実行すると、script を
+        # skip=true 固定に変える差分とコードの差分を同じ PR に積んで cargo の検査を抜けられる
+        # （.github/ を変えない PR は admin マージの対象外のため、script 側は base を信頼の境界にする）。
+        # base に script が無いとき（この仕組みを入れる PR 自身など）は full 実行に倒す。
+        run: |
+          script_file="$(mktemp)"
+          if git show "$BASE_SHA:scripts/ci-docs-only-changes" >"$script_file" 2>/dev/null; then
+            # HEAD は actions/checkout が取ってきたマージ結果。base...head の差分は PR 側の
+            # 座標で、検査するツリーとずれうるため、script 側でマージ結果との照合も行う。
+            bash "$script_file" \
+              --event-name "$EVENT_NAME" \
+              --base-sha "$BASE_SHA" \
+              --head-sha "$HEAD_SHA" \
+              --merge-sha "$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          else
+            echo "ci-docs-only-changes: base に script が無いため full 実行に倒す" >&2
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Install Linux native dependencies for client builds
+        if: steps.docs_only.outputs.skip != 'true'
         run: |
           sudo apt-get -o Acquire::Retries=5 update
           sudo DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=5 install -y --no-install-recommends libfontconfig1-dev
 
       - name: Setup mise (official action)
-        uses: jdx/mise-action@v5.2.9
+        uses: jdx/mise-action@v5.4.0
         with:
-          version: v2026.11.5
+          version: v2026.12.0
           install: true
           install_args: --locked
           cache: false
 
       - name: Assert mise version
-        run: mise --version | grep -q "2026\.11\.5" || { echo "::error::mise version mismatch (expected 2026.11.5)"; exit 1; }
+        run: bash scripts/assert-mise-version.sh 2026.12.0
 
       - name: Trust project config
         run: mise trust
 
-      # crates.io の取得キャッシュ。3 つの cargo ジョブで共有する（target は別）。
-      - name: Restore cargo registry cache
-        uses: actions/cache@v6.1.0
+      # mbx のビルドキャッシュ。lint ジョブと同じ設定（cache-generation にジョブ ID を含めるため、test の
+      # 成果物（nextest と doctest）は lint のもの（clippy のメタデータ）と別のエントリになり、復元も混ざらない）。
+      - name: Setup mbx cache (mr-boxington-action)
+        id: mbx
+        if: steps.docs_only.outputs.skip != 'true'
+        uses: jdx/mr-boxington-action@v1.10.0
         with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-          key: ${{ runner.os }}-cargo-registry-${{ hashFiles('Cargo.lock') }}
-          restore-keys: |
-            ${{ runner.os }}-cargo-registry-
+          cache-key-suffix: ${{ github.job }}
+          cache-generation: v1-${{ github.job }}
+          incremental: false
 
-      # ビルド成果物のキャッシュ。clippy と test は成果物が別なのでジョブごとに分ける。
-      - name: Restore build cache
-        uses: actions/cache@v6.1.0
-        with:
-          path: target-ci
-          key: ${{ runner.os }}-cargo-target-${{ github.job }}-${{ hashFiles('Cargo.lock', 'mise.toml') }}
-          restore-keys: |
-            ${{ runner.os }}-cargo-target-${{ github.job }}-
+      # 記録用に、Action の出力を 1 行に出す（lint ジョブと同じ）。
+      - name: Report mbx cache state
+        if: steps.docs_only.outputs.skip != 'true'
+        env:
+          CACHE_STATE_MBX_VERSION: ${{ steps.mbx.outputs.mbx-version }}
+          CACHE_STATE_HIT: ${{ steps.mbx.outputs.cache-hit }}
+          CACHE_STATE_SAVE: ${{ steps.mbx.outputs.cache-save-eligible }}
+          CACHE_STATE_SAVE_REASON: ${{ steps.mbx.outputs.cache-save-reason }}
+          CACHE_STATE_KEY: ${{ steps.mbx.outputs.cache-primary-key }}
+        run: echo "mbx=${CACHE_STATE_MBX_VERSION} cache-hit=${CACHE_STATE_HIT} save=${CACHE_STATE_SAVE} (${CACHE_STATE_SAVE_REASON}) key=${CACHE_STATE_KEY}"
 
       # 依存クレートはビルド前に 1 回だけ取得する。取得の一時失敗（crates.io の障害など）が
       # 数分のビルドの途中で起きるのを避けるため。取得は cargo の設定
       # （CARGO_HTTP_MULTIPLEXING=false / CARGO_NET_RETRY）で再試行する。
       - name: Fetch dependencies
+        if: steps.docs_only.outputs.skip != 'true'
         run: mise run fetch
 
-      # ローカルと同じ検査: test / script-test
-      - name: Verify (mise run verify-test)
-        run: mise run verify-test
+      # ローカルと同じ検査: test（cargo のテスト）。script-test を呼ぶ verify-test ではなく test を
+      # 呼ぶ（script-test は別ジョブで走らせる。ここでも呼ぶと 2 回走る）。
+      # docs 系だけの差分のときはスキップする（script-test は別ジョブが docs 系だけの PR でも走る）。
+      - name: Verify (mise run test)
+        id: verify_test
+        if: steps.docs_only.outputs.skip != 'true'
+        run: mise run test
 
-  # カバレッジの増減計測（octocov）。品質ゲート（verify ジョブ）とは独立に走らせる:
+      # cargo-nextest が書く JUnit XML を Trunk に送る。mise run test が失敗したときも送り、
+      # キャンセルされたときと docs 系だけの PR（nextest を実行しないので送る結果が無い）の
+      # ときは送らない。アップロードの失敗で検査の結果を上書きしない。
+      # 2 回の nextest 実行は profile ごとに別の target/nextest/<profile>/junit.xml に出る。
+      - name: Upload Test Results to Trunk
+        if: ${{ !cancelled() && steps.docs_only.outputs.skip != 'true' }}
+        continue-on-error: true
+        uses: trunk-io/analytics-uploader@v3.0.0
+        with:
+          junit-paths: target/nextest/**/junit.xml
+          org-slug: ${{ secrets.TRUNK_ORG_URL_SLUG }}
+          test-collection-id: feM4PSyc
+          token: ${{ secrets.TRUNK_API_TOKEN }}
+          previous-step-outcome: ${{ steps.verify_test.outcome }}
+
+  # script-test（シェルスクリプトのテスト。scripts/script-test.sh が集めて実行する）を 3 つの
+  # ジョブに分けて並列に走らせる（Issue #1160）。test ジョブの律速は cargo のテストではなく
+  # script-test の直列実行であるため、これを分けると検査が終わるまでの待ち時間が縮む。
+  #   - 割り方は scripts/script-test.sh --shard <m>/<n>（収集したテストをバイト順に並べ、
+  #     上から順にシャードへ交互に割る）。3 ジョブの和が全ファイルになり、ジョブ間で重ならない
+  #     ことは scripts/tests/script-test.test.sh が確かめる。
+  #   - matrix ではなく 3 ジョブを明示して書く。集約ジョブは needs.<job_id>.result をジョブごとに
+  #     読む。matrix で生成したジョブの結果を 1 つにまとめる規則は GitHub の公式ドキュメントに
+  #     載っていないため、必須チェックの集約をそれに頼らない。
+  #   - 起動条件（needs と if）は test ジョブと同じ。ドラフトの PR では走らず、Dynamic CI が
+  #     test を skip と判定したときは走らない。docs 系だけの差分の PR でも走る。
+  #   - cargo のキャッシュ（actions/cache）は復元しない。cargo を使うテストは
+  #     scripts/tests/contract-typegen.test.sh（pelway-contract をビルドする）の 1 つで、
+  #     依存は 36 クレートと小さい。3 分割では cargo のジョブ（test）が律速になるため、この
+  #     ビルドは待ち時間に影響しない。
+  #   - 3 ジョブのステップは同じ形で、違うのは --shard <m>/3 の <m> だけ。配線は
+  #     scripts/tests/verify-trigger.test.sh が固定する。
+  script-test-1:
+    name: script-test (1/3)
+    needs: [dynamic-ci]
+    # ドラフトの PR では走らない（test ジョブと同じ）。
+    if: >-
+      !cancelled() &&
+      needs.dynamic-ci.outputs.test != 'false' &&
+      (github.event_name != 'pull_request' || github.event.pull_request.draft == false)
+    runs-on: checklane-2vcpu-ubuntu-2404
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        # ほかの検査ジョブ（lint・test）と同じく全履歴を取る。認証情報は後続ステップで使わないため
+        # 残置しない（jactionlint artipacked）。
+        uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Setup mise (official action)
+        uses: jdx/mise-action@v5.4.0
+        with:
+          version: v2026.12.0
+          install: true
+          install_args: --locked
+          cache: false
+
+      - name: Assert mise version
+        run: bash scripts/assert-mise-version.sh 2026.12.0
+
+      - name: Trust project config
+        run: mise trust
+
+      - name: Verify (mise run script-test)
+        run: mise run script-test -- --shard 1/3
+
+  script-test-2:
+    name: script-test (2/3)
+    needs: [dynamic-ci]
+    # ドラフトの PR では走らない（test ジョブと同じ）。
+    if: >-
+      !cancelled() &&
+      needs.dynamic-ci.outputs.test != 'false' &&
+      (github.event_name != 'pull_request' || github.event.pull_request.draft == false)
+    runs-on: checklane-2vcpu-ubuntu-2404
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        # ほかの検査ジョブ（lint・test）と同じく全履歴を取る。認証情報は後続ステップで使わないため
+        # 残置しない（jactionlint artipacked）。
+        uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Setup mise (official action)
+        uses: jdx/mise-action@v5.4.0
+        with:
+          version: v2026.12.0
+          install: true
+          install_args: --locked
+          cache: false
+
+      - name: Assert mise version
+        run: bash scripts/assert-mise-version.sh 2026.12.0
+
+      - name: Trust project config
+        run: mise trust
+
+      - name: Verify (mise run script-test)
+        run: mise run script-test -- --shard 2/3
+
+  script-test-3:
+    name: script-test (3/3)
+    needs: [dynamic-ci]
+    # ドラフトの PR では走らない（test ジョブと同じ）。
+    if: >-
+      !cancelled() &&
+      needs.dynamic-ci.outputs.test != 'false' &&
+      (github.event_name != 'pull_request' || github.event.pull_request.draft == false)
+    runs-on: checklane-2vcpu-ubuntu-2404
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        # ほかの検査ジョブ（lint・test）と同じく全履歴を取る。認証情報は後続ステップで使わないため
+        # 残置しない（jactionlint artipacked）。
+        uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Setup mise (official action)
+        uses: jdx/mise-action@v5.4.0
+        with:
+          version: v2026.12.0
+          install: true
+          install_args: --locked
+          cache: false
+
+      - name: Assert mise version
+        run: bash scripts/assert-mise-version.sh 2026.12.0
+
+      - name: Trust project config
+        run: mise trust
+
+      - name: Verify (mise run script-test)
+        run: mise run script-test -- --shard 3/3
+
+  # カバレッジレポートの生成・保存（octocov）。品質ゲート（verify ジョブ）とは独立に走らせる:
   #   - 計測ビルド（-C instrument-coverage）とゲートビルドの target / キャッシュを分離する
   #   - カバレッジツールの故障で品質ゲートがブロックされないようにする
   # （ジョブは並列なので PR の待ち時間は増えない）
@@ -259,14 +565,21 @@ jobs:
   # 添えて計測対象に戻す。RLS テストの失敗はこのジョブに閉じ、品質ゲート（static / lint /
   # test）の必須チェックには影響しない（verify 集約ジョブの needs に coverage は無い）。
   coverage:
-    name: octocov (coverage diff)
-    runs-on: ubuntu-24.04
+    name: octocov (coverage report)
+    runs-on: checklane-2vcpu-ubuntu-2404
     timeout-minutes: 45
+    env:
+      # このジョブは actions/cache で target-ci を保存・復元する。mbx は既定で build script の出力を
+      # ~/.cache/mbx 配下に置くため、そのままだと復元した target-ci の成果物は毎回 dirty になり、
+      # 生成されたソースを使うクレートと依存先が再コンパイルされる（main の run 48987238689 では
+      # exact hit の後に 232 ユニットを再コンパイル）。共有を切って出力を target-ci の中に置き、
+      # 復元したキャッシュと一致させる（lint / test では jdx/mr-boxington-action が同じ設定をする）。
+      MBX_SHARE_OUT_DIR: "0"
+    # coverage は main での実行だけに絞る（push によるベースラインの保存と、main に対する手動実行）。
+    # PR では実行しない: ゲートではなく情報提供のみで、マシン時間の割に使われていないため。
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     permissions:
       contents: read
-      # PR へのカバレッジコメント投稿に必要。fork PR の読み取り専用 token では投稿が
-      # スキップされるだけで job は落とさない。
-      pull-requests: write
       # base ブランチ（main）の過去レポート artifact の取得と、保存のたびに前の main の
       # レポート artifact を削除する掃除に必要（octocov-action の公式例が actions: write
       # を付与）。
@@ -305,28 +618,29 @@ jobs:
           sudo DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=5 install -y --no-install-recommends libfontconfig1-dev
 
       # verify ジョブと同じ導入（mise 公式 Action・キャッシュなし・--locked）。
-      # rust 1.96.0 に llvm-tools-preview 成分が入る（mise.toml の components で宣言）。
+      # rust 1.99.1 に llvm-tools 成分が入る（mise.toml の components で宣言）。
       - name: Setup mise (official action)
-        uses: jdx/mise-action@v5.2.9
+        uses: jdx/mise-action@v5.4.0
         with:
-          version: v2026.11.5
+          version: v2026.12.0
           install: true
           install_args: --locked
           cache: false
 
       - name: Assert mise version
-        run: mise --version | grep -q "2026\.11\.5" || { echo "::error::mise version mismatch (expected 2026.11.5)"; exit 1; }
+        run: bash scripts/assert-mise-version.sh 2026.12.0
 
       - name: Trust project config
         run: mise trust
 
       # coverage ジョブは mise run verify を走らせないため、ここで同じ存在確認をする。
       # 欠けていれば cargo llvm-cov 実行中の暗黙の rustup 自動ダウンロードには頼らない。
-      - name: Assert llvm-tools-preview is present
+      - name: Assert llvm-tools is present
         run: mise run toolchain-check
 
       # 計測ビルドはプロファイルが通常と違うため、ゲートビルドとは別のキャッシュにする。
-      # crates.io の取得キャッシュ。3 つの cargo ジョブで共有する（target は別）。
+      # crates.io の取得キャッシュ。actions/cache を使うのはこのジョブと nightly.yml の hk-all だけ
+      # （lint / test は jdx/mr-boxington-action が registry も一緒に運ぶ）。
       - name: Restore cargo registry cache
         uses: actions/cache@v6.1.0
         with:
@@ -337,7 +651,7 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-cargo-registry-
 
-      # ビルド成果物のキャッシュ。clippy と test は成果物が別なのでジョブごとに分ける。
+      # ビルド成果物のキャッシュ。計測ビルド専用にジョブごとに分ける。
       - name: Restore build cache
         uses: actions/cache@v6.1.0
         with:
@@ -369,8 +683,8 @@ jobs:
           PELWAY_DATABASE_URL: postgres://postgres:postgres@localhost:5432/postgres
         run: mise run coverage
 
-      # octocov で PR コメント（増減表示）を作る。レポートの保存・比較は
-      # GitHub Actions の artifact のみ（.octocov.yml の report.datastores / diff.datastores）。
+      # octocov で coverage レポートを作る。レポートの保存は
+      # GitHub Actions の artifact のみ（.octocov.yml の report.datastores）。
       # artifact への保存には ACTIONS_RUNTIME_TOKEN が必要で、これは run: ステップには
       # 渡されず action のコンテキストでしか取れないため、公式の octocov-action 経由で
       # 実行する（action は gh-setup で octocov 本体を導入し actions/github-script から
@@ -387,8 +701,9 @@ jobs:
   # 数え方は scripts/pr-size.sh（linguist-generated とバイナリは除く）。
   pr-size:
     name: pr-size
-    if: github.event_name == 'pull_request'
-    runs-on: ubuntu-24.04
+    # ドラフトの PR では走らない。
+    if: github.event_name == 'pull_request' && github.event.pull_request.draft == false
+    runs-on: checklane-2vcpu-ubuntu-2404
     timeout-minutes: 5
     steps:
       - name: Checkout

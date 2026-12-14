@@ -6,7 +6,7 @@
 //! `docs/research/` 向けの Markdown 表にして [`markdown`] で返す。
 //!
 //! 実際の提供元での測定は hatai が自分のトークンで行い、結果を `docs/research/` に置く。
-//! CI と `cargo test` はローカルのモックHTTPサーバーだけで動く（tests/eval.rs）。
+//! CI と通常テストはローカルのモックHTTPサーバーだけで動く（tests/eval.rs）。
 
 use std::time::Instant;
 

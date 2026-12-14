@@ -12,7 +12,7 @@
 //!   -e POSTGRES_USER=pelway -e POSTGRES_PASSWORD=pelway-dev -e POSTGRES_DB=pelway \
 //!   docker.io/library/postgres:16-alpine
 //! PELWAY_DATABASE_URL=postgres://pelway:pelway-dev@127.0.0.1:55432/pelway \
-//!   cargo test -p pelway-dev-queue-compare -- --nocapture
+//!   cargo nextest run -p pelway-dev-queue-compare --no-capture
 //! ```
 //!
 //! 各テストは接続先に一意な名前の scratch database を作り、終わったら削除する。

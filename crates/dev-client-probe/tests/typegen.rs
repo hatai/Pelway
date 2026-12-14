@@ -4,7 +4,7 @@
 //! される。CI でこの差分を検出できるようにすることがこのテストの目的。
 //! （ts-rs で実装している。specta を試した結果も測定報告書に残している。）
 //!
-//! 置いた生成結果の更新は `UPDATE_GOLDEN=1 cargo test -p pelway-dev-client-probe`
+//! 置いた生成結果の更新は `UPDATE_GOLDEN=1 cargo nextest run -p pelway-dev-client-probe`
 //! で行う（更新したあと、内容を確認してコミットする）。
 
 use std::path::{Path, PathBuf};

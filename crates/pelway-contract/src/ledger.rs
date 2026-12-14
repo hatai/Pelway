@@ -21,7 +21,7 @@ use std::collections::HashMap;
 
 use crate::approval::{
     ApprovalCard, ApprovalPolicy, ApproveError, ApproveOutcome, ApproveRequest, CardComment,
-    CommentError, CommentSaved, CreateCardError, Decider, SaveCommentRequest, validate_comment,
+    CommentError, CommentSaved, CreateCardError, Decider, SaveCommentRequest, parse_comment_body,
 };
 use crate::decision::{
     CreateDecisionError, CreateDecisionRequest, DecideRequest, DecisionCard, DecisionError,
@@ -260,7 +260,7 @@ impl ApprovalLedger {
     /// # Errors
     /// カードが無い場合。カードが送信承認待ちでない場合
     /// （[`CommentError::NotAwaitingApproval`]、`snapshot_hash` は変えない）。
-    /// 本文が空白だけ、または長すぎる場合（[`validate_comment`]）。
+    /// 本文が空白だけ、または長すぎる場合（[`parse_comment_body`]）。
     pub fn save_comment(
         &mut self,
         author_id: MemberId,
@@ -281,14 +281,14 @@ impl ApprovalLedger {
         if card.state != TaskState::AwaitingSendApproval {
             return Err(CommentError::NotAwaitingApproval { state: card.state });
         }
-        validate_comment(&req.body)?;
+        let body = parse_comment_body(req.body)?;
         self.next_comment += 1;
         let comment_id = CommentId(format!("cmt-{:08}", self.next_comment));
         card.comments.push(CardComment {
             comment_id: comment_id.clone(),
             author_id,
             member_kind,
-            body: req.body,
+            body,
         });
         Ok(CommentSaved {
             card_id: card.card_id.clone(),
@@ -834,7 +834,8 @@ mod tests {
         }
         let card = ledger.card(&"card-1".into()).unwrap();
         assert_eq!(card.comments.len(), 4);
-        assert_eq!(card.comments[1].body, "1行目\n2行目");
+        let second_body: &str = card.comments[1].body.as_ref();
+        assert_eq!(second_body, "1行目\n2行目");
         assert_eq!(card.state, TaskState::AwaitingSendApproval);
         assert!(card.simulated_send_id.is_none());
         assert!(ledger.send_log().is_empty());

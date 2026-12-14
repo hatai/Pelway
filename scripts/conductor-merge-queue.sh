@@ -5,7 +5,7 @@
 # 引数は "PR番号 ブランチ レビュー済みsha" の組を並べる。
 # 1 本ずつ、Ready for review を待ち、main を含まなければ取り込み、マージする head に対して次をすべて確かめてから
 # --admin でマージする: pelway-review がレビュー済み sha を Approve している / レビュー済み sha を含む / レビュー後に main 以外のコミットが無い / 今の main を含む /
-# 必須チェック（mise run verify・pr-size）が成功（pr-size の失敗は pr-size-exception ラベルと hatai の目印コメントがあるときだけ許す）。
+# 必須チェック（mise run verify・pr-size）が成功（pr-size の失敗は、PR の現在の head の tree を指す hatai の未編集の承認コメントがあるときだけ許す）。
 # 途中のどの手順が失敗しても、その PR で止まり（終了コード 1）、後の PR には進まない。
 # 使い方: scripts/conductor-merge-queue.sh 128 agent/102-checkpoint-store fff6284... 130 agent/96-rmcp-connection 67aaa70...
 set -u -o pipefail
@@ -19,11 +19,9 @@ run_id() { gh_dev run list --branch "$1" --workflow verify --json headSha,status
 job() { gh_dev run view "$1" --json jobs -q ".jobs[]|select(.name==\"$2\")|.conclusion"; }
 
 pr_size_exception() {
-  local pr=$1 issue
-  gh_dev pr view "$pr" --json labels -q '.labels[].name' | grep -qx pr-size-exception || return 1
-  issue=$(gh_dev pr view "$pr" --json closingIssuesReferences -q '.closingIssuesReferences[0].number')
-  [ -n "$issue" ] || return 1
-  gh_dev issue view "$issue" --json comments -q '.comments[]|select(.author.login=="hatai")|.body' | grep -q '^<!-- pr-size-exception -->'
+  local pr=$1 repo
+  repo=$(gh_dev repo view --json nameWithOwner -q .nameWithOwner) || return 1
+  PR_SIZE_EXCEPTION_GH="scripts/agent-gh dev" bash scripts/pr-size-exception-check "$repo" "$pr" 2>/dev/null
 }
 
 # マージする head に対する条件をまとめて確かめる。0 = マージしてよい、1 = 止める、2 = 待つ（CI 未完了）。
