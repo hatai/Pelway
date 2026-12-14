@@ -187,7 +187,7 @@ mise run pr-size
 scripts/agent-gh dev git push origin HEAD
 ```
 
-- 再署名は `scripts/agent-gh` の push 後に自動で行われる。push 自体が成功して再署名に失敗したときは、同じ branch と head で再度 push して retry する。初回と retry の 2 回連続で失敗したとき、または再署名が技術的に不可能と分かっているときだけ、`PELWAY_AGENT_SKIP_RESIGN=1` を付けて push してよい。使ったときは、失敗の evidence（終了コードと stderr の該当行など）と理由を実装者メモまたは PR 本文に書く。GitHub API で表現できない commit が署名なしのまま残る場合は manual skip ではなく technical limitation として扱う。
+- 再署名は `scripts/agent-gh` の push 後に自動で行われる。push 自体が成功して再署名に失敗したときは、`agent-gh` の stderr の案内どおり `scripts/agent-gh-resign` を 1 回だけ再実行して retry する。retry は同じ branch と head に対して行う。初回と retry の 2 回連続で失敗したとき、または再署名が技術的に不可能と分かっているときだけ、`PELWAY_AGENT_SKIP_RESIGN=1` を付けて push してよい。使ったときは、失敗の evidence（終了コードと stderr の該当行など）と理由を実装者メモまたは PR 本文に書く。GitHub API で表現できない commit が署名なしのまま残る場合は manual skip ではなく technical limitation として扱う。
 - ローカルのブランチ名が PR ブランチと違うとき（別名の作業ツリーで引き継いだとき）は、push の前に詳細文書の「手順 6 の詳細」の「ローカルのブランチ名が PR ブランチと違うとき」を読む（実装コミットと実装者メモの両方の push 先を `HEAD:<PRブランチ>` に置き換える）。
 - 修正の round では、push の前の段で PR ブランチの remote の先端をもう一度 fetch し、修正の間にまた進んでいれば（`scripts/agent-gh dev git merge-base --is-ancestor origin/<ブランチ> HEAD` が非 0）、詳細文書の「手順 6 の詳細」の「push の前に PR ブランチの remote の先端が進んでいたとき」のとおり merge で取り込む。rebase や force push はしない。
 - `mise run verify` の出力は 1 万行を超え、手元で約 2〜3 分かかる（ビルドのキャッシュが冷えているときや他のビルドと競合するときは 20 分を超える）。コマンドの時間制限を 10 分（600 秒）にするか、バックグラウンドで実行して完了の通知を待つ。出力はファイルに書き出し、全部は読まない。読むのは終了コード、`grep -nE 'FAIL|ERROR' <scratchpad>/verify.log` の行、最後の要約の行（`tail -n 3 <scratchpad>/verify.log`。通れば `Finished in <秒>s`）だけにする。
@@ -579,6 +579,6 @@ state: done
 | 待ちで返答を終えるとき、説明の文で終える・起こしてもらう仕組みを仕掛けずに終える | 「ターンの終わりの状態の行」の `waiting-review` / `waiting-checks` を書き、委託か `watch_pull_request` を仕掛けてから終える |
 | 実装者メモに「特になし」や一般論を書く | 迷った文を「」で引用し、置いた仮定と選んだ解釈を書く |
 | Issue コメントに記録された決定を実装側の解釈で差し替える | 決定・判断は書かれたとおりに扱う。できなければ「止まる条件」に従って判断を仰ぐ |
-| `pr-size-exception` ラベルを付ける、または `<!-- pr-size-exception tree=... -->` で始まる承認コメントを書く | 付けない・書かない。pr-size の超過を認めるのは指揮役だけ。超えたら止まる |
+| `pr-size-exception` ラベルを付ける、または `<!-- pr-size-exception tree=... -->` で始まる承認コメントを書く | 付けない・書かない。pr-size の超過を認めるかは hatai が決める。超えたら止まる |
 | 必須チェックが fail・未完了の head、または例外判断が未着の pr-size fail の head にレビューを委託する | 委託しない。直す・待つ・止まるのどれかにする（手順 8） |
 | pr-size を合わせるためにテストや説明を削る | 重複の除去で収まらなければ止まり、分割案と実装者メモを Issue に書く |
