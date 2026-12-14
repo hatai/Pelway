@@ -36,7 +36,7 @@ check_absent() {
 
 review_pr='.agents/skills/review-pr/SKILL.md'
 command_team='.agents/skills/command-team/SKILL.md'
-raw_main_cmd='scripts/agent-gh review api -H "Accept: application/vnd.github.raw" "repos/hatai/Pelway/contents/<パス>?ref=main"'
+raw_main_cmd='scripts/agent-gh review api -H "Accept: application/vnd.github.raw" "repos/hatai/Pelway/contents/<パス>?ref=<instructions sha>"'
 
 # 受け入れ条件 1: main の版を raw 形式で読む、そのまま写せるコマンドが 1 か所にある。
 check review_main_raw_command "$review_pr" \
