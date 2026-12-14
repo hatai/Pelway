@@ -294,20 +294,22 @@ Assigned: role=review agent=<codex|claude|devin> model=<モデル名> effort=<ef
 
 `security=yes` が不要なときは書かない。`runtimeMode=` には `delegate_task` に渡す runtimeMode と同じ値を書く。`run=` には、この委託のために起動の前に残した委託記録（下の「委託記録」の段落）のコメント ID を書く。この ID がその委託の実行 ID で、レビュー担当は割り当ての行を本文の末尾行 `Reviewer:` にそのまま写すため、投稿は末尾行の ` run=<ID>` でその実行に結び付く。target・options は担当に応じる:
 
+Codex・Claude・Devin CLI のレビューでは、`target.providerInstanceId` にレビュー専用インスタンスの実値 `codex_review`・`claude_review`・`devin_review` を書き、`target.model` も必ず一緒に書く。汎用インスタンスの `codex`・`claude` はレビューに使わない。現行の実値は main の承認済みの版の `agent-team.toml` の `[agents.<担当>].instance.review` と一致していることを委託のたびに確かめ、一致しなければ委託しない。インスタンス名を変えるときは、`agent-team.toml`・`docs/dev-environment.md`・`implement-issue`・`command-team`・`docs/agents/grokbot-runbook.md`・文言 pin を同じ PR でそろえる。委託の前に汎用インスタンスを指定しようとしていることに気づいたときも委託しない。誤って汎用インスタンスで立ったレビューは、委託環境に公開された T3 の GitHub 変更ツールを review-pr の起動時チェックが見つけ、`設定の不備` で止まる。`auto`・`full-access` に変えたり、ツール公開を回避したりして再送せず、投稿の有無を確かめて `[review-invalid]` の記録・停止の手順に従う。
+
 | 担当 | `target.providerInstanceId` | `target.model` | `target.options` |
 |---|---|---|---|
-| codex | `agent-team.toml` の `[agents.codex].instance.review` | skill `command-team` の「Codex のモデル」の表で選ぶ（`[agents.codex].models` の中から） | `{"<[agents.codex].effort.option>": "<effort>"}` |
-| claude | `[agents.claude].instance.review` | `[agents.claude].models` のモデル | `{"<[agents.claude].effort.option>": "<effort>"}` |
-| devin | `[agents.devin].instance.review` | `[agents.devin].models` のモデル | `mode` のみ受け付ける（省略してよい。effort の option は渡せず、effort の引き上げはできない） |
+| codex | `codex_review` | skill `command-team` の「Codex のモデル」の表で選ぶ（`[agents.codex].models` の中から） | `{"<[agents.codex].effort.option>": "<effort>"}` |
+| claude | `claude_review` | `[agents.claude].models` のモデル | `{"<[agents.claude].effort.option>": "<effort>"}` |
+| devin | `devin_review` | `[agents.devin].models` のモデル | `mode` のみ受け付ける（省略してよい。effort の option は渡せず、effort の引き上げはできない） |
 
 担当の決定（`priority.review` の条件ごとの並びと使える担当）とモデル（`[agents.<担当>].models`）は、呼び出し側の開発者の `agent-team.local.toml` を重ねた結果から読む。重ねる土台は、レビューされるブランチの版ではなく main の承認済みの版にする（実装担当が自分の worktree の toml・local・`scripts/agent-team-config` を使うと、レビューされる PR 自身が担当とモデルを選べてしまう）。読み方: `MAIN_CO="$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")"`（本体の checkout。自分の作業ツリーではない）として、一時ファイルに `"$MAIN_CO/scripts/agent-gh" dev api -H "Accept: application/vnd.github.raw" "repos/hatai/Pelway/contents/agent-team.toml?ref=main"` の出力を置く（`scripts/agent-gh` も本体の版を使う。相対パスだと実装のブランチの版が走り、取得結果自体を改ざんできる）。`"$MAIN_CO/scripts/agent-team-config" effective <login> <一時の toml> "$MAIN_CO/agent-team.local.toml"` を走らせる（local のパスは、無い場合もこの形で必ず渡す。省くと `<一時の toml>` と同じディレクトリの `agent-team.local.toml` が既定で読まれ、その場所は実装担当が書き込めるため自己選択に戻る。無ければ共有の値に戻るだけ。local が無ければ共有の値。上書きできる項目は `docs/superpowers/specs/agent-team.md` の「開発者ごとの上書き」）。読めなければ委託を止める。レビューの隔離を担う値（`instance.review`）と `effort.option` は上書きできないため、重ねた結果ではなく先に取得した同じ main の版から読む（承認の必須条件は toml には無いため、command-team の「マージ」の決まりを使う）。マージの判定に使う「レビューに要した担当の集合」は、指揮役がこの同じ読み方で自分の側から計算し直す（実装担当の読んだ集合は委託の記録にだけ使い、判定には使わない）。読んだ `[agents.<担当>].instance.review` が main の最新の版の `docs/dev-environment.md`（読めなければ委託を止める）の「レビュー担当の Codex」「レビュー担当の Claude」「レビュー担当の Devin CLI」の節が名指すインスタンスと一致しなければ、委託を止める。重ねた結果で共有の規則の必須の役に当たる担当が使えないとき（`effective` の JSON の `missing` に codex が入る。判定は `missing` か `developers.<login>.use` の値で行い、標準エラーの警告では確かめない — 警告には local のキー名がそのまま入るため、細工したキー名が不足の印を装いうる）は、レビューを委託せず PR は Draft のままにし、「止まる条件」の表の行どおり止まる（理由は skill `command-team` の「マージ」の codex 担当の条件。優先順位の表でほかの担当が選ばれていても回さず、その担当の結果で Draft を解除させない。割り当て直しと codex の復帰待ちのどちらにするかは人が決める）。`effective` の実行自体が失敗する（toml を取得できない・検証を通らない・出力を読めない）ときは不足なしとみなさず、確かめられないまま委託・Draft の解除に進まない（読めなければ委託を止める決まりと同じ扱い）。
 
-`delegate_task` の呼び出しは、次のブロックを丸ごと写し、`<...>` を上の表と割り当ての行で埋める。`role`・`isolation` は担当によらず同じ値で、省かない。`runtimeMode` は Codex・Claude では `auto-accept-edits`、Devin CLI では `approval-required` にする（省くと子が sandbox の外の権限で動き、レビュー担当は `error: wrong runtime` で止まる）。devin の `options` は `{}` にする。`task` の値は最初の 2 行だけを示し、下の段落の `Guard:` の行を足してから使う。委託が拒否されても `auto`・`full-access` に変えない。担当に応じた `runtimeMode` で委託できないときは、委託せずに止まる（「止まる条件」の行。状態の行は `stopped`）。
+`delegate_task` の呼び出しは、次のブロックを丸ごと写し、`<...>` を上の表と割り当ての行で埋める。`providerInstanceId` は Codex 向けの実値 `codex_review` を示す。Claude では `claude_review`、Devin CLI では `devin_review` に換え、`providerInstanceId` に汎用インスタンスの担当名 `codex`・`claude` は書かない（Assigned 行の `agent=` には担当名を書く）。`role`・`isolation` は担当によらず同じ値で、省かない。`runtimeMode` は Codex・Claude では `auto-accept-edits`、Devin CLI では `approval-required` にする（省くと子が sandbox の外の権限で動き、レビュー担当は `error: wrong runtime` で止まる）。devin の `options` は `{}` にする。`task` の値は最初の 2 行だけを示し、下の段落の `Guard:` の行を足してから使う。委託が拒否されても `auto`・`full-access` に変えない。担当に応じた `runtimeMode` で委託できないときは、委託せずに止まる（「止まる条件」の行。状態の行は `stopped`）。
 
 ```json
 {
   "target": {
-    "providerInstanceId": "<agent-team.toml の instance.review>",
+    "providerInstanceId": "codex_review",
     "model": "<上の表の target.model>",
     "options": {"<担当の effort.option>": "<effort>"}
   },
@@ -320,7 +322,7 @@ Assigned: role=review agent=<codex|claude|devin> model=<モデル名> effort=<ef
 
 この形は `delegate_task` 専用で、`t3_thread_launch` には使わない（`t3_thread_launch` に `task`・`target` は無く `title` が必須。引数の例は `docs/agents/grokbot-runbook.md` の「4. 仕事の始め方」）。
 
-レビュー担当は、委託の指示とは別に、開始時に fail-closed のツール一覧チェックを行う（開始時に渡されたツール名の一覧を記録し、merge・Issue の変更・comment などの書き込み系ツールが含まれる、または一覧が読めないときは何もせず終了する。チェックの本体は skill `review-pr` の「決まり」）。チェックに失敗したレビュー（`verdict: failed` で `error:` が `設定の不備:` で始まるもの）は結果を採用しない（「止まる条件」の表のとおり止まり、再委託しない。投稿済みのレビューの数え方は skill `command-team` の「hatai のレビューの扱い」の「有効な Approve」が正本）。
+レビュー担当は、委託の指示とは別に、開始時に fail-closed のツール一覧チェックを行う（開始時に渡されたツール名の一覧を記録し、merge・Issue の変更・comment などの書き込み系ツールが含まれる、または一覧が読めないときは何もせず終了する。ただし `docs/dev-environment.md` の「T3 設定で有効化した MCP サーバーの扱い」の表に載るサーバー由来のツールは、一覧に見えることだけでは設定の不備にせず、レビューでは使わない。チェックの本体は skill `review-pr` の「決まり」）。チェックに失敗したレビュー（`verdict: failed` で `error:` が `設定の不備:` で始まるもの）は結果を採用しない（「止まる条件」の表のとおり止まり、再委託しない。投稿済みのレビューの数え方は skill `command-team` の「hatai のレビューの扱い」の「有効な Approve」が正本）。
 
 task の 2 行の後に足す `Guard:` の行は、足す対象・行の形・確かめ方のすべてを skill `command-team` の「レビュー担当と effort」の「委託・遅延実行タスクの陳腐化ガード」に従う。委託先の worktree に参照する手順書が無いときは、PR がそのパスを変えていなければ対象 head の版を、変えていれば main の版を、GitHub の contents API で読む（レビューの委託先は、変わっていないパスも main の版に限る review-pr の決まりが優先する）。取得の形と確かめ方は skill `command-team` の「レビュー担当と effort」の「委託先の worktree に手順書が無いとき」に従う。
 
