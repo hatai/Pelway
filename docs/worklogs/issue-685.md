@@ -115,3 +115,11 @@
 4. 足りなかった情報・検証手段: 正しい helper は先に token を拒否するため、この隙間は実装そのものでは再現できない。red ではレビューの想定どおり通知を書いてから非 0 で終わる mutant を一時的に使い、`alert_token_traversal: queue file written` だけで失敗することを確かめた。green は正しい helper に戻して rc=0 を確かめた。
 5. 改善案: 通知を書いて失敗する経路を test 側の fixture として用意し、production helper を一時的に書き換えなくても同じ red を確かめられるようにする。
 使ったスキル: implement-issue、write-pull-request、ja-text-communication
+## 実装者メモ（round 11）
+対象 head: e52302b7c27d4370dbd88c316b2191440d7a5015
+1. 詰まった箇所: ready 後の CI だけで `resign_lease_race` が落ちた。原因は fixture が bare remote で `git commit-tree` を呼ぶとき author/committer を指定せず、開発者の global config がある環境では並行 push を作れるが CI の identity 無し環境では作れないことだった。mock は `set -e` でないため commit-tree の失敗のまま進み、並行 push が入らず lease が通って元ブランチを上書きした。
+2. 曖昧だった文: 「不安定な失敗だと判断したら、根拠（ローカルでの再現の回数と結果、タイミング依存の箇所、CI との環境の差）を報告して止まる」。これはタイミング依存の不安定さではなく、git identity の有無で決まる fixture の環境依存と判断した。
+3. 仮定と解釈: 本物の競合検出漏れではなく、並行 push を作る fixture 自体が CI で動いていなかったと解釈した。fixture の commit-tree には専用の `GIT_AUTHOR_NAME`・`GIT_AUTHOR_EMAIL`・`GIT_COMMITTER_NAME`・`GIT_COMMITTER_EMAIL` を渡し、実行環境の global config に依存しないようにした。
+4. 足りなかった情報・検証手段: CI の git 版はローカルと同じ 2.56.1 だった。60 回の並行 stress は通常環境ではすべて通ったが、`HOME` を空にして global config を外すと修正前は `rc=0`・元ブランチ上書きで赤、修正後は lease 拒否の `rc=4`・parent 不変で緑になった。完全な test ファイルも同じ identity 無し環境で `ok` まで通した。
+5. 改善案: mock fixture でコミットを作るときは identity を必ず fixture 側で固定し、失敗しても処理が進まないよう mock 側でも生成失敗を明示的に拒否する形を検討する。
+使ったスキル: implement-issue、diagnosing-bugs、fix-merge-conflicts、ja-text-communication
