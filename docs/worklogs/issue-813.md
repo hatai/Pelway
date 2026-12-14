@@ -61,3 +61,15 @@
 5. 改善案: `docs/agents/implement-issue-details.md` の「手順 6 の詳細」に「main を merge で取り込んだ PR で、ローカルの `gh-merge-base` が push 先ブランチを指していると pre-push ゲートが main 取り込み分を数える。baseRefName が main なら detached HEAD から同じ head を `HEAD:<PRブランチ>` に push するか、指揮役に `gh-merge-base` の修正を求める」を足す
 
 使ったスキル: implement-issue、fix-merge-conflicts、diagnosing-bugs
+
+## 実装者メモ（round 4）
+
+対象 head: 5bc7315b2d71c9b523b7d6662c16f2da3eb0b19f
+
+1. 詰まった箇所: 手順 6: 現在の main の移動元 2 節には round 1 の対応表に無い場所言及が 3 件増えていたため、そのままでは比較本文と `review-exceptions.md` が一致しなかった。3 件を対応表に足して `diff_exit=0` を確かめた
+2. 曖昧だった文: 「対応表に書いた書き換え（場所を指す言及と、段落の先頭の名前の見出し化）だけを移動前の文章に施したものが、`review-exceptions.md` の本文（冒頭の 2 行を除く）と一致する」（Issue #813「受け入れ条件」）
+3. 仮定と解釈: main 取り込み後の一致は、現在の main の移動元 2 節を使って再構成する意味と解釈した。手順 8・9 の主担当継続・reviewer-version・sampling の記述は移動対象外なので SKILL.md に残し、例外本文だけを移す解釈を選んだ
+4. 足りなかった情報・検証手段: 移動元 2 節が取り込み前の main と現在の main で同じことを節の抽出比較で確かめ、不足していた言及は `/tmp/rebuilt-exceptions-current.md` と `/tmp/new-exceptions-body-current.md` の `diff -u` で特定した
+5. 改善案: `docs/agents/implement-issue-details.md` の「手順 6 の詳細」に「例外節を移した PR で main を取り込んだときは、main の移動元の節から比較本文を作り直し、増えた場所言及を対応表に足して `diff_exit=0` を確かめる」を足す
+
+使ったスキル: implement-issue、fix-merge-conflicts、diagnosing-bugs
