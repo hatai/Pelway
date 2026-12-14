@@ -1,14 +1,16 @@
-# main の総点検（Issue #180）。PR の verify（verify.yml）では実行しない重い検査を、
+# main の総点検（Issue #180）。PR の verify（verify.yml）より重い検査を、
 # 毎晩 main に対して実行し、merge 後の main の劣化（テスト・文書検証・依存の健全性）を
 # 翌朝の指揮役の巡回までに検出する。
 #
-# - 対象は PR の verify と重複しない範囲: PostgreSQL を立てた全テスト
+# - 対象は PR より重い検査と毎晩の再検査（verify-test・deny-check は PR でも実行）: PostgreSQL を立てた全テスト
 #   （PR では PELWAY_DATABASE_URL 未設定で飛ぶ DB 結合テストを含む）、hk check --all
 #   （cargo を伴うステップを含む全ステップ。PR の hk-check タスクは cargo を伴わない
 #   3 ステップだけを選ぶ）、cargo deny（コードが変わらなくても新規 advisory で
 #   落ちうる依存の健全性）、v0.7 文書検証
-# - fmt / clippy / fnox / pitchfork / script-test 等は PR の verify が各 PR で
-#   検査済みのためここでは走らせない
+# - mise の個別タスク（fmt / clippy / fnox / pitchfork 等）は PR の verify が
+#   各 PR で検査済みのためここでは走らせない（fmt・clippy 自体は hk-all の
+#   cargo_fmt・cargo_clippy ステップが実行する。script-test は test ジョブが
+#   呼ぶ verify-test の依存に含まれる）
 # - 失敗の通知は notify-grokbot.yml の workflow_run（workflows に nightly を登録）が担う
 # - この workflow に秘密は不要（permissions: contents: read）
 
@@ -37,7 +39,6 @@ env:
   CARGO_INCREMENTAL: "0"
   CARGO_PROFILE_DEV_DEBUG: "0"
   CARGO_PROFILE_TEST_DEBUG: "0"
-  MISE_RUST_MR_BOXINGTON: "0"
   CARGO_TARGET_DIR: ${{ github.workspace }}/target-ci
   CARGO_HTTP_MULTIPLEXING: "false"
   CARGO_NET_RETRY: "10"
@@ -48,8 +49,12 @@ jobs:
   # dev-queue-compare のキュー比較）がここで初めて実際に走る。
   test:
     name: test (cargo test + PostgreSQL)
-    runs-on: ubuntu-24.04
+    runs-on: checklane-4vcpu-ubuntu-2404
     timeout-minutes: 60
+    env:
+      # verify.yml の test ジョブと同じく target/ に戻す（jdx/mr-boxington-action の target ペイロードは
+      # CARGO_TARGET_DIR で移した先を運ばないため）。
+      CARGO_TARGET_DIR: ${{ github.workspace }}/target
     services:
       postgres:
         # docs/research/ の計測と dev-queue-compare の手順例に合わせて 16 系。
@@ -80,39 +85,40 @@ jobs:
 
       # verify.yml と同じ導入（mise 公式 Action・キャッシュなし・--locked）。
       - name: Setup mise (official action)
-        uses: jdx/mise-action@v5.3.0
+        uses: jdx/mise-action@v5.4.0
         with:
-          version: v2026.11.5
+          version: v2026.12.0
           install: true
           install_args: --locked
           cache: false
 
       - name: Assert mise version
-        run: mise --version | grep -q "2026\.11\.5" || { echo "::error::mise version mismatch (expected 2026.11.5)"; exit 1; }
+        run: bash scripts/assert-mise-version.sh 2026.12.0
 
       - name: Trust project config
         run: mise trust
 
-      # crates.io の取得キャッシュ。verify.yml の cargo ジョブと共有する（target は別）。
-      - name: Restore cargo registry cache
-        uses: actions/cache@v6.1.0
+      # mbx のビルドキャッシュ（verify.yml の test ジョブと同じ設定）。ジョブ ID が同じ test のため、
+      # cache-key-suffix も cache-generation も同じになり、verify.yml の test ジョブが main の push で保存した
+      # エントリをそのまま復元する。schedule の run は復元のみで保存しない（Action の既定）。
+      - name: Setup mbx cache (mr-boxington-action)
+        id: mbx
+        uses: jdx/mr-boxington-action@v1.10.0
         with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-          key: ${{ runner.os }}-cargo-registry-${{ hashFiles('Cargo.lock') }}
-          restore-keys: |
-            ${{ runner.os }}-cargo-registry-
+          cache-key-suffix: ${{ github.job }}
+          cache-generation: v1-${{ github.job }}
+          incremental: false
 
-      # ビルド成果物のキャッシュ。ジョブ名 test は verify.yml の test ジョブと同じ
-      # 成果物（cargo test --workspace --locked）を作るためキャッシュを共有する。
-      - name: Restore build cache
-        uses: actions/cache@v6.1.0
-        with:
-          path: target-ci
-          key: ${{ runner.os }}-cargo-target-${{ github.job }}-${{ hashFiles('Cargo.lock', 'mise.toml') }}
-          restore-keys: |
-            ${{ runner.os }}-cargo-target-${{ github.job }}-
+      # 記録用に、Action の出力（mbx の版・キャッシュヒット・保存可否・キー）を 1 行に出す。
+      # 変数名に MBX_ を使わない（mbx は MBX_* を設定名として読むため）。
+      - name: Report mbx cache state
+        env:
+          CACHE_STATE_MBX_VERSION: ${{ steps.mbx.outputs.mbx-version }}
+          CACHE_STATE_HIT: ${{ steps.mbx.outputs.cache-hit }}
+          CACHE_STATE_SAVE: ${{ steps.mbx.outputs.cache-save-eligible }}
+          CACHE_STATE_SAVE_REASON: ${{ steps.mbx.outputs.cache-save-reason }}
+          CACHE_STATE_KEY: ${{ steps.mbx.outputs.cache-primary-key }}
+        run: echo "mbx=${CACHE_STATE_MBX_VERSION} cache-hit=${CACHE_STATE_HIT} save=${CACHE_STATE_SAVE} (${CACHE_STATE_SAVE_REASON}) key=${CACHE_STATE_KEY}"
 
       - name: Fetch dependencies
         run: mise run fetch
@@ -130,8 +136,12 @@ jobs:
   # cargo_fmt / cargo_clippy / cargo_check を含む全ステップを実行する。
   hk-all:
     name: hk check --all (all steps)
-    runs-on: ubuntu-24.04
+    runs-on: checklane-2vcpu-ubuntu-2404
     timeout-minutes: 45
+    env:
+      # このジョブは actions/cache で target-ci を保存・復元する。mbx の OUT_DIR 共有を切り、build script の
+      # 出力を target-ci の中に置いて復元したキャッシュと一致させる（verify.yml の coverage と同じ理由）。
+      MBX_SHARE_OUT_DIR: "0"
     steps:
       - name: Checkout
         uses: actions/checkout@v7.0.1
@@ -144,15 +154,15 @@ jobs:
           sudo DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=5 install -y --no-install-recommends libfontconfig1-dev
 
       - name: Setup mise (official action)
-        uses: jdx/mise-action@v5.3.0
+        uses: jdx/mise-action@v5.4.0
         with:
-          version: v2026.11.5
+          version: v2026.12.0
           install: true
           install_args: --locked
           cache: false
 
       - name: Assert mise version
-        run: mise --version | grep -q "2026\.11\.5" || { echo "::error::mise version mismatch (expected 2026.11.5)"; exit 1; }
+        run: bash scripts/assert-mise-version.sh 2026.12.0
 
       - name: Trust project config
         run: mise trust
@@ -178,6 +188,9 @@ jobs:
       - name: Fetch dependencies
         run: mise run fetch
 
+      - name: Install client dependencies
+        run: mise run client:bootstrap
+
       # cargo_fmt / cargo_clippy / cargo_check を含む全ステップ。
       # cargo を伴う検査が二重に走るのは nightly なので許容する（PR の CI 方針とは別）。
       - name: hk check --all
@@ -187,7 +200,7 @@ jobs:
   # 変わらなくても新規の RustSec advisory で落ちうるため、main に対して毎晩確かめ直す。
   deps:
     name: cargo deny check
-    runs-on: ubuntu-24.04
+    runs-on: checklane-2vcpu-ubuntu-2404
     timeout-minutes: 15
     steps:
       - name: Checkout
@@ -196,15 +209,15 @@ jobs:
           persist-credentials: false
 
       - name: Setup mise (official action)
-        uses: jdx/mise-action@v5.3.0
+        uses: jdx/mise-action@v5.4.0
         with:
-          version: v2026.11.5
+          version: v2026.12.0
           install: true
           install_args: --locked
           cache: false
 
       - name: Assert mise version
-        run: mise --version | grep -q "2026\.11\.5" || { echo "::error::mise version mismatch (expected 2026.11.5)"; exit 1; }
+        run: bash scripts/assert-mise-version.sh 2026.12.0
 
       - name: Trust project config
         run: mise trust
@@ -218,7 +231,7 @@ jobs:
   # それらを not-run として記録し、リポジトリ内で確かめられる検査だけで判定する。
   docs-v07:
     name: v0.7 verification (verify.py)
-    runs-on: ubuntu-24.04
+    runs-on: checklane-2vcpu-ubuntu-2404
     timeout-minutes: 10
     steps:
       - name: Checkout

@@ -46,11 +46,12 @@ check skeleton_stop_conditions "$SK" \
   '| 詳細文書（`docs/agents/implement-issue-details.md`）の節の読む条件に当たったのに、その文書または節を読めない |' \
   'このステップで止まる条件: PR に未解消の `[review-invalid]` の記録が 1 件でもある'
 
-# 飛ばせないステップと優先順位を骨格に明記する。
+# 飛ばせないステップを骨格に明記し、終了した様式への参照は残さない。
 check skeleton_skip_and_priority "$SK" \
   '次のステップを飛ばさない（skip 不可）: 委託の前と Draft の解除の直前の `effective` の確認、委託記録、`Guard:` の行、helper `required-checks` の確認' \
-  '正本は「止まる条件」の表である' \
-  'Pelway の止まる条件と既定（この SKILL.md と詳細文書）が、様式（`docs/agents/start-procedure-format.md` など）の既定より優先する'
+  '正本は「止まる条件」の表である'
+check_absent retired_format_reference_skill "$SK" 'docs/agents/start-procedure-format.md'
+check_absent retired_format_reference_details "$DET" 'docs/agents/start-procedure-format.md'
 
 # 詳細文書は各節に読む条件を持ち、止まる条件を足しも外しもしない。
 check details_read_conditions "$DET" \

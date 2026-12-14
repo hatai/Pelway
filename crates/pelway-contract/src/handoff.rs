@@ -143,18 +143,20 @@ pub struct HandoffRecord {
 }
 
 /// 受け渡し API のエラー（4xx）。どれもカードも受け渡し記録も変えない。
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "serde", serde(tag = "code", rename_all = "snake_case"))]
 pub enum HandoffError {
+    #[error("approval card not found")]
     CardNotFound,
+    #[error("card_id in path and body differ")]
     CardIdMismatch,
     /// 依頼元がカードの現在の担当ではない（既にほかのメンバーへ渡っている等）。
     /// 現在の担当を読み直してから受け渡す。
-    NotCurrentDecider {
-        current: MemberId,
-    },
+    #[error("handoff requester is not the current decider (current: {current})")]
+    NotCurrentDecider { current: MemberId },
     /// 依頼先が依頼元と同じ。受け渡しにならない。
+    #[error("handoff target must differ from the requester")]
     SelfHandoff,
 }
 

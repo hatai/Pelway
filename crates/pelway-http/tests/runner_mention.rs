@@ -226,7 +226,7 @@ fn posted_mention_to_bot_runs_task_to_pending_decision() {
     assert_eq!(status, 200);
 }
 
-/// LLM に届く runner 付きの入口も、待ち受けは 127.0.0.1 だけ。0.0.0.0 などの
+/// LLM に届く runner 付きの入口も、待ち受けは 127.0.0.1 だけ。外部アドレスの
 /// 設定では起動せず（`NotLoopback`）、runner の LLM 経路は外から届かない。
 #[test]
 fn runner_entry_refuses_non_loopback_listen() {
@@ -253,13 +253,14 @@ fn runner_entry_refuses_non_loopback_listen() {
             Arc::clone(&runner),
         )
     };
-    for bad in [
-        "0.0.0.0:0",
-        "[::]:0",
-        "[::1]:0",
-        "127.0.0.2:0",
-        "192.168.0.1:0",
-    ] {
+    let reject_inputs: Vec<String> = std::iter::once("[::1]:0".to_owned())
+        .chain(
+            include_str!("fixtures/non-loopback-addrs.txt")
+                .lines()
+                .map(|ip| format!("{ip}:0")),
+        )
+        .collect();
+    for bad in &reject_inputs {
         let err = serve(bad)
             .err()
             .unwrap_or_else(|| panic!("{bad} で起動してしまう"));
