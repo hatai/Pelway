@@ -6,6 +6,7 @@
 # mr_boxington オプション（cargo を mbx 経由にする）には mise 2026.9.2 以上が必要。
 # それ未満の mise はエラーで停止する（ハード最小値）。
 min_version = "2026.9.2"
+wrappers = { cargo = { command = "mbx", env = { MBX_CARGO_SHIM_MODE = "1" } } }
 
 [settings]
 # このプロジェクトで mise.lock を生成・使用する（ユーザーのグローバル設定に依存しない）。
@@ -20,10 +21,13 @@ lockfile = true
 # 成分名は rustup が一覧に出す名前（llvm-tools）で書く。別名の llvm-tools-preview で書くと、
 # mise は導入済みの成分の一覧に見つけられず、mise exec のたびに rust を入れ直して
 # mise lock の一覧を出す（#596。git hook の出力が毎回約 80 行増える）。
+# rust-analyzer と rust-src は rust-analyzer-mcp の試行（Issue #1121）のための成分。
+# rust-src が無いと rust-analyzer は標準ライブラリを読めず、誤りの診断を出す。
+# 試行で不採用になったときは、この 2 つを components と mise.lock から外して戻す。
 # 1.99.1 は rig-core 0.46 の MSRV（1.97.1）を満たす版（ADR 0008、#95）。
-rust = { version = "1.99.1", mr_boxington = true, components = ["rustfmt", "clippy", "llvm-tools"] }
-mr-boxington = "1.29.2"
-hk = "2.11.1"
+rust = { version = "1.99.1", mr_boxington = true, components = ["rustfmt", "clippy", "llvm-tools", "rust-analyzer", "rust-src"] }
+mr-boxington = "2.0.1"
+hk = "2.16.0"
 fnox = "1.47.0"
 pitchfork = "2.33.1"
 # スペルチェッカ（typos）。git hook（hk.pkl の Builtins.typos ステップ）と
@@ -192,7 +196,7 @@ description = "LLMゲートウェイの測定（#95）。合成データでス�
 run = "cargo run --quiet -p pelway-dev-llm-eval --locked"
 
 [tasks.toolchain-check]
-description = "rustfmt・cargo-clippy・llvm-tools 成分の存在確認（欠けていれば失敗し、暗黙の自動ダウンロードには頼らない）"
+description = "rust.components の全成分の名前の照合（rustup の導入済み一覧と）と、rustfmt・cargo-clippy・llvm-tools の実体の存在確認（欠けていれば失敗し、暗黙の自動ダウンロードには頼らない）"
 run = """
 rustc --version
 cargo --version

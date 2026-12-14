@@ -7,6 +7,14 @@ description: "Pelway のデモのバックエンド（pelway-http の HTTP API �
 
 デモの流れ（チャットで人と AI が案を出し合い、決まった内容からメールの下書きを作る）を、利用者と同じ HTTP の道筋で動かし、証拠を残して合否を出す。機械の部分はこのファイルと同じ場所の `verify-run` が 1 回の run で受け持つ。
 
+駆動面の骨格は次の 3 文書に置く。client-ui の駆動方式や証拠形式を変えるときは、実装の前に該当する文書を読む。
+
+- コマンド面（`launch` / `doctor` / `drive` / `prove` / `cleanup`）: `references/command-surface.md`
+- 証拠形式: `references/evidence-format.md`
+- スキップ報告: `references/skip-reporting.md`
+
+これらは将来の駆動実装が従う契約である。現在実行できる入口は `verify-run` だけで、独立した `launch`・`drive`・`prove`・`cleanup` コマンドはまだ無い。Electron/CDP の可否と駆動方式の推奨は `docs/research/verify-pelway-driving.md` に記録し、最終的な方式選択は hatai の決定を待つ。
+
 ```bash
 .agents/skills/verify-pelway/verify-run --feature decision   --label <Issue 番号など>
 .agents/skills/verify-pelway/verify-run --feature mail-draft --label <Issue 番号など>

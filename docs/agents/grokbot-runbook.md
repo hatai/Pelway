@@ -130,6 +130,7 @@ Trunk Merge Queue への投入は `/trunk merge` のコメントで行う。旧�
 エージェント実行環境では人間名義の `gh` が使えないため、Status の書き込みはホスト側の `conductor-watch.sh` が巡回ごとに処理するキューに渡す。キューディレクトリは `/tmp/pelway-board-queue/`（エージェント環境とホストで同一の `/tmp` を共有している前提）。
 
 - 要求: `<任意の名前>.json` を置く。書き込み途中のファイルを拾わせないよう、`.json` 以外の名前（例: `<名前>.json.tmp`）に書いてから `mv` で置く。中身は `{"issue": <Issue 番号>, "status": "<Status 名>"}` または `{"item_id": "<project item id>", "status": "<Status 名>"}`。`issue` と `item_id` はどちらか 1 つだけ。Status 名はこの節の先頭の選択肢（Backlog・Todo・Working・In review・Changes requested・Ready to merge・Needs human・Done）のいずれか。それ以外のキー・値を持つ要求は失敗になる
+- 例外的に、agent-gh-resign の付け替え後検証の食い違いだけは `{"kind":"resign-alert","repo":"<owner/repo>","branch":"<branch>","reason":"head-mismatch|tree-mismatch","expected":"<hex|unreadable>","actual":"<hex|unreadable>"}` の形を受け付ける。これは Status を変えず、値を検証してから `RESIGN alert <owner/repo> <branch> reason=<reason> expected=<expected> actual=<actual>` の行を巡回出力に残す。巡回はこの行を検知のきっかけとしてだけ使い、ブランチの実態は GitHub で確かめる
 - 結果の確認: 処理された要求ファイルは消え、同名の `<名前>.done`（成功）または `<名前>.error`（失敗。中身は理由を持つ結果 JSON）が残る。巡回出力にも `QUEUE <名前> done|error` の行が出る。gh が失敗したときは、stderr の空でない 1 行目を秘密を伏せて結果 JSON の `detail` と巡回出力の `detail=` に残し、結果 JSON には `rc` も残す。gh を起動できないとき、または gh の応答がタイムアウトしたときは `detail` は `gh invocation failed`、`rc` は `-1` になる
 - 失敗の種類と gh 呼び出しの関係は 2 段で決まる。第 1 段（JSON の形式・許可キー・Status 名・対象指定の検証）で落ちる要求は gh を一切呼ばない。第 2 段（Issue 番号→item id、Status 名→選択肢 id の解決）では `gh project` の `view`・`field-list`・`item-list` の読み取りを使い、解決できない要求は `item-edit` を呼ばず `.error` にする。読み取り失敗の理由は `gh-read-view`・`gh-read-field-list`・`item-list` に分かれる。書き込みは `item-edit` だけで、完全に解決できた要求にだけ実行する
 - 失敗は再試行しない。やり直すときは新しい `.json` を置く
@@ -255,6 +256,26 @@ hatai への報告は、変化があった回だけ出す。変化は、判断�
 }
 ```
 
+レビューのスレッドでは、`modelSelection.instanceId` にレビュー専用インスタンスの実値 `codex_review`・`claude_review`・`devin_review` を書き、`modelSelection.model` も必ず一緒に書く。汎用インスタンスの `codex`・`claude` はレビューに使わない。現行の実値は main の承認済みの版の `agent-team.toml` の `[agents.<担当>].instance.review` と一致していることを起動のたびに確かめ、一致しなければ起動しない。インスタンス名を変えるときは、`agent-team.toml`・`docs/dev-environment.md`・`implement-issue`・`command-team`・`docs/agents/grokbot-runbook.md`・文言 pin を同じ PR でそろえる。起動の前に汎用インスタンスを指定しようとしていることに気づいたときも起動しない。誤って汎用インスタンスで立ったレビューは、委託環境に公開された T3 の GitHub 変更ツールを review-pr の起動時チェックが見つけ、`設定の不備` で止まる。`auto`・`full-access` に変えたり、ツール公開を回避したりして再送せず、投稿の有無を確かめて `[review-invalid]` の記録・停止の手順に従う。
+
+レビュースレッドを `t3_thread_launch` で立てるときの引数の例。Claude では `modelSelection.instanceId` を `claude_review`、ブランチを `review/<M>-c<k>`、割り当ての行の `agent=` を `claude` に換える。Devin CLI では `modelSelection.instanceId` を `devin_review`、ブランチを `review/<M>-d<k>`、割り当ての行の `agent=` を `devin` に換え、`runtimeMode` を `approval-required` に換え（割り当ての行の `runtimeMode=` も `approval-required`）、`modelSelection.options` には `mode` だけを入れる。
+
+```json
+{
+  "title": "[レビュー] PR #<M> <要約>",
+  "projectId": "e73c7c04-fd96-49c9-a3d0-71aa74f9ee3f",
+  "modelSelection": {
+    "instanceId": "codex_review",
+    "model": "<モデル名>",
+    "options": {"<effort.option>": "<effort>"}
+  },
+  "runtimeMode": "auto-accept-edits",
+  "workspaceStrategy": {"type": "worktree", "branch": "review/<M>-<k>", "baseRef": "main"},
+  "message": "PR #<M> をレビューする。skill review-pr に従う。\nAssigned: role=review agent=codex model=<モデル名> effort=<effort> runtimeMode=auto-accept-edits security=yes run=<委託記録のコメント ID>",
+  "clientRequestId": "<新しく作る一意の ID>"
+}
+```
+
 動いているスレッドに指示を送る `t3_thread_send` の引数の例（`threadId` と `message` は必須。`mode` は `auto`・`queue`・`steer`・`restart` のどれかで、実行中のスレッドへの新しい指示には `queue` を使う）:
 
 ```json
@@ -316,7 +337,7 @@ t3 thread start --provider <provider> --model <モデル> --worktree origin/<PR�
 
 新しいスレッドへの最初の指示と、修正 round の子への依頼文には、対象の PR の番号（PR がまだ無ければ Issue の番号）、PR ブランチ名と、取り込み・push の形（`scripts/agent-gh dev git fetch origin <PRブランチ>` で `origin/<PRブランチ>` を取り、`scripts/agent-gh dev git push origin HEAD:<PRブランチ>` で push する）を入れる。PR がまだ無いときは、Draft PR を `scripts/agent-gh dev pr create --draft --head <PRブランチ>` で作り、作成後の `headRefName` が `<PRブランチ>` と同じことを確かめることも入れる（skill `implement-issue` の手順 7）。ローカルのブランチ名が PR ブランチと違うため、`git push origin HEAD` では `origin` に `<PRブランチ>-r<N>` の脇のブランチができるだけで、PR の head は動かない。
 
-新しいスレッドの最初の作業は、upstream を PR ブランチに向けること（`scripts/agent-gh` が明示した push 先を `agent-gh-resign` へ渡すため、`HEAD:<PRブランチ>` の形では upstream は署名対象に関係しない。ただし push 先を省略した形（refspec 無しの push など）では upstream が署名対象の fallback になるため、事故に備えて upstream も `<PRブランチ>-r<N>` ではなく PR ブランチに揃える）:
+新しいスレッドの最初の作業は、upstream を PR ブランチに向けること（`scripts/agent-gh` が明示した push 先を `agent-gh-resign` へ渡すため、`HEAD:<PRブランチ>` の形では upstream は署名対象に関係しない。ただし push 先を省略した形（refspec 無しの push など）では、実際の push repository を登録済み remote 名として upstream の remote と照合できるときだけ upstream が署名対象の fallback になるため、事故に備えて upstream も `<PRブランチ>-r<N>` ではなく PR ブランチに揃える。`--repo`・明示 remote・`branch.<branch>.pushRemote`・`remote.pushDefault` が upstream と違う形、URL など確定できない形は署名なしで残る。remote の fetch URL と push URL が違うときは、両方が同じ GitHub リポジトリと URL から確かめられる場合だけ再署名し、確かめられなければ署名なしで残る）:
 
 ```
 git branch --set-upstream-to=origin/<PRブランチ>
@@ -339,17 +360,17 @@ scripts/agent-gh dev git push origin HEAD:<PRブランチ>
 レビュースレッドを次の内容で立てる（`t3 thread start` の形で書くが、権限を指定するため実際は MCP または `t3_thread_launch` で立てる）。立てる前に `scripts/agent-team-config effective <login>` を実行し、その JSON の `missing` を確かめる（読み方は下のモデル選択と同じ: 土台は main の承認済みの版、local とスクリプトは本体の checkout の版）。対象 PR の現在の head に codex の有効な Approve がまだ無く `missing` に codex があるときの扱いは、優先順位の表で選ばれた担当にかかわらず skill `command-team` の「マージ」の codex 担当の条件に従う（人間への上げ方は 7 のエスカレーション）。`missing` に codex が無くても、立てようとしているレビュー担当が `missing` にあるときは委託記録もスレッドも残さない。判定は JSON の `missing`（または `developers.<login>.use`）で行い、`slots.json` の記録や標準エラーの警告では確かめない。`effective` を実行できない・出力を読めないときも委託しない。確かめられたあと、対象 PR に委託記録（`[review-request] head: <SHA> to: <担当>`）を `scripts/agent-gh dev` で残し、そのコメント ID を、指示の 2 行目の割り当ての行の `run=` に書く（割り当ての行は skill `command-team` の「決まり」、記録と投稿の結び付けは skill `implement-issue` の手順 8 の「委託記録」と「実行の投稿」の段落）。
 
 ```
-t3 thread start --provider <Codex のレビュー用インスタンス> --model <skill command-team の「Codex のモデル」で選んだモデル> --worktree main --branch review/<M>-<k> --title "[レビュー] PR #<M> <要約>" <Pelway のパス> "PR #<M> をレビューする。skill review-pr に従う。
+t3 thread start --provider codex_review --model <skill command-team の「Codex のモデル」で選んだモデル> --worktree main --branch review/<M>-<k> --title "[レビュー] PR #<M> <要約>" <Pelway のパス> "PR #<M> をレビューする。skill review-pr に従う。
 Assigned: role=review agent=codex model=<モデル名> effort=<effort> runtimeMode=auto-accept-edits security=yes run=<委託記録のコメント ID>"
 ```
 
 Codex と Claude のレビュースレッドを立てるときは（T3 Connect の MCP でも `t3_thread_launch` でも）、権限（`runtimeMode`）を `auto-accept-edits` にする（Devin CLI は下のとおり `approval-required` を指定する）。`full-access` で立てると、コマンドが sandbox の外で動き、ネットワークの制限が効かない。`auto-accept-edits` で立てられないときも `auto`・`full-access` に変えず、立てずに 7 のエスカレーションにする（Issue が無いときの形も 7 にある）。指揮役のレビュースレッド（指揮役自身の PR・外部投入）は `delegate_task` で委託しない（子タスクの worktree は委託元のコミットから作られ、下の `main` 起点の決まりを満たせないため）。`delegate_task` での委託は実装担当の手順（skill `implement-issue` の手順 8）で、指揮役が実装担当の代わりに委託するときは、委託元のスレッドの worktree が `main` のコミットにあることを確かめてから行う。`t3 thread start` には権限を指定するフラグが無いので、レビュースレッドは MCP か `t3_thread_launch` で立てる。
 
-Codex のレビュー用インスタンス（`agent-team.toml` の `[agents.codex].instance.review`）は、ネットワークを GitHub だけに絞った Codex（`docs/dev-environment.md` の「レビュー担当の Codex」）。`<k>` はその PR のレビュースレッドの通し番号（1 から）。worktree は必ず `main` から作る（レビュー担当は worktree の `scripts/agent-gh` を使うため、PR やほかのブランチの版を使わない）。
+Codex のレビュー用インスタンスは `codex_review`、Claude のレビュー用インスタンスは `claude_review`、Devin CLI のレビュー用インスタンスは `devin_review` で、汎用インスタンスの `codex`・`claude` はレビューに使わない。これらの実値は main の承認済みの版の `agent-team.toml` の `[agents.<担当>].instance.review` と一致していることを起動のたびに確かめる。Codex のレビュー用インスタンスは、ネットワークを GitHub だけに絞った Codex（`docs/dev-environment.md` の「レビュー担当の Codex」）。`<k>` はその PR のレビュースレッドの通し番号（1 から）。worktree は必ず `main` から作る（レビュー担当は worktree の `scripts/agent-gh` を使うため、PR やほかのブランチの版を使わない）。
 
 レビュー担当（誰に付けるか）と effort は skill `command-team` の「レビュー担当と effort」で決める。`--provider` は main の承認済みの版の `agent-team.toml` の `[agents.<担当>].instance.review` から、`--model` は開発者の `agent-team.local.toml` を重ねた結果（`scripts/agent-team-config effective <login>`。土台は main の承認済みの版、local とスクリプトは本体の checkout の版 —— skill `implement-issue` の手順 8 と同じ読み方）の `[agents.<担当>].models` から読む（この出力の `missing` にその担当があるときも起動を止める。読めなければ起動を止める。読んだ `instance.review` が main の最新の版の `docs/dev-environment.md`（読めなければ起動を止める）の「レビュー担当の Codex」「レビュー担当の Claude」「レビュー担当の Devin CLI」の節が名指すインスタンスと一致しなければ起動を止める）。Claude のレビュースレッドはブランチを `review/<M>-c<k>` にし、同じく `auto-accept-edits` で立てる。Devin CLI のレビュースレッドはブランチを `review/<M>-d<k>` にする。Devin CLI のレビュー用インスタンスには runtimeMode `approval-required` を指定し、モデルオプションは `mode` だけを受け付ける。sandbox のため権限モードは Autonomous 一択で、`bypass` は使わない。effort の option は Devin CLI のレビュー用インスタンスには渡せない。レビューを立てる指示の `Assigned:` の行の `runtimeMode=` には、実際に渡す runtimeMode と同じ値を書く。
 
-レビュー担当は、スレッドの指示とは別に、開始時に fail-closed のツール一覧チェックを行う（開始時に渡されたツール名の一覧を記録し、merge・Issue の変更・comment などの書き込み系ツールが含まれる、または一覧が読めないときは何もせず終了する。チェックの本体は skill `review-pr` の「決まり」）。チェックに失敗したレビュー（`verdict: failed` で `error:` が `設定の不備:` で始まるもの）は結果を採用しない（「5. イベントごとの対応」の表のとおり、立て直さずに 7 のエスカレーションにする。投稿済みのレビューの数え方は skill `command-team` の「hatai のレビューの扱い」の「有効な Approve」が正本）。
+レビュー担当は、スレッドの指示とは別に、開始時に fail-closed のツール一覧チェックを行う（開始時に渡されたツール名の一覧を記録し、merge・Issue の変更・comment などの書き込み系ツールが含まれる、または一覧が読めないときは何もせず終了する。ただし `docs/dev-environment.md` の「T3 設定で有効化した MCP サーバーの扱い」の表に載るサーバー由来のツールは、一覧に見えることだけでは設定の不備にせず、レビューでは使わない。チェックの本体は skill `review-pr` の「決まり」）。チェックに失敗したレビュー（`verdict: failed` で `error:` が `設定の不備:` で始まるもの）は結果を採用しない（「5. イベントごとの対応」の表のとおり、立て直さずに 7 のエスカレーションにする。投稿済みのレビューの数え方は skill `command-team` の「hatai のレビューの扱い」の「有効な Approve」が正本）。
 
 主 PR のレビュー委託・再委託の証跡は、実装担当が対象 PR に残す委託記録コメント（「2. ボードと巡回」の「主 PR と委託記録」）で追う。
 

@@ -42,7 +42,7 @@ App は 2 つに分ける。同じ名義では自分の PR を Approve できな
 1. `ready-for-agent` の付いた Issue は、ボードの組み込みワークフロー（Auto-add、フィルタ `is:issue label:ready-for-agent`）で Backlog に載る。人間がカードを Backlog から Todo へ動かしたものが処理対象になる（Todo が処理の待ち行列を兼ねる）
 2. 指揮役は巡回で、ボードの Todo のカードを並び順に読み、`ready-for-agent` の付いたものから順に `agent:working` を付けて実装スレッドへ割り当てる（`ready-for-agent` は着手後も外さない。巡回の手順は runbook の「ボードと巡回」）
 3. 実装スレッドは skill `implement-issue` に従い、`pelway-dev` の名義でブランチ `agent/<issue番号>-<slug>` に push し、Draft PR（本文に `Closes #<issue番号>`）を作る
-4. 実装スレッドは、Draft PR の必須チェックが通り次第、自分でレビューを委託する（`delegate_task`。手順は skill `implement-issue`）。主担当の継続の 2 週間試行が有効な期間は、PR ごとの主担当・副担当の指名、継続、交代理由、引き継ぎ台帳を skill `command-team` の「主担当の継続（Issue #1028 の試行）」に従って扱う。レビュー委託の子は skill `review-pr` に従い、PR に Approve か Request changes を投稿する。レビュー担当は開始時に fail-closed のツール一覧チェック（渡されたツール名の一覧を記録し、書き込み系ツールが含まれる、または一覧が読めないときは何もせず終了する）を行い、チェックに失敗したレビューは結果を採用しない（投稿済みのレビューの数え方は skill `command-team` の「hatai のレビューの扱い」の「有効な Approve」が正本）
+4. 実装スレッドは、Draft PR では verify.yml のドラフト抑止で必須チェックが `skipping` になるため、CI の完了を待たず、ローカルの verify と pr-size を通した head で自分でレビューを委託する（`delegate_task`。手順は skill `implement-issue`）。主担当の継続の 2 週間試行が有効な期間は、PR ごとの主担当・副担当の指名、継続、交代理由、引き継ぎ台帳を skill `command-team` の「主担当の継続（Issue #1028 の試行）」に従って扱う。レビュー委託の子は skill `review-pr` に従い、PR に Approve か Request changes を投稿する。レビュー担当は開始時に fail-closed のツール一覧チェック（渡されたツール名の一覧を記録し、書き込み系ツールが含まれる、または一覧が読めないときは何もせず終了する。ただし `docs/dev-environment.md` の「T3 設定で有効化した MCP サーバーの扱い」の表に載るサーバー由来のツールは、一覧に見えることだけでは設定の不備にせず、レビューでは使わない。）を行い、チェックに失敗したレビューは結果を採用しない（投稿済みのレビューの数え方は skill `command-team` の「hatai のレビューの扱い」の「有効な Approve」が正本）
 5. Request changes なら、実装スレッドが must-fix を直すか、読んで確かめられる根拠を付けて反論して（反論の形は skill `implement-issue` の手順 9、撤回の基準は skill `review-pr` の手順 2）、push し、レビューを再委託する（修正とレビューの繰り返しは実装スレッドの内側で回し、指揮役を経由しない）。must-fix が残る限りこの繰り返しを続け、ラウンドの回数では止めない（ラウンドの数え方は skill `command-team` の「レビューのラウンド」）。force push・PR のマージ・pr-size の例外が必要なとき、`pelway-dev` に Workflows 権限が無いのに `.github/workflows/` の push が必要なときは、回数とは別に hatai の判断を待つ。round 4 以降のセキュリティ停止（skill `command-team` の「レビューのラウンド」）も回数とは別に止まる。セキュリティ領域の must-fix に反論して「残る」となったときも、回数に関わらず hatai の判断を待つ。止まり方は skill `implement-issue`
 6. Approve されたら、実装担当が自分で `pr ready` で Draft を解除する。Approve のレビューに `[文書のずれ]` の nit が残っていれば、先に直してレビューを再委託する（skill `implement-issue` の手順 9）（レビュー担当の App には Draft を解除する権限がない）し、終わりの報告をする。人間（hatai）のレビューの指摘は、指揮役が `t3 thread send` で実装スレッドに伝える
 7. Approve と必須チェックがそろったら、QA が同じ SHA で独立に確かめ、SHA と run を書いた合格コメントを PR に残す（`docs/agents/qa-checklist.md`）。skill `command-team` の「マージ」の「キューに投入する条件」（有効な Approve、その委託の結果の確定、PR に `needs-human` が無いこと、必須チェック、同じ SHA の QA の合格、admin マージの対象に当たらないことなど。条件の正本はその節）をすべて確かめてから、ケース A・ケース B のどちらの手順かで Trunk Merge Queue に投入する。admin マージの対象に当たる PR は投入せず hatai に回す。QA が確かめるまでは合格として扱わない
@@ -54,6 +54,16 @@ App は 2 つに分ける。同じ名義では自分の PR を Approve できな
 2. 調査スレッドは原因の調査と報告（skill `investigate-bug` の手順 5）までを担い、修正のコードは書かない。報告は `docs/worklogs/bugs/<slug>/report.md` に書き、そのファイルだけの Draft PR（ブランチ `agent/investigate-<slug>`）として残す
 3. 指揮役は報告の PR で報告を確認して起票可否を判断し、起票するときは skill `write-issue` で行う（判断の詳細は `docs/agents/command-team-details.md` の「調査（入口B）」）。人間は `ready-for-agent` で承認し、入口A の流れに合流する。報告の PR は起票の可否にかかわらずレビューを経てマージされ、報告が main に残る。このレビューは指揮役がレビュースレッドを立てて行う（実装担当のレビュー委託の対象外。調査スレッドは調査に専念させる）
 4. 実装は、調査を担ったスレッドへの役割の追加としては行わない。実装スレッドとして割り当て替える（「役割と GitHub 上の名義」の役割の変更の原則）
+
+## レビュー指摘の作法
+
+レビュー指摘の粒度と対象の正本はこの節とする。レビュー担当はこの節に従い、指揮役は収束判定でこの節を使う。
+
+- 指摘はパターン単位で付ける。同じ原因で同じ直し方になる実例は 1 件の指摘に束ね、代表例と確認した範囲を書く。実例ごとに指摘を分けない。個別の手順が実例ごとの判定を求めるときは、束ねた 1 件の指摘の中に該当する実例をすべて列挙し、実例ごとの判定を明記する。
+- 後続ラウンドで新たにレビューするのは新規変更とその影響先だけとする。未解消の指摘は解消確認に限り、解決済みの指摘は、根拠が変わったときだけ再び取り上げ、それ以外では蒸し返さない。この決まりは、差分外の場所に現れたとしても PR の変更で起きた正しさ・安全性の欠陥を黙認する意味ではない。受け入れ条件・必須チェック・PR の作成者の確認は毎ラウンド行い、round 2 以降の再確認と履歴が分岐したときの全体確認は skill `review-pr` の手順 2 の規則に従う。
+- その PR の must-fix に数える問題は、PR が入れたものだけとする。既存問題は、この PR が悪化させたか受け入れ条件を壊した場合に限って must-fix にし、そうでなければ別 Issue または PR 外の所見として扱う。この箇条は must-fix の対象だけを定め、nit の対象は定めない。
+
+round 2 以降の確認範囲の記録方法と nit の分類・処理はこの節では定義しない。再設計 v3 の段構成と nit 規則の運用手順への正本化は Issue #1031 の範囲とし、この節はその規則を置き換えない。`[文書のずれ]` を含む nit の現行の扱い（範囲外の所見の nit への併記を含む）は、skill `review-pr`・`implement-issue` と skill `command-team` の既存の節に従う。
 
 ## 制約
 
@@ -166,7 +176,7 @@ local を置く場所: 本体の checkout に置くと worktree 作成時に `sc
 - レビュー担当は PR のコードを実行しない。PR の head は worktree に取り出さずに読み、verify と pr-size は PR のチェック（CI）の結果で判断する（PR のコードはレビュー担当の秘密鍵を読めるため）
 - 通常の PR のレビューは、実装担当のスレッドが `delegate_task` でレビュー専用プロバイダーの子タスクとして委託する（`role: "review"`、権限は Codex・Claude では `auto-accept-edits`、Devin CLI では `approval-required`、worktree は独立 checkout。手順は skill `implement-issue`）。委託の子がレビュー専用プロバイダーの sandbox（ネットワークを GitHub だけに絞る権限プロファイル）を継承することを、`docs/dev-environment.md` の確認手順で確かめてから使う
 - 指揮役が立てるレビュースレッド（指揮役自身の PR・外部投入）は、従来どおりトップレベルのスレッドとして worktree を main から立てる（runbook の「レビューを始める」）
-- レビュースレッドは Codex のレビュー用インスタンス（`agent-team.toml` の `[agents.codex].instance.review`）で動かす。ネットワークは `api.github.com` と `github.com` だけに絞る（Codex の `network_proxy` と、レビュー担当専用の home `~/.codex-review/config.toml` の権限プロファイル `review`。T3 の MCP サーバーと Codex の GitHub 連携もこの home で止める。設定は `docs/dev-environment.md` の「レビュー担当の Codex」）
+- レビュースレッドは Codex のレビュー用インスタンス（`agent-team.toml` の `[agents.codex].instance.review`）で動かす。ネットワークは `api.github.com` と `github.com` だけに絞る（Codex の `network_proxy` と、レビュー担当専用の home `~/.codex-review/config.toml` の権限プロファイル `review`。T3 本体の MCP サーバーと Codex の GitHub 連携もこの home で止める。設定は `docs/dev-environment.md` の「レビュー担当の Codex」）
 - Codex のレビュースレッドは T3 の権限 `auto-accept-edits`（Codex の `workspaceWrite`）で立てる。`full-access` ではコマンドが sandbox の外で動き、ネットワークの制限が効かない。この権限では `.git` が読み取り専用になるので、PR の側のファイルは GitHub API で読む
 - Claude のレビュースレッドは Claude のレビュー用インスタンス（`agent-team.toml` の `[agents.claude].instance.review`）で動かす。skill `review-pr` をそのまま使い、使えるコマンドを読み取り系の `git` と `scripts/agent-gh review` に絞り、ネットワークを `api.github.com` と `github.com` だけに絞る。設定と確認の方法は `docs/dev-environment.md` の「レビュー担当の Claude」。確認が済むまでは使わない
 - Devin CLI のレビュースレッドは Devin CLI のレビュー用インスタンス（`agent-team.toml` の `[agents.devin].instance.review`）で動かす。skill `review-pr` をそのまま使い、T3 の runtimeMode は `approval-required` にする。Devin CLI 公式 sandbox の権限モードは Autonomous 一択になる（`bypass` は使わない）。このインスタンスは起動ラッパーで `DEVIN_SANDBOX=true` と専用設定（ドメイン許可リスト・permissions deny）を付けて立ち上がり、GitHub 以外への通信とワークスペース外への書き込みを実行時に遮断する。仕組みと採用の条件（確認の記録）は `docs/dev-environment.md` の「レビュー担当の Devin CLI」

@@ -20,6 +20,29 @@ check() {
   done
 }
 
+# section_text <file> <heading> — file から heading のレベル 2 節だけを取り出す。
+section_text() {
+  local file="$1" heading="$2"
+  awk -v heading="$heading" '
+    index($0, heading) == 1 { in_section = 1; print; next }
+    in_section && /^## / { exit }
+    in_section { print }
+  ' "$ROOT/$file"
+}
+
+# check_section <name> <file> <heading> <pattern...> — すべての pattern が節の中にあれば合格。
+check_section() {
+  local name="$1" file="$2" heading="$3"
+  shift 3
+  local text p
+  text="$(section_text "$file" "$heading")"
+  for p in "$@"; do
+    if ! grep -qF -- "$p" <<<"$text"; then
+      failures+=("$name: $file の $heading に無い: $p")
+    fi
+  done
+}
+
 # 2 回目以降のレビューは前回の sha からの差分と前回の must-fix を見る。差分の外は nit か PR 外の所見。
 check review_rereview_scope .agents/skills/review-pr/SKILL.md \
   '前回レビューした sha（`Reviewed:` の行）から今の head までの差分と、前回の must-fix が直ったかを見る' \
@@ -78,13 +101,37 @@ check implementer_delegate_block .agents/skills/implement-issue/SKILL.md \
   '`runtimeMode` は Codex・Claude では `auto-accept-edits`、Devin CLI では `approval-required` にする' \
   '"isolation": "worktree"' \
   '"role": "review"' \
-  '"providerInstanceId": "<agent-team.toml の instance.review>"'
+  '"providerInstanceId": "codex_review"'
 check conductor_delegate_block .agents/skills/command-team/SKILL.md \
   '"runtimeMode": "<レビュー担当の runtimeMode>"' \
   '`runtimeMode` は Codex・Claude では `auto-accept-edits`、Devin CLI では `approval-required` にする' \
   '"isolation": "worktree"' \
   '"role": "review"' \
-  '"providerInstanceId": "<agent-team.toml の instance.review>"'
+  '"providerInstanceId": "codex_review"'
+
+# Codex・Claude・Devin CLI のレビューは、レビュー専用インスタンスの実値で委託・起動する。
+# 汎用インスタンスを使わないこと、誤って立ったときの起動時チェックと停止手順を 3 文書にそろえる（Issue #844）。
+check review_instance_values_implement .agents/skills/implement-issue/SKILL.md \
+  'Codex・Claude・Devin CLI のレビューでは、`target.providerInstanceId` にレビュー専用インスタンスの実値 `codex_review`・`claude_review`・`devin_review` を書き、`target.model` も必ず一緒に書く。' \
+  '汎用インスタンスの `codex`・`claude` はレビューに使わない。' \
+  '誤って汎用インスタンスで立ったレビューは、委託環境に公開された T3 の GitHub 変更ツールを review-pr の起動時チェックが見つけ、`設定の不備` で止まる。' \
+  '`auto`・`full-access` に変えたり、ツール公開を回避したりして再送せず、投稿の有無を確かめて `[review-invalid]` の記録・停止の手順に従う。' \
+  'インスタンス名を変えるときは、`agent-team.toml`・`docs/dev-environment.md`・`implement-issue`・`command-team`・`docs/agents/grokbot-runbook.md`・文言 pin を同じ PR でそろえる。'
+check review_instance_values_command_team .agents/skills/command-team/SKILL.md \
+  'Codex・Claude・Devin CLI のレビューでは、`target.providerInstanceId` にレビュー専用インスタンスの実値 `codex_review`・`claude_review`・`devin_review` を書き、`target.model` も必ず一緒に書く。' \
+  '汎用インスタンスの `codex`・`claude` はレビューに使わない。' \
+  '誤って汎用インスタンスで立ったレビューは、委託環境に公開された T3 の GitHub 変更ツールを review-pr の起動時チェックが見つけ、`設定の不備` で止まる。' \
+  '`auto`・`full-access` に変えたり、ツール公開を回避したりして再送せず、投稿の有無を確かめて `[review-invalid]` の記録・停止の手順に従う。' \
+  'インスタンス名を変えるときは、`agent-team.toml`・`docs/dev-environment.md`・`implement-issue`・`command-team`・`docs/agents/grokbot-runbook.md`・文言 pin を同じ PR でそろえる。'
+check review_instance_values_runbook docs/agents/grokbot-runbook.md \
+  'レビューのスレッドでは、`modelSelection.instanceId` にレビュー専用インスタンスの実値 `codex_review`・`claude_review`・`devin_review` を書き、`modelSelection.model` も必ず一緒に書く。' \
+  '汎用インスタンスの `codex`・`claude` はレビューに使わない。' \
+  't3 thread start --provider codex_review --model' \
+  'レビュースレッドを `t3_thread_launch` で立てるときの引数の例。Claude では `modelSelection.instanceId` を `claude_review`、ブランチを `review/<M>-c<k>`、割り当ての行の `agent=` を `claude` に換える。Devin CLI では `modelSelection.instanceId` を `devin_review`、ブランチを `review/<M>-d<k>`、割り当ての行の `agent=` を `devin` に換え、`runtimeMode` を `approval-required` に換え（割り当ての行の `runtimeMode=` も `approval-required`）、`modelSelection.options` には `mode` だけを入れる。' \
+  'Codex のレビュー用インスタンスは `codex_review`、Claude のレビュー用インスタンスは `claude_review`、Devin CLI のレビュー用インスタンスは `devin_review` で、汎用インスタンスの `codex`・`claude` はレビューに使わない。' \
+  '誤って汎用インスタンスで立ったレビューは、委託環境に公開された T3 の GitHub 変更ツールを review-pr の起動時チェックが見つけ、`設定の不備` で止まる。' \
+  '`auto`・`full-access` に変えたり、ツール公開を回避したりして再送せず、投稿の有無を確かめて `[review-invalid]` の記録・停止の手順に従う。' \
+  'インスタンス名を変えるときは、`agent-team.toml`・`docs/dev-environment.md`・`implement-issue`・`command-team`・`docs/agents/grokbot-runbook.md`・文言 pin を同じ PR でそろえる。'
 
 # レビュー担当が runtimeMode を照合できるよう、Assigned 行にも値を載せる（PR #1052 round 1 の指摘）。
 check assigned_runtime_implement .agents/skills/implement-issue/SKILL.md \
@@ -149,6 +196,63 @@ check fail_closed_spec docs/superpowers/specs/agent-team.md \
   'fail-closed のツール一覧チェック' \
   '結果を採用しない' \
   '投稿済みのレビュー'
+
+# T3 設定で有効化した MCP サーバー由来のツールは、正本の表に載るサーバーだけを
+# 一覧上の対象外にし、使用禁止は維持する（Issue #1157）。T3 本体のサーバーと表に無い
+# サーバーは対象外にしない。いずれも文言の存在確認で、意味はレビューで引用を読んで判定する。
+check t3_mcp_exception_review_pr .agents/skills/review-pr/SKILL.md \
+  'T3 設定で有効化した MCP サーバーの扱い' \
+  '一覧に見えることだけでは設定の不備にしないが、レビューでは使わない' \
+  '`mcp__<server>__` の接頭辞と完全一致するかで照合する' \
+  'Devin CLI の汎用 MCP ツールでは、`mcp_list_tools`・`mcp_list_servers` の結果に出るサーバー名を同じ表と照合する' \
+  'T3 本体の MCP サーバー（`t3-code`・`t3-code-direct`）由来のツールは、この例外に含めない'
+check t3_mcp_exception_dev_env docs/dev-environment.md \
+  '## T3 設定で有効化した MCP サーバーの扱い' \
+  '| `checklane` |' \
+  '対象サーバー名の正本' \
+  '`mcp__<server>__<tool>`' \
+  '`mcp__<server>__` の接頭辞と完全一致するかで照合する' \
+  'レビューでそのツールを使うことは禁止'
+check_section t3_mcp_exception_codex_section docs/dev-environment.md '## レビュー担当の Codex（codex_review）' \
+  'fail-closed チェックで一覧に見えることだけでは設定の不備にしないのは、「T3 設定で有効化した MCP サーバーの扱い」の表に載るサーバーだけである' \
+  'T3 設定で有効化した MCP サーバー由来の `mcp__<server>__<tool>` は、「T3 設定で有効化した MCP サーバーの扱い」の表とサーバー名が一致するものだけ一覧に残ってよいが、確認でもレビューでも呼び出さない'
+check_section t3_mcp_exception_claude_section docs/dev-environment.md '## レビュー担当の Claude（claude_review）' \
+  'T3 設定で有効化した MCP サーバー由来の `mcp__<server>__<tool>` は、「T3 設定で有効化した MCP サーバーの扱い」の表とサーバー名が一致するものだけ一覧に残ってよいが、確認でもレビューでも呼び出さない' \
+  '表に無いサーバーのツールは無いこと'
+check_section t3_mcp_exception_devin_section docs/dev-environment.md '## レビュー担当の Devin CLI（devin_review）' \
+  '接続している MCP サーバーが `t3-code` と「T3 設定で有効化した MCP サーバーの扱い」の表に載るサーバーだけである' \
+  '期待する状態ではサーバーは `t3-code` と「T3 設定で有効化した MCP サーバーの扱い」の表に載るサーバーだけ'
+check t3_mcp_exception_devin_deny_basis_review_pr .agents/skills/review-pr/SKILL.md \
+  '1 サーバーの実測で全サーバーに効く根拠が `docs/dev-environment.md` の「MCP ツール呼び出し拒否の根拠」にあり' \
+  '次の 4 つがそろっていることを根拠に (2)・(3) が満たされているとみなす' \
+  '「確認手順の結果」で `汎用 MCP ツールの呼び出し拒否` の記録が運用する CLI 版と同じ版を明示していること' \
+  '「MCP ツール呼び出し拒否の根拠」で同じ版の権限文書と Deny 記録が結び付けられていること'
+check t3_mcp_exception_devin_deny_basis_dev_env docs/dev-environment.md \
+  '### MCP ツール呼び出し拒否の根拠' \
+  '運用する `devin_review` の Devin CLI と同じ版でそろえる' \
+  '「確認手順の結果」で `汎用 MCP ツールの呼び出し拒否` の記録が運用する CLI 版と同じ版を明示していること' \
+  '「MCP ツール呼び出し拒否の根拠」で同じ版の権限文書と Deny 記録が結び付けられていること' \
+  '`devin_20261213-163332_1473622.log`' \
+  'ログの 86 行目の `Created new session: neat-xylophone`' \
+  '`devin_review` の測定セッションに結び付く' \
+  'ログの 4 行目は `version=3000.17.16 commit=fd34b432f577`' \
+  '11 行目は `ACP server PID: 1473622`' \
+  '127 行目は `Permission decision for tool mcp__t3-code__orchestrator_capabilities: auto-decided Some(Deny) by cog`' \
+  '実測で確認した運用版と同じ Devin CLI 3000.17.16 に同梱の権限文書' \
+  '`mcp_call_tool` の拒否確認は、表に載るサーバーごとではなく 1 つの MCP サーバーで行う' \
+  '権限判定の入力は汎用ツール名 `mcp_call_tool` ではなく解決後の `mcp__<server>__<tool>`' \
+  '`reference/permissions.mdx` の `MCP Tool Permissions`' \
+  '`mcp__*` を `All MCP tools everywhere`（すべての MCP ツール）に当たる規則と定義する' \
+  '再確認でも表に載るサーバーのツールは使わず、`t3-code` の read-only なツールで測る' \
+  '1 サーバーの実測で全サーバーに効く根拠は、判定入力が解決後の MCP ツール名であることと、`mcp__*` がサーバー名を限定しないことの 2 つである' \
+  '権限文書または Deny 記録の Devin CLI 版が運用版と一致しない記録' \
+  '運用版の確認、同じ版の権限文書の定義、同じ版の権限ログの形を確かめ直す' \
+  'この根拠を main の版のこの節で確認できない状態では、`devin_review` を通常のレビューに使わない' \
+  '拒否の根拠は、運用する Devin CLI と同じ版の権限文書と、同じ版の Deny 記録で確認できていること'
+check t3_mcp_exception_summaries .agents/skills/implement-issue/SKILL.md \
+  '表に載るサーバー由来のツールは、一覧に見えることだけでは設定の不備にせず、レビューでは使わない'
+check t3_mcp_exception_summaries_command_team .agents/skills/command-team/SKILL.md \
+  '表に載るサーバー由来のツールは、一覧に見えることだけでは設定の不備にせず、レビューでは使わない'
 
 # 投稿後の設定不備は [review-invalid] の記録として PR に残し、実装担当の再開手順と
 # 指揮役の承認判定の両方で照合する（Issue #581 r2）。記録として数えるのは pelway-dev[bot] 作のコメントだけで、
