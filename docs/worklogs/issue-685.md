@@ -115,7 +115,7 @@
 4. 足りなかった情報・検証手段: 正しい helper は先に token を拒否するため、この隙間は実装そのものでは再現できない。red ではレビューの想定どおり通知を書いてから非 0 で終わる mutant を一時的に使い、`alert_token_traversal: queue file written` だけで失敗することを確かめた。green は正しい helper に戻して rc=0 を確かめた。
 5. 改善案: 通知を書いて失敗する経路を test 側の fixture として用意し、production helper を一時的に書き換えなくても同じ red を確かめられるようにする。
 使ったスキル: implement-issue、write-pull-request、ja-text-communication
-## 実装者メモ（round 11）
+## 実装者メモ（round 12）
 対象 head: e52302b7c27d4370dbd88c316b2191440d7a5015
 1. 詰まった箇所: ready 後の CI だけで `resign_lease_race` が落ちた。原因は fixture が bare remote で `git commit-tree` を呼ぶとき author/committer を指定せず、開発者の global config がある環境では並行 push を作れるが CI の identity 無し環境では作れないことだった。mock は `set -e` でないため commit-tree の失敗のまま進み、並行 push が入らず lease が通って元ブランチを上書きした。
 2. 曖昧だった文: 「不安定な失敗だと判断したら、根拠（ローカルでの再現の回数と結果、タイミング依存の箇所、CI との環境の差）を報告して止まる」。これはタイミング依存の不安定さではなく、git identity の有無で決まる fixture の環境依存と判断した。
