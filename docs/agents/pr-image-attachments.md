@@ -4,17 +4,20 @@ AI 開発チームが PR にスクリーンショットなどの画像を添え�
 
 ## 前提
 
-- この手順では、GitHub App のトークンでは画像を添付できないものとして扱う。根拠は公開仕様の確認ではなく、`pelway-dev` のトークンを使う `gh` で `gh pr comment` や `gh pr edit` の `--attach` が `attaching files requires write access to the repository` で失敗した観測である。
+- この手順では、GitHub App のトークンでは画像を添付できないものとして扱う。根拠は公開仕様の確認ではなく、`pelway-dev` のトークンを使う `gh` で `gh pr edit` の `--attach` が `attaching files requires write access to the repository` で失敗した観測である。
 - 人間のアカウントで投稿する道具は、hatai が文面か選択肢を明示して選んだときだけ使う。実装担当は hatai の名義でコマンドを実行しない。
 
 ## 手順
 
-1. 実装担当が画像を用意する。画像ファイルとコメント文のファイルは実装担当の worktree の下に置き、hatai から見えるパスにする。PR 番号・実装担当の worktree のパス・画像ファイルのパス・コメント文のファイルのパス・alt テキスト・コメントの文面は実装スレッドの返答で hatai に示す。Issue・PR の公開コメントにはローカルのパスを書かない。PR がまだ無ければ、先に Draft PR を作る。
-2. hatai に hatai 名義のコメントでの添付を確かめる。実装担当は、hatai が実行するコマンドとコメント文をそのまま示し、hatai の確認なしに人間名義の道具を使わない。
-3. hatai は次の形で画像を添付する。`<N>` は PR 番号、`<path>` は画像ファイルのパス、`<alt>` は画像の代替テキスト、`<body-path>` は hatai が確認したコメント文を入れたファイルのパス。実装担当は `<path>`・`<alt>`・`<body-path>` に改行と単一引用符を含まない値を選ぶ。hatai は実行の前に、`<N>` が数字だけであること、`<path>` と `<body-path>` が symlink でない通常のファイルで、実体パス（`realpath`）が実装担当の worktree の下にあることを確かめる。`<body-path>` を開き、中身が確認したコメント文と同じであることを確かめる。画像を開き、示されたとおりの対象が写っていて、秘密・個人情報・実データが写っていないことを確かめる。`<N>` が数字だけでないとき、`<path>`・`<alt>`・`<body-path>` のいずれかに改行か単一引用符があるとき、またはこれらの確認を満たさないときは実行せず拒否する。このコマンドは hatai 本人が自分の名義で実行するため、エージェントの `scripts/agent-gh` の規則の対象外として素の `gh` を使う。
+1. 実装担当が画像を用意する。画像は PNG 形式にする。写し先のファイル名を固定し、`gh` が拡張子から画像として扱えるようにするためである。画像ファイルとコメント文のファイルは実装担当の worktree の下に置き、hatai から見えるパスにする。PR 番号・実装担当の worktree のパス・画像ファイルのパス・コメント文のファイルのパス・alt テキスト・コメントの文面は実装スレッドの返答で hatai に示す。Issue・PR の公開コメントにはローカルのパスを書かない。PR がまだ無ければ、先に Draft PR を作る。
+2. hatai に hatai 名義のコメントでの添付を確かめる。実装担当は、hatai が実行するコマンドとコメント文をそのまま示し、hatai の確認なしに人間名義の道具を使わない。hatai の返答を待つあいだ、実装担当は止まる条件に当てはまらないので、レビューやほかの実装作業を進めてよい。ただし、画像の添付が済んだものとして PR 本文に書くのはコメントの URL を確かめた後だけにする。
+3. hatai は次の形で画像を添付する。`<N>` は PR 番号、`<path>` は PNG 形式の画像ファイルのパス、`<alt>` は画像の代替テキスト、`<body-path>` は hatai が確認したコメント文を入れたファイルのパス。実装担当は `<path>`・`<alt>`・`<body-path>` に改行と単一引用符を含まない値を選ぶ。hatai は確かめる前に、`<path>` と `<body-path>` の 2 つのファイルを `mktemp -d` で作った hatai だけが書ける新しいディレクトリ `<copy-dir>` に写し、写した側で確認する。実行の前に、`<N>` が数字だけであること、写した 2 つのファイルが symlink でない通常のファイルで、実体パス（`realpath`）が `<copy-dir>` の下にあることを確かめる。写したコメント文を開き、中身が確認したコメント文と同じであることを確かめる。写した画像を開き、示されたとおりの対象が写っていて、秘密・個人情報・実データが写っていないことを確かめる。`<N>` が数字だけでないとき、`<path>`・`<alt>`・`<body-path>` のいずれかに改行か単一引用符があるとき、またはこれらの確認を満たさないときは実行せず拒否する。このコマンドは hatai 本人が自分の名義で実行するため、エージェントの `scripts/agent-gh` の規則の対象外として素の `gh` を使う。`gh` には写した側のパスを渡し、元のファイルのパスは渡さない。
 
    ```bash
-   gh pr comment --repo hatai/Pelway <N> --body-file '<body-path>' --attach '<path>#<alt>'
+   copy_dir=$(mktemp -d)
+   cp -- '<path>' "$copy_dir/image.png"
+   cp -- '<body-path>' "$copy_dir/comment.md"
+   gh pr comment --repo hatai/Pelway <N> --body-file "$copy_dir/comment.md" --attach "${copy_dir}/image.png#"'<alt>'
    ```
 
 4. 実装担当は、hatai のコメントの URL を GitHub から読み、そのコメントの `author.login` が `hatai` であることを確かめてから、PR 本文からそのコメントを指す。PR 本文の編集は `scripts/agent-gh dev pr edit` で行う。

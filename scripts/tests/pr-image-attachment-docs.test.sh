@@ -24,12 +24,19 @@ check attachment_doc docs/agents/pr-image-attachments.md \
   'attaching files requires write access to the repository' \
   '実装担当が画像を用意する' \
   'hatai に hatai 名義のコメントでの添付を確かめる' \
-  "gh pr comment --repo hatai/Pelway <N> --body-file '<body-path>' --attach '<path>#<alt>'" \
+  'copy_dir=$(mktemp -d)' \
+  "cp -- '<path>' \"\$copy_dir/image.png\"" \
+  "cp -- '<body-path>' \"\$copy_dir/comment.md\"" \
+  "gh pr comment --repo hatai/Pelway <N> --body-file \"\$copy_dir/comment.md\" --attach \"\${copy_dir}/image.png#\"'<alt>'" \
   '単一引用符を含まない値を選ぶ' \
   '数字だけであること' \
+  'hatai だけが書ける新しいディレクトリ' \
+  '写した側で確認する' \
   'symlink でない通常のファイル' \
-  '実体パス（`realpath`）が実装担当の worktree の下にある' \
-  '中身が確認したコメント文と同じであることを確かめる' \
+  '実体パス（`realpath`）が `<copy-dir>` の下にある' \
+  '写したコメント文を開き、中身が確認したコメント文と同じであることを確かめる' \
+  '`gh` には写した側のパスを渡し、元のファイルのパスは渡さない' \
+  '止まる条件に当てはまらないので、レビューやほかの実装作業を進めてよい' \
   '秘密・個人情報・実データが写っていないことを確かめる' \
   '`author.login` が `hatai` であることを確かめてから' \
   'PR 本文からそのコメントを指す' \
