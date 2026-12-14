@@ -6,11 +6,11 @@
 #   - .agents/skills/<name>/*.test.sh（スキル同梱テスト。.claude/skills/<name> は
 #     .agents/skills/<name> への symlink なため、.agents 側だけを収集して二重実行を避ける）
 #   - scripts/demo-check/selftest.sh（glob で拾えないため明示）
-# 使い方: scripts/script-test.sh [--list] [<root>]
+# 使い方: scripts/script-test.sh [--list] [--shard <m>/<n>] [<root>]
 # 終了コード: 0 = 全テスト合格、1 = 失敗したテストあり、2 = 引数の誤りまたは収集不能
 set -uo pipefail
 
-usage_text="usage: $0 [--list] [<root>]"
+usage_text="usage: $0 [--list] [--shard <m>/<n>] [<root>]"
 
 usage() { echo "$usage_text" >&2; exit 2; }
 
@@ -29,9 +29,16 @@ script-test タスクの本体。テストを収集して順に実行する。�
 テストを追加するときは上記の置き場に *.test.sh を置くだけでよく、mise.toml の編集は不要。
 
 options:
-  --list     収集したテストの相対パスを 1 行 1 つで出力して終了する（実行しない）
-  <root>     収集と実行のルート（既定: カレントディレクトリ）
-  -h, --help この使い方を標準出力に出して終了する
+  --list            収集したテストの相対パスを 1 行 1 つで出力して終了する（実行しない）
+  --shard <m>/<n>   収集したテストを n 個に分け、m 番目（1 以上 m 以下、m は n 以下）の
+                    分だけを対象にする。分け方は、収集結果をバイト順に並べた一覧の
+                    0 始点の行番号を n で割った余りが m - 1 になる行。
+                    全シャードの和が一覧と等しく、シャード間で重ならない。
+                    --list と併用したときはその分だけを出力する。
+                    CI（verify ワークフロー）が script-test を複数ジョブで並列に
+                    走らせるときに使う（Issue #1160）。
+  <root>            収集と実行のルート（既定: カレントディレクトリ）
+  -h, --help        この使い方を標準出力に出して終了する
 
 終了コード: 0 = 全テスト合格、1 = 失敗したテストあり、2 = 引数の誤りまたは収集不能
 EOF
@@ -40,10 +47,22 @@ EOF
 
 root=""
 list_only=0
+shard_m=""
+shard_n=""
 while (($#)); do
   case "$1" in
     -h|--help) help ;;
     --list) list_only=1; shift ;;
+    --shard)
+      # 値は次の引数。<m>/<n> の m、n は先頭に 0 を持たない 1 以上の整数で、m は n 以下。
+      # 2 回指定されたときも引数の誤りにする（root と同じ）。
+      (($# >= 2)) || usage
+      [[ -z "$shard_n" ]] || usage
+      [[ "${2:-}" =~ ^([1-9][0-9]*)/([1-9][0-9]*)$ ]] || usage
+      shard_m="${BASH_REMATCH[1]}"
+      shard_n="${BASH_REMATCH[2]}"
+      ((shard_m <= shard_n)) || usage
+      shift 2 ;;
     -*) usage ;;
     *) [[ -z "$root" ]] || usage; root="$1"; shift ;;
   esac
@@ -75,8 +94,20 @@ collect() {
 collected="$(collect)" || exit 2
 mapfile -t tests <<<"$collected"
 
+# --shard <m>/<n>: バイト順に並べた一覧の 0 始点の行番号を n で割った余りが m - 1 の行だけを残す。
+# どのシャードでも同じ一覧から選ぶため、全シャードの和が一覧と等しく、シャード間で重ならない
+# （scripts/tests/script-test.test.sh）。選ぶ行が無いシャード（行数より n が大きい）は 0 件になる。
+if [[ -n "$shard_n" ]]; then
+  selected=()
+  for i in "${!tests[@]}"; do
+    ((i % shard_n == shard_m - 1)) && selected+=("${tests[i]}")
+  done
+  tests=("${selected[@]}")
+fi
+
 if ((list_only)); then
-  printf '%s\n' "${tests[@]}"
+  # 選ぶ行が無いシャードでは何も出さない（printf は引数が無いときも改行を 1 つ出すため）。
+  ((${#tests[@]})) && printf '%s\n' "${tests[@]}"
   exit 0
 fi
 
@@ -89,9 +120,14 @@ for t in "${tests[@]}"; do
   fi
 done
 
+# 集計の行には、シャードを指定したときはそのシャードを添える（CI のログでどのジョブの
+# 集計か分けるため）。指定しないときの形は従来どおり。
+shard_note=""
+[[ -z "$shard_n" ]] || shard_note=" (shard $shard_m/$shard_n)"
+
 if ((${#failures[@]})); then
-  printf 'script-test: %s/%s failed\n' "${#failures[@]}" "${#tests[@]}" >&2
+  printf 'script-test: %s/%s failed%s\n' "${#failures[@]}" "${#tests[@]}" "$shard_note" >&2
   printf '  %s\n' "${failures[@]}" >&2
   exit 1
 fi
-printf 'script-test: %s tests ok\n' "${#tests[@]}"
+printf 'script-test: %s tests ok%s\n' "${#tests[@]}" "$shard_note"
