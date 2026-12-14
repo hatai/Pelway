@@ -276,8 +276,11 @@ check details_send_target docs/agents/command-team-details.md \
 # 別名のブランチから初めて Draft PR を作るときは --head で push 先を指定し、作成後の
 # headRefName を push 先と照合する決まりが implement-issue の手順 7 にあり、runbook の
 # 最初の指示と再開手順の 5 がそれを指す。
+# 詳しい手順は skill implement-issue の詳細文書（手順 7 の詳細）にあり、headRefName の照合と止まり方は骨格にも残す。
+check draft_pr_head_details "docs/agents/implement-issue-details.md" \
+  '`pr create` に `--head <PRブランチ>` を付け、push 先のブランチを PR の head に指定する'
 check draft_pr_head "$II" \
-  '`pr create` に `--head <PRブランチ>` を付け、push 先のブランチを PR の head に指定する' \
+  '`pr create` に `--head <PRブランチ>` を付ける' \
   'が、最初の指示に書かれた push 先の `<PRブランチ>` と同じことを確かめ、違えば止まる条件と同じ扱いにする'
 check draft_pr_head_runbook "$RB" \
   'Draft PR を `scripts/agent-gh dev pr create --draft --head <PRブランチ>` で作り、作成後の `headRefName` が `<PRブランチ>` と同じことを確かめる' \
@@ -289,9 +292,9 @@ check head_repo_guard "$RB" \
   '--json isCrossRepository,headRefName' \
   '`isCrossRepository` が `false` と明示され（`true`・値が無い・読めないときは外れ）、`headRefName` が `<PRブランチ>` と同じときだけ進む。外れたら起動・委託を止める'
 
-# implement-issue の手順 6 に、別名ブランチのときは両方の push を HEAD:<PRブランチ> に
+# implement-issue の詳細文書（手順 6 の詳細）に、別名ブランチのときは両方の push を HEAD:<PRブランチ> に
 # 置き換える決まりがある。
-check implement_push_target "$II" \
+check implement_push_target "docs/agents/implement-issue-details.md" \
   '`scripts/agent-gh dev git push origin HEAD:<PRブランチ>` に置き換える'
 
 # implement-issue の手順 9 に、修正 round を子に任せるときは runbook の節に従う 1 文がある。
