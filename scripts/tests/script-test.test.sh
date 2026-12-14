@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # scripts/script-test.sh（script-test タスクの収集と実行）のテスト。
 # 一時ディレクトリの合成ツリーで、収集対象（scripts/tests・スキル同梱・demo-check の自己テスト）、
-# 収集対象外の除外、実行と失敗の集計、置いただけでの新規テストの収集を確かめる。
+# 収集対象外の除外、実行と失敗の集計、置いただけでの新規テストの収集、--shard による分割を確かめる。
 set -uo pipefail
 
 SCRIPT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/script-test.sh"
@@ -85,6 +85,68 @@ out="$(bash "$SCRIPT" --list "$TREE" 2>/dev/null)"
 has_line "$out" "scripts/tests/new.test.sh" || failures+=("new_test_collected: scripts/tests/new.test.sh not listed")
 out="$(bash "$SCRIPT" "$TREE" 2>/dev/null)"
 has_line "$out" "new-ok" || failures+=("new_test_collected: new-ok marker missing")
+
+# --shard <m>/<n>: --list と同じ順序で並べた一覧の 0 始点の行番号を n で割った余りが m - 1 のファイルだけを選ぶ
+# （CI は 3 ジョブに分けて並列に走らせる。Issue #1160）。n = 1、2、3、5 のそれぞれで、全シャードの
+# --list --shard の出力が選択規則どおりで、和が --list と等しく、シャード間で重ならないことを確かめる。
+mapfile -t all_lines < <(bash "$SCRIPT" --list "$TREE" 2>/dev/null)
+((${#all_lines[@]} > 1)) || failures+=("shard_list: --list が 2 行以上を返さない（前提の崩れ）")
+for n in 1 2 3 5; do
+  union="$ROOT/union-$n"
+  : >"$union"
+  for ((m = 1; m <= n; m++)); do
+    expected=""
+    for ((i = 0; i < ${#all_lines[@]}; i++)); do
+      ((i % n == m - 1)) && expected+="${all_lines[i]}"$'\n'
+    done
+    out="$(bash "$SCRIPT" --list --shard "$m/$n" "$TREE" 2>/dev/null)"; rc=$?
+    [[ "$rc" == 0 ]] || failures+=("shard_list: --shard $m/$n: exit $rc, want 0")
+    [[ "$out" == "${expected%$'\n'}" ]] || failures+=("shard_list: --shard $m/$n: got '$(printf '%s' "$out" | tr '\n' '|')', want '$(printf '%s' "$expected" | tr '\n' '|')'")
+    [[ -z "$out" ]] || printf '%s\n' "$out" >>"$union"
+  done
+  diff <(LC_ALL=C sort "$union") <(printf '%s\n' "${all_lines[@]}" | LC_ALL=C sort) >/dev/null || failures+=("shard_union: n=$n: シャードの和が --list と等しくないか、シャード間で重なっている")
+done
+
+# --shard 付きの実行は選ばれたファイルだけを走らせ、失敗の集計も選ばれたファイルだけで数える。
+# この時点の並び（0 始点）: 0 .agents/skills/foo/helper.test.sh、1 scripts/demo-check/selftest.sh、
+# 2 scripts/tests/aaa.test.sh、3 scripts/tests/mmm.test.sh（失敗する）、4 scripts/tests/new.test.sh、
+# 5 scripts/tests/zzz.test.sh。
+out="$(bash "$SCRIPT" --shard 1/2 "$TREE" 2>&1)"; rc=$?
+[[ "$rc" == 0 ]] || failures+=("shard_run: --shard 1/2: exit $rc, want 0")
+for marker in skill-ok aaa-ok new-ok; do
+  has_line "$out" "$marker" || failures+=("shard_run: marker $marker missing")
+done
+for marker in selftest-ok zzz-ok; do
+  has_line "$out" "$marker" && failures+=("shard_run: marker $marker must not run")
+done
+grep -q 'script-test: 3 tests ok' <<<"$out" || failures+=("shard_run: summary line missing")
+out="$(bash "$SCRIPT" --shard 4/4 "$TREE" 2>&1)"; rc=$?
+[[ "$rc" == 1 ]] || failures+=("shard_run_failure: --shard 4/4: exit $rc, want 1")
+has_line "$out" "aaa-ok" && failures+=("shard_run_failure: 選ばれていないテストが走った")
+grep -Fxq 'FAIL scripts/tests/mmm.test.sh' <<<"$out" || failures+=("shard_run_failure: 失敗テストのパスが報告に無い")
+grep -q 'script-test: 1/1 failed' <<<"$out" || failures+=("shard_run_failure: summary line missing")
+# 選ぶファイルが無いシャードは 0 件で成功する。
+out="$(bash "$SCRIPT" --shard 7/7 "$TREE" 2>&1)"; rc=$?
+[[ "$rc" == 0 ]] || failures+=("shard_run_empty: exit $rc, want 0")
+grep -q 'script-test: 0 tests ok' <<<"$out" || failures+=("shard_run_empty: summary line missing")
+
+# --shard の引数が形式違い・範囲外のときは、テストを 1 つも実行せず 2 で終わる。
+shard_bad() {
+  local name="$1" out rc
+  shift
+  out="$(bash "$SCRIPT" "$@" "$TREE" 2>&1)"; rc=$?
+  [[ "$rc" == 2 ]] || failures+=("shard_bad_$name: exit $rc, want 2")
+  grep -qE '(aaa|zzz|skill|selftest|new)-ok' <<<"$out" && failures+=("shard_bad_$name: テストが実行された")
+}
+shard_bad no_value --shard
+shard_bad no_slash --shard 1
+shard_bad m_zero --shard 0/3
+shard_bad m_gt_n --shard 4/3
+shard_bad n_zero --shard 1/0
+shard_bad non_numeric --shard a/b
+shard_bad negative --shard -1/3
+shard_bad list_no_slash --list --shard 3
+shard_bad list_m_gt_n --list --shard 2/1
 
 # テストが 1 つも無いルートは収集不能として 2。
 EMPTY="$ROOT/empty"

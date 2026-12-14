@@ -33,8 +33,6 @@
 //! - 削除の処理そのもの（05）、本人 JSON 書き出し（04）、所在一覧 API（10）は
 //!   実装しない。所在は [`StorageRegistry`] に各保存部が自分を登録できる形のみ用意する。
 
-use std::fmt;
-
 use crate::ids::{
     BasisId, ChannelId, ClientMsgId, DeletionRestrictionId, MemberId, MemoryId, MessageId,
     WorkspaceId,
@@ -537,33 +535,22 @@ impl From<CreateUsePolicyRequest> for NewUsePolicy {
 }
 
 /// 保存部の失敗。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 pub enum StoreError {
     /// 対象の記録が無い。
+    #[error("target record not found")]
     NotFound,
     /// 参照列（`*_ref`）または `scope`/`source_scope` の値が合成の参照形式でない
     /// （本文や人物情報など、参照以外の複製を入れさせない検証。どの列かは `column`）。
+    #[error("column {column} is not a synthetic reference form")]
     InvalidReference {
         /// 検証に失敗した列の名前（ログ・デバッグ用。HTTP 応答には出さない）。
         column: &'static str,
     },
     /// 同じ `client_msg_id` の再投稿だが要求の内容が違う（04 §2 の 409 相当）。
+    #[error("conflicting repost for the same client_msg_id")]
     Conflict,
 }
-
-impl fmt::Display for StoreError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::NotFound => f.write_str("target record not found"),
-            Self::InvalidReference { column } => {
-                write!(f, "column {column} is not a synthetic reference form")
-            }
-            Self::Conflict => f.write_str("conflicting repost for the same client_msg_id"),
-        }
-    }
-}
-
-impl std::error::Error for StoreError {}
 
 /// 合成の参照列（`*_ref`）の形式: `ref:` の後に ASCII 小文字・数字・`-`・`_` だけが
 /// 1 文字以上並び、全体（`ref:` を含む）が [`MAX_REF_BYTES`] バイト以内。

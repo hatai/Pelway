@@ -315,16 +315,16 @@ impl<K: KeySource, C: Clock> ApprovalMachine<K, C> {
 
     /// コメントを保存しようとする。コメント欄はコメント API だけを呼ぶ。
     /// カードが承認待ちのときだけ呼べる（承認待ち以外では読み取り専用）。
-    /// 本文は [`crate::contract::validate_comment`] で先に検査し、空白・長すぎは
+    /// 本文は [`crate::contract::parse_comment_body`] で先に検査し、空白・長すぎは
     /// API を呼ばず [`CommentAttempt::Reject`] を返す。
     pub fn request_save_comment(&mut self, body: String) -> CommentAttempt {
         if !self.comment_editable() {
             return CommentAttempt::Reject(Notice::CommentLocked);
         }
-        match crate::contract::validate_comment(&body) {
-            Ok(()) => CommentAttempt::Send(SaveCommentRequest {
+        match crate::contract::parse_comment_body(body) {
+            Ok(body) => CommentAttempt::Send(SaveCommentRequest {
                 card_id: self.card.card_id.clone(),
-                body,
+                body: body.into_inner(),
             }),
             Err(CommentError::EmptyBody) => CommentAttempt::Reject(Notice::CommentBlank),
             Err(CommentError::TooLong { .. }) => CommentAttempt::Reject(Notice::CommentTooLong {
