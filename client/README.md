@@ -4,18 +4,39 @@ Pelway のデスクトップアプリ（Electron）と、その画面（Octane�
 
 ## 構成
 
-| パス                                 | 中身                                                                                                             |
-| ------------------------------------ | ---------------------------------------------------------------------------------------------------------------- |
-| `apps/desktop/src/main/`             | Electron の main。窓、セキュリティの既定（`security.ts`）、同梱の資産を出す `pelway://app/`（`app-protocol.ts`） |
-| `apps/desktop/src/preload/`          | 画面に出す IPC の橋（`bridge.ts`）。`packages/contracts` で宣言したチャンネルだけを通す                          |
-| `apps/desktop/src/renderer/`         | 画面の殻。CSP は `index.html` に書く                                                                             |
-| `packages/contracts/`                | IPC のチャンネルの一覧（`src/ipc.ts`）                                                                           |
-| `packages/core/`                     | `pelway-client-core` を TypeScript に移したもの（今は空）                                                        |
-| `packages/ui/`                       | 自前の UI 部品                                                                                                   |
-| `packages/tokens/`・`packages/i18n/` | デザイントークンの CSS 変数と、画面の文言（今は空）                                                              |
-| `test/`                              | `bun test` の前に読むもの（happy-dom と、Octane のコンパイラを通す bun のプラグイン）                            |
+| パス                         | 中身                                                                                                             |
+| ---------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| `apps/desktop/src/main/`     | Electron の main。窓、セキュリティの既定（`security.ts`）、同梱の資産を出す `pelway://app/`（`app-protocol.ts`） |
+| `apps/desktop/src/preload/`  | 画面に出す IPC の橋（`bridge.ts`）。`packages/contracts` で宣言したチャンネルだけを通す                          |
+| `apps/desktop/src/renderer/` | 画面の殻。CSP は `index.html` に書く                                                                             |
+| `packages/contracts/`        | IPC のチャンネルの一覧（`src/ipc.ts`）                                                                           |
+| `packages/core/`             | `pelway-client-core` を TypeScript に移したもの（今は空）                                                        |
+| `packages/ui/`               | 自前の UI 部品                                                                                                   |
+| `packages/tokens/`           | デザイントークンの正本 JSON を CSS 変数に写す変換と、画面用の CSS を作る生成スクリプト                           |
+| `packages/i18n/`             | 画面の文言（今は空）                                                                                             |
+| `test/`                      | `bun test` の前に読むもの（happy-dom と、Octane のコンパイラを通す bun のプラグイン）                            |
 
 `packages/contracts/src/generated/` には `pelway-contract` から ts-rs で書き出した契約型を置く。`mise run contract:typegen` で作り直す。
+
+## デザイントークンの CSS 変数
+
+`packages/tokens` は `../docs/design-system/tokens/pelway.tokens.json` を読み、4 テーマ（`light`、`dark`、`light-high-contrast`、`dark-high-contrast`）の CSS 変数に写す。正本 JSON は読むだけで書き換えない。変数名はトークンの `$extensions.pelway.css` を使い、無いものだけ `$extensions.pelway.cssPrefix` とパスから作る。`cssValue` の指定を優先し、参照は原則 `var(--...)` に写す。mobile の値が同じ変数名の base を指すときだけ、自分自身への無効な参照にならないよう参照先の実値に解決する。
+
+desktop の `dev` と `build` では、`apps/desktop/electron.vite.config.ts` が `packages/tokens/src/write-themes-css.ts` を呼んで `apps/desktop/src/renderer/generated/tokens.css` を作る。このファイルは生成物なので git に入れない。`apps/desktop/src/renderer/index.html` は同じファイルを `<link rel="stylesheet">` で読み、`<html>` に `data-pw-theme="light"` と `data-pw-platform="desktop"` を付ける。テーマを切り替えるときは `data-pw-theme` を 4 テーマのどれかに変える。mobile の値を使う場面では `data-pw-platform="mobile"` にする。
+
+`packages/ui` の部品では、次のように CSS 変数を使う。
+
+```css
+.panel {
+  color: var(--pw-ink);
+  background: var(--pw-tile);
+  border-radius: var(--pw-radius-tile);
+  font: var(--pw-type-body);
+  letter-spacing: var(--pw-type-body-letter-spacing);
+}
+```
+
+typography の `--pw-type-*` は CSS の `font` shorthand なので、`font` プロパティに使う。letter spacing は shorthand に入らないため、同じ名前に `-letter-spacing` を付けた変数を併用する。alpha が 1 未満の色は `color(srgb ...)` になる。
 
 ## 道具
 
