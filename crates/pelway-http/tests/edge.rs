@@ -203,7 +203,7 @@ fn missing_content_length_is_an_empty_body() {
     let server = serve("127.0.0.1:0".parse().unwrap(), ledger()).expect("serve");
     let (status, _) = raw(
         addr_of(&server),
-        b"GET /v1/approvals/x/comments HTTP/1.1\r\nHost: demo.local\r\n\r\n",
+        b"GET /v1/approvals/x/comments HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n",
     );
     assert_eq!(status, 405);
 }

@@ -32,7 +32,7 @@ fn http(
     headers: &[(&str, &str)],
 ) -> (u16, HashMap<String, String>, String) {
     let mut stream = TcpStream::connect(addr).expect("connect");
-    let mut req = format!("{method} {path} HTTP/1.1\r\nHost: demo.local\r\nConnection: close\r\n");
+    let mut req = format!("{method} {path} HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n");
     for (k, v) in headers {
         req.push_str(&format!("{k}: {v}\r\n"));
     }
@@ -63,7 +63,7 @@ fn http_without_content_length(
     headers: &[(&str, &str)],
 ) -> (u16, HashMap<String, String>, String) {
     let mut stream = TcpStream::connect(addr).expect("connect");
-    let mut req = format!("{method} {path} HTTP/1.1\r\nHost: demo.local\r\nConnection: close\r\n");
+    let mut req = format!("{method} {path} HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n");
     for (k, v) in headers {
         req.push_str(&format!("{k}: {v}\r\n"));
     }
@@ -122,7 +122,7 @@ fn cors_config_defaults_to_electron_and_dev_server() {
 fn cors_config_env_list_replaces_default_and_rejects_invalid() {
     let config = CorsConfig::from_vars(|name| {
         assert_eq!(name, CORS_ALLOWED_ORIGINS_ENV);
-        Some("pelway://app, https://demo.example".to_owned())
+        Ok("pelway://app, https://demo.example".to_owned())
     })
     .expect("valid env value");
     assert!(config.allows("https://demo.example"));
@@ -139,11 +139,14 @@ fn cors_config_env_list_replaces_default_and_rejects_invalid() {
         "",
     ] {
         assert!(
-            CorsConfig::from_vars(|_| Some(value.to_owned())).is_err(),
+            CorsConfig::from_vars(|_| Ok(value.to_owned())).is_err(),
             "{value:?} は拒否する"
         );
     }
-    assert!(CorsConfig::from_vars(|_| None).is_ok(), "未設定は既定値");
+    assert!(
+        CorsConfig::from_vars(|_| Err(std::env::VarError::NotPresent)).is_ok(),
+        "未設定は既定値"
+    );
 }
 
 #[test]
@@ -257,4 +260,159 @@ fn default_serve_uses_default_origins_when_env_is_absent() {
         preflight.iter().map(|(k, v)| (*k, v.as_str())).collect();
     let (status, _, _) = http(addr, "OPTIONS", "/v1/anything", &preflight_ref);
     assert_eq!(status, 204);
+}
+/// Host を自由に選べる生の HTTP/1.1 要求。`host` が `None` なら Host ヘッダーを付けない。
+fn http_with_host(
+    addr: SocketAddr,
+    method: &str,
+    path: &str,
+    host: Option<&str>,
+    headers: &[(&str, &str)],
+) -> (u16, HashMap<String, String>, String) {
+    let mut stream = TcpStream::connect(addr).expect("connect");
+    let mut req = format!("{method} {path} HTTP/1.1\r\n");
+    if let Some(host) = host {
+        req.push_str(&format!("Host: {host}\r\n"));
+    }
+    req.push_str("Connection: close\r\n");
+    for (k, v) in headers {
+        req.push_str(&format!("{k}: {v}\r\n"));
+    }
+    req.push_str("\r\n");
+    stream.write_all(req.as_bytes()).expect("write request");
+    let _ = stream.shutdown(Shutdown::Write);
+    let mut buf = String::new();
+    stream.read_to_string(&mut buf).expect("read response");
+    let status = buf
+        .split_whitespace()
+        .nth(1)
+        .and_then(|s| s.parse().ok())
+        .expect("status line");
+    let (head, body) = buf.split_once("\r\n\r\n").expect("response head");
+    let headers = head
+        .lines()
+        .skip(1)
+        .filter_map(|line| line.split_once(':'))
+        .map(|(k, v)| (k.to_ascii_lowercase(), v.trim().to_owned()))
+        .collect();
+    (status, headers, body.to_owned())
+}
+
+fn channels_get_path() -> String {
+    format!(
+        "{}?actor=m-tanaka",
+        channels_path(&WorkspaceId::from(DEMO_WORKSPACE_ID))
+    )
+}
+
+#[test]
+fn cors_config_env_not_unicode_is_startup_error() {
+    // 未設定（NotPresent）だけが既定値に落ちる。UTF-8 でない設定値は、運用者の
+    // 許可範囲を黙って既定へ戻さないよう起動失敗にする（設定値はエラーに出さない）。
+    let err = CorsConfig::from_vars(|_| {
+        Err(std::env::VarError::NotUnicode(std::ffi::OsString::from(
+            "not-shown",
+        )))
+    })
+    .expect_err("NotUnicode は起動失敗");
+    let message = err.to_string();
+    assert!(
+        !message.contains("not-shown"),
+        "設定値をエラーに出さない: {message}"
+    );
+}
+
+#[test]
+fn cors_config_origin_syntax_accepts_ipv6_and_rejects_bad_port_and_brackets() {
+    assert!(
+        CorsConfig::new(["http://[::1]:5173"]).is_ok(),
+        "IPv6 リテラルの Origin は正当"
+    );
+    assert!(
+        CorsConfig::new(["http://[::1]"]).is_ok(),
+        "ポートなしの IPv6 リテラルも正当"
+    );
+    for value in [
+        "http://localhost:65536",
+        "http://localhost:999999",
+        "http://[localhost]:5173",
+        "http://[not-an-ip]:5173",
+    ] {
+        assert!(CorsConfig::new([value]).is_err(), "{value} は拒否する");
+    }
+}
+
+#[test]
+fn host_outside_loopback_allowlist_is_rejected() {
+    let addr = spawn(cors(&["pelway://app"]));
+    let path = channels_get_path();
+
+    // DNS rebinding を通ったブラウザの要求は attacker の Host を名乗る。読み取り経路へ進めない。
+    let (status, _, body) = http_with_host(addr, "GET", &path, Some("attacker.example"), &[]);
+    assert_eq!(status, 403);
+    assert!(body.contains("host_not_allowed"), "body: {body}");
+
+    let (status, _, _) = http_with_host(
+        addr,
+        "GET",
+        &path,
+        Some(&format!("attacker.example:{}", addr.port())),
+        &[],
+    );
+    assert_eq!(
+        status, 403,
+        "ポートが合っていても名前がループバックでなければ拒否"
+    );
+
+    let (status, _, _) = http_with_host(addr, "GET", &path, Some("127.0.0.1.evil.example"), &[]);
+    assert_eq!(status, 403, "接尾辞のごまかしは拒否");
+
+    // 既存の curl クライアントが使うループバックの Host は維持する。
+    for host in [
+        format!("127.0.0.1:{}", addr.port()),
+        format!("localhost:{}", addr.port()),
+        "127.0.0.1".to_owned(),
+        "localhost".to_owned(),
+    ] {
+        let (status, _, _) = http_with_host(addr, "GET", &path, Some(&host), &[]);
+        assert_eq!(status, 200, "Host: {host} は許す");
+    }
+
+    // Host の無い要求はブラウザからは送れない（ブラウザは必ず Host を付ける）ため、
+    // 従来どおり経路処理へ進む。
+    let (status, _, _) = http_with_host(addr, "GET", &path, None, &[]);
+    assert_eq!(status, 200);
+}
+
+#[test]
+fn responses_vary_by_origin_even_without_origin() {
+    let addr = spawn(cors(&["pelway://app"]));
+    let path = channels_get_path();
+
+    // Origin なしの 200 にも Vary: Origin を付ける。付けないと共有キャッシュが
+    // ACAO の無い応答を許可 Origin 付きの要求へ再利用しうる。
+    let (status, headers, _) = http(addr, "GET", &path, &[]);
+    assert_eq!(status, 200);
+    let vary = headers.get("vary").map(String::as_str).unwrap_or("");
+    assert!(vary.contains("Origin"), "Origin なしの応答の Vary: {vary}");
+
+    let (status, headers, _) = http(addr, "GET", &path, &[("Origin", "pelway://app")]);
+    assert_eq!(status, 200);
+    let vary = headers.get("vary").map(String::as_str).unwrap_or("");
+    assert!(vary.contains("Origin"), "Origin ありの応答の Vary: {vary}");
+}
+
+#[test]
+fn preflight_no_content_has_no_content_length() {
+    // RFC 9110 §8.6: 204 に Content-Length を送ってはならない。
+    let addr = spawn(cors(&["pelway://app"]));
+    let headers = preflight_headers("pelway://app");
+    let headers_ref: Vec<(&str, &str)> = headers.iter().map(|(k, v)| (*k, v.as_str())).collect();
+    let (status, headers, body) = http(addr, "OPTIONS", "/v1/anything", &headers_ref);
+    assert_eq!(status, 204);
+    assert_eq!(body, "");
+    assert!(
+        !headers.contains_key("content-length"),
+        "204 に Content-Length を付けない: {headers:?}"
+    );
 }

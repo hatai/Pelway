@@ -13,10 +13,20 @@
 - packaged renderer と dev server で Origin が違うのに片方だけを許すと、もう片方で全滅する。確かめ方: `cors_config_defaults_to_electron_and_dev_server`。
 - preflight だけ許して actual response に `Access-Control-Allow-Origin` を付け忘れると browser は応答を読めない。確かめ方: `preflight_allows_listed_origin` と `actual_requests_echo_only_allowed_origin_and_requests_without_origin_still_work`。
 - 許可リストに無い Origin が routing に到達すると、状態変更系 endpoint まで届きうる。確かめ方: `disallowed_origin_is_rejected_before_routing`。
-- browser の GET/preflight が `Content-Length` を省略すると、従来の 400 扱いでは Electron から届かない。確かめ方: `browser_like_get_and_preflight_do_not_need_content_length` と `crates/pelway-http/tests/edge.rs`。
+- browser の GET/preflight が `Content-Length` を省略すると、従来の 400 扱いでは Electron から届かない。確かめ方: `browser_like_get_and_preflight_do_not_need_content_length` と `crates/pelway-http/tests/http.rs:541` の `content_length_must_be_single_decimal_and_te_rejected`。
 - `*` や path/query/fragment を含む Origin を設定で許すと、意図しない公開や誤設定につながる。確かめ方: `cors_config_env_list_replaces_default_and_rejects_invalid`。
 
 実装前の筋との対応: `Access-Control-Allow-Origin: *` の筋は wildcard 設定の拒否と exact origin echo の筋に統合した。`OPTIONS` が routing に落ちる筋は preflight を routing 前に処理する筋に統合した。Content-Length 省略の筋は実装中の browser-like 試験で見つけて足した。
+
+## 失敗の筋の見直し（round 3）
+
+codex の round 3 レビュー（head 446e8ef0）の must-fix から、次の筋を足す。
+
+- 失敗の筋: 環境変数が UTF-8 でないとき未設定と同じ扱いだと、運用者が許可範囲を絞る設定を入れても既定の 2 Origin に黙って戻る。確かめ方: `cors_config_env_not_unicode_is_startup_error` が `NotUnicode` を起動失敗として確かめる。
+- 失敗の筋: Origin の構文検査が実際のブラウザの Origin 形式とずれると、正当な IPv6 リテラル（`http://[::1]:5173`）を設定できず、逆に到達不能なポート（`http://localhost:65536`）や bracket 付きの名前（`http://[localhost]:5173`）を許す。確かめ方: `cors_config_origin_syntax_accepts_ipv6_and_rejects_bad_port_and_brackets`。
+- 失敗の筋: ブラウザの同一オリジン GET は Origin を付けないため、DNS rebinding でループバックに届いた読み取り要求が Host を検査されないまま 200 を返しうる（Content-Length 省略を通した今回の変更で到達可能になった）。確かめ方: `host_outside_loopback_allowlist_is_rejected` と既存の全結合試験（ループバックの Host で従来どおり動く）。
+- 失敗の筋: Origin の有無で応答が変わるのに Origin なし応答へ `Vary: Origin` が無いと、共有キャッシュが ACAO の無い応答を許可 Origin 付きの要求へ再利用しうる。確かめ方: `responses_vary_by_origin_even_without_origin`。
+- 失敗の筋: 204 の preflight 応答に `Content-Length` を付けると RFC 9110 §8.6 違反で、厳密な client/proxy が応答を不正として扱いうる。確かめ方: `preflight_no_content_has_no_content_length`。
 
 ## 実装者メモ（round 1）
 

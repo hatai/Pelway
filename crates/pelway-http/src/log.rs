@@ -260,6 +260,8 @@ pub enum Code {
     Conflict,
     /// CORS (#817): Origin が許可リストに無い（403）。
     OriginNotAllowed,
+    /// Host がループバックの許可リストに無い（403。DNS rebinding の遮断）。
+    HostNotAllowed,
     /// 応答は拒否だが対応する結果コードが不明（通常は出ない）。
     Unknown,
 }

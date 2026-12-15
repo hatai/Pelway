@@ -198,22 +198,26 @@ impl CorsConfig {
     /// 環境変数 [`CORS_ALLOWED_ORIGINS_ENV`] から読む。未設定なら既定値。
     ///
     /// # Errors
-    /// 設定値がカンマ区切りの完全一致 Origin リストでないとき [`CorsConfigError`]。
+    /// 設定値がカンマ区切りの完全一致 Origin リストでないとき、または値が
+    /// UTF-8 でないとき [`CorsConfigError`]。UTF-8 でない値を未設定と同じ
+    /// 既定へ黙って戻さないのは、運用者が絞った許可範囲を強制するため。
     pub fn from_env() -> Result<Self, CorsConfigError> {
-        Self::from_vars(|name| std::env::var(name).ok())
+        Self::from_vars(|name| std::env::var(name))
     }
 
     /// [`from_env`](Self::from_env) の本体。環境の読み取りを差し替えられる。
     ///
     /// # Errors
-    /// 設定値がカンマ区切りの完全一致 Origin リストでないとき [`CorsConfigError`]。
+    /// 設定値がカンマ区切りの完全一致 Origin リストでないとき、または値が
+    /// UTF-8 でない（`NotUnicode`）とき [`CorsConfigError`]。
     pub fn from_vars<F>(get: F) -> Result<Self, CorsConfigError>
     where
-        F: Fn(&str) -> Option<String>,
+        F: Fn(&str) -> Result<String, std::env::VarError>,
     {
         match get(CORS_ALLOWED_ORIGINS_ENV) {
-            Some(value) => Self::new(value.split(',').map(str::trim)),
-            None => Ok(Self::default()),
+            Ok(value) => Self::new(value.split(',').map(str::trim)),
+            Err(std::env::VarError::NotPresent) => Ok(Self::default()),
+            Err(std::env::VarError::NotUnicode(_)) => Err(CorsConfigError("not unicode")),
         }
     }
 
@@ -242,7 +246,7 @@ fn valid_origin(origin: &str) -> bool {
     if authority.is_empty() || authority.contains(['/', '?', '#', '@']) || authority.contains('*') {
         return false;
     }
-    let (host, port) = if let Some(rest) = authority.strip_prefix('[') {
+    let (host, port, bracketed) = if let Some(rest) = authority.strip_prefix('[') {
         let Some((host, tail)) = rest.split_once(']') else {
             return false;
         };
@@ -250,15 +254,21 @@ fn valid_origin(origin: &str) -> bool {
         if !tail.is_empty() && port.is_none() {
             return false;
         }
-        (host, port)
+        (host, port, true)
     } else {
         match authority.split_once(':') {
-            Some((host, port)) if !port.contains(':') => (host, Some(port)),
+            Some((host, port)) if !port.contains(':') => (host, Some(port), false),
             Some(_) => return false,
-            None => (authority, None),
+            None => (authority, None, false),
         }
     };
-    if host.is_empty()
+    if bracketed {
+        // bracket は IP-literal の形。ブラウザの Origin に載るのは IPv6 だけを許す
+        // （`[localhost]` のような名前入りはシリアライズされない）。
+        if host.parse::<std::net::Ipv6Addr>().is_err() {
+            return false;
+        }
+    } else if host.is_empty()
         || !host
             .bytes()
             .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'_'))
@@ -266,7 +276,10 @@ fn valid_origin(origin: &str) -> bool {
         return false;
     }
     if let Some(port) = port {
-        return !port.is_empty() && port.bytes().all(|b| b.is_ascii_digit());
+        // 数字列でもポート番号の範囲（0〜65535）を外れる Origin はブラウザが作れない。
+        return !port.is_empty()
+            && port.bytes().all(|b| b.is_ascii_digit())
+            && port.parse::<u16>().is_ok();
     }
     true
 }
@@ -327,6 +340,8 @@ pub enum HttpError {
     HeadersTooLarge,
     /// Origin が CORS の許可リストに無い。
     OriginNotAllowed,
+    /// Host がループバックの許可リストに無い（DNS rebinding の遮断）。
+    HostNotAllowed,
     /// ロックが poison するなど、内部状態に触れない。
     Internal,
 }
@@ -344,6 +359,7 @@ impl HttpError {
             Self::RequestTimeout => 408,
             Self::HeadersTooLarge => 431,
             Self::OriginNotAllowed => 403,
+            Self::HostNotAllowed => 403,
             Self::Internal => 500,
         }
     }
@@ -425,6 +441,25 @@ fn origin_not_allowed() -> Response {
         &HttpError::OriginNotAllowed,
         log::Code::OriginNotAllowed,
     )
+}
+
+fn host_not_allowed() -> Response {
+    Response::error(403, &HttpError::HostNotAllowed, log::Code::HostNotAllowed)
+}
+
+/// Host ヘッダーの値が待ち受け先（ループバック）に対応するか。
+/// ブラウザの Host は URL のホストに一致するため、DNS rebinding でループバックへ
+/// 届いたブラウザの要求は attacker の Host を名乗り、ここで落ちる。
+/// 許すのは `127.0.0.1`・`localhost` の裸の形（ポート 80 のときブラウザ・curl が
+/// 付ける形）と、待ち受けポート付きの形。名前の比較は DNS に倣って大文字小文字を
+/// 区別しない。`127.0.0.1.evil.example` のような接尾辞や、IPv6 の bracket 形式は
+/// 完全一致に外れるため落ちる（サーバーは IPv4 のループバックにしか bind しない）。
+fn host_allowed(host: &str, port: u16) -> bool {
+    let host = host.to_ascii_lowercase();
+    host == "127.0.0.1"
+        || host == "localhost"
+        || host == format!("127.0.0.1:{port}")
+        || host == format!("localhost:{port}")
 }
 
 /// 起動したサーバー。テスト用に待ち受けアドレスだけ返す。
@@ -667,6 +702,14 @@ fn serve_inner(
     )
 }
 
+/// 経路処理へ進めるかを決める入口の判定材料。CORS の Origin 許可リストと、
+/// Host ヘッダーを照合する待ち受けポート。接続ごとに複製してスレッドへ渡す。
+#[derive(Clone)]
+struct Admission {
+    cors: CorsConfig,
+    bind_port: u16,
+}
+
 fn serve_inner_with_cors(
     addr: SocketAddr,
     ledger: SharedLedger,
@@ -683,15 +726,19 @@ fn serve_inner_with_cors(
     }
     let listener = TcpListener::bind(addr).map_err(ServeError::Io)?;
     let addr = listener.local_addr().map_err(ServeError::Io)?;
+    let admission = Admission {
+        cors,
+        bind_port: addr.port(),
+    };
     std::thread::spawn(move || {
         for stream in listener.incoming() {
-            let (Ok(mut stream), ledger, store, logger, runner, cors) = (
+            let (Ok(mut stream), ledger, store, logger, runner, admission) = (
                 stream,
                 Arc::clone(&ledger),
                 Arc::clone(&store),
                 Arc::clone(&logger),
                 runner.clone(),
-                cors.clone(),
+                admission.clone(),
             ) else {
                 continue;
             };
@@ -703,7 +750,7 @@ fn serve_inner_with_cors(
                     connection_deadline,
                     &logger,
                     runner.as_deref(),
-                    &cors,
+                    &admission,
                 );
             });
         }
@@ -743,7 +790,7 @@ fn handle_conn(
     connection_deadline: std::time::Duration,
     logger: &log::Logger,
     runner: Option<&pelway_runner::Runner>,
-    cors: &CorsConfig,
+    admission: &Admission,
 ) {
     let started = std::time::Instant::now();
     // 全体期限（リード決定 2026-11-09 19:15、20:36 に本文の読み取りへ拡大）:
@@ -751,7 +798,7 @@ fn handle_conn(
     // 1 回の読み取りのタイムアウトは read_once / drain が読み取りのたびに設定する。
     let deadline = deadline_at(std::time::Instant::now(), connection_deadline);
     let (response, route) = match read_request(stream, deadline) {
-        Ok(req) => route(&req, ledger, store, logger, runner, cors),
+        Ok(req) => route(&req, ledger, store, logger, runner, admission),
         Err(resp) => (resp, log::Route::Unknown),
     };
     let elapsed_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
@@ -1055,30 +1102,46 @@ fn match_path<'a>(template: &str, segments: &[&'a str]) -> Option<Vec<&'a str>> 
 
 /// CORS の preflight・actual request を経路処理の前に検査する。
 /// Origin の無い要求はブラウザ外の利用なので、これまでどおり経路処理へ進める。
+/// Host はブラウザが必ず付けるため、無い要求はブラウザ外とみなして検査しない。
+/// あるときはループバックの許可リストと照合し、DNS rebinding の要求を経路処理の
+/// 前に拒否する。
 fn route(
     req: &Request,
     ledger: &SharedLedger,
     store: &SharedDataStore,
     logger: &log::Logger,
     runner: Option<&pelway_runner::Runner>,
-    cors: &CorsConfig,
+    admission: &Admission,
 ) -> (Response, log::Route) {
+    if let Some(host) = header(req, "host")
+        && !host_allowed(host, admission.bind_port)
+    {
+        return (
+            host_not_allowed().with_header("Vary", "Origin"),
+            log::Route::Unknown,
+        );
+    }
     if req.method == "OPTIONS" && header(req, "access-control-request-method").is_some() {
-        return (handle_preflight(req, cors), log::Route::Unknown);
+        return (handle_preflight(req, &admission.cors), log::Route::Unknown);
     }
 
     let origin = header(req, "origin");
     if let Some(origin) = origin
-        && !cors.allows(origin)
+        && !admission.cors.allows(origin)
     {
-        return (origin_not_allowed(), log::Route::Unknown);
+        return (
+            origin_not_allowed().with_header("Vary", "Origin"),
+            log::Route::Unknown,
+        );
     }
 
     let (mut response, route) = route_inner(req, ledger, store, logger, runner);
+    // 応答は Origin の有無で変わる（ACAO の付与）ため、すべての経路応答に
+    // `Vary: Origin` を付ける。付けないと共有キャッシュが Origin なしの応答を
+    // 許可 Origin 付きの要求へ再利用しうる（fetch spec の CORS とキャッシュの節）。
+    response = response.with_header("Vary", "Origin");
     if let Some(origin) = origin {
-        response = response
-            .with_header("Access-Control-Allow-Origin", origin)
-            .with_header("Vary", "Origin");
+        response = response.with_header("Access-Control-Allow-Origin", origin);
     }
     (response, route)
 }
@@ -2077,10 +2140,12 @@ fn write_response(stream: &mut TcpStream, resp: &Response) {
     for (name, value) in &resp.headers {
         head.push_str(&format!("{name}: {value}\r\n"));
     }
-    head.push_str(&format!(
-        "Content-Length: {}\r\nConnection: close\r\n\r\n",
-        resp.body.len()
-    ));
+    // RFC 9110 §8.6: 204（と 1xx）に Content-Length を送ってはならない。
+    // このサーバーが 204 を返すのは preflight だけで、本文は常に空。
+    if resp.status != 204 {
+        head.push_str(&format!("Content-Length: {}\r\n", resp.body.len()));
+    }
+    head.push_str("Connection: close\r\n\r\n");
     let _ = stream.write_all(head.as_bytes());
     let _ = stream.write_all(resp.body.as_bytes());
     let _ = stream.flush();
@@ -2167,7 +2232,7 @@ mod tests {
         use std::net::{Shutdown, TcpStream};
 
         let mut stream = TcpStream::connect(addr).expect("connect 127.0.0.1");
-        let mut req = format!("POST {path} HTTP/1.1\r\nHost: demo.local\r\nConnection: close\r\n");
+        let mut req = format!("POST {path} HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n");
         for (k, v) in headers {
             req.push_str(&format!("{k}: {v}\r\n"));
         }
