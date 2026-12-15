@@ -15,6 +15,8 @@
 
 ## 失敗の筋（最終）
 
+- 失敗の筋（PR 2 の範囲）: JavaScript の `trim()` と Rust の `str::trim()` の空白集合の違いで、判断待ちの論点や選択肢本文の空欄判定がサーバーとずれる。
+  確かめ方: `client/packages/core/src/decision.test.ts` の U+0085・U+FEFF の入力で、作成の成否と台帳に残らないことを確かめる。
 - 失敗の筋: コメント本文の長さをバイト数や UTF-16 の単位で数え、絵文字・国旗・結合文字を含む 4000/4001 コードポイントの境目を誤る。
   確かめ方: `client/packages/core/src/contract.test.ts` を `cd client && bun test packages/core` で実行し、Rust と同じ入力と期待値で確かめる。
 - 失敗の筋（PR 3 の範囲）: IME 変換中の Enter・Esc を送信・取り消しへ誤って結び付ける、またはメンション候補一覧が開いている間の優先順位を誤る。
