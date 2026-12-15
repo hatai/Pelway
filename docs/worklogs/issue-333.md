@@ -135,3 +135,15 @@ PR-2 は 1 本で追加 1622 行（`mise run pr-size`）になり上限（800 �
 5. 改善案: `.agents/skills/implement-issue/SKILL.md` の手順 6 に「積み上げ PR の新規ブランチの最初の push の前に `branch.<名>.gh-merge-base` が要る。実装担当の sandbox では書けないのでホスト側で設定してもらう」を書く
 
 使ったスキル: implement-issue、write-pull-request、ja-text-communication
+
+## 実装者メモ（round 2 / PR-2a2）
+
+対象 head: f9c152f536196e485e96b23b94e731af81c069f9
+
+1. 詰まった箇所: 手順 9「修正依頼」: 親 PR #891 の新しい head（`ee73bd12`）の取り込みで `client/README.md` と `docs/worklogs/issue-333.md` が競合した。README は親（main）の `packages/core` 行とこの PR の `test` 行を、作業ログは親の実装者メモ round 4 とこの PR の節を、それぞれ両側残した
+2. 曖昧だった文: 「PR-2a2（#1205）は PR-2a の新しい head を merge で取り込む（base は替えない）。」（開発リードの指示 2026-12-15 22:3x JST）
+3. 仮定と解釈: 親の head の取り込みも変更として扱い、この PR にはまだレビューが無いため round 1 の `review: none` の形でラウンドサマリーを投稿した
+4. 足りなかった情報・検証手段: README の構成の表は `bun fmt` が列幅を整えるので、親と子が同じ表を触ると必ず競合になる。このとき親の行と子の行を残してから `bun fmt` で整え直せばよいことが分かった
+5. 改善案: `docs/agents/implement-issue-details.md` の「積み上げ PR」に、親 PR に修正が入ったときに子が親の新しい head を merge で取り込む手順と、そのときのラウンドサマリーの形を書く
+
+使ったスキル: implement-issue、write-pull-request、ja-text-communication
