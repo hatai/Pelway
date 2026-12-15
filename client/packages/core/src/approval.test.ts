@@ -93,15 +93,15 @@ describe("approval machine", () => {
     const { c, m } = make();
     const first = approveReqOf(m.pressApprove());
     expect(m.onApproveResponse(inProgress)).toBeNull();
-    let last: Effect | null = null;
-    for (const delay of [1000, 2000, 4000]) {
+    for (const [index, delay] of [1000, 2000, 4000].entries()) {
       c.advance(delay - 1);
       expect(m.poll()).toBeNull();
       c.advance(1);
       expect(approveReqOf(m.poll()).idempotency_key).toBe(first.idempotency_key);
-      last = m.onApproveResponse(inProgress);
+      const response = m.onApproveResponse(inProgress);
+      if (index < 2) expect(response).toBeNull();
+      else expect(response).toEqual(noticeEffect({ kind: "cannot_check_approval" }));
     }
-    expect(last).toEqual(noticeEffect({ kind: "cannot_check_approval" }));
     expect(m.poll()).toBeNull();
     expect(m.approveButtonEnabled()).toBe(true);
     expect(m.commentEditable()).toBe(true);
@@ -193,9 +193,10 @@ describe("approval machine", () => {
 
   test("空白と 4001 コードポイントのコメントは API を呼ばず拒否し、4000 は送る", () => {
     const { m } = make();
-    for (const blank of ["", " ", "\n", "　"]) {
+    for (const blank of ["", " ", "\n", "　", "\u0085"]) {
       expect(m.requestSaveComment(blank)).toEqual({ type: "reject", notice: { kind: "comment_blank" } });
     }
+    expect(m.requestSaveComment("\uFEFF").type).toBe("send");
     expect(m.requestSaveComment("🇯🇵".repeat(2000)).type).toBe("send");
     expect(m.requestSaveComment(`${"🇯🇵".repeat(2000)}́`)).toEqual({
       type: "reject",
@@ -216,6 +217,7 @@ describe("approval machine", () => {
       state: "awaiting_send_approval",
     });
     expect(m.card().snapshot_hash).toBe("snap-b");
+    expect(m.card().card_version).toBe(3);
     const req = approveReqOf(m.pressApprove());
     expect(req.snapshot_hash).toBe("snap-b");
     expect(req.card_version).toBe(3);
@@ -250,6 +252,7 @@ describe("approval machine", () => {
     expect(m.approveButtonEnabled()).toBe(false);
     m.reload(cardV3());
     expect(m.commentEditable()).toBe(true);
+    expect(m.approveButtonEnabled()).toBe(true);
     m.pressApprove();
     m.onApproveResponse(ok(success));
     expect(m.commentEditable()).toBe(false);
