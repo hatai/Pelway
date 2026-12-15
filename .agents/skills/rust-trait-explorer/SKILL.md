@@ -85,17 +85,17 @@ User: "What traits does MyStruct implement?"
 
 ### Trait Implementors
 
-```
+````
 ## Implementations of `Handler`
 
 **Trait defined at:** src/traits.rs:15
 
-​```rust
+```rust
 pub trait Handler {
     fn handle(&self, request: Request) -> Response;
     fn name(&self) -> &str;
 }
-​```
+```
 
 ### Implementors (4)
 
@@ -109,7 +109,7 @@ pub trait Handler {
 ### Implementation Details
 
 #### AuthHandler
-​```rust
+```rust
 impl Handler for AuthHandler {
     fn handle(&self, request: Request) -> Response {
         // Authentication logic
@@ -119,10 +119,10 @@ impl Handler for AuthHandler {
         "auth"
     }
 }
-​```
+```
 
 #### ApiHandler
-​```rust
+```rust
 impl Handler for ApiHandler {
     fn handle(&self, request: Request) -> Response {
         // API routing logic
@@ -132,12 +132,12 @@ impl Handler for ApiHandler {
         "api"
     }
 }
-​```
 ```
+````
 
 ### Traits for a Type
 
-```
+````
 ## Traits implemented by `User`
 
 **Struct defined at:** src/models/user.rs:10
@@ -164,7 +164,7 @@ impl Handler for ApiHandler {
 
 ### Implementation Hierarchy
 
-​```
+```
 User
 ├── derive
 │   ├── Debug
@@ -176,8 +176,8 @@ User
     ├── Display (src/models/user.rs:60)
     ├── Entity (src/models/user.rs:70)
     └── Validatable (src/models/user.rs:85)
-​```
 ```
+````
 
 ## Trait Hierarchy Visualization
 
