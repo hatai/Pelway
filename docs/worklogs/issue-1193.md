@@ -68,3 +68,20 @@
 5. 改善案: GitHub Actions の shell 既定（shell: bash の有無で pipefail が変わる）を docs/dev-environment.md の workflow 契約に短く書くと、同じ読み違いを減らせる
 
 使ったスキル: implement-issue
+
+## 失敗の筋（round 4 の最終）
+
+- 検査器の陰性ケースが workflow の run 本文へのリテラル置換に依存すると、`mise run 'verify-lint'` のような振る舞いを変えない表記変更で置換が空振りし、変異が掛かっていないのに失敗が伝播して検査器の破損と誤判定する。陽性ケースは workflow の run で確かめ、陰性ケースには明示的に合成した run を渡す
+- 陰性 fixture の子の非 0 を理由に関係なく受け入れると、fixture の準備失敗や両側の抽出失敗でも陰性が通り、守りたい片側の抽出失敗の検出を確かめられない。準備の失敗は親の失敗にし、nightly が有効な状態で子の終了コードと verify 側の抽出失敗の診断を照合する
+
+## 実装者メモ（round 4）
+
+対象 head: 7a719ee5809b968ccb4a7bd1d043f5ee24004e8e
+
+1. 詰まった箇所: scripts/tests/verify-trigger.test.sh: 陰性ケースが陽性と同じ run 本文を共有しようとしたことがそもそもの耦合で、検査器の検査と workflow の検査を分けると表記変更への依存が消えた
+2. 曖昧だった文: 「workflow から取り出した run で実際の振る舞いを確認し、検査器の陰性ケースには明示的な合成 run を渡して」（Codex round 3 の must-fix）
+3. 仮定と解釈: 合成 run は隠蔽の構文（`|| true`・pipe）だけを持つ最小の 1 行でよいと解釈した。検査器は run を不透明な shell として実行するため、if/else の構造の写しは検出の確かめに寄与しない。引数の境界の陰性も `mise "run verify-lint"` の 1 行で確かめる
+4. 足りなかった情報・検証手段: 陰性 fixture の子の失敗理由を照合する既存の形がなく、子の出力を捕えて verify 側の診断の存在と nightly 側の診断の不在を grep で照合する形を足した
+5. 改善案: 変異検査の設計（陽性は正本から、陰性は合成入力から）を docs/dev-environment.md のテストの指針に短く書くと、同じ耦合を減らせる
+
+使ったスキル: implement-issue
