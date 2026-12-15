@@ -80,3 +80,28 @@
 5. 改善案: `.agents/skills/write-issue/SKILL.md` の「受け入れ条件の書き方」に「不可視文字が Markdown の構文を無効化している可能性があるときは、除去後の描画をどう保つかを受け入れ条件に書く」を足す
 
 使ったスキル: implement-issue、receiving-code-review、write-pull-request、command-team
+
+## 失敗の筋の見直し（round 3）
+
+変化なし（理由: round 3 ではスキル本文とコードを変更せず、hatai の判断記録で認められた例外の記録と PR 本文の修正だけを行う）
+
+## 検証（round 3）
+
+- U+200B の検査: `grep -rlP '\x'{200b} .agents/skills/rust-code-navigator/SKILL.md .agents/skills/rust-refactor-helper/SKILL.md .agents/skills/rust-trait-explorer/SKILL.md` は出力が空で終了コード 1 だった。コミットした木の清浄な展開でも同じ pattern の検索は出力が空で終了コード 1 だった
+- Issue 本文どおりの検査: バックスラッシュ 2 個と x{200b} の pattern を変数で組み立てた検索は、コミットした木の清浄な展開で出力が空で終了コード 1 だった。この検査は U+200B ではなく ASCII のバックスラッシュ+x{200b} を探す検査である
+- 表示の維持: `python3 target/agent-scratch/render-preservation-test.py` は終了コード 0 で、3 ファイルとも `rendered visible output is preserved`、`result= PASS` だった
+- 変更範囲の検査: `python3 target/agent-scratch/expected-diff-test.py` は終了コード 0 で、3 ファイルとも `expected transformation (remove U+200B; widen only outer example fences) == current: True; zwsp=0`、`result= PASS` だった
+- symlink の確認: `diff -r .claude/skills/rust-code-navigator .agents/skills/rust-code-navigator`、`diff -r .claude/skills/rust-refactor-helper .agents/skills/rust-refactor-helper`、`diff -r .claude/skills/rust-trait-explorer .agents/skills/rust-trait-explorer` はいずれも出力なしで終了コード 0 だった
+- `BUN_INSTALL_CACHE_DIR=<worktree 内の cache> TMPDIR=/dev/shm/pelway-1192-tmp mise run verify` は終了コード 0。`[deny-check] advisories ok, bans ok, licenses ok, sources ok`、cargo nextest は 782 passed・2 skipped、追加の 37 tests は 37 passed、`script-test: 103 tests ok`、`Finished in 543.03s` だった
+
+## 実装者メモ（round 3）
+
+対象 head: e54e456522627eb772b36d75f9141e642205f2c3
+
+1. 詰まった箇所: 手順 9: round 2 の must-fix は、受け入れ条件の字義と表示維持の衝突に対する hatai の決定が必要だった。hatai の未編集の判断記録（https://github.com/hatai/Pelway/issues/1192#issuecomment-7733984468）で例外が認められたため、スキル本文は変えず、PR 本文に例外の根拠とフェンス延長箇所を明記し、検証 sha のずれを直す round とした
+2. 曖昧だった文: 「差分が ZWSP 除去だけであること」（Issue #1192「受け入れ条件」）
+3. 仮定と解釈: hatai の判断記録を受け入れ条件 2 の読み替えとし、例外は現在の 5 つの出力例の外側 10 行に限定すると解釈した。内側フェンスや出力例以外のフェンスを広げる解釈は選ばなかった
+4. 足りなかった情報・検証手段: 例外を認めるかどうかの hatai の決定と、PR 本文に書くべきフェンス延長箇所の明記が不足していた。判断記録の URL と現行 head の行番号で補った
+5. 改善案: `.agents/skills/write-issue/SKILL.md` の「受け入れ条件の書き方」に「不可視文字が構文を無効化している場合は、除去後の描画と許可する構文エスケープを分けて書く」を足す
+
+使ったスキル: `.agents/skills/implement-issue`, `.agents/skills/write-pull-request`, `.agents/skills/command-team`
