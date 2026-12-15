@@ -28,9 +28,9 @@
 
 ## 実装者メモ（round 1）
 
-対象 head: ee6105a0a2c506cd1d4d03b9d38429d29ece22ba
+対象 head: 194533cb2ef9cf925c908977b2fca3e81249d661
 
-1. 詰まった箇所: `client/packages/core/package.json`: bun workspace でも `@pelway/contracts` を dependencies に書かないと `bun check` 側で TS2307 になった。`.agents/skills/verify-pelway/verify-run.test.sh` では、この実行環境の `/tmp` の所有者が uid 65534 に見えて安全検査を通らず、`TMPDIR=/dev/shm` で通った。PR 2 の最初の push は main 基準の pr-size ゲートに止まったため、恒久の git config は書かず、その push だけ `GIT_CONFIG_PARAMETERS` で `branch.agent/752-decision-board.gh-merge-base=agent/752-approval-card` を渡した。
+1. 詰まった箇所: `client/packages/core/package.json`: bun workspace でも `@pelway/contracts` を dependencies に書かないと `bun check` 側で TS2307 になった。`.agents/skills/verify-pelway/verify-run.test.sh` では、この実行環境の `/tmp` の所有者が uid 65534 に見えて安全検査を通らず、`TMPDIR=/dev/shm` で通った。PR 2・PR 3 の最初の push は main 基準の pr-size ゲートに止まったため、恒久の git config は書かず、それぞれの push だけ `GIT_CONFIG_PARAMETERS` で `branch.agent/752-decision-board.gh-merge-base=agent/752-approval-card`・`branch.agent/752-input-keys.gh-merge-base=agent/752-decision-board` を渡した。
 2. 曖昧だった文: 「`crates/pelway-client-core/tests/*.rs` の試験のそれぞれに、同じ入力と期待値の `*.test.ts` が `client/packages/core/src/` にある」（Issue #752「受け入れ条件」）。
 3. 仮定と解釈: `decision.rs` の `#[cfg(test)]` は `tests/*.rs` ではないが、判断待ちの盤の振る舞いを移す対象と解釈して `decision.test.ts` に置いた。選ばなかった解釈: 統合試験 3 本だけを移し decision は無試験にする。分割した PR 1・2 では `Part of #752`、最後の PR 3 だけで `Closes #752` にする。これは `Closes #<N>` を入れる既定から外れるが、根拠は 2026-12-15 の 3 分割の判断で、範囲は参照形式だけとする。
 4. 足りなかった情報・検証手段: ts-rs の生成型に `ApprovalLedger` と `TsMs` が無く、DecisionBoard 内に判断待ちの台帳の必要部分だけを写すかどうかは Rust の ledger と decision の両方を読む必要があった。
