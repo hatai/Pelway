@@ -6,8 +6,9 @@ export type ThemeVariableSets = { base: VariableMap; mobile: VariableMap };
 export type GeneratedThemeVariables = { global: VariableMap; themes: Record<string, ThemeVariableSets> };
 type TokenLeaf = { path: string[]; value: unknown; pelway: JsonObject };
 type TokenInfo = TokenLeaf & { name: string; scope: Scope };
+type Declaration = { name: string; scope: Scope };
 type TokenModel = { themes: string[]; cssPrefix: string; leaves: TokenLeaf[] };
-type SerializeContext = { tokens: Map<string, TokenInfo>; emitScope: Scope };
+type SerializeContext = { tokens: Map<string, TokenInfo>; emitScope: Scope; declarations: Declaration[] };
 
 const GENERIC_FONT_FAMILIES = new Set(
   "serif sans-serif monospace cursive fantasy system-ui ui-serif ui-sans-serif ui-monospace ui-rounded emoji math fangsong".split(
@@ -144,9 +145,10 @@ function scopeTouchesTheme(scope: Scope, theme: string): boolean {
   return scope.theme === undefined || scope.theme === theme;
 }
 
-function varResolvesToTarget(target: TokenInfo, emitScope: Scope, tokens: Map<string, TokenInfo>): boolean {
-  for (const other of tokens.values()) {
-    if (other === target || other.name !== target.name || other.scope.theme === undefined) continue;
+function varResolvesToTarget(target: TokenInfo, emitScope: Scope, declarations: Declaration[]): boolean {
+  for (const other of declarations) {
+    if (other.name !== target.name || other.scope.theme === undefined) continue;
+    if (other.scope.theme === target.scope.theme && other.scope.mobile === target.scope.mobile) continue;
     if (target.scope.theme === undefined && scopeTouchesTheme(emitScope, other.scope.theme)) return false;
     if (
       target.scope.theme !== undefined &&
@@ -183,7 +185,8 @@ function serializeValue(value: unknown, current: TokenInfo, context: SerializeCo
         throw new Error(`トークンが自分自身を参照しています: ${reference}`);
       return serializeLeaf(target, context, stack);
     }
-    if (!varResolvesToTarget(target, context.emitScope, context.tokens)) return serializeLeaf(target, context, stack);
+    if (!varResolvesToTarget(target, context.emitScope, context.declarations))
+      return serializeLeaf(target, context, stack);
     return `var(${target.name})`;
   }
   if (typeof value === "number") return numberText(value, "トークン値");
@@ -247,13 +250,18 @@ function validateThemeReferences(result: GeneratedThemeVariables): void {
 function buildThemeVariables(model: TokenModel): GeneratedThemeVariables {
   const infos = tokenInfo(model);
   const byPath = new Map(infos.map((info) => [pathKey(info.path), info]));
+  const declarations = infos.flatMap((info) => {
+    const names = [{ name: info.name, scope: info.scope }];
+    if (isTypography(info.value)) names.push({ name: `${info.name}-letter-spacing`, scope: info.scope });
+    return names;
+  });
   const result: GeneratedThemeVariables = { global: {}, themes: {} };
   for (const theme of model.themes) result.themes[theme] = { base: {}, mobile: {} };
 
   for (const info of infos) {
     const target = targetMap(result, info.scope);
     if (target[info.name] !== undefined) throw new Error(`同じ変数名が同じ scope にあります: ${info.name}`);
-    target[info.name] = serializeLeaf(info, { tokens: byPath, emitScope: info.scope });
+    target[info.name] = serializeLeaf(info, { tokens: byPath, emitScope: info.scope, declarations });
     if (isTypography(info.value)) {
       const letterSpacingName = `${info.name}-letter-spacing`;
       if (target[letterSpacingName] !== undefined)
