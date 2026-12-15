@@ -173,3 +173,27 @@
   確かめ方: 「確認方法/検証」の 6 に引用した停止条件と evidence の文をレビュー担当が読み、`scripts/agent-gh` の再署名失敗時の終了コード 4 と stderr の案内と突き合わせる。
 - 失敗の筋: 作業ログの最終版の失敗の筋と PR 本文の失敗の筋が食い違い、レビュー担当がどちらを最終版として読むか判断できず、同じ文書のずれが次の round に残る。
   確かめ方: `docs/worklogs/issue-852.md` の `## 失敗の筋（round 3 の nit 再対応の最終）` と PR 本文の「失敗の筋」が同じ項目を持つことをレビュー担当が読んで判定する。
+
+## 実装者メモ（round 3 の nit 再対応（2 回目））
+
+対象 head: `31b1a29dbe033339bf0cc082d2dcb07f9f75386c`
+
+1. 詰まった箇所: `AGENTS.md` の pr-size exception はレビュー時の PR head の tree の話なのに、push 前の gate が送信コミットの tree を照合する境界が書かれていなかった。`.agents/skills/implement-issue/SKILL.md` は `scripts/agent-gh` が外に返さない helper の終了コードを記録させていた。`docs/worklogs/issue-852.md` の最終版「失敗の筋」は PR 本文より少なかった。また、最初の実装コミットを素の `git commit` で作り、push の名義ゲートに止められた。未 push のコミットを `scripts/agent-gh dev git commit --amend --no-edit --reset-author` で同じ tree のまま作り直した。
+2. 曖昧だった文: 「その tree SHA が PR head tree と一致する」とだけ書くと、push 前とレビュー時のどちらの照合か分からない。また「再署名の終了コード」は helper の終了コードとも wrapper の終了コードとも読めた。
+3. 仮定と解釈: push 前の gate は送信コミットの tree、レビュー時と必須チェックは PR 上の現在の head の tree と解した。記録できる evidence は `scripts/agent-gh` の終了コードと再署名失敗の stderr に限ると解した。ラウンドサマリーの `<R>` は skill implement-issue の `[文書のずれ]` nit 再対応の決まりに従い、直前と同じ round 2 を使うと解した。
+4. 足りなかった情報・検証手段: 意味の確認は `scripts/agent-gh-pr-size-gate` の `lsha^{tree}`、`scripts/agent-gh` の再署名失敗時の終了コード 4、レビュー本文の指摘を照合した。wording pin は presence check として更新し、LLM judge は足していない。
+5. 改善案: tree を書く文では push 前かレビュー時かを先に書く。外部に返らない helper の値を evidence に求めない。最終版の失敗の筋を更新するときは PR 本文と同じ項目かを diff で確かめる。コミットは最初から `scripts/agent-gh dev git commit` で作る。
+
+使ったスキル: `.agents/skills/implement-issue`、`.agents/skills/write-pull-request`
+
+### 検証メモ（round 3 の nit 再対応（2 回目））
+
+- `bash scripts/tests/pr-size-stop-docs.test.sh` → exit 0
+- `bash scripts/tests/implement-issue-split-docs.test.sh` → exit 0
+- `git diff --check` → exit 0
+- `git merge-base --is-ancestor acdc95aa3f25b19aaae54193f3ac0f93532eb69d HEAD` → exit 0
+- `export TMPDIR=/dev/shm MISE_JOBS=1; mise run verify` → exit 0（`Finished in 692.43s`）
+- `mise run pr-size` → exit 0（`pr-size: +245 / -41（追加の上限 800、削除の上限 2000）`）
+- `scripts/agent-gh dev git push origin HEAD:agent/852-agents-md-clarity` → 1 回目 exit 1（素の `git commit` で作った `470582e4ee7fbd47b9451a178f91bcb9fe0bba73` が `author=hatai` のため名義ゲートで停止。未 push のため `scripts/agent-gh dev git commit --amend --no-edit --reset-author` で `ef9d986a7d3b704e99b9680edb4af9fb5605d454` に作り直し）
+- `scripts/agent-gh dev git push origin HEAD:agent/852-agents-md-clarity` → exit 0（`ef9d986a7d3b704e99b9680edb4af9fb5605d454` を push し、automatic re-sign で `31b1a29dbe033339bf0cc082d2dcb07f9f75386c` に付け替え。`PELWAY_AGENT_SKIP_RESIGN=1` は使わなかった）
+- `scripts/agent-gh dev pr view 1074 --json headRefOid` → `31b1a29dbe033339bf0cc082d2dcb07f9f75386c`
