@@ -83,3 +83,34 @@
 - `export TMPDIR=/dev/shm MISE_JOBS=1; mise run verify` → exit 0（`Finished in 648.10s`）
 - `mise run pr-size` → exit 0（`pr-size: +37 / -31（追加の上限 800、削除の上限 2000）`）
 - `scripts/agent-gh dev git push origin HEAD:agent/852-agents-md-clarity` → exit 0。automatic re-sign は混在を警告し、`PELWAY_AGENT_SKIP_RESIGN=1` は使わなかった
+
+## 実装者メモ（round 3）
+
+対象 head: `81a703550c43ea9b20e1ae682f7de08ba3daf085`
+
+1. 詰まった箇所: codex・claude の request-changes は、split-plan の未編集条件、App 認証を保った再署名 retry の不在、board 操作の plain `gh` の読め方、pr-size gate の旧い承認者表示、`docs/worklogs/issue-852.md` の欠落を指していた。実装の再署名機構は変えず、文書と案内を現行実装に合わせた。
+2. 曖昧だった文: 「`scripts/agent-gh-resign` を stderr の案内どおり再実行する」。直接再実行では App のトークンが渡らず、失敗しても同じ branch と head に対する retry に数えられない。現在は App 認証を保った手動 retry の経路が無いため、自動再署名に失敗したら retry せず `needs-human` で止まる文にした。
+3. 仮定と解釈: `needs-decision` は conductor routing を伴う決定待ちで、実装担当の通常停止は `needs-human` と解した。PR だけに付いた `needs-decision` は conductor-watch が Issue 一覧を見る仕組みの 15 分の格上げの対象外とし、missing required reviewer は conductor-owned case として対象 PR に付ける文に揃えた。
+4. 足りなかった情報・検証手段: round 3 の作業中に main が `d9e9e12bae1cabd456bfcdf693bcd39483c133c0` まで進み、`.agents/skills/command-team/SKILL.md` と `.agents/skills/implement-issue/SKILL.md` で conflict した。main 側の review exceptions の分割（`.agents/skills/implement-issue/review-exceptions.md`）を残しつつ、round 3 の再署名停止行・`needs-decision` の PR への適用・split-plan の未編集条件を合成した。`AGENTS.md` と `scripts/agent-gh` では前 round どおり main の current-push-only・fail-closed の変更を残した。
+5. 改善案: App 認証を保った再署名 retry の運用経路は別 Issue で検討する余地がある（この Issue では対象外）。round 番号は、未編集の `pelway-dev[bot]` round summary が PR に無かったため、処理した 2 件のレビューとも round 1 として記録した。
+
+使ったスキル: `.agents/skills/implement-issue`、`.agents/skills/write-pull-request`
+
+### 検証メモ（round 3）
+
+- `bash scripts/tests/pr-size-stop-docs.test.sh` → exit 0
+- `bash scripts/tests/board-patrol-docs.test.sh` → exit 0
+- `bash scripts/tests/agents-rules-split-docs.test.sh` → exit 0
+- `bash scripts/tests/implement-issue-split-docs.test.sh` → exit 0
+- `bash scripts/tests/review-delegation-docs.test.sh` → exit 0（main 取り込み後）
+- `bash scripts/tests/agent-gh-resign.test.sh` → exit 0
+- `bash scripts/tests/agent-gh-clean-env.test.sh` → exit 0
+- `bash scripts/tests/conductor-watch-decision.test.sh` → exit 0
+- `bash -n scripts/agent-gh` / `bash -n scripts/agent-gh-pr-size-gate` / `bash -n scripts/conductor-watch.sh` → exit 0
+- `git diff --check` / `git diff --cached --check` → exit 0
+- `git merge-base --is-ancestor origin/main HEAD` → exit 0（確認時の `origin/main` は `d9e9e12bae1cabd456bfcdf693bcd39483c133c0`）
+- `export TMPDIR=/dev/shm MISE_JOBS=1; mise run verify` → exit 0（`Finished in 797.66s`。main `d9e9e12bae1cabd456bfcdf693bcd39483c133c0` 取り込み後の head で実行）
+- `mise run pr-size` → exit 0（`pr-size: +129 / -37（追加の上限 800、削除の上限 2000）`）
+- `scripts/agent-gh dev git push origin HEAD:agent/852-agents-md-clarity` → exit 0（`75e34d94bd724e1f5dc0e53f6588354aa6361c67` → `81a703550c43ea9b20e1ae682f7de08ba3daf085`）
+- automatic re-sign は `今回 push した範囲に署名済みと署名なしのコミットが混在しているため、この push は署名なしのままにします` を出し、範囲を書き換えなかった。merge commit と main 側コミットを含む push の technical limitation であり、`PELWAY_AGENT_SKIP_RESIGN=1` は使わなかった
+- `scripts/agent-gh dev pr view 1074 --json headRefOid` → `81a703550c43ea9b20e1ae682f7de08ba3daf085`
