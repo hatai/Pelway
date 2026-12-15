@@ -34,9 +34,10 @@ PR-1（#560・通信層）の実装記録。画面結線は PR-2。
 
 ## PR-2 の分割
 
-PR-2 は 1 本で追加 1622 行（`mise run pr-size`）になり上限（800 行）を超えたため、層ごとの 3 本の PR に分けた。後の PR は前の PR のブランチに積む（積み上げ）。分割の決定と PR ごとの受け入れ条件は Issue #333 のコメントを参照。
+PR-2 は 1 本で追加 1622 行（`mise run pr-size`）になり上限（800 行）を超えたため、層ごとの PR に分けた。PR-2a のレビュー round 1 の修正で偽サーバーが PR-2a2 として切り出され、4 本になった。後の PR は前の PR のブランチに積む（積み上げ）。分割の決定と PR ごとの受け入れ条件は Issue #333 のコメント（`<!-- split-plan -->`）を参照。
 
-- PR-2a `agent/333-client-foundation`: 契約の型・偽サーバー・IPC（main の接続先）・i18n
+- PR-2a `agent/333-client-foundation`: 契約の型・IPC（main の接続先）・i18n
+- PR-2a2 `agent/333-client-fake-server`: 偽の Pelway サーバーとその試験
 - PR-2b `agent/333-client-live-session`: 通信層 `LiveSession`（`@pelway/core`）
 - PR-2c `agent/333-client-screen-wiring`: 画面結線（`ChannelView`・`useLiveSession`・`App`）と文書
 
@@ -44,14 +45,12 @@ PR-2 は 1 本で追加 1622 行（`mise run pr-size`）になり上限（800 �
 
 ## 失敗の筋（最終、PR-2a）
 
-実装前の筋のうち、PR-2a（契約の型・偽サーバー・IPC・i18n）に関係するもの。残りは PR-2b・PR-2c の節で扱う。
+実装前の筋のうち、PR-2a（契約の型・IPC・i18n）に関係するもの。偽サーバーの筋は PR-2a2 の節で、残りは PR-2b・PR-2c の節で扱う。
 
 - 失敗の筋: main が `PELWAY_SERVER_URL` を読まず固定値を画面に渡す、未設定で既定値に戻らない、loopback 以外の接続先をそのまま渡す、宣言していない IPC チャンネルで渡して preload の橋に拒まれる、信頼する送り元以外に接続先を渡す
   確かめ方: `client/apps/desktop/src/main/server-config.test.ts` の「PELWAY_SERVER_URL が無ければ既定値（127.0.0.1 の固定ポート）」「PELWAY_SERVER_URL の値をそのまま使う」「宣言した invoke のチャンネル 1 つで、信頼する送り元にだけ渡す」（`IPC_INVOKE_CHANNELS` が `[SERVER_CONFIG_CHANNEL]` と等しいこと。preload の橋はこの一覧の `isInvokeChannel` で通す）
 - 失敗の筋: 設定があるのに形が不正なときに黙って既定値へ戻る、エラーの文に拒否した値（認証情報）を書き写す、環境変数が不正なときに起動ごとに落ちる
   確かめ方: `server-config.test.ts` の「設定があるのに loopback 以外・形が不正なら、既定値に戻さずエラーにする」「環境変数が不正なときは、ハンドラが呼ばれるごとにエラーを返す（起動は止めない）」
-- 失敗の筋: 偽のサーバーが Issue 327 の契約（GET は `actor` 必須、POST は合成ヘッダー、`client_msg_id` で冪等、`limit`・`after_seq`）と違う応答をして、後の PR の通信層・画面の試験が誤ったワイヤで通る
-  確かめ方: `client/test/fake-pelway-server.test.ts` の 5 件
 - 失敗の筋: 「つながっていません」が ja だけにあり en に無い、同じキーで引けない
   確かめ方: `client/packages/i18n/src/index.test.ts` の「ja と en でキーの集合が一致する」「「つながっていません」を ja と en の同じキーで引ける」
 
@@ -87,5 +86,3 @@ PR-2 は 1 本で追加 1622 行（`mise run pr-size`）になり上限（800 �
   確かめ方: `client/apps/desktop/electron.vite.config.test.ts`（ビルド出力に `@pelway/*` の import が残らないこと。`externalizeDeps` の除外を外すと落ちる）。開発版と同じビルドを Xvfb 上の Electron で起動し、画面から `app:server-config` を呼ぶ手作業の確認（PR 本文に結果）
 - 失敗の筋: 接続先を URL の正規化のあとに検査するため、`:80` が拒まれ、`http://` の無い `host:port` が受理される
   確かめ方: `client/apps/desktop/src/main/server-config.test.ts` の「PELWAY_SERVER_URL の値をそのまま使う（前後の空白と末尾の / は読む。:80 もポート明示で返す）」「設定があるのに `http://127.0.0.1:<port>` の形でなければ、既定値に戻さずエラーにする」（前の実装では `http://127.0.0.1:80` が null になり、`127.0.0.1:9999` が受理されて失敗する）
-- 失敗の筋: 偽のサーバーが実サーバーより緩く、実サーバーなら 400 になる要求（空白だけの `actor`、u64 でないページ引数、未知のフィールド・不正 JSON の投稿本文）を 200 で通し、`thread_root` を保存せず、再投稿の一致判定を本文だけで行い、エラーの JSON と 405・空配列の応答が違う
-  確かめ方: `client/test/fake-pelway-server.test.ts` の「GET はどの経路でも actor が必須…」「ページ引数は u64…」「無いチャンネルは 404…」「POST は合成ヘッダーが両方必須…」「POST の本文は実契約どおり…」「thread_root を保存し…」（前の実装では `actor=%20`・`limit=-1`・未知フィールド付きの本文が 200、`thread_root` の違う再投稿が 200 で既存を返し、失敗する）

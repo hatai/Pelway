@@ -49,7 +49,7 @@ export interface PostMessageRequest {
 }
 
 /**
- * 通信に使う fetch の形。画面の fetch も、試験の偽のサーバー（`client/test/fake-pelway-server.ts`）も
- * この形で渡し、通信層（`@pelway/core`）がこれを受け取ってサーバーと話す。
+ * 通信に使う fetch の形。画面の fetch も、試験の偽のサーバーもこの形で渡し、
+ * 通信層（`@pelway/core`）がこれを受け取ってサーバーと話す。
  */
 export type FetchLike = (input: string | URL, init?: RequestInit) => Promise<Response>;
