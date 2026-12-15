@@ -45,3 +45,26 @@
 5. 改善案: `docs/client-ui-testing.md` の「5. この文書の試験で確かめられないもの」に「#762 の E2E 後は言語ごとのクリップ確認を自動化する」を足す。
 
 使ったスキル: implement-issue、write-pull-request、tdd（seam: パッケージ境界と検査スクリプト）、`.agents/skills/diagnosing-bugs`（verify 失敗の切り分け）
+
+## 失敗の筋（round 2 の最終）
+
+- 失敗の筋: ja と en でキーの集合やプレースホルダがずれると、片方の言語で文言か変数が欠ける
+  確かめ方: `cd client && bun test packages/i18n`。`packages/i18n/src/index.test.ts` がキー集合・変数代入・初期言語を確かめる
+- 失敗の筋: Slint 版の画面で使うキーや文言の写し漏れ・写し誤りがあると、Electron 版へ移せない
+  確かめ方: `packages/i18n/src/slint-migration.test.ts` が `USED_KEYS` と ftl の値を ja・en とも照合する
+- 失敗の筋: 表示する言語と描画の根の `lang` がずれると、スクリーンリーダーが英語の文言を日本語の音声で読む
+  確かめ方: `packages/ui/src/FoundationGreeting.test.tsx` と `apps/desktop/src/renderer/App.test.tsx` が ja・en それぞれで表示文言と描画の根の `lang` の一致を確かめる
+- 失敗の筋: 画面の入口が `client/packages/i18n` を通らず文言を直書きすると、文言の一元管理が崩れる
+  確かめ方: `apps/desktop/src/renderer/App.test.tsx` が `packages/ui` 経由の文言取得と表示を確かめ、`git grep -n 'Electron と Octane の土台' client/apps` が空であることを確かめる
+- 失敗の筋: カタログキーと同じ文字列の `id`・`aria-labelledby` があるだけで未使用キーの検査を通り、実際には参照されないキーが残る
+  確かめ方: `scripts/i18n-check.test.ts` が同名の識別子だけでは使用に数えず、`message(locale, key)` の参照だけを数えることを確かめる
+- 失敗の筋: 括弧や条件式で文字列を包むと JSX 文言検査をすり抜け、翻訳されない表示が残る
+  確かめ方: `scripts/ui-text-check.test.ts` が括弧で包んだ文字列と条件式の両枝を失敗にすることを確かめる
+- 失敗の筋: 重複キー・片方の言語だけのキー・プレースホルダの食い違い・未使用キーを検査が見逃す
+  確かめ方: `scripts/i18n-check.test.ts` の壊した fixture と、`messages.ts` を一時的に壊して `bun scripts/i18n-check.ts` が exit 1 になる出力で確かめる
+- 失敗の筋: JSX のべた書きの文言や文字列の `aria-label` が残り、翻訳されない表示が出る
+  確かめ方: `scripts/ui-text-check.test.ts` の壊した fixture と、一時ファイルを足して `bun scripts/ui-text-check.ts` が exit 1 になる出力で確かめる
+- 失敗の筋: 全言語での文字の切れ・はみ出しを確かめる手順が無く、長い英語文言で画面を壊す
+  確かめ方: 自動化は happy-dom では実レイアウトを扱えないため、`client/README.md` の「言語ごとの表示確認」をレビューで読む。開発版限定の `PELWAY_UI_LOCALE` は `dev-locale.test.ts` が確かめる
+- 失敗の筋: `client` の文言検査が `mise run verify` から外れ、文言と lint の検査だけ壊れる
+  確かめ方: `mise.toml` の `client:verify` が `i18n-check`・`ui-text-check` を実行し、ルートの `mise run verify` が exit 0 で終わることを確かめる

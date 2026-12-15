@@ -23,13 +23,31 @@ function issue(sourceFile: ts.SourceFile, node: ts.Node, kind: UiTextIssue["kind
   };
 }
 
-function hardcodedText(expression: ts.Expression): string | undefined {
-  if (ts.isStringLiteral(expression) || ts.isNoSubstitutionTemplateLiteral(expression)) return expression.text;
-  if (ts.isTemplateExpression(expression)) {
-    const text = expression.head.text + expression.templateSpans.map((span) => span.literal.text).join("");
-    if (text.trim() !== "") return text;
+function hardcodedTexts(expression: ts.Expression): string[] {
+  if (ts.isStringLiteral(expression) || ts.isNoSubstitutionTemplateLiteral(expression)) return [expression.text];
+  if (
+    ts.isParenthesizedExpression(expression) ||
+    ts.isAsExpression(expression) ||
+    ts.isTypeAssertionExpression(expression) ||
+    ts.isSatisfiesExpression(expression) ||
+    ts.isNonNullExpression(expression)
+  ) {
+    return hardcodedTexts(expression.expression);
   }
-  return undefined;
+  if (ts.isConditionalExpression(expression)) {
+    return [...hardcodedTexts(expression.whenTrue), ...hardcodedTexts(expression.whenFalse)];
+  }
+  if (ts.isTemplateExpression(expression)) {
+    const staticText = expression.head.text + expression.templateSpans.map((span) => span.literal.text).join("");
+    return [
+      ...(staticText.trim() === "" ? [] : [staticText]),
+      ...expression.templateSpans.flatMap((span) => hardcodedTexts(span.expression)),
+    ];
+  }
+  if (ts.isBinaryExpression(expression) && expression.operatorToken.kind === ts.SyntaxKind.PlusToken) {
+    return [...hardcodedTexts(expression.left), ...hardcodedTexts(expression.right)];
+  }
+  return [];
 }
 
 export function scanUiText(fileName: string, sourceText: string): UiTextIssue[] {
@@ -43,8 +61,9 @@ export function scanUiText(fileName: string, sourceText: string): UiTextIssue[] 
     }
 
     if (ts.isJsxExpression(node) && node.expression !== undefined && !ts.isJsxAttribute(node.parent)) {
-      const text = hardcodedText(node.expression);
-      if (text !== undefined) issues.push(issue(sourceFile, node.expression, "jsx-text", text));
+      for (const text of hardcodedTexts(node.expression)) {
+        issues.push(issue(sourceFile, node.expression, "jsx-text", text));
+      }
     }
 
     if (ts.isJsxAttribute(node) && USER_VISIBLE_ATTRIBUTES.has(node.name.getText(sourceFile))) {
@@ -52,8 +71,9 @@ export function scanUiText(fileName: string, sourceText: string): UiTextIssue[] 
       if (initializer !== undefined && ts.isStringLiteral(initializer)) {
         issues.push(issue(sourceFile, initializer, "jsx-attribute", initializer.text));
       } else if (initializer !== undefined && ts.isJsxExpression(initializer) && initializer.expression !== undefined) {
-        const text = hardcodedText(initializer.expression);
-        if (text !== undefined) issues.push(issue(sourceFile, initializer.expression, "jsx-attribute", text));
+        for (const text of hardcodedTexts(initializer.expression)) {
+          issues.push(issue(sourceFile, initializer.expression, "jsx-attribute", text));
+        }
       }
     }
 

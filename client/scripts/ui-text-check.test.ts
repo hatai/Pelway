@@ -55,3 +55,22 @@ test("翻訳関数からの式と識別子の属性は通す", () => {
   );
   expect(issues).toEqual([]);
 });
+
+test("括弧で包んだ文字列も失敗にする", () => {
+  expect(
+    kinds(`export function Fixture() { return <button aria-label={("送信")}>{("送信")}</button>; }
+`),
+  ).toEqual(["jsx-attribute", "jsx-text"]);
+});
+
+test("条件式の枝の文言を両方失敗にする", () => {
+  const issues = scanUiText(
+    "fixture.tsx",
+    `export function Fixture({ active }: { active: boolean }) {
+  return <button aria-label={active ? "停止" : "開始"}>{active ? "停止" : "開始"}</button>;
+}
+`,
+  );
+  expect(issues.filter((issue) => issue.kind === "jsx-attribute").map((issue) => issue.text)).toEqual(["停止", "開始"]);
+  expect(issues.filter((issue) => issue.kind === "jsx-text").map((issue) => issue.text)).toEqual(["停止", "開始"]);
+});

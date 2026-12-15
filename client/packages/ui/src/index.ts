@@ -1,4 +1,4 @@
-export { FoundationGreeting } from "./FoundationGreeting";
+export { FoundationGreeting, foundationGreetingText } from "./FoundationGreeting";
 export { Greeting } from "./Greeting";
 export type { GreetingProps } from "./Greeting";
-export type { FoundationGreetingProps } from "./FoundationGreeting";
+export type { FoundationGreetingProps, FoundationGreetingText } from "./FoundationGreeting";

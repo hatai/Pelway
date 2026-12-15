@@ -97,18 +97,64 @@ function sourceFilesIn(directory: string): string[] {
   return files;
 }
 
-function stringLiteralsInSource(file: string, sourceText: string): Set<string> {
+function staticStringText(expression: ts.Expression): string | undefined {
+  let current = expression;
+  while (
+    ts.isParenthesizedExpression(current) ||
+    ts.isAsExpression(current) ||
+    ts.isTypeAssertionExpression(current) ||
+    ts.isSatisfiesExpression(current) ||
+    ts.isNonNullExpression(current)
+  ) {
+    current = current.expression;
+  }
+  if (ts.isStringLiteral(current) || ts.isNoSubstitutionTemplateLiteral(current)) return current.text;
+  return undefined;
+}
+
+export function catalogKeysReferencedInSource(
+  file: string,
+  sourceText: string,
+  catalogKeys: ReadonlySet<string>,
+): Set<string> {
   const kind = file.endsWith(".tsx") ? ts.ScriptKind.TSX : ts.ScriptKind.TS;
   const sourceFile = ts.createSourceFile(file, sourceText, ts.ScriptTarget.Latest, true, kind);
-  const literals = new Set<string>();
+  const messageAliases = new Set<string>();
+  const namespaceAliases = new Set<string>();
+
+  for (const statement of sourceFile.statements) {
+    if (!ts.isImportDeclaration(statement) || !ts.isStringLiteral(statement.moduleSpecifier)) continue;
+    if (statement.moduleSpecifier.text !== "@pelway/i18n") continue;
+    const namedBindings = statement.importClause?.namedBindings;
+    if (namedBindings === undefined) continue;
+    if (ts.isNamespaceImport(namedBindings)) {
+      namespaceAliases.add(namedBindings.name.text);
+    } else {
+      for (const element of namedBindings.elements) {
+        if ((element.propertyName ?? element.name).text === "message") messageAliases.add(element.name.text);
+      }
+    }
+  }
+
+  const used = new Set<string>();
+
+  function isMessageCall(expression: ts.Expression): boolean {
+    if (ts.isIdentifier(expression)) return messageAliases.has(expression.text);
+    if (!ts.isPropertyAccessExpression(expression) || expression.name.text !== "message") return false;
+    return ts.isIdentifier(expression.expression) && namespaceAliases.has(expression.expression.text);
+  }
 
   function visit(node: ts.Node): void {
-    if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) literals.add(node.text);
+    if (ts.isCallExpression(node) && isMessageCall(node.expression)) {
+      const keyArgument = node.arguments[1];
+      const key = keyArgument === undefined ? undefined : staticStringText(keyArgument);
+      if (key !== undefined && catalogKeys.has(key)) used.add(key);
+    }
     ts.forEachChild(node, visit);
   }
 
   visit(sourceFile);
-  return literals;
+  return used;
 }
 
 export function collectUsedKeys(clientDir: string, repoRoot: string, catalogKeys: ReadonlySet<string>): Set<string> {
@@ -116,8 +162,8 @@ export function collectUsedKeys(clientDir: string, repoRoot: string, catalogKeys
   const roots = [join(clientDir, "apps/desktop/src/renderer"), join(clientDir, "packages/ui")];
   for (const root of roots) {
     for (const file of sourceFilesIn(root)) {
-      for (const literal of stringLiteralsInSource(file, readFileSync(file, "utf8"))) {
-        if (catalogKeys.has(literal)) used.add(literal);
+      for (const key of catalogKeysReferencedInSource(file, readFileSync(file, "utf8"), catalogKeys)) {
+        used.add(key);
       }
     }
   }
