@@ -164,3 +164,15 @@
 5. 改善案: `docs/agents/implement-issue-details.md` の「`client/` の UI に触れる round」に、client の bun 試験を `red-check` に掛けるときは一時 worktree で `bun install --frozen-lockfile` を実行する例を足す。
 
 使ったスキル: implement-issue、write-pull-request、receiving-code-review（repo 外。手順の根拠にはしない）
+
+## 実装者メモ（round 6）
+
+対象 head: 16ac37569fc703cb98ec2a81b01785c3e5afd652
+
+1. 詰まった箇所: 手順 9: 競合は `client/README.md` と `client/bun.lock` に出た。`client/README.md` は main 側の `packages/core` の説明更新と PR 側の `packages/i18n` 追加を両方残し、`client/bun.lock` は main 側の依存更新を取り込みつつ PR 側の workspace 構成を保った。
+2. 曖昧だった文: 「Claude の印なしの nit（`docs/worklogs/issue-754.md:131` の見出しと置き場所）は任意で、直すなら同じ push に入れる」（開発リードの衝突解消指示）
+3. 仮定と解釈: 「同じ push」を競合解消の実装 commit の push と読み、実装 commit には競合解消だけを入れた。nit の注記を後の文書 push に入れると指示の範囲を外れるおそれがあったため、今回は直さない。round の実装対象 head は merge commit `16ac37569fc703cb98ec2a81b01785c3e5afd652` とし、このあとの文書 commit でメモだけを積む。
+4. 足りなかった情報・検証手段: レビュー済み head に approve が揃ったあとの競合解消では、欠けていた round 4 の summary をいつ補うか、新しい round の summary を `review: none` にするかの例が無かった。
+5. 改善案: `implement-issue` の「衝突の解消」に、approve 済み head の summary を先に補い、競合解消だけの新しい round は `review: none` で記録する流れ例を足す。
+
+使ったスキル: implement-issue、write-pull-request
