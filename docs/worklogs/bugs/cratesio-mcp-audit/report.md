@@ -259,7 +259,7 @@ Devin による試行ではない。調査スレッドが stdio の client か�
 
 host の設定（`~/.config/devin/mcp_config.json`）は sandbox の外なので、この調査では触っていない。
 
-hatai の決定（Q3）を受けて、この経路で登録する手順書を [Issue #1122 のコメント](https://github.com/hatai/Pelway/issues/1122#issuecomment-7607650040) に出した（Issue #1121 の rust-analyzer-mcp と 2 サーバー分を 1 回で登録する）。cratesio-mcp の登録項目は `command`、`args`（`--transport stdio --minimal`）、`disabledTools`（判断に使わない 5 tool）で、`env` は無し。追記の script は一時ディレクトリで 11 通りの場合で試した。この前提は hatai の採用判断を変えるものではなく、登録作業の安全条件である。統合手順書 §2.3 の隔離確認に合格するまでは、通常環境への登録と Devin による試行をしない。
+hatai の決定（Q3）を受けて、この経路で登録する手順書を [Issue #1122 のコメント](https://github.com/hatai/Pelway/issues/1122#issuecomment-7607650040) に出した（Issue #1121 の rust-analyzer-mcp と 2 サーバー分を 1 回で登録する）。cratesio-mcp の登録項目は `command`、`args`（`--transport stdio --minimal`）、`disabledTools`（判断に使わない 5 tool）で、`env` は無し。追記の script は一時ディレクトリで 11 通りの場合で試した。この前提は hatai の試行に進む判断を変えるものではなく、登録作業の安全条件である。統合手順書 §2.3 の隔離確認に合格するまでは、通常環境への登録と Devin による試行をしない。
 
 なお、統合手順書 §6 には、この報告の限定を省いている文が 2 つある。
 
@@ -288,7 +288,7 @@ hatai の決定（[Issue #1122 の決定コメント](https://github.com/hatai/P
 - Q2: pinned な source からの自前 build（§1.10）。
 - Q3: [Issue #1121](https://github.com/hatai/Pelway/issues/1121) の rust-analyzer-mcp と同じ `~/.config/devin/mcp_config.json` で一緒に登録し、実装担当 Devin に限って試す。ユーザーの手作業は 1 回（[統合手順書](https://github.com/hatai/Pelway/issues/1122#issuecomment-7607650040)）。
 
-調査側の読み方（hatai の文言ではない）: この決定が覆うのは、決定時の問いに挙げた差（docs.rs・raw.githubusercontent.com・static.crates.io への照会、`search_crates` の自由文、OSV へは crate 名だけという前提）までである。この決定は採用判断であって、tool が入力内容を制限するという確認ではない。`search_crates` の検索語が公開情報かどうかを制限する仕組みは tool に無く、将来の試行で何を入力してよいかは運用側の条件になる。前の計測記録に残る `search_crates` の入力語は、公開してよい一般的な語と crate 名だけだった（再現手順の入力一覧）。それぞれの実行回と、`q` 付き要求の集計との対応は未確認である。試行の入力条件そのものはこの監査では決めていない。
+調査側の読み方（hatai の文言ではない）: この決定が覆うのは、決定時の問いに挙げた差（docs.rs・raw.githubusercontent.com・static.crates.io への照会、`search_crates` の自由文、OSV へは crate 名だけという前提）までである。この決定は監査通過の判断であって、tool が入力内容を制限するという確認ではない。`search_crates` の検索語が公開情報かどうかを制限する仕組みは tool に無く、将来の試行で何を入力してよいかは運用側の条件になる。前の計測記録に残る `search_crates` の入力語は、公開してよい一般的な語と crate 名だけだった（再現手順の入力一覧）。それぞれの実行回と、`q` 付き要求の集計との対応は未確認である。試行の入力条件そのものはこの監査では決めていない。
 
 決定の後に判明した、Q1 の決定時の問いに無かった事実は次のとおり。
 
