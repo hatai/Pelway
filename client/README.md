@@ -56,4 +56,4 @@ mise run client:type-ratchet-add <option>     # 新しい compiler option を現
 
 ## IPC のチャンネルを足すとき
 
-`packages/contracts/src/ipc.ts` に宣言し、main のハンドラ（送り元を `isTrustedSender` で確かめる）、preload、画面の模擬（`@octanejs/electron` の `installElectronBridge`）を同じ変更で直す。`@octanejs/electron` から使うのは、`invoke`/`on` だけで動くフック（`useInvoke`・`useInvokeState`・`useIpcEvent`）と試験用の模擬だけで、組み込みの `octane:*` のチャンネルに頼るフックとヘルパー（アプリの情報と終了・窓の状態と操作・テーマ・ダイアログ・シェル・クリップボード・ディスプレイの情報）は使わない。
+`packages/contracts/src/ipc.ts` に宣言し、main のハンドラ（送り元を `isTrustedSender` で確かめる）、preload、画面の模擬（`@octanejs/electron` の `installElectronBridge`）を同じ変更で直す。チャンネルを使う画面を別の変更（分割した PR など）に分けるときは、画面とその模擬はチャンネルを使い始める側で足す。main が `@pelway/contracts` を実行時に読むなら、`apps/desktop/electron.vite.config.ts` の main で bundle 対象にする（既定では dependencies が bundle の外に置かれ、Electron の ESM ローダーは読めない。`electron.vite.config.test.ts` が確かめる）。`@octanejs/electron` から使うのは、`invoke`/`on` だけで動くフック（`useInvoke`・`useInvokeState`・`useIpcEvent`）と試験用の模擬だけで、組み込みの `octane:*` のチャンネルに頼るフックとヘルパー（アプリの情報と終了・窓の状態と操作・テーマ・ダイアログ・シェル・クリップボード・ディスプレイの情報）は使わない。

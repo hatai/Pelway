@@ -78,3 +78,14 @@ PR-2 は 1 本で追加 1622 行（`mise run pr-size`）になり上限（800 �
 5. 改善案: `docs/agents/grokbot-runbook.md` の「既存の PR ブランチを引き継ぐ」に「sandbox では upstream の設定は `.git/config` に残らない。push は `HEAD:<PRブランチ>` の明示で足りる」を足す
 
 使ったスキル: implement-issue、write-pull-request、ja-text-communication
+
+## 失敗の筋の見直し（round 1）
+
+レビュー（codex・devin・claude、いずれも request-changes）で見つかった筋。追加した試験は、直す前に前の実装で落ちることを確かめた（下の「確かめ方」の括弧書き）。
+
+- 失敗の筋: main が `@pelway/contracts` を bundle の外に置いたまま起動前に落ちる。`bun test` は bun 自身が解決して読むので検出しない
+  確かめ方: `client/apps/desktop/electron.vite.config.test.ts`（ビルド出力に `@pelway/*` の import が残らないこと。`externalizeDeps` の除外を外すと落ちる）。開発版と同じビルドを Xvfb 上の Electron で起動し、画面から `app:server-config` を呼ぶ手作業の確認（PR 本文に結果）
+- 失敗の筋: 接続先を URL の正規化のあとに検査するため、`:80` が拒まれ、`http://` の無い `host:port` が受理される
+  確かめ方: `client/apps/desktop/src/main/server-config.test.ts` の「PELWAY_SERVER_URL の値をそのまま使う（前後の空白と末尾の / は読む。:80 もポート明示で返す）」「設定があるのに `http://127.0.0.1:<port>` の形でなければ、既定値に戻さずエラーにする」（前の実装では `http://127.0.0.1:80` が null になり、`127.0.0.1:9999` が受理されて失敗する）
+- 失敗の筋: 偽のサーバーが実サーバーより緩く、実サーバーなら 400 になる要求（空白だけの `actor`、u64 でないページ引数、未知のフィールド・不正 JSON の投稿本文）を 200 で通し、`thread_root` を保存せず、再投稿の一致判定を本文だけで行い、エラーの JSON と 405・空配列の応答が違う
+  確かめ方: `client/test/fake-pelway-server.test.ts` の「GET はどの経路でも actor が必須…」「ページ引数は u64…」「無いチャンネルは 404…」「POST は合成ヘッダーが両方必須…」「POST の本文は実契約どおり…」「thread_root を保存し…」（前の実装では `actor=%20`・`limit=-1`・未知フィールド付きの本文が 200、`thread_root` の違う再投稿が 200 で既存を返し、失敗する）

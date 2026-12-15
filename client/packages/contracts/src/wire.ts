@@ -1,8 +1,11 @@
 // チャンネルとメッセージのワイヤ上の型（`crates/pelway-contract` の `message`・`member`・`store`）。
-// 正本は Rust の側。ts-rs の書き出し（#751）がこれらの型を含むようになったら、生成物（`src/generated/`）に
-// 置き換える。フィールド名・型は ts-rs の出力と同じ形（ID は文字列、u64 は number、Option は null）。
+// 正本は Rust の側。ts-rs の書き出し（#751、#884）がこれらの型を `src/generated/` に含むようになったら
+// 置き換える。フィールド名・型は ts-rs の出力と同じ形（ID は文字列、u64 は number、Option は null、
+// 列挙型は文字列の union）。
 
 export type MemberKind = "human" | "bot" | "external_agent" | "external_tool";
+/** 目的 ID（P01〜P08）。ワイヤでは小文字。 */
+export type PurposeId = "p01" | "p02" | "p03" | "p04" | "p05" | "p06" | "p07" | "p08";
 
 /** チャンネル参加者。 */
 export interface ChannelMember {
@@ -27,7 +30,7 @@ export interface StoredMessage {
   seq: number;
   author_id: string;
   member_kind: MemberKind;
-  purpose_id: string;
+  purpose_id: PurposeId;
   body: string;
   thread_root: string | null;
   client_msg_id?: string;
@@ -35,11 +38,14 @@ export interface StoredMessage {
   created_at: number;
 }
 
-/** `POST /v1/channels/{channel_id}/messages` の入力。 */
+/**
+ * `POST /v1/channels/{channel_id}/messages` の入力。実サーバーは `thread_root` の省略を null として受け、
+ * この 3 つ以外のフィールドがある本文は 400 にする（`deny_unknown_fields`）。
+ */
 export interface PostMessageRequest {
   client_msg_id: string;
   body: string;
-  thread_root: string | null;
+  thread_root?: string | null;
 }
 
 /**

@@ -7,7 +7,15 @@ export {
   SERVER_CONFIG_CHANNEL,
 } from "./ipc";
 export type { IpcEventChannel, IpcInvokeChannel, ServerConfig } from "./ipc";
-export type { Channel, ChannelMember, FetchLike, MemberKind, PostMessageRequest, StoredMessage } from "./wire";
+export type {
+  Channel,
+  ChannelMember,
+  FetchLike,
+  MemberKind,
+  PostMessageRequest,
+  PurposeId,
+  StoredMessage,
+} from "./wire";
 
 export type { CardId } from "./generated/ids";
 export type { ChannelId } from "./generated/ids";

@@ -18,23 +18,35 @@ describe("接続先の URL（環境変数）", () => {
     expect(serverUrlFromEnv(env({}))).toBe(DEFAULT_SERVER_URL);
   });
 
-  test("PELWAY_SERVER_URL の値をそのまま使う（http:// が無い host:port と前後の空白も読む）", () => {
+  test("PELWAY_SERVER_URL の値をそのまま使う（前後の空白と末尾の / は読む。:80 もポート明示で返す）", () => {
     expect(serverUrlFromEnv(env({ PELWAY_SERVER_URL: "http://127.0.0.1:9999" }))).toBe("http://127.0.0.1:9999");
-    expect(serverUrlFromEnv(env({ PELWAY_SERVER_URL: " 127.0.0.1:9999/ " }))).toBe("http://127.0.0.1:9999");
+    expect(serverUrlFromEnv(env({ PELWAY_SERVER_URL: " http://127.0.0.1:9999/ " }))).toBe("http://127.0.0.1:9999");
+    // 既定のポート。URL の正規化は :80 を省くが、受け入れ条件 a-2 の形なので受ける。
+    expect(serverUrlFromEnv(env({ PELWAY_SERVER_URL: "http://127.0.0.1:80" }))).toBe("http://127.0.0.1:80");
   });
 
-  test("設定があるのに loopback 以外・形が不正なら、既定値に戻さずエラーにする", () => {
+  test("設定があるのに `http://127.0.0.1:<port>` の形でなければ、既定値に戻さずエラーにする", () => {
     const bad = [
       "",
       "not a url",
+      "127.0.0.1:9999", // scheme なし。正規化で http:// を補わない
+      "127.0.0.1:9999/",
       "http://192.0.2.1:8787",
+      "http://0x7f000001:8787",
+      "http://127.1:8787",
       "http://localhost:8787",
       "http://[::1]:8787",
       "https://127.0.0.1:8787",
+      "HTTP://127.0.0.1:8787",
       "http://127.0.0.1",
-      "http://user@127.0.0.1:8787",
+      "http://127.0.0.1:99999",
       "http://127.0.0.1:8787/path",
+      "http://127.0.0.1:8787/.",
+      "http://127.0.0.1:8787//",
       "http://127.0.0.1:8787?x=1",
+      "http://127.0.0.1:8787?", // 空のクエリも形式の外
+      "http://127.0.0.1:8787#", // 空のフラグメントも形式の外
+      "http://user@127.0.0.1:8787",
     ];
     for (const value of bad) {
       expect(() => serverUrlFromEnv(env({ PELWAY_SERVER_URL: value }))).toThrow();

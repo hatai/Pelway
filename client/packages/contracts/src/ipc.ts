@@ -1,5 +1,6 @@
 // IPC のチャンネルの一覧。preload はここに宣言したチャンネルだけを通す（ADR 0014）。
-// チャンネルを足すときは、ここ・main のハンドラ・preload・画面の模擬を同じ変更で直す。
+// チャンネルを足すときは、ここ・main のハンドラ・preload・画面の模擬を同じ変更で直す。チャンネルを
+// 使う画面を別の変更（分割した PR など）に分けるときは、画面とその模擬はチャンネルを使い始める側で足す。
 
 /** main が環境変数から決めた接続先（Pelway サーバーの URL）を画面に渡すチャンネル（Issue 333）。 */
 export const SERVER_CONFIG_CHANNEL = "app:server-config" as const;
