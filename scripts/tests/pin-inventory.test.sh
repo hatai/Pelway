@@ -85,14 +85,20 @@ if [[ "${PIN_INVENTORY_SKIP_SELFTEST:-0}" != "1" ]]; then
     mkdir -p "$pinvt/.github/workflows" "$pinvt/scripts/tests" "$pinvt/.agents/skills" "$pinvt/crates" && \
     cp "$ROOT/.github/workflows/nightly.yml" "$pinvt/.github/workflows/nightly.yml" && \
     yq 'del(.jobs.coverage.services.postgres)' "$ROOT/.github/workflows/verify.yml" >"$pinvt/.github/workflows/verify.yml"
-  if [[ -z "${pinvt:-}" || ! -s "$pinvt/.github/workflows/verify.yml" || ! -s "$pinvt/.github/workflows/nightly.yml" ]]; then
+  setup_rc=$?
+  # 準備コマンド列の終了コードをその場で確かめる。yq が途中まで書き出して非 0 で終わると
+  # ファイルは空でないため -s の検査を通るが、子は不完全な YAML を「抽出に失敗」と診断し、
+  # 意図した「正常に読める YAML で verify 側の image だけが無い」ケースを確認できない。
+  if [[ "$setup_rc" != 0 || -z "${pinvt:-}" || ! -s "$pinvt/.github/workflows/verify.yml" || ! -s "$pinvt/.github/workflows/nightly.yml" ]]; then
     failures+=("pin inventory の陰性 fixture を作れない")
   else
     child_out="$(PIN_INVENTORY_SKIP_SELFTEST=1 bash "$PIN_INVENTORY_SCRIPT" "$pinvt" 2>&1)"; child_rc=$?
     if [[ "$child_rc" == 0 ]]; then
       failures+=("片側の postgres image を抽出できない入力を見逃す")
-    elif ! grep -q 'verify\.yml の postgres image' <<<"$child_out"; then
-      failures+=("陰性 fixture の失敗が verify 側の抽出失敗を示さない: $(printf '%q' "$child_out")")
+    elif [[ "$child_rc" != 1 ]]; then
+      failures+=("陰性 fixture の子の終了コードが 1 でない: rc=$child_rc out=$(printf '%q' "$child_out")")
+    elif ! grep -q 'verify\.yml の postgres image が 1 つの値として取れない' <<<"$child_out"; then
+      failures+=("陰性 fixture の失敗が verify 側の image 欠落の診断を示さない: $(printf '%q' "$child_out")")
     elif grep -q 'nightly\.yml の postgres image' <<<"$child_out"; then
       failures+=("陰性 fixture で nightly 側の抽出まで失敗している: $(printf '%q' "$child_out")")
     fi
