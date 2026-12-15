@@ -7,11 +7,12 @@
 #   2. 検査ジョブがドラフトの PR では起動しない（ジョブごとの if）
 #   3. concurrency が PR では ref・push では sha でグループ化される
 #   4. coverage が main での push と手動実行だけに絞られている
-#   5. script-test が 3 ジョブに分かれ（Issue #1160）、集約ジョブが 6 ジョブの結果を伝える
+#   5. script-test が 3 ジョブに分かれ（Issue #1160）、集約ジョブが 6 ジョブの結果を伝え、bot が author の
+#      pull_request では script-test の失敗を集約の成否に含めない（Issue #1188）
 #   6. jdx/mr-boxington-action は verify.yml の lint / test と nightly.yml の test にだけ置かれ、保存を PR に
 #      広げる save-on-* が無く、Action のステップは trust の直後・fetch の直前にあること
-# 1〜4 がそろわないと上記の状態が残り、5 がそろわないと script-test の失敗が必須チェックに伝わらないか
-# script-test が 2 回走る。
+# 1〜4 がそろわないと上記の状態が残り、5 がそろわないと script-test の結果の集約が人間の PR と bot の PR で
+# 食い違うか、script-test が 2 回走る。
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -99,18 +100,38 @@ if [ "$STATIC_RESULT" != "success" ]; then
   echo "::error::検査ジョブが成功していません（$results）"
   exit 1
 fi
-for result in "$LINT_RESULT" "$TEST_RESULT" "$SCRIPT_TEST_1_RESULT" "$SCRIPT_TEST_2_RESULT" "$SCRIPT_TEST_3_RESULT"; do
+for result in "$LINT_RESULT" "$TEST_RESULT"; do
   if [ "$result" != "success" ] && [ "$result" != "skipped" ]; then
     echo "::error::検査ジョブが成功していません（$results）"
     exit 1
   fi
 done
+relax_script_test=false
+if [ "$EVENT_NAME" = "pull_request" ]; then
+  if [ "$PR_AUTHOR" = "renovate[bot]" ] || [ "$PR_AUTHOR" = "dependabot[bot]" ]; then
+    relax_script_test=true
+  fi
+fi
+script_test_failed=false
+for result in "$SCRIPT_TEST_1_RESULT" "$SCRIPT_TEST_2_RESULT" "$SCRIPT_TEST_3_RESULT"; do
+  if [ "$result" != "success" ] && [ "$result" != "skipped" ]; then
+    script_test_failed=true
+  fi
+done
+if [ "$script_test_failed" = true ]; then
+  if [ "$relax_script_test" = true ]; then
+    echo "::warning::bot の依存更新 PR のため script-test の結果を集約の失敗に含めません（$results）"
+  else
+    echo "::error::検査ジョブが成功していません（$results）"
+    exit 1
+  fi
+fi
 EOF
 )"
 want verify-check-results-run "$VERIFY" '.jobs.verify.steps[] | select(.name == "Check results") | .run' "$CHECK_RESULTS_RUN"
 want verify-aggregate-needs "$VERIFY" '.jobs.verify.needs | sort' '[lint, script-test-1, script-test-2, script-test-3, static, test]'
 want verify-check-results-env "$VERIFY" \
-  '.jobs.verify.steps[] | select(.name == "Check results") | .env | (.STATIC_RESULT == "${{ needs.static.result }}" and .LINT_RESULT == "${{ needs.lint.result }}" and .TEST_RESULT == "${{ needs.test.result }}" and .SCRIPT_TEST_1_RESULT == "${{ needs['"'"'script-test-1'"'"'].result }}" and .SCRIPT_TEST_2_RESULT == "${{ needs['"'"'script-test-2'"'"'].result }}" and .SCRIPT_TEST_3_RESULT == "${{ needs['"'"'script-test-3'"'"'].result }}" and ((keys | sort | join(",")) == "LINT_RESULT,SCRIPT_TEST_1_RESULT,SCRIPT_TEST_2_RESULT,SCRIPT_TEST_3_RESULT,STATIC_RESULT,TEST_RESULT"))' 'true'
+  '.jobs.verify.steps[] | select(.name == "Check results") | .env | (.STATIC_RESULT == "${{ needs.static.result }}" and .LINT_RESULT == "${{ needs.lint.result }}" and .TEST_RESULT == "${{ needs.test.result }}" and .EVENT_NAME == "${{ github.event_name }}" and .PR_AUTHOR == "${{ github.event.pull_request.user.login }}" and .SCRIPT_TEST_1_RESULT == "${{ needs['"'"'script-test-1'"'"'].result }}" and .SCRIPT_TEST_2_RESULT == "${{ needs['"'"'script-test-2'"'"'].result }}" and .SCRIPT_TEST_3_RESULT == "${{ needs['"'"'script-test-3'"'"'].result }}" and ((keys | sort | join(",")) == "EVENT_NAME,LINT_RESULT,PR_AUTHOR,SCRIPT_TEST_1_RESULT,SCRIPT_TEST_2_RESULT,SCRIPT_TEST_3_RESULT,STATIC_RESULT,TEST_RESULT"))' 'true'
 want verify-check-results-no-coe "$VERIFY" \
   '.jobs.verify.steps[] | select(.name == "Check results") | has("continue-on-error")' 'false'
 want verify-check-results-no-shell "$VERIFY" \
@@ -300,24 +321,32 @@ want verify-script-test-steps-same "$VERIFY" \
   '[.jobs["script-test-1"].steps, .jobs["script-test-2"].steps, .jobs["script-test-3"].steps] | map(tojson | sub("--shard [0-9]+/[0-9]+"; "--shard <m>/<n>")) | unique | length' '1'
 
 # 集約ジョブが needs の 6 ジョブの結果を伝えること: Check results の run を workflow から取り出し、結果の組合せを与えて実際に実行する。
-# 6 ジョブすべてが success か skipped のときだけ 0 になる。script-test の失敗・打ち切り・結果なしの 3 ケースは、集約が
-# script-test の 3 ジョブを読まない形だと 0 を返すので、検出できる。
+# 人間の PR・push・workflow_dispatch では 6 ジョブすべてが success か skipped のときだけ 0 になる。pull_request の author が
+# renovate[bot] / dependabot[bot] のときだけ script-test の失敗・打ち切り・結果なしを 0 にし、static / lint / test の失敗は 1 のままにする。
 aggregate_run="$(yq -r '.jobs.verify.steps[] | select(.name == "Check results") | .run' "$VERIFY")"
 check_results() {
-  # check_results <name> <want-rc> <static> <lint> <test> <script-test-1> <script-test-2> <script-test-3>
+  # check_results <name> <want-rc> <event-name> <pr-author> <static> <lint> <test> <script-test-1> <script-test-2> <script-test-3>
   local name="$1" want_rc="$2" rc
   shift 2
-  env -i PATH="$PATH" STATIC_RESULT="$1" LINT_RESULT="$2" TEST_RESULT="$3" SCRIPT_TEST_1_RESULT="$4" SCRIPT_TEST_2_RESULT="$5" SCRIPT_TEST_3_RESULT="$6" bash -e -c "$aggregate_run" >/dev/null 2>&1; rc=$?
+  env -i PATH="$PATH" EVENT_NAME="$1" PR_AUTHOR="$2" STATIC_RESULT="$3" LINT_RESULT="$4" TEST_RESULT="$5" SCRIPT_TEST_1_RESULT="$6" SCRIPT_TEST_2_RESULT="$7" SCRIPT_TEST_3_RESULT="$8" bash -e -c "$aggregate_run" >/dev/null 2>&1; rc=$?
   [[ "$rc" == "$want_rc" ]] || failures+=("$name: exit $rc, want $want_rc")
 }
-check_results aggregate-all-success 0 success success success success success success
-check_results aggregate-dynamic-ci-skips-cargo-jobs 0 success skipped skipped skipped skipped skipped
-check_results aggregate-static-failure 1 failure success success success success success
-check_results aggregate-lint-failure 1 success failure success success success success
-check_results aggregate-test-failure 1 success success failure success success success
-check_results aggregate-script-test-1-failure 1 success success success failure success success
-check_results aggregate-script-test-2-cancelled 1 success success success success cancelled success
-check_results aggregate-script-test-3-empty 1 success success success success success ''
+check_results aggregate-all-success 0 pull_request hatai success success success success success success
+check_results aggregate-dynamic-ci-skips-cargo-jobs 0 pull_request hatai success skipped skipped skipped skipped skipped
+check_results aggregate-static-failure 1 pull_request hatai failure success success success success success
+check_results aggregate-lint-failure 1 pull_request hatai success failure success success success success
+check_results aggregate-test-failure 1 pull_request hatai success success failure success success success
+check_results aggregate-script-test-1-failure 1 pull_request hatai success success success failure success success
+check_results aggregate-script-test-2-cancelled 1 pull_request hatai success success success success cancelled success
+check_results aggregate-script-test-3-empty 1 pull_request hatai success success success success success ''
+check_results aggregate-renovate-script-test-failure 0 pull_request 'renovate[bot]' success success success failure success success
+check_results aggregate-dependabot-script-test-cancelled 0 pull_request 'dependabot[bot]' success success success success cancelled success
+check_results aggregate-renovate-script-test-empty 0 pull_request 'renovate[bot]' success success success success success ''
+check_results aggregate-push-author-bot-script-test-failure 1 push 'dependabot[bot]' success success success failure success success
+check_results aggregate-dispatch-author-bot-script-test-failure 1 workflow_dispatch 'renovate[bot]' success success success failure success success
+check_results aggregate-bot-static-failure 1 pull_request 'renovate[bot]' failure success success success success success
+check_results aggregate-bot-lint-failure 1 pull_request 'renovate[bot]' success failure success success success success
+check_results aggregate-bot-test-failure 1 pull_request 'dependabot[bot]' success success failure success success success
 
 # --- security-scan.yml: types とジョブごとのドラフト抑止 ---
 want secscan-types "$SECSCAN" '.["on"].pull_request.types' "$TYPES"

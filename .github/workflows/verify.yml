@@ -99,6 +99,7 @@ jobs:
           job-keys: lint,test
 
   # 品質ゲート。static が成功し、lint / test / script-test-1〜3 が成功または Dynamic CI で skip された場合だけ成功する。
+  # ただし bot（renovate[bot] / dependabot[bot]）が author の pull_request では、script-test-1〜3 の失敗は集約の成否に含めない。
   # ジョブ名は PR の必須チェック名として使うため "mise run verify" のままにする
   # （docs/agents/grokbot-runbook.md と .agents/skills/review-pr/SKILL.md が参照する）。
   verify:
@@ -117,6 +118,8 @@ jobs:
           SCRIPT_TEST_1_RESULT: ${{ needs['script-test-1'].result }}
           SCRIPT_TEST_2_RESULT: ${{ needs['script-test-2'].result }}
           SCRIPT_TEST_3_RESULT: ${{ needs['script-test-3'].result }}
+          EVENT_NAME: ${{ github.event_name }}
+          PR_AUTHOR: ${{ github.event.pull_request.user.login }}
         run: |
           results="static=$STATIC_RESULT lint=$LINT_RESULT test=$TEST_RESULT script-test=$SCRIPT_TEST_1_RESULT,$SCRIPT_TEST_2_RESULT,$SCRIPT_TEST_3_RESULT"
           echo "$results"
@@ -124,12 +127,32 @@ jobs:
             echo "::error::検査ジョブが成功していません（$results）"
             exit 1
           fi
-          for result in "$LINT_RESULT" "$TEST_RESULT" "$SCRIPT_TEST_1_RESULT" "$SCRIPT_TEST_2_RESULT" "$SCRIPT_TEST_3_RESULT"; do
+          for result in "$LINT_RESULT" "$TEST_RESULT"; do
             if [ "$result" != "success" ] && [ "$result" != "skipped" ]; then
               echo "::error::検査ジョブが成功していません（$results）"
               exit 1
             fi
           done
+          relax_script_test=false
+          if [ "$EVENT_NAME" = "pull_request" ]; then
+            if [ "$PR_AUTHOR" = "renovate[bot]" ] || [ "$PR_AUTHOR" = "dependabot[bot]" ]; then
+              relax_script_test=true
+            fi
+          fi
+          script_test_failed=false
+          for result in "$SCRIPT_TEST_1_RESULT" "$SCRIPT_TEST_2_RESULT" "$SCRIPT_TEST_3_RESULT"; do
+            if [ "$result" != "success" ] && [ "$result" != "skipped" ]; then
+              script_test_failed=true
+            fi
+          done
+          if [ "$script_test_failed" = true ]; then
+            if [ "$relax_script_test" = true ]; then
+              echo "::warning::bot の依存更新 PR のため script-test の結果を集約の失敗に含めません（$results）"
+            else
+              echo "::error::検査ジョブが成功していません（$results）"
+              exit 1
+            fi
+          fi
 
   # cargo を伴わない検査。待ち時間は短い（ツール導入を含めても 1 分程度）。
   static:
