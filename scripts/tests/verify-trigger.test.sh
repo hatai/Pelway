@@ -186,7 +186,7 @@ mise_commands_for() {
 EOF_MISE_STUB
   chmod +x "$dir/bin/mise"
   log="$dir/mise.log"; : >"$log"
-  env -i MISE_LOG="$log" DOCS_ONLY_SKIP="$skip" TMPDIR="$dir" PATH="$dir/bin:/usr/bin:/bin" bash -c "$run" >/dev/null 2>"$dir/stderr"
+  env -i MISE_LOG="$log" DOCS_ONLY_SKIP="$skip" TMPDIR="$dir" PATH="$dir/bin:/usr/bin:/bin" bash -e -c "$run" >/dev/null 2>"$dir/stderr"
   rc=$?
   if [[ "$rc" == 0 ]]; then cat "$log"; fi
   rm -rf "$dir"
@@ -207,7 +207,7 @@ if [[ "$actual_args" == "$MISE_FAIL_ARGS" ]]; then
 fi
 EOF_MISE_FAIL_STUB
   chmod +x "$dir/bin/mise"
-  env -i MISE_FAIL_ARGS="$fail_args" DOCS_ONLY_SKIP="$skip" TMPDIR="$dir" PATH="$dir/bin:/usr/bin:/bin" bash -e -o pipefail -c "$run" >/dev/null 2>"$dir/stderr"
+  env -i MISE_FAIL_ARGS="$fail_args" DOCS_ONLY_SKIP="$skip" TMPDIR="$dir" PATH="$dir/bin:/usr/bin:/bin" bash -e -c "$run" >/dev/null 2>"$dir/stderr"
   rc=$?
   rm -rf "$dir"
   [[ "$rc" != 0 ]]
@@ -240,7 +240,7 @@ EOF_GIT_STUB
   chmod +x "$dir/bin/git"
   env -i GIT_LOG="$dir/git.log" SCRIPT_ARGS_LOG="$dir/script-args.log" FAKE_GIT_SHOW="$mode" \
     EVENT_NAME=pull_request BASE_SHA=base HEAD_SHA=head GITHUB_OUTPUT="$dir/github-output" \
-    TMPDIR="$dir" PATH="$dir/bin:/usr/bin:/bin" bash -c "$run" >"$dir/stdout" 2>"$dir/stderr"
+    TMPDIR="$dir" PATH="$dir/bin:/usr/bin:/bin" bash -e -c "$run" >"$dir/stdout" 2>"$dir/stderr"
   rc=$?
   output="$(cat "$dir/github-output" 2>/dev/null)"
   gitlog="$(cat "$dir/git.log" 2>/dev/null)"
@@ -279,7 +279,7 @@ exit 1
 EOF_GIT_FAIL_STUB
   chmod +x "$dir/bin/git"
   env -i BASE_SCRIPT_EXIT=42 EVENT_NAME=pull_request BASE_SHA=base HEAD_SHA=head GITHUB_OUTPUT="$dir/github-output" \
-    TMPDIR="$dir" PATH="$dir/bin:/usr/bin:/bin" bash -c "$run" >"$dir/stdout" 2>"$dir/stderr"
+    TMPDIR="$dir" PATH="$dir/bin:/usr/bin:/bin" bash -e -c "$run" >"$dir/stdout" 2>"$dir/stderr"
   rc=$?
   rm -rf "$dir"
   [[ "$rc" != 0 ]]
@@ -356,6 +356,22 @@ fi
 mutated_test_prop_run="${test_verify_run/mise run test/mise run test || true}"
 if mise_failure_propagates "$mutated_test_prop_run" false $'run\ntest'; then
   failures+=("test Verify の mise 失敗の握り潰しを見逃す")
+fi
+# 陰性: shell を指定していない step の既定は pipefail なしの bash -e なので、
+# 後段が成功する pipe は CI で mise の失敗を隠す。テストも同じ shell option で実行し、この隠蔽を見逃さない。
+mutated_pipe_run="${lint_verify_run/mise run verify-lint/mise run verify-lint | cat}"
+if mise_failure_propagates "$mutated_pipe_run" false $'run\nverify-lint'; then
+  failures+=("lint Verify の pipe での mise 失敗の隠蔽を見逃す")
+fi
+for light_command in fmt-check toolchain-check hk-validate; do
+  mutated_light_pipe_run="${lint_verify_run/mise run $light_command/mise run $light_command | cat}"
+  if mise_failure_propagates "$mutated_light_pipe_run" true $'run\n'"$light_command"; then
+    failures+=("lint Verify の skip=true の mise run $light_command の pipe での失敗の隠蔽を見逃す")
+  fi
+done
+mutated_test_pipe_run="${test_verify_run/mise run test/mise run test | cat}"
+if mise_failure_propagates "$mutated_test_pipe_run" false $'run\ntest'; then
+  failures+=("test Verify の pipe での mise 失敗の隠蔽を見逃す")
 fi
 yq '(.jobs.lint.steps[] | select(.id == "docs_only")).run = "echo \"skip=true\" >> \"$GITHUB_OUTPUT\""' "$VERIFY" >"$vd/detect.yml"
 mutated_detect_run="$(step_run "$vd/detect.yml" lint 'Detect docs-only changes')"
@@ -496,7 +512,7 @@ rm -rf "$vs"
 
 # 集約ジョブが needs の 6 ジョブの結果を伝えること: Check results の run を workflow から取り出し、結果の組合せを与えて実際に実行する。
 # 契約は static が success で、lint / test / script-test-1〜3 が success か skipped のときだけ 0 になること。
-# 各入力の failure・cancelled・結果なしを変えて、集約が結果を読まない形や非 success を広く許す形を検出する。
+# 各入力の failure・cancelled・結果なしに加え、static の skipped も変えて、集約が結果を読まない形や非 success を広く許す形を検出する。
 aggregate_run="$(yq -r '.jobs.verify.steps[] | select(.name == "Check results") | .run' "$VERIFY")"
 check_results() {
   # check_results <name> <want-rc> <static> <lint> <test> <script-test-1> <script-test-2> <script-test-3>
@@ -517,6 +533,8 @@ bad_result_cases() {
 }
 check_results aggregate-all-success 0 success success success success success success
 check_results aggregate-dynamic-ci-skips-cargo-jobs 0 success skipped skipped skipped skipped skipped
+check_results aggregate-static-skipped 1 skipped success success success success success
+check_results aggregate-static-and-cargo-jobs-skipped 1 skipped skipped skipped skipped skipped skipped
 bad_result_cases static 0
 bad_result_cases lint 1
 bad_result_cases test 2
