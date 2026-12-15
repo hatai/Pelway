@@ -155,3 +155,20 @@
 5. 改善案: `scripts/tests/agent-gh.test.sh` の許可リスト試験に、区切りを含む未知の長名を各閲覧系で試す決まりを残す。今後フラグを足すときも、隣接する許可要素を連結した入力を拒否試験に足す。
 
 使ったスキル: .agents/skills/implement-issue、tdd（seam: `scripts/agent-gh` の CLI を fake fnox/gh/git で観測）
+
+## 失敗の筋の見直し（round 4）
+
+- 追加: main の再署名条件の説明と、この PR の review 名義の git 全拒否・dev 名義限定が同じ help 文で衝突すると、片側だけを残す解消で運用境界の説明が実装とずれる。解消後の help が両方を保持することと、merge 後の `scripts/tests/agent-gh.test.sh` / `scripts/tests/agent-gh-verify-gate.test.sh` / `mise run verify` で確かめる。
+- 変化なし: round 3 までの筋（許可外の gh、review 名義の git、GET 以外の api、persistent flag の読み違い、認証情報の漏えい、ブラウザー起動、run ログ cache、CSV の区切りを含む未知の長名）は、main を取り込んだ後でも同じ試験で確かめる。
+
+## 実装者メモ（round 4）
+
+対象 head: e51259d46c8de7f575cad33b47be91de40c3cde6
+
+1. 詰まった箇所: 手順 9（修正依頼）: main の #1074 側が `scripts/agent-gh` の help で再署名を止める条件を厳しく書き、この PR が同じ箇所で review 名義の git を使えない説明と名義ゲートの dev 限定に変えていたため、help の 3 行が 1 つの conflict になった。解消は、トークンの受け渡しの行はこの PR（review の git を使わない説明）、再署名の行は main（`PELWAY_AGENT_SKIP_RESIGN=1` の条件）、名義ゲートの行はこの PR（dev の App だけ）を残す形にした。main の再署名失敗時の案内は自動 merge で取り込み、落とした変更はない。
+2. 曖昧だった文: 「競合の解消で中身を変えたところは、ラウンドサマリーと作業ログに書く」「新しい head は round 4」（開発リードの衝突解消指示）
+3. 仮定と解釈: round 3 の Codex・Claude の approve は衝突解消の指示が来る前に投稿済みだが、このスレッドではまだラウンドサマリーを残していなかった。round 3 の結果の処理と衝突解消を同じ応答に入れ、round 3 のサマリーに競合解消の内容を書く。このため衝突解消後の head は round 4 のレビュー対象とし、round 3 の approve と QA pass（コメント 7736442798）は新しい head には使わない。選ばなかった解釈: 衝突解消だけを `review: none` の round 4 サマリーにし、round 3 の approve をサマリーなしのまま残す。
+4. 足りなかった情報・検証手段: 詳細文書が参照する `pr-digest` はこの worktree では実行できず（`scripts/` にも PATH にも無い）、実状態の照合は `pr view` と `.agents/skills/implement-issue/required-checks` で行った。また、main の #1195 で `bun` が stable 1.4.5 に変わったあとの `client:verify` は、`bun run lint` が `node scripts/canary-bun.ts lint` を再帰的に出して `E2BIG` を表示しながらも終了コード 0 で `bun check` へ進む。今回の `mise run verify` は終了コード 0 だが、この lint が有効に実行されたとは読めない。これは main 側の既存のずれで、この PR の競合解消では直さなかった。
+5. 改善案: `docs/agents/implement-issue-details.md` の `pr-digest` 参照を実在する道具へ合わせる。`bun` の stable 版と canary の `bun lint` の関係は、別 Issue で調べて lint が実際に効く形に直す。
+
+使ったスキル: .agents/skills/implement-issue、fix-merge-conflicts
