@@ -12,6 +12,11 @@ set -uo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 failures=()
+# shellcheck source=scripts/tests/actions-lock.sh
+. "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/actions-lock.sh"
+CODEQL_ACTION="$(locked_action "$ROOT" .github/workflows/codeql.yml github/codeql-action)"
+[[ "$CODEQL_ACTION" =~ ^github/codeql-action@ ]] || failures+=("actions.lock から github/codeql-action を導出できない: $CODEQL_ACTION")
+CODEQL_VERSION="${CODEQL_ACTION#github/codeql-action@}"
 
 check_wf() {
   # $1 = workflow のパス。FAIL 理由を stdout に出し、問題なければ空で返る。
@@ -46,8 +51,8 @@ check_wf() {
   local se
   se=$(yq eval '.jobs.analyze.permissions."security-events"' "$WF" 2>/dev/null)
   [[ "$se" == "write" ]] || out+=("security-events: write が無い: $se")
-  grep -qE 'uses: github/codeql-action/init@v4' "$WF" || out+=("codeql-action/init@v4 の uses が無い")
-  grep -qE 'uses: github/codeql-action/analyze@v4' "$WF" || out+=("codeql-action/analyze@v4 の uses が無い")
+  grep -qF "uses: github/codeql-action/init@$CODEQL_VERSION" "$WF" || out+=("codeql-action/init が actions.lock と違う: $CODEQL_VERSION")
+  grep -qF "uses: github/codeql-action/analyze@$CODEQL_VERSION" "$WF" || out+=("codeql-action/analyze が actions.lock と違う: $CODEQL_VERSION")
   printf '%s\n' "${out[@]}"
 }
 
