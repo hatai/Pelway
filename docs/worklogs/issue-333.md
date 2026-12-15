@@ -86,3 +86,15 @@ PR-2 は 1 本で追加 1622 行（`mise run pr-size`）になり上限（800 �
   確かめ方: `client/apps/desktop/electron.vite.config.test.ts`（ビルド出力に `@pelway/*` の import が残らないこと。`externalizeDeps` の除外を外すと落ちる）。開発版と同じビルドを Xvfb 上の Electron で起動し、画面から `app:server-config` を呼ぶ手作業の確認（PR 本文に結果）
 - 失敗の筋: 接続先を URL の正規化のあとに検査するため、`:80` が拒まれ、`http://` の無い `host:port` が受理される
   確かめ方: `client/apps/desktop/src/main/server-config.test.ts` の「PELWAY_SERVER_URL の値をそのまま使う（前後の空白と末尾の / は読む。:80 もポート明示で返す）」「設定があるのに `http://127.0.0.1:<port>` の形でなければ、既定値に戻さずエラーにする」（前の実装では `http://127.0.0.1:80` が null になり、`127.0.0.1:9999` が受理されて失敗する）
+
+## 実装者メモ（round 3 / PR-2a）
+
+対象 head: 4bf16229e5813c150a2dd6814d62cbc126f7a8c3
+
+1. 詰まった箇所: 手順 9: レビュー 3 件（codex・devin・claude）の must-fix を直すと `mise run pr-size` が +858 / -18 になり上限を超えたので、分割計画の改訂（Issue #333 のコメント 7732611360）で偽サーバーを PR-2a2 に切り出した。手順 6: 積み上げ PR（base が親 PR のブランチ）の push は、`scripts/agent-gh-pr-size-gate` が `branch.<名>.gh-merge-base` を読めないと base を origin/main として数える。sandbox では `.git/config` に書けないので、新規ブランチの最初の push でこの値を渡す手段が無い
+2. 曖昧だった文: 「正規化の前に入力文字列（trim 後）を `^http://127\.0\.0\.1:(\d+)/?$` 相当で検査してポートを明示で取り、`:80` を受ける試験と、scheme なしを拒否する試験を足す。scheme なしを Slint 版と揃えて受けたいなら、a-2 の変更を指揮役に求め、PR 本文のリスク欄も実装に合わせる。」（PR #891 の claude のレビュー 6334660541）
+3. 仮定と解釈: a-2（`http://127.0.0.1:<port>` の形）をそのまま採り、scheme なしは拒んだ（Slint 版 `parse_server_addr` の `host:port` 受けは引き継がず、PR 本文のリスク欄に書いた）。末尾の `/` だけは同じオリジンなので受けた。claude のレビューは `actor=+` を偽サーバーが「空白として通す」例に挙げるが、実サーバーの `pct_decode` は `+` をデコードせず 200 を返すので、実サーバーに合わせた（PR-2a2）。`mise run verify` は既定の TMPDIR だと #692 で exit 1 になるため、`TMPDIR=/dev/shm` で実行して exit 0 と印を得た。Electron での起動確認は `bun test` に入れない（`docs/client-ui-testing.md` の 1 節。E2E は #762）
+4. 足りなかった情報・検証手段: 積み上げ PR の最初の push での base の渡し方が `docs/agents/implement-issue-details.md` に無い。Electron の起動確認は Xvfb と `--remote-debugging-port` で行えたが、手順を書いた場所は無い
+5. 改善案: `docs/agents/implement-issue-details.md` の「積み上げ PR」に、新規ブランチの最初の push での base の渡し方を書く。`docs/adr/0014-desktop-client-electron.md` の「チャンネルを足すときは、宣言・main・preload・画面の模擬を同じ変更で直す」に、チャンネルを使う画面を別の変更に分けるときの扱いを足す（ADR の改訂は #816）
+
+使ったスキル: implement-issue、write-pull-request、ja-text-communication
