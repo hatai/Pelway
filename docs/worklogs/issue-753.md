@@ -73,7 +73,7 @@
 
 ## 実装者メモ（round 3）
 
-対象 head: f450ee1b336dc5a2e6f174ed02ac8a5bd5a16098
+対象 head: 59a6bbc92a1ed95ee236e2cb3174f567c10d7fcb
 
 1. 詰まった箇所: `client/packages/tokens/src/generate.ts`: cascade で参照先を隠す同名宣言の判定は、base・mobile・global の見え方を分けて考える必要があった。PR の行数上限に近いため、全トークン試験は正本 JSON の走査で出力 CSS と変数表の対応を確かめ、値変換の固定期待値は複合値 fixture と抜き取りに寄せた。
 2. 曖昧だった文: 「`var()` にせず参照先の実値に解決するか、生成時にエラーにする」（round 2 の codex・claude レビュー）
