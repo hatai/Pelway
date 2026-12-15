@@ -104,8 +104,17 @@
 
 ## main との競合の解消（round 5、merge）
 
-main（b9404116670a5e1c2d258d71363cde0d4b2fda0e、merge base 56f349d58613188684c5bf408dd7b3ad63685af0）を merge で取り込んだ。merge commit は b59c586d669d915e18cbb59794cf0ee368c96e3b（merge commit は GitHub App の再署名の対象外のため署名なし）。mise run verify は merge の版で exit 0（script-test: 104 tests ok、Finished in 456.48s）。main 側の変更は PR #1198（mise のピンを 2026.12.0 から 2026.12.9 へ）で、verify.yml・nightly.yml・actions.lock・テストの fixture の版の写しを更新するもの。
+main（b9404116670a5e1c2d258d71363cde0d4b2fda0e、merge base 56f349d58613188684c5bf408dd7b3ad63685af0）を merge で取り込んだ。merge commit は b59c586d669d915e18cbb59794cf0ee368c96e3b（merge commit は GitHub App の再署名の対象外のため署名なし）。mise run verify は merge の版で exit 0（script-test: 104 tests ok、Finished in 456.48s）。merge base から main までの first-parent には 14 件のマージ（#1194・#1195・#974・#1199・#1196・#1202・#1201・#1176・#1074・#1203・#1204・#1206・#1207・#1198）が入っている。競合した変更は PR #1198（mise のピンを 2026.12.0 から 2026.12.9 へ。verify.yml・nightly.yml などの workflow とテストの fixture の版の写しを更新するもので、actions.lock は変えていない）。actions.lock の更新は #1199（codeql-action v4.39.7）と #1201（pullfrog v0.1.187）によるもの。
 
 競合は scripts/tests/verify-trigger.test.sh の 1 か所だけ。main 側は step のオブジェクト全文を写した fixture（SCRIPT_TEST_STEPS）内の mise の版を 2026.12.9 に更新し、PR 側はその fixture 自体を消して Action の版を actions.lock から、mise の版は setup step から導出する構造検査に置き換えていた。解消は PR 側の構造検査を残した。main 側の意図（テストが mise の版の追随を確かめること）は、導出が workflow の現行の値（v2026.12.9）を読むためそのまま保たれる。fixture 内の版の写しの更新自体は、この PR が fixture の写しをやめる変更と両立しないため残さなかった（導出方式が同じ確認を実行時の値で行う）。docs/dev-environment.md と scripts/tests/worktree-setup.test.sh は自動で両立した。
 
 解消後の検証: scripts/tests/verify-trigger.test.sh・mise-pin.test.sh・pin-inventory.test.sh・worktree-setup.test.sh はすべて単体で ok。依存の版の更新（mise 2026.12.9）があってもテストが落ちないことを実際に確かめられた。
+
+## round 5 の再対応（[文書のずれ] の nit）
+
+round 5 の両レビュー（codex・claude とも approve）に残った `[文書のずれ]` の nit への対応。コードの変更はなく、このメモと PR 本文だけを直す。
+
+- claude: 上の merge の記述が事実と合わなかった（14 件のマージのうち競合したのは #1198 で、actions.lock を変えたのは #1199・#1201）ため書き分けた
+- codex・claude: PR 本文の棚卸し表の行番号（worktree-setup.test.sh は 250-251）と、「確認方法/検証」の検証コマンドごとの sha・値を head の版にそろえた
+
+この再対応はレビューのラウンド数に数えず、effort も上げない（skill implement-issue の手順 9「Approve のとき」）。
