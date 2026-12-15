@@ -1,6 +1,6 @@
 # cratesio-mcp の監査と計測: 29 tool はすべて読み取り専用、計測で観測した外部通信は 5 host
 
-調査の対象は Issue #1122（親 #1085 の「Rust エージェント向けツールの監査と試行」の cratesio-mcp）。joshrotenberg/cratesio-mcp v0.7.0 をコード監査し、隔離 worktree でビルドして計測した。採用の決定と本流への組み込みはしていない（決定は試行の数字を見て hatai が行う）。§6 で判断を仰いだ 3 点は hatai の決定で済み、試行用の binary（§1.10）と登録の手順書（§4）を用意した。Devin による試行は hatai の手作業のあとに行う。
+調査の対象は Issue #1122（親 #1085 の「Rust エージェント向けツールの監査と試行」の cratesio-mcp）。joshrotenberg/cratesio-mcp v0.7.0 をコード監査し、隔離 worktree でビルドして計測した。採用の決定と本流への組み込みはしていない（決定は試行の数字を見て hatai が行う）。§6 で判断を仰いだ 3 点のうち Q2・Q3 は hatai の決定で済み、Q1 は決定時の問いの範囲では監査を通す決定が出た。決定の後に判明した OSV の送信項目と redirect の扱いを含めた通否は hatai の確認待ちである。試行用の binary（§1.10）と登録の手順書（§4）を用意した。Devin による試行は hatai の手作業のあとに行う。
 
 ## 結論
 
@@ -17,7 +17,7 @@
 | 依存の既知の問題 | pinned な Cargo.lock の serde_json 1.0.149 に RustSec 3 件。yank 済みの pin-project-lite 0.2.16 を含む | §1.8 |
 | 試行用 binary | hatai の決定どおり pinned な source から自前 build した。system の OpenSSL に link するので `LD_LIBRARY_PATH` も登録項目の `env` も要らない。sha256 は、この host では toolchain と system の gcc の組に対応して変わることが観測された（2026-12-11 は `caa769ac…`、gcc の更新後の 2026-12-12 は `b93a6f20…`） | §1.10 |
 
-推奨（§5）: 限定つきで Devin による試行に進む価値はある。使うのは実在・版・yank・metadata・feature・依存の照会に限る。脆弱性の通知とドキュメントの tool は判断に使わない。§6 の 3 点は hatai の決定で済んだ（§6）。
+推奨（§5）: 限定つきで Devin による試行に進む価値はある。使うのは実在・版・yank・metadata・feature・依存の照会に限る。脆弱性の通知とドキュメントの tool は判断に使わない。§6 の Q2・Q3 は hatai の決定で済んだ。Q1 は決定時の問いの範囲では監査を通す決定が出たが、決定後に判明した送信項目と redirect の扱いを含めた通否は hatai の確認待ちである（§6）。
 
 ## 報告の読み取り
 
@@ -251,15 +251,17 @@ Devin による試行ではない。調査スレッドが stdio の client か�
 
 実機では確かめていない。読み取りだけで分かったことは次のとおり。
 
-- T3 自身の MCP の登録（`t3_mcp_servers_read`・`t3_mcp_server_update`）の範囲は環境または `projectId` で、provider instance（担当）ごとの指定は無い。この環境の登録は 0 件だった。tool の定義上は Pelway の project に登録すると reviewer（`codex_review`・`devin_review`・`claude_review`）を含む全 thread に渡る（実機では未検証）。Devin の reviewer では、接続を試みる外部 MCP が 0 件で残るのは `t3-code` だけという運用条件（`docs/dev-environment.md:621-650`）に反する。Codex・Claude の reviewer でも、T3・GitHub の MCP やウェブ検索を外す確認条件（`docs/dev-environment.md:464-500`、`:521-545`）に反する。よってこの経路は #1089 を悪化させる。
-- Devin CLI は `mcp_config.json` を `XDG_CONFIG_HOME`（なければ `~/.config`）の `devin/` から読み、`--config` は `config.json` だけを差し替える（`docs/dev-environment.md:621-625`）。実装担当の `devin-impl`（`scripts/agent-sandbox/devin-impl:6-8`）は wrap mode で動き、wrap mode では `~/.config/devin` と `~/.local/share/devin` は mask しない（`scripts/agent-sandbox/sandbox-shell:161-164`）。よって host の `~/.config/devin/mcp_config.json` に登録すれば実装担当の Devin から見える可能性が高い。reviewer の `devin_review` は専用の root（`~/.config/devin-review-root/`）で動き、`devin` と `devin-review-root` は link しない（`docs/dev-environment.md:611-615`）ので、渡らない可能性が高い。
+- T3 自身の MCP の登録（`t3_mcp_servers_read`・`t3_mcp_server_update`）の範囲は環境または `projectId` で、provider instance（担当）ごとの指定は無い。この環境の登録は 0 件だった。tool の定義上は Pelway の project に登録すると reviewer（`codex_review`・`devin_review`・`claude_review`）を含む全 thread に渡る（実機では未検証）。Devin の reviewer で外部 MCP として残ってよいのは、T3 の `t3-code` と「T3 設定で有効化した MCP サーバーの扱い」の表に載るサーバーだけである（[表](https://github.com/hatai/Pelway/blob/9e24bb907788e6091c2bebaab954fc865a87f79f/docs/dev-environment.md#L466-L474)、[運用に入る条件](https://github.com/hatai/Pelway/blob/9e24bb907788e6091c2bebaab954fc865a87f79f/docs/dev-environment.md#L682-L690)）。cratesio-mcp はその表に無い。したがって hatai が表に追加しない限り、T3 の project 単位の登録は Devin の reviewer の運用条件に反する。Codex・Claude の reviewer でも、外部 MCP とウェブ検索を外す確認条件（[Codex](https://github.com/hatai/Pelway/blob/9e24bb907788e6091c2bebaab954fc865a87f79f/docs/dev-environment.md#L476-L542)、[Claude](https://github.com/hatai/Pelway/blob/9e24bb907788e6091c2bebaab954fc865a87f79f/docs/dev-environment.md#L544-L580)）に反する。よってこの経路は #1089 を悪化させる。
+- Devin CLI は `XDG_CONFIG_HOME`（なければ `~/.config`）からユーザー設定の場所を決め、`--config` は `config.json` だけを差し替える（[`docs/dev-environment.md` L653](https://github.com/hatai/Pelway/blob/9e24bb907788e6091c2bebaab954fc865a87f79f/docs/dev-environment.md#L653)）。実装担当の `devin-impl`（`scripts/agent-sandbox/devin-impl:6-7`）は wrap mode で動き、wrap mode では `~/.config/devin` と `~/.local/share/devin` は mask しない（`scripts/agent-sandbox/sandbox-shell:161-164`）。よって host の `~/.config/devin/mcp_config.json` に登録すれば実装担当の Devin から見える可能性が高い。reviewer の `devin_review` は専用の root（`~/.config/devin-review-root/`）で動き、`devin` と `devin-review-root` は link しない（[`docs/dev-environment.md` L644](https://github.com/hatai/Pelway/blob/9e24bb907788e6091c2bebaab954fc865a87f79f/docs/dev-environment.md#L644)）ので、渡らない可能性が高い。
 - 形は `{"mcpServers": {"<名前>": {"command": "<絶対 path>", "args": [...]}}}`（`~/.config/devin-review-root/devin/mcp_config.json` の key と型だけを読んで確認。value は読んでいない）。
-- repository 側の `.devin/mcp_config.json`（project 層。`docs/dev-environment.md:581`）でも渡せる可能性があるが、reviewer も PR の checkout の `.devin/` を読みうるし、`.devin/` を変える PR はレビューを委託できない（`.agents/skills/implement-issue/SKILL.md:256`）。実装担当だけに限るには向かない。
+- repository 側の `.devin/mcp_config.json`（project 層）でも渡せる可能性があるが、reviewer も PR の checkout の `.devin/` を読みうる（[`docs/dev-environment.md` L611](https://github.com/hatai/Pelway/blob/9e24bb907788e6091c2bebaab954fc865a87f79f/docs/dev-environment.md#L611)）。`.devin/` を変える PR はレビューを委託できない（`.agents/skills/implement-issue/SKILL.md:256`）。実装担当だけに限るには向かない。
 - binary は Devin から見える絶対 path に置く。stdio の MCP server は Devin の wrap namespace の中で動く。そこでは `~/.config/devin` と `~/.local/share/devin` が読めるので、MCP server には file を読まないことが要る。cratesio-mcp の server 部分（tools・resources・prompts・state・cache・client・docs・middleware）の自前コードには、明示的な file の読み書きと process の起動が無い（`std::fs`・`File`・`std::process`・`env::var` を検索して、test の 1 件だけが当たった）。ただしこの結論はその検索範囲に限る。依存を含めた実行時のファイルアクセスまでは確認していない。固定された TLS 実装は CA の file・directory を読み（rust-native-tls v0.2.18 の `src/imp/openssl.rs:286-299`）、この報告の計測でも `SSL_CERT_FILE` を使った（「再現手順」）。したがって server process 全体が file を読まないことや、資格情報が見えないことは、この検索では確認できていない。通常環境への登録と Devin による試行は、統合手順書 §2.3 の検証環境での隔離確認（資格情報 path と T3 の接続用環境変数の遮蔽、子プロセスへの継承）に合格することが前提になる。`plugin` の subcommand（`src/plugin.rs`）は例外で、`claude`・`codex` を起動するが MCP 経由では呼べない（§1.2）。
 
 host の設定（`~/.config/devin/mcp_config.json`）は sandbox の外なので、この調査では触っていない。
 
 hatai の決定（Q3）を受けて、この経路で登録する手順書を [Issue #1122 のコメント](https://github.com/hatai/Pelway/issues/1122#issuecomment-7607650040) に出した（Issue #1121 の rust-analyzer-mcp と 2 サーバー分を 1 回で登録する）。cratesio-mcp の登録項目は `command`、`args`（`--transport stdio --minimal`）、`disabledTools`（判断に使わない 5 tool）で、`env` は無し。追記の script は一時ディレクトリで 11 通りの場合で試した。この前提は hatai の採用判断を変えるものではなく、登録作業の安全条件である。統合手順書 §2.3 の隔離確認に合格するまでは、通常環境への登録と Devin による試行をしない。
+
+なお、統合手順書 §6 には「cratesio-mcp の server 部分には file の読み書きと process の起動がありません」とあるが、この文はこの報告の限定を省いている。現在の報告の結論は、自前コードの検索範囲で明示的な file の読み書きと process の起動が見つからなかったことに限る。依存と起動経路を含めた server process 全体の実測は未検証なので、手順書の実行でも §2.3 の隔離確認を前提とする。
 
 ## 5. 採用可否の推奨
 
@@ -273,15 +275,23 @@ hatai の決定（Q3）を受けて、この経路で登録する手順書を [I
 
 ## 6. 判断を仰ぐ点
 
-- Q1（関門）: spec §4 は「crates.io / OSV への照会は可。送る情報が crate 名・バージョンのみであることを監査で確認する」と書く。実際には (a) docs.rs と raw.githubusercontent.com（と redirect 先の static.crates.io）への照会がある、(b) `search_crates` は caller の書いた自由文を送る、(c) OSV への tool の問い合わせは版を送らないものの、crate 名と ecosystem のほかに advisory id と条件つきの page token も送る、の 3 点が字義と違う。監査を通したと見なすか。私は、試行で送る入力を公開してよい crate 名・版・検索語に限るなら通す側だが、tool 自体が製品データや秘密を送らないと確認したわけではない。
+- Q1（関門。決定時の問い）: spec §4 は「crates.io / OSV への照会は可。送る情報が crate 名・バージョンのみであることを監査で確認する」と書く。実際には (a) docs.rs と raw.githubusercontent.com（と static.crates.io）への照会がある、(b) `search_crates` は自由文を送る、(c) OSV へ送るのは crate 名だけ、の 3 点が字義と違う。監査を通したと見なすか。私は製品データや秘密は送られないので通す側だが、決めない。
 - Q2（binary）: (i) upstream の release binary（そのまま起動する。出どころは upstream の CI で attestation は無い）、(ii) pinned な source からの自前 build（`LD_LIBRARY_PATH` か OpenSSL の指定が要る。serde_json 3 件を `cargo update -p serde_json` で除くなら公開された lock と差が出る）、のどちらで試すか。
 - Q3（試行の形）: Devin による試行には host の `~/.config/devin/mcp_config.json` への登録（hatai が行う）が要る。登録して Devin の実装スレッドで試すか、この報告の脚本つきの例（§3）で受け入れ条件の「試行記録」は足りると見なすか。
 
 hatai の決定（[Issue #1122 の決定コメント](https://github.com/hatai/Pelway/issues/1122#issuecomment-7605524570)、2026-12-11 09:37 JST）:
 
-- Q1: 監査は通った。字義との差は通す。この決定は採用判断であって、tool が入力内容を制限するという確認ではない。`search_crates` の検索語が公開情報かどうかを制限する仕組みは tool に無く、将来の試行で何を入力してよいかは運用側の条件になる。前の計測記録に残る `search_crates` の入力語は、公開してよい一般的な語と crate 名だけだった（再現手順の入力一覧）。それぞれの実行回と、`q` 付き要求の集計との対応は未確認である。試行の入力条件そのものはこの監査では決めていない。
+- Q1: 監査は通った。字義との差は通す。この決定が覆うのは、決定時の問いに挙げた差（docs.rs・raw.githubusercontent.com・static.crates.io への照会、`search_crates` の自由文、OSV へは crate 名だけという前提）までである。この決定は採用判断であって、tool が入力内容を制限するという確認ではない。`search_crates` の検索語が公開情報かどうかを制限する仕組みは tool に無く、将来の試行で何を入力してよいかは運用側の条件になる。前の計測記録に残る `search_crates` の入力語は、公開してよい一般的な語と crate 名だけだった（再現手順の入力一覧）。それぞれの実行回と、`q` 付き要求の集計との対応は未確認である。試行の入力条件そのものはこの監査では決めていない。
 - Q2: pinned な source からの自前 build（§1.10）。
 - Q3: [Issue #1121](https://github.com/hatai/Pelway/issues/1121) の rust-analyzer-mcp と同じ `~/.config/devin/mcp_config.json` で一緒に登録し、実装担当 Devin に限って試す。ユーザーの手作業は 1 回（[統合手順書](https://github.com/hatai/Pelway/issues/1122#issuecomment-7607650040)）。
+
+決定の後に判明した、Q1 の決定時の問いに無かった事実は次のとおり。
+
+- OSV への送信項目は crate 名だけではなく、ecosystem、OSV が返した advisory id、ページが続く場合は応答の page token も含む（§1.3・§1.4）。
+- 初期 URL の host は固定でも、redirect 先は制限されていない。crates.io・OSV・docs.rs の応答が別 host へ redirect した場合、client はその先へ接続しうる（§1.3）。
+- 調査側は「製品データや秘密は送られない」と確認した立場を取り下げた。tool は caller の入力が公開情報かどうかを検査しない（§1.3）。
+
+これらの追加事実を含めて監査を通すかは、hatai の確認待ちである。hatai の Q1 の決定は、決定時の問いに挙げた差を通すものとして扱い、追加事実まで承認済みとは扱わない。
 
 ## 7. 未解決の問い・未検証
 
@@ -324,7 +334,7 @@ hatai の決定（[Issue #1122 の決定コメント](https://github.com/hatai/P
 
 ## 手順上の注記
 
-- 監査で字義との差（§6 の Q1）が出た時点で止めずに計測まで進めた。差は公開 registry への問い合わせの範囲で、計測を無駄にする種類ではないと読んだため。通否の判断は §6 で仰ぐ。
+- 監査で字義との差（§6 の Q1）が出た時点で止めずに計測まで進めた。差は公開 registry への問い合わせの範囲で、計測を無駄にする種類ではないと読んだため。通否の判断は §6 で仰ぎ、決定時の問いの範囲では監査を通す決定が出た。決定後に判明した追加事実を含めた通否は hatai の確認待ちである。
 - 調査の成果物は worktree の外の `/tmp/opencode/i1122/` に置いた（write の tool は worktree の外に書けない。sandbox は `/tmp` への書き込みを許す）。
 - GitHub からの読み取りは `scripts/agent-gh dev api`（GET）と `scripts/agent-gh dev release download` だけにした。素の `gh`・`git clone` は使っていない。追記: 試行用 binary の再現手順（§1.10）を確かめるときに、GitHub の archive を `curl` で取得した（2026-12-11 に 1 回、2026-12-12 に 1 回）。
 - 第三者の code を sandbox の中で実行した: 依存 crate の build script と proc-macro、build した server、および upstream の release binary（発見だけ）。
