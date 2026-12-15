@@ -25,9 +25,10 @@ failures=()
 # Action の版の正本は actions.lock。テストへ版を写さず、workflow ごとの lock エントリから導出する。
 DYNAMIC_CI_ACTION="$(locked_action "$ROOT" .github/workflows/verify.yml trunk-io/dynamic-ci)"
 MBX_ACTION="$(locked_action "$ROOT" .github/workflows/verify.yml jdx/mr-boxington-action)"
+NIGHTLY_MBX_ACTION="$(locked_action "$ROOT" .github/workflows/nightly.yml jdx/mr-boxington-action)"
 CHECKOUT_ACTION="$(locked_action "$ROOT" .github/workflows/verify.yml actions/checkout)"
 MISE_ACTION="$(locked_action "$ROOT" .github/workflows/verify.yml jdx/mise-action)"
-for spec in dynamic-ci:"$DYNAMIC_CI_ACTION" mbx:"$MBX_ACTION" checkout:"$CHECKOUT_ACTION" mise:"$MISE_ACTION"; do
+for spec in dynamic-ci:"$DYNAMIC_CI_ACTION" mbx:"$MBX_ACTION" nightly-mbx:"$NIGHTLY_MBX_ACTION" checkout:"$CHECKOUT_ACTION" mise:"$MISE_ACTION"; do
   [[ "${spec#*:}" =~ ^[^@[:space:]]+@[^[:space:]]+$ ]] || failures+=("actions.lock から ${spec%%:*} の uses を導出できない: ${spec#*:}")
 done
 
@@ -163,14 +164,25 @@ want_step_env_exact() { local got; got="$(JOB="$2" STEP="$3" yq -r '([.jobs[env(
 want_step_no_disable_keys() { local got; got="$(JOB="$2" STEP="$3" yq -r '([.jobs[env(JOB)].steps[] | select(.name == env(STEP))])[0] | (has("if") or has("shell") or has("working-directory") or has("continue-on-error"))' "$VERIFY")"; [[ "$got" == "false" ]] || failures+=("$1: disabling key present (if/shell/working-directory/continue-on-error)"); }
 
 # mise_commands_for <run> <skip>: run を stub の mise だけが見える PATH で実行し、
-# 呼ばれた `mise ...` の引数を 1 行ずつ返す。観測するのはコマンド列という外部効果であって shell の文面ではない。
+# 呼ばれた `mise ...` の引数を `<個数>:<shell quote した引数列>` の 1 行ずつ返す。
+# 個数と quote を残すのは、`mise run verify-lint` と `mise "run verify-lint"` を区別するため。
+# 観測するのはコマンド列という外部効果であって shell の文面ではない。
 mise_commands_for() {
   local run="$1" skip="$2" dir log rc
   dir="$(mktemp -d)" || return 2
   mkdir "$dir/bin"
   cat >"$dir/bin/mise" <<'EOF_MISE_STUB'
 #!/usr/bin/env bash
-printf '%s\n' "$*" >>"$MISE_LOG"
+{
+  printf '%s' "$#"
+  sep=':'
+  for arg in "$@"; do
+    printf '%s' "$sep"
+    printf '%q' "$arg"
+    sep=' '
+  done
+  printf '\n'
+} >>"$MISE_LOG"
 EOF_MISE_STUB
   chmod +x "$dir/bin/mise"
   log="$dir/mise.log"; : >"$log"
@@ -181,18 +193,21 @@ EOF_MISE_STUB
   return "$rc"
 }
 
+# mise_failure_propagates <run> <skip> <fail-args>: fail-args は引数を改行で区切った文字列。
+# 失敗させる呼び出しを引数の境界まで合わせ、`mise "run verify-lint"` を正しい呼び出しと誤認しない。
 mise_failure_propagates() {
-  local run="$1" command="$2" dir rc
+  local run="$1" skip="$2" fail_args="$3" dir rc
   dir="$(mktemp -d)" || return 2
   mkdir "$dir/bin"
   cat >"$dir/bin/mise" <<'EOF_MISE_FAIL_STUB'
 #!/usr/bin/env bash
-if [[ "$*" == "$MISE_FAIL" ]]; then
+actual_args="$(printf '%s\n' "$@")"
+if [[ "$actual_args" == "$MISE_FAIL_ARGS" ]]; then
   exit 42
 fi
 EOF_MISE_FAIL_STUB
   chmod +x "$dir/bin/mise"
-  env -i MISE_FAIL="$command" DOCS_ONLY_SKIP=false TMPDIR="$dir" PATH="$dir/bin:/usr/bin:/bin" bash -e -o pipefail -c "$run" >/dev/null 2>"$dir/stderr"
+  env -i MISE_FAIL_ARGS="$fail_args" DOCS_ONLY_SKIP="$skip" TMPDIR="$dir" PATH="$dir/bin:/usr/bin:/bin" bash -e -o pipefail -c "$run" >/dev/null 2>"$dir/stderr"
   rc=$?
   rm -rf "$dir"
   [[ "$rc" != 0 ]]
@@ -278,17 +293,21 @@ test_detect_run="$(step_run "$VERIFY" test 'Detect docs-only changes')"
   failures+=("Verify / Detect の run を workflow から取り出せない")
 
 lint_skip_commands="$(mise_commands_for "$lint_verify_run" true)"; lint_skip_rc=$?
-[[ "$lint_skip_rc" == 0 && "$lint_skip_commands" == $'run fmt-check\nrun toolchain-check\nrun hk-validate' ]] || \
+[[ "$lint_skip_rc" == 0 && "$lint_skip_commands" == $'2:run fmt-check\n2:run toolchain-check\n2:run hk-validate' ]] || \
   failures+=("lint Verify: skip=true で軽い検査のコマンド列にならない（rc=$lint_skip_rc, commands=$(printf '%q' "$lint_skip_commands")）")
 lint_full_commands="$(mise_commands_for "$lint_verify_run" false)"; lint_full_rc=$?
-[[ "$lint_full_rc" == 0 && "$lint_full_commands" == 'run verify-lint' ]] || \
+[[ "$lint_full_rc" == 0 && "$lint_full_commands" == '2:run verify-lint' ]] || \
   failures+=("lint Verify: skip=false で verify-lint を呼ばない（rc=$lint_full_rc, commands=$(printf '%q' "$lint_full_commands")）")
-mise_failure_propagates "$lint_verify_run" 'run verify-lint' || \
+mise_failure_propagates "$lint_verify_run" false $'run\nverify-lint' || \
   failures+=("lint Verify: mise の失敗を伝播しない")
+for light_command in fmt-check toolchain-check hk-validate; do
+  mise_failure_propagates "$lint_verify_run" true $'run\n'"$light_command" || \
+    failures+=("lint Verify: skip=true の mise run $light_command の失敗を伝播しない")
+done
 test_commands="$(mise_commands_for "$test_verify_run" false)"; test_rc=$?
-[[ "$test_rc" == 0 && "$test_commands" == 'run test' ]] || \
+[[ "$test_rc" == 0 && "$test_commands" == '2:run test' ]] || \
   failures+=("test Verify: mise run test を呼ばない（rc=$test_rc, commands=$(printf '%q' "$test_commands")）")
-mise_failure_propagates "$test_verify_run" 'run test' || \
+mise_failure_propagates "$test_verify_run" false $'run\ntest' || \
   failures+=("test Verify: mise の失敗を伝播しない")
 
 [[ "$lint_detect_run" == "$test_detect_run" ]] || \
@@ -316,15 +335,26 @@ vd="$(mktemp -d)"
 sed 's|DOCS_ONLY_SKIP: \${{ steps.docs_only.outputs.skip }}|DOCS_ONLY_SKIP: "true"|' "$VERIFY" >"$vd/env.yml"; JOB=lint STEP='Verify (mise run verify-lint)' yq -r '([.jobs[env(JOB)].steps[] | select(.name == env(STEP)) | .env])[0] | ((.DOCS_ONLY_SKIP == "${{ steps.docs_only.outputs.skip }}") and ((keys | length) == 1))' "$vd/env.yml" | grep -qx false || failures+=("lint Verify の env の値の変更を見逃す")
 mutated_lint_run=$'DOCS_ONLY_SKIP=true\n'"$lint_verify_run"
 mutated_commands="$(mise_commands_for "$mutated_lint_run" false)"; mutated_rc=$?
-if [[ "$mutated_rc" == 0 && "$mutated_commands" == 'run verify-lint' ]]; then
+if [[ "$mutated_rc" == 0 && "$mutated_commands" == '2:run verify-lint' ]]; then
   failures+=("lint Verify の run での skip 強制を見逃す")
 fi
 mutated_prop_run="${lint_verify_run/mise run verify-lint/mise run verify-lint || true}"
-if mise_failure_propagates "$mutated_prop_run" 'run verify-lint'; then
+if mise_failure_propagates "$mutated_prop_run" false $'run\nverify-lint'; then
   failures+=("lint Verify の mise 失敗の握り潰しを見逃す")
 fi
+for light_command in fmt-check toolchain-check hk-validate; do
+  mutated_light_prop_run="${lint_verify_run/mise run $light_command/mise run $light_command || true}"
+  if mise_failure_propagates "$mutated_light_prop_run" true $'run\n'"$light_command"; then
+    failures+=("lint Verify の skip=true の mise run $light_command の失敗の握り潰しを見逃す")
+  fi
+done
+mutated_boundary_run="${lint_verify_run/mise run verify-lint/mise \"run verify-lint\"}"
+boundary_commands="$(mise_commands_for "$mutated_boundary_run" false)"; boundary_rc=$?
+if [[ "$boundary_rc" == 0 && "$boundary_commands" == '2:run verify-lint' ]]; then
+  failures+=("lint Verify の引数の境界を区別しない")
+fi
 mutated_test_prop_run="${test_verify_run/mise run test/mise run test || true}"
-if mise_failure_propagates "$mutated_test_prop_run" 'run test'; then
+if mise_failure_propagates "$mutated_test_prop_run" false $'run\ntest'; then
   failures+=("test Verify の mise 失敗の握り潰しを見逃す")
 fi
 yq '(.jobs.lint.steps[] | select(.id == "docs_only")).run = "echo \"skip=true\" >> \"$GITHUB_OUTPUT\""' "$VERIFY" >"$vd/detect.yml"
@@ -366,7 +396,11 @@ mbx_action_step() { printf '%s' 'explode(.) | .jobs["'"$1"'"].steps[]? | select(
 # cache-generation にジョブ ID を含め、復元キーの接頭辞もジョブごとに分ける。接頭辞が共通だと（cache-key-suffix は
 # 主キーの末尾に付くだけなので）、依存の digest が変わったときに lint と test が互いのエントリを復元してしまう。
 # nightly.yml の test はジョブ ID が同じため verify.yml の test と同じ接頭辞になり、同じエントリを共有する。
-MBX_ACTION_STEP_OK='(.uses == "'"$MBX_ACTION"'" and .id == "mbx" and ((has("env")) | not) and ((has("continue-on-error")) | not) and ((has("shell")) | not) and ((has("working-directory")) | not) and .with["cache-key-suffix"] == "${{ github.job }}" and .with["cache-generation"] == "v1-${{ github.job }}" and .with.incremental == false and ((.with | keys | sort | join(",")) == "cache-generation,cache-key-suffix,incremental"))'
+mbx_action_step_ok() {
+  printf '(.uses == "%s" and .id == "mbx" and ((has("env")) | not) and ((has("continue-on-error")) | not) and ((has("shell")) | not) and ((has("working-directory")) | not) and .with["cache-key-suffix"] == "${{ github.job }}" and .with["cache-generation"] == "v1-${{ github.job }}" and .with.incremental == false and ((.with | keys | sort | join(",")) == "cache-generation,cache-key-suffix,incremental"))' "$1"
+}
+MBX_ACTION_STEP_OK="$(mbx_action_step_ok "$MBX_ACTION")"
+NIGHTLY_MBX_ACTION_STEP_OK="$(mbx_action_step_ok "$NIGHTLY_MBX_ACTION")"
 MBX_JOB_NO_CACHE='[.steps[]? | select((.uses? // "") | downcase | test("^actions/cache"))] | length'
 for job in lint test; do
   want "mbx-${job}-env" "$VERIFY" ".jobs.${job} | $MBX_JOB_ENV_OK" 'true'
@@ -374,6 +408,12 @@ for job in lint test; do
   want "mbx-${job}-no-actions-cache" "$VERIFY" ".jobs.${job} | $MBX_JOB_NO_CACHE" '0'
   want "mbx-${job}-report-no-mbx-env" "$VERIFY" '[.jobs.'"$job"'.steps[] | select(.name == "Report mbx cache state") | .env | keys[] | select(test("^MBX_"))] | length' '0'
 done
+
+# verify.yml の test と nightly.yml の test は同じジョブ ID・cache-generation・cache-key-suffixで同じ
+# キャッシュエントリを共有する。版の違う Action で同じエントリを読み書きしないよう、lock から別々に
+# 導出した uses の一致も契約として確かめる。
+[[ "$NIGHTLY_MBX_ACTION" == "$MBX_ACTION" ]] || \
+  failures+=("verify.yml と nightly.yml の mr-boxington-action が一致しない（cache 共有の契約）: verify=$MBX_ACTION nightly=$NIGHTLY_MBX_ACTION")
 
 # 手順の順序。Action は mise の導入と trust のあと、fetch と検査の前に置く（PATH の mbx と rustc でキャッシュのキーを作るため）。
 MBX_LINT_ORDER='Checkout > Detect docs-only changes > Install Linux native dependencies for client builds > Setup mise (official action) > Assert mise version > Trust project config > Setup mbx cache (mr-boxington-action) > Report mbx cache state > Fetch dependencies > Verify (mise run verify-lint)'
@@ -392,7 +432,7 @@ want mbx-coverage-no-target-dir-override "$VERIFY" '.jobs.coverage.env | has("CA
 # nightly.yml の Action のステップに if は付けない（docs 系だけの PR の判定は nightly に無い）。式全体を括弧で
 # 囲む。yq 4.54 は `A and (B | not)` の右辺 (B | not) を文脈なしで評価するため、囲まないと if を付けても true になる。
 NIGHTLY_TEST_ORDER='Checkout > Install Linux native dependencies for client builds > Setup mise (official action) > Assert mise version > Trust project config > Setup mbx cache (mr-boxington-action) > Report mbx cache state > Fetch dependencies > Verify (mise run verify-test)'
-NIGHTLY_TEST_ACTION="$(mbx_action_step test)"' | ('"$MBX_ACTION_STEP_OK"' and ((has("if")) | not))'
+NIGHTLY_TEST_ACTION="$(mbx_action_step test)"' | ('"$NIGHTLY_MBX_ACTION_STEP_OK"' and ((has("if")) | not))'
 want nightly-test-mbx-action "$NIGHTLY" "$NIGHTLY_TEST_ACTION" 'true'
 want nightly-test-step-order "$NIGHTLY" '[.jobs.test.steps[].name] | join(" > ")' "$NIGHTLY_TEST_ORDER"
 want nightly-test-mbx-action-count "$NIGHTLY" '[.jobs.test.steps[]? | select((.uses? // "") | downcase | test("mr-boxington-action"))] | length' '1'
@@ -410,6 +450,7 @@ yq '(.jobs.lint.steps[] | select(.name == "Setup mbx cache (mr-boxington-action)
 yq 'del(.jobs.lint.env)' "$VERIFY" >"$vt/noenv.yml"; expect_detected "lint の env の削除" "$vt/noenv.yml" '.jobs.lint | '"$MBX_JOB_ENV_OK" "true"
 yq '(.jobs.test.steps[] | select(.name == "Setup mbx cache (mr-boxington-action)").env) = {"MBX_GC_AUTO": "0"}' "$VERIFY" >"$vt/stepenv.yml"; expect_detected "Action のステップへの env" "$vt/stepenv.yml" "$(mbx_action_step test)"' | '"$MBX_ACTION_STEP_OK" "true"
 yq '(.jobs.test.steps[] | select(.name == "Setup mbx cache (mr-boxington-action)").if) = false' "$NIGHTLY" >"$vt/nightly-if.yml"; expect_detected "nightly の Action のステップへの if" "$vt/nightly-if.yml" "$NIGHTLY_TEST_ACTION" "true"
+yq '(.jobs.test.steps[] | select(.name == "Setup mbx cache (mr-boxington-action)").uses) = "jdx/mr-boxington-action@v0.0.1"' "$NIGHTLY" >"$vt/nightly-version.yml"; expect_detected "nightly の Action の版の変更" "$vt/nightly-version.yml" "$NIGHTLY_TEST_ACTION" "true"
 yq 'del(.jobs.lint.steps[] | select(.name == "Setup mbx cache (mr-boxington-action)").with["cache-generation"])' "$VERIFY" >"$vt/gen.yml"; expect_detected "lint の cache-generation の削除" "$vt/gen.yml" "$(mbx_action_step lint)"' | '"$MBX_ACTION_STEP_OK" "true"
 rm -rf "$vt"
 
@@ -430,6 +471,11 @@ for m in 1 2 3; do
   want "verify-${job}-step-count" "$VERIFY" ".jobs[\"$job\"].steps | length" '5'
   want "verify-${job}-step-names" "$VERIFY" "[.jobs[\"$job\"].steps[].name] | join(\" > \")" "$SCRIPT_TEST_NAMES"
   want "verify-${job}-no-disable-step-keys" "$VERIFY" "[.jobs[\"$job\"].steps[] | select(has(\"if\") or has(\"continue-on-error\") or has(\"shell\") or has(\"working-directory\") or has(\"env\"))] | length" '0'
+  want "verify-${job}-checkout-keys" "$VERIFY" ".jobs[\"$job\"].steps[0] | keys | sort | join(\",\")" 'name,uses,with'
+  want "verify-${job}-mise-keys" "$VERIFY" ".jobs[\"$job\"].steps[1] | keys | sort | join(\",\")" 'name,uses,with'
+  want "verify-${job}-assert-keys" "$VERIFY" ".jobs[\"$job\"].steps[2] | keys | sort | join(\",\")" 'name,run'
+  want "verify-${job}-trust-keys" "$VERIFY" ".jobs[\"$job\"].steps[3] | keys | sort | join(\",\")" 'name,run'
+  want "verify-${job}-script-test-keys" "$VERIFY" ".jobs[\"$job\"].steps[4] | keys | sort | join(\",\")" 'name,run'
   want "verify-${job}-checkout-uses" "$VERIFY" ".jobs[\"$job\"].steps[0].uses" "$CHECKOUT_ACTION"
   want "verify-${job}-checkout-inputs" "$VERIFY" ".jobs[\"$job\"].steps[0].with | (.[\"fetch-depth\"] == 0 and .[\"persist-credentials\"] == false and ((keys | sort | join(\",\")) == \"fetch-depth,persist-credentials\"))" 'true'
   want "verify-${job}-mise-uses" "$VERIFY" ".jobs[\"$job\"].steps[] | select(.name == \"Setup mise (official action)\") | .uses" "$MISE_ACTION"
@@ -441,10 +487,16 @@ for m in 1 2 3; do
 done
 want verify-script-test-steps-same "$VERIFY" \
   '[.jobs["script-test-1"].steps, .jobs["script-test-2"].steps, .jobs["script-test-3"].steps] | map(tojson | sub("--shard [0-9]+/[0-9]+"; "--shard <m>/<n>")) | unique | length' '1'
+# 陰性: 実行に効く step キー（例: timeout-minutes）が 3 シャードすべてにそろって入っても、
+# キー集合の検査で落ちる。シャード間の同一性だけではこの変異を検出できない。
+vs="$(mktemp -d)"
+yq '(.jobs["script-test-1"].steps[4]["timeout-minutes"] = 1) | (.jobs["script-test-2"].steps[4]["timeout-minutes"] = 1) | (.jobs["script-test-3"].steps[4]["timeout-minutes"] = 1)' "$VERIFY" >"$vs/shard-timeout.yml"
+expect_detected "script-test の Verify step への timeout-minutes" "$vs/shard-timeout.yml" '.jobs["script-test-1"].steps[4] | keys | sort | join(",")' 'name,run'
+rm -rf "$vs"
 
 # 集約ジョブが needs の 6 ジョブの結果を伝えること: Check results の run を workflow から取り出し、結果の組合せを与えて実際に実行する。
-# 6 ジョブすべてが success か skipped のときだけ 0 になる。script-test の失敗・打ち切り・結果なしの 3 ケースは、集約が
-# script-test の 3 ジョブを読まない形だと 0 を返すので、検出できる。
+# 契約は static が success で、lint / test / script-test-1〜3 が success か skipped のときだけ 0 になること。
+# 各入力の failure・cancelled・結果なしを変えて、集約が結果を読まない形や非 success を広く許す形を検出する。
 aggregate_run="$(yq -r '.jobs.verify.steps[] | select(.name == "Check results") | .run' "$VERIFY")"
 check_results() {
   # check_results <name> <want-rc> <static> <lint> <test> <script-test-1> <script-test-2> <script-test-3>
@@ -453,14 +505,24 @@ check_results() {
   env -i PATH="$PATH" STATIC_RESULT="$1" LINT_RESULT="$2" TEST_RESULT="$3" SCRIPT_TEST_1_RESULT="$4" SCRIPT_TEST_2_RESULT="$5" SCRIPT_TEST_3_RESULT="$6" bash -e -c "$aggregate_run" >/dev/null 2>&1; rc=$?
   [[ "$rc" == "$want_rc" ]] || failures+=("$name: exit $rc, want $want_rc")
 }
+bad_result_cases() {
+  # bad_result_cases <label> <index 0-5>: static/lint/test/script-test の 1 入力だけを failure・cancelled・空値にする。
+  local label="$1" index="$2" bad
+  local -a values
+  for bad in failure cancelled ''; do
+    values=(success success success success success success)
+    values[$index]="$bad"
+    check_results "aggregate-${label}-${bad:-empty}" 1 "${values[@]}"
+  done
+}
 check_results aggregate-all-success 0 success success success success success success
 check_results aggregate-dynamic-ci-skips-cargo-jobs 0 success skipped skipped skipped skipped skipped
-check_results aggregate-static-failure 1 failure success success success success success
-check_results aggregate-lint-failure 1 success failure success success success success
-check_results aggregate-test-failure 1 success success failure success success success
-check_results aggregate-script-test-1-failure 1 success success success failure success success
-check_results aggregate-script-test-2-cancelled 1 success success success success cancelled success
-check_results aggregate-script-test-3-empty 1 success success success success success ''
+bad_result_cases static 0
+bad_result_cases lint 1
+bad_result_cases test 2
+bad_result_cases script-test-1 3
+bad_result_cases script-test-2 4
+bad_result_cases script-test-3 5
 
 # --- security-scan.yml: types とジョブごとのドラフト抑止 ---
 want secscan-types "$SECSCAN" '.["on"].pull_request.types' "$TYPES"
