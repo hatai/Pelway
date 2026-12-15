@@ -1,3 +1,4 @@
 // pelway-client-core を TypeScript に移したもの（承認カードの状態機械、判断待ちの盤、on_key）を置く。
 // DOM も Electron も使わず、依存してよいのは @pelway/contracts だけ（ADR 0014）。
-export {};
+export * from "./contract";
+export * from "./approval";

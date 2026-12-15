@@ -265,7 +265,7 @@ SCRIPT_TEST_STEPS="$(yq -o=json -I=0 "$SORT_KEYS" - <<'EOF'
     fetch-depth: 0
     persist-credentials: false
 - name: Setup mise (official action)
-  uses: jdx/mise-action@v5.4.0
+  uses: jdx/mise-action@v5.5.0
   with:
     version: v2026.12.0
     install: true

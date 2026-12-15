@@ -48,7 +48,7 @@ PR-2 は 1 本で追加 1622 行（`mise run pr-size`）になり上限（800 �
 実装前の筋のうち、PR-2a（契約の型・IPC・i18n）に関係するもの。偽サーバーの筋は PR-2a2 の節で、残りは PR-2b・PR-2c の節で扱う。
 
 - 失敗の筋: main が `PELWAY_SERVER_URL` を読まず固定値を画面に渡す、未設定で既定値に戻らない、loopback 以外の接続先をそのまま渡す、宣言していない IPC チャンネルで渡して preload の橋に拒まれる、信頼する送り元以外に接続先を渡す
-  確かめ方: `client/apps/desktop/src/main/server-config.test.ts` の「PELWAY_SERVER_URL が無ければ既定値（127.0.0.1 の固定ポート）」「PELWAY_SERVER_URL の値をそのまま使う」「宣言した invoke のチャンネル 1 つで、信頼する送り元にだけ渡す」（`IPC_INVOKE_CHANNELS` が `[SERVER_CONFIG_CHANNEL]` と等しいこと。preload の橋はこの一覧の `isInvokeChannel` で通す）
+  確かめ方: `client/apps/desktop/src/main/server-config.test.ts` の「PELWAY_SERVER_URL が無ければ既定値（127.0.0.1 の固定ポート）」「PELWAY_SERVER_URL の値をそのまま使う（前後の空白と末尾の / は読む。:80 もポート明示で返す）」「設定があるのに `http://127.0.0.1:<port>` の形でなければ、既定値に戻さずエラーにする」「宣言した invoke のチャンネル 1 つで、信頼する送り元にだけ渡す」（`IPC_INVOKE_CHANNELS` が `[SERVER_CONFIG_CHANNEL]` と等しいこと。preload の橋はこの一覧の `isInvokeChannel` で通す）
 - 失敗の筋: 設定があるのに形が不正なときに黙って既定値へ戻る、エラーの文に拒否した値（認証情報）を書き写す、環境変数が不正なときに起動ごとに落ちる
   確かめ方: `server-config.test.ts` の「設定があるのに loopback 以外・形が不正なら、既定値に戻さずエラーにする」「環境変数が不正なときは、ハンドラが呼ばれるごとにエラーを返す（起動は止めない）」
 - 失敗の筋: 「つながっていません」が ja だけにあり en に無い、同じキーで引けない
@@ -96,6 +96,18 @@ PR-2 は 1 本で追加 1622 行（`mise run pr-size`）になり上限（800 �
 3. 仮定と解釈: a-2（`http://127.0.0.1:<port>` の形）をそのまま採り、scheme なしは拒んだ（Slint 版 `parse_server_addr` の `host:port` 受けは引き継がず、PR 本文のリスク欄に書いた）。末尾の `/` だけは同じオリジンなので受けた。claude のレビューは `actor=+` を偽サーバーが「空白として通す」例に挙げるが、実サーバーの `pct_decode` は `+` をデコードせず 200 を返すので、実サーバーに合わせた（PR-2a2）。`mise run verify` は既定の TMPDIR だと #692 で exit 1 になるため、`TMPDIR=/dev/shm` で実行して exit 0 と印を得た。Electron での起動確認は `bun test` に入れない（`docs/client-ui-testing.md` の 1 節。E2E は #762）
 4. 足りなかった情報・検証手段: 積み上げ PR の最初の push での base の渡し方が `docs/agents/implement-issue-details.md` に無い。Electron の起動確認は Xvfb と `--remote-debugging-port` で行えたが、手順を書いた場所は無い
 5. 改善案: `docs/agents/implement-issue-details.md` の「積み上げ PR」に、新規ブランチの最初の push での base の渡し方を書く。`docs/adr/0014-desktop-client-electron.md` の「チャンネルを足すときは、宣言・main・preload・画面の模擬を同じ変更で直す」に、チャンネルを使う画面を別の変更に分けるときの扱いを足す（ADR の改訂は #816）
+
+使ったスキル: implement-issue、write-pull-request、ja-text-communication
+
+## 実装者メモ（round 4 / PR-2a）
+
+対象 head: c1af59d39cec3327225b895f328db04f49fca356
+
+1. 詰まった箇所: 手順 9「修正依頼」: main（`145ece37`）との競合は `client/README.md` の構成の表 1 か所で、この PR の `packages/contracts` 行と main の `packages/core` 行（#1074 の `01e32ccf7`）を両側残した。手順 6: main の取り込み後の 1 回目の `mise run verify` は `pelway-http::demo_server` の 3 件が応答の読み取りの 2 秒の期限切れで失敗し、同じ試験を単独で再実行すると通った。2 回目の verify は exit 0 で、その印で push した
+2. 曖昧だった文: 「競合の解消は変更として扱うため、新しい head は新しい round になり、レビューと QA をやり直す（skill command-team の「マージ」「レビューのラウンド」）。…同じ round で、Codex の行頭が [文書のずれ] の nit 4 件も直す」（開発リードの指示 2026-12-15 22:3x JST）
+3. 仮定と解釈: round 2（head `17dfb3ea` の codex の approve）のラウンドサマリーは未投稿だったので、round 2（レビューの処理）と round 3（修正依頼と nit。`review: none` の形）の 2 件を投稿した。ADR 0014 への追記は決定の変更ではなく、承認済みの分割（hatai の `<!-- split-plan -->`）に合わせた注記なので、改訂の注記は足さなかった
+4. 足りなかった情報・検証手段: main の取り込みで `packages/core/` に契約と承認カードの状態機械が入った。PR-2b が README の `packages/core` 行に通信層を足すので、PR-2b の main の取り込みでこの行を見直す
+5. 改善案: `crates/pelway-http/tests/demo_server.rs` の `http()` の読み取りの期限（2 秒）は、`mise run verify` で並列に走ると負荷で超えることがある。期限を長くするか、起動口の ready 待ちを確実にする
 
 使ったスキル: implement-issue、write-pull-request、ja-text-communication
 
