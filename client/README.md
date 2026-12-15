@@ -20,7 +20,7 @@ Pelway のデスクトップアプリ（Electron）と、その画面（Octane�
 
 ## デザイントークンの CSS 変数
 
-`packages/tokens` は `../docs/design-system/tokens/pelway.tokens.json` を読み、4 テーマ（`light`、`dark`、`light-high-contrast`、`dark-high-contrast`）の CSS 変数に写す。正本 JSON は読むだけで書き換えない。変数名はトークンの `$extensions.pelway.css` を使い、無いものだけ `$extensions.pelway.cssPrefix` とパスから作る。`cssValue` の指定を優先し、参照は原則 `var(--...)` に写す。mobile の値が同じ変数名の base を指すときだけ、自分自身への無効な参照にならないよう参照先の実値に解決する。
+`packages/tokens` は `../docs/design-system/tokens/pelway.tokens.json` を読み、4 テーマ（`light`、`dark`、`light-high-contrast`、`dark-high-contrast`）の CSS 変数に写す。正本 JSON は読むだけで書き換えない。変数名は leaf の `$extensions.pelway.css` が `--` で始まるときだけそれを使い、`--` で始まらない値とグループに付いた `css` は変数名として扱わず、`$extensions.pelway.cssPrefix` と leaf のパスから作る。`cssValue` の指定を優先し、参照は参照元の scope から `var(--...)` で正しく見えるときだけ `var` に写す。別テーマや base から mobile への参照のように scope を保てない参照は生成時に拒否し、mobile の値が同じ変数名の base を指すときは、自分自身への無効な参照にならないよう参照先の実値に解決する。
 
 desktop の `dev` と `build` では、`apps/desktop/electron.vite.config.ts` が `packages/tokens/src/write-themes-css.ts` を呼んで `apps/desktop/src/renderer/generated/tokens.css` を作る。このファイルは生成物なので git に入れない。`apps/desktop/src/renderer/index.html` は同じファイルを `<link rel="stylesheet">` で読み、`<html>` に `data-pw-theme="light"` と `data-pw-platform="desktop"` を付ける。テーマを切り替えるときは `data-pw-theme` を 4 テーマのどれかに変える。mobile の値を使う場面では `data-pw-platform="mobile"` にする。
 
@@ -36,7 +36,7 @@ desktop の `dev` と `build` では、`apps/desktop/electron.vite.config.ts` �
 }
 ```
 
-typography の `--pw-type-*` は CSS の `font` shorthand なので、`font` プロパティに使う。letter spacing は shorthand に入らないため、同じ名前に `-letter-spacing` を付けた変数を併用する。alpha が 1 未満の色は `color(srgb ...)` になる。
+typography の `--pw-type-*` は CSS の `font` shorthand なので、`font` プロパティに使う。letter spacing は shorthand に入らないため、同じ名前に `-letter-spacing` を付けた変数を併用する。`$extensions.pelway.letterSpacingCss` があるときは DTCG の代理値よりその指定を優先する。alpha が 1 未満の色は `color(srgb ...)` になる。
 
 ## 道具
 

@@ -171,6 +171,13 @@ function isTransition(value: unknown): boolean {
   return hasKeys(value, ["duration", "delay", "timingFunction"]);
 }
 
+function canUseVarReference(current: TokenInfo, target: TokenInfo): boolean {
+  if (target.scope.kind === "global") return true;
+  if (current.scope.kind === "global") return false;
+  if (target.scope.theme !== current.scope.theme) return false;
+  return current.scope.platform === "mobile" || target.scope.platform === "base";
+}
+
 function serializeLeaf(token: TokenInfo, tokens: Map<string, TokenInfo>, stack: string[] = []): string {
   const key = pathKey(token.path);
   if (stack.includes(key)) throw new Error(`トークン参照が循環しています: ${key}`);
@@ -185,6 +192,9 @@ function serializeValue(value: unknown, current: TokenInfo, tokens: Map<string, 
     if (reference === undefined) return JSON.stringify(value);
     const target = tokens.get(reference);
     if (target === undefined) throw new Error(`トークンの参照先がありません: ${reference}`);
+    if (!canUseVarReference(current, target)) {
+      throw new Error(`参照先の scope から参照できない変数です: ${pathKey(current.path)} -> ${reference}`);
+    }
     if (target.name === current.name) {
       if (pathKey(target.path) === pathKey(current.path))
         throw new Error(`トークンが自分自身を参照しています: ${reference}`);
@@ -268,7 +278,11 @@ function buildThemeVariables(model: TokenModel): GeneratedThemeVariables {
       const letterSpacingName = `${info.name}-letter-spacing`;
       if (target[letterSpacingName] !== undefined)
         throw new Error(`letter-spacing の変数名が重なっています: ${letterSpacingName}`);
-      target[letterSpacingName] = dimensionText(typography["letterSpacing"]);
+      const letterSpacingCss = info.pelway["letterSpacingCss"];
+      if (letterSpacingCss !== undefined && typeof letterSpacingCss !== "string") {
+        throw new Error(`letterSpacingCss が文字列ではありません: ${pathKey(info.path)}`);
+      }
+      target[letterSpacingName] = letterSpacingCss ?? dimensionText(typography["letterSpacing"]);
     }
   }
   validateThemeReferences(result);
