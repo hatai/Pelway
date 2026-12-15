@@ -78,6 +78,18 @@
 - 失敗の筋: dispatch で `ref` と単純な `inputs[...]` 以外のフィールドを許すと、gh のキー解釈に照らした分類を今後の構文ごとに追い続ける必要があり、分類漏れが top-level の `ref` の型や値の検査を崩す
   確かめ方: 同じ試験の `dev_rejects_workflow_dispatch_extra_field`、`dev_rejects_workflow_dispatch_inputs_array`、`dev_rejects_workflow_dispatch_inputs_scalar`、`dev_rejects_workflow_dispatch_inputs_nested_array` が exit 2 と fnox/gh 未呼び出しを確かめる
 
+## 実装者メモ（round 3）
+
+対象 head: 0fd8962805119f1525570b21ab9fa56678ef2289
+
+1. 詰まった箇所: 手順 4: gh v2.105.0 の `pkg/cmd/api/fields.go` を読み、`[ref][]` と `[ref]=x` のような空の先頭要素を持つキーが top-level の `ref` への代入になることを確かめた。追加した 6 件の拒否試験は `scripts/red-check e1f3be9bea78d32899b06f418ef1aa4028531467 --keep scripts/tests/agent-gh.test.sh -- bash scripts/tests/agent-gh.test.sh` で exit 1 と各 `FAIL dev_rejects_workflow_dispatch_*`・`fnox or gh was called` を確かめた。実装後の単体試験では、help の文言に入れたバッククォートが shell のコマンド置換として解釈されて `help_long`・`help_short` が失敗したため、help ではバッククォートを外した
+2. 曖昧だった文: Codex の must-fix は「dispatch に渡せるフィールドの形を絞る」までで、許可する field の集合は指定されていなかった。入力名の文字集合も指定されていなかった
+3. 仮定と解釈: 現在の workflow input は `prompt` と `name` だけなので、dispatch で許す field を `ref` と、名前が英数字・`_`・`-` の単純な `inputs[名前]` に限定した。これは gh の structured field の構文より狭いが、top-level の `ref` の型を追いかける分類を増やさないことを優先した。`inputs[ref]` は top-level の `ref` ではないため形状としては許すが、inputs の中身はこれまでどおり検査しない。将来 input を増やすときは、この許可集合を意識して広げる
+4. 足りなかった情報・検証手段: 実際の dispatch は Pullfrog workflow を起動する副作用があり、pelway-dev App に Actions: write が無い件は濱田さんの判断待ちなので実行しなかった。拒否時に fnox と gh を呼ばないことは偽 gh で確かめた。`mise run verify` は round 1・round 2 と同じ環境条件（`BUN_INSTALL_CACHE_DIR=$PWD/target/bun-cache`、`TMPDIR=/dev/shm`）で exit 0、末尾 `Finished in 522.81s` だった
+5. 改善案: gh の structured field のキー解釈は gh の版で変わりうるため、`scripts/agent-gh` の field 許可を変えるときに読む gh 本体の `fields.go` の版と、許可・拒否の試験データの対応表を `docs/agents/agent-gh-threat-model.md` に残すと、同じ見落としを防ぎやすい
+
+使ったスキル: `.agents/skills/implement-issue`、`.agents/skills/write-pull-request`、`receiving-code-review`、`ja-text-communication`
+
 ## 失敗の筋（round 3 の最終）
 
 - 失敗の筋: 許可したい `pullfrog.yml` への workflow_dispatch が、許可リストの既定拒否に落ちて exit 2 になる
