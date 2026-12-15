@@ -53,7 +53,7 @@
   "trustedDependencies": [],
   "catalog": {
     "@happy-dom/global-registrator": "21.0.4",
-    "@octanejs/electron": "0.0.54",
+    "@octanejs/electron": "0.0.66",
     "@octanejs/testing-library": "0.1.77",
     "@testing-library/dom": "10.4.2",
     "@tsrx/oxc": "0.24.0",
@@ -130,7 +130,7 @@
 
     "@noble/hashes": ["@noble/hashes@2.4.0", "", {}, "sha512-X5XaVWZIBCT7HHZGm5I7ZQXDwLG+bGXuSrMQAW+7Zvl87h1kmc1ZB1VSRJcpUfoUrGQp4Fkoxm5kZ+Ms+aW+eA=="],
 
-    "@octanejs/electron": ["@octanejs/electron@0.0.54", "", { "peerDependencies": { "electron": ">=33.0.0", "octane": "^0.25.0" } }, "sha512-shjeMguZF3dM0Gg6PGjkYPyUu2pynkfbD2ulFs5tR2QbxbveQmXAjb4PZoJJ7s8Tjam9cOWUEvYkvisUDxUPrg=="],
+    "@octanejs/electron": ["@octanejs/electron@0.0.66", "", { "peerDependencies": { "electron": ">=33.0.0", "octane": "^0.37.0" } }, "sha512-4W7EF46SFUGqJJP/nfSlj1Rbkc/y5aH977wt77DD8exH9yFVtr5gnSkEGy7kDjpHMHUTHPnOANXIN8dle0RCdQ=="],
 
     "@octanejs/testing-library": ["@octanejs/testing-library@0.1.77", "", { "peerDependencies": { "@testing-library/dom": "^10.4.1", "octane": "^0.25.0" } }, "sha512-KV9SVtfj11xr0qbNEL3IWzNkS2pCTQAfJsbAi324Vh4SwnuGExRHhWomEmhT3z2Hrr4h6BXYy8M9B8QacniWbw=="],
 
