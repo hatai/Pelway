@@ -95,3 +95,23 @@
 5. 改善案: `docs/agents/implement-issue-details.md` の「手順 6 の詳細」に「分割で既存 PR を親 PR に使うときは、最終差分と作業ログで範囲を示し、round は Issue の作業ログで通しで数える」を足す。
 
 使ったスキル: implement-issue、write-pull-request
+
+## PR B の検査の確認（round 3）
+
+対象 head: 571a158f6767dbc9c4264b7519375669548c7389
+
+- `client/packages/i18n/src/messages.ts` の en から `rail-today` を一時的に消すと、`bun scripts/i18n-check.ts` は exit 1 で `en に無いキー: rail-today` を出した。戻すと exit 0 だった。
+- `client/apps/desktop/src/renderer/HardcodedUiTextProof.tsx` に `<button aria-label="送信">送信</button>` を一時的に足すと、`bun scripts/ui-text-check.ts` は exit 1 で `jsx-attribute のべた書き: 送信` と `jsx-text のべた書き: 送信` を出した。消すと exit 0 だった。
+- `mise run client:verify` は 2 つの検査を実行し、`83 pass`・`0 fail`・`317 expect() calls`・`Ran 83 tests across 15 files` で exit 0 だった。
+
+## 実装者メモ（round 3）
+
+対象 head: 571a158f6767dbc9c4264b7519375669548c7389
+
+1. 詰まった箇所: 手順 6: 積み上げ PR の初回 push では `branch.agent/754-client-i18n-checks.gh-merge-base` が未設定で、`origin/main` 基準では親 PR 込みの +955 / -21 になる。`agent-gh` は git のグローバル `-c` を受け付けないため、永続の git config は変えず、その push だけに効く `GIT_CONFIG_PARAMETERS` で `gh-merge-base` を親ブランチに合わせた。
+2. 曖昧だった文: 「積み上げ PR（分割計画で親 PR のブランチに積む PR。GitHub 上の base が main ではない PR）では `bash scripts/pr-size.sh --base <親ブランチ>` で測る。」（`docs/agents/implement-issue-details.md` の「積み上げ PR」）
+3. 仮定と解釈: `<親ブランチ>` は push ゲートと同じ `origin/agent/754-client-i18n-ja-en` と解釈した。round は Issue 全体で通しで数え、PR B のブランチは `agent/754-client-i18n-checks`、base は PR A の `agent/754-client-i18n-ja-en` とする。base が main になるまでレビューは委託しない。
+4. 足りなかった情報・検証手段: PR 作成前の積み上げブランチで、push ゲートに親ブランチの base をどう与えるかの決まりが無かった。
+5. 改善案: `docs/agents/implement-issue-details.md` の「積み上げ PR」に、PR 作成前の初回 push で `gh-merge-base` を親ブランチに合わせる安全な手順例を足す。
+
+使ったスキル: implement-issue、write-pull-request
