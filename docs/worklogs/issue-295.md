@@ -79,7 +79,7 @@
 
 ## 実装者メモ（v2 rebuild round 1）
 
-対象 head: 8a9a5a61ccf2d3e6f30f354790c64d6c42df1c7d
+対象 head: 1e4690ea0b623c336600fdc7ab6fd47c374ff6e0
 
 1. 詰まった箇所: 手順 6: 旧ブランチの先端と現在の `origin/main` を直接 diff すると、main の 1 週間分の進行を巻き戻す逆適用が混ざる。このため、旧 merge commit が取り込んだ main（fc7470a5）と旧先端（ae756369）の論理差分だけを patch 化し、現在の main（dcd2a412）へ `--3way` で適用した。`scripts/agent-gh`・`scripts/tests/agent-gh.test.sh`・`docs/dev-environment.md` は conflict し、main 側の QA 読み取り許可・環境衛生・#639/#306 の記録を残しつつ review 制限を再適用した。
 2. 曖昧だった文: 「旧ブランチの先端と origin/main の差分（実装と試験と worklog）を、新ブランチにパッチとして適用する（例: `git diff origin/main agent/295-review-readonly-rebuild | git apply`」（再開指示）
@@ -128,7 +128,7 @@
 
 ## 実装者メモ（round 2）
 
-対象 head: 未定（push 後に記入）
+対象 head: 8a9a5a61ccf2d3e6f30f354790c64d6c42df1c7d
 
 1. 詰まった箇所: 手順 6: 最初の verify は mbx/cargo が `target/debug`・`target/check/debug` の dep-info・`.fingerprint`・`.rmeta`・build script 出力を `No such file or directory` で参照できず 37.15 秒で失敗した。同時刻にはほかの worktree の verify が動いており、mbx は target 整理を報告していた。再試行は Rust の検査を通り抜けたが、`review_push_denied` が guidance の pin で失敗した。原因は browser 起動の拒否を足すときに `git は使えません` の句を書き換えたことで、句を残して browser 拒否を別文に分けた。修正後の `bash scripts/tests/agent-gh.test.sh` は終了コード 0・`ok`。最終の `TMPDIR=/dev/shm/pelway-verify-295-round2-final-<pid> mise run verify` は終了コード 0・`script-test: 102 tests ok`・`Finished in 585.79s`（出力 `/tmp/pelway-295-round2-verify-final.log`）。
 2. 曖昧だった文: 「review-pr スキルが実際に使う読み取り系（`gh api`, `gh pr diff/view/checks`, `git show/diff/log/grep` 等）に限定される」（Issue #295「受け入れ条件」）
