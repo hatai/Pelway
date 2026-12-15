@@ -36,6 +36,8 @@ test("Slint の画面で使うキーの文言を ja・en とも TypeScript へ�
   const enCatalog: Readonly<Record<string, string>> = messages.en;
 
   for (const key of usedKeys) {
+    expect(jaFtl.has(key), `ja ftl の ${key}`).toBe(true);
+    expect(enFtl.has(key), `en ftl の ${key}`).toBe(true);
     expect(jaCatalog[key], `ja catalog の ${key}`).toBe(jaFtl.get(key));
     expect(enCatalog[key], `en catalog の ${key}`).toBe(enFtl.get(key));
   }

@@ -142,3 +142,25 @@
 5. 改善案: `review-pr` の「確かめ方を弱める変更」に、固定文字列を置けない層では近い下位層のテストへ固定ピンを移す判断例を足す。
 
 使ったスキル: implement-issue、write-pull-request、receiving-code-review（repo 外。手順の根拠にはしない）
+
+## 失敗の筋の見直し（round 5）
+
+- 失敗の筋: 本番の入口は `createRoot(root).render(App)` と props を渡さずに呼ぶ。`App` が props なしを受けられないと、起動時に分割代入が TypeError になり画面が描画されない
+  確かめ方: `apps/desktop/src/renderer/App.test.tsx` に、本番と同じく `createRoot(container).render(App)` で props を渡さず描画し、見出しと本文が出ることを確かめる試験を足す
+
+## 失敗の筋（round 3 の最終）
+
+- 失敗の筋: 本番の入口は `createRoot(root).render(App)` と props を渡さずに呼ぶ。`App({ locale }: AppProps)` が props なしを受けられないと、起動時に `Cannot destructure property 'locale' from null or undefined value` の TypeError で画面が描画されない
+  確かめ方: `apps/desktop/src/renderer/App.test.tsx` の `本番と同じ props なしの呼び方で画面を描画する` が `root.render(App)` で見出しと英語本文を確かめる。`scripts/red-check 605c7a970f0eaf3438945685e4e5c2f5ec249f43 --keep client/apps/desktop/src/renderer/App.test.tsx -- bash -c 'cd client && bun install --frozen-lockfile >/dev/null 2>&1 && bun test apps/desktop/src/renderer/App.test.tsx'` は修正前の実装で exit 1 になり同じ TypeError を出した。`App` の引数に `= {}` を付けた修正後は `bun test apps/desktop/src/renderer/App.test.tsx` が exit 0 になる
+
+## 実装者メモ（round 5）
+
+対象 head: 4741f457ebcf0b2d1594341fac200163864af53a
+
+1. 詰まった箇所: 手順 4: `@octanejs/testing-library` の `render(App)` は bare component を `createElement` に包み、props なしでも空の object が渡るため、本番の `root.render(App)` で起きる TypeError を再現できなかった。`createRoot(container).render(App)` を直接呼ぶ試験に変えて red を確かめた。
+2. 曖昧だった文: 「あわせて本番と同じ props なしの呼び方で描画して見出しと本文が出ることを確かめる試験を足し」（開発リードの round 3 修正指示）
+3. 仮定と解釈: 本番の呼び出し側は `render(App)` のままにし、`App` の引数の既定値 `= {}` で props なしを安全にする解釈を選んだ。呼び出し側を `render(App, {})` に変えると、本番と同じ props なしの経路を試験で残せないため。作業ログの実装 round は Issue 全体で通しの round 5、レビュー round に合わせた最終の筋の見出しは指示どおり round 3 とした。
+4. 足りなかった情報・検証手段: `red-check` の一時 worktree には client の node_modules が無く、そのままでは依存不足で red と区別できなかった。コマンド側で `bun install --frozen-lockfile` を先に実行する必要があった。
+5. 改善案: `docs/agents/implement-issue-details.md` の「`client/` の UI に触れる round」に、client の bun 試験を `red-check` に掛けるときは一時 worktree で `bun install --frozen-lockfile` を実行する例を足す。
+
+使ったスキル: implement-issue、write-pull-request、receiving-code-review（repo 外。手順の根拠にはしない）
