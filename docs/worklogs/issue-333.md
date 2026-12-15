@@ -98,3 +98,15 @@ PR-2 は 1 本で追加 1622 行（`mise run pr-size`）になり上限（800 �
 5. 改善案: `docs/agents/implement-issue-details.md` の「積み上げ PR」に、新規ブランチの最初の push での base の渡し方を書く。`docs/adr/0014-desktop-client-electron.md` の「チャンネルを足すときは、宣言・main・preload・画面の模擬を同じ変更で直す」に、チャンネルを使う画面を別の変更に分けるときの扱いを足す（ADR の改訂は #816）
 
 使ったスキル: implement-issue、write-pull-request、ja-text-communication
+
+## 実装者メモ（round 4 / PR-2a）
+
+対象 head: c1af59d39cec3327225b895f328db04f49fca356
+
+1. 詰まった箇所: 手順 9「修正依頼」: main（`145ece37`）との競合は `client/README.md` の構成の表 1 か所で、この PR の `packages/contracts` 行と main の `packages/core` 行（#1074 の `01e32ccf7`）を両側残した。手順 6: main の取り込み後の 1 回目の `mise run verify` は `pelway-http::demo_server` の 3 件が応答の読み取りの 2 秒の期限切れで失敗し、同じ試験を単独で再実行すると通った。2 回目の verify は exit 0 で、その印で push した
+2. 曖昧だった文: 「競合の解消は変更として扱うため、新しい head は新しい round になり、レビューと QA をやり直す（skill command-team の「マージ」「レビューのラウンド」）。…同じ round で、Codex の行頭が [文書のずれ] の nit 4 件も直す」（開発リードの指示 2026-12-15 22:3x JST）
+3. 仮定と解釈: round 2（head `17dfb3ea` の codex の approve）のラウンドサマリーは未投稿だったので、round 2（レビューの処理）と round 3（修正依頼と nit。`review: none` の形）の 2 件を投稿した。ADR 0014 への追記は決定の変更ではなく、承認済みの分割（hatai の `<!-- split-plan -->`）に合わせた注記なので、改訂の注記は足さなかった
+4. 足りなかった情報・検証手段: main の取り込みで `packages/core/` に契約と承認カードの状態機械が入った。PR-2b が README の `packages/core` 行に通信層を足すので、PR-2b の main の取り込みでこの行を見直す
+5. 改善案: `crates/pelway-http/tests/demo_server.rs` の `http()` の読み取りの期限（2 秒）は、`mise run verify` で並列に走ると負荷で超えることがある。期限を長くするか、起動口の ready 待ちを確実にする
+
+使ったスキル: implement-issue、write-pull-request、ja-text-communication
