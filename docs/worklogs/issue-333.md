@@ -98,3 +98,16 @@ PR-2 は 1 本で追加 1622 行（`mise run pr-size`）になり上限（800 �
 5. 改善案: `docs/agents/implement-issue-details.md` の「積み上げ PR」に、新規ブランチの最初の push での base の渡し方を書く。`docs/adr/0014-desktop-client-electron.md` の「チャンネルを足すときは、宣言・main・preload・画面の模擬を同じ変更で直す」に、チャンネルを使う画面を別の変更に分けるときの扱いを足す（ADR の改訂は #816）
 
 使ったスキル: implement-issue、write-pull-request、ja-text-communication
+
+## 失敗の筋（最終、PR-2a2）
+
+実装前の筋の偽サーバーの分と、PR-2a のレビュー round 1（codex・devin・claude）で見つかった筋。追加した否定の試験は、修正前の偽サーバー（PR #891 の head `e49dae40` に入っていた版）では 7 件とも落ちることを確かめた。
+
+- 失敗の筋: 偽のサーバーが Issue 327 の契約（GET は `actor` 必須、POST は合成ヘッダー、`client_msg_id` で冪等、`limit`・`after_seq`）と違う応答をして、後の PR の通信層・画面の試験が誤ったワイヤで通る
+  確かめ方: `client/test/fake-pelway-server.test.ts` の「POST は合成ヘッダーが両方必須で、種別は 4 値のどれか。クエリ actor は要求しない」「受けた要求をメソッド・パス・クエリ・ヘッダー・本文つきで記録する」
+- 失敗の筋: 偽のサーバーが実サーバーより緩く、実サーバーなら 400 になる要求（空白だけの `actor`、u64 でないページ引数、未知のフィールド・不正 JSON の投稿本文）を 200 で通す
+  確かめ方: `fake-pelway-server.test.ts` の「GET はどの経路でも actor が必須（デコードして空白を除いたあとに空だと 400）」「ページ引数は u64（10 進の数字だけ）で、それ以外は 400」「POST の本文は実契約どおり: 未知のフィールド・不正 JSON・型違いは 400 応答。thread_root の省略は null」
+- 失敗の筋: `thread_root` を保存せず、再投稿の一致判定を本文だけで行うため、実サーバーなら 409 の再投稿を 200 で既存として返す
+  確かめ方: `fake-pelway-server.test.ts` の「thread_root を保存し、同じ投稿者・ID の再投稿は内容がすべて同じときだけ既存を返す」
+- 失敗の筋: エラーの JSON の形とステータス（405・空配列）が実サーバーと違い、通信層がエラーコードや空一覧の処理を誤って検証する
+  確かめ方: `fake-pelway-server.test.ts` の「無いチャンネルは 404、無い workspace のチャンネル一覧は 200 の空配列、経路に無いメソッドは 405」と、各試験が `{"code": "..."}` の本文を照合すること
