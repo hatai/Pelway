@@ -83,3 +83,15 @@
   確かめ方: 自動化は happy-dom では実レイアウトを扱えないため、`client/README.md` の「言語ごとの表示確認」をレビューで読む。開発版限定の `PELWAY_UI_LOCALE` は `dev-locale.test.ts` が確かめる
 - 失敗の筋: `client` の文言検査が `mise run verify` から外れ、文言と lint の検査だけ壊れる
   確かめ方: `mise.toml` の `client:verify` が `i18n-check`・`ui-text-check` を実行し、ルートの `mise run verify` が exit 0 で終わることを確かめる
+
+## 実装者メモ（round 2）
+
+対象 head: cc7c02b54068b65f45d85b16674b2eafa7d1b0ee
+
+1. 詰まった箇所: 手順 6: 一体実装は +928 / -21 で上限超過。分割後の既存 PR の扱いに手順書の決まりが無かったため、履歴を書き換えずレビュー履歴を残す方針で PR #1175 を PR A に使い、B 相当のファイルは通常コミットで最終差分から外した。round 2 の失敗の筋の見直しが後置きになったため同じ round で補った。
+2. 曖昧だった文: 「既存の PR #1175 をどう扱うか（PR A に作り直すか、#1175 を PR A にするか）は手順書に従い、手順書に決まりがなければ実装担当の判断に任せる。」（Issue #754 の split-plan コメント）
+3. 仮定と解釈: 作業ログは PR ごとではなく Issue 全体の記録と解釈し、検査スクリプトの筋は PR B で確かめる注記を置いた。round の番号は分割した PR 間で通しで数える。
+4. 足りなかった情報・検証手段: 分割後の実装者メモの round の数え方と、履歴に一体実装が残る PR のレビューへの示し方の決まりが無かった。
+5. 改善案: `docs/agents/implement-issue-details.md` の「手順 6 の詳細」に「分割で既存 PR を親 PR に使うときは、最終差分と作業ログで範囲を示し、round は Issue の作業ログで通しで数える」を足す。
+
+使ったスキル: implement-issue、write-pull-request
