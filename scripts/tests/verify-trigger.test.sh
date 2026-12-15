@@ -321,7 +321,7 @@ want verify-script-test-steps-same "$VERIFY" \
   '[.jobs["script-test-1"].steps, .jobs["script-test-2"].steps, .jobs["script-test-3"].steps] | map(tojson | sub("--shard [0-9]+/[0-9]+"; "--shard <m>/<n>")) | unique | length' '1'
 
 # 集約ジョブが needs の 6 ジョブの結果を伝えること: Check results の run を workflow から取り出し、結果の組合せを与えて実際に実行する。
-# 人間の PR・push・workflow_dispatch では 6 ジョブすべてが success か skipped のときだけ 0 になる。pull_request の author が
+# 人間の PR・push・workflow_dispatch では static が success で、lint / test / script-test の 5 ジョブが success か skipped のときだけ 0 になる。pull_request の author が
 # renovate[bot] / dependabot[bot] のときだけ script-test の失敗・打ち切り・結果なしを 0 にし、static / lint / test の失敗は 1 のままにする。
 aggregate_run="$(yq -r '.jobs.verify.steps[] | select(.name == "Check results") | .run' "$VERIFY")"
 check_results() {
