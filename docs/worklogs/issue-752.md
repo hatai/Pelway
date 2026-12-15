@@ -37,3 +37,14 @@
 5. 改善案: Issue #752 の「背景・前提」に「`decision.rs` の単体試験も移すか」を明記する文を足す。`verify-run.test.sh` の一時ディレクトリが実行環境の uid 対応付けで失敗するときの診断メモを `docs/dev-environment.md` に足す。
 
 使ったスキル: implement-issue, typescript-best-practices, principle-type-system-discipline, .agents/skills/diagnosing-bugs
+## 実装者メモ（round 2）
+
+対象 head: 01e32ccf7ea7e6d235770ac9f0baf0cca1ad24ef
+
+1. 詰まった箇所: JavaScript の `replace` は置換文字列の `$&` などを特別に解釈し、Rust の `str::replace` と違った。JavaScript の `trim()` と Rust の `str::trim()` では U+0085・U+FEFF の扱いが逆にずれていた。`approval_in_progress` の中間応答は、最後の応答だけを検査する形だと通知を返しても見逃した。
+2. 曖昧だった文: 「`crates/pelway-contract/src/approval.rs:148` と同じ White_Space 判定」（Codex の must-fix）— Rust のどの Unicode 版の表かは書かれていなかった。
+3. 仮定と解釈: White_Space は Rust の `char`/`str` が使う Unicode White_Space 属性の集合と解釈し、U+0009–U+000D・U+0020・U+0085・U+00A0・U+1680・U+2000–U+200A・U+2028・U+2029・U+202F・U+205F・U+3000 の 25 字を明示した。rustc で全 Unicode スカラー値を調べた一覧と TypeScript の正規表現の一覧に差が無いことを確かめた。`CardId` は `replace` の置換関数へ渡して挿入する。Claude の `[文書のずれ]` nit だった作業ログの PR 2・3 範囲の書き方も、印付き nit を直す決まりに従ってこの round で直した。
+4. 足りなかった情報・検証手段: この実行環境では変わらず `/tmp` の所有者が uid 65534 に見えるため、full verify は `TMPDIR=/dev/shm` で実行した。round 2 の red は隔離 worktree ではなく、修正前のブランチに回帰試験を足した時点の `bun test`（3 fail）で確かめた。
+5. 改善案: `crates/pelway-contract` 側の経路ヘルパーの試験にも `$&` などを含む ID を足し、Rust 側でも置換が文字列どおりであることを固定するとよい。TypeScript 側で Unicode White_Space の表を手で写す場所が増えたら、生成済みの契約データへ移すかを検討するとよい。
+
+使ったスキル: implement-issue, typescript-best-practices, principle-type-system-discipline
