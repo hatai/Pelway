@@ -146,7 +146,7 @@ User: "Extract lines 20-35 in main.rs to a function"
 
 **Output:**
 
-```
+````
 ## Extract Function: src/main.rs:20-35
 
 ### Selected Code
@@ -182,7 +182,7 @@ fn load_and_validate_config(path: &Path) -> Result<Config> {
 ```rust
 let config = load_and_validate_config(&path)?;
 ```
-```
+````
 
 ### 3. Move Symbol
 
@@ -208,7 +208,7 @@ User: "Move UserService to src/services/"
 
 **Output:**
 
-```
+````
 ## Move: UserService → src/services/user.rs
 
 ### Current Location
@@ -240,7 +240,7 @@ src/
 
 ### Circular Dependency Check
 ✅ No circular dependencies detected
-```
+````
 
 ## Safety Checks
 

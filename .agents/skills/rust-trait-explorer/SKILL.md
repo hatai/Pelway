@@ -85,7 +85,7 @@ User: "What traits does MyStruct implement?"
 
 ### Trait Implementors
 
-```
+````
 ## Implementations of `Handler`
 
 **Trait defined at:** src/traits.rs:15
@@ -133,11 +133,11 @@ impl Handler for ApiHandler {
     }
 }
 ```
-```
+````
 
 ### Traits for a Type
 
-```
+````
 ## Traits implemented by `User`
 
 **Struct defined at:** src/models/user.rs:10
@@ -177,7 +177,7 @@ User
     ├── Entity (src/models/user.rs:70)
     └── Validatable (src/models/user.rs:85)
 ```
-```
+````
 
 ## Trait Hierarchy Visualization
 

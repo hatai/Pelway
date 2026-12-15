@@ -100,7 +100,7 @@ User: "Where is the Config struct defined?"
 
 ### Definition Found
 
-```
+````
 ## Config (struct)
 
 **Defined in:** `src/config.rs:15`
@@ -115,7 +115,7 @@ pub struct Config {
 ```
 
 **Documentation:** Configuration for the application server.
-```
+````
 
 ### References Found
 
