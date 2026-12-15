@@ -90,6 +90,6 @@ for line in ${lines[@]+"${lines[@]}"}; do
   elif ((erc == 2)); then
     echo "agent-gh: 例外を確かめる GitHub への問い合わせに失敗しました（$repo）" >&2
   fi
-  echo "agent-gh: 例外で通すには、push 先ブランチの開いた PR に hatai の未編集の、本文先頭が <!-- pr-size-exception tree=<送る head の tree SHA> --> のコメントが必要です（例外を認めるのは指揮役だけです）" >&2
+  echo "agent-gh: 例外で通すには、push 先ブランチの開いた PR に hatai の未編集の、本文先頭が <!-- pr-size-exception tree=<送る head の tree SHA> --> のコメントが必要です（超過を認めるかは hatai が決め、指揮役は決定の記録とラベルの適用を行います）" >&2
   exit 1
 done
