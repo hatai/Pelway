@@ -53,3 +53,15 @@ codex の round 3 レビュー（head 446e8ef0）の must-fix から、次の筋
 5. 改善提案: 依存更新を含む PR では、更新対象 crate 以外の lock hunk を機械的に一覧して PR 本文と照合する確認を足す。
 6. TDD の履歴: この round は文書と lockfile の修正で、red/green の対象は `mise run verify` の再実行と reviewer の指摘箇所の照合。使った seam は既存の生 HTTP integration test seam（変更なし）。
 7. 使ったスキル: implement-issue, write-pull-request, rust-supply-chain。
+
+## 実装者メモ（round 3）
+
+対象 head: 1640d59598af6dbac1efd49b9249d143a2912953
+
+1. 詰まった箇所: 手順 4: Host 検査を加えると既存の結合試験が送っていた `Host: demo.local`・`Host: d` が全部拒否に変わる。試験の引き渡しをポート込みの厳密形にするか裸のループバック名にするかで迷い、裸の形（`127.0.0.1`）も許す設計にして既存試験は置き換えだけで済ませた。
+2. 曖昧だった文: 「ブラウザから届く要求の Host を待ち受け先に対応する許可リストと照合し、許可外の Host を拒否する回帰試験を加える」（codex round 3 must-fix、lib.rs:935）。
+3. 仮定と解釈: ブラウザは Host を必ず付けるため、Host の無い要求はブラウザ外とみなして検査しない（Origin と同じ区別）。許可リストは `127.0.0.1`・`localhost` の裸の形と待ち受けポート付きの形の完全一致とし、セキュリティ上の効果はホスト名部分だけで決まる（rebinding では Host が attacker 名になる）が、レビューの「待ち受け先に対応する」に合わせてポート付きの形は厳密にした。
+4. 足りなかった情報: ブラウザの同一オリジン GET が Origin を省略する条件と Chromium の Local Network Access の効き方は実機で確かめられず、Host 検査は多層防御として入れた。配布版の renderer が送る Origin も引き続き未検証。
+5. 改善提案: 生 HTTP の結合試験が各ファイルで似た送信手順を持つので、Host を正しく付ける共通の試験クレートか手順に寄せると、入口の検査を変えたときの機械的な置き換えが要らなくなる。
+6. TDD の履歴: red は `cors_config_origin_syntax_accepts_ipv6_and_rejects_bad_port_and_brackets`・`host_outside_loopback_allowlist_is_rejected`・`responses_vary_by_origin_even_without_origin`・`preflight_no_content_has_no_content_length` の 4 件（`cargo test -p pelway-http --test cors` で 8 passed / 4 failed）。green は同コマンドで 12 passed。clippy の `too_many_arguments` は `Admission` に束ねて解消。使った seam は既存の生 HTTP integration test seam。
+7. 使ったスキル: implement-issue, tdd, write-pull-request。
