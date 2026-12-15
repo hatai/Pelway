@@ -1,32 +1,13 @@
 type JsonObject = Record<string, unknown>;
 type VariableMap = Record<string, string>;
+type Scope = { theme: string | undefined; mobile: boolean };
 
-export interface ThemeVariableSets {
-  base: VariableMap;
-  mobile: VariableMap;
-}
-
-export interface GeneratedThemeVariables {
-  global: VariableMap;
-  themes: Record<string, ThemeVariableSets>;
-}
-
-interface TokenLeaf {
-  path: string[];
-  value: unknown;
-  pelway: JsonObject;
-}
-
-interface TokenInfo extends TokenLeaf {
-  name: string;
-  scope: { kind: "global" } | { kind: "theme"; theme: string; platform: "base" | "mobile" };
-}
-
-interface TokenModel {
-  themes: string[];
-  cssPrefix: string;
-  leaves: TokenLeaf[];
-}
+export type ThemeVariableSets = { base: VariableMap; mobile: VariableMap };
+export type GeneratedThemeVariables = { global: VariableMap; themes: Record<string, ThemeVariableSets> };
+type TokenLeaf = { path: string[]; value: unknown; pelway: JsonObject };
+type TokenInfo = TokenLeaf & { name: string; scope: Scope };
+type TokenModel = { themes: string[]; cssPrefix: string; leaves: TokenLeaf[] };
+type SerializeContext = { tokens: Map<string, TokenInfo>; emitScope: Scope };
 
 const GENERIC_FONT_FAMILIES = new Set(
   "serif sans-serif monospace cursive fantasy system-ui ui-serif ui-sans-serif ui-monospace ui-rounded emoji math fangsong".split(
@@ -69,8 +50,7 @@ function collectLeaves(node: JsonObject, path: string[] = []): TokenLeaf[] {
 }
 
 function parseTokens(tokensText: string): TokenModel {
-  const parsed: unknown = JSON.parse(tokensText);
-  const root = requireObject(parsed, "ルート");
+  const root = requireObject(JSON.parse(tokensText), "ルート");
   const extensions = requireObject(root["$extensions"], "$extensions");
   const pelway = requireObject(extensions["pelway"], "$extensions.pelway");
   const rawThemes = pelway["themes"];
@@ -87,14 +67,16 @@ function parseTokens(tokensText: string): TokenModel {
   return { themes: rawThemes, cssPrefix: pelway["cssPrefix"], leaves: collectLeaves(root) };
 }
 
-function scopeOf(path: readonly string[], themes: readonly string[]): { scope: TokenInfo["scope"]; rest: string[] } {
+function scopeOf(path: readonly string[], themes: readonly string[]): { scope: Scope; rest: string[] } {
   const [group, theme, maybeMobile, ...rest] = path;
   if ((group === "color" || group === "themed") && theme !== undefined && themes.includes(theme)) {
-    if (maybeMobile === "mobile") return { scope: { kind: "theme", theme, platform: "mobile" }, rest };
-    const baseRest = [maybeMobile, ...rest].filter((part): part is string => part !== undefined);
-    return { scope: { kind: "theme", theme, platform: "base" }, rest: baseRest };
+    if (maybeMobile === "mobile") return { scope: { theme, mobile: true }, rest };
+    return {
+      scope: { theme, mobile: false },
+      rest: [maybeMobile, ...rest].filter((part): part is string => part !== undefined),
+    };
   }
-  return { scope: { kind: "global" }, rest: [...path] };
+  return { scope: { theme: undefined, mobile: false }, rest: [...path] };
 }
 
 function tokenInfo(model: TokenModel): TokenInfo[] {
@@ -143,54 +125,55 @@ function colorText(value: unknown): string {
   return `color(${object["colorSpace"]} ${components} / ${object["alpha"]})`;
 }
 
-function hasKeys(value: unknown, keys: readonly string[]): boolean {
+function hasKeys(value: unknown, keys: readonly string[]): value is JsonObject {
   return isObject(value) && keys.every((key) => key in value);
 }
 
-function isColor(value: unknown): boolean {
-  return hasKeys(value, ["colorSpace", "components", "alpha"]);
-}
-
-function isDimension(value: unknown): boolean {
-  return isObject(value) && typeof value["value"] === "number" && typeof value["unit"] === "string";
-}
-
-function isTypography(value: unknown): boolean {
+function isTypography(value: unknown): value is JsonObject {
   return hasKeys(value, ["fontFamily", "fontSize", "fontWeight", "lineHeight"]);
 }
 
-function isBorder(value: unknown): boolean {
-  return hasKeys(value, ["color", "style", "width"]);
-}
-
-function isShadow(value: unknown): boolean {
-  return hasKeys(value, ["color", "offsetX", "offsetY", "blur", "spread"]);
-}
-
-function isTransition(value: unknown): boolean {
-  return hasKeys(value, ["duration", "delay", "timingFunction"]);
-}
-
 function canUseVarReference(current: TokenInfo, target: TokenInfo): boolean {
-  if (target.scope.kind === "global") return true;
-  if (current.scope.kind === "global") return false;
+  if (target.scope.theme === undefined) return true;
+  if (current.scope.theme === undefined) return false;
   if (target.scope.theme !== current.scope.theme) return false;
-  return current.scope.platform === "mobile" || target.scope.platform === "base";
+  return current.scope.mobile || !target.scope.mobile;
 }
 
-function serializeLeaf(token: TokenInfo, tokens: Map<string, TokenInfo>, stack: string[] = []): string {
+function scopeTouchesTheme(scope: Scope, theme: string): boolean {
+  return scope.theme === undefined || scope.theme === theme;
+}
+
+function varResolvesToTarget(target: TokenInfo, emitScope: Scope, tokens: Map<string, TokenInfo>): boolean {
+  for (const other of tokens.values()) {
+    if (other === target || other.name !== target.name || other.scope.theme === undefined) continue;
+    if (target.scope.theme === undefined && scopeTouchesTheme(emitScope, other.scope.theme)) return false;
+    if (
+      target.scope.theme !== undefined &&
+      !target.scope.mobile &&
+      other.scope.theme === target.scope.theme &&
+      other.scope.mobile &&
+      scopeTouchesTheme(emitScope, target.scope.theme)
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function serializeLeaf(token: TokenInfo, context: SerializeContext, stack: string[] = []): string {
   const key = pathKey(token.path);
   if (stack.includes(key)) throw new Error(`トークン参照が循環しています: ${key}`);
   const cssValue = token.pelway["cssValue"];
   if (typeof cssValue === "string") return cssValue;
-  return serializeValue(token["value"], token, tokens, [...stack, key]);
+  return serializeValue(token["value"], token, context, [...stack, key]);
 }
 
-function serializeValue(value: unknown, current: TokenInfo, tokens: Map<string, TokenInfo>, stack: string[]): string {
+function serializeValue(value: unknown, current: TokenInfo, context: SerializeContext, stack: string[]): string {
   if (typeof value === "string") {
     const reference = /^\{([^{}]+)\}$/.exec(value)?.[1];
     if (reference === undefined) return JSON.stringify(value);
-    const target = tokens.get(reference);
+    const target = context.tokens.get(reference);
     if (target === undefined) throw new Error(`トークンの参照先がありません: ${reference}`);
     if (!canUseVarReference(current, target)) {
       throw new Error(`参照先の scope から参照できない変数です: ${pathKey(current.path)} -> ${reference}`);
@@ -198,8 +181,9 @@ function serializeValue(value: unknown, current: TokenInfo, tokens: Map<string, 
     if (target.name === current.name) {
       if (pathKey(target.path) === pathKey(current.path))
         throw new Error(`トークンが自分自身を参照しています: ${reference}`);
-      return serializeLeaf(target, tokens, stack);
+      return serializeLeaf(target, context, stack);
     }
+    if (!varResolvesToTarget(target, context.emitScope, context.tokens)) return serializeLeaf(target, context, stack);
     return `var(${target.name})`;
   }
   if (typeof value === "number") return numberText(value, "トークン値");
@@ -208,49 +192,46 @@ function serializeValue(value: unknown, current: TokenInfo, tokens: Map<string, 
       return `cubic-bezier(${value.map((part) => numberText(part, "cubic-bezier の要素")).join(", ")})`;
     }
     if (value.every((part) => typeof part === "string")) return value.map(fontFamilyPartText).join(", ");
-    return value.map((part) => serializeValue(part, current, tokens, stack)).join(", ");
+    return value.map((part) => serializeValue(part, current, context, stack)).join(", ");
   }
-  if (isColor(value)) return colorText(value);
-  if (isDimension(value)) return dimensionText(value);
+  if (hasKeys(value, ["colorSpace", "components", "alpha"])) return colorText(value);
+  if (hasKeys(value, ["value", "unit"]) && typeof value["value"] === "number" && typeof value["unit"] === "string") {
+    return dimensionText(value);
+  }
   if (isTypography(value)) {
-    const object = requireObject(value, "typography");
-    const fontFamily = serializeValue(object["fontFamily"], current, tokens, stack);
-    return `${numberText(object["fontWeight"], "typography の fontWeight")} ${dimensionText(object["fontSize"])}/${numberText(object["lineHeight"], "typography の lineHeight")} ${fontFamily}`;
+    const fontFamily = serializeValue(value["fontFamily"], current, context, stack);
+    return `${numberText(value["fontWeight"], "typography の fontWeight")} ${dimensionText(value["fontSize"])}/${numberText(value["lineHeight"], "typography の lineHeight")} ${fontFamily}`;
   }
-  if (isShadow(value)) {
-    const object = requireObject(value, "shadow");
-    const inset = object["inset"] === true ? "inset " : "";
-    return `${inset}${dimensionText(object["offsetX"])} ${dimensionText(object["offsetY"])} ${dimensionText(object["blur"])} ${dimensionText(object["spread"])} ${serializeValue(object["color"], current, tokens, stack)}`;
+  if (hasKeys(value, ["color", "offsetX", "offsetY", "blur", "spread"])) {
+    const inset = value["inset"] === true ? "inset " : "";
+    return `${inset}${dimensionText(value["offsetX"])} ${dimensionText(value["offsetY"])} ${dimensionText(value["blur"])} ${dimensionText(value["spread"])} ${serializeValue(value["color"], current, context, stack)}`;
   }
-  if (isBorder(value)) {
-    const object = requireObject(value, "border");
-    if (typeof object["style"] !== "string") throw new Error("border の style が文字列ではありません");
-    return `${dimensionText(object["width"])} ${object["style"]} ${serializeValue(object["color"], current, tokens, stack)}`;
+  if (hasKeys(value, ["color", "style", "width"])) {
+    if (typeof value["style"] !== "string") throw new Error("border の style が文字列ではありません");
+    return `${dimensionText(value["width"])} ${value["style"]} ${serializeValue(value["color"], current, context, stack)}`;
   }
-  if (isTransition(value)) {
-    const object = requireObject(value, "transition");
+  if (hasKeys(value, ["duration", "delay", "timingFunction"])) {
     const property = current.pelway["property"];
     if (typeof property !== "string")
       throw new Error(`transition の CSS property 指定がありません: ${pathKey(current.path)}`);
-    return `${property} ${dimensionText(object["duration"])} ${serializeValue(object["timingFunction"], current, tokens, stack)} ${dimensionText(object["delay"])}`;
+    return `${property} ${dimensionText(value["duration"])} ${serializeValue(value["timingFunction"], current, context, stack)} ${dimensionText(value["delay"])}`;
   }
   throw new Error(`未対応のトークン値です: ${pathKey(current.path)}`);
 }
 
-function targetMap(result: GeneratedThemeVariables, scope: TokenInfo["scope"]): VariableMap {
-  if (scope.kind === "global") return result.global;
+function targetMap(result: GeneratedThemeVariables, scope: Scope): VariableMap {
+  if (scope.theme === undefined) return result.global;
   const theme = result.themes[scope.theme];
   if (theme === undefined) throw new Error(`テーマの変数表がありません: ${scope.theme}`);
-  return scope.platform === "mobile" ? theme.mobile : theme.base;
+  return scope.mobile ? theme.mobile : theme.base;
 }
 
 function validateReferences(variables: VariableMap, available: VariableMap, label: string): void {
   for (const [name, value] of Object.entries(variables)) {
     for (const match of value.matchAll(/var\((--[\w-]+)\)/g)) {
       const reference = match[1];
-      if (reference !== undefined && available[reference] === undefined) {
+      if (reference !== undefined && available[reference] === undefined)
         throw new Error(`${label} から参照できない変数を参照しています: ${name} -> ${reference}`);
-      }
     }
   }
 }
@@ -272,9 +253,8 @@ function buildThemeVariables(model: TokenModel): GeneratedThemeVariables {
   for (const info of infos) {
     const target = targetMap(result, info.scope);
     if (target[info.name] !== undefined) throw new Error(`同じ変数名が同じ scope にあります: ${info.name}`);
-    target[info.name] = serializeLeaf(info, byPath);
+    target[info.name] = serializeLeaf(info, { tokens: byPath, emitScope: info.scope });
     if (isTypography(info.value)) {
-      const typography = requireObject(info.value, "typography");
       const letterSpacingName = `${info.name}-letter-spacing`;
       if (target[letterSpacingName] !== undefined)
         throw new Error(`letter-spacing の変数名が重なっています: ${letterSpacingName}`);
@@ -282,17 +262,14 @@ function buildThemeVariables(model: TokenModel): GeneratedThemeVariables {
       if (letterSpacingCss !== undefined && typeof letterSpacingCss !== "string") {
         throw new Error(`letterSpacingCss が文字列ではありません: ${pathKey(info.path)}`);
       }
-      target[letterSpacingName] = letterSpacingCss ?? dimensionText(typography["letterSpacing"]);
+      target[letterSpacingName] = letterSpacingCss ?? dimensionText(info.value["letterSpacing"]);
     }
   }
   validateThemeReferences(result);
   return result;
 }
 
-/**
- * tokens JSON の全 leaf を CSS 変数の名前と値に写す。
- * typography は CSS の font shorthand に対応する変数と、font shorthand に入らない letter-spacing の変数に分ける。
- */
+/** tokens JSON の全 leaf を CSS 変数に写す。typography は font shorthand と letter-spacing の変数に分ける。 */
 export function generateThemeVariables(tokensText: string): GeneratedThemeVariables {
   return buildThemeVariables(parseTokens(tokensText));
 }
