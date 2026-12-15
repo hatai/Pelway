@@ -22,7 +22,7 @@
 - 失敗の筋: script-test と一緒に `static`・`lint`・`test` の失敗まで緩和すると、bot PR の核の検査が必須でなくなる。
   確かめ方: `bash scripts/tests/verify-trigger.test.sh` の `aggregate-bot-static-failure`、`aggregate-bot-lint-failure`、`aggregate-bot-test-failure` が終了コード 1 を期待して通ること。
 - 失敗の筋: bot PR で script-test を集約から外したことが分からないと、レビューと QA が失敗の記録を見落とす。
-  確かめ方: `.github/workflows/verify.yml` の `Check results` が bot PR の緩和時に `::warning::` を出すことを読み、直接実行した harness の出力に warning が残ることを確認する。
+  確かめ方: `.github/workflows/verify.yml` の `Check results` が bot PR の緩和時に `::warning::` を出すことを読む。warning の出力は `Check results` を workflow から取り出して単独実行した確認で確かめ、`scripts/tests/verify-trigger.test.sh` の harness は終了コードを確かめる。
 - 失敗の筋: workflow の配線だけ変えて `docs/dev-environment.md` の集約ルールを更新しないと、文書と実装が食い違う。
   確かめ方: `docs/dev-environment.md` の「規約：CI とローカルで同じ検査を行う」と「ジョブ構成」を読み、bot PR の例外と `static` / `lint` / `test` の必須維持が書かれていることを確認する。
 
@@ -37,3 +37,15 @@
 5. 改善案: `.agents/skills/implement-issue/SKILL.md`の「止まる条件」に「受け入れ条件が後から追記されて再開するとき、停止時のメモの round は実装 round に数えない」を足す
 
 使ったスキル: implement-issue、ja-text-communication、diagnosing-bugs
+
+## 実装者メモ（round 2）
+
+対象 head: 02d330d3fd4877842e9c9c60b35d5b51ca353ff0
+
+1. 詰まった箇所: `.agents/skills/implement-issue/SKILL.md` 手順 9: `[文書のずれ]` の nit の対象に作業ログ自身があり、修正を実装コミットと実装者メモのコミットのどちらに入れるかを決める必要があった
+2. 曖昧だった文: 「「対象 head」の記入を含むメモのコミットは、必ずレビュー委託（手順 8）の前に行う。メモはメモコミットの親の実装コミット（反論だけで直すものが無い round では前の round の head）に対応するため、メモを独立したコミットにしてよい。」（`.agents/skills/implement-issue/SKILL.md`「6. 検査してコミットし、行数を確かめてから push する」）
+3. 仮定と解釈: 4 件の nit は workflow の判定を変えず、文書と確認手順の食い違いだけを直す round と解釈した。既存の「失敗の筋」の記述の修正も `docs/worklogs/` 配下の記録なので、round 2 の実装者メモと同じ独立したコミットに入れる
+4. 足りなかった情報・検証手段: PR 本文の「検証後の差分」はローカルのテストで確かめられないため、`git diff <検証 sha>..<head> --stat` の結果に合わせて本文を更新する。bot が author の実際の pull_request イベントは引き続きマージ前には実行できない
+5. 改善案: `docs/agents/implement-issue-details.md`の「手順 7 の詳細」に「検証後の差分には、未コミットだった実装者メモの追加自体も含めて書く」を足す
+
+使ったスキル: implement-issue、receiving-code-review、ja-text-communication
