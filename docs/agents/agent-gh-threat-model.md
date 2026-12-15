@@ -43,7 +43,7 @@ core.hooksPath の解釈と元の pre-push の起動は `scripts/agent-gh-run-or
 
 ## 対象外と残存リスク
 
-- dev の gh 許可リスト: この文書は一時 pre-push フックを対象にし、gh 経路の許可範囲は対象外である。許可範囲の説明は `scripts/agent-gh` に書く。workflow_dispatch は #1030 の replay 評価用に `pullfrog.yml` の `ref=main` だけを許し、inputs の中身は検査しない。したがって main の workflow が受け取る prompt は任意であり、この残存リスクは許可の説明に明記する。
+- dev の gh 許可リスト: この文書は一時 pre-push フックを対象にし、gh 経路の許可範囲は対象外である。許可範囲の説明は `scripts/agent-gh` に書く。workflow_dispatch は #1030 の replay 評価用に `pullfrog.yml` の `ref=main` だけを許し、inputs の中身は検査しない。したがって main の workflow が受け取る prompt は任意であり、この残存リスクは許可の説明に明記する。起動した run は job の `id-token: write` で Pullfrog 側の権限を得て、workflow に書かれた LLM 提供元の secrets を env に持つ。review 系の prompt では Pullfrog が PR に投稿しうるため、任意の prompt を渡せることは単なる実行時間の消費より重い残存リスクである。
 - 外側の `scripts/agent-gh` 本体: `BASH_ENV` は本体の先頭行より先に実行される。本体を含めた end-to-end の防御はクライアント側だけでは実現できない。
 - `PATH` の差し替え: `git`・`bash`・`python3`・`gh` などのコマンド解決を変えられる。これは既知の別経路であり、この Issue の防御対象ではない。
 - 一般の環境変数: `HOME`・`TMPDIR`・`CDPATH`・`IFS`・ロケール・proxy・証明書の変数などは、正常な動作にも必要なものがあり、一律には排除できない。これらによる振る舞いの変化は残存リスクである。
