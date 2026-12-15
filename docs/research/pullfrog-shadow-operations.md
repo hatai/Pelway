@@ -13,7 +13,7 @@ Issue #1029 のための調査。Pullfrog を Pelway のレビュー基盤とし
 | 5. 起動を collaborator に限定できるか | **イベント起動ではソース上できる。console 手動起動は未確定** | ソース | PR/issue/mention の自動化には non-collaborator 許可 toggle があり、OFF なら collaborator だけを対象にできる設計である。non-collaborator が起動した run でも権限は制限される。console 側の手動起動が GitHub のどの権限を要求するかは公開ソースだけでは確定しない。 |
 | 6. PR に投稿せず結果を保持できるか | **ソース上、review モードではできない。standalone 出力ではできる** | ソース | `set_output` と action output はあるが、PR に対する Review / IncrementalReview は最終結果を review または progress に書く設計で、progress comments を OFF にしても最終 review・result comment・失敗報告は残る。品質評価で本物の review モードを使うなら、本番 PR では投稿を防げない。 |
 
-**実行方法の決定: 評価専用コピー repo を使う。** これはソース確認に基づく運用決定であり、実機確認の完了を意味しない。hatai の判断（Issue #1029 comment 7580719430）により、console の起動可否と権限、文脈継続の実機確認は #1030 の初回実行で行う。 console 手動トリガーは使える想定だが未実行であり、対象はコピー repo 側の複製 PR にする。理由は前提 6 である。review モードの出力を本番 PR に投稿せず保持する方法はなく、プロンプトで「投稿するな」と頼むだけでは review モードの仕様から外れ、測定対象が変わる。コピー repo では Pullfrog が review や progress を投稿しても本番 PR に影響しない。結果の正本はコピー repo の review・workflow output・run log として保持し、評価側で抽出する。GitHub Actions 側を直接 `workflow_dispatch` する方法もあるが、今回 `pelway-dev[bot]` の token では `POST /dispatches` が 403 であり、少なくとも現行の App 権限では使えない。
+**実行方法の決定: 評価専用コピー repo を使う。** これはソース確認に基づく運用決定であり、実機確認の完了を意味しない。hatai の判断（Issue #1029 comment 7580719430）により、console の起動可否と権限、文脈継続の実機確認は #1030 の初回実行で行う。 console 手動トリガーは使える想定だが未実行であり、対象はコピー repo 側の複製 PR にする。理由は前提 6 である。review モードの出力を本番 PR に投稿せず保持する方法はなく、プロンプトで「投稿するな」と頼むだけでは review モードの仕様から外れ、測定対象が変わる。コピー repo では Pullfrog が review や progress を投稿しても本番 PR に影響しない。結果の正本はコピー repo の review・workflow output・run log として保持し、評価側で抽出する。GitHub Actions 側を直接 `workflow_dispatch` する方法もあるが、調査時点では `pelway-dev[bot]` の token で `POST /dispatches` が 403 であった。その後 hatai が 2026-12-15 23:24 JST に pelway-dev App へ Actions: write を追加したが、権限変更がこの repository の installation に反映されたことと、反映後の token で dispatch が通ることは未確認である。実際の起動はマージ後に確認する。
 
 ## 根拠
 
@@ -174,7 +174,7 @@ known-miss は base set とは別に 5 件に固定する。#466 のように後
 - コピー repo では、Pullfrog の投稿自体はレビュー品質の一部として残す。結果はコピー repo の review / comment / workflow run output / log を抽出して保持する。
 - console の自動化は OFF のままにし、1 PR ずつ手動で起動する。これは親 Issue #1025 の「自動化は切り、console から手動で起動する。結果が PR に投稿されるなら評価専用コピー repo を使う」という分岐に合う。
 - コピー repo 側では、base/main の指示と PR head の指示を分ける必要がある。head の `AGENTS.md` を信用しないプロンプトまたは wrapper を用意するかどうかは #1030 で決める。
-- `pelway-dev[bot]` からの直接 `workflow_dispatch` は 403 であった。console 手動起動が使えない場合に備え、GitHub Actions 側の dispatch 権限を人間が確認する必要がある。
+- `pelway-dev[bot]` からの直接 `workflow_dispatch` は調査時点で 403 であった。hatai は 2026-12-15 23:24 JST に pelway-dev App へ Actions: write を追加したが、installation への反映と dispatch の成功は未確認である。console 手動起動が使えない場合に備え、GitHub Actions 側の dispatch はマージ後に確認する。
 
 ## 残っている不確かさ
 
