@@ -129,3 +129,26 @@
   確かめ方: PR 本文「確認方法/検証」の 6 に引用した `AGENTS.md` の文と、`.agents/skills/implement-issue/SKILL.md` の停止条件・evidence の手順をレビュー担当が読んで判定する。
 - 失敗の筋: main の #877 で再署名が current push range に限定されたあとも、実行できない retry を案内し、認証のない失敗を 2 回目の失敗に数えて署名省略を許す。
   確かめ方: PR 本文「確認方法/検証」の 6 に引用した retry の運用をレビュー担当が読み、`scripts/agent-gh` の stderr の案内と突き合わせる。
+
+## 実装者メモ（round 3 の nit 再対応）
+
+対象 head: `f2f14ab82bac0da2e3e2ba2154eec2d0ee5f895f`
+
+1. 詰まった箇所: `.agents/skills/command-team/SKILL.md`: push 前の pr-size gate とレビュー時の例外承認で「現在の head」の指す対象が違うのに、同じ表現で書かれていた。push 前は送信コミットの tree、レビュー時は PR 上の head の tree と分けた。
+2. 曖昧だった文: 「pr-size の失敗が許されるのは、push 先のリポジトリとブランチを head とする開いた PR で、その PR に、hatai が、本文先頭が `<!-- pr-size-exception tree=<現在の head の tree SHA> -->` の未編集のコメントで超過を認めた理由を書き、その tree が現在の head の tree と一致するときだけ」（`.agents/skills/command-team/SKILL.md` の「マージ」）
+3. 仮定と解釈: `scripts/agent-gh-pr-size-gate` は送信するコミットの tree を照合し、reviewer は PR 上の現在の head の tree を照合すると解した。`needs-decision` の 15 分の格上げには、指揮役の巡回と conductor-watch の 2 経路があり、どちらの経路も Issue に付いたラベルを対象にすると解した。
+4. 足りなかった情報・検証手段: 意味の確認は grep ではなく、レビュー本文の指摘と `docs/agents/grokbot-runbook.md` の `DECISION overdue`・定期巡回の表、`scripts/agent-gh-pr-size-gate` の `pr_size_exception_ok` 呼び出しを照合した。
+5. 改善案: 例外承認の tree を書く文では、push 前・レビュー時・メモコミットのどの head を指すかを名詞で明示する。ラベル表では自動格上げの主体と対象（Issue/PR）を Set by/Removed by の両方に書く。
+
+使ったスキル: `.agents/skills/implement-issue`、`.agents/skills/write-pull-request`
+
+### 検証メモ（round 3 の nit 再対応）
+
+- `bash scripts/tests/pr-size-stop-docs.test.sh` → exit 0
+- `bash scripts/tests/doc-drift-nit-docs.test.sh` → exit 0
+- `bash scripts/tests/conductor-watch-decision.test.sh` → exit 0
+- `git diff --check` → exit 0
+- `git merge-base --is-ancestor acdc95aa3f25b19aaae54193f3ac0f93532eb69d HEAD` → exit 0
+- `export TMPDIR=/dev/shm MISE_JOBS=1; mise run verify` → exit 0（`Finished in 670.08s`）
+- `mise run pr-size` → exit 0（`pr-size: +180 / -39（追加の上限 800、削除の上限 2000）`）
+- `scripts/agent-gh dev git push origin HEAD:agent/852-agents-md-clarity` → exit 0（8e4c5ea72ac31cf98fb57c49b8d11a97a8de2c59 を push し、automatic re-sign で f2f14ab82bac0da2e3e2ba2154eec2d0ee5f895f に付け替え。`PELWAY_AGENT_SKIP_RESIGN=1` は使わなかった）
