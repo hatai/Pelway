@@ -122,7 +122,7 @@
 ## 失敗の筋の見直し（round 2）
 
 - 追加: 許可した閲覧系（`issue view`・`pr view`・`pr diff`・`pr checks`・`run view`）に `--web` / `-w` を付けると、読み取りのはずの gh がブラウザー起動の外部プログラムを呼ぶ。`run list` の `-w` は `--workflow` であり同じ文字でも意味が違うため、サブコマンドごとの引数許可リストで確かめる。
-- 追加: `run view --log` / `--log-failed` は未取得のログを gh の cache に展開する。cache 先がホームのままだと、読み取り専用ホームのレビュー環境でログを表示できず、一時領域の外へ書く。
+- 追加: `run view --log` / `--log-failed` は未取得のログの ZIP を gh の cache に保存する。cache 先がホームのままだと、読み取り専用ホームのレビュー環境でログを表示できず、一時領域の外へ書く。
 - 追加: hosts.yml の内容だけを確かめる試験では mode 0600 の退行を見逃し、実 git を使う push 形の拒否試験では git の未呼び出しを観測できない。`git grep`・`git blame` の拒否ケースも不足していた。
 - 変化なし: `api` の GET 限定、review 名義の git 全拒否、許可外 gh サブコマンドの拒否、継承した認証環境変数の除去は round 1 の筋を引き続き確かめる。
 
@@ -137,3 +137,21 @@
 5. 改善案: `scripts/agent-gh` の review 引数許可リストは gh のフラグ変更に追従する必要がある。`docs/agents/implement-issue-details.md` か `docs/dev-environment.md` に、gh を上げるときは許可対象サブコマンドの `--help` と既知の危険フラグ（browser 起動・端末制御・ファイル入力）を突き合わせる確認手順を足すとよい。
 
 使ったスキル: .agents/skills/implement-issue、write-pull-request、.agents/skills/diagnosing-bugs（verify 失敗の切り分け）
+
+## 失敗の筋（round 3 の最終）
+
+- 追加: 長いオプション名を CSV 全体への部分列で照合すると、`--jq,json`・`--interval,jq`・`--required,watch` のように区切りを含む未知の長名が、隣接した許可要素をまたいで受理される。gh はその長名を未知として拒否するが、ラッパーは先に review トークンを発行する。
+  確かめ方: `bash scripts/tests/agent-gh.test.sh` の `review_*comma_*` 拒否試験で、issue view・pr view/diff/checks・run list/view の区切りを含む未知の長名が終了コード 7・fnox/gh/git 未呼出で止まることを確かめる
+- 変化なし: round 2 までの筋（許可外 gh・review 名義の git・GET 以外の api・persistent flag の読み違い・認証情報の漏えい・ブラウザー起動・run ログ cache・merge での検査の食い違い）は、この round でも同じ試験で確かめる。
+
+## 実装者メモ（round 3）
+
+対象 head: 20f0e50c53d77dcca871f9d9ae127115ba0c7ad6
+
+1. 詰まった箇所: scripts/agent-gh:682: `jq` と `json` が CSV で隣接していると、入力の `jq,json` がその並びに一致し、未知の長名でもトークン発行前の検査を通った。公開界面の fake fnox/gh/git で観測する拒否試験を先に足すと 7 件とも終了コード 0 になり、完全一致化後は 0 / `ok` になった。
+2. 曖昧だった文: 「2 回目以降のラウンドサマリーの `<R>` は、PR の未編集のラウンドサマリー履歴に残る最大 `<R>` から続ける。」（.agents/skills/implement-issue/SKILL.md「9. レビュー結果を処理する」）
+3. 仮定と解釈: この PR では前の実装スレッドが round 1・2 のラウンドサマリーを残していないため、履歴だけでは `<R>` を再構成できない。開発リードの 2026-12-15 の指示（「次の head は round 3。round 1・2 の指摘への応答コメントも今回はラウンドサマリーに含める」）を、この PR だけに適用する補正と解釈し、GitHub のレビュー記録に基づいて round 1・2 のサマリーを遅れて残す。サマリーの番号は処理したレビューの round に合わせ、新しい head は round 3 のレビュー対象とする。
+4. 足りなかった情報・検証手段: 許可リストの helper に直接の単体試験は無く、入力が CSV の区切りをまたぐ敵対形も無かった。pflag の長名検索は完全一致なので、ラッパー側も要素ごとの完全一致でよいことをレビュー本文の参照先と実装で確かめた。
+5. 改善案: `scripts/tests/agent-gh.test.sh` の許可リスト試験に、区切りを含む未知の長名を各閲覧系で試す決まりを残す。今後フラグを足すときも、隣接する許可要素を連結した入力を拒否試験に足す。
+
+使ったスキル: .agents/skills/implement-issue、tdd（seam: `scripts/agent-gh` の CLI を fake fnox/gh/git で観測）
