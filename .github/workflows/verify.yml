@@ -591,7 +591,7 @@ jobs:
     # postgres ユーザーで接続し、scratch database ごとにマイグレーションが走る）。
     services:
       postgres:
-        image: postgres:16-alpine@sha256:f377d590e5474681d4d7838635031a2b50647923b7abfa803ce9b5ff35d5c663
+        image: postgres:16-alpine@sha256:38fc304aa5b136f221507ef048367b45c83eb46f171b72bb944de128966a79d6
         env:
           POSTGRES_PASSWORD: postgres
         ports:
