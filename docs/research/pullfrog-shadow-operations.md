@@ -33,7 +33,7 @@ IncrementalReview の手順は、以前のレビューと各レビューのコ�
 
 ### 3. 指示の解釈元
 
-workflow dispatch の再実行経路は PR base repository の default branch を `ref` にして起動される [pullfrog-review-cleanup (2026/12), `reviewCleanup.ts` lines 122-128]。そのため、少なくともこの再実行経路では workflow YAML と `uses:` で参照する action の版は base/default branch 側である。初回の console 手動起動が同じ ref を選ぶかは未確認である。Pelway の workflow も `workflow_dispatch` だけを持ち、`pullfrog/pullfrog/pinned@v0.1.166` を使う [pelway-pullfrog-workflow (2026/12), `.github/workflows/pullfrog.yml` lines 4-33]。
+workflow dispatch の再実行経路は PR base repository の default branch を `ref` にして起動される [pullfrog-review-cleanup (2026/12), `reviewCleanup.ts` lines 122-128]。そのため、少なくともこの再実行経路では workflow YAML と `uses:` で参照する action の版は base/default branch 側である。初回の console 手動起動が同じ ref を選ぶかは未確認である。Pelway の workflow も `workflow_dispatch` だけを持ち、2026-12-15 時点の main では `pullfrog/pullfrog/pinned@v0.1.187` を使う（調査した Pullfrog のソースと評価で固定する版は v0.1.166） [pelway-pullfrog-workflow (2026/12), `.github/workflows/pullfrog.yml` lines 4-33]。
 
 一方、Review / IncrementalReview の最初の実作業は `checkout_pr` であり、この tool は PR head repository と head ref を読み、ローカル branch `pr-<number>` を checkout する。返り値には head repository、base、diff path が含まれる [pullfrog-checkout (2026/12), `checkout.ts` lines 804-820, 1043-1055]。Pullfrog の共通指示は `AGENTS.md` または相当ファイルを探して読み、Security/System/Mode instructions に矛盾しなければ従えと言う [pullfrog-instructions (2026/12), `instructions.ts` lines 407-409]。
 
@@ -187,7 +187,7 @@ known-miss は base set とは別に 5 件に固定する。#466 のように後
 
 - [issue-1029-setup (2026/12)] hatai. 「初期設定の完了（2026-12-05、Muse）」. https://github.com/hatai/Pelway/issues/1029#issuecomment-7426626091
 - [issue-1029-zai (2026/12)] hatai. 「初期設定の完了その2（2026-12-05、Muse）」. https://github.com/hatai/Pelway/issues/1029#issuecomment-7427006171
-- [pelway-pullfrog-workflow (2026/12)] Pelway. `.github/workflows/pullfrog.yml`（この作業 branch の版）
+- [pelway-pullfrog-workflow (2026/12)] Pelway. `.github/workflows/pullfrog.yml`（2026-12-15 時点の main）. https://github.com/hatai/Pelway/blob/145ece377db39813b310a786d24f87a2b8e1e67d/.github/workflows/pullfrog.yml
 - [pullfrog-readme (2026/12)] Pullfrog. `README.md`. https://github.com/pullfrog/pullfrog/blob/v0.1.166/README.md
 - [pullfrog-action (2026/12)] Pullfrog. `action.yml`. https://github.com/pullfrog/pullfrog/blob/v0.1.166/action.yml
 - [pullfrog-configuration (2026/12)] Pullfrog. `configuration.ts`. https://github.com/pullfrog/pullfrog/blob/v0.1.166/configuration.ts

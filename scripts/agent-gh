@@ -22,7 +22,7 @@
 # 黙ったフォールバックを防ぐため）。一時ディレクトリは終了時に消す。
 # qa は許可リスト方式で、comment と読み取り専用の issue view / pr view / pr diff / pr checks / api だけを通す。それ以外の呼び出し（ラベル・Approve・マージ・編集・削除、api の書き込み指定など）はトークン発行前に終了コード 2 で拒否する。
 # dev の gh 経路も許可リスト方式で、Git Data API の書き込み・GraphQL mutation・auth token などはトークン発行前に終了コード 2 で拒否する（#684）。
-# workflow_dispatch は #1030 の replay 評価用に、pullfrog.yml へ ref=main を 1 つ付けた POST だけを許し、workflow id 指定・endpoint の placeholder と query・main 以外の ref・構造化した ref・--input は拒否する。inputs の中身は検査しないため、main の workflow が受け取る prompt は任意である。
+# workflow_dispatch は #1030 の replay 評価用に、pullfrog.yml へ ref=main を 1 つ付けた POST だけを許し、workflow id 指定・endpoint の placeholder と query・main 以外の ref・`ref` と `inputs[名前]` 以外の field・--input は拒否する。inputs の中身は検査しないため、main の workflow が受け取る prompt は任意である。
 # dev issue rewrite は、書き換えに失敗したとき・読み直した本文と渡した本文の一致を確認できなかったときはコメントを付けない（本文かコメントが空の
 # ときは何も送らずに拒む）。本文とコメントは一時ファイルに写してから検査し、その写しを送る。読み直した本文は、gh の --jq が
 # 足す末尾の改行を除いてバイト単位で比べる。
@@ -345,9 +345,15 @@ dev_reject_gh() {
   exit 2
 }
 
+dev_dispatch_field_shape_allowed() {
+  local field="$1"
+  [[ "$field" == ref=* ]] && return 0
+  [[ "$field" =~ ^inputs\[[A-Za-z0-9_-]+\]= ]]
+}
+
 dev_check_api() {
   local endpoint="" method="" a writeish=0 graphql_input=0 graphql_query="" compact
-  local input_file=0 ref_count=0 ref_value="" ref_structured=0 endpoint_placeholder=0 endpoint_query=0 field field_key
+  local input_file=0 ref_count=0 ref_value="" dispatch_field_invalid=0 endpoint_placeholder=0 endpoint_query=0 field
   while (($#)); do
     a="$1"; shift
     case "$a" in
@@ -363,9 +369,8 @@ dev_check_api() {
         if [[ "$field" == ref=* ]]; then
           ((ref_count += 1))
           ref_value="${field#ref=}"
-        else
-          field_key="${field%%=*}"
-          [[ "$field_key" == ref || "$field_key" == ref\[* ]] && ref_structured=1
+        elif ! dev_dispatch_field_shape_allowed "$field"; then
+          dispatch_field_invalid=1
         fi
         shift ;;
       --field=*|--raw-field=*)
@@ -375,9 +380,8 @@ dev_check_api() {
         if [[ "$field" == ref=* ]]; then
           ((ref_count += 1))
           ref_value="${field#ref=}"
-        else
-          field_key="${field%%=*}"
-          [[ "$field_key" == ref || "$field_key" == ref\[* ]] && ref_structured=1
+        elif ! dev_dispatch_field_shape_allowed "$field"; then
+          dispatch_field_invalid=1
         fi ;;
       --hostname|--hostname=*) dev_reject_gh ;;
       --jq|-q|--template|-t|-H|--header|--header=*|--jq=*|--template=*)
@@ -427,7 +431,7 @@ dev_check_api() {
       ((endpoint_placeholder == 0)) || dev_reject_gh
       ((endpoint_query == 0)) || dev_reject_gh
       ((input_file == 0)) || dev_reject_gh
-      ((ref_structured == 0)) || dev_reject_gh
+      ((dispatch_field_invalid == 0)) || dev_reject_gh
       ((ref_count == 1)) || dev_reject_gh
       [[ "$ref_value" == main ]] || dev_reject_gh
       ;;
@@ -480,7 +484,7 @@ help() {
     "git push は、同じ pre-push フックで、送るブランチの木が mise run verify が成功したときに残す印と一致するか（差が docs/worklogs/ の下だけか）を確かめる。印が無ければ止める。確かめずに通すときは PELWAY_AGENT_SKIP_VERIFY_GATE=1（通したことを標準エラーに出す）。" \
     "dev の git push は、同じ pre-push フックで Git が送るブランチの更新ごとに差分を scripts/pr-size.sh で測り、上限（追加 800 行・削除 2000 行）を超えたら、接続先の GitHub リポジトリの PR に hatai の未編集の、本文先頭が <!-- pr-size-exception tree=<送る head の tree SHA> --> のコメントがあるときだけ通す（--dry-run の試行も同じ検査を通る）。" \
     "qa は dev / review と違い PELWAY_AGENT_FNOX_CONFIG に既定値を持ちません（~/.config/pelway-agent-qa/fnox.toml を指してください）。" \
-    "dev の gh 経路は許可リストです。api の GET、読み取りの GraphQL query、限定的な Issue/PR/workflow の POST/PATCHだけを許し、Git Data API の書き込み・GraphQL mutation・auth token はトークン発行前に拒否します（事故防止。防御の境界は GitHub ruleset）。workflow_dispatch は #1030 の replay 評価用に、POST /repos/hatai/Pelway/actions/workflows/pullfrog.yml/dispatches で ref=main を 1 つ付けた形だけを許します。workflow id 指定・別 workflow・endpoint の placeholder と query・main 以外の ref・ref なし・ref の重複・構造化した ref・--input は拒否します。inputs の中身は検査しないため、main の workflow が受け取る prompt は任意です。" \
+    "dev の gh 経路は許可リストです。api の GET、読み取りの GraphQL query、限定的な Issue/PR/workflow の POST/PATCHだけを許し、Git Data API の書き込み・GraphQL mutation・auth token はトークン発行前に拒否します（事故防止。防御の境界は GitHub ruleset）。workflow_dispatch は #1030 の replay 評価用に、POST /repos/hatai/Pelway/actions/workflows/pullfrog.yml/dispatches で ref=main を 1 つ付けた形だけを許します。workflow id 指定・別 workflow・endpoint の placeholder と query・main 以外の ref・ref なし・ref の重複・ref と inputs[名前] 以外の field・--input は拒否します。inputs の中身は検査しないため、main の workflow が受け取る prompt は任意です。" \
     "dev issue rewrite は、gh issue edit で本文を書き換えたあと読み直し、渡した本文（--body-file）と同じときだけ --comment-file の文でコメントを付けます。書き換えに失敗したとき・読み直した本文と渡した本文の一致を確認できなかったときはコメントを付けません。本文とコメントはファイルで渡します（片方だけ - で標準入力）。本文かコメントのどちらかが空（空白だけを含む）のときは何も送らず終了コード 2 です。本文とコメントは一時ファイルに写してから検査し、その写しを gh に渡します。読み直した本文は、gh の --jq が足す末尾の改行を除いて、渡した本文とバイト単位で比べます。" \
     "非 ASCII の文字列は argv 経由で渡せません（\\uXXXX に潰れます）。--body-file / api --input / git commit -F などファイル経由で渡してください（review 名義ではファイル指定は拒否されるため --body-file - の標準入力）。" \
     "終了コード: 2 = 役割・引数の誤り（qa の許可外の呼び出しと dev issue rewrite の空の入力を含む）、3 = トークンを取れない、4 = 署名の付け替えに失敗、5 = 引数に \\uXXXX エスケープ混入、6 = 読み直した Issue 本文と渡した本文の一致を確認できなかった（コメントは付かない）、7 = review 名義で許可されていない呼び出し、それ以外は gh / git の終了コード"

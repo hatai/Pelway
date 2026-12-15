@@ -24,7 +24,7 @@
 ## 失敗の筋（最終）
 
 - 失敗の筋: 許可したい `pullfrog.yml` への workflow_dispatch が、許可リストの既定拒否に落ちて exit 2 になる
-  確かめ方: `bash scripts/tests/agent-gh.test.sh` の `dev_allows_pullfrog_dispatch`、`dev_allows_pullfrog_dispatch_raw_ref`、`dev_allows_pullfrog_dispatch_long_field`、`dev_allows_pullfrog_dispatch_placeholder` が exit 0 で、偽 gh に固定の workflow_dispatch endpoint と `ref=main` が渡ることを確かめる
+  確かめ方（round 1 時点の記録）: `bash scripts/tests/agent-gh.test.sh` の `dev_allows_pullfrog_dispatch`、`dev_allows_pullfrog_dispatch_raw_ref`、`dev_allows_pullfrog_dispatch_long_field`、`dev_allows_pullfrog_dispatch_placeholder` が exit 0 で、最初の許可試験では偽 gh に固定の workflow_dispatch endpoint と `ref=main` が渡ることを確かめる。`dev_allows_pullfrog_dispatch_placeholder` は round 2 で拒否試験に置き換わったため、現在の試験ファイルには無い
 - 失敗の筋: endpoint だけを許すと、workflow id 指定・別 workflow・ref なし・ref が main 以外・`--input`・ref の重複指定まで通る
   確かめ方: 同じ試験の `dev_rejects_workflow_dispatch_id`、`dev_rejects_workflow_dispatch_other_workflow`、`dev_rejects_workflow_dispatch_missing_ref`、`dev_rejects_workflow_dispatch_non_main_ref`、`dev_rejects_workflow_dispatch_input_file`、`dev_rejects_workflow_dispatch_duplicate_ref`、`dev_rejects_workflow_dispatch_mixed_duplicate_ref` が exit 2 と fnox/gh 未呼び出しを確かめる
 - 失敗の筋: `-f` / `-F` / `--field` / `--raw-field` の形の違いや指定位置によって `ref` の数え漏れが起きる
@@ -34,7 +34,7 @@
 
 ## 失敗の筋の見直し（round 2）
 
-- 失敗の筋: endpoint の `{owner}`・`{repo}` placeholder を入力のまま許すと、検査は placeholder 付きの文字列を通し、実行側の正規化だけが固定 repository 名に変えるため、許可条件が実際に固定した endpoint 文字列を確かめたことにならない
+- 失敗の筋: endpoint の `{owner}`・`{repo}` placeholder を入力のまま許すと、検査側だけが固定 repository 名に置き換えて許可し、実行側の gh には元の placeholder 付き引数が渡って実行時のリポジトリ情報で展開されるため、許可条件が実際に固定した endpoint 文字列を確かめたことにならない
   確かめ方: `bash scripts/tests/agent-gh.test.sh` の `dev_rejects_workflow_dispatch_placeholder`、`dev_rejects_workflow_dispatch_owner_placeholder`、`dev_rejects_workflow_dispatch_repo_placeholder` が exit 2 と fnox/gh 未呼び出しを確かめる
 - 失敗の筋: `ref[]`、`ref[0]`、`ref[branch]` のような構造化キーを許すと、gh が `ref` を配列またはオブジェクトとして組み立て、単一の文字列 `ref=main` だけを前提にした個数と値の検査を迂回する
   確かめ方: 同じ試験の `dev_rejects_workflow_dispatch_ref_array_after`、`dev_rejects_workflow_dispatch_ref_array_before`、`dev_rejects_workflow_dispatch_ref_array_empty`、`dev_rejects_workflow_dispatch_ref_array_index`、`dev_rejects_workflow_dispatch_ref_object` が exit 2 と fnox/gh 未呼び出しを確かめる
@@ -66,6 +66,30 @@
   確かめ方: 同じ試験の `dev_rejects_workflow_dispatch_placeholder`、`dev_rejects_workflow_dispatch_owner_placeholder`、`dev_rejects_workflow_dispatch_repo_placeholder`、`dev_rejects_workflow_dispatch_query` が exit 2 と fnox/gh 未呼び出しを確かめ、許可試験では偽 gh に placeholder と query の無い固定 endpoint が渡ることを確かめる
 - 失敗の筋: `ref[]`、`ref[0]`、`ref[branch]` のような構造化キーを許すと、gh が `ref` を配列またはオブジェクトとして組み立て、単一の文字列 `ref=main` だけを前提にした個数と値の検査を迂回する
   確かめ方: 同じ試験の `dev_rejects_workflow_dispatch_ref_array_after`、`dev_rejects_workflow_dispatch_ref_array_before`、`dev_rejects_workflow_dispatch_ref_array_empty`、`dev_rejects_workflow_dispatch_ref_array_index`、`dev_rejects_workflow_dispatch_ref_object` が exit 2 と fnox/gh 未呼び出しを確かめる
+- 失敗の筋: `-f` / `-F` / `--field` / `--raw-field` の形の違いや指定位置によって `ref` の数え漏れが起きる
+  確かめ方: 同じ試験の `dev_allows_pullfrog_dispatch_raw_ref`、`dev_allows_pullfrog_dispatch_long_field`、`dev_rejects_workflow_dispatch_mixed_duplicate_ref` が期待どおりの許可・拒否になることを確かめる
+- 失敗の筋: 既存の拒否（Git Data API の書き込み・GraphQL mutation・auth token）を緩めてしまう
+  確かめ方: 既存の `dev_rejects_auth_token`、`dev_rejects_api_graphql_mutation`、`dev_rejects_git_*` を含む `bash scripts/tests/agent-gh.test.sh` が exit 0 であること
+
+## 失敗の筋の見直し（round 3）
+
+- 失敗の筋: `[ref][]` のような空の先頭要素を持つキーを許すと、gh が top-level の `ref` に空配列を代入し、先に受け入れた文字列の `ref=main` を上書きする
+  確かめ方: `bash scripts/tests/agent-gh.test.sh` の `dev_rejects_workflow_dispatch_ref_empty_key_after` と `dev_rejects_workflow_dispatch_ref_empty_key_before` が exit 2 と fnox/gh 未呼び出しを確かめる
+- 失敗の筋: dispatch で `ref` と単純な `inputs[...]` 以外のフィールドを許すと、gh のキー解釈に照らした分類を今後の構文ごとに追い続ける必要があり、分類漏れが top-level の `ref` の型や値の検査を崩す
+  確かめ方: 同じ試験の `dev_rejects_workflow_dispatch_extra_field`、`dev_rejects_workflow_dispatch_inputs_array`、`dev_rejects_workflow_dispatch_inputs_scalar`、`dev_rejects_workflow_dispatch_inputs_nested_array` が exit 2 と fnox/gh 未呼び出しを確かめる
+
+## 失敗の筋（round 3 の最終）
+
+- 失敗の筋: 許可したい `pullfrog.yml` への workflow_dispatch が、許可リストの既定拒否に落ちて exit 2 になる
+  確かめ方: `bash scripts/tests/agent-gh.test.sh` の `dev_allows_pullfrog_dispatch`、`dev_allows_pullfrog_dispatch_raw_ref`、`dev_allows_pullfrog_dispatch_long_field` が exit 0 で、偽 gh に固定の workflow_dispatch endpoint と `ref=main` が渡ることを確かめる
+- 失敗の筋: endpoint だけを許すと、workflow id 指定・別 workflow・ref なし・ref が main 以外・`--input`・ref の重複指定まで通る
+  確かめ方: 同じ試験の `dev_rejects_workflow_dispatch_id`、`dev_rejects_workflow_dispatch_other_workflow`、`dev_rejects_workflow_dispatch_missing_ref`、`dev_rejects_workflow_dispatch_non_main_ref`、`dev_rejects_workflow_dispatch_input_file`、`dev_rejects_workflow_dispatch_input_file_eq`、`dev_rejects_workflow_dispatch_duplicate_ref`、`dev_rejects_workflow_dispatch_mixed_duplicate_ref` が exit 2 と fnox/gh 未呼び出しを確かめる
+- 失敗の筋: endpoint の `{owner}`・`{repo}` placeholder や query 文字列を許すと、検査した文字列と送信先の解釈が分かれ、固定の workflow_dispatch endpoint を通したことにならない
+  確かめ方: 同じ試験の `dev_rejects_workflow_dispatch_placeholder`、`dev_rejects_workflow_dispatch_owner_placeholder`、`dev_rejects_workflow_dispatch_repo_placeholder`、`dev_rejects_workflow_dispatch_query` が exit 2 と fnox/gh 未呼び出しを確かめ、許可試験では偽 gh に placeholder と query の無い固定 endpoint が渡ることを確かめる
+- 失敗の筋: `ref[]`、`ref[0]`、`ref[branch]`、`[ref][]`、`[ref]=x` のような構造化キーを許すと、gh が top-level の `ref` を配列またはオブジェクトとして組み立て、単一の文字列 `ref=main` だけを前提にした個数と値の検査を迂回する
+  確かめ方: 同じ試験の `dev_rejects_workflow_dispatch_ref_array_after`、`dev_rejects_workflow_dispatch_ref_array_before`、`dev_rejects_workflow_dispatch_ref_array_empty`、`dev_rejects_workflow_dispatch_ref_array_index`、`dev_rejects_workflow_dispatch_ref_object`、`dev_rejects_workflow_dispatch_ref_empty_key_after`、`dev_rejects_workflow_dispatch_ref_empty_key_before` が exit 2 と fnox/gh 未呼び出しを確かめる
+- 失敗の筋: dispatch で `ref` と単純な `inputs[名前]` 以外のフィールドを許すと、gh のキー解釈に照らした分類を今後の構文ごとに追い続ける必要があり、分類漏れが top-level の `ref` の型や値の検査を崩す
+  確かめ方: 同じ試験の `dev_rejects_workflow_dispatch_extra_field`、`dev_rejects_workflow_dispatch_inputs_array`、`dev_rejects_workflow_dispatch_inputs_scalar`、`dev_rejects_workflow_dispatch_inputs_nested_array` が exit 2 と fnox/gh 未呼び出しを確かめる
 - 失敗の筋: `-f` / `-F` / `--field` / `--raw-field` の形の違いや指定位置によって `ref` の数え漏れが起きる
   確かめ方: 同じ試験の `dev_allows_pullfrog_dispatch_raw_ref`、`dev_allows_pullfrog_dispatch_long_field`、`dev_rejects_workflow_dispatch_mixed_duplicate_ref` が期待どおりの許可・拒否になることを確かめる
 - 失敗の筋: 既存の拒否（Git Data API の書き込み・GraphQL mutation・auth token）を緩めてしまう

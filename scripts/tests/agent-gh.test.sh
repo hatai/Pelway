@@ -1809,9 +1809,11 @@ expect_log dev_allows_pullfrog_dispatch "ARGS=api repos/hatai/Pelway/actions/wor
 
 run dev_allows_pullfrog_dispatch_raw_ref dev api repos/hatai/Pelway/actions/workflows/pullfrog.yml/dispatches -F ref=main
 [[ "$RC" == 0 ]] || failures+=("dev_allows_pullfrog_dispatch_raw_ref: exit $RC, want 0 ($OUT)")
+expect_log dev_allows_pullfrog_dispatch_raw_ref "ARGS=api repos/hatai/Pelway/actions/workflows/pullfrog.yml/dispatches -F ref=main"
 
 run dev_allows_pullfrog_dispatch_long_field dev api repos/hatai/Pelway/actions/workflows/pullfrog.yml/dispatches --field=ref=main
 [[ "$RC" == 0 ]] || failures+=("dev_allows_pullfrog_dispatch_long_field: exit $RC, want 0 ($OUT)")
+expect_log dev_allows_pullfrog_dispatch_long_field "ARGS=api repos/hatai/Pelway/actions/workflows/pullfrog.yml/dispatches --field=ref=main"
 
 dev_reject dev_rejects_workflow_dispatch_placeholder api 'repos/{owner}/{repo}/actions/workflows/pullfrog.yml/dispatches' -f ref=main
 dev_reject dev_rejects_workflow_dispatch_owner_placeholder api 'repos/{owner}/Pelway/actions/workflows/pullfrog.yml/dispatches' -f ref=main
@@ -1831,6 +1833,12 @@ dev_reject dev_rejects_workflow_dispatch_ref_array_before api repos/hatai/Pelway
 dev_reject dev_rejects_workflow_dispatch_ref_array_empty api repos/hatai/Pelway/actions/workflows/pullfrog.yml/dispatches -X POST -f ref=main -f 'ref[]'
 dev_reject dev_rejects_workflow_dispatch_ref_array_index api repos/hatai/Pelway/actions/workflows/pullfrog.yml/dispatches -X POST -f ref=main --field='ref[0]=agent/x'
 dev_reject dev_rejects_workflow_dispatch_ref_object api repos/hatai/Pelway/actions/workflows/pullfrog.yml/dispatches -X POST --raw-field=ref=main --field='ref[branch]=agent/x'
+dev_reject dev_rejects_workflow_dispatch_ref_empty_key_after api repos/hatai/Pelway/actions/workflows/pullfrog.yml/dispatches -X POST -f ref=main -f '[ref][]'
+dev_reject dev_rejects_workflow_dispatch_ref_empty_key_before api repos/hatai/Pelway/actions/workflows/pullfrog.yml/dispatches -X POST -f '[ref][]' -f ref=main
+dev_reject dev_rejects_workflow_dispatch_extra_field api repos/hatai/Pelway/actions/workflows/pullfrog.yml/dispatches -X POST -f ref=main -f extra=x
+dev_reject dev_rejects_workflow_dispatch_inputs_array api repos/hatai/Pelway/actions/workflows/pullfrog.yml/dispatches -X POST -f ref=main -f 'inputs[]=x'
+dev_reject dev_rejects_workflow_dispatch_inputs_scalar api repos/hatai/Pelway/actions/workflows/pullfrog.yml/dispatches -X POST -f ref=main -f inputs=x
+dev_reject dev_rejects_workflow_dispatch_inputs_nested_array api repos/hatai/Pelway/actions/workflows/pullfrog.yml/dispatches -X POST -f ref=main -f 'inputs[prompt][]=x'
 
 # round 4 (review must-fix): 連結ショートハンドと未知の引数は解析不能として拒否する（fail-closed）。
 dev_reject dev_rejects_concat_method_delete api repos/hatai/Pelway/git/refs/heads/x -XDELETE
