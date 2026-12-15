@@ -36,12 +36,13 @@ export const err = <E>(error: E): Result<never, E> => ({ ok: false, error });
 export const COMMENT_MAX_CHARS = 4000;
 export const COMMENTS_PATH = "/v1/approvals/{card_id}/comments";
 export const APPROVE_PATH = "/v1/approvals/{card_id}/approve";
-export const commentsPath = (cardId: CardId) => COMMENTS_PATH.replace("{card_id}", cardId);
-export const approvePath = (cardId: CardId) => APPROVE_PATH.replace("{card_id}", cardId);
+export const commentsPath = (cardId: CardId) => COMMENTS_PATH.replace("{card_id}", () => cardId);
+export const approvePath = (cardId: CardId) => APPROVE_PATH.replace("{card_id}", () => cardId);
 export const commentLen = (value: string) => [...value].length;
+const RUST_WHITESPACE_ONLY = /^[\u0009-\u000D\u0020\u0085\u00A0\u1680\u2000-\u200A\u2028\u2029\u202F\u205F\u3000]*$/u;
 
 export function validateComment(body: string): Result<null, CommentError> {
-  if (body.trim().length === 0) return { ok: false, error: { code: "empty_body" } };
+  if (RUST_WHITESPACE_ONLY.test(body)) return { ok: false, error: { code: "empty_body" } };
   if (commentLen(body) > COMMENT_MAX_CHARS) {
     return { ok: false, error: { code: "too_long", max_chars: COMMENT_MAX_CHARS } };
   }
