@@ -150,13 +150,13 @@ User: "Extract lines 20-35 in main.rs to a function"
 ## Extract Function: src/main.rs:20-35
 
 ### Selected Code
-​```rust
+```rust
 let file = File::open(&path)?;
 let mut contents = String::new();
 file.read_to_string(&mut contents)?;
 let config: Config = toml::from_str(&contents)?;
 validate_config(&config)?;
-​```
+```
 
 ### Analysis
 
@@ -166,7 +166,7 @@ validate_config(&config)?;
 
 ### Extracted Function
 
-​```rust
+```rust
 fn load_and_validate_config(path: &Path) -> Result<Config> {
     let file = File::open(path)?;
     let mut contents = String::new();
@@ -175,13 +175,13 @@ fn load_and_validate_config(path: &Path) -> Result<Config> {
     validate_config(&config)?;
     Ok(config)
 }
-​```
+```
 
 ### Replacement
 
-​```rust
+```rust
 let config = load_and_validate_config(&path)?;
-​```
+```
 ```
 
 ### 3. Move Symbol
@@ -229,14 +229,14 @@ src/handlers/auth.rs:50-120
 
 ### New File Structure
 
-​```
+```
 src/
 ├── services/
 │   ├── mod.rs (NEW - add `pub mod user;`)
 │   └── user.rs (NEW - UserService moved here)
 ├── handlers/
 │   └── auth.rs (UserService removed)
-​```
+```
 
 ### Circular Dependency Check
 ✅ No circular dependencies detected
