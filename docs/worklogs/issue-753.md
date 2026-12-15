@@ -27,7 +27,7 @@
 
 使ったスキル: implement-issue、write-pull-request
 
-## 失敗の筋（最終）
+## 失敗の筋（round 1 の最終）
 
 - 失敗の筋: テーマや mobile override の欠落、自己参照、複合値、`cssValue` の無視で CSS 値が壊れる
   確かめ方: `cd client && bun test packages/tokens`（6 pass、全トークン照合を含む）
@@ -45,17 +45,19 @@
 - 追加: `letterSpacingCss` を無視して代理の px 値を出す。fixture と全トークン CSS 試験で確かめる
 - 追加: 全トークン試験が出力 CSS を観測せず中間表だけを見る。`generateThemesCss` の出力を selector ごとに分解して確かめる
 
-## 失敗の筋（round 2 の最終）
+## 失敗の筋（round 3 の最終）
 
 - 失敗の筋: 別テーマや base→mobile の参照を名前だけの `var()` に写し、値がすり替わる
   確かめ方: 2 つの fixture で生成時エラーを確かめ、canonical JSON の全トークン試験が通ることを確認する
+- 失敗の筋: 同名の mobile またはテーマ側の宣言が `var()` の参照先を cascade で隠し、指定したパスの値がすり替わる
+  確かめ方: base と mobile の別名参照、global の同名衝突、展開した値の中の参照を 1 つの fixture で確かめる
 - 失敗の筋: `letterSpacingCss` を無視して DTCG の代理値を出す
   確かめ方: canonical の `typography.display` が `-0.01em` になる独立した期待値で確かめる
 - 失敗の筋: 中間の変数表は正しくても、出力 CSS のブロックや宣言が欠ける
   確かめ方: `generateThemesCss` の出力を selector ごとに分解し、全トークンの名前と値を照合する
-- 失敗の筋: 生成 CSS が renderer から読めず、正本 JSON を誤って書き換える
-  確かめ方: desktop build の asset一致と `git diff origin/main --stat -- docs/design-system/tokens/` が空であることを確認する
-- 外した筋: なし。round 1 の筋と round 2 の追加はすべて残す
+- 失敗の筋: 複合値や `cssValue` の変換が欠け、生成 CSS が renderer から読めず、正本 JSON を誤って書き換える
+  確かめ方: 複合値 fixture、desktop build の asset一致、`git diff origin/main --stat -- docs/design-system/tokens/` が空であることで確認する
+- 外した筋: なし。round 1 の筋と round 2・round 3 の追加はすべて残す
 
 ## 実装者メモ（round 2）
 
@@ -66,5 +68,17 @@
 3. 仮定と解釈: CSS cascade では global は全 scope から見え、同じ theme の base は base と mobile から見え、mobile は mobile からだけ見えると仮定した。scope を保てない参照は値へ黙って直さず生成エラーにし、`letterSpacingCss` は DTCG の代理値を上書きする明示指定と解釈した。
 4. 足りなかった情報・検証手段: 実ブラウザで属性 selector の cascade を確かめる検査は無く、fixture と出力 CSS parser で確認した。verify の多重起動を防ぐ仕組みはない。
 5. 改善案: `.agents/skills/implement-issue/SKILL.md`の「検査してコミットし、行数を確かめてから push する」に「verify のログは round ごとに一意のファイルへ書き、前の run の終了を確かめてから起動する」
+
+使ったスキル: implement-issue、write-pull-request
+
+## 実装者メモ（round 3）
+
+対象 head: f450ee1b336dc5a2e6f174ed02ac8a5bd5a16098
+
+1. 詰まった箇所: `client/packages/tokens/src/generate.ts`: cascade で参照先を隠す同名宣言の判定は、base・mobile・global の見え方を分けて考える必要があった。PR の行数上限に近いため、全トークン試験は正本 JSON の走査で出力 CSS と変数表の対応を確かめ、値変換の固定期待値は複合値 fixture と抜き取りに寄せた。
+2. 曖昧だった文: 「`var()` にせず参照先の実値に解決するか、生成時にエラーにする」（round 2 の codex・claude レビュー）
+3. 仮定と解釈: 実値に解決する方を選んだ。同名の上書きがたまたま同値でも参照関係を残さず、base・global の指定先が mobile やテーマ側の同名宣言に隠されるときは参照先を再帰的に実値へ展開すると解釈した。
+4. 足りなかった情報・検証手段: 実ブラウザで属性 selector の cascade を確かめる検査は無く、fixture の出力 CSS と生成物の静的な照合で確認した。
+5. 改善案: `.agents/skills/implement-issue/SKILL.md` の行数上限の扱いに「上限に近い round では、試験の観測点を保ったまま重複する helper を減らす」ことを書く。
 
 使ったスキル: implement-issue、write-pull-request
