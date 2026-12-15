@@ -15,10 +15,16 @@ description = "Draft LLM gateway for Pelway: OpenAI-compatible chat and embeddin
 # reqwest::Client を渡すため、共有クライアント（feature "reqwest"）も要らない。
 # エラーの分類（error.rs）が ProviderError から pelway 側の型への写すために使う。
 rig-core = { version = "=0.46.0", default-features = false }
-# rig のトランスポート実装。rig-http の HttpClientExt を reqwest 0.13 に適合させ、
-# rig-core からは HttpClientExt として見える。rustls は既定 feature のまま使う。
+# rig のトランスポート実装。rig-http 0.47 の HttpClientExt を reqwest 0.13 に適合させる。
+# rig-core 0.46 が使う rig-http 0.46 とは trait が別なので、transport_compat で写す。
 # ライセンス: MIT。再試行の仕組みを独自に持たない（再送は呼出し側の責務）。
 rig-reqwest = { version = "=0.47.2" }
+# transport_compat が rig-reqwest 0.47.2 の要求・応答・エラーの型を写すために使う。
+# ライセンス: MIT。
+rig-http = { version = "=0.47.2" }
+# transport_compat の streaming 変換が Stream trait を実装するために使う。
+# ライセンス: MIT OR Apache-2.0。
+futures = "0.3"
 # エラー分類で transport エラー（reqwest::Error の is_connect 等）を調べるために
 # 直接依存する。rig-reqwest と同じ 0.13 系。TLS は rustls のみ。
 # ライセンス: MIT OR Apache-2.0。

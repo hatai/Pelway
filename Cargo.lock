@@ -5155,9 +5155,11 @@ dependencies = [
 name = "pelway-llm"
 version = "0.0.0"
 dependencies = [
+ "futures",
  "http",
  "reqwest 0.13.5",
  "rig-core",
+ "rig-http 0.47.2",
  "rig-reqwest",
  "serde_json",
  "tokio",

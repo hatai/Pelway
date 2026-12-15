@@ -21,6 +21,7 @@ pub mod error;
 pub mod gateway;
 pub mod schema;
 pub mod token;
+mod transport_compat;
 
 pub use config::{ProviderConfig, ResponseFormatCapability};
 pub use error::LlmError;

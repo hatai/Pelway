@@ -2,13 +2,15 @@
 //!
 //! rig-core はここ（と [`crate::error`]）に隠れる。HTTP クライアントは Pelway 側で
 //! `reqwest::Client` を作り（`retry::never()`・タイムアウト・プロキシ）、
-//! [`rig_reqwest::ReqwestClient`] で包んで `connect()` に渡す。
+//! `transport_compat::CompatReqwestClient` で rig-core 0.46 の transport に写して
+//! `connect()` に渡す。
 //! 認証ヘッダーは [`HttpMiddleware`] の `before_request_headers` で要求ごとに付ける
 //! （トークンを要求ごとに取り出す、ADR 0008）。rig 自身は再試行しない。
 
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use crate::transport_compat::CompatReqwestClient;
 use rig_core::completion::{CompletionRequest, Message};
 use rig_core::http_client::middleware::{Exchange, HttpMiddleware};
 use rig_core::http_client::{
@@ -16,7 +18,6 @@ use rig_core::http_client::{
 };
 use rig_core::providers::openai::OpenAIConfig;
 use rig_core::providers::openai::wire::Auth;
-use rig_reqwest::ReqwestClient;
 
 use crate::config::{ProviderConfig, ResponseFormatCapability};
 use crate::error::LlmError;
@@ -100,7 +101,7 @@ impl OpenAiGateway {
             .map_err(|e| LlmError::NotSent(format!("HTTPクライアントの構築に失敗: {e}")))?;
 
         let transport =
-            DynHttpClient::new(ReqwestClient::from(http)).with_middleware(BearerHook(tokens));
+            DynHttpClient::new(CompatReqwestClient::from(http)).with_middleware(BearerHook(tokens));
         // 空キー + OptionalBearer: wire 自身は認証ヘッダーを付けない。
         // ヘッダーは BearerHook が要求ごとに付ける（失敗すれば要求は送られない）。
         let provider = OpenAIConfig::new("")
