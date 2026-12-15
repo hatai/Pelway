@@ -115,3 +115,30 @@
 5. 改善案: `docs/agents/implement-issue-details.md` の「積み上げ PR」に、PR 作成前の初回 push で `gh-merge-base` を親ブランチに合わせる安全な手順例を足す。
 
 使ったスキル: implement-issue、write-pull-request
+
+## 失敗の筋（round 4 の最終）
+
+- 失敗の筋: ja・en のキー集合がずれると、片方の言語で文言が欠ける。変数が足りないキーは実行時に例外になる
+  確かめ方: `packages/i18n/src/index.test.ts` のキー集合・変数代入・不足時例外の試験
+- 失敗の筋: Slint 側の ftl だけが更新され、TypeScript カタログとの値がずれると、Slint と Electron で同じキーの文言が分かれる
+  確かめ方: `packages/i18n/src/slint-migration.test.ts` が `USED_KEYS` 61 件について Rust 側キーと ja・en ftl の値を照合する
+- 失敗の筋: 表示する言語と描画の根の `lang` がずれると、スクリーンリーダーが英語の文言を日本語の音声で読む
+  確かめ方: `packages/ui/src/FoundationGreeting.test.tsx` と `apps/desktop/src/renderer/App.test.tsx` が ja・en それぞれで表示文言と描画の根の `lang` の一致を確かめる
+- 失敗の筋: 表示テストの期待値をカタログから引くだけだと、en の文言へ日本語をコピーしたときに表示と期待値が一緒に変わり、誤った翻訳を検出できない
+  確かめ方: `packages/ui/src/FoundationGreeting.test.tsx` が ja・en の title・message を固定値で確かめる。en の `app-foundation-ready` を一時的に日本語へ変えると同テストの en が exit 1 で失敗し、戻すと exit 0 になることを確かめた
+- 失敗の筋: 画面の入口に翻訳済み文言がべた書きで残ると、言語を変えても日本語のままになる
+  確かめ方: `git grep -n 'Electron と Octane の土台' client/apps` が出力を返さないこと、`App.test.tsx` がカタログからの表示と `lang` を確かめること
+- 失敗の筋: 開発版の言語上書きが不正な値やパッケージ済みアプリに効くと、開発時の確認対象と利用者向けの挙動が分かれない
+  確かめ方: `dev-locale.test.ts` が許可する値・拒否する値・`app.isPackaged` の分岐を確かめる
+
+## 実装者メモ（round 4）
+
+対象 head: 0dd73c8611b6a2e6fec1a2d3ef6077b36d4e600c
+
+1. 詰まった箇所: 手順 9: base に無い新規テストの中で round 中に期待値の作り方を変えた変更は、最終 diff の `-` 行と `+` 行だけでは弱めに見えないのに、レビューでは弱める変更として理由を求められた。`確かめ方を弱める変更` の記録対象を PR 内の前の版からの変化まで含むと読む必要があった。
+2. 曖昧だった文: 「`client/apps` の外の部品テストまたはカタログテストで、固定値で検出できるようにする」（Codex review 7730418954）
+3. 仮定と解釈: 固定値はカタログの別テストに分けるより、描画結果を直接確かめる `client/packages/ui/src/FoundationGreeting.test.tsx` に置く方が、文言と `lang` を同じ場所で追えると解釈した。`App.test.tsx` は受け入れ条件の grep を守るため helper 由来の期待値のままにした。
+4. 足りなかった情報・検証手段: 固定ピンを部品テストとカタログテストのどちらへ優先して置くかの基準が無かった。
+5. 改善案: `review-pr` の「確かめ方を弱める変更」に、固定文字列を置けない層では近い下位層のテストへ固定ピンを移す判断例を足す。
+
+使ったスキル: implement-issue、write-pull-request、receiving-code-review（repo 外。手順の根拠にはしない）
