@@ -34,7 +34,7 @@ assign_label = ""
 
 [agents.devin]
 instance = { implement = "acpRegistry_devin", review = "devin_review" }
-models = ["swe-2-1-high"]
+models = ["swe-2-1-medium"]
 effort = { option = "thought_level", raise = ["medium", "high", "max"] }
 assign_label = "agent:devin"
 
@@ -83,7 +83,7 @@ want = {
     ),
     "devin": (
         {"implement": "acpRegistry_devin", "review": "devin_review"},
-        ["swe-2-1-high"],
+        ["swe-2-1-medium"],
     ),
     "codex": (
         {"review": "codex_review"},
