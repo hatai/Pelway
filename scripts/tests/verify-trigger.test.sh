@@ -338,39 +338,36 @@ mutated_commands="$(mise_commands_for "$mutated_lint_run" false)"; mutated_rc=$?
 if [[ "$mutated_rc" == 0 && "$mutated_commands" == '2:run verify-lint' ]]; then
   failures+=("lint Verify の run での skip 強制を見逃す")
 fi
-mutated_prop_run="${lint_verify_run/mise run verify-lint/mise run verify-lint || true}"
-if mise_failure_propagates "$mutated_prop_run" false $'run\nverify-lint'; then
+# 検査器の陰性ケースには workflow から取り出した run のリテラル置換ではなく、明示的に合成した run を渡す。
+# 置換に依存すると、`mise run 'verify-lint'` のような振る舞いを変えない表記変更で置換が空振りし、
+# 変異が掛かっていないのに失敗が伝播するため、検査器が壊れたと誤判定する。実際の振る舞いの確認は
+# 上の陽性ケースが workflow の run で行い、ここでは検査器が隠蔽の構文を検出できることだけを確かめる。
+if mise_failure_propagates 'mise run verify-lint || true' false $'run\nverify-lint'; then
   failures+=("lint Verify の mise 失敗の握り潰しを見逃す")
 fi
 for light_command in fmt-check toolchain-check hk-validate; do
-  mutated_light_prop_run="${lint_verify_run/mise run $light_command/mise run $light_command || true}"
-  if mise_failure_propagates "$mutated_light_prop_run" true $'run\n'"$light_command"; then
+  if mise_failure_propagates "mise run $light_command || true" true $'run\n'"$light_command"; then
     failures+=("lint Verify の skip=true の mise run $light_command の失敗の握り潰しを見逃す")
   fi
 done
-mutated_boundary_run="${lint_verify_run/mise run verify-lint/mise \"run verify-lint\"}"
-boundary_commands="$(mise_commands_for "$mutated_boundary_run" false)"; boundary_rc=$?
+boundary_commands="$(mise_commands_for 'mise "run verify-lint"' false)"; boundary_rc=$?
 if [[ "$boundary_rc" == 0 && "$boundary_commands" == '2:run verify-lint' ]]; then
   failures+=("lint Verify の引数の境界を区別しない")
 fi
-mutated_test_prop_run="${test_verify_run/mise run test/mise run test || true}"
-if mise_failure_propagates "$mutated_test_prop_run" false $'run\ntest'; then
+if mise_failure_propagates 'mise run test || true' false $'run\ntest'; then
   failures+=("test Verify の mise 失敗の握り潰しを見逃す")
 fi
 # 陰性: shell を指定していない step の既定は pipefail なしの bash -e なので、
 # 後段が成功する pipe は CI で mise の失敗を隠す。テストも同じ shell option で実行し、この隠蔽を見逃さない。
-mutated_pipe_run="${lint_verify_run/mise run verify-lint/mise run verify-lint | cat}"
-if mise_failure_propagates "$mutated_pipe_run" false $'run\nverify-lint'; then
+if mise_failure_propagates 'mise run verify-lint | cat' false $'run\nverify-lint'; then
   failures+=("lint Verify の pipe での mise 失敗の隠蔽を見逃す")
 fi
 for light_command in fmt-check toolchain-check hk-validate; do
-  mutated_light_pipe_run="${lint_verify_run/mise run $light_command/mise run $light_command | cat}"
-  if mise_failure_propagates "$mutated_light_pipe_run" true $'run\n'"$light_command"; then
+  if mise_failure_propagates "mise run $light_command | cat" true $'run\n'"$light_command"; then
     failures+=("lint Verify の skip=true の mise run $light_command の pipe での失敗の隠蔽を見逃す")
   fi
 done
-mutated_test_pipe_run="${test_verify_run/mise run test/mise run test | cat}"
-if mise_failure_propagates "$mutated_test_pipe_run" false $'run\ntest'; then
+if mise_failure_propagates 'mise run test | cat' false $'run\ntest'; then
   failures+=("test Verify の pipe での mise 失敗の隠蔽を見逃す")
 fi
 yq '(.jobs.lint.steps[] | select(.id == "docs_only")).run = "echo \"skip=true\" >> \"$GITHUB_OUTPUT\""' "$VERIFY" >"$vd/detect.yml"

@@ -78,17 +78,26 @@ done <<<"$images"
 # 陰性: 片側の workflow から image を取れない入力で、この検査自身が失敗すること。
 # サブシェルへ分けた抽出の失敗が親の failures から消える形に戻ると、ここが落ちる。
 if [[ "${PIN_INVENTORY_SKIP_SELFTEST:-0}" != "1" ]]; then
-  pinvt="$(mktemp -d)"
-  mkdir -p "$pinvt/.github/workflows" "$pinvt/scripts/tests" "$pinvt/.agents/skills" "$pinvt/crates"
-  cp "$ROOT/.github/workflows/nightly.yml" "$pinvt/.github/workflows/nightly.yml"
-  if yq 'del(.jobs.coverage.services.postgres)' "$ROOT/.github/workflows/verify.yml" >"$pinvt/.github/workflows/verify.yml"; then
-    if PIN_INVENTORY_SKIP_SELFTEST=1 bash "$PIN_INVENTORY_SCRIPT" "$pinvt" >/dev/null 2>&1; then
-      failures+=("片側の postgres image を抽出できない入力を見逃す")
-    fi
-  else
+  # fixture の準備（mktemp/mkdir/cp/yq）の失敗と、子の非 0 の理由を分ける。
+  # 終了コードだけ見ると、nightly 側まで壊れた fixture で子が別理由に落ちても陰性が通ってしまうため、
+  # nightly が有効な（nightly 側の抽出失敗が出ない）状態で、verify 側の抽出失敗の診断を照合する。
+  pinvt="$(mktemp -d)" && \
+    mkdir -p "$pinvt/.github/workflows" "$pinvt/scripts/tests" "$pinvt/.agents/skills" "$pinvt/crates" && \
+    cp "$ROOT/.github/workflows/nightly.yml" "$pinvt/.github/workflows/nightly.yml" && \
+    yq 'del(.jobs.coverage.services.postgres)' "$ROOT/.github/workflows/verify.yml" >"$pinvt/.github/workflows/verify.yml"
+  if [[ -z "${pinvt:-}" || ! -s "$pinvt/.github/workflows/verify.yml" || ! -s "$pinvt/.github/workflows/nightly.yml" ]]; then
     failures+=("pin inventory の陰性 fixture を作れない")
+  else
+    child_out="$(PIN_INVENTORY_SKIP_SELFTEST=1 bash "$PIN_INVENTORY_SCRIPT" "$pinvt" 2>&1)"; child_rc=$?
+    if [[ "$child_rc" == 0 ]]; then
+      failures+=("片側の postgres image を抽出できない入力を見逃す")
+    elif ! grep -q 'verify\.yml の postgres image' <<<"$child_out"; then
+      failures+=("陰性 fixture の失敗が verify 側の抽出失敗を示さない: $(printf '%q' "$child_out")")
+    elif grep -q 'nightly\.yml の postgres image' <<<"$child_out"; then
+      failures+=("陰性 fixture で nightly 側の抽出まで失敗している: $(printf '%q' "$child_out")")
+    fi
   fi
-  rm -rf "$pinvt"
+  [[ -z "${pinvt:-}" ]] || rm -rf "$pinvt"
 fi
 
 if ((${#failures[@]})); then
