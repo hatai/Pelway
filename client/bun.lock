@@ -36,6 +36,9 @@
     },
     "packages/core": {
       "name": "@pelway/core",
+      "dependencies": {
+        "@pelway/contracts": "workspace:*",
+      },
     },
     "packages/i18n": {
       "name": "@pelway/i18n",
