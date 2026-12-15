@@ -20,6 +20,11 @@ test("変数が足りない文言は例外にする", () => {
   expect(() => message("ja", "rail-viewing-as")).toThrow("name");
 });
 
+test("英語カタログに用語集の AI Bot の表記が入っている", () => {
+  expect(messages.en["ai-bot-label"]).toBe("AI Bot");
+  expect(messages.en["rail-dm-ai"]).toBe("DMs · AI Bot");
+});
+
 test("OS・ブラウザの言語が日本語なら ja、それ以外は en を返す", () => {
   for (const lang of ["ja", "ja-JP", "ja_jp", "JA"]) {
     expect(initialLocale(lang)).toBe("ja");

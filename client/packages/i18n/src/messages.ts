@@ -71,7 +71,7 @@ export const en = {
   "rail-today": "Today",
   "rail-channels": "Channels",
   "rail-dm-people": "DMs · People",
-  "rail-dm-ai": "DMs · AI staff",
+  "rail-dm-ai": "DMs · AI Bot",
   "ai-presence-standby": "Standby",
   "ai-presence-working": "Working",
   "ai-presence-waiting": "Awaiting decision",
@@ -127,7 +127,7 @@ export const en = {
   "menu-about": "About This App",
   "about-title": "About This App",
   "about-close": "Close",
-  "ai-bot-label": "AI staff",
+  "ai-bot-label": "AI Bot",
   "person-label": "person",
 } as const;
 

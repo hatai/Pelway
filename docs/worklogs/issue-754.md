@@ -156,3 +156,10 @@
 5. 改善案: `implement-issue` の「衝突の解消」に、approve 済み head の summary を先に補い、競合解消だけの新しい round は `review: none` で記録する流れ例を足す。
 
 使ったスキル: implement-issue、write-pull-request
+
+## 失敗の筋の見直し（round 5 の `[文書のずれ]` nit 再対応）
+
+- 失敗の筋: bun の lint を canary 版とする説明が残ると、安定版 1.4.5 を lockfile で固定する今の設定と手順がずれる
+  確かめ方: `client/README.md`・`docs/adr/0014-desktop-client-electron.md`・`client/bunfig.toml`・`client/scripts/canary-bun.ts`・`mise.toml` から canary 版という説明が無いことを grep で確かめる
+- 失敗の筋: 英語カタログと移行元の英語 ftl に `AI staff` が残ると、用語集の `AI Bot` と画面の呼称がずれたまま TypeScript 側へ移る
+  確かめ方: `packages/i18n/src/index.test.ts` の `英語カタログに用語集の AI Bot の表記が入っている` を足し、修正前は `ai-bot-label` が `AI staff` で exit 1、ftl とカタログを `AI Bot` にそろえたあとは `bun test packages/i18n` が exit 0 になることを確かめる。`slint-migration.test.ts` が ftl とカタログの一致を確かめる
