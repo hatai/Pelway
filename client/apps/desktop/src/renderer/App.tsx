@@ -4,6 +4,6 @@ export interface AppProps {
   locale?: FoundationGreetingProps["locale"];
 }
 
-export function App({ locale }: AppProps) {
+export function App({ locale }: AppProps = {}) {
   return <FoundationGreeting locale={locale} />;
 }

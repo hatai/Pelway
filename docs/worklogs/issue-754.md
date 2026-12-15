@@ -122,3 +122,13 @@
 5. 改善案: `review-pr` の「確かめ方を弱める変更」に、固定文字列を置けない層では近い下位層のテストへ固定ピンを移す判断例を足す。
 
 使ったスキル: implement-issue、write-pull-request、receiving-code-review（repo 外。手順の根拠にはしない）
+
+## 失敗の筋の見直し（round 5）
+
+- 失敗の筋: 本番の入口は `createRoot(root).render(App)` と props を渡さずに呼ぶ。`App` が props なしを受けられないと、起動時に分割代入が TypeError になり画面が描画されない
+  確かめ方: `apps/desktop/src/renderer/App.test.tsx` に、本番と同じく `createRoot(container).render(App)` で props を渡さず描画し、見出しと本文が出ることを確かめる試験を足す
+
+## 失敗の筋（round 3 の最終）
+
+- 失敗の筋: 本番の入口は `createRoot(root).render(App)` と props を渡さずに呼ぶ。`App({ locale }: AppProps)` が props なしを受けられないと、起動時に `Cannot destructure property 'locale' from null or undefined value` の TypeError で画面が描画されない
+  確かめ方: `apps/desktop/src/renderer/App.test.tsx` の `本番と同じ props なしの呼び方で画面を描画する` が `root.render(App)` で見出しと英語本文を確かめる。`scripts/red-check 605c7a970f0eaf3438945685e4e5c2f5ec249f43 --keep client/apps/desktop/src/renderer/App.test.tsx -- bash -c 'cd client && bun install --frozen-lockfile >/dev/null 2>&1 && bun test apps/desktop/src/renderer/App.test.tsx'` は修正前の実装で exit 1 になり同じ TypeError を出した。`App` の引数に `= {}` を付けた修正後は `bun test apps/desktop/src/renderer/App.test.tsx` が exit 0 になる
