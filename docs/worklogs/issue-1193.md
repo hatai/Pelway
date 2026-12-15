@@ -101,3 +101,11 @@
 5. 改善案: fixture 駆動の陰性検査では「準備の成否」「意図した失敗の診断」「意図しない失敗の不在」の 3 つを分ける形を docs/dev-environment.md のテストの指針に短く書くと、同じ漏れを減らせる
 
 使ったスキル: implement-issue
+
+## main との競合の解消（round 5、merge）
+
+main（b9404116670a5e1c2d258d71363cde0d4b2fda0e、merge base 56f349d58613188684c5bf408dd7b3ad63685af0）を merge で取り込んだ。merge commit は b59c586d669d915e18cbb59794cf0ee368c96e3b（merge commit は GitHub App の再署名の対象外のため署名なし）。mise run verify は merge の版で exit 0（script-test: 104 tests ok、Finished in 456.48s）。main 側の変更は PR #1198（mise のピンを 2026.12.0 から 2026.12.9 へ）で、verify.yml・nightly.yml・actions.lock・テストの fixture の版の写しを更新するもの。
+
+競合は scripts/tests/verify-trigger.test.sh の 1 か所だけ。main 側は step のオブジェクト全文を写した fixture（SCRIPT_TEST_STEPS）内の mise の版を 2026.12.9 に更新し、PR 側はその fixture 自体を消して Action の版を actions.lock から、mise の版は setup step から導出する構造検査に置き換えていた。解消は PR 側の構造検査を残した。main 側の意図（テストが mise の版の追随を確かめること）は、導出が workflow の現行の値（v2026.12.9）を読むためそのまま保たれる。fixture 内の版の写しの更新自体は、この PR が fixture の写しをやめる変更と両立しないため残さなかった（導出方式が同じ確認を実行時の値で行う）。docs/dev-environment.md と scripts/tests/worktree-setup.test.sh は自動で両立した。
+
+解消後の検証: scripts/tests/verify-trigger.test.sh・mise-pin.test.sh・pin-inventory.test.sh・worktree-setup.test.sh はすべて単体で ok。依存の版の更新（mise 2026.12.9）があってもテストが落ちないことを実際に確かめられた。
