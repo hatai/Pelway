@@ -38,3 +38,33 @@
 - 失敗の筋: 正本 JSON を誤って書き換える
   確かめ方: `git diff origin/main --stat -- docs/design-system/tokens/` が空であることを確認
 - 外した筋: なし。実装前の筋はすべて最終差分に関係する
+
+## 失敗の筋の見直し（round 2）
+
+- 追加: 参照先のテーマや platform の scope を落とした `var()` が同名変数へすり替わる。生成時に拒否し、クロステーマ参照と base→mobile 参照の fixture で確かめる
+- 追加: `letterSpacingCss` を無視して代理の px 値を出す。fixture と全トークン CSS 試験で確かめる
+- 追加: 全トークン試験が出力 CSS を観測せず中間表だけを見る。`generateThemesCss` の出力を selector ごとに分解して確かめる
+
+## 失敗の筋（round 2 の最終）
+
+- 失敗の筋: 別テーマや base→mobile の参照を名前だけの `var()` に写し、値がすり替わる
+  確かめ方: 2 つの fixture で生成時エラーを確かめ、canonical JSON の全トークン試験が通ることを確認する
+- 失敗の筋: `letterSpacingCss` を無視して DTCG の代理値を出す
+  確かめ方: canonical の `typography.display` が `-0.01em` になる独立した期待値で確かめる
+- 失敗の筋: 中間の変数表は正しくても、出力 CSS のブロックや宣言が欠ける
+  確かめ方: `generateThemesCss` の出力を selector ごとに分解し、全トークンの名前と値を照合する
+- 失敗の筋: 生成 CSS が renderer から読めず、正本 JSON を誤って書き換える
+  確かめ方: desktop build の asset一致と `git diff origin/main --stat -- docs/design-system/tokens/` が空であることを確認する
+- 外した筋: なし。round 1 の筋と round 2 の追加はすべて残す
+
+## 実装者メモ（round 2）
+
+対象 head: a0b8ec13fd8c1a9d18bb58be6b6451286ac05790
+
+1. 詰まった箇所: `client/packages/tokens/src/generate.test.ts`: base→mobile fixture が別名変数で旧実装でも通るため、同名 override に変えた。検査は 2 つの verify が同じログへ書き、終了行を信用できなくなった。
+2. 曖昧だった文: 「nit は、`pelway-review` のレビューの nit のうち行頭に `[文書のずれ]` の印があるものだけを一緒に直し、ほかの nit は直さない」（`.agents/skills/implement-issue/SKILL.md`「Request changes のとき」）
+3. 仮定と解釈: CSS cascade では global は全 scope から見え、同じ theme の base は base と mobile から見え、mobile は mobile からだけ見えると仮定した。scope を保てない参照は値へ黙って直さず生成エラーにし、`letterSpacingCss` は DTCG の代理値を上書きする明示指定と解釈した。
+4. 足りなかった情報・検証手段: 実ブラウザで属性 selector の cascade を確かめる検査は無く、fixture と出力 CSS parser で確認した。verify の多重起動を防ぐ仕組みはない。
+5. 改善案: `.agents/skills/implement-issue/SKILL.md`の「検査してコミットし、行数を確かめてから push する」に「verify のログは round ごとに一意のファイルへ書き、前の run の終了を確かめてから起動する」
+
+使ったスキル: implement-issue、write-pull-request
