@@ -5,28 +5,28 @@ version: 'v0.0.3'
 workflows:
     '.github/workflows/codeql.yml':
         - 'actions/checkout@v7.0.1'
-        - 'github/codeql-action@v4.39.5'
+        - 'github/codeql-action@v4.39.7'
     '.github/workflows/impacted-targets.yml':
         - 'trunk-io/login@v1.0.1'
     '.github/workflows/mise-bump.yml':
         - 'actions/checkout@v7.0.1'
-        - 'jdx/mise-action@v5.4.0'
+        - 'jdx/mise-action@v5.5.0'
     '.github/workflows/nightly.yml':
         - 'actions/cache@v6.1.0'
         - 'actions/checkout@v7.0.1'
-        - 'jdx/mise-action@v5.4.0'
+        - 'jdx/mise-action@v5.5.0'
         - 'jdx/mr-boxington-action@v1.10.0'
     '.github/workflows/notify-grokbot.yml': []
     '.github/workflows/pullfrog.yml':
         - 'actions/checkout@v7.0.1'
-        - 'pullfrog/pullfrog@v0.1.166'
+        - 'pullfrog/pullfrog@v0.1.187'
     '.github/workflows/security-scan.yml':
         - 'actions/checkout@v7.0.1'
-        - 'jdx/mise-action@v5.4.0'
+        - 'jdx/mise-action@v5.5.0'
     '.github/workflows/verify.yml':
         - 'actions/cache@v6.1.0'
         - 'actions/checkout@v7.0.1'
-        - 'jdx/mise-action@v5.4.0'
+        - 'jdx/mise-action@v5.5.0'
         - 'jdx/mr-boxington-action@v1.10.0'
         - 'k1low/octocov-action@v1.5.2'
         - 'trunk-io/analytics-uploader@v3.0.0'
@@ -47,14 +47,14 @@ dependencies:
         commit: 'sha1-3a2844b7e9c422d3c10d287c895573f7108da1b3'
         owner_id: 44036562
         repo_id: 205262760
-    'github/codeql-action@v4.39.5':
-        ref: 'v4.39.5'
-        commit: 'sha1-915412ff23e8b7659517e607487dbeae018f2934'
+    'github/codeql-action@v4.39.7':
+        ref: 'v4.39.7'
+        commit: 'sha1-536ab0cf61cdc964bbc218ac93b5274e7c297b2c'
         owner_id: 9919
         repo_id: 259445878
-    'jdx/mise-action@v5.4.0':
-        ref: 'v5.4.0'
-        commit: 'sha1-3277a0f272901982804abc53abd93520db809be4'
+    'jdx/mise-action@v5.5.0':
+        ref: 'v5.5.0'
+        commit: 'sha1-7e2b3c3d1450331892809a84e22e30e3f52c1e92'
         owner_id: 216188
         repo_id: 738284564
     'jdx/mr-boxington-action@v1.10.0':
@@ -75,9 +75,9 @@ dependencies:
         uses:
             - 'actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3'
             - 'k1low/gh-setup@5fb38d34ea857e5a942b6fe10f1723e55055f6c0'
-    'pullfrog/pullfrog@v0.1.166':
-        ref: 'v0.1.166'
-        commit: 'sha1-f06b548b3709782e60cb21d47a70bf083c82d783'
+    'pullfrog/pullfrog@v0.1.187':
+        ref: 'v0.1.187'
+        commit: 'sha1-bc44c37e9690e536c401fd599953e58ff369c801'
         owner_id: 223181266
         repo_id: 1032749534
     'trunk-io/analytics-uploader@v3.0.0':

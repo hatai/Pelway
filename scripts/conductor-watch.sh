@@ -438,7 +438,7 @@ if levs is not None:
     else:
         done.update(e.get("id") for e in levs if isinstance(e, dict))
     cur["label_seen"] = [e.get("id") for e in levs if isinstance(e, dict) and e.get("id") in done]
-# needs-decision（実装担当の停止の印。#603）が最新の labeled から DECISION_SECS たっても外れない Issue を DECISION overdue で知らせ（同じ labeled_at に 1 回）、指揮役が動いていなければ needs-human に格上げする（#602）
+# needs-decision（指揮役への routing を伴う決定待ちの印）が最新の labeled から DECISION_SECS たっても外れない Issue を DECISION overdue で知らせ（同じ labeled_at に 1 回）、指揮役が動いていなければ needs-human に格上げする（#602）
 DECISION_SECS = 15 * 60
 ESCALATION_MARK = "<!-- conductor-watch-escalation -->"
 ESCALATION_AUTHOR = "pelway-dev[bot]"
@@ -1055,6 +1055,23 @@ for name in reqs:
         req = json.loads(read_request(name))
     except Exception:
         fail(name, "bad-json"); continue
+    if isinstance(req, dict) and req.get("kind") == "resign-alert":
+        # agent-gh-resign の付け替え後検証の食い違い。watch.log の行に出すだけで、
+        # GitHub への書き込みはしない。値はすべて検証してから 1 行に入れる。
+        ok = set(req) == {"kind", "repo", "branch", "reason", "expected", "actual"}
+        repo, br, reason = req.get("repo"), req.get("branch"), req.get("reason")
+        expected, actual = req.get("expected"), req.get("actual")
+        ok = ok and isinstance(repo, str) and re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repo) is not None
+        ok = ok and isinstance(br, str) and re.fullmatch(r"[A-Za-z0-9._/-]{1,200}", br) is not None
+        ok = ok and isinstance(reason, str) and reason in {"head-mismatch", "tree-mismatch"}
+        hexval = r"[0-9a-f]{4,64}|unreadable"
+        ok = ok and isinstance(expected, str) and re.fullmatch(hexval, expected) is not None
+        ok = ok and isinstance(actual, str) and re.fullmatch(hexval, actual) is not None
+        if not ok:
+            fail(name, "bad-resign-alert"); continue
+        print(f"RESIGN alert {repo} {br} reason={reason} expected={expected} actual={actual}", flush=True)
+        record(name, True, kind="resign-alert")
+        continue
     if not isinstance(req, dict) or not set(req) <= {"issue", "item_id", "status"}:
         fail(name, "bad-shape"); continue
     st = req.get("status")
