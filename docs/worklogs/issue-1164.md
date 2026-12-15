@@ -8,12 +8,12 @@
 - 確かめ方法: `git grep -n swe-2-1-high -- scripts/tests/agent-team-config.test.sh agent-team.toml` が何も出さない（実装前は 3 行）
 - 失敗の筋: `scripts/agent-team-config effective hatai` の `agents.devin.models` が `["swe-2-1-high"]` を返す
 - 確かめ方: コマンド出力の JSON を PR 本文に貼る
-- 失敗の筋: `scripts/agent-team-config effective hatai` の `missing` に codex など必須の役が入る（値を変えたことで担当が使えなくなる）
-- 確かめ方: 同コマンドの出力の `missing` が `[]` である
+- 失敗の筋: なし（理由: `missing` は `developers.<login>.use` に Codex が含まれるかで決まり（`scripts/agent-team-config:429`）、Devin のモデルを変えても変わらない。模型変更で起こりうる失敗の筋ではないため、失敗の筋には数えない）
+- 併せて確認したこと: `scripts/agent-team-config effective hatai` の出力の `missing` が `[]` であることを PR 本文に貼る
 
 ## 失敗の筋（最終）
 
-上の 4 つすべてが最終的な差分に関係する。実装中に新たに見つかった筋は無い。
+上の 3 つの失敗の筋すべてが最終的な差分に関係する。`missing` の確認は失敗の筋ではなく併せて確認した事項。実装中に新たに見つかった筋は無い。
 
 ## 実装者メモ（round 1）
 
@@ -22,6 +22,18 @@
 1. 詰まった箇所: なし（`agent-team.toml` 1 行と `scripts/tests/agent-team-config.test.sh` の 2 行を置き換えただけ）
 2. 曖昧だった文: 「`scripts/agent-team-config effective hatai` の JSON の `agents.devin.models`」（Issue #1164 受け入れ条件）。出力は 139 行あるため、PR 本文には `agents.devin` の節と `missing` だけを抜き出して貼る
 3. 仮定と解釈: ローカルの作業ツリーのブランチ `agent/1164-devin-model-swe-2-1-medium` が T3 の割り当てで作成済みだったため、手順 3 で新しいブランチを作らずこのブランチをそのまま使った。`docs/dev-environment.md` の `swe-2-1-high` の記述は対象外のとおり触れていない
+4. 足りなかった情報・検証手段: なし
+5. 改善案: なし
+
+使ったスキル: implement-issue
+
+## 実装者メモ（round 1・`[文書のずれ]` の再対応）
+
+対象 head: ae98eba0c90d54d924c366ce8344a18e4e7daf56
+
+1. 詰まった箇所: `docs/worklogs/issue-1164.md`: `missing` を「値を変えたことで担当が使えなくなる」失敗の筋として書いていたが、`missing` は `developers.<login>.use` で決まり今回の変更では変わらない（codex の指摘）
+2. 曖昧だった文: 「`missing` に codex など必須の役が入る」（この作業ログの実装前の失敗の筋）
+3. 仮定と解釈: PR 本文の「失敗の筋」の 3 番目も同じ誤りなので、同時に「併せて確認したこと」の記述に直す
 4. 足りなかった情報・検証手段: なし
 5. 改善案: なし
 
