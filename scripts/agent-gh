@@ -1305,7 +1305,7 @@ HOOK
         done
       fi
       if ((resign_rc != 0)); then
-        echo "agent-gh: 署名付きコミットへの付け替えに失敗しました（push 自体は成功）。PELWAY_AGENT_PUSH_NAME=<対象 App 名> PELWAY_AGENT_PUSH_EMAIL=<対象 App の email> を付け、push 前のリモート SHA を第 3 引数にして scripts/agent-gh-resign を再実行できます。PELWAY_AGENT_SKIP_RESIGN=1 で止められるのは、skill implement-issue が定める条件に当たるときだけです" >&2
+        echo "agent-gh: 署名付きコミットへの付け替えに失敗しました（push 自体は成功）。agent-gh からの自動実行に失敗したあと、エージェントが scripts/agent-gh-resign を直接再実行しても App 認証は渡らず retry に数えません。skill implement-issue の再署名失敗の停止条件に従ってください。PELWAY_AGENT_SKIP_RESIGN=1 で止められるのは、skill implement-issue が定める条件に当たるときだけです" >&2
         exit 4
       fi
     fi
