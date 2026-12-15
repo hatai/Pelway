@@ -680,10 +680,15 @@ review_repo_flag_skip() {
 }
 
 # review_csv_has <csv> <名前>: コンマ区切りの一覧に名前があるかを判定する。
+# 一覧の文字列全体への部分列一致ではなく、コンマで分けた単一要素との完全一致で判定する。
 review_csv_has() {
-  case ",$1," in
-    *",$2,"*) return 0 ;;
-  esac
+  local csv="$1" name="$2" item
+  local -a items=()
+  [[ -n "$name" ]] || return 1
+  IFS=',' read -r -a items <<< "$csv"
+  for item in "${items[@]}"; do
+    [[ "$item" == "$name" ]] && return 0
+  done
   return 1
 }
 
@@ -1452,7 +1457,7 @@ fi
 # --jq / --template があり、gh の環境を読まれるとトークンが出力に出るため、隔離済みの
 # 一時 GH_CONFIG_DIR の hosts.yml でだけ認証する。書き終えたら token を shell からも外す。
 if [[ "$role" == "review" ]]; then
-  # gh run view --log は未取得のログを XDG_CACHE_HOME/gh に展開する。レビュー用の
+  # gh run view --log は未取得のログの ZIP を XDG_CACHE_HOME/gh に保存する。レビュー用の
   # キャッシュ先も認証設定と同じ一時ディレクトリの下に固定し、EXIT trap で一緒に消す。
   XDG_CACHE_HOME="$GH_CONFIG_DIR/cache-home"
   export XDG_CACHE_HOME

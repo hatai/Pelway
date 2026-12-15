@@ -754,6 +754,14 @@ review_deny review_run_view_web run view 123 --web
 review_deny review_run_view_web_short run view 123 -w
 review_deny review_pr_view_unknown_flag pr view 1073 --future-flag x
 review_deny review_run_view_missing_value run view 123 --job
+# CSV の区切りをまたいだ未知の長名（例: jq,json）は、許可リストの単一要素ではないため拒否する。
+review_deny review_issue_view_comma_long issue view 295 --jq,json .title
+review_deny review_pr_view_comma_long pr view 1073 --jq,json .title
+review_deny review_pr_diff_comma_long pr diff 1073 --exclude,repo README.md
+review_deny review_pr_checks_comma_long pr checks 1073 --interval,jq 30
+review_deny review_pr_checks_comma_bool pr checks 1073 --required,watch=true
+review_deny review_run_list_comma_long_eq run list --json,limit=1
+review_deny review_run_view_comma_long run view 123 --jq,json .databaseId
 
 # 許可したサブコマンドでも、ローカルファイルを読む形は拒否する（#305 round 2）
 review_deny review_pr_view_input pr view 1 --input=/tmp/secret.md
