@@ -1,0 +1,47 @@
+# Issue #754 の作業ログ
+
+## 失敗の筋（実装前）
+
+- 失敗の筋: ja と en でキーの集合やプレースホルダがずれると、片方の言語で文言か変数が欠ける
+  確かめ方: `client/packages/i18n/src/index.test.ts` のキー集合とプレースホルダの検査を `cd client && bun test packages/i18n` で実行する
+- 失敗の筋: Slint 版の画面で使うキーや文言の写し漏れ・写し誤りがあると、Electron 版へ移せない
+  確かめ方: `client/packages/i18n/src/slint-migration.test.ts` で `crates/pelway-client-ui/src/i18n.rs` の `USED_KEYS` と `crates/pelway-client-ui/i18n/{ja,en}/main.ftl` の値を照合する
+- 失敗の筋: 画面の入口が `client/packages/i18n` を通らず文言を直書きすると、文言の一元管理が崩れる
+  確かめ方: `client/apps/desktop/src/renderer/App.test.tsx` で表示文言を確かめ、`git grep -n 'Electron と Octane の土台' client/apps` が空であることを確かめる
+- 失敗の筋: 重複キー・片方の言語だけのキー・プレースホルダの食い違い・未使用キーを検査が見逃す
+  確かめ方: `client/scripts/i18n-check.test.ts` のわざと壊した fixture に対する失敗を `cd client && bun test scripts/i18n-check.test.ts` で確かめる
+- 失敗の筋: JSX のべた書きの文言や文字列の `aria-label` が残り、翻訳されない表示が出る
+  確かめ方: `client/scripts/ui-text-check.test.ts` のわざと壊した fixture に対する失敗を `cd client && bun test scripts/ui-text-check.test.ts` で確かめる
+- 失敗の筋: 全言語での文字の切れ・はみ出しを確かめる手順が無く、長い英語文言で画面を壊す
+  確かめ方: 自動化は happy-dom では実レイアウトを扱えないため、`client/README.md` の手動確認手順をレビューで読む（テストにはしない）
+- 失敗の筋: `client` の検査が `mise run verify` から外れ、文言と lint の検査だけ壊れる
+  確かめ方: `mise.toml` の `client:verify` に検査コマンドを足し、`mise run verify` の終了コードを確かめる
+
+## 失敗の筋（最終）
+
+- 失敗の筋: ja と en でキーの集合やプレースホルダがずれると、片方の言語で文言か変数が欠ける
+  確かめ方: `cd client && bun test packages/i18n`。`packages/i18n/src/index.test.ts` がキー集合・変数代入・初期言語を確かめる
+- 失敗の筋: Slint 版の画面で使うキーや文言の写し漏れ・写し誤りがあると、Electron 版へ移せない
+  確かめ方: `packages/i18n/src/slint-migration.test.ts` が `USED_KEYS` と ftl の値を ja・en とも照合する
+- 失敗の筋: 画面の入口が `client/packages/i18n` を通らず文言を直書きすると、文言の一元管理が崩れる
+  確かめ方: `apps/desktop/src/renderer/App.test.tsx` が ja・en の表示を確かめ、`git grep -n 'Electron と Octane の土台' client/apps` が空であることを確かめる
+- 失敗の筋: 重複キー・片方の言語だけのキー・プレースホルダの食い違い・未使用キーを検査が見逃す
+  確かめ方: `scripts/i18n-check.test.ts` の壊した fixture と、`messages.ts` を一時的に壊して `bun scripts/i18n-check.ts` が exit 1 になる出力で確かめる
+- 失敗の筋: JSX のべた書きの文言や文字列の `aria-label` が残り、翻訳されない表示が出る
+  確かめ方: `scripts/ui-text-check.test.ts` の壊した fixture と、一時ファイルを足して `bun scripts/ui-text-check.ts` が exit 1 になる出力で確かめる
+- 失敗の筋: 全言語での文字の切れ・はみ出しを確かめる手順が無く、長い英語文言で画面を壊す
+  確かめ方: 自動化は happy-dom では実レイアウトを扱えないため、`client/README.md` の「言語ごとの表示確認」をレビューで読む。開発版限定の `PELWAY_UI_LOCALE` は `dev-locale.test.ts` が確かめる
+- 失敗の筋: `client` の文言検査が `mise run verify` から外れ、文言と lint の検査だけ壊れる
+  確かめ方: `mise.toml` の `client:verify` が `i18n-check`・`ui-text-check` を実行し、ルートの `mise run verify` が exit 0 で終わることを確かめる
+
+## 実装者メモ（round 1）
+
+対象 head: 184daa3bbc02f765d0ff2c40bd7593f969c3f943
+
+1. 詰まった箇所: 手順 6: 最初の `mise run verify` はディスク満杯で停止条件に当たり、濱田さんの判断で `target/` が消えて空きが戻ったあと再開した。この sandbox では `/tmp` の所有者が `nobody` で `verify-run.test.sh` が環境起因で落ちるため、最終確認は `/dev/shm` の一時ディレクトリを `TMPDIR` にして行った（`docs/worklogs/issue-1080.md` と同じ切り分け）。`dev-locale.ts` は type-ratchet の `noPropertyAccessFromIndexSignature` に合わせてブラケット参照にした。
+2. 曖昧だった文: 「ftl をそのまま読むか、TS に移すか。実装担当が 2 つを比べて選び、理由を PR 本文に書く。」（Issue #754「未決事項」）
+3. 仮定と解釈: 現行の ftl は単一行で単純な変数だけなので TS へ移す方針で実装した。言語切替 UI は対象外だが、手動確認のための開発版限定 `PELWAY_UI_LOCALE` は範囲内と解釈した。ADR 0014 の依存の向きに合わせ、renderer は `@pelway/i18n` を直接読まず `packages/ui` の `FoundationGreeting` 経由にした。未使用キーの判定では Slint の `USED_KEYS` も使用とみなした。
+4. 足りなかった情報・検証手段: 実レイアウトを計る Electron E2E はまだ無く、happy-dom ではクリップを判定できないため `client/README.md` の手動手順にした。
+5. 改善案: `docs/client-ui-testing.md` の「5. この文書の試験で確かめられないもの」に「#762 の E2E 後は言語ごとのクリップ確認を自動化する」を足す。
+
+使ったスキル: implement-issue、write-pull-request、tdd（seam: パッケージ境界と検査スクリプト）、`.agents/skills/diagnosing-bugs`（verify 失敗の切り分け）
