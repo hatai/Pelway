@@ -1,6 +1,6 @@
 # cratesio-mcp の監査と計測: 29 tool はすべて読み取り専用、計測で観測した外部通信は 5 host
 
-調査の対象は Issue #1122（親 #1085 の「Rust エージェント向けツールの監査と試行」の cratesio-mcp）。joshrotenberg/cratesio-mcp v0.7.0 をコード監査し、隔離 worktree でビルドして計測した。採用の決定と本流への組み込みはしていない（決定は試行の数字を見て hatai が行う）。§6 で判断を仰いだ 3 点のうち Q2・Q3 は hatai の決定で済み、Q1 は決定時の問いの範囲では監査を通す決定が出た。決定の後に判明した OSV の送信項目と redirect の扱いを含めた通否は hatai の確認待ちである。試行用の binary（§1.10）と登録の手順書（§4）を用意した。Devin による試行は hatai の手作業のあとに行う。
+調査の対象は Issue #1122（親 #1085 の「Rust エージェント向けツールの監査と試行」の cratesio-mcp）。joshrotenberg/cratesio-mcp v0.7.0 をコード監査し、隔離 worktree でビルドして計測した。採用の決定と本流への組み込みはしていない（決定は試行の数字を見て hatai が行う）。§6 で判断を仰いだ 3 点のうち Q2・Q3 は hatai の決定で済み、Q1 は 2026-12-15 の決定更新で、当初の問いに挙げた差と OSV の追加送信項目について確定した。redirect 先を制限しない挙動と caller の入力内容の確認は決定済みの範囲に含めず、運用上の注意として残る。試行用の binary（§1.10）と登録の手順書（§4）を用意した。Devin による試行は hatai の手作業のあとに行う。
 
 ## 結論
 
@@ -17,7 +17,7 @@
 | 依存の既知の問題 | pinned な Cargo.lock の serde_json 1.0.149 に RustSec 3 件。yank 済みの pin-project-lite 0.2.16 を含む | §1.8 |
 | 試行用 binary | hatai の決定どおり pinned な source から自前 build した。system の OpenSSL に link するので `LD_LIBRARY_PATH` も登録項目の `env` も要らない。sha256 は、この host では toolchain と system の gcc の組に対応して変わることが観測された（2026-12-11 は `caa769ac…`、gcc の更新後の 2026-12-12 は `b93a6f20…`） | §1.10 |
 
-推奨（§5）: 限定つきで Devin による試行に進む価値はある。使うのは実在・版・yank・metadata・feature・依存の照会に限る。脆弱性の通知とドキュメントの tool は判断に使わない。§6 の Q2・Q3 は hatai の決定で済んだ。Q1 は決定時の問いの範囲では監査を通す決定が出たが、決定後に判明した送信項目と redirect の扱いを含めた通否は hatai の確認待ちである（§6）。
+推奨（§5）: 限定つきで Devin による試行に進む価値はある。使うのは実在・版・yank・metadata・feature・依存の照会に限る。脆弱性の通知とドキュメントの tool は判断に使わない。§6 の Q2・Q3 は hatai の決定で済んだ。Q1 は 2026-12-15 の決定更新で、当初の問いに挙げた差と OSV の追加送信項目について確定した。redirect 先を制限しない挙動と caller の入力内容の確認は決定済みの範囲に含めず、運用上の注意として残る（§6）。
 
 ## 報告の読み取り
 
@@ -291,7 +291,12 @@ hatai の決定（[Issue #1122 の決定コメント](https://github.com/hatai/P
 - 初期 URL の host は固定でも、redirect 先は制限されていない。crates.io・OSV・docs.rs の応答が別 host へ redirect した場合、client はその先へ接続しうる（§1.3）。
 - 調査側は「製品データや秘密は送られない」と確認した立場を取り下げた。tool は caller の入力が公開情報かどうかを検査しない（§1.3）。
 
-これらの追加事実を含めて監査を通すかは、hatai の確認待ちである。hatai の Q1 の決定は、決定時の問いに挙げた差を通すものとして扱い、追加事実まで承認済みとは扱わない。
+hatai の Q1 決定の更新（[Issue #1122 の判断記録](https://github.com/hatai/Pelway/issues/1122#issuecomment-7727006845)、[PR #1130 の判断記録](https://github.com/hatai/Pelway/pull/1130#issuecomment-7727007361)、2026-12-15 16:18 JST）:
+
+- OSV へ送る項目は crate 名に加え、追加で判明した ecosystem・advisory ID・条件により page token も送信可とする。
+- 報告書 PR #1130 は、この更新後の決定に沿って確定し、レビューを進めてよい。
+
+この更新で Q1 の通否は、当初の問いに挙げた差と OSV の追加送信項目について確定した。redirect 先を制限しない挙動と caller の入力内容の確認は、2026-12-15 の判断記録に触れられていない。したがって、この報告ではそれらを Q1 の決定済みの範囲に含めず、事実と運用上の注意として残す。
 
 ## 7. 未解決の問い・未検証
 
@@ -334,7 +339,7 @@ hatai の決定（[Issue #1122 の決定コメント](https://github.com/hatai/P
 
 ## 手順上の注記
 
-- 監査で字義との差（§6 の Q1）が出た時点で止めずに計測まで進めた。差は公開 registry への問い合わせの範囲で、計測を無駄にする種類ではないと読んだため。通否の判断は §6 で仰ぎ、決定時の問いの範囲では監査を通す決定が出た。決定後に判明した追加事実を含めた通否は hatai の確認待ちである。
+- 監査で字義との差（§6 の Q1）が出た時点で止めずに計測まで進めた。差は公開 registry への問い合わせの範囲で、計測を無駄にする種類ではないと読んだため。通否の判断は §6 で仰ぎ、2026-12-15 の決定更新で、当初の問いに挙げた差と OSV の追加送信項目について確定した。redirect 先を制限しない挙動と caller の入力内容の確認は決定済みの範囲に含めず、運用上の注意として残る。
 - 調査の成果物は worktree の外の `/tmp/opencode/i1122/` に置いた（write の tool は worktree の外に書けない。sandbox は `/tmp` への書き込みを許す）。
 - GitHub からの読み取りは `scripts/agent-gh dev api`（GET）と `scripts/agent-gh dev release download` だけにした。素の `gh`・`git clone` は使っていない。追記: 試行用 binary の再現手順（§1.10）を確かめるときに、GitHub の archive を `curl` で取得した（2026-12-11 に 1 回、2026-12-12 に 1 回）。
 - 第三者の code を sandbox の中で実行した: 依存 crate の build script と proc-macro、build した server、および upstream の release binary（発見だけ）。
