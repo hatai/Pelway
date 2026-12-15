@@ -50,3 +50,21 @@
 5. 改善案: docs/dev-environment.md の「ジョブ構成」に「集約は static の success を必須とし、残りの 5 ジョブは success か skipped のときだけ成功とする」を足す
 
 使ったスキル: implement-issue
+
+## 失敗の筋（round 3 の最終）
+
+- postgres image の抽出をサブシェルで行うと、抽出失敗を示す failures の更新が親へ残らず、片側の workflow から image が取れない入力でも残りの片側だけで成功する。値は親シェルの変数へ返し、抽出失敗は stderr と非 0 で呼び出し側へ返す
+- shell を指定しない workflow step の既定は pipefail なしの bash -e なので、pipefail 付きで失敗注入すると、CI では後段の成功に隠れる pipe による失敗をテストだけが失敗と誤認する。採取と失敗注入を bash -e に揃え、pipe の変異を陰性に足す
+- static 以外の 5 入力は skipped を許すが、static だけは success が必須という非対称な契約は、failure・cancelled・空値だけでは試せない。static=skipped を success 扱いにする変異を検出するため、static=skipped の入力を明示して終了コード 1 を確かめる
+
+## 実装者メモ（round 3）
+
+対象 head: ff6d220e312715d72cc66d48d1cef1f1d25335a8
+
+1. 詰まった箇所: scripts/tests/pin-inventory.test.sh: bash のコマンド置換では関数内の配列更新が親へ残らないため、値の返し方を stdout から呼び出し側変数への代入へ変えた
+2. 曖昧だった文: 「lint と test の採取・失敗注入を CI と同じシェルオプションで実行し、パイプラインでの結果伝播の違いも確かめる」（Codex round 2 の must-fix）
+3. 仮定と解釈: shell を指定しない Linux の step の既定は pipefail なしの bash -e と解釈し、workflow から取り出した run の観測・失敗注入・Detect の実行をすべて bash -e に揃えた。pipe を使った変異は検査がそれを検出できることの陰性として扱う
+4. 足りなかった情報・検証手段: pin-inventory が自分の抽出失敗を確かめる入口がなく、repo root を引数で差し替えられるようにして fixture root を使う自己検査を足した
+5. 改善案: GitHub Actions の shell 既定（shell: bash の有無で pipefail が変わる）を docs/dev-environment.md の workflow 契約に短く書くと、同じ読み違いを減らせる
+
+使ったスキル: implement-issue
