@@ -105,3 +105,15 @@
 5. 改善案: `.agents/skills/write-issue/SKILL.md` の「受け入れ条件の書き方」に「不可視文字が構文を無効化している場合は、除去後の描画と許可する構文エスケープを分けて書く」を足す
 
 使ったスキル: `.agents/skills/implement-issue`, `.agents/skills/write-pull-request`, `.agents/skills/command-team`
+
+## 実装者メモ（round 3 の `[文書のずれ]` nit 再対応）
+
+対象 head: 7205f03634c3621cd3fb7f26c8c5c6a3274ffd12
+
+1. 詰まった箇所: 手順 9: codex の approve の nit に `[文書のずれ]` の印が 1 件残り、PR 本文「既存の検証」の `pr-size: +107 / -0` がどの SHA の結果か不明とされた。PR 本文だけの修正でスキル本文とコードは変えないが、メモのコミットで head が動くため、pr-size の値は新しい head で実測し直して SHA とあわせて明記する
+2. 曖昧だった文: 「有効な Approve のレビュー（複数の担当ならその全員）の nit に、行頭が `[文書のずれ]` のものが残っていれば、`pr ready` の前に直す」（`.agents/skills/implement-issue/SKILL.md` 手順 9「Approve のとき」）
+3. 仮定と解釈: PR 本文だけを直す再対応でも手順 5・6 をやり直し、メモのコミットを push してレビューを再委託すると解釈した。メモだけのコミットで head が動くためレビューのやり直しになるが、印の nit が残る限り同じ流れで直す決まりに従う。この再対応はレビューのラウンド数に数えず、effort も上げない
+4. 足りなかった情報・検証手段: pr-size の値と対象 SHA の対応づけ。コミット後・push 前に `mise run pr-size` を実行し、出力の値を新しい head の SHA とあわせて PR 本文に書く手順で補う
+5. 改善案: `.agents/skills/write-pull-request/SKILL.md` の検証の書き方に「検証コマンドの数値結果には対象の SHA を併記する」を足す
+
+使ったスキル: `.agents/skills/implement-issue`, `.agents/skills/write-pull-request`
