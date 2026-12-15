@@ -1,0 +1,32 @@
+# Issue #1193 の作業ログ
+
+## 失敗の筋（実装前）
+
+- 失敗の筋: postgres の image digest が workflow の正本で更新されても、script test 側に写した digest が古いまま残り、実害のない依存更新で `mise-pin.test.sh` だけが落ちる
+  確かめ方: `bash scripts/tests/pin-inventory.test.sh` で、正本から実行時に取り出した digest が `scripts/tests/` に複写されていないことを確かめる。実装前は `scripts/tests/mise-pin.test.sh` の複写を検出して失敗する
+- 失敗の筋: workflow の run 本文を base64 や全文一致でテストへ写すと、振る舞いが正しいままの文言修正や依存更新でも `verify-trigger.test.sh` が落ちる。逆に全文一致を外しただけでは `|| true` や出力差し替えを見逃す
+  確かめ方: `bash scripts/tests/verify-trigger.test.sh`。run を workflow から取り出して stub の `mise`・`git` で実行し、docs-only の真偽両方と fallback の観測結果を確かめる。変異ケースでは検査が失敗することを確かめる
+- 失敗の筋: GitHub Action の版を workflow ではなくテストへ写すと、actions.lock と workflow を正しく更新した依存更新 PR で script test が落ちる
+  確かめ方: `bash scripts/tests/verify-trigger.test.sh`・`bash scripts/tests/trunk-nextest-upload.test.sh`・`bash scripts/tests/trunk-impacted-targets-upload.test.sh` が、期待する `uses` を `.github/workflows/actions.lock` から導出して照合する
+- 失敗の筋: digest の複写を外すときに services.postgres の構造検査まで外すと、digest なしの mutable tag・ポートや health check の変更を通してしまう
+  確かめ方: `bash scripts/tests/mise-pin.test.sh` の既存 negative fixture（digest 欠落・env 変更・ports 変更）が引き続き失敗し、実 workflow では nightly と verify coverage の image が一致することを確かめる
+
+## 失敗の筋（最終）
+
+- postgres の digest が正本側だけ更新されても、テストは image の digest 付きの形と 2 つの workflow の一致だけを見るため壊れない。digest なしの mutable tag、env・ports・options の変更、nightly と verify coverage の食い違いは失敗する
+- workflow の run 本文は写さず、workflow から取り出して stub で実行する。docs-only の真偽、fallback、集約ジョブの結果伝播を壊す変更は失敗する
+- Action の版は actions.lock から導出するため、lock と workflow をそろえた依存更新では壊れず、lock と workflow の食い違いでは失敗する
+- 棚卸しで残した fixture・契約上の固定値は、依存の正本を写したものではない。行動そのものを固定するものなので、依存更新で追随する対象にしない
+
+## 実装者メモ（round 1）
+
+対象 head: 9777e391a49fdfe967f8e6cac84f27669bd3f2df
+
+1. 詰まった箇所: 手順 6: `mise run verify` の `client:bootstrap` が bun の既定キャッシュ `/home/hatai/.bun/install/cache/` への書き込みで EROFS になった。変更を重ねない `scripts/red-check HEAD -- mise run client:bootstrap` でも同じ失敗を再現したため環境起因と切り分け、キャッシュだけを worktree 内の無視パス `target/bun-cache` に向けて verify をやり直した
+2. 曖昧だった文: 「postgres の digest の正本（PR #1186 でピンが付け替えられた箇所の正本側）だけを変更し」（Issue #1193「受け入れ条件」）
+3. 仮定と解釈: postgres の正本は nightly.yml と verify.yml の 2 か所にあり、片方だけの変更は付け忘れとして検出すべきと解釈した。受け入れ条件 2 は両方を同じ値へ変える一時変更で確認し、片方だけ壊す場合は受け入れ条件 3 の失敗確認に使う。`pullfrog` コメントも同じ読み替えを推奨していた
+   指揮役の `Assigned:` 行がこのスレッドの指示に無いため、PR 本文の `Implementer:` は skill の文面どおり `agent=devin model=unknown effort=unknown` にする
+4. 足りなかった情報・検証手段: 読み取り専用の sandbox で bun のキャッシュを検証用に worktree 内へ移す既定の方法が docs/dev-environment.md に無かった
+5. 改善案: docs/dev-environment.md の「client の検査」に「sandbox で `/home/hatai/.bun/install/cache` が読み取り専用のときは `BUN_INSTALL_CACHE_DIR` を worktree 内の無視パスに向ける」を足す
+
+使ったスキル: implement-issue、write-pull-request、`.agents/skills/diagnosing-bugs`（verify 失敗の切り分け）
