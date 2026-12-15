@@ -39,8 +39,36 @@ mise run client:verify      # 整形・lint・型検査・試験（mise run veri
 bun fmt            # 整形する（検査だけなら bun fmt --check）
 bun run lint       # canary の bun lint
 bun check          # 型検査
+bun scripts/i18n-check.ts    # 文言カタログの検査
+bun scripts/ui-text-check.ts # JSX と利用者に見える属性のべた書き文言の検査
 bun test           # 試験
 ```
+
+## 画面の文言
+
+画面に出す文言は `packages/i18n` のカタログにキーで置き、`message(locale, key, values)` で引く。`packages/i18n/src/messages.ts` の Slint 由来の値は `crates/pelway-client-ui/i18n/{ja,en}/main.ftl` と同じで、画面で使うキーとの一致は `packages/i18n/src/slint-migration.test.ts` が検査する。文言を足すときは ja・en の両方へ同じキーと同じプレースホルダで入れ、画面か部品からそのキーを参照する。
+
+`mise run client:verify`（したがって `mise run verify`）は次を検査する。
+
+- ja・en 間のキー差、空の文言、プレースホルダ差、ソース上の重複キー、未使用キー
+- `apps/desktop/src/renderer` と `packages/ui` での JSX の文言のべた書きと、文字列で書いた `aria-label`・`alt`・`placeholder`・`title`
+
+## 言語ごとの表示確認
+
+文言のはみ出しとクリップは自動計測ではなく、画面を開いて確認する。`PELWAY_UI_LOCALE` は開発版だけで使う確認用の上書きで、Chromium の `--lang` に渡る。製品版では OS・ブラウザの言語を使う。
+
+```bash
+PELWAY_UI_LOCALE=ja mise run client:dev
+PELWAY_UI_LOCALE=en mise run client:dev
+```
+
+それぞれ次を確認する。
+
+- 画面に出る文言が指定した言語になっている
+- 初期のウィンドウサイズで、文言が切れていない・重なっていない・はみ出していない
+- ウィンドウを狭めたときも、意図した折り返し以外のクリップ・重なり・横方向のはみ出しがない
+
+問題を見つけたときは、言語・ウィンドウサイズ・見え方が分かるスクリーンショットを添えて直すか Issue に残す。
 
 ## TypeScript の型エラーラチェット
 

@@ -1,5 +1,9 @@
-import { Greeting } from "@pelway/ui";
+import { FoundationGreeting, type FoundationGreetingProps } from "@pelway/ui";
 
-export function App() {
-  return <Greeting title="Pelway" message="Electron と Octane の土台が動いています。" />;
+export interface AppProps {
+  locale?: FoundationGreetingProps["locale"];
+}
+
+export function App({ locale }: AppProps) {
+  return <FoundationGreeting locale={locale} />;
 }
