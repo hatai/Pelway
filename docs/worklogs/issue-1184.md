@@ -80,7 +80,7 @@
 
 ## 実装者メモ（round 3）
 
-対象 head: 0fd8962805119f1525570b21ab9fa56678ef2289
+対象 head: 1b08b5593d18a8cdc85a4d637591794e6e2fca5a
 
 1. 詰まった箇所: 手順 4: gh v2.105.0 の `pkg/cmd/api/fields.go` を読み、`[ref][]` と `[ref]=x` のような空の先頭要素を持つキーが top-level の `ref` への代入になることを確かめた。追加した 6 件の拒否試験は `scripts/red-check e1f3be9bea78d32899b06f418ef1aa4028531467 --keep scripts/tests/agent-gh.test.sh -- bash scripts/tests/agent-gh.test.sh` で exit 1 と各 `FAIL dev_rejects_workflow_dispatch_*`・`fnox or gh was called` を確かめた。実装後の単体試験では、help の文言に入れたバッククォートが shell のコマンド置換として解釈されて `help_long`・`help_short` が失敗したため、help ではバッククォートを外した
 2. 曖昧だった文: Codex の must-fix は「dispatch に渡せるフィールドの形を絞る」までで、許可する field の集合は指定されていなかった。入力名の文字集合も指定されていなかった
