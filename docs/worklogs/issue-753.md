@@ -59,9 +59,9 @@
 
 ## 実装者メモ（round 2）
 
-対象 head: a0b8ec13fd8c1a9d18bb58be6b6451286ac05790
+対象 head: 2fd32ab68ac4fd6353946cc3126cf1eb8e336ea7
 
-1. 詰まった箇所: `client/packages/tokens/src/generate.test.ts`: base→mobile fixture が別名変数で旧実装でも通るため、同名 override に変えた。検査は 2 つの verify が同じログへ書き、終了行を信用できなくなった。
+1. 詰まった箇所: `client/packages/tokens/src/generate.test.ts`: base→mobile fixture が別名変数で旧実装でも通るため、同名 override に変えた。検査は 2 つの verify が同じログへ書き、終了行を信用できなくなった。検証ログの warning から未使用 helper に気付き、最終コミットで除いた。
 2. 曖昧だった文: 「nit は、`pelway-review` のレビューの nit のうち行頭に `[文書のずれ]` の印があるものだけを一緒に直し、ほかの nit は直さない」（`.agents/skills/implement-issue/SKILL.md`「Request changes のとき」）
 3. 仮定と解釈: CSS cascade では global は全 scope から見え、同じ theme の base は base と mobile から見え、mobile は mobile からだけ見えると仮定した。scope を保てない参照は値へ黙って直さず生成エラーにし、`letterSpacingCss` は DTCG の代理値を上書きする明示指定と解釈した。
 4. 足りなかった情報・検証手段: 実ブラウザで属性 selector の cascade を確かめる検査は無く、fixture と出力 CSS parser で確認した。verify の多重起動を防ぐ仕組みはない。
