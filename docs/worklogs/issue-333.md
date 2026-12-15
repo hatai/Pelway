@@ -110,3 +110,15 @@ PR-2 は 1 本で追加 1622 行（`mise run pr-size`）になり上限（800 �
 5. 改善案: `crates/pelway-http/tests/demo_server.rs` の `http()` の読み取りの期限（2 秒）は、`mise run verify` で並列に走ると負荷で超えることがある。期限を長くするか、起動口の ready 待ちを確実にする
 
 使ったスキル: implement-issue、write-pull-request、ja-text-communication
+
+## 実装者メモ（round 5 / PR-2a）
+
+対象 head: 29b8a330df90f073a63520672a35e380c6742c93
+
+1. 詰まった箇所: 手順 9「Approve のとき」: `[文書のずれ]` の nit だけの修正なので round には数えず、ラウンドサマリーは round 3 のままにした（head `ee73bd12` の codex・claude の approve の 2 件）。変更は作業ログ 53 行目の旧試験名 1 か所
+2. 曖昧だった文: 「[文書のずれ] の nit だけを直す回は round に数えない（skill implement-issue の手順 9。ラウンドサマリーの round は今のまま）。」（開発リードの指示 2026-12-16 02:3x JST）
+3. 仮定と解釈: claude のレビュー（6353028677）の `[文書のずれ]` のうち、作業ログの round 4 メモ（ラウンドサマリーが無いという指摘）と PR 本文・タイトルの指摘は、レビューの投稿後に前回の round 3 で投稿・更新済みなので変えていない。印の無い nit（`http://127.0.0.1:0` を受け付けること）は直していない
+4. 足りなかった情報・検証手段: 現 head の CI の結果は check-runs API で確かめた（`.agents/skills/implement-issue/required-checks` は pass を返すが、成否と run の URL は API から読む）。head `ee73bd12` は run 49560814078 で `mise run verify` と `pr-size` が success
+5. 改善案: `docs/agents/implement-issue-details.md` の「修正依頼の round」に、PR 本文の CI の記述は push 後に check-runs API で確かめてから書くことを書く
+
+使ったスキル: implement-issue、write-pull-request、ja-text-communication
