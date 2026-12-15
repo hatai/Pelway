@@ -2,6 +2,9 @@
 import { resolve } from "node:path";
 import { defineConfig } from "electron-vite";
 import { octane } from "octane/compiler/vite";
+import { writeThemesCss } from "@pelway/tokens/write-themes-css";
+
+writeThemesCss(resolve(import.meta.dirname, "src/renderer/generated/tokens.css"));
 
 export default defineConfig({
   main: {
