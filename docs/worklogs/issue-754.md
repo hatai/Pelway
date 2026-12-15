@@ -163,3 +163,15 @@
   確かめ方: `client/README.md`・`docs/adr/0014-desktop-client-electron.md`・`client/bunfig.toml`・`client/scripts/canary-bun.ts`・`mise.toml` から canary 版という説明が無いことを grep で確かめる
 - 失敗の筋: 英語カタログと移行元の英語 ftl に `AI staff` が残ると、用語集の `AI Bot` と画面の呼称がずれたまま TypeScript 側へ移る
   確かめ方: `packages/i18n/src/index.test.ts` の `英語カタログに用語集の AI Bot の表記が入っている` を足し、修正前は `ai-bot-label` が `AI staff` で exit 1、ftl とカタログを `AI Bot` にそろえたあとは `bun test packages/i18n` が exit 0 になることを確かめる。`slint-migration.test.ts` が ftl とカタログの一致を確かめる
+
+## 実装者メモ（round 5 の `[文書のずれ]` nit 再対応）
+
+対象 head: db00253487d3b1c4f2eb3e4695f73f9c72d8014d
+
+1. 詰まった箇所: 手順 9: `AI staff` は移行元の英語 ftl と一致していたが、`GLOSSARY.md` は正本と UI の語彙を `AI Bot` に揃えると書くため、移行の忠実性と用語統一が衝突した。UI 側の正本に合わせ、英語 ftl・TypeScript カタログ・固定の存在確認を同じ値に直した。
+2. 曖昧だった文: 「`GLOSSARY.md:8` の `AI Bot` 表記と揃える場合は、値を照合する移行テストに合わせて両カタログを更新してください。」（Codex review run 7737495242）
+3. 仮定と解釈: `DMs · AI staff` は複数形にせず `DMs · AI Bot` とし、用語集の表記を保つと解釈した。`canary-bun.ts` のファイル名と関数名は nit が説明文のずれなので変えず、説明だけ安定版の npm `bun` 包みに合わせた。
+4. 足りなかった情報・検証手段: 移行元 ftl が用語集とずれているときに、移行テストの一致を保ったまま用語を正す手順が無かった。英語カタログの固定の存在確認を先に red にしてから直した。
+5. 改善案: `GLOSSARY.md` の「AI Bot」に「英語 UI の呼称にも同じ表記を使う」を足す。
+
+使ったスキル: `.agents/skills/implement-issue`、`.agents/skills/write-pull-request`、receiving-code-review（repo 外。手順の根拠にはしない）
