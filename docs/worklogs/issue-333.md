@@ -111,3 +111,15 @@ PR-2 は 1 本で追加 1622 行（`mise run pr-size`）になり上限（800 �
   確かめ方: `fake-pelway-server.test.ts` の「thread_root を保存し、同じ投稿者・ID の再投稿は内容がすべて同じときだけ既存を返す」
 - 失敗の筋: エラーの JSON の形とステータス（405・空配列）が実サーバーと違い、通信層がエラーコードや空一覧の処理を誤って検証する
   確かめ方: `fake-pelway-server.test.ts` の「無いチャンネルは 404、無い workspace のチャンネル一覧は 200 の空配列、経路に無いメソッドは 405」と、各試験が `{"code": "..."}` の本文を照合すること
+
+## 実装者メモ（round 1 / PR-2a2）
+
+対象 head: 94f86a495c665af8c41d5219ab68ba5379d23026
+
+1. 詰まった箇所: 手順 6: 最初の push は pr-size ゲートで止まった（`branch.<名>.gh-merge-base` が無いため base を origin/main として +880 / -18 と数えた）。hatai の決定でホスト側の `.git/config` に `branch.agent/333-client-fake-server.gh-merge-base = agent/333-client-foundation` が設定されてから通った。`mise run pr-size` は base が origin/main なので積み上げ PR ではそのまま使えず、`bash scripts/pr-size.sh --base origin/agent/333-client-foundation` で測った
+2. 曖昧だった文: 「外した偽サーバーとその試験を、round 1 の must-fix への対応（実サーバーに合わせた actor とページ引数の検証、冪等の照合、POST 本文の検証、エラー本文・ステータスの形）を保ったまま足す。」（開発リードの指示 2026-12-15 20:1x JST）
+3. 仮定と解釈: 偽サーバーの GET の解析は実サーバーの `query_param`・`pct_decode` と同じにした（`+` はデコードしない、UTF-8 として無効なら 400）。claude のレビューは `actor=+` を偽サーバーが「空白として通す」例に挙げるが、実サーバーでは `+` は空白にならず空でない actor として 200 になる（`crates/pelway-http/src/lib.rs` の `query_param_decoded` の注釈）ので、実サーバーに合わせて 200 を試験で固定した。`FetchLike` は `@pelway/contracts` に置いたまま（偽サーバーと PR-2b の通信層の両方が使う）
+4. 足りなかった情報・検証手段: 修正前の偽サーバーはこのブランチの歴史に無いため、否定の試験がそれで落ちることは `scripts/red-check e49dae40b3b13990a1e9aae2fb48795e8f516cf1 --keep client/test/fake-pelway-server.test.ts`（PR #891 のレビュー対象の head）で確かめた。`mise run verify` は既定の TMPDIR だと #692 で exit 1 になるため `TMPDIR=/dev/shm` で実行した
+5. 改善案: `.agents/skills/implement-issue/SKILL.md` の手順 6 に「積み上げ PR の新規ブランチの最初の push の前に `branch.<名>.gh-merge-base` が要る。実装担当の sandbox では書けないのでホスト側で設定してもらう」を書く
+
+使ったスキル: implement-issue、write-pull-request、ja-text-communication
