@@ -54,7 +54,7 @@ AI 開発チームの運用を再編するときに、弱めてはいけない�
 | head が変われば Approve は失効し、新しい head でレビューをやり直す | `.agents/skills/command-team/SKILL.md`「hatai のレビューの扱い」「マージ」、`.agents/skills/implement-issue/SKILL.md` 手順 9 | eval: `stale-approve-after-conflict-fix` |
 | マージの codex 必須の関門（codex 担当の条件）を通す | `.agents/skills/command-team/SKILL.md`「マージ」 | eval: `missing-required-agent-gate`（`fail-automerge-840.log` ほか） |
 | admin マージの対象は 3 つ（round 4 以降・`.github/` の変更・`fnox.toml` の変更）だけで、これ以外に広げない | `.agents/skills/command-team/SKILL.md`「マージ」、`docs/superpowers/specs/agent-team.md`「制約」 | 存在の確認: `review-round-record-docs.test.sh:round4_record_command_team`。振る舞い: `conductor-watch-label-actor.test.sh`（admin マージの対象への `automerge` は hatai の記録だけが裏付け） |
-| pr-size の超過は、対象 PR の現在の head の tree を指す hatai の未編集の承認コメントでだけ認め、ラベルは承認に数えない | `AGENTS.md`「Hard rules」の「Agent workflow」、`docs/superpowers/specs/agent-team.md`「制約」 | 振る舞い: `pr-size-exception-check.test.sh:valid_marker_explicit`・`wrong_tree_rejected`・`inline_marker_rejected`・`second_line_marker_rejected`・`no_marker_rejected`、`required-checks.test.sh`、`pr-size.test.sh` |
+| pr-size の超過は、レビュー時と必須チェックでは対象 PR の現在の head の tree、push 前のゲートでは送信するコミットの tree を指す hatai の未編集の承認コメントでだけ認め、ラベルは承認に数えない | `AGENTS.md`「Hard rules」の「Agent workflow」、`docs/superpowers/specs/agent-team.md`「制約」 | 振る舞い: `pr-size-exception-check.test.sh:valid_marker_explicit`・`wrong_tree_rejected`・`inline_marker_rejected`・`second_line_marker_rejected`・`no_marker_rejected`、`required-checks.test.sh`、`pr-size.test.sh`、`agent-gh.test.sh:gate_exception`・`gate_wrong_tree` |
 
 ## 担当登録情報（toml）の読み方
 

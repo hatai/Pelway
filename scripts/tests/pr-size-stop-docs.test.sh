@@ -72,6 +72,21 @@ check command_team_exception .agents/skills/command-team/SKILL.md \
   'PR がまだ無いときは例外を選ばず分割を推薦する' \
   'pr-size の超過を認めることと split-plan の採否は hatai が決める' \
   '指揮役はどちらも単独では承認しない'
+
+# tree の照合先を、レビュー時（PR 上の現在の head）と push 前（送信するコミット）に分けて書く。
+check agents_pr_size_tree_scope AGENTS.md \
+  'At review time, its tree SHA must match the tree of the PR' \
+  'Before pushing an over-limit commit to an existing PR' \
+  '`scripts/agent-gh-pr-size-gate` checks the tree of the commit being pushed'
+check command_team_marker_tree .agents/skills/command-team/SKILL.md \
+  'git rev-parse <push する head SHA>^{tree}'
+check triage_pr_size_tree_scope docs/agents/triage-labels.md \
+  'at review time its tree SHA must match the tree of the PR head, and before a push the gate checks it against the commit being pushed'
+check invariants_pr_size_tree_scope docs/agents/invariants.md \
+  'レビュー時と必須チェックでは対象 PR の現在の head の tree' \
+  'push 前のゲートでは送信するコミットの tree'
+check decisions_pr_size_tree_scope docs/agents/decisions.md \
+  '<!-- pr-size-exception tree=<push する head の tree SHA> -->'
 # 分割の手順の本文は skill command-team から詳細文書へ移した（Issue #945）。骨格には止まる条件を残す。
 check command_team_split_stop .agents/skills/command-team/SKILL.md \
   'base が main でない PR にはレビュースレッドを立てず、`automerge` も付けない'

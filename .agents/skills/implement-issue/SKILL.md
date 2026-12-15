@@ -47,7 +47,7 @@ AI 開発チームの実装担当が、GitHub Issue 1 件を Draft PR 1 本に�
 | 作業に `.github/workflows/` の変更と push が必要で、`pelway-dev` に Workflows 権限が無く push が拒否された（権限があれば自分で push する。`docs/superpowers/specs/agent-team.md` の「制約」） | 必要な変更の内容と、拒否されたときのエラー文。人間が行う |
 | sandbox が操作を拒否した（worktree 外への書き込み・実行・ネットワークなど） | 止められた操作とコマンド、エラー文。抜け道（`systemd-run`・`nohup`・別のシェル等）は使わない |
 | `mise run verify` が `No space left on device` で失敗した | 失敗したコマンドとエラー文、`df -h ~/.t3/worktrees/Pelway` の出力 |
-| `scripts/agent-gh` の push 後の自動再署名が失敗した。App の認証を保った手動 retry の経路が無いため、直接再実行は retry に数えない | push の stderr と再署名の終了コード、対象 branch・head、App の認証を保った手動 retry の経路が無いこと |
+| `scripts/agent-gh` の push 後の自動再署名が失敗した。App の認証を保った手動 retry の経路が無いため、直接再実行は retry に数えない | `scripts/agent-gh` の終了コードと再署名失敗の stderr、対象 branch・head、App の認証を保った手動 retry の経路が無いこと |
 | 委託したレビューが `failed` で、`error:` が `設定の不備:` で始まる（レビュー担当の環境の確認で外したツールが残っている。skill `review-pr` の「決まり」）。再委託しない | `error:` の行と、委託した担当。`.agents/skills/implement-issue/review-exceptions.md` の「投稿後の `設定の不備:` の記録（無効記録）」で確かめた投稿の有無（投稿前と確認／記録を残した（記録の内容）／投稿を特定できず `review: unknown` で記録） |
 | 委託の結果を投稿に結び付けられない（手順 9: 報告を受けた実行の投稿が 0 件・2 件以上・状態の不一致のまま、または報告を待つ実行が無いのに、現在の head に報告を受けた実行の投稿でない `pelway-review[bot]` の `APPROVED`・`CHANGES_REQUESTED` の投稿（どの実行にも結び付かない投稿と、報告を確かめられない実行の投稿）が残る。PR にも `needs-human` を付ける） | 委託記録の ID と担当、見つかった投稿の id・`commit_id`・`state`・末尾行。報告を受けた実行の投稿でない投稿が残るときは、hatai にその投稿の dismiss を頼むこと（`.agents/skills/implement-issue/review-exceptions.md` の「結び付かない投稿の取り消し」） |
 | 手順 8 の helper `required-checks` が、実行し直しても続けて 3（判定できない）を返した | 2 回の実行の標準エラー出力と、対象の PR 番号 |
@@ -188,7 +188,7 @@ mise run pr-size
 scripts/agent-gh dev git push origin HEAD
 ```
 
-- 再署名は `scripts/agent-gh` の push 後に自動で行われる。push 自体が成功して再署名に失敗したとき、`scripts/agent-gh-resign` をエージェントが直接再実行しても App のトークンは渡らないため、その実行は同じ branch と head に対する retry に数えない。人間の `gh` ログインが見える環境で直接再実行することも禁止する。現在は App の認証を保ったまま手で retry する経路がないため、自動の再署名が失敗したら retry せず、「止まる条件」の表の再署名失敗の行に従って `needs-human` で止まる。初回と retry の 2 回連続で失敗したとき、または再署名が技術的に不可能と分かっているときだけ、`PELWAY_AGENT_SKIP_RESIGN=1` を付けて push してよい。使ったときは、失敗の evidence（終了コードと stderr の該当行など）と理由を実装者メモまたは PR 本文に書く。GitHub API で表現できない commit が署名なしのまま残る場合は manual skip ではなく technical limitation として扱う。
+- 再署名は `scripts/agent-gh` の push 後に自動で行われる。push 自体が成功して再署名に失敗したとき、`scripts/agent-gh-resign` をエージェントが直接再実行しても App のトークンは渡らないため、その実行は同じ branch と head に対する retry に数えない。人間の `gh` ログインが見える環境で直接再実行することも禁止する。現在は App の認証を保ったまま手で retry する経路がないため、自動の再署名が失敗したら retry せず、「止まる条件」の表の再署名失敗の行に従って `needs-human` で止まる。初回と retry の 2 回連続で失敗したとき、または再署名が技術的に不可能と分かっているときだけ、`PELWAY_AGENT_SKIP_RESIGN=1` を付けて push してよい。使ったときは、失敗の evidence（`scripts/agent-gh` の終了コードと再署名失敗の stderr の該当行など）と理由を実装者メモまたは PR 本文に書く。GitHub API で表現できない commit が署名なしのまま残る場合は manual skip ではなく technical limitation として扱う。
 - ローカルのブランチ名が PR ブランチと違うとき（別名の作業ツリーで引き継いだとき）は、push の前に詳細文書の「手順 6 の詳細」の「ローカルのブランチ名が PR ブランチと違うとき」を読む（実装コミットと実装者メモの両方の push 先を `HEAD:<PRブランチ>` に置き換える）。
 - 修正の round では、push の前の段で PR ブランチの remote の先端をもう一度 fetch し、修正の間にまた進んでいれば（`scripts/agent-gh dev git merge-base --is-ancestor origin/<ブランチ> HEAD` が非 0）、詳細文書の「手順 6 の詳細」の「push の前に PR ブランチの remote の先端が進んでいたとき」のとおり merge で取り込む。rebase や force push はしない。
 - `mise run verify` の出力は 1 万行を超え、手元で約 2〜3 分かかる（ビルドのキャッシュが冷えているときや他のビルドと競合するときは 20 分を超える）。コマンドの時間制限を 10 分（600 秒）にするか、バックグラウンドで実行して完了の通知を待つ。出力はファイルに書き出し、全部は読まない。読むのは終了コード、`grep -nE 'FAIL|ERROR' <scratchpad>/verify.log` の行、最後の要約の行（`tail -n 3 <scratchpad>/verify.log`。通れば `Finished in <秒>s`）だけにする。

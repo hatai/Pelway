@@ -152,3 +152,24 @@
 - `export TMPDIR=/dev/shm MISE_JOBS=1; mise run verify` → exit 0（`Finished in 670.08s`）
 - `mise run pr-size` → exit 0（`pr-size: +180 / -39（追加の上限 800、削除の上限 2000）`）
 - `scripts/agent-gh dev git push origin HEAD:agent/852-agents-md-clarity` → exit 0（8e4c5ea72ac31cf98fb57c49b8d11a97a8de2c59 を push し、automatic re-sign で f2f14ab82bac0da2e3e2ba2154eec2d0ee5f895f に付け替え。`PELWAY_AGENT_SKIP_RESIGN=1` は使わなかった）
+
+## 失敗の筋（round 3 の nit 再対応の最終）
+
+- 失敗の筋: 文書ごとに権限の主体（hatai・指揮役・実装担当）を違う意味に読める表現が残り、pr-size exception や split-plan を指揮役が単独承認すると読める。
+  確かめ方: 「確認方法/検証」の 3 に引用した `AGENTS.md` の文と、`docs/superpowers/specs/agent-team.md`・`.agents/skills/command-team/SKILL.md` の該当文をレビュー担当が読んで意味を判定する。wording pin は `scripts/tests/pr-size-stop-docs.test.sh` で presence check として実行済み。
+- 失敗の筋: push 前のゲートとレビュー時の例外承認で「現在の head」の指す対象を取り違え、送信コミットの tree と PR 上の head の tree を混同する。
+  確かめ方: 「確認方法/検証」の 3 に引用した `AGENTS.md`・command-team・`docs/agents/triage-labels.md`・`docs/agents/invariants.md`・`docs/agents/decisions.md` の照合対象をレビュー担当が読んで判定する。wording pin は `scripts/tests/pr-size-stop-docs.test.sh` で presence check として実行済み。
+- 失敗の筋: plain `gh` の例外を広く書きすぎ、board 操作・conductor marker・`actions.lock` 以外まで例外と読める。
+  確かめ方: 「確認方法/検証」の 4 に引用した `AGENTS.md` と `docs/superpowers/specs/agent-team.md` の文をレビュー担当が読んで判定する。
+- 失敗の筋: split-plan の目印を hatai 作でも編集後のものまで信頼し、分割表の範囲を投稿後に変えられる。
+  確かめ方: 「確認方法/検証」の 4 に引用した未編集条件と、`.agents/skills/implement-issue/SKILL.md` の REST 照合をレビュー担当が読んで判定する。
+- 失敗の筋: `needs-decision` を実装担当の通常停止のラベルと読める記述、または Issue の格上げ経路と PR-only の対象外が分からない記述が残る。
+  確かめ方: 「確認方法/検証」の 5 に引用した operational-label の表の行をレビュー担当が読んで判定する。
+- 失敗の筋: `PELWAY_AGENT_SKIP_RESIGN=1` を無条件の回避手段と読める文が残る。
+  確かめ方: 「確認方法/検証」の 6 に引用した `AGENTS.md` の文と、`.agents/skills/implement-issue/SKILL.md` の停止条件・evidence の手順をレビュー担当が読んで判定する。
+- 失敗の筋: main の #877 で再署名が current push range に限定されたあとも、実行できない retry を案内し、認証のない失敗を 2 回目の失敗に数えて署名省略を許す。
+  確かめ方: 「確認方法/検証」の 6 に引用した retry の運用をレビュー担当が読み、`scripts/agent-gh` の stderr の案内と突き合わせる。
+- 失敗の筋: `scripts/agent-gh` が再署名 helper の終了コードを外に返さないのに、実装担当が「再署名の終了コード」を記録しようとして、停止時の evidence が取れないか実際の終了コードと食い違う。
+  確かめ方: 「確認方法/検証」の 6 に引用した停止条件と evidence の文をレビュー担当が読み、`scripts/agent-gh` の再署名失敗時の終了コード 4 と stderr の案内と突き合わせる。
+- 失敗の筋: 作業ログの最終版の失敗の筋と PR 本文の失敗の筋が食い違い、レビュー担当がどちらを最終版として読むか判断できず、同じ文書のずれが次の round に残る。
+  確かめ方: `docs/worklogs/issue-852.md` の `## 失敗の筋（round 3 の nit 再対応の最終）` と PR 本文の「失敗の筋」が同じ項目を持つことをレビュー担当が読んで判定する。
