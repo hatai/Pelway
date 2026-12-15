@@ -1,5 +1,9 @@
 # Issue #754 の作業ログ
 
+## 分割に伴う範囲の整理
+
+この作業ログは Issue 全体の記録とする。PR A はカタログ・画面反映・`lang`・`PELWAY_UI_LOCALE`・表示確認手順を対象とし、`client/scripts/i18n-check.ts`・`client/scripts/ui-text-check.ts`・両検査の試験・`client:verify` への組み込みは PR B の対象である。round 1 と round 2 の記録には分割前の一体実装の内容が残るため、検査スクリプトに関わる筋は PR B で確かめる。
+
 ## 失敗の筋（実装前）
 
 - 失敗の筋: ja と en でキーの集合やプレースホルダがずれると、片方の言語で文言か変数が欠ける
@@ -45,6 +49,17 @@
 5. 改善案: `docs/client-ui-testing.md` の「5. この文書の試験で確かめられないもの」に「#762 の E2E 後は言語ごとのクリップ確認を自動化する」を足す。
 
 使ったスキル: implement-issue、write-pull-request、tdd（seam: パッケージ境界と検査スクリプト）、`.agents/skills/diagnosing-bugs`（verify 失敗の切り分け）
+
+## 失敗の筋の見直し（round 2）
+
+- 失敗の筋: 表示する言語と描画の根の `lang` がずれると、スクリーンリーダーが英語の文言を日本語の音声で読む
+  確かめ方: `packages/ui/src/FoundationGreeting.test.tsx` と `apps/desktop/src/renderer/App.test.tsx` で ja・en それぞれの表示文言と `lang` の一致を確かめる
+- 失敗の筋: カタログキーと同じ文字列の `id`・`aria-labelledby` があるだけで未使用キーの検査を通り、実際には参照されないキーが残る
+  確かめ方: `scripts/i18n-check.test.ts` で `message(locale, key)` の参照だけを数えることを確かめる
+- 失敗の筋: 括弧や条件式で文字列を包むと JSX 文言検査をすり抜け、翻訳されない表示が残る
+  確かめ方: `scripts/ui-text-check.test.ts` で括弧と条件式の両枝を失敗にすることを確かめる
+- 失敗の筋: テストに表示文言を重複して書くと、受け入れ条件の `git grep -n 'Electron と Octane の土台' client/apps` が空にならない
+  確かめ方: `apps/desktop/src/renderer/App.test.tsx` が `packages/ui` 経由の文言取得を使い、同じ grep が空であることを確かめる
 
 ## 失敗の筋（round 2 の最終）
 
