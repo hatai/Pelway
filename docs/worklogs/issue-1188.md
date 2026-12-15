@@ -17,14 +17,14 @@
 
 - 失敗の筋: `pull_request` で author が `renovate[bot]` / `dependabot[bot]` のとき、script-test の failure・cancelled・空結果を集約ジョブの失敗に含めると、依存更新 PR が更新と無関係な script-test の失敗で止まる。
   確かめ方: `bash scripts/tests/verify-trigger.test.sh` の `aggregate-renovate-script-test-failure`、`aggregate-dependabot-script-test-cancelled`、`aggregate-renovate-script-test-empty` が終了コード 0 を期待して通ること。あわせて `.github/workflows/verify.yml` の `Check results` を読み、script-test の結果だけを独立して緩和することを確認する。
-- 失敗の筋: 緩和の条件がイベント名だけまたは author だけだと、人間の PR・main への push・`workflow_dispatch` でも script-test の失敗を見逃す。
+- 失敗の筋: 緩和の条件がイベント名だけまたは author だけだと、人間の PR・main への push・`trunk-merge/**` への push・`workflow_dispatch` でも script-test の失敗を見逃す。
   確かめ方: `bash scripts/tests/verify-trigger.test.sh` の人間 author の 3 ケースと、`aggregate-push-author-bot-script-test-failure`、`aggregate-dispatch-author-bot-script-test-failure` が終了コード 1 を期待して通ること。
 - 失敗の筋: script-test と一緒に `static`・`lint`・`test` の失敗まで緩和すると、bot PR の核の検査が必須でなくなる。
   確かめ方: `bash scripts/tests/verify-trigger.test.sh` の `aggregate-bot-static-failure`、`aggregate-bot-lint-failure`、`aggregate-bot-test-failure` が終了コード 1 を期待して通ること。
 - 失敗の筋: bot PR で script-test を集約から外したことが分からないと、レビューと QA が失敗の記録を見落とす。
-  確かめ方: `.github/workflows/verify.yml` の `Check results` が bot PR の緩和時に `::warning::` を出すことを読む。warning の出力は `Check results` を workflow から取り出して単独実行した確認で確かめ、`scripts/tests/verify-trigger.test.sh` の harness は終了コードを確かめる。
+  確かめ方: `.github/workflows/verify.yml` の `Check results` が bot PR で script-test の結果を緩和し、核のチェックを通ったときに `::warning::` を出すことを読む。warning の出力は `Check results` を workflow から取り出して単独実行した確認で確かめ、`scripts/tests/verify-trigger.test.sh` の harness は終了コードを確かめる。
 - 失敗の筋: workflow の配線だけ変えて `docs/dev-environment.md` の集約ルールを更新しないと、文書と実装が食い違う。
-  確かめ方: `docs/dev-environment.md` の「規約：CI とローカルで同じ検査を行う」と「ジョブ構成」を読み、bot PR の例外と `static` / `lint` / `test` の必須維持が書かれていることを確認する。
+  確かめ方: `docs/dev-environment.md` の「規約：CI とローカルで同じ検査を行う」と「ジョブ構成」を読み、bot PR の例外、`static` の `success` 必須、`lint` / `test` の必須維持が書かれていることを確認する。
 
 ## 実装者メモ（round 1）
 
@@ -47,5 +47,17 @@
 3. 仮定と解釈: 4 件の nit は workflow の判定を変えず、文書と確認手順の食い違いだけを直す round と解釈した。既存の「失敗の筋」の記述の修正も `docs/worklogs/` 配下の記録なので、round 2 の実装者メモと同じ独立したコミットに入れる
 4. 足りなかった情報・検証手段: PR 本文の「検証後の差分」はローカルのテストで確かめられないため、`git diff <検証 sha>..<head> --stat` の結果に合わせて本文を更新する。bot が author の実際の pull_request イベントは引き続きマージ前には実行できない
 5. 改善案: `docs/agents/implement-issue-details.md`の「手順 7 の詳細」に「検証後の差分には、未コミットだった実装者メモの追加自体も含めて書く」を足す
+
+使ったスキル: implement-issue、receiving-code-review、ja-text-communication
+
+## 実装者メモ（round 3）
+
+対象 head: 9b91f5d8c074248a323b97fb0919a1fcc183e909
+
+1. 詰まった箇所: `.agents/skills/implement-issue/SKILL.md` 手順 9: 集約ジョブが warning を出す条件を、script-test の緩和だけでなく核のチェックを先に通った場合と分けて書く必要があった。あわせて、round 2 で直した PR 本文と `docs/dev-environment.md` の区別を `## 失敗の筋（最終）` にも反映する必要があった
+2. 曖昧だった文: 「script-test のジョブ自体は実行し、失敗は集約ジョブの warning に残す」（round 2 までの `docs/dev-environment.md`「規約：CI とローカルで同じ検査を行う」）
+3. 仮定と解釈: round 3 の指摘も workflow の判定を変えず、warning が出る条件と作業ログの列挙の文書上の食い違いだけを直す round と解釈した。`static`・`lint`・`test` の失敗では `Check results` が warning の行より先に終了するため、warning は「bot PR で script-test の結果を緩和し、核のチェックを通ったとき」に出ると読んだ。`docs/dev-environment.md` の修正は実装コミットに入れ、`docs/worklogs/issue-1188.md` の修正は round 3 の実装者メモと同じ独立したコミットに入れる
+4. 足りなかった情報・検証手段: warning の行に届かない終了経路は harness の fixture ではなく `.github/workflows/verify.yml` の `Check results` の分岐順を読んで確かめた。`bash scripts/tests/verify-trigger.test.sh` → `verify-trigger: ok`。bot が author の実際の pull_request イベントは引き続きマージ前には実行できない
+5. 改善案: `.agents/skills/write-pull-request/SKILL.md`の「リスクとセキュリティへの影響」に「ログや warning を対応に書くときは、その行に届かない早期終了の経路を実装で確かめる」を足す
 
 使ったスキル: implement-issue、receiving-code-review、ja-text-communication
