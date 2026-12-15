@@ -93,7 +93,7 @@ jobs:
           cache: false
 
       - name: Assert mise version
-        run: bash scripts/assert-mise-version.sh 2026.12.0
+        run: bash scripts/assert-mise-version.sh 2026.12.9
 
       - name: Trust project config
         run: mise trust
@@ -162,7 +162,7 @@ jobs:
           cache: false
 
       - name: Assert mise version
-        run: bash scripts/assert-mise-version.sh 2026.12.0
+        run: bash scripts/assert-mise-version.sh 2026.12.9
 
       - name: Trust project config
         run: mise trust
@@ -217,7 +217,7 @@ jobs:
           cache: false
 
       - name: Assert mise version
-        run: bash scripts/assert-mise-version.sh 2026.12.0
+        run: bash scripts/assert-mise-version.sh 2026.12.9
 
       - name: Trust project config
         run: mise trust
