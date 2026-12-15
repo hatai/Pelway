@@ -114,3 +114,18 @@
 - `scripts/agent-gh dev git push origin HEAD:agent/852-agents-md-clarity` → exit 0（`75e34d94bd724e1f5dc0e53f6588354aa6361c67` → `81a703550c43ea9b20e1ae682f7de08ba3daf085`）
 - automatic re-sign は `今回 push した範囲に署名済みと署名なしのコミットが混在しているため、この push は署名なしのままにします` を出し、範囲を書き換えなかった。merge commit と main 側コミットを含む push の technical limitation であり、`PELWAY_AGENT_SKIP_RESIGN=1` は使わなかった
 - `scripts/agent-gh dev pr view 1074 --json headRefOid` → `81a703550c43ea9b20e1ae682f7de08ba3daf085`
+
+## 失敗の筋（round 3 の最終）
+
+- 失敗の筋: 文書ごとに権限の主体（hatai・指揮役・実装担当）を違う意味に読める表現が残り、pr-size exception や split-plan を指揮役が単独承認すると読める。
+  確かめ方: PR 本文「確認方法/検証」の 3 に引用した `AGENTS.md` の文と、`docs/superpowers/specs/agent-team.md`・`.agents/skills/command-team/SKILL.md` の該当文をレビュー担当が読んで意味を判定する。wording pin は `scripts/tests/pr-size-stop-docs.test.sh` で presence check として実行済み。
+- 失敗の筋: plain `gh` の例外を広く書きすぎ、board 操作・conductor marker・`actions.lock` 以外まで例外と読める。
+  確かめ方: PR 本文「確認方法/検証」の 4 に引用した `AGENTS.md` と `docs/superpowers/specs/agent-team.md` の文をレビュー担当が読んで判定する。
+- 失敗の筋: split-plan の目印を hatai 作でも編集後のものまで信頼し、分割表の範囲を投稿後に変えられる。
+  確かめ方: PR 本文「確認方法/検証」の 4 に引用した未編集条件と、`.agents/skills/implement-issue/SKILL.md` の REST 照合をレビュー担当が読んで判定する。
+- 失敗の筋: `needs-decision` を実装担当の通常停止のラベルと読める記述が残る。
+  確かめ方: PR 本文「確認方法/検証」の 5 に引用した operational-label の表の行をレビュー担当が読んで判定する。
+- 失敗の筋: `PELWAY_AGENT_SKIP_RESIGN=1` を無条件の回避手段と読める文が残る。
+  確かめ方: PR 本文「確認方法/検証」の 6 に引用した `AGENTS.md` の文と、`.agents/skills/implement-issue/SKILL.md` の停止条件・evidence の手順をレビュー担当が読んで判定する。
+- 失敗の筋: main の #877 で再署名が current push range に限定されたあとも、実行できない retry を案内し、認証のない失敗を 2 回目の失敗に数えて署名省略を許す。
+  確かめ方: PR 本文「確認方法/検証」の 6 に引用した retry の運用をレビュー担当が読み、`scripts/agent-gh` の stderr の案内と突き合わせる。
