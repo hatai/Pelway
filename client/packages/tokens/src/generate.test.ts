@@ -186,10 +186,6 @@ function token(value: unknown, css: string, pelway: Obj = {}): Obj {
   return { $value: value, $extensions: { pelway: { css, ...pelway } } };
 }
 
-function dimension(value: number, unit = "px"): Obj {
-  return { value, unit };
-}
-
 test("テーマごとの base と mobile override を CSS ブロックに出す", () => {
   const fixture = {
     $extensions: { pelway: { themes: ["light", "dark"], cssPrefix: "--pw-" } },
