@@ -3,4 +3,3 @@ out/
 dist/
 junit.xml
 type-ratchet-baseline.json.lock
-apps/desktop/src/renderer/generated/

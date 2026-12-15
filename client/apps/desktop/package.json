@@ -12,7 +12,6 @@
     "@octanejs/electron": "catalog:",
     "@pelway/contracts": "workspace:*",
     "@pelway/core": "workspace:*",
-    "@pelway/tokens": "workspace:*",
     "@pelway/ui": "workspace:*",
     "octane": "catalog:"
   },
