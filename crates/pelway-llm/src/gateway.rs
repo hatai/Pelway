@@ -297,12 +297,12 @@ impl HttpMiddleware for BearerHook {
         Box::pin(async move {
             let token = self.0.token().map_err(|e| {
                 // io::Error で包む: error.rs はこれを未送信に分類する。
-                TransportError::instance(std::io::Error::other(e.to_string()))
+                TransportError::permanent(std::io::Error::other(e.to_string()))
             })?;
             // SecretToken は Debug に出ない。値はここ（送信直前）だけで使う。
             let value: HeaderValue = format!("Bearer {}", token.expose())
                 .parse()
-                .map_err(TransportError::from)?;
+                .map_err(TransportError::permanent)?;
             headers.insert(http::header::AUTHORIZATION, value);
             Ok(())
         })
