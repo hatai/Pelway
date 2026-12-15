@@ -26,6 +26,17 @@
 - 失敗の筋: `packages/core` が DOM・Electron・`packages/contracts` 以外の workspace の包みを import してしまう。
   確かめ方: `git grep -n -E "from ['\"](@pelway/(ui|tokens|i18n|desktop)|electron)" client/packages/core` が何も出さないこと。
 
+## 失敗の筋（round 2 の最終）
+
+- 失敗の筋: コメント本文の長さをバイト数や UTF-16 の単位で数え、絵文字・国旗・結合文字を含む 4000/4001 コードポイントの境目を誤る。
+  確かめ方: `client/packages/core/src/contract.test.ts` を `cd client && bun test packages/core` で実行し、Rust と同じ入力と期待値で確かめる。
+- 失敗の筋: JavaScript の `replace` の置換記号や JavaScript・Rust の空白集合の違いで、経路生成とコメント検査が Rust の契約とずれる。
+  確かめ方: `client/packages/core/src/contract.test.ts` の置換記号を含む ID・U+0085・U+FEFF の試験と、`client/packages/core/src/approval.test.ts` の保存要求の有無で確かめる。
+- 失敗の筋: 承認の確認で新しい冪等キーを作る、確認間隔を誤る、409/422 後に自動再送する、コメント欄の読み取り専用の条件を誤る。
+  確かめ方: `client/packages/core/src/approval.test.ts` を同じコマンドで実行し、Rust の状態機械の試験と同じ系列で確かめる。
+- 失敗の筋: `packages/core` が DOM・Electron・`packages/contracts` 以外の workspace の包みを import してしまう。
+  確かめ方: `git grep -n -E "from ['\"](@pelway/(ui|tokens|i18n|desktop)|electron)" client/packages/core` が何も出さないこと。
+
 ## 実装者メモ（round 1）
 
 対象 head: cdc19798840cdee68d21951d6702f6fb780adb55
