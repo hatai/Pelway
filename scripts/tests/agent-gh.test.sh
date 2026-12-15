@@ -101,9 +101,19 @@ if [[ -n "${CALL_LOG:-}" ]]; then
 else
   log_file="$(cat "$test_root/current-call-log" 2>/dev/null || printf '%s\n' "$test_root/default-call.log")"
 fi
-{ printf 'GH_TOKEN=%s\n' "${GH_TOKEN:-}"; printf 'GH_CONFIG_DIR=%s\n' "${GH_CONFIG_DIR:-}"; printf 'GH_HOST=%s\n' "${GH_HOST:-}"; printf 'GH_ENTERPRISE_TOKEN=%s\n' "${GH_ENTERPRISE_TOKEN:-}"; printf 'GH_FORCE_TTY=%s\n' "${GH_FORCE_TTY:-}"; printf 'GH_PAGER=%s\n' "${GH_PAGER:-}"; printf 'PAGER=%s\n' "${PAGER:-}"; printf 'GH_NO_UPDATE_NOTIFIER=%s\n' "${GH_NO_UPDATE_NOTIFIER:-}"; printf 'GH_TELEMETRY=%s\n' "${GH_TELEMETRY:-}"; printf 'DO_NOT_TRACK=%s\n' "${DO_NOT_TRACK:-}"; printf 'ARGS=%s\n' "$*"; } >"$log_file"
-# review 名義は GH_CONFIG_DIR/hosts.yml でトークンを受け取る。環境の全体も残す
-[ -z "${GH_CONFIG_DIR:-}" ] || cat "$GH_CONFIG_DIR/hosts.yml" >"$log_file.hosts" 2>/dev/null || :
+{ printf 'GH_TOKEN=%s\n' "${GH_TOKEN:-}"; printf 'GH_CONFIG_DIR=%s\n' "${GH_CONFIG_DIR:-}"; printf 'XDG_CACHE_HOME=%s\n' "${XDG_CACHE_HOME:-}"; printf 'GH_HOST=%s\n' "${GH_HOST:-}"; printf 'GH_ENTERPRISE_TOKEN=%s\n' "${GH_ENTERPRISE_TOKEN:-}"; printf 'GH_FORCE_TTY=%s\n' "${GH_FORCE_TTY:-}"; printf 'GH_PAGER=%s\n' "${GH_PAGER:-}"; printf 'PAGER=%s\n' "${PAGER:-}"; printf 'GH_NO_UPDATE_NOTIFIER=%s\n' "${GH_NO_UPDATE_NOTIFIER:-}"; printf 'GH_TELEMETRY=%s\n' "${GH_TELEMETRY:-}"; printf 'DO_NOT_TRACK=%s\n' "${DO_NOT_TRACK:-}"; printf 'ARGS=%s\n' "$*"; } >"$log_file"
+# review 名義は GH_CONFIG_DIR/hosts.yml でトークンを受け取る。起動時点の mode も残す。
+# run view のログ cache は review ではこの一時ディレクトリの下に固定される。空でも書けることを
+# fixture 側で確かめるため、正しく隔離されたときだけ cache ファイルを作る。環境の全体も残す。
+if [[ -n "${GH_CONFIG_DIR:-}" && -e "$GH_CONFIG_DIR/hosts.yml" ]]; then
+  cat "$GH_CONFIG_DIR/hosts.yml" >"$log_file.hosts" 2>/dev/null || :
+  stat -c %a "$GH_CONFIG_DIR/hosts.yml" >"$log_file.hosts-mode" 2>/dev/null || :
+fi
+if [[ -n "${GH_CONFIG_DIR:-}" && "${XDG_CACHE_HOME:-}" == "$GH_CONFIG_DIR"/* ]] &&
+  mkdir -p "$XDG_CACHE_HOME/gh" 2>/dev/null &&
+  printf 'cache probe\n' >"$XDG_CACHE_HOME/gh/probe" 2>/dev/null; then
+  printf 'CACHE_PROBE=ok\n' >>"$log_file"
+fi
 env >"$log_file.env"
 # pr-size の例外の照会（#642）: 呼び出しを呼び出し先ファイルの指すログに追記し、応答ファイルを返す。
 # 環境変数は env -i で消毒されるゲートの中でも使えるよう、応答と失敗の指定はファイルに置く（#701）。
@@ -204,7 +214,8 @@ expect_log() {
 # expect_review_auth <name>: review の gh がトークンを環境変数ではなく一時 GH_CONFIG_DIR/hosts.yml で受け取り、
 # 終了後に設定ディレクトリが消えたことを確かめる。
 expect_review_auth() {
-  local name="$1" log="$ROOT/$1.log" cfgdir v
+  local name="$1" log="$ROOT/$1.log" cfgdir cachedir v
+  [[ "$RC" == 0 ]] || failures+=("$name: exit $RC, want 0 ($OUT)")
   [[ "$(head -n1 "$log" 2>/dev/null)" == "GH_TOKEN=" ]] || failures+=("$name: GH_TOKEN in gh env")
   [[ -s "$log.env" ]] || failures+=("$name: gh env not recorded")
   ! grep -qF -- 'review-token' "$log.env" 2>/dev/null || failures+=("$name: review token in gh env")
@@ -212,7 +223,11 @@ expect_review_auth() {
     ! grep -q "^$v=" "$log.env" 2>/dev/null || failures+=("$name: inherited $v reaches gh")
   done
   grep -qF 'oauth_token: review-token' "$log.hosts" 2>/dev/null || failures+=("$name: hosts.yml lacks review token")
+  [[ "$(cat "$log.hosts-mode" 2>/dev/null)" == "600" ]] || failures+=("$name: hosts.yml mode not 600")
   cfgdir="$(sed -n 's/^GH_CONFIG_DIR=//p' "$log" 2>/dev/null | head -1)"
+  cachedir="$(sed -n 's/^XDG_CACHE_HOME=//p' "$log" 2>/dev/null | head -1)"
+  [[ -n "$cfgdir" && "$cachedir" == "$cfgdir/cache-home" ]] || failures+=("$name: XDG_CACHE_HOME not isolated")
+  grep -q '^CACHE_PROBE=ok$' "$log" 2>/dev/null || failures+=("$name: empty review cache not writable")
   [[ -n "$cfgdir" && ! -e "$cfgdir" ]] || failures+=("$name: GH_CONFIG_DIR left behind")
 }
 
@@ -660,6 +675,15 @@ run review_gh_run_list review run list --limit 1
 expect_review_auth review_gh_run_list
 expect_log review_gh_run_list "ARGS=run list --limit 1"
 
+# run list の -w は --workflow（ブラウザー起動ではない）なので許す。
+run review_gh_run_list_workflow_short review run list -w verify --limit 1
+expect_review_auth review_gh_run_list_workflow_short
+expect_log review_gh_run_list_workflow_short "ARGS=run list -w verify --limit 1"
+
+run review_gh_pr_checks_watch review pr checks 1073 --required --watch --interval 30
+expect_review_auth review_gh_pr_checks_watch
+expect_log review_gh_pr_checks_watch "ARGS=pr checks 1073 --required --watch --interval 30"
+
 run review_gh_run_view review run view 123 --log-failed
 expect_review_auth review_gh_run_view
 expect_log review_gh_run_view "ARGS=run view 123 --log-failed"
@@ -712,6 +736,25 @@ review_deny review_pr_review_repo_short pr -R hatai/Pelway review 1 --approve --
 review_deny review_pr_review_repo_attached pr -Rhatai/Pelway review 1 --approve --body-file /tmp/secret.md
 # subcommand の前に来る分からないフラグは拒否側に倒す
 review_deny review_pr_unknown_flag_before pr --verbose review 1 --approve --body-file -
+# 閲覧系は必要な引数の正の許可リストで検査する。ブラウザー起動の --web / -w、
+# 束ね書きに紛れた -w、端末制御を有効にする指定、知らないフラグ、値のないフラグは
+# トークン発行前に拒否する。
+review_deny review_issue_view_web issue view 295 --web
+review_deny review_issue_view_web_short issue view 295 -w
+review_deny review_issue_view_web_cluster issue view 295 -cw
+review_deny review_pr_view_web pr view 1073 --web
+review_deny review_pr_view_web_short pr view 1073 -w
+review_deny review_pr_diff_web pr diff 1073 --web
+review_deny review_pr_diff_web_short pr diff 1073 -w
+review_deny review_pr_diff_escape pr diff 1073 --allow-escape-sequences
+review_deny review_pr_checks_web pr checks 1073 --web
+review_deny review_pr_checks_web_short pr checks 1073 -w
+review_deny review_pr_checks_web_cluster pr checks 1073 -wi 30
+review_deny review_run_view_web run view 123 --web
+review_deny review_run_view_web_short run view 123 -w
+review_deny review_pr_view_unknown_flag pr view 1073 --future-flag x
+review_deny review_run_view_missing_value run view 123 --job
+
 # 許可したサブコマンドでも、ローカルファイルを読む形は拒否する（#305 round 2）
 review_deny review_pr_view_input pr view 1 --input=/tmp/secret.md
 review_deny review_issue_view_body_file issue view 1 --body-file /tmp/secret.md
@@ -724,6 +767,8 @@ review_deny review_git_plain git status
 review_deny review_git_readonly_log git log --oneline -1
 review_deny review_git_readonly_show git show HEAD
 review_deny review_git_readonly_diff git diff HEAD
+review_deny review_git_readonly_grep git grep pattern HEAD
+review_deny review_git_readonly_blame git blame scripts/agent-gh
 review_deny review_git_ls_remote git ls-remote origin
 review_deny review_git_fetch git fetch origin main
 review_deny review_git_global_config git -c core.pager=cat log -1
@@ -1462,10 +1507,23 @@ RC=$?
 [[ "$(cat "$PUSH_DIR/hook-mark" 2>/dev/null)" == "$(cd "$PUSH_DIR/shared/precheck" && pwd -P)" ]] || failures+=("cdpath_orig_hook: original pre-push did not reach the CDPATH dir")
 [[ "$(remote_ref agent/cdpath_hook)" == "$(work_git rev-parse HEAD)" ]] || failures+=("cdpath_orig_hook: remote ref not updated")
 
-# 6. review では git をすべて拒否する。push 形も fnox / git を呼ばず、remote は変わらない。
+# 6. review では git をすべて拒否する。push 形も fnox / gh / git を呼ばず、remote は変わらない。
+# 本物の git に委譲する前に呼び出しを記録する wrapper を使い、拒否が git 起動より前にあることも確かめる。
 setup_push_repo review_push
 (cd "$PUSH_DIR/work" && as 'pelway-review[bot]' commit -q --allow-empty -m r1)
-PELWAY_AGENT_SKIP_RESIGN=1 push_run review_push_denied review git push -u origin HEAD
+LOGGITBIN="$ROOT/loggit-bin"
+mkdir -p "$LOGGITBIN"
+cat >"$LOGGITBIN/git" <<'EOF'
+#!/usr/bin/env bash
+{ printf 'GH_TOKEN=%s\n' "${GH_TOKEN:-}"; printf 'ARGS=%s\n' "$*"; } >>"$CALL_LOG"
+exec __REAL_GIT__ "$@"
+EOF
+sed -i "s|__REAL_GIT__|$REAL_GIT|" "$LOGGITBIN/git"
+chmod +x "$LOGGITBIN/git"
+export CALL_LOG="$ROOT/review_push_denied.log"
+rm -f "$CALL_LOG" "$CALL_LOG.fnox-args" "$CALL_LOG.token-args"
+OUT="$(cd "$PUSH_DIR/work" && PELWAY_AGENT_SKIP_RESIGN=1 PATH="$LOGGITBIN:$RGBIN:$PATH" bash "$SCRIPT" review git push -u origin HEAD 2>&1)"
+RC=$?
 [[ "$RC" == 7 ]] || failures+=("review_push_denied: exit $RC, want 7")
 [[ "$OUT" == *"git は使えません"* ]] || failures+=("review_push_denied: stderr lacks guidance: $OUT")
 [[ -z "$(remote_ref agent/review_push)" ]] || failures+=("review_push_denied: remote ref created")
