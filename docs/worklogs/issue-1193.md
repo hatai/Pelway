@@ -30,3 +30,23 @@
 5. 改善案: docs/dev-environment.md の「client の検査」に「sandbox で `/home/hatai/.bun/install/cache` が読み取り専用のときは `BUN_INSTALL_CACHE_DIR` を worktree 内の無視パスに向ける」を足す
 
 使ったスキル: implement-issue、write-pull-request、`.agents/skills/diagnosing-bugs`（verify 失敗の切り分け）
+
+## 失敗の筋（round 2 の最終）
+
+- postgres digest の複写検査が検索コマンドの実行失敗を一致なしと混同すると、rg の無い環境では複写があっても棚卸しテストが成功する。grep の終了コード 0（複写あり）・1（なし）・それ以外（検査失敗）を分ける
+- workflow の run を stub で実行するときに `$*` だけを見ると、`mise run verify-lint` と `mise "run verify-lint"` を区別できず、docs-only 側の軽い検査の失敗伝播も見えない。引数の個数と境界を記録し、skip=true の 3 コマンドにも失敗を注入する
+- 集約ゲートの検査が static の failure だけを試すと、static の skipped/cancelled や他ジョブの cancelled/空値を許す変更を見逃す。6 入力それぞれの failure/cancelled/空値を試す
+- nightly の mr-boxington-action を verify の lock エントリで照合すると、nightly 側だけを正しく更新した依存更新でテストが壊れる。workflow ごとの lock エントリで照合し、cache 共有の契約として両者の一致は別に確かめる
+- script-test のシャード間一致だけでは、3 シャードすべてに同じ実行キー（例: timeout-minutes）を足す変更を見逃す。step ごとの key 集合と uses/with/run の値を固定する
+
+## 実装者メモ（round 2）
+
+対象 head: 7429062cf1654ea9e112d93019e77acbe6d09f5d
+
+1. 詰まった箇所: scripts/tests/verify-trigger.test.sh: shell 文字列では同じ `run verify-lint` でも引数の境界が違う呼び出しを stub が区別できず、`<個数>:<shell quote した引数列>` で観測する形に直した
+2. 曖昧だった文: 「目的は「正本の複写を固定すること」をやめることであって、テストの検証力を落とすことではない。」（Issue #1193「方針」）
+3. 仮定と解釈: script-test の step は key 集合・uses/with/run の値を個別に固定すれば、step 全体の写しを復活させなくても timeout-minutes などの追加を検出できると解釈した。mr-boxington-action は verify と nightly が同じ cache entry を共有するため、uses は lock から別々に導出しつつ一致も契約として確かめる
+4. 足りなかった情報・検証手段: mise の呼び出し境界を shell の外部効果として観測する既存 helper がなく、stub のログ形式を拡張して確かめた
+5. 改善案: docs/dev-environment.md の「ジョブ構成」に「集約は static の success を必須とし、残りの 5 ジョブは success か skipped のときだけ成功とする」を足す
+
+使ったスキル: implement-issue
