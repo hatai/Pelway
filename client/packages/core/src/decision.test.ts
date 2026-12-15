@@ -124,6 +124,35 @@ describe("DecisionBoard", () => {
     expect(b.pending(1_000)[0]?.wait_ms).toBe(0);
   });
 
+  test("作成入力の空白判定は Rust の Unicode White_Space に合わせる", () => {
+    const invalidCases: Array<[CreateDecisionRequest, CreateDecisionError]> = [
+      [ab("\u0085"), { code: "empty_question" }],
+      [
+        request("u-ai", "u-me", "論点", [
+          ["a", "案A"],
+          ["b", "\u0085"],
+        ]),
+        { code: "empty_option_body", option_id: "b" },
+      ],
+    ];
+    for (const [req, error] of invalidCases) {
+      const b = board();
+      expect(b.seed(req, 1000)).toEqual({ ok: false, error });
+      expect(b.pending(2000)).toEqual([]);
+    }
+    for (const req of [
+      ab("\uFEFF"),
+      request("u-ai", "u-me", "論点", [
+        ["a", "案A"],
+        ["b", "\uFEFF"],
+      ]),
+    ]) {
+      const b = board();
+      expect(b.seed(req, 1000).ok).toBe(true);
+      expect(b.pending(2000)).toHaveLength(1);
+    }
+  });
+
   test("作成入力の検査は Rust と同じ失敗を返し台帳を変えない", () => {
     const cases: Array<[CreateDecisionRequest, CreateDecisionError]> = [
       [ab(" "), { code: "empty_question" }],

@@ -6,7 +6,9 @@ import type {
 } from "@pelway/contracts";
 import {
   COMMENT_MAX_CHARS,
+  approvePath,
   commentLen,
+  commentsPath,
   isSendSide,
   parseIdempotencyKey,
   validateComment,
@@ -43,6 +45,13 @@ describe("contract types", () => {
     expect(String(reexportedCardId)).toBe("card-1");
   });
 
+  test("commentsPath と approvePath は置換記号を含む CardId でもそのまま挿入する", () => {
+    for (const cardId of ["card-1", "card$&", "card$'tail", "card$`tail", "card$$end"]) {
+      expect(commentsPath(cardId)).toBe(`/v1/approvals/${cardId}/comments`);
+      expect(approvePath(cardId)).toBe(`/v1/approvals/${cardId}/approve`);
+    }
+  });
+
   test("commentLen は結合文字や国旗もコードポイント数で数える", () => {
     const cases: Array<[string, number]> = [
       ["", 0],
@@ -71,10 +80,11 @@ describe("contract types", () => {
   });
 
   test("validateComment は空白だけの本文を拒否する", () => {
-    for (const blank of ["", " ", "\n", " \n\t ", "　"]) {
+    for (const blank of ["", " ", "\n", " \n\t ", "　", "\u0085"]) {
       expect(validateComment(blank)).toEqual({ ok: false, error: { code: "empty_body" } });
     }
     expect(validateComment("\n了解\n")).toEqual({ ok: true, value: null });
+    expect(validateComment("\uFEFF")).toEqual({ ok: true, value: null });
   });
 
   test("ApproveError の code と payload が契約どおり", () => {

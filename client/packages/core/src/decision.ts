@@ -13,9 +13,10 @@ import type {
   WorkspaceId,
 } from "@pelway/contracts";
 import { err, ok, type Result, type TsMs } from "./contract";
+import { isRustWhitespaceOnly } from "./rust-whitespace";
 
 function validateNewDecision(question: string, options: CreateDecisionRequest["options"]): CreateDecisionError | null {
-  if (question.trim().length === 0) return { code: "empty_question" };
+  if (isRustWhitespaceOnly(question)) return { code: "empty_question" };
   if (options.length < 2) return { code: "too_few_options", options: options.length };
   for (const [index, option] of options.entries()) {
     if (
@@ -24,7 +25,7 @@ function validateNewDecision(question: string, options: CreateDecisionRequest["o
     ) {
       return { code: "invalid_option_id", option_id: option.option_id };
     }
-    if (option.body.trim().length === 0) return { code: "empty_option_body", option_id: option.option_id };
+    if (isRustWhitespaceOnly(option.body)) return { code: "empty_option_body", option_id: option.option_id };
   }
   return null;
 }
