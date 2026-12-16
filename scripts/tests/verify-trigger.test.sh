@@ -444,7 +444,7 @@ want mbx-coverage-no-target-dir-override "$VERIFY" '.jobs.coverage.env | has("CA
 # --- nightly.yml: test は verify.yml の test と同じジョブ ID で同じエントリを共有する。hk-all は actions/cache のまま ---
 # nightly.yml の Action のステップに if は付けない（docs 系だけの PR の判定は nightly に無い）。式全体を括弧で
 # 囲む。yq 4.54 は `A and (B | not)` の右辺 (B | not) を文脈なしで評価するため、囲まないと if を付けても true になる。
-NIGHTLY_TEST_ORDER='Checkout > Install Linux native dependencies for client builds > Setup mise (official action) > Assert mise version > Trust project config > Setup mbx cache (mr-boxington-action) > Report mbx cache state > Fetch dependencies > Verify (mise run verify-test)'
+NIGHTLY_TEST_ORDER='Checkout > Install Linux native dependencies for client builds > Setup mise (official action) > Assert mise version > Trust project config > Setup mbx cache (mr-boxington-action) > Report mbx cache state > Fetch dependencies > Allow unprivileged user namespaces > Verify (mise run verify-test)'
 NIGHTLY_TEST_ACTION="$(mbx_action_step test)"' | ('"$NIGHTLY_MBX_ACTION_STEP_OK"' and ((has("if")) | not))'
 want nightly-test-mbx-action "$NIGHTLY" "$NIGHTLY_TEST_ACTION" 'true'
 want nightly-test-step-order "$NIGHTLY" '[.jobs.test.steps[].name] | join(" > ")' "$NIGHTLY_TEST_ORDER"
@@ -471,24 +471,29 @@ rm -rf "$vt"
 # 3 ジョブの steps は --shard <m>/3 の <m> だけが違い、ほかは同じ形である。Action の版は actions.lock から
 # 導出し、step のオブジェクト全文は写さない。ステップの削除・順序の変更・無効化キーの付加・checkout/mise の
 # 入力の変更・cargo のキャッシュの復元は構造検査で検出し、mise の版は setup step から導出して Assert と照合する。
-SCRIPT_TEST_NAMES='Checkout > Setup mise (official action) > Assert mise version > Trust project config > Verify (mise run script-test)'
+SCRIPT_TEST_NAMES='Checkout > Setup mise (official action) > Assert mise version > Trust project config > Allow unprivileged user namespaces > Verify (mise run script-test)'
+# sysctl だけでは bwrap の子に重なる unpriv_bwrap profile の capability deny が残り、nested の bwrap だけ落ちる。
+USERNS_RUN=$'sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0\nif [ -f /etc/apparmor.d/bwrap-userns-restrict ]; then\n  sudo mkdir -p /etc/apparmor.d/disable\n  sudo ln -sf /etc/apparmor.d/bwrap-userns-restrict /etc/apparmor.d/disable/bwrap-userns-restrict\n  sudo apparmor_parser -R /etc/apparmor.d/bwrap-userns-restrict\nfi\nbwrap --unshare-user --ro-bind / / --proc /proc -- /usr/bin/bwrap --unshare-user --ro-bind / / --proc /proc -- /usr/bin/true'
+want nightly-test-userns-keys "$NIGHTLY" '.jobs.test.steps[] | select(.name == "Allow unprivileged user namespaces") | keys | sort | join(",")' 'name,run'
+want nightly-test-userns-run "$NIGHTLY" '.jobs.test.steps[] | select(.name == "Allow unprivileged user namespaces") | .run' "$USERNS_RUN"
 for m in 1 2 3; do
   job="script-test-$m"
   want "verify-${job}-name" "$VERIFY" ".jobs[\"$job\"].name" "script-test ($m/3)"
   want "verify-${job}-if" "$VERIFY" ".jobs[\"$job\"][\"if\"]" "$TEST_DYNAMIC_IF"
   want "verify-${job}-needs" "$VERIFY" ".jobs[\"$job\"].needs" '[dynamic-ci]'
-  want "verify-${job}-runs-on" "$VERIFY" ".jobs[\"$job\"][\"runs-on\"]" 'checklane-2vcpu-ubuntu-2404'
+  want "verify-${job}-runs-on" "$VERIFY" ".jobs[\"$job\"][\"runs-on\"]" 'ubuntu-latest'
   want "verify-${job}-timeout" "$VERIFY" ".jobs[\"$job\"][\"timeout-minutes\"]" '15'
   want "verify-${job}-no-strategy" "$VERIFY" ".jobs[\"$job\"] | has(\"strategy\")" 'false'
   want "verify-${job}-no-cache-step" "$VERIFY" "[.jobs[\"$job\"].steps[]? | select((.uses // \"\") | test(\"^actions/cache\"))] | length" '0'
-  want "verify-${job}-step-count" "$VERIFY" ".jobs[\"$job\"].steps | length" '5'
+  want "verify-${job}-step-count" "$VERIFY" ".jobs[\"$job\"].steps | length" '6'
   want "verify-${job}-step-names" "$VERIFY" "[.jobs[\"$job\"].steps[].name] | join(\" > \")" "$SCRIPT_TEST_NAMES"
   want "verify-${job}-no-disable-step-keys" "$VERIFY" "[.jobs[\"$job\"].steps[] | select(has(\"if\") or has(\"continue-on-error\") or has(\"shell\") or has(\"working-directory\") or has(\"env\"))] | length" '0'
   want "verify-${job}-checkout-keys" "$VERIFY" ".jobs[\"$job\"].steps[0] | keys | sort | join(\",\")" 'name,uses,with'
   want "verify-${job}-mise-keys" "$VERIFY" ".jobs[\"$job\"].steps[1] | keys | sort | join(\",\")" 'name,uses,with'
   want "verify-${job}-assert-keys" "$VERIFY" ".jobs[\"$job\"].steps[2] | keys | sort | join(\",\")" 'name,run'
   want "verify-${job}-trust-keys" "$VERIFY" ".jobs[\"$job\"].steps[3] | keys | sort | join(\",\")" 'name,run'
-  want "verify-${job}-script-test-keys" "$VERIFY" ".jobs[\"$job\"].steps[4] | keys | sort | join(\",\")" 'name,run'
+  want "verify-${job}-userns-keys" "$VERIFY" ".jobs[\"$job\"].steps[4] | keys | sort | join(\",\")" 'name,run'
+  want "verify-${job}-script-test-keys" "$VERIFY" ".jobs[\"$job\"].steps[5] | keys | sort | join(\",\")" 'name,run'
   want "verify-${job}-checkout-uses" "$VERIFY" ".jobs[\"$job\"].steps[0].uses" "$CHECKOUT_ACTION"
   want "verify-${job}-checkout-inputs" "$VERIFY" ".jobs[\"$job\"].steps[0].with | (.[\"fetch-depth\"] == 0 and .[\"persist-credentials\"] == false and ((keys | sort | join(\",\")) == \"fetch-depth,persist-credentials\"))" 'true'
   want "verify-${job}-mise-uses" "$VERIFY" ".jobs[\"$job\"].steps[] | select(.name == \"Setup mise (official action)\") | .uses" "$MISE_ACTION"
@@ -496,15 +501,76 @@ for m in 1 2 3; do
   setup_version="$(JOB="$job" yq -r '.jobs[env(JOB)].steps[] | select(.name == "Setup mise (official action)") | .with.version' "$VERIFY")"
   want "verify-${job}-assert-run" "$VERIFY" ".jobs[\"$job\"].steps[] | select(.name == \"Assert mise version\") | .run" "bash scripts/assert-mise-version.sh ${setup_version#v}"
   want "verify-${job}-trust-run" "$VERIFY" ".jobs[\"$job\"].steps[] | select(.name == \"Trust project config\") | .run" 'mise trust'
+  want "verify-${job}-userns-run" "$VERIFY" ".jobs[\"$job\"].steps[] | select(.name == \"Allow unprivileged user namespaces\") | .run" "$USERNS_RUN"
   want "verify-${job}-script-test-run" "$VERIFY" ".jobs[\"$job\"].steps[] | select(.name == \"Verify (mise run script-test)\") | .run" "mise run script-test -- --shard $m/3"
 done
 want verify-script-test-steps-same "$VERIFY" \
   '[.jobs["script-test-1"].steps, .jobs["script-test-2"].steps, .jobs["script-test-3"].steps] | map(tojson | sub("--shard [0-9]+/[0-9]+"; "--shard <m>/<n>")) | unique | length' '1'
+# step 名ではなく run の内容で数える。別名の step に sysctl や apparmor_parser を足す変更も検出する。
+# yq 4.54 は select の結果を変数束縛の外へ直接繋ぐと選択に関係なく全ジョブ名を返すことがあるため、
+# ジョブごとの件数を文字列にしてから絞る。
+USERNS_JOB_LIST='[explode(.) | .jobs | to_entries[] | .key + "=" + ([.value.steps[]? | select((.run // "") | test("apparmor"))] | length | tostring)] | map(select(test("=[1-9]"))) | map(split("=")[0]) | unique | sort | join(",")'
+userns_scope_mismatches() {
+  # userns_scope_mismatches <workflow-dir>: verify.yml と nightly.yml では許可ジョブだけ、
+  # その他の workflow では 1 件も apparmor に触れないことを、.github/workflows/*.yml と *.yaml で確かめる。
+  local dir="$1" workflow base want_jobs got
+  for workflow in "$dir"/*.yml "$dir"/*.yaml; do
+    [[ -e "$workflow" || -L "$workflow" ]] || continue
+    base="$(basename "$workflow")"
+    case "$base" in
+      verify.yml) want_jobs='script-test-1,script-test-2,script-test-3' ;;
+      nightly.yml) want_jobs='test' ;;
+      *) want_jobs='' ;;
+    esac
+    if ! got="$(yq -r "$USERNS_JOB_LIST" "$workflow" 2>/dev/null)"; then
+      printf '%s: scan-error\n' "$base"
+    elif [[ "$got" != "$want_jobs" ]]; then
+      printf '%s: got %q, want %q\n' "$base" "$got" "$want_jobs"
+    fi
+  done
+}
+copy_workflow_fixtures() {
+  local workflow
+  mkdir -p "$1"
+  for workflow in "$ROOT"/.github/workflows/*.yml "$ROOT"/.github/workflows/*.yaml; do
+    [[ -e "$workflow" || -L "$workflow" ]] || continue
+    cp "$workflow" "$1"/
+  done
+}
+scope_mismatches="$(userns_scope_mismatches "$ROOT/.github/workflows")"
+[[ -z "$scope_mismatches" ]] || failures+=("workflow-userns-scope: $scope_mismatches")
+expect_userns_scope_detected() {
+  local got
+  got="$(userns_scope_mismatches "$2")"
+  if [[ -z "$got" ]]; then
+    failures+=("$1: 変異を検出しない")
+  elif [[ "$got" == *scan-error* ]]; then
+    failures+=("$1: 走査エラーで変異の検出を確かめられない: $got")
+  fi
+}
 # 陰性: 実行に効く step キー（例: timeout-minutes）が 3 シャードすべてにそろって入っても、
 # キー集合の検査で落ちる。シャード間の同一性だけではこの変異を検出できない。
 vs="$(mktemp -d)"
-yq '(.jobs["script-test-1"].steps[4]["timeout-minutes"] = 1) | (.jobs["script-test-2"].steps[4]["timeout-minutes"] = 1) | (.jobs["script-test-3"].steps[4]["timeout-minutes"] = 1)' "$VERIFY" >"$vs/shard-timeout.yml"
-expect_detected "script-test の Verify step への timeout-minutes" "$vs/shard-timeout.yml" '.jobs["script-test-1"].steps[4] | keys | sort | join(",")' 'name,run'
+yq '(.jobs["script-test-1"].steps[5]["timeout-minutes"] = 1) | (.jobs["script-test-2"].steps[5]["timeout-minutes"] = 1) | (.jobs["script-test-3"].steps[5]["timeout-minutes"] = 1)' "$VERIFY" >"$vs/shard-timeout.yml"
+expect_detected "script-test の Verify step への timeout-minutes" "$vs/shard-timeout.yml" '.jobs["script-test-1"].steps[5] | keys | sort | join(",")' 'name,run'
+copy_workflow_fixtures "$vs/workflows-verify-userns"
+yq '.jobs.static.steps += [{"name":"x","run":"sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0"}]' "$VERIFY" >"$vs/verify-userns-outside.yml"
+cp "$vs/verify-userns-outside.yml" "$vs/workflows-verify-userns/verify.yml"
+expect_userns_scope_detected "verify の script-test 以外の user namespace 緩和" "$vs/workflows-verify-userns"
+copy_workflow_fixtures "$vs/workflows-nightly-userns"
+yq '.jobs["hk-all"].steps += [{"name":"x","run":"sudo apparmor_parser -R /etc/apparmor.d/bwrap-userns-restrict"}]' "$NIGHTLY" >"$vs/nightly-userns-outside.yml"
+cp "$vs/nightly-userns-outside.yml" "$vs/workflows-nightly-userns/nightly.yml"
+expect_userns_scope_detected "nightly の test 以外の user namespace 緩和" "$vs/workflows-nightly-userns"
+copy_workflow_fixtures "$vs/workflows-codeql-userns"
+yq '.jobs.analyze.steps += [{"name":"x","run":"sudo apparmor_parser -R /etc/apparmor.d/bwrap-userns-restrict"}]' "$ROOT/.github/workflows/codeql.yml" >"$vs/codeql-userns.yml"
+cp "$vs/codeql-userns.yml" "$vs/workflows-codeql-userns/codeql.yml"
+expect_userns_scope_detected "許可していない workflow での user namespace 緩和" "$vs/workflows-codeql-userns"
+copy_workflow_fixtures "$vs/workflows-yaml-userns"
+cp "$vs/codeql-userns.yml" "$vs/workflows-yaml-userns/codeql.yaml"
+expect_userns_scope_detected "許可していない .yaml workflow での user namespace 緩和" "$vs/workflows-yaml-userns"
+copy_workflow_fixtures "$vs/workflows-scan-error"
+printf 'jobs: [\n' >"$vs/workflows-scan-error/codeql.yml"
+[[ "$(userns_scope_mismatches "$vs/workflows-scan-error")" == *scan-error* ]] || failures+=("workflow の走査エラーを報告しない")
 rm -rf "$vs"
 
 # 集約ジョブが needs の 6 ジョブの結果を伝えること: Check results の run を workflow から取り出し、結果の組合せを与えて実際に実行する。
