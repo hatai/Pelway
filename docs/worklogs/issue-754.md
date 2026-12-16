@@ -175,3 +175,20 @@
 5. 改善案: `GLOSSARY.md` の「AI Bot」に「英語 UI の呼称にも同じ表記を使う」を足す。
 
 使ったスキル: `.agents/skills/implement-issue`、`.agents/skills/write-pull-request`、receiving-code-review（repo 外。手順の根拠にはしない）
+
+## 失敗の筋の見直し（round 6）
+
+- 失敗の筋: main の通信基盤が入れた `connection.offline`・`channel.compose`・`channel.post` を PR A のカタログへ統合せず、`index.ts` と `messages.ts` に文言の正本が分かれると、片方だけの修正で日英や表示がずれる
+  確かめ方: `packages/i18n/src/index.test.ts` が ja・en のキー集合と `connection.offline` を `text` で引くことを確かめる。`packages/i18n/src/messages.ts` の両カタログに 3 キーを置き、`slint-migration.test.ts` は Slint の `USED_KEYS` 61 件の照合を保つ
+
+## 実装者メモ（round 7）
+
+対象 head: e3ee9190a4b378a17954496d4ea1ae78db637cc6
+
+1. 詰まった箇所: 手順 9: `client/packages/i18n` の競合は文字列の衝突だけでなく API の重なりだった。main の #891 は固定文言 3 キーと `text`、PR A は全カタログと変数代入つき `message` を持ち、両方を残す置き場所が必要だった。
+2. 曖昧だった文: 「この修正は競合の解消なので 1 ラウンドに数え、前の approve と QA は無効になる。」（開発リードの round 6 指示）
+3. 仮定と解釈: レビュー round は指示どおり 6 とし、作業ログの実装 round は round 5 メモに書いた Issue 全体の通し番号を継続して 7 とした。main で公開済みの dot 付きキー名と `text` は残し、3 キーを `messages.ts` に移して `message` の正本に統合した。PR #1177 には触れない。
+4. 足りなかった情報・検証手段: main へ先に入った dot 付き・未使用の通信キーを PR B の key format と未使用キーの lint にどう引き継ぐかの基準が無かった。sandbox では `/home` が read-only で新規依存を bun cache に書けず、`BUN_INSTALL_CACHE_DIR` を `/dev/shm` に向けて verify した。
+5. 改善案: `implement-issue` の「衝突の解消」に、main で先行公開された API と積み上げ PR の lint が衝突するときは、公開キーを落とさず、積み上げ側への影響を実装者メモに書く例を足す。
+
+使ったスキル: `.agents/skills/implement-issue`、`.agents/skills/write-pull-request`
