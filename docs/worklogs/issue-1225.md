@@ -97,11 +97,26 @@
 
 対象 head: c90079db505cc97a5245b76bf4c20e55a1750cc8
 
-1. 詰まった箇所: 手順 6: fixture 内で新しく `client:bootstrap` すると、sandbox で読み取り専用の共有 Bun cache（`~/.bun/install/cache`）へ書こうとして失敗した。`BUN_INSTALL_CACHE_DIR` を fixture の内側に向け、共有 cache と既存の `client/node_modules` のどちらも使わない形にした。
+1. 詰まった箇所: 手順 6: fixture 内で新しく `client:bootstrap` すると、sandbox で読み取り専用の共有 Bun cache（`~/.bun/install/cache`）へ書こうとして失敗した。`BUN_INSTALL_CACHE_DIR` を fixture の内側に向け、bootstrap と `client:verify` の依存経路の両方で共有 cache と既存の `client/node_modules` を使わない形にした。
 2. 曖昧だった文: 「既存の client/node_modules を cp -a でコピーしない」（12/16 20:1x JST の修正指示）
 3. 仮定と解釈: 「専用ディレクトリに fixture を構成し」は、依存を dereference して写すのではなく、fixture の中で lockfile どおりに bootstrap する意味と解釈した。`verify-static` 本体の自動実行は round 2 と同じく重複する static 検査を避け、静的な到達性と `client:verify` の実行に留めた。
 4. 足りなかった情報・検証手段: 最終の `mise run verify` は hatai の許可どおり `/dev/shm/p1225-verify-round3` を TMPDIR にして実行し、exit 0、`script-test: 105 tests ok`、`Finished in 473.96s`、`FAIL`・`ERROR` の一致なしだった。sandbox の `/dev/shm` は exec ごとに新しい tmpfs になるため、ディレクトリ作成と verify を同じ shell で行い、検査ゲートは飛ばしていない。`bash scripts/tests/client-verify-lint-direct.test.sh` も exit 0 で、`static ok` と `client:verify exits 42 with failing lint` を確かめた。
 5. 改善案: `docs/dev-environment.md` の sandbox の説明に、Bun の install cache も読み取り専用なので fixture 内へ向ける例を足す。
 6. レビュー修正: Codex の round 2 指摘に対し、Python の非 0 伝播と fixture の隔離を直した。round 1 以降の unsigned は、`PELWAY_AGENT_SKIP_RESIGN` を使ったためではない。`b759ee97` は merge commit で GitHub `createCommitOnBranch` が再現できず、同じ push 範囲の `236e0c76` も署名なしのまま残った。`c494f8bd` と `48573a73` は単一親で再現可能だったが、round 2 の push は upstream 未設定の fallback 経路として扱われ、`push.autoSetupRemote=true` の自動 upstream 設定も read-only の `.git/config` に書けなかったため、`agent-gh` が `agent-gh-resign` へ pre-push の base を渡せず、今回 push した範囲を特定できない警告でスキップされた。round 3 の実装 push は `scripts/agent-gh dev git push origin HEAD` で行い、`1c313d9e` が署名付きの `c90079db` へ付け替わり、GitHub API の verification は `valid` だった。
+
+使ったスキル: `.agents/skills/implement-issue`、`.agents/skills/write-pull-request`、`.agents/skills/diagnosing-bugs`、`.agents/skills/pr`、`ja-text-communication`（repo 外。手順の根拠にはしない）
+
+## 失敗の筋の見直し（round 4）
+変化なし（理由: 製品や検査対象の挙動ではなく、round 3 の script-test fixture が共有 cache へ書ける隔離不足を直すため、失敗の筋は round 3 の最終のまま）
+
+## 実装者メモ（round 4）
+
+対象 head: 52ec129146cf66537d840fa7f588d0eb06f0ff20
+
+1. 詰まった箇所: scripts/tests/client-verify-lint-direct.test.sh: `client:verify` も `client:type-ratchet` 経由で `client:bootstrap` を起動するため、最初の bootstrap だけに cache を渡す形では共有 cache への道が残っていた。mise 呼び出しを記録する検査を先に足し、2 回目だけ cache が unset の red（exit 1）を確かめた。
+2. 曖昧だった文: 「2つの mise 呼び出しの両方に、同じ fixture 内のキャッシュを渡してください。」（12/16 round 4 の修正指示）
+3. 仮定と解釈: 共有 cache へ書かないことは、Bun が実際に cache を使うかを待つのではなく、2 つの mise 呼び出しの両方に `BUN_INSTALL_CACHE_DIR` が届くことを起動環境で確かめる意味と解釈した。
+4. 足りなかった情報・検証手段: 最終の `mise run verify` は hatai の許可どおり `/dev/shm/p1225-verify-round4` を TMPDIR にして実行し、exit 0、`script-test: 105 tests ok`、`Finished in 470.48s`、`FAIL`・`ERROR` の一致なしだった。
+5. 改善案: `docs/dev-environment.md` の sandbox の説明に、fixture 内で依存を install し直す試験では cache 環境変数を依存再実行を含む全 mise 呼び出しへ渡す例を足す。
 
 使ったスキル: `.agents/skills/implement-issue`、`.agents/skills/write-pull-request`、`.agents/skills/diagnosing-bugs`、`.agents/skills/pr`、`ja-text-communication`（repo 外。手順の根拠にはしない）
