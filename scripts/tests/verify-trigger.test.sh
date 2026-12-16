@@ -512,29 +512,41 @@ want verify-script-test-steps-same "$VERIFY" \
 USERNS_JOB_LIST='[explode(.) | .jobs | to_entries[] | .key + "=" + ([.value.steps[]? | select((.run // "") | test("apparmor"))] | length | tostring)] | map(select(test("=[1-9]"))) | map(split("=")[0]) | unique | sort | join(",")'
 userns_scope_mismatches() {
   # userns_scope_mismatches <workflow-dir>: verify.yml と nightly.yml では許可ジョブだけ、
-  # その他の workflow では 1 件も apparmor に触れないことを、.github/workflows/*.yml 全体で確かめる。
+  # その他の workflow では 1 件も apparmor に触れないことを、.github/workflows/*.yml と *.yaml で確かめる。
   local dir="$1" workflow base want_jobs got
-  for workflow in "$dir"/*.yml; do
+  for workflow in "$dir"/*.yml "$dir"/*.yaml; do
+    [[ -e "$workflow" || -L "$workflow" ]] || continue
     base="$(basename "$workflow")"
     case "$base" in
       verify.yml) want_jobs='script-test-1,script-test-2,script-test-3' ;;
       nightly.yml) want_jobs='test' ;;
       *) want_jobs='' ;;
     esac
-    got="$(yq -r "$USERNS_JOB_LIST" "$workflow" 2>/dev/null)"
-    [[ "$got" == "$want_jobs" ]] || printf '%s: got %q, want %q\n' "$base" "$got" "$want_jobs"
+    if ! got="$(yq -r "$USERNS_JOB_LIST" "$workflow" 2>/dev/null)"; then
+      printf '%s: scan-error\n' "$base"
+    elif [[ "$got" != "$want_jobs" ]]; then
+      printf '%s: got %q, want %q\n' "$base" "$got" "$want_jobs"
+    fi
   done
 }
 copy_workflow_fixtures() {
+  local workflow
   mkdir -p "$1"
-  cp "$ROOT"/.github/workflows/*.yml "$1"/
+  for workflow in "$ROOT"/.github/workflows/*.yml "$ROOT"/.github/workflows/*.yaml; do
+    [[ -e "$workflow" || -L "$workflow" ]] || continue
+    cp "$workflow" "$1"/
+  done
 }
 scope_mismatches="$(userns_scope_mismatches "$ROOT/.github/workflows")"
 [[ -z "$scope_mismatches" ]] || failures+=("workflow-userns-scope: $scope_mismatches")
 expect_userns_scope_detected() {
   local got
   got="$(userns_scope_mismatches "$2")"
-  [[ -n "$got" ]] || failures+=("$1: 変異を検出しない")
+  if [[ -z "$got" ]]; then
+    failures+=("$1: 変異を検出しない")
+  elif [[ "$got" == *scan-error* ]]; then
+    failures+=("$1: 走査エラーで変異の検出を確かめられない: $got")
+  fi
 }
 # 陰性: 実行に効く step キー（例: timeout-minutes）が 3 シャードすべてにそろって入っても、
 # キー集合の検査で落ちる。シャード間の同一性だけではこの変異を検出できない。
@@ -553,6 +565,12 @@ copy_workflow_fixtures "$vs/workflows-codeql-userns"
 yq '.jobs.analyze.steps += [{"name":"x","run":"sudo apparmor_parser -R /etc/apparmor.d/bwrap-userns-restrict"}]' "$ROOT/.github/workflows/codeql.yml" >"$vs/codeql-userns.yml"
 cp "$vs/codeql-userns.yml" "$vs/workflows-codeql-userns/codeql.yml"
 expect_userns_scope_detected "許可していない workflow での user namespace 緩和" "$vs/workflows-codeql-userns"
+copy_workflow_fixtures "$vs/workflows-yaml-userns"
+cp "$vs/codeql-userns.yml" "$vs/workflows-yaml-userns/codeql.yaml"
+expect_userns_scope_detected "許可していない .yaml workflow での user namespace 緩和" "$vs/workflows-yaml-userns"
+copy_workflow_fixtures "$vs/workflows-scan-error"
+printf 'jobs: [\n' >"$vs/workflows-scan-error/codeql.yml"
+[[ "$(userns_scope_mismatches "$vs/workflows-scan-error")" == *scan-error* ]] || failures+=("workflow の走査エラーを報告しない")
 rm -rf "$vs"
 
 # 集約ジョブが needs の 6 ジョブの結果を伝えること: Check results の run を workflow から取り出し、結果の組合せを与えて実際に実行する。
