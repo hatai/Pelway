@@ -1008,18 +1008,20 @@ validate_env_token() {
   if [[ -n "$agent_env_token" ]]; then
     agent_gh_token_value="$agent_env_token"
   elif [[ -n "$token_file" ]]; then
-    # パスを検査してから開き直すと、その間に差し替えられる。O_NONBLOCK で一度だけ開き、
-    # 開いた fd そのものを fstat して種類と mode を確かめ、同じ fd から読む。
-    # Bash だけでは開いた fd を fstat できないため Python を使う。トークンは stdout の
-    # パイプだけを通り、外部コマンドの argv には載らない。
-    if ! agent_gh_token_value="$(python3 -c '
+    # パスを検査してから開き直すと、その間に差し替えられる。O_NONBLOCK と O_NOFOLLOW で
+    # 一度だけ開き（symlink は開けない）、開いた fd そのものを fstat して種類と mode を確かめ、
+    # 同じ fd から読む。Bash だけでは開いた fd を fstat できないため Python を使う。トークンは
+    # stdout のパイプだけを通り、外部コマンドの argv には載らない。-I で呼び出し元の
+    # PYTHONPATH や利用者の site-packages が読み取りのプロセスで動かないようにする
+    # （main の同じ種類の処理 scripts/agent-verify-marker-read と同じ型）。
+    if ! agent_gh_token_value="$(python3 -I -c '
 import os
 import stat
 import sys
 
 path = sys.argv[1]
 try:
-    fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK)
+    fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW)
 except OSError:
     print("agent-gh: PELWAY_AGENT_TOKEN_FILE のトークンファイルを開けません", file=sys.stderr)
     sys.exit(1)

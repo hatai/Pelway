@@ -796,6 +796,18 @@ RUN_TIMEOUT=10 PELWAY_AGENT_TOKEN_PROVIDER='env' PELWAY_AGENT_TOKEN_FILE="$ROOT/
 [[ ! -e "$ROOT/env_writerless_fifo_token_file.log" && ! -e "$ROOT/env_writerless_fifo_token_file.log.validation" ]] ||
   failures+=("env_writerless_fifo_token_file: gh was called")
 
+# symlink のトークンファイルは O_NOFOLLOW で拒否する（#1231 round 4。同じ利用者の別の mode 0600 の
+# ファイルへの symlink をたどると、その中身をトークンとして送ってしまう）。O_NOFOLLOW を外した実装では
+# fstat が symlink をたどって種類と mode の検査を通り、検証と対象コマンドが呼ばれてこの試験が落ちる。
+printf '%s' "$ENV_DEV_TOKEN" >"$ROOT/injected-token-target"
+chmod 600 "$ROOT/injected-token-target"
+ln -s "$ROOT/injected-token-target" "$ROOT/injected-token-symlink"
+PELWAY_AGENT_TOKEN_PROVIDER='env' PELWAY_AGENT_TOKEN_FILE="$ROOT/injected-token-symlink" \
+  run env_symlink_token_file dev pr view 1231 --json number
+[[ "$RC" == 3 ]] || failures+=("env_symlink_token_file: exit $RC, want 3")
+[[ ! -e "$ROOT/env_symlink_token_file.log" && ! -e "$ROOT/env_symlink_token_file.log.validation" ]] ||
+  failures+=("env_symlink_token_file: gh was called")
+
 # トークンファイルの読み取り量の上限（#1231 round 4）: 4096 バイトを超える通常ファイルは mode 0600 でも拒否する
 python3 -c 'import sys; sys.stdout.write("a" * 4097)' >"$ROOT/injected-token-oversized"
 chmod 600 "$ROOT/injected-token-oversized"
