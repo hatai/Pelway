@@ -747,10 +747,10 @@ v_run "$ROOT/l37dup.toml"; rc=$?
 check "37: duplicate login fails" eq "$rc" "1"
 cat > "$ROOT/agent-team.local.toml" <<'EOF'
 [external_participants]
-collaborators = ["someone-else"]
+collaborators = ["someone-else", "someone-else"]
 EOF
 v_run "$ROOT/l37.toml" 2>"$ROOT/err" >/dev/null; rc=$?
-check "37: local cannot override external participants" eq "$rc" "0"
+check "37: local duplicate collaborators stay ignored" eq "$rc" "0"
 check "37: local external participants warns" has "$ROOT/err" "external_participants"
 rm "$ROOT/agent-team.local.toml" "$ROOT/l37.toml" "$ROOT/l37bad.toml" "$ROOT/l37unknown.toml" "$ROOT/l37missing.toml" "$ROOT/l37dup.toml"
 

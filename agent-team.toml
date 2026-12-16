@@ -59,9 +59,11 @@ assign_label = ""
 # fleet 外の作成者の PR を fleet のレビュー・QA の自動化に載せてよい GitHub login。
 # login は `gh pr view --json author` の `author.login` と同じ表記で書く。
 # collaborators は人間の共同開発者、platform_identities は外部 sandbox の
-# プラットフォーム連携の名義。空配列は「該当なし」。hatai が名義を追加するまで、
-# fleet 外の PR はレビュー・QA に回さず人間に確かめる。指揮役は PR の版ではなく
-# main の承認済みの版を読む。agent-team.local.toml では上書きできない。
+# プラットフォーム連携の名義。空配列は「該当なし」。名義の追加は hatai の決定
+# （変更を書いた `ready-for-agent` の Issue、または hatai 作の決定コメント）に基づく
+# main への PR で行う。hatai が名義を追加するまで、fleet 外の PR はレビュー・QA に
+# 回さず人間に確かめる。指揮役は PR の版ではなく main の承認済みの版を読む。
+# agent-team.local.toml では上書きできない。
 [external_participants]
 collaborators = []
 platform_identities = []

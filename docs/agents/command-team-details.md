@@ -303,14 +303,16 @@ scripts/agent-gh dev api -H "Accept: application/vnd.github.raw" 'repos/hatai/Pe
 
 fleet 外の作成者の PR では、指揮役と実装担当はブランチを引き継がず、修正の push は PR の作成者が行う。指揮役は次の手順でレビューに回す。
 
-1. fleet 外の経路に載せる条件をすべて確かめる。`scripts/agent-gh dev pr view <PR 番号> --json isCrossRepository,author,headRefName` を読む。作成者が fleet の bot（`app/pelway-dev`）なら、通常の実装担当の経路で扱う。fleet 外の作成者の PR では、次のどれかが外れたらレビューにも QA にも回さず、runbook の 7 のエスカレーションにする。
+1. fleet 外の経路に載せる条件をすべて確かめる。`scripts/agent-gh dev pr view <PR 番号> --json isCrossRepository,author,headRefName,closingIssuesReferences` を読む。作成者が fleet の bot（`app/pelway-dev`）なら、通常の実装担当の経路で扱う。fleet 外の作成者の PR では、次のどれかが外れたらレビューにも QA にも回さず、runbook の 7 のエスカレーションにする。
    - `isCrossRepository` が `false` と明示されている（fork ではない）。`true`、値が無い、読めないときは外れる
    - 作成者の `author.login`（`gh pr view` の値）が、main の承認済みの版の `agent-team.toml` の `[external_participants]` の `collaborators` か `platform_identities` に載っている。main の版は `scripts/agent-gh dev git fetch origin` の後に `scripts/agent-gh dev git show origin/main:agent-team.toml` で読む。PR の版やローカルの古い ref は使わない。`collaborators` は人間の共同開発者、`platform_identities` は外部 sandbox のプラットフォーム連携の名義である
    - `headRefName` が `agent/` で始まらない。fleet 外の作成者には `agent/` 以外のブランチを使わせる。`agent/` で始まるブランチの fleet 外 PR は名義の食い違いとして扱い、review-pr の作成者照合を緩めず、レビューに回さず人間に確かめる
+   - `closingIssuesReferences` に関連 Issue が少なくとも 1 つあり、その Issue の本文に `## 受け入れ条件` がある。Issue の本文は `scripts/agent-gh dev issue view <N> --json body --jq .body` で確かめる。関連 Issue が無い、受け入れ条件が無い、または読めないときは、レビューと QA の判定基準が無いため外れる
 2. 条件をすべて満たしたときだけ、既存のレビュースレッドが無いことを確かめてから、runbook の「レビューを始める」と同じ形でレビュースレッドを立てる。レビュー委託記録は fleet の運用記録として `pelway-dev` 名義で PR に残す。作成者が fleet 外であることは、この記録を無効にしない。
-3. レビューと QA は fleet の bot 名義（`pelway-review`・`pelway-qa`）が担う。指揮役は、実装担当のいない PR と同じく、ラウンドサマリーを `pelway-dev` 名義で残す。`request-changes` のときは修正を実装担当に割り当てず、PR の作成者の修正を待つ。新しい head が push されたら、次のラウンドとしてレビューをやり直す。
+3. レビューと QA は fleet の bot 名義（`pelway-review`・`pelway-qa`）が担う。指揮役は、実装担当のいない PR と同じく、ラウンドサマリーを `pelway-dev` 名義で残す。`request-changes` のときは修正を実装担当に割り当てず、PR の作成者の修正を待つ。ラウンドは `pelway-review[bot]` の有効なレビュー投稿（`APPROVED`・`CHANGES_REQUESTED` で、dismiss されておらず委託記録に結び付くもの）と、それに対応する `pelway-dev[bot]` の未編集のラウンドサマリーで数える。同じ head の複数のレビューは 1 ラウンドにまとめ、コンフリクトの解消を含まない main の取り込みだけで head が変わってもラウンドを増やさない（既存ルールは skill `command-team` の「レビューのラウンド」）。作成者の修正を含む新しい head では、次のラウンドとしてレビューをやり直す。
 4. 作成者またはほかのエージェントが fleet に修正の引き継ぎを求めたときは、その場で引き継がず人間に確かめる。引き継ぎの名義条件はこの節では決めていない。
-5. 条件を満たした fleet 外の PR でも、`automerge` の前に hatai の承認を求めるかは hatai が決める。この節はその要否を決めない。指揮役は hatai の決定を確認できないときは `automerge` の判断に進まず、人間に確かめる。
+5. 条件を満たした fleet 外の PR でも、`automerge` の前に hatai の承認を求めるかは hatai が決める。この節はその要否を決めない。決定として数える出典と現 head の承認の条件は skill `command-team` の「マージ」が正本である。指揮役は hatai の決定を確認できないときは `automerge` の判断に進まず、人間に確かめる。
+6. QA の委託の直前と、`automerge` の初回の付与・付け直しの直前に、1 の条件を最新の承認済み main と GitHub の実状態でもう一度確かめる。`scripts/agent-gh dev git fetch origin` の後に `scripts/agent-gh dev git show origin/main:agent-team.toml` を読み、`isCrossRepository`・作成者・ブランチ名・関連 Issue と受け入れ条件も GitHub から取り直す。どれかを確認できない、または条件を外れたときは、QA にもキューにも回さず人間に確かめる。
 
 ## 外部からのレビュースレッド投入
 
