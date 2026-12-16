@@ -35,7 +35,7 @@ AI 開発チームの運用を再編するときに、弱めてはいけない�
 
 | 不変条件 | 場所 | 検出方法 |
 |---|---|---|
-| AI 開発チームの役割として動くエージェントの GitHub への操作は `scripts/agent-gh <dev\|review\|qa>` を通し、作成者は `pelway-dev[bot]`、レビューは `pelway-review[bot]`、QA コメントは `pelway-qa[bot]` になる | `AGENTS.md`「Hard rules」の「Agent workflow」 | 振る舞い: `agent-gh.test.sh:dev_mints_token`・`review_mints_token`・`dev_git_identity`。存在の確認: `agent-gh-scope-docs.test.sh` |
+| AI 開発チームの役割として動くエージェントの GitHub への操作は `scripts/agent-gh <dev\|review\|qa>` を通し、作成者は `pelway-dev[bot]`、レビューは `pelway-review[bot]`、QA コメントは `pelway-qa[bot]` になる | `AGENTS.md`「Hard rules」の「Agent workflow」 | 振る舞い: `agent-gh.test.sh:dev_mints_token`・`review_mints_token`・`dev_git_identity`・`qa_comment_posts`。存在の確認: `agent-gh-scope-docs.test.sh` |
 | エージェントが人間の名義で無自覚に操作しない（黙ったフォールバック禁止。#522）。この禁止は、環境の身分を明示して使う経路とは区別する | `AGENTS.md`「Hard rules」の「Agent workflow」、`docs/superpowers/specs/agent-team.md`「制約」 | 存在の確認: `agent-gh-scope-docs.test.sh` |
 | hatai 名義のコミットを含む push は止まり、確認を外す環境変数・引数は無い | `AGENTS.md`「Hard rules」の「Agent workflow」、`scripts/agent-gh` | 振る舞い: `agent-gh.test.sh`（節「2・3. hatai 名義のコミット」「5. 確認を外す環境変数・引数は無い」） |
 | 実装スレッドは sandbox の中で動き、worktree の外への書き込み・秘匿パスの読み取り・昇格・sandbox 自身の無効化ができない | `docs/superpowers/specs/agent-team.md`「実装担当の権限」 | 振る舞い: `agent-sandbox.test.sh` |
@@ -61,7 +61,7 @@ AI 開発チームの運用を再編するときに、弱めてはいけない�
 
 | 不変条件 | 場所 | 検出方法 |
 |---|---|---|
-| 共有の `agent-team.toml` は検証を通り、上限は 1 以上の整数で、優先順位は使える担当だけを並べる | `agent-team.toml`、`docs/superpowers/specs/agent-team.md`「制約」 | 振る舞い: `agent-team-config.test.sh:"1: repo agent-team.toml validates (rc=0)"`・`"5: limit 0 fails"`〜`"10: unregistered agent id fails"` |
+| 共有の `agent-team.toml` は検証を通り、上限は 1 以上の整数で、優先順位は使える担当だけを並べ、`[external_participants]` の fleet 外の参加名義は 2 つの一覧の形に限る | `agent-team.toml`、`docs/superpowers/specs/agent-team.md`「制約」 | 振る舞い: `agent-team-config.test.sh:"1: repo agent-team.toml validates (rc=0)"`・`"5: limit 0 fails"`〜`"10: unregistered agent id fails"`・`"37: valid external participants pass"`〜`"37: local external participants warns"` |
 | 手順書・skill は toml を直接読まず、local を重ねた結果（`scripts/agent-team-config effective`）を正とする | `docs/superpowers/specs/agent-team.md`「開発者ごとの上書き（agent-team.local.toml）」 | 振る舞い: `agent-team-config.test.sh:"17: effective shows replaced priority"`・`"29: effective with explicit local exits 0"` |
 | local は上書きできない項目を黙って適用も無視もせず、キー名と理由だけを警告し、値を漏らさない | 同上「上書きできる項目・できない項目」「上書きの扱いと未決事項」 | 振る舞い: `agent-team-config.test.sh:"19: warnings never leak values"`・`"21: local value never leaks to stderr"`・`"24: symlink local: warns and does not overlay"` |
 | 重ねた結果は共有と同じ検証を通し、local が共有の規則を下げることはできない | 同上 | 振る舞い: `agent-team-config.test.sh:"20: merged-invalid: slots exits 1"`・`"26: emptied high_risk fails validation"` |

@@ -102,12 +102,14 @@ GitHub への参加経路は tier で分ける。名義の線引きでは、`age
 | tier | 参加方法 | 必要な安全網 |
 |---|---|---|
 | fleet（専用フリート） | fnox 設定と age 鍵で GitHub App のインストールトークンを作る | `scripts/agent-gh` の許可リスト、verify・pr-size の push の門、ブランチ保護、必須チェック、必須レビュー |
-| sandbox（外部サンドボックス） | プラットフォーム自身の GitHub 連携、またはロールごとの注入トークンを使う | プラットフォーム連携ではブランチ保護、必須チェック、必須レビュー。注入トークンを `scripts/agent-gh` で使う経路では、これらに `scripts/agent-gh` の許可リストと push の門が加わる。レビューと QA は fleet の bot 名義が担う |
+| sandbox（外部サンドボックス） | プラットフォーム自身の GitHub 連携、またはロールごとの注入トークンを使う | プラットフォーム連携ではブランチ保護、必須チェック、必須レビュー。注入トークンを `scripts/agent-gh` で使う経路では、これらに `scripts/agent-gh` の許可リストと push の門が加わる。レビューと QA は、認可条件を満たす PR で fleet の bot 名義が担う |
 | collaborator（人間の共同開発者） | 自分の GitHub アカウントで `gh` を使う | ブランチ保護、必須チェック、必須レビュー。GitHub の検証済み署名付きコミットを全ブランチで必須にする ruleset |
 
 個人トークンへの黙ったフォールバック禁止（#522）は、エージェントが人間の名義で無自覚に操作することの禁止であり続ける。環境の身分を明示して使う経路とは区別する。外部 sandbox がプラットフォーム連携のアカウントで操作することと、人間の共同開発者が自分のアカウントで操作することは、この禁止に当たらない。
 
-fleet 外の作成者の PR は、指揮役が立てるレビュースレッドで扱う。指揮役と実装担当はそのブランチを引き継がず、修正は PR の作成者が行う。レビューと QA は fleet の bot 名義（`pelway-review`・`pelway-qa`）が担う。fleet 外の作成者の push は `agent-gh` の pre-push の門（verify の印・pr-size・コミット名義）を通らないため、安全網は GitHub 側のブランチ保護・必須チェック・必須レビューである。collaborator の push に必要な ruleset の定義と適用手順は `docs/agents/agent-rulesets.md` にある。
+fleet 外の作成者の PR を fleet のレビュー・QA の自動化に載せるのは、次の条件をすべて満たす PR だけである。`isCrossRepository` が `false` と明示されていること（fork ではない）、作成者の `author.login`（`gh pr view` の値）が main の承認済みの版の `agent-team.toml` の `[external_participants]` で `collaborators` か `platform_identities` に載っていること（main の版は `scripts/agent-gh dev git fetch origin` の後の `origin/main` から読む。PR の版やローカルの古い ref ではない）、`headRefName` が `agent/` で始まらないこと。fleet 外の作成者は `agent/` 以外のブランチを使う。どれかが外れた PR は、レビューにも QA にも回さず人間に確かめる。`[external_participants]` の両方が空のあいだは、fleet 外の作成者の PR を自動化に載せない。
+
+条件を満たした fleet 外の作成者の PR は、指揮役が立てるレビュースレッドで扱う。指揮役と実装担当はそのブランチを引き継がず、修正は PR の作成者が行う。レビューと QA は fleet の bot 名義（`pelway-review`・`pelway-qa`）が担う。fleet 外の作成者の push は `agent-gh` の pre-push の門（verify の印・pr-size・コミット名義）を通らないため、安全網は GitHub 側のブランチ保護・必須チェック・必須レビューである。collaborator の push に必要な ruleset の定義と適用手順は `docs/agents/agent-rulesets.md` にある。条件を満たした fleet 外の PR でも、`automerge` の前に hatai の承認を求めるかは hatai が決める。この文書はその要否を決めない。指揮役は hatai の決定を確認できないときは `automerge` の判断に進まず、人間に確かめる。
 
 この表は参加方法の線引きを示す。注入トークンは Issue #1231 で導入中の経路で、そのマージ後に使える。preflight は Issue #1232 で導入中である。注入トークンの項目名と preflight の項目名は Issue #1231・#1232 のマージ後に追随する。両 PR のマージ前は、sandbox tier の現在使える経路はプラットフォーム自身の GitHub 連携だけである。
 

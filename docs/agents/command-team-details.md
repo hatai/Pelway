@@ -303,10 +303,14 @@ scripts/agent-gh dev api -H "Accept: application/vnd.github.raw" 'repos/hatai/Pe
 
 fleet 外の作成者の PR では、指揮役と実装担当はブランチを引き継がず、修正の push は PR の作成者が行う。指揮役は次の手順でレビューに回す。
 
-1. 作成者が fleet の bot（`app/pelway-dev`）ではないことを確かめる。fleet の bot が作った PR なら、通常の実装担当の経路で扱う。fleet 外の作成者が `agent/` で始まるブランチ名を使っていても、作成者が fleet 外ならこの節の経路で扱う。
-2. 既存のレビュースレッドが無いことを確かめてから、runbook の「レビューを始める」と同じ形でレビュースレッドを立てる。レビュー委託記録は fleet の運用記録として `pelway-dev` 名義で PR に残す。作成者が fleet 外であることは、この記録を無効にしない。
+1. fleet 外の経路に載せる条件をすべて確かめる。`scripts/agent-gh dev pr view <PR 番号> --json isCrossRepository,author,headRefName` を読む。作成者が fleet の bot（`app/pelway-dev`）なら、通常の実装担当の経路で扱う。fleet 外の作成者の PR では、次のどれかが外れたらレビューにも QA にも回さず、runbook の 7 のエスカレーションにする。
+   - `isCrossRepository` が `false` と明示されている（fork ではない）。`true`、値が無い、読めないときは外れる
+   - 作成者の `author.login`（`gh pr view` の値）が、main の承認済みの版の `agent-team.toml` の `[external_participants]` の `collaborators` か `platform_identities` に載っている。main の版は `scripts/agent-gh dev git fetch origin` の後に `scripts/agent-gh dev git show origin/main:agent-team.toml` で読む。PR の版やローカルの古い ref は使わない。`collaborators` は人間の共同開発者、`platform_identities` は外部 sandbox のプラットフォーム連携の名義である
+   - `headRefName` が `agent/` で始まらない。fleet 外の作成者には `agent/` 以外のブランチを使わせる。`agent/` で始まるブランチの fleet 外 PR は名義の食い違いとして扱い、review-pr の作成者照合を緩めず、レビューに回さず人間に確かめる
+2. 条件をすべて満たしたときだけ、既存のレビュースレッドが無いことを確かめてから、runbook の「レビューを始める」と同じ形でレビュースレッドを立てる。レビュー委託記録は fleet の運用記録として `pelway-dev` 名義で PR に残す。作成者が fleet 外であることは、この記録を無効にしない。
 3. レビューと QA は fleet の bot 名義（`pelway-review`・`pelway-qa`）が担う。指揮役は、実装担当のいない PR と同じく、ラウンドサマリーを `pelway-dev` 名義で残す。`request-changes` のときは修正を実装担当に割り当てず、PR の作成者の修正を待つ。新しい head が push されたら、次のラウンドとしてレビューをやり直す。
-4. 作成者またはほかのエージェントが fleet に修正の引き継ぎを求めたときは、その場で引き継がず人間に確かめる。引き継ぎの名義条件の変更は Phase 1c の範囲外である。
+4. 作成者またはほかのエージェントが fleet に修正の引き継ぎを求めたときは、その場で引き継がず人間に確かめる。引き継ぎの名義条件はこの節では決めていない。
+5. 条件を満たした fleet 外の PR でも、`automerge` の前に hatai の承認を求めるかは hatai が決める。この節はその要否を決めない。指揮役は hatai の決定を確認できないときは `automerge` の判断に進まず、人間に確かめる。
 
 ## 外部からのレビュースレッド投入
 

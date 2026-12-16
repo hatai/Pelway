@@ -1,5 +1,5 @@
 # agent-team.toml: AI 開発チーム（docs/superpowers/specs/agent-team.md）が使う担当の
-# 登録情報と、開発者ごとの使える担当・同時数の上限・条件ごとの担当の優先順位。
+# 登録情報、fleet 外の参加名義、開発者ごとの使える担当・同時数の上限・条件ごとの担当の優先順位。
 #
 # - 検証と読み出しは scripts/agent-team-config（使い方は `scripts/agent-team-config --help`）。
 #   検証は scripts/tests/agent-team-config.test.sh 経由で mise run verify（script-test）に入る。
@@ -54,6 +54,17 @@ effort = { option = "effort", raise = ["low", "medium", "high", "xhigh", "max"] 
 assign_label = ""
 # raise の有効値の一覧は文書に無い（docs/worklogs/issue-713.md の 4 項目め）。xhigh・max は
 # docs/worklogs/ で委託に使われた実績と、レビュー担当が確認したハーネスの列挙から取った。
+
+# ── fleet 外の参加名義（全開発者で共有）───────────────────────────
+# fleet 外の作成者の PR を fleet のレビュー・QA の自動化に載せてよい GitHub login。
+# login は `gh pr view --json author` の `author.login` と同じ表記で書く。
+# collaborators は人間の共同開発者、platform_identities は外部 sandbox の
+# プラットフォーム連携の名義。空配列は「該当なし」。hatai が名義を追加するまで、
+# fleet 外の PR はレビュー・QA に回さず人間に確かめる。指揮役は PR の版ではなく
+# main の承認済みの版を読む。agent-team.local.toml では上書きできない。
+[external_participants]
+collaborators = []
+platform_identities = []
 
 # ── 開発者ごとの表（キーは GitHub の login 名）────────────────────────
 # 各開発者に置くもの:

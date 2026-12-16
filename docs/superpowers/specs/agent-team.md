@@ -1,6 +1,6 @@
 # AI 開発チームの運用仕様
 
-指揮役（正本は Grok Bot）・T3 Code・opencode・Devin CLI・Codex・Claude で組む開発チームの運用ルール。人間の手間を最小にし、品質を保ち、指揮役のトークン消費を抑えることを目的とする。この文書は体制の正本で、同時数の上限と担当の登録情報（T3 の provider インスタンス名・モデル）の正本は `agent-team.toml` に置く。イベントごとの対応は `docs/agents/grokbot-runbook.md`、指揮役の判断の手順は skill `command-team` に置く。
+指揮役（正本は Grok Bot）・T3 Code・opencode・Devin CLI・Codex・Claude で組む開発チームの運用ルール。人間の手間を最小にし、品質を保ち、指揮役のトークン消費を抑えることを目的とする。この文書は体制の正本で、同時数の上限・担当の登録情報（T3 の provider インスタンス名・モデル）・fleet 外の参加名義の正本は `agent-team.toml` に置く。イベントごとの対応は `docs/agents/grokbot-runbook.md`、指揮役の判断の手順は skill `command-team` に置く。
 
 ## 役割と GitHub 上の名義
 
@@ -9,7 +9,7 @@
 | 人間（濱田さん） | — | `hatai` | 本人 |
 | 指揮 | Grok Bot（クラウド）。動かないときは人間が指名したエージェントが代行する（runbook の「代行」） | — | T3 Connect 経由の MCP |
 | 実装 | T3 スレッド・opencode・Devin CLI（登録情報は `agent-team.toml` の `[agents]`） | GitHub App `pelway-dev`（`pelway-dev[bot]`） | App のインストールトークン（呼び出しごとに発行） |
-| レビュー | 実装担当からのレビュー委託（`delegate_task` の子タスク）・Codex・Devin CLI（通常の PR の Codex とのローテーションと高リスクの PR）と Claude（高リスクの PR と抜き取り。登録情報は `agent-team.toml` の `[agents]`）。指揮役がレビュースレッドを立てるのは、指揮役自身の PR、fleet 外の作成者の PR（`docs/agents/command-team-details.md` の「fleet 外の作成者の PR」）、外部投入（同じく「外部からのレビュースレッド投入」）の分だけ | GitHub App `pelway-review`（`pelway-review[bot]`） | App のインストールトークン（呼び出しごとに発行） |
+| レビュー | 実装担当からのレビュー委託（`delegate_task` の子タスク）・Codex・Devin CLI（通常の PR の Codex とのローテーションと高リスクの PR）と Claude（高リスクの PR と抜き取り。登録情報は `agent-team.toml` の `[agents]`）。指揮役がレビュースレッドを立てるのは、指揮役自身の PR、認可条件を通った fleet 外の作成者の PR（`docs/agents/command-team-details.md` の「fleet 外の作成者の PR」）、外部投入（同じく「外部からのレビュースレッド投入」）の分だけ | GitHub App `pelway-review`（`pelway-review[bot]`） | App のインストールトークン（呼び出しごとに発行） |
 
 App は 2 つに分ける。同じ名義では自分の PR を Approve できないため。App の秘密鍵と ID は `~/.config/pelway-agent/fnox.toml` に age で暗号化して置き、`scripts/agent-gh` が呼び出しごとにトークンを発行する。
 
@@ -67,7 +67,7 @@ round 2 以降の確認範囲の記録方法と nit の分類・処理はこの�
 
 ## 制約
 
-- AI 開発チームの役割として動くエージェント（実装・調査・レビュー・QA・指揮役）の GitHub への操作は `scripts/agent-gh <dev|review|qa>` で行い、素の `gh` は使わない。bot 名義が要るのは、dev 名義の実装 push と PR 作成、review 名義のレビュー、qa 名義の QA コメントである。hatai 本人の手操作はこの決まりの外にある。人間の共同開発者は自分の GitHub アカウントで開発する。外部サンドボックス／外部エージェントはプラットフォーム自身の GitHub 連携で入ってよい。その PR のレビューと QA は fleet の bot（`pelway-review`・`pelway-qa`）が担う。個人トークンへの黙ったフォールバック禁止（#522）は、エージェントが人間の名義で無自覚に操作することの禁止であり続け、環境の身分を明示して使う経路とは区別する。エージェント運用での例外は次の 3 つだけ: GitHub Projects のボード操作（読み取りはホスト側の見張りが人間名義の `gh` で書き出すスナップショット、Status 更新はホスト側の見張りが人間名義の `gh` で処理するキュー。指揮役とエージェントは人間名義の `gh` を直接呼ばない。下の項）、hatai が決定または文面を明示した後に指揮役が hatai 名義で書く marker comment（`<!-- split-plan -->`、`<!-- pr-size-exception tree=<tree SHA> -->`）、`ci(deps):` の Action 更新 PR での `.github/workflows/actions.lock` の再生成とその push を人間が行う場合（Workflows 権限が無いとき。条件は次の項）。レビュー担当と実装担当がこれらの marker comment を信頼するのは、作成者が `hatai` で未編集のときだけとする。`gh search repos` / `gh search code` は検索 capability の名前で、エージェントは `scripts/agent-gh` 経由で呼ぶ（素の `gh` の例外ではない）
+- AI 開発チームの役割として動くエージェント（実装・調査・レビュー・QA・指揮役）の GitHub への操作は `scripts/agent-gh <dev|review|qa>` で行い、素の `gh` は使わない。bot 名義が要るのは、dev 名義の実装 push と PR 作成、review 名義のレビュー、qa 名義の QA コメントである。hatai 本人の手操作はこの決まりの外にある。人間の共同開発者は自分の GitHub アカウントで開発する。外部サンドボックス／外部エージェントはプラットフォーム自身の GitHub 連携で入ってよい。その PR のレビューと QA は、fork でないこと・main の承認済みの版の `agent-team.toml` の `[external_participants]` に作成者が載ること・`agent/` 以外のブランチであることを確かめたときだけ、fleet の bot（`pelway-review`・`pelway-qa`）が担う。個人トークンへの黙ったフォールバック禁止（#522）は、エージェントが人間の名義で無自覚に操作することの禁止であり続け、環境の身分を明示して使う経路とは区別する。エージェント運用での例外は次の 3 つだけ: GitHub Projects のボード操作（読み取りはホスト側の見張りが人間名義の `gh` で書き出すスナップショット、Status 更新はホスト側の見張りが人間名義の `gh` で処理するキュー。指揮役とエージェントは人間名義の `gh` を直接呼ばない。下の項）、hatai が決定または文面を明示した後に指揮役が hatai 名義で書く marker comment（`<!-- split-plan -->`、`<!-- pr-size-exception tree=<tree SHA> -->`）、`ci(deps):` の Action 更新 PR での `.github/workflows/actions.lock` の再生成とその push を人間が行う場合（Workflows 権限が無いとき。条件は次の項）。レビュー担当と実装担当がこれらの marker comment を信頼するのは、作成者が `hatai` で未編集のときだけとする。`gh search repos` / `gh search code` は検索 capability の名前で、エージェントは `scripts/agent-gh` 経由で呼ぶ（素の `gh` の例外ではない）
 - `.github/workflows/` の変更と push は、`pelway-dev` に GitHub App の Workflows 権限が付いているときは実装担当が `pelway-dev` の名義で行う。権限が付いていないときは GitHub が push を拒むので、実装担当は止まって人間に回す（skill `implement-issue` の「止まる条件」）。権限の付与は人間の GitHub 側の操作で、付いているかの現状は `docs/agents/human-actions.md` の H13 に置く。push で動く workflow は承認前に secret を読めるため、`.github/` の下を変える PR は高リスクのレビューを受け、マージは hatai の admin マージで行う（skill `command-team` の「レビュー担当と effort」と「マージ」）。Dependabot が onboard 済み workflow の action 更新で `actions.lock` を同じ PR に更新する通常の場合、再生成は要らない。`actions.lock` を再生成するのは、workflow の追加・改名・削除、step-level の `uses:` の追加・削除・手動変更、step-level の action を更新する Dependabot の PR で lockfile entry の更新が欠けた場合（reusable workflow の呼び出しだけを更新する PR を除く）などで、再生成と結果の push は `.github/workflows/` の変更と同じ条件で行う
 - PR 1 本の差分は追加 800 行・削除 2000 行まで（`mise run pr-size` が追加行と削除行を分けて数える）。`.gitattributes` で `linguist-generated` を付けたファイルは数えない。超過を認めるかは hatai が決め、指揮役は分析と推薦・決定の記録・ラベルの適用を行えるが単独では承認しない。レビューでは、対象 PR に現在の head の tree SHA を指す hatai の未編集の承認コメント（本文先頭が `<!-- pr-size-exception tree=<40 桁の小文字 hex> -->`）があるときだけ、pr-size の失敗を must-fix に数えない。`pr-size-exception` ラベルは人向けの表示で、承認条件ではない。運用の手順の正本は skill `command-team`（「マージ」と「分割を認めるとき」）。pr-size の失敗したままの PR は必須チェックを通らないため Kodiak ではマージできず、`automerge` ラベルは付けずに hatai の例外の判断に回す（`pr-size-exception` 自体は admin マージの対象には加えない）
 - 実装と調査のスレッドの同時枠の上限は、`agent-team.toml` の `[developers.<login>.slots]` が正本（GLM は実装と調査の合算、Devin CLI は実装の枠）。枠の消費数は、open な Issue の `agent:working` の数から、実際の停止を確認できるもの（補助記録の作業状態の印が停止中・再開処理中・再開待ちのもののうち、runbook の「ボードと巡回」の「枠の数え方」の手順で停止を確認できたものだけ。確認できないものは使用中として数える）を除いた数に、Issue を持たない入口B の調査の稼働中スレッド数（巡回記録の割り当て表から数える）を加えたもの。GLM 枠と Devin CLI 枠の内訳は Issue の `agent:devin` ラベルの有無で判定する。実装の枠を超えた分は指揮役が順番待ちにする（満杯時の優先の判断は `docs/agents/command-team-details.md` の「調査（入口B）」）
@@ -108,6 +108,7 @@ local を置く場所: 本体の checkout に置くと worktree 作成時に `sc
 | `agents.<既存の担当>.effort.option` | 上書き不可（委託の引数の組み立て規則は共有） |
 | `agents.<既存の担当>.assign_label` | 上書き不可（割り当てのラベルは共有） |
 | `agents.<新しい id>`・`developers.<共有に無い login>` | 追加不可（警告して無視。共有の toml の PR で追加する） |
+| `external_participants` | 上書き不可（fleet 外の参加名義の認可は共有。指揮役は main の承認済みの版を読む） |
 | `developers.<他の開発者>`（slots・effective の呼び出し側以外の表） | 上書き不可（警告して無視） |
 | 上記以外のキー・知らない最上位キー | 警告して無視 |
 

@@ -355,7 +355,7 @@ scripts/agent-gh dev git push origin HEAD:<PRブランチ>
 
 ### レビューを始める
 
-指揮役がレビュースレッドを立てるのは、指揮役自身の PR、fleet 外の作成者の PR（`docs/agents/command-team-details.md` の「fleet 外の作成者の PR」）、外部投入（同じく「外部からのレビュースレッド投入」）のときだけ。通常の実装担当の PR のレビューは、実装担当が `delegate_task` で自分で委託する（skill `implement-issue` の手順 8）ので、指揮役は立てない。
+指揮役がレビュースレッドを立てるのは、指揮役自身の PR、認可条件を通った fleet 外の作成者の PR（`docs/agents/command-team-details.md` の「fleet 外の作成者の PR」）、外部投入（同じく「外部からのレビュースレッド投入」）のときだけ。通常の実装担当の PR のレビューは、実装担当が `delegate_task` で自分で委託する（skill `implement-issue` の手順 8）ので、指揮役は立てない。
 
 レビュースレッドを次の内容で立てる（`t3 thread start` の形で書くが、権限を指定するため実際は MCP または `t3_thread_launch` で立てる）。立てる前に `scripts/agent-team-config effective <login>` を実行し、その JSON の `missing` を確かめる（読み方は下のモデル選択と同じ: 土台は main の承認済みの版、local とスクリプトは本体の checkout の版）。対象 PR の現在の head に codex の有効な Approve がまだ無く `missing` に codex があるときの扱いは、優先順位の表で選ばれた担当にかかわらず skill `command-team` の「マージ」の codex 担当の条件に従う（人間への上げ方は 7 のエスカレーション）。`missing` に codex が無くても、立てようとしているレビュー担当が `missing` にあるときは委託記録もスレッドも残さない。判定は JSON の `missing`（または `developers.<login>.use`）で行い、`slots.json` の記録や標準エラーの警告では確かめない。`effective` を実行できない・出力を読めないときも委託しない。確かめられたあと、対象 PR に委託記録（`[review-request] head: <SHA> to: <担当>`）を `scripts/agent-gh dev` で残し、そのコメント ID を、指示の 2 行目の割り当ての行の `run=` に書く（割り当ての行は skill `command-team` の「決まり」、記録と投稿の結び付けは skill `implement-issue` の手順 8 の「委託記録」と「実行の投稿」の段落）。
 
@@ -426,7 +426,7 @@ Assigned: role=implement agent=devin model=<モデル名> effort=high"
 
 | `event` | 実装スレッド | レビュースレッド |
 |---|---|---|
-| `finished` | `report` を手順 6 で確かめる。`pr:` と `ready: done` があればマージの判断（skill `command-team` の「マージ」）。`stopped:` があれば 7 の「実装担当が止まった」 | `report` を手順 6 で確かめて扱う（`approve` と `request-changes` は GitHub のレビュー状態と突き合わせる。`failed` は 6 の `verdict:` の行のとおり）（指揮役自身の PR なら「マージ」へ。外部投入なら結果を該当 Issue の実装スレッドに知らせる。知らせ方は 5 の「レビューの verdict ごとの対応」の表） |
+| `finished` | `report` を手順 6 で確かめる。`pr:` と `ready: done` があればマージの判断（skill `command-team` の「マージ」）。`stopped:` があれば 7 の「実装担当が止まった」 | `report` を手順 6 で確かめて扱う（`approve` と `request-changes` は GitHub のレビュー状態と突き合わせる。`failed` は 6 の `verdict:` の行のとおり）（指揮役自身の PR または fleet 外の作成者の PR なら「マージ」へ。外部投入なら結果を該当 Issue の実装スレッドに知らせる。知らせ方は 5 の「レビューの verdict ごとの対応」の表） |
 | `failed` | スレッドに 1 回だけ「続きをやり直す。skill implement-issue に従う。」を送る。送る直前に、巡回の定型の指示と同じく送り先を確かめる（「2. ボードと巡回」の「毎回の巡回でスレッドを点検する」。照合の 2 の状態の行による除外は当てない）。同じスレッドで 2 回目の `failed` なら 7 のエスカレーション | 新しいレビュースレッドを 1 回だけ立て直す。2 回目なら 7 のエスカレーション |
 | `cancelled` | 人間が止めたもの。何もしない | 何もしない |
 | `waiting` | 承認や入力の待ちなら部屋で人間に知らせる（スレッドの `link` を付ける）。レビュー委託の子の完了待ち（実装スレッドが `delegate_task` でレビューを待っている）は知らせない | 部屋で人間に知らせる（スレッドの `link` を付ける） |
