@@ -56,3 +56,37 @@
 使ったスキル: `.agents/skills/implement-issue`, `mbx`（cargo/nextest の経路確認）
 
 既定からの逸脱: `.agents/skills/implement-issue` 手順 8（レビューの委託）。hatai の T3 Code 修正依頼がこの round ではレビューと QA を開発リードが立てると明示したため、この round では委託しない。
+
+## 失敗の筋の見直し（round 3）
+
+- 失敗の筋: `ubuntu-latest` は現在 Ubuntu 26.04 を指し、sysctl だけでは `bwrap-userns-restrict` の `unpriv_bwrap` profile が nested bwrap に必要な capability を拒否する。
+  確かめ方: AppArmor upstream の profile は、bwrap の子から capability を奪うために `unpriv_bwrap` を重ね、`audit deny capability` を置く（https://github.com/apparmor/apparmor/blob/master/profiles/apparmor/profiles/extras/bwrap-userns-restrict ）。script-test の step は profile を外したあと nested bwrap の probe を実行し、`scripts/tests/verify-trigger.test.sh` が run を固定する。
+- 失敗の筋: runner の `timeout` が SIGKILL を process group に届けない実装だと、shell script の fake fnox / curl が起動した外部 `sleep` だけが残り、Rust の `.output()` が stdout の pipe の EOF を待って共有 deadline を超える。
+  確かめ方: CI の 85.062 秒は入力の 25+60 秒、round 2 の 50.066 秒は 25+25 秒と一致する。Ubuntu 26.04 の uutils coreutils には同じ症状の upstream issue がある（https://github.com/uutils/coreutils/issues/15768 ）。fake を Python の単体プロセスに変えたあとは `send_deadline_covers_secrets_and_curl` が 40.044 秒で通る。
+- 失敗の筋: deadline 試験の時間上限を runner の遅さと誤って広げ、原因の切り分けを隠す。
+  確かめ方: 45→50 秒の根拠は runner の遅さではなく fake の孫プロセスだったため、上限は 45 秒に戻す。共有 deadline が無い入力は fnox 側 85 秒・curl 側 54 秒になり、45 秒の上限で検出できる。
+
+## 失敗の筋（round 3 の最終）
+
+- 失敗の筋: AppArmor の profile を外す対応が script-test 以外に広がり、使い捨て VM の防御を必要以上に弱める。
+  確かめ方: `scripts/tests/verify-trigger.test.sh` が `Allow unprivileged user namespaces` の step を script-test の 3 ジョブだけに固定し、step の run に profile の解除と nested probe を写す。
+- 失敗の筋: nested probe が効いていないのに script-test まで進み、失敗の場所が分かりにくい。
+  確かめ方: step の最後で `bwrap --unshare-user ... -- /usr/bin/bwrap ... -- /usr/bin/true` を実行し、nested bwrap を作れなければその step で落ちる。同じコマンドはこの作業 sandbox 内で exit 0 を確かめた。
+- 失敗の筋: fake fnox / curl が shell と外部 `sleep` の孫プロセスを持ち、deadline ではなく timeout の process group の実装差を測る。
+  確かめ方: fake fnox / curl は Python プロセス内で `time.sleep` する。`cargo nextest run -p pelway-agent-watch --test once --locked --profile ci` が 89 件 pass、deadline 試験は 40.069 秒。
+- 失敗の筋: deadline 試験を安定させるために共有 deadline の検査が緩む。
+  確かめ方: 時間上限は 45 秒に戻し、正しい実装は約 40 秒、共有 deadline が無い入力は 54 秒か 85 秒になる。
+
+## 実装者メモ（round 3）
+
+対象 head: 6d5d11d3d51ab7b02b71b4d585a03a321a75121a
+
+1. 詰まった箇所: 手順 4: CI のログは指示どおり取得せず、開発リードが写した抜粋・GitHub の upstream source・ローカルの再現だけで切り分けた。nested bwrap は sandbox の中の手元では動くため、Ubuntu の AppArmor profile の有無が環境差になる。
+2. 曖昧だった文: 「実装が期限を守っていないなら、それを報告に書いて止まる」（T3 Code の修正依頼）
+3. 仮定と解釈: 85 秒は実装の共有 deadline 計算ではなく、fake の shell script が外部 `sleep` を孫に持つことに起因すると判断した。本物の curl・fnox は少なくとも shell script ではなく ELF executable で、試験が測る対象は外部コマンド本体を共有 deadline で止めることなので、fake を単体プロセスに直すのは試験側の修正と解釈した。ただし `crates/pelway-agent-watch/src/io.rs` の「子と孫ごと」という記述は timeout の実装依存で、Ubuntu 26.04 の uutils coreutils では今の形にはならない。この記述と実装の挙動を変えるかは実装の挙動の変更になるため開発リードの判断に残し、この round では変えていない。`ubuntu-latest` は actions/runner-images の README では Ubuntu 26.04 を指す。初動の Ubuntu 24.04 という前提は現在のラベルに合わない。
+4. 足りなかった情報・検証手段: AppArmor profile を外すコマンドは WSL に AppArmor が無いためローカルでは通しで試せない。profile の内容と既報告の repro から作り、probe が構文上通ることと nested bwrap がこの sandbox 内で動くことは確かめた。`scripts/tests/agent-sandbox.test.sh` がローカルで SKIP になる理由は、T3 の実装プロセス自体がすでに `PELWAY_AGENT_SANDBOX=1` の中にあり、この試験が `$HOME` と `~/.t3/worktrees` に直接 fixture を作る host-only 試験だからである。sandbox の内側ではそれらは read-only で、外側の wrap の検査を汚さないため skip する。WSL の kernel 自体には `kernel.apparmor_restrict_unprivileged_userns` が無く、単純な nested bwrap は動く。`TMPDIR=/dev/shm/pelway-verify-tmp-issue1221-round3 mise run verify` は exit 0（`script-test: 104 tests ok`、438.24 秒）、`mise run pr-size` は exit 0（`pr-size: +282 / -49`）。実装 commit は workflow 変更のため再署名できず、`agent-gh-resign` は `.github/workflows/verify.yml は .github/workflows/ 配下の変更（現在の App 権限では再現できない）` を出して署名なしのままにした。
+5. 改善案: 送信 deadline を timeout(1) の process group 仕様に依存せず Rust 側で process group を管理する方式を別 Issue で検討する。あわせて `io.rs` の「子と孫ごと」の記述を実際の保証に合わせる。
+
+使ったスキル: `.agents/skills/implement-issue`, `.agents/skills/write-pull-request`, `mbx`（cargo/nextest の経路確認）
+
+既定からの逸脱: `.agents/skills/implement-issue` 手順 8（レビューの委託）。hatai の T3 Code 修正依頼がこの round でもレビューと QA を開発リードが立てると明示したため、この round では委託しない。
