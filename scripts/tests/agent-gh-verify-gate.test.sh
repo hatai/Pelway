@@ -336,7 +336,30 @@ mkdir "$marker_path"
 rmdir "$marker_path"
 # 親だけが中断されても record がロックを持ち続ける。record の確定を遅らせ、
 # 途中で再実行した失敗側が record の終了を待ってから印を消すことを確かめる。
-FAKE_MV_BIN="$ROOT/bin-slow-mv"; FAKE_PYTHON_BIN="$ROOT/bin-python"; mkdir -p "$FAKE_MV_BIN" "$FAKE_PYTHON_BIN"; REAL_MV="$(command -v mv)"; REAL_PYTHON3="$(command -v python3)"
+FAKE_MV_BIN="$ROOT/bin-slow-mv"; FAKE_PYTHON_BIN="$ROOT/bin-python"; mkdir -p "$FAKE_MV_BIN" "$FAKE_PYTHON_BIN"; REAL_MV="$(command -v mv)"
+# python3 が mise の shim だと、偽 python3 経由の再入を shim の fallback 再帰判定が止める。
+# conductor-watch-ensure.test.sh と同じく、mise が選択した実体か OS 同梱の python3 を選ぶ。
+real_python3() {
+  local p real
+  p="$(type -P python3 2>/dev/null)" || return 1
+  real="$(readlink -f "$p" 2>/dev/null)" || return 1
+  case "${real##*/}" in
+    mise | mise.exe)
+      if command -v mise >/dev/null 2>&1; then
+        p="$(mise which python3 2>/dev/null)" && { readlink -f "$p" 2>/dev/null; return 0; }
+      fi
+      for p in /usr/bin/python3 /usr/local/bin/python3 /bin/python3; do
+        [[ -x "$p" ]] || continue
+        readlink -f "$p" 2>/dev/null && return 0
+      done
+      return 1
+      ;;
+    *)
+      printf '%s\n' "$real"
+      ;;
+  esac
+}
+REAL_PYTHON3="$(real_python3)" || { echo "agent-gh-verify-gate.test: python3 の実体を解決できません" >&2; exit 1; }
 cat >"$FAKE_MV_BIN/mv" <<'EOS'
 #!/usr/bin/env bash
 is_verify_mv=0
@@ -519,14 +542,14 @@ push_role stale dev -u origin HEAD
 [[ "$RC" != 0 && "$ERR" == *'mise run verify'* ]] ||
   failures+=("push_stale_marker: not stopped: rc=$RC $ERR")
 [[ -z "$(remote_ref agent/stale)" ]] || failures+=("push_stale_marker: remote ref changed")
-# --- review 役の push にも同じ門が掛かる ---
+# --- review 役では git の push 形も verify ゲートより前に拒否する ---
 setup_repo review_role
 printf 'review implementation\n' >"$REPO_DIR/work/code.txt"
 work_git add code.txt
 (cd "$REPO_DIR/work" && as 'pelway-review[bot]' commit -q -m implementation)
 push_role review_role review -u origin HEAD
-[[ "$RC" != 0 && "$ERR" == *'mise run verify'* ]] ||
-  failures+=("push_review_role: not stopped: rc=$RC $ERR")
+[[ "$RC" == 7 && "$ERR" == *'review 名義'* ]] ||
+  failures+=("push_review_role: not denied before the verify gate: rc=$RC $ERR")
 [[ -z "$(remote_ref agent/review_role)" ]] || failures+=("push_review_role: remote ref changed")
 # --- ブランチの削除とタグだけの push は印が無くても通し、ブランチ更新を含む push は止める ---
 setup_repo delete_only
