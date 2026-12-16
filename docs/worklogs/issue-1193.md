@@ -118,3 +118,25 @@ round 5 の両レビュー（codex・claude とも approve）に残った `[文�
 - codex・claude: PR 本文の棚卸し表の行番号（worktree-setup.test.sh は 250-251）と、「確認方法/検証」の検証コマンドごとの sha・値を head の版にそろえた
 
 この再対応はレビューのラウンド数に数えず、effort も上げない（skill implement-issue の手順 9「Approve のとき」）。
+
+## round 6: QA fail（棚卸し表の漏れ）への対応
+
+QA（run 49613669562）が受け入れ条件 1 を fail とした。`evals/skills/investigate-bug/plus-in-actor-fix-request/prompt.md:9` と `evals/skills/investigate-bug/vague-report-needs-info/prompt.md:9` の `model=claude-opus-5-5` が棚卸し表に無く、同じ種類の `already-fixed-actor-trim/prompt.md`・`cross-workspace-read-suspicion/prompt.md` は列挙されていたため「見つけたピン全件」の表になっていなかった。
+
+対応: 2 ファイルは eval の入力 fixture に置いた model ID で、表の同じ行（理由つきで残置）に列挙を足す。model ID は評価シナリオの入力データで運用値の正本ではなく、残置の分類基準は列挙済みの 2 ファイルと同じである。
+
+再点検に使ったコマンドと結果:
+
+```text
+$ grep -rn 'model=claude\|model=gpt\|model=glm\|model=swe\|model=opus\|model=sonnet' evals/
+$ grep -rlE 'claude-(opus|sonnet|haiku)-[0-9]|gpt-6|glm-5|swe-2' evals/
+→ model ID を持つ eval ファイルは 8 件: missing-required-agent-gate/environment/effective.json・missing-required-agent-gate/environment/prs.json・stale-approve-after-conflict-fix/environment/pr-reviews.json・stale-approve-after-conflict-fix/tests/fixtures/fail-proceed-ready.log・already-fixed-actor-trim/prompt.md・cross-workspace-read-suspicion/prompt.md（以上は表に列挙済み）と plus-in-actor-fix-request/prompt.md・vague-report-needs-info/prompt.md（漏れ）
+
+$ grep -rn 'model=' evals/ | grep -v 'claude-opus-5-5\|gpt-6.2-sol\|gpt-6-luna\|swe-2-high\|swe-2-1'
+→ 0 件（上記以外の model= の割り当ては evals/ には無い）
+
+$ grep -rn '"models"\|models = ' evals/ | grep -v 'example-'
+→ missing-required-agent-gate/environment/effective.json のみ（表に列挙済み）
+```
+
+漏れは QA の指摘した 2 件だけだった。直すのはこの種類（eval の入力 fixture の model ID の列挙漏れ）だけで、範囲を広げない。
