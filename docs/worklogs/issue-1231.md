@@ -45,3 +45,44 @@
 使ったスキル: `.agents/skills/implement-issue`、`.agents/skills/write-pull-request`、`ja-text-communication`
 
 レビュー委託の扱い: 差分が `scripts/agent-gh` と `AGENTS.md` を変えるため、`.agents/skills/implement-issue` 手順 8 の委託しない条件に当たる。指揮役の指示とも一致するため、自分では委託せず `waiting-conductor` で終える
+
+## 失敗の筋（round 2 の最終）
+
+- 失敗の筋: ロール検証や対象の gh の起動に外部コマンド `env` を使い、短命トークンがその argv に載る
+  確かめ方: `scripts/tests/agent-gh.test.sh` の `env_review_pr_view`・`env_review_validation_failed`（review の検証が `GH_TOKEN` を持たず mode 0600 の `hosts.yml` を使うこと）、`env_qa_validation_failed`（qa の検証が呼ばれること）、および全体の成功系。実装は検証と `run_gh` の環境設定を shell の subshell / 関数で行い、外部コマンド `env` にトークンを渡さない
+- 失敗の筋: トークンファイルのパスを検査してから開き直し、検査と読み取りの間に差し替えられる
+  確かめ方: `env_dev_token_file`（mode 0600 の通常ファイルで成功）、`env_insecure_token_file`（mode 0644 を拒否）、`env_nonregular_token_file`（ディレクトリを拒否）。実装は一度開いた fd の種類と mode を検査し、同じ fd から読む
+- 失敗の筋: `PELWAY_DEV_GIT_EMAIL` を空でないだけで信頼し、検証した App と無関係の作者で commit / push する
+  確かめ方: `env_dev_git_commit_derived_email`（viewer の databaseId から導いた `9+pelway-dev[bot]@users.noreply.github.com` を使う）、`env_dev_git_commit`（一致する指定値を受け付ける）、`env_mismatched_git_email`（不一致を commit 前に終了コード 3 で拒否する）
+- 失敗の筋: review / qa でロール検証を飛ばし、期限切れや検証不能のトークンでも対象コマンドを実行する
+  確かめ方: `env_review_validation_failed`・`env_qa_validation_failed`。検証ログがあり、対象の gh の主ログが無く、終了コード 3 になること
+- 失敗の筋: env provider の修正で従来の fnox 経路や review の `hosts.yml` 分離が壊れる
+  確かめ方: `bash scripts/tests/agent-gh.test.sh` 全体が `ok`（既存の fnox・review・qa・push ゲートのテストを含む）
+
+## 実装者メモ（round 2）
+
+対象 head: （push 後に記入）
+
+1. 詰まった箇所: codex の round 1 レビューの must-fix 4 件。検証で得た `databaseId` を dev git の作者メールに使う必要がある一方、`token="$(role_token ...)"` のコマンド置換では subshell から親 shell へ値を返せないため、注入トークンの読み取りと viewer 検証を `validate_env_token` として親 shell で行い、`role_token` は検証済みトークンの出力だけに分けた
+2. 曖昧だった文: 「検証した App に対応するメールを信頼できる情報から決め、指定値があれば照合してから commit/push すること」（codex の must-fix）に、`PELWAY_DEV_GIT_EMAIL` を今後も必須とするかは書かれていなかった
+3. 仮定と解釈: GraphQL viewer の `databaseId` は検証済みトークン自身が返す信頼できる情報と解釈し、`<databaseId>+<login>@users.noreply.github.com` を導く。実トークンの `databaseId`（354990214）が round 1 の署名済みコミットの作者メール `354990214+pelway-dev[bot]@users.noreply.github.com` と一致することを確かめた。`PELWAY_DEV_GIT_EMAIL` は指定時の照合用とし、未指定なら導いた値を使う。argv にトークンを載せる同種の筋は、指摘された検証だけでなく対象の gh を起動する `run_gh` にも当て、`env` 外部コマンドを使わない形にした
+4. 足りなかった情報・検証手段: 外部で発行した短命トークンを fnox の無い実環境へ注入する end-to-end 経路。round 1 と同じく fake gh / git で contract を固定し、実情報との対応は viewer の `databaseId` と署名済みコミット作者メールの一致で確かめた
+5. 改善案: fake gh の validation 記録に、秘密そのものではなく `GH_TOKEN` の有無・`hosts.yml` の有無と mode だけを残す形をほかの認証分離テストにも広げると、意図しない環境漏れを検出しやすい
+
+## round 2
+
+- 対象 head: fdf09e161c80949234f07819a8bfb0fad313a1b0
+- 受け取った指摘: codex は request-changes（must-fix 4 件）、claude は approve（must-fix なし）。判定が割れたため request-changes 側を優先した。あわせて、両レビューの `[文書のずれ]` の nit を直した。
+- 直したこと:
+  - ロール検証を `validate_env_token <role>` に集約し、親 shell で一度だけ実行するようにした。トークン・login・databaseId を子プロセスの環境へ出さない変数名にし、Bash の export 属性も外した。検証用の `gh api graphql` は `run_gh_command` の subshell 内で環境を設定して呼び、外部コマンド `env` の argv にトークンを載せないようにした。
+  - review のロール検証でも対象コマンドと同じ一時 `GH_CONFIG_DIR` / `hosts.yml` を使うようにした。認証設定は mode 0700 の一時ディレクトリの下に umask 077 で書き、検証後と対象コマンド後にトークン変数を消す。
+  - トークンファイルは、先に fd を開き、`/proc/$$/fd/<fd>` で開いた実体の種類と mode を検査し、同じ fd から読むようにした。パスを開き直す TOCTOU をなくした。
+  - env provider の作者メールは、検証した App identity の `login` と `databaseId` から `<databaseId>+<login>@users.noreply.github.com` として導くようにした。`PELWAY_DEV_GIT_EMAIL` は指定値と導出値の照合だけに使い、不一致は終了コード 3 にした。
+  - review / qa の負例を追加し、検証が呼ばれること、終了コード 3 になること、対象コマンドが実行されないことを確かめるようにした。検証時の `GH_TOKEN` 非提示と `hosts.yml` 提示、注入元変数・内部変数が対象コマンドの環境に出ないことの試験も足した。
+  - `[文書のずれ]` の nit として、`PELWAY_AGENT_TOKEN*` を外す範囲を「agent-gh 自身の環境」と書き、fnox の役割ごとの設定先は正本の `docs/dev-environment.md` を参照する形に直した。
+- 仮定と解釈:
+  - GraphQL `viewer` の応答は、レビュー指摘どおり `login` と `databaseId` を一度に取り、jq で `<login> <databaseId>` の 1 行にする。GitHub App の noreply メールは `<databaseId>+<login>@users.noreply.github.com` と解釈した。
+  - 検証で得た token / login / databaseId は親 shell にだけ保持し、対象コマンドには `run_gh_command` の subshell か明示的な `unset` で必要なものだけを渡す。注入元の `PELWAY_AGENT_TOKEN*`、内部の検証結果、レビュー用トークンは対象コマンドの環境へ出さない。
+  - fnox provider では従来どおり GitHub App 自身が installation token を発行するため、今回の databaseId 照合は env provider にだけ適用する。
+- ずれ・落ちた経路: なし（round 2 の verify 実施前）。
+- 残る未検証: fnox の無い実環境への短命トークン注入での `pr view` / `git fetch` は未実施。fake gh / fake git の契約試験と実トークンでの viewer 応答確認まで。
