@@ -61,8 +61,8 @@ yq = "4.54.3"
 # cargo deny check を実行する。crates.io の同名パッケージを cargo install すると
 # ソースビルドになるため、公式配布の事前ビルド済みバイナリを aqua バックエンドで導入する
 # （octocov・cargo-llvm-cov と同じ経路。mise.lock が URL と checksum で取得物を固定する）。
-# 出典: https://github.com/EmbarkStudios/cargo-deny/releases/tag/0.20.2
-"aqua:EmbarkStudios/cargo-deny" = "0.22.3"
+# 出典: https://github.com/EmbarkStudios/cargo-deny/releases/tag/0.22.3
+"aqua:EmbarkStudios/cargo-deny" = { version = "0.22.3", os = ["linux", "macos/arm64", "windows/x64"] }
 age = "latest"
 # client/（Electron と Octane の画面。ADR 0014）の開発の道具を動かす Node とパッケージマネージャ。
 # アプリの中で動く Node は Electron に同梱のもので、この Node ではない。
@@ -274,7 +274,7 @@ set -euo pipefail
 cargo deny check
 # 第2段（警告の表示）: unmaintained / unsound。deny.toml では none（ゲートを失敗させない）なので、
 # deny-warn.toml で all として検出だけ行い、結果を警告として表示して終了コード 0 で終える
-# （cargo-deny 0.20.2 に警告レベルの設定が無いための代替。Issue #168 の受け入れ条件）。
+# （cargo-deny 0.22.3 に警告レベルの設定が無いための代替。Issue #168 の受け入れ条件）。
 # 既知の 5 件は毎回警告に出る（フォロー Issue #229 で解消。deny.toml の ignore が台帳）。
 # 新規のものが出たら、deny.toml の ignore に理由とフォロー Issue 番号を添えて登録するか依存を更新する。
 # 警告行への組み立て（advisory の ID の抜き出しを含む）は scripts/deny-warn-extract.sh が担い、
