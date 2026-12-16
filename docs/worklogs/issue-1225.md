@@ -85,3 +85,23 @@
 
 - 12/16 18:4x JST の指示で、origin/main `212d62d59f31b563760e6b0e68121abf822df8d9` を merge で取り込んだ。競合はなかった。
 - 取り込み後の tree で `TMPDIR=/dev/shm/p1225-verify-main mise run verify` を実行し、exit 0、`script-test: 105 tests ok`、`Finished in 484.50s` だった。`grep -nE 'FAIL|ERROR'` の出力は無い。sandbox では `/dev/shm` が exec ごとに新しい tmpfs になるため、ディレクトリ作成と verify を同じ shell で実行した。検査ゲートは飛ばしていない。
+
+## 失敗の筋（round 3 の最終）
+
+- 失敗の筋: 静的検査の Python が非 0 でもシェルが続くと、`verify-static` から `client:verify` への到達性が欠けても試験全体が成功に見える
+  確かめ方: `set -euo pipefail` と明示的な `|| exit $?` で Python の非 0 を試験全体へ伝え、`client:verify` を外した fixture で非 0 と到達性の FAIL を確かめる
+- 失敗の筋: runtime fixture が既存の `client/node_modules` や外への symlink を持ち込むと、bootstrap や偽本体への差し替えが共有の依存先を書き換える
+  確かめ方: `node_modules` をコピーせず、fixture 内の Bun cache で bootstrap し、差し替える本体の実体が fixture の内側にあることを確かめてから差し替える
+
+## 実装者メモ（round 3）
+
+対象 head: c90079db505cc97a5245b76bf4c20e55a1750cc8
+
+1. 詰まった箇所: 手順 6: fixture 内で新しく `client:bootstrap` すると、sandbox で読み取り専用の共有 Bun cache（`~/.bun/install/cache`）へ書こうとして失敗した。`BUN_INSTALL_CACHE_DIR` を fixture の内側に向け、共有 cache と既存の `client/node_modules` のどちらも使わない形にした。
+2. 曖昧だった文: 「既存の client/node_modules を cp -a でコピーしない」（12/16 20:1x JST の修正指示）
+3. 仮定と解釈: 「専用ディレクトリに fixture を構成し」は、依存を dereference して写すのではなく、fixture の中で lockfile どおりに bootstrap する意味と解釈した。`verify-static` 本体の自動実行は round 2 と同じく重複する static 検査を避け、静的な到達性と `client:verify` の実行に留めた。
+4. 足りなかった情報・検証手段: 最終の `mise run verify` は hatai の許可どおり `/dev/shm/p1225-verify-round3` を TMPDIR にして実行し、exit 0、`script-test: 105 tests ok`、`Finished in 473.96s`、`FAIL`・`ERROR` の一致なしだった。sandbox の `/dev/shm` は exec ごとに新しい tmpfs になるため、ディレクトリ作成と verify を同じ shell で行い、検査ゲートは飛ばしていない。`bash scripts/tests/client-verify-lint-direct.test.sh` も exit 0 で、`static ok` と `client:verify exits 42 with failing lint` を確かめた。
+5. 改善案: `docs/dev-environment.md` の sandbox の説明に、Bun の install cache も読み取り専用なので fixture 内へ向ける例を足す。
+6. レビュー修正: Codex の round 2 指摘に対し、Python の非 0 伝播と fixture の隔離を直した。round 1 以降の unsigned は、`PELWAY_AGENT_SKIP_RESIGN` を使ったためではない。`b759ee97` は merge commit で GitHub `createCommitOnBranch` が再現できず、同じ push 範囲の `236e0c76` も署名なしのまま残った。`c494f8bd` と `48573a73` は単一親で再現可能だったが、round 2 の push は upstream 未設定の fallback 経路として扱われ、`push.autoSetupRemote=true` の自動 upstream 設定も read-only の `.git/config` に書けなかったため、`agent-gh` が `agent-gh-resign` へ pre-push の base を渡せず、今回 push した範囲を特定できない警告でスキップされた。round 3 の実装 push は `scripts/agent-gh dev git push origin HEAD` で行い、`1c313d9e` が署名付きの `c90079db` へ付け替わり、GitHub API の verification は `valid` だった。
+
+使ったスキル: `.agents/skills/implement-issue`、`.agents/skills/write-pull-request`、`.agents/skills/diagnosing-bugs`、`.agents/skills/pr`、`ja-text-communication`（repo 外。手順の根拠にはしない）
