@@ -68,7 +68,7 @@ if [[ "$1 $2" == "token --help" ]]; then
   case "${GH_TOKEN_HELP_MODE:-ok}" in
     absent) printf 'unknown command "token" for "gh"\n' >&2; exit 1 ;;
     missing) exit 127 ;;
-    ok) printf 'gh-token 2.0.10 help\n'; exit 0 ;;
+    ok) printf 'gh-token 0.0.1 help\n'; exit 0 ;;
   esac
 fi
 # FAKE_GH_HINT があれば、gh 2.105 の `gh event listen` の案内（実物の形）を警告・エラーの行と混ぜて
@@ -1934,6 +1934,43 @@ run dev_allows_pr_comment_reply dev api repos/hatai/Pelway/pulls/1/comments/2/re
 
 run dev_allows_job_log_get dev api repos/hatai/Pelway/actions/jobs/123/logs --allow-escape-sequences
 [[ "$RC" == 0 ]] || failures+=("dev_allows_job_log_get: exit $RC, want 0 ($OUT)")
+
+run dev_allows_pullfrog_dispatch dev api repos/hatai/Pelway/actions/workflows/pullfrog.yml/dispatches -X POST -f ref=main -f 'inputs[prompt]=replay'
+[[ "$RC" == 0 ]] || failures+=("dev_allows_pullfrog_dispatch: exit $RC, want 0 ($OUT)")
+expect_log dev_allows_pullfrog_dispatch "ARGS=api repos/hatai/Pelway/actions/workflows/pullfrog.yml/dispatches -X POST -f ref=main -f inputs[prompt]=replay"
+
+run dev_allows_pullfrog_dispatch_raw_ref dev api repos/hatai/Pelway/actions/workflows/pullfrog.yml/dispatches -F ref=main
+[[ "$RC" == 0 ]] || failures+=("dev_allows_pullfrog_dispatch_raw_ref: exit $RC, want 0 ($OUT)")
+expect_log dev_allows_pullfrog_dispatch_raw_ref "ARGS=api repos/hatai/Pelway/actions/workflows/pullfrog.yml/dispatches -F ref=main"
+
+run dev_allows_pullfrog_dispatch_long_field dev api repos/hatai/Pelway/actions/workflows/pullfrog.yml/dispatches --field=ref=main
+[[ "$RC" == 0 ]] || failures+=("dev_allows_pullfrog_dispatch_long_field: exit $RC, want 0 ($OUT)")
+expect_log dev_allows_pullfrog_dispatch_long_field "ARGS=api repos/hatai/Pelway/actions/workflows/pullfrog.yml/dispatches --field=ref=main"
+
+dev_reject dev_rejects_workflow_dispatch_placeholder api 'repos/{owner}/{repo}/actions/workflows/pullfrog.yml/dispatches' -f ref=main
+dev_reject dev_rejects_workflow_dispatch_owner_placeholder api 'repos/{owner}/Pelway/actions/workflows/pullfrog.yml/dispatches' -f ref=main
+dev_reject dev_rejects_workflow_dispatch_repo_placeholder api 'repos/hatai/{repo}/actions/workflows/pullfrog.yml/dispatches' -f ref=main
+dev_reject dev_rejects_workflow_dispatch_query api 'repos/hatai/Pelway/actions/workflows/pullfrog.yml/dispatches?ref=agent/x' -X POST -f ref=main
+
+dev_reject dev_rejects_workflow_dispatch_other_workflow api repos/hatai/Pelway/actions/workflows/nightly.yml/dispatches -X POST -f ref=main
+dev_reject dev_rejects_workflow_dispatch_id api repos/hatai/Pelway/actions/workflows/441448873/dispatches -X POST -f ref=main
+dev_reject dev_rejects_workflow_dispatch_non_main_ref api repos/hatai/Pelway/actions/workflows/pullfrog.yml/dispatches -X POST -f ref=agent/x
+dev_reject dev_rejects_workflow_dispatch_missing_ref api repos/hatai/Pelway/actions/workflows/pullfrog.yml/dispatches -X POST
+dev_reject dev_rejects_workflow_dispatch_duplicate_ref api repos/hatai/Pelway/actions/workflows/pullfrog.yml/dispatches -X POST -f ref=main -f ref=main
+dev_reject dev_rejects_workflow_dispatch_mixed_duplicate_ref api repos/hatai/Pelway/actions/workflows/pullfrog.yml/dispatches -X POST -f ref=main --raw-field=ref=main
+dev_reject dev_rejects_workflow_dispatch_input_file api repos/hatai/Pelway/actions/workflows/pullfrog.yml/dispatches -X POST --input /dev/null -f ref=main
+dev_reject dev_rejects_workflow_dispatch_input_file_eq api repos/hatai/Pelway/actions/workflows/pullfrog.yml/dispatches -X POST --input=/dev/null -f ref=main
+dev_reject dev_rejects_workflow_dispatch_ref_array_after api repos/hatai/Pelway/actions/workflows/pullfrog.yml/dispatches -X POST -f ref=main -f 'ref[]=agent/x'
+dev_reject dev_rejects_workflow_dispatch_ref_array_before api repos/hatai/Pelway/actions/workflows/pullfrog.yml/dispatches -X POST -f 'ref[]=agent/x' -f ref=main
+dev_reject dev_rejects_workflow_dispatch_ref_array_empty api repos/hatai/Pelway/actions/workflows/pullfrog.yml/dispatches -X POST -f ref=main -f 'ref[]'
+dev_reject dev_rejects_workflow_dispatch_ref_array_index api repos/hatai/Pelway/actions/workflows/pullfrog.yml/dispatches -X POST -f ref=main --field='ref[0]=agent/x'
+dev_reject dev_rejects_workflow_dispatch_ref_object api repos/hatai/Pelway/actions/workflows/pullfrog.yml/dispatches -X POST --raw-field=ref=main --field='ref[branch]=agent/x'
+dev_reject dev_rejects_workflow_dispatch_ref_empty_key_after api repos/hatai/Pelway/actions/workflows/pullfrog.yml/dispatches -X POST -f ref=main -f '[ref][]'
+dev_reject dev_rejects_workflow_dispatch_ref_empty_key_before api repos/hatai/Pelway/actions/workflows/pullfrog.yml/dispatches -X POST -f '[ref][]' -f ref=main
+dev_reject dev_rejects_workflow_dispatch_extra_field api repos/hatai/Pelway/actions/workflows/pullfrog.yml/dispatches -X POST -f ref=main -f extra=x
+dev_reject dev_rejects_workflow_dispatch_inputs_array api repos/hatai/Pelway/actions/workflows/pullfrog.yml/dispatches -X POST -f ref=main -f 'inputs[]=x'
+dev_reject dev_rejects_workflow_dispatch_inputs_scalar api repos/hatai/Pelway/actions/workflows/pullfrog.yml/dispatches -X POST -f ref=main -f inputs=x
+dev_reject dev_rejects_workflow_dispatch_inputs_nested_array api repos/hatai/Pelway/actions/workflows/pullfrog.yml/dispatches -X POST -f ref=main -f 'inputs[prompt][]=x'
 
 # round 4 (review must-fix): 連結ショートハンドと未知の引数は解析不能として拒否する（fail-closed）。
 dev_reject dev_rejects_concat_method_delete api repos/hatai/Pelway/git/refs/heads/x -XDELETE

@@ -13,6 +13,10 @@ NEXTEST="$ROOT/.config/nextest.toml"
 MISE="$ROOT/mise.toml"
 WORKFLOW="$ROOT/.github/workflows/verify.yml"
 failures=()
+# shellcheck source=scripts/tests/actions-lock.sh
+. "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/actions-lock.sh"
+ANALYTICS_UPLOADER="$(locked_action "$ROOT" .github/workflows/verify.yml trunk-io/analytics-uploader)"
+[[ "$ANALYTICS_UPLOADER" =~ ^trunk-io/analytics-uploader@ ]] || failures+=("actions.lock から trunk-io/analytics-uploader を導出できない: $ANALYTICS_UPLOADER")
 
 section() {
   awk -v section="$1" '
@@ -85,8 +89,8 @@ if [[ -n "$test_job" ]]; then
       failures+=("verify.yml: Trunk upload に docs-only 抑止を含む if 条件が無い")
     grep -qF 'continue-on-error: true' <<<"$upload" || \
       failures+=("verify.yml: Trunk upload に continue-on-error: true が無い")
-    grep -qF 'uses: trunk-io/analytics-uploader@v3.0.0' <<<"$upload" || \
-      failures+=("verify.yml: Trunk upload の uses: trunk-io/analytics-uploader@v3.0.0 が無い")
+    grep -qF "uses: $ANALYTICS_UPLOADER" <<<"$upload" || \
+      failures+=("verify.yml: Trunk upload の uses が actions.lock の trunk-io/analytics-uploader と違う: $ANALYTICS_UPLOADER")
     grep -qF 'junit-paths: target/nextest/**/junit.xml' <<<"$upload" || \
       failures+=("verify.yml: Trunk upload の junit-paths が target/nextest/**/junit.xml でない")
     grep -qF 'org-slug: ${{ secrets.TRUNK_ORG_URL_SLUG }}' <<<"$upload" || \
