@@ -57,8 +57,12 @@ agent_env_token_file="${PELWAY_AGENT_TOKEN_FILE:-}"
 validated_env_token=""
 validated_env_git_email=""
 validated_env_role=""
+# 秘密を保持する変数の export 属性を起動時に外す。Bash では呼び出し元が同じ名前を export していると、
+# 関数の local 変数に属性が受け継がれ、伏せ字前の値を持つ変数が sed・rm などの子プロセスの環境に出る。
+# 関数の内側で export -n してもグローバルの同名変数の値が子プロセスに届くため、グローバルの段階で外す。
 export -n agent_env_token agent_env_token_file validated_env_token validated_env_git_email validated_env_role token \
-  agent_gh_token_copy agent_gh_token_value agent_gh_hosts_token agent_gh_validation agent_gh_validation_first 2>/dev/null || :
+  agent_gh_token_copy agent_gh_token_value agent_gh_hosts_token agent_gh_validation agent_gh_validation_first \
+  validation_stderr_first line v value app_id installation_id key response err_first key_lines key_frags kl 2>/dev/null || :
 unset PELWAY_AGENT_TOKEN PELWAY_AGENT_TOKEN_FILE
 
 # agent-gh dev git で使えるサブコマンド（#613）。repo 内の呼び出し（skills・docs・scripts）と、それに伴う
@@ -117,8 +121,9 @@ write_review_hosts() {
     oauth_token: %s
     git_protocol: https
 ' "$agent_gh_hosts_token" >"$GH_CONFIG_DIR/hosts.yml"); then
+    # 検証や認証の準備に失敗したときも、対象コマンドへ進まずトークンを確かめられないときと同じ終了コード 3 で止める。
     echo "agent-gh: review 用の hosts.yml を書けません" >&2
-    exit 1
+    exit 3
   fi
 }
 
@@ -1023,12 +1028,18 @@ try:
     if not stat.S_ISREG(st.st_mode) or stat.S_IMODE(st.st_mode) != 0o600:
         print("agent-gh: PELWAY_AGENT_TOKEN_FILE のトークンファイルは通常ファイルで mode 0600 にしてください", file=sys.stderr)
         sys.exit(1)
+    # 読み取り量に上限を設ける。installation token は数十バイトで、上限を超えるファイルは
+    # トークンとして異常なので拒否する（無制限に読むと巨大なファイルでメモリを使い切る）。
+    limit = 4096
     data = bytearray()
-    while True:
+    while len(data) <= limit:
         chunk = os.read(fd, 65536)
         if not chunk:
             break
         data.extend(chunk)
+    if len(data) > limit:
+        print("agent-gh: PELWAY_AGENT_TOKEN_FILE のトークンファイルが大きすぎます（4096 バイト以内にしてください）", file=sys.stderr)
+        sys.exit(1)
 except OSError:
     print("agent-gh: PELWAY_AGENT_TOKEN_FILE のトークンファイルを読めません", file=sys.stderr)
     sys.exit(1)
@@ -1053,7 +1064,12 @@ sys.stdout.buffer.write(bytes(data))
   if [[ "$role_name" == review ]]; then
     write_review_hosts "$agent_gh_token_value"
   fi
-  validation_err_file="$(mktemp)"
+  # 検証の準備に失敗したときも検証不能として終了コード 3 で止める（set -e の終了コード 1 で
+  # 対象コマンドへ進む経路を作らない）。
+  if ! validation_err_file="$(mktemp)"; then
+    echo "agent-gh: 注入された env トークンの検証用の一時ファイルを作れません" >&2
+    exit 3
+  fi
   cleanup_paths+=("$validation_err_file")
   rc=0
   agent_gh_validation="$(

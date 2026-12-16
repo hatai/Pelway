@@ -10,6 +10,8 @@ failures=()
 # 偽の mktemp / chmod は本物に委譲する。この時点（PATH 変更前）に本物のパスを取っておく
 REAL_MKTEMP="$(command -v mktemp)"
 REAL_CHMOD="$(command -v chmod)"
+REAL_RM="$(command -v rm)"
+REAL_SED="$(command -v sed)"
 # push の名義の確認（#613）の試験は本物の git とローカルの bare remote で行う
 REAL_GIT="$(command -v git)"
 REAL_ENV="$(command -v env)"
@@ -209,10 +211,32 @@ EOF
 #  IFS ホワイトスペースの詰めで読み取れないため種別を付ける）。
 cat >"$BIN/mktemp" <<EOF
 #!/usr/bin/env bash
-p="\$($REAL_MKTEMP "\$@")"
+# FAKE_MKTEMP_FAIL_FILE があるとき、ディレクトリでない作成（検証用の一時ファイルなど）を失敗させる。
+if [[ -n "\${FAKE_MKTEMP_FAIL_FILE:-}" && "\$*" != *-d* ]]; then
+  printf 'mktemp: cannot create temporary file\n' >&2
+  exit 1
+fi
+p="\$($REAL_MKTEMP "\$@")" || exit \$?
 if ((\$# == 0)); then kind=f; else kind="\${1#-}"; fi
 printf '%s\t%s\n' "\$kind" "\$p" >>"\${MKTEMP_LOG:-/dev/null}"
+# FAKE_MKTEMP_RO_DIR があるとき、作ったディレクトリを書き込み不可にする（hosts.yml を書けない経路の再現用）。
+if [[ -n "\${FAKE_MKTEMP_RO_DIR:-}" && "\$*" == *-d* ]]; then
+  '$REAL_CHMOD' 555 "\$p"
+fi
 printf '%s\n' "\$p"
+EOF
+
+# 偽の rm / sed: 本物に委譲する。FAKE_CHILD_ENV_LOG があるときは自分の環境を記録する。
+# 伏せ字前の値を持つ変数が子プロセスの環境に出ないことの oracle（#1231 round 4）。
+cat >"$BIN/rm" <<EOF
+#!/usr/bin/env bash
+[[ -z "\${FAKE_CHILD_ENV_LOG:-}" ]] || env >>"\$FAKE_CHILD_ENV_LOG.rm"
+exec '$REAL_RM' "\$@"
+EOF
+cat >"$BIN/sed" <<EOF
+#!/usr/bin/env bash
+[[ -z "\${FAKE_CHILD_ENV_LOG:-}" ]] || env >>"\$FAKE_CHILD_ENV_LOG.sed"
+exec '$REAL_SED' "\$@"
 EOF
 
 # 偽の chmod: FAKE_CHMOD_FAIL=1 のときだけ失敗する（app_token の subshell 途中終了の再現用）。
@@ -748,14 +772,21 @@ chmod 600 "$ROOT/injected-token"
 mkfifo "$ROOT/injected-token-fifo"
 chmod 600 "$ROOT/injected-token-fifo"
 # 種類検査が無い実装では読み取りに成功し、この試験が落ちるように、FIFO へあらかじめデータを入れておく。
+# 読み書き両用の fd からデータを書いた後、同じ FIFO を読み取り専用でもう 1 つ開いてから読み書き両用の fd を
+# 閉じる。こうすると書き手が残らず、種類検査を外した実装の読み取り側はデータと EOF を受け取って先へ進む
+# （書き手を開いたままだと読み取りが終わらず、種類検査の無い実装でも試験が通ってしまう）。
 exec {fifo_writer}<>"$ROOT/injected-token-fifo"
 printf '%s' "$ENV_DEV_TOKEN" >&"$fifo_writer"
+exec {fifo_reader}<"$ROOT/injected-token-fifo"
+exec {fifo_writer}>&-
 PELWAY_AGENT_TOKEN_PROVIDER='env' PELWAY_AGENT_TOKEN_FILE="$ROOT/injected-token-fifo" \
   run env_nonregular_token_file dev pr view 1231 --json number
-exec {fifo_writer}>&-
+exec {fifo_reader}<&-
 [[ "$RC" == 3 ]] || failures+=("env_nonregular_token_file: exit $RC, want 3")
 [[ ! -e "$ROOT/env_nonregular_token_file.log" && ! -e "$ROOT/env_nonregular_token_file.log.validation" ]] ||
   failures+=("env_nonregular_token_file: gh was called")
+grep -qF '通常ファイルで mode 0600 にしてください' <<<"$OUT" ||
+  failures+=("env_nonregular_token_file: stderr lacks the regular-file message ($OUT)")
 
 mkfifo "$ROOT/injected-token-writerless-fifo"
 chmod 600 "$ROOT/injected-token-writerless-fifo"
@@ -764,6 +795,59 @@ RUN_TIMEOUT=10 PELWAY_AGENT_TOKEN_PROVIDER='env' PELWAY_AGENT_TOKEN_FILE="$ROOT/
 [[ "$RC" == 3 ]] || failures+=("env_writerless_fifo_token_file: exit $RC, want 3")
 [[ ! -e "$ROOT/env_writerless_fifo_token_file.log" && ! -e "$ROOT/env_writerless_fifo_token_file.log.validation" ]] ||
   failures+=("env_writerless_fifo_token_file: gh was called")
+
+# トークンファイルの読み取り量の上限（#1231 round 4）: 4096 バイトを超える通常ファイルは mode 0600 でも拒否する
+python3 -c 'import sys; sys.stdout.write("a" * 4097)' >"$ROOT/injected-token-oversized"
+chmod 600 "$ROOT/injected-token-oversized"
+PELWAY_AGENT_TOKEN_PROVIDER='env' PELWAY_AGENT_TOKEN_FILE="$ROOT/injected-token-oversized" \
+  run env_oversized_token_file dev pr view 1231 --json number
+[[ "$RC" == 3 ]] || failures+=("env_oversized_token_file: exit $RC, want 3")
+[[ ! -e "$ROOT/env_oversized_token_file.log" && ! -e "$ROOT/env_oversized_token_file.log.validation" ]] ||
+  failures+=("env_oversized_token_file: gh was called")
+grep -qF '大きすぎます' <<<"$OUT" ||
+  failures+=("env_oversized_token_file: stderr lacks the size message ($OUT)")
+
+# 検証の準備に失敗したときも終了コード 3 で、対象コマンドも検証も呼ばない（#1231 round 4）
+FAKE_MKTEMP_FAIL_FILE=1 PELWAY_AGENT_TOKEN_PROVIDER='env' PELWAY_AGENT_TOKEN="$ENV_DEV_TOKEN" \
+  run env_validation_mktemp_failed dev pr view 1231 --json number
+[[ "$RC" == 3 ]] || failures+=("env_validation_mktemp_failed: exit $RC, want 3")
+[[ ! -e "$ROOT/env_validation_mktemp_failed.log" && ! -e "$ROOT/env_validation_mktemp_failed.log.validation" ]] ||
+  failures+=("env_validation_mktemp_failed: gh was called")
+grep -qF '検証用の一時ファイルを作れません' <<<"$OUT" ||
+  failures+=("env_validation_mktemp_failed: stderr lacks the mktemp message ($OUT)")
+
+FAKE_MKTEMP_RO_DIR=1 PELWAY_AGENT_TOKEN_PROVIDER='env' PELWAY_AGENT_TOKEN="$ENV_REVIEW_TOKEN" \
+  run env_review_hosts_unwritable review pr view 1
+[[ "$RC" == 3 ]] || failures+=("env_review_hosts_unwritable: exit $RC, want 3")
+[[ ! -e "$ROOT/env_review_hosts_unwritable.log" && ! -e "$ROOT/env_review_hosts_unwritable.log.validation" ]] ||
+  failures+=("env_review_hosts_unwritable: gh was called")
+grep -qF 'hosts.yml を書けません' <<<"$OUT" ||
+  failures+=("env_review_hosts_unwritable: stderr lacks the hosts.yml message ($OUT)")
+
+# 秘密を保持する変数に呼び出し元の export 属性が残っていても、伏せ字前の値が子プロセスの
+# 環境に出ないこと（#1231 round 4）。rm（検証診断の後始末）と sed（伏せ字）の環境を記録し、
+# トークンの値が入らないことを確かめる。
+line=caller-seed v=caller-seed validation_stderr_first=caller-seed token=caller-seed \
+  key=caller-seed value=caller-seed response=caller-seed agent_gh_token_value=caller-seed \
+  FAKE_CHILD_ENV_LOG="$ROOT/env_validation_export_attrs.child-env" \
+  FAKE_GH_USER_FAIL=1 FAKE_GH_USER_STDERR="bad credentials $ENV_DEV_TOKEN" \
+  PELWAY_AGENT_TOKEN_PROVIDER='env' PELWAY_AGENT_TOKEN="$ENV_DEV_TOKEN" \
+  run env_validation_export_attrs dev pr view 1231 --json number
+[[ "$RC" == 3 ]] || failures+=("env_validation_export_attrs: exit $RC, want 3")
+[[ ! -e "$ROOT/env_validation_export_attrs.log" ]] || failures+=("env_validation_export_attrs: target gh was called")
+[[ "$OUT" != *"$ENV_DEV_TOKEN"* ]] || failures+=("env_validation_export_attrs: token printed")
+[[ -e "$ROOT/env_validation_export_attrs.child-env.rm" ]] ||
+  failures+=("env_validation_export_attrs: rm env was not recorded")
+[[ -e "$ROOT/env_validation_export_attrs.child-env.sed" ]] ||
+  failures+=("env_validation_export_attrs: sed env was not recorded")
+# ハーネスが渡す FAKE_GH_USER_STDERR・PELWAY_AGENT_TOKEN にはトークンが入るため、漏洩を確かめるのは
+# 伏せ字前の値を持つ内部変数の行に絞る。export 属性が残る実装だと、rm には validation_stderr_first、
+# sed には mask_secret_line のループ変数 v がトークン入りで届く。
+leak_re='^(line|v|validation_stderr_first|agent_gh_validation|agent_gh_validation_first|agent_gh_token_value|token|key|value|response|err_first)=.*'"$ENV_DEV_TOKEN"
+! grep -qE -- "$leak_re" "$ROOT/env_validation_export_attrs.child-env.rm" 2>/dev/null ||
+  failures+=("env_validation_export_attrs: token in rm environment")
+! grep -qE -- "$leak_re" "$ROOT/env_validation_export_attrs.child-env.sed" 2>/dev/null ||
+  failures+=("env_validation_export_attrs: token in sed environment")
 
 PELWAY_AGENT_TOKEN_PROVIDER='env' PELWAY_AGENT_TOKEN="$ENV_DEV_TOKEN" PELWAY_AGENT_TOKEN_FILE="$ROOT/injected-token" \
   run env_ambiguous_token_source dev pr view 1231 --json number
