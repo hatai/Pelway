@@ -162,3 +162,35 @@
 使ったスキル: `.agents/skills/implement-issue`, `.agents/skills/write-pull-request`
 
 既定からの逸脱: `.agents/skills/implement-issue` 手順 8（レビューの委託）。hatai の T3 Code 修正依頼がこの round でもレビューと QA を開発リードが立てると明示したため、この round では委託しない。
+
+## 失敗の筋の見直し（round 6）
+
+- 失敗の筋: `yq` が workflow を読めず非 0・標準出力なしで終わると、AppArmor 緩和が 0 件の結果と区別できず、許可外の workflow を走査済みとして通す。
+  確かめ方: 結果の比較の前に `yq` の終了状態を確かめ、非 0 なら `scan-error` を出す。壊れた workflow を置く mutation で `scan-error` を報告することを固定する。
+- 失敗の筋: `.yaml` も GitHub Actions の workflow として実行されるのに `.yml` だけを走査し、`.yaml` 側に AppArmor 緩和を置く変更を見落とす。
+  確かめ方: 走査と fixture の複製を `.yml`・`.yaml` の両方にし、許可していない `codeql.yaml` に緩和を置く mutation で検出する。
+- 失敗の筋: negative mutation の判定が走査エラーを対象ジョブの検出と混同し、ファイルを読めないだけでも変異を検出した扱いになる。
+  確かめ方: `scan-error` を含む結果は検出成功に数えず、「走査エラーで変異の検出を確かめられない」失敗として分ける。
+
+## 失敗の筋（round 6 の最終）
+
+- 失敗の筋: workflow の走査失敗が 0 件の走査結果に潰れ、AppArmor 緩和の許可範囲を未確認のまま通す。
+  確かめ方: `yq` が非 0 のファイルは `scan-error` として検査失敗にし、壊れた workflow の mutation で固定する。
+- 失敗の筋: `.yaml` の workflow が走査対象から外れ、許可外の緩和を隠す。
+  確かめ方: `.github/workflows/*.yml` と `*.yaml` を走査し、許可していない `.yaml` の mutation が検出されることを確かめる。
+- 失敗の筋: 走査エラーと対象ジョブの検出を同じ「不一致あり」として扱い、negative mutation の意味を失う。
+  確かめ方: `scan-error` は検出成功に数えず、別の失敗として報告する。
+
+## 実装者メモ（round 6）
+
+対象 head: c1af39840132d64df4bb8c1af0af8d1a043700a1
+
+1. 詰まった箇所: 手順 9: `yq` の終了状態は比較の前に単独で確かめないと、非 0・空出力と「AppArmor 緩和 0 件」の空出力を区別できなかった。`.yaml` の workflow は現在の main に無いため、走査対象に入ったことを mutation fixture 側で作って確かめる必要があった。
+2. 曖昧だった文: 「結果の比較に進む前に `yq` の終了状態を確認し、走査に失敗したファイルを検査失敗として報告してください」（Codex の round 3 レビュー）
+3. 仮定と解釈: 許可する workflow は現行の `verify.yml` と `nightly.yml` のファイル名に紐付けると解釈し、将来 `verify.yaml` や `nightly.yaml` ができても自動では許さない。走査エラーは対象ジョブを検出した証拠ではないため、negative mutation では検出成功に数えない。`.yaml` の workflow も GitHub Actions が実行する対象なので、許可外ファイルでは 0 件を要求する。
+4. 足りなかった情報・検証手段: 本体の fixture に `.yaml` が無いため、mutation では `codeql.yaml` を複製して確かめた。抽出した走査関数では、壊れた `codeql.yml` が `codeql.yml: scan-error` を返し、negative 判定が走査エラーを検出成功と分けること、有効な `codeql.yaml` の緩和が検出成功になることを確かめた。`bash scripts/tests/verify-trigger.test.sh` は exit 0。`TMPDIR=/dev/shm/pelway-verify-tmp-issue1221-round6 mise run verify` は exit 0（`script-test: 104 tests ok`、398.42 秒）、`mise run pr-size` は exit 0（`pr-size: +490 / -54`）。実装 commit 0211a11bb015c6d1e192f37b45fb605f060fac9b は `agent-gh-resign` で署名付きの c1af39840132d64df4bb8c1af0af8d1a043700a1 に付け替わった。
+5. 改善案: workflow 走査の結果を `<file> TAB <status> TAB <jobs>` のような構造化した行にし、marker 文字列の部分一致ではなく status 欄で走査エラーと検出結果を分ける。
+
+使ったスキル: `.agents/skills/implement-issue`, `.agents/skills/write-pull-request`
+
+既定からの逸脱: `.agents/skills/implement-issue` 手順 8（レビューの委託）。hatai の T3 Code 修正依頼がこの round でもレビューと QA を開発リードが立てると明示したため、この round では委託しない。
