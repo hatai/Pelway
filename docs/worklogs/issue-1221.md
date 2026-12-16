@@ -130,3 +130,35 @@
 使ったスキル: `.agents/skills/implement-issue`, `.agents/skills/write-pull-request`
 
 既定からの逸脱: `.agents/skills/implement-issue` 手順 8（レビューの委託）。hatai の T3 Code 修正依頼がこの round でもレビューと QA を開発リードが立てると明示したため、この round では委託しない。
+
+## 失敗の筋の見直し（round 5）
+
+- 失敗の筋: `.ssh` が無いと判定した直後に別プロセスが同じディレクトリを作ると、`mkdir -p` が成功し、試験が自分のものではないディレクトリを `chmod 700` し、終了時に `rmdir` する。
+  確かめ方: `mkdir -m 700`（`-p` なし）がこの試験プロセスで作成に成功したときだけ `ssh_dir_created=1` を立てる。すでに存在するディレクトリや同時に別プロセスが作ったディレクトリではフラグを立てず、モード変更と削除の対象から外す。
+- 失敗の筋: AppArmor / user namespace の緩和の走査が verify.yml と nightly.yml だけだと、secrets や `id-token: write` を持つほかの workflow に同じ緩和を足しても検出しない。
+  確かめ方: `.github/workflows/*.yml` 全体を同じ式で数え、verify.yml では script-test 3 ジョブ、nightly.yml では test、それ以外の workflow では 0 件を要求する。verify の static・nightly の hk-all・codeql の analyze に置く negative mutation で検出する。
+- 失敗の筋: 旧 shell fixture で測った 85 秒と、現在の単体プロセス fixture で共有 deadline を外したときの想定時間を同じ値のように書き、deadline 試験の検出力を読み違える。
+  確かめ方: 現在の fixture では fnox 側約 55 秒（25 秒 + 30 秒）・curl 側約 54 秒と書き、85 秒は旧 fixture の観測値と書き分ける。
+
+## 失敗の筋（round 5 の最終）
+
+- 失敗の筋: SSH fixture が別プロセスの `.ssh` を自分が作ったものと誤認し、権限や存在を壊す。
+  確かめ方: `mkdir -m 700` の成功だけを削除対象の根拠にする。temp HOME の確認では、`.ssh` が無い場合は `flag=1`・mode 700、既存の場合は `flag=0`・mode 755 のままだった。
+- 失敗の筋: AppArmor / user namespace の緩和が許可していない workflow や job に広がる。
+  確かめ方: `scripts/tests/verify-trigger.test.sh` が `.github/workflows/*.yml` を走査し、verify.yml の `script-test-1,script-test-2,script-test-3` と nightly.yml の `test` 以外では 0 件を要求する。許可外の 3 か所に置く mutation は FAIL になる。
+- 失敗の筋: 85 秒の説明が旧 fixture の観測値と現在の fixture の想定値を混ぜ、deadline 試験の意味を誤解させる。
+  確かめ方: worklog と PR 本文で、現在の fixture の想定は fnox 側約 55 秒・curl 側約 54 秒、85 秒は旧 shell fixture の観測値と書き分ける。
+
+## 実装者メモ（round 5）
+
+対象 head: 853d380e867429ec030b123440681dd01fc1603f
+
+1. 詰まった箇所: 手順 9: `.ssh` 作成競合はタイミング依存で本体試験から確率的にしか再現しないため、`mkdir` の成否が一回の操作で決まる形に所有権の判定を閉じ込め、境界状態を temp HOME で確かめる必要があった。
+2. 曖昧だった文: 「.github/workflows/*.yml 全体を同じ式で数え、許可外のファイルでは空を要求する形にする」（T3 Code の修正依頼）
+3. 仮定と解釈: `apparmor` の部分一致は sysctl key と `apparmor_parser` の両方を含むため、冗長な代替を足さず同じ検出範囲になると解釈した。許可外 workflow の判定は workflow ファイル名に紐付け、verify.yml・nightly.yml 以外では 0 件を要求した。85 秒は旧 fixture で測った値で、現在の fixture の fnox 側は 1 回目の 25 秒と 2 回目の 30 秒の上限で約 55 秒と解釈した。
+4. 足りなかった情報・検証手段: 本体の agent-sandbox 試験はこの作業プロセスが `PELWAY_AGENT_SANDBOX=1` の内側なのでローカルでは SKIP になる。代わりに実際のファイルから作成部分を取り出し、temp HOME で `.ssh` が無い場合（`flag=1`・mode 700）と既存の場合（`flag=0`・mode 755 のまま）を確かめた。`bash scripts/tests/verify-trigger.test.sh` は exit 0。`TMPDIR=/dev/shm/pelway-verify-tmp-issue1221-round5 mise run verify` は exit 0（`script-test: 104 tests ok`、403.93 秒）、`mise run pr-size` は exit 0（`pr-size: +440 / -54`）。実装 commit 4a84cae95dd6462eaa1ae1830f5104a3c2ca48de は `agent-gh-resign` で署名付きの 853d380e867429ec030b123440681dd01fc1603f に付け替わった。
+5. 改善案: `scripts/tests/agent-sandbox.test.sh` の SSH fixture 判定を小さな helper に切り出し、競合の境界状態を host-only の本体試験とは別に script-test で直接検査できるようにする。
+
+使ったスキル: `.agents/skills/implement-issue`, `.agents/skills/write-pull-request`
+
+既定からの逸脱: `.agents/skills/implement-issue` 手順 8（レビューの委託）。hatai の T3 Code 修正依頼がこの round でもレビューと QA を開発リードが立てると明示したため、この round では委託しない。
