@@ -1,4 +1,4 @@
-// canary 版の bun（bun lint のため。ADR 0014）を起動する。mise の Node で動かす（`node scripts/canary-bun.ts lint`）。
+// npm の `bun` 包みに入る OS ごとの bun（bun lint のため。ADR 0014）を起動する。mise の Node で動かす（`node scripts/canary-bun.ts lint`）。
 // 依存の postinstall は走らせない（bunfig.toml の ignoreScripts）ので、npm の `bun` の bin は
 // 置き換え前のままになる。代わりに、bun.lock の sha512 で照合して入った OS ごとの本体
 // `@oven/bun-<OS>` の実行ファイルを直接起動する。見つからなければ失敗する。
