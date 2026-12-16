@@ -1,7 +1,6 @@
 # Issue #1225 の作業ログ
 
 ## 失敗の筋（実装前）
-
 - 失敗の筋: npm の `bun` が `bun lint` を持たない版に解決されると、`scripts/canary-bun.ts` が起動した本体が `package.json` の `lint` script に戻り、無限に再帰して `mise run client:verify` が終わらない
   確かめ方: `client/scripts/canary-bun.test.ts` で、`lint --no-script --help` が失敗する本体に対して wrapper が再帰を起こさず原因を示して exit 1 になることを確かめる。実装前の安定版 1.4.5 では、`/tmp` で `bun lint --help` が `error: Script not found "lint"` を返すことを確かめた
 - 失敗の筋: 本体が `bun lint` を持つ canary でも、`package.json` に同じ名前の `lint` script があると script の解決が優先され、wrapper が自分自身へ戻る
@@ -16,7 +15,6 @@
   確かめ方: 最終 diff に `mise.toml` と `mise.lock` が無いことを確かめる
 
 ## 失敗の筋（round 1 の最終）
-
 - 失敗の筋: npm の `bun` が `bun lint` を持たない版に解決されると、wrapper が `package.json` の `lint` script へ再入し、`bun run lint` が終わらない
   確かめ方: catalog を `1.4.5-canary.20261215.1` に固定し、`client/scripts/canary-bun.test.ts` の `lint --no-script --help が失敗する本体では再帰させず、原因を示して exit 1 になる` で偽の再帰する本体に対する exit 1 と原因メッセージを確かめる。`client/bun.lock` の sha512 は npm の値と照合する
 - 失敗の筋: canary 本体でも client の `package.json` に同名の `lint` script があると、Bun が組み込み lint より script を優先して wrapper へ戻す
@@ -33,7 +31,6 @@
   確かめ方: `git diff --name-only origin/main...HEAD` に `mise.toml` と `mise.lock` が無いことを確かめる
 
 ## 実装者メモ（round 1）
-
 対象 head: 8986c36bdcac6503aac45a1c03233fd4ca52d60f
 
 1. 詰まった箇所: 手順 4: lint を持つ canary でも client/package.json の lint script が優先され、fake binary では再帰を止められても実際の wrapper が自分へ戻った。probe と本実行に --no-script を付け、probe は lint script の無い一時ディレクトリで行う形にした。手順 6: sandbox の /tmp の所有者が uid 65534 で verify-pelway の所有者検査に当たったため、検査を弱めず、issue-305 と同じく同じ実行シェルで作った /dev/shm/p1225-verify を TMPDIR にして verify をやり直した。
@@ -56,7 +53,6 @@
   確かめ方: 行頭の `error: Failed to run script lint:`（script 名は `lint` ちょうど）に限定し、`posix_spawn()` を条件にしない。偽の本体は canary 側の文言・ANSI 色付き・`posix_spawn()` を含まない文言で確かめる
 
 ## 失敗の筋（round 2 の最終）
-
 - 失敗の筋: Bun が package.json の script 本体の起動に失敗したのに exit 0 を返すと、lint の失敗が `client:verify`・`verify-static` に伝わらず、後続の check と test が走ってジョブが成功に見える
   確かめ方: `client:verify` の lint を `node scripts/canary-bun.ts lint` の直接起動に変え、Bun の package script 解決を検査経路から外す。`scripts/tests/client-verify-lint-direct.test.sh` は、変更前は `client:verify` の `bun run lint` で FAIL（赤）、変更後は `client-verify-lint-direct: ok`（緑）だった。verify の依存を辿ったとき `bun run` を使う task は `client:verify` だけで、`client:dev` は verify の外なので変えていない
 - 失敗の筋: `--no-script` が将来の Bun で効かなくなったり package script へ戻ったりすると、内側でも失敗が exit 0 に化ける同じ事態が再発する
@@ -67,7 +63,6 @@
   確かめ方: wrapper は捕捉した stderr をそのまま `process.stderr` へ書き、ANSI 色も消さない。捕捉は 16 MiB に制限し、`result.error` があるのに status 0 のときも exit 0 にしない。回帰試験は、1 MiB 超の成功が exit 0 のままであること、16 MiB 超で捕捉に失敗したとき exit 1 になること、起動失敗の元の色付き stderr が残ることを確かめる
 
 ## 実装者メモ（round 2）
-
 対象 head: c494f8bdcaf3f117227607feb61bf68f3c4a246e
 
 1. 詰まった箇所: 手順 4: 直接失敗させた lint は `bun run lint`・`mise run client:verify`・`mise run verify-static` のすべてで非 0 に伝わり、報告の症状を再現しなかった。値の合計が 2,092,700 バイトの環境変数で E2BIG を再現すると、stable 1.4.5 と canary 1.5.0 は script 起動失敗を stderr に出しながら status 0 を返した。最初は wrapper 側の stderr 検査で直せると読んだが、実際の client へ同じ環境を載せると外側の `bun run lint` が `node scripts/canary-bun.ts lint` を起動する前に失敗し、wrapper が始まらないことが分かった。そこで verify から package script 経由を外す直し方に変えた。
@@ -87,17 +82,15 @@
 - 取り込み後の tree で `TMPDIR=/dev/shm/p1225-verify-main mise run verify` を実行し、exit 0、`script-test: 105 tests ok`、`Finished in 484.50s` だった。`grep -nE 'FAIL|ERROR'` の出力は無い。sandbox では `/dev/shm` が exec ごとに新しい tmpfs になるため、ディレクトリ作成と verify を同じ shell で実行した。検査ゲートは飛ばしていない。
 
 ## 失敗の筋（round 3 の最終）
-
 - 失敗の筋: 静的検査の Python が非 0 でもシェルが続くと、`verify-static` から `client:verify` への到達性が欠けても試験全体が成功に見える
   確かめ方: `set -euo pipefail` と明示的な `|| exit $?` で Python の非 0 を試験全体へ伝え、`client:verify` を外した fixture で非 0 と到達性の FAIL を確かめる
 - 失敗の筋: runtime fixture が既存の `client/node_modules` や外への symlink を持ち込むと、bootstrap や偽本体への差し替えが共有の依存先を書き換える
   確かめ方: `node_modules` をコピーせず、fixture 内の Bun cache で bootstrap し、差し替える本体の実体が fixture の内側にあることを確かめてから差し替える
 
 ## 実装者メモ（round 3）
-
 対象 head: c90079db505cc97a5245b76bf4c20e55a1750cc8
 
-1. 詰まった箇所: 手順 6: fixture 内で新しく `client:bootstrap` すると、sandbox で読み取り専用の共有 Bun cache（`~/.bun/install/cache`）へ書こうとして失敗した。`BUN_INSTALL_CACHE_DIR` を fixture の内側に向け、bootstrap と `client:verify` の依存経路の両方で共有 cache と既存の `client/node_modules` を使わない形にした。
+1. 詰まった箇所: 手順 6: fixture 内で新しく `client:bootstrap` すると、sandbox で読み取り専用の共有 Bun cache（`~/.bun/install/cache`）へ書こうとして失敗した。round 3 では `BUN_INSTALL_CACHE_DIR` を最初の `client:bootstrap` だけ fixture の内側に向け、既存の `client/node_modules` は使わない形にした。
 2. 曖昧だった文: 「既存の client/node_modules を cp -a でコピーしない」（12/16 20:1x JST の修正指示）
 3. 仮定と解釈: 「専用ディレクトリに fixture を構成し」は、依存を dereference して写すのではなく、fixture の中で lockfile どおりに bootstrap する意味と解釈した。`verify-static` 本体の自動実行は round 2 と同じく重複する static 検査を避け、静的な到達性と `client:verify` の実行に留めた。
 4. 足りなかった情報・検証手段: 最終の `mise run verify` は hatai の許可どおり `/dev/shm/p1225-verify-round3` を TMPDIR にして実行し、exit 0、`script-test: 105 tests ok`、`Finished in 473.96s`、`FAIL`・`ERROR` の一致なしだった。sandbox の `/dev/shm` は exec ごとに新しい tmpfs になるため、ディレクトリ作成と verify を同じ shell で行い、検査ゲートは飛ばしていない。`bash scripts/tests/client-verify-lint-direct.test.sh` も exit 0 で、`static ok` と `client:verify exits 42 with failing lint` を確かめた。
@@ -106,11 +99,11 @@
 
 使ったスキル: `.agents/skills/implement-issue`、`.agents/skills/write-pull-request`、`.agents/skills/diagnosing-bugs`、`.agents/skills/pr`、`ja-text-communication`（repo 外。手順の根拠にはしない）
 
-## 失敗の筋の見直し（round 4）
-変化なし（理由: 製品や検査対象の挙動ではなく、round 3 の script-test fixture が共有 cache へ書ける隔離不足を直すため、失敗の筋は round 3 の最終のまま）
+## 失敗の筋（round 4 の最終）
+- 失敗の筋: runtime fixture が既存の `client/node_modules` や共有 cache へ書き込むと、bootstrap や依存の再実行、偽本体への差し替えが fixture の外に及ぶ（静的検査の非 0 伝播の筋は round 3 の最終と同じ）
+  確かめ方: `node_modules` をコピーせず、bootstrap と `client:verify` の両方に同じ fixture 内の Bun cache を渡し、差し替える本体の実体が fixture の内側にあることを確かめてから差し替える
 
 ## 実装者メモ（round 4）
-
 対象 head: 52ec129146cf66537d840fa7f588d0eb06f0ff20
 
 1. 詰まった箇所: scripts/tests/client-verify-lint-direct.test.sh: `client:verify` も `client:type-ratchet` 経由で `client:bootstrap` を起動するため、最初の bootstrap だけに cache を渡す形では共有 cache への道が残っていた。mise 呼び出しを記録する検査を先に足し、2 回目だけ cache が unset の red（exit 1）を確かめた。
