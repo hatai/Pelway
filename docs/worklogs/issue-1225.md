@@ -113,3 +113,12 @@
 5. 改善案: `docs/dev-environment.md` の sandbox の説明に、fixture 内で依存を install し直す試験では cache 環境変数を依存再実行を含む全 mise 呼び出しへ渡す例を足す。
 
 使ったスキル: `.agents/skills/implement-issue`、`.agents/skills/write-pull-request`、`.agents/skills/diagnosing-bugs`、`.agents/skills/pr`、`ja-text-communication`（repo 外。手順の根拠にはしない）
+
+## 実装者メモ（round 5）
+対象 head: 523378e8d39a9a0701e42369c396e95a17b22cb7
+1. 詰まった箇所: docs/worklogs/issue-1225.md: round 3 のメモへ round 4 の cache 設定を書いていた。hatai の決定で mise の状態ディレクトリの must-fix は Issue #1247 へ移し、試験とスクリプトのコードには触れず文書だけを直した。800 行制限のため、内容を消さず見出し直後の空行 8 行だけ詰めた。
+2. 曖昧だった文: 「round 3 の記録を当時のコードに合わせ、round 4 の最終の確かめ方に両方の経路を記録する。」（Codex review 6373194905 の nit）
+3. 仮定と解釈: round 3 のメモは当時のコードの記録として残し、round 4 の最終では bootstrap と `client:verify` の両方を記録する意味と解釈した。mise の状態ディレクトリの指摘は #1247 で直し、この PR では直さない。
+4. 足りなかった情報・検証手段: 最終の `mise run verify` は hatai の許可どおり mode 700 の `/dev/shm/p1225-verify-round5` を TMPDIR にして実行し、exit 0、`script-test: 105 tests ok`、`Finished in 462.44s`、`FAIL`・`ERROR` の一致なしだった。変更は `docs/worklogs/issue-1225.md` だけで、`git diff --check` は exit 0 だった。
+5. 改善案: `.agents/skills/implement-issue` の手順 5 に、レビュー修正では過去 round の「詰まった箇所」を後の挙動へ書き換えず、当時の記録の誤りは現 round のメモと失敗の筋で区別して書く一文を足す。
+使ったスキル: `.agents/skills/implement-issue`、`.agents/skills/write-pull-request`、`.agents/skills/pr`、`ja-text-communication`（repo 外。手順の根拠にはしない）
