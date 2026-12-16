@@ -99,11 +99,11 @@ Cargo 系タスクはすべて `--locked` 付き。`Cargo.lock` が更新を要�
 
 `scripts/agent-gh` のトークン取得はプロバイダで切り替える。既定は `fnox` で、マシンごとの fnox 設定から App の秘密鍵と ID を読み、呼び出しごとにインストールトークンを発行する。`PELWAY_AGENT_TOKEN_PROVIDER=env` を明示したときだけ `env` プロバイダを使い、fnox 設定が無くても注入済みの短命インストールトークンで動く。fnox 設定の有無で自動には切り替えない。
 
-`env` プロバイダの注入元は `PELWAY_AGENT_TOKEN_FILE`（mode 0600 のファイル）または `PELWAY_AGENT_TOKEN` のどちらか一方とする。両方・どちらも無い指定は終了コード 3 で拒否する。注入元の変数は agent-gh の起動時に親 shell から外し、対象の gh / git とロール検証の子プロセスへは渡さない。review では従来どおり、使うトークンを子プロセスの環境変数ではなく一時 `GH_CONFIG_DIR` の `hosts.yml` にだけ置く。
+`env` プロバイダの注入元は `PELWAY_AGENT_TOKEN_FILE`（mode 0600 の通常ファイル）または `PELWAY_AGENT_TOKEN` のどちらか一方とする。両方・どちらも無い指定は終了コード 3 で拒否する。トークンファイルはパスを検査してから開き直さず、一度開いたファイル記述子の種類と mode を検査して同じ記述子から読む。注入元の変数は agent-gh の起動時に agent-gh 自身の環境から外し、対象の gh / git とロール検証の子プロセスへは渡さない。review では従来どおり、使うトークンを子プロセスの環境変数ではなく一時 `GH_CONFIG_DIR` の `hosts.yml` にだけ置く。
 
-`env` プロバイダは使う前に GraphQL の `viewer`（`gh api graphql -f 'query=query { viewer { login } }' --jq .data.viewer.login`）でトークンの名義を確かめ、ロールに対応する login（`pelway-dev[bot]`・`pelway-review[bot]`・`pelway-qa[bot]`）と一致するときだけ進む。期限切れ・別ロール・検証不能のトークンは、対象の gh / git を呼ばず終了コード 3 で拒否する。検証の失敗出力は `mask_secret_line` を通し、トークンの値を標準出力・標準エラーに出さない。REST の `GET /user` はインストールトークンでは使えないため、この検証には使わない。
+`env` プロバイダは使う前に GraphQL の `viewer`（`login` と `databaseId`）でトークンの名義を確かめ、ロールに対応する login（`pelway-dev[bot]`・`pelway-review[bot]`・`pelway-qa[bot]`）と一致するときだけ進む。期限切れ・別ロール・検証不能のトークンは、対象の gh / git を呼ばず終了コード 3 で拒否する。検証の失敗出力は `mask_secret_line` を通し、トークンの値を標準出力・標準エラーに出さない。REST の `GET /user` はインストールトークンでは使えないため、この検証には使わない。review では検証の呼び出しにも、対象の gh と同じ所有者だけが読める一時 `hosts.yml` を使い、トークンを外部コマンドの argv に載せない。
 
-dev の git で `commit`・`merge`・`pull`・`push` を使うときは、作者メールも必要である。`fnox` プロバイダでは `PELWAY_DEV_GIT_EMAIL` を fnox から読み、`env` プロバイダでは同じ名前の環境変数から読む。`fetch` など作者を作らない git 操作ではメールを要求しない。
+dev の git で `commit`・`merge`・`pull`・`push` を使うときは、作者メールも必要である。`fnox` プロバイダでは `PELWAY_DEV_GIT_EMAIL` を fnox から読む。`env` プロバイダでは、検証した `viewer` の `databaseId` と login から `<databaseId>+<login>@users.noreply.github.com` を導いて使う。環境変数 `PELWAY_DEV_GIT_EMAIL` が指定されていればこの値と照合し、一致しないときは commit / merge / pull / push の前に終了コード 3 で拒否する。指定が無ければ導いた値をそのまま使う。`fetch` など作者を作らない git 操作ではメールを要求しない。
 
 プロバイダが違っても、dev / review / qa の許可リスト、`GH_CONFIG_DIR` の隔離、push の verify 印・pr-size・コミット名義のゲートは共通である。プロバイダは鍵の保管と配布だけを差し替え、ポリシーを弱めない。
 
