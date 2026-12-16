@@ -53,28 +53,29 @@
 - 失敗の筋: 通常の script 失敗や lint・fmt・check・test の非 0 が、mise の run 配列や depends で捨てられるなら、同じく検査が成功に見える
   確かめ方: 実際の `client/package.json` の lint を一時的に exit 42 に変えた切り分けでは、`bun run lint`・`mise run client:verify`・`mise run verify-static` がいずれも exit 42 だった。最終形では canary の本体を一時的に exit 42 の偽の実行ファイルへ差し替え、`node scripts/canary-bun.ts lint` の段で `client:verify` と `verify-static` がいずれも exit 42 になることを確かめる。fmt・check・test は最小 fixture でそれぞれ exit 1 になることを確かめる
 - 失敗の筋: stable と canary で `error: Failed to run script lint due to error:` と `error: Failed to run script lint:` のように文言が少しずれると、片方だけの文字列照合では検出を外す
-  確かめ方: 共通する行頭の `error: Failed to run script lint` と `posix_spawn()` の両方を検出条件にし、偽の本体は canary 側の文言で確かめる
+  確かめ方: 行頭の `error: Failed to run script lint:`（script 名は `lint` ちょうど）に限定し、`posix_spawn()` を条件にしない。偽の本体は canary 側の文言・ANSI 色付き・`posix_spawn()` を含まない文言で確かめる
 
 ## 失敗の筋（round 2 の最終）
 
 - 失敗の筋: Bun が package.json の script 本体の起動に失敗したのに exit 0 を返すと、lint の失敗が `client:verify`・`verify-static` に伝わらず、後続の check と test が走ってジョブが成功に見える
   確かめ方: `client:verify` の lint を `node scripts/canary-bun.ts lint` の直接起動に変え、Bun の package script 解決を検査経路から外す。`scripts/tests/client-verify-lint-direct.test.sh` は、変更前は `client:verify` の `bun run lint` で FAIL（赤）、変更後は `client-verify-lint-direct: ok`（緑）だった。verify の依存を辿ったとき `bun run` を使う task は `client:verify` だけで、`client:dev` は verify の外なので変えていない
 - 失敗の筋: `--no-script` が将来の Bun で効かなくなったり package script へ戻ったりすると、内側でも失敗が exit 0 に化ける同じ事態が再発する
-  確かめ方: wrapper は子プロセスの stderr を利用者へ返しつつ、行頭の `error: Failed to run script lint` と `posix_spawn()` がそろって status 0 の場合を exit 1 に直す。`client/scripts/canary-bun.test.ts` の `bun が script の起動失敗を exit 0 で返すときは exit 1 にする` が、偽の本体に対して wrapper の exit 1 と stderr の両方を確かめる
+  確かめ方: wrapper は利用者へ返す stderr をそのままにし、照合用の写しから ANSI の CSI 装飾を除く。status 0 で行頭の `error: Failed to run script lint:` があれば `posix_spawn()` の有無にかかわらず exit 1 に直す。`client/scripts/canary-bun.test.ts` は、色付き・`posix_spawn()` なしの起動失敗で exit 1、`lint-extra`・無関係な `posix_spawn()` を含む stderr の成功で exit 0 を確かめる
 - 失敗の筋: 通常の script 失敗や fmt・check・test の非 0 が mise の run 配列や depends で捨てられるなら、lint の起動方法を変えても検査全体は成功に見える
-  確かめ方: lint を一時的に exit 42 にした実際の client で、変更前は `bun run lint`・`mise run client:verify`・`mise run verify-static` がいずれも exit 42 だった。最終形では canary の本体を一時的に exit 42 の偽の実行ファイルへ差し替え、`client:verify` と `verify-static` がいずれも exit 42 だった。fmt・check・test は最小 fixture でそれぞれ exit 1 だった
+  確かめ方: lint を一時的に exit 42 にした実際の client で、変更前は `bun run lint`・`mise run client:verify`・`mise run verify-static` がいずれも exit 42 だった。`scripts/tests/client-verify-lint-direct.test.sh` は、隔離した fixture で canary 本体を exit 42 の偽の実行ファイルに換え、`client:verify` が非 0 で止まり `bun check` へ進まないことを自動で確かめる。`verify-static` の自動実行は、同じ static 検査を verify 内で二重に走らせるため入れず、`verify-static` から `client:verify` への到達性を静的 fixture で確かめる。fmt・check・test は最小 fixture でそれぞれ exit 1 だった
 - 失敗の筋: wrapper が stderr を捕捉しても利用者へ出さなければ、失敗の原因が分からず、終了コードだけが残る
-  確かめ方: wrapper は捕捉した stderr をそのまま `process.stderr` へ書き、Bun が失敗を exit 0 で返す出力を検出したときは `canary-bun: bun が script の起動失敗を exit 0 で返したため失敗として扱う` を添える。回帰試験が stderr の両方を確かめる
+  確かめ方: wrapper は捕捉した stderr をそのまま `process.stderr` へ書き、ANSI 色も消さない。捕捉は 16 MiB に制限し、`result.error` があるのに status 0 のときも exit 0 にしない。回帰試験は、1 MiB 超の成功が exit 0 のままであること、16 MiB 超で捕捉に失敗したとき exit 1 になること、起動失敗の元の色付き stderr が残ることを確かめる
 
 ## 実装者メモ（round 2）
 
-対象 head: 5414b54cc8b1c430ce42c475389a6db635b49bd5
+対象 head: c494f8bdcaf3f117227607feb61bf68f3c4a246e
 
 1. 詰まった箇所: 手順 4: 直接失敗させた lint は `bun run lint`・`mise run client:verify`・`mise run verify-static` のすべてで非 0 に伝わり、報告の症状を再現しなかった。値の合計が 2,092,700 バイトの環境変数で E2BIG を再現すると、stable 1.4.5 と canary 1.5.0 は script 起動失敗を stderr に出しながら status 0 を返した。最初は wrapper 側の stderr 検査で直せると読んだが、実際の client へ同じ環境を載せると外側の `bun run lint` が `node scripts/canary-bun.ts lint` を起動する前に失敗し、wrapper が始まらないことが分かった。そこで verify から package script 経由を外す直し方に変えた。
 2. 曖昧だった文: 「lint（と fmt・check・test の各段）が失敗したら、client:verify と verify-static が 0 以外で終わるようにする。」（12/16 15:0x JST の修正指示）
-3. 仮定と解釈: この文は mise の各段へ新しい並列実行や失敗許容を入れよという意味ではなく、終了コードが消える層を切り分け、その層を検査経路から外すか fail-closed にする意味と解釈した。`bun run lint` では script 本体の起動失敗時に script が始まらず、script 側では直せないため、`client:verify` は `node scripts/canary-bun.ts lint` を直接起動する。wrapper の stderr 検査は `--no-script` が将来効かなくなった場合の防御として残し、通常の lint 指摘まで失敗に拡大しないよう行頭の `error: Failed to run script lint` と `posix_spawn()` の両方に限った。fmt・check・test は package script 起動ではないため、最小 fixture の非 0 伝播の確認に留めた。
-4. 足りなかった情報・検証手段: CI の環境変数の大きさは読めないため、E2BIG は環境変数を載せた直接起動で再現した。sandbox では exec ごとに `/dev/shm` が新しい tmpfs になるため、最終の `mise run verify` は `mkdir -p /dev/shm/p1225-verify` と同じ shell で `TMPDIR=/dev/shm/p1225-verify` を付けて実行した。lint の非 0 伝播は、canary の本体を一時的に exit 42 の偽の実行ファイルへ差し替え、復帰を確かめた上で `client:verify` と `verify-static` の exit 42 を見た。
+3. 仮定と解釈: この文は mise の各段へ新しい並列実行や失敗許容を入れよという意味ではなく、終了コードが消える層を切り分け、その層を検査経路から外すか fail-closed にする意味と解釈した。`bun run lint` では script 本体の起動失敗時に script が始まらず、script 側では直せないため、`client:verify` は `node scripts/canary-bun.ts lint` を直接起動する。この `mise.toml` の 1 行の変更は、hatai の決定（2026-12-16 15:04 JST、「終了コードが捨てられる原因の修正も #1228 に足す」）による範囲の追加で、`mise.toml` の `[tools]` の bun の版は変えていない。wrapper の stderr 検査は `--no-script` が将来効かなくなった場合の防御として残し、通常の lint 指摘まで失敗に拡大しないよう、照合用に ANSI を除いた行頭の `error: Failed to run script lint:` に限った。fmt・check・test は package script 起動ではないため、最小 fixture の非 0 伝播の確認に留めた。
+4. 足りなかった情報・検証手段: CI の環境変数の大きさは読めないため、E2BIG は環境変数を載せた直接起動で再現した。sandbox では exec ごとに `/dev/shm` が新しい tmpfs になるため、レビュー修正後の最終の `mise run verify` は `mkdir -p /dev/shm/p1225-verify-round2-final` と同じ shell で `TMPDIR=/dev/shm/p1225-verify-round2-final` を付けて実行した。結果は exit 0、`script-test: 105 tests ok`、`Finished in 536.75s` で、`grep -nE 'FAIL|ERROR'` の出力は無い。検査ゲートは飛ばしていない。lint の非 0 伝播は、当初は canary の本体を一時的に exit 42 の偽の実行ファイルへ差し替えて `client:verify` と `verify-static` の exit 42 を見た。レビュー修正では、実リポジトリの node_modules を触らない隔離 fixture に写し、偽の本体で `client:verify` が非 0・`bun check` へ進まないことを script test に入れた。
 5. 改善案: `docs/dev-environment.md` の verify の環境の説明に「sandbox では `/dev/shm` が exec ごとに新しい tmpfs になる。TMPDIR に使うときは verify と同じ shell で作る」を足す。Bun 本体が script 本体の `posix_spawn` 失敗を非 0 に写すかは、upstream への報告を別 Issue で検討する。
+6. レビュー修正: Codex・Claude の round 1 指摘に対し、ANSI 色付きと `posix_spawn()` を含まない起動失敗の検出、stderr 捕捉失敗の fail-closed、probe timeout の分離、verify-static 到達性・run 表項目・負の fixture・失敗伝播の自動試験を足した。`verify-static` 本体の自動実行は重複する static 検査の重さのため入れず、`client:verify` の自動実行と静的な到達性に留めた。round 2 の commit は最初に素の `git commit` で作り hatai 名義になったため、push 前に未 push のまま `scripts/agent-gh dev git commit` で作り直した。作り直しではコードと試験の tree を変えず、このメモの対象 head と検証記録の更新は docs/worklogs/ の差に留めた。
 
 使ったスキル: `.agents/skills/implement-issue`、`.agents/skills/write-pull-request`、`.agents/skills/diagnosing-bugs`、`.agents/skills/tdd`（seam: `canary-bun.ts` を CLI プロセスとして起動する境界）、`.agents/skills/pr`、`ja-text-communication`（repo 外。手順の根拠にはしない）
 
