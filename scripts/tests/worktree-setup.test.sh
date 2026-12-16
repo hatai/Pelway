@@ -248,7 +248,7 @@ check "11: example validates as local overlay" [ "$rc" -eq 0 ]
 # 12. 重ねられる例を雛形に足しても validate を通る（書き方の間違いが混入していないこと）
 cat >> "$ROOT/ex/agent-team.local.toml" <<'EOF'
 [agents.devin]
-models = ["swe-2-high"]
+models = ["example-model-override"]
 
 [developers.hatai.slots]
 devin = 2

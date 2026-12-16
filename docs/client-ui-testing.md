@@ -24,6 +24,7 @@
 - `security.test.ts` の形に倣い、`WebContents`・`Session`・`IpcRenderer` の代わりのオブジェクトには試験で使うメソッドだけを持たせる。網羅的な Electron の模倣を作らない。
 - preload の橋は `createBridge` の単体試験で、宣言したチャンネルだけを通すことと、listener に `IpcRendererEvent` を渡さないことを確かめる（例は `client/apps/desktop/src/preload/bridge.test.ts`）。
 - main の資産解決・送信元検査・遷移の拒否は、実際の窓を作らずに確かめる（例は `client/apps/desktop/src/main/app-protocol.test.ts` と `security.test.ts`）。
+- main と preload のビルド出力は `client/apps/desktop/electron.vite.config.test.ts` が確かめる。`@pelway/contracts` は bundle に含め、パッケージへの import を出力に残さない（Electron の ESM ローダーはパッケージの公開先の TypeScript を読めないため。`bun test` は bun 自身が解決して読むので、ビルドを出さないと検出できない）。
 
 ## 4. CSP の試験
 
@@ -34,7 +35,7 @@
 
 ## 5. この文書の試験で確かめられないもの
 
-- `mise run client:dev` での起動は、GUI がある環境で人が確かめる。現在の期待値は、窓に「Electron と Octane の土台が動いています。」と出ること。手順は verify-pelway の `features/client-ui.md`。
+- `mise run client:dev` での起動は、GUI がある環境で人が確かめる。現在の期待値は、日本語で起動した窓に「Electron と Octane の土台が動いています。」と出ること。手順は verify-pelway の `features/client-ui.md`、全言語での見え方の手順は `client/README.md`。
 - Playwright の Electron E2E は #762 で作る。E2E ができるまで、実際の Chromium の描画・OS 連携・ウィンドウの挙動を `bun test` で合格にしない。
 - 実機の IME・文字選択・NVDA・VoiceOver・Orca は 3 OS で確かめる。happy-dom の試験はその代わりにならない。
 - サーバーとの通信は #333・#817、サーバーと開発版の同時起動は #757 で進める。通信の実装ができるまで、画面操作がサーバーへ届くことをこの文書の単体試験で合格にしない。

@@ -298,7 +298,7 @@ must-fix: <件数>
 pr: #<N>
 verdict: failed
 must-fix: 0
-error: scripts/agent-gh review pr diff <N> -- <パス> → accepts at most 1 arg(s), received 2
+error: scripts/agent-gh review pr diff <N> -- <パス> → 終了コード 7、review 名義で実行できるのは許可された引数形だけ
 ```
 
 コマンドが失敗していないときの例:

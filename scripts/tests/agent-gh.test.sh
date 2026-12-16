@@ -68,7 +68,7 @@ if [[ "$1 $2" == "token --help" ]]; then
   case "${GH_TOKEN_HELP_MODE:-ok}" in
     absent) printf 'unknown command "token" for "gh"\n' >&2; exit 1 ;;
     missing) exit 127 ;;
-    ok) printf 'gh-token 2.0.10 help\n'; exit 0 ;;
+    ok) printf 'gh-token 0.0.1 help\n'; exit 0 ;;
   esac
 fi
 # FAKE_GH_HINT があれば、gh 2.105 の `gh event listen` の案内（実物の形）を警告・エラーの行と混ぜて
@@ -101,9 +101,19 @@ if [[ -n "${CALL_LOG:-}" ]]; then
 else
   log_file="$(cat "$test_root/current-call-log" 2>/dev/null || printf '%s\n' "$test_root/default-call.log")"
 fi
-{ printf 'GH_TOKEN=%s\n' "${GH_TOKEN:-}"; printf 'GH_CONFIG_DIR=%s\n' "${GH_CONFIG_DIR:-}"; printf 'GH_HOST=%s\n' "${GH_HOST:-}"; printf 'GH_ENTERPRISE_TOKEN=%s\n' "${GH_ENTERPRISE_TOKEN:-}"; printf 'GH_FORCE_TTY=%s\n' "${GH_FORCE_TTY:-}"; printf 'GH_PAGER=%s\n' "${GH_PAGER:-}"; printf 'PAGER=%s\n' "${PAGER:-}"; printf 'GH_NO_UPDATE_NOTIFIER=%s\n' "${GH_NO_UPDATE_NOTIFIER:-}"; printf 'GH_TELEMETRY=%s\n' "${GH_TELEMETRY:-}"; printf 'DO_NOT_TRACK=%s\n' "${DO_NOT_TRACK:-}"; printf 'ARGS=%s\n' "$*"; } >"$log_file"
-# review 名義は GH_CONFIG_DIR/hosts.yml でトークンを受け取る。環境の全体も残す
-[ -z "${GH_CONFIG_DIR:-}" ] || cat "$GH_CONFIG_DIR/hosts.yml" >"$log_file.hosts" 2>/dev/null || :
+{ printf 'GH_TOKEN=%s\n' "${GH_TOKEN:-}"; printf 'GH_CONFIG_DIR=%s\n' "${GH_CONFIG_DIR:-}"; printf 'XDG_CACHE_HOME=%s\n' "${XDG_CACHE_HOME:-}"; printf 'GH_HOST=%s\n' "${GH_HOST:-}"; printf 'GH_ENTERPRISE_TOKEN=%s\n' "${GH_ENTERPRISE_TOKEN:-}"; printf 'GH_FORCE_TTY=%s\n' "${GH_FORCE_TTY:-}"; printf 'GH_PAGER=%s\n' "${GH_PAGER:-}"; printf 'PAGER=%s\n' "${PAGER:-}"; printf 'GH_NO_UPDATE_NOTIFIER=%s\n' "${GH_NO_UPDATE_NOTIFIER:-}"; printf 'GH_TELEMETRY=%s\n' "${GH_TELEMETRY:-}"; printf 'DO_NOT_TRACK=%s\n' "${DO_NOT_TRACK:-}"; printf 'ARGS=%s\n' "$*"; } >"$log_file"
+# review 名義は GH_CONFIG_DIR/hosts.yml でトークンを受け取る。起動時点の mode も残す。
+# run view のログ cache は review ではこの一時ディレクトリの下に固定される。空でも書けることを
+# fixture 側で確かめるため、正しく隔離されたときだけ cache ファイルを作る。環境の全体も残す。
+if [[ -n "${GH_CONFIG_DIR:-}" && -e "$GH_CONFIG_DIR/hosts.yml" ]]; then
+  cat "$GH_CONFIG_DIR/hosts.yml" >"$log_file.hosts" 2>/dev/null || :
+  stat -c %a "$GH_CONFIG_DIR/hosts.yml" >"$log_file.hosts-mode" 2>/dev/null || :
+fi
+if [[ -n "${GH_CONFIG_DIR:-}" && "${XDG_CACHE_HOME:-}" == "$GH_CONFIG_DIR"/* ]] &&
+  mkdir -p "$XDG_CACHE_HOME/gh" 2>/dev/null &&
+  printf 'cache probe\n' >"$XDG_CACHE_HOME/gh/probe" 2>/dev/null; then
+  printf 'CACHE_PROBE=ok\n' >>"$log_file"
+fi
 env >"$log_file.env"
 # pr-size の例外の照会（#642）: 呼び出しを呼び出し先ファイルの指すログに追記し、応答ファイルを返す。
 # 環境変数は env -i で消毒されるゲートの中でも使えるよう、応答と失敗の指定はファイルに置く（#701）。
@@ -204,7 +214,8 @@ expect_log() {
 # expect_review_auth <name>: review の gh がトークンを環境変数ではなく一時 GH_CONFIG_DIR/hosts.yml で受け取り、
 # 終了後に設定ディレクトリが消えたことを確かめる。
 expect_review_auth() {
-  local name="$1" log="$ROOT/$1.log" cfgdir v
+  local name="$1" log="$ROOT/$1.log" cfgdir cachedir v
+  [[ "$RC" == 0 ]] || failures+=("$name: exit $RC, want 0 ($OUT)")
   [[ "$(head -n1 "$log" 2>/dev/null)" == "GH_TOKEN=" ]] || failures+=("$name: GH_TOKEN in gh env")
   [[ -s "$log.env" ]] || failures+=("$name: gh env not recorded")
   ! grep -qF -- 'review-token' "$log.env" 2>/dev/null || failures+=("$name: review token in gh env")
@@ -212,7 +223,11 @@ expect_review_auth() {
     ! grep -q "^$v=" "$log.env" 2>/dev/null || failures+=("$name: inherited $v reaches gh")
   done
   grep -qF 'oauth_token: review-token' "$log.hosts" 2>/dev/null || failures+=("$name: hosts.yml lacks review token")
+  [[ "$(cat "$log.hosts-mode" 2>/dev/null)" == "600" ]] || failures+=("$name: hosts.yml mode not 600")
   cfgdir="$(sed -n 's/^GH_CONFIG_DIR=//p' "$log" 2>/dev/null | head -1)"
+  cachedir="$(sed -n 's/^XDG_CACHE_HOME=//p' "$log" 2>/dev/null | head -1)"
+  [[ -n "$cfgdir" && "$cachedir" == "$cfgdir/cache-home" ]] || failures+=("$name: XDG_CACHE_HOME not isolated")
+  grep -q '^CACHE_PROBE=ok$' "$log" 2>/dev/null || failures+=("$name: empty review cache not writable")
   [[ -n "$cfgdir" && ! -e "$cfgdir" ]] || failures+=("$name: GH_CONFIG_DIR left behind")
 }
 
@@ -622,7 +637,8 @@ run unicode_guard_capital_u dev pr list --search 'a\U3042'
 [[ "$RC" == 0 ]] || failures+=("unicode_guard_capital_u: exit $RC, want 0")
 expect_log unicode_guard_capital_u 'ARGS=pr list --search a\U3042'
 
-# Issue #305: review ロールはファイル入力と GET 以外の api をトークン発行前に拒否する。
+# Issue #305/#295: review ロールは許可した読み取り系（＋レビュー投稿の pr review）だけを通し、
+# ファイル入力・GET 以外の api・許可外のサブコマンド・git はトークン発行前に拒否する。
 run review_gh_api_get review api -X GET /rate_limit
 expect_review_auth review_gh_api_get
 expect_log review_gh_api_get "ARGS=api -X GET /rate_limit"
@@ -630,6 +646,51 @@ expect_log review_gh_api_get "ARGS=api -X GET /rate_limit"
 run review_gh_api_paginate review api --paginate repos/hatai/Pelway/pulls/1/reviews --jq '.[].id'
 expect_review_auth review_gh_api_paginate
 expect_log review_gh_api_paginate "ARGS=api --paginate repos/hatai/Pelway/pulls/1/reviews --jq .[].id"
+
+run review_gh_issue_view review issue view 295 --json title --jq .title
+expect_review_auth review_gh_issue_view
+expect_log review_gh_issue_view "ARGS=issue view 295 --json title --jq .title"
+
+run review_gh_issue_view_repo review issue --repo hatai/Pelway view 295 --json title
+expect_review_auth review_gh_issue_view_repo
+expect_log review_gh_issue_view_repo "ARGS=issue --repo hatai/Pelway view 295 --json title"
+
+run review_gh_pr_view review pr view 1073 --json title --jq .title
+expect_review_auth review_gh_pr_view
+expect_log review_gh_pr_view "ARGS=pr view 1073 --json title --jq .title"
+
+run review_gh_pr_view_repo review pr --repo hatai/Pelway view 1073 --json title
+expect_review_auth review_gh_pr_view_repo
+expect_log review_gh_pr_view_repo "ARGS=pr --repo hatai/Pelway view 1073 --json title"
+
+run review_gh_pr_diff review pr diff 1073 --name-only
+expect_review_auth review_gh_pr_diff
+expect_log review_gh_pr_diff "ARGS=pr diff 1073 --name-only"
+
+run review_gh_pr_checks review pr checks 1073 --required
+expect_review_auth review_gh_pr_checks
+expect_log review_gh_pr_checks "ARGS=pr checks 1073 --required"
+
+run review_gh_run_list review run list --limit 1
+expect_review_auth review_gh_run_list
+expect_log review_gh_run_list "ARGS=run list --limit 1"
+
+# run list の -w は --workflow（ブラウザー起動ではない）なので許す。
+run review_gh_run_list_workflow_short review run list -w verify --limit 1
+expect_review_auth review_gh_run_list_workflow_short
+expect_log review_gh_run_list_workflow_short "ARGS=run list -w verify --limit 1"
+
+run review_gh_pr_checks_watch review pr checks 1073 --required --watch --interval 30
+expect_review_auth review_gh_pr_checks_watch
+expect_log review_gh_pr_checks_watch "ARGS=pr checks 1073 --required --watch --interval 30"
+
+run review_gh_run_view review run view 123 --log-failed
+expect_review_auth review_gh_run_view
+expect_log review_gh_run_view "ARGS=run view 123 --log-failed"
+
+run review_gh_run_view_repo review run -Rhatai/Pelway view 123 --log-failed
+expect_review_auth review_gh_run_view_repo
+expect_log review_gh_run_view_repo "ARGS=run -Rhatai/Pelway view 123 --log-failed"
 
 run review_gh_pr_review_stdin review pr review 1 --request-changes --body-file -
 expect_review_auth review_gh_pr_review_stdin
@@ -651,6 +712,7 @@ review_deny() {
   expect_no_calls "$name"
 }
 
+review_deny review_no_args
 review_deny review_api_input api --input /tmp/body.json /x
 review_deny review_api_field api -F 'key=@/etc/passwd' /x
 review_deny review_api_field_long api --field 'key=@/etc/passwd' /x
@@ -663,6 +725,7 @@ review_deny review_api_cluster_x api -iX PATCH /x
 review_deny review_api_cluster_f api -iftitle=x /x
 review_deny review_api_unknown_long api --nonexistent /x
 review_deny review_api_method_override api -H 'X-HTTP-Method-Override: PATCH' /x
+review_deny review_api_hostname api --hostname example.com /
 review_deny review_pr_review_file pr review 1 --approve --body-file /tmp/secret.md
 review_deny review_pr_review_file_eq pr review 1 --approve --body-file=/tmp/secret.md
 review_deny review_pr_review_short_file pr review 1 --approve -F /tmp/secret.md
@@ -673,21 +736,81 @@ review_deny review_pr_review_repo_short pr -R hatai/Pelway review 1 --approve --
 review_deny review_pr_review_repo_attached pr -Rhatai/Pelway review 1 --approve --body-file /tmp/secret.md
 # subcommand の前に来る分からないフラグは拒否側に倒す
 review_deny review_pr_unknown_flag_before pr --verbose review 1 --approve --body-file -
-# pr review 以外のサブコマンドでも、ローカルファイルを読む形は拒否する（#305 round 2）
-review_deny review_pr_comment_file pr comment 932 --body-file /tmp/secret.md
-review_deny review_pr_edit_file pr edit 932 --body-file /tmp/secret.md
-review_deny review_issue_comment_file issue comment 1 --body-file /tmp/secret.md
-review_deny review_pr_comment_short_file pr comment 932 -F /tmp/secret.md
-review_deny review_pr_comment_cluster_file pr comment 932 -aF/tmp/secret.md
-review_deny review_pr_create_input pr create --input /tmp/secret.md
+# 閲覧系は必要な引数の正の許可リストで検査する。ブラウザー起動の --web / -w、
+# 束ね書きに紛れた -w、端末制御を有効にする指定、知らないフラグ、値のないフラグは
+# トークン発行前に拒否する。
+review_deny review_issue_view_web issue view 295 --web
+review_deny review_issue_view_web_short issue view 295 -w
+review_deny review_issue_view_web_cluster issue view 295 -cw
+review_deny review_pr_view_web pr view 1073 --web
+review_deny review_pr_view_web_short pr view 1073 -w
+review_deny review_pr_diff_web pr diff 1073 --web
+review_deny review_pr_diff_web_short pr diff 1073 -w
+review_deny review_pr_diff_escape pr diff 1073 --allow-escape-sequences
+review_deny review_pr_checks_web pr checks 1073 --web
+review_deny review_pr_checks_web_short pr checks 1073 -w
+review_deny review_pr_checks_web_cluster pr checks 1073 -wi 30
+review_deny review_run_view_web run view 123 --web
+review_deny review_run_view_web_short run view 123 -w
+review_deny review_pr_view_unknown_flag pr view 1073 --future-flag x
+review_deny review_run_view_missing_value run view 123 --job
+# CSV の区切りをまたいだ未知の長名（例: jq,json）は、許可リストの単一要素ではないため拒否する。
+review_deny review_issue_view_comma_long issue view 295 --jq,json .title
+review_deny review_pr_view_comma_long pr view 1073 --jq,json .title
+review_deny review_pr_diff_comma_long pr diff 1073 --exclude,repo README.md
+review_deny review_pr_checks_comma_long pr checks 1073 --interval,jq 30
+review_deny review_pr_checks_comma_bool pr checks 1073 --required,watch=true
+review_deny review_run_list_comma_long_eq run list --json,limit=1
+review_deny review_run_view_comma_long run view 123 --jq,json .databaseId
+
+# 許可したサブコマンドでも、ローカルファイルを読む形は拒否する（#305 round 2）
+review_deny review_pr_view_input pr view 1 --input=/tmp/secret.md
+review_deny review_issue_view_body_file issue view 1 --body-file /tmp/secret.md
 review_deny review_run_view_input run view --input=/tmp/secret.md
 # pr review の知らない長いオプションは通さない（正の許可リスト）
 review_deny review_pr_review_unknown_long pr review 1 --approve --future-file-flag /tmp/secret.md
 
-# ファイルを読まない形はサブコマンドを問わず通る
-run review_gh_pr_comment_text review pr comment 932 --body hello
-expect_review_auth review_gh_pr_comment_text
-expect_log review_gh_pr_comment_text "ARGS=pr comment 932 --body hello"
+# git は読み取り系に見える形も含めてすべて拒否する
+review_deny review_git_plain git status
+review_deny review_git_readonly_log git log --oneline -1
+review_deny review_git_readonly_show git show HEAD
+review_deny review_git_readonly_diff git diff HEAD
+review_deny review_git_readonly_grep git grep pattern HEAD
+review_deny review_git_readonly_blame git blame scripts/agent-gh
+review_deny review_git_ls_remote git ls-remote origin
+review_deny review_git_fetch git fetch origin main
+review_deny review_git_global_config git -c core.pager=cat log -1
+
+# 許可リストに無い gh のサブコマンドは、読み取り系に見える形も書き込み系も拒否する
+review_deny review_pr_list pr list
+review_deny review_pr_checkout pr checkout 932
+review_deny review_pr_comment_text pr comment 932 --body hello
+review_deny review_pr_comment_file pr comment 932 --body-file /tmp/secret.md
+review_deny review_pr_create_text pr create --title x --body y
+review_deny review_pr_create_input pr create --input /tmp/secret.md
+review_deny review_pr_edit_text pr edit 932 --title x
+review_deny review_pr_edit_file pr edit 932 --body-file /tmp/secret.md
+review_deny review_pr_merge pr merge 932
+review_deny review_pr_close pr close 932
+review_deny review_issue_list issue list
+review_deny review_issue_comment_text issue comment 1 --body hello
+review_deny review_issue_comment_file issue comment 1 --body-file /tmp/secret.md
+review_deny review_issue_edit_text issue edit 1 --title x
+review_deny review_issue_repo_inject issue --repo hatai/Pelway comment 1 --body hello
+review_deny review_run_download run download 123
+review_deny review_run_repo_inject run --repo hatai/Pelway download 123
+review_deny review_run_rerun run rerun 123
+review_deny review_run_cancel run cancel 123
+review_deny review_run_delete run delete 123
+review_deny review_run_watch run watch 123
+review_deny review_repo_view repo view hatai/Pelway
+review_deny review_repo_clone repo clone hatai/Pelway /tmp/x
+review_deny review_auth_status auth status
+review_deny review_release_list release list
+review_deny review_alias_list alias list
+# まとめ書きの短いオプションに紛れたファイル指定も、許可外サブコマンドと同じく通さない
+review_deny review_pr_comment_short_file pr comment 932 -F /tmp/secret.md
+review_deny review_pr_comment_cluster_file pr comment 932 -aF/tmp/secret.md
 
 run review_gh_pr_review_repo_stdin review pr --repo hatai/Pelway review 1 --approve --body-file -
 expect_review_auth review_gh_pr_review_repo_stdin
@@ -1392,18 +1515,27 @@ RC=$?
 [[ "$(cat "$PUSH_DIR/hook-mark" 2>/dev/null)" == "$(cd "$PUSH_DIR/shared/precheck" && pwd -P)" ]] || failures+=("cdpath_orig_hook: original pre-push did not reach the CDPATH dir")
 [[ "$(remote_ref agent/cdpath_hook)" == "$(work_git rev-parse HEAD)" ]] || failures+=("cdpath_orig_hook: remote ref not updated")
 
-# 6. review の push も同じ確認を通る。正しい名義は pelway-review[bot]。
+# 6. review では git をすべて拒否する。push 形も fnox / gh / git を呼ばず、remote は変わらない。
+# 本物の git に委譲する前に呼び出しを記録する wrapper を使い、拒否が git 起動より前にあることも確かめる。
 setup_push_repo review_push
 (cd "$PUSH_DIR/work" && as 'pelway-review[bot]' commit -q --allow-empty -m r1)
-PELWAY_AGENT_SKIP_RESIGN=1 push_run review_push review git push -u origin HEAD
-[[ "$RC" == 0 ]] || failures+=("review_push: exit $RC, want 0: $OUT")
-before="$(remote_ref agent/review_push)"
-[[ "$before" == "$(work_git rev-parse HEAD)" ]] || failures+=("review_push: remote ref not updated")
-(cd "$PUSH_DIR/work" && as 'pelway-dev[bot]' commit -q --allow-empty -m r2)
-PELWAY_AGENT_SKIP_RESIGN=1 push_run review_push_block review git push
-[[ "$RC" != 0 ]] || failures+=("review_push_block: exit 0, want non-zero")
-[[ "$(remote_ref agent/review_push)" == "$before" ]] || failures+=("review_push_block: remote ref changed")
-[[ "$OUT" == *"pelway-review[bot]"* && "$OUT" == *"author=pelway-dev[bot]"* ]] || failures+=("review_push_block: stderr lacks identity: $OUT")
+LOGGITBIN="$ROOT/loggit-bin"
+mkdir -p "$LOGGITBIN"
+cat >"$LOGGITBIN/git" <<'EOF'
+#!/usr/bin/env bash
+{ printf 'GH_TOKEN=%s\n' "${GH_TOKEN:-}"; printf 'ARGS=%s\n' "$*"; } >>"$CALL_LOG"
+exec __REAL_GIT__ "$@"
+EOF
+sed -i "s|__REAL_GIT__|$REAL_GIT|" "$LOGGITBIN/git"
+chmod +x "$LOGGITBIN/git"
+export CALL_LOG="$ROOT/review_push_denied.log"
+rm -f "$CALL_LOG" "$CALL_LOG.fnox-args" "$CALL_LOG.token-args"
+OUT="$(cd "$PUSH_DIR/work" && PELWAY_AGENT_SKIP_RESIGN=1 PATH="$LOGGITBIN:$RGBIN:$PATH" bash "$SCRIPT" review git push -u origin HEAD 2>&1)"
+RC=$?
+[[ "$RC" == 7 ]] || failures+=("review_push_denied: exit $RC, want 7")
+[[ "$OUT" == *"git は使えません"* ]] || failures+=("review_push_denied: stderr lacks guidance: $OUT")
+[[ -z "$(remote_ref agent/review_push)" ]] || failures+=("review_push_denied: remote ref created")
+expect_no_calls review_push_denied
 
 # --- shell 起動時の環境注入（#701）。BASH_ENV が一時フックを差し替えても名義確認を外せない ---
 setup_push_repo shell_env
@@ -1802,6 +1934,43 @@ run dev_allows_pr_comment_reply dev api repos/hatai/Pelway/pulls/1/comments/2/re
 
 run dev_allows_job_log_get dev api repos/hatai/Pelway/actions/jobs/123/logs --allow-escape-sequences
 [[ "$RC" == 0 ]] || failures+=("dev_allows_job_log_get: exit $RC, want 0 ($OUT)")
+
+run dev_allows_pullfrog_dispatch dev api repos/hatai/Pelway/actions/workflows/pullfrog.yml/dispatches -X POST -f ref=main -f 'inputs[prompt]=replay'
+[[ "$RC" == 0 ]] || failures+=("dev_allows_pullfrog_dispatch: exit $RC, want 0 ($OUT)")
+expect_log dev_allows_pullfrog_dispatch "ARGS=api repos/hatai/Pelway/actions/workflows/pullfrog.yml/dispatches -X POST -f ref=main -f inputs[prompt]=replay"
+
+run dev_allows_pullfrog_dispatch_raw_ref dev api repos/hatai/Pelway/actions/workflows/pullfrog.yml/dispatches -F ref=main
+[[ "$RC" == 0 ]] || failures+=("dev_allows_pullfrog_dispatch_raw_ref: exit $RC, want 0 ($OUT)")
+expect_log dev_allows_pullfrog_dispatch_raw_ref "ARGS=api repos/hatai/Pelway/actions/workflows/pullfrog.yml/dispatches -F ref=main"
+
+run dev_allows_pullfrog_dispatch_long_field dev api repos/hatai/Pelway/actions/workflows/pullfrog.yml/dispatches --field=ref=main
+[[ "$RC" == 0 ]] || failures+=("dev_allows_pullfrog_dispatch_long_field: exit $RC, want 0 ($OUT)")
+expect_log dev_allows_pullfrog_dispatch_long_field "ARGS=api repos/hatai/Pelway/actions/workflows/pullfrog.yml/dispatches --field=ref=main"
+
+dev_reject dev_rejects_workflow_dispatch_placeholder api 'repos/{owner}/{repo}/actions/workflows/pullfrog.yml/dispatches' -f ref=main
+dev_reject dev_rejects_workflow_dispatch_owner_placeholder api 'repos/{owner}/Pelway/actions/workflows/pullfrog.yml/dispatches' -f ref=main
+dev_reject dev_rejects_workflow_dispatch_repo_placeholder api 'repos/hatai/{repo}/actions/workflows/pullfrog.yml/dispatches' -f ref=main
+dev_reject dev_rejects_workflow_dispatch_query api 'repos/hatai/Pelway/actions/workflows/pullfrog.yml/dispatches?ref=agent/x' -X POST -f ref=main
+
+dev_reject dev_rejects_workflow_dispatch_other_workflow api repos/hatai/Pelway/actions/workflows/nightly.yml/dispatches -X POST -f ref=main
+dev_reject dev_rejects_workflow_dispatch_id api repos/hatai/Pelway/actions/workflows/441448873/dispatches -X POST -f ref=main
+dev_reject dev_rejects_workflow_dispatch_non_main_ref api repos/hatai/Pelway/actions/workflows/pullfrog.yml/dispatches -X POST -f ref=agent/x
+dev_reject dev_rejects_workflow_dispatch_missing_ref api repos/hatai/Pelway/actions/workflows/pullfrog.yml/dispatches -X POST
+dev_reject dev_rejects_workflow_dispatch_duplicate_ref api repos/hatai/Pelway/actions/workflows/pullfrog.yml/dispatches -X POST -f ref=main -f ref=main
+dev_reject dev_rejects_workflow_dispatch_mixed_duplicate_ref api repos/hatai/Pelway/actions/workflows/pullfrog.yml/dispatches -X POST -f ref=main --raw-field=ref=main
+dev_reject dev_rejects_workflow_dispatch_input_file api repos/hatai/Pelway/actions/workflows/pullfrog.yml/dispatches -X POST --input /dev/null -f ref=main
+dev_reject dev_rejects_workflow_dispatch_input_file_eq api repos/hatai/Pelway/actions/workflows/pullfrog.yml/dispatches -X POST --input=/dev/null -f ref=main
+dev_reject dev_rejects_workflow_dispatch_ref_array_after api repos/hatai/Pelway/actions/workflows/pullfrog.yml/dispatches -X POST -f ref=main -f 'ref[]=agent/x'
+dev_reject dev_rejects_workflow_dispatch_ref_array_before api repos/hatai/Pelway/actions/workflows/pullfrog.yml/dispatches -X POST -f 'ref[]=agent/x' -f ref=main
+dev_reject dev_rejects_workflow_dispatch_ref_array_empty api repos/hatai/Pelway/actions/workflows/pullfrog.yml/dispatches -X POST -f ref=main -f 'ref[]'
+dev_reject dev_rejects_workflow_dispatch_ref_array_index api repos/hatai/Pelway/actions/workflows/pullfrog.yml/dispatches -X POST -f ref=main --field='ref[0]=agent/x'
+dev_reject dev_rejects_workflow_dispatch_ref_object api repos/hatai/Pelway/actions/workflows/pullfrog.yml/dispatches -X POST --raw-field=ref=main --field='ref[branch]=agent/x'
+dev_reject dev_rejects_workflow_dispatch_ref_empty_key_after api repos/hatai/Pelway/actions/workflows/pullfrog.yml/dispatches -X POST -f ref=main -f '[ref][]'
+dev_reject dev_rejects_workflow_dispatch_ref_empty_key_before api repos/hatai/Pelway/actions/workflows/pullfrog.yml/dispatches -X POST -f '[ref][]' -f ref=main
+dev_reject dev_rejects_workflow_dispatch_extra_field api repos/hatai/Pelway/actions/workflows/pullfrog.yml/dispatches -X POST -f ref=main -f extra=x
+dev_reject dev_rejects_workflow_dispatch_inputs_array api repos/hatai/Pelway/actions/workflows/pullfrog.yml/dispatches -X POST -f ref=main -f 'inputs[]=x'
+dev_reject dev_rejects_workflow_dispatch_inputs_scalar api repos/hatai/Pelway/actions/workflows/pullfrog.yml/dispatches -X POST -f ref=main -f inputs=x
+dev_reject dev_rejects_workflow_dispatch_inputs_nested_array api repos/hatai/Pelway/actions/workflows/pullfrog.yml/dispatches -X POST -f ref=main -f 'inputs[prompt][]=x'
 
 # round 4 (review must-fix): 連結ショートハンドと未知の引数は解析不能として拒否する（fail-closed）。
 dev_reject dev_rejects_concat_method_delete api repos/hatai/Pelway/git/refs/heads/x -XDELETE

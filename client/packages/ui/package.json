@@ -6,6 +6,7 @@
     ".": "./src/index.ts"
   },
   "dependencies": {
+    "@pelway/i18n": "workspace:*",
     "octane": "catalog:"
   }
 }

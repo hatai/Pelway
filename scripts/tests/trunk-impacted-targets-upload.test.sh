@@ -12,6 +12,10 @@ WORKFLOW="$ROOT/.github/workflows/impacted-targets.yml"
 TRUNK_CONFIG="$ROOT/.trunk/trunk.yaml"
 VERIFY="$ROOT/.github/workflows/verify.yml"
 failures=()
+# shellcheck source=scripts/tests/actions-lock.sh
+. "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/actions-lock.sh"
+TRUNK_LOGIN="$(locked_action "$ROOT" .github/workflows/impacted-targets.yml trunk-io/login)"
+[[ "$TRUNK_LOGIN" =~ ^trunk-io/login@ ]] || failures+=("actions.lock から trunk-io/login を導出できない: $TRUNK_LOGIN")
 
 [[ -f "$WORKFLOW" ]] || failures+=("impacted-targets.yml が無い")
 
@@ -46,8 +50,8 @@ if [[ -f "$WORKFLOW" ]]; then
   if grep -qx '      contents: read' "$WORKFLOW"; then
     failures+=("impacted-targets.yml: checkout しない job に contents: read がある")
   fi
-  grep -qx '        uses: trunk-io/login@v1.0.1' "$WORKFLOW" || \
-    failures+=("impacted-targets.yml: trunk-io/login@v1.0.1 が無い")
+  grep -qx "        uses: $TRUNK_LOGIN" "$WORKFLOW" || \
+    failures+=("impacted-targets.yml: trunk-io/login が actions.lock と違う: $TRUNK_LOGIN")
   grep -qx '        run: trunk mergequeue upload-impacted-targets --all' "$WORKFLOW" || \
     failures+=("impacted-targets.yml: upload-impacted-targets --all が無い")
 
