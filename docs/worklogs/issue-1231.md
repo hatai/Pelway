@@ -59,9 +59,20 @@
 - 失敗の筋: env provider の修正で従来の fnox 経路や review の `hosts.yml` 分離が壊れる
   確かめ方: `bash scripts/tests/agent-gh.test.sh` 全体が `ok`（既存の fnox・review・qa・push ゲートのテストを含む）
 
+## 失敗の筋（round 3）
+
+- 失敗の筋: トークンファイルを `/proc` 経由のパス再検査で済ませ、検査した開放済み fd そのものではない対象を見る、または書き手のいない FIFO で open が止まる
+  確かめ方: `env_dev_token_file`（mode 0600 の通常ファイルで成功）、`env_insecure_token_file`（mode 0644 を拒否）、`env_nonregular_token_file`（読めるデータのある FIFO を拒否）、`env_writerless_fifo_token_file`（書き手のいない FIFO が時間内に終了コード 3 で拒否される）
+- 失敗の筋: viewer 検証の stdout と stderr を混ぜて capture し、成功時の debug / warning が login と databaseId の解析を壊す、または失敗時診断の扱いが曖昧になる
+  確かめ方: `env_validation_success_stderr`（成功時 stderr 付きでも対象コマンドが実行される）と既存の `env_validation_failed`（失敗時は最初の診断 1 行だけを伏せて終了コード 3）
+- 失敗の筋: fake の databaseId と fnox の email が同じ値なので、env_dev_git_commit_derived_email が databaseId 由来ではなく fnox 由来でも通ってしまう
+  確かめ方: `env_dev_git_commit_derived_email` で `FAKE_GH_USER_DATABASE_ID=42` を使い、期待値を `42+pelway-dev[bot]@users.noreply.github.com` にする。fnox 由来値は空にし `.fnox-args` が無いことも確かめる
+- 失敗の筋: 実装が外部コマンド `env` で短命トークンを渡す形へ戻っても、dev / qa / review 経路の試験が argv を見ていないため検出できない
+  確かめ方: PATH 先頭の fake `env` が argv を記録し、`env_dev_pr_view`・`env_qa_issue_view`・`env_review_pr_view` で各注入トークンが argv に無いことを確かめる
+
 ## 実装者メモ（round 2）
 
-対象 head: （push 後に記入）
+対象 head: 0ee2f80fa1b612485aa92cbf8940e81bdbbea803
 
 1. 詰まった箇所: codex の round 1 レビューの must-fix 4 件。検証で得た `databaseId` を dev git の作者メールに使う必要がある一方、`token="$(role_token ...)"` のコマンド置換では subshell から親 shell へ値を返せないため、注入トークンの読み取りと viewer 検証を `validate_env_token` として親 shell で行い、`role_token` は検証済みトークンの出力だけに分けた
 2. 曖昧だった文: 「検証した App に対応するメールを信頼できる情報から決め、指定値があれば照合してから commit/push すること」（codex の must-fix）に、`PELWAY_DEV_GIT_EMAIL` を今後も必須とするかは書かれていなかった
@@ -71,10 +82,10 @@
 
 ## round 2
 
-- 対象 head: fdf09e161c80949234f07819a8bfb0fad313a1b0
+- 対象 head: 0ee2f80fa1b612485aa92cbf8940e81bdbbea803
 - 受け取った指摘: codex は request-changes（must-fix 4 件）、claude は approve（must-fix なし）。判定が割れたため request-changes 側を優先した。あわせて、両レビューの `[文書のずれ]` の nit を直した。
 - 直したこと:
-  - ロール検証を `validate_env_token <role>` に集約し、親 shell で一度だけ実行するようにした。トークン・login・databaseId を子プロセスの環境へ出さない変数名にし、Bash の export 属性も外した。検証用の `gh api graphql` は `run_gh_command` の subshell 内で環境を設定して呼び、外部コマンド `env` の argv にトークンを載せないようにした。
+  - ロール検証を `validate_env_token <role>` に集約し、親 shell で一度だけ実行するようにした。トークン・login・databaseId を子プロセスの環境へ出さない変数名にし、Bash の export 属性も外した。検証用の `gh api graphql` は `validate_env_token` 内の subshell で環境を設定して直接呼び、外部コマンド `env` の argv にトークンを載せないようにした。
   - review のロール検証でも対象コマンドと同じ一時 `GH_CONFIG_DIR` / `hosts.yml` を使うようにした。認証設定は mode 0700 の一時ディレクトリの下に umask 077 で書き、検証後と対象コマンド後にトークン変数を消す。
   - トークンファイルは、先に fd を開き、`/proc/$$/fd/<fd>` で開いた実体の種類と mode を検査し、同じ fd から読むようにした。パスを開き直す TOCTOU をなくした。
   - env provider の作者メールは、検証した App identity の `login` と `databaseId` から `<databaseId>+<login>@users.noreply.github.com` として導くようにした。`PELWAY_DEV_GIT_EMAIL` は指定値と導出値の照合だけに使い、不一致は終了コード 3 にした。
@@ -84,5 +95,32 @@
   - GraphQL `viewer` の応答は、レビュー指摘どおり `login` と `databaseId` を一度に取り、jq で `<login> <databaseId>` の 1 行にする。GitHub App の noreply メールは `<databaseId>+<login>@users.noreply.github.com` と解釈した。
   - 検証で得た token / login / databaseId は親 shell にだけ保持し、対象コマンドには `run_gh_command` の subshell か明示的な `unset` で必要なものだけを渡す。注入元の `PELWAY_AGENT_TOKEN*`、内部の検証結果、レビュー用トークンは対象コマンドの環境へ出さない。
   - fnox provider では従来どおり GitHub App 自身が installation token を発行するため、今回の databaseId 照合は env provider にだけ適用する。
-- ずれ・落ちた経路: なし（round 2 の verify 実施前）。
+- ずれ・落ちた経路: なし。`TMPDIR=/dev/shm/p1231-verify mise run verify` は exit 0（`script-test: 104 tests ok`、439.31 秒）だった。
 - 残る未検証: fnox の無い実環境への短命トークン注入での `pr view` / `git fetch` は未実施。fake gh / fake git の契約試験と実トークンでの viewer 応答確認まで。
+
+## 実装者メモ（round 3）
+
+対象 head: 3b9dbfc526a78f6a887411086d444f95066ac94a
+
+1. 詰まった箇所: `scripts/agent-gh`: Bash だけでは開いた fd を fstat できず、`/proc/$$/fd` の再参照ではレビュー指摘を解けなかった。Python に開放・fstat・読み取りをまとめさせ、トークンは stdout のパイプだけに通す形にした
+2. 曖昧だった文: 「承認済みの環境で実測し、実行結果と確認したコミットの SHA を記録してください。」（codex round 2 レビューの must-fix）
+3. 仮定と解釈: `O_NONBLOCK` で開いた同じ fd を fstat すれば `/proc` 経由の再参照をなくせると解釈した。`GET /user` を使う受け入れ条件は実トークンで 403 になる実測と衝突するため、実装側で GraphQL への変更を確定せず hatai の判断待ちとする
+4. 足りなかった情報・検証手段: 外部発行者が用意した `pelway-dev` の短命 installation token。この環境には注入トークンが無く、fnox の秘密鍵から検証用 token を自分で発行すると外部注入の経路を確かめたことにならず、認証情報の取り扱いも広がるため、fnox の無い実環境での `pr view` / `git fetch` / Verified push は未検証のまま残る
+5. 改善案: `docs/dev-environment.md`の「agent-gh のトークンプロバイダ」に「env プロバイダの実機検証では、検証用の短命 installation token を外部発行者が mode 0600 のファイルで注入する」を足す
+
+使ったスキル: `.agents/skills/implement-issue`、`.agents/skills/write-pull-request`、`ja-text-communication`
+
+## round 3
+
+- 対象 head: 3b9dbfc526a78f6a887411086d444f95066ac94a
+- 受け取った指摘: codex は request-changes（must-fix 6 件）、claude は approve（must-fix なし）。判定が割れたため request-changes 側を優先した。あわせて、codex の `[文書のずれ]` の nit を直した。
+- 直したこと:
+  - トークンファイルは `O_NONBLOCK` で一度だけ開き、Python が開いた fd そのものを fstat して種類と mode を確かめ、同じ fd から読むようにした。`/proc/$$/fd` の再参照をやめた。読めるデータのある FIFO と書き手のいない FIFO の拒否を試験に固定した。
+  - viewer 検証の stdout と stderr を分け、stdout だけを login / databaseId の照合に使うようにした。失敗時は stderr の先頭行を優先して伏せ字にし、成功時の診断が混ざる試験を足した。
+  - 作者メール導出の試験で viewer の ID を 42、fnox 由来のメールを空にし、fnox 未呼び出しと `42+pelway-dev[bot]@users.noreply.github.com` を固定した。
+  - PATH 先頭に fake `env` を置き、dev / review / qa の成功系で注入トークンが外部コマンド `env` の argv に無いことを確かめるようにした。
+  - `run_gh` のコメントを実装に合わせ、#1220 との重なりを PR 本文に記録する。`docs/dev-environment.md` にファイル主形式・役割分離・`/proc` 非依存を書き、round 2 のメモの head・検証状態・検証呼び出し元を実態に揃えた。
+- 未対応・判断待ち:
+  - Issue の受け入れ条件は `GET /user` 照合のままだが、実トークンでは REST `GET /user` が 403、GraphQL `viewer` が使える。この条件を GraphQL に更新するかは hatai の判断が要る。
+  - この環境には外部発行の短命 installation token が無いため、fnox の無い実環境での `pr view` / `git fetch` / Verified push は実測できない。
+- 検証: `bash scripts/tests/agent-gh.test.sh` は `ok`。`TMPDIR=/dev/shm/p1231-verify-r3 mise run verify` は exit 0（`script-test: 104 tests ok`、435.97 秒）。実装コミット時点の `mise run pr-size` は `pr-size: +625 / -46（追加の上限 800、削除の上限 2000）`。
