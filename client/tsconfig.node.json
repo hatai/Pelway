@@ -8,6 +8,7 @@
     "apps/desktop/src/main/**/*.ts",
     "apps/desktop/src/preload/**/*.ts",
     "apps/desktop/electron.vite.config.ts",
+    "apps/desktop/electron.vite.config.test.ts",
     "packages/contracts/src/**/*.ts",
     "packages/core/src/**/*.ts",
     "packages/tokens/src/**/*.ts",

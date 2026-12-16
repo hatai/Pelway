@@ -27,26 +27,26 @@ has() { grep -q -- "$2" "$1"; }
 base_toml() {
   cat <<'EOF'
 [agents.opencode]
-instance = { implement = "opencode", investigate = "opencode" }
-models = ["zai-coding-plan/glm-5.4"]
+instance = { implement = "example-implement-a", investigate = "example-investigate-a" }
+models = ["example-model-a"]
 effort = { option = "variant", raise = ["low", "default", "high", "max"] }
 assign_label = ""
 
 [agents.devin]
-instance = { implement = "acpRegistry_devin", review = "devin_review" }
-models = ["swe-2-1-high"]
+instance = { implement = "example-implement-b", review = "example-review-b" }
+models = ["example-model-b"]
 effort = { option = "thought_level", raise = ["medium", "high", "max"] }
 assign_label = "agent:devin"
 
 [agents.codex]
-instance = { review = "codex_review" }
-models = ["gpt-6.2-sol", "gpt-6.1-terra", "gpt-6-luna"]
+instance = { review = "example-review-c" }
+models = ["example-model-c1", "example-model-c2", "example-model-c3"]
 effort = { option = "reasoningEffort", raise = ["low", "medium", "high", "xhigh", "max"] }
 assign_label = ""
 
 [agents.claude]
-instance = { review = "claude_review" }
-models = ["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"]
+instance = { review = "example-review-d" }
+models = ["example-model-d1", "example-model-d2", "example-model-d3"]
 effort = { option = "effort", raise = ["low", "medium", "high", "xhigh", "max"] }
 assign_label = ""
 EOF
@@ -377,7 +377,7 @@ check "16: no local: devin 4" eq "$(grep -cx 'devin 4' "$ROOT/out")" "1"
 # 17: 上限・優先順位・モデルが local で重なり、slots・effective に出る
 cat > "$ROOT/agent-team.local.toml" <<'EOF'
 [agents.devin]
-models = ["swe-2-high"]
+models = ["example-model-override"]
 [agents.devin.effort]
 raise = ["high"]
 
@@ -397,7 +397,7 @@ check "17: effective exits 0" eq "$rc" "0"
 check "17: effective shows replaced priority" \
   python3 -I -c "import json,sys; d=json.load(open(sys.argv[1])); assert d['developers']['dev']['priority']['implement']['normal'] == ['opencode','devin']" "$ROOT/out"
 check "17: effective shows narrowed models" \
-  python3 -I -c "import json,sys; d=json.load(open(sys.argv[1])); assert d['agents']['devin']['models'] == ['swe-2-high'] and d['agents']['devin']['effort']['raise'] == ['high']" "$ROOT/out"
+  python3 -I -c "import json,sys; d=json.load(open(sys.argv[1])); assert d['agents']['devin']['models'] == ['example-model-override'] and d['agents']['devin']['effort']['raise'] == ['high']" "$ROOT/out"
 check "17: effective shows only the caller developer" bash -c "grep -q '\"dev\"' '$ROOT/out'"
 check "17: effective omits other developers tables" \
   python3 -I -c "import json,sys; d=json.load(open(sys.argv[1])); assert list(d['developers']) == ['dev']" "$ROOT/out"
@@ -455,7 +455,7 @@ for k in "agents.devin.assign_label" "agents.devin.effort.option" "agents.devin.
   check "19: warns about $k" has "$ROOT/err" "$k"
 done
 check "19: warnings never leak values" bash -c "! grep -qE 'ULTRA_OPTION|EVIL_INSTANCE|agent:mine' '$ROOT/err'"
-check "19: merged result keeps shared instance.review" bash -c "grep -q devin_review '$ROOT/out' && ! grep -q EVIL_INSTANCE '$ROOT/out'"
+check "19: merged result keeps shared instance.review" bash -c "grep -q example-review-b '$ROOT/out' && ! grep -q EVIL_INSTANCE '$ROOT/out'"
 check "19: merged result keeps shared effort.option" has "$ROOT/out" "thought_level"
 check "19: merged result keeps shared assign_label" has "$ROOT/out" "agent:devin"
 rm "$ROOT/agent-team.local.toml"
