@@ -1,9 +1,9 @@
 import { expect, test } from "bun:test";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { copyFileSync, linkSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { generateThemesCss, generateThemeVariables } from "./generate";
-import { writeThemesCss } from "./write-themes-css";
+import { writeThemesCss, writeThemesCssFrom } from "./write-themes-css";
 
 type Obj = Record<string, unknown>;
 type VariableMap = Record<string, string>;
@@ -89,7 +89,7 @@ test("複合値・cssValue・typography の letter-spacing を CSS 値にする"
     color: { light: { line: token(color("#010203"), "--pw-line") } },
     radius: { round: token(dimension(9999), "--pw-radius-round", { cssValue: "50%" }) },
     typography: {
-      heading: token(
+      display: token(
         {
           fontFamily: "{font.family.sans}",
           fontSize: dimension(16),
@@ -97,10 +97,10 @@ test("複合値・cssValue・typography の letter-spacing を CSS 値にする"
           letterSpacing: dimension(-0.2),
           lineHeight: 1.5,
         },
-        "--pw-type-heading",
+        "--pw-type-display",
         { letterSpacingCss: "-0.01em" },
       ),
-      plain: token(
+      body: token(
         {
           fontFamily: "{font.family.sans}",
           fontSize: dimension(14),
@@ -108,7 +108,7 @@ test("複合値・cssValue・typography の letter-spacing を CSS 値にする"
           letterSpacing: dimension(-0.2),
           lineHeight: 1.4,
         },
-        "--pw-type-plain",
+        "--pw-type-body",
       ),
     },
     themed: {
@@ -140,13 +140,15 @@ test("複合値・cssValue・typography の letter-spacing を CSS 値にする"
     },
   };
 
-  const variables = generateThemeVariables(JSON.stringify(fixture));
+  const source = JSON.stringify(fixture);
+  const variables = generateThemeVariables(source);
+  const root = parseCssBlocks(generateThemesCss(source)).get(":root");
 
   expect(variables.global["--pw-font-sans"]).toBe('Geist, "Noto Sans JP", sans-serif');
   expect(variables.global["--pw-radius-round"]).toBe("50%");
-  expect(variables.global["--pw-type-heading"]).toBe("600 16px/1.5 var(--pw-font-sans)");
-  expect(variables.global["--pw-type-heading-letter-spacing"]).toBe("-0.01em");
-  expect(variables.global["--pw-type-plain-letter-spacing"]).toBe("-0.2px");
+  expect(variables.global["--pw-type-display"]).toBe("600 16px/1.5 var(--pw-font-sans)");
+  expect(root?.["--pw-type-display-letter-spacing"]).toBe("-0.01em");
+  expect(root?.["--pw-type-body-letter-spacing"]).toBe("-0.2px");
   expect(variables.global["--pw-motion-highlight"]).toBe("background 300ms cubic-bezier(0.25, 0.1, 0.25, 1) 0ms");
   expect(variables.themes["light"]?.base["--pw-border-tile"]).toBe("2px dashed var(--pw-line)");
   expect(variables.themes["light"]?.base["--pw-shadow-tile"]).toBe("inset 1px 2px 3px 4px color(srgb 0 0 0 / 0.5)");
@@ -272,20 +274,35 @@ test("正本 JSON から出力先へ CSS を書く", () => {
   const directory = mkdtempSync(join(tmpdir(), "pelway-tokens-"));
   try {
     const outputPath = join(directory, "tokens.css");
+    writeFileSync(outputPath, "\0".repeat(100_000));
     writeThemesCss(outputPath);
     const css = readFileSync(outputPath, "utf8");
     expect(css).toContain(":root {");
     expect(css).toContain('[data-pw-theme="dark-high-contrast"][data-pw-platform="mobile"] {');
     expect(css).toContain("--pw-type-body-letter-spacing:");
+    expect(css).not.toContain("\0");
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }
 });
 
 test("出力先が正本 JSON と同じ実ファイルなら書かずにエラーにする", () => {
-  const tokensPath = join(import.meta.dir, "../../../../docs/design-system/tokens/pelway.tokens.json");
-  const before = readFileSync(tokensPath, "utf8");
+  const directory = mkdtempSync(join(tmpdir(), "pelway-tokens-protect-"));
+  try {
+    const sourcePath = join(import.meta.dir, "../../../../docs/design-system/tokens/pelway.tokens.json");
+    const tokensPath = join(directory, "pelway.tokens.json");
+    copyFileSync(sourcePath, tokensPath);
+    const before = readFileSync(tokensPath, "utf8");
+    const symlinkPath = join(directory, "tokens-symlink.css");
+    const hardLinkPath = join(directory, "tokens-hard-link.css");
+    symlinkSync(tokensPath, symlinkPath, "file");
+    linkSync(tokensPath, hardLinkPath);
 
-  expect(() => writeThemesCss(tokensPath)).toThrow("正本 JSON");
-  expect(readFileSync(tokensPath, "utf8")).toBe(before);
+    for (const outputPath of [tokensPath, symlinkPath, hardLinkPath]) {
+      expect(() => writeThemesCssFrom(tokensPath, outputPath)).toThrow("正本 JSON");
+      expect(readFileSync(tokensPath, "utf8")).toBe(before);
+    }
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
 });

@@ -1,18 +1,37 @@
-import { existsSync, mkdirSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
+import {
+  closeSync,
+  constants,
+  fstatSync,
+  ftruncateSync,
+  mkdirSync,
+  openSync,
+  readFileSync,
+  writeFileSync,
+} from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { generateThemesCss } from "@pelway/tokens/generate";
 
-function sameFile(left: string, right: string): boolean {
-  if (resolve(left) === resolve(right)) return true;
-  if (!existsSync(right)) return false;
+/** tokensPath の JSON から CSS を作り、outputPath に書く。 */
+export function writeThemesCssFrom(tokensPath: string, outputPath: string): void {
+  const absoluteOutputPath = resolve(outputPath);
+  if (resolve(tokensPath) === absoluteOutputPath) throw new Error("出力先が正本 JSON と同じ実ファイルです");
+  const inputFd = openSync(tokensPath, "r");
+  let outputFd: number | undefined;
   try {
-    if (realpathSync(left) === realpathSync(right)) return true;
-    const leftStat = statSync(left);
-    const rightStat = statSync(right);
-    return leftStat.dev === rightStat.dev && leftStat.ino === rightStat.ino;
-  } catch {
-    return false;
+    const inputStat = fstatSync(inputFd);
+    const css = generateThemesCss(readFileSync(inputFd, "utf8"));
+    mkdirSync(dirname(absoluteOutputPath), { recursive: true });
+    outputFd = openSync(absoluteOutputPath, constants.O_WRONLY | constants.O_CREAT, 0o666);
+    const outputStat = fstatSync(outputFd);
+    if (inputStat.dev === outputStat.dev && inputStat.ino === outputStat.ino) {
+      throw new Error("出力先が正本 JSON と同じ実ファイルです");
+    }
+    ftruncateSync(outputFd, 0);
+    writeFileSync(outputFd, css);
+  } finally {
+    if (outputFd !== undefined) closeSync(outputFd);
+    closeSync(inputFd);
   }
 }
 
@@ -20,11 +39,7 @@ function sameFile(left: string, right: string): boolean {
 export function writeThemesCss(outputPath: string): void {
   const moduleDir = dirname(fileURLToPath(import.meta.url));
   const tokensPath = join(moduleDir, "../../../../docs/design-system/tokens/pelway.tokens.json");
-  const absoluteOutputPath = resolve(outputPath);
-  if (sameFile(tokensPath, absoluteOutputPath)) throw new Error("出力先が正本 JSON と同じ実ファイルです");
-  const css = generateThemesCss(readFileSync(tokensPath, "utf8"));
-  mkdirSync(dirname(absoluteOutputPath), { recursive: true });
-  writeFileSync(absoluteOutputPath, css);
+  writeThemesCssFrom(tokensPath, outputPath);
 }
 
 if (import.meta.main) {
