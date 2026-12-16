@@ -83,12 +83,12 @@
 
 ## 実装者メモ（PR 2 round 2）
 
-対象 head: b28656ae07a23ecba2dd11054ee1053964c624aa
+対象 head: 4923fc6f8ae9e4f9ad4d528595d754d1fedf0f7a
 
-1. 詰まった箇所: TypeScript の `Result` は `ok` を確かめないまま再送結果どうしを比較すると、初回と再送が同じエラーでもテストが通った。作業ログでは、PR 1 の round 1 メモを PR 2 の内容で上書きしていたため、PR 1 の最後の版へ戻して PR 2 の節を分けた。
+1. 詰まった箇所: TypeScript の `Result` は `ok` を確かめないまま再送結果どうしを比較すると、初回と再送が同じエラーでもテストが通った。作業ログでは、PR 1 の round 1 メモを PR 2 の内容で上書きしていたため、PR 1 の最後の版へ戻して PR 2 の節を分けた。main の取り込みでは `client/README.md` だけが競合し、main 側は PR #891 のワイヤ上の型と PR #1175 の i18n・tokens の行への分解、PR 側は `packages/core` 行への判断待ちの盤の追加だった。両立するため main 側の表を残し、core 行だけを重ねた。
 2. 曖昧だった文: 「Rust の各試験と同じ入力・期待値」（Codex の must-fix）。
-3. 仮定と解釈: Rust の `assert_eq!(card.version, 2)` と `.unwrap()` は「同じ期待値」に含めると解釈し、読み直したカードの版と各確定の成功を TS の対応試験で確かめた。`client/README.md` の構成表は公開 API に合わせる文書と解釈し、判断待ちの盤を足した。
-4. 足りなかった情報・検証手段: この環境では `/home/hatai/.bun/install/cache` が読み取り専用なので、`BUN_INSTALL_CACHE_DIR` を `.pelway-verify/bun-cache` に向けた。main の `bun` 1.4.5 では `bun lint` が package script を再帰実行して `E2BIG` を出しながら終了コード 0 を返すため、残っていた canary binary の `lint --no-script` で lint 本体も確かめた（0 errors / 1 warning）。
-5. 改善案: `client/scripts/canary-bun.ts` と `client/package.json` の lint 起動を、stable/canary のどちらでも script 再帰にならない形に直す。`docs/agents/implement-issue-details.md` に、この環境の bun cache が読み取り専用のときの `BUN_INSTALL_CACHE_DIR` の診断を足す。
+3. 仮定と解釈: Rust の `assert_eq!(card.version, 2)` と `.unwrap()` は「同じ期待値」に含めると解釈し、読み直したカードの版と各確定の成功を TS の対応試験で確かめた。`client/README.md` の構成表は公開 API に合わせる文書と解釈し、判断待ちの盤を足した。main が core 行を判断待ちの盤なしに残していたのは PR 2 をまだ含まないためで、盤の記述を落とす意図とは解釈しなかった。
+4. 足りなかった情報・検証手段: この環境では `/home/hatai/.bun/install/cache` が読み取り専用なので、`BUN_INSTALL_CACHE_DIR` を `.pelway-verify/bun-cache` に向けた。`bun` 1.4.5 の stable 本体は `lint` を持たず、client の package script 経由では再帰して `E2BIG` を出しながら終了コード 0 を返す。lock 外れで残っていた canary binary の `lint --no-script` では 0 errors / 1 warning だった。
+5. 改善案: `client/scripts/canary-bun.ts`・`client/package.json`・`client/README.md` の lint 起動を、実際に lint を持つ版と script 再帰にならない形にそろえる。`docs/agents/implement-issue-details.md` に、この環境の bun cache が読み取り専用のときの `BUN_INSTALL_CACHE_DIR` の診断を足す。
 
 使ったスキル: implement-issue, typescript-best-practices, principle-type-system-discipline
