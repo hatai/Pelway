@@ -41,3 +41,25 @@
   確かめ方: `bash scripts/tests/env-check.test.sh` の `collaborator_missing` と `collaborator_present` ケース。
 - 失敗の筋: `docs/dev-environment.md` に tier ごとのセットアップと preflight の使い方が無く、利用者が発見できない。
   確かめ方: `docs/dev-environment.md` の「環境契約と preflight（env-check）」を読み、3 tier の表と `mise run env-check -- <tier> [role]` の実行例があることを確認する。
+
+## 失敗の筋（round 2 の最終）
+
+- 失敗の筋: schema 検査が tier・role・項目名の組を見ず、role の付け違いや検査用 Python の異常終了を見逃す。確かめ方: `scripts/tests/env-check.test.sh` の `schema` ケース。
+- 失敗の筋: preflight が値を出す、不足を成功扱いする、または sandbox の review / qa だけ項目名を誤る。確かめ方: `sandbox_<role>_missing`、`sandbox_<role>_present`、`bad_args`。
+- 失敗の筋: fnox 設定や age 鍵の無い環境で `PELWAY_DEV_APP_ID` の不足を作業前に検出できない。確かめ方: `fleet_missing`。
+- 失敗の筋: 無関係な provider の鍵で role の鍵不足を代替できる、無関係な provider の鍵不足で落ちる、または UTF-8 として読めない設定で traceback を出す。確かめ方: `fleet_unrelated_key_cannot_substitute`、`fleet_unrelated_key_not_required`、`fleet_unicode_config`。
+- 失敗の筋: `key_file` の無い review / qa provider で role 用パスを使い、fnox 既定の鍵の有無を誤判定する。確かめ方: `review_default_key_not_role_path`、`review_default_key_present`、`review_default_key_xdg`。
+- 失敗の筋: GitHub Enterprise だけの gh ログインを github.com のログインと誤認する。確かめ方: `collaborator_missing` と `collaborator_present`。
+- 失敗の筋: `docs/dev-environment.md` に tier ごとのセットアップと preflight の使い方が無く、利用者が発見できない。確かめ方: 「環境契約と preflight（env-check）」の表と実行例を確認する。
+
+## 実装者メモ（round 2）
+
+対象 head: 1b53af77d13db18a327b938a5912d92d9d6a3814
+
+1. 詰まった箇所: `scripts/env-check`: age 鍵の検査を role の秘密が使う provider に絞る必要があり、あわせて行数上限内でテストを増やすため fixture 生成を共通化した。実装コミットの push では手順どおり `origin HEAD` を付けず、自動再署名が base SHA を受け取れなかった。
+2. 曖昧だった文: 「宣言と実装（agent-gh が実際に読む項目）の対応が取れていることを、項目名の突き合わせで確認できる」（Issue #1232 本文「受け入れ条件」）
+3. 仮定と解釈: sandbox のトークン名はスレッドの補足どおり #1231 未マージの仮の契約なので、その指摘は修正せず反論する。fnox provider は `provider-names` を正本としつつ、秘密項目が指定する provider も必要な鍵の対象に含める。
+4. 足りなかった情報・検証手段: fnox の provider 名と `key_file` の実例は `scripts/setup/agent-accounts.sh` とこのマシンの設定の構造で確かめ、`key_file` 未指定時の既定は一時 HOME に置いた fnox の `get` で確かめた。UTF-16 の設定は復号せず TOML として読めないことだけを shell テストで確かめた。このマシンでは `/tmp` の所有者が root ではないため、無関係な `verify-run.test.sh` が失敗し、full verify は `TMPDIR=/dev/shm/pelway-verify-tmp` で再実行した。
+5. 改善案: Issue #1231 側のマージ後に `.env.schema` の sandbox 項目名と `docs/dev-environment.md` の仮の契約の注記を、実装された provider の入力名へ揃える。
+
+使ったスキル: implement-issue、`.agents/skills/tdd`（seam: `scripts/env-check` の CLI 境界と `.env.schema` の宣言）、receiving-code-review
