@@ -41,14 +41,43 @@ export function findCanaryBinary(clientDir: string, target: string, platform: st
 
 const REENTRY_GUARD = "PELWAY_CANARY_BUN_REENTRY";
 
-function probeLintSupport(binary: string, probeCwd: string): { supported: boolean; detail: string } {
+function stripAnsi(text: string): string {
+  const parts: string[] = [];
+  let plainStart = 0;
+  let index = 0;
+  while (index < text.length) {
+    if (text.charCodeAt(index) !== 0x1b || text.charCodeAt(index + 1) !== 0x5b) {
+      index += 1;
+      continue;
+    }
+    parts.push(text.slice(plainStart, index));
+    index += 2;
+    while (index < text.length) {
+      const code = text.charCodeAt(index);
+      index += 1;
+      if (code >= 0x40 && code <= 0x7e) break;
+    }
+    plainStart = index;
+  }
+  parts.push(text.slice(plainStart));
+  return parts.join("");
+}
+
+export function probeLintSupport(
+  binary: string,
+  probeCwd: string,
+  timeoutMs = 5000,
+): { supported: boolean; detail: string; timedOut: boolean } {
   const result = spawnSync(binary, ["lint", "--no-script", "--help"], {
     cwd: probeCwd,
     encoding: "utf8",
-    timeout: 5000,
+    timeout: timeoutMs,
   });
-  if (result.error !== undefined) return { supported: false, detail: result.error.message };
-  return { supported: result.status === 0, detail: `exit ${result.status ?? "不明"}` };
+  if (result.error !== undefined) {
+    const code = (result.error as { code?: unknown }).code;
+    return { supported: false, detail: result.error.message, timedOut: code === "ETIMEDOUT" };
+  }
+  return { supported: result.status === 0, detail: `exit ${result.status ?? "不明"}`, timedOut: false };
 }
 
 if (import.meta.main) {
@@ -71,16 +100,22 @@ if (import.meta.main) {
   if (args[0] === "lint") {
     const probeCwd = mkdtempSync(join(tmpdir(), "canary-bun-lint-probe-"));
     writeFileSync(join(probeCwd, "package.json"), "{}");
-    let probe: { supported: boolean; detail: string };
+    let probe: { supported: boolean; detail: string; timedOut: boolean };
     try {
       probe = probeLintSupport(binary, probeCwd);
     } finally {
       rmSync(probeCwd, { recursive: true, force: true });
     }
     if (!probe.supported) {
-      console.error(
-        `canary-bun: @oven/bun-${target} の本体は bun lint を持たないため停止した（lint --no-script --help: ${probe.detail}）。npm の bun を bun lint を持つ canary に固定し、client/package.json と bun.lock を確かめる。`,
-      );
+      if (probe.timedOut) {
+        console.error(
+          `canary-bun: @oven/bun-${target} の本体の probe が時間内に終わらなかったため停止した（lint --no-script --help: ${probe.detail}）。bun lint の有無は未確認なので、再実行し、続くなら runner の遅延を確かめる。`,
+        );
+      } else {
+        console.error(
+          `canary-bun: @oven/bun-${target} の本体は bun lint を持たないため停止した（lint --no-script --help: ${probe.detail}）。npm の bun を bun lint を持つ canary に固定し、client/package.json と bun.lock を確かめる。`,
+        );
+      }
       process.exit(1);
     }
   }
@@ -90,6 +125,7 @@ if (import.meta.main) {
     stdio: ["inherit", "inherit", "pipe"],
     encoding: "utf8",
     env: { ...process.env, [REENTRY_GUARD]: "1" },
+    maxBuffer: 16 * 1024 * 1024,
   });
   const stderr = result.stderr ?? "";
   if (stderr !== "") process.stderr.write(stderr);
@@ -97,12 +133,13 @@ if (import.meta.main) {
     console.error(`canary-bun: @oven/bun-${target} の本体の実行に失敗した: ${result.error.message}`);
   }
   const status = result.status ?? 1;
-  const silentScriptSpawnFailure =
-    status === 0 && /^error: Failed to run script lint/m.test(stderr) && stderr.includes("posix_spawn()");
+  const stderrForMatch = stripAnsi(stderr);
+  const silentScriptSpawnFailure = status === 0 && /^error: Failed to run script lint:/m.test(stderrForMatch);
+  const erroredAfterSuccess = result.error !== undefined && status === 0;
   if (silentScriptSpawnFailure) {
     console.error(
-      "canary-bun: bun が script の起動失敗を exit 0 で返したため失敗として扱う。Bun は posix_spawn の失敗を終了コードに写さない。",
+      "canary-bun: bun が script の起動失敗を exit 0 で返したため失敗として扱う。Bun は script 本体の起動失敗を終了コードに写さない。",
     );
   }
-  process.exitCode = silentScriptSpawnFailure ? 1 : status;
+  process.exitCode = silentScriptSpawnFailure || erroredAfterSuccess ? 1 : status;
 }

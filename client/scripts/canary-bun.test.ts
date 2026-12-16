@@ -12,7 +12,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { spawnSync } from "node:child_process";
-import { currentTarget, findCanaryBinary } from "./canary-bun";
+import { currentTarget, findCanaryBinary, probeLintSupport } from "./canary-bun";
 
 const TARGET = "linux-x64";
 const roots: string[] = [];
@@ -79,7 +79,7 @@ exit 0
   return { binary, countFile };
 }
 
-function writeSilentSpawnFailureBinary(client: string, target: string) {
+function writeLintBehaviorBinary(client: string, target: string, lintCommands: string) {
   const dir = join(client, "node_modules", "@oven", `bun-${target}`);
   mkdirSync(join(dir, "bin"), { recursive: true });
   writeFileSync(join(dir, "package.json"), `{"name":"@oven/bun-${target}"}`);
@@ -92,10 +92,7 @@ if [ "$1" = "lint" ] && { [ "$2" = "--help" ] || [ "$3" = "--help" ]; }; then
   exit 0
 fi
 if [ "$1" = "lint" ] && [ "$2" = "--no-script" ]; then
-  echo '$ echo child-ran' >&2
-  echo 'error: Failed to run script lint:' >&2
-  echo 'E2BIG: /usr/bin/bash: Argument list too long (posix_spawn())' >&2
-  exit 0
+${lintCommands}
 fi
 exit 0
 `,
@@ -114,6 +111,7 @@ function runCopiedWrapper(client: string, wrapper: string, countFile: string) {
       FAKE_WRAPPER: wrapper,
     },
     timeout: 10000,
+    maxBuffer: 20 * 1024 * 1024,
   });
 }
 
@@ -210,12 +208,19 @@ describe("lint の再帰防止", () => {
     expect(readCount(countFile)).toBe(1);
   });
 
-  test("bun が script の起動失敗を exit 0 で返すときは exit 1 にする", () => {
+  test("posix_spawn を含む script の起動失敗を exit 0 で返すときは exit 1 にする", () => {
     if (process.platform === "win32") return;
     const target = currentTarget();
     if (target === undefined) return;
     const { client } = makeTree();
-    writeSilentSpawnFailureBinary(client, target);
+    writeLintBehaviorBinary(
+      client,
+      target,
+      `  echo '$ echo child-ran' >&2
+  echo 'error: Failed to run script lint:' >&2
+  echo 'E2BIG: /usr/bin/bash: Argument list too long (posix_spawn())' >&2
+  exit 0`,
+    );
     const wrapper = copyWrapper(client);
 
     const result = runCopiedWrapper(client, wrapper, join(client, "fake-count"));
@@ -224,5 +229,153 @@ describe("lint の再帰防止", () => {
     expect(result.status).toBe(1);
     expect(result.stderr).toContain("posix_spawn()");
     expect(result.stderr).toContain("script の起動失敗");
+  });
+
+  test("色付きの script の起動失敗を exit 0 で返すときは exit 1 にする", () => {
+    if (process.platform === "win32") return;
+    const target = currentTarget();
+    if (target === undefined) return;
+    const { client } = makeTree();
+    writeLintBehaviorBinary(
+      client,
+      target,
+      `  printf '\\033[31merror\\033[0m: Failed to run script \\033[1mlint\\033[0m:\\n' >&2
+  printf 'E2BIG: /usr/bin/bash: Argument list too long (posix_spawn())\\n' >&2
+  exit 0`,
+    );
+    const wrapper = copyWrapper(client);
+
+    const result = runCopiedWrapper(client, wrapper, join(client, "fake-count"));
+
+    expect(result.error).toBeUndefined();
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain("\u001b[31merror");
+    expect(result.stderr).toContain("script の起動失敗");
+  });
+
+  test("posix_spawn を含まない script の起動失敗を exit 0 で返すときは exit 1 にする", () => {
+    if (process.platform === "win32") return;
+    const target = currentTarget();
+    if (target === undefined) return;
+    const { client } = makeTree();
+    writeLintBehaviorBinary(
+      client,
+      target,
+      `  echo 'error: Failed to run script lint: ENOENT: no such file or directory' >&2
+  exit 0`,
+    );
+    const wrapper = copyWrapper(client);
+
+    const result = runCopiedWrapper(client, wrapper, join(client, "fake-count"));
+
+    expect(result.error).toBeUndefined();
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain("error: Failed to run script lint");
+    expect(result.stderr).toContain("script の起動失敗");
+  });
+
+  test("無関係な stderr を出して成功するときは exit 0 のままにする", () => {
+    if (process.platform === "win32") return;
+    const target = currentTarget();
+    if (target === undefined) return;
+    const { client } = makeTree();
+    writeLintBehaviorBinary(
+      client,
+      target,
+      `  echo 'warning: unrelated stderr (posix_spawn())' >&2
+  echo 'fake lint ok'
+  exit 0`,
+    );
+    const wrapper = copyWrapper(client);
+
+    const result = runCopiedWrapper(client, wrapper, join(client, "fake-count"));
+
+    expect(result.error).toBeUndefined();
+    expect(result.status).toBe(0);
+    expect(result.stdout).toContain("fake lint ok");
+    expect(result.stderr).toContain("warning: unrelated stderr (posix_spawn())");
+    expect(result.stderr).not.toContain("script の起動失敗");
+  });
+
+  test("lint-extra の起動失敗の文言では成功を exit 0 のままにする", () => {
+    if (process.platform === "win32") return;
+    const target = currentTarget();
+    if (target === undefined) return;
+    const { client } = makeTree();
+    writeLintBehaviorBinary(
+      client,
+      target,
+      `  echo 'error: Failed to run script lint-extra: ENOENT: no such file or directory' >&2
+  echo 'fake lint ok'
+  exit 0`,
+    );
+    const wrapper = copyWrapper(client);
+
+    const result = runCopiedWrapper(client, wrapper, join(client, "fake-count"));
+
+    expect(result.error).toBeUndefined();
+    expect(result.status).toBe(0);
+    expect(result.stdout).toContain("fake lint ok");
+    expect(result.stderr).toContain("lint-extra");
+    expect(result.stderr).not.toContain("script の起動失敗");
+  });
+
+  test("1 MiB を超える無関係な stderr でも成功を exit 0 のままにする", () => {
+    if (process.platform === "win32") return;
+    const target = currentTarget();
+    if (target === undefined) return;
+    const { client } = makeTree();
+    writeLintBehaviorBinary(
+      client,
+      target,
+      `  python3 -c 'import sys; sys.stderr.write("x" * (1024 * 1024 + 16) + "\\n")'
+  echo 'fake lint ok'
+  exit 0`,
+    );
+    const wrapper = copyWrapper(client);
+
+    const result = runCopiedWrapper(client, wrapper, join(client, "fake-count"));
+
+    expect(result.error).toBeUndefined();
+    expect(result.status).toBe(0);
+    expect(result.stdout).toContain("fake lint ok");
+    expect(result.stderr.length).toBeGreaterThan(1024 * 1024);
+  });
+
+  test("16 MiB を超える stderr で捕捉に失敗するときは成功でも exit 1 にする", () => {
+    if (process.platform === "win32") return;
+    const target = currentTarget();
+    if (target === undefined) return;
+    const { client } = makeTree();
+    writeLintBehaviorBinary(
+      client,
+      target,
+      `  python3 -c 'import sys; sys.stderr.write("x" * (16 * 1024 * 1024 + 16))'
+  echo 'fake lint ok'
+  exit 0`,
+    );
+    const wrapper = copyWrapper(client);
+
+    const result = runCopiedWrapper(client, wrapper, join(client, "fake-count"));
+
+    expect(result.error).toBeUndefined();
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain("canary-bun:");
+    expect(result.stderr).toContain("実行に失敗した");
+  });
+});
+
+describe("probeLintSupport", () => {
+  test("timeout は lint が無い失敗と区別する", () => {
+    if (process.platform === "win32") return;
+    const root = mkdtempSync(join(tmpdir(), "canary-bun-probe-"));
+    roots.push(root);
+    const binary = join(root, "bun");
+    writeFileSync(binary, "#!/bin/sh\nsleep 2\n", { mode: 0o755 });
+
+    const probe = probeLintSupport(binary, root, 100);
+
+    expect(probe.supported).toBe(false);
+    expect(probe.timedOut).toBe(true);
   });
 });
