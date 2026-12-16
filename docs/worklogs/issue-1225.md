@@ -77,3 +77,10 @@
 5. 改善案: `docs/dev-environment.md` の verify の環境の説明に「sandbox では `/dev/shm` が exec ごとに新しい tmpfs になる。TMPDIR に使うときは verify と同じ shell で作る」を足す。Bun 本体が script 本体の `posix_spawn` 失敗を非 0 に写すかは、upstream への報告を別 Issue で検討する。
 
 使ったスキル: `.agents/skills/implement-issue`、`.agents/skills/write-pull-request`、`.agents/skills/diagnosing-bugs`、`.agents/skills/tdd`（seam: `canary-bun.ts` を CLI プロセスとして起動する境界）、`.agents/skills/pr`、`ja-text-communication`（repo 外。手順の根拠にはしない）
+
+## main の取り込み（round 外）
+
+対象 head（検証した merge commit）: b759ee97d02539cdf3eb7b6180acaf33e08909b8
+
+- 12/16 18:4x JST の指示で、origin/main `212d62d59f31b563760e6b0e68121abf822df8d9` を merge で取り込んだ。競合はなかった。
+- 取り込み後の tree で `TMPDIR=/dev/shm/p1225-verify-main mise run verify` を実行し、exit 0、`script-test: 105 tests ok`、`Finished in 484.50s` だった。`grep -nE 'FAIL|ERROR'` の出力は無い。sandbox では `/dev/shm` が exec ごとに新しい tmpfs になるため、ディレクトリ作成と verify を同じ shell で実行した。検査ゲートは飛ばしていない。
