@@ -106,7 +106,7 @@ jobs:
     needs: [static, lint, test, script-test-1, script-test-2, script-test-3]
     # ドラフトの PR では集約も走らせない（needs が skipped になり失敗扱いになるのを防ぐ）。
     if: always() && (github.event_name != 'pull_request' || github.event.pull_request.draft == false)
-    runs-on: checklane-2vcpu-ubuntu-2404
+    runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - name: Check results
@@ -136,7 +136,7 @@ jobs:
     name: static (hk / fnox / pitchfork)
     # ドラフトの PR では走らない（実装中のイテレーションはローカルの verify ゲートで検査済み）。
     if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
-    runs-on: checklane-2vcpu-ubuntu-2404
+    runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - name: Checkout
@@ -201,7 +201,7 @@ jobs:
       !cancelled() &&
       needs.dynamic-ci.outputs.lint != 'false' &&
       (github.event_name != 'pull_request' || github.event.pull_request.draft == false)
-    runs-on: checklane-2vcpu-ubuntu-2404
+    runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
       # jdx/mr-boxington-action の target ペイロードは workspace の target/ を運ぶ。CARGO_TARGET_DIR で
@@ -322,7 +322,7 @@ jobs:
       !cancelled() &&
       needs.dynamic-ci.outputs.test != 'false' &&
       (github.event_name != 'pull_request' || github.event.pull_request.draft == false)
-    runs-on: checklane-4vcpu-ubuntu-2404
+    runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
       # lint ジョブと同じ理由で target/ に戻す（jdx/mr-boxington-action の target ペイロード）。
@@ -456,7 +456,7 @@ jobs:
       !cancelled() &&
       needs.dynamic-ci.outputs.test != 'false' &&
       (github.event_name != 'pull_request' || github.event.pull_request.draft == false)
-    runs-on: checklane-2vcpu-ubuntu-2404
+    runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
       - name: Checkout
@@ -492,7 +492,7 @@ jobs:
       !cancelled() &&
       needs.dynamic-ci.outputs.test != 'false' &&
       (github.event_name != 'pull_request' || github.event.pull_request.draft == false)
-    runs-on: checklane-2vcpu-ubuntu-2404
+    runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
       - name: Checkout
@@ -528,7 +528,7 @@ jobs:
       !cancelled() &&
       needs.dynamic-ci.outputs.test != 'false' &&
       (github.event_name != 'pull_request' || github.event.pull_request.draft == false)
-    runs-on: checklane-2vcpu-ubuntu-2404
+    runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
       - name: Checkout
@@ -566,7 +566,7 @@ jobs:
   # test）の必須チェックには影響しない（verify 集約ジョブの needs に coverage は無い）。
   coverage:
     name: octocov (coverage report)
-    runs-on: checklane-2vcpu-ubuntu-2404
+    runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
       # このジョブは actions/cache で target-ci を保存・復元する。mbx は既定で build script の出力を
@@ -703,7 +703,7 @@ jobs:
     name: pr-size
     # ドラフトの PR では走らない。
     if: github.event_name == 'pull_request' && github.event.pull_request.draft == false
-    runs-on: checklane-2vcpu-ubuntu-2404
+    runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - name: Checkout
