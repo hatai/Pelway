@@ -1,0 +1,253 @@
+#!/usr/bin/env python3
+"""scripts/env-check <fleet|sandbox> <dev|review|qa> | collaborator
+
+.env.schema に宣言した環境契約のうち、指定した tier（環境の種類）と role（役割）に必要な項目を
+開始前に検査する。不足項目の名前だけを `missing: <名前>` の行で標準出力に出し、値は出さない。
+終了コード: 0 = 不足なし、1 = 不足ありまたは schema を読めない、2 = 引数の誤り。
+"""
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tomllib
+from dataclasses import dataclass
+from pathlib import Path
+
+VALID_TIERS = {"fleet", "sandbox", "collaborator"}
+VALID_ROLES = {"dev", "review", "qa"}
+META_KEYS = {
+    "tier",
+    "role",
+    "kind",
+    "path-env",
+    "path-default",
+    "config-item",
+    "age-key-item",
+}
+ITEM_RE = re.compile(r"^([A-Z][A-Z0-9_]*)[ \t]*=")
+USAGE = __doc__.splitlines()[0]
+
+
+@dataclass(frozen=True)
+class Item:
+    name: str
+    tier: str
+    role: str
+    kind: str
+    attrs: dict[str, str]
+    line: int
+
+
+def fail(message: str, rc: int = 1) -> None:
+    print(f"env-check: {message}", file=sys.stderr)
+    sys.exit(rc)
+
+
+def usage() -> None:
+    print(USAGE, file=sys.stderr)
+    print("  scripts/env-check collaborator", file=sys.stderr)
+    sys.exit(2)
+
+
+def parse_args(argv: list[str]) -> tuple[str, str | None]:
+    if argv in (["-h"], ["--help"]):
+        print(__doc__.strip())
+        sys.exit(0)
+    if not argv:
+        usage()
+    tier = argv[0]
+    rest = argv[1:]
+    if tier not in VALID_TIERS:
+        usage()
+    if tier == "collaborator":
+        if rest:
+            usage()
+        return tier, None
+    if len(rest) != 1 or rest[0] not in VALID_ROLES:
+        usage()
+    return tier, rest[0]
+
+
+def parse_schema(path: Path) -> list[Item]:
+    try:
+        lines = path.read_text(encoding="utf-8").splitlines()
+    except OSError as e:
+        fail(f"{path} を読めません: {e}")
+    entries: list[Item] = []
+    pending: list[str] = []
+    seen: set[tuple[str, str, str]] = set()
+    for lineno, line in enumerate(lines, 1):
+        if line.startswith("#"):
+            pending.append(line[1:].strip())
+            continue
+        if not line.strip():
+            pending = []
+            continue
+        match = ITEM_RE.match(line)
+        if match is None:
+            pending = []
+            continue
+        name = match[1]
+        attrs: dict[str, str] = {}
+        decorators: list[str] = []
+        for comment in pending:
+            if comment.startswith("@"):
+                decorators.append(comment)
+                continue
+            if ":" not in comment:
+                continue
+            key, value = comment.split(":", 1)
+            key = key.strip()
+            if key in META_KEYS:
+                attrs[key] = value.strip()
+        missing_meta = [key for key in ("tier", "role", "kind") if not attrs.get(key)]
+        if missing_meta:
+            fail(f"{path}:{lineno}: {name} に metadata {', '.join(missing_meta)} がありません")
+        if attrs["tier"] not in VALID_TIERS:
+            fail(f"{path}:{lineno}: {name} の tier が不正です")
+        if not any("@required" in d.split() for d in decorators):
+            fail(f"{path}:{lineno}: {name} に @required がありません")
+        key = (attrs["tier"], attrs["role"], name)
+        if key in seen:
+            fail(f"{path}:{lineno}: {name} が tier・role の中で重複しています")
+        seen.add(key)
+        entries.append(Item(name, attrs["tier"], attrs["role"], attrs["kind"], attrs, lineno))
+        pending = []
+    if not entries:
+        fail(f"{path}: 宣言項目がありません")
+    return entries
+
+
+def nonempty_env(name: str) -> bool:
+    return bool(os.environ.get(name))
+
+
+def expand_path(value: str) -> Path:
+    return Path(os.path.expanduser(value))
+
+
+def config_path(item: Item) -> Path:
+    env_name = item.attrs.get("path-env", "")
+    value = os.environ.get(env_name) if env_name else ""
+    if not value:
+        value = item.attrs.get("path-default", "")
+    if not value:
+        fail(f"{item.name} に path-default がありません")
+    return expand_path(value)
+
+
+def read_config(item: Item) -> tuple[bool, dict]:
+    path = config_path(item)
+    try:
+        if not path.is_file() or not os.access(path, os.R_OK):
+            return False, {}
+        with path.open("rb") as f:
+            data = tomllib.load(f)
+    except (OSError, tomllib.TOMLDecodeError):
+        return False, {}
+    return True, data if isinstance(data, dict) else {}
+
+
+def find_item(entries: list[Item], owner: Item, attr: str) -> Item:
+    name = owner.attrs.get(attr, "")
+    if not name:
+        fail(f"{owner.name} に {attr} がありません")
+    for item in entries:
+        if item.name == name and item.tier == owner.tier and item.role == owner.role:
+            return item
+    fail(f"{owner.name} の {attr} が指す {name} がありません")
+    raise AssertionError("unreachable")
+
+
+def age_key_paths(item: Item, entries: list[Item]) -> list[Path]:
+    config_item = find_item(entries, item, "config-item")
+    ok, data = read_config(config_item)
+    key_files: list[str] = []
+    if ok:
+        providers = data.get("providers", {})
+        if isinstance(providers, dict):
+            for provider in providers.values():
+                if isinstance(provider, dict) and isinstance(provider.get("key_file"), str):
+                    key_files.append(provider["key_file"])
+    if not key_files:
+        default = item.attrs.get("path-default", "")
+        if not default:
+            fail(f"{item.name} に path-default がありません")
+        key_files = [default]
+    base = config_path(config_item).parent
+    paths = []
+    for value in key_files:
+        path = expand_path(value)
+        if not path.is_absolute():
+            path = base / path
+        paths.append(path)
+    return paths
+
+
+def readable_file(path: Path) -> bool:
+    return path.is_file() and os.access(path, os.R_OK)
+
+
+def item_missing(item: Item, entries: list[Item], cache: dict[str, bool]) -> bool:
+    if item.name in cache:
+        return cache[item.name]
+    kind = item.kind
+    if kind in {"env-var", "env-token"}:
+        missing = not nonempty_env(item.name)
+    elif kind == "fnox-config-file":
+        ok, _ = read_config(item)
+        missing = not ok
+    elif kind == "age-key-file":
+        missing = any(not readable_file(path) for path in age_key_paths(item, entries))
+    elif kind == "fnox-secret":
+        config_item = find_item(entries, item, "config-item")
+        age_item = find_item(entries, item, "age-key-item")
+        config_missing = item_missing(config_item, entries, cache)
+        age_missing = item_missing(age_item, entries, cache)
+        ok, data = read_config(config_item)
+        secrets = data.get("secrets", {}) if ok else {}
+        missing = config_missing or age_missing or not isinstance(secrets, dict) or item.name not in secrets
+    elif kind == "gh-login":
+        gh = shutil.which("gh")
+        if gh is None:
+            missing = True
+        else:
+            try:
+                result = subprocess.run(
+                    [gh, "auth", "status"],
+                    stdin=subprocess.DEVNULL,
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                    timeout=10,
+                    check=False,
+                )
+                missing = result.returncode != 0
+            except (OSError, subprocess.TimeoutExpired):
+                missing = True
+    else:
+        fail(f"{item.name} の kind {kind} は未知です")
+    cache[item.name] = missing
+    return missing
+
+
+def main() -> int:
+    tier, role = parse_args(sys.argv[1:])
+    schema = Path(__file__).resolve().parent.parent / ".env.schema"
+    entries = parse_schema(schema)
+    selected_role = role if role is not None else "collaborator"
+    selected = [item for item in entries if item.tier == tier and item.role == selected_role]
+    if not selected:
+        fail(f".env.schema に tier={tier} role={selected_role} の宣言がありません")
+    cache: dict[str, bool] = {}
+    missing = [item.name for item in selected if item_missing(item, entries, cache)]
+    if missing:
+        for name in missing:
+            print(f"missing: {name}")
+        return 1
+    print("env-check: ok")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

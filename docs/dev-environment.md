@@ -47,6 +47,28 @@ mise bootstrap    # 上の1〜3を順に実行
 - rust のツール定義には `components = ["rustfmt", "clippy", "llvm-tools", "rust-analyzer", "rust-src"]` を明示する（`llvm-tools` は CI のカバレッジ計測が必要とする。`rust-analyzer` と `rust-src` は rust-analyzer-mcp の試行（Issue #1121）のためで、`rust-src` が無いと rust-analyzer は標準ライブラリを読めずに誤りの診断を出す。試行で不採用になったときはこの 2 つを外す）。成分名は rustup が `rustup component list --installed` に出す名前で書く。別名（`llvm-tools-preview`）で書くと、mise が導入済みと判定できず、`mise exec` のたびに rust を入れ直して `mise lock` の一覧を出す。成分の存在は `mise run toolchain-check` で検査する。
 - エディタ等の非対話プロセスからは `mise exec -- cargo build` の形で実行する（mise の shim またはラッパー経由で cargo が解決される）。
 
+## 環境契約と preflight（env-check）
+
+リポジトリの `.env.schema` は、AI 開発チームが作業を始める前に必要な環境項目を宣言した環境契約である。形式は Varlock の env-spec に合わせ、項目には `@required` と `@sensitive` を付ける。ファイルの存在や gh ログインのような環境変数以外の要件は、`PELWAY_DEV_FNOX_CONFIG_FILE` や `PELWAY_COLLABORATOR_GH_LOGIN` のような論理項目名で宣言し、コメントの `kind` メタデータで確かめ方を指定する。`PELWAY_DEV_APP_ID` など `scripts/agent-gh` が実際に読む項目は、fnox の項目名と同じ名前で宣言する。
+
+preflight は tier（環境の種類）を自動判定しない。利用者が tier を明示し、agent の tier では role（役割）も指定する。不足があれば `missing: <項目名>` の行だけを出力し、終了コード 1 で止まる。秘密値・トークン値・fnox に保存した値は出力しない。fnox の秘密は復号せず、設定ファイルを TOML として読み、項目名と age 鍵ファイルの存在だけを確かめる。
+
+```bash
+mise run env-check -- fleet dev          # 専用マシンで実装担当を始める前
+mise run env-check -- fleet review       # 専用マシンでレビュー担当を始める前
+mise run env-check -- fleet qa           # 専用マシンで QA 担当を始める前
+mise run env-check -- sandbox dev        # sandbox で実装担当を始める前
+mise run env-check -- collaborator       # 人間の共同開発者が始める前
+```
+
+| tier | 対象 | セットアップ |
+|---|---|---|
+| `fleet` | 専用マシン | dev / review は `scripts/setup/agent-accounts.sh` で fnox 設定と age 鍵を作る。QA は「QA 担当の GitHub App（pelway-qa）」の手順で `~/.config/pelway-agent-qa/fnox.toml` と age 鍵を作り、QA を呼ぶ環境では `PELWAY_AGENT_FNOX_CONFIG` にその fnox 設定のパスを渡す |
+| `sandbox` | Daytona・VM Bridge・Devin Cloud など | role ごとの GitHub App installation token を環境変数 `PELWAY_DEV_INSTALLATION_TOKEN`・`PELWAY_REVIEW_INSTALLATION_TOKEN`・`PELWAY_QA_INSTALLATION_TOKEN` のどれかに注入する。現行の `scripts/agent-gh` はまだ fnox だけを読むため、この宣言は env トークンプロバイダ（Issue #1231）と揃えるための仮の契約である。変数名は Issue #1231 の実装結果で見直し、agent-gh 本体が注入トークンを使うには同 Issue の実装が必要 |
+| `collaborator` | 人間の共同開発者 | `gh auth login` で自分の GitHub アカウントにログインする。preflight は `gh auth status` の成否だけを見て、トークンやアカウント情報を表示しない |
+
+`env-check` は `mise run verify` に含めない。CI には fnox の秘密も注入トークンも無く、verify のたびに失敗するためである。作業を始めるスレッドは、自分の tier と role で個別に実行する。
+
 ## 日常のタスク（mise tasks）
 
 | コマンド | 内容 |
@@ -61,6 +83,7 @@ mise bootstrap    # 上の1〜3を順に実行
 | `mise run toolchain-check` | rustc / cargo / rustfmt / clippy / llvm-tools の存在とバージョン確認（rustfmt・clippy を含まない最小構成だと失敗する）。加えて `mise.toml` の rust の `components` の名前が `rustup component list --installed` の名前（`-<target>` を除く）と一致するかを照合し、ずれた名前を出して失敗する |
 | `mise run hk-validate` / `hk-check` | `hk.pkl` の検証 / リポジトリ全体の読み取り専用検査（cargo を伴わないステップだけ。cargo を伴う検査は `fmt-check` / `clippy` が担当する） |
 | `mise run fnox-check` | `fnox list`（定義の一覧確認。秘密値の取得・表示はしない） |
+| `mise run env-check -- <fleet|sandbox> <dev|review|qa>` / `mise run env-check -- collaborator` | `.env.schema` の環境契約にもとづく preflight。不足項目の名前だけを出し、不足時は終了コード 1。`verify` には含めない |
 | `mise run pitchfork-check` | pitchfork のバージョン確認と、`pitchfork.toml` に `agent-watch` が定義されていることの確認 |
 | `mise run conductor-rebuild -- --from <旧指揮役のスレッド ID> --to <新指揮役のスレッド ID>` | 指揮役を立て直す（新指揮役は MCP の `t3_thread_launch` で main の専用 worktree に立ててから `--to` に渡す。`docs/agents/conductor-context.md` の「恒久交代」）。hatai がホストの本体 checkout で実行する（worktree からは止まる） |
 | `mise run deny-check` | `cargo deny check`（依存クレートの検査。`verify-static` に含まれる。設定は `deny.toml`（ゲート）と `deny-warn.toml`（unmaintained / unsound の警告表示）） |

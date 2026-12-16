@@ -247,6 +247,10 @@ run = "hk check --all --step typos --step trailing_whitespace --step newlines"
 description = "fnox の定義一覧を確認（秘密値の取得・表示は行わない）"
 run = "fnox list"
 
+[tasks.env-check]
+description = ".env.schema の環境契約にもとづく preflight（tier と role を指定。例: mise run env-check -- fleet dev）。verify には含めない（CI に秘密が無いため）"
+run = "python3 -I scripts/env-check"
+
 [tasks.pitchfork-check]
 description = "pitchfork のバージョン確認と、pitchfork.toml に見張り役 agent-watch（supervisor の起動時に自動で起動する設定つき）と worktree の片付け agent-worktree-prune が定義されていることの確認"
 run = """
