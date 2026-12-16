@@ -3,8 +3,9 @@
 // 置き換え前のままになる。代わりに、bun.lock の sha512 で照合して入った OS ごとの本体
 // `@oven/bun-<OS>` の実行ファイルを直接起動する。見つからなければ失敗する。
 import { spawnSync } from "node:child_process";
-import { existsSync, realpathSync } from "node:fs";
+import { existsSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
+import { tmpdir } from "node:os";
 import { dirname, join, sep } from "node:path";
 
 /** この機械の本体の包みの名前の後ろの部分（例: linux-x64、linux-x64-musl、darwin-aarch64）。 */
@@ -38,8 +39,26 @@ export function findCanaryBinary(clientDir: string, target: string, platform: st
   }
 }
 
+const REENTRY_GUARD = "PELWAY_CANARY_BUN_REENTRY";
+
+function probeLintSupport(binary: string, probeCwd: string): { supported: boolean; detail: string } {
+  const result = spawnSync(binary, ["lint", "--no-script", "--help"], {
+    cwd: probeCwd,
+    encoding: "utf8",
+    timeout: 5000,
+  });
+  if (result.error !== undefined) return { supported: false, detail: result.error.message };
+  return { supported: result.status === 0, detail: `exit ${result.status ?? "不明"}` };
+}
+
 if (import.meta.main) {
   const target = currentTarget();
+  if (process.env[REENTRY_GUARD] === "1") {
+    console.error(
+      `canary-bun: bun lint が package.json の lint script に戻ってきたため停止した。@oven/bun-${target} の本体が bun lint を持たないか、script 解決が壊れている。client/package.json の bun と bun.lock を確かめる。`,
+    );
+    process.exit(1);
+  }
   const binary =
     target === undefined ? undefined : findCanaryBinary(join(import.meta.dirname, ".."), target, process.platform);
   if (binary === undefined) {
@@ -48,6 +67,28 @@ if (import.meta.main) {
     );
     process.exit(1);
   }
-  const result = spawnSync(binary, process.argv.slice(2), { stdio: "inherit" });
+  const args = process.argv.slice(2);
+  if (args[0] === "lint") {
+    const probeCwd = mkdtempSync(join(tmpdir(), "canary-bun-lint-probe-"));
+    writeFileSync(join(probeCwd, "package.json"), "{}");
+    let probe: { supported: boolean; detail: string };
+    try {
+      probe = probeLintSupport(binary, probeCwd);
+    } finally {
+      rmSync(probeCwd, { recursive: true, force: true });
+    }
+    if (!probe.supported) {
+      console.error(
+        `canary-bun: @oven/bun-${target} の本体は bun lint を持たないため停止した（lint --no-script --help: ${probe.detail}）。npm の bun を bun lint を持つ canary に固定し、client/package.json と bun.lock を確かめる。`,
+      );
+      process.exit(1);
+    }
+  }
+  const runArgs =
+    args[0] === "lint" && !args.slice(1).includes("--no-script") ? [args[0], "--no-script", ...args.slice(1)] : args;
+  const result = spawnSync(binary, runArgs, {
+    stdio: "inherit",
+    env: { ...process.env, [REENTRY_GUARD]: "1" },
+  });
   process.exit(result.status ?? 1);
 }
