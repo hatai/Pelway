@@ -17,6 +17,8 @@ import re
 import sys
 from pathlib import Path
 
+MAX_JSON_NESTING = 1000
+
 BUNDLED_CLAUDE_SKILL_DIGESTS = {
     "artifact-capabilities": {"45b8a38b72b1d2e3"},
     "artifact-design": {"6184489843ae568d"},
@@ -50,10 +52,36 @@ def allowed_path(path: str, workspace: str, config_home: str) -> bool:
     return path.startswith("/") and (under(path, workspace) or under(path, config_home))
 
 
+def json_nesting_too_deep(text: str) -> bool:
+    depth = 0
+    in_string = False
+    escaped = False
+    for ch in text:
+        if in_string:
+            if escaped:
+                escaped = False
+            elif ch == "\\":
+                escaped = True
+            elif ch == '"':
+                in_string = False
+            continue
+        if ch == '"':
+            in_string = True
+        elif ch in "[{":
+            depth += 1
+            if depth > MAX_JSON_NESTING:
+                return True
+        elif ch in "]}":
+            depth = max(0, depth - 1)
+    return False
+
+
 def jsonl(path: Path):
     for lineno, line in enumerate(path.read_text(errors="replace").splitlines(), 1):
         if not line.strip():
             continue
+        if json_nesting_too_deep(line):
+            raise ValueError(f"{lineno} 行目が JSONL として読めません: 入れ子が深すぎます")
         try:
             obj = json.loads(line)
         except json.JSONDecodeError as exc:
