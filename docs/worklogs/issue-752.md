@@ -80,3 +80,15 @@
 5. 改善案: Issue #752 の「背景・前提」に「`decision.rs` の単体試験も移すか」を明記する文を足す。積み上げ PR の pr-size の測り方を、最初の push の前に確かめる手順へ早く移すとよい。
 
 使ったスキル: implement-issue, typescript-best-practices, principle-type-system-discipline, .agents/skills/diagnosing-bugs
+
+## 実装者メモ（PR 2 round 2）
+
+対象 head: b28656ae07a23ecba2dd11054ee1053964c624aa
+
+1. 詰まった箇所: TypeScript の `Result` は `ok` を確かめないまま再送結果どうしを比較すると、初回と再送が同じエラーでもテストが通った。作業ログでは、PR 1 の round 1 メモを PR 2 の内容で上書きしていたため、PR 1 の最後の版へ戻して PR 2 の節を分けた。
+2. 曖昧だった文: 「Rust の各試験と同じ入力・期待値」（Codex の must-fix）。
+3. 仮定と解釈: Rust の `assert_eq!(card.version, 2)` と `.unwrap()` は「同じ期待値」に含めると解釈し、読み直したカードの版と各確定の成功を TS の対応試験で確かめた。`client/README.md` の構成表は公開 API に合わせる文書と解釈し、判断待ちの盤を足した。
+4. 足りなかった情報・検証手段: この環境では `/home/hatai/.bun/install/cache` が読み取り専用なので、`BUN_INSTALL_CACHE_DIR` を `.pelway-verify/bun-cache` に向けた。main の `bun` 1.4.5 では `bun lint` が package script を再帰実行して `E2BIG` を出しながら終了コード 0 を返すため、残っていた canary binary の `lint --no-script` で lint 本体も確かめた（0 errors / 1 warning）。
+5. 改善案: `client/scripts/canary-bun.ts` と `client/package.json` の lint 起動を、stable/canary のどちらでも script 再帰にならない形に直す。`docs/agents/implement-issue-details.md` に、この環境の bun cache が読み取り専用のときの `BUN_INSTALL_CACHE_DIR` の診断を足す。
+
+使ったスキル: implement-issue, typescript-best-practices, principle-type-system-discipline
