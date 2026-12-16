@@ -13,7 +13,10 @@
 # 確かめ、無ければ止める（#807。scripts/agent-gh-verify-gate。止めないときは PELWAY_AGENT_SKIP_VERIFY_GATE=1）。
 # dev 役の git push は、同じフックの中で Git が送るブランチの更新ごとに差分を scripts/pr-size.sh で測り、上限（追加 800 行・
 # 削除 2000 行）を超えて例外（PR の hatai の未編集の tree 付き承認コメント）が無ければ止める（#642。scripts/agent-gh-pr-size-gate）。
-# 呼ばれるたびに App のインストールトークン（1 時間有効）を発行し、子プロセスにだけ渡す。画面には出さない。
+# トークンは provider で取る。既定の fnox provider は呼ばれるたびに App のインストールトークン（1 時間有効）を発行する。
+# PELWAY_AGENT_TOKEN_PROVIDER=env のときは PELWAY_AGENT_TOKEN か PELWAY_AGENT_TOKEN_FILE（どちらか一方）から
+# 短命のインストールトークンを読み、GraphQL の viewer でロールの login と一致することを確かめてから使う。
+# どちらの provider でも子プロセスにだけ渡し、画面には出さない。
 # dev / qa は GH_TOKEN で渡し、review は一時 GH_CONFIG_DIR の hosts.yml で渡す（許可した gh の --jq / --template から
 # 環境変数を読まれてもトークンが出ないようにするため）。review 名義で実行できる gh は api（GET のみ）・issue view・
 # pr view|diff|checks|review・run list|view に絞り、git はすべて拒否する（#295）。review 名義の gh は、すべての引数に掛かる
@@ -29,8 +32,8 @@
 # dev issue rewrite は、書き換えに失敗したとき・読み直した本文と渡した本文の一致を確認できなかったときはコメントを付けない（本文かコメントが空の
 # ときは何も送らずに拒む）。本文とコメントは一時ファイルに写してから検査し、その写しを送る。読み直した本文は、gh の --jq が
 # 足す末尾の改行を除いてバイト単位で比べる。
-# qa は dev / review と違い PELWAY_AGENT_FNOX_CONFIG に既定値を持たない（~/.config/pelway-agent-qa/fnox.toml を指す。未設定は終了コード 3）。
-# 終了コード: 2 = 役割・引数の誤り（qa の許可外の呼び出しと dev issue rewrite の空の入力を含む）、3 = トークンを取れない（qa の PELWAY_AGENT_FNOX_CONFIG 未設定を含む）、4 = 署名の付け替えに失敗、5 = 引数に \uXXXX エスケープ混入、6 = 読み直した Issue 本文と渡した本文の一致を確認できなかった、7 = review 名義で許可されていない呼び出し、それ以外は gh / git の終了コード（--help / -h は 0）
+# qa は dev / review と違い PELWAY_AGENT_FNOX_CONFIG に既定値を持たない（~/.config/pelway-agent-qa/fnox.toml を指す。fnox provider で未設定は終了コード 3）。
+# 終了コード: 2 = 役割・引数の誤り（qa の許可外の呼び出しと dev issue rewrite の空の入力を含む）、3 = トークンを取れない・確かめられない（qa の PELWAY_AGENT_FNOX_CONFIG 未設定と env provider の注入元の欠落・両立・ロール不一致を含む）、4 = 署名の付け替えに失敗、5 = 引数に \uXXXX エスケープ混入、6 = 読み直した Issue 本文と渡した本文の一致を確認できなかった、7 = review 名義で許可されていない呼び出し、それ以外は gh / git の終了コード（--help / -h は 0）
 set -euo pipefail
 # コマンド置換 $(...) の中でも set -e を効かせる（app_token 内の secret の失敗で止めるため）。
 shopt -s inherit_errexit
@@ -47,6 +50,11 @@ shopt -s inherit_errexit
 # review の sandbox からは dev 用の設定・age 鍵が読めない前提の構成。
 fnox_config="${PELWAY_AGENT_FNOX_CONFIG:-$HOME/.config/pelway-agent/fnox.toml}"
 review_fnox_config="${PELWAY_AGENT_FNOX_CONFIG_REVIEW:-$HOME/.config/pelway-agent-review/fnox.toml}"
+token_provider="${PELWAY_AGENT_TOKEN_PROVIDER:-fnox}"
+agent_env_token="${PELWAY_AGENT_TOKEN:-}"
+agent_env_token_file="${PELWAY_AGENT_TOKEN_FILE:-}"
+export -n agent_env_token agent_env_token_file 2>/dev/null || :
+unset PELWAY_AGENT_TOKEN PELWAY_AGENT_TOKEN_FILE
 
 # agent-gh dev git で使えるサブコマンド（#613）。repo 内の呼び出し（skills・docs・scripts）と、それに伴う
 # 確認・取り込みの操作に絞る。コマンドを引数に取って実行するもの（rebase・bisect・submodule など）は入れない。
@@ -483,12 +491,12 @@ help() {
     "  $0 dev issue rewrite <番号> --body-file <path|-> --comment-file <path|->   Issue の本文を書き換え、読み直して渡した本文と同じことを確かめてからコメントを付ける" \
     "  $0 -h | --help                      この使い方を標準出力に出して終了する" \
     "" \
-    "呼ばれるたびに App のインストールトークン（1 時間有効）を発行する。dev・qa では GH_TOKEN として子プロセスにだけ渡す。review では、gh には使い捨ての一時 GH_CONFIG_DIR の hosts.yml（所有者だけが読める形）で渡し GH_TOKEN を環境に置かない（許可した読み取り系の --jq / --template から環境を読まれてトークンが出るのを防ぐため）。どれも画面には出さない。" \
+    "トークンは provider で取る。既定の fnox provider は呼ばれるたびに App のインストールトークン（1 時間有効）を発行する。PELWAY_AGENT_TOKEN_PROVIDER=env のときは PELWAY_AGENT_TOKEN か PELWAY_AGENT_TOKEN_FILE（mode 0600。どちらか一方）に注入された短命トークンを使い、GraphQL viewer でロールを確かめる。dev・qa では GH_TOKEN として子プロセスにだけ渡す。review では、gh には使い捨ての一時 GH_CONFIG_DIR の hosts.yml（所有者だけが読める形）で渡し GH_TOKEN を環境に置かない（許可した読み取り系の --jq / --template から環境を読まれてトークンが出るのを防ぐため）。どれも画面には出さない。" \
     "git push の成功後は scripts/agent-gh-resign が今回 push したコミットを GitHub API の署名付きに付け替える。PELWAY_AGENT_SKIP_RESIGN=1 で止められるのは、skill implement-issue が定める条件に当たるときだけ。" \
     "git push は、push するコミット（origin の追跡 ref から辿れないもの）の author と committer が dev の App（pelway-dev[bot]）でなければ止める。確認を外す引数は受け付けない: サブコマンドは許可リスト（git_allowed_subcommands）の名前と完全一致するものだけ、グローバルオプションは無し、転送のコマンドのオプション（--upload-pack・--receive-pack・--exec）と push の --no-verify は拒否。範囲は手元の追跡 ref（refs/remotes/origin/*）で決まるため、追跡 ref を手元で動かした経路と、git が起動する別プロセス（設定の diff・merge のドライバなど）を経由する経路は対象外。" \
     "git push は、同じ pre-push フックで、送るブランチの木が mise run verify が成功したときに残す印と一致するか（差が docs/worklogs/ の下だけか）を確かめる。印が無ければ止める。確かめずに通すときは PELWAY_AGENT_SKIP_VERIFY_GATE=1（通したことを標準エラーに出す）。" \
     "dev の git push は、同じ pre-push フックで Git が送るブランチの更新ごとに差分を scripts/pr-size.sh で測り、上限（追加 800 行・削除 2000 行）を超えたら、接続先の GitHub リポジトリの PR に hatai の未編集の、本文先頭が <!-- pr-size-exception tree=<送る head の tree SHA> --> のコメントがあるときだけ通す（--dry-run の試行も同じ検査を通る）。" \
-    "qa は dev / review と違い PELWAY_AGENT_FNOX_CONFIG に既定値を持ちません（~/.config/pelway-agent-qa/fnox.toml を指してください）。" \
+    "qa は dev / review と違い PELWAY_AGENT_FNOX_CONFIG に既定値を持ちません（fnox provider では ~/.config/pelway-agent-qa/fnox.toml を指してください）。" \
     "dev の gh 経路は許可リストです。api の GET、読み取りの GraphQL query、限定的な Issue/PR/workflow の POST/PATCHだけを許し、Git Data API の書き込み・GraphQL mutation・auth token はトークン発行前に拒否します（事故防止。防御の境界は GitHub ruleset）。workflow_dispatch は #1030 の replay 評価用に、POST /repos/hatai/Pelway/actions/workflows/pullfrog.yml/dispatches で ref=main を 1 つ付けた形だけを許します。workflow id 指定・別 workflow・endpoint の placeholder と query・main 以外の ref・ref なし・ref の重複・ref と inputs[名前] 以外の field・--input は拒否します。inputs の中身は検査しないため、main の workflow が受け取る prompt は任意です。" \
     "review の gh 経路は api（GET のみ）・issue view・pr view|diff|checks|review・run list|view だけを許し、git を含むそれ以外はトークン発行前に拒否します。閲覧系は必要な引数の許可リストで検査し、--web / -w のブラウザー起動は許しません。" \
     "dev issue rewrite は、gh issue edit で本文を書き換えたあと読み直し、渡した本文（--body-file）と同じときだけ --comment-file の文でコメントを付けます。書き換えに失敗したとき・読み直した本文と渡した本文の一致を確認できなかったときはコメントを付けません。本文とコメントはファイルで渡します（片方だけ - で標準入力）。本文かコメントのどちらかが空（空白だけを含む）のときは何も送らず終了コード 2 です。本文とコメントは一時ファイルに写してから検査し、その写しを gh に渡します。読み直した本文は、gh の --jq が足す末尾の改行を除いて、渡した本文とバイト単位で比べます。" \
@@ -946,6 +954,88 @@ app_token() {
   printf '%s' "$token"
 }
 
+# env_token <role>: PELWAY_AGENT_TOKEN か PELWAY_AGENT_TOKEN_FILE から注入された短命トークンを読み、
+# そのトークンで GraphQL の viewer を呼んで役割の App の login と一致するときだけ出力する。
+# 注入元の変数は起動時に親 shell から外し、検証に失敗した行は mask_secret_line に通してから出す。
+env_token() {
+  local role_name="$1" expected_login token_value token_file validation validation_first rc
+  expected_login="pelway-${role_name}[bot]"
+  if [[ -n "$agent_env_token" && -n "$agent_env_token_file" ]]; then
+    echo "agent-gh: env トークンは PELWAY_AGENT_TOKEN と PELWAY_AGENT_TOKEN_FILE のどちらか一方だけを指定してください" >&2
+    exit 3
+  fi
+  token_file="$agent_env_token_file"
+  if [[ -n "$agent_env_token" ]]; then
+    token_value="$agent_env_token"
+  elif [[ -n "$token_file" ]]; then
+    if [[ ! -f "$token_file" || ! -r "$token_file" ]]; then
+      echo "agent-gh: PELWAY_AGENT_TOKEN_FILE のトークンファイルを読めません" >&2
+      exit 3
+    fi
+    if [[ "$(stat -c %a -- "$token_file" 2>/dev/null)" != 600 ]]; then
+      echo "agent-gh: PELWAY_AGENT_TOKEN_FILE のトークンファイルは mode 0600 にしてください" >&2
+      exit 3
+    fi
+    if ! token_value="$(cat -- "$token_file" 2>/dev/null)"; then
+      echo "agent-gh: PELWAY_AGENT_TOKEN_FILE のトークンファイルを読めません" >&2
+      exit 3
+    fi
+  else
+    echo "agent-gh: env トークンには PELWAY_AGENT_TOKEN か PELWAY_AGENT_TOKEN_FILE が必要です" >&2
+    exit 3
+  fi
+  if [[ -z "$token_value" || "$token_value" == *[[:space:]]* ]]; then
+    echo "agent-gh: 注入された env トークンが空か空白を含んでいます" >&2
+    exit 3
+  fi
+
+  rc=0
+  validation="$(env \
+    -u PELWAY_AGENT_TOKEN -u PELWAY_AGENT_TOKEN_FILE \
+    -u GH_TOKEN -u GITHUB_TOKEN -u GH_ENTERPRISE_TOKEN -u GITHUB_ENTERPRISE_TOKEN -u token -u GH_HOST -u GH_FORCE_TTY \
+    GH_PAGER=cat PAGER=cat GH_TOKEN="$token_value" PELWAY_AGENT_TOKEN_VALIDATION=1 \
+    gh api graphql -f 'query=query { viewer { login } }' --jq .data.viewer.login 2>&1)" || rc=$?
+  if ((rc != 0)); then
+    validation_first="${validation%%$'\n'*}"
+    if [[ -n "$validation_first" ]]; then
+      echo "agent-gh: 注入された env トークンを確認できません（GraphQL viewer が失敗: $(mask_secret_line "$validation_first" "$token_value")）" >&2
+    else
+      echo "agent-gh: 注入された env トークンを確認できません（GraphQL viewer が失敗、stderr なし・終了コード $rc）" >&2
+    fi
+    exit 3
+  fi
+  if [[ "$validation" != "$expected_login" ]]; then
+    echo "agent-gh: 注入された env トークンの名義が ${role_name} ロールと一致しません" >&2
+    exit 3
+  fi
+  printf '%s' "$token_value"
+}
+
+role_token() {
+  local token_role="$1"
+  shift
+  case "$token_provider" in
+    fnox) app_token "$@" ;;
+    env) env_token "$token_role" ;;
+    *)
+      echo "agent-gh: PELWAY_AGENT_TOKEN_PROVIDER は fnox か env を指定してください" >&2
+      exit 3
+      ;;
+  esac
+}
+
+dev_git_email() {
+  if [[ "$token_provider" == env ]]; then
+    if [[ -z "${PELWAY_DEV_GIT_EMAIL:-}" ]]; then
+      echo "agent-gh: env provider の dev git で commit / merge / pull / push を使うには PELWAY_DEV_GIT_EMAIL が必要です" >&2
+      exit 3
+    fi
+    printf '%s' "$PELWAY_DEV_GIT_EMAIL"
+  else
+    secret PELWAY_DEV_GIT_EMAIL
+  fi
+}
+
 (($# >= 1)) || usage
 role="$1"
 shift
@@ -986,9 +1076,7 @@ esac
 git_identity=()
 case "$role" in
   dev)
-    token="$(app_token PELWAY_DEV_APP_ID PELWAY_DEV_APP_INSTALLATION_ID PELWAY_DEV_APP_KEY)"
-    email="$(secret PELWAY_DEV_GIT_EMAIL)"
-    git_identity=(-c "user.name=pelway-dev[bot]" -c "user.email=$email")
+    token="$(role_token dev PELWAY_DEV_APP_ID PELWAY_DEV_APP_INSTALLATION_ID PELWAY_DEV_APP_KEY)"
     ;;
   review)
     # 許可外の呼び出しは、fnox（秘密の読み出し）と gh / git（ネットワーク）のどちらよりも前に拒否する。
@@ -997,18 +1085,18 @@ case "$role" in
       exit 7
     fi
     fnox_config="$review_fnox_config"
-    token="$(app_token PELWAY_REVIEW_APP_ID PELWAY_REVIEW_APP_INSTALLATION_ID PELWAY_REVIEW_APP_KEY)"
+    token="$(role_token review PELWAY_REVIEW_APP_ID PELWAY_REVIEW_APP_INSTALLATION_ID PELWAY_REVIEW_APP_KEY)"
     ;;
   qa)
     # 許可外の呼び出しは、fnox（秘密の読み出し）と gh（ネットワーク）のどちらよりも前に拒否する。
     qa_check_args "$@"
     # dev / review と違い既定値を持たない。未設定なら ~/.config/pelway-agent/fnox.toml
     # （dev 用の秘密）を読みに行かずに止める。
-    if [[ -z "${PELWAY_AGENT_FNOX_CONFIG:-}" ]]; then
+    if [[ "$token_provider" == fnox && -z "${PELWAY_AGENT_FNOX_CONFIG:-}" ]]; then
       echo "agent-gh: qa ロールは PELWAY_AGENT_FNOX_CONFIG が必要です（~/.config/pelway-agent-qa/fnox.toml を指してください）" >&2
       exit 3
     fi
-    token="$(app_token PELWAY_QA_APP_ID PELWAY_QA_INSTALLATION_ID PELWAY_QA_PRIVATE_KEY)"
+    token="$(role_token qa PELWAY_QA_APP_ID PELWAY_QA_INSTALLATION_ID PELWAY_QA_PRIVATE_KEY)"
     # comment だけが書き込みで、POST /repos/hatai/Pelway/issues/<番号>/comments に固定する。
     # 読み取りは qa_check_args で固定した gh の引数をそのまま渡す。exec しない
     # （EXIT trap で一時 GH_CONFIG_DIR を消すため）。終了コードは gh のものを返す。
@@ -1164,16 +1252,6 @@ push_targets() {
 
 if [[ "${1:-}" == "git" ]]; then
   shift
-  # origin が SSH（git@github.com:）だと credential helper は使われず、hatai の SSH 鍵で認証される。
-  # GitHub への URL を HTTPS に書き換え、GH_TOKEN の名義で認証させる。
-  # commit.gpgsign=false: 環境の署名設定（hatai の鍵）が App 名義のコミットに混ざるのを防ぐ。
-  # 署名は push 後に agent-gh-resign が GitHub API で付け直す（GitHub App の Verified 署名）。
-  git_cfg=("${git_identity[@]}" -c commit.gpgsign=false)
-  for kind in insteadOf pushInsteadOf; do
-    git_cfg+=(-c "url.https://github.com/.$kind=git@github.com:" -c "url.https://github.com/.$kind=ssh://git@github.com/")
-  done
-  git_cfg+=(-c credential.helper= -c 'credential.helper=!gh auth git-credential')
-
   # push するコミットの名義を確かめる（#613）。git_sub はサブコマンド（最初の引数）。
   # サブコマンドより前のグローバルオプション（-c・-C・--config-env など）は一つも許さない（許可リストが空。
   # qa_check_args と同じ考え方）。-c core.hooksPath・include.path・includeIf.*.path・alias.* は、どれも
@@ -1290,6 +1368,25 @@ if [[ "${1:-}" == "git" ]]; then
       done
       ;;
   esac
+
+  email=""
+  git_identity=()
+  case "$git_sub" in
+    commit|merge|pull|push)
+      email="$(dev_git_email)"
+      git_identity=(-c "user.name=pelway-dev[bot]" -c "user.email=$email")
+      ;;
+  esac
+  # origin が SSH（git@github.com:）だと credential helper は使われず、hatai の SSH 鍵で認証される。
+  # GitHub への URL を HTTPS に書き換え、GH_TOKEN の名義で認証させる。
+  # commit.gpgsign=false: 環境の署名設定（hatai の鍵）が App 名義のコミットに混ざるのを防ぐ。
+  # 署名は push 後に agent-gh-resign が GitHub API で付け直す（GitHub App の Verified 署名）。
+  git_cfg=("${git_identity[@]}" -c commit.gpgsign=false)
+  for kind in insteadOf pushInsteadOf; do
+    git_cfg+=(-c "url.https://github.com/.$kind=git@github.com:" -c "url.https://github.com/.$kind=ssh://git@github.com/")
+  done
+  git_cfg+=(-c credential.helper= -c 'credential.helper=!gh auth git-credential')
+
   if [[ "$git_sub" == push ]]; then
     # 範囲は push する ref から辿れて origin の追跡 ref から辿れないコミット。author か committer の名前が
     # 役割の App の名義でなければ push しない。フックは実行時に一時ディレクトリへ作る（リポジトリに
