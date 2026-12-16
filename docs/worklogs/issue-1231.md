@@ -59,7 +59,7 @@
 - 失敗の筋: env provider の修正で従来の fnox 経路や review の `hosts.yml` 分離が壊れる
   確かめ方: `bash scripts/tests/agent-gh.test.sh` 全体が `ok`（既存の fnox・review・qa・push ゲートのテストを含む）
 
-## 失敗の筋（round 3）
+## 失敗の筋（round 3 の最終）
 
 - 失敗の筋: トークンファイルを `/proc` 経由のパス再検査で済ませ、検査した開放済み fd そのものではない対象を見る、または書き手のいない FIFO で open が止まる
   確かめ方: `env_dev_token_file`（mode 0600 の通常ファイルで成功）、`env_insecure_token_file`（mode 0644 を拒否）、`env_nonregular_token_file`（書き手を閉じた後にデータと EOF を読める FIFO を拒否。書き手を開いたままでは種類検査を外した実装でも読み取りが終わらず試験が通ってしまうため）、`env_writerless_fifo_token_file`（書き手のいない FIFO が時間内に終了コード 3 で拒否される）
@@ -125,7 +125,7 @@
   - この環境には外部発行の短命 installation token が無いため、fnox の無い実環境での `pr view` / `git fetch` / Verified push は実測できない。
 - 検証: `bash scripts/tests/agent-gh.test.sh` は `ok`。`TMPDIR=/dev/shm/p1231-verify-r3 mise run verify` は exit 0（`script-test: 104 tests ok`、435.97 秒）。実装コミット時点の `mise run pr-size` は `pr-size: +625 / -46（追加の上限 800、削除の上限 2000）`。
 
-## 失敗の筋（round 4）
+## 失敗の筋（round 4 の最終）
 
 - 失敗の筋: 呼び出し元が export した名前と同じ変数に秘密を入れると、Bash の local が export 属性を受け継ぎ、伏せ字前の診断やループ変数の値が sed・rm などの子プロセスの環境に出る
   確かめ方: `env_validation_export_attrs`。`line`・`v`・`validation_stderr_first` などを呼び出し元で export し、検証失敗時に rm（検証診断の後始末）と sed（伏せ字）の環境を記録して、トークンの値が内部変数の行に出ないことを確かめる。種類検査を外した変異ではなく export scrub を外した変異でこの試験が落ちることを変異テストで確かめた
@@ -133,12 +133,14 @@
   確かめ方: `env_oversized_token_file`（4097 バイトの通常ファイルを終了コード 3 で拒否し、検証も対象コマンドも呼ばない）
 - 失敗の筋: 検証用の一時ファイルや review の hosts.yml を作れないとき、set -e の終了コード 1 で止まり、docs の「検証不能は終了コード 3」と食い違う
   確かめ方: `env_validation_mktemp_failed`（一時ファイルを作れないとき終了コード 3）と `env_review_hosts_unwritable`（hosts.yml を書けないとき終了コード 3）。どちらも対象コマンドと検証を呼ばない
+- 失敗の筋: symlink のトークンファイルをたどると、同じ利用者の別の mode 0600 のファイルの中身をトークンとして送る。また `python3 -I` が無いと、呼び出し元の PYTHONPATH や利用者の site-packages がトークンを読むプロセスの中で動く
+  確かめ方: `env_symlink_token_file`（mode 0600 の通常ファイルへの symlink を終了コード 3 で拒否し、検証も対象コマンドも呼ばない。O_NOFOLLOW を外した変異で試験が落ちることを変異テストで確かめた）
 - 失敗の筋: データ入り FIFO の試験で書き手を開いたままにすると、種類検査を外した実装でも読み取りが終わらず試験が通る（oracle にならない）
   確かめ方: データを書いた後に同じ FIFO を読み取り専用でもう 1 つ開き、読み書き両用の fd を閉じてから実行する fixture に直した `env_nonregular_token_file`。種類検査を外した変異で試験が落ちることを変異テストで確かめた
 
 ## 実装者メモ（round 4）
 
-対象 head: 7fb93228fce4e9b2d04b86fd902d2d9822efe20f
+対象 head:（pr-size の上限で push が止まっている。再開時に記入）
 
 1. 詰まった箇所: Bash の export 属性の挙動。関数の内側で `export -n` してもグローバルの同名変数の値が子プロセスに届く（local の値は出ない）。グローバルの段階で外すと local も含めて子プロセスの環境に出ないことを、小さな script で確かめてから実装に反映した
 2. 曖昧だった文: なし
@@ -158,5 +160,6 @@
   - 検証用の一時ファイルを作れないときと review の hosts.yml を書けないときを終了コード 3 に揃え、それぞれの試験（`env_validation_mktemp_failed`・`env_review_hosts_unwritable`）を足した。
   - データ入り FIFO の試験を、書き手を閉じてデータと EOF を読める fixture に直し、「通常ファイルで mode 0600 にしてください」が出ることも確かめるようにした。
   - 4 件すべてで変異テスト（種類検査・export scrub・上限・ガードを外した版）により試験が落ちることを確かめた。
+  - 印付き nit も直した。トークンファイルを読む Python を `python3 -I` にし `O_NOFOLLOW` を足して symlink を拒否する試験（`env_symlink_token_file`）を追加、失敗の筋の見出しを `round <R> の最終` の形に修正し、欠けていた round 2・3 のラウンドサマリーを PR に記録する。
 - 未対応・判断待ち: round 3 と同じ 2 件（実環境での注入検証は hatai 側の環境とトークン注入の用意待ち、受け入れ条件の REST `GET /user` と GraphQL `viewer` のずれの Issue 反映は hatai の判断待ち）。
 - 検証: `bash scripts/tests/agent-gh.test.sh` は `ok`。`TMPDIR=/dev/shm/p1231-verify-r4 mise run verify` は exit 0（`script-test: 104 tests ok`、432.08 秒）。
