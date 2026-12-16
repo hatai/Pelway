@@ -24,6 +24,7 @@ META_KEYS = {
     "path-default",
     "config-item",
     "age-key-item",
+    "provider-names",
 }
 ITEM_RE = re.compile(r"^([A-Z][A-Z0-9_]*)[ \t]*=")
 USAGE = __doc__.splitlines()[0]
@@ -144,7 +145,7 @@ def read_config(item: Item) -> tuple[bool, dict]:
             return False, {}
         with path.open("rb") as f:
             data = tomllib.load(f)
-    except (OSError, tomllib.TOMLDecodeError):
+    except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError):
         return False, {}
     return True, data if isinstance(data, dict) else {}
 
@@ -160,29 +161,49 @@ def find_item(entries: list[Item], owner: Item, attr: str) -> Item:
     raise AssertionError("unreachable")
 
 
-def age_key_paths(item: Item, entries: list[Item]) -> list[Path]:
+def metadata_names(value: str) -> list[str]:
+    return [name for name in re.split(r"[,\s]+", value.strip()) if name]
+
+
+def age_key_state(item: Item, entries: list[Item]) -> tuple[list[Path], bool]:
     config_item = find_item(entries, item, "config-item")
     ok, data = read_config(config_item)
-    key_files: list[str] = []
-    if ok:
-        providers = data.get("providers", {})
-        if isinstance(providers, dict):
-            for provider in providers.values():
-                if isinstance(provider, dict) and isinstance(provider.get("key_file"), str):
-                    key_files.append(provider["key_file"])
-    if not key_files:
-        default = item.attrs.get("path-default", "")
-        if not default:
-            fail(f"{item.name} に path-default がありません")
-        key_files = [default]
+    secrets = data.get("secrets", {}) if ok else {}
+    providers = data.get("providers", {}) if ok else {}
+    provider_names = metadata_names(item.attrs.get("provider-names", ""))
+    if isinstance(secrets, dict):
+        for secret_item in entries:
+            if (secret_item.tier, secret_item.role, secret_item.kind) != (item.tier, item.role, "fnox-secret"):
+                continue
+            secret = secrets.get(secret_item.name)
+            if not isinstance(secret, dict):
+                continue
+            provider_name = secret.get("provider")
+            if isinstance(provider_name, str) and provider_name and provider_name not in provider_names:
+                provider_names.append(provider_name)
+
+    default = item.attrs.get("path-default", "")
+    if not provider_names:
+        fail(f"{item.name} に provider-names がありません")
+    if not default:
+        fail(f"{item.name} に path-default がありません")
+
     base = config_path(config_item).parent
     paths = []
-    for value in key_files:
-        path = expand_path(value)
+    missing_provider = False
+    for provider_name in provider_names:
+        provider = providers.get(provider_name) if isinstance(providers, dict) else None
+        key_file = provider.get("key_file") if isinstance(provider, dict) else None
+        if ok and provider_name and not isinstance(provider, dict):
+            missing_provider = True
+        if not isinstance(key_file, str) or not key_file:
+            config_home = Path(os.environ.get("XDG_CONFIG_HOME", ""))
+            key_file = str(config_home / "fnox" / "age.txt") if config_home.is_absolute() else default
+        path = expand_path(key_file)
         if not path.is_absolute():
             path = base / path
         paths.append(path)
-    return paths
+    return paths, missing_provider
 
 
 def readable_file(path: Path) -> bool:
@@ -199,7 +220,8 @@ def item_missing(item: Item, entries: list[Item], cache: dict[str, bool]) -> boo
         ok, _ = read_config(item)
         missing = not ok
     elif kind == "age-key-file":
-        missing = any(not readable_file(path) for path in age_key_paths(item, entries))
+        paths, missing_provider = age_key_state(item, entries)
+        missing = missing_provider or any(not readable_file(path) for path in paths)
     elif kind == "fnox-secret":
         config_item = find_item(entries, item, "config-item")
         age_item = find_item(entries, item, "age-key-item")
@@ -215,7 +237,7 @@ def item_missing(item: Item, entries: list[Item], cache: dict[str, bool]) -> boo
         else:
             try:
                 result = subprocess.run(
-                    [gh, "auth", "status"],
+                    [gh, "auth", "status", "--hostname", "github.com"],
                     stdin=subprocess.DEVNULL,
                     stdout=subprocess.DEVNULL,
                     stderr=subprocess.DEVNULL,
