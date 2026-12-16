@@ -99,3 +99,36 @@
 5. 改善案: `docs/agents/command-team-details.md`の「fleet 外の作成者の PR」に「認可条件と hatai の承認要否を機械的に読み出す helper を `scripts/agent-team-config` か専用 script に足し、指揮役が TOML・コメント・レビューを手で組み合わせないようにする」
 
 使ったスキル: implement-issue、receiving-code-review、write-pull-request
+
+## 失敗の筋の見直し（round 4）
+
+変化あり（理由: round 3 のレビューで、QA 待ち条件の照合が通知経路ごとに欠けること、関連 Issue のリポジトリと一意性が未確定なこと、修正 push 後の再レビュー経路が無いこと、認可済みの作成者自身によるマージ・ラベル操作を fleet 手順が止めないこと、`ready-for-agent` の付与者を確かめないと名義追加の根拠を偽装できること、対象語 grep が長いコマンド内のヒットを落とすことが示された）。追加した筋は「失敗の筋（round 4 の最終）」に残す。
+
+## 失敗の筋（round 4 の最終）
+
+- 失敗の筋: fleet 外の PR の QA 入口が verdict・Draft 解除・verify 成功・巡回でばらばらで、`needs-human` や現 head への必須レビューがそろわない PR を QA に送る
+  確かめ方: `bash scripts/tests/agent-gh-scope-docs.test.sh` で、各入口が「マージの条件」の現 head の QA 待ち判定に合流し、必須チェックを確かめ直す文言を確認する
+- 失敗の筋: `closingIssuesReferences` のリポジトリを見ずに Issue 番号だけを使い、他リポジトリの参照や複数候補から誤った受け入れ条件をレビュー・QA の基準にする
+  確かめ方: 同じテストで、認可・レビュー・QA が hatai/Pelway のちょうど 1 件の同じ対象 Issue を使う文言を確認する
+- 失敗の筋: 認可済みの作成者が Request changes 後に修正を push しても、通知が digest 止まりで再レビューに進まず、古い Approve のまま QA・マージへ進む
+  確かめ方: 同じテストで、`synchronize` 通知から現 head・認可・既存委託・非マージ差分を確かめて再レビューへ進む手順の文言を確認する
+- 失敗の筋: 書き込み権限を持つ認可済みの作成者が自分でマージするかラベルを操作し、fleet のレビュー・QA・承認のゲートを通らずに main へ入れる
+  確かめ方: 同じテストで、この残るリスクと、名義追加の決定に GitHub 側の強制か hatai の受け入れを含める文言を確認する
+- 失敗の筋: 書き込み権限を持つ参加者が自分で付けたラベルや編集・削除後の証拠を hatai の決定に見せかけ、認可一覧を広げる PR を通す
+  確かめ方: 同じテストで、決定コメントの作成者と未編集、ラベル付与の actor と後続の取り消しが無いことを指揮役とレビュー担当が確かめる文言を確認する
+- 失敗の筋: 停止条件の grep をバッククォートまで含む完全一致にし、長いコマンドの一部に出る対象語を見落とす
+  確かめ方: PR 本文に、バッククォートを外した `grep -RInF` のコマンドとヒットごとの範囲確認を記載する
+
+外した筋: なし（round 4 のレビューで示された筋はどれも最終差分に関係する）
+
+## 実装者メモ（round 4）
+
+対象 head: 7309680b241b94d777c8445948c85f4d5473b447
+
+1. 詰まった箇所: docs/agents/grokbot-runbook.md: verdict・Draft 解除・verify 成功・巡回の 4 入口に個別の QA 条件が残り、共通の現 head 判定へ合流させる構成に直すまで文言が循環した。`scripts/red-check 58a5e1f34c1d083dc5472c243b8f909be36492b9 --keep scripts/tests/agent-gh-scope-docs.test.sh -- bash scripts/tests/agent-gh-scope-docs.test.sh` は終了コード 1 で、round 3 の head では今回の pin が落ちることを確認した。手順 6 の 1 回目の `mise run verify` では `scripts/tests/conductor-rebuild.test.sh` の成功経路の 9 件が落ちたが、同じ試験の単独実行は通り、変更を加えずにやり直した 2 回目の `mise run verify` は終了コード 0 だった。
+2. 曖昧だった文: 「修正 push の通知か、fleet 外 PR を明示して追跡する巡回から、現在の head・認可・既存の委託を確かめて再レビューへ進める手順を定めてください。」（round 3 の Codex レビュー must-fix）
+3. 仮定と解釈: 対象 Issue は `closingIssuesReferences` のうち hatai/Pelway のものがちょうど 1 件に限定し、認可・レビュー・QA で同一と解釈した。名義追加の根拠は Issue か PR の hatai 作・未編集コメント、または後続の取り消しが無い hatai のラベル付与に限り、決定には自己マージの残るリスクへの GitHub 側の強制か受け入れを要すると解釈した。マージコミットだけの head 更新や、後退・別系統への書き換えで非マージ差分が 0 件に見える場合は、競合解消や書き換えの有無を git だけでは確実に区別できないとして人間へ回し、非マージ差分がある場合だけを再レビューに回す解釈を選んだ。grep の対象に残る計画・作業ログは現在の運用ルールではない歴史的資料と解釈し、ヒットごとにその範囲を記録する。
+4. 足りなかった情報・検証手段: `[external_participants]` が空のため実際の fleet 外 PR で通知から再レビュー・QA までを端から端では確かめられない。GitHub 側でマージできる人とラベルを付けられる人を絞る設定の有無、プラットフォーム連携 App の権限もこの環境からは確かめていない。
+5. 改善案: `docs/agents/command-team-details.md`の「fleet 外の作成者の PR」に「認可条件・通知の head・最終レビュー head・非マージ差分・名義追加の根拠を 1 回で読み出す helper を足し、指揮役が複数の API 応答を手で組み合わせないようにする」
+
+使ったスキル: implement-issue、receiving-code-review、write-pull-request、`.agents/skills/diagnosing-bugs`（conductor-rebuild の verify 内だけの失敗の切り分け）
