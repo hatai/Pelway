@@ -44,4 +44,4 @@
 
 使ったスキル: `.agents/skills/implement-issue`、`.agents/skills/write-pull-request`、`ja-text-communication`
 
-既定からの逸脱: `.agents/skills/implement-issue` 手順 8 の実装者からのレビュー委託は行わない。根拠は指揮役の指示「レビュー委託は指揮役が別途手配するので、あなたは実装と PR 作成まで進めてください」。範囲は Issue #1231 round 1 のレビュー委託だけ
+レビュー委託の扱い: 差分が `scripts/agent-gh` と `AGENTS.md` を変えるため、`.agents/skills/implement-issue` 手順 8 の委託しない条件に当たる。指揮役の指示とも一致するため、自分では委託せず `waiting-conductor` で終える
