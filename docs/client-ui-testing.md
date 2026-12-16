@@ -24,6 +24,7 @@
 - `security.test.ts` の形に倣い、`WebContents`・`Session`・`IpcRenderer` の代わりのオブジェクトには試験で使うメソッドだけを持たせる。網羅的な Electron の模倣を作らない。
 - preload の橋は `createBridge` の単体試験で、宣言したチャンネルだけを通すことと、listener に `IpcRendererEvent` を渡さないことを確かめる（例は `client/apps/desktop/src/preload/bridge.test.ts`）。
 - main の資産解決・送信元検査・遷移の拒否は、実際の窓を作らずに確かめる（例は `client/apps/desktop/src/main/app-protocol.test.ts` と `security.test.ts`）。
+- main と preload のビルド出力は `client/apps/desktop/electron.vite.config.test.ts` が確かめる。`@pelway/contracts` は bundle に含め、パッケージへの import を出力に残さない（Electron の ESM ローダーはパッケージの公開先の TypeScript を読めないため。`bun test` は bun 自身が解決して読むので、ビルドを出さないと検出できない）。
 
 ## 4. CSP の試験
 
