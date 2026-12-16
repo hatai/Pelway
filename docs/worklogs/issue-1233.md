@@ -64,3 +64,38 @@
 5. 改善案: main の承認済みの版の `[external_participants]` を読み出す helper を `scripts/agent-team-config` に足し、指揮役が TOML を直接読まないようにする。
 
 使ったスキル: implement-issue、receiving-code-review、write-pull-request、`.agents/skills/diagnosing-bugs`（conductor-rebuild の dirty tree 依存の切り分け）
+
+## 失敗の筋の見直し（round 3）
+
+変化あり（理由: round 2 のレビューで、認可の確認がレビュー投入時だけで QA・マージまで効かないこと、hatai の承認要否の出典と現 head への結び付けがないこと、関連 Issue・Draft 解除から QA への経路・ラウンドの数え方が未規定なことが示された）。追加した筋は「失敗の筋（round 3 の最終）」に残す。
+
+## 失敗の筋（round 3 の最終）
+
+- 失敗の筋: 認可された fleet 外の作成者のレビューが済んだあとに main の `[external_participants]` から外されても、レビュー投入時だけの照合では QA と `automerge` が進む
+  確かめ方: `bash scripts/tests/agent-gh-scope-docs.test.sh` で、QA の委託前と `automerge` の付与・付け直しの前に最新の承認済み main で確かめ直す文言を確認する
+- 失敗の筋: fleet 外の作成者が書ける PR 本文やコメントを hatai の決定と読み違え、または hatai の承認が古い head に向いたまま `automerge` に進む
+  確かめ方: 同じテストで、決定として数える出典を main の `docs/agents/decisions.md` と hatai 作・未編集の所定の PR コメントに限り、`required=yes` では現 head の `commit_id` に向いた hatai の `APPROVED` を要する文言を確認する
+- 失敗の筋: fleet 外の PR に関連 Issue が無く、review-pr と QA が使う受け入れ条件の判定基準が無いまま自動化に載る
+  確かめ方: 同じテストで、`closingIssuesReferences` の Issue に `## 受け入れ条件` があることを認可条件に含める文言を確認する
+- 失敗の筋: 同じ head の複数レビューやコンフリクトの解消を含まない main の取り込みでラウンドが膨らみ、round 4 の停止や admin マージ条件に早く達する
+  確かめ方: 同じテストで、有効な `pelway-review[bot]` の投稿と `pelway-dev[bot]` のサマリーで数え、同じ head の複数レビューを 1 ラウンドにまとめ、main の取り込みだけでは増やさない文言を確認する
+- 失敗の筋: fleet 外の Draft PR が Approve されても、指揮役が Draft を外せず、Draft 解除と必須チェックの完了から QA への経路が無い
+  確かめ方: 同じテストで、`ready_for_review` の通知・同じ head の verify の `workflow_run` 成功の通知または次の巡回で必須チェックを確かめて QA に進む文言を確認する
+- 失敗の筋: sandbox tier に未提供の注入トークンを使える経路として書き、外部 sandbox が存在しない認証経路を前提にする
+  確かめ方: 同じテストで、sandbox tier がプラットフォーム連携だけで、注入トークンは Issue #1231 で追加予定・未提供と書かれていることを確認する
+- 失敗の筋: local の `[external_participants]` に重複した login を書いたとき、将来の合成の回帰で共有の認可一覧に混入しても警告と終了コードだけの検査では見落とす
+  確かめ方: `bash scripts/tests/agent-team-config.test.sh` で、local の重複 login を含む一覧が無視され検証が通ること（合成に混入すれば重複として失敗すること）を確認する
+
+外した筋: なし（round 3 のレビューで示された筋はどれも最終差分に関係する）
+
+## 実装者メモ（round 3）
+
+対象 head: 646ffd8f88b097a6f09fa0b5ba26e9a72c2ef593
+
+1. 詰まった箇所: 手順 4: 文書と wording pin を同じ round で直したため、更新済みテストを `scripts/red-check HEAD --keep scripts/tests/agent-gh-scope-docs.test.sh -- bash scripts/tests/agent-gh-scope-docs.test.sh` で前の実装に当て、認可の再確認・関連 Issue・Draft 解除から QA への経路などの pin が round 2 の head では落ちることを確認した。`agent-team-config` の local 重複 fixture は、現行の合成が当該キーを既に無視するため red にはならず、将来の合成回帰を止める regression test として足した。
+2. 曖昧だった文: 「hatai 本人の決定を確かめる出典を指定し、「要」の場合は同じ head への hatai の承認を確認してからキューに入れると明記してください。要否の決定そのものは hatai に残してください。」（round 2 の Codex レビュー must-fix）
+3. 仮定と解釈: 決定の出典は main の承認済みの版の `docs/agents/decisions.md` と、対象 PR の hatai 作・未編集で本文先頭が `external-pr-automerge-approval` marker のコメントに限る解釈を選んだ。両方が食い違う・複数ある・読めないときは決定を確認できないとして進まない。関連 Issue は `closingIssuesReferences` に載るものに限定し、少なくとも 1 つに `## 受け入れ条件` があることを要ると解釈した。Draft 解除は指揮役が代行せず、作成者の操作と通知に結び付ける解釈を選んだ。
+4. 足りなかった情報・検証手段: `[external_participants]` は空で、実際の fleet 外 PR・`ready_for_review` 通知・hatai の `external-pr-automerge-approval` 決定を使う実行例が無い。notification payload の `head_sha` と workflow の trigger はコードで確認したが、実イベントの端到端は未検証。
+5. 改善案: `docs/agents/command-team-details.md`の「fleet 外の作成者の PR」に「認可条件と hatai の承認要否を機械的に読み出す helper を `scripts/agent-team-config` か専用 script に足し、指揮役が TOML・コメント・レビューを手で組み合わせないようにする」
+
+使ったスキル: implement-issue、receiving-code-review、write-pull-request
