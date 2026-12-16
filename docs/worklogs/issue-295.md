@@ -172,3 +172,20 @@
 5. 改善案: `docs/agents/implement-issue-details.md` の `pr-digest` 参照を実在する道具へ合わせる。`bun` の stable 版と canary の `bun lint` の関係は、別 Issue で調べて lint が実際に効く形に直す。
 
 使ったスキル: .agents/skills/implement-issue、fix-merge-conflicts
+
+## 失敗の筋の見直し（round 5）
+
+- 追加: main の workflow_dispatch 許可の説明と、この PR の review 名義の gh 許可集合の説明が同じ help 文の連続した行で衝突すると、片側だけを残す解消で dev 側の許可条件または review 側の拒否条件の説明が実装とずれる。解消後の help が両方を保持し、main の dispatch 判定・試験とこの PR の review 拒否試験が `bash scripts/tests/agent-gh.test.sh` / `mise run verify` で通ることを確かめる。
+- 変化なし: round 4 までの筋（許可外の gh、review 名義の git、GET 以外の api、persistent flag の読み違い、認証情報の漏えい、ブラウザー起動、run ログ cache、CSV の区切りを含む未知の長名、help 文の競合解消の食い違い）は、main を取り込んだ後でも同じ試験で確かめる。
+
+## 実装者メモ（round 5）
+
+対象 head: f1048128d474d6d457c4611da986d537a6e5ebb7
+
+1. 詰まった箇所: 手順 9（修正依頼）: main の #1197 が `scripts/agent-gh` の dev gh 許可リストに `pullfrog.yml` の workflow_dispatch を `ref=main` に限って許す条件と試験を足し、この PR が同じ help の直後の行で review 名義の gh 許可集合とブラウザー起動拒否を説明していたため、help の 2 行が 1 つの conflict になった。解消は、dev の説明は main の workflow_dispatch の条件を残し、review の説明はこの PR の許可集合と `--web` / `-w` 拒否を残す形にした。main の dispatch 判定と試験、#891 を含む client 側の変更は自動 merge で取り込み、落とした変更はない。`bash scripts/tests/agent-gh.test.sh` は解消後に終了コード 0・`ok`。
+2. 曖昧だった文: 「直した箇所は報告に書く」「セキュリティの must-fix に当たる事情があれば直さずに止まって報告する」（開発リードの衝突解消指示）
+3. 仮定と解釈: round 4 の Codex・Claude はどちらも approve で must-fix は無く、QA pass（コメント 7743806533）も同じ head `2421b851f67394513e12548d08fe895fbefb5290` を指す。したがって「セキュリティの must-fix に当たる事情」には当たらないと解釈して競合解消を進めた。ただし競合解消は変更なので、round 4 の approve と QA pass は round 5 の head には使わない。Codex の最初の round 4 委託 7737475195 は投稿の無い failed で、ラウンドサマリーでは投稿がちょうど 1 件ある再委託 run 7737714094 を使う。Claude の round 4 の nit（`pr-digest` の実在パス）は、レビュー本文がこの PR での修正は不要と判断したため直さず、改善案として残す。
+4. 足りなかった情報・検証手段: round 4 と同じく、`client:verify` の `bun run lint` は `node scripts/canary-bun.ts lint` の再帰出力のあと `E2BIG` を表示しながら終了コード 0 で `bun check` へ進んだ。`✓ No type errors in 58 files across 3 projects` は確認できたが、lint が有効に実行されたとは読めない。これは main 側の既存のずれで、この PR の競合解消では直さなかった。最終の `TMPDIR=/dev/shm/pelway-verify-295-round5-1313162 mise run verify` は終了コード 0・`script-test: 104 tests ok`・`Finished in 611.65s`（出力 `/tmp/pelway-295-round5-verify.log`）。
+5. 改善案: dev・review・qa の独立した許可条件を同じ help の連続した段落に並べると、別々の PR が同じ conflict に当たりやすい。help を役割ごとの節に分けるか、許可条件の正本を生成元に寄せると、文章だけの競合を減らせる。`bun` stable と canary の lint 経路は round 4 の改善案どおり別 Issue で直す。
+
+使ったスキル: .agents/skills/implement-issue、fix-merge-conflicts
