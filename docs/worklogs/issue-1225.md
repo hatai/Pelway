@@ -1,0 +1,45 @@
+# Issue #1225 の作業ログ
+
+## 失敗の筋（実装前）
+
+- 失敗の筋: npm の `bun` が `bun lint` を持たない版に解決されると、`scripts/canary-bun.ts` が起動した本体が `package.json` の `lint` script に戻り、無限に再帰して `mise run client:verify` が終わらない
+  確かめ方: `client/scripts/canary-bun.test.ts` で、`lint --no-script --help` が失敗する本体に対して wrapper が再帰を起こさず原因を示して exit 1 になることを確かめる。実装前の安定版 1.4.5 では、`/tmp` で `bun lint --help` が `error: Script not found "lint"` を返すことを確かめた
+- 失敗の筋: 本体が `bun lint` を持つ canary でも、`package.json` に同じ名前の `lint` script があると script の解決が優先され、wrapper が自分自身へ戻る
+  確かめ方: `client/scripts/canary-bun.test.ts` で、lint を持つ本体へ `--no-script` を付ければ script へ戻らず exit 0 になること、script へ戻す本体では再帰を止めることを確かめる
+- 失敗の筋: `client/package.json` と `client/bun.lock` の版や sha512 がずれると、開発者ごとに違う本体が入り、lint の有無や挙動が環境で分かれる
+  確かめ方: `bun install --frozen-lockfile` を通し、lock の `bun`・`@oven/bun-*` の sha512 を `npm view <名前>@<版> dist.integrity` の値と照合する
+- 失敗の筋: Renovate が npm の `bun` を `bun lint` の無い安定版へ戻すと、同じ再帰が再発する
+  確かめ方: `renovate.json` の `packageRules` で npm の `bun`・`@oven/bun-*`・`@types/bun` の自動更新を止め、理由を `description` に書く。`mise.toml` の bun を対象に入れないことは差分で確かめる
+- 失敗の筋: 文書が安定版の `bun lint` を前提にしたままだと、後の保守で canary の pin を安定版へ戻し、同じ障害を再発させる
+  確かめ方: ADR 0014 と `client/README.md` に、canary を使う理由・固定先・安定版へ戻す条件を書いた差分を確かめる
+- 失敗の筋: `mise.toml` と `mise.lock` の bun まで変えると、install・fmt・check・test に使う mise の bun まで canary になり、検査対象外の挙動まで変わる
+  確かめ方: 最終 diff に `mise.toml` と `mise.lock` が無いことを確かめる
+
+## 失敗の筋（round 1 の最終）
+
+- 失敗の筋: npm の `bun` が `bun lint` を持たない版に解決されると、wrapper が `package.json` の `lint` script へ再入し、`bun run lint` が終わらない
+  確かめ方: catalog を `1.4.5-canary.20261215.1` に固定し、`client/scripts/canary-bun.test.ts` の `lint --no-script --help が失敗する本体では再帰させず、原因を示して exit 1 になる` で偽の再帰する本体に対する exit 1 と原因メッセージを確かめる。`client/bun.lock` の sha512 は npm の値と照合する
+- 失敗の筋: canary 本体でも client の `package.json` に同名の `lint` script があると、Bun が組み込み lint より script を優先して wrapper へ戻す
+  確かめ方: wrapper は probe と本実行の両方に `--no-script` を付ける。`lint を持つ本体では --no-script で script へ戻らず lint する` が偽の本体への引数を確かめ、`mise run client:verify` の `Linted 59 files` が実際の本体で通ることを確かめる
+- 失敗の筋: probe が通っても本実行の本体が script へ戻すと、検査済みと違う経路で再帰する
+  確かめ方: wrapper は `PELWAY_CANARY_BUN_REENTRY` を子プロセスへ渡し、再入時に `package.json` の script 経由であることを示して exit 1 にする。`lint --no-script --help が通っても本体が script へ戻すときは再帰を止める` で確かめる
+- 失敗の筋: probe を client または repo root で実行すると、親の `package.json` に `lint` script がある環境では組み込み lint の有無を誤判定する
+  確かめ方: `probeLintSupport` が `mkdtempSync` で作った一時ディレクトリに空の `package.json` を置き、`lint --no-script --help` をそこで実行することを `client/scripts/canary-bun.ts` で確かめる
+- 失敗の筋: Renovate が npm の `bun` を `bun lint` の無い安定版へ戻すと、同じ再帰が再発する
+  確かめ方: `renovate.json` の bun・npm manager 向け `packageRules` が `bun`・`@oven/bun-*`・`@types/bun` を無効化し、戻せる条件を `description` に書く。`mise.toml` を対象に入れないことを diff で確かめる
+- 失敗の筋: 文書が安定版の `bun lint` を前提にしたままだと、後の保守で pin を安定版へ戻して同じ障害を再発させる
+  確かめ方: ADR 0014 と `client/README.md` に、安定版 1.4.5 には `bun lint` が無いこと、固定先 `1.4.5-canary.20261215.1`、安定版へ戻す条件を書く。`grep -n "1.4.5-canary.20261215.1\|bun lint\|安定版" client/README.md docs/adr/0014-desktop-client-electron.md` で確認する
+- 失敗の筋: `mise.toml` と `mise.lock` の bun まで変えると、install・fmt・check・test に使う mise の bun まで canary になり、検査対象外の挙動まで変わる
+  確かめ方: `git diff --name-only origin/main...HEAD` に `mise.toml` と `mise.lock` が無いことを確かめる
+
+## 実装者メモ（round 1）
+
+対象 head: 8986c36bdcac6503aac45a1c03233fd4ca52d60f
+
+1. 詰まった箇所: 手順 4: lint を持つ canary でも client/package.json の lint script が優先され、fake binary では再帰を止められても実際の wrapper が自分へ戻った。probe と本実行に --no-script を付け、probe は lint script の無い一時ディレクトリで行う形にした。手順 6: sandbox の /tmp の所有者が uid 65534 で verify-pelway の所有者検査に当たったため、検査を弱めず、issue-305 と同じく同じ実行シェルで作った /dev/shm/p1225-verify を TMPDIR にして verify をやり直した。
+2. 曖昧だった文: 「`client/scripts/canary-bun.ts` に、起動する本体が `bun lint` を持たないときは再帰せずに、原因を示すメッセージですぐ失敗する守りがあり、試験で確かめている → 試験の出力」（Issue #1225「受け入れ条件」）
+3. 仮定と解釈: 「`bun lint` を持つ」は、`--help` がどこかで出ることではなく、client の package.json がある場所でも `--no-script` で組み込み lint を起動できることと解釈した。`@types/bun` は npm の latest が 1.4.5 で `bun check` が通るため変えない。Renovate は `bun` と `@oven/bun-*` だけでなく `@types/bun` も止め、型と本体の組を手動で確かめるまで動かないようにした。client/package.json は bun.lock と一緒に bun manager へ分類されうるため、rule は bun・npm 両方の manager に当てた。implement-issue の既定では実装者がレビューを委託するが、12/16 14:2x JST の指示はこの PR 作成回に限りレビュー委託・Ready 化・マージ・automerge・CI 再実行を開発リードに戻すと定めるため、ここでは行わない。
+4. 足りなかった情報・検証手段: npm の `bun` の optionalDependencies は `1.4.5-canary.20261215.1+835db4a` と build metadata を持つが、lock の個別の `@oven/bun-*` エントリは metadata の無い版で書かれる。照合には metadata を外した版で `npm view <名前>@1.4.5-canary.20261215.1 dist.integrity` を使った。
+5. 改善案: `docs/dev-environment.md`に 2 つ足す。「mr boxington（mbx）について」には「agent-sandbox の cache disk が 50 GiB を下回ると mbx の managed target が回収され、verify の cargo コンパイルが `No such file or directory` で失敗することがある。残った cargo・rustc・mise を止めて再実行する」。verify の環境の説明には「sandbox の `/tmp` の所有者が uid 65534 のときは verify-pelway の所有者検査に当たる。検査を弱めず、同じ実行シェルで作った `/dev/shm` のディレクトリを TMPDIR にする例を issue-305 の作業ログで確かめる」。
+
+使ったスキル: `.agents/skills/implement-issue`、`.agents/skills/write-pull-request`、`.agents/skills/diagnosing-bugs`、`ja-text-communication`（repo 外。手順の根拠にはしない）
