@@ -12,6 +12,7 @@ REAL_MKTEMP="$(command -v mktemp)"
 REAL_CHMOD="$(command -v chmod)"
 # push の名義の確認（#613）の試験は本物の git とローカルの bare remote で行う
 REAL_GIT="$(command -v git)"
+REAL_ENV="$(command -v env)"
 
 BIN="$ROOT/bin"
 GH_FIXTURES="$ROOT/gh-fixtures"
@@ -94,6 +95,9 @@ if [[ "${PELWAY_AGENT_TOKEN_VALIDATION:-}" == 1 ]]; then
   if [[ -n "${FAKE_GH_USER_FAIL:-}" ]]; then
     printf '%s\n' "${FAKE_GH_USER_STDERR:-validation failed}" >&2
     exit "${FAKE_GH_USER_EXIT:-1}"
+  fi
+  if [[ -n "${FAKE_GH_USER_STDERR_ON_SUCCESS:-}" ]]; then
+    printf '%s\n' "$FAKE_GH_USER_STDERR_ON_SUCCESS" >&2
   fi
   login="${FAKE_GH_USER_LOGIN:-}"
   database_id="${FAKE_GH_USER_DATABASE_ID:-}"
@@ -217,9 +221,19 @@ cat >"$BIN/chmod" <<EOF
 [[ -z "\${FAKE_CHMOD_FAIL:-}" ]] || exit 1
 exec '$REAL_CHMOD' "\$@"
 EOF
+
+# 偽の env: argv を記録して本物に委譲する。短命トークンが外部コマンド env の argv に
+# 載る実装へ戻ったときに検出するための oracle（#1231 round 3）。
+cat >"$BIN/env" <<EOF
+#!/usr/bin/env bash
+printf 'ARGS=%s\n' "\$*" >>"\${ENV_ARGS_LOG:-/dev/null}"
+exec '$REAL_ENV' "\$@"
+EOF
 chmod +x "$BIN"/*
 
 export PATH="$BIN:$PATH"
+ENV_ARGS_LOG="$ROOT/env-fixture.log" env FOO=bar true
+grep -qx 'ARGS=FOO=bar true' "$ROOT/env-fixture.log" 2>/dev/null || failures+=("env fixture: argv was not recorded")
 export PELWAY_AGENT_FNOX_CONFIG="$ROOT/agent-fnox.toml"
 export PELWAY_AGENT_FNOX_CONFIG_REVIEW="$ROOT/agent-fnox-review.toml"
 export FAKE_PELWAY_DEV_APP_ID=333
@@ -242,14 +256,27 @@ run() {
   local name="$1"
   shift
   export CALL_LOG="$ROOT/$name.log"
-  rm -f "$CALL_LOG" "$CALL_LOG.fnox-args" "$CALL_LOG.env" "$CALL_LOG.hosts" "$CALL_LOG.validation"
-  OUT="$(bash "$SCRIPT" "$@" 2>&1)"
+  export ENV_ARGS_LOG="$CALL_LOG.env-argv"
+  rm -f "$CALL_LOG" "$CALL_LOG.fnox-args" "$CALL_LOG.env" "$CALL_LOG.hosts" "$CALL_LOG.validation" "$CALL_LOG.env-argv"
+  if [[ -n "${RUN_TIMEOUT:-}" ]]; then
+    OUT="$(timeout "$RUN_TIMEOUT" bash "$SCRIPT" "$@" 2>&1)"
+  else
+    OUT="$(bash "$SCRIPT" "$@" 2>&1)"
+  fi
   RC=$?
 }
 
 expect_log() {
   local name="$1" pattern="$2"
   grep -qF -- "$pattern" "$ROOT/$name.log" 2>/dev/null || failures+=("$name: log lacks '$pattern'")
+}
+
+# expect_no_token_in_env_argv <name> <secret>: fake env の argv に短命トークンが出ないことを確かめる。
+# 外部コマンド env を使わない実装ではログ自体が無いことがあるため、ログがある場合だけ中身を見る。
+expect_no_token_in_env_argv() {
+  local name="$1" secret="$2" log="$ROOT/$1.log.env-argv"
+  [[ ! -e "$log" ]] || ! grep -qF -- "$secret" "$log" 2>/dev/null ||
+    failures+=("$name: token reached external env argv")
 }
 
 # expect_review_auth <name>: review の gh がトークンを環境変数ではなく一時 GH_CONFIG_DIR/hosts.yml で受け取り、
@@ -666,6 +693,7 @@ grep -qx 'PELWAY_AGENT_TOKEN_PRESENT=no' "$ROOT/env_dev_pr_view.log.validation" 
 ! grep -q '^PELWAY_AGENT_TOKEN=' "$ROOT/env_dev_pr_view.log.env" 2>/dev/null ||
   failures+=("env_dev_pr_view: injected token variable reached target gh")
 [[ "$OUT" != *"$ENV_DEV_TOKEN"* ]] || failures+=("env_dev_pr_view: token printed")
+expect_no_token_in_env_argv env_dev_pr_view "$ENV_DEV_TOKEN"
 
 FAKE_PELWAY_DEV_APP_ID='' FAKE_PELWAY_DEV_APP_INSTALLATION_ID='' FAKE_PELWAY_DEV_APP_KEY='' FAKE_PELWAY_DEV_GIT_EMAIL='' \
   PELWAY_AGENT_TOKEN_PROVIDER='env' PELWAY_AGENT_TOKEN="$ENV_DEV_TOKEN" \
@@ -678,11 +706,14 @@ grep -qF -- 'fetch origin' "$ROOT/env_dev_git_fetch.log" 2>/dev/null ||
   failures+=("env_dev_git_fetch: fetch required a git identity")
 [[ ! -e "$ROOT/env_dev_git_fetch.log.fnox-args" ]] || failures+=("env_dev_git_fetch: fnox was called")
 
-PELWAY_AGENT_TOKEN_PROVIDER='env' PELWAY_AGENT_TOKEN="$ENV_DEV_TOKEN" PELWAY_DEV_GIT_EMAIL='' \
+FAKE_PELWAY_DEV_GIT_EMAIL='' FAKE_GH_USER_DATABASE_ID=42 \
+  PELWAY_AGENT_TOKEN_PROVIDER='env' PELWAY_AGENT_TOKEN="$ENV_DEV_TOKEN" PELWAY_DEV_GIT_EMAIL='' \
   run env_dev_git_commit_derived_email dev git commit -m x
 [[ "$RC" == 0 ]] || failures+=("env_dev_git_commit_derived_email: exit $RC, want 0 ($OUT)")
-grep -qF -- '-c user.email=9+pelway-dev[bot]@users.noreply.github.com' "$ROOT/env_dev_git_commit_derived_email.log" 2>/dev/null ||
+grep -qF -- '-c user.email=42+pelway-dev[bot]@users.noreply.github.com' "$ROOT/env_dev_git_commit_derived_email.log" 2>/dev/null ||
   failures+=("env_dev_git_commit_derived_email: validated app email not used")
+[[ ! -e "$ROOT/env_dev_git_commit_derived_email.log.fnox-args" ]] ||
+  failures+=("env_dev_git_commit_derived_email: fnox was called")
 
 PELWAY_AGENT_TOKEN_PROVIDER='env' PELWAY_AGENT_TOKEN="$ENV_DEV_TOKEN" PELWAY_DEV_GIT_EMAIL='wrong@example.com' \
   run env_mismatched_git_email dev git commit -m x
@@ -714,13 +745,25 @@ PELWAY_AGENT_TOKEN_PROVIDER='env' PELWAY_AGENT_TOKEN_FILE="$ROOT/injected-token"
   failures+=("env_insecure_token_file: gh was called")
 chmod 600 "$ROOT/injected-token"
 
-mkdir "$ROOT/injected-token-dir"
-chmod 600 "$ROOT/injected-token-dir"
-PELWAY_AGENT_TOKEN_PROVIDER='env' PELWAY_AGENT_TOKEN_FILE="$ROOT/injected-token-dir" \
+mkfifo "$ROOT/injected-token-fifo"
+chmod 600 "$ROOT/injected-token-fifo"
+# 種類検査が無い実装では読み取りに成功し、この試験が落ちるように、FIFO へあらかじめデータを入れておく。
+exec {fifo_writer}<>"$ROOT/injected-token-fifo"
+printf '%s' "$ENV_DEV_TOKEN" >&"$fifo_writer"
+PELWAY_AGENT_TOKEN_PROVIDER='env' PELWAY_AGENT_TOKEN_FILE="$ROOT/injected-token-fifo" \
   run env_nonregular_token_file dev pr view 1231 --json number
+exec {fifo_writer}>&-
 [[ "$RC" == 3 ]] || failures+=("env_nonregular_token_file: exit $RC, want 3")
 [[ ! -e "$ROOT/env_nonregular_token_file.log" && ! -e "$ROOT/env_nonregular_token_file.log.validation" ]] ||
   failures+=("env_nonregular_token_file: gh was called")
+
+mkfifo "$ROOT/injected-token-writerless-fifo"
+chmod 600 "$ROOT/injected-token-writerless-fifo"
+RUN_TIMEOUT=10 PELWAY_AGENT_TOKEN_PROVIDER='env' PELWAY_AGENT_TOKEN_FILE="$ROOT/injected-token-writerless-fifo" \
+  run env_writerless_fifo_token_file dev pr view 1231 --json number
+[[ "$RC" == 3 ]] || failures+=("env_writerless_fifo_token_file: exit $RC, want 3")
+[[ ! -e "$ROOT/env_writerless_fifo_token_file.log" && ! -e "$ROOT/env_writerless_fifo_token_file.log.validation" ]] ||
+  failures+=("env_writerless_fifo_token_file: gh was called")
 
 PELWAY_AGENT_TOKEN_PROVIDER='env' PELWAY_AGENT_TOKEN="$ENV_DEV_TOKEN" PELWAY_AGENT_TOKEN_FILE="$ROOT/injected-token" \
   run env_ambiguous_token_source dev pr view 1231 --json number
@@ -747,6 +790,14 @@ FAKE_GH_USER_FAIL=1 FAKE_GH_USER_STDERR="bad credentials $ENV_DEV_TOKEN"   PELWA
 [[ ! -e "$ROOT/env_validation_failed.log" ]] || failures+=("env_validation_failed: target gh was called")
 [[ "$OUT" != *"$ENV_DEV_TOKEN"* ]] || failures+=("env_validation_failed: token printed")
 [[ "$OUT" == *'<秘密>'* || "$OUT" == *'gh?_<秘密>'* ]] || failures+=("env_validation_failed: token was not masked: $OUT")
+
+FAKE_GH_USER_STDERR_ON_SUCCESS='debug: validation warning before result' \
+  PELWAY_AGENT_TOKEN_PROVIDER='env' PELWAY_AGENT_TOKEN="$ENV_DEV_TOKEN" \
+  run env_validation_success_stderr dev pr view 1231 --json number
+[[ "$RC" == 0 ]] || failures+=("env_validation_success_stderr: exit $RC, want 0 ($OUT)")
+expect_log env_validation_success_stderr "ARGS=pr view 1231 --json number"
+grep -qF 'query=query { viewer { login databaseId } }' "$ROOT/env_validation_success_stderr.log.validation" 2>/dev/null ||
+  failures+=("env_validation_success_stderr: validation was not attempted")
 
 FAKE_GH_USER_FAIL=1 \
   PELWAY_AGENT_TOKEN_PROVIDER='env' PELWAY_AGENT_TOKEN="$ENV_REVIEW_TOKEN" \
@@ -802,6 +853,7 @@ for v in agent_env_token agent_gh_token_value agent_gh_token_copy token; do
 done
 expect_log env_review_pr_view "ARGS=pr view 1231 --json number --jq .number"
 [[ ! -e "$ROOT/env_review_pr_view.log.fnox-args" ]] || failures+=("env_review_pr_view: fnox was called")
+expect_no_token_in_env_argv env_review_pr_view "$ENV_REVIEW_TOKEN"
 
 PELWAY_AGENT_FNOX_CONFIG='' PELWAY_AGENT_TOKEN_PROVIDER='env' PELWAY_AGENT_TOKEN="$ENV_QA_TOKEN" \
   run env_qa_issue_view qa issue view 703 --json body --jq .body
@@ -809,6 +861,7 @@ PELWAY_AGENT_FNOX_CONFIG='' PELWAY_AGENT_TOKEN_PROVIDER='env' PELWAY_AGENT_TOKEN
 expect_log env_qa_issue_view "GH_TOKEN=$ENV_QA_TOKEN"
 expect_log env_qa_issue_view "ARGS=issue view 703 --json body --jq .body --repo hatai/Pelway"
 [[ ! -e "$ROOT/env_qa_issue_view.log.fnox-args" ]] || failures+=("env_qa_issue_view: fnox was called")
+expect_no_token_in_env_argv env_qa_issue_view "$ENV_QA_TOKEN"
 
 PELWAY_AGENT_TOKEN_PROVIDER='env' PELWAY_AGENT_TOKEN="$ENV_QA_TOKEN" \
   run env_qa_rejects_api_jq_env qa api repos/hatai/Pelway/issues/1/comments --jq 'env.GH_TOKEN'

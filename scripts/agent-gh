@@ -122,7 +122,8 @@ write_review_hosts() {
   fi
 }
 
-# run_gh <gh の引数...>: GH_TOKEN を付けて gh を呼び、gh の終了コードを返す（#596）。
+# run_gh <gh の引数...>: token があれば GH_TOKEN を付け、空なら hosts.yml の認証だけで gh を呼び、
+# gh の終了コードを返す（#596）。review では token を空にし、一時 hosts.yml で認証する。
 # gh 2.105 以降は、エージェントの環境（AI_AGENT・CLAUDECODE など）で pr view などを呼ぶと、
 # stderr に `gh event listen` の案内（hint: で始まる 1 行と、字下げした続きの行）を毎回出す。
 # 案内を消す環境変数・設定は無い（実測: gh 2.105.0。エージェントの検出に使う環境変数を外すと
@@ -989,8 +990,9 @@ app_token() {
 # databaseId を親に返せず、dev の作者メールを検証済みの App から導けないため。
 # 注入元の変数は起動時に agent-gh 自身の環境から外し、検証に失敗した行は mask_secret_line に通してから出す。
 validate_env_token() {
-  local role_name="$1" expected_login agent_gh_token_value token_file token_fd token_mode token_fd_path
+  local role_name="$1" expected_login agent_gh_token_value token_file
   local agent_gh_validation agent_gh_validation_first rc validation_login validation_database_id validation_extra
+  local validation_err_file validation_stderr_first
   export -n agent_gh_token_value agent_gh_validation agent_gh_validation_first 2>/dev/null || :
   expected_login="pelway-${role_name}[bot]"
   if [[ -n "$agent_env_token" && -n "$agent_env_token_file" ]]; then
@@ -1001,30 +1003,41 @@ validate_env_token() {
   if [[ -n "$agent_env_token" ]]; then
     agent_gh_token_value="$agent_env_token"
   elif [[ -n "$token_file" ]]; then
-    # パスを検査してから開き直すと、その間に差し替えられる。一度開いた fd について
-    # 種類と mode を確かめ、同じ fd から読む。
-    if ! { exec {token_fd}<"$token_file"; } 2>/dev/null; then
-      echo "agent-gh: PELWAY_AGENT_TOKEN_FILE のトークンファイルを読めません" >&2
+    # パスを検査してから開き直すと、その間に差し替えられる。O_NONBLOCK で一度だけ開き、
+    # 開いた fd そのものを fstat して種類と mode を確かめ、同じ fd から読む。
+    # Bash だけでは開いた fd を fstat できないため Python を使う。トークンは stdout の
+    # パイプだけを通り、外部コマンドの argv には載らない。
+    if ! agent_gh_token_value="$(python3 -c '
+import os
+import stat
+import sys
+
+path = sys.argv[1]
+try:
+    fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK)
+except OSError:
+    print("agent-gh: PELWAY_AGENT_TOKEN_FILE のトークンファイルを開けません", file=sys.stderr)
+    sys.exit(1)
+try:
+    st = os.fstat(fd)
+    if not stat.S_ISREG(st.st_mode) or stat.S_IMODE(st.st_mode) != 0o600:
+        print("agent-gh: PELWAY_AGENT_TOKEN_FILE のトークンファイルは通常ファイルで mode 0600 にしてください", file=sys.stderr)
+        sys.exit(1)
+    data = bytearray()
+    while True:
+        chunk = os.read(fd, 65536)
+        if not chunk:
+            break
+        data.extend(chunk)
+except OSError:
+    print("agent-gh: PELWAY_AGENT_TOKEN_FILE のトークンファイルを読めません", file=sys.stderr)
+    sys.exit(1)
+finally:
+    os.close(fd)
+sys.stdout.buffer.write(bytes(data))
+' "$token_file")"; then
       exit 3
     fi
-    token_fd_path="/proc/$$/fd/$token_fd"
-    if [[ ! -f "$token_fd_path" ]]; then
-      exec {token_fd}<&-
-      echo "agent-gh: PELWAY_AGENT_TOKEN_FILE のトークンファイルは通常ファイルで mode 0600 にしてください" >&2
-      exit 3
-    fi
-    token_mode="$(stat -Lc %a -- "$token_fd_path" 2>/dev/null)"
-    if [[ "$token_mode" != 600 ]]; then
-      exec {token_fd}<&-
-      echo "agent-gh: PELWAY_AGENT_TOKEN_FILE のトークンファイルは通常ファイルで mode 0600 にしてください" >&2
-      exit 3
-    fi
-    if ! agent_gh_token_value="$(cat <&$token_fd 2>/dev/null)"; then
-      exec {token_fd}<&-
-      echo "agent-gh: PELWAY_AGENT_TOKEN_FILE のトークンファイルを読めません" >&2
-      exit 3
-    fi
-    exec {token_fd}<&-
   else
     echo "agent-gh: env トークンには PELWAY_AGENT_TOKEN か PELWAY_AGENT_TOKEN_FILE が必要です" >&2
     exit 3
@@ -1040,6 +1053,8 @@ validate_env_token() {
   if [[ "$role_name" == review ]]; then
     write_review_hosts "$agent_gh_token_value"
   fi
+  validation_err_file="$(mktemp)"
+  cleanup_paths+=("$validation_err_file")
   rc=0
   agent_gh_validation="$(
     unset PELWAY_AGENT_TOKEN PELWAY_AGENT_TOKEN_FILE GH_TOKEN GITHUB_TOKEN GH_ENTERPRISE_TOKEN GITHUB_ENTERPRISE_TOKEN token GH_HOST GH_FORCE_TTY
@@ -1049,10 +1064,16 @@ validate_env_token() {
       GH_TOKEN="$agent_gh_token_value"
       export GH_TOKEN
     fi
-    gh api graphql -f 'query=query { viewer { login databaseId } }' --jq '.data.viewer.login + " " + (.data.viewer.databaseId|tostring)' 2>&1
+    gh api graphql -f 'query=query { viewer { login databaseId } }' --jq '.data.viewer.login + " " + (.data.viewer.databaseId|tostring)' 2>"$validation_err_file"
   )" || rc=$?
+  validation_stderr_first=''
+  IFS= read -r validation_stderr_first <"$validation_err_file" || :
+  rm -f "$validation_err_file"
   if ((rc != 0)); then
-    agent_gh_validation_first="${agent_gh_validation%%$'\n'*}"
+    agent_gh_validation_first="$validation_stderr_first"
+    if [[ -z "$agent_gh_validation_first" ]]; then
+      agent_gh_validation_first="${agent_gh_validation%%$'\n'*}"
+    fi
     if [[ -n "$agent_gh_validation_first" ]]; then
       echo "agent-gh: 注入された env トークンを確認できません（GraphQL viewer が失敗: $(mask_secret_line "$agent_gh_validation_first" "$agent_gh_token_value")）" >&2
     else
