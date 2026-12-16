@@ -65,3 +65,15 @@
   確かめ方: lint を一時的に exit 42 にした実際の client で、変更前は `bun run lint`・`mise run client:verify`・`mise run verify-static` がいずれも exit 42 だった。最終形では canary の本体を一時的に exit 42 の偽の実行ファイルへ差し替え、`client:verify` と `verify-static` がいずれも exit 42 だった。fmt・check・test は最小 fixture でそれぞれ exit 1 だった
 - 失敗の筋: wrapper が stderr を捕捉しても利用者へ出さなければ、失敗の原因が分からず、終了コードだけが残る
   確かめ方: wrapper は捕捉した stderr をそのまま `process.stderr` へ書き、Bun が失敗を exit 0 で返す出力を検出したときは `canary-bun: bun が script の起動失敗を exit 0 で返したため失敗として扱う` を添える。回帰試験が stderr の両方を確かめる
+
+## 実装者メモ（round 2）
+
+対象 head: 5414b54cc8b1c430ce42c475389a6db635b49bd5
+
+1. 詰まった箇所: 手順 4: 直接失敗させた lint は `bun run lint`・`mise run client:verify`・`mise run verify-static` のすべてで非 0 に伝わり、報告の症状を再現しなかった。値の合計が 2,092,700 バイトの環境変数で E2BIG を再現すると、stable 1.4.5 と canary 1.5.0 は script 起動失敗を stderr に出しながら status 0 を返した。最初は wrapper 側の stderr 検査で直せると読んだが、実際の client へ同じ環境を載せると外側の `bun run lint` が `node scripts/canary-bun.ts lint` を起動する前に失敗し、wrapper が始まらないことが分かった。そこで verify から package script 経由を外す直し方に変えた。
+2. 曖昧だった文: 「lint（と fmt・check・test の各段）が失敗したら、client:verify と verify-static が 0 以外で終わるようにする。」（12/16 15:0x JST の修正指示）
+3. 仮定と解釈: この文は mise の各段へ新しい並列実行や失敗許容を入れよという意味ではなく、終了コードが消える層を切り分け、その層を検査経路から外すか fail-closed にする意味と解釈した。`bun run lint` では script 本体の起動失敗時に script が始まらず、script 側では直せないため、`client:verify` は `node scripts/canary-bun.ts lint` を直接起動する。wrapper の stderr 検査は `--no-script` が将来効かなくなった場合の防御として残し、通常の lint 指摘まで失敗に拡大しないよう行頭の `error: Failed to run script lint` と `posix_spawn()` の両方に限った。fmt・check・test は package script 起動ではないため、最小 fixture の非 0 伝播の確認に留めた。
+4. 足りなかった情報・検証手段: CI の環境変数の大きさは読めないため、E2BIG は環境変数を載せた直接起動で再現した。sandbox では exec ごとに `/dev/shm` が新しい tmpfs になるため、最終の `mise run verify` は `mkdir -p /dev/shm/p1225-verify` と同じ shell で `TMPDIR=/dev/shm/p1225-verify` を付けて実行した。lint の非 0 伝播は、canary の本体を一時的に exit 42 の偽の実行ファイルへ差し替え、復帰を確かめた上で `client:verify` と `verify-static` の exit 42 を見た。
+5. 改善案: `docs/dev-environment.md` の verify の環境の説明に「sandbox では `/dev/shm` が exec ごとに新しい tmpfs になる。TMPDIR に使うときは verify と同じ shell で作る」を足す。Bun 本体が script 本体の `posix_spawn` 失敗を非 0 に写すかは、upstream への報告を別 Issue で検討する。
+
+使ったスキル: `.agents/skills/implement-issue`、`.agents/skills/write-pull-request`、`.agents/skills/diagnosing-bugs`、`.agents/skills/tdd`（seam: `canary-bun.ts` を CLI プロセスとして起動する境界）、`.agents/skills/pr`、`ja-text-communication`（repo 外。手順の根拠にはしない）
