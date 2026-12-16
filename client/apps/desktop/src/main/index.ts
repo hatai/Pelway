@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { app, BrowserWindow, ipcMain, net, protocol, session } from "electron";
 import { resolveAppAsset } from "./app-protocol";
+import { devLocaleOverride } from "./dev-locale";
 import { registerServerConfigIpc } from "./server-config";
 import {
   APP_ORIGIN,
@@ -18,6 +19,8 @@ import {
 const devServerUrl = app.isPackaged ? undefined : process.env.ELECTRON_RENDERER_URL;
 const trustedOrigin = (devServerUrl && originOf(devServerUrl)) || APP_ORIGIN;
 const rendererDir = join(import.meta.dirname, "../renderer");
+const localeOverride = devLocaleOverride(process.env, app.isPackaged);
+if (localeOverride !== undefined) app.commandLine.appendSwitch("lang", localeOverride);
 
 protocol.registerSchemesAsPrivileged([
   {
