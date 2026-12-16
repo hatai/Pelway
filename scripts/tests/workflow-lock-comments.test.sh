@@ -40,8 +40,8 @@ jobs:
   a:
     steps:
       - name: Checkout
-        # タグ参照。コミット sha は .github/workflows/actions.lock で固定する（v7.0.1）。
-        uses: actions/checkout@v7.0.1
+        # タグ参照。コミット sha は .github/workflows/actions.lock で固定する（v0.0.1）。
+        uses: actions/checkout@v0.0.1
 EOF
 out="$(check_dir "$work/bad")"
 rc=$?
@@ -60,8 +60,8 @@ jobs:
     steps:
       - name: Checkout
         # タグ参照。コミット sha は .github/workflows/actions.lock で固定する。
-        uses: actions/checkout@v7.0.1
-      # semgrep/semgrep:1.186.0 の manifest list の digest（版は v1.186.0）
+        uses: actions/checkout@v0.0.1
+      # semgrep/semgrep:0.0.1 の manifest list の digest（版は v0.0.1）
       - run: echo "actions.lock v1.2.3"
 EOF
 out="$(check_dir "$work/good")"

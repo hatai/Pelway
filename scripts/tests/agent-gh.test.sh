@@ -68,7 +68,7 @@ if [[ "$1 $2" == "token --help" ]]; then
   case "${GH_TOKEN_HELP_MODE:-ok}" in
     absent) printf 'unknown command "token" for "gh"\n' >&2; exit 1 ;;
     missing) exit 127 ;;
-    ok) printf 'gh-token 2.0.10 help\n'; exit 0 ;;
+    ok) printf 'gh-token 0.0.1 help\n'; exit 0 ;;
   esac
 fi
 # FAKE_GH_HINT があれば、gh 2.105 の `gh event listen` の案内（実物の形）を警告・エラーの行と混ぜて
