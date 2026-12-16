@@ -83,7 +83,7 @@ want = {
     ),
     "devin": (
         {"implement": "acpRegistry_devin", "review": "devin_review"},
-        ["swe-2-1-high"],
+        ["swe-2-1-medium"],
     ),
     "codex": (
         {"review": "codex_review"},
