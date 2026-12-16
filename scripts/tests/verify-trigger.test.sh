@@ -471,7 +471,7 @@ rm -rf "$vt"
 # 3 ジョブの steps は --shard <m>/3 の <m> だけが違い、ほかは同じ形である。Action の版は actions.lock から
 # 導出し、step のオブジェクト全文は写さない。ステップの削除・順序の変更・無効化キーの付加・checkout/mise の
 # 入力の変更・cargo のキャッシュの復元は構造検査で検出し、mise の版は setup step から導出して Assert と照合する。
-SCRIPT_TEST_NAMES='Checkout > Setup mise (official action) > Assert mise version > Trust project config > Verify (mise run script-test)'
+SCRIPT_TEST_NAMES='Checkout > Setup mise (official action) > Assert mise version > Trust project config > Allow unprivileged user namespaces > Verify (mise run script-test)'
 for m in 1 2 3; do
   job="script-test-$m"
   want "verify-${job}-name" "$VERIFY" ".jobs[\"$job\"].name" "script-test ($m/3)"
@@ -481,14 +481,15 @@ for m in 1 2 3; do
   want "verify-${job}-timeout" "$VERIFY" ".jobs[\"$job\"][\"timeout-minutes\"]" '15'
   want "verify-${job}-no-strategy" "$VERIFY" ".jobs[\"$job\"] | has(\"strategy\")" 'false'
   want "verify-${job}-no-cache-step" "$VERIFY" "[.jobs[\"$job\"].steps[]? | select((.uses // \"\") | test(\"^actions/cache\"))] | length" '0'
-  want "verify-${job}-step-count" "$VERIFY" ".jobs[\"$job\"].steps | length" '5'
+  want "verify-${job}-step-count" "$VERIFY" ".jobs[\"$job\"].steps | length" '6'
   want "verify-${job}-step-names" "$VERIFY" "[.jobs[\"$job\"].steps[].name] | join(\" > \")" "$SCRIPT_TEST_NAMES"
   want "verify-${job}-no-disable-step-keys" "$VERIFY" "[.jobs[\"$job\"].steps[] | select(has(\"if\") or has(\"continue-on-error\") or has(\"shell\") or has(\"working-directory\") or has(\"env\"))] | length" '0'
   want "verify-${job}-checkout-keys" "$VERIFY" ".jobs[\"$job\"].steps[0] | keys | sort | join(\",\")" 'name,uses,with'
   want "verify-${job}-mise-keys" "$VERIFY" ".jobs[\"$job\"].steps[1] | keys | sort | join(\",\")" 'name,uses,with'
   want "verify-${job}-assert-keys" "$VERIFY" ".jobs[\"$job\"].steps[2] | keys | sort | join(\",\")" 'name,run'
   want "verify-${job}-trust-keys" "$VERIFY" ".jobs[\"$job\"].steps[3] | keys | sort | join(\",\")" 'name,run'
-  want "verify-${job}-script-test-keys" "$VERIFY" ".jobs[\"$job\"].steps[4] | keys | sort | join(\",\")" 'name,run'
+  want "verify-${job}-userns-keys" "$VERIFY" ".jobs[\"$job\"].steps[4] | keys | sort | join(\",\")" 'name,run'
+  want "verify-${job}-script-test-keys" "$VERIFY" ".jobs[\"$job\"].steps[5] | keys | sort | join(\",\")" 'name,run'
   want "verify-${job}-checkout-uses" "$VERIFY" ".jobs[\"$job\"].steps[0].uses" "$CHECKOUT_ACTION"
   want "verify-${job}-checkout-inputs" "$VERIFY" ".jobs[\"$job\"].steps[0].with | (.[\"fetch-depth\"] == 0 and .[\"persist-credentials\"] == false and ((keys | sort | join(\",\")) == \"fetch-depth,persist-credentials\"))" 'true'
   want "verify-${job}-mise-uses" "$VERIFY" ".jobs[\"$job\"].steps[] | select(.name == \"Setup mise (official action)\") | .uses" "$MISE_ACTION"
@@ -496,15 +497,18 @@ for m in 1 2 3; do
   setup_version="$(JOB="$job" yq -r '.jobs[env(JOB)].steps[] | select(.name == "Setup mise (official action)") | .with.version' "$VERIFY")"
   want "verify-${job}-assert-run" "$VERIFY" ".jobs[\"$job\"].steps[] | select(.name == \"Assert mise version\") | .run" "bash scripts/assert-mise-version.sh ${setup_version#v}"
   want "verify-${job}-trust-run" "$VERIFY" ".jobs[\"$job\"].steps[] | select(.name == \"Trust project config\") | .run" 'mise trust'
+  want "verify-${job}-userns-run" "$VERIFY" ".jobs[\"$job\"].steps[] | select(.name == \"Allow unprivileged user namespaces\") | .run" 'sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0'
   want "verify-${job}-script-test-run" "$VERIFY" ".jobs[\"$job\"].steps[] | select(.name == \"Verify (mise run script-test)\") | .run" "mise run script-test -- --shard $m/3"
 done
 want verify-script-test-steps-same "$VERIFY" \
   '[.jobs["script-test-1"].steps, .jobs["script-test-2"].steps, .jobs["script-test-3"].steps] | map(tojson | sub("--shard [0-9]+/[0-9]+"; "--shard <m>/<n>")) | unique | length' '1'
+want verify-userns-only-script-test "$VERIFY" \
+  '[.jobs | to_entries[] | select(.key | test("^script-test-") | not) | .value.steps[]? | select(.name == "Allow unprivileged user namespaces")] | length' '0'
 # 陰性: 実行に効く step キー（例: timeout-minutes）が 3 シャードすべてにそろって入っても、
 # キー集合の検査で落ちる。シャード間の同一性だけではこの変異を検出できない。
 vs="$(mktemp -d)"
-yq '(.jobs["script-test-1"].steps[4]["timeout-minutes"] = 1) | (.jobs["script-test-2"].steps[4]["timeout-minutes"] = 1) | (.jobs["script-test-3"].steps[4]["timeout-minutes"] = 1)' "$VERIFY" >"$vs/shard-timeout.yml"
-expect_detected "script-test の Verify step への timeout-minutes" "$vs/shard-timeout.yml" '.jobs["script-test-1"].steps[4] | keys | sort | join(",")' 'name,run'
+yq '(.jobs["script-test-1"].steps[5]["timeout-minutes"] = 1) | (.jobs["script-test-2"].steps[5]["timeout-minutes"] = 1) | (.jobs["script-test-3"].steps[5]["timeout-minutes"] = 1)' "$VERIFY" >"$vs/shard-timeout.yml"
+expect_detected "script-test の Verify step への timeout-minutes" "$vs/shard-timeout.yml" '.jobs["script-test-1"].steps[5] | keys | sort | join(",")' 'name,run'
 rm -rf "$vs"
 
 # 集約ジョブが needs の 6 ジョブの結果を伝えること: Check results の run を workflow から取り出し、結果の組合せを与えて実際に実行する。

@@ -481,6 +481,9 @@ jobs:
       - name: Trust project config
         run: mise trust
 
+      - name: Allow unprivileged user namespaces
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+
       - name: Verify (mise run script-test)
         run: mise run script-test -- --shard 1/3
 
@@ -517,6 +520,9 @@ jobs:
       - name: Trust project config
         run: mise trust
 
+      - name: Allow unprivileged user namespaces
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+
       - name: Verify (mise run script-test)
         run: mise run script-test -- --shard 2/3
 
@@ -552,6 +558,9 @@ jobs:
 
       - name: Trust project config
         run: mise trust
+
+      - name: Allow unprivileged user namespaces
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
 
       - name: Verify (mise run script-test)
         run: mise run script-test -- --shard 3/3

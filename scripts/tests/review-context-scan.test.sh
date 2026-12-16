@@ -46,6 +46,20 @@ FIXTURE
 run_case claude_clean 0 "$tmp/claude-clean.jsonl" claude
 need claude_clean 'result=clean'
 
+python3 - "$tmp/claude-clean.jsonl" "$tmp/claude-brackets-in-string.jsonl" <<'PY'
+import json
+import sys
+
+with open(sys.argv[1]) as f:
+    lines = f.read().splitlines()
+obj = json.loads(lines[0])
+obj["attachment"]["files"][0]["content"] = "[" * 5000 + "{" * 5000
+with open(sys.argv[2], "w") as f:
+    f.write(json.dumps(obj, separators=(",", ":")) + "\n" + "\n".join(lines[1:]) + "\n")
+PY
+run_case claude_brackets_in_string 0 "$tmp/claude-brackets-in-string.jsonl" claude
+need claude_brackets_in_string 'result=clean'
+
 cat >"$tmp/claude-no-instructions.jsonl" <<FIXTURE
 {"type":"attachment","cwd":"$WS","attachment":{"type":"skill_listing","names":["review-pr"],"digests":["d1"]}}
 FIXTURE
@@ -134,6 +148,17 @@ PY
 run_case malformed_deep_json 2 "$tmp/deep-json.jsonl" claude
 need malformed_deep_json '入れ子が深すぎます'
 if grep -qF 'result=clean' <<<"$REPLY_OUT"; then failures+=('malformed_deep_json: clean was printed'); fi
+
+python3 - "$tmp/deep-json-boundary.jsonl" <<'PY'
+import sys
+
+n = 1001
+with open(sys.argv[1], "w") as f:
+    f.write("[" * n + "]" * n + "\n")
+PY
+run_case malformed_deep_json_boundary 2 "$tmp/deep-json-boundary.jsonl" claude
+need malformed_deep_json_boundary '入れ子が深すぎます'
+if grep -qF 'result=clean' <<<"$REPLY_OUT"; then failures+=('malformed_deep_json_boundary: clean was printed'); fi
 
 cp "$tmp/claude-clean.jsonl" "$tmp/claude-shape-list.jsonl"
 printf '[]\n' >>"$tmp/claude-shape-list.jsonl"

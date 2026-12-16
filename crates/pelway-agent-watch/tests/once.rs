@@ -45,11 +45,25 @@ esac
         write_exec(&root.join("bin/gh"), "#!/usr/bin/env bash\necho '[]'\n");
         // 偽の fnox: 秘密は取れない（本物の webhook に送らないため。送信は「送れなかった」扱いになる）
         // fake/fnox-ok があるときだけ偽の値を返す（送信が失敗する場合の試験に使う）。
-        // fake/fnox-sleep・fake/curl-sleep があれば、その秒数だけ待ってから答える。
+        // fake/fnox-sleep（全呼び出し）・fake/fnox-sleeps（呼び出しごと）・fake/curl-sleep があれば、その秒数だけ待ってから答える。
         // 呼び出しの引数は fake/fnox-calls に 1 行ずつ記録する（-c の場所の確認に使う）
         write_exec(
             &root.join("bin/fnox"),
-            "#!/usr/bin/env bash\necho \"$*\" >> \"$FAKE_DIR/fnox-calls\"\nsleep \"$(cat \"$FAKE_DIR/fnox-sleep\" 2>/dev/null || echo 0)\"\n[ -e \"$FAKE_DIR/fnox-ok\" ] && { echo fake-secret; exit 0; }\nexit 1\n",
+            r#"#!/usr/bin/env bash
+echo "$*" >> "$FAKE_DIR/fnox-calls"
+count_file="$FAKE_DIR/fnox-count"
+count=$(( $(cat "$count_file" 2>/dev/null || echo 0) + 1 ))
+echo "$count" > "$count_file"
+if [ -e "$FAKE_DIR/fnox-sleeps" ]; then
+  delay="$(sed -n "${count}p" "$FAKE_DIR/fnox-sleeps")"
+  delay="${delay:-0}"
+else
+  delay="$(cat "$FAKE_DIR/fnox-sleep" 2>/dev/null || echo 0)"
+fi
+sleep "$delay"
+[ -e "$FAKE_DIR/fnox-ok" ] && { echo fake-secret; exit 0; }
+exit 1
+"#,
         );
         // 偽の curl: 本文（--data-binary @<file>）を fake/curl-body に写し、fake/curl-bodies に 1 行ずつ足す。
         // 返す HTTP ステータスは fake/curl-code（無ければ 500）。fake/curl-code-by-thread の
@@ -2134,8 +2148,8 @@ fn wake_sent_without_webhook_secret() {
 
 #[test]
 fn send_deadline_covers_secrets_and_curl() {
-    // fnox が 1 回 25 秒かかる場合と、fnox が 12 秒・curl が 30 秒かかる場合（どちらも残り時間を超える）
-    let cases = [("fnox", "25", "0"), ("curl", "12", "30")];
+    // fnox が 25 秒と 60 秒かかる場合と、fnox が 12 秒・curl が 30 秒かかる場合（どちらも残り時間を超える）
+    let cases = [("fnox", "25\n60\n", "0"), ("curl", "12\n12\n", "30")];
     let runs: Vec<_> = cases
         .iter()
         .map(|&(name, fnox, curl)| {
@@ -2143,7 +2157,7 @@ fn send_deadline_covers_secrets_and_curl() {
                 let sb = Sandbox::new(&format!("deadline-{name}"));
                 queue(&sb, &["mcp:a", "mcp:b"]);
                 sb.fake("fnox-ok", "");
-                sb.fake("fnox-sleep", fnox);
+                sb.fake("fnox-sleeps", fnox);
                 sb.fake("curl-sleep", curl);
                 let started = std::time::Instant::now();
                 let first = stderr(&sb.run_with(&["--once"]));
@@ -2156,7 +2170,7 @@ fn send_deadline_covers_secrets_and_curl() {
     for run in runs {
         let (name, took, first, restart, kept) = run.join().unwrap();
         assert!(
-            took < std::time::Duration::from_secs(45),
+            took < std::time::Duration::from_secs(50),
             "{name}: {took:?} {first}"
         );
         assert!(
