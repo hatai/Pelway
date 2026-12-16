@@ -103,7 +103,7 @@ jobs:
       # エントリをそのまま復元する。schedule の run は復元のみで保存しない（Action の既定）。
       - name: Setup mbx cache (mr-boxington-action)
         id: mbx
-        uses: jdx/mr-boxington-action@v1.10.0
+        uses: jdx/mr-boxington-action@v1.10.1
         with:
           cache-key-suffix: ${{ github.job }}
           cache-generation: v1-${{ github.job }}

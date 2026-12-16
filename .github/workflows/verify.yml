@@ -275,7 +275,7 @@ jobs:
       - name: Setup mbx cache (mr-boxington-action)
         id: mbx
         if: steps.docs_only.outputs.skip != 'true'
-        uses: jdx/mr-boxington-action@v1.10.0
+        uses: jdx/mr-boxington-action@v1.10.1
         with:
           cache-key-suffix: ${{ github.job }}
           cache-generation: v1-${{ github.job }}
@@ -385,7 +385,7 @@ jobs:
       - name: Setup mbx cache (mr-boxington-action)
         id: mbx
         if: steps.docs_only.outputs.skip != 'true'
-        uses: jdx/mr-boxington-action@v1.10.0
+        uses: jdx/mr-boxington-action@v1.10.1
         with:
           cache-key-suffix: ${{ github.job }}
           cache-generation: v1-${{ github.job }}
