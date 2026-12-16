@@ -22,6 +22,7 @@
 # 黙ったフォールバックを防ぐため）。一時ディレクトリは終了時に消す。
 # qa は許可リスト方式で、comment と読み取り専用の issue view / pr view / pr diff / pr checks / api だけを通す。それ以外の呼び出し（ラベル・Approve・マージ・編集・削除、api の書き込み指定など）はトークン発行前に終了コード 2 で拒否する。
 # dev の gh 経路も許可リスト方式で、Git Data API の書き込み・GraphQL mutation・auth token などはトークン発行前に終了コード 2 で拒否する（#684）。
+# workflow_dispatch は #1030 の replay 評価用に、pullfrog.yml へ ref=main を 1 つ付けた POST だけを許し、workflow id 指定・endpoint の placeholder と query・main 以外の ref・`ref` と `inputs[名前]` 以外の field・--input は拒否する。inputs の中身は検査しないため、main の workflow が受け取る prompt は任意である。
 # dev issue rewrite は、書き換えに失敗したとき・読み直した本文と渡した本文の一致を確認できなかったときはコメントを付けない（本文かコメントが空の
 # ときは何も送らずに拒む）。本文とコメントは一時ファイルに写してから検査し、その写しを送る。読み直した本文は、gh の --jq が
 # 足す末尾の改行を除いてバイト単位で比べる。
@@ -340,26 +341,48 @@ issue_rewrite() {
 # これは事故防止の追加策で、攻撃者への境界ではない。防御の境界は GitHub の ruleset と必須チェックにある。
 # api は GET と、運用で使う限定的な POST/PATCH だけを許し、Git Data API の書き込みと GraphQL mutation は拒否する。
 dev_reject_gh() {
-  echo "agent-gh: dev の gh 経路ではこの呼び出しは許可されていません（#684。Git Data API の書き込み・GraphQL mutation・auth token は拒否）" >&2
+  echo "agent-gh: dev の gh 経路ではこの呼び出しは許可されていません（#684。Git Data API の書き込み・GraphQL mutation・auth token は拒否。workflow_dispatch は pullfrog.yml の ref=main のみ許可）" >&2
   exit 2
+}
+
+dev_dispatch_field_shape_allowed() {
+  local field="$1"
+  [[ "$field" == ref=* ]] && return 0
+  [[ "$field" =~ ^inputs\[[A-Za-z0-9_-]+\]= ]]
 }
 
 dev_check_api() {
   local endpoint="" method="" a writeish=0 graphql_input=0 graphql_query="" compact
+  local input_file=0 ref_count=0 ref_value="" dispatch_field_invalid=0 endpoint_placeholder=0 endpoint_query=0 field
   while (($#)); do
     a="$1"; shift
     case "$a" in
       -X|--method) (($#)) || dev_reject_gh; method="${1^^}"; shift ;;
       --method=*) method="${a#--method=}"; method="${method^^}" ;;
-      --input) writeish=1; graphql_input=1; (($#)) || dev_reject_gh; shift ;;
-      --input=*) writeish=1; graphql_input=1 ;;
+      --input) writeish=1; graphql_input=1; input_file=1; (($#)) || dev_reject_gh; shift ;;
+      --input=*) writeish=1; graphql_input=1; input_file=1 ;;
       -f|--field|-F|--raw-field)
         writeish=1
         (($#)) || dev_reject_gh
-        [[ "$1" == query=* ]] && graphql_query="${1#query=}"
+        field="$1"
+        [[ "$field" == query=* ]] && graphql_query="${field#query=}"
+        if [[ "$field" == ref=* ]]; then
+          ((ref_count += 1))
+          ref_value="${field#ref=}"
+        elif ! dev_dispatch_field_shape_allowed "$field"; then
+          dispatch_field_invalid=1
+        fi
         shift ;;
-      --field=query=*|--raw-field=query=*) writeish=1; graphql_query="${a#*=query=}" ;;
-      --field=*|--raw-field=*) writeish=1 ;;
+      --field=*|--raw-field=*)
+        writeish=1
+        field="${a#--*=}"
+        [[ "$field" == query=* ]] && graphql_query="${field#query=}"
+        if [[ "$field" == ref=* ]]; then
+          ((ref_count += 1))
+          ref_value="${field#ref=}"
+        elif ! dev_dispatch_field_shape_allowed "$field"; then
+          dispatch_field_invalid=1
+        fi ;;
       --hostname|--hostname=*) dev_reject_gh ;;
       --jq|-q|--template|-t|-H|--header|--header=*|--jq=*|--template=*)
         case "$a" in
@@ -375,6 +398,8 @@ dev_check_api() {
   done
   [[ -n "$endpoint" ]] || dev_reject_gh
   [[ "$endpoint" != *://* ]] || dev_reject_gh
+  [[ "$endpoint" == *\?* ]] && endpoint_query=1
+  [[ "$endpoint" == *'{owner}'* || "$endpoint" == *'{repo}'* ]] && endpoint_placeholder=1
   endpoint="/${endpoint#/}"
   endpoint="${endpoint%%\?*}"
   # gh は {owner}/{repo} をリポジトリに解決する。agent-gh は対象を hatai/Pelway に固定しているため、
@@ -402,6 +427,14 @@ dev_check_api() {
     GET|HEAD) return 0 ;;
   esac
   case "$method $endpoint" in
+    "POST /repos/hatai/Pelway/actions/workflows/pullfrog.yml/dispatches")
+      ((endpoint_placeholder == 0)) || dev_reject_gh
+      ((endpoint_query == 0)) || dev_reject_gh
+      ((input_file == 0)) || dev_reject_gh
+      ((dispatch_field_invalid == 0)) || dev_reject_gh
+      ((ref_count == 1)) || dev_reject_gh
+      [[ "$ref_value" == main ]] || dev_reject_gh
+      ;;
     "POST /repos/hatai/Pelway/issues"|"POST /repos/hatai/Pelway/milestones"|"POST /repos/hatai/Pelway/issues/"*"/comments"|"PATCH /repos/hatai/Pelway/issues/"*|"PATCH /repos/hatai/Pelway/pulls/"*|"POST /repos/hatai/Pelway/pulls/"*"/comments/"*"/replies"|"POST /repos/hatai/Pelway/actions/runs/"*"/rerun"|"POST /repos/hatai/Pelway/actions/runs/"*"/rerun-failed-jobs") ;;
     *) dev_reject_gh ;;
   esac
@@ -451,7 +484,7 @@ help() {
     "git push は、同じ pre-push フックで、送るブランチの木が mise run verify が成功したときに残す印と一致するか（差が docs/worklogs/ の下だけか）を確かめる。印が無ければ止める。確かめずに通すときは PELWAY_AGENT_SKIP_VERIFY_GATE=1（通したことを標準エラーに出す）。" \
     "dev の git push は、同じ pre-push フックで Git が送るブランチの更新ごとに差分を scripts/pr-size.sh で測り、上限（追加 800 行・削除 2000 行）を超えたら、接続先の GitHub リポジトリの PR に hatai の未編集の、本文先頭が <!-- pr-size-exception tree=<送る head の tree SHA> --> のコメントがあるときだけ通す（--dry-run の試行も同じ検査を通る）。" \
     "qa は dev / review と違い PELWAY_AGENT_FNOX_CONFIG に既定値を持ちません（~/.config/pelway-agent-qa/fnox.toml を指してください）。" \
-    "dev の gh 経路は許可リストです。api の GET、読み取りの GraphQL query、限定的な Issue/PR/workflow の POST/PATCHだけを許し、Git Data API の書き込み・GraphQL mutation・auth token はトークン発行前に拒否します（事故防止。防御の境界は GitHub ruleset）。" \
+    "dev の gh 経路は許可リストです。api の GET、読み取りの GraphQL query、限定的な Issue/PR/workflow の POST/PATCHだけを許し、Git Data API の書き込み・GraphQL mutation・auth token はトークン発行前に拒否します（事故防止。防御の境界は GitHub ruleset）。workflow_dispatch は #1030 の replay 評価用に、POST /repos/hatai/Pelway/actions/workflows/pullfrog.yml/dispatches で ref=main を 1 つ付けた形だけを許します。workflow id 指定・別 workflow・endpoint の placeholder と query・main 以外の ref・ref なし・ref の重複・ref と inputs[名前] 以外の field・--input は拒否します。inputs の中身は検査しないため、main の workflow が受け取る prompt は任意です。" \
     "dev issue rewrite は、gh issue edit で本文を書き換えたあと読み直し、渡した本文（--body-file）と同じときだけ --comment-file の文でコメントを付けます。書き換えに失敗したとき・読み直した本文と渡した本文の一致を確認できなかったときはコメントを付けません。本文とコメントはファイルで渡します（片方だけ - で標準入力）。本文かコメントのどちらかが空（空白だけを含む）のときは何も送らず終了コード 2 です。本文とコメントは一時ファイルに写してから検査し、その写しを gh に渡します。読み直した本文は、gh の --jq が足す末尾の改行を除いて、渡した本文とバイト単位で比べます。" \
     "非 ASCII の文字列は argv 経由で渡せません（\\uXXXX に潰れます）。--body-file / api --input / git commit -F などファイル経由で渡してください（review 名義ではファイル指定は拒否されるため --body-file - の標準入力）。" \
     "終了コード: 2 = 役割・引数の誤り（qa の許可外の呼び出しと dev issue rewrite の空の入力を含む）、3 = トークンを取れない、4 = 署名の付け替えに失敗、5 = 引数に \\uXXXX エスケープ混入、6 = 読み直した Issue 本文と渡した本文の一致を確認できなかった（コメントは付かない）、7 = review 名義で許可されていない呼び出し、それ以外は gh / git の終了コード"

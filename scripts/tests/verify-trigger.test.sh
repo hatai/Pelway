@@ -19,6 +19,18 @@ VERIFY="$ROOT/.github/workflows/verify.yml"
 SECSCAN="$ROOT/.github/workflows/security-scan.yml"
 NIGHTLY="$ROOT/.github/workflows/nightly.yml"
 failures=()
+# shellcheck source=scripts/tests/actions-lock.sh
+. "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/actions-lock.sh"
+
+# Action の版の正本は actions.lock。テストへ版を写さず、workflow ごとの lock エントリから導出する。
+DYNAMIC_CI_ACTION="$(locked_action "$ROOT" .github/workflows/verify.yml trunk-io/dynamic-ci)"
+MBX_ACTION="$(locked_action "$ROOT" .github/workflows/verify.yml jdx/mr-boxington-action)"
+NIGHTLY_MBX_ACTION="$(locked_action "$ROOT" .github/workflows/nightly.yml jdx/mr-boxington-action)"
+CHECKOUT_ACTION="$(locked_action "$ROOT" .github/workflows/verify.yml actions/checkout)"
+MISE_ACTION="$(locked_action "$ROOT" .github/workflows/verify.yml jdx/mise-action)"
+for spec in dynamic-ci:"$DYNAMIC_CI_ACTION" mbx:"$MBX_ACTION" nightly-mbx:"$NIGHTLY_MBX_ACTION" checkout:"$CHECKOUT_ACTION" mise:"$MISE_ACTION"; do
+  [[ "${spec#*:}" =~ ^[^@[:space:]]+@[^[:space:]]+$ ]] || failures+=("actions.lock から ${spec%%:*} の uses を導出できない: ${spec#*:}")
+done
 
 want() {
   # want <name> <file> <yq-expression> <expected>
@@ -80,7 +92,7 @@ want verify-dynamic-permissions "$VERIFY" \
 want verify-dynamic-outputs "$VERIFY" \
   '.jobs["dynamic-ci"].outputs | (.lint == "${{ steps.dynamic-ci.outputs.lint }}" and .test == "${{ steps.dynamic-ci.outputs.test }}" and ((keys | sort | join(",")) == "lint,test"))' 'true'
 want verify-dynamic-action "$VERIFY" \
-  '.jobs["dynamic-ci"].steps[] | select(.id == "dynamic-ci") | .uses' 'trunk-io/dynamic-ci@v0.1.14'
+  '.jobs["dynamic-ci"].steps[] | select(.id == "dynamic-ci") | .uses' "$DYNAMIC_CI_ACTION"
 want verify-dynamic-job-keys "$VERIFY" \
   '.jobs["dynamic-ci"].steps[] | select(.id == "dynamic-ci") | .with["job-keys"]' 'lint,test'
 want verify-lint-needs "$VERIFY" '.jobs.lint.needs' '[dynamic-ci]'
@@ -91,23 +103,7 @@ want verify-check-results-present "$VERIFY" \
   '[.jobs.verify.steps[]? | select(.name == "Check results")] | length' '1'
 want verify-check-results-no-if "$VERIFY" \
   '.jobs.verify.steps[] | select(.name == "Check results") | has("if")' 'false'
-# Check results の run は期待する本文と厳密に照合し、さらに下の aggregate_* のケースで結果の組合せを与えて実際に実行する。
-CHECK_RESULTS_RUN="$(cat <<'EOF'
-results="static=$STATIC_RESULT lint=$LINT_RESULT test=$TEST_RESULT script-test=$SCRIPT_TEST_1_RESULT,$SCRIPT_TEST_2_RESULT,$SCRIPT_TEST_3_RESULT"
-echo "$results"
-if [ "$STATIC_RESULT" != "success" ]; then
-  echo "::error::検査ジョブが成功していません（$results）"
-  exit 1
-fi
-for result in "$LINT_RESULT" "$TEST_RESULT" "$SCRIPT_TEST_1_RESULT" "$SCRIPT_TEST_2_RESULT" "$SCRIPT_TEST_3_RESULT"; do
-  if [ "$result" != "success" ] && [ "$result" != "skipped" ]; then
-    echo "::error::検査ジョブが成功していません（$results）"
-    exit 1
-  fi
-done
-EOF
-)"
-want verify-check-results-run "$VERIFY" '.jobs.verify.steps[] | select(.name == "Check results") | .run' "$CHECK_RESULTS_RUN"
+# Check results の run は本文を複写せず、下の aggregate_* のケースで workflow から取り出して実際に実行する。
 want verify-aggregate-needs "$VERIFY" '.jobs.verify.needs | sort' '[lint, script-test-1, script-test-2, script-test-3, static, test]'
 want verify-check-results-env "$VERIFY" \
   '.jobs.verify.steps[] | select(.name == "Check results") | .env | (.STATIC_RESULT == "${{ needs.static.result }}" and .LINT_RESULT == "${{ needs.lint.result }}" and .TEST_RESULT == "${{ needs.test.result }}" and .SCRIPT_TEST_1_RESULT == "${{ needs['"'"'script-test-1'"'"'].result }}" and .SCRIPT_TEST_2_RESULT == "${{ needs['"'"'script-test-2'"'"'].result }}" and .SCRIPT_TEST_3_RESULT == "${{ needs['"'"'script-test-3'"'"'].result }}" and ((keys | sort | join(",")) == "LINT_RESULT,SCRIPT_TEST_1_RESULT,SCRIPT_TEST_2_RESULT,SCRIPT_TEST_3_RESULT,STATIC_RESULT,TEST_RESULT"))' 'true'
@@ -156,12 +152,173 @@ want_step_if verify-test-conditional-upload test 'Upload Test Results to Trunk' 
 want_step_if verify-lint-always-verify lint 'Verify (mise run verify-lint)' 'null'
 want_step_if verify-test-conditional-verify test 'Verify (mise run test)' "$DOCS_SKIP_IF"
 
-# skip=false のとき従来の検査・skip=true のとき代替の検査が動くことは run の厳密一致で pin する。部分一致では env の値の変更・
-# || true の追加・Detect の出力の差し替え（要求文字列はコメントに残す）で clippy・nextest を抜けられる。env（キー集合と値）と無効化キー（if/shell/working-directory/continue-on-error）の不在も pin する。
-want_step_run_exact() { local got; got="$(JOB="$2" STEP="$3" yq -r '([.jobs[env(JOB)].steps[] | select(.name == env(STEP)) | .run])[0] | @base64' "$VERIFY")"; [[ "$got" == "$4" ]] || failures+=("$1: run does not exactly match the pinned shape"); }
+# skip=false のとき従来の検査・skip=true のとき代替の検査が動くことは、run をテストへ写さず
+# workflow から取り出して stub の mise・git で実行して確かめる。env（キー集合と値）と無効化キー
+# （if/shell/working-directory/continue-on-error）の不在は構造検査で確かめる。
+step_run() {
+  # step_run <file> <job> <step-name>: 指定 step の run を正本の workflow から取り出す。
+  local file="$1" job="$2" step="$3"
+  JOB="$job" STEP="$step" yq -r '([.jobs[env(JOB)].steps[] | select(.name == env(STEP)) | .run])[0] // ""' "$file"
+}
 want_step_env_exact() { local got; got="$(JOB="$2" STEP="$3" yq -r '([.jobs[env(JOB)].steps[] | select(.name == env(STEP)) | .env])[0] // {} | ((.DOCS_ONLY_SKIP == "${{ steps.docs_only.outputs.skip }}") and ((keys | length) == 1))' "$VERIFY")"; [[ "$got" == "true" ]] || failures+=("$1: env is not exactly {DOCS_ONLY_SKIP: steps.docs_only.outputs.skip}"); }
 want_step_no_disable_keys() { local got; got="$(JOB="$2" STEP="$3" yq -r '([.jobs[env(JOB)].steps[] | select(.name == env(STEP))])[0] | (has("if") or has("shell") or has("working-directory") or has("continue-on-error"))' "$VERIFY")"; [[ "$got" == "false" ]] || failures+=("$1: disabling key present (if/shell/working-directory/continue-on-error)"); }
-want_step_run_exact verify-lint-verify-run-exact lint 'Verify (mise run verify-lint)' 'aWYgW1sgIiRET0NTX09OTFlfU0tJUCIgPT0gInRydWUiIF1dOyB0aGVuCiAgbWlzZSBydW4gZm10LWNoZWNrCiAgbWlzZSBydW4gdG9vbGNoYWluLWNoZWNrCiAgbWlzZSBydW4gaGstdmFsaWRhdGUKZWxzZQogIG1pc2UgcnVuIHZlcmlmeS1saW50CmZpCg=='; want_step_run_exact verify-test-verify-run-exact test 'Verify (mise run test)' 'bWlzZSBydW4gdGVzdA=='; want_step_run_exact verify-lint-detect-run-exact lint 'Detect docs-only changes' 'c2NyaXB0X2ZpbGU9IiQobWt0ZW1wKSIKaWYgZ2l0IHNob3cgIiRCQVNFX1NIQTpzY3JpcHRzL2NpLWRvY3Mtb25seS1jaGFuZ2VzIiA+IiRzY3JpcHRfZmlsZSIgMj4vZGV2L251bGw7IHRoZW4KICAjIEhFQUQg44GvIGFjdGlvbnMvY2hlY2tvdXQg44GM5Y+W44Gj44Gm44GN44Gf44Oe44O844K457WQ5p6c44CCYmFzZS4uLmhlYWQg44Gu5beu5YiG44GvIFBSIOWBtOOBrgogICMg5bqn5qiZ44Gn44CB5qSc5p+744GZ44KL44OE44Oq44O844Go44Ga44KM44GG44KL44Gf44KB44CBc2NyaXB0IOWBtOOBp+ODnuODvOOCuOe1kOaenOOBqOOBrueFp+WQiOOCguihjOOBhuOAggogIGJhc2ggIiRzY3JpcHRfZmlsZSIgXAogICAgLS1ldmVudC1uYW1lICIkRVZFTlRfTkFNRSIgXAogICAgLS1iYXNlLXNoYSAiJEJBU0VfU0hBIiBcCiAgICAtLWhlYWQtc2hhICIkSEVBRF9TSEEiIFwKICAgIC0tbWVyZ2Utc2hhICIkKGdpdCByZXYtcGFyc2UgSEVBRCkiID4+ICIkR0lUSFVCX09VVFBVVCIKZWxzZQogIGVjaG8gImNpLWRvY3Mtb25seS1jaGFuZ2VzOiBiYXNlIOOBqyBzY3JpcHQg44GM54Sh44GE44Gf44KBIGZ1bGwg5a6f6KGM44Gr5YCS44GZIiA+JjIKICBlY2hvICJza2lwPWZhbHNlIiA+PiAiJEdJVEhVQl9PVVRQVVQiCmZpCg=='; want_step_run_exact verify-test-detect-run-exact test 'Detect docs-only changes' 'c2NyaXB0X2ZpbGU9IiQobWt0ZW1wKSIKaWYgZ2l0IHNob3cgIiRCQVNFX1NIQTpzY3JpcHRzL2NpLWRvY3Mtb25seS1jaGFuZ2VzIiA+IiRzY3JpcHRfZmlsZSIgMj4vZGV2L251bGw7IHRoZW4KICAjIEhFQUQg44GvIGFjdGlvbnMvY2hlY2tvdXQg44GM5Y+W44Gj44Gm44GN44Gf44Oe44O844K457WQ5p6c44CCYmFzZS4uLmhlYWQg44Gu5beu5YiG44GvIFBSIOWBtOOBrgogICMg5bqn5qiZ44Gn44CB5qSc5p+744GZ44KL44OE44Oq44O844Go44Ga44KM44GG44KL44Gf44KB44CBc2NyaXB0IOWBtOOBp+ODnuODvOOCuOe1kOaenOOBqOOBrueFp+WQiOOCguihjOOBhuOAggogIGJhc2ggIiRzY3JpcHRfZmlsZSIgXAogICAgLS1ldmVudC1uYW1lICIkRVZFTlRfTkFNRSIgXAogICAgLS1iYXNlLXNoYSAiJEJBU0VfU0hBIiBcCiAgICAtLWhlYWQtc2hhICIkSEVBRF9TSEEiIFwKICAgIC0tbWVyZ2Utc2hhICIkKGdpdCByZXYtcGFyc2UgSEVBRCkiID4+ICIkR0lUSFVCX09VVFBVVCIKZWxzZQogIGVjaG8gImNpLWRvY3Mtb25seS1jaGFuZ2VzOiBiYXNlIOOBqyBzY3JpcHQg44GM54Sh44GE44Gf44KBIGZ1bGwg5a6f6KGM44Gr5YCS44GZIiA+JjIKICBlY2hvICJza2lwPWZhbHNlIiA+PiAiJEdJVEhVQl9PVVRQVVQiCmZpCg=='
+
+# mise_commands_for <run> <skip>: run を stub の mise だけが見える PATH で実行し、
+# 呼ばれた `mise ...` の引数を `<個数>:<shell quote した引数列>` の 1 行ずつ返す。
+# 個数と quote を残すのは、`mise run verify-lint` と `mise "run verify-lint"` を区別するため。
+# 観測するのはコマンド列という外部効果であって shell の文面ではない。
+mise_commands_for() {
+  local run="$1" skip="$2" dir log rc
+  dir="$(mktemp -d)" || return 2
+  mkdir "$dir/bin"
+  cat >"$dir/bin/mise" <<'EOF_MISE_STUB'
+#!/usr/bin/env bash
+{
+  printf '%s' "$#"
+  sep=':'
+  for arg in "$@"; do
+    printf '%s' "$sep"
+    printf '%q' "$arg"
+    sep=' '
+  done
+  printf '\n'
+} >>"$MISE_LOG"
+EOF_MISE_STUB
+  chmod +x "$dir/bin/mise"
+  log="$dir/mise.log"; : >"$log"
+  env -i MISE_LOG="$log" DOCS_ONLY_SKIP="$skip" TMPDIR="$dir" PATH="$dir/bin:/usr/bin:/bin" bash -e -c "$run" >/dev/null 2>"$dir/stderr"
+  rc=$?
+  if [[ "$rc" == 0 ]]; then cat "$log"; fi
+  rm -rf "$dir"
+  return "$rc"
+}
+
+# mise_failure_propagates <run> <skip> <fail-args>: fail-args は引数を改行で区切った文字列。
+# 失敗させる呼び出しを引数の境界まで合わせ、`mise "run verify-lint"` を正しい呼び出しと誤認しない。
+mise_failure_propagates() {
+  local run="$1" skip="$2" fail_args="$3" dir rc
+  dir="$(mktemp -d)" || return 2
+  mkdir "$dir/bin"
+  cat >"$dir/bin/mise" <<'EOF_MISE_FAIL_STUB'
+#!/usr/bin/env bash
+actual_args="$(printf '%s\n' "$@")"
+if [[ "$actual_args" == "$MISE_FAIL_ARGS" ]]; then
+  exit 42
+fi
+EOF_MISE_FAIL_STUB
+  chmod +x "$dir/bin/mise"
+  env -i MISE_FAIL_ARGS="$fail_args" DOCS_ONLY_SKIP="$skip" TMPDIR="$dir" PATH="$dir/bin:/usr/bin:/bin" bash -e -c "$run" >/dev/null 2>"$dir/stderr"
+  rc=$?
+  rm -rf "$dir"
+  [[ "$rc" != 0 ]]
+}
+
+# detect_behavior_ok <run> <ok|missing>: Detect docs-only changes を fake git と共に実行する。
+# ok では base の script を拾って event/base/head/merge を渡すこと、missing では skip=false に倒すことを確かめる。
+detect_behavior_ok() {
+  local run="$1" mode="$2" dir rc output gitlog script_args
+  dir="$(mktemp -d)" || return 2
+  mkdir "$dir/bin"
+  cat >"$dir/bin/git" <<'EOF_GIT_STUB'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >>"$GIT_LOG"
+if [[ "$1" == "show" ]]; then
+  [[ "$FAKE_GIT_SHOW" == "ok" ]] || exit 1
+  cat <<'EOF_BASE_SCRIPT'
+printf '%s\n' "$@" >>"$SCRIPT_ARGS_LOG"
+echo 'skip=true'
+exit "${BASE_SCRIPT_EXIT:-0}"
+EOF_BASE_SCRIPT
+  exit 0
+fi
+if [[ "$1" == "rev-parse" && "$2" == "HEAD" ]]; then
+  echo fake-merge
+  exit 0
+fi
+exit 1
+EOF_GIT_STUB
+  chmod +x "$dir/bin/git"
+  env -i GIT_LOG="$dir/git.log" SCRIPT_ARGS_LOG="$dir/script-args.log" FAKE_GIT_SHOW="$mode" \
+    EVENT_NAME=pull_request BASE_SHA=base HEAD_SHA=head GITHUB_OUTPUT="$dir/github-output" \
+    TMPDIR="$dir" PATH="$dir/bin:/usr/bin:/bin" bash -e -c "$run" >"$dir/stdout" 2>"$dir/stderr"
+  rc=$?
+  output="$(cat "$dir/github-output" 2>/dev/null)"
+  gitlog="$(cat "$dir/git.log" 2>/dev/null)"
+  script_args="$(cat "$dir/script-args.log" 2>/dev/null)"
+  rm -rf "$dir"
+  [[ "$rc" == 0 ]] || return 1
+  if [[ "$mode" == "ok" ]]; then
+    [[ "$output" == "skip=true" ]] || return 1
+    [[ "$gitlog" == $'show base:scripts/ci-docs-only-changes\nrev-parse HEAD' ]] || return 1
+    [[ "$script_args" == $'--event-name\npull_request\n--base-sha\nbase\n--head-sha\nhead\n--merge-sha\nfake-merge' ]] || return 1
+    return 0
+  fi
+  [[ "$output" == "skip=false" ]] || return 1
+  [[ "$gitlog" == 'show base:scripts/ci-docs-only-changes' ]] || return 1
+  [[ -z "$script_args" ]] || return 1
+}
+
+detect_failure_propagates() {
+  local run="$1" dir rc
+  dir="$(mktemp -d)" || return 2
+  mkdir "$dir/bin"
+  cat >"$dir/bin/git" <<'EOF_GIT_FAIL_STUB'
+#!/usr/bin/env bash
+if [[ "$1" == "show" ]]; then
+  cat <<'EOF_FAIL_BASE_SCRIPT'
+echo 'skip=true'
+exit "${BASE_SCRIPT_EXIT:-0}"
+EOF_FAIL_BASE_SCRIPT
+  exit 0
+fi
+if [[ "$1" == "rev-parse" && "$2" == "HEAD" ]]; then
+  echo fake-merge
+  exit 0
+fi
+exit 1
+EOF_GIT_FAIL_STUB
+  chmod +x "$dir/bin/git"
+  env -i BASE_SCRIPT_EXIT=42 EVENT_NAME=pull_request BASE_SHA=base HEAD_SHA=head GITHUB_OUTPUT="$dir/github-output" \
+    TMPDIR="$dir" PATH="$dir/bin:/usr/bin:/bin" bash -e -c "$run" >"$dir/stdout" 2>"$dir/stderr"
+  rc=$?
+  rm -rf "$dir"
+  [[ "$rc" != 0 ]]
+}
+
+lint_verify_run="$(step_run "$VERIFY" lint 'Verify (mise run verify-lint)')"
+test_verify_run="$(step_run "$VERIFY" test 'Verify (mise run test)')"
+lint_detect_run="$(step_run "$VERIFY" lint 'Detect docs-only changes')"
+test_detect_run="$(step_run "$VERIFY" test 'Detect docs-only changes')"
+[[ -n "$lint_verify_run" && -n "$test_verify_run" && -n "$lint_detect_run" && -n "$test_detect_run" ]] || \
+  failures+=("Verify / Detect の run を workflow から取り出せない")
+
+lint_skip_commands="$(mise_commands_for "$lint_verify_run" true)"; lint_skip_rc=$?
+[[ "$lint_skip_rc" == 0 && "$lint_skip_commands" == $'2:run fmt-check\n2:run toolchain-check\n2:run hk-validate' ]] || \
+  failures+=("lint Verify: skip=true で軽い検査のコマンド列にならない（rc=$lint_skip_rc, commands=$(printf '%q' "$lint_skip_commands")）")
+lint_full_commands="$(mise_commands_for "$lint_verify_run" false)"; lint_full_rc=$?
+[[ "$lint_full_rc" == 0 && "$lint_full_commands" == '2:run verify-lint' ]] || \
+  failures+=("lint Verify: skip=false で verify-lint を呼ばない（rc=$lint_full_rc, commands=$(printf '%q' "$lint_full_commands")）")
+mise_failure_propagates "$lint_verify_run" false $'run\nverify-lint' || \
+  failures+=("lint Verify: mise の失敗を伝播しない")
+for light_command in fmt-check toolchain-check hk-validate; do
+  mise_failure_propagates "$lint_verify_run" true $'run\n'"$light_command" || \
+    failures+=("lint Verify: skip=true の mise run $light_command の失敗を伝播しない")
+done
+test_commands="$(mise_commands_for "$test_verify_run" false)"; test_rc=$?
+[[ "$test_rc" == 0 && "$test_commands" == '2:run test' ]] || \
+  failures+=("test Verify: mise run test を呼ばない（rc=$test_rc, commands=$(printf '%q' "$test_commands")）")
+mise_failure_propagates "$test_verify_run" false $'run\ntest' || \
+  failures+=("test Verify: mise の失敗を伝播しない")
+
+[[ "$lint_detect_run" == "$test_detect_run" ]] || \
+  failures+=("lint と test の Detect docs-only changes の run が一致しない")
+detect_behavior_ok "$lint_detect_run" ok || \
+  failures+=("Detect: base の script を event/base/head/merge 付きで実行しない")
+detect_behavior_ok "$lint_detect_run" missing || \
+  failures+=("Detect: base に script が無いとき skip=false に倒れない")
+detect_failure_propagates "$lint_detect_run" || \
+  failures+=("Detect: base の script の失敗を伝播しない")
+
 want_step_env_exact verify-lint-verify-env-exact lint 'Verify (mise run verify-lint)'; want_step_no_disable_keys verify-lint-verify-no-disable-keys lint 'Verify (mise run verify-lint)'
 # test ジョブの検査ステップは docs 系だけの PR では if で省く（上の want_step_if が条件を固定する）。env は持たず、if 以外の無効化キーも持たない。
 # test ジョブが mise run verify-test（script-test を含む）を呼ぶと script-test が 2 回走るので、呼び出しは mise run test だけにする。
@@ -173,11 +330,56 @@ want_step_no_disable_keys_except_if verify-test-verify-no-disable-keys test 'Ver
 want verify-test-no-verify-test-call "$VERIFY" '[.jobs.test.steps[] | select((.run // "") | test("mise run (verify-test|script-test)( |$)"))] | length' '0'
 for job in lint test; do want_step_no_disable_keys "verify-${job}-detect-no-disable-keys" "$job" 'Detect docs-only changes'; done
 
-# 陰性: env の値の変更・|| true の追加・Detect の出力の差し替えは pin を外さなければならない（主張する条件では絶対に失敗しない test にしない）。
+# 陰性: env の値の変更・skip の強制・Detect の出力の差し替えは検査が落ちることを確かめる。
 vd="$(mktemp -d)"
 sed 's|DOCS_ONLY_SKIP: \${{ steps.docs_only.outputs.skip }}|DOCS_ONLY_SKIP: "true"|' "$VERIFY" >"$vd/env.yml"; JOB=lint STEP='Verify (mise run verify-lint)' yq -r '([.jobs[env(JOB)].steps[] | select(.name == env(STEP)) | .env])[0] | ((.DOCS_ONLY_SKIP == "${{ steps.docs_only.outputs.skip }}") and ((keys | length) == 1))' "$vd/env.yml" | grep -qx false || failures+=("lint Verify の env の値の変更を見逃す")
-sed 's|if \[\[ "\$DOCS_ONLY_SKIP" == "true" \]\]; then|if [[ "\$DOCS_ONLY_SKIP" == "true" ]] \|\| true; then|' "$VERIFY" >"$vd/ortrue.yml"; got="$(JOB=lint STEP='Verify (mise run verify-lint)' yq -r '([.jobs[env(JOB)].steps[] | select(.name == env(STEP)) | .run])[0] | @base64' "$vd/ortrue.yml")"; [[ "$got" != 'aWYgW1sgIiRET0NTX09OTFlfU0tJUCIgPT0gInRydWUiIF1dOyB0aGVuCiAgbWlzZSBydW4gZm10LWNoZWNrCiAgbWlzZSBydW4gdG9vbGNoYWluLWNoZWNrCiAgbWlzZSBydW4gaGstdmFsaWRhdGUKZWxzZQogIG1pc2UgcnVuIHZlcmlmeS1saW50CmZpCg==' ]] || failures+=("lint Verify の run への || true 追加を見逃す")
-yq '(.jobs.lint.steps[] | select(.id == "docs_only")).run = "echo \"skip=true\" >> \"\$GITHUB_OUTPUT\"\n# git show \"\$BASE_SHA:scripts/ci-docs-only-changes\"\n# --merge-sha \"\$(git rev-parse HEAD)\""' "$VERIFY" >"$vd/detect.yml"; got="$(JOB=lint STEP='Detect docs-only changes' yq -r '([.jobs[env(JOB)].steps[] | select(.name == env(STEP)) | .run])[0] | @base64' "$vd/detect.yml" 2>/dev/null)"; [[ "$got" != 'c2NyaXB0X2ZpbGU9IiQobWt0ZW1wKSIKaWYgZ2l0IHNob3cgIiRCQVNFX1NIQTpzY3JpcHRzL2NpLWRvY3Mtb25seS1jaGFuZ2VzIiA+IiRzY3JpcHRfZmlsZSIgMj4vZGV2L251bGw7IHRoZW4KICAjIEhFQUQg44GvIGFjdGlvbnMvY2hlY2tvdXQg44GM5Y+W44Gj44Gm44GN44Gf44Oe44O844K457WQ5p6c44CCYmFzZS4uLmhlYWQg44Gu5beu5YiG44GvIFBSIOWBtOOBrgogICMg5bqn5qiZ44Gn44CB5qSc5p+744GZ44KL44OE44Oq44O844Go44Ga44KM44GG44KL44Gf44KB44CBc2NyaXB0IOWBtOOBp+ODnuODvOOCuOe1kOaenOOBqOOBrueFp+WQiOOCguihjOOBhuOAggogIGJhc2ggIiRzY3JpcHRfZmlsZSIgXAogICAgLS1ldmVudC1uYW1lICIkRVZFTlRfTkFNRSIgXAogICAgLS1iYXNlLXNoYSAiJEJBU0VfU0hBIiBcCiAgICAtLWhlYWQtc2hhICIkSEVBRF9TSEEiIFwKICAgIC0tbWVyZ2Utc2hhICIkKGdpdCByZXYtcGFyc2UgSEVBRCkiID4+ICIkR0lUSFVCX09VVFBVVCIKZWxzZQogIGVjaG8gImNpLWRvY3Mtb25seS1jaGFuZ2VzOiBiYXNlIOOBqyBzY3JpcHQg44GM54Sh44GE44Gf44KBIGZ1bGwg5a6f6KGM44Gr5YCS44GZIiA+JjIKICBlY2hvICJza2lwPWZhbHNlIiA+PiAiJEdJVEhVQl9PVVRQVVQiCmZpCg==' ]] || failures+=("Detect の出力の差し替えを見逃す"); rm -rf "$vd"
+mutated_lint_run=$'DOCS_ONLY_SKIP=true\n'"$lint_verify_run"
+mutated_commands="$(mise_commands_for "$mutated_lint_run" false)"; mutated_rc=$?
+if [[ "$mutated_rc" == 0 && "$mutated_commands" == '2:run verify-lint' ]]; then
+  failures+=("lint Verify の run での skip 強制を見逃す")
+fi
+# 検査器の陰性ケースには workflow から取り出した run のリテラル置換ではなく、明示的に合成した run を渡す。
+# 置換に依存すると、`mise run 'verify-lint'` のような振る舞いを変えない表記変更で置換が空振りし、
+# 変異が掛かっていないのに失敗が伝播するため、検査器が壊れたと誤判定する。実際の振る舞いの確認は
+# 上の陽性ケースが workflow の run で行い、ここでは検査器が隠蔽の構文を検出できることだけを確かめる。
+if mise_failure_propagates 'mise run verify-lint || true' false $'run\nverify-lint'; then
+  failures+=("lint Verify の mise 失敗の握り潰しを見逃す")
+fi
+for light_command in fmt-check toolchain-check hk-validate; do
+  if mise_failure_propagates "mise run $light_command || true" true $'run\n'"$light_command"; then
+    failures+=("lint Verify の skip=true の mise run $light_command の失敗の握り潰しを見逃す")
+  fi
+done
+boundary_commands="$(mise_commands_for 'mise "run verify-lint"' false)"; boundary_rc=$?
+if [[ "$boundary_rc" == 0 && "$boundary_commands" == '2:run verify-lint' ]]; then
+  failures+=("lint Verify の引数の境界を区別しない")
+fi
+if mise_failure_propagates 'mise run test || true' false $'run\ntest'; then
+  failures+=("test Verify の mise 失敗の握り潰しを見逃す")
+fi
+# 陰性: shell を指定していない step の既定は pipefail なしの bash -e なので、
+# 後段が成功する pipe は CI で mise の失敗を隠す。テストも同じ shell option で実行し、この隠蔽を見逃さない。
+if mise_failure_propagates 'mise run verify-lint | cat' false $'run\nverify-lint'; then
+  failures+=("lint Verify の pipe での mise 失敗の隠蔽を見逃す")
+fi
+for light_command in fmt-check toolchain-check hk-validate; do
+  if mise_failure_propagates "mise run $light_command | cat" true $'run\n'"$light_command"; then
+    failures+=("lint Verify の skip=true の mise run $light_command の pipe での失敗の隠蔽を見逃す")
+  fi
+done
+if mise_failure_propagates 'mise run test | cat' false $'run\ntest'; then
+  failures+=("test Verify の pipe での mise 失敗の隠蔽を見逃す")
+fi
+yq '(.jobs.lint.steps[] | select(.id == "docs_only")).run = "echo \"skip=true\" >> \"$GITHUB_OUTPUT\""' "$VERIFY" >"$vd/detect.yml"
+mutated_detect_run="$(step_run "$vd/detect.yml" lint 'Detect docs-only changes')"
+if detect_behavior_ok "$mutated_detect_run" ok; then
+  failures+=("Detect の出力の差し替えを見逃す")
+fi
+mutated_detect_prop_run=$'{\n'"$lint_detect_run"$'\n} || true'
+if detect_failure_propagates "$mutated_detect_prop_run"; then
+  failures+=("Detect の script 失敗の握り潰しを見逃す")
+fi
+rm -rf "$vd"
 
 # ジョブレベルの面（defaults.run.shell の true 系は run: を空転させ、job env の BASH_ENV は run: の前に source される、container/services は実行環境を差し替える）とトップレベル env のキー集合を pin する。continue-on-error は式形式（${{ true }}）でも効くため has() の不在で見る。
 JOB_FACET_EXPR='(((.defaults // null) == null) and ((.env // null) == null) and ((.container // null) == null) and ((.services // null) == null) and ((.permissions // null) == null) and (has("continue-on-error") | not))'
@@ -207,7 +409,11 @@ mbx_action_step() { printf '%s' 'explode(.) | .jobs["'"$1"'"].steps[]? | select(
 # cache-generation にジョブ ID を含め、復元キーの接頭辞もジョブごとに分ける。接頭辞が共通だと（cache-key-suffix は
 # 主キーの末尾に付くだけなので）、依存の digest が変わったときに lint と test が互いのエントリを復元してしまう。
 # nightly.yml の test はジョブ ID が同じため verify.yml の test と同じ接頭辞になり、同じエントリを共有する。
-MBX_ACTION_STEP_OK='(.uses == "jdx/mr-boxington-action@v1.10.0" and .id == "mbx" and ((has("env")) | not) and ((has("continue-on-error")) | not) and ((has("shell")) | not) and ((has("working-directory")) | not) and .with["cache-key-suffix"] == "${{ github.job }}" and .with["cache-generation"] == "v1-${{ github.job }}" and .with.incremental == false and ((.with | keys | sort | join(",")) == "cache-generation,cache-key-suffix,incremental"))'
+mbx_action_step_ok() {
+  printf '(.uses == "%s" and .id == "mbx" and ((has("env")) | not) and ((has("continue-on-error")) | not) and ((has("shell")) | not) and ((has("working-directory")) | not) and .with["cache-key-suffix"] == "${{ github.job }}" and .with["cache-generation"] == "v1-${{ github.job }}" and .with.incremental == false and ((.with | keys | sort | join(",")) == "cache-generation,cache-key-suffix,incremental"))' "$1"
+}
+MBX_ACTION_STEP_OK="$(mbx_action_step_ok "$MBX_ACTION")"
+NIGHTLY_MBX_ACTION_STEP_OK="$(mbx_action_step_ok "$NIGHTLY_MBX_ACTION")"
 MBX_JOB_NO_CACHE='[.steps[]? | select((.uses? // "") | downcase | test("^actions/cache"))] | length'
 for job in lint test; do
   want "mbx-${job}-env" "$VERIFY" ".jobs.${job} | $MBX_JOB_ENV_OK" 'true'
@@ -215,6 +421,12 @@ for job in lint test; do
   want "mbx-${job}-no-actions-cache" "$VERIFY" ".jobs.${job} | $MBX_JOB_NO_CACHE" '0'
   want "mbx-${job}-report-no-mbx-env" "$VERIFY" '[.jobs.'"$job"'.steps[] | select(.name == "Report mbx cache state") | .env | keys[] | select(test("^MBX_"))] | length' '0'
 done
+
+# verify.yml の test と nightly.yml の test は同じジョブ ID・cache-generation・cache-key-suffixで同じ
+# キャッシュエントリを共有する。版の違う Action で同じエントリを読み書きしないよう、lock から別々に
+# 導出した uses の一致も契約として確かめる。
+[[ "$NIGHTLY_MBX_ACTION" == "$MBX_ACTION" ]] || \
+  failures+=("verify.yml と nightly.yml の mr-boxington-action が一致しない（cache 共有の契約）: verify=$MBX_ACTION nightly=$NIGHTLY_MBX_ACTION")
 
 # 手順の順序。Action は mise の導入と trust のあと、fetch と検査の前に置く（PATH の mbx と rustc でキャッシュのキーを作るため）。
 MBX_LINT_ORDER='Checkout > Detect docs-only changes > Install Linux native dependencies for client builds > Setup mise (official action) > Assert mise version > Trust project config > Setup mbx cache (mr-boxington-action) > Report mbx cache state > Fetch dependencies > Verify (mise run verify-lint)'
@@ -233,7 +445,7 @@ want mbx-coverage-no-target-dir-override "$VERIFY" '.jobs.coverage.env | has("CA
 # nightly.yml の Action のステップに if は付けない（docs 系だけの PR の判定は nightly に無い）。式全体を括弧で
 # 囲む。yq 4.54 は `A and (B | not)` の右辺 (B | not) を文脈なしで評価するため、囲まないと if を付けても true になる。
 NIGHTLY_TEST_ORDER='Checkout > Install Linux native dependencies for client builds > Setup mise (official action) > Assert mise version > Trust project config > Setup mbx cache (mr-boxington-action) > Report mbx cache state > Fetch dependencies > Verify (mise run verify-test)'
-NIGHTLY_TEST_ACTION="$(mbx_action_step test)"' | ('"$MBX_ACTION_STEP_OK"' and ((has("if")) | not))'
+NIGHTLY_TEST_ACTION="$(mbx_action_step test)"' | ('"$NIGHTLY_MBX_ACTION_STEP_OK"' and ((has("if")) | not))'
 want nightly-test-mbx-action "$NIGHTLY" "$NIGHTLY_TEST_ACTION" 'true'
 want nightly-test-step-order "$NIGHTLY" '[.jobs.test.steps[].name] | join(" > ")' "$NIGHTLY_TEST_ORDER"
 want nightly-test-mbx-action-count "$NIGHTLY" '[.jobs.test.steps[]? | select((.uses? // "") | downcase | test("mr-boxington-action"))] | length' '1'
@@ -245,46 +457,21 @@ want nightly-action-jobs "$NIGHTLY" "$MBX_ACTION_JOBS" 'test'
 # 陰性: 変異を加えた写しでは、対応する検査の式が正常な値を返さないこと。
 expect_detected() { local got; got="$(yq -r "$3" "$2" 2>/dev/null)"; [[ -n "$got" && "$got" != "$4" ]] || failures+=("$1: 変異を検出しない（got $(printf '%q' "$got")）"); }
 vt="$(mktemp -d)"
-yq '.jobs.coverage.steps += [{"name": "x", "uses": "jdx/mr-boxington-action@v1.10.0"}]' "$VERIFY" >"$vt/other.yml"; expect_detected "coverage に Action" "$vt/other.yml" "$MBX_ACTION_JOBS" "lint,test"
-awk '/^  pr-size:$/ { t=1 } t && /^    steps:$/ { print; print "      - name: x"; print "        uses: *mbx_uses"; t=0; next } /^        uses: jdx\/mr-boxington-action@v1\.10\.0$/ && !a { print "        uses: &mbx_uses jdx/mr-boxington-action@v1.10.0"; a=1; next } { print }' "$VERIFY" >"$vt/alias.yml"; expect_detected "pr-size のエイリアス経由の Action" "$vt/alias.yml" "$MBX_ACTION_JOBS" "lint,test"
+yq ".jobs.coverage.steps += [{\"name\": \"x\", \"uses\": \"$MBX_ACTION\"}]" "$VERIFY" >"$vt/other.yml"; expect_detected "coverage に Action" "$vt/other.yml" "$MBX_ACTION_JOBS" "lint,test"
+awk -v uses="$MBX_ACTION" '/^  pr-size:$/ { t=1 } t && /^    steps:$/ { print; print "      - name: x"; print "        uses: *mbx_uses"; t=0; next } /^        uses: jdx\/mr-boxington-action@/ && !a { print "        uses: &mbx_uses " uses; a=1; next } { print }' "$VERIFY" >"$vt/alias.yml"; expect_detected "pr-size のエイリアス経由の Action" "$vt/alias.yml" "$MBX_ACTION_JOBS" "lint,test"
 yq '(.jobs.lint.steps[] | select(.name == "Setup mbx cache (mr-boxington-action)").with.save-on-pull-request) = true' "$VERIFY" >"$vt/save.yml"; expect_detected "lint の save-on-pull-request" "$vt/save.yml" "$(mbx_action_step lint)"' | '"$MBX_ACTION_STEP_OK" "true"
 yq 'del(.jobs.lint.env)' "$VERIFY" >"$vt/noenv.yml"; expect_detected "lint の env の削除" "$vt/noenv.yml" '.jobs.lint | '"$MBX_JOB_ENV_OK" "true"
 yq '(.jobs.test.steps[] | select(.name == "Setup mbx cache (mr-boxington-action)").env) = {"MBX_GC_AUTO": "0"}' "$VERIFY" >"$vt/stepenv.yml"; expect_detected "Action のステップへの env" "$vt/stepenv.yml" "$(mbx_action_step test)"' | '"$MBX_ACTION_STEP_OK" "true"
 yq '(.jobs.test.steps[] | select(.name == "Setup mbx cache (mr-boxington-action)").if) = false' "$NIGHTLY" >"$vt/nightly-if.yml"; expect_detected "nightly の Action のステップへの if" "$vt/nightly-if.yml" "$NIGHTLY_TEST_ACTION" "true"
+yq '(.jobs.test.steps[] | select(.name == "Setup mbx cache (mr-boxington-action)").uses) = "jdx/mr-boxington-action@v0.0.1"' "$NIGHTLY" >"$vt/nightly-version.yml"; expect_detected "nightly の Action の版の変更" "$vt/nightly-version.yml" "$NIGHTLY_TEST_ACTION" "true"
 yq 'del(.jobs.lint.steps[] | select(.name == "Setup mbx cache (mr-boxington-action)").with["cache-generation"])' "$VERIFY" >"$vt/gen.yml"; expect_detected "lint の cache-generation の削除" "$vt/gen.yml" "$(mbx_action_step lint)"' | '"$MBX_ACTION_STEP_OK" "true"
 rm -rf "$vt"
 
 # --- verify.yml: script-test を 3 ジョブに分けて並列に走らせる（Issue #1160） ---
-# 3 ジョブの steps は --shard <m>/3 の <m> だけが違い、ほかは同じ形である。キーの並びは比べない（yq でキーを並べ替えてから
-# JSON で照合する）。ステップの削除・順序の変更・無効化キー（if・continue-on-error）の付加・cargo のキャッシュの復元は、形のずれとして検出できる。
-SORT_KEYS='explode(.) | (..) |= (if tag == "!!map" then (to_entries | sort_by(.key) | from_entries) else . end)'
-SCRIPT_TEST_STEPS="$(yq -o=json -I=0 "$SORT_KEYS" - <<'EOF'
-- name: Checkout
-  uses: actions/checkout@v7.0.1
-  with:
-    fetch-depth: 0
-    persist-credentials: false
-- name: Setup mise (official action)
-  uses: jdx/mise-action@v5.5.0
-  with:
-    version: v2026.12.9
-    install: true
-    install_args: --locked
-    cache: false
-- name: Assert mise version
-  run: bash scripts/assert-mise-version.sh 2026.12.9
-- name: Trust project config
-  run: mise trust
-- name: Verify (mise run script-test)
-  run: mise run script-test -- --shard 1/3
-EOF
-)"
-want_json() {
-  # want_json <name> <file> <yq-expression> <expected-json>
-  local got
-  got="$(yq -o=json -I=0 "$3" "$2")"
-  [[ "$got" == "$4" ]] || failures+=("$1: got $got, want $4")
-}
+# 3 ジョブの steps は --shard <m>/3 の <m> だけが違い、ほかは同じ形である。Action の版は actions.lock から
+# 導出し、step のオブジェクト全文は写さない。ステップの削除・順序の変更・無効化キーの付加・checkout/mise の
+# 入力の変更・cargo のキャッシュの復元は構造検査で検出し、mise の版は setup step から導出して Assert と照合する。
+SCRIPT_TEST_NAMES='Checkout > Setup mise (official action) > Assert mise version > Trust project config > Verify (mise run script-test)'
 for m in 1 2 3; do
   job="script-test-$m"
   want "verify-${job}-name" "$VERIFY" ".jobs[\"$job\"].name" "script-test ($m/3)"
@@ -294,14 +481,35 @@ for m in 1 2 3; do
   want "verify-${job}-timeout" "$VERIFY" ".jobs[\"$job\"][\"timeout-minutes\"]" '15'
   want "verify-${job}-no-strategy" "$VERIFY" ".jobs[\"$job\"] | has(\"strategy\")" 'false'
   want "verify-${job}-no-cache-step" "$VERIFY" "[.jobs[\"$job\"].steps[]? | select((.uses // \"\") | test(\"^actions/cache\"))] | length" '0'
-  want_json "verify-${job}-steps-exact" "$VERIFY" "$SORT_KEYS | .jobs[\"$job\"].steps" "${SCRIPT_TEST_STEPS/--shard 1\/3/--shard $m/3}"
+  want "verify-${job}-step-count" "$VERIFY" ".jobs[\"$job\"].steps | length" '5'
+  want "verify-${job}-step-names" "$VERIFY" "[.jobs[\"$job\"].steps[].name] | join(\" > \")" "$SCRIPT_TEST_NAMES"
+  want "verify-${job}-no-disable-step-keys" "$VERIFY" "[.jobs[\"$job\"].steps[] | select(has(\"if\") or has(\"continue-on-error\") or has(\"shell\") or has(\"working-directory\") or has(\"env\"))] | length" '0'
+  want "verify-${job}-checkout-keys" "$VERIFY" ".jobs[\"$job\"].steps[0] | keys | sort | join(\",\")" 'name,uses,with'
+  want "verify-${job}-mise-keys" "$VERIFY" ".jobs[\"$job\"].steps[1] | keys | sort | join(\",\")" 'name,uses,with'
+  want "verify-${job}-assert-keys" "$VERIFY" ".jobs[\"$job\"].steps[2] | keys | sort | join(\",\")" 'name,run'
+  want "verify-${job}-trust-keys" "$VERIFY" ".jobs[\"$job\"].steps[3] | keys | sort | join(\",\")" 'name,run'
+  want "verify-${job}-script-test-keys" "$VERIFY" ".jobs[\"$job\"].steps[4] | keys | sort | join(\",\")" 'name,run'
+  want "verify-${job}-checkout-uses" "$VERIFY" ".jobs[\"$job\"].steps[0].uses" "$CHECKOUT_ACTION"
+  want "verify-${job}-checkout-inputs" "$VERIFY" ".jobs[\"$job\"].steps[0].with | (.[\"fetch-depth\"] == 0 and .[\"persist-credentials\"] == false and ((keys | sort | join(\",\")) == \"fetch-depth,persist-credentials\"))" 'true'
+  want "verify-${job}-mise-uses" "$VERIFY" ".jobs[\"$job\"].steps[] | select(.name == \"Setup mise (official action)\") | .uses" "$MISE_ACTION"
+  want "verify-${job}-mise-inputs" "$VERIFY" ".jobs[\"$job\"].steps[] | select(.name == \"Setup mise (official action)\") | .with | ((.version | type) == \"!!str\" and (.version | test(\"^v[0-9]{4}\\\\.[0-9]+\\\\.[0-9]+$\")) and .install == true and .install_args == \"--locked\" and .cache == false and ((keys | sort | join(\",\")) == \"cache,install,install_args,version\"))" 'true'
+  setup_version="$(JOB="$job" yq -r '.jobs[env(JOB)].steps[] | select(.name == "Setup mise (official action)") | .with.version' "$VERIFY")"
+  want "verify-${job}-assert-run" "$VERIFY" ".jobs[\"$job\"].steps[] | select(.name == \"Assert mise version\") | .run" "bash scripts/assert-mise-version.sh ${setup_version#v}"
+  want "verify-${job}-trust-run" "$VERIFY" ".jobs[\"$job\"].steps[] | select(.name == \"Trust project config\") | .run" 'mise trust'
+  want "verify-${job}-script-test-run" "$VERIFY" ".jobs[\"$job\"].steps[] | select(.name == \"Verify (mise run script-test)\") | .run" "mise run script-test -- --shard $m/3"
 done
 want verify-script-test-steps-same "$VERIFY" \
   '[.jobs["script-test-1"].steps, .jobs["script-test-2"].steps, .jobs["script-test-3"].steps] | map(tojson | sub("--shard [0-9]+/[0-9]+"; "--shard <m>/<n>")) | unique | length' '1'
+# 陰性: 実行に効く step キー（例: timeout-minutes）が 3 シャードすべてにそろって入っても、
+# キー集合の検査で落ちる。シャード間の同一性だけではこの変異を検出できない。
+vs="$(mktemp -d)"
+yq '(.jobs["script-test-1"].steps[4]["timeout-minutes"] = 1) | (.jobs["script-test-2"].steps[4]["timeout-minutes"] = 1) | (.jobs["script-test-3"].steps[4]["timeout-minutes"] = 1)' "$VERIFY" >"$vs/shard-timeout.yml"
+expect_detected "script-test の Verify step への timeout-minutes" "$vs/shard-timeout.yml" '.jobs["script-test-1"].steps[4] | keys | sort | join(",")' 'name,run'
+rm -rf "$vs"
 
 # 集約ジョブが needs の 6 ジョブの結果を伝えること: Check results の run を workflow から取り出し、結果の組合せを与えて実際に実行する。
-# 6 ジョブすべてが success か skipped のときだけ 0 になる。script-test の失敗・打ち切り・結果なしの 3 ケースは、集約が
-# script-test の 3 ジョブを読まない形だと 0 を返すので、検出できる。
+# 契約は static が success で、lint / test / script-test-1〜3 が success か skipped のときだけ 0 になること。
+# 各入力の failure・cancelled・結果なしに加え、static の skipped も変えて、集約が結果を読まない形や非 success を広く許す形を検出する。
 aggregate_run="$(yq -r '.jobs.verify.steps[] | select(.name == "Check results") | .run' "$VERIFY")"
 check_results() {
   # check_results <name> <want-rc> <static> <lint> <test> <script-test-1> <script-test-2> <script-test-3>
@@ -310,14 +518,26 @@ check_results() {
   env -i PATH="$PATH" STATIC_RESULT="$1" LINT_RESULT="$2" TEST_RESULT="$3" SCRIPT_TEST_1_RESULT="$4" SCRIPT_TEST_2_RESULT="$5" SCRIPT_TEST_3_RESULT="$6" bash -e -c "$aggregate_run" >/dev/null 2>&1; rc=$?
   [[ "$rc" == "$want_rc" ]] || failures+=("$name: exit $rc, want $want_rc")
 }
+bad_result_cases() {
+  # bad_result_cases <label> <index 0-5>: static/lint/test/script-test の 1 入力だけを failure・cancelled・空値にする。
+  local label="$1" index="$2" bad
+  local -a values
+  for bad in failure cancelled ''; do
+    values=(success success success success success success)
+    values[$index]="$bad"
+    check_results "aggregate-${label}-${bad:-empty}" 1 "${values[@]}"
+  done
+}
 check_results aggregate-all-success 0 success success success success success success
 check_results aggregate-dynamic-ci-skips-cargo-jobs 0 success skipped skipped skipped skipped skipped
-check_results aggregate-static-failure 1 failure success success success success success
-check_results aggregate-lint-failure 1 success failure success success success success
-check_results aggregate-test-failure 1 success success failure success success success
-check_results aggregate-script-test-1-failure 1 success success success failure success success
-check_results aggregate-script-test-2-cancelled 1 success success success success cancelled success
-check_results aggregate-script-test-3-empty 1 success success success success success ''
+check_results aggregate-static-skipped 1 skipped success success success success success
+check_results aggregate-static-and-cargo-jobs-skipped 1 skipped skipped skipped skipped skipped skipped
+bad_result_cases static 0
+bad_result_cases lint 1
+bad_result_cases test 2
+bad_result_cases script-test-1 3
+bad_result_cases script-test-2 4
+bad_result_cases script-test-3 5
 
 # --- security-scan.yml: types とジョブごとのドラフト抑止 ---
 want secscan-types "$SECSCAN" '.["on"].pull_request.types' "$TYPES"
