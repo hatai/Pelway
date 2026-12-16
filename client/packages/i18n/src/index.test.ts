@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { initialLocale, locales, message, messages } from "./index";
+import { initialLocale, locales, message, messages, text, type MessageKey } from "./index";
 
 test("ja と en の文言をキーで引け、キーの集合が一致する", () => {
   expect(locales).toEqual(["ja", "en"]);
@@ -18,6 +18,18 @@ test("Fluent と同じ形の変数を文言へ入れる", () => {
 test("変数が足りない文言は例外にする", () => {
   expect(() => message("ja", "rail-viewing-as")).toThrow("rail-viewing-as");
   expect(() => message("ja", "rail-viewing-as")).toThrow("name");
+});
+
+test("英語カタログに用語集の AI Bot の表記が入っている", () => {
+  expect(messages.en["ai-bot-label"]).toBe("AI Bot");
+  expect(messages.en["rail-dm-ai"]).toBe("DMs · AI Bot");
+});
+
+test("「つながっていません」を ja と en の同じキーで引ける", () => {
+  const key: MessageKey = "connection.offline";
+  expect(text("ja", key)).toBe("つながっていません");
+  expect(text("en", key)).not.toBe(key);
+  expect(text("en", key)).not.toBe("");
 });
 
 test("OS・ブラウザの言語が日本語なら ja、それ以外は en を返す", () => {

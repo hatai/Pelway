@@ -1,13 +1,20 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import * as ts from "typescript";
+import type { MessageKey } from "../packages/i18n/src/index";
 import { messages } from "../packages/i18n/src/messages";
 
 export type Catalog = Readonly<Record<string, string>>;
 export type Catalogs = Readonly<Record<string, Catalog>>;
 
 const PLACEHOLDER = /\{\s*\$([A-Za-z][A-Za-z0-9_-]*)\s*\}/g;
-const KEY_FORMAT = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+const KEY_SEGMENT = "[a-z0-9]+(?:-[a-z0-9]+)*";
+const KEY_FORMAT = new RegExp(`^${KEY_SEGMENT}(?:\\.${KEY_SEGMENT})*$`);
+export const PUBLIC_FIXED_TEXT_KEYS: ReadonlySet<MessageKey> = new Set([
+  "channel.compose",
+  "channel.post",
+  "connection.offline",
+]);
 
 export function placeholdersIn(template: string): Set<string> {
   return new Set([...template.matchAll(PLACEHOLDER)].map((match) => match[1] ?? ""));
@@ -44,7 +51,10 @@ export function duplicateKeysInSource(sourceText: string): string[] {
   return sorted(duplicates);
 }
 
-export function validateCatalogs(catalogs: Catalogs, options: { usedKeys: ReadonlySet<string> }): string[] {
+export function validateCatalogs(
+  catalogs: Catalogs,
+  options: { usedKeys: ReadonlySet<string>; allowedUnusedKeys?: ReadonlySet<string> },
+): string[] {
   const failures: string[] = [];
   const localeNames = sorted(Object.keys(catalogs));
   const allKeys = new Set<string>();
@@ -79,7 +89,7 @@ export function validateCatalogs(catalogs: Catalogs, options: { usedKeys: Readon
         }
       }
     }
-    if (!options.usedKeys.has(key)) failures.push(`使われていないキー: ${key}`);
+    if (!options.usedKeys.has(key) && !options.allowedUnusedKeys?.has(key)) failures.push(`使われていないキー: ${key}`);
   }
   return failures;
 }
@@ -119,7 +129,7 @@ export function catalogKeysReferencedInSource(
 ): Set<string> {
   const kind = file.endsWith(".tsx") ? ts.ScriptKind.TSX : ts.ScriptKind.TS;
   const sourceFile = ts.createSourceFile(file, sourceText, ts.ScriptTarget.Latest, true, kind);
-  const messageAliases = new Set<string>();
+  const catalogFunctionAliases = new Set<string>();
   const namespaceAliases = new Set<string>();
 
   for (const statement of sourceFile.statements) {
@@ -131,21 +141,22 @@ export function catalogKeysReferencedInSource(
       namespaceAliases.add(namedBindings.name.text);
     } else {
       for (const element of namedBindings.elements) {
-        if ((element.propertyName ?? element.name).text === "message") messageAliases.add(element.name.text);
+        if (["message", "text"].includes((element.propertyName ?? element.name).text))
+          catalogFunctionAliases.add(element.name.text);
       }
     }
   }
 
   const used = new Set<string>();
 
-  function isMessageCall(expression: ts.Expression): boolean {
-    if (ts.isIdentifier(expression)) return messageAliases.has(expression.text);
-    if (!ts.isPropertyAccessExpression(expression) || expression.name.text !== "message") return false;
+  function isCatalogTextCall(expression: ts.Expression): boolean {
+    if (ts.isIdentifier(expression)) return catalogFunctionAliases.has(expression.text);
+    if (!ts.isPropertyAccessExpression(expression) || !["message", "text"].includes(expression.name.text)) return false;
     return ts.isIdentifier(expression.expression) && namespaceAliases.has(expression.expression.text);
   }
 
   function visit(node: ts.Node): void {
-    if (ts.isCallExpression(node) && isMessageCall(node.expression)) {
+    if (ts.isCallExpression(node) && isCatalogTextCall(node.expression)) {
       const keyArgument = node.arguments[1];
       const key = keyArgument === undefined ? undefined : staticStringText(keyArgument);
       if (key !== undefined && catalogKeys.has(key)) used.add(key);
@@ -187,7 +198,10 @@ export function runI18nCheck(clientDir: string, repoRoot: string, err: (line: st
   const source = readFileSync(join(clientDir, "packages/i18n/src/messages.ts"), "utf8");
   const duplicateFailures = duplicateKeysInSource(source).map((key) => `重複したキー: ${key}`);
   const usedKeys = collectUsedKeys(clientDir, repoRoot, catalogKeys);
-  const failures = [...duplicateFailures, ...validateCatalogs(catalogs, { usedKeys })];
+  const failures = [
+    ...duplicateFailures,
+    ...validateCatalogs(catalogs, { usedKeys, allowedUnusedKeys: PUBLIC_FIXED_TEXT_KEYS }),
+  ];
   for (const failure of failures) err(failure);
   return failures.length === 0 ? 0 : 1;
 }

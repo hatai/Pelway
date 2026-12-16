@@ -176,3 +176,39 @@
 5. 改善案: `implement-issue` の「衝突の解消」に、approve 済み head の summary を先に補い、競合解消だけの新しい round は `review: none` で記録する流れ例を足す。
 
 使ったスキル: implement-issue、write-pull-request
+
+## 失敗の筋の見直し（round 5 の `[文書のずれ]` nit 再対応）
+
+- 失敗の筋: bun の lint を canary 版とする説明が残ると、安定版 1.4.5 を lockfile で固定する今の設定と手順がずれる
+  確かめ方: `client/README.md`・`docs/adr/0014-desktop-client-electron.md`・`client/bunfig.toml`・`client/scripts/canary-bun.ts`・`mise.toml` から canary 版という説明が無いことを grep で確かめる
+- 失敗の筋: 英語カタログと移行元の英語 ftl に `AI staff` が残ると、用語集の `AI Bot` と画面の呼称がずれたまま TypeScript 側へ移る
+  確かめ方: `packages/i18n/src/index.test.ts` の `英語カタログに用語集の AI Bot の表記が入っている` を足し、修正前は `ai-bot-label` が `AI staff` で exit 1、ftl とカタログを `AI Bot` にそろえたあとは `bun test packages/i18n` が exit 0 になることを確かめる。`slint-migration.test.ts` が ftl とカタログの一致を確かめる
+
+## 実装者メモ（round 5 の `[文書のずれ]` nit 再対応）
+
+対象 head: db00253487d3b1c4f2eb3e4695f73f9c72d8014d
+
+1. 詰まった箇所: 手順 9: `AI staff` は移行元の英語 ftl と一致していたが、`GLOSSARY.md` は正本と UI の語彙を `AI Bot` に揃えると書くため、移行の忠実性と用語統一が衝突した。UI 側の正本に合わせ、英語 ftl・TypeScript カタログ・固定の存在確認を同じ値に直した。
+2. 曖昧だった文: 「`GLOSSARY.md:8` の `AI Bot` 表記と揃える場合は、値を照合する移行テストに合わせて両カタログを更新してください。」（Codex review run 7737495242）
+3. 仮定と解釈: `DMs · AI staff` は複数形にせず `DMs · AI Bot` とし、用語集の表記を保つと解釈した。`canary-bun.ts` のファイル名と関数名は nit が説明文のずれなので変えず、説明だけ安定版の npm `bun` 包みに合わせた。
+4. 足りなかった情報・検証手段: 移行元 ftl が用語集とずれているときに、移行テストの一致を保ったまま用語を正す手順が無かった。英語カタログの固定の存在確認を先に red にしてから直した。
+5. 改善案: `GLOSSARY.md` の「AI Bot」に「英語 UI の呼称にも同じ表記を使う」を足す。
+
+使ったスキル: `.agents/skills/implement-issue`、`.agents/skills/write-pull-request`、receiving-code-review（repo 外。手順の根拠にはしない）
+
+## 失敗の筋の見直し（round 6）
+
+- 失敗の筋: main の通信基盤が入れた `connection.offline`・`channel.compose`・`channel.post` を PR A のカタログへ統合せず、`index.ts` と `messages.ts` に文言の正本が分かれると、片方だけの修正で日英や表示がずれる
+  確かめ方: `packages/i18n/src/index.test.ts` が ja・en のキー集合と `connection.offline` を `text` で引くことを確かめる。`packages/i18n/src/messages.ts` の両カタログに 3 キーを置き、`slint-migration.test.ts` は Slint の `USED_KEYS` 61 件の照合を保つ
+
+## 実装者メモ（round 7）
+
+対象 head: e3ee9190a4b378a17954496d4ea1ae78db637cc6
+
+1. 詰まった箇所: 手順 9: `client/packages/i18n` の競合は文字列の衝突だけでなく API の重なりだった。main の #891 は固定文言 3 キーと `text`、PR A は全カタログと変数代入つき `message` を持ち、両方を残す置き場所が必要だった。
+2. 曖昧だった文: 「この修正は競合の解消なので 1 ラウンドに数え、前の approve と QA は無効になる。」（開発リードの round 6 指示）
+3. 仮定と解釈: レビュー round は指示どおり 6 とし、作業ログの実装 round は round 5 メモに書いた Issue 全体の通し番号を継続して 7 とした。main で公開済みの dot 付きキー名と `text` は残し、3 キーを `messages.ts` に移して `message` の正本に統合した。PR #1177 には触れない。
+4. 足りなかった情報・検証手段: main へ先に入った dot 付き・未使用の通信キーを PR B の key format と未使用キーの lint にどう引き継ぐかの基準が無かった。sandbox では `/home` が read-only で新規依存を bun cache に書けず、`BUN_INSTALL_CACHE_DIR` を `/dev/shm` に向けて verify した。
+5. 改善案: `implement-issue` の「衝突の解消」に、main で先行公開された API と積み上げ PR の lint が衝突するときは、公開キーを落とさず、積み上げ側への影響を実装者メモに書く例を足す。
+
+使ったスキル: `.agents/skills/implement-issue`、`.agents/skills/write-pull-request`
