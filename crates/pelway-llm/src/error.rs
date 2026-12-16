@@ -55,12 +55,21 @@ impl From<ProviderError> for LlmError {
                         body: inner.non_success_body().unwrap_or_default().to_string(),
                     };
                 }
-                if let http_client::Error::Instance(inner) = &**inner {
+                let transport_source = match &**inner {
+                    http_client::Error::Transient(source)
+                    | http_client::Error::Permanent(source) => Some(source),
+                    _ => None,
+                };
+                if let Some(source) = transport_source {
                     // Pelway 側のミドルウェアが送信前に中断したもの（トークン取得失敗等）。
-                    if inner.downcast_ref::<std::io::Error>().is_some() {
+                    if source.downcast_ref::<std::io::Error>().is_some()
+                        || source
+                            .downcast_ref::<http::header::InvalidHeaderValue>()
+                            .is_some()
+                    {
                         return LlmError::NotSent(err.to_string());
                     }
-                    if let Some(req) = inner.downcast_ref::<reqwest::Error>() {
+                    if let Some(req) = source.downcast_ref::<reqwest::Error>() {
                         return if req.is_connect() {
                             LlmError::NotSent(err.to_string())
                         } else {

@@ -124,6 +124,19 @@ git worktree add -q "$ROOT/wt6" "$old" --detach
 check "6: env defaults work" [ "$rc" -eq 0 ]
 check "6: file copied via env defaults" [ -f "$ROOT/wt6/agent-team.toml" ]
 
+# 6b. PATH の python3 が使えない環境でも動く。HOME を空に向けると mise の shim は
+# Python を入れ直そうとするため、conductor-rebuild と同じく /usr/bin/python3 を使う。
+git worktree add -q "$ROOT/wt6b" "$old" --detach
+mkdir -p "$ROOT/bin" "$ROOT/no-home"
+cat > "$ROOT/bin/python3" <<'EOF'
+#!/usr/bin/env bash
+exit 42
+EOF
+chmod +x "$ROOT/bin/python3"
+( PATH="$ROOT/bin:$PATH" HOME="$ROOT/no-home" run_setup --from "$ROOT/main" --dest "$ROOT/wt6b" ); rc=$?
+check "6b: setup does not use PATH python3" [ "$rc" -eq 0 ]
+check "6b: file copied without PATH python3" [ -f "$ROOT/wt6b/agent-team.toml" ]
+
 # 7. worktree の外側には書かない（--dest が無ければ失敗し、--from 側には書かない）
 run_setup --from "$ROOT/main" --dest "$ROOT/no-such-dir"; rc=$?
 check "7: missing dest fails" [ "$rc" -ne 0 ]

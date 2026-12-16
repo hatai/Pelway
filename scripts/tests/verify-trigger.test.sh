@@ -265,14 +265,14 @@ SCRIPT_TEST_STEPS="$(yq -o=json -I=0 "$SORT_KEYS" - <<'EOF'
     fetch-depth: 0
     persist-credentials: false
 - name: Setup mise (official action)
-  uses: jdx/mise-action@v5.4.0
+  uses: jdx/mise-action@v5.5.0
   with:
-    version: v2026.12.0
+    version: v2026.12.9
     install: true
     install_args: --locked
     cache: false
 - name: Assert mise version
-  run: bash scripts/assert-mise-version.sh 2026.12.0
+  run: bash scripts/assert-mise-version.sh 2026.12.9
 - name: Trust project config
   run: mise trust
 - name: Verify (mise run script-test)

@@ -36,7 +36,29 @@ exit 9
 MOCK2
 chmod +x "$ROOT/bin/t3"
 
-REALPY="$(command -v python3)"
+# python3 が mise の shim だと、モック経由の再入を shim の fallback 再帰判定が止める。
+# conductor-watch-ensure.test.sh と同じく、mise が選択した実体か OS 同梱の python3 を選ぶ。
+real_python3() {
+  local p real
+  p="$(type -P python3 2>/dev/null)" || return 1
+  real="$(readlink -f "$p" 2>/dev/null)" || return 1
+  case "${real##*/}" in
+    mise | mise.exe)
+      if command -v mise >/dev/null 2>&1; then
+        p="$(mise which python3 2>/dev/null)" && { readlink -f "$p" 2>/dev/null; return 0; }
+      fi
+      for p in /usr/bin/python3 /usr/local/bin/python3 /bin/python3; do
+        [[ -x "$p" ]] || continue
+        readlink -f "$p" 2>/dev/null && return 0
+      done
+      return 1
+      ;;
+    *)
+      printf '%s\n' "$real"
+      ;;
+  esac
+}
+REALPY="$(real_python3)" || { echo "conductor-watch-board-snapshot.test: python3 の実体を解決できません" >&2; exit 1; }
 cat > "$ROOT/bin/python3" <<MOCKP
 #!/usr/bin/env bash
 # UTF8HACK=1 のとき -X utf8=0 を差し込み、UTF-8 モードを強制できない
