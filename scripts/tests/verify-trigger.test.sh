@@ -509,18 +509,50 @@ want verify-script-test-steps-same "$VERIFY" \
 # step 名ではなく run の内容で数える。別名の step に sysctl や apparmor_parser を足す変更も検出する。
 # yq 4.54 は select の結果を変数束縛の外へ直接繋ぐと選択に関係なく全ジョブ名を返すことがあるため、
 # ジョブごとの件数を文字列にしてから絞る。
-USERNS_JOB_LIST='[explode(.) | .jobs | to_entries[] | .key + "=" + ([.value.steps[]? | select((.run // "") | test("apparmor|apparmor_restrict_unprivileged_userns"))] | length | tostring)] | map(select(test("=[1-9]"))) | map(split("=")[0]) | unique | sort | join(",")'
-want verify-userns-only-script-test "$VERIFY" "$USERNS_JOB_LIST" 'script-test-1,script-test-2,script-test-3'
-want nightly-userns-only-test "$NIGHTLY" "$USERNS_JOB_LIST" 'test'
+USERNS_JOB_LIST='[explode(.) | .jobs | to_entries[] | .key + "=" + ([.value.steps[]? | select((.run // "") | test("apparmor"))] | length | tostring)] | map(select(test("=[1-9]"))) | map(split("=")[0]) | unique | sort | join(",")'
+userns_scope_mismatches() {
+  # userns_scope_mismatches <workflow-dir>: verify.yml と nightly.yml では許可ジョブだけ、
+  # その他の workflow では 1 件も apparmor に触れないことを、.github/workflows/*.yml 全体で確かめる。
+  local dir="$1" workflow base want_jobs got
+  for workflow in "$dir"/*.yml; do
+    base="$(basename "$workflow")"
+    case "$base" in
+      verify.yml) want_jobs='script-test-1,script-test-2,script-test-3' ;;
+      nightly.yml) want_jobs='test' ;;
+      *) want_jobs='' ;;
+    esac
+    got="$(yq -r "$USERNS_JOB_LIST" "$workflow" 2>/dev/null)"
+    [[ "$got" == "$want_jobs" ]] || printf '%s: got %q, want %q\n' "$base" "$got" "$want_jobs"
+  done
+}
+copy_workflow_fixtures() {
+  mkdir -p "$1"
+  cp "$ROOT"/.github/workflows/*.yml "$1"/
+}
+scope_mismatches="$(userns_scope_mismatches "$ROOT/.github/workflows")"
+[[ -z "$scope_mismatches" ]] || failures+=("workflow-userns-scope: $scope_mismatches")
+expect_userns_scope_detected() {
+  local got
+  got="$(userns_scope_mismatches "$2")"
+  [[ -n "$got" ]] || failures+=("$1: 変異を検出しない")
+}
 # 陰性: 実行に効く step キー（例: timeout-minutes）が 3 シャードすべてにそろって入っても、
 # キー集合の検査で落ちる。シャード間の同一性だけではこの変異を検出できない。
 vs="$(mktemp -d)"
 yq '(.jobs["script-test-1"].steps[5]["timeout-minutes"] = 1) | (.jobs["script-test-2"].steps[5]["timeout-minutes"] = 1) | (.jobs["script-test-3"].steps[5]["timeout-minutes"] = 1)' "$VERIFY" >"$vs/shard-timeout.yml"
 expect_detected "script-test の Verify step への timeout-minutes" "$vs/shard-timeout.yml" '.jobs["script-test-1"].steps[5] | keys | sort | join(",")' 'name,run'
+copy_workflow_fixtures "$vs/workflows-verify-userns"
 yq '.jobs.static.steps += [{"name":"x","run":"sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0"}]' "$VERIFY" >"$vs/verify-userns-outside.yml"
-expect_detected "verify の script-test 以外の user namespace 緩和" "$vs/verify-userns-outside.yml" "$USERNS_JOB_LIST" 'script-test-1,script-test-2,script-test-3'
+cp "$vs/verify-userns-outside.yml" "$vs/workflows-verify-userns/verify.yml"
+expect_userns_scope_detected "verify の script-test 以外の user namespace 緩和" "$vs/workflows-verify-userns"
+copy_workflow_fixtures "$vs/workflows-nightly-userns"
 yq '.jobs["hk-all"].steps += [{"name":"x","run":"sudo apparmor_parser -R /etc/apparmor.d/bwrap-userns-restrict"}]' "$NIGHTLY" >"$vs/nightly-userns-outside.yml"
-expect_detected "nightly の test 以外の user namespace 緩和" "$vs/nightly-userns-outside.yml" "$USERNS_JOB_LIST" 'test'
+cp "$vs/nightly-userns-outside.yml" "$vs/workflows-nightly-userns/nightly.yml"
+expect_userns_scope_detected "nightly の test 以外の user namespace 緩和" "$vs/workflows-nightly-userns"
+copy_workflow_fixtures "$vs/workflows-codeql-userns"
+yq '.jobs.analyze.steps += [{"name":"x","run":"sudo apparmor_parser -R /etc/apparmor.d/bwrap-userns-restrict"}]' "$ROOT/.github/workflows/codeql.yml" >"$vs/codeql-userns.yml"
+cp "$vs/codeql-userns.yml" "$vs/workflows-codeql-userns/codeql.yml"
+expect_userns_scope_detected "許可していない workflow での user namespace 緩和" "$vs/workflows-codeql-userns"
 rm -rf "$vs"
 
 # 集約ジョブが needs の 6 ジョブの結果を伝えること: Check results の run を workflow から取り出し、結果の組合せを与えて実際に実行する。

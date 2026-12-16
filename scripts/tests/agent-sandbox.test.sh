@@ -41,9 +41,14 @@ cleanup_ssh_dir() {
 }
 trap 'cleanup_ssh_dir; chmod -R u+w "$base" 2>/dev/null; rm -rf "$base"' EXIT
 if [[ ! -e "$HOME/.ssh" && ! -L "$HOME/.ssh" ]]; then
-  mkdir -p "$HOME/.ssh"
-  chmod 700 "$HOME/.ssh"
-  ssh_dir_created=1
+  # mkdir の作成成功だけを削除対象にする。mkdir -p だと、判定のあと別プロセスが
+  # 作ったディレクトリでも成功し、chmod と rmdir の対象に誤って入る。
+  if mkdir -m 700 "$HOME/.ssh" 2>/dev/null; then
+    ssh_dir_created=1
+  elif [[ ! -d "$HOME/.ssh" ]]; then
+    echo "FAIL: ssh fixture: cannot create \$HOME/.ssh" >&2
+    exit 1
+  fi
 fi
 # 空の ~/.ssh だけではマスクの欠落を検出できないため、外側では読めて
 # sandbox の内側では読めない目印を置く。既存の SSH データには触れず、

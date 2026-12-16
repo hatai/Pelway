@@ -62,9 +62,9 @@
 - 失敗の筋: `ubuntu-latest` は現在 Ubuntu 26.04 を指し、sysctl だけでは `bwrap-userns-restrict` の `unpriv_bwrap` profile が nested bwrap に必要な capability を拒否する。
   確かめ方: AppArmor upstream の profile は、bwrap の子から capability を奪うために `unpriv_bwrap` を重ね、`audit deny capability` を置く（https://github.com/apparmor/apparmor/blob/master/profiles/apparmor/profiles/extras/bwrap-userns-restrict ）。script-test の step は profile を外したあと nested bwrap の probe を実行し、`scripts/tests/verify-trigger.test.sh` が run を固定する。
 - 失敗の筋: runner の `timeout` が SIGKILL を process group に届けない実装だと、shell script の fake fnox / curl が起動した外部 `sleep` だけが残り、Rust の `.output()` が stdout の pipe の EOF を待って共有 deadline を超える。
-  確かめ方: CI の 85.062 秒は入力の 25+60 秒、round 2 の 50.066 秒は 25+25 秒と一致する。Ubuntu 26.04 の uutils coreutils には同じ症状の upstream issue がある（https://github.com/uutils/coreutils/issues/15768 ）。fake を Python の単体プロセスに変えたあとは `send_deadline_covers_secrets_and_curl` が 40.044 秒で通る。
+  確かめ方: CI で旧 shell fixture が示した 85.062 秒は入力の 25+60 秒、round 2 の 50.066 秒は 25+25 秒と一致する。Ubuntu 26.04 の uutils coreutils には同じ症状の upstream issue がある（https://github.com/uutils/coreutils/issues/15768 ）。fake を Python の単体プロセスに変えたあとは `send_deadline_covers_secrets_and_curl` が 40.044 秒で通る。
 - 失敗の筋: deadline 試験の時間上限を runner の遅さと誤って広げ、原因の切り分けを隠す。
-  確かめ方: 45→50 秒の根拠は runner の遅さではなく fake の孫プロセスだったため、上限は 45 秒に戻す。共有 deadline が無い入力は fnox 側 85 秒・curl 側 54 秒になり、45 秒の上限で検出できる。
+  確かめ方: 45→50 秒の根拠は runner の遅さではなく fake の孫プロセスだったため、上限は 45 秒に戻す。共有 deadline が無い入力を現在の単体プロセス fixture に当てると、fnox 側は 1 回目の 25 秒と、30 秒で止まる 2 回目で約 55 秒、curl 側は約 54 秒になる。旧 shell fixture で観測した 85 秒は外部 `sleep` の孫を待つ構造による値で、45 秒の上限でいずれも検出できる。
 
 ## 失敗の筋（round 3 の最終）
 
@@ -75,7 +75,7 @@
 - 失敗の筋: fake fnox / curl が shell と外部 `sleep` の孫プロセスを持ち、deadline ではなく timeout の process group の実装差を測る。
   確かめ方: fake fnox / curl は Python プロセス内で `time.sleep` する。`cargo nextest run -p pelway-agent-watch --test once --locked --profile ci` が 89 件 pass、deadline 試験は 40.069 秒。
 - 失敗の筋: deadline 試験を安定させるために共有 deadline の検査が緩む。
-  確かめ方: 時間上限は 45 秒に戻し、正しい実装は約 40 秒、共有 deadline が無い入力は 54 秒か 85 秒になる。
+  確かめ方: 時間上限は 45 秒に戻し、正しい実装は約 40 秒、共有 deadline が無い入力は現在の fixture で fnox 側約 55 秒・curl 側約 54 秒になる。85 秒は旧 shell fixture での観測値である。
 
 ## 実装者メモ（round 3）
 
