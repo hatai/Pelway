@@ -37,3 +37,30 @@
 5. 改善案: `docs/agents/agent-rulesets.md`の「境界と残る制限」に「collaborator tier を開く前に `agent-signed-commits` ruleset が active であることを確認する」
 
 使ったスキル: implement-issue、write-pull-request、`.agents/skills/diagnosing-bugs`（verify-run.test.sh の環境依存の失敗の切り分け）
+
+## 失敗の筋の見直し（round 2）
+
+変化あり（理由: round 1 のレビューで、fleet 外の PR の認可条件が「fleet の bot ではない」だけでは不十分なこと、`agent/` で始まるブランチ名の扱いが review-pr の名義照合と衝突することが示された）。追加した筋は「失敗の筋（round 2 の最終）」に残す。
+
+## 失敗の筋（round 2 の最終）
+
+- 失敗の筋: fleet 外の PR を自動化に載せる条件を「作成者が `app/pelway-dev` ではない」だけにし、任意の fork PR が fleet のレビュー・QA と `automerge` の経路に入る
+  確かめ方: `bash scripts/tests/agent-gh-scope-docs.test.sh` で、`isCrossRepository`・main の `[external_participants]`・条件を外れたときのエスカレーション・`automerge` の承認要否を hatai が決める文言を確認する
+- 失敗の筋: fleet 外の作成者に `agent/` で始まるブランチを許し、review-pr の名義照合と衝突して毎ラウンド must-fix になるか、名義の守りを外す方向に誘導する
+  確かめ方: 同じテストで、fleet 外の作成者が `agent/` 以外のブランチを使い、`agent/` の fleet 外 PR を名義の食い違いとして人間に確かめる文言を確認する
+- 失敗の筋: fleet 外の PR の例外を足すときに通知の作成者照合自体を外し、指揮役自身の PR と外部投入のレビュー報告まで未照合になる
+  確かめ方: 同じテストで、作成者が `app/pelway-dev` であることを確かめ、例外が fleet 外の作成者の PR のレビュー報告だけに限られる文言を確認する
+
+外した筋: なし（round 2 で足した 3 件はどれも最終差分に関係する）
+
+## 実装者メモ（round 2）
+
+対象 head: 7bef686b16b9c34051ff14652820178dca5ae457
+
+1. 詰まった箇所: 手順 6: `mise run verify` で `scripts/tests/conductor-rebuild.test.sh` の `existing agent-team.toml untouched` が失敗した。fixture の worktree は HEAD から作るのに期待値が汚れた作業ツリーの `agent-team.toml` を読んでおり、`agent-team.toml` を変える round ではコミット前の verify が必ず失敗する状態だった。期待値を `git show HEAD:agent-team.toml` に直した。codex のレビューは修正着手時点では未提出だった。
+2. 曖昧だった文: 「作成者が hatai の決めた一覧（`agent-team.toml` など）に載る collaborator かプラットフォーム連携の名義であること」（round 1 のレビュー must-fix）
+3. 仮定と解釈: 一覧は main の承認済みの版の `agent-team.toml` の `[external_participants]` に置き、`collaborators` と `platform_identities` は空配列から始める解釈を選んだ。これは新しい名義を許可しない既定拒否で、具体名義の追加は hatai の決定に残す。`automerge` 前の hatai 承認の要否は決めず、hatai の決定を確認できないときは人間に確かめる手順にした。review-pr の `agent/` と作成者の照合は緩めなかった。一覧の形は `scripts/agent-team-config` の検証に足し、local で上書きできないことを試験で固定した。
+4. 足りなかった情報・検証手段: 外部 sandbox のプラットフォーム連携が使う具体的な `author.login` は Issue とレビューに無い。また codex の round 1 レビューは修正着手時点で未提出だった。
+5. 改善案: main の承認済みの版の `[external_participants]` を読み出す helper を `scripts/agent-team-config` に足し、指揮役が TOML を直接読まないようにする。
+
+使ったスキル: implement-issue、receiving-code-review、write-pull-request、`.agents/skills/diagnosing-bugs`（conductor-rebuild の dirty tree 依存の切り分け）
