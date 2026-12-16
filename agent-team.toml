@@ -59,10 +59,16 @@ assign_label = ""
 # fleet 外の作成者の PR を fleet のレビュー・QA の自動化に載せてよい GitHub login。
 # login は `gh pr view --json author` の `author.login` と同じ表記で書く。
 # collaborators は人間の共同開発者、platform_identities は外部 sandbox の
-# プラットフォーム連携の名義。空配列は「該当なし」。名義の追加は hatai の決定
-# （変更を書いた `ready-for-agent` の Issue、または hatai 作の決定コメント）に基づく
-# main への PR で行う。hatai が名義を追加するまで、fleet 外の PR はレビュー・QA に
-# 回さず人間に確かめる。指揮役は PR の版ではなく main の承認済みの版を読む。
+# プラットフォーム連携の名義。空配列は「該当なし」。名義の追加は hatai の決定に
+# 基づく main への PR で行う。決定として数えるのは、その変更を求める Issue か対象 PR にある、作成者が `hatai` で未編集（`created_at` と `updated_at` が同じ）の決定コメント、
+# または Issue の timeline の `labeled` イベントの `actor.login` が `hatai` の `ready-for-agent` で、その後に `unlabeled` の無いものだけである。
+# 指揮役とレビュー担当はその作成者と actor を確かめる。名義を足す決定には、
+# 書き込み権限を持つ作成者本人が自分でマージしたり `automerge` などのラベルを
+# 操作したりして fleet のレビュー・QA・承認ゲートを通らない残るリスクについて、GitHub 側で強制する方法
+# （マージできる人の制限、QA や hatai の承認を必須にする設定など）を
+# hatai が選ぶか、この残るリスクを hatai が受け入れるかのどちらかを含める。
+# hatai が名義を追加するまで、fleet 外の PR はレビュー・QA に回さず人間に確かめる。
+# 指揮役は PR の版ではなく main の承認済みの版を読む。
 # agent-team.local.toml では上書きできない。
 [external_participants]
 collaborators = []

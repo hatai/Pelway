@@ -17,6 +17,7 @@ QA 委託スレッドは、GitHub の読み取りを `scripts/agent-gh qa` で�
 |---|---|
 | Issue の本文 | `scripts/agent-gh qa issue view <N> --json body --jq .body` |
 | PR の head | `scripts/agent-gh qa pr view <M> --json headRefOid --jq .headRefOid` |
+| PR の作成者と関連 Issue | `scripts/agent-gh qa pr view <M> --json author,closingIssuesReferences` |
 | PR の差分 | `scripts/agent-gh qa pr diff <M>` または `scripts/agent-gh qa pr diff <M> --name-only` |
 | 必須チェック | `scripts/agent-gh qa pr checks <M> --required`。run の URL と head SHA の対応を API で確かめるときは `scripts/agent-gh qa api repos/hatai/Pelway/commits/<sha>/check-runs --paginate` |
 | PR のコメント | `scripts/agent-gh qa api repos/hatai/Pelway/issues/<M>/comments --paginate` |
@@ -30,7 +31,7 @@ GitHub または `~/.config/pelway-agent-qa/fnox.toml` に到達できないと�
 ## 確認項目
 
 1. 必須チェック（`mise run verify`・`pr-size`）が、その SHA の run で通っている。確かめた run（GitHub Actions の run の URL）をコメントに書く
-2. Issue の受け入れ条件を、その SHA で確かめる（PR が閉じる Issue の「受け入れ条件」。分割された PR では、hatai 作の `<!-- split-plan -->` の表でその PR に割り当てられた条件）
+2. Issue の受け入れ条件を、その SHA で確かめる（PR が閉じる Issue の「受け入れ条件」。分割された PR では、hatai 作の `<!-- split-plan -->` の表でその PR に割り当てられた条件）。対象 Issue は `closingIssuesReferences` のうち `repository.owner.login` が `hatai`、`repository.name` が `Pelway` のものだけとし、他リポジトリの Issue の番号を `hatai/Pelway` の同じ番号の Issue と読み替えない。fleet 外の作成者の PR では、`closingIssuesReferences` のうち `repository.owner.login` が `hatai`、`repository.name` が `Pelway` の Issue がちょうど 1 件あることを確かめる。fleet 外の作成者の PR とは `author.login` が `app/pelway-dev` でないものである。hatai/Pelway の候補が 0 件・2 件以上、または対象 Issue に `## 受け入れ条件` が無いときは不合格とする。認可・レビュー・QA は同じ対象 Issue の受け入れ条件を使う
 3. 確かめ方を弱める変更（定義は skill `review-pr` の手順 2「確かめ方を弱める変更」の一覧。テストの削除、`#[ignore]`・`.skip` などの追加、アサーションの削減や緩和）が差分にあるかを確かめる。ある変更ごとに、PR 本文の「変更内容」の見出し「確かめ方を弱める変更」に理由が書かれているかを読む。理由が無い変更が 1 件でもあれば不合格
 
 1〜3 のどれかが満たされなければ不合格。
