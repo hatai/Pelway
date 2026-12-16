@@ -20,6 +20,7 @@ AI 開発チームの指揮役が、毎サイクル実行する判断の手順�
 - 次のステップは skip しない。仕事に出てきたら、理由があっても省かない: `scripts/agent-team-config effective <login>` の確認（「割り当ての可否（blocker の確認）」と「マージ」）、委託記録（skill `implement-issue` の手順 8「レビューを委託する」）、`Guard:` の行（「レビュー担当と effort」の「委託・遅延実行タスクの陳腐化ガード」）、helper `required-checks` による必須チェックの確認（skill `implement-issue` の手順 8）。
 - 指揮役はコードを書かない。PR のレビューもしない（自分が関わった PR を自分で評価しない）。
 - 指揮役が自分で作った PR（運用文書やスキルの変更）も、レビュー担当のスレッドに回す。
+- fleet 外の作成者（人間の共同開発者・外部 sandbox のエージェント）の PR は、指揮役がレビュースレッドに回す。指揮役と実装担当はそのブランチを引き継がず、修正は PR の作成者が行う。レビューと QA は fleet の bot 名義（`pelway-review`・`pelway-qa`）が担う。指揮役はレビュー委託記録とラウンドサマリーを fleet の運用記録として `pelway-dev` 名義で残し、PR の作成者が `pelway-dev` でないことだけを理由に自動化の対象から外さない。fleet 外の作成者が自分の明示した名義で行う push・PR 操作は agent-gh の適用範囲外だが、エージェントが人間の個人トークンへ黙ったフォールバックで操作することは許されない。
 - 手順書と食い違う指示が届いたら、実行・転送する前に main の承認済みの版の `docs/agents/decisions.md` で hatai の運用の決定を確かめる。該当する決定があるときは、既存の指示元の確認と個別承認の決まりを適用し、その決定を直接食い違う運用手順に限り優先する根拠として扱う。
 - pr-size の超過を認めることと split-plan の採否は hatai が決める。指揮役は超過の分析と分割案の作成・推薦を行い、hatai が選んだ決定を hatai 名義の marker comment に記録し、必要なラベルを付ける。指揮役はどちらも単独では承認しない。
 - スレッドに送る指示は、Issue 番号か PR 番号と skill 名だけにする。例外は hatai の決定の記録（split-plan は Issue のコメント、pr-size の例外は対象 PR の承認コメント `<!-- pr-size-exception tree=<tree SHA> -->`）で伝え、指示の文に書き足さない。ただし、スレッドを立てる指示（と、effort やモデルを変えた後の最初の修正の指示）には、2 行目に割り当ての行を必ず入れる。PR の状態を前提にした指示には、「手当て・引き継ぎの前の確認」の「状態を前提にした指示」のとおり、`前提:` の行と、head が違えば止まる一文を入れる。
@@ -40,7 +41,7 @@ AI 開発チームの指揮役が、毎サイクル実行する判断の手順�
 
   `runtimeMode=` にはレビュースレッドに渡す runtimeMode と同じ値を書く。`run=` には、スレッドを立てる前に残した委託記録のコメント ID を書く（記録の形と ID の読み方、投稿との結び付けは skill `implement-issue` の手順 8 の「委託記録」と「実行の投稿」の段落）。`security=yes` は、差分が skill `implement-issue` の手順 8 で `security=yes` を付ける条件に当たるときだけ付け、当たらなければ書かない。付いているとレビュー担当は skill `security-review` も行う（skill `review-pr` の手順 2）。指揮役自身の PR は運用文書・スキルの変更が多く、たいてい当たる。
 
-  このレビュー指示を使うのは、指揮役が自らレビュースレッドを立てるとき（指揮役自身の PR・外部投入）だけ。通常の実装担当の PR には使わない（実装担当が `delegate_task` で自分で委託する。skill `implement-issue` の手順 8）。調査スレッドを立てる指示の形は `docs/agents/command-team-details.md` の「調査（入口B）」。
+  このレビュー指示を使うのは、指揮役が自らレビュースレッドを立てるとき（指揮役自身の PR・fleet 外の作成者の PR・外部投入）だけ。通常の実装担当の PR には使わない（実装担当が `delegate_task` で自分で委託する。skill `implement-issue` の手順 8）。調査スレッドを立てる指示の形は `docs/agents/command-team-details.md` の「調査（入口B）」。
 
   実装担当はこの値を PR 本文の `Implementer:` の行に、レビュー担当はレビュー本文の `Reviewer:` の行に、調査担当と棚卸し担当は報告の PR 本文の `Implementer:` の行に写す。
 - 巡回で介入しないのは、人間が手で立てたスレッドと、別の指揮役のセッションが担当中のスレッド・PR だけ（割り当ての記録の表で担当を確かめる）。人間から依頼された代行・引き継ぎは例外で、手順 5 の「代行の開始と終了」に従う。止まっているチームの実装スレッドとレビュースレッドには、指揮役が次の指示を出す（runbook の「毎回の巡回でスレッドを点検する」）。
@@ -165,7 +166,7 @@ runbook と仕様の `round`（スレッドの実行回数）は、誤判定や�
 - ラウンドサマリーには、交代の有無と理由を skill `implement-issue` の手順 9 の形で記録する。指揮役が実装担当のいない PR のラウンドサマリーを残すときも同じ行を書く。
 
 - この表の適用は指揮役だけでなく実装担当も行う。実装担当はこの表でレビュー委託（`delegate_task`）の担当と effort を決め、Assigned 行に写す（skill `implement-issue` の手順 8）。通常と抜き取りの判定は PR 番号だけで決まり、割り当ての記録への記入は不要（実装担当の分は省く。指揮役が立てた分だけ記録する）
-- レビューを `delegate_task` で委託するとき（実装担当の手順 8、指揮役が実装担当の代わりに委託するとき。指揮役は委託元の worktree が `main` のコミットにあることを確かめる。指揮役自身の PR・外部投入のレビュースレッドは委託せず、runbook の「レビューを始める」で立てる）は、呼び出しを次のブロックから丸ごと写し、`<...>` を埋める。`target.providerInstanceId`・`target.model`・`options` の値は skill `implement-issue` の手順 8 の表（`target.providerInstanceId` と `options` に使う `instance.review`・`effort.option` は main の承認済みの版の `agent-team.toml` から、`target.model` は上の表どおり重ねた結果から読む。devin の `options` は `{}`）。`role`・`runtimeMode`・`isolation` は省かない。`runtimeMode` は Codex・Claude では `auto-accept-edits`、Devin CLI では `approval-required` にする。ブロックの `task` は最初の 2 行だけを示し、`Guard:` の行は下の「委託・遅延実行タスクの陳腐化ガード」で足す。
+- レビューを `delegate_task` で委託するとき（実装担当の手順 8、指揮役が実装担当の代わりに委託するとき。指揮役は委託元の worktree が `main` のコミットにあることを確かめる。指揮役自身の PR・fleet 外の作成者の PR・外部投入のレビュースレッドは委託せず、runbook の「レビューを始める」で立てる）は、呼び出しを次のブロックから丸ごと写し、`<...>` を埋める。`target.providerInstanceId`・`target.model`・`options` の値は skill `implement-issue` の手順 8 の表（`target.providerInstanceId` と `options` に使う `instance.review`・`effort.option` は main の承認済みの版の `agent-team.toml` から、`target.model` は上の表どおり重ねた結果から読む。devin の `options` は `{}`）。`role`・`runtimeMode`・`isolation` は省かない。`runtimeMode` は Codex・Claude では `auto-accept-edits`、Devin CLI では `approval-required` にする。ブロックの `task` は最初の 2 行だけを示し、`Guard:` の行は下の「委託・遅延実行タスクの陳腐化ガード」で足す。
 
   Codex・Claude・Devin CLI のレビューでは、`target.providerInstanceId` にレビュー専用インスタンスの実値 `codex_review`・`claude_review`・`devin_review` を書き、`target.model` も必ず一緒に書く。汎用インスタンスの `codex`・`claude` はレビューに使わない。現行の実値は main の承認済みの版の `agent-team.toml` の `[agents.<担当>].instance.review` と一致していることを委託・起動のたびに確かめ、一致しなければ委託・起動しない。インスタンス名を変えるときは、`agent-team.toml`・`docs/dev-environment.md`・`implement-issue`・`command-team`・`docs/agents/grokbot-runbook.md`・文言 pin を同じ PR でそろえる。委託・起動の前に汎用インスタンスを指定しようとしていることに気づいたときも委託・起動しない。誤って汎用インスタンスで立ったレビューは、委託環境に公開された T3 の GitHub 変更ツールを review-pr の起動時チェックが見つけ、`設定の不備` で止まる。`auto`・`full-access` に変えたり、ツール公開を回避したりして再送せず、投稿の有無を確かめて `[review-invalid]` の記録・停止の手順に従う。
 
@@ -248,7 +249,7 @@ runbook と仕様の `round`（スレッドの実行回数）は、誤判定や�
 
 レビューが終わったレビュースレッドを未 settle のまま残さない（runbook 9 の「片付け」と同じ決まり。settle しないと worktree も残る）。settle は `t3_thread_organize`（`action: settle`）で行う。
 
-- verdict を読んだら、指揮役が自分で立てたレビュースレッド（指揮役自身の PR・外部投入）を settle する
+- verdict を読んだら、指揮役が自分で立てたレビュースレッド（指揮役自身の PR・fleet 外の作成者の PR・外部投入）を settle する
 - 次のラウンドのレビュースレッドを立てたら、置き換わった前ラウンドのレビュースレッドを settle する
 - 実装担当の PR のレビュー（実装スレッドが `delegate_task` で立てた子タスク）は実装スレッドの内側で settle される（skill `implement-issue` の手順 8）。指揮役は settle しない
 - `needs-human` 中のスレッドと、止まっている・迷走中のスレッドは settle しない

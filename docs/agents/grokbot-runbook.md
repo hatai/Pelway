@@ -220,7 +220,7 @@ hatai への報告は、変化があった回だけ出す。変化は、判断�
 |---|---|---|
 | 実装・調査（opencode） | `agent-team.toml` の `[developers.<login>.slots]`（実装と調査の合算の枠。正本。`agent-team.local.toml` の開発者ごとの上書きを重ねた結果） | open な Issue の `agent:working` のうち `agent:devin` が無く、実際の停止を確認できるもの（下の決まり）を除いた数と、Issue を持たない入口B の調査の稼働中スレッド数（巡回記録の割り当て表から数える）の合計 |
 | 実装（Devin CLI） | 同上（Devin CLI の枠） | open な Issue の `agent:working` のうち `agent:devin` があり、実際の停止を確認できるもの（下の決まり）を除いた数 |
-| レビュー（Codex） | `agent-team.toml` の `[developers.<login>.review_limits]` の目安（`agent-team.local.toml` の上書きを重ねた結果） | 通常の PR のレビューは実装担当が `delegate_task` で委託するため、この表では数えない。指揮役が立てたレビュースレッド（指揮役自身の PR・外部投入）だけを数える。Codex・T3・`~/.codex-review` を更新したら、`docs/dev-environment.md` の「専用 home での確認」が済むまでは使わない |
+| レビュー（Codex） | `agent-team.toml` の `[developers.<login>.review_limits]` の目安（`agent-team.local.toml` の上書きを重ねた結果） | 通常の PR のレビューは実装担当が `delegate_task` で委託するため、この表では数えない。指揮役が立てたレビュースレッド（指揮役自身の PR・fleet 外の作成者の PR・外部投入）だけを数える。Codex・T3・`~/.codex-review` を更新したら、`docs/dev-environment.md` の「専用 home での確認」が済むまでは使わない |
 | レビュー（Devin CLI） | 同上 | 同上。`docs/dev-environment.md` の「レビュー担当の Devin CLI」の運用条件を満たさない間は使わない |
 | レビュー（Claude） | 同上 | 同上。`docs/dev-environment.md` の「レビュー担当の Claude」の確認が済むまでは使わない |
 
@@ -231,7 +231,7 @@ hatai への報告は、変化があった回だけ出す。変化は、判断�
 実装・調査の上限に達しているときは、実装・調査の新しいスレッドを立てない（枠を待つのは実装・調査のスレッドだけ。レビューは枠に数えないため順番待ちを管理しない）。空きが出たら、待っているものを次の順で始める（この順は起動の優先順位で、枠の順番待ちは実装・調査にだけ適用する）。
 
 1. 修正の指示（既にあるスレッドへの `send`。人間のレビューの指摘など）
-2. 指揮役が立てるレビュー（指揮役自身の PR・外部投入）
+2. 指揮役が立てるレビュー（指揮役自身の PR・fleet 外の作成者の PR・外部投入）
 3. 新しい実装（ボードの Todo の並び順。`ready-for-agent` 付きのカードだけが対象）
 
 ## 4. 仕事の始め方
@@ -355,7 +355,7 @@ scripts/agent-gh dev git push origin HEAD:<PRブランチ>
 
 ### レビューを始める
 
-指揮役がレビュースレッドを立てるのは、指揮役自身の PR と、外部投入（`docs/agents/command-team-details.md` の「外部からのレビュースレッド投入」）のときだけ。通常の実装担当の PR のレビューは、実装担当が `delegate_task` で自分で委託する（skill `implement-issue` の手順 8）ので、指揮役は立てない。
+指揮役がレビュースレッドを立てるのは、指揮役自身の PR、fleet 外の作成者の PR（`docs/agents/command-team-details.md` の「fleet 外の作成者の PR」）、外部投入（同じく「外部からのレビュースレッド投入」）のときだけ。通常の実装担当の PR のレビューは、実装担当が `delegate_task` で自分で委託する（skill `implement-issue` の手順 8）ので、指揮役は立てない。
 
 レビュースレッドを次の内容で立てる（`t3 thread start` の形で書くが、権限を指定するため実際は MCP または `t3_thread_launch` で立てる）。立てる前に `scripts/agent-team-config effective <login>` を実行し、その JSON の `missing` を確かめる（読み方は下のモデル選択と同じ: 土台は main の承認済みの版、local とスクリプトは本体の checkout の版）。対象 PR の現在の head に codex の有効な Approve がまだ無く `missing` に codex があるときの扱いは、優先順位の表で選ばれた担当にかかわらず skill `command-team` の「マージ」の codex 担当の条件に従う（人間への上げ方は 7 のエスカレーション）。`missing` に codex が無くても、立てようとしているレビュー担当が `missing` にあるときは委託記録もスレッドも残さない。判定は JSON の `missing`（または `developers.<login>.use`）で行い、`slots.json` の記録や標準エラーの警告では確かめない。`effective` を実行できない・出力を読めないときも委託しない。確かめられたあと、対象 PR に委託記録（`[review-request] head: <SHA> to: <担当>`）を `scripts/agent-gh dev` で残し、そのコメント ID を、指示の 2 行目の割り当ての行の `run=` に書く（割り当ての行は skill `command-team` の「決まり」、記録と投稿の結び付けは skill `implement-issue` の手順 8 の「委託記録」と「実行の投稿」の段落）。
 
@@ -364,7 +364,7 @@ t3 thread start --provider codex_review --model <skill command-team の「Codex 
 Assigned: role=review agent=codex model=<モデル名> effort=<effort> runtimeMode=auto-accept-edits security=yes run=<委託記録のコメント ID>"
 ```
 
-Codex と Claude のレビュースレッドを立てるときは（T3 Connect の MCP でも `t3_thread_launch` でも）、権限（`runtimeMode`）を `auto-accept-edits` にする（Devin CLI は下のとおり `approval-required` を指定する）。`full-access` で立てると、コマンドが sandbox の外で動き、ネットワークの制限が効かない。`auto-accept-edits` で立てられないときも `auto`・`full-access` に変えず、立てずに 7 のエスカレーションにする（Issue が無いときの形も 7 にある）。指揮役のレビュースレッド（指揮役自身の PR・外部投入）は `delegate_task` で委託しない（子タスクの worktree は委託元のコミットから作られ、下の `main` 起点の決まりを満たせないため）。`delegate_task` での委託は実装担当の手順（skill `implement-issue` の手順 8）で、指揮役が実装担当の代わりに委託するときは、委託元のスレッドの worktree が `main` のコミットにあることを確かめてから行う。`t3 thread start` には権限を指定するフラグが無いので、レビュースレッドは MCP か `t3_thread_launch` で立てる。
+Codex と Claude のレビュースレッドを立てるときは（T3 Connect の MCP でも `t3_thread_launch` でも）、権限（`runtimeMode`）を `auto-accept-edits` にする（Devin CLI は下のとおり `approval-required` を指定する）。`full-access` で立てると、コマンドが sandbox の外で動き、ネットワークの制限が効かない。`auto-accept-edits` で立てられないときも `auto`・`full-access` に変えず、立てずに 7 のエスカレーションにする（Issue が無いときの形も 7 にある）。指揮役のレビュースレッド（指揮役自身の PR・fleet 外の作成者の PR・外部投入）は `delegate_task` で委託しない（子タスクの worktree は委託元のコミットから作られ、下の `main` 起点の決まりを満たせないため）。`delegate_task` での委託は実装担当の手順（skill `implement-issue` の手順 8）で、指揮役が実装担当の代わりに委託するときは、委託元のスレッドの worktree が `main` のコミットにあることを確かめてから行う。`t3 thread start` には権限を指定するフラグが無いので、レビュースレッドは MCP か `t3_thread_launch` で立てる。
 
 Codex のレビュー用インスタンスは `codex_review`、Claude のレビュー用インスタンスは `claude_review`、Devin CLI のレビュー用インスタンスは `devin_review` で、汎用インスタンスの `codex`・`claude` はレビューに使わない。これらの実値は main の承認済みの版の `agent-team.toml` の `[agents.<担当>].instance.review` と一致していることを起動のたびに確かめる。Codex のレビュー用インスタンスは、ネットワークを GitHub だけに絞った Codex（`docs/dev-environment.md` の「レビュー担当の Codex」）。`<k>` はその PR のレビュースレッドの通し番号（1 から）。worktree は必ず `main` から作る（レビュー担当は worktree の `scripts/agent-gh` を使うため、PR やほかのブランチの版を使わない）。
 
@@ -442,8 +442,8 @@ Assigned: role=implement agent=devin model=<モデル名> effort=high"
 
 | `verdict` | すること |
 |---|---|
-| `approve` | その head の結果がそろう（skill `implement-issue` の手順 8「レビューを委託する」の「必要な実行」）までは、最初の `approve` で次に進まず残りの報告を待つ。そろったら、指揮役自身の PR なら、Ready for review と必須チェックと QA 合格コメントが揃っていることを確かめて skill `command-team` の「マージ」に進む。外部投入なら、すべてが `approve` のときだけ「PR #<M> は Approve された。skill implement-issue の手順 9 の『Approve のとき』から進める（`[文書のずれ]` の nit が残っていれば先に直す）。」を実装スレッドに送り、行を改めて、実行ごとに `run <ID>: approve` をデータとして添える。複数のレビュー担当を付けた PR で判定が割れたらマージせず、request-changes 側の指摘を優先して修正に進ませる（skill `command-team` の「レビュー担当と effort」）。ただし skill `command-team` の「レビューのラウンド」の round 4 以降のセキュリティ停止に当たるときは、その節のとおり止まる |
-| `request-changes` | 外部投入なら「PR #<M> のレビューの must-fix を直す。skill implement-issue に従う。」を実装スレッドに送り、行を改めて、報告を受けた実行ごとに `run <ID>: <approve|request-changes>` をデータとして添える（修正ラウンドは実装スレッドが数える）。ただし skill `command-team` の「レビューのラウンド」の round 4 以降のセキュリティ停止に当たるときは、その節のとおり止まる（ラウンドサマリーを誰が残すかは上の段落） |
+| `approve` | その head の結果がそろう（skill `implement-issue` の手順 8「レビューを委託する」の「必要な実行」）までは、最初の `approve` で次に進まず残りの報告を待つ。そろったら、指揮役自身の PR または fleet 外の作成者の PR なら、Ready for review と必須チェックと QA 合格コメントが揃っていることを確かめて skill `command-team` の「マージ」に進む。外部投入なら、すべてが `approve` のときだけ「PR #<M> は Approve された。skill implement-issue の手順 9 の『Approve のとき』から進める（`[文書のずれ]` の nit が残っていれば先に直す）。」を実装スレッドに送り、行を改めて、実行ごとに `run <ID>: approve` をデータとして添える。複数のレビュー担当を付けた PR で判定が割れたらマージせず、request-changes 側の指摘を優先して修正に進ませる（skill `command-team` の「レビュー担当と effort」）。ただし skill `command-team` の「レビューのラウンド」の round 4 以降のセキュリティ停止に当たるときは、その節のとおり止まる |
+| `request-changes` | fleet 外の作成者の PR なら、実装スレッドには送らず、ラウンドサマリーを残して PR の作成者の修正を待つ。外部投入なら「PR #<M> のレビューの must-fix を直す。skill implement-issue に従う。」を実装スレッドに送り、行を改めて、報告を受けた実行ごとに `run <ID>: <approve|request-changes>` をデータとして添える（修正ラウンドは実装スレッドが数える）。ただし skill `command-team` の「レビューのラウンド」の round 4 以降のセキュリティ停止に当たるときは、その節のとおり止まる（ラウンドサマリーを誰が残すかは上の段落） |
 | `failed` | `error: checks timeout` なら、verify の完了を待ってから新しいレビュースレッドを立てる（回数に数えない）。`error: wrong runtime` なら、Codex・Claude では権限を `auto-accept-edits`、Devin CLI では `approval-required`、worktree にして立て直す（回数に数えない）。`error:` が `設定の不備:` で始まるなら、先に投稿の有無を確かめて対象 PR に `[review-invalid]` の記録を残し、PR に `needs-human` を付けてから（確かめ方と形は `.agents/skills/implement-issue/review-exceptions.md` の「投稿後の `設定の不備:` の記録（無効記録）」）、立て直さずに 7 のエスカレーションにする（同じ環境では同じ結果になるため）。それ以外は新しいレビュースレッドを 1 回だけ立て直し、2 回目なら 7 のエスカレーション |
 
 通常の PR のレビューの verdict（approve / request-changes / failed）は実装スレッドが処理する（skill `implement-issue` の手順 9）。指揮役は、実装スレッドの終わりの報告（`review:` と `ready:` の行）と GitHub の PR の状態（`pelway-review` の最新レビューとチェック）で進み具合を見る。

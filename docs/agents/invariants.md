@@ -35,7 +35,8 @@ AI 開発チームの運用を再編するときに、弱めてはいけない�
 
 | 不変条件 | 場所 | 検出方法 |
 |---|---|---|
-| エージェントの GitHub への操作は `scripts/agent-gh <dev\|review>` を通し、作成者は `pelway-dev[bot]`、レビューは `pelway-review[bot]` になる | `AGENTS.md`「Hard rules」の「Agent workflow」 | 振る舞い: `agent-gh.test.sh:dev_mints_token`・`review_mints_token`・`dev_git_identity` |
+| AI 開発チームの役割として動くエージェントの GitHub への操作は `scripts/agent-gh <dev\|review\|qa>` を通し、作成者は `pelway-dev[bot]`、レビューは `pelway-review[bot]`、QA コメントは `pelway-qa[bot]` になる | `AGENTS.md`「Hard rules」の「Agent workflow」 | 振る舞い: `agent-gh.test.sh:dev_mints_token`・`review_mints_token`・`dev_git_identity`。存在の確認: `agent-gh-scope-docs.test.sh` |
+| エージェントが人間の名義で無自覚に操作しない（黙ったフォールバック禁止。#522）。この禁止は、環境の身分を明示して使う経路とは区別する | `AGENTS.md`「Hard rules」の「Agent workflow」、`docs/superpowers/specs/agent-team.md`「制約」 | 存在の確認: `agent-gh-scope-docs.test.sh` |
 | hatai 名義のコミットを含む push は止まり、確認を外す環境変数・引数は無い | `AGENTS.md`「Hard rules」の「Agent workflow」、`scripts/agent-gh` | 振る舞い: `agent-gh.test.sh`（節「2・3. hatai 名義のコミット」「5. 確認を外す環境変数・引数は無い」） |
 | 実装スレッドは sandbox の中で動き、worktree の外への書き込み・秘匿パスの読み取り・昇格・sandbox 自身の無効化ができない | `docs/superpowers/specs/agent-team.md`「実装担当の権限」 | 振る舞い: `agent-sandbox.test.sh` |
 | レビュー担当は PR のコードを実行せず、PR の head を取り出さず、従う手順は main の版だけ | `.agents/skills/review-pr/SKILL.md`「決まり（毎回守る）」、`docs/superpowers/specs/agent-team.md`「レビュー担当の権限」 | 存在の確認（スキルの詳細文書を main の版で読むことと、詳細文書を変える PR を委託しないこと）: `implement-issue-split-docs.test.sh:protected_path_review_pr`・`protected_path_implement`、`investigate-bug-split-docs.test.sh:protected_path_review_pr`・`protected_path_implement` |

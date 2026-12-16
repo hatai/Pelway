@@ -254,7 +254,7 @@ must-fix と nit の各行は `<file>:<line>` で始める（`[文書のずれ]`
 
 `Reviewer:` の直前に reviewer-version の 1 行を必ず書く。値にはそのレビューで実際に使ったものを書き、前のレビューから写さない。instructions には、実際に従った手順を解決したコミット SHA を書く。worktree の手順に従うときは `git log -1 --format=%H` で読んだ worktree の HEAD の SHA、GitHub API で main の版の手順書を読んだときは `<instructions sha>` を書く。instructions を決める SHA を読めないときは版を確定できないため、レビューを投稿せず `verdict: failed` で報告する。action にはレビュー実行に使った GitHub Action の版を書く。GitHub Action として実行していない現在の委託・指揮役スレッドでは action=none とする。model には `Assigned:` の行の model と同じ値を書き、`Assigned:` の行が無いときは `unknown` とする。taxonomy には、実際に従った指示の版にある docs/agents/review-finding-classes.md にある「分類表の版」の値を書く。
 
-最後の `Reviewer:` の行は必ず書く。値は、指示の 2 行目 `Assigned: role=review agent=... model=... effort=... runtimeMode=...` から写す（`role=review` を除いた残りを、順番も表記も変えずに書く）。指示は、指揮役のスレッド指示（指揮役自身の PR・外部投入）か、実装担当のレビュー委託（`delegate_task`）の指示のどちらかである。割り当ての行の末尾の `run=<ID>`（委託記録のコメント ID）も、そのまま写す。委託者はこの値で投稿を委託の実行に結び付ける（skill `implement-issue` の手順 8 の「実行の投稿」）。指示に `Assigned:` の行が無いときは、`Reviewer: agent=<codex|claude|devin> model=unknown effort=unknown runtimeMode=unknown` と書く。改善ループが集計するので、自由文にしない。
+最後の `Reviewer:` の行は必ず書く。値は、指示の 2 行目 `Assigned: role=review agent=... model=... effort=... runtimeMode=...` から写す（`role=review` を除いた残りを、順番も表記も変えずに書く）。指示は、指揮役のスレッド指示（指揮役自身の PR・fleet 外の作成者の PR・外部投入）か、実装担当のレビュー委託（`delegate_task`）の指示のどちらかである。割り当ての行の末尾の `run=<ID>`（委託記録のコメント ID）も、そのまま写す。委託者はこの値で投稿を委託の実行に結び付ける（skill `implement-issue` の手順 8 の「実行の投稿」）。指示に `Assigned:` の行が無いときは、`Reviewer: agent=<codex|claude|devin> model=unknown effort=unknown runtimeMode=unknown` と書く。改善ループが集計するので、自由文にしない。
 
 PR が Draft のままでも投稿する。
 
