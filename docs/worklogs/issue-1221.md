@@ -90,3 +90,43 @@
 使ったスキル: `.agents/skills/implement-issue`, `.agents/skills/write-pull-request`, `mbx`（cargo/nextest の経路確認）
 
 既定からの逸脱: `.agents/skills/implement-issue` 手順 8（レビューの委託）。hatai の T3 Code 修正依頼がこの round でもレビューと QA を開発リードが立てると明示したため、この round では委託しない。
+
+## 失敗の筋の見直し（round 4）
+
+- 失敗の筋: `~/.ssh` が無い runner で空の `.ssh` だけを作ると、SSH mask が外れていても内側と外側の両方が空になり、`ssh masked` が偽陽性になる。
+  確かめ方: `.ssh` の有無に関係なく `mktemp` で非秘密の目印ファイルを作り、ホストでは内容を読め、sandbox の内側では読めないことを確かめる。マスクを外した変異では `SSH-SEE` になる。
+- 失敗の筋: SSH fixture の片付けが、利用者がもともと持っている `.ssh` のファイルやディレクトリを消す。
+  確かめ方: 片付けでは試験が作った目印ファイルだけを消し、`.ssh` は試験が作った場合だけ `rmdir` する。既存のファイルは読み書きしない。
+- 失敗の筋: nightly の `mise run verify-test` も同じ script-test を実行するのに、verify の script-test だけに AppArmor の緩和を足して、マージ後の nightly に同じ nested bwrap 失敗を残す。
+  確かめ方: nightly の test ジョブにも `mise run verify-test` の前に同じ run を置き、`bash scripts/tests/verify-trigger.test.sh` が step の順序と run を固定する。
+- 失敗の筋: user namespace / AppArmor の緩和を step 名だけで探すと、同じ run を別名で足した場合に検査をすり抜ける。
+  確かめ方: 全 job の run を走査し、`apparmor` または `apparmor_restrict_unprivileged_userns` を含むものを数える。許す job は verify の script-test 3 ジョブと nightly の test だけに限定し、許可外の job に置く negative mutation で FAIL になることを確かめた。
+- 失敗の筋: PR 本文や workflow の説明が、secrets を使う job と AppArmor を緩める job の境界を曖昧にし、戻し方を間違える。
+  確かめ方: `verify.yml` のコメントでは secrets を使うのが Trunk Dynamic CI と static / test result upload に限られること、AppArmor を緩める script-test job では secrets を使わないことを書く。PR 本文では PR 全体の revert と runner label だけを戻す手順を分け、label だけを戻す場合は足した 4 つの step と `verify-trigger.test.sh` の期待値も戻すと書く。
+
+## 失敗の筋（round 4 の最終）
+
+- 失敗の筋: SSH mask の検査が `.ssh` の有無や既存の中身に依存し、runner 差で偽陽性・偽陰性になる。
+  確かめ方: 目印ファイルは常に試験が作り、ホストで `sbx-ssh-probe` を読めることを先に確かめる。sandbox 内で読めた場合だけ FAIL にする。
+- 失敗の筋: SSH fixture が既存の SSH データを壊す。
+  確かめ方: 目印ファイル名は `mktemp` で一意にし、削除するのはそのパスだけ。`.ssh` の `rmdir` は試験がディレクトリを作ったときだけで、中身が残れば失敗して終わる。
+- 失敗の筋: AppArmor / user namespace の緩和が許可外の job に広がる。
+  確かめ方: `scripts/tests/verify-trigger.test.sh` が run の内容から緩和を検出し、verify では `script-test-1,script-test-2,script-test-3`、nightly では `test` だけを許す。verify の `static` と nightly の `hk-all` に同じ run を置く mutation は FAIL になる。
+- 失敗の筋: nightly だけ step の run が verify とずれ、片方では profile 解除や nested probe が効かない。
+  確かめ方: verify の 3 ジョブと nightly の test に同じ pinned run を要求し、nightly 側では `mise run verify-test` の直前に置く。
+- 失敗の筋: workflow / PR 本文の説明と実際の secrets の使われ方がずれる。
+  確かめ方: secrets の参照は `dynamic-ci`・`upload-static-results`・`upload-test-results` にだけあり、nightly には無いことを workflow で確かめた。コメントと PR 本文はその境界に合わせる。
+
+## 実装者メモ（round 4）
+
+対象 head: a148ee2e7345cedeaa54d3f1416e9c0ed0d1063b
+
+1. 詰まった箇所: 手順 9: `~/.ssh` がすでにある場合の扱いはレビューでは「検討する」に留まっていたため、既存の中身に依存も変更もしない形を選ぶ必要があった。nightly には GitHub secrets の参照が無いことを workflow で確かめてから verify と同じ緩和を閉じ込めた。
+2. 曖昧だった文: 「既存の中身に頼らずに目印で確かめられるか検討する」（round 1 レビューのまとめ）
+3. 仮定と解釈: `.ssh` が無い場合だけでなく、既にある場合も試験側が非秘密の目印を作れば、既存の内容を変えずに mask の有無を確かめられると解釈した。`mktemp` の目印を消すだけなら既存の SSH データに触れない。step 名ではなく run の内容を許可 job で制限する方が、名前を変えた回避に強いと解釈した。
+4. 足りなかった情報・検証手段: この作業プロセスは `PELWAY_AGENT_SANDBOX=1` の内側なので、`scripts/tests/agent-sandbox.test.sh` 本体はローカルでは host-only 試験として SKIP になる。代わりに小さな再現で、ホストでは `sbx-ssh-probe`、正規の sandbox 内では `SSH-HIDDEN`、マスクを外した変異では `SSH-SEE` になることを確かめた。nightly 本体は schedule / manual の workflow なのでローカルでは実行せず、`jactionlint` と `verify-trigger.test.sh` の pin で確かめた。`TMPDIR=/dev/shm/pelway-verify-tmp-issue1221-round4 mise run verify` は exit 0（`script-test: 104 tests ok`、399.24 秒）、`mise run pr-size` は exit 0（`pr-size: +363 / -54`）。実装 commit は workflow 変更のため再署名できず、`agent-gh-resign` は `.github/workflows/nightly.yml` と `.github/workflows/verify.yml` が `.github/workflows/` 配下の変更で再現できないと出して署名なしのままにした。
+5. 改善案: host-only の sandbox 試験をローカルで再現しやすいよう、sandbox の外で試験する手順を `docs/dev-environment.md` に置くか、専用の opt-in 検査入口を検討する。
+
+使ったスキル: `.agents/skills/implement-issue`, `.agents/skills/write-pull-request`
+
+既定からの逸脱: `.agents/skills/implement-issue` 手順 8（レビューの委託）。hatai の T3 Code 修正依頼がこの round でもレビューと QA を開発リードが立てると明示したため、この round では委託しない。
