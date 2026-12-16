@@ -152,7 +152,6 @@ print("client-verify-lint-direct: static ok")
 PY
 
 python3 -I "$static_checker" "$ROOT/mise.toml" || exit $?
-
 detached_config="$fixture/mise-without-client-verify.toml"
 python3 -I "$static_checker" "$ROOT/mise.toml" --write-detached "$detached_config" >/dev/null
 detached_log="$fixture/static-detached.log"
@@ -184,11 +183,12 @@ if ! tar -C "$ROOT/client" --exclude='node_modules' -cf - . | tar -C "$fixture/c
 fi
 bootstrap_log="$fixture/bootstrap.log"
 mkdir -p "$fixture/bun-cache"
+mise_calls="$fixture/mise-calls.log"
+mise() { printf '%s cache=%s\n' "$*" "${BUN_INSTALL_CACHE_DIR-unset}" >>"$mise_calls"; command mise "$@"; }
 if ! (cd "$fixture" && BUN_INSTALL_CACHE_DIR="$fixture/bun-cache" mise run client:bootstrap) >"$bootstrap_log" 2>&1; then
   tail -n 40 "$bootstrap_log" >&2
   fail_runtime "fixture の client:bootstrap が失敗した"
 fi
-
 binary="$(find_canary_binary "$fixture/client")" || fail_runtime "fixture の canary の本体を解決できない"
 [[ -n "$binary" && -f "$binary" ]] || fail_runtime "fixture の canary の本体が見つからない"
 [[ ! -L "$fixture/client/node_modules" ]] || fail_runtime "fixture の node_modules がシンボリックリンクになっている"
@@ -198,7 +198,6 @@ case "$binary_real" in
   "$fixture_real"/*) ;;
   *) fail_runtime "canary の本体の実体が fixture の外にある: $binary_real" ;;
 esac
-
 backup="$binary.real"
 mv -f -- "$binary" "$backup"
 cat >"$binary" <<EOF
@@ -214,10 +213,10 @@ fi
 exec "$backup" "\$@"
 EOF
 chmod 755 "$binary"
-
 status=0
-(cd "$fixture" && mise run client:verify) >"$log" 2>&1 || status=$?
-
+(cd "$fixture" && BUN_INSTALL_CACHE_DIR="$fixture/bun-cache" mise run client:verify) >"$log" 2>&1 || status=$?
+grep -qF "run client:bootstrap cache=$fixture/bun-cache" "$mise_calls" || fail_runtime "client:bootstrap に fixture の Bun cache が渡っていない"
+grep -qF "run client:verify cache=$fixture/bun-cache" "$mise_calls" || fail_runtime "client:verify に fixture の Bun cache が渡っていない"
 if [[ "$status" -eq 0 ]]; then
   tail -n 40 "$log" >&2
   fail_runtime "失敗する lint で client:verify が exit 0 だった"
