@@ -1,6 +1,6 @@
 # Issue #1221 の作業ログ
 
-## 失敗の筋
+## 失敗の筋（実装前）
 
 - 失敗の筋: `.github/workflows/` の runs-on に Checklane のラベルが 1 つでも残り、その job が「Set up runner」で落ちる。
   確かめ方: `git grep -n 'runs-on: checklane' -- .github/workflows` が何も出さない。

@@ -444,7 +444,7 @@ want mbx-coverage-no-target-dir-override "$VERIFY" '.jobs.coverage.env | has("CA
 # --- nightly.yml: test は verify.yml の test と同じジョブ ID で同じエントリを共有する。hk-all は actions/cache のまま ---
 # nightly.yml の Action のステップに if は付けない（docs 系だけの PR の判定は nightly に無い）。式全体を括弧で
 # 囲む。yq 4.54 は `A and (B | not)` の右辺 (B | not) を文脈なしで評価するため、囲まないと if を付けても true になる。
-NIGHTLY_TEST_ORDER='Checkout > Install Linux native dependencies for client builds > Setup mise (official action) > Assert mise version > Trust project config > Setup mbx cache (mr-boxington-action) > Report mbx cache state > Fetch dependencies > Verify (mise run verify-test)'
+NIGHTLY_TEST_ORDER='Checkout > Install Linux native dependencies for client builds > Setup mise (official action) > Assert mise version > Trust project config > Setup mbx cache (mr-boxington-action) > Report mbx cache state > Fetch dependencies > Allow unprivileged user namespaces > Verify (mise run verify-test)'
 NIGHTLY_TEST_ACTION="$(mbx_action_step test)"' | ('"$NIGHTLY_MBX_ACTION_STEP_OK"' and ((has("if")) | not))'
 want nightly-test-mbx-action "$NIGHTLY" "$NIGHTLY_TEST_ACTION" 'true'
 want nightly-test-step-order "$NIGHTLY" '[.jobs.test.steps[].name] | join(" > ")' "$NIGHTLY_TEST_ORDER"
@@ -474,6 +474,8 @@ rm -rf "$vt"
 SCRIPT_TEST_NAMES='Checkout > Setup mise (official action) > Assert mise version > Trust project config > Allow unprivileged user namespaces > Verify (mise run script-test)'
 # sysctl だけでは bwrap の子に重なる unpriv_bwrap profile の capability deny が残り、nested の bwrap だけ落ちる。
 USERNS_RUN=$'sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0\nif [ -f /etc/apparmor.d/bwrap-userns-restrict ]; then\n  sudo mkdir -p /etc/apparmor.d/disable\n  sudo ln -sf /etc/apparmor.d/bwrap-userns-restrict /etc/apparmor.d/disable/bwrap-userns-restrict\n  sudo apparmor_parser -R /etc/apparmor.d/bwrap-userns-restrict\nfi\nbwrap --unshare-user --ro-bind / / --proc /proc -- /usr/bin/bwrap --unshare-user --ro-bind / / --proc /proc -- /usr/bin/true'
+want nightly-test-userns-keys "$NIGHTLY" '.jobs.test.steps[] | select(.name == "Allow unprivileged user namespaces") | keys | sort | join(",")' 'name,run'
+want nightly-test-userns-run "$NIGHTLY" '.jobs.test.steps[] | select(.name == "Allow unprivileged user namespaces") | .run' "$USERNS_RUN"
 for m in 1 2 3; do
   job="script-test-$m"
   want "verify-${job}-name" "$VERIFY" ".jobs[\"$job\"].name" "script-test ($m/3)"
@@ -504,13 +506,21 @@ for m in 1 2 3; do
 done
 want verify-script-test-steps-same "$VERIFY" \
   '[.jobs["script-test-1"].steps, .jobs["script-test-2"].steps, .jobs["script-test-3"].steps] | map(tojson | sub("--shard [0-9]+/[0-9]+"; "--shard <m>/<n>")) | unique | length' '1'
-want verify-userns-only-script-test "$VERIFY" \
-  '[.jobs | to_entries[] | select(.key | test("^script-test-") | not) | .value.steps[]? | select(.name == "Allow unprivileged user namespaces")] | length' '0'
+# step 名ではなく run の内容で数える。別名の step に sysctl や apparmor_parser を足す変更も検出する。
+# yq 4.54 は select の結果を変数束縛の外へ直接繋ぐと選択に関係なく全ジョブ名を返すことがあるため、
+# ジョブごとの件数を文字列にしてから絞る。
+USERNS_JOB_LIST='[explode(.) | .jobs | to_entries[] | .key + "=" + ([.value.steps[]? | select((.run // "") | test("apparmor|apparmor_restrict_unprivileged_userns"))] | length | tostring)] | map(select(test("=[1-9]"))) | map(split("=")[0]) | unique | sort | join(",")'
+want verify-userns-only-script-test "$VERIFY" "$USERNS_JOB_LIST" 'script-test-1,script-test-2,script-test-3'
+want nightly-userns-only-test "$NIGHTLY" "$USERNS_JOB_LIST" 'test'
 # 陰性: 実行に効く step キー（例: timeout-minutes）が 3 シャードすべてにそろって入っても、
 # キー集合の検査で落ちる。シャード間の同一性だけではこの変異を検出できない。
 vs="$(mktemp -d)"
 yq '(.jobs["script-test-1"].steps[5]["timeout-minutes"] = 1) | (.jobs["script-test-2"].steps[5]["timeout-minutes"] = 1) | (.jobs["script-test-3"].steps[5]["timeout-minutes"] = 1)' "$VERIFY" >"$vs/shard-timeout.yml"
 expect_detected "script-test の Verify step への timeout-minutes" "$vs/shard-timeout.yml" '.jobs["script-test-1"].steps[5] | keys | sort | join(",")' 'name,run'
+yq '.jobs.static.steps += [{"name":"x","run":"sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0"}]' "$VERIFY" >"$vs/verify-userns-outside.yml"
+expect_detected "verify の script-test 以外の user namespace 緩和" "$vs/verify-userns-outside.yml" "$USERNS_JOB_LIST" 'script-test-1,script-test-2,script-test-3'
+yq '.jobs["hk-all"].steps += [{"name":"x","run":"sudo apparmor_parser -R /etc/apparmor.d/bwrap-userns-restrict"}]' "$NIGHTLY" >"$vs/nightly-userns-outside.yml"
+expect_detected "nightly の test 以外の user namespace 緩和" "$vs/nightly-userns-outside.yml" "$USERNS_JOB_LIST" 'test'
 rm -rf "$vs"
 
 # 集約ジョブが needs の 6 ジョブの結果を伝えること: Check results の run を workflow から取り出し、結果の組合せを与えて実際に実行する。

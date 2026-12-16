@@ -123,6 +123,19 @@ jobs:
       - name: Fetch dependencies
         run: mise run fetch
 
+      # verify-test は script-test を呼び、agent-sandbox の nested bwrap 検査を含む。
+      # Ubuntu の bwrap-userns-restrict profile は bwrap の子から capability を奪い、sysctl だけでは
+      # nested の bwrap が作れない。使い捨て VM の中だけ外し、nested bwrap の probe で効いたことを確かめる。
+      - name: Allow unprivileged user namespaces
+        run: |
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          if [ -f /etc/apparmor.d/bwrap-userns-restrict ]; then
+            sudo mkdir -p /etc/apparmor.d/disable
+            sudo ln -sf /etc/apparmor.d/bwrap-userns-restrict /etc/apparmor.d/disable/bwrap-userns-restrict
+            sudo apparmor_parser -R /etc/apparmor.d/bwrap-userns-restrict
+          fi
+          bwrap --unshare-user --ro-bind / / --proc /proc -- /usr/bin/bwrap --unshare-user --ro-bind / / --proc /proc -- /usr/bin/true
+
       # PELWAY_DATABASE_URL を与えると、pelway-db / dev-queue-compare の
       # tests/common/mod.rs が scratch database を作り、DB 結合テストが
       # スキップされずに走る。接続先は services の postgres（スーパーユーザー）。

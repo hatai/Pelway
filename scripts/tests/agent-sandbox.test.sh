@@ -30,7 +30,11 @@ fi
 # テスト用の本体リポジトリ + linked worktree を作る
 base="$(mktemp -d)"
 ssh_dir_created=0
+ssh_probe=""
 cleanup_ssh_dir() {
+  if [[ -n "$ssh_probe" ]]; then
+    rm -f "$ssh_probe" 2>/dev/null || true
+  fi
   if [[ "$ssh_dir_created" == 1 ]]; then
     rmdir "$HOME/.ssh" 2>/dev/null || true
   fi
@@ -41,6 +45,16 @@ if [[ ! -e "$HOME/.ssh" && ! -L "$HOME/.ssh" ]]; then
   chmod 700 "$HOME/.ssh"
   ssh_dir_created=1
 fi
+# 空の ~/.ssh だけではマスクの欠落を検出できないため、外側では読めて
+# sandbox の内側では読めない目印を置く。既存の SSH データには触れず、
+# 片付けではこの試験が作った目印だけを消す。既に ~/.ssh があるときも
+# 既存ファイルは変更しない。
+if ! ssh_probe="$(mktemp "$HOME/.ssh/sbx-probe.XXXXXX" 2>/dev/null)"; then
+  echo "FAIL: ssh probe fixture: cannot create marker in \$HOME/.ssh" >&2
+  exit 1
+fi
+printf 'sbx-ssh-probe\n' >"$ssh_probe"
+chmod 600 "$ssh_probe"
 main="$base/main"
 wt="$base/wt-1"
 mkdir -p "$main"
@@ -76,9 +90,13 @@ check "home write" "$out" "DENIED"
 out="$(run 'echo x > /etc/sbx-test-etc && echo BAD || echo DENIED' | tail -1)"
 check "etc write" "$out" "DENIED"
 
-# 4. 秘匿パスが隠れる（tmpfs マスクまたは /mnt 自体の不在）
-out="$(run 'ls -A "$HOME/.ssh" | head -1; echo ssh-done')"
-check "ssh masked" "$out" "ssh-done"
+# 4. 秘匿パスが隠れる。fixture の目印は外側では読め、sandbox の内側では読めない。
+if [[ "$(cat "$ssh_probe" 2>/dev/null)" != "sbx-ssh-probe" ]]; then
+  failures+=("ssh probe fixture: host cannot read marker")
+fi
+ssh_probe_q="$(printf '%q' "$ssh_probe")"
+out="$(run "if cat $ssh_probe_q >/dev/null 2>&1; then echo SSH-SEE; else echo SSH-HIDDEN; fi")"
+check "ssh masked" "$out" "SSH-HIDDEN"
 # /etc/resolv.conf が symlink のとき（WSL では /mnt/wsl/resolv.conf）、実体が
 # 正本パスに ro-bind されるため /mnt/wsl が見える。見えてよいのはリンク先だけで、
 # /mnt/c 等の Windows 側は見えない。

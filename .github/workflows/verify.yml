@@ -32,7 +32,8 @@ on:
     types: [opened, synchronize, reopened, ready_for_review]
   workflow_dispatch:
 
-# 権限は読み取りのみに制限する。秘密は Trunk への試験結果のアップロードだけが使う。
+# 権限は読み取りのみに制限する。秘密は Trunk の Dynamic CI と、static / test の試験結果アップロードだけが使い、
+# AppArmor 設定を変える script-test の 3 ジョブは秘密を使わない。
 permissions:
   contents: read
 
