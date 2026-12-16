@@ -22,7 +22,7 @@ Pelway のデスクトップアプリ（Electron）と、その画面（Octane�
 
 - Node と mise の bun の版は、リポジトリの直下の `mise.toml` で固定する。mise の Node は開発の道具（electron-vite・Vite・Octane のコンパイラ）を動かすためのもので、アプリの中で動く Node は Electron に同梱のもの。lint に使う npm の `bun` 包みは別に `package.json` で固定する。
 - 依存の版は `package.json` の `workspaces.catalog` にまとめる。`bunfig.toml` で、公開から 7 日以上経った版だけを入れる（例外は `bunfig.toml` の `minimumReleaseAgeExcludes`）。
-- lint は npm の `bun` 包みに固定した canary `1.4.5-canary.20261215.1` の `bun lint`（`bun --version` は 1.5.0。依存の postinstall は走らせず、`scripts/canary-bun.ts` が lock で照合した OS ごとの本体を `--no-script` で起動する）、整形は `bun fmt`、型検査は `bun check`、試験は `bun test`。安定版の 1.4.5 には `bun lint` が無い。安定版に `bun lint` が入り、npm の `@types/bun` との組で `bun check` が通ることを確かめるまでは安定版へ戻さない。
+- lint は npm の `bun` 包みに固定した canary `1.4.5-canary.20261215.1` の `bun lint`、整形は `bun fmt`、型検査は `bun check`、試験は `bun test`。`bun --version` は 1.5.0。依存の postinstall は走らせず、`scripts/canary-bun.ts` が lock で照合した OS ごとの本体を `--no-script` で起動する。canary の本体が script の起動失敗を報告しながら exit 0 で終わる出力（`posix_spawn` の失敗）を検出したときは、ラッパーが失敗に直す。安定版の 1.4.5 には `bun lint` が無い。安定版に `bun lint` が入り、npm の `@types/bun` との組で `bun check` が通ることを確かめるまでは安定版へ戻さない。
 
 ## 使い方
 
@@ -38,10 +38,12 @@ mise run client:verify      # 整形・lint・型検査・試験（mise run veri
 
 ```bash
 bun fmt            # 整形する（検査だけなら bun fmt --check）
-bun run lint       # canary の bun lint
+node scripts/canary-bun.ts lint   # canary の bun lint（client:verify と同じ入口）
 bun check          # 型検査
 bun test           # 試験
 ```
+
+lint を自動検査から呼ぶときは `bun run lint` を通さない。Bun は package script 本体の起動に失敗しても exit 0 で返ることがあり、このとき script が始まらないため script 側では失敗を検出できない。
 
 ## 画面の文言
 

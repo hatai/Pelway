@@ -87,8 +87,22 @@ if (import.meta.main) {
   const runArgs =
     args[0] === "lint" && !args.slice(1).includes("--no-script") ? [args[0], "--no-script", ...args.slice(1)] : args;
   const result = spawnSync(binary, runArgs, {
-    stdio: "inherit",
+    stdio: ["inherit", "inherit", "pipe"],
+    encoding: "utf8",
     env: { ...process.env, [REENTRY_GUARD]: "1" },
   });
-  process.exit(result.status ?? 1);
+  const stderr = result.stderr ?? "";
+  if (stderr !== "") process.stderr.write(stderr);
+  if (result.error !== undefined) {
+    console.error(`canary-bun: @oven/bun-${target} の本体の実行に失敗した: ${result.error.message}`);
+  }
+  const status = result.status ?? 1;
+  const silentScriptSpawnFailure =
+    status === 0 && /^error: Failed to run script lint/m.test(stderr) && stderr.includes("posix_spawn()");
+  if (silentScriptSpawnFailure) {
+    console.error(
+      "canary-bun: bun が script の起動失敗を exit 0 で返したため失敗として扱う。Bun は posix_spawn の失敗を終了コードに写さない。",
+    );
+  }
+  process.exitCode = silentScriptSpawnFailure ? 1 : status;
 }

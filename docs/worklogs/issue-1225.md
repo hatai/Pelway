@@ -43,3 +43,25 @@
 5. 改善案: `docs/dev-environment.md`に 2 つ足す。「mr boxington（mbx）について」には「agent-sandbox の cache disk が 50 GiB を下回ると mbx の managed target が回収され、verify の cargo コンパイルが `No such file or directory` で失敗することがある。残った cargo・rustc・mise を止めて再実行する」。verify の環境の説明には「sandbox の `/tmp` の所有者が uid 65534 のときは verify-pelway の所有者検査に当たる。検査を弱めず、同じ実行シェルで作った `/dev/shm` のディレクトリを TMPDIR にする例を issue-305 の作業ログで確かめる」。
 
 使ったスキル: `.agents/skills/implement-issue`、`.agents/skills/write-pull-request`、`.agents/skills/diagnosing-bugs`、`ja-text-communication`（repo 外。手順の根拠にはしない）
+
+## 失敗の筋の見直し（round 2）
+
+- 失敗の筋: Bun が package.json の script を起動するとき、script 本体を起動する `/usr/bin/bash` の `posix_spawn` が失敗すると、stderr に失敗を出しながら Bun 自体は exit 0 を返し、lint の失敗が `client:verify` と `verify-static` に伝わらない
+  確かめ方: 値の合計が 2,092,700 バイトの環境変数を載せる。stable 1.4.5 は `error: Failed to run script lint due to error:`、canary 1.5.0 は `error: Failed to run script lint:` を出し、どちらも `E2BIG: /usr/bin/bash: Argument list too long (posix_spawn())` のまま status 0 だった
+- 失敗の筋: round 1 の `--no-script` だけでは、外側の `bun run lint` が `node scripts/canary-bun.ts lint` の script 本体を起動できない場合を防げない。この場合 wrapper は始まらないので、wrapper 側の検出では拾えない
+  確かめ方: 実際の client に同じ大きさの環境変数を載せて `bun run lint` を起動すると、stderr が `$ node scripts/canary-bun.ts lint`、`error: Failed to run script lint due to error:`、`E2BIG: /usr/bin/bash: Argument list too long (posix_spawn())` でも status 0 だった
+- 失敗の筋: 通常の script 失敗や lint・fmt・check・test の非 0 が、mise の run 配列や depends で捨てられるなら、同じく検査が成功に見える
+  確かめ方: 実際の `client/package.json` の lint を一時的に exit 42 に変えた切り分けでは、`bun run lint`・`mise run client:verify`・`mise run verify-static` がいずれも exit 42 だった。最終形では canary の本体を一時的に exit 42 の偽の実行ファイルへ差し替え、`node scripts/canary-bun.ts lint` の段で `client:verify` と `verify-static` がいずれも exit 42 になることを確かめる。fmt・check・test は最小 fixture でそれぞれ exit 1 になることを確かめる
+- 失敗の筋: stable と canary で `error: Failed to run script lint due to error:` と `error: Failed to run script lint:` のように文言が少しずれると、片方だけの文字列照合では検出を外す
+  確かめ方: 共通する行頭の `error: Failed to run script lint` と `posix_spawn()` の両方を検出条件にし、偽の本体は canary 側の文言で確かめる
+
+## 失敗の筋（round 2 の最終）
+
+- 失敗の筋: Bun が package.json の script 本体の起動に失敗したのに exit 0 を返すと、lint の失敗が `client:verify`・`verify-static` に伝わらず、後続の check と test が走ってジョブが成功に見える
+  確かめ方: `client:verify` の lint を `node scripts/canary-bun.ts lint` の直接起動に変え、Bun の package script 解決を検査経路から外す。`scripts/tests/client-verify-lint-direct.test.sh` は、変更前は `client:verify` の `bun run lint` で FAIL（赤）、変更後は `client-verify-lint-direct: ok`（緑）だった。verify の依存を辿ったとき `bun run` を使う task は `client:verify` だけで、`client:dev` は verify の外なので変えていない
+- 失敗の筋: `--no-script` が将来の Bun で効かなくなったり package script へ戻ったりすると、内側でも失敗が exit 0 に化ける同じ事態が再発する
+  確かめ方: wrapper は子プロセスの stderr を利用者へ返しつつ、行頭の `error: Failed to run script lint` と `posix_spawn()` がそろって status 0 の場合を exit 1 に直す。`client/scripts/canary-bun.test.ts` の `bun が script の起動失敗を exit 0 で返すときは exit 1 にする` が、偽の本体に対して wrapper の exit 1 と stderr の両方を確かめる
+- 失敗の筋: 通常の script 失敗や fmt・check・test の非 0 が mise の run 配列や depends で捨てられるなら、lint の起動方法を変えても検査全体は成功に見える
+  確かめ方: lint を一時的に exit 42 にした実際の client で、変更前は `bun run lint`・`mise run client:verify`・`mise run verify-static` がいずれも exit 42 だった。最終形では canary の本体を一時的に exit 42 の偽の実行ファイルへ差し替え、`client:verify` と `verify-static` がいずれも exit 42 だった。fmt・check・test は最小 fixture でそれぞれ exit 1 だった
+- 失敗の筋: wrapper が stderr を捕捉しても利用者へ出さなければ、失敗の原因が分からず、終了コードだけが残る
+  確かめ方: wrapper は捕捉した stderr をそのまま `process.stderr` へ書き、Bun が失敗を exit 0 で返す出力を検出したときは `canary-bun: bun が script の起動失敗を exit 0 で返したため失敗として扱う` を添える。回帰試験が stderr の両方を確かめる

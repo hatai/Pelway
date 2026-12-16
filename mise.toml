@@ -427,7 +427,7 @@ depends = ["client:type-ratchet"]
 dir = "{{config_root}}/client"
 run = [
   "bun fmt --check",
-  "bun run lint",
+  "node scripts/canary-bun.ts lint",
   "bun check",
   "bun test --reporter=junit --reporter-outfile junit.xml --retry=0",
 ]

@@ -79,14 +79,38 @@ exit 0
   return { binary, countFile };
 }
 
+function writeSilentSpawnFailureBinary(client: string, target: string) {
+  const dir = join(client, "node_modules", "@oven", `bun-${target}`);
+  mkdirSync(join(dir, "bin"), { recursive: true });
+  writeFileSync(join(dir, "package.json"), `{"name":"@oven/bun-${target}"}`);
+  const binary = join(dir, "bin", "bun");
+  writeFileSync(
+    binary,
+    `#!/bin/sh
+if [ "$1" = "lint" ] && { [ "$2" = "--help" ] || [ "$3" = "--help" ]; }; then
+  echo "bun lint help"
+  exit 0
+fi
+if [ "$1" = "lint" ] && [ "$2" = "--no-script" ]; then
+  echo '$ echo child-ran' >&2
+  echo 'error: Failed to run script lint:' >&2
+  echo 'E2BIG: /usr/bin/bash: Argument list too long (posix_spawn())' >&2
+  exit 0
+fi
+exit 0
+`,
+    { mode: 0o755 },
+  );
+}
+
 function runCopiedWrapper(client: string, wrapper: string, countFile: string) {
-  return spawnSync(process.execPath, [wrapper, "lint"], {
+  return spawnSync("node", [wrapper, "lint"], {
     cwd: client,
     encoding: "utf8",
     env: {
       PATH: process.env["PATH"] ?? "",
       FAKE_COUNT: countFile,
-      FAKE_NODE: process.execPath,
+      FAKE_NODE: "node",
       FAKE_WRAPPER: wrapper,
     },
     timeout: 10000,
@@ -184,5 +208,21 @@ describe("lint の再帰防止", () => {
     expect(result.stderr).toContain("package.json");
     expect(result.stderr).toContain("lint");
     expect(readCount(countFile)).toBe(1);
+  });
+
+  test("bun が script の起動失敗を exit 0 で返すときは exit 1 にする", () => {
+    if (process.platform === "win32") return;
+    const target = currentTarget();
+    if (target === undefined) return;
+    const { client } = makeTree();
+    writeSilentSpawnFailureBinary(client, target);
+    const wrapper = copyWrapper(client);
+
+    const result = runCopiedWrapper(client, wrapper, join(client, "fake-count"));
+
+    expect(result.error).toBeUndefined();
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain("posix_spawn()");
+    expect(result.stderr).toContain("script の起動失敗");
   });
 });
