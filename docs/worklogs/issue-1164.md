@@ -38,3 +38,20 @@
 5. 改善案: なし
 
 使ったスキル: implement-issue
+
+## 失敗の筋の見直し（round 2）
+
+- 失敗の筋: main の取り込みで `scripts/tests/agent-team-config.test.sh` の `base_toml` の衝突を解消するとき、この PR の側（実運用値 `acpRegistry_devin`・`swe-2-1-medium`）を残すと、main の 9777e391a が進めた合成データ分離（`example-*`）を巻き戻す
+- 確かめ方: `git diff origin/main -- scripts/tests/agent-team-config.test.sh` が試験 3 の `want` の 1 行だけの差分になること。`bash scripts/tests/agent-team-config.test.sh` が exit 0
+
+## 実装者メモ（round 2）
+
+対象 head: 1506e2fd8e569472191bbab33dfcab4cb8fcd55f
+
+1. 詰まった箇所: 手順 6（main の取り込み）: `scripts/tests/agent-team-config.test.sh` の `base_toml` が main と衝突した
+2. 曖昧だった文: 「両立する変更は両側残す。片方を採るときは、落とした側と理由を round サマリーに書く」（skill `implement-issue` 手順 9「修正依頼のとき」）
+3. 仮定と解釈: `base_toml` は main の合成値（`example-*`）を採り、この PR が `base_toml` に入れていた実運用値は落とした。合成データを実運用値に戻すことはこの Issue の目的ではなく、受け入れ条件は試験 3 の `want` だけに該当するため。試験 3 の `want` の devin のモデルは `swe-2-1-medium` を維持した。Devin のレビューのモデルは hatai の決定（2026-12-16 10:24 JST、開発リードが伝達）により `swe-2-1-medium` を明示した
+4. 足りなかった情報・検証手段: `mise run verify` はこの環境では `/tmp` の所有者が `nobody` と見えるため `verify-run.test.sh` だけが落ちる（1/104）。変更を stash しても同じ失敗であることは round 1 で確認済み
+5. 改善案: `docs/agents/implement-issue-details.md` の「手順 6 の詳細」に、merge コミットは `agent-gh-resign` の署名付け替えの対象外（署名なしで残る）ことを書く
+
+使ったスキル: implement-issue
