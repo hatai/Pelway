@@ -62,7 +62,7 @@
 ## 失敗の筋（round 3）
 
 - 失敗の筋: トークンファイルを `/proc` 経由のパス再検査で済ませ、検査した開放済み fd そのものではない対象を見る、または書き手のいない FIFO で open が止まる
-  確かめ方: `env_dev_token_file`（mode 0600 の通常ファイルで成功）、`env_insecure_token_file`（mode 0644 を拒否）、`env_nonregular_token_file`（読めるデータのある FIFO を拒否）、`env_writerless_fifo_token_file`（書き手のいない FIFO が時間内に終了コード 3 で拒否される）
+  確かめ方: `env_dev_token_file`（mode 0600 の通常ファイルで成功）、`env_insecure_token_file`（mode 0644 を拒否）、`env_nonregular_token_file`（書き手を閉じた後にデータと EOF を読める FIFO を拒否。書き手を開いたままでは種類検査を外した実装でも読み取りが終わらず試験が通ってしまうため）、`env_writerless_fifo_token_file`（書き手のいない FIFO が時間内に終了コード 3 で拒否される）
 - 失敗の筋: viewer 検証の stdout と stderr を混ぜて capture し、成功時の debug / warning が login と databaseId の解析を壊す、または失敗時診断の扱いが曖昧になる
   確かめ方: `env_validation_success_stderr`（成功時 stderr 付きでも対象コマンドが実行される）と既存の `env_validation_failed`（失敗時は最初の診断 1 行だけを伏せて終了コード 3）
 - 失敗の筋: fake の databaseId と fnox の email が同じ値なので、env_dev_git_commit_derived_email が databaseId 由来ではなく fnox 由来でも通ってしまう
@@ -124,3 +124,39 @@
   - Issue の受け入れ条件は `GET /user` 照合のままだが、実トークンでは REST `GET /user` が 403、GraphQL `viewer` が使える。この条件を GraphQL に更新するかは hatai の判断が要る。
   - この環境には外部発行の短命 installation token が無いため、fnox の無い実環境での `pr view` / `git fetch` / Verified push は実測できない。
 - 検証: `bash scripts/tests/agent-gh.test.sh` は `ok`。`TMPDIR=/dev/shm/p1231-verify-r3 mise run verify` は exit 0（`script-test: 104 tests ok`、435.97 秒）。実装コミット時点の `mise run pr-size` は `pr-size: +625 / -46（追加の上限 800、削除の上限 2000）`。
+
+## 失敗の筋（round 4）
+
+- 失敗の筋: 呼び出し元が export した名前と同じ変数に秘密を入れると、Bash の local が export 属性を受け継ぎ、伏せ字前の診断やループ変数の値が sed・rm などの子プロセスの環境に出る
+  確かめ方: `env_validation_export_attrs`。`line`・`v`・`validation_stderr_first` などを呼び出し元で export し、検証失敗時に rm（検証診断の後始末）と sed（伏せ字）の環境を記録して、トークンの値が内部変数の行に出ないことを確かめる。種類検査を外した変異ではなく export scrub を外した変異でこの試験が落ちることを変異テストで確かめた
+- 失敗の筋: mode 0600 の通常ファイルでも読み取り量に上限が無く、巨大なファイルでメモリを使い切る
+  確かめ方: `env_oversized_token_file`（4097 バイトの通常ファイルを終了コード 3 で拒否し、検証も対象コマンドも呼ばない）
+- 失敗の筋: 検証用の一時ファイルや review の hosts.yml を作れないとき、set -e の終了コード 1 で止まり、docs の「検証不能は終了コード 3」と食い違う
+  確かめ方: `env_validation_mktemp_failed`（一時ファイルを作れないとき終了コード 3）と `env_review_hosts_unwritable`（hosts.yml を書けないとき終了コード 3）。どちらも対象コマンドと検証を呼ばない
+- 失敗の筋: データ入り FIFO の試験で書き手を開いたままにすると、種類検査を外した実装でも読み取りが終わらず試験が通る（oracle にならない）
+  確かめ方: データを書いた後に同じ FIFO を読み取り専用でもう 1 つ開き、読み書き両用の fd を閉じてから実行する fixture に直した `env_nonregular_token_file`。種類検査を外した変異で試験が落ちることを変異テストで確かめた
+
+## 実装者メモ（round 4）
+
+対象 head: f391a111e49d00eee113cc4a65ccf391e60d97e8
+
+1. 詰まった箇所: Bash の export 属性の挙動。関数の内側で `export -n` してもグローバルの同名変数の値が子プロセスに届く（local の値は出ない）。グローバルの段階で外すと local も含めて子プロセスの環境に出ないことを、小さな script で確かめてから実装に反映した
+2. 曖昧だった文: なし
+3. 仮定と解釈: 読み取り量の上限は 4096 バイトとした。GitHub App の installation token は数十バイトで、上限を大きく超えるため余裕を持たせた値。review 検証で使う `write_review_hosts` は検証以外の経路（fnox provider の review 本流）からも呼ばれるが、認証の準備に失敗したときに対象コマンドへ進めないのはどちらでも同じため、関数自体の終了コードを 3 に揃えた
+4. 足りなかった情報・検証手段: round 3 と同じく、外部発行の短命 installation token は無いまま
+5. 改善案: なし
+
+使ったスキル: `.agents/skills/implement-issue`、`ja-text-communication`
+
+## round 4
+
+- 対象 head: f391a111e49d00eee113cc4a65ccf391e60d97e8
+- 受け取った指摘: codex は request-changes（must-fix 4 件）、claude も request-changes（FIFO 試験の指摘。codex の 4 件目と同じ筋で、詳細な直し方つき）。
+- 直したこと:
+  - 秘密を保持する変数（`validation_stderr_first`・`line`・`v`・`value`・`key`・`response` など）を起動時のグローバルの export scrub に追加した。関数内の `export -n` ではグローバルの値が子プロセスに届くため、グローバルの段階で外す。
+  - トークンファイルの読み取りに 4096 バイトの上限を設け、超過を終了コード 3 で拒否する試験（`env_oversized_token_file`）を足した。
+  - 検証用の一時ファイルを作れないときと review の hosts.yml を書けないときを終了コード 3 に揃え、それぞれの試験（`env_validation_mktemp_failed`・`env_review_hosts_unwritable`）を足した。
+  - データ入り FIFO の試験を、書き手を閉じてデータと EOF を読める fixture に直し、「通常ファイルで mode 0600 にしてください」が出ることも確かめるようにした。
+  - 4 件すべてで変異テスト（種類検査・export scrub・上限・ガードを外した版）により試験が落ちることを確かめた。
+- 未対応・判断待ち: round 3 と同じ 2 件（実環境での注入検証は hatai 側の環境とトークン注入の用意待ち、受け入れ条件の REST `GET /user` と GraphQL `viewer` のずれの Issue 反映は hatai の判断待ち）。
+- 検証: `bash scripts/tests/agent-gh.test.sh` は `ok`。`TMPDIR=/dev/shm/p1231-verify-r4 mise run verify` は exit 0（`script-test: 104 tests ok`、432.08 秒）。
