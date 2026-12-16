@@ -98,6 +98,17 @@ test("複合値・cssValue・typography の letter-spacing を CSS 値にする"
           lineHeight: 1.5,
         },
         "--pw-type-heading",
+        { letterSpacingCss: "-0.01em" },
+      ),
+      plain: token(
+        {
+          fontFamily: "{font.family.sans}",
+          fontSize: dimension(14),
+          fontWeight: 400,
+          letterSpacing: dimension(-0.2),
+          lineHeight: 1.4,
+        },
+        "--pw-type-plain",
       ),
     },
     themed: {
@@ -134,7 +145,8 @@ test("複合値・cssValue・typography の letter-spacing を CSS 値にする"
   expect(variables.global["--pw-font-sans"]).toBe('Geist, "Noto Sans JP", sans-serif');
   expect(variables.global["--pw-radius-round"]).toBe("50%");
   expect(variables.global["--pw-type-heading"]).toBe("600 16px/1.5 var(--pw-font-sans)");
-  expect(variables.global["--pw-type-heading-letter-spacing"]).toBe("-0.2px");
+  expect(variables.global["--pw-type-heading-letter-spacing"]).toBe("-0.01em");
+  expect(variables.global["--pw-type-plain-letter-spacing"]).toBe("-0.2px");
   expect(variables.global["--pw-motion-highlight"]).toBe("background 300ms cubic-bezier(0.25, 0.1, 0.25, 1) 0ms");
   expect(variables.themes["light"]?.base["--pw-border-tile"]).toBe("2px dashed var(--pw-line)");
   expect(variables.themes["light"]?.base["--pw-shadow-tile"]).toBe("inset 1px 2px 3px 4px color(srgb 0 0 0 / 0.5)");
@@ -199,6 +211,18 @@ test("同名の宣言で隠れる参照は指定先の実値に解決する", ()
   expect(base?.["--pw-caption-alias"]).toBe("3px");
 });
 
+test("別名同士の循環参照は生成時にエラーにする", () => {
+  const fixture = {
+    $extensions: { pelway: { themes: ["light"], cssPrefix: "--pw-" } },
+    space: {
+      a: token("{space.b}", "--pw-space-a"),
+      b: token("{space.a}", "--pw-space-b"),
+    },
+  };
+
+  expect(() => generateThemeVariables(JSON.stringify(fixture))).toThrow("トークン参照が循環しています");
+});
+
 test("base から mobile 側の同名変数への参照はエラーにする", () => {
   const fixture = {
     $extensions: { pelway: { themes: ["light"], cssPrefix: "--pw-" } },
@@ -229,6 +253,21 @@ test("別テーマの変数への参照はエラーにする", () => {
   expect(() => generateThemeVariables(JSON.stringify(fixture))).toThrow("参照できない変数");
 });
 
+test("正本 JSON の 4 テーマの base ブロックに代表変数を出す", () => {
+  const tokensPath = join(import.meta.dir, "../../../../docs/design-system/tokens/pelway.tokens.json");
+  const blocks = parseCssBlocks(generateThemesCss(readFileSync(tokensPath, "utf8")));
+  const expectedBackgrounds: VariableMap = {
+    light: "#E6E5E0",
+    dark: "#121214",
+    "light-high-contrast": "#E6E5E0",
+    "dark-high-contrast": "#121214",
+  };
+
+  for (const [theme, background] of Object.entries(expectedBackgrounds)) {
+    expect(blocks.get(`[data-pw-theme="${theme}"]`)?.["--pw-bg"]).toBe(background);
+  }
+});
+
 test("正本 JSON から出力先へ CSS を書く", () => {
   const directory = mkdtempSync(join(tmpdir(), "pelway-tokens-"));
   try {
@@ -241,4 +280,12 @@ test("正本 JSON から出力先へ CSS を書く", () => {
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }
+});
+
+test("出力先が正本 JSON と同じ実ファイルなら書かずにエラーにする", () => {
+  const tokensPath = join(import.meta.dir, "../../../../docs/design-system/tokens/pelway.tokens.json");
+  const before = readFileSync(tokensPath, "utf8");
+
+  expect(() => writeThemesCss(tokensPath)).toThrow("正本 JSON");
+  expect(readFileSync(tokensPath, "utf8")).toBe(before);
 });

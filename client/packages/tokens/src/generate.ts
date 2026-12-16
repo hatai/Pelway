@@ -222,6 +222,45 @@ function serializeValue(value: unknown, current: TokenInfo, context: SerializeCo
   throw new Error(`未対応のトークン値です: ${pathKey(current.path)}`);
 }
 
+function collectTokenReferences(value: unknown, references: string[] = []): string[] {
+  if (typeof value === "string") {
+    const reference = /^\{([^{}]+)\}$/.exec(value)?.[1];
+    if (reference !== undefined) references.push(reference);
+    return references;
+  }
+  if (Array.isArray(value)) {
+    for (const part of value) collectTokenReferences(part, references);
+    return references;
+  }
+  if (isObject(value)) {
+    for (const part of Object.values(value)) collectTokenReferences(part, references);
+  }
+  return references;
+}
+
+function assertNoReferenceCycles(infos: TokenInfo[]): void {
+  const paths = new Set(infos.map((info) => pathKey(info.path)));
+  const dependencies = new Map<string, string[]>();
+  for (const info of infos) {
+    if (typeof info.pelway["cssValue"] === "string") continue;
+    dependencies.set(
+      pathKey(info.path),
+      collectTokenReferences(info.value).filter((reference) => paths.has(reference)),
+    );
+  }
+  const visiting = new Set<string>();
+  const visited = new Set<string>();
+  const visit = (key: string): void => {
+    if (visiting.has(key)) throw new Error(`トークン参照が循環しています: ${key}`);
+    if (visited.has(key)) return;
+    visiting.add(key);
+    for (const reference of dependencies.get(key) ?? []) visit(reference);
+    visiting.delete(key);
+    visited.add(key);
+  };
+  for (const key of dependencies.keys()) visit(key);
+}
+
 function targetMap(result: GeneratedThemeVariables, scope: Scope): VariableMap {
   if (scope.theme === undefined) return result.global;
   const theme = result.themes[scope.theme];
@@ -250,6 +289,7 @@ function validateThemeReferences(result: GeneratedThemeVariables): void {
 function buildThemeVariables(model: TokenModel): GeneratedThemeVariables {
   const infos = tokenInfo(model);
   const byPath = new Map(infos.map((info) => [pathKey(info.path), info]));
+  assertNoReferenceCycles(infos);
   const declarations = infos.flatMap((info) => {
     const names = [{ name: info.name, scope: info.scope }];
     if (isTypography(info.value)) names.push({ name: `${info.name}-letter-spacing`, scope: info.scope });
