@@ -138,7 +138,7 @@
 
 ## 実装者メモ（round 4）
 
-対象 head: f391a111e49d00eee113cc4a65ccf391e60d97e8
+対象 head: 7fb93228fce4e9b2d04b86fd902d2d9822efe20f
 
 1. 詰まった箇所: Bash の export 属性の挙動。関数の内側で `export -n` してもグローバルの同名変数の値が子プロセスに届く（local の値は出ない）。グローバルの段階で外すと local も含めて子プロセスの環境に出ないことを、小さな script で確かめてから実装に反映した
 2. 曖昧だった文: なし
@@ -150,7 +150,7 @@
 
 ## round 4
 
-- 対象 head: f391a111e49d00eee113cc4a65ccf391e60d97e8
+- 対象 head: 7fb93228fce4e9b2d04b86fd902d2d9822efe20f
 - 受け取った指摘: codex は request-changes（must-fix 4 件）、claude も request-changes（FIFO 試験の指摘。codex の 4 件目と同じ筋で、詳細な直し方つき）。
 - 直したこと:
   - 秘密を保持する変数（`validation_stderr_first`・`line`・`v`・`value`・`key`・`response` など）を起動時のグローバルの export scrub に追加した。関数内の `export -n` ではグローバルの値が子プロセスに届くため、グローバルの段階で外す。
