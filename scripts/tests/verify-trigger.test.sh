@@ -472,6 +472,8 @@ rm -rf "$vt"
 # 導出し、step のオブジェクト全文は写さない。ステップの削除・順序の変更・無効化キーの付加・checkout/mise の
 # 入力の変更・cargo のキャッシュの復元は構造検査で検出し、mise の版は setup step から導出して Assert と照合する。
 SCRIPT_TEST_NAMES='Checkout > Setup mise (official action) > Assert mise version > Trust project config > Allow unprivileged user namespaces > Verify (mise run script-test)'
+# sysctl だけでは bwrap の子に重なる unpriv_bwrap profile の capability deny が残り、nested の bwrap だけ落ちる。
+USERNS_RUN=$'sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0\nif [ -f /etc/apparmor.d/bwrap-userns-restrict ]; then\n  sudo mkdir -p /etc/apparmor.d/disable\n  sudo ln -sf /etc/apparmor.d/bwrap-userns-restrict /etc/apparmor.d/disable/bwrap-userns-restrict\n  sudo apparmor_parser -R /etc/apparmor.d/bwrap-userns-restrict\nfi\nbwrap --unshare-user --ro-bind / / --proc /proc -- /usr/bin/bwrap --unshare-user --ro-bind / / --proc /proc -- /usr/bin/true'
 for m in 1 2 3; do
   job="script-test-$m"
   want "verify-${job}-name" "$VERIFY" ".jobs[\"$job\"].name" "script-test ($m/3)"
@@ -497,7 +499,7 @@ for m in 1 2 3; do
   setup_version="$(JOB="$job" yq -r '.jobs[env(JOB)].steps[] | select(.name == "Setup mise (official action)") | .with.version' "$VERIFY")"
   want "verify-${job}-assert-run" "$VERIFY" ".jobs[\"$job\"].steps[] | select(.name == \"Assert mise version\") | .run" "bash scripts/assert-mise-version.sh ${setup_version#v}"
   want "verify-${job}-trust-run" "$VERIFY" ".jobs[\"$job\"].steps[] | select(.name == \"Trust project config\") | .run" 'mise trust'
-  want "verify-${job}-userns-run" "$VERIFY" ".jobs[\"$job\"].steps[] | select(.name == \"Allow unprivileged user namespaces\") | .run" 'sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0'
+  want "verify-${job}-userns-run" "$VERIFY" ".jobs[\"$job\"].steps[] | select(.name == \"Allow unprivileged user namespaces\") | .run" "$USERNS_RUN"
   want "verify-${job}-script-test-run" "$VERIFY" ".jobs[\"$job\"].steps[] | select(.name == \"Verify (mise run script-test)\") | .run" "mise run script-test -- --shard $m/3"
 done
 want verify-script-test-steps-same "$VERIFY" \

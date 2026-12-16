@@ -46,23 +46,50 @@ esac
         // 偽の fnox: 秘密は取れない（本物の webhook に送らないため。送信は「送れなかった」扱いになる）
         // fake/fnox-ok があるときだけ偽の値を返す（送信が失敗する場合の試験に使う）。
         // fake/fnox-sleep（全呼び出し）・fake/fnox-sleeps（呼び出しごと）・fake/curl-sleep があれば、その秒数だけ待ってから答える。
-        // 呼び出しの引数は fake/fnox-calls に 1 行ずつ記録する（-c の場所の確認に使う）
+        // 呼び出しの引数は fake/fnox-calls に 1 行ずつ記録する（-c の場所の確認に使う）。
+        // 待ちは Python プロセスの中で行う。shell が外部の sleep を子として持つ形だと、timeout が
+        // shell だけを止めた環境では sleep が stdout の pipe を保持し、deadline の検査が実時間より遅く終わる。
         write_exec(
             &root.join("bin/fnox"),
-            r#"#!/usr/bin/env bash
-echo "$*" >> "$FAKE_DIR/fnox-calls"
-count_file="$FAKE_DIR/fnox-count"
-count=$(( $(cat "$count_file" 2>/dev/null || echo 0) + 1 ))
-echo "$count" > "$count_file"
-if [ -e "$FAKE_DIR/fnox-sleeps" ]; then
-  delay="$(sed -n "${count}p" "$FAKE_DIR/fnox-sleeps")"
-  delay="${delay:-0}"
-else
-  delay="$(cat "$FAKE_DIR/fnox-sleep" 2>/dev/null || echo 0)"
-fi
-sleep "$delay"
-[ -e "$FAKE_DIR/fnox-ok" ] && { echo fake-secret; exit 0; }
-exit 1
+            r#"#!/usr/bin/env python3
+import os
+import sys
+import time
+
+fake = os.environ["FAKE_DIR"]
+with open(os.path.join(fake, "fnox-calls"), "a") as f:
+    f.write(" ".join(sys.argv[1:]) + "\n")
+count_path = os.path.join(fake, "fnox-count")
+try:
+    with open(count_path) as f:
+        count = int(f.read().strip() or "0")
+except (OSError, ValueError):
+    count = 0
+count += 1
+with open(count_path, "w") as f:
+    f.write(str(count) + "\n")
+delay = "0"
+sleeps_path = os.path.join(fake, "fnox-sleeps")
+if os.path.exists(sleeps_path):
+    with open(sleeps_path) as f:
+        lines = f.read().splitlines()
+    if count <= len(lines):
+        delay = lines[count - 1] or "0"
+else:
+    try:
+        with open(os.path.join(fake, "fnox-sleep")) as f:
+            delay = f.read().strip() or "0"
+    except OSError:
+        pass
+try:
+    seconds = float(delay)
+except ValueError:
+    seconds = 0.0
+time.sleep(seconds)
+if os.path.exists(os.path.join(fake, "fnox-ok")):
+    print("fake-secret")
+    sys.exit(0)
+sys.exit(1)
 "#,
         );
         // 偽の curl: 本文（--data-binary @<file>）を fake/curl-body に写し、fake/curl-bodies に 1 行ずつ足す。
@@ -70,22 +97,47 @@ exit 1
         // `<thread_id> <コード>` の行に本文の thread_id が当たれば、そのコード。000 は接続の失敗（終了コード 7）
         write_exec(
             &root.join("bin/curl"),
-            r#"#!/usr/bin/env bash
-cat > /dev/null
-while [ $# -gt 0 ]; do
-  if [ "$1" = "--data-binary" ]; then body="${2#@}"; fi
-  shift
-done
-cp "$body" "$FAKE_DIR/curl-body"
-{ cat "$body"; echo; } >> "$FAKE_DIR/curl-bodies"
-sleep "$(cat "$FAKE_DIR/curl-sleep" 2>/dev/null || echo 0)"
-code=$(cat "$FAKE_DIR/curl-code" 2>/dev/null || echo 500)
-while read -r tid c; do
-  grep -qF "\"thread_id\":\"$tid\"" "$body" && code=$c
-done < <(cat "$FAKE_DIR/curl-code-by-thread" 2>/dev/null)
-printf %s "$code"
-[ "$code" = 000 ] && exit 7
-exit 0
+            r#"#!/usr/bin/env python3
+import os
+import sys
+import time
+
+fake = os.environ["FAKE_DIR"]
+sys.stdin.buffer.read()
+body_path = None
+args = sys.argv[1:]
+for i, arg in enumerate(args[:-1]):
+    if arg == "--data-binary":
+        body_path = args[i + 1].removeprefix("@")
+if body_path is None:
+    sys.exit(2)
+with open(body_path, "rb") as f:
+    body = f.read()
+with open(os.path.join(fake, "curl-body"), "wb") as f:
+    f.write(body)
+with open(os.path.join(fake, "curl-bodies"), "ab") as f:
+    f.write(body + b"\n")
+try:
+    with open(os.path.join(fake, "curl-sleep")) as f:
+        delay = float(f.read().strip() or "0")
+except (OSError, ValueError):
+    delay = 0.0
+time.sleep(delay)
+try:
+    with open(os.path.join(fake, "curl-code")) as f:
+        code = f.read().strip() or "500"
+except OSError:
+    code = "500"
+try:
+    with open(os.path.join(fake, "curl-code-by-thread")) as f:
+        for line in f:
+            parts = line.split()
+            if len(parts) >= 2 and f'"thread_id":"{parts[0]}"'.encode() in body:
+                code = parts[1]
+except OSError:
+    pass
+sys.stdout.write(code)
+sys.exit(7 if code == "000" else 0)
 "#,
         );
         // 偽の git: rev-parse の --git-dir / --git-common-dir / --show-toplevel は、
@@ -2170,7 +2222,7 @@ fn send_deadline_covers_secrets_and_curl() {
     for run in runs {
         let (name, took, first, restart, kept) = run.join().unwrap();
         assert!(
-            took < std::time::Duration::from_secs(50),
+            took < std::time::Duration::from_secs(45),
             "{name}: {took:?} {first}"
         );
         assert!(
