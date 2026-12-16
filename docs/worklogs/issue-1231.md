@@ -43,4 +43,3 @@
 5. 改善案: `docs/dev-environment.md`の「専用 home での確認」に「sandbox の `/tmp` が nobody 所有で `verify-run.test.sh` だけが落ちるときは、自分所有の TMPDIR を指定して `mise run verify` をやり直す」を足す
 
 使ったスキル: `.agents/skills/implement-issue`、`.agents/skills/write-pull-request`、`ja-text-communication`
-
