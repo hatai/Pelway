@@ -107,3 +107,17 @@ PR #1259 round 3 の修正を反映した最終版。round 8 の最終版から�
   - nit（worklog の dev トークンの渡し方）: round 6 の最終版の確かめ方を実装に合わせて直し、PR 本文の同じ記述も揃えた
 - 未対応・判断待ち: なし（Claude の非ブロッキング nit・受け入れ条件 1 のマージ前実測・#1252 移管分はスコープ外）
 - 検証: `bash scripts/tests/agent-gh.test.sh` は `ok`（`env_validation_bad_database_id` を含む。scripts/agent-gh の databaseId 数値検査を外す変異で `env_validation_bad_database_id: exit 0, want 3` と `target gh was called` が出ることを確かめた）。`TMPDIR=/dev/shm/p1231-verify-r9 BUN_INSTALL_CACHE_DIR=/dev/shm/p1231-buncache-r9 mise run verify` は exit 0（`script-test: 105 tests ok`、444.11 秒）。なお一度 `TMPDIR=/tmp/p1231-verify-r9` で回して verify-run.test.sh だけ落ちたが、これは `/tmp` が world-writable（1777）で verify-run のディレクトリ鎖検査に拒否された環境起因で、前回どおり `/dev/shm`（755）に向けた再実行で通った
+
+## 実装者メモ（round 10）
+
+対象 head: 1dccf0d3c（merge コミット。再署名前の手元の sha。merge コミットは GitHub API では再現できず agent-gh-resign の対象外のため署名なしのまま残る。AGENTS.md が認める技術上の制限）
+
+## round 10（PR #1259 競合解消）
+
+- 対象 head: 1dccf0d3c（merge コミット。再署名前の手元の sha）
+- 経緯: PR #1240（Issue #1233、agent-gh 適用範囲の明文化）が main にマージされ、PR #1259 が CONFLICTING になった。hatai の決定（2026-12-17 19:40 JST、Issue #1231 comment 7803261035）で競合解消を委託された。なお実機実測は済んでいる（PR #1259 comment 7802846188）
+- 競合と解消:
+  - `docs/dev-environment.md`: 同じ位置に main 側は「GitHub へのアクセスの tier」、この PR 側は「agent-gh のトークンプロバイダ」の新規セクションを足していて競合。両方とも独立した内容のため両方を残し、tier を先・プロバイダを後に並べた。pin テスト（PR #1240 の `agent-gh-scope-docs.test.sh`）が main 側の文言を固定しているため文言はどちらも変えていない
+  - `docs/superpowers/specs/agent-team.md`: 役割表の実装・レビュー行で競合。認証列はこの PR の「`fnox` で呼び出しごとに発行、または `env` で短命トークンを注入」にし、レビュー行の責務列挙は main の「fleet 外の作成者の PR」を含む形にした（両方の意図を保持）
+  - `AGENTS.md`: 自動マージで競合せず。#1240 の hard rule 明文化とこの PR の env provider の Guidance 行の両方が残っていることを確認
+- 検証: `bash scripts/tests/agent-gh.test.sh` は `ok`。`TMPDIR=/dev/shm/p1231-verify-r10 BUN_INSTALL_CACHE_DIR=/dev/shm/p1231-buncache-r10 mise run verify` は exit 0（`script-test: 106 tests ok`、497.20 秒。PR #1240 の `agent-gh-scope-docs.test.sh` を含む。マージコミットの木で実行）
