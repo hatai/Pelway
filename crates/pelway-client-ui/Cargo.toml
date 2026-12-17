@@ -27,7 +27,7 @@ uuid = { version = "1", features = ["v4"] }
 
 [build-dependencies]
 # ui/main.slint をコンパイルして Rust のモジュールを生成する。
-slint-build = "=1.18.1"
+slint-build = "=1.19.1"
 
 [dev-dependencies]
 # テスト用の backend（窓を開かない）。

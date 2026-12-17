@@ -44,4 +44,4 @@ default = ["a11y"]
 a11y = ["slint/accessibility"]
 
 [build-dependencies]
-slint-build = "=1.18.1"
+slint-build = "=1.19.1"
