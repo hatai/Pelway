@@ -810,6 +810,13 @@ PELWAY_AGENT_TOKEN_PROVIDER='env' run env_missing_token dev pr view 1231 --json 
 [[ ! -e "$ROOT/env_missing_token.log" && ! -e "$ROOT/env_missing_token.log.validation" ]] ||
   failures+=("env_missing_token: gh was called")
 
+# 未知の provider は終了コード 3 で拒否し、fnox に黙って切り替えない（#1231 分割 PR A round 2。
+# fnox へのフォールバックに戻る実装では fnox が呼ばれてこの試験が落ちる）
+PELWAY_AGENT_TOKEN_PROVIDER='Env' PELWAY_AGENT_TOKEN="$ENV_DEV_TOKEN" \
+  run env_unknown_provider dev pr view 1231 --json number
+[[ "$RC" == 3 ]] || failures+=("env_unknown_provider: exit $RC, want 3")
+expect_no_calls env_unknown_provider
+
 PELWAY_AGENT_TOKEN_PROVIDER='env' PELWAY_AGENT_TOKEN="$ENV_REVIEW_TOKEN" \
   run env_role_mismatch dev pr view 1231 --json number
 [[ "$RC" == 3 ]] || failures+=("env_role_mismatch: exit $RC, want 3")
