@@ -180,3 +180,15 @@
   確かめ方: `bash scripts/tests/agent-gh-scope-docs.test.sh` で、依存更新 bot を fleet 外の作成者の定義から外す文言を確かめる。`bash scripts/tests/conductor-watch.test.sh` で、Dependabot・Renovate の PR を fleet 外候補として出力しないことを確かめる
 
 外した筋: なし（round 5 のレビューで示された 2 件はどちらも最終差分に関係する）
+
+## 実装者メモ（round 6）
+
+対象 head: 86278f79faa1cea9dddaa83a7f49c522946f8b51
+
+1. 詰まった箇所: 手順 4: `bash scripts/red-check HEAD --keep scripts/tests/agent-gh-scope-docs.test.sh -- bash scripts/tests/agent-gh-scope-docs.test.sh` は終了コード 1（14 件の pin 不足）、`bash scripts/red-check HEAD --keep scripts/tests/conductor-watch.test.sh -- bash scripts/tests/conductor-watch.test.sh` も終了コード 1（依存更新 bot の 1 件）で、round 5 の head では今回の試験が落ちることを確認した。手順 6 の 1 回目の `mise run verify` は `TMPDIR` 未指定で `/tmp` の親がほかの利用者から書けるため `verify-run.test.sh` の 6 件が落ちた。`TMPDIR=/dev/shm` では同じ試験の単独実行と 2 回目の `mise run verify`（424.85s）が終了コード 0 だった。
+2. 曖昧だった文: 「直し方: 決定コメントを対象 PR に結び付けてください。」（round 5 の Claude レビュー must-fix）
+3. 仮定と解釈: marker に `pr=<PR 番号>` を足すより、数えるコメントを対象 PR のものに限る形を選んだ。Issue の古い marker は根拠に使えず、決定はその PR を対象にしたものと読める解釈を選んだ。依存更新 bot は GitHub の表示で `dependabot[bot]`・`app/dependabot`・`renovate[bot]`・`app/renovate` の両系統がありうると仮定し、4 つとも fleet 外の作成者と巡回候補から外した。
+4. 足りなかった情報・検証手段: `[external_participants]` は空で、実際の fleet 外 PR に対する `external-participants-add` の端到端は確かめていない。依存更新 bot の `gh pr view --json author` の表示は、マージ済み PR #1168（`app/dependabot`）と #1254（`app/renovate`）で確かめたが、open PR や `[bot]` 形の実例では確かめていない。
+5. 改善案: `docs/agents/command-team-details.md`の「fleet 外の作成者の PR」に「`external-participants-add` の対象 PR への結び付けと login・list・残るリスクへの選択を機械的に検査する helper を足し、指揮役とレビュー担当が API 応答を手で組み合わせないようにする」
+
+使ったスキル: implement-issue、receiving-code-review、write-pull-request
