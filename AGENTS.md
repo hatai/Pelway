@@ -32,6 +32,7 @@ Permanently changing a rule or its classification requires hatai's explicit deci
 
 ### Agent workflow
 
+- 役割別スキル（`command-team`・`implement-issue`・`review-pr`・`verify-pelway`・`investigate-bug`）は、ユーザーまたはスレッドのプロンプトが名前を明示したときだけ呼び出す。description との意味の一致だけでは呼び出さない。名前を指されたら `.agents/skills/<name>/SKILL.md` を読んで適用する。Skill ツールが無い、または起動できないときも同じ手順にする。適用中の手順が節を指定して参照するときは、その参照に従う。
 - The AI dev team follows `docs/superpowers/specs/agent-team.md`. That document defines the team roster; `agent-team.toml` is the machine-readable configuration for the agents and limits named there.
 - Issues for the team are written with the `write-issue` skill.
 - Bug and incident reports whose cause is not yet understood go through an investigation thread (the `investigate-bug` skill) before filing.

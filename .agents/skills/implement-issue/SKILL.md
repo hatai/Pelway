@@ -1,9 +1,11 @@
 ---
 name: implement-issue
-description: "Use when a T3 thread is told to implement a GitHub issue (\"Issue #N を実装\"), or receives a fix request for a PR it opened. Keywords: implement issue, Issue を実装, 修正依頼, agent-task, ready-for-agent, pelway-dev, Draft PR"
+description: "Internal role instructions. Do not invoke automatically. Use only when the exact skill name implement-issue appears in the prompt."
 ---
 
 # Implement Issue
+
+このスキルは役割別スキルである。プロンプトで名前を指されたときだけ使う。名前を指されたら `.agents/skills/implement-issue/SKILL.md` を読んで適用する。Skill ツールで起動できない、または一覧に見えないランタイムでも、このファイルを読んで適用することが呼び出しの契約である。
 
 AI 開発チームの実装担当が、GitHub Issue 1 件を Draft PR 1 本にする手順。
 運用全体の仕様は `docs/superpowers/specs/agent-team.md`。
