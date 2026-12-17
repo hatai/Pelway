@@ -12,7 +12,7 @@ AI 開発チームの実装担当が、GitHub Issue 1 件を Draft PR 1 本に�
 
 ## 決まり（毎回守る）
 
-- GitHub への操作はすべて `scripts/agent-gh dev ...`、git の commit と push は `scripts/agent-gh dev git ...` で行う。素の `gh` と素の `git push` は使わない。素の `gh` で作った PR は作成者が hatai になり、hatai が Approve できないため、ブランチ保護を迂回しないとマージできない。素の `git push` は hatai の SSH 鍵で push される。
+- この skill に従う実装担当（AI 開発チームの役割として動くエージェント）は、GitHub への操作をすべて `scripts/agent-gh dev ...`、git の commit と push を `scripts/agent-gh dev git ...` で行う。素の `gh` と素の `git push` は使わない。素の `gh` で作った PR は作成者が hatai になり、hatai が Approve できないため、ブランチ保護を迂回しないとマージできない。素の `git push` は hatai の SSH 鍵で push される。この決まりは AI 開発チームの役割として行う操作に適用し、人間の共同開発者と外部 sandbox のエージェントが自分たちの明示した名義で行う操作を制限しない。
 - ネットワークは `scripts/agent-gh dev` 経由の GitHub だけ使う。`gh search repos` / `gh search code` もここに含まれる。
 - ファイルやコマンド出力を読むときは、`docs/agents/reading.md` の読み方の決まりに従う。
 - worktree の外に書き込まない。`rm -rf` はしない。main に push しない。PR をマージしない（マージは Kodiak が行い、指揮役が `automerge` ラベルを付ける。skill `command-team` の「マージ」）。
@@ -188,7 +188,7 @@ mise run pr-size
 scripts/agent-gh dev git push origin HEAD
 ```
 
-- 再署名は `scripts/agent-gh` の push 後に自動で行われる。push 自体が成功して再署名に失敗したとき、`scripts/agent-gh-resign` をエージェントが直接再実行しても App のトークンは渡らないため、その実行は同じ branch と head に対する retry に数えない。人間の `gh` ログインが見える環境で直接再実行することも禁止する。現在は App の認証を保ったまま手で retry する経路がないため、自動の再署名が失敗したら retry せず、「止まる条件」の表の再署名失敗の行に従って `needs-human` で止まる。初回と retry の 2 回連続で失敗したとき、または再署名が技術的に不可能と分かっているときだけ、`PELWAY_AGENT_SKIP_RESIGN=1` を付けて push してよい。使ったときは、失敗の evidence（`scripts/agent-gh` の終了コードと再署名失敗の stderr の該当行など）と理由を実装者メモまたは PR 本文に書く。GitHub API で表現できない commit が署名なしのまま残る場合は manual skip ではなく technical limitation として扱う。
+- 再署名は `scripts/agent-gh` の push 後に自動で行われる。push 自体が成功して再署名に失敗したとき、`scripts/agent-gh-resign` をエージェントが直接再実行しても App のトークンは渡らないため、その実行は同じ branch と head に対する retry に数えない。人間の `gh` ログインが見える環境で直接再実行することも禁止する。この禁止は、個人トークンへの黙ったフォールバックを防ぐためのもので、人間の共同開発者が自分の名義で行う操作を制限しない。現在は App の認証を保ったまま手で retry する経路がないため、自動の再署名が失敗したら retry せず、「止まる条件」の表の再署名失敗の行に従って `needs-human` で止まる。初回と retry の 2 回連続で失敗したとき、または再署名が技術的に不可能と分かっているときだけ、`PELWAY_AGENT_SKIP_RESIGN=1` を付けて push してよい。使ったときは、失敗の evidence（`scripts/agent-gh` の終了コードと再署名失敗の stderr の該当行など）と理由を実装者メモまたは PR 本文に書く。GitHub API で表現できない commit が署名なしのまま残る場合は manual skip ではなく technical limitation として扱う。
 - ローカルのブランチ名が PR ブランチと違うとき（別名の作業ツリーで引き継いだとき）は、push の前に詳細文書の「手順 6 の詳細」の「ローカルのブランチ名が PR ブランチと違うとき」を読む（実装コミットと実装者メモの両方の push 先を `HEAD:<PRブランチ>` に置き換える）。
 - 修正の round では、push の前の段で PR ブランチの remote の先端をもう一度 fetch し、修正の間にまた進んでいれば（`scripts/agent-gh dev git merge-base --is-ancestor origin/<ブランチ> HEAD` が非 0）、詳細文書の「手順 6 の詳細」の「push の前に PR ブランチの remote の先端が進んでいたとき」のとおり merge で取り込む。rebase や force push はしない。
 - `mise run verify` の出力は 1 万行を超え、手元で約 2〜3 分かかる（ビルドのキャッシュが冷えているときや他のビルドと競合するときは 20 分を超える）。コマンドの時間制限を 10 分（600 秒）にするか、バックグラウンドで実行して完了の通知を待つ。出力はファイルに書き出し、全部は読まない。読むのは終了コード、`grep -nE 'FAIL|ERROR' <scratchpad>/verify.log` の行、最後の要約の行（`tail -n 3 <scratchpad>/verify.log`。通れば `Finished in <秒>s`）だけにする。
