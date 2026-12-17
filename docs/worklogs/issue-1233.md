@@ -132,3 +132,26 @@
 5. 改善案: `docs/agents/command-team-details.md`の「fleet 外の作成者の PR」に「認可条件・通知の head・最終レビュー head・非マージ差分・名義追加の根拠を 1 回で読み出す helper を足し、指揮役が複数の API 応答を手で組み合わせないようにする」
 
 使ったスキル: implement-issue、receiving-code-review、write-pull-request、`.agents/skills/diagnosing-bugs`（conductor-rebuild の verify 内だけの失敗の切り分け）
+
+## 失敗の筋の見直し（round 5）
+
+変化あり（理由: round 4 のレビューで、Issue 本文やラベルの timeline だけでは名義追加と残るリスクへの hatai の決定内容を固定できないこと、削除だけの取消しまで追加時の決定に阻まれること、同じ head のまま対象 Issue や受け入れ条件が変わるとレビュー・QA・キュー投入の基準がずれること、`synchronize`・`ready_for_review` から人間の判断待ちを見ずに再レビューへ進むことが示された）。追加した筋は「失敗の筋（round 5 の最終）」に残す。
+
+## 失敗の筋（round 5 の最終）
+
+- 失敗の筋: 名義追加の根拠を Issue 本文やラベルの timeline に置き、本文の編集や actor の偽装で、追加する login・一覧・残るリスクへの判断を hatai の決定に見せかける
+  確かめ方: `bash scripts/tests/agent-gh-scope-docs.test.sh` で、本文先頭の `external-participants-add` marker を持つ hatai 作・未編集コメントだけを決定内容に使い、PR の追加・置換分との一致と削除だけの取消しの例外を確認する文言を確かめる
+- 失敗の筋: login を `collaborators` から `platform_identities` へ移す変更を新しい login の追加と見なさず、人間の共同開発者とプラットフォーム連携の名義の区別を hatai の決定なしに変える。同じ login を両方の一覧に残し、どちらの名義として扱うかも曖昧にする
+  確かめ方: `bash scripts/tests/agent-gh-scope-docs.test.sh` で、base と head で所属する一覧が変わる login に決定コメントを要し、同じ login を両方の一覧に入れない文言を確かめる。`bash scripts/tests/agent-team-config.test.sh` で、両方の一覧に同じ login がある設定が検証で失敗することを確かめる
+- 失敗の筋: 同じ head のまま `closingIssuesReferences` や Issue の受け入れ条件が変わり、レビュー・QA・`automerge` が別々の基準を現 head の判定として使う
+  確かめ方: 同じテストで、external-pr-scope が対象 head・対象 Issue・受け入れ条件の写しを結び付け、レビューと QA の `Scope:` と現行記録の一致を確かめる文言を確認する
+- 失敗の筋: external-pr-scope の読み取り先やプレースホルダを Issue・PR で取り違え、正しい記録があってもレビューが常に invalid になる、または別のコメントを現行記録にする
+  確かめ方: 同じテストで、review-pr が対象 PR のコメントを読み、無効時は投稿せず `error: external-pr-scope invalid` で返す文言を確認する
+- 失敗の筋: `synchronize` や `ready_for_review` の通知だけを見て、PR・Issue の `needs-human` や記録済みの人間の判断待ちが残るまま新しいレビューを立てる
+  確かめ方: 同じテストで、新しいレビューの前にラベル・patrol-state・巡回記録を確かめ、判断待ちが解消していなければ立てない文言を確認する
+- 失敗の筋: 巡回が `agent/` のブランチだけを見て、認可候補の fleet 外 PR の変化を通知の代わりの出力に載せない
+  確かめ方: `bash scripts/tests/conductor-watch.test.sh` で、本体リポジトリかつ hatai/Pelway の関連 Issue がちょうど 1 件の fleet 外 PR を出し、fork と関連 Issue の無い PR を出さないことを確かめる
+- 失敗の筋: QA では external-pr-scope 無効を fail と扱い、正しい記録を残す前の不合格が現 head の判定として残る
+  確かめ方: `bash scripts/tests/agent-gh-scope-docs.test.sh` で、無効時は pass / fail を投稿せず判定不能として委託元へ報告する文言を確認する
+
+外した筋: なし（round 4 のレビューで示された筋はどれも最終差分に関係する）

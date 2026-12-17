@@ -31,10 +31,10 @@ GitHub または `~/.config/pelway-agent-qa/fnox.toml` に到達できないと�
 ## 確認項目
 
 1. 必須チェック（`mise run verify`・`pr-size`）が、その SHA の run で通っている。確かめた run（GitHub Actions の run の URL）をコメントに書く
-2. Issue の受け入れ条件を、その SHA で確かめる（PR が閉じる Issue の「受け入れ条件」。分割された PR では、hatai 作の `<!-- split-plan -->` の表でその PR に割り当てられた条件）。対象 Issue は `closingIssuesReferences` のうち `repository.owner.login` が `hatai`、`repository.name` が `Pelway` のものだけとし、他リポジトリの Issue の番号を `hatai/Pelway` の同じ番号の Issue と読み替えない。fleet 外の作成者の PR では、`closingIssuesReferences` のうち `repository.owner.login` が `hatai`、`repository.name` が `Pelway` の Issue がちょうど 1 件あることを確かめる。fleet 外の作成者の PR とは `author.login` が `app/pelway-dev` でないものである。hatai/Pelway の候補が 0 件・2 件以上、または対象 Issue に `## 受け入れ条件` が無いときは不合格とする。認可・レビュー・QA は同じ対象 Issue の受け入れ条件を使う
+2. Issue の受け入れ条件を、その SHA で確かめる（PR が閉じる Issue の「受け入れ条件」。分割された PR では、hatai 作の `<!-- split-plan -->` の表でその PR に割り当てられた条件）。対象 Issue は `closingIssuesReferences` のうち `repository.owner.login` が `hatai`、`repository.name` が `Pelway` のものだけとし、他リポジトリの Issue の番号を `hatai/Pelway` の同じ番号の Issue と読み替えない。fleet 外の作成者の PR では、`closingIssuesReferences` のうち `repository.owner.login` が `hatai`、`repository.name` が `Pelway` の Issue がちょうど 1 件あることを確かめる。fleet 外の作成者の PR とは `author.login` が `app/pelway-dev` でないものである。fleet 外の作成者の PR で、hatai/Pelway の候補が 0 件・2 件以上、または対象 Issue に `## 受け入れ条件` が無いときは不合格とする。認可・レビュー・QA は同じ対象 Issue の受け入れ条件を使う。fleet 外の作成者の PR では、判定を始める前と投稿の直前に、対象 Issue と受け入れ条件の版を現 head に結び付けた external-pr-scope の現行記録が有効であることを確かめる（形と現行記録・有効の定義は `docs/agents/command-team-details.md` の「fleet 外の作成者の PR」が正本）。現行記録が無い、head や対象 Issue が違う、写しが今の受け入れ条件と違う、または読めないときは、受け入れ条件を現 head に結び付けられないため判定不能とし、`QA: pass`・`QA: fail` のどちらも投稿せず、委託元へ `external-pr-scope invalid` を報告する。指揮役は正しい現行記録を残してから QA をやり直す。有効なときは、その記録の `issue` と受け入れ条件の写しを QA の基準にする
 3. 確かめ方を弱める変更（定義は skill `review-pr` の手順 2「確かめ方を弱める変更」の一覧。テストの削除、`#[ignore]`・`.skip` などの追加、アサーションの削減や緩和）が差分にあるかを確かめる。ある変更ごとに、PR 本文の「変更内容」の見出し「確かめ方を弱める変更」に理由が書かれているかを読む。理由が無い変更が 1 件でもあれば不合格
 
-1〜3 のどれかが満たされなければ不合格。
+1〜3 のどれかが満たされなければ不合格。ただし、external-pr-scope が無効なために受け入れ条件を現 head に結び付けられないときは不合格ではなく判定不能とし、上の 2 のとおり pass / fail を投稿しない。
 
 ## 通常経路と分担経路
 
@@ -63,6 +63,7 @@ scripts/agent-gh qa comment <M> --body-file - <<'EOF'
 QA: pass | fail
 sha: <確かめた head の SHA（40 桁）>
 run: <確認項目 1 で確かめた run の URL>
+Scope: external-pr issue=<対象 Issue 番号> record=<external-pr-scope のコメント ID>
 
 - 必須チェック: pass | fail
 - 受け入れ条件: <条件ごとの結果>
@@ -70,7 +71,7 @@ run: <確認項目 1 で確かめた run の URL>
 EOF
 ```
 
-分担経路では、上の箇条の後に次を足す。
+`Scope:` の行は fleet 外の作成者の PR だけに書き、それ以外の PR では省く。分担経路では、上の箇条の後に次を足す。
 
 ```text
 - 分担: QA 委託スレッドが sandbox 制約で GitHub または QA 設定へ到達できなかったため、ローカル検証（委託スレッド実施）+ チェック確認・投稿（指揮役実施）で判定
@@ -79,6 +80,8 @@ EOF
 ```
 
 不合格のときは、どの項目で落ちたかと、直すべきこと（理由の無い変更のファイルと行など）を本文に書く。
+
+external-pr-scope が無効なために判定不能となった QA は、pass / fail の投稿では数えない。指揮役は、正しい現行記録を残した後のやり直しで、現行記録に結び付く判定だけを使う。
 
 ## 合格として数えるもの
 
@@ -89,3 +92,4 @@ EOF
 - 1 行目が `QA: pass` である
 - `sha:` の値が PR の現在の head の SHA と一致する
 - `run:` の行がある
+- fleet 外の作成者の PR では、`Scope: external-pr issue=<N> record=<コメント ID>` の行があり、`issue` が対象 Issue、`record` が external-pr-scope の現行記録のコメント ID と一致し、その現行記録が有効である。形と現行記録・有効の定義は `docs/agents/command-team-details.md` の「fleet 外の作成者の PR」が正本。行が無い、または記録と合わない合格は数えない

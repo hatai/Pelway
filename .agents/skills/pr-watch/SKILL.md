@@ -7,7 +7,7 @@ description: "Watch an open pull request to green — wait for CI, triage failin
 
 開いている PR（自分のブランチの PR か、番号を指定された PR）を**緑** — すべてのチェックが完走して通過し、未回答のレビュー指摘が無い状態 — まで持っていく。
 
-PR の状態はこのファイルと同じ場所にある `pr-digest` で読む。チェック・ステータス・必須チェックの内訳・head・approve・QA の sha・未回答の指摘・レビュー待ちの経過時間を数行に圧縮して返すので、`gh api` や `gh pr checks` を素手で叩いて同じ情報を組み立て直さない。この skill を AI 開発チームの役割として使うとき、GitHub との通信は `scripts/agent-gh dev` 経由で行う（Pelway の決まり）。この決まりは fleet の bot 名義を守るもので、人間の共同開発者と外部 sandbox のエージェントが自分たちの明示した名義で使う経路を禁じず、黙ったフォールバックを許す意味ではない。
+PR の状態はこのファイルと同じ場所にある `pr-digest` で読む。チェック・ステータス・必須チェックの内訳・head・approve・QA の sha・未回答の指摘・レビュー待ちの経過時間を数行に圧縮して返すので、`gh api` や `gh pr checks` を素手で叩いて同じ情報を組み立て直さない。この skill を AI 開発チームの役割として使うとき、GitHub との通信は `scripts/agent-gh dev` 経由で行う（Pelway の決まり）。この決まりは fleet の bot 名義を守るもので、人間の共同開発者と外部 sandbox のエージェントが自分たちの明示した名義で使う経路を禁じず、黙ったフォールバックを許す意味ではない。`pr-digest` の既定は fleet 向けに `scripts/agent-gh dev` を呼ぶ設定で、外部 sandbox ではその環境が明示した名義を使うコマンドを `PR_DIGEST_GH` に指定して使う。fleet 外での待ち方まで fleet の bot 名義に縛らない。
 
 ```bash
 PRD="$(git rev-parse --show-toplevel)/.agents/skills/pr-watch/pr-digest"

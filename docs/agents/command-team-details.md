@@ -308,12 +308,35 @@ fleet 外の作成者の PR では、指揮役と実装担当はブランチを�
    - 作成者の `author.login`（`gh pr view` の値）が、main の承認済みの版の `agent-team.toml` の `[external_participants]` の `collaborators` か `platform_identities` に載っている。main の版は `scripts/agent-gh dev git fetch origin` の後に `scripts/agent-gh dev git show origin/main:agent-team.toml` で読む。PR の版やローカルの古い ref は使わない。`collaborators` は人間の共同開発者、`platform_identities` は外部 sandbox のプラットフォーム連携の名義である
    - `headRefName` が `agent/` で始まらない。fleet 外の作成者には `agent/` 以外のブランチを使わせる。`agent/` で始まるブランチの fleet 外 PR は名義の食い違いとして扱い、review-pr の作成者照合を緩めず、レビューに回さず人間に確かめる
    - `closingIssuesReferences` のうち `repository.owner.login` が `hatai`、`repository.name` が `Pelway` の Issue がちょうど 1 件ある。対象 Issue の本文に `## 受け入れ条件` がある。Issue の本文は `scripts/agent-gh dev issue view <N> --json body --jq .body` で確かめる。hatai/Pelway の関連 Issue が無い、2 件以上ある、受け入れ条件が無い、または読めないときは、レビューと QA の判定基準を一意に定められないため外れる。他リポジトリの関連 Issue は対象 Issue にしない。認可・レビュー・QA は同じ対象 Issue の受け入れ条件を使う
-2. 条件をすべて満たしたときだけ、既存のレビュースレッドが無いことを確かめてから、runbook の「レビューを始める」と同じ形でレビュースレッドを立てる。レビュー委託記録は fleet の運用記録として `pelway-dev` 名義で PR に残す。作成者が fleet 外であることは、この記録を無効にしない。
+2. 条件をすべて満たしたときだけ、既存のレビュースレッドが無いことと、下の「レビューを立てる前の人間の判断待ちの確認」を通ることを確かめてから、下の「対象 Issue と受け入れ条件の版の記録（external-pr-scope）」を残し、runbook の「レビューを始める」と同じ形でレビュースレッドを立てる。レビュー委託記録は fleet の運用記録として `pelway-dev` 名義で PR に残す。作成者が fleet 外であることは、この記録を無効にしない。
 3. レビューと QA は fleet の bot 名義（`pelway-review`・`pelway-qa`）が担う。指揮役は、実装担当のいない PR と同じく、ラウンドサマリーを `pelway-dev` 名義で残す。`request-changes` のときは修正を実装担当に割り当てず、PR の作成者の修正を待つ。ラウンドは `pelway-review[bot]` の有効なレビュー投稿（`APPROVED`・`CHANGES_REQUESTED` で、dismiss されておらず委託記録に結び付くもの）と、それに対応する `pelway-dev[bot]` の未編集のラウンドサマリーで数える。同じ head の複数のレビューは 1 ラウンドにまとめ、コンフリクトの解消を含まない main の取り込みだけで head が変わってもラウンドを増やさない（既存ルールは skill `command-team` の「レビューのラウンド」）。作成者の修正を含む新しい head では、次のラウンドとしてレビューをやり直す。
 4. 作成者またはほかのエージェントが fleet に修正の引き継ぎを求めたときは、その場で引き継がず人間に確かめる。引き継ぎの名義条件はこの節では決めていない。
-5. 条件を満たした fleet 外の PR でも、`automerge` の前に hatai の承認を求めるかは hatai が決める。この節はその要否を決めない。決定として数える出典と現 head の承認の条件は skill `command-team` の「マージ」が正本である。指揮役は hatai の決定を確認できないときは `automerge` の判断に進まず、人間に確かめる。QA・認可の再確認・hatai の承認は指揮役が `automerge` を付けるときの条件であって、書き込み権限を持つ作成者本人が自分でマージしたり `automerge` などのラベルを操作したりすることは止めない。つまり、認可済みの作成者は fleet のレビュー・QA・承認ゲートを通らずに main へ入れうる。`[external_participants]` に名義を足す決定には、この残るリスクに対して GitHub 側で強制する方法（マージできる人の制限、QA や hatai の承認を必須にする設定など）を hatai が選ぶか、この残るリスクを hatai が受け入れるかのどちらかを含める。
-6. QA の委託の直前と、`automerge` の初回の付与・付け直しの直前に、1 の条件を最新の承認済み main と GitHub の実状態でもう一度確かめる。`scripts/agent-gh dev git fetch origin` の後に `scripts/agent-gh dev git show origin/main:agent-team.toml` を読み、`isCrossRepository`・作成者・ブランチ名・関連 Issue と受け入れ条件も GitHub から取り直す。どれかを確認できない、または条件を外れたときは、QA にもキューにも回さず人間に確かめる。
-7. `synchronize` の通知から再レビューへ進むときは、通知の `head_sha` が PR の現在の head と同じことを確かめ、1 の条件を確かめ直す。直前のラウンドでレビューした head `<RHEAD>` は、3 の条件を満たす最新のラウンドサマリーとそれに対応するレビュー投稿から読む。読めなければ再レビューせず人間に確かめる。`scripts/agent-gh dev git fetch origin` の後、`<RHEAD>` と現在の head `<HEAD>` について `scripts/agent-gh dev git log --format=%H --no-merges <RHEAD>..<HEAD> ^origin/main` を読む。1 件以上なら作成者の変更または書き換えを含むとして、現在の head に向けた委託または未完了のレビュースレッドがあれば新たに立てずにその結果を待つ。現在の head に向けた委託も未完了のレビュースレッドも無いことを確かめてから、2 と同じ形で次のラウンドのレビュースレッドを立てる。前の head の完了済みのレビュースレッドは新規起動を止めない。0 件なら `<HEAD>` が `<RHEAD>` と同じかを確かめる。同じなら実質変更なしとして再レビューを始めない。異なるときは、マージによる main の取り込みにコンフリクトの解消が混ざりうること、後退や別系統への書き換えでは差分が 0 件に見えることがあるため、この照合だけではコンフリクトの解消を含まない main の取り込みだけと確かめられない。再レビューを始めず人間に確かめる。git のオブジェクトやコマンドの結果を確かめられないときも人間に確かめる。
+5. 条件を満たした fleet 外の PR でも、`automerge` の前に hatai の承認を求めるかは hatai が決める。この節はその要否を決めない。決定として数える出典と現 head の承認の条件は skill `command-team` の「マージ」が正本である。指揮役は hatai の決定を確認できないときは `automerge` の判断に進まず、人間に確かめる。QA・認可の再確認・hatai の承認は指揮役が `automerge` を付けるときの条件であって、書き込み権限を持つ作成者本人が自分でマージしたり `automerge` などのラベルを操作したりすることは止めない。つまり、認可済みの作成者は fleet のレビュー・QA・承認ゲートを通らずに main へ入れうる。`[external_participants]` に名義を足す決定には、この残るリスクに対して GitHub 側で強制する方法（マージできる人の制限、QA や hatai の承認を必須にする設定など）を hatai が選ぶか、この残るリスクを hatai が受け入れるかのどちらかを含め、その内容は `agent-team.toml` が定める hatai の未編集の決定コメントに結び付ける。
+6. QA の委託の直前と、`automerge` の初回の付与・付け直しの直前に、1 の条件を最新の承認済み main と GitHub の実状態でもう一度確かめる。`scripts/agent-gh dev git fetch origin` の後に `scripts/agent-gh dev git show origin/main:agent-team.toml` を読み、`isCrossRepository`・作成者・ブランチ名・関連 Issue と受け入れ条件も GitHub から取り直し、下の external-pr-scope の現行記録が有効であることも確かめる。どれかを確認できない、または条件を外れたときは、QA にもキューにも回さず人間に確かめる。
+7. `synchronize` の通知から再レビューへ進むときは、通知の `head_sha` が PR の現在の head と同じことを確かめ、1 の条件を確かめ直し、下の「レビューを立てる前の人間の判断待ちの確認」を通ることを確かめる。直前のラウンドでレビューした head `<RHEAD>` は、3 の条件を満たす最新のラウンドサマリーとそれに対応するレビュー投稿から読む。読めなければ再レビューせず人間に確かめる。`scripts/agent-gh dev git fetch origin` の後、`<RHEAD>` と現在の head `<HEAD>` について `scripts/agent-gh dev git log --format=%H --no-merges <RHEAD>..<HEAD> ^origin/main` を読む。1 件以上なら作成者の変更または書き換えを含むとして、現在の head に向けた委託または未完了のレビュースレッドがあれば新たに立てずにその結果を待つ。現在の head に向けた委託も未完了のレビュースレッドも無いことを確かめてから、新しい external-pr-scope の現行記録を残し、2 と同じ形で次のラウンドのレビュースレッドを立てる。前の head の完了済みのレビュースレッドは新規起動を止めない。0 件なら `<HEAD>` が `<RHEAD>` と同じかを確かめる。同じなら実質変更なしとして再レビューを始めない。異なるときは、マージによる main の取り込みにコンフリクトの解消が混ざりうること、後退や別系統への書き換えでは差分が 0 件に見えることがあるため、この照合だけではコンフリクトの解消を含まない main の取り込みだけと確かめられない。再レビューを始めず人間に確かめる。git のオブジェクトやコマンドの結果を確かめられないときも人間に確かめる。通知が届かないときの巡回では、`scripts/conductor-watch.sh` が fleet 外の候補 PR の変化キーに head の SHA を含めて出力するため、チェックの状態やレビュー判定が変わらない `synchronize` でも変化を検知できる。この出力を見た指揮役は、出力の値だけで判断せず、上のとおり現在の head と認可条件を GitHub から確かめ直す。
+
+### 対象 Issue と受け入れ条件の版の記録（external-pr-scope）
+
+fleet 外の作成者の PR では、レビュー委託記録を残す前に、対象 head・対象 Issue・その時点の受け入れ条件を同じコメントに固定する。記録は `pelway-dev` 名義で PR に残し、形は次のとおりとする。
+
+```text
+<!-- external-pr-scope head=<SHA> issue=<N> -->
+対象 Issue: #<N>
+受け入れ条件の写し:
+~~~~text
+<受け入れ条件>
+~~~~
+```
+
+`<SHA>` は記録を残す時点の PR の head で 40 桁の小文字の 16 進数とし、`<N>` は 1 で一意に決まった対象 Issue の番号で 10 進数とする。marker では `head`・`issue` の順に半角空白 1 つで並べ、ほかの属性を置かない。`<受け入れ条件>` には、その時点のレビュー基準を一字も変えずに写す。hatai の `<!-- split-plan -->` が無ければ、Issue 本文の `## 受け入れ条件` の見出しから写し始め、同じ水準の見出しでは `受け入れ条件` で始まる見出し（例: `## 受け入れ条件への追記`）が続く限りその節も含め、それ以外の同じ水準以上の見出しの直前まで（なければ本文末尾まで）を写す。hatai の split-plan がある PR では、`<受け入れ条件>` の 1 行目を `split-plan: <そのコメントの URL>` とし、2 行目以降に、その表でこの PR に割り当てられた受け入れ条件の文を写す。写しに `~~~~` を含むなど、この形で固定できないときは fleet のレビュー・QA に回さず人間に確かめる。
+
+external-pr-scope の記録として数えるのは、対象 PR のコメント（REST の `issue_url` が `/issues/<M>` で終わる）のうち、REST の `user.login` が `pelway-dev[bot]` で `user.type` が `Bot`、`created_at` と `updated_at` が同じ、本文先頭が `<!-- external-pr-scope ` のものだけである。現行記録は、その条件に合うコメントのうちコメント ID が最大の 1 件とする。現行記録が有効なのは、marker の `head` が PR の現在の head、`issue` が 1 で一意に決まる対象 Issue と一致し、写しがその時点のレビュー基準と一致するときだけである。現行記録が無い・読めない・head や Issue が違う・写しが今の受け入れ条件と違うときは無効とする。無効な記録は消さず、正しい記録を新しく残して最新にする。
+
+レビュー担当と QA は、判定を始める前と投稿の直前に現行記録が有効であることを確かめ、判定の本文に `Scope: external-pr issue=<N> record=<コメント ID>` を書く。指揮役は、レビューの結果を使う前、QA の合格を数える前、`automerge` を付ける前に、判定に書かれた `record` が現行記録のコメント ID と一致し、現行記録がなお有効であることを確かめる。対象 Issue または受け入れ条件が記録と違っていたら、その記録に結び付かないレビューと QA の判定は現 head の判定として使わず、新しい現行記録を残してレビューまたは QA の判定を取り直す。現行記録を確かめられないときも、同じく判定に進まず人間に確かめる。
+
+### レビューを立てる前の人間の判断待ちの確認
+
+fleet 外の作成者の PR で新しくレビューを立てるとき（`opened`・`ready_for_review` からの初回と、`synchronize` からの再レビュー）は、立てる直前に次をすべて確かめる。`scripts/agent-gh dev pr view <M> --json labels` と `scripts/agent-gh dev issue view <N> --json labels` で、PR `<M>` と対象 Issue `<N>` に `needs-human` が付いていないこと。補助記録 `patrol-state.json` の `subjects` の対象 Issue `<N>` の項目に `waiting_on` が `human` でないこと。巡回記録の「判断の記録」に、その対象について解消済みと記録されていない人間の判断待ちが無いこと。人間の判断待ちは、対象の `needs-human` が外れるか、後の巡回記録に解消と書かれた時点で解消済みとする。`needs-human` が外れた直後で巡回記録または補助記録の更新が追いついていないときは、runbook のラベル操作の裏付け検査で裏付けになる hatai のコメントか人間の判断の記録を対象の Issue または PR に確かめ、補助記録が戻るまで新しいレビューを立てない。どれかを確かめられないときも新しいレビューを立てず、人間に確かめる。
 
 ## 外部からのレビュースレッド投入
 

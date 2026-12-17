@@ -355,7 +355,7 @@ scripts/agent-gh dev git push origin HEAD:<PRブランチ>
 
 ### レビューを始める
 
-指揮役がレビュースレッドを立てるのは、指揮役自身の PR、認可条件を通った fleet 外の作成者の PR（`docs/agents/command-team-details.md` の「fleet 外の作成者の PR」）、外部投入（同じく「外部からのレビュースレッド投入」）のときだけ。通常の実装担当の PR のレビューは、実装担当が `delegate_task` で自分で委託する（skill `implement-issue` の手順 8）ので、指揮役は立てない。
+指揮役がレビュースレッドを立てるのは、指揮役自身の PR、認可条件を通った fleet 外の作成者の PR（`docs/agents/command-team-details.md` の「fleet 外の作成者の PR」）、外部投入（同じく「外部からのレビュースレッド投入」）のときだけ。通常の実装担当の PR のレビューは、実装担当が `delegate_task` で自分で委託する（skill `implement-issue` の手順 8）ので、指揮役は立てない。fleet 外の作成者の PR では、レビュースレッドを立てる前に、同じ節の「対象 Issue と受け入れ条件の版の記録（external-pr-scope）」と「レビューを立てる前の人間の判断待ちの確認」を通す。
 
 レビュースレッドを次の内容で立てる（`t3 thread start` の形で書くが、権限を指定するため実際は MCP または `t3_thread_launch` で立てる）。立てる前に `scripts/agent-team-config effective <login>` を実行し、その JSON の `missing` を確かめる（読み方は下のモデル選択と同じ: 土台は main の承認済みの版、local とスクリプトは本体の checkout の版）。対象 PR の現在の head に codex の有効な Approve がまだ無く `missing` に codex があるときの扱いは、優先順位の表で選ばれた担当にかかわらず skill `command-team` の「マージ」の codex 担当の条件に従う（人間への上げ方は 7 のエスカレーション）。`missing` に codex が無くても、立てようとしているレビュー担当が `missing` にあるときは委託記録もスレッドも残さない。判定は JSON の `missing`（または `developers.<login>.use`）で行い、`slots.json` の記録や標準エラーの警告では確かめない。`effective` を実行できない・出力を読めないときも委託しない。確かめられたあと、対象 PR に委託記録（`[review-request] head: <SHA> to: <担当>`）を `scripts/agent-gh dev` で残し、そのコメント ID を、指示の 2 行目の割り当ての行の `run=` に書く（割り当ての行は skill `command-team` の「決まり」、記録と投稿の結び付けは skill `implement-issue` の手順 8 の「委託記録」と「実行の投稿」の段落）。
 
@@ -444,7 +444,7 @@ Assigned: role=implement agent=devin model=<モデル名> effort=high"
 |---|---|
 | `approve` | その head の結果がそろう（skill `implement-issue` の手順 8「レビューを委託する」の「必要な実行」）までは、最初の `approve` で次に進まず残りの報告を待つ。そろったら、fleet 外の作成者の PR なら、指揮役は Draft を解除せず、PR が Draft のときは作成者の Ready for review を待つ。Draft でなければ通知を待たず、Draft から解除されたときは `pull_request` `ready_for_review` の通知の `head_sha` が Approve の対象と同じ現在の head であることを確かめる。QA に頼む前に「マージの条件」の QA 待ちの判定を現在の head で行う。必須チェックがまだ終わっていなければ、同じ head の verify の `workflow_run` 成功の通知または次の巡回で必須チェックを確かめ直してから同じ判定をやり直す。QA 待ちでない PR は QA に頼まず、欠けている条件の完了または人間の確認を待つ。QA 待ちであり、かつ `docs/agents/command-team-details.md` の「fleet 外の作成者の PR」の 6 の再確認を通るときだけ QA に頼み、現在の head と同じ SHA の QA 合格コメントが出てから skill `command-team` の「マージ」に進む。指揮役自身の PR なら、Ready for review と必須チェックと QA 合格コメントが揃っていることを確かめて skill `command-team` の「マージ」に進む。外部投入なら、すべてが `approve` のときだけ「PR #<M> は Approve された。skill implement-issue の手順 9 の『Approve のとき』から進める（`[文書のずれ]` の nit が残っていれば先に直す）。」を実装スレッドに送り、行を改めて、実行ごとに `run <ID>: approve` をデータとして添える。複数のレビュー担当を付けた PR で判定が割れたらマージせず、request-changes 側の指摘を優先して修正に進ませる（skill `command-team` の「レビュー担当と effort」）。ただし skill `command-team` の「レビューのラウンド」の round 4 以降のセキュリティ停止に当たるときは、その節のとおり止まる |
 | `request-changes` | fleet 外の作成者の PR なら、実装スレッドには送らず、ラウンドサマリーを残して PR の作成者の修正を待つ。外部投入なら「PR #<M> のレビューの must-fix を直す。skill implement-issue に従う。」を実装スレッドに送り、行を改めて、報告を受けた実行ごとに `run <ID>: <approve|request-changes>` をデータとして添える（修正ラウンドは実装スレッドが数える）。ただし skill `command-team` の「レビューのラウンド」の round 4 以降のセキュリティ停止に当たるときは、その節のとおり止まる（ラウンドサマリーを誰が残すかは上の段落） |
-| `failed` | `error: checks timeout` なら、verify の完了を待ってから新しいレビュースレッドを立てる（回数に数えない）。`error: wrong runtime` なら、Codex・Claude では権限を `auto-accept-edits`、Devin CLI では `approval-required`、worktree にして立て直す（回数に数えない）。`error:` が `設定の不備:` で始まるなら、先に投稿の有無を確かめて対象 PR に `[review-invalid]` の記録を残し、PR に `needs-human` を付けてから（確かめ方と形は `.agents/skills/implement-issue/review-exceptions.md` の「投稿後の `設定の不備:` の記録（無効記録）」）、立て直さずに 7 のエスカレーションにする（同じ環境では同じ結果になるため）。それ以外は新しいレビュースレッドを 1 回だけ立て直し、2 回目なら 7 のエスカレーション |
+| `failed` | `error: checks timeout` なら、verify の完了を待ってから新しいレビュースレッドを立てる（回数に数えない）。`error: wrong runtime` なら、Codex・Claude では権限を `auto-accept-edits`、Devin CLI では `approval-required`、worktree にして立て直す（回数に数えない）。`error: external-pr-scope invalid` なら、fleet 外の作成者の PR について、external-pr-scope の現行記録を確かめ、正しい記録が無ければ新しく残してから新しいレビュースレッドを 1 回だけ立て直す。正しい記録を残せないときと 2 回目は 7 のエスカレーションにする。`error:` が `設定の不備:` で始まるなら、先に投稿の有無を確かめて対象 PR に `[review-invalid]` の記録を残し、PR に `needs-human` を付けてから（確かめ方と形は `.agents/skills/implement-issue/review-exceptions.md` の「投稿後の `設定の不備:` の記録（無効記録）」）、立て直さずに 7 のエスカレーションにする（同じ環境では同じ結果になるため）。それ以外は新しいレビュースレッドを 1 回だけ立て直し、2 回目なら 7 のエスカレーション |
 
 通常の PR のレビューの verdict（approve / request-changes / failed）は実装スレッドが処理する（skill `implement-issue` の手順 9）。指揮役は、実装スレッドの終わりの報告（`review:` と `ready:` の行）と GitHub の PR の状態（`pelway-review` の最新レビューとチェック）で進み具合を見る。
 
@@ -475,11 +475,11 @@ Assigned: role=implement agent=devin model=<モデル名> effort=high"
 |---|---|---|
 | PR がマージされた（`pull_request` `closed`、`merged: true`） | `immediate` | Issue から `agent:working` と `agent:devin` を外す。実装の枠が 1 つ空く |
 | PR がマージされずに閉じた | `immediate` | 部屋で人間に知らせ、Issue に `needs-human` を付ける |
-| PR が作られた・Draft が解除された（`pull_request` `opened`・`ready_for_review`） | `immediate` | fleet 外の作成者の PR では、`docs/agents/command-team-details.md` の「fleet 外の作成者の PR」の認可条件と関連 Issue を確かめ、通ればレビューに回し、外れれば人間に確かめる。Approve 済みの fleet 外の作成者の PR の `ready_for_review` では、通知の `head_sha` が現在の head であることを確かめ、上の「レビューの verdict ごとの対応」の `approve` の行と同じ QA 待ちの判定と同じ節の 6 の再確認を通ってから QA に進める。それ以外の PR は巡回の材料にだけ使う |
+| PR が作られた・Draft が解除された（`pull_request` `opened`・`ready_for_review`） | `immediate` | fleet 外の作成者の PR では、`docs/agents/command-team-details.md` の「fleet 外の作成者の PR」の認可条件・関連 Issue・「レビューを立てる前の人間の判断待ちの確認」を確かめ、通れば external-pr-scope の記録を残してレビューに回し、外れれば人間に確かめる。Approve 済みの fleet 外の作成者の PR の `ready_for_review` では、通知の `head_sha` が現在の head であることを確かめ、上の「レビューの verdict ごとの対応」の `approve` の行と同じ QA 待ちの判定と同じ節の 6 の再確認を通ってから QA に進める。それ以外の PR は巡回の材料にだけ使う |
 | 人間のレビュー（Request changes・Comment・インラインコメント・通常の PR コメント。Approve は除く） | `immediate` | 「2. ボードと巡回」の「hatai のレビューに関する連動」に従い、紐づく Issue を Changes requested にし実装スレッドへ伝達する（送る直前に「5. イベントごとの対応」の `pelway.agent-watch/v1` の「送り先の照合」を行い、確定できなければ保留する）。通知は補助で、検知は巡回を正とする（`needs-human` 付きでは伝達と対応済みの記録だけを行い、ステータスは Needs human のまま） |
 | verify が失敗 | `immediate` | 何もしない（2 回続いたら見張り役が `ci-failed-twice` を送る） |
 | verify が成功、レビューが Approve | `digest` | fleet 外の作成者の PR で Approve 済み・Draft でないものは、verify の通知では通知の `head_sha` が現在の head と同じことを確かめ、上の「レビューの verdict ごとの対応」の `approve` の行と同じ QA 待ちの判定と `docs/agents/command-team-details.md` の「fleet 外の作成者の PR」の 6 の再確認を通ってから QA に進める。それ以外はまとめにだけ反映する |
-| PR への push（`pull_request` `synchronize`。同じ PR・同じ head sha では 1 回だけ届く） | `digest` | fleet 外の作成者の PR では、`synchronize` の通知では再レビューの判定に進む（手順は `docs/agents/command-team-details.md` の「fleet 外の作成者の PR」の 7）。それ以外はまとめにだけ反映する |
+| PR への push（`pull_request` `synchronize`。同じ PR・同じ head sha では 1 回だけ届く） | `digest` | fleet 外の作成者の PR では、`synchronize` の通知では再レビューの判定に進む（手順は `docs/agents/command-team-details.md` の「fleet 外の作成者の PR」の 7。新しくレビューを立てる前に人間の判断待ちの確認を通す）。それ以外はまとめにだけ反映する |
 | nightly（main の総点検）が失敗 | `immediate` | `run_url` で失敗したジョブを確かめ、main の劣化として Issue を起票するか部屋で人間に知らせる |
 | nightly が成功 | `digest` | まとめにだけ反映する |
 | `test` | — | 何もしない |
@@ -724,7 +724,7 @@ Grok Bot が動かない（レート制限、障害）とき、人間が別の�
 | 項目 | 内容 |
 |---|---|
 | 代行する者 | 人間が指名したエージェント。T3 のスレッドとして動くときはネイティブの `t3_thread_launch` で作業スレッドを立てられること。T3 のスレッド以外で動くときは T3 Connect の MCP（`https://<環境>.t3coderelay.com/mcp`、OAuth）につながること |
-| 通知の受け口 | 代行者は Grok Bot の webhook を受けられないので、`scripts/conductor-watch.sh` の出力（スレッドの状態の変化と `agent/` の PR の変化）を通知の代わりに使う。`report` は `t3 thread show` で読む。起動・復旧は `scripts/conductor-watch-ensure.sh` に任せる（冪等。`systemd --user` が使える環境では unit 経由で起き、プロセスが死んでも自動で再起動される） |
+| 通知の受け口 | 代行者は Grok Bot の webhook を受けられないので、`scripts/conductor-watch.sh` の出力（スレッドの状態の変化、`agent/` の PR の変化、fleet 外の作成者で本体リポジトリかつ hatai/Pelway の関連 Issue がちょうど 1 件の PR の変化）を通知の代わりに使う。`report` は `t3 thread show` で読む。起動・復旧は `scripts/conductor-watch-ensure.sh` に任せる（冪等。`systemd --user` が使える環境では unit 経由で起き、プロセスが死んでも自動で再起動される） |
 | 「部屋」 | 代行者と人間の会話 |
 | 引き継ぐ状態 | GitHub（`agent:working`・`needs-human` の Issue、Draft・レビュー待ちの PR、Issue のコメントに残した判断）、T3 のスレッド、指揮役の作業ログ。代行者だけが知っている状態を作らない |
 | 判断の記録 | Issue・PR のコメントと、代行の作業ログ `docs/worklogs/<日付>-conductor-substitute.md` |
