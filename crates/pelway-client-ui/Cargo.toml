@@ -14,7 +14,7 @@ pelway-client-core = { path = "../pelway-client-core", version = "0.0.0" } # ver
 # ワイヤ上の型（Channel・StoredMessage 等。#327 の契約と同じ定義を共有する）。
 pelway-contract = { path = "../pelway-contract", version = "0.0.0" }
 # GUI の枠。版は 1.18.1 に固定（"=" で完全固定）。
-slint = "=1.18.1"
+slint = "=1.19.1"
 # 画面の文言の取得（Fluent）。i18n/{ja,en}/main.ftl を読む。@tr()（gettext）は使わない。
 fluent-bundle = "0.16"
 # FluentBundle の言語タグ（"ja" / "en"）。
