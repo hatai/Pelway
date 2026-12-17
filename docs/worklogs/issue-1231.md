@@ -192,7 +192,7 @@
 
 ## 実装者メモ（round 6）
 
-対象 head: （push 後に記入）
+対象 head: 35fd25be0295bf140367847483867b144f9573e0（再署名前の手元のコミットの sha。push の後に agent-gh-resign が署名付きに付け替えるためリモートの sha は変わるが、tree は同じ）
 
 1. 詰まった箇所: なし
 2. 曖昧だった文: なし
@@ -204,8 +204,8 @@
 
 ## round 6（分割）
 
-- 対象 head: （push 後に記入）
+- 対象 head: 35fd25be0295bf140367847483867b144f9573e0（再署名前の手元のコミット）
 - 経緯: round 5 の push が pr-size ゲート（+841/-47、上限 800）で止まり、hatai は例外を認めず 2026-12-16 の決定どおり分割を指示（Issue #1231 comment 7791693350）。実装担当の分割案（comment 7791837610）をもとに hatai が split-plan を記録（comment 7792011383）。PR #1241 は閉じ、PR A（env 注入基盤、base は main）と PR B（トークンファイル注入、PR A に積む）の 2 本で出し直す
 - やったこと: 分割前のブランチ（d2e159a）の merge-base からの差分を現在の main に適用し、トークンファイルの注入（fd 検査付きの読み取り・python3 -I のブロック）とその試験・fixture を外した。`PELWAY_AGENT_TOKEN_FILE` の指定は終了コード 3 で拒否し、`env_file_injection_unsupported` で固定した。dev-environment.md のプロバイダの節は環境変数注入の記述にし、主形式（トークンファイル）は後続の PR で入ることを明記した。QA の呼び出し例と agent-team.md の注入元の記述も環境変数に合わせた
 - 未対応・判断待ち: xtrace・allexport の秘密露出は Issue #1252 で扱う。fnox なし実測は hatai がマージ前に行う（実測まで当該条件は未達）
-- 検証: （push 後に記入）
+- 検証: `bash scripts/tests/agent-gh.test.sh` は `ok`。`TMPDIR=/dev/shm/p1231-verify-pra2 BUN_INSTALL_CACHE_DIR=/dev/shm/p1231-buncache-a mise run verify` は exit 0（`script-test: 105 tests ok`、530.40 秒）。BUN_INSTALL_CACHE_DIR を向け直したのは、ホストの /home が ext4 のエラーで read-only に remount され bun のキャッシュ（~/.bun/install/cache）に書けなくなっていたためで、検査の内容は変えていない
