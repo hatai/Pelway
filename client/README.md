@@ -43,12 +43,6 @@ bun check          # 型検査
 bun test           # 試験
 ```
 
-## デモサーバーへの接続
-
-renderer はローカルのデモサーバーへ直接 fetch する。接続先は開発版と配布版で同じ `http://127.0.0.1:8787` とし、CSP の `connect-src` でもこの Origin だけを許す。サーバー側は `pelway://app`（配布版）と `http://localhost:5173`（electron-vite の開発版）の Origin だけを既定で許し、環境変数 `PELWAY_CORS_ALLOWED_ORIGINS` で差し替える。8787 は起動スクリプト（#390・#757）でも同じ固定ポートを使う前提の暫定値で、既存の通信層の仮既定と合わせてある。
-
-`PELWAY_CORS_ALLOWED_ORIGINS` はカンマ区切りの完全一致の Origin だけを受け付ける。例: `PELWAY_CORS_ALLOWED_ORIGINS=pelway://app,http://localhost:5173`。前後の空白は除くが、空白区切り、空要素、`*`、path/query/fragment 付きの値は起動失敗にする。
-
 ## 画面の文言
 
 画面に出す文言は `packages/i18n` のカタログにキーで置き、`message(locale, key, values)` で引く。`packages/i18n/src/messages.ts` の Slint 由来の値は `crates/pelway-client-ui/i18n/{ja,en}/main.ftl` と同じで、画面で使うキーとの一致は `packages/i18n/src/slint-migration.test.ts` が検査する。文言を足すときは ja・en の両方へ同じキーと同じプレースホルダで入れ、画面か部品からそのキーを参照する。
