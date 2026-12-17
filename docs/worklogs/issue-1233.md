@@ -203,3 +203,15 @@
   確かめ方: `bash scripts/tests/agent-gh-scope-docs.test.sh` で、追加・置換に使う決定コメントをその login を main で最後に取り消した時点より後に作られたものに限り、時点を確かめられなければ根拠にしない文言を確かめる
 
 外した筋: なし（round 6 のレビューで示された筋は最終差分に関係する）
+
+## 実装者メモ（round 7）
+
+対象 head: 3ff0dfead88ad7fb598d186f3f6e275d0b9ca2c0
+
+1. 詰まった箇所: scripts/tests/agent-gh-scope-docs.test.sh: red-check は終了コード 1（11 件の pin 不足）で round 6 の head では落ちることを確認した。手順 6 の前に、コメントを集める jq が `{id,body}` だけで時点比較に使う `created_at` を返さないことに気づき、`{id,body,created_at}` に直した。1 回目の `mise run verify` は編集中の tree で始めたため最終確認に使わず、最終 tree では `TMPDIR=/dev/shm mise run verify` が 445.20s で終了コード 0 だった。最終 tree の見込み行数が上限に近かったため、説明文の条件を落とさずに行の折り返しを減らし、重なる wording pin はより長い連続文の pin にまとめた。
+2. 曖昧だった文: 「対象 PR の照合に加え、その login の最新の取消しより後の決定であることを追加・置換時に確認し、時点を確認できなければ止めてください。」（round 6 の Codex レビュー must-fix）
+3. 仮定と解釈: 最新の取り消しは、現在の main の first-parent 履歴で login が `collaborators`・`platform_identities` のどちらかに入った状態からどちらにも入らない状態へ変わった最初のコミットと仮定した。取り消しが有効になった時点はコミット時刻ではなく、そのコミットに GitHub 上でちょうど 1 件結び付く merged PR の `merged_at` と解釈し、複数・0 件・判別不能は根拠にしない fail-closed を選んだ。PR の base の履歴や commit の author/committer date を使う解釈は選ばなかった。
+4. 足りなかった情報・検証手段: `[external_participants]` は空で、実際に名義を取り消して再追加する PR は無い。この変更は運用手順の文書であり実行系の helper は無いため、時点比較の端到端は未検証で、wording pin・`agent-team-config validate`・verify での確認にとどまる。
+5. 改善案: `docs/agents/command-team-details.md`の「fleet 外の作成者の PR」に「`external-participants-add` の決定コメントの `created_at` と最新の取り消しの `merged_at` を機械的に比較する helper を足し、指揮役とレビュー担当が first-parent 履歴と PR 関連付けを手で組み合わせないようにする」
+
+使ったスキル: implement-issue、receiving-code-review、write-pull-request
