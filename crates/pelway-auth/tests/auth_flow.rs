@@ -68,7 +68,8 @@ struct FakeIdp {
 
 impl FakeIdp {
     fn new() -> Self {
-        let rsa = rsa::RsaPrivateKey::new(&mut rsa::rand_core::OsRng, 2048)
+        let mut rng = rand::rng();
+        let rsa = rsa::PrivateKey::new(&mut rng, 2048)
             .expect("rsa keygen")
             .to_pkcs1_pem(rsa::pkcs1::LineEnding::LF)
             .expect("pem");

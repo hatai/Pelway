@@ -2,9 +2,9 @@
 # mise.toml の deny-check タスク（第2段）が使う。単体で `cargo deny check` に使わないこと
 # （vulnerability を失敗させるゲートは deny.toml の方が担当する）。
 #
-# 経緯: cargo-deny 0.20.2 の [advisories] には unmaintained / unsound を警告レベルで出す
+# 経緯: cargo-deny 0.22.3 の [advisories] には unmaintained / unsound を警告レベルで出す
 # 設定が存在しない（all / workspace / transitive はエラー、none は完全な無視。公式
-# リファレンス docs/src/checks/advisories/cfg.md @ tag 0.20.2。v2 スキーマで lint level
+# リファレンス docs/src/checks/advisories/cfg.md @ tag 0.22.3。v2 スキーマで lint level
 # フィールドは廃止）。Issue #168 の受け入れ条件「unmaintained と unsound は警告にとどまる」
 # （表示はされるが検査は失敗しない）を満たすため、ゲート（deny.toml では none）に加えて、
 # この設定で all として検出だけを行い、deny-check タスクが結果を警告として表示して

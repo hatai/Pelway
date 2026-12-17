@@ -25,22 +25,22 @@ lockfile = true
 # rust-src が無いと rust-analyzer は標準ライブラリを読めず、誤りの診断を出す。
 # 試行で不採用になったときは、この 2 つを components と mise.lock から外して戻す。
 # 1.99.1 は rig-core 0.46 の MSRV（1.97.1）を満たす版（ADR 0008、#95）。
-rust = { version = "1.99.1", mr_boxington = true, components = ["rustfmt", "clippy", "llvm-tools", "rust-analyzer", "rust-src"] }
-mr-boxington = "2.0.1"
-hk = "2.16.0"
-fnox = "1.47.0"
-pitchfork = "2.33.1"
+rust = { version = "1.100.1", mr_boxington = true, components = ["rustfmt", "clippy", "llvm-tools", "rust-analyzer", "rust-src"] }
+mr-boxington = "v2.2.0"
+hk = "2.17.0"
+fnox = "v1.53.0"
+pitchfork = "2.39.0"
 # スペルチェッカ（typos）。git hook（hk.pkl の Builtins.typos ステップ）と
 # hk check --all（verify タスク・CI）で実行する。担当が公式リリースを確認の上でピン。
 # 出典: https://github.com/crate-ci/typos/releases/tag/v1.52.0
-typos = "1.52.0"
+typos = "1.53.0"
 # CI（GitHub Actions）の workflow 静的 lint。担当が公式リリースを確認の上でピン。
 # 出典: https://github.com/jdx/jactionlint/releases/latest （v2.5.0）
-jactionlint = "2.5.0"
+jactionlint = "v2.7.2"
 # workflow YAML の構造をテストから確かめる YAML parser。actions.lock の照合自体は
 # jactionlint が担い、yq は workflow 配線テストだけに使う。担当が公式リリースを確認の上でピン。
 # 出典: https://github.com/mikefarah/yq/releases/tag/v4.54.3
-yq = "4.54.3"
+yq = "4.55.1"
 # CI のカバレッジレポートの生成・保存（octocov）。担当が公式リリースを確認の上でピン。
 # 出典: https://github.com/k1LoW/octocov/releases/tag/v0.83.5
 # 短縮名 octocov は mise レジストリに無い（tool not found）。octocov 向けの packslip
@@ -55,21 +55,21 @@ yq = "4.54.3"
 # 経路。mise.lock が URL と checksum で取得物を固定する）。crates.io の同名
 # パッケージを cargo install するとソースビルドになるため使わない。
 # 出典: https://github.com/taiki-e/cargo-llvm-cov/releases/tag/v0.6.17
-"aqua:taiki-e/cargo-llvm-cov" = "0.6.17"
+"aqua:taiki-e/cargo-llvm-cov" = "0.9.4"
 # 依存クレートの脆弱性（RustSec）・ライセンス・重複・取得元の検査（cargo-deny）。
 # deny.toml が検査の設定を持ち、verify-static タスク（CI の static ジョブ）が
 # cargo deny check を実行する。crates.io の同名パッケージを cargo install すると
 # ソースビルドになるため、公式配布の事前ビルド済みバイナリを aqua バックエンドで導入する
 # （octocov・cargo-llvm-cov と同じ経路。mise.lock が URL と checksum で取得物を固定する）。
-# 出典: https://github.com/EmbarkStudios/cargo-deny/releases/tag/0.20.2
-"aqua:EmbarkStudios/cargo-deny" = "0.20.2"
+# 出典: https://github.com/EmbarkStudios/cargo-deny/releases/tag/0.22.3
+"aqua:EmbarkStudios/cargo-deny" = { version = "0.22.3", os = ["linux", "macos/arm64", "windows/x64"] }
 age = "latest"
 # client/（Electron と Octane の画面。ADR 0014）の開発の道具を動かす Node とパッケージマネージャ。
 # アプリの中で動く Node は Electron に同梱のもので、この Node ではない。
 # Node は v26 の LTS（Lithium）。出典: https://nodejs.org/dist/index.json
 node = "26.13.1"
-# bun の安定版。install・fmt・check・test に使う。lint は安定版に無いので、
-# client/package.json の devDependency に入れた canary 版の bun で回す（ADR 0014）。
+# bun の安定版。install・fmt・check・test に使う。lint は client/package.json の
+# devDependency に入れた bun の本体で回す（ADR 0014）。
 # 出典: https://github.com/oven-sh/bun/releases/tag/bun-v1.4.5
 bun = "1.4.5"
 # demo-check 一式（scripts/demo-check/*.sh）の静的検査（shellcheck）。shellcheck タスク
@@ -274,7 +274,7 @@ set -euo pipefail
 cargo deny check
 # 第2段（警告の表示）: unmaintained / unsound。deny.toml では none（ゲートを失敗させない）なので、
 # deny-warn.toml で all として検出だけ行い、結果を警告として表示して終了コード 0 で終える
-# （cargo-deny 0.20.2 に警告レベルの設定が無いための代替。Issue #168 の受け入れ条件）。
+# （cargo-deny 0.22.3 に警告レベルの設定が無いための代替。Issue #168 の受け入れ条件）。
 # 既知の 5 件は毎回警告に出る（フォロー Issue #229 で解消。deny.toml の ignore が台帳）。
 # 新規のものが出たら、deny.toml の ignore に理由とフォロー Issue 番号を添えて登録するか依存を更新する。
 # 警告行への組み立て（advisory の ID の抜き出しを含む）は scripts/deny-warn-extract.sh が担い、
@@ -422,7 +422,7 @@ run = 'node scripts/type-ratchet.ts --add="${usage_option?}"'
 # 整形・lint・型検査・試験。verify-static（CI の static ジョブ）から回す。
 # 試験は electron を起動しないので、Electron の本体は取ってこない。
 [tasks."client:verify"]
-description = "client/ の整形・lint（canary の bun lint）・型検査・試験"
+description = "client/ の整形・lint（bun lint）・型検査・試験"
 depends = ["client:type-ratchet"]
 dir = "{{config_root}}/client"
 run = [

@@ -38,7 +38,7 @@ jobs:
     name: gitleaks (secrets)
     # ドラフトの PR では走らない（verify と足並みを揃える）。
     if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
-    runs-on: checklane-2vcpu-ubuntu-2404
+    runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - name: Checkout
@@ -50,14 +50,14 @@ jobs:
 
       # mise.toml の全ツール（rust など）は入れず、このジョブで使う CLI だけを --locked で入れる。
       - name: Setup mise (official action)
-        uses: jdx/mise-action@v5.4.0
+        uses: jdx/mise-action@v5.5.0
         with:
-          version: v2026.12.0
+          version: v2026.12.9
           install: false
           cache: false
 
       - name: Assert mise version
-        run: bash scripts/assert-mise-version.sh 2026.12.0
+        run: bash scripts/assert-mise-version.sh 2026.12.9
 
       - name: Trust project config
         run: mise trust
@@ -86,10 +86,10 @@ jobs:
     name: semgrep (code patterns)
     # ドラフトの PR では走らない（verify と足並みを揃える）。
     if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
-    runs-on: checklane-2vcpu-ubuntu-2404
+    runs-on: ubuntu-latest
     timeout-minutes: 15
     container:
-      image: semgrep/semgrep@sha256:25251de66c3b0fdea1c1c519bbc130170349f3da79edd517335b847f30d3c493
+      image: semgrep/semgrep@sha256:5884bd496a9a72a5f30c6660970c19ee1925b2ef9df24b677ca579e8e2de6b8f
     steps:
       - name: Checkout
         uses: actions/checkout@v7.0.1
@@ -103,7 +103,7 @@ jobs:
     name: osv-scanner (dependencies)
     # ドラフトの PR では走らない（verify と足並みを揃える）。
     if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
-    runs-on: checklane-2vcpu-ubuntu-2404
+    runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - name: Checkout
@@ -112,14 +112,14 @@ jobs:
           persist-credentials: false
 
       - name: Setup mise (official action)
-        uses: jdx/mise-action@v5.4.0
+        uses: jdx/mise-action@v5.5.0
         with:
-          version: v2026.12.0
+          version: v2026.12.9
           install: false
           cache: false
 
       - name: Assert mise version
-        run: bash scripts/assert-mise-version.sh 2026.12.0
+        run: bash scripts/assert-mise-version.sh 2026.12.9
 
       - name: Trust project config
         run: mise trust

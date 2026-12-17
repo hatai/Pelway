@@ -49,7 +49,7 @@ jobs:
   # dev-queue-compare のキュー比較）がここで初めて実際に走る。
   test:
     name: test (cargo test + PostgreSQL)
-    runs-on: checklane-4vcpu-ubuntu-2404
+    runs-on: ubuntu-latest
     timeout-minutes: 60
     env:
       # verify.yml の test ジョブと同じく target/ に戻す（jdx/mr-boxington-action の target ペイロードは
@@ -59,7 +59,7 @@ jobs:
       postgres:
         # docs/research/ の計測と dev-queue-compare の手順例に合わせて 16 系。
         # タグは動くため digest で固定する（jactionlint unpinned-images）。
-        image: postgres:16-alpine@sha256:f377d590e5474681d4d7838635031a2b50647923b7abfa803ce9b5ff35d5c663
+        image: postgres:16-alpine@sha256:32d89e53fae4fdd5b1dfc4d5b3bab30ddc63bc11828467ac89f80e4fcb9ae585
         env:
           POSTGRES_PASSWORD: postgres
         ports:
@@ -85,15 +85,15 @@ jobs:
 
       # verify.yml と同じ導入（mise 公式 Action・キャッシュなし・--locked）。
       - name: Setup mise (official action)
-        uses: jdx/mise-action@v5.4.0
+        uses: jdx/mise-action@v5.5.0
         with:
-          version: v2026.12.0
+          version: v2026.12.9
           install: true
           install_args: --locked
           cache: false
 
       - name: Assert mise version
-        run: bash scripts/assert-mise-version.sh 2026.12.0
+        run: bash scripts/assert-mise-version.sh 2026.12.9
 
       - name: Trust project config
         run: mise trust
@@ -103,7 +103,7 @@ jobs:
       # エントリをそのまま復元する。schedule の run は復元のみで保存しない（Action の既定）。
       - name: Setup mbx cache (mr-boxington-action)
         id: mbx
-        uses: jdx/mr-boxington-action@v1.10.0
+        uses: jdx/mr-boxington-action@v1.10.1
         with:
           cache-key-suffix: ${{ github.job }}
           cache-generation: v1-${{ github.job }}
@@ -123,6 +123,19 @@ jobs:
       - name: Fetch dependencies
         run: mise run fetch
 
+      # verify-test は script-test を呼び、agent-sandbox の nested bwrap 検査を含む。
+      # Ubuntu の bwrap-userns-restrict profile は bwrap の子から capability を奪い、sysctl だけでは
+      # nested の bwrap が作れない。使い捨て VM の中だけ外し、nested bwrap の probe で効いたことを確かめる。
+      - name: Allow unprivileged user namespaces
+        run: |
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          if [ -f /etc/apparmor.d/bwrap-userns-restrict ]; then
+            sudo mkdir -p /etc/apparmor.d/disable
+            sudo ln -sf /etc/apparmor.d/bwrap-userns-restrict /etc/apparmor.d/disable/bwrap-userns-restrict
+            sudo apparmor_parser -R /etc/apparmor.d/bwrap-userns-restrict
+          fi
+          bwrap --unshare-user --ro-bind / / --proc /proc -- /usr/bin/bwrap --unshare-user --ro-bind / / --proc /proc -- /usr/bin/true
+
       # PELWAY_DATABASE_URL を与えると、pelway-db / dev-queue-compare の
       # tests/common/mod.rs が scratch database を作り、DB 結合テストが
       # スキップされずに走る。接続先は services の postgres（スーパーユーザー）。
@@ -136,7 +149,7 @@ jobs:
   # cargo_fmt / cargo_clippy / cargo_check を含む全ステップを実行する。
   hk-all:
     name: hk check --all (all steps)
-    runs-on: checklane-2vcpu-ubuntu-2404
+    runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
       # このジョブは actions/cache で target-ci を保存・復元する。mbx の OUT_DIR 共有を切り、build script の
@@ -154,15 +167,15 @@ jobs:
           sudo DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=5 install -y --no-install-recommends libfontconfig1-dev
 
       - name: Setup mise (official action)
-        uses: jdx/mise-action@v5.4.0
+        uses: jdx/mise-action@v5.5.0
         with:
-          version: v2026.12.0
+          version: v2026.12.9
           install: true
           install_args: --locked
           cache: false
 
       - name: Assert mise version
-        run: bash scripts/assert-mise-version.sh 2026.12.0
+        run: bash scripts/assert-mise-version.sh 2026.12.9
 
       - name: Trust project config
         run: mise trust
@@ -200,7 +213,7 @@ jobs:
   # 変わらなくても新規の RustSec advisory で落ちうるため、main に対して毎晩確かめ直す。
   deps:
     name: cargo deny check
-    runs-on: checklane-2vcpu-ubuntu-2404
+    runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
       - name: Checkout
@@ -209,15 +222,15 @@ jobs:
           persist-credentials: false
 
       - name: Setup mise (official action)
-        uses: jdx/mise-action@v5.4.0
+        uses: jdx/mise-action@v5.5.0
         with:
-          version: v2026.12.0
+          version: v2026.12.9
           install: true
           install_args: --locked
           cache: false
 
       - name: Assert mise version
-        run: bash scripts/assert-mise-version.sh 2026.12.0
+        run: bash scripts/assert-mise-version.sh 2026.12.9
 
       - name: Trust project config
         run: mise trust
@@ -231,7 +244,7 @@ jobs:
   # それらを not-run として記録し、リポジトリ内で確かめられる検査だけで判定する。
   docs-v07:
     name: v0.7 verification (verify.py)
-    runs-on: checklane-2vcpu-ubuntu-2404
+    runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - name: Checkout
