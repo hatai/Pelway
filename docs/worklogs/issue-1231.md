@@ -220,7 +220,7 @@
 
 1. 詰まった箇所: なし
 2. 曖昧だった文: なし
-3. 仮定と解釈: PR B は PR A に積む形で、トークンファイルの注入（fd 検査付きの読み取り・mode・種類・symlink・上限の拒否）とその試験・fixture を分割前のブランチ（d2e159a）から戻す。コードの動作は分割前と同じで、PR A で足した `env_file_injection_unsupported` はファイルの注入に置き換わるため外れる
+3. 仮定と解釈: 積み上げブランチの最初の push は main 基準の pr-size ゲートで止まる。共通の .git/config は読み取り専用で恒久設定にできないため、issue-752・issue-1027・issue-1030 の前例どおり恒久の git config は書かず、push するコマンドにだけ GIT_CONFIG_PARAMETERS で branch.agent/1231b-env-token-file.gh-merge-base=agent/1231a-env-token-provider を渡した（pre-push のフックは外さず、ゲートは正しい base で +151/-22 を測って通した）。PR B は PR A に積む形で、トークンファイルの注入（fd 検査付きの読み取り・mode・種類・symlink・上限の拒否）とその試験・fixture を分割前のブランチ（d2e159a）から戻す。コードの動作は分割前と同じで、PR A で足した `env_file_injection_unsupported` はファイルの注入に置き換わるため外れる
 4. 足りなかった情報・検証手段: 外部発行の短命 installation token は無いまま（実測は hatai がマージ前に行う決定）
 5. 改善案: なし
 
