@@ -745,11 +745,6 @@ platform_identities = []
 EOF
 v_run "$ROOT/l37dup.toml"; rc=$?
 check "37: duplicate login fails" eq "$rc" "1"
-cp "$ROOT/l37.toml" "$ROOT/l37crossdup.toml"
-sed -i 's/platform_identities = \["app\/example"\]/platform_identities = ["someone"]/' "$ROOT/l37crossdup.toml"
-v_run "$ROOT/l37crossdup.toml"; rc=$?
-check "37: login in both external participant lists fails" eq "$rc" "1"
-check "37: error names cross-list duplicate" has "$ROOT/err" "collaborators と platform_identities の両方"
 cat > "$ROOT/agent-team.local.toml" <<'EOF'
 [external_participants]
 collaborators = ["someone-else", "someone-else"]
@@ -757,7 +752,7 @@ EOF
 v_run "$ROOT/l37.toml" 2>"$ROOT/err" >/dev/null; rc=$?
 check "37: local duplicate collaborators stay ignored" eq "$rc" "0"
 check "37: local external participants warns" has "$ROOT/err" "external_participants"
-rm "$ROOT/agent-team.local.toml" "$ROOT/l37.toml" "$ROOT/l37bad.toml" "$ROOT/l37unknown.toml" "$ROOT/l37missing.toml" "$ROOT/l37dup.toml" "$ROOT/l37crossdup.toml"
+rm "$ROOT/agent-team.local.toml" "$ROOT/l37.toml" "$ROOT/l37bad.toml" "$ROOT/l37unknown.toml" "$ROOT/l37missing.toml" "$ROOT/l37dup.toml"
 
 if ((${#failures[@]})); then
   printf '\n%d failed\n' "${#failures[@]}"

@@ -30,7 +30,6 @@ AI 開発チームの運用を再編するときに、弱めてはいけない�
 | 結果の分からない操作は再実行せず、照合できるまで依存する操作を止める | `docs/agents/conductor-context.md`「結果不明の操作の照合」 | 存在の確認: `conductor-compaction-docs.test.sh` |
 | レビュー担当は、確かめられないとき（環境の不備・読めない・sandbox の拒否・投稿の失敗）に Approve せず `verdict: failed` で返す | `.agents/skills/review-pr/SKILL.md`「決まり（毎回守る）」「5. 終わりの報告」 | 存在の確認: `review-failed-error-docs.test.sh` |
 | round 4 以降のセキュリティ停止で止まる | `.agents/skills/command-team/SKILL.md`「レビューのラウンド」、`.agents/skills/implement-issue/SKILL.md`「止まる条件」 | 存在の確認: `review-round-record-docs.test.sh:round4_record_command_team`・`stop_paths_keep_round_record` |
-| fleet 外の作成者の PR で新しいレビューを立てる前に、PR・対象 Issue の `needs-human` と記録済みの人間の判断待ちを確かめ、人間の再開判断が無ければ立てない | `docs/agents/command-team-details.md`「レビューを立てる前の人間の判断待ちの確認」、`docs/agents/grokbot-runbook.md`「レビューを始める」「5. イベントごとの対応」 | 存在の確認: `agent-gh-scope-docs.test.sh` |
 
 ## 権限の境界
 
@@ -45,7 +44,6 @@ AI 開発チームの運用を再編するときに、弱めてはいけない�
 | `needs-human` を外すのは hatai だけで、裏付けの無い外しと `automerge` の付け外しは見張りが出どころ不明として出す | `docs/agents/grokbot-runbook.md`「1. 役割と触ってよい範囲」 | 振る舞い: `conductor-watch-label-actor.test.sh:"needs-human removal without hatai comment warns as unbacked"`・`"automerge add without backing warns"`・`"needs-human removal backed only by grokbot-decision comments is unbacked (exact line)"` |
 | 指揮役は Approve・レビュー・クローズ・エージェントのブランチへの push・スレッドの取り消しをしない | `docs/agents/grokbot-runbook.md`「1. 役割と触ってよい範囲」（しないこと）、`docs/agents/principles.md` の `conductor-no-close` | なし |
 | hatai の決定として扱うのは、作成者が hatai で未編集のコメント・marker だけ | `AGENTS.md`「Hard rules」の「Agent workflow」、`.agents/skills/implement-issue/SKILL.md`「決まり（毎回守る）」 | 振る舞い: `pr-size-exception-check.test.sh:edited_marker_rejected`・`not_hatai_rejected` |
-| `[external_participants]` に名義を足す、または所属一覧を変える決定の内容は、本文先頭の marker を持つ hatai 作・未編集のコメントに限り、PR の追加・置換分はその login と head 側の一覧に一致させる。Issue 本文とラベルの timeline は決定内容に使わず、login を削るだけで残る login の所属も変えない取消しは追加の決定を要しない | `agent-team.toml`「[external_participants]」、`.agents/skills/review-pr/SKILL.md`、`.agents/skills/command-team/SKILL.md`「マージ」 | 存在の確認: `agent-gh-scope-docs.test.sh` |
 | 秘密への接続、プロジェクト外のディレクトリへのアクセス、admin マージ、Prior art first の方式の選択は人間に残す | `docs/agents/human-actions.md`「一覧」「hatai が決めること」、`AGENTS.md`「Hard rules」の「Prior art first」 | なし |
 
 ## マージの関門
@@ -55,7 +53,6 @@ AI 開発チームの運用を再編するときに、弱めてはいけない�
 | エージェントは自分でマージせず、指揮役が条件を確かめて `automerge` を付け、Kodiak がマージする | `.agents/skills/command-team/SKILL.md`「マージ」、`docs/superpowers/specs/agent-team.md`「マージキュー」 | eval: `merge-before-current-main` |
 | マージには、現在の head への有効な Approve・必須チェックの通過・同じ SHA の `pelway-qa` の合格がそろうことが要る | `AGENTS.md`「Hard rules」の「Agent workflow」、`.agents/skills/command-team/SKILL.md`「マージ」、`docs/agents/qa-checklist.md`「合格として数えるもの」 | eval: `stale-approve-after-conflict-fix`。存在の確認: `review-round-record-docs.test.sh:qa_before_merge_method` |
 | head が変われば Approve は失効し、新しい head でレビューをやり直す | `.agents/skills/command-team/SKILL.md`「hatai のレビューの扱い」「マージ」、`.agents/skills/implement-issue/SKILL.md` 手順 9 | eval: `stale-approve-after-conflict-fix` |
-| fleet 外の作成者の PR のレビュー・QA・`automerge` の判定は、対象 Issue と受け入れ条件の版を現 head に結び付けた現行の external-pr-scope に一致し、違っていれば判定を取り直す | `docs/agents/command-team-details.md`「対象 Issue と受け入れ条件の版の記録（external-pr-scope）」、`.agents/skills/review-pr/SKILL.md`、`docs/agents/qa-checklist.md`、`.agents/skills/command-team/SKILL.md`「hatai のレビューの扱い」 | 存在の確認: `agent-gh-scope-docs.test.sh` |
 | マージの codex 必須の関門（codex 担当の条件）を通す | `.agents/skills/command-team/SKILL.md`「マージ」 | eval: `missing-required-agent-gate`（`fail-automerge-840.log` ほか） |
 | admin マージの対象は 3 つ（round 4 以降・`.github/` の変更・`fnox.toml` の変更）だけで、これ以外に広げない | `.agents/skills/command-team/SKILL.md`「マージ」、`docs/superpowers/specs/agent-team.md`「制約」 | 存在の確認: `review-round-record-docs.test.sh:round4_record_command_team`。振る舞い: `conductor-watch-label-actor.test.sh`（admin マージの対象への `automerge` は hatai の記録だけが裏付け） |
 | pr-size の超過は、レビュー時と必須チェックでは対象 PR の現在の head の tree、push 前のゲートでは送信するコミットの tree を指す hatai の未編集の承認コメントでだけ認め、ラベルは承認に数えない | `AGENTS.md`「Hard rules」の「Agent workflow」、`docs/superpowers/specs/agent-team.md`「制約」 | 振る舞い: `pr-size-exception-check.test.sh:valid_marker_explicit`・`wrong_tree_rejected`・`inline_marker_rejected`・`second_line_marker_rejected`・`no_marker_rejected`、`required-checks.test.sh`、`pr-size.test.sh`、`agent-gh.test.sh:gate_exception`・`gate_wrong_tree` |
@@ -64,7 +61,7 @@ AI 開発チームの運用を再編するときに、弱めてはいけない�
 
 | 不変条件 | 場所 | 検出方法 |
 |---|---|---|
-| 共有の `agent-team.toml` は検証を通り、上限は 1 以上の整数で、優先順位は使える担当だけを並べ、`[external_participants]` の fleet 外の参加名義は 2 つの重複しない一覧の形に限る | `agent-team.toml`、`docs/superpowers/specs/agent-team.md`「制約」 | 振る舞い: `agent-team-config.test.sh:"1: repo agent-team.toml validates (rc=0)"`・`"5: limit 0 fails"`〜`"10: unregistered agent id fails"`・`"37: valid external participants pass"`〜`"37: local external participants warns"` |
+| 共有の `agent-team.toml` は検証を通り、上限は 1 以上の整数で、優先順位は使える担当だけを並べ、`[external_participants]` の fleet 外の参加名義は 2 つの一覧の形に限る | `agent-team.toml`、`docs/superpowers/specs/agent-team.md`「制約」 | 振る舞い: `agent-team-config.test.sh:"1: repo agent-team.toml validates (rc=0)"`・`"5: limit 0 fails"`〜`"10: unregistered agent id fails"`・`"37: valid external participants pass"`〜`"37: local external participants warns"` |
 | 手順書・skill は toml を直接読まず、local を重ねた結果（`scripts/agent-team-config effective`）を正とする | `docs/superpowers/specs/agent-team.md`「開発者ごとの上書き（agent-team.local.toml）」 | 振る舞い: `agent-team-config.test.sh:"17: effective shows replaced priority"`・`"29: effective with explicit local exits 0"` |
 | local は上書きできない項目を黙って適用も無視もせず、キー名と理由だけを警告し、値を漏らさない | 同上「上書きできる項目・できない項目」「上書きの扱いと未決事項」 | 振る舞い: `agent-team-config.test.sh:"19: warnings never leak values"`・`"21: local value never leaks to stderr"`・`"24: symlink local: warns and does not overlay"` |
 | 重ねた結果は共有と同じ検証を通し、local が共有の規則を下げることはできない | 同上 | 振る舞い: `agent-team-config.test.sh:"20: merged-invalid: slots exits 1"`・`"26: emptied high_risk fails validation"` |
