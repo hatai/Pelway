@@ -67,7 +67,7 @@ age = "latest"
 # client/（Electron と Octane の画面。ADR 0014）の開発の道具を動かす Node とパッケージマネージャ。
 # アプリの中で動く Node は Electron に同梱のもので、この Node ではない。
 # Node は v26 の LTS（Lithium）。出典: https://nodejs.org/dist/index.json
-node = "26.13.1"
+node = "26.15.1"
 # bun の安定版。install・fmt・check・test に使う。lint は client/package.json の
 # devDependency に入れた bun の本体で回す（ADR 0014）。
 # 出典: https://github.com/oven-sh/bun/releases/tag/bun-v1.4.5
