@@ -45,7 +45,7 @@ check invariants_scope docs/agents/invariants.md \
   '環境の身分を明示して使う経路とは区別する' \
   'agent-gh.test.sh:dev_mints_token`・`review_mints_token`・`dev_git_identity`・`qa_comment_posts'
 check invariants_external_pr_safety docs/agents/invariants.md \
-  '`[external_participants]` に名義を足す、または所属一覧を変える決定の内容は、本文先頭の marker を持つ hatai 作・未編集のコメントに限り' \
+  '`[external_participants]` に名義を足す、または所属一覧を変える決定の内容は、対象 PR のコメントで本文先頭の marker を持つ hatai 作・未編集のものに限り' \
   'login を削るだけで残る login の所属も変えない取消しは追加の決定を要しない' \
   '現行の external-pr-scope に一致し、違っていれば判定を取り直す' \
   '人間の再開判断が無ければ立てない'
@@ -77,6 +77,8 @@ check external_participants_list agent-team.toml \
   'collaborators = []' \
   'platform_identities = []' \
   'main の承認済みの版を読む' \
+  '決定として数えるのは、対象 PR にある、本文先頭が' \
+  '対象 Issue のコメントやほかの PR のコメントは使わない' \
   '`<!-- external-participants-add login=<login> list=<collaborators|platform_identities> -->` の形で' \
   '未編集（`created_at` と `updated_at` が同じ）のコメントだけである' \
   'または base と head で所属する一覧が変わる login ごとにそのコメントがちょうど 1 件要る' \
@@ -104,6 +106,8 @@ check external_pr_flow .agents/skills/command-team/SKILL.md \
   'レビューと QA は fleet の bot 名義（`pelway-review`・`pelway-qa`）が担う' \
   '書き込み権限を持つ作成者本人が自分でマージしたり `automerge` などのラベルを操作したりすることは止めない' \
   '`agent-team.toml` の `[external_participants]` を変える PR では、名義の追加の根拠を' \
+  'login ごとに、対象 PR `<M>` のコメントで' \
+  '対象 Issue `<N>` のコメントやほかの PR のコメントは使わない' \
   '`<!-- external-participants-add login=<その login> list=<collaborators|platform_identities> -->` の形で' \
   'または base と head で所属する一覧が変わる login ごとに' \
   'その login の head 側の所属一覧が、そのコメントの list とちょうど一致することを確かめる' \
@@ -112,7 +116,10 @@ check external_pr_flow .agents/skills/command-team/SKILL.md \
   'ラベルは hatai がその Issue を受け入れた証拠にとどめ' \
   'login を削るだけで、新しい login を足さず残る login の所属一覧も変えない変更は、認可を狭める取り消し'
 check review_pr_external_participants .agents/skills/review-pr/SKILL.md \
-  'その変更を求める Issue `<Issue 番号>` か対象 PR `<N>` のコメントで' \
+  'login ごとに、対象 PR `<N>` のコメントで' \
+  '対象 Issue `<Issue 番号>` のコメントやほかの PR のコメントは使わない' \
+  'fleet 外の作成者の PR とは `author.login` が `app/pelway-dev` でなく、依存更新 bot（`dependabot[bot]`・`app/dependabot`・`renovate[bot]`・`app/renovate`）でもないものである' \
+  '依存更新 bot の PR は fleet 外の作成者の PR ではなく、通常の PR として扱う' \
   'fleet 外の作成者の PR では、`closingIssuesReferences` のうち `repository.owner.login` が `hatai`、`repository.name` が `Pelway` の Issue がちょうど 1 件あり' \
   '認可・レビュー・QA は同じ対象 Issue の受け入れ条件を使う' \
   'fleet 外の作成者の PR で、hatai/Pelway の候補が 0 件・2 件以上' \
@@ -134,6 +141,8 @@ check qa_external_issue_selection docs/agents/qa-checklist.md \
   'fleet 外の作成者の PR で、hatai/Pelway の候補が 0 件・2 件以上' \
   'external-pr-scope の現行記録が有効であることを確かめる' \
   '`external-pr-scope invalid` を報告する' \
+  '依存更新 bot（`dependabot[bot]`・`app/dependabot`・`renovate[bot]`・`app/renovate`）でもないものである' \
+  '依存更新 bot の PR は fleet 外の作成者の PR ではなく、通常の PR として扱う' \
   'external-pr-scope が無効なために受け入れ条件を現 head に結び付けられないときは不合格ではなく判定不能' \
   '`Scope: external-pr issue=<N> record=<コメント ID>` の行があり' \
   '他リポジトリの Issue の番号を `hatai/Pelway` の同じ番号の Issue と読み替えない'
@@ -157,6 +166,8 @@ check external_pr_details docs/agents/command-team-details.md \
   '`synchronize` の通知から再レビューへ進む' \
   '通知の `head_sha` が PR の現在の head と同じこと' \
   'fleet 外の候補 PR の変化キーに head の SHA を含めて出力する' \
+  '作成者が依存更新 bot（`dependabot[bot]`・`app/dependabot`・`renovate[bot]`・`app/renovate`）なら' \
+  'Dependabot または Renovate が立てた依存更新の PR は、fleet 外の作成者の PR ではなく、通常の PR として扱う' \
   '`scripts/agent-gh dev git log --format=%H --no-merges <RHEAD>..<HEAD> ^origin/main`' \
   '現在の head に向けた委託も未完了のレビュースレッドも無いことを確かめてから' \
   '前の head の完了済みのレビュースレッドは新規起動を止めない' \
@@ -195,7 +206,7 @@ check runbook_external_pr_finish docs/agents/grokbot-runbook.md \
   '`synchronize` の通知では再レビューの判定に進む' \
   '新しくレビューを立てる前に人間の判断待ちの確認を通す' \
   '「レビューを立てる前の人間の判断待ちの確認」を確かめ' \
-  'fleet 外の作成者で本体リポジトリかつ hatai/Pelway の関連 Issue がちょうど 1 件の PR の変化' \
+  'fleet 外の作成者（依存更新 bot を除く）で本体リポジトリかつ hatai/Pelway の関連 Issue がちょうど 1 件の PR の変化' \
   '正しい記録が無ければ新しく残してから新しいレビュースレッドを 1 回だけ立て直す' \
   '現在の head と同じ SHA の QA 合格コメントが出てから skill `command-team` の「マージ」に進む'
 

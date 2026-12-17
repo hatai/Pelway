@@ -382,8 +382,11 @@ for t in threads:
             print(f"THREAD stalled-45m {tid} {(t.get('title') or '')[:40]}", flush=True)
     else:
         cur["since"].pop(tid, None)
+DEPENDENCY_BOT_LOGINS = {"dependabot[bot]", "app/dependabot", "renovate[bot]", "app/renovate"}
+
 def fleet_external_candidate(pr):
-    if (pr.get("author") or {}).get("login") == "app/pelway-dev": return False
+    login = (pr.get("author") or {}).get("login")
+    if login == "app/pelway-dev" or login in DEPENDENCY_BOT_LOGINS: return False
     if pr.get("isCrossRepository") is not False: return False
     refs = pr.get("closingIssuesReferences") or []
     ours = [r for r in refs if isinstance(r, dict)

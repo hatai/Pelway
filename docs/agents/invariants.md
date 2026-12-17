@@ -45,7 +45,7 @@ AI 開発チームの運用を再編するときに、弱めてはいけない�
 | `needs-human` を外すのは hatai だけで、裏付けの無い外しと `automerge` の付け外しは見張りが出どころ不明として出す | `docs/agents/grokbot-runbook.md`「1. 役割と触ってよい範囲」 | 振る舞い: `conductor-watch-label-actor.test.sh:"needs-human removal without hatai comment warns as unbacked"`・`"automerge add without backing warns"`・`"needs-human removal backed only by grokbot-decision comments is unbacked (exact line)"` |
 | 指揮役は Approve・レビュー・クローズ・エージェントのブランチへの push・スレッドの取り消しをしない | `docs/agents/grokbot-runbook.md`「1. 役割と触ってよい範囲」（しないこと）、`docs/agents/principles.md` の `conductor-no-close` | なし |
 | hatai の決定として扱うのは、作成者が hatai で未編集のコメント・marker だけ | `AGENTS.md`「Hard rules」の「Agent workflow」、`.agents/skills/implement-issue/SKILL.md`「決まり（毎回守る）」 | 振る舞い: `pr-size-exception-check.test.sh:edited_marker_rejected`・`not_hatai_rejected` |
-| `[external_participants]` に名義を足す、または所属一覧を変える決定の内容は、本文先頭の marker を持つ hatai 作・未編集のコメントに限り、PR の追加・置換分はその login と head 側の一覧に一致させる。Issue 本文とラベルの timeline は決定内容に使わず、login を削るだけで残る login の所属も変えない取消しは追加の決定を要しない | `agent-team.toml`「[external_participants]」、`.agents/skills/review-pr/SKILL.md`、`.agents/skills/command-team/SKILL.md`「マージ」 | 存在の確認: `agent-gh-scope-docs.test.sh` |
+| `[external_participants]` に名義を足す、または所属一覧を変える決定の内容は、対象 PR のコメントで本文先頭の marker を持つ hatai 作・未編集のものに限り、PR の追加・置換分はその login と head 側の一覧に一致させる。Issue 本文とラベルの timeline は決定内容に使わず、login を削るだけで残る login の所属も変えない取消しは追加の決定を要しない | `agent-team.toml`「[external_participants]」、`.agents/skills/review-pr/SKILL.md`、`.agents/skills/command-team/SKILL.md`「マージ」 | 存在の確認: `agent-gh-scope-docs.test.sh` |
 | 秘密への接続、プロジェクト外のディレクトリへのアクセス、admin マージ、Prior art first の方式の選択は人間に残す | `docs/agents/human-actions.md`「一覧」「hatai が決めること」、`AGENTS.md`「Hard rules」の「Prior art first」 | なし |
 
 ## マージの関門

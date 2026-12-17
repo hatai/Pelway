@@ -303,7 +303,7 @@ scripts/agent-gh dev api -H "Accept: application/vnd.github.raw" 'repos/hatai/Pe
 
 fleet 外の作成者の PR では、指揮役と実装担当はブランチを引き継がず、修正の push は PR の作成者が行う。指揮役は次の手順でレビューに回す。
 
-1. fleet 外の経路に載せる条件をすべて確かめる。`scripts/agent-gh dev pr view <PR 番号> --json isCrossRepository,author,headRefName,closingIssuesReferences` を読む。作成者が fleet の bot（`app/pelway-dev`）なら、通常の実装担当の経路で扱う。fleet 外の作成者の PR では、次のどれかが外れたらレビューにも QA にも回さず、runbook の 7 のエスカレーションにする。
+1. fleet 外の経路に載せる条件をすべて確かめる。`scripts/agent-gh dev pr view <PR 番号> --json isCrossRepository,author,headRefName,closingIssuesReferences` を読む。作成者が fleet の bot（`app/pelway-dev`）なら、通常の実装担当の経路で扱う。作成者が依存更新 bot（`dependabot[bot]`・`app/dependabot`・`renovate[bot]`・`app/renovate`）なら、fleet 外の作成者の PR ではなく、通常の PR と「Dependabot の PR の扱い」の決まりで扱う。それ以外の fleet 外の作成者の PR では、次のどれかが外れたらレビューにも QA にも回さず、runbook の 7 のエスカレーションにする。
    - `isCrossRepository` が `false` と明示されている（fork ではない）。`true`、値が無い、読めないときは外れる
    - 作成者の `author.login`（`gh pr view` の値）が、main の承認済みの版の `agent-team.toml` の `[external_participants]` の `collaborators` か `platform_identities` に載っている。main の版は `scripts/agent-gh dev git fetch origin` の後に `scripts/agent-gh dev git show origin/main:agent-team.toml` で読む。PR の版やローカルの古い ref は使わない。`collaborators` は人間の共同開発者、`platform_identities` は外部 sandbox のプラットフォーム連携の名義である
    - `headRefName` が `agent/` で始まらない。fleet 外の作成者には `agent/` 以外のブランチを使わせる。`agent/` で始まるブランチの fleet 外 PR は名義の食い違いとして扱い、review-pr の作成者照合を緩めず、レビューに回さず人間に確かめる
@@ -398,9 +398,9 @@ hatai の指摘の伝達:
 
 ## Dependabot の PR の扱い
 
-読む条件: Dependabot が立てた依存更新の PR を扱うとき（「マージ」の一部）。
+読む条件: Dependabot または Renovate が立てた依存更新の PR を扱うとき（「マージ」の一部）。
 
-- Dependabot が立てた依存更新の PR（`dependencies` ラベル、`build(deps):` で始まるコミット）のうち、minor と patch は、通常の PR と同じレビュー（skill `review-pr`）とマージの決まりで扱う。Dependabot の PR に `automerge` ラベルを付けるのも指揮役だけであり、Kodiak の `merge.automerge_dependencies`（レビューなしの自動マージ）は使わない。
+- Dependabot または Renovate が立てた依存更新の PR は、fleet 外の作成者の PR ではなく、通常の PR として扱う。Dependabot が立てた依存更新の PR（`dependencies` ラベル、`build(deps):` で始まるコミット）のうち、minor と patch は、通常の PR と同じレビュー（skill `review-pr`）とマージの決まりで扱う。Dependabot の PR に `automerge` ラベルを付けるのも指揮役だけであり、Kodiak の `merge.automerge_dependencies`（レビューなしの自動マージ）は使わない。
 - Dependabot の major と 0.x の更新は直接処理しない。移行 Issue（更新の影響範囲と検証内容を書く。skill `write-issue`）を切って通常フロー（入口A）へ回し、Dependabot の PR 自体はクローズせず残す（クローズは人間の操作）。
 - Action の更新の PR（`ci(deps):` で始まるコミット）では、まず PR に `.github/workflows/actions.lock` の対応 entry の更新が含まれているかを指揮役が確かめる。onboard 済み workflow の step-level の action の version update では Dependabot が同じ PR で lockfile entry を更新する。version update と security update は区別せず、PR に更新が含まれているかで判断する。reusable workflow の呼び出し（`jobs.<job_id>.uses`）は caller 側の lockfile entry を持たないため、その参照だけを更新する PR では lockfile entry が無いことを missing と見なさない。step-level の action について必要な更新が含まれていれば人間による再生成は行わず、通常のレビューとマージの決まりに進む。`.github/` の下を変えるので admin マージの対象に当たり、指揮役は `automerge` ラベルを付けず hatai の admin マージに回す。
 - Dependabot の Action 更新 PR で、step-level の action に対応する lockfile entry の更新が含まれていないときは、マージの判断の前にその PR のブランチを checkout し、`gh actions-lock`（GitHub CLI extension）を実行し、diff 全体を確認し、workflow の変更と生成し直した `actions.lock` が同じブランチに入るように commit して push してから CI の通過を確かめる。`pelway-dev` に Workflows 権限が付いていれば指揮役が実装スレッドに割り当てて `pelway-dev` の名義で行わせ、付いていなければ hatai が行う（条件の正本は `docs/superpowers/specs/agent-team.md` の「制約」）。

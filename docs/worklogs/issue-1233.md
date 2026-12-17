@@ -167,3 +167,16 @@
 5. 改善案: `docs/agents/command-team-details.md`の「fleet 外の作成者の PR」に「external-pr-scope の投稿・読み出し・現行記録の照合を行う helper を足し、指揮役・レビュー担当・QA がコメントと Issue 本文を手で組み合わせないようにする」
 
 使ったスキル: implement-issue、receiving-code-review、write-pull-request
+
+## 失敗の筋の見直し（round 6）
+
+変化あり（理由: round 5 のレビューで、`external-participants-add` の決定コメントが対象 PR にも時点にも結び付かず、取り消し後に古い marker を別 PR で使い回せること、Dependabot・Renovate の依存更新 PR が fleet 外の作成者の定義に入り「Dependabot の PR の扱い」と食い違うことが示された）。追加した筋は「失敗の筋（round 6 の最終）」に残す。
+
+## 失敗の筋（round 6 の最終）
+
+- 失敗の筋: hatai が名義を外した後でも、閉じた Issue を開き直して残った古い `external-participants-add` marker を根拠に、別 PR で同じ login を新しい決定なしに認可一覧へ戻す
+  確かめ方: `bash scripts/tests/agent-gh-scope-docs.test.sh` で、決定コメントを対象 PR のコメントだけから読み、対象 Issue のコメントやほかの PR のコメントを使わない文言を確かめる
+- 失敗の筋: Dependabot・Renovate の依存更新 PR を fleet 外の作成者の PR とみなし、外部参加者の認可条件・external-pr-scope・QA 条件に回して「Dependabot の PR の扱い」の通常の PR として扱う決まりと食い違わせる
+  確かめ方: `bash scripts/tests/agent-gh-scope-docs.test.sh` で、依存更新 bot を fleet 外の作成者の定義から外す文言を確かめる。`bash scripts/tests/conductor-watch.test.sh` で、Dependabot・Renovate の PR を fleet 外候補として出力しないことを確かめる
+
+外した筋: なし（round 5 のレビューで示された 2 件はどちらも最終差分に関係する）
