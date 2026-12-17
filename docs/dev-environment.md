@@ -99,7 +99,7 @@ Cargo 系タスクはすべて `--locked` 付き。`Cargo.lock` が更新を要�
 
 `scripts/agent-gh` のトークン取得はプロバイダで切り替える。既定は `fnox` で、マシンごとの fnox 設定から App の秘密鍵と ID を読み、呼び出しごとにインストールトークンを発行する。`PELWAY_AGENT_TOKEN_PROVIDER=env` を明示したときだけ `env` プロバイダを使い、fnox 設定が無くても注入済みの短命インストールトークンで動く。fnox 設定の有無で自動には切り替えない。
 
-`env` プロバイダの注入元は `PELWAY_AGENT_TOKEN` とする。値が無い指定は終了コード 3 で拒否する。配布側はその実行環境に許す役割（dev / review / qa）のトークンだけを入れる。呼び出し元全体の環境に設定すると agent-gh 以外が起動する子プロセスにも継承されることに注意する。注入元の変数は agent-gh の起動時に agent-gh 自身の環境から外し、対象の gh / git とロール検証の子プロセスへは渡さない。review では従来どおり、使うトークンを子プロセスの環境変数ではなく一時 `GH_CONFIG_DIR` の `hosts.yml` にだけ置く。注入トークンの主形式はトークンファイル（mode 0600）の予定で、後続の PR で入る（`PELWAY_AGENT_TOKEN_FILE` を指定した呼び出しは、それまで終了コード 3 で拒否する）。
+`env` プロバイダの注入元は `PELWAY_AGENT_TOKEN_FILE`（mode 0600 の通常ファイル）または `PELWAY_AGENT_TOKEN` のどちらか一方とする。両方・どちらも無い指定は終了コード 3 で拒否する。主形式は mode 0600 のトークンファイルとし、配布側はその実行環境に許す役割（dev / review / qa）のトークンだけを書く。環境変数はファイルを置けない環境の代替とし、呼び出し元全体の環境に設定すると agent-gh 以外が起動する子プロセスにも継承されることに注意する。トークンファイルはパスを検査してから開き直さず、非ブロッキング・`O_NOFOLLOW` で一度開いたファイル記述子そのものの種類と mode を検査して同じ記述子から読む（`/proc/<pid>/fd` の再参照には依存しない。`O_NOFOLLOW` で拒否されるのはパスの最後の成分が symlink のときで、途中のディレクトリの symlink はたどる）。受理するファイルの大きさに上限（4096 バイト）があり、超えるファイルはトークンとして異常と見なして拒否する（読み取りは 1 回に最大 65536 バイトで、この上限とは別である。大きなファイルでも最初の読み取りで判定が付く）。注入元の変数は agent-gh の起動時に agent-gh 自身の環境から外し、対象の gh / git とロール検証の子プロセスへは渡さない。review では従来どおり、使うトークンを子プロセスの環境変数ではなく一時 `GH_CONFIG_DIR` の `hosts.yml` にだけ置く。
 
 `env` プロバイダは使う前に GraphQL の `viewer`（`login` と `databaseId`）でトークンの名義を確かめ、ロールに対応する login（`pelway-dev[bot]`・`pelway-review[bot]`・`pelway-qa[bot]`）と一致するときだけ進む。期限切れ・別ロール・検証不能のトークンは、対象の gh / git を呼ばず終了コード 3 で拒否する。検証の準備（検証用の一時ファイルや review の `hosts.yml` を作れないとき）に失敗した場合も同じく終了コード 3 で、対象のコマンドは実行しない。検証の失敗出力は `mask_secret_line` を通し、トークンの値を標準出力・標準エラーに出さない。REST の `GET /user` はインストールトークンでは使えないため、この検証には使わない。review では検証の呼び出しにも、対象の gh と同じ所有者だけが読める一時 `hosts.yml` を使い、トークンを外部コマンドの argv に載せない。
 
@@ -896,7 +896,7 @@ PELWAY_AGENT_FNOX_CONFIG=~/.config/pelway-agent-qa/fnox.toml \
 `env` プロバイダでは QA 用の fnox 設定は要らず、注入済みの `pelway-qa` の短命インストールトークンで呼ぶ。
 
 ```bash
-PELWAY_AGENT_TOKEN_PROVIDER=env PELWAY_AGENT_TOKEN=<短命トークン> \
+PELWAY_AGENT_TOKEN_PROVIDER=env PELWAY_AGENT_TOKEN_FILE=<mode 0600 のトークンファイル> \
   scripts/agent-gh qa comment <番号> --body-file -
 ```
 

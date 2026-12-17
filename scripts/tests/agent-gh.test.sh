@@ -752,15 +752,72 @@ expect_log env_dev_git_commit "GH_TOKEN=$ENV_DEV_TOKEN"
 grep -qF -- '-c user.email=9+pelway-dev[bot]@users.noreply.github.com' "$ROOT/env_dev_git_commit.log" 2>/dev/null ||
   failures+=("env_dev_git_commit: injected git email not used")
 
-# トークンファイルの注入はこの PR には入っていない。PELWAY_AGENT_TOKEN_FILE を受け取ったら
-# gh / git を呼ばずに拒否する（#1231 分割 PR A。ファイルの注入が入るとこの試験は置き換わる）
 printf '%s' "$ENV_DEV_TOKEN" >"$ROOT/injected-token"
 chmod 600 "$ROOT/injected-token"
 PELWAY_AGENT_TOKEN_PROVIDER='env' PELWAY_AGENT_TOKEN_FILE="$ROOT/injected-token" \
-  run env_file_injection_unsupported dev pr view 1231 --json number
-[[ "$RC" == 3 ]] || failures+=("env_file_injection_unsupported: exit $RC, want 3")
-[[ ! -e "$ROOT/env_file_injection_unsupported.log" && ! -e "$ROOT/env_file_injection_unsupported.log.validation" ]] ||
-  failures+=("env_file_injection_unsupported: gh was called")
+  run env_dev_token_file dev pr view 1231 --json number
+[[ "$RC" == 0 ]] || failures+=("env_dev_token_file: exit $RC, want 0 ($OUT)")
+expect_log env_dev_token_file "GH_TOKEN=$ENV_DEV_TOKEN"
+grep -qx 'PELWAY_AGENT_TOKEN_FILE_PRESENT=no' "$ROOT/env_dev_token_file.log.validation" 2>/dev/null ||
+  failures+=("env_dev_token_file: token file variable reached validation child")
+
+chmod 644 "$ROOT/injected-token"
+PELWAY_AGENT_TOKEN_PROVIDER='env' PELWAY_AGENT_TOKEN_FILE="$ROOT/injected-token" \
+  run env_insecure_token_file dev pr view 1231 --json number
+[[ "$RC" == 3 ]] || failures+=("env_insecure_token_file: exit $RC, want 3")
+[[ ! -e "$ROOT/env_insecure_token_file.log" && ! -e "$ROOT/env_insecure_token_file.log.validation" ]] ||
+  failures+=("env_insecure_token_file: gh was called")
+chmod 600 "$ROOT/injected-token"
+
+mkfifo "$ROOT/injected-token-fifo"
+chmod 600 "$ROOT/injected-token-fifo"
+# 種類検査が無い実装では読み取りに成功し、この試験が落ちるように、FIFO へあらかじめデータを入れておく。
+# 読み書き両用の fd からデータを書いた後、同じ FIFO を読み取り専用でもう 1 つ開いてから読み書き両用の fd を
+# 閉じる。こうすると書き手が残らず、種類検査を外した実装の読み取り側はデータと EOF を受け取って先へ進む
+# （書き手を開いたままだと読み取りが終わらず、種類検査の無い実装でも試験が通ってしまう）。
+exec {fifo_writer}<>"$ROOT/injected-token-fifo"
+printf '%s' "$ENV_DEV_TOKEN" >&"$fifo_writer"
+exec {fifo_reader}<"$ROOT/injected-token-fifo"
+exec {fifo_writer}>&-
+PELWAY_AGENT_TOKEN_PROVIDER='env' PELWAY_AGENT_TOKEN_FILE="$ROOT/injected-token-fifo" \
+  run env_nonregular_token_file dev pr view 1231 --json number
+exec {fifo_reader}<&-
+[[ "$RC" == 3 ]] || failures+=("env_nonregular_token_file: exit $RC, want 3")
+[[ ! -e "$ROOT/env_nonregular_token_file.log" && ! -e "$ROOT/env_nonregular_token_file.log.validation" ]] ||
+  failures+=("env_nonregular_token_file: gh was called")
+grep -qF '通常ファイルで mode 0600 にしてください' <<<"$OUT" ||
+  failures+=("env_nonregular_token_file: stderr lacks the regular-file message ($OUT)")
+
+mkfifo "$ROOT/injected-token-writerless-fifo"
+chmod 600 "$ROOT/injected-token-writerless-fifo"
+RUN_TIMEOUT=10 PELWAY_AGENT_TOKEN_PROVIDER='env' PELWAY_AGENT_TOKEN_FILE="$ROOT/injected-token-writerless-fifo" \
+  run env_writerless_fifo_token_file dev pr view 1231 --json number
+[[ "$RC" == 3 ]] || failures+=("env_writerless_fifo_token_file: exit $RC, want 3")
+[[ ! -e "$ROOT/env_writerless_fifo_token_file.log" && ! -e "$ROOT/env_writerless_fifo_token_file.log.validation" ]] ||
+  failures+=("env_writerless_fifo_token_file: gh was called")
+
+# symlink のトークンファイルは O_NOFOLLOW で拒否する（#1231 round 4。同じ利用者の別の mode 0600 の
+# ファイルへの symlink をたどると、その中身をトークンとして送ってしまう）。O_NOFOLLOW を外した実装では
+# fstat が symlink をたどって種類と mode の検査を通り、検証と対象コマンドが呼ばれてこの試験が落ちる。
+printf '%s' "$ENV_DEV_TOKEN" >"$ROOT/injected-token-target"
+chmod 600 "$ROOT/injected-token-target"
+ln -s "$ROOT/injected-token-target" "$ROOT/injected-token-symlink"
+PELWAY_AGENT_TOKEN_PROVIDER='env' PELWAY_AGENT_TOKEN_FILE="$ROOT/injected-token-symlink" \
+  run env_symlink_token_file dev pr view 1231 --json number
+[[ "$RC" == 3 ]] || failures+=("env_symlink_token_file: exit $RC, want 3")
+[[ ! -e "$ROOT/env_symlink_token_file.log" && ! -e "$ROOT/env_symlink_token_file.log.validation" ]] ||
+  failures+=("env_symlink_token_file: gh was called")
+
+# トークンファイルの読み取り量の上限（#1231 round 4）: 4096 バイトを超える通常ファイルは mode 0600 でも拒否する
+python3 -c 'import sys; sys.stdout.write("a" * 4097)' >"$ROOT/injected-token-oversized"
+chmod 600 "$ROOT/injected-token-oversized"
+PELWAY_AGENT_TOKEN_PROVIDER='env' PELWAY_AGENT_TOKEN_FILE="$ROOT/injected-token-oversized" \
+  run env_oversized_token_file dev pr view 1231 --json number
+[[ "$RC" == 3 ]] || failures+=("env_oversized_token_file: exit $RC, want 3")
+[[ ! -e "$ROOT/env_oversized_token_file.log" && ! -e "$ROOT/env_oversized_token_file.log.validation" ]] ||
+  failures+=("env_oversized_token_file: gh was called")
+grep -qF '大きすぎます' <<<"$OUT" ||
+  failures+=("env_oversized_token_file: stderr lacks the size message ($OUT)")
 
 # 検証の準備に失敗したときも終了コード 3 で、対象コマンドも検証も呼ばない（#1231 round 4）
 FAKE_MKTEMP_FAIL_FILE=1 PELWAY_AGENT_TOKEN_PROVIDER='env' PELWAY_AGENT_TOKEN="$ENV_DEV_TOKEN" \
@@ -804,6 +861,11 @@ leak_re='^(line|v|validation_stderr_first|agent_gh_validation|agent_gh_validatio
 ! grep -qE -- "$leak_re" "$ROOT/env_validation_export_attrs.child-env.sed" 2>/dev/null ||
   failures+=("env_validation_export_attrs: token in sed environment")
 
+PELWAY_AGENT_TOKEN_PROVIDER='env' PELWAY_AGENT_TOKEN="$ENV_DEV_TOKEN" PELWAY_AGENT_TOKEN_FILE="$ROOT/injected-token" \
+  run env_ambiguous_token_source dev pr view 1231 --json number
+[[ "$RC" == 3 ]] || failures+=("env_ambiguous_token_source: exit $RC, want 3")
+[[ ! -e "$ROOT/env_ambiguous_token_source.log" && ! -e "$ROOT/env_ambiguous_token_source.log.validation" ]] ||
+  failures+=("env_ambiguous_token_source: gh was called")
 
 PELWAY_AGENT_TOKEN_PROVIDER='env' run env_missing_token dev pr view 1231 --json number
 [[ "$RC" == 3 ]] || failures+=("env_missing_token: exit $RC, want 3")

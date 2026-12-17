@@ -11,7 +11,7 @@
 | 実装 | T3 スレッド・opencode・Devin CLI（登録情報は `agent-team.toml` の `[agents]`） | GitHub App `pelway-dev`（`pelway-dev[bot]`） | App のインストールトークン（`fnox` で呼び出しごとに発行、または `env` で短命トークンを注入） |
 | レビュー | 実装担当からのレビュー委託（`delegate_task` の子タスク）・Codex・Devin CLI（通常の PR の Codex とのローテーションと高リスクの PR）と Claude（高リスクの PR と抜き取り。登録情報は `agent-team.toml` の `[agents]`）。指揮役がレビュースレッドを立てるのは、指揮役自身の PR と外部投入（`docs/agents/command-team-details.md` の「外部からのレビュースレッド投入」）の分だけ | GitHub App `pelway-review`（`pelway-review[bot]`） | App のインストールトークン（`fnox` で呼び出しごとに発行、または `env` で短命トークンを注入） |
 
-実装とレビューの App は 2 つに分ける。同じ名義では自分の PR を Approve できないため。`fnox` プロバイダでは App の秘密鍵と ID を役割ごとの fnox 設定に age で暗号化して置き、`scripts/agent-gh` が呼び出しごとにトークンを発行する。役割ごとの設定先は `docs/dev-environment.md` を参照する。`env` プロバイダでは秘密鍵を配らず、実行環境の外で発行した短命のインストールトークンを `PELWAY_AGENT_TOKEN` に注入する。インターフェースと検証の正本は `docs/dev-environment.md` の「agent-gh のトークンプロバイダ」。
+実装とレビューの App は 2 つに分ける。同じ名義では自分の PR を Approve できないため。`fnox` プロバイダでは App の秘密鍵と ID を役割ごとの fnox 設定に age で暗号化して置き、`scripts/agent-gh` が呼び出しごとにトークンを発行する。役割ごとの設定先は `docs/dev-environment.md` を参照する。`env` プロバイダでは秘密鍵を配らず、実行環境の外で発行した短命のインストールトークンを `PELWAY_AGENT_TOKEN_FILE` または `PELWAY_AGENT_TOKEN` に注入する。インターフェースと検証の正本は `docs/dev-environment.md` の「agent-gh のトークンプロバイダ」。
 
 役割の変更は、同じ主体への役割の追加として行わない。担当を変える必要があるとき（調査から実装への引き渡しなど）は、別の担当への割り当て替えとして扱う。
 

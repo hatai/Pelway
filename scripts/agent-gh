@@ -14,7 +14,7 @@
 # dev 役の git push は、同じフックの中で Git が送るブランチの更新ごとに差分を scripts/pr-size.sh で測り、上限（追加 800 行・
 # 削除 2000 行）を超えて例外（PR の hatai の未編集の tree 付き承認コメント）が無ければ止める（#642。scripts/agent-gh-pr-size-gate）。
 # トークンは provider で取る。既定の fnox provider は呼ばれるたびに App のインストールトークン（1 時間有効）を発行する。
-# PELWAY_AGENT_TOKEN_PROVIDER=env のときは PELWAY_AGENT_TOKEN から
+# PELWAY_AGENT_TOKEN_PROVIDER=env のときは PELWAY_AGENT_TOKEN か PELWAY_AGENT_TOKEN_FILE（どちらか一方）から
 # 短命のインストールトークンを読み、GraphQL の viewer でロールの login と一致することを確かめてから使う。
 # viewer の databaseId から dev git の作者メールを導き、PELWAY_DEV_GIT_EMAIL の指定値は照合にだけ使う。
 # どちらの provider でも子プロセスにだけ渡し、画面には出さない。
@@ -526,7 +526,7 @@ help() {
     "  $0 dev issue rewrite <番号> --body-file <path|-> --comment-file <path|->   Issue の本文を書き換え、読み直して渡した本文と同じことを確かめてからコメントを付ける" \
     "  $0 -h | --help                      この使い方を標準出力に出して終了する" \
     "" \
-    "トークンは provider で取る。既定の fnox provider は呼ばれるたびに App のインストールトークン（1 時間有効）を発行する。PELWAY_AGENT_TOKEN_PROVIDER=env のときは PELWAY_AGENT_TOKEN に注入された短命トークンを使い、GraphQL viewer でロールを確かめる。dev・qa では GH_TOKEN として子プロセスにだけ渡す。review では、gh には使い捨ての一時 GH_CONFIG_DIR の hosts.yml（所有者だけが読める形）で渡し GH_TOKEN を環境に置かない（許可した読み取り系の --jq / --template から環境を読まれてトークンが出るのを防ぐため）。どれも画面には出さない。" \
+    "トークンは provider で取る。既定の fnox provider は呼ばれるたびに App のインストールトークン（1 時間有効）を発行する。PELWAY_AGENT_TOKEN_PROVIDER=env のときは PELWAY_AGENT_TOKEN か PELWAY_AGENT_TOKEN_FILE（mode 0600。どちらか一方）に注入された短命トークンを使い、GraphQL viewer でロールを確かめる。dev・qa では GH_TOKEN として子プロセスにだけ渡す。review では、gh には使い捨ての一時 GH_CONFIG_DIR の hosts.yml（所有者だけが読める形）で渡し GH_TOKEN を環境に置かない（許可した読み取り系の --jq / --template から環境を読まれてトークンが出るのを防ぐため）。どれも画面には出さない。" \
     "git push の成功後は scripts/agent-gh-resign が今回 push したコミットを GitHub API の署名付きに付け替える。PELWAY_AGENT_SKIP_RESIGN=1 で止められるのは、skill implement-issue が定める条件に当たるときだけ。" \
     "git push は、push するコミット（origin の追跡 ref から辿れないもの）の author と committer が dev の App（pelway-dev[bot]）でなければ止める。確認を外す引数は受け付けない: サブコマンドは許可リスト（git_allowed_subcommands）の名前と完全一致するものだけ、グローバルオプションは無し、転送のコマンドのオプション（--upload-pack・--receive-pack・--exec）と push の --no-verify は拒否。範囲は手元の追跡 ref（refs/remotes/origin/*）で決まるため、追跡 ref を手元で動かした経路と、git が起動する別プロセス（設定の diff・merge のドライバなど）を経由する経路は対象外。" \
     "git push は、同じ pre-push フックで、送るブランチの木が mise run verify が成功したときに残す印と一致するか（差が docs/worklogs/ の下だけか）を確かめる。印が無ければ止める。確かめずに通すときは PELWAY_AGENT_SKIP_VERIFY_GATE=1（通したことを標準エラーに出す）。" \
@@ -989,30 +989,74 @@ app_token() {
   printf '%s' "$token"
 }
 
-# validate_env_token <role>: PELWAY_AGENT_TOKEN から注入された
+# validate_env_token <role>: PELWAY_AGENT_TOKEN か PELWAY_AGENT_TOKEN_FILE から注入された
 # 短命トークンを読み、GraphQL の viewer で役割の App の login と databaseId を確かめる。
 # トークンの読み取りと検証は親 shell で行う。コマンド置換の subshell では検証で得た
 # databaseId を親に返せず、dev の作者メールを検証済みの App から導けないため。
 # 注入元の変数は起動時に agent-gh 自身の環境から外し、検証に失敗した行は mask_secret_line に通してから出す。
 validate_env_token() {
-  local role_name="$1" expected_login agent_gh_token_value
+  local role_name="$1" expected_login agent_gh_token_value token_file
   local agent_gh_validation agent_gh_validation_first rc validation_login validation_database_id validation_extra
   local validation_err_file validation_stderr_first
   export -n agent_gh_token_value agent_gh_validation agent_gh_validation_first 2>/dev/null || :
   expected_login="pelway-${role_name}[bot]"
-  if [[ -n "$agent_env_token_file" ]]; then
-    # ファイルからの注入はこの PR には入っていない。受け取ったパスを無視して後段へ進めると
-    # 注入の形を間違えたことに気づけないため、gh / git を呼ばずに拒否する。
-    echo "agent-gh: PELWAY_AGENT_TOKEN_FILE による注入はまだ使えません。PELWAY_AGENT_TOKEN を指定してください" >&2
+  if [[ -n "$agent_env_token" && -n "$agent_env_token_file" ]]; then
+    echo "agent-gh: env トークンは PELWAY_AGENT_TOKEN と PELWAY_AGENT_TOKEN_FILE のどちらか一方だけを指定してください" >&2
     exit 3
   fi
-  if [[ -z "$agent_env_token" ]]; then
-    echo "agent-gh: env トークンには PELWAY_AGENT_TOKEN が必要です" >&2
+  token_file="$agent_env_token_file"
+  if [[ -n "$agent_env_token" ]]; then
+    agent_gh_token_value="$agent_env_token"
+  elif [[ -n "$token_file" ]]; then
+    # パスを検査してから開き直すと、その間に差し替えられる。O_NONBLOCK と O_NOFOLLOW で
+    # 一度だけ開き（symlink は開けない）、開いた fd そのものを fstat して種類と mode を確かめ、
+    # 同じ fd から読む。Bash だけでは開いた fd を fstat できないため Python を使う。トークンは
+    # stdout のパイプだけを通り、外部コマンドの argv には載らない。-I で呼び出し元の
+    # PYTHONPATH や利用者の site-packages が読み取りのプロセスで動かないようにする
+    # （main の同じ種類の処理 scripts/agent-verify-marker-read と同じ型）。
+    if ! agent_gh_token_value="$(python3 -I -c '
+import os
+import stat
+import sys
+
+path = sys.argv[1]
+try:
+    fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW)
+except OSError:
+    print("agent-gh: PELWAY_AGENT_TOKEN_FILE のトークンファイルを開けません", file=sys.stderr)
+    sys.exit(1)
+try:
+    st = os.fstat(fd)
+    if not stat.S_ISREG(st.st_mode) or stat.S_IMODE(st.st_mode) != 0o600:
+        print("agent-gh: PELWAY_AGENT_TOKEN_FILE のトークンファイルは通常ファイルで mode 0600 にしてください", file=sys.stderr)
+        sys.exit(1)
+    # 読み取り量に上限を設ける。installation token は数十バイトで、上限を超えるファイルは
+    # トークンとして異常なので拒否する（無制限に読むと巨大なファイルでメモリを使い切る）。
+    limit = 4096
+    data = bytearray()
+    while len(data) <= limit:
+        chunk = os.read(fd, 65536)
+        if not chunk:
+            break
+        data.extend(chunk)
+    if len(data) > limit:
+        print("agent-gh: PELWAY_AGENT_TOKEN_FILE のトークンファイルが大きすぎます（4096 バイト以内にしてください）", file=sys.stderr)
+        sys.exit(1)
+except OSError:
+    print("agent-gh: PELWAY_AGENT_TOKEN_FILE のトークンファイルを読めません", file=sys.stderr)
+    sys.exit(1)
+finally:
+    os.close(fd)
+sys.stdout.buffer.write(bytes(data))
+' "$token_file")"; then
+      exit 3
+    fi
+  else
+    echo "agent-gh: env トークンには PELWAY_AGENT_TOKEN か PELWAY_AGENT_TOKEN_FILE が必要です" >&2
     exit 3
   fi
-  agent_gh_token_value="$agent_env_token"
-  if [[ "$agent_gh_token_value" == *[[:space:]]* ]]; then
-    echo "agent-gh: 注入された env トークンが空白を含んでいます" >&2
+  if [[ -z "$agent_gh_token_value" || "$agent_gh_token_value" == *[[:space:]]* ]]; then
+    echo "agent-gh: 注入された env トークンが空か空白を含んでいます" >&2
     exit 3
   fi
 
