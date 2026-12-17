@@ -2,18 +2,12 @@
 
 ## 失敗の筋（実装前）
 
-- 失敗の筋: `.env.schema` が無い、または 3 tier と agent-gh が読む認証項目の宣言が足りず、宣言と実装の突き合わせができない。
-  確かめ方: `bash scripts/tests/env-check.test.sh` の `schema` ケース。`.env.schema` の item と tier 記述をテスト側で読み、`scripts/agent-gh` の認証項目名と突き合わせる。
-- 失敗の筋: preflight が不足項目を名前以外の値つきで出す、不足があっても終了コード 0 で返る、または tier・role の指定を受け付けない。
-  確かめ方: `bash scripts/tests/env-check.test.sh` の `sandbox_missing`、`sandbox_present`、`bad_args` ケース。
-- 失敗の筋: fnox 設定や age 鍵の無い環境で、Daytona の停止原因だった `PELWAY_DEV_APP_ID` の不足を作業前に検出できない。
-  確かめ方: `bash scripts/tests/env-check.test.sh` の `fleet_missing` ケース。空の HOME で `scripts/env-check fleet dev` を実行する。
-- 失敗の筋: fnox 設定に秘密の名前があっても、age 鍵や秘密の項目の欠落を見逃し、preflight が通る。
-  確かめ方: `bash scripts/tests/env-check.test.sh` の `fleet_incomplete` と `fleet_present` ケース。
-- 失敗の筋: 人間の共同開発者向けに gh ログインの有無を確かめられない。
-  確かめ方: `bash scripts/tests/env-check.test.sh` の `collaborator_missing` と `collaborator_present` ケース。
-- 失敗の筋: `docs/dev-environment.md` に tier ごとのセットアップと preflight の使い方が無く、利用者が発見できない（実装前に grep で確認済み）。
-  確かめ方: 実装後に `docs/dev-environment.md` の該当節を引用し、3 tier と `mise run env-check -- <tier> [role]` の説明があることを PR 本文で確認する。
+- 失敗の筋: `.env.schema` が無い、または 3 tier と agent-gh が読む認証項目の宣言が足りず、宣言と実装の突き合わせができない。 確かめ方: `bash scripts/tests/env-check.test.sh` の `schema` ケース。`.env.schema` の item と tier 記述をテスト側で読み、`scripts/agent-gh` の認証項目名と突き合わせる。
+- 失敗の筋: preflight が不足項目を名前以外の値つきで出す、不足があっても終了コード 0 で返る、または tier・role の指定を受け付けない。 確かめ方: `bash scripts/tests/env-check.test.sh` の `sandbox_missing`、`sandbox_present`、`bad_args` ケース。
+- 失敗の筋: fnox 設定や age 鍵の無い環境で、Daytona の停止原因だった `PELWAY_DEV_APP_ID` の不足を作業前に検出できない。 確かめ方: `bash scripts/tests/env-check.test.sh` の `fleet_missing` ケース。空の HOME で `scripts/env-check fleet dev` を実行する。
+- 失敗の筋: fnox 設定に秘密の名前があっても、age 鍵や秘密の項目の欠落を見逃し、preflight が通る。 確かめ方: `bash scripts/tests/env-check.test.sh` の `fleet_incomplete` と `fleet_present` ケース。
+- 失敗の筋: 人間の共同開発者向けに gh ログインの有無を確かめられない。 確かめ方: `bash scripts/tests/env-check.test.sh` の `collaborator_missing` と `collaborator_present` ケース。
+- 失敗の筋: `docs/dev-environment.md` に tier ごとのセットアップと preflight の使い方が無く、利用者が発見できない（実装前に grep で確認済み）。 確かめ方: 実装後に `docs/dev-environment.md` の該当節を引用し、3 tier と `mise run env-check -- <tier> [role]` の説明があることを PR 本文で確認する。
 
 ## 実装者メモ（round 1）
 
@@ -29,18 +23,12 @@
 
 ## 失敗の筋（最終）
 
-- 失敗の筋: `.env.schema` が無い、または 3 tier と agent-gh が読む認証項目の宣言が足りず、宣言と実装の突き合わせができない。
-  確かめ方: `bash scripts/tests/env-check.test.sh` の `schema` ケース。`.env.schema` の item と tier 記述をテスト側で読み、`scripts/agent-gh` の認証項目名と突き合わせる。
-- 失敗の筋: preflight が不足項目を名前以外の値つきで出す、不足があっても終了コード 0 で返る、または tier・role の指定を受け付けない。
-  確かめ方: `bash scripts/tests/env-check.test.sh` の `sandbox_missing`、`sandbox_present`、`bad_args` ケース。
-- 失敗の筋: fnox 設定や age 鍵の無い環境で、Daytona の停止原因だった `PELWAY_DEV_APP_ID` の不足を作業前に検出できない。
-  確かめ方: `bash scripts/tests/env-check.test.sh` の `fleet_missing` ケース。空の HOME で `scripts/env-check fleet dev` を実行する。
-- 失敗の筋: fnox 設定に秘密の名前があっても、age 鍵や秘密の項目の欠落を見逃し、preflight が通る。
-  確かめ方: `bash scripts/tests/env-check.test.sh` の `fleet_incomplete`、`fleet_present`、`review_present`、`qa_present` ケース。
-- 失敗の筋: 人間の共同開発者向けに gh ログインの有無を確かめられない。
-  確かめ方: `bash scripts/tests/env-check.test.sh` の `collaborator_missing` と `collaborator_present` ケース。
-- 失敗の筋: `docs/dev-environment.md` に tier ごとのセットアップと preflight の使い方が無く、利用者が発見できない。
-  確かめ方: `docs/dev-environment.md` の「環境契約と preflight（env-check）」を読み、3 tier の表と `mise run env-check -- <tier> [role]` の実行例があることを確認する。
+- 失敗の筋: `.env.schema` が無い、または 3 tier と agent-gh が読む認証項目の宣言が足りず、宣言と実装の突き合わせができない。 確かめ方: `bash scripts/tests/env-check.test.sh` の `schema` ケース。`.env.schema` の item と tier 記述をテスト側で読み、`scripts/agent-gh` の認証項目名と突き合わせる。
+- 失敗の筋: preflight が不足項目を名前以外の値つきで出す、不足があっても終了コード 0 で返る、または tier・role の指定を受け付けない。 確かめ方: `bash scripts/tests/env-check.test.sh` の `sandbox_missing`、`sandbox_present`、`bad_args` ケース。
+- 失敗の筋: fnox 設定や age 鍵の無い環境で、Daytona の停止原因だった `PELWAY_DEV_APP_ID` の不足を作業前に検出できない。 確かめ方: `bash scripts/tests/env-check.test.sh` の `fleet_missing` ケース。空の HOME で `scripts/env-check fleet dev` を実行する。
+- 失敗の筋: fnox 設定に秘密の名前があっても、age 鍵や秘密の項目の欠落を見逃し、preflight が通る。 確かめ方: `bash scripts/tests/env-check.test.sh` の `fleet_incomplete`、`fleet_present`、`review_present`、`qa_present` ケース。
+- 失敗の筋: 人間の共同開発者向けに gh ログインの有無を確かめられない。 確かめ方: `bash scripts/tests/env-check.test.sh` の `collaborator_missing` と `collaborator_present` ケース。
+- 失敗の筋: `docs/dev-environment.md` に tier ごとのセットアップと preflight の使い方が無く、利用者が発見できない。 確かめ方: `docs/dev-environment.md` の「環境契約と preflight（env-check）」を読み、3 tier の表と `mise run env-check -- <tier> [role]` の実行例があることを確認する。
 
 ## 失敗の筋（round 2 の最終）
 
@@ -62,4 +50,25 @@
 4. 足りなかった情報・検証手段: fnox の provider 名と `key_file` の実例は `scripts/setup/agent-accounts.sh` とこのマシンの設定の構造で確かめ、`key_file` 未指定時の既定は一時 HOME に置いた fnox の `get` で確かめた。UTF-16 の設定は復号せず TOML として読めないことだけを shell テストで確かめた。このマシンでは `/tmp` の所有者が root ではないため、無関係な `verify-run.test.sh` が失敗し、full verify は `TMPDIR=/dev/shm/pelway-verify-tmp` で再実行した。
 5. 改善案: Issue #1231 側のマージ後に `.env.schema` の sandbox 項目名と `docs/dev-environment.md` の仮の契約の注記を、実装された provider の入力名へ揃える。
 
-使ったスキル: implement-issue、`.agents/skills/tdd`（seam: `scripts/env-check` の CLI 境界と `.env.schema` の宣言）、receiving-code-review
+使ったスキル: implement-issue、`.agents/skills/tdd`（seam: `scripts/env-check` の CLI 境界と `.env.schema` の宣言）。
+
+## 失敗の筋（round 3 の最終）
+
+- 失敗の筋: schema 検査が agent-gh の完全な `PELWAY_*` 名を拾えず、抽出 0 件や role ごとの `path-env` の付け違いを見逃す。確かめ方: `scripts/tests/env-check.test.sh` の `schema` ケース。
+- 失敗の筋: sandbox が注入トークンを要求し、fnox 設定が無いまま preflight を通す。確かめ方: `sandbox_<role>_missing` と `sandbox_<role>_present`。
+- 失敗の筋: preflight が Python 3.11 以上を要求し、外部 sandbox で検査を始められない。確かめ方: `schema` ケースの implementation 検査と、bash で動く各ケース。
+- 失敗の筋: 使われない provider の鍵不足で fleet が失敗する、または対象 provider の鍵不足を見逃す。確かめ方: `fleet_custom_provider_present` と `fleet_custom_provider_missing`。
+- 失敗の筋: fnox の名前の存在を深読みして設定ファイルが読めるだけの環境を落とす、または鍵不足を見逃す。確かめ方: `fleet_incomplete`。
+- 失敗の筋: UTF-8 として読めない設定で traceback を出す、親の `XDG_CONFIG_HOME` で結果が変わる、または QA の既定パスの外の設定を見ない。確かめ方: `fleet_unicode_config`、`review_default_key_xdg`、`qa_present`。
+
+## 実装者メモ（round 3）
+
+対象 head: bee79f32b1fb30df2c99d6a9b5238fd7386597bd
+
+1. 詰まった箇所: `scripts/env-check`: bash で浅く読む要件と、age 鍵だけは provider 参照に応じて判定する要件を両立させる必要があった。追加行 800 行の上限に近く、schema の不要な `age-key-item` メタデータを外して行数を戻した。
+2. 曖昧だった文: 「「あるかどうか」の判定は、環境変数なら非空、fnox の名前なら設定ファイルが読めること、までにとどめる。preflight で `fnox get` を呼ばない。」（Issue #1232 本文「受け入れ条件への追記」）
+3. 仮定と解釈: fnox の名前は設定ファイルが UTF-8 として読めればよく、個別の秘密項目や age 鍵には連動しないと解釈した。fleet の age 鍵は元の受け入れ条件に残るので、対象の秘密が実際に参照する provider だけを読み、未指定時は `default_provider`、それも無ければ schema の既定名を使う。Python の TOML 解析と注入トークン契約は選ばなかった。
+4. 足りなかった情報・検証手段: fnox が書く設定形式の全構文は分からないため、setup が作る `[providers.<名前>]`・`[secrets]`・`[secrets.<名前>]` の単純な代入に限定し、その制限を docs に明記した。round 2 のレビュー本文は GitHub の review `6389369573`・`6389509336` と委託記録 `run=7802849906`・`run=7802850770` を突き合わせて読み、bash 実装は `bash scripts/tests/env-check.test.sh` で確かめた。
+5. 改善案: `docs/dev-environment.md` の「環境契約と preflight（env-check）」に、`scripts/setup/agent-accounts.sh` の生成形式を変えるときは env-check の fixture も同時に更新する確認を足す。
+
+使ったスキル: implement-issue、`.agents/skills/tdd`（seam: `scripts/env-check` の CLI 境界と `.env.schema` の宣言）
