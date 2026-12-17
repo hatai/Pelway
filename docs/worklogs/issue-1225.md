@@ -1,5 +1,4 @@
 # Issue #1225 の作業ログ
-
 ## 失敗の筋（実装前）
 - 失敗の筋: npm の `bun` が `bun lint` を持たない版に解決されると、`scripts/canary-bun.ts` が起動した本体が `package.json` の `lint` script に戻り、無限に再帰して `mise run client:verify` が終わらない
   確かめ方: `client/scripts/canary-bun.test.ts` で、`lint --no-script --help` が失敗する本体に対して wrapper が再帰を起こさず原因を示して exit 1 になることを確かめる。実装前の安定版 1.4.5 では、`/tmp` で `bun lint --help` が `error: Script not found "lint"` を返すことを確かめた
@@ -32,7 +31,6 @@
 
 ## 実装者メモ（round 1）
 対象 head: 8986c36bdcac6503aac45a1c03233fd4ca52d60f
-
 1. 詰まった箇所: 手順 4: lint を持つ canary でも client/package.json の lint script が優先され、fake binary では再帰を止められても実際の wrapper が自分へ戻った。probe と本実行に --no-script を付け、probe は lint script の無い一時ディレクトリで行う形にした。手順 6: sandbox の /tmp の所有者が uid 65534 で verify-pelway の所有者検査に当たったため、検査を弱めず、issue-305 と同じく同じ実行シェルで作った /dev/shm/p1225-verify を TMPDIR にして verify をやり直した。
 2. 曖昧だった文: 「`client/scripts/canary-bun.ts` に、起動する本体が `bun lint` を持たないときは再帰せずに、原因を示すメッセージですぐ失敗する守りがあり、試験で確かめている → 試験の出力」（Issue #1225「受け入れ条件」）
 3. 仮定と解釈: 「`bun lint` を持つ」は、`--help` がどこかで出ることではなく、client の package.json がある場所でも `--no-script` で組み込み lint を起動できることと解釈した。`@types/bun` は npm の latest が 1.4.5 で `bun check` が通るため変えない。Renovate は `bun` と `@oven/bun-*` だけでなく `@types/bun` も止め、型と本体の組を手動で確かめるまで動かないようにした。client/package.json は bun.lock と一緒に bun manager へ分類されうるため、rule は bun・npm 両方の manager に当てた。implement-issue の既定では実装者がレビューを委託するが、12/16 14:2x JST の指示はこの PR 作成回に限りレビュー委託・Ready 化・マージ・automerge・CI 再実行を開発リードに戻すと定めるため、ここでは行わない。
@@ -42,7 +40,6 @@
 使ったスキル: `.agents/skills/implement-issue`、`.agents/skills/write-pull-request`、`.agents/skills/diagnosing-bugs`、`ja-text-communication`（repo 外。手順の根拠にはしない）
 
 ## 失敗の筋の見直し（round 2）
-
 - 失敗の筋: Bun が package.json の script を起動するとき、script 本体を起動する `/usr/bin/bash` の `posix_spawn` が失敗すると、stderr に失敗を出しながら Bun 自体は exit 0 を返し、lint の失敗が `client:verify` と `verify-static` に伝わらない
   確かめ方: 値の合計が 2,092,700 バイトの環境変数を載せる。stable 1.4.5 は `error: Failed to run script lint due to error:`、canary 1.5.0 は `error: Failed to run script lint:` を出し、どちらも `E2BIG: /usr/bin/bash: Argument list too long (posix_spawn())` のまま status 0 だった
 - 失敗の筋: round 1 の `--no-script` だけでは、外側の `bun run lint` が `node scripts/canary-bun.ts lint` の script 本体を起動できない場合を防げない。この場合 wrapper は始まらないので、wrapper 側の検出では拾えない
@@ -64,7 +61,6 @@
 
 ## 実装者メモ（round 2）
 対象 head: c494f8bdcaf3f117227607feb61bf68f3c4a246e
-
 1. 詰まった箇所: 手順 4: 直接失敗させた lint は `bun run lint`・`mise run client:verify`・`mise run verify-static` のすべてで非 0 に伝わり、報告の症状を再現しなかった。値の合計が 2,092,700 バイトの環境変数で E2BIG を再現すると、stable 1.4.5 と canary 1.5.0 は script 起動失敗を stderr に出しながら status 0 を返した。最初は wrapper 側の stderr 検査で直せると読んだが、実際の client へ同じ環境を載せると外側の `bun run lint` が `node scripts/canary-bun.ts lint` を起動する前に失敗し、wrapper が始まらないことが分かった。そこで verify から package script 経由を外す直し方に変えた。
 2. 曖昧だった文: 「lint（と fmt・check・test の各段）が失敗したら、client:verify と verify-static が 0 以外で終わるようにする。」（12/16 15:0x JST の修正指示）
 3. 仮定と解釈: この文は mise の各段へ新しい並列実行や失敗許容を入れよという意味ではなく、終了コードが消える層を切り分け、その層を検査経路から外すか fail-closed にする意味と解釈した。`bun run lint` では script 本体の起動失敗時に script が始まらず、script 側では直せないため、`client:verify` は `node scripts/canary-bun.ts lint` を直接起動する。この `mise.toml` の 1 行の変更は、hatai の決定（2026-12-16 15:04 JST、「終了コードが捨てられる原因の修正も #1228 に足す」）による範囲の追加で、`mise.toml` の `[tools]` の bun の版は変えていない。wrapper の stderr 検査は `--no-script` が将来効かなくなった場合の防御として残し、通常の lint 指摘まで失敗に拡大しないよう、照合用に ANSI を除いた行頭の `error: Failed to run script lint:` に限った。fmt・check・test は package script 起動ではないため、最小 fixture の非 0 伝播の確認に留めた。
@@ -75,9 +71,7 @@
 使ったスキル: `.agents/skills/implement-issue`、`.agents/skills/write-pull-request`、`.agents/skills/diagnosing-bugs`、`.agents/skills/tdd`（seam: `canary-bun.ts` を CLI プロセスとして起動する境界）、`.agents/skills/pr`、`ja-text-communication`（repo 外。手順の根拠にはしない）
 
 ## main の取り込み（round 外）
-
 対象 head（検証した merge commit）: b759ee97d02539cdf3eb7b6180acaf33e08909b8
-
 - 12/16 18:4x JST の指示で、origin/main `212d62d59f31b563760e6b0e68121abf822df8d9` を merge で取り込んだ。競合はなかった。
 - 取り込み後の tree で `TMPDIR=/dev/shm/p1225-verify-main mise run verify` を実行し、exit 0、`script-test: 105 tests ok`、`Finished in 484.50s` だった。`grep -nE 'FAIL|ERROR'` の出力は無い。sandbox では `/dev/shm` が exec ごとに新しい tmpfs になるため、ディレクトリ作成と verify を同じ shell で実行した。検査ゲートは飛ばしていない。
 
@@ -89,7 +83,6 @@
 
 ## 実装者メモ（round 3）
 対象 head: c90079db505cc97a5245b76bf4c20e55a1750cc8
-
 1. 詰まった箇所: 手順 6: fixture 内で新しく `client:bootstrap` すると、sandbox で読み取り専用の共有 Bun cache（`~/.bun/install/cache`）へ書こうとして失敗した。round 3 では `BUN_INSTALL_CACHE_DIR` を最初の `client:bootstrap` だけ fixture の内側に向け、既存の `client/node_modules` は使わない形にした。
 2. 曖昧だった文: 「既存の client/node_modules を cp -a でコピーしない」（12/16 20:1x JST の修正指示）
 3. 仮定と解釈: 「専用ディレクトリに fixture を構成し」は、依存を dereference して写すのではなく、fixture の中で lockfile どおりに bootstrap する意味と解釈した。`verify-static` 本体の自動実行は round 2 と同じく重複する static 検査を避け、静的な到達性と `client:verify` の実行に留めた。
@@ -105,7 +98,6 @@
 
 ## 実装者メモ（round 4）
 対象 head: 52ec129146cf66537d840fa7f588d0eb06f0ff20
-
 1. 詰まった箇所: scripts/tests/client-verify-lint-direct.test.sh: `client:verify` も `client:type-ratchet` 経由で `client:bootstrap` を起動するため、最初の bootstrap だけに cache を渡す形では共有 cache への道が残っていた。mise 呼び出しを記録する検査を先に足し、2 回目だけ cache が unset の red（exit 1）を確かめた。
 2. 曖昧だった文: 「2つの mise 呼び出しの両方に、同じ fixture 内のキャッシュを渡してください。」（12/16 round 4 の修正指示）
 3. 仮定と解釈: 共有 cache へ書かないことは、Bun が実際に cache を使うかを待つのではなく、2 つの mise 呼び出しの両方に `BUN_INSTALL_CACHE_DIR` が届くことを起動環境で確かめる意味と解釈した。
@@ -122,3 +114,11 @@
 4. 足りなかった情報・検証手段: 最終の `mise run verify` は hatai の許可どおり mode 700 の `/dev/shm/p1225-verify-round5` を TMPDIR にして実行し、exit 0、`script-test: 105 tests ok`、`Finished in 462.44s`、`FAIL`・`ERROR` の一致なしだった。変更は `docs/worklogs/issue-1225.md` だけで、`git diff --check` は exit 0 だった。
 5. 改善案: `.agents/skills/implement-issue` の手順 5 に、レビュー修正では過去 round の「詰まった箇所」を後の挙動へ書き換えず、当時の記録の誤りは現 round のメモと失敗の筋で区別して書く一文を足す。
 使ったスキル: `.agents/skills/implement-issue`、`.agents/skills/write-pull-request`、`.agents/skills/pr`、`ja-text-communication`（repo 外。手順の根拠にはしない）
+## 実装者メモ（round 6）
+対象 head: 11e0f242657bb2ac7aad267582a99b58ffbfe124
+1. 詰まった箇所: client/package.json と client/bun.lock: origin/main `e7fa9c2bb64f943426817da4489397450e01b916` は electron 45.7.0・octane 0.38.1 へ進み、PR は npm の bun を canary へ固定していた。package.json は両方を残し、bun.lock はブランチ側を入力に bun 1.4.5 で再生成した。最初の `bun install` は共有 cache が読み取り専用で失敗したため、mode 700 の一時 cache でやり直した。round 6 のメモを 800 行制限内に入れるため、内容を消さず見出しと対象 head の直後の空行 8 行だけ詰めた。
+2. 曖昧だった文: 「競合の解消は PR の意図（bun lint の canary 固定と、client:verify で lint 失敗の終了コードが捨てられる件の修正）を保ち、main 側の変更を壊さないこと。」（12/17 09:42 JST の修正指示）
+3. 仮定と解釈: PR の意図は npm の bun の canary 固定と `client:verify` の lint 直接起動を残し、main の意図は electron・octane と道具の更新を残す意味と解釈した。解消後の bun.lock と origin/main の差は bun の canary 部分だけで、`mise.toml` の lint 直接起動も残ることを確かめた。`mise.lock` は main の取り込みだけで、自分では更新していない。
+4. 足りなかった情報・検証手段: `bun install --frozen-lockfile` は mode 700 の一時 cache で exit 0、`no changes` だった。`mise run client:verify` は exit 0、125 pass / 0 fail / 808 expect() calls だった。最終の `mise run verify` は mode 700 の `/dev/shm/p1228-verify-round6` を TMPDIR にして exit 0、`script-test: 106 tests ok`、`Finished in 594.97s`、`FAIL`・`ERROR` の一致なしだった。merge commit は GitHub `createCommitOnBranch` で再現できないため、push 後も署名なしのまま残る見込みである。
+5. 改善案: `.agents/skills/implement-issue` の競合解消に、lockfile は package.json を解消してから package manager で再生成し、両親との diff で片側の更新を落としていないか確かめる一文を足す。
+使ったスキル: `.agents/skills/implement-issue`、`.agents/skills/write-pull-request`、`.agents/skills/pr`、`fix-merge-conflicts`、`ja-text-communication`（repo 外。手順の根拠にはしない）
