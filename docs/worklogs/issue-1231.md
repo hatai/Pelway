@@ -35,7 +35,7 @@
 - 失敗の筋: env provider の分岐が dev / qa の許可リストや push の verify / pr-size ゲートを迂回する
   確かめ方: `env_dev_rejects_git_ref_create`・`env_dev_rejects_graphql_mutation`・`env_qa_rejects_api_jq_env`・`env_shell_env_gate_block`・`env_gate_over`
 - 失敗の筋: 注入トークンや注入元変数が標準出力・標準エラー・対象子プロセスの環境に残る。review では `--jq` から読める環境に出る
-  確かめ方: `env_dev_pr_view`・`env_validation_failed`・`env_review_pr_view`。出力・fake gh の env・validation の記録に値が無く、review token は `hosts.yml` にだけあること
+  確かめ方: `env_dev_pr_view`・`env_validation_failed`・`env_review_pr_view`。出力と validation の記録にトークンの値が無いこと。dev / qa では対象の gh には `GH_TOKEN` で渡し（試験はその値を確認する）、注入元変数と内部変数が対象 gh の環境に無いことを確かめる。review ではトークンは `hosts.yml` にだけあり、対象 gh の環境に出ないことを確かめる
 - 失敗の筋: ロール検証や対象の gh の起動が短命 token を外部コマンド `env` の argv に載せ、同居プロセスや監査ログに値が出る
   確かめ方: PATH 先頭の fake `env` が argv を記録し、`env_dev_pr_view`・`env_qa_issue_view`・`env_review_pr_view` で注入 token が argv に無いことを検査する
 - 失敗の筋: 呼び出し元が export した名前と同じ変数に秘密を入れると、Bash の local が export 属性を受け継ぎ、伏せ字前の診断や値が sed・rm などの子プロセスの環境に出る
@@ -59,6 +59,13 @@ PR #1259 round 2 の修正を反映した最終版。round 6 の最終版に次�
 
 - 失敗の筋: 未知の provider 指定で fnox に黙って切り替わり、env 注入のつもりが秘密鍵経路で動く
   確かめ方: `env_unknown_provider`（`PELWAY_AGENT_TOKEN_PROVIDER=Env` で終了コード 3、fnox・検証・対象 gh のいずれも呼ばない）
+
+## 失敗の筋（round 9 の最終）
+
+PR #1259 round 3 の修正を反映した最終版。round 8 の最終版から確かめ方を次のように更新する。
+
+- 「env provider の作者メールを注入値だけで信頼し、検証した App と無関係の名義で commit / push する」の確かめ方に `env_validation_bad_database_id` を足す（GraphQL が終了コード 0 で正しい login を返しても databaseId が数値でなければ終了コード 3 で対象コマンドを呼ばない。scripts/agent-gh の数値検査を外す変異でこの試験が落ちることを確かめた）
+- 「注入トークンや注入元変数が標準出力・標準エラー・対象子プロセスの環境に残る」の確かめ方は、dev / qa では対象の gh に `GH_TOKEN` で渡す実装とずれていたため、round 6 の最終版の記述を実装に合わせて直した（値が無いと確かめるのは出力と validation の記録と、対象 gh の環境の注入元変数・内部変数。トークンそのものを対象 gh の環境から除くのは review）
 
 ## 実装者メモ（round 8）
 
@@ -84,3 +91,19 @@ PR #1259 round 2 の修正を反映した最終版。round 6 の最終版に次�
 - pr-size 超過への対応: round 2 の修正を入れると +826/-47 で上限（800）を超えたため一度停止し（Issue #1231 comment 7794964909）、hatai の決定（2026-12-17 13:41 JST、comment 7795370440。選択肢 1）で round 1〜5 の分割前の記録を削り round 6 以降に絞めた。過去の経緯は PR #1241 を参照する 1 行に留めた。削減後は +638/-47
 - 未対応・判断待ち: なし
 - 検証: `bash scripts/tests/agent-gh.test.sh` は `ok`（`env_unknown_provider` を含む。未知 provider を fnox に落とす変異で `FAIL env_unknown_provider: exit 0, want 3` と `fnox or gh was called` が出ることを確かめた）。`TMPDIR=/dev/shm/p1231-verify-r8 BUN_INSTALL_CACHE_DIR=/dev/shm/p1231-buncache-r8 mise run verify` は exit 0（`script-test: 105 tests ok`、489.64 秒）。この後の作業ログの削減は docs/worklogs/ の下だけの変更で、検証したコードは同じ
+
+## 実装者メモ（round 9）
+
+対象 head: 後続のコミットで記入（再署名前の手元のコミットの sha。push の後に agent-gh-resign が署名付きに付け替えるためリモートの sha は変わるが、tree は同じ）
+
+## round 9（PR #1259 round 3）
+
+- 対象 head: 後続のコミットで記入
+- 受け取った指摘: Codex のレビュー（review 6386490625、CHANGES_REQUESTED）の must-fix 2 件と文書のずれ nit 2 件。Claude（review 6385461494）は APPROVED
+- 対応:
+  - must-fix 1（実トークンの渡し方）: PR 本文「確認方法/検証」の実機手順から `PELWAY_AGENT_TOKEN=<短命トークン>` の指定を外し、配布側が環境に入れた値を `env` 経由でそのまま継承する形にした（fnox 設定の隔離と `pr view`・`git fetch` の確認は残す）。`docs/dev-environment.md` の QA 例も同じく継承する形にし、値をコマンドラインに書かない理由を明記した
+  - must-fix 2（databaseId の試験）: `scripts/tests/agent-gh.test.sh` に `env_validation_bad_database_id` を足した。正しい login ・数値でない databaseId（`null`）を返す fixture で、終了コード 3・対象 gh が呼ばれない・検証は試みられたことを確かめる
+  - nit（`docs/dev-environment.md` の `PELWAY_AGENT_TOKEN_FILE`）: 終了コード 3 で拒否するのは `env` プロバイダ選択時で、既定の `fnox` では変数を外して処理を続けることを明記した
+  - nit（worklog の dev トークンの渡し方）: round 6 の最終版の確かめ方を実装に合わせて直し、PR 本文の同じ記述も揃えた
+- 未対応・判断待ち: なし（Claude の非ブロッキング nit・受け入れ条件 1 のマージ前実測・#1252 移管分はスコープ外）
+- 検証: 後続のコミットで記入

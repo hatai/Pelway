@@ -832,6 +832,17 @@ FAKE_GH_USER_FAIL=1 FAKE_GH_USER_STDERR="bad credentials $ENV_DEV_TOKEN"   PELWA
 [[ "$OUT" != *"$ENV_DEV_TOKEN"* ]] || failures+=("env_validation_failed: token printed")
 [[ "$OUT" == *'<秘密>'* || "$OUT" == *'gh?_<秘密>'* ]] || failures+=("env_validation_failed: token was not masked: $OUT")
 
+# GraphQL が終了コード 0 で正しい login を返しても databaseId が数値でなければ、作者メールを
+# 検証済みの App から導けないため終了コード 3 で拒否する（#1231 分割 PR A round 3。
+# scripts/agent-gh の数値検査を外すと対象コマンドが呼ばれてこの試験が落ちる）
+FAKE_GH_USER_DATABASE_ID='null' \
+  PELWAY_AGENT_TOKEN_PROVIDER='env' PELWAY_AGENT_TOKEN="$ENV_DEV_TOKEN" \
+  run env_validation_bad_database_id dev pr view 1231 --json number
+[[ "$RC" == 3 ]] || failures+=("env_validation_bad_database_id: exit $RC, want 3")
+[[ ! -e "$ROOT/env_validation_bad_database_id.log" ]] || failures+=("env_validation_bad_database_id: target gh was called")
+grep -qF 'query=query { viewer { login databaseId } }' "$ROOT/env_validation_bad_database_id.log.validation" 2>/dev/null ||
+  failures+=("env_validation_bad_database_id: validation was not attempted")
+
 FAKE_GH_USER_STDERR_ON_SUCCESS='debug: validation warning before result' \
   PELWAY_AGENT_TOKEN_PROVIDER='env' PELWAY_AGENT_TOKEN="$ENV_DEV_TOKEN" \
   run env_validation_success_stderr dev pr view 1231 --json number
