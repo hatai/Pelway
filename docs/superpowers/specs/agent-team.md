@@ -1,6 +1,6 @@
 # AI 開発チームの運用仕様
 
-指揮役（正本は Grok Bot）・T3 Code・opencode・Devin CLI・Codex・Claude で組む開発チームの運用ルール。人間の手間を最小にし、品質を保ち、指揮役のトークン消費を抑えることを目的とする。この文書は体制の正本で、同時数の上限と担当の登録情報（T3 の provider インスタンス名・モデル）の正本は `agent-team.toml` に置く。イベントごとの対応は `docs/agents/grokbot-runbook.md`、指揮役の判断の手順は skill `command-team` に置く。
+指揮役（正本は Grok Bot）・T3 Code・opencode・Devin CLI・Codex・Claude で組む開発チームの運用ルール。人間の手間を最小にし、品質を保ち、指揮役のトークン消費を抑えることを目的とする。この文書は体制の正本で、同時数の上限・担当の登録情報（T3 の provider インスタンス名・モデル）・fleet 外の参加名義の正本は `agent-team.toml` に置く。イベントごとの対応は `docs/agents/grokbot-runbook.md`、指揮役の判断の手順は skill `command-team` に置く。
 
 ## 役割と GitHub 上の名義
 
@@ -9,7 +9,7 @@
 | 人間（濱田さん） | — | `hatai` | 本人 |
 | 指揮 | Grok Bot（クラウド）。動かないときは人間が指名したエージェントが代行する（runbook の「代行」） | — | T3 Connect 経由の MCP |
 | 実装 | T3 スレッド・opencode・Devin CLI（登録情報は `agent-team.toml` の `[agents]`） | GitHub App `pelway-dev`（`pelway-dev[bot]`） | App のインストールトークン（呼び出しごとに発行） |
-| レビュー | 実装担当からのレビュー委託（`delegate_task` の子タスク）・Codex・Devin CLI（通常の PR の Codex とのローテーションと高リスクの PR）と Claude（高リスクの PR と抜き取り。登録情報は `agent-team.toml` の `[agents]`）。指揮役がレビュースレッドを立てるのは、指揮役自身の PR と外部投入（`docs/agents/command-team-details.md` の「外部からのレビュースレッド投入」）の分だけ | GitHub App `pelway-review`（`pelway-review[bot]`） | App のインストールトークン（呼び出しごとに発行） |
+| レビュー | 実装担当からのレビュー委託（`delegate_task` の子タスク）・Codex・Devin CLI（通常の PR の Codex とのローテーションと高リスクの PR）と Claude（高リスクの PR と抜き取り。登録情報は `agent-team.toml` の `[agents]`）。指揮役がレビュースレッドを立てるのは、指揮役自身の PR、認可条件を通った fleet 外の作成者の PR（`docs/agents/command-team-details.md` の「fleet 外の作成者の PR」）、外部投入（同じく「外部からのレビュースレッド投入」）の分だけ | GitHub App `pelway-review`（`pelway-review[bot]`） | App のインストールトークン（呼び出しごとに発行） |
 
 App は 2 つに分ける。同じ名義では自分の PR を Approve できないため。App の秘密鍵と ID は `~/.config/pelway-agent/fnox.toml` に age で暗号化して置き、`scripts/agent-gh` が呼び出しごとにトークンを発行する。
 
@@ -67,12 +67,12 @@ round 2 以降の確認範囲の記録方法と nit の分類・処理はこの�
 
 ## 制約
 
-- エージェントの GitHub への操作は `scripts/agent-gh <dev|review>` で行い、素の `gh` は使わない。hatai 本人の手操作はこの決まりの外にある。エージェント運用での例外は次の 3 つだけ: GitHub Projects のボード操作（読み取りはホスト側の見張りが人間名義の `gh` で書き出すスナップショット、Status 更新はホスト側の見張りが人間名義の `gh` で処理するキュー。指揮役とエージェントは人間名義の `gh` を直接呼ばない。下の項）、hatai が決定または文面を明示した後に指揮役が hatai 名義で書く marker comment（`<!-- split-plan -->`、`<!-- pr-size-exception tree=<tree SHA> -->`）、`ci(deps):` の Action 更新 PR での `.github/workflows/actions.lock` の再生成とその push を人間が行う場合（Workflows 権限が無いとき。条件は次の項）。レビュー担当と実装担当がこれらの marker comment を信頼するのは、作成者が `hatai` で未編集のときだけとする。`gh search repos` / `gh search code` は検索 capability の名前で、エージェントは `scripts/agent-gh` 経由で呼ぶ（素の `gh` の例外ではない）
+- AI 開発チームの役割として動くエージェント（実装・調査・レビュー・QA・指揮役）の GitHub への操作は `scripts/agent-gh <dev|review|qa>` で行い、素の `gh` は使わない。bot 名義が要るのは、dev 名義の実装 push と PR 作成、review 名義のレビュー、qa 名義の QA コメントである。hatai 本人の手操作はこの決まりの外にある。人間の共同開発者は自分の GitHub アカウントで開発する。外部サンドボックス／外部エージェントはプラットフォーム自身の GitHub 連携で入ってよい。その PR のレビューと QA は、fork でないこと・main の承認済みの版の `agent-team.toml` の `[external_participants]` に作成者が載ること（同じ login を両方の一覧に入れない）・`agent/` 以外のブランチであること・hatai/Pelway の受け入れ条件のある関連 Issue がちょうど 1 つあることを確かめ、QA の委託と `automerge` の付与・付け直しの前に同じ条件を最新の承認済み main で確かめ直したときだけ、fleet の bot（`pelway-review`・`pelway-qa`）が担う。ただし QA・認可の再確認・hatai の承認は指揮役が `automerge` を付けるときの条件であって、書き込み権限を持つ作成者本人が自分でマージしたり `automerge` などのラベルを操作したりすることは止めない。つまり、認可済みの作成者は fleet のレビュー・QA・承認ゲートを通らずに main へ入れうる。`[external_participants]` に名義を足す決定には、この残るリスクに対して GitHub 側で強制する方法を hatai が選ぶか、この残るリスクを hatai が受け入れるかのどちらかを含め、追加する login・どちらの一覧か・残るリスクへの選択は `agent-team.toml` が定める hatai の未編集の決定コメントに結び付ける。個人トークンへの黙ったフォールバック禁止（#522）は、エージェントが人間の名義で無自覚に操作することの禁止であり続け、環境の身分を明示して使う経路とは区別する。エージェント運用での例外は次の 3 つだけ: GitHub Projects のボード操作（読み取りはホスト側の見張りが人間名義の `gh` で書き出すスナップショット、Status 更新はホスト側の見張りが人間名義の `gh` で処理するキュー。指揮役とエージェントは人間名義の `gh` を直接呼ばない。下の項）、hatai が決定または文面を明示した後に指揮役が hatai 名義で書く marker comment（`<!-- split-plan -->`、`<!-- pr-size-exception tree=<tree SHA> -->`）、`ci(deps):` の Action 更新 PR での `.github/workflows/actions.lock` の再生成とその push を人間が行う場合（Workflows 権限が無いとき。条件は次の項）。レビュー担当と実装担当がこれらの marker comment を信頼するのは、作成者が `hatai` で未編集のときだけとする。`gh search repos` / `gh search code` は検索 capability の名前で、エージェントは `scripts/agent-gh` 経由で呼ぶ（素の `gh` の例外ではない）
 - `.github/workflows/` の変更と push は、`pelway-dev` に GitHub App の Workflows 権限が付いているときは実装担当が `pelway-dev` の名義で行う。権限が付いていないときは GitHub が push を拒むので、実装担当は止まって人間に回す（skill `implement-issue` の「止まる条件」）。権限の付与は人間の GitHub 側の操作で、付いているかの現状は `docs/agents/human-actions.md` の H13 に置く。push で動く workflow は承認前に secret を読めるため、`.github/` の下を変える PR は高リスクのレビューを受け、マージは hatai の admin マージで行う（skill `command-team` の「レビュー担当と effort」と「マージ」）。Dependabot が onboard 済み workflow の action 更新で `actions.lock` を同じ PR に更新する通常の場合、再生成は要らない。`actions.lock` を再生成するのは、workflow の追加・改名・削除、step-level の `uses:` の追加・削除・手動変更、step-level の action を更新する Dependabot の PR で lockfile entry の更新が欠けた場合（reusable workflow の呼び出しだけを更新する PR を除く）などで、再生成と結果の push は `.github/workflows/` の変更と同じ条件で行う
 - PR 1 本の差分は追加 800 行・削除 2000 行まで（`mise run pr-size` が追加行と削除行を分けて数える）。`.gitattributes` で `linguist-generated` を付けたファイルは数えない。超過を認めるかは hatai が決め、指揮役は分析と推薦・決定の記録・ラベルの適用を行えるが単独では承認しない。レビューでは、対象 PR に現在の head の tree SHA を指す hatai の未編集の承認コメント（本文先頭が `<!-- pr-size-exception tree=<40 桁の小文字 hex> -->`）があるときだけ、pr-size の失敗を must-fix に数えない。`pr-size-exception` ラベルは人向けの表示で、承認条件ではない。運用の手順の正本は skill `command-team`（「マージ」と「分割を認めるとき」）。pr-size の失敗したままの PR は必須チェックを通らないため Kodiak ではマージできず、`automerge` ラベルは付けずに hatai の例外の判断に回す（`pr-size-exception` 自体は admin マージの対象には加えない）
 - 実装と調査のスレッドの同時枠の上限は、`agent-team.toml` の `[developers.<login>.slots]` が正本（GLM は実装と調査の合算、Devin CLI は実装の枠）。枠の消費数は、open な Issue の `agent:working` の数から、実際の停止を確認できるもの（補助記録の作業状態の印が停止中・再開処理中・再開待ちのもののうち、runbook の「ボードと巡回」の「枠の数え方」の手順で停止を確認できたものだけ。確認できないものは使用中として数える）を除いた数に、Issue を持たない入口B の調査の稼働中スレッド数（巡回記録の割り当て表から数える）を加えたもの。GLM 枠と Devin CLI 枠の内訳は Issue の `agent:devin` ラベルの有無で判定する。実装の枠を超えた分は指揮役が順番待ちにする（満杯時の優先の判断は `docs/agents/command-team-details.md` の「調査（入口B）」）
 - GitHub Projects のボードの読み書きに使う人間名義の `gh` は、ホスト側の見張りだけが呼ぶ（読み取り `read:project`、書き込み `project` スコープ）。指揮役とエージェントは人間名義の `gh` を直接呼ばず、`scripts/agent-gh` も使わない。ボードの読み取りは、ホスト側の見張りが人間名義で書き出すスナップショット経由で行い、Status の書き込みはボード Status 更新キューに渡してホスト側の見張りに処理させる。真正性の境界は ADR `docs/adr/0015-board-snapshot-readonly-boundary.md` のとおり、指揮役側で `ST_RDONLY` と確認できる読み取り専用マウントに限る。スナップショットが読めない・古いとき（人間名義のスコープが無い・認証が切れたときも、書き出しが止まってスナップショットが古くなるため同じ扱いになる）、巡回はボードの状態に依存する処理だけを止め、手元の確定情報で進められる処理は続ける。止める条件と報告先（hatai への依頼）は runbook の「ボード読み取りスナップショット」に従う
-- レビューの同時数の目安は、`agent-team.toml` の `[developers.<login>.review_limits]` が正本で、順番待ちの管理をしない。通常の PR のレビューは実装担当が委託するため全局管理はせず、実装担当は自分の PR のレビューを 1 件ずつ順に委託し、修正とレビューの繰り返しは直列に回す。指揮役が立てるレビュースレッド（指揮役自身の PR・外部投入）の同時数はこの目安内に収める。待ち時間や利用上限に実害が出たら、改善ループで見直す
+- レビューの同時数の目安は、`agent-team.toml` の `[developers.<login>.review_limits]` が正本で、順番待ちの管理をしない。通常の PR のレビューは実装担当が委託するため全局管理はせず、実装担当は自分の PR のレビューを 1 件ずつ順に委託し、修正とレビューの繰り返しは直列に回す。指揮役が立てるレビュースレッド（指揮役自身の PR・fleet 外の作成者の PR・外部投入）の同時数はこの目安内に収める。待ち時間や利用上限に実害が出たら、改善ループで見直す
 - GLM は終日使う。時間帯による使用制限はない。Devin CLI のセッションに時間帯・時間量の上限はない
 - Devin CLI のスレッドは `mode` を `smart` までに限って立てる（`bypass` は使わない）。レビュー用の Devin CLI インスタンスではこの上限は要らず、sandbox のため権限モードは Autonomous 一択になる（「レビュー担当の権限」）。レビューへの使用は、OS レベル sandbox とドメイン許可リストで GitHub 以外への通信と任意コマンドの影響を実行時に遮断したレビュー用インスタンスに限る（手順上のルールだけでは外部通信を遮断できず、PR の説明や差分に埋め込まれた攻撃者制御の指示でレビュー環境の情報を外部へ送信しうるため）
 - 実装の振り分け: 条件（定型・小規模、通常、曖昧で長い調査・デバッグ系、「Devin CLI のハーネスごと任せる」チケット。判定と effort は skill `command-team` に置く）ごとの担当の優先順位は、`agent-team.toml` の `[developers.<login>.priority.implement]`（開発者ごとの表）が正本。担当の登録情報（T3 の provider インスタンス名・モデル・effort の option と段）は `[agents.<id>]` に置く
@@ -108,6 +108,7 @@ local を置く場所: 本体の checkout に置くと worktree 作成時に `sc
 | `agents.<既存の担当>.effort.option` | 上書き不可（委託の引数の組み立て規則は共有） |
 | `agents.<既存の担当>.assign_label` | 上書き不可（割り当てのラベルは共有） |
 | `agents.<新しい id>`・`developers.<共有に無い login>` | 追加不可（警告して無視。共有の toml の PR で追加する） |
+| `external_participants` | 上書き不可（fleet 外の参加名義の認可は共有。指揮役は main の承認済みの版を読む） |
 | `developers.<他の開発者>`（slots・effective の呼び出し側以外の表） | 上書き不可（警告して無視） |
 | 上記以外のキー・知らない最上位キー | 警告して無視 |
 
@@ -176,7 +177,7 @@ local を置く場所: 本体の checkout に置くと worktree 作成時に `sc
 
 - レビュー担当は PR のコードを実行しない。PR の head は worktree に取り出さずに読み、verify と pr-size は PR のチェック（CI）の結果で判断する（PR のコードはレビュー担当の秘密鍵を読めるため）
 - 通常の PR のレビューは、実装担当のスレッドが `delegate_task` でレビュー専用プロバイダーの子タスクとして委託する（`role: "review"`、権限は Codex・Claude では `auto-accept-edits`、Devin CLI では `approval-required`、worktree は独立 checkout。手順は skill `implement-issue`）。委託の子がレビュー専用プロバイダーの sandbox（ネットワークを GitHub だけに絞る権限プロファイル）を継承することを、`docs/dev-environment.md` の確認手順で確かめてから使う
-- 指揮役が立てるレビュースレッド（指揮役自身の PR・外部投入）は、従来どおりトップレベルのスレッドとして worktree を main から立てる（runbook の「レビューを始める」）
+- 指揮役が立てるレビュースレッド（指揮役自身の PR・fleet 外の作成者の PR・外部投入）は、従来どおりトップレベルのスレッドとして worktree を main から立てる（runbook の「レビューを始める」）
 - レビュースレッドは Codex のレビュー用インスタンス（`agent-team.toml` の `[agents.codex].instance.review`）で動かす。ネットワークは `api.github.com` と `github.com` だけに絞る（Codex の `network_proxy` と、レビュー担当専用の home `~/.codex-review/config.toml` の権限プロファイル `review`。T3 本体の MCP サーバーと Codex の GitHub 連携もこの home で止める。設定は `docs/dev-environment.md` の「レビュー担当の Codex」）
 - Codex のレビュースレッドは T3 の権限 `auto-accept-edits`（Codex の `workspaceWrite`）で立てる。`full-access` ではコマンドが sandbox の外で動き、ネットワークの制限が効かない。この権限では `.git` が読み取り専用になるので、PR の側のファイルは GitHub API で読む
 - Claude のレビュースレッドは Claude のレビュー用インスタンス（`agent-team.toml` の `[agents.claude].instance.review`）で動かす。skill `review-pr` をそのまま使い、使えるコマンドを読み取り系の `git` と `scripts/agent-gh review` に絞り、ネットワークを `api.github.com` と `github.com` だけに絞る。設定と確認の方法は `docs/dev-environment.md` の「レビュー担当の Claude」。確認が済むまでは使わない

@@ -95,6 +95,24 @@ Cargo 系タスクはすべて `--locked` 付き。`Cargo.lock` が更新を要�
 
 開発者ごとの上書き `agent-team.local.toml`（追跡しない。雛形は `agent-team.local.toml.example`）は本体の checkout に置くと worktree 作成時に持ち越される。worktree ごとに別の値にしたいときはその worktree に置く。上書きできる項目・できない項目の表は `docs/superpowers/specs/agent-team.md` の「開発者ごとの上書き」。重ねた結果は `scripts/agent-team-config effective <GitHub login>` で確かめられる。コミットは `.gitignore` と hk の `no_agent_team_local` ステップで止める。
 
+## GitHub へのアクセスの tier
+
+GitHub への参加経路は tier で分ける。名義の線引きでは、`agent-gh` の bot 名義が必須なのは、AI 開発チームのロール名義が要る操作だけで、dev 名義の実装 push・PR 作成、review 名義のレビュー、qa 名義の QA コメントである。AI 開発チームの役割として動くエージェントは、黙ったフォールバックを防ぐため、その役割の中では読み取りを含む GitHub 操作も `scripts/agent-gh` 経由で行う。
+
+| tier | 参加方法 | 必要な安全網 |
+|---|---|---|
+| fleet（専用フリート） | fnox 設定と age 鍵で GitHub App のインストールトークンを作る | `scripts/agent-gh` の許可リスト、verify・pr-size の push の門、ブランチ保護、必須チェック、必須レビュー |
+| sandbox（外部サンドボックス） | プラットフォーム自身の GitHub 連携を使う（Issue #1231 のロールごとの注入トークンは未提供） | ブランチ保護、必須チェック、必須レビュー。レビューと QA は、認可条件を満たす PR で fleet の bot 名義が担う |
+| collaborator（人間の共同開発者） | 自分の GitHub アカウントで `gh` を使う | ブランチ保護、必須チェック、必須レビュー。GitHub の検証済み署名付きコミットを全ブランチで必須にする ruleset |
+
+個人トークンへの黙ったフォールバック禁止（#522）は、エージェントが人間の名義で無自覚に操作することの禁止であり続ける。環境の身分を明示して使う経路とは区別する。外部 sandbox がプラットフォーム連携のアカウントで操作することと、人間の共同開発者が自分のアカウントで操作することは、この禁止に当たらない。
+
+fleet 外の作成者の PR を fleet のレビュー・QA の自動化に載せるのは、次の条件をすべて満たす PR だけである。`isCrossRepository` が `false` と明示されていること（fork ではない）、作成者の `author.login`（`gh pr view` の値）が main の承認済みの版の `agent-team.toml` の `[external_participants]` で `collaborators` か `platform_identities` に載っていること（main の版は `scripts/agent-gh dev git fetch origin` の後の `origin/main` から読む。PR の版やローカルの古い ref ではない）、`headRefName` が `agent/` で始まらないこと、hatai/Pelway の受け入れ条件のある関連 Issue がちょうど 1 つあること。fleet 外の作成者は `agent/` 以外のブランチを使う。どれかが外れた PR は、レビューにも QA にも回さず人間に確かめる。`[external_participants]` の両方が空のあいだは、fleet 外の作成者の PR を自動化に載せない。条件を通った PR でも、QA の委託と `automerge` の付与・付け直しの前に、同じ条件を最新の承認済み main と GitHub の実状態で確かめ直す。認可条件の詳細と再確認の手順は `docs/agents/command-team-details.md` の「fleet 外の作成者の PR」が正本である。
+
+条件を満たした fleet 外の作成者の PR は、指揮役が立てるレビュースレッドで扱う。指揮役と実装担当はそのブランチを引き継がず、修正は PR の作成者が行う。レビューと QA は fleet の bot 名義（`pelway-review`・`pelway-qa`）が担う。fleet 外の作成者の push には `agent-gh` の pre-push の門（verify の印・pr-size・コミット名義）が効かず、CI の必須チェックと GitHub 側のブランチ保護・必須レビューだけが安全網である。collaborator の push には、GitHub の検証済み署名付きコミットを全ブランチで必須にする ruleset が必要である。ruleset の定義と適用手順は `docs/agents/agent-rulesets.md` にある。条件を満たした fleet 外の PR でも、`automerge` の前に hatai の承認を求めるかは hatai が決める。この文書はその要否を決めない。決定として数える出典と、承認が要るときに現 head へ結び付ける確かめ方は skill `command-team` の「マージ」が正本である。指揮役は hatai の決定を確認できないときは `automerge` の判断に進まず、人間に確かめる。QA・認可の再確認・hatai の承認は指揮役が `automerge` を付けるときの条件であって、書き込み権限を持つ作成者本人が自分でマージしたり `automerge` などのラベルを操作したりすることは止めない。つまり、認可済みの作成者は fleet のレビュー・QA・承認ゲートを通らずに main へ入れうる。`[external_participants]` に名義を足す決定には、この残るリスクに対して GitHub 側で強制する方法（マージできる人の制限、QA や hatai の承認を必須にする設定など）を hatai が選ぶか、この残るリスクを hatai が受け入れるかのどちらかを含め、追加する login・どちらの一覧か・残るリスクへの選択は `agent-team.toml` が定める hatai の未編集の決定コメントに結び付ける。
+
+この表は参加方法の線引きを示す。ロールごとの注入トークンは Issue #1231 で追加予定で、現時点では提供されていない。preflight は Issue #1232 で導入中である。注入トークンの項目名と preflight の項目名は Issue #1231・#1232 のマージ後に追随する。両 PR のマージ前は、sandbox tier の現在使える経路はプラットフォーム自身の GitHub 連携だけである。
+
 ## agent-gh の push の門
 
 - `mise run verify` は `scripts/agent-verify-run` を実行する。検証を始める前に、worktree の `.pelway-verify/started/` に、開始時点の印の指紋（読めない印は inode と更新時刻の指紋、印が無ければ `none`、状態を取得できなければ `any`）と検証ごとの乱数 `verify-id` を持つ開始の記録を原子的に作る。主たる保存先に書けないときは gitdir の `pelway-verify-started/` に同じ記録を残してから失敗し、どちらにも書けないときは検査を始めず、gitdir で無効化できるときは verify のロックの下で同じ世代の印を消す。同じ世代かは、内容の指紋に加えて inode と更新時刻の指紋でも確かめるため、印の読み取り権限だけが回復しても見落とさない。無効化もできないときは、所有者ならディレクトリへの書き込み権が無くても効く chmod で印を読めない状態にする。読めない印は門が形を判定できず信用しないため、記録先を直して verify をやり直すまで push は止まる。読めない状態にもできないときは、その旨を警告して終わる。記録を残せたときだけ、その worktree の gitdir（`.git/`、linked worktree ではその gitdir）にあるロックで同じ worktree の検証を直列にし、ロックを取った時点の印の指紋でも記録してから前回の印を消し、3 グループを並列に検査する。すべて成功したときだけ `scripts/agent-verify-record` が、検証した作業ツリーの木の hash を 1 行目、開始記録と同じ `verify-id` を 2 行目に書いた印を同じ gitdir の `pelway-verify-tree` に残す。成功した検証は自分の記録と、ロック取得より前の古い記録を消し、ロック取得より後に始まった別の検証の記録は残す。掃除では自分の記録を最後に消し、ほかの掃除に失敗したときは自分の記録を残して失敗にする。失敗や中断では開始の記録が残り、門はその記録が指す世代の印と、同じ verify-id の印を止める。対象が `any` の記録は、すべての印を止める。切り詰めで通常ファイルの中身を書き換えることはせず、正規の印は unlink で消し、unlink できないときは世代を確かめたうえで chmod で読めない状態にする。通常ファイルでない・所有者や hardlink 数の違う印には触れない。印には、追跡済みのファイルは無視のパターンに当たっても入る。`.pelway-verify/` は印の木には入れない。`.devin/config.json` に skip-worktree が付いているときだけ、そのファイルは作業ツリーではなく index の内容を記録する。

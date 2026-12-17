@@ -1,6 +1,6 @@
 # Issue tracker: GitHub
 
-Issues and specs for this repo live as GitHub issues. The examples below use `gh` command names to identify issue-tracker operations. Pelway agents must execute those operations through `scripts/agent-gh <dev|review>` rather than plain `gh`; hatai's manual use of `gh` is outside that agent rule.
+Issues and specs for this repo live as GitHub issues. The examples below use `gh` command names to identify issue-tracker operations. Agents acting in AI dev team roles must execute those operations through `scripts/agent-gh` under the matching fleet role rather than plain `gh`. Human collaborators use their own GitHub accounts, and external sandboxes use their platform's GitHub integration; hatai's manual use of `gh` is outside that agent rule.
 
 ## Conventions
 
