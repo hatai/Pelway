@@ -94,11 +94,11 @@ PR #1259 round 3 の修正を反映した最終版。round 8 の最終版から�
 
 ## 実装者メモ（round 9）
 
-対象 head: 後続のコミットで記入（再署名前の手元のコミットの sha。push の後に agent-gh-resign が署名付きに付け替えるためリモートの sha は変わるが、tree は同じ）
+対象 head: f0e13cb99bda9e7db6ce97af24a5bccae1ccbfae（再署名前の手元のコミットの sha。push の後に agent-gh-resign が署名付きに付け替えるためリモートの sha は変わるが、tree は同じ）
 
 ## round 9（PR #1259 round 3）
 
-- 対象 head: 後続のコミットで記入
+- 対象 head: f0e13cb99bda9e7db6ce97af24a5bccae1ccbfae（再署名前の手元のコミット）
 - 受け取った指摘: Codex のレビュー（review 6386490625、CHANGES_REQUESTED）の must-fix 2 件と文書のずれ nit 2 件。Claude（review 6385461494）は APPROVED
 - 対応:
   - must-fix 1（実トークンの渡し方）: PR 本文「確認方法/検証」の実機手順から `PELWAY_AGENT_TOKEN=<短命トークン>` の指定を外し、配布側が環境に入れた値を `env` 経由でそのまま継承する形にした（fnox 設定の隔離と `pr view`・`git fetch` の確認は残す）。`docs/dev-environment.md` の QA 例も同じく継承する形にし、値をコマンドラインに書かない理由を明記した
@@ -106,4 +106,4 @@ PR #1259 round 3 の修正を反映した最終版。round 8 の最終版から�
   - nit（`docs/dev-environment.md` の `PELWAY_AGENT_TOKEN_FILE`）: 終了コード 3 で拒否するのは `env` プロバイダ選択時で、既定の `fnox` では変数を外して処理を続けることを明記した
   - nit（worklog の dev トークンの渡し方）: round 6 の最終版の確かめ方を実装に合わせて直し、PR 本文の同じ記述も揃えた
 - 未対応・判断待ち: なし（Claude の非ブロッキング nit・受け入れ条件 1 のマージ前実測・#1252 移管分はスコープ外）
-- 検証: 後続のコミットで記入
+- 検証: `bash scripts/tests/agent-gh.test.sh` は `ok`（`env_validation_bad_database_id` を含む。scripts/agent-gh の databaseId 数値検査を外す変異で `env_validation_bad_database_id: exit 0, want 3` と `target gh was called` が出ることを確かめた）。`TMPDIR=/dev/shm/p1231-verify-r9 BUN_INSTALL_CACHE_DIR=/dev/shm/p1231-buncache-r9 mise run verify` は exit 0（`script-test: 105 tests ok`、444.11 秒）。なお一度 `TMPDIR=/tmp/p1231-verify-r9` で回して verify-run.test.sh だけ落ちたが、これは `/tmp` が world-writable（1777）で verify-run のディレクトリ鎖検査に拒否された環境起因で、前回どおり `/dev/shm`（755）に向けた再実行で通った
