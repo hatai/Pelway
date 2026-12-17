@@ -155,3 +155,15 @@
   確かめ方: `bash scripts/tests/agent-gh-scope-docs.test.sh` で、無効時は pass / fail を投稿せず判定不能として委託元へ報告する文言を確認する
 
 外した筋: なし（round 4 のレビューで示された筋はどれも最終差分に関係する）
+
+## 実装者メモ（round 5）
+
+対象 head: 6c8e3e93b07cb6f49de45895f5daa9c029f1e312
+
+1. 詰まった箇所: 手順 4 と手順 6: `scripts/red-check HEAD --keep scripts/tests/agent-gh-scope-docs.test.sh -- bash scripts/tests/agent-gh-scope-docs.test.sh` は終了コード 1 で、round 4 の head では決定コメント・取消し・external-pr-scope・人間の判断待ちの pin が落ちることを確認した。`scripts/red-check HEAD --keep scripts/tests/conductor-watch.test.sh -- bash scripts/tests/conductor-watch.test.sh` も終了コード 1 で、fleet 外候補 PR の巡回出力の 3 件が落ちることを確認した。11:41 JST の決定が届く前に、前の決定どおり must-fix を除く通常コミット `fdd9562483e8e947a385bc6601fb882a7dcd3c1a`・`2eeb3dc022af0443a6246eb16a4ecfbb7ac05bb1` を push 済みだったため、force push と履歴の書き換えを避け、`a15ddbf53d979b4d01ef7d54da207e57bf860e64` の tree を通常コミット `e1425b303788fbce6e8adb4cd7f51cbe91b6d29e` で復元した。自動再署名で `6c8e3e93b07cb6f49de45895f5daa9c029f1e312` に付け替わった。
+2. 曖昧だった文: 「a15ddbf5 にすでに取り込まれている round 4 の認可まわりの must-fix 5 件の修正は、そのまま #1240 に含めて進める」（hatai の決定、2026-12-17 11:41 JST）
+3. 仮定と解釈: `a15ddbf5` には must-fix 5 件と `[文書のずれ]` nit 3 件への対応が一緒に入っていたため、最終 tree はその全体を復元する解釈を選んだ。nit のうち巡回検知は、通知経路だけを明記する形ではなく、本体リポジトリかつ hatai/Pelway の関連 Issue がちょうど 1 件の fleet 外 PR を巡回出力に載せ、その対象の取り方を文書化する形にした。取消しは、login を削るだけで新しい login を足さず残る login の所属一覧も変えない変更に限り、追加時の決定コメントを要しないと解釈した。
+4. 足りなかった情報・検証手段: `[external_participants]` は空のままで、実際の fleet 外 PR、external-pr-scope の実コメント、`ready_for_review` や `synchronize` の実通知を使う端到端の確認はできていない。`a15ddbf5` は最初の再署名失敗で未署名のまま履歴に残り、通常の fast-forward だけでは既存コミットへ署名を付け直せない。GitHub 側で自己マージやラベル操作をどこまで強制できるかも、この環境からは確かめていない。
+5. 改善案: `docs/agents/command-team-details.md`の「fleet 外の作成者の PR」に「external-pr-scope の投稿・読み出し・現行記録の照合を行う helper を足し、指揮役・レビュー担当・QA がコメントと Issue 本文を手で組み合わせないようにする」
+
+使ったスキル: implement-issue、receiving-code-review、write-pull-request
