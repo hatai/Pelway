@@ -1,275 +1,247 @@
-#!/usr/bin/env python3
-"""scripts/env-check <fleet|sandbox> <dev|review|qa> | collaborator
+#!/usr/bin/env bash
+# .env.schema の環境契約を確かめる preflight。秘密値は読まず、出力も項目名だけにする。
+set -u -o pipefail
 
-.env.schema に宣言した環境契約のうち、指定した tier（環境の種類）と role（役割）に必要な項目を
-開始前に検査する。不足項目の名前だけを `missing: <名前>` の行で標準出力に出し、値は出さない。
-終了コード: 0 = 不足なし、1 = 不足ありまたは schema を読めない、2 = 引数の誤り。
-"""
-import os
-import re
-import shutil
-import subprocess
-import sys
-import tomllib
-from dataclasses import dataclass
-from pathlib import Path
-
-VALID_TIERS = {"fleet", "sandbox", "collaborator"}
-VALID_ROLES = {"dev", "review", "qa"}
-META_KEYS = {
-    "tier",
-    "role",
-    "kind",
-    "path-env",
-    "path-default",
-    "config-item",
-    "age-key-item",
-    "provider-names",
+usage() {
+  cat <<'USAGE'
+usage: scripts/env-check <fleet|sandbox> <dev|review|qa>
+       scripts/env-check collaborator
+USAGE
 }
-ITEM_RE = re.compile(r"^([A-Z][A-Z0-9_]*)[ \t]*=")
-USAGE = __doc__.splitlines()[0]
+if [[ $# -eq 1 && ( $1 == -h || $1 == --help ) ]]; then usage; exit 0; fi
+if [[ $# -lt 1 || $# -gt 2 ]]; then usage >&2; exit 2; fi
+tier=$1
+role=${2:-}
+case "$tier" in
+  fleet|sandbox)
+    [[ $# -eq 2 && $role =~ ^(dev|review|qa)$ ]] || { usage >&2; exit 2; } ;;
+  collaborator)
+    [[ $# -eq 1 ]] || { usage >&2; exit 2; }
+    role=collaborator ;;
+  *) usage >&2; exit 2 ;;
+esac
 
+repo_root=$(CDPATH='' cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd) || exit 2
+schema_file=$repo_root/.env.schema
+[[ -r $schema_file ]] || { echo "env-check: .env.schema が読めません" >&2; exit 2; }
+schema_error() { echo "env-check: .env.schema の宣言が不正です: $1" >&2; exit 2; }
+tilde='~'
 
-@dataclass(frozen=True)
-class Item:
-    name: str
-    tier: str
-    role: str
-    kind: str
-    attrs: dict[str, str]
-    line: int
+# .env.schema は単純な「メタデータのコメント + 項目」の並びなので、awk で表にして bash で検査する。
+# TOML・Varlock の CLI には依存しない。
+schema_rows() {
+  awk '
+    function trim(s) { sub(/^[ \t]+/, "", s); sub(/[ \t]+$/, "", s); return s }
+    function clear() { tier=role=kind=path_env=path_default=config_item=provider_names=""; required=0 }
+    function emit(name, bad) {
+      bad = ""
+      if (tier == "" || role == "" || kind == "") bad = "tier・role・kind のメタデータが無い"
+      else if (!required) bad = "@required が無い"
+      if (bad != "") print "INVALID\034" name "\034" bad
+      else print "ITEM\034" name "\034" tier "\034" role "\034" kind "\034" path_env "\034" path_default "\034" config_item "\034" provider_names
+    }
+    BEGIN { clear() }
+    /^#/ {
+      comment = $0; sub(/^#+[ \t]*/, "", comment)
+      if (comment ~ /(^|[ \t])@required([ \t]|$)/) required = 1
+      cut = index(comment, ":")
+      if (cut > 0) {
+        key = trim(substr(comment, 1, cut - 1)); value = trim(substr(comment, cut + 1))
+        if (key == "tier") tier = value
+        else if (key == "role") role = value
+        else if (key == "kind") kind = value
+        else if (key == "path-env") path_env = value
+        else if (key == "path-default") path_default = value
+        else if (key == "config-item") config_item = value
+        else if (key == "provider-names") provider_names = value
+      }
+      next
+    }
+    /^[ \t]*$/ { clear(); next }
+    /^[A-Za-z_][A-Za-z0-9_]*[ \t]*=/ {
+      name = $0; sub(/[ \t]*=.*$/, "", name)
+      emit(name); clear()
+    }
+  ' "$schema_file"
+}
 
+declare -A ITEM_KIND=() ITEM_PATH_ENV=() ITEM_PATH_DEFAULT=() ITEM_CONFIG_ITEM=() ITEM_PROVIDER_NAMES=()
+SCHEMA_ORDER=()
+while IFS=$'\034' read -r row name a b c d e f g; do
+  [[ $row == INVALID ]] && schema_error "$name: $a"
+  [[ $row == ITEM ]] || continue
+  item_name=$name; item_tier=$a; item_role=$b; kind=$c
+  path_env=$d; path_default=$e; config_item=$f; provider_names=$g
+  key="$item_tier|$item_role|$item_name"
+  [[ -z ${ITEM_KIND[$key]+x} ]] || schema_error "$key が重複している"
+  ITEM_KIND[$key]=$kind
+  ITEM_PATH_ENV[$key]=$path_env
+  ITEM_PATH_DEFAULT[$key]=$path_default
+  ITEM_CONFIG_ITEM[$key]=$config_item
+  ITEM_PROVIDER_NAMES[$key]=$provider_names
+  SCHEMA_ORDER+=("$key")
+done < <(schema_rows)
 
-def fail(message: str, rc: int = 1) -> None:
-    print(f"env-check: {message}", file=sys.stderr)
-    sys.exit(rc)
+expand_path() {
+  case "$1" in
+    "$tilde") printf '%s\n' "$HOME" ;;
+    "$tilde/"*) printf '%s/%s\n' "$HOME" "${1#\~/}" ;;
+    *) printf '%s\n' "$1" ;;
+  esac
+}
+readable_file() { [[ -f $1 && -r $1 ]]; }
+env_nonempty() { local name=$1; [[ -v $name && -n ${!name} ]]; }
+scope_of() { local rest=${1#*|}; printf '%s|%s\n' "${1%%|*}" "${rest%%|*}"; }
 
+config_path_for() {
+  local key=$1 env_name path
+  env_name=${ITEM_PATH_ENV[$key]}
+  if [[ -n $env_name ]] && env_nonempty "$env_name"; then path=${!env_name}; else path=${ITEM_PATH_DEFAULT[$key]}; fi
+  [[ -n $path ]] || return 1
+  expand_path "$path"
+}
 
-def usage() -> None:
-    print(USAGE, file=sys.stderr)
-    print("  scripts/env-check collaborator", file=sys.stderr)
-    sys.exit(2)
+# fnox 設定から key_file・秘密が参照する provider・default_provider だけを拾う。秘密の値は読まない。
+scan_fnox_config() {
+  awk '
+    function quoted(line, key, anywhere, tmp, pattern) {
+      pattern = (anywhere ? "^.*" : "^") key "[ \t]*=[ \t]*\"[^\"]+\""
+      tmp = line
+      if (tmp !~ pattern) return ""
+      sub(pattern, "", tmp)
+      # 値はマッチした部分の最初の引用符の間にある。line 側から取り直す。
+      tmp = line
+      sub("^.*" key "[ \t]*=[ \t]*\"", "", tmp)
+      sub("\".*$", "", tmp)
+      return tmp
+    }
+    BEGIN { section = "top"; provider = ""; secret = ""; default_provider = "" }
+    {
+      line = $0; sub(/^[ \t]+/, "", line)
+      if (line ~ /^\[providers\.[^]]+\]/) {
+        section = "provider"; provider = line; sub(/^\[providers\./, "", provider); sub(/\].*$/, "", provider); secret = ""
+      } else if (line ~ /^\[secrets\][ \t]*(#.*)?$/) {
+        section = "secrets"; provider = ""; secret = ""
+      } else if (line ~ /^\[secrets\.[^]]+\]/) {
+        section = "secret"; secret = line; sub(/^\[secrets\./, "", secret); sub(/\].*$/, "", secret); gsub(/^"|"$/, "", secret); print "secret\034" secret "\034"; provider = ""
+      } else if (line ~ /^\[/) {
+        section = "other"; provider = ""; secret = ""
+      } else if (section == "provider" && provider != "") {
+        value = quoted(line, "key_file", 0); if (value != "") print "key\034" provider "\034" value
+      } else if (section == "secrets" && line ~ /^[A-Z][A-Z0-9_]*[ \t]*=[ \t]*\{/) {
+        name = line; sub(/[ \t]*=.*$/, "", name); print "secret\034" name "\034" quoted(line, "provider", 1)
+      } else if (section == "secret" && secret != "") {
+        value = quoted(line, "provider", 0); if (value != "") print "secret\034" secret "\034" value
+      } else if (section == "top") {
+        value = quoted(line, "default_provider", 0); if (value != "") default_provider = value
+      }
+    }
+    END { if (default_provider != "") print "default\034\034" default_provider }
+  ' "$1" 2>/dev/null
+}
 
+declare -A CONFIG_SCANNED=() CONFIG_READABLE=() CONFIG_DEFAULT_PROVIDER=() PROVIDER_KEY_FILE=() SECRET_PROVIDER=()
+scan_role_config() {
+  local scope=$1 path=$2 kind name value
+  [[ -z ${CONFIG_SCANNED[$scope]+x} ]] || return 0
+  CONFIG_SCANNED[$scope]=1; CONFIG_READABLE[$scope]=0
+  readable_file "$path" || return 0
+  if command -v iconv >/dev/null 2>&1 && ! iconv -f UTF-8 -t UTF-8 "$path" >/dev/null 2>&1; then return 0; fi
+  CONFIG_READABLE[$scope]=1
+  while IFS=$'\034' read -r kind name value; do
+    case "$kind" in
+      key) PROVIDER_KEY_FILE["$scope|$name"]=$value ;;
+      secret) SECRET_PROVIDER["$scope|$name"]=$value ;;
+      default) CONFIG_DEFAULT_PROVIDER[$scope]=$value ;;
+    esac
+  done < <(scan_fnox_config "$path")
+}
 
-def parse_args(argv: list[str]) -> tuple[str, str | None]:
-    if argv in (["-h"], ["--help"]):
-        print(__doc__.strip())
-        sys.exit(0)
-    if not argv:
-        usage()
-    tier = argv[0]
-    rest = argv[1:]
-    if tier not in VALID_TIERS:
-        usage()
-    if tier == "collaborator":
-        if rest:
-            usage()
-        return tier, None
-    if len(rest) != 1 or rest[0] not in VALID_ROLES:
-        usage()
-    return tier, rest[0]
+ref_config_key() {
+  local key=$1 scope ref_name ref_key
+  scope=$(scope_of "$key"); ref_name=${ITEM_CONFIG_ITEM[$key]}
+  [[ -n $ref_name ]] || schema_error "$key に config-item が無い"
+  ref_key="$scope|$ref_name"
+  [[ -n ${ITEM_KIND[$ref_key]+x} ]] || schema_error "$key の config-item が未知の項目 $ref_name を指している"
+  printf '%s' "$ref_key"
+}
+config_is_readable() {
+  local key=$1 scope path
+  scope=$(scope_of "$key"); path=$(config_path_for "$key") || return 1
+  scan_role_config "$scope" "$path"
+  [[ ${CONFIG_READABLE[$scope]} == 1 ]]
+}
+resolve_key_file() {
+  case "$2" in
+    /*) printf '%s\n' "$2" ;;
+    "$tilde"|"$tilde/"*) expand_path "$2" ;;
+    *) printf '%s/%s\n' "$(dirname -- "$1")" "$2" ;;
+  esac
+}
 
+default_age_key_path() {
+  local key=$1
+  if [[ -v XDG_CONFIG_HOME && $XDG_CONFIG_HOME == /* ]]; then
+    printf '%s/fnox/age.txt\n' "$XDG_CONFIG_HOME"
+  else
+    expand_path "${ITEM_PATH_DEFAULT[$key]}"
+  fi
+}
 
-def parse_schema(path: Path) -> list[Item]:
-    try:
-        lines = path.read_text(encoding="utf-8").splitlines()
-    except OSError as e:
-        fail(f"{path} を読めません: {e}")
-    entries: list[Item] = []
-    pending: list[str] = []
-    seen: set[tuple[str, str, str]] = set()
-    for lineno, line in enumerate(lines, 1):
-        if line.startswith("#"):
-            pending.append(line[1:].strip())
-            continue
-        if not line.strip():
-            pending = []
-            continue
-        match = ITEM_RE.match(line)
-        if match is None:
-            pending = []
-            continue
-        name = match[1]
-        attrs: dict[str, str] = {}
-        decorators: list[str] = []
-        for comment in pending:
-            if comment.startswith("@"):
-                decorators.append(comment)
-                continue
-            if ":" not in comment:
-                continue
-            key, value = comment.split(":", 1)
-            key = key.strip()
-            if key in META_KEYS:
-                attrs[key] = value.strip()
-        missing_meta = [key for key in ("tier", "role", "kind") if not attrs.get(key)]
-        if missing_meta:
-            fail(f"{path}:{lineno}: {name} に metadata {', '.join(missing_meta)} がありません")
-        if attrs["tier"] not in VALID_TIERS:
-            fail(f"{path}:{lineno}: {name} の tier が不正です")
-        if not any("@required" in d.split() for d in decorators):
-            fail(f"{path}:{lineno}: {name} に @required がありません")
-        key = (attrs["tier"], attrs["role"], name)
-        if key in seen:
-            fail(f"{path}:{lineno}: {name} が tier・role の中で重複しています")
-        seen.add(key)
-        entries.append(Item(name, attrs["tier"], attrs["role"], attrs["kind"], attrs, lineno))
-        pending = []
-    if not entries:
-        fail(f"{path}: 宣言項目がありません")
-    return entries
+age_key_is_readable() {
+  local key=$1 scope config_key config_file secret_key secret_name provider defaults provider_name key_file path
+  local -a providers=()
+  local -A seen=()
+  scope=$(scope_of "$key")
+  config_key=$(ref_config_key "$key")
+  config_file=$(config_path_for "$config_key") || return 1
+  scan_role_config "$scope" "$config_file"
+  [[ ${CONFIG_READABLE[$scope]} == 1 ]] || return 1
 
+  for secret_key in "${SCHEMA_ORDER[@]}"; do
+    [[ $secret_key == "$scope|"* && ${ITEM_KIND[$secret_key]} == fnox-secret ]] || continue
+    secret_name=${secret_key##*|}
+    [[ -v SECRET_PROVIDER["$scope|$secret_name"] ]] || continue
+    provider=${SECRET_PROVIDER["$scope|$secret_name"]:-${CONFIG_DEFAULT_PROVIDER[$scope]:-}}
+    if [[ -z $provider ]]; then provider=${ITEM_PROVIDER_NAMES[$key]%%[[:space:],]*}; fi
+    if [[ -n $provider && -z ${seen[$provider]+x} ]]; then seen[$provider]=1; providers+=("$provider"); fi
+  done
+  if (( ${#providers[@]} == 0 )); then
+    defaults=${ITEM_PROVIDER_NAMES[$key]}
+    for provider in ${defaults//,/ }; do providers+=("$provider"); done
+  fi
+  ((${#providers[@]} > 0)) || return 1
 
-def nonempty_env(name: str) -> bool:
-    return bool(os.environ.get(name))
+  for provider_name in "${providers[@]}"; do
+    key_file=${PROVIDER_KEY_FILE["$scope|$provider_name"]:-}
+    if [[ -n $key_file ]]; then path=$(resolve_key_file "$config_file" "$key_file"); else path=$(default_age_key_path "$key"); fi
+    [[ -n $path ]] && readable_file "$path" || return 1
+  done
+  return 0
+}
 
+gh_login_ok() {
+  command -v gh >/dev/null 2>&1 || return 1
+  if command -v timeout >/dev/null 2>&1; then
+    timeout 10 gh auth status --hostname github.com </dev/null >/dev/null 2>&1
+  else
+    gh auth status --hostname github.com </dev/null >/dev/null 2>&1
+  fi
+}
 
-def expand_path(value: str) -> Path:
-    return Path(os.path.expanduser(value))
-
-
-def config_path(item: Item) -> Path:
-    env_name = item.attrs.get("path-env", "")
-    value = os.environ.get(env_name) if env_name else ""
-    if not value:
-        value = item.attrs.get("path-default", "")
-    if not value:
-        fail(f"{item.name} に path-default がありません")
-    return expand_path(value)
-
-
-def read_config(item: Item) -> tuple[bool, dict]:
-    path = config_path(item)
-    try:
-        if not path.is_file() or not os.access(path, os.R_OK):
-            return False, {}
-        with path.open("rb") as f:
-            data = tomllib.load(f)
-    except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError):
-        return False, {}
-    return True, data if isinstance(data, dict) else {}
-
-
-def find_item(entries: list[Item], owner: Item, attr: str) -> Item:
-    name = owner.attrs.get(attr, "")
-    if not name:
-        fail(f"{owner.name} に {attr} がありません")
-    for item in entries:
-        if item.name == name and item.tier == owner.tier and item.role == owner.role:
-            return item
-    fail(f"{owner.name} の {attr} が指す {name} がありません")
-    raise AssertionError("unreachable")
-
-
-def metadata_names(value: str) -> list[str]:
-    return [name for name in re.split(r"[,\s]+", value.strip()) if name]
-
-
-def age_key_state(item: Item, entries: list[Item]) -> tuple[list[Path], bool]:
-    config_item = find_item(entries, item, "config-item")
-    ok, data = read_config(config_item)
-    secrets = data.get("secrets", {}) if ok else {}
-    providers = data.get("providers", {}) if ok else {}
-    provider_names = metadata_names(item.attrs.get("provider-names", ""))
-    if isinstance(secrets, dict):
-        for secret_item in entries:
-            if (secret_item.tier, secret_item.role, secret_item.kind) != (item.tier, item.role, "fnox-secret"):
-                continue
-            secret = secrets.get(secret_item.name)
-            if not isinstance(secret, dict):
-                continue
-            provider_name = secret.get("provider")
-            if isinstance(provider_name, str) and provider_name and provider_name not in provider_names:
-                provider_names.append(provider_name)
-
-    default = item.attrs.get("path-default", "")
-    if not provider_names:
-        fail(f"{item.name} に provider-names がありません")
-    if not default:
-        fail(f"{item.name} に path-default がありません")
-
-    base = config_path(config_item).parent
-    paths = []
-    missing_provider = False
-    for provider_name in provider_names:
-        provider = providers.get(provider_name) if isinstance(providers, dict) else None
-        key_file = provider.get("key_file") if isinstance(provider, dict) else None
-        if ok and provider_name and not isinstance(provider, dict):
-            missing_provider = True
-        if not isinstance(key_file, str) or not key_file:
-            config_home = Path(os.environ.get("XDG_CONFIG_HOME", ""))
-            key_file = str(config_home / "fnox" / "age.txt") if config_home.is_absolute() else default
-        path = expand_path(key_file)
-        if not path.is_absolute():
-            path = base / path
-        paths.append(path)
-    return paths, missing_provider
-
-
-def readable_file(path: Path) -> bool:
-    return path.is_file() and os.access(path, os.R_OK)
-
-
-def item_missing(item: Item, entries: list[Item], cache: dict[str, bool]) -> bool:
-    if item.name in cache:
-        return cache[item.name]
-    kind = item.kind
-    if kind in {"env-var", "env-token"}:
-        missing = not nonempty_env(item.name)
-    elif kind == "fnox-config-file":
-        ok, _ = read_config(item)
-        missing = not ok
-    elif kind == "age-key-file":
-        paths, missing_provider = age_key_state(item, entries)
-        missing = missing_provider or any(not readable_file(path) for path in paths)
-    elif kind == "fnox-secret":
-        config_item = find_item(entries, item, "config-item")
-        age_item = find_item(entries, item, "age-key-item")
-        config_missing = item_missing(config_item, entries, cache)
-        age_missing = item_missing(age_item, entries, cache)
-        ok, data = read_config(config_item)
-        secrets = data.get("secrets", {}) if ok else {}
-        missing = config_missing or age_missing or not isinstance(secrets, dict) or item.name not in secrets
-    elif kind == "gh-login":
-        gh = shutil.which("gh")
-        if gh is None:
-            missing = True
-        else:
-            try:
-                result = subprocess.run(
-                    [gh, "auth", "status", "--hostname", "github.com"],
-                    stdin=subprocess.DEVNULL,
-                    stdout=subprocess.DEVNULL,
-                    stderr=subprocess.DEVNULL,
-                    timeout=10,
-                    check=False,
-                )
-                missing = result.returncode != 0
-            except (OSError, subprocess.TimeoutExpired):
-                missing = True
-    else:
-        fail(f"{item.name} の kind {kind} は未知です")
-    cache[item.name] = missing
-    return missing
-
-
-def main() -> int:
-    tier, role = parse_args(sys.argv[1:])
-    schema = Path(__file__).resolve().parent.parent / ".env.schema"
-    entries = parse_schema(schema)
-    selected_role = role if role is not None else "collaborator"
-    selected = [item for item in entries if item.tier == tier and item.role == selected_role]
-    if not selected:
-        fail(f".env.schema に tier={tier} role={selected_role} の宣言がありません")
-    cache: dict[str, bool] = {}
-    missing = [item.name for item in selected if item_missing(item, entries, cache)]
-    if missing:
-        for name in missing:
-            print(f"missing: {name}")
-        return 1
-    print("env-check: ok")
-    return 0
-
-
-if __name__ == "__main__":
-    sys.exit(main())
+missing=0
+for key in "${SCHEMA_ORDER[@]}"; do
+  [[ $key == "$tier|$role|"* ]] || continue
+  item_name=${key##*|}; ok=1
+  case "${ITEM_KIND[$key]}" in
+    env-var|env-token) env_nonempty "$item_name" && ok=0 ;;
+    fnox-config-file) config_is_readable "$key" && ok=0 ;;
+    age-key-file) age_key_is_readable "$key" && ok=0 ;;
+    fnox-secret) config_is_readable "$(ref_config_key "$key")" && ok=0 ;;
+    gh-login) gh_login_ok && ok=0 ;;
+    *) schema_error "$item_name の kind が未知です: ${ITEM_KIND[$key]}" ;;
+  esac
+  if (( ok != 0 )); then printf 'missing: %s\n' "$item_name"; missing=1; fi
+done
+(( missing == 0 )) || exit 1
+printf 'env-check: ok\n'

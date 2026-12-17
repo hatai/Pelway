@@ -51,7 +51,7 @@ mise bootstrap    # 上の1〜3を順に実行
 
 リポジトリの `.env.schema` は、AI 開発チームが作業を始める前に必要な環境項目を宣言した環境契約である。形式は Varlock の env-spec に合わせ、項目には `@required` と `@sensitive` を付ける。ファイルの存在や gh ログインのような環境変数以外の要件は、`PELWAY_DEV_FNOX_CONFIG_FILE` や `PELWAY_COLLABORATOR_GH_LOGIN` のような論理項目名で宣言し、コメントの `kind` メタデータで確かめ方を指定する。`PELWAY_DEV_APP_ID` など `scripts/agent-gh` が実際に読む項目は、fnox の項目名と同じ名前で宣言する。
 
-preflight は tier（環境の種類）を自動判定しない。利用者が tier を明示し、agent の tier では role（役割）も指定する。不足があれば `missing: <項目名>` の行だけを出力し、終了コード 1 で止まる。秘密値・トークン値・fnox に保存した値は出力しない。fnox の秘密は復号せず、設定ファイルを TOML として読み、項目名と age 鍵ファイルの存在だけを確かめる。age 鍵は schema の `provider-names` と、実際の設定で対象 role の秘密が参照する provider に絞る。provider が `key_file` を持てばそのパス（相対パスは fnox 設定ファイルからのパス）、持たなければ fnox の既定（`$XDG_CONFIG_HOME/fnox/age.txt`、未設定なら `~/.config/fnox/age.txt`）を使う。
+preflight は tier（環境の種類）を自動判定しない。利用者が tier を明示し、agent の tier では role（役割）も指定する。実装は bash で、Varlock の CLI には依存しない。不足があれば `missing: <項目名>` の行だけを出力し、終了コード 1 で止まる。秘密値・トークン値・fnox に保存した値は出力しない。fnox の名前は、対応する role の設定ファイルが UTF-8 として読めることだけで判定し、`fnox get` は呼ばない。fleet の age 鍵は、設定ファイルの中で対象 role の秘密が実際に参照する provider だけを調べる。秘密が provider を指定しないときは、設定の `default_provider`、それも無ければ schema の `provider-names` を使う。対象の秘密が 1 件も設定ファイルに無いときは、鍵の置き場所を決める手掛かりが無いため schema の `provider-names` を使う。provider が `key_file` を持てばそのパス（相対パスは fnox 設定ファイルからのパス）、持たなければ fnox の既定（`$XDG_CONFIG_HOME/fnox/age.txt`、未設定なら `~/.config/fnox/age.txt`）を使う。age 鍵ファイルは通常ファイルとして読み取り可能なことだけを見る。preflight は fnox のグローバル設定を読み込んでマージしない。age 鍵の provider 解決は、setup が作るような `[providers.<名前>]`・`[secrets]`・`[secrets.<名前>]` の単純な代入を読むもので、fnox 本体の TOML 解釈を再実装するものではない。
 
 ```bash
 mise run env-check -- fleet dev          # 専用マシンで実装担当を始める前
@@ -64,10 +64,12 @@ mise run env-check -- collaborator       # 人間の共同開発者が始める�
 | tier | 対象 | セットアップ |
 |---|---|---|
 | `fleet` | 専用マシン | dev / review は `scripts/setup/agent-accounts.sh` で fnox 設定と age 鍵を作る。QA は「QA 担当の GitHub App（pelway-qa）」の手順で `~/.config/pelway-agent-qa/fnox.toml` と age 鍵を作り、QA を呼ぶ環境では `PELWAY_AGENT_FNOX_CONFIG` にその fnox 設定のパスを渡す |
-| `sandbox` | Daytona・VM Bridge・Devin Cloud など | role ごとの GitHub App installation token を環境変数 `PELWAY_DEV_INSTALLATION_TOKEN`・`PELWAY_REVIEW_INSTALLATION_TOKEN`・`PELWAY_QA_INSTALLATION_TOKEN` のどれかに注入する。現行の `scripts/agent-gh` はまだ fnox だけを読むため、この宣言は env トークンプロバイダ（Issue #1231）と揃えるための仮の契約である。変数名は Issue #1231 の実装結果で見直し、agent-gh 本体が注入トークンを使うには同 Issue の実装が必要 |
+| `sandbox` | Daytona・VM Bridge・Devin Cloud など | dev・review は role ごとの fnox 設定ファイルを既定の場所に置くか、対応する `PELWAY_AGENT_FNOX_CONFIG`・`PELWAY_AGENT_FNOX_CONFIG_REVIEW` で場所を渡す。qa は `PELWAY_AGENT_FNOX_CONFIG` に qa 用の fnox 設定のパスを渡す。preflight は設定ファイルが読めることだけを見る。ロールごとの installation token を環境変数へ注入する経路は Issue #1231 の範囲で、この tier の要件にはしない |
 | `collaborator` | 人間の共同開発者 | `gh auth login` で自分の GitHub アカウントにログインする。preflight は `gh auth status --hostname github.com` の成否だけを見て、トークンやアカウント情報を表示しない |
 
-`env-check` は `mise run verify` に含めない。CI には fnox の秘密も注入トークンも無く、verify のたびに失敗するためである。作業を始めるスレッドは、自分の tier と role で個別に実行する。
+この表は preflight の対象ごとのセットアップであり、GitHub への参加経路の線引きを定める表ではない。sandbox 全体ではプラットフォーム自身の GitHub 連携も使えるが、AI 開発チームの role として `scripts/agent-gh` を使う作業を始めるときは、対象 role の fnox 設定が要る。
+
+`env-check` は `mise run verify` に含めない。CI には role ごとの fnox 設定も秘密も無く、verify のたびに失敗するためである。作業を始めるスレッドは、自分の tier と role で個別に実行する。
 
 ## 日常のタスク（mise tasks）
 
