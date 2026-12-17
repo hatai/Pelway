@@ -35,7 +35,7 @@ slint = { version = "=1.18.1", default-features = false, features = [
     "compat-1-18",
 ] }
 # スクロールイベントを送り込むための要素 API と、CPU 時間の計測。
-i-slint-backend-testing = "=1.18.1"
+i-slint-backend-testing = "=1.19.1"
 libc = "0.2"
 
 [features]

@@ -31,6 +31,6 @@ slint-build = "=1.18.1"
 
 [dev-dependencies]
 # テスト用の backend（窓を開かない）。
-i-slint-backend-testing = "=1.18.1"
+i-slint-backend-testing = "=1.19.1"
 # 結合テスト（tests/live.rs）が実サーバーを立てるためのサーバー実体。
 pelway-http = { path = "../pelway-http", version = "0.0.0" }
