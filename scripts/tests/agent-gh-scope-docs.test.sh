@@ -44,6 +44,11 @@ check invariants_scope docs/agents/invariants.md \
   'エージェントが人間の名義で無自覚に操作しない' \
   '環境の身分を明示して使う経路とは区別する' \
   'agent-gh.test.sh:dev_mints_token`・`review_mints_token`・`dev_git_identity`・`qa_comment_posts'
+check invariants_external_pr_safety docs/agents/invariants.md \
+  '`[external_participants]` に名義を足す、または所属一覧を変える決定の内容は、本文先頭の marker を持つ hatai 作・未編集のコメントに限り' \
+  'login を削るだけで残る login の所属も変えない取消しは追加の決定を要しない' \
+  '現行の external-pr-scope に一致し、違っていれば判定を取り直す' \
+  '人間の再開判断が無ければ立てない'
 
 # dev-environment は 3 tier の参加方法と、#1231/#1232 との未同期の扱いを示す。
 check dev_environment_tiers docs/dev-environment.md \
@@ -68,13 +73,19 @@ check dev_environment_tiers docs/dev-environment.md \
 
 check external_participants_list agent-team.toml \
   '[external_participants]' \
+  '同じ login を両方の一覧に入れない' \
   'collaborators = []' \
   'platform_identities = []' \
   'main の承認済みの版を読む' \
-  '作成者が `hatai` で未編集（`created_at` と `updated_at` が同じ）の決定コメント' \
-  'Issue の timeline の `labeled` イベントの `actor.login` が `hatai` の `ready-for-agent`' \
-  'その後に `unlabeled` の無いものだけである' \
-  '指揮役とレビュー担当はその作成者と actor を確かめる' \
+  '`<!-- external-participants-add login=<login> list=<collaborators|platform_identities> -->` の形で' \
+  '未編集（`created_at` と `updated_at` が同じ）のコメントだけである' \
+  'または base と head で所属する一覧が変わる login ごとにそのコメントがちょうど 1 件要る' \
+  'その login の head 側の所属一覧は、そのコメントの list とちょうど一致する' \
+  '対象 Issue に現在 `ready-for-agent` のラベルがあることを確かめる' \
+  '対象 Issue に `ready-for-agent` が無い' \
+  'ラベルは hatai がその Issue を受け入れた証拠にとどめ' \
+  'login を削るだけで、新しい login を足さず残る login の所属一覧も変えない変更は、認可を狭める取り消し' \
+  '指揮役とレビュー担当は、コメントの作成者と未編集であること' \
   'GitHub 側で強制する方法' \
   'fleet のレビュー・QA・承認ゲートを通らない残るリスク' \
   'この残るリスクを hatai が受け入れるか'
@@ -93,21 +104,38 @@ check external_pr_flow .agents/skills/command-team/SKILL.md \
   'レビューと QA は fleet の bot 名義（`pelway-review`・`pelway-qa`）が担う' \
   '書き込み権限を持つ作成者本人が自分でマージしたり `automerge` などのラベルを操作したりすることは止めない' \
   '`agent-team.toml` の `[external_participants]` を変える PR では、名義の追加の根拠を' \
-  '作成者が `hatai` で未編集（`created_at` と `updated_at` が同じ）の決定コメント' \
-  'Issue の timeline の `labeled` イベントの `actor.login` が `hatai` の `ready-for-agent`' \
-  'その後に `unlabeled` の無いものだけである'
+  '`<!-- external-participants-add login=<その login> list=<collaborators|platform_identities> -->` の形で' \
+  'または base と head で所属する一覧が変わる login ごとに' \
+  'その login の head 側の所属一覧が、そのコメントの list とちょうど一致することを確かめる' \
+  '対象 Issue に現在 `ready-for-agent` のラベルがあることを確かめる' \
+  '対象 Issue に `ready-for-agent` が無い' \
+  'ラベルは hatai がその Issue を受け入れた証拠にとどめ' \
+  'login を削るだけで、新しい login を足さず残る login の所属一覧も変えない変更は、認可を狭める取り消し'
 check review_pr_external_participants .agents/skills/review-pr/SKILL.md \
+  'その変更を求める Issue `<Issue 番号>` か対象 PR `<N>` のコメントで' \
   'fleet 外の作成者の PR では、`closingIssuesReferences` のうち `repository.owner.login` が `hatai`、`repository.name` が `Pelway` の Issue がちょうど 1 件あり' \
-  'fleet 外の作成者の PR で、hatai/Pelway の候補が 0 件・2 件以上、または対象 Issue に `## 受け入れ条件` が無いときは' \
   '認可・レビュー・QA は同じ対象 Issue の受け入れ条件を使う' \
+  'fleet 外の作成者の PR で、hatai/Pelway の候補が 0 件・2 件以上' \
+  'external-pr-scope の現行記録を確かめる' \
+  'repos/hatai/Pelway/issues/<N>/comments --jq' \
+  '`error: external-pr-scope invalid`' \
+  '`Scope:` の行は fleet 外の作成者の PR だけに書き' \
   '`agent-team.toml` の `[external_participants]` を変える PR では' \
-  '作成者が `hatai` で未編集（`created_at` と `updated_at` が同じ）の決定コメント' \
-  'Issue の timeline の `labeled` イベントの `actor.login` が `hatai` の `ready-for-agent`' \
-  'その後に `unlabeled` の無いものだけである'
+  '`<!-- external-participants-add login=<その login> list=<collaborators|platform_identities> -->` の形で' \
+  'または base と head で所属する一覧が変わる login ごとに' \
+  'その login の head 側の所属一覧が、そのコメントの list とちょうど一致することを確かめる' \
+  '対象 Issue に現在 `ready-for-agent` のラベルがあることを確かめる' \
+  '対象 Issue に `ready-for-agent` が無い' \
+  'ラベルは hatai がその Issue を受け入れた証拠にとどめ' \
+  'login を削るだけで、新しい login を足さず残る login の所属一覧も変えない変更は、認可を狭める取り消し'
 check qa_external_issue_selection docs/agents/qa-checklist.md \
   'fleet 外の作成者の PR では、`closingIssuesReferences` のうち `repository.owner.login` が `hatai`、`repository.name` が `Pelway` の Issue がちょうど 1 件ある' \
-  'fleet 外の作成者の PR で、hatai/Pelway の候補が 0 件・2 件以上、または対象 Issue に `## 受け入れ条件` が無いときは不合格とする' \
   '認可・レビュー・QA は同じ対象 Issue の受け入れ条件を使う' \
+  'fleet 外の作成者の PR で、hatai/Pelway の候補が 0 件・2 件以上' \
+  'external-pr-scope の現行記録が有効であることを確かめる' \
+  '`external-pr-scope invalid` を報告する' \
+  'external-pr-scope が無効なために受け入れ条件を現 head に結び付けられないときは不合格ではなく判定不能' \
+  '`Scope: external-pr issue=<N> record=<コメント ID>` の行があり' \
   '他リポジトリの Issue の番号を `hatai/Pelway` の同じ番号の Issue と読み替えない'
 check dev_environment_external_pr docs/dev-environment.md \
   '条件を満たした fleet 外の作成者の PR は、指揮役が立てるレビュースレッドで扱う'
@@ -128,6 +156,7 @@ check external_pr_details docs/agents/command-team-details.md \
   '認可・レビュー・QA は同じ対象 Issue の受け入れ条件を使う' \
   '`synchronize` の通知から再レビューへ進む' \
   '通知の `head_sha` が PR の現在の head と同じこと' \
+  'fleet 外の候補 PR の変化キーに head の SHA を含めて出力する' \
   '`scripts/agent-gh dev git log --format=%H --no-merges <RHEAD>..<HEAD> ^origin/main`' \
   '現在の head に向けた委託も未完了のレビュースレッドも無いことを確かめてから' \
   '前の head の完了済みのレビュースレッドは新規起動を止めない' \
@@ -140,6 +169,16 @@ check external_pr_details docs/agents/command-team-details.md \
   'QA の委託の直前と、`automerge` の初回の付与・付け直しの直前に、1 の条件を最新の承認済み main と GitHub の実状態でもう一度確かめる' \
   '指揮役と実装担当はブランチを引き継がず' \
   'レビュー委託記録は fleet の運用記録として `pelway-dev` 名義で PR に残す' \
+  '### 対象 Issue と受け入れ条件の版の記録（external-pr-scope）' \
+  '<!-- external-pr-scope head=<SHA> issue=<N> -->' \
+  '同じ水準の見出しでは `受け入れ条件` で始まる見出し（例: `## 受け入れ条件への追記`）が続く限りその節も含め' \
+  'marker では `head`・`issue` の順に半角空白 1 つで並べ、ほかの属性を置かない' \
+  '現行記録は、その条件に合うコメントのうちコメント ID が最大の 1 件とする' \
+  '判定に書かれた `record` が現行記録のコメント ID と一致し' \
+  '### レビューを立てる前の人間の判断待ちの確認' \
+  'PR `<M>` と対象 Issue `<N>` に `needs-human` が付いていないこと' \
+  '解消済みと記録されていない人間の判断待ちが無いこと' \
+  '人間の判断待ちは、対象の `needs-human` が外れるか、後の巡回記録に解消と書かれた時点で解消済みとする' \
   '書き込み権限を持つ作成者本人が自分でマージしたり `automerge` などのラベルを操作したりすることは止めない'
 check runbook_external_pr_finish docs/agents/grokbot-runbook.md \
   '指揮役自身の PR または fleet 外の作成者の PR なら「マージ」へ' \
@@ -154,11 +193,11 @@ check runbook_external_pr_finish docs/agents/grokbot-runbook.md \
   '必須チェックを確かめ直してから同じ判定をやり直す' \
   '「マージの条件」の QA 待ちの判定は現在の head で行う' \
   '`synchronize` の通知では再レビューの判定に進む' \
-  '現在の head と同じ SHA の QA 合格コメントが出てから skill `command-team` の「マージ」に進む' \
-  '巡回スクリプトの状態検出は `agent/` で始まるブランチの PR だけを拾う' \
-  'fleet 外の作成者の PR は巡回ではチェックを再照合せず' \
-  '`pull_request` の `opened`・`ready_for_review`・`synchronize` の通知と verify の `workflow_run` 成功の通知を使う' \
-  '次の巡回は fleet 外の作成者の PR のチェックを拾わないため、この再照合の待ち先にしない'
+  '新しくレビューを立てる前に人間の判断待ちの確認を通す' \
+  '「レビューを立てる前の人間の判断待ちの確認」を確かめ' \
+  'fleet 外の作成者で本体リポジトリかつ hatai/Pelway の関連 Issue がちょうど 1 件の PR の変化' \
+  '正しい記録が無ければ新しく残してから新しいレビュースレッドを 1 回だけ立て直す' \
+  '現在の head と同じ SHA の QA 合格コメントが出てから skill `command-team` の「マージ」に進む'
 
 # 各 skill は、素の gh を使わない決まりが fleet の役割に対するもので、
 # 人間や外部 sandbox の明示的な名義の利用を禁止する意味ではないと読める。
@@ -177,8 +216,7 @@ check security_review_scope .agents/skills/security-review/SKILL.md \
 check pr_watch_scope .agents/skills/pr-watch/SKILL.md \
   'この skill を AI 開発チームの役割として使うとき' \
   '黙ったフォールバックを許す意味ではない' \
-  '`pr-digest` の既定は fleet 向けに `scripts/agent-gh dev` を呼ぶ設定で' \
-  '外部 sandbox ではその環境が明示した名義を使うコマンドを `PR_DIGEST_GH` に指定して使う' \
+  '`PR_DIGEST_GH` に指定して使う' \
   'fleet 外での待ち方まで fleet の bot 名義に縛らない'
 
 if ((${#failures[@]})); then

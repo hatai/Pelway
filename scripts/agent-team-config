@@ -161,6 +161,12 @@ def check_external_participants(doc):
     for name in ep:
         if name not in ("collaborators", "platform_identities"):
             err(f"{key}.{name}", "知らない fleet 外の参加名義のキー")
+    if all(
+        isinstance(ep.get(name), list) and all(isinstance(x, str) for x in ep[name])
+        for name in ("collaborators", "platform_identities")
+    ):
+        if set(ep["collaborators"]) & set(ep["platform_identities"]):
+            err(key, "collaborators と platform_identities の両方にある login がある")
 
 
 def limit_table(key, t, use, agents, wants):

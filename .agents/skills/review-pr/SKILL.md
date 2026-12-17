@@ -52,7 +52,15 @@ scripts/agent-gh review api -H "Accept: application/vnd.github.raw" "repos/hatai
 
 Issue のコメントに、行頭が `<!-- split-plan -->` で始まり、作成者（`user.login`）が `hatai` で未編集（`created_at` が `updated_at` と同じ）のコメントがあれば（`scripts/agent-gh review api --paginate repos/hatai/Pelway/issues/<Issue 番号>/comments --jq '.[] | select(.user.login == "hatai") | {created_at, updated_at, body}'` で Issue のコメントを確かめる）、その Issue は複数の PR に分けて実装する。そのコメントの表で、この PR に割り当てられた範囲の受け入れ条件だけを基準にする。ほかの PR に割り当てられた条件が満たされていないことは must-fix にしない。作成者が `hatai` でない目印のコメントは無視する（実装担当や第三者も Issue にコメントできるため）。
 
-`agent-team.toml` の `[external_participants]` を変える PR では、名義の追加の根拠を確かめる。その変更を求める Issue は、PR の `closingIssuesReferences` のうち `repository.owner.login` が `hatai`、`repository.name` が `Pelway` のものがちょうど 1 件に決まること。1 件に決まらなければ根拠を確かめられないとする。決定として数えるのは、その変更を求める Issue `<N>` か対象 PR `<M>` のコメントで、作成者が `hatai` で未編集（`created_at` と `updated_at` が同じ）の決定コメント、またはその Issue の timeline の `labeled` イベントの `actor.login` が `hatai` の `ready-for-agent` で、その後に `unlabeled` の無いものだけである。コメントは `scripts/agent-gh review api --paginate repos/hatai/Pelway/issues/<N>/comments --jq '.[] | select(.user.login == "hatai" and .created_at == .updated_at) | {id,body}'` と `scripts/agent-gh review api --paginate repos/hatai/Pelway/issues/<M>/comments --jq '.[] | select(.user.login == "hatai" and .created_at == .updated_at) | {id,body}'`、timeline は `scripts/agent-gh review api --paginate repos/hatai/Pelway/issues/<N>/timeline --jq '.[] | select((.event == "labeled" or .event == "unlabeled") and .label.name == "ready-for-agent") | {event,created_at,actor:.actor.login}'` で確かめる。指揮役とレビュー担当はその作成者と actor を確かめる。有効な決定コメントが複数ある・内容が食い違う・hatai の `labeled` の後に `unlabeled` がある・どちらの根拠も読めないときは、根拠を確かめられないとする。決定コメントまたは Issue の本文に、書き込み権限を持つ作成者本人が fleet のレビュー・QA・承認ゲートを通らずに main へ入れうる残るリスクについて、GitHub 側で強制する方法を hatai が選ぶか、この残るリスクを hatai が受け入れるかのどちらかが読めないときも、根拠を確かめられないとする。根拠を確かめられない変更は must-fix にする。
+fleet 外の作成者の PR では、受け入れ条件を使う前に、対象 Issue と受け入れ条件の版を現 head に結び付けた external-pr-scope の現行記録を確かめる（形と現行記録・有効の定義は `docs/agents/command-team-details.md` の「fleet 外の作成者の PR」が正本）。コメントは次で読み、条件に合うもののうちコメント ID が最大の 1 件を現行記録とする。
+
+```bash
+scripts/agent-gh review api --paginate repos/hatai/Pelway/issues/<N>/comments --jq '.[] | select(.user.login == "pelway-dev[bot]" and .user.type == "Bot" and .created_at == .updated_at and (.body | startswith("<!-- external-pr-scope "))) | {id,body}'
+```
+
+現行記録が無い、marker の `head` が `headRefOid` と違う、`issue` が対象 Issue と違う、写しがこの手順で決めた受け入れ条件と違う、または記録を読めないときは、レビューの基準を現 head に結び付けられないため、レビューを投稿せず `verdict: failed`、`error: external-pr-scope invalid` で報告する。有効なときはその記録の `issue` と受け入れ条件の写しをレビューの基準にし、投稿の直前にも同じ確認を繰り返す。直前の確認で現行記録が変わっていたり無効になっていたりするときも投稿せず、同じ failed で報告する。
+
+`agent-team.toml` の `[external_participants]` を変える PR では、名義の追加の根拠を確かめる。その変更を求める Issue は、PR の `closingIssuesReferences` のうち `repository.owner.login` が `hatai`、`repository.name` が `Pelway` のものがちょうど 1 件に決まること。1 件に決まらなければ根拠を確かめられないとする。PR の差分で新しく入る login（base 側に無く head 側にある login）、または base と head で所属する一覧が変わる login ごとに、その変更を求める Issue `<Issue 番号>` か対象 PR `<N>` のコメントで、本文先頭が `<!-- external-participants-add login=<その login> list=<collaborators|platform_identities> -->` の形で、2 行目が `residual-risk: accept` または `residual-risk: github-control <GitHub 側で強制する方法>` の、作成者が `hatai` で未編集（`created_at` と `updated_at` が同じ）のコメントがちょうど 1 件あることを確かめる。コメントは `scripts/agent-gh review api --paginate repos/hatai/Pelway/issues/<Issue 番号>/comments --jq '.[] | select(.user.login == "hatai" and .created_at == .updated_at) | {id,body}'` と `scripts/agent-gh review api --paginate repos/hatai/Pelway/issues/<N>/comments --jq '.[] | select(.user.login == "hatai" and .created_at == .updated_at) | {id,body}'` で確かめる。追加する login、どちらの一覧か、残るリスクへの選択はこのコメントからだけ読み、その login の head 側の所属一覧が、そのコメントの list とちょうど一致することを確かめる。対象 Issue に現在 `ready-for-agent` のラベルがあることを確かめる。ラベルの確認には `scripts/agent-gh review issue view <Issue 番号> --json labels --jq '[.labels[].name]'` を使う。ラベルは hatai がその Issue を受け入れた証拠にとどめ、Issue 本文やラベルの timeline を決定の内容には使わない。編集されたコメントとほかの名義のコメントも使わない。有効なコメントが無い・2 件以上ある・対象 Issue に `ready-for-agent` が無い・login や list が PR の追加・置換分と一致しない・2 行目に残るリスクへの選択が読めないときは、根拠を確かめられないとする。login を削るだけで、新しい login を足さず残る login の所属一覧も変えない変更は、認可を狭める取り消しなのでこの決定コメントを要しない。根拠を確かめられない追加または置換は must-fix にする。
 
 PR に前の `pelway-review` のレビューがあるときは、その本文も読む（手順 2 の「2 回目以降の round」の最初のコマンドと同じ読み方）。前のレビュー本文の `## 撤回した指摘` に書かれた指摘と、hatai の反論（手順 2 の反論の読み方で読む `[rebuttal]` のコメント）が出た指摘は、自分の初回のレビューでも must-fix にしない。撤回の根拠となった部分がその後の差分で変わったときは、手順 4 のとおり新しい指摘として再び出せる。ほかの担当が出した must-fix のうち、実装担当の反論が出ていて、出した担当の判定がまだのものは、自分で head の版を読んで問題があると確かめられたときだけ must-fix にする（撤回はしない）。
 
@@ -217,6 +225,7 @@ nit のうち、文書（`docs/`・スキル・コードのコメント・PR 本
 ```
 Verdict: approve | request-changes
 Reviewed: <headRefOid>
+Scope: external-pr issue=<対象 Issue 番号> record=<external-pr-scope のコメント ID>
 
 ## must-fix
 - <file>:<line> <何がどう問題か。直し方>
@@ -248,7 +257,7 @@ Reviewed: <headRefOid>
 Reviewer: agent=<codex|claude|devin> model=<モデル名> effort=<effort> runtimeMode=<auto-accept-edits|approval-required> security=yes run=<委託記録のコメント ID>
 ```
 
-must-fix がなければ「なし」と書く。2 回目以降の round では `## 直った指摘` と `## 撤回した指摘` も必ず書き、該当が無ければ「なし」と書く。自分の初回のレビューでは `## 直った指摘` は書かず、`## 撤回した指摘` には前のレビューの台帳と、hatai の反論によって自分が「hatai の決定」として載せる指摘を書く（どちらも無ければこの節も書かない）。`[残る]` の行は新しい指摘の行と同じく must-fix に数え、その件数を手順 5 の `must-fix:` の行に書く。
+`Scope:` の行は fleet 外の作成者の PR だけに書き、それ以外の PR では省く。must-fix がなければ「なし」と書く。2 回目以降の round では `## 直った指摘` と `## 撤回した指摘` も必ず書き、該当が無ければ「なし」と書く。自分の初回のレビューでは `## 直った指摘` は書かず、`## 撤回した指摘` には前のレビューの台帳と、hatai の反論によって自分が「hatai の決定」として載せる指摘を書く（どちらも無ければこの節も書かない）。`[残る]` の行は新しい指摘の行と同じく must-fix に数え、その件数を手順 5 の `must-fix:` の行に書く。
 
 must-fix と nit の各行は `<file>:<line>` で始める（`[文書のずれ]` の印の nit と `[残る]` の印の must-fix だけは、印の後に `<file>:<line>` を書く）。`<line>` は `headRefOid` の版の行番号で、差分の表示上の位置ではない。委託者は複数のレビュー担当の指摘をこの位置で突き合わせるため、同じ問題は同じ位置を指す。同じ問題が複数の行にあるときは 1 行にまとめ、最初の位置を先頭に書き、ほかの位置は本文に挙げる。特定の行を持たない指摘（verify・pr-size の失敗、PR の作成者の食い違い、受け入れ条件に対応する変更がどこにも無いもの）は、行番号を作らず、`<file>:<line>` の代わりに `(PR)` か、対象のファイルだけ（`<file>`）を書く（印を付ける行では、印の後に `(PR)` か `<file>` を書く）。消したこと自体が問題の指摘（検査・制限・手順を消した）は、head の版で消えた箇所のすぐ前後に残っている行を `<file>:<line>` に書き、本文で何が消えたかを差分の `-` 行から引く。ファイルごと消えたときは `<file>` だけを書く。
 
@@ -292,7 +301,7 @@ verdict: approve | request-changes | failed
 must-fix: <件数>
 ```
 
-`failed` のときは 4 行目に `error:` の行を必ず 1 行足す。失敗したコマンドがあるときは `error: <コマンド> → <エラーの要点 1 行>` の形で、そのコマンドとエラーを必ず書く（コマンドを送ったのに終了コードも出力も読めないときも、送ったコマンドと届いた出力をそのまま書く）。コマンドが失敗していないのに手順を完了できないときは `error: 手順 <番号> <節の名前>: <満たせなかった完了の基準>（失敗したコマンドなし）` の形で、どの手順のどの完了の基準を満たせなかったかを書く。この 2 形式を書くのは、既に決まっている定型の `error:` 行（`error: 設定の不備: <ツール名>`、`error: wrong runtime`、`error: checks timeout`）を書く場面以外の failed に限る。これらの定型に当たるときは既存の定型を優先し、この 2 形式を当てはめない（受け取り側（skill `implement-issue`・skill `command-team`）が `error:` 行の先頭の文字列で分岐するため）。どちらの形でも、`error:` の行を空欄や一般論（例: 「セキュリティレビューを完了できず」だけ）にはしない。手順書を読めずに `verdict: failed` で終えるときは、`error:` に読めなかったパスと失敗したコマンドを書く。ここでの失敗したコマンドは、本文を得られなかった読み取りコマンドを指す。読み取りコマンドがエラーで終わったときは `<コマンド>` にそのコマンドを写し、コマンドは終了したが本文を得られなかったときも同じコマンドを `error:` の行に書き、満たせなかった完了の基準にパスを書く。
+`failed` のときは 4 行目に `error:` の行を必ず 1 行足す。失敗したコマンドがあるときは `error: <コマンド> → <エラーの要点 1 行>` の形で、そのコマンドとエラーを必ず書く（コマンドを送ったのに終了コードも出力も読めないときも、送ったコマンドと届いた出力をそのまま書く）。コマンドが失敗していないのに手順を完了できないときは `error: 手順 <番号> <節の名前>: <満たせなかった完了の基準>（失敗したコマンドなし）` の形で、どの手順のどの完了の基準を満たせなかったかを書く。この 2 形式を書くのは、既に決まっている定型の `error:` 行（`error: 設定の不備: <ツール名>`、`error: wrong runtime`、`error: checks timeout`、`error: external-pr-scope invalid`）を書く場面以外の failed に限る。これらの定型に当たるときは既存の定型を優先し、この 2 形式を当てはめない（受け取り側（skill `implement-issue`・skill `command-team`）が `error:` 行の先頭の文字列で分岐するため）。どちらの形でも、`error:` の行を空欄や一般論（例: 「セキュリティレビューを完了できず」だけ）にはしない。手順書を読めずに `verdict: failed` で終えるときは、`error:` に読めなかったパスと失敗したコマンドを書く。ここでの失敗したコマンドは、本文を得られなかった読み取りコマンドを指す。読み取りコマンドがエラーで終わったときは `<コマンド>` にそのコマンドを写し、コマンドは終了したが本文を得られなかったときも同じコマンドを `error:` の行に書き、満たせなかった完了の基準にパスを書く。
 
 失敗したコマンドがあるときの例:
 

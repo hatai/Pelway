@@ -59,10 +59,19 @@ assign_label = ""
 # fleet 外の作成者の PR を fleet のレビュー・QA の自動化に載せてよい GitHub login。
 # login は `gh pr view --json author` の `author.login` と同じ表記で書く。
 # collaborators は人間の共同開発者、platform_identities は外部 sandbox の
-# プラットフォーム連携の名義。空配列は「該当なし」。名義の追加は hatai の決定に
-# 基づく main への PR で行う。決定として数えるのは、その変更を求める Issue か対象 PR にある、作成者が `hatai` で未編集（`created_at` と `updated_at` が同じ）の決定コメント、
-# または Issue の timeline の `labeled` イベントの `actor.login` が `hatai` の `ready-for-agent` で、その後に `unlabeled` の無いものだけである。
-# 指揮役とレビュー担当はその作成者と actor を確かめる。名義を足す決定には、
+# プラットフォーム連携の名義。同じ login を両方の一覧に入れない。空配列は「該当なし」。名義の追加は hatai の決定に
+# 基づく main への PR で行う。決定として数えるのは、その変更を求める Issue か対象 PR にある、本文先頭が
+# `<!-- external-participants-add login=<login> list=<collaborators|platform_identities> -->` の形で、2 行目が
+# `residual-risk: accept` または `residual-risk: github-control <GitHub 側で強制する方法>` の、作成者が `hatai` で
+# 未編集（`created_at` と `updated_at` が同じ）のコメントだけである。PR の差分で新しく入る login（base 側に無く
+# head 側にある login）、または base と head で所属する一覧が変わる login ごとにそのコメントがちょうど 1 件要る。
+# その login の head 側の所属一覧は、そのコメントの list とちょうど一致する。
+# 対象 Issue に現在 `ready-for-agent` のラベルがあることを確かめる。ラベルは hatai がその Issue を受け入れた証拠にとどめ、
+# Issue 本文やラベルの timeline を追加する名義と残るリスクへの判断の内容には使わない。編集されたコメントとほかの名義のコメントも使わない。
+# login を削るだけで、新しい login を足さず残る login の所属一覧も変えない変更は、認可を狭める取り消しなのでこの決定コメントを要しない。
+# 有効なコメントが無い・2 件以上ある・対象 Issue に `ready-for-agent` が無い・login や list が追加・置換分と一致しない・
+# 残るリスクへの選択が読めないときは、追加の根拠を確かめられないとする。
+# 指揮役とレビュー担当は、コメントの作成者と未編集であること、login・list・残るリスクへの選択を確かめる。
 # 書き込み権限を持つ作成者本人が自分でマージしたり `automerge` などのラベルを
 # 操作したりして fleet のレビュー・QA・承認ゲートを通らない残るリスクについて、GitHub 側で強制する方法
 # （マージできる人の制限、QA や hatai の承認を必須にする設定など）を

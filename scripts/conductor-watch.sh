@@ -136,7 +136,7 @@ while true; do
   if printf '%s' "$iat" > "$D/issues-at"; then PELWAY_WATCH_ISSUES_AT="$iat"; else PELWAY_WATCH_ISSUES_AT=""; fi
   export PELWAY_WATCH_THREADS_AT PELWAY_WATCH_ISSUES_AT
   scripts/agent-gh dev issue list --state all --limit "$IL" --json number,state,labels > "$D/issues.json" 2>/dev/null || rm -f "$D/issues.json"
-  scripts/agent-gh dev pr list --state all --limit "$PL" --json number,state,isDraft,headRefName,reviewDecision,statusCheckRollup > "$D/prs.json" 2>/dev/null || rm -f "$D/prs.json"
+  scripts/agent-gh dev pr list --state all --limit "$PL" --json number,state,isDraft,headRefName,headRefOid,reviewDecision,statusCheckRollup,author,isCrossRepository,closingIssuesReferences > "$D/prs.json" 2>/dev/null || rm -f "$D/prs.json"
   # ラベルイベント（issues/events は PR のラベルイベントも含む）。付け外しの裏付け検査
   # （runbook の「1. 役割と触ってよい範囲」）に使う。取得に失敗したらファイルを消す
   # （python 側で取得失敗と扱い、前回の処理済み ID を保つ）。
@@ -382,11 +382,24 @@ for t in threads:
             print(f"THREAD stalled-45m {tid} {(t.get('title') or '')[:40]}", flush=True)
     else:
         cur["since"].pop(tid, None)
+def fleet_external_candidate(pr):
+    if (pr.get("author") or {}).get("login") == "app/pelway-dev": return False
+    if pr.get("isCrossRepository") is not False: return False
+    refs = pr.get("closingIssuesReferences") or []
+    ours = [r for r in refs if isinstance(r, dict)
+            and ((r.get("repository") or {}).get("owner") or {}).get("login") == "hatai"
+            and (r.get("repository") or {}).get("name") == "Pelway"]
+    return len(ours) == 1
+
 for pr in prs:
-    if not pr["headRefName"].startswith("agent/"): continue
+    external = fleet_external_candidate(pr)
+    if not (pr.get("headRefName") or "").startswith("agent/") and not external: continue
     ch = {(c.get("name") or c.get("context")): (c.get("conclusion") or c.get("state") or c.get("status") or "") for c in (pr.get("statusCheckRollup") or [])}
     v = ",".join(f"{k}={ch[k]}" for k in sorted(ch) if k and ("verify" in k or "pr-size" in k))
     key = f"{pr['state']}|draft={pr['isDraft']}|review={pr.get('reviewDecision')}|{v}"
+    if external:
+        sep = "" if key.endswith("|") else ","
+        key = f"{key}{sep}sha={(pr.get('headRefOid') or '')[:7]}"
     n = str(pr["number"]); cur["prs"][n] = key
     if prev is not None and prev["prs"].get(n) != key and (n in prev["prs"] or pr["state"] == "OPEN"):
         print(f"PR #{n} {pr['headRefName']} {key}", flush=True)

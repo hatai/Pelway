@@ -135,27 +135,23 @@
 
 ## 失敗の筋の見直し（round 5）
 
-変化あり（理由: round 4 の nit で、fleet 外の PR のチェック再照合を巡回が担うように読めること、`pr-digest` の既定が fleet の名義を呼ぶことが skill 本文から読めないこと、関連 Issue の候補数の条件文の範囲が fleet 外の PR に閉じていないことが示された）。追加した筋は「失敗の筋（round 5 の最終）」に残す。
+変化あり（理由: round 4 のレビューで、Issue 本文やラベルの timeline だけでは名義追加と残るリスクへの hatai の決定内容を固定できないこと、削除だけの取消しまで追加時の決定に阻まれること、同じ head のまま対象 Issue や受け入れ条件が変わるとレビュー・QA・キュー投入の基準がずれること、`synchronize`・`ready_for_review` から人間の判断待ちを見ずに再レビューへ進むことが示された）。追加した筋は「失敗の筋（round 5 の最終）」に残す。
 
 ## 失敗の筋（round 5 の最終）
 
-- 失敗の筋: fleet 外の PR の必須チェックを次の巡回で再照合できるように読み、現行の巡回が `agent/` のブランチだけを拾うため通知だけでは進むべき確認が止まる
-  確かめ方: `bash scripts/tests/agent-gh-scope-docs.test.sh` で、巡回の状態検出が `agent/` のブランチだけであること、fleet 外の PR では `pull_request` の通知と verify の `workflow_run` 成功の通知を使い、次の巡回を再照合の待ち先にしない文言を確認する
-- 失敗の筋: fleet 外の環境でも `pr-digest` が fleet の bot 名義でだけ使う道具と読め、外部 sandbox が明示した名義で PR の状態を読めない
-  確かめ方: 同じテストで、`pr-digest` の既定が fleet 向けの `scripts/agent-gh dev` で、外部 sandbox では明示した名義のコマンドを `PR_DIGEST_GH` に指定する文言を確認する
-- 失敗の筋: hatai/Pelway の関連 Issue の候補数と受け入れ条件の欠落を不合格・must-fix とする文の範囲が開いており、fleet 内の PR まで同じ条件で止めると読める
-  確かめ方: 同じテストで、レビューと QA の両方の文が `fleet 外の作成者の PR で、` で始まる文言を確認する
+- 失敗の筋: 名義追加の根拠を Issue 本文やラベルの timeline に置き、本文の編集や actor の偽装で、追加する login・一覧・残るリスクへの判断を hatai の決定に見せかける
+  確かめ方: `bash scripts/tests/agent-gh-scope-docs.test.sh` で、本文先頭の `external-participants-add` marker を持つ hatai 作・未編集コメントだけを決定内容に使い、PR の追加・置換分との一致と削除だけの取消しの例外を確認する文言を確かめる
+- 失敗の筋: login を `collaborators` から `platform_identities` へ移す変更を新しい login の追加と見なさず、人間の共同開発者とプラットフォーム連携の名義の区別を hatai の決定なしに変える。同じ login を両方の一覧に残し、どちらの名義として扱うかも曖昧にする
+  確かめ方: `bash scripts/tests/agent-gh-scope-docs.test.sh` で、base と head で所属する一覧が変わる login に決定コメントを要し、同じ login を両方の一覧に入れない文言を確かめる。`bash scripts/tests/agent-team-config.test.sh` で、両方の一覧に同じ login がある設定が検証で失敗することを確かめる
+- 失敗の筋: 同じ head のまま `closingIssuesReferences` や Issue の受け入れ条件が変わり、レビュー・QA・`automerge` が別々の基準を現 head の判定として使う
+  確かめ方: 同じテストで、external-pr-scope が対象 head・対象 Issue・受け入れ条件の写しを結び付け、レビューと QA の `Scope:` と現行記録の一致を確かめる文言を確認する
+- 失敗の筋: external-pr-scope の読み取り先やプレースホルダを Issue・PR で取り違え、正しい記録があってもレビューが常に invalid になる、または別のコメントを現行記録にする
+  確かめ方: 同じテストで、review-pr が対象 PR のコメントを読み、無効時は投稿せず `error: external-pr-scope invalid` で返す文言を確認する
+- 失敗の筋: `synchronize` や `ready_for_review` の通知だけを見て、PR・Issue の `needs-human` や記録済みの人間の判断待ちが残るまま新しいレビューを立てる
+  確かめ方: 同じテストで、新しいレビューの前にラベル・patrol-state・巡回記録を確かめ、判断待ちが解消していなければ立てない文言を確認する
+- 失敗の筋: 巡回が `agent/` のブランチだけを見て、認可候補の fleet 外 PR の変化を通知の代わりの出力に載せない
+  確かめ方: `bash scripts/tests/conductor-watch.test.sh` で、本体リポジトリかつ hatai/Pelway の関連 Issue がちょうど 1 件の fleet 外 PR を出し、fork と関連 Issue の無い PR を出さないことを確かめる
+- 失敗の筋: QA では external-pr-scope 無効を fail と扱い、正しい記録を残す前の不合格が現 head の判定として残る
+  確かめ方: `bash scripts/tests/agent-gh-scope-docs.test.sh` で、無効時は pass / fail を投稿せず判定不能として委託元へ報告する文言を確認する
 
-外した筋: なし（round 5 の対応は round 4 の nit の範囲だけ）
-
-## 実装者メモ（round 5）
-
-対象 head: fdd9562483e8e947a385bc6601fb882a7dcd3c1a
-
-1. 詰まった箇所: 手順 6: round 5 指示の前提は head `d49518d1de94df1cc621fae831149f7ac0bf17f6` だったが、実際には移管済み must-fix を含む未署名コミット `a15ddbf53d979b4d01ef7d54da207e57bf860e64` が既に remote にあった。force push・履歴の書き換えが禁止のため、`a15ddbf53` を履歴に残したまま通常コミットで逆方向に戻し、最終差分を nit 3 件に限定した。
-2. 曖昧だった文: 「コードのロジックは触らない。直すのは上の 3 件の文書（と、それに合わせて必要になる wording pin・作業ログ・PR 本文の該当箇所）だけ。」（round 5 の指示）
-3. 仮定と解釈: 「コードのロジックは触らない」は最終 diff にコードのロジック変更を残さない意味と解釈し、中間コミット `a15ddbf53` の取消しは新しい実装ではなく誤って先行 push された変更の除去と見なした。fleet 外 PR を巡回で拾う拡張は行わず、現行コードで使える通知経路を明記する方を選んだ。
-4. 足りなかった情報・検証手段: `a15ddbf53` を残したまま進めてよいかの明示は無かったが、force push 禁止と fast-forward 条件から逆方向の通常コミット以外に最終差分を nit に戻す方法が無かった。fleet 外 PR の通知は実イベントではなく payload と runbook の記述で確認した。
-5. 改善案: `.agents/skills/implement-issue/SKILL.md` の「6. 検査してコミットし、行数を確かめてから push する」に「修正指示の前提 head と現 head が違うときは、履歴を残したまま最終差分を指示の範囲に戻すか、指示元に確認するかを先に記録する」を足す。
-
-使ったスキル: implement-issue、receiving-code-review、write-pull-request
+外した筋: なし（round 4 のレビューで示された筋はどれも最終差分に関係する）
