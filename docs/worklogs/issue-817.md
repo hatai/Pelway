@@ -65,3 +65,7 @@ codex の round 3 レビュー（head 446e8ef0）の must-fix から、次の筋
 5. 改善提案: 生 HTTP の結合試験が各ファイルで似た送信手順を持つので、Host を正しく付ける共通の試験クレートか手順に寄せると、入口の検査を変えたときの機械的な置き換えが要らなくなる。
 6. TDD の履歴: red は `cors_config_origin_syntax_accepts_ipv6_and_rejects_bad_port_and_brackets`・`host_outside_loopback_allowlist_is_rejected`・`responses_vary_by_origin_even_without_origin`・`preflight_no_content_has_no_content_length` の 4 件（`cargo test -p pelway-http --test cors` で 8 passed / 4 failed）。green は同コマンドで 12 passed。clippy の `too_many_arguments` は `Admission` に束ねて解消。使った seam は既存の生 HTTP integration test seam。
 7. 使ったスキル: implement-issue, tdd, write-pull-request。
+
+## 分割（round 3 のあと）
+
+pr-size の上限に収めるため server 側（PR-1 = 本 PR）と client 統合（PR-2）に分割した。`default_serve_uses_default_origins_when_env_is_absent`・`preflight_no_content_has_no_content_length`・`responses_vary_by_origin_even_without_origin` の 3 試験は client 統合の wire 挙動の確認として PR-2 にあり、round 3 メモの試験名・件数は分割前の全体を指す。
