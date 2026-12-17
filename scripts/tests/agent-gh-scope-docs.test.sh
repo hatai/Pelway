@@ -47,6 +47,7 @@ check invariants_scope docs/agents/invariants.md \
 check invariants_external_pr_safety docs/agents/invariants.md \
   '`[external_participants]` に名義を足す、または所属一覧を変える決定の内容は、対象 PR のコメントで本文先頭の marker を持つ hatai 作・未編集のものに限り' \
   'login を削るだけで残る login の所属も変えない取消しは追加の決定を要しない' \
+  '追加・置換ではその login を main で最後に取り消した時点より後の対象 PR のコメントに限り、時点を確かめられなければ根拠にしない' \
   '現行の external-pr-scope に一致し、違っていれば判定を取り直す' \
   '人間の再開判断が無ければ立てない'
 
@@ -81,12 +82,17 @@ check external_participants_list agent-team.toml \
   '対象 Issue のコメントやほかの PR のコメントは使わない' \
   '`<!-- external-participants-add login=<login> list=<collaborators|platform_identities> -->` の形で' \
   '未編集（`created_at` と `updated_at` が同じ）のコメントだけである' \
-  'または base と head で所属する一覧が変わる login ごとにそのコメントがちょうど 1 件要る' \
+  'または base と head で所属する一覧が変わる login ごとに、そのコメントのうち次の時点条件に合うものがちょうど 1 件要る' \
   'その login の head 側の所属一覧は、そのコメントの list とちょうど一致する' \
   '対象 Issue に現在 `ready-for-agent` のラベルがあることを確かめる' \
   '対象 Issue に `ready-for-agent` が無い' \
   'ラベルは hatai がその Issue を受け入れた証拠にとどめ' \
   'login を削るだけで、新しい login を足さず残る login の所属一覧も変えない変更は、認可を狭める取り消し' \
+  'その login を main で最後に取り消した時点より後に作られたものだけとする。調べるのは PR の base ではなく現在の main の履歴である' \
+  'first-parent 履歴を新しい順にたどり、各コミットとその first parent のこのファイルを比べ' \
+  'どちらにも含まれない状態へ変わった最初のコミットを最新の取り消しとする' \
+  'GitHub 上で結び付く merged PR がちょうど 1 件あり' \
+  '`created_at` が取り消し時点より後のものだけを数え、取り消し時点より前のものと取り消し時点と同時刻のものは数えない。取り消しを PR と `merged_at` に結び付けられないとき' \
   '指揮役とレビュー担当は、コメントの作成者と未編集であること' \
   'GitHub 側で強制する方法' \
   'fleet のレビュー・QA・承認ゲートを通らない残るリスク' \
@@ -114,7 +120,9 @@ check external_pr_flow .agents/skills/command-team/SKILL.md \
   '対象 Issue に現在 `ready-for-agent` のラベルがあることを確かめる' \
   '対象 Issue に `ready-for-agent` が無い' \
   'ラベルは hatai がその Issue を受け入れた証拠にとどめ' \
-  'login を削るだけで、新しい login を足さず残る login の所属一覧も変えない変更は、認可を狭める取り消し'
+  'login を削るだけで、新しい login を足さず残る login の所属一覧も変えない変更は、認可を狭める取り消し' \
+  'そのうち時点条件に合うものがちょうど 1 件あることを確かめる' \
+  'その login を main で最後に取り消した時点より後に作られたものだけを数え、時点を確かめられないときは根拠を確かめられないとする'
 check review_pr_external_participants .agents/skills/review-pr/SKILL.md \
   'login ごとに、対象 PR `<N>` のコメントで' \
   '対象 Issue `<Issue 番号>` のコメントやほかの PR のコメントは使わない' \
@@ -134,7 +142,9 @@ check review_pr_external_participants .agents/skills/review-pr/SKILL.md \
   '対象 Issue に現在 `ready-for-agent` のラベルがあることを確かめる' \
   '対象 Issue に `ready-for-agent` が無い' \
   'ラベルは hatai がその Issue を受け入れた証拠にとどめ' \
-  'login を削るだけで、新しい login を足さず残る login の所属一覧も変えない変更は、認可を狭める取り消し'
+  'login を削るだけで、新しい login を足さず残る login の所属一覧も変えない変更は、認可を狭める取り消し' \
+  'そのうち時点条件に合うものがちょうど 1 件あることを確かめる' \
+  'その login を main で最後に取り消した時点より後に作られたものだけを数え、時点を確かめられないときは根拠を確かめられないとする'
 check qa_external_issue_selection docs/agents/qa-checklist.md \
   'fleet 外の作成者の PR では、`closingIssuesReferences` のうち `repository.owner.login` が `hatai`、`repository.name` が `Pelway` の Issue がちょうど 1 件ある' \
   '認可・レビュー・QA は同じ対象 Issue の受け入れ条件を使う' \

@@ -192,3 +192,14 @@
 5. 改善案: `docs/agents/command-team-details.md`の「fleet 外の作成者の PR」に「`external-participants-add` の対象 PR への結び付けと login・list・残るリスクへの選択を機械的に検査する helper を足し、指揮役とレビュー担当が API 応答を手で組み合わせないようにする」
 
 使ったスキル: implement-issue、receiving-code-review、write-pull-request
+
+## 失敗の筋の見直し（round 7）
+
+変化あり（理由: round 6 のレビューで、対象 PR に限定しても、その PR に残る取消し前の決定が、main での取り消し後の再追加・置換の根拠に使えることが示された）。追加した筋は「失敗の筋（round 7 の最終）」に残す。
+
+## 失敗の筋（round 7 の最終）
+
+- 失敗の筋: 同じ login を追加する未マージ PR に取消し前の `external-participants-add` の決定が残り、main でその login を外した後でも、hatai の新しい決定なしに再追加・置換の審査を通す
+  確かめ方: `bash scripts/tests/agent-gh-scope-docs.test.sh` で、追加・置換に使う決定コメントをその login を main で最後に取り消した時点より後に作られたものに限り、時点を確かめられなければ根拠にしない文言を確かめる
+
+外した筋: なし（round 6 のレビューで示された筋は最終差分に関係する）

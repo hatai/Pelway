@@ -64,8 +64,12 @@ assign_label = ""
 # `<!-- external-participants-add login=<login> list=<collaborators|platform_identities> -->` の形で、2 行目が
 # `residual-risk: accept` または `residual-risk: github-control <GitHub 側で強制する方法>` の、作成者が `hatai` で
 # 未編集（`created_at` と `updated_at` が同じ）のコメントだけである。対象 Issue のコメントやほかの PR のコメントは使わない。PR の差分で新しく入る login（base 側に無く
-# head 側にある login）、または base と head で所属する一覧が変わる login ごとにそのコメントがちょうど 1 件要る。
+# head 側にある login）、または base と head で所属する一覧が変わる login ごとに、そのコメントのうち次の時点条件に合うものがちょうど 1 件要る。
 # その login の head 側の所属一覧は、そのコメントの list とちょうど一致する。
+# 追加・置換に使う決定コメントは、その login を main で最後に取り消した時点より後に作られたものだけとする。調べるのは PR の base ではなく現在の main の履歴である。
+# 現在の main の first-parent 履歴を新しい順にたどり、各コミットとその first parent のこのファイルを比べ、その login が `collaborators`・`platform_identities` のどちらかに含まれる状態からどちらにも含まれない状態へ変わった最初のコミットを最新の取り消しとする。
+# そのコミットに GitHub 上で結び付く merged PR がちょうど 1 件あり、その `merged_at` を取り消し時点とする。該当する取り消しが無ければこの時点条件は要らない。
+# 決定コメントの `created_at` と取り消し時点は GitHub API の UTC 時刻で比べる。`created_at` が取り消し時点より後のものだけを数え、取り消し時点より前のものと取り消し時点と同時刻のものは数えない。取り消しを PR と `merged_at` に結び付けられないとき、最新の取り消しの有無や時点を確かめられないときは、その login の追加・置換の根拠を確かめられないとする。
 # 対象 Issue に現在 `ready-for-agent` のラベルがあることを確かめる。ラベルは hatai がその Issue を受け入れた証拠にとどめ、
 # Issue 本文やラベルの timeline を追加する名義と残るリスクへの判断の内容には使わない。編集されたコメントとほかの名義のコメントも使わない。
 # login を削るだけで、新しい login を足さず残る login の所属一覧も変えない変更は、認可を狭める取り消しなのでこの決定コメントを要しない。
