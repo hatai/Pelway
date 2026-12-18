@@ -497,7 +497,7 @@ def detect_revert(pr, merged_by_number, merged_by_sha, merged_titles, repo):
         sha = match.group(1).lower()
         target = merged_by_sha.get(sha)
         if target is None and len(sha) < 40:
-            matches = [number for full, number in merged_by_sha.items() if full.startswith(sha)]
+            matches = valid_cause_numbers([number for full, number in merged_by_sha.items() if full.startswith(sha)], pr, merged_by_number)
             target = matches[0] if len(matches) == 1 else None
         if target is not None:
             commit_numbers.append(target)
@@ -507,15 +507,15 @@ def detect_revert(pr, merged_by_number, merged_by_sha, merged_titles, repo):
     quoted = re.match(r'\s*Revert\s+"(.+)"\s*$', title, re.IGNORECASE)
     if quoted:
         quoted_title = re.sub(r"\s*\(#\d+\)\s*$", "", quoted.group(1)).strip()
-        title_matches = list(merged_titles.get(quoted_title, []))
+        title_matches = valid_cause_numbers(list(merged_titles.get(quoted_title, [])), pr, merged_by_number)
         if len(title_matches) == 1: title_numbers = title_matches
         paren = re.search(r"\s*\(#(\d{1,10})\)\s*$", quoted.group(1))
         if paren: paren_numbers = [int(paren.group(1))]
         evidence.append({"rule": "revert-title", "text": outcome_text_clip(title)})
     rollback_refs, rollback_numbers, rollback_evidence = rollback_reference_targets(text, pr, merged_by_number, repo)
     evidence.extend(rollback_evidence)
-    resolved_numbers = valid_cause_numbers(standard_numbers + commit_numbers + paren_numbers, pr, merged_by_number)
-    direct_numbers = resolved_numbers or valid_cause_numbers(title_numbers, pr, merged_by_number)
+    resolved_numbers = valid_cause_numbers(standard_numbers + commit_numbers, pr, merged_by_number)
+    direct_numbers = resolved_numbers or valid_cause_numbers(paren_numbers, pr, merged_by_number) or valid_cause_numbers(title_numbers, pr, merged_by_number)
     cause_prs = sorted(set(direct_numbers + rollback_numbers))
     standard = bool(standard_matches or commit_matches or quoted)
     is_candidate = bool(

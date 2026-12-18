@@ -263,6 +263,7 @@ pulls.extend([
     outcome_pull(256, "2026-11-12T03:00:00Z", "yank された crate を更新して失敗を解消", body="Closes #171", head="agent/171-yanked-crate"),
     outcome_pull(258, "2026-11-13T02:00:00Z", "共通部品を変える"),
     outcome_pull(259, "2026-11-13T03:00:00Z", "共通部品を変える"),
+    outcome_pull(288, "2026-11-13T02:30:00Z", 'Revert "共通部品を変える"'),
     outcome_pull(257, "2026-11-14T01:00:00Z", "表示の回帰を修正", body="Closes #172", head="agent/172-display-fix"),
     outcome_pull(264, "2026-11-15T01:00:00Z", "依存の版を元に戻す"),
     outcome_pull(265, "2026-11-16T01:00:00Z", "評価データを追加", body="PR #258 を未取り込みでマージして main を壊したインシデントを記録する。", head="agent/180-fix-eval-data"),
@@ -279,7 +280,7 @@ pulls.extend([
     outcome_pull(283, "2026-11-15T10:00:00Z", "外部の変更を元に戻す", body="other/tool-#153 より前の状態に戻す"),
     outcome_pull(284, "2026-11-15T11:00:00Z", "Revert external output", body="other/tool.#153 を rollback"),
     outcome_pull(285, "2026-11-15T12:00:00Z", "外部起因の入力の失敗を直す", body="other/tool-#158 の修正"),
-    outcome_pull(286, "2026-11-15T13:00:00Z", 'Revert "共通部品を変える (#259)"', body="Reverts hatai/Pelway#259"),
+    outcome_pull(286, "2026-11-15T13:00:00Z", 'Revert "共通部品を変える (#258)"', body="Reverts hatai/Pelway#259"),
     outcome_pull(287, "2026-11-15T14:00:00Z", 'Revert "共通部品を変える"'),
     outcome_pull(273, "2026-11-13T10:00:00Z", "計測の置き方を変える"),
     outcome_pull(274, "2026-11-13T11:00:00Z", "作業記録の置き方を変える"),
@@ -396,7 +397,7 @@ write("comments-127.json", [
     comment(127, 902, DEV_BOT, "2026-11-17T08:00:00Z", round1),
     comment(127, 903, DEV_BOT, "2026-11-17T09:00:00Z", round2, updated="2026-11-17T09:30:00Z"),
 ])
-for number in (135, 136, 137, 138, 139, 140, 141, 142, 144, 145, 146, 147, 148, 149, 150, 153, 154, 155, 156, 157, 158, 159, 160, 161, 162, 163, 164, 165, 166, 167, 168, 169, 170, 171, 172, 173, 174, 175, 176, 250, 251, 252, 253, 254, 255, 256, 257, 258, 259, 261, 262, 263, 264, 265, 266, 267, 268, 269, 270, 271, 272, 273, 274, 275, 276, 277, 279, 280, 281, 282, 283, 284, 285, 286, 287):
+for number in (135, 136, 137, 138, 139, 140, 141, 142, 144, 145, 146, 147, 148, 149, 150, 153, 154, 155, 156, 157, 158, 159, 160, 161, 162, 163, 164, 165, 166, 167, 168, 169, 170, 171, 172, 173, 174, 175, 176, 250, 251, 252, 253, 254, 255, 256, 257, 258, 259, 261, 262, 263, 264, 265, 266, 267, 268, 269, 270, 271, 272, 273, 274, 275, 276, 277, 279, 280, 281, 282, 283, 284, 285, 286, 287, 288):
     write(f"reviews-{number}.json", [])
     write(f"comments-{number}.json", [])
 write("reviews-143.json", [])
@@ -408,7 +409,7 @@ for number in (143, 144, 145, 146, 147):
 write("files-143.json", [])
 for number in list(range(122, 177)):
     write(f"timeline-{number}.json", [])
-for number in (250, 251, 252, 253, 254, 255, 256, 257, 258, 259, 261, 262, 263, 264, 265, 266, 267, 268, 269, 270, 271, 272, 273, 274, 275, 276, 277, 279, 280, 281, 282, 283, 284, 285, 286, 287):
+for number in (250, 251, 252, 253, 254, 255, 256, 257, 258, 259, 261, 262, 263, 264, 265, 266, 267, 268, 269, 270, 271, 272, 273, 274, 275, 276, 277, 279, 280, 281, 282, 283, 284, 285, 286, 287, 288):
     write(f"timeline-{number}.json", [])
 def tl_event(kind, when, eid):
     return {"event": kind, "created_at": when, "id": eid}
@@ -447,6 +448,7 @@ write("files-270.json", [{"filename": "scripts/fallback.sh", "status": "modified
 write("files-271.json", [{"filename": "scripts/mustfix.sh", "status": "modified"}])
 write("files-286.json", [])
 write("files-287.json", [])
+write("files-288.json", [])
 write("files-272.json", [{"filename": "scripts/input.sh", "status": "modified"}])
 write("files-273.json", [{"filename": "scripts/mustfix.sh", "status": "modified"}])
 write("files-274.json", [{"filename": "docs/worklogs/issue-900.md", "status": "modified"}])
@@ -547,7 +549,7 @@ run_extract_range 2026-11-10 2026-11-30 "$ROOT/out-prestart.json"
 prestart_rc=$?
 check "extract exits 0" test "$rc" -eq 0
 check "pre-start extraction exits 0" test "$prestart_rc" -eq 0
-check "selects PRs created, pushed, reviewed or QAed in the range" jqok '.prs | map(.number) == [123,124,125,126,127,128,129,130,131,134,135,136,137,138,139,140,141,142,143,144,145,146,147,148,149,150,153,154,155,156,158,159,160,161,162,163,164,165,166,167,168,169,170,171,172,173,174,175,176,250,251,252,253,254,255,256,257,258,259,261,262,263,264,265,266,267,268,269,270,271,272,273,274,275,276,277,279,280,281,282,283,284,285,286,287]'
+check "selects PRs created, pushed, reviewed or QAed in the range" jqok '.prs | map(.number) == [123,124,125,126,127,128,129,130,131,134,135,136,137,138,139,140,141,142,143,144,145,146,147,148,149,150,153,154,155,156,158,159,160,161,162,163,164,165,166,167,168,169,170,171,172,173,174,175,176,250,251,252,253,254,255,256,257,258,259,261,262,263,264,265,266,267,268,269,270,271,272,273,274,275,276,277,279,280,281,282,283,284,285,286,287,288]'
 check "excludes PRs with activity only outside the period" jqok '([.prs[].number] | index(132) == null) and ([.prs[].number] | index(133) == null)'
 check "marks out-of-period reviews and QA in a mixed PR" jqok '.prs[] | select(.number == 134) | .rounds[0].reviews[0].in_period == true and .qa_verdicts[0].in_period == true'
 check "does not count out-of-period activity in a mixed PR" jqok '.prs[] | select(.number == 134) | .in_period_round_count == 1 and ([.rounds[].reviews[] | select(.in_period == false)] | length == 1) and ([.qa_verdicts[] | select(.in_period == false)] | length == 1)'
@@ -653,7 +655,7 @@ check "collects only merged bug investigation report PRs in the range" jqok '.bu
 check "keeps the report body at merge time" jqok '.bug_investigations[0].report_body == "merge-time report body 0000000000000000000000000000000000000087"'
 check "detects an unmarked PR by the added report file" jqok '.bug_investigations[2].number == 142 and (.bug_investigations[2].report_paths | index("docs/worklogs/bugs/unmarked-report/report.md") != null) and (.bug_investigations[2].report_paths | length == 2) and (.bug_investigations[2].report_bodies["docs/worklogs/bugs/second-report/report.md"] | contains("merge-time report body"))'
 check "keeps the investigation body and link for classification" jqok '.bug_investigations[0].url == "https://github.com/hatai/Pelway/pull/135" and (.bug_investigations[0].body | contains("Part of #710"))'
-check "extracts outcome schema and merged denominator" jqok '.schema_version == 3 and .outcomes.merged_pr_count == 42 and .outcomes.fix_forward_window_days == 3 and .outcomes.counting == "llm-judged-remediation-events-in-period"'
+check "extracts outcome schema and merged denominator" jqok '.schema_version == 3 and .outcomes.merged_pr_count == 43 and .outcomes.fix_forward_window_days == 3 and .outcomes.counting == "llm-judged-remediation-events-in-period"'
 check "exposes a manual Japanese rollback as a revert candidate with a cause hint" jqok '.outcomes.candidates[] | select(.pr == 251) | .candidate_type == "revert" and .candidate_cause_prs == [250] and .attribution_hint == "explicit-reference"'
 check "exposes an unattributed rollback title as a candidate" jqok '.outcomes.candidates[] | select(.pr == 264) | .candidate_type == "revert" and .candidate_cause_prs == [] and .attribution_hint == "unattributed"'
 check "keeps rewind prevention as a judge candidate" jqok '.outcomes.candidates[] | select(.pr == 267) | .candidate_type == "revert" and .candidate_cause_prs == []'
@@ -677,7 +679,8 @@ check "does not resolve cross-repository references as local causes" jqok '.outc
 check "does not resolve decorated cross-repository rollback or fix references" jqok '(.outcomes.candidates[] | select(.pr == 283) | .candidate_type == "revert" and .candidate_cause_prs == []) and (.outcomes.candidates[] | select(.pr == 284) | .candidate_type == "revert" and .candidate_cause_prs == []) and (.outcomes.candidates[] | select(.pr == 285) | .candidate_type == "fix_forward" and .candidate_cause_prs == [])'
 check "resolves a standard revert only to the verified target despite same-title PRs" jqok '.outcomes.candidates[] | select(.pr == 286) | .candidate_type == "revert" and .candidate_cause_prs == [259]'
 check "does not resolve a same-title collision by title alone" jqok '.outcomes.candidates[] | select(.pr == 287) | .candidate_type == "revert" and .candidate_cause_prs == []'
-check "emits stable replay case identifiers once per cause" jqok '.outcomes.replay_case_candidates | map(.id) == ["outcome-revert-pr-250", "outcome-fix-forward-pr-255", "outcome-revert-pr-253", "outcome-fix-forward-pr-258", "outcome-fix-forward-pr-261", "outcome-revert-pr-259"]'
+check "resolves a same-title match only among PRs merged before the revert" jqok '.outcomes.candidates[] | select(.pr == 288) | .candidate_type == "revert" and .candidate_cause_prs == [258]'
+check "emits stable replay case identifiers once per cause" jqok '.outcomes.replay_case_candidates | map(.id) == ["outcome-revert-pr-250", "outcome-fix-forward-pr-255", "outcome-revert-pr-253", "outcome-revert-pr-258", "outcome-fix-forward-pr-258", "outcome-fix-forward-pr-261", "outcome-revert-pr-259"]'
 cp "$ROOT/out.json" "$ROOT/out-first.json"
 run_extract "$ROOT/out-second.json"
 check "same input produces byte-identical output" cmp -s "$ROOT/out-first.json" "$ROOT/out-second.json"
