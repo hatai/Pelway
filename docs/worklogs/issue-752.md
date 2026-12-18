@@ -37,6 +37,15 @@
 - 失敗の筋: `packages/core` が DOM・Electron・`packages/contracts` 以外の workspace の包みを import してしまう。
   確かめ方: `git grep -n -E "from ['\"](@pelway/(ui|tokens|i18n|desktop)|electron)" client/packages/core` が何も出さないこと。
 
+## 失敗の筋（PR 2 round 1 の最終）
+
+- 失敗の筋: JavaScript の `trim()` と Rust の `str::trim()` の空白集合の違いで、判断待ちの論点や選択肢本文の空欄判定がサーバーとずれる。
+  確かめ方: `client/packages/core/src/decision.test.ts` の U+0085・U+FEFF の入力で、作成の成否と台帳に残らないことを確かめる。
+- 失敗の筋: 判断待ちの一覧の絞り込み・並び順・`wait_ms`、確定時の版、同じ選択の冪等リプレイ、別選択の拒否を誤る。
+  確かめ方: `client/packages/core/src/decision.test.ts` を `cd client && bun test packages/core` で実行し、Rust の判断待ちの盤の単体試験と同じ系列で確かめる。
+- 失敗の筋: `packages/core` が DOM・Electron・`packages/contracts` 以外の workspace の包みを import してしまう。
+  確かめ方: `git grep -n -E "from ['\"](@pelway/(ui|tokens|i18n|desktop)|electron)" client/packages/core` が何も出さないこと。
+
 ## 実装者メモ（round 1）
 
 対象 head: cdc19798840cdee68d21951d6702f6fb780adb55
@@ -57,5 +66,29 @@
 3. 仮定と解釈: White_Space は Rust の `char`/`str` が使う Unicode White_Space 属性の集合と解釈し、U+0009–U+000D・U+0020・U+0085・U+00A0・U+1680・U+2000–U+200A・U+2028・U+2029・U+202F・U+205F・U+3000 の 25 字を明示した。rustc で全 Unicode スカラー値を調べた一覧と TypeScript の正規表現の一覧に差が無いことを確かめた。`CardId` は `replace` の置換関数へ渡して挿入する。Claude の `[文書のずれ]` nit だった作業ログの PR 2・3 範囲の書き方も、印付き nit を直す決まりに従ってこの round で直した。
 4. 足りなかった情報・検証手段: この実行環境では変わらず `/tmp` の所有者が uid 65534 に見えるため、full verify は `TMPDIR=/dev/shm` で実行した。round 2 の red は隔離 worktree ではなく、修正前のブランチに回帰試験を足した時点の `bun test`（3 fail）で確かめた。文書だけの再対応を別名の作業ブランチで検証したとき、1 回目の verify は mbx 管理の target で cargo が fingerprint の親ディレクトリを見つけられず exit 101、2 回目は root node_modules を symlink で借りていたため verify の印がコミットの tree とずれた。root node_modules を frozen lockfile で実ディレクトリに入れ直した 3 回目の full verify は exit 0 だった。
 5. 改善案: `crates/pelway-contract` 側の経路ヘルパーの試験にも `$&` などを含む ID を足し、Rust 側でも置換が文字列どおりであることを固定するとよい。TypeScript 側で Unicode White_Space の表を手で写す場所が増えたら、生成済みの契約データへ移すかを検討するとよい。
+
+使ったスキル: implement-issue, typescript-best-practices, principle-type-system-discipline
+
+## 実装者メモ（PR 2 round 1）
+
+対象 head: 664948ade24f5f0c95c2629643ed283944154800
+
+1. 詰まった箇所: PR 2 の最初の push は main 基準の pr-size ゲートに止まったため、恒久の git config は書かず、その push だけ `GIT_CONFIG_PARAMETERS` で `branch.agent/752-decision-board.gh-merge-base=agent/752-approval-card` を渡した。この環境変数ではキーと値全体を単一引用符で囲まないと `bogus format` になった。親 PR #1176 の round 2 を merge で取り込んだあと、判断待ちの作成検査にも同じ空白集合のずれがあることを見つけ、`rust-whitespace.ts` に共通化して直した。
+2. 曖昧だった文: 「`crates/pelway-client-core/tests/*.rs` の試験のそれぞれに、同じ入力と期待値の `*.test.ts` が `client/packages/core/src/` にある」（Issue #752「受け入れ条件」）。
+3. 仮定と解釈: `decision.rs` の `#[cfg(test)]` は `tests/*.rs` ではないが、判断待ちの盤の振る舞いを移す対象と解釈した。`decision.test.ts` は分割計画では PR 2 の範囲である。選ばなかった解釈: 統合試験 3 本だけを移し decision は無試験にする。
+4. 足りなかった情報・検証手段: ts-rs の生成型に判断待ちの台帳全体が無く、DecisionBoard 内に必要部分だけを写すかどうかは Rust の ledger と decision の両方を読む必要があった。
+5. 改善案: Issue #752 の「背景・前提」に「`decision.rs` の単体試験も移すか」を明記する文を足す。積み上げ PR の pr-size の測り方を、最初の push の前に確かめる手順へ早く移すとよい。
+
+使ったスキル: implement-issue, typescript-best-practices, principle-type-system-discipline, .agents/skills/diagnosing-bugs
+
+## 実装者メモ（PR 2 round 2）
+
+対象 head: 4923fc6f8ae9e4f9ad4d528595d754d1fedf0f7a
+
+1. 詰まった箇所: TypeScript の `Result` は `ok` を確かめないまま再送結果どうしを比較すると、初回と再送が同じエラーでもテストが通った。作業ログでは、PR 1 の round 1 メモを PR 2 の内容で上書きしていたため、PR 1 の最後の版へ戻して PR 2 の節を分けた。main の取り込みでは `client/README.md` だけが競合し、main 側は PR #891 のワイヤ上の型と PR #1175 の i18n・tokens の行への分解、PR 側は `packages/core` 行への判断待ちの盤の追加だった。両立するため main 側の表を残し、core 行だけを重ねた。
+2. 曖昧だった文: 「Rust の各試験と同じ入力・期待値」（Codex の must-fix）。
+3. 仮定と解釈: Rust の `assert_eq!(card.version, 2)` と `.unwrap()` は「同じ期待値」に含めると解釈し、読み直したカードの版と各確定の成功を TS の対応試験で確かめた。`client/README.md` の構成表は公開 API に合わせる文書と解釈し、判断待ちの盤を足した。main が core 行を判断待ちの盤なしに残していたのは PR 2 をまだ含まないためで、盤の記述を落とす意図とは解釈しなかった。
+4. 足りなかった情報・検証手段: この環境では `/home/hatai/.bun/install/cache` が読み取り専用なので、`BUN_INSTALL_CACHE_DIR` を `.pelway-verify/bun-cache` に向けた。`bun` 1.4.5 の stable 本体は `lint` を持たず、client の package script 経由では再帰して `E2BIG` を出しながら終了コード 0 を返す。lock 外れで残っていた canary binary の `lint --no-script` では 0 errors / 1 warning だった。
+5. 改善案: `client/scripts/canary-bun.ts`・`client/package.json`・`client/README.md` の lint 起動を、実際に lint を持つ版と script 再帰にならない形にそろえる。`docs/agents/implement-issue-details.md` に、この環境の bun cache が読み取り専用のときの `BUN_INSTALL_CACHE_DIR` の診断を足す。
 
 使ったスキル: implement-issue, typescript-best-practices, principle-type-system-discipline

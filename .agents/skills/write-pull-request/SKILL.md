@@ -19,7 +19,7 @@ GitHub PR のタイトルと説明本文を書く・直す手順。
 - worktree の外への書き込みは、許可が出ても実行しない。
 - `rm -rf` は、許可が出ても実行しない。
 - 使ってよいネット / `gh` は `gh pr list` / `gh pr view` / `gh pr create` / `gh pr edit` / `gh issue view` / `gh issue comment` / `gh issue edit` / `gh search repos` / `gh search code` だけ。例外は `gh api` のうち、対象リポジトリの PR の読み取りとその PR のタイトル・本文の更新に限る（`repos/<owner>/<repo>/pulls/<番号>` への GET と PATCH だけ。手順 3 のタイトルの設定と、手順 4 の `python3 -I scripts/pr-body-update` が `scripts/agent-gh dev api` で行うもの）。これ以外のネット接続はしない。
-- AI 開発チームのエージェントは、`gh` を `scripts/agent-gh dev` 経由で実行する（例: `scripts/agent-gh dev pr create ...`）。素の `gh` で作った PR は作成者が hatai になり、hatai が Approve できないため、ブランチ保護を迂回しないとマージできない。
+- AI 開発チームの役割として動くエージェントは、`gh` を `scripts/agent-gh dev` 経由で実行する（例: `scripts/agent-gh dev pr create ...`）。素の `gh` で作った PR は作成者が hatai になり、hatai が Approve できないため、ブランチ保護を迂回しないとマージできない。人間の共同開発者と外部 sandbox のエージェントは、自分たちの明示した GitHub 名義の経路を使う。
 - AI 開発チームのエージェントが作る PR は Draft にする（`--draft`）。
 - 日本語を含む文字列（PR タイトル・本文・コメント・Issue 本文等）は、exec のコマンド引数（`--title "..."` など）に書かず、必ずファイル経由（`--body-file`、`api --input` 等）で渡す。実装担当の sandbox では exec 引数の日本語が `\uXXXX` エスケープのまま実行環境に届き、エスケープ文字列がそのままタイトルや本文に載る障害が繰り返されているため（PR #311・#314・#319 で発生）。
 - 迷ったら質問で止まらず、作業ログ(`docs/worklogs/YYYY-MM-DD-<slug>.md`)に書いて進める。
@@ -43,7 +43,7 @@ git diff <base>...HEAD
 
 ### 2. 既存 PR の有無を確認
 
-以下のコマンド例は AI 開発チームのエージェント向けの形（`scripts/agent-gh dev` 経由）で書く。人間が使うときは `scripts/agent-gh dev` を `gh` に読み替える。
+以下のコマンド例は AI 開発チームの役割として動くエージェント向けの形（`scripts/agent-gh dev` 経由）で書く。人間の共同開発者が使うときは `scripts/agent-gh dev` を自分の名義の `gh` に読み替える。
 
 ```
 scripts/agent-gh dev pr list --head <ブランチ名>
