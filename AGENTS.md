@@ -32,7 +32,6 @@ Permanently changing a rule or its classification requires hatai's explicit deci
 
 ### Agent workflow
 
-- 役割別スキル（`command-team`・`implement-issue`・`review-pr`・`verify-pelway`・`investigate-bug`）は、ユーザーまたはスレッドのプロンプトが名前を明示したときだけ呼び出す。description との意味の一致だけでは呼び出さない。名前を指されたら `.agents/skills/<name>/SKILL.md` を読んで適用する。Skill ツールが無い、または起動できないときも同じ手順にする。適用中の手順が節を指定して参照するときは、その参照に従う。
 - The AI dev team follows `docs/superpowers/specs/agent-team.md`. That document defines the team roster; `agent-team.toml` is the machine-readable configuration for the agents and limits named there.
 - Issues for the team are written with the `write-issue` skill.
 - Bug and incident reports whose cause is not yet understood go through an investigation thread (the `investigate-bug` skill) before filing.
@@ -72,6 +71,7 @@ Skills and docs state facts only: rules, procedures, definitions, current state.
 
 ### Agent workflow
 
+- Invoke the role skills (`command-team`, `implement-issue`, `review-pr`, `verify-pelway`, and `investigate-bug`) only when the exact skill name appears in a user or thread prompt. Do not invoke them merely because a task matches their descriptions. When a skill is named, read and apply `.agents/skills/<name>/SKILL.md`; use the same procedure when the Skill tool is absent or cannot start it. When an active procedure references a section, follow that reference. Role-specific rules about where instructions are read from take precedence over this generic file-read contract; delegated reviews follow the approved `main` version rather than the worktree copy.
 - The report is saved under `docs/worklogs/bugs/<slug>/report.md`, and the Draft PR uses the branch `agent/investigate-<slug>`.
 - Implementer memos go in `docs/worklogs/issue-<N>.md`.
 - Each `.claude/skills/<name>` is a symlink to `.agents/skills/<name>`.
