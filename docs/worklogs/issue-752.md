@@ -95,12 +95,12 @@
 
 ## 実装者メモ（PR 3 round 1）
 
-対象 head: 194533cb2ef9cf925c908977b2fca3e81249d661
+対象 head: f9420bcb1c0cdf1952f5ca9bcbc45e975e3de4b2
 
-1. 詰まった箇所: `client/packages/core/package.json`: bun workspace でも `@pelway/contracts` を dependencies に書かないと `bun check` 側で TS2307 になった。`.agents/skills/verify-pelway/verify-run.test.sh` では、この実行環境の `/tmp` の所有者が uid 65534 に見えて安全検査を通らず、`TMPDIR=/dev/shm` で通った。PR 3 の最初の push は main 基準の pr-size ゲートに止まったため、恒久の git config は書かず、その push だけ `GIT_CONFIG_PARAMETERS` で `branch.agent/752-input-keys.gh-merge-base=agent/752-decision-board` を渡した。この環境変数ではキーと値全体を単一引用符で囲まないと `bogus format` になった。
+1. 詰まった箇所: `client/packages/core/package.json`: bun workspace でも `@pelway/contracts` を dependencies に書かないと `bun check` 側で TS2307 になった。`.agents/skills/verify-pelway/verify-run.test.sh` では、この実行環境の `/tmp` の所有者が uid 65534 に見えて安全検査を通らず、`TMPDIR=/dev/shm` で通った。PR 3 の最初の push は main 基準の pr-size ゲートに止まったため、恒久の git config は書かず、その push だけ `GIT_CONFIG_PARAMETERS` で `branch.agent/752-input-keys.gh-merge-base=agent/752-decision-board` を渡した。この環境変数ではキーと値全体を単一引用符で囲まないと `bogus format` になった。main `63cef389d5e42a57c5d9f6e189a390041956bbea` の取り込みではこの作業ログだけが競合し、main 側の PR 1・PR 2 の節を残し、PR 3 の記録はこの節に分けた。
 2. 曖昧だった文: 「`crates/pelway-client-core/tests/*.rs` の試験のそれぞれに、同じ入力と期待値の `*.test.ts` が `client/packages/core/src/` にある」（Issue #752「受け入れ条件」）。
-3. 仮定と解釈: Rust の `input.rs` の状態ごとの試験は、同じ入力と期待値を保ったまま TypeScript 側では状態遷移の表にまとめてよいと解釈した。メンション候補一覧が開いている間の Enter・Esc は IME 変換中でも一覧への操作にし、閉じているときの変換中 Enter は送信しない。
-4. 足りなかった情報・検証手段: 積み上げブランチの pr-size は main 基準では親 PR の差分まで数えるため、`scripts/pr-size.sh --base origin/agent/752-decision-board` で測る必要があった。
+3. 仮定と解釈: Rust の `input.rs` の状態ごとの試験は、同じ入力と期待値を保ったまま TypeScript 側では状態遷移の表にまとめてよいと解釈した。メンション候補一覧が開いている間の Enter・Esc は IME 変換中でも一覧への操作にし、閉じているときの変換中 Enter は送信しない。main 側が PR 1 round 1 メモの復元と PR 2 メモの分離を意図し、PR 側が PR 3 の対象 head と `GIT_CONFIG_PARAMETERS` の記録を意図していたため、どちらかを落とす解消ではなく節を分ける解消にした。
+4. 足りなかった情報・検証手段: 積み上げブランチの pr-size は main 基準では親 PR の差分まで数えるため、`scripts/pr-size.sh --base origin/agent/752-decision-board` で測る必要があった。PR #1178 が main に入ったあとの merge commit では、`mise run pr-size`（main 基準）で測った。
 5. 改善案: 積み上げ PR の pr-size の測り方を、最初の push の前に確かめる手順へ早く移すとよい。
 
 使ったスキル: implement-issue, typescript-best-practices, principle-type-system-discipline
