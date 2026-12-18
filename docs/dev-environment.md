@@ -48,6 +48,32 @@ mise bootstrap    # 上の1〜3を順に実行
 - rust のツール定義には `components = ["rustfmt", "clippy", "llvm-tools", "rust-analyzer", "rust-src"]` を明示する（`llvm-tools` は CI のカバレッジ計測が必要とする。`rust-analyzer` と `rust-src` は rust-analyzer-mcp の試行（Issue #1121）のためで、`rust-src` が無いと rust-analyzer は標準ライブラリを読めずに誤りの診断を出す。試行で不採用になったときはこの 2 つを外す）。成分名は rustup が `rustup component list --installed` に出す名前で書く。別名（`llvm-tools-preview`）で書くと、mise が導入済みと判定できず、`mise exec` のたびに rust を入れ直して `mise lock` の一覧を出す。成分の存在は `mise run toolchain-check` で検査する。
 - エディタ等の非対話プロセスからは `mise exec -- cargo build` の形で実行する（mise の shim またはラッパー経由で cargo が解決される）。
 
+## 環境契約と preflight（env-check）
+
+リポジトリの `.env.schema` は、AI 開発チームが作業を始める前に必要な環境項目を宣言した環境契約である。形式は Varlock の env-spec に合わせ、必須項目には `@required`、条件つきの注入元には `@optional` を付け、値そのものが秘密の項目（`PELWAY_AGENT_TOKEN` のトークン値など）には `@sensitive`、token file や fnox 設定ファイルのパスのように秘密を指すだけで秘密そのものではない項目には `@sensitive=false` を付ける。ファイルの存在や gh ログインのような環境変数以外の要件は、`PELWAY_DEV_FNOX_CONFIG_FILE` や `PELWAY_COLLABORATOR_GH_LOGIN` のような論理項目名で宣言し、コメントの `kind` メタデータで確かめ方を指定する。複数のメタデータは空白で区切った `key:value` のコメントに置く。`PELWAY_DEV_APP_ID` などの fnox の項目と `PELWAY_AGENT_TOKEN` などの env プロバイダの項目は、`scripts/agent-gh` が実際に読む名前で宣言する。
+
+preflight は tier（環境の種類）を自動判定しない。利用者が tier を明示し、agent の tier では role（役割）も指定する。実装は bash で、Varlock の CLI には依存しない。不足があれば `missing: <項目名>` の行だけを出力し、終了コード 1 で止まる。秘密値・トークン値・fnox に保存した値は出力しない。fnox の名前は、対応する role の設定ファイルが UTF-8 として読めること（`iconv` がある環境だけで確認）だけで判定し、`fnox get` は呼ばない。fleet の age 鍵は、設定ファイルの中で対象 role の秘密が実際に参照する provider だけを調べる。秘密が provider を指定しないときは、設定の `default_provider`、それも無ければ schema の `provider-names` を使う。対象の秘密が 1 件も設定ファイルに無いときは、鍵の置き場所を決める手掛かりが無いため schema の `provider-names` を使う。環境変数で渡す設定パスは `~` を展開せず実装と同じ字面で扱う。provider が `key_file` を持てばそのパス（相対パスは fnox 設定ファイルからのパス）、持たなければ fnox の既定（`$XDG_CONFIG_HOME/fnox/age.txt`、未設定または相対パスなら `~/.config/fnox/age.txt`）を使う。age 鍵ファイルは通常ファイルとして読み取り可能なことだけを見る。preflight は fnox のグローバル設定を読み込んでマージしない。age 鍵の provider 解決は、setup が作るような `[providers.<名前>]`・`[secrets]`・`[secrets.<名前>]` の単純な代入を読むもので、fnox 本体の TOML 解釈を再実装するものではない。
+
+sandbox では AI 開発チームの role の契約を env プロバイダに固定する。`PELWAY_AGENT_TOKEN_PROVIDER=env` を明示し、注入元は `PELWAY_AGENT_TOKEN_FILE`（mode 0600 の通常ファイル）か `PELWAY_AGENT_TOKEN` のどちらか一方にする。両方の指定は不足として扱う。preflight は token file の中身を読まず、symlink でない通常ファイル・読み取り可・mode 0600・1 バイトから 4096 バイトの範囲だけを見る。token file のパスも `~` を展開せず agent-gh と同じ字面で扱う。fnox 設定ファイルは sandbox の代替にしない。注入トークンが対象 role の App のものかは、preflight ではなく `scripts/agent-gh` が GraphQL viewer で確かめる。
+
+```bash
+mise run env-check -- fleet dev          # 専用マシンで実装担当を始める前
+mise run env-check -- fleet review       # 専用マシンでレビュー担当を始める前
+mise run env-check -- fleet qa           # 専用マシンで QA 担当を始める前
+mise run env-check -- sandbox dev        # sandbox で実装担当を始める前
+mise run env-check -- collaborator       # 人間の共同開発者が始める前
+```
+
+| tier | 対象 | セットアップ |
+|---|---|---|
+| `fleet` | 専用マシン | dev / review は `scripts/setup/agent-accounts.sh` で fnox 設定と age 鍵を作る。QA は「QA 担当の GitHub App（pelway-qa）」の手順で `~/.config/pelway-agent-qa/fnox.toml` と age 鍵を作り、QA を呼ぶ環境では `PELWAY_AGENT_FNOX_CONFIG` にその fnox 設定のパスを渡す |
+| `sandbox` | Daytona・VM Bridge・Devin Cloud など | role に対応する GitHub App の短命 installation token を配布側で用意し、`PELWAY_AGENT_TOKEN_PROVIDER=env` と `PELWAY_AGENT_TOKEN_FILE`（主形式）または `PELWAY_AGENT_TOKEN` を渡す。preflight は値を出力せず、直接注入の token は空白が無いこと、token file は metadata だけを見る |
+| `collaborator` | 人間の共同開発者 | `gh auth login` で自分の GitHub アカウントにログインする。preflight は `gh auth status --hostname github.com` の成否だけを見て、トークンやアカウント情報を表示しない |
+
+この表は preflight の対象ごとのセットアップであり、GitHub への参加経路の線引きを定める表ではない。sandbox 全体ではプラットフォーム自身の GitHub 連携も使えるが、AI 開発チームの role として `scripts/agent-gh` を使う作業を始めるときは、対象 role の注入トークンと env プロバイダの指定が要る。
+
+`env-check` は `mise run verify` に含めない。CI には role ごとの fnox 設定も秘密も無く、verify のたびに失敗するためである。作業を始めるスレッドは、自分の tier と role で個別に実行する。
+
 ## 日常のタスク（mise tasks）
 
 | コマンド | 内容 |
@@ -62,6 +88,7 @@ mise bootstrap    # 上の1〜3を順に実行
 | `mise run toolchain-check` | rustc / cargo / rustfmt / clippy / llvm-tools の存在とバージョン確認（rustfmt・clippy を含まない最小構成だと失敗する）。加えて `mise.toml` の rust の `components` の名前が `rustup component list --installed` の名前（`-<target>` を除く）と一致するかを照合し、ずれた名前を出して失敗する |
 | `mise run hk-validate` / `hk-check` | `hk.pkl` の検証 / リポジトリ全体の読み取り専用検査（cargo を伴わないステップだけ。cargo を伴う検査は `fmt-check` / `clippy` が担当する） |
 | `mise run fnox-check` | `fnox list`（定義の一覧確認。秘密値の取得・表示はしない） |
+| `mise run env-check -- <fleet または sandbox> <dev または review または qa>` / `mise run env-check -- collaborator` | `.env.schema` の環境契約にもとづく preflight。不足項目の名前だけを出し、不足時は終了コード 1。`verify` には含めない |
 | `mise run pitchfork-check` | pitchfork のバージョン確認と、`pitchfork.toml` に `agent-watch` が定義されていることの確認 |
 | `mise run conductor-rebuild -- --from <旧指揮役のスレッド ID> --to <新指揮役のスレッド ID>` | 指揮役を立て直す（新指揮役は MCP の `t3_thread_launch` で main の専用 worktree に立ててから `--to` に渡す。`docs/agents/conductor-context.md` の「恒久交代」）。hatai がホストの本体 checkout で実行する（worktree からは止まる） |
 | `mise run deny-check` | `cargo deny check`（依存クレートの検査。`verify-static` に含まれる。設定は `deny.toml`（ゲート）と `deny-warn.toml`（unmaintained / unsound の警告表示）） |
@@ -103,7 +130,7 @@ GitHub への参加経路は tier で分ける。名義の線引きでは、`age
 | tier | 参加方法 | 必要な安全網 |
 |---|---|---|
 | fleet（専用フリート） | fnox 設定と age 鍵で GitHub App のインストールトークンを作る | `scripts/agent-gh` の許可リスト、verify・pr-size の push の門、ブランチ保護、必須チェック、必須レビュー |
-| sandbox（外部サンドボックス） | プラットフォーム自身の GitHub 連携を使う（Issue #1231 のロールごとの注入トークンは未提供） | ブランチ保護、必須チェック、必須レビュー。レビューと QA は、認可条件を満たす PR で fleet の bot 名義が担う |
+| sandbox（外部サンドボックス） | プラットフォーム自身の GitHub 連携を使う。AI 開発チームの role として `scripts/agent-gh` を使う場合は env プロバイダの注入トークンを使う | ブランチ保護、必須チェック、必須レビュー。レビューと QA は、認可条件を満たす PR で fleet の bot 名義が担う |
 | collaborator（人間の共同開発者） | 自分の GitHub アカウントで `gh` を使う | ブランチ保護、必須チェック、必須レビュー。GitHub の検証済み署名付きコミットを全ブランチで必須にする ruleset |
 
 個人トークンへの黙ったフォールバック禁止（#522）は、エージェントが人間の名義で無自覚に操作することの禁止であり続ける。環境の身分を明示して使う経路とは区別する。外部 sandbox がプラットフォーム連携のアカウントで操作することと、人間の共同開発者が自分のアカウントで操作することは、この禁止に当たらない。
@@ -112,12 +139,12 @@ fleet 外の作成者の PR を fleet のレビュー・QA の自動化に載せ
 
 条件を満たした fleet 外の作成者の PR は、指揮役が立てるレビュースレッドで扱う。指揮役と実装担当はそのブランチを引き継がず、修正は PR の作成者が行う。レビューと QA は fleet の bot 名義（`pelway-review`・`pelway-qa`）が担う。fleet 外の作成者の push には `agent-gh` の pre-push の門（verify の印・pr-size・コミット名義）が効かず、CI の必須チェックと GitHub 側のブランチ保護・必須レビューだけが安全網である。collaborator の push には、GitHub の検証済み署名付きコミットを全ブランチで必須にする ruleset が必要である。ruleset の定義と適用手順は `docs/agents/agent-rulesets.md` にある。条件を満たした fleet 外の PR でも、`automerge` の前に hatai の承認を求めるかは hatai が決める。この文書はその要否を決めない。決定として数える出典と、承認が要るときに現 head へ結び付ける確かめ方は skill `command-team` の「マージ」が正本である。指揮役は hatai の決定を確認できないときは `automerge` の判断に進まず、人間に確かめる。QA・認可の再確認・hatai の承認は指揮役が `automerge` を付けるときの条件であって、書き込み権限を持つ作成者本人が自分でマージしたり `automerge` などのラベルを操作したりすることは止めない。つまり、認可済みの作成者は fleet のレビュー・QA・承認ゲートを通らずに main へ入れうる。`[external_participants]` に名義を足す決定には、この残るリスクに対して GitHub 側で強制する方法（マージできる人の制限、QA や hatai の承認を必須にする設定など）を hatai が選ぶか、この残るリスクを hatai が受け入れるかのどちらかを含め、追加する login・どちらの一覧か・残るリスクへの選択は `agent-team.toml` が定める hatai の未編集の決定コメントに結び付ける。
 
-この表は参加方法の線引きを示す。ロールごとの注入トークンは Issue #1231 で追加予定で、現時点では提供されていない。preflight は Issue #1232 で導入中である。注入トークンの項目名と preflight の項目名は Issue #1231・#1232 のマージ後に追随する。両 PR のマージ前は、sandbox tier の現在使える経路はプラットフォーム自身の GitHub 連携だけである。
+この表は参加方法の線引きを示す。sandbox tier で外部エージェントがプラットフォーム身分で参加する経路と、AI 開発チームの role として `scripts/agent-gh` を使う経路は別である。後者の注入トークンは Issue #1231 の env プロバイダで提供済みで、preflight の項目名はこの文書の「環境契約と preflight（env-check）」が正本である。
 ## agent-gh のトークンプロバイダ
 
 `scripts/agent-gh` のトークン取得はプロバイダで切り替える。既定は `fnox` で、マシンごとの fnox 設定から App の秘密鍵と ID を読み、呼び出しごとにインストールトークンを発行する。`PELWAY_AGENT_TOKEN_PROVIDER=env` を明示したときだけ `env` プロバイダを使い、fnox 設定が無くても注入済みの短命インストールトークンで動く。fnox 設定の有無で自動には切り替えない。
 
-`env` プロバイダの注入元は `PELWAY_AGENT_TOKEN` とする。値が無い指定は終了コード 3 で拒否する。配布側はその実行環境に許す役割（dev / review / qa）のトークンだけを入れる。呼び出し元全体の環境に設定すると agent-gh 以外が起動する子プロセスにも継承されることに注意する。注入元の変数は agent-gh の起動時に agent-gh 自身の環境から外し、対象の gh / git とロール検証の子プロセスへは渡さない。review では従来どおり、使うトークンを子プロセスの環境変数ではなく一時 `GH_CONFIG_DIR` の `hosts.yml` にだけ置く。注入トークンの主形式はトークンファイル（mode 0600）の予定で、後続の PR で入る。`env` プロバイダを選んだ呼び出しで `PELWAY_AGENT_TOKEN_FILE` に値がある指定は、それまで終了コード 3 で拒否する。既定の `fnox` プロバイダではこの変数は起動時に外して処理を続ける。
+`env` プロバイダの注入元は `PELWAY_AGENT_TOKEN_FILE`（mode 0600 の通常ファイル）または `PELWAY_AGENT_TOKEN` のどちらか一方とする。両方・どちらも無い指定は終了コード 3 で拒否する。主形式は mode 0600 のトークンファイルとし、配布側はその実行環境に許す役割（dev / review / qa）のトークンだけを書く。環境変数はファイルを置けない環境の代替とし、呼び出し元全体の環境に設定すると agent-gh 以外が起動する子プロセスにも継承されることに注意する。トークンファイルはパスを検査してから開き直さず、非ブロッキング・`O_NOFOLLOW` で一度開いたファイル記述子そのものの種類と mode を検査して同じ記述子から読む（`/proc/<pid>/fd` の再参照には依存しない。`O_NOFOLLOW` で拒否されるのはパスの最後の成分が symlink のときで、途中のディレクトリの symlink はたどる）。受理するファイルの大きさに上限（4096 バイト）があり、超えるファイルはトークンとして異常と見なして拒否する。読み取りは 1 回に最大 65536 バイトで、EOF または累積が上限を超えるまで繰り返す（短い読み取りで途中終わりと誤認しないため。上限を超えるファイルは読み取りの途中で判定が付く）。NUL バイトを含むファイルはトークンとして異常と見なして拒否する。symlink は拒否されるため、配布側は symlink のパスではなく実体のパスを `PELWAY_AGENT_TOKEN_FILE` に渡す。注入元の変数は agent-gh の起動時に agent-gh 自身の環境から外し、対象の gh / git とロール検証の子プロセスへは渡さない。review では従来どおり、使うトークンを子プロセスの環境変数ではなく一時 `GH_CONFIG_DIR` の `hosts.yml` にだけ置く。既定の `fnox` プロバイダではこれらの変数は起動時に外して処理を続ける。
 
 `env` プロバイダは使う前に GraphQL の `viewer`（`login` と `databaseId`）でトークンの名義を確かめ、ロールに対応する login（`pelway-dev[bot]`・`pelway-review[bot]`・`pelway-qa[bot]`）と一致するときだけ進む。期限切れ・別ロール・検証不能のトークンは、対象の gh / git を呼ばず終了コード 3 で拒否する。検証の準備（検証用の一時ファイルや review の `hosts.yml` を作れないとき）に失敗した場合も同じく終了コード 3 で、対象のコマンドは実行しない。検証の失敗出力は `mask_secret_line` を通し、トークンの値を標準出力・標準エラーに出さない。REST の `GET /user` はインストールトークンでは使えないため、この検証には使わない。review では検証の呼び出しにも、対象の gh と同じ所有者だけが読める一時 `hosts.yml` を使い、トークンを外部コマンドの argv に載せない。
 
@@ -911,7 +938,7 @@ PELWAY_AGENT_FNOX_CONFIG=~/.config/pelway-agent-qa/fnox.toml \
   scripts/agent-gh qa comment <番号> --body-file -
 ```
 
-`env` プロバイダでは QA 用の fnox 設定は要らず、注入済みの `pelway-qa` の短命インストールトークンで呼ぶ。トークンの値は配布側が環境に入れた `PELWAY_AGENT_TOKEN` をそのまま継承し、値をコマンドラインやファイルに書き写さない（シェルの履歴やコマンド記録に残るため）。
+`env` プロバイダでは QA 用の fnox 設定は要らず、注入済みの `pelway-qa` の短命インストールトークンで呼ぶ。主形式は配布側が mode 0600 で書いたトークンファイルで、`PELWAY_AGENT_TOKEN_FILE` のパスは環境からそのまま継承する（`PELWAY_AGENT_TOKEN` の環境変数はファイルを置けない環境の代替）。トークンの値そのものはコマンドラインやファイルに書き写さない（シェルの履歴やコマンド記録に残るため）。
 
 ```bash
 PELWAY_AGENT_TOKEN_PROVIDER=env \

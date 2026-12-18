@@ -4,7 +4,7 @@
 # 出典: https://pgbackrest.org / https://github.com/pgbackrest/pgbackrest
 # 必要ライブラリは pgBackRest 2.60.0 README.md 参照（libpq・OpenSSL・libxml2・
 # lz4・bz2・zlib が必須、zstd を追加）。
-FROM docker.io/library/postgres:16-alpine
+FROM docker.io/library/postgres:19-alpine
 
 ARG PBGR_VERSION=2.60.0
 # release/2.60.0 の pgbackrest-2.60.0.tar.gz の sha256。
