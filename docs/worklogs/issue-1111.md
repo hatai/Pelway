@@ -195,3 +195,17 @@ judge が fix-forward と判定した PR は、2026-11-06〜2026-11-12 が #68�
 5. 改善案: `docs/agents/implement-issue-details.md`の「修正依頼の round」に「レビュー担当が nit の修正先を別 PR と指定したときは、ラウンドサマリーに帰属を書く」と足す。
 
 使ったスキル: implement-issue, receiving-code-review
+
+## 実装者メモ（main 取り込み round 6）
+
+対象 head: b4820b594aed9573a1775ae08d379316f0bcc1a9（origin/main の merge commit）
+
+1. 詰まった箇所: `scripts/tests/review-extract.test.sh`: main の notify/verify fixture（PR 143–176）と outcome fixture（PR 150–185）が同じ PR 番号帯を使っていたため、両方を残すと pulls.json に同じ番号の別内容 PR が並び抽出が壊れた。outcome 側を +100（250–285）へ振り直し、fixture 本文の因果参照（`#150` など）・`files-N.json`・空 reviews/comments/timeline・断言・replay case id を一体で移した。`Closes #NNN`・`example/other#`・`other/tool-#` など解決しない参照は据え置いた。
+2. 曖昧だった文: skill implement-issue「両立する変更は両側残す。片方を採るときは、落とした側と理由を round サマリーに書く」
+3. 仮定と解釈: 片方を落とした箇所は 2 件。(a) outcome fixture の番号: main 側の番号を残し outcome 側を移した。main 側は notify の open-interval・head repo 照合の基盤で触ると意味が変わり、outcome 側は番号が識別子でしかないため移しても意味が変わらないと判断した。(b) schema version の pin: main は workflow_runs 追加で schema を 2 に据えたが、outcome 追加で schema 3 への意図的な bump がすでにあるため、pin を 3 に更新した（pin の意図＝不用意な変更の検出は保たれる）。
+4. 足りなかった情報・検証手段: main の window fixture（PR 900/901）は timeline を書かず、main 取り込み後の抽出器が timeline を取るため `same-files cause lookup does not depend on the extraction start` が fatal で落ちた。window fixture に空の timeline-900/901 を足して直した。client/ は main 側で大きく育っており、bun の cache を worktree の外（/dev/shm）に置かないと hk-check が cache 内のファイルを trailing-whitespace で落とす。
+5. 改善案: `docs/agents/implement-issue-details.md` の main 取り込みの節に「fixture の PR 番号帯が衝突したら、意味を持たない側を一体で振り直す」と足す。
+
+使ったスキル: implement-issue
+
+push の状態: `TMPDIR=/dev/shm mise run verify` は exit 0（`script-test: 107 tests ok`、`Finished in 594.62s`）。push は pr-size ゲートが +817/-32（上限 +800）で止めた。pr-size 例外は取らず PR を分ける 12/14 の hatai 決定に従うため、分割案を別途出す。
