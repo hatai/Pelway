@@ -117,3 +117,34 @@ hatai 名義で未編集の `<!-- split-plan -->`（https://github.com/hatai/Pel
 - PR 1: `agent/753-design-tokens-css-vars`、head `32fb5850fdcd71551aa03455ede9de985216268c`。範囲は token package の変換処理と fixture 試験。`mise run pr-size` は `+579 / -3`、`TMPDIR=/dev/shm mise run verify` は exit 0（client `63 pass` / `157 expect() calls`、script-test `103 tests ok`）。
 - PR 2: `agent/753-design-tokens-css-vars-part-2`、base は PR 1 のブランチ。範囲は全トークン oracle、desktop 組み込み、README、この作業ログ。実装コミットは `bb86c4cd6f5b213985dfa1d6b5f0b6b75fbdfb2c`。
 - default からの逸脱: AGENTS.md は実装者メモを `docs/worklogs/issue-<N>.md` に残す運用だが、split-plan が PR 1 の範囲から worklog を外すと定めたため、PR 1 には入れず PR 2 にまとめる。
+
+## 失敗の筋の見直し（round 5）
+
+- 追加: 出力 CSS に同じセレクターのブロックが複数出ると、先行する `!important` や後のブロックに無い宣言が cascade で効くのに、oracle が先行ブロックを捨てて見逃す。同じセレクターの重複を拒否し、`!important` を持つ先行ブロックの negative fixture で確かめる
+- 追加: ソース HTML の部分文字列だけの検査では、stylesheet の `<link>` がコメントアウトされたりビルド出力から CSS が抜けたりしても通る。ビルド出力の HTML から有効な stylesheet 参照を辿り、参照先の CSS の存在と生成トークンを照合する
+
+## 失敗の筋（round 5 の最終）
+
+- 失敗の筋: typography から派生する `<name>-letter-spacing` が、global や base の同名トークンを cascade で隠し、そのトークンを指す `var()` が指定先と違う値になる
+  確かめ方: global の寸法トークンを light base の typography が隠す経路と、light base の寸法トークンを mobile の typography が隠す経路を 1 つの fixture で確かめる
+- 失敗の筋: 全トークン試験の期待値を生成器の中間表から取り、値変換の誤りが両辺に同じく出て検査を通り抜ける
+  確かめ方: 正本 JSON から参照先まで独立に実値を計算し、出力 CSS の `var()` を theme と desktop/mobile ごとの cascade で解決して全トークンと typography の字間を照合する。数値へ `px` を付ける mutation で落ちることを確認する
+- 失敗の筋: 出力 CSS に同じセレクターのブロックが複数出ると、先行する `!important` や後のブロックに無い宣言が cascade で効くのに、oracle が先行ブロックを捨てて見逃す
+  確かめ方: `parseCssBlocks` が同じセレクターの重複を拒否することを、先行ブロックに `--pw-ink: #FFFFFF !important` を持つ negative fixture で確かめる
+- 失敗の筋: 別テーマや base→mobile の参照、複合値、`cssValue`、正本 JSON の保護を退行させる
+  確かめ方: 既存の fixture と `git diff origin/main --stat -- docs/design-system/tokens/` が空であることで確認する
+- 失敗の筋: renderer のビルド出力で stylesheet の `<link>` がコメントアウトされる、参照先が無い、または参照先が生成トークンの CSS ではなくなる
+  確かめ方: electron-vite の出力 HTML から `<html>` の属性とコメント外の stylesheet 参照を読み、出力内に解決した CSS の存在と `src/renderer/generated/tokens.css` との一致を確かめる。ソース HTML の `<link>` をコメントで囲む mutation でビルド試験が exit 1 になることを確認する
+- 外した筋: なし。round 1 から round 4 の筋はすべて残す
+
+## 実装者メモ（round 5）
+
+対象 head: 37f0f018183bef4aa1b0c866e7fa6759c64b2a30
+
+1. 詰まった箇所: `client/packages/tokens/src/generate.test.ts` と `client/apps/desktop/electron.vite.config.test.ts`: oracle の helper とその negative fixture が同じ試験ファイルに入るため、全体を前版へ重ねる red-check では意味のある赤を作りにくかった。重複 selector の fixture は実装前に直接実行して `parseCssBlocks` が throw しない exit 1 を確かめ、renderer はソース HTML の `<link>` をコメントで囲む mutation でビルド試験が exit 1 になることを確かめた。
+2. 曖昧だった文: 「自分が Devin CLI で実装した PR には Devin CLI を付けない」（`.agents/skills/implement-issue/SKILL.md`「レビューを委託する」）
+3. 仮定と解釈: Issue #753 の着手記録が devin であるため、この継続スレッドで直した PR も「自分が Devin CLI で実装した PR」と解釈し、次のレビュー割り当てから devin を外す。生成形式ではセレクターは一意なので cascade 順の畳み込みではなく重複拒否を選んだ。有効な stylesheet は、HTML コメントの外にあり `rel` に `stylesheet` を持ち、ビルド出力内へ相対参照で解決できる `<link>` と解釈した。
+4. 足りなかった情報・検証手段: 実ブラウザで cascade と stylesheet 適用を見る検査は無く、生成 CSS・ビルド出力 HTML・参照先 CSS の静的照合と mutation で確認した。HTML 解析は試験内の小さい parser にとどめ、依存は増やさなかった。
+5. 改善案: レビュー割り当てを実装担当が手で解釈する現状では、この PR の最初のレビュー委託のように実装担当と同じ devin へ委託する逸脱を見逃す。`implement-issue` に、実装担当・pr-size・security 条件から委託先の集合を出す helper を持たせる。
+
+使ったスキル: implement-issue、write-pull-request、receiving-code-review、pr-watch
