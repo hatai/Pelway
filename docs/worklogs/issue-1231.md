@@ -219,3 +219,25 @@ PR B（PR #1260、トークンファイル注入）の最終版。「失敗の�
 5. 改善案: なし
 
 使ったスキル: `.agents/skills/implement-issue`、`ja-text-communication`
+
+## round 13（PR #1260 round 2 のレビュー対応）
+
+- 対象 head: 4fbbbe911（round 13 の実装コミット。実装者メモのコミットの親）
+- 受け取った指摘: codex（review 6404518386、request-changes）と claude（review 6404537907、request-changes）。must-fix は両者とも「失敗の筋（実装前）」が作業ログに無いこと。nit: round 6 の検証記録が round 12 の結果で上書きされている（codex）、st_uid/st_nlink の理由の書き方（claude）
+- やったこと:
+  - 「失敗の筋（実装前）」を立てた。hatai の決定（Issue #1231 comment 7795370440）に沿って全文は戻さず、所在（PR #1241・head a5e255e88e9b1bc8bc7983ff154ae53d69f89417 の同名の節）と、PR B に当たる筋（`env_dev_token_file`・`env_ambiguous_token_source`）とその確かめ方を引き継いだ
+  - round 6 の検証行を main の版（`p1231-verify-pra2`・105 tests・530.40 秒）に戻した。round 12 での記入ミス（プレースホルダの置き換えが round 6 の行に先に当たった）で round 12 の文に上書きされていた
+  - st_uid/st_nlink の理由の記述を直した。試験を書けない理由は st_uid に限る。st_nlink は `ln` で試験を書けるため、入れるかどうかは次のレビューまたは hatai の判断に委ねる（round 13 の指示の範囲外）
+- 検証: 差分は `docs/worklogs/` の下だけで、push のゲートは round 12 の verify の印（exit 0、`script-test: 106 tests ok`、418.97 秒）で通る。`bash scripts/tests/agent-gh.test.sh` は変えていない（コードに変更なし）
+
+## 実装者メモ（round 13）
+
+対象 head: 4fbbbe911（round 13 の実装コミット。実装者メモのコミットの親）
+
+1. 詰まった箇所: なし
+2. 曖昧だった文: 「その他の nit（dev-environment.md / agent-team.md の文書のずれ等）は今回の必須範囲に含めません」（見張りからの継続指示）——st_nlink の検査を足すかどうか。「等」が scripts/agent-gh の nit を含むか読めなかったが、検査の追加は配布方式に影響する判断を伴うため範囲外と解釈し、理由の記述の修正だけにとどめた
+3. 仮定と解釈: st_nlink の検査は試験可能だが、ハードリンクで同じファイルを複数の置き場所に見せる配布方式を拒否する挙動の追加は実装者の判断で入れず、次のレビューまたは hatai の判断に委ねると仮定した
+4. 足りなかった情報・検証手段: なし
+5. 改善案: なし
+
+使ったスキル: `.agents/skills/implement-issue`、`ja-text-communication`
