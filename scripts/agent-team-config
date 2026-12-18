@@ -136,6 +136,39 @@ def capable(agent, wants):
     return isinstance(inst, dict) and any(r in inst for r in wants)
 
 
+def login_list(key, v):
+    if not isinstance(v, list) or not all(isinstance(x, str) and x and not any(c.isspace() for c in x) for x in v):
+        err(key, "空でない文字列の一覧が要る（一覧自体は空でもよい）")
+        return
+    if len(set(v)) != len(v):
+        err(key, "重複する login がある")
+
+
+def check_external_participants(doc):
+    ep = doc.get("external_participants")
+    if ep is None:
+        return
+    key = "external_participants"
+    if not isinstance(ep, dict):
+        err(key, "fleet 外の参加名義の表が要る")
+        return
+    for name in ("collaborators", "platform_identities"):
+        k = f"{key}.{name}"
+        if name not in ep:
+            err(k, "fleet 外の参加名義の一覧が要る（空でもよい）")
+        else:
+            login_list(k, ep[name])
+    for name in ep:
+        if name not in ("collaborators", "platform_identities"):
+            err(f"{key}.{name}", "知らない fleet 外の参加名義のキー")
+    if all(
+        isinstance(ep.get(name), list) and all(isinstance(x, str) for x in ep[name])
+        for name in ("collaborators", "platform_identities")
+    ):
+        if set(ep["collaborators"]) & set(ep["platform_identities"]):
+            err(key, "collaborators と platform_identities の両方にある login がある")
+
+
 def limit_table(key, t, use, agents, wants):
     if not isinstance(t, dict):
         err(key, "上限の表が要る")
@@ -471,6 +504,7 @@ def emit_warnings(label):
 
 
 def validate_doc(doc, label):
+    check_external_participants(doc)
     agents = check_agents(doc)
     check_developers(doc, agents)
     if errors:
