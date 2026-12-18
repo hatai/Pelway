@@ -52,7 +52,7 @@ jobs:
       - name: Setup mise (official action)
         uses: jdx/mise-action@v5.6.2
         with:
-          version: v2026.12.10
+          version: v2026.12.11
           install: false
           cache: false
 
@@ -114,7 +114,7 @@ jobs:
       - name: Setup mise (official action)
         uses: jdx/mise-action@v5.6.2
         with:
-          version: v2026.12.10
+          version: v2026.12.11
           install: false
           cache: false
 
