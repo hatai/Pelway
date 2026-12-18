@@ -148,3 +148,33 @@ hatai 名義で未編集の `<!-- split-plan -->`（https://github.com/hatai/Pel
 5. 改善案: レビュー割り当てを実装担当が手で解釈する現状では、この PR の最初のレビュー委託のように実装担当と同じ devin へ委託する逸脱を見逃す。`implement-issue` に、実装担当・pr-size・security 条件から委託先の集合を出す helper を持たせる。
 
 使ったスキル: implement-issue、write-pull-request、receiving-code-review、pr-watch
+
+## 失敗の筋の見直し（round 6）
+
+- 追加: ビルド出力の stylesheet 参照と CSS が正しくても、CSP が `style-src 'none'` などで stylesheet を拒否すると画面には適用されない。出力 HTML の meta CSP を `style-src-elem` → `style-src` → `default-src` の fallback で読み、複数の policy があればすべてが同梱 stylesheet を拒否しないことを確かめる
+
+## 失敗の筋（round 6 の最終）
+
+- 失敗の筋: typography から派生する `<name>-letter-spacing` が、global や base の同名トークンを cascade で隠し、そのトークンを指す `var()` が指定先と違う値になる
+  確かめ方: global の寸法トークンを light base の typography が隠す経路と、light base の寸法トークンを mobile の typography が隠す経路を 1 つの fixture で確かめる
+- 失敗の筋: 全トークン試験の期待値を生成器の中間表から取り、値変換の誤りが両辺に同じく出て検査を通り抜ける
+  確かめ方: 正本 JSON から参照先まで独立に実値を計算し、出力 CSS の `var()` を theme と desktop/mobile ごとの cascade で解決して全トークンと typography の字間を照合する。数値へ `px` を付ける mutation で落ちることを確認する
+- 失敗の筋: 出力 CSS に同じセレクターのブロックが複数出ると、先行する `!important` や後のブロックに無い宣言が cascade で効くのに、oracle が先行ブロックを捨てて見逃す
+  確かめ方: `parseCssBlocks` が同じセレクターの重複を拒否することを、先行ブロックに `--pw-ink: #FFFFFF !important` を持つ negative fixture で確かめる
+- 失敗の筋: 別テーマや base→mobile の参照、複合値、`cssValue`、正本 JSON の保護を退行させる
+  確かめ方: 既存の fixture と `git diff origin/main --stat -- docs/design-system/tokens/` が空であることで確認する
+- 失敗の筋: renderer のビルド出力で stylesheet の `<link>` がコメントアウトされる、参照先が無い、参照先が生成トークンの CSS ではなくなる、または CSP が同梱 stylesheet を拒否する
+  確かめ方: electron-vite の出力 HTML から `<html>` の属性、コメント外の stylesheet 参照、出力内に解決した CSS の存在と `src/renderer/generated/tokens.css` との一致を確かめ、meta CSP を `style-src-elem` → `style-src` → `default-src` の fallback で評価して `'self'` の同梱 stylesheet を拒否しないことを確かめる。`style-src 'self'` を `style-src 'none'` に変える mutation でビルド試験が exit 1 になることを確認する
+- 外した筋: なし。round 1 から round 5 の筋はすべて残す
+
+## 実装者メモ（round 6）
+
+対象 head: 7c5805cf047fd1aaf7ab04b1fd3cdc7b4a115671
+
+1. 詰まった箇所: `client/apps/desktop/electron.vite.config.test.ts`: stylesheet の参照と内容が正しいことと、CSP がその stylesheet の適用を許すことは別の条件だった。`style-src` だけでなく `style-src-elem`・`default-src` の fallback と、複数の meta CSP の両方を考える必要があった。
+2. 曖昧だった文: 「Devin CLI が実装した PR には Devin CLI のレビューを付けない」（`.agents/skills/command-team/SKILL.md`「レビュー担当と effort」）と、「その head に向けた委託記録のある担当」を必要な担当に合わせる定義（`.agents/skills/implement-issue/SKILL.md` 手順 8）の関係。
+3. 仮定と解釈: hatai 名義で未編集の PR コメント 7839311236 がこの PR のレビューを Codex+Devin とすると明示しているため、この PR のレビューでは Devin CLI を使う例外と解釈した。有効な CSP はビルド出力 HTML の meta CSP とし、同梱 stylesheet は同一オリジンのため `'self'` を要求する。exact host や wildcard でも許される policy はあるが、この PR の security 既定は `'self'` なので試験では広げなかった。CSP が無い出力は stylesheet を拒否するわけではないが、renderer の security 既定を満たさないため失敗とした。
+4. 足りなかった情報・検証手段: 実際の Chromium で stylesheet の適用結果を見る検査は無く、ビルド出力 HTML の CSP・stylesheet 参照・CSS 内容の静的照合と、拒否する CSP への mutation で確認した。HTTP response header の CSP はこのアプリでは使わず、meta CSP を正本にしている。
+5. 改善案: hatai がレビュー担当を置き換える判断を残すときは、対象 PR・round・期間のどこまで効くかをコメントに明記する。実装者メモの改善案どおり、実装担当と承認済みの例外から委託先の集合を出す helper を `implement-issue` に持たせる。
+
+使ったスキル: implement-issue、write-pull-request、receiving-code-review、pr-watch、tdd
