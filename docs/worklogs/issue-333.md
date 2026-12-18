@@ -159,3 +159,15 @@ PR-2 は 1 本で追加 1622 行（`mise run pr-size`）になり上限（800 �
 5. 改善案: `docs/agents/implement-issue-details.md` の「積み上げ PR」に、親 PR に修正が入ったときに子が親の新しい head を merge で取り込む手順と、そのときのラウンドサマリーの形を書く
 
 使ったスキル: implement-issue、write-pull-request、ja-text-communication
+
+## 実装者メモ（round 3 / PR-2a2）
+
+対象 head: d71b2464fa4d0784f617329b32873617bb2ff2df
+
+1. 詰まった箇所: 手順 9「修正依頼」: 親 PR #891 のマージの後に main（`63cef389`）を merge で取り込んだ。競合は `client/README.md`（main が構成の表の列幅と core・tokens・i18n の行を変え、この PR は test 行に偽サーバーを足した）と `docs/worklogs/issue-333.md`（main の実装者メモ round 5 / PR-2a と、この PR の節とメモが同じ位置への追記）の 2 か所。README は main の表に test 行の変更だけを重ね、作業ログは両側を残して PR-2a のメモを先に置いた。手順 6: pre-push ゲートが止まった。親 PR が base のときにホスト側で設定した `branch.agent/333-client-fake-server.gh-merge-base = agent/333-client-foundation` が残っていて、親ブランチの削除後に base を解決できない（`差分を測れません（base: origin/agent/333-client-foundation）`）。sandbox では `.git/config` に書けない
+2. 曖昧だった文: 「Bring the checked-out branch up to date with `main` using this repository's convention, resolve every conflict while preserving the intent of both sides, and verify the project still builds before pushing.」（利用者の指示 2026-12-18）
+3. 仮定と解釈: PR の base は親 PR のマージで main に替わっていることを GitHub で確かめ、base は変えていない。ゲートを通すための設定の注入や detached HEAD からの push は、このスレッドの決まり（ゲートが止めたら push せず報告する）に従って使わず、ホスト側での設定の削除を頼んだ
+4. 足りなかった情報・検証手段: `target/` が失われていたため、pre-commit フックと verify はフルビルドから走った（verify は 681 秒）
+5. 改善案: `docs/agents/implement-issue-details.md` の「積み上げ PR」に、親 PR のマージ後に子を push するときはホスト側の `branch.<子>.gh-merge-base` を消すことを書く
+
+使ったスキル: implement-issue、ja-text-communication
