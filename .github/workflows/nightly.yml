@@ -59,7 +59,7 @@ jobs:
       postgres:
         # docs/research/ の計測と dev-queue-compare の手順例に合わせて 16 系。
         # タグは動くため digest で固定する（jactionlint unpinned-images）。
-        image: postgres:16-alpine@sha256:38fc304aa5b136f221507ef048367b45c83eb46f171b72bb944de128966a79d6
+        image: postgres:16-alpine@sha256:e7642ac3e515e24afb33f63eb6a21f3326e4c0ae6110129f5ef206ee48502c93
         env:
           POSTGRES_PASSWORD: postgres
         ports:
@@ -85,15 +85,15 @@ jobs:
 
       # verify.yml と同じ導入（mise 公式 Action・キャッシュなし・--locked）。
       - name: Setup mise (official action)
-        uses: jdx/mise-action@v5.5.0
+        uses: jdx/mise-action@v5.6.2
         with:
-          version: v2026.12.9
+          version: v2026.12.10
           install: true
           install_args: --locked
           cache: false
 
       - name: Assert mise version
-        run: bash scripts/assert-mise-version.sh 2026.12.9
+        run: bash scripts/assert-mise-version.sh 2026.12.10
 
       - name: Trust project config
         run: mise trust
@@ -103,7 +103,7 @@ jobs:
       # エントリをそのまま復元する。schedule の run は復元のみで保存しない（Action の既定）。
       - name: Setup mbx cache (mr-boxington-action)
         id: mbx
-        uses: jdx/mr-boxington-action@v1.10.0
+        uses: jdx/mr-boxington-action@v1.10.1
         with:
           cache-key-suffix: ${{ github.job }}
           cache-generation: v1-${{ github.job }}
@@ -167,15 +167,15 @@ jobs:
           sudo DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=5 install -y --no-install-recommends libfontconfig1-dev
 
       - name: Setup mise (official action)
-        uses: jdx/mise-action@v5.5.0
+        uses: jdx/mise-action@v5.6.2
         with:
-          version: v2026.12.9
+          version: v2026.12.10
           install: true
           install_args: --locked
           cache: false
 
       - name: Assert mise version
-        run: bash scripts/assert-mise-version.sh 2026.12.9
+        run: bash scripts/assert-mise-version.sh 2026.12.10
 
       - name: Trust project config
         run: mise trust
@@ -222,15 +222,15 @@ jobs:
           persist-credentials: false
 
       - name: Setup mise (official action)
-        uses: jdx/mise-action@v5.5.0
+        uses: jdx/mise-action@v5.6.2
         with:
-          version: v2026.12.9
+          version: v2026.12.10
           install: true
           install_args: --locked
           cache: false
 
       - name: Assert mise version
-        run: bash scripts/assert-mise-version.sh 2026.12.9
+        run: bash scripts/assert-mise-version.sh 2026.12.10
 
       - name: Trust project config
         run: mise trust

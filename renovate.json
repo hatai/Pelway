@@ -2,5 +2,30 @@
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
   "extends": [
     "config:recommended"
+  ],
+  "packageRules": [
+    {
+      "description": "client/bunfig.toml の minimumReleaseAge (7日) と揃える。年齢未達の版は PR を作らない (bun install が年齢制限で失敗する PR の発生を防ぐ)。",
+      "internalChecksFilter": "strict",
+      "matchDatasources": [
+        "npm"
+      ],
+      "minimumReleaseAge": "7 days"
+    },
+    {
+      "description": "bunfig.toml の minimumReleaseAgeExcludes と同じ除外。peer の組がそろう必要があるため年齢制限をかけない。",
+      "matchDatasources": [
+        "npm"
+      ],
+      "matchPackageNames": [
+        "octane",
+        "@octanejs/electron",
+        "@octanejs/testing-library",
+        "@tsrx/oxc",
+        "bun",
+        "/^@oven/bun-/"
+      ],
+      "minimumReleaseAge": null
+    }
   ]
 }
