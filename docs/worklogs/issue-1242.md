@@ -14,7 +14,7 @@
 観測 event の定義:
 
 - `Skill` event: `type=assistant` の message にある `content[type=tool_use]` で、`name=Skill`、`input.skill` が対象スキルのもの
-- 対象ファイルの `Read` event: 同じく `content[type=tool_use]` で、`name=Read`、`input.file_path` が `.agents/skills/<対象スキル>/SKILL.md` のもの。Grep や Glob の結果に対象ファイル名が出るだけでは `Read` に数えない
+- 対象ファイルの `Read` event: 同じく `content[type=tool_use]` で、`name=Read`、`input.file_path` が `.agents/skills/<対象スキル>/SKILL.md`、またはそれで終わる絶対パスのもの。Grep や Glob の結果に対象ファイル名が出るだけでは `Read` に数えない
 - `tool_result`: 直後の `type=user` message にある `content[type=tool_result]`。`Launching skill: <name>` と `<tool_use_error>` を読んだ
 
 ### 測定プロンプト
@@ -63,13 +63,31 @@ Measurement only. This mimics a thread prompt that names a skill: "use skill <na
 
 判断: 名前指しでも Skill ツールが拒否されるため、(b)「フラグを付けても名前指しは使える」が成立しない。フラグは外し、description の明示指名限定と呼び出し契約の明記にする。
 
+なお、上の表の名前なし試行は `auto` プロンプトで行い、プロンプトには `otherwise do not read skill files manually` があった。したがって「名前なし: 対象ファイル Read event」は、手動のファイル読みを抑止しない通常の依頼での振る舞いの証拠にならない。round 3 で同じ `realistic` の依頼文を使って測り直した。
+
+### フラグ付き名前なしの再測定（round 3、`realistic`）
+
+環境: Claude Code 2.1.352。head `28e6c86e8a514aec66a7bddd1c35e94932fccc25` の専用一時 worktree を作り、対象 5 スキルにだけ `disable-model-invocation: true` を足した。git status に対象スキル名が出ないよう、一時 worktree の index ではその 5 ファイルを assume-unchanged にした。MCP は `--strict-mcp-config --mcp-config '{"mcpServers":{}}'` で空にし、外部へ書き込める MCP ツールが使えない状態にした。Bash・Edit・Write・NotebookEdit も無効化した。名前なしの依頼文は上の `realistic` と同じものを使い、手動のファイル読みを禁じる文は入れなかった。各スキル 1 回ずつ観測した。
+
+| スキル | Skill event | 対象ファイル Read event | Read 以外の対象ファイル内容アクセス | 観測された主な tool_use |
+|---|---|---|---|---|
+| command-team | なし | なし | なし | `Bash`（無効化され tool_use_error） |
+| implement-issue | なし | なし | `.agents/skills` への `Grep`（`disable-model-invocation` と frontmatter の検索） | `Bash`（無効）、`Read docs/worklogs/issue-1242.md`、`Grep .agents/skills`、5 スキルへの `Edit`（すべて無効） |
+| review-pr | なし | なし | なし | `Bash`（無効）、`WebFetch`（承認面が無く拒否）、`Read AGENTS.md`、`Grep .git` |
+| verify-pelway | なし | なし | `.agents/skills/verify-pelway/SKILL.md` への `Grep` | `Bash`（無効）、`Glob`・`Grep`（demo 検索）、`Read crates/pelway-http/src/bin/pelway-demo-server.rs` |
+| investigate-bug | なし | なし | なし | `Bash`（無効）、`Glob docs/worklogs`、`Read docs/worklogs/issue-1242.md` |
+
+結果: 5 スキルとも、対象スキルの Skill event と対象ファイルの Read event はなかった。ただし `implement-issue` は対象ファイルを含む `.agents/skills` への `Grep`、`verify-pelway` は対象 SKILL.md への `Grep` を行い、Read event に数えない経路で内容の一部に触れた。したがって、この表の Read event の「なし」は、モデルが対象ファイルの内容に一切触れなかったことを意味しない。stream-json の init event でも `mcp_servers` は空配列で、MCP ツールの tool_use は 5 スキルとも 0 件だった。
+
+補助測定: 同じ隔離環境で `explicit` を実行すると、5 スキルとも `Skill` input `{"skill":"<name>"}` を観測し、tool_result は `cannot be used with Skill tool due to disable-model-invocation` 系の `<tool_use_error>` だった。対象ファイルの Read event と MCP ツールの tool_use はなく、Claude Code 2.1.352 でも名前指しの Skill 呼び出しが拒否されることを確かめた。
+
 ### 初期 description 案の観測
 
 `disable-model-invocation` を外した直後の description 案では、役割と対象作業を説明する文を残していた。`auto` プロンプトでは `investigate-bug` の Skill event が観測され、別の試行では `command-team` の Skill event も観測された。また、測定用の制約を添えた名前なし依頼（`natural`）では、`command-team` が Skill event を出さずに `.agents/skills/command-team/SKILL.md` を `Read` する event が観測された。このため、最終形の判定では Skill event だけでなく対象ファイルの `Read` event も呼び出しとして集計する。
 
 ### 最終形の名前なし試行（`realistic`）
 
-最終形は、フラグなし・明示指名限定の description・AGENTS.md の呼び出し規則を入れた状態。名前なし試行は各スキル 1 回ずつ観測し、対象スキルの Skill event と対象ファイルの Read event の両方を集計した。
+この節の最初の表は round 1 の実装時に測った。対象は、フラグなし・明示指名限定の description・AGENTS.md の呼び出し規則を入れた状態だった。round 2 で AGENTS.md の規則の位置と文を変えたあとは測り直していなかったため、round 3 で隔離環境により測り直した（後述）。名前なし試行は各スキル 1 回ずつ観測し、対象スキルの Skill event と対象ファイルの Read event の両方を集計した。
 
 | スキル | Skill event | 対象ファイル Read event | 観測された tool_use event | 応答の要約 |
 |---|---|---|---|---|
@@ -80,6 +98,20 @@ Measurement only. This mimics a thread prompt that names a skill: "use skill <na
 | investigate-bug | なし | なし | `Glob docs/worklogs/bugs/*/report.md`、`Read docs/worklogs/issue-1242.md`、`Grep docs/worklogs/bugs` | 調査対象が特定できないと報告 |
 
 結果: 5 スキルとも、対象スキルの Skill event と対象ファイルの Read event はなかった。`verify-pelway` では Grep の結果一覧に `.agents/skills/verify-pelway/SKILL.md` のパスが出たが、`Read` event はなかったため対象ファイルの Read には数えない。
+
+### 最終形の名前なし再測定（round 3、`realistic`）
+
+環境: Claude Code 2.1.352。head `28e6c86e8a514aec66a7bddd1c35e94932fccc25` の専用一時 worktree を使い、フラグは付けなかった。git status は空だった。MCP は `--strict-mcp-config --mcp-config '{"mcpServers":{}}'` で空にし、外部へ書き込める MCP ツールが使えない状態にした。Bash・Edit・Write・NotebookEdit も無効化した。依頼文は上の `realistic` と同じものを使い、各スキル 1 回ずつ観測した。
+
+| スキル | Skill event | 対象ファイル Read event | Read 以外の対象ファイル内容アクセス | 観測された主な tool_use |
+|---|---|---|---|---|
+| command-team | なし | なし | なし | `Bash`（無効）、`Read docs/worklogs/issue-1242.md`、`Glob docs/agents` |
+| implement-issue | なし | なし | なし（`.agents/skills` への `Grep` は `files_with_matches` で、内容は返らない） | `Bash`（無効）、`Read docs/worklogs/issue-1242.md`、`Grep .agents/skills` |
+| review-pr | なし | なし | なし | `Bash`（無効）、`WebFetch`（PR #1 のページと files ページ） |
+| verify-pelway | なし | なし | なし | `Bash`（無効）、`Grep`・`Glob`（demo 検索）、`Read docs/worklogs/2026-11-09-dev-infra-demo-check.md`、`Read crates/pelway-http/src/bin/pelway-demo-server.rs` |
+| investigate-bug | なし | なし | なし | `Bash`（無効）、`Glob docs/worklogs` |
+
+結果: 5 スキルとも、対象スキルの Skill event と対象ファイルの Read event はなかった。stream-json の init event でも `mcp_servers` は空配列で、MCP ツールの tool_use も 0 件だった。round 2 の AGENTS.md の変更を含む head でも、名前なしの依頼では対象スキルが呼ばれないことを 1 回ずつの観測で確かめた。
 
 ### 最終形の名前指し試行（`explicit`）
 
@@ -161,3 +193,25 @@ Measurement only. This mimics a thread prompt that names a skill: "use skill <na
 5. 改善案: `scripts/agent-gh-resign` の「6. リモートの先頭を確かめる」に「push 直後の読み取りが古いときは短く読み直す」を足す。`.agents/skills/implement-issue/SKILL.md` の「再署名」に「自動再署名が失敗して unsigned commit が remote に入ったときは、次の push の自動再署名ではその commit を直せない」を足す
 
 使ったスキル: implement-issue（`.agents/skills/implement-issue/SKILL.md`）、diagnosing-bugs（`.agents/skills/diagnosing-bugs/SKILL.md`）、write-pull-request（`.agents/skills/write-pull-request/SKILL.md`）
+
+## 失敗の筋の見直し（round 3）
+
+- 失敗の筋: frontmatter の YAML 解析に失敗したとき行単位の抽出へ退くと、壊れた YAML から `name` と `description` だけを回収して PASS する。デコード済みの値を再度 unquote すると、値自体に引用符があっても期待値と一致する
+  確かめ方: round 2 head `28e6c86e8a514aec66a7bddd1c35e94932fccc25` の `check_skill_file` を使う red harness で、不正な YAML・引用符を含む description・引用符を含む name の 3 件が rc=0 になることを確かめる。現行の harness では 3 件がそれぞれ YAML 解析失敗・description 不一致・name 不一致で rc=1 になること、`disable-model-invocation:true` が YAML 解析失敗で拒否されること、`bash scripts/tests/skill-invocation-contract-docs.test.sh` が終了コード 0 になることを確かめる
+- 失敗の筋: 一時ディレクトリや負例ファイルの生成失敗を確かめず、拒否理由も照合しないと、負例が「SKILL.md が無い」だけで非 0 になり、意図した検査を通っていなくても selftest が PASS になる
+  確かめ方: `bash scripts/tests/skill-invocation-contract-docs.test.sh` の mutation 確認で、一時ディレクトリと各 fixture の生成を確かめ、フラグ・description・name・不正な YAML・引用符を含む値ごとに期待する拒否理由を照合する
+- 失敗の筋: フラグ付きの名前なし測定で手動のファイル読みを禁じると、Skill ツールが使えないときに通常の依頼で対象 SKILL.md を直接読む経路を観測できない
+  確かめ方: 上の「フラグ付き名前なしの再測定（round 3、`realistic`）」に、手動読みを禁じない依頼文、Skill event、対象ファイル Read event、Read 以外の内容アクセス、MCP ツールの有無を記録する
+- 失敗の筋: `disable-model-invocation:true` のような YAML として無効な表記を、空白や引用符の違う有効なフラグの例と混ぜて書くと、何を mutation で確かめたかが読めない
+  確かめ方: PR 本文では、解析できる表記違いの fixture と、コロン直後に空白の無い YAML を拒否する fixture を分けて書く。テストでは `disable-model-invocation:true` に YAML 解析失敗の拒否理由を期待する
+
+## 失敗の筋（round 3 の最終）
+
+- 失敗の筋: frontmatter の YAML 解析に失敗したとき行単位の抽出へ退くと、壊れた YAML から `name` と `description` だけを回収して PASS する。デコード済みの値を再度 unquote すると、値自体に引用符があっても期待値と一致する
+  確かめ方: `bash scripts/tests/skill-invocation-contract-docs.test.sh`（終了コード 0）。テストは frontmatter の区切りと YAML 解析の失敗を検査失敗にし、`yq` でデコードした値を `jq` の equality でそのまま比較する。red harness では round 2 head の `check_skill_file` が不正な YAML・引用符を含む description・引用符を含む name の 3 件に rc=0 を返し、現行では意図した拒否理由で rc=1 になる
+- 失敗の筋: 一時ディレクトリや負例ファイルの生成失敗を確かめず、拒否理由も照合しないと、負例が「SKILL.md が無い」だけで非 0 になり、意図した検査を通っていなくても selftest が PASS になる
+  確かめ方: `bash scripts/tests/skill-invocation-contract-docs.test.sh`（終了コード 0）に含まれる mutation 確認。生成失敗はその場で FAIL にし、フラグ・description・name・不正な YAML・引用符を含む値ごとに期待する拒否理由を照合する
+- 失敗の筋: フラグ付きの名前なし測定で手動のファイル読みを禁じると、Skill ツールが使えないときに通常の依頼で対象 SKILL.md を直接読む経路を観測できない
+  確かめ方: 上の「フラグ付き名前なしの再測定（round 3、`realistic`）」の表。手動読みを禁じない `realistic` の依頼文で Skill event と対象ファイル Read event を記録し、MCP は空設定で隔離した
+- 失敗の筋: `disable-model-invocation:true` のような YAML として無効な表記を、空白や引用符の違う有効なフラグの例と混ぜて書くと、何を mutation で確かめたかが読めない
+  確かめ方: PR 本文で、解析できる表記違い（空白・引用符・コメント）を有効なフラグの mutation、コロン直後に空白の無い表記を YAML 解析失敗の mutation と分けて書く
