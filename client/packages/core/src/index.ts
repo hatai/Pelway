@@ -2,3 +2,4 @@
 // DOM も Electron も使わず、依存してよいのは @pelway/contracts だけ（ADR 0014）。
 export * from "./contract";
 export * from "./approval";
+export * from "./decision";

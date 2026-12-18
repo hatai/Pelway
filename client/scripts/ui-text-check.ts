@@ -1,6 +1,6 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
-import * as ts from "typescript";
+import { isAstNode, lineAndColumn, nodeChildren, parseSource, walkAst, type AstNode } from "./source-ast";
 
 export interface UiTextIssue {
   file: string;
@@ -12,75 +12,101 @@ export interface UiTextIssue {
 
 const USER_VISIBLE_ATTRIBUTES = new Set(["alt", "aria-label", "placeholder", "title"]);
 
-function issue(sourceFile: ts.SourceFile, node: ts.Node, kind: UiTextIssue["kind"], text: string): UiTextIssue {
-  const position = sourceFile.getLineAndCharacterOfPosition(node.getStart(sourceFile));
+function issue(
+  sourceText: string,
+  fileName: string,
+  node: AstNode,
+  kind: UiTextIssue["kind"],
+  text: string,
+): UiTextIssue {
+  const position = lineAndColumn(sourceText, typeof node.start === "number" ? node.start : 0);
   return {
-    file: sourceFile.fileName,
-    line: position.line + 1,
-    column: position.character + 1,
+    file: fileName,
+    line: position.line,
+    column: position.column,
     kind,
     text,
   };
 }
 
-function hardcodedTexts(expression: ts.Expression): string[] {
-  if (ts.isStringLiteral(expression) || ts.isNoSubstitutionTemplateLiteral(expression)) return [expression.text];
+function templateStaticText(expression: AstNode): string {
+  return nodeChildren(expression.quasis)
+    .map((quasi) => {
+      const value = quasi.value as { cooked?: unknown; raw?: unknown } | undefined;
+      return typeof value?.cooked === "string" ? value.cooked : typeof value?.raw === "string" ? value.raw : "";
+    })
+    .join("");
+}
+
+function hardcodedTexts(expression: AstNode): string[] {
+  if (expression.type === "Literal" && typeof expression.value === "string") return [expression.value];
   if (
-    ts.isParenthesizedExpression(expression) ||
-    ts.isAsExpression(expression) ||
-    ts.isTypeAssertionExpression(expression) ||
-    ts.isSatisfiesExpression(expression) ||
-    ts.isNonNullExpression(expression)
+    [
+      "ParenthesizedExpression",
+      "TSAsExpression",
+      "TSTypeAssertion",
+      "TSSatisfiesExpression",
+      "TSNonNullExpression",
+    ].includes(expression.type) &&
+    isAstNode(expression.expression)
   ) {
     return hardcodedTexts(expression.expression);
   }
-  if (ts.isConditionalExpression(expression)) {
-    return [...hardcodedTexts(expression.whenTrue), ...hardcodedTexts(expression.whenFalse)];
-  }
-  if (ts.isTemplateExpression(expression)) {
-    const staticText = expression.head.text + expression.templateSpans.map((span) => span.literal.text).join("");
+  if (expression.type === "ConditionalExpression") {
     return [
-      ...(staticText.trim() === "" ? [] : [staticText]),
-      ...expression.templateSpans.flatMap((span) => hardcodedTexts(span.expression)),
+      ...(isAstNode(expression.consequent) ? hardcodedTexts(expression.consequent) : []),
+      ...(isAstNode(expression.alternate) ? hardcodedTexts(expression.alternate) : []),
     ];
   }
-  if (ts.isBinaryExpression(expression) && expression.operatorToken.kind === ts.SyntaxKind.PlusToken) {
-    return [...hardcodedTexts(expression.left), ...hardcodedTexts(expression.right)];
+  if (expression.type === "TemplateLiteral") {
+    const staticText = templateStaticText(expression);
+    return [
+      ...(staticText.trim() === "" ? [] : [staticText]),
+      ...nodeChildren(expression.expressions).flatMap((child) => hardcodedTexts(child)),
+    ];
+  }
+  if (expression.type === "BinaryExpression" && expression.operator === "+") {
+    return [
+      ...(isAstNode(expression.left) ? hardcodedTexts(expression.left) : []),
+      ...(isAstNode(expression.right) ? hardcodedTexts(expression.right) : []),
+    ];
   }
   return [];
 }
 
+function attributeName(node: AstNode): string | undefined {
+  const name = isAstNode(node.name) ? node.name : undefined;
+  return name?.type === "JSXIdentifier" && typeof name.name === "string" ? name.name : undefined;
+}
+
 export function scanUiText(fileName: string, sourceText: string): UiTextIssue[] {
-  const sourceFile = ts.createSourceFile(fileName, sourceText, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
   const issues: UiTextIssue[] = [];
 
-  function visit(node: ts.Node): void {
-    if (ts.isJsxText(node)) {
-      const text = node.getText(sourceFile).trim();
-      if (text !== "") issues.push(issue(sourceFile, node, "jsx-text", text));
+  walkAst(parseSource(fileName, sourceText), (node, parent) => {
+    if (node.type === "JSXText") {
+      const raw = typeof node.raw === "string" ? node.raw : typeof node.value === "string" ? node.value : "";
+      const text = raw.trim();
+      if (text !== "") issues.push(issue(sourceText, fileName, node, "jsx-text", text));
     }
 
-    if (ts.isJsxExpression(node) && node.expression !== undefined && !ts.isJsxAttribute(node.parent)) {
+    if (node.type === "JSXExpressionContainer" && isAstNode(node.expression) && parent?.type !== "JSXAttribute") {
       for (const text of hardcodedTexts(node.expression)) {
-        issues.push(issue(sourceFile, node.expression, "jsx-text", text));
+        issues.push(issue(sourceText, fileName, node.expression, "jsx-text", text));
       }
     }
 
-    if (ts.isJsxAttribute(node) && USER_VISIBLE_ATTRIBUTES.has(node.name.getText(sourceFile))) {
-      const initializer = node.initializer;
-      if (initializer !== undefined && ts.isStringLiteral(initializer)) {
-        issues.push(issue(sourceFile, initializer, "jsx-attribute", initializer.text));
-      } else if (initializer !== undefined && ts.isJsxExpression(initializer) && initializer.expression !== undefined) {
-        for (const text of hardcodedTexts(initializer.expression)) {
-          issues.push(issue(sourceFile, initializer.expression, "jsx-attribute", text));
+    if (node.type === "JSXAttribute" && USER_VISIBLE_ATTRIBUTES.has(attributeName(node) ?? "")) {
+      const value = isAstNode(node.value) ? node.value : undefined;
+      if (value?.type === "Literal" && typeof value.value === "string") {
+        issues.push(issue(sourceText, fileName, value, "jsx-attribute", value.value));
+      } else if (value?.type === "JSXExpressionContainer" && isAstNode(value.expression)) {
+        for (const text of hardcodedTexts(value.expression)) {
+          issues.push(issue(sourceText, fileName, value.expression, "jsx-attribute", text));
         }
       }
     }
+  });
 
-    ts.forEachChild(node, visit);
-  }
-
-  visit(sourceFile);
   return issues;
 }
 

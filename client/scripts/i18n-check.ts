@@ -1,8 +1,8 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import * as ts from "typescript";
 import type { MessageKey } from "../packages/i18n/src/index";
 import { messages } from "../packages/i18n/src/messages";
+import { isAstNode, nodeChildren, parseSource, staticStringText, walkAst, type AstNode } from "./source-ast";
 
 export type Catalog = Readonly<Record<string, string>>;
 export type Catalogs = Readonly<Record<string, Catalog>>;
@@ -24,30 +24,34 @@ function sorted(values: Iterable<string>): string[] {
   return [...values].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
 }
 
-function propertyNameText(name: ts.PropertyName): string | undefined {
-  if (ts.isStringLiteral(name) || ts.isNumericLiteral(name) || ts.isIdentifier(name)) return name.text;
+function propertyNameText(name: AstNode | undefined): string | undefined {
+  if (name?.type === "Identifier" && typeof name.name === "string") return name.name;
+  if (name?.type === "Literal" && ["string", "number"].includes(typeof name.value)) return String(name.value);
   return undefined;
 }
 
 export function duplicateKeysInSource(sourceText: string): string[] {
-  const sourceFile = ts.createSourceFile("messages.ts", sourceText, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
   const duplicates = new Set<string>();
 
-  function visit(node: ts.Node): void {
-    if (ts.isObjectLiteralExpression(node)) {
-      const seen = new Set<string>();
-      for (const property of node.properties) {
-        if (!ts.isPropertyAssignment(property)) continue;
-        const key = propertyNameText(property.name);
-        if (key === undefined) continue;
-        if (seen.has(key)) duplicates.add(key);
-        seen.add(key);
+  walkAst(parseSource("messages.ts", sourceText), (node) => {
+    if (node.type !== "ObjectExpression") return;
+    const seen = new Set<string>();
+    for (const property of nodeChildren(node.properties)) {
+      if (
+        property.type !== "Property" ||
+        property.computed === true ||
+        property.method === true ||
+        property.kind !== "init"
+      ) {
+        continue;
       }
+      const key = propertyNameText(isAstNode(property.key) ? property.key : undefined);
+      if (key === undefined) continue;
+      if (seen.has(key)) duplicates.add(key);
+      seen.add(key);
     }
-    ts.forEachChild(node, visit);
-  }
+  });
 
-  visit(sourceFile);
   return sorted(duplicates);
 }
 
@@ -107,64 +111,65 @@ function sourceFilesIn(directory: string): string[] {
   return files;
 }
 
-function staticStringText(expression: ts.Expression): string | undefined {
-  let current = expression;
-  while (
-    ts.isParenthesizedExpression(current) ||
-    ts.isAsExpression(current) ||
-    ts.isTypeAssertionExpression(current) ||
-    ts.isSatisfiesExpression(current) ||
-    ts.isNonNullExpression(current)
-  ) {
-    current = current.expression;
-  }
-  if (ts.isStringLiteral(current) || ts.isNoSubstitutionTemplateLiteral(current)) return current.text;
-  return undefined;
-}
-
 export function catalogKeysReferencedInSource(
   file: string,
   sourceText: string,
   catalogKeys: ReadonlySet<string>,
 ): Set<string> {
-  const kind = file.endsWith(".tsx") ? ts.ScriptKind.TSX : ts.ScriptKind.TS;
-  const sourceFile = ts.createSourceFile(file, sourceText, ts.ScriptTarget.Latest, true, kind);
+  const root = parseSource(file, sourceText);
   const catalogFunctionAliases = new Set<string>();
   const namespaceAliases = new Set<string>();
 
-  for (const statement of sourceFile.statements) {
-    if (!ts.isImportDeclaration(statement) || !ts.isStringLiteral(statement.moduleSpecifier)) continue;
-    if (statement.moduleSpecifier.text !== "@pelway/i18n") continue;
-    const namedBindings = statement.importClause?.namedBindings;
-    if (namedBindings === undefined) continue;
-    if (ts.isNamespaceImport(namedBindings)) {
-      namespaceAliases.add(namedBindings.name.text);
-    } else {
-      for (const element of namedBindings.elements) {
-        if (["message", "text"].includes((element.propertyName ?? element.name).text))
-          catalogFunctionAliases.add(element.name.text);
+  for (const statement of nodeChildren(root.body)) {
+    if (statement.type !== "ImportDeclaration") continue;
+    const source = isAstNode(statement.source) ? statement.source : undefined;
+    if (source?.type !== "Literal" || source.value !== "@pelway/i18n") continue;
+    for (const specifier of nodeChildren(statement.specifiers)) {
+      const local =
+        isAstNode(specifier.local) && typeof specifier.local.name === "string" ? specifier.local.name : undefined;
+      if (local === undefined) continue;
+      if (specifier.type === "ImportNamespaceSpecifier") {
+        namespaceAliases.add(local);
+      } else if (specifier.type === "ImportSpecifier") {
+        const imported = isAstNode(specifier.imported) ? specifier.imported : undefined;
+        const importedName =
+          imported?.type === "Identifier" && typeof imported.name === "string"
+            ? imported.name
+            : imported?.type === "Literal" && typeof imported.value === "string"
+              ? imported.value
+              : undefined;
+        if (importedName !== undefined && ["message", "text"].includes(importedName)) catalogFunctionAliases.add(local);
       }
     }
   }
 
   const used = new Set<string>();
 
-  function isCatalogTextCall(expression: ts.Expression): boolean {
-    if (ts.isIdentifier(expression)) return catalogFunctionAliases.has(expression.text);
-    if (!ts.isPropertyAccessExpression(expression) || !["message", "text"].includes(expression.name.text)) return false;
-    return ts.isIdentifier(expression.expression) && namespaceAliases.has(expression.expression.text);
-  }
-
-  function visit(node: ts.Node): void {
-    if (ts.isCallExpression(node) && isCatalogTextCall(node.expression)) {
-      const keyArgument = node.arguments[1];
-      const key = keyArgument === undefined ? undefined : staticStringText(keyArgument);
-      if (key !== undefined && catalogKeys.has(key)) used.add(key);
+  function isCatalogTextCall(expression: AstNode | undefined): boolean {
+    if (expression?.type === "Identifier" && typeof expression.name === "string") {
+      return catalogFunctionAliases.has(expression.name);
     }
-    ts.forEachChild(node, visit);
+    if (expression?.type !== "MemberExpression" || expression.computed === true) return false;
+    const object = isAstNode(expression.object) ? expression.object : undefined;
+    const property = isAstNode(expression.property) ? expression.property : undefined;
+    return (
+      object?.type === "Identifier" &&
+      typeof object.name === "string" &&
+      namespaceAliases.has(object.name) &&
+      property?.type === "Identifier" &&
+      typeof property.name === "string" &&
+      ["message", "text"].includes(property.name)
+    );
   }
 
-  visit(sourceFile);
+  walkAst(root, (node) => {
+    if (node.type !== "CallExpression") return;
+    const callee = isAstNode(node.callee) ? node.callee : undefined;
+    if (!isCatalogTextCall(callee)) return;
+    const key = staticStringText(nodeChildren(node.arguments)[1]);
+    if (key !== undefined && catalogKeys.has(key)) used.add(key);
+  });
+
   return used;
 }
 
