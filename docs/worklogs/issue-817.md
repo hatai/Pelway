@@ -73,7 +73,7 @@ codex の round 3 レビュー（head 446e8ef0）の must-fix から、次の筋
 - 筋: packaged renderer と dev server で Origin が違い、片方だけの許可だともう片方で全滅する。確かめ方: `cors_config_defaults_to_electron_and_dev_server`。
 - 筋: preflight だけ許して actual response に `Access-Control-Allow-Origin` を付け忘れると browser は応答を読めない。確かめ方: `preflight_allows_listed_origin`（methods・headers・vary を含む）と `actual_requests_echo_only_allowed_origin_and_requests_without_origin_still_work`。
 - 筋: 許可リストに無い Origin が routing に到達すると、状態変更系 endpoint まで届きうる。確かめ方: `disallowed_origin_is_rejected_before_routing` が preflight・実 GET・実 POST の 403・`origin_not_allowed`・`Access-Control-Allow-Origin` 非付与と、POST が保存されないこと（fixture の有効性は Origin 無しの positive control で確かめる）を確認。
-- 筋: browser の GET/preflight は `Content-Length` を省略でき、従来の 400 扱いでは Electron から届かない。確かめ方: `http` ヘルパーが省略形で送るため preflight・actual の全試験がこの経路を通ること（GET は host 試験も）と、`crates/pelway-http/tests/http.rs:541` の既存拒否。
+- 筋: browser の GET/preflight は `Content-Length` を省略でき、従来の 400 扱いでは Electron から届かない。確かめ方: `http` ヘルパーが省略形で送るため preflight と GET の試験がこの経路を通ること（host 試験も）と、`crates/pelway-http/tests/http.rs:541` の既存拒否。
 - 筋: `*` や path/query/fragment を含む Origin を設定で許すと意図しない公開になる。確かめ方: `cors_config_env_list_replaces_default_and_rejects_invalid`。
 - 筋: 環境変数が UTF-8 でないとき未設定扱いだと、許可範囲を絞る設定が既定の 2 Origin に黙って戻る。確かめ方: `cors_config_env_not_unicode_is_startup_error`。
 - 筋: Origin の構文検査がブラウザの形式とずれると、正当な IPv6 リテラルを拒否し到達不能なポートや bracket 付きの名前を許す。確かめ方: `cors_config_origin_syntax_accepts_ipv6_and_rejects_bad_port_and_brackets`。

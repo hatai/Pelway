@@ -326,7 +326,7 @@ pub enum HttpError {
     CardIdMismatch,
     /// 経路が無い。
     NotFound,
-    /// 経路はあるがメソッドが POST 以外。
+    /// 経路はあるがメソッドが POST 以外、または preflight の要求メソッドが GET/POST 以外。
     MethodNotAllowed,
     /// 同じ `client_msg_id` の再投稿だが内容が違う（04 §2 の 409）。
     Conflict,
@@ -369,7 +369,7 @@ impl HttpError {
 struct Response {
     status: u16,
     body: String,
-    /// CORS などの追加ヘッダー。本文や要求の中身は入れない。
+    /// CORS などの追加ヘッダー。本文や要求の中身は入れない（例外的に、許可済みの Origin だけは応答へ返す）。
     headers: Vec<(&'static str, String)>,
     /// JSON の Content-Type を付けるか。204 の空応答では付けない。
     json_content_type: bool,
