@@ -71,9 +71,9 @@ codex の round 3 レビュー（head 446e8ef0）の must-fix から、次の筋
 分割後の現行 head に対応する最終版。確かめ方に（PR-2）とある試験は client 統合の wire 挙動の確認として PR-2 に置く。round 3 メモの試験名・件数は分割前の全体を指す。
 
 - 筋: packaged renderer と dev server で Origin が違い、片方だけの許可だともう片方で全滅する。確かめ方: `cors_config_defaults_to_electron_and_dev_server`。
-- 筋: preflight だけ許して actual response に `Access-Control-Allow-Origin` を付け忘れると browser は応答を読めない。確かめ方: `preflight_allows_listed_origin`（応答の wire 詳細は PR-2）と `actual_requests_echo_only_allowed_origin_and_requests_without_origin_still_work`。
+- 筋: preflight だけ許して actual response に `Access-Control-Allow-Origin` を付け忘れると browser は応答を読めない。確かめ方: `preflight_allows_listed_origin`（methods・headers・vary を含む）と `actual_requests_echo_only_allowed_origin_and_requests_without_origin_still_work`。
 - 筋: 許可リストに無い Origin が routing に到達すると、状態変更系 endpoint まで届きうる。確かめ方: `disallowed_origin_is_rejected_before_routing` が preflight・実 GET・実 POST の 403・`origin_not_allowed`・`Access-Control-Allow-Origin` 非付与と、POST が保存されないこと（fixture の有効性は Origin 無しの positive control で確かめる）を確認。
-- 筋: browser の GET/preflight は `Content-Length` を省略でき、従来の 400 扱いでは Electron から届かない。確かめ方: `browser_like_get_and_preflight_do_not_need_content_length`（PR-2）と `crates/pelway-http/tests/http.rs:541` の既存拒否。
+- 筋: browser の GET/preflight は `Content-Length` を省略でき、従来の 400 扱いでは Electron から届かない。確かめ方: `http` ヘルパーが省略形で送るため preflight・actual の全試験がこの経路を通ること（GET は host 試験も）と、`crates/pelway-http/tests/http.rs:541` の既存拒否。
 - 筋: `*` や path/query/fragment を含む Origin を設定で許すと意図しない公開になる。確かめ方: `cors_config_env_list_replaces_default_and_rejects_invalid`。
 - 筋: 環境変数が UTF-8 でないとき未設定扱いだと、許可範囲を絞る設定が既定の 2 Origin に黙って戻る。確かめ方: `cors_config_env_not_unicode_is_startup_error`。
 - 筋: Origin の構文検査がブラウザの形式とずれると、正当な IPv6 リテラルを拒否し到達不能なポートや bracket 付きの名前を許す。確かめ方: `cors_config_origin_syntax_accepts_ipv6_and_rejects_bad_port_and_brackets`。
@@ -92,3 +92,9 @@ codex の round 3 レビュー（head 446e8ef0）の must-fix から、次の筋
 5. 改善提案: 生 HTTP 送信の重複は round 3 メモのとおり。pr-size 上限に対して結合試験の行数の重みが大きいので、共通の試験クレート化で各行数も減る見込み。
 6. TDD の履歴: 実 POST の 403・未保存は実装済みの振る舞いの回帰試験。初回は positive control の actor を requester にして失敗（一覧は decider 基準）→ decider に直して green 8/8（`cargo test -p pelway-http --test cors`）。
 7. 使ったスキル: implement-issue, tdd。
+
+## 実装者メモ（round 5、対象 head: 本コミット）
+
+1. 詰まった箇所: 残り 7 行で preflight の wire 表明を戻すため、`http` を Content-Length 省略型にし、長い値は let・type alias・helper 化で rustfmt の複数行化を避けた。空 body の明示 `Content-Length: 0` は http.rs/edge.rs の従来経路に残ると判断。
+2. 仮定: 「戻す」は methods・headers・vary の 3 値と解釈。browser_like は GET 省略（host 試験）と preflight 省略（`http` の全試験）で重複になるため PR-2 にも置かない。
+3. TDD: 実装済み振る舞いの回帰復元で red なし。cors 8/8 green。スキル: implement-issue。

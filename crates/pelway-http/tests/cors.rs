@@ -1,5 +1,4 @@
-//! CORS の Origin 許可リスト（#817）の結合試験。実際の HTTP/1.1 要求を送り、
-//! preflight・actual request・Origin 無しの要求を確かめる。
+//! CORS の Origin 許可リスト（#817）の結合試験。生の HTTP/1.1 要求で確かめる。
 
 use std::collections::HashMap;
 use std::env::VarError;
@@ -24,6 +23,8 @@ fn spawn(cors: CorsConfig) -> SocketAddr {
         .local_addr()
 }
 
+type Res = (u16, HashMap<String, String>, String);
+
 /// 生の HTTP/1.1 要求を 1 回送り、(状態コード, ヘッダー, 本文) を返す。`host` は Host
 /// の値（`None` で付けない）、`body` は `Some` で実長の Content-Length 付き（`None` で省略）。
 fn raw_http(
@@ -33,7 +34,7 @@ fn raw_http(
     host: Option<&str>,
     headers: &[(&str, &str)],
     body: Option<&[u8]>,
-) -> (u16, HashMap<String, String>, String) {
+) -> Res {
     let mut stream = TcpStream::connect(addr).expect("connect");
     let mut req = format!("{method} {path} HTTP/1.1\r\n");
     if let Some(host) = host {
@@ -69,13 +70,22 @@ fn raw_http(
     (status, headers, body.to_owned())
 }
 
-fn http(
-    addr: SocketAddr,
-    method: &str,
-    path: &str,
-    headers: &[(&str, &str)],
-) -> (u16, HashMap<String, String>, String) {
-    raw_http(addr, method, path, Some("127.0.0.1"), headers, Some(b""))
+fn http(addr: SocketAddr, method: &str, path: &str, headers: &[(&str, &str)]) -> Res {
+    // ブラウザは body の無い要求で Content-Length を省略するため、その形で送る。
+    raw_http(addr, method, path, Some("127.0.0.1"), headers, None)
+}
+
+fn post_decision(addr: SocketAddr, headers: &[(&str, &str)]) -> Res {
+    let decisions = decisions_path(&WorkspaceId::from(DEMO_WORKSPACE_ID));
+    let json = r#"{"channel_id":"ch-cors","request_message_id":"msg-cors-01","requester":"m-cors","decider":"m-cors-d","question":"cors 拒否の検査","options":[{"option_id":"a","body":"案A"},{"option_id":"b","body":"案B"}]}"#;
+    raw_http(
+        addr,
+        "POST",
+        &decisions,
+        Some("127.0.0.1"),
+        headers,
+        Some(json.as_bytes()),
+    )
 }
 
 fn cors(origins: &[&str]) -> CorsConfig {
@@ -126,9 +136,7 @@ fn cors_config_env_list_replaces_default_and_rejects_invalid() {
     assert!(config.allows("https://demo.example"));
     assert!(!config.allows("http://localhost:5173"), "既定を置き換える");
 
-    fn parse(value: &str) -> Result<CorsConfig, pelway_http::CorsConfigError> {
-        CorsConfig::from_vars(|_| Ok(value.to_owned()))
-    }
+    let parse = |value: &str| CorsConfig::from_vars(|_| Ok(value.to_owned()));
     for value in [
         "*",
         "pelway://app,",
@@ -149,8 +157,7 @@ fn cors_config_env_list_replaces_default_and_rejects_invalid() {
 
 #[test]
 fn cors_config_env_not_unicode_is_startup_error() {
-    // 未設定（NotPresent）だけが既定値に落ちる。UTF-8 でない設定値は、運用者の
-    // 許可範囲を黙って既定へ戻さないよう起動失敗にする（設定値はエラーに出さない）。
+    // 未設定だけが既定値に落ちる。UTF-8 でない設定値は既定へ戻さず起動失敗にする（設定値はエラーに出さない）。
     let err = CorsConfig::from_vars(|_| Err(VarError::NotUnicode("not-shown".into())))
         .expect_err("NotUnicode は起動失敗");
     assert!(
@@ -186,7 +193,11 @@ fn preflight_allows_listed_origin() {
     assert_eq!(status, 204);
     assert_eq!(body, "");
     assert!(headers["access-control-allow-origin"] == "pelway://app");
-    // メソッド・ヘッダー・Vary の wire 詳細は PR-2 の preflight wire 試験で確かめる。
+    assert!(headers["access-control-allow-methods"] == "GET, POST");
+    let ah = &headers["access-control-allow-headers"];
+    assert!(ah == "content-type, x-pelway-member-id, x-pelway-member-kind");
+    let vary = &headers["vary"];
+    assert!(vary.contains("Origin") && vary.contains("Access-Control-Request-Method"));
 }
 
 #[test]
@@ -207,33 +218,20 @@ fn disallowed_origin_is_rejected_before_routing() {
 
     // 実 POST は handle_preflight を経由しないため実経路で確かめる。投稿が保存されないことは一覧で見る。
     let decisions = decisions_path(&WorkspaceId::from(DEMO_WORKSPACE_ID));
-    let json = r#"{"channel_id":"ch-cors","request_message_id":"msg-cors-01","requester":"m-cors","decider":"m-cors-d","question":"cors 拒否の検査","options":[{"option_id":"a","body":"案A"},{"option_id":"b","body":"案B"}]}"#;
-
-    let post = |headers: &[(&str, &str)]| {
-        raw_http(
-            addr,
-            "POST",
-            &decisions,
-            Some("127.0.0.1"),
-            headers,
-            Some(json.as_bytes()),
-        )
-    };
     // fixture の有効性: Origin 無しの同じ POST は 200 で保存される。
-    let (status, _, _) = post(&[("Content-Type", "application/json")]);
+    let (status, _, _) = post_decision(addr, &[("Content-Type", "application/json")]);
     assert_eq!(status, 200);
 
     let evil_post = [
         ("Origin", "https://evil.example"),
         ("Content-Type", "application/json"),
     ];
-    let (status, headers, body) = post(&evil_post);
+    let (status, headers, body) = post_decision(addr, &evil_post);
     assert_eq!(status, 403);
     assert!(!headers.contains_key("access-control-allow-origin"));
     assert!(body.contains("origin_not_allowed"));
 
-    let list = format!("{decisions}?actor=m-cors-d");
-    let (status, _, body) = http(addr, "GET", &list, &[]);
+    let (status, _, body) = http(addr, "GET", &format!("{decisions}?actor=m-cors-d"), &[]);
     assert_eq!(status, 200);
     assert_eq!(body.matches("cors 拒否の検査").count(), 1, "{body}");
 }
