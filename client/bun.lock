@@ -58,7 +58,7 @@
   "catalog": {
     "@happy-dom/global-registrator": "21.0.4",
     "@octanejs/electron": "0.0.68",
-    "@octanejs/testing-library": "0.1.91",
+    "@octanejs/testing-library": "0.1.92",
     "@testing-library/dom": "10.4.2",
     "@tsrx/oxc": "0.24.0",
     "@types/bun": "1.4.5",
@@ -136,7 +136,7 @@
 
     "@octanejs/electron": ["@octanejs/electron@0.0.68", "", { "peerDependencies": { "electron": ">=33.0.0", "octane": "^0.39.0" } }, "sha512-OVVuRElqckC5+RTv0Ybnck01nOEIRT0i/k3UpRCMsg2KJlmdiYrBHGz33n2Tv+cTHLRZZFuTaJ13lqB/fhZfVQ=="],
 
-    "@octanejs/testing-library": ["@octanejs/testing-library@0.1.91", "", { "peerDependencies": { "@testing-library/dom": "^10.4.1", "octane": "^0.39.0" } }, "sha512-Lpa6ptUa6nGCWcN701qsSJDpLwXdiAZtHrDXoNIJxKD9rRJS66S0oURO3yPTIjGb8oTt3um4HQRqTP/2JjJWew=="],
+    "@octanejs/testing-library": ["@octanejs/testing-library@0.1.92", "", { "peerDependencies": { "@testing-library/dom": "^10.4.1", "octane": "^0.40.0" } }, "sha512-Wy1Qw7KNFNbT842hmXEPeAXqzGNyRWu5M9tCYQUA8K03Yo1CzbOgUd5UH+1jlQcvggtsNJVDUFGdaY/rHubPfw=="],
 
     "@oven/bun-darwin-aarch64": ["@oven/bun-darwin-aarch64@1.4.5", "", { "os": "darwin", "cpu": "arm64" }, "sha512-4MIFXHmctH2EhAxLXm2/qxNtv17dFtLJylvaOCsrgq6KSqHTs6eW5YSrJjRbJxYUJaR901fsN8JfZOa+CsWpWQ=="],
 
