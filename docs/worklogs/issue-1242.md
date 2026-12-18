@@ -215,3 +215,15 @@ Measurement only. This mimics a thread prompt that names a skill: "use skill <na
   確かめ方: 上の「フラグ付き名前なしの再測定（round 3、`realistic`）」の表。手動読みを禁じない `realistic` の依頼文で Skill event と対象ファイル Read event を記録し、MCP は空設定で隔離した
 - 失敗の筋: `disable-model-invocation:true` のような YAML として無効な表記を、空白や引用符の違う有効なフラグの例と混ぜて書くと、何を mutation で確かめたかが読めない
   確かめ方: PR 本文で、解析できる表記違い（空白・引用符・コメント）を有効なフラグの mutation、コロン直後に空白の無い表記を YAML 解析失敗の mutation と分けて書く
+
+## 実装者メモ（round 3）
+
+対象 head: 1580dff5eaec00d5d797806728efe9326c62047c
+
+1. 詰まった箇所: 実測: `/dev/shm` に作った一時 worktree が次の shell から見えず、原因をこの作業で切り分けないまま Claude の測定は `/tmp` の一時 worktree でやり直した
+2. 曖昧だった文: 「フラグ付きでも手動の読み取りを抑止しない名前なし試行を行い、Skill と対象ファイル Read の観測結果を PR 本文に記録してください。」（Codex review 6406263400 must-fix）
+3. 仮定と解釈: 「対象ファイル Read」は Read ツールの event だけとし、Grep が返す内容は別欄で記録した。`files_with_matches` の Grep は内容アクセスに数えなかった。round 3 の変更は検査自体の修正なので、red-check の代わりに round 2 head の関数を負例 fixture へ直接適用して red を確かめた
+4. 足りなかった情報・検証手段: Claude Code の version は round 1 の 2.1.348 から round 3 の 2.1.352 に進んでおり、同じ runtime で再測定できなかった。測定用 worktree では `git update-index --assume-unchanged` で対象ファイル名が git status に出ないことを確かめた
+5. 改善案: `.agents/skills/implement-issue/SKILL.md` の実測手順に「一時 worktree では git status に測定対象が出ないことと、外部へ書き込める MCP の隔離を記録する」を足す
+
+使ったスキル: implement-issue（`.agents/skills/implement-issue/SKILL.md`）、write-pull-request（`.agents/skills/write-pull-request/SKILL.md`）、diagnosing-bugs（`.agents/skills/diagnosing-bugs/SKILL.md`）
