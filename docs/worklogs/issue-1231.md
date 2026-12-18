@@ -20,7 +20,7 @@
 - 経緯: round 5 の push が pr-size ゲート（+841/-47、上限 800）で止まり、hatai は例外を認めず 2026-12-16 の決定どおり分割を指示（Issue #1231 comment 7791693350）。実装担当の分割案（comment 7791837610）をもとに hatai が split-plan を記録（comment 7792011383）。PR #1241 は閉じ、PR A（env 注入基盤、base は main）と PR B（トークンファイル注入、PR A に積む）の 2 本で出し直す
 - やったこと: 分割前のブランチ（d2e159a）の merge-base からの差分を現在の main に適用し、トークンファイルの注入（fd 検査付きの読み取り・python3 -I のブロック）とその試験・fixture を外した。`PELWAY_AGENT_TOKEN_FILE` の指定は終了コード 3 で拒否し、`env_file_injection_unsupported` で固定した。dev-environment.md のプロバイダの節は環境変数注入の記述にし、主形式（トークンファイル）は後続の PR で入ることを明記した。QA の呼び出し例と agent-team.md の注入元の記述も環境変数に合わせた
 - 未対応・判断待ち: xtrace・allexport の秘密露出は Issue #1252 で扱う。fnox なし実測は hatai がマージ前に行う（実測まで当該条件は未達）
-- 検証: `bash scripts/tests/agent-gh.test.sh` は `ok`。`TMPDIR=/dev/shm/p1231-verify-r12c BUN_INSTALL_CACHE_DIR=/dev/shm/p1231-buncache-r12c mise run verify` は exit 0（`script-test: 106 tests ok`、418.97 秒。round 12 の実装コミットと同じコードの木で実行）。pr-size は上限内。なお最初の verify は tier 表の文言を変えたことで pin テスト `agent-gh-scope-docs.test.sh` が落ち（文言を戻して解消）、2 回目の途中でホストの /dev/shm が消えてログごと失われたため 3 回目を通した
+- 検証: `bash scripts/tests/agent-gh.test.sh` は `ok`。`TMPDIR=/dev/shm/p1231-verify-pra2 BUN_INSTALL_CACHE_DIR=/dev/shm/p1231-buncache-a mise run verify` は exit 0（`script-test: 105 tests ok`、530.40 秒）。BUN_INSTALL_CACHE_DIR を向け直したのは、ホストの /home が ext4 のエラーで read-only に remount され bun のキャッシュ（~/.bun/install/cache）に書けなくなっていたためで、検査の内容は変えていない
 
 ## 実装者メモ（round 7）
 
@@ -40,6 +40,13 @@
 - 経緯: hatai の split-plan（Issue #1231 comment 7792011383）に従い、PR A（env 注入基盤）に積む PR B としてトークンファイルの注入を戻す。「注入トークンの主形式はトークンファイル（mode 0600）」の受け入れ条件はこの PR に帰属する
 - やったこと: 分割前のブランチの `scripts/agent-gh`・`scripts/tests/agent-gh.test.sh` のトークンファイル注入（`O_NONBLOCK`・`O_NOFOLLOW` で一度だけ開いた fd の fstat と読み取り、`python3 -I`、4096 バイト上限）とその試験（`env_dev_token_file`・`env_insecure_token_file`・`env_nonregular_token_file`・`env_writerless_fifo_token_file`・`env_symlink_token_file`・`env_oversized_token_file`・`env_ambiguous_token_source`）・fixture を戻した。dev-environment.md のプロバイダの節と QA の呼び出し例、agent-team.md の注入元の記述をファイル主形式に戻し、PR A の「主形式は後続の PR で入る」の扱いを解消した
 - 未対応・判断待ち: xtrace・allexport の秘密露出は Issue #1252 で扱う。fnox なし実測は hataiがマージ前に行う（実測まで当該条件は未達）。レビューの委託は PR A のマージ後に base を main にしてから行う
+
+## 失敗の筋（実装前）
+
+実装前の失敗の筋の全文は、hatai の決定（Issue #1231 comment 7795370440。分割前の記録は PR #1241 の参照にとどめる）に沿ってこのファイルには戻さない。所在は PR #1241 の head（a5e255e88e9b1bc8bc7983ff154ae53d69f89417）の `docs/worklogs/issue-1231.md` の同名の節。この PR（PR B、トークンファイル注入）に当たる筋は次の 1 件で、確かめ方は round 12 の最終版の試験群に育っている。
+
+- 失敗の筋: 環境変数だけを実装してトークンファイル注入が使えない、または環境変数とファイルの両方指定を曖昧に扱う
+  確かめ方: `scripts/tests/agent-gh.test.sh` の `env_dev_token_file`（mode 0600 のファイルで成功し、出力・validation の記録・対象 gh の環境・外部コマンド `env` の argv に値が無いこと）と `env_ambiguous_token_source`（両方指定を終了コード 3 で拒否し、検証も対象コマンドも呼ばないこと）。round 12 で `env_dev_token_file_git_fetch`・`env_review_token_file`・`env_empty_token_file`・`env_newline_only_token_file`・`env_nul_token_file` を足し、成功系は dev `pr view` / `git fetch` / review の 3 経路で確かめる
 
 ## 失敗の筋（round 6 の最終）
 
@@ -186,7 +193,7 @@ PR B（PR #1260、トークンファイル注入）の最終版。「失敗の�
 - 失敗の筋: ファイル読み取りの python プロセスが差し込まれたモジュールを読む（cwd・PYTHONPATH・user site 経由）
   確かめ方: `python3 -I`（isolated）で起動する実装。round 4 のセキュリティレビューで確かめた経路で、試験は無い
 
-なお、トークンファイルの所有者（`st_uid`）とリンク数（`st_nlink`）の検査は round 12 のレビューで多層防御の nit として挙がったが、非 root の試験環境では他人が所有者のファイルを作れず（user namespace 内でも uid マッピングの外の所有者は作れない）、変異で確かめられる試験を書けないため今回は入れない判断とした。root で動く sandbox でも、他人の mode 0600 のファイルを読んだ場合の値は viewer 検証でロールの login と一致しなければ終了コード 3 で、出力は `mask_secret_line` を通る。
+なお、トークンファイルの所有者（`st_uid`）とリンク数（`st_nlink`）の検査は PR #1260 round 1 のレビュー（round 12 で対応）で多層防御の nit として挙がった。所有者の検査は、非 root の試験環境では他人が所有者のファイルを作れず（user namespace 内でも uid マッピングの外の所有者は作れない）、変異で確かめられる試験を書けないため今回は入れない判断とした。リンク数の検査は `ln` で nlink=2 のファイルを作れるため試験は書けるが、round 13 の指示の範囲（must-fix と round 6 の検証記録の修正）に含まれないため今回は入れず、検査を足すかどうかは次のレビューまたは hatai の判断に委ねる。root で動く sandbox でも、他人の mode 0600 のファイルを読んだ場合の値は viewer 検証でロールの login と一致しなければ終了コード 3 で、出力は `mask_secret_line` を通る。
 
 ## round 12（PR #1260 round 1 のレビュー対応）
 
@@ -207,7 +214,7 @@ PR B（PR #1260、トークンファイル注入）の最終版。「失敗の�
 
 1. 詰まった箇所: docs/dev-environment.md: codex nit どおり tier 表の文言を変えると pin テスト `agent-gh-scope-docs.test.sh`（PR #1240）が落ちた。round 11 で「仕様の問題なので触らず」とした領域と重なるため文言を戻し、nit は見送りを記録した
 2. 曖昧だった文: 「両レビューの nit（agent-gh:994 の説明文、dev-environment.md の読み取り挙動・注入トークン提供時期の記述ずれ）も可能なら合わせて直す」（見張りからの継続指示）——「可能なら」の範囲。pin テストに固定された文言の変更は「可能」に含まないと解釈した
-3. 仮定と解釈: claude nit の所有者（st_uid）・リンク数の検査は、非 root の試験環境で他人所有のファイルを作れず（user namespace でも uid マッピングの外の所有者は作れない）変異で確かめられる試験を書けないため、入れない判断を選んだ。多層防御の価値は認めるが、確かめ方の無い検査を足す方が筋を弱めると解釈した
+3. 仮定と解釈: claude nit の所有者（st_uid）の検査は、非 root の試験環境で他人所有のファイルを作れず（user namespace でも uid マッピングの外の所有者は作れない）変異で確かめられる試験を書けないため、入れない判断を選んだ。多層防御の価値は認めるが、確かめ方の無い検査を足す方が筋を弱めると解釈した。リンク数（st_nlink）は試験を書けるためこの理由は当たらず、round 13 で理由の記述を直した
 4. 足りなかった情報・検証手段: なし
 5. 改善案: なし
 
