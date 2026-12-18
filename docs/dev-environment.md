@@ -112,6 +112,17 @@ fleet 外の作成者の PR を fleet のレビュー・QA の自動化に載せ
 条件を満たした fleet 外の作成者の PR は、指揮役が立てるレビュースレッドで扱う。指揮役と実装担当はそのブランチを引き継がず、修正は PR の作成者が行う。レビューと QA は fleet の bot 名義（`pelway-review`・`pelway-qa`）が担う。fleet 外の作成者の push には `agent-gh` の pre-push の門（verify の印・pr-size・コミット名義）が効かず、CI の必須チェックと GitHub 側のブランチ保護・必須レビューだけが安全網である。collaborator の push には、GitHub の検証済み署名付きコミットを全ブランチで必須にする ruleset が必要である。ruleset の定義と適用手順は `docs/agents/agent-rulesets.md` にある。条件を満たした fleet 外の PR でも、`automerge` の前に hatai の承認を求めるかは hatai が決める。この文書はその要否を決めない。決定として数える出典と、承認が要るときに現 head へ結び付ける確かめ方は skill `command-team` の「マージ」が正本である。指揮役は hatai の決定を確認できないときは `automerge` の判断に進まず、人間に確かめる。QA・認可の再確認・hatai の承認は指揮役が `automerge` を付けるときの条件であって、書き込み権限を持つ作成者本人が自分でマージしたり `automerge` などのラベルを操作したりすることは止めない。つまり、認可済みの作成者は fleet のレビュー・QA・承認ゲートを通らずに main へ入れうる。`[external_participants]` に名義を足す決定には、この残るリスクに対して GitHub 側で強制する方法（マージできる人の制限、QA や hatai の承認を必須にする設定など）を hatai が選ぶか、この残るリスクを hatai が受け入れるかのどちらかを含め、追加する login・どちらの一覧か・残るリスクへの選択は `agent-team.toml` が定める hatai の未編集の決定コメントに結び付ける。
 
 この表は参加方法の線引きを示す。ロールごとの注入トークンは Issue #1231 で追加予定で、現時点では提供されていない。preflight は Issue #1232 で導入中である。注入トークンの項目名と preflight の項目名は Issue #1231・#1232 のマージ後に追随する。両 PR のマージ前は、sandbox tier の現在使える経路はプラットフォーム自身の GitHub 連携だけである。
+## agent-gh のトークンプロバイダ
+
+`scripts/agent-gh` のトークン取得はプロバイダで切り替える。既定は `fnox` で、マシンごとの fnox 設定から App の秘密鍵と ID を読み、呼び出しごとにインストールトークンを発行する。`PELWAY_AGENT_TOKEN_PROVIDER=env` を明示したときだけ `env` プロバイダを使い、fnox 設定が無くても注入済みの短命インストールトークンで動く。fnox 設定の有無で自動には切り替えない。
+
+`env` プロバイダの注入元は `PELWAY_AGENT_TOKEN` とする。値が無い指定は終了コード 3 で拒否する。配布側はその実行環境に許す役割（dev / review / qa）のトークンだけを入れる。呼び出し元全体の環境に設定すると agent-gh 以外が起動する子プロセスにも継承されることに注意する。注入元の変数は agent-gh の起動時に agent-gh 自身の環境から外し、対象の gh / git とロール検証の子プロセスへは渡さない。review では従来どおり、使うトークンを子プロセスの環境変数ではなく一時 `GH_CONFIG_DIR` の `hosts.yml` にだけ置く。注入トークンの主形式はトークンファイル（mode 0600）の予定で、後続の PR で入る。`env` プロバイダを選んだ呼び出しで `PELWAY_AGENT_TOKEN_FILE` に値がある指定は、それまで終了コード 3 で拒否する。既定の `fnox` プロバイダではこの変数は起動時に外して処理を続ける。
+
+`env` プロバイダは使う前に GraphQL の `viewer`（`login` と `databaseId`）でトークンの名義を確かめ、ロールに対応する login（`pelway-dev[bot]`・`pelway-review[bot]`・`pelway-qa[bot]`）と一致するときだけ進む。期限切れ・別ロール・検証不能のトークンは、対象の gh / git を呼ばず終了コード 3 で拒否する。検証の準備（検証用の一時ファイルや review の `hosts.yml` を作れないとき）に失敗した場合も同じく終了コード 3 で、対象のコマンドは実行しない。検証の失敗出力は `mask_secret_line` を通し、トークンの値を標準出力・標準エラーに出さない。REST の `GET /user` はインストールトークンでは使えないため、この検証には使わない。review では検証の呼び出しにも、対象の gh と同じ所有者だけが読める一時 `hosts.yml` を使い、トークンを外部コマンドの argv に載せない。
+
+dev の git で `commit`・`merge`・`pull`・`push` を使うときは、作者メールも必要である。`fnox` プロバイダでは `PELWAY_DEV_GIT_EMAIL` を fnox から読む。`env` プロバイダでは、検証した `viewer` の `databaseId` と login から `<databaseId>+<login>@users.noreply.github.com` を導いて使う。環境変数 `PELWAY_DEV_GIT_EMAIL` が指定されていればこの値と照合し、一致しないときは commit / merge / pull / push の前に終了コード 3 で拒否する。指定が無ければ導いた値をそのまま使う。`fetch` など作者を作らない git 操作ではメールを要求しない。
+
+プロバイダが違っても、dev / review / qa の許可リスト、`GH_CONFIG_DIR` の隔離、push の verify 印・pr-size・コミット名義のゲートは共通である。プロバイダは鍵の保管と配布だけを差し替え、ポリシーを弱めない。
 
 ## agent-gh の push の門
 
@@ -892,10 +903,17 @@ QA の合格コメントは QA 専用の名義で書く（#480 の決定）。�
 
 ### 使い方
 
-`scripts/agent-gh qa` は許可リスト方式で、判定の投稿と読み取り専用の操作だけを受け付ける。投稿は `comment <番号> --body-file <path|->` の 1 形で、中身は `POST /repos/hatai/Pelway/issues/<番号>/comments`（`gh issue comment`）だけである。読み取りは `issue view <番号> --json <fields> [--jq <expr>]`、`pr view <番号> --json <fields> [--jq <expr>]`、`pr diff <番号> [--name-only]`、`pr checks <番号> [--required]`、および GET の `api <endpoint> [--paginate] [--jq <expr>]` に限る。`api` の endpoint は hatai/Pelway の Issue・Issue comments・compare・contents・commit check-runs に限る。contents の path に `..` や `%` エンコードを含む指定も拒否する。`--jq` では、子プロセスの環境を読む `env`・`$ENV` と、入力を追加で読む `input`・`inputs` を含む式を拒否する。`issue`・`pr` の読み取りでは wrapper が `--repo hatai/Pelway` を付け、読み取り先を cwd の remote や `GH_REPO` に依存させない。gh の実行では `GH_HOST`・`GH_ENTERPRISE_TOKEN`・`GH_FORCE_TTY` を外し、`GH_PAGER`・`PAGER` を `cat` に固定する。それ以外の呼び出しはトークン発行の前に終了コード 2 で拒否される。dev / review と違い `PELWAY_AGENT_FNOX_CONFIG` に既定値を持たないため、QA 用の設定ファイルを明示して呼ぶ。
+`scripts/agent-gh qa` は許可リスト方式で、判定の投稿と読み取り専用の操作だけを受け付ける。投稿は `comment <番号> --body-file <path|->` の 1 形で、中身は `POST /repos/hatai/Pelway/issues/<番号>/comments`（`gh issue comment`）だけである。読み取りは `issue view <番号> --json <fields> [--jq <expr>]`、`pr view <番号> --json <fields> [--jq <expr>]`、`pr diff <番号> [--name-only]`、`pr checks <番号> [--required]`、および GET の `api <endpoint> [--paginate] [--jq <expr>]` に限る。`api` の endpoint は hatai/Pelway の Issue・Issue comments・compare・contents・commit check-runs に限る。contents の path に `..` や `%` エンコードを含む指定も拒否する。`--jq` では、子プロセスの環境を読む `env`・`$ENV` と、入力を追加で読む `input`・`inputs` を含む式を拒否する。`issue`・`pr` の読み取りでは wrapper が `--repo hatai/Pelway` を付け、読み取り先を cwd の remote や `GH_REPO` に依存させない。gh の実行では `GH_HOST`・`GH_ENTERPRISE_TOKEN`・`GH_FORCE_TTY` を外し、`GH_PAGER`・`PAGER` を `cat` に固定する。それ以外の呼び出しはトークン発行の前に終了コード 2 で拒否される。`fnox` プロバイダでは dev / review と違い `PELWAY_AGENT_FNOX_CONFIG` に既定値を持たないため、QA 用の設定ファイルを明示して呼ぶ。
 
 ```bash
 PELWAY_AGENT_FNOX_CONFIG=~/.config/pelway-agent-qa/fnox.toml \
+  scripts/agent-gh qa comment <番号> --body-file -
+```
+
+`env` プロバイダでは QA 用の fnox 設定は要らず、注入済みの `pelway-qa` の短命インストールトークンで呼ぶ。トークンの値は配布側が環境に入れた `PELWAY_AGENT_TOKEN` をそのまま継承し、値をコマンドラインやファイルに書き写さない（シェルの履歴やコマンド記録に残るため）。
+
+```bash
+PELWAY_AGENT_TOKEN_PROVIDER=env \
   scripts/agent-gh qa comment <番号> --body-file -
 ```
 
