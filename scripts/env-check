@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # .env.schema の環境契約を確かめる preflight。秘密値は読まず、出力も項目名だけにする。
 set -u -o pipefail
+export -n PELWAY_AGENT_TOKEN PELWAY_AGENT_TOKEN_FILE
 
 usage() {
   cat <<'USAGE'

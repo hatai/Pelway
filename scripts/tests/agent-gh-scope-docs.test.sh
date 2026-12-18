@@ -51,7 +51,7 @@ check invariants_external_pr_safety docs/agents/invariants.md \
   '現行の external-pr-scope に一致し、違っていれば判定を取り直す' \
   '人間の再開判断が無ければ立てない'
 
-# dev-environment は 3 tier の参加方法と、#1231/#1232 との未同期の扱いを示す。
+# dev-environment は 3 tier の参加方法と、提供済みの env プロバイダおよび preflight の正本の参照を示す。
 check dev_environment_tiers docs/dev-environment.md \
   '## GitHub へのアクセスの tier' \
   '| fleet（専用フリート） | fnox 設定と age 鍵で GitHub App のインストールトークンを作る' \

@@ -185,7 +185,10 @@ chmod 600 "$TMP/sandbox-token-empty"
 check_case sandbox_token_file_limit 0 'env-check: ok' env -u PELWAY_AGENT_TOKEN PELWAY_AGENT_TOKEN_PROVIDER=env PELWAY_AGENT_TOKEN_FILE="$TMP/sandbox-token-empty" bash "$SCRIPT" sandbox dev
 python3 -c 'import sys; from pathlib import Path; Path(sys.argv[1]).write_text("x" * int(sys.argv[2]))' "$TMP/sandbox-token-empty" 4097
 check_case sandbox_token_file_oversize 1 'missing: PELWAY_AGENT_TOKEN_FILE' env -u PELWAY_AGENT_TOKEN PELWAY_AGENT_TOKEN_PROVIDER=env PELWAY_AGENT_TOKEN_FILE="$TMP/sandbox-token-empty" bash "$SCRIPT" sandbox dev
-check_case sandbox_token_both 1 $'missing: PELWAY_AGENT_TOKEN\nmissing: PELWAY_AGENT_TOKEN_FILE' env PELWAY_AGENT_TOKEN_PROVIDER=env PELWAY_AGENT_TOKEN="$secret_marker" PELWAY_AGENT_TOKEN_FILE="$sandbox_token_file" bash "$SCRIPT" sandbox dev
+leak_bin="$TMP/leak-bin"; mkdir -p "$leak_bin"
+printf '%s\n' '#!/usr/bin/env bash' "[[ -z \${PELWAY_AGENT_TOKEN+x} && -z \${PELWAY_AGENT_TOKEN_FILE+x} ]] || echo exported >>\"\$ENV_CHECK_LEAK_LOG\"" "exec /usr/bin/dirname \"\$@\"" >"$leak_bin/dirname"; chmod +x "$leak_bin/dirname"
+check_case sandbox_token_both 1 $'missing: PELWAY_AGENT_TOKEN\nmissing: PELWAY_AGENT_TOKEN_FILE' env PATH="$leak_bin:/usr/bin:/bin" ENV_CHECK_LEAK_LOG="$TMP/leak.log" PELWAY_AGENT_TOKEN_PROVIDER=env PELWAY_AGENT_TOKEN="$secret_marker" PELWAY_AGENT_TOKEN_FILE="$sandbox_token_file" bash "$SCRIPT" sandbox dev
+[[ ! -s "$TMP/leak.log" ]] || failures+=("sandbox_token_both: token env reached child")
 check_case sandbox_provider_wrong 1 'missing: PELWAY_AGENT_TOKEN_PROVIDER' env -u PELWAY_AGENT_TOKEN_FILE PELWAY_AGENT_TOKEN_PROVIDER=fnox PELWAY_AGENT_TOKEN="$secret_marker" bash "$SCRIPT" sandbox dev
 check_case sandbox_token_whitespace 1 'missing: PELWAY_AGENT_TOKEN' env -u PELWAY_AGENT_TOKEN_FILE PELWAY_AGENT_TOKEN_PROVIDER=env PELWAY_AGENT_TOKEN="bad token" bash "$SCRIPT" sandbox dev
 
