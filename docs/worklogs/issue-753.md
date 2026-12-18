@@ -178,3 +178,15 @@ hatai 名義で未編集の `<!-- split-plan -->`（https://github.com/hatai/Pel
 5. 改善案: hatai がレビュー担当を置き換える判断を残すときは、対象 PR・round・期間のどこまで効くかをコメントに明記する。実装者メモの改善案どおり、実装担当と承認済みの例外から委託先の集合を出す helper を `implement-issue` に持たせる。
 
 使ったスキル: implement-issue、write-pull-request、receiving-code-review、pr-watch、tdd
+
+## 実装者メモ（round 7）
+
+対象 head: a318502418ba5034f69ad7608ab362e79b297b5c
+
+1. 詰まった箇所: `client/apps/desktop/electron.vite.config.test.ts`: ビルド出力の CSP evaluator は stylesheet に効く directive が無い policy を拒否とみなさないのに、round 6 のメモと PR 本文が `'self'` を無条件に要求するように読めた。`docs/dev-environment.md` の Node も `mise.toml` とずれていた。
+2. 曖昧だった文: 「`[文書のずれ]` の nit だけを直す round は、レビューのラウンド数に数えない（その後のレビューの委託も数えず、effort も上げない）」（`.agents/skills/implement-issue/SKILL.md`「Approve のとき」）
+3. 仮定と解釈: レビューのラウンドサマリーは直前と同じ round 3 を使い、実装者メモは修正の経過どおり round 7 と解釈した。`docs/dev-environment.md` の Node 表記はこの PR が直した ADR 0014 と同じ開発用 Node の記述なので、`mise.toml` の 26.15.1 にそろえた。CSP の説明は、stylesheet に効く directive がある policy では `'self'` を要求し、directive が無い policy は stylesheet を拒否しないと書いた。
+4. 足りなかった情報・検証手段: `/tmp/pelway-1182-worktree` が verify 中に見えなくなり、未コミットの修正とログを失った。`client:bootstrap` は sandbox で `/home/hatai/.bun/install/cache` に書けず EROFS になり、変更を重ねない `scripts/red-check HEAD -- mise run client:bootstrap` でも再現したため環境起因と切り分け、`BUN_INSTALL_CACHE_DIR=$PWD/target/bun-cache` と `TMPDIR=/dev/shm` で verify した。
+5. 改善案: `docs/agents/implement-issue-details.md` の「verify の失敗が自分の変更と無関係に見えるとき」に、長時間の verify の前に未コミットの修正を patch として worktree の外へ保存することと、sandbox で bun cache が読み取り専用のときは `BUN_INSTALL_CACHE_DIR` を worktree 内の無視パスに向けることを足す。
+
+使ったスキル: implement-issue、write-pull-request、receiving-code-review、pr-watch、`.agents/skills/diagnosing-bugs`
