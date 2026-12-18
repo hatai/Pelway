@@ -148,12 +148,12 @@ jobs:
           persist-credentials: false
 
       # mise 公式 Action で mise 本体の導入とツールの導入を行う（curl / インストーラ不使用）。
-      # - version: mise 本体を 2026.12.10 に固定（mise.toml の min_version を満たす検証済みバージョン。v2026.12.0 以上は HTTP 618 をリトライする。Issue #904）
+      # - version: mise 本体を 2026.12.11 に固定（mise.toml の min_version を満たす検証済みバージョン。v2026.12.0 以上は HTTP 618 をリトライする。Issue #904）
       # - install_args: --locked で mise.lock 通りの導入を強制（lock と不一致なら fail）
       # - cache: false — mise-action のツールキャッシュは復元内容を mise.lock と突き合わせない
       #   （公式の注意）。リモートキャッシュを使わない方針のため無効化する。追加の cache も足さない。
       # jdx/mise-action のコミット sha は GitHub 公式 lockfile（.github/workflows/actions.lock）
-      # で固定する。workflow 側は公式 lock 生成が書き換えた具体タグ @v5.5.0 を参照する。
+      # で固定する。workflow 側は公式 lock 生成が書き換えた具体タグ @v5.6.2 を参照する。
       - name: Setup mise (official action)
         uses: jdx/mise-action@v5.6.2
         with:
@@ -163,7 +163,7 @@ jobs:
           cache: false
 
       - name: Assert mise version
-        run: bash scripts/assert-mise-version.sh 2026.12.10
+        run: bash scripts/assert-mise-version.sh 2026.12.11
 
       # 公式 Action が mise install --locked 済み。ここでは信頼登録のみ（冪等）。
       - name: Trust project config
@@ -260,7 +260,7 @@ jobs:
           cache: false
 
       - name: Assert mise version
-        run: bash scripts/assert-mise-version.sh 2026.12.10
+        run: bash scripts/assert-mise-version.sh 2026.12.11
 
       - name: Trust project config
         run: mise trust
@@ -375,7 +375,7 @@ jobs:
           cache: false
 
       - name: Assert mise version
-        run: bash scripts/assert-mise-version.sh 2026.12.10
+        run: bash scripts/assert-mise-version.sh 2026.12.11
 
       - name: Trust project config
         run: mise trust
@@ -477,7 +477,7 @@ jobs:
           cache: false
 
       - name: Assert mise version
-        run: bash scripts/assert-mise-version.sh 2026.12.10
+        run: bash scripts/assert-mise-version.sh 2026.12.11
 
       - name: Trust project config
         run: mise trust
@@ -525,7 +525,7 @@ jobs:
           cache: false
 
       - name: Assert mise version
-        run: bash scripts/assert-mise-version.sh 2026.12.10
+        run: bash scripts/assert-mise-version.sh 2026.12.11
 
       - name: Trust project config
         run: mise trust
@@ -573,7 +573,7 @@ jobs:
           cache: false
 
       - name: Assert mise version
-        run: bash scripts/assert-mise-version.sh 2026.12.10
+        run: bash scripts/assert-mise-version.sh 2026.12.11
 
       - name: Trust project config
         run: mise trust
@@ -665,7 +665,7 @@ jobs:
           cache: false
 
       - name: Assert mise version
-        run: bash scripts/assert-mise-version.sh 2026.12.10
+        run: bash scripts/assert-mise-version.sh 2026.12.11
 
       - name: Trust project config
         run: mise trust
