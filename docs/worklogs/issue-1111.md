@@ -209,3 +209,15 @@ judge が fix-forward と判定した PR は、2026-11-06〜2026-11-12 が #68�
 使ったスキル: implement-issue
 
 push の状態: `TMPDIR=/dev/shm mise run verify` は exit 0（`script-test: 107 tests ok`、`Finished in 594.62s`）。push は pr-size ゲートが +817/-32（上限 +800）で止めた。pr-size 例外は取らず PR を分ける 12/14 の hatai 決定に従うため、分割案を別途出す。
+
+## 実装者メモ（分割 round 7）
+
+対象 head: 9898f7a48f6db1d278f2daa52fc61b17f3405abd（切り分けコミット + origin/main 取り込み後）
+
+1. 詰まった箇所: 切り分けではないが、main 取り込み時に `scripts/review-improvement` を main 版に戻すコミット（`231613b71`）を先に入れたため、main（61800fa6d）の merge は競合なしで済んだ。コミットが抽出系と archive 系の両方を触っていたためファイル単位の切り戻しを選び、履歴の書き換えはしなかった。
+2. 曖昧だった文: 改訂 split-plan（2026-12-18 23:16 JST）の「`scripts/review-improvement` とそのテストは `main` 版に戻すコミットを 1 件足す」
+3. 仮定と解釈: 「main 版」は取り込み対象の最新 main（61800fa6d、#1238 含む）の版と解釈した。main 側はこのファイルを触っていないため、どの main 版でも同じ内容だった。メモの round 1–6 は PR-A に残す（分割案の表どおり）。
+4. 足りなかった情報・検証手段: PR 本文は分割前の範囲（archive 統合を含む）のままなので、push 後に PR-A の範囲へ書き換える。本文更新が verify を必要としないため、検証は切り分け後の head に対する `TMPDIR=/dev/shm mise run verify`（exit 0、`script-test: 108 tests ok`、`Finished in 600.08s`）とする。
+5. 改善案: `docs/agents/implement-issue-details.md` の分割の節に「切り戻しコミットを main 取り込みより先に入れると merge の競合を減らせる」と足す。
+
+使ったスキル: implement-issue
