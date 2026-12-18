@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # ボード（GitHub Projects）主導の処理の流れ（Issue #290）の正本 5 文書の
 # 必須文言を固定するテスト。
-# 位置づけ: このスクリプトは「必須文言が正本 5 文書に存在する」という観測可能な事実だけを
-# 確かめる決定的な検査（wording pin）。語句が残っていれば矛盾した記述でも通るため、意味・仕様の
-# 整合性の確認は PR 本文での引用と skill review-pr のレビューで行う（AGENTS.md「LLM judges」）。
+# 位置づけ: このスクリプトは「必須文言が正本 5 文書に存在する」ことと、廃止した運用を
+# 現行手順として書く固定語句が無いことという観測可能な事実だけを確かめる決定的な検査
+# （wording pin）。ほかの語句が残っていれば矛盾した記述でも通るため、意味・仕様の整合性の確認は
+# PR 本文での引用と skill review-pr のレビューで行う（AGENTS.md「LLM judges」）。
 # 文言を変えるときはこのテストと同じ PR で直す。
 set -uo pipefail
 
@@ -18,6 +19,19 @@ check() {
   for p in "$@"; do
     if ! grep -qF "$p" "$ROOT/$file"; then
       failures+=("$name: $file に無い: $p")
+    fi
+  done
+}
+
+# check_absent <name> <file> <pattern...> — 廃止した運用を現行手順として書く
+# 固定語句が file に無ければ合格。
+check_absent() {
+  local name="$1" file="$2"
+  shift 2
+  local p
+  for p in "$@"; do
+    if grep -qF "$p" "$ROOT/$file"; then
+      failures+=("$name: $file に残っている: $p")
     fi
   done
 }
@@ -203,7 +217,14 @@ check cond6d_command_team_trunk_merge .agents/skills/command-team/SKILL.md \
   'scripts/agent-gh dev pr comment <M> --body' \
   '`/trunk merge` をコメントして投入する' \
   'キューに入ったことは `trunk-io[bot]` のコメントで確かめる' \
-  'マージコミットの作者が `trunk-io[bot]`'
+  'マージコミットの作者が `trunk-io[bot]`' \
+  'Trunk の競合時の通知はこのリポジトリでは未確認のままにする' \
+  'キューへの投入と投入後の確認は「マージ」の手順に従って指揮役が行う' \
+  'マージの実行は Trunk Merge Queue か hatai の admin マージだけに限る'
+check_absent cond6d_pr_steward_legacy_absent .agents/skills/command-team/SKILL.md \
+  'Kodiak がコンフリクトで `automerge` を外した PR' \
+  'マージは Kodiak または hatai の admin マージだけが行う' \
+  'マージキューへの投入は従来どおり'
 check cond6d_runbook_trunk_merge docs/agents/grokbot-runbook.md \
   'ケース A' \
   'ケース B' \
