@@ -11,7 +11,7 @@
 - 文章でしか書けない判断（コードの良し悪し、指摘の重み）は無理にコード化しない。
 - 同梱は skills-lock.json が管理しないローカル管理のスキルに限る。skills-lock.json が外部リポジトリ（actionbook/rust-skills、penpot/penpot-ai-kit）からハッシュで固定するスキルには足せない（更新時に上書きされて消える）。
 - ヘルパーは bash スクリプト（`#!/usr/bin/env bash`、拡張子なし、実行可能ビット付き）。名前は動作を言う短い kebab-case 英語（pr-digest、catalog-gaps）。依存は bash と POSIX の標準コマンド（grep、sed、awk、sort、comm、cut、head、tail など）、git、jq、scripts/agent-gh の範囲に限り、追加のランタイムやパッケージ（node、python、追加の cargo ツールなど）を持ち込まない。
-- GitHub との通信は `scripts/agent-gh dev` 経由（AGENTS.md の決まりと同じ）。
+- AI 開発チームの役割として動くエージェントがヘルパーから行う GitHub との通信は `scripts/agent-gh dev` 経由（AGENTS.md の決まりと同じ）。人間の共同開発者と外部 sandbox のエージェントは、自分たちの明示した名義の経路を使う。
 
 ## テストの置き場と実行方法
 

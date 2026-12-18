@@ -6,3 +6,119 @@ PR-1（#560・通信層）の実装記録。画面結線は PR-2。
 
 - `live.rs:291` サーバー応答由来の `channel_id` を要求ターゲットへそのまま差し込んでいる（`:400`・`:467`・`:553` も同じ）。`check_target` が止めるのは空白・制御文字だけで、`?`・`#`・`/` を含む ID はターゲットを変え得る。接続先は 127.0.0.1 のサーバー自身で ID の出どころも同じサーバーなので欠陥ではないが、多層防御として path 成分をエンコードするか unreserved 以外を拒否する余地がある — PR-2 か #450 で検討。
 - `live.rs:196` `post_targets` は投稿ごとに 1 件増え成功後も消えない（宛先固定の保証のため意図的）。長時間稼働では上限（古い順に捨てる等）を持たせたい — #450 の検討事項。
+
+以下は PR-2（Electron 版。Issue 本文の 2026-11-26 改訂に従う）。
+
+## 失敗の筋（実装前）
+
+- 失敗の筋: 起動時にチャンネル一覧・メッセージを取りに行かない、または GET にクエリ `actor` を付けずサーバーが 400 を返して、画面に何も出ない
+  確かめ方: `client/packages/core/src/live.test.ts` の「bootstrap は … actor クエリ付きで取り、接続中になる」と `client/apps/desktop/src/renderer/App.test.tsx` の「起動時にチャンネルとメッセージが出る」（`cd client && bun test`）
+- 失敗の筋: main が `PELWAY_SERVER_URL` を読まず固定値を画面に渡す、未設定で既定値に戻らない、loopback 以外の接続先をそのまま渡す、宣言していない IPC チャンネルで渡して preload の橋に拒まれる
+  確かめ方: `client/apps/desktop/src/main/server-config.test.ts` と `client/apps/desktop/src/preload/bridge.test.ts`（`isInvokeChannel("app:server-config")`）
+- 失敗の筋: 投稿に合成ヘッダー `x-pelway-member-id`・`x-pelway-member-kind` が無くサーバーが 400 を返す、または自分の投稿が一覧に反映されない
+  確かめ方: `live.test.ts` の「投稿は合成ヘッダーで届く」、`App.test.tsx` の「入力して投稿するとサーバーに届く」
+- 失敗の筋: ポーリング間隔が 1〜2 秒の範囲外、ポーリングが止まる、差分取得で他ユーザーの投稿を取りこぼす
+  確かめ方: `App.test.tsx` の「1500 ms ごとに取り直す」（`setInterval` を spy）と「他ユーザーの投稿がポーリングで出る」
+- 失敗の筋: 田中／山本／佐藤に切り替えても GET の `actor` と POST のヘッダーが前のユーザーのまま、bot や未知のメンバーに切り替わる
+  確かめ方: `live.test.ts` の「切替後の GET と POST」、`App.test.tsx` の「山本に切り替える」
+- 失敗の筋: 再送時に新しい `client_msg_id` を発行して二重に投稿される、再送の応答を一覧に二重に足す、同じ ID を別ユーザー名義で再送してサーバー（workspace×author×client_msg_id の冪等）に別投稿として保存される
+  確かめ方: `live.test.ts` の「同じ client_msg_id の再送はサーバーで二重にならない」「切替後に同じ ID の再送は送らない」
+- 失敗の筋: サーバーが落ちた・5xx・壊れた JSON のとき接続中のまま表示され、復帰しても「つながっていません」が消えない
+  確かめ方: `live.test.ts` の「失敗で切断状態になり復帰で戻る」、`App.test.tsx` の「つながっていません」と「復帰したら帯が消える」
+- 失敗の筋: 「つながっていません」が ja だけにあり en に無い、画面が i18n を引かずに文言をべた書きする
+  確かめ方: `client/packages/i18n/src/index.test.ts` の「ja と en でキーの集合が一致する」、`App.test.tsx` が画面の文字列を `@pelway/i18n` から引いて比較する
+- 失敗の筋: 通信層・画面・main が本文（や `client_msg_id`）を `console` に出す
+  確かめ方: `live.test.ts` と `App.test.tsx` の「本文をログに出さない」（`console.*` を spy して canary の本文が渡っていないことを確認）
+- 失敗の筋: 履歴が 1 ページ（200 件）を超えるときに続きを取らず古い分が欠ける、満杯ページがカーソルを進めない応答で無限にループする
+  確かめ方: `live.test.ts` の「200 件を超える履歴を after_seq で続きを取る」「カーソルが進まない満杯ページは失敗にする」
+
+## PR-2 の分割
+
+PR-2 は 1 本で追加 1622 行（`mise run pr-size`）になり上限（800 行）を超えたため、層ごとの PR に分けた。PR-2a のレビュー round 1 の修正で偽サーバーが PR-2a2 として切り出され、4 本になった。後の PR は前の PR のブランチに積む（積み上げ）。分割の決定と PR ごとの受け入れ条件は Issue #333 のコメント（`<!-- split-plan -->`）を参照。
+
+- PR-2a `agent/333-client-foundation`: 契約の型・IPC（main の接続先）・i18n
+- PR-2a2 `agent/333-client-fake-server`: 偽の Pelway サーバーとその試験
+- PR-2b `agent/333-client-live-session`: 通信層 `LiveSession`（`@pelway/core`）
+- PR-2c `agent/333-client-screen-wiring`: 画面結線（`ChannelView`・`useLiveSession`・`App`）と文書
+
+各 PR の最終的な失敗の筋と実装者メモは、以下に PR ごとに書く。
+
+## 失敗の筋（最終、PR-2a）
+
+実装前の筋のうち、PR-2a（契約の型・IPC・i18n）に関係するもの。偽サーバーの筋は PR-2a2 の節で、残りは PR-2b・PR-2c の節で扱う。
+
+- 失敗の筋: main が `PELWAY_SERVER_URL` を読まず固定値を画面に渡す、未設定で既定値に戻らない、loopback 以外の接続先をそのまま渡す、宣言していない IPC チャンネルで渡して preload の橋に拒まれる、信頼する送り元以外に接続先を渡す
+  確かめ方: `client/apps/desktop/src/main/server-config.test.ts` の「PELWAY_SERVER_URL が無ければ既定値（127.0.0.1 の固定ポート）」「PELWAY_SERVER_URL の値をそのまま使う（前後の空白と末尾の / は読む。:80 もポート明示で返す）」「設定があるのに `http://127.0.0.1:<port>` の形でなければ、既定値に戻さずエラーにする」「宣言した invoke のチャンネル 1 つで、信頼する送り元にだけ渡す」（`IPC_INVOKE_CHANNELS` が `[SERVER_CONFIG_CHANNEL]` と等しいこと。preload の橋はこの一覧の `isInvokeChannel` で通す）
+- 失敗の筋: 設定があるのに形が不正なときに黙って既定値へ戻る、エラーの文に拒否した値（認証情報）を書き写す、環境変数が不正なときに起動ごとに落ちる
+  確かめ方: `server-config.test.ts` の「設定があるのに `http://127.0.0.1:<port>` の形でなければ、既定値に戻さずエラーにする」「環境変数が不正なときは、ハンドラが呼ばれるごとにエラーを返す（起動は止めない）」
+- 失敗の筋: 「つながっていません」が ja だけにあり en に無い、同じキーで引けない
+  確かめ方: `client/packages/i18n/src/index.test.ts` の「ja と en でキーの集合が一致する」「「つながっていません」を ja と en の同じキーで引ける」
+
+## 実装者メモ（round 1 / PR-2a）
+
+対象 head: 3bfa948d29d9187e41c0d7f1fd7efec6ace25a29
+
+1. 詰まった箇所: 手順 6: `mise run verify` が `deny-check`（RUSTSEC-2026-0620。この差分は `Cargo.lock` に触れず、`scripts/red-check origin/main` で取り出した木でも同じ失敗。#886・PR #887）と `script-test` の `verify-run.test.sh`（#692。同じく origin/main でも失敗）で印が残らず、push は `PELWAY_AGENT_SKIP_VERIFY_GATE=1` で行った。手順 8（積み上げ PR の push）: `scripts/agent-gh-pr-size-gate` は `branch.<名>.gh-merge-base` が無いと base を origin/main として数えるが、実装担当の sandbox では `.git/config` が読み取り専用で書けない（`git config` が `Device or resource busy`）
+2. 曖昧だった文: 「後の PR は前の PR（親 PR）のブランチに積ませる。」（skill `command-team` の「分割を認めるとき」）
+3. 仮定と解釈: `FetchLike`（通信に使う fetch の型）は `@pelway/core` でなく `@pelway/contracts` に置いた。偽サーバー（PR-2a）と通信層（PR-2b）の両方が使い、PR-2a だけでも型検査が通るようにするため。選ばなかった解釈: core に置いて偽サーバーを PR-2b に回す（PR-2b が約 940 行になり上限を超えるため）。既定の接続先 `http://127.0.0.1:8787` は Slint 版 `live.rs` と同じ暫定値（#590 の固定ポートは未確定）。`wire.ts` の型は手書き（#751 の ts-rs の書き出し = PR #884 が未マージ）
+4. 足りなかった情報・検証手段: 積み上げ PR を sandbox から push する手順が `docs/dev-environment.md` に無い（`gh-merge-base` は `gh pr create --base` が書くが、sandbox では書けない）
+5. 改善案: `docs/dev-environment.md` の「実装担当の sandbox（agent-sandbox）」に「積み上げ PR の push に要る `branch.<名>.gh-merge-base` は sandbox から書けない。親 PR のマージ後まで待つか、ホスト側で設定する」を足す
+
+使ったスキル: implement-issue、write-pull-request、ja-text-communication
+
+## 実装者メモ（round 2 / PR-2a）
+
+対象 head: 02e7eb072f1b1d6dfb258f33f97e821825257a8a
+
+1. 詰まった箇所: 手順 9「修正依頼」: main（`12221c43`）の取り込みで `client/packages/contracts/src/index.ts` が衝突した（PR-2a の export と #884 が足した生成型の export）。両側を残して解消した。手順 6: `scripts/agent-gh-resign` はマージコミットを `createCommitOnBranch` で表現できないため、マージを含む push は署名なしのままになる
+2. 曖昧だった文: 「PR-2a 用には別の worktree か別名のローカルブランチ（例: agent/333-client-foundation-r1）を使い、upstream は origin/agent/333-client-foundation に揃える。」（開発リードの指示 2026-12-14）
+3. 仮定と解釈: upstream の設定は sandbox の `.git/config` には残らないため、push は `HEAD:agent/333-client-foundation` の明示で行い、upstream には依存しなかった。main の取り込みはコンフリクトの解消だけにとどめ、`wire.ts` の ID の型を #884 の生成物（`generated/ids.ts`）へ切り替えることはこの round ではしなかった（取り込みの範囲を広げないため）
+4. 足りなかった情報・検証手段: 作業中に main が `12221c43` から `9e24bb90` へ進んだ（PR #877。差分は `client/` に触れない）。新しい main との衝突の有無は `git merge-tree --write-tree HEAD origin/main`（終了コード 0）で確かめた
+5. 改善案: `docs/agents/grokbot-runbook.md` の「既存の PR ブランチを引き継ぐ」に「sandbox では upstream の設定は `.git/config` に残らない。push は `HEAD:<PRブランチ>` の明示で足りる」を足す
+
+使ったスキル: implement-issue、write-pull-request、ja-text-communication
+
+## 失敗の筋の見直し（round 1）
+
+レビュー（codex・devin・claude、いずれも request-changes）で見つかった筋。追加した試験は、直す前に前の実装で落ちることを確かめた（下の「確かめ方」の括弧書き）。
+
+- 失敗の筋: main が `@pelway/contracts` を bundle の外に置いたまま起動前に落ちる。`bun test` は bun 自身が解決して読むので検出しない
+  確かめ方: `client/apps/desktop/electron.vite.config.test.ts`（ビルド出力に `@pelway/*` の import が残らないこと。`externalizeDeps` の除外を外すと落ちる）。開発版と同じビルドを Xvfb 上の Electron で起動し、画面から `app:server-config` を呼ぶ手作業の確認（PR 本文に結果）
+- 失敗の筋: 接続先を URL の正規化のあとに検査するため、`:80` が拒まれ、`http://` の無い `host:port` が受理される
+  確かめ方: `client/apps/desktop/src/main/server-config.test.ts` の「PELWAY_SERVER_URL の値をそのまま使う（前後の空白と末尾の / は読む。:80 もポート明示で返す）」「設定があるのに `http://127.0.0.1:<port>` の形でなければ、既定値に戻さずエラーにする」（前の実装では `http://127.0.0.1:80` が null になり、`127.0.0.1:9999` が受理されて失敗する）
+
+## 実装者メモ（round 3 / PR-2a）
+
+対象 head: 4bf16229e5813c150a2dd6814d62cbc126f7a8c3
+
+1. 詰まった箇所: 手順 9: レビュー 3 件（codex・devin・claude）の must-fix を直すと `mise run pr-size` が +858 / -18 になり上限を超えたので、分割計画の改訂（Issue #333 のコメント 7732611360）で偽サーバーを PR-2a2 に切り出した。手順 6: 積み上げ PR（base が親 PR のブランチ）の push は、`scripts/agent-gh-pr-size-gate` が `branch.<名>.gh-merge-base` を読めないと base を origin/main として数える。sandbox では `.git/config` に書けないので、新規ブランチの最初の push でこの値を渡す手段が無い
+2. 曖昧だった文: 「正規化の前に入力文字列（trim 後）を `^http://127\.0\.0\.1:(\d+)/?$` 相当で検査してポートを明示で取り、`:80` を受ける試験と、scheme なしを拒否する試験を足す。scheme なしを Slint 版と揃えて受けたいなら、a-2 の変更を指揮役に求め、PR 本文のリスク欄も実装に合わせる。」（PR #891 の claude のレビュー 6334660541）
+3. 仮定と解釈: a-2（`http://127.0.0.1:<port>` の形）をそのまま採り、scheme なしは拒んだ（Slint 版 `parse_server_addr` の `host:port` 受けは引き継がず、PR 本文のリスク欄に書いた）。末尾の `/` だけは同じオリジンなので受けた。claude のレビューは `actor=+` を偽サーバーが「空白として通す」例に挙げるが、実サーバーの `pct_decode` は `+` をデコードせず 200 を返すので、実サーバーに合わせた（PR-2a2）。`mise run verify` は既定の TMPDIR だと #692 で exit 1 になるため、`TMPDIR=/dev/shm` で実行して exit 0 と印を得た。Electron での起動確認は `bun test` に入れない（`docs/client-ui-testing.md` の 1 節。E2E は #762）
+4. 足りなかった情報・検証手段: 積み上げ PR の最初の push での base の渡し方が `docs/agents/implement-issue-details.md` に無い。Electron の起動確認は Xvfb と `--remote-debugging-port` で行えたが、手順を書いた場所は無い
+5. 改善案: `docs/agents/implement-issue-details.md` の「積み上げ PR」に、新規ブランチの最初の push での base の渡し方を書く。`docs/adr/0014-desktop-client-electron.md` の「チャンネルを足すときは、宣言・main・preload・画面の模擬を同じ変更で直す」に、チャンネルを使う画面を別の変更に分けるときの扱いを足す（ADR の改訂は #816）
+
+使ったスキル: implement-issue、write-pull-request、ja-text-communication
+
+## 実装者メモ（round 4 / PR-2a）
+
+対象 head: c1af59d39cec3327225b895f328db04f49fca356
+
+1. 詰まった箇所: 手順 9「修正依頼」: main（`145ece37`）との競合は `client/README.md` の構成の表 1 か所で、この PR の `packages/contracts` 行と main の `packages/core` 行（#1074 の `01e32ccf7`）を両側残した。手順 6: main の取り込み後の 1 回目の `mise run verify` は `pelway-http::demo_server` の 3 件が応答の読み取りの 2 秒の期限切れで失敗し、同じ試験を単独で再実行すると通った。2 回目の verify は exit 0 で、その印で push した
+2. 曖昧だった文: 「競合の解消は変更として扱うため、新しい head は新しい round になり、レビューと QA をやり直す（skill command-team の「マージ」「レビューのラウンド」）。…同じ round で、Codex の行頭が [文書のずれ] の nit 4 件も直す」（開発リードの指示 2026-12-15 22:3x JST）
+3. 仮定と解釈: round 2（head `17dfb3ea` の codex の approve）のラウンドサマリーは未投稿だったので、round 2（レビューの処理）と round 3（修正依頼と nit。`review: none` の形）の 2 件を投稿した。ADR 0014 への追記は決定の変更ではなく、承認済みの分割（hatai の `<!-- split-plan -->`）に合わせた注記なので、改訂の注記は足さなかった
+4. 足りなかった情報・検証手段: main の取り込みで `packages/core/` に契約と承認カードの状態機械が入った。PR-2b が README の `packages/core` 行に通信層を足すので、PR-2b の main の取り込みでこの行を見直す
+5. 改善案: `crates/pelway-http/tests/demo_server.rs` の `http()` の読み取りの期限（2 秒）は、`mise run verify` で並列に走ると負荷で超えることがある。期限を長くするか、起動口の ready 待ちを確実にする
+
+使ったスキル: implement-issue、write-pull-request、ja-text-communication
+
+## 実装者メモ（round 5 / PR-2a）
+
+対象 head: 29b8a330df90f073a63520672a35e380c6742c93
+
+1. 詰まった箇所: 手順 9「Approve のとき」: `[文書のずれ]` の nit だけの修正なので round には数えず、ラウンドサマリーは round 3 のままにした（head `ee73bd12` の codex・claude の approve の 2 件）。変更は作業ログ 53 行目の旧試験名 1 か所
+2. 曖昧だった文: 「[文書のずれ] の nit だけを直す回は round に数えない（skill implement-issue の手順 9。ラウンドサマリーの round は今のまま）。」（開発リードの指示 2026-12-16 02:3x JST）
+3. 仮定と解釈: claude のレビュー（6353028677）の `[文書のずれ]` のうち、作業ログの round 4 メモ（ラウンドサマリーが無いという指摘）と PR 本文・タイトルの指摘は、レビューの投稿後に前回の round 3 で投稿・更新済みなので変えていない。印の無い nit（`http://127.0.0.1:0` を受け付けること）は直していない
+4. 足りなかった情報・検証手段: 現 head の CI の結果は check-runs API で確かめた（`.agents/skills/implement-issue/required-checks` は pass を返すが、成否と run の URL は API から読む）。head `ee73bd12` は run 49560814078 で `mise run verify` と `pr-size` が success
+5. 改善案: `docs/agents/implement-issue-details.md` の「修正依頼の round」に、PR 本文の CI の記述は push 後に check-runs API で確かめてから書くことを書く
+
+使ったスキル: implement-issue、write-pull-request、ja-text-communication

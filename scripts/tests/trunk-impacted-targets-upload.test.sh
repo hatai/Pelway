@@ -12,6 +12,10 @@ WORKFLOW="$ROOT/.github/workflows/impacted-targets.yml"
 TRUNK_CONFIG="$ROOT/.trunk/trunk.yaml"
 VERIFY="$ROOT/.github/workflows/verify.yml"
 failures=()
+# shellcheck source=scripts/tests/actions-lock.sh
+. "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/actions-lock.sh"
+TRUNK_LOGIN="$(locked_action "$ROOT" .github/workflows/impacted-targets.yml trunk-io/login)"
+[[ "$TRUNK_LOGIN" =~ ^trunk-io/login@ ]] || failures+=("actions.lock から trunk-io/login を導出できない: $TRUNK_LOGIN")
 
 [[ -f "$WORKFLOW" ]] || failures+=("impacted-targets.yml が無い")
 
@@ -26,8 +30,11 @@ fi
 
 grep -qxF '    branches: [main, "trunk-merge/**"]' "$VERIFY" || \
   failures+=("verify.yml: trunk-merge/** への push trigger が無い")
-grep -qx "    if: github.event_name != 'push' || github.ref == 'refs/heads/main'" "$VERIFY" || \
-  failures+=("verify.yml: trunk-merge push で coverage を外す条件が無い")
+# coverage は main push と手動実行だけに絞られ（verify-trigger.test.sh が pin）、
+# trunk-merge の push では実行されない。旧形（PR でも実行する条件）が残っていないことを確かめる。
+if grep -qxF "    if: github.event_name != 'push' || github.ref == 'refs/heads/main'" "$VERIFY"; then
+  failures+=("verify.yml: coverage の古い if（trunk-merge 以外の push でも PR で実行する形）が残っている")
+fi
 
 if [[ -f "$WORKFLOW" ]]; then
   grep -qx 'name: impacted-targets' "$WORKFLOW" || \
@@ -43,8 +50,8 @@ if [[ -f "$WORKFLOW" ]]; then
   if grep -qx '      contents: read' "$WORKFLOW"; then
     failures+=("impacted-targets.yml: checkout しない job に contents: read がある")
   fi
-  grep -qx '        uses: trunk-io/login@v1.0.1' "$WORKFLOW" || \
-    failures+=("impacted-targets.yml: trunk-io/login@v1.0.1 が無い")
+  grep -qx "        uses: $TRUNK_LOGIN" "$WORKFLOW" || \
+    failures+=("impacted-targets.yml: trunk-io/login が actions.lock と違う: $TRUNK_LOGIN")
   grep -qx '        run: trunk mergequeue upload-impacted-targets --all' "$WORKFLOW" || \
     failures+=("impacted-targets.yml: upload-impacted-targets --all が無い")
 
