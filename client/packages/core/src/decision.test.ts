@@ -51,13 +51,14 @@ describe("DecisionBoard", () => {
     expect(result.value.version).toBe(2);
     expect(result.value.decided_at).toBe(2000);
     expect(b.pending(3000)).toEqual([]);
+    expect(b.card(card.decision_id)?.version).toBe(2);
     expect(b.card(card.decision_id)?.outcome?.selected.body).toBe("案A");
   });
 
   test("確定要求に画面で見ていた版を記録する", () => {
     const b = board();
     const card = seed(b);
-    b.decide(card.decision_id, "b", 1, 2000);
+    expect(b.decide(card.decision_id, "b", 1, 2000).ok).toBe(true);
     expect(b.lastDecideRequest()).toEqual({ decision_id: card.decision_id, version: 1, option_id: "b" });
     expect(b.decideRequestCount()).toBe(1);
   });
@@ -67,6 +68,8 @@ describe("DecisionBoard", () => {
     const card = seed(b);
     const first = b.decide(card.decision_id, "a", 1, 2000);
     const replay = b.decide(card.decision_id, "a", 1, 3000);
+    expect(first.ok).toBe(true);
+    expect(replay.ok).toBe(true);
     expect(replay).toEqual(first);
     expect(b.card(card.decision_id)?.version).toBe(2);
   });
@@ -74,7 +77,7 @@ describe("DecisionBoard", () => {
   test("確定後の別の選択を拒否する", () => {
     const b = board();
     const card = seed(b);
-    b.decide(card.decision_id, "a", 1, 2000);
+    expect(b.decide(card.decision_id, "a", 1, 2000).ok).toBe(true);
     expect(b.decide(card.decision_id, "b", 2, 3000)).toEqual({ ok: false, error: { code: "already_decided" } });
   });
 

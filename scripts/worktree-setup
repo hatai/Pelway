@@ -75,7 +75,7 @@ unset GIT_DIR GIT_WORK_TREE
 # フラグを付けられないため、python で開いて fd を env 経由で引き継ぎ、
 # 自分自身を起動し直す（起動し直しは引数の再解釈を避けるため env の
 # WS_SRCFD/WS_DSTFD/WS_SRC/WS_DST だけを見る）
-  exec python3 -I - "${BASH_SOURCE[0]}" "$src" "$dst" <<'INNER'
+  exec /usr/bin/python3 -I - "${BASH_SOURCE[0]}" "$src" "$dst" <<'INNER'
 import errno, os, sys
 script, src, dst = sys.argv[1:4]
 def opendir(path, side):
@@ -182,7 +182,7 @@ for name in agent-team.toml agent-team.local.toml; do
   #   6 本体側が通常ファイルでない / 7 無名の一時 inode を作れない /
   #   8 最終名が現れた / 9 読み書き・リンクの失敗
   rc=0
-  python3 -I "$(dirname "${BASH_SOURCE[0]}")/worktree-setup-copy" \
+  /usr/bin/python3 -I "$(dirname "${BASH_SOURCE[0]}")/worktree-setup-copy" \
     "$dstdir" "$srcdir" "$name" || rc=$?
   case "$rc" in
     0)

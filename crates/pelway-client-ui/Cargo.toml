@@ -14,7 +14,7 @@ pelway-client-core = { path = "../pelway-client-core", version = "0.0.0" } # ver
 # ワイヤ上の型（Channel・StoredMessage 等。#327 の契約と同じ定義を共有する）。
 pelway-contract = { path = "../pelway-contract", version = "0.0.0" }
 # GUI の枠。版は 1.18.1 に固定（"=" で完全固定）。
-slint = "=1.18.1"
+slint = "=1.19.1"
 # 画面の文言の取得（Fluent）。i18n/{ja,en}/main.ftl を読む。@tr()（gettext）は使わない。
 fluent-bundle = "0.16"
 # FluentBundle の言語タグ（"ja" / "en"）。
@@ -27,10 +27,10 @@ uuid = { version = "1", features = ["v4"] }
 
 [build-dependencies]
 # ui/main.slint をコンパイルして Rust のモジュールを生成する。
-slint-build = "=1.18.1"
+slint-build = "=1.19.1"
 
 [dev-dependencies]
 # テスト用の backend（窓を開かない）。
-i-slint-backend-testing = "=1.18.1"
+i-slint-backend-testing = "=1.19.1"
 # 結合テスト（tests/live.rs）が実サーバーを立てるためのサーバー実体。
 pelway-http = { path = "../pelway-http", version = "0.0.0" }

@@ -3,7 +3,7 @@
 # ソースからビルドする。拡張のビルドに必要なヘッダと PGXS は公式
 # postgres イメージに最初から含まれる（build-base の追加のみで足りる）。
 # 出典: https://pgbigm.github.io/pg_bigm/pg_bigm.html
-FROM docker.io/library/postgres:16-alpine
+FROM docker.io/library/postgres:19-alpine
 
 ARG PG_BIGM_VERSION=1.2-20250903
 

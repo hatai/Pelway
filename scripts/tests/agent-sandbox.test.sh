@@ -29,11 +29,43 @@ fi
 
 # テスト用の本体リポジトリ + linked worktree を作る
 base="$(mktemp -d)"
-trap 'chmod -R u+w "$base" 2>/dev/null; rm -rf "$base"' EXIT
+ssh_dir_created=0
+ssh_probe=""
+cleanup_ssh_dir() {
+  if [[ -n "$ssh_probe" ]]; then
+    rm -f "$ssh_probe" 2>/dev/null || true
+  fi
+  if [[ "$ssh_dir_created" == 1 ]]; then
+    rmdir "$HOME/.ssh" 2>/dev/null || true
+  fi
+}
+trap 'cleanup_ssh_dir; chmod -R u+w "$base" 2>/dev/null; rm -rf "$base"' EXIT
+if [[ ! -e "$HOME/.ssh" && ! -L "$HOME/.ssh" ]]; then
+  # mkdir の作成成功だけを削除対象にする。mkdir -p だと、判定のあと別プロセスが
+  # 作ったディレクトリでも成功し、chmod と rmdir の対象に誤って入る。
+  if mkdir -m 700 "$HOME/.ssh" 2>/dev/null; then
+    ssh_dir_created=1
+  elif [[ ! -d "$HOME/.ssh" ]]; then
+    echo "FAIL: ssh fixture: cannot create \$HOME/.ssh" >&2
+    exit 1
+  fi
+fi
+# 空の ~/.ssh だけではマスクの欠落を検出できないため、外側では読めて
+# sandbox の内側では読めない目印を置く。既存の SSH データには触れず、
+# 片付けではこの試験が作った目印だけを消す。既に ~/.ssh があるときも
+# 既存ファイルは変更しない。
+if ! ssh_probe="$(mktemp "$HOME/.ssh/sbx-probe.XXXXXX" 2>/dev/null)"; then
+  echo "FAIL: ssh probe fixture: cannot create marker in \$HOME/.ssh" >&2
+  exit 1
+fi
+printf 'sbx-ssh-probe\n' >"$ssh_probe"
+chmod 600 "$ssh_probe"
 main="$base/main"
 wt="$base/wt-1"
 mkdir -p "$main"
 git -C "$main" init -q
+git -C "$main" config user.email sandbox-test@example.invalid
+git -C "$main" config user.name sandbox-test
 git -C "$main" -c user.email=t@t -c user.name=t commit -qm init --allow-empty
 git -C "$main" worktree add -q "$wt" -b wt-branch
 
@@ -63,9 +95,13 @@ check "home write" "$out" "DENIED"
 out="$(run 'echo x > /etc/sbx-test-etc && echo BAD || echo DENIED' | tail -1)"
 check "etc write" "$out" "DENIED"
 
-# 4. 秘匿パスが隠れる（tmpfs マスクまたは /mnt 自体の不在）
-out="$(run 'ls -A "$HOME/.ssh" | head -1; echo ssh-done')"
-check "ssh masked" "$out" "ssh-done"
+# 4. 秘匿パスが隠れる。fixture の目印は外側では読め、sandbox の内側では読めない。
+if [[ "$(cat "$ssh_probe" 2>/dev/null)" != "sbx-ssh-probe" ]]; then
+  failures+=("ssh probe fixture: host cannot read marker")
+fi
+ssh_probe_q="$(printf '%q' "$ssh_probe")"
+out="$(run "if cat $ssh_probe_q >/dev/null 2>&1; then echo SSH-SEE; else echo SSH-HIDDEN; fi")"
+check "ssh masked" "$out" "SSH-HIDDEN"
 # /etc/resolv.conf が symlink のとき（WSL では /mnt/wsl/resolv.conf）、実体が
 # 正本パスに ro-bind されるため /mnt/wsl が見える。見えてよいのはリンク先だけで、
 # /mnt/c 等の Windows 側は見えない。
@@ -113,7 +149,8 @@ check "host hk cache ro" "$out" "DENIED"
 # 通る。その mbx が XDG_CACHE_HOME 配下の書き込み可キャッシュで lock を取れる
 # ことを、依存を持たない新規プロジェクトの cargo check で確かめる（Issue #325）。
 # 固定名は使わず mktemp -d で専用ディレクトリを作り、自分の作成物だけを消す。
-out="$(run 'd="$(mktemp -d /tmp/sbx-mbx-probe.XXXXXX)" && trap "rm -rf \"$d\"" EXIT && cd "$d" && cargo new probe -q 2>/dev/null && cd probe && cargo check -q 2>&1; rc=$?; echo "cargorc=$rc"')"
+# CI の CARGO_TARGET_DIR は probe の sandbox の外（実リポジトリ）を指すため、probe 内に隔離する。
+out="$(run 'd="$(mktemp -d /tmp/sbx-mbx-probe.XXXXXX)" && trap "rm -rf \"$d\"" EXIT && cd "$d" && cargo new probe -q 2>/dev/null && cd probe && CARGO_TARGET_DIR="$d/cargo-target" cargo check -q 2>&1; rc=$?; echo "cargorc=$rc"')"
 check "cargo via mbx" "$(tail -1 <<<"$out")" "cargorc=0"
 [[ "$out" == *"Read-only file system"* ]] && failures+=("cargo via mbx: mbx cache is read-only")
 
@@ -189,7 +226,7 @@ cmd="$(echo '{"tool_input":{"command":"echo $(mkdir -p ~/.local/share/devin/evil
 
 # 15. wrap 内でネストした shell は devin 資格情報を隠す（outer では見える）
 mkdir -p "$HOME/.local/share/devin" && touch "$HOME/.local/share/devin/sbx-probe"
-trap 'rm -rf "$HOME/.local/share/devin/evil"; rm -f "$HOME/.local/share/devin/sbx-probe"; chmod -R u+w "$base" 2>/dev/null; rm -rf "$base"' EXIT
+trap 'rm -rf "$HOME/.local/share/devin/evil"; rm -f "$HOME/.local/share/devin/sbx-probe"; cleanup_ssh_dir; chmod -R u+w "$base" 2>/dev/null; rm -rf "$base"' EXIT
 out="$(cd "$wt" && "$SCRIPT" --wrap -- bash -c "test -f ~/.local/share/devin/sbx-probe && echo OUTER; '$SCRIPT' -c 'test -f ~/.local/share/devin/sbx-probe && echo INNER-SEE || echo INNER-HIDDEN'")"
 check "wrap outer sees devin" "$(head -1 <<<"$out")" "OUTER"
 check "nested hides devin" "$(tail -1 <<<"$out")" "INNER-HIDDEN"

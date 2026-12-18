@@ -18,14 +18,14 @@
 
 ```bash
 mise run client:bootstrap
-mise run client:dev
+PELWAY_UI_LOCALE=ja mise run client:dev
 ```
 
-確かめるのは、Electron の窓に「Electron と Octane の土台が動いています。」と出ること。確認したら、`mise run client:dev` を実行した端末で Ctrl+C を押して終える。この手順は観察手順であり、証拠ファイルの形式やスクリーンショットの必須ルールは設けない。正式な E2E の証拠は #762 の自動化で作る。
+確かめるのは、Electron の窓に「Electron と Octane の土台が動いています。」と出ること。英語での見え方は `client/README.md` の言語ごとの表示確認で確かめる。確認したら、`PELWAY_UI_LOCALE=ja mise run client:dev` を実行した端末で Ctrl+C を押して終える。この手順は観察手順であり、証拠ファイルの形式やスクリーンショットの必須ルールは設けない。正式な E2E の証拠は #762 の自動化で作る。
 
 ## Gotchas
 
 - 現在の `mise run client:dev` は Electron の開発版だけを起動する。ローカルの Pelway サーバーを一緒に起動する形は #757 で未完成。
 - 起動確認ができても、サーバー接続・画面操作・D1 台本を合格にしない。利用者の道筋全体は、#757・#333・#817・#762 が済むまで失敗のままにする。
 - Linux/WSL の `verify-run` は GUI の起動を自動確認しない。CDP での起動確認は調査済みだが、駆動方式は未採用である。Windows での D1 リハーサルは #824 で扱う。
-- 起動の期待値は現在の `client/apps/desktop/src/renderer/App.tsx` の表示に合わせている。画面の文言を変える変更では、この手順の期待値も同じ PR で直す。
+- 起動の期待値は現在の `client/packages/ui/src/FoundationGreeting.tsx` が `client/packages/i18n` から引く表示に合わせている。画面の文言を変える変更では、この手順の期待値も同じ PR で直す。
