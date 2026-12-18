@@ -190,7 +190,7 @@ PR B（PR #1260、トークンファイル注入）の最終版。「失敗の�
 
 ## round 12（PR #1260 round 1 のレビュー対応）
 
-- 対象 head: 1047f0854（round 12 の実装コミット。実装者メモのコミットの親）
+- 対象 head: 1047f0854（round 12 の実装コミット。再署名前の手元の sha で、agent-gh-resign でリモートは 0650b422a に付け替わった。tree は同じ。実装者メモのコミットの親）
 - 受け取った指摘: codex（review 6404046078、request-changes）と claude（review 6404036980、request-changes）。must-fix: ファイル注入の成功系・非漏洩の試験不足、NUL の拒否、作業ログの失敗の筋、PR 本文のリスクの対応行と「確かめ方を弱める変更」の見出し。nit: agent-gh:994 の説明文、dev-environment.md の読み取り挙動と注入トークン提供時期の記述ずれ、fd 検査の所有者・リンク数、空ファイルの試験、tier 表の追随
 - やったこと:
   - `scripts/agent-gh`: ファイル読み取りの python 側で NUL バイトを拒否（bash のコマンド置換が NUL を捨てるため、bash 側の検査には壊れた値だけが届く）。`validate_env_token` の説明文を、読み取りは子プロセス・保持と検証は親 shell の実態に合わせた（codex nit）
@@ -203,7 +203,7 @@ PR B（PR #1260、トークンファイル注入）の最終版。「失敗の�
 - 検証: `bash scripts/tests/agent-gh.test.sh` は `ok`。`TMPDIR=/dev/shm/p1231-verify-r12c BUN_INSTALL_CACHE_DIR=/dev/shm/p1231-buncache-r12c mise run verify` は exit 0（`script-test: 106 tests ok`、418.97 秒。round 12 の実装コミットの木で実行）。pr-size は +284/-27 で上限内。なお最初の verify は tier 表の文言を変えたことで pin テスト `agent-gh-scope-docs.test.sh` が落ち（文言を戻して解消）、2 回目の途中でホストの /dev/shm が消えてログごと失われたため 3 回目を通した
 ## 実装者メモ（round 12）
 
-対象 head: 1047f0854（round 12 の実装コミット。実装者メモのコミットの親）
+対象 head: 1047f0854（round 12 の実装コミット。再署名前の手元の sha で、agent-gh-resign でリモートは 0650b422a に付け替わった。tree は同じ。実装者メモのコミットの親）
 
 1. 詰まった箇所: docs/dev-environment.md: codex nit どおり tier 表の文言を変えると pin テスト `agent-gh-scope-docs.test.sh`（PR #1240）が落ちた。round 11 で「仕様の問題なので触らず」とした領域と重なるため文言を戻し、nit は見送りを記録した
 2. 曖昧だった文: 「両レビューの nit（agent-gh:994 の説明文、dev-environment.md の読み取り挙動・注入トークン提供時期の記述ずれ）も可能なら合わせて直す」（見張りからの継続指示）——「可能なら」の範囲。pin テストに固定された文言の変更は「可能」に含まないと解釈した
