@@ -95,3 +95,12 @@
 4. 足りなかった情報・検証手段: すべての補助コマンドを個別には置き換えていない。fake `dirname` が両変数を見ないこと、既存の成功系で preflight 自身は値を使えることを確かめた。docs の nit 2 件と scope docs のコメントは行数を増やさず更新した。
 5. 改善案: `scripts/tests/env-check.test.sh` の fake 補助コマンドを用途ごとに作らず、子環境を記録する共通 helper にする。
 使ったスキル: implement-issue、`.agents/skills/tdd`（seam: `scripts/env-check` の CLI 境界と子プロセス環境）
+
+## 実装者メモ（round 6）
+対象 head: dd7437e44a21721185ed80d360f5d4646d26e30e
+1. 詰まった箇所: 手順 4: gawk は `-o` や `-x` の名のファイルを普通に読んでしまうため、awk の回帰検出は代入形式 `x=y`、iconv の検出は引数欠落でエラー終了する `-o` に分けた。追加 800 行上限に合わせ、`.env.schema` の項目間の空行（パーサは項目行でリセットするため不要）を詰めた。
+2. 曖昧だった文: 「設定ファイルはシェルで読み取り専用に開き、両コマンドに標準入力で渡すこと。」（codex review 6407437589）。`<"$path"` のリダイレクトで読み取り専用に開き、iconv・awk の双方へファイル引数を渡さない形に合うと解釈した。
+3. 仮定と解釈: schema 用 awk が読む `.env.schema` はリポジトリ内の固定パスで呼び出し元が名前を制御できないため対象外とし、fnox 設定ファイルを渡す 2 箇所だけを直した。probe の起動確認は、両指定の拒否系で dirname・awk、stat が走る file-only 成功系で dirname・awk・stat を確かめる。
+4. 足りなかった情報・検証手段: オプション形式のファイル名で iconv がファイルを書き換える経路は手元の glibc iconv で確かめたが、テストはエラー終了と代入形式による scan 空白で検出するに留め、書き換えの再現自体は入れていない。
+5. 改善案: 外部コマンドへパスをファイル引数で渡す箇所を検出する lint、または標準入力経由を強制する helper があると再発を防げる。
+使ったスキル: implement-issue、`.agents/skills/tdd`（seam: `scripts/env-check` の CLI 境界と子プロセス環境）
