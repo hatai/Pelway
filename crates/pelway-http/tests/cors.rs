@@ -197,7 +197,7 @@ fn preflight_allows_listed_origin() {
     let ah = &headers["access-control-allow-headers"];
     assert!(ah == "content-type, x-pelway-member-id, x-pelway-member-kind");
     let vary = &headers["vary"];
-    assert!(vary.contains("Origin") && vary.contains("Access-Control-Request-Method"));
+    assert!(vary == "Origin, Access-Control-Request-Method, Access-Control-Request-Headers");
 }
 
 #[test]
