@@ -142,7 +142,7 @@ jobs:
     steps:
       - name: Checkout
         # タグ参照。コミット sha は .github/workflows/actions.lock で固定する。
-        # 後続ステップで git 認証情報は使わないため残置しない（jactionlint artipacked）。
+        # 後続ステップで git 認証情報は使わないため残置しない（arbitre artipacked）。
         uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
@@ -169,10 +169,10 @@ jobs:
       - name: Trust project config
         run: mise trust
 
-      # workflow / composite action の静的 lint（jactionlint は mise.toml で 2.5.0 をピン）。
+      # workflow / composite action の静的 lint（arbitre は mise.toml で 3.0.0 をピン）。
       # --online は使わない。問題があればこの時点で fail させる（速い検査を先に）。
-      - name: Lint workflows (jactionlint)
-        run: mise exec -- jactionlint
+      - name: Lint workflows (arbitre)
+        run: mise exec -- arbitre
 
       # hk / fnox / pitchfork の検査。cargo を伴わないためビルド成果物のキャッシュは不要。
       - name: Verify (mise run verify-static)
@@ -462,7 +462,7 @@ jobs:
     steps:
       - name: Checkout
         # ほかの検査ジョブ（lint・test）と同じく全履歴を取る。認証情報は後続ステップで使わないため
-        # 残置しない（jactionlint artipacked）。
+        # 残置しない（arbitre artipacked）。
         uses: actions/checkout@v7.0.1
         with:
           fetch-depth: 0
@@ -510,7 +510,7 @@ jobs:
     steps:
       - name: Checkout
         # ほかの検査ジョブ（lint・test）と同じく全履歴を取る。認証情報は後続ステップで使わないため
-        # 残置しない（jactionlint artipacked）。
+        # 残置しない（arbitre artipacked）。
         uses: actions/checkout@v7.0.1
         with:
           fetch-depth: 0
@@ -558,7 +558,7 @@ jobs:
     steps:
       - name: Checkout
         # ほかの検査ジョブ（lint・test）と同じく全履歴を取る。認証情報は後続ステップで使わないため
-        # 残置しない（jactionlint artipacked）。
+        # 残置しない（arbitre artipacked）。
         uses: actions/checkout@v7.0.1
         with:
           fetch-depth: 0

@@ -58,7 +58,7 @@ jobs:
     services:
       postgres:
         # docs/research/ の計測と dev-queue-compare の手順例に合わせて 16 系。
-        # タグは動くため digest で固定する（jactionlint unpinned-images）。
+        # タグは動くため digest で固定する（arbitre unpinned-images）。
         image: postgres:16-alpine@sha256:e7642ac3e515e24afb33f63eb6a21f3326e4c0ae6110129f5ef206ee48502c93
         env:
           POSTGRES_PASSWORD: postgres
