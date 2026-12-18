@@ -46,6 +46,40 @@ function builtStylesheetPath(rendererRoot: string, href: string): string {
   return path;
 }
 
+function activeCspContents(html: string): string[] {
+  const uncommented = withoutHtmlComments(html);
+  return [...uncommented.matchAll(/<meta\b[^>]*>/gi)]
+    .map((match) => attributesOf(match[0]))
+    .filter((attributes) => (attributes.get("http-equiv") ?? "").toLowerCase() === "content-security-policy")
+    .map((attributes) => attributes.get("content"))
+    .filter((content): content is string => content !== undefined);
+}
+
+function cspDirectives(content: string): Map<string, string[]> {
+  const directives = new Map<string, string[]>();
+  for (const part of content.split(";")) {
+    const [name = "", ...values] = part.trim().split(/\s+/);
+    if (name === "") continue;
+    const key = name.toLowerCase();
+    if (!directives.has(key)) directives.set(key, values);
+  }
+  return directives;
+}
+
+function stylesheetElementSources(content: string): string[] | undefined {
+  const directives = cspDirectives(content);
+  return directives.get("style-src-elem") ?? directives.get("style-src") ?? directives.get("default-src");
+}
+
+function cspAllowsBundledStylesheet(html: string): boolean {
+  const policies = activeCspContents(html);
+  if (policies.length === 0) return false;
+  return policies.every((content) => {
+    const sources = stylesheetElementSources(content);
+    return sources === undefined || sources.includes("'self'");
+  });
+}
+
 test("stylesheet の検査は HTML コメントの中の link を数えない", () => {
   const html =
     '<html data-pw-theme="light" data-pw-platform="desktop"><head><!-- <link rel="stylesheet" href="./generated/tokens.css" /> --></head></html>';
@@ -59,6 +93,31 @@ test("renderer HTML の検査はコメントの中の html 要素を読まない
 
   expect(htmlElementAttributes(html).get("data-pw-theme")).toBe("light");
   expect(htmlElementAttributes(html).get("data-pw-platform")).toBe("desktop");
+});
+
+test("CSP の検査は同梱 stylesheet を拒否する style-src を検出する", () => {
+  const htmlWithPolicy = (policy: string) =>
+    `<html><head><meta http-equiv="Content-Security-Policy" content="${policy}"><link rel="stylesheet" href="./generated/tokens.css"></head></html>`;
+
+  expect(cspAllowsBundledStylesheet(htmlWithPolicy("default-src 'self'; style-src 'self'"))).toBe(true);
+  expect(cspAllowsBundledStylesheet(htmlWithPolicy("default-src 'self'; style-src 'none'"))).toBe(false);
+});
+
+test("CSP の検査は style-src-elem と default-src の fallback に従う", () => {
+  const htmlWithPolicy = (policy: string) =>
+    `<html><head><meta http-equiv="Content-Security-Policy" content="${policy}"></head></html>`;
+
+  expect(cspAllowsBundledStylesheet(htmlWithPolicy("default-src 'self'; script-src 'self'"))).toBe(true);
+  expect(
+    cspAllowsBundledStylesheet(htmlWithPolicy("default-src 'self'; style-src 'self'; style-src-elem 'none'")),
+  ).toBe(false);
+});
+
+test("CSP の検査は複数の meta ポリシーのどれかが拒否すれば stylesheet を許さない", () => {
+  const html =
+    '<html><head><meta http-equiv="Content-Security-Policy" content="default-src \'self\'; style-src \'self\'"><meta http-equiv="Content-Security-Policy" content="style-src \'none\'"></head></html>';
+
+  expect(cspAllowsBundledStylesheet(html)).toBe(false);
 });
 
 // main と preload のビルド出力の検査。electron-vite は既定で dependencies を bundle の外に置く。
@@ -86,6 +145,7 @@ test("main・preload・renderer のビルド出力が依存 bundle とテーマ 
     const htmlAttributes = htmlElementAttributes(rendererHtml);
     expect(htmlAttributes.get("data-pw-theme")).toBe("light");
     expect(htmlAttributes.get("data-pw-platform")).toBe("desktop");
+    expect(cspAllowsBundledStylesheet(rendererHtml)).toBe(true);
     const hrefs = activeStylesheetHrefs(rendererHtml);
     expect(hrefs).toHaveLength(1);
     const href = hrefs[0];

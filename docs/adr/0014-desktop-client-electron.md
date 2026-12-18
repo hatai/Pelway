@@ -68,9 +68,9 @@ client/                 Web と Electron（Node。版は mise で固定）
   package.json          workspaces（apps/*・packages/*）
   apps/
     desktop/            Electron アプリ
-      src/main/         窓、IPC（ドメインごと）、CSP・権限・信頼する出どころ、トークンの保存（safeStorage）、自動更新
+      src/main/         窓、IPC（ドメインごと）、権限・信頼する出どころ、トークンの保存（safeStorage）、自動更新
       src/preload/      contextBridge で出す橋は 1 つ（宣言したチャンネルだけを通す invoke/on）。main から来た値を解読してから画面に渡す
-      src/renderer/     画面の殻と features/<domain>/（承認、判断待ち、会話、設定など）
+      src/renderer/     画面の殻（index.html の CSP を含む）と features/<domain>/（承認、判断待ち、会話、設定など）
     web/                ブラウザ版（同じ部品を使う。`client/apps/web` は今は作らない。作る時期は別に決める）
   packages/
     contracts/          pelway-contract から書き出した TS の型（生成物）と、IPC のチャンネルの一覧と送り受けの型
