@@ -502,15 +502,20 @@ def detect_revert(pr, merged_by_number, merged_by_sha, merged_titles, repo):
         if target is not None:
             commit_numbers.append(target)
         evidence.append({"rule": "reverted-commit", "text": outcome_text_clip(text, max(0, match.start() - 80), match.end() + 100)})
-    quoted_numbers = []
+    title_numbers = []
+    paren_numbers = []
     quoted = re.match(r'\s*Revert\s+"(.+)"\s*$', title, re.IGNORECASE)
     if quoted:
         quoted_title = re.sub(r"\s*\(#\d+\)\s*$", "", quoted.group(1)).strip()
-        quoted_numbers = list(merged_titles.get(quoted_title, []))
+        title_matches = list(merged_titles.get(quoted_title, []))
+        if len(title_matches) == 1: title_numbers = title_matches
+        paren = re.search(r"\s*\(#(\d{1,10})\)\s*$", quoted.group(1))
+        if paren: paren_numbers = [int(paren.group(1))]
         evidence.append({"rule": "revert-title", "text": outcome_text_clip(title)})
     rollback_refs, rollback_numbers, rollback_evidence = rollback_reference_targets(text, pr, merged_by_number, repo)
     evidence.extend(rollback_evidence)
-    direct_numbers = valid_cause_numbers(standard_numbers + commit_numbers + quoted_numbers, pr, merged_by_number)
+    resolved_numbers = valid_cause_numbers(standard_numbers + commit_numbers + paren_numbers, pr, merged_by_number)
+    direct_numbers = resolved_numbers or valid_cause_numbers(title_numbers, pr, merged_by_number)
     cause_prs = sorted(set(direct_numbers + rollback_numbers))
     standard = bool(standard_matches or commit_matches or quoted)
     is_candidate = bool(

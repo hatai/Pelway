@@ -233,3 +233,15 @@ push の状態: `TMPDIR=/dev/shm mise run verify` は exit 0（`script-test: 107
 5. 改善案: `docs/agents/implement-issue-details.md` の分割の節に「分けた PR の片側だけが main に入る期間について、main 側の手順が止まらないかを分ける前に確かめる」と足す。
 
 使ったスキル: implement-issue, receiving-code-review
+
+## 実装者メモ（レビュー対応 round 9）
+
+対象 head: レビュー対応コミット（review 6414063379 への対応）
+
+1. 詰まった箇所: fixture の週をまたぐ files 取得は、fix 候補そのものだけでなく 3 日窓に入る先行 PR にも及ぶため、新しい revert fixture（286・287）に files fixture が無いと抽出全体が終了コード 1 で落ちた。空の files を足して直した。
+2. 曖昧だった文: review 6414063379 must-fix「本文の照合済み参照やコミットで対象が解決したときはその結果を使い、件名照合だけで原因候補を出す場合は一意に解決できるようにすること」
+3. 仮定と解釈: 照合済み参照（`Reverts #N`・`This reverts commit`）に加え、GitHub が生成する引用件名末尾の `(#N)` も番号の特定と同じ段に置き、これらで 1 件でも解決したときは件名の一致を使わないと決めた。件名の一致は照合済み参照が無いときだけ、一致が 1 件のときに限る。同一件名の先行 PR を持つ fixture で、本文参照ありの PR は指定された対象だけ、本文参照なしの PRは候補に残るが原因を持たないことを確かめた。
+4. 足りなかった情報・検証手段: 既存 fixture の plain PR #258 の件名を #259 と同じに変えるだけで同名衝突を作れた。件名は原因解決以外で使われないため、他の断言への影響は無い。
+5. 改善案: `docs/agents/implement-issue-details.md` に「fixture の週次抽出では、窓に入る先行 PR の files fixture も要る」と足す。
+
+使ったスキル: implement-issue, receiving-code-review
