@@ -482,7 +482,7 @@ impl Server {
 /// [`serve_with_store`] に明示の store を渡す。
 ///
 /// # Errors
-/// 127.0.0.1 以外のアドレス、またはソケットの失敗。
+/// 127.0.0.1 以外のアドレス、またはソケットの失敗。環境変数の CORS 設定が不正なら [`ServeError::InvalidCorsConfig`]。
 pub fn serve(addr: SocketAddr, ledger: SharedLedger) -> Result<Server, ServeError> {
     serve_inner(
         addr,
@@ -500,7 +500,7 @@ pub fn serve(addr: SocketAddr, ledger: SharedLedger) -> Result<Server, ServeErro
 /// panic しない（[`deadline_at`] の説明どおり）。
 ///
 /// # Errors
-/// 127.0.0.1 以外のアドレス、またはソケットの失敗。
+/// 127.0.0.1 以外のアドレス、またはソケットの失敗。環境変数の CORS 設定が不正なら [`ServeError::InvalidCorsConfig`]。
 pub fn serve_with_connection_deadline(
     addr: SocketAddr,
     ledger: SharedLedger,
@@ -523,7 +523,7 @@ pub fn serve_with_connection_deadline(
 /// [`CONNECTION_DEADLINE`]。
 ///
 /// # Errors
-/// 127.0.0.1 以外のアドレス、またはソケットの失敗。
+/// 127.0.0.1 以外のアドレス、またはソケットの失敗。環境変数の CORS 設定が不正なら [`ServeError::InvalidCorsConfig`]。
 pub fn serve_with_logger(
     addr: SocketAddr,
     ledger: SharedLedger,
@@ -549,7 +549,7 @@ pub fn serve_with_logger(
 /// 本番のログ付き起動はこの入口を使う。
 ///
 /// # Errors
-/// salt の読み取りに失敗、127.0.0.1 以外のアドレス、またはソケットの失敗。
+/// salt の読み取りに失敗、127.0.0.1 以外のアドレス、ソケットの失敗。環境変数の CORS 設定が不正なら [`ServeError::InvalidCorsConfig`]。
 pub fn serve_with_logger_urandom(
     addr: SocketAddr,
     ledger: SharedLedger,
@@ -562,7 +562,7 @@ pub fn serve_with_logger_urandom(
 /// を呼び出し側が指定する。ログは無し。
 ///
 /// # Errors
-/// 127.0.0.1 以外のアドレス、またはソケットの失敗。
+/// 127.0.0.1 以外のアドレス、またはソケットの失敗。環境変数の CORS 設定が不正なら [`ServeError::InvalidCorsConfig`]。
 pub fn serve_with_store(
     addr: SocketAddr,
     ledger: SharedLedger,
@@ -583,7 +583,7 @@ pub fn serve_with_store(
 /// `None` の runner では投稿経路の動きは変わらない。
 ///
 /// # Errors
-/// 127.0.0.1 以外のアドレス、またはソケットの失敗。
+/// 127.0.0.1 以外のアドレス、またはソケットの失敗。環境変数の CORS 設定が不正なら [`ServeError::InvalidCorsConfig`]。
 pub fn serve_with_store_and_runner(
     addr: SocketAddr,
     ledger: SharedLedger,
@@ -605,7 +605,7 @@ pub fn serve_with_store_and_runner(
 /// [`serve_with_store_and_logger_urandom`] を使う。
 ///
 /// # Errors
-/// 127.0.0.1 以外のアドレス、またはソケットの失敗。
+/// 127.0.0.1 以外のアドレス、またはソケットの失敗。環境変数の CORS 設定が不正なら [`ServeError::InvalidCorsConfig`]。
 pub fn serve_with_store_and_logger(
     addr: SocketAddr,
     ledger: SharedLedger,
@@ -621,7 +621,7 @@ pub fn serve_with_store_and_logger(
 /// （フォールバックなし）。
 ///
 /// # Errors
-/// salt の読み取りに失敗、127.0.0.1 以外のアドレス、またはソケットの失敗。
+/// salt の読み取りに失敗、127.0.0.1 以外のアドレス、ソケットの失敗。環境変数の CORS 設定が不正なら [`ServeError::InvalidCorsConfig`]。
 pub fn serve_with_store_and_logger_urandom(
     addr: SocketAddr,
     ledger: SharedLedger,
@@ -642,7 +642,7 @@ pub fn serve_with_store_and_logger_urandom(
 /// 返して待ち受けを始めない。フォールバック（代替の salt）は作らない。
 ///
 /// # Errors
-/// salt の読み取りに失敗、127.0.0.1 以外のアドレス、またはソケットの失敗。
+/// salt の読み取りに失敗、127.0.0.1 以外のアドレス、ソケットの失敗。環境変数の CORS 設定が不正なら [`ServeError::InvalidCorsConfig`]。
 pub(crate) fn serve_with_logger_salt_from(
     addr: SocketAddr,
     ledger: SharedLedger,
@@ -1101,10 +1101,10 @@ fn match_path<'a>(template: &str, segments: &[&'a str]) -> Option<Vec<&'a str>> 
 }
 
 /// CORS の preflight・actual request を経路処理の前に検査する。
-/// Origin の無い要求はブラウザ外の利用なので、これまでどおり経路処理へ進める。
-/// Host はブラウザが必ず付けるため、無い要求はブラウザ外とみなして検査しない。
-/// あるときはループバックの許可リストと照合し、DNS rebinding の要求を経路処理の
-/// 前に拒否する。
+/// Origin の照合は値があるときに行う（同一オリジン GET ではブラウザも省略する）。
+/// Host の照合は Origin の有無にかかわらず行い、ループバックの許可リスト外は
+/// DNS rebinding の要求として経路処理の前に拒否する。Host の無い要求はブラウザから
+/// 送れないため検査しない。
 fn route(
     req: &Request,
     ledger: &SharedLedger,
