@@ -27,7 +27,7 @@ wasm-bindgen = "0.2"
 # Slint は版を 1.18.1 に固定（pelway-client-ui と同じ）。既定フィーチャは外し、必要な
 # ものだけを選ぶ。読み上げ（AccessKit / AT-SPI）の有無はフィーチャ `a11y` で切り替え、
 # 同じソースを 2 通りでビルドして比較する（無効は `--no-default-features`）。
-slint = { version = "=1.18.1", default-features = false, features = [
+slint = { version = "=1.19.1", default-features = false, features = [
     "std",
     "backend-winit",
     "renderer-software",
@@ -35,7 +35,7 @@ slint = { version = "=1.18.1", default-features = false, features = [
     "compat-1-18",
 ] }
 # スクロールイベントを送り込むための要素 API と、CPU 時間の計測。
-i-slint-backend-testing = "=1.18.1"
+i-slint-backend-testing = "=1.19.1"
 libc = "0.2"
 
 [features]
@@ -44,4 +44,4 @@ default = ["a11y"]
 a11y = ["slint/accessibility"]
 
 [build-dependencies]
-slint-build = "=1.18.1"
+slint-build = "=1.19.1"

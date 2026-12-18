@@ -36,7 +36,7 @@ check b_error_line .agents/skills/review-pr/SKILL.md \
 # 条件 (b)-3: failed の報告の形の例が更新されている（コマンド失敗の例と、
 # 失敗したコマンドなしの例の両方）。
 check b_example_command .agents/skills/review-pr/SKILL.md \
-  'error: scripts/agent-gh review pr diff <N> -- <パス> → accepts at most 1 arg(s), received 2'
+  'error: scripts/agent-gh review pr diff <N> -- <パス> → 終了コード 7、review 名義で実行できるのは許可された引数形だけ'
 check b_example_no_command .agents/skills/review-pr/SKILL.md \
   'error: 手順 <番号> <節の名前>: <満たせなかった完了の基準>（失敗したコマンドなし）'
 

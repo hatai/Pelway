@@ -119,7 +119,7 @@ check "registers the new conductor" [ "$(cat "$FILE")" = "$NEW" ]
 check "logs the new conductor's runtimeMode and worktree" \
   grep -qF "conductor-rebuild: new conductor $NEW runtimeMode=auto-accept-edits worktree=$NEW_WT_PATH" "$ROOT/err"
 # worktree に既にある agent-team.toml は上書きしない（worktree-setup が skip する）
-check "existing agent-team.toml untouched" same "$NEW_WT_PATH/agent-team.toml" "$(cat "$REPO/agent-team.toml")"
+check "existing agent-team.toml untouched" same "$NEW_WT_PATH/agent-team.toml" "$(git -C "$REPO" show HEAD:agent-team.toml)"
 # agent-team.toml があっても worktree-setup を通す（local の持ち越しのため）
 check "setup ran to carry agent-team.local.toml" grep -q "worktree-setup:" "$ROOT/err"
 

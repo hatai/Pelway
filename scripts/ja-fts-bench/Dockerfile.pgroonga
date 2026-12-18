@@ -4,7 +4,7 @@
 # できなかったため、公式 Dockerfile と同じ手順をローカルビルドにする。
 # 出典: https://github.com/pgroonga/docker/blob/main/alpine/16/Dockerfile
 #       https://github.com/pgroonga/docker/blob/main/alpine/build.sh
-FROM docker.io/library/postgres:16-alpine
+FROM docker.io/library/postgres:19-alpine
 
 ENV PGROONGA_VERSION=4.1.0 \
     GROONGA_VERSION=16.1.3

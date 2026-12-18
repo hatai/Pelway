@@ -34,12 +34,17 @@ if ((total == 0)); then
   exit 2
 fi
 
+# SC2337 (pipefail 下で grep -q が早期終了し上流が SIGPIPE を受けるレース) は対象外。
+# 0.12.0 で追加された指摘だが、対象パイプはいずれも小出力 (リモート一覧・
+# コミットオブジェクト等) でレースが現実化せず、既存の意図的なイディオムとして残す。
+excludes="SC2337"
+
 rc=0
 if ((${#demo[@]})); then
-  shellcheck "${demo[@]}" || rc=1
+  shellcheck --exclude="$excludes" "${demo[@]}" || rc=1
 fi
 if ((${#rest[@]})); then
-  shellcheck --severity=warning "${rest[@]}" || rc=1
+  shellcheck --severity=warning --exclude="$excludes" "${rest[@]}" || rc=1
 fi
 if ((rc)); then
   echo "shellcheck: findings above (${total} files checked)" >&2

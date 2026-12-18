@@ -13,6 +13,10 @@ problems=()
 
 validate_dir() {
   local dir="$1" label="$2" file first_line
+  if [[ -L "$dir" ]]; then
+    problems+=("$label directory is a symlink: $dir")
+    return
+  fi
   if [[ ! -d "$dir" ]]; then
     problems+=("$label directory is missing: $dir")
     return
