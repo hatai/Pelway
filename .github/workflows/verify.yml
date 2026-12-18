@@ -94,7 +94,7 @@ jobs:
           persist-credentials: false
       - id: dynamic-ci
         name: Trunk Dynamic CI
-        uses: trunk-io/dynamic-ci@v0.1.16
+        uses: trunk-io/dynamic-ci@v1
         with:
           token: ${{ secrets.TRUNK_API_TOKEN }}
           job-keys: lint,test
