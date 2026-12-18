@@ -92,6 +92,7 @@ function parseCssBlocks(css: string): Map<string, VariableMap> {
       if (name in variables) throw new Error(`CSS 変数が重なっています: ${name}`);
       variables[name] = value;
     }
+    if (blocks.has(selector)) throw new Error(`CSS セレクターが重なっています: ${selector}`);
     blocks.set(selector, variables);
   }
   return blocks;
@@ -376,6 +377,13 @@ test("同名の宣言で隠れる参照は指定先の実値に解決する", ()
   expect(mobile?.["--pw-mobile-alias"]).toBe("#020202");
   expect(base?.["--pw-label-alias"]).toBe("1px");
   expect(base?.["--pw-caption-alias"]).toBe("3px");
+});
+
+test("全トークン試験の CSS 解析は同じセレクターの重複を拒否する", () => {
+  const css =
+    '[data-pw-theme="light"] {\n  --pw-ink: #FFFFFF !important;\n}\n\n[data-pw-theme="light"] {\n  --pw-ink: #141416;\n}';
+
+  expect(() => parseCssBlocks(css)).toThrow("CSS セレクターが重なっています");
 });
 
 test("正本 JSON の全トークンを出力 CSS の名前と値に写す", () => {
