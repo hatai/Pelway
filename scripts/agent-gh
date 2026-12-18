@@ -991,8 +991,10 @@ app_token() {
 
 # validate_env_token <role>: PELWAY_AGENT_TOKEN か PELWAY_AGENT_TOKEN_FILE から注入された
 # 短命トークンを読み、GraphQL の viewer で役割の App の login と databaseId を確かめる。
-# トークンの読み取りと検証は親 shell で行う。コマンド置換の subshell では検証で得た
-# databaseId を親に返せず、dev の作者メールを検証済みの App から導けないため。
+# トークンの値は親 shell の変数に保持し、ロール検証も親 shell で行う（ファイルからの
+# 読み取りそのものは python3 -I の子プロセスが行い、stdout のパイプで親に返す）。
+# コマンド置換の subshell では検証で得た databaseId を親に返せず、
+# dev の作者メールを検証済みの App から導けないため。
 # 注入元の変数は起動時に agent-gh 自身の環境から外し、検証に失敗した行は mask_secret_line に通してから出す。
 validate_env_token() {
   local role_name="$1" expected_login agent_gh_token_value token_file
@@ -1047,6 +1049,11 @@ except OSError:
     sys.exit(1)
 finally:
     os.close(fd)
+# NUL を含む入力はトークンとして異常と見なして拒否する。Bash のコマンド置換は NUL を
+# 捨ててしまうため、ここで拒否しないと変換後の値が有効に見える入力が通ってしまう。
+if b"\x00" in data:
+    print("agent-gh: PELWAY_AGENT_TOKEN_FILE のトークンファイルに NUL バイトが含まれています", file=sys.stderr)
+    sys.exit(1)
 sys.stdout.buffer.write(bytes(data))
 ' "$token_file")"; then
       exit 3

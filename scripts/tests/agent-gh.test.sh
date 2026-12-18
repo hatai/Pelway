@@ -760,6 +760,42 @@ PELWAY_AGENT_TOKEN_PROVIDER='env' PELWAY_AGENT_TOKEN_FILE="$ROOT/injected-token"
 expect_log env_dev_token_file "GH_TOKEN=$ENV_DEV_TOKEN"
 grep -qx 'PELWAY_AGENT_TOKEN_FILE_PRESENT=no' "$ROOT/env_dev_token_file.log.validation" 2>/dev/null ||
   failures+=("env_dev_token_file: token file variable reached validation child")
+[[ "$OUT" != *"$ENV_DEV_TOKEN"* ]] || failures+=("env_dev_token_file: token printed")
+! grep -q '^PELWAY_AGENT_TOKEN_FILE=' "$ROOT/env_dev_token_file.log.env" 2>/dev/null ||
+  failures+=("env_dev_token_file: token file variable reached target gh")
+! grep -qF -- "$ENV_DEV_TOKEN" "$ROOT/env_dev_token_file.log.validation" 2>/dev/null ||
+  failures+=("env_dev_token_file: token value in validation log")
+expect_no_token_in_env_argv env_dev_token_file "$ENV_DEV_TOKEN"
+
+# ファイル注入で dev git fetch が通る（#1231 分割 PR B の条件 (2)）。ファイルから読んだトークンが
+# git への受け渡しで失われていないことを確かめる
+PELWAY_AGENT_TOKEN_PROVIDER='env' PELWAY_AGENT_TOKEN_FILE="$ROOT/injected-token" \
+  run env_dev_token_file_git_fetch dev git fetch origin
+[[ "$RC" == 0 ]] || failures+=("env_dev_token_file_git_fetch: exit $RC, want 0 ($OUT)")
+expect_log env_dev_token_file_git_fetch "GH_TOKEN=$ENV_DEV_TOKEN"
+grep -qF -- 'fetch origin' "$ROOT/env_dev_token_file_git_fetch.log" 2>/dev/null ||
+  failures+=("env_dev_token_file_git_fetch: log lacks 'fetch origin'")
+[[ ! -e "$ROOT/env_dev_token_file_git_fetch.log.fnox-args" ]] || failures+=("env_dev_token_file_git_fetch: fnox was called")
+
+# ファイル注入で review が通る（#1231 分割 PR B の条件 (4)）。review ではトークンを対象 gh の
+# 環境に出さず、所有者だけが読める一時 hosts.yml で認証する
+printf '%s' "$ENV_REVIEW_TOKEN" >"$ROOT/injected-token-review"
+chmod 600 "$ROOT/injected-token-review"
+PELWAY_AGENT_TOKEN_PROVIDER='env' PELWAY_AGENT_TOKEN_FILE="$ROOT/injected-token-review" \
+  run env_review_token_file review pr view 1231 --json number --jq .number
+expect_review_auth env_review_token_file "$ENV_REVIEW_TOKEN"
+grep -qx 'GH_TOKEN_PRESENT=no' "$ROOT/env_review_token_file.log.validation" 2>/dev/null ||
+  failures+=("env_review_token_file: review validation used GH_TOKEN")
+grep -qx 'HOSTS_TOKEN_PRESENT=yes' "$ROOT/env_review_token_file.log.validation" 2>/dev/null ||
+  failures+=("env_review_token_file: review validation lacked hosts.yml token")
+grep -qx 'HOSTS_MODE=600' "$ROOT/env_review_token_file.log.validation" 2>/dev/null ||
+  failures+=("env_review_token_file: review validation hosts.yml mode not 600")
+grep -qx 'PELWAY_AGENT_TOKEN_FILE_PRESENT=no' "$ROOT/env_review_token_file.log.validation" 2>/dev/null ||
+  failures+=("env_review_token_file: token file variable reached validation child")
+! grep -qF -- "$ENV_REVIEW_TOKEN" "$ROOT/env_review_token_file.log.validation" 2>/dev/null ||
+  failures+=("env_review_token_file: token value in validation log")
+[[ "$OUT" != *"$ENV_REVIEW_TOKEN"* ]] || failures+=("env_review_token_file: token printed")
+expect_no_token_in_env_argv env_review_token_file "$ENV_REVIEW_TOKEN"
 
 chmod 644 "$ROOT/injected-token"
 PELWAY_AGENT_TOKEN_PROVIDER='env' PELWAY_AGENT_TOKEN_FILE="$ROOT/injected-token" \
@@ -818,6 +854,35 @@ PELWAY_AGENT_TOKEN_PROVIDER='env' PELWAY_AGENT_TOKEN_FILE="$ROOT/injected-token-
   failures+=("env_oversized_token_file: gh was called")
 grep -qF '大きすぎます' <<<"$OUT" ||
   failures+=("env_oversized_token_file: stderr lacks the size message ($OUT)")
+
+# 空のトークンファイルは拒否する。コマンド置換が末尾の改行を落とすことに頼らず、0 バイトと
+# 改行だけの 2 形で終了コード 3・検証も対象コマンドも呼ばないことを固定する
+: >"$ROOT/injected-token-empty"
+chmod 600 "$ROOT/injected-token-empty"
+PELWAY_AGENT_TOKEN_PROVIDER='env' PELWAY_AGENT_TOKEN_FILE="$ROOT/injected-token-empty" \
+  run env_empty_token_file dev pr view 1231 --json number
+[[ "$RC" == 3 ]] || failures+=("env_empty_token_file: exit $RC, want 3")
+[[ ! -e "$ROOT/env_empty_token_file.log" && ! -e "$ROOT/env_empty_token_file.log.validation" ]] ||
+  failures+=("env_empty_token_file: gh was called")
+
+printf '\n' >"$ROOT/injected-token-empty"
+PELWAY_AGENT_TOKEN_PROVIDER='env' PELWAY_AGENT_TOKEN_FILE="$ROOT/injected-token-empty" \
+  run env_newline_only_token_file dev pr view 1231 --json number
+[[ "$RC" == 3 ]] || failures+=("env_newline_only_token_file: exit $RC, want 3")
+[[ ! -e "$ROOT/env_newline_only_token_file.log" && ! -e "$ROOT/env_newline_only_token_file.log.validation" ]] ||
+  failures+=("env_newline_only_token_file: gh was called")
+
+# NUL を含むトークンファイルは python 側で拒否する（#1231 分割 PR B round 12）。Bash のコマンド置換は
+# NUL を捨てるため、python の NUL 検査を外した実装では変換後の値で検証が呼ばれてこの試験が落ちる
+printf 'part1\0part2' >"$ROOT/injected-token-nul"
+chmod 600 "$ROOT/injected-token-nul"
+PELWAY_AGENT_TOKEN_PROVIDER='env' PELWAY_AGENT_TOKEN_FILE="$ROOT/injected-token-nul" \
+  run env_nul_token_file dev pr view 1231 --json number
+[[ "$RC" == 3 ]] || failures+=("env_nul_token_file: exit $RC, want 3")
+[[ ! -e "$ROOT/env_nul_token_file.log" && ! -e "$ROOT/env_nul_token_file.log.validation" ]] ||
+  failures+=("env_nul_token_file: gh was called")
+grep -qF 'NUL' <<<"$OUT" ||
+  failures+=("env_nul_token_file: stderr lacks the NUL message ($OUT)")
 
 # 検証の準備に失敗したときも終了コード 3 で、対象コマンドも検証も呼ばない（#1231 round 4）
 FAKE_MKTEMP_FAIL_FILE=1 PELWAY_AGENT_TOKEN_PROVIDER='env' PELWAY_AGENT_TOKEN="$ENV_DEV_TOKEN" \

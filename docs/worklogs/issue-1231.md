@@ -20,7 +20,7 @@
 - 経緯: round 5 の push が pr-size ゲート（+841/-47、上限 800）で止まり、hatai は例外を認めず 2026-12-16 の決定どおり分割を指示（Issue #1231 comment 7791693350）。実装担当の分割案（comment 7791837610）をもとに hatai が split-plan を記録（comment 7792011383）。PR #1241 は閉じ、PR A（env 注入基盤、base は main）と PR B（トークンファイル注入、PR A に積む）の 2 本で出し直す
 - やったこと: 分割前のブランチ（d2e159a）の merge-base からの差分を現在の main に適用し、トークンファイルの注入（fd 検査付きの読み取り・python3 -I のブロック）とその試験・fixture を外した。`PELWAY_AGENT_TOKEN_FILE` の指定は終了コード 3 で拒否し、`env_file_injection_unsupported` で固定した。dev-environment.md のプロバイダの節は環境変数注入の記述にし、主形式（トークンファイル）は後続の PR で入ることを明記した。QA の呼び出し例と agent-team.md の注入元の記述も環境変数に合わせた
 - 未対応・判断待ち: xtrace・allexport の秘密露出は Issue #1252 で扱う。fnox なし実測は hatai がマージ前に行う（実測まで当該条件は未達）
-- 検証: `bash scripts/tests/agent-gh.test.sh` は `ok`。`TMPDIR=/dev/shm/p1231-verify-pra2 BUN_INSTALL_CACHE_DIR=/dev/shm/p1231-buncache-a mise run verify` は exit 0（`script-test: 105 tests ok`、530.40 秒）。BUN_INSTALL_CACHE_DIR を向け直したのは、ホストの /home が ext4 のエラーで read-only に remount され bun のキャッシュ（~/.bun/install/cache）に書けなくなっていたためで、検査の内容は変えていない
+- 検証: 後続のコミットで記入
 
 ## 実装者メモ（round 7）
 
@@ -143,11 +143,19 @@ PR #1259 round 3 の修正を反映した最終版。round 8 の最終版から�
 
 ## 実装者メモ（round 11）
 
-対象 head: 後続のコミットで記入（merge コミットは GitHub API では再現できず agent-gh-resign の対象外のため署名なしのまま残る。AGENTS.md が認める技術上の制限）
+対象 head: 8845735dc056dd63ff60c8f0d443036a92ad0c6e（round 11 の記録コミットを含む push 済みの head。merge コミット ccc43c4d2 は GitHub API では再現できず agent-gh-resign の対象外のため署名なしのまま残る。AGENTS.md が認める技術上の制限）
+
+1. 詰まった箇所: 手順 6: round 11 の記録コミットの作成に一度失敗し（commit そのものは作成されたが作業ログの head・検証の記入が「後続のコミットで記入」のまま push された）、round 12 で記入し直した
+2. 曖昧だった文: なし
+3. 仮定と解釈: 競合解消は「両方の意図を保持」を逐語の両立ではなく意味の両立と解釈した（`agent-gh:37` の「両立」への復帰、QA 例のパス継承）。tier 表の更新は仕様の問題と判断し、この PR では触らず main の予定どおりマージ後の追随に委ねた
+4. 足りなかった情報・検証手段: なし
+5. 改善案: なし
+
+使ったスキル: `.agents/skills/implement-issue`、`ja-text-communication`
 
 ## round 11（PR #1260 競合解消）
 
-- 対象 head: 後続のコミットで記入
+- 対象 head: 8845735dc056dd63ff60c8f0d443036a92ad0c6e（round 11 の記録コミットを含む。実装の実体は merge コミット ccc43c4d2）
 - 経緯: PR A（PR #1259）が 2026-12-18 11:04 JST にマージされ（merge commit 873cf86d）、PR B の base は GitHub 側で main に切り替わったが head 7286a9ef は main と CONFLICTING になった。開発リードの指示で main を取り込んで競合を解消する。PR B は PR A の round 2・3 の修正と round 10 の競合解消が入る前の PR A（fdcbe272）に積んであったため、main との差にはそれらも含まれる
 - 競合と解消:
   - `docs/dev-environment.md`（注入元の段落）: main 側は PR A の「`PELWAY_AGENT_TOKEN` のみ・ファイルは後続の PR」、この PR 側はファイル主形式。PR B の意図どおりファイル主形式の段落を取り、round 3 の nit で入った「既定の `fnox` プロバイダでは変数を外して処理を続ける」の記述を保った
@@ -155,4 +163,42 @@ PR #1259 round 3 の修正を反映した最終版。round 8 の最終版から�
   - `docs/worklogs/issue-1231.md`: main 側（round 1〜5 を削った版）を土台に、PR B 側の round 7 のメモと記録を時系列どおり round 6 の後に挿入した。PR B 側に残っていた stash 競合のマーカー断片（pre-split 区画のもの）は main 側を土台にしたため消えた
   - `scripts/agent-gh`・`scripts/tests/agent-gh.test.sh`・`docs/superpowers/specs/agent-team.md`: 自動マージ。`scripts/agent-gh:37` の終了コード説明は main 側の「トークンファイルの指定（未対応）」が取られたが、PR B ではファイル注入が入り両立指定の拒否が実態のため、round 8 のメモの予告どおり「両立」に戻した。`env_file_injection_unsupported` はファイルの注入に置き換わったまま（復活していない）、round 2・3 の `env_unknown_provider`・`env_validation_bad_database_id` と fd 検査のファイル注入試験群の両方が残っていることを確かめた
 - 残る論点（判断はしない）: main の「GitHub へのアクセスの tier」の表と文末は「Issue #1231 のロールごとの注入トークンは未提供」「#1231・#1232 のマージ後に追随する」のままである。この PR がマージされると注入トークンは提供済みになるが、参加経路の扱いは仕様の問題なのでこの PR では触らず、main に書かれた予定どおりマージ後の追随に委ねる
-- 検証: 後続のコミットで記入
+- 検証: `bash scripts/tests/agent-gh.test.sh` は `ok`（ファイル注入試験群と round 2・3 の試験の両方を含む）。`TMPDIR=/dev/shm/p1231-verify-r11 BUN_INSTALL_CACHE_DIR=/dev/shm/p1231-buncache-r11 mise run verify` は exit 0（`script-test: 106 tests ok`、451.87 秒。マージコミットの木で実行）。pr-size は +164/-23 で上限内
+
+## 失敗の筋（round 12 の最終）
+
+PR B（PR #1260、トークンファイル注入）の最終版。「失敗の筋（round 6 の最終）」に挙がっていた「`PELWAY_AGENT_TOKEN_FILE` の指定を無視して環境変数だけで進め、注入の形を間違えたことに気づけない」は、確かめ方として消えた試験 `env_file_injection_unsupported`（ファイル注入が未対応のあいだの一律拒否を確かめる仮の試験）を挙げていた。ファイル注入が入り一律拒否の挙動そのものが無くなったため、この筋の確かめ方は次のファイル注入の試験群に置き換わった。
+
+- 失敗の筋: 両方指定・どちらも無しの指定を曖昧なまま進め、配布側の意図しない注入元で動く
+  確かめ方: `env_ambiguous_token_source`・`env_missing_token`。終了コード 3 で検証も対象コマンドも呼ばないこと
+- 失敗の筋: パスを検査してから開き直す実装だと、検査と open のすき間にファイルをすり替えられる。開いた fd とは別の種類・mode のファイルをトークンとして読む
+  確かめ方: `env_insecure_token_file`（mode 0644）・`env_nonregular_token_file`（データ入り FIFO）・`env_writerless_fifo_token_file`（書き手なし FIFO。`O_NONBLOCK` が無いと open で止まる）。終了コード 3 で検証も対象コマンドも呼ばないこと。FIFO の fixture は、種類検査を外した実装で読み取りが成功して試験が落ちるように、書き手を閉じた後のデータと EOF を読み手に届ける形にしてある
+- 失敗の筋: 最後の成分の symlink をたどると、同じ利用者の別の mode 0600 のファイルの中身をトークンとして送る
+  確かめ方: `env_symlink_token_file`。`O_NOFOLLOW` で終了コード 3。`O_NOFOLLOW` を外した実装では fstat が symlink をたどって検査を通り、検証が呼ばれて試験が落ちる
+- 失敗の筋: 読み取り量に上限が無いと、巨大なファイルでメモリを使い切る
+  確かめ方: `env_oversized_token_file`（4097 バイト）。終了コード 3 で検証も対象コマンドも呼ばず、上限のメッセージを出す
+- 失敗の筋: 空のファイルや NUL を含むファイルを読み、変換後の値が有効に見える入力が通る。NUL は Bash のコマンド置換が捨てるため、python 側で拒否しないと bash の検査には壊れた値だけが届く
+  確かめ方: `env_empty_token_file`（0 バイト）・`env_newline_only_token_file`（改行だけ）・`env_nul_token_file`（NUL 入り）。終了コード 3 で検証も対象コマンドも呼ばないこと。NUL 検査を外した変異では検証が呼ばれて `env_nul_token_file` が落ちることを確かめた（round 12）
+- 失敗の筋: ファイルから読んだトークンが対象の gh / git への受け渡しで失われ、ファイル注入の成功系が動かない（受け入れ条件 (2)）
+  確かめ方: `env_dev_token_file`（dev `pr view`）と `env_dev_token_file_git_fetch`（dev `git fetch`）。終了コード 0 と、対象に届いた `GH_TOKEN` の値がファイルの内容と一致すること
+- 失敗の筋: ファイル注入の経路でトークン値が標準出力・標準エラー・検証の記録に出る。review では `--jq`／`--template` から読める環境に出る（受け入れ条件 (4)）
+  確かめ方: `env_dev_token_file` と `env_review_token_file`。出力と validation の記録にトークンの値が無いこと、対象 gh の環境に `PELWAY_AGENT_TOKEN_FILE` が残らないこと、外部コマンド `env` の argv に値が無いこと。review ではトークンが対象 gh の環境に出ず、所有者だけが読める（mode 0600 の）一時 `hosts.yml` で認証されることを確かめる
+- 失敗の筋: ファイル読み取りの python プロセスが差し込まれたモジュールを読む（cwd・PYTHONPATH・user site 経由）
+  確かめ方: `python3 -I`（isolated）で起動する実装。round 4 のセキュリティレビューで確かめた経路で、試験は無い
+
+なお、トークンファイルの所有者（`st_uid`）とリンク数（`st_nlink`）の検査は round 12 のレビューで多層防御の nit として挙がったが、非 root の試験環境では他人が所有者のファイルを作れず（user namespace 内でも uid マッピングの外の所有者は作れない）、変異で確かめられる試験を書けないため今回は入れない判断とした。root で動く sandbox でも、他人の mode 0600 のファイルを読んだ場合の値は viewer 検証でロールの login と一致しなければ終了コード 3 で、出力は `mask_secret_line` を通る。
+
+## round 12（PR #1260 round 1 のレビュー対応）
+
+- 対象 head: 後続のコミットで記入
+- 受け取った指摘: codex（review 6404046078、request-changes）と claude（review 6404036980、request-changes）。must-fix: ファイル注入の成功系・非漏洩の試験不足、NUL の拒否、作業ログの失敗の筋、PR 本文のリスクの対応行と「確かめ方を弱める変更」の見出し。nit: agent-gh:994 の説明文、dev-environment.md の読み取り挙動と注入トークン提供時期の記述ずれ、fd 検査の所有者・リンク数、空ファイルの試験、tier 表の追随
+- やったこと:
+  - `scripts/agent-gh`: ファイル読み取りの python 側で NUL バイトを拒否（bash のコマンド置換が NUL を捨てるため、bash 側の検査には壊れた値だけが届く）。`validate_env_token` の説明文を、読み取りは子プロセス・保持と検証は親 shell の実態に合わせた（codex nit）
+  - `scripts/tests/agent-gh.test.sh`: `env_dev_token_file` に出力・検証の記録・対象 gh の環境・外部コマンド `env` の argv の非漏洩の検査を追加。`env_dev_token_file_git_fetch`（条件 (2)）と `env_review_token_file`（条件 (4)。`--jq` 付き、mode 0600 の hosts.yml で認証）を追加。`env_empty_token_file`・`env_newline_only_token_file`・`env_nul_token_file` を追加
+  - `docs/dev-environment.md`: 読み取り挙動を実装（EOF または累積 4096 バイト超過まで繰り返す）に合わせ、NUL の拒否と symlink ではなく実体のパスを渡す旨を追記
+  - codex nit の「注入トークン提供時期の記述ずれ」（tier の表と文末）は適用を見送った。文言は `scripts/tests/agent-gh-scope-docs.test.sh`（PR #1240）が逐語で固定しており、変えると pin が落ちる。参加経路の扱いは仕様の問題で、round 11 の記録どおり main の予定（#1231・#1232 のマージ後に追随する）に委ねる判断とした
+  - `docs/worklogs/issue-1231.md`: 「失敗の筋（round 12 の最終）」を追加し、`env_file_injection_unsupported` を挙げた古い筋を置き換えたことを明記。round 11 のメモの head・検証を記入し、5 項目と使ったスキルを足した（claude nit）
+  - PR 本文: リスク 3 項目に対応行を足し、「確かめ方を弱める変更」の見出しを追加
+- 変異検証: NUL 検査を外した変異で `env_nul_token_file` が落ちる（検証が呼ばれる）ことを確かめた。所有者・リンク数の検査は試験を書けないため入れない判断（上の失敗の筋の末尾）
+- 検証: `bash scripts/tests/agent-gh.test.sh` は `ok`。`TMPDIR=/dev/shm/p1231-verify-r12c BUN_INSTALL_CACHE_DIR=/dev/shm/p1231-buncache-r12c mise run verify` は exit 0（`script-test: 106 tests ok`、418.97 秒。round 12 の実装コミットの木で実行）。pr-size は +284/-27 で上限内。なお最初の verify は tier 表の文言を変えたことで pin テスト `agent-gh-scope-docs.test.sh` が落ち（文言を戻して解消）、2 回目の途中でホストの /dev/shm が消えてログごと失われたため 3 回目を通した
+
