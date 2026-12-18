@@ -4,7 +4,7 @@
 
 ## 1. 検査の入口と範囲
 
-- 入口は `mise run client:verify`。依存で `client:type-ratchet` が先に回り、`client:type-ratchet` は `client:bootstrap`（`bun install --frozen-lockfile`）に依存する。`client:verify` 本体の実行内容は `bun fmt --check`、`bun run lint`、`bun check`、`bun test --reporter=junit --reporter-outfile junit.xml --retry=0`（`mise.toml` の `client:verify`）。`mise run verify` からも同じ検査が回る。
+- 入口は `mise run client:verify`。依存で `client:type-ratchet` が先に回り、`client:type-ratchet` は `client:bootstrap`（`bun install --frozen-lockfile`）に依存する。`client:verify` 本体の実行内容は `bun fmt --check`、`node scripts/canary-bun.ts lint`、`bun check`、`bun test --reporter=junit --reporter-outfile junit.xml --retry=0`（`mise.toml` の `client:verify`）。`mise run verify` からも同じ検査が回る。
 - `bun test` は `client/bunfig.toml` の `[test].preload` で `client/test/happy-dom.ts` と `client/test/octane-plugin.ts` を先に読む。個別のテストファイルで同じ初期化を繰り返さない。
 - `client:verify` と `bun test` は Electron の実行ファイルを起動しない。ローカルの Pelway サーバーにも接続しない。起動の確認は `mise run client:dev` を人が動かす手順、端から端までの Electron E2E は #762 で扱う。
 - 試験ファイルは対象のファイルの隣に置く。TypeScript は `*.test.ts`、Octane の部品は `*.test.tsx` を使う。
@@ -24,6 +24,7 @@
 - `security.test.ts` の形に倣い、`WebContents`・`Session`・`IpcRenderer` の代わりのオブジェクトには試験で使うメソッドだけを持たせる。網羅的な Electron の模倣を作らない。
 - preload の橋は `createBridge` の単体試験で、宣言したチャンネルだけを通すことと、listener に `IpcRendererEvent` を渡さないことを確かめる（例は `client/apps/desktop/src/preload/bridge.test.ts`）。
 - main の資産解決・送信元検査・遷移の拒否は、実際の窓を作らずに確かめる（例は `client/apps/desktop/src/main/app-protocol.test.ts` と `security.test.ts`）。
+- main と preload のビルド出力は `client/apps/desktop/electron.vite.config.test.ts` が確かめる。`@pelway/contracts` は bundle に含め、パッケージへの import を出力に残さない（Electron の ESM ローダーはパッケージの公開先の TypeScript を読めないため。`bun test` は bun 自身が解決して読むので、ビルドを出さないと検出できない）。
 
 ## 4. CSP の試験
 
@@ -34,7 +35,7 @@
 
 ## 5. この文書の試験で確かめられないもの
 
-- `mise run client:dev` での起動は、GUI がある環境で人が確かめる。現在の期待値は、窓に「Electron と Octane の土台が動いています。」と出ること。手順は verify-pelway の `features/client-ui.md`。
+- `mise run client:dev` での起動は、GUI がある環境で人が確かめる。現在の期待値は、日本語で起動した窓に「Electron と Octane の土台が動いています。」と出ること。手順は verify-pelway の `features/client-ui.md`、全言語での見え方の手順は `client/README.md`。
 - Playwright の Electron E2E は #762 で作る。E2E ができるまで、実際の Chromium の描画・OS 連携・ウィンドウの挙動を `bun test` で合格にしない。
 - 実機の IME・文字選択・NVDA・VoiceOver・Orca は 3 OS で確かめる。happy-dom の試験はその代わりにならない。
 - サーバーとの通信は #333・#817、サーバーと開発版の同時起動は #757 で進める。通信の実装ができるまで、画面操作がサーバーへ届くことをこの文書の単体試験で合格にしない。

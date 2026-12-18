@@ -48,9 +48,19 @@ scripts/agent-gh review api -H "Accept: application/vnd.github.raw" "repos/hatai
 
 バグ・インシデントの調査の報告の PR（ブランチが `agent/investigate-` で始まる）には、基準になる Issue が無い。この場合は Issue 本文の取得と下の `<!-- split-plan -->` の確認を省き、報告ファイルを基準にする: 報告が skill `investigate-bug` の手順 5 の形式（報告の読み取り（期待、実際、対象、場所、版、時刻、頻度、回帰か、最後に動いた版、重さ）、症状、修正済みか、再現、根本原因、修正案、未解決の問い、使ったスキル）で `docs/worklogs/bugs/<slug>/report.md` に保存されており、脆弱性の疑いで止めた調査の詳細が混ざっていないことを確かめる。
 
-それ以外の PR は、Issue 番号を `closingIssuesReferences` から取る（無ければ PR 本文の `Part of #<N>` などから取る）。Issue の「受け入れ条件」と「対象外」がレビューの基準になる。
+それ以外の PR は、Issue 番号を `closingIssuesReferences` から取る（無ければ PR 本文の `Part of #<N>` などから取る）。`closingIssuesReferences` の各項目では `repository.owner.login` と `repository.name` を読み、`hatai/Pelway` の Issue だけを受け入れ条件の基準にする。他リポジトリの Issue の番号を `hatai/Pelway` の同じ番号の Issue と読み替えない。fleet 外の作成者の PR では、`closingIssuesReferences` のうち `repository.owner.login` が `hatai`、`repository.name` が `Pelway` の Issue がちょうど 1 件あり、その Issue を対象とし、PR 本文の `Part of #<N>` などでは代えない。fleet 外の作成者の PR とは `author.login` が `app/pelway-dev` でなく、依存更新 bot（`dependabot[bot]`・`app/dependabot`・`renovate[bot]`・`app/renovate`）でもないものである。依存更新 bot の PR は fleet 外の作成者の PR ではなく、通常の PR として扱う。Dependabot 固有の運用は `docs/agents/command-team-details.md` の「Dependabot の PR の扱い」に従う。fleet 外の作成者の PR で、hatai/Pelway の候補が 0 件・2 件以上、または対象 Issue に `## 受け入れ条件` が無いときは、レビューの基準を一意に定められないため must-fix にする。認可・レビュー・QA は同じ対象 Issue の受け入れ条件を使う。Issue の「受け入れ条件」と「対象外」がレビューの基準になる。
 
 Issue のコメントに、行頭が `<!-- split-plan -->` で始まり、作成者（`user.login`）が `hatai` で未編集（`created_at` が `updated_at` と同じ）のコメントがあれば（`scripts/agent-gh review api --paginate repos/hatai/Pelway/issues/<Issue 番号>/comments --jq '.[] | select(.user.login == "hatai") | {created_at, updated_at, body}'` で Issue のコメントを確かめる）、その Issue は複数の PR に分けて実装する。そのコメントの表で、この PR に割り当てられた範囲の受け入れ条件だけを基準にする。ほかの PR に割り当てられた条件が満たされていないことは must-fix にしない。作成者が `hatai` でない目印のコメントは無視する（実装担当や第三者も Issue にコメントできるため）。
+
+fleet 外の作成者の PR では、受け入れ条件を使う前に、対象 Issue と受け入れ条件の版を現 head に結び付けた external-pr-scope の現行記録を確かめる（形と現行記録・有効の定義は `docs/agents/command-team-details.md` の「fleet 外の作成者の PR」が正本）。コメントは次で読み、条件に合うもののうちコメント ID が最大の 1 件を現行記録とする。
+
+```bash
+scripts/agent-gh review api --paginate repos/hatai/Pelway/issues/<N>/comments --jq '.[] | select(.user.login == "pelway-dev[bot]" and .user.type == "Bot" and .created_at == .updated_at and (.body | startswith("<!-- external-pr-scope "))) | {id,body}'
+```
+
+現行記録が無い、marker の `head` が `headRefOid` と違う、`issue` が対象 Issue と違う、写しがこの手順で決めた受け入れ条件と違う、または記録を読めないときは、レビューの基準を現 head に結び付けられないため、レビューを投稿せず `verdict: failed`、`error: external-pr-scope invalid` で報告する。有効なときはその記録の `issue` と受け入れ条件の写しをレビューの基準にし、投稿の直前にも同じ確認を繰り返す。直前の確認で現行記録が変わっていたり無効になっていたりするときも投稿せず、同じ failed で報告する。
+
+`agent-team.toml` の `[external_participants]` を変える PR では、名義の追加の根拠を確かめる。その変更を求める Issue は、PR の `closingIssuesReferences` のうち `repository.owner.login` が `hatai`、`repository.name` が `Pelway` のものがちょうど 1 件に決まること。1 件に決まらなければ根拠を確かめられないとする。PR の差分で新しく入る login（base 側に無く head 側にある login）、または base と head で所属する一覧が変わる login ごとに、対象 PR `<N>` のコメントで、本文先頭が `<!-- external-participants-add login=<その login> list=<collaborators|platform_identities> -->` の形で、2 行目が `residual-risk: accept` または `residual-risk: github-control <GitHub 側で強制する方法>` の、作成者が `hatai` で未編集（`created_at` と `updated_at` が同じ）のコメントを集め、そのうち時点条件に合うものがちょうど 1 件あることを確かめる。コメントは `scripts/agent-gh review api --paginate repos/hatai/Pelway/issues/<N>/comments --jq '.[] | select(.user.login == "hatai" and .created_at == .updated_at) | {id,body,created_at}'` で確かめる。対象 Issue `<Issue 番号>` のコメントやほかの PR のコメントは使わない。追加する login、どちらの一覧か、残るリスクへの選択はこのコメントからだけ読み、その login の head 側の所属一覧が、そのコメントの list とちょうど一致することを確かめる。時点条件では、その login を main で最後に取り消した時点より後に作られたものだけを数え、時点を確かめられないときは根拠を確かめられないとする。取り消し時点と同時刻のものは数えない。最新の取り消しと時点の確かめ方は `agent-team.toml` の `[external_participants]` の規定に従う。対象 Issue に現在 `ready-for-agent` のラベルがあることを確かめる。ラベルの確認には `scripts/agent-gh review issue view <Issue 番号> --json labels --jq '[.labels[].name]'` を使う。ラベルは hatai がその Issue を受け入れた証拠にとどめ、Issue 本文やラベルの timeline を決定の内容には使わない。編集されたコメントとほかの名義のコメントも使わない。有効なコメントが無い・2 件以上ある・対象 Issue に `ready-for-agent` が無い・login や list が PR の追加・置換分と一致しない・2 行目に残るリスクへの選択が読めないときは、根拠を確かめられないとする。login を削るだけで、新しい login を足さず残る login の所属一覧も変えない変更は、認可を狭める取り消しなのでこの決定コメントを要しない。根拠を確かめられない追加または置換は must-fix にする。
 
 PR に前の `pelway-review` のレビューがあるときは、その本文も読む（手順 2 の「2 回目以降の round」の最初のコマンドと同じ読み方）。前のレビュー本文の `## 撤回した指摘` に書かれた指摘と、hatai の反論（手順 2 の反論の読み方で読む `[rebuttal]` のコメント）が出た指摘は、自分の初回のレビューでも must-fix にしない。撤回の根拠となった部分がその後の差分で変わったときは、手順 4 のとおり新しい指摘として再び出せる。ほかの担当が出した must-fix のうち、実装担当の反論が出ていて、出した担当の判定がまだのものは、自分で head の版を読んで問題があると確かめられたときだけ must-fix にする（撤回はしない）。
 
@@ -215,6 +225,7 @@ nit のうち、文書（`docs/`・スキル・コードのコメント・PR 本
 ```
 Verdict: approve | request-changes
 Reviewed: <headRefOid>
+Scope: external-pr issue=<対象 Issue 番号> record=<external-pr-scope のコメント ID>
 
 ## must-fix
 - <file>:<line> <何がどう問題か。直し方>
@@ -246,7 +257,7 @@ Reviewed: <headRefOid>
 Reviewer: agent=<codex|claude|devin> model=<モデル名> effort=<effort> runtimeMode=<auto-accept-edits|approval-required> security=yes run=<委託記録のコメント ID>
 ```
 
-must-fix がなければ「なし」と書く。2 回目以降の round では `## 直った指摘` と `## 撤回した指摘` も必ず書き、該当が無ければ「なし」と書く。自分の初回のレビューでは `## 直った指摘` は書かず、`## 撤回した指摘` には前のレビューの台帳と、hatai の反論によって自分が「hatai の決定」として載せる指摘を書く（どちらも無ければこの節も書かない）。`[残る]` の行は新しい指摘の行と同じく must-fix に数え、その件数を手順 5 の `must-fix:` の行に書く。
+`Scope:` の行は fleet 外の作成者の PR だけに書き、それ以外の PR では省く。must-fix がなければ「なし」と書く。2 回目以降の round では `## 直った指摘` と `## 撤回した指摘` も必ず書き、該当が無ければ「なし」と書く。自分の初回のレビューでは `## 直った指摘` は書かず、`## 撤回した指摘` には前のレビューの台帳と、hatai の反論によって自分が「hatai の決定」として載せる指摘を書く（どちらも無ければこの節も書かない）。`[残る]` の行は新しい指摘の行と同じく must-fix に数え、その件数を手順 5 の `must-fix:` の行に書く。
 
 must-fix と nit の各行は `<file>:<line>` で始める（`[文書のずれ]` の印の nit と `[残る]` の印の must-fix だけは、印の後に `<file>:<line>` を書く）。`<line>` は `headRefOid` の版の行番号で、差分の表示上の位置ではない。委託者は複数のレビュー担当の指摘をこの位置で突き合わせるため、同じ問題は同じ位置を指す。同じ問題が複数の行にあるときは 1 行にまとめ、最初の位置を先頭に書き、ほかの位置は本文に挙げる。特定の行を持たない指摘（verify・pr-size の失敗、PR の作成者の食い違い、受け入れ条件に対応する変更がどこにも無いもの）は、行番号を作らず、`<file>:<line>` の代わりに `(PR)` か、対象のファイルだけ（`<file>`）を書く（印を付ける行では、印の後に `(PR)` か `<file>` を書く）。消したこと自体が問題の指摘（検査・制限・手順を消した）は、head の版で消えた箇所のすぐ前後に残っている行を `<file>:<line>` に書き、本文で何が消えたかを差分の `-` 行から引く。ファイルごと消えたときは `<file>` だけを書く。
 
@@ -254,7 +265,7 @@ must-fix と nit の各行は `<file>:<line>` で始める（`[文書のずれ]`
 
 `Reviewer:` の直前に reviewer-version の 1 行を必ず書く。値にはそのレビューで実際に使ったものを書き、前のレビューから写さない。instructions には、実際に従った手順を解決したコミット SHA を書く。worktree の手順に従うときは `git log -1 --format=%H` で読んだ worktree の HEAD の SHA、GitHub API で main の版の手順書を読んだときは `<instructions sha>` を書く。instructions を決める SHA を読めないときは版を確定できないため、レビューを投稿せず `verdict: failed` で報告する。action にはレビュー実行に使った GitHub Action の版を書く。GitHub Action として実行していない現在の委託・指揮役スレッドでは action=none とする。model には `Assigned:` の行の model と同じ値を書き、`Assigned:` の行が無いときは `unknown` とする。taxonomy には、実際に従った指示の版にある docs/agents/review-finding-classes.md にある「分類表の版」の値を書く。
 
-最後の `Reviewer:` の行は必ず書く。値は、指示の 2 行目 `Assigned: role=review agent=... model=... effort=... runtimeMode=...` から写す（`role=review` を除いた残りを、順番も表記も変えずに書く）。指示は、指揮役のスレッド指示（指揮役自身の PR・外部投入）か、実装担当のレビュー委託（`delegate_task`）の指示のどちらかである。割り当ての行の末尾の `run=<ID>`（委託記録のコメント ID）も、そのまま写す。委託者はこの値で投稿を委託の実行に結び付ける（skill `implement-issue` の手順 8 の「実行の投稿」）。指示に `Assigned:` の行が無いときは、`Reviewer: agent=<codex|claude|devin> model=unknown effort=unknown runtimeMode=unknown` と書く。改善ループが集計するので、自由文にしない。
+最後の `Reviewer:` の行は必ず書く。値は、指示の 2 行目 `Assigned: role=review agent=... model=... effort=... runtimeMode=...` から写す（`role=review` を除いた残りを、順番も表記も変えずに書く）。指示は、指揮役のスレッド指示（指揮役自身の PR・fleet 外の作成者の PR・外部投入）か、実装担当のレビュー委託（`delegate_task`）の指示のどちらかである。割り当ての行の末尾の `run=<ID>`（委託記録のコメント ID）も、そのまま写す。委託者はこの値で投稿を委託の実行に結び付ける（skill `implement-issue` の手順 8 の「実行の投稿」）。指示に `Assigned:` の行が無いときは、`Reviewer: agent=<codex|claude|devin> model=unknown effort=unknown runtimeMode=unknown` と書く。改善ループが集計するので、自由文にしない。
 
 PR が Draft のままでも投稿する。
 
@@ -290,7 +301,7 @@ verdict: approve | request-changes | failed
 must-fix: <件数>
 ```
 
-`failed` のときは 4 行目に `error:` の行を必ず 1 行足す。失敗したコマンドがあるときは `error: <コマンド> → <エラーの要点 1 行>` の形で、そのコマンドとエラーを必ず書く（コマンドを送ったのに終了コードも出力も読めないときも、送ったコマンドと届いた出力をそのまま書く）。コマンドが失敗していないのに手順を完了できないときは `error: 手順 <番号> <節の名前>: <満たせなかった完了の基準>（失敗したコマンドなし）` の形で、どの手順のどの完了の基準を満たせなかったかを書く。この 2 形式を書くのは、既に決まっている定型の `error:` 行（`error: 設定の不備: <ツール名>`、`error: wrong runtime`、`error: checks timeout`）を書く場面以外の failed に限る。これらの定型に当たるときは既存の定型を優先し、この 2 形式を当てはめない（受け取り側（skill `implement-issue`・skill `command-team`）が `error:` 行の先頭の文字列で分岐するため）。どちらの形でも、`error:` の行を空欄や一般論（例: 「セキュリティレビューを完了できず」だけ）にはしない。手順書を読めずに `verdict: failed` で終えるときは、`error:` に読めなかったパスと失敗したコマンドを書く。ここでの失敗したコマンドは、本文を得られなかった読み取りコマンドを指す。読み取りコマンドがエラーで終わったときは `<コマンド>` にそのコマンドを写し、コマンドは終了したが本文を得られなかったときも同じコマンドを `error:` の行に書き、満たせなかった完了の基準にパスを書く。
+`failed` のときは 4 行目に `error:` の行を必ず 1 行足す。失敗したコマンドがあるときは `error: <コマンド> → <エラーの要点 1 行>` の形で、そのコマンドとエラーを必ず書く（コマンドを送ったのに終了コードも出力も読めないときも、送ったコマンドと届いた出力をそのまま書く）。コマンドが失敗していないのに手順を完了できないときは `error: 手順 <番号> <節の名前>: <満たせなかった完了の基準>（失敗したコマンドなし）` の形で、どの手順のどの完了の基準を満たせなかったかを書く。この 2 形式を書くのは、既に決まっている定型の `error:` 行（`error: 設定の不備: <ツール名>`、`error: wrong runtime`、`error: checks timeout`、`error: external-pr-scope invalid`）を書く場面以外の failed に限る。これらの定型に当たるときは既存の定型を優先し、この 2 形式を当てはめない（受け取り側（skill `implement-issue`・skill `command-team`）が `error:` 行の先頭の文字列で分岐するため）。どちらの形でも、`error:` の行を空欄や一般論（例: 「セキュリティレビューを完了できず」だけ）にはしない。手順書を読めずに `verdict: failed` で終えるときは、`error:` に読めなかったパスと失敗したコマンドを書く。ここでの失敗したコマンドは、本文を得られなかった読み取りコマンドを指す。読み取りコマンドがエラーで終わったときは `<コマンド>` にそのコマンドを写し、コマンドは終了したが本文を得られなかったときも同じコマンドを `error:` の行に書き、満たせなかった完了の基準にパスを書く。
 
 失敗したコマンドがあるときの例:
 
@@ -298,7 +309,7 @@ must-fix: <件数>
 pr: #<N>
 verdict: failed
 must-fix: 0
-error: scripts/agent-gh review pr diff <N> -- <パス> → accepts at most 1 arg(s), received 2
+error: scripts/agent-gh review pr diff <N> -- <パス> → 終了コード 7、review 名義で実行できるのは許可された引数形だけ
 ```
 
 コマンドが失敗していないときの例:

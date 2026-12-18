@@ -1,0 +1,44 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": [
+    "config:recommended"
+  ],
+  "packageRules": [
+    {
+      "description": "client/bunfig.toml の minimumReleaseAge (7日) と揃える。年齢未達の版は PR を作らない (bun install が年齢制限で失敗する PR の発生を防ぐ)。",
+      "internalChecksFilter": "strict",
+      "matchDatasources": [
+        "npm"
+      ],
+      "minimumReleaseAge": "7 days"
+    },
+    {
+      "description": "bunfig.toml の minimumReleaseAgeExcludes と同じ除外。peer の組がそろう必要があるため年齢制限をかけない。",
+      "matchDatasources": [
+        "npm"
+      ],
+      "matchPackageNames": [
+        "octane",
+        "@octanejs/electron",
+        "@octanejs/testing-library",
+        "@tsrx/oxc",
+        "bun",
+        "/^@oven/bun-/"
+      ],
+      "minimumReleaseAge": null
+    },
+    {
+      "description": "npm の bun は bun lint を持つ canary 1.4.5-canary.20261215.1 に固定する。安定版に bun lint が入り、@types/bun との組で bun check が通ることを確かめるまで自動更新しない。mise.toml の bun は対象外。",
+      "matchManagers": [
+        "bun",
+        "npm"
+      ],
+      "matchPackageNames": [
+        "bun",
+        "@oven/bun-*",
+        "@types/bun"
+      ],
+      "enabled": false
+    }
+  ]
+}
