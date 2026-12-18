@@ -7,6 +7,7 @@ outcome 判定基準版: 1
 ## 数え方
 
 - 集計単位は、抽出期間にマージされ、LLM judge が `revert` または `fix_forward` と判定した remediation PR である。原因 PR が期間外でも、remediation PR が期間内なら数える。このイベント集計にするのは、週次機械記録を archive したあとで未来の PR によって週の値が変わらないようにするためである。
+- 同じ remediation PR が revert 候補と fix-forward 候補の両方に上がり、judge が両方を肯定的に判定したときは、それぞれの指標に 1 件ずつ数える。候補と判定は種別ごとに独立しており、revert と fix-forward は原因 PR の異なる別の outcome になりうるため、片方にだけ寄せない。
 - 候補抽出でキーワード・正規表現・ファイル重なりに当たっただけの PR は件数に入れない。これらの命中は LLM judge へ材料を渡すための合図であり、判定ではない。
 - revert 率は `revert PR 件数 × 1,000 / 期間内マージ PR 件数` とする。分母は revert PR・fix-forward PR を含む期間内の全マージ PR である。分母が 0 のときは 0.0 と表示する。
 - fix-forward は件数で出す。judge が直接の原因 PR を返したものと、原因 PR が未特定のものを内数として分ける。抽出時の明示参照やファイル重なりは judge への手がかりを表すだけで、それだけで outcome や原因を確定する意味は持たない。

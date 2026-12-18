@@ -221,3 +221,15 @@ push の状態: `TMPDIR=/dev/shm mise run verify` は exit 0（`script-test: 107
 5. 改善案: `docs/agents/implement-issue-details.md` の分割の節に「切り戻しコミットを main 取り込みより先に入れると merge の競合を減らせる」と足す。
 
 使ったスキル: implement-issue
+
+## 実装者メモ（レビュー対応 round 8）
+
+対象 head: レビュー対応コミット（pullfrog review 6412612876 への対応）
+
+1. 詰まった箇所: schema 3 受け入れの試験週を `2026-11-06-2026-11-12` に置いたら、fixture が state issue 1023 に archive 済みの週（9 週の index 4）と同じ期間で、内容の差が `archive-conflict` になりテストが落ちた。止まる条件の検証には記録の無い週（`2027-02-01-2027-02-07`）を使う必要があった。
+2. 曖昧だった文: 改訂 split-plan「`scripts/review-improvement` とそのテストは `main` 版に戻すコミットを 1 件足す」
+3. 仮定と解釈: pullfrog の must-fix（PR-A 単独の着地で main 版 `review-improvement` の `archive`・`candidates`・`measurements` が schema 不一致で終了コード 1 に死ぬ）を実際に再現して確認した。split-plan は「それぞれ単体で壊れない」ことも要求しており両立しないため、「範囲の境目でファイルの帰属に迷う場合は表の趣旨に沿って実装担当が決め PR 本文に記録してよい」の条項に従い、extraction schema の受け入れを `in (2, 3)` に緩める最小限の shim（1 行）と試験 3 件だけを PR-A に入れると決めた。outcome の archive 保存・復元境界の本体は PR-B の範囲のまま動かさない。shim では縮約 extract が schema 2 として作り直されるため、移行期に archive された週の機械記録に outcome は残らないが、週次手順は現在停止中で、再開は PR-B 着地後を想定する。受け入れ条件の帰属は変えていない。
+4. 足りなかった情報・検証手段: `JA_TITLE_ROLLBACK_RE` が `JA_BROAD_TITLE_ROLLBACK_RE` の厳密な部分集合であることを、末尾パターン 7 通りの包含確認と生成した 2000 入力（広い側の取りこぼし 0）で確かめてから狭い側を削った。同じ PR の revert・fix-forward の両属は、候補と判定が種別ごとに独立で原因 PR が異なりうるため、それぞれの指標に 1 件ずつ数えると `docs/agents/review-outcome-metrics.md` に明記した（round 4 の改善案どおり）。
+5. 改善案: `docs/agents/implement-issue-details.md` の分割の節に「分けた PR の片側だけが main に入る期間について、main 側の手順が止まらないかを分ける前に確かめる」と足す。
+
+使ったスキル: implement-issue, receiving-code-review

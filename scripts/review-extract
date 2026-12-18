@@ -117,7 +117,6 @@ STANDARD_REVERT_RE = re.compile(r"\bReverts\s+(?:(?P<repo>[\w.-]+/[\w.-]+))?#(?P
 COMMIT_REVERT_RE = re.compile(r"\bThis reverts commit\s+([0-9a-f]{7,40})", re.IGNORECASE)
 JA_CAUSAL_ROLLBACK_RE = re.compile(r"#(\d{1,10})(?!\d)\s*(?:(?:より前|以前)(?:の状態|の版)?|の状態|の版)[^\n#]{0,20}(?:戻し|戻す|戻った|巻き戻)|#(\d{1,10})(?!\d)\s*(?:に戻し|に戻す|に戻った|へ戻し|へ戻す|へ戻った|(?:を)?元に戻し|(?:を)?元に戻す|巻き戻し|巻き戻す)")
 JA_BROAD_TITLE_ROLLBACK_RE = re.compile(r"(?:戻す|戻し|戻った|巻き戻)", re.IGNORECASE)
-JA_TITLE_ROLLBACK_RE = re.compile(r"(?:版|バージョン|\d+(?:\.\d+)+|コミット|commit)[^。]{0,30}(?:(?:に|へ|元に)戻(?:す|して|った)|巻き戻(?:す|して|った))", re.IGNORECASE)
 EN_CAUSAL_ROLLBACK_RE = re.compile(r"\b(?:revert|rollback)\s+(?:of\s+)?#(\d{1,10})(?!\d)|#(\d{1,10})(?!\d)\s*(?:を)?\s*(?:revert|rollback)\b", re.IGNORECASE)
 FIX_WORD_RE = re.compile(r"(?:(?<!must-)(?<![a-z])(?:fix|fixes|fixed|hotfix|bugfix|regression)(?![a-z-])|を修正|を直す|を直し|に直す|へ直す|を解消|を復旧|^修正[:：]\s*|修正する)", re.IGNORECASE)
 CAUSAL_FIX_REF_RE = re.compile(r"#(\d{1,10})(?!\d)\s*(?:で入れた変更の修正|の変更の修正|の修正|を修正|を直す|を直し|が原因|の不具合を修正|で壊れた|で発生した問題を修正)|\bfix(?:es|ed)?\s+(?:of\s+)?#(\d{1,10})(?!\d)|#(\d{1,10})(?!\d)\s+(?:broke|caused|introduced)\b", re.IGNORECASE)
@@ -518,7 +517,6 @@ def detect_revert(pr, merged_by_number, merged_by_sha, merged_titles, repo):
         standard
         or rollback_refs
         or re.match(r"\s*revert\b", title, re.IGNORECASE)
-        or JA_TITLE_ROLLBACK_RE.search(title)
         or JA_BROAD_TITLE_ROLLBACK_RE.search(title)
         or "revert" in branch.lower()
     )
@@ -530,7 +528,7 @@ def detect_revert(pr, merged_by_number, merged_by_sha, merged_titles, repo):
         event["attribution_hint"] = "standard-revert"
     elif rollback_refs:
         event["attribution_hint"] = "explicit-reference"
-    if not evidence and (JA_TITLE_ROLLBACK_RE.search(title) or JA_BROAD_TITLE_ROLLBACK_RE.search(title)):
+    if not evidence and JA_BROAD_TITLE_ROLLBACK_RE.search(title):
         evidence.append({"rule": "rollback-title", "text": outcome_text_clip(title)})
     if not evidence and branch:
         evidence.append({"rule": "branch-name", "text": branch})
