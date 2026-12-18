@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# .env.schema の環境契約を確かめる preflight。秘密値は読まず、出力も項目名だけにする。
+# .env.schema の環境契約を確かめる preflight。token file の中身などの秘密値は読まず（直接注入トークンは非空と空白の有無だけを検査する）、出力も項目名だけにする。
 set -u -o pipefail
 export -n PELWAY_AGENT_TOKEN PELWAY_AGENT_TOKEN_FILE
 
@@ -142,7 +142,7 @@ scan_fnox_config() {
       }
     }
     END { if (default_provider != "") print "default\034\034" default_provider }
-  ' "$1" 2>/dev/null
+  ' <"$1" 2>/dev/null
 }
 
 declare -A CONFIG_SCANNED=() CONFIG_READABLE=() CONFIG_DEFAULT_PROVIDER=() PROVIDER_KEY_FILE=() SECRET_PROVIDER=()
@@ -151,7 +151,7 @@ scan_role_config() {
   [[ -z ${CONFIG_SCANNED[$scope]+x} ]] || return 0
   CONFIG_SCANNED[$scope]=1; CONFIG_READABLE[$scope]=0
   readable_file "$path" || return 0
-  if command -v iconv >/dev/null 2>&1 && ! iconv -f UTF-8 -t UTF-8 "$path" >/dev/null 2>&1; then return 0; fi
+  if command -v iconv >/dev/null 2>&1 && ! iconv -f UTF-8 -t UTF-8 <"$path" >/dev/null 2>&1; then return 0; fi
   CONFIG_READABLE[$scope]=1
   while IFS=$'\034' read -r kind name value; do
     case "$kind" in

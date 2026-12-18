@@ -170,7 +170,12 @@ check_case sandbox_fnox_not_substitute 1 "$expected_missing" env -u PELWAY_AGENT
 sandbox_token_file="$TMP/sandbox-token-file"
 printf '%s' "$secret_marker" >"$sandbox_token_file"
 chmod 600 "$sandbox_token_file"
-check_case sandbox_token_file 0 'env-check: ok' env -u PELWAY_AGENT_TOKEN PELWAY_AGENT_TOKEN_PROVIDER=env PELWAY_AGENT_TOKEN_FILE="$sandbox_token_file" bash "$SCRIPT" sandbox dev
+leak_bin="$TMP/leak-bin"; mkdir -p "$leak_bin"
+for probe in dirname awk stat; do printf '%s\n' '#!/usr/bin/env bash' "echo $probe >>\"\$ENV_CHECK_PROBE_LOG\"" "[[ -z \${PELWAY_AGENT_TOKEN+x} && -z \${PELWAY_AGENT_TOKEN_FILE+x} ]] || echo exported >>\"\$ENV_CHECK_LEAK_LOG\"" "exec /usr/bin/$probe \"\$@\"" >"$leak_bin/$probe"; chmod +x "$leak_bin/$probe"; done
+leak_env() { env PATH="$leak_bin:/usr/bin:/bin" ENV_CHECK_LEAK_LOG="$TMP/leak.log" ENV_CHECK_PROBE_LOG="$TMP/probe.log" "$@"; }
+check_case sandbox_token_file 0 'env-check: ok' leak_env PELWAY_AGENT_TOKEN_PROVIDER=env PELWAY_AGENT_TOKEN_FILE="$sandbox_token_file" bash "$SCRIPT" sandbox dev
+for probe in dirname awk stat; do grep -qx "$probe" "$TMP/probe.log" || failures+=("sandbox_token_file: $probe probe did not start"); done
+[[ ! -s "$TMP/leak.log" ]] || failures+=("sandbox_token_file: token env reached child")
 chmod 644 "$sandbox_token_file"
 check_case sandbox_token_file_mode 1 'missing: PELWAY_AGENT_TOKEN_FILE' env -u PELWAY_AGENT_TOKEN PELWAY_AGENT_TOKEN_PROVIDER=env PELWAY_AGENT_TOKEN_FILE="$sandbox_token_file" bash "$SCRIPT" sandbox dev
 chmod 600 "$sandbox_token_file"
@@ -185,10 +190,10 @@ chmod 600 "$TMP/sandbox-token-empty"
 check_case sandbox_token_file_limit 0 'env-check: ok' env -u PELWAY_AGENT_TOKEN PELWAY_AGENT_TOKEN_PROVIDER=env PELWAY_AGENT_TOKEN_FILE="$TMP/sandbox-token-empty" bash "$SCRIPT" sandbox dev
 python3 -c 'import sys; from pathlib import Path; Path(sys.argv[1]).write_text("x" * int(sys.argv[2]))' "$TMP/sandbox-token-empty" 4097
 check_case sandbox_token_file_oversize 1 'missing: PELWAY_AGENT_TOKEN_FILE' env -u PELWAY_AGENT_TOKEN PELWAY_AGENT_TOKEN_PROVIDER=env PELWAY_AGENT_TOKEN_FILE="$TMP/sandbox-token-empty" bash "$SCRIPT" sandbox dev
-leak_bin="$TMP/leak-bin"; mkdir -p "$leak_bin"
-printf '%s\n' '#!/usr/bin/env bash' "[[ -z \${PELWAY_AGENT_TOKEN+x} && -z \${PELWAY_AGENT_TOKEN_FILE+x} ]] || echo exported >>\"\$ENV_CHECK_LEAK_LOG\"" "exec /usr/bin/dirname \"\$@\"" >"$leak_bin/dirname"; chmod +x "$leak_bin/dirname"
-check_case sandbox_token_both 1 $'missing: PELWAY_AGENT_TOKEN\nmissing: PELWAY_AGENT_TOKEN_FILE' env PATH="$leak_bin:/usr/bin:/bin" ENV_CHECK_LEAK_LOG="$TMP/leak.log" PELWAY_AGENT_TOKEN_PROVIDER=env PELWAY_AGENT_TOKEN="$secret_marker" PELWAY_AGENT_TOKEN_FILE="$sandbox_token_file" bash "$SCRIPT" sandbox dev
+: >"$TMP/probe.log"; : >"$TMP/leak.log"
+check_case sandbox_token_both 1 $'missing: PELWAY_AGENT_TOKEN\nmissing: PELWAY_AGENT_TOKEN_FILE' leak_env PELWAY_AGENT_TOKEN_PROVIDER=env PELWAY_AGENT_TOKEN="$secret_marker" PELWAY_AGENT_TOKEN_FILE="$sandbox_token_file" bash "$SCRIPT" sandbox dev
 [[ ! -s "$TMP/leak.log" ]] || failures+=("sandbox_token_both: token env reached child")
+for probe in dirname awk; do grep -qx "$probe" "$TMP/probe.log" || failures+=("sandbox_token_both: $probe probe did not start"); done
 check_case sandbox_provider_wrong 1 'missing: PELWAY_AGENT_TOKEN_PROVIDER' env -u PELWAY_AGENT_TOKEN_FILE PELWAY_AGENT_TOKEN_PROVIDER=fnox PELWAY_AGENT_TOKEN="$secret_marker" bash "$SCRIPT" sandbox dev
 check_case sandbox_token_whitespace 1 'missing: PELWAY_AGENT_TOKEN' env -u PELWAY_AGENT_TOKEN_FILE PELWAY_AGENT_TOKEN_PROVIDER=env PELWAY_AGENT_TOKEN="bad token" bash "$SCRIPT" sandbox dev
 
@@ -254,12 +259,14 @@ run_case qa_requires_config_env env HOME="$empty_home" bash "$SCRIPT" fleet qa
 [[ "$(cat "$TMP/qa_requires_config_env.rc")" == 1 ]] || failures+=("qa_requires_config_env: exit $(cat "$TMP/qa_requires_config_env.rc"), want 1")
 grep -q '^missing: PELWAY_AGENT_FNOX_CONFIG$' "$TMP/qa_requires_config_env.out" || failures+=("qa_requires_config_env: config env not reported")
 
-# qa_present: qa は既定パスの外に置いた設定を PELWAY_AGENT_FNOX_CONFIG で指して通る。
+# qa_present: qa は既定パスの外に置いた設定を PELWAY_AGENT_FNOX_CONFIG で指して通る。代入形式・オプション形式の相対ファイル名でも awk・iconv が引数として解釈せず、標準入力で読む。
 qa_home="$TMP/qa-home"
 mkdir -p "$qa_home/outside-qa"
 printf 'qa-age-key-marker\n' >"$qa_home/outside-qa/age.txt"
-write_fnox_config "$qa_home/outside-qa/fnox.toml" qa_age age.txt '' PELWAY_QA_APP_ID PELWAY_QA_INSTALLATION_ID PELWAY_QA_PRIVATE_KEY
-check_case qa_present 0 'env-check: ok' env PELWAY_AGENT_FNOX_CONFIG="$qa_home/outside-qa/fnox.toml" HOME="$qa_home" bash "$SCRIPT" fleet qa
+write_fnox_config "$qa_home/outside-qa/x=y" qa_age age.txt '' PELWAY_QA_APP_ID PELWAY_QA_INSTALLATION_ID PELWAY_QA_PRIVATE_KEY
+check_case qa_present 0 'env-check: ok' env -C "$qa_home/outside-qa" PELWAY_AGENT_FNOX_CONFIG='x=y' HOME="$qa_home" bash "$SCRIPT" fleet qa
+ln "$qa_home/outside-qa/x=y" "$qa_home/outside-qa/-o"
+check_case qa_present_dashfile 0 'env-check: ok' env -C "$qa_home/outside-qa" PELWAY_AGENT_FNOX_CONFIG='-o' HOME="$qa_home" bash "$SCRIPT" fleet qa
 
 # collaborator: github.com への gh auth status の成否を PELWAY_COLLABORATOR_GH_LOGIN に対応づける。
 fake_bin="$TMP/bin"

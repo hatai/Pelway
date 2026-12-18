@@ -83,8 +83,9 @@
 5. 改善案: `docs/dev-environment.md` の「環境契約と preflight（env-check）」に、kind ごとの判定を表で示す。
 使ったスキル: implement-issue、`.agents/skills/tdd`（seam: `scripts/env-check` の CLI 境界と `.env.schema` の宣言）
 
-## 失敗の筋（round 5 の最終）
+## 失敗の筋（round 6 の最終）
 - round 4 の最終の筋は残す。追加の失敗の筋: `PELWAY_AGENT_TOKEN` と `PELWAY_AGENT_TOKEN_FILE` が export されたままだと、preflight が起動する補助コマンドへ注入元が漏れる。確かめ方: `sandbox_token_both` の fake `dirname` が子環境に両変数が無いことを確かめる。
+- round 6 の追加: 漏洩検査が最初の `dirname` だけを見ると、schema 用 awk や token file 検査の stat への再継承を見逃す。確かめ方: 両指定の拒否系で dirname・awk、file-only 成功系で dirname・awk・stat の各 probe の起動と非漏洩を確かめる。fnox 設定をファイル引数で渡すと、代入形式（`x=y`）やオプション形式（`-o`）の相対ファイル名で awk・iconv が意図しない動作をする。確かめ方: qa の成功系を `x=y` と `-o` の名の設定で通す。
 
 ## 実装者メモ（round 5）
 対象 head: be419de43d2b79655e8ad2195b4b982e8f7ee9d2
