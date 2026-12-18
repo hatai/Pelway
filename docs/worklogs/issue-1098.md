@@ -135,3 +135,20 @@
 5. 改善案: `.agents/skills/command-team/SKILL.md` の「マージ」に、`[trunk-merge-request]` と巡回記録を結び付ける一意な ID の形を足す。
 
 使ったスキル: implement-issue, write-pull-request
+
+## 失敗の筋（round 6 の最終）
+
+- 失敗の筋: PR Steward の節に旧運用の Kodiak/`automerge` の投入手順が残り、Trunk の「マージ」節と矛盾して正規の投入が行われない
+  確かめ方: `bash scripts/tests/board-patrol-docs.test.sh`（cond6d_command_team_trunk_merge・cond6d_pr_steward_legacy_absent）
+
+## 実装者メモ（round 6）
+
+対象 head: 469850f47e88939def14478503c4e1b546c99a04
+
+1. 詰まった箇所: `.agents/skills/command-team/SKILL.md`: main から入った PR Steward 節だけが、旧運用の競合検知と `automerge` ラベルによる投入手段を残していた。
+2. 曖昧だった文: 「PR Steward の投入と競合対応を「マージ」の該当手順に委ね、競合通知はこのリポジトリで未確認という既存の扱いを保ってください。」（PR #1103 round 6 Codex レビューの must-fix）
+3. 仮定と解釈: PR Steward は検知後の手配を担い、投入条件の確認と投入操作は「マージ」節の指揮役の手順に集約すると解釈した。Trunk の競合通知は未実測なので、Kodiak 相当の通知を仮定せず未確認のまま残した。
+4. 足りなかった情報・検証手段: 新旧両方の文が残っても従来の存在確認は通るため、修正後の文言の存在と旧固定語句の不在を確かめる pin が必要だった。
+5. 改善案: `.agents/skills/command-team/SKILL.md` の「PR Steward」に、役割を追加するときは「マージ」節のどの手順に委ねるかを書く。
+
+使ったスキル: implement-issue, write-pull-request
