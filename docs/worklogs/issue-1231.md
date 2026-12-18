@@ -140,3 +140,19 @@ PR #1259 round 3 の修正を反映した最終版。round 8 の最終版から�
   - `docs/superpowers/specs/agent-team.md`: 役割表の実装・レビュー行で競合。認証列はこの PR の「`fnox` で呼び出しごとに発行、または `env` で短命トークンを注入」にし、レビュー行の責務列挙は main の「fleet 外の作成者の PR」を含む形にした（両方の意図を保持）
   - `AGENTS.md`: 自動マージで競合せず。#1240 の hard rule 明文化とこの PR の env provider の Guidance 行の両方が残っていることを確認
 - 検証: `bash scripts/tests/agent-gh.test.sh` は `ok`。`TMPDIR=/dev/shm/p1231-verify-r10 BUN_INSTALL_CACHE_DIR=/dev/shm/p1231-buncache-r10 mise run verify` は exit 0（`script-test: 106 tests ok`、497.20 秒。PR #1240 の `agent-gh-scope-docs.test.sh` を含む。マージコミットの木で実行）
+
+## 実装者メモ（round 11）
+
+対象 head: 後続のコミットで記入（merge コミットは GitHub API では再現できず agent-gh-resign の対象外のため署名なしのまま残る。AGENTS.md が認める技術上の制限）
+
+## round 11（PR #1260 競合解消）
+
+- 対象 head: 後続のコミットで記入
+- 経緯: PR A（PR #1259）が 2026-12-18 11:04 JST にマージされ（merge commit 873cf86d）、PR B の base は GitHub 側で main に切り替わったが head 7286a9ef は main と CONFLICTING になった。開発リードの指示で main を取り込んで競合を解消する。PR B は PR A の round 2・3 の修正と round 10 の競合解消が入る前の PR A（fdcbe272）に積んであったため、main との差にはそれらも含まれる
+- 競合と解消:
+  - `docs/dev-environment.md`（注入元の段落）: main 側は PR A の「`PELWAY_AGENT_TOKEN` のみ・ファイルは後続の PR」、この PR 側はファイル主形式。PR B の意図どおりファイル主形式の段落を取り、round 3 の nit で入った「既定の `fnox` プロバイダでは変数を外して処理を続ける」の記述を保った
+  - `docs/dev-environment.md`（QA の呼び出し例）: ファイル主形式に合わせ、パスを環境から継承する形に揃えた。round 3 の must-fix（トークンの値をコマンドラインに書かない）の意図は保ち、例は `PELWAY_AGENT_TOKEN_PROVIDER=env` だけを明示する形にした
+  - `docs/worklogs/issue-1231.md`: main 側（round 1〜5 を削った版）を土台に、PR B 側の round 7 のメモと記録を時系列どおり round 6 の後に挿入した。PR B 側に残っていた stash 競合のマーカー断片（pre-split 区画のもの）は main 側を土台にしたため消えた
+  - `scripts/agent-gh`・`scripts/tests/agent-gh.test.sh`・`docs/superpowers/specs/agent-team.md`: 自動マージ。`scripts/agent-gh:37` の終了コード説明は main 側の「トークンファイルの指定（未対応）」が取られたが、PR B ではファイル注入が入り両立指定の拒否が実態のため、round 8 のメモの予告どおり「両立」に戻した。`env_file_injection_unsupported` はファイルの注入に置き換わったまま（復活していない）、round 2・3 の `env_unknown_provider`・`env_validation_bad_database_id` と fd 検査のファイル注入試験群の両方が残っていることを確かめた
+- 残る論点（判断はしない）: main の「GitHub へのアクセスの tier」の表と文末は「Issue #1231 のロールごとの注入トークンは未提供」「#1231・#1232 のマージ後に追随する」のままである。この PR がマージされると注入トークンは提供済みになるが、参加経路の扱いは仕様の問題なのでこの PR では触らず、main に書かれた予定どおりマージ後の追随に委ねる
+- 検証: 後続のコミットで記入
