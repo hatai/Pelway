@@ -9,7 +9,7 @@
     ],
     "catalog": {
       "@happy-dom/global-registrator": "21.0.4",
-      "@octanejs/electron": "0.0.68",
+      "@octanejs/electron": "0.0.70",
       "@octanejs/testing-library": "0.1.93",
       "@testing-library/dom": "10.4.2",
       "@tsrx/oxc": "0.25.0",
