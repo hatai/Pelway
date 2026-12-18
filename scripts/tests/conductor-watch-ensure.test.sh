@@ -97,7 +97,7 @@ EOF
         ;;
     esac
   }
-  for t in bash sh env setsid pgrep ps mkdir cp chmod dirname python3 cat grep sed tr cut wc sleep flock kill ls head tail awk date git mktemp rm ln touch chown sha256sum rmdir mkfifo; do
+  for t in bash sh env setsid pgrep ps mkdir cp chmod dirname python3 cat grep sed tr cut wc sleep flock kill ls head tail awk date git mktemp rm ln touch chown sha256sum rmdir mkfifo cmp find; do
     p="$(resolve_tool "$t")" && ln -s "$p" "$ROOT/sysbin/$t"
   done
 

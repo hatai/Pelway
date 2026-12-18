@@ -4,25 +4,37 @@
 #   scripts/agent-gh review <gh の引数...>     レビュー担当 GitHub App pelway-review
 #   scripts/agent-gh qa comment <番号> --body-file <path|->   QA 担当 GitHub App pelway-qa
 #   scripts/agent-gh qa <issue view|pr view|pr diff|pr checks|api> <許可された読み取りの引数...>   QA の読み取り（許可リスト）
-#   scripts/agent-gh <dev|review> git <git の引数...>   その名義の認証で git を実行する
+#   scripts/agent-gh dev git <git の引数...>   dev 名義の認証で git を実行する（review では git は使えない）
 #   scripts/agent-gh dev issue rewrite <番号> --body-file <path|-> --comment-file <path|->   Issue の本文を書き換え、読み直して
 #       渡した本文と同じことを確かめてからコメントを付ける（#810）
 #   scripts/agent-gh -h | --help               使い方を標準出力に出して終了コード 0（fnox も gh も呼ばない）
-# git push は、push するコミットの名義が pelway-<dev|review>[bot] でなければ止める（#613。一時ディレクトリの pre-push フック）。
+# dev の git push は、push するコミットの名義が pelway-dev[bot] でなければ止める（#613。一時ディレクトリの pre-push フック。review では git は使えない）。
 # git push は、同じフックの中で、送るブランチの木が verify の通った木の印と一致するか（差が docs/worklogs/ の下だけか）を
 # 確かめ、無ければ止める（#807。scripts/agent-gh-verify-gate。止めないときは PELWAY_AGENT_SKIP_VERIFY_GATE=1）。
 # dev 役の git push は、同じフックの中で Git が送るブランチの更新ごとに差分を scripts/pr-size.sh で測り、上限（追加 800 行・
 # 削除 2000 行）を超えて例外（PR の hatai の未編集の tree 付き承認コメント）が無ければ止める（#642。scripts/agent-gh-pr-size-gate）。
-# 呼ばれるたびに App のインストールトークン（1 時間有効）を発行し、GH_TOKEN として子プロセスにだけ渡す。画面には出さない。
+# トークンは provider で取る。既定の fnox provider は呼ばれるたびに App のインストールトークン（1 時間有効）を発行する。
+# PELWAY_AGENT_TOKEN_PROVIDER=env のときは PELWAY_AGENT_TOKEN か PELWAY_AGENT_TOKEN_FILE（どちらか一方）から
+# 短命のインストールトークンを読み、GraphQL の viewer でロールの login と一致することを確かめてから使う。
+# viewer の databaseId から dev git の作者メールを導き、PELWAY_DEV_GIT_EMAIL の指定値は照合にだけ使う。
+# どちらの provider でも子プロセスにだけ渡し、画面には出さない。
+# dev / qa は GH_TOKEN で渡し、review は一時 GH_CONFIG_DIR の hosts.yml で渡す（許可した gh の --jq / --template から
+# 環境変数を読まれてもトークンが出ないようにするため）。review 名義で実行できる gh は api（GET のみ）・issue view・
+# pr view|diff|checks|review・run list|view に絞り、git はすべて拒否する（#295）。review 名義の gh は、すべての引数に掛かる
+# 共通の検査（--input と --body-file / -F のファイル指定の拒否）に加え、api は GET だけを許す許可リスト、
+# pr review と閲覧系は必要なフラグの正の許可リストで検査する（--web / -w のブラウザー起動は許さない）。
+# run view のログ cache は XDG_CACHE_HOME を同じ一時ディレクトリの下に固定し、終了時に消す。
 # gh は毎回空の一時 GH_CONFIG_DIR で呼ぶ。~/.config/gh や呼び出し元の GH_CONFIG_DIR（外部の hosts.yml）は
 # 参照もフォールバックもさせない（#522。レビュー sandbox が ~/.config/gh を読めないのと、人間のトークンへの
 # 黙ったフォールバックを防ぐため）。一時ディレクトリは終了時に消す。
 # qa は許可リスト方式で、comment と読み取り専用の issue view / pr view / pr diff / pr checks / api だけを通す。それ以外の呼び出し（ラベル・Approve・マージ・編集・削除、api の書き込み指定など）はトークン発行前に終了コード 2 で拒否する。
+# dev の gh 経路も許可リスト方式で、Git Data API の書き込み・GraphQL mutation・auth token などはトークン発行前に終了コード 2 で拒否する（#684）。
+# workflow_dispatch は #1030 の replay 評価用に、pullfrog.yml へ ref=main を 1 つ付けた POST だけを許し、workflow id 指定・endpoint の placeholder と query・main 以外の ref・`ref` と `inputs[名前]` 以外の field・--input は拒否する。inputs の中身は検査しないため、main の workflow が受け取る prompt は任意である。
 # dev issue rewrite は、書き換えに失敗したとき・読み直した本文と渡した本文の一致を確認できなかったときはコメントを付けない（本文かコメントが空の
 # ときは何も送らずに拒む）。本文とコメントは一時ファイルに写してから検査し、その写しを送る。読み直した本文は、gh の --jq が
 # 足す末尾の改行を除いてバイト単位で比べる。
-# qa は dev / review と違い PELWAY_AGENT_FNOX_CONFIG に既定値を持たない（~/.config/pelway-agent-qa/fnox.toml を指す。未設定は終了コード 3）。
-# 終了コード: 2 = 役割・引数の誤り（qa の許可外の呼び出しと dev issue rewrite の空の入力を含む）、3 = トークンを取れない（qa の PELWAY_AGENT_FNOX_CONFIG 未設定を含む）、4 = 署名の付け替えに失敗、5 = 引数に \uXXXX エスケープ混入、6 = 読み直した Issue 本文と渡した本文の一致を確認できなかった、それ以外は gh / git の終了コード（--help / -h は 0）
+# qa は dev / review と違い PELWAY_AGENT_FNOX_CONFIG に既定値を持たない（~/.config/pelway-agent-qa/fnox.toml を指す。fnox provider で未設定は終了コード 3）。
+# 終了コード: 2 = 役割・引数の誤り（qa の許可外の呼び出しと dev issue rewrite の空の入力を含む）、3 = トークンを取れない・確かめられない（qa の PELWAY_AGENT_FNOX_CONFIG 未設定と env provider の注入元の欠落・両立・ロール不一致を含む）、4 = 署名の付け替えに失敗、5 = 引数に \uXXXX エスケープ混入、6 = 読み直した Issue 本文と渡した本文の一致を確認できなかった、7 = review 名義で許可されていない呼び出し、それ以外は gh / git の終了コード（--help / -h は 0）
 set -euo pipefail
 # コマンド置換 $(...) の中でも set -e を効かせる（app_token 内の secret の失敗で止めるため）。
 shopt -s inherit_errexit
@@ -39,13 +51,27 @@ shopt -s inherit_errexit
 # review の sandbox からは dev 用の設定・age 鍵が読めない前提の構成。
 fnox_config="${PELWAY_AGENT_FNOX_CONFIG:-$HOME/.config/pelway-agent/fnox.toml}"
 review_fnox_config="${PELWAY_AGENT_FNOX_CONFIG_REVIEW:-$HOME/.config/pelway-agent-review/fnox.toml}"
+token_provider="${PELWAY_AGENT_TOKEN_PROVIDER:-fnox}"
+agent_env_token="${PELWAY_AGENT_TOKEN:-}"
+agent_env_token_file="${PELWAY_AGENT_TOKEN_FILE:-}"
+validated_env_token=""
+validated_env_git_email=""
+validated_env_role=""
+# 秘密を保持する変数の export 属性を起動時に外す。Bash では呼び出し元が同じ名前を export していると、
+# 関数の local 変数に属性が受け継がれ、伏せ字前の値を持つ変数が sed・rm などの子プロセスの環境に出る。
+# 関数の内側で export -n してもグローバルの同名変数の値が子プロセスに届くため、グローバルの段階で外す。
+export -n agent_env_token agent_env_token_file validated_env_token validated_env_git_email validated_env_role token \
+  agent_gh_token_copy agent_gh_token_value agent_gh_hosts_token agent_gh_validation agent_gh_validation_first \
+  validation_stderr_first line v value app_id installation_id key response err_first key_lines key_frags kl 2>/dev/null || :
+unset PELWAY_AGENT_TOKEN PELWAY_AGENT_TOKEN_FILE
 
-# agent-gh <dev|review> git で使えるサブコマンド（#613）。repo 内の呼び出し（skills・docs・scripts）と、それに伴う
+# agent-gh dev git で使えるサブコマンド（#613）。repo 内の呼び出し（skills・docs・scripts）と、それに伴う
 # 確認・取り込みの操作に絞る。コマンドを引数に取って実行するもの（rebase・bisect・submodule など）は入れない。
 git_allowed_subcommands=(add branch checkout commit diff fetch log ls-files ls-remote merge merge-base pull push restore rev-parse show status switch)
 
 usage() {
-  echo "usage: $0 <dev|review> [git] <args...>" >&2
+  echo "usage: $0 <dev|review> <args...>" >&2
+  echo "       $0 dev git <git の引数...>" >&2
   echo "       $0 qa comment <番号> --body-file <path|->" >&2
   echo "       $0 qa issue view <番号> --json <fields> [--jq <expr>]" >&2
   echo "       $0 qa pr view <番号> --json <fields> [--jq <expr>]" >&2
@@ -86,7 +112,23 @@ gh_isolated_config() {
   cleanup_paths+=("$GH_CONFIG_DIR")
 }
 
-# run_gh <gh の引数...>: GH_TOKEN を付けて gh を呼び、gh の終了コードを返す（#596）。
+# write_review_hosts <token>: review 用の認証を、所有者だけが読める一時 GH_CONFIG_DIR の
+# hosts.yml に書く。検証と対象の gh の両方で同じ形にする。
+write_review_hosts() {
+  local agent_gh_hosts_token="$1"
+  export -n agent_gh_hosts_token 2>/dev/null || :
+  if ! (umask 077; printf 'github.com:
+    oauth_token: %s
+    git_protocol: https
+' "$agent_gh_hosts_token" >"$GH_CONFIG_DIR/hosts.yml"); then
+    # 検証や認証の準備に失敗したときも、対象コマンドへ進まずトークンを確かめられないときと同じ終了コード 3 で止める。
+    echo "agent-gh: review 用の hosts.yml を書けません" >&2
+    exit 3
+  fi
+}
+
+# run_gh <gh の引数...>: token があれば GH_TOKEN を付け、空なら hosts.yml の認証だけで gh を呼び、
+# gh の終了コードを返す（#596）。review では token を空にし、一時 hosts.yml で認証する。
 # gh 2.105 以降は、エージェントの環境（AI_AGENT・CLAUDECODE など）で pr view などを呼ぶと、
 # stderr に `gh event listen` の案内（hint: で始まる 1 行と、字下げした続きの行）を毎回出す。
 # 案内を消す環境変数・設定は無い（実測: gh 2.105.0。エージェントの検出に使う環境変数を外すと
@@ -95,10 +137,26 @@ gh_isolated_config() {
 # 次が `    gh event listen ` で始まるときだけと見なし（同じ書式の別の診断は残す）、その後に続く
 # `  - ` の行までを外す。警告・エラーと、案内の塊が途切れた後の字下げした行はそのまま残す。
 # stdout は絞り込みを通さない。
+# run_gh_command <gh の引数...>: gh の環境を整えて実行する。shell 関数の subshell で行い、
+# 外部コマンド env の argv にトークンを載せない。token が空のとき（review は hosts.yml で渡す）は
+# GH_TOKEN 自体を環境に置かない。
+run_gh_command() (
+  export -n agent_gh_token_copy 2>/dev/null || :
+  agent_gh_token_copy="${token:-}"
+  unset GH_TOKEN GITHUB_TOKEN GH_ENTERPRISE_TOKEN GITHUB_ENTERPRISE_TOKEN token GH_HOST GH_FORCE_TTY
+  GH_PAGER=cat PAGER=cat
+  export GH_PAGER PAGER
+  if [[ -n "$agent_gh_token_copy" ]]; then
+    GH_TOKEN="$agent_gh_token_copy"
+    export GH_TOKEN
+  fi
+  gh "$@"
+)
+
 run_gh() {
   local st
   set +e
-  { env -u GH_HOST -u GH_ENTERPRISE_TOKEN -u GH_FORCE_TTY GH_PAGER=cat PAGER=cat GH_TOKEN="$token" gh "$@" 2>&1 1>&3 3>&- | awk '
+  { run_gh_command "$@" 2>&1 1>&3 3>&- | awk '
       held != "" {
         if (/^    gh event listen /) { held = ""; skip = 1; next }
         print held; held = ""
@@ -325,11 +383,131 @@ issue_rewrite() {
   exit "$rc"
 }
 
+
+# dev 役の gh 経路の引数を、トークン発行の前に許可リストで確かめる（#684）。
+# これは事故防止の追加策で、攻撃者への境界ではない。防御の境界は GitHub の ruleset と必須チェックにある。
+# api は GET と、運用で使う限定的な POST/PATCH だけを許し、Git Data API の書き込みと GraphQL mutation は拒否する。
+dev_reject_gh() {
+  echo "agent-gh: dev の gh 経路ではこの呼び出しは許可されていません（#684。Git Data API の書き込み・GraphQL mutation・auth token は拒否。workflow_dispatch は pullfrog.yml の ref=main のみ許可）" >&2
+  exit 2
+}
+
+dev_dispatch_field_shape_allowed() {
+  local field="$1"
+  [[ "$field" == ref=* ]] && return 0
+  [[ "$field" =~ ^inputs\[[A-Za-z0-9_-]+\]= ]]
+}
+
+dev_check_api() {
+  local endpoint="" method="" a writeish=0 graphql_input=0 graphql_query="" compact
+  local input_file=0 ref_count=0 ref_value="" dispatch_field_invalid=0 endpoint_placeholder=0 endpoint_query=0 field
+  while (($#)); do
+    a="$1"; shift
+    case "$a" in
+      -X|--method) (($#)) || dev_reject_gh; method="${1^^}"; shift ;;
+      --method=*) method="${a#--method=}"; method="${method^^}" ;;
+      --input) writeish=1; graphql_input=1; input_file=1; (($#)) || dev_reject_gh; shift ;;
+      --input=*) writeish=1; graphql_input=1; input_file=1 ;;
+      -f|--field|-F|--raw-field)
+        writeish=1
+        (($#)) || dev_reject_gh
+        field="$1"
+        [[ "$field" == query=* ]] && graphql_query="${field#query=}"
+        if [[ "$field" == ref=* ]]; then
+          ((ref_count += 1))
+          ref_value="${field#ref=}"
+        elif ! dev_dispatch_field_shape_allowed "$field"; then
+          dispatch_field_invalid=1
+        fi
+        shift ;;
+      --field=*|--raw-field=*)
+        writeish=1
+        field="${a#--*=}"
+        [[ "$field" == query=* ]] && graphql_query="${field#query=}"
+        if [[ "$field" == ref=* ]]; then
+          ((ref_count += 1))
+          ref_value="${field#ref=}"
+        elif ! dev_dispatch_field_shape_allowed "$field"; then
+          dispatch_field_invalid=1
+        fi ;;
+      --hostname|--hostname=*) dev_reject_gh ;;
+      --jq|-q|--template|-t|-H|--header|--header=*|--jq=*|--template=*)
+        case "$a" in
+          --jq=*|--template=*|--header=*) ;;
+          --*) (($#)) && shift ;;
+          -q|-t|-H) (($#)) && shift ;;
+        esac ;;
+      --paginate|--slurp|--include|-i|--silent|--allow-escape-sequences|--no-print-headers) ;;
+      --) ;;
+      -*) dev_reject_gh ;;
+      *) [[ -z "$endpoint" ]] && endpoint="$a" ;;
+    esac
+  done
+  [[ -n "$endpoint" ]] || dev_reject_gh
+  [[ "$endpoint" != *://* ]] || dev_reject_gh
+  [[ "$endpoint" == *\?* ]] && endpoint_query=1
+  [[ "$endpoint" == *'{owner}'* || "$endpoint" == *'{repo}'* ]] && endpoint_placeholder=1
+  endpoint="/${endpoint#/}"
+  endpoint="${endpoint%%\?*}"
+  # gh は {owner}/{repo} をリポジトリに解決する。agent-gh は対象を hatai/Pelway に固定しているため、
+  # 比較の前にプレースホルダをリテラルに置き換えて許可リストの形を揃える。
+  endpoint="${endpoint//\{owner\}/hatai}"
+  endpoint="${endpoint//\{repo\}/Pelway}"
+  if [[ "$endpoint" == /graphql || "$endpoint" == /graphql/ ]]; then
+    # GraphQL は REST のメソッドで読み書きを分けられない。運用で必要な読み取り query だけを許し、
+    # mutation / subscription と --input は拒否する。query の文字列検査は事故防止の近似であり、境界ではない。
+    ((graphql_input == 0)) || dev_reject_gh
+    [[ -n "$graphql_query" ]] || dev_reject_gh
+    compact="$(printf '%s' "$graphql_query" | tr -d '[:space:]')"
+    [[ "$compact" != *mutation* && "$compact" != *subscription* && "$compact" != *createCommitOnBranch* ]] || dev_reject_gh
+    [[ "$compact" == query* || "$compact" == \{* ]] || dev_reject_gh
+    return 0
+  fi
+  if [[ -z "$method" ]]; then
+    if ((writeish)); then method=POST; else method=GET; fi
+  fi
+  # Git Data API の書き込みは Git 側の名義確認を迂回する。読み取りは許す。
+  if [[ "$endpoint" =~ ^/repos/[^/]+/[^/]+/git/(commits|refs|trees|blobs)(/|$) && "$method" != GET && "$method" != HEAD ]]; then
+    dev_reject_gh
+  fi
+  case "$method" in
+    GET|HEAD) return 0 ;;
+  esac
+  case "$method $endpoint" in
+    "POST /repos/hatai/Pelway/actions/workflows/pullfrog.yml/dispatches")
+      ((endpoint_placeholder == 0)) || dev_reject_gh
+      ((endpoint_query == 0)) || dev_reject_gh
+      ((input_file == 0)) || dev_reject_gh
+      ((dispatch_field_invalid == 0)) || dev_reject_gh
+      ((ref_count == 1)) || dev_reject_gh
+      [[ "$ref_value" == main ]] || dev_reject_gh
+      ;;
+    "POST /repos/hatai/Pelway/issues"|"POST /repos/hatai/Pelway/milestones"|"POST /repos/hatai/Pelway/issues/"*"/comments"|"PATCH /repos/hatai/Pelway/issues/"*|"PATCH /repos/hatai/Pelway/pulls/"*|"POST /repos/hatai/Pelway/pulls/"*"/comments/"*"/replies"|"POST /repos/hatai/Pelway/actions/runs/"*"/rerun"|"POST /repos/hatai/Pelway/actions/runs/"*"/rerun-failed-jobs") ;;
+    *) dev_reject_gh ;;
+  esac
+}
+
+dev_check_gh_args() {
+  case "${1:-}" in
+    api) shift; dev_check_api "$@" ;;
+    auth) dev_reject_gh ;;
+    issue) case "${2:-}" in create|edit|list|view|comment) ;; *) dev_reject_gh ;; esac ;;
+    pr) case "${2:-}" in checks|comment|create|diff|edit|list|ready|update-branch|view) ;; *) dev_reject_gh ;; esac ;;
+    run) case "${2:-}" in rerun|view|list) ;; *) dev_reject_gh ;; esac ;;
+    search) case "${2:-}" in repos|code) ;; *) dev_reject_gh ;; esac ;;
+    repo) [[ "${2:-}" == view ]] || dev_reject_gh ;;
+    release) [[ "${2:-}" == download ]] || dev_reject_gh ;;
+    label) case "${2:-}" in create|list) ;; *) dev_reject_gh ;; esac ;;
+    *) dev_reject_gh ;;
+  esac
+}
+
 # --help / -h の本体。使い方を標準出力に出して終了コード 0 で返る。
 # builtin しか使わず fnox も gh も呼ばないので、PATH や認証情報が無い環境でも動く。
 help() {
   printf '%s\n' \
-    "usage: $0 <dev|review> [git] <args...>" \
+    "usage: $0 <dev|review> <args...>" \
+    "       $0 dev git <git の引数...>" \
     "       $0 qa comment <番号> --body-file <path|->" \
     "       $0 qa issue view <番号> --json <fields> [--jq <expr>]" \
     "       $0 qa pr view <番号> --json <fields> [--jq <expr>]" \
@@ -341,23 +519,384 @@ help() {
     "エージェントの名義で gh / git を実行する。" \
     "  $0 dev <gh の引数...>               実装担当 GitHub App pelway-dev" \
     "  $0 review <gh の引数...>            レビュー担当 GitHub App pelway-review" \
-    "  $0 <dev|review> git <git の引数...>  その名義の認証で git を実行する" \
+    "  $0 dev git <git の引数...>         dev 名義の認証で git を実行する（review では git は使えない）" \
     "  $0 qa comment <番号> --body-file <path|->   QA 担当 GitHub App pelway-qa で判定を投稿する" \
     "  $0 qa issue view / pr view / pr diff / pr checks   QA 用の読み取り（許可された形だけ）" \
     "  $0 qa api <endpoint> [--paginate] [--jq <expr>]   QA 用の GET。Issue・Issue comments・compare・contents・commit check-runs だけ" \
     "  $0 dev issue rewrite <番号> --body-file <path|-> --comment-file <path|->   Issue の本文を書き換え、読み直して渡した本文と同じことを確かめてからコメントを付ける" \
     "  $0 -h | --help                      この使い方を標準出力に出して終了する" \
     "" \
-    "呼ばれるたびに App のインストールトークン（1 時間有効）を発行し、GH_TOKEN として子プロセスにだけ渡す。画面には出さない。" \
-    "git push の成功後は scripts/agent-gh-resign がコミットを GitHub API の署名付きに付け替える（止めるときは PELWAY_AGENT_SKIP_RESIGN=1）。" \
-    "git push は、push するコミット（origin の追跡 ref から辿れないもの）の author と committer がその役割の App（pelway-<dev|review>[bot]）でなければ止める。確認を外す引数は受け付けない: サブコマンドは許可リスト（git_allowed_subcommands）の名前と完全一致するものだけ、グローバルオプションは無し、転送のコマンドのオプション（--upload-pack・--receive-pack・--exec）と push の --no-verify は拒否。範囲は手元の追跡 ref（refs/remotes/origin/*）で決まるため、追跡 ref を手元で動かした経路と、git が起動する別プロセス（設定の diff・merge のドライバなど）を経由する経路は対象外。" \
+    "トークンは provider で取る。既定の fnox provider は呼ばれるたびに App のインストールトークン（1 時間有効）を発行する。PELWAY_AGENT_TOKEN_PROVIDER=env のときは PELWAY_AGENT_TOKEN か PELWAY_AGENT_TOKEN_FILE（mode 0600。どちらか一方）に注入された短命トークンを使い、GraphQL viewer でロールを確かめる。dev・qa では GH_TOKEN として子プロセスにだけ渡す。review では、gh には使い捨ての一時 GH_CONFIG_DIR の hosts.yml（所有者だけが読める形）で渡し GH_TOKEN を環境に置かない（許可した読み取り系の --jq / --template から環境を読まれてトークンが出るのを防ぐため）。どれも画面には出さない。" \
+    "git push の成功後は scripts/agent-gh-resign が今回 push したコミットを GitHub API の署名付きに付け替える。PELWAY_AGENT_SKIP_RESIGN=1 で止められるのは、skill implement-issue が定める条件に当たるときだけ。" \
+    "git push は、push するコミット（origin の追跡 ref から辿れないもの）の author と committer が dev の App（pelway-dev[bot]）でなければ止める。確認を外す引数は受け付けない: サブコマンドは許可リスト（git_allowed_subcommands）の名前と完全一致するものだけ、グローバルオプションは無し、転送のコマンドのオプション（--upload-pack・--receive-pack・--exec）と push の --no-verify は拒否。範囲は手元の追跡 ref（refs/remotes/origin/*）で決まるため、追跡 ref を手元で動かした経路と、git が起動する別プロセス（設定の diff・merge のドライバなど）を経由する経路は対象外。" \
     "git push は、同じ pre-push フックで、送るブランチの木が mise run verify が成功したときに残す印と一致するか（差が docs/worklogs/ の下だけか）を確かめる。印が無ければ止める。確かめずに通すときは PELWAY_AGENT_SKIP_VERIFY_GATE=1（通したことを標準エラーに出す）。" \
     "dev の git push は、同じ pre-push フックで Git が送るブランチの更新ごとに差分を scripts/pr-size.sh で測り、上限（追加 800 行・削除 2000 行）を超えたら、接続先の GitHub リポジトリの PR に hatai の未編集の、本文先頭が <!-- pr-size-exception tree=<送る head の tree SHA> --> のコメントがあるときだけ通す（--dry-run の試行も同じ検査を通る）。" \
-    "qa は dev / review と違い PELWAY_AGENT_FNOX_CONFIG に既定値を持ちません（~/.config/pelway-agent-qa/fnox.toml を指してください）。" \
+    "qa は dev / review と違い PELWAY_AGENT_FNOX_CONFIG に既定値を持ちません（fnox provider では ~/.config/pelway-agent-qa/fnox.toml を指してください）。" \
+    "dev の gh 経路は許可リストです。api の GET、読み取りの GraphQL query、限定的な Issue/PR/workflow の POST/PATCHだけを許し、Git Data API の書き込み・GraphQL mutation・auth token はトークン発行前に拒否します（事故防止。防御の境界は GitHub ruleset）。workflow_dispatch は #1030 の replay 評価用に、POST /repos/hatai/Pelway/actions/workflows/pullfrog.yml/dispatches で ref=main を 1 つ付けた形だけを許します。workflow id 指定・別 workflow・endpoint の placeholder と query・main 以外の ref・ref なし・ref の重複・ref と inputs[名前] 以外の field・--input は拒否します。inputs の中身は検査しないため、main の workflow が受け取る prompt は任意です。" \
+    "review の gh 経路は api（GET のみ）・issue view・pr view|diff|checks|review・run list|view だけを許し、git を含むそれ以外はトークン発行前に拒否します。閲覧系は必要な引数の許可リストで検査し、--web / -w のブラウザー起動は許しません。" \
     "dev issue rewrite は、gh issue edit で本文を書き換えたあと読み直し、渡した本文（--body-file）と同じときだけ --comment-file の文でコメントを付けます。書き換えに失敗したとき・読み直した本文と渡した本文の一致を確認できなかったときはコメントを付けません。本文とコメントはファイルで渡します（片方だけ - で標準入力）。本文かコメントのどちらかが空（空白だけを含む）のときは何も送らず終了コード 2 です。本文とコメントは一時ファイルに写してから検査し、その写しを gh に渡します。読み直した本文は、gh の --jq が足す末尾の改行を除いて、渡した本文とバイト単位で比べます。" \
-    "非 ASCII の文字列は argv 経由で渡せません（\\uXXXX に潰れます）。--body-file / api --input / git commit -F などファイル経由で渡してください。" \
-    "終了コード: 2 = 役割・引数の誤り（qa の許可外の呼び出しと dev issue rewrite の空の入力を含む）、3 = トークンを取れない、4 = 署名の付け替えに失敗、5 = 引数に \\uXXXX エスケープ混入、6 = 読み直した Issue 本文と渡した本文の一致を確認できなかった（コメントは付かない）、それ以外は gh / git の終了コード"
+    "非 ASCII の文字列は argv 経由で渡せません（\\uXXXX に潰れます）。--body-file / api --input / git commit -F などファイル経由で渡してください（review 名義ではファイル指定は拒否されるため --body-file - の標準入力）。" \
+    "終了コード: 2 = 役割・引数の誤り（qa の許可外の呼び出しと dev issue rewrite の空の入力を含む）、3 = トークンを取れない、4 = 署名の付け替えに失敗、5 = 引数に \\uXXXX エスケープ混入、6 = 読み直した Issue 本文と渡した本文の一致を確認できなかった（コメントは付かない）、7 = review 名義で許可されていない呼び出し、それ以外は gh / git の終了コード"
   exit 0
+}
+
+# review_api_args_allowed <args...>: review 名義の `gh api` が GET の読み取りに留まるかを
+# 許可リストで判定する。値を取らないフラグは --paginate・--slurp だけ、値を取るフラグは
+# -H/--header・-q/--jq・-t/--template・--method/-X の GET 形だけを許す。ファイルや本文を
+# 送信する -f/--raw-field・-F/--field・--input、GET 以外のメソッド、メソッド上書きのヘッダ、
+# 許可リストに無いフラグは拒否する。短いオプションは束ね書きを 1 文字ずつ読む。
+review_api_args_allowed() {
+  local arg cluster ch val
+  while (($#)); do
+    arg="$1"
+    shift
+    case "$arg" in
+      --) break ;;
+      --paginate|--slurp) ;;
+      --header|--jq|--template)
+        (($# >= 1)) || return 1
+        val="$1"
+        shift
+        [[ "$arg" != "--header" || "${val,,}" != *x-http-method-override:* ]] || return 1
+        ;;
+      --header=*)
+        [[ "${arg,,}" != *x-http-method-override:* ]] || return 1
+        ;;
+      --jq=*|--template=*) ;;
+      --method)
+        (($# >= 1)) || return 1
+        [[ "$1" =~ ^[Gg][Ee][Tt]$ ]] || return 1
+        shift
+        ;;
+      --method=[Gg][Ee][Tt]) ;;
+      --*)
+        return 1
+        ;;
+      -*)
+        cluster="${arg#-}"
+        while [[ -n "$cluster" ]]; do
+          ch="${cluster:0:1}"
+          cluster="${cluster:1}"
+          case "$ch" in
+            X)
+              if [[ -z "$cluster" ]]; then
+                (($# >= 1)) || return 1
+                cluster="$1"
+                shift
+              fi
+              cluster="${cluster#=}"
+              [[ "$cluster" =~ ^[Gg][Ee][Tt]$ ]] || return 1
+              cluster=""
+              ;;
+            f|F)
+              return 1
+              ;;
+            q|H|t)
+              if [[ -z "$cluster" ]]; then
+                (($# >= 1)) || return 1
+                val="$1"
+                shift
+              else
+                val="${cluster#=}"
+              fi
+              [[ "$ch" != "H" || "${val,,}" != *x-http-method-override:* ]] || return 1
+              cluster=""
+              ;;
+            *)
+              return 1
+              ;;
+          esac
+        done
+        ;;
+      *)
+        # `-` で始まらない位置引数（endpoint）は許す
+        ;;
+    esac
+  done
+  return 0
+}
+
+# review_pr_review_args_allowed <args...>: review 投稿の引数を正の許可リストで検査する。
+# ローカルファイルを読む --body-file（短い形 -F）は標準入力を示す `-` だけを許し、
+# それ以外に許すのは --approve・--request-changes・--comment・--body・--repo とその短い形だけ。
+# 知らない長いオプションと、値を取るかどうか分からない短いオプションは拒否側に倒す
+# （gh にファイルを読むフラグが増えたときに黙って開かないため）。
+review_pr_review_args_allowed() {
+  local arg cluster ch val
+  while (($#)); do
+    arg="$1"
+    shift
+    case "$arg" in
+      --) break ;;
+      --body-file)
+        (($# >= 1)) || return 1
+        [[ "$1" == "-" ]] || return 1
+        shift
+        ;;
+      --body-file=-) ;;
+      --body-file=*) return 1 ;;
+      --approve|--request-changes|--comment) ;;
+      --body|--repo)
+        (($# >= 1)) || return 1
+        shift
+        ;;
+      --body=*|--repo=*) ;;
+      # 知らない長いオプションは通さない。gh にファイルを読むフラグが増えたときに
+      # 黙って開かないよう、必要なものだけを並べる
+      --*) return 1 ;;
+      -*)
+        cluster="${arg#-}"
+        while [[ -n "$cluster" ]]; do
+          ch="${cluster:0:1}"
+          cluster="${cluster:1}"
+          case "$ch" in
+            a|c|r) ;;
+            b|R)
+              if [[ -z "$cluster" ]]; then
+                (($# >= 1)) || return 1
+                shift
+              fi
+              cluster=""
+              ;;
+            F)
+              if [[ -n "$cluster" ]]; then
+                val="${cluster#=}"
+              else
+                (($# >= 1)) || return 1
+                val="$1"
+                shift
+              fi
+              [[ "$val" == "-" ]] || return 1
+              cluster=""
+              ;;
+            *)
+              return 1
+              ;;
+          esac
+        done
+        ;;
+      *)
+        ;;
+    esac
+  done
+  return 0
+}
+
+# review_args_file_input_free <args...>: review 名義の gh の引数すべてについて、サブコマンドを
+# 問わずローカルファイルを読む形（--input・--body-file / -F のファイル指定）が無いことを確かめる。
+# 標準入力を示す `-` だけを許す。短いオプションの束ね書きは F 以外の文字を値を取らないものとして
+# 読み進めるため、値を取る短いオプションの結合形（-R<値> など）では誤って拒否することがあるが、
+# 拒否側にだけ倒れる（取りこぼしは無い）。
+review_args_file_input_free() {
+  local arg cluster ch val
+  while (($#)); do
+    arg="$1"
+    shift
+    case "$arg" in
+      --input|--input=*) return 1 ;;
+      --body-file)
+        (($# >= 1)) || return 1
+        [[ "$1" == "-" ]] || return 1
+        shift
+        ;;
+      --body-file=-) ;;
+      --body-file=*) return 1 ;;
+      --*) ;;
+      -*)
+        cluster="${arg#-}"
+        while [[ -n "$cluster" ]]; do
+          ch="${cluster:0:1}"
+          cluster="${cluster:1}"
+          if [[ "$ch" == "F" ]]; then
+            if [[ -n "$cluster" ]]; then
+              val="${cluster#=}"
+            else
+              (($# >= 1)) || return 1
+              val="$1"
+              shift
+            fi
+            [[ "$val" == "-" ]] || return 1
+            cluster=""
+          fi
+        done
+        ;;
+      *) ;;
+    esac
+  done
+  return 0
+}
+
+# review_repo_flag_skip <親コマンドより後の引数...>: cobra の persistent flag
+#（-R/--repo）を値ごと読み飛ばし、subcommand までに読み飛ばした引数の数を出力する。
+# subcommand が無いとき、分からないフラグが先に来るとき、値が足りないときは失敗する
+# （値を取るフラグの読み違いで書き込み系の subcommand を取りこぼさないため）。
+review_repo_flag_skip() {
+  local n=0
+  while (($#)); do
+    case "$1" in
+      --repo)
+        shift
+        (($#)) || return 1
+        shift
+        n=$((n + 2))
+        ;;
+      --repo=*) shift; n=$((n + 1)) ;;
+      -R)
+        shift
+        (($#)) || return 1
+        shift
+        n=$((n + 2))
+        ;;
+      -R?*) shift; n=$((n + 1)) ;;
+      -*) return 1 ;;
+      *) printf '%s\n' "$n"; return 0 ;;
+    esac
+  done
+  return 1
+}
+
+# review_csv_has <csv> <名前>: コンマ区切りの一覧に名前があるかを判定する。
+# 一覧の文字列全体への部分列一致ではなく、コンマで分けた単一要素との完全一致で判定する。
+review_csv_has() {
+  local csv="$1" name="$2" item
+  local -a items=()
+  [[ -n "$name" ]] || return 1
+  IFS=',' read -r -a items <<< "$csv"
+  for item in "${items[@]}"; do
+    [[ "$item" == "$name" ]] && return 0
+  done
+  return 1
+}
+
+# review_read_args_allowed <bool長名csv> <値長名csv> <bool短名> <値短名> <位置引数の上限> <args...>:
+# 閲覧系 gh サブコマンドの引数を正の許可リストで検査する。--web / -w のようなブラウザー起動や
+# 端末制御の選択肢は一覧に入れず、知らないフラグ・値のないフラグ・余分な位置引数は拒否側に倒す。
+# bool の長いフラグは `--flag[=true|false]`、値を取るフラグは `--flag <値>` / `--flag=<値>`、
+# 短いフラグは cobra/pflag の束ね書き（値を取る文字の後ろの残りはその値）に合わせて読む。
+review_read_args_allowed() {
+  local bool_long="$1" value_long="$2" bool_short="$3" value_short="$4" max_positional="$5"
+  shift 5
+  local arg name val cluster ch positional=0
+  while (($#)); do
+    arg="$1"
+    shift
+    case "$arg" in
+      --)
+        positional=$((positional + $#))
+        break
+        ;;
+      --*=*)
+        name="${arg%%=*}"
+        name="${name#--}"
+        val="${arg#*=}"
+        if review_csv_has "$bool_long" "$name"; then
+          [[ "$val" == "true" || "$val" == "false" ]] || return 1
+        elif review_csv_has "$value_long" "$name"; then
+          [[ -n "$val" ]] || return 1
+        else
+          return 1
+        fi
+        ;;
+      --*)
+        name="${arg#--}"
+        if review_csv_has "$bool_long" "$name"; then
+          :
+        elif review_csv_has "$value_long" "$name"; then
+          (($# >= 1)) || return 1
+          [[ -n "$1" ]] || return 1
+          shift
+        else
+          return 1
+        fi
+        ;;
+      -?*)
+        cluster="${arg#-}"
+        while [[ -n "$cluster" ]]; do
+          ch="${cluster:0:1}"
+          cluster="${cluster:1}"
+          if [[ -n "$value_short" && "$value_short" == *"$ch"* ]]; then
+            if [[ -n "$cluster" ]]; then
+              val="${cluster#=}"
+              [[ -n "$val" ]] || return 1
+              cluster=""
+            else
+              (($# >= 1)) || return 1
+              [[ -n "$1" ]] || return 1
+              shift
+            fi
+          elif [[ -n "$bool_short" && "$bool_short" == *"$ch"* ]]; then
+            if [[ "$cluster" == =* ]]; then
+              val="${cluster#=}"
+              [[ "$val" == "true" || "$val" == "false" ]] || return 1
+              cluster=""
+            fi
+          else
+            return 1
+          fi
+        done
+        ;;
+      *)
+        positional=$((positional + 1))
+        ;;
+    esac
+  done
+  ((positional <= max_positional))
+}
+
+# review_gh_args_allowed <args...>: review 名義で許可する gh 呼び出しかを判定する。
+# すべての引数を通用のファイル入力検査に掛けたうえで、サブコマンドを review-pr が使う
+# 読み取り系（＋レビュー投稿の pr review）に絞る。api は GET だけ、pr review と閲覧系は正の
+# 許可リストで検査する。git はこの関数の対象外で、呼び出し側で拒否する。
+review_gh_args_allowed() {
+  review_args_file_input_free "$@" || return 1
+  local skip sub_start subcmd
+  case "${1:-}" in
+    api)
+      review_api_args_allowed "${@:2}"
+      ;;
+    issue)
+      skip="$(review_repo_flag_skip "${@:2}")" || return 1
+      sub_start=$((skip + 2))
+      [[ "${*:$sub_start:1}" == "view" ]] || return 1
+      review_read_args_allowed "comments" "jq,json,template,repo" "c" "qtR" 1 "${@:$((sub_start + 1))}"
+      ;;
+    pr)
+      skip="$(review_repo_flag_skip "${@:2}")" || return 1
+      sub_start=$((skip + 2))
+      subcmd="${*:$sub_start:1}"
+      case "$subcmd" in
+        view)
+          review_read_args_allowed "comments" "jq,json,template,repo" "c" "qtR" 1 "${@:$((sub_start + 1))}"
+          ;;
+        diff)
+          review_read_args_allowed "name-only,patch" "exclude,repo" "" "eR" 1 "${@:$((sub_start + 1))}"
+          ;;
+        checks)
+          review_read_args_allowed "fail-fast,required,watch" "interval,jq,json,template,repo" "" "iqtR" 1 "${@:$((sub_start + 1))}"
+          ;;
+        review)
+          review_pr_review_args_allowed "${@:$((sub_start + 1))}"
+          ;;
+        *) return 1 ;;
+      esac
+      ;;
+    run)
+      skip="$(review_repo_flag_skip "${@:2}")" || return 1
+      sub_start=$((skip + 2))
+      case "${*:$sub_start:1}" in
+        list)
+          review_read_args_allowed "all" "branch,commit,created,event,jq,json,limit,status,template,user,workflow,repo" "a" "bceqLstuwR" 0 "${@:$((sub_start + 1))}"
+          ;;
+        view)
+          review_read_args_allowed "exit-status,log,log-failed,verbose" "attempt,job,jq,json,template,repo" "v" "ajqtR" 1 "${@:$((sub_start + 1))}"
+          ;;
+        *) return 1 ;;
+      esac
+      ;;
+    *)
+      return 1
+      ;;
+  esac
 }
 
 secret() {
@@ -450,6 +989,178 @@ app_token() {
   printf '%s' "$token"
 }
 
+# validate_env_token <role>: PELWAY_AGENT_TOKEN か PELWAY_AGENT_TOKEN_FILE から注入された
+# 短命トークンを読み、GraphQL の viewer で役割の App の login と databaseId を確かめる。
+# トークンの値は親 shell の変数に保持し、ロール検証も親 shell で行う（ファイルからの
+# 読み取りそのものは python3 -I の子プロセスが行い、stdout のパイプで親に返す）。
+# コマンド置換の subshell では検証で得た databaseId を親に返せず、
+# dev の作者メールを検証済みの App から導けないため。
+# 注入元の変数は起動時に agent-gh 自身の環境から外し、検証に失敗した行は mask_secret_line に通してから出す。
+validate_env_token() {
+  local role_name="$1" expected_login agent_gh_token_value token_file
+  local agent_gh_validation agent_gh_validation_first rc validation_login validation_database_id validation_extra
+  local validation_err_file validation_stderr_first
+  export -n agent_gh_token_value agent_gh_validation agent_gh_validation_first 2>/dev/null || :
+  expected_login="pelway-${role_name}[bot]"
+  if [[ -n "$agent_env_token" && -n "$agent_env_token_file" ]]; then
+    echo "agent-gh: env トークンは PELWAY_AGENT_TOKEN と PELWAY_AGENT_TOKEN_FILE のどちらか一方だけを指定してください" >&2
+    exit 3
+  fi
+  token_file="$agent_env_token_file"
+  if [[ -n "$agent_env_token" ]]; then
+    agent_gh_token_value="$agent_env_token"
+  elif [[ -n "$token_file" ]]; then
+    # パスを検査してから開き直すと、その間に差し替えられる。O_NONBLOCK と O_NOFOLLOW で
+    # 一度だけ開き（symlink は開けない）、開いた fd そのものを fstat して種類と mode を確かめ、
+    # 同じ fd から読む。Bash だけでは開いた fd を fstat できないため Python を使う。トークンは
+    # stdout のパイプだけを通り、外部コマンドの argv には載らない。-I で呼び出し元の
+    # PYTHONPATH や利用者の site-packages が読み取りのプロセスで動かないようにする
+    # （main の同じ種類の処理 scripts/agent-verify-marker-read と同じ型）。
+    if ! agent_gh_token_value="$(python3 -I -c '
+import os
+import stat
+import sys
+
+path = sys.argv[1]
+try:
+    fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW)
+except OSError:
+    print("agent-gh: PELWAY_AGENT_TOKEN_FILE のトークンファイルを開けません", file=sys.stderr)
+    sys.exit(1)
+try:
+    st = os.fstat(fd)
+    if not stat.S_ISREG(st.st_mode) or stat.S_IMODE(st.st_mode) != 0o600:
+        print("agent-gh: PELWAY_AGENT_TOKEN_FILE のトークンファイルは通常ファイルで mode 0600 にしてください", file=sys.stderr)
+        sys.exit(1)
+    # 読み取り量に上限を設ける。installation token は数十バイトで、上限を超えるファイルは
+    # トークンとして異常なので拒否する（無制限に読むと巨大なファイルでメモリを使い切る）。
+    limit = 4096
+    data = bytearray()
+    while len(data) <= limit:
+        chunk = os.read(fd, 65536)
+        if not chunk:
+            break
+        data.extend(chunk)
+    if len(data) > limit:
+        print("agent-gh: PELWAY_AGENT_TOKEN_FILE のトークンファイルが大きすぎます（4096 バイト以内にしてください）", file=sys.stderr)
+        sys.exit(1)
+except OSError:
+    print("agent-gh: PELWAY_AGENT_TOKEN_FILE のトークンファイルを読めません", file=sys.stderr)
+    sys.exit(1)
+finally:
+    os.close(fd)
+# NUL を含む入力はトークンとして異常と見なして拒否する。Bash のコマンド置換は NUL を
+# 捨ててしまうため、ここで拒否しないと変換後の値が有効に見える入力が通ってしまう。
+if b"\x00" in data:
+    print("agent-gh: PELWAY_AGENT_TOKEN_FILE のトークンファイルに NUL バイトが含まれています", file=sys.stderr)
+    sys.exit(1)
+sys.stdout.buffer.write(bytes(data))
+' "$token_file")"; then
+      exit 3
+    fi
+  else
+    echo "agent-gh: env トークンには PELWAY_AGENT_TOKEN か PELWAY_AGENT_TOKEN_FILE が必要です" >&2
+    exit 3
+  fi
+  if [[ -z "$agent_gh_token_value" || "$agent_gh_token_value" == *[[:space:]]* ]]; then
+    echo "agent-gh: 注入された env トークンが空か空白を含んでいます" >&2
+    exit 3
+  fi
+
+  # review では検証でも対象の gh と同じく、トークンを環境変数ではなく所有者だけが読める
+  # 一時 hosts.yml で渡す。dev / qa では shell の subshell で GH_TOKEN に入れる。どちらも
+  # 外部コマンド env の argv には載せない。
+  if [[ "$role_name" == review ]]; then
+    write_review_hosts "$agent_gh_token_value"
+  fi
+  # 検証の準備に失敗したときも検証不能として終了コード 3 で止める（set -e の終了コード 1 で
+  # 対象コマンドへ進む経路を作らない）。
+  if ! validation_err_file="$(mktemp)"; then
+    echo "agent-gh: 注入された env トークンの検証用の一時ファイルを作れません" >&2
+    exit 3
+  fi
+  cleanup_paths+=("$validation_err_file")
+  rc=0
+  agent_gh_validation="$(
+    unset PELWAY_AGENT_TOKEN PELWAY_AGENT_TOKEN_FILE GH_TOKEN GITHUB_TOKEN GH_ENTERPRISE_TOKEN GITHUB_ENTERPRISE_TOKEN token GH_HOST GH_FORCE_TTY
+    GH_PAGER=cat PAGER=cat PELWAY_AGENT_TOKEN_VALIDATION=1
+    export GH_PAGER PAGER PELWAY_AGENT_TOKEN_VALIDATION
+    if [[ "$role_name" != review ]]; then
+      GH_TOKEN="$agent_gh_token_value"
+      export GH_TOKEN
+    fi
+    gh api graphql -f 'query=query { viewer { login databaseId } }' --jq '.data.viewer.login + " " + (.data.viewer.databaseId|tostring)' 2>"$validation_err_file"
+  )" || rc=$?
+  validation_stderr_first=''
+  IFS= read -r validation_stderr_first <"$validation_err_file" || :
+  rm -f "$validation_err_file"
+  if ((rc != 0)); then
+    agent_gh_validation_first="$validation_stderr_first"
+    if [[ -z "$agent_gh_validation_first" ]]; then
+      agent_gh_validation_first="${agent_gh_validation%%$'\n'*}"
+    fi
+    if [[ -n "$agent_gh_validation_first" ]]; then
+      echo "agent-gh: 注入された env トークンを確認できません（GraphQL viewer が失敗: $(mask_secret_line "$agent_gh_validation_first" "$agent_gh_token_value")）" >&2
+    else
+      echo "agent-gh: 注入された env トークンを確認できません（GraphQL viewer が失敗、stderr なし・終了コード $rc）" >&2
+    fi
+    exit 3
+  fi
+  validation_extra=""
+  read -r validation_login validation_database_id validation_extra <<<"$agent_gh_validation"
+  if [[ "$validation_login" != "$expected_login" || -n "$validation_extra" ]]; then
+    echo "agent-gh: 注入された env トークンの名義が ${role_name} ロールと一致しません" >&2
+    exit 3
+  fi
+  if [[ ! "$validation_database_id" =~ ^[0-9]+$ ]]; then
+    echo "agent-gh: 注入された env トークンの App 情報を確認できません" >&2
+    exit 3
+  fi
+  validated_env_token="$agent_gh_token_value"
+  validated_env_git_email="${validation_database_id}+${validation_login}@users.noreply.github.com"
+  validated_env_role="$role_name"
+  export -n validated_env_token validated_env_git_email validated_env_role 2>/dev/null || :
+}
+
+# env_token <role>: validate_env_token が親 shell で確かめた注入トークンを出力する。
+env_token() {
+  local token_role="$1"
+  if [[ -z "$validated_env_token" || "$validated_env_role" != "$token_role" ]]; then
+    echo "agent-gh: 注入された env トークンを検証する前に使おうとしました" >&2
+    exit 3
+  fi
+  printf '%s' "$validated_env_token"
+}
+
+role_token() {
+  local token_role="$1"
+  shift
+  case "$token_provider" in
+    fnox) app_token "$@" ;;
+    env) env_token "$token_role" ;;
+    *)
+      echo "agent-gh: PELWAY_AGENT_TOKEN_PROVIDER は fnox か env を指定してください" >&2
+      exit 3
+      ;;
+  esac
+}
+
+dev_git_email() {
+  if [[ "$token_provider" == env ]]; then
+    if [[ -z "$validated_env_git_email" ]]; then
+      echo "agent-gh: 検証した App から dev git の作者メールを決められません" >&2
+      exit 3
+    fi
+    if [[ -n "${PELWAY_DEV_GIT_EMAIL:-}" && "$PELWAY_DEV_GIT_EMAIL" != "$validated_env_git_email" ]]; then
+      echo "agent-gh: PELWAY_DEV_GIT_EMAIL が検証した App の作者メールと一致しません" >&2
+      exit 3
+    fi
+    printf '%s' "$validated_env_git_email"
+  else
+    secret PELWAY_DEV_GIT_EMAIL
+  fi
+}
+
 (($# >= 1)) || usage
 role="$1"
 shift
@@ -462,14 +1173,23 @@ for arg in "$@"; do
   arg_i=$((arg_i + 1))
   if [[ "$arg" == *\\u[0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F]* ]]; then
     echo "agent-gh: ${arg_i} 番目の引数に \\uXXXX のエスケープが残っています（非 ASCII は argv 経由で渡せません）" >&2
-    echo "agent-gh: 文字列はファイル経由で渡してください（gh: --body-file / api --input、git: commit -F、タイトルは api -X PATCH --input）" >&2
+    if [[ "$role" == review ]]; then
+      echo "agent-gh: review 名義ではファイル指定の --body-file と api --input は拒否されるため、--body-file -（標準入力）で渡してください" >&2
+    else
+      echo "agent-gh: 文字列はファイル経由で渡してください（gh: --body-file / api --input、git: commit -F、タイトルは api -X PATCH --input）" >&2
+    fi
     exit 5
   fi
 done
 
 # dev issue rewrite は、引数と入力ファイルをトークン発行の前に確かめる（qa_check_args と同じ）。
-if [[ "$role" == dev ]] && is_issue_rewrite "$@"; then
-  issue_rewrite_check_args "$@"
+# dev のほかの gh 経路も、トークン発行の前に許可リストで確かめる。git 経路は別の許可リストがある。
+if [[ "$role" == dev ]]; then
+  if is_issue_rewrite "$@"; then
+    issue_rewrite_check_args "$@"
+  elif [[ "${1:-}" != git ]]; then
+    dev_check_gh_args "$@"
+  fi
 fi
 
 # gh / git を呼ぶロールでは、gh の設定を空の一時ディレクトリに隔離する（#522）。
@@ -481,24 +1201,36 @@ esac
 git_identity=()
 case "$role" in
   dev)
-    token="$(app_token PELWAY_DEV_APP_ID PELWAY_DEV_APP_INSTALLATION_ID PELWAY_DEV_APP_KEY)"
-    email="$(secret PELWAY_DEV_GIT_EMAIL)"
-    git_identity=(-c "user.name=pelway-dev[bot]" -c "user.email=$email")
+    if [[ "$token_provider" == env ]]; then
+      validate_env_token dev
+    fi
+    token="$(role_token dev PELWAY_DEV_APP_ID PELWAY_DEV_APP_INSTALLATION_ID PELWAY_DEV_APP_KEY)"
     ;;
   review)
+    # 許可外の呼び出しは、fnox（秘密の読み出し）と gh / git（ネットワーク）のどちらよりも前に拒否する。
+    if [[ "${1:-}" == "git" ]] || ! review_gh_args_allowed "$@"; then
+      echo "agent-gh: review 名義で実行できるのは gh の api（GET のみ）・issue view・pr view|diff|checks|review・run list|view の許可された引数形だけです（git は使えません。--web / -w のブラウザー起動も使えません）。--input と --body-file / -F のファイル指定（標準入力の - 以外）は拒否されます" >&2
+      exit 7
+    fi
     fnox_config="$review_fnox_config"
-    token="$(app_token PELWAY_REVIEW_APP_ID PELWAY_REVIEW_APP_INSTALLATION_ID PELWAY_REVIEW_APP_KEY)"
+    if [[ "$token_provider" == env ]]; then
+      validate_env_token review
+    fi
+    token="$(role_token review PELWAY_REVIEW_APP_ID PELWAY_REVIEW_APP_INSTALLATION_ID PELWAY_REVIEW_APP_KEY)"
     ;;
   qa)
     # 許可外の呼び出しは、fnox（秘密の読み出し）と gh（ネットワーク）のどちらよりも前に拒否する。
     qa_check_args "$@"
     # dev / review と違い既定値を持たない。未設定なら ~/.config/pelway-agent/fnox.toml
     # （dev 用の秘密）を読みに行かずに止める。
-    if [[ -z "${PELWAY_AGENT_FNOX_CONFIG:-}" ]]; then
+    if [[ "$token_provider" == fnox && -z "${PELWAY_AGENT_FNOX_CONFIG:-}" ]]; then
       echo "agent-gh: qa ロールは PELWAY_AGENT_FNOX_CONFIG が必要です（~/.config/pelway-agent-qa/fnox.toml を指してください）" >&2
       exit 3
     fi
-    token="$(app_token PELWAY_QA_APP_ID PELWAY_QA_INSTALLATION_ID PELWAY_QA_PRIVATE_KEY)"
+    if [[ "$token_provider" == env ]]; then
+      validate_env_token qa
+    fi
+    token="$(role_token qa PELWAY_QA_APP_ID PELWAY_QA_INSTALLATION_ID PELWAY_QA_PRIVATE_KEY)"
     # comment だけが書き込みで、POST /repos/hatai/Pelway/issues/<番号>/comments に固定する。
     # 読み取りは qa_check_args で固定した gh の引数をそのまま渡す。exec しない
     # （EXIT trap で一時 GH_CONFIG_DIR を消すため）。終了コードは gh のものを返す。
@@ -530,17 +1262,17 @@ push_longopt() { ((${#1} >= $3)) && [[ "$2" == "$1"* ]]; }
 
 # push_targets <git push の引数（push より後）...>: push 先から署名を付け直す対象を決める（#641）。
 # 結果: push_remote と push_branches（ブランチ名の配列。重複なし）、push_fallback（1 なら
-# agent-gh-resign を位置引数なしで呼び、resign が @{u} から対象を決める）、push_dry_run
+# agent-gh-resign へ upstream と pre-push の入力から決めた remote・branch・base を渡す）、push_dry_run
 # （1 なら試行で何も push されないため resign を呼ばない）。
-# - refspec を省いた push、--all / --branches / --mirror / --tags / --prune / --repo、glob を含む refspec、
-#   detached HEAD の HEAD は fallback（今までどおり）
+# - refspec を省いた push、remote だけを指定した push、--all / --branches / --mirror / --tags / --prune / --repo、
+#   glob を含む refspec、detached HEAD の HEAD は fallback（今までどおり）
 # - 削除（:dst、-d / --delete）、サブモジュールだけを送る --recurse-submodules=only（push.recurseSubmodules=only の
 #   設定を含む。後の指定や否定形で解除される）、ブランチ以外（refs/tags/ など refs/heads/ でない refs/）は対象にしない
 # - src:dst は dst、コロンの無い refspec はそれ自身（HEAD は今のブランチ名）。先頭の + と refs/heads/ は除く
 # - 長いオプションは一意に特定できる接頭辞で省略でき（--dr は --dry-run、--del は --delete）、
 #   --no-<名> は直前の指定を戻す（-n --no-dry-run は実 push）。=<値> の連結は残りの引数を取らない
 push_targets() {
-  push_remote="" push_branches=() push_fallback=0 push_dry_run=0
+  push_remote="" push_branches=() push_fallback=0 push_dry_run=0 push_repo="" push_repository=""
   local positional=() delete=0 a spec dst b seen i opt neg joined val submod_seen=0 submod_only=0
   while (($#)); do
     a="$1"
@@ -566,7 +1298,11 @@ push_targets() {
           # --repo は値を取る（=<値> の連結でなければ次の引数）。値を読み飛ばさないと
           # 直後の --no-dry-run や -n を旗と取り違えて dry-run の判定が食い違う。
           # 否定形（--no-repo）は値を取らず fallback も立てない
-          if ((neg)); then push_fallback=0; else push_fallback=1; ((joined)) || shift; fi
+          if ((neg)); then push_repo=""
+          else
+            ((joined)) || { val="${1:-}"; shift; }
+            push_repo="$val"
+          fi
         elif push_longopt "$opt" recurse-submodules 4; then
           # --recurse-submodules=only はサブモジュールだけを送り、親リポジトリの ref を
           # 更新しないため resign を呼ばない。後に書いた指定が勝ち、否定形は解除する
@@ -610,6 +1346,15 @@ push_targets() {
   ((delete || submod_only)) && { push_fallback=0; return 0; }
   ((push_fallback)) && return 0
   if ((${#positional[@]} < 2)); then
+    if ((${#positional[@]} == 1)); then
+      # 位置引数が 1 つでも、それは Git では repository として解釈される。URL や
+      # 登録済みでない名前は upstream の追跡 ref に対応付けられないため、ここでは
+      # 値だけを残し、登録済み remote 名と完全一致するときだけ remote 名として採用する。
+      push_repository="${positional[0]}"
+      while IFS= read -r remote_name; do
+        [[ "$remote_name" == "${positional[0]}" ]] && push_remote="${positional[0]}"
+      done < <(git remote 2>/dev/null)
+    fi
     push_fallback=1
     return 0
   fi
@@ -641,16 +1386,6 @@ push_targets() {
 
 if [[ "${1:-}" == "git" ]]; then
   shift
-  # origin が SSH（git@github.com:）だと credential helper は使われず、hatai の SSH 鍵で認証される。
-  # GitHub への URL を HTTPS に書き換え、GH_TOKEN の名義で認証させる。
-  # commit.gpgsign=false: 環境の署名設定（hatai の鍵）が App 名義のコミットに混ざるのを防ぐ。
-  # 署名は push 後に agent-gh-resign が GitHub API で付け直す（GitHub App の Verified 署名）。
-  git_cfg=("${git_identity[@]}" -c commit.gpgsign=false)
-  for kind in insteadOf pushInsteadOf; do
-    git_cfg+=(-c "url.https://github.com/.$kind=git@github.com:" -c "url.https://github.com/.$kind=ssh://git@github.com/")
-  done
-  git_cfg+=(-c credential.helper= -c 'credential.helper=!gh auth git-credential')
-
   # push するコミットの名義を確かめる（#613）。git_sub はサブコマンド（最初の引数）。
   # サブコマンドより前のグローバルオプション（-c・-C・--config-env など）は一つも許さない（許可リストが空。
   # qa_check_args と同じ考え方）。-c core.hooksPath・include.path・includeIf.*.path・alias.* は、どれも
@@ -767,6 +1502,25 @@ if [[ "${1:-}" == "git" ]]; then
       done
       ;;
   esac
+
+  email=""
+  git_identity=()
+  case "$git_sub" in
+    commit|merge|pull|push)
+      email="$(dev_git_email)"
+      git_identity=(-c "user.name=pelway-dev[bot]" -c "user.email=$email")
+      ;;
+  esac
+  # origin が SSH（git@github.com:）だと credential helper は使われず、hatai の SSH 鍵で認証される。
+  # GitHub への URL を HTTPS に書き換え、GH_TOKEN の名義で認証させる。
+  # commit.gpgsign=false: 環境の署名設定（hatai の鍵）が App 名義のコミットに混ざるのを防ぐ。
+  # 署名は push 後に agent-gh-resign が GitHub API で付け直す（GitHub App の Verified 署名）。
+  git_cfg=("${git_identity[@]}" -c commit.gpgsign=false)
+  for kind in insteadOf pushInsteadOf; do
+    git_cfg+=(-c "url.https://github.com/.$kind=git@github.com:" -c "url.https://github.com/.$kind=ssh://git@github.com/")
+  done
+  git_cfg+=(-c credential.helper= -c 'credential.helper=!gh auth git-credential')
+
   if [[ "$git_sub" == push ]]; then
     # 範囲は push する ref から辿れて origin の追跡 ref から辿れないコミット。author か committer の名前が
     # 役割の App の名義でなければ push しない。フックは実行時に一時ディレクトリへ作る（リポジトリに
@@ -865,8 +1619,8 @@ HOOK
       echo "agent-gh: 一時フックを実行可能にできないため push しません" >&2
       exit 1
     fi
-    # verify のゲート（#807）は dev / review の両方の push に掛ける。pr-size のゲート（#642）は dev 役だけに掛け、
-    # review 役では空にして呼び出し元の値も使わない
+    # verify のゲート（#807）は push に掛ける。review では git を拒否するため現在この経路に届くのは dev だけで、
+    # pr-size のゲート（#642）も dev 役に掛ける。dev 以外の分岐では pr-size のゲートを空にして呼び出し元の値も使わない
     scripts_dir="$(CDPATH='' cd "$(dirname "$0")" && pwd)"
     PELWAY_AGENT_VERIFY_GATE="$scripts_dir/agent-gh-verify-gate"
     PELWAY_AGENT_CLEAN_ENV="$scripts_dir/agent-gh-clean-env"
@@ -874,11 +1628,13 @@ HOOK
     if [[ "$role" == dev ]]; then
       PELWAY_AGENT_PUSH_GUIDE="該当コミットを scripts/agent-gh dev git commit で作り直してから push してください"
       PELWAY_AGENT_PR_SIZE_GATE="$scripts_dir/agent-gh-pr-size-gate"
+      PELWAY_AGENT_PUSH_EMAIL="$email"
     else
       PELWAY_AGENT_PUSH_GUIDE="該当コミットを $push_name の名義で作り直してから push してください"
       PELWAY_AGENT_PR_SIZE_GATE=""
+      PELWAY_AGENT_PUSH_EMAIL=""
     fi
-    export PELWAY_AGENT_PUSH_NAME="$push_name" PELWAY_AGENT_PUSH_GUIDE PELWAY_AGENT_HOOKS_DIR="$hooks_dir" PELWAY_AGENT_PR_SIZE_GATE PELWAY_AGENT_VERIFY_GATE PELWAY_AGENT_CLEAN_ENV PELWAY_AGENT_ORIGINAL_HOOK
+    export PELWAY_AGENT_PUSH_NAME="$push_name" PELWAY_AGENT_PUSH_EMAIL PELWAY_AGENT_PUSH_GUIDE PELWAY_AGENT_HOOKS_DIR="$hooks_dir" PELWAY_AGENT_PR_SIZE_GATE PELWAY_AGENT_VERIFY_GATE PELWAY_AGENT_CLEAN_ENV PELWAY_AGENT_ORIGINAL_HOOK
     # git_cfg の最後（呼び出し元の引数とサブコマンドの直前）に置き、ほかの設定より後で効かせる。
     git_cfg+=(-c "core.hooksPath=$hooks_dir")
   fi
@@ -894,14 +1650,63 @@ HOOK
         : # --dry-run / -n の試行では何も push されていないため、署名の付け直しは呼ばない
       else
         if ((push_fallback)); then
-          GH_TOKEN="$token" bash "$resign" || resign_rc=$?
+          upstream="$(git rev-parse --abbrev-ref --symbolic-full-name '@{u}' 2>/dev/null || true)"
+          if [[ "$upstream" == */* ]]; then
+            upstream_remote="${upstream%%/*}"
+            # Git と同じ優先順位で実際の push repository を決める:
+            # コマンド行の repository > --repo > branch.<現在ブランチ>.pushRemote >
+            # remote.pushDefault > upstream の remote。URL や未登録名は upstream の
+            # 追跡 ref と対応付けられないため確定できず、base を渡さない。
+            actual_candidate=""
+            if [[ -n "$push_repository" ]]; then
+              actual_candidate="$push_repository"
+            elif [[ -n "${push_repo:-}" ]]; then
+              actual_candidate="$push_repo"
+            else
+              current_branch="$(git symbolic-ref -q --short HEAD 2>/dev/null || true)"
+              if [[ -n "$current_branch" ]]; then
+                actual_candidate="$(git config --get "branch.$current_branch.pushRemote" 2>/dev/null || true)"
+              fi
+              [[ -n "$actual_candidate" ]] || actual_candidate="$(git config --get remote.pushDefault 2>/dev/null || true)"
+              [[ -n "$actual_candidate" ]] || actual_candidate="$upstream_remote"
+            fi
+            actual_remote=""
+            while IFS= read -r remote_name; do
+              [[ "$remote_name" == "$actual_candidate" ]] && actual_remote="$actual_candidate"
+            done < <(git remote 2>/dev/null)
+            fallback_remote="$upstream_remote"
+            fallback_branch="${upstream#*/}"
+            push_base="" push_sent=""
+            if [[ -f "$hooks_dir/push-input" ]]; then
+              while read -r _lref loid rref roid; do
+                [[ "$rref" == "refs/heads/$fallback_branch" ]] && { push_base="$roid"; push_sent="$loid"; }
+              done <"$hooks_dir/push-input"
+            fi
+            if [[ -n "$push_base" && "$actual_remote" == "$upstream_remote" ]]; then
+              GH_TOKEN="$token" bash "$resign" "$fallback_remote" "$fallback_branch" "$push_base" "$push_sent" || resign_rc=$?
+            else
+              GH_TOKEN="$token" bash "$resign" || resign_rc=$?
+            fi
+          else
+            GH_TOKEN="$token" bash "$resign" || resign_rc=$?
+          fi
         fi
         for t in ${push_branches[@]+"${push_branches[@]}"}; do
-          GH_TOKEN="$token" bash "$resign" "$push_remote" "$t" || resign_rc=$?
+          push_base="" push_sent=""
+          if [[ -f "$hooks_dir/push-input" ]]; then
+            while read -r _lref loid rref roid; do
+              [[ "$rref" == "refs/heads/$t" ]] && { push_base="$roid"; push_sent="$loid"; }
+            done <"$hooks_dir/push-input"
+          fi
+          if [[ -n "$push_base" ]]; then
+            GH_TOKEN="$token" bash "$resign" "$push_remote" "$t" "$push_base" "$push_sent" || resign_rc=$?
+          else
+            GH_TOKEN="$token" bash "$resign" "$push_remote" "$t" || resign_rc=$?
+          fi
         done
       fi
       if ((resign_rc != 0)); then
-        echo "agent-gh: 署名付きコミットへの付け替えに失敗しました（push 自体は成功）。再度 push すると再試行されます。スキップは PELWAY_AGENT_SKIP_RESIGN=1" >&2
+        echo "agent-gh: 署名付きコミットへの付け替えに失敗しました（push 自体は成功）。agent-gh からの自動実行に失敗したあと、エージェントが scripts/agent-gh-resign を直接再実行しても App 認証は渡らず retry に数えません。skill implement-issue の再署名失敗の停止条件に従ってください。PELWAY_AGENT_SKIP_RESIGN=1 で止められるのは、skill implement-issue が定める条件に当たるときだけです" >&2
         exit 4
       fi
     fi
@@ -910,6 +1715,18 @@ HOOK
   # exec しない（EXIT trap で一時 GH_CONFIG_DIR を消すため）。終了コードは git のものを返す。
   GH_TOKEN="$token" git "${git_cfg[@]}" "$@"
   exit $?
+fi
+
+# review 名義ではトークンを子プロセスの環境変数に置かない。許可した読み取り系にも
+# --jq / --template があり、gh の環境を読まれるとトークンが出力に出るため、隔離済みの
+# 一時 GH_CONFIG_DIR の hosts.yml でだけ認証する。書き終えたら token を shell からも外す。
+if [[ "$role" == "review" ]]; then
+  # gh run view --log は未取得のログの ZIP を XDG_CACHE_HOME/gh に保存する。レビュー用の
+  # キャッシュ先も認証設定と同じ一時ディレクトリの下に固定し、EXIT trap で一緒に消す。
+  XDG_CACHE_HOME="$GH_CONFIG_DIR/cache-home"
+  export XDG_CACHE_HOME
+  write_review_hosts "$token"
+  unset token
 fi
 
 # exec しない（EXIT trap で一時 GH_CONFIG_DIR を消すため）。終了コードは gh のものを返す。

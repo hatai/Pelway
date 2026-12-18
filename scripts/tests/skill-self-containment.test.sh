@@ -68,12 +68,12 @@ check cond6a_implement_issue_tdd_details docs/agents/implement-issue-details.md 
   'codebase-design'
 check cond6b_investigate_bug_diagnosing .agents/skills/investigate-bug/SKILL.md \
   'diagnosing-bugs' \
-  '使ったスキル' \
   'Phase 5' \
   'needs-info'
-# 試行の割り当てでの diagnosing-bugs の読み替えは skill investigate-bug の詳細文書にある。
+# 試行の割り当てでの diagnosing-bugs の読み替えと、報告に書く使ったスキルの項目は skill investigate-bug の詳細文書にある。
 check cond6b_investigate_bug_diagnosing_details docs/agents/investigate-bug-details.md \
   'diagnosing-bugs' \
+  '使ったスキル' \
   'Phase 1〜Phase 4 を採用する' \
   'Phase 5' \
   'needs-info'
