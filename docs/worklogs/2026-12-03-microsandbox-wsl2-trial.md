@@ -12,7 +12,7 @@ Issue #836・PR #842（`docs/research/microsandbox.md`）の「条件付きで�
 
 - 保存先は `~/.microsandbox-trial` のみ。`MSB_HOME`・`MSB_CONFIG_PATH` を試験領域に向け、`MSB_BACKEND=local` と `allowed_backends: ["local"]` を設定し、`MSB_PATH`・`MSB_LIBKRUNFW_PATH`・`MSB_AGENTD_PATH`・`MSB_PROFILE`・`MSB_API_KEY` は取り除いて実行した。
 - `install.sh`・`~/.local/bin`・シェル設定・本番の資格情報には触れていない。配布物は GitHub Releases の `microsandbox-linux-x86_64.tar.gz` を `checksums.sha256`（sha256: `1061fdaf…8533c0`）で検証して手動で配置した。
-- 試験後も `~/.microsandbox` は作られていなかった。隔離は成立している。
+- 試験後も既定の保存先 `~/.microsandbox` は作られていなかった。使ったのは試験専用のクローンと試行専用のディレクトリーで、本番の資格情報は渡していない。これらは観測した構成の範囲の確認で、VM 全体の隔離を検証したものではない。
 
 ## 結果
 
@@ -48,7 +48,7 @@ Issue #836・PR #842（`docs/research/microsandbox.md`）の「条件付きで�
 
 ## 解釈
 
-- 採否の条件だった (a) 起動・(b) の ELF 回避策・(c) git 保護の再現はクリアした。#2121 は upstream 未修正のままだが、`--security restricted`（user mount に `nosuid,nodev` を強制）を前提にする限り実害は回避できる。
+- 採否の条件だった (a) 起動・(b) の ELF 回避策・(c) git 保護の再現はクリアした。#2121 は試行した v0.8.4 では未修正だが、`--security restricted`（user mount に `nosuid,nodev` を強制）を前提にする限り実害は回避できる。なお修正 PR #2125 は 2026-12-03 にマージされ v0.8.5（2026-12-11）に収録された（この記録の後の確認。v0.8.5 の WSL2 での実測はしていない）。
 - 残る阻害要因は symlink の strict での typechange（#2063）。relaxed は回避策になりうるが、host 側に symlink が現れる性質を受け入れるかの判断が要る。
 - 残りの検証は (d) ネットワーク、(e) git 操作と `agent-gh`、(f) `msb exec --stream` での stdio 中継、(g) `mise run verify`。加えて statfs の性能（#1701）と secret のプレースホルダー（#2014）、#1551 の反映遅延。
 
