@@ -1,10 +1,10 @@
 # microsandbox を実装担当の sandbox に使えるかの調査
 
-Issue #836。microsandbox は導入せず、公式リポジトリー（`superradcompany/microsandbox`。commit `0dad6d43`、v0.8.3 の版）の文書とソース、公開 Issue・PR、ホストの読むだけのコマンドで確認しました。「minisforum で確認」と書いた項目のコマンドと日時（JST）は `docs/worklogs/issue-836.md` に記録します。その後 v0.8.4 を試験専用の領域に導入して実機検証を行い、(a) 起動・(b) の一部・(c) の結果をこの文書に反映しています（記録は `docs/worklogs/2026-12-03-microsandbox-wsl2-trial.md`）。
+Issue #836。microsandbox は導入せず、公式リポジトリー（`superradcompany/microsandbox`。commit `0dad6d43`、v0.8.3 の版）の文書とソース、公開 Issue・PR、ホストの読むだけのコマンドで確認しました。「minisforum で確認」と書いた項目のコマンドと日時（JST）は `docs/worklogs/issue-836.md` に記録します。その後 v0.8.4 を試験専用の領域に導入して実機検証を行い、(a) 起動・(b) の一部・(c) に加えて (e) の git 操作（資格情報を伴わない部分）の結果をこの文書に反映しています（記録は `docs/worklogs/2026-12-03-microsandbox-wsl2-trial.md` と `docs/worklogs/2026-12-18-microsandbox-git-ops.md`）。
 
 ## 結論
 
-**条件付きで試す**ことを推します。`sbx` より先に microsandbox を試すべきです。理由は 5 に書きます。試験専用の領域での第 1 段の実機検証（起動・ELF 実行・git 保護）は通り、残る検証は 4 の (d)〜(g) です。本導入の判断はそれらの結果と、symlink の扱い（strict の typechange を避けるか、relaxed の host 側 symlink を受け入れるか）の方針がそろってからです。
+**条件付きで試す**ことを推します。`sbx` より先に microsandbox を試すべきです。理由は 5 に書きます。試験専用の領域での実機検証は、起動・ELF 実行・git 保護（ro overlay と rename 攻撃への耐性）に加えて、非 root のゲストでの git 操作（status・commit・symlink・worktree）まで通りました。残る検証は 4 の (d)・(f)・(g) と、(e) のうち資格情報を伴う部分（`agent-gh`・push）です。本導入の判断はそれらの結果と、symlink の扱い（relaxed では host に本物の symlink ができ、host 側のツールがそれを辿る）を受け入れられるかの方針がそろってからです。
 
 ## この文書の前提と読み方
 
@@ -89,10 +89,10 @@ Issue #836。microsandbox は導入せず、公式リポジトリー（`superrad
 ### 採否の判定材料にする検証
 
 - (a) WSL2 の上で microVM が起動するか（`msb doctor`、`msb run alpine`）。`msb run` は、イメージが保存先に無ければレジストリから取得します [images-overview]。**済: 起動を確認**（v0.8.4、restricted・非 root。`docs/worklogs/2026-12-03-microsandbox-wsl2-trial.md`）
-- (b) bind mount 上の挙動。ELF の `execve`（#2121）、symlink の作り替え（#2063）、実行ビット（#742）。試したあとホスト側の `git status` が汚れていないか。**一部済: #2121 の再現と `nosuid` 回避策の有効、strict での symlink 通常ファイル化の再現、relaxed での本物の symlink（ELOOP なし）、実行ビットの mirror を確認。git リポジトリー上での汚染確認は (e) で行う**
+- (b) bind mount 上の挙動。ELF の `execve`（#2121）、symlink の作り替え（#2063）、実行ビット（#742）。試したあとホスト側の `git status` が汚れていないか。**一部済: #2121 の再現と `nosuid` 回避策の有効、strict での symlink 通常ファイル化の再現、relaxed での本物の symlink（ELOOP なし）、実行ビットの mirror を確認。所有権について、uid/gid 指定の無い bind mount はゲストから root 所有に見えて非 root は書けないこと、マウントの `uid`/`gid` オプション（[pr-1451]）で解決できることを確認。git リポジトリー上での汚染は無いことを (e) で確認**
 - (c) 試験専用のクローン（既存のリポジトリーの共有 git dir を使わない、独立した clone）に `git config extensions.worktreeConfig true` を設定し、その中で worktree を作ります。試験用クローンの両方の worktree で `git config --worktree` に無害な設定（例: `git config --worktree msb.trial true`）を保存し、`config.worktree` の実体を作ります。`git worktree add` は元の worktree に `config.worktree` がなければコピー先のファイルを作らず、`git rev-parse --git-path config.worktree` が返すパスにも実体がないままでは、`ro` で重ねる検査対象ができないためです [git-worktree]。worktree と共有 git dir をホストと同じ絶対パスでマウントし、`ro` の重ねを確かめます。エージェントを起動する前に、ゲストから worktree 固有の `config.worktree`（`git rev-parse --git-path config.worktree` が示す `worktrees/<id>/config.worktree`）を読めることを確かめてから、共有 git dir の `config`・`config.worktree`・`hooks/` と、worktree 固有の `config.worktree`（`worktrees/<id>/config.worktree`）への書き込みが拒否されることを確認します。`extensions.worktreeConfig` を有効にすると、Git は worktree 固有の `worktrees/<id>/config.worktree`（共有 git dir の下）を読むため、一覧の `config.worktree` だけでは保護を確かめられません [git-worktree]。現行の bwrap が守っている対象と、worktree 固有の設定ファイルです。拒否されなければ、そこで止めて残りの検証はしません。**済: 4 箇所すべて「読める・書けない・内容不変」を確認**（v0.8.4。`docs/worklogs/2026-12-03-microsandbox-wsl2-trial.md`）
 - (d) 既定のネットワークで crates.io・GitHub・一般のサイトに届くか。ホストとの接続を確かめるときは試行専用のサービスとその確認だけに使う VM で行い、その VM は後続のエージェント起動やビルド（(e)〜(g)）には使いません（接続確認に使った VM で動くコードも、ホストの試験対象サービスに届くため）。`host`（または `private`・`all`）の許可はこの確認に限ります。T3 の MCP サーバーへの到達経路（`host` の許可、`--vsock`）は成り立つか
-- (e) (c) が通った後に、試験用のリポジトリに対して `git status`・`git commit`・`scripts/agent-gh dev git push` と `agent-gh-resign` が通るか。既定のネットワークポリシー（ホスト自身と私網を拒否）で動かす VM で行います（(d) で `host` などを許した VM は使いません）。資格情報は試験専用のもの（`PELWAY_AGENT_FNOX_CONFIG` で指す試験用の fnox 設定と鍵）を使い、本番の `~/.config/pelway-agent` と `~/.config/fnox` は使いません。試験用の fnox 設定には、試験用のリポジトリにだけインストールした別の GitHub App の秘密鍵を入れます。pelway-dev・pelway-review の鍵は入れません（App の鍵は全インストール先のトークンを発行できるため、pelway-dev の鍵を別の age 鍵で暗号化した設定では VM 内のコードが hatai/Pelway への書き込みトークンを得られます）
+- (e) (c) が通った後に、試験用のリポジトリに対して `git status`・`git commit`・`scripts/agent-gh dev git push` と `agent-gh-resign` が通るか。**一部済: 資格情報を伴わない git 操作（status・commit・symlink の作成と commit・worktree の `.git` ポインタ解決）は、マウントに `uid`/`gid` を指定した構成で非 root のまま全て通った。ro overlay の保護は rename 攻撃（git と同じ temp+mv の形）にも耐えた。残りは `agent-gh`・push・resign**（v0.8.4。`docs/worklogs/2026-12-18-microsandbox-git-ops.md`）。既定のネットワークポリシー（ホスト自身と私網を拒否）で動かす VM で行います（(d) で `host` などを許した VM は使いません）。資格情報は試験専用のもの（`PELWAY_AGENT_FNOX_CONFIG` で指す試験用の fnox 設定と鍵）を使い、本番の `~/.config/pelway-agent` と `~/.config/fnox` は使いません。試験用の fnox 設定には、試験用のリポジトリにだけインストールした別の GitHub App の秘密鍵を入れます。pelway-dev・pelway-review の鍵は入れません（App の鍵は全インストール先のトークンを発行できるため、pelway-dev の鍵を別の age 鍵で暗号化した設定では VM 内のコードが hatai/Pelway への書き込みトークンを得られます）
 - (f) `msb exec <name> --stream -- <command>` が VM 内のコマンドの stdio をホスト側に中継できるか。(e) と同じく既定のネットワークポリシー（ホスト自身と私網を拒否）で動かす VM で行います。T3 の acpRegistry の `commandPath` に置く形（`msb exec <name> --stream -- opencode acp` を呼ぶラッパー）を想定した確認ですが、本番の T3 の設定は変えず、ACP のクライアントを直接呼んで確かめます。T3 の接続の資格情報（`T3_ACP_MCP_AUTHORIZATION` など。現行の bwrap はエージェントのコマンドから外しています）を VM に渡す形や、本番の T3 の acpRegistry を変える検証は、別の許可が要ります。VM 内の opencode でモデルを呼ぶ場合は、試行のために発行して終わったら失効させるキーを使います
 - (g) `mise run verify` が VM 内で通るか、時間はどれくらいか。(e) と同じく既定のネットワークポリシー（ホスト自身と私網を拒否）で動かす VM で行います
 
@@ -118,7 +118,7 @@ microsandbox を選ぶ理由:
 
 条件:
 
-1. bind mount 上の ELF の `execve` の回帰（#2121）が修正リリースに載ること。`nosuid` による回避は実機で有効と確認できたため、`--security restricted` を前提にできるかの判断でも代えられます。symlink の挙動（#2063）は修正されるか、`stat-virt=relaxed`（host に本物の symlink ができる）を受け入れられるか、試す際に symlink を作り替える操作を避けられること。
+1. bind mount 上の ELF の `execve` の回帰（#2121）が修正リリースに載ること。`nosuid` による回避は実機で有効と確認できたため、`--security restricted` を前提にできるかの判断でも代えられます。symlink の挙動（#2063）は修正されるか、`stat-virt=relaxed`（host に本物の symlink ができ、host 側のツールがそれを辿る）を受け入れられるか、試す際に symlink を作り替える操作を避けられること。なお非 root での git 操作にはマウントの `uid`/`gid` オプション（[pr-1451]）が必須で、この指定は動作確認済みの構成に含まれています。
 2. `kvm` グループへの追加など、4 の許可が下りること。
 3. 検証 (a) で microVM が起動しなければ、そこで終わりにして見送ります。
 
@@ -186,6 +186,8 @@ WSL2 で動くかだけを先に知りたい場合は、検証 (a) だけで済�
 - [issue-2063] https://github.com/superradcompany/microsandbox/issues/2063
 - [issue-2121] https://github.com/superradcompany/microsandbox/issues/2121 （bind mount 上の ELF の `execve` が `EACCES`）
 - [issue-2127] https://github.com/superradcompany/microsandbox/issues/2127 （x86-64-v3 のゲストカーネル）
+- [issue-741] https://github.com/superradcompany/microsandbox/issues/741 （bind mount が host の uid/gid をゲストに漏らし非 root を阻害する。closed・completed）
+- [pr-1451] https://github.com/superradcompany/microsandbox/pull/1451 （マウントの `uid`/`gid` オプション。2026-08-24 マージ）
 - [pr-1448] https://github.com/superradcompany/microsandbox/pull/1448 （bind mount の deny list。未マージ）
 - [pr-2125] https://github.com/superradcompany/microsandbox/pull/2125 （#2121 の修正。未マージ）
 - [config-path] https://github.com/superradcompany/microsandbox/blob/0dad6d434ea94fbf74c9f02a88cd9ff12f8420ff/sdk/rust/lib/config/mod.rs#L821-L827 （`config_path()`。`MSB_CONFIG_PATH` が優先）
