@@ -10,8 +10,11 @@ failures=()
 # 偽の mktemp / chmod は本物に委譲する。この時点（PATH 変更前）に本物のパスを取っておく
 REAL_MKTEMP="$(command -v mktemp)"
 REAL_CHMOD="$(command -v chmod)"
+REAL_RM="$(command -v rm)"
+REAL_SED="$(command -v sed)"
 # push の名義の確認（#613）の試験は本物の git とローカルの bare remote で行う
 REAL_GIT="$(command -v git)"
+REAL_ENV="$(command -v env)"
 
 BIN="$ROOT/bin"
 GH_FIXTURES="$ROOT/gh-fixtures"
@@ -68,8 +71,48 @@ if [[ "$1 $2" == "token --help" ]]; then
   case "${GH_TOKEN_HELP_MODE:-ok}" in
     absent) printf 'unknown command "token" for "gh"\n' >&2; exit 1 ;;
     missing) exit 127 ;;
-    ok) printf 'gh-token 2.0.10 help\n'; exit 0 ;;
+    ok) printf 'gh-token 0.0.1 help\n'; exit 0 ;;
   esac
+fi
+# env トークンプロバイダのロール検証（GraphQL viewer）。対象の gh 呼び出しとは別ファイルに記録し、
+# 拒否された実行で対象の gh が呼ばれていないことを主ログの無さで確かめられるようにする。
+if [[ "${PELWAY_AGENT_TOKEN_VALIDATION:-}" == 1 ]]; then
+  printf 'ARGS=%s\n' "$*" >>"$CALL_LOG.validation"
+  auth_token="${GH_TOKEN:-}"
+  hosts_token_present=no
+  hosts_mode=''
+  if [[ -z "$auth_token" && -n "${GH_CONFIG_DIR:-}" && -f "$GH_CONFIG_DIR/hosts.yml" ]]; then
+    auth_token="$(sed -n 's/^    oauth_token: //p' "$GH_CONFIG_DIR/hosts.yml" | head -n 1)"
+    hosts_token_present=yes
+    hosts_mode="$(stat -c %a "$GH_CONFIG_DIR/hosts.yml" 2>/dev/null)"
+  fi
+  { printf 'GH_TOKEN_PRESENT=%s\n' "$( [[ -n "${GH_TOKEN:-}" ]] && printf yes || printf no )";
+    printf 'HOSTS_TOKEN_PRESENT=%s\n' "$hosts_token_present";
+    printf 'HOSTS_MODE=%s\n' "$hosts_mode";
+    printf 'PELWAY_AGENT_TOKEN_PRESENT=%s\n' "$( [[ -n "${PELWAY_AGENT_TOKEN:-}" ]] && printf yes || printf no )";
+    printf 'PELWAY_AGENT_TOKEN_FILE_PRESENT=%s\n' "$( [[ -n "${PELWAY_AGENT_TOKEN_FILE:-}" ]] && printf yes || printf no )";
+    printf 'AGENT_GH_TOKEN_VALUE_PRESENT=%s\n' "$( [[ -n "${agent_gh_token_value:-}" ]] && printf yes || printf no )";
+    printf 'AGENT_GH_TOKEN_COPY_PRESENT=%s\n' "$( [[ -n "${agent_gh_token_copy:-}" ]] && printf yes || printf no )";
+  } >>"$CALL_LOG.validation"
+  if [[ -n "${FAKE_GH_USER_FAIL:-}" ]]; then
+    printf '%s\n' "${FAKE_GH_USER_STDERR:-validation failed}" >&2
+    exit "${FAKE_GH_USER_EXIT:-1}"
+  fi
+  if [[ -n "${FAKE_GH_USER_STDERR_ON_SUCCESS:-}" ]]; then
+    printf '%s\n' "$FAKE_GH_USER_STDERR_ON_SUCCESS" >&2
+  fi
+  login="${FAKE_GH_USER_LOGIN:-}"
+  database_id="${FAKE_GH_USER_DATABASE_ID:-}"
+  if [[ -z "$login" ]]; then
+    case "$auth_token" in
+      *review*) login='pelway-review[bot]'; database_id="${database_id:-11}" ;;
+      *qa*) login='pelway-qa[bot]'; database_id="${database_id:-12}" ;;
+      *dev*) login='pelway-dev[bot]'; database_id="${database_id:-9}" ;;
+      *) login='unknown[bot]'; database_id="${database_id:-0}" ;;
+    esac
+  fi
+  printf '%s %s\n' "$login" "${database_id:-9}"
+  exit 0
 fi
 # FAKE_GH_HINT があれば、gh 2.105 の `gh event listen` の案内（実物の形）を警告・エラーの行と混ぜて
 # stderr に出し、stdout に本来の出力を出して FAKE_GH_EXIT で終わる（#596 の案内の除去の確認用）。
@@ -101,9 +144,19 @@ if [[ -n "${CALL_LOG:-}" ]]; then
 else
   log_file="$(cat "$test_root/current-call-log" 2>/dev/null || printf '%s\n' "$test_root/default-call.log")"
 fi
-{ printf 'GH_TOKEN=%s\n' "${GH_TOKEN:-}"; printf 'GH_CONFIG_DIR=%s\n' "${GH_CONFIG_DIR:-}"; printf 'GH_HOST=%s\n' "${GH_HOST:-}"; printf 'GH_ENTERPRISE_TOKEN=%s\n' "${GH_ENTERPRISE_TOKEN:-}"; printf 'GH_FORCE_TTY=%s\n' "${GH_FORCE_TTY:-}"; printf 'GH_PAGER=%s\n' "${GH_PAGER:-}"; printf 'PAGER=%s\n' "${PAGER:-}"; printf 'GH_NO_UPDATE_NOTIFIER=%s\n' "${GH_NO_UPDATE_NOTIFIER:-}"; printf 'GH_TELEMETRY=%s\n' "${GH_TELEMETRY:-}"; printf 'DO_NOT_TRACK=%s\n' "${DO_NOT_TRACK:-}"; printf 'ARGS=%s\n' "$*"; } >"$log_file"
-# review 名義は GH_CONFIG_DIR/hosts.yml でトークンを受け取る。環境の全体も残す
-[ -z "${GH_CONFIG_DIR:-}" ] || cat "$GH_CONFIG_DIR/hosts.yml" >"$log_file.hosts" 2>/dev/null || :
+{ printf 'GH_TOKEN=%s\n' "${GH_TOKEN:-}"; printf 'GH_CONFIG_DIR=%s\n' "${GH_CONFIG_DIR:-}"; printf 'XDG_CACHE_HOME=%s\n' "${XDG_CACHE_HOME:-}"; printf 'GH_HOST=%s\n' "${GH_HOST:-}"; printf 'GH_ENTERPRISE_TOKEN=%s\n' "${GH_ENTERPRISE_TOKEN:-}"; printf 'GH_FORCE_TTY=%s\n' "${GH_FORCE_TTY:-}"; printf 'GH_PAGER=%s\n' "${GH_PAGER:-}"; printf 'PAGER=%s\n' "${PAGER:-}"; printf 'GH_NO_UPDATE_NOTIFIER=%s\n' "${GH_NO_UPDATE_NOTIFIER:-}"; printf 'GH_TELEMETRY=%s\n' "${GH_TELEMETRY:-}"; printf 'DO_NOT_TRACK=%s\n' "${DO_NOT_TRACK:-}"; printf 'ARGS=%s\n' "$*"; } >"$log_file"
+# review 名義は GH_CONFIG_DIR/hosts.yml でトークンを受け取る。起動時点の mode も残す。
+# run view のログ cache は review ではこの一時ディレクトリの下に固定される。空でも書けることを
+# fixture 側で確かめるため、正しく隔離されたときだけ cache ファイルを作る。環境の全体も残す。
+if [[ -n "${GH_CONFIG_DIR:-}" && -e "$GH_CONFIG_DIR/hosts.yml" ]]; then
+  cat "$GH_CONFIG_DIR/hosts.yml" >"$log_file.hosts" 2>/dev/null || :
+  stat -c %a "$GH_CONFIG_DIR/hosts.yml" >"$log_file.hosts-mode" 2>/dev/null || :
+fi
+if [[ -n "${GH_CONFIG_DIR:-}" && "${XDG_CACHE_HOME:-}" == "$GH_CONFIG_DIR"/* ]] &&
+  mkdir -p "$XDG_CACHE_HOME/gh" 2>/dev/null &&
+  printf 'cache probe\n' >"$XDG_CACHE_HOME/gh/probe" 2>/dev/null; then
+  printf 'CACHE_PROBE=ok\n' >>"$log_file"
+fi
 env >"$log_file.env"
 # pr-size の例外の照会（#642）: 呼び出しを呼び出し先ファイルの指すログに追記し、応答ファイルを返す。
 # 環境変数は env -i で消毒されるゲートの中でも使えるよう、応答と失敗の指定はファイルに置く（#701）。
@@ -158,10 +211,32 @@ EOF
 #  IFS ホワイトスペースの詰めで読み取れないため種別を付ける）。
 cat >"$BIN/mktemp" <<EOF
 #!/usr/bin/env bash
-p="\$($REAL_MKTEMP "\$@")"
+# FAKE_MKTEMP_FAIL_FILE があるとき、ディレクトリでない作成（検証用の一時ファイルなど）を失敗させる。
+if [[ -n "\${FAKE_MKTEMP_FAIL_FILE:-}" && "\$*" != *-d* ]]; then
+  printf 'mktemp: cannot create temporary file\n' >&2
+  exit 1
+fi
+p="\$($REAL_MKTEMP "\$@")" || exit \$?
 if ((\$# == 0)); then kind=f; else kind="\${1#-}"; fi
 printf '%s\t%s\n' "\$kind" "\$p" >>"\${MKTEMP_LOG:-/dev/null}"
+# FAKE_MKTEMP_RO_DIR があるとき、作ったディレクトリを書き込み不可にする（hosts.yml を書けない経路の再現用）。
+if [[ -n "\${FAKE_MKTEMP_RO_DIR:-}" && "\$*" == *-d* ]]; then
+  '$REAL_CHMOD' 555 "\$p"
+fi
 printf '%s\n' "\$p"
+EOF
+
+# 偽の rm / sed: 本物に委譲する。FAKE_CHILD_ENV_LOG があるときは自分の環境を記録する。
+# 伏せ字前の値を持つ変数が子プロセスの環境に出ないことの oracle（#1231 round 4）。
+cat >"$BIN/rm" <<EOF
+#!/usr/bin/env bash
+[[ -z "\${FAKE_CHILD_ENV_LOG:-}" ]] || env >>"\$FAKE_CHILD_ENV_LOG.rm"
+exec '$REAL_RM' "\$@"
+EOF
+cat >"$BIN/sed" <<EOF
+#!/usr/bin/env bash
+[[ -z "\${FAKE_CHILD_ENV_LOG:-}" ]] || env >>"\$FAKE_CHILD_ENV_LOG.sed"
+exec '$REAL_SED' "\$@"
 EOF
 
 # 偽の chmod: FAKE_CHMOD_FAIL=1 のときだけ失敗する（app_token の subshell 途中終了の再現用）。
@@ -170,9 +245,19 @@ cat >"$BIN/chmod" <<EOF
 [[ -z "\${FAKE_CHMOD_FAIL:-}" ]] || exit 1
 exec '$REAL_CHMOD' "\$@"
 EOF
+
+# 偽の env: argv を記録して本物に委譲する。短命トークンが外部コマンド env の argv に
+# 載る実装へ戻ったときに検出するための oracle（#1231 round 3）。
+cat >"$BIN/env" <<EOF
+#!/usr/bin/env bash
+printf 'ARGS=%s\n' "\$*" >>"\${ENV_ARGS_LOG:-/dev/null}"
+exec '$REAL_ENV' "\$@"
+EOF
 chmod +x "$BIN"/*
 
 export PATH="$BIN:$PATH"
+ENV_ARGS_LOG="$ROOT/env-fixture.log" env FOO=bar true
+grep -qx 'ARGS=FOO=bar true' "$ROOT/env-fixture.log" 2>/dev/null || failures+=("env fixture: argv was not recorded")
 export PELWAY_AGENT_FNOX_CONFIG="$ROOT/agent-fnox.toml"
 export PELWAY_AGENT_FNOX_CONFIG_REVIEW="$ROOT/agent-fnox-review.toml"
 export FAKE_PELWAY_DEV_APP_ID=333
@@ -186,13 +271,22 @@ export FAKE_PELWAY_QA_APP_ID=555
 export FAKE_PELWAY_QA_INSTALLATION_ID=666
 export FAKE_PELWAY_QA_PRIVATE_KEY=qa-pem-body
 
+ENV_DEV_TOKEN=ghs_envdevtokenabcdef
+ENV_REVIEW_TOKEN=ghs_envreviewtokenabcdef
+ENV_QA_TOKEN=ghs_envqatokenabcdef
+
 # run <name> <args...>: CALL_LOG を新しくして agent-gh を実行し、出力を OUT、終了コードを RC に入れる。
 run() {
   local name="$1"
   shift
   export CALL_LOG="$ROOT/$name.log"
-  rm -f "$CALL_LOG" "$CALL_LOG.fnox-args" "$CALL_LOG.env" "$CALL_LOG.hosts"
-  OUT="$(bash "$SCRIPT" "$@" 2>&1)"
+  export ENV_ARGS_LOG="$CALL_LOG.env-argv"
+  rm -f "$CALL_LOG" "$CALL_LOG.fnox-args" "$CALL_LOG.env" "$CALL_LOG.hosts" "$CALL_LOG.validation" "$CALL_LOG.env-argv"
+  if [[ -n "${RUN_TIMEOUT:-}" ]]; then
+    OUT="$(timeout "$RUN_TIMEOUT" bash "$SCRIPT" "$@" 2>&1)"
+  else
+    OUT="$(bash "$SCRIPT" "$@" 2>&1)"
+  fi
   RC=$?
 }
 
@@ -201,18 +295,31 @@ expect_log() {
   grep -qF -- "$pattern" "$ROOT/$name.log" 2>/dev/null || failures+=("$name: log lacks '$pattern'")
 }
 
+# expect_no_token_in_env_argv <name> <secret>: fake env の argv に短命トークンが出ないことを確かめる。
+# 外部コマンド env を使わない実装ではログ自体が無いことがあるため、ログがある場合だけ中身を見る。
+expect_no_token_in_env_argv() {
+  local name="$1" secret="$2" log="$ROOT/$1.log.env-argv"
+  [[ ! -e "$log" ]] || ! grep -qF -- "$secret" "$log" 2>/dev/null ||
+    failures+=("$name: token reached external env argv")
+}
+
 # expect_review_auth <name>: review の gh がトークンを環境変数ではなく一時 GH_CONFIG_DIR/hosts.yml で受け取り、
 # 終了後に設定ディレクトリが消えたことを確かめる。
 expect_review_auth() {
-  local name="$1" log="$ROOT/$1.log" cfgdir v
+  local name="$1" secret="${2:-review-token}" log="$ROOT/$1.log" cfgdir cachedir v
+  [[ "$RC" == 0 ]] || failures+=("$name: exit $RC, want 0 ($OUT)")
   [[ "$(head -n1 "$log" 2>/dev/null)" == "GH_TOKEN=" ]] || failures+=("$name: GH_TOKEN in gh env")
   [[ -s "$log.env" ]] || failures+=("$name: gh env not recorded")
-  ! grep -qF -- 'review-token' "$log.env" 2>/dev/null || failures+=("$name: review token in gh env")
+  ! grep -qF -- "$secret" "$log.env" 2>/dev/null || failures+=("$name: review token in gh env")
   for v in GH_TOKEN GITHUB_TOKEN GH_ENTERPRISE_TOKEN GITHUB_ENTERPRISE_TOKEN; do
     ! grep -q "^$v=" "$log.env" 2>/dev/null || failures+=("$name: inherited $v reaches gh")
   done
-  grep -qF 'oauth_token: review-token' "$log.hosts" 2>/dev/null || failures+=("$name: hosts.yml lacks review token")
+  grep -qF "oauth_token: $secret" "$log.hosts" 2>/dev/null || failures+=("$name: hosts.yml lacks review token")
+  [[ "$(cat "$log.hosts-mode" 2>/dev/null)" == "600" ]] || failures+=("$name: hosts.yml mode not 600")
   cfgdir="$(sed -n 's/^GH_CONFIG_DIR=//p' "$log" 2>/dev/null | head -1)"
+  cachedir="$(sed -n 's/^XDG_CACHE_HOME=//p' "$log" 2>/dev/null | head -1)"
+  [[ -n "$cfgdir" && "$cachedir" == "$cfgdir/cache-home" ]] || failures+=("$name: XDG_CACHE_HOME not isolated")
+  grep -q '^CACHE_PROBE=ok$' "$log" 2>/dev/null || failures+=("$name: empty review cache not writable")
   [[ -n "$cfgdir" && ! -e "$cfgdir" ]] || failures+=("$name: GH_CONFIG_DIR left behind")
 }
 
@@ -557,7 +664,7 @@ run_help() {
 expect_no_calls() {
   local name="$1"
   local log="$ROOT/$name.log"
-  [[ ! -e "$log" && ! -e "$log.fnox-args" && ! -e "$log.token-args" ]] ||
+  [[ ! -e "$log" && ! -e "$log.fnox-args" && ! -e "$log.token-args" && ! -e "$log.validation" ]] ||
     failures+=("$name: fnox or gh was called")
 }
 
@@ -594,6 +701,352 @@ FAKE_PELWAY_DEV_GIT_EMAIL="" run missing_email_fails_closed dev git push
 [[ "$RC" == 3 ]] || failures+=("missing_email_fails_closed: exit $RC, want 3")
 [[ ! -e "$ROOT/missing_email_fails_closed.log" ]] || failures+=("missing_email_fails_closed: git was called")
 
+
+# --- env トークンプロバイダ（#1231）。fnox の秘密が空でも、注入した短命トークンで各ロールが動く ---
+FAKE_PELWAY_DEV_APP_ID='' FAKE_PELWAY_DEV_APP_INSTALLATION_ID='' FAKE_PELWAY_DEV_APP_KEY='' FAKE_PELWAY_DEV_GIT_EMAIL='' \
+  PELWAY_AGENT_TOKEN_PROVIDER='env' PELWAY_AGENT_TOKEN="$ENV_DEV_TOKEN" \
+  run env_dev_pr_view dev pr view 1231 --json number
+[[ "$RC" == 0 ]] || failures+=("env_dev_pr_view: exit $RC, want 0 ($OUT)")
+expect_log env_dev_pr_view "GH_TOKEN=$ENV_DEV_TOKEN"
+expect_log env_dev_pr_view "ARGS=pr view 1231 --json number"
+[[ ! -e "$ROOT/env_dev_pr_view.log.fnox-args" ]] || failures+=("env_dev_pr_view: fnox was called")
+grep -qF 'query=query { viewer { login databaseId } }' "$ROOT/env_dev_pr_view.log.validation" 2>/dev/null ||
+  failures+=("env_dev_pr_view: token role was not validated")
+grep -qx 'PELWAY_AGENT_TOKEN_PRESENT=no' "$ROOT/env_dev_pr_view.log.validation" 2>/dev/null ||
+  failures+=("env_dev_pr_view: injected token variable reached validation child")
+! grep -q '^PELWAY_AGENT_TOKEN=' "$ROOT/env_dev_pr_view.log.env" 2>/dev/null ||
+  failures+=("env_dev_pr_view: injected token variable reached target gh")
+[[ "$OUT" != *"$ENV_DEV_TOKEN"* ]] || failures+=("env_dev_pr_view: token printed")
+expect_no_token_in_env_argv env_dev_pr_view "$ENV_DEV_TOKEN"
+
+FAKE_PELWAY_DEV_APP_ID='' FAKE_PELWAY_DEV_APP_INSTALLATION_ID='' FAKE_PELWAY_DEV_APP_KEY='' FAKE_PELWAY_DEV_GIT_EMAIL='' \
+  PELWAY_AGENT_TOKEN_PROVIDER='env' PELWAY_AGENT_TOKEN="$ENV_DEV_TOKEN" \
+  run env_dev_git_fetch dev git fetch origin
+[[ "$RC" == 0 ]] || failures+=("env_dev_git_fetch: exit $RC, want 0 ($OUT)")
+expect_log env_dev_git_fetch "GH_TOKEN=$ENV_DEV_TOKEN"
+grep -qF -- 'fetch origin' "$ROOT/env_dev_git_fetch.log" 2>/dev/null ||
+  failures+=("env_dev_git_fetch: log lacks 'fetch origin'")
+! grep -qF -- '-c user.email=' "$ROOT/env_dev_git_fetch.log" 2>/dev/null ||
+  failures+=("env_dev_git_fetch: fetch required a git identity")
+[[ ! -e "$ROOT/env_dev_git_fetch.log.fnox-args" ]] || failures+=("env_dev_git_fetch: fnox was called")
+
+FAKE_PELWAY_DEV_GIT_EMAIL='' FAKE_GH_USER_DATABASE_ID=42 \
+  PELWAY_AGENT_TOKEN_PROVIDER='env' PELWAY_AGENT_TOKEN="$ENV_DEV_TOKEN" PELWAY_DEV_GIT_EMAIL='' \
+  run env_dev_git_commit_derived_email dev git commit -m x
+[[ "$RC" == 0 ]] || failures+=("env_dev_git_commit_derived_email: exit $RC, want 0 ($OUT)")
+grep -qF -- '-c user.email=42+pelway-dev[bot]@users.noreply.github.com' "$ROOT/env_dev_git_commit_derived_email.log" 2>/dev/null ||
+  failures+=("env_dev_git_commit_derived_email: validated app email not used")
+[[ ! -e "$ROOT/env_dev_git_commit_derived_email.log.fnox-args" ]] ||
+  failures+=("env_dev_git_commit_derived_email: fnox was called")
+
+PELWAY_AGENT_TOKEN_PROVIDER='env' PELWAY_AGENT_TOKEN="$ENV_DEV_TOKEN" PELWAY_DEV_GIT_EMAIL='wrong@example.com' \
+  run env_mismatched_git_email dev git commit -m x
+[[ "$RC" == 3 ]] || failures+=("env_mismatched_git_email: exit $RC, want 3")
+[[ ! -e "$ROOT/env_mismatched_git_email.log" ]] || failures+=("env_mismatched_git_email: git was called")
+
+PELWAY_AGENT_TOKEN_PROVIDER='env' PELWAY_AGENT_TOKEN="$ENV_DEV_TOKEN" \
+  PELWAY_DEV_GIT_EMAIL="9+pelway-dev[bot]@users.noreply.github.com" \
+  run env_dev_git_commit dev git commit -m x
+[[ "$RC" == 0 ]] || failures+=("env_dev_git_commit: exit $RC, want 0 ($OUT)")
+expect_log env_dev_git_commit "GH_TOKEN=$ENV_DEV_TOKEN"
+grep -qF -- '-c user.email=9+pelway-dev[bot]@users.noreply.github.com' "$ROOT/env_dev_git_commit.log" 2>/dev/null ||
+  failures+=("env_dev_git_commit: injected git email not used")
+
+printf '%s' "$ENV_DEV_TOKEN" >"$ROOT/injected-token"
+chmod 600 "$ROOT/injected-token"
+PELWAY_AGENT_TOKEN_PROVIDER='env' PELWAY_AGENT_TOKEN_FILE="$ROOT/injected-token" \
+  run env_dev_token_file dev pr view 1231 --json number
+[[ "$RC" == 0 ]] || failures+=("env_dev_token_file: exit $RC, want 0 ($OUT)")
+expect_log env_dev_token_file "GH_TOKEN=$ENV_DEV_TOKEN"
+grep -qx 'PELWAY_AGENT_TOKEN_FILE_PRESENT=no' "$ROOT/env_dev_token_file.log.validation" 2>/dev/null ||
+  failures+=("env_dev_token_file: token file variable reached validation child")
+[[ "$OUT" != *"$ENV_DEV_TOKEN"* ]] || failures+=("env_dev_token_file: token printed")
+! grep -q '^PELWAY_AGENT_TOKEN_FILE=' "$ROOT/env_dev_token_file.log.env" 2>/dev/null ||
+  failures+=("env_dev_token_file: token file variable reached target gh")
+! grep -qF -- "$ENV_DEV_TOKEN" "$ROOT/env_dev_token_file.log.validation" 2>/dev/null ||
+  failures+=("env_dev_token_file: token value in validation log")
+expect_no_token_in_env_argv env_dev_token_file "$ENV_DEV_TOKEN"
+
+# ファイル注入で dev git fetch が通る（#1231 分割 PR B の条件 (2)）。ファイルから読んだトークンが
+# git への受け渡しで失われていないことを確かめる
+PELWAY_AGENT_TOKEN_PROVIDER='env' PELWAY_AGENT_TOKEN_FILE="$ROOT/injected-token" \
+  run env_dev_token_file_git_fetch dev git fetch origin
+[[ "$RC" == 0 ]] || failures+=("env_dev_token_file_git_fetch: exit $RC, want 0 ($OUT)")
+expect_log env_dev_token_file_git_fetch "GH_TOKEN=$ENV_DEV_TOKEN"
+grep -qF -- 'fetch origin' "$ROOT/env_dev_token_file_git_fetch.log" 2>/dev/null ||
+  failures+=("env_dev_token_file_git_fetch: log lacks 'fetch origin'")
+[[ ! -e "$ROOT/env_dev_token_file_git_fetch.log.fnox-args" ]] || failures+=("env_dev_token_file_git_fetch: fnox was called")
+
+# ファイル注入で review が通る（#1231 分割 PR B の条件 (4)）。review ではトークンを対象 gh の
+# 環境に出さず、所有者だけが読める一時 hosts.yml で認証する
+printf '%s' "$ENV_REVIEW_TOKEN" >"$ROOT/injected-token-review"
+chmod 600 "$ROOT/injected-token-review"
+PELWAY_AGENT_TOKEN_PROVIDER='env' PELWAY_AGENT_TOKEN_FILE="$ROOT/injected-token-review" \
+  run env_review_token_file review pr view 1231 --json number --jq .number
+expect_review_auth env_review_token_file "$ENV_REVIEW_TOKEN"
+grep -qx 'GH_TOKEN_PRESENT=no' "$ROOT/env_review_token_file.log.validation" 2>/dev/null ||
+  failures+=("env_review_token_file: review validation used GH_TOKEN")
+grep -qx 'HOSTS_TOKEN_PRESENT=yes' "$ROOT/env_review_token_file.log.validation" 2>/dev/null ||
+  failures+=("env_review_token_file: review validation lacked hosts.yml token")
+grep -qx 'HOSTS_MODE=600' "$ROOT/env_review_token_file.log.validation" 2>/dev/null ||
+  failures+=("env_review_token_file: review validation hosts.yml mode not 600")
+grep -qx 'PELWAY_AGENT_TOKEN_FILE_PRESENT=no' "$ROOT/env_review_token_file.log.validation" 2>/dev/null ||
+  failures+=("env_review_token_file: token file variable reached validation child")
+! grep -qF -- "$ENV_REVIEW_TOKEN" "$ROOT/env_review_token_file.log.validation" 2>/dev/null ||
+  failures+=("env_review_token_file: token value in validation log")
+[[ "$OUT" != *"$ENV_REVIEW_TOKEN"* ]] || failures+=("env_review_token_file: token printed")
+expect_no_token_in_env_argv env_review_token_file "$ENV_REVIEW_TOKEN"
+
+chmod 644 "$ROOT/injected-token"
+PELWAY_AGENT_TOKEN_PROVIDER='env' PELWAY_AGENT_TOKEN_FILE="$ROOT/injected-token" \
+  run env_insecure_token_file dev pr view 1231 --json number
+[[ "$RC" == 3 ]] || failures+=("env_insecure_token_file: exit $RC, want 3")
+[[ ! -e "$ROOT/env_insecure_token_file.log" && ! -e "$ROOT/env_insecure_token_file.log.validation" ]] ||
+  failures+=("env_insecure_token_file: gh was called")
+chmod 600 "$ROOT/injected-token"
+
+mkfifo "$ROOT/injected-token-fifo"
+chmod 600 "$ROOT/injected-token-fifo"
+# 種類検査が無い実装では読み取りに成功し、この試験が落ちるように、FIFO へあらかじめデータを入れておく。
+# 読み書き両用の fd からデータを書いた後、同じ FIFO を読み取り専用でもう 1 つ開いてから読み書き両用の fd を
+# 閉じる。こうすると書き手が残らず、種類検査を外した実装の読み取り側はデータと EOF を受け取って先へ進む
+# （書き手を開いたままだと読み取りが終わらず、種類検査の無い実装でも試験が通ってしまう）。
+exec {fifo_writer}<>"$ROOT/injected-token-fifo"
+printf '%s' "$ENV_DEV_TOKEN" >&"$fifo_writer"
+exec {fifo_reader}<"$ROOT/injected-token-fifo"
+exec {fifo_writer}>&-
+PELWAY_AGENT_TOKEN_PROVIDER='env' PELWAY_AGENT_TOKEN_FILE="$ROOT/injected-token-fifo" \
+  run env_nonregular_token_file dev pr view 1231 --json number
+exec {fifo_reader}<&-
+[[ "$RC" == 3 ]] || failures+=("env_nonregular_token_file: exit $RC, want 3")
+[[ ! -e "$ROOT/env_nonregular_token_file.log" && ! -e "$ROOT/env_nonregular_token_file.log.validation" ]] ||
+  failures+=("env_nonregular_token_file: gh was called")
+grep -qF '通常ファイルで mode 0600 にしてください' <<<"$OUT" ||
+  failures+=("env_nonregular_token_file: stderr lacks the regular-file message ($OUT)")
+
+mkfifo "$ROOT/injected-token-writerless-fifo"
+chmod 600 "$ROOT/injected-token-writerless-fifo"
+RUN_TIMEOUT=10 PELWAY_AGENT_TOKEN_PROVIDER='env' PELWAY_AGENT_TOKEN_FILE="$ROOT/injected-token-writerless-fifo" \
+  run env_writerless_fifo_token_file dev pr view 1231 --json number
+[[ "$RC" == 3 ]] || failures+=("env_writerless_fifo_token_file: exit $RC, want 3")
+[[ ! -e "$ROOT/env_writerless_fifo_token_file.log" && ! -e "$ROOT/env_writerless_fifo_token_file.log.validation" ]] ||
+  failures+=("env_writerless_fifo_token_file: gh was called")
+
+# symlink のトークンファイルは O_NOFOLLOW で拒否する（#1231 round 4。同じ利用者の別の mode 0600 の
+# ファイルへの symlink をたどると、その中身をトークンとして送ってしまう）。O_NOFOLLOW を外した実装では
+# fstat が symlink をたどって種類と mode の検査を通り、検証と対象コマンドが呼ばれてこの試験が落ちる。
+printf '%s' "$ENV_DEV_TOKEN" >"$ROOT/injected-token-target"
+chmod 600 "$ROOT/injected-token-target"
+ln -s "$ROOT/injected-token-target" "$ROOT/injected-token-symlink"
+PELWAY_AGENT_TOKEN_PROVIDER='env' PELWAY_AGENT_TOKEN_FILE="$ROOT/injected-token-symlink" \
+  run env_symlink_token_file dev pr view 1231 --json number
+[[ "$RC" == 3 ]] || failures+=("env_symlink_token_file: exit $RC, want 3")
+[[ ! -e "$ROOT/env_symlink_token_file.log" && ! -e "$ROOT/env_symlink_token_file.log.validation" ]] ||
+  failures+=("env_symlink_token_file: gh was called")
+
+# トークンファイルの読み取り量の上限（#1231 round 4）: 4096 バイトを超える通常ファイルは mode 0600 でも拒否する
+python3 -c 'import sys; sys.stdout.write("a" * 4097)' >"$ROOT/injected-token-oversized"
+chmod 600 "$ROOT/injected-token-oversized"
+PELWAY_AGENT_TOKEN_PROVIDER='env' PELWAY_AGENT_TOKEN_FILE="$ROOT/injected-token-oversized" \
+  run env_oversized_token_file dev pr view 1231 --json number
+[[ "$RC" == 3 ]] || failures+=("env_oversized_token_file: exit $RC, want 3")
+[[ ! -e "$ROOT/env_oversized_token_file.log" && ! -e "$ROOT/env_oversized_token_file.log.validation" ]] ||
+  failures+=("env_oversized_token_file: gh was called")
+grep -qF '大きすぎます' <<<"$OUT" ||
+  failures+=("env_oversized_token_file: stderr lacks the size message ($OUT)")
+
+# 空のトークンファイルは拒否する。コマンド置換が末尾の改行を落とすことに頼らず、0 バイトと
+# 改行だけの 2 形で終了コード 3・検証も対象コマンドも呼ばないことを固定する
+: >"$ROOT/injected-token-empty"
+chmod 600 "$ROOT/injected-token-empty"
+PELWAY_AGENT_TOKEN_PROVIDER='env' PELWAY_AGENT_TOKEN_FILE="$ROOT/injected-token-empty" \
+  run env_empty_token_file dev pr view 1231 --json number
+[[ "$RC" == 3 ]] || failures+=("env_empty_token_file: exit $RC, want 3")
+[[ ! -e "$ROOT/env_empty_token_file.log" && ! -e "$ROOT/env_empty_token_file.log.validation" ]] ||
+  failures+=("env_empty_token_file: gh was called")
+
+printf '\n' >"$ROOT/injected-token-empty"
+PELWAY_AGENT_TOKEN_PROVIDER='env' PELWAY_AGENT_TOKEN_FILE="$ROOT/injected-token-empty" \
+  run env_newline_only_token_file dev pr view 1231 --json number
+[[ "$RC" == 3 ]] || failures+=("env_newline_only_token_file: exit $RC, want 3")
+[[ ! -e "$ROOT/env_newline_only_token_file.log" && ! -e "$ROOT/env_newline_only_token_file.log.validation" ]] ||
+  failures+=("env_newline_only_token_file: gh was called")
+
+# NUL を含むトークンファイルは python 側で拒否する（#1231 分割 PR B round 12）。Bash のコマンド置換は
+# NUL を捨てるため、python の NUL 検査を外した実装では変換後の値で検証が呼ばれてこの試験が落ちる
+printf 'part1\0part2' >"$ROOT/injected-token-nul"
+chmod 600 "$ROOT/injected-token-nul"
+PELWAY_AGENT_TOKEN_PROVIDER='env' PELWAY_AGENT_TOKEN_FILE="$ROOT/injected-token-nul" \
+  run env_nul_token_file dev pr view 1231 --json number
+[[ "$RC" == 3 ]] || failures+=("env_nul_token_file: exit $RC, want 3")
+[[ ! -e "$ROOT/env_nul_token_file.log" && ! -e "$ROOT/env_nul_token_file.log.validation" ]] ||
+  failures+=("env_nul_token_file: gh was called")
+grep -qF 'NUL' <<<"$OUT" ||
+  failures+=("env_nul_token_file: stderr lacks the NUL message ($OUT)")
+
+# 検証の準備に失敗したときも終了コード 3 で、対象コマンドも検証も呼ばない（#1231 round 4）
+FAKE_MKTEMP_FAIL_FILE=1 PELWAY_AGENT_TOKEN_PROVIDER='env' PELWAY_AGENT_TOKEN="$ENV_DEV_TOKEN" \
+  run env_validation_mktemp_failed dev pr view 1231 --json number
+[[ "$RC" == 3 ]] || failures+=("env_validation_mktemp_failed: exit $RC, want 3")
+[[ ! -e "$ROOT/env_validation_mktemp_failed.log" && ! -e "$ROOT/env_validation_mktemp_failed.log.validation" ]] ||
+  failures+=("env_validation_mktemp_failed: gh was called")
+grep -qF '検証用の一時ファイルを作れません' <<<"$OUT" ||
+  failures+=("env_validation_mktemp_failed: stderr lacks the mktemp message ($OUT)")
+
+FAKE_MKTEMP_RO_DIR=1 PELWAY_AGENT_TOKEN_PROVIDER='env' PELWAY_AGENT_TOKEN="$ENV_REVIEW_TOKEN" \
+  run env_review_hosts_unwritable review pr view 1
+[[ "$RC" == 3 ]] || failures+=("env_review_hosts_unwritable: exit $RC, want 3")
+[[ ! -e "$ROOT/env_review_hosts_unwritable.log" && ! -e "$ROOT/env_review_hosts_unwritable.log.validation" ]] ||
+  failures+=("env_review_hosts_unwritable: gh was called")
+grep -qF 'hosts.yml を書けません' <<<"$OUT" ||
+  failures+=("env_review_hosts_unwritable: stderr lacks the hosts.yml message ($OUT)")
+
+# 秘密を保持する変数に呼び出し元の export 属性が残っていても、伏せ字前の値が子プロセスの
+# 環境に出ないこと（#1231 round 4）。rm（検証診断の後始末）と sed（伏せ字）の環境を記録し、
+# トークンの値が入らないことを確かめる。
+line=caller-seed v=caller-seed validation_stderr_first=caller-seed token=caller-seed \
+  key=caller-seed value=caller-seed response=caller-seed agent_gh_token_value=caller-seed \
+  FAKE_CHILD_ENV_LOG="$ROOT/env_validation_export_attrs.child-env" \
+  FAKE_GH_USER_FAIL=1 FAKE_GH_USER_STDERR="bad credentials $ENV_DEV_TOKEN" \
+  PELWAY_AGENT_TOKEN_PROVIDER='env' PELWAY_AGENT_TOKEN="$ENV_DEV_TOKEN" \
+  run env_validation_export_attrs dev pr view 1231 --json number
+[[ "$RC" == 3 ]] || failures+=("env_validation_export_attrs: exit $RC, want 3")
+[[ ! -e "$ROOT/env_validation_export_attrs.log" ]] || failures+=("env_validation_export_attrs: target gh was called")
+[[ "$OUT" != *"$ENV_DEV_TOKEN"* ]] || failures+=("env_validation_export_attrs: token printed")
+[[ -e "$ROOT/env_validation_export_attrs.child-env.rm" ]] ||
+  failures+=("env_validation_export_attrs: rm env was not recorded")
+[[ -e "$ROOT/env_validation_export_attrs.child-env.sed" ]] ||
+  failures+=("env_validation_export_attrs: sed env was not recorded")
+# ハーネスが渡す FAKE_GH_USER_STDERR・PELWAY_AGENT_TOKEN にはトークンが入るため、漏洩を確かめるのは
+# 伏せ字前の値を持つ内部変数の行に絞る。export 属性が残る実装だと、rm には validation_stderr_first、
+# sed には mask_secret_line のループ変数 v がトークン入りで届く。
+leak_re='^(line|v|validation_stderr_first|agent_gh_validation|agent_gh_validation_first|agent_gh_token_value|token|key|value|response|err_first)=.*'"$ENV_DEV_TOKEN"
+! grep -qE -- "$leak_re" "$ROOT/env_validation_export_attrs.child-env.rm" 2>/dev/null ||
+  failures+=("env_validation_export_attrs: token in rm environment")
+! grep -qE -- "$leak_re" "$ROOT/env_validation_export_attrs.child-env.sed" 2>/dev/null ||
+  failures+=("env_validation_export_attrs: token in sed environment")
+
+PELWAY_AGENT_TOKEN_PROVIDER='env' PELWAY_AGENT_TOKEN="$ENV_DEV_TOKEN" PELWAY_AGENT_TOKEN_FILE="$ROOT/injected-token" \
+  run env_ambiguous_token_source dev pr view 1231 --json number
+[[ "$RC" == 3 ]] || failures+=("env_ambiguous_token_source: exit $RC, want 3")
+[[ ! -e "$ROOT/env_ambiguous_token_source.log" && ! -e "$ROOT/env_ambiguous_token_source.log.validation" ]] ||
+  failures+=("env_ambiguous_token_source: gh was called")
+
+PELWAY_AGENT_TOKEN_PROVIDER='env' run env_missing_token dev pr view 1231 --json number
+[[ "$RC" == 3 ]] || failures+=("env_missing_token: exit $RC, want 3")
+[[ ! -e "$ROOT/env_missing_token.log" && ! -e "$ROOT/env_missing_token.log.validation" ]] ||
+  failures+=("env_missing_token: gh was called")
+
+# 未知の provider は終了コード 3 で拒否し、fnox に黙って切り替えない（#1231 分割 PR A round 2。
+# fnox へのフォールバックに戻る実装では fnox が呼ばれてこの試験が落ちる）
+PELWAY_AGENT_TOKEN_PROVIDER='Env' PELWAY_AGENT_TOKEN="$ENV_DEV_TOKEN" \
+  run env_unknown_provider dev pr view 1231 --json number
+[[ "$RC" == 3 ]] || failures+=("env_unknown_provider: exit $RC, want 3")
+expect_no_calls env_unknown_provider
+
+PELWAY_AGENT_TOKEN_PROVIDER='env' PELWAY_AGENT_TOKEN="$ENV_REVIEW_TOKEN" \
+  run env_role_mismatch dev pr view 1231 --json number
+[[ "$RC" == 3 ]] || failures+=("env_role_mismatch: exit $RC, want 3")
+[[ ! -e "$ROOT/env_role_mismatch.log" ]] || failures+=("env_role_mismatch: target gh was called")
+grep -qF 'query=query { viewer { login databaseId } }' "$ROOT/env_role_mismatch.log.validation" 2>/dev/null ||
+  failures+=("env_role_mismatch: validation was not attempted")
+[[ "$OUT" != *"$ENV_REVIEW_TOKEN"* ]] || failures+=("env_role_mismatch: token printed")
+
+FAKE_GH_USER_FAIL=1 FAKE_GH_USER_STDERR="bad credentials $ENV_DEV_TOKEN"   PELWAY_AGENT_TOKEN_PROVIDER='env' PELWAY_AGENT_TOKEN="$ENV_DEV_TOKEN" \
+  run env_validation_failed dev pr view 1231 --json number
+[[ "$RC" == 3 ]] || failures+=("env_validation_failed: exit $RC, want 3")
+[[ ! -e "$ROOT/env_validation_failed.log" ]] || failures+=("env_validation_failed: target gh was called")
+[[ "$OUT" != *"$ENV_DEV_TOKEN"* ]] || failures+=("env_validation_failed: token printed")
+[[ "$OUT" == *'<秘密>'* || "$OUT" == *'gh?_<秘密>'* ]] || failures+=("env_validation_failed: token was not masked: $OUT")
+
+# GraphQL が終了コード 0 で正しい login を返しても databaseId が数値でなければ、作者メールを
+# 検証済みの App から導けないため終了コード 3 で拒否する（#1231 分割 PR A round 3。
+# scripts/agent-gh の数値検査を外すと対象コマンドが呼ばれてこの試験が落ちる）
+FAKE_GH_USER_DATABASE_ID='null' \
+  PELWAY_AGENT_TOKEN_PROVIDER='env' PELWAY_AGENT_TOKEN="$ENV_DEV_TOKEN" \
+  run env_validation_bad_database_id dev pr view 1231 --json number
+[[ "$RC" == 3 ]] || failures+=("env_validation_bad_database_id: exit $RC, want 3")
+[[ ! -e "$ROOT/env_validation_bad_database_id.log" ]] || failures+=("env_validation_bad_database_id: target gh was called")
+grep -qF 'query=query { viewer { login databaseId } }' "$ROOT/env_validation_bad_database_id.log.validation" 2>/dev/null ||
+  failures+=("env_validation_bad_database_id: validation was not attempted")
+
+FAKE_GH_USER_STDERR_ON_SUCCESS='debug: validation warning before result' \
+  PELWAY_AGENT_TOKEN_PROVIDER='env' PELWAY_AGENT_TOKEN="$ENV_DEV_TOKEN" \
+  run env_validation_success_stderr dev pr view 1231 --json number
+[[ "$RC" == 0 ]] || failures+=("env_validation_success_stderr: exit $RC, want 0 ($OUT)")
+expect_log env_validation_success_stderr "ARGS=pr view 1231 --json number"
+grep -qF 'query=query { viewer { login databaseId } }' "$ROOT/env_validation_success_stderr.log.validation" 2>/dev/null ||
+  failures+=("env_validation_success_stderr: validation was not attempted")
+
+FAKE_GH_USER_FAIL=1 \
+  PELWAY_AGENT_TOKEN_PROVIDER='env' PELWAY_AGENT_TOKEN="$ENV_REVIEW_TOKEN" \
+  run env_review_validation_failed review pr view 1231 --json number --jq .number
+[[ "$RC" == 3 ]] || failures+=("env_review_validation_failed: exit $RC, want 3")
+[[ ! -e "$ROOT/env_review_validation_failed.log" ]] || failures+=("env_review_validation_failed: target gh was called")
+grep -qF 'query=query { viewer { login databaseId } }' "$ROOT/env_review_validation_failed.log.validation" 2>/dev/null ||
+  failures+=("env_review_validation_failed: validation was not attempted")
+grep -qx 'GH_TOKEN_PRESENT=no' "$ROOT/env_review_validation_failed.log.validation" 2>/dev/null ||
+  failures+=("env_review_validation_failed: review validation used GH_TOKEN")
+grep -qx 'HOSTS_TOKEN_PRESENT=yes' "$ROOT/env_review_validation_failed.log.validation" 2>/dev/null ||
+  failures+=("env_review_validation_failed: review validation lacked hosts.yml token")
+grep -qx 'HOSTS_MODE=600' "$ROOT/env_review_validation_failed.log.validation" 2>/dev/null ||
+  failures+=("env_review_validation_failed: review validation hosts.yml mode not 600")
+
+FAKE_GH_USER_FAIL=1 \
+  PELWAY_AGENT_TOKEN_PROVIDER='env' PELWAY_AGENT_TOKEN="$ENV_QA_TOKEN" \
+  run env_qa_validation_failed qa issue view 703 --json body --jq .body
+[[ "$RC" == 3 ]] || failures+=("env_qa_validation_failed: exit $RC, want 3")
+[[ ! -e "$ROOT/env_qa_validation_failed.log" ]] || failures+=("env_qa_validation_failed: target gh was called")
+grep -qF 'query=query { viewer { login databaseId } }' "$ROOT/env_qa_validation_failed.log.validation" 2>/dev/null ||
+  failures+=("env_qa_validation_failed: validation was not attempted")
+grep -qx 'GH_TOKEN_PRESENT=yes' "$ROOT/env_qa_validation_failed.log.validation" 2>/dev/null ||
+  failures+=("env_qa_validation_failed: qa validation lacked GH_TOKEN")
+
+PELWAY_AGENT_TOKEN_PROVIDER='env' PELWAY_AGENT_TOKEN="$ENV_DEV_TOKEN" \
+  run env_dev_rejects_git_ref_create dev api repos/hatai/Pelway/git/refs -X POST --input /dev/null
+[[ "$RC" == 2 ]] || failures+=("env_dev_rejects_git_ref_create: exit $RC, want 2")
+expect_no_calls env_dev_rejects_git_ref_create
+
+PELWAY_AGENT_TOKEN_PROVIDER='env' PELWAY_AGENT_TOKEN="$ENV_DEV_TOKEN" \
+  run env_dev_rejects_graphql_mutation dev api graphql -f query='mutation { createCommitOnBranch(input: {}) { commit { oid } } }'
+[[ "$RC" == 2 ]] || failures+=("env_dev_rejects_graphql_mutation: exit $RC, want 2")
+expect_no_calls env_dev_rejects_graphql_mutation
+
+agent_env_token='preexisting' agent_gh_token_value='preexisting' agent_gh_token_copy='preexisting' token='inherited' \
+  PELWAY_AGENT_TOKEN_PROVIDER='env' PELWAY_AGENT_TOKEN="$ENV_REVIEW_TOKEN" \
+  run env_review_pr_view review pr view 1231 --json number --jq .number
+expect_review_auth env_review_pr_view "$ENV_REVIEW_TOKEN"
+grep -qx 'GH_TOKEN_PRESENT=no' "$ROOT/env_review_pr_view.log.validation" 2>/dev/null ||
+  failures+=("env_review_pr_view: review validation used GH_TOKEN")
+grep -qx 'HOSTS_TOKEN_PRESENT=yes' "$ROOT/env_review_pr_view.log.validation" 2>/dev/null ||
+  failures+=("env_review_pr_view: review validation lacked hosts.yml token")
+grep -qx 'HOSTS_MODE=600' "$ROOT/env_review_pr_view.log.validation" 2>/dev/null ||
+  failures+=("env_review_pr_view: review validation hosts.yml mode not 600")
+grep -qx 'AGENT_GH_TOKEN_VALUE_PRESENT=no' "$ROOT/env_review_pr_view.log.validation" 2>/dev/null ||
+  failures+=("env_review_pr_view: agent_gh_token_value reached validation child")
+grep -qx 'AGENT_GH_TOKEN_COPY_PRESENT=no' "$ROOT/env_review_pr_view.log.validation" 2>/dev/null ||
+  failures+=("env_review_pr_view: agent_gh_token_copy reached validation child")
+for v in agent_env_token agent_gh_token_value agent_gh_token_copy token; do
+  ! grep -q "^$v=" "$ROOT/env_review_pr_view.log.env" 2>/dev/null ||
+    failures+=("env_review_pr_view: $v reaches target gh")
+done
+expect_log env_review_pr_view "ARGS=pr view 1231 --json number --jq .number"
+[[ ! -e "$ROOT/env_review_pr_view.log.fnox-args" ]] || failures+=("env_review_pr_view: fnox was called")
+expect_no_token_in_env_argv env_review_pr_view "$ENV_REVIEW_TOKEN"
+
+PELWAY_AGENT_FNOX_CONFIG='' PELWAY_AGENT_TOKEN_PROVIDER='env' PELWAY_AGENT_TOKEN="$ENV_QA_TOKEN" \
+  run env_qa_issue_view qa issue view 703 --json body --jq .body
+[[ "$RC" == 0 ]] || failures+=("env_qa_issue_view: exit $RC, want 0 ($OUT)")
+expect_log env_qa_issue_view "GH_TOKEN=$ENV_QA_TOKEN"
+expect_log env_qa_issue_view "ARGS=issue view 703 --json body --jq .body --repo hatai/Pelway"
+[[ ! -e "$ROOT/env_qa_issue_view.log.fnox-args" ]] || failures+=("env_qa_issue_view: fnox was called")
+expect_no_token_in_env_argv env_qa_issue_view "$ENV_QA_TOKEN"
+
+PELWAY_AGENT_TOKEN_PROVIDER='env' PELWAY_AGENT_TOKEN="$ENV_QA_TOKEN" \
+  run env_qa_rejects_api_jq_env qa api repos/hatai/Pelway/issues/1/comments --jq 'env.GH_TOKEN'
+[[ "$RC" == 2 ]] || failures+=("env_qa_rejects_api_jq_env: exit $RC, want 2")
+expect_no_calls env_qa_rejects_api_jq_env
+
 # \uXXXX のエスケープが残った引数は、fnox・gh・git のどれも呼ばず終了コード 5 で止める。
 # ハーネス層で非 ASCII が潰れた状態で届く引数をそのまま流すと壊れた文字列が確定するため。
 run unicode_guard_dev dev issue create --title 'x\u30b9y'
@@ -622,7 +1075,8 @@ run unicode_guard_capital_u dev pr list --search 'a\U3042'
 [[ "$RC" == 0 ]] || failures+=("unicode_guard_capital_u: exit $RC, want 0")
 expect_log unicode_guard_capital_u 'ARGS=pr list --search a\U3042'
 
-# Issue #305: review ロールはファイル入力と GET 以外の api をトークン発行前に拒否する。
+# Issue #305/#295: review ロールは許可した読み取り系（＋レビュー投稿の pr review）だけを通し、
+# ファイル入力・GET 以外の api・許可外のサブコマンド・git はトークン発行前に拒否する。
 run review_gh_api_get review api -X GET /rate_limit
 expect_review_auth review_gh_api_get
 expect_log review_gh_api_get "ARGS=api -X GET /rate_limit"
@@ -630,6 +1084,51 @@ expect_log review_gh_api_get "ARGS=api -X GET /rate_limit"
 run review_gh_api_paginate review api --paginate repos/hatai/Pelway/pulls/1/reviews --jq '.[].id'
 expect_review_auth review_gh_api_paginate
 expect_log review_gh_api_paginate "ARGS=api --paginate repos/hatai/Pelway/pulls/1/reviews --jq .[].id"
+
+run review_gh_issue_view review issue view 295 --json title --jq .title
+expect_review_auth review_gh_issue_view
+expect_log review_gh_issue_view "ARGS=issue view 295 --json title --jq .title"
+
+run review_gh_issue_view_repo review issue --repo hatai/Pelway view 295 --json title
+expect_review_auth review_gh_issue_view_repo
+expect_log review_gh_issue_view_repo "ARGS=issue --repo hatai/Pelway view 295 --json title"
+
+run review_gh_pr_view review pr view 1073 --json title --jq .title
+expect_review_auth review_gh_pr_view
+expect_log review_gh_pr_view "ARGS=pr view 1073 --json title --jq .title"
+
+run review_gh_pr_view_repo review pr --repo hatai/Pelway view 1073 --json title
+expect_review_auth review_gh_pr_view_repo
+expect_log review_gh_pr_view_repo "ARGS=pr --repo hatai/Pelway view 1073 --json title"
+
+run review_gh_pr_diff review pr diff 1073 --name-only
+expect_review_auth review_gh_pr_diff
+expect_log review_gh_pr_diff "ARGS=pr diff 1073 --name-only"
+
+run review_gh_pr_checks review pr checks 1073 --required
+expect_review_auth review_gh_pr_checks
+expect_log review_gh_pr_checks "ARGS=pr checks 1073 --required"
+
+run review_gh_run_list review run list --limit 1
+expect_review_auth review_gh_run_list
+expect_log review_gh_run_list "ARGS=run list --limit 1"
+
+# run list の -w は --workflow（ブラウザー起動ではない）なので許す。
+run review_gh_run_list_workflow_short review run list -w verify --limit 1
+expect_review_auth review_gh_run_list_workflow_short
+expect_log review_gh_run_list_workflow_short "ARGS=run list -w verify --limit 1"
+
+run review_gh_pr_checks_watch review pr checks 1073 --required --watch --interval 30
+expect_review_auth review_gh_pr_checks_watch
+expect_log review_gh_pr_checks_watch "ARGS=pr checks 1073 --required --watch --interval 30"
+
+run review_gh_run_view review run view 123 --log-failed
+expect_review_auth review_gh_run_view
+expect_log review_gh_run_view "ARGS=run view 123 --log-failed"
+
+run review_gh_run_view_repo review run -Rhatai/Pelway view 123 --log-failed
+expect_review_auth review_gh_run_view_repo
+expect_log review_gh_run_view_repo "ARGS=run -Rhatai/Pelway view 123 --log-failed"
 
 run review_gh_pr_review_stdin review pr review 1 --request-changes --body-file -
 expect_review_auth review_gh_pr_review_stdin
@@ -651,6 +1150,7 @@ review_deny() {
   expect_no_calls "$name"
 }
 
+review_deny review_no_args
 review_deny review_api_input api --input /tmp/body.json /x
 review_deny review_api_field api -F 'key=@/etc/passwd' /x
 review_deny review_api_field_long api --field 'key=@/etc/passwd' /x
@@ -663,6 +1163,7 @@ review_deny review_api_cluster_x api -iX PATCH /x
 review_deny review_api_cluster_f api -iftitle=x /x
 review_deny review_api_unknown_long api --nonexistent /x
 review_deny review_api_method_override api -H 'X-HTTP-Method-Override: PATCH' /x
+review_deny review_api_hostname api --hostname example.com /
 review_deny review_pr_review_file pr review 1 --approve --body-file /tmp/secret.md
 review_deny review_pr_review_file_eq pr review 1 --approve --body-file=/tmp/secret.md
 review_deny review_pr_review_short_file pr review 1 --approve -F /tmp/secret.md
@@ -673,21 +1174,81 @@ review_deny review_pr_review_repo_short pr -R hatai/Pelway review 1 --approve --
 review_deny review_pr_review_repo_attached pr -Rhatai/Pelway review 1 --approve --body-file /tmp/secret.md
 # subcommand の前に来る分からないフラグは拒否側に倒す
 review_deny review_pr_unknown_flag_before pr --verbose review 1 --approve --body-file -
-# pr review 以外のサブコマンドでも、ローカルファイルを読む形は拒否する（#305 round 2）
-review_deny review_pr_comment_file pr comment 932 --body-file /tmp/secret.md
-review_deny review_pr_edit_file pr edit 932 --body-file /tmp/secret.md
-review_deny review_issue_comment_file issue comment 1 --body-file /tmp/secret.md
-review_deny review_pr_comment_short_file pr comment 932 -F /tmp/secret.md
-review_deny review_pr_comment_cluster_file pr comment 932 -aF/tmp/secret.md
-review_deny review_pr_create_input pr create --input /tmp/secret.md
+# 閲覧系は必要な引数の正の許可リストで検査する。ブラウザー起動の --web / -w、
+# 束ね書きに紛れた -w、端末制御を有効にする指定、知らないフラグ、値のないフラグは
+# トークン発行前に拒否する。
+review_deny review_issue_view_web issue view 295 --web
+review_deny review_issue_view_web_short issue view 295 -w
+review_deny review_issue_view_web_cluster issue view 295 -cw
+review_deny review_pr_view_web pr view 1073 --web
+review_deny review_pr_view_web_short pr view 1073 -w
+review_deny review_pr_diff_web pr diff 1073 --web
+review_deny review_pr_diff_web_short pr diff 1073 -w
+review_deny review_pr_diff_escape pr diff 1073 --allow-escape-sequences
+review_deny review_pr_checks_web pr checks 1073 --web
+review_deny review_pr_checks_web_short pr checks 1073 -w
+review_deny review_pr_checks_web_cluster pr checks 1073 -wi 30
+review_deny review_run_view_web run view 123 --web
+review_deny review_run_view_web_short run view 123 -w
+review_deny review_pr_view_unknown_flag pr view 1073 --future-flag x
+review_deny review_run_view_missing_value run view 123 --job
+# CSV の区切りをまたいだ未知の長名（例: jq,json）は、許可リストの単一要素ではないため拒否する。
+review_deny review_issue_view_comma_long issue view 295 --jq,json .title
+review_deny review_pr_view_comma_long pr view 1073 --jq,json .title
+review_deny review_pr_diff_comma_long pr diff 1073 --exclude,repo README.md
+review_deny review_pr_checks_comma_long pr checks 1073 --interval,jq 30
+review_deny review_pr_checks_comma_bool pr checks 1073 --required,watch=true
+review_deny review_run_list_comma_long_eq run list --json,limit=1
+review_deny review_run_view_comma_long run view 123 --jq,json .databaseId
+
+# 許可したサブコマンドでも、ローカルファイルを読む形は拒否する（#305 round 2）
+review_deny review_pr_view_input pr view 1 --input=/tmp/secret.md
+review_deny review_issue_view_body_file issue view 1 --body-file /tmp/secret.md
 review_deny review_run_view_input run view --input=/tmp/secret.md
 # pr review の知らない長いオプションは通さない（正の許可リスト）
 review_deny review_pr_review_unknown_long pr review 1 --approve --future-file-flag /tmp/secret.md
 
-# ファイルを読まない形はサブコマンドを問わず通る
-run review_gh_pr_comment_text review pr comment 932 --body hello
-expect_review_auth review_gh_pr_comment_text
-expect_log review_gh_pr_comment_text "ARGS=pr comment 932 --body hello"
+# git は読み取り系に見える形も含めてすべて拒否する
+review_deny review_git_plain git status
+review_deny review_git_readonly_log git log --oneline -1
+review_deny review_git_readonly_show git show HEAD
+review_deny review_git_readonly_diff git diff HEAD
+review_deny review_git_readonly_grep git grep pattern HEAD
+review_deny review_git_readonly_blame git blame scripts/agent-gh
+review_deny review_git_ls_remote git ls-remote origin
+review_deny review_git_fetch git fetch origin main
+review_deny review_git_global_config git -c core.pager=cat log -1
+
+# 許可リストに無い gh のサブコマンドは、読み取り系に見える形も書き込み系も拒否する
+review_deny review_pr_list pr list
+review_deny review_pr_checkout pr checkout 932
+review_deny review_pr_comment_text pr comment 932 --body hello
+review_deny review_pr_comment_file pr comment 932 --body-file /tmp/secret.md
+review_deny review_pr_create_text pr create --title x --body y
+review_deny review_pr_create_input pr create --input /tmp/secret.md
+review_deny review_pr_edit_text pr edit 932 --title x
+review_deny review_pr_edit_file pr edit 932 --body-file /tmp/secret.md
+review_deny review_pr_merge pr merge 932
+review_deny review_pr_close pr close 932
+review_deny review_issue_list issue list
+review_deny review_issue_comment_text issue comment 1 --body hello
+review_deny review_issue_comment_file issue comment 1 --body-file /tmp/secret.md
+review_deny review_issue_edit_text issue edit 1 --title x
+review_deny review_issue_repo_inject issue --repo hatai/Pelway comment 1 --body hello
+review_deny review_run_download run download 123
+review_deny review_run_repo_inject run --repo hatai/Pelway download 123
+review_deny review_run_rerun run rerun 123
+review_deny review_run_cancel run cancel 123
+review_deny review_run_delete run delete 123
+review_deny review_run_watch run watch 123
+review_deny review_repo_view repo view hatai/Pelway
+review_deny review_repo_clone repo clone hatai/Pelway /tmp/x
+review_deny review_auth_status auth status
+review_deny review_release_list release list
+review_deny review_alias_list alias list
+# まとめ書きの短いオプションに紛れたファイル指定も、許可外サブコマンドと同じく通さない
+review_deny review_pr_comment_short_file pr comment 932 -F /tmp/secret.md
+review_deny review_pr_comment_cluster_file pr comment 932 -aF/tmp/secret.md
 
 run review_gh_pr_review_repo_stdin review pr --repo hatai/Pelway review 1 --approve --body-file -
 expect_review_auth review_gh_pr_review_repo_stdin
@@ -1392,18 +1953,27 @@ RC=$?
 [[ "$(cat "$PUSH_DIR/hook-mark" 2>/dev/null)" == "$(cd "$PUSH_DIR/shared/precheck" && pwd -P)" ]] || failures+=("cdpath_orig_hook: original pre-push did not reach the CDPATH dir")
 [[ "$(remote_ref agent/cdpath_hook)" == "$(work_git rev-parse HEAD)" ]] || failures+=("cdpath_orig_hook: remote ref not updated")
 
-# 6. review の push も同じ確認を通る。正しい名義は pelway-review[bot]。
+# 6. review では git をすべて拒否する。push 形も fnox / gh / git を呼ばず、remote は変わらない。
+# 本物の git に委譲する前に呼び出しを記録する wrapper を使い、拒否が git 起動より前にあることも確かめる。
 setup_push_repo review_push
 (cd "$PUSH_DIR/work" && as 'pelway-review[bot]' commit -q --allow-empty -m r1)
-PELWAY_AGENT_SKIP_RESIGN=1 push_run review_push review git push -u origin HEAD
-[[ "$RC" == 0 ]] || failures+=("review_push: exit $RC, want 0: $OUT")
-before="$(remote_ref agent/review_push)"
-[[ "$before" == "$(work_git rev-parse HEAD)" ]] || failures+=("review_push: remote ref not updated")
-(cd "$PUSH_DIR/work" && as 'pelway-dev[bot]' commit -q --allow-empty -m r2)
-PELWAY_AGENT_SKIP_RESIGN=1 push_run review_push_block review git push
-[[ "$RC" != 0 ]] || failures+=("review_push_block: exit 0, want non-zero")
-[[ "$(remote_ref agent/review_push)" == "$before" ]] || failures+=("review_push_block: remote ref changed")
-[[ "$OUT" == *"pelway-review[bot]"* && "$OUT" == *"author=pelway-dev[bot]"* ]] || failures+=("review_push_block: stderr lacks identity: $OUT")
+LOGGITBIN="$ROOT/loggit-bin"
+mkdir -p "$LOGGITBIN"
+cat >"$LOGGITBIN/git" <<'EOF'
+#!/usr/bin/env bash
+{ printf 'GH_TOKEN=%s\n' "${GH_TOKEN:-}"; printf 'ARGS=%s\n' "$*"; } >>"$CALL_LOG"
+exec __REAL_GIT__ "$@"
+EOF
+sed -i "s|__REAL_GIT__|$REAL_GIT|" "$LOGGITBIN/git"
+chmod +x "$LOGGITBIN/git"
+export CALL_LOG="$ROOT/review_push_denied.log"
+rm -f "$CALL_LOG" "$CALL_LOG.fnox-args" "$CALL_LOG.token-args"
+OUT="$(cd "$PUSH_DIR/work" && PELWAY_AGENT_SKIP_RESIGN=1 PATH="$LOGGITBIN:$RGBIN:$PATH" bash "$SCRIPT" review git push -u origin HEAD 2>&1)"
+RC=$?
+[[ "$RC" == 7 ]] || failures+=("review_push_denied: exit $RC, want 7")
+[[ "$OUT" == *"git は使えません"* ]] || failures+=("review_push_denied: stderr lacks guidance: $OUT")
+[[ -z "$(remote_ref agent/review_push)" ]] || failures+=("review_push_denied: remote ref created")
+expect_no_calls review_push_denied
 
 # --- shell 起動時の環境注入（#701）。BASH_ENV が一時フックを差し替えても名義確認を外せない ---
 setup_push_repo shell_env
@@ -1450,6 +2020,14 @@ RC=$?
 [[ "$RC" != 0 ]] || failures+=("shell_env_gate_block: exit 0, want non-zero")
 [[ "$(remote_ref agent/shell_env_gate)" == "$before_gate" ]] || failures+=("shell_env_gate_block: remote ref changed")
 [[ "$OUT" == *'verify が通った木の印を確認できません'* ]] || failures+=("shell_env_gate_block: not stopped by the verify gate: $OUT")
+OUT="$(cd "$PUSH_DIR/work" && BASH_ENV="$gate_payload" PELWAY_AGENT_SKIP_VERIFY_GATE='' PELWAY_AGENT_SKIP_RESIGN=1 \
+  PELWAY_AGENT_TOKEN_PROVIDER='env' PELWAY_AGENT_TOKEN="$ENV_DEV_TOKEN" PELWAY_DEV_GIT_EMAIL="$DEV_EMAIL" \
+  PATH="$RGBIN:$PATH" bash "$SCRIPT" dev git push origin HEAD 2>&1)"
+RC=$?
+[[ "$RC" != 0 ]] || failures+=("env_shell_env_gate_block: exit 0, want non-zero")
+[[ "$(remote_ref agent/shell_env_gate)" == "$before_gate" ]] || failures+=("env_shell_env_gate_block: remote ref changed")
+[[ "$OUT" == *'verify が通った木の印を確認できません'* ]] || failures+=("env_shell_env_gate_block: not stopped by the verify gate: $OUT")
+[[ "$OUT" != *"$ENV_DEV_TOKEN"* ]] || failures+=("env_shell_env_gate_block: token printed")
 
 # /bin/sh が Bash の環境でも、生成フックの先頭で import 済みの関数を落とす。hook 本体の写しを
 # Bash への symlink を shebang に付けて実行し、builtin / unset を差し替える関数も残らないことを確かめる。
@@ -1555,6 +2133,10 @@ for want in 'base: origin/main' 'pr-size-exception' 'hatai' 'tree=<送る head �
 done
 PELWAY_AGENT_SKIP_RESIGN=1 gate_run gate_skip_resign push origin HEAD
 gate_blocked gate_skip_resign refs/heads/agent/642-x
+PELWAY_AGENT_TOKEN_PROVIDER='env' PELWAY_AGENT_TOKEN="$ENV_DEV_TOKEN" PELWAY_DEV_GIT_EMAIL="$DEV_EMAIL" \
+  PELWAY_AGENT_SKIP_RESIGN=1 gate_run env_gate_over push origin HEAD
+gate_blocked env_gate_over refs/heads/agent/642-x
+[[ "$ERR" != *"$ENV_DEV_TOKEN"* ]] || failures+=("env_gate_over: token printed")
 # pr-size ゲートだけを即座に成功させる payload でも、上限超えは止まる。helper を通さない配線に戻ると
 # payload が Bash ゲートで効き、この push が通ってしまう。
 pr_size_payload="$GATE_DIR/bash-env-pr-size-payload"
@@ -1802,6 +2384,43 @@ run dev_allows_pr_comment_reply dev api repos/hatai/Pelway/pulls/1/comments/2/re
 
 run dev_allows_job_log_get dev api repos/hatai/Pelway/actions/jobs/123/logs --allow-escape-sequences
 [[ "$RC" == 0 ]] || failures+=("dev_allows_job_log_get: exit $RC, want 0 ($OUT)")
+
+run dev_allows_pullfrog_dispatch dev api repos/hatai/Pelway/actions/workflows/pullfrog.yml/dispatches -X POST -f ref=main -f 'inputs[prompt]=replay'
+[[ "$RC" == 0 ]] || failures+=("dev_allows_pullfrog_dispatch: exit $RC, want 0 ($OUT)")
+expect_log dev_allows_pullfrog_dispatch "ARGS=api repos/hatai/Pelway/actions/workflows/pullfrog.yml/dispatches -X POST -f ref=main -f inputs[prompt]=replay"
+
+run dev_allows_pullfrog_dispatch_raw_ref dev api repos/hatai/Pelway/actions/workflows/pullfrog.yml/dispatches -F ref=main
+[[ "$RC" == 0 ]] || failures+=("dev_allows_pullfrog_dispatch_raw_ref: exit $RC, want 0 ($OUT)")
+expect_log dev_allows_pullfrog_dispatch_raw_ref "ARGS=api repos/hatai/Pelway/actions/workflows/pullfrog.yml/dispatches -F ref=main"
+
+run dev_allows_pullfrog_dispatch_long_field dev api repos/hatai/Pelway/actions/workflows/pullfrog.yml/dispatches --field=ref=main
+[[ "$RC" == 0 ]] || failures+=("dev_allows_pullfrog_dispatch_long_field: exit $RC, want 0 ($OUT)")
+expect_log dev_allows_pullfrog_dispatch_long_field "ARGS=api repos/hatai/Pelway/actions/workflows/pullfrog.yml/dispatches --field=ref=main"
+
+dev_reject dev_rejects_workflow_dispatch_placeholder api 'repos/{owner}/{repo}/actions/workflows/pullfrog.yml/dispatches' -f ref=main
+dev_reject dev_rejects_workflow_dispatch_owner_placeholder api 'repos/{owner}/Pelway/actions/workflows/pullfrog.yml/dispatches' -f ref=main
+dev_reject dev_rejects_workflow_dispatch_repo_placeholder api 'repos/hatai/{repo}/actions/workflows/pullfrog.yml/dispatches' -f ref=main
+dev_reject dev_rejects_workflow_dispatch_query api 'repos/hatai/Pelway/actions/workflows/pullfrog.yml/dispatches?ref=agent/x' -X POST -f ref=main
+
+dev_reject dev_rejects_workflow_dispatch_other_workflow api repos/hatai/Pelway/actions/workflows/nightly.yml/dispatches -X POST -f ref=main
+dev_reject dev_rejects_workflow_dispatch_id api repos/hatai/Pelway/actions/workflows/441448873/dispatches -X POST -f ref=main
+dev_reject dev_rejects_workflow_dispatch_non_main_ref api repos/hatai/Pelway/actions/workflows/pullfrog.yml/dispatches -X POST -f ref=agent/x
+dev_reject dev_rejects_workflow_dispatch_missing_ref api repos/hatai/Pelway/actions/workflows/pullfrog.yml/dispatches -X POST
+dev_reject dev_rejects_workflow_dispatch_duplicate_ref api repos/hatai/Pelway/actions/workflows/pullfrog.yml/dispatches -X POST -f ref=main -f ref=main
+dev_reject dev_rejects_workflow_dispatch_mixed_duplicate_ref api repos/hatai/Pelway/actions/workflows/pullfrog.yml/dispatches -X POST -f ref=main --raw-field=ref=main
+dev_reject dev_rejects_workflow_dispatch_input_file api repos/hatai/Pelway/actions/workflows/pullfrog.yml/dispatches -X POST --input /dev/null -f ref=main
+dev_reject dev_rejects_workflow_dispatch_input_file_eq api repos/hatai/Pelway/actions/workflows/pullfrog.yml/dispatches -X POST --input=/dev/null -f ref=main
+dev_reject dev_rejects_workflow_dispatch_ref_array_after api repos/hatai/Pelway/actions/workflows/pullfrog.yml/dispatches -X POST -f ref=main -f 'ref[]=agent/x'
+dev_reject dev_rejects_workflow_dispatch_ref_array_before api repos/hatai/Pelway/actions/workflows/pullfrog.yml/dispatches -X POST -f 'ref[]=agent/x' -f ref=main
+dev_reject dev_rejects_workflow_dispatch_ref_array_empty api repos/hatai/Pelway/actions/workflows/pullfrog.yml/dispatches -X POST -f ref=main -f 'ref[]'
+dev_reject dev_rejects_workflow_dispatch_ref_array_index api repos/hatai/Pelway/actions/workflows/pullfrog.yml/dispatches -X POST -f ref=main --field='ref[0]=agent/x'
+dev_reject dev_rejects_workflow_dispatch_ref_object api repos/hatai/Pelway/actions/workflows/pullfrog.yml/dispatches -X POST --raw-field=ref=main --field='ref[branch]=agent/x'
+dev_reject dev_rejects_workflow_dispatch_ref_empty_key_after api repos/hatai/Pelway/actions/workflows/pullfrog.yml/dispatches -X POST -f ref=main -f '[ref][]'
+dev_reject dev_rejects_workflow_dispatch_ref_empty_key_before api repos/hatai/Pelway/actions/workflows/pullfrog.yml/dispatches -X POST -f '[ref][]' -f ref=main
+dev_reject dev_rejects_workflow_dispatch_extra_field api repos/hatai/Pelway/actions/workflows/pullfrog.yml/dispatches -X POST -f ref=main -f extra=x
+dev_reject dev_rejects_workflow_dispatch_inputs_array api repos/hatai/Pelway/actions/workflows/pullfrog.yml/dispatches -X POST -f ref=main -f 'inputs[]=x'
+dev_reject dev_rejects_workflow_dispatch_inputs_scalar api repos/hatai/Pelway/actions/workflows/pullfrog.yml/dispatches -X POST -f ref=main -f inputs=x
+dev_reject dev_rejects_workflow_dispatch_inputs_nested_array api repos/hatai/Pelway/actions/workflows/pullfrog.yml/dispatches -X POST -f ref=main -f 'inputs[prompt][]=x'
 
 # round 4 (review must-fix): 連結ショートハンドと未知の引数は解析不能として拒否する（fail-closed）。
 dev_reject dev_rejects_concat_method_delete api repos/hatai/Pelway/git/refs/heads/x -XDELETE

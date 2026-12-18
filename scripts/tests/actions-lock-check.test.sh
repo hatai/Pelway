@@ -13,20 +13,20 @@ mkdir -p "$work/home" "$work/xdg-config" "$work/xdg-cache"
 git init -q "$fixture"
 mkdir -p "$fixture/.github/workflows"
 
-commit_sha="3d3c42e5aac5ba805825da76410c181273ba90b1"
+commit_sha="aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 
 write_lock() {
   cat >"$fixture/.github/workflows/actions.lock" <<EOF_LOCK
 version: 'v0.0.3'
 workflows:
     '.github/workflows/a.yml':
-        - 'actions/checkout@v7.0.1'
+        - 'actions/checkout@v0.0.1'
 dependencies:
-    'actions/checkout@v7.0.1':
-        ref: 'v7.0.1'
+    'actions/checkout@v0.0.1':
+        ref: 'v0.0.1'
         commit: 'sha1-$commit_sha'
-        owner_id: 44036562
-        repo_id: 197814629
+        owner_id: 100000001
+        repo_id: 200000001
 EOF_LOCK
 }
 
@@ -45,7 +45,7 @@ jobs:
   x:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7.0.1
+      - uses: actions/checkout@v0.0.1
 EOF_WF
 }
 
@@ -85,7 +85,7 @@ run_check baseline 0
 # workflow が使う action が lock の一覧に無ければ失敗する。
 reset_fixture
 cat >>"$fixture/.github/workflows/a.yml" <<'EOF_WF'
-      - uses: actions/cache@v6.1.0
+      - uses: actions/cache@v0.0.2
 EOF_WF
 run_check missing-action 1
 want_contains missing-action "$reply_out" '[actions-lock]'
@@ -110,7 +110,7 @@ want_contains malformed-commit "$reply_out" 'is not a digest'
 
 # 一覧から外れ、dependencies だけが残った状態は完全一致でないため失敗する。
 reset_fixture
-sed -i "/        - 'actions\\/checkout@v7.0.1'/d" "$fixture/.github/workflows/actions.lock"
+sed -i "/        - 'actions\\/checkout@v0.0.1'/d" "$fixture/.github/workflows/actions.lock"
 run_check inconsistent-lock 1
 want_contains inconsistent-lock "$reply_out" '[actions-lock]'
 
@@ -129,7 +129,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       # jactionlint ignore=unpinned-uses
-      - uses: actions/checkout@v7.0.1
+      - uses: actions/checkout@v0.0.1
 EOF_WF
 run_check inline-ignore 1
 want_contains inline-ignore "$reply_out" '[unpinned-uses]'
@@ -201,7 +201,7 @@ want_contains malformed-lock "$reply_out" '[actions-lock]'
 # docker イメージの mutable tag は digest 固定でないため失敗する。
 reset_fixture
 cat >>"$fixture/.github/workflows/a.yml" <<'EOF_WF'
-      - uses: docker://alpine:3.20
+      - uses: docker://alpine:0.0
 EOF_WF
 run_check docker-mutable 1
 want_contains docker-mutable "$reply_out" '[unpinned-uses]'

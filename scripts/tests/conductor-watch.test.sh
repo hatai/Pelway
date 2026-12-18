@@ -326,6 +326,84 @@ mv "$ROOT/bin/t3-ok" "$ROOT/bin/t3"
 check "T3_BIN override: server binary output lands in threads.json" \
   has "$ROOT/state/pelway/conductor-watch/threads.json" "srv-1"
 
+mock_issues '[]'
+python3 -I - > "$MOCK/prs.json" <<'EOF'
+import json
+print(json.dumps([
+  {"number": 777, "state": "OPEN", "isDraft": False, "headRefName": "external/fix",
+   "headRefOid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "reviewDecision": None, "statusCheckRollup": [],
+   "author": {"login": "app/external"}, "isCrossRepository": False,
+   "closingIssuesReferences": [{"number": 1233, "repository": {"owner": {"login": "hatai"}, "name": "Pelway"}}]}
+]))
+EOF
+: > "$ROOT/out.log"
+run_cycles 2
+check "external participant PR is reported" has "$ROOT/out.log" 'PR #777 external/fix OPEN'
+
+python3 -I - > "$MOCK/prs.json" <<'EOF'
+import json
+print(json.dumps([
+  {"number": 777, "state": "OPEN", "isDraft": False, "headRefName": "external/fix",
+   "headRefOid": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+   "reviewDecision": None, "statusCheckRollup": [],
+   "author": {"login": "app/external"}, "isCrossRepository": False,
+   "closingIssuesReferences": [{"number": 1233, "repository": {"owner": {"login": "hatai"}, "name": "Pelway"}}]}
+]))
+EOF
+: > "$ROOT/out.log"
+run_cycles 1
+check "external participant PR head change is reported" has "$ROOT/out.log" 'PR #777 external/fix OPEN'
+check "external participant PR head is in the change key" has "$ROOT/out.log" 'sha=bbbbbbb'
+
+python3 -I - > "$MOCK/prs.json" <<'EOF'
+import json
+base = {"number": 778, "state": "OPEN", "isDraft": False, "headRefName": "external/fork",
+        "headRefOid": "cccccccccccccccccccccccccccccccccccccccc",
+        "reviewDecision": None, "statusCheckRollup": [],
+        "author": {"login": "app/external"}, "isCrossRepository": True,
+        "closingIssuesReferences": [{"number": 1233, "repository": {"owner": {"login": "hatai"}, "name": "Pelway"}}]}
+print(json.dumps([base]))
+EOF
+: > "$ROOT/out.log"
+run_cycles 2
+check "fork PR is not reported as external participant" nhas "$ROOT/out.log" 'PR #778'
+
+python3 -I - > "$MOCK/prs.json" <<'EOF'
+import json
+print(json.dumps([
+  {"number": 779, "state": "OPEN", "isDraft": False, "headRefName": "external/no-issue",
+   "headRefOid": "dddddddddddddddddddddddddddddddddddddddd",
+   "reviewDecision": None, "statusCheckRollup": [],
+   "author": {"login": "app/external"}, "isCrossRepository": False,
+   "closingIssuesReferences": []}
+]))
+EOF
+: > "$ROOT/out.log"
+run_cycles 2
+check "external PR without exactly one linked issue is not reported" nhas "$ROOT/out.log" 'PR #779'
+
+python3 -I - > "$MOCK/prs.json" <<'EOF'
+import json
+issue = {"number": 1233, "repository": {"owner": {"login": "hatai"}, "name": "Pelway"}}
+print(json.dumps([
+  {"number": 780 + i, "state": "OPEN", "isDraft": False,
+   "headRefName": branch, "headRefOid": sha,
+   "reviewDecision": None, "statusCheckRollup": [],
+   "author": {"login": login}, "isCrossRepository": False,
+   "closingIssuesReferences": [issue]}
+  for i, (branch, sha, login) in enumerate([
+    ("dependabot/cargo/serde", "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee", "dependabot[bot]"),
+    ("dependabot/cargo/tokio", "ffffffffffffffffffffffffffffffffffffffff", "app/dependabot"),
+    ("renovate/cargo/serde", "1111111111111111111111111111111111111111", "renovate[bot]"),
+    ("renovate/cargo/tokio", "2222222222222222222222222222222222222222", "app/renovate"),
+  ])
+]))
+EOF
+: > "$ROOT/out.log"
+run_cycles 2
+check "dependency update bot PRs are not reported as external participants" nhas "$ROOT/out.log" 'PR #78'
+
 # --- runbook の記述 ---
 
 check "runbook: patrol-state.json format and required fields" \

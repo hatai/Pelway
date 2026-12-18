@@ -10,27 +10,27 @@ workflows:
         - 'trunk-io/login@v1.0.1'
     '.github/workflows/mise-bump.yml':
         - 'actions/checkout@v7.0.1'
-        - 'jdx/mise-action@v5.5.0'
+        - 'jdx/mise-action@v5.6.2'
     '.github/workflows/nightly.yml':
         - 'actions/cache@v6.1.0'
         - 'actions/checkout@v7.0.1'
-        - 'jdx/mise-action@v5.5.0'
-        - 'jdx/mr-boxington-action@v1.10.0'
+        - 'jdx/mise-action@v5.6.2'
+        - 'jdx/mr-boxington-action@v1.10.1'
     '.github/workflows/notify-grokbot.yml': []
     '.github/workflows/pullfrog.yml':
         - 'actions/checkout@v7.0.1'
-        - 'pullfrog/pullfrog@v0.1.187'
+        - 'pullfrog/pullfrog@v0.1.190'
     '.github/workflows/security-scan.yml':
         - 'actions/checkout@v7.0.1'
-        - 'jdx/mise-action@v5.5.0'
+        - 'jdx/mise-action@v5.6.2'
     '.github/workflows/verify.yml':
         - 'actions/cache@v6.1.0'
         - 'actions/checkout@v7.0.1'
-        - 'jdx/mise-action@v5.5.0'
-        - 'jdx/mr-boxington-action@v1.10.0'
+        - 'jdx/mise-action@v5.6.2'
+        - 'jdx/mr-boxington-action@v1.10.1'
         - 'k1low/octocov-action@v1.5.2'
         - 'trunk-io/analytics-uploader@v3.0.0'
-        - 'trunk-io/dynamic-ci@v0.1.14'
+        - 'trunk-io/dynamic-ci@v1'
 dependencies:
     'actions/cache@v6.1.0':
         ref: 'v6.1.0'
@@ -52,14 +52,14 @@ dependencies:
         commit: 'sha1-536ab0cf61cdc964bbc218ac93b5274e7c297b2c'
         owner_id: 9919
         repo_id: 259445878
-    'jdx/mise-action@v5.5.0':
-        ref: 'v5.5.0'
-        commit: 'sha1-7e2b3c3d1450331892809a84e22e30e3f52c1e92'
+    'jdx/mise-action@v5.6.2':
+        ref: 'v5.6.2'
+        commit: 'sha1-409a78585f16b1cb5a75497118d8054c35839b01'
         owner_id: 216188
         repo_id: 738284564
-    'jdx/mr-boxington-action@v1.10.0':
-        ref: 'v1.10.0'
-        commit: 'sha1-3f106fb3da31d787c9c05b5b3fdb3f9b4ffca0b6'
+    'jdx/mr-boxington-action@v1.10.1':
+        ref: 'v1.10.1'
+        commit: 'sha1-b150db08a5c8bee93ac1dd6a04088a542b425718'
         owner_id: 216188
         repo_id: 1345301886
     'k1low/gh-setup@5fb38d34ea857e5a942b6fe10f1723e55055f6c0':
@@ -75,9 +75,9 @@ dependencies:
         uses:
             - 'actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3'
             - 'k1low/gh-setup@5fb38d34ea857e5a942b6fe10f1723e55055f6c0'
-    'pullfrog/pullfrog@v0.1.187':
-        ref: 'v0.1.187'
-        commit: 'sha1-bc44c37e9690e536c401fd599953e58ff369c801'
+    'pullfrog/pullfrog@v0.1.190':
+        ref: 'v0.1.190'
+        commit: 'sha1-9ba30269a58e5bc1a84e247aac5487272d6b06c8'
         owner_id: 223181266
         repo_id: 1032749534
     'trunk-io/analytics-uploader@v3.0.0':
@@ -85,9 +85,9 @@ dependencies:
         commit: 'sha1-6bc623e3c4b7a80d7a35badde2a8e8be1e78605d'
         owner_id: 74779146
         repo_id: 734080967
-    'trunk-io/dynamic-ci@v0.1.14':
-        ref: 'v0.1.14'
-        commit: 'sha1-b663a10c10bc4f10c2e09cffc8d6972ac0e5e79e'
+    'trunk-io/dynamic-ci@v1':
+        ref: 'v1'
+        commit: 'sha1-eeb2b20e389285b0f4a8f6d456b2ab5152c054aa'
         owner_id: 74779146
         repo_id: 1331135888
     'trunk-io/login@v1.0.1':

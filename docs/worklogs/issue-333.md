@@ -50,7 +50,7 @@ PR-2 は 1 本で追加 1622 行（`mise run pr-size`）になり上限（800 �
 - 失敗の筋: main が `PELWAY_SERVER_URL` を読まず固定値を画面に渡す、未設定で既定値に戻らない、loopback 以外の接続先をそのまま渡す、宣言していない IPC チャンネルで渡して preload の橋に拒まれる、信頼する送り元以外に接続先を渡す
   確かめ方: `client/apps/desktop/src/main/server-config.test.ts` の「PELWAY_SERVER_URL が無ければ既定値（127.0.0.1 の固定ポート）」「PELWAY_SERVER_URL の値をそのまま使う（前後の空白と末尾の / は読む。:80 もポート明示で返す）」「設定があるのに `http://127.0.0.1:<port>` の形でなければ、既定値に戻さずエラーにする」「宣言した invoke のチャンネル 1 つで、信頼する送り元にだけ渡す」（`IPC_INVOKE_CHANNELS` が `[SERVER_CONFIG_CHANNEL]` と等しいこと。preload の橋はこの一覧の `isInvokeChannel` で通す）
 - 失敗の筋: 設定があるのに形が不正なときに黙って既定値へ戻る、エラーの文に拒否した値（認証情報）を書き写す、環境変数が不正なときに起動ごとに落ちる
-  確かめ方: `server-config.test.ts` の「設定があるのに loopback 以外・形が不正なら、既定値に戻さずエラーにする」「環境変数が不正なときは、ハンドラが呼ばれるごとにエラーを返す（起動は止めない）」
+  確かめ方: `server-config.test.ts` の「設定があるのに `http://127.0.0.1:<port>` の形でなければ、既定値に戻さずエラーにする」「環境変数が不正なときは、ハンドラが呼ばれるごとにエラーを返す（起動は止めない）」
 - 失敗の筋: 「つながっていません」が ja だけにあり en に無い、同じキーで引けない
   確かめ方: `client/packages/i18n/src/index.test.ts` の「ja と en でキーの集合が一致する」「「つながっていません」を ja と en の同じキーで引ける」
 
@@ -108,6 +108,18 @@ PR-2 は 1 本で追加 1622 行（`mise run pr-size`）になり上限（800 �
 3. 仮定と解釈: round 2（head `17dfb3ea` の codex の approve）のラウンドサマリーは未投稿だったので、round 2（レビューの処理）と round 3（修正依頼と nit。`review: none` の形）の 2 件を投稿した。ADR 0014 への追記は決定の変更ではなく、承認済みの分割（hatai の `<!-- split-plan -->`）に合わせた注記なので、改訂の注記は足さなかった
 4. 足りなかった情報・検証手段: main の取り込みで `packages/core/` に契約と承認カードの状態機械が入った。PR-2b が README の `packages/core` 行に通信層を足すので、PR-2b の main の取り込みでこの行を見直す
 5. 改善案: `crates/pelway-http/tests/demo_server.rs` の `http()` の読み取りの期限（2 秒）は、`mise run verify` で並列に走ると負荷で超えることがある。期限を長くするか、起動口の ready 待ちを確実にする
+
+使ったスキル: implement-issue、write-pull-request、ja-text-communication
+
+## 実装者メモ（round 5 / PR-2a）
+
+対象 head: 29b8a330df90f073a63520672a35e380c6742c93
+
+1. 詰まった箇所: 手順 9「Approve のとき」: `[文書のずれ]` の nit だけの修正なので round には数えず、ラウンドサマリーは round 3 のままにした（head `ee73bd12` の codex・claude の approve の 2 件）。変更は作業ログ 53 行目の旧試験名 1 か所
+2. 曖昧だった文: 「[文書のずれ] の nit だけを直す回は round に数えない（skill implement-issue の手順 9。ラウンドサマリーの round は今のまま）。」（開発リードの指示 2026-12-16 02:3x JST）
+3. 仮定と解釈: claude のレビュー（6353028677）の `[文書のずれ]` のうち、作業ログの round 4 メモ（ラウンドサマリーが無いという指摘）と PR 本文・タイトルの指摘は、レビューの投稿後に前回の round 3 で投稿・更新済みなので変えていない。印の無い nit（`http://127.0.0.1:0` を受け付けること）は直していない
+4. 足りなかった情報・検証手段: 現 head の CI の結果は check-runs API で確かめた（`.agents/skills/implement-issue/required-checks` は pass を返すが、成否と run の URL は API から読む）。head `ee73bd12` は run 49560814078 で `mise run verify` と `pr-size` が success
+5. 改善案: `docs/agents/implement-issue-details.md` の「修正依頼の round」に、PR 本文の CI の記述は push 後に check-runs API で確かめてから書くことを書く
 
 使ったスキル: implement-issue、write-pull-request、ja-text-communication
 

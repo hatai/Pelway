@@ -26,7 +26,7 @@ description: "Use when a bug, an incident, or a user report arrives and the caus
   返答に書く（指揮役が報告者に取り次ぐ）。`needs-human` も同じ扱い。
 - 秘密（トークン、鍵、ユーザーの非公開内容）は調査記録・コミット・Issue に貼らない。
   原因を証明するのに必要な最小の引用だけを残す。
-- GitHub への操作は `scripts/agent-gh dev ...` で行う（素の `gh` を使わない）。
+- この skill に従う調査担当（AI 開発チームの役割として動くエージェント）は、GitHub への操作を `scripts/agent-gh dev ...` で行う（素の `gh` を使わない）。
 - 再現できない・確定できない原因を「見つけた原因」として報告しない。そのまま「未確定」と
   報告し、試したことと証拠を列挙する。
 - sandbox に止められたら、`systemd-run`・`nohup`・別のシェル・ラッパースクリプトなど

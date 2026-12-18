@@ -1,4 +1,4 @@
-# cargo-deny の検査設定（スキーマは cargo-deny 0.20.2。mise.toml の [tools] で固定）。
+# cargo-deny の検査設定（スキーマは cargo-deny 0.22.3。mise.toml の [tools] で固定）。
 # 実行: mise.toml の deny-check タスク（verify-static の依存。CI は static ジョブ）。
 # 公式文書: https://embarkstudios.github.io/cargo-deny/
 # 例外（ignore・例外ライセンス）の足し方は docs/dev-environment.md の「cargo-deny」節。
@@ -8,12 +8,12 @@
 
 # ---- RustSec advisory（脆弱性・yanked・unmaintained） ----
 [advisories]
-# vulnerability は 1 件でもあれば検査が失敗する（既定。0.20.2 の v2 スキーマでは
+# vulnerability は 1 件でもあれば検査が失敗する（既定。0.22.3 の v2 スキーマでは
 # vulnerability の lint level 設定は廃止され、ignore した ID 以外は常にエラー）。
 # yanked 版の使用も失敗させる（既定は warn なので明示する）。
 yanked = "deny"
 # unmaintained / unsound は第1段（この設定）では検査を失敗させない（#168「警告にとどまる」）。
-# 0.20.2 の [advisories] に lint level の warn は存在せず、スコープ
+# 0.22.3 の [advisories] に lint level の warn は存在せず、スコープ
 # all / workspace / transitive / none のみ。失敗しないのは none だけなので採る。
 # none は診断を出さないため、deny-check タスクの第2段（deny-warn.toml で all として
 # 検出し、結果を警告として表示して終了コード 0 で終える）で可視化する。既知の該当は
