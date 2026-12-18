@@ -173,7 +173,7 @@ hatai 名義で未編集の `<!-- split-plan -->`（https://github.com/hatai/Pel
 
 1. 詰まった箇所: `client/apps/desktop/electron.vite.config.test.ts`: stylesheet の参照と内容が正しいことと、CSP がその stylesheet の適用を許すことは別の条件だった。`style-src` だけでなく `style-src-elem`・`default-src` の fallback と、複数の meta CSP の両方を考える必要があった。
 2. 曖昧だった文: 「Devin CLI が実装した PR には Devin CLI のレビューを付けない」（`.agents/skills/command-team/SKILL.md`「レビュー担当と effort」）と、「その head に向けた委託記録のある担当」を必要な担当に合わせる定義（`.agents/skills/implement-issue/SKILL.md` 手順 8）の関係。
-3. 仮定と解釈: hatai 名義で未編集の PR コメント 7839311236 がこの PR のレビューを Codex+Devin とすると明示しているため、この PR のレビューでは Devin CLI を使う例外と解釈した。有効な CSP はビルド出力 HTML の meta CSP とし、同梱 stylesheet は同一オリジンのため `'self'` を要求する。exact host や wildcard でも許される policy はあるが、この PR の security 既定は `'self'` なので試験では広げなかった。CSP が無い出力は stylesheet を拒否するわけではないが、renderer の security 既定を満たさないため失敗とした。
+3. 仮定と解釈: hatai 名義で未編集の PR コメント 7839311236 がこの PR のレビューを Codex+Devin とすると明示しているため、この PR のレビューでは Devin CLI を使う例外と解釈した。有効な CSP はビルド出力 HTML の meta CSP とし、stylesheet に効く directive がある policy では、同梱 stylesheet が同一オリジンのため `'self'` を要求する。stylesheet に効く directive が無い policy は stylesheet を拒否しないとみなす。exact host や wildcard でも許される policy はあるが、この PR の security 既定は `'self'` なので試験では広げなかった。meta CSP が無い出力は renderer の security 既定を満たさないため失敗とした。
 4. 足りなかった情報・検証手段: 実際の Chromium で stylesheet の適用結果を見る検査は無く、ビルド出力 HTML の CSP・stylesheet 参照・CSS 内容の静的照合と、拒否する CSP への mutation で確認した。HTTP response header の CSP はこのアプリでは使わず、meta CSP を正本にしている。
 5. 改善案: hatai がレビュー担当を置き換える判断を残すときは、対象 PR・round・期間のどこまで効くかをコメントに明記する。実装者メモの改善案どおり、実装担当と承認済みの例外から委託先の集合を出す helper を `implement-issue` に持たせる。
 
