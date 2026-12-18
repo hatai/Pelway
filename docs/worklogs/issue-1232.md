@@ -72,3 +72,12 @@
 5. 改善案: `docs/dev-environment.md` の「環境契約と preflight（env-check）」に、`scripts/setup/agent-accounts.sh` の生成形式を変えるときは env-check の fixture も同時に更新する確認を足す。
 
 使ったスキル: implement-issue、`.agents/skills/tdd`（seam: `scripts/env-check` の CLI 境界と `.env.schema` の宣言）
+
+## 失敗の筋（round 4 の最終）
+
+- 失敗の筋: schema 検査が agent-gh の完全な `PELWAY_*` 名を拾えず、抽出 0 件や role ごとの `path-env` の付け違いを見逃す。確かめ方: `schema` ケース。
+- 失敗の筋: sandbox を fnox 設定の契約へ戻す、env プロバイダの明示を見ない、または token と token file の両方・どちらも無しを見逃す。確かめ方: `sandbox_<role>_missing`、`sandbox_<role>_present`、`sandbox_fnox_not_substitute`、`sandbox_token_both`、`sandbox_provider_wrong`。
+- 失敗の筋: token file の metadata を agent-gh とずらし、symlink・mode 0600 以外・空・4096 バイト超・`~` のパスを通す。確かめ方: `sandbox_token_file_symlink`、`sandbox_token_file_mode`、`sandbox_token_file_empty`、`sandbox_token_file_limit`、`sandbox_token_file_oversize`、`sandbox_token_file_tilde`。
+- 失敗の筋: 直接注入の token の空白を見逃す、または値を出力へ出す。確かめ方: `sandbox_token_whitespace` と secret leak の grep。
+- 失敗の筋: fleet で対象の秘密が参照しない provider の鍵を要求する、参照する provider の鍵不足を見逃す、UTF-8 でない設定で traceback を出す、または環境変数の `~` を実装と違う意味に展開する。確かめ方: `fleet_custom_provider_present`、`fleet_default_provider_present`、`fleet_custom_provider_missing`、`fleet_unicode_config`、`fleet_config_tilde`。
+- 失敗の筋: `docs/dev-environment.md` に tier ごとのセットアップと preflight の使い方が無く、利用者が発見できない。確かめ方: 「環境契約と preflight（env-check）」の表と実行例を確認する。
