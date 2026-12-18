@@ -212,3 +212,20 @@
 5. 改善案: `implement-issue` の「衝突の解消」に、main で先行公開された API と積み上げ PR の lint が衝突するときは、公開キーを落とさず、積み上げ側への影響を実装者メモに書く例を足す。
 
 使ったスキル: `.agents/skills/implement-issue`、`.agents/skills/write-pull-request`
+
+## 失敗の筋の見直し（round 8）
+
+- 失敗の筋: TypeScript 7 で旧 compiler API が無くなると文言検査が実行前に落ち、べた書きやカタログ不正を検査しないまま verify が失敗するだけになる
+  確かめ方: `cd client && bun scripts/i18n-check.ts` と `bun scripts/ui-text-check.ts` を直接実行し、`@tsrx/oxc/parser` へ換えた後は exit 0、両スクリプトの単体試験と `mise run verify` が通ることを確かめる
+
+## 実装者メモ（round 8）
+
+対象 head: 5f8ee2bd174d7a2fcf7eef075bd280d11abd88d0
+
+1. 詰まった箇所: 手順 9: `mise.toml` と `docs/client-ui-testing.md` で `client:verify` の並びが衝突し、main の canary lint 直接起動と PR 側の 2 検査を両方残した。さらに main の `typescript` 7.0.2 の実行時入口で `ts.ScriptTarget` が undefined になり、2 検査が実行前に落ちたため `@tsrx/oxc/parser` の ESTree 形へ移した。
+2. 曖昧だった文: 「Bring the checked-out branch up to date with `main` using this repository's convention, resolve every conflict while preserving the intent of both sides, and verify the project still builds before pushing.」（このスレッドの指示）
+3. 仮定と解釈: 「both sides」は文字上の競合だけでなく、main で入った TypeScript 7・canary Bun と PR 側の文言検査の意味も保つことと解釈した。作業ログの実装 round は Issue 全体で通しにし、PR A の round 7 の次を round 8 とした。`@tsrx/oxc` は main が既に入れていた依存なので新しい依存や lockfile の変更は足さない。
+4. 足りなかった情報・検証手段: TypeScript 7 の旧 compiler API 代替として、単一ソースの解析だけを行う公式の軽い経路が見つからなかった。`@tsrx/oxc/parser` の ESTree 互換の範囲は実行と既存テストで確かめるしかなかった。
+5. 改善案: `implement-issue` の「衝突の解消」に、main の道具更新で PR の検査脚本体が壊れたときは競合ファイル以外の意味上の衝突として直し、採用した parser と検証を実装者メモに書く例を足す。
+
+使ったスキル: `.agents/skills/implement-issue`、`.agents/skills/write-pull-request`
