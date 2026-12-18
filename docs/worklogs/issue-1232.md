@@ -73,6 +73,9 @@
 
 使ったスキル: implement-issue、`.agents/skills/tdd`（seam: `scripts/env-check` の CLI 境界と `.env.schema` の宣言）
 
+## 失敗の筋の見直し（round 4）
+#1231 のマージで sandbox の筋を fnox 設定から env プロバイダの注入元へ置き換え、token file の metadata と `~` の扱いを足した。fleet の provider・UTF-8・docs の筋は残す。
+
 ## 失敗の筋（round 4 の最終）
 
 - 失敗の筋: schema 検査が agent-gh の完全な `PELWAY_*` 名を拾えず、抽出 0 件や role ごとの `path-env` の付け違いを見逃す。確かめ方: `schema` ケース。
@@ -81,3 +84,13 @@
 - 失敗の筋: 直接注入の token の空白を見逃す、または値を出力へ出す。確かめ方: `sandbox_token_whitespace` と secret leak の grep。
 - 失敗の筋: fleet で対象の秘密が参照しない provider の鍵を要求する、参照する provider の鍵不足を見逃す、UTF-8 でない設定で traceback を出す、または環境変数の `~` を実装と違う意味に展開する。確かめ方: `fleet_custom_provider_present`、`fleet_default_provider_present`、`fleet_custom_provider_missing`、`fleet_unicode_config`、`fleet_config_tilde`。
 - 失敗の筋: `docs/dev-environment.md` に tier ごとのセットアップと preflight の使い方が無く、利用者が発見できない。確かめ方: 「環境契約と preflight（env-check）」の表と実行例を確認する。
+
+## 実装者メモ（round 4）
+対象 head: ca645ecc4c377e4e9e7a6fe0b7fb99137c9c07a4
+1. 詰まった箇所: 手順 6: 初回の `TMPDIR=/dev/shm/pelway-verify-tmp` は共有 dir が欠けていて mise の一時 dir 作成に失敗したため、専用 dir に変えて通した。schema は追加 800 行上限に合わせ、metadata を 1 行の no-space `key:value` へ集約し、重複する fixture 実行を helper へ寄せた。
+2. 曖昧だった文: 「sandbox tier の要件は「fnox 設定ファイルが置いてあること」と宣言する（トークン直接注入の経路は [Issue #1231](https://github.com/hatai/Pelway/issues/1231) の範囲）。」（Issue #1232「受け入れ条件への追記」）。#1231 マージ後の env プロバイダを優先する 2026-12-18 の継続指示で、この古い fnox 条件は sandbox へ適用しないと解釈した。
+3. 仮定と解釈: sandbox の provider は `env` 固定、token file の内容と適合 role の検査は `agent-gh` に残し、preflight は metadata のみを見る。`~` は agent-gh と同じく展開しない。Approve 前の Ready 化は通常手順と違うが、今回の hatai 承認済み継続指示の範囲で行う。
+4. 足りなかった情報・検証手段: 実トークンの配布経路は無いため、file・直接注入の成功は権限付き fixture のみ。実装 push は `ca645ecc4c377e4e9e7a6fe0b7fb99137c9c07a4` へ成功したが、merge commit を含むため `agent-gh-resign: 今回 push した範囲に署名済みと署名なしのコミットが混在しているため、この push は署名なしのままにします` で署名なしのまま残った（technical limitation）。
+5. 改善案: `docs/dev-environment.md` の「環境契約と preflight（env-check）」に、kind ごとの判定を表で示す。
+
+使ったスキル: implement-issue、`.agents/skills/tdd`（seam: `scripts/env-check` の CLI 境界と `.env.schema` の宣言）
