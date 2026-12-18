@@ -149,3 +149,15 @@ Measurement only. This mimics a thread prompt that names a skill: "use skill <na
   確かめ方: `bash scripts/tests/skill-invocation-contract-docs.test.sh`（終了コード 0）に含まれる mutation 確認で、フラグ有効ケースとスキル名取り違えケースが失敗になることを確かめる。前の実装への red-check は `scripts/red-check 41d2335d0dc10f0fdb1ec3605ba5cd8bdf5ffc48 --keep scripts/tests/skill-invocation-contract-docs.test.sh -- bash scripts/tests/skill-invocation-contract-docs.test.sh` で終了コード 1
 - 失敗の筋: 名前なしの実測で対象 SKILL.md の Read を見ずに Skill ツールだけを見ると、ファイル読みの呼び出しを見逃して「発火なし」と記録する
   確かめ方: 上の実測の記録に、測定プロンプト・観測 event・名前なし試行の Skill と対象ファイル Read の両方の結果があることを確認する
+
+## 実装者メモ（round 2）
+
+対象 head: 0134ee4f8d6a4056e782d035d7f426cbdf9a85c4（初回 push 後の自動再署名は失敗し、GitHub API では署名なしのまま。hatai の決定コメント 7828691177 で技術的制約として許容された）
+
+1. 詰まった箇所: 手順 6: 実装コミットの push は成功したが、`agent-gh-resign` が GitHub API から読んだリモート先頭の食い違いで終了コード 4 になった。`0134ee4f` が remote に入ったあとは、次の自動再署名の base が `0134ee4f` になるため、同じ経路では `0134ee4f` を作り直せないことも確かめた
+2. 曖昧だった文: 「名前を指されたエージェントは `.agents/skills/<name>/SKILL.md` を読んで適用する」（`docs/superpowers/specs/agent-team.md`「役割別スキルの呼び出し」）
+3. 仮定と解釈: 「対象スキル名の取り違え」は frontmatter の `name` と description の中のスキル名の両方を指すと解釈した。`disable-model-invocation:true` は YAML として無効でも、有効なフラグを隠す書き方として失敗扱いにした。署名なしで進める判断は実装担当では取らず、hatai の決定コメント 7828691177 を待った
+4. 足りなかった情報・検証手段: GitHub API の ref 読み取りが push 直後に古い値を返す条件を確かめる再現手段が無かった。sandbox の内側で App 認証を保ったまま recovery を実行する経路も無く、T3 の secret file は project settings の deny rule で読めなかった。`mise run verify` は `/tmp` が `nobody:nogroup` の sandbox で `verify-run.test.sh` だけ失敗し、同じテストは既定 TMPDIR で rc=1、`TMPDIR=/dev/shm/...` で rc=0 と再現した
+5. 改善案: `scripts/agent-gh-resign` の「6. リモートの先頭を確かめる」に「push 直後の読み取りが古いときは短く読み直す」を足す。`.agents/skills/implement-issue/SKILL.md` の「再署名」に「自動再署名が失敗して unsigned commit が remote に入ったときは、次の push の自動再署名ではその commit を直せない」を足す
+
+使ったスキル: implement-issue（`.agents/skills/implement-issue/SKILL.md`）、diagnosing-bugs（`.agents/skills/diagnosing-bugs/SKILL.md`）、write-pull-request（`.agents/skills/write-pull-request/SKILL.md`）
