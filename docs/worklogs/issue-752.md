@@ -116,3 +116,15 @@
 5. 改善案: `docs/agents/implement-issue-details.md` の「テストが red にならないとき」に「レビューで既に正しい実装の抜け穴指摘を受けた round では、一時 mutation で追加試験の検出力を確かめ、結果を実装者メモに書く」を足す。
 
 使ったスキル: implement-issue, write-pull-request, .agents/skills/tdd（seam: 公開関数 `onKey`）
+
+## 実装者メモ（PR 3 round 3・[文書のずれ] の nit のみ）
+
+対象 head: 450bd122e5dc7096cc148f25b52b2b9dc0a40991
+
+1. 詰まった箇所: 手順 9「Approve のとき」: Devin の approve に残った `[文書のずれ]` nit だけを直す round で、製品コードと試験は変えず、PR 3 round 1・round 2 の「使ったスキル」だけを照合できる記録に直した。
+2. 曖昧だった文: 「使ったスキル: <この作業で使った skill 名を列挙する。輸入スキルは `.agents/skills/<name>` のパスで書き、`tdd` を使ったときは選んだ seam も併記する。無ければ「なし」>」（`.agents/skills/implement-issue/SKILL.md`「5. 実装者メモ」）
+3. 仮定と解釈: `typescript-best-practices`・`principle-type-system-discipline` は repo とユーザーレベルの skill 一覧のどちらにも無く、適用した証跡として残せないと解釈して列挙から外した。round 1 の PR 作成と round 2 の本文更新では `write-pull-request` を使い、round 2 の試験強化では `.agents/skills/tdd` を seam 公開関数 `onKey` で使ったと記録した。
+4. 足りなかった情報・検証手段: 過去 round でどの skill を読んだかの機械的な証跡が無く、`.agents/skills`、`skills-lock.json`、`~/.agents/skills` の存在確認とこの round の作業記録で突き合わせた。
+5. 改善案: `.agents/skills/implement-issue/SKILL.md` の「5. 実装者メモ」に「repo 外の skill は repo 外と明記し、存在を確かめられない skill 名は書かない」を足す。
+
+使ったスキル: implement-issue, write-pull-request, ユーザーレベルの receiving-code-review（repo 外。手順の根拠にはしない）
