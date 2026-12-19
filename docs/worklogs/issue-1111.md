@@ -160,6 +160,25 @@ judge が fix-forward と判定した PR は、2026-11-06〜2026-11-12 が #68�
 - 失敗の筋: judge が原因 PR を返さない outcome から replay case id を作り、推測のケースを #1030 へ渡す。
   確かめ方: `scripts/tests/review-digest.test.sh` で judge が確認した原因 PR だけから id を作り、抽出段階の `replay_case_candidates` をそのまま最終 id に使わないことを確かめる。
 
+## digest 側の失敗の筋（最終）
+
+- 失敗の筋: 抽出候補や `replay_case_candidates` を `outcome_judgments` の確認なしに件数や最終 replay case id に使い、LLM judge の意味判定を通っていない値が digest に出る。
+  確かめ方: `scripts/tests/review-digest.test.sh` で `schema 2 is rejected when outcome candidates exist`、`missing outcome judgments key is rejected`、`incomplete outcome judgments are rejected`、`outcome judgments outside candidates are rejected`、`does not present extraction attribution hints as confirmed evidence` を確かめる。
+- 失敗の筋: 分母を間違えたり 0 件で割ったりして、週次ダイジェストの revert 率が狂う。
+  確かめ方: 同じテストで `renders outcome headline metrics`、`zero merges render a zero revert rate`、`legacy extraction without outcomes is explicit` を確かめる。
+- 失敗の筋: judge が原因 PR を返さない outcome から replay case id を作り、推測のケースを #1030 へ渡す。
+  確かめ方: 同じテストで `links outcome details and replay case identifiers` と、judge の `cause_prs` が空の入力で未特定の内数・詳細・replay id が契約どおりになること（`empty judge cause_prs renders unattributed count despite extraction hints`、`extraction candidate_cause_prs do not create replay case identifiers`）を確かめる。
+- 失敗の筋: 小数・bool の schema 版を数値比較で通し、未対応の形の入力を archive・digest が受け入れる。
+  確かめ方: 同じテストで `non-integer classification schema versions are rejected`・`boolean classification schema versions are rejected`・`inconsistent extraction` の各系と、`scripts/tests/review-improvement.test.sh` で `float classification schema is rejected by archive`・`float extraction schema is rejected by archive` を確かめる。
+- 失敗の筋: 現行 schema の抽出から `outcomes` が欠けても旧抽出として扱い、schema 2 の分類と「データなし」の digest を通す。
+  確かめ方: 同じテストで `inconsistent extraction (schema3-no-outcomes)`・`inconsistent extraction (schema3-null-outcomes)`・`inconsistent extraction (schema2-with-outcomes)` を確かめる。
+- 失敗の筋: `merged_pr_count` が候補の異なる PR 数を下回る矛盾した入力を通し、分母が分子を下回る digest が出る。
+  確かめ方: 同じテストで `merged_pr_count below the distinct candidate PR count is rejected` を確かめる。
+- 失敗の筋: 同じ remediation PR が複数の種別の候補から同じ指標に確定したとき、候補 id ごとに数えて 1 PR を分子に 2 回入れる。
+  確かめ方: 同じテストで `same PR confirmed as revert from two candidate types is counted once` を確かめる。
+- 失敗の筋: 較正の実出力で `cause_prs` を欠いても空配列に読み替えられ、形の崩れた出力で較正が通る。
+  確かめ方: `docs/agents/command-team-details.md` の較正の比較が `cause_prs` を配列そのもののまま比較し、欠落・`null`・`false` を空配列とみなさないことを確かめる。
+
 ## 実装者メモ（round 3）
 
 対象 head: 679e9cffa26be16e8a1d4371b283e2e4ad75a722
@@ -402,7 +421,7 @@ push の状態: `TMPDIR=/dev/shm mise run verify` は exit 0（`script-test: 107
 
 ## 実装者メモ（digest 側 round 3・#1149 着地後の main 取り込み）
 
-対象 head: 確定後に記入
+対象 head: 1f00f9e1c64b8f85545b29d3bd2ff0b3490145cb（署名なし。merge commit を含む混合範囲のため再署名スキップ）
 
 1. 詰まった箇所: なし。PR #1149 が main にマージされ conflict になったため、決定（「後にマージする側で解消する」）どおりこのブランチで解消した。
 2. 曖昧だった文: 「後にマージする側で解消する」（hatai の決定コメント、Issue #1111、2026-12-19 23:58 JST）

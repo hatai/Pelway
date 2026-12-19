@@ -626,6 +626,28 @@ run_tool archive --digest-dir "$SCHEMA3C"
 rc=$?
 check "schema 3 classification read-only archive stays consistent" test "$rc" -eq 0
 
+# 10. 小数・bool の schema は archive が拒否する。
+FLOATV="$ROOT/float-schema/digest"
+mkdir -p "$FLOATV/2027-02-01-2027-02-07"
+python3 - "$FLOATV/2027-02-01-2027-02-07" <<'PYFLOATV'
+import json, pathlib, sys
+week = pathlib.Path(sys.argv[1])
+(week / "extract.json").write_text(json.dumps({"schema_version": 3, "repo": "hatai/Pelway", "range": {"start": "2027-02-01", "end": "2027-02-07", "timezone": "UTC"}, "prs": [], "bug_investigations": [], "outcomes": {"rules_version": 2, "candidates": [], "replay_case_candidates": []}}, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+(week / "classification.json").write_text(json.dumps({"schema_version": 3.0, "classifications": [], "non_findings": [], "escapees": [], "non_escapees": []}, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+PYFLOATV
+run_tool archive --digest-dir "$FLOATV" --apply 2>/dev/null
+rc=$?
+check "float classification schema is rejected by archive" test "$rc" -ne 0
+python3 - "$FLOATV/2027-02-01-2027-02-07" <<'PYFLOATE'
+import json, pathlib, sys
+week = pathlib.Path(sys.argv[1])
+(week / "classification.json").write_text(json.dumps({"schema_version": 3, "outcome_rubric_version": 1, "outcome_judgments": [], "classifications": [], "non_findings": [], "escapees": [], "non_escapees": []}, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+(week / "extract.json").write_text(json.dumps({"schema_version": 3.0, "repo": "hatai/Pelway", "range": {"start": "2027-02-01", "end": "2027-02-07", "timezone": "UTC"}, "prs": [], "bug_investigations": [], "outcomes": {"rules_version": 2, "candidates": [], "replay_case_candidates": []}}, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+PYFLOATE
+run_tool archive --digest-dir "$FLOATV" --apply 2>/dev/null
+rc=$?
+check "float extraction schema is rejected by archive" test "$rc" -ne 0
+
 if ((${#failures[@]})); then
   printf 'FAIL %s\n' "${failures[@]}"
   exit 1

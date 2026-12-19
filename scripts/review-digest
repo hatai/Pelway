@@ -70,6 +70,15 @@ def collect_period(extraction):
                     findings[fid] = {"pr": pr, "round": round_item.get("round"), "review": review, "finding": finding}
                     ordered_findings.append(fid)
     return period_reviews, findings, ordered_findings
+def validate_extraction_schema(extraction):
+    version = extraction.get("schema_version")
+    if not isinstance(version, int) or isinstance(version, bool) or version not in (2, 3):
+        die("extraction schema_version must be an integer 2 or 3")
+    outcomes = extraction.get("outcomes")
+    if version == 3 and not isinstance(outcomes, dict):
+        die("extraction outcomes must be an object when schema_version is 3")
+    if version == 2 and outcomes is not None:
+        die("extraction outcomes must not be present when schema_version is 2")
 def outcome_candidate_rows(extraction):
     outcomes = extraction.get("outcomes")
     if outcomes is None:
@@ -98,8 +107,8 @@ def outcome_candidate_rows(extraction):
     return valid
 def validate_classification(classification, findings, allowed_classes, investigations, outcome_candidates):
     schema_version = classification.get("schema_version")
-    if schema_version not in CLASS_SCHEMA_VERSIONS:
-        die("classification schema_version must be 2 or 3")
+    if not isinstance(schema_version, int) or isinstance(schema_version, bool) or schema_version not in CLASS_SCHEMA_VERSIONS:
+        die("classification schema_version must be an integer 2 or 3")
     if outcome_candidates is not None and schema_version != 3:
         die("classification schema_version must be 3 when extraction has outcome candidates")
     rows = classification.get("classifications")
@@ -244,8 +253,9 @@ def prior_judgments(paths):
     judgments = {}
     for path in paths:
         data = load_json(path, "prior classification")
-        if data.get("schema_version") not in CLASS_SCHEMA_VERSIONS:
-            die(f"prior classification schema_version must be 2 or 3: {path}")
+        prior_version = data.get("schema_version")
+        if not isinstance(prior_version, int) or isinstance(prior_version, bool) or prior_version not in CLASS_SCHEMA_VERSIONS:
+            die(f"prior classification schema_version must be an integer 2 or 3: {path}")
         for key, positive in (("classifications", True), ("non_findings", False)):
             rows = data.get(key, [])
             if not isinstance(rows, list):
@@ -291,6 +301,8 @@ def outcome_stats(extraction, judgments):
     if not isinstance(merged, int) or isinstance(merged, bool) or merged < 0:
         die("outcomes.merged_pr_count must be a non-negative integer")
     candidates = outcome_candidate_rows(extraction)
+    if len({candidate.get("pr") for candidate in candidates}) > merged:
+        die("outcomes.merged_pr_count is smaller than the distinct candidate PR count")
     confirmed = []
     cannot_judge = []
     not_outcome = []
@@ -308,6 +320,13 @@ def outcome_stats(extraction, judgments):
             cannot_judge.append(candidate)
         else:
             not_outcome.append(candidate)
+    deduped = {}
+    for event in confirmed:
+        key = (event["type"], event.get("pr"))
+        current = deduped.get(key)
+        if current is None or (current.get("candidate_type") != event["type"] and event.get("candidate_type") == event["type"]):
+            deduped[key] = event
+    confirmed = list(deduped.values())
     confirmed.sort(key=lambda item: (item.get("merged_at") or "", item.get("pr") or 0))
     reverts = [event for event in confirmed if event["type"] == "revert"]
     fixes = [event for event in confirmed if event["type"] == "fix_forward"]
@@ -517,6 +536,7 @@ def parse_args(argv):
 def main(argv=None):
     args = parse_args(argv)
     extraction = load_json(args.extraction, "extraction")
+    validate_extraction_schema(extraction)
     classification = load_json(args.classification, "classification")
     classes = parse_classes(args.classes)
     investigations = {

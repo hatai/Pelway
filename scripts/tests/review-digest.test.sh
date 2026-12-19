@@ -30,7 +30,7 @@ def review(rid, agent, model, round_no, findings, in_period=True):
             "in_period": in_period, "reviewer": {"agent": agent, "model": model, "effort": "low"}, "run_id": "1", "round": round_no,
             "round_assignment": "summary-interval", "findings": findings}
 write("extract.json", {
-    "schema_version": 2,
+    "schema_version": 3,
     "repo": "hatai/Pelway",
     "range": {"start": "2026-11-06", "end": "2026-11-12", "timezone": "UTC"},
     "prs": [{
@@ -157,6 +157,7 @@ zero_class = json.loads((root / "classification.json").read_text(encoding="utf-8
 zero_class["outcome_judgments"] = []
 (root / "classification-zero-outcome.json").write_text(json.dumps(zero_class, ensure_ascii=False), encoding="utf-8")
 legacy = json.loads(json.dumps(base))
+legacy["schema_version"] = 2
 legacy.pop("outcomes")
 (root / "extract-legacy.json").write_text(json.dumps(legacy, ensure_ascii=False), encoding="utf-8")
 legacy_class = json.loads((root / "classification.json").read_text(encoding="utf-8"))
@@ -181,6 +182,51 @@ for bad in negative-merged-count bool-merged-count; do
   python3 -I "$TOOL" --extraction "$ROOT/extract-$bad.json" --classification "$ROOT/classification.json" --classes "$ROOT/classes.md" --prior-classification-dir "$ROOT/prior" >"$ROOT/out-$bad.md" 2>"$ROOT/stderr"; rc=$?
   check "invalid merged_pr_count ($bad) is rejected with exit 1 and a named error" bash -c 'test "$1" -eq 1 && grep -q "merged_pr_count" "$2"' _ "$rc" "$ROOT/stderr"
 done
+python3 - "$ROOT" <<'PYEXTRACTBAD'
+import json, pathlib, sys
+root = pathlib.Path(sys.argv[1])
+base = json.loads((root / "extract.json").read_text(encoding="utf-8"))
+def write_extract(name, edit):
+    row = json.loads(json.dumps(base)); edit(row)
+    (root / f"extract-{name}.json").write_text(json.dumps(row, ensure_ascii=False), encoding="utf-8")
+write_extract("float-schema", lambda row: row.__setitem__("schema_version", 3.0))
+write_extract("missing-schema", lambda row: row.pop("schema_version"))
+write_extract("schema3-no-outcomes", lambda row: row.pop("outcomes"))
+write_extract("schema3-null-outcomes", lambda row: row.__setitem__("outcomes", None))
+write_extract("schema2-with-outcomes", lambda row: row.__setitem__("schema_version", 2))
+write_extract("small-merged-count", lambda row: row["outcomes"].__setitem__("merged_pr_count", 2))
+PYEXTRACTBAD
+for bad in float-schema missing-schema schema3-no-outcomes schema3-null-outcomes schema2-with-outcomes; do
+  python3 -I "$TOOL" --extraction "$ROOT/extract-$bad.json" --classification "$ROOT/classification.json" --classes "$ROOT/classes.md" --prior-classification-dir "$ROOT/prior" >"$ROOT/out-$bad.md" 2>"$ROOT/stderr"; rc=$?
+  check "inconsistent extraction ($bad) is rejected with exit 1" test "$rc" -eq 1
+done
+python3 -I "$TOOL" --extraction "$ROOT/extract-small-merged-count.json" --classification "$ROOT/classification.json" --classes "$ROOT/classes.md" --prior-classification-dir "$ROOT/prior" >"$ROOT/out-small-merged.md" 2>"$ROOT/stderr"; rc=$?
+check "merged_pr_count below the distinct candidate PR count is rejected with exit 1 and a named error" bash -c 'test "$1" -eq 1 && grep -q "merged_pr_count" "$2"' _ "$rc" "$ROOT/stderr"
+python3 - "$ROOT" <<'PYDEDUPE'
+import json, pathlib, sys
+root = pathlib.Path(sys.argv[1])
+extract = json.loads((root / "extract.json").read_text(encoding="utf-8"))
+candidates = extract["outcomes"]["candidates"]
+revert901 = next(row for row in candidates if row["id"] == "outcome-candidate-revert-pr-901")
+dual = json.loads(json.dumps(revert901))
+dual["id"] = "outcome-candidate-fix-forward-pr-901"
+dual["candidate_type"] = "fix_forward"
+extract["outcomes"]["candidates"].append(dual)
+(root / "extract-dual.json").write_text(json.dumps(extract, ensure_ascii=False), encoding="utf-8")
+classification = json.loads((root / "classification.json").read_text(encoding="utf-8"))
+classification["outcome_judgments"].append({"candidate_id": "outcome-candidate-fix-forward-pr-901", "judgment": "revert", "cause_prs": [900], "basis": "同じ PR を別種別の候補からも revert と判定"})
+(root / "classification-dual.json").write_text(json.dumps(classification, ensure_ascii=False), encoding="utf-8")
+uncertain = json.loads((root / "classification.json").read_text(encoding="utf-8"))
+for row in uncertain["outcome_judgments"]:
+    if row["candidate_id"] == "outcome-candidate-fix-forward-pr-904":
+        row["cause_prs"] = []
+(root / "classification-uncaused.json").write_text(json.dumps(uncertain, ensure_ascii=False), encoding="utf-8")
+PYDEDUPE
+python3 -I "$TOOL" --extraction "$ROOT/extract-dual.json" --classification "$ROOT/classification-dual.json" --classes "$ROOT/classes.md" --prior-classification-dir "$ROOT/prior" >"$ROOT/out-dual.md" 2>"$ROOT/stderr"; rc=$?
+check "same PR confirmed as revert from two candidate types is counted once" bash -c 'test "$1" -eq 0 && grep -Fq "revert 率: 25.0 / 1,000マージ（revert PR 1 件 / マージ 40 件）" "$2"' _ "$rc" "$ROOT/out-dual.md"
+python3 -I "$TOOL" --extraction "$ROOT/extract.json" --classification "$ROOT/classification-uncaused.json" --classes "$ROOT/classes.md" --prior-classification-dir "$ROOT/prior" >"$ROOT/out-uncaused.md" 2>"$ROOT/stderr"; rc=$?
+check "empty judge cause_prs renders unattributed count despite extraction hints" bash -c 'test "$1" -eq 0 && grep -Fq "fix-forward: 2 件（原因 PR 特定 1 件・未特定 1 件）" "$2"' _ "$rc" "$ROOT/out-uncaused.md"
+check "extraction candidate_cause_prs do not create replay case identifiers" bash -c '! grep -q "outcome-fix-forward-pr-905" "$1" && grep -q "outcome-fix-forward-pr-903" "$1"' _ "$ROOT/out-uncaused.md"
 python3 - "$ROOT" <<'PY'
 import json, pathlib, sys
 root = pathlib.Path(sys.argv[1])
@@ -211,6 +257,8 @@ variant("negative-outcome-cause-prs", lambda row: row["outcome_judgments"][0].__
 variant("empty-outcome-basis", lambda row: row["outcome_judgments"][0].__setitem__("basis", "  "))
 variant("true-outcome-rubric", lambda row: row.__setitem__("outcome_rubric_version", True))
 variant("float-outcome-rubric", lambda row: row.__setitem__("outcome_rubric_version", 1.0))
+variant("float-schema", lambda row: row.__setitem__("schema_version", 3.0))
+variant("bool-schema", lambda row: row.__setitem__("schema_version", True))
 variant("empty-escape-basis", lambda row: row["escapees"][0].__setitem__("basis", ""))
 variant("bad-cause", lambda row: row["escapees"][0].__setitem__("cause_pr", True))
 for name, value in [("bad-cause-array", []), ("bad-cause-object", {})]:
@@ -243,6 +291,8 @@ negative-outcome-cause-prs.json|negative outcome cause_prs are rejected
 empty-outcome-basis.json|blank outcome judgment bases are rejected
 true-outcome-rubric.json|boolean outcome rubric versions are rejected
 float-outcome-rubric.json|non-integer outcome rubric versions are rejected
+float-schema.json|non-integer classification schema versions are rejected
+bool-schema.json|boolean classification schema versions are rejected
 bad-escape.json|escapees outside the extraction are rejected
 EOF
 run_digest "$ROOT/empty-escape-basis.json" "$ROOT/empty-escape-basis.md"; rc=$?
