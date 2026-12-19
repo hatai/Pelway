@@ -33,6 +33,7 @@ describe("on_key", () => {
         expect(act(focus, composing, key)).toBe(Action.None);
       }
       expect(act(focus, notComposing, Key.Escape)).toBe(Action.None);
+      expect(act(focus, composing, Key.Escape)).toBe(Action.None);
     }
   });
 
@@ -45,8 +46,9 @@ describe("on_key", () => {
     }
   });
 
-  test("メンション一覧が閉じているとき、変換中の Enter は送らず確定後の Enter は送る", () => {
+  test("メンション一覧が閉じているとき、変換中の Enter・Esc は送らず確定後の Enter は送る", () => {
     expect(act(Focus.MessageInput, composing, Key.Enter)).toBe(Action.None);
+    expect(act(Focus.MessageInput, composing, Key.Escape)).toBe(Action.None);
     expect(act(Focus.MessageInput, notComposing, Key.Enter)).toBe(Action.Send);
     expect(act(Focus.MessageInput, notComposing, Key.Enter, ctrl)).toBe(Action.None);
     expect(act(Focus.MessageInput, notComposing, Key.Enter, shift)).toBe(Action.None);
