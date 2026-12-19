@@ -89,7 +89,10 @@ check decisions_pr_size_tree_scope docs/agents/decisions.md \
   '<!-- pr-size-exception tree=<push する head の tree SHA> -->'
 # 分割の手順の本文は skill command-team から詳細文書へ移した（Issue #945）。骨格には止まる条件を残す。
 check command_team_split_stop .agents/skills/command-team/SKILL.md \
-  'base が main でない PR にはレビュースレッドを立てず、`automerge` も付けない'
+  'Issue #1099 の移行中は、「分割を認めるとき」の注記が示すとおり skill 側を正本とする' \
+  'Issue #1099 の移行中で旧語が残る' \
+  'この skill の次の文言を正本として読む' \
+  'base が main でない PR にはレビュースレッドを立てず、キューにも投入しない'
 check command_team_split docs/agents/command-team-details.md \
   '分割案・手元の head の SHA と tree SHA・`git diff --stat origin/main...HEAD` の出力' \
   'base が main でない PR にはレビュースレッドを立てず、`automerge` も付けない'
