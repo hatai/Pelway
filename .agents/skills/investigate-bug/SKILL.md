@@ -1,9 +1,11 @@
 ---
 name: investigate-bug
-description: "Use when a bug, an incident, or a user report arrives and the cause is not yet understood: read the report, check it was not fixed already, gather evidence read-only, find the root cause, and propose the smallest fix. Investigation ends at the report; implementation is handed over to write-issue / implement-issue. Keywords: バグ調査, 原因調査, 根本原因, 再現, investigate, root cause, why does X happen, なぜ〜になる, このバグを見て"
+description: "Internal role instructions. Do not invoke automatically. Use only when the exact skill name investigate-bug appears in the prompt."
 ---
 
 # Investigate Bug
+
+このスキルは役割別スキルである。プロンプトで名前を指されたときだけ使う。名前を指されたら `.agents/skills/investigate-bug/SKILL.md` を読んで適用する。Skill ツールで起動できない、または一覧に見えないランタイムでも、このファイルを読んで適用することが呼び出しの契約である。
 
 バグやインシデントの報告が来たとき、修正へ直行せず、まず理解するための手順。調査は
 「報告の読み取り → 修正済みでないかの確認 → 証拠集め → 根本原因 → 最小の修正案の報告」の
@@ -26,7 +28,7 @@ description: "Use when a bug, an incident, or a user report arrives and the caus
   返答に書く（指揮役が報告者に取り次ぐ）。`needs-human` も同じ扱い。
 - 秘密（トークン、鍵、ユーザーの非公開内容）は調査記録・コミット・Issue に貼らない。
   原因を証明するのに必要な最小の引用だけを残す。
-- GitHub への操作は `scripts/agent-gh dev ...` で行う（素の `gh` を使わない）。
+- この skill に従う調査担当（AI 開発チームの役割として動くエージェント）は、GitHub への操作を `scripts/agent-gh dev ...` で行う（素の `gh` を使わない）。
 - 再現できない・確定できない原因を「見つけた原因」として報告しない。そのまま「未確定」と
   報告し、試したことと証拠を列挙する。
 - sandbox に止められたら、`systemd-run`・`nohup`・別のシェル・ラッパースクリプトなど

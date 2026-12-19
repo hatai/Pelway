@@ -1,8 +1,10 @@
 // main の入口。窓を 1 つ開き、同梱の画面を独自のスキームで読む（ADR 0014）。
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { app, BrowserWindow, net, protocol, session } from "electron";
+import { app, BrowserWindow, ipcMain, net, protocol, session } from "electron";
 import { resolveAppAsset } from "./app-protocol";
+import { devLocaleOverride } from "./dev-locale";
+import { registerServerConfigIpc } from "./server-config";
 import {
   APP_ORIGIN,
   APP_SCHEME,
@@ -17,6 +19,8 @@ import {
 const devServerUrl = app.isPackaged ? undefined : process.env.ELECTRON_RENDERER_URL;
 const trustedOrigin = (devServerUrl && originOf(devServerUrl)) || APP_ORIGIN;
 const rendererDir = join(import.meta.dirname, "../renderer");
+const localeOverride = devLocaleOverride(process.env, app.isPackaged);
+if (localeOverride !== undefined) app.commandLine.appendSwitch("lang", localeOverride);
 
 protocol.registerSchemesAsPrivileged([
   {
@@ -45,6 +49,8 @@ app.whenReady().then(() => {
     if (file === null) return new Response(null, { status: 404 });
     return net.fetch(pathToFileURL(file).toString());
   });
+  // 画面はこの接続先へ直接 fetch する（ADR 0014。CSP の connect-src と CORS は #817）。
+  registerServerConfigIpc(ipcMain, trustedOrigin, process.env);
   createWindow();
 });
 

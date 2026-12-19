@@ -44,7 +44,7 @@ fn http(
     stream
         .set_write_timeout(Some(Duration::from_secs(2)))
         .expect("write timeout");
-    let mut req = format!("{method} {path} HTTP/1.1\r\nHost: demo.local\r\nConnection: close\r\n");
+    let mut req = format!("{method} {path} HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n");
     for (k, v) in headers {
         req.push_str(&format!("{k}: {v}\r\n"));
     }

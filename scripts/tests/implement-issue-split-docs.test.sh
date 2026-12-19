@@ -46,6 +46,10 @@ check skeleton_stop_conditions "$SK" \
   '| 詳細文書（`docs/agents/implement-issue-details.md`）の節の読む条件に当たったのに、その文書または節を読めない |' \
   'このステップで止まる条件: PR に未解消の `[review-invalid]` の記録が 1 件でもある'
 
+check skeleton_resign_failure_evidence "$SK" \
+  '`scripts/agent-gh` の終了コードと再署名失敗の stderr、対象 branch・head' \
+  '失敗の evidence（`scripts/agent-gh` の終了コードと再署名失敗の stderr の該当行など）'
+
 # 飛ばせないステップを骨格に明記し、終了した様式への参照は残さない。
 check skeleton_skip_and_priority "$SK" \
   '次のステップを飛ばさない（skip 不可）: 委託の前と Draft の解除の直前の `effective` の確認、委託記録、`Guard:` の行、helper `required-checks` の確認' \

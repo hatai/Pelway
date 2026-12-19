@@ -1,11 +1,23 @@
 ---
 name: verify-pelway
-description: "Pelway のデモのバックエンド（pelway-http の HTTP API と runner-lite。チャンネル #案件B、ハルへのメンション、A/B 案、判断待ち、決定、決定後のメール下書き）を実際に起動して利用者と同じ道筋で動かし、証拠を残して合否を出す。レビュー担当（review-pr）は使わない（作業ツリーのコードをビルドして動かすため）。Use when asked to verify Pelway by running it, check the demo flow end to end, or collect run evidence for a PR or QA. Do not use during review (review-pr). Keywords: verify-pelway, 実際に動かして確かめる, デモの流れ, 端から端まで, run の証拠, QA 確認"
+description: "Internal role instructions. Do not invoke automatically. Use only when the exact skill name verify-pelway appears in the prompt."
 ---
 
 # Pelway を実際に動かして確かめる
 
+このスキルは役割別スキルである。プロンプトで名前を指されたときだけ使う。名前を指されたら `.agents/skills/verify-pelway/SKILL.md` を読んで適用する。Skill ツールで起動できない、または一覧に見えないランタイムでも、このファイルを読んで適用することが呼び出しの契約である。
+
+レビュー担当（review-pr）はこのスキルを使わない。レビュー担当が名前を指された場合でも、PR のコードを実行しない決まりを優先し、ビルド・起動の手順には進まない。
+
 デモの流れ（チャットで人と AI が案を出し合い、決まった内容からメールの下書きを作る）を、利用者と同じ HTTP の道筋で動かし、証拠を残して合否を出す。機械の部分はこのファイルと同じ場所の `verify-run` が 1 回の run で受け持つ。
+
+駆動面の骨格は次の 3 文書に置く。client-ui の駆動方式や証拠形式を変えるときは、実装の前に該当する文書を読む。
+
+- コマンド面（`launch` / `doctor` / `drive` / `prove` / `cleanup`）: `references/command-surface.md`
+- 証拠形式: `references/evidence-format.md`
+- スキップ報告: `references/skip-reporting.md`
+
+これらは将来の駆動実装が従う契約である。現在実行できる入口は `verify-run` だけで、独立した `launch`・`drive`・`prove`・`cleanup` コマンドはまだ無い。Electron/CDP の可否と駆動方式の推奨は `docs/research/verify-pelway-driving.md` に記録し、最終的な方式選択は hatai の決定を待つ。
 
 ```bash
 .agents/skills/verify-pelway/verify-run --feature decision   --label <Issue 番号など>

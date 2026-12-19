@@ -171,3 +171,87 @@ judge が fix-forward と判定した PR は、2026-11-06〜2026-11-12 が #68�
 5. 改善案: outcome candidate の重なり方（同じ PR が revert と fix-forward の両方に上がる場合の数え方）を `docs/agents/review-outcome-metrics.md` に明文化する。
 
 使ったスキル: implement-issue, write-pull-request, `.agents/skills/diagnosing-bugs`（verify の環境切り分け）
+
+## 失敗の筋の見直し（round 4）
+
+- 失敗の筋: archive 復元がローカルの cache と入力ファイルを正しい信用境界で扱わず、別の保存先 Issue の outcomes を持ち込む・所有者専用の抽出内容を広げる・通常ファイル以外の入力で待ち続ける。
+  確かめ方: `scripts/tests/review-improvement.test.sh` で、別 state issue の cache を復元しないこと、復元 extract と再作成 cache の mode 600、通常ファイル以外の拒否を確かめる。
+
+## 失敗の筋（round 4 の最終）
+
+- 失敗の筋: archive 復元がローカルの cache と入力ファイルを正しい信用境界で扱わず、別の保存先 Issue の outcomes を持ち込む・所有者専用の抽出内容を広げる・通常ファイル以外の入力で待ち続ける。
+  確かめ方: `scripts/tests/review-improvement.test.sh` で、別 state issue の cache を復元しないこと、復元 extract と再作成 cache の mode 600、通常ファイル以外の拒否を確かめる。
+
+## 実装者メモ（round 4）
+
+対象 head: 5c56816eb96708bdc8a86444de59a5e7dbff4227
+
+1. 詰まった箇所: `scripts/review-improvement`: 復元元の provenance、atomic 置換後の権限、通常ファイルの検査が同じ復元経路に集まっていた。先に書いた 4 件の回帰テストは実装修正前に終了コード 1 で失敗し、修正後は 58 件とも通った。
+2. 曖昧だった文: 「対象週の機械記録だけがすでにあり、ローカルに extract.json だけがあるときは、cache の classification.json をその週の入力に復元する。」（`docs/agents/command-team-details.md`「候補化と効果測定の記録」）
+3. 仮定と解釈: cache は復元権威ではなく、現在の `--repo`・`--state-issue` から取得して作成者・未編集・完全性を確認した機械記録だけを復元元にすると置いた。ローカルの機械記録は非公開リポジトリ由来の本文を含みうるため、既存ファイルが広い権限でも 0600 を超えない atomic 置換にし、従来の umask 互換より strict 側を選んだ。
+4. 足りなかった情報・検証手段: 既存ファイルの mode だけでは、利用者が意図して広げた権限か以前の writer が残した権限かを区別できなかった。GitHub の必須チェックは Draft 抑止で未実行のため、引き続きローカル verify が検証根拠になる。
+5. 改善案: `docs/agents/command-team-details.md`の「候補化と効果測定の記録」に「復元元は cache ではなく現在の repo/state issue から検証した完全な機械記録」と足す。
+
+使ったスキル: implement-issue, write-pull-request
+
+## 実装者メモ（round 5）
+
+対象 head: fdf5de138b4f99986bc0776d90f58ee033541b56
+
+1. 詰まった箇所: `docs/agents/review-outcome-metrics.md`: pr-size が上限ちょうどのため、集計時期と参照接頭辞の説明を同じ行数の文へ置き換えた。
+2. 曖昧だった文: 「週次手順を扱う PR #1140 で両方の記述をそろえてください。」（PR #1128 review 6299536131・6296250553）
+3. 仮定と解釈: `docs/agents/command-team-details.md` は split-plan で PR #1140 の範囲なので、この PR では触らず、レビュー担当が指定した PR #1140 で正本をそろえると解釈した。それ以外の `[文書のずれ]` はこの PR で直す。
+4. 足りなかった情報・検証手段: `mise run verify` は yank された `owned_ttf_parser 0.25.1` の `deny-check` で止まり、変更を退避した同じツリーでも再現した。Issue #1148 の修正待ちなので、push は `PELWAY_AGENT_SKIP_VERIFY_GATE=1` で行う。
+5. 改善案: `docs/agents/implement-issue-details.md`の「修正依頼の round」に「レビュー担当が nit の修正先を別 PR と指定したときは、ラウンドサマリーに帰属を書く」と足す。
+
+使ったスキル: implement-issue, receiving-code-review
+
+## 実装者メモ（main 取り込み round 6）
+
+対象 head: b4820b594aed9573a1775ae08d379316f0bcc1a9（origin/main の merge commit）
+
+1. 詰まった箇所: `scripts/tests/review-extract.test.sh`: main の notify/verify fixture（PR 143–176）と outcome fixture（PR 150–185）が同じ PR 番号帯を使っていたため、両方を残すと pulls.json に同じ番号の別内容 PR が並び抽出が壊れた。outcome 側を +100（250–285）へ振り直し、fixture 本文の因果参照（`#150` など）・`files-N.json`・空 reviews/comments/timeline・断言・replay case id を一体で移した。`Closes #NNN`・`example/other#`・`other/tool-#` など解決しない参照は据え置いた。
+2. 曖昧だった文: skill implement-issue「両立する変更は両側残す。片方を採るときは、落とした側と理由を round サマリーに書く」
+3. 仮定と解釈: 片方を落とした箇所は 2 件。(a) outcome fixture の番号: main 側の番号を残し outcome 側を移した。main 側は notify の open-interval・head repo 照合の基盤で触ると意味が変わり、outcome 側は番号が識別子でしかないため移しても意味が変わらないと判断した。(b) schema version の pin: main は workflow_runs 追加で schema を 2 に据えたが、outcome 追加で schema 3 への意図的な bump がすでにあるため、pin を 3 に更新した（pin の意図＝不用意な変更の検出は保たれる）。
+4. 足りなかった情報・検証手段: main の window fixture（PR 900/901）は timeline を書かず、main 取り込み後の抽出器が timeline を取るため `same-files cause lookup does not depend on the extraction start` が fatal で落ちた。window fixture に空の timeline-900/901 を足して直した。client/ は main 側で大きく育っており、bun の cache を worktree の外（/dev/shm）に置かないと hk-check が cache 内のファイルを trailing-whitespace で落とす。
+5. 改善案: `docs/agents/implement-issue-details.md` の main 取り込みの節に「fixture の PR 番号帯が衝突したら、意味を持たない側を一体で振り直す」と足す。
+
+使ったスキル: implement-issue
+
+push の状態: `TMPDIR=/dev/shm mise run verify` は exit 0（`script-test: 107 tests ok`、`Finished in 594.62s`）。push は pr-size ゲートが +817/-32（上限 +800）で止めた。pr-size 例外は取らず PR を分ける 12/14 の hatai 決定に従うため、分割案を別途出す。
+
+## 実装者メモ（分割 round 7）
+
+対象 head: 9898f7a48f6db1d278f2daa52fc61b17f3405abd（切り分けコミット + origin/main 取り込み後）
+
+1. 詰まった箇所: 切り分けではないが、main 取り込み時に `scripts/review-improvement` を main 版に戻すコミット（`231613b71`）を先に入れたため、main（61800fa6d）の merge は競合なしで済んだ。コミットが抽出系と archive 系の両方を触っていたためファイル単位の切り戻しを選び、履歴の書き換えはしなかった。
+2. 曖昧だった文: 改訂 split-plan（2026-12-18 23:16 JST）の「`scripts/review-improvement` とそのテストは `main` 版に戻すコミットを 1 件足す」
+3. 仮定と解釈: 「main 版」は取り込み対象の最新 main（61800fa6d、#1238 含む）の版と解釈した。main 側はこのファイルを触っていないため、どの main 版でも同じ内容だった。メモの round 1–6 は PR-A に残す（分割案の表どおり）。
+4. 足りなかった情報・検証手段: PR 本文は分割前の範囲（archive 統合を含む）のままなので、push 後に PR-A の範囲へ書き換える。本文更新が verify を必要としないため、検証は切り分け後の head に対する `TMPDIR=/dev/shm mise run verify`（exit 0、`script-test: 108 tests ok`、`Finished in 600.08s`）とする。
+5. 改善案: `docs/agents/implement-issue-details.md` の分割の節に「切り戻しコミットを main 取り込みより先に入れると merge の競合を減らせる」と足す。
+
+使ったスキル: implement-issue
+
+## 実装者メモ（レビュー対応 round 8）
+
+対象 head: レビュー対応コミット（pullfrog review 6412612876 への対応）
+
+1. 詰まった箇所: schema 3 受け入れの試験週を `2026-11-06-2026-11-12` に置いたら、fixture が state issue 1023 に archive 済みの週（9 週の index 4）と同じ期間で、内容の差が `archive-conflict` になりテストが落ちた。止まる条件の検証には記録の無い週（`2027-02-01-2027-02-07`）を使う必要があった。
+2. 曖昧だった文: 改訂 split-plan「`scripts/review-improvement` とそのテストは `main` 版に戻すコミットを 1 件足す」
+3. 仮定と解釈: pullfrog の must-fix（PR-A 単独の着地で main 版 `review-improvement` の `archive`・`candidates`・`measurements` が schema 不一致で終了コード 1 に死ぬ）を実際に再現して確認した。split-plan は「それぞれ単体で壊れない」ことも要求しており両立しないため、「範囲の境目でファイルの帰属に迷う場合は表の趣旨に沿って実装担当が決め PR 本文に記録してよい」の条項に従い、extraction schema の受け入れを `in (2, 3)` に緩める最小限の shim（1 行）と試験 3 件だけを PR-A に入れると決めた。outcome の archive 保存・復元境界の本体は PR-B の範囲のまま動かさない。shim では縮約 extract が schema 2 として作り直されるため、移行期に archive された週の機械記録に outcome は残らないが、週次手順は現在停止中で、再開は PR-B 着地後を想定する。受け入れ条件の帰属は変えていない。
+4. 足りなかった情報・検証手段: `JA_TITLE_ROLLBACK_RE` が `JA_BROAD_TITLE_ROLLBACK_RE` の厳密な部分集合であることを、末尾パターン 7 通りの包含確認と生成した 2000 入力（広い側の取りこぼし 0）で確かめてから狭い側を削った。同じ PR の revert・fix-forward の両属は、候補と判定が種別ごとに独立で原因 PR が異なりうるため、それぞれの指標に 1 件ずつ数えると `docs/agents/review-outcome-metrics.md` に明記した（round 4 の改善案どおり）。
+5. 改善案: `docs/agents/implement-issue-details.md` の分割の節に「分けた PR の片側だけが main に入る期間について、main 側の手順が止まらないかを分ける前に確かめる」と足す。
+
+使ったスキル: implement-issue, receiving-code-review
+
+## 実装者メモ（レビュー対応 round 9）
+
+対象 head: レビュー対応コミット（review 6414063379 への対応）
+
+1. 詰まった箇所: fixture の週をまたぐ files 取得は、fix 候補そのものだけでなく 3 日窓に入る先行 PR にも及ぶため、新しい revert fixture（286・287）に files fixture が無いと抽出全体が終了コード 1 で落ちた。空の files を足して直した。
+2. 曖昧だった文: review 6414063379 must-fix「本文の照合済み参照やコミットで対象が解決したときはその結果を使い、件名照合だけで原因候補を出す場合は一意に解決できるようにすること」
+3. 仮定と解釈: 照合済み参照（`Reverts #N`・`This reverts commit`）に加え、GitHub が生成する引用件名末尾の `(#N)` も番号の特定と同じ段に置き、これらで 1 件でも解決したときは件名の一致を使わないと決めた。件名の一致は照合済み参照が無いときだけ、一致が 1 件のときに限る。同一件名の先行 PR を持つ fixture で、本文参照ありの PR は指定された対象だけ、本文参照なしの PRは候補に残るが原因を持たないことを確かめた。
+4. 足りなかった情報・検証手段: 既存 fixture の plain PR #258 の件名を #259 と同じに変えるだけで同名衝突を作れた。件名は原因解決以外で使われないため、他の断言への影響は無い。
+5. 改善案: `docs/agents/implement-issue-details.md` に「fixture の週次抽出では、窓に入る先行 PR の files fixture も要る」と足す。
+
+使ったスキル: implement-issue, receiving-code-review
