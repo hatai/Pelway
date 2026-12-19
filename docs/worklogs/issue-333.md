@@ -217,3 +217,15 @@ round 4 までの最終版の筋を残し、round 4 のレビューで見つか�
   確かめ方: `fake-pelway-server.test.ts` の「無いチャンネルは 404、無い workspace のチャンネル一覧は 200 の空配列、経路に無いメソッドは 405」と、各試験が `{"code": "..."}` の本文を照合すること
 - 失敗の筋: 試験の補助関数が成功応答の本文だけを見ていて、偽サーバーが 200 でないステータスを返しても気付かない
   確かめ方: `fake-pelway-server.test.ts` の補助関数 `seqs()`（ページ取得）と `posted()`（初回投稿と同一内容の再送）がステータス 200 を照合すること
+
+## 実装者メモ（round 5 / PR-2a2）
+
+対象 head: a89d04510fc3caf4442b9e16193a1d8f6ede7656
+
+1. 詰まった箇所: 手順 4: `scripts/red-check` の一時 worktree には `client/node_modules` が無く、`client/bunfig.toml` の preload が読めないため、`cd client && bun test` では試験が 1 件も走らない。リポジトリの最上位から `bun test client/test/fake-pelway-server.test.ts` を走らせた（preload が付かない）。手順 9: round 4 のレビューにはセキュリティ領域（入力の上限）の must-fix があり、止まるところ hatai の決定（PR #1205 のコメント 7863330233）で round 5 の修正に進んだ
+2. 曖昧だった文: 「nit は、`pelway-review` のレビューの nit のうち行頭に `[文書のずれ]` の印があるものだけを一緒に直し、ほかの nit は直さない」（`.agents/skills/implement-issue/SKILL.md` 手順 9「Request changes のとき」）。Devin の nit（`actor=%FF` が 400、`actor=%E3%81%82` が 200 になる試験を足す）には印が無いので試験には足さなかった。2 つの応答は下の 3 の実サーバーとの差分で一致を確かめた
+3. 仮定と解釈: 「偽サーバーが実サーバーと食い違う」という種類の must-fix は PR-2a の round 1 に続いて 2 回目なので、指摘された入力だけを直さず、実サーバーに送る入力の全経路（actor・ページ引数・POST 本文・要求本文の上限）を実サーバーとの差分で比べてから直すことを決めた。差分は、同じ seed の保存部を持つ `pelway-http` の `serve_with_store` に 54 通り 323 要求を送り、状態コードと本文（`message_id`・`created_at` を除く）を偽サーバーと比べる一時的な道具（`target/opencode-logs/` に置いた。コミットしていない）で取った。修正前の head `adc47fe0` の偽サーバーは 49 要求で不一致、修正後は 0。actor の空白の集合は `@pelway/core` の `rust-whitespace.ts` と同じ字面を偽サーバーに置った（index から出ていないため）。413 の判定は `serve` の先頭に置いた（経路・メソッド・ヘッダーの検査より前で、メソッドを問わない）。実サーバーの `read_request` が `route` より先に Content-Length を見るのと同じ位置だから（選ばなかった解釈: POST のハンドラーの中でヘッダー検査の前に置く）。本文はワイヤに乗る形（渡された文字列を UTF-8 で符号化したもの）で扱うことにした。生の対にならないサロゲートは fetch が U+FFFD に置き換えて送る（Bun 1.4.5 の `fetch` で本文のバイト列が `ef bf bd` になることを確かめた。Electron では確かめていない）ので、偽サーバーも同じに置き換えてから検査する。`hasDuplicateKey` はランダムに生成した JSON 40,000 件（同じオブジェクト内の重複を含む 9,400 件）で生成器の期待と一致した（同じく一時的な道具）
+4. 足りなかった情報・検証手段: 偽サーバーと実サーバーの応答を機械的に比べる道具がリポジトリに無い。round 4 の must-fix のうち偽サーバーの応答に関する 4 件（actor・ページ引数・POST 本文の解析・64 KiB 上限）は、その道具があれば round 1 の時点で不一致として現れた
+5. 改善案: `docs/agents/implement-issue-details.md` の「手順 4 の詳細」に、`client/` の試験を `scripts/red-check` に掛けるときはリポジトリの最上位から `bun test <ファイル>` を走らせることを書く。`crates/pelway-http/tests/channels.rs` に、契約の境界値（U+0085 と BOM の actor、`+` 付きの u64、重複フィールド、対にならないサロゲート、64 KiB）の応答を固定する試験を足す
+
+使ったスキル: implement-issue、write-pull-request、ja-text-communication
