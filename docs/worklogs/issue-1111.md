@@ -255,3 +255,16 @@ push の状態: `TMPDIR=/dev/shm mise run verify` は exit 0（`script-test: 107
 5. 改善案: `docs/agents/implement-issue-details.md` に「fixture の週次抽出では、窓に入る先行 PR の files fixture も要る」と足す。
 
 使ったスキル: implement-issue, receiving-code-review
+
+## 実装者メモ（digest 側 round 1・main 取り込み）
+
+対象 head: 11848d12fd18bbb1f9c15d49fc0785cff3bcfa18（origin/main の merge commit）
+
+1. 詰まった箇所: digest 実装時のメモが無かったため、この round で実装と main 取り込みを併せて記す。main 取り込みは conflict なく進み、`docs/agents/command-team-details.md` と `docs/worklogs/issue-1111.md` は自動で両側が残った。
+2. 曖昧だった文: 「週次手順の schema 整合を確認して」（見張りからの継続指示）
+3. 仮定と解釈: 整合の確認は、抽出が出す schema 3（`outcomes.candidates`）と digest が fail-closed に検証する分類契約（schema 3・`outcome_rubric_version: 1`・候補ごとの `outcome_judgments`）、較正ファイルの形、週次手順の記述の 4 点が互いに食い違わないことと置いた。週次手順が書く archive 復開時の outcomes の写し取りは PR-B（review-improvement の archive 復元統合）の実装を前提とする先行的な記述で、本番分類と定期投稿は分類環境の分離まで止まっているため、この PR では文書どおりの運用が始まらないと解釈した。
+4. 足りなかった情報・検証手段: 抽出の `rules_version` は digest・週次手順のどこからも検証されず、意味判定は rubric 版だけを見る形が現行の契約である。`rules_version` の不一致を digest が拒否すべきかは仕様に無く、現行どおり検証しないままにした。
+5. 改善案: `docs/agents/review-outcome-metrics.md` に extraction の `rules_version` と rubric 版の対応（どちらを何が検証するか）を書く節を足す。
+
+使ったスキル: implement-issue
+
