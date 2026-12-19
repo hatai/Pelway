@@ -92,3 +92,39 @@
 5. 改善案: `client/scripts/canary-bun.ts`・`client/package.json`・`client/README.md` の lint 起動を、実際に lint を持つ版と script 再帰にならない形にそろえる。`docs/agents/implement-issue-details.md` に、この環境の bun cache が読み取り専用のときの `BUN_INSTALL_CACHE_DIR` の診断を足す。
 
 使ったスキル: implement-issue, typescript-best-practices, principle-type-system-discipline
+
+## 実装者メモ（PR 3 round 1）
+
+対象 head: f9420bcb1c0cdf1952f5ca9bcbc45e975e3de4b2
+
+1. 詰まった箇所: `client/packages/core/package.json`: bun workspace でも `@pelway/contracts` を dependencies に書かないと `bun check` 側で TS2307 になった。`.agents/skills/verify-pelway/verify-run.test.sh` では、この実行環境の `/tmp` の所有者が uid 65534 に見えて安全検査を通らず、`TMPDIR=/dev/shm` で通った。PR 3 の最初の push は main 基準の pr-size ゲートに止まったため、恒久の git config は書かず、その push だけ `GIT_CONFIG_PARAMETERS` で `branch.agent/752-input-keys.gh-merge-base=agent/752-decision-board` を渡した。この環境変数ではキーと値全体を単一引用符で囲まないと `bogus format` になった。main `63cef389d5e42a57c5d9f6e189a390041956bbea` の取り込みではこの作業ログだけが競合し、main 側の PR 1・PR 2 の節を残し、PR 3 の記録はこの節に分けた。
+2. 曖昧だった文: 「`crates/pelway-client-core/tests/*.rs` の試験のそれぞれに、同じ入力と期待値の `*.test.ts` が `client/packages/core/src/` にある」（Issue #752「受け入れ条件」）。
+3. 仮定と解釈: Rust の `input.rs` の状態ごとの試験は、同じ入力と期待値を保ったまま TypeScript 側では状態遷移の表にまとめてよいと解釈した。メンション候補一覧が開いている間の Enter・Esc は IME 変換中でも一覧への操作にし、閉じているときの変換中 Enter は送信しない。main 側が PR 1 round 1 メモの復元と PR 2 メモの分離を意図し、PR 側が PR 3 の対象 head と `GIT_CONFIG_PARAMETERS` の記録を意図していたため、どちらかを落とす解消ではなく節を分ける解消にした。
+4. 足りなかった情報・検証手段: 積み上げブランチの pr-size は main 基準では親 PR の差分まで数えるため、`scripts/pr-size.sh --base origin/agent/752-decision-board` で測る必要があった。PR #1178 が main に入ったあとの merge commit では、`mise run pr-size`（main 基準）で測った。
+5. 改善案: 積み上げ PR の pr-size の測り方を、最初の push の前に確かめる手順へ早く移すとよい。
+
+使ったスキル: implement-issue, write-pull-request
+
+## 実装者メモ（PR 3 round 2）
+
+対象 head: 0d39adf1960ea182f354dab9b11930061e40e7ef
+
+1. 詰まった箇所: `client/packages/core/src/input.test.ts`: 両レビューが指摘した Composing Escape の抜けは、実装 `input.ts` が開いているメンション一覧の操作を除く変換中のキーを既に `Action.None` にしていたため製品コードの修正では起こせず、試験強化だけになった。1 回目の `mise run verify` は `i-slint-compiler` の fingerprint 作成に失敗するこの環境の flake で 27.76s に落ち、再実行で通った。
+2. 曖昧だった文: 「(b) 入力のキーの扱いが、変換中（`isComposing`）の Enter・Esc を送信・取り消しにしない → 該当の試験」（Issue #752 の分割計画の PR 3）
+3. 仮定と解釈: 「送信・取り消しにしない」は、開いているメンション一覧の Esc（`DismissMentionList`）を例外に、閉じた `MessageInput` で `Send`、承認・決定ボタンで `Approve`・`Decide` にしない意味と読んだ。実装を複製して直す選択は取らず、公開 seam `onKey` の判定表を試験で固定した。
+4. 足りなかった情報・検証手段: 実装が既に正しいため通常の red が出せず、変換中の Escape を `Send`・`Approve`・`Decide` に返す一時 mutation と、DecisionButton だけ `Decide` に返す一時 mutation で、追加断言がそれぞれ fail になることを確かめて実装を復元した。
+5. 改善案: `docs/agents/implement-issue-details.md` の「テストが red にならないとき」に「レビューで既に正しい実装の抜け穴指摘を受けた round では、一時 mutation で追加試験の検出力を確かめ、結果を実装者メモに書く」を足す。
+
+使ったスキル: implement-issue, write-pull-request, .agents/skills/tdd（seam: 公開関数 `onKey`）
+
+## 実装者メモ（PR 3 round 3・[文書のずれ] の nit のみ）
+
+対象 head: 450bd122e5dc7096cc148f25b52b2b9dc0a40991
+
+1. 詰まった箇所: 手順 9「Approve のとき」: Devin の approve に残った `[文書のずれ]` nit だけを直す round で、製品コードと試験は変えず、PR 3 round 1・round 2 の「使ったスキル」だけを照合できる記録に直した。
+2. 曖昧だった文: 「使ったスキル: <この作業で使った skill 名を列挙する。輸入スキルは `.agents/skills/<name>` のパスで書き、`tdd` を使ったときは選んだ seam も併記する。無ければ「なし」>」（`.agents/skills/implement-issue/SKILL.md`「5. 実装者メモ」）
+3. 仮定と解釈: `typescript-best-practices`・`principle-type-system-discipline` は repo とユーザーレベルの skill 一覧のどちらにも無く、適用した証跡として残せないと解釈して列挙から外した。round 1 の PR 作成と round 2 の本文更新では `write-pull-request` を使い、round 2 の試験強化では `.agents/skills/tdd` を seam 公開関数 `onKey` で使ったと記録した。
+4. 足りなかった情報・検証手段: 過去 round でどの skill を読んだかの機械的な証跡が無く、`.agents/skills`、`skills-lock.json`、`~/.agents/skills` の存在確認とこの round の作業記録で突き合わせた。
+5. 改善案: `.agents/skills/implement-issue/SKILL.md` の「5. 実装者メモ」に「repo 外の skill は repo 外と明記し、存在を確かめられない skill 名は書かない」を足す。
+
+使ったスキル: implement-issue, write-pull-request, ユーザーレベルの receiving-code-review（repo 外。手順の根拠にはしない）
