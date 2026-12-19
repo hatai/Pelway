@@ -337,3 +337,31 @@
 5. 改善案: `scripts/tests/conductor-rebuild.test.sh` の時間依存の期限判定を負荷に強い待ち方にし、`mktemp` が失敗したときはテストを即座に終わらせる。
 
 使ったスキル: `.agents/skills/implement-issue`、`.agents/skills/write-pull-request`、receiving-code-review・diagnosing-bugs（repo 外。手順の根拠にはしない）
+
+## 失敗の筋の見直し（round 14）
+
+- 失敗の筋: テンプレートリテラルの静的な部分を `trim` 後に空なら捨てると、`aria-label={``}` や `alt={` `}` が診断を通り、引用符で書いた同じ値と判定がずれる
+  確かめ方: 直接指定とインライン spread の両方で、空の `aria-label` と空白だけの `alt` を診断し、空の `alt` は許容する試験を足す。前の head で red になることを確かめる
+- 失敗の筋: 空文字の保持を本文の検査にも広げると、表示されない `{``}` まで診断し、属性の判定に必要な区別と本文の意味を混ぜる
+  確かめ方: 属性の抽出だけに空の静的テンプレートを残す引数を渡し、本文の既存試験が変わらず通ることを確かめる
+
+## 失敗の筋（round 14 の最終）
+
+- 失敗の筋: 空や空白だけの静的テンプレートを属性の判定まで残さないと、引用符では診断される値がテンプレートでは検査を通る
+  確かめ方: `client/scripts/ui-text-check.test.ts` の `テンプレートの空の aria-label`・`テンプレートの空白だけの aria-label`・`テンプレートの空白だけの alt`・`spread のテンプレートの空の aria-label`・`spread のテンプレートの空白だけの alt` が通ることを確かめる。`scripts/red-check 1e81c1a53ca55900e6b3f9af80257e8cb53df865 --keep client/scripts/ui-text-check.test.ts -- bash -lc 'ln -s /home/hatai/.t3/worktrees/Pelway/agent-754-client-i18n-j-c5d4e8fd97a2722e/client/node_modules client/node_modules 2>/dev/null || true; cd client && bun test scripts/ui-text-check.test.ts'` は前の実装で 22 pass / 5 fail、修正後の `cd client && bun test scripts/ui-text-check.test.ts` は 27 pass / 0 fail だった
+- 失敗の筋: 空文字の例外を `alt` 以外に広げる、または空白だけの `alt` まで許すと、利用者向け属性の空・空白の誤指定を見逃す
+  確かめ方: `引用符の空の aria-label` と `テンプレートの空の aria-label` は診断され、`空の alt`・`式の空の alt`・`spread の空の alt`・`テンプレートの空の alt`・`spread のテンプレートの空の alt` は診断されず、`引用符の空白だけの alt`・`テンプレートの空白だけの alt`・`spread のテンプレートの空白だけの alt` は診断されることを確かめる
+- 失敗の筋: 空の静的テンプレートの保持を本文にも広げると、画面に出ない `{``}` まで診断され、属性の空文字の問題と無関係な警告が増える
+  確かめ方: `hardcodedTexts` の空の静的テンプレートを残す引数は `attributeHardcodedTexts` からだけ `true` で呼び、JSX 本文と属性の既存試験がともに通ることを確かめる
+
+## 実装者メモ（round 14）
+
+対象 head: fb4bb7d60465d546406f671320d07142258a44da
+
+1. 詰まった箇所: 手順 6: 最初の `mise run verify` は、前の shell で作った `/dev/shm` の一時ディレクトリを後の shell で使おうとして、`No such file or directory` で開始できなかった。この sandbox では `/dev/shm` の内容がコマンドをまたいで残らないため、同じ shell で一時ディレクトリを作って実行した verify は exit 0 だった。
+2. 曖昧だった文: 「静的テンプレートの値を属性の判定まで残し、空文字の例外は `alt` に限る」（Codex review run 7867447417）
+3. 仮定と解釈: 埋め込み式の無い静的テンプレートに限り、空文字と空白だけの文字列を属性の判定まで残すと解釈した。埋め込み式のあるテンプレートでは、これまでどおり静的な部分を `trim` して残し、空の静的部分だけでは診断しない。本文の検査に空文字を広げず、属性の抽出だけに残す。許容するのは `alt` の完全な空文字だけで、空白だけの `alt` は診断する。
+4. 足りなかった情報・検証手段: 空文字と空白だけの文字列は診断の出力では見分けにくく、件数だけでは回帰を確かめられなかった。試験では `jsx-attribute:` と `jsx-attribute: ` の exact match で区別した。
+5. 改善案: `runUiTextCheck` の診断出力で文字列を引用符付きか JSON 形式で出し、空文字と空白だけの文字列を見分けられるようにする。
+
+使ったスキル: `.agents/skills/implement-issue`、`.agents/skills/write-pull-request`、receiving-code-review・diagnosing-bugs（repo 外。手順の根拠にはしない）
