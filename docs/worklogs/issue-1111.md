@@ -399,3 +399,15 @@ push の状態: `TMPDIR=/dev/shm mise run verify` は exit 0（`script-test: 107
 5. 改善案: PR-B で outcome の archive 保存・復元を実装するとき、週次手順の PR-B 予定の記述を実効の記述に戻し、復元分類が schema 3 を保つことを試験で固定する。
 
 使ったスキル: implement-issue
+
+## 実装者メモ（digest 側 round 3・#1149 着地後の main 取り込み）
+
+対象 head: 確定後に記入
+
+1. 詰まった箇所: なし。PR #1149 が main にマージされ conflict になったため、決定（「後にマージする側で解消する」）どおりこのブランチで解消した。
+2. 曖昧だった文: 「後にマージする側で解消する」（hatai の決定コメント、Issue #1111、2026-12-19 23:58 JST）
+3. 仮定と解釈: `scripts/review-improvement` は自動マージで両立した（#1149 の fd 基点の構造と repo 境界の検査を保ちつつ、この PR の `classification_rows` の schema (2, 3) 受け入れも残る）。`docs/worklogs/issue-1111.md` の add/add は main（#1149 側）を正史として先に置き、このブランチの digest 側メモをあとに連結した。落とした側は無い。outcome の archive 保存・復元は #1149 側にも無く、PR-B の範囲のまま変わらないことを確かめた。
+4. 足りなかった情報・検証手段: 作業用の `/tmp/pelway-1140` の worktree が /tmp の掃除で消えていた。コミットはオブジェクトストアに残っていたため `git worktree prune` と再 add で復元し、ロスは無かった。round 2 のコミット `97c915f1b` は author メールの id を誤って `219542741+pelway-dev[bot]@users.noreply.github.com` とした（正しくは `354990214+pelway-dev[bot]@users.noreply.github.com`）ため、agent-gh-resign が再現を拒否し、署名なしのまま残っている。単一コミットの範囲だったため正しいメールなら署名付きにできた。force push は打てないため、この round のサマリーと PR に明記する。
+5. 改善案: `docs/agents/implement-issue-details.md` のコミット手順に、App のメールアドレスを `scripts/agent-gh-resign` の対象 App 表示か git log の既存コミットから確かめてから使う一文を足す。`/tmp` の worktree は掃除されうるため、長期の作業はホーム直下か定期的にコミットを積む運用にする注意を足す。
+
+使ったスキル: implement-issue
