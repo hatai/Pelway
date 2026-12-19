@@ -426,12 +426,13 @@ run = 'node scripts/type-ratchet.ts --add="${usage_option?}"'
 # 整形・lint・型検査・試験。verify-static（CI の static ジョブ）から回す。
 # 試験は electron を起動しないので、Electron の本体は取ってこない。
 [tasks."client:verify"]
-description = "client/ の整形・lint（bun lint）・型検査・試験"
+description = "client/ の整形・lint（bun lint）・型検査・文言検査・試験"
 depends = ["client:type-ratchet"]
 dir = "{{config_root}}/client"
 run = [
   "bun fmt --check",
   "node scripts/canary-bun.ts lint",
+  "bun scripts/ui-text-check.ts",
   "bun check",
   "bun test --reporter=junit --reporter-outfile junit.xml --retry=0",
 ]

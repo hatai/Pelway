@@ -2,7 +2,7 @@
 
 ## 分割に伴う範囲の整理
 
-この作業ログは Issue 全体の記録とする。PR A はカタログ・画面反映・`lang`・`PELWAY_UI_LOCALE`・表示確認手順を対象とし、`client/scripts/i18n-check.ts`・`client/scripts/ui-text-check.ts`・両検査の試験・`client:verify` への組み込みは PR B の対象である。round 1 と round 2 の記録には分割前の一体実装の内容が残るため、検査スクリプトに関わる筋は PR B で確かめる。
+この作業ログは Issue 全体の記録とする。PR A はカタログ・画面反映・`lang`・`PELWAY_UI_LOCALE`・表示確認手順を対象とし、共有 parser・`client/scripts/ui-text-check.ts`・その試験・`client:verify` への組み込みは PR B-1、`client/scripts/i18n-check.ts`・その試験・カタログの変更は PR B-2 の対象である。round 1 と round 2 の記録には分割前の一体実装の内容が残るため、検査スクリプトに関わる筋は PR B-1・B-2 で確かめる。
 
 ## 失敗の筋（実装前）
 
@@ -93,6 +93,26 @@
 3. 仮定と解釈: 作業ログは PR ごとではなく Issue 全体の記録と解釈し、検査スクリプトの筋は PR B で確かめる注記を置いた。round の番号は分割した PR 間で通しで数える。
 4. 足りなかった情報・検証手段: 分割後の実装者メモの round の数え方と、履歴に一体実装が残る PR のレビューへの示し方の決まりが無かった。
 5. 改善案: `docs/agents/implement-issue-details.md` の「手順 6 の詳細」に「分割で既存 PR を親 PR に使うときは、最終差分と作業ログで範囲を示し、round は Issue の作業ログで通しで数える」を足す。
+
+使ったスキル: implement-issue、write-pull-request
+
+## PR B の検査の確認（round 3）
+
+対象 head: 571a158f6767dbc9c4264b7519375669548c7389
+
+- `client/packages/i18n/src/messages.ts` の en から `rail-today` を一時的に消すと、`bun scripts/i18n-check.ts` は exit 1 で `en に無いキー: rail-today` を出した。戻すと exit 0 だった。
+- `client/apps/desktop/src/renderer/HardcodedUiTextProof.tsx` に `<button aria-label="送信">送信</button>` を一時的に足すと、`bun scripts/ui-text-check.ts` は exit 1 で `jsx-attribute のべた書き: 送信` と `jsx-text のべた書き: 送信` を出した。消すと exit 0 だった。
+- `mise run client:verify` は 2 つの検査を実行し、`83 pass`・`0 fail`・`317 expect() calls`・`Ran 83 tests across 15 files` で exit 0 だった。
+
+## 実装者メモ（round 3）
+
+対象 head: 571a158f6767dbc9c4264b7519375669548c7389
+
+1. 詰まった箇所: 手順 6: 積み上げ PR の初回 push では `branch.agent/754-client-i18n-checks.gh-merge-base` が未設定で、`origin/main` 基準では親 PR 込みの +955 / -21 になる。`agent-gh` は git のグローバル `-c` を受け付けないため、永続の git config は変えず、その push だけに効く `GIT_CONFIG_PARAMETERS` で `gh-merge-base` を親ブランチに合わせた。
+2. 曖昧だった文: 「積み上げ PR（分割計画で親 PR のブランチに積む PR。GitHub 上の base が main ではない PR）では `bash scripts/pr-size.sh --base <親ブランチ>` で測る。」（`docs/agents/implement-issue-details.md` の「積み上げ PR」）
+3. 仮定と解釈: `<親ブランチ>` は push ゲートと同じ `origin/agent/754-client-i18n-ja-en` と解釈した。round は Issue 全体で通しで数え、PR B のブランチは `agent/754-client-i18n-checks`、base は PR A の `agent/754-client-i18n-ja-en` とする。base が main になるまでレビューは委託しない。
+4. 足りなかった情報・検証手段: PR 作成前の積み上げブランチで、push ゲートに親ブランチの base をどう与えるかの決まりが無かった。
+5. 改善案: `docs/agents/implement-issue-details.md` の「積み上げ PR」に、PR 作成前の初回 push で `gh-merge-base` を親ブランチに合わせる安全な手順例を足す。
 
 使ったスキル: implement-issue、write-pull-request
 
@@ -192,3 +212,90 @@
 5. 改善案: `implement-issue` の「衝突の解消」に、main で先行公開された API と積み上げ PR の lint が衝突するときは、公開キーを落とさず、積み上げ側への影響を実装者メモに書く例を足す。
 
 使ったスキル: `.agents/skills/implement-issue`、`.agents/skills/write-pull-request`
+
+## 失敗の筋の見直し（round 8）
+
+- 失敗の筋: TypeScript 7 で旧 compiler API が無くなると文言検査が実行前に落ち、べた書きやカタログ不正を検査しないまま verify が失敗するだけになる
+  確かめ方: `cd client && bun scripts/i18n-check.ts` と `bun scripts/ui-text-check.ts` を直接実行し、`@tsrx/oxc/parser` へ換えた後は exit 0、両スクリプトの単体試験と `mise run verify` が通ることを確かめる
+
+## 失敗の筋（round 8 の最終）
+- 失敗の筋: TypeScript 7 で旧 compiler API を実行時に使えないままだと文言検査が起動せず、カタログとべた書きの検査が verify から外れる
+  確かめ方: `@tsrx/oxc/parser` に換えた両検査の直接実行と単体試験、`mise run verify` が通ることを確かめる
+
+## 実装者メモ（round 8）
+
+対象 head: 5f8ee2bd174d7a2fcf7eef075bd280d11abd88d0
+
+1. 詰まった箇所: 手順 9: `mise.toml` と `docs/client-ui-testing.md` で `client:verify` の並びが衝突し、main の canary lint 直接起動と PR 側の 2 検査を両方残した。さらに main の `typescript` 7.0.2 の実行時入口で `ts.ScriptTarget` が undefined になり、2 検査が実行前に落ちたため `@tsrx/oxc/parser` の ESTree 形へ移した。
+2. 曖昧だった文: 「Bring the checked-out branch up to date with `main` using this repository's convention, resolve every conflict while preserving the intent of both sides, and verify the project still builds before pushing.」（このスレッドの指示）
+3. 仮定と解釈: 「both sides」は文字上の競合だけでなく、main で入った TypeScript 7・canary Bun と PR 側の文言検査の意味も保つことと解釈した。作業ログの実装 round は Issue 全体で通しにし、PR A の round 7 の次を round 8 とした。`@tsrx/oxc` は main が既に入れていた依存なので新しい依存や lockfile の変更は足さない。
+4. 足りなかった情報・検証手段: TypeScript 7 の旧 compiler API 代替として、単一ソースの解析だけを行う公式の軽い経路が見つからなかった。`@tsrx/oxc/parser` の ESTree 互換の範囲は実行と既存テストで確かめるしかなかった。
+5. 改善案: `implement-issue` の「衝突の解消」に、main の道具更新で PR の検査脚本体が壊れたときは競合ファイル以外の意味上の衝突として直し、採用した parser と検証を実装者メモに書く例を足す。
+
+使ったスキル: `.agents/skills/implement-issue`、`.agents/skills/write-pull-request`
+
+## 失敗の筋の見直し（round 9）
+
+- 失敗の筋: カタログの計算キーやスプレッドを読み飛ばすと、実行時には後の定義で前のキーが消えるのに重複検査を通る。静的に読めない定義を黙って捨てると、カタログの一部が検査の外に出る
+  確かめ方: `client/scripts/i18n-check.test.ts` の計算キー重複・スプレッド拒否・未解決キー拒否の試験が修正前は失敗し、修正後は `cd client && bun test scripts/i18n-check.test.ts` が通ることを確かめる
+- 失敗の筋: 呼び出し名だけで `message`・`text` の参照を数えると、ローカル束縛に隠された呼び出しで未使用キーが使用済みになり、逆に `const key = "..."` 経由の正しい利用を落とす
+  確かめ方: `client/scripts/i18n-check.test.ts` の named import・namespace import のシャドーイングと const 経由の参照の試験が修正前は失敗し、修正後は同じ試験が通ることを確かめる
+- 失敗の筋: 固定文言 3 キーを例外に残すと未使用キー検査の受け入れ条件を満たさず、逆に無判断で外すと Issue #333 が main に入れた API を壊す
+  確かめ方: hatai の 2026-12-19 16:42 JST の決定どおり 3 キーを外し、`cd client && bun scripts/i18n-check.ts` と `bun test packages/i18n scripts/i18n-check.test.ts` が通ることを確かめる。Issue #333 の後続で利用箇所と一緒に戻す方針は PR 本文と実装者メモに書く
+- 失敗の筋: JSX の短絡評価・配列・spread 属性をたどらないと、画面に出るべた書きや利用者向け属性の文字列が検査を通る
+  確かめ方: `client/scripts/ui-text-check.test.ts` の本文と属性それぞれの回帰試験が修正前は失敗し、修正後は `cd client && bun test scripts/ui-text-check.test.ts` が通ることを確かめる
+- 失敗の筋: symlink・`dist`・`node_modules` を含めて走査すると、ツリー外や生成物の大量入力を解析し、誤検出・リソース枯渇・ツリー外内容の診断出力につながる
+  確かめ方: `client/scripts/i18n-check.test.ts` の走査範囲の試験で symlink 拒否と `dist`・`node_modules` 除外を確かめ、両検査が同じ走査 helper を使うことを `client/scripts/i18n-check.ts` と `client/scripts/ui-text-check.ts` の import で確かめる
+
+## 失敗の筋（round 9 の最終）
+- 失敗の筋: カタログの計算キー・スプレッド、束縛を無視した参照、JSX の短絡・配列・spread 属性、symlink・生成物の走査を残すと、重複キー・未使用判定・べた書き検出・読み取り境界がいずれも実態とずれる
+  確かめ方: `client/scripts/i18n-check.test.ts` と `client/scripts/ui-text-check.test.ts` の重複・拒否、束縛の隠蔽・const 経由、本文・属性、symlink・`dist`・`node_modules` の回帰試験と、両検査・`mise run verify` の exit 0 で確かめる
+- 失敗の筋: 未使用の通信 3 キーを例外に残すと受け入れ条件とずれ、無判断で外すと Issue #333 の公開 API を壊す
+  確かめ方: hatai の決定どおり `connection.offline`・`channel.compose`・`channel.post` を外し、Issue #333 の後続で利用箇所と一緒に戻す方針を実装者メモと PR 本文に記録する
+
+## 実装者メモ（round 9）
+
+対象 head: 6bc07c09cb214ca2f55b8b5f068e7e1346df70eb
+
+1. 詰まった箇所: 手順 9: `PUBLIC_FIXED_TEXT_KEYS` の 3 キーは Issue #333 で main に入った API だが利用側が無く、実際の参照だけを数える条件と公開 API の維持が衝突した。hatai の 2026-12-19 16:42 JST の決定どおり、この PR では `connection.offline`・`channel.compose`・`channel.post` を外し、Issue #333 の後続で利用箇所と一緒に戻す。
+2. 曖昧だった文: 「公開済みのキーを残す必要があるなら、実際の参照を数えるか、この 3 キーを許容するよう分割計画の受け入れ条件に判断を記録してください。」（Codex review run 7842348112）
+3. 仮定と解釈: 「実際の参照」は名前の一致ではなく `@pelway/i18n` の named import・namespace import へスコープ込みで解決できる呼び出しと解釈した。`const`・テンプレート・`+` 連結で静的に読めるキーだけを数え、読めないキーはカタログ利用として失敗にした。JSX spread 属性はレビュー例どおりインラインのオブジェクトに限定した。
+4. 足りなかった情報・検証手段: oxc の module info と ESTree 形をまたぐ束縛解決の先例は repo 内に無く、`noPropertyAccessFromIndexSignature` を含む既存 baseline との差だけを見る自動検査も無かった。sandbox の `/tmp` では verify の一時ディレクトリを作れず、今回も `/dev/shm` の mode 700 ディレクトリへ `TMPDIR` と `BUN_INSTALL_CACHE_DIR` を向けた。
+5. 改善案: `client/scripts/type-ratchet.ts` に strict な index signature アクセスの新規違反だけを数える区分を足し、`docs/dev-environment.md` に sandbox の `/tmp` 制約と `/dev/shm` を使う verify 手順を足す。
+
+使ったスキル: `.agents/skills/implement-issue`、`.agents/skills/write-pull-request`、receiving-code-review（repo 外。手順の根拠にはしない）
+
+## 失敗の筋の見直し（round 10）
+
+- 失敗の筋: スコープの束縛を構文木の訪問順で登録すると、宣言より先に現れるクロージャの参照を誤解決し、後置のローカル宣言や switch・static block の束縛でカタログ利用を誤検知または見逃す
+  確かめ方: `scripts/red-check HEAD --keep client/scripts/i18n-check.test.ts client/scripts/ui-text-check.test.ts -- bash -lc 'ln -s /home/hatai/.t3/worktrees/Pelway/agent-754-client-i18n-j-c5d4e8fd97a2722e/client/node_modules client/node_modules; cd client && bun test scripts/i18n-check.test.ts scripts/ui-text-check.test.ts'` で `参照解決の宣言順: 後置 const のキー`・`後置ローカル宣言の shadow`・`switch case の後置 const`・`static block の var` の 4 試験が前の実装で失敗し、修正後は `cd client && bun test scripts/i18n-check.test.ts` が通ることを確かめる
+- 失敗の筋: JSX 本文・利用者向け属性の配列でインライン配列を展開する spread をたどらないと、画面に出る文字列が検査を通る
+  確かめ方: 同じ red-check で `配列の本文` と `配列 spread の属性` が前の実装で失敗し、修正後は `cd client && bun test scripts/ui-text-check.test.ts` が通ることを確かめる
+- 失敗の筋: カタログを静的 import すると、モジュールローダーが固定ルートと通常ファイルの検査より先にカタログを読み、入口の境界検査が読み込みに先行しない
+  確かめ方: `検証したカタログの内容を静的に読む` と `カタログ入口では境界検査が読み込みに先行する` の試験で、検証したソースを使うことと symlink を境界で拒否することを確かめる。red-check では `検証したカタログの内容を静的に読む` も前の実装で失敗した
+
+## 失敗の筋（round 10 の最終）
+- 失敗の筋: 宣言収集を参照解決より先に行わないと、後置 const・ローカル宣言・switch・static block の束縛でカタログ利用の判定が実態とずれる
+  確かめ方: `client/scripts/i18n-check.test.ts` の `参照解決の宣言順` の 4 試験と `参照解決` の直接・const・shadow の試験が通ることを確かめる
+- 失敗の筋: 配列要素の spread をたどらないと、JSX 本文と利用者向け属性のべた書きを見逃す
+  確かめ方: `client/scripts/ui-text-check.test.ts` の `配列の本文` と `配列 spread の属性` が通ることを確かめる
+- 失敗の筋: カタログをモジュールとして読むと、境界検査より先にローダーがファイルを読み、検査対象外の読み込み経路が残る
+  確かめ方: `client/scripts/i18n-check.ts` が `messages` を import せず、`検証したカタログの内容を静的に読む` と `カタログ入口では境界検査が読み込みに先行する` が通ることを確かめる
+
+## 失敗の筋の見直し（round 11）
+
+- 失敗の筋: PR B-1 の範囲を狭めるときに共有 parser や UI 検査の組み込みまで外すと、PR B-1 の受け入れ条件を満たさず、PR B-2 も同じ土台を重複して持つ
+  確かめ方: PR B-1 の diff に `client/scripts/source-ast.ts`・`client/scripts/ui-text-check.ts`・その試験と `mise.toml` の `bun scripts/ui-text-check.ts` だけが残り、`cd client && bun test scripts/ui-text-check.test.ts` と `bun scripts/ui-text-check.ts` が通ることを確かめる
+- 失敗の筋: i18n 側を外しすぎると、PR B-2 に入れるべきカタログ検査・カタログ変更・文書の修正が `c7375651a8ce2ae7295086f4cea48263c1d661be` から復元できず、round 2 の修正を落とす
+  確かめ方: PR B-1 の diff から `client/scripts/i18n-check.ts`・その試験・`client/packages/i18n` の変更・README と ADR の文言検査の説明を外し、B-2 では同コミットの内容と照合して戻す
+- 失敗の筋: 現在の main を取り込むときに main 側の client 更新を巻き戻すと、PR B-1 が無関係な差分とコンフリクトを持つ
+  確かめ方: `git diff origin/main...HEAD` に無関係なファイルが出ないこと、ADR と `mise.toml` が main の Node・依存・canary lint の記述を保つことを確かめる
+
+## 失敗の筋（round 11 の最終）
+
+- 失敗の筋: 共有 parser の走査が symlink・`dist`・`node_modules`・固定ルートの外を読むと、生成物やツリー外の内容を検査対象にし、誤検出と境界外の読み込みにつながる
+  確かめ方: `client/scripts/source-ast.test.ts` の走査除外・symlink 拒否・固定ルート拒否が通ることを確かめる。`scripts/red-check origin/main --keep client/scripts/source-ast.test.ts -- bash -lc 'ln -s /home/hatai/.t3/worktrees/Pelway/agent-754-client-i18n-j-c5d4e8fd97a2722e/client/node_modules client/node_modules 2>/dev/null || true; cd client && bun test scripts/source-ast.test.ts'` は実装の無い main 側で `Cannot find module './source-ast'` の exit 1 だった
+- 失敗の筋: JSX 本文や利用者向け属性のべた書きを検査が見逃すと、翻訳されない表示が残る
+  確かめ方: `client/scripts/ui-text-check.test.ts` の本文・`aria-label`・条件・配列 spread・spread 属性の試験が通ることを確かめる。`apps/desktop/src/renderer` と `packages/ui` に一時ファイルを足すと `bun scripts/ui-text-check.ts` は exit 1 で 4 件を出し、消すと exit 0 だった
+- 失敗の筋: 分割の境界を誤ると PR B-1 に i18n カタログ検査が残る、または PR B-2 で使う共有 parser が欠ける
+  確かめ方: PR B-1 の diff が共有 parser・UI 検査・両試験・`client:verify` の `bun scripts/ui-text-check.ts`・関係文書に限られ、`client/scripts/i18n-check.ts` と `client/packages/i18n` の変更を含まないことを確かめる

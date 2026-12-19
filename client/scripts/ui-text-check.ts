@@ -1,0 +1,126 @@
+import { join, relative } from "node:path";
+import * as ast from "./source-ast";
+
+type Issue = { file: string; line: number; column: number; kind: "jsx-text" | "jsx-attribute"; text: string };
+
+const USER_VISIBLE_ATTRIBUTES = new Set(["alt", "aria-label", "placeholder", "title"]);
+
+const issue = (sourceText: string, fileName: string, node: ast.AstNode, kind: Issue["kind"], text: string): Issue => {
+  const position = ast.lineAndColumn(sourceText, node.start ?? 0);
+  return { file: fileName, line: position.line, column: position.column, kind, text };
+};
+
+const templateStaticText = (expression: ast.AstNode): string =>
+  ast.nodeChildren(expression["quasis"]).map(ast.templatePartText).join("");
+
+const childNodes = (parts: unknown[]): ast.AstNode[] => parts.filter(ast.isAstNode);
+const childTexts = (parts: unknown[], texts: (expression: ast.AstNode) => string[]): string[] =>
+  childNodes(parts).flatMap(texts);
+
+const hardcodedTexts: (expression: ast.AstNode) => string[] = (expression) => {
+  const current = ast.unwrapExpression(expression) ?? expression;
+  if (current.type === "Literal" && typeof current["value"] === "string") return [current["value"]];
+  if (current.type === "ConditionalExpression") {
+    return childTexts([current["consequent"], current["alternate"]], hardcodedTexts);
+  }
+  if (current.type === "LogicalExpression") {
+    const right = ast.isAstNode(current["right"]) ? hardcodedTexts(current["right"]) : [];
+    return current["operator"] === "&&"
+      ? right
+      : [...(ast.isAstNode(current["left"]) ? hardcodedTexts(current["left"]) : []), ...right];
+  }
+  if (current.type === "ArrayExpression") {
+    return ast
+      .nodeChildren(current["elements"])
+      .flatMap((element) =>
+        hardcodedTexts(
+          element.type === "SpreadElement" && ast.isAstNode(element["argument"]) ? element["argument"] : element,
+        ),
+      );
+  }
+  if (current.type === "TemplateLiteral") {
+    const staticText = templateStaticText(current).trim();
+    return [
+      ...(staticText === "" ? [] : [staticText]),
+      ...ast.nodeChildren(current["expressions"]).flatMap(hardcodedTexts),
+    ];
+  }
+  if (current.type === "BinaryExpression" && current["operator"] === "+") {
+    return childTexts([current["left"], current["right"]], hardcodedTexts);
+  }
+  return [];
+};
+
+const attributeName = (node: ast.AstNode): string | undefined => {
+  const name = ast.isAstNode(node["name"]) ? node["name"] : undefined;
+  return name?.type === "JSXIdentifier" && typeof name["name"] === "string" ? name["name"] : undefined;
+};
+
+const spreadAttributeTexts: (argument: ast.AstNode) => Array<{ node: ast.AstNode; text: string }> = (argument) => {
+  const object = ast.unwrapExpression(argument);
+  if (object?.type === "LogicalExpression") {
+    const parts = object["operator"] === "&&" ? [object["right"]] : [object["left"], object["right"]];
+    return childNodes(parts).flatMap(spreadAttributeTexts);
+  }
+  if (object?.type === "ConditionalExpression") {
+    return childNodes([object["consequent"], object["alternate"]]).flatMap(spreadAttributeTexts);
+  }
+  if (object?.type !== "ObjectExpression") return [];
+  return ast.nodeChildren(object["properties"]).flatMap((property) => {
+    if (property.type === "SpreadElement") {
+      return ast.isAstNode(property["argument"]) ? spreadAttributeTexts(property["argument"]) : [];
+    }
+    const visible = USER_VISIBLE_ATTRIBUTES.has(ast.staticKeyText(property["key"], property["computed"]) ?? "");
+    if (property.type !== "Property" || !visible) return [];
+    return ast.isAstNode(property["value"])
+      ? hardcodedTexts(property["value"]).map((text) => ({ node: property["value"] as ast.AstNode, text }))
+      : [];
+  });
+};
+
+export function scanUiText(fileName: string, sourceText: string): Issue[] {
+  const issues: Issue[] = [];
+  const addExpressions = (node: ast.AstNode, kind: Issue["kind"]): void => {
+    for (const text of hardcodedTexts(node)) issues.push(issue(sourceText, fileName, node, kind, text));
+  };
+
+  ast.walkAst(ast.parseSource(fileName, sourceText), (node, parent) => {
+    if (node.type === "JSXText") {
+      const raw =
+        typeof node["raw"] === "string" ? node["raw"] : typeof node["value"] === "string" ? node["value"] : "";
+      if (raw.trim() !== "") issues.push(issue(sourceText, fileName, node, "jsx-text", raw.trim()));
+    }
+    const bodyContainer = node.type === "JSXExpressionContainer" && parent?.type !== "JSXAttribute";
+    if (bodyContainer && ast.isAstNode(node["expression"])) addExpressions(node["expression"], "jsx-text");
+    if (node.type === "JSXAttribute" && USER_VISIBLE_ATTRIBUTES.has(attributeName(node) ?? "")) {
+      const value = ast.isAstNode(node["value"]) ? node["value"] : undefined;
+      if (value?.type === "Literal" && typeof value["value"] === "string") {
+        issues.push(issue(sourceText, fileName, value, "jsx-attribute", value["value"]));
+      } else if (value?.type === "JSXExpressionContainer" && ast.isAstNode(value["expression"])) {
+        addExpressions(value["expression"], "jsx-attribute");
+      }
+    }
+    if (node.type === "JSXSpreadAttribute" && ast.isAstNode(node["argument"])) {
+      for (const found of spreadAttributeTexts(node["argument"])) {
+        issues.push(issue(sourceText, fileName, found.node, "jsx-attribute", found.text));
+      }
+    }
+  });
+  return issues;
+}
+
+export function runUiTextCheck(clientDir: string, err: (line: string) => void = console.error): number {
+  const roots = [join(clientDir, "apps/desktop/src/renderer"), join(clientDir, "packages/ui")];
+  const failures = ast.sourceFilesInRoots(roots, clientDir).flatMap((file) =>
+    scanUiText(file, ast.readRegularFile(file, clientDir)).map((found) => {
+      const displayPath = relative(clientDir, file).replaceAll("\\", "/");
+      return `${displayPath}:${found.line}:${found.column} ${found.kind} のべた書き: ${found.text}`;
+    }),
+  );
+  for (const failure of failures) err(failure);
+  return failures.length === 0 ? 0 : 1;
+}
+
+if (import.meta.main) {
+  process.exit(runUiTextCheck(join(import.meta.dirname, "..")));
+}
