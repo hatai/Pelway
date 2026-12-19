@@ -171,3 +171,15 @@ PR-2 は 1 本で追加 1622 行（`mise run pr-size`）になり上限（800 �
 5. 改善案: `docs/agents/implement-issue-details.md` の「積み上げ PR」に、親 PR のマージ後に子を push するときはホスト側の `branch.<子>.gh-merge-base` を消すことを書く
 
 使ったスキル: implement-issue、ja-text-communication
+
+## 実装者メモ（round 4 / PR-2a2）
+
+対象 head: 49f3eb8cbcee34e350aa0386e8f7790dbf884ed9
+
+1. 詰まった箇所: 手順 9「修正依頼」: main（`d778c55d`。#1182 と #917 のマージ後）を merge で取り込んだ。競合は `client/README.md` の構成の表 1 か所で、main が `packages/tokens/` 行を変え（正本 JSON を CSS 変数に写す変換と生成スクリプト）、この PR は test 行に偽サーバーを足している。main の表に test 行の変更だけを重ねた（前回の解消で test 行に残った余分な空白も直した）。作業中に main が `427ba984`（#1022。文書のみ）へ進んだので、push の前に もう一度 merge した（競合なし）
+2. 曖昧だった文: 「PR #1205 は実装スレッドに main を取り込ませて client/README.md のコンフリクトを解消し、pushさせてください」（濱田さんの承認 2026-12-19 15:23 JST。開発リード経由）
+3. 仮定と解釈: 「取り込むのは作業時点の最新の origin/main」は、push の直前に fetch して main が進んでいれば取り直すことと解釈した。マージコミットの未署名は admin マージ前提で許容されている（濱田さんの 2026-12-18 22:41 JST の決定）ため、履歴は書き換えていない
+4. 足りなかった情報・検証手段: `target/` がまた失われていたため、pre-commit フックと verify はフルビルドから走った（verify は 527 秒）
+5. 改善案: `client/README.md` の構成の表は `bun fmt` が列幅を整えるため、行を 1 つ変えるだけでも表全体が競合する。表を箇条書きに分けるか、表の更新をまとめて行う
+
+使ったスキル: implement-issue、write-pull-request、ja-text-communication
