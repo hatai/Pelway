@@ -352,3 +352,16 @@ push の状態: `TMPDIR=/dev/shm mise run verify` は exit 0（`script-test: 107
 5. 改善案: `docs/agents/implement-issue-details.md` の「手順 6 の詳細」に「防御の試験を足す指摘では、防御を外す変異で試験が落ちることを確かめ、確かめたことを PR 本文に書く」と足す。
 
 使ったスキル: implement-issue, receiving-code-review, tdd（seam: `scripts/review-improvement` の復元と cache 開放の境界）
+
+### 実装者メモ（round 5・main 取り込み）
+
+対象 head: d338ff314a4cb5c84a2b2beab1506a727593c4ad（origin/main の merge commit）
+
+1. 詰まった箇所: `scripts/review-improvement` の `load_weeks`: このブランチは digest 走査を検証済みディレクトリ記述子の基点に書き換えており、main は extraction schema 3 を受け入れる変更（`a04559a48`）を同じ関数に入れていた。merge-base から main 側の差分を確かめると schema 受け入れだけだったため、fd 基点の構造を残したまま schema の判定だけを `(2, 3)` にそろえる形で両立させた。
+2. 曖昧だった文: 「最新の main を取り込みコンフリクトを解消し」（見張りからの継続指示）
+3. 仮定と解釈: `docs/worklogs/issue-1111.md` の add/add は、outcome 側（main）を正史として先に置き、このブランチの記録は「archive 境界の修正（PR #1149）」の節に見出しを一段下げて連結すると置いた。round 番号が両側で重なるため、節の頭で round は PR #1149 のレビュー round を指すと明記した。落とした側は無い。
+4. 足りなかった情報・検証手段: hk の pre-commit が `client/apps/desktop` の依存未インストールで止まり、`bun install` は既定の cache ディレクトリが read-only で失敗した。`BUN_INSTALL_CACHE_DIR` を書ける場所に向けて入れ直すと通った。
+5. 改善案: `docs/agents/implement-issue-details.md` の main 取り込みの節に「bun の cache が read-only のときは `BUN_INSTALL_CACHE_DIR` で書ける場所に向ける」と足す。
+
+使ったスキル: implement-issue
+
