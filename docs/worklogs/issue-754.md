@@ -311,3 +311,41 @@
 5. 改善案: `docs/agents/implement-issue-details.md` の「積み上げ PR」に、既存 PR を分割前段として再利用するときは main の merge commit が再署名可能な push 範囲に入るかを先に確かめる一行を足す。
 
 使ったスキル: `.agents/skills/implement-issue`、`.agents/skills/write-pull-request`、brainstorming（repo 外。手順の根拠にはしない）
+
+## 失敗の筋の見直し（round 12）
+
+- 失敗の筋: `c7375651a8ce2ae7295086f4cea48263c1d661be` の木をそのまま戻すと、分割後に main へ入った client・ADR・`mise.toml` の更新を巻き戻し、PR B-2 が無関係な差分を持つ
+  確かめ方: 復元は `client/scripts/i18n-check.ts`・その試験・`client/packages/i18n` の変更に限り、README・ADR・`docs/client-ui-testing.md`・`mise.toml` は現在の main と PR B-1 の記述を残した上で i18n 側の行だけを足す。diff に無関係なファイルが出ないことを確かめる
+- 失敗の筋: 積み上げ PR の行数を main 基準で測ると、PR B-1 の差分まで数えて上限超過と誤判定し、PR B-2 の実差分を見誤る
+  確かめ方: `bash scripts/pr-size.sh --base origin/agent/754b1-client-ui-text-check` で測り、push 時のゲートにも同じ親ブランチを渡す
+- 失敗の筋: i18n カタログ検査を `client:verify` に入れ忘れると、単体試験は通っても日英のキー差・重複・未使用キーがルートの verify で止まらない
+  確かめ方: `mise.toml` の `client:verify` が `bun scripts/i18n-check.ts` を実行し、片方の言語からキーを消すと `cd client && bun scripts/i18n-check.ts` が exit 1 になることを確かめる
+- 失敗の筋: カタログ利用の参照解決を弱く戻すと、後置宣言・shadow・const 経由のキーで未使用判定が実態とずれる
+  確かめ方: `client/scripts/i18n-check.test.ts` の `参照解決`・`参照解決の宣言順` の試験が通ることを確かめる
+- 失敗の筋: 未使用の通信 3 キーを例外に残すと未使用キー検査の受け入れ条件を満たさず、記録無しに外すと Issue #333 の後続で戻す判断を追えない
+  確かめ方: hatai の 2026-12-19 16:42 JST の決定どおり `connection.offline`・`channel.compose`・`channel.post` を外し、Issue #333 の後続で利用箇所と一緒に戻す方針を README・PR 本文・実装者メモに書く
+
+## 失敗の筋（round 12 の最終）
+
+- 失敗の筋: ja・en のキー差、空の文言、プレースホルダ差、ソース上の重複キー、未使用キーを検査しないと、画面で使う文言カタログのずれが残る
+  確かめ方: `client/scripts/i18n-check.test.ts` の 21 試験と `cd client && bun scripts/i18n-check.ts` が通ることを確かめる。`app-name` を en から消すと `en に無いキー: app-name` を出して exit 1 になり、戻すと exit 0 だった
+- 失敗の筋: 計算キー・スプレッド・後置宣言・shadow・const 経由の参照を静的に解決しないと、重複と未使用の判定が実際のカタログ利用とずれる
+  確かめ方: `client/scripts/i18n-check.test.ts` の計算キー・スプレッド拒否、`参照解決`、`参照解決の宣言順` の試験が通ることを確かめる。`scripts/red-check e03d68732cb2783312a74ca68fa5c8a7f95e5240 --keep client/scripts/i18n-check.test.ts -- bash -lc 'ln -s /home/hatai/.t3/worktrees/Pelway/agent-754-client-i18n-j-c5d4e8fd97a2722e/client/node_modules client/node_modules 2>/dev/null || true; cd client && bun test scripts/i18n-check.test.ts'` は実装の無い PR B-1 の木で `Cannot find module './i18n-check'` の exit 1 だった
+- 失敗の筋: カタログを境界検査より先にモジュールローダーで読むと、固定ルートと通常ファイルの検査を通らない読み込み経路が残る
+  確かめ方: `client/scripts/i18n-check.ts` が `messages` を import せず、`検証したカタログの内容を静的に読む` と `カタログ入口では境界検査が読み込みに先行する` が通ることを確かめる
+- 失敗の筋: 文言カタログ検査が `client:verify` から外れると、ルートの `mise run verify` で日英のずれを止められない
+  確かめ方: `mise.toml`・`client/README.md`・`docs/adr/0014-desktop-client-electron.md`・`docs/client-ui-testing.md` が `bun scripts/i18n-check.ts` を `bun check` の前に置き、ルートの `mise run verify` が exit 0 で終わることを確かめる
+- 失敗の筋: 積み上げ PR の境界を誤ると、PR B-2 に PR B-1 の UI 文言検査を重複して実装する、または親 PR の差分を行数へ数える
+  確かめ方: PR B-2 の diff が i18n カタログ検査・カタログ変更・文書の i18n 側修正に限られ、`bash scripts/pr-size.sh --base origin/agent/754b1-client-ui-text-check` が上限内であることを確かめる
+
+## 実装者メモ（round 12）
+
+対象 head: fc130674d8dd032eb9d91538c01610b4c3e425a4
+
+1. 詰まった箇所: 手順 6: `c7375651` の木をそのまま戻すと分割後に main へ入った client・ADR・`mise.toml` の更新を巻き戻すため、i18n 側のファイルだけを戻し、README・ADR・`docs/client-ui-testing.md`・`mise.toml` は現在の main と PR B-1 の記述に手で合わせた。
+2. 曖昧だった文: 「積み上げ PR では `bash scripts/pr-size.sh --base <親ブランチ>` で測る」（`docs/agents/implement-issue-details.md` の「積み上げ PR」）。
+3. 仮定と解釈: `<親ブランチ>` は push 済みの `origin/agent/754b1-client-ui-text-check` と解釈し、pre-push の `branch.agent/754b2-client-i18n-catalog-check.gh-merge-base` には `origin` を付けない `agent/754b1-client-ui-text-check` を、この push だけの `GIT_CONFIG_PARAMETERS` で渡した。PR #1177 は開いたまま残し、PR B-2 は新しい積み上げ PR にすると解釈した。
+4. 足りなかった情報・検証手段: 積み上げブランチの初回 push で `GIT_CONFIG_PARAMETERS` に入れる quoting の例が詳細文書に無かった。issue-752 の記録どおりキーと値全体を単一引用符で囲み、ゲートは base `origin/agent/754b1-client-ui-text-check` で `+555 / -15` を測って通った。
+5. 改善案: `docs/agents/implement-issue-details.md` の「積み上げ PR」に、git config を書かず `GIT_CONFIG_PARAMETERS` で `gh-merge-base` を渡す quoting 例を足す。
+
+使ったスキル: `.agents/skills/implement-issue`、`.agents/skills/write-pull-request`、brainstorming（repo 外。手順の根拠にはしない）

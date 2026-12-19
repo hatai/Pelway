@@ -1,9 +1,6 @@
 export const ja = {
   "app-name": "Pelway",
   "app-foundation-ready": "Electron と Octane の土台が動いています。",
-  "connection.offline": "つながっていません",
-  "channel.compose": "メッセージ",
-  "channel.post": "投稿",
   "rail-viewing-as": "{ $name }として表示",
   "rail-today": "今日",
   "rail-channels": "チャンネル",
@@ -70,9 +67,6 @@ export const ja = {
 export const en = {
   "app-name": "Pelway",
   "app-foundation-ready": "The Electron and Octane foundation is running.",
-  "connection.offline": "Not connected",
-  "channel.compose": "Message",
-  "channel.post": "Post",
   "rail-viewing-as": "Viewing as { $name }",
   "rail-today": "Today",
   "rail-channels": "Channels",

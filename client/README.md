@@ -59,6 +59,7 @@ mise run client:verify      # 整形・lint・型検査・試験（mise run veri
 ```bash
 bun fmt            # 整形する（検査だけなら bun fmt --check）
 node scripts/canary-bun.ts lint   # canary の bun lint（client:verify と同じ入口）
+bun scripts/i18n-check.ts    # 文言カタログの検査
 bun scripts/ui-text-check.ts # JSX と利用者に見える属性のべた書き文言の検査
 bun check          # 型検査
 bun test           # 試験
@@ -68,9 +69,14 @@ lint を自動検査から呼ぶときは `bun run lint` を通さない。Bun �
 
 ## 画面の文言
 
-画面に出す文言は `packages/i18n` のカタログにキーで置き、`message(locale, key, values)` で引く。`packages/i18n/src/messages.ts` の Slint 由来の値は `crates/pelway-client-ui/i18n/{ja,en}/main.ftl` と同じで、画面で使うキーとの一致は `packages/i18n/src/slint-migration.test.ts` が検査する。文言を足すときは ja・en の両方へ同じキーと同じプレースホルダで入れ、画面か部品からそのキーを参照する。
+画面に出す文言は `packages/i18n` のカタログにキーで置き、`message(locale, key, values)` で引く。`packages/i18n/src/messages.ts` の Slint 由来の値は `crates/pelway-client-ui/i18n/{ja,en}/main.ftl` と同じで、画面で使うキーとの一致は `packages/i18n/src/slint-migration.test.ts` が検査する。文言を足すときは ja・en の両方へ同じキーと同じプレースホルダで入れ、画面か部品からそのキーを参照する。キーは小文字・数字・ハイフンの区切りで書き、名前空間が要る固定文言はドットで区切る。
 
-`mise run client:verify`（したがって `mise run verify`）は `bun scripts/ui-text-check.ts` を `bun check` と試験の前に実行し、`apps/desktop/src/renderer` と `packages/ui` での JSX の文言のべた書きと、文字列で書いた `aria-label`・`alt`・`placeholder`・`title` を検査する。
+`connection.offline`・`channel.compose`・`channel.post` はカタログに無く、Issue #333 の後続で利用箇所と一緒に戻す。
+
+`mise run client:verify`（したがって `mise run verify`）は `bun scripts/i18n-check.ts` と `bun scripts/ui-text-check.ts` を `bun check` と試験の前に実行し、次を検査する。
+
+- ja・en 間のキー差、空の文言、プレースホルダ差、ソース上の重複キー、未使用キー
+- `apps/desktop/src/renderer` と `packages/ui` での JSX の文言のべた書きと、文字列で書いた `aria-label`・`alt`・`placeholder`・`title`
 
 ## 言語ごとの表示確認
 
