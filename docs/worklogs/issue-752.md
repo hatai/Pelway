@@ -103,7 +103,7 @@
 4. 足りなかった情報・検証手段: 積み上げブランチの pr-size は main 基準では親 PR の差分まで数えるため、`scripts/pr-size.sh --base origin/agent/752-decision-board` で測る必要があった。PR #1178 が main に入ったあとの merge commit では、`mise run pr-size`（main 基準）で測った。
 5. 改善案: 積み上げ PR の pr-size の測り方を、最初の push の前に確かめる手順へ早く移すとよい。
 
-使ったスキル: implement-issue, typescript-best-practices, principle-type-system-discipline
+使ったスキル: implement-issue, write-pull-request
 
 ## 実装者メモ（PR 3 round 2）
 
@@ -115,4 +115,4 @@
 4. 足りなかった情報・検証手段: 実装が既に正しいため通常の red が出せず、変換中の Escape を `Send`・`Approve`・`Decide` に返す一時 mutation と、DecisionButton だけ `Decide` に返す一時 mutation で、追加断言がそれぞれ fail になることを確かめて実装を復元した。
 5. 改善案: `docs/agents/implement-issue-details.md` の「テストが red にならないとき」に「レビューで既に正しい実装の抜け穴指摘を受けた round では、一時 mutation で追加試験の検出力を確かめ、結果を実装者メモに書く」を足す。
 
-使ったスキル: implement-issue、write-pull-request、typescript-best-practices、principle-type-system-discipline、tdd（seam: 公開関数 `onKey`）
+使ったスキル: implement-issue, write-pull-request, .agents/skills/tdd（seam: 公開関数 `onKey`）
