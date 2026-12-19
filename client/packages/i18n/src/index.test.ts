@@ -25,9 +25,9 @@ test("英語カタログに用語集の AI Bot の表記が入っている", () 
   expect(messages.en["rail-dm-ai"]).toBe("DMs · AI Bot");
 });
 
-test("「つながっていません」を ja と en の同じキーで引ける", () => {
-  const key: MessageKey = "connection.offline";
-  expect(text("ja", key)).toBe("つながっていません");
+test("固定文言 API でも ja と en の同じキーを引ける", () => {
+  const key: MessageKey = "app-name";
+  expect(text("ja", key)).toBe("Pelway");
   expect(text("en", key)).not.toBe(key);
   expect(text("en", key)).not.toBe("");
 });
