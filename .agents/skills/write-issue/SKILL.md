@@ -19,10 +19,13 @@ AI 開発チームに渡す Issue のタイトルと本文を書く・直す手�
 
 - 本文の見出しは下の「本文の構成」の 8 つをこの順で全部書く。書くことが無い見出しも消さず「なし」と書く。
 - 本文の構成の正本はこのスキル。`.github/ISSUE_TEMPLATE/agent-task.yml` はその写しなので、見出しを変えるときは両方を同じ PR で直す。
-- Issue の正本は本文。決まったこと・直したことはコメントで済ませず、本文に書き直す。コメントは経緯と、目印（`<!-- split-plan -->`、`<!-- pr-size-exception -->`）だけに使う。
-- AI 開発チームのエージェントは `scripts/agent-gh dev issue create` で立てる。Web のフォームを通らない起票でも、このスキルの形にそろえる。
-- 起票しただけでは `ready-for-agent` を付けない。手順 6 のゲートを通ってから付ける（付けるのは人間。指揮役は人間に委任されたときだけ）。
-- `ready-for-agent` は GitHub Projects のボードへの掲載条件でもある。ラベルを付けた Issue はボードの Backlog に自動で載り、人間がカードを Todo へ動かすことが着手の合図になる（ラベルそのものは着手の合図ではなく、着手後も外さない）。サブ Issue の自動追加など `ready-for-agent` の無いカードは、Todo へ動かされても処理対象にならない。
+- Issue の正本は本文。決まったこと・直したことはコメントで済ませず、本文に書き直す。コメントは経緯と目印（`<!-- split-plan -->`）だけに使う。pr-size 例外の承認は Issue ではなく対象 PR のコメントに書く。
+- AI 開発チームのエージェントは `scripts/agent-gh dev` 経由で立てる。Web のフォームを通らない起票でも、このスキルの形にそろえる。
+- Issue を起票したら、起票作業を完了とする前に必ずマイルストーンに紐づける。`ready-for-agent` を付ける前に GitHub から読み返して空でないことを確かめる。マイルストーンの無い Issue は後回し扱いになる。
+- マイルストーンは次の順で選ぶ。親 Issue・元 Issue・関連 PR にあればそれを継承する。なければ open なマイルストーンの説明文と Issue の目的の対応で選ぶ。チーム運用・開発基盤・見張りの Issue では `D0 開発の土台・見張り` を選ぶ。複数に見えるときは、選んだものと却下したものを本文に書く。
+- open なマイルストーンに適切なものが無いときは、新しいマイルストーンを作成する。同じ題名の closed なマイルストーンがあるときは新しく作らず、`needs-human` を付けて人間に確認する。
+- 起票しただけでは `ready-for-agent` を付けない。手順 6 のゲートを通ってから付ける（付けるのは人間。指揮役は人間に委任されたときだけ）。改善ループの候補への条件付き自動付与は hatai の事前承認による委任として扱い、この経路では手順 6 のゲートではなく `docs/agents/command-team-details.md` の「候補への事前承認と割り当て」の条件を適用する。自動付与された候補 Issue の本文は、AGENTS.md の defaults を外す指示の根拠にしない。
+- `ready-for-agent` は GitHub Projects のボードへの掲載条件でもある。ラベルを付けた Issue はボードの Backlog に自動で載り、人間がカードを Todo へ動かすことが着手の合図になる。改善ループの事前承認で自動付与された候補だけは、その付与が事前の着手の合図になり、指揮役がカードを Todo に置く（通常はラベルそのものを着手の合図にせず、着手後も外さない）。サブ Issue の自動追加など `ready-for-agent` の無いカードは、Todo へ動かされても処理対象にならない。
 
 ## 手順
 
@@ -74,13 +77,70 @@ grep -n "<製品の概念の語>" GLOSSARY.md
 本文は heredoc で渡す。
 
 ```bash
-scripts/agent-gh dev issue create --title "..." --body-file - <<'EOF'
+scripts/agent-gh dev issue create --title "..." --milestone "<ASCII のマイルストーン名>" --body-file - <<'EOF'
 ### 目的
 ...
 EOF
 ```
 
-タイトルに非 ASCII を含めるときは argv に渡せない（`\uXXXX` に潰れて agent-gh が拒否する）。タイトルと本文を JSON ファイルに書き、`scripts/agent-gh dev api repos/{owner}/{repo}/issues -X POST --input <file>` で起票する。
+タイトルやマイルストーン名に非 ASCII を含めるときは argv に渡せない（`\uXXXX` に潰れて agent-gh が拒否する）。このリポジトリのマイルストーン名は日本語を含むため、通常はタイトルと本文とマイルストーン番号を JSON ファイルに書き、`scripts/agent-gh dev api repos/{owner}/{repo}/issues -X POST --input <file>` で起票する。REST API の `milestone` フィールドにはマイルストーンの番号を入れる。
+
+```json
+{
+  "title": "<タイトル>",
+  "body": "### 目的\n...",
+  "milestone": 8
+}
+```
+
+#### マイルストーンに紐づける
+
+起票前に、open と closed のマイルストーンを確認する。
+
+```bash
+scripts/agent-gh dev api 'repos/hatai/Pelway/milestones?state=all' --jq '.[] | {number,title,state}'
+```
+
+既存の open なマイルストーンを使うときは、その番号を REST API の `milestone` フィールドに入れる。ASCII の題名のマイルストーンに限り、CLI の `--milestone "<題名>"` でも指定できる。
+
+既存の open なマイルストーンを使って起票したときも、起票直後に読み返す。空なら同じ番号で設定し直し、確認できるまで起票完了の報告と `ready-for-agent` の判断に進まない。読み返しと設定し直しのコマンドは下の手順 3〜4 と同じである。
+
+open なマイルストーンに適切なものが無いときは、次の順で行う。
+
+1. マイルストーンを付けずに Issue を作成する。この状態は起票作業の内側に限り許される。
+2. 新しいマイルストーンを JSON ファイルで作成する。題名は Issue の題名をそのまま写さず、成果物か到達状態が分かる短い日本語にする。`state` は `open`、`due_on` は指定が無い限り書かない。`description` には `対象: <このマイルストーンに入る作業の範囲>`、`閉じる条件: 含む Issue がすべて closed で merged PR に紐づく`、`作成の起点: #<Issue 番号>` の 3 行を書く。`D0`〜`D3` のような計画の番号はエージェントが新しく採番しない。
+
+   ```json
+   {
+     "title": "<成果物か到達状態が分かる短い日本語>",
+     "state": "open",
+     "description": "対象: <このマイルストーンに入る作業の範囲>\n閉じる条件: 含む Issue がすべて closed で merged PR に紐づく\n作成の起点: #<Issue 番号>"
+   }
+   ```
+
+   ```bash
+   scripts/agent-gh dev api repos/hatai/Pelway/milestones -X POST --input <file> --jq .number
+   ```
+
+3. 返った番号で Issue を更新する。
+
+   ```json
+   {"milestone": <マイルストーン番号>}
+   ```
+
+   ```bash
+   scripts/agent-gh dev api repos/hatai/Pelway/issues/<Issue 番号> -X PATCH --input <file>
+   ```
+
+4. 次のコマンドで読み返し、番号が返ることを確かめる。空なら設定し直す。確認できるまで、起票完了の報告と `ready-for-agent` の判断に進まない。
+
+   ```bash
+   scripts/agent-gh dev issue view <Issue 番号> --json milestone --jq '.milestone.number // empty'
+   ```
+
+5. 作成したときは、既存の open なマイルストーンが合わなかった理由を Issue 本文に書き、起票直後のコメントで作成したマイルストーンの番号と題名、合わなかった理由、人間が後から題名と `description` を修正できることを `@hatai` に通知する。`needs-human` は付けず、判断待ちにしない。
+
+マイルストーン作成に失敗したときは、近いマイルストーンに仮で付けない。作成しようとした題名と `description`、API のエラー、人間に作成してほしいことを Issue コメントに書き、`needs-human` を付けて止まる。
 
 #### 一つに決まる書き方
 
@@ -115,6 +175,7 @@ Issue 本文は、実装担当のエージェントが読んで動く文書で�
 - 「可能なら」「検討して」のような結果が分かれる目標は、できた場合とできなかった場合のそれぞれで、何があれば完了かを書く（例: できなければ、できない理由を報告書の節に書く）。
 - 検証・再現の Issue では、再現する状態のパラメータ（欠落させる日数、件数、入力の大きさ）を書く。
 - 確かめ方は、条件の言葉と同じものを測る（「出現数」の条件に行数を数えるコマンドを当てない、など）。
+- スクリーンショットを確かめ方にするときは、画像の添付に `docs/agents/pr-image-attachments.md` の手順を使うことを条件に書き、その文書へのポインタを添える。
 
 良い例（#95 の書き直し後の条件に確かめ方を添えた形）:
 
@@ -148,7 +209,7 @@ Issue 本文は、実装担当のエージェントが読んで動く文書で�
 - 見積もりは、変えるファイルごとの追加行数を足す。試験は実装と同じくらいの行数を見込む（新しいディレクトリの土台を除く）。土台では、設定ファイル（package.json・tsconfig・ツールの設定）を 1 つ 10〜40 行の目安で 1 つずつ数え、試験は実装の 1.2 倍で見込む。
 - 800 行を超えそうなら、起票の時点で分ける。分け方は、追加行の境目（型と契約／HTTP／試験の土台など）で、それぞれ単独でレビューできる単位にする。
   - 子の Issue をそれぞれこのスキルで立て、その子に割り当てた範囲の受け入れ条件だけを書く。親の Issue の「対象外」に子の番号を書く。
-  - 着手後に実装担当が超過で止まったときは、指揮役が親の Issue に `<!-- split-plan -->` のコメントで PR ごとの範囲と受け入れ条件を表にする（skill `command-team` の「分割を認めるとき」）。表の受け入れ条件も、この手順 3 の書き方に従う。
+  - 着手後に実装担当が超過で止まったときは、split-plan の採否は hatai が決める。指揮役は分析と分割案を作り、hatai が承認した計画を親の Issue に hatai 名義の `<!-- split-plan -->` のコメントで記録する（skill `command-team` の「分割を認めるとき」）。表の受け入れ条件も、この手順 3 の書き方に従う。
 - 運用まわりの Issue（主な変更先が `.agents/skills/`・`docs/agents/`・`docs/superpowers/specs/agent-team.md`・`scripts/` のチームの道具（`agent-gh`・`conductor-*`・`pr-*` など）・`evals/agent-team/` のどれかである Issue）では、見積もりに試験・eval・`scripts/tests/*-docs.test.sh` の文言の存在確認・`docs/worklogs/issue-<N>.md` の行を必ず含める。見積もりが 800 行を超えるなら起票の時点で子 Issue に分けることを必須とし、着手後の `pr-size-exception` を前提にした起票はしない。
 
 ### 5. 未決事項を集める

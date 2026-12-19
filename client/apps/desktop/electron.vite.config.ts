@@ -2,10 +2,17 @@
 import { resolve } from "node:path";
 import { defineConfig } from "electron-vite";
 import { octane } from "octane/compiler/vite";
+import { writeThemesCss } from "@pelway/tokens/write-themes-css";
+
+writeThemesCss(resolve(import.meta.dirname, "src/renderer/generated/tokens.css"));
 
 export default defineConfig({
   main: {
     build: {
+      // electron-vite の既定では dependencies を bundle の外に置く。@pelway/contracts の公開先は拡張子の
+      // 無い相対 import を持つ TypeScript で、Electron（Node）の ESM ローダーは読めない。外に残ると main は
+      // app.whenReady() より前に落ちるので、preload と同じく bundle に含める。
+      externalizeDeps: { exclude: ["@pelway/contracts"] },
       rollupOptions: { input: { index: "src/main/index.ts" } },
     },
   },

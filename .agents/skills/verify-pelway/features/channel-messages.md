@@ -5,6 +5,8 @@
 - チャンネル一覧（メンバーと種別つき）: `GET /v1/workspaces/{workspace_id}/channels?actor=<member_id>`
 - 投稿: `POST /v1/channels/{channel_id}/messages`。本文は `{"client_msg_id", "body", "thread_root"}`。操作者は合成ヘッダー `x-pelway-member-id`・`x-pelway-member-kind: human`
 - 取得と差分: `GET /v1/channels/{channel_id}/messages?actor=<member_id>&after_seq=<seq>`（`seq` より後だけ）
+- メッセージの形（`crates/pelway-contract/src/store.rs` の `StoredMessage`）: `seq` はチャンネル内で単調に進む採番で、発言の順序はこれで決まる。`member_kind` は必須で 4 値（`human` / `bot` / `external_agent` / `external_tool`）。`client_msg_id` は冪等のための利用者側の ID で、HTTP の投稿の入力（`PostMessageRequest`）では必須だが、保存型では `Option` で、応答は保存型をそのまま返すため、無い発言ではキー自体が省略される。HTTP の投稿経路を通らない発言（デモの初期発言・Bot の投稿）は `client_msg_id` を持たず、GET の応答でも省略される。`thread_root` はスレッドの根のメッセージ ID で、無ければ無しで保存される。契約の `Message` 型（`message.rs`）は `client_msg_id` を必須とするが、保存部は意図的にそちらを使わず `StoredMessage` を使う（store.rs の冒頭の注記）
+- スレッド: `thread_root` は保存されて応答に返るが、スレッド単位で読む経路や表示はまだ無い。保存されることと、スレッドの機能があることは別である
 
 ## How to get to it (user POV)
 
@@ -18,6 +20,6 @@
 
 - GET 系は `actor` クエリが必須。無いと 400 `bad_request`。
 - GET でも `Content-Length` ヘッダーが要る。`curl` の素の GET（`Content-Length` 無し）は 400 `bad_request` になる。`verify-run` は全要求に `Content-Length` を付ける。
-- 同じ `client_msg_id`・同じ本文の再送は同じメッセージを返し、記録は増えない。違う本文を送ると 409。run ごとに `cm-verify-<run_id>` を使う。
+- 同じ `client_msg_id`・同じ内容の再送は同じメッセージを返し、記録は増えない。冪等のキーは workspace × 投稿者 × `client_msg_id` で、内容の比較にはチャンネル・`member_kind`・`purpose_id`・本文・`thread_root` が入る。どれかが違う再送は 409 で記録しない。API では `client_msg_id` は必須で、無い投稿は 400 で保存されない（store の API では無しも許すが、その経路は HTTP に出ていない）。run ごとに `cm-verify-<run_id>` を使う。
 - 証拠の `.req`・`.resp` では `body` を `<redacted len=N>` に伏せている。本文には demo-check の canary を埋めてあり、証拠に出たら run が FAIL になる。
 - 保存はメモリだけ。プロセスを止めると投稿は消える（後片付けで消すべき一時状態はこれだけ）。

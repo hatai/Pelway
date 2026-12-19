@@ -79,8 +79,7 @@ impl Client {
     }
 
     /// GET。`path` は `/` から始まる経路とクエリ（作る側で組み立て済み）。
-    /// サーバーは GET にも `Content-Length` ヘッダーを必須とする（Issue 327 の
-    /// `read_request` が全要求で確認する）ため `Content-Length: 0` を付ける。
+    /// サーバーは GET の `Content-Length` 省略を本文長 0 として扱うため必須ではないが、明示する形を維持して `Content-Length: 0` を付ける。
     ///
     /// # Errors
     /// 接続・読み書きの失敗、応答が読めない形、または `path` が送れない形

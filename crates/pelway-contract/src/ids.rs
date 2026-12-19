@@ -2,6 +2,42 @@
 
 use std::fmt;
 
+// ts-rs の derive は serde(transparent) や try_from を未対応として警告する。
+// ID はどれもワイヤ上ただの文字列なので、生成時だけ TypeScript の文字列別名として直接実装する。
+macro_rules! impl_ts_string_alias {
+    ($name:ident) => {
+        #[cfg(feature = "ts-rs")]
+        impl ts_rs::TS for $name {
+            type WithoutGenerics = Self;
+            type OptionInnerType = Self;
+
+            fn name(_: &ts_rs::Config) -> String {
+                stringify!($name).to_owned()
+            }
+
+            fn inline(_: &ts_rs::Config) -> String {
+                "string".to_owned()
+            }
+
+            fn decl(cfg: &ts_rs::Config) -> String {
+                format!(
+                    "type {} = {};",
+                    <Self as ts_rs::TS>::name(cfg),
+                    <Self as ts_rs::TS>::inline(cfg)
+                )
+            }
+
+            fn decl_concrete(cfg: &ts_rs::Config) -> String {
+                <Self as ts_rs::TS>::decl(cfg)
+            }
+
+            fn output_path() -> Option<std::path::PathBuf> {
+                Some(std::path::PathBuf::from("ids.ts"))
+            }
+        }
+    };
+}
+
 macro_rules! string_id {
     ($(#[$meta:meta])* $name:ident) => {
         $(#[$meta])*
@@ -28,6 +64,8 @@ macro_rules! string_id {
                 Self(value.to_owned())
             }
         }
+
+        impl_ts_string_alias!($name);
     };
 }
 
@@ -99,17 +137,12 @@ string_id!(
 #[cfg_attr(feature = "serde", serde(try_from = "String", into = "String"))]
 pub struct IdempotencyKey(String);
 
+impl_ts_string_alias!(IdempotencyKey);
+
 /// 冪等キーの書式エラー。
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[error("idempotency_key must be 16-128 chars of [A-Za-z0-9_-]")]
 pub struct InvalidIdempotencyKey;
-
-impl fmt::Display for InvalidIdempotencyKey {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("idempotency_key must be 16-128 chars of [A-Za-z0-9_-]")
-    }
-}
-
-impl std::error::Error for InvalidIdempotencyKey {}
 
 impl IdempotencyKey {
     pub const MIN_LEN: usize = 16;

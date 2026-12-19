@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # t3_thread_launch / t3_thread_send の引数の例と、Failed to connect の確かめ方の
-# 必須文言と JSON 例の形を固定するテスト（wording pin、Issue #688）。
+# 必須文言と JSON 例の形を固定するテスト（wording pin、Issue #688・#687）。
 # 位置づけ: 「文言と例の形が文書に存在する」という観測可能な事実だけを確かめる
 # 決定的な検査であり、例が指揮役の実際の運用に合うかの意味評価はしない
 # （AGENTS.md「LLM judges」）。例や文言を変えるときはこのテストと同じ PR で直す。
@@ -37,10 +37,13 @@ fi
 # --- 条件1: §4 に t3_thread_launch の JSON 例があり、最上位キーが 7 つ ---
 # ```json フェンスの中身を順に取り出し、t3_thread_launch の例（title+modelSelection
 # を持つもの）と t3_thread_send の例（threadId を持つもの）を選ぶ。
-launch_json="" send_json=""
+launch_json="" send_json="" review_launch_json=""
 while IFS= read -r -d '' block; do
   if jq -e 'has("modelSelection") and has("title")' >/dev/null 2>&1 <<<"$block"; then
     [[ -z "$launch_json" ]] && launch_json="$block"
+    if [[ "$(jq -r '.modelSelection.instanceId // empty' <<<"$block")" == "codex_review" ]]; then
+      [[ -z "$review_launch_json" ]] && review_launch_json="$block"
+    fi
   elif jq -e 'has("threadId")' >/dev/null 2>&1 <<<"$block"; then
     [[ -z "$send_json" ]] && send_json="$block"
   fi
@@ -80,9 +83,53 @@ else
   esac
 fi
 
+# --- 条件1b: レビュー用 t3_thread_launch の JSON 例 ---
+# Issue #844。レビューでは instanceId にレビュー専用インスタンスの実値を書き、
+# model も同じ modelSelection に入れる。例は Codex を示し、Claude・Devin CLI への
+# 置き換えは本文で示す。
+if [[ -z "$review_launch_json" ]]; then
+  fail "cond_review_launch_json: §4 に instanceId が codex_review のレビュー用 t3_thread_launch JSON 例が無い"
+else
+  got="$(jq -r 'keys | sort | join(",")' <<<"$review_launch_json")"
+  want="clientRequestId,message,modelSelection,projectId,runtimeMode,title,workspaceStrategy"
+  if [[ "$got" != "$want" ]]; then
+    fail "cond_review_launch_keys: レビュー用 t3_thread_launch 例の最上位キーが '$got'（期待: '$want'）"
+  fi
+  if ! jq -e '.modelSelection.instanceId == "codex_review" and (.modelSelection.model | type == "string") and (.modelSelection.model | length > 0)' >/dev/null <<<"$review_launch_json"; then
+    fail "cond_review_launch_ms: レビュー用例の modelSelection に codex_review と空でない model が無い"
+  fi
+  if [[ "$(jq -r '.runtimeMode' <<<"$review_launch_json")" != "auto-accept-edits" ]]; then
+    fail "cond_review_launch_runtimeMode: レビュー用例の runtimeMode が auto-accept-edits でない"
+  fi
+  if ! jq -e '.workspaceStrategy.type == "worktree" and .workspaceStrategy.baseRef == "main"' >/dev/null <<<"$review_launch_json"; then
+    fail "cond_review_launch_worktree_main: レビュー用例の workspaceStrategy が main 起点の worktree でない"
+  fi
+  if ! jq -r '.workspaceStrategy.branch // empty' <<<"$review_launch_json" | grep -q '^review/'; then
+    fail "cond_review_launch_branch: レビュー用例の workspaceStrategy.branch が review/ で始まらない"
+  fi
+  assigned_line="$(jq -r '.message' <<<"$review_launch_json" | grep '^Assigned: role=review ' | head -n 1 || true)"
+  if [[ -z "$assigned_line" ]]; then
+    fail "cond_review_launch_assigned: レビュー用例の message に Assigned: role=review の行が無い"
+  else
+    assigned_agent="$(sed -n 's/^Assigned: role=review agent=\([^ ]*\).*/\1/p' <<<"$assigned_line")"
+    review_instance="$(jq -r '.modelSelection.instanceId' <<<"$review_launch_json")"
+    case "$review_instance:$assigned_agent" in
+      codex_review:codex|claude_review:claude|devin_review:devin) : ;;
+      *) fail "cond_review_launch_agent_instance: レビュー用例の Assigned の担当（$assigned_agent）が instanceId（$review_instance）と一致しない" ;;
+    esac
+    assigned_runtime="$(sed -n 's/^Assigned:.* runtimeMode=\([^ ]*\).*/\1/p' <<<"$assigned_line")"
+    launch_runtime="$(jq -r '.runtimeMode' <<<"$review_launch_json")"
+    if [[ -z "$assigned_runtime" ]]; then
+      fail "cond_review_launch_assigned_runtime: レビュー用例の Assigned 行に runtimeMode= が無い"
+    elif [[ "$assigned_runtime" != "$launch_runtime" ]]; then
+      fail "cond_review_launch_assigned_runtime: レビュー用例の Assigned 行の runtimeMode（$assigned_runtime）が最上位の runtimeMode（$launch_runtime）と一致しない"
+    fi
+  fi
+fi
+
 # --- 条件2: title が必須であることが書かれている ---
 # launch の例と同じ段落群に「title」「必須」を含む記述があること（同一行内）。
-if ! grep -n 'title' <<<"$sec4" | grep -q '必須'; then
+if ! awk '/title/ && /必須/ { found=1 } END { exit !found }' <<<"$sec4"; then
   fail "cond_title_required: §4 に t3_thread_launch の title が必須である旨の記述が無い"
 fi
 
@@ -111,7 +158,15 @@ check_in "cond_no_delegate_shape" "$sec4" \
 check_in "cond_failed_connect" "$sec7" \
   "Failed to connect to MCP server 't3-code'" \
   '~/.local/share/devin/cli/logs/' \
-  'Invalid parameters for tool'
+  'Invalid parameters for tool' \
+  'agent sandbox の shell mode' \
+  '`~/.t3/userdata` を tmpfs で隠し' \
+  'ホスト側の状態消失の証拠にしない' \
+  '`T3_ACP_MCP_*`' \
+  '`t3 doctor`・`t3 thread list`' \
+  'native MCP 経路' \
+  '`devin acp` / `t3 acp-mcp-bridge`' \
+  '再起動や DB 復旧を選ばない'
 
 # --- 条件6: command-team に runbook の例の節への参照が 1 か所 ---
 launch_refs="$(grep -n 't3_thread_launch' "$COMMAND_TEAM" | grep -c 'grokbot-runbook.md' || true)"

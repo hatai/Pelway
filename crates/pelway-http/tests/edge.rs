@@ -72,10 +72,22 @@ fn addr_of(server: &pelway_http::Server) -> SocketAddr {
     server.local_addr()
 }
 
+fn non_loopback_addr() -> SocketAddr {
+    format!(
+        "{}:0",
+        include_str!("fixtures/non-loopback-addrs.txt")
+            .lines()
+            .next()
+            .unwrap()
+    )
+    .parse()
+    .unwrap()
+}
+
 // ServeError の Display は両バリアントを文字列化できる。
 #[test]
 fn serve_error_display_formats_both_variants() {
-    let bad: SocketAddr = "0.0.0.0:0".parse().unwrap();
+    let bad: SocketAddr = non_loopback_addr();
     let err = serve(bad, ledger()).err().expect("非ループバックは Err");
     let text = err.to_string();
     assert!(text.contains("must be exactly 127.0.0.1"), "{text}");
@@ -110,7 +122,7 @@ fn serve_with_store_binds_loopback_and_refuses_others() {
     assert_eq!(addr_of(&server).ip().to_string(), "127.0.0.1");
 
     assert!(matches!(
-        serve_with_store("0.0.0.0:0".parse().unwrap(), ledger(), store()),
+        serve_with_store(non_loopback_addr(), ledger(), store()),
         Err(ServeError::NotLoopback(_))
     ));
 }
@@ -143,7 +155,7 @@ fn serve_with_store_and_logger_urandom_binds_loopback() {
 
     assert!(matches!(
         serve_with_store_and_logger_urandom(
-            "0.0.0.0:0".parse().unwrap(),
+            non_loopback_addr(),
             ledger(),
             store(),
             Arc::new(MemorySink::new()),
@@ -184,15 +196,16 @@ fn header_line_without_colon_is_400() {
     assert_eq!(status, 400);
 }
 
-// Content-Length が無い要求は 400（ヘッダーのみで閉じる）。
+// Content-Length が無い要求の本文は空として読む。ブラウザの GET と preflight は
+// 通常 Content-Length を付けない。ここでは GET が経路に無いため 405 になる。
 #[test]
-fn missing_content_length_is_400() {
+fn missing_content_length_is_an_empty_body() {
     let server = serve("127.0.0.1:0".parse().unwrap(), ledger()).expect("serve");
     let (status, _) = raw(
         addr_of(&server),
-        b"GET /v1/approvals/x/comments HTTP/1.1\r\nHost: demo.local\r\n\r\n",
+        b"GET /v1/approvals/x/comments HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n",
     );
-    assert_eq!(status, 400);
+    assert_eq!(status, 405);
 }
 
 // 本文の途中で接続が切れたら 400。

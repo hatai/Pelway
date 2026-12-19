@@ -50,6 +50,31 @@ exec /bin/sleep 0.03
 EOF
 chmod +x "$ROOT/bin/sleep"
 
+# python3 が mise の shim だと、試験 16 のメモリ上限の中で shim 自体が worker thread を作れずに落ちる。
+# conductor-watch-ensure.test.sh と同じく、mise が選択した実体か OS 同梱の python3 を選ぶ。
+real_python3() {
+  local p real
+  p="$(type -P python3 2>/dev/null)" || return 1
+  real="$(readlink -f "$p" 2>/dev/null)" || return 1
+  case "${real##*/}" in
+    mise | mise.exe)
+      if command -v mise >/dev/null 2>&1; then
+        p="$(mise which python3 2>/dev/null)" && { readlink -f "$p" 2>/dev/null; return 0; }
+      fi
+      for p in /usr/bin/python3 /usr/local/bin/python3 /bin/python3; do
+        [[ -x "$p" ]] || continue
+        readlink -f "$p" 2>/dev/null && return 0
+      done
+      return 1
+      ;;
+    *)
+      printf '%s\n' "$real"
+      ;;
+  esac
+}
+REALPY="$(real_python3)" || { echo "conductor-watch-patrol-state.test: python3 の実体を解決できません" >&2; exit 1; }
+ln -s "$REALPY" "$ROOT/bin/python3"
+
 # Issue 61 は agent:working で PR が無い → waiting_on=implement。記録が読まれれば、待ち始めた時刻
 # （SEEDED_SINCE）と指揮役の項目（scheduled_task_id）が引き継がれ、読まれなければ新しくなる。
 printf '%s\n' '[{"number":61,"state":"OPEN","labels":[{"name":"agent:working"}]}]' > "$MOCK/issues.json"
@@ -109,6 +134,7 @@ run_cycles() {
     MOCK="$MOCK" SLEEP_MAX="$1" XDG_STATE_HOME="$ROOT/state" PATH="$ROOT/bin:$PATH" \
       T3_BIN="$ROOT/bin/t3" PELWAY_BOARD_QUEUE_DIR="$ROOT/queue" \
       PELWAY_WATCH_PS_UPDATE_TIMEOUT="${PS_TIMEOUT:-30}" \
+      PELWAY_BOARD_SNAPSHOT="" \
       exec setsid bash "$ROOT/repo/scripts/conductor-watch.sh" ) >>"$ROOT/out.log" 2>&1 &
   WPID=$!
   for ((i = 0; i < 100; i++)); do kill -0 "$WPID" 2>/dev/null || break; /bin/sleep 0.1; done

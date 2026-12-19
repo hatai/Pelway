@@ -4,22 +4,45 @@ Pelway のデスクトップアプリ（Electron）と、その画面（Octane�
 
 ## 構成
 
-| パス                                 | 中身                                                                                                             |
-| ------------------------------------ | ---------------------------------------------------------------------------------------------------------------- |
-| `apps/desktop/src/main/`             | Electron の main。窓、セキュリティの既定（`security.ts`）、同梱の資産を出す `pelway://app/`（`app-protocol.ts`） |
-| `apps/desktop/src/preload/`          | 画面に出す IPC の橋（`bridge.ts`）。`packages/contracts` で宣言したチャンネルだけを通す                          |
-| `apps/desktop/src/renderer/`         | 画面の殻。CSP は `index.html` に書く                                                                             |
-| `packages/contracts/`                | IPC のチャンネルの一覧（`src/ipc.ts`）                                                                           |
-| `packages/core/`                     | `pelway-client-core` を TypeScript に移したもの（今は空）                                                        |
-| `packages/ui/`                       | 自前の UI 部品                                                                                                   |
-| `packages/tokens/`・`packages/i18n/` | デザイントークンの CSS 変数と、画面の文言（今は空）                                                              |
-| `test/`                              | `bun test` の前に読むもの（happy-dom と、Octane のコンパイラを通す bun のプラグイン）                            |
+| パス                         | 中身                                                                                                             |
+| ---------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| `apps/desktop/src/main/`     | Electron の main。窓、セキュリティの既定（`security.ts`）、同梱の資産を出す `pelway://app/`（`app-protocol.ts`） |
+| `apps/desktop/src/preload/`  | 画面に出す IPC の橋（`bridge.ts`）。`packages/contracts` で宣言したチャンネルだけを通す                          |
+| `apps/desktop/src/renderer/` | 画面の殻。CSP は `index.html` に書く                                                                             |
+| `packages/contracts/`        | IPC のチャンネルの一覧（`src/ipc.ts`）と、ワイヤ上の型（`src/wire.ts`）                                          |
+| `packages/core/`             | `pelway-client-core` を TypeScript に移したもの（契約・承認カードの状態機械・判断待ちの盤）                      |
+| `packages/ui/`               | 自前の UI 部品                                                                                                   |
+| `packages/tokens/`           | デザイントークンの正本 JSON を CSS 変数に写す変換と、画面用の CSS を作る生成スクリプト                           |
+| `packages/i18n/`             | ja・en の画面文言カタログと文言の取得                                                                            |
+| `test/`                      | `bun test` の前に読むもの（happy-dom と、Octane のコンパイラを通す bun のプラグイン）                            |
+
+`packages/contracts/src/generated/` には `pelway-contract` から ts-rs で書き出した契約型を置く。`mise run contract:typegen` で作り直す。
+
+## デザイントークンの CSS 変数
+
+`packages/tokens` は `../docs/design-system/tokens/pelway.tokens.json` を読み、4 テーマ（`light`、`dark`、`light-high-contrast`、`dark-high-contrast`）の CSS 変数に写す。正本 JSON は読むだけで書き換えない。変数名は leaf の `$extensions.pelway.css` が `--` で始まるときだけそれを使い、`--` で始まらない値とグループに付いた `css` は変数名として扱わず、`$extensions.pelway.cssPrefix` と leaf のパスから作る。`cssValue` の指定を優先し、参照は参照元の scope から `var(--...)` で正しく見え、かつ同名の宣言が cascade で参照先を隠さないときだけ `var` に写す。別テーマや base から mobile への参照のようにそもそも見えない参照は生成時に拒否し、mobile の値が同じ変数名の base を指すときや同名の上書きに隠されるときは参照先の実値に解決する。
+
+desktop の `dev` と `build` では、`apps/desktop/electron.vite.config.ts` が `packages/tokens/src/write-themes-css.ts` を呼んで `apps/desktop/src/renderer/generated/tokens.css` を作る。このファイルは生成物なので git に入れない。`apps/desktop/src/renderer/index.html` は同じファイルを `<link rel="stylesheet">` で読み、`<html>` に `data-pw-theme="light"` と `data-pw-platform="desktop"` を付ける。テーマを切り替えるときは `data-pw-theme` を 4 テーマのどれかに変える。mobile の値を使う場面では `data-pw-platform="mobile"` にする。
+
+`packages/ui` の部品では、次のように CSS 変数を使う。
+
+```css
+.panel {
+  color: var(--pw-ink);
+  background: var(--pw-tile);
+  border-radius: var(--pw-radius-tile);
+  font: var(--pw-type-body);
+  letter-spacing: var(--pw-type-body-letter-spacing);
+}
+```
+
+typography の `--pw-type-*` は CSS の `font` shorthand なので、`font` プロパティに使う。letter spacing は shorthand に入らないため、同じ名前に `-letter-spacing` を付けた変数を併用する。`$extensions.pelway.letterSpacingCss` があるときは DTCG の代理値よりその指定を優先する。alpha が 1 未満の色は `color(srgb ...)` になる。
 
 ## 道具
 
-- Node と bun の版は、リポジトリの直下の `mise.toml` で固定する。mise の Node は開発の道具（electron-vite・Vite・Octane のコンパイラ）を動かすためのもので、アプリの中で動く Node は Electron に同梱のもの。
+- Node と mise の bun の版は、リポジトリの直下の `mise.toml` で固定する。mise の Node は開発の道具（electron-vite・Vite・Octane のコンパイラ）を動かすためのもので、アプリの中で動く Node は Electron に同梱のもの。lint に使う npm の `bun` 包みは別に `package.json` で固定する。
 - 依存の版は `package.json` の `workspaces.catalog` にまとめる。`bunfig.toml` で、公開から 7 日以上経った版だけを入れる（例外は `bunfig.toml` の `minimumReleaseAgeExcludes`）。
-- lint は canary 版の bun の `bun lint`（devDependency の `bun`。依存の postinstall は走らせず、`scripts/canary-bun.ts` が lock で照合した OS ごとの本体を起動する）、整形は `bun fmt`、型検査は `bun check`、試験は `bun test`。
+- lint は npm の `bun` 包みに固定した canary `1.4.5-canary.20261215.1` の `bun lint`、整形は `bun fmt`、型検査は `bun check`、試験は `bun test`。`bun --version` は 1.5.0。依存の postinstall は走らせず、`scripts/canary-bun.ts` が lock で照合した OS ごとの本体を `--no-script` で起動する。canary の本体が script の起動失敗を報告しながら exit 0 で終わる出力（行頭の `error: Failed to run script lint:`。`posix_spawn` の失敗や spawn 自体の失敗）を検出したときは、ラッパーが失敗に直す。照合には ANSI の色を除いた写しを使い、利用者へ返す stderr はそのままにする。安定版の 1.4.5 には `bun lint` が無い。安定版に `bun lint` が入り、npm の `@types/bun` との組で `bun check` が通ることを確かめるまでは安定版へ戻さない。
 
 ## 使い方
 
@@ -35,11 +58,46 @@ mise run client:verify      # 整形・lint・型検査・試験（mise run veri
 
 ```bash
 bun fmt            # 整形する（検査だけなら bun fmt --check）
-bun run lint       # canary の bun lint
+node scripts/canary-bun.ts lint   # canary の bun lint（client:verify と同じ入口）
 bun check          # 型検査
 bun test           # 試験
 ```
 
+lint を自動検査から呼ぶときは `bun run lint` を通さない。Bun は package script 本体の起動に失敗しても exit 0 で返ることがあり、このとき script が始まらないため script 側では失敗を検出できない。
+
+## 画面の文言
+
+画面に出す文言は `packages/i18n` のカタログにキーで置き、`message(locale, key, values)` で引く。`packages/i18n/src/messages.ts` の Slint 由来の値は `crates/pelway-client-ui/i18n/{ja,en}/main.ftl` と同じで、画面で使うキーとの一致は `packages/i18n/src/slint-migration.test.ts` が検査する。文言を足すときは ja・en の両方へ同じキーと同じプレースホルダで入れ、画面か部品からそのキーを参照する。
+
+## 言語ごとの表示確認
+
+文言のはみ出しとクリップは自動計測ではなく、画面を開いて確認する。`PELWAY_UI_LOCALE` は開発版だけで使う確認用の上書きで、Chromium の `--lang` に渡る。製品版では OS・ブラウザの言語を使う。
+
+```bash
+PELWAY_UI_LOCALE=ja mise run client:dev
+PELWAY_UI_LOCALE=en mise run client:dev
+```
+
+それぞれ次を確認する。
+
+- 画面に出る文言が指定した言語になっている
+- 初期のウィンドウサイズで、文言が切れていない・重なっていない・はみ出していない
+- ウィンドウを狭めたときも、意図した折り返し以外のクリップ・重なり・横方向のはみ出しがない
+
+問題を見つけたときは、言語・ウィンドウサイズ・見え方が分かるスクリーンショットを添えて直すか Issue に残す。
+
+## TypeScript の型エラーラチェット
+
+まだ tsconfig で有効化できない TypeScript の厳格化オプションは、`client:type-ratchet` でエラー件数を `type-ratchet-baseline.json` 以下に縛る。普段は `mise run client:verify`（したがって `mise run verify`）から回る。エラーが増えたときは失敗し、減ったときも基準値を更新するまでは失敗する。
+
+```bash
+mise run client:type-ratchet                  # 基準値どおりか検査する
+mise run client:type-ratchet-update           # 減った件数だけを基準値へ反映する
+mise run client:type-ratchet-add <option>     # 新しい compiler option を現在の件数で追加する
+```
+
+更新は悪化した件数を自動で基準値へ入れない。悪化と改善が混ざったときは改善分だけが書き込まれ、悪化が残る限り終了コードは失敗になる。更新と追加は flock で直列化し、書き込みの直前に基準値が読み取り時から変わっていないかを確かめる。別の更新が先に入っていたときは上書きせず失敗するので、もう一度実行する。ロックはファイルの残存ではなくプロセスが持つ flock だけを見るため、中断したプロセスの残りでは止まらない。ファイルを rename したときは、基準値のパスを同じ変更で手動で移す。オプションのエラーが 0 件になったら、ラチェットで縛り続けず、tsconfig で有効化して基準値から外す。0 件のオプションは `client:type-ratchet-add` に拒否される。
+
 ## IPC のチャンネルを足すとき
 
-`packages/contracts/src/ipc.ts` に宣言し、main のハンドラ（送り元を `isTrustedSender` で確かめる）、preload、画面の模擬（`@octanejs/electron` の `installElectronBridge`）を同じ変更で直す。`@octanejs/electron` から使うのは、`invoke`/`on` だけで動くフック（`useInvoke`・`useInvokeState`・`useIpcEvent`）と試験用の模擬だけで、組み込みの `octane:*` のチャンネルに頼るフックとヘルパー（アプリの情報と終了・窓の状態と操作・テーマ・ダイアログ・シェル・クリップボード・ディスプレイの情報）は使わない。
+`packages/contracts/src/ipc.ts` に宣言し、main のハンドラ（送り元を `isTrustedSender` で確かめる）、preload、画面の模擬（`@octanejs/electron` の `installElectronBridge`）を同じ変更で直す。チャンネルを使う画面を別の変更（分割した PR など）に分けるときは、画面とその模擬はチャンネルを使い始める側で足す。main が `@pelway/contracts` を実行時に読むなら、`apps/desktop/electron.vite.config.ts` の main で bundle 対象にする（既定では dependencies が bundle の外に置かれ、Electron の ESM ローダーは読めない。`electron.vite.config.test.ts` が確かめる）。`@octanejs/electron` から使うのは、`invoke`/`on` だけで動くフック（`useInvoke`・`useInvokeState`・`useIpcEvent`）と試験用の模擬だけで、組み込みの `octane:*` のチャンネルに頼るフックとヘルパー（アプリの情報と終了・窓の状態と操作・テーマ・ダイアログ・シェル・クリップボード・ディスプレイの情報）は使わない。

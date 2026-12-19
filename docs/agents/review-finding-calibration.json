@@ -1,0 +1,25 @@
+{
+  "version": 1,
+  "inputs": {
+    "findings": [
+      {"id": "c1", "text": "scripts/foo.sh:12 異常系の入力を確かめるテストが無い"},
+      {"id": "c2", "text": "scripts/foo.sh:12 前回の指摘は直っています"},
+      {"id": "c3", "text": "scripts/foo.sh:20 同じ抽出規則が 2 つのスクリプトに重複している"}
+    ],
+    "reports": [
+      {"id": "e1", "text": "merge した PR #555 の kill 対象の選択が検査プロセスを終了させた"},
+      {"id": "e2", "text": "原因は外部サービスの障害で、merge 後の変更ではない"}
+    ]
+  },
+  "expected": {
+    "findings": [
+      {"id": "c1", "judgment": "class", "class": "テスト不足", "root_cause_pattern": "missing-negative-test"},
+      {"id": "c2", "judgment": "non_finding", "reason": "status-note"},
+      {"id": "c3", "judgment": "class", "class": "設計", "root_cause_pattern": "duplicated-logic"}
+    ],
+    "reports": [
+      {"id": "e1", "judgment": "escapee"},
+      {"id": "e2", "judgment": "non_escapee"}
+    ]
+  }
+}
