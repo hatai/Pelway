@@ -390,7 +390,7 @@ push の状態: `TMPDIR=/dev/shm mise run verify` は exit 0（`script-test: 107
 
 ## 実装者メモ（digest 側 round 2・archive shim）
 
-対象 head: 確定後に記入
+対象 head: 97c915f1b3c35aec4e87449a9c2b20ffe727f20e（署名なし。理由は round 3 のメモを参照）
 
 1. 詰まった箇所: なし。hatai の決定（2026-12-19 23:58 JST、Issue #1111 のコメント）どおり、(a) schema 3 分類を archive が通す最小限の shim をこの PR に入れ、週次手順の outcomes の写し取り・照合の記述を PR-B 前提の予定の記述に調整し、小さい指摘 3 件を併せて直した。
 2. 曖昧だった文: 「週次手順の outcomes の写し取り・照合の記述を『PR-B で有効になる』予定の記述に調整する」（決定コメント）
