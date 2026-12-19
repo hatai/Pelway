@@ -430,3 +430,15 @@ push の状態: `TMPDIR=/dev/shm mise run verify` は exit 0（`script-test: 107
 5. 改善案: `docs/agents/implement-issue-details.md` のコミット手順に、App のメールアドレスを `scripts/agent-gh-resign` の対象 App 表示か git log の既存コミットから確かめてから使う一文を足す。`/tmp` の worktree は掃除されうるため、長期の作業はホーム直下か定期的にコミットを積む運用にする注意を足す。
 
 使ったスキル: implement-issue
+
+## 実装者メモ（digest 側・レビュー対応 round 1）
+
+対象 head: 確定後に記入
+
+1. 詰まった箇所: なし。codex review 6424931369 の must-fix 7 件はいずれも実在の欠陥で、退行検出のある試験を先に書いてから直した。judge の `cause_prs` が空の試験 fixture を最初に書いたとき、dual 用の分類を汚染した変数から写して fail したため、元の分類ファイルから読み直す形に直した。
+2. 曖昧だった文: must-fix「現行 schema では `outcomes` オブジェクトを必須にし、互換経路を実際の旧抽出に限る」
+3. 仮定と解釈: 「実際の旧抽出」は schema 2 で outcomes を持たない抽出と解釈し、schema 3 では outcomes オブジェクトを必須、schema 2 では outcomes の存在を不正入力として拒否する形に置いた。schema 2 で outcomes を持つ組み合わせは抽出器が生成したことがなく、fail-closed の契約に反する緩さになるため。同じ PR の重複確定は、指標ごとに（種別, PR）で一意化し、候補種別が判定と一致する行を詳細の表示に残すと置いた（`docs/agents/review-outcome-metrics.md` にも明記）。較正の `cause_prs` は、比較前の検証コマンドを足すのではなく、jq の投影から `// []` を外して配列そのものを比較する形に置いた。欠落・`null`・`false` は投影で `null` になり期待側の配列と必ず食い違うため、差分として検出され較正が止まる。必須フィールドの検証と同じ効果を比較そのものに持たせる方が手順が単純になると判断した。
+4. 足りなかった情報・検証手段: devin の round 1 レビューは投稿されないまま終了したため、指揮役の指示で codex の指摘だけに対応した。devin 側の観点が未確認のままである。
+5. 改善案: `scripts/review-digest` の入力検証はスクリプト横断で「整数かつ bool でない」の形が増えたため、共通のヘルパーに寄せると読みやすい。
+
+使ったスキル: implement-issue, receiving-code-review
