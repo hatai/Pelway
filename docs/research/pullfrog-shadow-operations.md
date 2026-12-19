@@ -13,7 +13,7 @@ Issue #1029 のための調査。Pullfrog を Pelway のレビュー基盤とし
 | 5. 起動を collaborator に限定できるか | **イベント起動ではソース上できる。console 手動起動は未確定** | ソース | PR/issue/mention の自動化には non-collaborator 許可 toggle があり、OFF なら collaborator だけを対象にできる設計である。non-collaborator が起動した run でも権限は制限される。console 側の手動起動が GitHub のどの権限を要求するかは公開ソースだけでは確定しない。 |
 | 6. PR に投稿せず結果を保持できるか | **ソース上、review モードではできない。standalone 出力ではできる** | ソース | `set_output` と action output はあるが、PR に対する Review / IncrementalReview は最終結果を review または progress に書く設計で、progress comments を OFF にしても最終 review・result comment・失敗報告は残る。品質評価で本物の review モードを使うなら、本番 PR では投稿を防げない。 |
 
-**実行方法の決定: 評価専用コピー repo を使う。** これはソース確認に基づく運用決定であり、実機確認の完了を意味しない。hatai の判断（Issue #1029 comment 7580719430）により、console の起動可否と権限、文脈継続の実機確認は #1030 の初回実行で行う。 console 手動トリガーは使える想定だが未実行であり、対象はコピー repo 側の複製 PR にする。理由は前提 6 である。review モードの出力を本番 PR に投稿せず保持する方法はなく、プロンプトで「投稿するな」と頼むだけでは review モードの仕様から外れ、測定対象が変わる。コピー repo では Pullfrog が review や progress を投稿しても本番 PR に影響しない。結果の正本はコピー repo の review・workflow output・run log として保持し、評価側で抽出する。GitHub Actions 側を直接 `workflow_dispatch` する方法もあるが、今回 `pelway-dev[bot]` の token では `POST /dispatches` が 403 であり、少なくとも現行の App 権限では使えない。
+**実行方法の決定: 評価専用コピー repo を使う。** これはソース確認に基づく運用決定であり、実機確認の完了を意味しない。hatai の判断（Issue #1029 comment 7580719430）により、console の起動可否と権限、文脈継続の実機確認は #1030 の初回実行で行う。 console 手動トリガーは使える想定だが未実行であり、対象はコピー repo 側の複製 PR にする。理由は前提 6 である。review モードの出力を本番 PR に投稿せず保持する方法はなく、プロンプトで「投稿するな」と頼むだけでは review モードの仕様から外れ、測定対象が変わる。コピー repo では Pullfrog が review や progress を投稿しても本番 PR に影響しない。結果の正本はコピー repo の review・workflow output・run log として保持し、評価側で抽出する。GitHub Actions 側を直接 `workflow_dispatch` する方法もあるが、調査時点では `pelway-dev[bot]` の token で `POST /dispatches` が 403 であった。その後 hatai が 2026-12-15 23:24 JST に pelway-dev App へ Actions: write を追加したが、権限変更がこの repository の installation に反映されたことと、反映後の token で dispatch が通ることは未確認である。実際の起動はマージ後に確認する。
 
 ## 根拠
 
@@ -33,7 +33,7 @@ IncrementalReview の手順は、以前のレビューと各レビューのコ�
 
 ### 3. 指示の解釈元
 
-workflow dispatch の再実行経路は PR base repository の default branch を `ref` にして起動される [pullfrog-review-cleanup (2026/12), `reviewCleanup.ts` lines 122-128]。そのため、少なくともこの再実行経路では workflow YAML と `uses:` で参照する action の版は base/default branch 側である。初回の console 手動起動が同じ ref を選ぶかは未確認である。Pelway の workflow も `workflow_dispatch` だけを持ち、`pullfrog/pullfrog/pinned@v0.1.166` を使う [pelway-pullfrog-workflow (2026/12), `.github/workflows/pullfrog.yml` lines 4-33]。
+workflow dispatch の再実行経路は PR base repository の default branch を `ref` にして起動される [pullfrog-review-cleanup (2026/12), `reviewCleanup.ts` lines 122-128]。そのため、少なくともこの再実行経路では workflow YAML と `uses:` で参照する action の版は base/default branch 側である。初回の console 手動起動が同じ ref を選ぶかは未確認である。Pelway の workflow も `workflow_dispatch` だけを持ち、2026-12-15 時点の main では `pullfrog/pullfrog/pinned@v0.1.187` を使う（調査した Pullfrog のソースと評価で固定する版は v0.1.166） [pelway-pullfrog-workflow (2026/12), `.github/workflows/pullfrog.yml` lines 4-33]。
 
 一方、Review / IncrementalReview の最初の実作業は `checkout_pr` であり、この tool は PR head repository と head ref を読み、ローカル branch `pr-<number>` を checkout する。返り値には head repository、base、diff path が含まれる [pullfrog-checkout (2026/12), `checkout.ts` lines 804-820, 1043-1055]。Pullfrog の共通指示は `AGENTS.md` または相当ファイルを探して読み、Security/System/Mode instructions に矛盾しなければ従えと言う [pullfrog-instructions (2026/12), `instructions.ts` lines 407-409]。
 
@@ -174,7 +174,7 @@ known-miss は base set とは別に 5 件に固定する。#466 のように後
 - コピー repo では、Pullfrog の投稿自体はレビュー品質の一部として残す。結果はコピー repo の review / comment / workflow run output / log を抽出して保持する。
 - console の自動化は OFF のままにし、1 PR ずつ手動で起動する。これは親 Issue #1025 の「自動化は切り、console から手動で起動する。結果が PR に投稿されるなら評価専用コピー repo を使う」という分岐に合う。
 - コピー repo 側では、base/main の指示と PR head の指示を分ける必要がある。head の `AGENTS.md` を信用しないプロンプトまたは wrapper を用意するかどうかは #1030 で決める。
-- `pelway-dev[bot]` からの直接 `workflow_dispatch` は 403 であった。console 手動起動が使えない場合に備え、GitHub Actions 側の dispatch 権限を人間が確認する必要がある。
+- `pelway-dev[bot]` からの直接 `workflow_dispatch` は調査時点で 403 であった。hatai は 2026-12-15 23:24 JST に pelway-dev App へ Actions: write を追加したが、installation への反映と dispatch の成功は未確認である。console 手動起動が使えない場合に備え、GitHub Actions 側の dispatch はマージ後に確認する。
 
 ## 残っている不確かさ
 
@@ -187,7 +187,7 @@ known-miss は base set とは別に 5 件に固定する。#466 のように後
 
 - [issue-1029-setup (2026/12)] hatai. 「初期設定の完了（2026-12-05、Muse）」. https://github.com/hatai/Pelway/issues/1029#issuecomment-7426626091
 - [issue-1029-zai (2026/12)] hatai. 「初期設定の完了その2（2026-12-05、Muse）」. https://github.com/hatai/Pelway/issues/1029#issuecomment-7427006171
-- [pelway-pullfrog-workflow (2026/12)] Pelway. `.github/workflows/pullfrog.yml`（この作業 branch の版）
+- [pelway-pullfrog-workflow (2026/12)] Pelway. `.github/workflows/pullfrog.yml`（2026-12-15 時点の main）. https://github.com/hatai/Pelway/blob/145ece377db39813b310a786d24f87a2b8e1e67d/.github/workflows/pullfrog.yml
 - [pullfrog-readme (2026/12)] Pullfrog. `README.md`. https://github.com/pullfrog/pullfrog/blob/v0.1.166/README.md
 - [pullfrog-action (2026/12)] Pullfrog. `action.yml`. https://github.com/pullfrog/pullfrog/blob/v0.1.166/action.yml
 - [pullfrog-configuration (2026/12)] Pullfrog. `configuration.ts`. https://github.com/pullfrog/pullfrog/blob/v0.1.166/configuration.ts

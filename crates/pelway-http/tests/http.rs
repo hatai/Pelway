@@ -71,7 +71,7 @@ fn http(
     body: &[u8],
 ) -> (u16, String) {
     let mut stream = TcpStream::connect(addr).expect("connect");
-    let mut req = format!("{method} {path} HTTP/1.1\r\nHost: demo.local\r\nConnection: close\r\n");
+    let mut req = format!("{method} {path} HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n");
     for (k, v) in headers {
         req.push_str(&format!("{k}: {v}\r\n"));
     }
@@ -522,7 +522,7 @@ fn oversize_content_length_answers_413_before_reading_body() {
         .expect("client read timeout");
     stream
         .write_all(
-            b"POST /v1/approvals/card-j/comments HTTP/1.1\r\nHost: demo.local\r\n\
+            b"POST /v1/approvals/card-j/comments HTTP/1.1\r\nHost: 127.0.0.1\r\n\
                x-pelway-member-id: m-human-http\r\nx-pelway-member-kind: human\r\n\
                Content-Length: 100000\r\n\r\n",
         )
@@ -545,7 +545,7 @@ fn content_length_must_be_single_decimal_and_te_rejected() {
     let body = json!({"card_id": "card-k", "body": "本文"}).to_string();
     // '+' 付き（usize としては妥当でも）数字以外なので 400。正当な本文を送っても受理しない。
     let raw = format!(
-        "POST /v1/approvals/card-k/comments HTTP/1.1\r\nHost: d\r\n\
+        "POST /v1/approvals/card-k/comments HTTP/1.1\r\nHost: 127.0.0.1\r\n\
          x-pelway-member-id: m-human-http\r\nx-pelway-member-kind: human\r\n\
          Content-Length: +{}\r\n\r\n{body}",
         body.len()
@@ -554,7 +554,7 @@ fn content_length_must_be_single_decimal_and_te_rejected() {
     assert_eq!(status, 400, "plus-prefixed length must be rejected");
     assert_eq!(json["code"], "bad_request");
 
-    let head = "POST /v1/approvals/card-k/comments HTTP/1.1\r\nHost: d\r\n\
+    let head = "POST /v1/approvals/card-k/comments HTTP/1.1\r\nHost: 127.0.0.1\r\n\
                 x-pelway-member-id: m-human-http\r\nx-pelway-member-kind: human\r\n";
     for (label, raw) in [
         ("negative", format!("{head}Content-Length: -5\r\n\r\n")),
@@ -583,7 +583,7 @@ fn stalled_connection_times_out_and_does_not_block_others() {
     // 接続 A: ヘッダが終わる前に書くのをやめて放置する。
     let mut stalled = TcpStream::connect(addr).expect("connect A");
     stalled
-        .write_all(b"POST /v1/approvals/card-l/comments HTTP/1.1\r\nHost: d\r\n")
+        .write_all(b"POST /v1/approvals/card-l/comments HTTP/1.1\r\nHost: 127.0.0.1\r\n")
         .expect("write partial head");
     stalled
         .set_read_timeout(Some(std::time::Duration::from_secs(
@@ -665,7 +665,7 @@ fn parse_response(buf: &str) -> (u16, Value) {
 /// 詰め物をした comments 要求のヘッダーを作る（(n) 用）。
 fn head_padded_to(total: usize, card: &str, body_len: usize) -> String {
     let pre = format!(
-        "POST /v1/approvals/{card}/comments HTTP/1.1\r\nHost: demo.local\r\n\
+        "POST /v1/approvals/{card}/comments HTTP/1.1\r\nHost: 127.0.0.1\r\n\
          Content-Type: application/json\r\n\
          x-pelway-member-id: m-human-http\r\nx-pelway-member-kind: human\r\n"
     );
@@ -732,7 +732,7 @@ fn bad_version_and_bad_header_names_return_400_and_keep_state() {
 
     let raw_for = |version: &str, extra: &str| {
         format!(
-            "POST /v1/approvals/card-o/comments {version}\r\nHost: demo.local\r\n\
+            "POST /v1/approvals/card-o/comments {version}\r\nHost: 127.0.0.1\r\n\
              x-pelway-member-id: m-human-http\r\nx-pelway-member-kind: human\r\n\
              {extra}Content-Length: {}\r\n\r\n{body}",
             body.len()
@@ -790,7 +790,7 @@ fn slow_trickle_head_hits_connection_deadline() {
         buf
     });
     writer
-        .write_all(b"POST /v1/approvals/card-p/comments HTTP/1.1\r\nHost: d\r\n")
+        .write_all(b"POST /v1/approvals/card-p/comments HTTP/1.1\r\nHost: 127.0.0.1\r\n")
         .expect("write first line");
     // 3 秒未満の間隔で送り続けるので、1 回の読み取りタイムアウト（3 秒）には引っかからない。
     for _ in 0..40 {
@@ -976,7 +976,7 @@ fn head_read_wait_is_cut_at_deadline_not_3s() {
         .expect("client read timeout");
     let started = Instant::now();
     stream
-        .write_all(b"POST /v1/approvals/card-v/comments HTTP/1.1\r\nHost: d\r\n")
+        .write_all(b"POST /v1/approvals/card-v/comments HTTP/1.1\r\nHost: 127.0.0.1\r\n")
         .expect("write partial head");
     // 期限より前は 3 秒未満の間隔（300ms）でヘッダー行を少しずつ送り続ける
     // （1 回の読み取りタイムアウトの 3 秒には引っかからない）。最後の送信が
@@ -1024,7 +1024,7 @@ fn drain_read_wait_after_413_is_cut_at_deadline() {
     let started = Instant::now();
     stream
         .write_all(
-            b"POST /v1/approvals/card-w/comments HTTP/1.1\r\nHost: d\r\n\
+            b"POST /v1/approvals/card-w/comments HTTP/1.1\r\nHost: 127.0.0.1\r\n\
                Content-Length: 100000\r\n\r\n",
         )
         .expect("write head");
@@ -1091,7 +1091,7 @@ fn slow_trickle_body_hits_connection_deadline() {
 
     let body = json_body_padded_to("card-x", 240);
     let head = format!(
-        "POST /v1/approvals/card-x/comments HTTP/1.1\r\nHost: demo.local\r\n\
+        "POST /v1/approvals/card-x/comments HTTP/1.1\r\nHost: 127.0.0.1\r\n\
          x-pelway-member-id: m-human-http\r\nx-pelway-member-kind: human\r\n\
          Content-Length: {}\r\n\r\n",
         body.len()
@@ -1147,7 +1147,7 @@ fn body_read_wait_is_cut_at_deadline_not_3s() {
         .set_read_timeout(Some(Duration::from_secs(6)))
         .expect("client read timeout");
     let started = Instant::now();
-    let head = "POST /v1/approvals/card-y/comments HTTP/1.1\r\nHost: d\r\n\
+    let head = "POST /v1/approvals/card-y/comments HTTP/1.1\r\nHost: 127.0.0.1\r\n\
                 x-pelway-member-id: m-human-http\r\nx-pelway-member-kind: human\r\n\
                 Content-Length: 100\r\n\r\n";
     stream.write_all(head.as_bytes()).expect("write head");
@@ -1193,7 +1193,7 @@ fn slow_trickle_after_413_stops_draining_at_deadline() {
         .expect("client read timeout");
     stream
         .write_all(
-            b"POST /v1/approvals/card-q/comments HTTP/1.1\r\nHost: d\r\n\
+            b"POST /v1/approvals/card-q/comments HTTP/1.1\r\nHost: 127.0.0.1\r\n\
                Content-Length: 100000\r\n\r\n",
         )
         .expect("write head");

@@ -1,0 +1,33 @@
+{
+  "schema_version": 8,
+  "ok": true,
+  "errors": [],
+  "warnings": [],
+  "totals": {
+    "major": 64,
+    "minor": 140,
+    "rejected_or_unverified": 3
+  },
+  "label_count": 204,
+  "refs_checked": 223,
+  "required_fields_check": "all 204 labels checked for id,summary,severity,class,evidence,basis,scoring,sources+evidence.target_refs+evidence.verification",
+  "class_taxonomy": {
+    "事実誤認": 6,
+    "設計": 36,
+    "文書整合": 71,
+    "実装・仕様の欠陥": 48,
+    "試験の欠け": 3,
+    "止まる条件系": 15,
+    "実装の欠陥": 12,
+    "テスト不足": 7,
+    "文書のずれ": 6
+  },
+  "checks": [
+    "totals/counts consistency",
+    "id uniqueness",
+    "required fields incl. basis and evidence.verification (F1 fix)",
+    "ref format path:line",
+    "ref path exists in target version",
+    "ref line within file length"
+  ]
+}

@@ -3,9 +3,64 @@
 
 usage: scripts/review-extract --start YYYY-MM-DD --end YYYY-MM-DD [--repo OWNER/REPO] [--jobs N]
 
-Finding rows are syntactic candidates from the finding sections. The weekly classifier decides whether each row is an actual finding or a non-finding record left in those sections. Dates are inclusive UTC calendar dates. A PR is included when it has team review activity or a valid QA verdict
-in the range; all of its team reviews are then emitted. Rounds use round-summary intervals when available, head
-order when summaries are missing. `round_assignment` records the review's position relative to the summaries at
+Finding rows are syntactic candidates from the finding sections. The weekly classifier decides whether each row is an actual finding or a non-finding record left in those sections. Dates are inclusive UTC calendar dates. A PR is included when it was created in the range, has a push in the range, or has team review activity or a valid QA verdict
+in the range (PRs without any review or QA still appear so review-wait measurement can count them); all of its team reviews are then emitted. Each PR row carries `created_at`, `synchronize_events`, and `review_requests`.
+A synchronize event is exact when the notify-grokbot workflow recorded `notify #<PR> synchronize` and the run passes the
+ownership rule below; every distinct owned notify run is kept even when several pushes share one head. Because that workflow did
+not cover the whole history, older events are inferred from verify workflow runs at each head change after creation. The creation
+head is exact only when an owned `notify #<PR> opened` run records it; there is no inference from early runs, because a fast
+first push within minutes of creation cannot be told apart from the opening run. A notify run is owned only when its head branch,
+head repository id, and the open interval at the run time identify exactly one PR, and the repository id matches that PR's head
+repo id. This keeps a forked pull request overwriting the notify workflow's run-name from forging exact records, and keeps
+same-branch or closed/reopened PRs from absorbing one another's records. Verify transitions follow a confirmed-state walk: both record streams are read in time order and a verify run becomes
+a transition when its head differs from the state confirmed so far (the creation head, exact notify events and previously
+kept transitions), or when strict different-head evidence opened its cluster and the return is not already recorded by an exact same-head notify whose effective position (including absorbed verify echoes) lies strictly after the separating evidence and before the representative. A return to an earlier head — including the creation head — after the head moved is a real push, while
+an opening run that never left the creation head is not. When no head has been confirmed yet, the first verify transition is
+emitted with `opening_ambiguous: true` because the run cannot be distinguished from the opening run; once an exact notify event
+or kept transition has confirmed a head, later transitions do not receive that marker. Downstream aggregation must state how it
+treats ambiguous events. Before the state walk, a verify run is judged a same-push duplicate when a same-head notify
+record exists within five minutes, no notify or verify record with a different head lies strictly between the two records,
+and the narrowing per notify below admits it, and duplicates are excluded from the walk so they neither become transitions
+nor move the confirmed state — a duplicate left in the walk could move the state back to an older head and make a later
+real transition look like a same-head repeat. Workflow-run
+timestamps have second resolution, so the order of records sharing one second cannot be observed: a different-head record counts
+as intervening only when its timestamp is strictly between the two records' timestamps, and a record sharing a second with
+either endpoint never blocks the exclusion. A re-push sequence whose intervening evidence shares a second with either endpoint
+cannot be told apart from same-push duplicates and is treated as one push, while push sequences such as B, C, B whose evidence
+is separated by full seconds keep the later transitions. One notify record is the echo of one push only: its absorbable candidates are the same-head verify
+runs within five minutes with no strictly intervening different-head record against the notify, taken in order of
+increasing distance, and a candidate is absorbed only when it is not separated by strictly intervening different-head
+evidence from every candidate already absorbed for that notify — so two verifies strictly sandwiching a different-head
+record are never excluded together, and a time-separated push survives even when the separating record shares a second
+with the notify. Surviving verify runs of one head are deduplicated against each other the same way, clustered per
+head so that a run joins the open cluster only when strictly intervening different-head evidence separates it from no
+member of that cluster, with the creation push (the opened notify's time and head) anchoring the first cluster. The
+creation-anchored cluster emits no verify event, because every member is indistinguishable from the opening push. Excluded
+duplicates still count as cluster members, and the surviving representative of each non-creation cluster is walked at the
+cluster's latest member timestamp. A representative whose cluster was opened by strict separation is a distinct return
+push and is emitted even when the coarse state walk has already confirmed the same head, unless the return is already recorded by an exact same-head notify whose effective position (its own time or the latest absorbed verify echo) lies strictly after that separating evidence and before the representative; other representatives are emitted only when no head has
+been confirmed or when they differ from the confirmed state. The scan order is
+kept consistent with those assignments: a notify's position in the walk uses the latest timestamp of the verify runs it
+absorbed when that is later than its own. These timestamps are workflow run creation times with second resolution, so this
+positioning is an ordering convention for records the evidence cannot strictly order, not a verified fact about real-time
+push order: when an absorbed echo lies strictly after a same-second different-head record the push is walked after that
+record, and a cluster split by strict evidence is emitted even if that ordering leaves the confirmed state at the same
+head, subject to the same-notify suppression above; output events keep their real timestamps. Verify runs are attributed to PRs by the
+`pull_requests` links on the run when present, but a link counts only when the linked PR was open at the run's time (the API
+populates links for currently open PRs whose head matches, not necessarily the PR that triggered the run), and when several
+linked PRs are open at the run's time the run is attributed to each of them; otherwise the run falls back to branch attribution. Branch attribution uses the open intervals rebuilt from each PR's timeline (closed, merged
+and reopened events — a reopened PR's current state alone cannot say whether it was open at an earlier time) and requires the
+run's head repository id to match the PR's head repo id, so same-named branches on different repositories never mix. Open
+intervals are rebuilt not only for output candidate PRs but also for same-branch or linked PRs that can overlap the workflow-run
+fetch window, so a PR closed before the aggregation range still participates in attribution. In branch attribution and in the notify ownership
+rule, a run whose time falls in exactly one PR's open interval is attributed; runs in overlapping or empty windows are
+unattributable and dropped, so a closed PR never absorbs the runs of a later PR reusing its branch.
+`review_requests` lists unedited pelway-dev[bot] Bot comments whose first line is exactly `[review-request] head: <sha> to: <agent>`;
+it is the closest observable proxy for when a review round started, tied to the reviewed head.
+The top-level `workflow_runs` object records per-workflow fetch status: `ok` or `not-found`. When a workflow does not exist
+in the target repo (the fetch failure text indicates `404` or `Not Found`), extraction continues with empty run history for it and the status says `not-found`;
+other fetch failures remain fatal. Rounds use round-summary
+intervals when available, head order when summaries are missing. `round_assignment` records the review's position relative to the summaries at
 posting time: `after-last-summary` means it arrived after the last summary, even when same-head folding moves it
 back into an earlier round. The same head is kept in one round; after the last summary each new head starts a
 new round, so a merge-only head change can split reviews that the team's round counting would keep in one round.
@@ -23,6 +78,13 @@ whose review was submitted before the declaration.
 `bug_investigations` lists merged PRs in the range whose diff actually adds a concrete
 `docs/worklogs/bugs/<slug>/report.md` file, and carries the report body at the merge commit. It is input for the weekly
 escapee classification in docs/agents/review-finding-classes.md.
+
+`outcomes` lists broadly extracted revert and fix-forward candidates for remediation PRs merged in the range. These
+candidates are evidence rows only: keyword or regex hits are never counted as outcomes. The weekly outcome judge decides
+whether each candidate is a revert, a fix-forward, neither, or cannot be judged. Candidate extraction is event-based so an
+archived week does not change when later PRs appear. Cause numbers attached to candidates are deterministic resolution
+hints, not semantic judgments. `replay_case_candidates` carries stable cause-PR identifier candidates for the replay
+evaluation set.
 """
 import argparse
 import base64
@@ -35,7 +97,7 @@ from datetime import date, datetime, time, timedelta, timezone
 from time import sleep
 from pathlib import Path
 from urllib.parse import quote, urlencode
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 REVIEW_BOT = "pelway-review[bot]"
 DEV_BOT = "pelway-dev[bot]"
 QA_BOT = "pelway-qa[bot]"
@@ -44,7 +106,21 @@ SECTION_KINDS = {"## must-fix": "must-fix", "## 別 Issue": "separate-issue", "#
 RESOLUTION_RE = re.compile(r"^-\s+(?P<location>\S+)\s+(?P<marker>撤回|取り下げ|反論受入|反論受け入れ)\s*[:：]")
 LEDGER_HEADING = "## 撤回した指摘"
 REPORT_PATH_RE = re.compile(r"docs/worklogs/bugs/[^\s`)\]<>]+/report\.md")
-LINKED_ISSUE_RE = re.compile(r"(?:Part of|Closes)\s+#(\d+)")
+LINKED_ISSUE_RE = re.compile(r"(?:Part of|Closes)\s+#(\d{1,10})(?!\d)")
+NOTIFY_EVENT_RE = re.compile(r"^notify #(?P<number>\d+) (?P<event>[a-z_]+)$")
+REVIEW_REQUEST_RE = re.compile(r"^\[review-request\] head: (?P<sha>[0-9a-f]{40}) to: (?P<agent>\S+)$")
+OUTCOME_RULES_VERSION = 2
+FIX_FORWARD_WINDOW_DAYS = 3
+OUTCOME_COUNTING = "llm-judged-remediation-events-in-period"
+OUTCOME_CANDIDATE_EXTRACTION = "broad-signals-not-counted"
+STANDARD_REVERT_RE = re.compile(r"\bReverts\s+(?:(?P<repo>[\w.-]+/[\w.-]+))?#(?P<number>\d{1,10})(?!\d)", re.IGNORECASE)
+COMMIT_REVERT_RE = re.compile(r"\bThis reverts commit\s+([0-9a-f]{7,40})", re.IGNORECASE)
+JA_CAUSAL_ROLLBACK_RE = re.compile(r"#(\d{1,10})(?!\d)\s*(?:(?:より前|以前)(?:の状態|の版)?|の状態|の版)[^\n#]{0,20}(?:戻し|戻す|戻った|巻き戻)|#(\d{1,10})(?!\d)\s*(?:に戻し|に戻す|に戻った|へ戻し|へ戻す|へ戻った|(?:を)?元に戻し|(?:を)?元に戻す|巻き戻し|巻き戻す)")
+JA_BROAD_TITLE_ROLLBACK_RE = re.compile(r"(?:戻す|戻し|戻った|巻き戻)", re.IGNORECASE)
+EN_CAUSAL_ROLLBACK_RE = re.compile(r"\b(?:revert|rollback)\s+(?:of\s+)?#(\d{1,10})(?!\d)|#(\d{1,10})(?!\d)\s*(?:を)?\s*(?:revert|rollback)\b", re.IGNORECASE)
+FIX_WORD_RE = re.compile(r"(?:(?<!must-)(?<![a-z])(?:fix|fixes|fixed|hotfix|bugfix|regression)(?![a-z-])|を修正|を直す|を直し|に直す|へ直す|を解消|を復旧|^修正[:：]\s*|修正する)", re.IGNORECASE)
+CAUSAL_FIX_REF_RE = re.compile(r"#(\d{1,10})(?!\d)\s*(?:で入れた変更の修正|の変更の修正|の修正|を修正|を直す|を直し|が原因|の不具合を修正|で壊れた|で発生した問題を修正)|\bfix(?:es|ed)?\s+(?:of\s+)?#(\d{1,10})(?!\d)|#(\d{1,10})(?!\d)\s+(?:broke|caused|introduced)\b", re.IGNORECASE)
+IGNORED_OUTCOME_FILE_RE = re.compile(r"^docs/worklogs/|(^|/)(CHANGELOG[^/]*|CHANGES[^/]*|[^/]*\.lock|bun\.lockb|package-lock\.json|go\.sum|pnpm-lock\.yaml|yarn\.lock|Cargo\.lock)$", re.IGNORECASE)
 LEDGER_RE = re.compile(r"^-\s+(?P<location>\S+)\s+(?P<summary>.*?)（(?P<reason>反論による|再判定による|hatai の決定)[^）]*?撤回した round (?P<round>\d+)[^）]*）")
 def parse_ledger(line):
     match = LEDGER_RE.match(line)
@@ -330,6 +406,301 @@ def apply_resolutions(rounds):
             for finding in review["findings"]:
                 finding["resolution"]["evidence"].sort(key=lambda item: (item["round"], item["review_url"], item["line"]))
             review.pop("body", None)
+def outcome_text_clip(text, start=0, end=None):
+    if end is None:
+        end = len(text)
+    return re.sub(r"\s+", " ", text[max(0, start):end].strip())[:240]
+def pr_head_ref(pr):
+    head = pr.get("head")
+    return head.get("ref", "") if isinstance(head, dict) else ""
+def pr_label_names(pr):
+    labels = pr.get("labels")
+    if not isinstance(labels, list):
+        return []
+    return [item.get("name", "") for item in labels if isinstance(item, dict)]
+def outcome_candidate_base(kind, pr):
+    number = pr.get("number")
+    return {
+        "id": f"outcome-candidate-{kind.replace('_', '-')}-pr-{number}",
+        "candidate_type": kind,
+        "pr": number,
+        "url": pr.get("html_url") or "",
+        "title": pr.get("title") or "",
+        "body": pr.get("body") or "",
+        "merged_at": pr.get("merged_at") or "",
+        "merge_commit_sha": pr.get("merge_commit_sha"),
+        "labels": pr_label_names(pr),
+        "head_ref": pr_head_ref(pr),
+        "candidate_cause_prs": [],
+        "attribution_hint": "unattributed",
+        "signals": [],
+        "shared_files": [],
+    }
+def valid_cause_numbers(numbers, candidate, merged_by_number):
+    valid = []
+    candidate_merged = parse_ts(candidate.get("merged_at"))
+    for number in numbers:
+        cause = merged_by_number.get(number)
+        if cause is None or number == candidate.get("number") or number in valid:
+            continue
+        if parse_ts(cause.get("merged_at")) < candidate_merged:
+            valid.append(number)
+    return valid
+def local_reference_number(match, repo):
+    for index, group in enumerate(match.groups(), 1):
+        if not (isinstance(group, str) and re.fullmatch(r"\d{1,10}", group)):
+            continue
+        number_start = match.start(index)
+        hash_pos = number_start - 1
+        if hash_pos < 0 or match.string[hash_pos] != "#":
+            return int(group)
+        prefix_start = hash_pos
+        while prefix_start > 0 and match.string[prefix_start - 1] in "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_./-":
+            prefix_start -= 1
+        prefix = match.string[prefix_start:hash_pos]
+        if not prefix or prefix.lower() == repo.lower():
+            return int(group)
+        return None
+    return None
+def rollback_reference_targets(text, candidate, merged_by_number, repo):
+    targets = []
+    evidence = []
+    def add(number, rule, pos):
+        if number not in targets:
+            targets.append(number)
+            evidence.append({"rule": rule, "text": outcome_text_clip(text, max(0, pos - 100), min(len(text), pos + 140))})
+    for pattern in (JA_CAUSAL_ROLLBACK_RE, EN_CAUSAL_ROLLBACK_RE):
+        for match in pattern.finditer(text):
+            number = local_reference_number(match, repo)
+            if number is not None:
+                add(number, "rollback-reference", match.start())
+    return targets, valid_cause_numbers(targets, candidate, merged_by_number), evidence
+def detect_revert(pr, merged_by_number, merged_by_sha, merged_titles, repo):
+    title = pr.get("title") or ""
+    body = pr.get("body") or ""
+    branch = pr_head_ref(pr)
+    quoted = re.match(r'\s*Revert\s+"(.+)"\s*$', title, re.IGNORECASE)
+    text = body if quoted else title + "\n" + body
+    standard_matches = list(STANDARD_REVERT_RE.finditer(text))
+    standard_numbers = []
+    for match in standard_matches:
+        qualifier = (match.group("repo") or "").lower()
+        if qualifier and qualifier != repo.lower():
+            continue
+        standard_numbers.append(int(match.group("number")))
+    evidence = []
+    if standard_matches:
+        pos = standard_matches[0].start()
+        evidence.append({"rule": "standard-revert-reference", "text": outcome_text_clip(text, max(0, pos - 80), pos + 180)})
+    commit_numbers = []
+    commit_matches = list(COMMIT_REVERT_RE.finditer(text))
+    for match in commit_matches:
+        sha = match.group(1).lower()
+        target = merged_by_sha.get(sha)
+        if target is None and len(sha) < 40:
+            matches = valid_cause_numbers([number for full, number in merged_by_sha.items() if full.startswith(sha)], pr, merged_by_number)
+            target = matches[0] if len(matches) == 1 else None
+        if target is not None:
+            commit_numbers.append(target)
+        evidence.append({"rule": "reverted-commit", "text": outcome_text_clip(text, max(0, match.start() - 80), match.end() + 100)})
+    title_numbers = []
+    paren_numbers = []
+    if quoted:
+        quoted_title = re.sub(r"\s*\(#\d+\)\s*$", "", quoted.group(1)).strip()
+        title_matches = valid_cause_numbers(list(merged_titles.get(quoted_title, [])), pr, merged_by_number)
+        if len(title_matches) == 1: title_numbers = title_matches
+        paren = re.search(r"\s*\(#(\d{1,10})\)\s*$", quoted.group(1))
+        if paren: paren_numbers = [int(paren.group(1))]
+        evidence.append({"rule": "revert-title", "text": outcome_text_clip(title)})
+    rollback_refs, rollback_numbers, rollback_evidence = rollback_reference_targets(text, pr, merged_by_number, repo)
+    evidence.extend(rollback_evidence)
+    resolved_numbers = valid_cause_numbers(standard_numbers + commit_numbers, pr, merged_by_number)
+    direct_numbers = resolved_numbers or valid_cause_numbers(paren_numbers, pr, merged_by_number) or valid_cause_numbers(title_numbers, pr, merged_by_number)
+    cause_prs = sorted(set(direct_numbers + rollback_numbers))
+    standard = bool(standard_matches or commit_matches or quoted)
+    is_candidate = bool(
+        standard
+        or rollback_refs
+        or re.match(r"\s*revert\b", title, re.IGNORECASE)
+        or JA_BROAD_TITLE_ROLLBACK_RE.search(title)
+        or "revert" in branch.lower()
+    )
+    if not is_candidate:
+        return None
+    event = outcome_candidate_base("revert", pr)
+    event["candidate_cause_prs"] = cause_prs
+    if standard:
+        event["attribution_hint"] = "standard-revert"
+    elif rollback_refs:
+        event["attribution_hint"] = "explicit-reference"
+    if not evidence and JA_BROAD_TITLE_ROLLBACK_RE.search(title):
+        evidence.append({"rule": "rollback-title", "text": outcome_text_clip(title)})
+    if not evidence and branch:
+        evidence.append({"rule": "branch-name", "text": branch})
+    event["signals"] = evidence[:4]
+    return event
+def is_fix_candidate(pr, repo):
+    title = pr.get("title") or ""
+    if FIX_WORD_RE.search(title):
+        return True
+    if causal_fix_reference_numbers(pr, repo):
+        return True
+    return any(label.lower() in {"bug", "regression", "hotfix"} for label in pr_label_names(pr))
+def causal_fix_reference_numbers(pr, repo):
+    text = (pr.get("title") or "") + "\n" + (pr.get("body") or "")
+    numbers = set()
+    for match in CAUSAL_FIX_REF_RE.finditer(text):
+        number = local_reference_number(match, repo)
+        if number is not None:
+            numbers.add(number)
+    return numbers
+def outcome_files(agent_gh, repo, number, cache):
+    if number not in cache:
+        rows = api_paginated(agent_gh, f"repos/{repo}/pulls/{number}/files", {})
+        cache[number] = sorted({
+            item.get("filename") for item in rows
+            if isinstance(item, dict) and isinstance(item.get("filename"), str) and not IGNORED_OUTCOME_FILE_RE.search(item.get("filename", ""))
+        })
+    return cache[number]
+def same_files_fix_cause(agent_gh, repo, fix_pr, earlier, cache):
+    fix_files = set(outcome_files(agent_gh, repo, fix_pr.get("number"), cache))
+    if not fix_files:
+        return None, []
+    file_counts = {}
+    earlier_files = {}
+    for item in earlier:
+        files = outcome_files(agent_gh, repo, item.get("number"), cache)
+        earlier_files[item.get("number")] = files
+        for filename in set(files):
+            file_counts[filename] = file_counts.get(filename, 0) + 1
+    ordered = sorted(earlier, key=lambda item: (item.get("merged_at") or "", item.get("number") or 0), reverse=True)
+    for item in ordered:
+        item_files = set(earlier_files.get(item.get("number"), []))
+        shared = sorted(filename for filename in item_files if filename in fix_files and file_counts.get(filename, 0) == 1)
+        exact_singleton = len(shared) == 1 and item_files == set(shared) and fix_files == set(shared)
+        if len(shared) >= 2 or exact_singleton:
+            return item, shared
+    return None, []
+def detect_fix_forward(agent_gh, repo, pr, earlier, file_cache, merged_by_number):
+    if not is_fix_candidate(pr, repo):
+        return None
+    causal_references = causal_fix_reference_numbers(pr, repo)
+    named = valid_cause_numbers(sorted(causal_references), pr, merged_by_number)
+    shared = []
+    attribution = "unattributed"
+    cause_prs = []
+    evidence = []
+    text = (pr.get("title") or "") + "\n" + (pr.get("body") or "")
+    if named:
+        cause_prs = named
+        attribution = "named-reference"
+        first = min((text.find(f"#{number}") for number in named if text.find(f"#{number}") >= 0), default=0)
+        evidence.append({"rule": "named-pull-reference", "text": outcome_text_clip(text, max(0, first - 100), first + 160)})
+    elif causal_references:
+        attribution = "named-reference"
+        positions = [text.find(f"#{number}") for number in sorted(causal_references) if text.find(f"#{number}") >= 0]
+        first = min(positions, default=0)
+        evidence.append({"rule": "unresolved-pull-reference", "text": outcome_text_clip(text, max(0, first - 100), first + 160)})
+    else:
+        cause, shared = same_files_fix_cause(agent_gh, repo, pr, earlier, file_cache)
+        if cause is not None:
+            cause_prs = [cause.get("number")]
+            attribution = "same-files-estimate"
+            evidence.append({"rule": "same-files", "text": ", ".join(shared[:5])})
+    if not evidence and FIX_WORD_RE.search(pr.get("title") or ""):
+        evidence.append({"rule": "fix-title", "text": outcome_text_clip(pr.get("title") or "")})
+    if not evidence:
+        labels = [label for label in pr_label_names(pr) if label.lower() in {"bug", "regression", "hotfix"}]
+        if labels:
+            evidence.append({"rule": "fix-label", "text": ", ".join(labels)})
+    event = outcome_candidate_base("fix_forward", pr)
+    event["candidate_cause_prs"] = cause_prs
+    event["attribution_hint"] = attribution
+    event["signals"] = evidence
+    event["shared_files"] = shared
+    return event
+def extract_outcomes(agent_gh, repo, pulls, start_dt, end_exclusive, jobs=4):
+    merged_by_number = {}
+    for pr in pulls:
+        number = pr.get("number")
+        merged_at = pr.get("merged_at")
+        if not isinstance(number, int) or not merged_at:
+            continue
+        current = merged_by_number.get(number)
+        if current is None or (pr.get("updated_at") or "") >= (current.get("updated_at") or ""):
+            merged_by_number[number] = pr
+    merged_all = sorted(merged_by_number.values(), key=lambda item: (item.get("merged_at") or "", item.get("number") or 0))
+    for pr in merged_all:
+        pr["_merged_ts"] = parse_ts(pr.get("merged_at"))
+    period = [pr for pr in merged_all if start_dt <= pr["_merged_ts"] < end_exclusive]
+    merged_by_sha = {}
+    merged_titles = {}
+    for pr in merged_all:
+        sha = pr.get("merge_commit_sha")
+        if isinstance(sha, str) and re.fullmatch(r"[0-9a-fA-F]{40}", sha):
+            merged_by_sha[sha.lower()] = pr.get("number")
+        title = (pr.get("title") or "").strip()
+        if title:
+            merged_titles.setdefault(title, []).append(pr.get("number"))
+    candidates = []
+    for pr in period:
+        event = detect_revert(pr, merged_by_number, merged_by_sha, merged_titles, repo)
+        if event is not None:
+            candidates.append(event)
+    file_cache = {}
+    window = timedelta(days=FIX_FORWARD_WINDOW_DAYS)
+    candidate_rows = []
+    file_numbers = set()
+    for pr in period:
+        if not is_fix_candidate(pr, repo):
+            continue
+        earlier = [
+            item for item in merged_all
+            if item.get("number") != pr.get("number")
+            and item["_merged_ts"] < pr["_merged_ts"]
+            and pr["_merged_ts"] - item["_merged_ts"] <= window
+        ]
+        candidate_rows.append((pr, earlier))
+        if not causal_fix_reference_numbers(pr, repo):
+            file_numbers.add(pr.get("number"))
+            file_numbers.update(item.get("number") for item in earlier)
+    def fetch_files(number):
+        rows = api_paginated(agent_gh, f"repos/{repo}/pulls/{number}/files", {})
+        return number, sorted({
+            item.get("filename") for item in rows
+            if isinstance(item, dict) and isinstance(item.get("filename"), str) and not IGNORED_OUTCOME_FILE_RE.search(item.get("filename", ""))
+        })
+    if file_numbers:
+        workers = max(1, min(jobs, len(file_numbers)))
+        with ThreadPoolExecutor(max_workers=workers) as executor:
+            for number, files in executor.map(fetch_files, sorted(file_numbers)):
+                file_cache[number] = files
+    for pr, earlier in candidate_rows:
+        event = detect_fix_forward(agent_gh, repo, pr, earlier, file_cache, merged_by_number)
+        if event is not None:
+            candidates.append(event)
+    candidates.sort(key=lambda item: (item.get("merged_at") or "", item.get("pr") or 0))
+    replay_cases = []
+    seen_cases = set()
+    for event in candidates:
+        for cause in event.get("candidate_cause_prs", []):
+            kind = event.get("candidate_type")
+            case_id = f"outcome-{kind.replace('_', '-')}-pr-{cause}"
+            if case_id in seen_cases:
+                continue
+            seen_cases.add(case_id)
+            replay_cases.append({"id": case_id, "type": kind, "cause_pr": cause, "event_pr": event.get("pr"), "candidate_id": event.get("id")})
+    for pr in merged_all:
+        pr.pop("_merged_ts", None)
+    return {
+        "rules_version": OUTCOME_RULES_VERSION,
+        "counting": OUTCOME_COUNTING,
+        "candidate_extraction": OUTCOME_CANDIDATE_EXTRACTION,
+        "fix_forward_window_days": FIX_FORWARD_WINDOW_DAYS,
+        "merged_pr_count": len(period),
+        "candidates": candidates,
+        "replay_case_candidates": replay_cases,
+    }
 def parse_qa(comments, in_period):
     valid = []
     for comment in comments:
@@ -363,7 +734,7 @@ def parse_qa(comments, in_period):
         verdict.pop("id", None)
         verdicts.append(verdict)
     return latest, any(item["in_period"] for item in valid), verdicts
-def api_json(agent_gh, endpoint):
+def api_json(agent_gh, endpoint, allow_not_found=False):
     last_error = ""
     for attempt in range(3):
         proc = subprocess.run(
@@ -380,6 +751,8 @@ def api_json(agent_gh, endpoint):
                 last_error = f"invalid JSON: {exc}"
         else:
             last_error = proc.stderr.strip() or f"exit {proc.returncode}"
+            if allow_not_found and ("404" in last_error or "Not Found" in last_error):
+                return None
         if attempt < 2:
             sleep(0.5 * (attempt + 1))
     sys.stderr.write(f"review-extract: GitHub API failed for {endpoint}: {last_error}\n")
@@ -400,6 +773,423 @@ def api_paginated(agent_gh, base, params):
         if len(chunk) < 100:
             return items
         page += 1
+def api_paginated_object(agent_gh, base, params, key, allow_not_found=False):
+    items = []
+    page = 1
+    while True:
+        query = dict(params)
+        query["per_page"] = "100"
+        query["page"] = str(page)
+        endpoint = f"{base}?{urlencode(query)}"
+        payload = api_json(agent_gh, endpoint, allow_not_found=allow_not_found)
+        if payload is None and allow_not_found:
+            return None
+        if not isinstance(payload, dict) or not isinstance(payload.get(key), list):
+            sys.stderr.write(f"review-extract: expected a JSON object with a {key} array from {endpoint}\n")
+            raise SystemExit(1)
+        chunk = payload[key]
+        items.extend(chunk)
+        if page >= 10 and len(chunk) == 100 and (payload.get("total_count") or 0) > 1000:
+            sys.stderr.write(f"review-extract: GitHub truncates workflow runs at 1000 results for {endpoint}\n")
+            raise SystemExit(1)
+        if len(chunk) < 100:
+            return items
+        page += 1
+def workflow_runs_by_day(agent_gh, repo, workflow, start_day, end_day):
+    runs = []
+    seen_ids = set()
+    day = start_day
+    while day <= end_day:
+        day_text = day.isoformat()
+        chunk = api_paginated_object(
+            agent_gh,
+            f"repos/{repo}/actions/workflows/{workflow}/runs",
+            {"event": "pull_request", "created": f"{day_text}..{day_text}"},
+            "workflow_runs",
+            allow_not_found=True,
+        )
+        if chunk is None:
+            return None
+        for run in chunk:
+            run_id = run.get("id") if isinstance(run, dict) else None
+            if run_id in seen_ids:
+                continue
+            if run_id is not None:
+                seen_ids.add(run_id)
+            runs.append(run)
+        day += timedelta(days=1)
+    return runs
+def workflow_run_event(run, source):
+    occurred_at = run.get("created_at") or ""
+    run_id = run.get("id")
+    return {
+        "head_sha": run.get("head_sha") or "",
+        "occurred_at": occurred_at,
+        "run_id": run_id,
+        "run_url": run.get("html_url") or "",
+        "source": source,
+    }
+def open_intervals(events, created):
+    intervals = []
+    open_since = created
+    ordered = sorted(
+        (item for item in events if isinstance(item, dict) and item.get("created_at")),
+        key=lambda item: (item.get("created_at") or "", item.get("id") or 0),
+    )
+    for item in ordered:
+        kind = item.get("event") or ""
+        moment = parse_ts(item["created_at"])
+        if kind in ("closed", "merged"):
+            if open_since is not None and moment >= open_since:
+                intervals.append((open_since, moment))
+                open_since = None
+        elif kind == "reopened":
+            if open_since is None:
+                open_since = moment
+    if open_since is not None:
+        intervals.append((open_since, None))
+    return intervals
+def open_at_intervals(intervals, when):
+    for start, end in intervals:
+        if start <= when and (end is None or when < end):
+            return True
+    return False
+def attribute_verify_runs(runs, prs, intervals_by_number):
+    by_number = {}
+    branch_pool = {}
+    pr_by_number = {}
+    for pr in prs:
+        if isinstance(pr.get("number"), int):
+            pr_by_number[pr["number"]] = pr
+    def linked_open(run):
+        when = parse_ts(run["created_at"])
+        numbers = []
+        for item in (run.get("pull_requests") or []):
+            if not isinstance(item, dict) or not isinstance(item.get("number"), int):
+                continue
+            number = item["number"]
+            intervals = intervals_by_number.get(number)
+            if intervals is not None and open_at_intervals(intervals, when):
+                numbers.append(number)
+        return numbers
+    for run in runs:
+        if not isinstance(run, dict):
+            continue
+        if not run.get("head_sha") or not run.get("created_at"):
+            continue
+        numbers = linked_open(run) if run.get("pull_requests") else []
+        if numbers:
+            for number in numbers:
+                by_number.setdefault(number, []).append(run)
+            continue
+        branch = run.get("head_branch")
+        if branch:
+            branch_pool.setdefault(branch, []).append(run)
+    branch_prs = {}
+    for pr in prs:
+        branch = (pr.get("head") or {}).get("ref")
+        if branch:
+            branch_prs.setdefault(branch, []).append(pr)
+    for branch, branch_runs in branch_pool.items():
+        owners = branch_prs.get(branch, [])
+        for run in branch_runs:
+            when = parse_ts(run["created_at"])
+            matches = [
+                pr for pr in owners
+                if open_at_intervals(intervals_by_number.get(pr.get("number"), []), when) and same_repo(run, pr)
+            ]
+            if len(matches) == 1:
+                by_number.setdefault(matches[0].get("number"), []).append(run)
+    for number in by_number:
+        by_number[number].sort(key=lambda item: (item.get("created_at") or "", item.get("id") or 0))
+    return by_number
+def same_repo(run, pr):
+    run_repo = (run.get("head_repository") or {}).get("id")
+    pr_repo = ((pr.get("head") or {}).get("repo") or {}).get("id")
+    return isinstance(run_repo, int) and isinstance(pr_repo, int) and run_repo == pr_repo
+def notify_owner_numbers(run, prs, intervals_by_number):
+    branch = run.get("head_branch")
+    created_at = run.get("created_at")
+    if not branch or not created_at:
+        return set()
+    when = parse_ts(created_at)
+    owners = set()
+    for pr in prs:
+        if (pr.get("head") or {}).get("ref") != branch or not same_repo(run, pr):
+            continue
+        number = pr.get("number")
+        if isinstance(number, int) and open_at_intervals(intervals_by_number.get(number, []), when):
+            owners.add(number)
+    return owners
+def group_notify_runs(runs):
+    grouped = {}
+    for run in runs:
+        if not isinstance(run, dict):
+            continue
+        match = NOTIFY_EVENT_RE.match(run.get("display_title") or "")
+        if not match or not run.get("head_sha") or not run.get("created_at"):
+            continue
+        number = int(match.group("number"))
+        grouped.setdefault(number, {}).setdefault(match.group("event"), []).append(run)
+    for number in grouped:
+        for event in grouped[number]:
+            grouped[number][event].sort(key=lambda item: (item.get("created_at") or "", item.get("id") or 0))
+    return grouped
+def synchronize_events_for_pr(pr, verify_runs, notify_typed, in_period, all_prs, intervals_by_number):
+    created_raw = pr.get("created_at") or ""
+    if not created_raw:
+        return []
+    created = parse_ts(created_raw)
+    number = pr.get("number")
+    typed = notify_typed.get(number, {})
+    exact = []
+    seen_exact_ids = set()
+    def owned_notify(run):
+        owners = notify_owner_numbers(run, all_prs, intervals_by_number)
+        return len(owners) == 1 and number in owners
+    for run in typed.get("synchronize", []):
+        occurred_at = run.get("created_at") or ""
+        if not occurred_at or parse_ts(occurred_at) < created:
+            continue
+        if not owned_notify(run):
+            continue
+        run_id = run.get("id")
+        if run_id in seen_exact_ids:
+            continue
+        seen_exact_ids.add(run_id)
+        event = workflow_run_event(run, "notify-workflow-run")
+        event["in_period"] = in_period(occurred_at)
+        exact.append(event)
+    creation_head = None
+    opened_runs = [
+        run for run in typed.get("opened", [])
+        if run.get("created_at") and parse_ts(run["created_at"]) >= created and run.get("head_sha") and owned_notify(run)
+    ]
+    if opened_runs:
+        creation_head = opened_runs[0]["head_sha"]
+    relevant = []
+    for run in verify_runs:
+        occurred_at = run.get("created_at") or ""
+        if not occurred_at or parse_ts(occurred_at) < created or not run.get("head_sha"):
+            continue
+        relevant.append(run)
+    relevant.sort(key=lambda item: (item.get("created_at") or "", item.get("id") or 0))
+    # notify の実記録を正とし、verify の run は直前の確定状態（creation head・notify・
+    # 保持済みの verify 遷移を時系列で辿ったもの）から sha の変わるものを遷移とする。厳密な
+    # 区切りで開いたクラスタは同じ sha でも遷移にできるが、区切りの後の同じ head の notify が
+    # 復帰を記録済みなら足さない。
+    # verify の連続判定に通知で確認できる sha の変化を反映するため、両方の記録を時系列で
+    # 一本に辿る。作成時の sha に戻る push は、先行する notify が head を動かしていれば
+    # 確定状態と異なるため残る。記録済み復帰の判定には、notify が吸収した verify まで
+    # 含めた確定の効く時刻を使う。
+    merged = []
+    for entry in exact:
+        merged.append((parse_ts(entry["occurred_at"]), 0, entry.get("run_id") or 0, "notify", entry))
+    for run in relevant:
+        merged.append((parse_ts(run["created_at"]), 1, run.get("id") or 0, "verify", run))
+    merged.sort(key=lambda item: (item[0], item[1], item[2]))
+    # 同じ push の重複の判定は走査より先に、レコードどうしの関係だけで行う。同じ head の
+    # notify が 5 分以内にあり、2 件の厳密な間に別 head の記録が無い verify は重複の候補で、
+    # 実際に外すのは下の notify ごとの絞り込みを通ったものだけである。重複を走査に残すと、同じ秒の並びで確定状態を古い head
+    # に戻し、後続の本物の遷移が同じ head の連続として捨てられる。2 件の記録の間に別の
+    # sha の記録があれば、同じ push の重複ではなくいったん離れて戻った別の push なので
+    # 重複としない。workflow run の時刻は秒単位で、同じ秒の記録どうしの順序は観測できない
+    # ため、「間にある」と言えるのは時刻が厳密に両端の間にある記録だけに限る。同じ秒を
+    # 共有する記録は間にあるかどうか確かめられず、重複判定を阻害しない。
+    # 1 件の notify が重複として落とせるのは 1 回の push 分だけなので、notify ごとに
+    # 近い候補から順に、すでに重複と決めた候補のどれとも別 head の記録で時刻上区切られて
+    # いないものだけを重複に足す。重複の集合の内部で別 head の記録を厳密に挟む組が残ると、
+    # 時刻で区別できる往復の push が消える。個別の対では両端と同じ秒に潰れて阻害に
+    # ならなくても、2 件の verify の間では厳密な間に入りうるため、集合の内部の区切りを
+    # 確かめる。区切られた候補は、いったん離れて戻った別の push の記録なので残す。
+    duplicate_verify_ids = set()
+    echo_latest = {}
+    def intervening_moments(head, lower_moment, upper_moment):
+        for merged_item in merged:
+            if merged_item[4].get("head_sha") != head and lower_moment < merged_item[0] < upper_moment:
+                yield merged_item[0]
+    def strictly_intervening(head, lower_moment, upper_moment):
+        return any(True for _ in intervening_moments(head, lower_moment, upper_moment))
+    for entry in exact:
+        moment = parse_ts(entry["occurred_at"])
+        head = entry["head_sha"]
+        candidates = []
+        for run in relevant:
+            if run.get("head_sha") != head:
+                continue
+            run_moment = parse_ts(run["created_at"])
+            if abs(run_moment - moment) > timedelta(minutes=5):
+                continue
+            if not strictly_intervening(head, min(moment, run_moment), max(moment, run_moment)):
+                candidates.append(run)
+        if not candidates:
+            continue
+        ordered = sorted(
+            candidates,
+            key=lambda item: (
+                abs(parse_ts(item["created_at"]) - moment),
+                item.get("created_at") or "",
+                item.get("id") or 0,
+            ),
+        )
+        cluster_moments = []
+        for run in ordered:
+            run_moment = parse_ts(run["created_at"])
+            separated = any(
+                strictly_intervening(head, min(run_moment, other), max(run_moment, other))
+                for other in cluster_moments
+            )
+            if separated:
+                continue
+            cluster_moments.append(run_moment)
+            duplicate_verify_ids.add(run.get("id"))
+        if cluster_moments:
+            echo_latest[entry.get("run_id")] = max(cluster_moments)
+    # notify の重複の絞り込みを通らずに残った verify どうしにも同じ境界を置く。同じ head の
+    # verify の厳密な間に別 head の記録が無いとき、後ろの verify は同じ push の重複と区別が
+    # つかないため外す。外さないと、走査の並びで head が行き来したように見えるだけの入力
+    # （間の記録が両端と同じ秒に潰れる並び）で、後ろの verify が別 push として二重計上される。
+    # 厳密な間に別 head の記録がある組はクラスタを分ける。作成時の push を含まない
+    # 新しいクラスタの代表は、いったん離れて戻った別の push として残す。基準は直前の
+    # verify だけではなく、同じ head のクラスタに入った全件と、作成時の push
+    # （opened の notify の時刻・head）を含める。作成時の push を含むクラスタの verify は
+    # どれも作成時の push と区別がつかないため、代表も出力しない。
+    # 重複として外す verify もクラスタの時刻には数える。外れた verify の時刻が別 head の
+    # 復帰を厳密に区切る証拠になることがあり、厳密な区切りで開いたクラスタは、走査の
+    # 確定状態がすでに同じ head のときも別の push として出力する。ただし、区切る証拠より後で
+    # その verify より前に同じ head の notify が復帰を記録しているときは、その notify が残るため
+    # verify は足さない。
+    verify_cluster_max = {}
+    verify_cluster_split = {}
+    verify_cluster_split_evidence = {}
+    open_clusters = {}
+    creation_moment = parse_ts(opened_runs[0]["created_at"]) if opened_runs else None
+    def close_verify_cluster(cluster):
+        if cluster["rep"] is None:
+            return
+        verify_cluster_max[cluster["rep"]] = cluster["max_moment"]
+        verify_cluster_split[cluster["rep"]] = cluster["split"]
+        verify_cluster_split_evidence[cluster["rep"]] = cluster["evidence"]
+        if cluster["creation"]:
+            duplicate_verify_ids.add(cluster["rep"])
+    for run in sorted(relevant, key=lambda item: (parse_ts(item["created_at"]), item.get("id") or 0)):
+        if run.get("id") in duplicate_verify_ids:
+            continue
+        head = run.get("head_sha")
+        run_moment = parse_ts(run["created_at"])
+        run_id = run.get("id")
+        cluster = open_clusters.get(head)
+        if cluster is None:
+            members = []
+            if creation_head is not None and head == creation_head and creation_moment is not None:
+                members.append(creation_moment)
+            cluster = {"members": members, "rep": None, "max_moment": None, "split": False, "creation": bool(members), "evidence": None}
+            open_clusters[head] = cluster
+        separated = any(
+            strictly_intervening(head, min(run_moment, other), max(run_moment, other))
+            for other in cluster["members"]
+        )
+        if separated:
+            close_verify_cluster(cluster)
+            evidence = max(
+                (
+                    evidence_moment for other in cluster["members"]
+                    for evidence_moment in intervening_moments(head, min(run_moment, other), max(run_moment, other))
+                ),
+                default=None,
+            )
+            cluster = {"members": [], "rep": None, "max_moment": None, "split": True, "creation": False, "evidence": evidence}
+            open_clusters[head] = cluster
+        if cluster["rep"] is None:
+            cluster["rep"] = run_id
+            cluster["members"].append(run_moment)
+            cluster["max_moment"] = run_moment
+        else:
+            duplicate_verify_ids.add(run_id)
+            cluster["members"].append(run_moment)
+            cluster["max_moment"] = max(cluster["max_moment"], run_moment)
+    for cluster in open_clusters.values():
+        close_verify_cluster(cluster)
+    # 走査の並びは、重複に割り当てた verify の時刻と整合させる。notify が重複として
+    # 割り当てた verify のうち最も遅い時刻、verify のクラスタでは重複を含む最も遅い時刻を、
+    # その push の確定の効く時刻とみなし、並び位置に使う。記録の時刻は workflow run の作成時刻で秒単位のため、
+    # 吸収した verify が notify と同じ秒の別 head の記録より厳密に後ろにあっても、実際の
+    # push の前後は確かめられず、この位置づけは前後を確かめた記録ではなく同じ秒を含む場合の
+    # 推定の手順である。notify を先に置く決め打ちの並びでは head が先に移り、厳密に区切られた
+    # 後続の遷移が同じ head の繰り返しとして捨てられるため、その欠け方を避ける推定として
+    # この並びを使う。効く時刻が同じときは元の時刻、種類、id で
+    # 決める。出力のイベントの時刻は実際の記録の時刻のまま変えない。
+    def effective_key(item):
+        moment, order, run_id, kind, payload = item
+        if kind == "notify":
+            effective = max(moment, echo_latest.get(run_id, moment))
+            return (effective, moment, order, run_id)
+        return (max(moment, verify_cluster_max.get(run_id, moment)), moment, order, run_id)
+    merged.sort(key=effective_key)
+    notify_effective_moments = {}
+    for entry in exact:
+        moment = parse_ts(entry["occurred_at"])
+        notify_effective_moments.setdefault(entry["head_sha"], []).append(max(moment, echo_latest.get(entry.get("run_id"), moment)))
+    state = creation_head
+    transitions = []
+    transition_known = []
+    for moment, order, run_id, kind, payload in merged:
+        if kind == "notify":
+            state = payload["head_sha"]
+            continue
+        if run_id in duplicate_verify_ids:
+            continue
+        head = payload.get("head_sha")
+        known = state is not None
+        if known and head == state:
+            evidence = verify_cluster_split_evidence.get(run_id)
+            notified = evidence is not None and any(
+                evidence < notify_moment < moment
+                for notify_moment in notify_effective_moments.get(head, [])
+            )
+            if not verify_cluster_split.get(run_id, False) or notified:
+                continue
+        transitions.append(payload)
+        transition_known.append(known)
+        state = head
+    inferred = []
+    for index, run in enumerate(transitions):
+        occurred_at = run.get("created_at") or ""
+        event = workflow_run_event(run, "verify-workflow-run")
+        event["in_period"] = in_period(occurred_at)
+        if not transition_known[index]:
+            event["opening_ambiguous"] = True
+        inferred.append(event)
+    events = exact + inferred
+    events.sort(key=lambda item: (item["occurred_at"], item.get("run_id") or 0, item["head_sha"]))
+    return events
+def parse_review_requests(comments, in_period):
+    requests = []
+    for comment in comments:
+        if not isinstance(comment, dict):
+            continue
+        user = comment.get("user") or {}
+        if user.get("login") != "pelway-dev[bot]" or user.get("type") != "Bot":
+            continue
+        if comment.get("created_at") != comment.get("updated_at"):
+            continue
+        body = comment.get("body") or ""
+        match = REVIEW_REQUEST_RE.match(body.split("\n", 1)[0] if body else "")
+        if not match:
+            continue
+        occurred_at = comment.get("created_at") or ""
+        if not occurred_at:
+            continue
+        requests.append({
+            "head_sha": match.group("sha"),
+            "occurred_at": occurred_at,
+            "comment_id": comment.get("id"),
+            "url": comment.get("html_url") or "",
+            "agent": match.group("agent"),
+            "in_period": in_period(occurred_at),
+        })
+    requests.sort(key=lambda item: (item["occurred_at"], item.get("comment_id") or 0))
+    return requests
 def extract(args):
     agent_gh = Path(args.agent_gh) if args.agent_gh else Path(__file__).resolve().parent / "agent-gh"
     start_dt = utc_day(args.start_date)
@@ -436,7 +1226,17 @@ def extract(args):
                 "findings": extract_findings(body, url, raw.get("id")),
             })
         qa, qa_in_period, qa_verdicts = parse_qa(comments, in_period)
-        if not any(review["in_period"] for review in reviews) and not qa_in_period:
+        sync_events = synchronize_events_for_pr(
+            pr,
+            verify_runs_by_number.get(number, []),
+            notify_runs,
+            in_period,
+            attribution_prs,
+            intervals_by_number,
+        )
+        created_in_period = in_period(pr.get("created_at") or "")
+        pushed_in_period = any(event.get("in_period") for event in sync_events)
+        if not (created_in_period or pushed_in_period or any(review["in_period"] for review in reviews) or qa_in_period):
             return None
         reviews.sort(key=lambda item: (item["submitted_at"], item["id"]))
         summaries = parse_round_summaries(comments)
@@ -459,6 +1259,9 @@ def extract(args):
         return {
             "number": number,
             "url": pr.get("html_url") or f"https://github.com/{args.repo}/pull/{number}",
+            "created_at": pr.get("created_at") or "",
+            "synchronize_events": sync_events,
+            "review_requests": parse_review_requests(comments, in_period),
             "round_count": round_count,
             "in_period_round_count": in_period_round_count,
             "reviewers": [
@@ -480,6 +1283,75 @@ def extract(args):
         current = by_number.get(number)
         if current is None or (pr.get("updated_at") or "") >= (current.get("updated_at") or ""):
             by_number[number] = pr
+    candidates = []
+    for number in sorted(by_number):
+        pr = by_number[number]
+        updated = pr.get("updated_at")
+        if updated and parse_ts(updated) < start_dt:
+            continue
+        candidates.append(pr)
+    run_window_start = args.start_date
+    created_days = []
+    for pr in candidates:
+        created_raw = pr.get("created_at") or ""
+        if created_raw:
+            created_days.append(parse_ts(created_raw).date())
+    if created_days:
+        run_window_start = min(run_window_start, min(created_days))
+    verify_runs_by_number = {}
+    notify_runs = {}
+    workflow_status = {}
+    if candidates:
+        verify_runs = workflow_runs_by_day(agent_gh, args.repo, "verify.yml", run_window_start, args.end_date)
+        notify_run_list = workflow_runs_by_day(agent_gh, args.repo, "notify-grokbot.yml", run_window_start, args.end_date)
+        workflow_status["verify.yml"] = "not-found" if verify_runs is None else "ok"
+        workflow_status["notify-grokbot.yml"] = "not-found" if notify_run_list is None else "ok"
+        intervals_by_number = {}
+        run_window_start_dt = utc_day(run_window_start)
+        run_branches = set()
+        linked_numbers = set()
+        for run in (verify_runs or []) + (notify_run_list or []):
+            if not isinstance(run, dict):
+                continue
+            branch = run.get("head_branch")
+            if branch:
+                run_branches.add(branch)
+            for item in (run.get("pull_requests") or []):
+                if isinstance(item, dict) and isinstance(item.get("number"), int):
+                    linked_numbers.add(item["number"])
+        candidate_numbers = {pr.get("number") for pr in candidates}
+        def may_overlap_run_window(pr):
+            created_raw = pr.get("created_at") or ""
+            if created_raw and parse_ts(created_raw) >= end_exclusive:
+                return False
+            if (pr.get("state") or "") == "open":
+                return True
+            closed_raw = pr.get("closed_at") or pr.get("merged_at") or ""
+            if closed_raw and parse_ts(closed_raw) < run_window_start_dt:
+                return False
+            return True
+        attribution_prs = []
+        seen_attribution_numbers = set()
+        for pr in sorted(by_number.values(), key=lambda item: item.get("number") or 0):
+            number = pr.get("number")
+            if not isinstance(number, int) or number in seen_attribution_numbers:
+                continue
+            branch = (pr.get("head") or {}).get("ref")
+            is_candidate = number in candidate_numbers
+            is_context = (number in linked_numbers or branch in run_branches) and may_overlap_run_window(pr)
+            if not (is_candidate or is_context):
+                continue
+            attribution_prs.append(pr)
+            seen_attribution_numbers.add(number)
+        def fetch_timeline(candidate):
+            return candidate.get("number"), api_paginated(agent_gh, f"repos/{args.repo}/issues/{candidate.get('number')}/timeline", {})
+        with ThreadPoolExecutor(max_workers=args.jobs) as pool:
+            for number, events in pool.map(fetch_timeline, attribution_prs):
+                created = parse_ts((by_number[number].get("created_at") or "")) if by_number.get(number, {}).get("created_at") else None
+                if created is not None:
+                    intervals_by_number[number] = open_intervals(events, created)
+        verify_runs_by_number = attribute_verify_runs(verify_runs or [], attribution_prs, intervals_by_number)
+        notify_runs = group_notify_runs(notify_run_list or [])
     investigations = []
     for number in sorted(by_number):
         pr = by_number[number]
@@ -529,22 +1401,18 @@ def extract(args):
             "report_bodies": report_bodies,
             "body": body,
         })
-    candidates = []
-    for number in sorted(by_number):
-        pr = by_number[number]
-        updated = pr.get("updated_at")
-        if updated and parse_ts(updated) < start_dt:
-            continue
-        candidates.append(pr)
     if args.jobs == 1:
         results = [build_pr(pr) for pr in candidates]
     else:
         with ThreadPoolExecutor(max_workers=args.jobs) as pool:
             results = list(pool.map(build_pr, candidates))
     output_prs = [result for result in results if result is not None]
+    outcomes = extract_outcomes(agent_gh, args.repo, pulls, start_dt, end_exclusive, args.jobs)
     return {"schema_version": SCHEMA_VERSION, "repo": args.repo, "range": {"start": args.start, "end": args.end, "timezone": "UTC",},
         "prs": output_prs,
         "bug_investigations": investigations,
+        "outcomes": outcomes,
+        "workflow_runs": workflow_status,
     }
 def main(argv=None):
     args = parse_args(argv)

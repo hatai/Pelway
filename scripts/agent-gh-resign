@@ -6,17 +6,24 @@
 # 署名付き（Verified）コミットに付け替える。
 # GitHub App の名義ではローカル署名ができない（App アカウントに鍵を登録できない）ため、
 # GraphQL mutation で GitHub 側にコミットを作らせ、GitHub 自身の署名を受ける。
-# 手順: リモート先頭から遡れる署名なしコミットを洗い出し → 全件が API で表現できるか検査
-#   → ブランチを base に巻き戻し → 各コミットの差分を fileChanges として連鎖適用
-#   → 途中失敗時は ref を元の SHA に復元 → 成功したら fetch してローカル ref を揃える
-# 表現できない変更（新規の実行ファイル・mode 変更・symlink・submodule・マージ・空コミット）は
-#   fileChanges では作れないため、その push は警告して署名なしのままにする。
-# scripts/agent-gh が git push の成功後に、push 先ごとに `<remote> <branch>` を渡して呼ぶ（push 先を
-#   決められない形では引数なし）。手で呼んでもよい。何度実行してもよい。
+# 手順: 今回 push した範囲の署名なしコミットを洗い出し → 全件が API で表現でき、
+#   author/committer の名前と email が対象 App か検査 → 一時ブランチで全件を連鎖作成 → tree を照合
+#   → 元ブランチを 1 回だけ付け替え → リモート先頭と tree を再検証 → 一時ブランチを消す
+# 表現できない変更（.github/workflows/・新規の実行ファイル・mode 変更・symlink・submodule・
+#   マージ・空コミット）は fileChanges または現在の App 権限では作れないため、その push は
+#   警告して署名なしのままにする。
+# scripts/agent-gh が git push の成功後に、push 先ごとに `<remote> <branch> <base>` を渡して呼ぶ
+#   （base は pre-push が受け取った更新前のリモート SHA。新規ブランチでは全ゼロ）。手で呼ぶときも
+#   base を渡す。base が無いときは「今回 push した範囲」を特定できないため、署名せず警告して終わる。
+#   名義の照合は PELWAY_AGENT_PUSH_NAME（無ければ pelway-dev[bot]）と PELWAY_AGENT_PUSH_EMAIL に従う。
+#   agent-gh は App が git commit に使う email を PELWAY_AGENT_PUSH_EMAIL に渡す。無いときは照合できないため署名しない。
 # 決めた対象の追跡 ref（refs/remotes/<remote>/<branch>）が無いときは、署名なしのまま残ることを警告して 0 で終わる。
 # 前提: GH_TOKEN に対象リポジトリへ contents:write のトークンが入っている。
-# 終了コード: 0 = 署名付きにできた・署名の必要が無い・表現不能でスキップ、それ以外 = 途中失敗（ref は復元済み）
+# 終了コード: 0 = 署名付きにできた・署名の必要が無い・表現不能や対象外でスキップ、それ以外 = 途中失敗（元ブランチは未着手か不明）
 set -euo pipefail
+
+# refs/replace による見せ替えを、payload 作成を含むすべてのオブジェクト読み取りで外す。
+git() { command git --no-replace-objects "$@"; }
 
 fail() { echo "agent-gh-resign: $1" >&2; exit "${2:-1}"; }
 warn() { echo "agent-gh-resign: $1" >&2; }
@@ -26,9 +33,25 @@ warn() { echo "agent-gh-resign: $1" >&2; }
 tmp_dir="$(mktemp -d)"
 trap 'rm -rf "$tmp_dir"' EXIT
 
+write_resign_alert() {
+  # conductor-watch が処理するキューに、付け替え後検証の食い違いを残す。書けなくても
+  # 元の失敗を隠さないため、ここでは失敗を警告に留める。一時ファイルは dir_fd と
+  # O_EXCL|O_NOFOLLOW で作り、symlink や FIFO を置かれてもたどらない・停止しない。
+  local reason="$1" expected="$2" actual="$3" qdir name
+  qdir="${PELWAY_BOARD_QUEUE_DIR:-/tmp/pelway-board-queue}"
+  mkdir -p "$qdir" 2>/dev/null || { warn "conductor-watch への通知を書けません（queue dir を作れません）"; return 0; }
+  if name="$(python3 -I "$(dirname "$0")/agent-gh-write-alert.py" "$qdir" "$repo" "$branch" "$reason" "$expected" "$actual" 2>/dev/null)"; then
+    warn "付け替え後検証の食い違いを conductor-watch のキューに残しました（$name）"
+  else
+    warn "conductor-watch への通知を書けませんでした"
+  fi
+}
+
 # 1. 対象ブランチを決める（引数 > upstream > origin/<現在のブランチ>）
 remote="${1:-}"
 branch="${2:-}"
+base_arg="${3:-}"
+sent_arg="${4:-}"
 if [[ -z "$remote" || -z "$branch" ]]; then
   upstream="$(git rev-parse --abbrev-ref --symbolic-full-name '@{u}' 2>/dev/null || true)"
   if [[ -n "$upstream" ]]; then
@@ -55,26 +78,69 @@ if [[ -z "$tip" ]]; then
   exit 0
 fi
 
-# 2. リモートの他 ref から到達できないコミットのうち、署名（gpgsig）が無いものを古い順に取る。
-mapfile -t others < <(git for-each-ref --format='%(refname) %(objectname)' refs/remotes/ |
-  awk -v self="$tracking" '$1 != self {print $2}')
-if ((${#others[@]})); then
-  mapfile -t range < <(git rev-list --topo-order --reverse "$tip" --not "${others[@]}")
-else
-  mapfile -t range < <(git rev-list --topo-order --reverse "$tip")
+if [[ -n "$sent_arg" ]]; then
+  if [[ "$tip" != "$sent_arg" ]]; then
+    warn "追跡 ref $tracking の先頭が今回送ったコミットと一致しないため、$branch の署名を付け替えません。push したコミットは署名なしのまま残します"
+    exit 0
+  fi
+  tip="$sent_arg"
 fi
+
+if [[ -z "$base_arg" ]]; then
+  warn "push 前のリモート SHA が渡されていないため、$branch の署名を付け直せません。今回 push した範囲を特定できないので署名なしのまま残します"
+  exit 0
+fi
+
+# 2. 今回 push した範囲を取る。base が全ゼロ（新規ブランチ）のときは、ほかの remote ref から
+#    到達できないコミットを今回作った範囲とみなす。base があるときは base から tip までに限定する。
+zero_re='^0+$'
+if [[ "$base_arg" =~ $zero_re ]]; then
+  mapfile -t others < <(git for-each-ref --format='%(refname) %(objectname)' refs/remotes/ |
+    awk -v self="$tracking" '$1 != self {print $2}')
+  if ((${#others[@]})); then
+    mapfile -t range < <(git rev-list --topo-order --reverse "$tip" --not "${others[@]}")
+  else
+    mapfile -t range < <(git rev-list --topo-order --reverse "$tip")
+  fi
+else
+  git cat-file -e "$base_arg" 2>/dev/null ||
+    fail "push 前のリモート SHA（$base_arg）をローカルで検証できません" 4
+  mapfile -t range < <(git rev-list --topo-order --reverse "$tip" --not "$base_arg")
+fi
+((${#range[@]})) || exit 0
+
+# 署名済みと署名なしが混ざる範囲は、親を作り直すと署名済み子コミットを無効化するため扱わない。
 unsigned=()
+signed_in_range=0
 for sha in ${range[@]+"${range[@]}"}; do
-  git cat-file -p "$sha" | grep -q '^gpgsig ' || unsigned+=("$sha")
+  if git cat-file -p "$sha" | grep -q '^gpgsig '; then
+    signed_in_range=1
+  else
+    unsigned+=("$sha")
+  fi
 done
 ((${#unsigned[@]})) || exit 0
+if ((signed_in_range)); then
+  warn "今回 push した範囲に署名済みと署名なしのコミットが混在しているため、この push は署名なしのままにします"
+  exit 0
+fi
 
-# 3. 全コミットが fileChanges で表現できるか検査する。
-#    fileChanges は「通常ファイルの内容（追加・変更・削除）」だけを表すため、
-#    マージ・mode 変更・新規の実行ファイル・symlink・submodule・空コミットは作れない。
-#    既存ファイルの内容変更は mode を保つ（100755 のまま）ことを実機で確かめ済み。
+# 3. 忠実に再現できるか検査する。author/committer の名前か email が対象 App でないコミットは、
+#    createCommitOnBranch に author 指定が無いため忠実に再現できない。fileChanges は
+#    「通常ファイルの内容（追加・変更・削除）」だけを表し、workflow 変更は現在の App 権限で作れない。
+expected_actor="${PELWAY_AGENT_PUSH_NAME:-pelway-dev[bot]}"
+expected_email="${PELWAY_AGENT_PUSH_EMAIL:-}"
 unrep_reasons=()
 for sha in "${unsigned[@]}"; do
+  an="$(git log -1 --format=%an "$sha")"
+  ae="$(git log -1 --format=%ae "$sha")"
+  cn="$(git log -1 --format=%cn "$sha")"
+  ce="$(git log -1 --format=%ce "$sha")"
+  if [[ "$an" != "$expected_actor" || "$ae" != "$expected_email" || -z "$expected_email" ||
+        "$cn" != "$expected_actor" || "$ce" != "$expected_email" ]]; then
+    unrep_reasons+=("$sha: author=$an <$ae> committer=$cn <$ce>（対象 App $expected_actor <$expected_email> ではない）")
+    continue
+  fi
   read -ra parents <<<"$(git log -1 --format=%P "$sha")"
   if ((${#parents[@]} != 1)); then
     unrep_reasons+=("$sha: マージまたは親なしコミット")
@@ -84,6 +150,9 @@ for sha in "${unsigned[@]}"; do
   while IFS= read -r -d '' meta && IFS= read -r -d '' path; do
     changed=1
     read -r oldmode newmode _os _ns st <<<"${meta#:}"
+    if [[ "$path" == .github/workflows/* ]]; then
+      unrep_reasons+=("$sha: $path は .github/workflows/ 配下の変更（現在の App 権限では再現できない）")
+    fi
     case "$st" in
       A)
         [[ "$newmode" == 100644 ]] || unrep_reasons+=("$sha: 新規ファイル $path の mode $newmode（API は 100644 固定）")
@@ -99,20 +168,55 @@ for sha in "${unsigned[@]}"; do
   ((changed)) || unrep_reasons+=("$sha: 差分の無いコミット（空コミット）は API では作れない")
 done
 if ((${#unrep_reasons[@]})); then
-  warn "createCommitOnBranch で表現できないコミットが含まれるため、この push は署名なしのままにします:"
+  warn "createCommitOnBranch で忠実に再現できないコミットが含まれるため、この push は署名なしのままにします:"
   printf '  %s\n' "${unrep_reasons[@]}" >&2
   exit 0
 fi
 
-# 4. 対象リポジトリの owner/repo を remote の URL から取る。取れなければ gh に解決させる。
-url="$(git remote get-url "$remote" 2>/dev/null || true)"
-repo=""
-case "$url" in
-  git@github.com:*) repo="${url#git@github.com:}" ;;
-  *github.com/*) repo="${url#*github.com/}" ;;
-esac
-repo="${repo%.git}"
-repo="${repo%/}"
+# 4. 再作成の基点を決め、範囲が 1 本の鎖であることを確かめる。
+if [[ "$base_arg" =~ $zero_re ]]; then
+  base="$(git rev-parse "${unsigned[0]}^")"
+else
+  base="$base_arg"
+fi
+first_parent="$(git rev-parse "${unsigned[0]}^")"
+if [[ "$first_parent" != "$base" ]]; then
+  warn "今回 push した範囲の最初のコミットが push 前のリモート先頭に直接つながっていないため、この push は署名なしのままにします"
+  exit 0
+fi
+for ((i = 1; i < ${#unsigned[@]}; i++)); do
+  [[ "$(git rev-parse "${unsigned[$i]}^")" == "${unsigned[$((i - 1))]}" ]] || {
+    warn "今回 push した範囲が 1 本のコミット列ではないため、この push は署名なしのままにします"
+    exit 0
+  }
+done
+
+# 5. API・fetch・付け替えの対象を同じリポジトリに固定する。push URL が
+#    fetch URL と違うときは、両方が同じ owner/repo と確かめられる場合だけ続ける。
+repo_of_url() {
+  local u="$1" r="" hostpath=""
+  case "$u" in
+    git@github.com:*) r="${u#git@github.com:}" ;;
+    *://*)
+      hostpath="${u#*://}"; hostpath="${hostpath#*@}"
+      [[ "$hostpath" == github.com/* ]] && r="${hostpath#github.com/}"
+      ;;
+  esac
+  r="${r%/}"; r="${r%.git}"
+  [[ "$r" == */* && "$r" != /* && -n "${r%%/*}" && -n "${r#*/}" && "${r#*/}" != */* ]] || r=""
+  printf '%s' "$r"
+}
+fetch_url="$(git remote get-url "$remote" 2>/dev/null || true)"
+push_url="$(git remote get-url --push "$remote" 2>/dev/null || true)"
+fetch_repo="$(repo_of_url "$fetch_url")"
+push_repo="$(repo_of_url "$push_url")"
+if [[ "$fetch_url" != "$push_url" ]]; then
+  if [[ -z "$fetch_repo" || -z "$push_repo" || "$fetch_repo" != "$push_repo" ]]; then
+    warn "remote $remote の fetch URL と push URL が同じリポジトリと確かめられないため、$branch の署名を付け替えません。push したコミットは署名なしのまま残します"
+    exit 0
+  fi
+fi
+repo="$push_repo"
 if [[ -z "$repo" ]]; then
   repo="$(gh repo view --json nameWithOwner --jq .nameWithOwner 2>/dev/null || true)"
 fi
@@ -124,36 +228,37 @@ for kind in insteadOf pushInsteadOf; do
   gitcfg+=(-c "url.https://github.com/.$kind=git@github.com:" -c "url.https://github.com/.$kind=ssh://git@github.com/")
 done
 
-# 5. リモートの先頭を確かめる。tip と違っていたら、自分の途中状態（base または署名付きの
-#    接頭辞）なら続行し、他人のコミットが積まれていれば中止する。
+# 6. リモートの先頭を確かめる。すでに同じ tree の署名付き先頭なら、ローカルだけ揃えて終わる。
 remote_head="$(gh api "repos/$repo/git/refs/heads/$branch" --jq .object.sha)" ||
   fail "リモートの ref を読めません"
 if [[ "$remote_head" != "$tip" ]]; then
   git "${gitcfg[@]}" fetch -q "$remote" "refs/heads/$branch" 2>/dev/null || true
-  git cat-file -e "$remote_head" 2>/dev/null ||
-    fail "リモートの先頭（$remote_head）をローカルで検証できません"
-  mapfile -t rchain < <(git rev-list --topo-order --reverse "$remote_head" --not ${others[@]+"${others[@]}"} 2>/dev/null || true)
-  ok=1
-  ((${#rchain[@]} <= ${#unsigned[@]})) || ok=0
-  for i in "${!rchain[@]}"; do
-    git cat-file -p "${rchain[$i]}" | grep -q '^gpgsig ' || ok=0
-    [[ "$(git rev-parse "${rchain[$i]}^{tree}" 2>/dev/null)" == "$(git rev-parse "${unsigned[$i]}^{tree}")" ]] || ok=0
-  done
-  ((ok)) || fail "リモートの先頭が想定外です（$remote_head）。手で確かめてから再実行してください" 4
+  if git cat-file -e "$remote_head" 2>/dev/null &&
+     git cat-file -p "$remote_head" | grep -q '^gpgsig ' &&
+     [[ "$(git rev-parse "$remote_head^{tree}" 2>/dev/null)" == "$(git rev-parse "$tip^{tree}")" ]]; then
+    git update-ref "$tracking" "$remote_head"
+    while IFS= read -r ref; do git update-ref "$ref" "$remote_head"; done \
+      < <(git for-each-ref --format='%(refname)' --points-at "$tip" refs/heads/)
+    echo "agent-gh-resign: $branch はすでに署名付きです（${remote_head:0:7}）" >&2
+    exit 0
+  fi
+  fail "リモートの先頭が想定外です（$remote_head）。手で確かめてから再実行してください" 4
 fi
 
-base="$(git rev-parse "${unsigned[0]}^")"
-
-restore_ref() {
-  gh api -X PATCH "repos/$repo/git/refs/heads/$branch" --input - \
-    <<<"$(jq -n --arg sha "$1" '{sha: $sha, force: true}')" >/dev/null
+# 7. 一時ブランチで全部を作り切る。元ブランチはここまで一切触らない。
+tmp_branch="agent-gh-resign-$(date +%s)-$$-$RANDOM"
+delete_tmp_branch() {
+  gh api -X DELETE "repos/$repo/git/refs/heads/$tmp_branch" >/dev/null 2>&1 || \
+    warn "一時ブランチ $tmp_branch の削除に失敗しました"
 }
-
-# 6. ブランチを base に巻き戻し、コミットを 1 つずつ createCommitOnBranch で積み直す。
-restore_ref "$base" || fail "ブランチの巻き戻しに失敗しました（リモートは $remote_head のまま）" 4
+create_payload="$(jq -n --arg ref "refs/heads/$tmp_branch" --arg sha "$base" '{ref:$ref,sha:$sha}')"
+if ! gh api -X POST "repos/$repo/git/refs" --input - <<<"$create_payload" >/dev/null; then
+  fail "一時ブランチの作成に失敗しました（元ブランチは $remote_head のまま）" 4
+fi
 
 prev="$base"
 new_tip=""
+create_failed=""
 for sha in "${unsigned[@]}"; do
   headline="$(git log -1 --format=%s "$sha")"
   body="$(git log -1 --format=%b "$sha")"
@@ -168,10 +273,9 @@ for sha in "${unsigned[@]}"; do
         jq -Rn --arg path "$path" '{path: $path, contents: input}' >>"$tmp_dir/adds.ndjson"
     fi
   done < <(git diff-tree -r --no-commit-id --no-renames -z "$sha")
-  # NDJSON 1 行=1 オブジェクトを配列にまとめる。空の入力は [] になる。
   jq -s '.' <"$tmp_dir/adds.ndjson" >"$tmp_dir/adds.json"
   jq -s '.' <"$tmp_dir/dels.ndjson" >"$tmp_dir/dels.json"
-  jq -n --arg repo "$repo" --arg branch "$branch" --arg head "$prev" \
+  jq -n --arg repo "$repo" --arg branch "$tmp_branch" --arg head "$prev" \
     --arg headline "$headline" --arg body "$body" \
     --rawfile adds "$tmp_dir/adds.json" --rawfile dels "$tmp_dir/dels.json" \
     '{query: "mutation($input: CreateCommitOnBranchInput!) { createCommitOnBranch(input: $input) { commit { oid } } }",
@@ -179,20 +283,58 @@ for sha in "${unsigned[@]}"; do
         expectedHeadOid: $head, message: {headline: $headline, body: $body},
         fileChanges: {additions: ($adds|fromjson), deletions: ($dels|fromjson)}}}}' >"$tmp_dir/req.json"
   if ! resp="$(gh api graphql --input - <"$tmp_dir/req.json")"; then
-    restore_ref "$remote_head" || warn "ref の復元にも失敗しました。手で origin/$branch を $remote_head に戻してください"
-    fail "createCommitOnBranch の呼び出しに失敗しました（$sha）。ref は $remote_head に復元済みです" 4
+    create_failed="createCommitOnBranch の呼び出しに失敗しました（$sha）"
+    break
   fi
   new_tip="$(jq -r '.data.createCommitOnBranch.commit.oid // empty' <<<"$resp")"
   if [[ -z "$new_tip" ]]; then
-    restore_ref "$remote_head" || warn "ref の復元にも失敗しました。手で origin/$branch を $remote_head に戻してください"
-    fail "createCommitOnBranch がエラーを返しました（$sha）: $(jq -r '[.errors[]?.message] | join("; ")' <<<"$resp" 2>/dev/null || echo "$resp")" 4
+    create_failed="createCommitOnBranch がエラーを返しました（$sha）: $(jq -r '[.errors[]?.message] | join("; ")' <<<"$resp" 2>/dev/null || echo "$resp")"
+    break
   fi
   prev="$new_tip"
 done
+if [[ -n "$create_failed" ]]; then
+  delete_tmp_branch
+  fail "$create_failed。元ブランチは $remote_head のままです" 4
+fi
 
-# 7. 署名付きオブジェクトをローカルに取り、追跡 ref と、古い tip を指すローカルブランチを揃える。
-git "${gitcfg[@]}" fetch -q "$remote" "refs/heads/$branch" ||
-  fail "署名付きコミットの fetch に失敗しました。リモートは署名付きのままです" 4
+# 8. 元ブランチを動かす前に、作り直した先頭 tree が元の先頭 tree と一致することを確かめる。
+if ! git "${gitcfg[@]}" fetch -q "$remote" "refs/heads/$tmp_branch"; then
+  delete_tmp_branch
+  fail "一時ブランチの fetch に失敗しました。元ブランチは $remote_head のままです" 4
+fi
+new_tree="$(git rev-parse "$new_tip^{tree}" 2>/dev/null || true)"
+old_tree="$(git rev-parse "$tip^{tree}")"
+if [[ -z "$new_tree" || "$new_tree" != "$old_tree" ]]; then
+  delete_tmp_branch
+  fail "一時ブランチの tree が元の先頭と一致しません。元ブランチは $remote_head のままです" 4
+fi
+
+# 9. ここで初めて元ブランチを動かす。force-with-lease で、手順 6 で読んだ
+# remote_head が今のリモート先頭であることを更新の条件にする（途中に別の push が
+# 入ったときは Git が拒否し、元ブランチを上書きしない）。
+if ! git "${gitcfg[@]}" push -q --force-with-lease="refs/heads/$branch:$remote_head" "$remote" "$new_tip:refs/heads/$branch" 2>"$tmp_dir/move.err"; then
+  delete_tmp_branch
+  fail "元ブランチの付け替えに失敗しました（元ブランチは $remote_head のまま）" 4
+fi
+post_head="$(gh api "repos/$repo/git/refs/heads/$branch" --jq .object.sha 2>/dev/null || true)"
+post_tree=""
+if [[ "$post_head" == "$new_tip" ]] && git "${gitcfg[@]}" fetch -q "$remote" "refs/heads/$branch"; then
+  post_tree="$(git rev-parse "$new_tip^{tree}" 2>/dev/null || true)"
+fi
+if [[ "$post_head" != "$new_tip" ]]; then
+  write_resign_alert "head-mismatch" "$new_tip" "${post_head:-unreadable}"
+  delete_tmp_branch
+  fail "付け替え後のリモート先頭が期待と違います（expected=$new_tip actual=${post_head:-unreadable}）" 4
+fi
+if [[ "$post_tree" != "$old_tree" ]]; then
+  write_resign_alert "tree-mismatch" "$old_tree" "${post_tree:-unreadable}"
+  delete_tmp_branch
+  fail "付け替え後の tree を検証できません（expected=$old_tree actual=${post_tree:-unreadable}）" 4
+fi
+delete_tmp_branch
+
+# 10. 署名付きオブジェクトをローカルに取り、追跡 ref と、古い tip を指すローカルブランチを揃える。
 git update-ref "$tracking" "$new_tip"
 while IFS= read -r ref; do
   git update-ref "$ref" "$new_tip"

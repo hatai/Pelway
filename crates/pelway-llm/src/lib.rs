@@ -1,5 +1,5 @@
 //! Pelway の LLMゲートウェイ（下書き）。提供元の OpenAI 互換 API を
-//! [`rig-core`](https://crates.io/crates/rig-core) 0.46 で呼ぶ（ADR 0008、#95）。
+//! [`rig-core`](https://crates.io/crates/rig-core) 0.47 で呼ぶ（ADR 0008、#95）。
 //!
 //! - rig-core はこの crate の内側に隠す。公開するのは [`LlmGateway`] trait と
 //!   その実装 [`OpenAiGateway`]（OpenAI 互換 chat completions と embeddings 専用。

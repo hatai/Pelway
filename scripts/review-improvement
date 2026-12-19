@@ -194,7 +194,7 @@ def load_weeks(digest_fd, repo):
             if not exists_at(week_fd, "extract.json"): continue
             extract = load_json_file("extract.json", f"extraction {name}", dir_fd=week_fd)
             require_extract_repo(extract, repo, name)
-            if extract.get("schema_version") != 2: die(f"extraction schema_version must be 2: {name}")
+            if extract.get("schema_version") not in (2, 3): die(f"extraction schema_version must be 2 or 3: {name}")
             if not exists_at(week_fd, "classification.json"): continue
             weeks.append({
                 "start": date.fromisoformat(match.group(1)),

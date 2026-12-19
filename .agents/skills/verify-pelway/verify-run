@@ -274,7 +274,7 @@ http() {
   local name="$1" method="$2" path="$3" member="$4" body="${5:-}" n
   n="$(printf '%02d' "${STEP}")"; STEP=$((STEP + 1))
   local req="${EV}/steps/${n}-${name}.req" resp="${EV}/steps/${n}-${name}.resp" head raw=""
-  head="$(printf '%s %s HTTP/1.1\r\nHost: demo.local\r\nConnection: close\r\n' "${method}" "${path}"
+  head="$(printf '%s %s HTTP/1.1\r\nHost: %s\r\nConnection: close\r\n' "${method}" "${path}" "${HOST}"
     [ -n "${member}" ] && printf 'x-pelway-member-id: %s\r\nx-pelway-member-kind: human\r\n' "${member}"
     printf 'Content-Length: %s\r\n' "$(printf '%s' "${body}" | wc -c)")"
   # 証拠には本文を伏せた形だけを書く（生の本文はメモリにだけ置く）。

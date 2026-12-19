@@ -25,7 +25,8 @@ check() {
 # 条件1: agent-team.md — 人間の操作は 3 つ（タスク定義・Todo への移動・マージの委任）、
 # 入口A は 起票＋ready-for-agent で Backlog、人間が Todo へ動かしたものから割り当て。
 check cond1_agent_team_human_ops docs/superpowers/specs/agent-team.md \
-  '人間が行うのは次の 3 つだけ' \
+  '人間が通常の運用で直接行うのは次の 3 つだけ' \
+  'hard rule または個別の Issue が hatai の判断とする例外決定は hatai が行う' \
   'Todo へ動か'
 check cond1_agent_team_entry_a docs/superpowers/specs/agent-team.md \
   'Backlog' \
