@@ -15,7 +15,7 @@ updates:
     schedule:
       interval: weekly
     cooldown:
-      # リリース直後の版への更新を避ける（jactionlint の dependabot-cooldown 規則）。
+      # リリース直後の版への更新を避ける（arbitre の dependabot-cooldown 規則）。
       default-days: 7
     open-pull-requests-limit: 5
     labels:
@@ -38,7 +38,7 @@ updates:
     schedule:
       interval: weekly
     cooldown:
-      # cargo と同じ 7 日（Issue #224 の受け入れ条件。jactionlint の
+      # cargo と同じ 7 日（Issue #224 の受け入れ条件。arbitre の
       # dependabot-cooldown 規則は ecosystem ごとに 7 日以上を求める）。
       default-days: 7
     open-pull-requests-limit: 5
