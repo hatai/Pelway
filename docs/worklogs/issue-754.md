@@ -325,3 +325,15 @@
   確かめ方: `client/scripts/ui-text-check.ts` では `alt` の空文字だけを除外し、`client/scripts/ui-text-check.test.ts` の `空の alt`・`式の空の alt`・`spread の空の alt` は診断なし、`条件の空の alt と文言`・`spread の空の alt と文言` は文言入りの方だけを診断する。`scripts/red-check e03d68732cb2783312a74ca68fa5c8a7f95e5240 --keep client/scripts/ui-text-check.test.ts -- bash -lc 'ln -s /home/hatai/.t3/worktrees/Pelway/agent-754-client-i18n-j-c5d4e8fd97a2722e/client/node_modules client/node_modules 2>/dev/null || true; cd client && bun test scripts/ui-text-check.test.ts'` は前の実装で 13 pass / 5 fail、修正後の `cd client && bun test scripts/ui-text-check.test.ts` は 18 pass / 0 fail だった
 - 失敗の筋: `client:verify` の短い一覧が実際の `run` とずれると、文言検査の有無を文書だけでは判断できない
   確かめ方: `client/README.md` の `mise run client:verify` の注記と `mise.toml` の `client:verify` の注記がともに `整形・lint・文言検査・型検査・試験` になり、実行内容と同じ並びであることを確かめる
+
+## 実装者メモ（round 13）
+
+対象 head: 71f714ad067dcdf2f79b3101defd97945ad78054
+
+1. 詰まった箇所: 手順 6: 最初の `mise run verify` は `scripts/tests/conductor-rebuild.test.sh` の `term-ignoring read killed: returns after the grace` だけで失敗した。有効な `/dev/shm` の TMPDIR で単体再実行は全件通り、孤立した再実行の full verify は exit 0 だった。
+2. 曖昧だった文: 「空文字の `alt` を許容し、空の指定と文言入りの `alt` を各経路で区別できる回帰試験を足してください。」（Codex review run 7865898090）
+3. 仮定と解釈: 許容するのは `alt` の完全な空文字だけで、空白だけの文字列や他の利用者向け属性には広げないと解釈した。Issue 全体の round 番号は PR B-2 が round 12 を使うため、この PR B-1 の修正は round 13 とした。
+4. 足りなかった情報・検証手段: 空文字は診断では `jsx-attribute:` のように見え、原因の区別が件数だけでは付かなかった。直接指定・式・spread ごとに空と文言入りを並べる試験が必要だった。
+5. 改善案: `scripts/tests/conductor-rebuild.test.sh` の時間依存の期限判定を負荷に強い待ち方にし、`mktemp` が失敗したときはテストを即座に終わらせる。
+
+使ったスキル: `.agents/skills/implement-issue`、`.agents/skills/write-pull-request`、receiving-code-review・diagnosing-bugs（repo 外。手順の根拠にはしない）
