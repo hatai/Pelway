@@ -66,3 +66,11 @@ Issue #570 は調査 Issue で、成果物は調査報告 `docs/research/sandbox
 5. 改善案: `docs/agents/investigate-bug-details.md`の「手順 4 の詳細: 脆弱性の疑いの見分け方」に「公開版は README の索引行と同じ粒度にし、調査対象の名前と観点名は Issue の題名とラベルへの参照で示す」を足す
 
 使ったスキル: `.agents/skills/implement-issue`、`.agents/skills/write-pull-request`、`receiving-code-review`
+
+## 失敗の筋（round 4 の最終）
+
+- 失敗の筋: squash マージのコミット本文に、概要に絞る前のコミットメッセージが入る（リポジトリの既定 `squash_merge_commit_message=COMMIT_MESSAGES` では、コミット本文を渡さずに squash するとブランチの全コミットのメッセージが本文になる）。
+  確かめ方: PR 本文の「リスクとセキュリティへの影響」に、squash マージ時に影響と対処状況の概要に絞ったコミット本文を `--body-file` などで明示指定する旨と、指定する本文があること
+- 失敗の筋: 報告書の「重さ」の根拠が、証拠の確度と食い違う（データ損失が起きていないと断定する）。
+  確かめ方: ``grep -n '^- 重さ' docs/research/sandbox-host-exec-paths.md`` の行に「データ損失は確認されていない」とあること
+- round 3 の「公開版に、未対処の問題を試す手がかりになる具体的な記述、または README の追加行より細かく調査対象を絞り込む記述が残る」「報告書の「頻度」が、観点ごとの 4 語の分類と計測した範囲の記載を欠く」「報告書の「結論」が、観測・推定・未確認の区別を失う」「報告書の「修正案」が、方式変更による解消を断定する」「この本文の確認方法が、修正後の報告書と食い違う」「作業ログが review-pr 手順 2 の条件を満たさない」と、実装前の 2 件は round 4 でも残る（確かめ方はそれぞれ同じ）
