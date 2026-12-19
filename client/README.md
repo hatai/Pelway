@@ -10,7 +10,7 @@ Pelway のデスクトップアプリ（Electron）と、その画面（Octane�
 | `apps/desktop/src/preload/`  | 画面に出す IPC の橋（`bridge.ts`）。`packages/contracts` で宣言したチャンネルだけを通す                                                  |
 | `apps/desktop/src/renderer/` | 画面の殻。CSP は `index.html` に書く                                                                                                     |
 | `packages/contracts/`        | IPC のチャンネルの一覧（`src/ipc.ts`）と、ワイヤ上の型（`src/wire.ts`）                                                                  |
-| `packages/core/`             | `pelway-client-core` を TypeScript に移したもの（契約・承認カードの状態機械・判断待ちの盤）                                              |
+| `packages/core/`             | `pelway-client-core` を TypeScript に移したもの（契約・承認カードの状態機械・判断待ちの盤・入力キー判定）                                |
 | `packages/ui/`               | 自前の UI 部品                                                                                                                           |
 | `packages/tokens/`           | デザイントークンの正本 JSON を CSS 変数に写す変換と、画面用の CSS を作る生成スクリプト                                                   |
 | `packages/i18n/`             | ja・en の画面文言カタログと文言の取得                                                                                                    |

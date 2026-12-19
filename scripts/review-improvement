@@ -127,7 +127,7 @@ def load_weeks(root):
         classification_path = path / "classification.json"
         if not extract_path.exists() or not classification_path.exists(): continue
         extract = load_json_file(extract_path, f"extraction {path.name}")
-        if extract.get("schema_version") != 2: die(f"extraction schema_version must be 2: {path.name}")
+        if extract.get("schema_version") not in (2, 3): die(f"extraction schema_version must be 2 or 3: {path.name}")
         weeks.append({
             "start": start,
             "end": end,

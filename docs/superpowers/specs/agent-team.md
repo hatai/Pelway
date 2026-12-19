@@ -197,6 +197,14 @@ local を置く場所: 本体の checkout に置くと worktree 作成時に `sc
 - 実装スレッドの T3 権限モード（runtimeMode）は sandbox と独立して選んでよい。bwrap が境界を担うため、承認プロンプトの有無がホストへの影響範囲を変えない
 - 実装スレッドが sandbox を自身で無効化する経路は塞ぐ。リポジトリ同梱の `opencode.json`・`.opencode/`・`.devin/config.json` は sandbox が read-only でマウントし、worktree 内からプラグイン無効化や `.devin` の permissions/hooks の追加をできなくする
 
+## 役割別スキルの呼び出し
+
+- 役割別スキルは、プロンプトで名前を指されたときだけ使う。対象は `command-team`・`implement-issue`・`review-pr`・`verify-pelway`・`investigate-bug` とし、description の明示指名限定の文を同じ意味として扱う
+- 名前を指されたエージェントは `.agents/skills/<name>/SKILL.md` を読んで適用する。この読んで適用する形が呼び出しの契約であり、Skill ツールの一覧や起動可否に依存しない
+- 名前を指された場合でも、役割ごとに定められた手順の取得元を優先する。委託レビューでは、worktree の版ではなく GitHub API で解決した main の承認済みの版に従う
+- 適用中の手順が節を指定して参照するときは、その参照に従う。参照を読むことと、その参照先の役割としてスキルを呼び出すことは区別する
+- `disable-model-invocation: true` は対象スキルに付けない。Claude Code 2.1.348 ではこのフラグがあるとスレッド内のモデルによる名前指しの Skill 呼び出しが拒否されるため、明示指名限定は description とこの節の契約で運用する
+
 ## 指揮役の運用ルール
 
 - イベントごとの対応表は `docs/agents/grokbot-runbook.md`、毎サイクルの判断の手順は skill `command-team`

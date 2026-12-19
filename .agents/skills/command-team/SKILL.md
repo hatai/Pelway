@@ -1,9 +1,11 @@
 ---
 name: command-team
-description: "Use when acting as the conductor (指揮役) of the AI dev team: assigning Issues to implementer threads, routing reviews, choosing model and effort, escalating, merging, running the improvement loop, or starting/ending a substitute conductor session. Keywords: 指揮役, conductor, Grok Bot, 代行, review routing, effort, 改善ループ, 実装者メモ"
+description: "Internal role instructions. Do not invoke automatically. Use only when the exact skill name command-team appears in the prompt."
 ---
 
 # Command Team
+
+このスキルは役割別スキルである。プロンプトで名前を指されたときだけ使う。名前を指されたら `.agents/skills/command-team/SKILL.md` を読んで適用する。Skill ツールで起動できない、または一覧に見えないランタイムでも、このファイルを読んで適用することが呼び出しの契約である。
 
 AI 開発チームの指揮役が、毎サイクル実行する判断の手順。
 
