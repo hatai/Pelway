@@ -51,7 +51,7 @@ typography の `--pw-type-*` は CSS の `font` shorthand なので、`font` プ
 ```bash
 mise run client:bootstrap   # 依存を入れる（Electron の本体は初めて起動したときに取ってくる）
 mise run client:dev         # Electron の開発版を起動する
-mise run client:verify      # 整形・lint・型検査・試験（mise run verify からも回る）
+mise run client:verify      # 整形・lint・文言検査・型検査・試験（mise run verify からも回る）
 ```
 
 `client/` の中で個別に回すときは次のとおり。
@@ -59,6 +59,7 @@ mise run client:verify      # 整形・lint・型検査・試験（mise run veri
 ```bash
 bun fmt            # 整形する（検査だけなら bun fmt --check）
 node scripts/canary-bun.ts lint   # canary の bun lint（client:verify と同じ入口）
+bun scripts/ui-text-check.ts # JSX と利用者に見える属性のべた書き文言の検査
 bun check          # 型検査
 bun test           # 試験
 ```
@@ -68,6 +69,8 @@ lint を自動検査から呼ぶときは `bun run lint` を通さない。Bun �
 ## 画面の文言
 
 画面に出す文言は `packages/i18n` のカタログにキーで置き、`message(locale, key, values)` で引く。`packages/i18n/src/messages.ts` の Slint 由来の値は `crates/pelway-client-ui/i18n/{ja,en}/main.ftl` と同じで、画面で使うキーとの一致は `packages/i18n/src/slint-migration.test.ts` が検査する。文言を足すときは ja・en の両方へ同じキーと同じプレースホルダで入れ、画面か部品からそのキーを参照する。
+
+`mise run client:verify`（したがって `mise run verify`）は `bun scripts/ui-text-check.ts` を `bun check` と試験の前に実行し、`apps/desktop/src/renderer` と `packages/ui` での JSX の文言のべた書きと、文字列で書いた `aria-label`・`alt`・`placeholder`・`title` を検査する。
 
 ## 言語ごとの表示確認
 
