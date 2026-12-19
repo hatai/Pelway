@@ -1,6 +1,6 @@
 # レビュー outcome 指標の定義
 
-週次ダイジェストに載せる outcome 指標の正本。処理は 3 段に分ける。`scripts/review-extract` は候補だけを決定的に抽出し、LLM judge が意味を判定し、PR #1140 で直す `scripts/review-digest` は判定済みの結果だけを決定的に数える。現在の `scripts/review-digest` は従来の分類形式 2 を読み、outcome 判定の集計は PR #1140 で適用する。incident は対象外とし、ここでは revert PR と fix-forward PR だけを数える。
+週次ダイジェストに載せる outcome 指標の正本。処理は 3 段に分ける。`scripts/review-extract` は候補だけを決定的に抽出し、LLM judge が意味を判定し、`scripts/review-digest` は判定済みの結果だけを決定的に数える。incident は対象外とし、ここでは revert PR と fix-forward PR だけを数える。
 
 outcome 判定基準版: 1
 

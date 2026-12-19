@@ -268,3 +268,14 @@ push の状態: `TMPDIR=/dev/shm mise run verify` は exit 0（`script-test: 107
 
 使ったスキル: implement-issue
 
+## 実装者メモ（digest 側 round 2・archive shim）
+
+対象 head: 確定後に記入
+
+1. 詰まった箇所: なし。hatai の決定（2026-12-19 23:58 JST、Issue #1111 のコメント）どおり、(a) schema 3 分類を archive が通す最小限の shim をこの PR に入れ、週次手順の outcomes の写し取り・照合の記述を PR-B 前提の予定の記述に調整し、小さい指摘 3 件を併せて直した。
+2. 曖昧だった文: 「週次手順の outcomes の写し取り・照合の記述を『PR-B で有効になる』予定の記述に調整する」（決定コメント）
+3. 仮定と解釈: 調整は写し取り・照合を実効のある手順として残したまま注記を足すのではなく、現行で実効の無い outcomes の写し取り・照合の記述それぞれを「PR-B で有効になる予定の記述」と明示し、実効の記述からは outcomes を外す形と解釈した。現行の週次機械記録は outcomes を保存しない（`machine_week` が落とす）ため、復元される分類は outcome を持たず、outcomes を持つ抽出の週は digest が schema 不一致で止まる。よって再開経路は PR-B まで outcomes を持つ週には使えないことを明記した。outcome の archive 保存・復元は決定どおり PR-B の範囲のままとし、shim は `classification_rows` の schema 受け入れを (2, 3) に広げるだけに留めた。
+4. 足りなかった情報・検証手段: pullfrog が挙げた fail-closed 分岐のうち、`outcome_rubric_version` の `true`・`1.0` 素通しは実際の欠陥だったため digest 側を厳格化し（整数かつ bool でない 1 のみ受け入れ）、重複 outcome 判定・不正な `cause_prs`（bool・負数）・空白 `basis`・非整数の rubric 版・不正な `merged_pr_count`（負数・bool）の拒否を試験に固定した。schema 3 分類が archive・candidates・measurements・読み取り専用 archive を止めないことも試験に固定した。
+5. 改善案: PR-B で outcome の archive 保存・復元を実装するとき、週次手順の PR-B 予定の記述を実効の記述に戻し、復元分類が schema 3 を保つことを試験で固定する。
+
+使ったスキル: implement-issue

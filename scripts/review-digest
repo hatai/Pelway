@@ -197,7 +197,8 @@ def validate_classification(classification, findings, allowed_classes, investiga
         die("missing escape judgments for reports: " + ", ".join(f"{number} {path}" for number, path in uncovered))
     outcome_judgments = {}
     outcome_rows = classification.get("outcome_judgments")
-    if schema_version == 3 and classification.get("outcome_rubric_version") != 1:
+    rubric_version = classification.get("outcome_rubric_version")
+    if schema_version == 3 and (not isinstance(rubric_version, int) or isinstance(rubric_version, bool) or rubric_version != 1):
         die("classification outcome_rubric_version must be 1")
     if schema_version == 3 and not isinstance(outcome_rows, list):
         die("classification.outcome_judgments must be a list")

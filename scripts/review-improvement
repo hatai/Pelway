@@ -351,7 +351,7 @@ def finding_index(extraction):
                     }
     return indexed
 def classification_rows(week):
-    if week["classification"].get("schema_version") != 2: die(f"classification schema_version must be 2: {week['name']}")
+    if week["classification"].get("schema_version") not in (2, 3): die(f"classification schema_version must be 2 or 3: {week['name']}")
     rows = week["classification"].get("classifications")
     if not isinstance(rows, list): die(f"classification.classifications must be a list: {week['name']}")
     indexed = finding_index(week["extract"])

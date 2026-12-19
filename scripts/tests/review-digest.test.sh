@@ -168,6 +168,19 @@ python3 -I "$TOOL" --extraction "$ROOT/extract-zero-outcome.json" --classificati
 check "zero merges render a zero revert rate" grep -Fq 'revert 率: 0.0 / 1,000マージ（revert PR 0 件 / マージ 0 件）' "$ROOT/out-zero.md"
 python3 -I "$TOOL" --extraction "$ROOT/extract-legacy.json" --classification "$ROOT/classification-legacy.json" --classes "$ROOT/classes.md" --prior-classification-dir "$ROOT/prior" >"$ROOT/out-legacy.md" 2>"$ROOT/stderr"
 check "legacy extraction without outcomes is explicit" grep -Fq 'outcome: データなし（抽出に outcomes が無い）' "$ROOT/out-legacy.md"
+python3 - "$ROOT" <<'PYMERGED'
+import json, pathlib, sys
+root = pathlib.Path(sys.argv[1])
+base = json.loads((root / "extract.json").read_text(encoding="utf-8"))
+for name, value in [("negative-merged-count", -1), ("bool-merged-count", True)]:
+    bad = json.loads(json.dumps(base))
+    bad["outcomes"]["merged_pr_count"] = value
+    (root / f"extract-{name}.json").write_text(json.dumps(bad, ensure_ascii=False), encoding="utf-8")
+PYMERGED
+for bad in negative-merged-count bool-merged-count; do
+  python3 -I "$TOOL" --extraction "$ROOT/extract-$bad.json" --classification "$ROOT/classification.json" --classes "$ROOT/classes.md" --prior-classification-dir "$ROOT/prior" >"$ROOT/out-$bad.md" 2>"$ROOT/stderr"; rc=$?
+  check "invalid merged_pr_count ($bad) is rejected with exit 1 and a named error" bash -c 'test "$1" -eq 1 && grep -q "merged_pr_count" "$2"' _ "$rc" "$ROOT/stderr"
+done
 python3 - "$ROOT" <<'PY'
 import json, pathlib, sys
 root = pathlib.Path(sys.argv[1])
@@ -192,6 +205,12 @@ variant("bad-outcome-rubric", lambda row: row.__setitem__("outcome_rubric_versio
 variant("skipped-outcome-judgment", lambda row: row.__setitem__("outcome_judgments", row["outcome_judgments"][:-1]))
 variant("unknown-outcome-judgment", lambda row: row["outcome_judgments"][0].__setitem__("candidate_id", "outcome-candidate-revert-pr-999"))
 variant("bad-outcome-judgment", lambda row: row["outcome_judgments"][0].__setitem__("judgment", "pass"))
+variant("duplicate-outcome-judgment", lambda row: row["outcome_judgments"].append(dict(row["outcome_judgments"][0])))
+variant("bad-outcome-cause-prs", lambda row: row["outcome_judgments"][0].__setitem__("cause_prs", [True]))
+variant("negative-outcome-cause-prs", lambda row: row["outcome_judgments"][0].__setitem__("cause_prs", [-1]))
+variant("empty-outcome-basis", lambda row: row["outcome_judgments"][0].__setitem__("basis", "  "))
+variant("true-outcome-rubric", lambda row: row.__setitem__("outcome_rubric_version", True))
+variant("float-outcome-rubric", lambda row: row.__setitem__("outcome_rubric_version", 1.0))
 variant("empty-escape-basis", lambda row: row["escapees"][0].__setitem__("basis", ""))
 variant("bad-cause", lambda row: row["escapees"][0].__setitem__("cause_pr", True))
 for name, value in [("bad-cause-array", []), ("bad-cause-object", {})]:
@@ -218,6 +237,12 @@ bad-outcome-rubric.json|unknown outcome rubric versions are rejected
 skipped-outcome-judgment.json|incomplete outcome judgments are rejected
 unknown-outcome-judgment.json|outcome judgments outside candidates are rejected
 bad-outcome-judgment.json|unknown outcome judgment values are rejected
+duplicate-outcome-judgment.json|duplicate outcome judgments are rejected
+bad-outcome-cause-prs.json|boolean outcome cause_prs are rejected
+negative-outcome-cause-prs.json|negative outcome cause_prs are rejected
+empty-outcome-basis.json|blank outcome judgment bases are rejected
+true-outcome-rubric.json|boolean outcome rubric versions are rejected
+float-outcome-rubric.json|non-integer outcome rubric versions are rejected
 bad-escape.json|escapees outside the extraction are rejected
 EOF
 run_digest "$ROOT/empty-escape-basis.json" "$ROOT/empty-escape-basis.md"; rc=$?

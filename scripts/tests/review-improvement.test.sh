@@ -417,6 +417,26 @@ check "schema 3 extraction does not stop candidates" test "$?" -eq 0
 run_tool measurements --digest-dir "$SCHEMA3" --today 2027-02-08
 check "schema 3 extraction does not stop measurements" test "$?" -eq 0
 
+# 9. classification schema 3 の週も、移行期の archive・candidates・measurements が止まらない。
+SCHEMA3C="$ROOT/schema3-classification/digest"
+mkdir -p "$SCHEMA3C/2027-02-01-2027-02-07"
+python3 - "$SCHEMA3C/2027-02-01-2027-02-07" <<'PYSCHEMA3C'
+import json, pathlib, sys
+week = pathlib.Path(sys.argv[1])
+(week / "extract.json").write_text(json.dumps({"schema_version": 3, "repo": "hatai/Pelway", "range": {"start": "2027-02-01", "end": "2027-02-07", "timezone": "UTC"}, "prs": [], "bug_investigations": [], "outcomes": {"rules_version": 2, "candidates": [], "replay_case_candidates": []}}, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+(week / "classification.json").write_text(json.dumps({"schema_version": 3, "outcome_rubric_version": 1, "outcome_judgments": [], "classifications": [], "non_findings": [], "escapees": [], "non_escapees": []}, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+PYSCHEMA3C
+run_tool archive --digest-dir "$SCHEMA3C" --apply
+rc=$?
+check "schema 3 classification does not stop archive" test "$rc" -eq 0
+run_tool candidates --digest-dir "$SCHEMA3C" --through 2027-02-07
+check "schema 3 classification does not stop candidates" test "$?" -eq 0
+run_tool measurements --digest-dir "$SCHEMA3C" --today 2027-02-08
+check "schema 3 classification does not stop measurements" test "$?" -eq 0
+run_tool archive --digest-dir "$SCHEMA3C"
+rc=$?
+check "schema 3 classification read-only archive stays consistent" test "$rc" -eq 0
+
 if ((${#failures[@]})); then
   printf 'FAIL %s\n' "${failures[@]}"
   exit 1
