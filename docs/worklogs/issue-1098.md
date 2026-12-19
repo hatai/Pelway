@@ -159,3 +159,15 @@
   確かめ方: `bash scripts/tests/board-patrol-docs.test.sh`（cond6d_command_team_trunk_merge・cond6d_runbook_trunk_merge）
 - 失敗の筋: PR Steward・runbook・spec・分割停止条件が旧運用や詳細文書の移行途中の文言とずれ、指揮役が誤った投入者や事前記録なしで進める
   確かめ方: `bash scripts/tests/board-patrol-docs.test.sh`、`bash scripts/tests/pr-size-stop-docs.test.sh`
+
+## 実装者メモ（round 8）
+
+対象 head: 3b99f3313d9bd2a018dada369489adf3b4419ba1
+
+1. 詰まった箇所: 手順 9: ケース B の事前確認を PR コメントに残す形にすると、指揮役と実装担当が同じ `pelway-dev[bot]` 名義を使うため、コメントだけでは発行者を区別できないことが分かった。また、ケース B の役割分担を直したあと、spec の役割分担には指揮役がケース B でも投入するように読める文が残っていた。
+2. 曖昧だった文: 「ケース B でも、実際の投入の直前に現在の head と最新の承認済み main で投入条件を再確認する主体と手順を明記してください」（PR #1103 round 7 Devin レビューの must-fix。Codex レビューも同じ領域）
+3. 仮定と解釈: 再確認は fleet 外作成者の認可だけでなく、「キューに投入する条件」すべてを現在の head と最新の承認済み main で確かめ直す関門と解釈した。`[trunk-merge-precheck]` は監査用の記録で単独では投入の裏付けにせず、開発リード経由で返された今回の結果とコメント URL に結び付けて使うことにした。保留条件とケース B の投入者は command-team・runbook・spec で同じ境界にそろえた。
+4. 足りなかった情報・検証手段: fleet 内では指揮役と実装担当の GitHub 名義を区別できないため、precheck コメントの真正性は開発リード経由の返答と URL の照合までしか保てない。確認の直後に人間が投入しても、その間の条件変化を完全には排除できない。docs テストは文言の存在を確かめる pin で、意味の判定はレビューに残る。
+5. 改善案: Issue #1100 の出どころ検査で、ケース A の `[trunk-merge-request]` とケース B の `[trunk-merge-precheck]` に一意な ID を入れ、巡回記録・レビュー結果・マージされた head に結び付ける形を検討する。
+
+使ったスキル: implement-issue, write-pull-request
