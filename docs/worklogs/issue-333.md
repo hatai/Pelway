@@ -229,3 +229,15 @@ round 4 までの最終版の筋を残し、round 4 のレビューで見つか�
 5. 改善案: `docs/agents/implement-issue-details.md` の「手順 4 の詳細」に、`client/` の試験を `scripts/red-check` に掛けるときはリポジトリの最上位から `bun test <ファイル>` を走らせることを書く。`crates/pelway-http/tests/channels.rs` に、契約の境界値（U+0085 と BOM の actor、`+` 付きの u64、重複フィールド、対にならないサロゲート、64 KiB）の応答を固定する試験を足す
 
 使ったスキル: implement-issue、write-pull-request、ja-text-communication
+
+## 実装者メモ（round 6 / PR-2a2）
+
+対象 head: e8d9d35973a23b5014b2e13e5b38ca19a56828e5
+
+1. 詰まった箇所: 手順 9「修正依頼」: round 5 の修正を push したあと、PR が main と衝突して `mergeable` が `CONFLICTING` になった。濱田さんの承認（2026-12-19 15:23 JST）を開発リードが 19:0x JST に「衝突の解消」として伝えたので、main（`778b10b8f`。#1278・#1179・#1128 のマージ後）を merge で取り込んだ。競合は `client/README.md` の構成の表の 1 か所で、main が `packages/core/` 行に「・入力キー判定」を足し（#1179 のコミット `0d39adf19`。`client/packages/core/src/input.ts` の追加に伴う）、この PR は `test/` 行に偽サーバーを足している。main の表に `test/` 行の変更だけを重ねて両側を残し、`bun fmt` で列幅を整えた。落とした側は無い。push のあと PR は `MERGEABLE` に戻り、head `e8d9d3597` に `pull_request` の workflow の run が作られた（`verify` は run 50475498001。このメモを書いた時点で実行中）。取り込んだあとに main が `58bad52a0`（#866。worklog のみ）へ 1 つ進んだが、この PR と重なるファイルは無く、`git merge-tree` での試しの merge に競合は無い
+2. 曖昧だった文: 「client/README.md 以外にも競合が出たら、解消せずに現状を報告して止まる。」（開発リードの指示 2026-12-19 19:0x JST）。merge を止めたのは `client/README.md` の 1 件だけで、ほかの 20 ファイルは自動でマージされたので、「競合」は自動で解消できなかったファイルだけと解釈して進めた
+3. 仮定と解釈: 表の列幅の違いは `bun fmt` の整形で内容では無いと解釈し、解消結果を word 単位の差分で確かめた（main との差は `test/` 行の「と、偽の Pelway サーバー（`fake-pelway-server.ts`）」だけで、前の head との差は `packages/core/` 行の「・入力キー判定」だけ）。マージコミットの未署名は admin マージ前提で許容されている（濱田さんの 2026-12-18 22:41 JST の決定）ため、履歴は書き換えていない。偽サーバーとその試験は変えていない
+4. 足りなかった情報・検証手段: 衝突しているあいだは GitHub の `pull_request` の workflow が走らなかった（`a89d0451` と `3986692b` には run が 1 件も無く、helper `required-checks` は pending の 2 を返した。解消して push したら run が作られた）ことに、push のあとまで気付かなかった。push の前に `mergeable` を見れば分かった
+5. 改善案: `client/README.md` の構成の表は `bun fmt` が列幅を整えるため、行を 1 つ変えるだけでも表全体が競合する（round 4 にも書いた。この PR で 4 回目）。表を箇条書きに分けるか、表の更新をまとめて行う。`.agents/skills/implement-issue/SKILL.md` の手順 6 の push の前に、`mergeable` が `MERGEABLE` であることを確かめる段を足す
+
+使ったスキル: implement-issue、write-pull-request、ja-text-communication
