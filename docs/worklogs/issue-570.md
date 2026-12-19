@@ -42,3 +42,15 @@ Issue #570 は調査 Issue で、成果物は調査報告 `docs/research/sandbox
 5. 改善案: `.agents/skills/review-pr/SKILL.md`の「2. 検査する」に「調査の報告 PR（ブランチが `agent/investigate-` で始まる）で作業ログを求めるかどうかを、`docs/agents/investigate-bug-details.md` の手順 5 とそろえる」を足す。`docs/agents/investigate-bug-details.md`の「手順 5 の詳細: 報告と Draft PR」に「公開版は影響と対処状況の概要に絞り、調査対象の具体的な箇所・経路・条件と確認の方法は書かない」を足す
 
 使ったスキル: `.agents/skills/implement-issue`、`.agents/skills/write-pull-request`、`receiving-code-review`
+
+## 失敗の筋（round 3 の最終）
+
+- 失敗の筋: 報告書の「結論」と「頻度」が、README の追加行より細かく調査対象を絞り込む（観点を調査対象の名前で書く）。
+  確かめ方: 報告書の観点が Issue #570 の (a)(b) のラベルだけで書かれ、README の追加行に無い調査対象の名前が報告書に無いことを読んで確認する
+- 失敗の筋: 報告書の「頻度」が、観点ごとに「毎回」「ときどき」「1回だけ」「不明」のどれにも分類しない。
+  確かめ方: ``grep -n '^- 頻度' docs/research/sandbox-host-exec-paths.md`` の行に、観点 (a)・(b) それぞれ 4 語のいずれかがあり、括弧書きで計測した範囲が添えてあること（round 2 は「毎回」が 0 行であることを確かめ方にしていたが、4 語のどれかを明示する形式に合わせて変えた）
+- 失敗の筋: 報告書の「修正案」が、方式変更による解消を断定する。
+  確かめ方: 「修正案」に「未決」とあること（``grep -n '未決' docs/research/sandbox-host-exec-paths.md``）
+- 失敗の筋: PR 本文の「確認方法/検証」の公開範囲と頻度の確認が、修正後の報告書と食い違う。
+  確かめ方: PR 本文の公開範囲・頻度の確認が、上の 3 件と同じ確かめ方を指していること
+- round 2 の「公開版に、未対処の問題を試す手がかりになる具体的な記述が残る」「報告書の「結論」が、観測・推定・未確認の区別を失う」「作業ログが無いため、review-pr 手順 2 の条件を満たせない」と、実装前の 2 件は round 3 でも残る（確かめ方はそれぞれ同じ）
