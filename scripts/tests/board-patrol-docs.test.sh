@@ -203,6 +203,8 @@ check cond7d_runbook_no_assign docs/agents/grokbot-runbook.md \
 # pelway-dev[bot] の承認状態は 1 か所に書き、ケース A/B の両方の手順を残す。
 check cond6d_command_team_trunk_merge .agents/skills/command-team/SKILL.md \
   '旧運用の Kodiak と `automerge` ラベルは廃止した' \
+  '指揮役が行うのはケース A のキューへの投入と、投入直前・投入後の確認だけである' \
+  '条件を満たしたら下のケースに従い' \
   '`automerge` ラベルだけではキューに入らない' \
   '`pelway-dev[bot]` の承認状態の記録はこの節のこの行だけに置く。現在の状態: ' \
   '出どころの検査は Issue #1100 の未決事項で今は無い' \
@@ -219,8 +221,22 @@ check cond6d_command_team_trunk_merge .agents/skills/command-team/SKILL.md \
   'キューに入ったことは `trunk-io[bot]` のコメントで確かめる' \
   'マージコミットの作者が `trunk-io[bot]`' \
   'Trunk の競合時の通知はこのリポジトリでは未確認のままにする' \
-  'キューへの投入と投入後の確認は「マージ」の手順に従って指揮役が行う' \
-  'マージの実行は Trunk Merge Queue か hatai の admin マージだけに限る'
+  'ケース A のキューへの投入と投入後の確認は「マージ」の手順に従って指揮役が行う' \
+  'ケース B の投入は hatai 本人が行い' \
+  'マージの実行は Trunk Merge Queue か hatai の admin マージだけに限る' \
+  '現在の head と最新の承認済み main を読み直し' \
+  '上の「キューに投入する条件」をすべて再確認する' \
+  '`[trunk-merge-precheck] head: <現在の head の 40 桁の SHA> main: <承認済み main の先頭の 40 桁の SHA>` を残し' \
+  'このコメントは事前確認の記録で、単独では投入の裏付けにしない' \
+  'そのコメントの URL を添えて同じ結果を開発リード経由で hatai に返す' \
+  '開発リード経由で返された今回の再確認の結果とコメント URL を受け' \
+  'その URL が指す `pelway-dev[bot]` のコメントが未編集で' \
+  'その確認の直後に `/trunk merge` をコメントするか' \
+  '確認後に投入条件が崩れた' \
+  '指揮役は投入の保留を伝え、hatai は投入しない' \
+  '指揮役は投入操作を行わず、投入直前の確認と投入後の確認を行う' \
+  'この事前確認は投入前の関門で、投入後の照合を置き換えない' \
+  '見張りの Trunk 対応は Issue #1100 に委ねる'
 check_absent cond6d_pr_steward_legacy_absent .agents/skills/command-team/SKILL.md \
   'Kodiak がコンフリクトで `automerge` を外した PR' \
   'マージは Kodiak または hatai の admin マージだけが行う' \
@@ -229,10 +245,19 @@ check cond6d_runbook_trunk_merge docs/agents/grokbot-runbook.md \
   'ケース A' \
   'ケース B' \
   '`/trunk merge`' \
+  '`[trunk-merge-request] head: <現在の head>` を残してから' \
+  '`[trunk-merge-precheck]`' \
+  'そのコメントの URL を添えて同じ結果を開発リード経由で hatai に返し' \
+  'hatai 本人がその確認の直後に' \
+  '指揮役は投入操作を行わず、投入直前の確認と投入後の確認を行う' \
+  'ケース A では指揮役が、ケース B では hatai 本人が' \
   'スクリプトの書き換え（対象外の Issue #1100）が入るまでの現状' \
   'https://docs.trunk.io/merge-queue/using-the-queue/reference.md'
 check cond6d_spec_trunk_merge docs/superpowers/specs/agent-team.md \
   'マージキューとして Trunk Merge Queue を採用する' \
+  '現在の head と最新の承認済み main で再確認して `[trunk-merge-precheck]` を残したあと' \
+  'ケース A では投入し、ケース B では投入直前の確認を行う' \
+  'ケース B の投入は hatai 本人が行う' \
   '`.kodiak.toml` の削除は別の Issue（この Issue の対象外: #1102）' \
   'hatai の設定。未確認'
 

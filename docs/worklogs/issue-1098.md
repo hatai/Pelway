@@ -152,3 +152,10 @@
 5. 改善案: `.agents/skills/command-team/SKILL.md` の「PR Steward」に、役割を追加するときは「マージ」節のどの手順に委ねるかを書く。
 
 使ったスキル: implement-issue, write-pull-request
+
+## 失敗の筋（round 8 の最終）
+
+- 失敗の筋: ケース B の連絡後に fleet 外作成者の認可が main で取り消される、head か main が変わる、または投入条件が確認後に崩れると、hatai が古い確認を根拠にキューへ投入する
+  確かめ方: `bash scripts/tests/board-patrol-docs.test.sh`（cond6d_command_team_trunk_merge・cond6d_runbook_trunk_merge）
+- 失敗の筋: PR Steward・runbook・spec・分割停止条件が旧運用や詳細文書の移行途中の文言とずれ、指揮役が誤った投入者や事前記録なしで進める
+  確かめ方: `bash scripts/tests/board-patrol-docs.test.sh`、`bash scripts/tests/pr-size-stop-docs.test.sh`
