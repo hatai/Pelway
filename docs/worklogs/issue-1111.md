@@ -150,6 +150,35 @@ judge が fix-forward と判定した PR は、2026-11-06〜2026-11-12 が #68�
 - 失敗の筋: schema 3 extraction と schema 2 classification の移行期試験が候補 0 件のため、outcome 候補を落とす変更を見逃す。
   確かめ方: `scripts/tests/review-improvement.test.sh` で候補 1 件を通し、投稿された機械記録を JSON として読み戻して候補 ID・schema・`outcome_judgments` の不在を確かめる。
 
+
+## digest 側の失敗の筋（PR #1140）
+
+- 失敗の筋: 抽出候補や `replay_case_candidates` を `outcome_judgments` の確認なしに件数や最終 replay case id に使い、LLM judge の意味判定を通っていない値が digest に出る。
+  確かめ方: `scripts/tests/review-digest.test.sh` で候補が抽出にあっても `outcome_judgments` が無い・抜けている分類 JSON を拒否し、revert / fix_forward / not_outcome / cannot_judge の判定だけを件数に反映し、抽出段階の attribution hint を確定根拠として表示しないことを確かめる。
+- 失敗の筋: 分母を間違えたり 0 件で割ったりして、週次ダイジェストの revert 率が狂う。
+  確かめ方: `scripts/tests/review-digest.test.sh` で率の分子・分母と 0 件時の表示を固定入力で確かめる。
+- 失敗の筋: judge が原因 PR を返さない outcome から replay case id を作り、推測のケースを #1030 へ渡す。
+  確かめ方: `scripts/tests/review-digest.test.sh` で judge が確認した原因 PR だけから id を作り、抽出段階の `replay_case_candidates` をそのまま最終 id に使わないことを確かめる。
+
+## digest 側の失敗の筋（最終）
+
+- 失敗の筋: 抽出候補や `replay_case_candidates` を `outcome_judgments` の確認なしに件数や最終 replay case id に使い、LLM judge の意味判定を通っていない値が digest に出る。
+  確かめ方: `scripts/tests/review-digest.test.sh` で `schema 2 is rejected when outcome candidates exist`、`missing outcome judgments key is rejected`、`incomplete outcome judgments are rejected`、`outcome judgments outside candidates are rejected`、`does not present extraction attribution hints as confirmed evidence` を確かめる。
+- 失敗の筋: 分母を間違えたり 0 件で割ったりして、週次ダイジェストの revert 率が狂う。
+  確かめ方: 同じテストで `renders outcome headline metrics`、`zero merges render a zero revert rate`、`legacy extraction without outcomes is explicit` を確かめる。
+- 失敗の筋: judge が原因 PR を返さない outcome から replay case id を作り、推測のケースを #1030 へ渡す。
+  確かめ方: 同じテストで `links outcome details and replay case identifiers` と、judge の `cause_prs` が空の入力で未特定の内数・詳細・replay id が契約どおりになること（`empty judge cause_prs renders unattributed count despite extraction hints`、`extraction candidate_cause_prs do not create replay case identifiers`）を確かめる。
+- 失敗の筋: 小数・bool の schema 版を数値比較で通し、未対応の形の入力を archive・digest が受け入れる。
+  確かめ方: 同じテストで `non-integer classification schema versions are rejected`・`boolean classification schema versions are rejected`・`inconsistent extraction` の各系と、`scripts/tests/review-improvement.test.sh` で `float classification schema is rejected by archive`・`float extraction schema is rejected by archive` を確かめる。
+- 失敗の筋: 現行 schema の抽出から `outcomes` が欠けても旧抽出として扱い、schema 2 の分類と「データなし」の digest を通す。
+  確かめ方: 同じテストで `inconsistent extraction (schema3-no-outcomes)`・`inconsistent extraction (schema3-null-outcomes)`・`inconsistent extraction (schema2-with-outcomes)` を確かめる。
+- 失敗の筋: `merged_pr_count` が候補の異なる PR 数を下回る矛盾した入力を通し、分母が分子を下回る digest が出る。
+  確かめ方: 同じテストで `merged_pr_count below the distinct candidate PR count is rejected` を確かめる。
+- 失敗の筋: 同じ remediation PR が複数の種別の候補から同じ指標に確定したとき、候補 id ごとに数えて 1 PR を分子に 2 回入れる。
+  確かめ方: 同じテストで `same PR confirmed as revert from two candidate types is counted once` を確かめる。
+- 失敗の筋: 較正の実出力で `cause_prs` を欠いても空配列に読み替えられ、形の崩れた出力で較正が通る。
+  確かめ方: `docs/agents/command-team-details.md` の較正の比較が `cause_prs` を配列そのもののまま比較し、欠落・`null`・`false` を空配列とみなさないことを確かめる。
+
 ## 実装者メモ（round 3）
 
 対象 head: 679e9cffa26be16e8a1d4371b283e2e4ad75a722
@@ -365,3 +394,51 @@ push の状態: `TMPDIR=/dev/shm mise run verify` は exit 0（`script-test: 107
 
 使ったスキル: implement-issue
 
+
+## 実装者メモ（digest 側 round 1・main 取り込み）
+
+対象 head: 11848d12fd18bbb1f9c15d49fc0785cff3bcfa18（origin/main の merge commit）
+
+1. 詰まった箇所: digest 実装時のメモが無かったため、この round で実装と main 取り込みを併せて記す。main 取り込みは conflict なく進み、`docs/agents/command-team-details.md` と `docs/worklogs/issue-1111.md` は自動で両側が残った。
+2. 曖昧だった文: 「週次手順の schema 整合を確認して」（見張りからの継続指示）
+3. 仮定と解釈: 整合の確認は、抽出が出す schema 3（`outcomes.candidates`）と digest が fail-closed に検証する分類契約（schema 3・`outcome_rubric_version: 1`・候補ごとの `outcome_judgments`）、較正ファイルの形、週次手順の記述の 4 点が互いに食い違わないことと置いた。週次手順が書く archive 復開時の outcomes の写し取りは PR-B（review-improvement の archive 復元統合）の実装を前提とする先行的な記述で、本番分類と定期投稿は分類環境の分離まで止まっているため、この PR では文書どおりの運用が始まらないと解釈した。
+4. 足りなかった情報・検証手段: 抽出の `rules_version` は digest・週次手順のどこからも検証されず、意味判定は rubric 版だけを見る形が現行の契約である。`rules_version` の不一致を digest が拒否すべきかは仕様に無く、現行どおり検証しないままにした。
+5. 改善案: `docs/agents/review-outcome-metrics.md` に extraction の `rules_version` と rubric 版の対応（どちらを何が検証するか）を書く節を足す。
+
+使ったスキル: implement-issue
+
+## 実装者メモ（digest 側 round 2・archive shim）
+
+対象 head: 97c915f1b3c35aec4e87449a9c2b20ffe727f20e（署名なし。理由は round 3 のメモを参照）
+
+1. 詰まった箇所: なし。hatai の決定（2026-12-19 23:58 JST、Issue #1111 のコメント）どおり、(a) schema 3 分類を archive が通す最小限の shim をこの PR に入れ、週次手順の outcomes の写し取り・照合の記述を PR-B 前提の予定の記述に調整し、小さい指摘 3 件を併せて直した。
+2. 曖昧だった文: 「週次手順の outcomes の写し取り・照合の記述を『PR-B で有効になる』予定の記述に調整する」（決定コメント）
+3. 仮定と解釈: 調整は写し取り・照合を実効のある手順として残したまま注記を足すのではなく、現行で実効の無い outcomes の写し取り・照合の記述それぞれを「PR-B で有効になる予定の記述」と明示し、実効の記述からは outcomes を外す形と解釈した。現行の週次機械記録は outcomes を保存しない（`machine_week` が落とす）ため、復元される分類は outcome を持たず、outcomes を持つ抽出の週は digest が schema 不一致で止まる。よって再開経路は PR-B まで outcomes を持つ週には使えないことを明記した。outcome の archive 保存・復元は決定どおり PR-B の範囲のままとし、shim は `classification_rows` の schema 受け入れを (2, 3) に広げるだけに留めた。
+4. 足りなかった情報・検証手段: pullfrog が挙げた fail-closed 分岐のうち、`outcome_rubric_version` の `true`・`1.0` 素通しは実際の欠陥だったため digest 側を厳格化し（整数かつ bool でない 1 のみ受け入れ）、重複 outcome 判定・不正な `cause_prs`（bool・負数）・空白 `basis`・非整数の rubric 版・不正な `merged_pr_count`（負数・bool）の拒否を試験に固定した。schema 3 分類が archive・candidates・measurements・読み取り専用 archive を止めないことも試験に固定した。
+5. 改善案: PR-B で outcome の archive 保存・復元を実装するとき、週次手順の PR-B 予定の記述を実効の記述に戻し、復元分類が schema 3 を保つことを試験で固定する。
+
+使ったスキル: implement-issue
+
+## 実装者メモ（digest 側 round 3・#1149 着地後の main 取り込み）
+
+対象 head: 1f00f9e1c64b8f85545b29d3bd2ff0b3490145cb（署名なし。merge commit を含む混合範囲のため再署名スキップ）
+
+1. 詰まった箇所: なし。PR #1149 が main にマージされ conflict になったため、決定（「後にマージする側で解消する」）どおりこのブランチで解消した。
+2. 曖昧だった文: 「後にマージする側で解消する」（hatai の決定コメント、Issue #1111、2026-12-19 23:58 JST）
+3. 仮定と解釈: `scripts/review-improvement` は自動マージで両立した（#1149 の fd 基点の構造と repo 境界の検査を保ちつつ、この PR の `classification_rows` の schema (2, 3) 受け入れも残る）。`docs/worklogs/issue-1111.md` の add/add は main（#1149 側）を正史として先に置き、このブランチの digest 側メモをあとに連結した。落とした側は無い。outcome の archive 保存・復元は #1149 側にも無く、PR-B の範囲のまま変わらないことを確かめた。
+4. 足りなかった情報・検証手段: 作業用の `/tmp/pelway-1140` の worktree が /tmp の掃除で消えていた。コミットはオブジェクトストアに残っていたため `git worktree prune` と再 add で復元し、ロスは無かった。round 2 のコミット `97c915f1b` は author メールの id を誤って `219542741+pelway-dev[bot]@users.noreply.github.com` とした（正しくは `354990214+pelway-dev[bot]@users.noreply.github.com`）ため、agent-gh-resign が再現を拒否し、署名なしのまま残っている。単一コミットの範囲だったため正しいメールなら署名付きにできた。force push は打てないため、この round のサマリーと PR に明記する。
+5. 改善案: `docs/agents/implement-issue-details.md` のコミット手順に、App のメールアドレスを `scripts/agent-gh-resign` の対象 App 表示か git log の既存コミットから確かめてから使う一文を足す。`/tmp` の worktree は掃除されうるため、長期の作業はホーム直下か定期的にコミットを積む運用にする注意を足す。
+
+使ったスキル: implement-issue
+
+## 実装者メモ（digest 側・レビュー対応 round 1）
+
+対象 head: 確定後に記入
+
+1. 詰まった箇所: なし。codex review 6424931369 の must-fix 7 件はいずれも実在の欠陥で、退行検出のある試験を先に書いてから直した。judge の `cause_prs` が空の試験 fixture を最初に書いたとき、dual 用の分類を汚染した変数から写して fail したため、元の分類ファイルから読み直す形に直した。
+2. 曖昧だった文: must-fix「現行 schema では `outcomes` オブジェクトを必須にし、互換経路を実際の旧抽出に限る」
+3. 仮定と解釈: 「実際の旧抽出」は schema 2 で outcomes を持たない抽出と解釈し、schema 3 では outcomes オブジェクトを必須、schema 2 では outcomes の存在を不正入力として拒否する形に置いた。schema 2 で outcomes を持つ組み合わせは抽出器が生成したことがなく、fail-closed の契約に反する緩さになるため。同じ PR の重複確定は、指標ごとに（種別, PR）で一意化し、候補種別が判定と一致する行を詳細の表示に残すと置いた（`docs/agents/review-outcome-metrics.md` にも明記）。較正の `cause_prs` は、比較前の検証コマンドを足すのではなく、jq の投影から `// []` を外して配列そのものを比較する形に置いた。欠落・`null`・`false` は投影で `null` になり期待側の配列と必ず食い違うため、差分として検出され較正が止まる。必須フィールドの検証と同じ効果を比較そのものに持たせる方が手順が単純になると判断した。
+4. 足りなかった情報・検証手段: devin の round 1 レビューは投稿されないまま終了したため、指揮役の指示で codex の指摘だけに対応した。devin 側の観点が未確認のままである。
+5. 改善案: `scripts/review-digest` の入力検証はスクリプト横断で「整数かつ bool でない」の形が増えたため、共通のヘルパーに寄せると読みやすい。
+
+使ったスキル: implement-issue, receiving-code-review
