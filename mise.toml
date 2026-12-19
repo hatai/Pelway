@@ -423,7 +423,7 @@ dir = "{{config_root}}/client"
 usage = 'arg "<option>" help="追加する TypeScript compiler option"'
 run = 'node scripts/type-ratchet.ts --add="${usage_option?}"'
 
-# 整形・lint・型検査・試験。verify-static（CI の static ジョブ）から回す。
+# 整形・lint・文言検査・型検査・試験。verify-static（CI の static ジョブ）から回す。
 # 試験は electron を起動しないので、Electron の本体は取ってこない。
 [tasks."client:verify"]
 description = "client/ の整形・lint（bun lint）・型検査・文言検査・試験"

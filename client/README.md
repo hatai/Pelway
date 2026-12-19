@@ -51,7 +51,7 @@ typography の `--pw-type-*` は CSS の `font` shorthand なので、`font` プ
 ```bash
 mise run client:bootstrap   # 依存を入れる（Electron の本体は初めて起動したときに取ってくる）
 mise run client:dev         # Electron の開発版を起動する
-mise run client:verify      # 整形・lint・型検査・試験（mise run verify からも回る）
+mise run client:verify      # 整形・lint・文言検査・型検査・試験（mise run verify からも回る）
 ```
 
 `client/` の中で個別に回すときは次のとおり。

@@ -16,6 +16,19 @@ test.each([
     fixture(`<input aria-label="送信" placeholder="検索" title="検索" alt="説明" />`),
     ["jsx-attribute:送信", "jsx-attribute:検索", "jsx-attribute:検索", "jsx-attribute:説明"],
   ],
+  ["空の alt", fixture(`<img src={icon} alt="" />`), []],
+  ["式の空の alt", fixture(`<img src={icon} alt={""} />`), []],
+  ["spread の空の alt", fixture(`<img src={icon} {...{ alt: "" }} />`), []],
+  [
+    "条件の空の alt と文言",
+    fixture(`<img src={icon} alt={active ? "" : "説明"} />`, activeParam),
+    ["jsx-attribute:説明"],
+  ],
+  [
+    "spread の空の alt と文言",
+    fixture(`<img src={icon} {...(active ? { alt: "" } : { alt: "説明" })} />`, activeParam),
+    ["jsx-attribute:説明"],
+  ],
   [
     "テンプレートの静的な部分",
     "export function Fixture({ name }: { name: string }) { return <button aria-label={`${name}として送信`}>{`${name}として送信`}</button>; }",

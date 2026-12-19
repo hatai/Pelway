@@ -311,3 +311,17 @@
 5. 改善案: `docs/agents/implement-issue-details.md` の「積み上げ PR」に、既存 PR を分割前段として再利用するときは main の merge commit が再署名可能な push 範囲に入るかを先に確かめる一行を足す。
 
 使ったスキル: `.agents/skills/implement-issue`、`.agents/skills/write-pull-request`、brainstorming（repo 外。手順の根拠にはしない）
+
+## 失敗の筋の見直し（round 13）
+
+- 失敗の筋: 装飾画像を読み上げ対象から外す空の `alt` をべた書きと同じ診断にすると、正しい `<img src={icon} alt="" />` でも `client:verify` が失敗する
+  確かめ方: `client/scripts/ui-text-check.test.ts` に直接指定・式・インライン spread の空の `alt` を許容する試験と、同じ経路で文言入りの `alt` を残す試験を足し、前の head で落ちることと修正後に通ることを確かめる
+- 失敗の筋: `client:verify` の短い一覧から文言検査が抜けると、利用者は `client/README.md` の詳細な説明を読むまで文言検査が自動検査に入ることを追えない
+  確かめ方: `client/README.md` の使い方と `mise.toml` の `client:verify` の注記に文言検査を入れ、実際の `run` の並びと同じ順序にする
+
+## 失敗の筋（round 13 の最終）
+
+- 失敗の筋: 空の `alt` を診断すると装飾画像の正しい指定まで失敗にし、逆に空の `alt` の判別を全属性へ広げると `aria-label` などの空文字まで見逃す
+  確かめ方: `client/scripts/ui-text-check.ts` では `alt` の空文字だけを除外し、`client/scripts/ui-text-check.test.ts` の `空の alt`・`式の空の alt`・`spread の空の alt` は診断なし、`条件の空の alt と文言`・`spread の空の alt と文言` は文言入りの方だけを診断する。`scripts/red-check e03d68732cb2783312a74ca68fa5c8a7f95e5240 --keep client/scripts/ui-text-check.test.ts -- bash -lc 'ln -s /home/hatai/.t3/worktrees/Pelway/agent-754-client-i18n-j-c5d4e8fd97a2722e/client/node_modules client/node_modules 2>/dev/null || true; cd client && bun test scripts/ui-text-check.test.ts'` は前の実装で 13 pass / 5 fail、修正後の `cd client && bun test scripts/ui-text-check.test.ts` は 18 pass / 0 fail だった
+- 失敗の筋: `client:verify` の短い一覧が実際の `run` とずれると、文言検査の有無を文書だけでは判断できない
+  確かめ方: `client/README.md` の `mise run client:verify` の注記と `mise.toml` の `client:verify` の注記がともに `整形・lint・文言検査・型検査・試験` になり、実行内容と同じ並びであることを確かめる

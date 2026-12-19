@@ -51,6 +51,9 @@ const hardcodedTexts: (expression: ast.AstNode) => string[] = (expression) => {
   return [];
 };
 
+const attributeHardcodedTexts = (attribute: string, expression: ast.AstNode): string[] =>
+  hardcodedTexts(expression).filter((text) => attribute !== "alt" || text !== "");
+
 const attributeName = (node: ast.AstNode): string | undefined => {
   const name = ast.isAstNode(node["name"]) ? node["name"] : undefined;
   return name?.type === "JSXIdentifier" && typeof name["name"] === "string" ? name["name"] : undefined;
@@ -70,10 +73,13 @@ const spreadAttributeTexts: (argument: ast.AstNode) => Array<{ node: ast.AstNode
     if (property.type === "SpreadElement") {
       return ast.isAstNode(property["argument"]) ? spreadAttributeTexts(property["argument"]) : [];
     }
-    const visible = USER_VISIBLE_ATTRIBUTES.has(ast.staticKeyText(property["key"], property["computed"]) ?? "");
-    if (property.type !== "Property" || !visible) return [];
+    const attribute = ast.staticKeyText(property["key"], property["computed"]);
+    if (property.type !== "Property" || attribute === undefined || !USER_VISIBLE_ATTRIBUTES.has(attribute)) return [];
     return ast.isAstNode(property["value"])
-      ? hardcodedTexts(property["value"]).map((text) => ({ node: property["value"] as ast.AstNode, text }))
+      ? attributeHardcodedTexts(attribute, property["value"]).map((text) => ({
+          node: property["value"] as ast.AstNode,
+          text,
+        }))
       : [];
   });
 };
@@ -82,6 +88,11 @@ export function scanUiText(fileName: string, sourceText: string): Issue[] {
   const issues: Issue[] = [];
   const addExpressions = (node: ast.AstNode, kind: Issue["kind"]): void => {
     for (const text of hardcodedTexts(node)) issues.push(issue(sourceText, fileName, node, kind, text));
+  };
+  const addAttributeExpressions = (attribute: string, node: ast.AstNode): void => {
+    for (const text of attributeHardcodedTexts(attribute, node)) {
+      issues.push(issue(sourceText, fileName, node, "jsx-attribute", text));
+    }
   };
 
   ast.walkAst(ast.parseSource(fileName, sourceText), (node, parent) => {
@@ -92,12 +103,13 @@ export function scanUiText(fileName: string, sourceText: string): Issue[] {
     }
     const bodyContainer = node.type === "JSXExpressionContainer" && parent?.type !== "JSXAttribute";
     if (bodyContainer && ast.isAstNode(node["expression"])) addExpressions(node["expression"], "jsx-text");
-    if (node.type === "JSXAttribute" && USER_VISIBLE_ATTRIBUTES.has(attributeName(node) ?? "")) {
+    const attribute = node.type === "JSXAttribute" ? attributeName(node) : undefined;
+    if (node.type === "JSXAttribute" && attribute !== undefined && USER_VISIBLE_ATTRIBUTES.has(attribute)) {
       const value = ast.isAstNode(node["value"]) ? node["value"] : undefined;
       if (value?.type === "Literal" && typeof value["value"] === "string") {
-        issues.push(issue(sourceText, fileName, value, "jsx-attribute", value["value"]));
+        addAttributeExpressions(attribute, value);
       } else if (value?.type === "JSXExpressionContainer" && ast.isAstNode(value["expression"])) {
-        addExpressions(value["expression"], "jsx-attribute");
+        addAttributeExpressions(attribute, value["expression"]);
       }
     }
     if (node.type === "JSXSpreadAttribute" && ast.isAstNode(node["argument"])) {
