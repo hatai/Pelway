@@ -74,3 +74,15 @@ Issue #570 は調査 Issue で、成果物は調査報告 `docs/research/sandbox
 - 失敗の筋: 報告書の「重さ」の根拠が、証拠の確度と食い違う（データ損失が起きていないと断定する）。
   確かめ方: ``grep -n '^- 重さ' docs/research/sandbox-host-exec-paths.md`` の行に「データ損失は確認されていない」とあること
 - round 3 の「公開版に、未対処の問題を試す手がかりになる具体的な記述、または README の追加行より細かく調査対象を絞り込む記述が残る」「報告書の「頻度」が、観点ごとの 4 語の分類と計測した範囲の記載を欠く」「報告書の「結論」が、観測・推定・未確認の区別を失う」「報告書の「修正案」が、方式変更による解消を断定する」「この本文の確認方法が、修正後の報告書と食い違う」「作業ログが review-pr 手順 2 の条件を満たさない」と、実装前の 2 件は round 4 でも残る（確かめ方はそれぞれ同じ）
+
+## 実装者メモ（round 4）
+
+対象 head: abcf83102a46a586f539ee94549799d808c233ec
+
+1. 詰まった箇所: 手順 6: ローカルの `mise run verify` が `scripts/tests/conductor-rebuild.test.sh` の 1 ケースだけで終了コード 1 になった（load average 13〜15のとき）。差分は文書だけで、同じ試験は単独で実行すると通ったため、同じコミットでやり直して通った。round 3 でも同じ試験が 9 ケース落ちた
+2. 曖昧だった文: 「nit は、`pelway-review` のレビューの nit のうち行頭に `[文書のずれ]` の印があるものだけを一緒に直し、ほかの nit は直さない」（`.agents/skills/implement-issue/SKILL.md`「9. レビュー結果を処理する」）
+3. 仮定と解釈: 印の無い nit も直すと解釈した。開発リードが判断を委ねていて、作業ログに round 4 の記録を残すにはコミットが必要なため（選ばなかった解釈: PR 本文だけ直して head を前のままにする）。squash コミット本文は、PR 本文に指定する本文を書いて取り込み担当者が渡す形にした。マージはこの PR の作業では行わない
+4. 足りなかった情報・検証手段: 取り込み時にコミット本文を渡し忘れたことを検知する仕組みが手順書に無く、PR 本文の注意書きでしか担保できない。`scripts/tests/conductor-rebuild.test.sh` が負荷時に揺れることの記録は `docs/worklogs/bugs/verify-flaky-script-tests/report.md` に無い
+5. 改善案: `.agents/skills/command-team/SKILL.md`の「マージ」に「公開範囲を絞った PR を squash で取り込むときは、コミットメッセージを集める既定の本文を使わず、`--body-file` で絞った本文を明示指定する」を足す
+
+使ったスキル: `.agents/skills/implement-issue`、`.agents/skills/write-pull-request`、`receiving-code-review`
