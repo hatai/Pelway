@@ -26,7 +26,7 @@ lockfile = true
 # 試行で不採用になったときは、この 2 つを components と mise.lock から外して戻す。
 # 1.99.1 は rig-core 0.46 の MSRV（1.97.1）を満たす版（ADR 0008、#95）。
 rust = { version = "1.100.1", mr_boxington = true, components = ["rustfmt", "clippy", "llvm-tools", "rust-analyzer", "rust-src"] }
-mr-boxington = "v2.2.0"
+mr-boxington = "v2.4.0"
 hk = "2.17.0"
 fnox = "v1.53.0"
 pitchfork = "2.39.0"
