@@ -104,3 +104,15 @@
 5. 改善案: 積み上げ PR の pr-size の測り方を、最初の push の前に確かめる手順へ早く移すとよい。
 
 使ったスキル: implement-issue, typescript-best-practices, principle-type-system-discipline
+
+## 実装者メモ（PR 3 round 2）
+
+対象 head: 0d39adf1960ea182f354dab9b11930061e40e7ef
+
+1. 詰まった箇所: `client/packages/core/src/input.test.ts`: 両レビューが指摘した Composing Escape の抜けは、実装 `input.ts` が開いているメンション一覧の操作を除く変換中のキーを既に `Action.None` にしていたため製品コードの修正では起こせず、試験強化だけになった。1 回目の `mise run verify` は `i-slint-compiler` の fingerprint 作成に失敗するこの環境の flake で 27.76s に落ち、再実行で通った。
+2. 曖昧だった文: 「(b) 入力のキーの扱いが、変換中（`isComposing`）の Enter・Esc を送信・取り消しにしない → 該当の試験」（Issue #752 の分割計画の PR 3）
+3. 仮定と解釈: 「送信・取り消しにしない」は、開いているメンション一覧の Esc（`DismissMentionList`）を例外に、閉じた `MessageInput` で `Send`、承認・決定ボタンで `Approve`・`Decide` にしない意味と読んだ。実装を複製して直す選択は取らず、公開 seam `onKey` の判定表を試験で固定した。
+4. 足りなかった情報・検証手段: 実装が既に正しいため通常の red が出せず、変換中の Escape を `Send`・`Approve`・`Decide` に返す一時 mutation と、DecisionButton だけ `Decide` に返す一時 mutation で、追加断言がそれぞれ fail になることを確かめて実装を復元した。
+5. 改善案: `docs/agents/implement-issue-details.md` の「テストが red にならないとき」に「レビューで既に正しい実装の抜け穴指摘を受けた round では、一時 mutation で追加試験の検出力を確かめ、結果を実装者メモに書く」を足す。
+
+使ったスキル: implement-issue、write-pull-request、typescript-best-practices、principle-type-system-discipline、tdd（seam: 公開関数 `onKey`）
