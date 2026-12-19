@@ -1,9 +1,11 @@
 ---
 name: review-pr
-description: "Use when a T3 thread is told to review a pull request (\"PR #N をレビュー\") as the AI dev team's reviewer. Keywords: review PR, PR をレビュー, pelway-review, Approve, Request changes, must-fix, nit"
+description: "Internal role instructions. Do not invoke automatically. Use only when the exact skill name review-pr appears in the prompt."
 ---
 
 # Review PR
+
+このスキルは役割別スキルである。プロンプトで名前を指されたときだけ使う。名前を指されたら `.agents/skills/review-pr/SKILL.md` を読んで適用する。Skill ツールで起動できない、または一覧に見えないランタイムでも、このファイルを読んで適用することが呼び出しの契約である。委託レビューでは、この入口の案内より取得元の固定を優先し、従う手順は GitHub API で解決した main の承認済みの版に限る。
 
 AI 開発チームのレビュー担当が、PR 1 本をレビューして GitHub に結果を投稿する手順。
 運用全体の仕様は `docs/superpowers/specs/agent-team.md`。

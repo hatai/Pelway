@@ -71,6 +71,7 @@ Skills and docs state facts only: rules, procedures, definitions, current state.
 
 ### Agent workflow
 
+- Invoke the role skills (`command-team`, `implement-issue`, `review-pr`, `verify-pelway`, and `investigate-bug`) only when the exact skill name appears in a user or thread prompt. Do not invoke them merely because a task matches their descriptions. When a skill is named, read and apply `.agents/skills/<name>/SKILL.md`; use the same procedure when the Skill tool is absent or cannot start it. When an active procedure references a section, follow that reference. Role-specific rules about where instructions are read from take precedence over this generic file-read contract; delegated reviews follow the approved `main` version rather than the worktree copy.
 - The report is saved under `docs/worklogs/bugs/<slug>/report.md`, and the Draft PR uses the branch `agent/investigate-<slug>`.
 - Implementer memos go in `docs/worklogs/issue-<N>.md`.
 - Each `.claude/skills/<name>` is a symlink to `.agents/skills/<name>`.
