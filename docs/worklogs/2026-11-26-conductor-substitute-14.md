@@ -317,7 +317,7 @@
 
 - **#633**: 中断理由は手順どおりの停止（round 3 must-fix 残 2 件・round 4 は hatai 例外判断）。`needs-human` 済み・ラベル整理済み。再開は人間判断後
 - **#333 / PR #560**: impl は「残るゲートは QA」で completed。両 approve・必須チェックは head `7c3afaf9` で pass（pr-size は例外）。ただし QA は旧 sha `6b284862` で、head には main 取り込み以外に r9 nit 修正等のブランチコミットあり → クリーン取り込み経路は使えず現 head の QA が必要。送信滞留のため impl 起床を待たず、指揮役が QA 委託 `qa-560-7c3afaf9`（opencode glm-5.3 low・worktree）を起動。pass で automerge 判定へ
-- **#670 / PR #679**: impl は人間起動スレッド f5ec6cd3（opencode glm-5.4）が `state: done`。head `d1c24a5e` で両 approve・必須チェック・QA pass 一致済み。ただし `needs-human`（QA 設定を実装 sandbox から読めた件の out-of-scope 判断待ち）のため automerge 対象外。`agent:working` を除去
+- **#670 / PR #679**: impl は人間起動スレッド f5ec6cd3（opencode glm-5.4）が `state: done`。head `d1c24a5e` で両 approve・必須チェック・QA pass 一致済み。ただし `needs-human`（非公開扱いのセキュリティ報告の判断待ち。詳細は公開用に伏字）のため automerge 対象外。`agent:working` を除去
 - リード作業: レビュー子スレッド 14 件 settle 済み（記録どおり）
 
 ## 巡回 43（12:55 JST・定期）
@@ -481,7 +481,7 @@
   - 委託記録: codex=comment-7184156160・claude=comment-7184156672
   - codex r4: `mcp:3a483c27-…`（codex_review/gpt-6.2-sol reasoningEffort=high・branch `review/730-4`・run=7184156160・security=yes・Guard 付き・auto-accept-edits）
   - claude r4: `mcp:14084a66-…`（claude_review/claude-opus-5-5 effort=high・branch `review/730-c4`・run=7184156672・security=yes・Guard 付き・auto-accept-edits）
-- **#679/#670**: 停止箇所 = `needs-human`（Issue #670 に付与・実装 sandbox から QA 設定が読めた件の hatai 判断待ち）。head `d1c24a5e` で両 approve・必須 checks・QA pass は一致済みで、automerge 未付与が唯一の停止理由
+- **#679/#670**: 停止箇所 = `needs-human`（Issue #670 に付与・非公開扱いのセキュリティ報告の hatai 判断待ち。詳細は公開用に伏字）。head `d1c24a5e` で両 approve・必須 checks・QA pass は一致済みで、automerge 未付与が唯一の停止理由
 - **旧スレッド settle 可否**: 0073aff7（#678 旧担当）= worktree clean・全コミット push 済み（origin より behind のみ）→ settle 可。f5ec6cd3（#679 担当・state done）= worktree clean・origin と一致 → settle 可。cb1a1122（#665）= **settle 不可**: 未 push 5 コミット（CI 修正本体・merge `96299227`）が worktree にのみ存在し、#685（agent-gh-resign 不具合・OPEN）解消まで再 push 保留の conductor-hold 指示が PR #665 に記録済み
 
 ## 巡回 79（15:15 JST・定期）

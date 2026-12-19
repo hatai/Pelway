@@ -371,7 +371,7 @@
 ## 巡回 42b（受信箱起床・00:30 JST）
 
 - #670 impl 最終報告 `state: done`（head d1c24a5e・レビュー 9 approve・memo 同梱）— GitHub 実値と一致
-- **out-of-scope セキュリティ報告**: 実装者メモ round 9 item 4 に「~/.config/pelway-agent-qa/fnox.toml が実装 sandbox から `fnox list` で読める」との記載。QA 合格偽装でマージ条件を迂回できるおそれ。実装者は sandbox read-deny 確認とメモからの除去を hatai の判断で要請 → #670 に needs-human 付与
+- **out-of-scope セキュリティ報告**: 非公開扱いの報告で、公開範囲と扱いの判断待ちがあった。詳細は公開用に伏字。実装者は必要な確認と記録の整理を hatai の判断で要請し、#670 に needs-human を付与
 - #679 は d1c24a5e のまま（QA pass 有効）。メモを削る判断なら新 head で QA 取り直し
 - offsets: inbox=1361・watch_log=6249
 
@@ -482,7 +482,7 @@
 
 ## 巡回 62（~02:05 JST）
 
-- 新着なし。待ち継続: #724 Devin 切替え判断・#671 人間 push・#670/#679 hatai admin マージ+fnox 露出の扱い
+- 新着なし。待ち継続: #724 Devin 切替え判断・#671 人間 push・#670/#679 hatai admin マージと安全上の報告の扱い（詳細は公開用に伏字）
 - offsets: inbox=1388・watch_log=6309
 
 ## 巡回 63（受信箱起床・~02:15 JST）

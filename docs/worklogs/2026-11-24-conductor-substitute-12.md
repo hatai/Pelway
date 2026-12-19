@@ -23,7 +23,7 @@
 - #664 impl: main merge+コンフリクト解消 push（bfac2940）→ claude r? 委託。codex は verify 緑後
 - #624 impl push（debd0ad9）→ claude+codex 再レビュー委託
 - #655 codex r2: CR・must-fix1（--dry-run の一意省略形で resign 抑止を回避可能）→ impl へ send で修正指示配信
-- #661 レビュー重複注意: ceaa4598 に claude 2 実行が競合（片方 approve 投稿・片方ガード終了）。未投稿分の分析は codex の must-fix に同意＋攻撃経路を詳述（/tmp 所有者が sshims 差し替え→PATH 経由で偽 fnox 実行→App 鍵読取）→ owner チェック必須の判断を補強。uid 65534 環境では手順停止を文書化する旨を指摘
+- #661 レビュー重複注意: ceaa4598 に claude 2 実行が競合（片方 approve 投稿・片方ガード終了）。未投稿分の分析は codex の must-fix に同意し、攻撃経路の詳細は公開用に伏字。owner チェック必須の判断を補強。uid 65534 環境では手順停止を文書化する旨を指摘
 - 巡回(19:37): #678 impl push(06dcc874・codex mf2 対応)・#680 impl push(83858edf・mf1 対応) → 各 claude 再委託（codex は checks 緑後）。#664 checks 全緑 → codex 委託。#663 approve×2 だが approve 内 [文書のずれ] nit で automerge 不可 → impl へ修正指示。#693（#689 の Draft PR）検出。#610 は approve×2@87256850・全緑だが DIRTY のまま impl 解消中
 - 誤配信メモ: #663 nit 指示を最初 #661 レビュースレッド(463295bd)へ誤送信 → 正しい impl スレッド(291aa397)へ送り直し済み。誤送信側はレビュー指示と無関係の queue メッセージのため影響軽微と判断
 - #663 claude r2 approve@639b4078（nit 指摘は codex と同じ 394/403）。注意喚起: nit-only round は round2+round4 で通算2回との数え → impl が「止まる条件」(通算3回目不可)で止まる可能性あり → 止まったら hatai 例外案件
@@ -121,7 +121,7 @@
 - #678/#661: impl 自己委託 claude 実行中（e5ca158a/c302ad44）
 - QA #610/#663/#664/#693: 未着・実行継続
 - #661: claude approve@c302ad44（impl 自己委託・nit 未印のみ）。codex は impl 自前の 23:50 JST スケジュールタスクで再委託 → 指揮役の委託不要
-- 記録（非公開・報告のみ）: main scripts/red-check:73,113 が /tmp 直下 mktemp -d worktree で MISE_CEILING_PATHS なし → 信頼なし mise.toml を読みうる（out-of-scope。#661 マージ後に Issue 化を検討）
+- 記録（非公開・報告のみ）: 非公開扱いのセキュリティ報告があった。詳細は公開用に伏字。人間の判断待ちとして記録だけ残した（out-of-scope）
 - #678 claude approve@e5ca158a + 文書ずれ nit（runbook:410）→ impl 対応見込み。codex 23:38 後
 - #624 claude r4 CR: pull/push の -- 停止例外を fetch/ls-remote 限定に → impl 配信（806daeaf）
 - #655 41134cf 全緑 → claude r6 委託（e839f2d1）。#678 impl が文書ずれ nit 対応 9a030a05 push
@@ -132,10 +132,10 @@
 - #678: 9a030a05 checks 走行中
 - QA #610/#663/#664/#693: 未着・実行継続（確認要: タスク生存を次巡回で task_status 点検）
 - #678 impl: 9a030a05・遅延委託を自己スケジュール（claude 21:35 JST・codex 23:45 JST）→ 指揮役委託不要
-- 記録（非公開・報告のみ）: conductor-watch.sh:34-35 移行 cp が正規パス dangling symlink を辿る（host 権限書き込み）・:201 json.load が symlink/FIFO ブロック — main 側既存問題・Issue 化候補
+- 記録（非公開・報告のみ）: 非公開扱いのセキュリティ報告があった。詳細は公開用に伏字。既存問題の扱いとして、公開可否の判断を待った
 - #624 impl が r4 対応を 69641270 push（pull --upload-pack を実機実測）・checks 走行中
 - #655 claude r6 approve@41134cf・文書ずれ nit（--en デッドコード枝・memo --e 誤記）を impl 配信（15d007f6）
-- 記録（非公開）: agent-gh-resign:121,183 の git fetch -q "$remote" が -- 無し → "-"始まり remote 名でコマンド実行経路（main 既存・@{u} から到達）
+- 記録（非公開）: 非公開扱いのセキュリティ報告があった。詳細は公開用に伏字。関連経路の扱いは人間の判断待ちとした
 - 巡回 21:45: #655 impl が 1efae642 push（nit 対応）・checks 走行中。#678 impl 遅延委託発火確認待ち
 - #624 69641270 全緑 → claude r5 委託（b7151674）
 - #655 impl r7 完了（1efae642・実機裏付け済み）→ checks 緑で claude r7 委託
