@@ -12,7 +12,7 @@
       "@octanejs/electron": "0.0.71",
       "@octanejs/testing-library": "0.1.93",
       "@testing-library/dom": "10.4.2",
-      "@tsrx/oxc": "0.25.0",
+      "@tsrx/oxc": "0.26.0",
       "@types/bun": "1.4.5",
       "bun": "1.4.5-canary.20261215.1",
       "electron": "45.7.0",
