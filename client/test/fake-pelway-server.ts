@@ -10,7 +10,7 @@ export const DEMO_CHANNEL_ID = "ch-demo-anken-b";
 
 export const MEMBER_KINDS: readonly MemberKind[] = ["human", "bot", "external_agent", "external_tool"];
 
-/** 要求本文の上限（UTF-8 のバイト長）。実サーバーの `MAX_BODY_BYTES`（64 KiB）と同じ。超えたら 413。 */
+/** 要求本文の上限（UTF-8 のバイト長）。実サーバーの `MAX_BODY_BYTES`（64 KiB）と同じ。超えたら本文を読まずに 413。 */
 const MAX_BODY_BYTES = 64 * 1024;
 const MAX_U64 = 18_446_744_073_709_551_615n;
 
@@ -64,6 +64,20 @@ const notFound = () => json(404, { code: "not_found" });
 const methodNotAllowed = () => json(405, { code: "method_not_allowed" });
 const payloadTooLarge = () => json(413, { code: "payload_too_large" });
 const utf8Bytes = (text: string) => new TextEncoder().encode(text);
+/**
+ * UTF-8 でのバイト長が `limit` を超えるか。バイト列は作らず、超えた時点で打ち切る。
+ * 生の対にならないサロゲートはワイヤで U+FFFD に置き換わるので、3 バイトと数える。
+ */
+function utf8LengthExceeds(text: string, limit: number): boolean {
+  let bytes = 0;
+  for (const char of text) {
+    const point = char.codePointAt(0) ?? 0;
+    bytes += point < 0x80 ? 1 : point < 0x800 ? 2 : point < 0x10000 ? 3 : 4;
+    if (bytes > limit) return true;
+  }
+  return false;
+}
+
 /**
  * 渡された文字列を、ワイヤに乗る本文に戻す。fetch は本文の文字列を UTF-8 で符号化して送り、そのとき生の
  * 対にならないサロゲートは U+FFFD に置き換わる。実サーバーは置き換わった本文を受け取るので、偽サーバーも同じにする。
@@ -154,11 +168,13 @@ function pageParams(request: RecordedRequest): PageParams | undefined {
 const hasLoneSurrogate = (text: string) => /[\uD800-\uDFFF]/u.test(text);
 
 /**
- * 同じオブジェクト内に同じキーが 2 回あるか。実サーバーの `PostMessageRequest` へのデシリアライズは重複した
- * フィールドを拒むが、`JSON.parse` は後の値で上書きするので、字面を走査する。受けるのは `JSON.parse` が
- * 受け付けた JSON だけなので、構文の検査はしない。キーはデコードして比べる（`"\u0062ody"` は `"body"` と同じ）。
+ * 投稿本文の JSON の字面を、入れ子には入らずに先頭のオブジェクトだけ走査し、`JSON.parse` が隠す 2 つを調べる。
+ * `duplicate` は同じキーが 2 回あること（実サーバーの `PostMessageRequest` は重複フィールドを拒む。
+ * キーはデコードして比べる）。`nested` は値がオブジェクトか配列であること（契約の値は文字列か null だけなので、
+ * 実サーバーでは型違いの 400）。受けるのは `JSON.parse` が受け付けた JSON だけなので、構文の検査はしない。
+ * 再帰しないのは、深い入れ子でスタックを使い切って `fetch` が例外になるのを防ぐため（実サーバーは深い入れ子でも 400）。
  */
-function hasDuplicateKey(text: string): boolean {
+function scanPostBody(text: string): "ok" | "duplicate" | "nested" {
   let pos = 0;
   const skipSpace = () => {
     while (/\s/.test(text[pos] ?? "")) pos++;
@@ -171,38 +187,31 @@ function hasDuplicateKey(text: string): boolean {
     pos++;
     return JSON.parse(text.slice(start, pos)) as string;
   };
-  const visitValue = (): boolean => {
+  skipSpace();
+  // 先頭がオブジェクトでなければ、あとの isRecord の検査が 400 にする。
+  if (text[pos] !== "{") return "ok";
+  const seen = new Set<string>();
+  pos++;
+  for (skipSpace(); text[pos] !== "}"; skipSpace()) {
+    const key = readString();
+    if (seen.has(key)) return "duplicate";
+    seen.add(key);
     skipSpace();
-    const closer = text[pos] === "{" ? "}" : text[pos] === "[" ? "]" : undefined;
-    if (closer === undefined) {
-      if (text[pos] === '"') readString();
-      else pos += /^[^,}\]\s]+/.exec(text.slice(pos))?.[0].length ?? 0; // 数値・true・false・null
-      return false;
-    }
-    const seen = new Set<string>();
+    pos++; // コロン
+    skipSpace();
+    if (text[pos] === "{" || text[pos] === "[") return "nested";
+    if (text[pos] === '"') readString();
+    else pos += /^[^,}\]\s]+/.exec(text.slice(pos))?.[0].length ?? 0; // 数値・true・false・null
+    skipSpace();
+    if (text[pos] !== ",") break;
     pos++;
-    for (skipSpace(); text[pos] !== closer; skipSpace()) {
-      if (closer === "}") {
-        const key = readString();
-        if (seen.has(key)) return true;
-        seen.add(key);
-        skipSpace();
-        pos++; // コロン
-      }
-      if (visitValue()) return true;
-      skipSpace();
-      if (text[pos] !== ",") break;
-      pos++;
-    }
-    pos++; // 閉じ括弧
-    return false;
-  };
-  return visitValue();
+  }
+  return "ok";
 }
 
 /**
  * 投稿の本文（実サーバーの PostMessageRequest）。JSON でない・オブジェクトでない・未知のフィールド・型違い・
- * 同じフィールドの重複・対にならないサロゲートのエスケープは undefined。
+ * 値の入れ子・同じフィールドの重複・対にならないサロゲートのエスケープは undefined。
  */
 function parsePostBody(rawBody: string | null): PostMessageRequest | undefined {
   if (rawBody === null) return undefined;
@@ -212,7 +221,7 @@ function parsePostBody(rawBody: string | null): PostMessageRequest | undefined {
   } catch {
     return undefined;
   }
-  if (!isRecord(value) || hasDuplicateKey(rawBody)) return undefined;
+  if (!isRecord(value) || scanPostBody(rawBody) !== "ok") return undefined;
   if (Object.keys(value).some((key) => key !== "client_msg_id" && key !== "body" && key !== "thread_root"))
     return undefined;
   const clientMsgId = value["client_msg_id"];
@@ -311,8 +320,6 @@ export function createFakePelwayServer(): FakePelwayServer {
   };
 
   const serve = async (request: RecordedRequest): Promise<Response> => {
-    // 実サーバーは read_request で、経路・ヘッダー・本文の検査より先に本文のバイト長の上限を判定する。
-    if (request.rawBody !== null && utf8Bytes(request.rawBody).length > MAX_BODY_BYTES) return payloadTooLarge();
     if (/^\/v1\/workspaces\/[^/]+\/channels$/.test(request.path)) {
       if (request.method !== "GET") return methodNotAllowed();
       if (actorOf(request) === undefined) return badRequest();
@@ -333,6 +340,9 @@ export function createFakePelwayServer(): FakePelwayServer {
   };
 
   const fetch: FetchLike = async (input, init) => {
+    // 実サーバーの read_request は本文を読む前に Content-Length で上限を判定し、経路の処理より先に 413 を返す。
+    // 偽サーバーも上限を超えた本文は、ワイヤへの変換・JSON の解析・要求履歴への保持をせずに 413 を返す。
+    if (typeof init?.body === "string" && utf8LengthExceeds(init.body, MAX_BODY_BYTES)) return payloadTooLarge();
     const url = new URL(input);
     const rawBody = typeof init?.body === "string" ? toWireBody(init.body) : null;
     let body: unknown = null;

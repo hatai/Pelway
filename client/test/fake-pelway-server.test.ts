@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import type { StoredMessage } from "@pelway/contracts";
 import {
   DEMO_CHANNEL_ID,
@@ -142,7 +142,7 @@ describe("偽の Pelway サーバー", () => {
     expect(stored.thread_root).toBeNull();
   });
 
-  test("POST の本文は 64 KiB まで。超えたらヘッダーと本文の検査より先に 413 で拒み、保存しない", async () => {
+  test("POST の本文は 64 KiB まで。超えたら本文を解析も保持もせずに 413 を返し、保存しない", async () => {
     const server = createFakePelwayServer();
     const atLimit = postBodyOfBytes(MAX_BODY_BYTES, "c-limit");
     expect(utf8Length(atLimit)).toBe(MAX_BODY_BYTES);
@@ -150,15 +150,42 @@ describe("偽の Pelway サーバー", () => {
 
     // 上限を超える投稿には別の client_msg_id を使い、冪等の照合（409）ではなく保存して 200 を返す筋を見えるようにする。
     const tooLarge = [413, { code: "payload_too_large" }] as const;
-    expect(await code(await post(server, postBodyOfBytes(MAX_BODY_BYTES + 1, "c-over"), MEMBER))).toEqual(tooLarge);
-    // 実サーバーは本文を読む前に Content-Length で判定する。ヘッダーが欠けていても 400 ではなく 413。
-    expect(await code(await post(server, postBodyOfBytes(MAX_BODY_BYTES + 1, "c-over"), {}))).toEqual(tooLarge);
+    const over = postBodyOfBytes(MAX_BODY_BYTES + 1, "c-over");
+    const parse = spyOn(JSON, "parse");
+    expect(await code(await post(server, over, MEMBER))).toEqual(tooLarge);
+    // 実サーバーは本文を読む前に Content-Length で判定する。偽サーバーも上限を超えた本文は解析も保持もしない。
+    expect(parse).not.toHaveBeenCalledWith(over);
+    parse.mockRestore();
+    // ヘッダーが欠けていても 400 ではなく 413。
+    expect(await code(await post(server, over, {}))).toEqual(tooLarge);
     // 上限は文字数ではなく UTF-8 のバイト長で数える（「あ」は 3 バイト）。
     const multibyte = JSON.stringify({ client_msg_id: "c-wide", body: "あ".repeat(22_000), thread_root: null });
     expect(multibyte.length).toBeLessThan(MAX_BODY_BYTES);
     expect(utf8Length(multibyte)).toBeGreaterThan(MAX_BODY_BYTES);
     expect(await code(await post(server, multibyte, MEMBER))).toEqual(tooLarge);
+    // 上限を超えた 3 要求は要求履歴に残らない。残るのは上限ちょうどの 1 件だけ。
+    expect(server.requests).toHaveLength(1);
     expect(server.messages).toHaveLength(4);
+  });
+
+  test("POST の本文の値が入れ子（オブジェクトや配列）なら 400 で保存しない。64 KiB までの深い入れ子でも fetch は例外にならない", async () => {
+    const server = createFakePelwayServer();
+    const nest = (depth: number) => `${"[".repeat(depth)}${"]".repeat(depth)}`;
+    const bad = [
+      '{"client_msg_id":"c-1","body":{"body":"x"},"thread_root":null}',
+      '{"client_msg_id":"c-1","body":"本文","thread_root":["msg-1"]}',
+      '{"client_msg_id":["c-1"],"body":"本文","thread_root":null}',
+      `{"client_msg_id":"c-1","body":${nest(32_700)}}`,
+      `{"client_msg_id":"c-1","body":"本文","thread_root":${nest(32_700)}}`,
+    ];
+    for (const rawBody of bad) {
+      expect(utf8Length(rawBody)).toBeLessThanOrEqual(MAX_BODY_BYTES);
+      expect(await code(await post(server, rawBody, MEMBER))).toEqual(BAD_REQUEST);
+    }
+    expect(server.messages).toHaveLength(3);
+    // 値の文字列に括弧があっても入れ子ではない。
+    const withBrackets = await post(server, '{"client_msg_id":"c-2","body":"[[[x]]]","thread_root":null}', MEMBER);
+    expect((await posted(withBrackets)).body).toBe("[[[x]]]");
   });
 
   test("POST の本文に同じフィールドが複数回あるか、対にならないサロゲートのエスケープがあるときは 400 で保存しない", async () => {
