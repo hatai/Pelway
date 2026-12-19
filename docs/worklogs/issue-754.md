@@ -337,3 +337,15 @@
   確かめ方: `mise.toml`・`client/README.md`・`docs/adr/0014-desktop-client-electron.md`・`docs/client-ui-testing.md` が `bun scripts/i18n-check.ts` を `bun check` の前に置き、ルートの `mise run verify` が exit 0 で終わることを確かめる
 - 失敗の筋: 積み上げ PR の境界を誤ると、PR B-2 に PR B-1 の UI 文言検査を重複して実装する、または親 PR の差分を行数へ数える
   確かめ方: PR B-2 の diff が i18n カタログ検査・カタログ変更・文書の i18n 側修正に限られ、`bash scripts/pr-size.sh --base origin/agent/754b1-client-ui-text-check` が上限内であることを確かめる
+
+## 実装者メモ（round 12）
+
+対象 head: fc130674d8dd032eb9d91538c01610b4c3e425a4
+
+1. 詰まった箇所: 手順 6: `c7375651` の木をそのまま戻すと分割後に main へ入った client・ADR・`mise.toml` の更新を巻き戻すため、i18n 側のファイルだけを戻し、README・ADR・`docs/client-ui-testing.md`・`mise.toml` は現在の main と PR B-1 の記述に手で合わせた。
+2. 曖昧だった文: 「積み上げ PR では `bash scripts/pr-size.sh --base <親ブランチ>` で測る」（`docs/agents/implement-issue-details.md` の「積み上げ PR」）。
+3. 仮定と解釈: `<親ブランチ>` は push 済みの `origin/agent/754b1-client-ui-text-check` と解釈し、pre-push の `branch.agent/754b2-client-i18n-catalog-check.gh-merge-base` には `origin` を付けない `agent/754b1-client-ui-text-check` を、この push だけの `GIT_CONFIG_PARAMETERS` で渡した。PR #1177 は開いたまま残し、PR B-2 は新しい積み上げ PR にすると解釈した。
+4. 足りなかった情報・検証手段: 積み上げブランチの初回 push で `GIT_CONFIG_PARAMETERS` に入れる quoting の例が詳細文書に無かった。issue-752 の記録どおりキーと値全体を単一引用符で囲み、ゲートは base `origin/agent/754b1-client-ui-text-check` で `+555 / -15` を測って通った。
+5. 改善案: `docs/agents/implement-issue-details.md` の「積み上げ PR」に、git config を書かず `GIT_CONFIG_PARAMETERS` で `gh-merge-base` を渡す quoting 例を足す。
+
+使ったスキル: `.agents/skills/implement-issue`、`.agents/skills/write-pull-request`、brainstorming（repo 外。手順の根拠にはしない）
