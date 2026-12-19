@@ -4,17 +4,17 @@ Pelway のデスクトップアプリ（Electron）と、その画面（Octane�
 
 ## 構成
 
-| パス                         | 中身                                                                                                             |
-| ---------------------------- | ---------------------------------------------------------------------------------------------------------------- |
-| `apps/desktop/src/main/`     | Electron の main。窓、セキュリティの既定（`security.ts`）、同梱の資産を出す `pelway://app/`（`app-protocol.ts`） |
-| `apps/desktop/src/preload/`  | 画面に出す IPC の橋（`bridge.ts`）。`packages/contracts` で宣言したチャンネルだけを通す                          |
-| `apps/desktop/src/renderer/` | 画面の殻。CSP は `index.html` に書く                                                                             |
-| `packages/contracts/`        | IPC のチャンネルの一覧（`src/ipc.ts`）と、ワイヤ上の型（`src/wire.ts`）                                          |
-| `packages/core/`             | `pelway-client-core` を TypeScript に移したもの（契約・承認カードの状態機械・判断待ちの盤・入力キー判定）        |
-| `packages/ui/`               | 自前の UI 部品                                                                                                   |
-| `packages/tokens/`           | デザイントークンの正本 JSON を CSS 変数に写す変換と、画面用の CSS を作る生成スクリプト                           |
-| `packages/i18n/`             | ja・en の画面文言カタログと文言の取得                                                                            |
-| `test/`                      | `bun test` の前に読むもの（happy-dom と、Octane のコンパイラを通す bun のプラグイン）                            |
+| パス                         | 中身                                                                                                                                     |
+| ---------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| `apps/desktop/src/main/`     | Electron の main。窓、セキュリティの既定（`security.ts`）、同梱の資産を出す `pelway://app/`（`app-protocol.ts`）                         |
+| `apps/desktop/src/preload/`  | 画面に出す IPC の橋（`bridge.ts`）。`packages/contracts` で宣言したチャンネルだけを通す                                                  |
+| `apps/desktop/src/renderer/` | 画面の殻。CSP は `index.html` に書く                                                                                                     |
+| `packages/contracts/`        | IPC のチャンネルの一覧（`src/ipc.ts`）と、ワイヤ上の型（`src/wire.ts`）                                                                  |
+| `packages/core/`             | `pelway-client-core` を TypeScript に移したもの（契約・承認カードの状態機械・判断待ちの盤・入力キー判定）                                |
+| `packages/ui/`               | 自前の UI 部品                                                                                                                           |
+| `packages/tokens/`           | デザイントークンの正本 JSON を CSS 変数に写す変換と、画面用の CSS を作る生成スクリプト                                                   |
+| `packages/i18n/`             | ja・en の画面文言カタログと文言の取得                                                                                                    |
+| `test/`                      | `bun test` の前に読むもの（happy-dom と、Octane のコンパイラを通す bun のプラグイン）と、偽の Pelway サーバー（`fake-pelway-server.ts`） |
 
 `packages/contracts/src/generated/` には `pelway-contract` から ts-rs で書き出した契約型を置く。`mise run contract:typegen` で作り直す。
 
@@ -51,7 +51,7 @@ typography の `--pw-type-*` は CSS の `font` shorthand なので、`font` プ
 ```bash
 mise run client:bootstrap   # 依存を入れる（Electron の本体は初めて起動したときに取ってくる）
 mise run client:dev         # Electron の開発版を起動する
-mise run client:verify      # 整形・lint・型検査・試験（mise run verify からも回る）
+mise run client:verify      # 整形・lint・文言検査・型検査・試験（mise run verify からも回る）
 ```
 
 `client/` の中で個別に回すときは次のとおり。
@@ -59,6 +59,7 @@ mise run client:verify      # 整形・lint・型検査・試験（mise run veri
 ```bash
 bun fmt            # 整形する（検査だけなら bun fmt --check）
 node scripts/canary-bun.ts lint   # canary の bun lint（client:verify と同じ入口）
+bun scripts/ui-text-check.ts # JSX と利用者に見える属性のべた書き文言の検査
 bun check          # 型検査
 bun test           # 試験
 ```
@@ -68,6 +69,8 @@ lint を自動検査から呼ぶときは `bun run lint` を通さない。Bun �
 ## 画面の文言
 
 画面に出す文言は `packages/i18n` のカタログにキーで置き、`message(locale, key, values)` で引く。`packages/i18n/src/messages.ts` の Slint 由来の値は `crates/pelway-client-ui/i18n/{ja,en}/main.ftl` と同じで、画面で使うキーとの一致は `packages/i18n/src/slint-migration.test.ts` が検査する。文言を足すときは ja・en の両方へ同じキーと同じプレースホルダで入れ、画面か部品からそのキーを参照する。
+
+`mise run client:verify`（したがって `mise run verify`）は `bun scripts/ui-text-check.ts` を `bun check` と試験の前に実行し、`apps/desktop/src/renderer` と `packages/ui` での JSX の文言のべた書きと、文字列で書いた `aria-label`・`alt`・`placeholder`・`title` を検査する。
 
 ## 言語ごとの表示確認
 
