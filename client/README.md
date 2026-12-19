@@ -51,9 +51,9 @@ lint を自動検査から呼ぶときは `bun run lint` を通さない。Bun �
 
 画面に出す文言は `packages/i18n` のカタログにキーで置き、`message(locale, key, values)` で引く。`packages/i18n/src/messages.ts` の Slint 由来の値は `crates/pelway-client-ui/i18n/{ja,en}/main.ftl` と同じで、画面で使うキーとの一致は `packages/i18n/src/slint-migration.test.ts` が検査する。文言を足すときは ja・en の両方へ同じキーと同じプレースホルダで入れ、画面か部品からそのキーを参照する。キーは小文字・数字・ハイフンの区切りで書き、名前空間が要る固定文言はドットで区切る。
 
-main の通信基盤が先に公開した `connection.offline`・`channel.compose`・`channel.post` は、利用側の画面実装が入るまで未使用キー検査の例外にする。例外は `scripts/i18n-check.ts` の `PUBLIC_FIXED_TEXT_KEYS` に列挙したキーだけに限り、利用側が入ったキーは例外から外す。
+main の通信基盤が先に公開した `connection.offline`・`channel.compose`・`channel.post` は、利用側の画面実装がまだ無いためこの PR ではカタログから外し、Issue #333 の後続で利用箇所と一緒に戻す。
 
-`mise run client:verify`（したがって `mise run verify`）は次を検査する。
+`mise run client:verify`（したがって `mise run verify`）は `bun scripts/i18n-check.ts` と `bun scripts/ui-text-check.ts` を `bun check` と試験の前に実行し、次を検査する。
 
 - ja・en 間のキー差、空の文言、プレースホルダ差、ソース上の重複キー、未使用キー
 - `apps/desktop/src/renderer` と `packages/ui` での JSX の文言のべた書きと、文字列で書いた `aria-label`・`alt`・`placeholder`・`title`

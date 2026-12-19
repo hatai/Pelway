@@ -1,143 +1,117 @@
 import { expect, test } from "bun:test";
-import {
-  catalogKeysReferencedInSource,
-  duplicateKeysInSource,
-  placeholdersIn,
-  PUBLIC_FIXED_TEXT_KEYS,
-  validateCatalogs,
-} from "./i18n-check";
+import { mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { catalogKeysReferencedInSource, duplicateKeysInSource, placeholdersIn, validateCatalogs } from "./i18n-check";
+import { sourceFilesInRoots } from "./source-ast";
 
-test("重複キーを TypeScript のソースから見つける", () => {
-  const source = `
-export const ja = {
-  "rail-today": "今日",
-  "rail-today": "今日",
-};
-`;
-  expect(duplicateKeysInSource(source)).toEqual(["rail-today"]);
+const usedKeys = (source: string, keys = ["greeting-title", "rail-today", "real-key", "shadowed-key"]): string[] =>
+  [...catalogKeysReferencedInSource("fixture.tsx", source, new Set(keys))].sort();
+const failures = (catalogs: Parameters<typeof validateCatalogs>[0], usedKeys: string[] = []): string =>
+  validateCatalogs(catalogs, { usedKeys: new Set(usedKeys) }).join("\n");
+const pair = (key: string, ja: string, en: string): Parameters<typeof validateCatalogs>[0] => ({
+  ja: { [key]: ja },
+  en: { [key]: en },
 });
 
-test("片方の言語にしか無いキーを失敗にする", () => {
-  const failures = validateCatalogs(
-    {
-      ja: { "rail-today": "今日" },
-      en: {},
-    },
-    { usedKeys: new Set(["rail-today"]) },
-  );
-  expect(failures.join("\n")).toContain("en に無いキー");
-  expect(failures.join("\n")).toContain("rail-today");
+test.each([
+  ["直接", `export const ja = { "rail-today": "今日", "rail-today": "今日" };`, "rail-today"],
+  ["計算", `export const ja = { "app-name": "a", ["app-" + "name"]: "b" };`, "app-name"],
+])("%sキーの重複を TypeScript のソースから見つける", (_label, source, key) => {
+  expect(duplicateKeysInSource(`${source}\n`)).toEqual([key]);
 });
 
-test("プレースホルダの食い違いを失敗にする", () => {
-  const failures = validateCatalogs(
-    {
-      ja: { "rail-viewing-as": "{ $name }として表示" },
-      en: { "rail-viewing-as": "Viewing as { $user}" },
-    },
-    { usedKeys: new Set(["rail-viewing-as"]) },
-  );
-  expect(failures.join("\n")).toContain("プレースホルダ");
-  expect(failures.join("\n")).toContain("rail-viewing-as");
+test("解決できない計算キーとスプレッドをカタログで拒否する", () => {
+  expect(() => duplicateKeysInSource(`export const ja = { [key]: "a" };\n`)).toThrow("静的に解決できません");
+  expect(() => duplicateKeysInSource(`export const ja = { ...base, "app-name": "a" };\n`)).toThrow("スプレッド");
 });
 
-test("どこからも使われないキーを失敗にする", () => {
-  const failures = validateCatalogs(
-    {
-      ja: { "rail-today": "今日" },
-      en: { "rail-today": "Today" },
-    },
-    { usedKeys: new Set() },
-  );
-  expect(failures.join("\n")).toContain("使われていないキー");
-  expect(failures.join("\n")).toContain("rail-today");
+test("片方の言語にしか無いキー・プレースホルダ差・未使用キーを失敗にする", () => {
+  expect(failures({ ja: { "rail-today": "今日" }, en: {} }, ["rail-today"])).toContain("en に無いキー: rail-today");
+  expect(
+    failures(pair("rail-viewing-as", "{ $name }として表示", "Viewing as { $user }"), ["rail-viewing-as"]),
+  ).toContain("プレースホルダ");
+  expect(failures(pair("rail-today", "今日", "Today"))).toContain("使われていないキー: rail-today");
 });
 
-test("未使用の例外は通信基盤の固定文言 3 キーに限る", () => {
-  expect([...PUBLIC_FIXED_TEXT_KEYS].sort()).toEqual(["channel.compose", "channel.post", "connection.offline"]);
-});
-
-test("通信基盤が先に公開した固定文言キーだけは未使用の例外にする", () => {
-  const failures = validateCatalogs(
-    {
-      ja: { "connection.offline": "つながっていません", "rail-today": "今日" },
-      en: { "connection.offline": "Not connected", "rail-today": "Today" },
-    },
-    { usedKeys: new Set(), allowedUnusedKeys: new Set(["connection.offline"]) },
-  );
-  expect(failures.join("\n")).not.toContain("使われていないキー: connection.offline");
-  expect(failures.join("\n")).toContain("使われていないキー: rail-today");
+test("通信基盤の固定文言だったキーも未使用なら失敗にする", () => {
+  const catalogs = {
+    ja: { "connection.offline": "つながっていません", "channel.compose": "メッセージ", "channel.post": "投稿" },
+    en: { "connection.offline": "Not connected", "channel.compose": "Message", "channel.post": "Post" },
+  };
+  const output = failures(catalogs);
+  for (const key of ["connection.offline", "channel.compose", "channel.post"]) {
+    expect(output).toContain(`使われていないキー: ${key}`);
+  }
 });
 
 test("ドットで区切った安定IDを通し、空の区切りは失敗にする", () => {
-  const valid = validateCatalogs(
-    {
-      ja: { "connection.offline": "つながっていません" },
-      en: { "connection.offline": "Not connected" },
-    },
-    { usedKeys: new Set(["connection.offline"]) },
+  expect(failures(pair("connection.offline", "つながっていません", "Not connected"), ["connection.offline"])).toBe("");
+  expect(failures(pair("connection.", "つながっていません", "Not connected"), ["connection."])).toContain(
+    "キーの形が安定IDではありません: connection.",
   );
-  expect(valid).toEqual([]);
-
-  const invalid = validateCatalogs(
-    {
-      ja: { "connection.": "つながっていません" },
-      en: { "connection.": "Not connected" },
-    },
-    { usedKeys: new Set(["connection."]) },
-  );
-  expect(invalid.join("\n")).toContain("キーの形が安定IDではありません: connection.");
 });
 
-test("重複・言語差・プレースホルダ差・未使用が無いカタログを通す", () => {
-  const failures = validateCatalogs(
-    {
-      ja: { "rail-viewing-as": "{ $name }として表示" },
-      en: { "rail-viewing-as": "Viewing as { $name }" },
-    },
-    { usedKeys: new Set(["rail-viewing-as"]) },
+test("正しいカタログを通し、Fluent と同じ形のプレースホルダを読む", () => {
+  expect(failures(pair("rail-viewing-as", "{ $name }として表示", "Viewing as { $name }"), ["rail-viewing-as"])).toBe(
+    "",
   );
-  expect(failures).toEqual([]);
-});
-
-test("Fluent と同じ形のプレースホルダを読む", () => {
   expect([...placeholdersIn("{ $name }さんが{ $n }件を見ました")].sort()).toEqual(["n", "name"]);
 });
 
 test("カタログキーと同じ文字列の識別子だけでは使用に数えない", () => {
-  const used = catalogKeysReferencedInSource(
-    "fixture.tsx",
-    `export function Fixture() {
-  return <section aria-labelledby="greeting-title"><h1 id="greeting-title">見出し</h1></section>;
-}
-`,
-    new Set(["greeting-title"]),
-  );
-  expect(used.size).toBe(0);
+  const source = `export function Fixture() { return <section aria-labelledby="greeting-title"><h1 id="greeting-title">見出し</h1></section>; }\n`;
+  expect(usedKeys(source, ["greeting-title"])).toEqual([]);
 });
 
-test("文言取得の呼び出しで参照したキーだけを使用に数える", () => {
-  const used = catalogKeysReferencedInSource(
-    "fixture.tsx",
-    `import { message } from "@pelway/i18n";
-export function Fixture() {
-  return <p>{message(locale, "greeting-title")}</p>;
-}
-`,
-    new Set(["greeting-title", "rail-today"]),
-  );
-  expect([...used].sort()).toEqual(["greeting-title"]);
+test.each([
+  [
+    "直接呼び出し",
+    `import { message, text } from "@pelway/i18n";\nexport function Fixture() { return <p>{message(locale, "greeting-title")}{text(locale, "rail-today")}</p>; }\n`,
+    ["greeting-title", "rail-today"],
+  ],
+  [
+    "const のキー",
+    `import { message } from "@pelway/i18n";\nconst key = "real-key";\nexport function Fixture() { return <p>{message(locale, key)}</p>; }\n`,
+    ["real-key"],
+  ],
+  [
+    "named import の shadow",
+    `import { message } from "@pelway/i18n";\nfunction f(message: unknown) { message(locale, "shadowed-key"); }\nmessage(locale, "real-key");\n`,
+    ["real-key"],
+  ],
+  [
+    "namespace import の shadow",
+    `import * as i18n from "@pelway/i18n";\nfunction f(i18n: unknown) { i18n.message(locale, "shadowed-key"); }\ni18n.message(locale, "real-key");\n`,
+    ["real-key"],
+  ],
+])("参照解決: %s", (_label, source, expected) => {
+  expect(usedKeys(source)).toEqual(expected);
 });
 
-test("固定文言 API の呼び出しで参照したキーも使用に数える", () => {
-  const used = catalogKeysReferencedInSource(
-    "fixture.tsx",
-    `import { text } from "@pelway/i18n";
-export function Fixture() {
-  return <p>{text(locale, "connection.offline")}</p>;
-}
-`,
-    new Set(["connection.offline", "channel.compose"]),
-  );
-  expect([...used].sort()).toEqual(["connection.offline"]);
+test("message のキーが静的に解決できない参照形は失敗にする", () => {
+  const source = `import { message } from "@pelway/i18n";\nconst keys = { key: "real-key" };\nmessage(locale, keys.key);\n`;
+  expect(() => usedKeys(source)).toThrow("静的に解決できません");
+});
+
+test("走査では dist と node_modules を外し、通常の TypeScript ソースだけを返す", () => {
+  const root = mkdtempSync(join(tmpdir(), "pelway-i18n-scan-"));
+  writeFileSync(join(root, "keep.tsx"), "export {};\n");
+  writeFileSync(join(root, "skip.test.ts"), "export {};\n");
+  for (const directory of ["dist", "node_modules"]) {
+    mkdirSync(join(root, directory));
+    writeFileSync(join(root, directory, "generated.tsx"), "export {};\n");
+  }
+  expect(sourceFilesInRoots([root]).map((file) => file.split("/").at(-1))).toEqual(["keep.tsx"]);
+});
+
+test("走査ルートとファイルの symlink を拒否する", () => {
+  const root = mkdtempSync(join(tmpdir(), "pelway-i18n-scan-link-"));
+  writeFileSync(join(root, "target.tsx"), "export {};\n");
+  symlinkSync(join(root, "target.tsx"), join(root, "linked.tsx"));
+  expect(() => sourceFilesInRoots([root])).toThrow("symlink");
+
+  const realRoot = mkdtempSync(join(tmpdir(), "pelway-i18n-scan-real-"));
+  symlinkSync(realRoot, `${realRoot}-link`, "dir");
+  expect(() => sourceFilesInRoots([`${realRoot}-link`])).toThrow("symlink");
 });
