@@ -280,7 +280,7 @@ pulls.extend([
     outcome_pull(283, "2026-11-15T10:00:00Z", "外部の変更を元に戻す", body="other/tool-#153 より前の状態に戻す"),
     outcome_pull(284, "2026-11-15T11:00:00Z", "Revert external output", body="other/tool.#153 を rollback"),
     outcome_pull(285, "2026-11-15T12:00:00Z", "外部起因の入力の失敗を直す", body="other/tool-#158 の修正"),
-    outcome_pull(286, "2026-11-15T13:00:00Z", 'Revert "共通部品を変える (#258)"', body="Reverts hatai/Pelway#259"),
+    outcome_pull(286, "2026-11-15T13:00:00Z", 'Revert "共通部品を #256 の版に戻す (#258)"', body="Reverts hatai/Pelway#259"),
     outcome_pull(287, "2026-11-15T14:00:00Z", 'Revert "共通部品を変える"'),
     outcome_pull(273, "2026-11-13T10:00:00Z", "計測の置き方を変える"),
     outcome_pull(274, "2026-11-13T11:00:00Z", "作業記録の置き方を変える"),
@@ -677,7 +677,7 @@ check "keeps unresolved standard reverts as candidates without local causes" jqo
 check "exposes an English revert title as a candidate" jqok '.outcomes.candidates[] | select(.pr == 281) | .candidate_type == "revert" and .candidate_cause_prs == []'
 check "does not resolve cross-repository references as local causes" jqok '.outcomes.candidates[] | select(.pr == 280) | .candidate_type == "revert" and .candidate_cause_prs == []'
 check "does not resolve decorated cross-repository rollback or fix references" jqok '(.outcomes.candidates[] | select(.pr == 283) | .candidate_type == "revert" and .candidate_cause_prs == []) and (.outcomes.candidates[] | select(.pr == 284) | .candidate_type == "revert" and .candidate_cause_prs == []) and (.outcomes.candidates[] | select(.pr == 285) | .candidate_type == "fix_forward" and .candidate_cause_prs == [])'
-check "resolves a standard revert only to the verified target despite same-title PRs" jqok '.outcomes.candidates[] | select(.pr == 286) | .candidate_type == "revert" and .candidate_cause_prs == [259]'
+check "resolves a standard revert only to the verified target despite same-title and in-quote references" jqok '.outcomes.candidates[] | select(.pr == 286) | .candidate_type == "revert" and .candidate_cause_prs == [259]'
 check "does not resolve a same-title collision by title alone" jqok '.outcomes.candidates[] | select(.pr == 287) | .candidate_type == "revert" and .candidate_cause_prs == []'
 check "resolves a same-title match only among PRs merged before the revert" jqok '.outcomes.candidates[] | select(.pr == 288) | .candidate_type == "revert" and .candidate_cause_prs == [258]'
 check "emits stable replay case identifiers once per cause" jqok '.outcomes.replay_case_candidates | map(.id) == ["outcome-revert-pr-250", "outcome-fix-forward-pr-255", "outcome-revert-pr-253", "outcome-revert-pr-258", "outcome-fix-forward-pr-258", "outcome-fix-forward-pr-261", "outcome-revert-pr-259"]'

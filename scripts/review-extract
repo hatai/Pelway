@@ -479,7 +479,8 @@ def detect_revert(pr, merged_by_number, merged_by_sha, merged_titles, repo):
     title = pr.get("title") or ""
     body = pr.get("body") or ""
     branch = pr_head_ref(pr)
-    text = title + "\n" + body
+    quoted = re.match(r'\s*Revert\s+"(.+)"\s*$', title, re.IGNORECASE)
+    text = body if quoted else title + "\n" + body
     standard_matches = list(STANDARD_REVERT_RE.finditer(text))
     standard_numbers = []
     for match in standard_matches:
@@ -504,7 +505,6 @@ def detect_revert(pr, merged_by_number, merged_by_sha, merged_titles, repo):
         evidence.append({"rule": "reverted-commit", "text": outcome_text_clip(text, max(0, match.start() - 80), match.end() + 100)})
     title_numbers = []
     paren_numbers = []
-    quoted = re.match(r'\s*Revert\s+"(.+)"\s*$', title, re.IGNORECASE)
     if quoted:
         quoted_title = re.sub(r"\s*\(#\d+\)\s*$", "", quoted.group(1)).strip()
         title_matches = valid_cause_numbers(list(merged_titles.get(quoted_title, [])), pr, merged_by_number)
