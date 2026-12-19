@@ -1,7 +1,7 @@
 // Issue 327 の契約に沿った偽の Pelway サーバー。実サーバーを起動しない試験（docs/client-ui-testing.md の 1 節）で、
 // 通信層と画面がワイヤに何を書いたかを確かめるために使う。保存部はデモ seed（crates/pelway-contract の
 // new_demo_seeded）と同じ形。入力の検査と、応答のステータスと JSON は実サーバー
-// （crates/pelway-http/src/lib.rs の handle_*・query_param*・HttpError と、crates/pelway-contract の
+// （crates/pelway-http/src/lib.rs の read_request・handle_*・query_param*・HttpError と、crates/pelway-contract の
 // store.rs の post_message）に揃える。ずれると、実サーバーなら拒まれる要求をこの上の試験が成功として通す。
 import type { Channel, FetchLike, MemberKind, PostMessageRequest, StoredMessage } from "@pelway/contracts";
 
@@ -10,7 +10,11 @@ export const DEMO_CHANNEL_ID = "ch-demo-anken-b";
 
 export const MEMBER_KINDS: readonly MemberKind[] = ["human", "bot", "external_agent", "external_tool"];
 
-/** 受けた要求（1 件）。`search` は `?` つきのクエリ文字列そのもの、`rawBody` は本文そのもの。 */
+/** 要求本文の上限（UTF-8 のバイト長）。実サーバーの `MAX_BODY_BYTES`（64 KiB）と同じ。超えたら 413。 */
+const MAX_BODY_BYTES = 64 * 1024;
+const MAX_U64 = 18_446_744_073_709_551_615n;
+
+/** 受けた要求（1 件）。`search` は `?` つきのクエリ文字列そのもの。 */
 export interface RecordedRequest {
   method: string;
   path: string;
@@ -19,6 +23,7 @@ export interface RecordedRequest {
   headers: Headers;
   /** 本文を JSON として読めた値。読めなければ null。 */
   body: unknown;
+  /** ワイヤに乗る本文（渡された文字列を UTF-8 で符号化したもの）。本文がなければ null。 */
   rawBody: string | null;
 }
 
@@ -57,6 +62,14 @@ const json = (status: number, value: unknown) =>
 const badRequest = () => json(400, { code: "bad_request" });
 const notFound = () => json(404, { code: "not_found" });
 const methodNotAllowed = () => json(405, { code: "method_not_allowed" });
+const payloadTooLarge = () => json(413, { code: "payload_too_large" });
+const utf8Bytes = (text: string) => new TextEncoder().encode(text);
+/**
+ * 渡された文字列を、ワイヤに乗る本文に戻す。fetch は本文の文字列を UTF-8 で符号化して送り、そのとき生の
+ * 対にならないサロゲートは U+FFFD に置き換わる。実サーバーは置き換わった本文を受け取るので、偽サーバーも同じにする。
+ * 先頭の BOM は実サーバーに届くので残す（TextDecoder の既定は落とす）。
+ */
+const toWireBody = (text: string) => new TextDecoder("utf-8", { ignoreBOM: true }).decode(utf8Bytes(text));
 
 /** クエリパラメータの生の値（実サーバーの query_param）。`key=value` の形の最初の組だけで、デコードしない。 */
 function queryParam(search: string, key: string): string | undefined {
@@ -68,7 +81,10 @@ function queryParam(search: string, key: string): string | undefined {
   return undefined;
 }
 
-/** `%XX` だけをデコードする（`+` はそのまま）。UTF-8 として無効なら undefined（実サーバーの pct_decode）。 */
+/**
+ * `%XX` だけをデコードする（`+` はそのまま）。UTF-8 として無効なら undefined（実サーバーの pct_decode）。
+ * 先頭の BOM（U+FEFF）も残す。実サーバーの `String::from_utf8` は残すが、TextDecoder の既定は落とす。
+ */
 function pctDecode(text: string): string | undefined {
   const bytes: number[] = [];
   for (let i = 0; i < text.length; i++) {
@@ -81,18 +97,27 @@ function pctDecode(text: string): string | undefined {
     }
   }
   try {
-    return new TextDecoder("utf-8", { fatal: true }).decode(new Uint8Array(bytes));
+    return new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(new Uint8Array(bytes));
   } catch {
     return undefined;
   }
 }
 
-/** GET の表示ユーザー（実サーバーの query_param_decoded）。デコードして前後の空白を除き、空なら undefined。 */
+// 実サーバーの `query_param_decoded` はデコードした値の前後を Rust の `str::trim` で除め、空なら 400 を返す。
+// 前後を除いて空になるのは、全体が White_Space のときだけ。集合は `@pelway/core` の `rust-whitespace.ts`
+// （`isRustWhitespaceOnly`）と同じ字面をここに置く（index から出ていないため）。ECMAScript の `trim()` とは
+// U+0085（Rust だけが除く）と U+FEFF（ECMAScript だけが除く）の 2 文字の扱いが違う。
+const RUST_WHITESPACE_ONLY = new RegExp(
+  String.raw`^[\u0009-\u000D\u0020\u0085\u00A0\u1680\u2000-\u200A\u2028\u2029\u202F\u205F\u3000]*$`,
+  "u",
+);
+
+/** GET の表示ユーザー（実サーバーの query_param_decoded）。デコードして前後の White_Space を除いたあと空なら undefined。 */
 function actorOf(request: RecordedRequest): string | undefined {
   const raw = queryParam(request.search, "actor");
   if (raw === undefined) return undefined;
-  const actor = pctDecode(raw)?.trim();
-  return actor ? actor : undefined;
+  const actor = pctDecode(raw);
+  return actor === undefined || RUST_WHITESPACE_ONLY.test(actor) ? undefined : actor;
 }
 
 /** ページ送りの引数（after_seq・before_seq・limit）。実サーバーは生の値を u64 として parse する。 */
@@ -102,12 +127,16 @@ interface PageParams {
   limit: number | null;
 }
 
-/** 1 つでも u64 として読めない引数があれば undefined（実サーバーは 400 を返す）。 */
+/**
+ * 1 つでも u64 として読めない引数があれば undefined（実サーバーは 400 を返す）。
+ * 読み方は Rust の `str::parse::<u64>()` と同じ: 先頭に `+` を 1 つ付けてよい。空白・小数・符号の `-` は読めない。
+ */
 function pageParams(request: RecordedRequest): PageParams | undefined {
   const u64 = (key: string): number | null | undefined => {
     const raw = queryParam(request.search, key);
     if (raw === undefined) return null;
-    return /^[0-9]+$/.test(raw) && BigInt(raw) <= 18_446_744_073_709_551_615n ? Number(raw) : undefined;
+    // BigInt は "0x2" や "" も読めるので、先に字面を 10 進数に絞る。
+    return /^\+?[0-9]+$/.test(raw) && BigInt(raw) <= MAX_U64 ? Number(raw) : undefined;
   };
   const afterSeq = u64("after_seq");
   const beforeSeq = u64("before_seq");
@@ -117,7 +146,64 @@ function pageParams(request: RecordedRequest): PageParams | undefined {
     : { afterSeq, beforeSeq, limit };
 }
 
-/** 投稿の本文（実サーバーの PostMessageRequest）。JSON でない・オブジェクトでない・未知のフィールド・型違いは undefined。 */
+/**
+ * 対にならないサロゲート（`\uD83C` だけのエスケープなど）を含むか。JSON.parse はこれを文字列として受け付けるが、
+ * serde_json が Rust の文字列へ読むときは拒む（実サーバーは 400）。`u` フラグを付けたこのクラスは、
+ * 対になったサロゲートペア（1 つのコードポイントとして扱われる）には当たらない。
+ */
+const hasLoneSurrogate = (text: string) => /[\uD800-\uDFFF]/u.test(text);
+
+/**
+ * 同じオブジェクト内に同じキーが 2 回あるか。実サーバーの `PostMessageRequest` へのデシリアライズは重複した
+ * フィールドを拒むが、`JSON.parse` は後の値で上書きするので、字面を走査する。受けるのは `JSON.parse` が
+ * 受け付けた JSON だけなので、構文の検査はしない。キーはデコードして比べる（`"\u0062ody"` は `"body"` と同じ）。
+ */
+function hasDuplicateKey(text: string): boolean {
+  let pos = 0;
+  const skipSpace = () => {
+    while (/\s/.test(text[pos] ?? "")) pos++;
+  };
+  const readString = (): string => {
+    const start = pos;
+    pos++; // 開く引用符
+    // エスケープは 2 文字飛ばす。`\uXXXX` は 6 文字だが、4 桁の hex に引用符とバックスラッシュは来ない。
+    while (text[pos] !== '"') pos += text[pos] === "\\" ? 2 : 1;
+    pos++;
+    return JSON.parse(text.slice(start, pos)) as string;
+  };
+  const visitValue = (): boolean => {
+    skipSpace();
+    const closer = text[pos] === "{" ? "}" : text[pos] === "[" ? "]" : undefined;
+    if (closer === undefined) {
+      if (text[pos] === '"') readString();
+      else pos += /^[^,}\]\s]+/.exec(text.slice(pos))?.[0].length ?? 0; // 数値・true・false・null
+      return false;
+    }
+    const seen = new Set<string>();
+    pos++;
+    for (skipSpace(); text[pos] !== closer; skipSpace()) {
+      if (closer === "}") {
+        const key = readString();
+        if (seen.has(key)) return true;
+        seen.add(key);
+        skipSpace();
+        pos++; // コロン
+      }
+      if (visitValue()) return true;
+      skipSpace();
+      if (text[pos] !== ",") break;
+      pos++;
+    }
+    pos++; // 閉じ括弧
+    return false;
+  };
+  return visitValue();
+}
+
+/**
+ * 投稿の本文（実サーバーの PostMessageRequest）。JSON でない・オブジェクトでない・未知のフィールド・型違い・
+ * 同じフィールドの重複・対にならないサロゲートのエスケープは undefined。
+ */
 function parsePostBody(rawBody: string | null): PostMessageRequest | undefined {
   if (rawBody === null) return undefined;
   let value: unknown;
@@ -126,7 +212,7 @@ function parsePostBody(rawBody: string | null): PostMessageRequest | undefined {
   } catch {
     return undefined;
   }
-  if (!isRecord(value)) return undefined;
+  if (!isRecord(value) || hasDuplicateKey(rawBody)) return undefined;
   if (Object.keys(value).some((key) => key !== "client_msg_id" && key !== "body" && key !== "thread_root"))
     return undefined;
   const clientMsgId = value["client_msg_id"];
@@ -134,6 +220,7 @@ function parsePostBody(rawBody: string | null): PostMessageRequest | undefined {
   const root = value["thread_root"];
   if (typeof clientMsgId !== "string" || typeof body !== "string") return undefined;
   if (!(root === undefined || root === null || typeof root === "string")) return undefined;
+  if ([clientMsgId, body, root].some((s) => typeof s === "string" && hasLoneSurrogate(s))) return undefined;
   // thread_root の省略は null（Rust の Option の None）として受ける。
   return { client_msg_id: clientMsgId, body, thread_root: root ?? null };
 }
@@ -224,6 +311,8 @@ export function createFakePelwayServer(): FakePelwayServer {
   };
 
   const serve = async (request: RecordedRequest): Promise<Response> => {
+    // 実サーバーは read_request で、経路・ヘッダー・本文の検査より先に本文のバイト長の上限を判定する。
+    if (request.rawBody !== null && utf8Bytes(request.rawBody).length > MAX_BODY_BYTES) return payloadTooLarge();
     if (/^\/v1\/workspaces\/[^/]+\/channels$/.test(request.path)) {
       if (request.method !== "GET") return methodNotAllowed();
       if (actorOf(request) === undefined) return badRequest();
@@ -245,7 +334,7 @@ export function createFakePelwayServer(): FakePelwayServer {
 
   const fetch: FetchLike = async (input, init) => {
     const url = new URL(input);
-    const rawBody = typeof init?.body === "string" ? init.body : null;
+    const rawBody = typeof init?.body === "string" ? toWireBody(init.body) : null;
     let body: unknown = null;
     if (rawBody !== null) {
       try {
