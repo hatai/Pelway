@@ -30,3 +30,15 @@ Issue #570 は調査 Issue で、成果物は調査報告 `docs/research/sandbox
 - 失敗の筋: PR 本文の履歴に関する記述が、決定済みの取り込み方式（squash マージ）を明記せず、前の版の扱いが未決のように読える。
   確かめ方: PR 本文の「リスクとセキュリティへの影響」に `gh pr merge --squash --admin` と決定コメントの URL があること
 - 上の「報告書が、main に無い文書を参照して読めない」「README の表の行が表の前提と違う種類の文書を指す」の 2 件は round 2 でも残る（確かめ方は実装前と同じ）
+
+## 実装者メモ（round 2）
+
+対象 head: d8a60792c6cf5dcf748157db445708386a0d32b6
+
+1. 詰まった箇所: 手順 6: ローカルの `mise run verify` は、sandbox 内で `/tmp` の所有者が uid 65534 に見えるため、`docs/worklogs/issue-689.md` に記録のある `TMPDIR=/verify-tmp` の回避で通した
+2. 曖昧だった文: 「本文の「対象」に `Implementer:` 行がある PR では、`docs/worklogs/issue-<N>.md` に `## 失敗の筋（実装前）` と、`## 失敗の筋（最終）` または round ごとの `## 失敗の筋（round <R> の最終）` があることを確かめる。」（`.agents/skills/review-pr/SKILL.md`「2. 検査する」）
+3. 仮定と解釈: 調査の報告 PR は入口 B の「報告ファイルだけ」により作業ログを置かないと解釈し、round 1 では PR 本文だけで検証記録を示した。開発リードの指示により、作業ログを置くことに変えた。公開版の粒度は README の追加行と同じと置き、Issue #570 の題名にある観点名は残してよいと解釈した（選ばなかった解釈: 観点名も伏せる）
+4. 足りなかった情報・検証手段: 公開版に残してよい語の基準が手順書に無く、判断は 2 ラウンドともレビューに委ねた。詳細版の恒久の置き場（`docs/agents/human-actions.md` の H38）は未決で、暫定でリポジトリの外の作業場に置いている
+5. 改善案: `.agents/skills/review-pr/SKILL.md`の「2. 検査する」に「調査の報告 PR（ブランチが `agent/investigate-` で始まる）で作業ログを求めるかどうかを、`docs/agents/investigate-bug-details.md` の手順 5 とそろえる」を足す。`docs/agents/investigate-bug-details.md`の「手順 5 の詳細: 報告と Draft PR」に「公開版は影響と対処状況の概要に絞り、調査対象の具体的な箇所・経路・条件と確認の方法は書かない」を足す
+
+使ったスキル: `.agents/skills/implement-issue`、`.agents/skills/write-pull-request`、`receiving-code-review`
