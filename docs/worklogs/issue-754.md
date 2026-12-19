@@ -299,3 +299,15 @@
   確かめ方: `client/scripts/ui-text-check.test.ts` の本文・`aria-label`・条件・配列 spread・spread 属性の試験が通ることを確かめる。`apps/desktop/src/renderer` と `packages/ui` に一時ファイルを足すと `bun scripts/ui-text-check.ts` は exit 1 で 4 件を出し、消すと exit 0 だった
 - 失敗の筋: 分割の境界を誤ると PR B-1 に i18n カタログ検査が残る、または PR B-2 で使う共有 parser が欠ける
   確かめ方: PR B-1 の diff が共有 parser・UI 検査・両試験・`client:verify` の `bun scripts/ui-text-check.ts`・関係文書に限られ、`client/scripts/i18n-check.ts` と `client/packages/i18n` の変更を含まないことを確かめる
+
+## 実装者メモ（round 11）
+
+対象 head: 8038041d0c2243d2ad009b03c60702072a936d85
+
+1. 詰まった箇所: 手順 6: 既存ブランチで origin/main を merge すると、merge commit が push 範囲に入り、createCommitOnBranch による実装コミットの再署名が効かないことが分かった。`scripts/agent-gh dev git rm` は対象外のため、削除は `rm` のあと `git add` で記録した。
+2. 曖昧だった文: 「既存の PR #1177 を PR B-1 として更新するか、新しいブランチ・新しい PR で進めるかは、既存の split-plan の運用と手元のコミット `c7375651` の整理しやすさに沿って実装担当が安全に決める。」（Issue #754 の split-plan）
+3. 仮定と解釈: 署名付きの実装コミットと現在の main を両立するため、PR B-1 は新しいブランチ `agent/754b1-client-ui-text-check` にし、PR #1177 は閉じずに残すと解釈した。作業ログは Issue 全体の記録なので round 8〜10 は PR B-1 に載せ、PR B-2 ではカタログ側の最終記録を足す。ADR の TypeScript 表記は split-plan の割り当てどおり PR B-2 に残し、PR B-1 では `client:verify` の実行内容だけを実態に合わせた。
+4. 足りなかった情報・検証手段: split-plan には新しいブランチ名の指定が無く、既存 PR を使ったときの merge commit と再署名の組み合わせの例も無かった。検証は最終 tree が既存ブランチ上の検証済み tree `f802bd264999e68830da302b6856019be6486808` と一致することを `git write-tree` で確かめた。
+5. 改善案: `docs/agents/implement-issue-details.md` の「積み上げ PR」に、既存 PR を分割前段として再利用するときは main の merge commit が再署名可能な push 範囲に入るかを先に確かめる一行を足す。
+
+使ったスキル: `.agents/skills/implement-issue`、`.agents/skills/write-pull-request`、brainstorming（repo 外。手順の根拠にはしない）
