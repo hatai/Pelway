@@ -17,42 +17,52 @@ const childNodes = (parts: unknown[]): ast.AstNode[] => parts.filter(ast.isAstNo
 const childTexts = (parts: unknown[], texts: (expression: ast.AstNode) => string[]): string[] =>
   childNodes(parts).flatMap(texts);
 
-const hardcodedTexts: (expression: ast.AstNode) => string[] = (expression) => {
+const hardcodedTexts: (expression: ast.AstNode, preserveEmptyStaticTemplate?: boolean) => string[] = (
+  expression,
+  preserveEmptyStaticTemplate = false,
+) => {
   const current = ast.unwrapExpression(expression) ?? expression;
+  const childHardcodedTexts = (part: ast.AstNode): string[] => hardcodedTexts(part, preserveEmptyStaticTemplate);
   if (current.type === "Literal" && typeof current["value"] === "string") return [current["value"]];
   if (current.type === "ConditionalExpression") {
-    return childTexts([current["consequent"], current["alternate"]], hardcodedTexts);
+    return childTexts([current["consequent"], current["alternate"]], childHardcodedTexts);
   }
   if (current.type === "LogicalExpression") {
-    const right = ast.isAstNode(current["right"]) ? hardcodedTexts(current["right"]) : [];
+    const right = ast.isAstNode(current["right"]) ? childHardcodedTexts(current["right"]) : [];
     return current["operator"] === "&&"
       ? right
-      : [...(ast.isAstNode(current["left"]) ? hardcodedTexts(current["left"]) : []), ...right];
+      : [...(ast.isAstNode(current["left"]) ? childHardcodedTexts(current["left"]) : []), ...right];
   }
   if (current.type === "ArrayExpression") {
     return ast
       .nodeChildren(current["elements"])
       .flatMap((element) =>
-        hardcodedTexts(
+        childHardcodedTexts(
           element.type === "SpreadElement" && ast.isAstNode(element["argument"]) ? element["argument"] : element,
         ),
       );
   }
   if (current.type === "TemplateLiteral") {
-    const staticText = templateStaticText(current).trim();
+    const staticText = templateStaticText(current);
+    const trimmedText = staticText.trim();
+    const expressions = ast.nodeChildren(current["expressions"]);
     return [
-      ...(staticText === "" ? [] : [staticText]),
-      ...ast.nodeChildren(current["expressions"]).flatMap(hardcodedTexts),
+      ...(trimmedText === ""
+        ? preserveEmptyStaticTemplate && expressions.length === 0
+          ? [staticText]
+          : []
+        : [trimmedText]),
+      ...expressions.flatMap(childHardcodedTexts),
     ];
   }
   if (current.type === "BinaryExpression" && current["operator"] === "+") {
-    return childTexts([current["left"], current["right"]], hardcodedTexts);
+    return childTexts([current["left"], current["right"]], childHardcodedTexts);
   }
   return [];
 };
 
 const attributeHardcodedTexts = (attribute: string, expression: ast.AstNode): string[] =>
-  hardcodedTexts(expression).filter((text) => attribute !== "alt" || text !== "");
+  hardcodedTexts(expression, true).filter((text) => attribute !== "alt" || text !== "");
 
 const attributeName = (node: ast.AstNode): string | undefined => {
   const name = ast.isAstNode(node["name"]) ? node["name"] : undefined;
