@@ -258,7 +258,7 @@ pulls.extend([
     outcome_pull(251, "2026-11-12T01:00:00Z", "出力を元に戻す", body="main の失敗を止めるため、#253 の変更は残したまま #250より前の状態に戻します。#253 の更新まで巻き戻す事故は避ける。Closes #160", head="agent/160-revert-output"),
     outcome_pull(253, "2026-11-10T02:00:00Z", "入力の形式を変える"),
     outcome_pull(252, "2026-11-13T01:00:00Z", 'Revert "入力の形式を変える"', body="Reverts hatai/Pelway#253\n\nThis reverts commit 0000099."),
-    outcome_pull(255, "2026-11-11T01:00:00Z", "入力の束ね方を変える"),
+    outcome_pull(255, "2026-11-11T01:00:00Z", "共通部品を #256 の版に戻す"),
     outcome_pull(254, "2026-11-12T02:00:00Z", "入力の失敗を直す", body="PR #255で入れた変更の修正。Closes #170", head="agent/170-fix-input"),
     outcome_pull(256, "2026-11-12T03:00:00Z", "yank された crate を更新して失敗を解消", body="Closes #171", head="agent/171-yanked-crate"),
     outcome_pull(258, "2026-11-13T02:00:00Z", "共通部品を変える"),
