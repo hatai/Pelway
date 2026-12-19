@@ -68,9 +68,9 @@ client/                 Web と Electron（Node。版は mise で固定）
   package.json          workspaces（apps/*・packages/*）
   apps/
     desktop/            Electron アプリ
-      src/main/         窓、IPC（ドメインごと）、CSP・権限・信頼する出どころ、トークンの保存（safeStorage）、自動更新
+      src/main/         窓、IPC（ドメインごと）、権限・信頼する出どころ、トークンの保存（safeStorage）、自動更新
       src/preload/      contextBridge で出す橋は 1 つ（宣言したチャンネルだけを通す invoke/on）。main から来た値を解読してから画面に渡す
-      src/renderer/     画面の殻と features/<domain>/（承認、判断待ち、会話、設定など）
+      src/renderer/     画面の殻（index.html の CSP を含む）と features/<domain>/（承認、判断待ち、会話、設定など）
     web/                ブラウザ版（同じ部品を使う。`client/apps/web` は今は作らない。作る時期は別に決める）
   packages/
     contracts/          pelway-contract から書き出した TS の型（生成物）と、IPC のチャンネルの一覧と送り受けの型
@@ -99,7 +99,7 @@ client/                 Web と Electron（Node。版は mise で固定）
 - **CI の必須チェック**：既存の `verify.yml` の必須チェック名「mise run verify」は変えない。client の検査は `mise run verify` の下に足し、同じジョブで回す。
 - **workflow の変更の扱い**：`verify.yml`・`nightly.yml`・`dependabot.yml` の変更と `desktop-release.yml` の追加は、hatai の admin マージが要る別の Issue にする。
 - **agent の運用とのつなぎ**：実装は worktree の T3 スレッドで行い、PR とレビューは `scripts/agent-gh` を使う。署名の鍵と environment（署名を入れるとき）、タグの push、公開、配布用の読み取り専用トークンの作成とホストへの登録は hatai が行う。
-- **Node とパッケージマネージャ**：Node は 26.13.1（LTS）、パッケージマネージャは bun の安定版 1.4.5 にし、どちらも `mise.toml` で固定して `mise-bump.yml` で上げる。mise の Node は開発の道具（electron-vite・Vite・Octane のコンパイラ）を動かすためのもので、アプリの中で動く Node は Electron に同梱のもの。install・`bun fmt`・`bun check`・`bun test` は mise の bun で回す。
+- **Node とパッケージマネージャ**：Node は 26.15.1（LTS）、パッケージマネージャは bun の安定版 1.4.5 にし、どちらも `mise.toml` で固定して `mise-bump.yml` で上げる。mise の Node は開発の道具（electron-vite・Vite・Octane のコンパイラ）を動かすためのもので、アプリの中で動く Node は Electron に同梱のもの。install・`bun fmt`・`bun check`・`bun test` は mise の bun で回す。
 - **依存の版**：版は `exact` で固定し、bun の catalog で `client/package.json` の 1 か所にまとめる。`client/bunfig.toml` の `minimumReleaseAge` で、公開から 7 日以上経った版だけを入れる。例外は `octane`・`@octanejs/electron`・`@octanejs/testing-library`・`@tsrx/oxc`（Octane の一式。ほぼ毎日出る beta で、7 日待つと peer の組がそろわない）と、`bun` とその OS ごとの本体 `@oven/bun-<OS>`（下の lint に使う npm の `bun` 包み）だけ。`minimumReleaseAgeExcludes` は glob を受け付けないので、包みの名前で並べる。TypeScript は Octane の peer の範囲に入る 6.0.3 にする。
 - **ビルド**：`client/apps/desktop` を electron-vite で作り、renderer の設定に Octane の Vite プラグインを入れる。preload は `sandbox: true` で読めるよう 1 つのファイルにまとめる。
 - **lint と format**：lint は `bun lint`、format は `bun fmt` にする。`bun lint` は npm の `bun` 包み（`bun lint` を持つ canary `1.4.5-canary.20261215.1`。`bun --version` は 1.5.0）を `client/package.json` の devDependency にして lockfile で固定し、`client/scripts/canary-bun.ts` から呼ぶ。安定版の 1.4.5 には `bun lint` が無い。安定版に `bun lint` が入り、npm の `@types/bun` との組で `bun check` が通ることを確かめるまでは安定版へ戻さない。その間、npm の `bun`・`@oven/bun-<OS>`・`@types/bun` は Renovate の自動更新から外す。依存の postinstall は走らせない（`client/bunfig.toml` の `ignoreScripts = true` と、`client/package.json` の `trustedDependencies: []`）。npm の `bun` の postinstall は本体が無いと lockfile で照合せずに取り直すので、使わない。代わりに `client/scripts/canary-bun.ts` が、lockfile の sha512 で照合して入った本体 `@oven/bun-<OS>` を直接起動し、本体が見つからないときと `client/node_modules` の外にあるときは失敗する。`package.json` に同じ名前の script があっても本体の `bun lint` を使うよう `--no-script` を付け、本体が `lint --no-script --help` を通らないときと `package.json` の script へ戻ってきたときは、再帰せずに原因を示して失敗する。Bun は script 本体の起動に失敗しても exit 0 で返ることがある（`posix_spawn` の失敗や spawn 自体の失敗）ため、行頭の `error: Failed to run script lint:` を ANSI の色を除いた写しで検出したときもラッパーが失敗に直す。利用者へ返す stderr はそのままにする。ただし `bun run lint` 側で script 本体の起動に失敗したときは wrapper が始まらず検出できないので、自動検査は package.json の script を介さず `node scripts/canary-bun.ts lint` を直接実行する。`bun fmt` の対象は `client/` の下だけにし、`hk.pkl` の pre-commit で `bun fmt --check`（直さずに検査だけ）を回す。typos は今のまま全体にかける。

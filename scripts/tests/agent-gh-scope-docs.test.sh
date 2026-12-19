@@ -51,11 +51,11 @@ check invariants_external_pr_safety docs/agents/invariants.md \
   '現行の external-pr-scope に一致し、違っていれば判定を取り直す' \
   '人間の再開判断が無ければ立てない'
 
-# dev-environment は 3 tier の参加方法と、#1231/#1232 との未同期の扱いを示す。
+# dev-environment は 3 tier の参加方法と、提供済みの env プロバイダおよび preflight の正本の参照を示す。
 check dev_environment_tiers docs/dev-environment.md \
   '## GitHub へのアクセスの tier' \
   '| fleet（専用フリート） | fnox 設定と age 鍵で GitHub App のインストールトークンを作る' \
-  '| sandbox（外部サンドボックス） | プラットフォーム自身の GitHub 連携を使う（Issue #1231 のロールごとの注入トークンは未提供）' \
+  '| sandbox（外部サンドボックス） | プラットフォーム自身の GitHub 連携を使う。AI 開発チームの role として `scripts/agent-gh` を使う場合は env プロバイダの注入トークンを使う' \
   '| collaborator（人間の共同開発者） | 自分の GitHub アカウントで `gh` を使う' \
   '`isCrossRepository` が `false` と明示されていること' \
   'main の承認済みの版の `agent-team.toml` の `[external_participants]`' \
@@ -69,8 +69,8 @@ check dev_environment_tiers docs/dev-environment.md \
   'GitHub 側で強制する方法' \
   'fleet のレビュー・QA・承認ゲートを通らずに main へ入れうる' \
   'この残るリスクを hatai が受け入れるか' \
-  'ロールごとの注入トークンは Issue #1231 で追加予定で、現時点では提供されていない' \
-  '注入トークンの項目名と preflight の項目名は Issue #1231・#1232 のマージ後に追随する'
+  '後者の注入トークンは Issue #1231 の env プロバイダで提供済み' \
+  'preflight の項目名はこの文書の「環境契約と preflight（env-check）」が正本である'
 
 check external_participants_list agent-team.toml \
   '[external_participants]' \
