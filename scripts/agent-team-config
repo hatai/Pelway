@@ -65,6 +65,10 @@ local の上書き: 表は深く重ね、配列（use・models・priority.*.*・
 「<file>: warning: <キー>: <理由>」を標準エラーに出して無視する。
 警告と検証エラーには値を出さず、キー名と理由だけを出す（effective の JSON
 には重ねた結果の値が出る）。
+
+2 層モード（試験的先行導入）: ルートに agent-team.policy.toml があるとき、または
+第 1 引数が agent-team.policy.toml / *.policy.toml のとき、validate / slots / effective
+は [<policy-file> [<config-file>]] を受け付ける（全面移行前の暫定互換。詳細は後続 PR）。
 EOF
   exit 0
 }
@@ -1070,33 +1074,33 @@ def use_policy_mode(first_file_arg):
 mode = argv[0]
 if mode == "validate":
     if len(argv) not in (1, 2, 3):
-        sys.stderr.write("usage: agent-team-config validate [<file>]\n")
+        sys.stderr.write("usage: agent-team-config validate [<file> | <policy-file> [<config-file>]]\n")
         sys.exit(2)
     f1 = argv[1] if len(argv) >= 2 else None
     f2 = argv[2] if len(argv) == 3 else None
     if use_policy_mode(f1):
         do_validate_policy(f1, f2)
     elif f2 is not None:
-        sys.stderr.write("usage: agent-team-config validate [<file>]\n")
+        sys.stderr.write("usage: agent-team-config validate [<file> | <policy-file> [<config-file>]]\n")
         sys.exit(2)
     else:
         do_validate(f1 if f1 is not None else f"{root}/agent-team.toml")
 elif mode == "slots":
     if len(argv) not in (2, 3, 4):
-        sys.stderr.write("usage: agent-team-config slots <login> [<file>]\n")
+        sys.stderr.write("usage: agent-team-config slots <login> [<file> | <policy-file> [<config-file>]]\n")
         sys.exit(2)
     f1 = argv[2] if len(argv) >= 3 else None
     f2 = argv[3] if len(argv) == 4 else None
     if use_policy_mode(f1):
         do_slots_policy(argv[1], f1, f2)
     elif f2 is not None:
-        sys.stderr.write("usage: agent-team-config slots <login> [<file>]\n")
+        sys.stderr.write("usage: agent-team-config slots <login> [<file> | <policy-file> [<config-file>]]\n")
         sys.exit(2)
     else:
         do_slots(argv[1], f1 if f1 is not None else f"{root}/agent-team.toml")
 elif mode == "effective":
     if len(argv) not in (2, 3, 4):
-        sys.stderr.write("usage: agent-team-config effective <login> [<file> [<local-file>]]\n")
+        sys.stderr.write("usage: agent-team-config effective <login> [<file> [<local-file>] | <policy-file> [<config-file>]]\n")
         sys.exit(2)
     f1 = argv[2] if len(argv) >= 3 else None
     f2 = argv[3] if len(argv) == 4 else None
