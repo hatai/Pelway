@@ -55,14 +55,24 @@ expect_rc "valid" 0 "$tmp/valid.md" "ok"
 grep -v '^### 採用する方式$' "$tmp/valid.md" >"$tmp/missing_h.md"
 expect_rc "missing_heading" 1 "$tmp/missing_h.md" "missing_heading: ### 採用する方式"
 
-# 3. 空セクション
-awk '{ print; if ($0 == "### 未決事項") skip=1; else if (skip && /^### /) skip=0; } skip && $0 != "### 未決事項" { next }' "$tmp/valid.md" >/dev/null
-sed '/^なし$/d' "$tmp/valid.md" >"$tmp/empty_sec.md"
-expect_rc "empty_section" 1 "$tmp/empty_sec.md" "empty_section: ### 未決事項"
+# 3. 空セクション（### 未決事項 のみ空にし、### 採用する方式 は残ることを確認）
+awk '
+  $0 == "### 未決事項" { print; skip=1; next }
+  skip && /^### / { skip=0 }
+  !skip { print }
+' "$tmp/valid.md" >"$tmp/empty_sec.md"
+out="$(bash "$HELPER" "$tmp/empty_sec.md" 2>&1)"; rc=$?
+if [[ "$rc" != "1" ]] || ! grep -qF "empty_section: ### 未決事項" <<<"$out" || grep -qF "empty_section: ### 採用する方式" <<<"$out"; then
+  failures+=("empty_section: rc=$rc out=[$out]")
+fi
 
 # 4. 受け入れ条件に検証方法が無い
 sed 's/（確かめ方: `cargo test -p pelway-contract --locked`）//' "$tmp/valid.md" >"$tmp/no_verify.md"
 expect_rc "no_verify" 1 "$tmp/no_verify.md" "acceptance_missing_verification"
+
+# 4b. 受け入れ条件の 2 行目の箇条書きだけ検証手掛かりが欠けている
+awk '{ print; if ($0 ~ /^- 検査ゲートが/) print "- 別の条件に手掛かりが無い" }' "$tmp/valid.md" >"$tmp/partial_verify.md"
+expect_rc "partial_verify" 1 "$tmp/partial_verify.md" "acceptance_missing_verification"
 
 # 5. GLOSSARY 禁止表記
 sed 's/AI Bot/AI社員/' "$tmp/valid.md" >"$tmp/bad_term.md"

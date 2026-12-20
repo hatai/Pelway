@@ -3,6 +3,7 @@
 # 使い方:
 #   high-risk-triggers [--files <path>] [--diff <path>] [--assigned <text>]
 #   （--files も --diff も省略時は標準入力を変更ファイル一覧として読む）
+#   非 ASCII のファイル名を含む場合は `git -c core.quotepath=false` で生成した出力を渡すこと。
 # 終了コード: 0 = 正常（一致あり/なしとも）、2 = 引数の誤り・入力読取失敗
 set -euo pipefail
 
@@ -51,8 +52,29 @@ fi
 
 if [[ -n "$diff_arg" ]]; then
   [[ -r "$diff_arg" ]] || { echo "high-risk-triggers: cannot read $diff_arg" >&2; exit 2; }
-  # 差分ヘッダから変更ファイル一覧を集め、*.rs の追加行の unsafe を検出する。
+  # 差分ヘッダから変更ファイル一覧（削除・純リネーム含む）を集め、*.rs の追加行の unsafe を検出する。
   awk '
+    /^diff --git a\/.+ b\/.+$/ {
+      line = substr($0, 12)
+      sub(/ b\/.+$/, "", line)
+      if (line != "") print line > paths_out
+      next
+    }
+    /^--- a\// {
+      p = substr($0, 7)
+      if (p != "") print p > paths_out
+      next
+    }
+    /^rename from / {
+      p = substr($0, 13)
+      if (p != "") print p > paths_out
+      next
+    }
+    /^rename to / {
+      p = substr($0, 11)
+      if (p != "") print p > paths_out
+      next
+    }
     /^\+\+\+ b\// {
       cur = substr($0, 7)
       print cur > paths_out
@@ -66,7 +88,8 @@ if [[ -n "$diff_arg" ]]; then
       line = substr($0, 2)
       sub(/^[[:space:]]+/, "", line)
       if (line ~ /^\/\//) next
-      if (line ~ /^#!\[forbid\(unsafe_code\)\]/) next
+      if (line ~ /^#!\[(forbid|deny)\(unsafe_code\)\]/) next
+      sub(/\/\/.*$/, "", line)
       if (line ~ /(^|[^A-Za-z0-9_])unsafe([^A-Za-z0-9_]|$)/) {
         print "trigger=unsafe-added target=" cur > trig_out
       }

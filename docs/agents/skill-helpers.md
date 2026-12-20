@@ -18,6 +18,7 @@
 - テストはヘルパーと同じディレクトリに `<ヘルパー名>.test.sh` として置く（pr-digest なら pr-digest.test.sh）。
 - テストの形式は `scripts/tests/*.test.sh` と同じ: `set -uo pipefail`、`mktemp -d` の一時ディレクトリの中で閉じて動く、外部コマンド（gh、agent-gh）はモックに差し替える、失敗を配列に溜めて最後に一括報告し、1 つでもあれば非 0 で終わる。
 - 実行は `mise run script-test`。`scripts/tests/*.test.sh` と `.agents/skills/<name>/*.test.sh` は script-test が自動収集する（収集の実体は `scripts/script-test.sh`）。ヘルパーを同梱したら test.sh をヘルパーと同じディレクトリに置くだけでよく、mise.toml の編集は不要。`mise run verify`（verify-test）と CI で走る。
+- `scripts/shellcheck.sh`（`mise run shellcheck`）の対象は現行 `scripts/` 配下のみ（既存のスキル側スクリプトに警告が残っており、`scripts/tests/shellcheck.test.sh` も `scripts/` 件数一致を検査するため）。スキル同梱のヘルパーとテストを追加・編集したときは、`shellcheck --severity=warning --exclude=SC2337 .agents/skills/<name>/<helper> .agents/skills/<name>/<helper>.test.sh` を直接実行して指摘 0 件を確かめる。
 
 ## 両側ツリーでの同梱物の扱い
 

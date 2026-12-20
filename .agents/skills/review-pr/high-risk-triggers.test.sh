@@ -44,12 +44,30 @@ diff --git a/crates/pelway-smoke/src/lib.rs b/crates/pelway-smoke/src/lib.rs
 +++ b/crates/pelway-smoke/src/lib.rs
 @@ -1 +1,3 @@
 +#![forbid(unsafe_code)]
++#![deny(unsafe_code)]
 +// unsafe is forbidden here
-+pub fn ok() {}
++pub fn ok() {} // unsafe mentioned in trailing comment
 EOF
 out="$(bash "$HELPER" --diff "$tmp/unsafe_ok.diff" 2>&1)"; rc=$?
 assert_eq "unsafe_ok_rc" "$rc" "0"
 assert_eq "unsafe_ok_out" "$out" "none"
+
+cat >"$tmp/delete_rename.diff" <<'EOF'
+diff --git a/.github/workflows/ci.yml b/.github/workflows/ci.yml
+deleted file mode 100644
+--- a/.github/workflows/ci.yml
++++ /dev/null
+@@ -1 +0,0 @@
+-name: ci
+diff --git a/AGENTS.md b/AGENTS-old.md
+similarity index 100%
+rename from AGENTS.md
+rename to AGENTS-old.md
+EOF
+out="$(bash "$HELPER" --diff "$tmp/delete_rename.diff" 2>&1)"; rc=$?
+assert_eq "del_ren_rc" "$rc" "0"
+assert_contains "del_wf" "$out" "trigger=ops-control-plane target=.github/workflows/ci.yml"
+assert_contains "ren_agents" "$out" "trigger=ops-control-plane target=AGENTS.md"
 
 cat >"$tmp/unsafe_bad.diff" <<'EOF'
 diff --git a/crates/pelway-smoke/src/lib.rs b/crates/pelway-smoke/src/lib.rs
