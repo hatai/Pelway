@@ -142,37 +142,37 @@ jobs:
     steps:
       - name: Checkout
         # タグ参照。コミット sha は .github/workflows/actions.lock で固定する。
-        # 後続ステップで git 認証情報は使わないため残置しない（jactionlint artipacked）。
+        # 後続ステップで git 認証情報は使わないため残置しない（arbitre artipacked）。
         uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
 
       # mise 公式 Action で mise 本体の導入とツールの導入を行う（curl / インストーラ不使用）。
-      # - version: mise 本体を 2026.12.10 に固定（mise.toml の min_version を満たす検証済みバージョン。v2026.12.0 以上は HTTP 618 をリトライする。Issue #904）
+      # - version: mise 本体を 2026.12.14 に固定（mise.toml の min_version を満たす検証済みバージョン。v2026.12.0 以上は HTTP 618 をリトライする。Issue #904）
       # - install_args: --locked で mise.lock 通りの導入を強制（lock と不一致なら fail）
       # - cache: false — mise-action のツールキャッシュは復元内容を mise.lock と突き合わせない
       #   （公式の注意）。リモートキャッシュを使わない方針のため無効化する。追加の cache も足さない。
       # jdx/mise-action のコミット sha は GitHub 公式 lockfile（.github/workflows/actions.lock）
-      # で固定する。workflow 側は公式 lock 生成が書き換えた具体タグ @v5.5.0 を参照する。
+      # で固定する。workflow 側は公式 lock 生成が書き換えた具体タグ @v5.6.2 を参照する。
       - name: Setup mise (official action)
         uses: jdx/mise-action@v5.6.2
         with:
-          version: v2026.12.10
+          version: v2026.12.14
           install: true
           install_args: --locked
           cache: false
 
       - name: Assert mise version
-        run: bash scripts/assert-mise-version.sh 2026.12.10
+        run: bash scripts/assert-mise-version.sh 2026.12.14
 
       # 公式 Action が mise install --locked 済み。ここでは信頼登録のみ（冪等）。
       - name: Trust project config
         run: mise trust
 
-      # workflow / composite action の静的 lint（jactionlint は mise.toml で 2.5.0 をピン）。
+      # workflow / composite action の静的 lint（arbitre は mise.toml で 3.0.0 をピン）。
       # --online は使わない。問題があればこの時点で fail させる（速い検査を先に）。
-      - name: Lint workflows (jactionlint)
-        run: mise exec -- jactionlint
+      - name: Lint workflows (arbitre)
+        run: mise exec -- arbitre
 
       # hk / fnox / pitchfork の検査。cargo を伴わないためビルド成果物のキャッシュは不要。
       - name: Verify (mise run verify-static)
@@ -254,13 +254,13 @@ jobs:
       - name: Setup mise (official action)
         uses: jdx/mise-action@v5.6.2
         with:
-          version: v2026.12.10
+          version: v2026.12.14
           install: true
           install_args: --locked
           cache: false
 
       - name: Assert mise version
-        run: bash scripts/assert-mise-version.sh 2026.12.10
+        run: bash scripts/assert-mise-version.sh 2026.12.14
 
       - name: Trust project config
         run: mise trust
@@ -275,7 +275,7 @@ jobs:
       - name: Setup mbx cache (mr-boxington-action)
         id: mbx
         if: steps.docs_only.outputs.skip != 'true'
-        uses: jdx/mr-boxington-action@v1.10.1
+        uses: jdx/mr-boxington-action@v1.10.2
         with:
           cache-key-suffix: ${{ github.job }}
           cache-generation: v1-${{ github.job }}
@@ -369,13 +369,13 @@ jobs:
       - name: Setup mise (official action)
         uses: jdx/mise-action@v5.6.2
         with:
-          version: v2026.12.10
+          version: v2026.12.14
           install: true
           install_args: --locked
           cache: false
 
       - name: Assert mise version
-        run: bash scripts/assert-mise-version.sh 2026.12.10
+        run: bash scripts/assert-mise-version.sh 2026.12.14
 
       - name: Trust project config
         run: mise trust
@@ -385,7 +385,7 @@ jobs:
       - name: Setup mbx cache (mr-boxington-action)
         id: mbx
         if: steps.docs_only.outputs.skip != 'true'
-        uses: jdx/mr-boxington-action@v1.10.1
+        uses: jdx/mr-boxington-action@v1.10.2
         with:
           cache-key-suffix: ${{ github.job }}
           cache-generation: v1-${{ github.job }}
@@ -462,7 +462,7 @@ jobs:
     steps:
       - name: Checkout
         # ほかの検査ジョブ（lint・test）と同じく全履歴を取る。認証情報は後続ステップで使わないため
-        # 残置しない（jactionlint artipacked）。
+        # 残置しない（arbitre artipacked）。
         uses: actions/checkout@v7.0.1
         with:
           fetch-depth: 0
@@ -471,13 +471,13 @@ jobs:
       - name: Setup mise (official action)
         uses: jdx/mise-action@v5.6.2
         with:
-          version: v2026.12.10
+          version: v2026.12.14
           install: true
           install_args: --locked
           cache: false
 
       - name: Assert mise version
-        run: bash scripts/assert-mise-version.sh 2026.12.10
+        run: bash scripts/assert-mise-version.sh 2026.12.14
 
       - name: Trust project config
         run: mise trust
@@ -510,7 +510,7 @@ jobs:
     steps:
       - name: Checkout
         # ほかの検査ジョブ（lint・test）と同じく全履歴を取る。認証情報は後続ステップで使わないため
-        # 残置しない（jactionlint artipacked）。
+        # 残置しない（arbitre artipacked）。
         uses: actions/checkout@v7.0.1
         with:
           fetch-depth: 0
@@ -519,13 +519,13 @@ jobs:
       - name: Setup mise (official action)
         uses: jdx/mise-action@v5.6.2
         with:
-          version: v2026.12.10
+          version: v2026.12.14
           install: true
           install_args: --locked
           cache: false
 
       - name: Assert mise version
-        run: bash scripts/assert-mise-version.sh 2026.12.10
+        run: bash scripts/assert-mise-version.sh 2026.12.14
 
       - name: Trust project config
         run: mise trust
@@ -558,7 +558,7 @@ jobs:
     steps:
       - name: Checkout
         # ほかの検査ジョブ（lint・test）と同じく全履歴を取る。認証情報は後続ステップで使わないため
-        # 残置しない（jactionlint artipacked）。
+        # 残置しない（arbitre artipacked）。
         uses: actions/checkout@v7.0.1
         with:
           fetch-depth: 0
@@ -567,13 +567,13 @@ jobs:
       - name: Setup mise (official action)
         uses: jdx/mise-action@v5.6.2
         with:
-          version: v2026.12.10
+          version: v2026.12.14
           install: true
           install_args: --locked
           cache: false
 
       - name: Assert mise version
-        run: bash scripts/assert-mise-version.sh 2026.12.10
+        run: bash scripts/assert-mise-version.sh 2026.12.14
 
       - name: Trust project config
         run: mise trust
@@ -659,13 +659,13 @@ jobs:
       - name: Setup mise (official action)
         uses: jdx/mise-action@v5.6.2
         with:
-          version: v2026.12.10
+          version: v2026.12.14
           install: true
           install_args: --locked
           cache: false
 
       - name: Assert mise version
-        run: bash scripts/assert-mise-version.sh 2026.12.10
+        run: bash scripts/assert-mise-version.sh 2026.12.14
 
       - name: Trust project config
         run: mise trust

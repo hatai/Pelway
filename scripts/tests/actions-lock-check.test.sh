@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# scripts/actions-lock-check.sh のテスト（Issue #838）。実際の jactionlint を一時の git
+# scripts/actions-lock-check.sh のテスト（Issue #838）。実際の arbitre を一時の git
 # repository に対して実行し、lock の coverage・dependencies・YAML 解析失敗・bypass 防止を確かめる。
 set -uo pipefail
 
@@ -50,7 +50,7 @@ EOF_WF
 }
 
 reset_fixture() {
-  rm -f "$fixture/.github/workflows/new.yml" "$fixture/.github/jactionlint.yaml"
+  rm -f "$fixture/.github/workflows/new.yml" "$fixture/.github/arbitre.yaml"
   write_lock
   write_workflow
 }
@@ -60,7 +60,7 @@ copy_new_workflow() {
 }
 
 write_config() {
-  cat >"$fixture/.github/jactionlint.yaml"
+  cat >"$fixture/.github/arbitre.yaml"
 }
 
 reply_out=""
@@ -128,7 +128,7 @@ jobs:
   x:
     runs-on: ubuntu-latest
     steps:
-      # jactionlint ignore=unpinned-uses
+      # arbitre ignore=unpinned-uses
       - uses: actions/checkout@v0.0.1
 EOF_WF
 run_check inline-ignore 1
