@@ -1,0 +1,114 @@
+#!/usr/bin/env bash
+# 実装者メモ（docs/worklogs/issue-<N>.md）の形式を検査する。
+# 使い方: check-memo [--round <R>] [--require-failure-modes] <memo-file>
+# 終了コード: 0 = 合格、1 = 形式違反、2 = 引数の誤り・読取失敗
+set -euo pipefail
+
+usage() {
+  echo "usage: check-memo [--round <R>] [--require-failure-modes] <memo-file>" >&2
+  exit 2
+}
+
+round_num=""
+require_fm=0
+memo_file=""
+while (($#)); do
+  case "$1" in
+    --round)
+      (($# >= 2)) || usage
+      round_num="$2"
+      shift 2
+      ;;
+    --require-failure-modes)
+      require_fm=1
+      shift
+      ;;
+    -h|--help)
+      usage
+      ;;
+    -*)
+      usage
+      ;;
+    *)
+      [[ -z "$memo_file" ]] || usage
+      memo_file="$1"
+      shift
+      ;;
+  esac
+done
+
+[[ -n "$memo_file" && -r "$memo_file" ]] || usage
+
+if [[ -z "$round_num" ]]; then
+  target_heading="$(grep -E '^## 実装者メモ（round [0-9]+）$' "$memo_file" | tail -n 1 || true)"
+  if [[ -z "$target_heading" ]]; then
+    echo "missing_memo_heading: ## 実装者メモ（round <R>） が無い" >&2
+    exit 1
+  fi
+  round_num="$(sed -E 's/^## 実装者メモ（round ([0-9]+)）$/\1/' <<<"$target_heading")"
+else
+  target_heading="## 実装者メモ（round ${round_num}）"
+  if ! grep -qxF -- "$target_heading" "$memo_file"; then
+    echo "missing_memo_heading: $target_heading が無い" >&2
+    exit 1
+  fi
+fi
+
+section="$(awk -v target="$target_heading" '
+  $0 == target { inside = 1; next }
+  inside && /^## / { exit }
+  inside { print }
+' "$memo_file")"
+
+errors=()
+
+items=(
+  "1. 詰まった箇所:"
+  "2. 曖昧だった文:"
+  "3. 仮定と解釈:"
+  "4. 足りなかった情報・検証手段:"
+  "5. 改善案:"
+)
+
+for prefix in "${items[@]}"; do
+  line="$(grep -F -- "$prefix" <<<"$section" | head -n 1 || true)"
+  if [[ -z "$line" ]]; then
+    errors+=("missing_item: $prefix")
+    continue
+  fi
+  val="${line#*"$prefix"}"
+  val="$(sed -E 's/^[[:space:]]+//; s/[[:space:]]+$//' <<<"$val")"
+  if [[ -z "$val" || "$val" == "特になし" || "$val" == "なし" ]]; then
+    errors+=("empty_or_filler_item: $prefix")
+  fi
+  if [[ "$prefix" == "2. 曖昧だった文:" ]]; then
+    if ! grep -qE '「[^」]+」' <<<"$val"; then
+      errors+=("missing_quote_in_item2: 2. 曖昧だった文: に「...」の引用が無い")
+    fi
+  fi
+done
+
+skills_line="$(grep -E '^使ったスキル:' <<<"$section" | head -n 1 || true)"
+if [[ -z "$skills_line" ]]; then
+  errors+=("missing_used_skills: 使ったスキル: 行が無い")
+else
+  sval="$(sed -E 's/^使ったスキル:[[:space:]]*//; s/[[:space:]]+$//' <<<"$skills_line")"
+  if [[ -z "$sval" ]]; then
+    errors+=("empty_used_skills: 使ったスキル: の値が空")
+  fi
+fi
+
+if ((require_fm)); then
+  if ! grep -qxF '## 失敗の筋（実装前）' "$memo_file"; then
+    errors+=("missing_failure_modes_before: ## 失敗の筋（実装前） が無い")
+  fi
+  if ! grep -qxF '## 失敗の筋（最終）' "$memo_file" && ! grep -qxF "## 失敗の筋（round ${round_num} の最終）" "$memo_file"; then
+    errors+=("missing_failure_modes_final: ## 失敗の筋（最終） または ## 失敗の筋（round ${round_num} の最終） が無い")
+  fi
+fi
+
+if ((${#errors[@]})); then
+  printf '%s\n' "${errors[@]}" >&2
+  exit 1
+fi
+echo "ok"

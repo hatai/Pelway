@@ -1,0 +1,127 @@
+#!/usr/bin/env bash
+# PR の変更ファイル一覧・差分・Assigned 行から security-review の起動条件を列挙する。
+# 使い方:
+#   high-risk-triggers [--files <path>] [--diff <path>] [--assigned <text>]
+#   （--files も --diff も省略時は標準入力を変更ファイル一覧として読む）
+#   非 ASCII のファイル名を含む場合は `git -c core.quotepath=false` で生成した出力を渡すこと。
+# 終了コード: 0 = 正常（一致あり/なしとも）、2 = 引数の誤り・入力読取失敗
+set -euo pipefail
+
+usage() {
+  echo "usage: high-risk-triggers [--files <path>] [--diff <path>] [--assigned <text>]" >&2
+  exit 2
+}
+
+files_arg=""
+diff_arg=""
+assigned=""
+while (($#)); do
+  case "$1" in
+    --files)
+      (($# >= 2)) || usage
+      files_arg="$2"
+      shift 2
+      ;;
+    --diff)
+      (($# >= 2)) || usage
+      diff_arg="$2"
+      shift 2
+      ;;
+    --assigned)
+      (($# >= 2)) || usage
+      assigned="$2"
+      shift 2
+      ;;
+    -h|--help)
+      usage
+      ;;
+    *)
+      usage
+      ;;
+  esac
+done
+
+paths_tmp="$(mktemp)"
+triggers_tmp="$(mktemp)"
+trap 'rm -f "$paths_tmp" "$triggers_tmp"' EXIT
+
+if [[ -n "$files_arg" ]]; then
+  [[ -r "$files_arg" ]] || { echo "high-risk-triggers: cannot read $files_arg" >&2; exit 2; }
+  cat "$files_arg" >>"$paths_tmp"
+fi
+
+if [[ -n "$diff_arg" ]]; then
+  [[ -r "$diff_arg" ]] || { echo "high-risk-triggers: cannot read $diff_arg" >&2; exit 2; }
+  # 差分ヘッダから変更ファイル一覧（削除・純リネーム含む）を集め、*.rs の追加行の unsafe を検出する。
+  awk '
+    /^diff --git a\/.+ b\/.+$/ {
+      line = substr($0, 12)
+      sub(/ b\/.+$/, "", line)
+      if (line != "") print line > paths_out
+      next
+    }
+    /^--- a\// {
+      p = substr($0, 7)
+      if (p != "") print p > paths_out
+      next
+    }
+    /^rename from / {
+      p = substr($0, 13)
+      if (p != "") print p > paths_out
+      next
+    }
+    /^rename to / {
+      p = substr($0, 11)
+      if (p != "") print p > paths_out
+      next
+    }
+    /^\+\+\+ b\// {
+      cur = substr($0, 7)
+      print cur > paths_out
+      next
+    }
+    /^\+\+\+ / {
+      cur = ""
+      next
+    }
+    /^\+/ && cur ~ /\.rs$/ {
+      line = substr($0, 2)
+      sub(/^[[:space:]]+/, "", line)
+      if (line ~ /^\/\//) next
+      if (line ~ /^#!\[(forbid|deny)\(unsafe_code\)\]/) next
+      sub(/\/\/.*$/, "", line)
+      if (line ~ /(^|[^A-Za-z0-9_])unsafe([^A-Za-z0-9_]|$)/) {
+        print "trigger=unsafe-added target=" cur > trig_out
+      }
+    }
+  ' paths_out="$paths_tmp" trig_out="$triggers_tmp" "$diff_arg"
+fi
+
+if [[ -z "$files_arg" && -z "$diff_arg" ]]; then
+  cat >>"$paths_tmp"
+fi
+
+while IFS= read -r raw_path || [[ -n "$raw_path" ]]; do
+  p="${raw_path#./}"
+  [[ -n "$p" ]] || continue
+  case "$p" in
+    .github/workflows/*|scripts/agent-gh*|AGENTS.md|.agents/skills/*|docs/agents/*)
+      printf 'trigger=ops-control-plane target=%s\n' "$p" >>"$triggers_tmp"
+      ;;
+  esac
+  case "$p" in
+    crates/pelway-auth/*|crates/pelway-at-rest/*|crates/pelway-audit-checkpoint/*|crates/pelway-db/*|crates/pelway-gateway/*|scripts/agent-sandbox/*|client/apps/desktop/src/main/security.ts|client/apps/desktop/src/preload/*|fnox.toml|deny.toml)
+      printf 'trigger=security-domain target=%s\n' "$p" >>"$triggers_tmp"
+      ;;
+  esac
+done <"$paths_tmp"
+
+if [[ "$assigned" =~ (^|[[:space:]])security=yes($|[[:space:]]) ]]; then
+  printf 'trigger=assigned-security-yes target=assigned\n' >>"$triggers_tmp"
+fi
+
+if [[ -s "$triggers_tmp" ]]; then
+  LC_ALL=C sort -u "$triggers_tmp"
+else
+  echo "none"
+fi
