@@ -6,11 +6,11 @@
 #   - .agents/skills/<name>/*.test.sh（スキル同梱テスト。.claude/skills/<name> は
 #     .agents/skills/<name> への symlink なため、.agents 側だけを収集して二重実行を避ける）
 #   - scripts/demo-check/selftest.sh（glob で拾えないため明示）
-# 使い方: scripts/script-test.sh [--list] [--shard <m>/<n>] [<root>]
+# 使い方: scripts/script-test.sh [--list] [--shard <m>/<n>] [--jobs <n>] [--only <path>]... [--only-from <file>] [<root>]
 # 終了コード: 0 = 全テスト合格、1 = 失敗したテストあり、2 = 引数の誤りまたは収集不能
 set -uo pipefail
 
-usage_text="usage: $0 [--list] [--shard <m>/<n>] [<root>]"
+usage_text="usage: $0 [--list] [--shard <m>/<n>] [--jobs <n>] [--only <path>]... [--only-from <file>] [<root>]"
 
 usage() { echo "$usage_text" >&2; exit 2; }
 
@@ -18,7 +18,7 @@ help() {
   cat <<EOF
 $usage_text
 
-script-test タスクの本体。テストを収集して順に実行する。失敗しても残りのテストを
+script-test タスクの本体。テストを収集して実行する。失敗しても残りのテストを
 走らせ、最後に失敗をまとめて報告する。
 
 収集対象:
@@ -37,6 +37,10 @@ options:
                     --list と併用したときはその分だけを出力する。
                     CI（verify ワークフロー）が script-test を複数ジョブで並列に
                     走らせるときに使う（Issue #1160）。
+  -j, --jobs <n>    並列実行数（1 以上の整数。既定: PELWAY_SCRIPT_TEST_JOBS または 1）。
+  --only <path>     実行対象を指定した相対パスだけに絞る（繰り返し指定可）。
+                    収集対象外のパスが 1 つでもあれば 2 で終了し、テストは実行しない。
+  --only-from <f>   実行対象を改行区切りのファイル f（- なら標準入力）から読む（空行は無視）。
   <root>            収集と実行のルート（既定: カレントディレクトリ）
   -h, --help        この使い方を標準出力に出して終了する
 
@@ -49,6 +53,9 @@ root=""
 list_only=0
 shard_m=""
 shard_n=""
+jobs=""
+only_used=0
+only_paths=()
 while (($#)); do
   case "$1" in
     -h|--help) help ;;
@@ -63,10 +70,30 @@ while (($#)); do
       shard_n="${BASH_REMATCH[2]}"
       ((shard_m <= shard_n)) || usage
       shift 2 ;;
+    -j|--jobs)
+      (($# >= 2)) || usage
+      [[ -z "$jobs" ]] || usage
+      [[ "${2:-}" =~ ^[1-9][0-9]*$ ]] || usage
+      jobs="$2"
+      shift 2 ;;
+    --only)
+      (($# >= 2)) || usage
+      only_used=1
+      only_paths+=("$2")
+      shift 2 ;;
+    --only-from)
+      (($# >= 2)) || usage
+      only_used=1
+      [[ "$2" == "-" || -r "$2" ]] || { echo "script-test: --only-from ファイルを読めない: $2" >&2; exit 2; }
+      while IFS= read -r line || [[ -n "$line" ]]; do [[ -z "$line" ]] || only_paths+=("$line"); done < <(if [[ "$2" == "-" ]]; then cat; else cat -- "$2"; fi)
+      shift 2 ;;
     -*) usage ;;
     *) [[ -z "$root" ]] || usage; root="$1"; shift ;;
   esac
 done
+
+jobs="${jobs:-${PELWAY_SCRIPT_TEST_JOBS:-1}}"
+[[ "$jobs" =~ ^[1-9][0-9]*$ ]] || { echo "script-test: jobs が不正: $jobs" >&2; exit 2; }
 
 cd "${root:-.}" || { echo "script-test: ルート $root に移動できない" >&2; exit 2; }
 
@@ -94,6 +121,18 @@ collect() {
 collected="$(collect)" || exit 2
 mapfile -t tests <<<"$collected"
 
+if ((only_used)); then
+  declare -A collected_set=() wanted_set=()
+  for t in "${tests[@]}"; do collected_set["$t"]=1; done
+  for p in ${only_paths[@]+"${only_paths[@]}"}; do
+    [[ -n "${collected_set[$p]:-}" ]] || { echo "script-test: 対象外のテストが指定されました: $p" >&2; exit 2; }
+    wanted_set["$p"]=1
+  done
+  selected=()
+  for t in "${tests[@]}"; do [[ -n "${wanted_set[$t]:-}" ]] && selected+=("$t"); done
+  tests=(${selected[@]+"${selected[@]}"})
+fi
+
 # --shard <m>/<n>: バイト順に並べた一覧の 0 始点の行番号を n で割った余りが m - 1 の行だけを残す。
 # どのシャードでも同じ一覧から選ぶため、全シャードの和が一覧と等しく、シャード間で重ならない
 # （scripts/tests/script-test.test.sh）。選ぶ行が無いシャード（行数より n が大きい）は 0 件になる。
@@ -102,13 +141,47 @@ if [[ -n "$shard_n" ]]; then
   for i in "${!tests[@]}"; do
     ((i % shard_n == shard_m - 1)) && selected+=("${tests[i]}")
   done
-  tests=("${selected[@]}")
+  tests=(${selected[@]+"${selected[@]}"})
 fi
 
 if ((list_only)); then
   # 選ぶ行が無いシャードでは何も出さない（printf は引数が無いときも改行を 1 つ出すため）。
   ((${#tests[@]})) && printf '%s\n' "${tests[@]}"
   exit 0
+fi
+
+# 集計の行には、シャードを指定したときはそのシャードを添える（CI のログでどのジョブの
+# 集計か分けるため）。指定しないときの形は従来どおり。
+shard_note=""
+[[ -z "$shard_n" ]] || shard_note=" (shard $shard_m/$shard_n)"
+
+if ((${#tests[@]} == 0)); then
+  printf 'script-test: 0 tests ok%s\n' "$shard_note"
+  exit 0
+fi
+
+if ((jobs > 1 && ${#tests[@]} > 1)); then
+  printf '%s\0' "${tests[@]}" | python3 -I -c '
+import concurrent.futures, subprocess, sys, threading
+jobs, note, lock, failed = int(sys.argv[1]), sys.argv[2], threading.Lock(), set()
+tests = [b.decode("utf-8", "surrogateescape") for b in sys.stdin.buffer.read().split(b"\0") if b]
+def run_one(t):
+    p = subprocess.run(["bash", t], stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    out = p.stdout.decode("utf-8", "replace")
+    with lock:
+        sys.stdout.write(f"=== {t} ===\n{out}" + ("" if not out or out.endswith("\n") else "\n")); sys.stdout.flush()
+        if p.returncode != 0: sys.stderr.write(f"FAIL {t}\n"); sys.stderr.flush()
+    return t, p.returncode
+with concurrent.futures.ThreadPoolExecutor(max_workers=jobs) as ex:
+    for t, rc in ex.map(run_one, tests):
+        if rc != 0: failed.add(t)
+if failed:
+    ordered = [t for t in tests if t in failed]
+    sys.stderr.write(f"script-test: {len(ordered)}/{len(tests)} failed{note}\n" + "".join(f"  {t}\n" for t in ordered))
+    sys.exit(1)
+print(f"script-test: {len(tests)} tests ok{note}")
+' "$jobs" "$shard_note"
+  exit $?
 fi
 
 failures=()
@@ -119,11 +192,6 @@ for t in "${tests[@]}"; do
     failures+=("$t")
   fi
 done
-
-# 集計の行には、シャードを指定したときはそのシャードを添える（CI のログでどのジョブの
-# 集計か分けるため）。指定しないときの形は従来どおり。
-shard_note=""
-[[ -z "$shard_n" ]] || shard_note=" (shard $shard_m/$shard_n)"
 
 if ((${#failures[@]})); then
   printf 'script-test: %s/%s failed%s\n' "${#failures[@]}" "${#tests[@]}" "$shard_note" >&2
