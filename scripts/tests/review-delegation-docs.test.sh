@@ -378,7 +378,7 @@ check fail_closed_r8_implement_exceptions .agents/skills/implement-issue/review-
 check fail_closed_r8_implement_details docs/agents/implement-issue-details.md \
   '起動中の実行も確定した結果も無い担当がある'
 check same_head_rebuttal_resume docs/agents/implement-issue-details.md \
-  '必須チェックが通り（required-checks の判定で例外判断が着いた pr-size の失敗を含む）、反論だけで直すものが無い round の再委託の準備が済み' \
+  '必須チェックが通り、反論だけで直すものが無い round の再委託の準備が済み' \
   '準備の後にその担当への同じ head の委託記録もその担当の新しい round のレビューの投稿も無い担当がある' \
   'その担当にだけ同じ head のレビューを再委託する' \
   '準備の後に委託記録があり実行が動いている担当には委託し直さない' \
