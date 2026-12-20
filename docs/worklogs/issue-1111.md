@@ -445,7 +445,7 @@ push の状態: `TMPDIR=/dev/shm mise run verify` は exit 0（`script-test: 107
 
 ## 実装者メモ（digest 側・レビュー対応 round 2）
 
-対象 head: 確定後に記入
+対象 head: round 2 サマリー（https://github.com/hatai/Pelway/pull/1140#issuecomment-7887295803）に記録した `9544349c965b9d9d844c107523e369aa01baf643`。メモは自身を収録するコミットの sha を持てないため、確定した head はラウンドサマリーへの参照で示す
 
 1. 詰まった箇所: なし。codex review 6430261222 の must-fix 3 件はいずれも round 1 の修正の残りで、実在の欠陥と確認した。schema 2 の明示的な `null` は `.get()` ではキー不在と区別できないため、キーの有無で検査する形に直した。重複判定の原因は、round 1 で入れた「候補種別が一致する行を残す」選択が judge 確定の原因を落とす筋を自分の fixture で再現して確かめ、重複なく合算する形に直した。
 2. 曖昧だった文: must-fix「集計のキーは維持し、同じ種別に確定した判定の原因を保持する」

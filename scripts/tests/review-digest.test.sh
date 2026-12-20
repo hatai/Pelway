@@ -197,10 +197,19 @@ write_extract("schema2-with-outcomes", lambda row: row.__setitem__("schema_versi
 write_extract("schema2-null-outcomes", lambda row: (row.__setitem__("schema_version", 2), row.__setitem__("outcomes", None)))
 write_extract("small-merged-count", lambda row: row["outcomes"].__setitem__("merged_pr_count", 2))
 PYEXTRACTBAD
-for bad in float-schema missing-schema schema3-no-outcomes schema3-null-outcomes schema2-with-outcomes schema2-null-outcomes; do
+while IFS='|' read -r bad message; do
   python3 -I "$TOOL" --extraction "$ROOT/extract-$bad.json" --classification "$ROOT/classification.json" --classes "$ROOT/classes.md" --prior-classification-dir "$ROOT/prior" >"$ROOT/out-$bad.md" 2>"$ROOT/stderr"; rc=$?
-  check "inconsistent extraction ($bad) is rejected with exit 1" test "$rc" -eq 1
-done
+  check "inconsistent extraction ($bad) is rejected with exit 1 and the extraction-side error" bash -c 'test "$1" -eq 1 && grep -qF "$3" "$2" && ! grep -q "outcome judgments require outcome candidates" "$2"' _ "$rc" "$ROOT/stderr" "$message"
+done <<'BADEOF'
+float-schema|extraction schema_version must be an integer 2 or 3
+missing-schema|extraction schema_version must be an integer 2 or 3
+schema3-no-outcomes|extraction outcomes must be an object when schema_version is 3
+schema3-null-outcomes|extraction outcomes must be an object when schema_version is 3
+schema2-with-outcomes|extraction outcomes must not be present when schema_version is 2
+schema2-null-outcomes|extraction outcomes must not be present when schema_version is 2
+BADEOF
+python3 -I "$TOOL" --extraction "$ROOT/extract-schema2-null-outcomes.json" --classification "$ROOT/classification-legacy.json" --classes "$ROOT/classes.md" --prior-classification-dir "$ROOT/prior" >"$ROOT/out-schema2-null-legacy.md" 2>"$ROOT/stderr"; rc=$?
+check "schema 2 explicit null outcomes are rejected independently of the judgments check" bash -c 'test "$1" -eq 1 && grep -qF "extraction outcomes must not be present when schema_version is 2" "$2"' _ "$rc" "$ROOT/stderr"
 python3 -I "$TOOL" --extraction "$ROOT/extract-small-merged-count.json" --classification "$ROOT/classification.json" --classes "$ROOT/classes.md" --prior-classification-dir "$ROOT/prior" >"$ROOT/out-small-merged.md" 2>"$ROOT/stderr"; rc=$?
 check "merged_pr_count below the distinct candidate PR count is rejected with exit 1 and a named error" bash -c 'test "$1" -eq 1 && grep -q "merged_pr_count" "$2"' _ "$rc" "$ROOT/stderr"
 python3 - "$ROOT" <<'PYDEDUPE'
