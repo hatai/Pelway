@@ -45,7 +45,7 @@ AI 開発チームの実装担当が、GitHub Issue 1 件を Draft PR 1 本に�
 | 修正を続けるうえで PR のマージまたは admin マージの判断が必要 | 対象 PR とマージが必要になった経緯。実装担当はマージせず、hatai の判断を待つ |
 | skill `command-team` の「レビューのラウンド」の round 4 以降のセキュリティ停止に当たった（条件と止まり方はその節） | その節が Issue に書くとするものと、レビュー結果の回数・担当・effort |
 | ラウンドサマリーの履歴から round の記録を確かめられない（確かめられないときの条件は skill `command-team` の「レビューのラウンド」） | 読めた範囲の最大 `<R>`、編集されたコメントか欠けた番号。`<R>` を推測せず、人間に確かめる |
-| `mise run pr-size` が追加 800 行または削除 2000 行の上限を超える（分割か pr-size の例外が要る） | 分割案（PR ごとの範囲と見込み行数）、手元の head の SHA、`git diff --stat origin/main...HEAD` の出力。push せずに止まる。行数を合わせるためにテスト・受け入れ条件の確認・説明を削らない。重複の除去で収まらなければ、その時点で止まる。分けるときは、Issue に hatai が書いた未編集の `<!-- split-plan -->` が入るまでレビューを委託しない（手順 6・8） |
+| `mise run pr-size` が追加 800 行または削除 2000 行の上限を超える | 分割案（PR ごとの範囲と見込み行数）、手元の head の SHA、`git diff --stat origin/main...HEAD` の出力。push せずに止まる。行数を合わせるためにテスト・受け入れ条件の確認・説明を削らない。重複の除去で収まらなければ、その時点で止まる。分けるときは、Issue に hatai が書いた未編集の `<!-- split-plan -->` が入るまでレビューを委託しない（手順 6・8） |
 | 作業に `.github/workflows/` の変更と push が必要で、`pelway-dev` に Workflows 権限が無く push が拒否された（権限があれば自分で push する。`docs/superpowers/specs/agent-team.md` の「制約」） | 必要な変更の内容と、拒否されたときのエラー文。人間が行う |
 | sandbox が操作を拒否した（worktree 外への書き込み・実行・ネットワークなど） | 止められた操作とコマンド、エラー文。抜け道（`systemd-run`・`nohup`・別のシェル等）は使わない |
 | `mise run verify` が `No space left on device` で失敗した | 失敗したコマンドとエラー文、`df -h ~/.t3/worktrees/Pelway` の出力 |
@@ -197,10 +197,9 @@ scripts/agent-gh dev git push origin HEAD
 - `mise run verify` の出力は 1 万行を超え、手元で約 2〜3 分かかる（ビルドのキャッシュが冷えているときや他のビルドと競合するときは 20 分を超える）。コマンドの時間制限を 10 分（600 秒）にするか、バックグラウンドで実行して完了の通知を待つ。出力はファイルに書き出し、全部は読まない。読むのは終了コード、`grep -nE 'FAIL|ERROR' <scratchpad>/verify.log` の行、最後の要約の行（`tail -n 3 <scratchpad>/verify.log`。通れば `Finished in <秒>s`）だけにする。
 - `mise run verify` が失敗したらコミットしない。直してからやり直す。失敗が自分の変更と無関係に見えるときは、詳細文書の「手順 6 の詳細」の「verify の失敗が自分の変更と無関係に見えるとき」を読む。
 - 差分がミューテーションテスト対象の crate（`.cargo/mutants.toml` の examine_globs）のロジックに触れるときは、詳細文書の「手順 6 の詳細」の「ミューテーションテスト対象の crate に触れるとき」を読む（`mise run mutants:diff`）。
-- `mise run pr-size` はコミット済みの差分だけを数える。必ずコミットの後、push の前に実行する。追加 800 行または削除 2000 行の上限を超えたときは、例外が認められる前に push しない。`scripts/agent-gh-pr-size-gate` は例外の無い上限超過の push を止めるため、Draft PR を作るための push もしない。
+- `mise run pr-size` はコミット済みの差分だけを数える。必ずコミットの後、push の前に実行する。追加 800 行または削除 2000 行の上限を超えたときは push しない。`scripts/agent-gh-pr-size-gate` は上限超過の push を常に止めるため、Draft PR を作るための push もしない。
 - 上限を超えたら、「止まる条件」の表の pr-size の行のとおり止まる。Issue のコメントには、分割案（PR ごとの範囲と見込み行数）、手元の head の SHA（`git rev-parse HEAD`）と tree SHA（`git rev-parse HEAD^{tree}`）、`git diff --stat origin/main...HEAD` の出力を書く。
 - 分けるとき（hatai が分割を選んで PR を複数に分けて出すとき）は、Issue に hatai が書いた未編集の `<!-- split-plan -->` のコメントが入るまでレビューを委託しない（手順 8）。「止まる条件」の表の pr-size の行の決まりである。レビュー担当は hatai が書いた未編集の `<!-- split-plan -->` だけを分割の根拠に数え、実装担当が止まりのコメントに書いた分割案は数えないため（skill `review-pr` の手順 1）。
-- hatai が例外を認めたあとに再開するときは、詳細文書の「手順 6 の詳細」の「例外が認められたあとに再開するとき」を読む。そこにある承認コメントを確かめるまで push しない。
 - 積み上げ PR（分割計画で親 PR のブランチに積む PR。GitHub 上の base が main ではない PR）では、詳細文書の「手順 6 の詳細」の「積み上げ PR」の測り方で測る（`mise run pr-size` のままでは親 PR の差分まで数える）。
 
 次に、実装コミットを push した後の PR の head の SHA を確かめ（push 後は `scripts/agent-gh-resign` による署名付け替えで SHA が変わることがあるため、必ず push 後の値を取る。2 round 目以降は `scripts/agent-gh dev pr view <PR 番号> --json headRefOid --jq .headRefOid`。初回は Draft PR の作成が手順 7 のため PR 番号がまだ無く、手順 7 の後に行うか、push 後の `scripts/agent-gh dev git rev-parse HEAD` で確かめる（`agent-gh-resign` が署名付きに付け替えたときはローカル ref もそのコミットに移り、付け替えないときは push したコミットのまま残る。どちらでも remote の `headRefOid` と同じ値になる））、それを手順 5 のメモの「対象 head」に記入して、メモだけを独立したコミットにして push する:
@@ -267,7 +266,7 @@ PR を作るたびに、T3 のスレッドにそのスレッドの PR を全部�
 - 分けて出した PR: Issue に hatai が書いた未編集の `<!-- split-plan -->` のコメントがあること（手順 6 の pr-size の項）。`scripts/agent-gh dev api --paginate repos/hatai/Pelway/issues/<N>/comments --jq '.[] | select(.user.login == "hatai" and .created_at == .updated_at and (.body | startswith("<!-- split-plan -->"))) | .body'` で、行頭が `<!-- split-plan -->` で `user.login` が `hatai`、かつ `created_at` と `updated_at` が同じコメントを確かめる。
 - 積み上げ PR: 親 PR のマージの後、main を merge で取り込み、push の前に GitHub 上の base（`scripts/agent-gh dev pr view <PR 番号> --json baseRefName --jq .baseRefName`）が main になっていることを確かめ、なっていなければ `scripts/agent-gh dev pr edit <PR 番号> --base main` で替えてから push していること。base が main でないあいだは必須チェックが走らず、下の `required-checks` は 2（待ち）のままになる。決まりの正本は skill `command-team` の「分割を認めるとき」。
 
-PR の必須チェック（`mise run verify` と `pr-size`）が通ったら、レビューを委託する。対象 head で verify が fail、必須チェックが未完了、または例外が承認されていない pr-size の失敗（例外判断が未着を含む）のときは委託しない（レビュー担当（skill `review-pr` の手順 2）は verify の fail と例外の無い pr-size の fail を must-fix に数えるため、内容を読む前に結論が決まり、委託が空振りになる）。例外が承認された pr-size の失敗は通過に数えるため、委託の可否は GitHub 上のチェックの見た目ではなく下の終了コードに従う。通過は、委託の直前に同梱の helper `.agents/skills/implement-issue/required-checks <PR 番号>` を実行し、その終了コードで確かめる（標準出力は 2 つのチェックの判定 `<名前>: <pass|fail|pending>`。同じ名前の行の集計と pr-size の例外の扱いは skill `review-pr` の手順 2 と同じ。`bucket` の `skipping` を pass、`cancel` を fail に数えることと、閉じる Issue をリポジトリと番号の組で照会することは helper だけの規則で、helper の冒頭のコメントに書いてある）。
+PR の必須チェック（`mise run verify` と `pr-size`）が通ったら、レビューを委託する。対象 head で verify が fail、必須チェックが未完了、または pr-size が fail のときは委託しない（レビュー担当（skill `review-pr` の手順 2）は verify の fail と pr-size の fail を must-fix に数えるため、内容を読む前に結論が決まり、委託が空振りになる）。pr-size の fail は常に fail として扱う。通過は、委託の直前に同梱の helper `.agents/skills/implement-issue/required-checks <PR 番号>` を実行し、その終了コードで確かめる（標準出力は 2 つのチェックの判定 `<名前>: <pass|fail|pending>`。同じ名前の行の集計は skill `review-pr` の手順 2 と同じ。`bucket` の `skipping` を pass、`cancel` を fail に数えることは helper だけの規則で、helper の冒頭のコメントに書いてある）。
 
 ドラフトの PR では、verify.yml のドラフト抑止により必須チェックのジョブが起動せず `skipping` になる。helper が `skipping` を pass に数えるのはこのためで、CI の検査に合格したという意味ではなく「ドラフトの段階では CI の結果を待たずにレビューを委託してよい」という判断である。ドラフト中のイテレーションはローカルの verify ゲートで検査済みの木だけが送られる決まりで、CI の実実行は Draft の解除（`ready_for_review`）で初めて走る。ready 後の run の成功は QA が確かめ、ready 後に CI が落ちたときは、通常の修正の round として直して push する（修正の push は非ドラフトの `synchronize` で CI が走る）。レビュー担当は `skipping` を「未実行」として記録し、verify の fail としては扱わない（skill `review-pr` の手順 2）。
 
@@ -537,6 +536,6 @@ state: done
 | 待ちで返答を終えるとき、説明の文で終える・起こしてもらう仕組みを仕掛けずに終える | 「ターンの終わりの状態の行」の `waiting-review` / `waiting-checks` を書き、委託か `watch_pull_request` を仕掛けてから終える |
 | 実装者メモに「特になし」や一般論を書く | 迷った文を「」で引用し、置いた仮定と選んだ解釈を書く |
 | Issue コメントに記録された決定を実装側の解釈で差し替える | 決定・判断は書かれたとおりに扱う。できなければ「止まる条件」に従って判断を仰ぐ |
-| `pr-size-exception` ラベルを付ける、または `<!-- pr-size-exception tree=... -->` で始まる承認コメントを書く | 付けない・書かない。pr-size の超過を認めるかは hatai が決める。超えたら止まる |
-| 必須チェックが fail・未完了の head、または例外判断が未着の pr-size fail の head にレビューを委託する | 委託しない。直す・待つ・止まるのどれかにする（手順 8） |
+| pr-size の超過を承認するコメントやラベルを書く・付ける | 書かない・付けない。エージェントチームのフローに例外経路はなく、超えたら止まる |
+| 必須チェックが fail・未完了の head にレビューを委託する | 委託しない。直す・待つ・止まるのどれかにする（手順 8） |
 | pr-size を合わせるためにテストや説明を削る | 重複の除去で収まらなければ止まり、分割案と実装者メモを Issue に書く |

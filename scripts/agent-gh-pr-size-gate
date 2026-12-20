@@ -7,9 +7,8 @@
 # 0 以外で終わると、Git はこの接続先に何も送らない。複数の pushurl では接続先ごとに呼ばれる。
 # - refs/heads/ への更新（削除を除く）ごとに、送る sha の差分を scripts/pr-size.sh で測る。タグなどブランチ以外と削除は測らない
 # - base は push 元のローカルブランチの branch.<名前>.gh-merge-base があれば origin/<その値>、無ければ origin/main
-# - 上限を超えたら、接続先の URL が指す GitHub のリポジトリで例外を確かめる（pr_size_exception_ok）。
-#   URL が https://github.com/<owner>/<repo> の形でなければ、例外を確かめられないので止める
-# - 差分を測れないとき・GitHub への問い合わせに失敗したとき・入力の行を読めないときも止める
+# - 上限を超えたら常に止める。GitHub の承認状態は照会しない
+# - 差分を測れないとき・入力の行を読めないときも止める
 set -euo pipefail
 
 # 一時ファイル（pr-size.sh の mktemp など）は一時フックの dir（絶対パス・agent-gh が終了時に消す）に作る。
@@ -18,37 +17,8 @@ export TMPDIR="$PELWAY_AGENT_HOOKS_DIR"
 # 測定（pr-size.sh の git diff など）で refs/replace の置き換えを使わない。Git は転送では置き換えを使わず
 # 本体を送るため、置き換えを読むと、小さいコミットに見せ替えた上限超えのコミットを測らずに通してしまう
 export GIT_NO_REPLACE_OBJECTS=1
-url="${2:-}"
 script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 pr_size="$script_dir/pr-size.sh"
-exception_check="$script_dir/pr-size-exception-check"
-
-# pr_size_exception_ok <push 先のブランチ名> <owner>/<repo> <送る sha>: pr-size 上限超えの例外を確かめる。
-# push 先リポジトリの開いた PR のうち、head のリポジトリとブランチが push 先と一致するものを取り、
-# その PR の hatai の未編集の `<!-- pr-size-exception tree=<40 桁> -->` コメントの tree が、
-# 送る sha の tree と一致するときだけ 0（review-pr の手順 2 と同じ条件）。
-# head リポジトリは、同名ブランチを持つフォークの PR の承認を使わないため必ず照合する。
-# 例外が無ければ 1、GitHub への問い合わせや tree の取得に失敗したら 2。
-pr_size_exception_ok() {
-  local dst="$1" repo="$2" sha="$3" prs pr_num tree
-  tree="$(git rev-parse -q --verify "$sha^{tree}" 2>/dev/null)" || return 2
-  [[ "$tree" =~ ^[0-9a-f]{40}$ ]] || return 2
-  prs="$(gh pr list --repo "$repo" --head "$dst" --state open \
-    --json number,headRefName,headRepository,headRepositoryOwner </dev/null)" || return 2
-  pr_num="$(jq -r --arg repo "${repo,,}" --arg dst "$dst" '
-    [.[] | select(.headRefName == $dst)
-        | select((.headRepository.nameWithOwner //
-            "\(.headRepositoryOwner.login // "")/\(.headRepository.name // "")")
-          | ascii_downcase == $repo)
-        | .number][0] // empty' <<<"$prs")" || return 2
-  [[ -n "$pr_num" ]] || return 1
-  bash "$exception_check" "$repo" "$pr_num" "$tree" </dev/null
-}
-
-repo=""
-if [[ "${url%.git}" =~ ^https://github\.com/([^/]+)/([^/]+)$ ]]; then
-  repo="${BASH_REMATCH[1]}/${BASH_REMATCH[2]}"
-fi
 # 行を先に全部読む（測定や照会のコマンドに、残りの入力を読ませないため）
 mapfile -t lines
 for line in ${lines[@]+"${lines[@]}"}; do
@@ -78,18 +48,7 @@ for line in ${lines[@]+"${lines[@]}"}; do
     printf '%s\n' "$mout" >&2
     exit 1
   fi
-  erc=1 # 接続先が GitHub のリポジトリでなければ、例外を確かめられない
-  if [[ -n "$repo" ]]; then
-    erc=0
-    pr_size_exception_ok "${rref#refs/heads/}" "$repo" "$lsha" || erc=$?
-    ((erc == 0)) && continue
-  fi
   echo "agent-gh: push を止めました: $rref への push の差分が上限を超えています（$counts、base: $base、上限は追加 800 行・削除 2000 行）" >&2
-  if [[ -z "$repo" ]]; then
-    echo "agent-gh: 接続先（$url）が GitHub のリポジトリではないため、例外を確かめられません" >&2
-  elif ((erc == 2)); then
-    echo "agent-gh: 例外を確かめる GitHub への問い合わせに失敗しました（$repo）" >&2
-  fi
-  echo "agent-gh: 例外で通すには、push 先ブランチの開いた PR に hatai の未編集の、本文先頭が <!-- pr-size-exception tree=<送る head の tree SHA> --> のコメントが必要です（超過を認めるかは hatai が決め、指揮役は決定の記録とラベルの適用を行います）" >&2
+  echo "agent-gh: 上限超過の push は例外なく止めます。PR を分割してください" >&2
   exit 1
 done

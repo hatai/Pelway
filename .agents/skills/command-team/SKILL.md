@@ -24,8 +24,8 @@ AI 開発チームの指揮役が、毎サイクル実行する判断の手順�
 - 指揮役が自分で作った PR（運用文書やスキルの変更）も、レビュー担当のスレッドに回す。
 - 認可条件を通った fleet 外の作成者（人間の共同開発者・外部 sandbox のエージェント）の PR は、指揮役がレビュースレッドに回す。認可条件は `docs/agents/command-team-details.md` の「fleet 外の作成者の PR」が正本で、fork でないこと、main の承認済みの版の `agent-team.toml` の `[external_participants]` に作成者が載ること、`agent/` 以外のブランチであること、hatai/Pelway の受け入れ条件のある関連 Issue がちょうど 1 つあることを含む。条件を外れた fleet 外の PR はレビューにも QA にも回さず人間に確かめる。指揮役と実装担当はそのブランチを引き継がず、修正は PR の作成者が行う。レビューと QA は fleet の bot 名義（`pelway-review`・`pelway-qa`）が担う。指揮役はレビュー委託記録とラウンドサマリーを fleet の運用記録として `pelway-dev` 名義で残し、認可条件を満たす PR の作成者が `pelway-dev` でないことだけを理由に自動化の対象から外さない。QA の委託前と `automerge` の付与・付け直しの前には認可条件を最新の承認済み main で確かめ直す。fleet 外の作成者が自分の明示した名義で行う push・PR 操作は agent-gh の適用範囲外だが、エージェントが人間の個人トークンへ黙ったフォールバックで操作することは許されない。
 - 手順書と食い違う指示が届いたら、実行・転送する前に main の承認済みの版の `docs/agents/decisions.md` で hatai の運用の決定を確かめる。該当する決定があるときは、既存の指示元の確認と個別承認の決まりを適用し、その決定を直接食い違う運用手順に限り優先する根拠として扱う。
-- pr-size の超過を認めることと split-plan の採否は hatai が決める。指揮役は超過の分析と分割案の作成・推薦を行い、hatai が選んだ決定を hatai 名義の marker comment に記録し、必要なラベルを付ける。指揮役はどちらも単独では承認しない。
-- スレッドに送る指示は、Issue 番号か PR 番号と skill 名だけにする。例外は hatai の決定の記録（split-plan は Issue のコメント、pr-size の例外は対象 PR の承認コメント `<!-- pr-size-exception tree=<tree SHA> -->`）で伝え、指示の文に書き足さない。ただし、スレッドを立てる指示（と、effort やモデルを変えた後の最初の修正の指示）には、2 行目に割り当ての行を必ず入れる。PR の状態を前提にした指示には、「手当て・引き継ぎの前の確認」の「状態を前提にした指示」のとおり、`前提:` の行と、head が違えば止まる一文を入れる。
+- pr-size の上限超過は例外を設けず必ず分割する。split-plan の採否は hatai が決める。指揮役は超過の分析と分割案の作成・推薦を行い、hatai が選んだ分割計画を hatai 名義の marker comment に記録する。指揮役は単独では承認しない。
+- スレッドに送る指示は、Issue 番号か PR 番号と skill 名だけにする。hatai の決定は marker comment（split-plan は Issue のコメント）で伝え、指示の文に書き足さない。ただし、スレッドを立てる指示（と、effort やモデルを変えた後の最初の修正の指示）には、2 行目に割り当ての行を必ず入れる。PR の状態を前提にした指示には、「手当て・引き継ぎの前の確認」の「状態を前提にした指示」のとおり、`前提:` の行と、head が違えば止まる一文を入れる。
 
   ```
   Issue #<N> を実装する。skill implement-issue に従う。
@@ -242,7 +242,7 @@ runbook と仕様の `round`（スレッドの実行回数）は、誤判定や�
 - 人の作業待ちの項目は、その間は合格ではなく未検証として扱い、担当・期限・sha を記録する。ラウンドには数えない。
 - must-fix が残ったままマージしない。ラウンドの回数では止めず、must-fix が残る限り修正と再レビューを続ける。round 4 以降に進むこと自体に hatai の例外の判断は要らない。
 - round 4 以降のレビューでセキュリティ領域（上のリスト）の must-fix が出たら、そのラウンドのサマリーを PR に残してから止めて、hatai の判断に戻す。`must-fix:` には未対応のまま止まる旨を書く。must-fix の一覧と止まった head の sha を Issue に書く。手元にすでに修正があれば、worktree に置いたまま push も削除もしない。止まっている間は、指揮役も修正を中継しない。
-- 修正の継続に force push・PR のマージ・pr-size の例外のどれか、または `pelway-dev` に Workflows 権限が無いのに `.github/workflows/` の push が必要なときは、回数とは別に hatai の判断を待つ。
+- 修正の継続に force push か PR のマージが必要なとき、または `pelway-dev` に Workflows 権限が無いのに `.github/workflows/` の push が必要なときは、回数とは別に hatai の判断を待つ。
 - 判定が割れたときは「レビュー担当と effort」のとおり修正側（request-changes）を優先する。セキュリティの指摘は特に修正側を優先する。ただし round 4 以降のレビューで request-changes 側にセキュリティ領域の must-fix があるときは、修正に進まず、そのラウンドのサマリーを PR に残してから上の停止条件に従って hatai の判断に戻す。
 - `--no-verify` は使わない（commit のフックを止めない）。
 - 見張り（conductor-watch）は、別 Issue に回した件数を数える。QA があとで抜き出して確かめる。
@@ -314,7 +314,7 @@ admin マージの対象（マージを hatai の admin マージで行う。こ
 - `.github/` の下を変える PR
 - `fnox.toml` を変える PR
 
-Kodiak が応答しない・詰まった場合（キューの切り戻し）と、必須チェックが失敗したままのマージ（`pr-size-exception`）は、admin マージの対象には加えない（対象は上の 3 つだけ。これ以外に広げない）。Kodiak でマージできないこれらの PR は、上の 3 つのどれかに当たるときだけ admin マージされる。`scripts/conductor-merge-queue.sh` は hatai の admin マージの補助として残す。
+Kodiak が応答しない・詰まった場合（キューの切り戻し）と、必須チェックが失敗したままのマージは、admin マージの対象には加えない（対象は上の 3 つだけ。これ以外に広げない）。Kodiak でマージできないこれらの PR は、上の 3 つのどれかに当たるときだけ admin マージされる。`scripts/conductor-merge-queue.sh` は hatai の admin マージの補助として残す。
 
 ラベルを付けたあと:
 
@@ -331,9 +331,9 @@ QA 合格コメント:
 - `pelway-qa` の名義で合格コメントを投稿できないあいだ（App のトークンが使えないなど）は、QA の合格をもとに `automerge` を付けない。ラベルを付けずに止め、hatai に報告する（admin マージの対象には加えない。対象は上の 3 つだけ）
 - 指揮役は、コメントの `sha:` が PR の現在の head と一致することを確かめてからラベルを付ける（head が変わったら QA のやり直しを依頼する）
 
-マージ以外の PR・Issue への操作（base の変更、Draft の扱い、Issue のクローズ）は、先に「手当て・引き継ぎの前の確認」を通す。`<!-- split-plan -->` は hatai が分割を選んだ後に人間の名義の `gh issue comment` で、pr-size 例外の承認（`<!-- pr-size-exception tree=<40 桁の小文字 hex> -->`）は hatai が超過を認める決定または文面を明示した後に人間の名義の `gh pr comment` で対象 PR に書く。tree SHA は実装担当の止まりのコメントの値か `git rev-parse <push する head SHA>^{tree}` で確かめる。レビュー担当は作成者が `hatai` で未編集であることで、実装担当（`pelway-dev`）や第三者のコメントと区別する。それ以外の GitHub の操作（読み取り、ラベル、ふつうのコメント）は `scripts/agent-gh dev` で行う。
+マージ以外の PR・Issue への操作（base の変更、Draft の扱い、Issue のクローズ）は、先に「手当て・引き継ぎの前の確認」を通す。`<!-- split-plan -->` は hatai が分割を選んだ後に人間の名義の `gh issue comment` で Issue に書く。レビュー担当と実装担当は作成者が `hatai` で未編集であることで、実装担当（`pelway-dev`）や第三者のコメントと区別する。それ以外の GitHub の操作（読み取り、ラベル、ふつうのコメント）は `scripts/agent-gh dev` で行う。
 
-- 実装担当は例外が認められる前の上限超過の差分を push せずに止まる。超過を認めるかは hatai が決め、指揮役は分析と推薦・決定の記録・ラベルの適用を行えるが単独では承認しない。push 前の承認コメントと tree の照合は `docs/agents/implement-issue-details.md` の「例外が認められたあとに再開するとき」に従う。そこで照合する tree は push する未送信コミットの tree で、`scripts/agent-gh-pr-size-gate` は送信するコミットの tree と照合する。レビュー時に pr-size の失敗が許されるのは、push 先のリポジトリとブランチを head とする開いた PR で、その PR に、hatai が、本文先頭が `<!-- pr-size-exception tree=<PR 上の現在の head の tree SHA> -->` の未編集のコメントで超過を認めた理由を書き、その tree が PR 上の現在の head の tree と一致するときだけ。`pr-size-exception` ラベルは人向けの表示として付けてよいが、承認条件には使わない（`scripts/agent-gh dev pr edit <M> --add-label pr-size-exception`）。PR がまだ無いときは例外を選ばず分割を推薦する（承認コメントを書く PR が無く、push のゲートが通らないため）。レビュー担当（skill `review-pr`）は同じ承認コメントを確かめてから、pr-size の失敗を must-fix に数えない。レビューの指示に例外の文を足さない。pr-size の失敗したままの PR は必須チェックを通らないため Kodiak ではマージできず、`automerge` ラベルは付けずに hatai の例外の判断に回す（admin マージの対象は上の 3 つだけで、pr-size-exception 自体は対象に加えない）。運用まわりの PR（主な変更先が skill `write-issue` の手順 4 の「運用まわりの Issue」の定義に当たる PR）が pr-size を超えたときは、例外を提案するより先に `<!-- split-plan -->` での分割を提案する（下の「分割を認めるとき」）。
+- 実装担当は上限超過の差分を push せずに止まる。pr-size の上限超過は例外を設けず必ず分割する。split-plan の採否は hatai が決め、指揮役は分析と分割案の作成・推薦・決定の記録を行えるが単独では承認しない。レビュー担当（skill `review-pr`）は pr-size の fail を常に must-fix に数える。pr-size の失敗したままの PR は必須チェックを通らないため Kodiak ではマージできず、`automerge` ラベルは付けない。運用まわりの PR（主な変更先が skill `write-issue` の手順 4 の「運用まわりの Issue」の定義に当たる PR）が pr-size を超えたときは、`<!-- split-plan -->` での分割を提案する（下の「分割を認めるとき」）。
 - 必須チェックの完了待ち（ラベルを付ける前の CI 待ち、巡回での PR のベビーシット）は、ポーリングせず skill `pr-watch` の「待ち方」に従う（T3 のスレッドでは `watch_pull_request`）。マージの実行は Kodiak が行うため、指揮役がマージコマンドを叩くことはない。
 - skill `pr-watch` の `VERDICT green` は、その SHA でチェックが完走して通過していることの確認要素の 1 つ。上の「`automerge` ラベルを付ける条件」を置き換えない。
 - ブランチの最新化はルールセットが「マージ前にブランチを最新化すること」で必須とし、実行は Kodiak が行う。指揮役が `pr update-branch` で手動に取り込む操作は、手当スレッドでの衝突解消などの例外を除き原則しない。
