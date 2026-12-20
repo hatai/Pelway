@@ -115,7 +115,7 @@ GitHub への参加経路は tier で分ける。名義の線引きでは、`age
 
 | tier | 参加方法 | 必要な安全網 |
 |---|---|---|
-| fleet（専用フリート） | fnox 設定と age 鍵で GitHub App のインストールトークンを作る | `scripts/agent-gh` の許可リスト、verify・pr-size の push の門、ブランチ保護、必須チェック、必須レビュー |
+| fleet（専用フリート） | fnox 設定と age 鍵で GitHub App のインストールトークンを作る | `scripts/agent-gh` の許可リスト、pr-size の push の門、ブランチ保護、必須チェック、必須レビュー |
 | sandbox（外部サンドボックス） | プラットフォーム自身の GitHub 連携を使う。AI 開発チームの role として `scripts/agent-gh` を使う場合は env プロバイダの注入トークンを使う | ブランチ保護、必須チェック、必須レビュー。レビューと QA は、認可条件を満たす PR で fleet の bot 名義が担う |
 | collaborator（人間の共同開発者） | 自分の GitHub アカウントで `gh` を使う | ブランチ保護、必須チェック、必須レビュー。GitHub の検証済み署名付きコミットを全ブランチで必須にする ruleset |
 
