@@ -34,11 +34,12 @@ pitchfork = "2.39.0"
 # hk check --all（verify タスク・CI）で実行する。担当が公式リリースを確認の上でピン。
 # 出典: https://github.com/crate-ci/typos/releases/tag/v1.52.0
 typos = "1.53.0"
-# CI（GitHub Actions）の workflow 静的 lint。担当が公式リリースを確認の上でピン。
-# 出典: https://github.com/jdx/jactionlint/releases/latest （v2.5.0）
-jactionlint = "v2.7.2"
+# CI（GitHub Actions）の workflow 静的 lint。v3 で jactionlint から arbitre に改名された。
+# 担当が公式リリースを確認の上でピン。
+# 出典: https://github.com/jdx/arbitre/releases/tag/v3.0.0
+arbitre = "3.0.0"
 # workflow YAML の構造をテストから確かめる YAML parser。actions.lock の照合自体は
-# jactionlint が担い、yq は workflow 配線テストだけに使う。担当が公式リリースを確認の上でピン。
+# arbitre が担い、yq は workflow 配線テストだけに使う。担当が公式リリースを確認の上でピン。
 # 出典: https://github.com/mikefarah/yq/releases/tag/v4.54.3
 yq = "4.55.1"
 # CI のカバレッジレポートの生成・保存（octocov）。担当が公式リリースを確認の上でピン。
@@ -292,10 +293,10 @@ printf '%s\\n' "$warn_out" | bash scripts/deny-warn-extract.sh >&2
 description = "PR の差分行数を数え、800 行を超えたら失敗する（linguist-generated とバイナリは除く）"
 run = "bash scripts/pr-size.sh"
 
-# workflow の uses: と .github/workflows/actions.lock の照合。jactionlint の
+# workflow の uses: と .github/workflows/actions.lock の照合。arbitre の
 # actions-lock / unpinned-uses / yaml-syntax を offline・no-ignores で実行する。
 [tasks.actions-lock-check]
-description = "workflow の uses: と .github/workflows/actions.lock の一致を jactionlint で確かめる（verify-static に含まれる）"
+description = "workflow の uses: と .github/workflows/actions.lock の一致を arbitre で確かめる（verify-static に含まれる）"
 run = "bash scripts/actions-lock-check.sh"
 
 # scripts/ 以下の bash・sh のスクリプト全部の shellcheck 検査（Issue #265・#621）。

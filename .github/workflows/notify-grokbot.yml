@@ -38,7 +38,7 @@ on:
   # fork 由来の run を扱い得る trigger。gate step で head リポジトリの full_name
   # がこのリポジトリと一致するときだけ送り、fork はスキップ。artifact の
   # ダウンロード・PR コードの実行はないため抑制する。
-  workflow_run: # jactionlint ignore=dangerous-triggers
+  workflow_run: # arbitre ignore=dangerous-triggers
     # .github/workflows/verify.yml と nightly.yml の name:（workflow 名）と正確に一致させる。
     workflows:
       - verify
@@ -52,7 +52,7 @@ permissions:
   actions: read
 
 # 実行ごとに別のグループにするので、待っている実行が新しい実行に
-# 置き換えられず通知が落ちない。jactionlint の concurrency-limits を
+# 置き換えられず通知が落ちない。arbitre の concurrency-limits を
 # 満たすために置いている。group の値（github.workflow と github.run_id）は
 # GitHub が決めるもので、外から中身を変えられない。
 concurrency:
