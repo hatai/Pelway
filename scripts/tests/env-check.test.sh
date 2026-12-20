@@ -71,8 +71,6 @@ internal = {
     'PELWAY_AGENT_PUSH_GUIDE': 'push 案内の内部変数',
     'PELWAY_AGENT_PUSH_NAME': 'push 名義の内部変数',
     'PELWAY_AGENT_SKIP_RESIGN': '再署名の運用例外',
-    'PELWAY_AGENT_SKIP_VERIFY_GATE': 'verify の門の運用例外',
-    'PELWAY_AGENT_VERIFY_GATE': 'verify の門の内部変数',
     'PELWAY_AGENT_TOKEN_VALIDATION': 'agent-gh 内部の検証モード切替',
 }
 for name in names:

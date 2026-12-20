@@ -23,7 +23,7 @@
 
 ## 原則にしないもの
 
-- ゲートそのもの（例: verify の印と push ゲート）。原則文にすると迂回条件が手順書へ複製される
+- ゲートそのもの（例: pr-size の push ゲート）。原則文にすると迂回条件が手順書へ複製される
 - `docs/agents/human-actions.md` の未決の提案行。人間の承認の記録形式は、検査側（Issue #602）に置く
 - 環境の事実。検証日付つきで `docs/dev-environment.md` に置く
 - 手順そのもの。runbook と `docs/agents/conductor-context.md` に置く

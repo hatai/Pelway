@@ -138,7 +138,7 @@ jobs:
   # cargo を伴わない検査。待ち時間は短い（ツール導入を含めても 1 分程度）。
   static:
     name: static (hk / fnox / pitchfork)
-    # ドラフトの PR では走らない（実装中のイテレーションはローカルの verify ゲートで検査済み）。
+    # ドラフトの PR では走らない（実装中のイテレーションはローカルの mise run verify で検査する手順のため、ドラフト段階の CI は重複になる）。
     if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -200,7 +200,7 @@ jobs:
   lint:
     name: lint (fmt / clippy)
     needs: [dynamic-ci]
-    # ドラフトの PR では走らない（実装中のイテレーションはローカルの verify ゲートで検査済み）。
+    # ドラフトの PR では走らない（実装中のイテレーションはローカルの mise run verify で検査する手順のため、ドラフト段階の CI は重複になる）。
     if: >-
       !cancelled() &&
       needs.dynamic-ci.outputs.lint != 'false' &&
@@ -321,7 +321,7 @@ jobs:
   test:
     name: test (cargo test)
     needs: [dynamic-ci]
-    # ドラフトの PR では走らない（実装中のイテレーションはローカルの verify ゲートで検査済み）。
+    # ドラフトの PR では走らない（実装中のイテレーションはローカルの mise run verify で検査する手順のため、ドラフト段階の CI は重複になる）。
     if: >-
       !cancelled() &&
       needs.dynamic-ci.outputs.test != 'false' &&
