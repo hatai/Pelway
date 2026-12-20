@@ -339,10 +339,13 @@ def main():
     ap.add_argument("--root")
     ap.add_argument("-j", "--jobs", type=positive_int)
     out = ap.add_mutually_exclusive_group()
-    for flag in ("--json", "--dry-run", "--run", "--run-rust-clippy", "--run-rust-test"): out.add_argument(flag, action="store_true")
+    for flag in ("--json", "--dry-run", "--run-rust-clippy", "--run-rust-test"): out.add_argument(flag, action="store_true")
+    ap.add_argument("--run", action="store_true")
     args = ap.parse_args()
     if (args.files is not None or args.files_from is not None) and (args.base is not None or args.staged):
         ap.error("--file/--files-from は --base/--staged と併用できません")
+    if args.run and (args.run_rust_clippy or args.run_rust_test):
+        ap.error("--run は --run-rust-clippy/--run-rust-test と併用できません")
     root = args.root
     if not root:
         r = subprocess.run(["git", "rev-parse", "--show-toplevel"], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
@@ -355,10 +358,13 @@ def main():
             try: explicit.extend(sys.stdin.read().splitlines() if args.files_from == "-" else open(args.files_from, encoding="utf-8").read().splitlines())
             except OSError as e: print(f"verify-plan: --files-from を読めません: {e}", file=sys.stderr); return 2
     plan = build_plan(root, base_arg=args.base, staged=args.staged, force_all=args.force_all, explicit_files=explicit)
+    if args.json or args.dry_run:
+        print(json.dumps(plan, ensure_ascii=False, indent=2) if args.json else format_dry_run(plan))
+        return 0
     if args.run_rust_clippy: return run_rust_commands(root, plan, "clippy")
     if args.run_rust_test: return run_rust_commands(root, plan, "test")
     if args.run: return execute_plan(root, plan, args.jobs)
-    print(json.dumps(plan, ensure_ascii=False, indent=2) if args.json else format_dry_run(plan))
+    print(format_dry_run(plan))
     return 0
 
 def execute_plan(root, plan, jobs_arg):
