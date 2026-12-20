@@ -103,6 +103,12 @@ check implementer_memo_only_push .agents/skills/implement-issue/SKILL.md \
   '実装の変更が無いため verify・コミット・push・pr-size を新たに行わない' \
   'head を動かさずに同じ head のレビューを再委託する' \
   '反論だけで直すものが無い再委託）ごとに 1 つ増やす'
+check implementer_same_head_rebuttal_next_round .agents/skills/implement-issue/SKILL.md \
+  '反論だけで直すものが無い round では、その round のラウンドサマリーには処理したレビューのラウンドの `<R>` を使い' \
+  '同じ head への再委託の結果を処理するときは次のラウンドとして最大 `<R>` + 1 を使う'
+check conductor_same_head_rebuttal_round .agents/skills/command-team/SKILL.md \
+  '反論だけで直すものが無い round（skill `implement-issue` の手順 9「Request changes のとき」）では' \
+  'その再委託のレビューは新しいラウンドに数える'
 
 # 指揮役: 正本への参照と、改善ループの材料（改善ループの節は docs/agents/command-team-details.md にある）。
 check conductor_reference .agents/skills/command-team/SKILL.md \

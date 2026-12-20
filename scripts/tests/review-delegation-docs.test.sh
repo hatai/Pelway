@@ -363,6 +363,11 @@ check fail_closed_r8_implement_exceptions .agents/skills/implement-issue/review-
   '承認の採用（`.agents/skills/implement-issue/SKILL.md` の手順 9・10 と skill `command-team`）では `DISMISSED` を数えない'
 check fail_closed_r8_implement_details docs/agents/implement-issue-details.md \
   '起動中の実行も確定した結果も無い担当がある'
+check same_head_rebuttal_resume docs/agents/implement-issue-details.md \
+  '必須チェックが通り（required-checks の判定で例外判断が着いた pr-size の失敗を含む）、反論だけで直すものが無い round の再委託の準備が済み' \
+  'この行では、必要な担当に確定した結果があっても委託する' \
+  '現在の head を `対象 head:` とする implementer-record コメントがあり' \
+  '2 行目の `head:` が現在の head と同じものがあるときだけである'
 check fail_closed_r8_runbook docs/agents/grokbot-runbook.md \
   'PR 全体の有効な Approve の有無と、担当ごとの起動・報告の状態を、別々に確かめる' \
   '起動中の実行も確定した結果も無い担当があれば（同じ head に別の担当の有効な Approve があっても）'

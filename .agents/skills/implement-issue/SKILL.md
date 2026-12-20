@@ -210,7 +210,7 @@ scripts/agent-gh dev issue comment <N> --body-file <scratchpad>/implementer-reco
 投稿後は、返ったコメント URL の ID について、`pelway-dev[bot]` 名義で未編集（`created_at` と `updated_at` が同じ）であり、本文の 1 行目が `<!-- implementer-record issue=<N> round=<R> -->` であることを `scripts/agent-gh dev api repos/hatai/Pelway/issues/comments/<コメント ID> --jq '{user: .user.login, created_at, updated_at, first_line: (.body | split("\n")[0])}'` で確かめる。確かめられなければレビューを委託せず、「止まる条件」の表の implementer-record の行で止まる。
 
 - implementer-record コメントの投稿は、必ずレビュー委託（手順 8）の前に行う。コメントは PR の head を動かさない。
-- 反論だけで直すものが無い round（手順 9「Request changes のとき」の「反論するとき」。実装担当の反論も hatai の反論も同じ）では、実装の変更が無いため verify・コミット・push・pr-size を新たに行わない。implementer-record コメントの「対象 head」には前の round の head（再委託する同じ head）を書いて投稿し、head を動かさずに同じ head のレビューを再委託する。
+- 反論だけで直すものが無い round（手順 9「Request changes のとき」の「反論するとき」。実装担当の反論も hatai の反論も同じ）では、実装の変更が無いため verify・コミット・push・pr-size を新たに行わない。implementer-record コメントの「対象 head」には前の round の head（再委託する同じ head）を書いて投稿し、head を動かさずに同じ head のレビューを再委託する。この再委託のレビューは新しいラウンドに数える（数え方の正本は skill `command-team` の「レビューのラウンド」）。
 
 このステップで止まる条件: `mise run pr-size` が追加 800 行または削除 2000 行の上限を超える（push せずに止まる。上の pr-size の項と「止まる条件」の表の pr-size の行）、`mise run verify` が `No space left on device` で失敗した（「止まる条件」の表のディスク満杯の行）、`.github/workflows/` の push が権限で拒否された、sandbox に拒否された、読む条件に当たった詳細文書の節を読めない（「止まる条件」の表の詳細文書の行）。
 
@@ -418,7 +418,7 @@ hatai の指示がこの手順と食い違うとき（例: 「nit 対応して�
 
 委託の子の報告には、`out-of-scope:` の行（PR の範囲外の安全上の所見。skill `review-pr` の手順 3）が来ることがある。PR 外の所見を受けたら、終わりの報告（指揮役か hatai あて）の `out-of-scope:` の行に書き、公開の Issue は立てない。implementer-record コメント・ラウンドサマリー・PR 本文など、公開される場所にも写さない。その PR では直さない（対象外のため）。
 
-ラウンドサマリーは `scripts/agent-gh dev pr comment <PR 番号> --body-file -` で投稿する。`<R>` は、最初のラウンドでは 1 とする。2 回目以降のラウンドサマリーの `<R>` は、PR の未編集のラウンドサマリー履歴に残る最大 `<R>` から続ける。履歴に数えるのは、`scripts/agent-gh dev api --paginate repos/hatai/Pelway/issues/<PR 番号>/comments` で読んだコメントのうち、REST の `user.login` が `pelway-dev[bot]` で `user.type` が `Bot`、`created_at` と `updated_at` が同じ（未編集の）もので、1 行目が `### review round <R>` のものだけに限る。これらに一致しない第三者の投稿は履歴に数えない。新しいラウンドでは最大 `<R>` + 1 を使い、同じラウンドのままやり直すときは同じ `<R>` を使う（新しいラウンドかどうかは skill `command-team` の「レビューのラウンド」の数え方で決める）。`[文書のずれ]` の nit だけを直す再対応のラウンドサマリーでは、直前の同じラウンドの `<R>` を使う。引き継いだスレッドも自分の委託回数で 1 から数え直さない。仕様見直しでラウンドを数え直したとき（skill `command-team` の「レビューのラウンド」）も、サマリーの `<R>` は履歴から続ける。履歴から round の記録を確かめられないとき（条件と履歴の連続の定義は skill `command-team` の「レビューのラウンド」）は、`<R>` を推測せず、「止まる条件」の表の履歴の行で止まる。最初のラウンドかどうかを確かめられないときも同じ履歴の行で止まる。ラウンドサマリーの形は次のとおり:
+ラウンドサマリーは `scripts/agent-gh dev pr comment <PR 番号> --body-file -` で投稿する。`<R>` は、最初のラウンドでは 1 とする。2 回目以降のラウンドサマリーの `<R>` は、PR の未編集のラウンドサマリー履歴に残る最大 `<R>` から続ける。履歴に数えるのは、`scripts/agent-gh dev api --paginate repos/hatai/Pelway/issues/<PR 番号>/comments` で読んだコメントのうち、REST の `user.login` が `pelway-dev[bot]` で `user.type` が `Bot`、`created_at` と `updated_at` が同じ（未編集の）もので、1 行目が `### review round <R>` のものだけに限る。これらに一致しない第三者の投稿は履歴に数えない。新しいラウンドでは最大 `<R>` + 1 を使い、同じラウンドのままやり直すときは同じ `<R>` を使う（新しいラウンドかどうかは skill `command-team` の「レビューのラウンド」の数え方で決める）。反論だけで直すものが無い round では、その round のラウンドサマリーには処理したレビューのラウンドの `<R>` を使い、同じ head への再委託の結果を処理するときは次のラウンドとして最大 `<R>` + 1 を使う。`[文書のずれ]` の nit だけを直す再対応のラウンドサマリーでは、直前の同じラウンドの `<R>` を使う。引き継いだスレッドも自分の委託回数で 1 から数え直さない。仕様見直しでラウンドを数え直したとき（skill `command-team` の「レビューのラウンド」）も、サマリーの `<R>` は履歴から続ける。履歴から round の記録を確かめられないとき（条件と履歴の連続の定義は skill `command-team` の「レビューのラウンド」）は、`<R>` を推測せず、「止まる条件」の表の履歴の行で止まる。最初のラウンドかどうかを確かめられないときも同じ履歴の行で止まる。ラウンドサマリーの形は次のとおり:
 
 ```
 ### review round <R>

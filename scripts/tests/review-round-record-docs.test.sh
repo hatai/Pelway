@@ -52,6 +52,10 @@ check stop_paths_keep_round_record .agents/skills/implement-issue/SKILL.md \
 # いずれも文言の存在確認で、意味はレビューで引用を読んで判定する。
 check round_count_ref_command_team_merge .agents/skills/command-team/SKILL.md \
   'round 4 以降に達していないことを「レビューのラウンド」の判定で確かめる（round 4 以降に達したかの条件と、履歴から確かめられないときの条件は、その節が正本）'
+check round_count_same_head_rebuttal .agents/skills/command-team/SKILL.md \
+  'ただし、反論だけで直すものが無い round（skill `implement-issue` の手順 9「Request changes のとき」）では' \
+  'implementer-record コメントと `[rebuttal]` の反論コメントを残して同じ head のレビューを再委託したとき' \
+  'その再委託のレビューは新しいラウンドに数える'
 check round_count_ref_implement .agents/skills/implement-issue/SKILL.md \
   '| ラウンドサマリーの履歴から round の記録を確かめられない（確かめられないときの条件は skill `command-team` の「レビューのラウンド」） |' \
   'ラウンドの数え方（同じ head と main の取り込みの扱いを含む）は skill `command-team` の「レビューのラウンド」のとおり' \
