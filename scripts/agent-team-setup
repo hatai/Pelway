@@ -29,7 +29,7 @@ usage: bash scripts/agent-team-setup init [options]
   --login <login>              開発者の GitHub login（既定: PELWAY_WATCH_DEVELOPER / $USER）
   --agents <a1,a2,...>         有効にする担当 id をカンマ区切りで指定する
   --models <agent>=<m1,m2,...> 担当ごとに使うモデルをカンマ区切りで指定する（複数回指定可）
-  --yes, -y                    非対話モード（既定の選択で生成する）
+  --yes, -y                    非対話モードを明示する（init 単独では常に非対話で実行）
   --dry-run                    ファイルを書き込まず、生成される TOML を標準出力に出す
   --force                      init 時、既存の agent-team.toml を上書きする
   --list                       ツール・モデルの検出結果だけを表示して終了する
@@ -421,16 +421,14 @@ def build_init_dev(login, enabled, policy_agents, pcond, tmpl_dev):
         if not allowed_conds:
             continue
         t_role = t_prio.get(role) or {}
+        fallback = [n for n in enabled if role in policy_agents[n]["roles"]]
         rc = {}
         for c in allowed_conds:
             lst = [n for n in (t_role.get(c) or []) if n in enabled_set and role in policy_agents[n]["roles"]]
+            if not lst and fallback:
+                lst = list(fallback)
             if lst:
                 rc[c] = lst
-        if role in ("implement", "review") and not rc:
-            fallback = [n for n in enabled if role in policy_agents[n]["roles"]]
-            if fallback:
-                key = "normal" if "normal" in allowed_conds else allowed_conds[0]
-                rc[key] = fallback
         if rc:
             prio[role] = rc
 
@@ -484,8 +482,12 @@ def main():
     else:
         enabled = list(installed)
     ensure_min_roles(policy_agents, enabled)
+    disabled_models = [n for n in opts["models"] if n not in enabled]
+    if disabled_models:
+        die(f"--models に無効な担当（use 外）が指定されています: {', '.join(disabled_models)}", 2)
 
     agents_cfg = {}
+    summary = []
     for name in policy_agents:
         if name not in enabled:
             continue
@@ -493,18 +495,25 @@ def main():
         ta = tmpl_agents.get(name) or {}
         t_models = ta.get("models") or []
         probe = probes[name]
-        models = opts["models"][name] if name in opts["models"] else recommended_models(t_models, probe)
+        if name in opts["models"]:
+            models, src = opts["models"][name], "--models"
+        else:
+            models, src = recommended_models(t_models, probe), probe["source"]
         agents_cfg[name] = {
             "instance": default_agent_instance(pa, ta),
             "models": models,
             "effort": {"raise": default_effort_raise(ta)},
         }
+        summary.append(f"{name}={','.join(models)}({src})")
 
     devs_cfg = {
         target_login: build_init_dev(target_login, enabled, policy_agents, pcond, tmpl_dev_default)
     }
     rendered = render_toml("init", policy_agents, agents_cfg, devs_cfg)
     validate_and_publish(rendered, opts["policy"], out_path, opts["dry_run"])
+    note(f"summary: login={target_login} use={','.join(enabled)} models={' '.join(summary)}")
+    if not opts["login"] and not os.environ.get("PELWAY_WATCH_DEVELOPER") and target_login != "hatai":
+        note("hint: --login 未指定のため $USER を使用しました（GitHub login と異なる場合は --login で指定してください）")
 
 
 if __name__ == "__main__":

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# scripts/agent-team-setup（mise run agent-team:init / agent-team:update）のテスト。
+# scripts/agent-team-setup（mise run agent-team:init）のテスト。
 set -uo pipefail
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -151,6 +151,35 @@ check "11: init --list writes no file" test ! -e "$OUT11"
 
 # 12. mise.toml registers agent-team:init
 check "12: mise.toml has agent-team:init" has "$REPO/mise.toml" '[tasks."agent-team:init"]'
+
+# 13. per-condition priority fallback (opencode+claude) & completion summary
+BIN_OC="$ROOT/bin-oc"
+make_mock_bin "$BIN_OC" opencode claude
+OUT13="$ROOT/out13.toml"
+PATH="$BIN_OC" bash "$SETUP" init --login carol --policy "$POLICY" --template "$TMPL" --output "$OUT13" >/dev/null 2>"$ROOT/stderr13"; rc=$?
+check "13: opencode+claude exits 0" eq "$rc" "0"
+check "13: review.normal falls back to claude" \
+  python3 -I -c "import tomllib,sys; p=tomllib.load(open(sys.argv[1],'rb'))['developers']['carol']['priority']; assert p['review']['normal']==['claude'] and p['review']['high_risk']==['claude'], p" "$OUT13"
+check "13: summary reports login, use, and model source" bash -c "grep -q 'summary: login=carol use=opencode,claude' '$ROOT/stderr13' && grep -q '(cli)' '$ROOT/stderr13'"
+
+# 14. recommended_models fallbacks (free, first-candidate, failing CLI -> template)
+BIN_FB="$ROOT/bin-fb"
+make_mock_bin "$BIN_FB" opencode_new codex
+OUT14="$ROOT/out14.toml"
+PATH="$BIN_FB" bash "$SETUP" init --login dave --policy "$POLICY" --template "$TMPL" --output "$OUT14" >/dev/null 2>"$ROOT/stderr14"; rc=$?
+check "14: no-match opencode picks first candidate" \
+  python3 -I -c "import tomllib,sys; d=tomllib.load(open(sys.argv[1],'rb'))['agents']; assert d['opencode']['models']==['opencode/free-alpha'], d" "$OUT14"
+BIN_FAIL="$ROOT/bin-fail"
+make_mock_bin "$BIN_FAIL" codex
+printf '#!/usr/bin/env bash\nexit 1\n' > "$BIN_FAIL/opencode" && chmod +x "$BIN_FAIL/opencode"
+OUT14B="$ROOT/out14b.toml"
+PATH="$BIN_FAIL" bash "$SETUP" init --login dave --policy "$POLICY" --template "$TMPL" --output "$OUT14B" >/dev/null 2>"$ROOT/stderr14b"; rc=$?
+check "14: failing CLI falls back to template with note" bash -c "[[ $rc -eq 0 ]] && grep -q 'template' '$ROOT/stderr14b'"
+
+# 15. --models for a disabled agent exits 2
+PATH="$BIN" bash "$SETUP" init --agents opencode,codex --models devin=swe-2-1-medium --login eve --policy "$POLICY" --template "$TMPL" --output "$ROOT/out15.toml" >/dev/null 2>"$ROOT/stderr15"; rc=$?
+check "15: --models for disabled agent exits 2" eq "$rc" "2"
+check "15: error names devin" has "$ROOT/stderr15" "devin"
 
 if ((${#failures[@]})); then
   printf '\n%d failed\n' "${#failures[@]}"
