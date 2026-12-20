@@ -83,6 +83,12 @@ root, argv = sys.argv[1], sys.argv[2:]
 roles = ("implement", "investigate", "review")
 known_agents = ("opencode", "devin", "codex", "claude")
 LOCAL_NAME = "agent-team.local.toml"
+POLICY_NAME = "agent-team.policy.toml"
+CONFIG_NAME = "agent-team.toml"
+POLICY_TOP_KEYS = ("agents", "priority_conditions", "constraints", "external_participants")
+POLICY_AGENT_KEYS = ("roles", "review_instance", "effort_option", "assign_label")
+POLICY_CONSTRAINT_KEYS = ("required_agents",)
+DEV_KEYS = ("use", "slots", "review_limits", "priority")
 
 
 def fail(msg, rc=1):
@@ -124,11 +130,22 @@ def pos_int(v):
     return type(v) is int and v >= 1
 
 
-def str_list(key, v):
-    if isinstance(v, list) and v and all(isinstance(x, str) and x for x in v):
+def non_empty_str(v):
+    return isinstance(v, str) and bool(v)
+
+
+def str_list(key, v, allow_empty=False):
+    if isinstance(v, list) and (allow_empty or v) and all(non_empty_str(x) for x in v):
         return True
-    err(key, "空でない文字列の一覧が要る")
+    err(key, "文字列の一覧が要る（空でもよい）" if allow_empty else "空でない文字列の一覧が要る")
     return False
+
+
+def flush_errors(label):
+    if errors:
+        for e in errors:
+            sys.stderr.write(f"{label}: {e}\n")
+        sys.exit(1)
 
 
 def capable(agent, wants):
@@ -541,13 +558,15 @@ def open_local(path):
         fail(f"{LOCAL_NAME}: 開けない・読めない（{type(e).__name__}）")
 
 
-def load_local_fd(fobj, label):
-    # 開く段階の失敗は open_local が扱う。ここでは開いた後の失敗（読み込み中の
+def load_local_fd(fobj, label, redact_toml_err=False):
+    # 開く段階の失敗は open_local / open_config が扱う。ここでは開いた後の失敗（読み込み中の
     # I/O エラーや不正な UTF-8）も TOML 構文エラーと同じ形で報告する。
-    # 値は出さず、ファイル名と固定の理由だけ
     try:
-        return tomllib.load(fobj)
+        with fobj:
+            return tomllib.load(fobj)
     except tomllib.TOMLDecodeError as e:
+        if redact_toml_err:
+            fail(f"{label}: TOML として読めない")
         fail(f"{label}: TOML として読めない（{e}）")
     except (OSError, UnicodeDecodeError) as e:
         fail(f"{label}: 開けない・読めない（{type(e).__name__}）")
@@ -655,22 +674,434 @@ def do_effective(login, path, lpath=None):
                      ensure_ascii=False, indent=2, sort_keys=True))
 
 
+# ── 2 層構成（agent-team.policy.toml + agent-team.toml）──────────────
+
+def open_config(path, required):
+    """マシン設定を symlink をたどらず、FIFO で待たずに開く。
+    通常ファイルでなければ非 0 で止める（値は出さない）。"""
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except FileNotFoundError:
+        if required:
+            fail(f"{path}: ファイルが無い", 2)
+        return None
+    except OSError as e:
+        if e.errno == errno.ELOOP:
+            fail(f"{path}: symlink のため読めない")
+        fail(f"{path}: 開けない・読めない（{type(e).__name__}）")
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            os.close(fd)
+            fail(f"{path}: 通常ファイルでないため読めない")
+        return os.fdopen(fd, "rb")
+    except OSError as e:
+        os.close(fd)
+        fail(f"{path}: 開けない・読めない（{type(e).__name__}）")
+
+
+def check_policy(doc, label):
+    if not isinstance(doc, dict):
+        fail(f"{label}: 表が要る")
+    for top in doc:
+        if top not in POLICY_TOP_KEYS:
+            err(top, "知らない共有ポリシーの最上位キー")
+
+    check_external_participants(doc)
+
+    agents = doc.get("agents")
+    valid_agents = {}
+    if not isinstance(agents, dict) or not agents:
+        err("agents", "担当の共有ポリシーの表が 1 つ以上要る")
+    else:
+        for name, a in agents.items():
+            akey = f"agents.{name}"
+            if not non_empty_str(name) or any(c.isspace() for c in name):
+                err(akey, "担当 id が不正")
+                continue
+            if not isinstance(a, dict):
+                err(akey, "表が要る")
+                continue
+            for k in a:
+                if k not in POLICY_AGENT_KEYS:
+                    err(f"{akey}.{k}", "知らない担当ポリシーのキー")
+            rlist = a.get("roles")
+            r_ok = False
+            if str_list(f"{akey}.roles", rlist):
+                bad = [r for r in rlist if r not in roles]
+                if bad:
+                    err(f"{akey}.roles", f"役割は implement・investigate・review のどれか: {', '.join(bad)}")
+                elif len(set(rlist)) != len(rlist):
+                    err(f"{akey}.roles", "重複する役割がある")
+                else:
+                    r_ok = True
+            has_review = r_ok and "review" in rlist
+            if has_review:
+                if not non_empty_str(a.get("review_instance")):
+                    err(f"{akey}.review_instance", "review を担う担当には空でない文字列が要る")
+            elif "review_instance" in a:
+                err(f"{akey}.review_instance", "review を担わない担当に review_instance は書けない")
+            if not non_empty_str(a.get("effort_option")):
+                err(f"{akey}.effort_option", "空でない文字列が要る")
+            if not isinstance(a.get("assign_label"), str):
+                err(f"{akey}.assign_label", "文字列が要る（付けないときは空文字）")
+            if r_ok:
+                valid_agents[name] = a
+
+    pcond = doc.get("priority_conditions")
+    if not isinstance(pcond, dict):
+        err("priority_conditions", "役割ごとの優先順位条件名の表が要る")
+    else:
+        for r in pcond:
+            if r not in roles:
+                err(f"priority_conditions.{r}", "役割は implement・investigate・review のどれか")
+        for r in ("implement", "review"):
+            if str_list(f"priority_conditions.{r}", pcond.get(r)):
+                if len(set(pcond[r])) != len(pcond[r]):
+                    err(f"priority_conditions.{r}", "重複する条件名がある")
+        if "investigate" in pcond:
+            if str_list("priority_conditions.investigate", pcond.get("investigate")):
+                if len(set(pcond["investigate"])) != len(pcond["investigate"]):
+                    err("priority_conditions.investigate", "重複する条件名がある")
+
+    constraints = doc.get("constraints")
+    if constraints is not None:
+        if not isinstance(constraints, dict):
+            err("constraints", "共有制約の表が要る")
+        else:
+            for k in constraints:
+                if k not in POLICY_CONSTRAINT_KEYS:
+                    err(f"constraints.{k}", "知らない共有制約のキー")
+            if "required_agents" in constraints:
+                req = constraints.get("required_agents")
+                if str_list("constraints.required_agents", req, allow_empty=True):
+                    for name in req:
+                        if not isinstance(agents, dict) or name not in agents:
+                            err("constraints.required_agents", f"共有ポリシーに無い担当 id: {name}")
+
+    flush_errors(label)
+    return valid_agents
+
+
+def capable_policy(policy_agents, name, wants):
+    pa = policy_agents.get(name)
+    return isinstance(pa, dict) and any(r in (pa.get("roles") or []) for r in wants)
+
+
+def limit_table_policy(key, t, use, policy_agents, wants):
+    if not isinstance(t, dict):
+        err(key, "上限の表が要る")
+        return
+    seen = set()
+    for name, v in t.items():
+        k = f"{key}.{name}"
+        if name not in policy_agents:
+            err(k, "共有ポリシーに無い担当 id")
+        elif name not in use:
+            err(k, "この開発者の use に無い担当")
+        elif not capable_policy(policy_agents, name, wants):
+            err(k, "この役割を担わない担当に上限を書いている")
+        if not pos_int(v):
+            err(k, "上限は 1 以上の整数が要る")
+        seen.add(name)
+    for name in use:
+        if capable_policy(policy_agents, name, wants) and name not in seen:
+            err(f"{key}.{name}", "この役割を担う使える担当に上限が無い（無制限になるため要る）")
+
+
+def warn_required_policy(policy, devs, logins):
+    """共有ポリシーの必須担当が use に無いときの警告を出し、不足 id を返す。"""
+    req_list = (policy.get("constraints") or {}).get("required_agents") or []
+    missing = []
+    for login in logins:
+        d = devs.get(login)
+        if not isinstance(d, dict) or not isinstance(d.get("use"), list):
+            continue
+        use = d["use"]
+        for req in req_list:
+            if req not in use:
+                if req not in missing:
+                    missing.append(req)
+                if req == "codex":
+                    warn(f"developers.{login}.use",
+                         "codex が使えないと priority.review.high_risk の高リスク"
+                         "（security=yes を含む）の仕事は着手できず、マージにも現在の head への"
+                         " codex の有効な approve が要る（共有ポリシーの制約は agent-team.toml では"
+                         "下げられない）。直し方: codex を use に戻すか、人が担当を割り当て直す")
+                else:
+                    warn(f"developers.{login}.use",
+                         f"{req} が使えない（共有ポリシーの constraints.required_agents）。"
+                         f"直し方: {req} を use に戻すか、人が担当を割り当て直す")
+        prio = d.get("priority")
+        hr = prio.get("review") if isinstance(prio, dict) else None
+        if isinstance(hr, dict) and isinstance(hr.get("high_risk"), list):
+            if not [n for n in hr["high_risk"] if n in use]:
+                warn(f"developers.{login}.priority.review.high_risk",
+                     "use に入る高リスクのレビュー担当が無い。"
+                     "直し方: codex を use に戻すか、人が担当を割り当て直す")
+    return missing
+
+
+def merge_and_validate_config(policy, config, config_label, login):
+    global LAST_MISSING
+    policy_agents = policy["agents"]
+    pcond = policy["priority_conditions"]
+
+    for top in config:
+        if top not in ("agents", "developers"):
+            warn(top, "共有ポリシーの項目または知らない最上位キー（無視）")
+
+    merged_agents = {}
+    cfg_agents = config.get("agents")
+    if not isinstance(cfg_agents, dict):
+        err("agents", "担当の設定の表が要る")
+    else:
+        for name, a in cfg_agents.items():
+            akey = f"agents.{name}"
+            pa = policy_agents.get(name)
+            if pa is None:
+                warn(akey, "共有ポリシーに無い担当 id（無視）")
+                continue
+            if not isinstance(a, dict):
+                err(akey, "表が要る")
+                continue
+            p_roles = pa["roles"]
+            merged = {
+                "assign_label": pa["assign_label"],
+                "effort": {"option": pa["effort_option"]},
+                "instance": {},
+            }
+            if "review" in p_roles:
+                merged["instance"]["review"] = pa["review_instance"]
+            for k, v in a.items():
+                kkey = f"{akey}.{k}"
+                if k == "models":
+                    merged["models"] = v
+                elif k == "effort":
+                    if not isinstance(v, dict):
+                        err(kkey, "表が要る")
+                    else:
+                        for ek, ev in v.items():
+                            if ek == "raise":
+                                merged["effort"]["raise"] = ev
+                            else:
+                                warn(f"{kkey}.{ek}", "共有ポリシーで固定または知らない項目（無視）")
+                elif k == "instance":
+                    if not isinstance(v, dict):
+                        err(kkey, "表が要る")
+                    else:
+                        for ik, iv in v.items():
+                            if ik in ("implement", "investigate"):
+                                if ik not in p_roles:
+                                    warn(f"{kkey}.{ik}", "共有ポリシーでその担当が担わない役割（無視）")
+                                else:
+                                    merged["instance"][ik] = iv
+                            else:
+                                warn(f"{kkey}.{ik}", "共有ポリシーで固定または知らない項目（無視）")
+                else:
+                    warn(kkey, "共有ポリシーで固定または知らない項目（無視）")
+            merged_agents[name] = merged
+
+    merged_devs = {}
+    cfg_devs = config.get("developers")
+    if not isinstance(cfg_devs, dict) or not cfg_devs:
+        err("developers", "開発者の表が 1 つ以上要る")
+    else:
+        for dev_name, d in cfg_devs.items():
+            dkey = f"developers.{dev_name}"
+            if not isinstance(d, dict):
+                err(dkey, "表が要る")
+                continue
+            md = {}
+            for k, v in d.items():
+                kkey = f"{dkey}.{k}"
+                if k not in DEV_KEYS:
+                    warn(kkey, "知らない項目（無視）")
+                    continue
+                if k == "priority":
+                    if not isinstance(v, dict):
+                        md["priority"] = v
+                        continue
+                    mp = {}
+                    for r, conds in v.items():
+                        rkey = f"{kkey}.{r}"
+                        if r not in roles or r not in pcond:
+                            warn(rkey, "共有ポリシーに無い役割（無視）")
+                            continue
+                        if not isinstance(conds, dict):
+                            mp[r] = conds
+                            continue
+                        mc = {}
+                        for c, lst in conds.items():
+                            ckey = f"{rkey}.{c}"
+                            if c not in pcond[r]:
+                                warn(ckey, "共有ポリシーに無い条件名（無視）")
+                                continue
+                            mc[c] = lst
+                        mp[r] = mc
+                    md["priority"] = mp
+                else:
+                    md[k] = v
+            merged_devs[dev_name] = md
+
+    emit_warnings(config_label)
+
+    target_logins = [login] if login is not None else list(merged_devs)
+    missing = warn_required_policy(policy, merged_devs, target_logins)
+    emit_warnings(config_label)
+    for n in missing:
+        sys.stderr.write(f"{config_label}: missing-required {n}\n")
+    LAST_MISSING = missing
+
+    if isinstance(cfg_agents, dict) and not merged_agents:
+        err("agents", "共有ポリシーに合う担当の設定が 1 つ以上要る")
+    for name, m in merged_agents.items():
+        akey = f"agents.{name}"
+        str_list(f"{akey}.models", m.get("models"))
+        if isinstance(m.get("effort"), dict):
+            str_list(f"{akey}.effort.raise", m["effort"].get("raise"))
+        for r in policy_agents[name]["roles"]:
+            if r != "review" and not non_empty_str(m["instance"].get(r)):
+                err(f"{akey}.instance.{r}", "空でない文字列が要る")
+
+    for dev_name, d in merged_devs.items():
+        dkey = f"developers.{dev_name}"
+        use = d.get("use")
+        use_known = []
+        if str_list(f"{dkey}.use", use):
+            for n in use:
+                if n not in policy_agents:
+                    err(f"{dkey}.use", "共有ポリシーに無い担当 id がある")
+                elif n not in merged_agents:
+                    err(f"{dkey}.use", "agents に設定の無い担当 id がある")
+                else:
+                    use_known.append(n)
+        if not any(capable_policy(policy_agents, n, ("implement",)) for n in use_known):
+            err(f"{dkey}.use", "実装の役割を持つ担当が 1 つも無い")
+        if not any(capable_policy(policy_agents, n, ("review",)) for n in use_known):
+            err(f"{dkey}.use", "レビューの役割を持つ担当が 1 つも無い")
+        use_set = set(use_known)
+        limit_table_policy(f"{dkey}.slots", d.get("slots"), use_known, policy_agents,
+                           ("implement", "investigate"))
+        limit_table_policy(f"{dkey}.review_limits", d.get("review_limits"), use_known,
+                           policy_agents, ("review",))
+        prio = d.get("priority")
+        if not isinstance(prio, dict):
+            err(f"{dkey}.priority", "条件ごとの優先順位の表が要る")
+        else:
+            for r in ("implement", "review"):
+                if not isinstance(prio.get(r), dict) or not prio.get(r):
+                    err(f"{dkey}.priority.{r}", "この役割の優先順位が要る")
+            for r, conds in prio.items():
+                rkey = f"{dkey}.priority.{r}"
+                if not isinstance(conds, dict):
+                    err(rkey, "条件名→担当の並びの表が要る")
+                    continue
+                for c, lst in conds.items():
+                    ckey = f"{rkey}.{c}"
+                    if not str_list(ckey, lst):
+                        continue
+                    for n in lst:
+                        if n not in policy_agents:
+                            err(ckey, "共有ポリシーに無い担当 id がある")
+                        elif n not in use_set:
+                            err(ckey, "この開発者の use に無い担当がある")
+                        elif not capable_policy(policy_agents, n, (r,)):
+                            err(ckey, f"{r} の役割を担わない担当がある")
+
+    flush_errors(config_label)
+    return merged_agents, merged_devs
+
+
+def resolve_policy_paths(policy_arg, config_arg):
+    policy_path = policy_arg if policy_arg is not None else os.path.join(root, POLICY_NAME)
+    if config_arg is not None:
+        return policy_path, config_arg, True
+    sibling = os.path.join(os.path.dirname(os.path.abspath(policy_path)), CONFIG_NAME)
+    return policy_path, sibling, False
+
+
+def load_effective_policy(policy_path, config_path, config_explicit, require_config, login):
+    policy = load(policy_path)
+    check_policy(policy, policy_path)
+    cf = open_config(config_path, required=(require_config or config_explicit))
+    if cf is None:
+        return None, None
+    config = load_local_fd(cf, config_path, redact_toml_err=True)
+    return merge_and_validate_config(policy, config, config_path, login)
+
+
+def do_validate_policy(policy_arg, config_arg):
+    policy_path, config_path, explicit = resolve_policy_paths(policy_arg, config_arg)
+    agents, _ = load_effective_policy(policy_path, config_path, explicit, require_config=False, login=None)
+    if agents is None:
+        print(f"agent-team-config: ok {policy_path} (policy only)")
+    else:
+        print(f"agent-team-config: ok {policy_path} + {config_path}")
+
+
+def do_slots_policy(login, policy_arg, config_arg):
+    policy_path, config_path, explicit = resolve_policy_paths(policy_arg, config_arg)
+    _, devs = load_effective_policy(policy_path, config_path, explicit, require_config=True, login=login)
+    if login not in devs:
+        fail(f"{config_path}: developers.{login} の表が無い")
+    for name, v in devs[login]["slots"].items():
+        print(f"{name} {v}")
+    for n in LAST_MISSING:
+        print(f"missing {n}")
+
+
+def do_effective_policy(login, policy_arg, config_arg):
+    policy_path, config_path, explicit = resolve_policy_paths(policy_arg, config_arg)
+    agents, devs = load_effective_policy(policy_path, config_path, explicit, require_config=True, login=login)
+    if login not in devs:
+        fail(f"{config_path}: developers.{login} の表が無い")
+    print(json.dumps({"agents": agents,
+                      "developers": {login: devs[login]},
+                      "missing": LAST_MISSING},
+                     ensure_ascii=False, indent=2, sort_keys=True))
+
+
+def use_policy_mode(first_file_arg):
+    if first_file_arg is None:
+        return os.path.exists(os.path.join(root, POLICY_NAME))
+    return os.path.basename(first_file_arg) == POLICY_NAME or first_file_arg.endswith(".policy.toml")
+
+
 mode = argv[0]
 if mode == "validate":
-    if len(argv) > 2:
+    if len(argv) not in (1, 2, 3):
         sys.stderr.write("usage: agent-team-config validate [<file>]\n")
         sys.exit(2)
-    do_validate(argv[1] if len(argv) == 2 else f"{root}/agent-team.toml")
+    f1 = argv[1] if len(argv) >= 2 else None
+    f2 = argv[2] if len(argv) == 3 else None
+    if use_policy_mode(f1):
+        do_validate_policy(f1, f2)
+    elif f2 is not None:
+        sys.stderr.write("usage: agent-team-config validate [<file>]\n")
+        sys.exit(2)
+    else:
+        do_validate(f1 if f1 is not None else f"{root}/agent-team.toml")
 elif mode == "slots":
-    if len(argv) not in (2, 3):
+    if len(argv) not in (2, 3, 4):
         sys.stderr.write("usage: agent-team-config slots <login> [<file>]\n")
         sys.exit(2)
-    do_slots(argv[1], argv[2] if len(argv) == 3 else f"{root}/agent-team.toml")
+    f1 = argv[2] if len(argv) >= 3 else None
+    f2 = argv[3] if len(argv) == 4 else None
+    if use_policy_mode(f1):
+        do_slots_policy(argv[1], f1, f2)
+    elif f2 is not None:
+        sys.stderr.write("usage: agent-team-config slots <login> [<file>]\n")
+        sys.exit(2)
+    else:
+        do_slots(argv[1], f1 if f1 is not None else f"{root}/agent-team.toml")
 elif mode == "effective":
     if len(argv) not in (2, 3, 4):
         sys.stderr.write("usage: agent-team-config effective <login> [<file> [<local-file>]]\n")
         sys.exit(2)
-    do_effective(argv[1],
-                 argv[2] if len(argv) >= 3 else f"{root}/agent-team.toml",
-                 argv[3] if len(argv) == 4 else None)
+    f1 = argv[2] if len(argv) >= 3 else None
+    f2 = argv[3] if len(argv) == 4 else None
+    if use_policy_mode(f1):
+        do_effective_policy(argv[1], f1, f2)
+    else:
+        do_effective(argv[1], f1 if f1 is not None else f"{root}/agent-team.toml", f2)
 PY
