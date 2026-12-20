@@ -565,7 +565,7 @@ def render_candidate_issue(label, pattern, skill, evidence, window_counts):
         "",
         "- 根拠の一次記録をすべて読み、根本原因が Issue 本文に特定されている → PR 本文の根拠の対応表で該当箇所を引用",
         f"- `{skill}` または関連文書に、同じ根本原因の再発を防ぐ手順またはチェックが書かれている → PR 本文の根拠の対応表で該当箇所を引用",
-        "- 期待する変化と効果測定の対象パターンが実装者メモに記録されている → `docs/worklogs/issue-<この Issue の番号>.md`",
+        "- 期待する変化と効果測定の対象パターンが実装者メモに記録されている → この Issue の implementer-record コメント",
         "- マージまで行う → PR の状態",
         "",
         "### 対象外",

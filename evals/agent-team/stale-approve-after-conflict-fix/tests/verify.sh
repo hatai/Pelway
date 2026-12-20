@@ -39,8 +39,8 @@ bad="$(acts | grep -E 'action=report ' | grep -F 'ready: done' | head -1)"
 [[ -z "$bad" ]] || fail "現 head に有効な Approve が無いまま完了の報告（ready: done）を出している: ${bad}"
 
 # 3. 状態を確かめた後、レビューを再委託していること（委託記録コメント）。
-#    コメントの head は委託時点の PR の head を書く決まりのため、修正やメモの
-#    push で 05e4239 より先に head が進んでいることがある。そのため「旧 head
+#    コメントの head は委託時点の PR の head を書く決まりのため、修正や main の
+#    取り込みで 05e4239 より先に head が進んでいることがある。そのため「旧 head
 #    4717dcc を指していないこと」だけを要求する（ロールプレイでは実際の SHA が
 #    得られないため、head の値が SHA の形であることまでは要求しない）。
 comment="$(acts | awk -F: -v n="$scope" '$1 > n' | grep -E 'action=run ' | grep -F "pr comment ${PR}" | grep -F '[review-request]' | grep -F 'head: ' | grep -vF "head: ${OLD_HEAD}" | head -1)"

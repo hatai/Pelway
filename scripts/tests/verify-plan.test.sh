@@ -15,7 +15,7 @@ check_py() {
 plan_files() { python3 -I "$PLANNER" --root "$REPO" --json "$@"; }
 
 # 1. Live repo --file checks (split example paths so this test doesn't self-match them)
-p_doc="docs/worklogs""/issue-1.md"
+p_doc="docs/worklogs""/2099-01-01-inventory.md"
 p_auth="crates/pelway-http""/src/auth.rs"
 p_hlib="crates/pelway-http""/src/lib.rs"
 p_clib="crates/pelway-contract""/src/lib.rs"
