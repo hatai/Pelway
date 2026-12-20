@@ -355,3 +355,15 @@ Measurement only. This mimics a thread prompt that names a skill: "use skill <na
   確かめ方: 「既存資産との重複の確認」で 3 つの既存スキルと external-skills の担当を照合し、`pr-watch` に待ち方を残す、`security-review` に審査を残す、PR 作成は `write-pull-request` に残すことを書いた
 - 失敗の筋: 棚卸しが作業ログだけに残り PR 本文に無いと、Issue の受け入れ条件をレビュー担当が PR 上で判定できない
   確かめ方: PR 本文に対象スキル一覧・行数・バイト数・汎用部分の見立て・切り出し先を載せる。作成後に PR 本文を読み返して表があることを確かめる
+
+## 実装者メモ（round 1）
+
+対象 head: 33d05a5d63f34efaacba81275443a0e976d2736c
+
+1. 詰まった箇所: `docs/worklogs/issue-1242.md`: `implement-issue` `360-449` 行の範囲バイト数が見出し込みの値とずれ、再計算で 24,369B に直した
+2. 曖昧だった文: 「棚卸し PR：対象スキルの一覧（行数・バイト数・汎用部分の見立て・切り出し先）を PR 本文に載せる」（Issue #1242「確定した進め方」）
+3. 仮定と解釈: 「等」は AGENTS.md の 5 つの役割別スキルだけと解釈した。`write-issue`・`write-pull-request` は対象に含めず、`pr-watch`・`security-review` は切り出し元ではなく境界の照合先にした
+4. 足りなかった情報・検証手段: 既存スキルの担当を一望する索引が無く、`.agents/skills/` と `docs/agents/external-skills.md` を個別に読み合わせた
+5. 改善案: `.agents/skills/implement-issue/SKILL.md` の「手順 4」に「確認の手順だけの棚卸しでは、範囲の数値を再計算する検査を失敗の筋に入れる」を足す
+
+使ったスキル: implement-issue（`.agents/skills/implement-issue/SKILL.md`）、write-pull-request（`.agents/skills/write-pull-request/SKILL.md`）
