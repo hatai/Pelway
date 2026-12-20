@@ -667,7 +667,7 @@ if not isinstance(items, dict): items = {}
 # SLOTS error <理由> だけを出す（直前の巡回の行が残ったまま使われないようにする）。
 # 出すのは、使用数または状態が前回から変わったときと HEARTBEAT の巡回。Issue を持た
 # ない調査（入口B）は数えない。数えるのは open で agent:working の付いた Issue で、
-# agent:devin は devin、ほかは opencode。
+# agent-team.toml の assign_label に一致する担当、無一致なら assign_label が空の先頭担当に割り当てる。
 # 停止の印（停止中・再開処理中・再開待ち）が付いたものは裏付けを取ってから除く
 # （stop_verified は runbook「3. 同時数と順番待ち」の「実際の停止を確認できるもの」と同じ決まり）。
 slots_st = "unavailable"; slots_reason = "agent-team.toml not in worktree"

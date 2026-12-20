@@ -103,7 +103,7 @@ local を置く場所: 本体の checkout に置くと worktree 作成時に `sc
 | `developers.<自分>.priority.<役割>.<既存の条件名>` | 上書き可（並びは丸ごと置き換え。共有の toml に無い役割・条件名は警告して無視） |
 | `agents.<既存の担当>.models` | 上書き可（一覧は丸ごと置き換え） |
 | `agents.<既存の担当>.effort.raise` | 上書き可（値の許可リストを丸ごと置き換え。option の名前自体は共有） |
-| `agents.<既存の担当>.instance.implement`・`.investigate` | 上書き可（その環境の provider インスタンス名に合わせる） |
+| `agents.<既存の担当>.instance.implement`・`.investigate` | 上書き可（共有の toml でその担当が担う役割の provider インスタンス名に合わせる。共有で担わない役割の追加は警告して無視） |
 | `agents.<既存の担当>.instance.review` | 上書き不可（レビュー担当の隔離の前提。main の最新の版と dev-environment.md の照合に使う共有の値） |
 | `agents.<既存の担当>.effort.option` | 上書き不可（委託の引数の組み立て規則は共有） |
 | `agents.<既存の担当>.assign_label` | 上書き不可（割り当てのラベルは共有） |

@@ -60,7 +60,7 @@ subcommands:
                             値だけを読む
 
 local の上書き: 表は深く重ね、配列（use・models・priority.*.*・effort.raise）は
-丸ごと置き換える。上書きできない項目（instance.review・effort.option・assign_label・
+丸ごと置き換える。上書きできない項目（instance.review・共有の toml でその担当が担わない役割の instance・effort.option・assign_label・
 担当 id の追加・他の開発者の表・知らない最上位キー・共有の toml に無い条件名）は、
 「<file>: warning: <キー>: <理由>」を標準エラーに出して無視する。
 警告と検証エラーには値を出さず、キー名と理由だけを出す（effective の JSON
