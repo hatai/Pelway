@@ -9,7 +9,7 @@
 一時 pre-push フックが行う検査は次の 2 つである。
 
 - push するコミットの author と committer が、使った役割の GitHub App 名義であること
-- `dev` 役の push の差分が pr-size の上限内か、記録された例外があること
+- `dev` 役の push の差分が pr-size の上限内であること
 
 この脅威モデルで守るのは、これらの検査が shell の起動時の仕組みで省かれたり、結果を変えられたりしないことである。GitHub への push そのものを強制的に止める最後の境界は、クライアント側の `agent-gh` ではなく GitHub 側の ruleset とレビュー運用である。
 

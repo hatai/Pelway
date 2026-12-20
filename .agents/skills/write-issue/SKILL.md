@@ -19,7 +19,7 @@ AI 開発チームに渡す Issue のタイトルと本文を書く・直す手�
 
 - 本文の見出しは下の「本文の構成」の 8 つをこの順で全部書く。書くことが無い見出しも消さず「なし」と書く。
 - 本文の構成の正本はこのスキル。`.github/ISSUE_TEMPLATE/agent-task.yml` はその写しなので、見出しを変えるときは両方を同じ PR で直す。
-- Issue の正本は本文。決まったこと・直したことはコメントで済ませず、本文に書き直す。コメントは経緯と目印（`<!-- split-plan -->`）だけに使う。pr-size 例外の承認は Issue ではなく対象 PR のコメントに書く。
+- Issue の正本は本文。決まったこと・直したことはコメントで済ませず、本文に書き直す。コメントは経緯と目印（`<!-- split-plan -->`）だけに使う。
 - AI 開発チームのエージェントは `scripts/agent-gh dev` 経由で立てる。Web のフォームを通らない起票でも、このスキルの形にそろえる。
 - Issue を起票したら、起票作業を完了とする前に必ずマイルストーンに紐づける。`ready-for-agent` を付ける前に GitHub から読み返して空でないことを確かめる。マイルストーンの無い Issue は後回し扱いになる。
 - マイルストーンは次の順で選ぶ。親 Issue・元 Issue・関連 PR にあればそれを継承する。なければ open なマイルストーンの説明文と Issue の目的の対応で選ぶ。チーム運用・開発基盤・見張りの Issue では `D0 開発の土台・見張り` を選ぶ。複数に見えるときは、選んだものと却下したものを本文に書く。
@@ -211,7 +211,7 @@ Issue 本文は、実装担当のエージェントが読んで動く文書で�
 - 800 行を超えそうなら、起票の時点で分ける。分け方は、追加行の境目（型と契約／HTTP／試験の土台など）で、それぞれ単独でレビューできる単位にする。
   - 子の Issue をそれぞれこのスキルで立て、その子に割り当てた範囲の受け入れ条件だけを書く。親の Issue の「対象外」に子の番号を書く。
   - 着手後に実装担当が超過で止まったときは、split-plan の採否は hatai が決める。指揮役は分析と分割案を作り、hatai が承認した計画を親の Issue に hatai 名義の `<!-- split-plan -->` のコメントで記録する（skill `command-team` の「分割を認めるとき」）。表の受け入れ条件も、この手順 3 の書き方に従う。
-- 運用まわりの Issue（主な変更先が `.agents/skills/`・`docs/agents/`・`docs/superpowers/specs/agent-team.md`・`scripts/` のチームの道具（`agent-gh`・`conductor-*`・`pr-*` など）・`evals/agent-team/` のどれかである Issue）では、見積もりに試験・eval・`scripts/tests/*-docs.test.sh` の文言の存在確認・`docs/worklogs/issue-<N>.md` の行を必ず含める。見積もりが 800 行を超えるなら起票の時点で子 Issue に分けることを必須とし、着手後の `pr-size-exception` を前提にした起票はしない。
+- 運用まわりの Issue（主な変更先が `.agents/skills/`・`docs/agents/`・`docs/superpowers/specs/agent-team.md`・`scripts/` のチームの道具（`agent-gh`・`conductor-*`・`pr-*` など）・`evals/agent-team/` のどれかである Issue）では、見積もりに試験・eval・`scripts/tests/*-docs.test.sh` の文言の存在確認・`docs/worklogs/issue-<N>.md` の行を必ず含める。見積もりが 800 行を超えるなら起票の時点で子 Issue に分けることを必須とし、着手後の pr-size の超過を前提にした起票はしない。
 
 ### 5. 未決事項を集める
 

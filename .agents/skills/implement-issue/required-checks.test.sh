@@ -53,7 +53,6 @@ chmod +x "$ROOT/bin/agent-gh"
 
 # ---- テストの部品 -----------------------------------------------------------
 TREE=0123456789abcdef0123456789abcdef01234567
-OTHER=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
 
 n_fix=0
 new_fixture() {
@@ -82,7 +81,9 @@ graphql_comment() { # graphql_comment <fix> <head-tree> <author> <edited:true|fa
     '{data:{repository:{pullRequest:{headRef:{target:{tree:{oid:$tree}}},comments:{nodes:[{author:{login:$author},lastEditedAt:(if $edited then "2026-11-29T00:00:00Z" else null end),body:$body}],pageInfo:{hasNextPage:false,endCursor:null}}}}}}' \
     >"$1/graphql.json"
 }
-valid_marker() { printf '<!-- pr-size-exception tree=%s -->\nこの tree の超過を認める。' "$1"; }
+legacy_name='pr-size-'
+legacy_name+='exception'
+legacy_marker() { printf '<!-- %s tree=%s -->\nこの tree の超過を認める。' "$legacy_name" "$1"; }
 
 run() {
   local fix="$1"; shift
@@ -113,6 +114,8 @@ checks "$fix" "mise run verify=pass" "pr-size=fail"
 run "$fix" 42
 expect_rc size_fail 1
 expect_has size_fail "pr-size: fail"
+[ "$(cat "$fix/.calls" 2>/dev/null)" = 'pr checks 42 --json name,bucket' ] ||
+  failures+=("size_fail: GitHub was queried beyond pr checks: $(cat "$fix/.calls" 2>/dev/null)")
 
 new_fixture
 checks "$fix" "mise run verify=pending" "pr-size=fail"
@@ -188,60 +191,24 @@ checks "$fix" "mise run verify (extra)=pass" "pr-size=pass"
 run "$fix" 42
 expect_rc name_exact_match 2
 
-# ---- pr-size-exception -----------------------------------------------------
-# 承認は PR のコメントだけで判定する。ラベルは条件ではない。
+# ---- pr-size の fail は常に fail。旧い承認の形があっても GitHub を照会しない ----
 new_fixture
 checks "$fix" "mise run verify=pass" "pr-size=fail"
-graphql_comment "$fix" "$TREE" hatai false "$(valid_marker "$TREE")"
+graphql_comment "$fix" "$TREE" hatai false "$(legacy_marker "$TREE")"
 run "$fix" 42
-expect_rc exception_valid 0
-expect_has exception_valid "pr-size: fail（pr-size-exception）"
-! grep -q 'pr view' "$fix/.calls" || failures+=("exception_valid: pr view was called")
-! grep -q 'issue view' "$fix/.calls" || failures+=("exception_valid: issue view was called")
+expect_rc legacy_approval_ignored 1
+expect_has legacy_approval_ignored "pr-size: fail"
+[ "$(cat "$fix/.calls" 2>/dev/null)" = 'pr checks 42 --json name,bucket' ] ||
+  failures+=("legacy_approval_ignored: GitHub was queried beyond pr checks: $(cat "$fix/.calls" 2>/dev/null)")
 
 new_fixture
 checks "$fix" "mise run verify=pass" "pr-size=fail"
-graphql_comment "$fix" "$TREE" hatai false "$(valid_marker "$OTHER")"
+rm -f "$fix/repo-view.json" "$fix/graphql.json"
 run "$fix" 42
-expect_rc exception_wrong_tree 1
-expect_has exception_wrong_tree "pr-size: fail"
-
-new_fixture
-checks "$fix" "mise run verify=pass" "pr-size=fail"
-graphql_comment "$fix" "$TREE" hatai true "$(valid_marker "$TREE")"
-run "$fix" 42
-expect_rc exception_edited 1
-expect_has exception_edited "pr-size: fail"
-
-new_fixture
-checks "$fix" "mise run verify=pass" "pr-size=fail"
-graphql_comment "$fix" "$TREE" "pelway-dev[bot]" false "$(valid_marker "$TREE")"
-run "$fix" 42
-expect_rc exception_not_hatai 1
-expect_has exception_not_hatai "pr-size: fail"
-
-new_fixture
-checks "$fix" "mise run verify=pass" "pr-size=fail"
-graphql_comment "$fix" "$TREE" hatai false '<!-- pr-size-exception -->
-旧形式'
-run "$fix" 42
-expect_rc exception_old_format 1
-expect_has exception_old_format "pr-size: fail"
-
-new_fixture
-checks "$fix" "mise run verify=pass" "pr-size=fail"
-graphql_comment "$fix" "$TREE" hatai false "x $(valid_marker "$TREE")"
-run "$fix" 42
-expect_rc exception_not_body_start 1
-expect_has exception_not_body_start "pr-size: fail"
-
-new_fixture
-checks "$fix" "mise run verify=pass" "pr-size=fail"
-graphql_comment "$fix" "$TREE" hatai false "説明
-$(valid_marker "$TREE")"
-run "$fix" 42
-expect_rc exception_second_line 1
-expect_has exception_second_line "pr-size: fail"
+expect_rc size_fail_no_lookup 1
+expect_has size_fail_no_lookup "pr-size: fail"
+[ "$(cat "$fix/.calls" 2>/dev/null)" = 'pr checks 42 --json name,bucket' ] ||
+  failures+=("size_fail_no_lookup: GitHub was queried beyond pr checks: $(cat "$fix/.calls" 2>/dev/null)")
 
 # ---- 取得の失敗・引数の誤り → 3 -----------------------------------------------
 new_fixture
@@ -263,25 +230,6 @@ new_fixture
 checks "$fix" "mise run verify=weird" "pr-size=pass"
 run "$fix" 42
 expect_rc unknown_bucket 3
-
-new_fixture
-checks "$fix" "mise run verify=pass" "pr-size=fail"
-rm -f "$fix/repo-view.json"
-run "$fix" 42
-expect_rc repo_view_error 3
-
-new_fixture
-checks "$fix" "mise run verify=pass" "pr-size=fail"
-rm -f "$fix/graphql.json"
-run "$fix" 42
-expect_rc graphql_error 3
-
-new_fixture
-checks "$fix" "mise run verify=pass" "pr-size=fail"
-cat "$fix/graphql.json" "$fix/graphql.json" >"$fix/graphql-multiple.json"
-mv "$fix/graphql-multiple.json" "$fix/graphql.json"
-run "$fix" 42
-expect_rc graphql_multiple_json 3
 
 new_fixture
 checks "$fix" "mise run verify=pass" "pr-size=pass"
