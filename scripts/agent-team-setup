@@ -227,7 +227,7 @@ def probe_agent(name, template_models):
     }
 
 
-def curated_candidates(candidates, current_models):
+def curated_candidates(candidates, current_models, template_models=()):
     if len(candidates) <= 25:
         return list(candidates)
     by_id = {mid: desc for mid, desc in candidates}
@@ -239,13 +239,27 @@ def curated_candidates(candidates, current_models):
             seen.add(mid)
             picked.append((mid, by_id[mid]))
 
+    seeds = dedup(list(current_models) + list(template_models))
+    tier1_prefixes = dedup([
+        "-".join(s.split("-")[:-1]) + "-"
+        for s in seeds
+        if len(s.split("-")) >= 2
+    ])
+    tier2_prefixes = dedup([
+        "-".join(s.split("-")[:-2]) + "-"
+        for s in seeds
+        if len(s.split("-")) >= 3
+    ])
+
     for mid in current_models:
         add(mid)
+    for mid in template_models:
+        add(mid)
     for mid, _ in candidates:
-        if "swe-2-1" in mid and len(picked) < 20:
+        if len(picked) < 20 and any(mid.startswith(p) for p in tier1_prefixes):
             add(mid)
     for mid, _ in candidates:
-        if mid.startswith("swe-2-") and len(picked) < 20:
+        if len(picked) < 20 and any(mid.startswith(p) for p in tier2_prefixes):
             add(mid)
     for mid, desc in candidates:
         if "free" in desc.lower() and len(picked) < 20:
@@ -298,7 +312,7 @@ def read_line(prompt_text):
     return line.rstrip("\r\n")
 
 
-def prompt_models(agent_name, probe, current_models):
+def prompt_models(agent_name, probe, current_models, template_models=()):
     cands = list(probe["candidates"])
     cand_set = {mid for mid, _ in cands}
     # template ソースの場合は既存の選択済みモデルも候補に含めて選びやすくする
@@ -317,7 +331,7 @@ def prompt_models(agent_name, probe, current_models):
         elif show_all:
             displayed = cands
         else:
-            displayed = curated_candidates(cands, current_models)
+            displayed = curated_candidates(cands, current_models, template_models)
 
         cur_parts = []
         for m in current_models:
@@ -463,25 +477,31 @@ def render_toml(cmd, policy_agents, agents_cfg, devs_cfg):
     for dev_name, d in devs_cfg.items():
         dk = fmt_key(dev_name)
         lines.append(f"[developers.{dk}]")
-        lines.append(f"use = {fmt_val(d['use'])}")
+        if isinstance(d.get("use"), list):
+            lines.append(f"use = {fmt_val(d['use'])}")
         lines.append("")
-        lines.append(f"[developers.{dk}.slots]")
-        for ag, lim in d["slots"].items():
-            lines.append(f"{fmt_key(ag)} = {fmt_val(lim)}")
-        lines.append("")
-        lines.append(f"[developers.{dk}.review_limits]")
-        for ag, lim in d["review_limits"].items():
-            lines.append(f"{fmt_key(ag)} = {fmt_val(lim)}")
-        lines.append("")
-        prio = d["priority"]
-        for role in ROLE_ORDER:
-            conds = prio.get(role)
-            if not conds:
-                continue
-            lines.append(f"[developers.{dk}.priority.{role}]")
-            for c, lst in conds.items():
-                lines.append(f"{fmt_key(c)} = {fmt_val(lst)}")
+        slots = d.get("slots")
+        if isinstance(slots, dict):
+            lines.append(f"[developers.{dk}.slots]")
+            for ag, lim in slots.items():
+                lines.append(f"{fmt_key(ag)} = {fmt_val(lim)}")
             lines.append("")
+        rev_limits = d.get("review_limits")
+        if isinstance(rev_limits, dict):
+            lines.append(f"[developers.{dk}.review_limits]")
+            for ag, lim in rev_limits.items():
+                lines.append(f"{fmt_key(ag)} = {fmt_val(lim)}")
+            lines.append("")
+        prio = d.get("priority")
+        if isinstance(prio, dict):
+            for role in ROLE_ORDER:
+                conds = prio.get(role)
+                if not isinstance(conds, dict) or not conds:
+                    continue
+                lines.append(f"[developers.{dk}.priority.{role}]")
+                for c, lst in conds.items():
+                    lines.append(f"{fmt_key(c)} = {fmt_val(lst)}")
+                lines.append("")
 
     return "\n".join(lines).rstrip("\n") + "\n"
 
@@ -625,12 +645,16 @@ def reconcile_update_dev(dev_cfg, enabled, newly_added, policy_agents, pcond, tm
             continue
         o_role = old_prio.get(role) if isinstance(old_prio.get(role), dict) else {}
         t_role = t_prio.get(role) if isinstance(t_prio.get(role), dict) else {}
+        fallback = [n for n in enabled if role in policy_agents[n]["roles"]]
         rc = {}
         for c in allowed_conds:
-            kept = [n for n in (o_role.get(c) or []) if n in enabled_set and role in policy_agents[n]["roles"]]
+            o_list = o_role.get(c) if isinstance(o_role.get(c), list) else []
+            kept = [n for n in o_list if n in enabled_set and role in policy_agents[n]["roles"]]
             for n in newly_added:
                 if n in (t_role.get(c) or []) and role in policy_agents[n]["roles"] and n not in kept:
                     kept.append(n)
+            if not kept and o_list and fallback:
+                kept = list(fallback)
             if kept:
                 rc[c] = kept
         # 新規追加された担当がテンプレートの条件に出現しなかった場合、既定条件へ補う
@@ -644,11 +668,9 @@ def reconcile_update_dev(dev_cfg, enabled, newly_added, policy_agents, pcond, tm
                     rc.setdefault("default", []).append(n)
                 else:
                     rc.setdefault(allowed_conds[0], []).append(n)
-        if role in ("implement", "review") and not rc:
-            fallback = [n for n in enabled if role in policy_agents[n]["roles"]]
-            if fallback:
-                key = "normal" if "normal" in allowed_conds else allowed_conds[0]
-                rc[key] = fallback
+        if role in ("implement", "review") and not rc and fallback:
+            key = "normal" if "normal" in allowed_conds else allowed_conds[0]
+            rc[key] = fallback
         if rc:
             prio[role] = rc
 
@@ -668,7 +690,7 @@ def main():
     pcond = policy.get("priority_conditions") or {}
     tmpl_agents = template.get("agents") or {}
     tmpl_devs = template.get("developers") or {}
-    tmpl_dev_default = tmpl_devs.get("hatai") or (next(iter(tmpl_devs.values())) if tmpl_devs else {})
+    tmpl_dev_default = next((v for v in tmpl_devs.values() if isinstance(v, dict)), {})
 
     for ag in opts["models"]:
         if ag not in policy_agents:
@@ -722,7 +744,7 @@ def main():
             if name in opts["models"]:
                 models, src = opts["models"][name], "--models"
             elif interactive:
-                models, src = prompt_models(name, probes[name], rec), "interactive"
+                models, src = prompt_models(name, probes[name], rec, t_models), "interactive"
             else:
                 models, src = rec, probes[name]["source"]
             agents_cfg[name] = {
@@ -797,11 +819,19 @@ def main():
     if disabled_models:
         die(f"--models に無効な担当（use 外）が指定されています: {', '.join(disabled_models)}", 2)
 
-    # 既存の agents_cfg を保ちつつ、有効な担当のモデル・欠落補完を行う
+    # 他の開発者が参照する担当を保持しつつ、target_login の有効な担当を更新する
+    other_dev_agents = {
+        n
+        for dev_name, d in old_devs.items()
+        if dev_name != target_login and isinstance(d, dict)
+        for n in (d.get("use") if isinstance(d.get("use"), list) else [])
+        if n in policy_agents
+    }
     agents_cfg = {}
     summary = []
+    dropped_summary = []
     for name in policy_agents:
-        if name not in enabled:
+        if name not in enabled and name not in other_dev_agents:
             continue
         pa = policy_agents[name]
         ta = tmpl_agents.get(name) or {}
@@ -824,16 +854,25 @@ def main():
 
         # models
         cur_models = oa.get("models") if isinstance(oa.get("models"), list) and oa.get("models") else recommended_models(t_models, probe)
+        if name not in enabled:
+            agents_cfg[name] = {
+                "instance": inst,
+                "models": list(cur_models),
+                "effort": {"raise": eff_raise},
+            }
+            continue
         if name in opts["models"]:
             models, src = opts["models"][name], "--models"
         elif interactive:
-            models, src = prompt_models(name, probe, cur_models), "interactive"
+            models, src = prompt_models(name, probe, cur_models, t_models), "interactive"
         elif probe["source"] == "cli":
             cand_set = {mid for mid, _ in probe["candidates"]}
             kept = [m for m in cur_models if m in cand_set]
             dropped = [m for m in cur_models if m not in cand_set]
             for m in dropped:
                 note(f"{name}: モデル {m} は CLI の検出一覧に見当たらないため外します")
+            if dropped:
+                dropped_summary.append((name, dropped))
             if kept:
                 models, src = kept, "cli"
             else:
@@ -858,6 +897,9 @@ def main():
 
     rendered = render_toml("update", policy_agents, agents_cfg, devs_cfg)
     validate_and_publish(rendered, opts["policy"], out_path, opts["dry_run"])
+    if dropped_summary:
+        dropped_parts = [f"{ag}={','.join(dm)}" for ag, dm in dropped_summary]
+        note(f"dropped models: {' '.join(dropped_parts)}（確認には --dry-run、固定には --models または対話選択を使用してください）")
     note(f"summary: login={target_login} use={','.join(enabled)} models={' '.join(summary)}")
 
 

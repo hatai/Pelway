@@ -244,6 +244,172 @@ PATH="$BIN" bash "$SETUP" init --yes --agents opencode,codex --models devin=swe-
 check "15: --models for disabled agent exits 2" eq "$rc" "2"
 check "15: error names devin" has "$ROOT/stderr15" "devin"
 
+# 16. interactive update --select adds newly detected agent and marks missing CLI models
+OUT16="$ROOT/out16.toml"
+cat > "$OUT16" <<'EOF'
+[agents.opencode]
+instance = { implement = "opencode", investigate = "opencode" }
+models = ["zai-coding-plan/glm-5.4"]
+effort = { raise = ["low", "high"] }
+
+[agents.codex]
+models = ["gpt-6.2-sol"]
+effort = { raise = ["high"] }
+
+[developers.alice]
+use = ["opencode", "codex"]
+
+[developers.alice.slots]
+opencode = 5
+
+[developers.alice.review_limits]
+codex = 2
+
+[developers.alice.priority.implement]
+normal = ["opencode"]
+
+[developers.alice.priority.review]
+normal = ["codex"]
+EOF
+BIN16="$ROOT/bin-upd16"
+make_mock_bin "$BIN16" opencode_new devin codex
+# Prompts: add newly detected (devin) -> y, opencode -> 1, devin -> Enter, codex -> Enter
+printf 'y\n1\n\n\n' | \
+  PATH="$BIN16" bash "$SETUP" update --select --policy "$POLICY" --template "$TMPL" --output "$OUT16" >/dev/null 2>"$ROOT/stderr16"; rc=$?
+check "16: interactive update --select exits 0" eq "$rc" "0"
+check "16: stderr marks undetected opencode model" has "$ROOT/stderr16" "[未検出]"
+check "16: newly detected devin added and opencode updated" \
+  python3 -I -c "import tomllib,sys; d=tomllib.load(open(sys.argv[1],'rb')); assert sorted(d['developers']['alice']['use'])==['codex','devin','opencode']; assert d['agents']['opencode']['models']==['opencode/free-alpha']; assert d['developers']['alice']['slots']['opencode']==5, d" "$OUT16"
+check "16: updated file passes validate" bash -c "bash '$CFG' validate '$POLICY' '$OUT16' >/dev/null 2>&1"
+
+# 17. multi-developer update preserves other developer's agents and handles malformed table cleanly
+OUT17="$ROOT/out17.toml"
+cat > "$OUT17" <<'EOF'
+[agents.opencode]
+instance = { implement = "opencode", investigate = "opencode" }
+models = ["zai-coding-plan/glm-5.4"]
+effort = { raise = ["high"] }
+
+[agents.devin]
+instance = { implement = "acpRegistry_devin" }
+models = ["swe-2-1-medium"]
+effort = { raise = ["medium", "high", "max"] }
+
+[agents.codex]
+models = ["gpt-6.2-sol"]
+effort = { raise = ["high"] }
+
+[developers.alice]
+use = ["opencode", "codex"]
+
+[developers.alice.slots]
+opencode = 3
+
+[developers.alice.review_limits]
+codex = 2
+
+[developers.alice.priority.implement]
+normal = ["opencode"]
+
+[developers.alice.priority.review]
+normal = ["codex"]
+
+[developers.bob]
+use = ["devin", "codex"]
+
+[developers.bob.slots]
+devin = 4
+
+[developers.bob.review_limits]
+devin = 2
+codex = 1
+
+[developers.bob.priority.implement]
+normal = ["devin"]
+
+[developers.bob.priority.review]
+normal = ["codex"]
+EOF
+BIN17="$ROOT/bin-upd17"
+make_mock_bin "$BIN17" opencode codex
+PATH="$BIN17" bash "$SETUP" update --yes --login alice --policy "$POLICY" --template "$TMPL" --output "$OUT17" >/dev/null 2>"$ROOT/stderr17"; rc=$?
+check "17: multi-dev update --yes exits 0" eq "$rc" "0"
+check "17: bob and absent devin agent are preserved" \
+  python3 -I -c "import tomllib,sys; d=tomllib.load(open(sys.argv[1],'rb')); assert 'devin' in d['agents']; assert d['agents']['devin']['models']==['swe-2-1-medium']; assert d['developers']['bob']['use']==['devin','codex']; assert d['developers']['alice']['use']==['opencode','codex'], d" "$OUT17"
+check "17: multi-dev file passes validate" bash -c "bash '$CFG' validate '$POLICY' '$OUT17' >/dev/null 2>&1"
+
+OUT17B="$ROOT/out17b.toml"
+cat > "$OUT17B" <<'EOF'
+[agents.opencode]
+instance = { implement = "opencode", investigate = "opencode" }
+models = ["zai-coding-plan/glm-5.4"]
+effort = { raise = ["high"] }
+
+[agents.devin]
+instance = { implement = "acpRegistry_devin" }
+models = ["swe-2-1-medium"]
+effort = { raise = ["medium", "high", "max"] }
+
+[agents.codex]
+models = ["gpt-6.2-sol"]
+effort = { raise = ["high"] }
+
+[developers.alice]
+use = ["opencode", "codex"]
+
+[developers.alice.slots]
+opencode = 3
+
+[developers.alice.review_limits]
+codex = 2
+
+[developers.alice.priority.implement]
+normal = ["opencode"]
+
+[developers.alice.priority.review]
+normal = ["codex"]
+
+[developers.bob]
+use = ["devin", "codex"]
+EOF
+PATH="$BIN17" bash "$SETUP" update --yes --login alice --policy "$POLICY" --template "$TMPL" --output "$OUT17B" >/dev/null 2>"$ROOT/stderr17b"; rc=$?
+check "17: malformed bob table fails validation cleanly" eq "$rc" "1"
+check "17: malformed bob table produces no KeyError or Traceback" bash -c "! grep -qE 'KeyError|Traceback' '$ROOT/stderr17b'"
+
+# 18. non-interactive update prints dropped-model summary and rejects --models for disabled agent
+OUT18="$ROOT/out18.toml"
+cat > "$OUT18" <<'EOF'
+[agents.opencode]
+instance = { implement = "opencode", investigate = "opencode" }
+models = ["zai-coding-plan/glm-5.4"]
+effort = { raise = ["high"] }
+
+[agents.codex]
+models = ["gpt-6.2-sol"]
+effort = { raise = ["high"] }
+
+[developers.alice]
+use = ["opencode", "codex"]
+
+[developers.alice.slots]
+opencode = 3
+
+[developers.alice.review_limits]
+codex = 2
+
+[developers.alice.priority.implement]
+normal = ["opencode"]
+
+[developers.alice.priority.review]
+normal = ["codex"]
+EOF
+PATH="$BIN7" bash "$SETUP" update --yes --policy "$POLICY" --template "$TMPL" --output "$OUT18" >/dev/null 2>"$ROOT/stderr18"; rc=$?
+check "18: update --yes with dropped model exits 0" eq "$rc" "0"
+check "18: stderr prints dropped models summary" has "$ROOT/stderr18" "dropped models:"
+PATH="$BIN7" bash "$SETUP" update --yes --models devin=swe-2-1-medium --policy "$POLICY" --template "$TMPL" --output "$OUT18" >/dev/null 2>"$ROOT/stderr18b"; rc=$?
+check "18: update --models for disabled agent exits 2" eq "$rc" "2"
+check "18: update error names devin" has "$ROOT/stderr18b" "devin"
+
 if ((${#failures[@]})); then
   printf '\n%d failed\n' "${#failures[@]}"
   exit 1
