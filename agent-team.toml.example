@@ -1,9 +1,9 @@
 # agent-team.toml のテンプレート。
 #
 # - agent-team.toml は .gitignore の対象（追跡しない。hk の pre-commit でもコミットを止める）。
-# - マシン上の利用可能な AI コーディングツールとモデルからの生成:
+# - マシン上の利用可能な AI コーディングツールとモデルからの生成・更新:
 #     mise run agent-team:init     # テンプレートと CLI 検出結果から agent-team.toml を生成
-#   （生成後は各マシンのインスタンス名・モデル・上限に合わせて agent-team.toml を直接更新する）
+#     mise run agent-team:update   # 既存の設定（slots・review_limits・priority 等）を保ったまま更新
 # - 検証と合成結果の確認（共有の agent-team.policy.toml と合成される）:
 #     scripts/agent-team-config validate
 #     scripts/agent-team-config effective <自分の GitHub login>

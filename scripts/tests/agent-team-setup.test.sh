@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# scripts/agent-team-setup（mise run agent-team:init）のテスト。
+# scripts/agent-team-setup（mise run agent-team:init / agent-team:update）のテスト。
 set -uo pipefail
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -142,6 +142,68 @@ check "5: init --models exits 0" eq "$rc" "0"
 check "5: exact ordered models recorded" \
   python3 -I -c "import tomllib,sys; d=tomllib.load(open(sys.argv[1],'rb'))['agents']; assert d['opencode']['models']==['zai-coding-plan/glm-5.3','opencode/free-alpha'] and d['devin']['models']==['swe-2-1-max','swe-2-1-high'], d" "$OUT5"
 
+# 6. interactive --select with /swe-2-1 search filter, numbered selection, and Enter default
+OUT6="$ROOT/out6.toml"
+# Prompts: login, enabled agents, opencode models, devin models (/swe-2-1 then 2,1), codex models, claude models
+printf 'eve\n\n2\n/swe-2-1\n2,1\n\n\n' | \
+  PATH="$BIN" bash "$SETUP" init --select --policy "$POLICY" --template "$TMPL" --output "$OUT6" >/dev/null 2>"$ROOT/stderr"; rc=$?
+check "6: interactive --select exits 0" eq "$rc" "0"
+check "6: interactive choices persisted" \
+  python3 -I -c "import tomllib,sys; d=tomllib.load(open(sys.argv[1],'rb')); assert 'eve' in d['developers']; assert d['agents']['opencode']['models']==['zai-coding-plan/glm-5.4']; assert d['agents']['devin']['models']==['swe-2-1-high','swe-2-1-medium'], d" "$OUT6"
+
+# 7. update --yes preserves customizations and replaces disappeared CLI model
+OUT7="$ROOT/out7.toml"
+cat > "$OUT7" <<'EOF'
+[agents.opencode]
+instance = { implement = "my-opencode", investigate = "my-opencode-inv" }
+models = ["zai-coding-plan/glm-5.4"]
+effort = { raise = ["low", "high"] }
+
+[agents.codex]
+models = ["gpt-6.2-sol"]
+effort = { raise = ["high"] }
+
+[developers.alice]
+use = ["opencode", "codex"]
+
+[developers.alice.slots]
+opencode = 7
+
+[developers.alice.review_limits]
+codex = 4
+
+[developers.alice.priority.implement]
+normal = ["opencode"]
+
+[developers.alice.priority.review]
+normal = ["codex"]
+EOF
+BIN7="$ROOT/bin-upd"
+make_mock_bin "$BIN7" opencode_new devin codex claude
+PATH="$BIN7" bash "$SETUP" update --yes --policy "$POLICY" --template "$TMPL" --output "$OUT7" >/dev/null 2>"$ROOT/stderr"; rc=$?
+check "7: update --yes exits 0" eq "$rc" "0"
+check "7: update preserves customizations and drops undetected model" \
+  python3 -I -c "import tomllib,sys; d=tomllib.load(open(sys.argv[1],'rb')); a=d['agents']; dev=d['developers']['alice']; assert sorted(a)==['codex','opencode']; assert a['opencode']['instance']=={'implement':'my-opencode','investigate':'my-opencode-inv'}; assert a['opencode']['effort']['raise']==['low','high']; assert a['opencode']['models']==['opencode/free-alpha']; assert a['codex']['models']==['gpt-6.2-sol']; assert dev['slots']['opencode']==7 and dev['review_limits']['codex']==4, d" "$OUT7"
+
+# 8. update --models changes only specified agent models
+PATH="$BIN7" bash "$SETUP" update --yes --models codex=gpt-6.1-terra --policy "$POLICY" --template "$TMPL" --output "$OUT7" >/dev/null 2>"$ROOT/stderr"; rc=$?
+check "8: update --models exits 0" eq "$rc" "0"
+check "8: only codex models updated" \
+  python3 -I -c "import tomllib,sys; d=tomllib.load(open(sys.argv[1],'rb')); assert d['agents']['codex']['models']==['gpt-6.1-terra'] and d['developers']['alice']['slots']['opencode']==7" "$OUT7"
+
+# 9. update --add-detected adds newly detected CLI tools without clobbering existing settings
+PATH="$BIN7" bash "$SETUP" update --yes --add-detected --policy "$POLICY" --template "$TMPL" --output "$OUT7" >/dev/null 2>"$ROOT/stderr"; rc=$?
+check "9: update --add-detected exits 0" eq "$rc" "0"
+check "9: newly detected tools added while keeping opencode slot" \
+  python3 -I -c "import tomllib,sys; d=tomllib.load(open(sys.argv[1],'rb')); assert sorted(d['agents'])==['claude','codex','devin','opencode'] and d['developers']['alice']['slots']['opencode']==7" "$OUT7"
+
+# 10. update --dry-run does not modify file
+BEFORE="$(cat "$OUT7")"
+PATH="$BIN7" bash "$SETUP" update --yes --dry-run --models codex=gpt-6-luna --policy "$POLICY" --template "$TMPL" --output "$OUT7" >"$ROOT/dryout" 2>"$ROOT/stderr"; rc=$?
+check "10: update --dry-run exits 0" eq "$rc" "0"
+check "10: dry-run prints updated model" has "$ROOT/dryout" '"gpt-6-luna"'
+check "10: dry-run does not modify output file" eq "$(cat "$OUT7")" "$BEFORE"
+
 # 11. init --list prints detection without writing output
 OUT11="$ROOT/should-not-exist.toml"
 PATH="$BIN" bash "$SETUP" init --list --policy "$POLICY" --template "$TMPL" --output "$OUT11" >"$ROOT/listout" 2>"$ROOT/stderr"; rc=$?
@@ -149,14 +211,15 @@ check "11: init --list exits 0" eq "$rc" "0"
 check "11: init --list reports opencode and devin" bash -c "grep -q 'opencode: installed (source=cli' '$ROOT/listout' && grep -q 'devin: installed (source=cli' '$ROOT/listout'"
 check "11: init --list writes no file" test ! -e "$OUT11"
 
-# 12. mise.toml registers agent-team:init
-check "12: mise.toml has agent-team:init" has "$REPO/mise.toml" '[tasks."agent-team:init"]'
+# 12. mise.toml registers agent-team:init and agent-team:update
+check "12: mise tasks registered" \
+  python3 -I -c "import tomllib,sys; t=tomllib.load(open(sys.argv[1],'rb'))['tasks']; assert t['agent-team:init']['run']=='bash scripts/agent-team-setup init' and t['agent-team:update']['run']=='bash scripts/agent-team-setup update'" "$REPO/mise.toml"
 
 # 13. per-condition priority fallback (opencode+claude) & completion summary
 BIN_OC="$ROOT/bin-oc"
 make_mock_bin "$BIN_OC" opencode claude
 OUT13="$ROOT/out13.toml"
-PATH="$BIN_OC" bash "$SETUP" init --login carol --policy "$POLICY" --template "$TMPL" --output "$OUT13" >/dev/null 2>"$ROOT/stderr13"; rc=$?
+PATH="$BIN_OC" bash "$SETUP" init --yes --login carol --policy "$POLICY" --template "$TMPL" --output "$OUT13" >/dev/null 2>"$ROOT/stderr13"; rc=$?
 check "13: opencode+claude exits 0" eq "$rc" "0"
 check "13: review.normal falls back to claude" \
   python3 -I -c "import tomllib,sys; p=tomllib.load(open(sys.argv[1],'rb'))['developers']['carol']['priority']; assert p['review']['normal']==['claude'] and p['review']['high_risk']==['claude'], p" "$OUT13"
@@ -166,18 +229,18 @@ check "13: summary reports login, use, and model source" bash -c "grep -q 'summa
 BIN_FB="$ROOT/bin-fb"
 make_mock_bin "$BIN_FB" opencode_new codex
 OUT14="$ROOT/out14.toml"
-PATH="$BIN_FB" bash "$SETUP" init --login dave --policy "$POLICY" --template "$TMPL" --output "$OUT14" >/dev/null 2>"$ROOT/stderr14"; rc=$?
+PATH="$BIN_FB" bash "$SETUP" init --yes --login dave --policy "$POLICY" --template "$TMPL" --output "$OUT14" >/dev/null 2>"$ROOT/stderr14"; rc=$?
 check "14: no-match opencode picks first candidate" \
   python3 -I -c "import tomllib,sys; d=tomllib.load(open(sys.argv[1],'rb'))['agents']; assert d['opencode']['models']==['opencode/free-alpha'], d" "$OUT14"
 BIN_FAIL="$ROOT/bin-fail"
 make_mock_bin "$BIN_FAIL" codex
 printf '#!/usr/bin/env bash\nexit 1\n' > "$BIN_FAIL/opencode" && chmod +x "$BIN_FAIL/opencode"
 OUT14B="$ROOT/out14b.toml"
-PATH="$BIN_FAIL" bash "$SETUP" init --login dave --policy "$POLICY" --template "$TMPL" --output "$OUT14B" >/dev/null 2>"$ROOT/stderr14b"; rc=$?
+PATH="$BIN_FAIL" bash "$SETUP" init --yes --login dave --policy "$POLICY" --template "$TMPL" --output "$OUT14B" >/dev/null 2>"$ROOT/stderr14b"; rc=$?
 check "14: failing CLI falls back to template with note" bash -c "[[ $rc -eq 0 ]] && grep -q 'template' '$ROOT/stderr14b'"
 
 # 15. --models for a disabled agent exits 2
-PATH="$BIN" bash "$SETUP" init --agents opencode,codex --models devin=swe-2-1-medium --login eve --policy "$POLICY" --template "$TMPL" --output "$ROOT/out15.toml" >/dev/null 2>"$ROOT/stderr15"; rc=$?
+PATH="$BIN" bash "$SETUP" init --yes --agents opencode,codex --models devin=swe-2-1-medium --login eve --policy "$POLICY" --template "$TMPL" --output "$ROOT/out15.toml" >/dev/null 2>"$ROOT/stderr15"; rc=$?
 check "15: --models for disabled agent exits 2" eq "$rc" "2"
 check "15: error names devin" has "$ROOT/stderr15" "devin"
 

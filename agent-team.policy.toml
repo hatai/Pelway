@@ -6,8 +6,8 @@
 #   constraints.required_agents・[external_participants]。
 # - 各マシンの使える担当・provider インスタンス名（implement/investigate）・モデル・
 #   effort.raise・同時数の上限・優先順位は、追跡しない agent-team.toml に置く
-#   （テンプレートは agent-team.toml.example。生成は `mise run agent-team:init`、
-#   以後は `agent-team.toml` を直接更新する）。
+#   （テンプレートは agent-team.toml.example。生成・更新は
+#   `mise run agent-team:init` / `mise run agent-team:update`）。
 # - 検証と合成結果の読み出しは scripts/agent-team-config（使い方は `--help`）。
 #   検証は scripts/tests/agent-team-config.test.sh 経由で mise run verify（script-test）に入る。
 
