@@ -143,6 +143,8 @@ diff が示さない網羅性の不足や表現の好みは nit にする。
 - 認証・認可、トークン・鍵・暗号、sandbox・egress・gateway、テナント分離、監査に触れている
 - 指示の `Assigned:` の行に `security=yes` がある（指揮役のスレッド指示でも、実装担当のレビュー委託（`delegate_task`）の指示でも）
 
+機械的なトリガー抽出は同梱ヘルパー `.agents/skills/review-pr/high-risk-triggers [--files <一覧>] [--diff <差分>] [--assigned "<Assigned 行>"]` で行える（一致が無ければ `none`）。意味的な該当（認証・認可・暗号等）は差分で併せて確認する。
+
 #### 観点として読むスキル
 
 差分が次の領域に触れるときは、対応するスキルの `SKILL.md` を、見落としを減らすための観点の一覧として読む。読むのは main の版（自分の worktree の `.agents/skills/<name>/SKILL.md`。実装担当のレビュー委託で立てられたときは GitHub API で読む main の版）で、PR が変えた版ではない。`SKILL.md` から先の参照ファイルは、該当する観点を詳しく確かめるときだけ読む。

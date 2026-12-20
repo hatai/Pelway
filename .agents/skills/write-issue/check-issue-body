@@ -1,0 +1,96 @@
+#!/usr/bin/env bash
+# write-issue で作成した Issue 本文の形式（必須 8 見出し・空節禁止・受け入れ条件と検証方法・用語集禁止表記）を検査する。
+# 使い方: check-issue-body [<markdown-file>]（省略時は標準入力を読む）
+# 終了コード: 0 = 合格、1 = 形式違反、2 = 引数の誤り・読取失敗
+set -euo pipefail
+
+usage() {
+  echo "usage: check-issue-body [<markdown-file>]" >&2
+  exit 2
+}
+
+input_file=""
+if (($# == 1)); then
+  case "$1" in
+    -h|--help) usage ;;
+    *) input_file="$1" ;;
+  esac
+elif (($# > 1)); then
+  usage
+fi
+
+body_tmp="$(mktemp)"
+trap 'rm -f "$body_tmp"' EXIT
+
+if [[ -n "$input_file" ]]; then
+  [[ -r "$input_file" ]] || { echo "check-issue-body: cannot read $input_file" >&2; exit 2; }
+  cat "$input_file" >"$body_tmp"
+else
+  cat >"$body_tmp"
+fi
+
+errors=()
+required_headings=(
+  "### 目的"
+  "### 背景・前提"
+  "### 受け入れ条件"
+  "### 対象外"
+  "### 関連情報"
+  "### 未決事項"
+  "### 規模の見積もり"
+  "### 採用する方式"
+)
+
+for heading in "${required_headings[@]}"; do
+  if ! grep -qxF -- "$heading" "$body_tmp"; then
+    errors+=("missing_heading: $heading")
+    continue
+  fi
+  section_body="$(awk -v target="$heading" '
+    $0 == target { inside = 1; next }
+    inside && /^### / { exit }
+    inside && /[^[:space:]]/ { print }
+  ' "$body_tmp")"
+  if [[ -z "$section_body" ]]; then
+    errors+=("empty_section: $heading")
+  fi
+done
+
+# 受け入れ条件に箇条書きと検証手段の手掛かりがあること。
+ac_body="$(awk '
+  $0 == "### 受け入れ条件" { inside = 1; next }
+  inside && /^### / { exit }
+  inside { print }
+' "$body_tmp")"
+if [[ -n "$ac_body" ]]; then
+  if ! grep -qE '^[[:space:]]*[-*][[:space:]]+' <<<"$ac_body"; then
+    errors+=("acceptance_missing_bullet: ### 受け入れ条件 に箇条書き（- / *）が無い")
+  fi
+  if ! grep -qE '確かめ方|`[^`]+`|テスト|確認|検証' <<<"$ac_body"; then
+    errors+=("acceptance_missing_verification: ### 受け入れ条件 に検証方法（確かめ方 / コマンド / テスト等）が無い")
+  fi
+fi
+
+# GLOSSARY.md の禁止表記検査
+forbidden_terms=(
+  "AI社員"
+  "AI 社員"
+  "AIボット"
+  "AI ボット"
+  "AIbot"
+  "AIBot"
+  "AI bot"
+  "審査ゲート"
+  "検査フィルタ"
+)
+for term in "${forbidden_terms[@]}"; do
+  if grep -qF -- "$term" "$body_tmp"; then
+    errors+=("glossary_forbidden: 禁止表記「$term」が含まれている")
+  fi
+done
+
+if ((${#errors[@]})); then
+  printf '%s\n' "${errors[@]}" >&2
+  exit 1
+fi
+echo "ok"
