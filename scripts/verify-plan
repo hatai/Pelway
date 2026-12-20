@@ -9,9 +9,7 @@ CHECK_KEYS = (
     "client_verify", "contract_typegen_check", "rust_fmt", "rust_all", "script_tests_all",
 )
 ALWAYS_FULL = {
-    "mise.toml", "mise.lock", "mise.security.toml", "mise.security.lock",
-    "scripts/agent-verify-run", "scripts/agent-verify-record",
-    "scripts/agent-verify-marker-read", "scripts/agent-verify-paths.sh", "scripts/verify-plan",
+    "mise.toml", "mise.lock", "mise.security.toml", "mise.security.lock", "scripts/verify-plan",
 }
 EXACT_FLAGS = {
     "hk.pkl": ("hk_validate",), "fnox.toml": ("fnox_check",), "pitchfork.toml": ("pitchfork_check",),
@@ -42,11 +40,10 @@ DIR_RULES = (
     ("scripts/agent-sandbox/", ("scripts/tests/agent-sandbox.test.sh", "scripts/tests/agent-sandbox-mise-trust.test.sh")),
     ("scripts/contract-", ("scripts/tests/contract-typegen.test.sh",)),
     ("evals/agent-team/", ("scripts/tests/agent-team-evals.test.sh",)),
-    (".devin/", ("scripts/tests/agent-sandbox.test.sh", "scripts/tests/agent-gh-verify-gate.test.sh")),
+    (".devin/", ("scripts/tests/agent-sandbox.test.sh",)),
     (".opencode/", ("scripts/tests/agent-sandbox.test.sh", "scripts/tests/review-context-scan.test.sh")),
     (".pelway-review/", ("scripts/tests/agent-sandbox.test.sh", "scripts/tests/review-context-scan.test.sh")),
 )
-is_verify_state = lambda p: p == ".pelway-verify" or p.startswith(".pelway-verify/")
 run_git = lambda root, *args: subprocess.run(["git", "-C", root, *args], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
 cargo_cmd = lambda: ["cargo"] if shutil.which("cargo") else ["mise", "exec", "--", "cargo"]
 token_rx = lambda tok: re.compile(r"(?<![A-Za-z0-9_.-])" + re.escape(tok) + r"(?![A-Za-z0-9_.-])")
@@ -80,7 +77,7 @@ def resolve_changed(root, base_arg, staged):
         d = run_git(root, "diff", "--cached", "--name-status", "-z", "--no-renames", target)
         if d.returncode != 0: return "staged", None, "git diff --cached の実行に失敗"
         paths, err = parse_name_status_z(d.stdout)
-        return ("staged", None, err) if err else ("staged", sorted({p for p in paths if not is_verify_state(p)}), None)
+        return ("staged", None, err) if err else ("staged", sorted(set(paths)), None)
     cands = [base_arg] if base_arg else ["refs/remotes/origin/main", "refs/heads/main"]
     base_ref = next((c for c in cands if run_git(root, "rev-parse", "--verify", "--quiet", f"{c}^{{commit}}").returncode == 0), None)
     if not base_ref:
@@ -97,7 +94,7 @@ def resolve_changed(root, base_arg, staged):
     untracked = run_git(root, "ls-files", "--others", "--exclude-standard", "-z")
     if untracked.returncode != 0: return base_ref, None, "git ls-files の実行に失敗"
     changed.update(r.decode("utf-8", "surrogateescape") for r in untracked.stdout.split(b"\0") if r)
-    filtered = sorted(p for p in changed if not is_verify_state(p))
+    filtered = sorted(changed)
     return (base_ref, filtered, None) if filtered else (base_ref, [], "ベースとの差分が無いため全体実行")
 
 def load_workspace(root):
@@ -171,7 +168,7 @@ def build_plan(root, base_arg=None, staged=False, force_all=False, explicit_file
     if force_all: return new_plan("full", reasons=["--all が指定された"], fill=True)
     if explicit_files is not None:
         base_ref = "explicit"
-        changed = sorted({p.strip().replace("\\", "/") for p in explicit_files if p.strip() and not is_verify_state(p.strip())})
+        changed = sorted({p.strip().replace("\\", "/") for p in explicit_files if p.strip()})
         if not changed: return new_plan("full", base=base_ref, reasons=["指定された差分が空のため全体実行"], fill=True)
     else:
         base_ref, changed, err = resolve_changed(root, base_arg, staged)
@@ -266,6 +263,72 @@ def run_rust_commands(root, plan, kind):
         if not is_full and "pelway-gateway" in crates: cmds.append([*base, "nextest", "run", "-p", "pelway-gateway", "--all-features", "--locked", "--no-tests=pass"])
     return next((rc for rc in (subprocess.run(cmd, cwd=root, check=False).returncode for cmd in cmds) if rc != 0), 0)
 
+def build_targeted_lanes(script_dir, plan, script_test_jobs):
+    lanes, rust, static = {}, [], []
+    if plan.get("rust_fmt"): rust.append(("fmt-check", ["mise", "run", "fmt-check"]))
+    if plan.get("rust_all"):
+        rust.append(("clippy", ["mise", "run", "clippy"]))
+        if plan.get("contract_typegen_check"): rust.append(("contract:typegen-check", ["mise", "run", "contract:typegen-check"]))
+        rust.append(("test", ["mise", "run", "test"]))
+    elif plan.get("rust_crates"):
+        cargo = cargo_cmd()
+        crates = list(plan["rust_crates"])
+        p_args = [x for c in crates for x in ("-p", c)]
+        rust.append(("clippy", [*cargo, "clippy", *p_args, "--all-targets", "--locked", "--", "-D", "warnings"]))
+        if "pelway-gateway" in crates: rust.append(("clippy:gateway-all-features", [*cargo, "clippy", "-p", "pelway-gateway", "--all-targets", "--all-features", "--locked", "--", "-D", "warnings"]))
+        if "pelway-contract" in crates: rust.append(("clippy:contract-ts-rs", [*cargo, "clippy", "-p", "pelway-contract", "--all-targets", "--features", "ts-rs", "--locked", "--", "-D", "warnings"]))
+        if plan.get("contract_typegen_check"): rust.append(("contract:typegen-check", ["mise", "run", "contract:typegen-check"]))
+        rust.append(("nextest", [*cargo, "nextest", "run", *p_args, "--locked", "--profile", "ci", "--no-tests=pass"]))
+        if "pelway-gateway" in crates: rust.append(("nextest:gateway-all-features", [*cargo, "nextest", "run", "-p", "pelway-gateway", "--all-features", "--locked", "--profile", "ci-all-features", "--no-tests=pass"]))
+        doc_p = [x for c in (plan.get("rust_doc_crates") or []) for x in ("-p", c)]
+        if doc_p: rust.append(("doctest", [*cargo, "test", "--doc", *doc_p, "--locked"]))
+    elif plan.get("contract_typegen_check"):
+        rust.append(("contract:typegen-check", ["mise", "run", "contract:typegen-check"]))
+    if rust: lanes["rust"] = rust
+    for key in ("hk_check", "hk_validate", "toolchain_check", "fnox_check", "pitchfork_check", "deny_check", "actions_lock_check", "shellcheck"):
+        if plan.get(key): static.append((key.replace("_", "-"), ["mise", "run", key.replace("_", "-")]))
+    if plan.get("arbitre_check"): static.append(("arbitre", ["arbitre"] if shutil.which("arbitre") else ["mise", "exec", "--", "arbitre"]))
+    if static: lanes["static"] = static
+    if plan.get("client_verify"): lanes["client"] = [("client:verify", ["mise", "run", "client:verify"])]
+    st_cmd = ["bash", os.path.join(script_dir, "script-test.sh"), "--jobs", script_test_jobs]
+    if plan.get("script_tests_all"): lanes["script-test"] = [("script-test", st_cmd)]
+    elif plan.get("script_tests"): lanes["script-test"] = [("script-test", [*st_cmd, *[x for t in plan["script_tests"] for x in ("--only", t)]])]
+    return lanes
+
+def run_full(run_env, reasons):
+    note(f"mode=full ({'; '.join(reasons) if reasons else 'full'})")
+    return subprocess.run(["mise", "run", "verify-lint", ":::", "verify-test", ":::", "verify-static"], env=run_env, check=False).returncode
+
+def run_targeted(root, plan, lanes, run_env):
+    import concurrent.futures, threading, time
+    step_names = [name for steps in lanes.values() for name, _ in steps]
+    note(f"mode=targeted (base={plan.get('base') or 'n/a'}, changed={len(plan.get('changed') or [])}, checks={','.join(step_names)})")
+    print_lock, failures = threading.Lock(), []
+    def exec_lane(items):
+        errs = []
+        for name, cmd in items:
+            proc = subprocess.run(cmd, cwd=root, env=run_env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, check=False)
+            out = proc.stdout.decode("utf-8", "replace")
+            with print_lock:
+                sys.stdout.write(f"=== [verify] {name} ===\n{out}" + ("" if not out or out.endswith("\n") else "\n")); sys.stdout.flush()
+                if proc.returncode != 0: sys.stderr.write(f"FAIL: {name} (exit {proc.returncode})\n"); sys.stderr.flush()
+            if proc.returncode != 0: errs.append((name, proc.returncode)); break
+        return errs
+    started_at = time.monotonic()
+    with concurrent.futures.ThreadPoolExecutor(max_workers=len(lanes)) as ex:
+        for res in ex.map(exec_lane, lanes.values()): failures.extend(res)
+    if failures:
+        note(f"失敗: {', '.join(f'{n}(exit {r})' for n, r in failures)}")
+        return 1, step_names, started_at
+    return 0, step_names, started_at
+
+def note(message): print(f"verify-plan: {message}", file=sys.stderr)
+
+def positive_int(val):
+    if not re.fullmatch(r"[1-9][0-9]*", val):
+        raise argparse.ArgumentTypeError("1 以上の整数が必要です")
+    return val
+
 def main():
     ap = argparse.ArgumentParser(description="Pelway diff-based verify planner")
     ap.add_argument("--all", "--full", dest="force_all", action="store_true")
@@ -274,11 +337,15 @@ def main():
     ap.add_argument("--file", dest="files", action="append")
     ap.add_argument("--files-from")
     ap.add_argument("--root")
+    ap.add_argument("-j", "--jobs", type=positive_int)
     out = ap.add_mutually_exclusive_group()
     for flag in ("--json", "--dry-run", "--run-rust-clippy", "--run-rust-test"): out.add_argument(flag, action="store_true")
+    ap.add_argument("--run", action="store_true")
     args = ap.parse_args()
     if (args.files is not None or args.files_from is not None) and (args.base is not None or args.staged):
         ap.error("--file/--files-from は --base/--staged と併用できません")
+    if args.run and (args.run_rust_clippy or args.run_rust_test):
+        ap.error("--run は --run-rust-clippy/--run-rust-test と併用できません")
     root = args.root
     if not root:
         r = subprocess.run(["git", "rev-parse", "--show-toplevel"], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
@@ -291,9 +358,34 @@ def main():
             try: explicit.extend(sys.stdin.read().splitlines() if args.files_from == "-" else open(args.files_from, encoding="utf-8").read().splitlines())
             except OSError as e: print(f"verify-plan: --files-from を読めません: {e}", file=sys.stderr); return 2
     plan = build_plan(root, base_arg=args.base, staged=args.staged, force_all=args.force_all, explicit_files=explicit)
+    if args.json or args.dry_run:
+        print(json.dumps(plan, ensure_ascii=False, indent=2) if args.json else format_dry_run(plan))
+        return 0
     if args.run_rust_clippy: return run_rust_commands(root, plan, "clippy")
     if args.run_rust_test: return run_rust_commands(root, plan, "test")
-    print(json.dumps(plan, ensure_ascii=False, indent=2) if args.json else format_dry_run(plan))
+    if args.run: return execute_plan(root, plan, args.jobs)
+    print(format_dry_run(plan))
+    return 0
+
+def execute_plan(root, plan, jobs_arg):
+    import time
+    script_test_jobs = jobs_arg or os.environ.get("PELWAY_SCRIPT_TEST_JOBS") or str(max(1, min(os.cpu_count() or 1, 4)))
+    if not re.fullmatch(r"[1-9][0-9]*", script_test_jobs):
+        note(f"PELWAY_SCRIPT_TEST_JOBS が不正なため終了します: {script_test_jobs}"); return 2
+    script_dir = os.path.dirname(os.path.realpath(__file__))
+    run_env = {**os.environ, "PELWAY_SCRIPT_TEST_JOBS": script_test_jobs}
+    verify, step_names, started_at = None, None, time.monotonic()
+    if plan["mode"] == "targeted":
+        lanes = build_targeted_lanes(script_dir, plan, script_test_jobs)
+        if not lanes:
+            plan = {"mode": "full", "full_reasons": ["対象検査が空のため全体実行"]}
+        else:
+            verify, step_names, started_at = run_targeted(root, plan, lanes, run_env)
+    if plan["mode"] == "full":
+        verify = run_full(run_env, plan.get("full_reasons") or [])
+    if verify != 0: return verify if verify > 0 else 1
+    if step_names is not None:
+        print(f"verify-plan: Finished in {time.monotonic() - started_at:.2f}s (mode=targeted, checks={','.join(step_names)})", flush=True)
     return 0
 
 if __name__ == "__main__":

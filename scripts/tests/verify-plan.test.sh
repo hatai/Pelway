@@ -39,7 +39,7 @@ check_py script_1hop "$(plan_files --file "$p_alert")" \
   'd["mode"]=="targeted" and d["shellcheck"] and {"scripts/tests/agent-gh-resign.test.sh","scripts/tests/conductor-watch-resign-alert.test.sh"} <= set(d["script_tests"])'
 check_py workflow_verify "$(plan_files --file "$p_wf")" \
   'd["mode"]=="targeted" and d["actions_lock_check"] and d["arbitre_check"] and {"scripts/tests/verify-trigger.test.sh","scripts/tests/actions-lock-check.test.sh"} <= set(d["script_tests"])'
-for p in mise.toml scripts/verify-plan scripts/agent-verify-run unexpected.xyz; do
+for p in mise.toml mise.lock scripts/verify-plan unexpected.xyz; do
   check_py "full_$p" "$(plan_files --file "$p")" 'd["mode"]=="full"'
 done
 check_py explicit_all "$(plan_files --all --file "$p_doc")" 'd["mode"]=="full"'
@@ -134,6 +134,57 @@ else
   (cd "$T" && PATH="$ROOT/bin:$PATH" REAL_CARGO="$REAL_CARGO" FAKE_CARGO_LOG="$CARGO_LOG" "$HK_BIN" check --all --step cargo_clippy >/dev/null 2>&1) || fail "hk check --all cargo_clippy exit"
   grep -qF 'clippy --workspace --all-targets --locked --quiet -- -D warnings' "$CARGO_LOG" || fail "hk check --all missing workspace cargo_clippy: $(cat "$CARGO_LOG")"
 fi
+
+# 4. --run の引数検証（実行に入る前に止まること。重い検査は走らない）
+run_out="$(PELWAY_SCRIPT_TEST_JOBS=abc python3 -I "$PLANNER" --root "$REPO" --run --file "$p_doc" 2>&1)"; rc=$?
+[[ $rc -eq 2 ]] || fail "run_bad_jobs_env rc=$rc: $run_out"
+python3 -I "$PLANNER" --root "$REPO" --run --jobs 0 --file "$p_doc" >/dev/null 2>&1; rc=$?
+[[ $rc -eq 2 ]] || fail "run_jobs_zero rc=$rc"
+python3 -I "$PLANNER" --root "$REPO" --run --jobs 2 --help >/dev/null 2>&1; rc=$?
+[[ $rc -eq 0 ]] || fail "run_help rc=$rc"
+python3 -I "$PLANNER" --root "$REPO" --run --run-rust-clippy --file "$p_doc" >/dev/null 2>&1; rc=$?
+[[ $rc -eq 2 ]] || fail "run_rust_mutex rc=$rc"
+
+# 4b. --run と --dry-run/--json の併用: 実行せず計画だけを表示して exit 0（mise run verify -- --dry-run の形）
+dry_out="$(python3 -I "$PLANNER" --root "$REPO" --run --dry-run --file "$p_doc" 2>&1)"; rc=$?
+[[ $rc -eq 0 ]] && grep -q '^mode: targeted' <<<"$dry_out" || fail "run_dry_run rc=$rc: $dry_out"
+dry_all_out="$(python3 -I "$PLANNER" --root "$REPO" --run --all --dry-run --file "$p_doc" 2>&1)"; rc=$?
+[[ $rc -eq 0 ]] && grep -q '^mode: full' <<<"$dry_all_out" || fail "run_all_dry_run rc=$rc: $dry_all_out"
+json_out="$(python3 -I "$PLANNER" --root "$REPO" --run --json --file "$p_doc" 2>/dev/null)"; rc=$?
+[[ $rc -eq 0 ]] && check_py run_json_plan "$json_out" 'd["mode"]=="targeted"' || fail "run_json_plan rc=$rc: $json_out"
+
+# 5. mise run verify の差分ベース実行の end-to-end（一時リポジトリに [tasks.verify] を写し、docs/worklogs のみの変更で確かめる）
+TGT="$ROOT/mise-verify-targeted"
+mkdir -p "$TGT/scripts" "$TGT/docs/worklogs"
+cp "$PLANNER" "$TGT/scripts/"
+printf '/.hk-ran\n/.lint-ran\n' >"$TGT/.gitignore"
+cat >"$TGT/mise.toml" <<'EOS'
+[tasks.verify-lint]
+run = "touch .lint-ran"
+[tasks.verify-test]
+run = "true"
+[tasks.verify-static]
+run = "true"
+[tasks.hk-check]
+run = "touch .hk-ran"
+EOS
+sed -n '/^\[tasks\.verify\]/,/^\[tasks\.verify-lint\]/p' "$REPO/mise.toml" | sed '$d' >>"$TGT/mise.toml"
+git -C "$TGT" init -q -b main
+git -C "$TGT" config user.name test
+git -C "$TGT" config user.email test@example.invalid
+git -C "$TGT" add -A && git -C "$TGT" commit -q -m init
+git -C "$TGT" update-ref refs/remotes/origin/main HEAD
+git -C "$TGT" switch -q -c agent/targeted
+printf 'note\n' >"$TGT/docs/worklogs/note.md"
+(cd "$TGT" && MISE_TRUSTED_CONFIG_PATHS="$TGT/mise.toml" mise run verify -- --dry-run >"$ROOT/tgt-dry.out" 2>&1); rc=$?
+[[ "$rc" == 0 && ! -e "$TGT/.hk-ran" && ! -e "$TGT/.lint-ran" ]] && grep -q '^mode: targeted' "$ROOT/tgt-dry.out" ||
+  fail "targeted_dry_run: rc=$rc out=$(cat "$ROOT/tgt-dry.out")"
+(cd "$TGT" && MISE_TRUSTED_CONFIG_PATHS="$TGT/mise.toml" mise run verify >"$ROOT/tgt-run.out" 2>&1); rc=$?
+[[ "$rc" == 0 && -f "$TGT/.hk-ran" && ! -e "$TGT/.lint-ran" ]] ||
+  fail "targeted_run: rc=$rc hk=$(test -e "$TGT/.hk-ran" && echo y || echo n) lint=$(test -e "$TGT/.lint-ran" && echo y || echo n) out=$(cat "$ROOT/tgt-run.out")"
+rm -f "$TGT/.hk-ran" "$TGT/.lint-ran"
+(cd "$TGT" && MISE_TRUSTED_CONFIG_PATHS="$TGT/mise.toml" mise run verify -- --all >"$ROOT/tgt-all.out" 2>&1); rc=$?
+[[ "$rc" == 0 && -f "$TGT/.lint-ran" ]] || fail "targeted_all_override: rc=$rc out=$(cat "$ROOT/tgt-all.out")"
 
 if ((${#failures[@]})); then
   printf 'FAIL %s\n' "${failures[@]}"
