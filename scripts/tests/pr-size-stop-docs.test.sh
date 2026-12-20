@@ -90,9 +90,19 @@ if [ -e "$ROOT/scripts/$helper" ]; then
 fi
 scratch="$(mktemp)"
 trap 'rm -f "$scratch"' EXIT
-if git -C "$ROOT" grep -n -F "$legacy" -- . ':!docs/worklogs' >"$scratch" 2>&1; then
+git -C "$ROOT" grep -n -F "$legacy" -- . ':!docs/worklogs' >"$scratch" 2>&1
+grep_rc=$?
+if [ "$grep_rc" -eq 0 ]; then
   failures+=("active_tree_no_legacy: active tree に残っている: $(sed -n '1,20p' "$scratch" | tr '\n' ' ')")
+elif [ "$grep_rc" -ne 1 ]; then
+  failures+=("active_tree_no_legacy: git grep の実行に失敗（rc=$grep_rc）: $(sed -n '1,5p' "$scratch" | tr '\n' ' ')")
 fi
+
+# pre-push フックの説明に例外経路の文言を残さない（docs/dev-environment.md「agent-gh の push の門」）。
+check_absent dev_env_no_exception_prose docs/dev-environment.md \
+  '記録された例外'
+check dev_env_stop_docs docs/dev-environment.md \
+  '上限を超えたときは例外を設けず止める'
 
 if ((${#failures[@]})); then
   printf 'FAIL: %s\n' "${failures[@]}" >&2

@@ -19,7 +19,7 @@ export TMPDIR="$PELWAY_AGENT_HOOKS_DIR"
 export GIT_NO_REPLACE_OBJECTS=1
 script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 pr_size="$script_dir/pr-size.sh"
-# 行を先に全部読む（測定や照会のコマンドに、残りの入力を読ませないため）
+# 行を先に全部読む（測定のコマンドに、残りの入力を読ませないため）
 mapfile -t lines
 for line in ${lines[@]+"${lines[@]}"}; do
   [[ -n "$line" ]] || continue
