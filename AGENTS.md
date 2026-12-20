@@ -65,22 +65,12 @@ Permanently changing a rule or its classification requires hatai's explicit deci
 
 Skills and docs state facts only: rules, procedures, definitions, current state. Do not write chronological information — dates, event narratives, what-happened-when — in them. Chronological information lives in `git log` and in documents where the timeline itself is the point, such as worklogs under `docs/worklogs/`.
 
-### LLM judges
-
-- `evals/agent-team` cases follow this: `judge = "llm"` when natural-language evaluation is needed (see `evals/agent-team/README.md`).
-
 ### Agent workflow
 
 - Invoke the role skills (`command-team`, `implement-issue`, `review-pr`, `verify-pelway`, and `investigate-bug`) only when the exact skill name appears in a user or thread prompt. Do not invoke them merely because a task matches their descriptions. When a skill is named, read and apply `.agents/skills/<name>/SKILL.md`; use the same procedure when the Skill tool is absent or cannot start it. When an active procedure references a section, follow that reference. Role-specific rules about where instructions are read from take precedence over this generic file-read contract; delegated reviews follow the approved `main` version rather than the worktree copy.
 - The report is saved under `docs/worklogs/bugs/<slug>/report.md`, and the Draft PR uses the branch `agent/investigate-<slug>`.
 - Implementer memos go in `docs/worklogs/issue-<N>.md`.
-- Each `.claude/skills/<name>` is a symlink to `.agents/skills/<name>`.
-- A PR's diff stays within 800 added lines and 2000 deleted lines as counted by `mise run pr-size`.
 - Worklogs live under `docs/worklogs/`.
-
-### Triage labels
-
-- Default canonical labels: needs-triage, needs-info, ready-for-agent, ready-for-human, wontfix.
 
 ### Domain docs
 
@@ -88,9 +78,7 @@ Skills and docs state facts only: rules, procedures, definitions, current state.
 
 ### Skill helpers
 
-- A skill's verifiable steps may ship as an executable helper (local-managed skills only).
-- A skill's helper ships with its test, bundled in the same directory as `SKILL.md` (local-managed skills only).
-- Scope, test placement and execution, and treatment in both skill trees follow `docs/agents/skill-helpers.md`.
+- Local-managed skills may bundle executable helpers and `*.test.sh` tests alongside `SKILL.md`; see `docs/agents/skill-helpers.md`.
 
 ## Guidance
 
@@ -100,21 +88,16 @@ Skills and docs state facts only: rules, procedures, definitions, current state.
 
 ### Agent workflow
 
-- The form `.github/ISSUE_TEMPLATE/agent-task.yml` mirrors the `write-issue` skill.
-- See the entry points in `docs/superpowers/specs/agent-team.md`.
-- After a successful `git push` through `scripts/agent-gh`, `scripts/agent-gh-resign` rewrites unsigned commits from that push into signed commits recreated with `createCommitOnBranch` (the GitHub API) and moves the ref to them (the GitHub App's Verified signature). Local signing configuration (`commit.gpgsign`) is not applied to commits authored by the App. A push containing commits the API cannot represent or faithfully recreate (commits not authored and committed by the App, workflow changes, new executable files, mode changes, symlinks, submodules, merges, empty commits) remains unsigned. A push whose range mixes signed and unsigned commits, whose first commit does not build directly on the pre-push remote tip, whose range is not a single commit chain, whose fallback push repository cannot be confirmed to be the upstream remote, whose tracking ref is missing or no longer matches the pushed commit, whose fetch and push URLs cannot be confirmed as the same GitHub repository, or which ran outside `scripts/agent-gh dev` without the App email also remains unsigned. The implementation treats any non-empty `PELWAY_AGENT_SKIP_RESIGN` value as enabled; `=1` is the canonical documented form.
-- `scripts/agent-gh` uses the `fnox` token provider by default. Environments that receive a short-lived installation token instead of the App private key may use the explicitly selected `env` provider; the interface and validation rules are defined in `docs/dev-environment.md` ("agent-gh のトークンプロバイダ").
-- Labels and who sets them: `docs/agents/triage-labels.md`.
-- The invariants a reorganization must not weaken, each with its location and the eval case or test that detects a break: `docs/agents/invariants.md`.
+- Entry points: `docs/superpowers/specs/agent-team.md`. Issue form `.github/ISSUE_TEMPLATE/agent-task.yml` mirrors `write-issue`.
+- Push re-signing behavior and limits: `scripts/agent-gh-resign` (any non-empty `PELWAY_AGENT_SKIP_RESIGN` skips; canonical form `=1`).
+- Token provider (`fnox` default, explicit `env`): `docs/dev-environment.md` ("agent-gh のトークンプロバイダ").
+- Labels and actors: `docs/agents/triage-labels.md`.
+- Invariants and their tests/evals: `docs/agents/invariants.md`.
 
 ### Issue tracker
 
-Issues are tracked in GitHub Issues (hatai/Pelway) via the `gh` CLI. See `docs/agents/issue-tracker.md`.
-
-### Triage labels
-
-- See `docs/agents/triage-labels.md`.
+- GitHub Issues (`hatai/Pelway`) via `gh` CLI. See `docs/agents/issue-tracker.md`.
 
 ### Domain docs
 
-- Single-context: `GLOSSARY.md` and `docs/adr/` at the repo root, created lazily. See `docs/agents/domain.md`.
+- Single-context (`GLOSSARY.md`, `docs/adr/`), created lazily. See `docs/agents/domain.md`.

@@ -55,7 +55,7 @@
 
 - 補助文書（実行しない同梱物ではなく、読む文書）: `tdd` の `tests.md` と `mocking.md`、`domain-modeling` の `GLOSSARY-FORMAT.md` と `ADR-FORMAT.md`、`writing-for-agents` の `SKILL-MECHANICS.md`。
 - 適用範囲: 通常運用への移行が決まるまで、試行の対象と指揮役が試行として明示した割り当てに限る。効果の判定と移行は hatai が別に判断する。移行が決まったもの: `research` と `writing-for-agents` の、skill `write-issue` からの参照（適用ルールは write-issue 側に置く）、`diagnosing-bugs` の、skill `implement-issue` からの参照（適用ルールは implement-issue 側に置く）。
-- 未採用（輸入スキルの本文が参照しても無効）: `handoff`、`prototype`、`improve-codebase-architecture`、`codebase-design`、`code-review`、`to-spec`、`to-tickets`、執筆系スキル（採用済みの `writing-for-agents` を除く）、`grill-me`。
+- `.agents/skills/` に配置済みのその他の `mattpocock/skills`（`handoff`、`prototype`、`improve-codebase-architecture`、`codebase-design`、`code-review`、`to-spec`、`to-tickets`、`grill-me` 等）も採用済み。人間側の対話セッションでの使い方は `README.md` の「AIエージェントでの開発の進め方」を正本とする。上の表は AI 開発チームのスレッド向けの追加適用ルールを定めたスキルを列挙する。
 
 ### 試行の割り当て
 
