@@ -58,7 +58,7 @@ check dev_environment_tiers docs/dev-environment.md \
   '| sandbox（外部サンドボックス） | プラットフォーム自身の GitHub 連携を使う。AI 開発チームの role として `scripts/agent-gh` を使う場合は env プロバイダの注入トークンを使う' \
   '| collaborator（人間の共同開発者） | 自分の GitHub アカウントで `gh` を使う' \
   '`isCrossRepository` が `false` と明示されていること' \
-  'main の承認済みの版の `agent-team.toml` の `[external_participants]`' \
+  'main の承認済みの版の `agent-team.policy.toml` の `[external_participants]`' \
   '`headRefName` が `agent/` で始まらないこと' \
   'hatai/Pelway の受け入れ条件のある関連 Issue がちょうど 1 つあること' \
   'QA の委託と `automerge` の付与・付け直しの前に、同じ条件を最新の承認済み main と GitHub の実状態で確かめ直す' \
@@ -72,7 +72,7 @@ check dev_environment_tiers docs/dev-environment.md \
   '後者の注入トークンは Issue #1231 の env プロバイダで提供済み' \
   'preflight の項目名はこの文書の「環境契約と preflight（env-check）」が正本である'
 
-check external_participants_list agent-team.toml \
+check external_participants_list agent-team.policy.toml \
   '[external_participants]' \
   '同じ login を両方の一覧に入れない' \
   'collaborators = []' \
@@ -111,7 +111,7 @@ check external_pr_flow .agents/skills/command-team/SKILL.md \
   '初回の投入と再投入の直前に、`docs/agents/command-team-details.md` の「fleet 外の作成者の PR」の 6 のとおり認可条件を確かめ直していること' \
   'レビューと QA は fleet の bot 名義（`pelway-review`・`pelway-qa`）が担う' \
   '書き込み権限を持つ作成者本人が自分でマージしたり `automerge` などのラベルを操作したりすることは止めない' \
-  '`agent-team.toml` の `[external_participants]` を変える PR では、名義の追加の根拠を' \
+  '`agent-team.policy.toml` の `[external_participants]` を変える PR では、名義の追加の根拠を' \
   'login ごとに、対象 PR `<M>` のコメントで' \
   '対象 Issue `<N>` のコメントやほかの PR のコメントは使わない' \
   '`<!-- external-participants-add login=<その login> list=<collaborators|platform_identities> -->` の形で' \
@@ -135,7 +135,7 @@ check review_pr_external_participants .agents/skills/review-pr/SKILL.md \
   'repos/hatai/Pelway/issues/<N>/comments --jq' \
   '`error: external-pr-scope invalid`' \
   '`Scope:` の行は fleet 外の作成者の PR だけに書き' \
-  '`agent-team.toml` の `[external_participants]` を変える PR では' \
+  '`agent-team.policy.toml` の `[external_participants]` を変える PR では' \
   '`<!-- external-participants-add login=<その login> list=<collaborators|platform_identities> -->` の形で' \
   'または base と head で所属する一覧が変わる login ごとに' \
   'その login の head 側の所属一覧が、そのコメントの list とちょうど一致することを確かめる' \

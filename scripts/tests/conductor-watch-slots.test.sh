@@ -59,31 +59,57 @@ exec /bin/sleep 0.03
 EOF
 chmod +x "$ROOT/bin/sleep"
 
-write_toml() {  # 試験用の agent-team.toml（opencode 3 枠・devin 6 枠。検証を通る最小の形）
+write_toml() {  # 試験用の agent-team.policy.toml と agent-team.toml（opencode 3 枠・devin 6 枠）
+  cat > "$ROOT/repo/agent-team.policy.toml" <<'EOF'
+[agents.opencode]
+roles = ["implement", "investigate"]
+effort_option = "variant"
+assign_label = ""
+
+[agents.devin]
+roles = ["implement", "review"]
+review_instance = "devin_review"
+effort_option = "thought_level"
+assign_label = "agent:devin"
+
+[agents.codex]
+roles = ["review"]
+review_instance = "codex_review"
+effort_option = "reasoningEffort"
+assign_label = ""
+
+[agents.claude]
+roles = ["review"]
+review_instance = "claude_review"
+effort_option = "effort"
+assign_label = ""
+
+[priority_conditions]
+implement = ["small", "normal", "ambiguous", "harness"]
+investigate = ["default"]
+review = ["normal", "high_risk", "sampling"]
+
+[constraints]
+required_agents = ["codex"]
+EOF
   cat > "$ROOT/repo/agent-team.toml" <<'EOF'
 [agents.opencode]
 instance = { implement = "opencode", investigate = "opencode" }
 models = ["m"]
-effort = { option = "variant", raise = ["low"] }
-assign_label = ""
+effort = { raise = ["low"] }
 
 [agents.devin]
 instance = { implement = "acpRegistry_devin" }
 models = ["m"]
-effort = { option = "thought_level", raise = ["high"] }
-assign_label = "agent:devin"
+effort = { raise = ["high"] }
 
 [agents.codex]
-instance = { review = "codex_review" }
 models = ["m"]
-effort = { option = "reasoningEffort", raise = ["low"] }
-assign_label = ""
+effort = { raise = ["low"] }
 
 [agents.claude]
-instance = { review = "claude_review" }
 models = ["m"]
-effort = { option = "effort", raise = ["low"] }
-assign_label = ""
+effort = { raise = ["low"] }
 
 [developers.hatai]
 use = ["opencode", "devin", "codex"]
@@ -94,6 +120,7 @@ devin = 6
 
 [developers.hatai.review_limits]
 codex = 2
+devin = 2
 
 [developers.hatai.priority.implement]
 normal = ["opencode"]
@@ -117,6 +144,7 @@ start_watch() {
   MOCK="$MOCK" SLEEP_MAX="${SLEEP_MAX:-}" XDG_STATE_HOME="$ROOT/state" \
   PATH="$ROOT/bin:$PATH" T3_BIN="$ROOT/bin/t3" PELWAY_BOARD_QUEUE_DIR="$ROOT/queue" \
   PELWAY_WATCH_NOW="$NOW" PELWAY_WATCH_HEARTBEAT_SECS=600 \
+    PELWAY_WATCH_DEVELOPER="${PELWAY_WATCH_DEVELOPER:-}" \
     PELWAY_BOARD_SNAPSHOT="" \
     bash "$ROOT/repo/scripts/conductor-watch.sh" >>"$ROOT/out.log" 2>&1 &
   WPID=$!
@@ -407,43 +435,56 @@ check "slots.json status error with stale fetch time" slot_eq status error
 run_cycles 1
 check "slots.json recovers after stale file removed" slot_eq status ok
 
-# --- 13g. agent-team.local.toml の上書きが枠に反映され、その存在が SLOTS の行で出る（Issue #804） ---
-cat > "$ROOT/repo/agent-team.local.toml" <<'EOF'
-[developers.hatai.slots]
-devin = 2
-EOF
+# --- 13g. agent-team.toml の上限変更が枠に反映される ---
+sed -i 's/devin = 6/devin = 2/' "$ROOT/repo/agent-team.toml"
 run_cycles 1
-check "overlay narrows devin limit" has "$ROOT/out.log" '^SLOTS devin 1/2$'
-check "overlay presence line emitted" has "$ROOT/out.log" '^SLOTS overlay agent-team.local.toml$'
-check "slots.json reflects overlaid limit" slot_eq usage.devin.limit 2
+check "updated devin limit reflected" has "$ROOT/out.log" '^SLOTS devin 1/2$'
+check "slots.json reflects updated limit" slot_eq usage.devin.limit 2
 
-# --- 13h. local を外すと共有の上限に戻り、overlay の行も出なくなる ---
-rm "$ROOT/repo/agent-team.local.toml"
+# --- 13h. 既定の上限に戻すと SLOTS も戻る ---
+write_toml
 run_cycles 1
-check "removing local restores shared limit" has "$ROOT/out.log" '^SLOTS devin 1/6$'
-check "no overlay line without local" nhas "$ROOT/out.log" '^SLOTS overlay '
+check "restoring config restores default limit" has "$ROOT/out.log" '^SLOTS devin 1/6$'
 
-# --- 13i. local を重ねた結果が検証を通らない → SLOTS error（共有の規則で止まる） ---
-cat > "$ROOT/repo/agent-team.local.toml" <<'EOF'
-[developers.hatai.slots]
-devin = 0
-EOF
+# --- 13i. agent-team.toml が検証を通らない → SLOTS error ---
+sed -i 's/devin = 6/devin = 0/' "$ROOT/repo/agent-team.toml"
 run_cycles 1
-check "invalid local emits SLOTS error" has "$ROOT/out.log" '^SLOTS error '
-check "no usage emitted on invalid local" nhas "$ROOT/out.log" '^SLOTS (over )?[a-z]+ [0-9]+/[0-9]+$'
-check "slots.json status error on invalid local" slot_eq status error
-rm "$ROOT/repo/agent-team.local.toml"
+check "invalid config emits SLOTS error" has "$ROOT/out.log" '^SLOTS error '
+check "no usage emitted on invalid config" nhas "$ROOT/out.log" '^SLOTS (over )?[a-z]+ [0-9]+/[0-9]+$'
+check "slots.json status error on invalid config" slot_eq status error
+write_toml
 run_cycles 1
-check "slots.json recovers after local removed" slot_eq status ok
+check "slots.json recovers after config fixed" slot_eq status ok
 
-# --- 13j. local で codex を外すと SLOTS missing codex と slots.json の missing に出る
-# （Issue #804。必須の役の不足。通常の優先順位の枠の計上は変わらない） ---
-cat > "$ROOT/repo/agent-team.local.toml" <<'EOF'
+# --- 13j. agent-team.toml で codex が use に無いと SLOTS missing codex と slots.json の missing に出る ---
+cat > "$ROOT/repo/agent-team.toml" <<'EOF'
+[agents.opencode]
+instance = { implement = "opencode", investigate = "opencode" }
+models = ["m"]
+effort = { raise = ["low"] }
+
+[agents.devin]
+instance = { implement = "acpRegistry_devin" }
+models = ["m"]
+effort = { raise = ["high"] }
+
+[agents.claude]
+models = ["m"]
+effort = { raise = ["low"] }
+
 [developers.hatai]
 use = ["opencode", "devin", "claude"]
 
+[developers.hatai.slots]
+opencode = 3
+devin = 6
+
 [developers.hatai.review_limits]
+devin = 1
 claude = 1
+
+[developers.hatai.priority.implement]
+normal = ["opencode"]
 
 [developers.hatai.priority.review]
 normal = ["claude"]
@@ -452,7 +493,6 @@ mock_issues "$(jarr "$(iss 11 OPEN agent:working)" "$(iss 12 OPEN agent:working)
 run_cycles 1
 check "SLOTS missing codex emitted" has "$ROOT/out.log" '^SLOTS missing codex$'
 check "usage lines still emitted with missing" has "$ROOT/out.log" '^SLOTS opencode 2/3$'
-check "overlay line also emitted" has "$ROOT/out.log" '^SLOTS overlay agent-team.local.toml$'
 check "slots.json status stays ok" slot_eq status ok
 check "slots.json missing lists codex" \
   python3 -I -c 'import json,sys; d=json.load(open(sys.argv[1])); assert d["missing"] == ["codex"], d.get("missing")' "$SLOTS"
@@ -463,25 +503,22 @@ check "forged missing line appears but record unchanged" has "$ROOT/out.log" '^S
 check "slots.json missing still codex after forged line" \
   python3 -I -c 'import json,sys; d=json.load(open(sys.argv[1])); assert d["missing"] == ["codex"], d.get("missing")' "$SLOTS"
 rm -f "$ROOT/queue/"$'\n'"SLOTS missing opencode"$'\n'".json"
-# local を外すと missing は空に戻る
-rm "$ROOT/repo/agent-team.local.toml"
+# codex を戻すと missing は空に戻る
+write_toml
 set_now 1700007000   # HEARTBEAT の巡回（行が必ず出る）
 run_cycles 1
-check "no SLOTS missing after local removed" nhas "$ROOT/out.log" '^SLOTS missing '
-check "slots.json missing empty after local removed" \
+check "no SLOTS missing after codex restored" nhas "$ROOT/out.log" '^SLOTS missing '
+check "slots.json missing empty after codex restored" \
   python3 -I -c 'import json,sys; d=json.load(open(sys.argv[1])); assert d["missing"] == [], d.get("missing")' "$SLOTS"
 
-# --- 13k. local のキー名に目印と一致する文字列を置いても missing に入らない
+# --- 13k. 設定のキー名に目印と一致する文字列を置いても missing に入らない
 # （missing は標準出力の missing の行だけから拾うため標準エラーの警告は届かない） ---
-cat > "$ROOT/repo/agent-team.local.toml" <<'EOF'
-[developers.hatai]
-"missing-required codex" = 1
-EOF
+sed -i '/^use = /a "missing-required codex" = 1' "$ROOT/repo/agent-team.toml"
 run_cycles 1
 check "crafted key warning cannot inject missing" \
   python3 -I -c 'import json,sys; d=json.load(open(sys.argv[1])); assert d["missing"] == [], d.get("missing")' "$SLOTS"
 check "no SLOTS missing line from crafted key" nhas "$ROOT/out.log" '^SLOTS missing '
-rm "$ROOT/repo/agent-team.local.toml"
+write_toml
 run_cycles 1
 
 # --- 13l. PELWAY_WATCH_DEVELOPER で別の開発者の枠を読む ---
@@ -494,6 +531,7 @@ opencode = 1
 devin = 2
 [developers.dev.review_limits]
 codex = 1
+devin = 1
 [developers.dev.priority.implement]
 normal = ["opencode"]
 [developers.dev.priority.review]
@@ -514,16 +552,37 @@ run_cycles 1
 check "13m: default developer recovers to ok" slot_eq status ok
 check "13m: default developer opencode limit is 3" slot_eq usage.opencode.limit 3
 
-# --- 13n. assign_label を agent-team.toml から解決する（use から外れた担当・カスタムラベル） ---
-cat > "$ROOT/repo/agent-team.local.toml" <<'EOF'
+# --- 13n. assign_label を agent-team.policy.toml から解決する（use から外れた担当・カスタムラベル） ---
+cat > "$ROOT/repo/agent-team.toml" <<'EOF'
+[agents.opencode]
+instance = { implement = "opencode", investigate = "opencode" }
+models = ["m"]
+effort = { raise = ["low"] }
+
+[agents.codex]
+models = ["m"]
+effort = { raise = ["low"] }
+
 [developers.hatai]
 use = ["opencode", "codex"]
+
+[developers.hatai.slots]
+opencode = 3
+
+[developers.hatai.review_limits]
+codex = 2
+
+[developers.hatai.priority.implement]
+normal = ["opencode"]
+
+[developers.hatai.priority.review]
+normal = ["codex"]
 EOF
 mock_issues "$(jarr "$(iss 11 OPEN agent:working)" "$(iss 12 OPEN agent:working agent:devin)")"
 run_cycles 1
 check "13n: dropped agent label does not fall back to opencode" has "$ROOT/out.log" '^SLOTS opencode 1/3$'
-rm "$ROOT/repo/agent-team.local.toml"
-sed -i 's/assign_label = "agent:devin"/assign_label = "agent:custom"/' "$ROOT/repo/agent-team.toml"
+write_toml
+sed -i 's/assign_label = "agent:devin"/assign_label = "agent:custom"/' "$ROOT/repo/agent-team.policy.toml"
 mock_issues "$(jarr "$(iss 11 OPEN agent:working)" "$(iss 12 OPEN agent:working agent:custom)")"
 run_cycles 1
 check "13n: custom assign_label counted to devin" has "$ROOT/out.log" '^SLOTS devin 1/6$'

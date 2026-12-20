@@ -12,7 +12,7 @@ Pelway は、人と AI Bot が同じチャンネルで仕事を進め、外部�
 
 現在のリポジトリには、製品コードだけでなく、製品設計・契約・検証用の下書きが同居している。`docs/technical/v0.7/body/` は現行の技術アーキテクチャの正本で、ADR は確定した設計判断を記録する。`crates/pelway-contract` は API・ドメイン契約をコードで表すが、設計に書かれたすべてが実装済みとは限らない。変更を読むときは、実際のコード上の強制を変えるのか、設計・契約として将来の実装を拘束するのかを区別する。どちらもリスクに触れうるが、失敗の出方は違う。製品は本番運用前なので、多くの製品内バグは顧客データの事故には直結しない。それでも契約・監査形式・制御面の誤りは後の移行や以後の変更に残るため、現在の被害の小ささと将来の修正コストを分けて見る。
 
-同じリポジトリには、Pelway を開発する AI 開発チームの制御面も入っている。GitHub Issues と Projects が作業状態の正本で、Pull Requests に実装とレビューの証跡が残る。GitHub App の `pelway-dev`・`pelway-review`・`pelway-qa` が実装、レビュー、QA の名義を分ける。`scripts/agent-gh`、`.github/workflows/`、`agent-team.toml`、`AGENTS.md`、`.agents/skills/`、`docs/agents/` は、誰が push し、どの検査を通り、どの承認でマージできるかを運用上定める。これらは製品の実行時コードではないが、main に入る以後のすべての変更に効く。開発ハーネスは現在の変更の通過にも使われているため、制御面の穴は将来の製品だけでなく今の開発運用に効き、その後のレビューとマージの証拠全体を弱める。
+同じリポジトリには、Pelway を開発する AI 開発チームの制御面も入っている。GitHub Issues と Projects が作業状態の正本で、Pull Requests に実装とレビューの証跡が残る。GitHub App の `pelway-dev`・`pelway-review`・`pelway-qa` が実装、レビュー、QA の名義を分ける。`scripts/agent-gh`、`.github/workflows/`、`agent-team.policy.toml`、`agent-team.toml.example`、`AGENTS.md`、`.agents/skills/`、`docs/agents/` は、誰が push し、どの検査を通り、どの承認でマージできるかを運用上定める。これらは製品の実行時コードではないが、main に入る以後のすべての変更に効く。開発ハーネスは現在の変更の通過にも使われているため、制御面の穴は将来の製品だけでなく今の開発運用に効き、その後のレビューとマージの証拠全体を弱める。
 
 ## リスクの所在
 
@@ -36,7 +36,7 @@ Pelway は、人と AI Bot が同じチャンネルで仕事を進め、外部�
 - `crates/pelway-audit-checkpoint/`、監査行のハッシュ符号化、signed-note の本文と署名形式、署名鍵と保管先の分離。過去に発行した署名と同じバイト列を再現できなくなると、正当な履歴まで検証不能になる。
 - `crates/pelway-auth/`、session、passkey、OIDC。開始と完了の確認、失効、本人との結び付けを誤ると、後から侵入経路を閉じても発行済みの権限が残り、認証の証拠を信用できなくなる。
 - gateway、runner、sandbox controller、adapter、LLM gateway の信頼境界。外部副作用の開始資格・retry・結果不明の扱いを誤ると、修正や再現の前に実害が外へ出る。
-- `scripts/agent-gh*`、`.github/workflows/`、`agent-team.toml`、`AGENTS.md`、`.agents/skills/`、`docs/agents/` の関門と指示。ここで検査・認証・権限分離を弱めると、その変更自体だけでなく後続のすべての PR が弱い関門を通る。
+- `scripts/agent-gh*`、`.github/workflows/`、`agent-team.policy.toml`、`agent-team.toml.example`、`AGENTS.md`、`.agents/skills/`、`docs/agents/` の関門と指示。ここで検査・認証・権限分離を弱めると、その変更自体だけでなく後続のすべての PR が弱い関門を通る。
 - `mise.toml`、`scripts/verify-plan`、`scripts/tests/`、`evals/agent-team/`、レビュー観点。検証の意味を変えると、壊れた変更を検出する手段そのものが失われる。
 
 逆に、意味を変えない表示文言の修正、既存の不変条件を変えない内部の整理、不正な入力を確かめるテストを増やすだけの変更、制御面・永続形式・外部境界に触れない文書の誤記修正は、差分がこれらだけに留まると読めるときは通常は人間レビューの必要性が低い。ただし `docs/agents/`・`.agents/skills/` の文書はエージェントの行動を変えるため、見た目が文書だけでも制御面に触れることがある。分類はファイル種別ではなく、変わった意味と触れた境界で判断する。

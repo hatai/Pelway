@@ -1,0 +1,76 @@
+# agent-team.toml のテンプレート。
+#
+# - agent-team.toml は .gitignore の対象（追跡しない。hk の pre-commit でもコミットを止める）。
+# - マシン上の利用可能な AI コーディングツールとモデルからの生成・更新:
+#     cp agent-team.toml.example agent-team.toml  # テンプレートから agent-team.toml を作成
+# - 検証と合成結果の確認（共有の agent-team.policy.toml と合成される）:
+#     scripts/agent-team-config validate
+#     scripts/agent-team-config effective <自分の GitHub login>
+# - 本体の checkout に置いた agent-team.toml は、worktree 作成時に scripts/worktree-setup が持ち越す。
+# - roles・review_instance（instance.review）・effort_option（effort.option）・assign_label・
+#   priority_conditions・constraints・[external_participants] は共有の agent-team.policy.toml のみが正本で、
+#   agent-team.toml に書いても警告を出して無視される。
+
+# ── マシンごとの担当設定 ─────────────────────────────────────────────
+# 各担当に置ける項目:
+#   instance  implement・investigate の T3 provider インスタンス名（共有ポリシーで担う役割だけ）
+#   models    使うモデルの id の一覧（複数あるときの選び方の条件は skill command-team）
+#   effort    raise（1 段上げるときの値の順序。"default" は option を渡さない通常値）
+
+[agents.opencode]
+instance = { implement = "opencode", investigate = "opencode" }
+models = ["zai-coding-plan/glm-5.4"]
+effort = { raise = ["low", "default", "high", "max"] }
+# raise の "default" は variant を渡さない通常値（skill command-team「実装のモデルと effort」）。
+
+[agents.devin]
+instance = { implement = "acpRegistry_devin" }
+models = ["swe-2-1-medium"]
+effort = { raise = ["medium", "high", "max"] }
+# review（devin_review）の options は mode だけを受け付け、effort の引き上げは行えない。
+
+[agents.codex]
+models = ["gpt-6.2-sol", "gpt-6.1-terra", "gpt-6-luna"]
+effort = { raise = ["low", "medium", "high", "xhigh", "max"] }
+# models の 3 つの選び方の条件は skill command-team「Codex のモデル」を参照。
+
+[agents.claude]
+models = ["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"]
+effort = { raise = ["low", "medium", "high", "xhigh", "max"] }
+# models の選び方は skill command-team「Claude のモデル」を参照（既定は先頭のモデル）。
+
+# ── 開発者ごとの表（キーは GitHub の login 名）────────────────────────
+# 各開発者に置くもの:
+#   use            使える担当。使えない担当は書かない（実装・レビューそれぞれ 1 つ以上要る）
+#   slots          実装・調査の同時枠上限（実装と調査で合算。1 以上の整数）
+#   review_limits  レビューの同時数の目安（順番待ちの管理はしない。1 以上の整数）
+#   priority       条件ごとの担当の優先順位（先頭ほど優先）。条件名は agent-team.policy.toml の通り
+
+[developers.hatai]
+use = ["opencode", "devin", "codex", "claude"]
+
+[developers.hatai.slots]
+opencode = 3   # GLM の実装スレッドと調査スレッドの合算
+devin = 6      # Devin CLI の実装スレッド
+
+[developers.hatai.review_limits]
+codex = 2
+devin = 2
+claude = 1
+
+# 実装の条件は skill command-team「実装のモデルと effort」の行に対応する。
+[developers.hatai.priority.implement]
+small = ["opencode"]             # 定型・小規模（見積もりが小、文書・設定・テストだけの変更）
+normal = ["devin", "opencode"]   # 通常（仕様が固まった実装。同時に空いていれば先頭を優先）
+ambiguous = ["opencode"]         # 曖昧で長い調査・デバッグ系の Issue
+harness = ["devin"]              # 「Devin CLI のハーネスごと任せる」チケット
+
+# 調査は GLM だけ（実装の枠と合算して数える）。
+[developers.hatai.priority.investigate]
+default = ["opencode"]
+
+# レビューの条件は skill command-team「レビュー担当と effort」の行に対応する。
+[developers.hatai.priority.review]
+normal = ["codex", "devin"]            # 通常（PR 番号の偶奇で先頭から交互: 偶数→codex、奇数→devin）
+high_risk = ["codex", "claude", "devin"]  # 高リスク（使えるもの全て）
+sampling = ["claude"]                  # 抜き取り（PR 番号が 4 の倍数）で追加する担当

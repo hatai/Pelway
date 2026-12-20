@@ -658,21 +658,24 @@ if not isinstance(ps.get("subjects"), dict): ps["subjects"] = {}
 try: items = json.loads(read_named("patrol-items.json"))["items"]
 except Exception: items = {}
 if not isinstance(items, dict): items = {}
-# SLOTS 行（Issue #714）。実装・調査に使っている枠の数を agent-team.toml の上限と突き
-# 合わせて出す。判断の正本は watch.log の行でなく、見張り自身が巡回ごとに書き直す
-# slots.json（決まりは runbook「3. 同時数と順番待ち」）。共有の規則で必須の役に
-# 当たるのに使えない担当は `SLOTS missing <担当>` の行と slots.json の missing に
-# 出す（Issue #804。指揮役は missing の codex で高リスク・security=yes の着手を止める）。
-# agent-team.toml が無いときは SLOTS を出さない。使用数を確かめられない巡回は
+# SLOTS 行（Issue #714）。実装・調査に使っている枠の数を agent-team.policy.toml と
+# agent-team.toml の上限と突き合わせて出す。判断の正本は watch.log の行でなく、
+# 見張り自身が巡回ごとに書き直す slots.json（決まりは runbook「3. 同時数と順番待ち」）。
+# 共有ポリシーで必須の役に当たるのに使えない担当は `SLOTS missing <担当>` の行と
+# slots.json の missing に出す（指揮役は missing の codex で高リスク・security=yes の着手を止める）。
+# agent-team.policy.toml または agent-team.toml が無いときは SLOTS を出さない。使用数を確かめられない巡回は
 # SLOTS error <理由> だけを出す（直前の巡回の行が残ったまま使われないようにする）。
 # 出すのは、使用数または状態が前回から変わったときと HEARTBEAT の巡回。Issue を持た
 # ない調査（入口B）は数えない。数えるのは open で agent:working の付いた Issue で、
-# agent-team.toml の assign_label に一致する担当、無一致なら assign_label が空の先頭担当に割り当てる。
+# 開発者は PELWAY_WATCH_DEVELOPER（既定 hatai）、担当は agent-team.policy.toml の
+# assign_label で判定する（ラベルを持たない担当が既定）。
 # 停止の印（停止中・再開処理中・再開待ち）が付いたものは裏付けを取ってから除く
 # （stop_verified は runbook「3. 同時数と順番待ち」の「実際の停止を確認できるもの」と同じ決まり）。
-slots_st = "unavailable"; slots_reason = "agent-team.toml not in worktree"
+slots_st = "unavailable"; slots_reason = "agent-team.policy.toml not in worktree"
 slots_usage = None; slots_lines = None; slots_sig = "unavailable"; slots_missing = None
-if os.path.isfile("agent-team.toml"):
+if os.path.isfile("agent-team.policy.toml") and not os.path.isfile("agent-team.toml"):
+    slots_reason = "agent-team.toml not in worktree"
+elif os.path.isfile("agent-team.policy.toml") and os.path.isfile("agent-team.toml"):
     if issues is None:
         slots_st, slots_reason = "error", "issue-list-failed"
     elif len(issues) >= issue_limit:
@@ -693,7 +696,7 @@ if os.path.isfile("agent-team.toml"):
                 for ln in r.stdout.splitlines():
                     p = ln.split()
                     if len(p) == 2 and p[1].isdigit(): limits[p[0]] = int(p[1])
-                with open("agent-team.toml", "rb") as tf:
+                with open("agent-team.policy.toml", "rb") as tf:
                     raw_agents = tomllib.load(tf).get("agents") or {}
                 label_agents = [
                     (name, a["assign_label"])
@@ -754,20 +757,12 @@ if os.path.isfile("agent-team.toml"):
                     if who in used: used[who] += 1
                 slots_usage = {n: {"used": used[n], "limit": lim} for n, lim in limits.items()}
                 slots_lines = [f"SLOTS{' over' if used[n] > lim else ''} {n} {used[n]}/{lim}" for n, lim in limits.items()]
-                # 開発者ごとの上書き（agent-team.local.toml、Issue #804）が重なっているときは
-                # その存在を 1 行で出す。上書きできる・できない項目の決まりは
-                # agent-team.md の「開発者ごとの上書き」。出すのはあるときだけ。
-                # 表示は「この巡回で枠を算出した実行が実際に重ねた」かどうかに
-                # 合わせる（枠の算出後に別途開くと、巡回中の追加・削除で食い違う）
-                if "agent-team.local.toml: overlay applied" in r.stderr:
-                    slots_lines.append("SLOTS overlay agent-team.local.toml")
-                # 共有の規則で必須の役に当たるのに使えない担当（Issue #804。use から
-                # 外された codex など）を、枠の算出に使った実行が標準出力に出した
-                # 「missing <担当>」の行から拾って SLOTS missing の行と slots.json の
-                # missing に載せる。標準エラーの missing-required の警告は拾わない
-                # （警告には local のキー名がそのまま入り、キー名に目印と一致する
-                # 文字列を置けるため。合成済みの設定から算出した担当名だけが出る
-                # 標準出力の行はその影響を受けない）。
+                # 共有ポリシーで必須の役に当たるのに使えない担当（use から外された codex など）を、
+                # 枠の算出に使った実行が標準出力に出した「missing <担当>」の行から拾って
+                # SLOTS missing の行と slots.json の missing に載せる。標準エラーの
+                # missing-required の警告は拾わない（警告には設定のキー名がそのまま入り、
+                # キー名に目印と一致する文字列を置けるため。合成済みの設定から算出した
+                # 担当名だけが出る標準出力の行はその影響を受けない）。
                 # codex が載るあいだ高リスク・security=yes の仕事の着手は止まる
                 # （マージに要る codex の approve が取れない。runbook「3. 同時数と順番待ち」）
                 slots_missing = []
