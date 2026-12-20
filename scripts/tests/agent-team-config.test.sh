@@ -314,7 +314,7 @@ printf 'broken = [\n' > "$C2"
 bash "$CFG" effective sub "$P2" "$C2_SUB" >"$ROOT/out" 2>"$ROOT/err"; rc=$?
 check "p2-5: explicit config ignores broken sibling" eq "$rc" "0"
 
-# p2-6: use_policy_mode(None) routes to 2-layer mode when root has agent-team.policy.toml
+# p2-6: no-arg validate and slots route to 2-layer mode when root has agent-team.policy.toml
 mkdir -p "$PDIR/root-detect/scripts"
 cp "$CFG" "$PDIR/root-detect/scripts/agent-team-config"
 write_p2_policy "$PDIR/root-detect/agent-team.policy.toml"

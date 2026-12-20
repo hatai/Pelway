@@ -165,24 +165,16 @@ def emit_warnings(label):
     _emitted = len(warned)
 
 
-def load_local_fd(fobj, label, redact_toml_err=False):
-    # 開く段階の失敗は open_local / open_config が扱う。ここでは開いた後の失敗（読み込み中の
-    # I/O エラーや不正な UTF-8）も TOML 構文エラーと同じ形で報告する。
+def load_config_fd(fobj, label):
+    # 開く段階の失敗は open_config が扱う。ここでは開いた後の失敗（読み込み中の
+    # I/O エラーや不正な UTF-8）も TOML 構文エラーと同じ形で報告する（値は出さない）。
     try:
         with fobj:
             return tomllib.load(fobj)
-    except tomllib.TOMLDecodeError as e:
-        if redact_toml_err:
-            fail(f"{label}: TOML として読めない")
-        fail(f"{label}: TOML として読めない（{e}）")
+    except tomllib.TOMLDecodeError:
+        fail(f"{label}: TOML として読めない")
     except (OSError, UnicodeDecodeError) as e:
         fail(f"{label}: 開けない・読めない（{type(e).__name__}）")
-
-
-# load_effective が最後に確かめた必須の担当の不足（機械向けの経路に使う。
-# 標準エラーの missing-required の警告は人が読むもので、警告に local の
-# キー名がそのまま入るため機械向けの判定にはこの一覧を使う）
-LAST_MISSING = []
 
 
 # ── 2 層構成（agent-team.policy.toml + agent-team.toml）──────────────
@@ -537,7 +529,7 @@ def load_effective_policy(policy_path, config_path, config_explicit, require_con
     cf = open_config(config_path, required=(require_config or config_explicit))
     if cf is None:
         return None, None
-    config = load_local_fd(cf, config_path, redact_toml_err=True)
+    config = load_config_fd(cf, config_path)
     return merge_and_validate_config(policy, config, config_path, login)
 
 
