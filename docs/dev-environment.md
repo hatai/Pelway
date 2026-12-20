@@ -167,7 +167,7 @@ dev の git で `commit`・`merge`・`pull`・`push` を使うときは、作者
 
 - `script-test` を 3 ジョブに分ける理由（Issue #1160）: `script-test` はテストファイルを 1 個ずつ直列に実行し、その所要時間が `test` ジョブの律速であった（cargo のテストより長い）。3 つに分けて並列に走らせることで、検査が終わるまでの待ち時間が cargo のテストのジョブの所要時間まで縮む。
 - `script-test` の 3 ジョブの割り方は `scripts/script-test.sh --shard <m>/<n>` が担う。収集したテストをバイト順に並べた一覧の 0 始点の行番号を `n` で割った余りが `m - 1` のファイルだけを実行する。全シャードの和が `--list` と等しく、シャード間で重ならないことを `scripts/tests/script-test.test.sh` が確かめる。`--shard` を付けない実行（ローカルの `mise run verify`、`nightly.yml` の `test` ジョブ）は全ファイルを直列に実行する。
-- `script-test` の 3 ジョブの起動条件（`needs` と `if`）は `test` ジョブと同じである。ドラフトの PR では起動せず、Trunk Dynamic CI が `test` を skip と判定したときも起動しない。docs 系だけの差分の PR でも実行する。
+- `script-test` の 3 ジョブはドラフトの PR では起動せず、Trunk Dynamic CI が各ジョブ自身（`script-test-1` / `script-test-2` / `script-test-3`）を skip と判定したときも起動しない（`needs: [dynamic-ci]` で各ジョブ自身の `outputs` を読む）。docs 系だけの差分の PR でも実行する。
 - `script-test` の 3 ジョブは GitHub Actions の matrix で書かず、3 ジョブを明示して書く。集約ジョブは `needs.<job_id>.result` をジョブごとに読む。matrix で生成したジョブの結果を 1 つにまとめる規則は GitHub の公式ドキュメントに載っていないため、必須チェックの集約をそれに頼らない。
 - `script-test` の 3 ジョブのステップは同じ形で、違うのは `--shard <m>/3` の `<m>` だけである。ジョブの構成（`runs-on`・`timeout-minutes`・`needs`・`if`・ステップの形・`strategy` と `actions/cache` が無いこと）と、集約ジョブが `static` の `success` を必須としつつ残りの 5 ジョブを `success` か `skipped` のときだけ成功として扱うことは、`scripts/tests/verify-trigger.test.sh` が固定する。
 
