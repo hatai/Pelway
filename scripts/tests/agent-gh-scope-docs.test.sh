@@ -63,7 +63,7 @@ check dev_environment_tiers docs/dev-environment.md \
   'hatai/Pelway の受け入れ条件のある関連 Issue がちょうど 1 つあること' \
   'QA の委託と `automerge` の付与・付け直しの前に、同じ条件を最新の承認済み main と GitHub の実状態で確かめ直す' \
   'GitHub の検証済み署名付きコミットを全ブランチで必須にする ruleset' \
-  'fleet 外の作成者の push には `agent-gh` の pre-push の門（verify の印・pr-size・コミット名義）が効かず、CI の必須チェックと GitHub 側のブランチ保護・必須レビューだけが安全網である' \
+  'fleet 外の作成者の push には `agent-gh` の pre-push の門（pr-size・コミット名義）が効かず、CI の必須チェックと GitHub 側のブランチ保護・必須レビューだけが安全網である' \
   '`automerge` の前に hatai の承認を求めるかは hatai が決める' \
   '書き込み権限を持つ作成者本人が自分でマージしたり `automerge` などのラベルを操作したりすることは止めない' \
   'GitHub 側で強制する方法' \

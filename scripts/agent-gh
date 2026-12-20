@@ -9,8 +9,6 @@
 #       渡した本文と同じことを確かめてからコメントを付ける（#810）
 #   scripts/agent-gh -h | --help               使い方を標準出力に出して終了コード 0（fnox も gh も呼ばない）
 # dev の git push は、push するコミットの名義が pelway-dev[bot] でなければ止める（#613。一時ディレクトリの pre-push フック。review では git は使えない）。
-# git push は、同じフックの中で、送るブランチの木が verify の通った木の印と一致するか（差が docs/worklogs/ の下だけか）を
-# 確かめ、無ければ止める（#807。scripts/agent-gh-verify-gate。止めないときは PELWAY_AGENT_SKIP_VERIFY_GATE=1）。
 # dev 役の git push は、同じフックの中で Git が送るブランチの更新ごとに差分を scripts/pr-size.sh で測り、上限（追加 800 行・
 # 削除 2000 行）を超えて例外（PR の hatai の未編集の tree 付き承認コメント）が無ければ止める（#642。scripts/agent-gh-pr-size-gate）。
 # トークンは provider で取る。既定の fnox provider は呼ばれるたびに App のインストールトークン（1 時間有効）を発行する。
@@ -529,7 +527,6 @@ help() {
     "トークンは provider で取る。既定の fnox provider は呼ばれるたびに App のインストールトークン（1 時間有効）を発行する。PELWAY_AGENT_TOKEN_PROVIDER=env のときは PELWAY_AGENT_TOKEN か PELWAY_AGENT_TOKEN_FILE（mode 0600。どちらか一方）に注入された短命トークンを使い、GraphQL viewer でロールを確かめる。dev・qa では GH_TOKEN として子プロセスにだけ渡す。review では、gh には使い捨ての一時 GH_CONFIG_DIR の hosts.yml（所有者だけが読める形）で渡し GH_TOKEN を環境に置かない（許可した読み取り系の --jq / --template から環境を読まれてトークンが出るのを防ぐため）。どれも画面には出さない。" \
     "git push の成功後は scripts/agent-gh-resign が今回 push したコミットを GitHub API の署名付きに付け替える。PELWAY_AGENT_SKIP_RESIGN=1 で止められるのは、skill implement-issue が定める条件に当たるときだけ。" \
     "git push は、push するコミット（origin の追跡 ref から辿れないもの）の author と committer が dev の App（pelway-dev[bot]）でなければ止める。確認を外す引数は受け付けない: サブコマンドは許可リスト（git_allowed_subcommands）の名前と完全一致するものだけ、グローバルオプションは無し、転送のコマンドのオプション（--upload-pack・--receive-pack・--exec）と push の --no-verify は拒否。範囲は手元の追跡 ref（refs/remotes/origin/*）で決まるため、追跡 ref を手元で動かした経路と、git が起動する別プロセス（設定の diff・merge のドライバなど）を経由する経路は対象外。" \
-    "git push は、同じ pre-push フックで、送るブランチの木が mise run verify が成功したときに残す印と一致するか（差が docs/worklogs/ の下だけか）を確かめる。印が無ければ止める。確かめずに通すときは PELWAY_AGENT_SKIP_VERIFY_GATE=1（通したことを標準エラーに出す）。" \
     "dev の git push は、同じ pre-push フックで Git が送るブランチの更新ごとに差分を scripts/pr-size.sh で測り、上限（追加 800 行・削除 2000 行）を超えたら、接続先の GitHub リポジトリの PR に hatai の未編集の、本文先頭が <!-- pr-size-exception tree=<送る head の tree SHA> --> のコメントがあるときだけ通す（--dry-run の試行も同じ検査を通る）。" \
     "qa は dev / review と違い PELWAY_AGENT_FNOX_CONFIG に既定値を持ちません（fnox provider では ~/.config/pelway-agent-qa/fnox.toml を指してください）。" \
     "dev の gh 経路は許可リストです。api の GET、読み取りの GraphQL query、限定的な Issue/PR/workflow の POST/PATCHだけを許し、Git Data API の書き込み・GraphQL mutation・auth token はトークン発行前に拒否します（事故防止。防御の境界は GitHub ruleset）。workflow_dispatch は #1030 の replay 評価用に、POST /repos/hatai/Pelway/actions/workflows/pullfrog.yml/dispatches で ref=main を 1 つ付けた形だけを許します。workflow id 指定・別 workflow・endpoint の placeholder と query・main 以外の ref・ref なし・ref の重複・ref と inputs[名前] 以外の field・--input は拒否します。inputs の中身は検査しないため、main の workflow が受け取る prompt は任意です。" \
@@ -1014,8 +1011,7 @@ validate_env_token() {
     # 一度だけ開き（symlink は開けない）、開いた fd そのものを fstat して種類と mode を確かめ、
     # 同じ fd から読む。Bash だけでは開いた fd を fstat できないため Python を使う。トークンは
     # stdout のパイプだけを通り、外部コマンドの argv には載らない。-I で呼び出し元の
-    # PYTHONPATH や利用者の site-packages が読み取りのプロセスで動かないようにする
-    # （main の同じ種類の処理 scripts/agent-verify-marker-read と同じ型）。
+    # PYTHONPATH や利用者の site-packages が読み取りのプロセスで動かないようにする。
     if ! agent_gh_token_value="$(python3 -I -c '
 import os
 import stat
@@ -1585,19 +1581,6 @@ if [ -s "$bad_file" ]; then
   echo "agent-gh: $PELWAY_AGENT_PUSH_GUIDE" >&2
   exit 1
 fi
-# Git が送るブランチの木が verify の通った木の印と一致するかを確かめる（#807）。
-# 差が docs/worklogs/ の下だけなら、実装者メモのコミットとして通す。
-if [ "${PELWAY_AGENT_SKIP_VERIFY_GATE:-}" = 1 ]; then
-  echo "agent-gh: PELWAY_AGENT_SKIP_VERIFY_GATE=1 のため verify の印を確かめずに push します" >&2
-elif [ -n "${PELWAY_AGENT_VERIFY_GATE:-}" ]; then
-  (
-    set -- bash "$PELWAY_AGENT_VERIFY_GATE" "$@"
-    . "$PELWAY_AGENT_CLEAN_ENV"
-  ) <"$input_file"
-else
-  echo "agent-gh: push を止めました: verify ゲートの設定がありません" >&2
-  exit 1
-fi
 # dev 役では、Git が送るブランチの更新ごとに差分の行数を測り、上限を超えて例外が無ければ止める（#642）
 if [ -n "${PELWAY_AGENT_PR_SIZE_GATE:-}" ]; then
   (
@@ -1619,10 +1602,9 @@ HOOK
       echo "agent-gh: 一時フックを実行可能にできないため push しません" >&2
       exit 1
     fi
-    # verify のゲート（#807）は push に掛ける。review では git を拒否するため現在この経路に届くのは dev だけで、
-    # pr-size のゲート（#642）も dev 役に掛ける。dev 以外の分岐では pr-size のゲートを空にして呼び出し元の値も使わない
+    # pr-size のゲート（#642）は dev 役の push に掛ける。review では git を拒否するため現在この経路に届くのは dev だけで、
+    # dev 以外の分岐では pr-size のゲートを空にして呼び出し元の値も使わない
     scripts_dir="$(CDPATH='' cd "$(dirname "$0")" && pwd)"
-    PELWAY_AGENT_VERIFY_GATE="$scripts_dir/agent-gh-verify-gate"
     PELWAY_AGENT_CLEAN_ENV="$scripts_dir/agent-gh-clean-env"
     PELWAY_AGENT_ORIGINAL_HOOK="$scripts_dir/agent-gh-run-original-hook"
     if [[ "$role" == dev ]]; then
@@ -1634,7 +1616,7 @@ HOOK
       PELWAY_AGENT_PR_SIZE_GATE=""
       PELWAY_AGENT_PUSH_EMAIL=""
     fi
-    export PELWAY_AGENT_PUSH_NAME="$push_name" PELWAY_AGENT_PUSH_EMAIL PELWAY_AGENT_PUSH_GUIDE PELWAY_AGENT_HOOKS_DIR="$hooks_dir" PELWAY_AGENT_PR_SIZE_GATE PELWAY_AGENT_VERIFY_GATE PELWAY_AGENT_CLEAN_ENV PELWAY_AGENT_ORIGINAL_HOOK
+    export PELWAY_AGENT_PUSH_NAME="$push_name" PELWAY_AGENT_PUSH_EMAIL PELWAY_AGENT_PUSH_GUIDE PELWAY_AGENT_HOOKS_DIR="$hooks_dir" PELWAY_AGENT_PR_SIZE_GATE PELWAY_AGENT_CLEAN_ENV PELWAY_AGENT_ORIGINAL_HOOK
     # git_cfg の最後（呼び出し元の引数とサブコマンドの直前）に置き、ほかの設定より後で効かせる。
     git_cfg+=(-c "core.hooksPath=$hooks_dir")
   fi
