@@ -40,9 +40,9 @@
 
 ## 実装者メモ（round 2）
 
-対象 head: dfa47da65301508d3f74388fc155312274815ecd
+対象 head: 1e19127dce55daea6b8cbfca1b72741e1a8e2c12
 
-1. 詰まった箇所: 手順 9: PR #1325（verify の印の廃止）との衝突で、invariants.md が引用する節番号（「8.」か「10.」か）が自動マージ済みの agent-gh.test.sh の実数に依存し、競合ブロックの外を数えてから解消した。round 1 の claude レビューの末尾行は run=1797791358 で委託記録 7892175719 と食い違い、repo にそのコメントは無かった
+1. 詰まった箇所: 手順 9: PR #1325（verify の印の廃止）との衝突で、invariants.md が引用する節番号（「8.」か「10.」か）が自動マージ済みの agent-gh.test.sh の実数に依存し、競合ブロックの外を数えてから解消した。round 1 の claude レビューの末尾行は run=1797791358 で委託記録 7892175719 と食い違い、repo にそのコメントは無かった。衝突解消の push 後、pullfrog（fleet のレビューではない自動レビュー）が docs/dev-environment.md に「記録された例外があることを確かめる」の残りを指摘し、active tree の概念語検索でも自分の diff が残した docs とコードの不一致と確認できたため、再レビュー未手配・同 head に有効な承認の無い間に自分の実装の欠陥として直した（dev-environment.md の文言・agent-gh-pr-size-gate の古いコメント・pr-size-stop-docs.test.sh の git grep の fail-open・文言 pin の追加）。round 1 で「head を動かさない」判断の根拠だった codex の Approve は merge で既に失効しており、先送りの理由は無くなっていた
 2. 曖昧だった文: 「解消後は Request changes と同じ流れで進める（手順 5・6 のやり直し・本文の sha 更新・ラウンドサマリー・手順 8 の再委託）」（.agents/skills/implement-issue/SKILL.md 手順 9「修正依頼（CONFLICTING の解消など、レビュー結果を介さない修正指示）のとき」）
 3. 仮定と解釈: 初回レビュー前の衝突解消も round サマリーに書くと解釈し、同じ head のレビューと同じ round 1 に数えた。decisions.md の issue-807 の行は main 側の削除（#1272 で印の仕組み自体が廃止）に従い、t629u・issue-806 は例外を残さない自分支側を残す解釈を選んだ
 4. 足りなかった情報・検証手段: 外部投入のレビュースレッドで委託記録が hatai 作で投稿される経路と、末尾行の run= がコメント ID と食い違うときの照合の決まりが、実装担当の読む手順書に無かった
