@@ -37,3 +37,5 @@ ba = "ba"
 bre = "bre"
 # git push の --delete の一意な接頭辞省略形（docs/worklogs/issue-641.md の記録）。
 delet = "delet"
+# GitHub Actions 用 linter の実名 arbitre（jactionlint v3 の改名後の名前）。
+arbitre = "arbitre"
