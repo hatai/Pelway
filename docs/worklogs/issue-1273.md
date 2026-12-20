@@ -28,9 +28,9 @@
 
 ## 実装者メモ（round 1）
 
-対象 head: a2e94b17eca8e3b6363fe1b0e54c88d161ff64ec
+対象 head: 30d971e6266ffc08cbb62a6547a1f1f1e3589141
 
-1. 詰まった箇所: 手順 6: 初回の `mise run verify` は `extern location ... does not exist` / `failed to parse process output` で失敗し、再実行は孤児化した `agent-verify-run` の flock 待ちになった。`verify-run.test.sh` は既定 TMPDIR で失敗し、`TMPDIR=/dev/shm` で通った
+1. 詰まった箇所: 手順 6: 初回の `mise run verify` は `extern location ... does not exist` / `failed to parse process output` で失敗し、再実行は孤児化した `agent-verify-run` の flock 待ちになった。`verify-run.test.sh` は既定 TMPDIR で失敗し、`TMPDIR=/dev/shm` で通った。main 側の PR #1321（verify の差分化）と decisions.md で衝突し、issue-807 の行は main 側・pr-size の行は自分支側を残して解消した。merge commit を含む push では範囲に main の署名済みコミットと未署名の merge commit が混在するため agent-gh-resign が再署名せず、push は署名なしのまま残った（merge commit は createCommitOnBranch で再現できない technical limitation）
 2. 曖昧だった文: 「`mise run verify` が失敗したらコミットしない。直してからやり直す。」（docs/agents/implement-issue-details.md「verify の失敗が自分の変更と無関係に見えるとき」）
 3. 仮定と解釈: 範囲の「そのテスト等」は、例外を読む実行経路と active tree の手順書全体を指すと解釈した。受け入れ条件の 3 ファイルだけでなく `required-checks`・push gate・merge queue・役割 skill も対象にし、旧ラベルと marker は否定 fixture としてだけ残す解釈を選んだ
 4. 足りなかった情報・検証手段: verify の lock 保持者を示す診断がなく `fuser` と `ps` で孤児を特定した。legacy 名の grep だけでは `scripts/agent-gh` の内部コメントに残った「上限を超えて例外が無ければ止める」を捉えられず、概念語での再検索と pin 追加が要った
