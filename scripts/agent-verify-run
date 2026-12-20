@@ -259,11 +259,18 @@ def parse_args(argv):
     args = ap.parse_args(argv)
     return args.force_all, args.base, args.dry_run, args.jobs
 
+def bun_cmd(script_dir):
+    p = shutil.which("bun")
+    if p and os.path.basename(os.path.realpath(p)) not in ("mise", "mise.exe"): return [p]
+    r = subprocess.run(["mise", "which", "bun"], cwd=os.path.dirname(script_dir), stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, check=False)
+    if r.returncode == 0 and r.stdout.strip(): return [os.fsdecode(r.stdout.strip())]
+    return ["mise", "exec", "--", "bun"]
+
 def load_plan(script_dir, root, force_all, base):
-    planner = os.path.join(script_dir, "verify-plan")
+    planner = os.path.join(script_dir, "verify-plan.ts")
     if force_all or not os.path.isfile(planner):
-        return {"mode": "full", "full_reasons": ["--all が指定された" if force_all else "verify-plan が無いため全体実行"]}
-    cmd = ["python3", "-I", planner, "--root", root, "--json", *(["--base", base] if base else [])]
+        return {"mode": "full", "full_reasons": ["--all が指定された" if force_all else "verify-plan.ts が無いため全体実行"]}
+    cmd = [*bun_cmd(script_dir), planner, "--root", root, "--json", *(["--base", base] if base else [])]
     proc = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=False)
     if proc.returncode != 0:
         note(f"verify-plan 失敗のため全体実行に切り替えます: {proc.stderr.decode('utf-8', 'replace').strip() or proc.returncode}")
@@ -341,9 +348,9 @@ def main():
     script_dir = os.path.dirname(os.path.realpath(__file__))
     root = git_path(["--show-toplevel"], "worktree のルート")
     if dry_run:
-        planner = os.path.join(script_dir, "verify-plan")
-        if not os.path.isfile(planner): print("mode: full (verify-plan not found)"); sys.exit(0)
-        cmd = ["python3", "-I", planner, "--root", root, "--dry-run", *(["--all"] if force_all else []), *(["--base", base] if base else [])]
+        planner = os.path.join(script_dir, "verify-plan.ts")
+        if not os.path.isfile(planner): print("mode: full (verify-plan.ts not found)"); sys.exit(0)
+        cmd = [*bun_cmd(script_dir), planner, "--root", root, "--dry-run", *(["--all"] if force_all else []), *(["--base", base] if base else [])]
         sys.exit(subprocess.run(cmd, check=False).returncode)
     git_dir = git_path(["--git-dir"], "gitdir")
     lock_path = os.path.join(git_dir, "pelway-verify.lock")
