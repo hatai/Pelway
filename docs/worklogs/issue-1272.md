@@ -40,3 +40,33 @@
 5. 改善案: `docs/agents/implement-issue-details.md` の「verify の失敗が自分の変更と無関係に見えるとき」に「先へ進めてよい」の意味（ゲートが無い今は単に push できること）を一文足すと読み手が迷わない。verify-pelway の verify-run.test.sh は `/tmp`・`/home` の owner が nobody のマシンで落ちるため、TMPDIR の注記かテスト側の skip があると環境起因の切り分けが速い
 再署名: push は成功したが agent-gh-resign が「createCommitOnBranch で忠実に再現できないコミットが含まれる」（.github/workflows/ 配下の変更・新規ファイルの mode 100755・マージコミット）ため署名なしのまま。technical limitation として扱う（manual skip ではない）
 使ったスキル: implement-issue（`.agents/skills/implement-issue`）
+
+## 失敗の筋の見直し（round 2）
+
+- 失敗の筋: `--run` を排他グループに入れたままで、`mise run verify -- --dry-run`（verify-plan --run --dry-run）が argparse エラー exit 2 で壊れる
+  確かめ方: `scripts/tests/verify-plan.test.sh` の run_dry_run / run_all_dry_run / run_json_plan（exit 0 で mode: 行か JSON が出る）
+- 失敗の筋: 差分ベース実行の end-to-end の試験が無く、mise.toml の [tasks.verify] と verify-plan --run の組み合わせの退行を見逃す
+  確かめ方: `scripts/tests/verify-plan.test.sh` の targeted_dry_run / targeted_run / targeted_all_override（一時リポジトリで .hk-ran/.lint-ran と mode: targeted を確かめる）
+- 失敗の筋: `--run` と `--run-rust-clippy`/`--run-rust-test` の併用で実行モードが衝突し、片方が黙って無視される
+  確かめ方: `scripts/tests/verify-plan.test.sh` の run_rust_mutex（exit 2）
+
+## 失敗の筋（round 2 の最終）
+
+- 失敗の筋: `--run` を排他グループに入れたままで、`mise run verify -- --dry-run`（verify-plan --run --dry-run）が argparse エラー exit 2 で壊れる
+  確かめ方: `scripts/tests/verify-plan.test.sh` の run_dry_run / run_all_dry_run / run_json_plan（exit 0 で mode: 行か JSON が出る）と targeted_dry_run の end-to-end
+- 失敗の筋: 差分ベース実行の end-to-end の試験が無く、mise.toml の [tasks.verify] と verify-plan --run の組み合わせの退行を見逃す
+  確かめ方: `scripts/tests/verify-plan.test.sh` の targeted_dry_run / targeted_run / targeted_all_override（一時リポジトリで .hk-ran/.lint-ran と mode: targeted を確かめる）
+- 失敗の筋: `--run` と `--run-rust-clippy`/`--run-rust-test` の併用で実行モードが衝突し、片方が黙って無視される
+  確かめ方: `scripts/tests/verify-plan.test.sh` の run_rust_mutex（exit 2）
+- 外した筋: なし
+
+## 実装者メモ（round 2）
+
+対象 head: 2e1725599c681eebabe63d5b97f100394b97ace2
+
+1. 詰まった箇所: 特になし。指摘 2 件は修正方針がレビューで示されており、そのとおり実施した
+2. 曖昧だった文: 「あわせて PR 本文の『確かめ方』とリスク欄（『動作済みのコードの移動』）を実態に合わせて書き直すこと」（round 2 の修正指示）
+3. 仮定と解釈: 「実態に合わせて」は、退行が入った経緯（argparse の構成変更を伴う移設だった）と end-to-end 試験の移設を書けば足りると解釈した。`--run` と `--run-rust-clippy`/`--run-rust-test` の併用は、レビューに指定がなかったが実行モードの衝突として従来どおり exit 2 に残した（`--dry-run`/`--json` だけを先に分岐させる）。`--run --json` は計画の JSON 表示にした（dry-run と同じく実行しない）
+4. 足りなかった情報・検証手段: round 1 で削除した agent-gh-verify-gate.test.sh の末尾 3 件が印ゲートではなく差分ベース実行の end-to-end 試験だったことは、削除時に内容を精査していれば分けられた。ファイル全体を「ゲートのテスト」と読んで一括削除したのは確認不足だった
+5. 改善案: round 1 の PR 本文に「移植は動作済みのコードの移動」と書いたが、argparse の構成変更を伴う移設で退行が入った。移設であってもインターフェースの組み合わせ（フラグの併用）の検査は移設先で書くべきで、「移動だから安全」と読むのは楽観だった
+使ったスキル: implement-issue（`.agents/skills/implement-issue`）
