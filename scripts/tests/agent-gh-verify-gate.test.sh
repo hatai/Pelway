@@ -590,6 +590,40 @@ printf 'implementation\n' >"$REPO_DIR/work/code.txt"; work_git add code.txt; (cd
   failures+=("push_skip_gate: not pushed: rc=$RC $ERR")
 [[ "$ERR" == *'PELWAY_AGENT_SKIP_VERIFY_GATE=1'* && "$ERR" == *'確かめず'* ]] ||
   failures+=("push_skip_gate: skip notice missing: $ERR")
+# --- 差分ベース verify: docs/worklogs のみ変更時、--dry-run は印を作らず、既定は hk-check のみで印を残し、--all は全体実行 ---
+TGT="$ROOT/mise-verify-targeted"
+mkdir -p "$TGT/scripts" "$TGT/docs/worklogs"
+cp "$RECORD" "$VERIFY_RUN" "$(dirname "$RECORD")/agent-verify-paths.sh" "$(dirname "$RECORD")/verify-plan" "$TGT/scripts/"
+printf '/.pelway-verify/\n/.hk-ran\n/.lint-ran\n' >"$TGT/.gitignore"
+cat >"$TGT/mise.toml" <<'EOS'
+[tasks.verify-lint]
+run = "touch .lint-ran"
+[tasks.verify-test]
+run = "true"
+[tasks.verify-static]
+run = "true"
+[tasks.hk-check]
+run = "touch .hk-ran"
+EOS
+sed -n '/^\[tasks\.verify\]/,/^\[tasks\.verify-lint\]/p' mise.toml | sed '$d' >>"$TGT/mise.toml"
+"$REAL_GIT" init -q -b main "$TGT"; "$REAL_GIT" init -q --bare -b main "$ROOT/tgt-remote.git"
+(cd "$TGT" && as 'pelway-dev[bot]' add -A && as 'pelway-dev[bot]' commit -q -m init)
+"$REAL_GIT" -C "$TGT" remote add origin "$ROOT/tgt-remote.git"
+"$REAL_GIT" -C "$TGT" update-ref refs/remotes/origin/main HEAD
+"$REAL_GIT" -C "$TGT" switch -q -c agent/targeted
+printf 'note\n' >"$TGT/docs/worklogs/note.md"
+(cd "$TGT" && MISE_TRUSTED_CONFIG_PATHS="$TGT/mise.toml" mise run verify -- --dry-run >"$ROOT/tgt-dry.out" 2>&1); rc=$?
+[[ "$rc" == 0 && ! -e "$TGT/.git/pelway-verify-tree" && ! -e "$TGT/.pelway-verify/started" ]] && grep -q '^mode: targeted' "$ROOT/tgt-dry.out" ||
+  failures+=("targeted_dry_run: rc=$rc out=$(cat "$ROOT/tgt-dry.out")")
+(cd "$TGT" && MISE_TRUSTED_CONFIG_PATHS="$TGT/mise.toml" mise run verify >"$ROOT/tgt-run.out" 2>&1); rc=$?
+[[ "$rc" == 0 && -f "$TGT/.hk-ran" && ! -e "$TGT/.lint-ran" && -f "$TGT/.git/pelway-verify-tree" ]] ||
+  failures+=("targeted_run: rc=$rc hk=$(test -e "$TGT/.hk-ran" && echo y || echo n) lint=$(test -e "$TGT/.lint-ran" && echo y || echo n) out=$(cat "$ROOT/tgt-run.out")")
+(cd "$TGT" && as 'pelway-dev[bot]' add docs/worklogs/note.md && as 'pelway-dev[bot]' commit -q -m note)
+(cd "$TGT" && PELWAY_AGENT_SKIP_RESIGN=1 bash "$AGENT_GH" dev git push origin HEAD:refs/heads/agent/targeted >"$ROOT/tgt-push.out" 2>&1); rc=$?
+[[ "$rc" == 0 ]] || failures+=("targeted_push: rc=$rc err=$(cat "$ROOT/tgt-push.out")")
+rm -f "$TGT/.hk-ran" "$TGT/.lint-ran"
+(cd "$TGT" && MISE_TRUSTED_CONFIG_PATHS="$TGT/mise.toml" mise run verify -- --all >"$ROOT/tgt-all.out" 2>&1); rc=$?
+[[ "$rc" == 0 && -f "$TGT/.lint-ran" ]] || failures+=("targeted_all_override: rc=$rc out=$(cat "$ROOT/tgt-all.out")")
 if ((${#failures[@]})); then
   printf 'FAIL %s\n' "${failures[@]}"
   exit 1

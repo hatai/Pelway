@@ -25,11 +25,10 @@ exclude = List("docs/**", "assets/**", "crates/pelway-client-ui/tokens/**", "cra
 // cargo 系ステップはメンバークレート単位ではなくワークスペース全体を検査する。
 // glob に Cargo.toml / Cargo.lock を含め、Rust ファイル以外の変更でも検査を起動する。
 //
-// これらの cargo ステップは git hook（pre-commit）で使う。CI と `mise run hk-check` は
-// 同じ検査を二重に走らせないため、cargo を伴わないステップだけを選ぶ
-// （mise.toml の hk-check タスクを参照）。cargo_fmt / cargo_clippy は mise の
-// fmt-check / clippy タスクが担当する。cargo_check は clippy が型検査も行うため
-// 包含されている（check タスク自体は残してある）。
+// これらの cargo ステップは git hook（pre-commit）と nightly の `hk check --all` で使う。
+// CI と `mise run hk-check` は同じ検査を二重に走らせないため、cargo を伴わないステップだけを
+// 選ぶ（mise.toml の hk-check タスクを参照）。cargo_fmt / cargo_clippy は mise の
+// fmt-check / clippy タスクが担当する。cargo_check は clippy が型検査も行うため置かない。
 steps {
   // hk 自身のユーティリティで完結する汎用ステップ（追加ツール不要）。
   // .agents/skills・.claude/skills は skills-lock.json が外部からハッシュ込みで固定する
@@ -74,19 +73,9 @@ steps {
   }
 
   ["cargo_clippy"] {
-    glob = List("**/*.rs", "**/Cargo.toml", "Cargo.lock")
+    glob = List("**/*.rs", "**/Cargo.toml", "Cargo.lock", "crates/**")
     check = "cargo clippy --workspace --all-targets --locked --quiet -- -D warnings"
     fix = "cargo clippy --workspace --all-targets --quiet --fix --allow-dirty --allow-staged"
-    diagnostic_format = "rustc"
-    env {
-      ["CARGO_TERM_PROGRESS_WHEN"] = "never"
-    }
-  }
-
-  ["cargo_check"] {
-    glob = List("**/*.rs", "**/Cargo.toml", "Cargo.lock")
-    check = "cargo check --workspace --all-targets --locked --quiet"
-    fix = "cargo fix --workspace --allow-dirty --allow-staged --quiet"
     diagnostic_format = "rustc"
     env {
       ["CARGO_TERM_PROGRESS_WHEN"] = "never"
@@ -95,19 +84,32 @@ steps {
 }
 
 // pre-commit は品質ゲートとして使う: fix を実行せず、check コマンドの失敗でコミットを阻止する。
-// clippy の -D warnings はここで初めて効く。修正は mise run fmt / mise exec -- hk fix で行う。
+// cargo_clippy は staged な変更 crate と逆依存だけを対象にする（top-level 定義は hk check --all 用に
+// ワークスペース全体のまま残す）。修正は mise run fmt / mise exec -- hk fix で行う。
 hooks {
   ["pre-commit"] {
     fix = false
     stage = false
+    steps {
+      ["cargo_clippy"] {
+        glob = List("**/*.rs", "**/Cargo.toml", "Cargo.lock", "crates/**")
+        check = "python3 -I scripts/verify-plan --staged --run-rust-clippy"
+        fix = "cargo clippy --workspace --all-targets --quiet --fix --allow-dirty --allow-staged"
+        diagnostic_format = "rustc"
+        env {
+          ["CARGO_TERM_PROGRESS_WHEN"] = "never"
+        }
+      }
+    }
   }
 
-  // pre-push ではテストを実行する（pre-commit に含めるとコミットが重くなるため）。
+  // pre-push では Rust / Cargo / crates/** に変更があるときだけ対象 crate と逆依存のテストを実行する
+  // （変更なしならスキップ、判定不能・Cargo.toml/Cargo.lock 変更時は --workspace に倒す）。
   ["pre-push"] {
     steps {
       ["cargo_test"] {
-        // glob なしのステップはファイル選択に関係なく常に実行される。
-        check = "cargo nextest run --workspace --locked"
+        glob = List("**/*.rs", "**/Cargo.toml", "Cargo.lock", "crates/**")
+        check = "python3 -I scripts/verify-plan --run-rust-test"
       }
     }
   }

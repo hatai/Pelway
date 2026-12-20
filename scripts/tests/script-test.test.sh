@@ -171,6 +171,43 @@ check_help() {
 check_help help_long --help
 check_help help_short -h
 
+# --jobs / -j / PELWAY_SCRIPT_TEST_JOBS: 並列実行（成功・失敗集計）。
+for flag in '--jobs 2' '-j 2' 'env'; do
+  if [[ "$flag" == env ]]; then
+    out="$(PELWAY_SCRIPT_TEST_JOBS=2 bash "$SCRIPT" "$TREE" 2>&1)"; rc=$?
+  else
+    # shellcheck disable=SC2086
+    out="$(bash "$SCRIPT" $flag "$TREE" 2>&1)"; rc=$?
+  fi
+  [[ "$rc" == 1 ]] || failures+=("jobs_${flag// /_}_failure: exit $rc, want 1")
+  for marker in aaa-ok zzz-ok skill-ok selftest-ok new-ok; do
+    has_line "$out" "$marker" || failures+=("jobs_${flag// /_}_failure: marker $marker missing")
+  done
+  grep -q 'script-test: 1/6 failed' <<<"$out" || failures+=("jobs_${flag// /_}_failure: summary missing")
+done
+
+# --only と --only-from（ファイル・stdin）: --list と実行の両方で指定分だけを扱う。
+out="$(bash "$SCRIPT" --list --only scripts/tests/zzz.test.sh --only scripts/tests/aaa.test.sh "$TREE" 2>/dev/null)"; rc=$?
+[[ "$rc" == 0 && "$out" == $'scripts/tests/aaa.test.sh\nscripts/tests/zzz.test.sh' ]] || failures+=("only_list: rc=$rc out=$out")
+printf 'scripts/tests/aaa.test.sh\n\nscripts/tests/new.test.sh\n' >"$ROOT/only.txt"
+out="$(bash "$SCRIPT" --jobs 2 --only-from "$ROOT/only.txt" "$TREE" 2>&1)"; rc=$?
+[[ "$rc" == 0 ]] || failures+=("only_from_file: exit $rc out=$out")
+has_line "$out" "aaa-ok" && has_line "$out" "new-ok" && ! has_line "$out" "zzz-ok" || failures+=("only_from_file: wrong tests ran")
+grep -q 'script-test: 2 tests ok' <<<"$out" || failures+=("only_from_file: summary missing")
+out="$(printf 'scripts/tests/aaa.test.sh\n' | bash "$SCRIPT" --only-from - "$TREE" 2>&1)"; rc=$?
+[[ "$rc" == 0 ]] && has_line "$out" "aaa-ok" && grep -q 'script-test: 1 tests ok' <<<"$out" || failures+=("only_from_stdin: rc=$rc out=$out")
+
+# 不正な --jobs / PELWAY_SCRIPT_TEST_JOBS / 収集対象外の --only は 2 で終わり、テストを実行しない。
+for bad in '--jobs 0' '--jobs abc' '--only scripts/tests/missing.test.sh'; do
+  # shellcheck disable=SC2086
+  out="$(bash "$SCRIPT" $bad "$TREE" 2>&1)"; rc=$?
+  [[ "$rc" == 2 ]] || failures+=("bad_${bad// /_}: exit $rc, want 2")
+  grep -qE '(aaa|zzz|skill|selftest|new)-ok' <<<"$out" && failures+=("bad_${bad// /_}: test ran")
+done
+out="$(PELWAY_SCRIPT_TEST_JOBS=0 bash "$SCRIPT" "$TREE" 2>&1)"; rc=$?
+[[ "$rc" == 2 ]] || failures+=("bad_env_jobs: exit $rc, want 2")
+grep -qE '(aaa|zzz|skill|selftest|new)-ok' <<<"$out" && failures+=("bad_env_jobs: test ran")
+
 if ((${#failures[@]})); then
   printf 'FAIL %s\n' "${failures[@]}"
   exit 1
