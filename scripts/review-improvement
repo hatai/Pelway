@@ -194,7 +194,8 @@ def load_weeks(digest_fd, repo):
             if not exists_at(week_fd, "extract.json"): continue
             extract = load_json_file("extract.json", f"extraction {name}", dir_fd=week_fd)
             require_extract_repo(extract, repo, name)
-            if extract.get("schema_version") not in (2, 3): die(f"extraction schema_version must be 2 or 3: {name}")
+            extract_version = extract.get("schema_version")
+            if not isinstance(extract_version, int) or isinstance(extract_version, bool) or extract_version not in (2, 3): die(f"extraction schema_version must be an integer 2 or 3: {name}")
             if not exists_at(week_fd, "classification.json"): continue
             weeks.append({
                 "start": date.fromisoformat(match.group(1)),
@@ -460,7 +461,8 @@ def finding_index(extraction):
                     }
     return indexed
 def classification_rows(week):
-    if week["classification"].get("schema_version") != 2: die(f"classification schema_version must be 2: {week['name']}")
+    class_version = week["classification"].get("schema_version")
+    if not isinstance(class_version, int) or isinstance(class_version, bool) or class_version not in (2, 3): die(f"classification schema_version must be an integer 2 or 3: {week['name']}")
     rows = week["classification"].get("classifications")
     if not isinstance(rows, list): die(f"classification.classifications must be a list: {week['name']}")
     indexed = finding_index(week["extract"])

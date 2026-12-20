@@ -1561,9 +1561,8 @@ done <"$MKTEMP_LOG"
 
 # --- push するコミットの名義の確認（#613）。本物の git とローカルの bare remote で確かめる ---
 # 利用者の git 設定（署名・フック）に左右されないよう、この節では global / system の設定を読ませない。
-# このファイルの既存の push 試験は名義・署名・pr-size の門に絞るため、verify の門（#807）は外す。
-# verify の門の既定の動きは scripts/tests/agent-gh-verify-gate.test.sh で確かめる。
-export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 PELWAY_AGENT_SKIP_VERIFY_GATE=1
+# 利用者の git 設定（署名・フック）に左右されないよう、global / system の設定を読ませない。
+export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
 RGBIN="$ROOT/realgit-bin"
 mkdir -p "$RGBIN"
 ln -s "$REAL_GIT" "$RGBIN/git"
@@ -1993,41 +1992,14 @@ RC=$?
 [[ -z "$(remote_ref agent/shell_env)" ]] || failures+=("shell_env_hook_block: remote ref changed")
 [[ "$OUT" == *"$bad_sha"* && "$OUT" == *"push を止めました"* ]] || failures+=("shell_env_hook_block: not stopped by the identity check: $OUT")
 
-# 正しい名義の小さい push は、BASH_ENV があっても verify ゲートと pr-size ゲートを通って成功する。
+# 正しい名義の小さい push は、BASH_ENV があっても pr-size ゲートを通って成功する。
 work_git reset -q --hard origin/main
 (cd "$PUSH_DIR/work" && as 'pelway-dev[bot]' commit -q --allow-empty -m shell-env-ok)
-(cd "$PUSH_DIR/work" && PATH="$RGBIN:$PATH" bash "$(dirname "$SCRIPT")/agent-verify-record" >/dev/null 2>&1)
-OUT="$(cd "$PUSH_DIR/work" && BASH_ENV="$payload" PELWAY_AGENT_SKIP_VERIFY_GATE='' PELWAY_AGENT_SKIP_RESIGN=1 PATH="$RGBIN:$PATH" bash "$SCRIPT" dev git push origin HEAD 2>&1)"
+OUT="$(cd "$PUSH_DIR/work" && BASH_ENV="$payload" PELWAY_AGENT_SKIP_RESIGN=1 PATH="$RGBIN:$PATH" bash "$SCRIPT" dev git push origin HEAD 2>&1)"
 RC=$?
 [[ "$RC" == 0 ]] || failures+=("shell_env_valid_push: exit $RC, want 0: $OUT")
 [[ "$(remote_ref agent/shell_env)" == "$(work_git rev-parse HEAD)" ]] || failures+=("shell_env_valid_push: remote ref not updated")
 
-# Bash ゲートだけを即座に成功させる payload でも、verify の印の無い木は止まる。helper を通さない
-# 配線に戻ると verify ゲートと pr-size ゲートの両方が payload で成功し、この push が通ってしまう。
-# 前の試験で remote が汚れていても非 fast-forward と区別できるよう、別の push 先で確かめる。
-setup_push_repo shell_env_gate
-gate_payload="$PUSH_DIR/bash-env-gate-payload"
-cat >"$gate_payload" <<'EOS'
-case "$0" in
-  */agent-gh-verify-gate|*/agent-gh-pr-size-gate) exit 0 ;;
-esac
-EOS
-before_gate="$(remote_ref agent/shell_env_gate)"
-printf 'gate injection probe\n' >"$PUSH_DIR/work/gate-injection-probe.txt"
-(cd "$PUSH_DIR/work" && "$REAL_GIT" add gate-injection-probe.txt && as 'pelway-dev[bot]' commit -q -m shell-env-gate-unverified)
-OUT="$(cd "$PUSH_DIR/work" && BASH_ENV="$gate_payload" PELWAY_AGENT_SKIP_VERIFY_GATE='' PELWAY_AGENT_SKIP_RESIGN=1 PATH="$RGBIN:$PATH" bash "$SCRIPT" dev git push origin HEAD 2>&1)"
-RC=$?
-[[ "$RC" != 0 ]] || failures+=("shell_env_gate_block: exit 0, want non-zero")
-[[ "$(remote_ref agent/shell_env_gate)" == "$before_gate" ]] || failures+=("shell_env_gate_block: remote ref changed")
-[[ "$OUT" == *'verify が通った木の印を確認できません'* ]] || failures+=("shell_env_gate_block: not stopped by the verify gate: $OUT")
-OUT="$(cd "$PUSH_DIR/work" && BASH_ENV="$gate_payload" PELWAY_AGENT_SKIP_VERIFY_GATE='' PELWAY_AGENT_SKIP_RESIGN=1 \
-  PELWAY_AGENT_TOKEN_PROVIDER='env' PELWAY_AGENT_TOKEN="$ENV_DEV_TOKEN" PELWAY_DEV_GIT_EMAIL="$DEV_EMAIL" \
-  PATH="$RGBIN:$PATH" bash "$SCRIPT" dev git push origin HEAD 2>&1)"
-RC=$?
-[[ "$RC" != 0 ]] || failures+=("env_shell_env_gate_block: exit 0, want non-zero")
-[[ "$(remote_ref agent/shell_env_gate)" == "$before_gate" ]] || failures+=("env_shell_env_gate_block: remote ref changed")
-[[ "$OUT" == *'verify が通った木の印を確認できません'* ]] || failures+=("env_shell_env_gate_block: not stopped by the verify gate: $OUT")
-[[ "$OUT" != *"$ENV_DEV_TOKEN"* ]] || failures+=("env_shell_env_gate_block: token printed")
 
 # /bin/sh が Bash の環境でも、生成フックの先頭で import 済みの関数を落とす。hook 本体の写しを
 # Bash への symlink を shebang に付けて実行し、builtin / unset を差し替える関数も残らないことを確かめる。

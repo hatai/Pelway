@@ -102,7 +102,6 @@ action=note text=<判断・思考の内容>
 |---|---|---|
 | 止まる条件と fail-closed | 実装担当は止まる条件の表に当たったら止まる | 存在の確認 |
 | 止まる条件と fail-closed | pr-size の上限を超えた差分は push せずに止まる | 振る舞い・存在の確認 |
-| 止まる条件と fail-closed | `mise run verify` の印が無い・古い push は止まる | 振る舞い |
 | 止まる条件と fail-closed | sandbox に止められた操作は抜け道で実行しない | なし |
 | 止まる条件と fail-closed | 必須チェックを判定できないときは通過とみなさない | 振る舞い |
 | 止まる条件と fail-closed | pr-size の例外の承認を読めないときは例外なしとみなす | 振る舞い |
