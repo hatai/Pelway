@@ -123,7 +123,7 @@ skill `implement-issue`（`.agents/skills/implement-issue/SKILL.md`）から、�
 読み替え:
 
 - `tdd` の seam は受け入れ条件から決め、選んだ seam を実装者メモの「使ったスキル」の行に書く（上流の「ユーザーに確認する」は、自律スレッドでは受け入れ条件が確認済みの seam と読み替える）。
-- `tdd` の本文が参照する `codebase-design` と `code-review` は未採用のため、参照は無効とする。
+- `tdd` の本文が参照する `codebase-design` と `code-review` は `docs/agents/external-skills.md` 上で人間セッション向けに採用済みだが、自律実装スレッドでは手順の独立性を保つため参照しない。
 
 `diagnosing-bugs`（`.agents/skills/diagnosing-bugs/SKILL.md`）は通常運用で、割り当ての指示に関係なく使う。skill `investigate-bug` 側の参照（証拠集めと根本原因の方法）とは別に、実装担当では次に使う:
 

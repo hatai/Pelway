@@ -8,7 +8,6 @@ failures=()
 
 run_checks() {
   local target_root="$1"
-  local label="$2"
   /usr/bin/python3 -I - "$target_root" <<'PY'
 import pathlib, re, sys
 
@@ -16,8 +15,7 @@ root = pathlib.Path(sys.argv[1]).resolve()
 errors = []
 
 # 1. Skill tree symlink parity (.agents/skills/<name> <-> .claude/skills/<name>)
-agents_skills = root / ".agents" / "skills"
-claude_skills = root / ".claude" / "skills"
+agents_skills, claude_skills = root / ".agents" / "skills", root / ".claude" / "skills"
 if agents_skills.is_dir():
     if not claude_skills.is_dir():
         errors.append("skill_parity: .claude/skills が存在しない")
@@ -27,15 +25,8 @@ if agents_skills.is_dir():
         actual_names = {p.name for p in actual_entries}
         for name in expected:
             link = claude_skills / name
-            if name not in actual_names:
-                errors.append(f"skill_parity: .claude/skills/{name} が不足している")
-            elif not link.is_symlink():
-                errors.append(f"skill_parity: .claude/skills/{name} がシンボリックリンクではない")
-            else:
-                if not link.exists():
-                    errors.append(f"skill_parity: .claude/skills/{name} が壊れたリンク")
-                elif link.resolve() != (agents_skills / name).resolve():
-                    errors.append(f"skill_parity: .claude/skills/{name} のリンク先が .agents/skills/{name} と一致しない")
+            if name not in actual_names or not link.is_symlink() or not link.exists() or link.resolve() != (agents_skills / name).resolve():
+                errors.append(f"skill_parity: .claude/skills/{name} が .agents/skills/{name} への有効なシンボリックリンクではない")
         for entry in actual_entries:
             if entry.name not in expected:
                 errors.append(f"skill_parity: .claude/skills/{entry.name} が .agents/skills に存在しない")
@@ -43,124 +34,111 @@ if agents_skills.is_dir():
 # 2. ADR numbering uniqueness ratchet
 adr_dir = root / "docs" / "adr"
 if adr_dir.is_dir():
-    legacy_dups = {
-        "0015": {
-            "0015-board-snapshot-readonly-boundary.md",
-            "0015-inspection-gate-fail-closed.md",
-        }
-    }
+    legacy_dups = {"0015": {"0015-board-snapshot-readonly-boundary.md", "0015-inspection-gate-fail-closed.md"}}
     by_num = {}
     for p in sorted(adr_dir.glob("*.md")):
         m = re.match(r"^([0-9]{4})-[a-z0-9-]+\.md$", p.name)
         if not m:
             errors.append(f"adr_name: {p.name} が NNNN-slug.md 形式ではない")
-            continue
-        by_num.setdefault(m.group(1), set()).add(p.name)
+        else:
+            by_num.setdefault(m.group(1), set()).add(p.name)
     for num, names in sorted(by_num.items()):
-        if len(names) > 1:
-            allowed = legacy_dups.get(num)
-            if allowed is None or names != allowed:
-                errors.append(f"adr_dup: ADR 番号 {num} が重複している: {sorted(names)}")
+        if len(names) > 1 and names != legacy_dups.get(num):
+            errors.append(f"adr_dup: ADR 番号 {num} が重複している: {sorted(names)}")
 
 # 3. GLOSSARY.md forbidden terms in UI catalogs and active docs
-forbidden_terms = [
-    "AI社員",
-    "AI 社員",
-    "AIボット",
-    "AI ボット",
-    "AIbot",
-    "AIBot",
-    "AI bot",
-    "審査ゲート",
-    "検査フィルタ",
-]
-glossary_targets = []
-for rel in ("AGENTS.md", "README.md", "client/README.md", "docs/client-ui-testing.md"):
-    p = root / rel
-    if p.is_file():
-        glossary_targets.append(p)
+# 正本: GLOSSARY.md の _Avoid_ 行（+ AIBot 追加ガード）。client/packages/i18n/src/index.test.ts と同期する。
+forbidden_terms = ["AI社員", "AI 社員", "AIボット", "AI ボット", "AIbot", "AIBot", "AI bot", "審査ゲート", "検査フィルタ"]
+glossary_targets = [root / r for r in ("AGENTS.md", "README.md", "client/README.md", "docs/client-ui-testing.md") if (root / r).is_file()]
 if adr_dir.is_dir():
     glossary_targets.extend(sorted(adr_dir.glob("*.md")))
-ftl_dir = root / "crates" / "pelway-client-ui" / "i18n"
-if ftl_dir.is_dir():
-    glossary_targets.extend(sorted(ftl_dir.rglob("*.ftl")))
-i18n_ts = root / "client" / "packages" / "i18n" / "src" / "messages.ts"
-if i18n_ts.is_file():
-    glossary_targets.append(i18n_ts)
-
+if (root / "crates" / "pelway-client-ui" / "i18n").is_dir():
+    glossary_targets.extend(sorted((root / "crates" / "pelway-client-ui" / "i18n").rglob("*.ftl")))
+if (root / "client" / "packages" / "i18n" / "src" / "messages.ts").is_file():
+    glossary_targets.append(root / "client" / "packages" / "i18n" / "src" / "messages.ts")
 for p in glossary_targets:
-    txt = p.read_text(encoding="utf-8", errors="ignore")
-    for ln_no, line in enumerate(txt.splitlines(), 1):
+    for ln_no, line in enumerate(p.read_text(encoding="utf-8", errors="ignore").splitlines(), 1):
         for term in forbidden_terms:
             if term in line:
                 errors.append(f"glossary: {p.relative_to(root)}:{ln_no} に禁止表記「{term}」がある")
 
 # 4. @octanejs/electron allowlist and octane:* literal guard in client non-test sources
-allowed_octane_imports = {
-    "useInvoke",
-    "useInvokeState",
-    "useIpcEvent",
-    "installElectronBridge",
-}
-import_re = re.compile(
-    r"""import\s+(?!type\b)([^;]*?)\s+from\s+["']@octanejs/electron["']""",
-    re.DOTALL,
-)
+allowed_octane_imports = {"useInvoke", "useInvokeState", "useIpcEvent", "installElectronBridge"}
+import_re = re.compile(r"""(?:import|export)\s+(?!type\b)([^;]*?)\s+from\s+["']@octanejs/electron["']""", re.DOTALL)
+bare_import_re = re.compile(r"""import\s*["']@octanejs/electron["']""")
+dyn_import_re = re.compile(r"""import\s*\(\s*["'`]@octanejs/electron["'`]""")
 octane_channel_re = re.compile(r"""["'`]octane:""")
-
 for sub in ("client/apps", "client/packages"):
     base = root / sub
     if not base.is_dir():
         continue
     for p in sorted(base.rglob("*")):
-        if not p.is_file() or p.suffix not in (".ts", ".tsx"):
-            continue
         rel = p.relative_to(root).as_posix()
-        if ".test." in p.name or "/generated/" in rel or "/node_modules/" in rel:
+        if not p.is_file() or p.suffix not in (".ts", ".tsx") or ".test." in p.name or "/generated/" in rel or "/node_modules/" in rel:
             continue
         txt = p.read_text(encoding="utf-8", errors="ignore")
         for m in import_re.finditer(txt):
             clause = m.group(1).strip()
-            brace = re.search(r"\{([^}]*)\}", clause)
-            if not brace:
-                errors.append(f"octane_import: {rel} が許可リスト外の import 形式を使用: {clause}")
+            if not (clause.startswith("{") and clause.endswith("}")):
+                errors.append(f"octane_import: {rel} が許可リスト外の import/export 形式を使用: {clause}")
                 continue
-            for item in brace.group(1).split(","):
+            for item in clause[1:-1].split(","):
                 item = item.strip()
-                if not item or item.startswith("type "):
-                    continue
-                name = item.split(" as ")[0].strip()
-                if name not in allowed_octane_imports:
-                    errors.append(f"octane_import: {rel} が未許可の export「{name}」を @octanejs/electron から import")
+                if item and not item.startswith("type "):
+                    name = item.split(" as ")[0].strip()
+                    if name not in allowed_octane_imports:
+                        errors.append(f"octane_import: {rel} が未許可の export「{name}」を @octanejs/electron から import/export")
+        if bare_import_re.search(txt) or dyn_import_re.search(txt):
+            errors.append(f"octane_import: {rel} が副作用 import または動的 import() で @octanejs/electron を使用")
         for ln_no, line in enumerate(txt.splitlines(), 1):
-            stripped = line.lstrip()
-            if stripped.startswith("//") or stripped.startswith("*"):
-                continue
-            if octane_channel_re.search(line):
+            if not line.lstrip().startswith(("//", "*")) and octane_channel_re.search(line):
                 errors.append(f"octane_channel: {rel}:{ln_no} に禁止された octane:* リテラルがある")
 
-# 5. ipcMain.handle sender validation guard in client/apps/desktop/src/main/
+# 5. ipcMain.handle sender validation guard (per handler) in client/apps/desktop/src/main/
+TS_NOISE_RE = re.compile(r"//[^\n]*|/\*[\s\S]*?\*/|'(?:\\.|[^'\\])*'|\"(?:\\.|[^\"\\])*\"|`(?:\\.|[^`\\])*`")
+def matching_span(s, open_idx, open_ch, close_ch):
+    depth, i, n = 1, open_idx + 1, len(s)
+    while i < n and depth > 0:
+        depth += (s[i] == open_ch) - (s[i] == close_ch)
+        i += 1
+    return s[open_idx + 1 : i - 1] if depth == 0 else s[open_idx + 1 :]
+
 main_dir = root / "client" / "apps" / "desktop" / "src" / "main"
 if main_dir.is_dir():
-    main_sources = {}
-    for p in sorted(main_dir.rglob("*.ts")):
-        if ".test." in p.name:
-            continue
-        main_sources[p.stem] = p.read_text(encoding="utf-8", errors="ignore")
-    trusted_modules = {
-        stem for stem, src in main_sources.items() if re.search(r"\bisTrustedSender\s*\(", src)
-    }
-    for stem, src in main_sources.items():
-        if not re.search(r"\bipcMain\.handle\s*\(", src):
-            continue
-        if stem in trusted_modules:
-            continue
-        uses_trusted_helper = any(
-            re.search(rf"""from\s+["']\./{re.escape(h)}(?:\.ts)?["']""", src)
-            for h in trusted_modules
-        )
-        if not uses_trusted_helper:
-            errors.append(f"ipc_trusted_sender: client/apps/desktop/src/main/{stem}.ts の ipcMain.handle が isTrustedSender を呼んでいない")
+    raw_srcs = {p.resolve(): p.read_text(encoding="utf-8", errors="ignore") for p in sorted(main_dir.rglob("*.ts")) if ".test." not in p.name}
+    clean_srcs = {fp: TS_NOISE_RE.sub(" ", src) for fp, src in raw_srcs.items()}
+    def_re = re.compile(r"(?:export\s+)?function\s+([A-Za-z_]\w*)\s*\([^)]*\)[^{;]*\{|(?:export\s+)?const\s+([A-Za-z_]\w*)\s*=\s*(?:async\s*)?\([^)]*\)\s*(?::[^=]+)?=>\s*\{")
+    imp_re = re.compile(r"""import\s*\{([^}]+)\}\s*from\s*["'](\.\.?/[^"']+)["']""")
+    imports = {fp: {} for fp in raw_srcs}
+    for fp, src in raw_srcs.items():
+        for m in imp_re.finditer(src):
+            base = (fp.parent / m.group(2)).resolve()
+            target = base if base in raw_srcs else base.with_suffix(".ts")
+            if target not in raw_srcs:
+                continue
+            for item in m.group(1).split(","):
+                item = item.strip()
+                if item and not item.startswith("type "):
+                    parts = re.split(r"\s+as\s+", item)
+                    imports[fp][parts[1].strip() if len(parts) == 2 else parts[0].strip()] = (target, parts[0].strip())
+    trusted = {fp: ({"isTrustedSender"} if re.search(r"(?:function|const)\s+isTrustedSender\b", code) else set()) for fp, code in clean_srcs.items()}
+    allowed_in = lambda fp: set(trusted[fp]) | {loc for loc, (tgt, orig) in imports[fp].items() if orig in trusted[tgt]}
+    for _ in range(3):
+        for fp, code in clean_srcs.items():
+            allowed = allowed_in(fp)
+            if not allowed:
+                continue
+            call_re = re.compile(r"\b(?:" + "|".join(re.escape(n) for n in allowed) + r")\s*\(")
+            for m in def_re.finditer(code):
+                fn = m.group(1) or m.group(2)
+                if fn and call_re.search(matching_span(code, m.end() - 1, "{", "}")):
+                    trusted[fp].add(fn)
+    for fp, code in clean_srcs.items():
+        allowed = allowed_in(fp)
+        call_re = re.compile(r"\b(?:" + "|".join(re.escape(n) for n in allowed) + r")\s*\(") if allowed else None
+        for idx, m in enumerate(re.finditer(r"\bipcMain\.handle\s*\(", code), 1):
+            if not (call_re and call_re.search(matching_span(code, m.end() - 1, "(", ")"))):
+                errors.append(f"ipc_trusted_sender: {fp.relative_to(root).as_posix()} の ipcMain.handle #{idx} が isTrustedSender を呼んでいない")
 
 # 6. Prevent hardcoded semver tool pins in docs/dev-environment.md "ツール構成と採否"
 dev_env = root / "docs" / "dev-environment.md"
@@ -169,29 +147,25 @@ if dev_env.is_file():
     for ln_no, line in enumerate(dev_env.read_text(encoding="utf-8", errors="ignore").splitlines(), 1):
         if line == "## ツール構成と採否":
             in_sec = True
-            continue
-        if in_sec and line.startswith("## "):
+        elif in_sec and line.startswith("## "):
             break
-        if in_sec:
+        elif in_sec:
             m = re.search(r"\b[0-9]+\.[0-9]+\.[0-9]+\b", line)
             if m:
                 errors.append(f"dev_env_version_drift: docs/dev-environment.md:{ln_no} に版番号 {m.group(0)} が直書きされている（正本は mise.toml）")
 
 if errors:
-    for e in errors:
-        print(e, file=sys.stderr)
+    print("\n".join(errors), file=sys.stderr)
     sys.exit(1)
 PY
-  local rc=$?
-  if ((rc != 0)); then
-    failures+=("$label")
-  fi
 }
 
 # 1) 実リポジトリに対する検査
-run_checks "$ROOT" "live_repo"
+if ! run_checks "$ROOT"; then
+  failures+=("live_repo")
+fi
 
-# 2) mktemp -d での自己テスト（正常系と各異常系を検出できること）
+# 2) mktemp -d での自己テスト
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 
@@ -207,73 +181,49 @@ make_clean_fixture() {
   echo 'import { useInvoke } from "@octanejs/electron";' > "$d/client/apps/desktop/src/renderer/ok.ts"
 }
 
+make_ipc_fixture() {
+  local d="$1" name="$2" body="$3"
+  make_clean_fixture "$d"
+  mkdir -p "$d/client/apps/desktop/src/main"
+  echo 'export function isTrustedSender() { return true; } export function originOf() { return ""; }' > "$d/client/apps/desktop/src/main/security.ts"
+  printf '%b\n' "$body" > "$d/client/apps/desktop/src/main/$name.ts"
+}
+
 expect_pass() {
-  local name="$1" dir="$2"
-  local saved_len="${#failures[@]}"
-  run_checks "$dir" "selftest_pass_$name" 2>/dev/null
-  if ((${#failures[@]} != saved_len)); then
-    failures+=("selftest: $name が本来合格なのに失敗した")
-  fi
+  local name="$1" dir="$2" out rc
+  out="$(run_checks "$dir" 2>&1)"; rc=$?
+  ((rc == 0)) || failures+=("selftest: $name が本来合格なのに失敗した: $out")
 }
 
 expect_fail() {
-  local name="$1" dir="$2"
-  local saved_len="${#failures[@]}"
-  run_checks "$dir" "selftest_fail_$name" 2>/dev/null
-  if ((${#failures[@]} == saved_len)); then
+  local name="$1" dir="$2" want_tag="$3" out rc
+  out="$(run_checks "$dir" 2>&1)"; rc=$?
+  if ((rc == 0)); then
     failures+=("selftest: $name が本来不合格なのに通過した")
-  else
-    # 期待通りの失敗なので failures から取り除く
-    unset 'failures[${#failures[@]}-1]'
-    failures=("${failures[@]}")
+  elif ! grep -qF -- "$want_tag" <<<"$out"; then
+    failures+=("selftest: $name が期待タグ [$want_tag] 以外で失敗した: $out")
   fi
 }
 
 f="$tmp/case"
+make_clean_fixture "$f"; expect_pass "clean_fixture" "$f"
+make_clean_fixture "$f"; rm "$f/.claude/skills/demo"; mkdir -p "$f/.claude/skills/demo"; expect_fail "real_dir_in_claude_skills" "$f" "skill_parity:"
+make_clean_fixture "$f"; echo "# dup" > "$f/docs/adr/0001-second.md"; expect_fail "duplicate_adr_number" "$f" "adr_dup:"
+make_clean_fixture "$f"; printf '%s\n' "これは AI社員 の記述" > "$f/docs/adr/0002-bad.md"; expect_fail "glossary_forbidden_term" "$f" "glossary:"
+make_clean_fixture "$f"; echo 'import { useShell } from "@octanejs/electron";' > "$f/client/apps/desktop/src/renderer/bad.ts"; expect_fail "octane_disallowed_import" "$f" "octane_import:"
+make_clean_fixture "$f"; echo 'import octane, { useInvoke } from "@octanejs/electron";' > "$f/client/apps/desktop/src/renderer/bad.ts"; expect_fail "octane_default_mixed_import" "$f" "octane_import:"
+make_clean_fixture "$f"; echo 'export { useShell } from "@octanejs/electron";' > "$f/client/apps/desktop/src/renderer/bad.ts"; expect_fail "octane_reexport" "$f" "octane_import:"
+make_clean_fixture "$f"; echo 'export const m = import("@octanejs/electron");' > "$f/client/apps/desktop/src/renderer/bad.ts"; expect_fail "octane_dynamic_import" "$f" "octane_import:"
+make_clean_fixture "$f"; echo 'export const ch = "octane:shell.openExternal";' > "$f/client/apps/desktop/src/renderer/bad.ts"; expect_fail "octane_channel_literal" "$f" "octane_channel:"
 
-make_clean_fixture "$f"
-expect_pass "clean_fixture" "$f"
+make_ipc_fixture "$f" bad 'export function register(ipcMain: any) { ipcMain.handle("app:x", () => 1); }'; expect_fail "ipc_missing_trusted_sender" "$f" "ipc_trusted_sender:"
+make_ipc_fixture "$f" other 'import { originOf } from "./security";\nexport function register(ipcMain: any) { ipcMain.handle("app:x", () => originOf()); }'; expect_fail "ipc_other_symbol_imported" "$f" "ipc_trusted_sender:"
+make_ipc_fixture "$f" unused 'import { isTrustedSender } from "./security";\nexport function register(ipcMain: any) { ipcMain.handle("app:x", () => 1); }'; expect_fail "ipc_imported_not_called" "$f" "ipc_trusted_sender:"
+make_ipc_fixture "$f" mixed 'import { isTrustedSender } from "./security";\nexport function register(ipcMain: any) { ipcMain.handle("app:ok", (e: any) => { if (!isTrustedSender(e)) throw new Error("no"); return 1; }); ipcMain.handle("app:bad", () => 2); }'; expect_fail "ipc_second_handler_unguarded" "$f" "ipc_trusted_sender:"
+make_ipc_fixture "$f" good 'import { isTrustedSender } from "./security";\nexport function register(ipcMain: any) { ipcMain.handle("app:x", (e: any) => { if (!isTrustedSender(e)) throw new Error("no"); return 1; }); }'; expect_pass "ipc_with_trusted_sender" "$f"
 
-make_clean_fixture "$f"
-rm "$f/.claude/skills/demo"
-mkdir -p "$f/.claude/skills/demo"
-expect_fail "real_dir_in_claude_skills" "$f"
-
-make_clean_fixture "$f"
-echo "# dup" > "$f/docs/adr/0001-second.md"
-expect_fail "duplicate_adr_number" "$f"
-
-make_clean_fixture "$f"
-echo "# bad" > "$f/docs/adr/0002-bad.md"
-printf '%s\n' "これは AI社員 の記述" > "$f/docs/adr/0002-bad.md"
-expect_fail "glossary_forbidden_term" "$f"
-
-make_clean_fixture "$f"
-echo 'import { useShell } from "@octanejs/electron";' > "$f/client/apps/desktop/src/renderer/bad.ts"
-expect_fail "octane_disallowed_import" "$f"
-
-make_clean_fixture "$f"
-echo 'export const ch = "octane:shell.openExternal";' > "$f/client/apps/desktop/src/renderer/bad.ts"
-expect_fail "octane_channel_literal" "$f"
-
-make_clean_fixture "$f"
-mkdir -p "$f/client/apps/desktop/src/main"
-echo 'export function register(ipcMain: any) { ipcMain.handle("app:x", () => 1); }' > "$f/client/apps/desktop/src/main/bad-ipc.ts"
-expect_fail "ipc_missing_trusted_sender" "$f"
-
-make_clean_fixture "$f"
-mkdir -p "$f/client/apps/desktop/src/main"
-echo 'export function isTrustedSender() { return true; }' > "$f/client/apps/desktop/src/main/security.ts"
-printf '%s\n' 'import { isTrustedSender } from "./security";' 'export function register(ipcMain: any) { ipcMain.handle("app:x", (e: any) => { if (!isTrustedSender(e)) throw new Error("no"); return 1; }); }' > "$f/client/apps/desktop/src/main/good-ipc.ts"
-expect_pass "ipc_with_trusted_sender" "$f"
-
-make_clean_fixture "$f"
-printf '%s\n' '## ツール構成と採否' 'Rust 1.99.1 を固定' '## 次節' > "$f/docs/dev-environment.md"
-expect_fail "dev_env_hardcoded_version" "$f"
-
-make_clean_fixture "$f"
-printf '%s\n' '## ツール構成と採否' '版は mise.toml で固定' '## 次節' > "$f/docs/dev-environment.md"
-expect_pass "dev_env_no_hardcoded_version" "$f"
+make_clean_fixture "$f"; printf '%s\n' '## ツール構成と採否' 'Rust 1.99.1 を固定' '## 次節' > "$f/docs/dev-environment.md"; expect_fail "dev_env_hardcoded_version" "$f" "dev_env_version_drift:"
+make_clean_fixture "$f"; printf '%s\n' '## ツール構成と採否' '版は mise.toml で固定' '## 次節' > "$f/docs/dev-environment.md"; expect_pass "dev_env_no_hardcoded_version" "$f"
 
 if ((${#failures[@]})); then
   printf 'FAIL: %s\n' "${failures[@]}" >&2

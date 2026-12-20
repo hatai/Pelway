@@ -102,5 +102,5 @@ AI 開発チームの運用を再編するときに、弱めてはいけない�
 | Prior art first: 慣れない機能は方式を比べて人間に選ばせ、選ばれた方式を自前のコードで書く | `AGENTS.md`「Hard rules」の「Prior art first」 | なし（実装担当の止まる条件の行は `.agents/skills/implement-issue/SKILL.md`「止まる条件」） |
 | Code over docs: 文書とコードの食い違いは最後の返答で指摘する | `AGENTS.md`「Hard rules」の「Code over docs」 | なし |
 | LLM judges: 自然言語の意味の評価は rubric 付きの LLM ジャッジで行い、wording pin は存在の確認として扱う | `AGENTS.md`「Hard rules」の「LLM judges」、`evals/agent-team/README.md` | なし（eval の構造は `agent-team-evals.test.sh`） |
-| 共有の規則と skill は `AGENTS.md`・`agent-team.toml`・`.agents/skills/`・`docs/` にだけ置き、`.claude/skills/<name>` と `.agents/skills/<name>` は一致する | `AGENTS.md`「Hard rules」の「Agent workflow」 | 振る舞い: `conductor-watch-ensure.test.sh:"skill trees identical"`、`agent-team-config.test.sh:"12: AGENTS.md shared-layer enumeration exists"` |
+| 共有の規則と skill は `AGENTS.md`・`agent-team.toml`・`.agents/skills/`・`docs/` にだけ置き、`.claude/skills/<name>` と `.agents/skills/<name>` は一致する | `AGENTS.md`「Hard rules」の「Agent workflow」 | 振る舞い: `conductor-watch-ensure.test.sh:"skill trees identical"`、`agent-team-config.test.sh:"12: AGENTS.md shared-layer enumeration exists"`、`repo-doc-invariants.test.sh:skill_parity` |
 | `scripts/agent-gh` を通す・マージの関門・pr-size の例外の承認 | 上の「権限の境界」「マージの関門」の各行 | 同左 |
