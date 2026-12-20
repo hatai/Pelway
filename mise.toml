@@ -235,7 +235,7 @@ run = "hk validate"
 
 [tasks.hk-check]
 description = "hk でリポジトリ全体を検査（読み取り専用・cargo を伴うステップは除く）"
-# hk.pkl には cargo_fmt / cargo_clippy / cargo_check のステップもあるが、同じ検査が
+# hk.pkl には cargo_fmt / cargo_clippy のステップもあるが、同じ検査が
 # fmt-check / clippy タスクで走っており、hk 側でも走らせると依存クレートを
 # 二重にコンパイルすることになる（CI ではジョブ分割のため target が別になり、
 # 二重コンパイルがそのまま時間になる）。そのため hk は cargo を伴わない
@@ -363,13 +363,14 @@ description = "pelway-contract から TypeScript の型を temp に書き出し�
 run = "bash scripts/contract-typegen-check"
 
 [tasks.verify]
-description = "開発環境の一括確認（3 グループは並列実行）"
-# 検査は 3 つのグループに分ける。CI でも同じグループを 1 ジョブずつ走らせる
-# （docs/dev-environment.md「CI（GitHub Actions）」を参照）。分け方の理由は
-# cargo でコンパイルするグループを 2 つに絞って、依存クレートの二重コンパイル
-# を避けること。check は clippy に含まれ、build は test が同じ成果物を作るため
-# verify には含めない（check / build タスク自体は残す）。
-depends = ["verify-lint", "verify-test", "verify-static"]
+description = "開発環境の確認（既定は差分ベースで必要な検査のみ実行。--all で全体実行、--dry-run で対象表示）"
+# 既定では scripts/verify-plan --run が差分を判定し、必要な検査だけを実行する（未分類・共通設定・
+# 差分なし・ベース解決不可は fail-closed で 3 グループ全体を実行）。
+# --all で全体実行、--dry-run で対象確認のみ。
+# CI は常に verify-lint / verify-test / verify-static の 3 グループ全体を実行する。
+# ローカルの verify は開発者向けの確認であり、push の関門ではない（#1272。
+# CI の verify が唯一の関門）。
+run = "python3 -I scripts/verify-plan --run"
 
 # cargo fmt / clippy・ツールチェーン・hk.pkl の構文・契約型の生成差分を確かめる。
 [tasks.verify-lint]
@@ -387,6 +388,14 @@ depends = ["test", "script-test"]
 [tasks.verify-static]
 description = "cargo をコンパイルに使わない検査（hk / fnox / pitchfork / cargo-deny / actions-lock / shellcheck / client）"
 depends = ["hk-check", "fnox-check", "pitchfork-check", "deny-check", "actions-lock-check", "shellcheck", "client:verify"]
+
+[tasks.verify-all]
+description = "開発環境の全体確認（差分に関係なく全グループを実行する。mise run verify -- --all の別名）"
+run = "python3 -I scripts/verify-plan --run --all"
+
+[tasks.verify-plan]
+description = "mise run verify が現在の差分で実行する検査内容を表示する（実行はしない）"
+run = "python3 -I scripts/verify-plan --dry-run"
 
 # client/（Electron と Octane の画面。ADR 0014）のタスク。手順は client/README.md。
 [tasks."client:bootstrap"]
@@ -443,5 +452,5 @@ run = [
 description = "mise bootstrap の最後に自動実行: hk フックの導入と環境の一括確認"
 run = [
   "hk install --mise",
-  "mise run verify",
+  "mise run verify -- --all",
 ]

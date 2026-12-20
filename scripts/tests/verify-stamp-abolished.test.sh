@@ -43,6 +43,8 @@ targets=(
   .agents/skills/implement-issue/SKILL.md
   .github/workflows/verify.yml
   evals/agent-team/README.md
+  scripts/verify-plan
+  scripts/tests/verify-plan.test.sh
 )
 patterns=(
   'agent-verify-run'
@@ -68,10 +70,16 @@ for f in "${targets[@]}"; do
   done
 done
 
-# 3. mise.toml の verify タスクが 3 グループを直接呼ぶ形になっている（印の脚本体を経由しない）。
-if ! grep -qF 'depends = ["verify-lint", "verify-test", "verify-static"]' "$ROOT/mise.toml"; then
-  failures+=('verify-task: mise.toml に verify の 3 グループの depends が無い')
+# 3. mise.toml の verify タスクが印の脚本体ではなく scripts/verify-plan --run を呼ぶ形になっている。
+#    全体実行の 3 グループ（verify-lint / verify-test / verify-static）のタスクも残っていることを確かめる。
+if ! grep -qF 'run = "python3 -I scripts/verify-plan --run"' "$ROOT/mise.toml"; then
+  failures+=('verify-task: mise.toml の verify タスクが scripts/verify-plan --run を呼んでいない')
 fi
+for t in verify-lint verify-test verify-static; do
+  if ! grep -qF "[tasks.$t]" "$ROOT/mise.toml"; then
+    failures+=("verify-task: mise.toml に [tasks.$t] が無い")
+  fi
+done
 
 if ((${#failures[@]})); then
   printf 'FAIL: %s\n' "${failures[@]}" >&2
