@@ -460,6 +460,18 @@ check "19: merged result keeps shared effort.option" has "$ROOT/out" "thought_le
 check "19: merged result keeps shared assign_label" has "$ROOT/out" "agent:devin"
 rm "$ROOT/agent-team.local.toml"
 
+# 19b: 共有の toml でその担当が担わない役割の instance は警告して無視する
+cat > "$ROOT/agent-team.local.toml" <<'EOF'
+[agents.devin.instance]
+investigate = "EVIL_INVESTIGATE"
+EOF
+bash "$CFG" effective dev "$ROOT/agent-team.toml" >"$ROOT/out" 2>"$ROOT/err"; rc=$?
+check "19b: non-role instance.investigate still exits 0" eq "$rc" "0"
+check "19b: warns about agents.devin.instance.investigate" has "$ROOT/err" "agents.devin.instance.investigate"
+check "19b: warning never leaks value" bash -c "! grep -q EVIL_INVESTIGATE '$ROOT/err'"
+check "19b: merged result omits non-role instance.investigate" bash -c "! grep -q EVIL_INVESTIGATE '$ROOT/out'"
+rm "$ROOT/agent-team.local.toml"
+
 # 20: 重ねた結果が共有と同じ検証を通れないときは非 0 で止まり、slots の標準出力は空
 cat > "$ROOT/agent-team.local.toml" <<'EOF'
 [developers.dev.slots]

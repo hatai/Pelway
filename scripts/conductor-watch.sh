@@ -142,7 +142,7 @@ while true; do
   # （python 側で取得失敗と扱い、前回の処理済み ID を保つ）。
   scripts/agent-gh dev api "/repos/hatai/Pelway/issues/events?per_page=100" > "$D/label-events.json" 2>/dev/null || rm -f "$D/label-events.json"
   python3 -I - "$D" "$P" "$IL" "$PL" "$C" "$trc" "$T3_BIN" <<'PY'
-import json, sys, time, os, re, secrets, stat, subprocess
+import json, sys, time, os, re, secrets, stat, subprocess, tomllib
 from datetime import datetime, timedelta
 d = sys.argv[1]; sp = os.path.join(d, "state.json")
 # スレッド名の形式（skill command-team の「スレッド名」）。指揮役が作ったスレッドだけを見る。
@@ -682,7 +682,8 @@ if os.path.isfile("agent-team.toml"):
         slots_st, slots_reason = "error", "fetch-time-missing"
     else:
         try:
-            r = subprocess.run(["scripts/agent-team-config", "slots", "hatai"],
+            watch_dev = os.environ.get("PELWAY_WATCH_DEVELOPER") or "hatai"
+            r = subprocess.run(["scripts/agent-team-config", "slots", watch_dev],
                                stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=60)
             if r.returncode != 0:
                 reason = next((ln.strip() for ln in r.stderr.splitlines() if ln.strip()), None) or f"exit={r.returncode}"
@@ -692,6 +693,18 @@ if os.path.isfile("agent-team.toml"):
                 for ln in r.stdout.splitlines():
                     p = ln.split()
                     if len(p) == 2 and p[1].isdigit(): limits[p[0]] = int(p[1])
+                with open("agent-team.toml", "rb") as tf:
+                    raw_agents = tomllib.load(tf).get("agents") or {}
+                label_agents = [
+                    (name, a["assign_label"])
+                    for name, a in raw_agents.items()
+                    if isinstance(a, dict) and isinstance(a.get("assign_label"), str) and a["assign_label"]
+                ]
+                default_agent = next(
+                    (name for name in limits
+                     if isinstance(raw_agents.get(name), dict) and not (raw_agents[name].get("assign_label") or "")),
+                    None,
+                )
                 marks = set()
                 for n, it in items.items():
                     ws = it.get("work_state") if isinstance(it, dict) else None
@@ -737,7 +750,7 @@ if os.path.isfile("agent-team.toml"):
                     labs = {lb.get("name") for lb in (iss.get("labels") or []) if isinstance(lb, dict)}
                     n = str(iss.get("number"))
                     if "agent:working" not in labs or (n in marks and stop_verified(n)): continue
-                    who = "devin" if "agent:devin" in labs else "opencode"
+                    who = next((name for name, lbl in label_agents if lbl in labs), default_agent)
                     if who in used: used[who] += 1
                 slots_usage = {n: {"used": used[n], "limit": lim} for n, lim in limits.items()}
                 slots_lines = [f"SLOTS{' over' if used[n] > lim else ''} {n} {used[n]}/{lim}" for n, lim in limits.items()]

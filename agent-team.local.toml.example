@@ -13,7 +13,7 @@
 # 配列（use・models・priority 内の並び・effort.raise）は丸ごと置き換わる。
 
 # [agents.devin]
-# models = ["swe-2-high"]            # この担当に投げるモデルの許可リストを絞る
+# models = ["swe-2-1"]               # この担当に投げるモデルの許可リストを絞る
 # [agents.devin.effort]
 # raise = ["high"]                   # 実装の引き上げ先の許可リストを絞る
 # [agents.devin.instance]
