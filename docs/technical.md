@@ -212,7 +212,7 @@ Pelway のツール実行系（MCP サーバー、ツール中継の実行部。
 
 ### AI発言の出口検査（reply-guard）（提案）
 
-AI社員（Bot）が生成した発言の本文は、チャンネルへ保存・配信する前にサーバー側の発言パイプラインで検査し、異常な内容を検出したら止めます。出典は CircleChat（tashfeenahmed/circlechat）の reply-guard（サーバー側で、エラー出力・ツール呼び出しのJSON・トークン漏れ・繰り返しを含む返信を拒否する仕組み。[docs/competitors/circlechat.md](competitors/circlechat.md)「返信の検査」）で、ここではその分類を Pelway の発言モデル（Botの発言はサーバーを通じてチャンネルへ配信される）へ翻案して採用します。この節は検査の対象・検出時の扱い・適用範囲の規則のみを定め、実装と網羅的なパターン辞書は対象外です。
+AI Bot が生成した発言の本文は、チャンネルへ保存・配信する前にサーバー側の発言パイプラインで検査し、異常な内容を検出したら止めます。出典は CircleChat（tashfeenahmed/circlechat）の reply-guard（サーバー側で、エラー出力・ツール呼び出しのJSON・トークン漏れ・繰り返しを含む返信を拒否する仕組み。[docs/competitors/circlechat.md](competitors/circlechat.md)「返信の検査」）で、ここではその分類を Pelway の発言モデル（Botの発言はサーバーを通じてチャンネルへ配信される）へ翻案して採用します。この節は検査の対象・検出時の扱い・適用範囲の規則のみを定め、実装と網羅的なパターン辞書は対象外です。
 
 **検査の位置（発言パイプラインでの出口）**:
 

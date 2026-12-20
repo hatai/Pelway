@@ -43,7 +43,7 @@ scripts/tests/judge/<wording pin の名前>/
 
 ## 最初の対象
 
-`egress-host-docs`（Issue #401 の出どころ、PR #377 の指摘）を最初の 1 本にする。rubric は Issue #205 の受け入れ条件から作り、参照例は今の `docs/technical.md` の該当節（pass）と、許可先の管理方法を食い違わせた改変（fail）から始める。
+`egress-host-docs`（Issue #401 の出どころ、PR #377 の指摘。旧 wording pin は廃止済みだが、最初の judge の題材として残す）を最初の 1 本にする。rubric は Issue #205 の受け入れ条件から作り、参照例は今の `docs/technical.md` の該当節（pass）と、許可先の管理方法を食い違わせた改変（fail）から始める。
 
 ## hatai に確認する点
 

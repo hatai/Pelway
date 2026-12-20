@@ -6,19 +6,21 @@
 
 ## ツール構成と採否
 
+ツールのバージョンはすべて `mise.toml` を単一の管理元とする（ここには版番号を複写しない）。
+
 | ツール | 役割 | このリポジトリでの採否 |
 |---|---|---|
 | [mise](https://mise.jdx.dev) | 言語・ツール・環境変数の管理 | 採用。`mise.toml` がバージョンの単一管理元。グローバル設定（`mise use -g`）は使わない |
-| Rust（rustc / cargo / rustfmt / clippy） | 言語とビルド | 採用。mise 経由で 1.99.1 を固定し、`components` に rustfmt・clippy を明示する。`rust-toolchain.toml` は置かない（バージョン宣言を mise.toml に一本化するため） |
+| Rust（rustc / cargo / rustfmt / clippy） | 言語とビルド | 採用。`mise.toml` の `rust` 定義で固定し、`components` に rustfmt・clippy 等を明示する。`rust-toolchain.toml` は置かない（バージョン宣言を `mise.toml` に一本化するため） |
 | [mr boxington](https://mr-boxington.jdx.dev)（`mbx`） | Cargo ビルドの共有キャッシュ | 採用。`mise.toml` の `wrappers.cargo`（`command = "mbx"`）で cargo をラップし、ローカルでも CI でも常に mbx を通す（`rust` の `mr_boxington = true` も併記してあるが、`wrappers.cargo` が優先する）。ローカルキャッシュのみで、リモートキャッシュは設定しない |
 | [hk](https://hk.jdx.dev) | git hook の管理 | 採用。`hk.pkl` に手順を定義し、フックはリポジトリローカルの Git 設定にインストール |
-| [typos](https://github.com/crate-ci/typos) | スペルチェッカ | 採用。`hk.pkl` の `Builtins.typos` ステップ（pre-commit と `hk check --all`＝CI で実行）。ツールは mise で 1.52.0 に固定し、除外は `typos.toml` に置く |
+| [typos](https://github.com/crate-ci/typos) | スペルチェッカ | 採用。`hk.pkl` の `Builtins.typos` ステップ（pre-commit と `hk check --all`＝CI で実行）。除外は `typos.toml` に置く |
 | [fnox](https://fnox.jdx.dev) | シークレットの管理 | 採用。`fnox.toml` にはシークレットの名前と秘密を含まないテンプレートだけを置く |
-| [pitchfork](https://pitchfork.jdx.dev) | ローカル開発用プロセスマネージャー | 採用。`pitchfork.toml` に AI 開発チームの見張り役 `agent-watch` を定義する。ツールは mise で固定 |
-| [cargo-deny](https://embarkstudios.github.io/cargo-deny/) | 依存クレートの脆弱性（RustSec）・ライセンス・重複・取得元の検査 | 採用。`mise.toml` で 0.22.3 を固定し、ポリシーは `deny.toml` に置く。`verify-static`（CI の static ジョブ）で実行 |
-| Node・[bun](https://bun.sh) | `client/`（Electron と Octane の画面。ADR 0014）の開発の道具 | 採用。`mise.toml` で Node 26.15.1（LTS）と bun 1.4.5 を固定する。依存の入れ方・整形・lint・型検査・試験は `client/README.md`。`client:verify` タスク（`verify-static`・CI の static ジョブ）で実行 |
-| [shellcheck](https://github.com/koalaman/shellcheck) | シェルスクリプトの静的検査 | 採用。`mise.toml` で 0.11.0 を固定し、`shellcheck` タスク（`verify-static`・CI の static ジョブ）が `scripts/` 以下で 1 行目が `#!` で始まり `bash` か `sh` を含むファイル全部を検査する。demo-check 一式（`scripts/demo-check/*.sh`）は severity 既定、それ以外は `--severity=warning`（info・style 級は対象外。Issue #265・#621） |
-| [yq](https://github.com/mikefarah/yq) | YAML parser | 採用。workflow 配線テストが step object を構造的に確かめるために `mise.toml` で 4.54.3 を固定する。actions.lock の照合自体は arbitre が担う |
+| [pitchfork](https://pitchfork.jdx.dev) | ローカル開発用プロセスマネージャー | 採用。`pitchfork.toml` に AI 開発チームの見張り役 `agent-watch` を定義する |
+| [cargo-deny](https://embarkstudios.github.io/cargo-deny/) | 依存クレートの脆弱性（RustSec）・ライセンス・重複・取得元の検査 | 採用。ポリシーは `deny.toml` / `deny-warn.toml` に置き、`verify-static`（CI の static ジョブ）で実行 |
+| Node・[bun](https://bun.sh) | `client/`（Electron と Octane の画面。ADR 0014）の開発の道具 | 採用。依存の入れ方・整形・lint・型検査・試験は `client/README.md`。`client:verify` タスク（`verify-static`・CI の static ジョブ）で実行 |
+| [shellcheck](https://github.com/koalaman/shellcheck) | シェルスクリプトの静的検査 | 採用。`shellcheck` タスク（`verify-static`・CI の static ジョブ）が `scripts/` 以下で 1 行目が `#!` で始まり `bash` か `sh` を含むファイル全部を検査する。demo-check 一式（`scripts/demo-check/*.sh`）は severity 既定、それ以外は `--severity=warning`（info・style 級は対象外。Issue #265・#621） |
+| [yq](https://github.com/mikefarah/yq) | YAML parser | 採用。workflow 配線テストが step object を構造的に確かめるために使う。actions.lock の照合自体は jactionlint が担う |
 
 ## セットアップ手順（初回）
 
@@ -76,29 +78,11 @@ mise run env-check -- collaborator       # 人間の共同開発者が始める�
 
 ## 日常のタスク（mise tasks）
 
-| コマンド | 内容 |
-|---|---|
-| `mise run fmt` | `cargo fmt --all`（整形） |
-| `mise run fmt-check` | 整形済みかの検査のみ |
-| `mise run check` | `cargo check --workspace --all-targets --locked` |
-| `mise run clippy` | `cargo clippy --workspace --all-targets --locked -- -D warnings` |
-| `mise run test` | 通常テストを cargo-nextest（workspace＋pelway-gateway all-features）で実行し、doctest を `cargo test --doc --workspace --locked` で実行する |
-| `mise run build` | `cargo build --workspace --locked` |
-| `mise run fetch` | 依存クレートの取得（`cargo fetch --locked`）。ビルド前に取得を済ませる |
-| `mise run toolchain-check` | rustc / cargo / rustfmt / clippy / llvm-tools の存在とバージョン確認（rustfmt・clippy を含まない最小構成だと失敗する）。加えて `mise.toml` の rust の `components` の名前が `rustup component list --installed` の名前（`-<target>` を除く）と一致するかを照合し、ずれた名前を出して失敗する |
-| `mise run hk-validate` / `hk-check` | `hk.pkl` の検証 / リポジトリ全体の読み取り専用検査（cargo を伴わないステップだけ。cargo を伴う検査は `fmt-check` / `clippy` が担当する） |
-| `mise run fnox-check` | `fnox list`（定義の一覧確認。秘密値の取得・表示はしない） |
-| `mise run env-check -- <fleet または sandbox> <dev または review または qa>` / `mise run env-check -- collaborator` | `.env.schema` の環境契約にもとづく preflight。不足項目の名前だけを出し、不足時は終了コード 1。`verify` には含めない |
-| `mise run pitchfork-check` | pitchfork のバージョン確認と、`pitchfork.toml` に `agent-watch` が定義されていることの確認 |
-| `mise run conductor-rebuild -- --from <旧指揮役のスレッド ID> --to <新指揮役のスレッド ID>` | 指揮役を立て直す（新指揮役は MCP の `t3_thread_launch` で main の専用 worktree に立ててから `--to` に渡す。`docs/agents/conductor-context.md` の「恒久交代」）。hatai がホストの本体 checkout で実行する（worktree からは止まる） |
-| `mise run deny-check` | `cargo deny check`（依存クレートの検査。`verify-static` に含まれる。設定は `deny.toml`（ゲート）と `deny-warn.toml`（unmaintained / unsound の警告表示）） |
-| `mise run actions-lock-check` | `scripts/actions-lock-check.sh`（workflow の `uses:` と `.github/workflows/actions.lock` の照合。`verify-static` に含まれる） |
-| `mise run shellcheck` | `scripts/shellcheck.sh`（`scripts/` 以下の bash・sh のスクリプト全部の静的検査。`scripts/demo-check/*.sh` は severity 既定、それ以外は `--severity=warning`。指摘 0 件で通り、検査したファイルの数を出す。`verify-static` に含まれる） |
-| `mise run demo-check` | デモ受入前の 4 段階検査（`scripts/demo-check/run.sh`。受入は引数なしの全段階実行だけ有効。canary 段階は成果物が無いと未検証で失敗するため、製品をビルドしたあとに実行する） |
-| `mise run demo-check-selftest` | demo-check の自己テスト（`script-test` 経由で `verify-test` にも含まれる） |
-| `mise run verify-lint` / `verify-test` / `verify-static` | 検査の 3 グループ（cargo でコンパイルするのは `verify-lint` と `verify-test` の 2 つだけ） |
-| `mise run verify` | 上記 3 グループの一括確認（`scripts/agent-verify-run` が 3 グループを並列に実行し、すべて通ったときだけ印を残す。下の「agent-gh の push の門」） |
-| `mise exec -- hk fix` | 修正の適用（ワークツリー。ステージはしない） |
+定義と説明の正本は `mise.toml`（一覧は `mise tasks` で表示する）。以下は設定ファイルだけでは分かりにくい運用上の要点のみ。
+
+- `mise run verify` は `verify-lint`・`verify-test`・`verify-static` の 3 グループを `scripts/agent-verify-run` 経由で並列実行し、全通過時のみ作業ツリーの印を残す（下の「agent-gh の push の門」）。
+- `mise run env-check -- <fleet|sandbox> <dev|review|qa>`（または `collaborator`）は CI に秘密が無いため `mise run verify` には含めない。
+- 修正の適用は `mise exec -- hk fix`（ワークツリー上で実行し、ステージはしない）。
 
 Cargo 系タスクはすべて `--locked` 付き。`Cargo.lock` が更新を要求する状態（依存追加後の未コミットなど）では失敗する。その場合は依存を意図した変更か確認してコミットすること。
 
