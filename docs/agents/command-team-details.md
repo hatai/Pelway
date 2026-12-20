@@ -221,7 +221,7 @@ scripts/agent-gh dev api -H "Accept: application/vnd.github.raw" 'repos/hatai/Pe
 
    archive 済みの週は、後の rounds で指摘の撤回・反論受理が起きて抽出結果を再実行したときの値が変わっても、履歴を再計算し直さない。ローカル入力との照合では分類（`classifications`・`non_findings`・`escapees`・`non_escapees`）と分類対象の指摘 id を見る。抽出済みの `outcomes` の照合は PR-B で有効になる予定の記述である。どちらかが archived record と違うときは `archive-conflict` を報告し、`--apply` は終了コード 1 で止まる。このときダイジェストは投稿せず、archive-conflict を人に報告する。正本そのものの分類誤りが疑われるときは履歴コメントを編集せず、週・分類・指摘 id を示して人に判断を求める。食い違った outcome を示す記述は PR-B で有効になる予定の記述であり、現行の週次機械記録は outcomes を保存しないため確認できない。
 
-   archive だけが残って digest が投稿されていない週を別 worktree で再開するときは、同じ期間を再抽出して `extract.json` だけを置き、`archive --apply` を実行する。`archive` が `classification.json` を復元したことを確かめてから `review-digest` と投稿に進む。cache の outcomes の写し取りは PR-B で有効になる予定の記述であり、現行では outcomes を持つ週はこの経路で再開できない。既存の `classification.json` がある週は復元で上書きしない。週次機械記録の part だけが途中まで残っている週では、同じ期間の抽出と分類をやり直して `archive --apply` を実行する。撤回や分類のやり直しで内容が変わっていても、欠けた組は正本ではないため、新しい hash の組を最後まで保存して次に進む。出力に `archive-conflict` があるときだけ停止する。
+   archive だけが残って digest が投稿されていない週を別 worktree で再開するときは、同じ期間を再抽出して `extract.json` だけを置き、`archive --apply` を実行する。`archive` が `classification.json` を復元したことを確かめてから `review-digest` と投稿に進む。cache の outcomes の写し取りは PR-B で有効になる予定の記述であり、現行では outcomes を持つ週はこの経路で再開できない。既存の `classification.json` がある週は復元で上書きしない。週次機械記録の part だけが途中まで残っている週では、同じ期間の抽出と分類をやり直して `archive --apply` を実行する。撤回や分類のやり直しで内容が変わっていても、欠けた組は正本ではないため、新しい hash の組を最後まで保存する。手順 4 冒頭と同じく、`archive --apply` の終了コードが 0 で、出力の action が対象週の `archive` または `already-archived` であることを確かめてから次に進む。確かめられないときは停止する。
 
    ```bash
    python3 -I scripts/review-improvement archive --digest-dir .eval-workspace/review-digest --apply

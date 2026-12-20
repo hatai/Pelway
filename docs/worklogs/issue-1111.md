@@ -433,12 +433,24 @@ push の状態: `TMPDIR=/dev/shm mise run verify` は exit 0（`script-test: 107
 
 ## 実装者メモ（digest 側・レビュー対応 round 1）
 
-対象 head: 確定後に記入
+対象 head: 5d452705c665173064dc46429b0376a5686a2a0d
 
 1. 詰まった箇所: なし。codex review 6424931369 の must-fix 7 件はいずれも実在の欠陥で、退行検出のある試験を先に書いてから直した。judge の `cause_prs` が空の試験 fixture を最初に書いたとき、dual 用の分類を汚染した変数から写して fail したため、元の分類ファイルから読み直す形に直した。
 2. 曖昧だった文: must-fix「現行 schema では `outcomes` オブジェクトを必須にし、互換経路を実際の旧抽出に限る」
-3. 仮定と解釈: 「実際の旧抽出」は schema 2 で outcomes を持たない抽出と解釈し、schema 3 では outcomes オブジェクトを必須、schema 2 では outcomes の存在を不正入力として拒否する形に置いた。schema 2 で outcomes を持つ組み合わせは抽出器が生成したことがなく、fail-closed の契約に反する緩さになるため。同じ PR の重複確定は、指標ごとに（種別, PR）で一意化し、候補種別が判定と一致する行を詳細の表示に残すと置いた（`docs/agents/review-outcome-metrics.md` にも明記）。較正の `cause_prs` は、比較前の検証コマンドを足すのではなく、jq の投影から `// []` を外して配列そのものを比較する形に置いた。欠落・`null`・`false` は投影で `null` になり期待側の配列と必ず食い違うため、差分として検出され較正が止まる。必須フィールドの検証と同じ効果を比較そのものに持たせる方が手順が単純になると判断した。
+3. 仮定と解釈: 「実際の旧抽出」は schema 2 で outcomes を持たない抽出と解釈し、schema 3 では outcomes オブジェクトを必須、schema 2 では outcomes の存在を不正入力として拒否する形に置いた。schema 2 で outcomes を持つ組み合わせは抽出器が生成したことがなく、fail-closed の契約に反する緩さになるため。同じ PR の重複確定は、指標ごとに（種別, PR）で一意化し、集計単位は候補ではなく remediation PR であることを `docs/agents/review-outcome-metrics.md` に明記した。重複した判定の原因 PR は round 1 では表示に残る行だけを見ており落ちる筋があったため、round 2 の指摘で重複なく合算する形に直した。較正の `cause_prs` は、比較前の検証コマンドを足すのではなく、jq の投影から `// []` を外して配列そのものを比較する形に置いた。欠落は投影で `null` になり、`null` と `false` はそれぞれそのまま投影に残る。いずれも期待側の配列と必ず食い違うため、差分として検出され較正が止まる。必須フィールドの検証と同じ効果を比較そのものに持たせる方が手順が単純になると判断した。
 4. 足りなかった情報・検証手段: devin の round 1 レビューは投稿されないまま終了したため、指揮役の指示で codex の指摘だけに対応した。devin 側の観点が未確認のままである。
 5. 改善案: `scripts/review-digest` の入力検証はスクリプト横断で「整数かつ bool でない」の形が増えたため、共通のヘルパーに寄せると読みやすい。
+
+使ったスキル: implement-issue, receiving-code-review
+
+## 実装者メモ（digest 側・レビュー対応 round 2）
+
+対象 head: 確定後に記入
+
+1. 詰まった箇所: なし。codex review 6430261222 の must-fix 3 件はいずれも round 1 の修正の残りで、実在の欠陥と確認した。schema 2 の明示的な `null` は `.get()` ではキー不在と区別できないため、キーの有無で検査する形に直した。重複判定の原因は、round 1 で入れた「候補種別が一致する行を残す」選択が judge 確定の原因を落とす筋を自分の fixture で再現して確かめ、重複なく合算する形に直した。
+2. 曖昧だった文: must-fix「集計のキーは維持し、同じ種別に確定した判定の原因を保持する」
+3. 仮定と解釈: 「保持する」は、同じ指標に確定した重複判定の `cause_prs` を重複なく合算して残る 1 件に載せる意味と解釈した。判定ごとに原因が食い違う場合も、いずれも judge が確定した直接の原因であるため双方を残す。異なる原因の重複と、同じ PR が revert・fix-forward の別指標に 1 件ずつ入る場合を別の試験で固定した。docs の記載揃えの nit では、較正の投影で `false` は `null` にならずそのまま残るため、round 1 メモの説明文を実際の jq の動きに合わせた。
+4. 足りなかった情報・検証手段: 作業用の `/tmp/pelway-1140` の worktree が再び /tmp の掃除で消えていた。head は push 済みでロスは無く、`git worktree prune` と再 add で復元した。掃除の対象にならない `~/.cache/agent-sandbox/` 配下に作業場を移した。devin の round 2 レビューはこの対応の時点では未到着である。
+5. 改善案: `implement-issue` の作業場の手順に、/tmp は reboot なしでも掃除されうるため worktree はホーム配下の永続パスに置く一文を足す。
 
 使ったスキル: implement-issue, receiving-code-review

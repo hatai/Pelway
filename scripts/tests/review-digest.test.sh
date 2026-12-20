@@ -194,9 +194,10 @@ write_extract("missing-schema", lambda row: row.pop("schema_version"))
 write_extract("schema3-no-outcomes", lambda row: row.pop("outcomes"))
 write_extract("schema3-null-outcomes", lambda row: row.__setitem__("outcomes", None))
 write_extract("schema2-with-outcomes", lambda row: row.__setitem__("schema_version", 2))
+write_extract("schema2-null-outcomes", lambda row: (row.__setitem__("schema_version", 2), row.__setitem__("outcomes", None)))
 write_extract("small-merged-count", lambda row: row["outcomes"].__setitem__("merged_pr_count", 2))
 PYEXTRACTBAD
-for bad in float-schema missing-schema schema3-no-outcomes schema3-null-outcomes schema2-with-outcomes; do
+for bad in float-schema missing-schema schema3-no-outcomes schema3-null-outcomes schema2-with-outcomes schema2-null-outcomes; do
   python3 -I "$TOOL" --extraction "$ROOT/extract-$bad.json" --classification "$ROOT/classification.json" --classes "$ROOT/classes.md" --prior-classification-dir "$ROOT/prior" >"$ROOT/out-$bad.md" 2>"$ROOT/stderr"; rc=$?
   check "inconsistent extraction ($bad) is rejected with exit 1" test "$rc" -eq 1
 done
@@ -227,6 +228,42 @@ check "same PR confirmed as revert from two candidate types is counted once" bas
 python3 -I "$TOOL" --extraction "$ROOT/extract.json" --classification "$ROOT/classification-uncaused.json" --classes "$ROOT/classes.md" --prior-classification-dir "$ROOT/prior" >"$ROOT/out-uncaused.md" 2>"$ROOT/stderr"; rc=$?
 check "empty judge cause_prs renders unattributed count despite extraction hints" bash -c 'test "$1" -eq 0 && grep -Fq "fix-forward: 2 件（原因 PR 特定 1 件・未特定 1 件）" "$2"' _ "$rc" "$ROOT/out-uncaused.md"
 check "extraction candidate_cause_prs do not create replay case identifiers" bash -c '! grep -q "outcome-fix-forward-pr-905" "$1" && grep -q "outcome-fix-forward-pr-903" "$1"' _ "$ROOT/out-uncaused.md"
+check "unattributed outcome detail line names the missing cause" grep -Fq '[fix-forward PR #904](https://github.com/hatai/Pelway/pull/904) → 原因 PR は未特定' "$ROOT/out-uncaused.md"
+python3 - "$ROOT" <<'PYCAUSEMERGE'
+import json, pathlib, sys
+root = pathlib.Path(sys.argv[1])
+extract = json.loads((root / "extract-dual.json").read_text(encoding="utf-8"))
+base = json.loads((root / "classification-dual.json").read_text(encoding="utf-8"))
+def rewrite(row, edits):
+    for judgment in row["outcome_judgments"]:
+        if judgment["candidate_id"] in edits:
+            judgment.update(edits[judgment["candidate_id"]])
+same = json.loads(json.dumps(base))
+rewrite(same, {
+    "outcome-candidate-revert-pr-901": {"judgment": "fix_forward", "cause_prs": [911], "basis": "revert 候補側でも修正と読め原因は PR #911"},
+    "outcome-candidate-fix-forward-pr-901": {"judgment": "fix_forward", "cause_prs": [], "basis": "修正だが原因は読めない"},
+})
+(root / "classification-same-metric-causes.json").write_text(json.dumps(same, ensure_ascii=False), encoding="utf-8")
+conflict = json.loads(json.dumps(base))
+rewrite(conflict, {
+    "outcome-candidate-revert-pr-901": {"judgment": "fix_forward", "cause_prs": [911], "basis": "revert 候補側では原因は PR #911"},
+    "outcome-candidate-fix-forward-pr-901": {"judgment": "fix_forward", "cause_prs": [912], "basis": "修正候補側では原因は PR #912"},
+})
+(root / "classification-conflicting-causes.json").write_text(json.dumps(conflict, ensure_ascii=False), encoding="utf-8")
+cross = json.loads(json.dumps(base))
+rewrite(cross, {
+    "outcome-candidate-revert-pr-901": {"judgment": "revert", "cause_prs": [900], "basis": "PR #900 への rollback と読める"},
+    "outcome-candidate-fix-forward-pr-901": {"judgment": "fix_forward", "cause_prs": [911], "basis": "別の指標として PR #911 の修正と読める"},
+})
+(root / "classification-cross-metric.json").write_text(json.dumps(cross, ensure_ascii=False), encoding="utf-8")
+PYCAUSEMERGE
+python3 -I "$TOOL" --extraction "$ROOT/extract-dual.json" --classification "$ROOT/classification-same-metric-causes.json" --classes "$ROOT/classes.md" --prior-classification-dir "$ROOT/prior" >"$ROOT/out-same-metric.md" 2>"$ROOT/stderr"; rc=$?
+check "duplicate confirmations in one metric keep judge-confirmed causes" bash -c 'test "$1" -eq 0 && grep -Fq "fix-forward: 3 件（原因 PR 特定 3 件・未特定 0 件）" "$2" && grep -q "outcome-fix-forward-pr-911" "$2"' _ "$rc" "$ROOT/out-same-metric.md"
+check "duplicate confirmations in one metric count the PR once" bash -c 'test "$(grep -c "PR #901\]" "$1")" -eq 1' _ "$ROOT/out-same-metric.md"
+python3 -I "$TOOL" --extraction "$ROOT/extract-dual.json" --classification "$ROOT/classification-conflicting-causes.json" --classes "$ROOT/classes.md" --prior-classification-dir "$ROOT/prior" >"$ROOT/out-conflicting.md" 2>"$ROOT/stderr"; rc=$?
+check "duplicate confirmations with different causes keep every cause" bash -c 'test "$1" -eq 0 && grep -q "outcome-fix-forward-pr-911" "$2" && grep -q "outcome-fix-forward-pr-912" "$2" && grep -Fq "PR #911" "$2" && grep -Fq "PR #912" "$2"' _ "$rc" "$ROOT/out-conflicting.md"
+python3 -I "$TOOL" --extraction "$ROOT/extract-dual.json" --classification "$ROOT/classification-cross-metric.json" --classes "$ROOT/classes.md" --prior-classification-dir "$ROOT/prior" >"$ROOT/out-cross-metric.md" 2>"$ROOT/stderr"; rc=$?
+check "same PR confirmed in two metrics counts once in each" bash -c 'test "$1" -eq 0 && grep -Fq "revert 率: 25.0 / 1,000マージ（revert PR 1 件 / マージ 40 件）" "$2" && grep -Fq "fix-forward: 3 件（原因 PR 特定 3 件・未特定 0 件）" "$2" && grep -Fq "[revert PR #901]" "$2" && grep -Fq "[fix-forward PR #901]" "$2"' _ "$rc" "$ROOT/out-cross-metric.md"
 python3 - "$ROOT" <<'PY'
 import json, pathlib, sys
 root = pathlib.Path(sys.argv[1])
