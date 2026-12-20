@@ -30,3 +30,15 @@
   確かめ方: 同じコメント末尾に購入・契約・権限承認・Automations の設定変更を行っていないことが明記されていることを読む
 
 実装中に verify のログを worktree 内に置いて hk がログ自身を lint する失敗があったが、最終差分の内容に関係しないため筋には残さない。scratchpad を worktree の外に置いて回避した。
+
+## 実装者メモ（round 1）
+
+対象 head: e63e6c9290af429c2470dc6a19b1a66a16b6ff7b
+
+1. 詰まった箇所: 手順 4: Issue コメントを成果物にする条件では red/green の対象をリポジトリ内テストに置けず、marker 付き投稿の有無を red/green 確認に使った。手順 6: verify のログを worktree 内の `.verify-scratch` に置き、hk がログ自体を lint して失敗したため、scratchpad を `/tmp/pelway-1275-devin` に移した。
+2. 曖昧だった文: 「現行構成（Grok Bot 指揮役＋T3 上の見張りジョブ群）と、Linear（Workbench / Linear Code）、Devin Cloud を、outcome ベースで比較評価し、結果をこの Issue に記録する。」（Issue #1275「進め方」）
+3. 仮定と解釈: outcome は機能一覧ではなく、停滞検出から押し直し・マージまで進んだ観測結果と解釈した。外部候補は試用しない制約なので、未測定のセルを残す解釈を選び、機能の有無を推測で埋めなかった。
+4. 足りなかった情報・検証手段: Linear と Devin Cloud の一次資料上の正確な料金、障害時挙動、Linear Code の実権限、Devin Cloud で短命 installation token を更新し続ける配布経路。
+5. 改善案: `.agents/skills/implement-issue/SKILL.md` の「受け入れ条件ごとにテストを先に書く」に「Issue コメントが成果物の調査型では、marker 付き投稿の有無を red/green 確認に使ってよい」と足し、手順 6 に「`<scratchpad>` は worktree の外に置く」と足す。
+
+使ったスキル: implement-issue、ja-text-communication、stop-ai-slop-jp
