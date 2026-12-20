@@ -160,7 +160,7 @@ Issue 本文は、実装担当のエージェントが読んで動く文書で�
 - 否定より到達状態（同スキルの「Leading words」の Negation）: 目的と受け入れ条件は、到達すべき状態で書く。「〜しない」で書くのは、秘密を出さないなどの肯定で言えない守りの条件に限る。「対象外」の見出しは範囲を区切るための例外。
 - 必須 8 見出し・空節・受け入れ条件の箇条書きと検証手段・`GLOSSARY.md` 禁止表記の形式検査は、起票前に同梱ヘルパー `.agents/skills/write-issue/check-issue-body <本文ファイル>`（または標準入力）で確かめる。
 - 写さない（同スキルの「Pruning」の single source of truth と cache）: リポジトリの中で 1 回の参照で引ける事実（決定の中身、設定ファイルの値、`--help` の出力）は、場所を指して本文に写さない。リポジトリの外の成果物は、手順 1 のとおり要素を本文に残す。
-- 成果物の置き場は、パスか、従う命名規則（`docs/worklogs/issue-<N>.md`、`<日付>-<slug>.md` など）を書く。
+- 成果物の置き場は、パスか、従う命名規則（実装担当の implementer-record コメント（round ごとの Issue コメント）、`docs/worklogs/<日付>-<slug>.md` など）を書く。
 - リポジトリ外の設定（ハーネスや sandbox の設定、GitHub の設定）は、設定ファイルのパスか画面の場所と、変更を適用する者（エージェントか人間か）を書く。
 
 #### 受け入れ条件の書き方（このスキルの核）
@@ -211,7 +211,7 @@ Issue 本文は、実装担当のエージェントが読んで動く文書で�
 - 800 行を超えそうなら、起票の時点で分ける。分け方は、追加行の境目（型と契約／HTTP／試験の土台など）で、それぞれ単独でレビューできる単位にする。
   - 子の Issue をそれぞれこのスキルで立て、その子に割り当てた範囲の受け入れ条件だけを書く。親の Issue の「対象外」に子の番号を書く。
   - 着手後に実装担当が超過で止まったときは、split-plan の採否は hatai が決める。指揮役は分析と分割案を作り、hatai が承認した計画を親の Issue に hatai 名義の `<!-- split-plan -->` のコメントで記録する（skill `command-team` の「分割を認めるとき」）。表の受け入れ条件も、この手順 3 の書き方に従う。
-- 運用まわりの Issue（主な変更先が `.agents/skills/`・`docs/agents/`・`docs/superpowers/specs/agent-team.md`・`scripts/` のチームの道具（`agent-gh`・`conductor-*`・`pr-*` など）・`evals/agent-team/` のどれかである Issue）では、見積もりに試験・eval・`scripts/tests/*-docs.test.sh` の文言の存在確認・`docs/worklogs/issue-<N>.md` の行を必ず含める。見積もりが 800 行を超えるなら起票の時点で子 Issue に分けることを必須とし、着手後の `pr-size-exception` を前提にした起票はしない。
+- 運用まわりの Issue（主な変更先が `.agents/skills/`・`docs/agents/`・`docs/superpowers/specs/agent-team.md`・`scripts/` のチームの道具（`agent-gh`・`conductor-*`・`pr-*` など）・`evals/agent-team/` のどれかである Issue）では、見積もりに試験・eval・`scripts/tests/*-docs.test.sh` の文言の存在確認・implementer-record コメントの記録を必ず含める。見積もりが 800 行を超えるなら起票の時点で子 Issue に分けることを必須とし、着手後の `pr-size-exception` を前提にした起票はしない。
 
 ### 5. 未決事項を集める
 

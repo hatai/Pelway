@@ -486,6 +486,7 @@ check "weekly procedure scan references are present (presence check)" bash -c '
   grep -q "候補化と効果測定の記録" docs/agents/command-team-details.md
 '
 check "improve-skills target marker wording is present (presence check)" bash -c 'grep -q "improvement-target" .agents/skills/improve-skills/SKILL.md'
+check "review-improvement implementer-record acceptance wording is present (presence check)" bash -c 'grep -q "この Issue の implementer-record コメント" scripts/review-improvement'
 # 7. 数百件規模でも、週次機械記録・候補本文・証拠コメントは GitHub の本文上限内に分割される。
 run_tool archive --digest-dir "$LARGE" --state-issue 2023 --apply
 rc=$?

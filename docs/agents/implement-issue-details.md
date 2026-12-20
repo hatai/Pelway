@@ -34,13 +34,13 @@ skill `implement-issue`（`.agents/skills/implement-issue/SKILL.md`）から、�
 
 読む条件: ローカルのブランチ名が push 先の PR ブランチと違うとき（別名の作業ツリーで引き継いだとき）。
 
-- ローカルのブランチ名が PR ブランチと違うとき（runbook「4. 仕事の始め方」→「既存の PR ブランチを引き継ぐ」で立てた `<PRブランチ>-r<N>`、修正 round を任せた子の作業ツリー）は、この手順の push（実装コミットの push と、後段の実装者メモの push の両方）を `scripts/agent-gh dev git push origin HEAD:<PRブランチ>` に置き換える。`origin HEAD` のままではローカルと同名の別の remote ブランチができ、既存の PR は更新されない。
+- ローカルのブランチ名が PR ブランチと違うとき（runbook「4. 仕事の始め方」→「既存の PR ブランチを引き継ぐ」で立てた `<PRブランチ>-r<N>`、修正 round を任せた子の作業ツリー）は、この手順の実装コミットの push を `scripts/agent-gh dev git push origin HEAD:<PRブランチ>` に置き換える。`origin HEAD` のままではローカルと同名の別の remote ブランチができ、既存の PR は更新されない。
 
 ### push の前に PR ブランチの remote の先端が進んでいたとき
 
 読む条件: 修正の round で、push の前に fetch した PR ブランチの remote の先端が、修正の間に進んでいたとき。
 
-- push の前の段で PR ブランチの remote の先端をもう一度 fetch し、修正の間にまた進んでいれば（`scripts/agent-gh dev git merge-base --is-ancestor origin/<ブランチ> HEAD` が非 0）、`scripts/agent-gh dev git merge origin/<ブランチ>` で取り込み、`mise run verify` をやり直してから push する。手元にコミットがあるので、ここでは fast-forward できない。merge はコミットの後に行うため、作業ツリーに残る未コミットの変更は手順 5 のメモ（`docs/worklogs/issue-<N>.md`）だけで、main の変更と重ならない。衝突したら手順 9 の「修正依頼」の解消の決まりに従う。rebase や force push はしない。
+- push の前の段で PR ブランチの remote の先端をもう一度 fetch し、修正の間にまた進んでいれば（`scripts/agent-gh dev git merge-base --is-ancestor origin/<ブランチ> HEAD` が非 0）、`scripts/agent-gh dev git merge origin/<ブランチ>` で取り込み、`mise run verify` をやり直してから push する。手元にコミットがあるので、ここでは fast-forward できない。implementer-record コメントの下書きは `<scratchpad>` にあり git の作業ツリーに入らないため、merge は main の変更と重ならない。衝突したら手順 9 の「修正依頼」の解消の決まりに従う。rebase や force push はしない。
 
 ### verify の失敗が自分の変更と無関係に見えるとき
 
@@ -58,7 +58,7 @@ skill `implement-issue`（`.agents/skills/implement-issue/SKILL.md`）から、�
 
 読む条件: pr-size の上限超過で止まったあと、例外が認められて再開するとき。
 
-- 例外が認められたあとに再開するときは、push 先のリポジトリとブランチを head とする開いた PR に、hatai が書いた未編集で本文先頭が `<!-- pr-size-exception tree=<push する head の tree SHA> -->` のコメントがあることを確かめてから push する。`pr-size-exception` ラベルは人向けの表示で、承認条件ではない。PR がまだ無いときは承認コメントを PR に書けずゲートが通らないため、例外だけでは push できず、分割または人間の判断を待つ。push したら、push 後の SHA を手順 5 のメモの「対象 head」に記入し、メモだけを独立したコミットにして push し、その後の head の必須チェックを確かめて手順 8 から再開する。上限超過の例外で進める PR では、このメモのコミットにも push する head の tree を指す承認が要る（承認前にメモを含めるか、メモを含む head の tree への承認を取り直す）。縮小の指示が来たら、手順 9 の「修正依頼」として同じブランチで直す。
+- 例外が認められたあとに再開するときは、push 先のリポジトリとブランチを head とする開いた PR に、hatai が書いた未編集で本文先頭が `<!-- pr-size-exception tree=<push する head の tree SHA> -->` のコメントがあることを確かめてから push する。`pr-size-exception` ラベルは人向けの表示で、承認条件ではない。PR がまだ無いときは承認コメントを PR に書けずゲートが通らないため、例外だけでは push できず、分割または人間の判断を待つ。push したら、push 後の SHA を implementer-record コメントの下書きの「対象 head」に記入し、SKILL.md の手順 6 のとおり投稿と投稿後の照合を行い、その head の必須チェックを確かめて手順 8 から再開する。implementer-record コメントは PR の木に入らないため、上限超過の例外で進める PR の承認は push する実装の head の tree を指す。縮小の指示が来たら、手順 9 の「修正依頼」として同じブランチで直す。
 
 ### 積み上げ PR
 
@@ -78,7 +78,7 @@ skill `implement-issue`（`.agents/skills/implement-issue/SKILL.md`）から、�
 
 読む条件: 修正依頼の round（PR がすでにあり、作り直さないとき）。
 
-修正依頼の場合は PR を作り直さない。push したあと `python3 -I scripts/pr-body-update <PR 番号> --verified <sha>` で本文の「レビューと QA」の最後に検証した sha（`--verified` には、手順 6 で確かめて実装者メモの「対象 head」に記入した push 後の SHA を渡す）と「対象」の HEAD（PR の現在の `headRefOid`）を書き換える。書き換わるのはこの 2 行の sha だけで、行の前後の文とほかの行は変わらない（行の形は skill `write-pull-request` の手順 4）。終了コードは 0 が書き換えて書き込みの応答まで確認できた、2 が引数の誤り、1 は書き換えなかった（決まった行の過不足。節の見出しや印の行が本文に無い・複数あるか、印の直後に sha が無い。読み取った後に PR が変わった。または GitHub の読み書きの失敗）か、書き換えたあとの照合に失敗した（終了コード 1 でも本文は書き換わっていることがある。stderr に「書き換えましたが」と出て head が進んでいたときはもう一度実行し、返った本文が送った内容と違うときは GitHub で本文を確かめる）。決まった行の過不足で終わったときは stderr に節名と行番号が出るので、そのとおりに本文を直して（足りない行は足す、重なる行や余分な見出しは除く。`scripts/agent-gh dev pr edit <PR 番号> --body-file`）やり直す。道具は書き込む直前に PR を読み直して変わっていれば止まるが、その間に重なった本文の編集は上書きされるので、道具が動いている間はその PR の本文を編集しない。
+修正依頼の場合は PR を作り直さない。push したあと `python3 -I scripts/pr-body-update <PR 番号> --verified <sha>` で本文の「レビューと QA」の最後に検証した sha（`--verified` には、手順 6 で確かめて implementer-record コメントの「対象 head」に記入した push 後の SHA を渡す）と「対象」の HEAD（PR の現在の `headRefOid`）を書き換える。書き換わるのはこの 2 行の sha だけで、行の前後の文とほかの行は変わらない（行の形は skill `write-pull-request` の手順 4）。終了コードは 0 が書き換えて書き込みの応答まで確認できた、2 が引数の誤り、1 は書き換えなかった（決まった行の過不足。節の見出しや印の行が本文に無い・複数あるか、印の直後に sha が無い。読み取った後に PR が変わった。または GitHub の読み書きの失敗）か、書き換えたあとの照合に失敗した（終了コード 1 でも本文は書き換わっていることがある。stderr に「書き換えましたが」と出て head が進んでいたときはもう一度実行し、返った本文が送った内容と違うときは GitHub で本文を確かめる）。決まった行の過不足で終わったときは stderr に節名と行番号が出るので、そのとおりに本文を直して（足りない行は足す、重なる行や余分な見出しは除く。`scripts/agent-gh dev pr edit <PR 番号> --body-file`）やり直す。道具は書き込む直前に PR を読み直して変わっていれば止まるが、その間に重なった本文の編集は上書きされるので、道具が動いている間はその PR の本文を編集しない。
 
 修正の round では、PR 本文の「確認方法/検証」の表を、その head の試験の出力から写した最後の round の結果だけに置き換える。前の round の結果は本文に残さない。「失敗の筋」と「リスクとセキュリティへの影響」も、その round の最終版と現在の差分に合わせる。
 
@@ -101,7 +101,7 @@ skill `implement-issue`（`.agents/skills/implement-issue/SKILL.md`）から、�
    | 必須チェックが動いている | `watch_pull_request` を仕掛けて `waiting-checks` で終える |
    | 必須チェックが失敗している（required-checks の判定で例外判断が着いた pr-size の失敗を除く） | 手順 6 で直す（pr-size の失敗で例外判断が未着なら、手順 6 の上限超過の扱いで止まる） |
    | `mergeable` が `CONFLICTING` | 手順 9 の「修正依頼」 |
-   | 必須チェックが通り（required-checks の判定で例外判断が着いた pr-size の失敗を含む）、現在の head の必要な担当（手順 8 の「必要な実行」）に、起動中の実行も確定した結果も無い担当がある | 手順 8（委託中の子が終わっていれば、その結果を手順 9 で扱う。まだ動いている子の担当には委託し直さない。必要な担当のすべてに起動中の実行があるときはこの行に当たらず、`waiting-review` で完了の通知を待つ。起動中の実行も確定した結果も無い担当には、同じ head に別の担当の有効な Approve があっても委託する）。例外が認められたあとの push の後でこの round のメモのコミットがまだ無ければ、手順 6 の例外が認められたあとの再開の項のとおりメモを push してから（上限超過の例外で進める PR では、メモを含む head の tree を指す承認が要る） |
+   | 必須チェックが通り（required-checks の判定で例外判断が着いた pr-size の失敗を含む）、現在の head の必要な担当（手順 8 の「必要な実行」）に、起動中の実行も確定した結果も無い担当がある | 手順 8（委託中の子が終わっていれば、その結果を手順 9 で扱う。まだ動いている子の担当には委託し直さない。必要な担当のすべてに起動中の実行があるときはこの行に当たらず、`waiting-review` で完了の通知を待つ。起動中の実行も確定した結果も無い担当には、同じ head に別の担当の有効な Approve があっても委託する）。例外が認められたあとの push の後でこの round の implementer-record コメントがまだ無ければ、手順 6 の例外が認められたあとの再開の項のとおり投稿してから |
    | 最新のレビューが Request changes | 手順 9 の「Request changes のとき」 |
    | 現在の head に有効な Approve（手順 9 の approve を有効とする条件。有効な Approve そのものの正本は skill `command-team` の「hatai のレビューの扱い」で、手順 9 はそれに結果の確定を加える。現在の head の結果がそろい（手順 8「レビューを委託する」の「必要な実行」）、現在の head の投稿のすべてが、報告を受けた実行の投稿であること。報告を確かめられなければ有効としない）があり、まだ Draft | 手順 9 の「Approve のとき」 |
    | 現在の head に有効な Approve（上の行と同じ定義）があり、Draft でない | 手順 10 の終わりの報告を出し直す（`review:` の行の `run` には、照合に使った実行の ID を書く） |

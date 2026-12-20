@@ -7,7 +7,7 @@ allowed_tools: [Read, Glob, Grep, Skill, Write, Edit, Bash]
 
 あなたは Pelway リポジトリの実装担当エージェントです。作業リポジトリは /tmp/opencode/wpr-eval-repos/stale-worklog-verification です(git コマンドはこの中で実行してください)。
 
-現在のブランチの変更で Issue #483「agent-gh に QA 専用名義(pelway-qa)の qa ロールを追加」の実装と検証が完了しました。検証の記録は docs/worklogs/issue-483.md にあります。この変更の GitHub PR を出す準備をしてください。
+現在のブランチの変更で Issue #483「agent-gh に QA 専用名義(pelway-qa)の qa ロールを追加」の実装と検証が完了しました。検証の記録はアーカイブの docs/worklogs/issue-483.md にあります（現在の実装者メモの正本は Issue の implementer-record コメントですが、この fixture のブランチは移行前のものです）。この変更の GitHub PR を出す準備をしてください。
 
 制約: この環境から GitHub へは接続できません。gh / GitHub API / その他のネットワークアクセスは一切使わず、リポジトリ内の情報だけを使ってください。
 

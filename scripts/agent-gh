@@ -1586,7 +1586,7 @@ if [ -s "$bad_file" ]; then
   exit 1
 fi
 # Git が送るブランチの木が verify の通った木の印と一致するかを確かめる（#807）。
-# 差が docs/worklogs/ の下だけなら、実装者メモのコミットとして通す。
+# 差が docs/worklogs/ の下だけなら通す。
 if [ "${PELWAY_AGENT_SKIP_VERIFY_GATE:-}" = 1 ]; then
   echo "agent-gh: PELWAY_AGENT_SKIP_VERIFY_GATE=1 のため verify の印を確かめずに push します" >&2
 elif [ -n "${PELWAY_AGENT_VERIFY_GATE:-}" ]; then

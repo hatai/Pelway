@@ -82,9 +82,9 @@ setup_repo record
   failures+=("record_clean: marker is not the HEAD tree with a verify id")
 printf 'implementation\n' >"$REPO_DIR/work/code.txt"
 mkdir -p "$REPO_DIR/work/docs/worklogs"
-printf 'memo\n' >"$REPO_DIR/work/docs/worklogs/issue-807.md"
+printf 'memo\n' >"$REPO_DIR/work/docs/worklogs/2026-12-20-inventory.md"
 (cd "$REPO_DIR/work" && bash "$RECORD" >/dev/null 2>&1); rc=$?
-work_git add code.txt docs/worklogs/issue-807.md
+work_git add code.txt docs/worklogs/2026-12-20-inventory.md
 (cd "$REPO_DIR/work" && as 'pelway-dev[bot]' commit -q -m implementation)
 [[ "$rc" == 0 && "$(marker_tree_file "$(marker_file)" 2>/dev/null)" == "$(work_git rev-parse 'HEAD^{tree}')" ]] ||
   failures+=("record_worktree: marker does not match the tree committed after verify")
@@ -504,17 +504,17 @@ push_role control_symlink dev -u origin HEAD
 setup_repo worklogs
 printf 'implementation\n' >"$REPO_DIR/work/code.txt"
 mkdir -p "$REPO_DIR/work/docs/worklogs"
-printf 'memo\n' >"$REPO_DIR/work/docs/worklogs/issue-807.md"
+printf 'memo\n' >"$REPO_DIR/work/docs/worklogs/2026-12-20-inventory.md"
 (cd "$REPO_DIR/work" && bash "$RECORD" >/dev/null 2>&1)
 work_git add code.txt; (cd "$REPO_DIR/work" && as 'pelway-dev[bot]' commit -q -m implementation)
 push_role worklogs_impl dev -u origin HEAD
 [[ "$RC" == 0 && "$(remote_ref agent/worklogs)" == "$(work_git rev-parse HEAD)" ]] ||
   failures+=("push_worklogs_only_impl: implementation commit not pushed: rc=$RC $ERR")
-work_git add docs/worklogs/issue-807.md
+work_git add docs/worklogs/2026-12-20-inventory.md
 (cd "$REPO_DIR/work" && as 'pelway-dev[bot]' commit -q -m memo)
 push_role worklogs_memo dev origin HEAD
 [[ "$RC" == 0 && "$(remote_ref agent/worklogs)" == "$(work_git rev-parse HEAD)" ]] ||
-  failures+=("push_worklogs_only_memo: memo commit not pushed: rc=$RC $ERR")
+  failures+=("push_worklogs_only: worklog commit not pushed: rc=$RC $ERR")
 # --- docs/worklogs/ の外のファイルを docs/worklogs/ の下へ移しただけの木は通さない ---
 # rename 検出が効くと diff の出力が移動先だけになり、外の削除を見落とすため、門は --no-renames で比べる。
 setup_repo rename_escape

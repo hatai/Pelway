@@ -22,7 +22,7 @@ check() {
 
 # 実装担当: 「レビューと QA」には round の履歴を書かず、メモを指す 1 行と最後に検証した sha だけ。
 check implementer_review_qa .agents/skills/implement-issue/SKILL.md \
-  'PR 本文の「レビューと QA」には round の履歴を書かず、実装者メモ（`docs/worklogs/issue-<N>.md`）を指す 1 行と、最後に検証した sha だけを書く' \
+  'PR 本文の「レビューと QA」には round の履歴を書かず、実装者メモ（元の Issue の implementer-record コメント）を指す 1 行と、最後に検証した sha だけを書く' \
   'round の履歴の正本は実装者メモとする'
 
 # 実装担当: 修正の round では「確認方法/検証」の表を最後の round の結果だけに置き換える。
@@ -32,7 +32,7 @@ check implementer_verification_table docs/agents/implement-issue-details.md \
 
 # write-pull-request: 「レビューと QA」の説明が implement-issue と食い違わない。
 check write_pr_review_qa .agents/skills/write-pull-request/SKILL.md \
-  'round の履歴は書かない。実装担当の PR では、実装者メモ（`docs/worklogs/issue-<N>.md`）を指す 1 行と、最後に検証した sha だけを書く(implement-issue 手順 7)'
+  'round の履歴は書かない。実装担当の PR では、実装者メモ（元の Issue の implementer-record コメント）を指す 1 行と、最後に検証した sha だけを書く(implement-issue 手順 7)'
 
 if ((${#failures[@]})); then
   printf 'FAIL: %s\n' "${failures[@]}" >&2

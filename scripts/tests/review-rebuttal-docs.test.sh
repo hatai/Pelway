@@ -100,7 +100,9 @@ check implementer_stop_rows .agents/skills/implement-issue/SKILL.md \
   '撤回の判断は `[rebuttal] review: <レビューの URL>` の形の PR コメントで伝えてもらう必要があることを書くこと'
 check implementer_memo_only_push .agents/skills/implement-issue/SKILL.md \
   '反論だけで直すものが無い round' \
-  '実装者メモのコミットだけを push して head を動かす'
+  '実装の変更が無いため verify・コミット・push・pr-size を新たに行わない' \
+  'head を動かさずに同じ head のレビューを再委託する' \
+  '反論だけで直すものが無い再委託）ごとに 1 つ増やす'
 
 # 指揮役: 正本への参照と、改善ループの材料（改善ループの節は docs/agents/command-team-details.md にある）。
 check conductor_reference .agents/skills/command-team/SKILL.md \
