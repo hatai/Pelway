@@ -37,3 +37,15 @@
 5. 改善案: docs/agents/implement-issue-details.md の「verify の失敗が自分の変更と無関係に見えるとき」に「lock 待ちでは `fuser -v <gitdir>/pelway-verify.lock` で保持者を確かめ、sandbox で `/tmp` の一時ディレクトリが作れないときは `TMPDIR=/dev/shm` で切り分ける」を足す
 
 使ったスキル: implement-issue, write-pull-request, `.agents/skills/diagnosing-bugs`
+
+## 実装者メモ（round 2）
+
+対象 head: dfa47da65301508d3f74388fc155312274815ecd
+
+1. 詰まった箇所: 手順 9: PR #1325（verify の印の廃止）との衝突で、invariants.md が引用する節番号（「8.」か「10.」か）が自動マージ済みの agent-gh.test.sh の実数に依存し、競合ブロックの外を数えてから解消した。round 1 の claude レビューの末尾行は run=1797791358 で委託記録 7892175719 と食い違い、repo にそのコメントは無かった
+2. 曖昧だった文: 「解消後は Request changes と同じ流れで進める（手順 5・6 のやり直し・本文の sha 更新・ラウンドサマリー・手順 8 の再委託）」（.agents/skills/implement-issue/SKILL.md 手順 9「修正依頼（CONFLICTING の解消など、レビュー結果を介さない修正指示）のとき」）
+3. 仮定と解釈: 初回レビュー前の衝突解消も round サマリーに書くと解釈し、同じ head のレビューと同じ round 1 に数えた。decisions.md の issue-807 の行は main 側の削除（#1272 で印の仕組み自体が廃止）に従い、t629u・issue-806 は例外を残さない自分支側を残す解釈を選んだ
+4. 足りなかった情報・検証手段: 外部投入のレビュースレッドで委託記録が hatai 作で投稿される経路と、末尾行の run= がコメント ID と食い違うときの照合の決まりが、実装担当の読む手順書に無かった
+5. 改善案: docs/agents/implement-issue-details.md の「修正依頼の round」に「invariants.md や手順書がテストの節番号を引用するときは、自動マージ後のファイルで実数を数えてから解消する」を足す
+
+使ったスキル: implement-issue
