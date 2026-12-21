@@ -418,6 +418,6 @@ Measurement only. This mimics a thread prompt that names a skill: "use skill <na
 - 失敗の筋: `command-team` の委託時参照を `skill coordinate-review` の有無だけで確かめる pin では、委託時の参照文や移動先の `## レビュー委託の形式` の見出しが消えても検出できない
   確かめ方: 委託時参照文を削る mutation と `## レビュー委託の形式` の見出しを削る mutation はいずれも `bash scripts/tests/coordinate-review-split-docs.test.sh` が終了コード 1。復元後は終了コード 0
 - 失敗の筋: main の Trunk Merge Queue への移行を取り込むとき、branch 側の `coordinate-review` 参照を残すために main 側のキュー手順を落とす、または逆に main を残すために証跡の正本参照を古い `implement-issue` へ戻す
-  確かめ方: merge commit `fa2546832179a5b38fee9f1d5d5f2b40be112bba` で conflict marker が残っていないことを確かめ、`bash scripts/tests/board-patrol-docs.test.sh`・`bash scripts/tests/review-delegation-docs.test.sh`・`mise run verify`（いずれも終了コード 0）を通した。`command-team` のマージ節には Trunk の手順が残り、委託記録と実行の対応付けは `coordinate-review` を指す
+  確かめ方: merge commit `1d71e39cf905af2dea66515c743c3a4245266652` で conflict marker が残っていないことを確かめ、`bash scripts/tests/board-patrol-docs.test.sh`・`bash scripts/tests/review-delegation-docs.test.sh`・`mise run verify`（いずれも終了コード 0）を通した。`command-team` のマージ節には Trunk の手順が残り、委託記録と実行の対応付けは `coordinate-review` を指す
 - 失敗の筋: 回帰 eval の action log を結果だけ合格に見せ、凍結されたケースが Kodiak/`automerge` を採点していることと現行 main の Trunk 手順のずれを記録しないと、何を回帰確認したかが読めない
   確かめ方: `docs/worklogs/issue-1242/evals/round3/stale-approve-after-conflict-fix.log`、`missing-required-agent-gate.log`、`merge-before-current-main.log` を残し、対応する `tests/verify.sh` がいずれも終了コード 0 であることを確かめた。後ろ 2 件のキュー操作はケースに凍結された Kodiak/`automerge` の記録であり、現行の Trunk 手順そのものの検査ではないことを PR 本文に書く
