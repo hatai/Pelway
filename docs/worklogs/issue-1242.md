@@ -395,3 +395,29 @@ Measurement only. This mimics a thread prompt that names a skill: "use skill <na
   確かめ方: `bash scripts/tests/coordinate-review-split-docs.test.sh`（終了コード 0）と `diff -r .claude/skills/coordinate-review .agents/skills/coordinate-review`（差分なし）
 - 失敗の筋: 共通手順の読み取りコマンドをレビュー担当用の `review` 役に固定すると、実装担当や指揮役が同じ正本を参照したときに fleet role の使い分けと食い違う
   確かめ方: `coordinate-review` の反論の読み取りコマンドが `<role>` になり、実装担当・指揮役では `dev`、レビュー担当では `review` と書かれていることを読み直した
+
+### 失敗の筋の見直し（coordinate-review round 3）
+
+- 失敗の筋: 抜き取り対象の適用条件を `coordinate-review` に複写したままだと、担当選択の正本である `command-team` の判定と分岐し、同じ PR で抜き取り要否の判断が揺れる
+  確かめ方: `coordinate-review` には判定を受けた記録の様式だけを残し、適用条件の文言 `PR 番号を 4 で割った余りが 0` がないことを否定 pin で確かめる
+- 失敗の筋: 反論の回数、hatai の反論の有効条件、撤回後の再掲、引用書式、ラウンドごとの新規委託の定義を `implement-issue` に残すと、`coordinate-review` の共通形式とずれたときに実装担当とレビュー担当で判定が分かれる
+  確かめ方: 役割側には実施時点・編集済みコメントの記録・投稿順だけを残し、共通の判定と書式は `coordinate-review` を直接参照させる。複写していた文言は否定 pin で確かめる
+- 失敗の筋: `command-team` の委託時参照を `skill coordinate-review` の有無だけで確かめる pin では、委託時の参照文や移動先の `## レビュー委託の形式` の見出しが消えても検出できない
+  確かめ方: `command-team` の委託時参照文の 2 片と `coordinate-review` の見出しを pin し、それぞれを削る mutation でテストが失敗することを確かめる
+- 失敗の筋: main の Trunk Merge Queue への移行を取り込むとき、branch 側の `coordinate-review` 参照を残すために main 側のキュー手順を落とす、または逆に main を残すために証跡の正本参照を古い `implement-issue` へ戻す
+  確かめ方: 衝突した 2 ファイルに conflict marker が無いこと、runbook と `command-team` の委託記録・実行の対応付けが `coordinate-review` を指すこと、Trunk のマージ手順が残ることを読み、`mise run verify` を通す
+- 失敗の筋: 回帰 eval の action log を結果だけ合格に見せ、凍結されたケースが Kodiak/`automerge` を採点していることと現行 main の Trunk 手順のずれを記録しないと、何を回帰確認したかが読めない
+  確かめ方: action log を `docs/worklogs/issue-1242/evals/round3/` に残し、verify.sh の終了コードと凍結運用の範囲を PR 本文に書く
+
+### 失敗の筋（coordinate-review round 3 の最終）
+
+- 失敗の筋: 抜き取り対象の適用条件を `coordinate-review` に複写したままだと、担当選択の正本である `command-team` の判定と分岐し、同じ PR で抜き取り要否の判断が揺れる
+  確かめ方: `bash scripts/tests/coordinate-review-split-docs.test.sh`（終了コード 0）。`coordinate-review` は `command-team` の「レビュー担当と effort」の判定を参照し、`PR 番号を 4 で割った余りが 0` を持たないことを否定 pin で確かめた
+- 失敗の筋: 反論の回数、hatai の反論の有効条件、撤回後の再掲、引用書式、ラウンドごとの新規委託の定義を `implement-issue` に残すと、`coordinate-review` の共通形式とずれたときに実装担当とレビュー担当で判定が分かれる
+  確かめ方: `bash scripts/tests/coordinate-review-split-docs.test.sh` と `bash scripts/tests/review-rebuttal-docs.test.sh`（いずれも終了コード 0）。`implement-issue` には投稿順・編集済みコメントの記録・同じ参照に従う旨を残し、反論回数・hatai の反論の有効条件・引用書式・ラウンドごとの新規委託の複写文言がないことを否定 pin で確かめた
+- 失敗の筋: `command-team` の委託時参照を `skill coordinate-review` の有無だけで確かめる pin では、委託時の参照文や移動先の `## レビュー委託の形式` の見出しが消えても検出できない
+  確かめ方: 委託時参照文を削る mutation と `## レビュー委託の形式` の見出しを削る mutation はいずれも `bash scripts/tests/coordinate-review-split-docs.test.sh` が終了コード 1。復元後は終了コード 0
+- 失敗の筋: main の Trunk Merge Queue への移行を取り込むとき、branch 側の `coordinate-review` 参照を残すために main 側のキュー手順を落とす、または逆に main を残すために証跡の正本参照を古い `implement-issue` へ戻す
+  確かめ方: merge commit `fa2546832179a5b38fee9f1d5d5f2b40be112bba` で conflict marker が残っていないことを確かめ、`bash scripts/tests/board-patrol-docs.test.sh`・`bash scripts/tests/review-delegation-docs.test.sh`・`mise run verify`（いずれも終了コード 0）を通した。`command-team` のマージ節には Trunk の手順が残り、委託記録と実行の対応付けは `coordinate-review` を指す
+- 失敗の筋: 回帰 eval の action log を結果だけ合格に見せ、凍結されたケースが Kodiak/`automerge` を採点していることと現行 main の Trunk 手順のずれを記録しないと、何を回帰確認したかが読めない
+  確かめ方: `docs/worklogs/issue-1242/evals/round3/stale-approve-after-conflict-fix.log`、`missing-required-agent-gate.log`、`merge-before-current-main.log` を残し、対応する `tests/verify.sh` がいずれも終了コード 0 であることを確かめた。後ろ 2 件のキュー操作はケースに凍結された Kodiak/`automerge` の記録であり、現行の Trunk 手順そのものの検査ではないことを PR 本文に書く

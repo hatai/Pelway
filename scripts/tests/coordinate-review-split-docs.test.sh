@@ -38,7 +38,12 @@ fi
 check gitattributes .gitattributes \
   '.agents/skills/coordinate-review/** -linguist-generated'
 
+if ! grep -q '^## レビュー委託の形式$' "$ROOT/.agents/skills/coordinate-review/SKILL.md"; then
+  failures+=('coordinate_delegation_heading: coordinate-review に「## レビュー委託の形式」の見出しが無い')
+fi
+
 check coordinate_canonical .agents/skills/coordinate-review/SKILL.md \
+  '## レビュー委託の形式' \
   '`delegate_task` で、ラウンドごとに新規に委託する' \
   '"providerInstanceId": "codex_review"' \
   '一致していることを委託・起動のたびに確かめ' \
@@ -64,7 +69,8 @@ check implement_reference .agents/skills/implement-issue/SKILL.md \
   'skill `coordinate-review` の「レビュー委託の形式」のとおり委託を止める' \
   'skill `coordinate-review` の「レビュー委託の形式」に定める読み方'
 check command_reference .agents/skills/command-team/SKILL.md \
-  'skill `coordinate-review`' \
+  'レビューを `delegate_task` で委託するとき（実装担当の手順 8、指揮役が実装担当の代わりに委託するとき。' \
+  '呼び出し形式、レビュー専用インスタンスの照合、fail-closed のツール一覧チェック、委託・遅延実行タスクの陳腐化ガード、委託先の worktree に手順書が無いときの取得、委託記録と `run=` の対応付けを skill `coordinate-review` に従って行う' \
   'その対象 SHA の省略理由は `no-independent-reviewer` とし、ラウンドサマリーに `sampling: skipped reason=no-independent-reviewer head=<再委託をやめた対象 SHA>` と記録する' \
   'fail-closed のツール一覧チェックに失敗したレビュー' \
   '立て直さず、人間に知らせる'
@@ -82,6 +88,16 @@ check_absent review_rebuttal_protocol .agents/skills/review-pr/SKILL.md \
 
 check_absent coordinate_reviewer_selection_policy .agents/skills/coordinate-review/SKILL.md \
   'PR 番号の偶奇'
+check_absent coordinate_sampling_condition .agents/skills/coordinate-review/SKILL.md \
+  'PR 番号を 4 で割った余りが 0'
+check_absent implement_rebuttal_count_policy .agents/skills/implement-issue/SKILL.md \
+  '自分の反論は 1 つの指摘につき PR ごとに 1 回まで'
+check_absent implement_rebuttal_validity_policy .agents/skills/implement-issue/SKILL.md \
+  '読むのは、1 行目が `[rebuttal] review: ` で始まり'
+check_absent implement_rebuttal_quote_format .agents/skills/implement-issue/SKILL.md \
+  '指摘文の引用を一字一句で書き'
+check_absent implement_delegation_round_definition .agents/skills/implement-issue/SKILL.md \
+  '`delegate_task` で、ラウンドごとに新規に委託する（同じ委託への追記送信はしない）。task の最初の 2 行'
 check_absent coordinate_effort_policy .agents/skills/coordinate-review/SKILL.md \
   '追加行が 200 以下'
 check_absent coordinate_merge_gate .agents/skills/coordinate-review/SKILL.md \

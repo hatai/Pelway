@@ -75,24 +75,22 @@ check_absent reviewer_withdrawal_no_exception .agents/skills/review-pr/SKILL.md 
 check_absent implementer_withdrawal_no_exception .agents/skills/implement-issue/SKILL.md \
   'hatai の決定による撤回は再び出さない'
 
-# 実装担当（手順 9）: 反論の根拠・形・回数。
+# 実装担当（手順 9）: 反論の根拠・形・回数は共通形式を参照し、役割側には投稿順を残す。
 check implementer_rebuttal_form .agents/skills/implement-issue/SKILL.md \
-  '根拠は、レビュー担当が head の版を読んで確かめられる事実（head の行、仕組み、出典）に限る' \
-  '反論は 1 つの指摘につき PR ごとに 1 回まで' \
+  '反論の対象と根拠の種類は、skill `coordinate-review` の「反論と撤回の共通形式」に従う' \
+  '自分の反論の回数と、撤回後に再び出された指摘の数え方は、skill `coordinate-review` の「反論と撤回の共通形式」と「撤回の台帳」に従う' \
   '再委託（手順 8）の前に投稿する'
 check rebuttal_common_form .agents/skills/coordinate-review/SKILL.md \
   '[rebuttal] review: <レビューの URL>' \
   '直さずに反論した指摘は「反論した」と書く'
 check implementer_promise_is_not_rebuttal .agents/skills/implement-issue/SKILL.md \
   '「後で直す」と伝えるだけでは反論にならず、その指摘は must-fix のまま残る'
-# 実装担当（手順 9）: hatai の反論は PR のコメントから読み、直さない。根拠が変わって再び出された指摘は
-# 新しい指摘なので、ほかの must-fix と同じく直すか反論する。
+# 実装担当（手順 9）: hatai の反論は PR のコメントから読み、直さない。有効条件と再掲の判定は共通形式を参照する。
 check implementer_hatai_rebuttal .agents/skills/implement-issue/SKILL.md \
   'Request changes の結果を処理するたびに PR のコメントを読んで確かめる' \
+  '読む対象と有効条件、撤回後に再び出された指摘の判定は、skill `coordinate-review` の「反論と撤回の共通形式」と「撤回の台帳」に従う' \
   'hatai の反論が出た指摘は直さない' \
-  '撤回はどの種類（反論による・再判定による・hatai の決定による）でも同じで' \
-  '撤回した指摘の根拠が変わったため再び出した' \
-  'hatai の反論が出た指摘であっても新しい指摘なので、ほかの must-fix と同じく直すか'
+  '再び出された指摘への対応と反論の回数も同じ参照に従う'
 
 # 実装担当: 止まる条件の 2 行と、反論だけで head が動かない round の push。
 check implementer_stop_rows .agents/skills/implement-issue/SKILL.md \

@@ -74,6 +74,8 @@ check protected_path_implement "$SK" \
 check protected_path_review_pr .agents/skills/review-pr/SKILL.md \
   '従う手順は、自分の worktree（main）にあるスキル（スキルが手順として読ませる詳細文書 `docs/agents/implement-issue-details.md`・`docs/agents/investigate-bug-details.md` を含む）と AGENTS.md だけ' \
   '従う手順（AGENTS.md・skill・その詳細文書）は指示に従って GitHub API で main の版を読み'
+check protected_path_dev_environment docs/dev-environment.md \
+  '`.agents/skills/review-pr`・`.agents/skills/security-review`・`.agents/skills/pr-watch`・`.agents/skills/coordinate-review`'
 
 if ((${#failures[@]})); then
   printf 'FAIL: %s\n' "${failures[@]}"
