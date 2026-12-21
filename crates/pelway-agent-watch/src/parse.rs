@@ -161,7 +161,7 @@ mod tests {
 
     #[test]
     fn report_eight_lines() {
-        let text = "issue: #80\npr: https://github.com/hatai/Pelway/pull/81\nreview: 1 → approve\nready: done\nmemo: docs/worklogs/issue-80.md（round 1）\nstate: done\nhead: 0123abc\nnext: なし";
+        let text = "issue: #80\npr: https://github.com/hatai/Pelway/pull/81\nreview: 1 → approve\nready: done\nmemo: https://github.com/hatai/Pelway/issues/80#issuecomment-123456789（round 1）\nstate: done\nhead: 0123abc\nnext: なし";
         assert_eq!(extract_report(text), Some(text.to_string()));
     }
 

@@ -91,6 +91,20 @@ check guard_task_shape_implement .agents/skills/implement-issue/SKILL.md \
   '`Guard:` の行は下の段落で足す' \
   '`task` の値は最初の 2 行だけを示し、下の段落の `Guard:` の行を足してから使う'
 
+# 反論だけの同じ head への再委託では、反論後の投稿だけをガード (b) の成果に数える。
+# 結び付かない投稿は時刻に関係なく止める。いずれも文言の存在確認で、意味はレビューで引用を読んで判定する。
+check guard_same_head_rebuttal_exception .agents/skills/command-team/SKILL.md \
+  '反論だけで直すものが無い round の同じ head への再委託では、(b) の成果に数えるレビューを、最新の有効な `[rebuttal]` の `created_at` より後に投稿されたものに限る' \
+  '有効な `[rebuttal]` は、1 行目が `[rebuttal] review: `、2 行目が `head: <指定 SHA>`、`created_at` と `updated_at` が同じで、投稿者が `pelway-dev[bot]` または `hatai` の PR コメントである' \
+  '有効な `[rebuttal]` が無いときはこの例外を使わない' \
+  'この例外は、`Assigned:` の行の `run=<ID>` が指す委託記録の `created_at` が最新の有効な `[rebuttal]` の `created_at` より後のレビュー委託だけに使う' \
+  'この例外の照合では、レビュー・`[rebuttal]` のコメント・委託記録を REST API（`pulls/<M>/reviews`・`issues/<M>/comments`・`issues/comments/<ID>`）で読む' \
+  '末尾行に `run=` が無いレビューは時刻に関係なく (b) の成果に数える' \
+  'ほかの再委託で前の投稿を無視する根拠にしない'
+check guard_same_head_rebuttal_implement .agents/skills/implement-issue/SKILL.md \
+  '反論だけで直すものが無い round の同じ head への再委託でも `Guard:` の行の形は変えない' \
+  '反論後の投稿だけを (b) の成果に数える例外の条件と確かめ方も、同じ skill `command-team` の陳腐化ガードに従う'
+
 # 実装担当は PR 外の所見を終わりの報告に書き、公開の Issue を立てない。
 check implementer_out_of_scope .agents/skills/implement-issue/SKILL.md \
   'PR 外の所見を受けたら、終わりの報告（指揮役か hatai あて）の `out-of-scope:` の行に書き、公開の Issue は立てない'
@@ -376,6 +390,17 @@ check fail_closed_r8_implement_exceptions .agents/skills/implement-issue/review-
   '承認の採用（`.agents/skills/implement-issue/SKILL.md` の手順 9・10 と skill `command-team`）では `DISMISSED` を数えない'
 check fail_closed_r8_implement_details docs/agents/implement-issue-details.md \
   '起動中の実行も確定した結果も無い担当がある'
+check same_head_rebuttal_resume docs/agents/implement-issue-details.md \
+  '必須チェックが通り、反論だけで直すものが無い round の再委託の準備が済み' \
+  '準備の後にその担当への同じ head の委託記録もその担当の新しい round のレビューの投稿も無い担当がある' \
+  'その担当にだけ同じ head のレビューを再委託する' \
+  '準備の後に委託記録があり実行が動いている担当には委託し直さない' \
+  '`waiting-review` で完了の通知を待つ' \
+  '準備の時刻（implementer-record コメントと `[rebuttal]` コメントのうち後に投稿された方の `created_at`）より後の `submitted_at` のレビューだけを新しい round のレビューの投稿とし' \
+  '準備の時刻より前のレビューは前の round の結果として分ける' \
+  '準備の後の委託記録は、準備の時刻より後の `created_at` の `[review-request] head: <現在の head> to: <担当>` のコメントだけである' \
+  '現在の head を `対象 head:` とする implementer-record コメントがあり' \
+  '2 行目の `head:` が現在の head と同じものがあるときだけである'
 check fail_closed_r8_runbook docs/agents/grokbot-runbook.md \
   'PR 全体の有効な Approve の有無と、担当ごとの起動・報告の状態を、別々に確かめる' \
   '起動中の実行も確定した結果も無い担当があれば（同じ head に別の担当の有効な Approve があっても）'

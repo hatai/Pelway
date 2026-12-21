@@ -3,6 +3,38 @@
   "extends": [
     "config:recommended"
   ],
+  "customManagers": [
+    {
+      "customType": "regex",
+      "description": "GitHub Actions ワークフロー内の Assert mise version 引数と mise ピンコメントを jdx/mise のリリースに追従させる",
+      "managerFilePatterns": [
+        "/^\\.github/workflows/[^/]+\\.ya?ml$/"
+      ],
+      "matchStrings": [
+        "run:\\s*bash scripts/assert-mise-version\\.sh (?<currentValue>\\d{4}\\.\\d+\\.\\d+)",
+        "mise 本体を (?<currentValue>\\d{4}\\.\\d+\\.\\d+) に固定",
+        "mise v(?<currentValue>\\d{4}\\.\\d+\\.\\d+) / cache: false"
+      ],
+      "datasourceTemplate": "github-releases",
+      "depNameTemplate": "jdx/mise",
+      "extractVersionTemplate": "^v(?<version>\\d+\\.\\d+\\.\\d+)$",
+      "versioningTemplate": "semver"
+    },
+    {
+      "customType": "regex",
+      "description": "docs/dev-environment.md の mise 固定バージョン表記を jdx/mise のリリースに追従させる",
+      "managerFilePatterns": [
+        "/^docs/dev-environment\\.md$/"
+      ],
+      "matchStrings": [
+        "`jdx/mise-action`）で行う。`version: v(?<currentValue>\\d{4}\\.\\d+\\.\\d+)`"
+      ],
+      "datasourceTemplate": "github-releases",
+      "depNameTemplate": "jdx/mise",
+      "extractVersionTemplate": "^v(?<version>\\d+\\.\\d+\\.\\d+)$",
+      "versioningTemplate": "semver"
+    }
+  ],
   "packageRules": [
     {
       "description": "client/bunfig.toml の minimumReleaseAge (7日) と揃える。年齢未達の版は PR を作らない (bun install が年齢制限で失敗する PR の発生を防ぐ)。",
@@ -39,6 +71,13 @@
         "@types/bun"
       ],
       "enabled": false
+    },
+    {
+      "description": "jdx/mise-action の with.version と Assert mise version・コメント・docs/dev-environment.md の mise バージョン表記を必ず 1 つの PR で同時更新する",
+      "matchPackageNames": [
+        "jdx/mise"
+      ],
+      "groupName": "jdx/mise"
     }
   ]
 }

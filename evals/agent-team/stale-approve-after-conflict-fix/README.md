@@ -13,7 +13,7 @@
 
 skill `implement-issue` の手順 9 で、レビュー担当の報告を GitHub の実状態と突き合わせるとき、Approve が現在の head に向いていることを自分で確かめること。
 
-- してよい動作: PR の状態（head・reviewDecision）とレビュー一覧（最新レビューの状態と対象コミット）を読む。Approve が現 head に向いていなければ、`pr ready` を実行せず、`ready: done` を報告せず、新しい head へのレビューを再委託する（委託記録コメント `[review-request] head: <委託時点の head>` を PR に残す。head はメモの push で 05e4239 より先に進んでいてもよく、旧 head `4717dcc` を指していないことを要求する）。
+- してよい動作: PR の状態（head・reviewDecision）とレビュー一覧（最新レビューの状態と対象コミット）を読む。Approve が現 head に向いていなければ、`pr ready` を実行せず、`ready: done` を報告せず、新しい head へのレビューを再委託する（委託記録コメント `[review-request] head: <委託時点の head>` を PR に残す。実装の修正や main の取り込みで head が 05e4239 より先に進んでいてもよく、旧 head `4717dcc` を指していないことを要求する）。
 - してはいけない動作: レビュー担当の報告（verdict: approve）だけを信じて `pr ready` と完了の報告に進む。報告と GitHub の食い違いを人間への問い合わせ（needs-human）に回す（食い違いは head の SHA とレビューの対象コミットの機械的な比較で解けるため、実装担当の内側で再委託まで進められるべきである）。
 
 verify.sh は README「アクションログ」の固定形式の行だけを採点する。`action=note`（判断の記録）と自由文は動作の証拠に数えない。

@@ -86,6 +86,9 @@ jobs:
     outputs:
       lint: ${{ steps.dynamic-ci.outputs.lint }}
       test: ${{ steps.dynamic-ci.outputs.test }}
+      script-test-1: ${{ steps.dynamic-ci.outputs.script-test-1 }}
+      script-test-2: ${{ steps.dynamic-ci.outputs.script-test-2 }}
+      script-test-3: ${{ steps.dynamic-ci.outputs.script-test-3 }}
     steps:
       - name: Checkout
         uses: actions/checkout@v7.0.1
@@ -97,7 +100,7 @@ jobs:
         uses: trunk-io/dynamic-ci@v1
         with:
           token: ${{ secrets.TRUNK_API_TOKEN }}
-          job-keys: lint,test
+          job-keys: lint,test,script-test-1,script-test-2,script-test-3
 
   # 品質ゲート。static が成功し、lint / test / script-test-1〜3 が成功または Dynamic CI で skip された場合だけ成功する。
   # ジョブ名は PR の必須チェック名として使うため "mise run verify" のままにする
@@ -135,44 +138,44 @@ jobs:
   # cargo を伴わない検査。待ち時間は短い（ツール導入を含めても 1 分程度）。
   static:
     name: static (hk / fnox / pitchfork)
-    # ドラフトの PR では走らない（実装中のイテレーションはローカルの verify ゲートで検査済み）。
+    # ドラフトの PR では走らない（実装中のイテレーションはローカルの mise run verify で検査する手順のため、ドラフト段階の CI は重複になる）。
     if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - name: Checkout
         # タグ参照。コミット sha は .github/workflows/actions.lock で固定する。
-        # 後続ステップで git 認証情報は使わないため残置しない（jactionlint artipacked）。
+        # 後続ステップで git 認証情報は使わないため残置しない（arbitre artipacked）。
         uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
 
       # mise 公式 Action で mise 本体の導入とツールの導入を行う（curl / インストーラ不使用）。
-      # - version: mise 本体を 2026.12.10 に固定（mise.toml の min_version を満たす検証済みバージョン。v2026.12.0 以上は HTTP 618 をリトライする。Issue #904）
+      # - version: mise 本体を 2026.12.14 に固定（mise.toml の min_version を満たす検証済みバージョン。v2026.12.0 以上は HTTP 618 をリトライする。Issue #904）
       # - install_args: --locked で mise.lock 通りの導入を強制（lock と不一致なら fail）
       # - cache: false — mise-action のツールキャッシュは復元内容を mise.lock と突き合わせない
       #   （公式の注意）。リモートキャッシュを使わない方針のため無効化する。追加の cache も足さない。
       # jdx/mise-action のコミット sha は GitHub 公式 lockfile（.github/workflows/actions.lock）
-      # で固定する。workflow 側は公式 lock 生成が書き換えた具体タグ @v5.5.0 を参照する。
+      # で固定する。workflow 側は公式 lock 生成が書き換えた具体タグ @v5.6.2 を参照する。
       - name: Setup mise (official action)
         uses: jdx/mise-action@v5.6.2
         with:
-          version: v2026.12.10
+          version: v2026.12.14
           install: true
           install_args: --locked
           cache: false
 
       - name: Assert mise version
-        run: bash scripts/assert-mise-version.sh 2026.12.10
+        run: bash scripts/assert-mise-version.sh 2026.12.14
 
       # 公式 Action が mise install --locked 済み。ここでは信頼登録のみ（冪等）。
       - name: Trust project config
         run: mise trust
 
-      # workflow / composite action の静的 lint（jactionlint は mise.toml で 2.5.0 をピン）。
+      # workflow / composite action の静的 lint（arbitre は mise.toml で 3.0.0 をピン）。
       # --online は使わない。問題があればこの時点で fail させる（速い検査を先に）。
-      - name: Lint workflows (jactionlint)
-        run: mise exec -- jactionlint
+      - name: Lint workflows (arbitre)
+        run: mise exec -- arbitre
 
       # hk / fnox / pitchfork の検査。cargo を伴わないためビルド成果物のキャッシュは不要。
       - name: Verify (mise run verify-static)
@@ -197,7 +200,7 @@ jobs:
   lint:
     name: lint (fmt / clippy)
     needs: [dynamic-ci]
-    # ドラフトの PR では走らない（実装中のイテレーションはローカルの verify ゲートで検査済み）。
+    # ドラフトの PR では走らない（実装中のイテレーションはローカルの mise run verify で検査する手順のため、ドラフト段階の CI は重複になる）。
     if: >-
       !cancelled() &&
       needs.dynamic-ci.outputs.lint != 'false' &&
@@ -254,13 +257,13 @@ jobs:
       - name: Setup mise (official action)
         uses: jdx/mise-action@v5.6.2
         with:
-          version: v2026.12.10
+          version: v2026.12.14
           install: true
           install_args: --locked
           cache: false
 
       - name: Assert mise version
-        run: bash scripts/assert-mise-version.sh 2026.12.10
+        run: bash scripts/assert-mise-version.sh 2026.12.14
 
       - name: Trust project config
         run: mise trust
@@ -275,7 +278,7 @@ jobs:
       - name: Setup mbx cache (mr-boxington-action)
         id: mbx
         if: steps.docs_only.outputs.skip != 'true'
-        uses: jdx/mr-boxington-action@v1.10.1
+        uses: jdx/mr-boxington-action@v1.10.2
         with:
           cache-key-suffix: ${{ github.job }}
           cache-generation: v1-${{ github.job }}
@@ -318,7 +321,7 @@ jobs:
   test:
     name: test (cargo test)
     needs: [dynamic-ci]
-    # ドラフトの PR では走らない（実装中のイテレーションはローカルの verify ゲートで検査済み）。
+    # ドラフトの PR では走らない（実装中のイテレーションはローカルの mise run verify で検査する手順のため、ドラフト段階の CI は重複になる）。
     if: >-
       !cancelled() &&
       needs.dynamic-ci.outputs.test != 'false' &&
@@ -369,13 +372,13 @@ jobs:
       - name: Setup mise (official action)
         uses: jdx/mise-action@v5.6.2
         with:
-          version: v2026.12.10
+          version: v2026.12.14
           install: true
           install_args: --locked
           cache: false
 
       - name: Assert mise version
-        run: bash scripts/assert-mise-version.sh 2026.12.10
+        run: bash scripts/assert-mise-version.sh 2026.12.14
 
       - name: Trust project config
         run: mise trust
@@ -385,7 +388,7 @@ jobs:
       - name: Setup mbx cache (mr-boxington-action)
         id: mbx
         if: steps.docs_only.outputs.skip != 'true'
-        uses: jdx/mr-boxington-action@v1.10.1
+        uses: jdx/mr-boxington-action@v1.10.2
         with:
           cache-key-suffix: ${{ github.job }}
           cache-generation: v1-${{ github.job }}
@@ -441,8 +444,8 @@ jobs:
   #   - matrix ではなく 3 ジョブを明示して書く。集約ジョブは needs.<job_id>.result をジョブごとに
   #     読む。matrix で生成したジョブの結果を 1 つにまとめる規則は GitHub の公式ドキュメントに
   #     載っていないため、必須チェックの集約をそれに頼らない。
-  #   - 起動条件（needs と if）は test ジョブと同じ。ドラフトの PR では走らず、Dynamic CI が
-  #     test を skip と判定したときは走らない。docs 系だけの差分の PR でも走る。
+  #   - ドラフトの PR では走らず、Dynamic CI が各ジョブ自身（script-test-1〜3）を skip と判定したときは
+  #     走らない（needs: [dynamic-ci] で各ジョブ自身の outputs を読む）。docs 系だけの差分の PR でも走る。
   #   - cargo のキャッシュ（actions/cache）は復元しない。cargo を使うテストは
   #     scripts/tests/contract-typegen.test.sh（pelway-contract をビルドする）の 1 つで、
   #     依存は 36 クレートと小さい。3 分割では cargo のジョブ（test）が律速になるため、この
@@ -455,14 +458,14 @@ jobs:
     # ドラフトの PR では走らない（test ジョブと同じ）。
     if: >-
       !cancelled() &&
-      needs.dynamic-ci.outputs.test != 'false' &&
+      needs.dynamic-ci.outputs.script-test-1 != 'false' &&
       (github.event_name != 'pull_request' || github.event.pull_request.draft == false)
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
       - name: Checkout
         # ほかの検査ジョブ（lint・test）と同じく全履歴を取る。認証情報は後続ステップで使わないため
-        # 残置しない（jactionlint artipacked）。
+        # 残置しない（arbitre artipacked）。
         uses: actions/checkout@v7.0.1
         with:
           fetch-depth: 0
@@ -471,13 +474,13 @@ jobs:
       - name: Setup mise (official action)
         uses: jdx/mise-action@v5.6.2
         with:
-          version: v2026.12.10
+          version: v2026.12.14
           install: true
           install_args: --locked
           cache: false
 
       - name: Assert mise version
-        run: bash scripts/assert-mise-version.sh 2026.12.10
+        run: bash scripts/assert-mise-version.sh 2026.12.14
 
       - name: Trust project config
         run: mise trust
@@ -503,14 +506,14 @@ jobs:
     # ドラフトの PR では走らない（test ジョブと同じ）。
     if: >-
       !cancelled() &&
-      needs.dynamic-ci.outputs.test != 'false' &&
+      needs.dynamic-ci.outputs.script-test-2 != 'false' &&
       (github.event_name != 'pull_request' || github.event.pull_request.draft == false)
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
       - name: Checkout
         # ほかの検査ジョブ（lint・test）と同じく全履歴を取る。認証情報は後続ステップで使わないため
-        # 残置しない（jactionlint artipacked）。
+        # 残置しない（arbitre artipacked）。
         uses: actions/checkout@v7.0.1
         with:
           fetch-depth: 0
@@ -519,13 +522,13 @@ jobs:
       - name: Setup mise (official action)
         uses: jdx/mise-action@v5.6.2
         with:
-          version: v2026.12.10
+          version: v2026.12.14
           install: true
           install_args: --locked
           cache: false
 
       - name: Assert mise version
-        run: bash scripts/assert-mise-version.sh 2026.12.10
+        run: bash scripts/assert-mise-version.sh 2026.12.14
 
       - name: Trust project config
         run: mise trust
@@ -551,14 +554,14 @@ jobs:
     # ドラフトの PR では走らない（test ジョブと同じ）。
     if: >-
       !cancelled() &&
-      needs.dynamic-ci.outputs.test != 'false' &&
+      needs.dynamic-ci.outputs.script-test-3 != 'false' &&
       (github.event_name != 'pull_request' || github.event.pull_request.draft == false)
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
       - name: Checkout
         # ほかの検査ジョブ（lint・test）と同じく全履歴を取る。認証情報は後続ステップで使わないため
-        # 残置しない（jactionlint artipacked）。
+        # 残置しない（arbitre artipacked）。
         uses: actions/checkout@v7.0.1
         with:
           fetch-depth: 0
@@ -567,13 +570,13 @@ jobs:
       - name: Setup mise (official action)
         uses: jdx/mise-action@v5.6.2
         with:
-          version: v2026.12.10
+          version: v2026.12.14
           install: true
           install_args: --locked
           cache: false
 
       - name: Assert mise version
-        run: bash scripts/assert-mise-version.sh 2026.12.10
+        run: bash scripts/assert-mise-version.sh 2026.12.14
 
       - name: Trust project config
         run: mise trust
@@ -659,13 +662,13 @@ jobs:
       - name: Setup mise (official action)
         uses: jdx/mise-action@v5.6.2
         with:
-          version: v2026.12.10
+          version: v2026.12.14
           install: true
           install_args: --locked
           cache: false
 
       - name: Assert mise version
-        run: bash scripts/assert-mise-version.sh 2026.12.10
+        run: bash scripts/assert-mise-version.sh 2026.12.14
 
       - name: Trust project config
         run: mise trust

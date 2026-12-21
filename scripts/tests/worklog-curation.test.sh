@@ -35,6 +35,7 @@ RB=docs/agents/grokbot-runbook.md
 # 骨格（skill 本文）にも、提案までで正本を直接編集しない禁止が残っていること。
 check cond1_positioning "$CTD" \
   '### 定期キュレーション' \
+  'worklog 群と implementer-record コメント' \
   'レビュー指摘' \
   '候補' \
   '同じ候補プール' \
@@ -48,7 +49,7 @@ check cond1_skeleton_stop "$CT" \
 check cond2_procedure "$RB" \
   '## 12. 作業ログの定期キュレーション' \
   '週 1 回' \
-  'worklog 群' \
+  'worklog 群と implementer-record コメント' \
   '繰り返し' \
   '正本' \
   '長期間動いていない待ち' \

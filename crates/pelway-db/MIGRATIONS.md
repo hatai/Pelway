@@ -30,13 +30,9 @@
   にも実行時の適用にも現れない（`tests/migration_rules.rs` がこの挙動を
   確認する）。ファイル名は発行時の番号を避け、内容と紐づく名前にする
   （例: `deferred/drop-audit-retention.sql`）。
-- **適用の仕組み**: 適用は次のデプロイ（前リリースのコードが環境から消え
-  た後）の最初の PR で、`deferred/` のファイルを `migrations/` の末尾
-  （その時点の最大番号 + 1）へ移動して確定する。移動だけで中身を書き
-  直さない（番号は移動時に付くため、checksum の変更は起きない）。
-- `deferred/` に置いたまま次のデプロイを逃したものは、その次の PR で必ず
-  繰り上げる。`deferred/` に残ったファイルの数だけ「未適用の削除」が
-  あることになり、放置はスキーマとコードの不一致を長引かせる。
+- **適用の仕組み**: 適用は次のデプロイ（前リリースのコードが環境から消えた後）の最初の PR で、`deferred/` のファイルを `migrations/` の末尾（その時点の最大番号 + 1）へ移動し、先頭付近に `-- pelway:deferred-promoted` 行を付けて確定する。
+- 連番の一意性、`deferred/` の非連番命名、テナント表の RLS（`ENABLE`・`FORCE`・表単位の `nullif` ポリシー）、未注釈の破壊的 DDL（`DROP TABLE/COLUMN/INDEX/CONSTRAINT/VIEW/FUNCTION`・`TRUNCATE`・`RENAME`・`ALTER [COLUMN] ... SET NOT NULL/TYPE`。動的 SQL 文字列はレビューで確認）は `tests/migration_rules.rs` が機械検査する。
+- `deferred/` に置いたまま次のデプロイを逃したものは、その次の PR で必ず繰り上げる。
 
 ## 改名の手順
 

@@ -15,11 +15,11 @@ workflows:
         - 'actions/cache@v6.1.0'
         - 'actions/checkout@v7.0.1'
         - 'jdx/mise-action@v5.6.2'
-        - 'jdx/mr-boxington-action@v1.10.1'
+        - 'jdx/mr-boxington-action@v1.10.2'
     '.github/workflows/notify-grokbot.yml': []
     '.github/workflows/pullfrog.yml':
         - 'actions/checkout@v7.0.1'
-        - 'pullfrog/pullfrog@v0.1.190'
+        - 'pullfrog/pullfrog@v0.1.193'
     '.github/workflows/security-scan.yml':
         - 'actions/checkout@v7.0.1'
         - 'jdx/mise-action@v5.6.2'
@@ -27,7 +27,7 @@ workflows:
         - 'actions/cache@v6.1.0'
         - 'actions/checkout@v7.0.1'
         - 'jdx/mise-action@v5.6.2'
-        - 'jdx/mr-boxington-action@v1.10.1'
+        - 'jdx/mr-boxington-action@v1.10.2'
         - 'k1low/octocov-action@v1.5.2'
         - 'trunk-io/analytics-uploader@v3.0.0'
         - 'trunk-io/dynamic-ci@v1'
@@ -57,9 +57,9 @@ dependencies:
         commit: 'sha1-409a78585f16b1cb5a75497118d8054c35839b01'
         owner_id: 216188
         repo_id: 738284564
-    'jdx/mr-boxington-action@v1.10.1':
-        ref: 'v1.10.1'
-        commit: 'sha1-b150db08a5c8bee93ac1dd6a04088a542b425718'
+    'jdx/mr-boxington-action@v1.10.2':
+        ref: 'v1.10.2'
+        commit: 'sha1-fa2438baea736deb5fc7c78eb80d1d1625f34bed'
         owner_id: 216188
         repo_id: 1345301886
     'k1low/gh-setup@5fb38d34ea857e5a942b6fe10f1723e55055f6c0':
@@ -75,9 +75,9 @@ dependencies:
         uses:
             - 'actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3'
             - 'k1low/gh-setup@5fb38d34ea857e5a942b6fe10f1723e55055f6c0'
-    'pullfrog/pullfrog@v0.1.190':
-        ref: 'v0.1.190'
-        commit: 'sha1-9ba30269a58e5bc1a84e247aac5487272d6b06c8'
+    'pullfrog/pullfrog@v0.1.193':
+        ref: 'v0.1.193'
+        commit: 'sha1-4aeccc0c8870c753276f7abe6a646b3cec818780'
         owner_id: 223181266
         repo_id: 1032749534
     'trunk-io/analytics-uploader@v3.0.0':

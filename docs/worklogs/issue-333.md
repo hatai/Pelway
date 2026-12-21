@@ -122,3 +122,149 @@ PR-2 は 1 本で追加 1622 行（`mise run pr-size`）になり上限（800 �
 5. 改善案: `docs/agents/implement-issue-details.md` の「修正依頼の round」に、PR 本文の CI の記述は push 後に check-runs API で確かめてから書くことを書く
 
 使ったスキル: implement-issue、write-pull-request、ja-text-communication
+
+## 失敗の筋（最終、PR-2a2）
+
+実装前の筋の偽サーバーの分と、PR-2a のレビュー round 1（codex・devin・claude）で見つかった筋。追加した否定の試験は、修正前の偽サーバー（PR #891 の head `e49dae40` に入っていた版）では 7 件とも落ちることを確かめた。
+
+- 失敗の筋: 偽のサーバーが Issue 327 の契約（GET は `actor` 必須、POST は合成ヘッダー、`client_msg_id` で冪等、`limit`・`after_seq`）と違う応答をして、後の PR の通信層・画面の試験が誤ったワイヤで通る
+  確かめ方: `client/test/fake-pelway-server.test.ts` の「POST は合成ヘッダーが両方必須で、種別は 4 値のどれか。クエリ actor は要求しない」「受けた要求をメソッド・パス・クエリ・ヘッダー・本文つきで記録する」
+- 失敗の筋: 偽のサーバーが実サーバーより緩く、実サーバーなら 400 になる要求（空白だけの `actor`、u64 でないページ引数、未知のフィールド・不正 JSON の投稿本文）を 200 で通す
+  確かめ方: `fake-pelway-server.test.ts` の「GET はどの経路でも actor が必須（デコードして White_Space を除いたあとに空だと 400）」「ページ引数は u64 として読める 10 進数（先頭に + を 1 つ付けてよい）で、それ以外は 400」「POST の本文は実契約どおり: 未知のフィールド・不正 JSON・型違いは 400 応答。thread_root の省略は null」（試験名は round 5 で変えた名前）
+- 失敗の筋: `thread_root` を保存せず、再投稿の一致判定を本文だけで行うため、実サーバーなら 409 の再投稿を 200 で既存として返す
+  確かめ方: `fake-pelway-server.test.ts` の「thread_root を保存し、同じ投稿者・ID の再投稿は内容がすべて同じときだけ既存を返す」
+- 失敗の筋: エラーの JSON の形とステータス（405・空配列）が実サーバーと違い、通信層がエラーコードや空一覧の処理を誤って検証する
+  確かめ方: `fake-pelway-server.test.ts` の「無いチャンネルは 404、無い workspace のチャンネル一覧は 200 の空配列、経路に無いメソッドは 405」と、各試験が `{"code": "..."}` の本文を照合すること
+
+## 実装者メモ（round 1 / PR-2a2）
+
+対象 head: 94f86a495c665af8c41d5219ab68ba5379d23026
+
+1. 詰まった箇所: 手順 6: 最初の push は pr-size ゲートで止まった（`branch.<名>.gh-merge-base` が無いため base を origin/main として +880 / -18 と数えた）。hatai の決定でホスト側の `.git/config` に `branch.agent/333-client-fake-server.gh-merge-base = agent/333-client-foundation` が設定されてから通った。`mise run pr-size` は base が origin/main なので積み上げ PR ではそのまま使えず、`bash scripts/pr-size.sh --base origin/agent/333-client-foundation` で測った
+2. 曖昧だった文: 「外した偽サーバーとその試験を、round 1 の must-fix への対応（実サーバーに合わせた actor とページ引数の検証、冪等の照合、POST 本文の検証、エラー本文・ステータスの形）を保ったまま足す。」（開発リードの指示 2026-12-15 20:1x JST）
+3. 仮定と解釈: 偽サーバーの GET の解析は実サーバーの `query_param`・`pct_decode` と同じにすることにした（`+` はデコードしない、UTF-8 として無効なら 400）。ただし round 1 の時点では、actor の前後の空白に ECMAScript の `trim()` を使ったこと（実サーバーの `trim()` が除く U+0085 を残し、実サーバーが残す U+FEFF を除く）、先頭の BOM を `TextDecoder` が落とすこと、ページ引数の先頭の `+` を拒めたことの 3 点が実サーバーと違っていた（round 4 のレビューの指摘。round 5 で揃えた）。claude のレビューは `actor=+` を偽サーバーが「空白として通す」例に挙げるが、実サーバーでは `+` は空白にならず空でない actor として 200 になる（`crates/pelway-http/src/lib.rs` の `query_param_decoded` の注釈）ので、実サーバーに合わせて 200 を試験で固定した。`FetchLike` は `@pelway/contracts` に置いたまま（偽サーバーと PR-2b の通信層の両方が使う）
+4. 足りなかった情報・検証手段: 修正前の偽サーバーはこのブランチの歴史に無いため、否定の試験がそれで落ちることは `scripts/red-check e49dae40b3b13990a1e9aae2fb48795e8f516cf1 --keep client/test/fake-pelway-server.test.ts`（PR #891 のレビュー対象の head）で確かめた。`mise run verify` は既定の TMPDIR だと #692 で exit 1 になるため `TMPDIR=/dev/shm` で実行した
+5. 改善案: `.agents/skills/implement-issue/SKILL.md` の手順 6 に「積み上げ PR の新規ブランチの最初の push の前に `branch.<名>.gh-merge-base` が要る。実装担当の sandbox では書けないのでホスト側で設定してもらう」を書く
+
+使ったスキル: implement-issue、write-pull-request、ja-text-communication
+
+## 実装者メモ（round 2 / PR-2a2）
+
+対象 head: f9c152f536196e485e96b23b94e731af81c069f9
+
+1. 詰まった箇所: 手順 9「修正依頼」: 親 PR #891 の新しい head（`ee73bd12`）の取り込みで `client/README.md` と `docs/worklogs/issue-333.md` が競合した。README は親（main）の `packages/core` 行とこの PR の `test` 行を、作業ログは親の実装者メモ round 4 とこの PR の節を、それぞれ両側残した
+2. 曖昧だった文: 「PR-2a2（#1205）は PR-2a の新しい head を merge で取り込む（base は替えない）。」（開発リードの指示 2026-12-15 22:3x JST）
+3. 仮定と解釈: 親の head の取り込みも変更として扱い、この PR にはまだレビューが無いため round 1 の `review: none` の形でラウンドサマリーを投稿した
+4. 足りなかった情報・検証手段: README の構成の表は `bun fmt` が列幅を整えるので、親と子が同じ表を触ると必ず競合になる。このとき親の行と子の行を残してから `bun fmt` で整え直せばよいことが分かった
+5. 改善案: `docs/agents/implement-issue-details.md` の「積み上げ PR」に、親 PR に修正が入ったときに子が親の新しい head を merge で取り込む手順と、そのときのラウンドサマリーの形を書く
+
+使ったスキル: implement-issue、write-pull-request、ja-text-communication
+
+## 実装者メモ（round 3 / PR-2a2）
+
+対象 head: d71b2464fa4d0784f617329b32873617bb2ff2df
+
+1. 詰まった箇所: 手順 9「修正依頼」: 親 PR #891 のマージの後に main（`63cef389`）を merge で取り込んだ。競合は `client/README.md`（main が構成の表の列幅と core・tokens・i18n の行を変え、この PR は test 行に偽サーバーを足した）と `docs/worklogs/issue-333.md`（main の実装者メモ round 5 / PR-2a と、この PR の節とメモが同じ位置への追記）の 2 か所。README は main の表に test 行の変更だけを重ね、作業ログは両側を残して PR-2a のメモを先に置いた。手順 6: pre-push ゲートが止まった。親 PR が base のときにホスト側で設定した `branch.agent/333-client-fake-server.gh-merge-base = agent/333-client-foundation` が残っていて、親ブランチの削除後に base を解決できない（`差分を測れません（base: origin/agent/333-client-foundation）`）。sandbox では `.git/config` に書けない
+2. 曖昧だった文: 「Bring the checked-out branch up to date with `main` using this repository's convention, resolve every conflict while preserving the intent of both sides, and verify the project still builds before pushing.」（利用者の指示 2026-12-18）
+3. 仮定と解釈: PR の base は親 PR のマージで main に替わっていることを GitHub で確かめ、base は変えていない。ゲートを通すための設定の注入や detached HEAD からの push は、このスレッドの決まり（ゲートが止めたら push せず報告する）に従って使わず、ホスト側での設定の削除を頼んだ
+4. 足りなかった情報・検証手段: `target/` が失われていたため、pre-commit フックと verify はフルビルドから走った（verify は 681 秒）
+5. 改善案: `docs/agents/implement-issue-details.md` の「積み上げ PR」に、親 PR のマージ後に子を push するときはホスト側の `branch.<子>.gh-merge-base` を消すことを書く
+
+使ったスキル: implement-issue、ja-text-communication
+
+## 実装者メモ（round 4 / PR-2a2）
+
+対象 head: 49f3eb8cbcee34e350aa0386e8f7790dbf884ed9
+
+1. 詰まった箇所: 手順 9「修正依頼」: main（`d778c55d`。#1182 と #917 のマージ後）を merge で取り込んだ。競合は `client/README.md` の構成の表 1 か所で、main が `packages/tokens/` 行を変え（正本 JSON を CSS 変数に写す変換と生成スクリプト）、この PR は test 行に偽サーバーを足している。main の表に test 行の変更だけを重ねた（前回の解消で test 行に残った余分な空白も直した）。作業中に main が `427ba984`（#1022。文書のみ）へ進んだので、push の前に もう一度 merge した（競合なし）
+2. 曖昧だった文: 「PR #1205 は実装スレッドに main を取り込ませて client/README.md のコンフリクトを解消し、pushさせてください」（濱田さんの承認 2026-12-19 15:23 JST。開発リード経由）
+3. 仮定と解釈: 「取り込むのは作業時点の最新の origin/main」は、push の直前に fetch して main が進んでいれば取り直すことと解釈した。マージコミットの未署名は admin マージ前提で許容されている（濱田さんの 2026-12-18 22:41 JST の決定）ため、履歴は書き換えていない
+4. 足りなかった情報・検証手段: `target/` がまた失われていたため、pre-commit フックと verify はフルビルドから走った（verify は 527 秒）
+5. 改善案: `client/README.md` の構成の表は `bun fmt` が列幅を整えるため、行を 1 つ変えるだけでも表全体が競合する。表を箇条書きに分けるか、表の更新をまとめて行う
+
+使ったスキル: implement-issue、write-pull-request、ja-text-communication
+
+## 失敗の筋の見直し（round 5、PR-2a2）
+
+PR-2a2 のレビュー round 4（head `adc47fe0` に付いた Codex のレビュー 6422244770 と Devin のレビュー 6422310082。どちらも request-changes）が見つけた筋。どれも、実サーバー（`pelway-http` の `serve_with_store` に偽サーバーと同じ seed の保存部を持たせたもの）と偽サーバーに同じ要求を送ると応答が違うことで確かめた（323 要求のうち、修正前の偽サーバーは 49 要求で不一致）。
+
+- 失敗の筋: GET の actor のデコードと前後の空白の除去が、実サーバーより広いところと狭いところがある。U+0085 だけの actor は実サーバーでは空になるので 400 だが 200 で通す。先頭の BOM（U+FEFF）だけの actor は実サーバーでは空でないので 200 になるはずが、400 で拒む
+  確かめ方: `client/test/fake-pelway-server.test.ts` の「GET はどの経路でも actor が必須（デコードして White_Space を除いたあとに空だと 400）」（3 つの GET 経路で `actor=%C2%85` が 400、`actor=%EF%BB%BF` が 200）
+- 失敗の筋: ページ引数を 10 進の数字だけに狭めていて、実サーバーが u64 として読む `limit=+1` を 400 で拒む。実サーバーでは通る要求を、通信層の試験が失敗として扱う
+  確かめ方: 「ページ引数は u64 として読める 10 進数（先頭に + を 1 つ付けてよい）で、それ以外は 400」（`limit`・`after_seq`・`before_seq` の `+` 付きの値と、返るページの内容）
+- 失敗の筋: POST の本文に 64 KiB の上限が無く、実サーバーなら 413 で拒まれる長い本文を保存して 200 を返す。長い本文を送ったクライアントが投稿成功として扱われる
+  確かめ方: 「POST の本文は 64 KiB まで。超えたらヘッダーと本文の検査より先に 413 で拒み、保存しない」（上限ちょうどは 200、1 バイト超は 413、多バイトの本文、保存件数）
+- 失敗の筋: POST の本文の同じフィールドの重複を `JSON.parse` の後の値で上書きして受け、対にならないサロゲートのエスケープも文字列として通す。実サーバーはどちらも 400
+  確かめ方: 「POST の本文に同じフィールドが複数回あるか、対にならないサロゲートのエスケープがあるときは 400 で保存しない」
+- 失敗の筋: 試験の補助関数が成功応答の本文だけを見ていて、偽サーバーが 200 でないステータスを返しても気付かない
+  確かめ方: 補助関数 `seqs()`（ページ取得）と `posted()`（初回投稿と同一内容の再送）がステータス 200 を照合する
+
+## 失敗の筋（round 5 の最終、PR-2a2）
+
+round 4 までの最終版の筋を残し、round 4 のレビューで見つかった筋を足した。試験名は round 5 のもの。
+
+- 失敗の筋: 偽のサーバーが Issue 327 の契約（GET は `actor` 必須、POST は合成ヘッダー、`client_msg_id` で冪等、`limit`・`after_seq`）と違う応答をして、後の PR の通信層・画面の試験が誤ったワイヤで通る
+  確かめ方: `client/test/fake-pelway-server.test.ts` の「POST は合成ヘッダーが両方必須で、種別は 4 値のどれか。クエリ actor は要求しない」「受けた要求をメソッド・パス・クエリ・ヘッダー・本文つきで記録する」
+- 失敗の筋: 偽のサーバーが実サーバーより緩く、実サーバーなら 400 になる要求（空白だけの actor、u64 として読めないページ引数、未知のフィールド・不正 JSON・型違い・同じフィールドの重複・対にならないサロゲートのエスケープを含む投稿本文）を 200 で通す
+  確かめ方: `fake-pelway-server.test.ts` の「GET はどの経路でも actor が必須（デコードして White_Space を除いたあとに空だと 400）」「ページ引数は u64 として読める 10 進数（先頭に + を 1 つ付けてよい）で、それ以外は 400」「POST の本文は実契約どおり: 未知のフィールド・不正 JSON・型違いは 400 応答。thread_root の省略は null」「POST の本文に同じフィールドが複数回あるか、対にならないサロゲートのエスケープがあるときは 400 で保存しない」
+- 失敗の筋: 偽のサーバーが実サーバーより狭く、実サーバーなら 200 になる要求（U+FEFF だけの actor、`limit=+1` のような `+` 付きのページ引数）を 400 で拒む。実サーバーでは通る通信層の試験が失敗する
+  確かめ方: `fake-pelway-server.test.ts` の「GET はどの経路でも actor が必須（デコードして White_Space を除いたあとに空だと 400）」「ページ引数は u64 として読める 10 進数（先頭に + を 1 つ付けてよい）で、それ以外は 400」
+- 失敗の筋: POST の本文に 64 KiB の上限が無く、実サーバーなら 413 で拒まれる長い本文を保存して 200 を返す
+  確かめ方: `fake-pelway-server.test.ts` の「POST の本文は 64 KiB まで。超えたらヘッダーと本文の検査より先に 413 で拒み、保存しない」
+- 失敗の筋: `thread_root` を保存せず、再投稿の一致判定を本文だけで行うため、実サーバーなら 409 の再投稿を 200 で既存として返す
+  確かめ方: `fake-pelway-server.test.ts` の「thread_root を保存し、同じ投稿者・ID の再投稿は内容がすべて同じときだけ既存を返す」
+- 失敗の筋: エラーの JSON の形とステータス（405・404・413・空配列）が実サーバーと違い、通信層がエラーコードや空一覧の処理を誤って検証する
+  確かめ方: `fake-pelway-server.test.ts` の「無いチャンネルは 404、無い workspace のチャンネル一覧は 200 の空配列、経路に無いメソッドは 405」と、各試験が `{"code": "..."}` の本文を照合すること
+- 失敗の筋: 試験の補助関数が成功応答の本文だけを見ていて、偽サーバーが 200 でないステータスを返しても気付かない
+  確かめ方: `fake-pelway-server.test.ts` の補助関数 `seqs()`（ページ取得）と `posted()`（初回投稿と同一内容の再送）がステータス 200 を照合すること
+
+## 実装者メモ（round 5 / PR-2a2）
+
+対象 head: a89d04510fc3caf4442b9e16193a1d8f6ede7656
+
+1. 詰まった箇所: 手順 4: `scripts/red-check` の一時 worktree には `client/node_modules` が無く、`client/bunfig.toml` の preload が読めないため、`cd client && bun test` では試験が 1 件も走らない。リポジトリの最上位から `bun test client/test/fake-pelway-server.test.ts` を走らせた（preload が付かない）。手順 9: round 4 のレビューにはセキュリティ領域（入力の上限）の must-fix があり、止まるところ hatai の決定（PR #1205 のコメント 7863330233）で round 5 の修正に進んだ
+2. 曖昧だった文: 「nit は、`pelway-review` のレビューの nit のうち行頭に `[文書のずれ]` の印があるものだけを一緒に直し、ほかの nit は直さない」（`.agents/skills/implement-issue/SKILL.md` 手順 9「Request changes のとき」）。Devin の nit（`actor=%FF` が 400、`actor=%E3%81%82` が 200 になる試験を足す）には印が無いので試験には足さなかった。2 つの応答は下の 3 の実サーバーとの差分で一致を確かめた
+3. 仮定と解釈: 「偽サーバーが実サーバーと食い違う」という種類の must-fix は PR-2a の round 1 に続いて 2 回目なので、指摘された入力だけを直さず、実サーバーに送る入力の全経路（actor・ページ引数・POST 本文・要求本文の上限）を実サーバーとの差分で比べてから直すことを決めた。差分は、同じ seed の保存部を持つ `pelway-http` の `serve_with_store` に 54 通り 323 要求を送り、状態コードと本文（`message_id`・`created_at` を除く）を偽サーバーと比べる一時的な道具（`target/opencode-logs/` に置いた。コミットしていない）で取った。修正前の head `adc47fe0` の偽サーバーは 49 要求で不一致、修正後は 0。actor の空白の集合は `@pelway/core` の `rust-whitespace.ts` と同じ字面を偽サーバーに置った（index から出ていないため）。413 の判定は `serve` の先頭に置いた（経路・メソッド・ヘッダーの検査より前で、メソッドを問わない）。実サーバーの `read_request` が `route` より先に Content-Length を見るのと同じ位置だから（選ばなかった解釈: POST のハンドラーの中でヘッダー検査の前に置く）。本文はワイヤに乗る形（渡された文字列を UTF-8 で符号化したもの）で扱うことにした。生の対にならないサロゲートは fetch が U+FFFD に置き換えて送る（Bun 1.4.5 の `fetch` で本文のバイト列が `ef bf bd` になることを確かめた。Electron では確かめていない）ので、偽サーバーも同じに置き換えてから検査する。`hasDuplicateKey` はランダムに生成した JSON 40,000 件（同じオブジェクト内の重複を含む 9,400 件）で生成器の期待と一致した（同じく一時的な道具）
+4. 足りなかった情報・検証手段: 偽サーバーと実サーバーの応答を機械的に比べる道具がリポジトリに無い。round 4 の must-fix のうち偽サーバーの応答に関する 4 件（actor・ページ引数・POST 本文の解析・64 KiB 上限）は、その道具があれば round 1 の時点で不一致として現れた
+5. 改善案: `docs/agents/implement-issue-details.md` の「手順 4 の詳細」に、`client/` の試験を `scripts/red-check` に掛けるときはリポジトリの最上位から `bun test <ファイル>` を走らせることを書く。`crates/pelway-http/tests/channels.rs` に、契約の境界値（U+0085 と BOM の actor、`+` 付きの u64、重複フィールド、対にならないサロゲート、64 KiB）の応答を固定する試験を足す
+
+使ったスキル: implement-issue、write-pull-request、ja-text-communication
+
+## 実装者メモ（round 6 / PR-2a2）
+
+対象 head: e8d9d35973a23b5014b2e13e5b38ca19a56828e5
+
+1. 詰まった箇所: 手順 9「修正依頼」: round 5 の修正を push したあと、PR が main と衝突して `mergeable` が `CONFLICTING` になった。濱田さんの承認（2026-12-19 15:23 JST）を開発リードが 19:0x JST に「衝突の解消」として伝えたので、main（`778b10b8f`。#1278・#1179・#1128 のマージ後）を merge で取り込んだ。競合は `client/README.md` の構成の表の 1 か所で、main が `packages/core/` 行に「・入力キー判定」を足し（#1179 のコミット `0d39adf19`。`client/packages/core/src/input.ts` の追加に伴う）、この PR は `test/` 行に偽サーバーを足している。main の表に `test/` 行の変更だけを重ねて両側を残し、`bun fmt` で列幅を整えた。落とした側は無い。push のあと PR は `MERGEABLE` に戻り、head `e8d9d3597` に `pull_request` の workflow の run が作られた（`verify` は run 50475498001。このメモを書いた時点で実行中）。取り込んだあとに main が `58bad52a0`（#866。worklog のみ）へ 1 つ進んだが、この PR と重なるファイルは無く、`git merge-tree` での試しの merge に競合は無い
+2. 曖昧だった文: 「client/README.md 以外にも競合が出たら、解消せずに現状を報告して止まる。」（開発リードの指示 2026-12-19 19:0x JST）。merge を止めたのは `client/README.md` の 1 件だけで、ほかの 20 ファイルは自動でマージされたので、「競合」は自動で解消できなかったファイルだけと解釈して進めた
+3. 仮定と解釈: 表の列幅の違いは `bun fmt` の整形で内容では無いと解釈し、解消結果を word 単位の差分で確かめた（main との差は `test/` 行の「と、偽の Pelway サーバー（`fake-pelway-server.ts`）」だけで、前の head との差は `packages/core/` 行の「・入力キー判定」だけ）。マージコミットの未署名は admin マージ前提で許容されている（濱田さんの 2026-12-18 22:41 JST の決定）ため、履歴は書き換えていない。偽サーバーとその試験は変えていない
+4. 足りなかった情報・検証手段: 衝突しているあいだは GitHub の `pull_request` の workflow が走らなかった（`a89d0451` と `3986692b` には run が 1 件も無く、helper `required-checks` は pending の 2 を返した。解消して push したら run が作られた）ことに、push のあとまで気付かなかった。push の前に `mergeable` を見れば分かった
+5. 改善案: `client/README.md` の構成の表は `bun fmt` が列幅を整えるため、行を 1 つ変えるだけでも表全体が競合する（round 4 にも書いた。この PR で 4 回目）。表を箇条書きに分けるか、表の更新をまとめて行う。`.agents/skills/implement-issue/SKILL.md` の手順 6 の push の前に、`mergeable` が `MERGEABLE` であることを確かめる段を足す
+
+使ったスキル: implement-issue、write-pull-request、ja-text-communication
+
+## 失敗の筋の見直し（round 7、PR-2a2）
+
+- 失敗の筋: POST の 64 KiB 上限の判定が、本文のワイヤへの変換・JSON の解析・要求履歴への保持より後にある。実サーバーは本文を読む前に拒むのに、偽サーバーは上限を超えた本文を解析して履歴に残す
+  確かめ方: `client/test/fake-pelway-server.test.ts` の「POST の本文は 64 KiB まで。超えたら本文を解析も保持もせずに 413 を返し、保存しない」（`JSON.parse` が上限超過の本文で呼ばれないこと、要求履歴に残らないこと）
+- 失敗の筋: 投稿本文の重複キーの走査が、型違いになる入れ子を深さの制限なく再帰的に辿る。64 KiB 以内でも深い入れ子でコールスタックを使い切り、`fetch` が例外で拒否される（実サーバーは 400 の JSON）
+  確かめ方: `fake-pelway-server.test.ts` の「POST の本文の値が入れ子（オブジェクトや配列）なら 400 で保存しない。64 KiB までの深い入れ子でも fetch は例外にならない」
+
+## 失敗の筋（round 7 の最終、PR-2a2）
+
+round 5 の最終から変わった 2 件だけを書く。ほかの筋は「失敗の筋（round 5 の最終、PR-2a2）」と同じ。
+- 失敗の筋: POST の本文の 64 KiB 上限の判定が本文の処理より後ろにあり、実サーバーなら読まずに 413 で拒まれる長い本文を解析して要求履歴に保持する
+  確かめ方: `fake-pelway-server.test.ts` の「POST の本文は 64 KiB まで。超えたら本文を解析も保持もせずに 413 を返し、保存しない」
+- 失敗の筋: 偽のサーバーが投稿本文の入れ子を再帰的に走査し、深い入れ子でコールスタックを使い切って `fetch` を例外にする。実サーバーは型違いの 400 を返す
+  確かめ方: `fake-pelway-server.test.ts` の「POST の本文の値が入れ子（オブジェクトや配列）なら 400 で保存しない。64 KiB までの深い入れ子でも fetch は例外にならない」
+
+## 実装者メモ（round 7 / PR-2a2）
+
+対象 head: 2dead9ace953e1e4f84a06efff239ad445f0820c
+
+1. 詰まった箇所: 手順 9「Request changes のとき」: round 5 のレビュー（head `c5374731` に付いた Codex のレビュー 6423225538 と Devin のレビュー 6423049311）にはセキュリティ領域（入力の上限・リソース枯渇）の must-fix があり、止まるところ hatai の決定（PR #1205 のコメント 7867047311）で round 6 の修正に進んだ。手順 6: `mise run verify` が 2 回止まった。1 回目は `client:type-ratchet`（`scanPostBody` の `[0].length` が undefined になり得る TS2532。`?? 0` を戻した）。2 回目は `deny-check` が RustSec の advisory DB を取得できなかったこと（github.com の 443 番ポートへの接続失敗。差分には触れていない部分）。3 回目に通った。pr-size の上限まで残り 66 行（+734 / -13 に対する上限 800）しか無かったので、作業ログの「失敗の筋（round 7 の最終）」は変わった 2 件だけを書いた
+2. 曖昧だった文: 「上限超過時は本文を解析・保持せずに 413 を返すようにし、その経路も試験で確かめてください。」（Codex のレビュー 6423225538 の must-fix）。バイト長を数えるまで上限を超えたかは分からないので、バイト列を作らず超えた時点で打ち切る長さの計算だけを先に行い、ワイヤへの変換・`JSON.parse`・要求履歴への保持はその後に行わない、と解釈した（選ばなかった解釈: `TextEncoder` で一度バイト列にしてから長さを見る）
+3. 仮定と解釈: 「入力の上限」の must-fix は round 4 に続いて 2 回目なので、本文を扱う経路（ワイヤへの変換・解析・保持・経路の処理）のすべてで上限の判定が先に来ることを決めて直した。判定は `fetch` の先頭の 1 か所だけで、上限を超えた要求は応答差し替え（`responder`）にも渡さず要求履歴にも残さない。重複キーの走査は再帰をやめ、契約の `PostMessageRequest` と同じ形（先頭のオブジェクトの直下の値が文字列か null）だけを見て、値が入れ子なら 400 にした。実サーバー（`pelway-http` の `serve_with_store`）との差分（一時的な道具で、コミットしていない）は 340 要求のうち 338 要求が一致した。深い入れ子は修正前の偽サーバーでは `fetch` が `RangeError` で拒否され（3 要求）、実サーバーは 400 だった。残る 2 要求は、実サーバーがフィールド順の配列 `["c-1","本文",null]` を 200 で受け付けるのに対して偽サーバーは 400 にする点（serde_json が構造体を配列からも読むため）。契約の型はオブジェクトで通信層は配列を送らないことと、受け付けるようにすると pr-size の上限を超えることから、偽サーバーには入れていない
+4. 足りなかった情報・検証手段: 前の round の差分には配列形式の投稿本文が無かったので、実サーバーが受け付けることにこの round の途中まで気付かなかった。`scanPostBody` はランダムに生成した JSON 60,000 件（重複 17,569 件・入れ子 22,731 件）で、`utf8LengthExceeds` はランダムな文字列と上限の組 160,000 通りで、期待と一致した（同じく一時的な道具）
+5. 改善案: `crates/pelway-contract` の `PostMessageRequest` が配列形式（フィールド順の 3 要素）も受け付けることが意図したものかを確認する（意図でなければ実サーバーの側で拒む。意図なら偽サーバーも同じに受け付ける）。`docs/agents/implement-issue-details.md` の「verify の失敗が自分の変更と無関係に見えるとき」に、`deny-check` の advisory DB の取得失敗は再実行で通るか確かめるだけでよいことを書く
+
+使ったスキル: implement-issue、write-pull-request、ja-text-communication

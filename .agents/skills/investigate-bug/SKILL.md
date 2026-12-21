@@ -1,9 +1,11 @@
 ---
 name: investigate-bug
-description: "Use when a bug, an incident, or a user report arrives and the cause is not yet understood: read the report, check it was not fixed already, gather evidence read-only, find the root cause, and propose the smallest fix. Investigation ends at the report; implementation is handed over to write-issue / implement-issue. Keywords: バグ調査, 原因調査, 根本原因, 再現, investigate, root cause, why does X happen, なぜ〜になる, このバグを見て"
+description: "Internal role instructions. Do not invoke automatically. Use only when the exact skill name investigate-bug appears in the prompt."
 ---
 
 # Investigate Bug
+
+このスキルは役割別スキルである。プロンプトで名前を指されたときだけ使う。名前を指されたら `.agents/skills/investigate-bug/SKILL.md` を読んで適用する。Skill ツールで起動できない、または一覧に見えないランタイムでも、このファイルを読んで適用することが呼び出しの契約である。
 
 バグやインシデントの報告が来たとき、修正へ直行せず、まず理解するための手順。調査は
 「報告の読み取り → 修正済みでないかの確認 → 証拠集め → 根本原因 → 最小の修正案の報告」の

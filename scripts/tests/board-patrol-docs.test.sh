@@ -81,7 +81,12 @@ check cond3_command_team_report_pr docs/agents/command-team-details.md \
 check cond4_implement_issue_review_request .agents/skills/implement-issue/SKILL.md \
   '[review-request] head:'
 check cond4_implement_issue_head .agents/skills/implement-issue/SKILL.md \
-  '対象 head'
+  '対象 head' \
+  'implementer-record コメント' \
+  'memo: <implementer-record コメントの URL>'
+check cond4_runbook_memo_validation docs/agents/grokbot-runbook.md \
+  '行の URL が元の Issue の implementer-record コメントを指し' \
+  '`pelway-dev[bot]` による未編集の投稿'
 
 # 条件5: write-issue — ボードには ready-for-agent を付けたものだけが載る
 # （サブ Issue の例外を含む）、Todo への移動が人間の合図。

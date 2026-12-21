@@ -6,19 +6,21 @@
 
 ## ツール構成と採否
 
+ツールのバージョンはすべて `mise.toml` を単一の管理元とする（ここには版番号を複写しない）。
+
 | ツール | 役割 | このリポジトリでの採否 |
 |---|---|---|
 | [mise](https://mise.jdx.dev) | 言語・ツール・環境変数の管理 | 採用。`mise.toml` がバージョンの単一管理元。グローバル設定（`mise use -g`）は使わない |
-| Rust（rustc / cargo / rustfmt / clippy） | 言語とビルド | 採用。mise 経由で 1.99.1 を固定し、`components` に rustfmt・clippy を明示する。`rust-toolchain.toml` は置かない（バージョン宣言を mise.toml に一本化するため） |
+| Rust（rustc / cargo / rustfmt / clippy） | 言語とビルド | 採用。`mise.toml` の `rust` 定義で固定し、`components` に rustfmt・clippy 等を明示する。`rust-toolchain.toml` は置かない（バージョン宣言を `mise.toml` に一本化するため） |
 | [mr boxington](https://mr-boxington.jdx.dev)（`mbx`） | Cargo ビルドの共有キャッシュ | 採用。`mise.toml` の `wrappers.cargo`（`command = "mbx"`）で cargo をラップし、ローカルでも CI でも常に mbx を通す（`rust` の `mr_boxington = true` も併記してあるが、`wrappers.cargo` が優先する）。ローカルキャッシュのみで、リモートキャッシュは設定しない |
 | [hk](https://hk.jdx.dev) | git hook の管理 | 採用。`hk.pkl` に手順を定義し、フックはリポジトリローカルの Git 設定にインストール |
-| [typos](https://github.com/crate-ci/typos) | スペルチェッカ | 採用。`hk.pkl` の `Builtins.typos` ステップ（pre-commit と `hk check --all`＝CI で実行）。ツールは mise で 1.52.0 に固定し、除外は `typos.toml` に置く |
+| [typos](https://github.com/crate-ci/typos) | スペルチェッカ | 採用。`hk.pkl` の `Builtins.typos` ステップ（pre-commit と `hk check --all`＝CI で実行）。除外は `typos.toml` に置く |
 | [fnox](https://fnox.jdx.dev) | シークレットの管理 | 採用。`fnox.toml` にはシークレットの名前と秘密を含まないテンプレートだけを置く |
-| [pitchfork](https://pitchfork.jdx.dev) | ローカル開発用プロセスマネージャー | 採用。`pitchfork.toml` に AI 開発チームの見張り役 `agent-watch` を定義する。ツールは mise で固定 |
-| [cargo-deny](https://embarkstudios.github.io/cargo-deny/) | 依存クレートの脆弱性（RustSec）・ライセンス・重複・取得元の検査 | 採用。`mise.toml` で 0.22.3 を固定し、ポリシーは `deny.toml` に置く。`verify-static`（CI の static ジョブ）で実行 |
-| Node・[bun](https://bun.sh) | `client/`（Electron と Octane の画面。ADR 0014）の開発の道具 | 採用。`mise.toml` で Node 26.13.1（LTS）と bun 1.4.5 を固定する。依存の入れ方・整形・lint・型検査・試験は `client/README.md`。`client:verify` タスク（`verify-static`・CI の static ジョブ）で実行 |
-| [shellcheck](https://github.com/koalaman/shellcheck) | シェルスクリプトの静的検査 | 採用。`mise.toml` で 0.11.0 を固定し、`shellcheck` タスク（`verify-static`・CI の static ジョブ）が `scripts/` 以下で 1 行目が `#!` で始まり `bash` か `sh` を含むファイル全部を検査する。demo-check 一式（`scripts/demo-check/*.sh`）は severity 既定、それ以外は `--severity=warning`（info・style 級は対象外。Issue #265・#621） |
-| [yq](https://github.com/mikefarah/yq) | YAML parser | 採用。workflow 配線テストが step object を構造的に確かめるために `mise.toml` で 4.54.3 を固定する。actions.lock の照合自体は jactionlint が担う |
+| [pitchfork](https://pitchfork.jdx.dev) | ローカル開発用プロセスマネージャー | 採用。`pitchfork.toml` に AI 開発チームの見張り役 `agent-watch` を定義する |
+| [cargo-deny](https://embarkstudios.github.io/cargo-deny/) | 依存クレートの脆弱性（RustSec）・ライセンス・重複・取得元の検査 | 採用。ポリシーは `deny.toml` / `deny-warn.toml` に置き、`verify-static`（CI の static ジョブ）で実行 |
+| Node・[bun](https://bun.sh) | `client/`（Electron と Octane の画面。ADR 0014）の開発の道具 | 採用。依存の入れ方・整形・lint・型検査・試験は `client/README.md`。`client:verify` タスク（`verify-static`・CI の static ジョブ）で実行 |
+| [shellcheck](https://github.com/koalaman/shellcheck) | シェルスクリプトの静的検査 | 採用。`shellcheck` タスク（`verify-static`・CI の static ジョブ）が `scripts/` 以下で 1 行目が `#!` で始まり `bash` か `sh` を含むファイル全部を検査する。demo-check 一式（`scripts/demo-check/*.sh`）は severity 既定、それ以外は `--severity=warning`（info・style 級は対象外。Issue #265・#621） |
+| [yq](https://github.com/mikefarah/yq) | YAML parser | 採用。workflow 配線テストが step object を構造的に確かめるために使う。actions.lock の照合自体は arbitre が担う |
 
 ## セットアップ手順（初回）
 
@@ -44,41 +46,53 @@ mise bootstrap    # 上の1〜3を順に実行
 - `mise bootstrap` の tools 部分は `[tools]` に加えてグローバル設定のツールも確認対象にする（mise の通常動作）。
 
 - `mise install` と `mise.lock` の生成は `mise.toml` の `[settings] lockfile = true` でこのプロジェクト自身が指定する（ユーザーのグローバル設定に依存しない）。`mise.lock` と `Cargo.lock` はコミット対象。
+- jactionlint 2.x を導入した環境では、arbitre 3.x の初回導入が packslip の pinned signer の不一致で止まることがある。改名は upstream が案内しているため、そのときは `mise packslip forget github.com/jdx/jactionlint` を一度実行してから `mise install --locked` をやり直す。
 - rust のツール定義には `components = ["rustfmt", "clippy", "llvm-tools", "rust-analyzer", "rust-src"]` を明示する（`llvm-tools` は CI のカバレッジ計測が必要とする。`rust-analyzer` と `rust-src` は rust-analyzer-mcp の試行（Issue #1121）のためで、`rust-src` が無いと rust-analyzer は標準ライブラリを読めずに誤りの診断を出す。試行で不採用になったときはこの 2 つを外す）。成分名は rustup が `rustup component list --installed` に出す名前で書く。別名（`llvm-tools-preview`）で書くと、mise が導入済みと判定できず、`mise exec` のたびに rust を入れ直して `mise lock` の一覧を出す。成分の存在は `mise run toolchain-check` で検査する。
 - エディタ等の非対話プロセスからは `mise exec -- cargo build` の形で実行する（mise の shim またはラッパー経由で cargo が解決される）。
 
+## 環境契約と preflight（env-check）
+
+リポジトリの `.env.schema` は、AI 開発チームが作業を始める前に必要な環境項目を宣言した環境契約である。形式は Varlock の env-spec に合わせ、必須項目には `@required`、条件つきの注入元には `@optional` を付け、値そのものが秘密の項目（`PELWAY_AGENT_TOKEN` のトークン値など）には `@sensitive`、token file や fnox 設定ファイルのパスのように秘密を指すだけで秘密そのものではない項目には `@sensitive=false` を付ける。ファイルの存在や gh ログインのような環境変数以外の要件は、`PELWAY_DEV_FNOX_CONFIG_FILE` や `PELWAY_COLLABORATOR_GH_LOGIN` のような論理項目名で宣言し、コメントの `kind` メタデータで確かめ方を指定する。複数のメタデータは空白で区切った `key:value` のコメントに置く。`PELWAY_DEV_APP_ID` などの fnox の項目と `PELWAY_AGENT_TOKEN` などの env プロバイダの項目は、`scripts/agent-gh` が実際に読む名前で宣言する。
+
+preflight は tier（環境の種類）を自動判定しない。利用者が tier を明示し、agent の tier では role（役割）も指定する。実装は bash で、Varlock の CLI には依存しない。不足があれば `missing: <項目名>` の行だけを出力し、終了コード 1 で止まる。秘密値・トークン値・fnox に保存した値は出力しない。fnox の名前は、対応する role の設定ファイルが UTF-8 として読めること（`iconv` がある環境だけで確認）だけで判定し、`fnox get` は呼ばない。fleet の age 鍵は、設定ファイルの中で対象 role の秘密が実際に参照する provider だけを調べる。秘密が provider を指定しないときは、設定の `default_provider`、それも無ければ schema の `provider-names` を使う。対象の秘密が 1 件も設定ファイルに無いときは、鍵の置き場所を決める手掛かりが無いため schema の `provider-names` を使う。環境変数で渡す設定パスは `~` を展開せず実装と同じ字面で扱う。provider が `key_file` を持てばそのパス（相対パスは fnox 設定ファイルからのパス）、持たなければ fnox の既定（`$XDG_CONFIG_HOME/fnox/age.txt`、未設定または相対パスなら `~/.config/fnox/age.txt`）を使う。age 鍵ファイルは通常ファイルとして読み取り可能なことだけを見る。preflight は fnox のグローバル設定を読み込んでマージしない。age 鍵の provider 解決は、setup が作るような `[providers.<名前>]`・`[secrets]`・`[secrets.<名前>]` の単純な代入を読むもので、fnox 本体の TOML 解釈を再実装するものではない。
+
+sandbox では AI 開発チームの role の契約を env プロバイダに固定する。`PELWAY_AGENT_TOKEN_PROVIDER=env` を明示し、注入元は `PELWAY_AGENT_TOKEN_FILE`（mode 0600 の通常ファイル）か `PELWAY_AGENT_TOKEN` のどちらか一方にする。両方の指定は不足として扱う。preflight は token file の中身を読まず、symlink でない通常ファイル・読み取り可・mode 0600・1 バイトから 4096 バイトの範囲だけを見る。token file のパスも `~` を展開せず agent-gh と同じ字面で扱う。fnox 設定ファイルは sandbox の代替にしない。注入トークンが対象 role の App のものかは、preflight ではなく `scripts/agent-gh` が GraphQL viewer で確かめる。
+
+```bash
+mise run env-check -- fleet dev          # 専用マシンで実装担当を始める前
+mise run env-check -- fleet review       # 専用マシンでレビュー担当を始める前
+mise run env-check -- fleet qa           # 専用マシンで QA 担当を始める前
+mise run env-check -- sandbox dev        # sandbox で実装担当を始める前
+mise run env-check -- collaborator       # 人間の共同開発者が始める前
+```
+
+| tier | 対象 | セットアップ |
+|---|---|---|
+| `fleet` | 専用マシン | dev / review は `scripts/setup/agent-accounts.sh` で fnox 設定と age 鍵を作る。QA は「QA 担当の GitHub App（pelway-qa）」の手順で `~/.config/pelway-agent-qa/fnox.toml` と age 鍵を作り、QA を呼ぶ環境では `PELWAY_AGENT_FNOX_CONFIG` にその fnox 設定のパスを渡す |
+| `sandbox` | Daytona・VM Bridge・Devin Cloud など | role に対応する GitHub App の短命 installation token を配布側で用意し、`PELWAY_AGENT_TOKEN_PROVIDER=env` と `PELWAY_AGENT_TOKEN_FILE`（主形式）または `PELWAY_AGENT_TOKEN` を渡す。preflight は値を出力せず、直接注入の token は空白が無いこと、token file は metadata だけを見る |
+| `collaborator` | 人間の共同開発者 | `gh auth login` で自分の GitHub アカウントにログインする。preflight は `gh auth status --hostname github.com` の成否だけを見て、トークンやアカウント情報を表示しない |
+
+この表は preflight の対象ごとのセットアップであり、GitHub への参加経路の線引きを定める表ではない。sandbox 全体ではプラットフォーム自身の GitHub 連携も使えるが、AI 開発チームの role として `scripts/agent-gh` を使う作業を始めるときは、対象 role の注入トークンと env プロバイダの指定が要る。
+
+`env-check` は `mise run verify` に含めない。CI には role ごとの fnox 設定も秘密も無く、verify のたびに失敗するためである。作業を始めるスレッドは、自分の tier と role で個別に実行する。
+
 ## 日常のタスク（mise tasks）
 
-| コマンド | 内容 |
-|---|---|
-| `mise run fmt` | `cargo fmt --all`（整形） |
-| `mise run fmt-check` | 整形済みかの検査のみ |
-| `mise run check` | `cargo check --workspace --all-targets --locked` |
-| `mise run clippy` | `cargo clippy --workspace --all-targets --locked -- -D warnings` |
-| `mise run test` | 通常テストを cargo-nextest（workspace＋pelway-gateway all-features）で実行し、doctest を `cargo test --doc --workspace --locked` で実行する |
-| `mise run build` | `cargo build --workspace --locked` |
-| `mise run fetch` | 依存クレートの取得（`cargo fetch --locked`）。ビルド前に取得を済ませる |
-| `mise run toolchain-check` | rustc / cargo / rustfmt / clippy / llvm-tools の存在とバージョン確認（rustfmt・clippy を含まない最小構成だと失敗する）。加えて `mise.toml` の rust の `components` の名前が `rustup component list --installed` の名前（`-<target>` を除く）と一致するかを照合し、ずれた名前を出して失敗する |
-| `mise run hk-validate` / `hk-check` | `hk.pkl` の検証 / リポジトリ全体の読み取り専用検査（cargo を伴わないステップだけ。cargo を伴う検査は `fmt-check` / `clippy` が担当する） |
-| `mise run fnox-check` | `fnox list`（定義の一覧確認。秘密値の取得・表示はしない） |
-| `mise run pitchfork-check` | pitchfork のバージョン確認と、`pitchfork.toml` に `agent-watch` が定義されていることの確認 |
-| `mise run conductor-rebuild -- --from <旧指揮役のスレッド ID> --to <新指揮役のスレッド ID>` | 指揮役を立て直す（新指揮役は MCP の `t3_thread_launch` で main の専用 worktree に立ててから `--to` に渡す。`docs/agents/conductor-context.md` の「恒久交代」）。hatai がホストの本体 checkout で実行する（worktree からは止まる） |
-| `mise run deny-check` | `cargo deny check`（依存クレートの検査。`verify-static` に含まれる。設定は `deny.toml`（ゲート）と `deny-warn.toml`（unmaintained / unsound の警告表示）） |
-| `mise run actions-lock-check` | `scripts/actions-lock-check.sh`（workflow の `uses:` と `.github/workflows/actions.lock` の照合。`verify-static` に含まれる） |
-| `mise run shellcheck` | `scripts/shellcheck.sh`（`scripts/` 以下の bash・sh のスクリプト全部の静的検査。`scripts/demo-check/*.sh` は severity 既定、それ以外は `--severity=warning`。指摘 0 件で通り、検査したファイルの数を出す。`verify-static` に含まれる） |
-| `mise run demo-check` | デモ受入前の 4 段階検査（`scripts/demo-check/run.sh`。受入は引数なしの全段階実行だけ有効。canary 段階は成果物が無いと未検証で失敗するため、製品をビルドしたあとに実行する） |
-| `mise run demo-check-selftest` | demo-check の自己テスト（`script-test` 経由で `verify-test` にも含まれる） |
-| `mise run verify-lint` / `verify-test` / `verify-static` | 検査の 3 グループ（cargo でコンパイルするのは `verify-lint` と `verify-test` の 2 つだけ） |
-| `mise run verify` | 上記 3 グループの一括確認（`scripts/agent-verify-run` が 3 グループを並列に実行し、すべて通ったときだけ印を残す。下の「agent-gh の push の門」） |
-| `mise exec -- hk fix` | 修正の適用（ワークツリー。ステージはしない） |
+定義と説明の正本は `mise.toml`（一覧は `mise tasks` で表示する）。以下は設定ファイルだけでは分かりにくい運用上の要点のみ。
+
+- `mise run verify` は `scripts/verify-plan --run` が差分を判定し、変更に関係する検査だけを実行する。未分類のパス・共通設定・差分なし・ベース解決不可のときは fail-closed で `verify-lint`・`verify-test`・`verify-static` の 3 グループ全体を実行する。ローカルの verify は開発者向けの確認で、push の関門ではない（#1272。CI の verify が唯一の関門）。
+- `mise run verify -- --all`（別名 `mise run verify-all`）は差分に関係なく 3 グループ全体を実行する。`mise run verify -- --dry-run`（別名 `mise run verify-plan`）は実行する検査内容だけを表示する。`--base <ref>` で比較元、`--jobs <n>` で `script-test` の並列数を上書きできる。
+- `scripts/script-test.sh` は `--jobs <n>`（または `PELWAY_SCRIPT_TEST_JOBS`）によるローカル並列実行と、`--only <path>` / `--only-from <file>` による対象絞り込みに対応する（収集対象外が 1 件でもあれば終了コード 2 で止まる）。既定の `--jobs` は `1`（直列）で、`scripts/verify-plan --run` は既定で CPU 数（最大 4）を渡す。
+- `mise run env-check -- <fleet|sandbox> <dev|review|qa>`（または `collaborator`）は CI に秘密が無いため `mise run verify` には含めない。
+- 修正の適用は `mise exec -- hk fix`（ワークツリー上で実行し、ステージはしない）。
 
 Cargo 系タスクはすべて `--locked` 付き。`Cargo.lock` が更新を要求する状態（依存追加後の未コミットなど）では失敗する。その場合は依存を意図した変更か確認してコミットすること。
 
 ## git hook の挙動
 
 - フックはリポジトリローカルの Git 設定（`hook.hk-pre-commit.command` 等）へ書き込まれる。設定ベースフックには **Git 2.54 以上**が必要（hk 公式ドキュメントの要件）。この環境の Git 2.56.0 では `git commit` からの発火を確認済み。
-- `git commit`（pre-commit）: **品質ゲート**。fix を実行せず、check コマンドの失敗でコミットを阻止する（trailing whitespace / 最終改行 / typos によるスペル検査 / `cargo fmt --check` / `cargo clippy -D warnings` / `cargo check --locked`、いずれもワークスペース全体。`client/**` が変わったときは `bun fmt --check`（`client_fmt` ステップ）と `client/` 全体の `bun check`（`client_typecheck` ステップ））。コードの自動書き換えは行わない。`client_typecheck` は依存を install せず、依存が不足しているときは失敗する。依存は `mise run client:bootstrap` で入れる。typos の検査範囲は `hk.pkl` の `exclude`（docs/**・assets/**）と `typos.toml` の `extend-exclude`（外部管理のベンダー込みスキル `.agents/skills`・`.claude/skills`）を除くリポジトリ全体。
-- `git push`（pre-push）: workspace の通常テストを `cargo nextest run --workspace --locked` で実行する。
+- `git commit`（pre-commit）: **品質ゲート**。fix を実行せず、check コマンドの失敗でコミットを阻止する（trailing whitespace / 最終改行 / typos によるスペル検査 / `cargo fmt --check` / `scripts/verify-plan --staged --run-rust-clippy` による変更 crate と逆依存だけの clippy `-D warnings`、`client/**` が変わったときは `bun fmt --check`（`client_fmt` ステップ）と `client/` 全体の `bun check`（`client_typecheck` ステップ））。`cargo_check` は `cargo_clippy` が型検査を兼ねるため置かない。nightly の `hk check --all` ではトップレベルの `cargo_clippy` 定義によりワークスペース全体を実行する。コードの自動書き換えは行わない。`client_typecheck` は依存を install せず、依存が不足しているときは失敗する。依存は `mise run client:bootstrap` で入れる。typos の検査範囲は `hk.pkl` の `exclude`（docs/**・assets/**）と `typos.toml` の `extend-exclude`（外部管理のベンダー込みスキル `.agents/skills`・`.claude/skills`）を除くリポジトリ全体。
+- `git push`（pre-push）: Rust・Cargo・`crates/**` に変更があるときだけ、`scripts/verify-plan --run-rust-test` で対象 crate と逆依存の `cargo nextest run` を実行する（変更なしならスキップ、`Cargo.toml` / `Cargo.lock` 変更時や判定不能時は `--workspace` に倒す）。
 - 検査に失敗したら `mise run fmt` や `mise exec -- hk fix` で直してから再度コミットする。
 - 一時的に無効化するには `HK=0` を付ける（例: `HK=0 git commit ...`）。hk の既定動作。
 - 初回の `hk` 実行は `hk.pkl` の `amends` URL から GitHub 経由で Pkl パッケージを取得するため**ネットワークが必要**（2回目以降はキャッシュ）。
@@ -101,17 +115,17 @@ GitHub への参加経路は tier で分ける。名義の線引きでは、`age
 
 | tier | 参加方法 | 必要な安全網 |
 |---|---|---|
-| fleet（専用フリート） | fnox 設定と age 鍵で GitHub App のインストールトークンを作る | `scripts/agent-gh` の許可リスト、verify・pr-size の push の門、ブランチ保護、必須チェック、必須レビュー |
-| sandbox（外部サンドボックス） | プラットフォーム自身の GitHub 連携を使う（Issue #1231 のロールごとの注入トークンは未提供） | ブランチ保護、必須チェック、必須レビュー。レビューと QA は、認可条件を満たす PR で fleet の bot 名義が担う |
+| fleet（専用フリート） | fnox 設定と age 鍵で GitHub App のインストールトークンを作る | `scripts/agent-gh` の許可リスト、pr-size の push の門、ブランチ保護、必須チェック、必須レビュー |
+| sandbox（外部サンドボックス） | プラットフォーム自身の GitHub 連携を使う。AI 開発チームの role として `scripts/agent-gh` を使う場合は env プロバイダの注入トークンを使う | ブランチ保護、必須チェック、必須レビュー。レビューと QA は、認可条件を満たす PR で fleet の bot 名義が担う |
 | collaborator（人間の共同開発者） | 自分の GitHub アカウントで `gh` を使う | ブランチ保護、必須チェック、必須レビュー。GitHub の検証済み署名付きコミットを全ブランチで必須にする ruleset |
 
 個人トークンへの黙ったフォールバック禁止（#522）は、エージェントが人間の名義で無自覚に操作することの禁止であり続ける。環境の身分を明示して使う経路とは区別する。外部 sandbox がプラットフォーム連携のアカウントで操作することと、人間の共同開発者が自分のアカウントで操作することは、この禁止に当たらない。
 
 fleet 外の作成者の PR を fleet のレビュー・QA の自動化に載せるのは、次の条件をすべて満たす PR だけである。`isCrossRepository` が `false` と明示されていること（fork ではない）、作成者の `author.login`（`gh pr view` の値）が main の承認済みの版の `agent-team.toml` の `[external_participants]` で `collaborators` か `platform_identities` に載っていること（main の版は `scripts/agent-gh dev git fetch origin` の後の `origin/main` から読む。PR の版やローカルの古い ref ではない）、`headRefName` が `agent/` で始まらないこと、hatai/Pelway の受け入れ条件のある関連 Issue がちょうど 1 つあること。fleet 外の作成者は `agent/` 以外のブランチを使う。どれかが外れた PR は、レビューにも QA にも回さず人間に確かめる。`[external_participants]` の両方が空のあいだは、fleet 外の作成者の PR を自動化に載せない。条件を通った PR でも、QA の委託と `automerge` の付与・付け直しの前に、同じ条件を最新の承認済み main と GitHub の実状態で確かめ直す。認可条件の詳細と再確認の手順は `docs/agents/command-team-details.md` の「fleet 外の作成者の PR」が正本である。
 
-条件を満たした fleet 外の作成者の PR は、指揮役が立てるレビュースレッドで扱う。指揮役と実装担当はそのブランチを引き継がず、修正は PR の作成者が行う。レビューと QA は fleet の bot 名義（`pelway-review`・`pelway-qa`）が担う。fleet 外の作成者の push には `agent-gh` の pre-push の門（verify の印・pr-size・コミット名義）が効かず、CI の必須チェックと GitHub 側のブランチ保護・必須レビューだけが安全網である。collaborator の push には、GitHub の検証済み署名付きコミットを全ブランチで必須にする ruleset が必要である。ruleset の定義と適用手順は `docs/agents/agent-rulesets.md` にある。条件を満たした fleet 外の PR でも、`automerge` の前に hatai の承認を求めるかは hatai が決める。この文書はその要否を決めない。決定として数える出典と、承認が要るときに現 head へ結び付ける確かめ方は skill `command-team` の「マージ」が正本である。指揮役は hatai の決定を確認できないときは `automerge` の判断に進まず、人間に確かめる。QA・認可の再確認・hatai の承認は指揮役が `automerge` を付けるときの条件であって、書き込み権限を持つ作成者本人が自分でマージしたり `automerge` などのラベルを操作したりすることは止めない。つまり、認可済みの作成者は fleet のレビュー・QA・承認ゲートを通らずに main へ入れうる。`[external_participants]` に名義を足す決定には、この残るリスクに対して GitHub 側で強制する方法（マージできる人の制限、QA や hatai の承認を必須にする設定など）を hatai が選ぶか、この残るリスクを hatai が受け入れるかのどちらかを含め、追加する login・どちらの一覧か・残るリスクへの選択は `agent-team.toml` が定める hatai の未編集の決定コメントに結び付ける。
+条件を満たした fleet 外の作成者の PR は、指揮役が立てるレビュースレッドで扱う。指揮役と実装担当はそのブランチを引き継がず、修正は PR の作成者が行う。レビューと QA は fleet の bot 名義（`pelway-review`・`pelway-qa`）が担う。fleet 外の作成者の push には `agent-gh` の pre-push の門（pr-size・コミット名義）が効かず、CI の必須チェックと GitHub 側のブランチ保護・必須レビューだけが安全網である。collaborator の push には、GitHub の検証済み署名付きコミットを全ブランチで必須にする ruleset が必要である。ruleset の定義と適用手順は `docs/agents/agent-rulesets.md` にある。条件を満たした fleet 外の PR でも、`automerge` の前に hatai の承認を求めるかは hatai が決める。この文書はその要否を決めない。決定として数える出典と、承認が要るときに現 head へ結び付ける確かめ方は skill `command-team` の「マージ」が正本である。指揮役は hatai の決定を確認できないときは `automerge` の判断に進まず、人間に確かめる。QA・認可の再確認・hatai の承認は指揮役が `automerge` を付けるときの条件であって、書き込み権限を持つ作成者本人が自分でマージしたり `automerge` などのラベルを操作したりすることは止めない。つまり、認可済みの作成者は fleet のレビュー・QA・承認ゲートを通らずに main へ入れうる。`[external_participants]` に名義を足す決定には、この残るリスクに対して GitHub 側で強制する方法（マージできる人の制限、QA や hatai の承認を必須にする設定など）を hatai が選ぶか、この残るリスクを hatai が受け入れるかのどちらかを含め、追加する login・どちらの一覧か・残るリスクへの選択は `agent-team.toml` が定める hatai の未編集の決定コメントに結び付ける。
 
-この表は参加方法の線引きを示す。ロールごとの注入トークンは Issue #1231 で追加予定で、現時点では提供されていない。preflight は Issue #1232 で導入中である。注入トークンの項目名と preflight の項目名は Issue #1231・#1232 のマージ後に追随する。両 PR のマージ前は、sandbox tier の現在使える経路はプラットフォーム自身の GitHub 連携だけである。
+この表は参加方法の線引きを示す。sandbox tier で外部エージェントがプラットフォーム身分で参加する経路と、AI 開発チームの role として `scripts/agent-gh` を使う経路は別である。後者の注入トークンは Issue #1231 の env プロバイダで提供済みで、preflight の項目名はこの文書の「環境契約と preflight（env-check）」が正本である。
 ## agent-gh のトークンプロバイダ
 
 `scripts/agent-gh` のトークン取得はプロバイダで切り替える。既定は `fnox` で、マシンごとの fnox 設定から App の秘密鍵と ID を読み、呼び出しごとにインストールトークンを発行する。`PELWAY_AGENT_TOKEN_PROVIDER=env` を明示したときだけ `env` プロバイダを使い、fnox 設定が無くても注入済みの短命インストールトークンで動く。fnox 設定の有無で自動には切り替えない。
@@ -122,21 +136,19 @@ fleet 外の作成者の PR を fleet のレビュー・QA の自動化に載せ
 
 dev の git で `commit`・`merge`・`pull`・`push` を使うときは、作者メールも必要である。`fnox` プロバイダでは `PELWAY_DEV_GIT_EMAIL` を fnox から読む。`env` プロバイダでは、検証した `viewer` の `databaseId` と login から `<databaseId>+<login>@users.noreply.github.com` を導いて使う。環境変数 `PELWAY_DEV_GIT_EMAIL` が指定されていればこの値と照合し、一致しないときは commit / merge / pull / push の前に終了コード 3 で拒否する。指定が無ければ導いた値をそのまま使う。`fetch` など作者を作らない git 操作ではメールを要求しない。
 
-プロバイダが違っても、dev / review / qa の許可リスト、`GH_CONFIG_DIR` の隔離、push の verify 印・pr-size・コミット名義のゲートは共通である。プロバイダは鍵の保管と配布だけを差し替え、ポリシーを弱めない。
+プロバイダが違っても、dev / review / qa の許可リスト、`GH_CONFIG_DIR` の隔離、push の pr-size・コミット名義のゲートは共通である。プロバイダは鍵の保管と配布だけを差し替え、ポリシーを弱めない。
 
 ## agent-gh の push の門
 
-- `mise run verify` は `scripts/agent-verify-run` を実行する。検証を始める前に、worktree の `.pelway-verify/started/` に、開始時点の印の指紋（読めない印は inode と更新時刻の指紋、印が無ければ `none`、状態を取得できなければ `any`）と検証ごとの乱数 `verify-id` を持つ開始の記録を原子的に作る。主たる保存先に書けないときは gitdir の `pelway-verify-started/` に同じ記録を残してから失敗し、どちらにも書けないときは検査を始めず、gitdir で無効化できるときは verify のロックの下で同じ世代の印を消す。同じ世代かは、内容の指紋に加えて inode と更新時刻の指紋でも確かめるため、印の読み取り権限だけが回復しても見落とさない。無効化もできないときは、所有者ならディレクトリへの書き込み権が無くても効く chmod で印を読めない状態にする。読めない印は門が形を判定できず信用しないため、記録先を直して verify をやり直すまで push は止まる。読めない状態にもできないときは、その旨を警告して終わる。記録を残せたときだけ、その worktree の gitdir（`.git/`、linked worktree ではその gitdir）にあるロックで同じ worktree の検証を直列にし、ロックを取った時点の印の指紋でも記録してから前回の印を消し、3 グループを並列に検査する。すべて成功したときだけ `scripts/agent-verify-record` が、検証した作業ツリーの木の hash を 1 行目、開始記録と同じ `verify-id` を 2 行目に書いた印を同じ gitdir の `pelway-verify-tree` に残す。成功した検証は自分の記録と、ロック取得より前の古い記録を消し、ロック取得より後に始まった別の検証の記録は残す。掃除では自分の記録を最後に消し、ほかの掃除に失敗したときは自分の記録を残して失敗にする。失敗や中断では開始の記録が残り、門はその記録が指す世代の印と、同じ verify-id の印を止める。対象が `any` の記録は、すべての印を止める。切り詰めで通常ファイルの中身を書き換えることはせず、正規の印は unlink で消し、unlink できないときは世代を確かめたうえで chmod で読めない状態にする。通常ファイルでない・所有者や hardlink 数の違う印には触れない。印には、追跡済みのファイルは無視のパターンに当たっても入る。`.pelway-verify/` は印の木には入れない。`.devin/config.json` に skip-worktree が付いているときだけ、そのファイルは作業ツリーではなく index の内容を記録する。
-- `scripts/agent-gh dev git push` は、pre-push フックの中で `scripts/agent-gh-verify-gate` を呼び、送信先のブランチを作成または更新するときだけ、送るブランチの木が印の木と一致するかを確かめる。門は印を一度だけ開き、同じ fd から通常ファイル・所有者・hardlink 数・サイズ・内容と両方の指紋を確かめる。`.pelway-verify/started/` と gitdir の `pelway-verify-started/` を読み、記録の指紋が現在の印の内容か stat の指紋と一致するとき、記録の対象が `any` のとき、または記録の乱数が印の `verify-id` と同じときは止める。別の世代を指す記録が残っていても、あとで成功した検証の新しい印は止めない。印が無い・形が違う・読み取りや無効化の状態が信頼できないブランチの作成または更新は止まり、停止の理由と `mise run verify` を実行する案内を標準エラーに出す。ブランチの削除だけ・タグだけの push は印なしでも通す。
-- 送るブランチの木と印の木の差が `docs/worklogs/` の下だけなら push を通す。実装者メモは verify の後に commit するための例外である。この例外は印があるときだけ効き、印が無ければ `docs/worklogs/` の下だけの差でも止まる。
-- `PELWAY_AGENT_SKIP_VERIFY_GATE=1` を付けた push はこの門を確かめずに通し、通したことを標準エラーに出す。CI の verify が正本であることは変わらない。
-- 一時 pre-push フックは POSIX shell で動き、verify ゲートと pr-size ゲートは `scripts/agent-gh-clean-env` の `env -i` 許可リストを通して呼ぶ。shell 起動時の環境注入への防御の境界と残存リスクは [agent-gh の一時 pre-push フックの脅威モデル](agents/agent-gh-threat-model.md)を参照する。
+- `scripts/agent-gh dev git push` は、一時 pre-push フックの中で、push するコミットの author と committer が `pelway-dev[bot]` であることと、送るブランチの更新ごとの差分が pr-size の上限（追加 800 行・削除 2000 行）の内にあることを確かめる。上限を超えたときは例外を設けず止める。検査の対象と拒否の詳細は `scripts/agent-gh` の冒頭のコメントが正本である。
+- 一時 pre-push フックは POSIX shell で動き、pr-size ゲートは `scripts/agent-gh-clean-env` の `env -i` 許可リストを通して呼ぶ。shell 起動時の環境注入への防御の境界と残存リスクは [agent-gh の一時 pre-push フックの脅威モデル](agents/agent-gh-threat-model.md)を参照する。
+
 
 ## CI（GitHub Actions）
 
 ### 規約：CI とローカルで同じ検査を行う
 
-- CI とローカルで**一致させるのは検査の中身**であり、実行の単位ではない。検査は `mise.toml` のタスクに置き、CI でもローカルでも同じタスクを呼ぶ。ローカルでは `mise run verify` が 3 グループ（`verify-lint` / `verify-test` / `verify-static`）を並列実行し、CI では 1 グループを 1 ジョブで走らせる（`script-test` だけは 3 ジョブに分ける。下の「ジョブ構成」）。どちらも同じタスクなので、検査の追加・変更は `mise.toml` の 1 箇所だけを直せば済む。
+- CI とローカルで**一致させるのは検査の中身**であり、実行の単位ではない。検査は `mise.toml` のタスクに置き、CI でもローカルでも同じタスクを呼ぶ。ローカルでは `mise run verify` が既定で差分に関係する検査だけを実行し（`--all` / `mise run verify-all` で 3 グループ `verify-lint` / `verify-test` / `verify-static` を並列実行）、CI では常に 3 グループ全体を 1 グループ 1 ジョブで走らせる（`script-test` だけは 3 ジョブに分ける。下の「ジョブ構成」）。どちらも同じタスクなので、検査の追加・変更は `mise.toml` の 1 箇所だけを直せば済む。
 - 品質ゲートのチェック名は `mise run verify` のままにする（PR の必須チェック名として使う。`docs/agents/grokbot-runbook.md` と `.agents/skills/review-pr/SKILL.md` が参照する）。集約ジョブは `static` / `lint` / `test` / `script-test-1` / `script-test-2` / `script-test-3` の 6 ジョブの成否を集約し、1 つでも失敗すれば失敗する。
 - cargo でコンパイルするグループは `verify-lint` と `verify-test` の 2 つだけに絞る。同じジョブで clippy と test を走らせると、同じ依存クレートを 2 回コンパイルすることになるため（cargo は target を共有する）。`script-test` の 3 ジョブは cargo のキャッシュ（`actions/cache`）を持たない。cargo を使うテストは `scripts/tests/contract-typegen.test.sh` の 1 つで、このテストを含むシャードのジョブだけが、テストがビルドする `pelway-contract` とその依存（36 クレート）をコンパイルする。
 - `cargo check` は clippy が型検査も行うため、`verify` には含めない。`cargo build` はテスト実行が同じ成果物を作るため、`verify` には含めない。`check` / `build` のタスク自体は残してあり、単独で実行できる。
@@ -145,7 +157,7 @@ dev の git で `commit`・`merge`・`pull`・`push` を使うときは、作者
 
 | ジョブ | チェック名 | 実行する mise タスク | cargo |
 |---|---|---|---|
-| `static` | `static (hk / fnox / pitchfork)` | `verify-static`（hk / fnox / pitchfork / cargo-deny / actions-lock / shellcheck / client）＋ `mise exec -- jactionlint` | 使わない（cargo-deny は cargo metadata を読むだけでコンパイルしない） |
+| `static` | `static (hk / fnox / pitchfork)` | `verify-static`（hk / fnox / pitchfork / cargo-deny / actions-lock / shellcheck / client）＋ `mise exec -- arbitre` | 使わない（cargo-deny は cargo metadata を読むだけでコンパイルしない） |
 | `lint` | `lint (fmt / clippy)` | `verify-lint` | clippy / 契約型の書き出し |
 | `test` | `test (cargo test)`（表示名。実際の通常テストは cargo-nextest） | `test`（cargo のテスト。`script-test` は下の 3 ジョブが担当） | test |
 | `script-test-1` / `script-test-2` / `script-test-3` | `script-test (1/3)` / `script-test (2/3)` / `script-test (3/3)` | `script-test` に `-- --shard <m>/3` を渡す | `scripts/tests/contract-typegen.test.sh` がビルドする `pelway-contract` とその依存だけ（キャッシュは使わない） |
@@ -155,12 +167,12 @@ dev の git で `commit`・`merge`・`pull`・`push` を使うときは、作者
 
 - `script-test` を 3 ジョブに分ける理由（Issue #1160）: `script-test` はテストファイルを 1 個ずつ直列に実行し、その所要時間が `test` ジョブの律速であった（cargo のテストより長い）。3 つに分けて並列に走らせることで、検査が終わるまでの待ち時間が cargo のテストのジョブの所要時間まで縮む。
 - `script-test` の 3 ジョブの割り方は `scripts/script-test.sh --shard <m>/<n>` が担う。収集したテストをバイト順に並べた一覧の 0 始点の行番号を `n` で割った余りが `m - 1` のファイルだけを実行する。全シャードの和が `--list` と等しく、シャード間で重ならないことを `scripts/tests/script-test.test.sh` が確かめる。`--shard` を付けない実行（ローカルの `mise run verify`、`nightly.yml` の `test` ジョブ）は全ファイルを直列に実行する。
-- `script-test` の 3 ジョブの起動条件（`needs` と `if`）は `test` ジョブと同じである。ドラフトの PR では起動せず、Trunk Dynamic CI が `test` を skip と判定したときも起動しない。docs 系だけの差分の PR でも実行する。
+- `script-test` の 3 ジョブはドラフトの PR では起動せず、Trunk Dynamic CI が各ジョブ自身（`script-test-1` / `script-test-2` / `script-test-3`）を skip と判定したときも起動しない（`needs: [dynamic-ci]` で各ジョブ自身の `outputs` を読む）。docs 系だけの差分の PR でも実行する。
 - `script-test` の 3 ジョブは GitHub Actions の matrix で書かず、3 ジョブを明示して書く。集約ジョブは `needs.<job_id>.result` をジョブごとに読む。matrix で生成したジョブの結果を 1 つにまとめる規則は GitHub の公式ドキュメントに載っていないため、必須チェックの集約をそれに頼らない。
 - `script-test` の 3 ジョブのステップは同じ形で、違うのは `--shard <m>/3` の `<m>` だけである。ジョブの構成（`runs-on`・`timeout-minutes`・`needs`・`if`・ステップの形・`strategy` と `actions/cache` が無いこと）と、集約ジョブが `static` の `success` を必須としつつ残りの 5 ジョブを `success` か `skipped` のときだけ成功として扱うことは、`scripts/tests/verify-trigger.test.sh` が固定する。
 
 - `.github/workflows/verify.yml` が、`main` 向け Pull Request と手動実行（`workflow_dispatch`）で実行する。main への push でも実行し、その run が main のカバレッジレポートを artifact に保存する。Trunk Merge Queue のテスト用に `trunk-merge/**` への push でも実行し、このときは coverage を実行しない。`.trunk/trunk.yaml` はキューが待つ required status として `mise run verify` を登録する。Trunk のキューの検証は Push-Triggered モード（`createsPrsForTestingBranches=false`）で行い、テスト用ドラフト PR は作られない。キュー検証の verify は `trunk-merge/**` への push トリガーだけで起動する。
-- Pull Request での実行タイミング: `pull_request` の types は `opened` / `synchronize` / `reopened` / `ready_for_review`（ドラフト解除でも走らせるため既定に `ready_for_review` を足す）。ドラフト状態の PR では verify の PR で動くジョブ（集約 `mise run verify` と `pr-size` を含む）がジョブレベルの `if`（`draft == false`）で起動しない（`coverage` は PR では実行しないため対象外で、main への push と手動実行に絞る別の `if` を持つ）。実装中のイテレーションは、ゲートを通した push ではローカルの verify ゲート（`scripts/agent-gh-verify-gate`）で検査済みのため、ドラフト段階の CI は重複になる（`PELWAY_AGENT_SKIP_VERIFY_GATE` でゲートを外した push はドラフト段階では検出されず、ready 後の実行で検出される）。security-scan も同じ types とドラフト抑止に揃えてある。
+- Pull Request での実行タイミング: `pull_request` の types は `opened` / `synchronize` / `reopened` / `ready_for_review`（ドラフト解除でも走らせるため既定に `ready_for_review` を足す）。ドラフト状態の PR では verify の PR で動くジョブ（集約 `mise run verify` と `pr-size` を含む）がジョブレベルの `if`（`draft == false`）で起動しない（`coverage` は PR では実行しないため対象外で、main への push と手動実行に絞る別の `if` を持つ）。実装中のイテレーションは手順としてローカルの `mise run verify` で検査するため、ドラフト段階の CI は重複になる（ドラフト中に検査を強制するゲートは無く、検査の漏れは ready 後の実行で検出される）。security-scan も同じ types とドラフト抑止に揃えてある。
 - concurrency: グループは `verify-${{ github.event_name == 'pull_request' && github.ref || github.sha }}` で、Pull Request では ref（PR ごと）、push（main・`trunk-merge/**`）では sha（コミットごと）に分かれる。`cancel-in-progress` は常に true だが、push はグループが sha ごとに分かれるため、Pull Request の古い run の打ち切りと、sha でグループ化する push・workflow_dispatch で同じ sha の実行が重なったときに効く（後から始まった実行が先行を打ち切る）。pull_request では同じ PR の古い run を打ち切り、push では同じ sha の push や手動実行が重ならない限り完走する。ref だけでグループ化すると、main で実行中の run がある間に push されたコミットが待機に入り、さらに次の push が待機を置き換えて間のコミットの検査とベースライン保存が欠けるため（GitHub Actions は同じグループで待機する run を 1 件だけしか持たず、新しい run が待機中の run を置き換える）。
 
   | イベント | グループ | 古い run の打ち切り | 完走の保証 |
@@ -172,7 +184,7 @@ dev の git で `commit`・`merge`・`pull`・`push` を使うときは、作者
 - `.github/workflows/codeql.yml` が、Code Scanning（CodeQL）を advanced setup で実行する（Issue #1034。以前は GitHub のデフォルトセットアップが PR ごとに走っていた）。トリガーは main への push・週 1 回の schedule・`workflow_dispatch` で、Pull Request では走らない。言語マトリクスは `rust` / `actions` / `javascript-typescript` / `python` の 4 言語で、rust は `build-mode: none`（rust-analyzer による抽出。フルビルドは要らないがランナーに rustup / cargo が必要で、ubuntu-latest のプリインストールを使う）。デフォルトセットアップとの二重構成を避けるため、リポジトリ設定のデフォルトセットアップ側は無効化してある前提で、無効化はコードでは行えずリポジトリ設定画面での操作になる。concurrency は sha ごとのグループで、同じ sha の重複だけが打ち切られ、異なる push のスキャンはすべて完走する。
 - `.github/workflows/impacted-targets.yml` が、`main` 向け Pull Request の head commit ごとに Trunk Merge Queue へ impacted targets を送る。Pelway には依存関係から build target を計算する Bazel / Nx のような仕組みが無いため、初期導入では `trunk mergequeue upload-impacted-targets --all` ですべての PR を全 target に影響するものとして送る。この申告は過小申告にならない代わりに、Parallel mode の検査対象を絞る効果は無い。top-level folder で推定すると folder をまたぐ相互作用を独立に扱ってしまうため使わない。認証には Trunk API token を使わず、`trunk-io/login` が GitHub Actions の OIDC token を短期の Trunk ログインに交換する。workflow レベルの権限は空にし、`upload` ジョブにだけ `id-token: write` を付与する。
 - クライアント（`yeslogic-fontconfig-sys` など）のビルドに必要な Linux システムパッケージは、cargo をビルドする `lint` / `test` / `coverage` の各ジョブで `apt-get` により `libfontconfig1-dev` を入れる（Ubuntu 24.04 では `libfontconfig-dev` を引く移行パッケージ。`fontconfig.pc` を提供する）。`static` ジョブは cargo を伴わないため要らない。`mise bootstrap`（apt:podman・sudo）は使わない。ツールのバージョンは `mise.toml` / `mise.lock` に従う。
-- mise の導入は公式 Action（`jdx/mise-action`）で行う。`version: v2026.12.10`・`install_args: --locked`・`cache: false` を指定し、導入後に `scripts/assert-mise-version.sh` でバージョンを検証している（例外: `security-scan` は `install: false` で mise 本体だけを入れ、Assert の後に各 CLI を `mise install --locked` で導入する）。mise 本体は v2026.12.0 以降に固定する。上流では v2026.11.5 が HTTP 618（release の download URL のキャッシュ済み 302 の JWT 失効）を成功扱いし、エラーページをダウンロードとして保存する不具合があり、v2026.12.0 がこれをリトライする（jdx/mise #16284・#16283）。Pelway で観測されたのは、`mise install --locked` が `Checksum mismatch` や packslip の JSON エラーで落ちる形で、応答の中身は復元できなかったため同じ不具合に当たったとの推定（Issue #904 の切り分けコメント）。版は workflow 間で 1 つに揃え、`scripts/tests/mise-pin.test.sh` が `version:` と `Assert mise version` の一致を検査する。上げるときは同リリースの Breaking Changes が `mise.toml` に無いことと、上げる先の版で `mise install --locked` と `mise run verify` が通ることを確かめる。mise-action のツールキャッシュは復元内容を `mise.lock` と突き合わせない（公式の注意）ため無効化し、ダウンロード用のキャッシュも足さない。Action 参照の sha 固定には GitHub 公式 lockfile（`.github/workflows/actions.lock`、担当が `gh actions-lock` で生成）を使う。workflow 側の参照は `actions/checkout@v7.0.1`、`jdx/mise-action@v5.5.0`、`actions/cache@v6.1.0`、`jdx/mr-boxington-action@v1.10.1`。公式タグが指すコミットはそれぞれ `3d3c42e5aac5ba805825da76410c181273ba90b1`、`7e2b3c3d1450331892809a84e22e30e3f52c1e92`、`55cc8345863c7cc4c66a329aec7e433d2d1c52a9`、`b150db08a5c8bee93ac1dd6a04088a542b425718`。
+- mise の導入は公式 Action（`jdx/mise-action`）で行う。`version: v2026.12.14`・`install_args: --locked`・`cache: false` を指定し、導入後に `scripts/assert-mise-version.sh` でバージョンを検証している（例外: `security-scan` は `install: false` で mise 本体だけを入れ、Assert の後に各 CLI を `mise install --locked` で導入する）。mise 本体は v2026.12.0 以降に固定する。上流では v2026.11.5 が HTTP 618（release の download URL のキャッシュ済み 302 の JWT 失効）を成功扱いし、エラーページをダウンロードとして保存する不具合があり、v2026.12.0 がこれをリトライする（jdx/mise #16284・#16283）。Pelway で観測されたのは、`mise install --locked` が `Checksum mismatch` や packslip の JSON エラーで落ちる形で、応答の中身は復元できなかったため同じ不具合に当たったとの推定（Issue #904 の切り分けコメント）。版は workflow 間で 1 つに揃え、`scripts/tests/mise-pin.test.sh` が `version:` と `Assert mise version` の一致を検査する。上げるときは同リリースの Breaking Changes が `mise.toml` に無いことと、上げる先の版で `mise install --locked` と `mise run verify` が通ることを確かめる。mise-action のツールキャッシュは復元内容を `mise.lock` と突き合わせない（公式の注意）ため無効化し、ダウンロード用のキャッシュも足さない。Action 参照の sha 固定には GitHub 公式 lockfile（`.github/workflows/actions.lock`、担当が `gh actions-lock` で生成）を使う。workflow 側の参照は `actions/checkout@v7.0.1`、`jdx/mise-action@v5.6.2`、`actions/cache@v6.1.0`、`jdx/mr-boxington-action@v1.10.1`。公式タグが指すコミットはそれぞれ `3d3c42e5aac5ba805825da76410c181273ba90b1`、`409a78585f16b1cb5a75497118d8054c35839b01`、`55cc8345863c7cc4c66a329aec7e433d2d1c52a9`、`b150db08a5c8bee93ac1dd6a04088a542b425718`。
 - この workflow の検査自体に秘密は不要だが、Trunk Flaky Tests への JUnit XML の upload が `secrets.TRUNK_ORG_URL_SLUG` と `secrets.TRUNK_API_TOKEN` を使う。workflow 全体の既定の権限は `contents: read` のみで、`coverage` ジョブだけがジョブ単位で `actions: write`（octocov の過去レポート artifact の取得と、保存のたびの前レポート削除）を追加する。PR で coverage を実行しなくなったため `pull-requests: write`（PR コメント投稿用だった）は外してある。`fnox-check` は `fnox list`（定義一覧の確認）のみで、秘密値の取得・表示はしない。
 
 
@@ -240,7 +252,7 @@ CI で mbx を外すための環境変数（`MISE_RUST_MR_BOXINGTON`）は置か
 
 ### その他のジョブ
 
-- workflow の静的検査は jactionlint（`mise.toml` で `2.5.0` をピン）を `static` ジョブの mise-action のあとに実行する。jactionlint は actions.lock による sha 固定を受け付ける。lock 生成後、暫定の inline ignore は撤去済み。
+- workflow の静的検査は arbitre（`mise.toml` で `3.0.0` をピン）を `static` ジョブの mise-action のあとに実行する。arbitre は actions.lock による sha 固定を受け付ける。lock 生成後、暫定の inline ignore は撤去済み。
 - `.github/workflows/mise-bump.yml` が、毎週月曜（UTC）と手動実行で、`mise upgrade --bump --no-global --minimum-release-age 7d --yes` により `[tools]` のバージョンを更新し、`chore/mise-tools-bump` ブランチのローリング PR を1本作る・更新する。dependabot は mise.toml を解釈できないため mise 自身に更新させる（rust の inline table を含む mise.toml と mise.lock を一貫して書き換える）。`--minimum-release-age 7d` で公開直後の版を除外する。mise 本体（`min_version`・mise-action の `version` ピン）は対象外。PR 作成は `GITHUB_TOKEN` + `gh` CLI で、専用 action は使わない。workflow レベルの `permissions` は空で、bump ジョブにだけ `contents: write` / `pull-requests: write` / `actions: write` を付与する（`actions: write` は PR 作成・更新後に verify を bump ブランチへ workflow_dispatch で起動するため）。GITHUB_TOKEN 製 PR の `pull_request` run は承認待ちになるため、`verify` が自動で走らない場合は PR の checks から `Approve workflows to run` を一度押す。
 - GitHub 上での実際の run は未確認（作業ログ: `docs/worklogs/2026-11-10-platform-pr-ci-r1.md`）。
 
@@ -256,7 +268,7 @@ CI で mbx を外すための環境変数（`MISE_RUST_MR_BOXINGTON`）は置か
 | `deps` | `mise run deny-check`（cargo-deny） | コードが変わらなくても新規 advisory で落ちうるため、main に対して毎晩確かめ直す |
 | `docs-v07` | `python3 docs/technical/v0.7/verification/verify.py` | PR では実行していない文書検証 |
 
-- mise の個別タスク（fmt / clippy / fnox / pitchfork / jactionlint 等）は PR の verify が各 PR で検査済みのため nightly では走らせない（fmt・clippy 自体は hk-all の cargo_fmt・cargo_clippy ステップが実行する）。
+- mise の個別タスク（fmt / clippy / fnox / pitchfork / arbitre 等）は PR の verify が各 PR で検査済みのため nightly では走らせない（fmt・clippy 自体は hk-all の cargo_fmt・cargo_clippy ステップが実行する）。
 - `test` ジョブの PostgreSQL は `postgres:16-alpine` を digest 固定した service コンテナ（`PELWAY_DATABASE_URL` はスーパーユーザーの `postgres` ユーザー）。scratch database はテストごとに作られ、終了時に消える。
 - v0.7 の verify.py は、原本（`/workspace/pelway-technical-docs`）と凍結 ZIP が原本作成環境にだけ存在するため、それらを `not-run` として結果 JSON に記録し、リポジトリ内で確かめられる検査（コピーの hash・相対リンク・節対応・アンカー・UI 文言）だけで合否を判定する。
 - 通知は `notify-grokbot.yml` の `workflow_run`（`workflows` に `nightly` を登録）が担う。成功は `digest`、失敗は `immediate` で Grok Bot に届き、`run_url` から失敗ジョブを確認できる。
@@ -293,7 +305,7 @@ CI で mbx を外すための環境変数（`MISE_RUST_MR_BOXINGTON`）は置か
   - cargo-deny は `deny.toml` の ignore と警告の扱いを持ち、必須チェックの一部である。
   - OSV-Scanner には `deny.toml` の ignore が効かない。cargo-deny で ignore した勧告のうち告知でないもの（今は rsa の RUSTSEC-2023-0071）は、`osv-scanner.toml` にも同じ理由で書く。
 - Semgrep の `yaml.github-actions.security.github-actions-mutable-action-tag.github-actions-mutable-action-tag` は `--exclude-rule` で使わない。この規則は `uses:` がコミット SHA でないことを検出するが、このリポジトリは外部 action の mutable ref（タグ・ブランチ）を `.github/workflows/actions.lock`（`gh actions-lock` が生成）で固定する。
-- `mise run actions-lock-check`（`scripts/actions-lock-check.sh`。`verify-static` の一部で、CI の `static` ジョブで走る）は、jactionlint の `actions-lock`・`unpinned-uses`・`yaml-syntax` を offline かつ `--no-ignores` で実行し、`--config-file /dev/null` で lint 設定を読まず、`--strict-exit` で警告も失敗にする。workflow の mutable ref が actions.lock に載っていること、同じ参照が `dependencies` に有効な固定コミットを持つこと、actions.lock に入っている workflow と workflow ファイルの対応が取れていること、workflow と actions.lock の YAML が読めることを確かめる。owner/repo の大文字・小文字は区別せず、ref とサブパスは区別する。inline ignore や lint 設定でこの検査は外せない。足りないとき・古いときの標準の修正は、人間が `gh actions-lock` で lock を作り直して push する。agent は診断のため `scripts/agent-gh dev actions-lock` をローカルで実行できるが、`.github/workflows/` の変更の push はできない。Pelway の運用では新しい workflow は依存の有無にかかわらず onboard する。依存の無い workflow の未登録だけではこの検査は失敗しないため、全 workflow onboard は検査ではなく運用で守る。
+- `mise run actions-lock-check`（`scripts/actions-lock-check.sh`。`verify-static` の一部で、CI の `static` ジョブで走る）は、arbitre の `actions-lock`・`unpinned-uses`・`yaml-syntax` を offline かつ `--no-ignores` で実行し、`--config-file /dev/null` で lint 設定を読まず、`--strict-exit` で警告も失敗にする。workflow の mutable ref が actions.lock に載っていること、同じ参照が `dependencies` に有効な固定コミットを持つこと、actions.lock に入っている workflow と workflow ファイルの対応が取れていること、workflow と actions.lock の YAML が読めることを確かめる。owner/repo の大文字・小文字は区別せず、ref とサブパスは区別する。inline ignore や lint 設定でこの検査は外せない。足りないとき・古いときの標準の修正は、`gh actions-lock` で lock を作り直して push する。agent は診断のため `scripts/agent-gh dev actions-lock` をローカルで実行でき、`.github/workflows/` の変更と lock の再生成は `pelway-dev` に Workflows 権限があれば実装担当が push する（無ければ人間に回す）。Pelway の運用では新しい workflow は依存の有無にかかわらず onboard する。依存の無い workflow の未登録だけではこの検査は失敗しないため、全 workflow onboard は検査ではなく運用で守る。
 - `uses:` の形ごとの扱い: `owner/repo@<40 桁コミット SHA>` は immutable なので lock 無しで使える。`./path` の local action と local reusable workflow は同じリポジトリの同じコミットの中身なので対象外。外部 reusable workflow と `docker://` イメージは actions.lock に表現できないため、reusable workflow は完全なコミット SHA、docker イメージは `sha256` digest で直接固定する。
 - 除外（`.gitleaks.toml`・`.semgrepignore`・`osv-scanner.toml`）は、1 件ずつ理由を書いて足す。`.semgrepignore` を消すと、Semgrep は組み込みの既定の除外一覧（`tests/`・`test/`・`vendor/` など）に戻る。そのため、ファイルは中身が空でも残す。既存の検出を理由に、ルールの無効化や除外の範囲を広げない。
   - Gitleaks の除外は `.gitleaks.toml` の `[[allowlists]]` に書く（`[extend] useDefault = true` で組み込みの規則はそのまま使う）。1 つの allowlist は `condition = "AND"` にし、`targetRules`（規則）・`paths`（ダミー値を置いたファイル。`^…$` で 1 ファイルずつ）・`regexes`（既知のダミー値そのもの。`^…$` で値全体を書き、検出された値に当てる）のすべてに合うものだけを許す。行番号を使わないため、ファイルの行がずれても CI は落ちない。同じファイルの別の値は除外されない。値の形（桁数・文字種）だけの除外は書かない。

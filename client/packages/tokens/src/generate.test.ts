@@ -8,6 +8,69 @@ import { writeThemesCss, writeThemesCssFrom } from "./write-themes-css";
 type Obj = Record<string, unknown>;
 type VariableMap = Record<string, string>;
 
+interface CanonToken {
+  path: string[];
+  value: unknown;
+  pelway: Obj;
+  name: string;
+  selector: string;
+  theme: string | undefined;
+  mobile: boolean;
+}
+
+function isObj(value: unknown): value is Obj {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function obj(value: unknown, label: string): Obj {
+  if (!isObj(value)) throw new Error(`${label} がオブジェクトではありません`);
+  return value;
+}
+
+function scopeOf(path: readonly string[], themes: readonly string[]) {
+  const [group, theme, mobile, ...rest] = path;
+  if ((group === "color" || group === "themed") && theme !== undefined && themes.includes(theme)) {
+    if (mobile === "mobile") {
+      return { selector: `[data-pw-theme="${theme}"][data-pw-platform="mobile"]`, rest, theme, mobile: true };
+    }
+    return {
+      selector: `[data-pw-theme="${theme}"]`,
+      rest: [mobile, ...rest].filter((part): part is string => part !== undefined),
+      theme,
+      mobile: false,
+    };
+  }
+  return { selector: ":root", rest: [...path], theme: undefined, mobile: false };
+}
+
+function canonicalTokens(root: Obj): { themes: string[]; tokens: CanonToken[]; byPath: Map<string, CanonToken> } {
+  const pelway = obj(obj(root["$extensions"], "$extensions")["pelway"], "$extensions.pelway");
+  if (!Array.isArray(pelway["themes"]) || !pelway["themes"].every((theme) => typeof theme === "string")) {
+    throw new Error("themes が文字列の配列ではありません");
+  }
+  const themes = pelway["themes"] as string[];
+  const prefix = typeof pelway["cssPrefix"] === "string" ? pelway["cssPrefix"] : "--pw-";
+  const tokens: CanonToken[] = [];
+  const walk = (node: Obj, path: string[] = []) => {
+    for (const [key, value] of Object.entries(node)) {
+      if (key.startsWith("$") || !isObj(value)) continue;
+      const next = [...path, key];
+      if (!("$value" in value)) {
+        walk(value, next);
+        continue;
+      }
+      const extensions = isObj(value["$extensions"]) ? value["$extensions"] : {};
+      const leafPelway = isObj(extensions["pelway"]) ? extensions["pelway"] : {};
+      const scope = scopeOf(next, themes);
+      const css = leafPelway["css"];
+      const name = typeof css === "string" && css.startsWith("--") ? css : `${prefix}${scope.rest.join("-")}`;
+      tokens.push({ path: next, value: value["$value"], pelway: leafPelway, name, ...scope });
+    }
+  };
+  walk(root);
+  return { themes, tokens, byPath: new Map(tokens.map((token) => [token.path.join("."), token])) };
+}
+
 function parseCssBlocks(css: string): Map<string, VariableMap> {
   const blocks = new Map<string, VariableMap>();
   for (const chunk of css
@@ -29,9 +92,112 @@ function parseCssBlocks(css: string): Map<string, VariableMap> {
       if (name in variables) throw new Error(`CSS 変数が重なっています: ${name}`);
       variables[name] = value;
     }
+    if (blocks.has(selector)) throw new Error(`CSS セレクターが重なっています: ${selector}`);
     blocks.set(selector, variables);
   }
   return blocks;
+}
+
+function dimText(value: unknown): string {
+  const object = obj(value, "dimension");
+  return `${String(object["value"])}${String(object["unit"])}`;
+}
+
+function fontPartText(value: unknown): string {
+  return typeof value === "string" && /^[a-zA-Z-]+$/.test(value) ? value : JSON.stringify(value);
+}
+
+function colorText(value: unknown): string {
+  const object = obj(value, "color");
+  if (object["alpha"] === 1 && typeof object["hex"] === "string") return object["hex"];
+  const components = Array.isArray(object["components"]) ? object["components"].map(String).join(" ") : "";
+  return `color(${String(object["colorSpace"])} ${components} / ${String(object["alpha"])})`;
+}
+
+function hasKeys(value: unknown, keys: readonly string[]): value is Obj {
+  return isObj(value) && keys.every((key) => key in value);
+}
+
+function canonicalTokenValue(token: CanonToken, byPath: Map<string, CanonToken>, stack: string[] = []): string {
+  const key = token.path.join(".");
+  if (stack.includes(key)) throw new Error(`参照が循環しています: ${key}`);
+  const cssValue = token.pelway["cssValue"];
+  if (typeof cssValue === "string") return cssValue;
+  return canonicalValue(token.value, token, byPath, [...stack, key]);
+}
+
+function canonicalValue(value: unknown, current: CanonToken, byPath: Map<string, CanonToken>, stack: string[]): string {
+  if (typeof value === "string") {
+    const reference = /^\{([^{}]+)\}$/.exec(value)?.[1];
+    if (reference === undefined) return JSON.stringify(value);
+    const target = byPath.get(reference);
+    if (target === undefined) throw new Error(`参照先がありません: ${reference}`);
+    return canonicalTokenValue(target, byPath, stack);
+  }
+  if (typeof value === "number") return String(value);
+  if (Array.isArray(value)) {
+    if (value.length === 4 && value.every((part) => typeof part === "number")) {
+      return `cubic-bezier(${value.map(String).join(", ")})`;
+    }
+    if (value.every((part) => typeof part === "string")) return value.map(fontPartText).join(", ");
+    return value.map((part) => canonicalValue(part, current, byPath, stack)).join(", ");
+  }
+  if (hasKeys(value, ["colorSpace", "components", "alpha"])) return colorText(value);
+  if (hasKeys(value, ["value", "unit"])) return dimText(value);
+  if (hasKeys(value, ["fontFamily", "fontSize", "fontWeight", "lineHeight"])) {
+    return `${String(value["fontWeight"])} ${dimText(value["fontSize"])}/${String(value["lineHeight"])} ${canonicalValue(value["fontFamily"], current, byPath, stack)}`;
+  }
+  if (hasKeys(value, ["color", "offsetX", "offsetY", "blur", "spread"])) {
+    return `${value["inset"] === true ? "inset " : ""}${dimText(value["offsetX"])} ${dimText(value["offsetY"])} ${dimText(value["blur"])} ${dimText(value["spread"])} ${canonicalValue(value["color"], current, byPath, stack)}`;
+  }
+  if (hasKeys(value, ["color", "style", "width"])) {
+    return `${dimText(value["width"])} ${String(value["style"])} ${canonicalValue(value["color"], current, byPath, stack)}`;
+  }
+  if (hasKeys(value, ["duration", "delay", "timingFunction"])) {
+    return `${String(current.pelway["property"])} ${dimText(value["duration"])} ${canonicalValue(value["timingFunction"], current, byPath, stack)} ${dimText(value["delay"])}`;
+  }
+  throw new Error(`未対応のトークン値です: ${current.path.join(".")}`);
+}
+
+function lookupCssVariable(
+  blocks: Map<string, VariableMap>,
+  name: string,
+  theme: string,
+  mobile: boolean,
+): string | undefined {
+  const base = blocks.get(`[data-pw-theme="${theme}"]`);
+  const override = blocks.get(`[data-pw-theme="${theme}"][data-pw-platform="mobile"]`);
+  return (mobile ? override?.[name] : undefined) ?? base?.[name] ?? blocks.get(":root")?.[name];
+}
+
+function cssSemanticValue(
+  value: string,
+  blocks: Map<string, VariableMap>,
+  theme: string,
+  mobile: boolean,
+  stack: string[] = [],
+): string {
+  return value.replace(/var\((--[\w-]+)\)/g, (_match, name: string) => {
+    if (stack.includes(name)) throw new Error(`CSS 変数が循環しています: ${name}`);
+    const target = lookupCssVariable(blocks, name, theme, mobile);
+    if (target === undefined) throw new Error(`CSS 変数がありません: ${name}`);
+    return cssSemanticValue(target, blocks, theme, mobile, [...stack, name]);
+  });
+}
+
+function visibleContexts(token: CanonToken, themes: readonly string[]): Array<[string, boolean]> {
+  if (token.theme === undefined) {
+    return themes.flatMap((theme): Array<[string, boolean]> => [
+      [theme, false],
+      [theme, true],
+    ]);
+  }
+  return token.mobile
+    ? [[token.theme, true]]
+    : [
+        [token.theme, false],
+        [token.theme, true],
+      ];
 }
 
 function color(hex: string, alpha = 1): Obj {
@@ -211,6 +377,63 @@ test("同名の宣言で隠れる参照は指定先の実値に解決する", ()
   expect(mobile?.["--pw-mobile-alias"]).toBe("#020202");
   expect(base?.["--pw-label-alias"]).toBe("1px");
   expect(base?.["--pw-caption-alias"]).toBe("3px");
+});
+
+test("全トークン試験の CSS 解析は同じセレクターの重複を拒否する", () => {
+  const css =
+    '[data-pw-theme="light"] {\n  --pw-ink: #FFFFFF !important;\n}\n\n[data-pw-theme="light"] {\n  --pw-ink: #141416;\n}';
+
+  expect(() => parseCssBlocks(css)).toThrow("CSS セレクターが重なっています");
+});
+
+test("正本 JSON の全トークンを出力 CSS の名前と値に写す", () => {
+  const tokensPath = join(import.meta.dir, "../../../../docs/design-system/tokens/pelway.tokens.json");
+  const tokensText = readFileSync(tokensPath, "utf8");
+  const root = obj(JSON.parse(tokensText), "tokens json");
+  const canonical = canonicalTokens(root);
+  const blocks = parseCssBlocks(generateThemesCss(tokensText));
+
+  expect(canonical.themes).toEqual(["light", "dark", "light-high-contrast", "dark-high-contrast"]);
+  expect([...blocks.keys()]).toEqual([
+    ":root",
+    ...canonical.themes.flatMap((theme) => [
+      `[data-pw-theme="${theme}"]`,
+      `[data-pw-theme="${theme}"][data-pw-platform="mobile"]`,
+    ]),
+  ]);
+
+  const expectedBlocks = new Map<string, VariableMap>();
+  for (const token of canonical.tokens) {
+    const declarations = expectedBlocks.get(token.selector) ?? {};
+    declarations[token.name] = canonicalTokenValue(token, canonical.byPath);
+    if (hasKeys(token.value, ["fontFamily", "fontSize", "fontWeight", "lineHeight"])) {
+      const letterSpacingCss = token.pelway["letterSpacingCss"];
+      declarations[`${token.name}-letter-spacing`] =
+        typeof letterSpacingCss === "string" ? letterSpacingCss : dimText(token.value["letterSpacing"]);
+    }
+    expectedBlocks.set(token.selector, declarations);
+  }
+  for (const [selector, declarations] of expectedBlocks) {
+    expect(Object.keys(blocks.get(selector) ?? {}).sort()).toEqual(Object.keys(declarations).sort());
+  }
+
+  let checked = 0;
+  for (const token of canonical.tokens) {
+    const expectedValue = canonicalTokenValue(token, canonical.byPath);
+    for (const [theme, mobile] of visibleContexts(token, canonical.themes)) {
+      const actualValue = blocks.get(token.selector)?.[token.name] ?? "";
+      expect(cssSemanticValue(actualValue, blocks, theme, mobile)).toBe(expectedValue);
+      if (hasKeys(token.value, ["fontFamily", "fontSize", "fontWeight", "lineHeight"])) {
+        const letterSpacingCss = token.pelway["letterSpacingCss"];
+        const expectedLetterSpacing =
+          typeof letterSpacingCss === "string" ? letterSpacingCss : dimText(token.value["letterSpacing"]);
+        const actualLetterSpacing = blocks.get(token.selector)?.[`${token.name}-letter-spacing`] ?? "";
+        expect(cssSemanticValue(actualLetterSpacing, blocks, theme, mobile)).toBe(expectedLetterSpacing);
+      }
+      checked += 1;
+    }
+  }
+  expect(checked).toBeGreaterThan(1500);
 });
 
 test("別名同士の循環参照は生成時にエラーにする", () => {

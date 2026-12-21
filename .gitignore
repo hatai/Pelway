@@ -32,6 +32,7 @@ hk.local.pkl
 .env
 .env.*
 !.env.example
+!.env.schema
 
 # OS・エディタの一時ファイル
 .DS_Store
@@ -53,9 +54,6 @@ mutants.out/
 
 # eval 実行ワークスペース（skill-creator の被訳実行・採点結果。コミットしない）
 .eval-workspace/
-
-# verify の開始・失敗の記録（scripts/agent-verify-run。検証対象の木に含めない）
-/.pelway-verify/
 
 # ユーザー個人のプロジェクト指示（Claude Code の CLAUDE.local.md。コミットしない）
 CLAUDE.local.md

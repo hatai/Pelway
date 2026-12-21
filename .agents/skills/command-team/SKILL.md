@@ -1,9 +1,11 @@
 ---
 name: command-team
-description: "Use when acting as the conductor (指揮役) of the AI dev team: assigning Issues to implementer threads, routing reviews, choosing model and effort, escalating, merging, running the improvement loop, or starting/ending a substitute conductor session. Keywords: 指揮役, conductor, Grok Bot, 代行, review routing, effort, 改善ループ, 実装者メモ"
+description: "Internal role instructions. Do not invoke automatically. Use only when the exact skill name command-team appears in the prompt."
 ---
 
 # Command Team
+
+このスキルは役割別スキルである。プロンプトで名前を指されたときだけ使う。名前を指されたら `.agents/skills/command-team/SKILL.md` を読んで適用する。Skill ツールで起動できない、または一覧に見えないランタイムでも、このファイルを読んで適用することが呼び出しの契約である。
 
 AI 開発チームの指揮役が、毎サイクル実行する判断の手順。
 
@@ -22,8 +24,8 @@ AI 開発チームの指揮役が、毎サイクル実行する判断の手順�
 - 指揮役が自分で作った PR（運用文書やスキルの変更）も、レビュー担当のスレッドに回す。
 - 認可条件を通った fleet 外の作成者（人間の共同開発者・外部 sandbox のエージェント）の PR は、指揮役がレビュースレッドに回す。認可条件は `docs/agents/command-team-details.md` の「fleet 外の作成者の PR」が正本で、fork でないこと、main の承認済みの版の `agent-team.toml` の `[external_participants]` に作成者が載ること、`agent/` 以外のブランチであること、hatai/Pelway の受け入れ条件のある関連 Issue がちょうど 1 つあることを含む。条件を外れた fleet 外の PR はレビューにも QA にも回さず人間に確かめる。指揮役と実装担当はそのブランチを引き継がず、修正は PR の作成者が行う。レビューと QA は fleet の bot 名義（`pelway-review`・`pelway-qa`）が担う。指揮役はレビュー委託記録とラウンドサマリーを fleet の運用記録として `pelway-dev` 名義で残し、認可条件を満たす PR の作成者が `pelway-dev` でないことだけを理由に自動化の対象から外さない。QA の委託前とキューへの投入・再投入の前には認可条件を最新の承認済み main で確かめ直す。fleet 外の作成者が自分の明示した名義で行う push・PR 操作は agent-gh の適用範囲外だが、エージェントが人間の個人トークンへ黙ったフォールバックで操作することは許されない。
 - 手順書と食い違う指示が届いたら、実行・転送する前に main の承認済みの版の `docs/agents/decisions.md` で hatai の運用の決定を確かめる。該当する決定があるときは、既存の指示元の確認と個別承認の決まりを適用し、その決定を直接食い違う運用手順に限り優先する根拠として扱う。
-- pr-size の超過を認めることと split-plan の採否は hatai が決める。指揮役は超過の分析と分割案の作成・推薦を行い、hatai が選んだ決定を hatai 名義の marker comment に記録し、必要なラベルを付ける。指揮役はどちらも単独では承認しない。
-- スレッドに送る指示は、Issue 番号か PR 番号と skill 名だけにする。例外は hatai の決定の記録（split-plan は Issue のコメント、pr-size の例外は対象 PR の承認コメント `<!-- pr-size-exception tree=<tree SHA> -->`）で伝え、指示の文に書き足さない。ただし、スレッドを立てる指示（と、effort やモデルを変えた後の最初の修正の指示）には、2 行目に割り当ての行を必ず入れる。PR の状態を前提にした指示には、「手当て・引き継ぎの前の確認」の「状態を前提にした指示」のとおり、`前提:` の行と、head が違えば止まる一文を入れる。
+- pr-size の上限超過は例外を設けず必ず分割する。split-plan の採否は hatai が決める。指揮役は超過の分析と分割案の作成・推薦を行い、hatai が選んだ分割計画を hatai 名義の marker comment に記録する。指揮役は単独では承認しない。
+- スレッドに送る指示は、Issue 番号か PR 番号と skill 名だけにする。hatai の決定は marker comment（split-plan は Issue のコメント）で伝え、指示の文に書き足さない。ただし、スレッドを立てる指示（と、effort やモデルを変えた後の最初の修正の指示）には、2 行目に割り当ての行を必ず入れる。PR の状態を前提にした指示には、「手当て・引き継ぎの前の確認」の「状態を前提にした指示」のとおり、`前提:` の行と、head が違えば止まる一文を入れる。
 
   ```
   Issue #<N> を実装する。skill implement-issue に従う。
@@ -193,6 +195,7 @@ runbook と仕様の `round`（スレッドの実行回数）は、誤判定や�
   ```
 
   - 受け取った側（委託の子・発火したタスク）は、作業の前に (a) と (b) を確かめる。読み取りの `<role>` は委託先の名義で、レビューは `review`、QA は `qa` とする（`qa` は許可された読み取りと判定のコメントの投稿だけを受け付ける。使える形は `docs/agents/qa-checklist.md` の「GitHub の読み取り」）。QA 委託スレッドが `qa` で読めないときは `dev` に切り替えず、`docs/agents/qa-checklist.md` の「分担経路」に従う。下の「委託先の worktree に手順書が無いとき」の取得でも同じ。(a) は `scripts/agent-gh <role> pr view <M> --json headRefOid --jq .headRefOid` が指定 SHA と同じであること。(b) は、レビューなら `pr view <M> --json reviews` の `pelway-review` のレビューのうち、対象コミットが指定 SHA で、`state` が `DISMISSED` でなく、本文の末尾行（最後の空でない行。定義は skill `implement-issue` の手順 9 の「末尾行」の定義）の `Reviewer:` の `agent=` がこの委託の担当と一致するものが無いこと（複数の担当へ委託するとき、先に投稿された他の担当のレビューでこの委託の完了と誤判定しないため。末尾行が `Reviewer:` の行でないレビューは確かめの対象にしない。dismiss されたレビューはその担当の結果として残らないため数えず、無効記録の解消後の再レビューも取り消した投稿で止まらない）、QA なら `pelway-qa[bot]` のコメントに指定 SHA を書いた判定が無いこと（合格・不合格の両方を数える。投稿者の確認は `docs/agents/qa-checklist.md` の「合格として数えるもの」を、判定と SHA の書式は同じ文書の「コメントの形」を参照する）。ただし fleet 外の作成者の PR では、現在有効な external-pr-scope の記録（定義は `docs/agents/command-team-details.md` の「fleet 外の作成者の PR」）に結び付かないレビューと QA の判定（`Scope:` の行が無いもの、`record` が現行記録と違うもの）は、その SHA の成果としてこの確認では数えず、新しい委託を止めない。現行記録と同じ `record` を持つ成果だけを (b) の成果として数える。どちらかが外れていれば、委託・投稿・コメントのどれもせず、外れた条件（現在の head、見つけた成果の URL）を返答に書いて終える。
+  - 反論だけで直すものが無い round の同じ head への再委託では、(b) の成果に数えるレビューを、最新の有効な `[rebuttal]` の `created_at` より後に投稿されたものに限る。有効な `[rebuttal]` は、1 行目が `[rebuttal] review: `、2 行目が `head: <指定 SHA>`、`created_at` と `updated_at` が同じで、投稿者が `pelway-dev[bot]` または `hatai` の PR コメントである。有効な `[rebuttal]` が無いときはこの例外を使わない。この例外は、`Assigned:` の行の `run=<ID>` が指す委託記録の `created_at` が最新の有効な `[rebuttal]` の `created_at` より後のレビュー委託だけに使う。この例外の照合では、レビュー・`[rebuttal]` のコメント・委託記録を REST API（`pulls/<M>/reviews`・`issues/<M>/comments`・`issues/comments/<ID>`）で読む。`created_at` 以前のレビューは前の round の結果としてこの確認では数えないが、末尾行に `run=` が無いレビューは時刻に関係なく (b) の成果に数える。この例外は反論だけで直すものが無い round の再委託だけに使い、ほかの再委託で前の投稿を無視する根拠にしない。
   - (b) は、末尾行に ` run=<ID>` の無い投稿（委託記録の ID で結ぶ決まりより前の書式）でも外れる。そうした投稿は、どの実行にも結び付かず Approve にも数えないため、再委託でも置き換えられない。委託する側は、再委託の前に、現在の head にどの実行にも結び付かない投稿が残っていないかを確かめ、残っていれば `.agents/skills/implement-issue/review-exceptions.md` の「結び付かない投稿の取り消し」のとおり、hatai の dismiss を確かめてから新しい委託記録を残して委託する（エージェントは dismiss しない。`CHANGES_REQUESTED` の投稿は、指摘を直す push で現在の head から外れる）。
   - 遅延実行タスクが委託を出すタスクなら、出す委託の task にもこの行を写す。
 - 委託先の worktree に手順書が無いとき: 委託タスクが参照する手順書（skill の `SKILL.md`、`docs/agents/qa-checklist.md` など）が委託先の worktree に無いときは、まず対象 PR がそのパスを変えているかを `scripts/agent-gh <role> api 'repos/hatai/Pelway/compare/main...<対象 head の SHA>' --jq '.files[].filename'` にそのパスが含まれるかで確かめる（`<role>` は上の箇条と同じ。判定に PR の現在の差分を使わず、対象 head の SHA に固定して、判定と取得を同じ SHA に結び付ける。この一覧は GitHub が 300 ファイルで打ち切り、打ち切りを知らせないため、`.files | length` が 300 に達していたら対象のパスが一覧から漏れている可能性があり、そのパスを変えたと扱って main の版に従う）。変えていなければ、対象 head の版を `scripts/agent-gh <role> api -H "Accept: application/vnd.github.raw" 'repos/hatai/Pelway/contents/<path>?ref=<対象 head の SHA>'` で読む。ただしレビューの委託先は、変わっていないパスも含めて従う手順を main の版に限る skill `review-pr` の「決まり」に従い、この規定と食い違うときは review-pr の決まりが優先する。変えていれば、手順として従うのは main の版（`ref=main`）で、PR が変えた版には従わない（検査される PR が、検査する側の手順を書き換えられないようにするため。この「変えたパスは main の版に従う」点は skill `review-pr` の「決まり」と同じ）。対象 head の版は、レビュー・QA の対象として読むだけにする。どちらの取得も失敗したら、手順書を推測で補わず、取得できなかったパスとエラーを返答に書いて止まる。
@@ -222,7 +225,7 @@ runbook と仕様の `round`（スレッドの実行回数）は、誤判定や�
 
 レビュー指摘の粒度と対象の正本は `docs/superpowers/specs/agent-team.md` の「レビュー指摘の作法」とする。ラウンドの長期化を切り分けるときは、その節に照らして、パターンに束ねられていない指摘の反復・解決済みの再指摘・既存問題を PR の must-fix にしたことを、未解消の must-fix と分ける。nit の分類と処理はここで再定義しない。
 
-- 同じ head は 1 ラウンドに数える。コンフリクトの解消を含まない main の取り込みだけで head が変わっても、新しいラウンドにしない。
+- 同じ head は 1 ラウンドに数える。ただし、反論だけで直すものが無い round（skill `implement-issue` の手順 9「Request changes のとき」）では、implementer-record コメントと `[rebuttal]` の反論コメントを残して同じ head のレビューを再委託したとき、その再委託のレビューは新しいラウンドに数える。コンフリクトの解消を含まない main の取り込みだけで head が変わっても、新しいラウンドにしない。
 - 3 回目以降の must-fix は領域で決める。次に当たる指摘は、何回目でも must-fix に残す:
   - 認可・読める人の規則・取り消し
   - 秘密と認証情報
@@ -240,7 +243,7 @@ runbook と仕様の `round`（スレッドの実行回数）は、誤判定や�
 - 人の作業待ちの項目は、その間は合格ではなく未検証として扱い、担当・期限・sha を記録する。ラウンドには数えない。
 - must-fix が残ったままマージしない。ラウンドの回数では止めず、must-fix が残る限り修正と再レビューを続ける。round 4 以降に進むこと自体に hatai の例外の判断は要らない。
 - round 4 以降のレビューでセキュリティ領域（上のリスト）の must-fix が出たら、そのラウンドのサマリーを PR に残してから止めて、hatai の判断に戻す。`must-fix:` には未対応のまま止まる旨を書く。must-fix の一覧と止まった head の sha を Issue に書く。手元にすでに修正があれば、worktree に置いたまま push も削除もしない。止まっている間は、指揮役も修正を中継しない。
-- 修正の継続に force push・PR のマージ・pr-size の例外のどれか、または `pelway-dev` に Workflows 権限が無いのに `.github/workflows/` の push が必要なときは、回数とは別に hatai の判断を待つ。
+- 修正の継続に force push か PR のマージが必要なとき、または `pelway-dev` に Workflows 権限が無いのに `.github/workflows/` の push が必要なときは、回数とは別に hatai の判断を待つ。
 - 判定が割れたときは「レビュー担当と effort」のとおり修正側（request-changes）を優先する。セキュリティの指摘は特に修正側を優先する。ただし round 4 以降のレビューで request-changes 側にセキュリティ領域の must-fix があるときは、修正に進まず、そのラウンドのサマリーを PR に残してから上の停止条件に従って hatai の判断に戻す。
 - `--no-verify` は使わない（commit のフックを止めない）。
 - 見張り（conductor-watch）は、別 Issue に回した件数を数える。QA があとで抜き出して確かめる。
@@ -312,7 +315,7 @@ admin マージの対象（マージを hatai の admin マージで行う。こ
 - `.github/` の下を変える PR
 - `fnox.toml` を変える PR
 
-キューの切り戻しと、必須チェックが失敗したままのマージ（`pr-size-exception`）は、admin マージの対象には加えない（対象は上の 3 つだけ。これ以外に広げない）。キューでマージできないこれらの PR は、上の 3 つのどれかに当たるときだけ admin マージされる。
+キューの切り戻しと、必須チェックが失敗したままのマージは、admin マージの対象には加えない（対象は上の 3 つだけ。これ以外に広げない）。キューでマージできないこれらの PR は、上の 3 つのどれかに当たるときだけ admin マージされる。
 
 `pelway-dev[bot]` の承認状態の記録はこの節のこの行だけに置く。現在の状態: 承認済み（2026-12-09 21:06 JST、濱田さんが Trunk Bots で承認）。承認済みの状態では `scripts/agent-gh dev` を使う全担当が `/trunk merge` を投稿できる。`/trunk merge` の出どころの検査は Issue #1100 の未決事項で今は無い。この検査が無い間も、ケース A を通常の経路とする。この承認者は GitHub 上の hatai を指す。承認を続けるか外すかは hatai が決める。実装担当は自分の PR に `/trunk merge` を投稿しない。
 
@@ -338,9 +341,9 @@ QA 合格コメント:
 - `pelway-qa` の名義で合格コメントを投稿できないあいだ（App のトークンが使えないなど）は、QA の合格をもとにキューへ投入しない。投入せずに止め、hatai に報告する（admin マージの対象には加えない。対象は上の 3 つだけ）
 - 指揮役は、コメントの `sha:` が PR の現在の head と一致することを確かめてから投入する（head が変わったら QA のやり直しを依頼する）
 
-マージ以外の PR・Issue への操作（base の変更、Draft の扱い、Issue のクローズ）は、先に「手当て・引き継ぎの前の確認」を通す。`<!-- split-plan -->` は hatai が分割を選んだ後に人間の名義の `gh issue comment` で、pr-size 例外の承認（`<!-- pr-size-exception tree=<40 桁の小文字 hex> -->`）は hatai が超過を認める決定または文面を明示した後に人間の名義の `gh pr comment` で対象 PR に書く。tree SHA は実装担当の止まりのコメントの値か `git rev-parse <push する head SHA>^{tree}` で確かめる。レビュー担当は作成者が `hatai` で未編集であることで、実装担当（`pelway-dev`）や第三者のコメントと区別する。それ以外の GitHub の操作（読み取り、ラベル、ふつうのコメント）は `scripts/agent-gh dev` で行う。
+マージ以外の PR・Issue への操作（base の変更、Draft の扱い、Issue のクローズ）は、先に「手当て・引き継ぎの前の確認」を通す。`<!-- split-plan -->` は hatai が分割を選んだ後に人間の名義の `gh issue comment` で Issue に書く。レビュー担当と実装担当は作成者が `hatai` で未編集であることで、実装担当（`pelway-dev`）や第三者のコメントと区別する。それ以外の GitHub の操作（読み取り、ラベル、ふつうのコメント）は `scripts/agent-gh dev` で行う。
 
-- 実装担当は例外が認められる前の上限超過の差分を push せずに止まる。超過を認めるかは hatai が決め、指揮役は分析と推薦・決定の記録・ラベルの適用を行えるが単独では承認しない。push 前の承認コメントと tree の照合は `docs/agents/implement-issue-details.md` の「例外が認められたあとに再開するとき」に従う。そこで照合する tree は push する未送信コミットの tree で、`scripts/agent-gh-pr-size-gate` は送信するコミットの tree と照合する。レビュー時に pr-size の失敗が許されるのは、push 先のリポジトリとブランチを head とする開いた PR で、その PR に、hatai が、本文先頭が `<!-- pr-size-exception tree=<PR 上の現在の head の tree SHA> -->` の未編集のコメントで超過を認めた理由を書き、その tree が PR 上の現在の head の tree と一致するときだけ。`pr-size-exception` ラベルは人向けの表示として付けてよいが、承認条件には使わない（`scripts/agent-gh dev pr edit <M> --add-label pr-size-exception`）。PR がまだ無いときは例外を選ばず分割を推薦する（承認コメントを書く PR が無く、push のゲートが通らないため）。レビュー担当（skill `review-pr`）は同じ承認コメントを確かめてから、pr-size の失敗を must-fix に数えない。レビューの指示に例外の文を足さない。pr-size の失敗したままの PR は必須チェックを通らないためキューでマージできず、投入せずに hatai の例外の判断に回す（admin マージの対象は上の 3 つだけで、pr-size-exception 自体は対象に加えない）。運用まわりの PR（主な変更先が skill `write-issue` の手順 4 の「運用まわりの Issue」の定義に当たる PR）が pr-size を超えたときは、例外を提案するより先に `<!-- split-plan -->` での分割を提案する（下の「分割を認めるとき」）。
+- 実装担当は上限超過の差分を push せずに止まる。pr-size の上限超過は例外を設けず必ず分割する。split-plan の採否は hatai が決め、指揮役は分析と分割案の作成・推薦・決定の記録を行えるが単独では承認しない。レビュー担当（skill `review-pr`）は pr-size の fail を常に must-fix に数える。pr-size の失敗したままの PR は必須チェックを通らないためキューでマージできず、投入しない。運用まわりの PR（主な変更先が skill `write-issue` の手順 4 の「運用まわりの Issue」の定義に当たる PR）が pr-size を超えたときは、`<!-- split-plan -->` での分割を提案する（下の「分割を認めるとき」）。
 - 必須チェックの完了待ち（投入前の CI 待ち、巡回での PR のベビーシット）は、ポーリングせず skill `pr-watch` の「待ち方」に従う（T3 のスレッドでは `watch_pull_request`）。マージの実行は Trunk Merge Queue が行うため、指揮役がマージコマンドを叩くことはない。
 - skill `pr-watch` の `VERDICT green` は、その SHA でチェックが完走して通過していることの確認要素の 1 つ。上の「キューに投入する条件」を置き換えない。
 - ブランチの最新化はキュー側で検査用の merge branch が扱う（公式文書は上の URL）。このリポジトリでは `.trunk/trunk.yaml` が `mise run verify` を Trunk Merge Queue の required status に登録している。指揮役が `pr update-branch` で手動に取り込む操作は、手当スレッドでの衝突解消などの例外を除き原則しない。

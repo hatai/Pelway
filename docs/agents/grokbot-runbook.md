@@ -493,7 +493,7 @@ Assigned: role=implement agent=devin model=<モデル名> effort=high"
 | `pr:` | `scripts/agent-gh dev pr view <番号> --json author,isDraft,headRefName,headRefOid` で、作成者が `app/pelway-dev`、ブランチが `agent/<Issue 番号>-` で始まる。行内の対象 head が `headRefOid` と一致する。調査スレッドの報告の PR のときは、この行ではなく `docs/agents/command-team-details.md` の「調査の引き渡し」の照合（本体リポジトリ・作成者・Draft・割り当ての記録の行の作業ブランチ）で確かめる（調査の返答の `pr:` は番号だけで head を含まないため（skill `investigate-bug` の手順 5）、head の一致とこの行の 40 桁の sha の決まりは当てない）。ただし調査の報告 PR を引き継いだスレッドの終わりの報告（「4. 仕事の始め方」の「既存の PR ブランチを引き継ぐ」の 6 行）は、同じ照合のうち Draft の代わりに Draft でないこと（`ready:` の行）で確かめ、行内の head が `headRefOid` と一致することと 40 桁の sha の決まりも当てる。担当の報告には PR 番号と 40 桁の head sha を書く決まりなので（#66 の再発防止。担当は報告の前に GitHub の `headRefOid` と手元の `git rev-parse HEAD` が同じかを確かめている。skill `implement-issue` の手順 10）、sha が短縮されている・書かれていない報告は、確かめ直すまで値として扱わない |
 | `review:` | 行の `run` の ID ごとに、委託記録と、その実行の投稿（skill `implement-issue` の手順 8 の「実行の投稿」）が GitHub にあり、行の `run` の ID で skill `command-team` の「マージ」の結果の確定が成り立つ（`run` は現在の head の必要な実行のすべてを指す。必要な実行の定義は同じ手順 8「レビューを委託する」の「必要な実行」）。報告の head に、skill `command-team` の「hatai のレビューの扱い」の有効な Approve がある（`scripts/agent-gh dev pr view <番号> --json reviews` と `[review-invalid]` の記録で、その定義をそのまま当てて判定する）。レビュー件数は報告のラウンド数と一致しないことがある（1 ラウンドに複数のレビューがありうるため。ラウンドの数え方は skill `command-team` の「レビューのラウンド」） |
 | `ready:` | `scripts/agent-gh dev pr view <番号> --json isDraft` が `false` である |
-| `memo:` | PR の変更ファイルに `docs/worklogs/issue-<Issue 番号>.md` があり、報告の round の「実装者メモ」が 5 項目そろっていて対象 head の SHA が書かれている。止まった場合は Issue のコメントに実装者メモがある。調査の報告 PR を引き継いだスレッドの終わりの報告の `memo: none` は確かめず、報告 PR の変更ファイルが報告のファイルだけであることを確かめる（「4. 仕事の始め方」の「既存の PR ブランチを引き継ぐ」） |
+| `memo:` | 行の URL が元の Issue の implementer-record コメントを指し、そのコメントが `pelway-dev[bot]` による未編集の投稿で、1 行目が `<!-- implementer-record issue=<Issue 番号> round=<memo の行の round> -->`、`## 実装者メモ（round <memo の行の round>）` の 5 項目がそろい、対象 head の SHA が書かれている（実装前の停止で対象 head を書けない場合を除く）。止まった場合も同じ形のコメントで確かめる。調査の報告 PR を引き継いだスレッドの終わりの報告の `memo: none` は確かめず、報告 PR の変更ファイルが報告のファイルだけであることを確かめる（「4. 仕事の始め方」の「既存の PR ブランチを引き継ぐ」） |
 | `verdict:` | 指揮役が立てたレビュースレッドの報告だけ。`failed` は GitHub のレビューとは突き合わせず、起動時の操作記録と T3 のスレッドの履歴で報告元と対象の PR を確かめてから、5 の「レビューの verdict ごとの対応」の表の `failed` の行で `error:` の理由ごとに扱う（`error:` が `設定の不備:` で始まるなら、投稿の有無を確かめて対象 PR に `[review-invalid]` の記録を残し、PR に `needs-human` を付けたうえで（確かめ方と形は `.agents/skills/implement-issue/review-exceptions.md` の「投稿後の `設定の不備:` の記録（無効記録）」。投稿済みのレビューの数え方は skill `command-team` の「hatai のレビューの扱い」の「有効な Approve」が正本）、5 の表の `failed` の行どおり 7 のエスカレーションにする。それ以外の理由で投稿の後に失敗で返ったときの扱いは、ここでは決めていない）。`approve` と `request-changes` は、そのスレッドを立てる前に残した委託記録の ID の実行の投稿（skill `implement-issue` の手順 8 の「実行の投稿」）がちょうど 1 件あり、その状態（`APPROVED` か `CHANGES_REQUESTED`）と一致する。最新のレビューでは照合しない（同じ App の名義で複数の担当が投稿するため） |
 
 一致しなければ、`report` の値では動かず 7 のエスカレーションにする。
@@ -752,13 +752,13 @@ Grok Bot が動かない（レート制限、障害）とき、人間が別の�
 
 ## 12. 作業ログの定期キュレーション
 
-週 1 回、巡回とは別枠の「棚卸し担当」スレッドが、直近の worklog 群を走査し、繰り返しの型や正本とのずれを候補リストとして残す（実行者と立て方は「4. 仕事の始め方」の「棚卸し担当を立てる」）。位置づけ（レビュー指摘を入口とする既存の改善ループとの役割分担、提案までで正本を直接編集しないこと）の正本は `docs/agents/command-team-details.md` の「改善ループ」の「定期キュレーション（worklog の走査）」（skill `command-team` の手順 4 から参照される）。
+週 1 回、巡回とは別枠の「棚卸し担当」スレッドが、直近の worklog 群と implementer-record コメントを走査し、繰り返しの型や正本とのずれを候補リストとして残す（実行者と立て方は「4. 仕事の始め方」の「棚卸し担当を立てる」）。位置づけ（レビュー指摘を入口とする既存の改善ループとの役割分担、提案までで正本を直接編集しないこと）の正本は `docs/agents/command-team-details.md` の「改善ループ」の「定期キュレーション（worklog の走査）」（skill `command-team` の手順 4 から参照される）。
 
 - 頻度: 週 1 回。実施タイミングは運用しながら定める（週次の棚卸しと同じスレッド・同じ回に合わせてもよい）
-- 対象: 直近の worklog 群。指揮役の巡回記録・判断の記録（`docs/worklogs/` の指揮役の作業ログ）、実装者メモ（`docs/worklogs/issue-*.md`）、引き継ぎ記録（代行の作業ログと引き継ぎ確認の記録）、レビュー結果の記録（PR のレビューとラウンドサマリー）
+- 対象: 直近の worklog 群と implementer-record コメント。指揮役の巡回記録・判断の記録（`docs/worklogs/` の指揮役の作業ログ）、実装者メモ（元の Issue の implementer-record コメントと、アーカイブとして残る `docs/worklogs/issue-*.md`）、引き継ぎ記録（代行の作業ログと引き継ぎ確認の記録）、レビュー結果の記録（PR のレビューとラウンドサマリー）。implementer-record コメントは、対象期間の実装 PR が閉じる Issue をたどり、各 Issue のコメントを `scripts/agent-gh dev api --paginate repos/hatai/Pelway/issues/<N>/comments` で読んで集める。作成者が `pelway-dev[bot]` で未編集、1 行目が `<!-- implementer-record issue=<N> round=<R> -->` のものだけを対象にする
 - 観点:
   1. 同種の滞留・手戻り・停止が繰り返し起きていないか（型としての繰り返し）
   2. 正本（AGENTS.md、スキル、runbook）の記述と実際の運用がずれている箇所はないか
   3. 長期間動いていない待ちや、引き継ぎで落ちたままの項目はないか
-- 出力: `docs/worklogs/<日付>-curation.md` に候補リストを残す。候補には根拠となる worklog への参照と一次記録からの引用を付ける。候補が無い場合はその旨を残す
+- 出力: `docs/worklogs/<日付>-curation.md` に候補リストを残す。候補には根拠となる worklog または implementer-record コメントへの参照と一次記録からの引用を付ける。候補が無い場合はその旨を残す
 - 後続: 候補リストは棚卸しの報告 PR に載せて指揮役に渡す（「4. 仕事の始め方」の「棚卸し担当を立てる」の「成果の受け渡し」）。候補のうち正本の変更が要るものは、指揮役が skill `improve-skills` の入口Aの形の候補 Issue に起票し、レビュー指摘由来の候補と同じ候補プールに入れる。`ready-for-agent` の判定は `docs/agents/command-team-details.md` の「改善ループ」の「候補への事前承認と割り当て」に従う。キュレーション自体は正本を編集しない
