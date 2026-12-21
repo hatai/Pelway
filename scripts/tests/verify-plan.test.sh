@@ -1,18 +1,24 @@
 #!/usr/bin/env bash
-# scripts/verify-plan と hk.pkl の差分ベース検証のテスト。
+# scripts/verify-plan.ts と hk.pkl の差分ベース検証のテスト。
 set -uo pipefail
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-PLANNER="$REPO/scripts/verify-plan"
+PLANNER="$REPO/scripts/verify-plan.ts"
 HK_BIN="$(mise which hk 2>/dev/null || command -v hk || true)"
+BUN_BIN="$(mise which bun 2>/dev/null || command -v bun || true)"
 ROOT="$(mktemp -d)"
 trap 'rm -rf "$ROOT"' EXIT
 failures=()
 fail() { failures+=("$1"); }
-check_py() {
+[[ -x "$BUN_BIN" ]] || { echo "FAIL bun binary not found" >&2; exit 1; }
+# mise run は子ディレクトリで有効でない mise/installs 配下の PATH を落とすため、一時ディレクトリ配下の symlink 経由で渡す。
+BUN_LINK_DIR="$ROOT/bun-bin"
+mkdir -p "$BUN_LINK_DIR"
+ln -s "$BUN_BIN" "$BUN_LINK_DIR/bun"
+check_js() {
   local name="$1" out="$2" expr="$3"
-  python3 -I -c 'import json, sys; d=json.loads(sys.stdin.read()); assert eval(sys.argv[1], {"d": d}), d' "$expr" <<<"$out" 2>/dev/null || fail "$name: $expr (got: $out)"
+  "$BUN_BIN" -e 'const fs = require("node:fs"); const d = JSON.parse(fs.readFileSync(0, "utf8")); if (!eval(Bun.argv[1])) process.exit(1);' "$expr" <<<"$out" 2>/dev/null || fail "$name: $expr (got: $out)"
 }
-plan_files() { python3 -I "$PLANNER" --root "$REPO" --json "$@"; }
+plan_files() { "$BUN_BIN" "$PLANNER" --root "$REPO" --json "$@"; }
 
 # 1. Live repo --file checks (split example paths so this test doesn't self-match them)
 p_doc="docs/worklogs""/2099-01-01-inventory.md"
@@ -23,26 +29,26 @@ p_glib="crates/pelway-gateway""/src/lib.rs"
 p_ipc="client/apps/desktop""/src/main/ipc.ts"
 p_alert="scripts/agent-gh""-write-alert.py"
 p_wf=".github/workflows""/verify.yml"
-check_py docs_only "$(plan_files --file "$p_doc")" \
-  'd["mode"]=="targeted" and d["hk_check"] and not d["rust_fmt"] and not d["rust_all"] and d["rust_crates"]==[] and not d["client_verify"] and d["script_tests"]==[]'
-check_py http_auth "$(plan_files --file "$p_auth")" \
-  'd["mode"]=="targeted" and d["rust_fmt"] and d["rust_crates"]==["pelway-client-ui","pelway-http"] and not d["client_verify"] and not d["contract_typegen_check"] and d["script_tests"]==[]'
-check_py http_lib_codeql "$(plan_files --file "$p_hlib")" \
-  '"scripts/tests/codeql-suppressions.test.sh" in d["script_tests"]'
-check_py contract_rdeps "$(plan_files --file "$p_clib")" \
-  'd["mode"]=="targeted" and d["contract_typegen_check"] and d["client_verify"] and {"pelway-contract","pelway-client-core","pelway-client-ui","pelway-http","pelway-runner","pelway-db"} <= set(d["rust_crates"]) and "scripts/tests/contract-typegen.test.sh" in d["script_tests"]'
-check_py gateway_only "$(plan_files --file "$p_glib")" \
-  'd["mode"]=="targeted" and d["rust_crates"]==["pelway-gateway"]'
-check_py client_ipc "$(plan_files --file "$p_ipc")" \
-  'd["mode"]=="targeted" and d["client_verify"] and not d["rust_fmt"] and d["rust_crates"]==[] and "scripts/tests/repo-doc-invariants.test.sh" in d["script_tests"]'
-check_py script_1hop "$(plan_files --file "$p_alert")" \
-  'd["mode"]=="targeted" and d["shellcheck"] and {"scripts/tests/agent-gh-resign.test.sh","scripts/tests/conductor-watch-resign-alert.test.sh"} <= set(d["script_tests"])'
-check_py workflow_verify "$(plan_files --file "$p_wf")" \
-  'd["mode"]=="targeted" and d["actions_lock_check"] and d["arbitre_check"] and {"scripts/tests/verify-trigger.test.sh","scripts/tests/actions-lock-check.test.sh"} <= set(d["script_tests"])'
-for p in mise.toml mise.lock scripts/verify-plan unexpected.xyz; do
-  check_py "full_$p" "$(plan_files --file "$p")" 'd["mode"]=="full"'
+check_js docs_only "$(plan_files --file "$p_doc")" \
+  'd.mode==="targeted" && d.hk_check && !d.rust_fmt && !d.rust_all && d.rust_crates.length===0 && !d.client_verify && d.script_tests.length===0'
+check_js http_auth "$(plan_files --file "$p_auth")" \
+  'd.mode==="targeted" && d.rust_fmt && JSON.stringify(d.rust_crates)==="[\"pelway-client-ui\",\"pelway-http\"]" && !d.client_verify && !d.contract_typegen_check && d.script_tests.length===0'
+check_js http_lib_codeql "$(plan_files --file "$p_hlib")" \
+  'd.script_tests.includes("scripts/tests/codeql-suppressions.test.sh")'
+check_js contract_rdeps "$(plan_files --file "$p_clib")" \
+  'd.mode==="targeted" && d.contract_typegen_check && d.client_verify && ["pelway-contract","pelway-client-core","pelway-client-ui","pelway-http","pelway-runner","pelway-db"].every((c)=>d.rust_crates.includes(c)) && d.script_tests.includes("scripts/tests/contract-typegen.test.sh")'
+check_js gateway_only "$(plan_files --file "$p_glib")" \
+  'd.mode==="targeted" && JSON.stringify(d.rust_crates)==="[\"pelway-gateway\"]"'
+check_js client_ipc "$(plan_files --file "$p_ipc")" \
+  'd.mode==="targeted" && d.client_verify && !d.rust_fmt && d.rust_crates.length===0 && d.script_tests.includes("scripts/tests/repo-doc-invariants.test.sh")'
+check_js script_1hop "$(plan_files --file "$p_alert")" \
+  'd.mode==="targeted" && d.shellcheck && d.script_tests.includes("scripts/tests/agent-gh-resign.test.sh") && d.script_tests.includes("scripts/tests/conductor-watch-resign-alert.test.sh")'
+check_js workflow_verify "$(plan_files --file "$p_wf")" \
+  'd.mode==="targeted" && d.actions_lock_check && d.arbitre_check && d.script_tests.includes("scripts/tests/verify-trigger.test.sh") && d.script_tests.includes("scripts/tests/actions-lock-check.test.sh")'
+for p in mise.toml mise.lock scripts/verify-plan.ts unexpected.xyz; do
+  check_js "full_$p" "$(plan_files --file "$p")" 'd.mode==="full"'
 done
-check_py explicit_all "$(plan_files --all --file "$p_doc")" 'd["mode"]=="full"'
+check_js explicit_all "$(plan_files --all --file "$p_doc")" 'd.mode==="full"'
 
 # 2. Temp git repo + minimal Cargo workspace + fake cargo runner checks
 T="$ROOT/ws"
@@ -67,14 +73,14 @@ git -C "$T" config user.email test@example.invalid
 git -C "$T" add -A && git -C "$T" commit -q -m init
 git -C "$T" update-ref refs/remotes/origin/main HEAD
 
-check_py empty_diff "$(python3 -I "$PLANNER" --root "$T" --json)" 'd["mode"]=="full"'
-check_py bad_base "$(python3 -I "$PLANNER" --root "$T" --json --base nonexistent-ref)" 'd["mode"]=="full"'
+check_js empty_diff "$("$BUN_BIN" "$PLANNER" --root "$T" --json)" 'd.mode==="full"'
+check_js bad_base "$("$BUN_BIN" "$PLANNER" --root "$T" --json --base nonexistent-ref)" 'd.mode==="full"'
 
 git -C "$T" checkout -q -b rename-escape
 mkdir -p "$T/docs/worklogs"
 git -C "$T" mv crates/a/src/extra.rs docs/worklogs/moved.rs
-check_py rename_escape "$(python3 -I "$PLANNER" --root "$T" --json)" \
-  'd["mode"]=="targeted" and d["rust_crates"]==["pkg-a","pkg-b"]'
+check_js rename_escape "$("$BUN_BIN" "$PLANNER" --root "$T" --json)" \
+  'd.mode==="targeted" && JSON.stringify(d.rust_crates)==="[\"pkg-a\",\"pkg-b\"]"'
 git -C "$T" reset -q --hard HEAD && git -C "$T" clean -fdq
 
 cat >"$ROOT/bin/cargo" <<'EOF'
@@ -87,7 +93,7 @@ EOF
 chmod +x "$ROOT/bin/cargo"
 REAL_CARGO="$(mise which cargo 2>/dev/null || command -v cargo)"
 CARGO_LOG="$ROOT/cargo.log"
-run_fake() { : >"$CARGO_LOG"; PATH="$ROOT/bin:$PATH" REAL_CARGO="$REAL_CARGO" FAKE_CARGO_LOG="$CARGO_LOG" python3 -I "$PLANNER" --root "$T" "$@"; }
+run_fake() { : >"$CARGO_LOG"; PATH="$ROOT/bin:$PATH" REAL_CARGO="$REAL_CARGO" FAKE_CARGO_LOG="$CARGO_LOG" "$BUN_BIN" "$PLANNER" --root "$T" "$@"; }
 
 printf '// edit a\n' >>"$T/crates/a/src/lib.rs"
 git -C "$T" add crates/a/src/lib.rs
@@ -125,38 +131,38 @@ else
   (cd "$T" && "$HK_BIN" run pre-push --why --from-ref main --to-ref HEAD 2>&1) | grep -q 'no files matched filters' || fail "pre-push did not skip cargo_test on docs-only"
   printf '// rs\n' >>"$T/crates/a/src/lib.rs" && git -C "$T" add crates/a/src/lib.rs && git -C "$T" commit -q -m rs
   (cd "$T" && "$HK_BIN" run pre-push --plan --from-ref main --to-ref HEAD 2>&1) | grep -qE '✓.*cargo_test' || fail "pre-push skipped cargo_test on rust change"
-  mkdir -p "$T/scripts" && cp "$PLANNER" "$T/scripts/verify-plan"
+  mkdir -p "$T/scripts" && cp "$PLANNER" "$T/scripts/verify-plan.ts"
   git -C "$T" reset -q --hard HEAD~1 && printf '// staged\n' >>"$T/crates/a/src/lib.rs" && git -C "$T" add crates/a/src/lib.rs
   : >"$CARGO_LOG"
-  (cd "$T" && PATH="$ROOT/bin:$PATH" REAL_CARGO="$REAL_CARGO" FAKE_CARGO_LOG="$CARGO_LOG" "$HK_BIN" run pre-commit --staged --step cargo_clippy >/dev/null 2>&1) || fail "pre-commit cargo_clippy exit"
+  (cd "$T" && PATH="$ROOT/bin:$BUN_LINK_DIR:$PATH" REAL_CARGO="$REAL_CARGO" FAKE_CARGO_LOG="$CARGO_LOG" "$HK_BIN" run pre-commit --staged --step cargo_clippy >/dev/null 2>&1) || fail "pre-commit cargo_clippy exit"
   grep -qF 'clippy -p pkg-a -p pkg-b --all-targets --locked --quiet -- -D warnings' "$CARGO_LOG" || fail "pre-commit missing targeted cargo_clippy override: $(cat "$CARGO_LOG")"
   : >"$CARGO_LOG"
-  (cd "$T" && PATH="$ROOT/bin:$PATH" REAL_CARGO="$REAL_CARGO" FAKE_CARGO_LOG="$CARGO_LOG" "$HK_BIN" check --all --step cargo_clippy >/dev/null 2>&1) || fail "hk check --all cargo_clippy exit"
+  (cd "$T" && PATH="$ROOT/bin:$BUN_LINK_DIR:$PATH" REAL_CARGO="$REAL_CARGO" FAKE_CARGO_LOG="$CARGO_LOG" "$HK_BIN" check --all --step cargo_clippy >/dev/null 2>&1) || fail "hk check --all cargo_clippy exit"
   grep -qF 'clippy --workspace --all-targets --locked --quiet -- -D warnings' "$CARGO_LOG" || fail "hk check --all missing workspace cargo_clippy: $(cat "$CARGO_LOG")"
 fi
 
 # 4. --run の引数検証（実行に入る前に止まること。重い検査は走らない）
-run_out="$(PELWAY_SCRIPT_TEST_JOBS=abc python3 -I "$PLANNER" --root "$REPO" --run --file "$p_doc" 2>&1)"; rc=$?
+run_out="$(PELWAY_SCRIPT_TEST_JOBS=abc "$BUN_BIN" "$PLANNER" --root "$REPO" --run --file "$p_doc" 2>&1)"; rc=$?
 [[ $rc -eq 2 ]] || fail "run_bad_jobs_env rc=$rc: $run_out"
-python3 -I "$PLANNER" --root "$REPO" --run --jobs 0 --file "$p_doc" >/dev/null 2>&1; rc=$?
+"$BUN_BIN" "$PLANNER" --root "$REPO" --run --jobs 0 --file "$p_doc" >/dev/null 2>&1; rc=$?
 [[ $rc -eq 2 ]] || fail "run_jobs_zero rc=$rc"
-python3 -I "$PLANNER" --root "$REPO" --run --jobs 2 --help >/dev/null 2>&1; rc=$?
+"$BUN_BIN" "$PLANNER" --root "$REPO" --run --jobs 2 --help >/dev/null 2>&1; rc=$?
 [[ $rc -eq 0 ]] || fail "run_help rc=$rc"
-python3 -I "$PLANNER" --root "$REPO" --run --run-rust-clippy --file "$p_doc" >/dev/null 2>&1; rc=$?
+"$BUN_BIN" "$PLANNER" --root "$REPO" --run --run-rust-clippy --file "$p_doc" >/dev/null 2>&1; rc=$?
 [[ $rc -eq 2 ]] || fail "run_rust_mutex rc=$rc"
 
 # 4b. --run と --dry-run/--json の併用: 実行せず計画だけを表示して exit 0（mise run verify -- --dry-run の形）
-dry_out="$(python3 -I "$PLANNER" --root "$REPO" --run --dry-run --file "$p_doc" 2>&1)"; rc=$?
+dry_out="$("$BUN_BIN" "$PLANNER" --root "$REPO" --run --dry-run --file "$p_doc" 2>&1)"; rc=$?
 [[ $rc -eq 0 ]] && grep -q '^mode: targeted' <<<"$dry_out" || fail "run_dry_run rc=$rc: $dry_out"
-dry_all_out="$(python3 -I "$PLANNER" --root "$REPO" --run --all --dry-run --file "$p_doc" 2>&1)"; rc=$?
+dry_all_out="$("$BUN_BIN" "$PLANNER" --root "$REPO" --run --all --dry-run --file "$p_doc" 2>&1)"; rc=$?
 [[ $rc -eq 0 ]] && grep -q '^mode: full' <<<"$dry_all_out" || fail "run_all_dry_run rc=$rc: $dry_all_out"
-json_out="$(python3 -I "$PLANNER" --root "$REPO" --run --json --file "$p_doc" 2>/dev/null)"; rc=$?
-[[ $rc -eq 0 ]] && check_py run_json_plan "$json_out" 'd["mode"]=="targeted"' || fail "run_json_plan rc=$rc: $json_out"
+json_out="$("$BUN_BIN" "$PLANNER" --root "$REPO" --run --json --file "$p_doc" 2>/dev/null)"; rc=$?
+[[ $rc -eq 0 ]] && check_js run_json_plan "$json_out" 'd.mode==="targeted"' || fail "run_json_plan rc=$rc: $json_out"
 
 # 5. mise run verify の差分ベース実行の end-to-end（一時リポジトリに [tasks.verify] を写し、docs/worklogs のみの変更で確かめる）
 TGT="$ROOT/mise-verify-targeted"
 mkdir -p "$TGT/scripts" "$TGT/docs/worklogs"
-cp "$PLANNER" "$TGT/scripts/"
+cp "$PLANNER" "$TGT/scripts/verify-plan.ts"
 printf '/.hk-ran\n/.lint-ran\n' >"$TGT/.gitignore"
 cat >"$TGT/mise.toml" <<'EOS'
 [tasks.verify-lint]
@@ -176,14 +182,14 @@ git -C "$TGT" add -A && git -C "$TGT" commit -q -m init
 git -C "$TGT" update-ref refs/remotes/origin/main HEAD
 git -C "$TGT" switch -q -c agent/targeted
 printf 'note\n' >"$TGT/docs/worklogs/note.md"
-(cd "$TGT" && MISE_TRUSTED_CONFIG_PATHS="$TGT/mise.toml" mise run verify -- --dry-run >"$ROOT/tgt-dry.out" 2>&1); rc=$?
+(cd "$TGT" && PATH="$BUN_LINK_DIR:$PATH" MISE_TRUSTED_CONFIG_PATHS="$TGT/mise.toml" mise run verify -- --dry-run >"$ROOT/tgt-dry.out" 2>&1); rc=$?
 [[ "$rc" == 0 && ! -e "$TGT/.hk-ran" && ! -e "$TGT/.lint-ran" ]] && grep -q '^mode: targeted' "$ROOT/tgt-dry.out" ||
   fail "targeted_dry_run: rc=$rc out=$(cat "$ROOT/tgt-dry.out")"
-(cd "$TGT" && MISE_TRUSTED_CONFIG_PATHS="$TGT/mise.toml" mise run verify >"$ROOT/tgt-run.out" 2>&1); rc=$?
+(cd "$TGT" && PATH="$BUN_LINK_DIR:$PATH" MISE_TRUSTED_CONFIG_PATHS="$TGT/mise.toml" mise run verify >"$ROOT/tgt-run.out" 2>&1); rc=$?
 [[ "$rc" == 0 && -f "$TGT/.hk-ran" && ! -e "$TGT/.lint-ran" ]] ||
   fail "targeted_run: rc=$rc hk=$(test -e "$TGT/.hk-ran" && echo y || echo n) lint=$(test -e "$TGT/.lint-ran" && echo y || echo n) out=$(cat "$ROOT/tgt-run.out")"
 rm -f "$TGT/.hk-ran" "$TGT/.lint-ran"
-(cd "$TGT" && MISE_TRUSTED_CONFIG_PATHS="$TGT/mise.toml" mise run verify -- --all >"$ROOT/tgt-all.out" 2>&1); rc=$?
+(cd "$TGT" && PATH="$BUN_LINK_DIR:$PATH" MISE_TRUSTED_CONFIG_PATHS="$TGT/mise.toml" mise run verify -- --all >"$ROOT/tgt-all.out" 2>&1); rc=$?
 [[ "$rc" == 0 && -f "$TGT/.lint-ran" ]] || fail "targeted_all_override: rc=$rc out=$(cat "$ROOT/tgt-all.out")"
 
 if ((${#failures[@]})); then

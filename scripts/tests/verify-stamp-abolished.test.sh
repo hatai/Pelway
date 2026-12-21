@@ -43,7 +43,7 @@ targets=(
   .agents/skills/implement-issue/SKILL.md
   .github/workflows/verify.yml
   evals/agent-team/README.md
-  scripts/verify-plan
+  scripts/verify-plan.ts
   scripts/tests/verify-plan.test.sh
 )
 patterns=(
@@ -70,10 +70,10 @@ for f in "${targets[@]}"; do
   done
 done
 
-# 3. mise.toml の verify タスクが印の脚本体ではなく scripts/verify-plan --run を呼ぶ形になっている。
+# 3. mise.toml の verify タスクが印の脚本体ではなく scripts/verify-plan.ts --run を呼ぶ形になっている。
 #    全体実行の 3 グループ（verify-lint / verify-test / verify-static）のタスクも残っていることを確かめる。
-if ! grep -qF 'run = "python3 -I scripts/verify-plan --run"' "$ROOT/mise.toml"; then
-  failures+=('verify-task: mise.toml の verify タスクが scripts/verify-plan --run を呼んでいない')
+if ! grep -qF 'run = "bun scripts/verify-plan.ts --run"' "$ROOT/mise.toml"; then
+  failures+=('verify-task: mise.toml の verify タスクが bun scripts/verify-plan.ts --run を呼んでいない')
 fi
 for t in verify-lint verify-test verify-static; do
   if ! grep -qF "[tasks.$t]" "$ROOT/mise.toml"; then
