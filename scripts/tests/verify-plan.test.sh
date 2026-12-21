@@ -5,12 +5,15 @@ REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 PLANNER="$REPO/scripts/verify-plan.ts"
 HK_BIN="$(mise which hk 2>/dev/null || command -v hk || true)"
 BUN_BIN="$(mise which bun 2>/dev/null || command -v bun || true)"
-BUN_DIR="$(dirname "$BUN_BIN")"
 ROOT="$(mktemp -d)"
 trap 'rm -rf "$ROOT"' EXIT
 failures=()
 fail() { failures+=("$1"); }
 [[ -x "$BUN_BIN" ]] || { echo "FAIL bun binary not found" >&2; exit 1; }
+# mise run は子ディレクトリで有効でない mise/installs 配下の PATH を落とすため、一時ディレクトリ配下の symlink 経由で渡す。
+BUN_LINK_DIR="$ROOT/bun-bin"
+mkdir -p "$BUN_LINK_DIR"
+ln -s "$BUN_BIN" "$BUN_LINK_DIR/bun"
 check_js() {
   local name="$1" out="$2" expr="$3"
   "$BUN_BIN" -e 'const fs = require("node:fs"); const d = JSON.parse(fs.readFileSync(0, "utf8")); if (!eval(Bun.argv[1])) process.exit(1);' "$expr" <<<"$out" 2>/dev/null || fail "$name: $expr (got: $out)"
@@ -131,10 +134,10 @@ else
   mkdir -p "$T/scripts" && cp "$PLANNER" "$T/scripts/verify-plan.ts"
   git -C "$T" reset -q --hard HEAD~1 && printf '// staged\n' >>"$T/crates/a/src/lib.rs" && git -C "$T" add crates/a/src/lib.rs
   : >"$CARGO_LOG"
-  (cd "$T" && PATH="$ROOT/bin:$BUN_DIR:$PATH" REAL_CARGO="$REAL_CARGO" FAKE_CARGO_LOG="$CARGO_LOG" "$HK_BIN" run pre-commit --staged --step cargo_clippy >/dev/null 2>&1) || fail "pre-commit cargo_clippy exit"
+  (cd "$T" && PATH="$ROOT/bin:$BUN_LINK_DIR:$PATH" REAL_CARGO="$REAL_CARGO" FAKE_CARGO_LOG="$CARGO_LOG" "$HK_BIN" run pre-commit --staged --step cargo_clippy >/dev/null 2>&1) || fail "pre-commit cargo_clippy exit"
   grep -qF 'clippy -p pkg-a -p pkg-b --all-targets --locked --quiet -- -D warnings' "$CARGO_LOG" || fail "pre-commit missing targeted cargo_clippy override: $(cat "$CARGO_LOG")"
   : >"$CARGO_LOG"
-  (cd "$T" && PATH="$ROOT/bin:$BUN_DIR:$PATH" REAL_CARGO="$REAL_CARGO" FAKE_CARGO_LOG="$CARGO_LOG" "$HK_BIN" check --all --step cargo_clippy >/dev/null 2>&1) || fail "hk check --all cargo_clippy exit"
+  (cd "$T" && PATH="$ROOT/bin:$BUN_LINK_DIR:$PATH" REAL_CARGO="$REAL_CARGO" FAKE_CARGO_LOG="$CARGO_LOG" "$HK_BIN" check --all --step cargo_clippy >/dev/null 2>&1) || fail "hk check --all cargo_clippy exit"
   grep -qF 'clippy --workspace --all-targets --locked --quiet -- -D warnings' "$CARGO_LOG" || fail "hk check --all missing workspace cargo_clippy: $(cat "$CARGO_LOG")"
 fi
 
@@ -179,14 +182,14 @@ git -C "$TGT" add -A && git -C "$TGT" commit -q -m init
 git -C "$TGT" update-ref refs/remotes/origin/main HEAD
 git -C "$TGT" switch -q -c agent/targeted
 printf 'note\n' >"$TGT/docs/worklogs/note.md"
-(cd "$TGT" && PATH="$BUN_DIR:$PATH" MISE_TRUSTED_CONFIG_PATHS="$TGT/mise.toml" mise run verify -- --dry-run >"$ROOT/tgt-dry.out" 2>&1); rc=$?
+(cd "$TGT" && PATH="$BUN_LINK_DIR:$PATH" MISE_TRUSTED_CONFIG_PATHS="$TGT/mise.toml" mise run verify -- --dry-run >"$ROOT/tgt-dry.out" 2>&1); rc=$?
 [[ "$rc" == 0 && ! -e "$TGT/.hk-ran" && ! -e "$TGT/.lint-ran" ]] && grep -q '^mode: targeted' "$ROOT/tgt-dry.out" ||
   fail "targeted_dry_run: rc=$rc out=$(cat "$ROOT/tgt-dry.out")"
-(cd "$TGT" && PATH="$BUN_DIR:$PATH" MISE_TRUSTED_CONFIG_PATHS="$TGT/mise.toml" mise run verify >"$ROOT/tgt-run.out" 2>&1); rc=$?
+(cd "$TGT" && PATH="$BUN_LINK_DIR:$PATH" MISE_TRUSTED_CONFIG_PATHS="$TGT/mise.toml" mise run verify >"$ROOT/tgt-run.out" 2>&1); rc=$?
 [[ "$rc" == 0 && -f "$TGT/.hk-ran" && ! -e "$TGT/.lint-ran" ]] ||
   fail "targeted_run: rc=$rc hk=$(test -e "$TGT/.hk-ran" && echo y || echo n) lint=$(test -e "$TGT/.lint-ran" && echo y || echo n) out=$(cat "$ROOT/tgt-run.out")"
 rm -f "$TGT/.hk-ran" "$TGT/.lint-ran"
-(cd "$TGT" && PATH="$BUN_DIR:$PATH" MISE_TRUSTED_CONFIG_PATHS="$TGT/mise.toml" mise run verify -- --all >"$ROOT/tgt-all.out" 2>&1); rc=$?
+(cd "$TGT" && PATH="$BUN_LINK_DIR:$PATH" MISE_TRUSTED_CONFIG_PATHS="$TGT/mise.toml" mise run verify -- --all >"$ROOT/tgt-all.out" 2>&1); rc=$?
 [[ "$rc" == 0 && -f "$TGT/.lint-ran" ]] || fail "targeted_all_override: rc=$rc out=$(cat "$ROOT/tgt-all.out")"
 
 if ((${#failures[@]})); then
