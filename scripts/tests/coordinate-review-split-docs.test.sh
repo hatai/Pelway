@@ -60,9 +60,14 @@ check implement_reference .agents/skills/implement-issue/SKILL.md \
   'skill `coordinate-review` の「レビュー委託の形式」' \
   'skill `coordinate-review` の「委託記録と実行の対応付け」' \
   'skill `coordinate-review` の「反論と撤回の共通形式」' \
-  'skill `coordinate-review` の「ラウンドサマリー」'
+  'skill `coordinate-review` の「ラウンドサマリー」' \
+  'skill `coordinate-review` の「レビュー委託の形式」のとおり委託を止める' \
+  'skill `coordinate-review` の「レビュー委託の形式」に定める読み方'
 check command_reference .agents/skills/command-team/SKILL.md \
-  'skill `coordinate-review`'
+  'skill `coordinate-review`' \
+  'その対象 SHA の省略理由は `no-independent-reviewer` とし、ラウンドサマリーに `sampling: skipped reason=no-independent-reviewer head=<再委託をやめた対象 SHA>` と記録する' \
+  'fail-closed のツール一覧チェックに失敗したレビュー' \
+  '立て直さず、人間に知らせる'
 check review_reference .agents/skills/review-pr/SKILL.md \
   'skill `coordinate-review` の「反論と撤回の共通形式」' \
   'skill `coordinate-review` の「撤回の台帳」' \

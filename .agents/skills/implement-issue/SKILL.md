@@ -257,7 +257,7 @@ PR を作るたびに、T3 のスレッドにそのスレッドの PR を全部�
 
 ### 8. レビューを委託する
 
-差分が `scripts/agent-gh` を変えるとき、または `.claude/`・`.mcp.json`・`.codex/`・`.devin/`・`.cursor/`・`.cursorrules`・`.windsurf/`・`.windsurfrules`・`.agents/skills/review-pr/`・`.agents/skills/security-review/`・`.agents/skills/pr-watch/`・`docs/agents/implement-issue-details.md`・`docs/agents/investigate-bug-details.md`・どのディレクトリの `AGENT.md`・`AGENTS.md`・`AGENTS.local.md`・`AGENTS.override.md`・`CLAUDE.md` を足す・変えるときはレビューを委託しない（後者はレビュー担当のツールの設定や従う手順を、委託の子が読む PR の版で差し替えうるため。`.devin/` は Devin CLI がプロジェクト層として読む config・hooks・rules・skills、`.windsurf/`・`.windsurfrules`・`AGENT.md`・`AGENTS.local.md`・`.cursor/`・`.cursorrules` は互換で読まれる経路、`.agents/skills/pr-watch/` は `review-pr` が待ち方の手順として従わせるスキル、`docs/agents/implement-issue-details.md` はこの skill の手順として読まれる定義を持つ詳細文書、`docs/agents/investigate-bug-details.md` は skill `investigate-bug` の手順として読まれる定義を持つ詳細文書）。指揮役が main から立てるレビュースレッドに回るのを待ち、最後の返答を下の「ターンの終わりの状態の行」の `state: waiting-conductor` にして終える（委託の子の worktree は PR の head の checkout になるため、レビュー担当が PR の版の `scripts/agent-gh` を実行してしまう）。
+差分が `scripts/agent-gh` を変えるとき、または `.claude/`・`.mcp.json`・`.codex/`・`.devin/`・`.cursor/`・`.cursorrules`・`.windsurf/`・`.windsurfrules`・`.agents/skills/review-pr/`・`.agents/skills/security-review/`・`.agents/skills/pr-watch/`・`.agents/skills/coordinate-review/`・`docs/agents/implement-issue-details.md`・`docs/agents/investigate-bug-details.md`・どのディレクトリの `AGENT.md`・`AGENTS.md`・`AGENTS.local.md`・`AGENTS.override.md`・`CLAUDE.md` を足す・変えるときはレビューを委託しない（後者はレビュー担当のツールの設定や従う手順を、委託の子が読む PR の版で差し替えうるため。`.devin/` は Devin CLI がプロジェクト層として読む config・hooks・rules・skills、`.windsurf/`・`.windsurfrules`・`AGENT.md`・`AGENTS.local.md`・`.cursor/`・`.cursorrules` は互換で読まれる経路、`.agents/skills/pr-watch/` は `review-pr` が待ち方の手順として従わせるスキル、`.agents/skills/coordinate-review/` は `review-pr` が反論・撤回の台帳・Reviewer 行と投稿確認の手順として従わせるスキル、`docs/agents/implement-issue-details.md` はこの skill の手順として読まれる定義を持つ詳細文書、`docs/agents/investigate-bug-details.md` は skill `investigate-bug` の手順として読まれる定義を持つ詳細文書）。指揮役が main から立てるレビュースレッドに回るのを待ち、最後の返答を下の「ターンの終わりの状態の行」の `state: waiting-conductor` にして終える（委託の子の worktree は PR の head の checkout になるため、レビュー担当が PR の版の `scripts/agent-gh` を実行してしまう）。
 
 分けて出した PR と積み上げ PR（手順 6）は、次の条件がそろうまでレビューを委託しない。そろうのを待つあいだは `waiting-conductor` で終め、`next:` に待っているものを書く。分けて出した PR では hatai が書いた未編集の `<!-- split-plan -->` が Issue に入るのを、積み上げ PR では親 PR のマージを指揮役が検知して「続きをやり直す」を送るのを待つ。自分では委託も `watch_pull_request` もしない。
 
@@ -296,7 +296,7 @@ PR の必須チェック（`mise run verify` と `pr-size`）が通ったら、�
 次のラウンドのレビューを委託したら、前ラウンドのレビュースレッド（子タスク）を settle する（`t3_thread_organize` の `action: settle`。runbook 9 の「片付け」と同じ決まりで、前ラウンドが `needs-human` 中・止まっている・迷走中のときは settle しない）。
 
 
-このステップで止まる条件（「止まる条件」の表の行）: helper `required-checks` が実行し直しても続けて 3 を返した、`effective` の JSON の `missing` に担当（codex）が入る、担当に応じた `runtimeMode` で委託できない、委託が 2 回連続で `failed`。`effective` の実行が失敗したときと、読んだ `instance.review` が `docs/dev-environment.md` と一致しないときは、上の段落のとおり委託を止める。
+このステップで止まる条件（「止まる条件」の表の行）: helper `required-checks` が実行し直しても続けて 3 を返した、`effective` の JSON の `missing` に担当（codex）が入る、担当に応じた `runtimeMode` で委託できない、委託が 2 回連続で `failed`。`effective` の実行が失敗したときと、読んだ `instance.review` が `docs/dev-environment.md` と一致しないときは、skill `coordinate-review` の「レビュー委託の形式」のとおり委託を止める。
 
 ### 9. レビュー結果を処理する
 
@@ -334,7 +334,7 @@ Approve のとき:
 
 1. 有効な Approve のレビュー（複数の担当ならその全員）の nit に、行頭が `[文書のずれ]` のものが残っていれば、`pr ready` の前に直す。手順 5（実装者メモ）と手順 6（verify・コミット・push）をやり直し、ラウンドサマリーをコメントしてから、手順 8 でレビューを再委託し、この「Approve のとき」をやり直す。`[文書のずれ]` の nit だけを直す round は、レビューのラウンド数に数えない（その後のレビューの委託も数えず、effort も上げない）。この再対応のラウンドサマリーには、直前の同じラウンドの `<R>` をそのまま使う。印の nit が残る限り同じ流れで直し、回数では止めない
 2. ラウンドサマリーを PR にコメントする（skill `coordinate-review` の「ラウンドサマリー」の形）
-3. Draft の解除の直前に、手順 8 と同じ読み方（main の承認済みの版を土台に本体の `agent-team.local.toml` を重ねる `effective` の実行）で必須の役に当たる担当の不足を確かめる。設定は委託のあとにも変わりうるため、委託時の確認では代えない。判定は JSON の `missing`（標準エラーの警告では確かめない）で、実行が失敗したときは不足なしとみなさず解除しない。`missing` に担当が入れば、Approve は揃っていても Draft を解除せず、「止まる条件」の表の行どおり止まる
+3. Draft の解除の直前に、skill `coordinate-review` の「レビュー委託の形式」に定める読み方（main の承認済みの版を土台に本体の `agent-team.local.toml` を重ねる `effective` の実行）で必須の役に当たる担当の不足を確かめる。設定は委託のあとにも変わりうるため、委託時の確認では代えない。判定は JSON の `missing`（標準エラーの警告では確かめない）で、実行が失敗したときは不足なしとみなさず解除しない。`missing` に担当が入れば、Approve は揃っていても Draft を解除せず、「止まる条件」の表の行どおり止まる
 4. Draft を解除する（レビュー担当の App には権限がないため、実装担当が行う）
 
 ```bash

@@ -69,7 +69,8 @@ check details_read_conditions "$DET" \
 
 # 詳細文書は保護対象パス: 手順 8 の委託しないパスの一覧と、review-pr の main の版に従う規則。
 check protected_path_implement "$SK" \
-  '`.agents/skills/pr-watch/`・`docs/agents/implement-issue-details.md`・'
+  '`.agents/skills/pr-watch/`・`.agents/skills/coordinate-review/`・`docs/agents/implement-issue-details.md`・' \
+  '`.agents/skills/coordinate-review/` は `review-pr` が反論・撤回の台帳・Reviewer 行と投稿確認の手順として従わせるスキル'
 check protected_path_review_pr .agents/skills/review-pr/SKILL.md \
   '従う手順は、自分の worktree（main）にあるスキル（スキルが手順として読ませる詳細文書 `docs/agents/implement-issue-details.md`・`docs/agents/investigate-bug-details.md` を含む）と AGENTS.md だけ' \
   '従う手順（AGENTS.md・skill・その詳細文書）は指示に従って GitHub API で main の版を読み'
