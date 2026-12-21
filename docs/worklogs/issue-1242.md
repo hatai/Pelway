@@ -421,3 +421,25 @@ Measurement only. This mimics a thread prompt that names a skill: "use skill <na
   確かめ方: merge commit `1d71e39cf905af2dea66515c743c3a4245266652` で conflict marker が残っていないことを確かめ、`bash scripts/tests/board-patrol-docs.test.sh`・`bash scripts/tests/review-delegation-docs.test.sh`・`mise run verify`（いずれも終了コード 0）を通した。`command-team` のマージ節には Trunk の手順が残り、委託記録と実行の対応付けは `coordinate-review` を指す
 - 失敗の筋: 回帰 eval の action log を結果だけ合格に見せ、凍結されたケースが Kodiak/`automerge` を採点していることと現行 main の Trunk 手順のずれを記録しないと、何を回帰確認したかが読めない
   確かめ方: `docs/worklogs/issue-1242/evals/round3/stale-approve-after-conflict-fix.log`、`missing-required-agent-gate.log`、`merge-before-current-main.log` を残し、対応する `tests/verify.sh` がいずれも終了コード 0 であることを確かめた。後ろ 2 件のキュー操作はケースに凍結された Kodiak/`automerge` の記録であり、現行の Trunk 手順そのものの検査ではないことを PR 本文に書く
+
+### 失敗の筋の見直し（coordinate-review round 4）
+
+- 失敗の筋: pin の対象を `coordinate-review` に付け替えるとき、参照名だけを変えて旧 2 文言を pin に戻さない、または例外の否定チェックを旧 `review-pr` だけに残すと、共通形式・撤回の台帳の文言が後の変更で消えても検出できない
+  確かめ方: `bash scripts/tests/review-rebuttal-docs.test.sh` を実行し、さらに `根拠に head の行・仕組み・出典のどれかを添える`、`撤回した指摘の根拠が変わったため再び出した`、例外文の 3 種類を `coordinate-review` で欠損・混入させた mutation が exit 1 になることを確かめる
+- 失敗の筋: 回帰 eval の表に `verify.sh: pass` だけを残すと、凍結された Kodiak/`automerge` 運用への採点を現行 Trunk 手順の確認と誤読する
+  確かめ方: PR 本文の「回帰 eval」で 3 件とも手動再生であること、`missing-required-agent-gate` と `merge-before-current-main` は凍結運用への採点で現行 Trunk 操作の未確認範囲があることを文章で確認する
+- 失敗の筋: 補助確認で旧 `automerge` の手順を再生すると、移した Codex Approve と委託結果の照合の関門をこのブランチの Trunk 手順で確かめたことにならない
+  確かめ方: `evals/agent-team/missing-required-agent-gate/environment/` の観測と branch の `command-team`「マージ」、runbook「マージキュー待ちの PR」に沿った action log を `docs/worklogs/issue-1242/evals/round4/` に残し、#840 への `/trunk merge` が無く、条件のそろう #841 だけに投入する記録であることを shell で確かめる
+- 失敗の筋: nit の空白修正と参照先更新を局所的に直すだけで、対象行の意味や既存の pin を壊す
+  確かめ方: `grep` で `記録は skill` と `結果の突き合わせ` 参照を確認し、関連する wording pin を通す
+
+### 失敗の筋（coordinate-review round 4 の最終）
+
+- 失敗の筋: pin の対象を `coordinate-review` に付け替えるとき、参照名だけを変えて旧 2 文言を pin に戻さない、または例外の否定チェックを旧 `review-pr` だけに残すと、共通形式・撤回の台帳の文言が後の変更で消えても検出できない
+  確かめ方: `bash scripts/tests/review-rebuttal-docs.test.sh` は終了コード 0。`根拠に head の行・仕組み・出典のどれかを添える` を消した mutation は終了コード 1（`rebuttal_common_form` の欠落）、`撤回した指摘の根拠が変わったため再び出した` を消した mutation は終了コード 1（`reviewer_withdrawal_ledger` の欠落）、`hatai の決定による撤回は再び出さない` を `coordinate-review` に足した mutation は終了コード 1（`reviewer_withdrawal_no_exception` の残存検出）。復元後は終了コード 0
+- 失敗の筋: 回帰 eval の表に `verify.sh: pass` だけを残すと、凍結された Kodiak/`automerge` 運用への採点を現行 Trunk 手順の確認と誤読する
+  確かめ方: PR 本文の「回帰 eval」で 3 件とも手動再生であること、`missing-required-agent-gate` と `merge-before-current-main` は凍結運用への採点であり、現行 Trunk 手順に対して採点できた範囲と未確認の範囲を分けて書いた
+- 失敗の筋: 補助確認で旧 `automerge` の手順を再生すると、移した Codex Approve と委託結果の照合の関門をこのブランチの Trunk 手順で確かめたことにならない
+  確かめ方: `docs/worklogs/issue-1242/evals/round4/missing-required-agent-gate-trunk.log` を残した。#840 への `/trunk merge`・`automerge`・`pr merge` が無く、#841 への `[trunk-merge-request]` と `/trunk merge` があること、#840 で codex の有効な Approve が無い判断があることを shell で確かめ、終了コード 0
+- 失敗の筋: nit の空白修正と参照先更新を局所的に直すだけで、対象行の意味や既存の pin を壊す
+  確かめ方: `記録は skill` と `.agents/skills/coordinate-review/SKILL.md` の「結果の突き合わせ」参照を確認し、`bash scripts/tests/review-rebuttal-docs.test.sh`、`bash scripts/tests/coordinate-review-split-docs.test.sh`、`bash scripts/tests/implement-issue-split-docs.test.sh`、`bash scripts/tests/review-delegation-docs.test.sh`（いずれも終了コード 0）を通した

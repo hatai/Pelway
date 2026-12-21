@@ -67,11 +67,14 @@ check reviewer_withdrawal_ledger .agents/skills/coordinate-review/SKILL.md \
   '撤回の根拠となった部分がその後の差分で変わったときだけ、新しい指摘として再び出せる' \
   '撤回の種類（反論による・再判定による・hatai の決定による）でこの決まりに違いは無く' \
   'hatai の決定による撤回の根拠は hatai の `[rebuttal]` のコメントの根拠の行である' \
+  '撤回した指摘の根拠が変わったため再び出した' \
   '再び出した指摘は新しい指摘として扱い、実装担当の反論はその指摘につきもう 1 回できる'
 # 撤回の種類で例外を設けない（Issue #793 の hatai の決定コメント）。例外の文がスキルに残っていないこと。
-check_absent reviewer_withdrawal_no_exception .agents/skills/review-pr/SKILL.md \
-  'hatai の決定による撤回は再び出さない' \
-  '反論による撤回と再判定による撤回に限る'
+for withdrawal_file in .agents/skills/review-pr/SKILL.md .agents/skills/coordinate-review/SKILL.md; do
+  check_absent reviewer_withdrawal_no_exception "$withdrawal_file" \
+    'hatai の決定による撤回は再び出さない' \
+    '反論による撤回と再判定による撤回に限る'
+done
 check_absent implementer_withdrawal_no_exception .agents/skills/implement-issue/SKILL.md \
   'hatai の決定による撤回は再び出さない'
 
@@ -82,6 +85,7 @@ check implementer_rebuttal_form .agents/skills/implement-issue/SKILL.md \
   '再委託（手順 8）の前に投稿する'
 check rebuttal_common_form .agents/skills/coordinate-review/SKILL.md \
   '[rebuttal] review: <レビューの URL>' \
+  '根拠に head の行・仕組み・出典のどれかを添える' \
   '直さずに反論した指摘は「反論した」と書く'
 check implementer_promise_is_not_rebuttal .agents/skills/implement-issue/SKILL.md \
   '「後で直す」と伝えるだけでは反論にならず、その指摘は must-fix のまま残る'

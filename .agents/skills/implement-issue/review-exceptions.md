@@ -1,5 +1,5 @@
 このファイルは、skill `implement-issue` の手順 8・9、「止まる条件」の表、「巡回から定型の指示を受けたとき」から、`設定の不備:` による失敗と、実行に結び付かないレビュー投稿があるときに読む。読むのは実装担当と指揮役である。
-「末尾行」の定義は `.agents/skills/implement-issue/SKILL.md` の手順 9 にある。
+「末尾行」の定義は `.agents/skills/coordinate-review/SKILL.md` の「結果の突き合わせ」にある。
 
 ## 結び付かない投稿の取り消し
 
