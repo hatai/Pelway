@@ -35,7 +35,7 @@ check agent_team_constraint docs/superpowers/specs/agent-team.md \
   '人間の共同開発者は自分の GitHub アカウントで開発する' \
   '外部サンドボックス／外部エージェントはプラットフォーム自身の GitHub 連携で入ってよい' \
   'hatai/Pelway の受け入れ条件のある関連 Issue がちょうど 1 つあることを確かめ' \
-  'QA の委託と `automerge` の付与・付け直しの前に同じ条件を最新の承認済み main で確かめ直したときだけ' \
+  'QA の委託とキューへの投入・再投入の前に同じ条件を最新の承認済み main で確かめ直したときだけ' \
   '個人トークンへの黙ったフォールバック禁止'
 
 # invariants は agent-gh の行を範囲付きにし、#522 の原則を独立した不変条件として残す。
@@ -102,13 +102,13 @@ check external_participants_list agent-team.toml \
 check external_pr_flow .agents/skills/command-team/SKILL.md \
   '認可条件を通った fleet 外の作成者（人間の共同開発者・外部 sandbox のエージェント）の PR は、指揮役がレビュースレッドに回す' \
   '条件を外れた fleet 外の PR はレビューにも QA にも回さず人間に確かめる' \
-  'QA の委託前と `automerge` の付与・付け直しの前には認可条件を最新の承認済み main で確かめ直す' \
+  'QA の委託前とキューへの投入・再投入の前には認可条件を最新の承認済み main で確かめ直す' \
   '指揮役自身の PR または認可条件を通った fleet 外の作成者の PR: レビュー担当を割り当てる' \
-  'fleet 外の作成者の PR では、`automerge` の前に hatai の承認を要するかの hatai の決定を確認できること' \
+  'fleet 外の作成者の PR では、キュー投入の前に hatai の承認を要するかの hatai の決定を確認できること' \
   'main の承認済みの版の `docs/agents/decisions.md` に ID `external-pr-automerge-approval`' \
   '本文先頭が `<!-- external-pr-automerge-approval required=yes -->` または `<!-- external-pr-automerge-approval required=no -->`' \
   '`commit_id` が現在の head の `hatai` の `APPROVED` レビュー' \
-  '初回の付与と付け直しの直前に、`docs/agents/command-team-details.md` の「fleet 外の作成者の PR」の 6 のとおり認可条件を確かめ直していること' \
+  '初回の投入と再投入の直前に、`docs/agents/command-team-details.md` の「fleet 外の作成者の PR」の 6 のとおり認可条件を確かめ直していること' \
   'レビューと QA は fleet の bot 名義（`pelway-review`・`pelway-qa`）が担う' \
   '書き込み権限を持つ作成者本人が自分でマージしたり `automerge` などのラベルを操作したりすることは止めない' \
   '`agent-team.toml` の `[external_participants]` を変える PR では、名義の追加の根拠を' \
