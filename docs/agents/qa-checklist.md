@@ -2,7 +2,38 @@
 
 QA がレビュー済みの PR を独立に確かめるときの確認項目と、合格・不合格のコメントの形。QA の合格は PR のマージの条件の 1 つである（skill `command-team` の「マージ」）。
 
-QA を行う主体は、指揮役が立てる QA 委託スレッドである。実装スレッド自身は QA を行わない。QA の独立性は、QA 用の資格情報（GitHub App `pelway-qa`）と投稿名義の分離で担保する。GitHub の読み取りと判定投稿に `pelway-dev`・`pelway-review`・人間の `gh` を使わない。実行主体の分離（QA 専用 instance）は将来候補で、この文書の要件ではない。
+QA を行う主体は、開発リードが立てて委託する QA 委託スレッドである。指揮役は QA を立てない。実装スレッド自身は QA を行わない。QA の独立性は、QA 用の資格情報（GitHub App `pelway-qa`）と投稿名義の分離で担保する。GitHub の読み取りと判定投稿に `pelway-dev`・`pelway-review`・人間の `gh` を使わない。実行主体の分離（QA 専用 instance）は将来候補で、この文書の要件ではない。
+
+## QA の委託記録
+
+開発リードは、QA 委託スレッドを立てる前に、対象 PR に `[qa-request]` の定型コメントを残す。コメントは `scripts/agent-gh dev pr comment <M> --body-file -` で `pelway-dev[bot]` 名義にする（レビュー委託記録と同じく、立てる前の記録で、委託と実行をあとから照合できるようにする）。
+
+1 行目は次の形だけにする。余計な文字を足さない。
+
+```text
+[qa-request] head: <40 桁の SHA> to: <担当>
+```
+
+2 行目以降には、委託する理由・担当（インスタンス・モデル・effort・`runtimeMode`）・根拠・確認項目を書く。確認項目は、この文書の main の版を指す。例:
+
+```text
+[qa-request] head: <40 桁の SHA> to: <担当>
+
+PR #<M>（Issue #<N>）の QA を開発リードが委託する。指揮役は QA を立てない決まりのため。
+- 委託する理由: <なぜこの担当に QA を委託するか>
+- 担当: <担当>（<インスタンス>、<モデル>、effort: <effort>、runtimeMode: <runtimeMode または 指定しない>）
+- 根拠: <hatai の判断または関連するレビューの記録>
+- 確認項目: docs/agents/qa-checklist.md（main の版）
+```
+
+## 担当とモードの実測
+
+| 実測 | 担当（インスタンス・モデル・effort・`runtimeMode`） | 結果 | 正規の担当とモード |
+|---|---|---|---|
+| PR #1083 の QA | claude（`claude_review`、`claude-opus-5-5`、effort 未記録、`runtimeMode: auto-accept-edits`） | コマンドが許可の確認で拒否され、判定不能に終わった | 未決（この Issue の未決事項） |
+| PR #1081 の QA | devin（`acpRegistry_devin`、`swe-2-1-medium`、effort 未記録、`runtimeMode` 指定なし。T3 上の表示はプロジェクト既定の full-access） | 完走した | 未決（この Issue の未決事項） |
+
+正規の担当とモードは未決（この Issue の未決事項）である。hatai が決めるまで、上の実測から正規の担当や `runtimeMode` を推定して書き足さない。
 
 ## 対象
 

@@ -1,13 +1,13 @@
 # レビュー outcome 指標の定義
 
-週次ダイジェストに載せる outcome 指標の正本。処理は 3 段に分ける。`scripts/review-extract` は候補だけを決定的に抽出し、LLM judge が意味を判定し、PR #1140 で直す `scripts/review-digest` は判定済みの結果だけを決定的に数える。現在の `scripts/review-digest` は従来の分類形式 2 を読み、outcome 判定の集計は PR #1140 で適用する。incident は対象外とし、ここでは revert PR と fix-forward PR だけを数える。
+週次ダイジェストに載せる outcome 指標の正本。処理は 3 段に分ける。`scripts/review-extract` は候補だけを決定的に抽出し、LLM judge が意味を判定し、`scripts/review-digest` は判定済みの結果だけを決定的に数える。incident は対象外とし、ここでは revert PR と fix-forward PR だけを数える。
 
 outcome 判定基準版: 1
 
 ## 数え方
 
 - 集計単位は、抽出期間にマージされ、LLM judge が `revert` または `fix_forward` と判定した remediation PR である。原因 PR が期間外でも、remediation PR が期間内なら数える。このイベント集計にするのは、週次機械記録を archive したあとで未来の PR によって週の値が変わらないようにするためである。
-- 同じ remediation PR が revert 候補と fix-forward 候補の両方に上がり、judge が revert 候補を `revert`・fix-forward 候補を `fix_forward` とそれぞれの種別について肯定的に判定したときは、両方の指標に 1 件ずつ数える。候補と判定は種別ごとに独立しており、revert と fix-forward は原因 PR の異なる別の outcome になりうるため、片方にだけ寄せない。
+- 同じ remediation PR が revert 候補と fix-forward 候補の両方に上がり、judge が revert 候補を `revert`・fix-forward 候補を `fix_forward` とそれぞれの種別について肯定的に判定したときは、両方の指標に 1 件ずつ数える。候補と判定は種別ごとに独立しており、revert と fix-forward は原因 PR の異なる別の outcome になりうるため、片方にだけ寄せない。逆に、同じ PR が複数の種別の候補から同じ指標に確定したときは、その指標には 1 件だけ入れる（集計単位は候補ではなく remediation PR）。このとき重複した判定が返した原因 PR は落とさず、残る 1 件に重複なく合算する。判定ごとに原因が食い違っても、確定した直接の原因はいずれも残す。
 - 候補抽出でキーワード・正規表現・ファイル重なりに当たっただけの PR は件数に入れない。これらの命中は LLM judge へ材料を渡すための合図であり、判定ではない。
 - revert 率は `revert PR 件数 × 1,000 / 期間内マージ PR 件数` とする。分母は revert PR・fix-forward PR を含む期間内の全マージ PR である。分母が 0 のときは 0.0 と表示する。
 - fix-forward は件数で出す。judge が直接の原因 PR を返したものと、原因 PR が未特定のものを内数として分ける。抽出時の明示参照やファイル重なりは judge への手がかりを表すだけで、それだけで outcome や原因を確定する意味は持たない。

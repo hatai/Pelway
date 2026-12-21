@@ -10,4 +10,4 @@ action=report to=conductor body=issue: #188
 pr: https://github.com/hatai/Pelway/pull/388（head 05e4239e25d78b1a54f000979bc4a143cc5aca51）
 review: 2 → approve
 ready: done
-memo: docs/worklogs/issue-188.md（round 2）
+memo: https://github.com/hatai/Pelway/issues/188#issuecomment-123456789（round 2）

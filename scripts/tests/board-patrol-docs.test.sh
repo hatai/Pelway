@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # ボード（GitHub Projects）主導の処理の流れ（Issue #290）の正本 5 文書の
 # 必須文言を固定するテスト。
-# 位置づけ: このスクリプトは「必須文言が正本 5 文書に存在する」という観測可能な事実だけを
-# 確かめる決定的な検査（wording pin）。語句が残っていれば矛盾した記述でも通るため、意味・仕様の
-# 整合性の確認は PR 本文での引用と skill review-pr のレビューで行う（AGENTS.md「LLM judges」）。
+# 位置づけ: このスクリプトは「必須文言が正本 5 文書に存在する」ことと、廃止した運用を
+# 現行手順として書く固定語句が無いことという観測可能な事実だけを確かめる決定的な検査
+# （wording pin）。ほかの語句が残っていれば矛盾した記述でも通るため、意味・仕様の整合性の確認は
+# PR 本文での引用と skill review-pr のレビューで行う（AGENTS.md「LLM judges」）。
 # 文言を変えるときはこのテストと同じ PR で直す。
 set -uo pipefail
 
@@ -18,6 +19,19 @@ check() {
   for p in "$@"; do
     if ! grep -qF "$p" "$ROOT/$file"; then
       failures+=("$name: $file に無い: $p")
+    fi
+  done
+}
+
+# check_absent <name> <file> <pattern...> — 廃止した運用を現行手順として書く
+# 固定語句が file に無ければ合格。
+check_absent() {
+  local name="$1" file="$2"
+  shift 2
+  local p
+  for p in "$@"; do
+    if grep -qF "$p" "$ROOT/$file"; then
+      failures+=("$name: $file に残っている: $p")
     fi
   done
 }
@@ -67,7 +81,12 @@ check cond3_command_team_report_pr docs/agents/command-team-details.md \
 check cond4_implement_issue_review_request .agents/skills/implement-issue/SKILL.md \
   '[review-request] head:'
 check cond4_implement_issue_head .agents/skills/implement-issue/SKILL.md \
-  '対象 head'
+  '対象 head' \
+  'implementer-record コメント' \
+  'memo: <implementer-record コメントの URL>'
+check cond4_runbook_memo_validation docs/agents/grokbot-runbook.md \
+  '行の URL が元の Issue の implementer-record コメントを指し' \
+  '`pelway-dev[bot]` による未編集の投稿'
 
 # 条件5: write-issue — ボードには ready-for-agent を付けたものだけが載る
 # （サブ Issue の例外を含む）、Todo への移動が人間の合図。
@@ -117,7 +136,7 @@ check cond6b_spec_missing_gate docs/superpowers/specs/agent-team.md \
 # であることが runbook と仕様に書かれ、仕様にはその関門の正本（command-team「マージ」の
 # codex 担当の条件）への参照があること（文言の存在確認）。
 check cond6c_command_team_merge_gate .agents/skills/command-team/SKILL.md \
-  '`automerge` ラベルを付ける条件' \
+  'キューに投入する条件' \
   'codex 担当の有効な Approve' \
   '委託記録の `to:` が codex の実行の投稿' \
   'codex の委託記録が無い'
@@ -183,6 +202,69 @@ check cond7c_runbook_slots docs/agents/grokbot-runbook.md \
 check cond7d_runbook_no_assign docs/agents/grokbot-runbook.md \
   '使用数か上限を確認できなければ'
 
+
+
+# 条件6d（Issue #1098）: マージキューは Trunk Merge Queue。投入は `/trunk merge`、
+# pelway-dev[bot] の承認状態は 1 か所に書き、ケース A/B の両方の手順を残す。
+check cond6d_command_team_trunk_merge .agents/skills/command-team/SKILL.md \
+  '旧運用の Kodiak と `automerge` ラベルは廃止した' \
+  '指揮役が行うのはケース A のキューへの投入と、投入直前・投入後の確認だけである' \
+  '条件を満たしたら下のケースに従い' \
+  '`automerge` ラベルだけではキューに入らない' \
+  '`pelway-dev[bot]` の承認状態の記録はこの節のこの行だけに置く。現在の状態: ' \
+  '出どころの検査は Issue #1100 の未決事項で今は無い' \
+  'この検査が無い間も、ケース A を通常の経路とする' \
+  'ケース A（`pelway-dev[bot]` が承認済み）' \
+  'ケース B（承認が外れた・投入が断られたときの予備）' \
+  '`[trunk-merge-request] head: <現在の head>` を残し' \
+  'マージされた head に有効な Approve と必須チェックの通過と同じ SHA の QA 合格があり' \
+  '同じ head の投入が指揮役の巡回記録にあるか' \
+  '実装担当は自分の PR に `/trunk merge` を投稿しない' \
+  '手順違反として hatai に報告する' \
+  'scripts/agent-gh dev pr comment <M> --body' \
+  '`/trunk merge` をコメントして投入する' \
+  'キューに入ったことは `trunk-io[bot]` のコメントで確かめる' \
+  'マージコミットの作者が `trunk-io[bot]`' \
+  'Trunk の競合時の通知はこのリポジトリでは未確認のままにする' \
+  'ケース A のキューへの投入と投入後の確認は「マージ」の手順に従って指揮役が行う' \
+  'ケース B の投入は hatai 本人が行い' \
+  'マージの実行は Trunk Merge Queue か hatai の admin マージだけに限る' \
+  '現在の head と最新の承認済み main を読み直し' \
+  '上の「キューに投入する条件」をすべて再確認する' \
+  '`[trunk-merge-precheck] head: <現在の head の 40 桁の SHA> main: <承認済み main の先頭の 40 桁の SHA>` を残し' \
+  'このコメントは事前確認の記録で、単独では投入の裏付けにしない' \
+  'そのコメントの URL を添えて同じ結果を開発リード経由で hatai に返す' \
+  '開発リード経由で返された今回の再確認の結果とコメント URL を受け' \
+  'その URL が指す `pelway-dev[bot]` のコメントが未編集で' \
+  'その確認の直後に `/trunk merge` をコメントするか' \
+  '確認後に投入条件が崩れた' \
+  '指揮役は投入の保留を伝え、hatai は投入しない' \
+  '指揮役は投入操作を行わず、投入直前の確認と投入後の確認を行う' \
+  'この事前確認は投入前の関門で、投入後の照合を置き換えない' \
+  '見張りの Trunk 対応は Issue #1100 に委ねる'
+check_absent cond6d_pr_steward_legacy_absent .agents/skills/command-team/SKILL.md \
+  'Kodiak がコンフリクトで `automerge` を外した PR' \
+  'マージは Kodiak または hatai の admin マージだけが行う' \
+  'マージキューへの投入は従来どおり'
+check cond6d_runbook_trunk_merge docs/agents/grokbot-runbook.md \
+  'ケース A' \
+  'ケース B' \
+  '`/trunk merge`' \
+  '`[trunk-merge-request] head: <現在の head>` を残してから' \
+  '`[trunk-merge-precheck]`' \
+  'そのコメントの URL を添えて同じ結果を開発リード経由で hatai に返し' \
+  'hatai 本人がその確認の直後に' \
+  '指揮役は投入操作を行わず、投入直前の確認と投入後の確認を行う' \
+  'ケース A では指揮役が、ケース B では hatai 本人が' \
+  'スクリプトの書き換え（対象外の Issue #1100）が入るまでの現状' \
+  'https://docs.trunk.io/merge-queue/using-the-queue/reference.md'
+check cond6d_spec_trunk_merge docs/superpowers/specs/agent-team.md \
+  'マージキューとして Trunk Merge Queue を採用する' \
+  '現在の head と最新の承認済み main で再確認して `[trunk-merge-precheck]` を残したあと' \
+  'ケース A では投入し、ケース B では投入直前の確認を行う' \
+  'ケース B の投入は hatai 本人が行う' \
+  '`.kodiak.toml` の削除は別の Issue（この Issue の対象外: #1102）' \
+  'hatai の設定。未確認'
 
 if ((${#failures[@]})); then
   printf 'FAIL: %s\n' "${failures[@]}" >&2

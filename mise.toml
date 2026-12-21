@@ -26,7 +26,7 @@ lockfile = true
 # 試行で不採用になったときは、この 2 つを components と mise.lock から外して戻す。
 # 1.99.1 は rig-core 0.46 の MSRV（1.97.1）を満たす版（ADR 0008、#95）。
 rust = { version = "1.100.1", mr_boxington = true, components = ["rustfmt", "clippy", "llvm-tools", "rust-analyzer", "rust-src"] }
-mr-boxington = "v2.4.0"
+mr-boxington = "v2.5.1"
 hk = "2.18.0"
 fnox = "v1.54.0"
 pitchfork = "2.39.0"
@@ -364,13 +364,13 @@ run = "bash scripts/contract-typegen-check"
 
 [tasks.verify]
 description = "開発環境の確認（既定は差分ベースで必要な検査のみ実行。--all で全体実行、--dry-run で対象表示）"
-# 既定では scripts/verify-plan.ts で差分を判定し、必要な検査だけを実行する（未分類・共通設定・
+# 既定では scripts/verify-plan.ts --run が差分を判定し、必要な検査だけを実行する（未分類・共通設定・
 # 差分なし・ベース解決不可は fail-closed で 3 グループ全体を実行）。
-# --all で全体実行、--dry-run で対象確認のみ（印は変更しない）。
+# --all で全体実行、--dry-run で対象確認のみ。
 # CI は常に verify-lint / verify-test / verify-static の 3 グループ全体を実行する。
-# agent-verify-run は前回の印を消してから検査し、すべて通ったときだけ
-# 検証した作業ツリーの木の印を残す（#807。agent-gh の push の verify ゲートが確かめる）。
-run = "python3 -I scripts/agent-verify-run"
+# ローカルの verify は開発者向けの確認であり、push の関門ではない（#1272。
+# CI の verify が唯一の関門）。
+run = "bun scripts/verify-plan.ts --run"
 
 # cargo fmt / clippy・ツールチェーン・hk.pkl の構文・契約型の生成差分を確かめる。
 [tasks.verify-lint]
@@ -390,11 +390,11 @@ description = "cargo をコンパイルに使わない検査（hk / fnox / pitch
 depends = ["hk-check", "fnox-check", "pitchfork-check", "deny-check", "actions-lock-check", "shellcheck", "client:verify"]
 
 [tasks."verify:all"]
-description = "開発環境の全体確認（差分に関係なく全グループを実行し、印を残す。mise run verify -- --all の別名）"
-run = "python3 -I scripts/agent-verify-run --all"
+description = "開発環境の全体確認（差分に関係なく全グループを実行する。mise run verify -- --all の別名）"
+run = "bun scripts/verify-plan.ts --run --all"
 
 [tasks."verify:plan"]
-description = "mise run verify が現在の差分で実行する検査内容を表示する（実行せず印も変えない）"
+description = "mise run verify が現在の差分で実行する検査内容を表示する（実行はしない）"
 run = "bun scripts/verify-plan.ts --dry-run"
 
 # client/（Electron と Octane の画面。ADR 0014）のタスク。手順は client/README.md。

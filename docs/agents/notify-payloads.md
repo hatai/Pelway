@@ -51,7 +51,7 @@ issue: #80
 pr: https://github.com/hatai/Pelway/pull/81
 review: 2 → approve
 ready: done
-memo: docs/worklogs/issue-80.md（round 2）
+memo: https://github.com/hatai/Pelway/issues/80#issuecomment-123456789（round 2）
 state: done
 ```
 

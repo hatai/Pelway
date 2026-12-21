@@ -91,6 +91,20 @@ check guard_task_shape_implement .agents/skills/implement-issue/SKILL.md \
   '`Guard:` の行は下の段落で足す' \
   '`task` の値は最初の 2 行だけを示し、下の段落の `Guard:` の行を足してから使う'
 
+# 反論だけの同じ head への再委託では、反論後の投稿だけをガード (b) の成果に数える。
+# 結び付かない投稿は時刻に関係なく止める。いずれも文言の存在確認で、意味はレビューで引用を読んで判定する。
+check guard_same_head_rebuttal_exception .agents/skills/command-team/SKILL.md \
+  '反論だけで直すものが無い round の同じ head への再委託では、(b) の成果に数えるレビューを、最新の有効な `[rebuttal]` の `created_at` より後に投稿されたものに限る' \
+  '有効な `[rebuttal]` は、1 行目が `[rebuttal] review: `、2 行目が `head: <指定 SHA>`、`created_at` と `updated_at` が同じで、投稿者が `pelway-dev[bot]` または `hatai` の PR コメントである' \
+  '有効な `[rebuttal]` が無いときはこの例外を使わない' \
+  'この例外は、`Assigned:` の行の `run=<ID>` が指す委託記録の `created_at` が最新の有効な `[rebuttal]` の `created_at` より後のレビュー委託だけに使う' \
+  'この例外の照合では、レビュー・`[rebuttal]` のコメント・委託記録を REST API（`pulls/<M>/reviews`・`issues/<M>/comments`・`issues/comments/<ID>`）で読む' \
+  '末尾行に `run=` が無いレビューは時刻に関係なく (b) の成果に数える' \
+  'ほかの再委託で前の投稿を無視する根拠にしない'
+check guard_same_head_rebuttal_implement .agents/skills/implement-issue/SKILL.md \
+  '反論だけで直すものが無い round の同じ head への再委託でも `Guard:` の行の形は変えない' \
+  '反論後の投稿だけを (b) の成果に数える例外の条件と確かめ方も、同じ skill `command-team` の陳腐化ガードに従う'
+
 # 実装担当は PR 外の所見を終わりの報告に書き、公開の Issue を立てない。
 check implementer_out_of_scope .agents/skills/implement-issue/SKILL.md \
   'PR 外の所見を受けたら、終わりの報告（指揮役か hatai あて）の `out-of-scope:` の行に書き、公開の Issue は立てない'
@@ -276,12 +290,12 @@ check fail_closed_record_command_team .agents/skills/command-team/SKILL.md \
 check fail_closed_record_runbook docs/agents/grokbot-runbook.md \
   '[review-invalid]' \
   '`pelway-dev[bot]` のコメントだけ' \
-  '記録のある PR の Approve の数え方と、記録の解消まで止める作業（その Issue の作業の再開・Ready to merge・`automerge`）は、skill `command-team` の「hatai のレビューの扱い」の「有効な Approve」が正本'
+  '記録のある PR の Approve の数え方と、記録の解消まで止める作業（その Issue の作業の再開・Ready to merge・キュー投入）は、skill `command-team` の「hatai のレビューの扱い」の「有効な Approve」が正本'
 
 # 担当は本文の末尾行だけで見分け、対象のレビューは委託の時刻で絞る。投稿を特定できないときも
 # review: unknown の記録を残し、PR に needs-human を付ける。解消は hatai の手での dismiss で確かめ、
 # 解消の後の再レビューは解消より後の委託記録の後のレビューだけを数える。Guard (b) は DISMISSED を数えない。
-# 結果の確定前の投稿はキュー投入の承認に使わず、記録を見つけた PR の automerge は外す（Issue #581 r5）。
+# 結果の確定前の投稿はキュー投入の承認に使わず、記録を見つけた PR が投入済みなら hatai に報告する（Issue #581 r5）。
 # いずれも文言の存在確認で、意味はレビューで引用を読んで判定する。
 check fail_closed_r5_implement .agents/skills/implement-issue/SKILL.md \
   'レビューの担当は本文の最後の空でない行（末尾行'
@@ -295,10 +309,14 @@ check fail_closed_r5_implement_exceptions .agents/skills/implement-issue/review-
 check fail_closed_r5_command_team .agents/skills/command-team/SKILL.md \
   'その SHA に向いた `DISMISSED` でないレビュー' \
   'その Approve を投稿したレビューの委託の結果が確定している' \
+  '指揮役は、報告の ID ごとに、その head に向けた委託記録' \
+  'その実行の投稿の `id`・`state`・`commit_id` を GitHub で確かめる' \
+  'どの実行にも結び付かない投稿（末尾行に `run=` が無いものを含む）' \
+  'hatai の dismiss を待つ' \
   'キュー投入の承認に使わない'
 check fail_closed_r5_runbook docs/agents/grokbot-runbook.md \
-  'Kodiak は PR の `needs-human` でマージを止める' \
-  '記録を見つけた PR に `automerge` が付いていれば、指揮役がすぐ外す' \
+  '投入前の条件に PR に `needs-human` が無いことが含まれる' \
+  '記録を見つけた PR がキューに投入済みなら、hatai に報告する（取り消しの方法は未決）' \
   'その定義をそのまま当てて判定する'
 
 # 委託記録は起動の前に残し、そのコメント ID を割り当ての行の run= に書いて、投稿の末尾行の run= で実行に結び付ける。
@@ -349,6 +367,15 @@ check fail_closed_r7_runbook docs/agents/grokbot-runbook.md \
   'run 7140000001: approve' \
   '上の 6 の In review の判定では、その PR の最新の委託記録コメントだけを証跡とする'
 
+
+# QA の委託記録と担当・モードの実測表（Issue #1098）。形と実測の存在確認で、正規の担当は未決。
+check qa_delegation_record docs/agents/qa-checklist.md \
+  '[qa-request] head: <40 桁の SHA> to: <担当>' \
+  'QA を行う主体は、開発リードが立てて委託する QA 委託スレッドである。指揮役は QA を立てない' \
+  '委託する理由・担当（インスタンス・モデル・effort・`runtimeMode`）・根拠・確認項目' \
+  '正規の担当とモード' \
+  '未決（この Issue の未決事項）'
+
 # GitHub を変更できるツールは名前・提供元を問わず設定の不備として止まる。失敗した実行の帰属の確認では
 # DISMISSED の投稿も同じ条件で照合し、submitted_at を出力に含める。巡回は PR 全体の承認と担当ごとの
 # 起動・報告の状態を別々に確かめ、起動中の実行も確定した結果も無い担当のレビューを立てる（Issue #581 r8）。
@@ -363,6 +390,17 @@ check fail_closed_r8_implement_exceptions .agents/skills/implement-issue/review-
   '承認の採用（`.agents/skills/implement-issue/SKILL.md` の手順 9・10 と skill `command-team`）では `DISMISSED` を数えない'
 check fail_closed_r8_implement_details docs/agents/implement-issue-details.md \
   '起動中の実行も確定した結果も無い担当がある'
+check same_head_rebuttal_resume docs/agents/implement-issue-details.md \
+  '必須チェックが通り、反論だけで直すものが無い round の再委託の準備が済み' \
+  '準備の後にその担当への同じ head の委託記録もその担当の新しい round のレビューの投稿も無い担当がある' \
+  'その担当にだけ同じ head のレビューを再委託する' \
+  '準備の後に委託記録があり実行が動いている担当には委託し直さない' \
+  '`waiting-review` で完了の通知を待つ' \
+  '準備の時刻（implementer-record コメントと `[rebuttal]` コメントのうち後に投稿された方の `created_at`）より後の `submitted_at` のレビューだけを新しい round のレビューの投稿とし' \
+  '準備の時刻より前のレビューは前の round の結果として分ける' \
+  '準備の後の委託記録は、準備の時刻より後の `created_at` の `[review-request] head: <現在の head> to: <担当>` のコメントだけである' \
+  '現在の head を `対象 head:` とする implementer-record コメントがあり' \
+  '2 行目の `head:` が現在の head と同じものがあるときだけである'
 check fail_closed_r8_runbook docs/agents/grokbot-runbook.md \
   'PR 全体の有効な Approve の有無と、担当ごとの起動・報告の状態を、別々に確かめる' \
   '起動中の実行も確定した結果も無い担当があれば（同じ head に別の担当の有効な Approve があっても）'

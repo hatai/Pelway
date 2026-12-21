@@ -1,19 +1,25 @@
 #!/usr/bin/env bash
-# 実装者メモ（docs/worklogs/issue-<N>.md）の形式を検査する。
-# 使い方: check-memo [--round <R>] [--require-failure-modes] <memo-file>
+# round ごとの implementer-record コメント（実装者メモと失敗の筋）の形式を検査する。
+# 使い方: check-memo [--issue <N>] [--round <R>] [--require-failure-modes] <comment-file>
 # 終了コード: 0 = 合格、1 = 形式違反、2 = 引数の誤り・読取失敗
 set -euo pipefail
 
 usage() {
-  echo "usage: check-memo [--round <R>] [--require-failure-modes] <memo-file>" >&2
+  echo "usage: check-memo [--issue <N>] [--round <R>] [--require-failure-modes] <comment-file>" >&2
   exit 2
 }
 
+issue_num=""
 round_num=""
 require_fm=0
 memo_file=""
 while (($#)); do
   case "$1" in
+    --issue)
+      (($# >= 2)) || usage
+      issue_num="$2"
+      shift 2
+      ;;
     --round)
       (($# >= 2)) || usage
       round_num="$2"
@@ -38,6 +44,29 @@ while (($#)); do
 done
 
 [[ -n "$memo_file" && -r "$memo_file" ]] || usage
+[[ -z "$issue_num" || "$issue_num" =~ ^[0-9]+$ ]] || usage
+[[ -z "$round_num" || "$round_num" =~ ^[0-9]+$ ]] || usage
+
+errors=()
+
+first_line="$(sed -n '1p' "$memo_file")"
+marker_issue=""
+marker_round=""
+marker_re='^<!--[[:space:]]implementer-record[[:space:]]issue=([0-9]+)[[:space:]]round=([0-9]+)[[:space:]]-->$'
+if [[ "$first_line" =~ $marker_re ]]; then
+  marker_issue="${BASH_REMATCH[1]}"
+  marker_round="${BASH_REMATCH[2]}"
+  if [[ -n "$issue_num" && "$marker_issue" != "$issue_num" ]]; then
+    errors+=("wrong_issue_in_marker: implementer-record の issue が $issue_num でない")
+  fi
+  if [[ -n "$round_num" && "$marker_round" != "$round_num" ]]; then
+    errors+=("wrong_round_in_marker: implementer-record の round が $round_num でない")
+  fi
+  [[ -n "$issue_num" ]] || issue_num="$marker_issue"
+  [[ -n "$round_num" ]] || round_num="$marker_round"
+else
+  errors+=("missing_record_marker: 1 行目が <!-- implementer-record issue=<N> round=<R> --> でない")
+fi
 
 if [[ -z "$round_num" ]]; then
   target_heading="$(grep -E '^## 実装者メモ（round [0-9]+）$' "$memo_file" | tail -n 1 || true)"
@@ -59,8 +88,6 @@ section="$(awk -v target="$target_heading" '
   inside && /^## / { exit }
   inside { print }
 ' "$memo_file")"
-
-errors=()
 
 items=(
   "1. 詰まった箇所:"
@@ -99,11 +126,24 @@ else
 fi
 
 if ((require_fm)); then
-  if ! grep -qxF '## 失敗の筋（実装前）' "$memo_file"; then
-    errors+=("missing_failure_modes_before: ## 失敗の筋（実装前） が無い")
+  target_head_line="$(grep -E '^対象 head:' <<<"$section" | head -n 1 || true)"
+  if [[ -z "$target_head_line" ]]; then
+    errors+=("missing_target_head: 対象 head: の行が無い")
+  elif ! grep -qE '^対象 head:[[:space:]]+[0-9a-f]{40}[[:space:]]*$' <<<"$target_head_line"; then
+    errors+=("bad_target_head: 対象 head: が 40 桁の sha でない")
   fi
-  if ! grep -qxF '## 失敗の筋（最終）' "$memo_file" && ! grep -qxF "## 失敗の筋（round ${round_num} の最終）" "$memo_file"; then
-    errors+=("missing_failure_modes_final: ## 失敗の筋（最終） または ## 失敗の筋（round ${round_num} の最終） が無い")
+  if [[ "$round_num" == 1 ]]; then
+    before_heading='## 失敗の筋（実装前）'
+    final_heading='## 失敗の筋（最終）'
+  else
+    before_heading="## 失敗の筋の見直し（round ${round_num}）"
+    final_heading="## 失敗の筋（round ${round_num} の最終）"
+  fi
+  if ! grep -qxF "$before_heading" "$memo_file"; then
+    errors+=("missing_failure_modes_before: ${before_heading} が無い")
+  fi
+  if ! grep -qxF "$final_heading" "$memo_file"; then
+    errors+=("missing_failure_modes_final: ${final_heading} が無い")
   fi
 fi
 

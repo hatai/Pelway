@@ -2,6 +2,7 @@
 /** Diff-based local verification planner and targeted Rust runner for Pelway. */
 import { spawnSync } from "node:child_process";
 import { readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { cpus } from "node:os";
 import { basename, dirname, join, relative, sep } from "node:path";
 
 type BoolKey =
@@ -21,8 +22,7 @@ const CHECK_KEYS: BoolKey[] = [
   "arbitre_check", "shellcheck", "client_verify", "contract_typegen_check", "rust_fmt", "rust_all", "script_tests_all",
 ];
 const ALWAYS_FULL = new Set([
-  "mise.toml", "mise.lock", "mise.security.toml", "mise.security.lock", "scripts/agent-verify-run",
-  "scripts/agent-verify-record", "scripts/agent-verify-marker-read", "scripts/agent-verify-paths.sh", "scripts/verify-plan.ts",
+  "mise.toml", "mise.lock", "mise.security.toml", "mise.security.lock", "scripts/verify-plan.ts",
 ]);
 const EXACT_FLAGS: Record<string, BoolKey[]> = {
   "hk.pkl": ["hk_validate"], "fnox.toml": ["fnox_check"], "pitchfork.toml": ["pitchfork_check"],
@@ -50,14 +50,13 @@ const DIR_RULES: [string, string[]][] = [
   ["scripts/agent-sandbox/", ["scripts/tests/agent-sandbox.test.sh", "scripts/tests/agent-sandbox-mise-trust.test.sh"]],
   ["scripts/contract-", ["scripts/tests/contract-typegen.test.sh"]],
   ["evals/agent-team/", ["scripts/tests/agent-team-evals.test.sh"]],
-  [".devin/", ["scripts/tests/agent-sandbox.test.sh", "scripts/tests/agent-gh-verify-gate.test.sh"]],
+  [".devin/", ["scripts/tests/agent-sandbox.test.sh"]],
   [".opencode/", ["scripts/tests/agent-sandbox.test.sh", "scripts/tests/review-context-scan.test.sh"]],
   [".pelway-review/", ["scripts/tests/agent-sandbox.test.sh", "scripts/tests/review-context-scan.test.sh"]],
 ];
 
 const byteCmp = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 const sortedUnique = (items: Iterable<string>) => [...new Set(items)].sort(byteCmp);
-const isVerifyState = (p: string) => p === ".pelway-verify" || p.startsWith(".pelway-verify/");
 const toPosix = (p: string) => (sep === "/" ? p : p.split(sep).join("/"));
 const isFile = (p: string) => { try { return statSync(p).isFile(); } catch { return false; } };
 const isDir = (p: string) => { try { return statSync(p).isDirectory(); } catch { return false; } };
@@ -66,7 +65,9 @@ const cargoCmd = () => (Bun.which("cargo") ? ["cargo"] : ["mise", "exec", "--", 
 const tokenRx = (tok: string) => new RegExp(`(?<![A-Za-z0-9_.-])${tok.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![A-Za-z0-9_.-])`);
 const readText = (full: string) => { try { return readFileSync(full, "utf8"); } catch { return ""; } };
 const splitNul = (buf: Buffer) => buf.toString("utf8").split("\0").filter((_, i, a) => i < a.length - 1 || a[i] !== "");
-const die = (msg: string, code = 2): never => { console.error(`verify-plan: ${msg}`); process.exit(code); };
+const note = (msg: string) => console.error(`verify-plan: ${msg}`);
+const die = (msg: string, code = 2): never => { note(msg); process.exit(code); };
+const isPosInt = (v: string) => /^[1-9][0-9]*$/.test(v);
 
 function newPlan(mode: "full" | "targeted", base = "", changed: string[] = [], reasons: string[] = [], fill = false): Plan {
   const p: Record<string, unknown> = { mode, base, changed: sortedUnique(changed), full_reasons: [...new Set(reasons)], rust_crates: [], rust_doc_crates: [], script_tests: [] };
@@ -103,7 +104,7 @@ function resolveChanged(root: string, baseArg: string | null, staged: boolean): 
     const d = runGit(root, ["diff", "--cached", "--name-status", "-z", "--no-renames", tgt]);
     if (d.status !== 0) return ["staged", null, "git diff --cached の実行に失敗"];
     const [paths, err] = parseNameStatusZ(d.stdout);
-    return err || !paths ? ["staged", null, err] : ["staged", sortedUnique(paths.filter((p) => !isVerifyState(p))), null];
+    return err || !paths ? ["staged", null, err] : ["staged", sortedUnique(paths), null];
   }
   const cands = baseArg ? [baseArg] : ["refs/remotes/origin/main", "refs/heads/main"];
   const baseRef = cands.find((c) => runGit(root, ["rev-parse", "--verify", "--quiet", `${c}^{commit}`]).status === 0) ?? null;
@@ -121,7 +122,7 @@ function resolveChanged(root: string, baseArg: string | null, staged: boolean): 
   const u = runGit(root, ["ls-files", "--others", "--exclude-standard", "-z"]);
   if (u.status !== 0) return [baseRef, null, "git ls-files の実行に失敗"];
   for (const p of splitNul(u.stdout)) if (p) changed.add(p);
-  const filtered = sortedUnique([...changed].filter((p) => !isVerifyState(p)));
+  const filtered = sortedUnique(changed);
   return filtered.length ? [baseRef, filtered, null] : [baseRef, [], "ベースとの差分が無いため全体実行"];
 }
 
@@ -190,7 +191,7 @@ function buildPlan(root: string, baseArg: string | null, staged: boolean, forceA
   let baseRef: string, changed: string[];
   if (explicit !== null) {
     baseRef = "explicit";
-    changed = sortedUnique(explicit.map((p) => p.trim().replaceAll("\\", "/")).filter((p) => p && !isVerifyState(p)));
+    changed = sortedUnique(explicit.map((p) => p.trim().replaceAll("\\", "/")).filter(Boolean));
     if (!changed.length) return newPlan("full", baseRef, [], ["指定された差分が空のため全体実行"], true);
   } else {
     const [b, c, err] = resolveChanged(root, baseArg, staged);
@@ -272,20 +273,91 @@ function runRustCommands(root: string, plan: Plan, kind: "clippy" | "test"): num
   return 0;
 }
 
-function main(): number {
+type LaneItem = [string, string[]];
+function buildTargetedLanes(scriptDir: string, plan: Plan, scriptTestJobs: string): Record<string, LaneItem[]> {
+  const lanes: Record<string, LaneItem[]> = {}, rust: LaneItem[] = [], stat: LaneItem[] = [];
+  if (plan.rust_fmt) rust.push(["fmt-check", ["mise", "run", "fmt-check"]]);
+  if (plan.rust_all) {
+    rust.push(["clippy", ["mise", "run", "clippy"]]);
+    if (plan.contract_typegen_check) rust.push(["contract:typegen-check", ["mise", "run", "contract:typegen-check"]]);
+    rust.push(["test", ["mise", "run", "test"]]);
+  } else if (plan.rust_crates.length) {
+    const cargo = cargoCmd(), crates = plan.rust_crates, pArgs = crates.flatMap((c) => ["-p", c]);
+    rust.push(["clippy", [...cargo, "clippy", ...pArgs, "--all-targets", "--locked", "--", "-D", "warnings"]]);
+    if (crates.includes("pelway-gateway")) rust.push(["clippy:gateway-all-features", [...cargo, "clippy", "-p", "pelway-gateway", "--all-targets", "--all-features", "--locked", "--", "-D", "warnings"]]);
+    if (crates.includes("pelway-contract")) rust.push(["clippy:contract-ts-rs", [...cargo, "clippy", "-p", "pelway-contract", "--all-targets", "--features", "ts-rs", "--locked", "--", "-D", "warnings"]]);
+    if (plan.contract_typegen_check) rust.push(["contract:typegen-check", ["mise", "run", "contract:typegen-check"]]);
+    rust.push(["nextest", [...cargo, "nextest", "run", ...pArgs, "--locked", "--profile", "ci", "--no-tests=pass"]]);
+    if (crates.includes("pelway-gateway")) rust.push(["nextest:gateway-all-features", [...cargo, "nextest", "run", "-p", "pelway-gateway", "--all-features", "--locked", "--profile", "ci-all-features", "--no-tests=pass"]]);
+    if (plan.rust_doc_crates.length) rust.push(["doctest", [...cargo, "test", "--doc", ...plan.rust_doc_crates.flatMap((c) => ["-p", c]), "--locked"]]);
+  } else if (plan.contract_typegen_check) rust.push(["contract:typegen-check", ["mise", "run", "contract:typegen-check"]]);
+  if (rust.length) lanes.rust = rust;
+  for (const k of ["hk_check", "hk_validate", "toolchain_check", "fnox_check", "pitchfork_check", "deny_check", "actions_lock_check", "shellcheck"] as BoolKey[]) {
+    if (plan[k]) { const t = k.replaceAll("_", "-"); stat.push([t, ["mise", "run", t]]); }
+  }
+  if (plan.arbitre_check) stat.push(["arbitre", Bun.which("arbitre") ? ["arbitre"] : ["mise", "exec", "--", "arbitre"]]);
+  if (stat.length) lanes.static = stat;
+  if (plan.client_verify) lanes.client = [["client:verify", ["mise", "run", "client:verify"]]];
+  const stCmd = ["bash", join(scriptDir, "script-test.sh"), "--jobs", scriptTestJobs];
+  if (plan.script_tests_all) lanes["script-test"] = [["script-test", stCmd]];
+  else if (plan.script_tests.length) lanes["script-test"] = [["script-test", [...stCmd, ...plan.script_tests.flatMap((t) => ["--only", t])]]];
+  return lanes;
+}
+
+async function runFull(root: string, runEnv: Record<string, string | undefined>, reasons: string[]): Promise<number> {
+  note(`mode=full (${reasons.length ? reasons.join("; ") : "full"})`);
+  return await Bun.spawn(["mise", "run", "verify-lint", ":::", "verify-test", ":::", "verify-static"], { cwd: root, env: runEnv, stdio: ["inherit", "inherit", "inherit"] }).exited;
+}
+
+async function runTargeted(root: string, plan: Plan, lanes: Record<string, LaneItem[]>, runEnv: Record<string, string | undefined>): Promise<[number, string[], number]> {
+  const stepNames = Object.values(lanes).flatMap((items) => items.map(([n]) => n));
+  note(`mode=targeted (base=${plan.base || "n/a"}, changed=${plan.changed.length}, checks=${stepNames.join(",")})`);
+  const failures: [string, number][] = [];
+  const startedAt = performance.now();
+  await Promise.all(Object.values(lanes).map(async (items) => {
+    for (const [name, cmd] of items) {
+      const p = Bun.spawn(["bash", "-c", 'exec "$@" 2>&1', "_", ...cmd], { cwd: root, env: runEnv, stdout: "pipe" });
+      const [out, rc] = await Promise.all([new Response(p.stdout).text(), p.exited]);
+      process.stdout.write(`=== [verify] ${name} ===\n${out}${out && !out.endsWith("\n") ? "\n" : ""}`);
+      if (rc !== 0) { process.stderr.write(`FAIL: ${name} (exit ${rc})\n`); failures.push([name, rc]); break; }
+    }
+  }));
+  if (failures.length) { note(`失敗: ${failures.map(([n, r]) => `${n}(exit ${r})`).join(", ")}`); return [1, stepNames, startedAt]; }
+  return [0, stepNames, startedAt];
+}
+
+async function executePlan(root: string, plan: Plan, jobsArg: string | null): Promise<number> {
+  const jobs = jobsArg ?? (process.env.PELWAY_SCRIPT_TEST_JOBS || String(Math.max(1, Math.min(cpus().length || 1, 4))));
+  if (!isPosInt(jobs)) { note(`PELWAY_SCRIPT_TEST_JOBS が不正なため終了します: ${jobs}`); return 2; }
+  const runEnv = { ...process.env, PELWAY_SCRIPT_TEST_JOBS: jobs };
+  let verify = 0, stepNames: string[] | null = null, startedAt = performance.now();
+  if (plan.mode === "targeted") {
+    const lanes = buildTargetedLanes(import.meta.dir, plan, jobs);
+    if (!Object.keys(lanes).length) plan = newPlan("full", plan.base, plan.changed, ["対象検査が空のため全体実行"], true);
+    else [verify, stepNames, startedAt] = await runTargeted(root, plan, lanes, runEnv);
+  }
+  if (plan.mode === "full") verify = await runFull(root, runEnv, plan.full_reasons);
+  if (verify !== 0) return verify > 0 ? verify : 1;
+  if (stepNames !== null) console.log(`verify-plan: Finished in ${((performance.now() - startedAt) / 1000).toFixed(2)}s (mode=targeted, checks=${stepNames.join(",")})`);
+  return 0;
+}
+
+async function main(): Promise<number> {
   const argv = process.argv.slice(2);
-  let forceAll = false, staged = false, base: string | null = null, root: string | null = null, filesFrom: string | null = null;
+  let forceAll = false, staged = false, runFlag = false, base: string | null = null, root: string | null = null, filesFrom: string | null = null, jobs: string | null = null;
   let files: string[] | null = null, mode: "json" | "dry-run" | "clippy" | "test" | null = null;
   const setMode = (m: "json" | "dry-run" | "clippy" | "test") => { if (mode) die("出力・実行オプションは 1 つだけ指定できます"); mode = m; };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i], [flag, eq] = a.includes("=") ? [a.slice(0, a.indexOf("=")), a.slice(a.indexOf("=") + 1)] : [a, null];
     const val = () => eq ?? (i + 1 < argv.length ? argv[++i] : die(`${flag} には値が必要です`));
-    if (flag === "-h" || flag === "--help") { console.log("usage: bun scripts/verify-plan.ts [--all|--full] [--base <ref>|--staged|--file <path>...|--files-from <file>] [--root <dir>] [--json|--dry-run|--run-rust-clippy|--run-rust-test]"); return 0; }
+    if (flag === "-h" || flag === "--help") { console.log("usage: bun scripts/verify-plan.ts [--all|--full] [--base <ref>|--staged|--file <path>...|--files-from <file>] [--root <dir>] [-j|--jobs <n>] [--run] [--json|--dry-run|--run-rust-clippy|--run-rust-test]"); return 0; }
     else if (flag === "--all" || flag === "--full") forceAll = true;
     else if (flag === "--staged") staged = true;
+    else if (flag === "--run") runFlag = true;
     else if (flag === "--json" || flag === "--dry-run") setMode(flag.slice(2) as "json" | "dry-run");
     else if (flag === "--run-rust-clippy") setMode("clippy");
     else if (flag === "--run-rust-test") setMode("test");
+    else if (flag === "-j" || flag === "--jobs") { const v = val(); if (!isPosInt(v)) die("--jobs には 1 以上の整数が必要です"); jobs = v; }
     else if (flag === "--base") base = val();
     else if (flag === "--root") root = val();
     else if (flag === "--file") (files ??= []).push(val());
@@ -293,6 +365,7 @@ function main(): number {
     else die(`不明な引数: ${a}`);
   }
   if ((files !== null || filesFrom !== null) && (base !== null || staged)) die("--file/--files-from は --base/--staged と併用できません");
+  if (runFlag && (mode === "clippy" || mode === "test")) die("--run は --run-rust-clippy/--run-rust-test と併用できません");
   if (!root) {
     const r = spawnSync("git", ["rev-parse", "--show-toplevel"]);
     if (r.status !== 0) die("git の作業ツリーを解決できません");
@@ -304,9 +377,11 @@ function main(): number {
     if (filesFrom !== null) try { explicit.push(...readFileSync(filesFrom === "-" ? 0 : filesFrom, "utf8").split(/\r?\n/)); } catch (e) { die(`--files-from を読めません: ${e}`); }
   }
   const plan = buildPlan(root, base, staged, forceAll, explicit);
+  if (mode === "json" || mode === "dry-run") { console.log(mode === "json" ? JSON.stringify(plan, null, 2) : formatDryRun(plan)); return 0; }
   if (mode === "clippy" || mode === "test") return runRustCommands(root, plan, mode);
-  console.log(mode === "json" ? JSON.stringify(plan, null, 2) : formatDryRun(plan));
+  if (runFlag) return await executePlan(root, plan, jobs);
+  console.log(formatDryRun(plan));
   return 0;
 }
 
-process.exit(main());
+process.exit(await main());
