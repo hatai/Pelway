@@ -16,13 +16,15 @@ check() {
 }
 check reviewer_version_review_pr .agents/skills/review-pr/SKILL.md \
   '<!-- reviewer-version: instructions=<sha> action=<ver> model=<id> taxonomy=<ver> -->' \
+  'reviewer-version 行と末尾の `Reviewer:` 行の値の決め方は skill `coordinate-review` の「Reviewer 行と reviewer-version」に従う'
+check reviewer_version_coordinate .agents/skills/coordinate-review/SKILL.md \
   '`Reviewer:` の直前に reviewer-version の 1 行を必ず書く' \
   '値にはそのレビューで実際に使ったものを書き、前のレビューから写さない' \
   'worktree の手順に従うときは `git log -1 --format=%H` で読んだ worktree の HEAD の SHA' \
   'GitHub API で main の版の手順書を読んだときは `<instructions sha>`' \
   'GitHub Action として実行していない現在の委託・指揮役スレッドでは action=none' \
   'taxonomy には、実際に従った指示の版にある docs/agents/review-finding-classes.md にある「分類表の版」'
-check reviewer_version_round_summary .agents/skills/implement-issue/SKILL.md \
+check reviewer_version_round_summary .agents/skills/coordinate-review/SKILL.md \
   'reviewer-version: instructions=<sha> action=<ver> model=<id> taxonomy=<ver>' \
   '処理したレビューの reviewer-version 行から写す'
 check taxonomy_version docs/agents/review-finding-classes.md \

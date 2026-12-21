@@ -9,7 +9,7 @@ set -uo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 RUNBOOK="$ROOT/docs/agents/grokbot-runbook.md"
 COMMAND_TEAM="$ROOT/.agents/skills/command-team/SKILL.md"
-IMPLEMENT_ISSUE="$ROOT/.agents/skills/implement-issue/SKILL.md"
+COORDINATE_REVIEW="$ROOT/.agents/skills/coordinate-review/SKILL.md"
 failures=()
 got="" want="" smode=""
 
@@ -174,9 +174,9 @@ if [[ "$launch_refs" -ne 1 ]]; then
   fail "cond_command_team_ref: command-team に t3_thread_launch を含む grokbot-runbook.md への参照が ${launch_refs} か所（1 か所のはず）"
 fi
 
-# --- 条件7: implement-issue の delegate_task ひな形の近くに専用の注意 ---
-if ! grep -n 'delegate_task` 専用で、`t3_thread_launch` には使わない' "$IMPLEMENT_ISSUE" >/dev/null; then
-  fail "cond_impl_issue_note: implement-issue に「この形は delegate_task 専用で t3_thread_launch には使わない」の 1 行が無い"
+# --- 条件7: coordinate-review の delegate_task ひな形の近くに専用の注意 ---
+if ! grep -n 'delegate_task` 専用で、`t3_thread_launch` には使わない' "$COORDINATE_REVIEW" >/dev/null; then
+  fail "cond_coordinate_review_note: coordinate-review に「この形は delegate_task 専用で t3_thread_launch には使わない」の 1 行が無い"
 fi
 
 if ((${#failures[@]})); then

@@ -73,27 +73,27 @@ check runbook_checks_timeout docs/agents/grokbot-runbook.md \
 check implementer_limit_resume .agents/skills/implement-issue/SKILL.md \
   '利用の上限による failed は、上限が解けると自動で再開される' \
   '利用の上限かどうかは、子の報告に `error:` が無いか文言だけでは決められないとき、`t3_thread_read`（`view: activity`）の error で確かめる（`Usage limit reached` など）' \
-  '自動再開した実行の扱いは skill `command-team` の「レビュー担当と effort」の「委託・遅延実行タスクの陳腐化ガード」に従うので' \
+  '自動再開した実行の扱いは skill `coordinate-review` の「委託・遅延実行タスクの陳腐化ガード」に従うので' \
   '手で予約しない' \
   'そのガードで止まった実行の代わりに今の head を見てもらうには、上限が解けて自動再開が終わってから新しい委託記録を残して委託し直す' \
-  'task の 2 行の後に足す `Guard:` の行は、足す対象・行の形・確かめ方のすべてを skill `command-team` の「レビュー担当と effort」の「委託・遅延実行タスクの陳腐化ガード」に従う' \
+  '`Guard:` の行、主担当交代後の `review-owner handoff:` の行は、skill `coordinate-review` の「レビュー委託の形式」に従う' \
   '上限による failed は 2 回連続の failed に数えない' \
   '委託が 2 回連続で `failed`（`checks timeout`・`wrong runtime`・利用の上限による `failed` は数えない）'
 check implementer_limit_resume_step9 .agents/skills/implement-issue/SKILL.md \
   '利用の上限による failed は手順 8 の扱いに従う'
-check guard_scope_command_team .agents/skills/command-team/SKILL.md \
+check guard_scope_command_team .agents/skills/coordinate-review/SKILL.md \
   '- 委託・遅延実行タスクの陳腐化ガード' \
   'レビュー・QA の委託（初回・再委託）と、遅延実行タスク' \
-  'ブロックの `task` は最初の 2 行だけを示し、`Guard:` の行は下の「委託・遅延実行タスクの陳腐化ガード」で足す'
+  '`task` の値は最初の 2 行だけを示し、下の段落の `Guard:` の行を足してから使う'
 
-check guard_task_shape_implement .agents/skills/implement-issue/SKILL.md \
+check guard_task_shape_implement .agents/skills/coordinate-review/SKILL.md \
   'task の最初の 2 行は次のとおりにする' \
   '`Guard:` の行は下の段落で足す' \
   '`task` の値は最初の 2 行だけを示し、下の段落の `Guard:` の行を足してから使う'
 
 # 反論だけの同じ head への再委託では、反論後の投稿だけをガード (b) の成果に数える。
 # 結び付かない投稿は時刻に関係なく止める。いずれも文言の存在確認で、意味はレビューで引用を読んで判定する。
-check guard_same_head_rebuttal_exception .agents/skills/command-team/SKILL.md \
+check guard_same_head_rebuttal_exception .agents/skills/coordinate-review/SKILL.md \
   '反論だけで直すものが無い round の同じ head への再委託では、(b) の成果に数えるレビューを、最新の有効な `[rebuttal]` の `created_at` より後に投稿されたものに限る' \
   '有効な `[rebuttal]` は、1 行目が `[rebuttal] review: `、2 行目が `head: <指定 SHA>`、`created_at` と `updated_at` が同じで、投稿者が `pelway-dev[bot]` または `hatai` の PR コメントである' \
   '有効な `[rebuttal]` が無いときはこの例外を使わない' \
@@ -101,22 +101,22 @@ check guard_same_head_rebuttal_exception .agents/skills/command-team/SKILL.md \
   'この例外の照合では、レビュー・`[rebuttal]` のコメント・委託記録を REST API（`pulls/<M>/reviews`・`issues/<M>/comments`・`issues/comments/<ID>`）で読む' \
   '末尾行に `run=` が無いレビューは時刻に関係なく (b) の成果に数える' \
   'ほかの再委託で前の投稿を無視する根拠にしない'
-check guard_same_head_rebuttal_implement .agents/skills/implement-issue/SKILL.md \
+check guard_same_head_rebuttal_implement .agents/skills/coordinate-review/SKILL.md \
   '反論だけで直すものが無い round の同じ head への再委託でも `Guard:` の行の形は変えない' \
-  '反論後の投稿だけを (b) の成果に数える例外の条件と確かめ方も、同じ skill `command-team` の陳腐化ガードに従う'
+  '反論後の投稿だけを (b) の成果に数える例外の条件と確かめ方も、同じ節に従う'
 
 # 実装担当は PR 外の所見を終わりの報告に書き、公開の Issue を立てない。
 check implementer_out_of_scope .agents/skills/implement-issue/SKILL.md \
   'PR 外の所見を受けたら、終わりの報告（指揮役か hatai あて）の `out-of-scope:` の行に書き、公開の Issue は立てない'
 
 # delegate_task の呼び出しを丸ごと写せるブロック。
-check implementer_delegate_block .agents/skills/implement-issue/SKILL.md \
+check implementer_delegate_block .agents/skills/coordinate-review/SKILL.md \
   '"runtimeMode": "<レビュー担当の runtimeMode>"' \
   '`runtimeMode` は Codex・Claude では `auto-accept-edits`、Devin CLI では `approval-required` にする' \
   '"isolation": "worktree"' \
   '"role": "review"' \
   '"providerInstanceId": "codex_review"'
-check conductor_delegate_block .agents/skills/command-team/SKILL.md \
+check conductor_delegate_block .agents/skills/coordinate-review/SKILL.md \
   '"runtimeMode": "<レビュー担当の runtimeMode>"' \
   '`runtimeMode` は Codex・Claude では `auto-accept-edits`、Devin CLI では `approval-required` にする' \
   '"isolation": "worktree"' \
@@ -125,18 +125,18 @@ check conductor_delegate_block .agents/skills/command-team/SKILL.md \
 
 # Codex・Claude・Devin CLI のレビューは、レビュー専用インスタンスの実値で委託・起動する。
 # 汎用インスタンスを使わないこと、誤って立ったときの起動時チェックと停止手順を 3 文書にそろえる（Issue #844）。
-check review_instance_values_implement .agents/skills/implement-issue/SKILL.md \
+check review_instance_values_implement .agents/skills/coordinate-review/SKILL.md \
   'Codex・Claude・Devin CLI のレビューでは、`target.providerInstanceId` にレビュー専用インスタンスの実値 `codex_review`・`claude_review`・`devin_review` を書き、`target.model` も必ず一緒に書く。' \
   '汎用インスタンスの `codex`・`claude` はレビューに使わない。' \
   '誤って汎用インスタンスで立ったレビューは、委託環境に公開された T3 の GitHub 変更ツールを review-pr の起動時チェックが見つけ、`設定の不備` で止まる。' \
   '`auto`・`full-access` に変えたり、ツール公開を回避したりして再送せず、投稿の有無を確かめて `[review-invalid]` の記録・停止の手順に従う。' \
-  'インスタンス名を変えるときは、`agent-team.toml`・`docs/dev-environment.md`・`implement-issue`・`command-team`・`docs/agents/grokbot-runbook.md`・文言 pin を同じ PR でそろえる。'
-check review_instance_values_command_team .agents/skills/command-team/SKILL.md \
+  'インスタンス名を変えるときは、`agent-team.toml`・`docs/dev-environment.md`・`coordinate-review`・`implement-issue`・`command-team`・`docs/agents/grokbot-runbook.md`・文言 pin を同じ PR でそろえる。'
+check review_instance_values_command_team .agents/skills/coordinate-review/SKILL.md \
   'Codex・Claude・Devin CLI のレビューでは、`target.providerInstanceId` にレビュー専用インスタンスの実値 `codex_review`・`claude_review`・`devin_review` を書き、`target.model` も必ず一緒に書く。' \
   '汎用インスタンスの `codex`・`claude` はレビューに使わない。' \
   '誤って汎用インスタンスで立ったレビューは、委託環境に公開された T3 の GitHub 変更ツールを review-pr の起動時チェックが見つけ、`設定の不備` で止まる。' \
   '`auto`・`full-access` に変えたり、ツール公開を回避したりして再送せず、投稿の有無を確かめて `[review-invalid]` の記録・停止の手順に従う。' \
-  'インスタンス名を変えるときは、`agent-team.toml`・`docs/dev-environment.md`・`implement-issue`・`command-team`・`docs/agents/grokbot-runbook.md`・文言 pin を同じ PR でそろえる。'
+  'インスタンス名を変えるときは、`agent-team.toml`・`docs/dev-environment.md`・`coordinate-review`・`implement-issue`・`command-team`・`docs/agents/grokbot-runbook.md`・文言 pin を同じ PR でそろえる。'
 check review_instance_values_runbook docs/agents/grokbot-runbook.md \
   'レビューのスレッドでは、`modelSelection.instanceId` にレビュー専用インスタンスの実値 `codex_review`・`claude_review`・`devin_review` を書き、`modelSelection.model` も必ず一緒に書く。' \
   '汎用インスタンスの `codex`・`claude` はレビューに使わない。' \
@@ -145,10 +145,10 @@ check review_instance_values_runbook docs/agents/grokbot-runbook.md \
   'Codex のレビュー用インスタンスは `codex_review`、Claude のレビュー用インスタンスは `claude_review`、Devin CLI のレビュー用インスタンスは `devin_review` で、汎用インスタンスの `codex`・`claude` はレビューに使わない。' \
   '誤って汎用インスタンスで立ったレビューは、委託環境に公開された T3 の GitHub 変更ツールを review-pr の起動時チェックが見つけ、`設定の不備` で止まる。' \
   '`auto`・`full-access` に変えたり、ツール公開を回避したりして再送せず、投稿の有無を確かめて `[review-invalid]` の記録・停止の手順に従う。' \
-  'インスタンス名を変えるときは、`agent-team.toml`・`docs/dev-environment.md`・`implement-issue`・`command-team`・`docs/agents/grokbot-runbook.md`・文言 pin を同じ PR でそろえる。'
+  'インスタンス名を変えるときは、`agent-team.toml`・`docs/dev-environment.md`・`coordinate-review`・`implement-issue`・`command-team`・`docs/agents/grokbot-runbook.md`・文言 pin を同じ PR でそろえる。'
 
 # レビュー担当が runtimeMode を照合できるよう、Assigned 行にも値を載せる（PR #1052 round 1 の指摘）。
-check assigned_runtime_implement .agents/skills/implement-issue/SKILL.md \
+check assigned_runtime_implement .agents/skills/coordinate-review/SKILL.md \
   'runtimeMode=<auto-accept-edits|approval-required> security=yes run=<委託記録のコメント ID>'
 check assigned_runtime_command_team .agents/skills/command-team/SKILL.md \
   'runtimeMode=<auto-accept-edits|approval-required> security=yes run=<委託記録のコメント ID>'
@@ -162,8 +162,8 @@ check reviewer_line_template_runtime .agents/skills/review-pr/SKILL.md \
   'Reviewer: agent=<codex|claude|devin> model=<モデル名> effort=<effort> runtimeMode=<auto-accept-edits|approval-required> security=yes run=<委託記録のコメント ID>'
 
 # 委託・起動の前に instance.review が main の最新の版の dev-environment.md が名指す確認済みインスタンスと一致することを確かめる照合（PR #722 の指摘）。
-check instance_match_implement .agents/skills/implement-issue/SKILL.md \
-  'main の最新の版の `docs/dev-environment.md`（読めなければ委託を止める）の「レビュー担当の Codex」「レビュー担当の Claude」「レビュー担当の Devin CLI」の節が名指すインスタンスと一致しなければ'
+check instance_match_implement .agents/skills/coordinate-review/SKILL.md \
+  'main の最新の版の `docs/dev-environment.md`（読めなければ委託・起動を止める）の「レビュー担当の Codex」「レビュー担当の Claude」「レビュー担当の Devin CLI」の節が名指すインスタンスと一致しなければ'
 check instance_match_command_team .agents/skills/command-team/SKILL.md \
   'main の最新の版の `docs/dev-environment.md`（読めなければ委託・起動を止める）の「レビュー担当の Codex」「レビュー担当の Claude」「レビュー担当の Devin CLI」の節が名指すインスタンスと一致しなければ'
 check instance_match_runbook_launch docs/agents/grokbot-runbook.md \
@@ -190,17 +190,18 @@ check agents_human_account AGENTS.md \
 check fail_closed_review_pr .agents/skills/review-pr/SKILL.md \
   '自分に渡されたツール名の一覧を最後の返答より前のメッセージに記録' \
   '設定の不備: ツール名の一覧が読めない'
-check fail_closed_implement_issue .agents/skills/implement-issue/SKILL.md \
+check fail_closed_implement_issue .agents/skills/coordinate-review/SKILL.md \
   'fail-closed のツール一覧チェック' \
   '書き込み系ツールが含まれる、または一覧が読めないときは何もせず終了する' \
   '結果を採用しない' \
   '投稿済みのレビュー'
-check fail_closed_command_team .agents/skills/command-team/SKILL.md \
+check fail_closed_command_team .agents/skills/coordinate-review/SKILL.md \
   'fail-closed のツール一覧チェック' \
   '書き込み系ツールが含まれる、または一覧が読めないときは何もせず終了する' \
   '結果を採用しない' \
-  '投稿したレビュー担当が後から `error:` が `設定の不備:` で始まる `verdict: failed` を報告したレビューは' \
-  '投稿済みのレビューの数え方は下の「hatai のレビューの扱い」の「有効な Approve」が正本'
+  '投稿済みのレビューの数え方は skill `command-team` の「hatai のレビューの扱い」の「有効な Approve」が正本'
+check fail_closed_valid_approve_counting_command_team .agents/skills/command-team/SKILL.md \
+  '投稿したレビュー担当が後から `error:` が `設定の不備:` で始まる `verdict: failed` を報告したレビューは'
 check fail_closed_runbook docs/agents/grokbot-runbook.md \
   'fail-closed のツール一覧チェック' \
   '書き込み系ツールが含まれる、または一覧が読めないときは何もせず終了する' \
@@ -263,9 +264,9 @@ check t3_mcp_exception_devin_deny_basis_dev_env docs/dev-environment.md \
   '運用版の確認、同じ版の権限文書の定義、同じ版の権限ログの形を確かめ直す' \
   'この根拠を main の版のこの節で確認できない状態では、`devin_review` を通常のレビューに使わない' \
   '拒否の根拠は、運用する Devin CLI と同じ版の権限文書と、同じ版の Deny 記録で確認できていること'
-check t3_mcp_exception_summaries .agents/skills/implement-issue/SKILL.md \
+check t3_mcp_exception_summaries .agents/skills/coordinate-review/SKILL.md \
   '表に載るサーバー由来のツールは、一覧に見えることだけでは設定の不備にせず、レビューでは使わない'
-check t3_mcp_exception_summaries_command_team .agents/skills/command-team/SKILL.md \
+check t3_mcp_exception_summaries_command_team .agents/skills/coordinate-review/SKILL.md \
   '表に載るサーバー由来のツールは、一覧に見えることだけでは設定の不備にせず、レビューでは使わない'
 
 # 投稿後の設定不備は [review-invalid] の記録として PR に残し、実装担当の再開手順と
@@ -297,7 +298,7 @@ check fail_closed_record_runbook docs/agents/grokbot-runbook.md \
 # 解消の後の再レビューは解消より後の委託記録の後のレビューだけを数える。Guard (b) は DISMISSED を数えない。
 # 結果の確定前の投稿はキュー投入の承認に使わず、記録を見つけた PR の automerge は外す（Issue #581 r5）。
 # いずれも文言の存在確認で、意味はレビューで引用を読んで判定する。
-check fail_closed_r5_implement .agents/skills/implement-issue/SKILL.md \
+check fail_closed_r5_implement .agents/skills/coordinate-review/SKILL.md \
   'レビューの担当は本文の最後の空でない行（末尾行'
 check fail_closed_r5_implement_exceptions .agents/skills/implement-issue/review-exceptions.md \
   '.submitted_at >= "<T0>"' \
@@ -306,8 +307,9 @@ check fail_closed_r5_implement_exceptions .agents/skills/implement-issue/review-
   'scripts/agent-gh dev pr edit <M> --add-label needs-human' \
   'by_push: (.dismissed_review.dismissal_commit_id != null)' \
   'すべての記録の解消の時刻より後に残した委託記録'
-check fail_closed_r5_command_team .agents/skills/command-team/SKILL.md \
-  'その SHA に向いた `DISMISSED` でないレビュー' \
+check fail_closed_r5_command_team .agents/skills/coordinate-review/SKILL.md \
+  'その SHA に向いた `DISMISSED` でないレビュー'
+check fail_closed_r5_merge_command_team .agents/skills/command-team/SKILL.md \
   'その Approve を投稿したレビューの委託の結果が確定している' \
   'キュー投入の承認に使わない'
 check fail_closed_r5_runbook docs/agents/grokbot-runbook.md \
@@ -319,16 +321,17 @@ check fail_closed_r5_runbook docs/agents/grokbot-runbook.md \
 # 対応を確かめられない失敗は review: unknown に進み、unknown と dismiss で確かめられない記録は hatai の解消コメントでだけ解消する。
 # マージと終わりの報告は、現在の head の投稿のすべてが報告を受けた実行の投稿であることで結果の確定を確かめる（Issue #581 r6）。
 # いずれも文言の存在確認で、意味はレビューで引用を読んで判定する。
-check fail_closed_r6_implement .agents/skills/implement-issue/SKILL.md \
+check fail_closed_r6_implement .agents/skills/coordinate-review/SKILL.md \
   '`delegate_task` を呼ぶ前に、対象 PR に委託記録コメントを残す' \
   'security=yes run=<委託記録のコメント ID>' \
-  '実行の投稿: 委託記録 `<ID>` の実行の投稿とは' \
+  '実行の投稿: 委託記録 `<ID>` の実行の投稿とは'
+check fail_closed_r6_final_report_implement .agents/skills/implement-issue/SKILL.md \
   'review: <ラウンド数> → approve（run <ID>[, <ID>...]）'
 check fail_closed_r6_implement_exceptions .agents/skills/implement-issue/review-exceptions.md \
   '`<T0>` を同じ担当の別の委託記録や推測で補わず' \
   '[review-invalid-resolved] <記録のコメントの URL>' \
   '解消コメントで解消した記録では、記録の `head:` によらず現在の head とする'
-check fail_closed_r6_review_pr .agents/skills/review-pr/SKILL.md \
+check fail_closed_r6_review_pr .agents/skills/coordinate-review/SKILL.md \
   '割り当ての行の末尾の `run=<ID>`（委託記録のコメント ID）も、そのまま写す' \
   'last == "<Reviewer 行>"'
 check fail_closed_r6_command_team .agents/skills/command-team/SKILL.md \
@@ -343,7 +346,7 @@ check fail_closed_r6_runbook docs/agents/grokbot-runbook.md \
 # hatai の dismiss を待って再委託する。結果の確定は、委託の時点で決まる必要な実行のすべての報告と投稿で
 # 確かめ、指揮役のレビュースレッドの結果は run <ID>: <verdict> を添えて実装スレッドに渡す（Issue #581 r7）。
 # いずれも文言の存在確認で、意味はレビューで引用を読んで判定する。
-check fail_closed_r7_implement .agents/skills/implement-issue/SKILL.md \
+check fail_closed_r7_implement .agents/skills/coordinate-review/SKILL.md \
   '必要な実行: ある head のレビューに要る実行の集合は、委託の時点で決まる' \
   '投稿の無い記録は飛ばす'
 check fail_closed_r7_implement_exceptions .agents/skills/implement-issue/review-exceptions.md \
@@ -355,9 +358,10 @@ check fail_closed_r7_implement_exceptions .agents/skills/implement-issue/review-
 # 巡回から定型の指示を受けたときの節は skill implement-issue の詳細文書にある。
 check fail_closed_r7_implement_details docs/agents/implement-issue-details.md \
   '`run <ID>: <approve|request-changes>` の行が添えてあれば'
-check fail_closed_r7_command_team .agents/skills/command-team/SKILL.md \
-  '(b) は、末尾行に ` run=<ID>` の無い投稿' \
-  '現在の head の結果がそろっていない（同じ手順 8 の「必要な実行」）か、報告の無い実行の投稿'
+check fail_closed_r7_command_team .agents/skills/coordinate-review/SKILL.md \
+  '(b) は、末尾行に ` run=<ID>` の無い投稿'
+check fail_closed_r7_result_confirmation_command_team .agents/skills/command-team/SKILL.md \
+  '現在の head の結果がそろっていない（skill `coordinate-review` の「委託記録と実行の対応付け」の「必要な実行」）か、報告の無い実行の投稿'
 check fail_closed_r7_runbook docs/agents/grokbot-runbook.md \
   '最初の `approve` で次に進まず残りの報告を待つ' \
   'run 7140000001: approve' \
@@ -392,22 +396,22 @@ check fail_closed_r8_runbook docs/agents/grokbot-runbook.md \
   'PR 全体の有効な Approve の有無と、担当ごとの起動・報告の状態を、別々に確かめる' \
   '起動中の実行も確定した結果も無い担当があれば（同じ head に別の担当の有効な Approve があっても）'
 
-# 「実行の投稿」の正本は skill implement-issue 手順 8「レビューを委託する」。ほかの節は条件を言い直さず、
+# 「実行の投稿」の正本は skill coordinate-review「委託記録と実行の対応付け」。ほかの節は条件を言い直さず、
 # 正本の節を示す参照にする（Issue #923）。いずれも文言の存在確認で、意味はレビューで引用を読んで判定する。
 check execution_post_ref_command_team .agents/skills/command-team/SKILL.md \
-  '委託記録の `to:` が codex の実行の投稿（skill `implement-issue` の手順 8「レビューを委託する」の「実行の投稿」）' \
-  '結果の報告を受けた実行の投稿（skill `implement-issue` の手順 8「レビューを委託する」の「実行の投稿」。実行ごとにちょうど 1 件）'
+  '委託記録の `to:` が codex の実行の投稿（skill `coordinate-review` の「委託記録と実行の対応付け」の「実行の投稿」）' \
+  '結果の報告を受けた実行の投稿（skill `coordinate-review` の「委託記録と実行の対応付け」の「実行の投稿」。実行ごとにちょうど 1 件）'
 check execution_post_ref_implement_exceptions .agents/skills/implement-issue/review-exceptions.md \
-  '失敗した実行の投稿: `<ID>` の実行の投稿（`.agents/skills/implement-issue/SKILL.md` の手順 8「レビューを委託する」の「実行の投稿」）' \
-  'その投稿が `<X>` の実行の投稿（`.agents/skills/implement-issue/SKILL.md` の手順 8「レビューを委託する」の「実行の投稿」'
+  '失敗した実行の投稿: `<ID>` の実行の投稿（`.agents/skills/coordinate-review/SKILL.md` の「委託記録と実行の対応付け」の「実行の投稿」）' \
+  'その投稿が `<X>` の実行の投稿（`.agents/skills/coordinate-review/SKILL.md` の「委託記録と実行の対応付け」の「実行の投稿」'
 check execution_post_ref_runbook docs/agents/grokbot-runbook.md \
   '失敗した実行の投稿（`.agents/skills/implement-issue/review-exceptions.md` の「投稿後の `設定の不備:` の記録（無効記録）」の「失敗した実行の投稿」）' \
-  '委託記録として数える条件は同じ skill の手順 8「レビューを委託する」の「実行の投稿」の最後の文'
+  '委託記録として数える条件は skill `coordinate-review` の「委託記録と実行の対応付け」の「実行の投稿」の最後の文'
 
 # 「有効な Approve」の正本は skill command-team「hatai のレビューの扱い」。ほかの節は条件を言い直さず、
 # 正本の節を示す参照にする（Issue #922。AGENTS.md の hard rule の本文は対象外）。いずれも文言の存在確認で、
 # 意味はレビューで引用を読んで判定する。
-check valid_approve_ref_implement .agents/skills/implement-issue/SKILL.md \
+check valid_approve_ref_implement .agents/skills/coordinate-review/SKILL.md \
   '投稿済みのレビューの数え方は skill `command-team` の「hatai のレビューの扱い」の「有効な Approve」が正本' \
   'approve は、その投稿が skill `command-team` の「hatai のレビューの扱い」の有効な Approve に当たり'
 check valid_approve_ref_implement_details docs/agents/implement-issue-details.md \
@@ -418,18 +422,19 @@ check valid_approve_ref_runbook docs/agents/grokbot-runbook.md \
 check valid_approve_ref_spec docs/superpowers/specs/agent-team.md \
   '投稿済みのレビューの数え方は skill `command-team` の「hatai のレビューの扱い」の「有効な Approve」が正本'
 
-# 「必要な実行」の正本は skill implement-issue 手順 8「レビューを委託する」。ほかの節は必要な担当・必要な実行・
+# 「必要な実行」の正本は skill coordinate-review「委託記録と実行の対応付け」。ほかの節は必要な担当・必要な実行・
 # 結果がそろう条件を言い直さず、正本の節を示す参照にする（Issue #924）。いずれも文言の存在確認で、
 # 意味はレビューで引用を読んで判定する。
 check required_execution_ref_command_team .agents/skills/command-team/SKILL.md \
-  '必要な担当・必要な実行・結果がそろう条件の正本は skill `implement-issue` の手順 8「レビューを委託する」の「必要な実行」'
-check required_execution_ref_implement .agents/skills/implement-issue/SKILL.md \
-  '現在の head の結果がまだそろっていなければ（手順 8「レビューを委託する」の「必要な実行」）' \
-  '現在の head の必要な実行のすべて。定義は手順 8「レビューを委託する」の「必要な実行」'
+  '必要な担当・必要な実行・結果がそろう条件の正本は skill `coordinate-review` の「委託記録と実行の対応付け」の「必要な実行」'
+check required_execution_ref_implement .agents/skills/coordinate-review/SKILL.md \
+  '現在の head の結果がまだそろっていなければ（「委託記録と実行の対応付け」の「必要な実行」）'
+check required_execution_ref_final_report_implement .agents/skills/implement-issue/SKILL.md \
+  '現在の head の必要な実行のすべて。定義は skill `coordinate-review` の「委託記録と実行の対応付け」の「必要な実行」'
 check required_execution_ref_runbook docs/agents/grokbot-runbook.md \
-  'その head の結果がそろう（skill `implement-issue` の手順 8「レビューを委託する」の「必要な実行」' \
-  '結果がそろう条件は skill `implement-issue` の手順 8「レビューを委託する」の「必要な実行」' \
-  '必要な実行の定義は同じ手順 8「レビューを委託する」の「必要な実行」'
+  'その head の結果がそろう（skill `coordinate-review` の「委託記録と実行の対応付け」の「必要な実行」' \
+  '結果がそろう条件は skill `coordinate-review` の「委託記録と実行の対応付け」の「必要な実行」' \
+  '必要な実行の定義は skill `coordinate-review` の「委託記録と実行の対応付け」の「必要な実行」'
 
 if ((${#failures[@]})); then
   printf 'FAIL: %s\n' "${failures[@]}" >&2

@@ -36,6 +36,7 @@ check_absent() {
 
 review_pr='.agents/skills/review-pr/SKILL.md'
 command_team='.agents/skills/command-team/SKILL.md'
+coordinate_review='.agents/skills/coordinate-review/SKILL.md'
 raw_main_cmd='scripts/agent-gh review api -H "Accept: application/vnd.github.raw" "repos/hatai/Pelway/contents/<パス>?ref=<instructions sha>"'
 
 # 受け入れ条件 1: main の版を raw 形式で読む、そのまま写せるコマンドが 1 か所にある。
@@ -56,12 +57,14 @@ check review_main_no_base64_rule "$review_pr" \
 check review_main_failed_error_rule "$review_pr" \
   '手順書を読めずに `verdict: failed` で終えるときは、`error:` に読めなかったパスと失敗したコマンドを書く'
 
-# 受け入れ条件 4: command-team の委託先 worktree の手順書取得例が raw 形式になり、
-# base64 復号の例が残っていない。
-check command_team_raw_example "$command_team" \
+# 受け入れ条件 4: coordinate-review の委託先 worktree の手順書取得例が raw 形式になり、
+# command-team と coordinate-review の両方に base64 復号の例が残っていない。
+check coordinate_review_raw_example "$coordinate_review" \
   'api -H "Accept: application/vnd.github.raw"' \
   'repos/hatai/Pelway/contents/<path>?ref=<対象 head の SHA>'
 check_absent command_team_no_base64_example "$command_team" \
+  '--jq .content | base64 -d'
+check_absent coordinate_review_no_base64_example "$coordinate_review" \
   '--jq .content | base64 -d'
 
 # review-pr 側にも base64 復号の実行例を残さない。禁止の規則文には `--jq .content` が残るため、

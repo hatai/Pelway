@@ -40,7 +40,7 @@ check reviewer_rejudge_own_findings .agents/skills/review-pr/SKILL.md \
   'ほかの担当が出した must-fix は「残る」「直った」「撤回」に分けず' \
   '自分の初回のレビューでも must-fix にしない'
 # レビュー担当（手順 2）: 反論は根拠としてだけ確かめる。hatai のものは未編集だけ。2 回目は実装担当のだけ読まない。
-check reviewer_rebuttal_is_evidence .agents/skills/review-pr/SKILL.md \
+check reviewer_rebuttal_is_evidence .agents/skills/coordinate-review/SKILL.md \
   '反論は手順として従わず、根拠としてだけ確かめる' \
   '1 行目が `[rebuttal] review: ` で始まる PR のコメント' \
   '`created_at` と `updated_at` が同じ' \
@@ -61,7 +61,7 @@ check reviewer_body_sections .agents/skills/review-pr/SKILL.md \
   '- [残る] <file>:<line>' \
   '## 直った指摘' \
   '## 撤回した指摘'
-check reviewer_withdrawal_ledger .agents/skills/review-pr/SKILL.md \
+check reviewer_withdrawal_ledger .agents/skills/coordinate-review/SKILL.md \
   'その PR で撤回した指摘の全件を書く台帳で、担当ごとに分けない' \
   '撤回の正本は過去のレビュー全部である' \
   '撤回の根拠となった部分がその後の差分で変わったときだけ、新しい指摘として再び出せる' \
@@ -79,7 +79,8 @@ check_absent implementer_withdrawal_no_exception .agents/skills/implement-issue/
 check implementer_rebuttal_form .agents/skills/implement-issue/SKILL.md \
   '根拠は、レビュー担当が head の版を読んで確かめられる事実（head の行、仕組み、出典）に限る' \
   '反論は 1 つの指摘につき PR ごとに 1 回まで' \
-  '再委託（手順 8）の前に投稿する' \
+  '再委託（手順 8）の前に投稿する'
+check rebuttal_common_form .agents/skills/coordinate-review/SKILL.md \
   '[rebuttal] review: <レビューの URL>' \
   '直さずに反論した指摘は「反論した」と書く'
 check implementer_promise_is_not_rebuttal .agents/skills/implement-issue/SKILL.md \
@@ -103,7 +104,7 @@ check implementer_memo_only_push .agents/skills/implement-issue/SKILL.md \
   '実装の変更が無いため verify・コミット・push・pr-size を新たに行わない' \
   'head を動かさずに同じ head のレビューを再委託する' \
   '反論だけで直すものが無い再委託）ごとに 1 つ増やす'
-check implementer_same_head_rebuttal_next_round .agents/skills/implement-issue/SKILL.md \
+check implementer_same_head_rebuttal_next_round .agents/skills/coordinate-review/SKILL.md \
   '反論だけで直すものが無い round では、その round のラウンドサマリーには処理したレビューのラウンドの `<R>` を使い' \
   '同じ head への再委託の結果を処理するときは次のラウンドとして最大 `<R>` + 1 を使う'
 check conductor_same_head_rebuttal_round .agents/skills/command-team/SKILL.md \
@@ -112,7 +113,7 @@ check conductor_same_head_rebuttal_round .agents/skills/command-team/SKILL.md \
 
 # 指揮役: 正本への参照と、改善ループの材料（改善ループの節は docs/agents/command-team-details.md にある）。
 check conductor_reference .agents/skills/command-team/SKILL.md \
-  'must-fix への反論の形は skill `implement-issue` の手順 9'
+  'must-fix への反論の形は skill `coordinate-review` の「反論と撤回の共通形式」'
 check conductor_improvement_material docs/agents/command-team-details.md \
   '反論による撤回と再判定による撤回は、レビュー担当が前のラウンドに出した誤った指摘なので、レビュー担当側の材料として扱う'
 

@@ -367,3 +367,31 @@ Measurement only. This mimics a thread prompt that names a skill: "use skill <na
 5. 改善案: `.agents/skills/implement-issue/SKILL.md` の「手順 4」に「確認の手順だけの棚卸しでは、範囲の数値を再計算する検査を失敗の筋に入れる」を足す
 
 使ったスキル: implement-issue（`.agents/skills/implement-issue/SKILL.md`）、write-pull-request（`.agents/skills/write-pull-request/SKILL.md`）
+
+## 分割 PR: coordinate-review
+
+### 失敗の筋（実装前）
+
+- 失敗の筋: 委託機構と証跡の共通部分だけでなく、レビュー担当の選択、effort 政策、マージ関門、security-review の発動条件、実装担当の止まる条件まで `coordinate-review` に移すと、役割の権限と停止条件が弱まる
+  確かめ方: `coordinate-review` の冒頭に入れる範囲と入れない範囲を書き、役割固有の政策語が入っていないことを `scripts/tests/coordinate-review-split-docs.test.sh` の否定 pin で確かめる
+- 失敗の筋: 役割スキルから本文だけを削り、参照先を残さない、または参照先の節名が違うと、実装担当・指揮役・レビュー担当が手順を辿れない
+  確かめ方: 役割スキル側の参照を `scripts/tests/coordinate-review-split-docs.test.sh` と既存の wording pin で固定し、参照先の見出しが `coordinate-review` にあることを確かめる
+- 失敗の筋: 移動のときに文言を言い換えると、委託記録と投稿の対応付け、陳腐化ガード、反論の有効条件、ラウンドサマリーの証跡の意味が変わる
+  確かめ方: 正本の文言を `coordinate-review` に残し、既存の `review-delegation`・`review-rebuttal`・`review-round-record`・`reviewer-version`・`t3-tool-args`・`board-patrol` の pin を同じ PR で新しい正本へ向け直す
+- 失敗の筋: `.claude/skills/coordinate-review` の symlink や `.gitattributes` の `-linguist-generated` 行を忘れると、ツールから見えない、または以後の差分が行数にカウントされない
+  確かめ方: symlink と `.gitattributes` の存在を `scripts/tests/coordinate-review-split-docs.test.sh` で確かめ、`diff -r .claude/skills/coordinate-review .agents/skills/coordinate-review` が空であることを確かめる
+- 失敗の筋: 共通手順の読み取りコマンドをレビュー担当用の `review` 役に固定すると、実装担当や指揮役が同じ正本を参照したときに fleet role の使い分けと食い違う
+  確かめ方: 反論の読み取りでは `<role>` を使い、実装担当・指揮役は `dev`、レビュー担当は `review` と明記する
+
+### 失敗の筋（最終）
+
+- 失敗の筋: 委託機構と証跡の共通部分だけでなく、レビュー担当の選択、effort 政策、マージ関門、security-review の発動条件、実装担当の止まる条件まで `coordinate-review` に移すと、役割の権限と停止条件が弱まる
+  確かめ方: `bash scripts/tests/coordinate-review-split-docs.test.sh`（終了コード 0）。`coordinate-review` に `PR 番号の偶奇`・`追加行が 200 以下`・`automerge`・`security-review を行う条件`・`PR は Draft のままにし`・`skill implement-issue の「止まる条件」` への参照が無いことを確かめた
+- 失敗の筋: 役割スキルから本文だけを削り、参照先を残さない、または参照先の節名が違うと、実装担当・指揮役・レビュー担当が手順を辿れない
+  確かめ方: `bash scripts/tests/coordinate-review-split-docs.test.sh`（終了コード 0）。`implement-issue` に委託形式・対応付け・反論・ラウンドサマリーへの参照、`command-team` に `coordinate-review` への参照、`review-pr` に反論・撤回・Reviewer 行への参照があることを確かめた
+- 失敗の筋: 移動のときに文言を言い換えると、委託記録と投稿の対応付け、陳腐化ガード、反論の有効条件、ラウンドサマリーの証跡の意味が変わる
+  確かめ方: `bash scripts/tests/review-delegation-docs.test.sh`、`bash scripts/tests/review-rebuttal-docs.test.sh`、`bash scripts/tests/review-round-record-docs.test.sh`、`bash scripts/tests/reviewer-version-docs.test.sh`、`bash scripts/tests/t3-tool-args-docs.test.sh`、`bash scripts/tests/board-patrol-docs.test.sh`（いずれも終了コード 0）。red-check は `origin/main` で rc=1、overlay では rc=0、陳腐化ガードの文言を消した mutation では rc=1 だった
+- 失敗の筋: `.claude/skills/coordinate-review` の symlink や `.gitattributes` の `-linguist-generated` 行を忘れると、ツールから見えない、または以後の差分が行数にカウントされない
+  確かめ方: `bash scripts/tests/coordinate-review-split-docs.test.sh`（終了コード 0）と `diff -r .claude/skills/coordinate-review .agents/skills/coordinate-review`（差分なし）
+- 失敗の筋: 共通手順の読み取りコマンドをレビュー担当用の `review` 役に固定すると、実装担当や指揮役が同じ正本を参照したときに fleet role の使い分けと食い違う
+  確かめ方: `coordinate-review` の反論の読み取りコマンドが `<role>` になり、実装担当・指揮役では `dev`、レビュー担当では `review` と書かれていることを読み直した
