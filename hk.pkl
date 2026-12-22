@@ -94,7 +94,7 @@ hooks {
     steps {
       ["cargo_clippy"] {
         glob = List("**/*.rs", "**/Cargo.toml", "Cargo.lock", "crates/**")
-        check = "python3 -I scripts/verify-plan --staged --run-rust-clippy"
+        check = "bun scripts/verify-plan.ts --staged --run-rust-clippy"
         fix = "cargo clippy --workspace --all-targets --quiet --fix --allow-dirty --allow-staged"
         diagnostic_format = "rustc"
         env {
@@ -110,7 +110,7 @@ hooks {
     steps {
       ["cargo_test"] {
         glob = List("**/*.rs", "**/Cargo.toml", "Cargo.lock", "crates/**")
-        check = "python3 -I scripts/verify-plan --run-rust-test"
+        check = "bun scripts/verify-plan.ts --run-rust-test"
       }
     }
   }

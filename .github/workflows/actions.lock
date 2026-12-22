@@ -19,7 +19,7 @@ workflows:
     '.github/workflows/notify-grokbot.yml': []
     '.github/workflows/pullfrog.yml':
         - 'actions/checkout@v7.0.1'
-        - 'pullfrog/pullfrog@v0.1.193'
+        - 'pullfrog/pullfrog@v0.1.194'
     '.github/workflows/security-scan.yml':
         - 'actions/checkout@v7.0.1'
         - 'jdx/mise-action@v5.6.2'
@@ -75,9 +75,9 @@ dependencies:
         uses:
             - 'actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3'
             - 'k1low/gh-setup@5fb38d34ea857e5a942b6fe10f1723e55055f6c0'
-    'pullfrog/pullfrog@v0.1.193':
-        ref: 'v0.1.193'
-        commit: 'sha1-4aeccc0c8870c753276f7abe6a646b3cec818780'
+    'pullfrog/pullfrog@v0.1.194':
+        ref: 'v0.1.194'
+        commit: 'sha1-d06da497b8b5192665e2bd6a8f7f2267577ed3d8'
         owner_id: 223181266
         repo_id: 1032749534
     'trunk-io/analytics-uploader@v3.0.0':
