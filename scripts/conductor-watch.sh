@@ -173,6 +173,7 @@ LABEL_BACKUP_HOURS = 24
 LABEL_BACKING_AUTHOR = "hatai"
 # Grok Bot も hatai の名義で書くので、needs-human の解除では Grok Bot 自身の決定のコメントを裏付けに数えない（Issue #602）
 GROKBOT_DECISION_MARK = "<!-- grokbot-decision -->"
+HUMAN_WAIT_MARK = "<!-- human-wait"
 # t3 thread list の取得の判定（Issue #651）。終了コードが 0 で、標準出力が JSON の配列で、
 # 各要素がスレッドの形（後の処理が読むフィールドの型を持つ dict）のときだけ成功とし、
 # threads.json を差し替える。失敗した巡回は空の一覧として扱い、スレッドに基づく判定
@@ -423,7 +424,9 @@ if levs is not None:
         if cs is None: return None
         for c in cs:
             if (c.get("user") or {}).get("login") != LABEL_BACKING_AUTHOR: continue
-            if skip_mark and skip_mark in (c.get("body") or ""): continue
+            body = c.get("body") or ""
+            if (body.splitlines() or [""])[0].startswith(HUMAN_WAIT_MARK): continue
+            if skip_mark and skip_mark in body: continue
             ct = iso(c.get("created_at"))
             if ct is not None and t - timedelta(hours=LABEL_BACKUP_HOURS) <= ct <= t:
                 return True

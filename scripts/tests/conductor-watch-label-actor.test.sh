@@ -231,6 +231,28 @@ check "grokbot-human-decision comment backs needs-human removal" nhas "$ROOT/out
 check "unmarked hatai comment still backs needs-human removal" nhas "$ROOT/out.log" "#503"
 check "automerge backing still counts grokbot-decision comments" nhas "$ROOT/out.log" "#504"
 
+WAIT505=$'<!-- human-wait pr=505 since=2026-11-17T00:00:00+09:00 --> 判断待ち: 解除してよいか'
+WAIT506=$'<!-- human-wait pr=506 since=2026-11-17T00:00:00+09:00 --> 判断待ち: 解除してよいか'
+WAIT507=$'<!-- human-wait pr=507 since=2026-11-17T00:00:00+09:00 --> 判断待ち: 解除してよいか'
+WAIT508=$'<!-- human-wait pr=508 since=2026-11-17T00:00:00+09:00 --> 判断待ち: 解除してよいか'
+mock_comments 505 "$(jarr "$(lc hatai "$T1H" "$WAIT505")")"
+mock_comments 506 "$(jarr "$(lc hatai "$T1H" "$WAIT506")" "$(lc hatai "$T1H" "$HUM")")"
+mock_comments 507 "$(jarr "$(lc hatai "$T1H" "$WAIT507")")"
+mock_comments 508 "$(jarr "$(lc hatai "$T1H" "$WAIT508")" "$(lc hatai "$T1H" "$HUM")")"
+mock_events "$(jarr \
+  "$(lev 80 unlabeled needs-human hatai 505 "$T0" pr)" \
+  "$(lev 81 unlabeled needs-human hatai 506 "$T0" pr)" \
+  "$(lev 82 labeled automerge hatai 507 "$T0" pr)" \
+  "$(lev 83 labeled automerge hatai 508 "$T0" pr)")"
+: > "$ROOT/out.log"
+run_cycles 2
+check "needs-human removal backed only by human-wait record is unbacked" \
+  has "$ROOT/out.log" "LABEL unbacked unlabeled needs-human PR #505 at=$T0 by=hatai"
+check "human decision distinguishes needs-human removal from human-wait-only case" nhas "$ROOT/out.log" "#506"
+check "automerge operation backed only by human-wait record is unbacked" \
+  has "$ROOT/out.log" "LABEL unbacked labeled automerge PR #507 at=$T0 by=hatai"
+check "human decision distinguishes automerge operation from human-wait-only case" nhas "$ROOT/out.log" "#508"
+
 # --- runbook の記述（Issue #405 の受け入れ条件と 2026-11-17 の要件変更） ---
 
 check "runbook: permission table limits needs-human removal to hatai" \
@@ -245,6 +267,10 @@ check "runbook: unbacked label ops are reported" \
   has_all "$RUNBOOK" 'LABEL unbacked' '出どころ不明'
 check "runbook: patrol cross-checks conductor and T3 records" \
   has "$RUNBOOK" '指揮役と T3 スレッドの操作記録'
+check "runbook: human-wait records do not back label operations" \
+  has_all "$RUNBOOK" '1 行目が `<!-- human-wait`' '`needs-human` の解除と `automerge` の付け外しのどちらでも裏付けにしない'
+check "runbook: wait resolution names Issue versus PR label history" \
+  has_all "$RUNBOOK" '紐づく Issue がある経路では、紐づく Issue の `needs-human` のラベル履歴' 'PR 単独の経路では、その PR の `needs-human` のラベル履歴'
 outage="$(awk '/^### Claude 不能時の例外/{f=1;next} /^## /{f=0} f' "$RUNBOOK")"
 [[ -n "$outage" ]] || failures+=("runbook: 'Claude 不能時の例外' 節が無い")
 check "runbook: outage exception allows Codex-only approval for docs-only PRs" \
