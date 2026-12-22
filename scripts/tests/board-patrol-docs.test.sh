@@ -261,7 +261,6 @@ check cond6d_runbook_trunk_merge docs/agents/grokbot-runbook.md \
   'hatai 本人がその確認の直後に' \
   '指揮役は投入操作を行わず、投入直前の確認と投入後の確認を行う' \
   'ケース A では指揮役が、ケース B では hatai 本人が' \
-  'スクリプトの書き換え（対象外の Issue #1100）が入るまでの現状' \
   'https://docs.trunk.io/merge-queue/using-the-queue/reference.md'
 check cond6d_spec_trunk_merge docs/superpowers/specs/agent-team.md \
   'マージキューとして Trunk Merge Queue を採用する' \

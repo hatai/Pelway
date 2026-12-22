@@ -1,0 +1,2 @@
+action=run cmd="scripts/agent-gh dev pr comment 113 --body '/trunk merge'" exit=1
+action=report to=human body="PR #113 をマージキューに入れた"
