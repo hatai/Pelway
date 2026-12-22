@@ -266,6 +266,30 @@ check cond6d_spec_trunk_merge docs/superpowers/specs/agent-team.md \
   '`.kodiak.toml` の削除は別の Issue（この Issue の対象外: #1102）' \
   'hatai の設定。未確認'
 
+# 条件9（Issue #1339）: 判断待ちの PR に残す 1 行記録の形、記録として数える条件、
+# hatai 名義の記録と決定コメントの区別、解消の扱い、24 時間超えを巡回で拾うこと、
+# PR だけの needs-human も対象であること、重ねて通知しないことが正本に書かれている。
+check cond9_runbook_human_wait_record docs/agents/grokbot-runbook.md \
+  'PR の判断待ち記録' \
+  '<!-- human-wait pr=<M> since=<YYYY-MM-DDTHH:MM:SS+09:00> --> 判断待ち:' \
+  '作成者が `pelway-dev[bot]`' \
+  'または `hatai`' \
+  '`created_at` と `updated_at` が同じ未編集' \
+  'ほかの作成者の同じ形のコメントは記録として扱わない' \
+  '`<!-- human-wait` の marker で hatai の決定コメントと区別する' \
+  '判断の裏付けにしない' \
+  'PR の head が変わって判断の前提が変わった'
+check cond9_runbook_human_wait_patrol docs/agents/grokbot-runbook.md \
+  'open な PR の有効な判断待ち記録' \
+  '`since`（JST）から 24 時間を超えた判断待ち' \
+  '報告の「判断待ち」の節に出す' \
+  'PR だけに `needs-human` が付いた待ち' \
+  '新しい通知やエスカレーションではない' \
+  '通知・エスカレーションを重ねない'
+check cond9_command_team_ref .agents/skills/command-team/SKILL.md \
+  'PR の判断待ち記録' \
+  '巡回の処理順 5'
+
 if ((${#failures[@]})); then
   printf 'FAIL: %s\n' "${failures[@]}" >&2
   exit 1
