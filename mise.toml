@@ -29,7 +29,7 @@ rust = { version = "1.100.1", mr_boxington = true, components = ["rustfmt", "cli
 mr-boxington = "v2.5.1"
 hk = "2.18.0"
 fnox = "v1.54.0"
-pitchfork = "2.39.0"
+pitchfork = "2.40.0"
 # スペルチェッカ（typos）。git hook（hk.pkl の Builtins.typos ステップ）と
 # hk check --all（verify タスク・CI）で実行する。担当が公式リリースを確認の上でピン。
 # 出典: https://github.com/crate-ci/typos/releases/tag/v1.52.0
