@@ -1575,7 +1575,7 @@ as() {
     "$REAL_GIT" -c commit.gpgsign=false "$@"
 }
 # setup_push_repo <name>: remote.git（bare）と、それを clone した work を作り、PUSH_DIR に置き場所を入れる。
-# main には hatai のコミットと kodiakhq[bot]（committer は GitHub）のマージコミットを置き、work では agent/<name> ブランチを切る。
+# main には hatai のコミットと trunk-io[bot]（committer は GitHub）のマージコミットを置き、work では agent/<name> ブランチを切る。
 setup_push_repo() {
   PUSH_DIR="$ROOT/push-$1"
   mkdir -p "$PUSH_DIR"
@@ -1587,7 +1587,7 @@ setup_push_repo() {
     as hatai switch -q -c feature
     as hatai commit -q --allow-empty -m feature
     as hatai switch -q main
-    GIT_AUTHOR_NAME='kodiakhq[bot]' GIT_AUTHOR_EMAIL=k@example.com GIT_COMMITTER_NAME=GitHub GIT_COMMITTER_EMAIL=noreply@github.com \
+    GIT_AUTHOR_NAME='trunk-io[bot]' GIT_AUTHOR_EMAIL=k@example.com GIT_COMMITTER_NAME=GitHub GIT_COMMITTER_EMAIL=noreply@github.com \
       "$REAL_GIT" -c commit.gpgsign=false merge -q --no-ff -m 'Merge feature' feature
     "$REAL_GIT" push -q "$PUSH_DIR/remote.git" main
   )
@@ -1605,7 +1605,7 @@ push_run() {
 remote_ref() { "$REAL_GIT" --git-dir="$PUSH_DIR/remote.git" rev-parse -q --verify "refs/heads/$1"; }
 work_git() { "$REAL_GIT" -C "$PUSH_DIR/work" "$@"; }
 
-# 1. 範囲は「push する ref から辿れて origin の追跡 ref から辿れないコミット」。main から取り込んだ hatai のコミットと remote に既にある kodiakhq[bot] のマージコミットがあっても push は通る。
+# 1. 範囲は「push する ref から辿れて origin の追跡 ref から辿れないコミット」。main から取り込んだ hatai のコミットと remote に既にある trunk-io[bot] のマージコミットがあっても push は通る。
 setup_push_repo author_range
 (cd "$PUSH_DIR/work" && as 'pelway-dev[bot]' commit -q --allow-empty -m a1)
 (cd "$PUSH_DIR/seed" && as hatai commit -q --allow-empty -m main2 && "$REAL_GIT" push -q "$PUSH_DIR/remote.git" main)

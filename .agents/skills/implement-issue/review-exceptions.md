@@ -25,7 +25,7 @@
    scripts/agent-gh dev api --paginate repos/hatai/Pelway/pulls/<M>/reviews --jq '.[] | select(.user.login == "pelway-review[bot]" and (.state == "APPROVED" or .state == "CHANGES_REQUESTED" or .state == "DISMISSED") and .submitted_at >= "<T0>") | ([.body | splits("\r?\n") | select(test("\\S"))] | last // "") as $last | {id, state, commit_id, submitted_at, run: ($last | capture(" run=(?<id>[0-9]+)$").id // null), last: $last}'
    ```
 
-2. 結果ごとに記録を残す。記録を残したら、続けて PR に `needs-human` を付ける（この節のコマンドのブロックの 2 行目）。Kodiak は PR に `needs-human` があるあいだ `automerge` があってもマージしない（`.kodiak.toml` の `blacklist_labels`。Issue のラベルは見ない）。付いている `automerge` を外すのは指揮役（runbook「マージキュー待ちの PR」）
+2. 結果ごとに記録を残す。記録を残したら、続けて PR に `needs-human` を付ける（この節のコマンドのブロックの 2 行目）。指揮役は PR に `needs-human` があるあいだキューに投入しない（skill `command-team` の「マージ」の投入の条件。Issue のラベルは見ない）。`needs-human` は投入済みの PR のマージを自動では止めない前提で扱い、投入済みなら指揮役が投入の条件が崩れたものとして hatai に報告する（`/trunk cancel` の効果は未確認）
    - 失敗した実行の投稿があった: 投稿ごとに 1 つ、`[review-invalid] head: <その投稿の commit_id> review: https://github.com/hatai/Pelway/pull/<M>#pullrequestreview-<id> to: <担当>` の記録を残す
    - 実行と委託記録の対応を確かめたうえで、2 つのコマンドが成功し、2 行目が何も返さなかったか、返ったものがすべて別の実行の投稿と確かめたものだった: 投稿の前の失敗と確かめられたので記録は残さない。止まるときのコメントに「投稿前と確認」と書く
    - 対応を判別できない投稿が 1 件でも残った、実行と委託記録の対応を確かめられなかった、またはどちらかのコマンドが 1 回送り直しても失敗した: 失敗した実行の投稿か特定できないので（失敗した実行の投稿の記録を残すときも、それに加えて）、`head:` に委託した head（分からなければ現在の head）、`review: unknown` の記録を 1 つ残す。止まるときのコメントに「投稿を特定できず」と書き、読めた範囲で、`pelway-review[bot]` の投稿（`DISMISSED` を含む）の id・`commit_id`・`state`・末尾行を挙げる（人間が解消を判断する材料）

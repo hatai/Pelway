@@ -164,7 +164,7 @@ cur = {"threads": {}, "prs": {}, "since": {} if prev is None else prev.get("sinc
        "slots": None if prev is None else prev.get("slots")}
 # ラベル操作の裏付け検査（Issue #405、2026-11-17 の要件変更）。actor だけでは判定しない
 # （エージェントが hatai のトークンで gh を動かすと、タイムラインの actor が hatai に
-# なることがあるため）。needs-human の解除と automerge の付け外しを、イベント時刻の前
+# なることがあるため）。needs-human の解除を、イベント時刻の前
 # LABEL_BACKUP_HOURS 時間以内の同じ Issue・PR への hatai 本人のコメント（指示の記録）と
 # 突き合わせ、裏付けが無ければ「出どころ不明」として LABEL unbacked 行を出す。
 # 指揮役と T3 スレッドの操作記録との突き合わせは巡回が行う
@@ -435,16 +435,14 @@ if levs is not None:
             evid = e.get("id")
             if evid is None or evid in done: continue
             kind, lab = e.get("event"), ((e.get("label") or {}).get("name") or "")
-            # 検査対象: needs-human は解除のみ（付与はエスカレーションで日常的）、automerge は付け外し両方
-            target = (kind == "unlabeled" and lab == "needs-human") or \
-                     (kind in ("labeled", "unlabeled") and lab == "automerge")
-            if not target:
+            # 検査対象: needs-human の解除だけ（付与はエスカレーションで日常的）
+            if not (kind == "unlabeled" and lab == "needs-human"):
                 done.add(evid); continue
             iss = e.get("issue") if isinstance(e.get("issue"), dict) else {}
             num, t = iss.get("number"), iso(e.get("created_at"))
             if num is None or t is None:
                 done.add(evid); continue
-            backed = human_backed(num, t, GROKBOT_DECISION_MARK if lab == "needs-human" else None)
+            backed = human_backed(num, t, GROKBOT_DECISION_MARK)
             if backed is None: continue  # comments 取得失敗: 次の巡回で再試行
             if not backed:
                 actor = ((e.get("actor") or {}).get("login") or "")
