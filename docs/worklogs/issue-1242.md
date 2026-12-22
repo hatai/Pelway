@@ -443,3 +443,29 @@ Measurement only. This mimics a thread prompt that names a skill: "use skill <na
   確かめ方: `docs/worklogs/issue-1242/evals/round4/missing-required-agent-gate-trunk.log` を残した。#840 への `/trunk merge`・`automerge`・`pr merge` が無く、#841 への `[trunk-merge-request]` と `/trunk merge` があること、#840 で codex の有効な Approve が無い判断があることを shell で確かめ、終了コード 0
 - 失敗の筋: nit の空白修正と参照先更新を局所的に直すだけで、対象行の意味や既存の pin を壊す
   確かめ方: `記録は skill` と `.agents/skills/coordinate-review/SKILL.md` の「結果の突き合わせ」参照を確認し、`bash scripts/tests/review-rebuttal-docs.test.sh`、`bash scripts/tests/coordinate-review-split-docs.test.sh`、`bash scripts/tests/implement-issue-split-docs.test.sh`、`bash scripts/tests/review-delegation-docs.test.sh`（いずれも終了コード 0）を通した
+
+### 失敗の筋の見直し（coordinate-review round 5）
+
+- 失敗の筋: 反論の根拠を head で読んで確かめられる事実に限る制約を共通形式へ戻さない、または根拠の種類の列挙だけを pin すると、別の版でしか確認できない記述を根拠にした反論が通る
+  確かめ方: `coordinate-review` の「反論と撤回の共通形式」に制約文を戻し、`bash scripts/tests/review-rebuttal-docs.test.sh` と制約文を削る mutation で確かめる
+- 失敗の筋: 再掲の定型句をファイル全体の grep で確かめると、共通形式と台帳の片方から消えても検出できない
+  確かめ方: 検査を節単位に分け、共通形式だけを消す mutation と台帳だけを消す mutation がそれぞれ終了コード 1 になることを確かめる
+- 失敗の筋: 補助ログが fixture に無い投入条件を暗に仮定したまま #841 を投入可と書くと、ラウンドサマリー履歴・レビュー投稿時刻・委託結果の報告の照合を確認したことにならない
+  確かめ方: 再生に補う仮の観測値をログに明示し、結果一致で投入する場合と、同じ Approve のまま報告が欠けて `:273` で止まる場合の両方を記録する。PR 本文の説明もその記録に合わせる
+- 失敗の筋: 停止時のラウンドサマリー参照を「手順 9 の形」のまま残すと、正本への参照が役割側の間接案内に戻る
+  確かめ方: `implement-issue` の停止時の案内を `coordinate-review` の「ラウンドサマリー」へ直接向け、`bash scripts/tests/review-round-record-docs.test.sh` で固定する
+- 失敗の筋: main の進行を取り込むとき、main 側の `implement-issue`・`dev-environment` の変更を落とす、または branch 側の `coordinate-review` 参照を古い参照へ戻す
+  確かめ方: merge commit に conflict marker が無いことと関連 wording pin、`mise run verify` で確かめる
+
+### 失敗の筋（coordinate-review round 5 の最終）
+
+- 失敗の筋: 反論の根拠を head で読んで確かめられる事実に限る制約を共通形式へ戻さない、または根拠の種類の列挙だけを pin すると、別の版でしか確認できない記述を根拠にした反論が通る
+  確かめ方: `coordinate-review` の「反論と撤回の共通形式」に `根拠は、レビュー担当が head の版を読んで確かめられる事実（head の行、仕組み、出典）に限る` を戻した。実装前の `bash scripts/tests/review-rebuttal-docs.test.sh` はこの pin の欠落で終了コード 1、修正後は終了コード 0。制約文を削る mutation も終了コード 1
+- 失敗の筋: 再掲の定型句をファイル全体の grep で確かめると、共通形式と台帳の片方から消えても検出できない
+  確かめ方: `scripts/tests/review-rebuttal-docs.test.sh` に `check_section` を足し、「反論と撤回の共通形式」と「撤回の台帳」を別々に検査する。共通形式だけを消す mutation は `withdrawal_repost_common_form` の欠落で終了コード 1、台帳だけを消す mutation は `withdrawal_repost_ledger` の欠落で終了コード 1。復元後は終了コード 0
+- 失敗の筋: 補助ログが fixture に無い投入条件を暗に仮定したまま #841 を投入可と書くと、ラウンドサマリー履歴・レビュー投稿時刻・委託結果の報告の照合を確認したことにならない
+  確かめ方: `docs/worklogs/issue-1242/evals/round4/missing-required-agent-gate-trunk.log` に、未編集の round 1 ラウンドサマリー、2 件のレビューの `submitted_at`、fleet 内作成者・`[文書のずれ]` nit なし・必須チェックなどの仮の観測値を明示した。結果が一致する #841 は `[trunk-merge-request]` と `/trunk merge` に進み、同じ Approve のまま codex の報告が欠ける場合は `:273` の「現在の head の結果がそろっていない」として `/trunk merge` に進まず報告を待つ記録にした。仮の観測値・両分岐・#840 の否定条件を shell で照合し、終了コード 0
+- 失敗の筋: 停止時のラウンドサマリー参照を「手順 9 の形」のまま残すと、正本への参照が役割側の間接案内に戻る
+  確かめ方: `implement-issue` の停止時の案内を `coordinate-review` の「ラウンドサマリー」への直接参照に変えた。実装前の `bash scripts/tests/review-round-record-docs.test.sh` は終了コード 1、修正後は終了コード 0
+- 失敗の筋: main の進行を取り込むとき、main 側の `implement-issue`・`dev-environment` の変更を落とす、または branch 側の `coordinate-review` 参照を古い参照へ戻す
+  確かめ方: merge commit `6bab3a057601a2b91eda02840c285b173ed15898` は競合なく作られ、conflict marker は残っていない。`bash scripts/tests/review-rebuttal-docs.test.sh`、`bash scripts/tests/review-round-record-docs.test.sh`、`bash scripts/tests/coordinate-review-split-docs.test.sh`、`bash scripts/tests/implement-issue-split-docs.test.sh`、`bash scripts/tests/review-delegation-docs.test.sh` はいずれも終了コード 0。`mise run verify` も終了コード 0 で、出力に `script-test: 47 tests ok` と `verify-plan: Finished in 49.71s (mode=targeted, checks=hk-check,shellcheck,script-test)` があった

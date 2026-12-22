@@ -34,6 +34,25 @@ check_absent() {
   done
 }
 
+# check_section <name> <file> <start-heading> <end-heading> <pattern...> —
+# start-heading から end-heading の手前までの節に、すべての pattern があれば合格。
+# end-heading が空ならファイル末尾までを対象にする。
+check_section() {
+  local name="$1" file="$2" start="$3" end="$4"
+  shift 4
+  local section p
+  section="$(awk -v start="$start" -v end="$end" '
+    $0 == start { inside=1; next }
+    inside && end != "" && $0 == end { exit }
+    inside { print }
+  ' "$ROOT/$file")"
+  for p in "$@"; do
+    if ! grep -qF -- "$p" <<<"$section"; then
+      failures+=("$name: $file の $start から $end の節に無い: $p")
+    fi
+  done
+}
+
 # レビュー担当（手順 1・2）: 自分の出した must-fix を再判定し、初回でも撤回済みの指摘は出さない。
 check reviewer_rejudge_own_findings .agents/skills/review-pr/SKILL.md \
   '前のラウンドまでに自分（`Reviewer:` の行の `agent=` が同じ担当）が出した must-fix のうち、「## 別 Issue」に回した指摘を除き、まだ直ったとも撤回ともされていないものを再判定し、それぞれを「残る」「直った」「撤回」の 1 つに分ける' \
@@ -67,8 +86,13 @@ check reviewer_withdrawal_ledger .agents/skills/coordinate-review/SKILL.md \
   '撤回の根拠となった部分がその後の差分で変わったときだけ、新しい指摘として再び出せる' \
   '撤回の種類（反論による・再判定による・hatai の決定による）でこの決まりに違いは無く' \
   'hatai の決定による撤回の根拠は hatai の `[rebuttal]` のコメントの根拠の行である' \
-  '撤回した指摘の根拠が変わったため再び出した' \
   '再び出した指摘は新しい指摘として扱い、実装担当の反論はその指摘につきもう 1 回できる'
+check_section withdrawal_repost_common_form .agents/skills/coordinate-review/SKILL.md \
+  '## 反論と撤回の共通形式' '## 撤回の台帳' \
+  '撤回した指摘の根拠が変わったため再び出した'
+check_section withdrawal_repost_ledger .agents/skills/coordinate-review/SKILL.md \
+  '## 撤回の台帳' '## Reviewer 行と reviewer-version' \
+  '撤回した指摘の根拠が変わったため再び出した'
 # 撤回の種類で例外を設けない（Issue #793 の hatai の決定コメント）。例外の文がスキルに残っていないこと。
 for withdrawal_file in .agents/skills/review-pr/SKILL.md .agents/skills/coordinate-review/SKILL.md; do
   check_absent reviewer_withdrawal_no_exception "$withdrawal_file" \
@@ -83,9 +107,13 @@ check implementer_rebuttal_form .agents/skills/implement-issue/SKILL.md \
   '反論の対象と根拠の種類は、skill `coordinate-review` の「反論と撤回の共通形式」に従う' \
   '自分の反論の回数と、撤回後に再び出された指摘の数え方は、skill `coordinate-review` の「反論と撤回の共通形式」と「撤回の台帳」に従う' \
   '再委託（手順 8）の前に投稿する'
-check rebuttal_common_form .agents/skills/coordinate-review/SKILL.md \
+check_section rebuttal_common_form .agents/skills/coordinate-review/SKILL.md \
+  '## 反論と撤回の共通形式' '## 撤回の台帳' \
   '[rebuttal] review: <レビューの URL>' \
-  '根拠に head の行・仕組み・出典のどれかを添える' \
+  '根拠は、レビュー担当が head の版を読んで確かめられる事実（head の行、仕組み、出典）に限る' \
+  '根拠に head の行・仕組み・出典のどれかを添える'
+check_section round_summary_rebuttal_record .agents/skills/coordinate-review/SKILL.md \
+  '## ラウンドサマリー' '' \
   '直さずに反論した指摘は「反論した」と書く'
 check implementer_promise_is_not_rebuttal .agents/skills/implement-issue/SKILL.md \
   '「後で直す」と伝えるだけでは反論にならず、その指摘は must-fix のまま残る'

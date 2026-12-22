@@ -42,7 +42,7 @@ check conductor_round_summary docs/agents/grokbot-runbook.md \
 # 停止経路でもラウンドの記録を残し、番号は履歴から続ける。
 check stop_paths_keep_round_record .agents/skills/implement-issue/SKILL.md \
   '| skill `command-team` の「レビューのラウンド」の round 4 以降のセキュリティ停止に当たった（条件と止まり方はその節） |' \
-  'レビューの結果への対応の途中でこの表の条件に当たったときは、止まる前に手順 9 の形のラウンドサマリーを PR に残す'
+  'レビューの結果への対応の途中でこの表の条件に当たったときは、止まる前に skill `coordinate-review` の「ラウンドサマリー」の形のラウンドサマリーを PR に残す'
 check round_summary_record_coordinate .agents/skills/coordinate-review/SKILL.md \
   'ラウンドサマリーの `<R>` は、PR の未編集のラウンドサマリー履歴に残る最大 `<R>` から続ける' \
   'REST の `user.login` が `pelway-dev[bot]` で `user.type` が `Bot`、`created_at` と `updated_at` が同じ（未編集の）もので、1 行目が `### review round <R>` のものだけに限る' \

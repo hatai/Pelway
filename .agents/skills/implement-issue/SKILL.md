@@ -61,7 +61,7 @@ AI 開発チームの実装担当が、GitHub Issue 1 件を Draft PR 1 本に�
 | implementer-record コメントの投稿後の照合ができない（`pelway-dev[bot]` 名義でない、編集済み、1 行目の implementer-record の印が違う、または API で読めない） | 投稿したコメントの URL、API の応答（`user.login`・`created_at`・`updated_at`・本文の 1 行目）。レビューは委託しない |
 | 詳細文書（`docs/agents/implement-issue-details.md`）の節の読む条件に当たったのに、その文書または節を読めない | 読めなかった文書と節の名前、試した手順とエラー文（ファイルの有無・取得の結果） |
 
-レビューの結果への対応の途中でこの表の条件に当たったときは、止まる前に手順 9 の形のラウンドサマリーを PR に残す。`verdict` には受け取ったレビューの結果を写し、`must-fix:` には未対応のまま止まる旨を書く。
+レビューの結果への対応の途中でこの表の条件に当たったときは、止まる前に skill `coordinate-review` の「ラウンドサマリー」の形のラウンドサマリーを PR に残す。`verdict` には受け取ったレビューの結果を写し、`must-fix:` には未対応のまま止まる旨を書く。
 
 止まり方（止まった時点で、どの手順の途中でも手順 5 の形の implementer-record コメントを正本にする。`docs/worklogs/issue-<N>.md` は作らない）:
 
