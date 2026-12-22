@@ -28,7 +28,8 @@ check unsigned_progress_default .agents/skills/command-team/SKILL.md \
 # 正本: 既定で進められる範囲は、記録のある再署名失敗と技術的限界の merge コミットに限る。
 check unsigned_scope .agents/skills/command-team/SKILL.md \
   '再署名の失敗の記録と `PELWAY_AGENT_SKIP_RESIGN=1` を使った理由・evidence が実装者メモか PR 本文にある未署名コミット' \
-  'main の取り込みで入った merge コミットが GitHub API で表現できず署名なしのまま残ったことが実装者メモか PR 本文に記録されているもの'
+  'GitHub API で表現できず署名なしのまま残ったことが実装者メモか PR 本文に記録されているコミット' \
+  'main の取り込みで入った merge コミットや、実行権限を持つ新規ファイルを含むコミットなど'
 
 # 正本: 記録の無い実装コミットと名義の食い違うコミットは hatai に戻す。
 check unsigned_exceptions .agents/skills/command-team/SKILL.md \
