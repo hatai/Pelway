@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
 # 実行マシンで利用可能な AI コーディングツール（CLI）とモデルを検出し、
 # テンプレート（agent-team.toml.example）と共有ポリシー（agent-team.policy.toml）から
-# 追跡しない agent-team.toml を生成する。
+# 追跡しない agent-team.toml を生成・更新する。
 # 使い方:
 #   mise run agent-team:init [-- <options>]
-#   bash scripts/agent-team-setup init --help
+#   mise run agent-team:update [-- <options>]
+#   bash scripts/agent-team-setup <init|update> --help
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -20,16 +21,19 @@ ROLE_ORDER = ("implement", "investigate", "review")
 PROBE_TIMEOUT_SECS = 15
 
 USAGE = """\
-usage: bash scripts/agent-team-setup init [options]
+usage: bash scripts/agent-team-setup <init|update> [options]
 
 サブコマンド:
   init     テンプレートと CLI 検出結果から agent-team.toml を新規生成する
+  update   既存の agent-team.toml の利用者設定を保ったまま、ツール・モデル差分を更新する
 
 主なオプション:
-  --login <login>              開発者の GitHub login（既定: PELWAY_WATCH_DEVELOPER / $USER）
+  --login <login>              開発者の GitHub login（既定: PELWAY_WATCH_DEVELOPER / 既存設定 / $USER）
   --agents <a1,a2,...>         有効にする担当 id をカンマ区切りで指定する
   --models <agent>=<m1,m2,...> 担当ごとに使うモデルをカンマ区切りで指定する（複数回指定可）
-  --yes, -y                    非対話モードを明示する（init 単独では常に非対話で実行）
+  --add-detected               update 時、新たに検出された担当も自動で追加する
+  --yes, -y                    対話プロンプトを出さずに実行する
+  --select                     標準入力が端末でなくても対話選択を強制する（テスト用）
   --dry-run                    ファイルを書き込まず、生成される TOML を標準出力に出す
   --force                      init 時、既存の agent-team.toml を上書きする
   --list                       ツール・モデルの検出結果だけを表示して終了する
@@ -38,6 +42,7 @@ usage: bash scripts/agent-team-setup init [options]
   --output <path>              出力先のパス（既定: <root>/agent-team.toml）
   -h, --help                   このヘルプを表示する
 """
+
 
 def die(msg, rc=1):
     sys.stderr.write(f"agent-team-setup: {msg}\n")
@@ -53,15 +58,17 @@ def parse_args(argv):
         sys.stdout.write(USAGE)
         sys.exit(0)
     cmd = argv[0]
-    if cmd != "init":
-        die(f"未知のサブコマンド: {cmd}（init を指定）", 2)
+    if cmd not in ("init", "update"):
+        die(f"未知のサブコマンド: {cmd}（init または update を指定）", 2)
 
     opts = {
         "cmd": cmd,
         "login": None,
         "agents": None,
         "models": {},
+        "add_detected": False,
         "yes": False,
+        "select": False,
         "dry_run": False,
         "force": False,
         "list": False,
@@ -75,8 +82,12 @@ def parse_args(argv):
         if a in ("-h", "--help"):
             sys.stdout.write(USAGE)
             sys.exit(0)
+        elif a == "--add-detected":
+            opts["add_detected"] = True
         elif a in ("--yes", "-y"):
             opts["yes"] = True
+        elif a == "--select":
+            opts["select"] = True
         elif a == "--dry-run":
             opts["dry_run"] = True
         elif a == "--force":
@@ -216,6 +227,50 @@ def probe_agent(name, template_models):
     }
 
 
+def curated_candidates(candidates, current_models, template_models=()):
+    if len(candidates) <= 25:
+        return list(candidates)
+    by_id = {mid: desc for mid, desc in candidates}
+    picked = []
+    seen = set()
+
+    def add(mid):
+        if mid in by_id and mid not in seen:
+            seen.add(mid)
+            picked.append((mid, by_id[mid]))
+
+    seeds = dedup(list(current_models) + list(template_models))
+    tier1_prefixes = dedup([
+        "-".join(s.split("-")[:-1]) + "-"
+        for s in seeds
+        if len(s.split("-")) >= 2
+    ])
+    tier2_prefixes = dedup([
+        "-".join(s.split("-")[:-2]) + "-"
+        for s in seeds
+        if len(s.split("-")) >= 3
+    ])
+
+    for mid in current_models:
+        add(mid)
+    for mid in template_models:
+        add(mid)
+    for mid, _ in candidates:
+        if len(picked) < 20 and any(mid.startswith(p) for p in tier1_prefixes):
+            add(mid)
+    for mid, _ in candidates:
+        if len(picked) < 20 and any(mid.startswith(p) for p in tier2_prefixes):
+            add(mid)
+    for mid, desc in candidates:
+        if "free" in desc.lower() and len(picked) < 20:
+            add(mid)
+    for mid, _ in candidates:
+        if len(picked) >= 20:
+            break
+        add(mid)
+    return picked
+
+
 def recommended_models(template_models, probe):
     cands = probe["candidates"]
     if not cands:
@@ -243,6 +298,113 @@ def print_detection(policy_agents, probes):
             print(f"  - {mid}{suffix}")
         if len(p["candidates"]) > 40:
             print(f"  ... ({len(p['candidates']) - 40} more)")
+
+
+def read_line(prompt_text):
+    sys.stderr.write(prompt_text)
+    sys.stderr.flush()
+    try:
+        line = sys.stdin.readline()
+    except EOFError:
+        return None
+    if line == "":
+        return None
+    return line.rstrip("\r\n")
+
+
+def prompt_models(agent_name, probe, current_models, template_models=()):
+    cands = list(probe["candidates"])
+    cand_set = {mid for mid, _ in cands}
+    # template ソースの場合は既存の選択済みモデルも候補に含めて選びやすくする
+    if probe["source"] == "template":
+        for m in current_models:
+            if m not in cand_set:
+                cands.insert(0, (m, "現在設定"))
+                cand_set.add(m)
+
+    show_all = len(cands) <= 25
+    filter_kw = ""
+    while True:
+        if filter_kw:
+            kw = filter_kw.lower()
+            displayed = [(mid, desc) for mid, desc in cands if kw in f"{mid} {desc}".lower()]
+        elif show_all:
+            displayed = cands
+        else:
+            displayed = curated_candidates(cands, current_models, template_models)
+
+        cur_parts = []
+        for m in current_models:
+            if probe["source"] == "cli" and m not in cand_set:
+                cur_parts.append(f"{m} [未検出]")
+            else:
+                cur_parts.append(m)
+        sys.stderr.write(f"\n[{agent_name}] モデル選択 (source={probe['source']}, 現在/既定: {', '.join(cur_parts)})\n")
+        if not displayed:
+            sys.stderr.write("  （一致するモデルがありません）\n")
+        else:
+            cur_set = set(current_models)
+            for idx, (mid, desc) in enumerate(displayed, 1):
+                mark = "*" if mid in cur_set else " "
+                suffix = f"  {desc}" if desc else ""
+                sys.stderr.write(f"  {idx:2d}. {mark} {mid}{suffix}\n")
+        hints = ["番号のカンマ区切り (例: 1,3)", "モデル ID の直接指定", "Enter で現在/既定を維持"]
+        if len(cands) > len(displayed) or filter_kw:
+            hints.append("'/検索語' で絞り込み")
+            hints.append("'a' で全件表示")
+        line = read_line(f"選択 ({' / '.join(hints)}): ")
+        if line is None or line.strip() == "":
+            return list(current_models)
+        s = line.strip()
+        if s == "a":
+            show_all = True
+            filter_kw = ""
+            continue
+        if s.startswith("/"):
+            filter_kw = s[1:].strip()
+            show_all = True
+            continue
+        chosen = []
+        ok = True
+        for tok in (t.strip() for t in s.split(",")):
+            if not tok:
+                continue
+            if tok.isdigit():
+                idx = int(tok)
+                if 1 <= idx <= len(displayed):
+                    chosen.append(displayed[idx - 1][0])
+                else:
+                    sys.stderr.write(f"  範囲外の番号です: {tok}\n")
+                    ok = False
+                    break
+            elif MODEL_ID_RE.match(tok):
+                if probe["source"] == "cli" and tok not in cand_set:
+                    note(f"{agent_name}: モデル {tok} は CLI の検出一覧に見当たりませんがそのまま設定します")
+                chosen.append(tok)
+            else:
+                sys.stderr.write(f"  解釈できない入力です: {tok}\n")
+                ok = False
+                break
+        if ok and chosen:
+            return dedup(chosen)
+        if ok and not chosen:
+            sys.stderr.write("  1 つ以上のモデルを選んでください。\n")
+
+
+def prompt_enabled_agents(policy_agents, probes, default_agents):
+    sys.stderr.write("\n利用可能な担当:\n")
+    for name in policy_agents:
+        st = "検出" if probes[name]["installed"] else "未検出"
+        roles = ", ".join(policy_agents[name]["roles"])
+        sys.stderr.write(f"  - {name} [{st}] (roles: {roles})\n")
+    line = read_line(f"有効にする担当（カンマ区切り、Enter で既定） [{','.join(default_agents)}]: ")
+    if line is None or line.strip() == "":
+        return list(default_agents)
+    chosen = dedup([x.strip() for x in line.split(",") if x.strip()])
+    bad = [x for x in chosen if x not in policy_agents]
+    if bad:
+        die(f"共有ポリシーに無い担当 id: {', '.join(bad)}")
+    return chosen
 
 
 def ensure_min_roles(policy_agents, enabled):
@@ -297,7 +459,7 @@ def render_toml(cmd, policy_agents, agents_cfg, devs_cfg):
         "#",
         "# - 共有の不変ポリシー（roles・review_instance・effort_option・assign_label・",
         "#   priority_conditions・constraints・[external_participants]）は agent-team.policy.toml。",
-        "# - 検証は `scripts/agent-team-config validate`。",
+        "# - 更新は `mise run agent-team:update`、検証は `scripts/agent-team-config validate`。",
         "",
     ]
 
@@ -315,25 +477,31 @@ def render_toml(cmd, policy_agents, agents_cfg, devs_cfg):
     for dev_name, d in devs_cfg.items():
         dk = fmt_key(dev_name)
         lines.append(f"[developers.{dk}]")
-        lines.append(f"use = {fmt_val(d['use'])}")
+        if isinstance(d.get("use"), list):
+            lines.append(f"use = {fmt_val(d['use'])}")
         lines.append("")
-        lines.append(f"[developers.{dk}.slots]")
-        for ag, lim in d["slots"].items():
-            lines.append(f"{fmt_key(ag)} = {fmt_val(lim)}")
-        lines.append("")
-        lines.append(f"[developers.{dk}.review_limits]")
-        for ag, lim in d["review_limits"].items():
-            lines.append(f"{fmt_key(ag)} = {fmt_val(lim)}")
-        lines.append("")
-        prio = d["priority"]
-        for role in ROLE_ORDER:
-            conds = prio.get(role)
-            if not conds:
-                continue
-            lines.append(f"[developers.{dk}.priority.{role}]")
-            for c, lst in conds.items():
-                lines.append(f"{fmt_key(c)} = {fmt_val(lst)}")
+        slots = d.get("slots")
+        if isinstance(slots, dict):
+            lines.append(f"[developers.{dk}.slots]")
+            for ag, lim in slots.items():
+                lines.append(f"{fmt_key(ag)} = {fmt_val(lim)}")
             lines.append("")
+        rev_limits = d.get("review_limits")
+        if isinstance(rev_limits, dict):
+            lines.append(f"[developers.{dk}.review_limits]")
+            for ag, lim in rev_limits.items():
+                lines.append(f"{fmt_key(ag)} = {fmt_val(lim)}")
+            lines.append("")
+        prio = d.get("priority")
+        if isinstance(prio, dict):
+            for role in ROLE_ORDER:
+                conds = prio.get(role)
+                if not isinstance(conds, dict) or not conds:
+                    continue
+                lines.append(f"[developers.{dk}.priority.{role}]")
+                for c, lst in conds.items():
+                    lines.append(f"{fmt_key(c)} = {fmt_val(lst)}")
+                lines.append("")
 
     return "\n".join(lines).rstrip("\n") + "\n"
 
@@ -440,6 +608,78 @@ def build_init_dev(login, enabled, policy_agents, pcond, tmpl_dev):
     }
 
 
+def reconcile_update_dev(dev_cfg, enabled, newly_added, policy_agents, pcond, tmpl_dev):
+    enabled_set = set(enabled)
+    t_slots = tmpl_dev.get("slots") or {}
+    t_rev = tmpl_dev.get("review_limits") or {}
+    t_prio = tmpl_dev.get("priority") or {}
+
+    old_slots = dev_cfg.get("slots") if isinstance(dev_cfg.get("slots"), dict) else {}
+    old_rev = dev_cfg.get("review_limits") if isinstance(dev_cfg.get("review_limits"), dict) else {}
+    old_prio = dev_cfg.get("priority") if isinstance(dev_cfg.get("priority"), dict) else {}
+
+    slots = {}
+    review_limits = {}
+    for n in enabled:
+        rset = set(policy_agents[n]["roles"])
+        if rset & {"implement", "investigate"}:
+            if type(old_slots.get(n)) is int and old_slots[n] >= 1:
+                slots[n] = old_slots[n]
+            elif type(t_slots.get(n)) is int and t_slots[n] >= 1:
+                slots[n] = t_slots[n]
+            else:
+                slots[n] = 1
+        if "review" in rset:
+            if type(old_rev.get(n)) is int and old_rev[n] >= 1:
+                review_limits[n] = old_rev[n]
+            elif type(t_rev.get(n)) is int and t_rev[n] >= 1:
+                review_limits[n] = t_rev[n]
+            else:
+                review_limits[n] = 1
+
+    new_set = set(newly_added)
+    prio = {}
+    for role in ROLE_ORDER:
+        allowed_conds = pcond.get(role) or []
+        if not allowed_conds:
+            continue
+        o_role = old_prio.get(role) if isinstance(old_prio.get(role), dict) else {}
+        t_role = t_prio.get(role) if isinstance(t_prio.get(role), dict) else {}
+        fallback = [n for n in enabled if role in policy_agents[n]["roles"]]
+        rc = {}
+        for c in allowed_conds:
+            o_list = o_role.get(c) if isinstance(o_role.get(c), list) else []
+            kept = [n for n in o_list if n in enabled_set and role in policy_agents[n]["roles"]]
+            for n in newly_added:
+                if n in (t_role.get(c) or []) and role in policy_agents[n]["roles"] and n not in kept:
+                    kept.append(n)
+            if not kept and o_list and fallback:
+                kept = list(fallback)
+            if kept:
+                rc[c] = kept
+        # 新規追加された担当がテンプレートの条件に出現しなかった場合、既定条件へ補う
+        for n in new_set:
+            if role not in policy_agents[n]["roles"]:
+                continue
+            if not any(n in lst for lst in rc.values()):
+                if role in ("implement", "review") and "normal" in allowed_conds:
+                    rc.setdefault("normal", []).append(n)
+                elif role == "investigate" and "default" in allowed_conds:
+                    rc.setdefault("default", []).append(n)
+                else:
+                    rc.setdefault(allowed_conds[0], []).append(n)
+        if role in ("implement", "review") and not rc and fallback:
+            key = "normal" if "normal" in allowed_conds else allowed_conds[0]
+            rc[key] = fallback
+        if rc:
+            prio[role] = rc
+
+    return {
+        "use": list(enabled),
+        "slots": slots,
+        "review_limits": review_limits,
+        "priority": prio,
+    }
 
 
 def main():
@@ -451,7 +691,10 @@ def main():
     tmpl_agents = template.get("agents") or {}
     tmpl_devs = template.get("developers") or {}
     tmpl_dev_default = next((v for v in tmpl_devs.values() if isinstance(v, dict)), {})
-    out_path = opts["output"]
+
+    for ag in opts["models"]:
+        if ag not in policy_agents:
+            die(f"--models に共有ポリシーに無い担当 id が指定されています: {ag}", 2)
 
     probes = {}
     for name in policy_agents:
@@ -462,58 +705,202 @@ def main():
         print_detection(policy_agents, probes)
         return
 
+    interactive = (opts["select"] or sys.stdin.isatty()) and not opts["yes"]
+    out_path = opts["output"]
+
+    if opts["cmd"] == "init":
+        if os.path.lexists(out_path) and not opts["force"] and not opts["dry_run"]:
+            die(f"{out_path} はすでに存在します。更新は `mise run agent-team:update`、上書きは `--force` を付けてください")
+
+        default_login = opts["login"] or os.environ.get("PELWAY_WATCH_DEVELOPER") or os.environ.get("USER") or "hatai"
+        if interactive and not opts["login"]:
+            entered = read_line(f"GitHub login [{default_login}]: ")
+            login = entered.strip() if entered and entered.strip() else default_login
+        else:
+            login = default_login
+
+        detected = [n for n in policy_agents if probes[n]["installed"]]
+        if opts["agents"] is not None:
+            bad = [n for n in opts["agents"] if n not in policy_agents]
+            if bad:
+                die(f"--agents に共有ポリシーに無い担当 id があります: {', '.join(bad)}", 2)
+            enabled = opts["agents"]
+        elif interactive:
+            enabled = prompt_enabled_agents(policy_agents, probes, detected)
+        else:
+            enabled = detected
+        ensure_min_roles(policy_agents, enabled)
+        disabled_models = [n for n in opts["models"] if n not in enabled]
+        if disabled_models:
+            die(f"--models に無効な担当（use 外）が指定されています: {', '.join(disabled_models)}", 2)
+
+        agents_cfg = {}
+        summary = []
+        for name in enabled:
+            pa = policy_agents[name]
+            ta = tmpl_agents.get(name) or {}
+            t_models = ta.get("models") or []
+            rec = recommended_models(t_models, probes[name])
+            if name in opts["models"]:
+                models, src = opts["models"][name], "--models"
+            elif interactive:
+                models, src = prompt_models(name, probes[name], rec, t_models), "interactive"
+            else:
+                models, src = rec, probes[name]["source"]
+            agents_cfg[name] = {
+                "instance": default_agent_instance(pa, ta),
+                "models": models,
+                "effort": {"raise": default_effort_raise(ta)},
+            }
+            summary.append(f"{name}={','.join(models)}({src})")
+
+        devs_cfg = {login: build_init_dev(login, enabled, policy_agents, pcond, tmpl_dev_default)}
+        rendered = render_toml("init", policy_agents, agents_cfg, devs_cfg)
+        validate_and_publish(rendered, opts["policy"], out_path, opts["dry_run"])
+        note(f"summary: login={login} use={','.join(enabled)} models={' '.join(summary)}")
+        if not opts["login"] and not os.environ.get("PELWAY_WATCH_DEVELOPER") and login != "hatai":
+            note("hint: --login 未指定のため $USER を使用しました（GitHub login と異なる場合は --login で指定してください）")
+        return
+
+    # update
+    if not os.path.lexists(out_path):
+        die(f"{out_path} がありません。先に `mise run agent-team:init` を実行してください")
+    existing = load_toml_regular(out_path, "既存の agent-team.toml")
+    old_agents = existing.get("agents") if isinstance(existing.get("agents"), dict) else {}
+    old_devs = existing.get("developers") if isinstance(existing.get("developers"), dict) else {}
+    if not old_devs:
+        die("既存の agent-team.toml に [developers.<login>] がありません")
+
+    if opts["login"]:
+        target_login = opts["login"]
+    elif os.environ.get("PELWAY_WATCH_DEVELOPER") in old_devs:
+        target_login = os.environ["PELWAY_WATCH_DEVELOPER"]
+    elif len(old_devs) == 1:
+        target_login = next(iter(old_devs))
+    else:
+        target_login = os.environ.get("PELWAY_WATCH_DEVELOPER") or os.environ.get("USER") or next(iter(old_devs))
+    if target_login not in old_devs:
+        die(f"既存の agent-team.toml に developers.{target_login} がありません")
+
+    old_dev = old_devs[target_login]
+    old_use = [n for n in (old_dev.get("use") or []) if n in policy_agents]
     installed = [n for n in policy_agents if probes[n]["installed"]]
-    bad_models = [n for n in opts["models"] if n not in policy_agents]
-    if bad_models:
-        die(f"--models に共有ポリシーに無い担当 id があります: {', '.join(bad_models)}", 2)
+    installed_set = set(installed)
+    missing_from_cli = [n for n in old_use if n not in installed_set]
+    newly_detected = [n for n in installed if n not in old_use]
 
-    if os.path.lexists(out_path) and not opts["force"] and not opts["dry_run"]:
-        die(f"{out_path} は既に存在します。上書きするには --force を指定してください", 1)
-
-    target_login = opts["login"] or os.environ.get("PELWAY_WATCH_DEVELOPER") or os.environ.get("USER") or ""
-    if not target_login:
-        die("開発者の GitHub login を決められません（--login で指定してください）", 2)
+    for n in missing_from_cli:
+        note(f"{n} の CLI が見つからないため use から外します")
 
     if opts["agents"] is not None:
         bad = [n for n in opts["agents"] if n not in policy_agents]
         if bad:
             die(f"--agents に共有ポリシーに無い担当 id があります: {', '.join(bad)}", 2)
         enabled = opts["agents"]
+        newly_added = [n for n in enabled if n not in old_use]
     else:
-        enabled = list(installed)
+        enabled = [n for n in old_use if n in installed_set]
+        newly_added = []
+        if newly_detected:
+            if opts["add_detected"]:
+                newly_added = list(newly_detected)
+                enabled.extend(newly_added)
+            elif interactive:
+                ans = read_line(
+                    f"\n新しく検出された担当を追加しますか？ ({', '.join(newly_detected)}) [y/N]: "
+                )
+                if ans and ans.strip().lower() in ("y", "yes"):
+                    newly_added = list(newly_detected)
+                    enabled.extend(newly_added)
+            else:
+                note(f"新たに検出された担当があります（追加するには --add-detected）: {', '.join(newly_detected)}")
     ensure_min_roles(policy_agents, enabled)
     disabled_models = [n for n in opts["models"] if n not in enabled]
     if disabled_models:
         die(f"--models に無効な担当（use 外）が指定されています: {', '.join(disabled_models)}", 2)
 
+    # 他の開発者が参照する担当を保持しつつ、target_login の有効な担当を更新する
+    other_dev_agents = {
+        n
+        for dev_name, d in old_devs.items()
+        if dev_name != target_login and isinstance(d, dict)
+        for n in (d.get("use") if isinstance(d.get("use"), list) else [])
+        if n in policy_agents
+    }
     agents_cfg = {}
     summary = []
+    dropped_summary = []
     for name in policy_agents:
-        if name not in enabled:
+        if name not in enabled and name not in other_dev_agents:
             continue
         pa = policy_agents[name]
         ta = tmpl_agents.get(name) or {}
+        oa = old_agents.get(name) if isinstance(old_agents.get(name), dict) else {}
         t_models = ta.get("models") or []
         probe = probes[name]
+        # instance: 既存値を優先し、不足している非 review 役割だけテンプレートから補う
+        t_inst = default_agent_instance(pa, ta)
+        o_inst = oa.get("instance") if isinstance(oa.get("instance"), dict) else {}
+        inst = {}
+        for r in pa["roles"]:
+            if r == "review":
+                continue
+            inst[r] = o_inst[r] if isinstance(o_inst.get(r), str) and o_inst[r] else t_inst.get(r, "")
+
+        # effort.raise: 既存値を優先
+        o_eff = oa.get("effort") if isinstance(oa.get("effort"), dict) else {}
+        o_raise = o_eff.get("raise")
+        eff_raise = list(o_raise) if isinstance(o_raise, list) and o_raise else default_effort_raise(ta)
+
+        # models
+        cur_models = oa.get("models") if isinstance(oa.get("models"), list) and oa.get("models") else recommended_models(t_models, probe)
+        if name not in enabled:
+            agents_cfg[name] = {
+                "instance": inst,
+                "models": list(cur_models),
+                "effort": {"raise": eff_raise},
+            }
+            continue
         if name in opts["models"]:
             models, src = opts["models"][name], "--models"
+        elif interactive:
+            models, src = prompt_models(name, probe, cur_models, t_models), "interactive"
+        elif probe["source"] == "cli":
+            cand_set = {mid for mid, _ in probe["candidates"]}
+            kept = [m for m in cur_models if m in cand_set]
+            dropped = [m for m in cur_models if m not in cand_set]
+            for m in dropped:
+                note(f"{name}: モデル {m} は CLI の検出一覧に見当たらないため外します")
+            if dropped:
+                dropped_summary.append((name, dropped))
+            if kept:
+                models, src = kept, "cli"
+            else:
+                models, src = recommended_models(t_models, probe), "cli-recommended"
+                note(f"{name}: 有効なモデルが残らないため {', '.join(models)} に置き換えます")
         else:
-            models, src = recommended_models(t_models, probe), probe["source"]
+            models, src = list(cur_models), "existing"
         agents_cfg[name] = {
-            "instance": default_agent_instance(pa, ta),
+            "instance": inst,
             "models": models,
-            "effort": {"raise": default_effort_raise(ta)},
+            "effort": {"raise": eff_raise},
         }
         summary.append(f"{name}={','.join(models)}({src})")
 
-    devs_cfg = {
-        target_login: build_init_dev(target_login, enabled, policy_agents, pcond, tmpl_dev_default)
-    }
-    rendered = render_toml("init", policy_agents, agents_cfg, devs_cfg)
+    # 他の開発者の表は保ち、target_login だけ更新する
+    devs_cfg = {}
+    for dev_name, d in old_devs.items():
+        if dev_name == target_login:
+            devs_cfg[dev_name] = reconcile_update_dev(d, enabled, newly_added, policy_agents, pcond, tmpl_dev_default)
+        elif isinstance(d, dict):
+            devs_cfg[dev_name] = d
+
+    rendered = render_toml("update", policy_agents, agents_cfg, devs_cfg)
     validate_and_publish(rendered, opts["policy"], out_path, opts["dry_run"])
+    if dropped_summary:
+        dropped_parts = [f"{ag}={','.join(dm)}" for ag, dm in dropped_summary]
+        note(f"dropped models: {' '.join(dropped_parts)}（確認には --dry-run、固定には --models または対話選択を使用してください）")
     note(f"summary: login={target_login} use={','.join(enabled)} models={' '.join(summary)}")
-    if not opts["login"] and not os.environ.get("PELWAY_WATCH_DEVELOPER") and target_login != "hatai":
-        note("hint: --login 未指定のため $USER を使用しました（GitHub login と異なる場合は --login で指定してください）")
 
 
 if __name__ == "__main__":
