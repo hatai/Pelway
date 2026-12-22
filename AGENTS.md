@@ -101,3 +101,7 @@ Skills and docs state facts only: rules, procedures, definitions, current state.
 ### Domain docs
 
 - Single-context (`GLOSSARY.md`, `docs/adr/`), created lazily. See `docs/agents/domain.md`.
+
+### Imported skills
+
+- How to apply the skills pinned in `skills-lock.json`, including the Rust pack (`rust-router`, `rust-learner`, `m01`–`m15`): `docs/agents/external-skills.md`.

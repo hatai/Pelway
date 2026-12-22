@@ -50,20 +50,6 @@
       "computedHash": "08fc800249d6cd16eaad6370a3ee7f588c533639b30044cbe9b6504163de313b",
       "commit": "5c40d3ad785193231b7d0dbfb8e1eb447e5edd94"
     },
-    "core-dynamic-skills": {
-      "source": "actionbook/rust-skills",
-      "sourceType": "github",
-      "skillPath": "skills/core-dynamic-skills/SKILL.md",
-      "computedHash": "5e41f86f7bd8dffc76cb41e846aeb87a097961759cf35ea3deeb59c115e1031b",
-      "commit": "5c40d3ad785193231b7d0dbfb8e1eb447e5edd94"
-    },
-    "core-fix-skill-docs": {
-      "source": "actionbook/rust-skills",
-      "sourceType": "github",
-      "skillPath": "skills/core-fix-skill-docs/SKILL.md",
-      "computedHash": "61b261dd3adf594e73cf364b03dcda07775253771a67a046c915975e308a67dc",
-      "commit": "5c40d3ad785193231b7d0dbfb8e1eb447e5edd94"
-    },
     "diagnosing-bugs": {
       "source": "mattpocock/skills",
       "commit": "5863806dd4e15c63174bee4e7515a4256792ecfa",
@@ -308,13 +294,6 @@
       "sourceType": "github",
       "skillPath": ".agents/skills/merge-risk/SKILL.md",
       "computedHash": "a52ef0604140e50204a14a78e040fa432db555650d71d84c8535808ec3abb47c"
-    },
-    "meta-cognition-parallel": {
-      "source": "actionbook/rust-skills",
-      "sourceType": "github",
-      "skillPath": "skills/meta-cognition-parallel/SKILL.md",
-      "computedHash": "5e07e0e9845142a3d58aed756b9e08771a40561bea08f75987338ca317a1aa86",
-      "commit": "5c40d3ad785193231b7d0dbfb8e1eb447e5edd94"
     },
     "mutation-testing": {
       "source": "trailofbits/skills",

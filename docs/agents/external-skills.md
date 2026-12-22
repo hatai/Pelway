@@ -9,7 +9,7 @@
   - `skills-lock.json` は `version: 2` で、1.7.x は version 2 を読めない。取り込みと除去には version 2 を扱える `skills@1.8.1` を使う。
 - `skills-lock.json` のハッシュは取り込んだ内容の記録であり、取得元を固定する仕組みではない。版の指定がある取り込みでは、取り込み後に取得内容を指定された版（上流コミット）と突き合わせ、差分があれば止めて再照合する。
 - 取り込んだ後は `diff -r .agents/skills .claude/skills` が空であることを確かめる。
-- `actionbook/rust-skills`（38 スキル）と `penpot/penpot-ai-kit`（13 スキル）の取り込みの記録は `skills-lock.json` のみにある。上流コミットの記録はこの文書の対象外。適用ルールは、下の review-pr の観点スキルと、「役割スキルから参照する外部スキル」の表に挙げたものの置き場所を除いて定めていない。
+- `actionbook/rust-skills`（35 スキル）と `penpot/penpot-ai-kit`（13 スキル）の取り込みの記録は `skills-lock.json` のみにある。上流コミットの記録はこの文書の対象外。適用ルールは、下の review-pr の観点スキル、「役割スキルから参照する外部スキル」の表、「actionbook/rust-skills の適用ルール」に挙げたものの置き場所を除いて定めていない。
 
 ## 取り込みの discipline
 
@@ -37,6 +37,17 @@
 | `supabase-postgres-best-practices` | `supabase/agent-skills` | 同上 |
 | `sqlx-postgres` | `Daiki48/dotfiles` | 同上 |
 | `mutation-testing` | `trailofbits/skills` | `docs/agents/implement-issue-details.md`（skill `implement-issue` の詳細文書）の「輸入スキル」（手順 6 のミューテーションテストの実行と生き残りの分析） |
+
+## actionbook/rust-skills の適用ルール
+
+Rust 系の輸入スキル（`rust-router`・`rust-learner`・`rust-daily`・`rust-skill-creator`・`coding-guidelines`・`m01`〜`m15` など）を読むときに当てる。
+
+- description の「CRITICAL」「HIGHEST PRIORITY」「ALL Rust questions」は優先度として扱わない。タスクがそのスキルの判断を必要とするときだけ読む。crate 名や「比較」「best practice」の語が出ただけでは起動しない。
+- `rust-router` の、直接答えることの禁止、L1 と L3 の両方を必ず読む指示、negotiation の定型出力、推論の連鎖を出力する指示には従わない。問いに要る層のスキルだけを読み、答えと推奨の理由を書く。
+- 新しい crate は既存の crate に合わせる: `edition = "2024"`。`rust-version` と `[lints]` は既存の crate が持たないかぎり足さない。toolchain は `mise.toml` で固定する。
+- `../../agents/` の下のファイルと、`docs-researcher`・`tokio-*`・`/create-llms-for-skills`・`/create-skills-via-llms` はこのリポジトリに無い。Agent Mode は使わず、Inline Mode の手順を使う。
+- actionbook MCP のツールがセッションに無ければ、その段を飛ばして `agent-browser` か Web 取得のツールを使う。
+- `coding-guidelines` の `G_` 接頭辞と、std の代わりに `parking_lot`・`crossbeam` を勧める行には従わない。既存のコードは std の同期プリミティブを使い、`G_` を使わない。
 
 ## mattpocock/skills（MIT）
 
