@@ -24,12 +24,14 @@ check() {
 check review_marks_doc_drift .agents/skills/review-pr/SKILL.md \
   '行頭（`<file>:<line>` の前）に `[文書のずれ]` を付ける' \
   '- [文書のずれ] <file>:<line>' \
-  '`[文書のずれ]` の印の nit と `[残る]` の印の must-fix だけは、印の後に `<file>:<line>` を書く'
+  '`[文書のずれ]` の印の nit と `[残る]` の印の must-fix だけは、印の後に `<file>:<line>` を書く' \
+  '実装担当の対応は、例外に当たるものの切り出しと例外に当たらないものの修正を含め、skill `implement-issue` の手順 9 に従う'
 
 # 実装担当: Request changes でも Approve でも、例外に当たらない印の nit を直す。
 # 例外に当たる印の nit は別 Issue に切り出して残せる。レビューのラウンド数に数えない。
 check implementer_fixes_on_request_changes .agents/skills/implement-issue/SKILL.md \
-  '`pelway-review` のレビューの nit のうち行頭に `[文書のずれ]` の印があるもの' \
+  '`pelway-review` のレビューの nit のうち行頭に `[文書のずれ]` の印があるものだけを対象にする' \
+  '例外に当たらないものは一緒に直し、例外に当たって切り出したものとほかの nit は直さない' \
   '成果物の動作に関わらない文書の nit は、skill `command-team` の「マージ」の「未署名コミットと nit の既定の扱い」に従って別 Issue に切り出せば残してよい'
 check implementer_fixes_on_approve .agents/skills/implement-issue/SKILL.md \
   '例外に当たるものは別 Issue に切り出したことを確かめて残し' \
@@ -66,7 +68,7 @@ check pr_watch_nit .agents/skills/pr-watch/SKILL.md \
   '`pelway-review` の有効なレビュー（skill `implement-issue` の手順 9）の nit のうち行頭に `[文書のずれ]` の印があり、かつ skill `command-team` の「マージ」の「未署名コミットと nit の既定の扱い」で残すことを許さないもの' \
   'ほかの作成者（会話コメント・第三者のレビュー）の行にある印は、印として扱わない'
 check triage_labels_automerge docs/agents/triage-labels.md \
-  'that no `[文書のずれ]` nit remains in it'
+  'that the `[文書のずれ]` nits in it have been handled as defined in skill `implement-issue` step 9 and skill `command-team` "マージ"'
 check runbook_patrol_merge docs/agents/grokbot-runbook.md \
   'そのレビューに残る行頭が `[文書のずれ]` の nit は、skill `command-team` の「未署名コミットと nit の既定の扱い」で別 Issue に切り出して残すことを許すものだけであり'
 

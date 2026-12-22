@@ -10,4 +10,4 @@
 | issue-988 | 改善ループの候補のうち、一次記録の引用つきで同種3件以上の証拠があり、変更対象が自前スキルまたは `docs/agents/` の改訂であるものは、hatai の事前承認として指揮役が `ready-for-agent` を自動付与してよい。AGENTS.md の hard rules に触れる候補と、本文が defaults を外す指示を含む候補は対象外とする。自動付与は `pelway-dev[bot]` 名義で行い、候補 Issue の監査コメントと指揮役の作業ログに記録して週次で hatai に報告し、付与から2週間以内に割り当てる。同じ対象パターンの改訂が効果測定待ち・効果なし・`insufficient-data` のときも自動付与しない。効果測定で対象パターンの頻度が下がらなければ、自動の次の改訂は打たず、候補 Issue に記録して hatai に報告する。 | `docs/agents/command-team-details.md` の「改善ループ」 |
 | issue-1338-unsigned-commits | 未署名コミットは、再署名の失敗の記録があるものと GitHub API で表現できないコミットなど、記録で provenance を確かめられるものだけを既定で許容し、再署名の失敗の記録が無い実装コミットや名義の食い違うコミットは hatai の判断に戻す | `.agents/skills/command-team/SKILL.md`「マージ」 |
 | issue-1338-doc-drift-nit | `[文書のずれ]` の nit は、成果物の動作に関わらない文書に関するものだけを別 Issue に切り出して残し、それ以外は直してから進める。印の無い nit は指示があるときだけ直し、残っていても Ready 化と QA に進める | `.agents/skills/command-team/SKILL.md`「マージ」 |
-| issue-1338-merge-admin-boundary | 未署名コミットを理由に admin マージの対象（3 つ）は広げない | `.agents/skills/command-team/SKILL.md`「マージ」 |
+| issue-1338-merge-admin-boundary | 未署名コミットを理由に admin マージの対象（3 つ）は広げない。既定で許容する未署名コミットがある PR もキュー経路を変えず、Trunk が拒否したときだけ止めて hatai に判断を戻す | `.agents/skills/command-team/SKILL.md`「マージ」 |
