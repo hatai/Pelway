@@ -484,6 +484,52 @@ check "no SLOTS missing line from crafted key" nhas "$ROOT/out.log" '^SLOTS miss
 rm "$ROOT/repo/agent-team.local.toml"
 run_cycles 1
 
+# --- 13l. PELWAY_WATCH_DEVELOPER で別の開発者の枠を読む ---
+cat >> "$ROOT/repo/agent-team.toml" <<'EOF'
+
+[developers.dev]
+use = ["opencode", "devin", "codex"]
+[developers.dev.slots]
+opencode = 1
+devin = 2
+[developers.dev.review_limits]
+codex = 1
+[developers.dev.priority.implement]
+normal = ["opencode"]
+[developers.dev.priority.review]
+normal = ["codex"]
+EOF
+mock_issues "$(jarr "$(iss 11 OPEN agent:working)" "$(iss 12 OPEN agent:working)")"
+PELWAY_WATCH_DEVELOPER=dev run_cycles 1
+check "13l: SLOTS over opencode 2/1 for dev" has "$ROOT/out.log" '^SLOTS over opencode 2/1$'
+check "13l: SLOTS devin 0/2 for dev" has "$ROOT/out.log" '^SLOTS devin 0/2$'
+check "13l: slots.json opencode limit is 1 for dev" slot_eq usage.opencode.limit 1
+check "13l: slots.json devin limit is 2 for dev" slot_eq usage.devin.limit 2
+
+# --- 13m. 未知の開発者は SLOTS error になり、既定（hatai）に戻すと回復する ---
+PELWAY_WATCH_DEVELOPER=nobody run_cycles 1
+check "13m: unknown developer emits SLOTS error" has "$ROOT/out.log" '^SLOTS error '
+check "13m: slots.json status error for unknown developer" slot_eq status error
+run_cycles 1
+check "13m: default developer recovers to ok" slot_eq status ok
+check "13m: default developer opencode limit is 3" slot_eq usage.opencode.limit 3
+
+# --- 13n. assign_label を agent-team.toml から解決する（use から外れた担当・カスタムラベル） ---
+cat > "$ROOT/repo/agent-team.local.toml" <<'EOF'
+[developers.hatai]
+use = ["opencode", "codex"]
+EOF
+mock_issues "$(jarr "$(iss 11 OPEN agent:working)" "$(iss 12 OPEN agent:working agent:devin)")"
+run_cycles 1
+check "13n: dropped agent label does not fall back to opencode" has "$ROOT/out.log" '^SLOTS opencode 1/3$'
+rm "$ROOT/repo/agent-team.local.toml"
+sed -i 's/assign_label = "agent:devin"/assign_label = "agent:custom"/' "$ROOT/repo/agent-team.toml"
+mock_issues "$(jarr "$(iss 11 OPEN agent:working)" "$(iss 12 OPEN agent:working agent:custom)")"
+run_cycles 1
+check "13n: custom assign_label counted to devin" has "$ROOT/out.log" '^SLOTS devin 1/6$'
+check "13n: unlabeled issue counted to opencode" has "$ROOT/out.log" '^SLOTS opencode 1/3$'
+write_toml
+
 # --- 14. 見張りは GitHub に書き込まない（agent-gh は読み取りだけ、素の gh も呼ばない） ---
 if grep -vE "^(dev issue list |dev pr list |dev api /repos/hatai/Pelway/issues/events)" "$MOCK/gh-calls.log" | grep -q .; then
   printf 'FAIL %s\n' "no non-read agent-gh calls"

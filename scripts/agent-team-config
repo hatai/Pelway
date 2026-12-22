@@ -60,7 +60,7 @@ subcommands:
                             値だけを読む
 
 local の上書き: 表は深く重ね、配列（use・models・priority.*.*・effort.raise）は
-丸ごと置き換える。上書きできない項目（instance.review・effort.option・assign_label・
+丸ごと置き換える。上書きできない項目（instance.review・共有の toml でその担当が担わない役割の instance・effort.option・assign_label・
 担当 id の追加・他の開発者の表・知らない最上位キー・共有の toml に無い条件名）は、
 「<file>: warning: <キー>: <理由>」を標準エラーに出して無視する。
 警告と検証エラーには値を出さず、キー名と理由だけを出す（effective の JSON
@@ -312,7 +312,7 @@ def merge_agents(doc, tbl):
             elif k == "effort":
                 merge_effort(cur, v, kkey)
             elif k == "instance":
-                merge_instance(cur, v, kkey)
+                merge_instance(cur, v, kkey, cur.get("instance") or {})
             else:  # assign_label と知らないキー
                 warn(kkey, "上書きできない項目（無視）")
 
@@ -332,7 +332,7 @@ def merge_effort(agent, v, key):
             warn(f"{key}.{ek}", "上書きできない項目（無視）")
 
 
-def merge_instance(agent, v, key):
+def merge_instance(agent, v, key, base_inst):
     if not isinstance(v, dict):
         agent["instance"] = v
         return
@@ -342,9 +342,12 @@ def merge_instance(agent, v, key):
         agent["instance"] = inst
     for ik, iv in v.items():
         # instance.review はレビューの隔離の前提（main の版と dev-environment.md の照合）のため
-        # local では上書きできない。implement・investigate だけ開発者の環境に合わせられる
+        # local では上書きできない。implement・investigate のうち共有の toml で担う役割だけ合わせられる
         if ik in ("implement", "investigate"):
-            inst[ik] = iv
+            if isinstance(base_inst, dict) and ik not in base_inst:
+                warn(f"{key}.{ik}", "共有の toml でその担当が担わない役割（無視）")
+            else:
+                inst[ik] = iv
         else:
             warn(f"{key}.{ik}", "上書きできない項目（無視）")
 
