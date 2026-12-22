@@ -130,13 +130,13 @@ check review_instance_values_implement .agents/skills/coordinate-review/SKILL.md
   '汎用インスタンスの `codex`・`claude` はレビューに使わない。' \
   '誤って汎用インスタンスで立ったレビューは、委託環境に公開された T3 の GitHub 変更ツールを review-pr の起動時チェックが見つけ、`設定の不備` で止まる。' \
   '`auto`・`full-access` に変えたり、ツール公開を回避したりして再送せず、投稿の有無を確かめて `[review-invalid]` の記録・停止の手順に従う。' \
-  'インスタンス名を変えるときは、`agent-team.toml`・`docs/dev-environment.md`・`coordinate-review`・`implement-issue`・`command-team`・`docs/agents/grokbot-runbook.md`・文言 pin を同じ PR でそろえる。'
+  'インスタンス名を変えるときは、`agent-team.policy.toml`・`docs/dev-environment.md`・`coordinate-review`・`implement-issue`・`command-team`・`docs/agents/grokbot-runbook.md`・文言 pin を同じ PR でそろえる。'
 check review_instance_values_command_team .agents/skills/coordinate-review/SKILL.md \
   'Codex・Claude・Devin CLI のレビューでは、`target.providerInstanceId` にレビュー専用インスタンスの実値 `codex_review`・`claude_review`・`devin_review` を書き、`target.model` も必ず一緒に書く。' \
   '汎用インスタンスの `codex`・`claude` はレビューに使わない。' \
   '誤って汎用インスタンスで立ったレビューは、委託環境に公開された T3 の GitHub 変更ツールを review-pr の起動時チェックが見つけ、`設定の不備` で止まる。' \
   '`auto`・`full-access` に変えたり、ツール公開を回避したりして再送せず、投稿の有無を確かめて `[review-invalid]` の記録・停止の手順に従う。' \
-  'インスタンス名を変えるときは、`agent-team.toml`・`docs/dev-environment.md`・`coordinate-review`・`implement-issue`・`command-team`・`docs/agents/grokbot-runbook.md`・文言 pin を同じ PR でそろえる。'
+  'インスタンス名を変えるときは、`agent-team.policy.toml`・`docs/dev-environment.md`・`coordinate-review`・`implement-issue`・`command-team`・`docs/agents/grokbot-runbook.md`・文言 pin を同じ PR でそろえる。'
 check review_instance_values_runbook docs/agents/grokbot-runbook.md \
   'レビューのスレッドでは、`modelSelection.instanceId` にレビュー専用インスタンスの実値 `codex_review`・`claude_review`・`devin_review` を書き、`modelSelection.model` も必ず一緒に書く。' \
   '汎用インスタンスの `codex`・`claude` はレビューに使わない。' \
@@ -145,7 +145,7 @@ check review_instance_values_runbook docs/agents/grokbot-runbook.md \
   'Codex のレビュー用インスタンスは `codex_review`、Claude のレビュー用インスタンスは `claude_review`、Devin CLI のレビュー用インスタンスは `devin_review` で、汎用インスタンスの `codex`・`claude` はレビューに使わない。' \
   '誤って汎用インスタンスで立ったレビューは、委託環境に公開された T3 の GitHub 変更ツールを review-pr の起動時チェックが見つけ、`設定の不備` で止まる。' \
   '`auto`・`full-access` に変えたり、ツール公開を回避したりして再送せず、投稿の有無を確かめて `[review-invalid]` の記録・停止の手順に従う。' \
-  'インスタンス名を変えるときは、`agent-team.toml`・`docs/dev-environment.md`・`coordinate-review`・`implement-issue`・`command-team`・`docs/agents/grokbot-runbook.md`・文言 pin を同じ PR でそろえる。'
+  'インスタンス名を変えるときは、`agent-team.policy.toml`・`docs/dev-environment.md`・`coordinate-review`・`implement-issue`・`command-team`・`docs/agents/grokbot-runbook.md`・文言 pin を同じ PR でそろえる。'
 
 # レビュー担当が runtimeMode を照合できるよう、Assigned 行にも値を載せる（PR #1052 round 1 の指摘）。
 check assigned_runtime_implement .agents/skills/coordinate-review/SKILL.md \
@@ -175,9 +175,9 @@ check instance_match_spec docs/superpowers/specs/agent-team.md \
 
 # toml だけを変える PR が高リスク・security=yes の条件を抜ける経路を閉じた文言（round 7〜9 の指摘）。
 check highrisk_toml_command_team .agents/skills/command-team/SKILL.md \
-  '`agent-team.toml` の変更、pr-size の追加行が 400 を超える'
+  '`agent-team.policy.toml` の変更、pr-size の追加行が 400 を超える'
 check security_yes_toml_implement .agents/skills/implement-issue/SKILL.md \
-  '`agent-team.toml` を変えている、認証・認可・トークン・鍵・暗号・sandbox・egress・gateway・テナント分離・監査に触れている'
+  '`agent-team.policy.toml` を変えている、認証・認可・トークン・鍵・暗号・sandbox・egress・gateway・テナント分離・監査に触れている'
 
 # 人間のアカウントで投稿する道具で hatai の判断を書く条件（AGENTS.md の英語化に合わせてピンを英語に直した）。
 check agents_human_account AGENTS.md \

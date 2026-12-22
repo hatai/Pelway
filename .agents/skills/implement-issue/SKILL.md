@@ -279,7 +279,7 @@ PR の必須チェック（`mise run verify` と `pr-size`）が通ったら、�
 
 ラウンドの数え方（同じ head と main の取り込みの扱いを含む）は skill `command-team` の「レビューのラウンド」のとおり。main の取り込みで head が変わったときもレビューはやり直す（新しいラウンドになるかはその節の数え方で決める）。修正のラウンドの回数では止めない。
 
-担当と effort は skill `command-team` の「レビュー担当と effort」の表で決める（通常は PR 番号の偶奇、高リスクは使える担当全て、抜き取りは PR 番号を 4 で割った余りが 0 のとき `sampling` の担当を追加。自分が Devin CLI で実装した PR には Devin CLI を付けない）。差分が `unsafe` を足している、`.github/workflows/`・`scripts/agent-gh`・`AGENTS.md`・`.agents/skills/`・`docs/agents/` のどれかが変わっている、`agent-team.toml` を変えている、認証・認可・トークン・鍵・暗号・sandbox・egress・gateway・テナント分離・監査に触れている、のどれかに当たるときは Assigned 行に `security=yes` を付ける。
+担当と effort は skill `command-team` の「レビュー担当と effort」の表で決める（通常は PR 番号の偶奇、高リスクは使える担当全て、抜き取りは PR 番号を 4 で割った余りが 0 のとき `sampling` の担当を追加。自分が Devin CLI で実装した PR には Devin CLI を付けない）。差分が `unsafe` を足している、`.github/workflows/`・`scripts/agent-gh`・`AGENTS.md`・`.agents/skills/`・`docs/agents/` のどれかが変わっている、`agent-team.policy.toml` を変えている、認証・認可・トークン・鍵・暗号・sandbox・egress・gateway・テナント分離・監査に触れている、のどれかに当たるときは Assigned 行に `security=yes` を付ける。
 
 主担当の継続の 2 週間試行が有効な期間は、レビュー担当を上の表で毎回選び直さず、PR の `[review-owner]` の指名コメントと有効な引き継ぎ台帳から辿る現在有効な主担当の agent を使い、model は委託のたびに既存のモデル選択表で選ぶ。試行期間中にすでに開いていた PR などで指名コメントがまだ無いときは、最初の委託の前に skill `command-team` の「主担当の継続（Issue #1028 の試行）」に従って指名して残す。高リスクの追加担当・抜き取りの担当・マージの関門で必要な codex は、skill `command-team` の「レビュー担当と effort」の表どおりに別途付ける。主担当が枠切れ・環境故障・hatai の指示のどれかで使えないときだけ副担当に交代し、交代後の最初の委託の前に `docs/agents/command-team-details.md` の「主担当の継続の 2 週間試行」が定める引き継ぎ台帳を PR に残す。指名コメントが読めない・複数解釈になるときは、推測で担当を選ばず、`docs/agents/command-team-details.md` の同じ節の確認手順で確かめる。
 
@@ -296,7 +296,7 @@ PR の必須チェック（`mise run verify` と `pr-size`）が通ったら、�
 次のラウンドのレビューを委託したら、前ラウンドのレビュースレッド（子タスク）を settle する（`t3_thread_organize` の `action: settle`。runbook 9 の「片付け」と同じ決まりで、前ラウンドが `needs-human` 中・止まっている・迷走中のときは settle しない）。
 
 
-このステップで止まる条件（「止まる条件」の表の行）: helper `required-checks` が実行し直しても続けて 3 を返した、`effective` の JSON の `missing` に担当（codex）が入る、担当に応じた `runtimeMode` で委託できない、委託が 2 回連続で `failed`。`effective` の実行が失敗したときと、読んだ `instance.review` が `docs/dev-environment.md` と一致しないときは、skill `coordinate-review` の「レビュー委託の形式」のとおり委託を止める。
+このステップで止まる条件（「止まる条件」の表の行）: helper `required-checks` が実行し直しても続けて 3 を返した、`effective` の JSON の `missing` に担当（codex）が入る、担当に応じた `runtimeMode` で委託できない、委託が 2 回連続で `failed`。`effective` の実行が失敗したときと、読んだ `review_instance` が `docs/dev-environment.md` と一致しないときは、skill `coordinate-review` の「レビュー委託の形式」のとおり委託を止める。
 
 ### 9. レビュー結果を処理する
 
@@ -332,7 +332,7 @@ Approve のとき:
 
 1. 有効な Approve のレビュー（複数の担当ならその全員）の nit に、行頭が `[文書のずれ]` のものが残っていれば、`pr ready` の前に直す。手順 5（実装者メモ）と手順 6（verify・コミット・push）をやり直し、ラウンドサマリーをコメントしてから、手順 8 でレビューを再委託し、この「Approve のとき」をやり直す。`[文書のずれ]` の nit だけを直す round は、レビューのラウンド数に数えない（その後のレビューの委託も数えず、effort も上げない）。この再対応のラウンドサマリーには、直前の同じラウンドの `<R>` をそのまま使う。印の nit が残る限り同じ流れで直し、回数では止めない
 2. ラウンドサマリーを PR にコメントする（skill `coordinate-review` の「ラウンドサマリー」の形）
-3. Draft の解除の直前に、skill `coordinate-review` の「レビュー委託の形式」に定める読み方（main の承認済みの版を土台に本体の `agent-team.local.toml` を重ねる `effective` の実行）で必須の役に当たる担当の不足を確かめる。設定は委託のあとにも変わりうるため、委託時の確認では代えない。判定は JSON の `missing`（標準エラーの警告では確かめない）で、実行が失敗したときは不足なしとみなさず解除しない。`missing` に担当が入れば、Approve は揃っていても Draft を解除せず、「止まる条件」の表の行どおり止まる
+3. Draft の解除の直前に、skill `coordinate-review` の「レビュー委託の形式」に定める読み方（main の承認済みの `agent-team.policy.toml` と本体の `agent-team.toml` を合成する `effective` の実行）で必須の役に当たる担当の不足を確かめる。設定は委託のあとにも変わりうるため、委託時の確認では代えない。判定は JSON の `missing`（標準エラーの警告では確かめない）で、実行が失敗したときは不足なしとみなさず解除しない。`missing` に担当が入れば、Approve は揃っていても Draft を解除せず、「止まる条件」の表の行どおり止まる
 4. Draft を解除する（レビュー担当の App には権限がないため、実装担当が行う）
 
 ```bash

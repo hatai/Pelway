@@ -135,6 +135,7 @@ set -u
 MODE="$1"
 export MISE_AUTO_INSTALL=false MISE_EXEC_AUTO_INSTALL=false MISE_NOT_FOUND_AUTO_INSTALL=false
 export HOME="$ROOT/home" XDG_STATE_HOME="$ROOT/state" XDG_CONFIG_HOME="$ROOT/config" MOCK="$ROOT/mock"
+unset PELWAY_WATCH_DEVELOPER
 # fake repo は git 管理でないため、patrol-state の置き場は
 # 環境変数で明示する（他の conductor-watch テストと同じやり方）。
 export PELWAY_PATROL_STATE="$ROOT/state/pelway/patrol-state.json"
@@ -162,6 +163,7 @@ t() { local n="$1"; shift; if "$@"; then echo "ok   $n"; else echo "FAIL $n"; fi
 eq() { [[ "$1" == "$2" ]]; }
 neq() { [[ "$1" != "$2" ]]; }
 has() { grep -q "$2" "$1"; }
+nhas() { ! grep -q "$2" "$1"; }
 # 見張りではないのに scripts/conductor-watch.sh をコマンドラインに持つ 2 つの形（Issue #808）。
 # ensure がどちらも選ばないことを、unit 外・切り離し前の見張りを置き換えるのと同じ 1 回の実行で確かめる。
 # count / pids は広いパターンのままなので、decoy は数える処理のあとに立てて、数える前に片付ける。
@@ -200,6 +202,8 @@ if [[ "$MODE" == systemd ]]; then
   t "systemd: unit has Restart=always"   has "$UNIT" "^Restart=always"
   t "systemd: unit ExecStart is watch"   has "$UNIT" "^ExecStart=$ROOT/repo/scripts/conductor-watch.sh\$"
   t "systemd: systemctl start called"    has "$MOCK/systemctl.log" "start pelway-conductor-watch.service"
+  t "systemd: unset-environment called when PELWAY_WATCH_DEVELOPER unset" has "$MOCK/systemctl.log" "^--user unset-environment PELWAY_WATCH_DEVELOPER$"
+  t "systemd: import-environment omits PELWAY_WATCH_DEVELOPER when unset" nhas "$MOCK/systemctl.log" "import-environment .*PELWAY_WATCH_DEVELOPER"
   t "systemd: watch is running"          waitn 1
   p1="$(pids)"
   bash "$ENS" >>"$MOCK/out.log" 2>&1
@@ -223,6 +227,19 @@ if [[ "$MODE" == systemd ]]; then
   t "systemd: ensure restarts watch"     waitn 1
   p2="$(pids)"
   t "systemd: restarted pid differs"     neq "$p2" "$p1"
+  kill "$p2" 2>/dev/null; wait0
+  : > "$MOCK/systemctl.log"
+  PELWAY_WATCH_DEVELOPER=dev bash "$ENS" >>"$MOCK/out.log" 2>&1
+  waitn 1
+  t "systemd: import-environment includes PELWAY_WATCH_DEVELOPER when set" has "$MOCK/systemctl.log" "^--user import-environment .*PELWAY_WATCH_DEVELOPER"
+  t "systemd: unset-environment skipped when PELWAY_WATCH_DEVELOPER set"   nhas "$MOCK/systemctl.log" "unset-environment PELWAY_WATCH_DEVELOPER"
+  p3="$(pids)"
+  kill "$p3" 2>/dev/null; wait0
+  : > "$MOCK/systemctl.log"
+  env -u PELWAY_WATCH_DEVELOPER bash "$ENS" >>"$MOCK/out.log" 2>&1
+  waitn 1
+  t "systemd: unset-environment clears PELWAY_WATCH_DEVELOPER on unset restart" has "$MOCK/systemctl.log" "^--user unset-environment PELWAY_WATCH_DEVELOPER$"
+  t "systemd: import-environment omits PELWAY_WATCH_DEVELOPER on unset restart" nhas "$MOCK/systemctl.log" "import-environment .*PELWAY_WATCH_DEVELOPER"
 else
   t "fallback: no systemctl on PATH"     eq "$(command -v systemctl || echo none)" "none"
   bash "$ENS" >"$MOCK/out.log" 2>&1

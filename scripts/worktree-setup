@@ -3,13 +3,13 @@
 # conductor-rebuild から呼ぶ。
 #
 # 本体の checkout から worktree に、許可リストの設定ファイルだけを写す。
-# 基点のコミットが古くて追跡ファイルが worktree に無い場合の補填と、追跡しない
-# 開発者ごとの上書き（agent-team.local.toml）の持ち越しを、1 つの手順で行う。
+# 基点のコミットが古くて追跡ファイル（agent-team.policy.toml）が worktree に無い
+# 場合の補填と、追跡しないマシン設定（agent-team.toml）の持ち越しを、1 つの手順で行う。
 #
 # 写すもの（この 2 つだけ。増やすときはこのリストに追加する）:
-#   agent-team.toml        worktree に無いとき本体から写す（無いと conductor が枠を読めない）。
-#                          本体にも無ければ失敗する
-#   agent-team.local.toml  本体にあって worktree に無いとき写す。本体にも無ければ何もしない
+#   agent-team.policy.toml  worktree に無いとき本体から写す（無いと conductor が枠・制約を読めない）。
+#                           本体にも無ければ失敗する
+#   agent-team.toml         本体にあって worktree に無いとき写す。本体にも無ければ何もしない
 #
 # 使い方:
 #   scripts/worktree-setup [--from <本体 checkout>] [--dest <worktree>]
@@ -20,7 +20,7 @@
 #
 # 決まり:
 #   - worktree 側に同名のもの（ファイル・symlink・ディレクトリ問わず）があれば写さない
-#   - 本体側が symlink か通常ファイルでないものは写さない。agent-team.toml については失敗する
+#   - 本体側が symlink か通常ファイルでないものは写さない。agent-team.policy.toml については失敗する
 #   - 写すのはリストの 2 つの basename だけで、worktree の外側には書かない
 #   - 写した結果とスキップの理由は標準出力に、失敗の理由は標準エラーに出す（値は出さない）
 # 終了コード: 0 = 成功、1 = 必要なものが写せない・場所が不正、2 = 引数の誤り
@@ -165,7 +165,7 @@ done < <(git -C "/proc/self/fd/$srcdir" worktree list --porcelain)
 
 
 copied=0
-for name in agent-team.toml agent-team.local.toml; do
+for name in agent-team.policy.toml agent-team.toml; do
   # 存在確認から配置まで worktree 側はすべて dstdir の fd 起点（/proc/self/fd）
   # にする。元の絶対パスは表示にだけ使い、検査したディレクトリと書き込み先が
   # 同一であることを保つ
@@ -189,12 +189,12 @@ for name in agent-team.toml agent-team.local.toml; do
       copied=$((copied + 1))
       echo "worktree-setup: copied $name" ;;
     4)
-      if [[ "$name" == agent-team.toml ]]; then
-        die "本体の checkout に $name が無い（worktree にも無いため conductor が枠を読めない）"
+      if [[ "$name" == agent-team.policy.toml ]]; then
+        die "本体の checkout に $name が無い（worktree にも無いため conductor がポリシーを読めない）"
       fi
       echo "worktree-setup: skip $name（本体にも無い任意ファイル）" ;;
     6)
-      if [[ "$name" == agent-team.toml ]]; then
+      if [[ "$name" == agent-team.policy.toml ]]; then
         die "本体の $name が通常ファイルでない（symlink やディレクトリは写さない）"
       fi
       echo "worktree-setup: skip $name（本体側が通常ファイルでない）" ;;
