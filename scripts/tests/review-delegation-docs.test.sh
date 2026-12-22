@@ -20,14 +20,22 @@ check() {
   done
 }
 
+# section_text_stream <heading> — 標準入力から heading のレベル 2 節だけを取り出す。
+# 同じ heading がちょうど 1 つなければ終了コード 1 を返す。
+section_text_stream() {
+  local heading="$1"
+  awk -v heading="$heading" '
+    $0 == heading { count++; in_section = 1; print; next }
+    in_section && /^## / { in_section = 0 }
+    in_section { print }
+    END { if (count != 1) exit 1 }
+  '
+}
+
 # section_text <file> <heading> — file から heading のレベル 2 節だけを取り出す。
 section_text() {
   local file="$1" heading="$2"
-  awk -v heading="$heading" '
-    index($0, heading) == 1 { in_section = 1; print; next }
-    in_section && /^## / { exit }
-    in_section { print }
-  ' "$ROOT/$file"
+  section_text_stream "$heading" < "$ROOT/$file"
 }
 
 # check_section <name> <file> <heading> <pattern...> — すべての pattern が節の中にあれば合格。
@@ -35,7 +43,10 @@ check_section() {
   local name="$1" file="$2" heading="$3"
   shift 3
   local text p
-  text="$(section_text "$file" "$heading")"
+  if ! text="$(section_text "$file" "$heading")"; then
+    failures+=("$name: $file の $heading を 1 つに特定できない")
+    return
+  fi
   for p in "$@"; do
     if ! grep -qF -- "$p" <<<"$text"; then
       failures+=("$name: $file の $heading に無い: $p")
@@ -43,211 +54,128 @@ check_section() {
   done
 }
 
-# table_server_matches <server> — 標準入力の GFM 表の行の先頭セルを正規化し、server と比較する。
-# セル前後の空白とコード書式のバッククォートは除く。パイプを含まない行は 1 セルの行として読む。
+# table_server_matches <server> — 標準入力の表の本文行の先頭セルを正規化し、server と比較する。
+# セル前後の空白とコード書式のバッククォートは除く。厳格な表の検査は strict_server_table が行う。
 table_server_matches() {
   local expected="$1"
   awk -v expected="$expected" '
-    function is_escaped(line, pos, count, j) {
-      count=0
-      for (j=pos-1; j>=1 && substr(line, j, 1)=="\\"; j--) count++
-      return count % 2 == 1
-    }
-
-    function split_gfm_row(line, cells, start, end, i, c, n, escaped) {
-      start=1
-      end=length(line)
-      while (start<=end && substr(line, start, 1) ~ /[ \t]/) start++
-      if (start<=end && substr(line, start, 1)=="|") start++
-      while (end>=start && substr(line, end, 1) ~ /[ \t]/) end--
-      if (end>=start && substr(line, end, 1)=="|" && !is_escaped(line, end)) end--
-      n=1
-      cells[n]=""
-      escaped=0
-      for (i=start; i<=end; i++) {
-        c=substr(line, i, 1)
-        if (escaped) {
-          cells[n]=cells[n] c
-          escaped=0
-        } else if (c=="\\") {
-          escaped=1
-          cells[n]=cells[n] c
-        } else if (c=="|") {
-          n++
-          cells[n]=""
-        } else {
-          cells[n]=cells[n] c
-        }
-      }
-      return n
-    }
-
-    function normalize_cell(cell) {
-      sub(/^[[:space:]]+/, "", cell)
-      sub(/[[:space:]]+$/, "", cell)
-      gsub(/[[:space:]`]/, "", cell)
-      return cell
-    }
-
-    function first_cell(line, cells) {
-      split_gfm_row(line, cells)
-      return normalize_cell(cells[1])
-    }
-
     {
-      if (first_cell($0) == expected) found=1
+      cell=$0
+      sub(/^[ \t]*\|[ \t]*/, "", cell)
+      sub(/[ \t]*\|.*$/, "", cell)
+      gsub(/[[:space:]`]/, "", cell)
+      if (cell == expected) found=1
     }
     END { exit(found ? 0 : 1) }
   '
 }
 
-# first_server_table — 標準入力から最初のサーバー表だけを取り出す。
-# GFM の表として、ヘッダーと同じセル数の区切り行が続く行だけを表の始まりにする。
-# 本文行は空行か別のブロック構造の始まりまで読み、表を特定できなければ終了コード 1 を返す。
-first_server_table() {
+# strict_server_table — 標準入力の節に正規書式のサーバー表がちょうど 1 つあることだけを認め、
+# その本文行だけを返す。正規書式は、ヘッダー行が `| サーバー名 | 由来と扱い |`、
+# 区切り行が空白を含まない `|---|---|`、本文行が行頭 `|` で始まりパイプを内側に含まない
+# 2 セル行で、先頭セルが ASCII のサーバー名かその 1・2 重バッククォート囲みだけである表とする。
+# 節のほかの場所にパイプ・表の区切りになりうる行・
+# フェンス風行・行頭タブがあれば、表が 1 つに特定できたとみなさず終了コード 1 を返す。
+strict_server_table() {
   awk '
-    function is_escaped(line, pos, count, j) {
-      count=0
-      for (j=pos-1; j>=1 && substr(line, j, 1)=="\\"; j--) count++
-      return count % 2 == 1
+    function is_blank(line) {
+      return line ~ /^[[:space:]]*$/
     }
 
-    function split_gfm_row(line, cells, start, end, i, c, n, escaped) {
-      start=1
-      end=length(line)
-      while (start<=end && substr(line, start, 1) ~ /[ \t]/) start++
-      if (start<=end && substr(line, start, 1)=="|") start++
-      while (end>=start && substr(line, end, 1) ~ /[ \t]/) end--
-      if (end>=start && substr(line, end, 1)=="|" && !is_escaped(line, end)) end--
-      n=1
-      cells[n]=""
-      escaped=0
-      for (i=start; i<=end; i++) {
-        c=substr(line, i, 1)
-        if (escaped) {
-          cells[n]=cells[n] c
-          escaped=0
-        } else if (c=="\\") {
-          escaped=1
-          cells[n]=cells[n] c
-        } else if (c=="|") {
-          n++
-          cells[n]=""
-        } else {
-          cells[n]=cells[n] c
-        }
-      }
-      return n
+    function is_fence_like(line) {
+      return line ~ /^[ \t]*```/ || line ~ /^[ \t]*~~~/
     }
 
-    function normalize_cell(cell) {
-      sub(/^[[:space:]]+/, "", cell)
-      sub(/[[:space:]]+$/, "", cell)
-      gsub(/[[:space:]`]/, "", cell)
+    function first_cell_raw(line, cell) {
+      cell=line
+      sub(/^\|/, "", cell)
+      sub(/\|.*$/, "", cell)
       return cell
     }
 
-    function first_cell(line, cells) {
-      split_gfm_row(line, cells)
-      return normalize_cell(cells[1])
+    function is_valid_first_cell(cell) {
+      return cell ~ /^[ \t]*[A-Za-z0-9._-]+[ \t]*$/ \
+        || cell ~ /^[ \t]*`[A-Za-z0-9._-]+`[ \t]*$/ \
+        || cell ~ /^[ \t]*``[A-Za-z0-9._-]+``[ \t]*$/
     }
 
-    function is_server_header(line, cells) {
-      return first_cell(line, cells) == "サーバー名"
+    function is_valid_row(line) {
+      return line ~ /^\|[^|]+\|[^|]+\|?[ \t]*$/ && is_valid_first_cell(first_cell_raw(line))
     }
 
-    function delimiter_cell_count(line, cells, n, i, cell) {
-      n=split_gfm_row(line, cells)
-      for (i=1; i<=n; i++) {
-        cell=cells[i]
-        gsub(/[[:space:]]/, "", cell)
-        if (cell !~ /^:?-+:?$/) return 0
-      }
-      return n
-    }
+    BEGIN { state=0; tables=0; rows=0; invalid=0 }
 
-    function is_thematic_break(line, s, c, i) {
-      if (line !~ /^ {0,3}[-*_]/) return 0
-      s=line
-      sub(/^ {0,3}/, "", s)
-      gsub(/[ \t]/, "", s)
-      if (length(s) < 3) return 0
-      c=substr(s, 1, 1)
-      if (c!="-" && c!="*" && c!="_") return 0
-      for (i=2; i<=length(s); i++) {
-        if (substr(s, i, 1) != c) return 0
-      }
-      return 1
-    }
+    {
+      if ($0 ~ /^\t/) invalid=1
+      if (is_fence_like($0)) invalid=1
 
-    function is_interrupting_list_start(line, s, num) {
-      if (line !~ /^ {0,3}[-+*0-9]/) return 0
-      s=line
-      sub(/^ {0,3}/, "", s)
-      if (s ~ /^[-+*][ \t]+[^ \t]/) return 1
-      if (s ~ /^[0-9]{1,9}[.)][ \t]+[^ \t]/) {
-        num=s
-        sub(/[.)].*$/, "", num)
-        sub(/^0+/, "", num)
-        if (num == "") num="0"
-        return num == "1"
-      }
-      return 0
-    }
-
-    function starts_new_block(line) {
-      return line ~ /^[[:space:]]*$/ \
-        || line ~ /^[ \t]{0,3}#{1,6}([ \t]+|$)/ \
-        || line ~ /^[ \t]{0,3}>/ \
-        || line ~ /^[ \t]{0,3}```/ \
-        || line ~ /^[ \t]{0,3}~~~/ \
-        || is_interrupting_list_start(line) \
-        || is_thematic_break(line)
-    }
-
-    state == 0 {
-      if (is_server_header($0)) {
-        header=$0
-        header_cells=split_gfm_row($0, header_row)
+      if ($0 == "| サーバー名 | 由来と扱い |") {
+        tables++
+        if (state != 0) invalid=1
         state=1
+        next
       }
-      next
-    }
 
-    state == 1 {
-      delimiter_cells=delimiter_cell_count($0, delimiter_row)
-      if (delimiter_cells && delimiter_cells == header_cells) {
-        print header
-        print
+      if (state == 1) {
+        if ($0 != "|---|---|") invalid=1
         state=2
-      } else if (is_server_header($0)) {
-        header=$0
-        header_cells=split_gfm_row($0, header_row)
-      } else {
-        state=0
+        next
       }
-      next
+
+      if (state == 2) {
+        if (is_blank($0)) {
+          state=0
+          next
+        }
+        if (!is_valid_row($0)) {
+          invalid=1
+        } else {
+          rows++
+          print
+        }
+        next
+      }
+
+      if (!is_blank($0)) {
+        if (index($0, "|")) invalid=1
+        if ($0 ~ /^[ \t]*:?-+:?[ \t]*$/) invalid=1
+      }
     }
 
-    state == 2 {
-      if (starts_new_block($0)) exit
-      print
+    END {
+      if (state == 1) invalid=1
+      if (tables != 1 || rows < 1) invalid=1
+      exit(invalid ? 1 : 0)
     }
-
-    END { if (state != 2) exit 1 }
   '
 }
 
 # t3_server_table — dev-environment.md の「T3 設定で有効化した MCP サーバーの扱い」節にあるサーバー表だけを取り出す。
 t3_server_table() {
-  section_text docs/dev-environment.md '## T3 設定で有効化した MCP サーバーの扱い' | first_server_table
+  section_text docs/dev-environment.md '## T3 設定で有効化した MCP サーバーの扱い' | strict_server_table
 }
 
-# assert_table_fixture_detected <name> <row> — 書式が違う表の行でも先頭セルの正規化検査が検出することを確かめる。
+# assert_table_fixture_detected <name> <row> — 正規書式の表の抽出から照合までの経路で、先頭セルの正規化検査が検出することを確かめる。
 assert_table_fixture_detected() {
   local name="$1" row="$2"
-  if ! printf '| サーバー名 | 由来と扱い |\n|---|---|\n%s\n' "$row" | table_server_matches claude-code-remote; then
+  if ! printf '## T3 設定で有効化した MCP サーバーの扱い\n\n| サーバー名 | 由来と扱い |\n|---|---|\n%s\n\n## 次の節\n' "$row" | section_text_stream '## T3 設定で有効化した MCP サーバーの扱い' | strict_server_table | table_server_matches claude-code-remote; then
     failures+=("t3_mcp_exception_dev_env_table_fixture: 検出できない: $name")
+  fi
+}
+
+# assert_table_fixture_rejected <name> <row> — 正規書式でない表の行が抽出で失敗することを確かめる。
+assert_table_fixture_rejected() {
+  local name="$1" row="$2"
+  if printf '## T3 設定で有効化した MCP サーバーの扱い\n\n| サーバー名 | 由来と扱い |\n|---|---|\n%s\n\n## 次の節\n' "$row" | section_text_stream '## T3 設定で有効化した MCP サーバーの扱い' | strict_server_table >/dev/null; then
+    failures+=("t3_mcp_exception_dev_env_table_fixture: 拒否できない: $name")
+  fi
+}
+
+# assert_section_fixture_rejected <name> <fixture> — printf %b に渡す節 fixture が抽出で失敗することを確かめる。
+assert_section_fixture_rejected() {
+  local name="$1" fixture="$2"
+  if printf '%b' "$fixture" | section_text_stream '## T3 設定で有効化した MCP サーバーの扱い' | strict_server_table >/dev/null; then
+    failures+=("t3_mcp_exception_dev_env_table_fixture: 拒否できない: $name")
   fi
 }
 
@@ -477,35 +405,36 @@ check_section t3_mcp_exception_claude_section docs/dev-environment.md '## レビ
   '名前が一致しても、提供元または読み取り専用であることを裏付けられない `mcp__` ツールは `error: 設定の不備' \
   'T3 設定の表にも skill `review-pr` の一覧にも無い `mcp__` ツールは無いこと'
 if ! actual_server_table="$(t3_server_table)"; then
-  failures+=("t3_mcp_exception_dev_env: T3 設定の表を GFM の表として特定できない")
+  failures+=("t3_mcp_exception_dev_env: T3 設定の表を正規書式の表として特定できない")
 elif table_server_matches claude-code-remote <<<"$actual_server_table"; then
   failures+=("t3_mcp_exception_dev_env: T3 設定の表に claude-code-remote がある")
 fi
-if ! printf '## T3 設定で有効化した MCP サーバーの扱い\n\nサーバー名 | 由来と扱い\n--- | ---\n| `checklane` | fixture |\nclaude-code-remote | 説明\n\n## 次の節\n' | first_server_table | table_server_matches claude-code-remote; then
-  failures+=("t3_mcp_exception_dev_env_table_fixture: 行頭のパイプが無い GFM 表の追加行を検出できない")
-fi
-if ! printf '## T3 設定で有効化した MCP サーバーの扱い\n\n| サーバー名 | 由来と扱い |\n|---|---|\n| `checklane` | fixture |\nclaude-code-remote | 説明\n\n## 次の節\n' | first_server_table | table_server_matches claude-code-remote; then
-  failures+=("t3_mcp_exception_dev_env_table_fixture: 行頭のパイプの有無が混ざる GFM 表の追加行を検出できない")
-fi
-if ! printf '## T3 設定で有効化した MCP サーバーの扱い\n\n| サーバー名 | 由来と扱い |\n|---|---|\n| `checklane` | fixture |\nclaude-code-remote\n\n## 次の節\n' | first_server_table | table_server_matches claude-code-remote; then
-  failures+=("t3_mcp_exception_dev_env_table_fixture: パイプを含まない 1 セルの GFM 表の本文行を検出できない")
-fi
-if ! printf '## T3 設定で有効化した MCP サーバーの扱い\n\nサーバー名 | 由来と扱い\n- | --\n| `checklane` | fixture |\nclaude-code-remote\n\n## 次の節\n' | first_server_table | table_server_matches claude-code-remote; then
-  failures+=("t3_mcp_exception_dev_env_table_fixture: 1〜2 個のハイフンの区切りセルを持つ GFM 表を抽出できない")
-fi
-if printf '## T3 設定で有効化した MCP サーバーの扱い\n\n| サーバー名 | 由来と扱い |\n| --- |\n| `checklane` | fixture |\n' | first_server_table >/dev/null; then
-  failures+=("t3_mcp_exception_dev_env_table_fixture: ヘッダーと区切りのセル数が違う表を特定できないのに抽出が成功している")
-fi
+
+# 正規書式の表では、抽出から照合までの実経路で追加行を検出できる。
 assert_table_fixture_detected 'コード書式なし' '| claude-code-remote | fixture |'
-assert_table_fixture_detected '行頭のパイプなし' 'claude-code-remote | fixture |'
-assert_table_fixture_detected 'パイプなし 1 セル' 'claude-code-remote'
 assert_table_fixture_detected 'セル前後の空白' '|   `claude-code-remote`   | fixture |'
 assert_table_fixture_detected '二重バッククォート' '| ``claude-code-remote`` | fixture |'
-if printf '| サーバー名 | 由来と扱い |\n|---|---|\n| `claude-code-remote-extra` | fixture |\n' | table_server_matches claude-code-remote; then
+assert_table_fixture_detected 'セル前後の空白なし' '|claude-code-remote|fixture|'
+
+# 正規書式でない行は、追加の有無に関わらず表全体を特定できない。
+assert_table_fixture_rejected '行頭のパイプなし' 'claude-code-remote | fixture |'
+assert_table_fixture_rejected 'パイプなし 1 セル' 'claude-code-remote'
+assert_table_fixture_rejected '行頭の空白' ' | claude-code-remote | fixture |'
+assert_table_fixture_rejected '末尾パイプの後の文字' '| claude-code-remote | fixture | trailing'
+assert_table_fixture_rejected 'バックスラッシュエスケープ' '| claude\-code-remote | fixture |'
+assert_table_fixture_rejected '数値文字参照' '| claude&#45;code&#45;remote | fixture |'
+assert_section_fixture_rejected '行頭のパイプが無い表' '## T3 設定で有効化した MCP サーバーの扱い\n\nサーバー名 | 由来と扱い\n--- | ---\n| `checklane` | fixture |\nclaude-code-remote | 説明\n\n## 次の節\n'
+assert_section_fixture_rejected '1〜2 個のハイフンの区切りセル' '## T3 設定で有効化した MCP サーバーの扱い\n\n| サーバー名 | 由来と扱い |\n|-|--|\n| `checklane` | fixture |\nclaude-code-remote\n\n## 次の節\n'
+assert_section_fixture_rejected 'ヘッダーと区切りのセル数の不一致' '## T3 設定で有効化した MCP サーバーの扱い\n\n| サーバー名 | 由来と扱い |\n| --- |\n| `checklane` | fixture |\n\n## 次の節\n'
+assert_section_fixture_rejected '区切りセル内の空白' '## T3 設定で有効化した MCP サーバーの扱い\n\n| サーバー名 | 由来と扱い |\n| - - | --- |\n| `checklane` | fixture |\nclaude-code-remote\n\n## 次の節\n'
+assert_section_fixture_rejected 'decoy 表を含む複数表' '## T3 設定で有効化した MCP サーバーの扱い\n\n| サーバー名 | 由来と扱い |\n|---|---|\n| `checklane` | decoy |\n\n| サーバー名 | 由来と扱い |\n|---|---|\n| `checklane` | fixture |\nclaude-code-remote\n\n## 次の節\n'
+assert_section_fixture_rejected 'フェンス風行' '## T3 設定で有効化した MCP サーバーの扱い\n\n| サーバー名 | 由来と扱い |\n|---|---|\n| `checklane` | fixture |\n```claude-code-remote```\nclaude-code-remote\n\n## 次の節\n'
+assert_section_fixture_rejected '行頭タブ' '## T3 設定で有効化した MCP サーバーの扱い\n\n| サーバー名 | 由来と扱い |\n|---|---|\n| `checklane` | fixture |\n\t# 見出し風\nclaude-code-remote\n\n## 次の節\n'
+assert_section_fixture_rejected '表の外のパイプ' '## T3 設定で有効化した MCP サーバーの扱い\n\n説明中の例: | `claude-code-remote` | 表ではない |\n\n| サーバー名 | 由来と扱い |\n|---|---|\n| `checklane` | fixture |\n\n## 次の節\n'
+assert_section_fixture_rejected '対象節の重複' '## T3 設定で有効化した MCP サーバーの扱い\n\n| サーバー名 | 由来と扱い |\n|---|---|\n| `checklane` | fixture |\n\n## 次の節\n\n## T3 設定で有効化した MCP サーバーの扱い\n\n| サーバー名 | 由来と扱い |\n|---|---|\n| claude-code-remote | fixture |\n'
+
+if printf '| `claude-code-remote-extra` | fixture |\n' | table_server_matches claude-code-remote; then
   failures+=("t3_mcp_exception_dev_env_table_fixture: 接頭辞が長い別名を誤検出している")
-fi
-if printf '## T3 設定で有効化した MCP サーバーの扱い\n\n説明中の例: | `claude-code-remote` | 表ではない |\n\n| サーバー名 | 由来と扱い |\n|---|---|\n| `checklane` | fixture |\n\n## 次の節\n| `claude-code-remote` | fixture |\n' | first_server_table | table_server_matches claude-code-remote; then
-  failures+=("t3_mcp_exception_dev_env_table_fixture: 節の表の外の行を誤検出している")
 fi
 check_section t3_mcp_exception_devin_section docs/dev-environment.md '## レビュー担当の Devin CLI（devin_review）' \
   '接続している MCP サーバーが `t3-code` と「T3 設定で有効化した MCP サーバーの扱い」の表に載るサーバーだけである' \
