@@ -330,6 +330,10 @@ run = "bash scripts/agent-worktree-prune"
 description = "指揮役を立て直す（新指揮役は MCP の t3_thread_launch で main の専用 worktree に立ててから --to に渡して実行。権限を確かめ、旧指揮役を止め、引き継ぎを指示し、宛先を替える。hatai がホストで実行する。mise run conductor-rebuild -- --from <旧指揮役のスレッド ID> --to <新指揮役のスレッド ID>）"
 run = "bash scripts/conductor-rebuild"
 
+[tasks."agent-team:init"]
+description = "実行マシンで利用可能な AI コーディングツール（CLI）とモデルを検出し、agent-team.toml.example から追跡しない agent-team.toml を生成する（-- --list / --models / --agents / --yes / --dry-run / --force）"
+run = "bash scripts/agent-team-setup init"
+
 [tasks.codex-review-check]
 description = "レビュー担当の Codex（codex_review）の sandbox から、api.github.com と github.com に HTTP 200 が返り、example.com に応答が無いことを確かめる（Codex を更新したら実行する）"
 run = """

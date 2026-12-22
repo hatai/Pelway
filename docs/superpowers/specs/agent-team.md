@@ -89,7 +89,7 @@ round 2 以降の確認範囲の記録方法と nit の分類・処理はこの�
 
 ## 共有ポリシーとマシン設定（agent-team.policy.toml と agent-team.toml）
 
-共有の不変ポリシーは git で追跡する `agent-team.policy.toml` に置き、マシンごとの使える担当・モデル・同時数の上限・優先順位は `.gitignore` 対象の `agent-team.toml` に置く（テンプレートは `agent-team.toml.example`）。`agent-team.toml` は `agent-team.toml.example` をコピーして各マシンで作成する。`scripts/agent-team-config` の `validate`・`slots`・`effective` が常に共有ポリシーとマシン設定を合成した結果を読む。手順書・skill 側の参照は、`review_instance` など共有ポリシー固定項目を除き、toml の直接読みではなく合成結果（`effective` の出力）を正とする。
+共有の不変ポリシーは git で追跡する `agent-team.policy.toml` に置き、マシンごとの使える担当・モデル・同時数の上限・優先順位は `.gitignore` 対象の `agent-team.toml` に置く（テンプレートは `agent-team.toml.example`）。`agent-team.toml` は `mise run agent-team:init` で利用可能な CLI とモデルから生成する。`scripts/agent-team-config` の `validate`・`slots`・`effective` が常に共有ポリシーとマシン設定を合成した結果を読む。手順書・skill 側の参照は、`review_instance` など共有ポリシー固定項目を除き、toml の直接読みではなく合成結果（`effective` の出力）を正とする。
 
 `agent-team.toml` を置く場所: 本体の checkout に置くと worktree 作成時に `scripts/worktree-setup`（T3 の `runOnWorktreeCreate` または `conductor-rebuild` から起動）が worktree に持ち越す。worktree ごとに別の値にしたいときはその worktree に置く。追跡しないため、`.worktreeinclude` にも `agent-team.toml` を列挙してある（Claude Code・Codex の worktreeinclude 機構用。`agent-team.policy.toml` は追跡ファイルのため列挙しない）。
 

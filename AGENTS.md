@@ -32,7 +32,7 @@ Permanently changing a rule or its classification requires hatai's explicit deci
 
 ### Agent workflow
 
-- The AI dev team follows `docs/superpowers/specs/agent-team.md`. That document defines the team roster; `agent-team.policy.toml` is the shared immutable policy (roles, review instances, effort options, labels, constraints, and `[external_participants]`), and untracked `agent-team.toml` (copied from `agent-team.toml.example`) holds per-machine agents, models, and limits.
+- The AI dev team follows `docs/superpowers/specs/agent-team.md`. That document defines the team roster; `agent-team.policy.toml` is the shared immutable policy (roles, review instances, effort options, labels, constraints, and `[external_participants]`), and untracked `agent-team.toml` (template: `agent-team.toml.example`, generated via `mise run agent-team:init`) holds per-machine agents, models, and limits.
 - Issues for the team are written with the `write-issue` skill.
 - Bug and incident reports whose cause is not yet understood go through an investigation thread (the `investigate-bug` skill) before filing.
 - The report is published as a report-only Draft PR, and the conductor reads the report on that PR.

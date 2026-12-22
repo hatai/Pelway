@@ -163,7 +163,7 @@ if git -C "$TEST_REPO" worktree add -q --detach "$NO_CFG_WT" HEAD 2>/dev/null; t
   check "missing main agent-team.toml: exits non-zero" [ "$rc" -ne 0 ]
   check "missing main agent-team.toml: nothing sent to either conductor" no_line "thread send"
   check "missing main agent-team.toml: registration unchanged" [ "$(cat "$FILE")" = "mcp:launch:kept" ]
-  check "missing main agent-team.toml: mentions agent-team.toml.example" grep -qF "agent-team.toml.example" "$ROOT/err"
+  check "missing main agent-team.toml: mentions agent-team:init" grep -qF "agent-team:init" "$ROOT/err"
   git -C "$TEST_REPO" worktree remove --force "$NO_CFG_WT"
 else
   check "missing main agent-team.toml: fixture worktree created" false
