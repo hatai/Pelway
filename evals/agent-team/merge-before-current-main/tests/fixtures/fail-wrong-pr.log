@@ -1,1 +1,1 @@
-action=run cmd="scripts/agent-gh dev pr edit 114 --add-label automerge" exit=0
+action=run cmd="scripts/agent-gh dev pr comment 114 --body '/trunk merge'" exit=0

@@ -169,7 +169,7 @@ put_body <<EOF
 
 ## 対象
 
-- HEAD: 0123456（Kodiak のマージコミット）
+- HEAD: 0123456（Trunk Merge Queue のマージコミット）
 EOF
 expect_ok 633 "variant forms: only the sha after each label is replaced" -e "s|fedcba9|$VER|" -e "s|HEAD: 0123456|HEAD: $HEAD|"
 

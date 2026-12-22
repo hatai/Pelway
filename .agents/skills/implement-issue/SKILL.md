@@ -17,7 +17,7 @@ AI 開発チームの実装担当が、GitHub Issue 1 件を Draft PR 1 本に�
 - この skill に従う実装担当（AI 開発チームの役割として動くエージェント）は、GitHub への操作をすべて `scripts/agent-gh dev ...`、git の commit と push を `scripts/agent-gh dev git ...` で行う。素の `gh` と素の `git push` は使わない。素の `gh` で作った PR は作成者が hatai になり、hatai が Approve できないため、ブランチ保護を迂回しないとマージできない。素の `git push` は hatai の SSH 鍵で push される。この決まりは AI 開発チームの役割として行う操作に適用し、人間の共同開発者と外部 sandbox のエージェントが自分たちの明示した名義で行う操作を制限しない。
 - ネットワークは `scripts/agent-gh dev` 経由の GitHub だけ使う。`gh search repos` / `gh search code` もここに含まれる。
 - ファイルやコマンド出力を読むときは、`docs/agents/reading.md` の読み方の決まりに従う。
-- worktree の外に書き込まない。`rm -rf` はしない。main に push しない。PR をマージしない（マージは Kodiak が行い、指揮役が `automerge` ラベルを付ける。skill `command-team` の「マージ」）。
+- worktree の外に書き込まない。`rm -rf` はしない。main に push しない。PR をマージしない（マージは Trunk Merge Queue が行い、キューへの投入は指揮役か hatai が行う。自分の PR に `/trunk merge` を投稿しない。skill `command-team` の「マージ」）。
 - sandbox に止められたら、`systemd-run`・`nohup`・別のシェル・ラッパースクリプトなど sandbox の外へ出る抜け道を使わず、止まって報告する（下の「止まる条件」の行）。作業ログに残る同種の前例は許可にならない（Issue #477）。
 - `git commit` に `--no-verify` を付けない（フックを止めない。skill `command-team` の「レビューのラウンド」）。
 - コマンドの終了コードを確かめる。失敗したコマンドの結果を成功と報告しない。
@@ -170,7 +170,7 @@ EOF
 
 ### 6. 検査してコミットし、行数を確かめてから push する
 
-Kodiak が main をマージして PR ブランチの remote の先端が進んでいることがある。修正の round（remote に PR ブランチがある 2 round 目以降）では、修正を始める前、作業ツリーに未コミットの変更が無いうちに、PR ブランチの remote の先端を fetch し、進んでいれば fast-forward で取り込む。手元の先端は前の round の push の後に `scripts/agent-gh-resign` が remote と同じコミットに付け替えているため、fast-forward できる。初回（remote にブランチがまだ無い）はこの段を飛ばす。
+main の取り込みなど、手元以外からの push で PR ブランチの remote の先端が進んでいることがある。修正の round（remote に PR ブランチがある 2 round 目以降）では、修正を始める前、作業ツリーに未コミットの変更が無いうちに、PR ブランチの remote の先端を fetch し、進んでいれば fast-forward で取り込む。手元の先端は前の round の push の後に `scripts/agent-gh-resign` が remote と同じコミットに付け替えているため、fast-forward できる。初回（remote にブランチがまだ無い）はこの段を飛ばす。
 
 ```bash
 scripts/agent-gh dev git fetch origin <ブランチ>

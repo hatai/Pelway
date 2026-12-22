@@ -50,7 +50,7 @@ review = ["normal", "high_risk", "sampling"]
 
 # ── 共有の必須制約（全開発者で共有）──────────────────────────────────
 # マージ等の共有規則で必須となる担当。agent-team.toml の use に無いときは
-# missing として報告され、高リスク・security=yes の着手や automerge が止まる。
+# missing として報告され、高リスク・security=yes の着手やマージキューへの投入が止まる。
 [constraints]
 required_agents = ["codex"]
 
@@ -75,8 +75,8 @@ required_agents = ["codex"]
 # 有効なコメントが無い・2 件以上ある・対象 Issue に `ready-for-agent` が無い・login や list が追加・置換分と一致しない・
 # 残るリスクへの選択が読めないときは、追加の根拠を確かめられないとする。
 # 指揮役とレビュー担当は、コメントの作成者と未編集であること、login・list・残るリスクへの選択を確かめる。
-# 書き込み権限を持つ作成者本人が自分でマージしたり `automerge` などのラベルを
-# 操作したりして fleet のレビュー・QA・承認ゲートを通らない残るリスクについて、GitHub 側で強制する方法
+# 書き込み権限を持つ作成者本人が自分でマージしたり `/trunk merge` で
+# キューに投入したりして fleet のレビュー・QA・承認ゲートを通らない残るリスクについて、GitHub 側で強制する方法
 # （マージできる人の制限、QA や hatai の承認を必須にする設定など）を
 # hatai が選ぶか、この残るリスクを hatai が受け入れるかのどちらかを含める。
 # hatai が名義を追加するまで、fleet 外の PR はレビュー・QA に回さず人間に確かめる。

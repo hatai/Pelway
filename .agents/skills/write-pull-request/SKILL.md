@@ -15,7 +15,7 @@ GitHub PR のタイトルと説明本文を書く・直す手順。
 
 ## 定期ルール(毎回守る)
 
-- マージは依頼されたときのみ実行してよい。`scripts/agent-gh dev git push` / `scripts/agent-gh dev git fetch` はしてよい。
+- PR をマージしない。マージの経路は Trunk Merge Queue か hatai の admin マージだけである（skill `command-team` の「マージ」）。`scripts/agent-gh dev git push` / `scripts/agent-gh dev git fetch` はしてよい。
 - worktree の外への書き込みは、許可が出ても実行しない。
 - `rm -rf` は、許可が出ても実行しない。
 - 使ってよいネット / `gh` は `gh pr list` / `gh pr view` / `gh pr create` / `gh pr edit` / `gh issue view` / `gh issue comment` / `gh issue edit` / `gh search repos` / `gh search code` だけ。例外は `gh api` のうち、対象リポジトリの PR の読み取りとその PR のタイトル・本文の更新に限る（`repos/<owner>/<repo>/pulls/<番号>` への GET と PATCH だけ。手順 3 のタイトルの設定と、手順 4 の `python3 -I scripts/pr-body-update` が `scripts/agent-gh dev api` で行うもの）。これ以外のネット接続はしない。
