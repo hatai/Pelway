@@ -469,3 +469,25 @@ Measurement only. This mimics a thread prompt that names a skill: "use skill <na
   確かめ方: `implement-issue` の停止時の案内を `coordinate-review` の「ラウンドサマリー」への直接参照に変えた。実装前の `bash scripts/tests/review-round-record-docs.test.sh` は終了コード 1、修正後は終了コード 0
 - 失敗の筋: main の進行を取り込むとき、main 側の `implement-issue`・`dev-environment` の変更を落とす、または branch 側の `coordinate-review` 参照を古い参照へ戻す
   確かめ方: merge commit `6bab3a057601a2b91eda02840c285b173ed15898` は競合なく作られ、conflict marker は残っていない。`bash scripts/tests/review-rebuttal-docs.test.sh`、`bash scripts/tests/review-round-record-docs.test.sh`、`bash scripts/tests/coordinate-review-split-docs.test.sh`、`bash scripts/tests/implement-issue-split-docs.test.sh`、`bash scripts/tests/review-delegation-docs.test.sh` はいずれも終了コード 0。`mise run verify` も終了コード 0 で、出力に `script-test: 47 tests ok` と `verify-plan: Finished in 49.71s (mode=targeted, checks=hk-check,shellcheck,script-test)` があった
+
+### 失敗の筋の見直し（coordinate-review round 6）
+
+- 失敗の筋: main の進行を取り込むとき、main 側のレビュー委託・実行環境の変更を落とす、または round 4 までに直した `coordinate-review` の反論制約・節単位 pin・Trunk 補助ログを古い形へ戻す
+  確かめ方: conflict marker が無いこと、round 4 の文言と mutation 済みの pin が残ること、関連する wording pin と `mise run verify` で確かめる
+- 失敗の筋: 競合解消で `command-team`・`implement-issue`・`grokbot-runbook`・`review-delegation-docs` の参照先を main と branch のどちらか片方へ寄せすぎ、レビュー委託の正本参照または新しい実行環境の手順が欠ける
+  確かめ方: 競合した 4 ファイルを個別に読み、`bash scripts/tests/review-delegation-docs.test.sh`・`bash scripts/tests/coordinate-review-split-docs.test.sh`・`bash scripts/tests/review-rebuttal-docs.test.sh`・`bash scripts/tests/review-round-record-docs.test.sh` を通す
+- 失敗の筋: pr-size の上限を超えたまま push すると、分割必須の hard rule に反する
+  確かめ方: push 前に `mise run pr-size` を実行し、追加 800 行・削除 2000 行を超えたら push せず止まる
+- 失敗の筋: round 5 の review-request を head を確認せずに投稿すると、古い head 宛の委託記録になり、round 5 のレビュー結果を新しい head に結び付けられない
+  確かめ方: push 後の PR `headRefOid` を読み、その SHA を `[review-request] head: <SHA> to: codex` と `to: claude` に書く。返ったコメント URL と未編集の Bot 名義を照合する
+- 失敗の筋: Claude が同じ設定不備で失敗したとき再送を繰り返すと、同じ失敗の委託記録が増えて後続の結果確定を曖昧にする
+  確かめ方: round 5 の結果を処理する段階では、Claude が `mcp__claude-code-remote__list_events` の設定不備で失敗したら再送せず PR コメントに記録して止まる
+
+### 失敗の筋（coordinate-review round 6 の最終）
+
+- 失敗の筋: main の進行を取り込むとき、main 側のレビュー委託・実行環境の変更を落とす、または round 4 までに直した `coordinate-review` の反論制約・節単位 pin・Trunk 補助ログを古い形へ戻す
+  確かめ方: merge commit `aac3702902663300298589f6b584d47fcfd2c684` は `origin/main` `fe51a1503dcd12ea2ede24ea97d6cb2e94887c11` を第 2 親に持ち、conflict marker は残っていない。`git diff --check` は終了コード 0。`bash scripts/tests/coordinate-review-split-docs.test.sh`、`implement-issue-split-docs.test.sh`、`review-delegation-docs.test.sh`、`review-main-docs-read-docs.test.sh`、`review-rebuttal-docs.test.sh`、`review-round-record-docs.test.sh`、`reviewer-version-docs.test.sh`、`t3-tool-args-docs.test.sh`、`board-patrol-docs.test.sh` はいずれも終了コード 0。round 4 の反論制約と節単位 pin、Trunk 補助ログの両分岐は残っている
+- 失敗の筋: 競合解消で `command-team`・`implement-issue`・`grokbot-runbook`・`review-delegation-docs` の参照先を main と branch のどちらか片方へ寄せすぎ、レビュー委託の正本参照または新しい実行環境の手順が欠ける
+  確かめ方: 競合した 4 ファイルを個別に読み、main の `agent-team.policy.toml` / `agent-team.toml` 分離と `review_instance`・`effort_option` の保護を残しつつ、委託形式・委託記録・実行の投稿・ラウンドサマリーの正本参照は `coordinate-review` を指す形にした。`coordinate-review` でも同じ読み方へそろえ、重複していた Guard の説明は 1 か所にした。`review-delegation-docs`・`coordinate-review-split-docs`・`implement-issue-split-docs`・`review-rebuttal-docs`・`review-round-record-docs` は終了コード 0
+- 失敗の筋: 検証環境の制約を結果から隠すと、verify の再現条件と失敗の切り分けが読めない
+  確かめ方: 最初の `mise run verify` は sandbox の読み取り専用 `/home` の下にある既定の Bun cache に書けず終了コード 1、Bun cache を `/tmp/opencode/bun-cache-probe` に向けた 2 回目は `/tmp` の所有者が sandbox 上 `nobody` になるため `.agents/skills/verify-pelway/verify-run.test.sh` の `dir_chain_safe` 検査で終了コード 1 だった。`BUN_INSTALL_CACHE_DIR=/tmp/opencode/bun-cache-probe TMPDIR=/dev/shm/pelway-verify-tmp mise run verify` は終了コード 0、出力に `script-test: 108 tests ok` と `Finished in 163.33s` があった。この追記を含む作業ツリーで同じ環境変数を使った `mise run verify` も終了コード 0、出力に `script-test: 47 tests ok` があった。`mise run pr-size` も終了コード 0 で、上限内だった
