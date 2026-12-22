@@ -114,7 +114,7 @@ scripts/agent-gh dev api --paginate repos/hatai/Pelway/pulls/<PR 番号>/reviews
 - 実装担当のもの: REST の `user.login` が `pelway-dev[bot]` で `user.type` が `Bot`、`created_at` と `updated_at` が同じ（ラウンドサマリーの履歴と同じ確かめ方。このスキルの「ラウンドサマリー」）。
 - hatai のもの: REST の `user.login` が `hatai` で、`created_at` と `updated_at` が同じ（投稿の後に編集されていないこと。PR のコメントの書き込み権限を持つ名義は、作成者を変えずにほかの名義のコメントを編集できるため）。編集された `[rebuttal]` のコメントは反論として扱わない。読まなかった旨を「残る」の行に書く（実装担当のものか hatai のものかを問わない）。
 
-対象になるのは、その指摘を出したレビューより後に投稿されたもの（コメントの `created_at` が、そのレビューの `submitted_at` より後）だけだ。レビューの `submitted_at` と URL は `scripts/agent-gh <role> api --paginate repos/hatai/Pelway/pulls/<N>/reviews --jq '.[] | select(.user.login == "pelway-review[bot]") | {submitted_at, html_url, body}'` で読む。ほかの作成者の同じ形のコメントは、反論として扱わない。同じ指摘とは、`<file>:<line>` と問題が同じものを指す。行番号は、指摘が出たレビューの時点の head のもので比べる。修正で行番号がずれても問題が同じなら、同じ指摘とする。レビュー本文に「撤回した指摘の根拠が変わったため再び出した」と書かれた指摘は、前に撤回した指摘とは別の指摘として数える（skill `review-pr` の手順 4）。実装担当の同じ指摘への 2 回目の反論は読まず（反論は、編集されたものも含めてコメントの数で数える）、1 回目の反論について下した判定（まだ判定していなければ、これから下す判定）のまま扱う。hatai の反論は回数に限らない。
+対象になるのは、その指摘を出したレビューより後に投稿されたもの（コメントの `created_at` が、そのレビューの `submitted_at` より後）だけだ。レビューの `submitted_at` と URL は `scripts/agent-gh <role> api --paginate repos/hatai/Pelway/pulls/<N>/reviews --jq '.[] | select(.user.login == "pelway-review[bot]") | {submitted_at, html_url, body}'` で読む。ほかの作成者の同じ形のコメントは、反論として扱わない。同じ指摘とは、`<file>:<line>` と問題が同じものを指す。行番号は、指摘が出たレビューの時点の head のもので比べる。修正で行番号がずれても問題が同じなら、同じ指摘とする。レビュー本文に「撤回した指摘の根拠が変わったため再び出した」と書かれた指摘は、前に撤回した指摘とは別の指摘として数える（skill `review-pr` の手順 4）。実装担当の反論は 1 つの指摘につき PR ごとに 1 回までとする。実装担当の同じ指摘への 2 回目の反論は読まず（反論は、編集されたものも含めてコメントの数で数える）、1 回目の反論について下した判定（まだ判定していなければ、これから下す判定）のまま扱う。hatai の反論は回数に限らない。
 
 ## 撤回の台帳
 

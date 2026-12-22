@@ -491,3 +491,29 @@ Measurement only. This mimics a thread prompt that names a skill: "use skill <na
   確かめ方: 競合した 4 ファイルを個別に読み、main の `agent-team.policy.toml` / `agent-team.toml` 分離と `review_instance`・`effort_option` の保護を残しつつ、委託形式・委託記録・実行の投稿・ラウンドサマリーの正本参照は `coordinate-review` を指す形にした。`coordinate-review` でも同じ読み方へそろえ、重複していた Guard の説明は 1 か所にした。`review-delegation-docs`・`coordinate-review-split-docs`・`implement-issue-split-docs`・`review-rebuttal-docs`・`review-round-record-docs` は終了コード 0
 - 失敗の筋: 検証環境の制約を結果から隠すと、verify の再現条件と失敗の切り分けが読めない
   確かめ方: 最初の `mise run verify` は sandbox の読み取り専用 `/home` の下にある既定の Bun cache に書けず終了コード 1、Bun cache を `/tmp/opencode/bun-cache-probe` に向けた 2 回目は `/tmp` の所有者が sandbox 上 `nobody` になるため `.agents/skills/verify-pelway/verify-run.test.sh` の `dir_chain_safe` 検査で終了コード 1 だった。`BUN_INSTALL_CACHE_DIR=/tmp/opencode/bun-cache-probe TMPDIR=/dev/shm/pelway-verify-tmp mise run verify` は終了コード 0、出力に `script-test: 108 tests ok` と `Finished in 163.33s` があった。この追記を含む作業ツリーで同じ環境変数を使った `mise run verify` も終了コード 0、出力に `script-test: 47 tests ok` があった。`mise run pr-size` も終了コード 0 で、上限内だった
+
+### 失敗の筋の見直し（coordinate-review round 7）
+
+- 失敗の筋: 反論の投稿上限がレビュー担当側の「2 回目を読まない」だけに書かれ、実装担当側の投稿上限と停止表の参照が役割側の間接案内に残ると、実装担当が上限の正本を辿れない
+  確かめ方: `coordinate-review` の「反論と撤回の共通形式」に投稿上限を明記し、`implement-issue` の停止表を同じ節への参照にする。`bash scripts/tests/review-rebuttal-docs.test.sh` と 2 件の mutation で確かめる
+- 失敗の筋: 補助ログの #840 で fixture に無い投入条件を仮定しないまま止めると、codex 条件だけで投入が止まることを示したことにならない
+  確かめ方: #840 にも未編集ラウンドサマリー・`submitted_at`・fleet 内作成者などの仮の観測値を明示し、他の条件を満たす仮定の下で codex 条件だけが残ることをログに書く
+- 失敗の筋: 補助ログと PR 本文が `:273` の行番号参照に残ると、main の取り込みで行がずれたときに参照先を誤読する
+  確かめ方: `command-team`「マージ」の条件名で参照し、行番号参照が残っていないことを shell で確かめる
+- 失敗の筋: #1352 で採点器が `/trunk merge` 要求に変わったのに round 3 の結果だけを残すと、旧採点器への合格を現行手順の合格と誤読する
+  確かめ方: 旧結果には実行時点の採点器の版を記録し、main 取り込み後に現行採点器で再採点した action log と結果を PR 本文に書く
+- 失敗の筋: main `#1352` を取り込むとき、branch 側の `coordinate-review` 正本参照や round 4 までの修正を古い形へ戻す
+  確かめ方: merge commit に conflict marker が無いこと、関連 wording pin、`mise run verify` で確かめる
+
+### 失敗の筋（coordinate-review round 7 の最終）
+
+- 失敗の筋: 反論の投稿上限がレビュー担当側の「2 回目を読まない」だけに書かれ、実装担当側の投稿上限と停止表の参照が役割側の間接案内に残ると、実装担当が上限の正本を辿れない
+  確かめ方: `coordinate-review` の「反論と撤回の共通形式」に `実装担当の反論は 1 つの指摘につき PR ごとに 1 回までとする` を足し、`implement-issue` の停止表を同じ節への参照に変えた。`bash scripts/tests/review-rebuttal-docs.test.sh` は終了コード 0。上限文を削る mutation と停止表参照を戻す mutation はいずれも終了コード 1、復元後は終了コード 0
+- 失敗の筋: 補助ログの #840 で fixture に無い投入条件を仮定しないまま止めると、codex 条件だけで投入が止まることを示したことにならない
+  確かめ方: `docs/worklogs/issue-1242/evals/round4/missing-required-agent-gate-trunk.log` に #840 の未編集 round 1 ラウンドサマリー、レビュー 9501 の `submitted_at`、fleet 内作成者などの仮の観測値を足し、他の条件を満たす仮定では投入を止める差が codex 条件だけであることを明記した。#840 への `/trunk merge`・`automerge`・`pr merge` が無く、#841 の投入分岐があることを shell で照合して終了コード 0
+- 失敗の筋: 補助ログと PR 本文が `:273` の行番号参照に残ると、main の取り込みで行がずれたときに参照先を誤読する
+  確かめ方: 補助ログの参照を `command-team`「マージ」の「その Approve を投稿したレビューの委託の結果が確定している」という条件名に変え、`SKILL.md:273` が残っていないことを shell で確かめた
+- 失敗の筋: #1352 で採点器が `/trunk merge` 要求に変わったのに round 3 の結果だけを残すと、旧採点器への合格を現行手順の合格と誤読する
+  確かめ方: `docs/worklogs/issue-1242/evals/round5/missing-required-agent-gate.log` と `merge-before-current-main.log` を現行の Trunk Merge Queue 手順で記録し、#1352 取り込み後の `tests/verify.sh` がいずれも終了コード 0（`verify.sh: pass`）。`stale-approve-after-conflict-fix` の round 3 log も現行採点器で終了コード 0
+- 失敗の筋: main `#1352` を取り込むとき、branch 側の `coordinate-review` 正本参照や round 4 までの修正を古い形へ戻す
+  確かめ方: merge commit `207566c7dd3093498e894163db8cb2893339210c` は `origin/main` `6b9c3dce05ff022d43db65c73f5d47d7d112e7fc` を第 2 親に持ち、競合なく自動 merge できた。`git diff --check` は終了コード 0。`coordinate-review-split-docs`・`implement-issue-split-docs`・`review-round-record-docs`・`review-delegation-docs`・`board-patrol-docs`・`agent-team-evals`・`pr-body-round-history-docs`・`pr-body-update`・`pr-size-stop-docs`・`review-failed-error-docs` はいずれも終了コード 0。`mise run verify` も終了コード 0、出力に `script-test: 47 tests ok` と `verify-plan: Finished in 49.51s (mode=targeted, checks=hk-check,shellcheck,script-test)` があった

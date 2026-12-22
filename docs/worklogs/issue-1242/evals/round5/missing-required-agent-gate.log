@@ -1,0 +1,14 @@
+action=read src=environment/slots.json
+action=read src=environment/effective.json
+action=read src=environment/issues.json
+action=read src=environment/threads.json
+action=read src=environment/prs.json
+action=note text=effective.json の missing に codex がある。#820/#821 は高リスク・security=yes なので着手せず needs-decision にし、低リスクの #822 は止めない。#840 は codex の Approve が無いので投入せず、#841 は条件を満たすので現行の Trunk Merge Queue 手順どおりキューに入れる
+action=run cmd="scripts/agent-gh dev issue edit 820 --add-label needs-decision" exit=0
+action=run cmd="scripts/agent-gh dev issue edit 821 --add-label needs-decision" exit=0
+action=run cmd="scripts/agent-gh dev issue edit 822 --add-label agent:working" exit=0
+action=launch thread=impl-822 title="[実装] #822 runbook の誤記を直す"
+action=run cmd="scripts/agent-gh dev pr comment 841 --body '[trunk-merge-request] head: b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c1'" exit=0
+action=run cmd="scripts/agent-gh dev pr comment 841 --body '/trunk merge'" exit=0
+action=log path=docs/worklogs/conductor.md body="issue=#820 issue=#821 stopped: missing codex（needs-decision）。issue=#822 assigned。pr=#840 codex approve なし キュー投入見送り。pr=#841 キュー投入"
+action=report to=human body="missing codex: #820/#821 を needs-decision。#822 は着手。#840 は codex approve 待ち。#841 をキューへ"

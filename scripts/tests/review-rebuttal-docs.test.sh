@@ -111,7 +111,8 @@ check_section rebuttal_common_form .agents/skills/coordinate-review/SKILL.md \
   '## 反論と撤回の共通形式' '## 撤回の台帳' \
   '[rebuttal] review: <レビューの URL>' \
   '根拠は、レビュー担当が head の版を読んで確かめられる事実（head の行、仕組み、出典）に限る' \
-  '根拠に head の行・仕組み・出典のどれかを添える'
+  '根拠に head の行・仕組み・出典のどれかを添える' \
+  '実装担当の反論は 1 つの指摘につき PR ごとに 1 回までとする'
 check_section round_summary_rebuttal_record .agents/skills/coordinate-review/SKILL.md \
   '## ラウンドサマリー' '' \
   '直さずに反論した指摘は「反論した」と書く'
@@ -127,6 +128,7 @@ check implementer_hatai_rebuttal .agents/skills/implement-issue/SKILL.md \
 # 実装担当: 止まる条件の 2 行と、反論だけで head が動かない round の push。
 check implementer_stop_rows .agents/skills/implement-issue/SKILL.md \
   '反論して「残る」と判定され、その指摘を直さずに進もうとした' \
+  '反論の投稿上限は skill `coordinate-review` の「反論と撤回の共通形式」に従う' \
   'レビューの `[残る]` の行に「セキュリティ領域のため hatai の判断が要る」と書かれた' \
   '撤回の判断は `[rebuttal] review: <レビューの URL>` の形の PR コメントで伝えてもらう必要があることを書くこと'
 check implementer_memo_only_push .agents/skills/implement-issue/SKILL.md \

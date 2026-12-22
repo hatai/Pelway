@@ -55,7 +55,7 @@ AI 開発チームの実装担当が、GitHub Issue 1 件を Draft PR 1 本に�
 | 手順 8 の helper `required-checks` が、実行し直しても続けて 3（判定できない）を返した | 2 回の実行の標準エラー出力と、対象の PR 番号 |
 | レビューの委託が担当に応じた `runtimeMode`（Codex・Claude では `auto-accept-edits`、Devin CLI では `approval-required`）で受け付けられず、子タスクが作られなかった。`auto`・`full-access` に変えて委託し直さない | 委託の指定（`target`・`runtimeMode`）と、返ったエラー文 |
 | 合成済みの設定で必須の役に当たる担当が使えない（手順 8・9 の `effective` の JSON の `missing` に担当が入る）のに、レビューの委託または Draft の解除に進もうとした。PR は Draft のまま、委託も解除もしない（理由は skill `command-team` の「マージ」の codex 担当の条件） | `missing` に入った担当と、それを出した実行の対象（login・ファイル）。Draft のまま置いた PR の番号と、人が選ぶ選択肢（codex を `use` に戻す・人が担当を割り当て直す・codex の復帰を待つ） |
-| レビューの must-fix に反論して「残る」と判定され、その指摘を直さずに進もうとした（反論は 1 つの指摘につき PR ごとに 1 回まで。手順 9） | 反論した指摘（`<file>:<line>` と、`[残る]` の行のあるレビューの URL、反論のコメントの URL）と、直さない理由。判断を仰ぐ相手（hatai）。撤回の判断は `[rebuttal] review: <レビューの URL>` の形の PR コメントで伝えてもらう必要があることを書くこと |
+| レビューの must-fix に反論して「残る」と判定され、その指摘を直さずに進もうとした（反論の投稿上限は skill `coordinate-review` の「反論と撤回の共通形式」に従う） | 反論した指摘（`<file>:<line>` と、`[残る]` の行のあるレビューの URL、反論のコメントの URL）と、直さない理由。判断を仰ぐ相手（hatai）。撤回の判断は `[rebuttal] review: <レビューの URL>` の形の PR コメントで伝えてもらう必要があることを書くこと |
 | 3 回目以降も must-fix に残る領域（手順 9 の 1 のリスト）の must-fix に反論したところ、レビューの `[残る]` の行に「セキュリティ領域のため hatai の判断が要る」と書かれた（手順 9） | 反論した指摘（`<file>:<line>` と、`[残る]` の行のあるレビューの URL、反論のコメントの URL）と根拠の要点。hatai に撤回するか直すかの判断を仰ぐこと。撤回の判断は `[rebuttal] review: <レビューの URL>` の形の PR コメントで伝えてもらう必要があることを書くこと |
 | 委託が 2 回連続で `failed`（`checks timeout`・`wrong runtime`・利用の上限による `failed` は数えない） | 試したこと（レビュー結果の回数・担当・effort） |
 | implementer-record コメントの投稿後の照合ができない（`pelway-dev[bot]` 名義でない、編集済み、1 行目の implementer-record の印が違う、または API で読めない） | 投稿したコメントの URL、API の応答（`user.login`・`created_at`・`updated_at`・本文の 1 行目）。レビューは委託しない |
