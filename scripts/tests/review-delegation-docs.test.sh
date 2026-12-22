@@ -48,9 +48,11 @@ check_section() {
 table_server_matches() {
   local expected="$1"
   awk -v expected="$expected" '
-    /^[[:space:]]*\|/ {
+    index($0, "|") {
       cell=$0
-      sub(/^[[:space:]]*\|[[:space:]]*/, "", cell)
+      if (cell ~ /^[[:space:]]*\|/) {
+        sub(/^[[:space:]]*\|[[:space:]]*/, "", cell)
+      }
       sub(/[[:space:]]*\|.*$/, "", cell)
       gsub(/[[:space:]`]/, "", cell)
       if (cell == expected) found=1
@@ -62,11 +64,58 @@ table_server_matches() {
 # first_server_table — 標準入力から最初のサーバー表だけを取り出す。
 first_server_table() {
   awk '
-    /^[[:space:]]*\|[[:space:]]*サーバー名[[:space:]]*\|/ { in_table=1 }
-    in_table {
-      if (seen && $0 !~ /^[[:space:]]*\|/) exit
+    function first_cell(line, cell) {
+      if (!index(line, "|")) return ""
+      cell=line
+      if (cell ~ /^[[:space:]]*\|/) {
+        sub(/^[[:space:]]*\|[[:space:]]*/, "", cell)
+      }
+      sub(/[[:space:]]*\|.*$/, "", cell)
+      gsub(/[[:space:]`]/, "", cell)
+      return cell
+    }
+
+    function is_server_header(line) {
+      return first_cell(line) == "サーバー名"
+    }
+
+    function is_delimiter_row(line, s, n, cells, i) {
+      s=line
+      gsub(/[[:space:]]/, "", s)
+      sub(/^\|/, "", s)
+      sub(/\|$/, "", s)
+      n=split(s, cells, "|")
+      if (n < 2) return 0
+      for (i=1; i<=n; i++) {
+        if (cells[i] !~ /^:?---+:?$/) return 0
+      }
+      return 1
+    }
+
+    state == 0 {
+      if (is_server_header($0)) {
+        header=$0
+        state=1
+      }
+      next
+    }
+
+    state == 1 {
+      if (is_delimiter_row($0)) {
+        print header
+        print
+        state=2
+      } else if (is_server_header($0)) {
+        header=$0
+      } else {
+        state=0
+      }
+      next
+    }
+
+    state == 2 {
+      if (!index($0, "|")) exit
       print
-      seen=1
     }
   '
 }
@@ -292,9 +341,12 @@ check claude_builtin_mcp_basis_dev_env docs/dev-environment.md \
   '### Claude 組み込み読み取り専用 MCP ツールの根拠' \
   'ツールを呼び出さずに確認する根拠' \
   '確認済みの Claude Code 版' \
-  '`2.1.353`' \
-  '`2.1.354`' \
+  '`2.1.355`' \
+  '`74c5538dddbdbacc701f55ada9b49f5b28790929678fcefe7e2e0c0331e48eb2`' \
   '`session_id`・`limit`・`before_id`・`after_id`' \
+  '完全な定義の根拠は、表と同じ版 `2.1.355` で動いた `claude_review` のセッション記録である' \
+  'tool_use が `ToolSearch` の `select:mcp__claude-code-remote__list_events` 1 件だけで、対象の `mcp__` ツールの呼び出しは無い' \
+  '完全な定義・配布物・提供元の根拠を同じ版に結び付ける' \
   '提供元または読み取り専用であることを裏付けられないときは、ツール名が完全一致しても `error: 設定の不備'
 check_section t3_mcp_exception_codex_section docs/dev-environment.md '## レビュー担当の Codex（codex_review）' \
   'fail-closed チェックで一覧に見えることだけでは設定の不備にしないのは、「T3 設定で有効化した MCP サーバーの扱い」の表に載るサーバーだけである' \
@@ -303,13 +355,20 @@ check_section t3_mcp_exception_claude_section docs/dev-environment.md '## レビ
   'T3 設定で有効化した MCP サーバー由来の `mcp__<server>__<tool>` は、「T3 設定で有効化した MCP サーバーの扱い」の表とサーバー名が一致するものだけ一覧に残ってよいが、確認でもレビューでも呼び出さない' \
   'Claude Code 本体に組み込まれた読み取り専用の `mcp__` ツールのうち、skill `review-pr` の「決まり」の一覧にツール名の完全一致で載るもの' \
   '`mcp__claude-code-remote__list_events`' \
-  '`ToolSearch` で読んだ定義が skill `review-pr` の版指紋と一致すると確かめられるもの' \
+  '`ToolSearch` で読んだ定義が、下の「Claude 組み込み読み取り専用 MCP ツールの根拠」の版指紋と一致すると確かめられるもの' \
   '名前が一致しても、提供元または読み取り専用であることを裏付けられない `mcp__` ツールは `error: 設定の不備' \
   'T3 設定の表にも skill `review-pr` の一覧にも無い `mcp__` ツールは無いこと'
 if t3_server_table | table_server_matches claude-code-remote; then
   failures+=("t3_mcp_exception_dev_env: T3 設定の表に claude-code-remote がある")
 fi
+if ! printf '## T3 設定で有効化した MCP サーバーの扱い\n\nサーバー名 | 由来と扱い\n--- | ---\n| `checklane` | fixture |\nclaude-code-remote | 説明\n\n## 次の節\n' | first_server_table | table_server_matches claude-code-remote; then
+  failures+=("t3_mcp_exception_dev_env_table_fixture: 行頭のパイプが無い GFM 表の追加行を検出できない")
+fi
+if ! printf '## T3 設定で有効化した MCP サーバーの扱い\n\n| サーバー名 | 由来と扱い |\n|---|---|\n| `checklane` | fixture |\nclaude-code-remote | 説明\n\n## 次の節\n' | first_server_table | table_server_matches claude-code-remote; then
+  failures+=("t3_mcp_exception_dev_env_table_fixture: 行頭のパイプの有無が混ざる GFM 表の追加行を検出できない")
+fi
 assert_table_fixture_detected 'コード書式なし' '| claude-code-remote | fixture |'
+assert_table_fixture_detected '行頭のパイプなし' 'claude-code-remote | fixture |'
 assert_table_fixture_detected 'セル前後の空白' '|   `claude-code-remote`   | fixture |'
 assert_table_fixture_detected '二重バッククォート' '| ``claude-code-remote`` | fixture |'
 if printf '| サーバー名 | 由来と扱い |\n|---|---|\n| `claude-code-remote-extra` | fixture |\n' | table_server_matches claude-code-remote; then
