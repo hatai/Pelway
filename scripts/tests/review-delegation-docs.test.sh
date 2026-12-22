@@ -43,70 +43,186 @@ check_section() {
   done
 }
 
-# table_server_matches <server> — 標準入力の Markdown 表の先頭セルを正規化し、server と比較する。
-# セル前後の空白とコード書式のバッククォートは除く。表の意味の判定はせず、追加行の検出だけを行う。
+# table_server_matches <server> — 標準入力の GFM 表の行の先頭セルを正規化し、server と比較する。
+# セル前後の空白とコード書式のバッククォートは除く。パイプを含まない行は 1 セルの行として読む。
 table_server_matches() {
   local expected="$1"
   awk -v expected="$expected" '
-    index($0, "|") {
-      cell=$0
-      if (cell ~ /^[[:space:]]*\|/) {
-        sub(/^[[:space:]]*\|[[:space:]]*/, "", cell)
+    function is_escaped(line, pos, count, j) {
+      count=0
+      for (j=pos-1; j>=1 && substr(line, j, 1)=="\\"; j--) count++
+      return count % 2 == 1
+    }
+
+    function split_gfm_row(line, cells, start, end, i, c, n, escaped) {
+      start=1
+      end=length(line)
+      while (start<=end && substr(line, start, 1) ~ /[ \t]/) start++
+      if (start<=end && substr(line, start, 1)=="|") start++
+      while (end>=start && substr(line, end, 1) ~ /[ \t]/) end--
+      if (end>=start && substr(line, end, 1)=="|" && !is_escaped(line, end)) end--
+      n=1
+      cells[n]=""
+      escaped=0
+      for (i=start; i<=end; i++) {
+        c=substr(line, i, 1)
+        if (escaped) {
+          cells[n]=cells[n] c
+          escaped=0
+        } else if (c=="\\") {
+          escaped=1
+          cells[n]=cells[n] c
+        } else if (c=="|") {
+          n++
+          cells[n]=""
+        } else {
+          cells[n]=cells[n] c
+        }
       }
-      sub(/[[:space:]]*\|.*$/, "", cell)
+      return n
+    }
+
+    function normalize_cell(cell) {
+      sub(/^[[:space:]]+/, "", cell)
+      sub(/[[:space:]]+$/, "", cell)
       gsub(/[[:space:]`]/, "", cell)
-      if (cell == expected) found=1
+      return cell
+    }
+
+    function first_cell(line, cells) {
+      split_gfm_row(line, cells)
+      return normalize_cell(cells[1])
+    }
+
+    {
+      if (first_cell($0) == expected) found=1
     }
     END { exit(found ? 0 : 1) }
   '
 }
 
 # first_server_table — 標準入力から最初のサーバー表だけを取り出す。
+# GFM の表として、ヘッダーと同じセル数の区切り行が続く行だけを表の始まりにする。
+# 本文行は空行か別のブロック構造の始まりまで読み、表を特定できなければ終了コード 1 を返す。
 first_server_table() {
   awk '
-    function first_cell(line, cell) {
-      if (!index(line, "|")) return ""
-      cell=line
-      if (cell ~ /^[[:space:]]*\|/) {
-        sub(/^[[:space:]]*\|[[:space:]]*/, "", cell)
+    function is_escaped(line, pos, count, j) {
+      count=0
+      for (j=pos-1; j>=1 && substr(line, j, 1)=="\\"; j--) count++
+      return count % 2 == 1
+    }
+
+    function split_gfm_row(line, cells, start, end, i, c, n, escaped) {
+      start=1
+      end=length(line)
+      while (start<=end && substr(line, start, 1) ~ /[ \t]/) start++
+      if (start<=end && substr(line, start, 1)=="|") start++
+      while (end>=start && substr(line, end, 1) ~ /[ \t]/) end--
+      if (end>=start && substr(line, end, 1)=="|" && !is_escaped(line, end)) end--
+      n=1
+      cells[n]=""
+      escaped=0
+      for (i=start; i<=end; i++) {
+        c=substr(line, i, 1)
+        if (escaped) {
+          cells[n]=cells[n] c
+          escaped=0
+        } else if (c=="\\") {
+          escaped=1
+          cells[n]=cells[n] c
+        } else if (c=="|") {
+          n++
+          cells[n]=""
+        } else {
+          cells[n]=cells[n] c
+        }
       }
-      sub(/[[:space:]]*\|.*$/, "", cell)
+      return n
+    }
+
+    function normalize_cell(cell) {
+      sub(/^[[:space:]]+/, "", cell)
+      sub(/[[:space:]]+$/, "", cell)
       gsub(/[[:space:]`]/, "", cell)
       return cell
     }
 
-    function is_server_header(line) {
-      return first_cell(line) == "サーバー名"
+    function first_cell(line, cells) {
+      split_gfm_row(line, cells)
+      return normalize_cell(cells[1])
     }
 
-    function is_delimiter_row(line, s, n, cells, i) {
-      s=line
-      gsub(/[[:space:]]/, "", s)
-      sub(/^\|/, "", s)
-      sub(/\|$/, "", s)
-      n=split(s, cells, "|")
-      if (n < 2) return 0
+    function is_server_header(line, cells) {
+      return first_cell(line, cells) == "サーバー名"
+    }
+
+    function delimiter_cell_count(line, cells, n, i, cell) {
+      n=split_gfm_row(line, cells)
       for (i=1; i<=n; i++) {
-        if (cells[i] !~ /^:?---+:?$/) return 0
+        cell=cells[i]
+        gsub(/[[:space:]]/, "", cell)
+        if (cell !~ /^:?-+:?$/) return 0
+      }
+      return n
+    }
+
+    function is_thematic_break(line, s, c, i) {
+      if (line !~ /^ {0,3}[-*_]/) return 0
+      s=line
+      sub(/^ {0,3}/, "", s)
+      gsub(/[ \t]/, "", s)
+      if (length(s) < 3) return 0
+      c=substr(s, 1, 1)
+      if (c!="-" && c!="*" && c!="_") return 0
+      for (i=2; i<=length(s); i++) {
+        if (substr(s, i, 1) != c) return 0
       }
       return 1
+    }
+
+    function is_interrupting_list_start(line, s, num) {
+      if (line !~ /^ {0,3}[-+*0-9]/) return 0
+      s=line
+      sub(/^ {0,3}/, "", s)
+      if (s ~ /^[-+*][ \t]+[^ \t]/) return 1
+      if (s ~ /^[0-9]{1,9}[.)][ \t]+[^ \t]/) {
+        num=s
+        sub(/[.)].*$/, "", num)
+        sub(/^0+/, "", num)
+        if (num == "") num="0"
+        return num == "1"
+      }
+      return 0
+    }
+
+    function starts_new_block(line) {
+      return line ~ /^[[:space:]]*$/ \
+        || line ~ /^[ \t]{0,3}#{1,6}([ \t]+|$)/ \
+        || line ~ /^[ \t]{0,3}>/ \
+        || line ~ /^[ \t]{0,3}```/ \
+        || line ~ /^[ \t]{0,3}~~~/ \
+        || is_interrupting_list_start(line) \
+        || is_thematic_break(line)
     }
 
     state == 0 {
       if (is_server_header($0)) {
         header=$0
+        header_cells=split_gfm_row($0, header_row)
         state=1
       }
       next
     }
 
     state == 1 {
-      if (is_delimiter_row($0)) {
+      delimiter_cells=delimiter_cell_count($0, delimiter_row)
+      if (delimiter_cells && delimiter_cells == header_cells) {
         print header
         print
         state=2
       } else if (is_server_header($0)) {
         header=$0
+        header_cells=split_gfm_row($0, header_row)
       } else {
         state=0
       }
@@ -114,9 +230,11 @@ first_server_table() {
     }
 
     state == 2 {
-      if (!index($0, "|")) exit
+      if (starts_new_block($0)) exit
       print
     }
+
+    END { if (state != 2) exit 1 }
   '
 }
 
@@ -358,7 +476,9 @@ check_section t3_mcp_exception_claude_section docs/dev-environment.md '## レビ
   '`ToolSearch` で読んだ定義が、下の「Claude 組み込み読み取り専用 MCP ツールの根拠」の版指紋と一致すると確かめられるもの' \
   '名前が一致しても、提供元または読み取り専用であることを裏付けられない `mcp__` ツールは `error: 設定の不備' \
   'T3 設定の表にも skill `review-pr` の一覧にも無い `mcp__` ツールは無いこと'
-if t3_server_table | table_server_matches claude-code-remote; then
+if ! actual_server_table="$(t3_server_table)"; then
+  failures+=("t3_mcp_exception_dev_env: T3 設定の表を GFM の表として特定できない")
+elif table_server_matches claude-code-remote <<<"$actual_server_table"; then
   failures+=("t3_mcp_exception_dev_env: T3 設定の表に claude-code-remote がある")
 fi
 if ! printf '## T3 設定で有効化した MCP サーバーの扱い\n\nサーバー名 | 由来と扱い\n--- | ---\n| `checklane` | fixture |\nclaude-code-remote | 説明\n\n## 次の節\n' | first_server_table | table_server_matches claude-code-remote; then
@@ -367,8 +487,18 @@ fi
 if ! printf '## T3 設定で有効化した MCP サーバーの扱い\n\n| サーバー名 | 由来と扱い |\n|---|---|\n| `checklane` | fixture |\nclaude-code-remote | 説明\n\n## 次の節\n' | first_server_table | table_server_matches claude-code-remote; then
   failures+=("t3_mcp_exception_dev_env_table_fixture: 行頭のパイプの有無が混ざる GFM 表の追加行を検出できない")
 fi
+if ! printf '## T3 設定で有効化した MCP サーバーの扱い\n\n| サーバー名 | 由来と扱い |\n|---|---|\n| `checklane` | fixture |\nclaude-code-remote\n\n## 次の節\n' | first_server_table | table_server_matches claude-code-remote; then
+  failures+=("t3_mcp_exception_dev_env_table_fixture: パイプを含まない 1 セルの GFM 表の本文行を検出できない")
+fi
+if ! printf '## T3 設定で有効化した MCP サーバーの扱い\n\nサーバー名 | 由来と扱い\n- | --\n| `checklane` | fixture |\nclaude-code-remote\n\n## 次の節\n' | first_server_table | table_server_matches claude-code-remote; then
+  failures+=("t3_mcp_exception_dev_env_table_fixture: 1〜2 個のハイフンの区切りセルを持つ GFM 表を抽出できない")
+fi
+if printf '## T3 設定で有効化した MCP サーバーの扱い\n\n| サーバー名 | 由来と扱い |\n| --- |\n| `checklane` | fixture |\n' | first_server_table >/dev/null; then
+  failures+=("t3_mcp_exception_dev_env_table_fixture: ヘッダーと区切りのセル数が違う表を特定できないのに抽出が成功している")
+fi
 assert_table_fixture_detected 'コード書式なし' '| claude-code-remote | fixture |'
 assert_table_fixture_detected '行頭のパイプなし' 'claude-code-remote | fixture |'
+assert_table_fixture_detected 'パイプなし 1 セル' 'claude-code-remote'
 assert_table_fixture_detected 'セル前後の空白' '|   `claude-code-remote`   | fixture |'
 assert_table_fixture_detected '二重バッククォート' '| ``claude-code-remote`` | fixture |'
 if printf '| サーバー名 | 由来と扱い |\n|---|---|\n| `claude-code-remote-extra` | fixture |\n' | table_server_matches claude-code-remote; then
