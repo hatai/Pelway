@@ -43,6 +43,47 @@ check_section() {
   done
 }
 
+# table_server_matches <server> — 標準入力の Markdown 表の先頭セルを正規化し、server と比較する。
+# セル前後の空白とコード書式のバッククォートは除く。表の意味の判定はせず、追加行の検出だけを行う。
+table_server_matches() {
+  local expected="$1"
+  awk -v expected="$expected" '
+    /^[[:space:]]*\|/ {
+      cell=$0
+      sub(/^[[:space:]]*\|[[:space:]]*/, "", cell)
+      sub(/[[:space:]]*\|.*$/, "", cell)
+      gsub(/[[:space:]`]/, "", cell)
+      if (cell == expected) found=1
+    }
+    END { exit(found ? 0 : 1) }
+  '
+}
+
+# first_server_table — 標準入力から最初のサーバー表だけを取り出す。
+first_server_table() {
+  awk '
+    /^[[:space:]]*\|[[:space:]]*サーバー名[[:space:]]*\|/ { in_table=1 }
+    in_table {
+      if (seen && $0 !~ /^[[:space:]]*\|/) exit
+      print
+      seen=1
+    }
+  '
+}
+
+# t3_server_table — dev-environment.md の「T3 設定で有効化した MCP サーバーの扱い」節にあるサーバー表だけを取り出す。
+t3_server_table() {
+  section_text docs/dev-environment.md '## T3 設定で有効化した MCP サーバーの扱い' | first_server_table
+}
+
+# assert_table_fixture_detected <name> <row> — 書式が違う表の行でも先頭セルの正規化検査が検出することを確かめる。
+assert_table_fixture_detected() {
+  local name="$1" row="$2"
+  if ! printf '| サーバー名 | 由来と扱い |\n|---|---|\n%s\n' "$row" | table_server_matches claude-code-remote; then
+    failures+=("t3_mcp_exception_dev_env_table_fixture: 検出できない: $name")
+  fi
+}
+
 # 2 回目以降のレビューは前回の sha からの差分と前回の must-fix を見る。差分の外は nit か PR 外の所見。
 check review_rereview_scope .agents/skills/review-pr/SKILL.md \
   '前回レビューした sha（`Reviewed:` の行）から今の head までの差分と、前回の must-fix が直ったかを見る' \
@@ -228,6 +269,11 @@ check claude_builtin_mcp_exception_review_pr .agents/skills/review-pr/SKILL.md \
   '`mcp__claude-code-remote__list_events`' \
   'そのことだけでは `error: 設定の不備: mcp__claude-code-remote__list_events` としない' \
   '確認でもレビューでも使わない' \
+  'Claude 組み込み読み取り専用 MCP ツールの根拠' \
+  '`ToolSearch` でツールの定義を読み' \
+  '対象の `mcp__` ツールは呼び出さない' \
+  'description・input schema の property 名と型・required・引数説明' \
+  '提供元または読み取り専用であることを裏付けられないときは、ツール名が完全一致しても `error: 設定の不備' \
   '一覧に無い `mcp__` ツール' \
   '読み取り専用かどうかを判断できない `mcp__` ツール' \
   '書き込みができる `mcp__` ツール' \
@@ -242,6 +288,14 @@ check t3_mcp_exception_dev_env docs/dev-environment.md \
   '`mcp__<server>__<tool>`' \
   '`mcp__<server>__` の接頭辞と完全一致するかで照合する' \
   'レビューでそのツールを使うことは禁止'
+check claude_builtin_mcp_basis_dev_env docs/dev-environment.md \
+  '### Claude 組み込み読み取り専用 MCP ツールの根拠' \
+  'ツールを呼び出さずに確認する根拠' \
+  '確認済みの Claude Code 版' \
+  '`2.1.353`' \
+  '`2.1.354`' \
+  '`session_id`・`limit`・`before_id`・`after_id`' \
+  '提供元または読み取り専用であることを裏付けられないときは、ツール名が完全一致しても `error: 設定の不備'
 check_section t3_mcp_exception_codex_section docs/dev-environment.md '## レビュー担当の Codex（codex_review）' \
   'fail-closed チェックで一覧に見えることだけでは設定の不備にしないのは、「T3 設定で有効化した MCP サーバーの扱い」の表に載るサーバーだけである' \
   'T3 設定で有効化した MCP サーバー由来の `mcp__<server>__<tool>` は、「T3 設定で有効化した MCP サーバーの扱い」の表とサーバー名が一致するものだけ一覧に残ってよいが、確認でもレビューでも呼び出さない'
@@ -249,9 +303,20 @@ check_section t3_mcp_exception_claude_section docs/dev-environment.md '## レビ
   'T3 設定で有効化した MCP サーバー由来の `mcp__<server>__<tool>` は、「T3 設定で有効化した MCP サーバーの扱い」の表とサーバー名が一致するものだけ一覧に残ってよいが、確認でもレビューでも呼び出さない' \
   'Claude Code 本体に組み込まれた読み取り専用の `mcp__` ツールのうち、skill `review-pr` の「決まり」の一覧にツール名の完全一致で載るもの' \
   '`mcp__claude-code-remote__list_events`' \
+  '`ToolSearch` で読んだ定義が skill `review-pr` の版指紋と一致すると確かめられるもの' \
+  '名前が一致しても、提供元または読み取り専用であることを裏付けられない `mcp__` ツールは `error: 設定の不備' \
   'T3 設定の表にも skill `review-pr` の一覧にも無い `mcp__` ツールは無いこと'
-if grep -qF '| `claude-code-remote` |' "$ROOT/docs/dev-environment.md"; then
+if t3_server_table | table_server_matches claude-code-remote; then
   failures+=("t3_mcp_exception_dev_env: T3 設定の表に claude-code-remote がある")
+fi
+assert_table_fixture_detected 'コード書式なし' '| claude-code-remote | fixture |'
+assert_table_fixture_detected 'セル前後の空白' '|   `claude-code-remote`   | fixture |'
+assert_table_fixture_detected '二重バッククォート' '| ``claude-code-remote`` | fixture |'
+if printf '| サーバー名 | 由来と扱い |\n|---|---|\n| `claude-code-remote-extra` | fixture |\n' | table_server_matches claude-code-remote; then
+  failures+=("t3_mcp_exception_dev_env_table_fixture: 接頭辞が長い別名を誤検出している")
+fi
+if printf '## T3 設定で有効化した MCP サーバーの扱い\n\n説明中の例: | `claude-code-remote` | 表ではない |\n\n| サーバー名 | 由来と扱い |\n|---|---|\n| `checklane` | fixture |\n\n## 次の節\n| `claude-code-remote` | fixture |\n' | first_server_table | table_server_matches claude-code-remote; then
+  failures+=("t3_mcp_exception_dev_env_table_fixture: 節の表の外の行を誤検出している")
 fi
 check_section t3_mcp_exception_devin_section docs/dev-environment.md '## レビュー担当の Devin CLI（devin_review）' \
   '接続している MCP サーバーが `t3-code` と「T3 設定で有効化した MCP サーバーの扱い」の表に載るサーバーだけである' \
