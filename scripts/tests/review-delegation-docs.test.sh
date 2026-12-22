@@ -212,13 +212,28 @@ check fail_closed_spec docs/superpowers/specs/agent-team.md \
   '投稿済みのレビュー'
 
 # T3 設定で有効化した MCP サーバー由来のツールは、正本の表に載るサーバーだけを
-# 一覧上の対象外にし、使用禁止は維持する（Issue #1157）。T3 本体のサーバーと表に無い
-# サーバーは対象外にしない。いずれも文言の存在確認で、意味はレビューで引用を読んで判定する。
+# 一覧上の対象外にし、使用禁止は維持する（Issue #1157）。Claude Code 本体組み込みの
+# 読み取り専用ツールは、ツール名の完全一致の一覧だけを対象にする（Issue #1340）。
+# T3 本体のサーバー、表に無いサーバー、一覧に無いツールは対象外にしない。
+# いずれも文言の存在確認で、意味はレビューで引用を読んで判定する。
 check t3_mcp_exception_review_pr .agents/skills/review-pr/SKILL.md \
   'T3 設定で有効化した MCP サーバーの扱い' \
   '一覧に見えることだけでは設定の不備にしないが、レビューでは使わない' \
   '`mcp__<server>__` の接頭辞と完全一致するかで照合する' \
   'Devin CLI の汎用 MCP ツールでは、`mcp_list_tools`・`mcp_list_servers` の結果に出るサーバー名を同じ表と照合する' \
+  'T3 本体の MCP サーバー（`t3-code`・`t3-code-direct`）由来のツールは、この例外に含めない'
+check claude_builtin_mcp_exception_review_pr .agents/skills/review-pr/SKILL.md \
+  'Claude Code 本体に組み込まれた読み取り専用の `mcp__` ツール' \
+  'ツール名全体の完全一致で行う' \
+  '`mcp__claude-code-remote__list_events`' \
+  'そのことだけでは `error: 設定の不備: mcp__claude-code-remote__list_events` としない' \
+  '確認でもレビューでも使わない' \
+  '一覧に無い `mcp__` ツール' \
+  '読み取り専用かどうかを判断できない `mcp__` ツール' \
+  '書き込みができる `mcp__` ツール' \
+  'GitHub や外部の状態を変えられる `mcp__` ツール' \
+  '表に無いサーバー由来の `mcp__` ツール' \
+  'これまでどおり設定の不備とする' \
   'T3 本体の MCP サーバー（`t3-code`・`t3-code-direct`）由来のツールは、この例外に含めない'
 check t3_mcp_exception_dev_env docs/dev-environment.md \
   '## T3 設定で有効化した MCP サーバーの扱い' \
@@ -232,7 +247,12 @@ check_section t3_mcp_exception_codex_section docs/dev-environment.md '## レビ�
   'T3 設定で有効化した MCP サーバー由来の `mcp__<server>__<tool>` は、「T3 設定で有効化した MCP サーバーの扱い」の表とサーバー名が一致するものだけ一覧に残ってよいが、確認でもレビューでも呼び出さない'
 check_section t3_mcp_exception_claude_section docs/dev-environment.md '## レビュー担当の Claude（claude_review）' \
   'T3 設定で有効化した MCP サーバー由来の `mcp__<server>__<tool>` は、「T3 設定で有効化した MCP サーバーの扱い」の表とサーバー名が一致するものだけ一覧に残ってよいが、確認でもレビューでも呼び出さない' \
-  '表に無いサーバーのツールは無いこと'
+  'Claude Code 本体に組み込まれた読み取り専用の `mcp__` ツールのうち、skill `review-pr` の「決まり」の一覧にツール名の完全一致で載るもの' \
+  '`mcp__claude-code-remote__list_events`' \
+  'T3 設定の表にも skill `review-pr` の一覧にも無い `mcp__` ツールは無いこと'
+if grep -qF '| `claude-code-remote` |' "$ROOT/docs/dev-environment.md"; then
+  failures+=("t3_mcp_exception_dev_env: T3 設定の表に claude-code-remote がある")
+fi
 check_section t3_mcp_exception_devin_section docs/dev-environment.md '## レビュー担当の Devin CLI（devin_review）' \
   '接続している MCP サーバーが `t3-code` と「T3 設定で有効化した MCP サーバーの扱い」の表に載るサーバーだけである' \
   '期待する状態ではサーバーは `t3-code` と「T3 設定で有効化した MCP サーバーの扱い」の表に載るサーバーだけ'
