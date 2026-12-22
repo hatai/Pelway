@@ -95,6 +95,17 @@ done
 jobs="${jobs:-${PELWAY_SCRIPT_TEST_JOBS:-1}}"
 [[ "$jobs" =~ ^[1-9][0-9]*$ ]] || { echo "script-test: jobs が不正: $jobs" >&2; exit 2; }
 
+script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
+resolve_bun() {
+  local p real
+  if p="$(type -P bun 2>/dev/null)"; then
+    real="$(readlink -f "$p" 2>/dev/null || true)"
+    [[ -n "$real" && "${real##*/}" != mise && "${real##*/}" != mise.exe ]] && { printf '%s\n' "$p"; return 0; }
+  fi
+  command -v mise >/dev/null 2>&1 && (cd "$script_dir/.." && mise which bun 2>/dev/null) && return 0
+  type -P bun 2>/dev/null
+}
+
 cd "${root:-.}" || { echo "script-test: ルート $root に移動できない" >&2; exit 2; }
 
 # 収集したテストの相対パスを 1 行 1 つ、バイト順（LC_ALL=C）で出す。
@@ -161,25 +172,28 @@ if ((${#tests[@]} == 0)); then
 fi
 
 if ((jobs > 1 && ${#tests[@]} > 1)); then
-  printf '%s\0' "${tests[@]}" | python3 -I -c '
-import concurrent.futures, subprocess, sys, threading
-jobs, note, lock, failed = int(sys.argv[1]), sys.argv[2], threading.Lock(), set()
-tests = [b.decode("utf-8", "surrogateescape") for b in sys.stdin.buffer.read().split(b"\0") if b]
-def run_one(t):
-    p = subprocess.run(["bash", t], stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
-    out = p.stdout.decode("utf-8", "replace")
-    with lock:
-        sys.stdout.write(f"=== {t} ===\n{out}" + ("" if not out or out.endswith("\n") else "\n")); sys.stdout.flush()
-        if p.returncode != 0: sys.stderr.write(f"FAIL {t}\n"); sys.stderr.flush()
-    return t, p.returncode
-with concurrent.futures.ThreadPoolExecutor(max_workers=jobs) as ex:
-    for t, rc in ex.map(run_one, tests):
-        if rc != 0: failed.add(t)
-if failed:
-    ordered = [t for t in tests if t in failed]
-    sys.stderr.write(f"script-test: {len(ordered)}/{len(tests)} failed{note}\n" + "".join(f"  {t}\n" for t in ordered))
-    sys.exit(1)
-print(f"script-test: {len(tests)} tests ok{note}")
+  bun_bin="$(resolve_bun)" || { echo "script-test: bun が見つかりません" >&2; exit 2; }
+  printf '%s\0' "${tests[@]}" | "$bun_bin" -e '
+const jobs = Number(Bun.argv[1]), note = Bun.argv[2] ?? "";
+const tests = (await new Response(Bun.stdin.stream()).text()).split("\0").filter(Boolean);
+const failed = new Set();
+let next = 0;
+async function worker() {
+  while (next < tests.length) {
+    const t = tests[next++];
+    const p = Bun.spawn(["bash", "-c", "exec bash \"$1\" 2>&1", "_", t], { stdout: "pipe" });
+    const [out, rc] = await Promise.all([new Response(p.stdout).text(), p.exited]);
+    process.stdout.write(`=== ${t} ===\n${out}${out && !out.endsWith("\n") ? "\n" : ""}`);
+    if (rc !== 0) { failed.add(t); process.stderr.write(`FAIL ${t}\n`); }
+  }
+}
+await Promise.all(Array.from({ length: Math.min(jobs, tests.length) }, worker));
+if (failed.size) {
+  const ord = tests.filter((t) => failed.has(t));
+  process.stderr.write(`script-test: ${ord.length}/${tests.length} failed${note}\n` + ord.map((t) => `  ${t}\n`).join(""));
+  process.exit(1);
+}
+console.log(`script-test: ${tests.length} tests ok${note}`);
 ' "$jobs" "$shard_note"
   exit $?
 fi
