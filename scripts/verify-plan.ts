@@ -239,6 +239,7 @@ function buildPlan(root: string, baseArg: string | null, staged: boolean, forceA
       plan.contract_typegen_check = plan.client_verify = true;
       if (tests.includes("scripts/tests/contract-typegen.test.sh")) matched.add("scripts/tests/contract-typegen.test.sh");
     }
+    if (affected.has("pelway-dev-markdown-check") && tests.includes("scripts/tests/review-delegation-docs.test.sh")) matched.add("scripts/tests/review-delegation-docs.test.sh");
     plan.script_tests = sortedUnique(matched);
   }
   return plan;
