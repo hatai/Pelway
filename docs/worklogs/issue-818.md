@@ -1,0 +1,24 @@
+# Issue #818 作業ログ
+
+- 担当: devin（swe-2-1-medium）
+- branch: `agent/818-ui-components-minimal`
+- 時刻は日本時間（JST）
+
+## 2026-12-23
+
+- start: 2026-12-23 20:48 JST
+- stop: 2026-12-23 21:23 JST
+- 内容:
+  - ADR 0014・既存の `packages/ui`・Octane・`@octanejs/testing-library`・トークン生成を調べた。
+  - 受け入れ条件ごとに `components.test.tsx`・`dialog.test.tsx`・`styles.test.ts` を先に書き、export と CSS が無い状態で失敗することを確かめた。
+  - Button・TextInput（1 行/複数行）・List・Card・Toast・ConfirmDialog・Badge・Banner を props と callback だけで実装した。
+  - 確認ダイアログに初期フォーカス・Tab/Shift+Tab のフォーカス循環・Esc・フォーカス復帰を付けた。
+  - 色・寸法・書体を `var(--pw-*)` だけにした `components.css` を書き、危険は八角形、注意は三角形と文字ラベルを付けられるようにした。
+  - 既存の renderer ビルド検査は stylesheet がトークン CSS と一致することを求めるため、部品 CSS は root import の副作用にせず `@pelway/ui/components.css` として公開した。
+- 検証（コマンドと exit code）:
+  - `cd client && bun test packages/ui/src/components.test.tsx packages/ui/src/dialog.test.tsx packages/ui/src/styles.test.ts` 0（9 pass）
+  - `cd client && bun test apps/desktop/electron.vite.config.test.ts packages/ui/src/styles.test.ts` 0（8 pass）
+  - `cd client && bun check` 0
+  - `mise run verify` 0（targeted: hk-check, client:verify, script-test）
+- 未検証・未決:
+  - happy-dom は実ブラウザではないため、実ピクセルのレイアウト・ IME 入力・実ブラウザの `:focus-visible` 発火は未検証。部品カタログと axe は Issue の対象外。

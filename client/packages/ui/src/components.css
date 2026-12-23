@@ -1,0 +1,206 @@
+:is(.pw-button, .pw-input, .pw-list-option, .pw-dialog, .pw-badge, .pw-banner, .pw-toast, .pw-toast-dismiss) {
+  font: var(--pw-type-ui);
+}
+
+:is(.pw-button, .pw-input, .pw-list-option, .pw-dialog, .pw-toast-dismiss):focus-visible {
+  outline: var(--pw-cue-focus-ring-width) solid var(--pw-focus-ring);
+  outline-offset: var(--pw-cue-focus-ring-offset);
+}
+
+:is(.pw-button, .pw-toast-dismiss) {
+  min-height: var(--pw-size-h-btn);
+  border: var(--pw-border-hairline) solid var(--pw-border-form);
+  border-radius: var(--pw-radius-chip);
+  padding: var(--pw-space-6) var(--pw-space-14);
+  display: inline-flex;
+  align-items: center;
+  gap: var(--pw-space-6);
+  cursor: pointer;
+}
+
+.pw-button-primary {
+  color: var(--pw-on-acc);
+  background: var(--pw-acc-fill);
+}
+
+.pw-button-secondary {
+  color: var(--pw-ink);
+  background: var(--pw-tile);
+  border-color: var(--pw-border-form);
+}
+
+.pw-button-danger {
+  color: var(--pw-danger-fg);
+  background: var(--pw-danger-bg);
+  border-color: var(--pw-danger-fg);
+}
+
+:is(.pw-button, .pw-input, .pw-list-option):disabled,
+:is(.pw-list-option-disabled) {
+  cursor: default;
+  opacity: var(--pw-opacity-disabled);
+}
+
+.pw-field {
+  display: grid;
+  gap: var(--pw-space-6);
+  color: var(--pw-ink);
+}
+
+.pw-field-label {
+  font: var(--pw-type-section);
+}
+
+.pw-input {
+  min-height: var(--pw-size-h-input);
+  border: var(--pw-border-hairline) solid var(--pw-border-form);
+  border-radius: var(--pw-radius-field);
+  padding: var(--pw-space-8) var(--pw-space-12);
+  color: var(--pw-ink);
+  background: var(--pw-tile);
+}
+
+.pw-input[aria-invalid="true"] {
+  border-color: var(--pw-danger-fg);
+}
+
+:is(.pw-card, .pw-dialog) {
+  border: var(--pw-border-tile);
+  border-radius: var(--pw-radius-card);
+  padding: var(--pw-space-tile-pad-y) var(--pw-space-tile-pad-x);
+  color: var(--pw-ink);
+}
+
+.pw-card {
+  background: var(--pw-tile);
+}
+
+:is(.pw-card-title, .pw-dialog-title) {
+  margin: 0;
+  font: var(--pw-type-heading);
+}
+
+:is(.pw-card-body, .pw-dialog-description, .pw-dialog-actions) {
+  margin-block-start: var(--pw-space-12);
+}
+
+.pw-list {
+  display: grid;
+  gap: var(--pw-space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.pw-list-option {
+  min-height: var(--pw-size-row-min);
+  display: flex;
+  align-items: center;
+  border-radius: var(--pw-radius-row);
+  padding: var(--pw-space-8) var(--pw-space-12);
+  color: var(--pw-ink);
+  background: var(--pw-tile);
+  cursor: pointer;
+}
+
+.pw-list-option[aria-selected="true"] {
+  background: var(--pw-acc-wash);
+}
+
+.pw-list-label {
+  font: var(--pw-type-list-title);
+}
+
+.pw-shape {
+  display: inline-block;
+  inline-size: var(--pw-space-12);
+  block-size: var(--pw-space-12);
+  flex: none;
+}
+
+.pw-shape-octagon {
+  background: var(--pw-danger-fg);
+  clip-path: polygon(30% 0%, 70% 0%, 100% 30%, 100% 70%, 70% 100%, 30% 100%, 0% 70%, 0% 30%);
+}
+
+.pw-shape-triangle {
+  background: var(--pw-warning-fg);
+  clip-path: polygon(50% 0%, 100% 100%, 0% 100%);
+}
+
+:is(.pw-badge, .pw-banner, .pw-toast) {
+  color: var(--pw-ink);
+  background: var(--pw-well);
+}
+
+.pw-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--pw-space-6);
+  border-radius: var(--pw-radius-tag);
+  padding: var(--pw-space-2) var(--pw-space-8);
+}
+
+:is(.pw-banner, .pw-toast) {
+  display: flex;
+  align-items: center;
+  gap: var(--pw-space-8);
+  border-radius: var(--pw-radius-card);
+  padding: var(--pw-space-10) var(--pw-space-12);
+}
+
+:is(.pw-tone-prefix) {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--pw-space-6);
+}
+
+:is(.pw-banner-content, .pw-toast-content) {
+  flex: 1;
+}
+
+.pw-tone-danger {
+  color: var(--pw-danger-fg);
+  background: var(--pw-danger-bg);
+}
+
+.pw-tone-warning {
+  color: var(--pw-warning-fg);
+  background: var(--pw-warning-bg);
+}
+
+.pw-tone-success {
+  color: var(--pw-success-fg);
+  background: var(--pw-success-bg);
+}
+
+.pw-tone-info {
+  color: var(--pw-acc);
+  background: var(--pw-acc-wash);
+}
+
+.pw-toast-dismiss {
+  color: var(--pw-ink);
+  background: var(--pw-tile);
+}
+
+.pw-dialog-backdrop {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: var(--pw-space-24);
+  background: var(--pw-scrim);
+}
+
+.pw-dialog {
+  inline-size: var(--pw-size-card);
+  background: var(--pw-sheet-bg);
+  box-shadow: var(--pw-shadow-menu);
+}
+
+.pw-dialog-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--pw-space-8);
+}
