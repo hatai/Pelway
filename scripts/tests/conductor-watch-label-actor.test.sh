@@ -222,8 +222,8 @@ check "needs-human removal backed only by grokbot-decision comments is unbacked 
 check "grokbot-human-decision comment backs needs-human removal" nhas "$ROOT/out.log" "#502"
 check "unmarked hatai comment still backs needs-human removal" nhas "$ROOT/out.log" "#503"
 
-WAIT505=$'<!-- human-wait pr=505 since=2026-11-17T00:00:00+09:00 --> 判断待ち: 解除してよいか'
-WAIT506=$'<!-- human-wait pr=506 since=2026-11-17T00:00:00+09:00 --> 判断待ち: 解除してよいか'
+WAIT505=$'<!-- human-wait pr=505 head=1111111111111111111111111111111111111111 label=pr since=2026-11-17T00:00:00+09:00 --> 判断待ち: 解除してよいか'
+WAIT506=$'<!-- human-wait pr=506 head=1111111111111111111111111111111111111111 label=pr since=2026-11-17T00:00:00+09:00 --> 判断待ち: 解除してよいか'
 mock_comments 505 "$(jarr "$(lc hatai "$T1H" "$WAIT505")")"
 mock_comments 506 "$(jarr "$(lc hatai "$T1H" "$WAIT506")" "$(lc hatai "$T1H" "$HUM")")"
 mock_events "$(jarr \
@@ -251,8 +251,8 @@ check "runbook: patrol cross-checks conductor and T3 records" \
   has "$RUNBOOK" '指揮役と T3 スレッドの操作記録'
 check "runbook: human-wait records do not back needs-human removal" \
   has_all "$RUNBOOK" '1 行目が `<!-- human-wait`' '`needs-human` の解除の裏付けにしない'
-check "runbook: wait resolution names Issue versus PR label history" \
-  has_all "$RUNBOOK" '紐づく Issue がある経路では、紐づく Issue の `needs-human` のラベル履歴' 'PR 単独の経路では、その PR の `needs-human` のラベル履歴'
+check "runbook: wait resolution uses the actually labeled target" \
+  has_all "$RUNBOOK" '記録の `label` が示す、その待ちで実際に `needs-human` を付けた対象' '`label=issue` なら紐づく Issue の、`label=pr` なら PR の `needs-human` のラベル履歴'
 outage="$(awk '/^### Claude 不能時の例外/{f=1;next} /^## /{f=0} f' "$RUNBOOK")"
 [[ -n "$outage" ]] || failures+=("runbook: 'Claude 不能時の例外' 節が無い")
 check "runbook: outage exception allows Codex-only approval for docs-only PRs" \

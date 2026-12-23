@@ -275,21 +275,30 @@ check cond6d_spec_trunk_merge docs/superpowers/specs/agent-team.md \
 # PR だけの needs-human も対象であること、重ねて通知しないことが正本に書かれている。
 check cond9_runbook_human_wait_record docs/agents/grokbot-runbook.md \
   'PR の判断待ち記録' \
-  '<!-- human-wait pr=<M> since=<YYYY-MM-DDTHH:MM:SS+09:00> --> 判断待ち:' \
+  '<!-- human-wait pr=<M> head=<SHA> label=<issue|pr> since=<YYYY-MM-DDTHH:MM:SS+09:00> --> 判断待ち:' \
   '作成者が `pelway-dev[bot]`' \
   'または `hatai`' \
   '`created_at` と `updated_at` が同じ未編集' \
   'ほかの作成者の同じ形のコメントは記録として扱わない' \
   '`<!-- human-wait` の marker で hatai の決定コメントと区別する' \
   '判断の裏付けにしない' \
-  'PR の head が変わって判断の前提が変わった'
+  'PR の head が変わって判断の前提が変わった' \
+  '`head` には待ちにした時点の対象 PR の head の SHA' \
+  '`label` には、その待ちで実際に `needs-human` を付けた対象' \
+  '作成時刻が新しい記録を無条件で現在の待ちにしない' \
+  '異なる判断を同時に待つときは、対象ごと・判断ごとに別の記録を残し' \
+  '後のコメントだけで同じ待ちの `since` を更新しない' \
+  'そのコメントが記録に書いた待っている判断に答えていることを Issue・PR のコメントから確かめたとき' \
+  '元の `since` を保つ'
 check cond9_runbook_human_wait_patrol docs/agents/grokbot-runbook.md \
   'open な PR の有効な判断待ち記録' \
   '`since`（JST）から 24 時間を超えた判断待ち' \
   '報告の「判断待ち」の節に出す' \
   'PR だけに `needs-human` が付いた待ち' \
   '新しい通知やエスカレーションではない' \
-  '通知・エスカレーションを重ねない'
+  '通知・エスカレーションを重ねない' \
+  '初めて 24 時間を超えた待ちは、ほかに変化が無くても通常の巡回報告を出す条件' \
+  '同じ待ちだけが残っている巡回では、そのことだけでは新しい報告を出さず'
 check cond9_command_team_ref .agents/skills/command-team/SKILL.md \
   'PR の判断待ち記録' \
   '巡回の処理順 5'
