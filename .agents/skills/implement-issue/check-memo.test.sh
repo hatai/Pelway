@@ -12,12 +12,6 @@ trap 'rm -rf "$tmp"' EXIT
 cat >"$tmp/valid.md" <<'EOF'
 <!-- implementer-record issue=999 round=1 -->
 
-## 失敗の筋（実装前）
-- 入力が空のとき失敗する。確かめ方: `cargo test`
-
-## 失敗の筋（最終）
-- 入力が空のとき失敗する。確かめ方: `cargo test`
-
 ## 実装者メモ（round 1）
 
 対象 head: 0123456789abcdef0123456789abcdef01234567
@@ -44,7 +38,7 @@ expect_rc() {
 }
 
 expect_rc "valid_default" 0 "ok" "$tmp/valid.md"
-expect_rc "valid_with_flags" 0 "ok" --issue 999 --round 1 --require-failure-modes "$tmp/valid.md"
+expect_rc "valid_with_flags" 0 "ok" --issue 999 --round 1 --require-head "$tmp/valid.md"
 
 sed 's/「番号は移動時に付く」/番号の扱い/' "$tmp/valid.md" >"$tmp/no_quote.md"
 expect_rc "no_quote" 1 "missing_quote_in_item2" "$tmp/no_quote.md"
@@ -54,9 +48,6 @@ expect_rc "filler_item1" 1 "empty_or_filler_item: 1. 詰まった箇所:" "$tmp/
 
 grep -v '^使ったスキル:' "$tmp/valid.md" >"$tmp/no_skills.md"
 expect_rc "no_skills" 1 "missing_used_skills" "$tmp/no_skills.md"
-
-grep -v '^## 失敗の筋' "$tmp/valid.md" >"$tmp/no_fm.md"
-expect_rc "no_fm" 1 "missing_failure_modes_before" --require-failure-modes "$tmp/no_fm.md"
 
 expect_rc "missing_round" 1 "missing_memo_heading" --round 9 "$tmp/valid.md"
 
@@ -69,21 +60,18 @@ expect_rc "wrong_issue_marker" 1 "wrong_issue_in_marker" --issue 999 "$tmp/wrong
 sed '1s/round=1/round=2/' "$tmp/valid.md" >"$tmp/wrong_round_marker.md"
 expect_rc "wrong_round_marker" 1 "wrong_round_in_marker" --issue 999 --round 1 "$tmp/wrong_round_marker.md"
 
-sed -e '1s/round=1/round=2/' -e 's/## 失敗の筋（実装前）/## 失敗の筋の見直し（round 2）/' -e 's/## 失敗の筋（最終）/## 失敗の筋（round 2 の最終）/' -e 's/## 実装者メモ（round 1）/## 実装者メモ（round 2）/' "$tmp/valid.md" >"$tmp/valid_round2.md"
-expect_rc "valid_round2" 0 "ok" --issue 999 --round 2 --require-failure-modes "$tmp/valid_round2.md"
-
-sed -e '1s/round=1/round=2/' -e 's/## 実装者メモ（round 1）/## 実装者メモ（round 2）/' "$tmp/valid.md" >"$tmp/round1_headings_as_round2.md"
-expect_rc "round1_headings_as_round2" 1 "missing_failure_modes_before" --issue 999 --round 2 --require-failure-modes "$tmp/round1_headings_as_round2.md"
+sed -e '1s/round=1/round=2/' -e 's/## 実装者メモ（round 1）/## 実装者メモ（round 2）/' "$tmp/valid.md" >"$tmp/valid_round2.md"
+expect_rc "valid_round2" 0 "ok" --issue 999 --round 2 --require-head "$tmp/valid_round2.md"
 
 grep -v '^対象 head:' "$tmp/valid.md" >"$tmp/no_head.md"
-expect_rc "no_head_with_failure_modes" 1 "missing_target_head" --require-failure-modes "$tmp/no_head.md"
+expect_rc "no_head_with_require_head" 1 "missing_target_head" --require-head "$tmp/no_head.md"
 expect_rc "no_head_default" 0 "ok" "$tmp/no_head.md"
 
 sed 's/0123456789abcdef0123456789abcdef01234567/<push 後に記入>/' "$tmp/valid.md" >"$tmp/placeholder_head.md"
-expect_rc "placeholder_head_with_failure_modes" 1 "bad_target_head" --require-failure-modes "$tmp/placeholder_head.md"
+expect_rc "placeholder_head_with_require_head" 1 "bad_target_head" --require-head "$tmp/placeholder_head.md"
 
 sed 's/0123456789abcdef0123456789abcdef01234567/0123456789abcdef/' "$tmp/valid.md" >"$tmp/short_head.md"
-expect_rc "short_head_with_failure_modes" 1 "bad_target_head" --require-failure-modes "$tmp/short_head.md"
+expect_rc "short_head_with_require_head" 1 "bad_target_head" --require-head "$tmp/short_head.md"
 
 if ((${#failures[@]})); then
   printf 'FAIL: %s\n' "${failures[@]}" >&2

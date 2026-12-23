@@ -55,7 +55,7 @@ check round_count_ref_command_team_merge .agents/skills/command-team/SKILL.md \
   'round 4 以降に達していないことを「レビューのラウンド」の判定で確かめる（round 4 以降に達したかの条件と、履歴から確かめられないときの条件は、その節が正本）'
 check round_count_same_head_rebuttal .agents/skills/command-team/SKILL.md \
   'ただし、反論だけで直すものが無い round（skill `implement-issue` の手順 9「Request changes のとき」）では' \
-  'implementer-record コメントと `[rebuttal]` の反論コメントを残して同じ head のレビューを再委託したとき' \
+  '`[rebuttal]` の反論コメントを残して同じ head のレビューを再委託したとき' \
   'その再委託のレビューは新しいラウンドに数える'
 check round_count_ref_implement .agents/skills/implement-issue/SKILL.md \
   '| ラウンドサマリーの履歴から round の記録を確かめられない（確かめられないときの条件は skill `command-team` の「レビューのラウンド」） |' \
@@ -80,6 +80,10 @@ check review_tiers .agents/skills/command-team/SKILL.md \
 check review_tiers AGENTS.md 'The QA pass is waived only for a light-tier PR'
 check review_tiers .agents/skills/review-pr/SKILL.md 'Tier: light | standard | heavy'
 check review_tiers .agents/skills/implement-issue/SKILL.md '| ラウンドが「変更の段階」の上限（軽 2・標準 3・重 6。'
+
+# main の取り込みだけで head が変わったときの確認の正本の節（参照が 3 文書から向く）。
+check merge_only_recheck .agents/skills/command-team/SKILL.md '### main の取り込みのあとの確認'
+check merge_only_recheck docs/agents/qa-checklist.md '## main の取り込みのあとの QA'
 
 # QA の依頼は admin マージの判定から独立させ、QA の合格後にマージ方法を分ける。
 check qa_before_merge_method docs/agents/grokbot-runbook.md \
