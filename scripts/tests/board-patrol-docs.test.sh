@@ -303,6 +303,7 @@ check cond9_runbook_human_wait_record docs/agents/grokbot-runbook.md \
   'どちらとも確かめられないもの: 記録の `since` を使わず、付与時刻から数える' \
   '巡回の 24 時間判定と「判断待ちの一括出し」は、この基準で決めた開始時刻を使う' \
   '決定コメントが、どの記録の投稿より後かに関わらず、そのまとまりの待っている判断に答えていることを Issue・PR のコメントから確かめたとき' \
+  'まとまりの `since` より前に出た決定は、改めて求めた判断への答えではないので、そのまとまりを解消しない' \
   '元の `since` を保つ'
 check cond9_runbook_human_wait_patrol docs/agents/grokbot-runbook.md \
   'open な PR の有効な判断待ち記録' \
