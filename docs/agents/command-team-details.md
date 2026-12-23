@@ -262,7 +262,7 @@ scripts/agent-gh dev api -H "Accept: application/vnd.github.raw" 'repos/hatai/Pe
 - `docs/worklogs/<日付>-inventory.md`: 対象にした PR ごとの判断案・理由・判断期限、期限切れの判断の一覧、週次ダイジェストのコメント URL または停止の記録、feature map のずれの記録（対象が無かった・ずれが無かったときはその旨）と実際に点検した上限（対象の列挙の前に固定した main の先頭のコミット）
 - `docs/worklogs/<日付>-curation.md`: 定期キュレーションの候補リスト（`docs/agents/grokbot-runbook.md` の「12. 作業ログの定期キュレーション」の出力）
 
-棚卸し担当は棚卸し Issue の実装担当として、skill `implement-issue` の手順どおりに動く（Issue の占有・実装者メモ・Draft PR・レビューの委託と `[文書のずれ]` の nit の扱い・Approve の確認・Draft の解除・終わりの報告）。報告 PR の本文には `Closes #<棚卸し Issue の番号>` と、割り当ての行から写した `Implementer:` の行を書く。終わりの報告は指揮役の巡回と `finished` の通知で拾われる。
+棚卸し担当は棚卸し Issue の実装担当として、skill `implement-issue` の手順どおりに動く（Issue の占有・実装者メモ・Draft PR・レビューの委託・Approve の確認・Draft の解除・終わりの報告）。報告 PR の本文には `Closes #<棚卸し Issue の番号>` と、割り当ての行から写した `Implementer:` の行を書く。終わりの報告は指揮役の巡回と `finished` の通知で拾われる。
 
 ### 棚卸し Issue
 
