@@ -50,6 +50,7 @@ AI 開発チームの実装担当が、GitHub Issue 1 件を Draft PR 1 本に�
 | sandbox が操作を拒否した（worktree 外への書き込み・実行・ネットワークなど） | 止められた操作とコマンド、エラー文。抜け道（`systemd-run`・`nohup`・別のシェル等）は使わない |
 | `mise run verify` が `No space left on device` で失敗した | 失敗したコマンドとエラー文、`df -h ~/.t3/worktrees/Pelway` の出力 |
 | `scripts/agent-gh` の push 後の自動再署名が失敗した。App の認証を保った手動 retry の経路が無いため、直接再実行は retry に数えない | `scripts/agent-gh` の終了コードと再署名失敗の stderr、対象 branch・head、App の認証を保った手動 retry の経路が無いこと |
+| skill `command-team` の「マージ」の「未署名コミットと nit の既定の扱い」の照合で、現在の head に対象外または確認不能な未署名コミットがある。レビューの委託も Draft の解除もしない | コミットの SHA、GitHub の署名状態、作者・committer、見つからなかった記録 |
 | 委託したレビューが `failed` で、`error:` が `設定の不備:` で始まる（レビュー担当の環境の確認で外したツールが残っている。skill `review-pr` の「決まり」）。再委託しない | `error:` の行と、委託した担当。`.agents/skills/implement-issue/review-exceptions.md` の「投稿後の `設定の不備:` の記録（無効記録）」で確かめた投稿の有無（投稿前と確認／記録を残した（記録の内容）／投稿を特定できず `review: unknown` で記録） |
 | 委託の結果を投稿に結び付けられない（手順 9: 報告を受けた実行の投稿が 0 件・2 件以上・状態の不一致のまま、または報告を待つ実行が無いのに、現在の head に報告を受けた実行の投稿でない `pelway-review[bot]` の `APPROVED`・`CHANGES_REQUESTED` の投稿（どの実行にも結び付かない投稿と、報告を確かめられない実行の投稿）が残る。PR にも `needs-human` を付ける） | 委託記録の ID と担当、見つかった投稿の id・`commit_id`・`state`・末尾行。報告を受けた実行の投稿でない投稿が残るときは、hatai にその投稿の dismiss を頼むこと（`.agents/skills/implement-issue/review-exceptions.md` の「結び付かない投稿の取り消し」） |
 | 手順 8 の helper `required-checks` が、実行し直しても続けて 3（判定できない）を返した | 2 回の実行の標準エラー出力と、対象の PR 番号 |
@@ -352,7 +353,7 @@ scripts/agent-gh dev pr comment <M> --body "[review-request] head: <SHA> to: <�
 
 必要な実行: ある head のレビューに要る実行の集合は、委託の時点で決まる。必要な担当は、skill `command-team` の「レビュー担当と effort」の表でその PR に割り当てる担当すべてと、その head に向けた委託記録（1 行目が `[review-request] head: <その head> to: <担当>`）のある担当とを合わせたもの。主担当の継続の試行が有効な期間の抜き取り対象の通常 PR では、主担当の交代と確認保留の振り替えを適用した後に `sampling` の実効担当が抜き取り以外の必要な担当と重なり、委託しないことにした抜き取りは、その対象 SHA の必要な担当に含めない。その省略はその round のラウンドサマリーに `sampling: skipped` で記録し、投稿の欠落として扱わない。再委託時の重なりで抜き取りをやめた対象 SHA では、投稿の無い抜き取りの委託記録だけでは抜き取りを必要な担当にしない。投稿済みの抜き取りレビューがある head では、後から重なっても必要な実行から外さない。同じ round の別の head では、投稿済みの抜き取りを集計用の証跡として残すが、そのことを理由に抜き取りを必要な担当にしない。担当ごとの必要な実行は、その head に向けた委託記録の実行のうち、その head を向いた `DISMISSED` でない実行の投稿（下の段落の定義）をちょうど 1 件持つ、最新の記録の実行とする。投稿の無い記録は飛ばす（`failed` の後に再委託した実行も、`Guard:` の (b) で投稿せずに終えた再委託の実行も、投稿が無ければ数えない）。そうした実行が無い担当（まだ投稿の無い担当、投稿が dismiss された担当）が 1 つでもあれば、その head の結果はそろっていない。その head の結果がそろうのは、必要な担当のすべてに必要な実行があり、そのすべてから `approve` か `request-changes` の報告を受け、そのすべての実行の投稿がその head を向いてちょうど 1 件ずつあるときだけ。報告は、委託の子の報告か、指揮役が「続きをやり直す」などに添えた `run <ID>: <approve|request-changes>` の行（下の「巡回から定型の指示を受けたとき」）で受ける。手順 9・10 と skill `command-team` の「マージ」で結果の確定を確かめるところは、すべてこの定義による。
 
-このステップで止まる条件（「止まる条件」の表の行）: helper `required-checks` が実行し直しても続けて 3 を返した、`effective` の JSON の `missing` に担当（codex）が入る、担当に応じた `runtimeMode` で委託できない、委託が 2 回連続で `failed`。`effective` の実行が失敗したときと、読んだ `instance.review` が `docs/dev-environment.md` と一致しないときは、上の段落のとおり委託を止める。
+このステップで止まる条件（「止まる条件」の表の行）: 未署名コミットの照合で対象外または確認不能、helper `required-checks` が実行し直しても続けて 3 を返した、`effective` の JSON の `missing` に担当（codex）が入る、担当に応じた `runtimeMode` で委託できない、委託が 2 回連続で `failed`。`effective` の実行が失敗したときと、読んだ `instance.review` が `docs/dev-environment.md` と一致しないときは、上の段落のとおり委託を止める。
 
 ### 9. レビュー結果を処理する
 
@@ -405,13 +406,14 @@ Approve のとき:
 1. 有効な Approve のレビュー（複数の担当ならその全員）の nit に、行頭が `[文書のずれ]` のものがあるときは、skill `command-team` の「マージ」の「未署名コミットと nit の既定の扱い」に照らす。例外に当たるものは別 Issue に切り出したことを確かめて残し、例外に当たらないものが残っていれば、`pr ready` の前に直す。直すものがあるときは、手順 5（実装者メモ）と手順 6（verify・コミット・push）をやり直し、ラウンドサマリーをコメントしてから、手順 8 でレビューを再委託し、この「Approve のとき」をやり直す。`[文書のずれ]` の nit だけを直す round は、レビューのラウンド数に数えない（その後のレビューの委託も数えず、effort も上げない）。この再対応のラウンドサマリーには、直前の同じラウンドの `<R>` をそのまま使う。例外に当たらない印の nit が残る限り同じ流れで直し、回数では止めない
 2. ラウンドサマリーを PR にコメントする（下の形）
 3. Draft の解除の直前に、手順 8 と同じ読み方（main の承認済みの `agent-team.policy.toml` と本体の `agent-team.toml` を合成する `effective` の実行）で必須の役に当たる担当の不足を確かめる。設定は委託のあとにも変わりうるため、委託時の確認では代えない。判定は JSON の `missing`（標準エラーの警告では確かめない）で、実行が失敗したときは不足なしとみなさず解除しない。`missing` に担当が入れば、Approve は揃っていても Draft を解除せず、「止まる条件」の表の行どおり止まる
-4. Draft を解除する（レビュー担当の App には権限がないため、実装担当が行う）
+4. Draft の解除の直前に、skill `command-team` の「マージ」の「未署名コミットと nit の既定の扱い」の照合を行う。照合の対象は現在の head に含まれる未署名コミットとし、対象外または確認不能なら Draft を解除せず、「止まる条件」の表の未署名コミットの照合の行どおり止まる
+5. Draft を解除する（レビュー担当の App には権限がないため、実装担当が行う）
 
 ```bash
 scripts/agent-gh dev pr ready <PR 番号>
 ```
 
-5. 手順 10 に進む
+6. 手順 10 に進む
 
 1 で直したとき以外は、Approve の後は PR に push しない。implementer-record コメントは PR の head を動かさないが、レビュー委託の前にだけ投稿し、Approve の後に追記しない。メモの内容に不足があれば、次の修正 round の手順 5・6 でその round のコメントに書く。
 
@@ -446,7 +448,7 @@ owner-change: no reason=none
 
 主担当の継続の試行の対象で、抜き取り対象の通常 PR（PR 番号を 4 で割った余りが 0）では、さらに `sampling:` の行を必ず入れる。レビュー結果を介さない修正指示だけを処理した round では `sampling: none` と書く。それ以外の round で、抜き取りを委託しなかったときは `sampling: skipped reason=<owner-overlap|no-independent-reviewer> head=<対象 SHA>`、独立した抜き取りを委託したときは `sampling: done agent=<agent> run=<委託記録のコメント ID> head=<レビュー対象の SHA>` と書く。同じ round で実施と省略の両方があったときは、SHA・委託 ID ごとに複数行を書き、どちらか一方だけで丸めない。`<委託記録のコメント ID>` は、その round の抜き取りレビューの末尾行の `run=` と同じ値で、その実行を委託した `[review-request]` コメントの ID である。失敗して投稿が無かった実行の ID ではなく、実際に投稿があった再委託の ID を使う。どちらでもない自由文にしない。抜き取り対象でない PR と高リスクの PR ではこの行を書かない。
 
-このステップで止まる条件（「止まる条件」の表の行）: `error:` が `設定の不備:` で始まる `failed`（再委託しない）、委託の結果を投稿に結び付けられない、round 4 以降のセキュリティ停止、ラウンドサマリーの履歴から round の記録を確かめられない、委託が 2 回連続で `failed`、Draft の解除の直前の `effective` の JSON の `missing` に担当が入る。
+このステップで止まる条件（「止まる条件」の表の行）: `error:` が `設定の不備:` で始まる `failed`（再委託しない）、委託の結果を投稿に結び付けられない、round 4 以降のセキュリティ停止、ラウンドサマリーの履歴から round の記録を確かめられない、委託が 2 回連続で `failed`、Draft の解除の直前の `effective` の JSON の `missing` に担当が入る、未署名コミットの照合で対象外または確認不能。
 
 ### 10. 終わりの報告
 

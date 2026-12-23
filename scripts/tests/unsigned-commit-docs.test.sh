@@ -33,9 +33,16 @@ check unsigned_scope .agents/skills/command-team/SKILL.md \
 
 # 正本: 記録の無い実装コミットと名義の食い違うコミットは hatai に戻す。
 check unsigned_exceptions .agents/skills/command-team/SKILL.md \
-  '再署名の失敗の記録が無い実装コミット' \
+  '上のどちらの記録も無い実装コミット' \
   '作者・committer の名義がそのブランチの担当と食い違うコミット' \
   'この既定で進めず、hatai の判断に戻す'
+
+# 正本: agent-gh-resign の見送り警告だけでは再署名失敗にせず、表現不能理由を特定する警告だけを API 表現限界の根拠にする。
+check unsigned_resign_skip_classification .agents/skills/command-team/SKILL.md \
+  '`agent-gh-resign` が警告して終了コード 0 で見送った場合、その警告だけでは再署名の失敗の記録にならない' \
+  'コミットごとの表現不能理由（マージまたは親なし、workflow 変更、mode/type、空コミットなど）を特定する警告' \
+  '作者・committer の名義の食い違いを理由とする警告は、表現不能理由を特定していても、既定で進められる記録に含めない' \
+  '署名済みと署名なしの混在や範囲のつながりを理由に見送った警告は、そのコミット自体の表現不能理由を特定しない限り、既定で進められる記録に含めない'
 
 # 正本: 未署名コミットごとの署名状態・名義・対応する記録を、進める前の役割が照合する。
 check unsigned_verification .agents/skills/command-team/SKILL.md \
@@ -57,7 +64,12 @@ check unsigned_merge_boundaries .agents/skills/command-team/SKILL.md \
 # 参照側は正本を指し、独自の範囲を広げない。
 check unsigned_reference_implement .agents/skills/implement-issue/SKILL.md \
   '未署名コミットの既定の扱いは skill `command-team` の「マージ」が正本' \
-  'レビューを委託する前に、skill `command-team` の「マージ」の「未署名コミットと nit の既定の扱い」の照合を行う'
+  'レビューを委託する前に、skill `command-team` の「マージ」の「未署名コミットと nit の既定の扱い」の照合を行う' \
+  'Draft の解除の直前に、skill `command-team` の「マージ」の「未署名コミットと nit の既定の扱い」の照合を行う' \
+  'コミットの SHA、GitHub の署名状態、作者・committer、見つからなかった記録'
+check unsigned_reference_spec docs/superpowers/specs/agent-team.md \
+  'Draft を解除する直前には、skill `implement-issue` の手順 9 に従って未署名コミットの照合を行う' \
+  '対象外または確認不能なら Draft を解除せず hatai に戻す'
 check unsigned_reference_runbook docs/agents/grokbot-runbook.md \
   '未署名コミットの既定の扱いは skill `command-team` の「マージ」が正本' \
   'レビュースレッドを立てる前に、対象 PR の未署名コミットについて skill `command-team` の「マージ」の「未署名コミットと nit の既定の扱い」の照合を行い、対象外または確認不能なら委託記録もスレッドも残さず hatai に戻す' \
@@ -65,7 +77,10 @@ check unsigned_reference_runbook docs/agents/grokbot-runbook.md \
 
 # 運用の決定にも同じ境界を残す。
 check unsigned_decision docs/agents/decisions.md \
-  '再署名の失敗の記録が無い実装コミットや名義の食い違うコミットは hatai の判断に戻す' \
+  'これらのどちらの記録も無い実装コミットや名義の食い違うコミットは hatai の判断に戻す' \
+  '警告で見送っただけでは再署名の失敗の記録にせず' \
+  'コミットごとの表現不能理由を特定する警告だけを API 表現限界の記録の根拠にする' \
+  '作者・committer の名義の食い違いを理由とする警告は、表現不能理由を特定していても、既定で進められる記録に含めない' \
   'admin マージの対象（3 つ）は広げない' \
   'Trunk が拒否したときだけ止めて hatai に判断を戻す'
 
