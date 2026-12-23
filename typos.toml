@@ -7,7 +7,7 @@
 [files]
 # 外部管理のベンダー込みスキルと、テンプレートを写した wizard は検査対象外。
 # .agents/skills/ と .claude/skills/ は skills-lock.json がハッシュ込みで
-# 外部リポジトリ（actionbook/rust-skills・penpot/penpot-ai-kit）から固定する内容で、
+# 外部リポジトリ（actionbook/rust-skills 等）から固定する内容で、
 # 手元で直すとハッシュ不一致になり、更新時に上書きされるため。
 # scripts/setup/agent-accounts.sh の前半は wizard skill のテンプレートをそのまま写したライブラリで、
 # 手で直さない（コメントの "NAMEs" が誤検出される）。
