@@ -48,11 +48,3 @@ regexes = [
   '''^675aa8ac486490744fed2aa98e89bda05f39f6d274edb870f6f4053e7211f842$''',
   '''^b4f0fcab9a1219d7cf8349facbb42b40a953a06b521b37ed607ccb111202c078$''',
 ]
-
-# RFC 6455 の 1.3 節の例のハンドシェイクの Sec-WebSocket-Key（例の固定値）。秘密ではない。
-[[allowlists]]
-description = "websocket-engineer スキルの RFC 6455 の例の Sec-WebSocket-Key"
-targetRules = ["generic-api-key"]
-condition = "AND"
-paths = ['''^\.agents/skills/websocket-engineer/references/protocol\.md$''']
-regexes = ['''^x3JJHMbDL1EzLkh9GBhXDw==$''']
