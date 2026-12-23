@@ -8,6 +8,7 @@
 #   scripts/agent-gh dev issue rewrite <番号> --body-file <path|-> --comment-file <path|->   Issue の本文を書き換え、読み直して
 #       渡した本文と同じことを確かめてからコメントを付ける（#810）
 #   scripts/agent-gh -h | --help               使い方を標準出力に出して終了コード 0（fnox も gh も呼ばない）
+# 役割別の引数検証ライブラリ agent-gh-role-{qa,dev,review}.sh は scripts/agent-gh と同じディレクトリに置く（別ディレクトリからの symlink 呼び出しは非対応）。
 # dev の git push は、push するコミットの名義が pelway-dev[bot] でなければ止める（#613。一時ディレクトリの pre-push フック。review では git は使えない）。
 # dev 役の git push は、同じフックの中で Git が送るブランチの更新ごとに差分を scripts/pr-size.sh で測り、上限（追加 800 行・
 # 削除 2000 行）を超えたら常に止める（#642・#1273。scripts/agent-gh-pr-size-gate）。GitHub の承認状態は照会しない。
@@ -168,18 +169,6 @@ run_gh() {
   set -e
   return "${st[0]}"
 }
-
-# 役割別の引数検証ライブラリ（scripts/agent-gh-role-{qa,dev,review}.sh）を読み込む。
-# 1 つでも欠けるか失敗したら fail-closed で終了コード 2 にする。
-agent_gh_scripts_dir="$(CDPATH='' cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-for _role_lib in agent-gh-role-qa.sh agent-gh-role-dev.sh agent-gh-role-review.sh; do
-  # shellcheck source=/dev/null
-  source "$agent_gh_scripts_dir/$_role_lib" || {
-    echo "agent-gh: 役割別ライブラリを読めません: $_role_lib" >&2
-    exit 2
-  }
-done
-unset _role_lib
 
 # 引数（役割の後）が dev issue rewrite の形（`issue rewrite ...`）で始まるか。
 is_issue_rewrite() { [[ "${1:-}" == issue && "${2:-}" == rewrite ]]; }
@@ -593,6 +582,21 @@ done
 
 # dev issue rewrite は、引数と入力ファイルをトークン発行の前に確かめる（qa_check_args と同じ）。
 # dev のほかの gh 経路も、トークン発行の前に許可リストで確かめる。git 経路は別の許可リストがある。
+# --help / usage を builtin のみで動くよう保つため、役割別ライブラリは role 確定後に読み込む。
+case "$role" in
+  dev|review|qa)
+    agent_gh_scripts_dir="$(CDPATH='' cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+    for _role_lib in agent-gh-role-qa.sh agent-gh-role-dev.sh agent-gh-role-review.sh; do
+      # shellcheck source=/dev/null
+      source "$agent_gh_scripts_dir/$_role_lib" || {
+        echo "agent-gh: 役割別ライブラリを読めません: $_role_lib" >&2
+        exit 2
+      }
+    done
+    unset _role_lib
+    ;;
+esac
+
 if [[ "$role" == dev ]]; then
   if is_issue_rewrite "$@"; then
     issue_rewrite_check_args "$@"
