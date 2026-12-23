@@ -42,6 +42,8 @@ check_js gateway_only "$(plan_files --file "$p_glib")" \
   'd.mode==="targeted" && JSON.stringify(d.rust_crates)==="[\"pelway-gateway\"]"'
 check_js markdown_check_script "$(plan_files --file "$p_mdcheck")" \
   'd.mode==="targeted" && JSON.stringify(d.rust_crates)==="[\"pelway-dev-markdown-check\"]" && d.script_tests.includes("scripts/tests/review-delegation-docs.test.sh")'
+check_js markdown_check_mixed_cargo "$(plan_files --file "$p_mdcheck" --file Cargo.toml)" \
+  'd.mode==="targeted" && d.rust_all && d.script_tests.includes("scripts/tests/review-delegation-docs.test.sh")'
 check_js client_ipc "$(plan_files --file "$p_ipc")" \
   'd.mode==="targeted" && d.client_verify && !d.rust_fmt && d.rust_crates.length===0 && d.script_tests.includes("scripts/tests/repo-doc-invariants.test.sh")'
 check_js script_1hop "$(plan_files --file "$p_alert")" \

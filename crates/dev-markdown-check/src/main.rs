@@ -23,7 +23,72 @@ struct HeadingInProgress {
     text: String,
 }
 
-fn scan_markdown(input: &str) -> (Vec<Heading>, Vec<(usize, usize)>) {
+#[derive(Debug, Default)]
+struct HtmlScan {
+    in_comment: bool,
+    h2: bool,
+    table: bool,
+}
+
+fn tag_boundary(bytes: &[u8], index: usize) -> bool {
+    matches!(
+        bytes.get(index).copied(),
+        None | Some(b' ' | b'\t' | b'\r' | b'\n' | b'\x0c' | b'/' | b'>')
+    )
+}
+
+fn tag_at(bytes: &[u8], index: usize, name: &str) -> bool {
+    if bytes.get(index) != Some(&b'<') {
+        return false;
+    }
+    let name_start = index + 1;
+    let name_end = name_start + name.len();
+    bytes.get(name_start..name_end) == Some(name.as_bytes()) && tag_boundary(bytes, name_end)
+}
+
+impl HtmlScan {
+    fn scan(&mut self, text: &str) {
+        let lower = text.to_ascii_lowercase();
+        let bytes = lower.as_bytes();
+        let mut index = 0;
+        while index < bytes.len() {
+            if self.in_comment {
+                if bytes[index..].starts_with(b"-->") || bytes[index..].starts_with(b"--!>") {
+                    self.in_comment = false;
+                    index += if bytes[index..].starts_with(b"-->") {
+                        3
+                    } else {
+                        4
+                    };
+                } else {
+                    index += 1;
+                }
+                continue;
+            }
+            if bytes[index..].starts_with(b"<!--") {
+                self.in_comment = true;
+                index += 4;
+                if bytes[index..].starts_with(b">") {
+                    self.in_comment = false;
+                    index += 1;
+                } else if bytes[index..].starts_with(b"->") {
+                    self.in_comment = false;
+                    index += 2;
+                }
+                continue;
+            }
+            if tag_at(bytes, index, "h2") {
+                self.h2 = true;
+            }
+            if tag_at(bytes, index, "table") {
+                self.table = true;
+            }
+            index += 1;
+        }
+    }
+}
+
+fn scan_markdown(input: &str) -> (Vec<Heading>, Vec<(usize, usize)>, HtmlScan) {
     let mut options = Options::empty();
     options.insert(Options::ENABLE_TABLES);
 
@@ -31,6 +96,7 @@ fn scan_markdown(input: &str) -> (Vec<Heading>, Vec<(usize, usize)>) {
     let mut headings = Vec::new();
     let mut tables = Vec::new();
     let mut current_heading: Option<HeadingInProgress> = None;
+    let mut html_scan = HtmlScan::default();
 
     for (event, range) in Parser::new_ext(input, options).into_offset_iter() {
         match event {
@@ -65,6 +131,9 @@ fn scan_markdown(input: &str) -> (Vec<Heading>, Vec<(usize, usize)>) {
             Event::End(_) => {
                 stack.pop();
             }
+            Event::Html(text) | Event::InlineHtml(text) => {
+                html_scan.scan(text.as_ref());
+            }
             Event::Text(text) | Event::Code(text) => {
                 if let Some(heading) = &mut current_heading {
                     heading.text.push_str(&text);
@@ -79,7 +148,7 @@ fn scan_markdown(input: &str) -> (Vec<Heading>, Vec<(usize, usize)>) {
         }
     }
 
-    (headings, tables)
+    (headings, tables, html_scan)
 }
 
 fn canonical_atx_heading(raw: &str) -> bool {
@@ -234,7 +303,7 @@ fn extract_section<'a>(input: &'a str, heading_text: &str) -> Result<&'a str, &'
     if input.contains('\r') {
         return Err("input contains CR line endings");
     }
-    let (headings, _) = scan_markdown(input);
+    let (headings, _, _) = scan_markdown(input);
     let targets = headings
         .iter()
         .filter(|heading| {
@@ -260,7 +329,10 @@ fn validate(input: &str) -> Result<Vec<String>, &'static str> {
         return Err("input contains CR line endings");
     }
 
-    let (headings, tables) = scan_markdown(input);
+    let (headings, tables, html_scan) = scan_markdown(input);
+    if html_scan.h2 || html_scan.table {
+        return Err("input contains a live HTML h2 or table");
+    }
     let targets = headings
         .iter()
         .filter(|heading| {
@@ -332,7 +404,7 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::{
-        HEADING_TEXT, canonical_atx_heading, table_preceded_by_blank_line, valid_body_row,
+        HEADING_TEXT, HtmlScan, canonical_atx_heading, table_preceded_by_blank_line, valid_body_row,
     };
 
     #[test]
@@ -356,6 +428,24 @@ mod tests {
             "## heading\n".len(),
             "## heading\n".len()
         ));
+    }
+
+    #[test]
+    fn html_scan_ignores_comments_but_finds_live_tags() {
+        let mut scan = HtmlScan::default();
+        scan.scan("<!-- <h2>comment</h2><table></table> -->");
+        assert!(!scan.h2 && !scan.table);
+        scan.scan("<H2\x0c>live</H2><TABLE>");
+        assert!(scan.h2 && scan.table);
+    }
+
+    #[test]
+    fn html_scan_follows_incorrect_or_abrupt_comment_closes() {
+        for input in ["<!--><h2>", "<!---><h2>", "<!-- hidden --!><h2>"] {
+            let mut scan = HtmlScan::default();
+            scan.scan(input);
+            assert!(scan.h2, "{input}");
+        }
     }
 
     #[test]

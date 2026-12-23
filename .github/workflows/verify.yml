@@ -449,8 +449,8 @@ jobs:
   #   - cargo のキャッシュ（actions/cache）は復元しない。cargo を使うテストは
   #     scripts/tests/contract-typegen.test.sh（pelway-contract をビルドする）と
   #     scripts/tests/review-delegation-docs.test.sh（pelway-dev-markdown-check をビルドする）で、
-  #     依存ツリーはどちらも小さい。3 分割では cargo のジョブ（test）が律速になるため、このビルドは
-  #     待ち時間に影響しない。
+  #     依存ツリーはどちらも小さい。3 分割の配線では、この 2 つのビルドを含むシャードの
+  #     ジョブだけが対象クレートとその依存をコンパイルする。
   #   - 3 ジョブのステップは同じ形で、違うのは --shard <m>/3 の <m> だけ。配線は
   #     scripts/tests/verify-trigger.test.sh が固定する。
   script-test-1:
