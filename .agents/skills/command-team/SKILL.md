@@ -141,13 +141,28 @@ Issue を割り当てる直前に、runbook の「割り当て・停止・再開
 
 runbook と仕様の `round`（スレッドの実行回数）は、誤判定や再起動による再開でも増える。指揮役は `round` を目安にとどめ、effort の引き上げは上の表の「修正の指示の回数」で判断する。ここで数える「修正の指示の回数」と、実装側がラウンドサマリーの履歴から続けるレビューのラウンド（下の「レビューのラウンド」）は別の数え方である。
 
+### 変更の段階
+
+PR ごとに変更の段階を 1 つ決め、レビュー担当・QA・ラウンドの上限をその段階に合わせる。この節が段階の正本である。
+
+| 段階 | 当てはまる変更 | レビュー担当 | QA | ラウンドの上限 |
+|---|---|---|---|---|
+| 軽 | 文書・スキルの文言・作業記録・文言の試験（`*-docs.test.sh`）だけ。レビュー・QA・マージの手順を定める文書（一覧は判定スクリプト）と、ほかの試験は除く | 「レビュー担当と effort」の「通常」の 1 名（抜き取りは付けない） | 不要 | 2 |
+| 標準 | 軽にも重にも当たらない変更 | 「通常」の 1 名と、当たる番号では抜き取り | 要る | 3 |
+| 重 | 認証・認可・権限・承認、秘密情報、外部通信・sandbox、テナント分離、DB、監査、`unsafe`、`.github/`、`scripts/agent-gh`、`AGENTS.md`、`agent-team.policy.toml` の変更。文書でも、権限・承認・レビューや QA の要否・マージの条件・止まる条件・sandbox・秘密の扱いの意味を変えるもの | `high_risk` の使えるもの全て | 要る | 6 |
+
+- 決め方: 承認済み main の版の `.agents/skills/review-pr/high-risk-triggers --tier` に変更ファイルの全件（rename 前のパスを含む。`pulls/<M>/files` を `--paginate` で読む）を渡し、出た段階を下限とする。そのうえで差分の内容が重の行に当たれば重に上げる。迷うものは上の段階にする。スクリプトの結果より下げない。
+- 実装担当は委託の前に決め、レビュー担当は自分で決め直してレビュー本文の `Tier:` の行に書く。食い違えば高い方を使い、足りないレビュー担当を同じ head に追加で委託する。段階は PR の途中で下げない。
+- 軽の PR では、止まらずに終わるなら実装者メモも要らない（skill `implement-issue` の手順 5）。
+- QA を省けるのは、現在の head のスクリプトの結果が `tier=light` で、現在の head への有効な Approve のすべての本文が `Tier: light` の PR だけである。指揮役がキュー投入の前に両方を確かめる。どちらかを確かめられない PR と、fleet 外の作成者の PR には QA が要る。
+
 ### レビュー担当と effort
 
 | 条件 | レビュー担当（`[developers.<login>.priority.review]` の対応するキーの並びと `[agents.<担当>]` の登録情報。優先順位の並び・使える担当・モデルは委託・起動のたびに共有ポリシーとマシン設定を合成した結果（`scripts/agent-team-config effective <login>`。土台は main の承認済みの版の `agent-team.policy.toml`、マシン設定とスクリプトは本体の checkout の版で、skill `coordinate-review` の「レビュー委託の形式」と同じ読み方）から読み、`review_instance`（`instance.review`）・`effort_option`（`effort.option`）は main の承認済みの版の `agent-team.policy.toml` から読み（承認の必須条件は toml には無いため「マージ」の決まりを使い）、読めなければ委託・起動を止める。読んだ `[agents.<担当>].review_instance` が main の最新の版の `docs/dev-environment.md`（読めなければ委託・起動を止める）の「レビュー担当の Codex」「レビュー担当の Claude」「レビュー担当の Devin CLI」の節が名指すインスタンスと一致しなければ、委託・起動を止める） |
 |---|---|
 | 通常 | `normal` の先頭から PR 番号の偶奇で交互（偶数は先頭、奇数は次）。使えない担当（下の確認ゲート）の番では `normal` の先頭の担当に回す |
-| 高リスク: `unsafe`、セキュリティの境界（認証・権限・承認・秘密情報・ネットワーク）、`.github/workflows/` の変更、`agent-team.policy.toml` の変更、pr-size の追加行が 400 を超える | `high_risk` の使えるもの全て |
-| 抜き取り | PR 番号を 4 で割った余りが 0 の通常の PR には `sampling` の担当も付ける（ほかのレビュー担当の見落とし率の測定のため） |
+| 高リスク: 「変更の段階」が重 | `high_risk` の使えるもの全て |
+| 抜き取り | PR 番号を 4 で割った余りが 0 の標準の PR には `sampling` の担当も付ける（ほかのレビュー担当の見落とし率の測定のため） |
 
 #### 主担当の継続（Issue #1028 の試行）
 
@@ -161,7 +176,7 @@ runbook と仕様の `round`（スレッドの実行回数）は、誤判定や�
 #### 委託の実施と環境の確認
 
 - この表の適用は指揮役だけでなく実装担当も行う。実装担当はこの表でレビュー委託（`delegate_task`）の担当と effort を決め、Assigned 行に写す（skill `implement-issue` の手順 8）。通常と抜き取りの判定は PR 番号だけで決まり、割り当ての記録への記入は不要（実装担当の分は省く。指揮役が立てた分だけ記録する）
-- レビューを `delegate_task` で委託するとき（実装担当の手順 8、指揮役が実装担当の代わりに委託するとき。指揮役は委託元の worktree が `main` のコミットにあることを確かめる。指揮役自身の PR・fleet 外の作成者の PR・外部投入のレビュースレッドは委託せず、runbook の「レビューを始める」で立てる）は、呼び出し形式、レビュー専用インスタンスの照合、開始時の設定チェック、委託・遅延実行タスクの陳腐化ガード、委託先の worktree に手順書が無いときの取得、委託記録と `run=` の対応付けを skill `coordinate-review` に従って行う。担当と effort はこの節の表で決める。
+- レビューを `delegate_task` で委託するとき（実装担当の手順 8、指揮役が実装担当の代わりに委託するとき。指揮役は委託元の worktree が `main` のコミットにあることを確かめる。指揮役自身の PR・fleet 外の作成者の PR・外部投入のレビュースレッドは委託せず、runbook の「レビューを始める」で立てる）は、呼び出し形式、レビュー専用インスタンスの照合、開始時の設定チェック、委託・遅延実行タスクの陳腐化ガード、委託先の worktree に手順書が無いときの取得、委託記録と `run=` の対応付けを skill `coordinate-review` に従って行う。レビュー専用インスタンスの実値が一致しなければ、委託・起動しない。手順書をどちらの版でも取得できなければ、推測で補わず、取得できなかったパスとエラーを返答に書いて止まる。担当と effort はこの節の表で決める。
 - 開始時の設定チェックに失敗したレビュー（`verdict: failed` で `error:` が `設定の不備:` で始まるもの）は結果を採用せず、立て直さず、人間に知らせる（`docs/agents/grokbot-runbook.md` の「レビューの verdict ごとの対応」の `failed` の行）。投稿済みのレビューの数え方は下の「hatai のレビューの扱い」の「有効な Approve」が正本である。
 - Devin CLI が実装した PR には Devin CLI のレビューを付けない。通常の番が Devin CLI でも `normal` の並びで Devin CLI 以外の先頭の担当に回し、高リスクの PR でも `high_risk` から Devin CLI を外す。
 - Devin CLI のレビュー担当は確認済み。確認記録と運用条件は `docs/dev-environment.md`「レビュー担当の Devin CLI」。記録が消えた場合や運用条件（runtimeMode `approval-required`、モデル固定、専用設定ルート）を満たせない場合は、Devin CLI を使わず、通常は Codex、高リスクは Codex と Claude で回す。
@@ -190,8 +205,8 @@ runbook と仕様の `round`（スレッドの実行回数）は、誤判定や�
 
 レビュー指摘の粒度と対象の正本は `docs/superpowers/specs/agent-team.md` の「レビュー指摘の作法」とする。ラウンドの長期化を切り分けるときは、その節に照らして、パターンに束ねられていない指摘の反復・解決済みの再指摘・既存問題を PR の must-fix にしたことを、未解消の must-fix と分ける。nit の分類と処理はここで再定義しない。
 
-- 同じ head は 1 ラウンドに数える。ただし、反論だけで直すものが無い round（skill `implement-issue` の手順 9「Request changes のとき」）では、implementer-record コメントと `[rebuttal]` の反論コメントを残して同じ head のレビューを再委託したとき、その再委託のレビューは新しいラウンドに数える。コンフリクトの解消を含まない main の取り込みだけで head が変わっても、新しいラウンドにしない。
-- 3 回目以降の must-fix は領域で決める。次に当たる指摘は、何回目でも must-fix に残す:
+- 同じ head は 1 ラウンドに数える。ただし、反論だけで直すものが無い round（skill `implement-issue` の手順 9「Request changes のとき」）では、`[rebuttal]` の反論コメントを残して同じ head のレビューを再委託したとき、その再委託のレビューは新しいラウンドに数える。main の取り込みだけで head が変わったときは、衝突の解消があっても新しいラウンドにしない（「main の取り込みのあとの確認」）。
+- 分類を始めるラウンド（軽は 2 回目、標準と重は 3 回目）以降の must-fix は領域で決める。受け入れ条件の未達、必須チェックの失敗、次の領域に当たる指摘は、何回目でも must-fix に残す:
   - 認可・読める人の規則・取り消し
   - 秘密と認証情報
   - データの境界（コアの処理と保存は国内だけ、接続しただけでは送らない）
@@ -206,12 +221,23 @@ runbook と仕様の `round`（スレッドの実行回数）は、誤判定や�
 - 仕様の穴（拒否リストや検知の規則から抜け道が出続けるもの）は仕様に戻し、ラウンドを 1 から数え直す。hatai の OK なしの数え直しは 1 回まで。
 - ラウンドを数え直しても、round 4 到達の記録は残す。round 4 以降に達したかは、現在のラウンド数ではなく、連続したラウンドサマリーの履歴に残る最大の `<R>` で判定する。最大が 4 以上なら、後で 1 から数え直しても round 4 以降に達した PR のままとする。履歴は、1 から最大 `<R>` までの各番号が少なくとも 1 件あるときだけ連続とする（同じ番号が複数あるのは同じラウンドの再対応として許す）。ラウンドサマリーは round 4 到達の記録にも使うので、実装担当の PR では skill `implement-issue`、実装担当のいない PR では runbook のとおり、止まる経路も含めて各ラウンドの結果への対応のたびに残す。履歴を読めない・編集されたサマリーがある・番号の欠けがあるときは round 数を確かめられないので、キュー投入の対象外と判断せず `needs-human` で人間に確かめる。
 - 人の作業待ちの項目は、その間は合格ではなく未検証として扱い、担当・期限・sha を記録する。ラウンドには数えない。
-- must-fix が残ったままマージしない。ラウンドの回数では止めず、must-fix が残る限り修正と再レビューを続ける。round 4 以降に進むこと自体に hatai の例外の判断は要らない。
+- must-fix が残ったままマージしない。ラウンドサマリーの履歴の最大の `<R>` が「変更の段階」の上限（軽 2・標準 3・重 6）に達し、そのラウンドの結果が request-changes なら、次の修正に入らずに止まり、残った must-fix の一覧と head の SHA を Issue に書いて hatai の判断（修正を続ける・別 Issue に回す・分割する・閉じる）を待つ。上限までの修正と再レビューに hatai の判断は要らない。
 - round 4 以降のレビューでセキュリティ領域（上のリスト）の must-fix が出たら、そのラウンドのサマリーを PR に残してから止めて、hatai の判断に戻す。`must-fix:` には未対応のまま止まる旨を書く。must-fix の一覧と止まった head の sha を Issue に書く。手元にすでに修正があれば、worktree に置いたまま push も削除もしない。止まっている間は、指揮役も修正を中継しない。
 - 修正の継続に force push か PR のマージが必要なとき、または `pelway-dev` に Workflows 権限が無いのに `.github/workflows/` の push が必要なときは、回数とは別に hatai の判断を待つ。
 - 判定が割れたときは「レビュー担当と effort」のとおり修正側（request-changes）を優先する。セキュリティの指摘は特に修正側を優先する。ただし round 4 以降のレビューで request-changes 側にセキュリティ領域の must-fix があるときは、修正に進まず、そのラウンドのサマリーを PR に残してから上の停止条件に従って hatai の判断に戻す。
 - `--no-verify` は使わない（commit のフックを止めない）。
 - 見張り（conductor-watch）は、別 Issue に回した件数を数える。QA があとで抜き出して確かめる。
+
+### main の取り込みのあとの確認
+
+レビュー済みの head のあとに入ったのが main の取り込みだけなら、レビューと QA は最初からやり直さず、変わったところだけを確かめる。Approve と QA の合格が新しい head に要ることは変わらない。この節が正本で、fleet 外の作成者の PR には使わない。
+
+- 当てはまる条件: `<前の sha>`（レビューでは前のレビューの `Reviewed:`、QA では前の合格の `sha:`）から後の、main に無いコミットが merge コミットだけである（`git rev-list --no-merges <前の sha>..<head> ^origin/main` が 0 件）。実装のコミットが 1 件でもあれば通常の再レビューにする。
+- 手の変更の有無: `git rev-list --merges <前の sha>..<head> ^origin/main` の各コミットで `git show --remerge-diff --format= <merge の sha>` を読む。出力が空なら自動の取り込みで、空でなければ、出たところが衝突の解消など手で変えた箇所である。
+- レビュー: 前と同じ担当に、effort を上げずに再委託する。担当は PR の変更が変わったファイルだけを見る（見つけ方は skill `review-pr` の「2 回目以降の round」）。変わっていなければ、前の判定を新しい head に出す。
+- QA: 必須チェックを新しい SHA の run で確かめ、受け入れ条件は手で変えた箇所が関わるものだけを確かめ直す。残りは前の合格を引き継ぐ（`docs/agents/qa-checklist.md` の「main の取り込みのあとの QA」）。
+- ラウンド: 数えない。ラウンドサマリーの `<R>` も前と同じ値を使う。このレビューが request-changes なら、その修正のレビューから新しいラウンドに数える。
+- 未署名の merge コミット: main の取り込みの merge コミットは GitHub の API で作り直せず、未署名のまま残る。作成者と committer が `pelway-dev[bot]` か hatai なら、コミットごとの記録も hatai への確認も無しで、レビュー・Ready 化・QA・キュー投入に進める。実装コミットの未署名はこれに含めない。admin マージの対象は広げない。Trunk が未署名を理由に拒否したら、その PR を止めて `needs-human` で hatai に知らせる。
 
 ### レビュースレッドの settle
 
@@ -247,7 +273,7 @@ hatai へのレビュー依頼（「hatai 待ち」の定型コメント・終�
 
 PR Steward は、有効な Approve が付いた PR をマージまで運ぶ役割である。担い手は指揮役と見張り（conductor-watch）で、新しい bot は作らない。見張りは PR・CI の変化を検知して指揮役へ渡し、Trunk の投入状態は指揮役が PR 上で確認する。見張りの Trunk 対応は Issue #1100 に委ねる。指揮役は通知と巡回で次の手配を行う。
 
-- コンフリクト解消の手配: `CONFLICTING` の PR と、Trunk Merge Queue で進めない PR への対応は、「マージ」の投入後の確認に従って実装担当または手当スレッドに main の取り込みと衝突解消を指示する。Trunk の競合時の通知はこのリポジトリでは未確認のままにする。解消後の head は変更として扱い、「マージ」の条件どおりレビューと QA をやり直す。
+- コンフリクト解消の手配: `CONFLICTING` の PR と、Trunk Merge Queue で進めない PR への対応は、「マージ」の投入後の確認に従って実装担当または手当スレッドに main の取り込みと衝突解消を指示する。Trunk の競合時の通知はこのリポジトリでは未確認のままにする。解消後の head のレビューと QA は「main の取り込みのあとの確認」の範囲で行う。
 - CI 失敗の切り分けと再依頼: `verify` の失敗を、PR の変更に起因する失敗・インフラの失敗・main の劣化に分ける。PR に起因する失敗は実装担当へ修正を再依頼し、インフラ失敗の証拠が確かなときだけ Actions の再実行を手配する。切り分けの基準は skill `pr-watch` の「失敗のトリアージ」に従う。
 - main が壊れたら待って再開: 失敗の原因が main の劣化なら、その PR への修正依頼や Actions の再実行を繰り返さず、runbook の `nightly` の行に従って main の修復の手配を先に進める。ただし、main 側で何が壊れたかが未解明なら、その行で直接 Issue を起票せず、「調査（入口B）」（`docs/agents/command-team-details.md`）に回す。main の検査が通る状態に戻ったら、待たせていた PR のブランチ最新化・必須チェック・レビューと QA の要否を「マージ」の条件で確かめて再開する。
 
@@ -267,16 +293,14 @@ PR Steward は、有効な Approve が付いた PR をマージまで運ぶ役�
 - fleet 外の作成者の PR では、キュー投入の前に hatai の承認を要するかの hatai の決定を確認できること。要否は hatai が決める。決定として数えるのは、main の承認済みの版の `docs/agents/decisions.md` に ID `external-pr-automerge-approval` の行があり `required=yes` か `required=no` のどちらか一方が読めるもの、および対象 PR のコメントで、作成者が `hatai`・未編集（`created_at` と `updated_at` が同じ）・本文先頭が `<!-- external-pr-automerge-approval required=yes -->` または `<!-- external-pr-automerge-approval required=no -->` のものだけである。PR の本文、fleet 外の作成者やほかの名義のコメント、編集されたコメントは数えない。有効な PR コメントが複数ある、main の決定と PR コメントが食い違う、値が読めない、またはどちらにも決定が無いときは、決定を確認できないとする。`required=yes` のときは、`commit_id` が現在の head の `hatai` の `APPROVED` レビュー（dismiss されていないもの）を確かめてから投入する。`required=no` のときは追加の承認なしでほかの条件を確かめる。決定を確認できないときはキューに投入せず、人間に確かめる。QA・認可の再確認・hatai の承認は指揮役がキューに投入するときの条件であって、書き込み権限を持つ作成者本人が自分でマージしたり `/trunk merge` でキューに投入したりすることは止めない。つまり、認可済みの作成者は fleet のレビュー・QA・承認ゲートを通らずに main へ入れうる。`[external_participants]` に名義を足す決定には、この残るリスクに対して GitHub 側で強制する方法（マージできる人の制限、QA や hatai の承認を必須にする設定など）を hatai が選ぶか、この残るリスクを hatai が受け入れるかのどちらかを含め、追加する login・どちらの一覧か・残るリスクへの選択は `agent-team.policy.toml` が定める hatai の未編集の決定コメントに結び付ける
 - fleet 外の作成者の PR では、初回の投入と再投入の直前に、`docs/agents/command-team-details.md` の「fleet 外の作成者の PR」の 6 のとおり認可条件を確かめ直していること
 - `agent-team.policy.toml` の `[external_participants]` を変える PR では、名義の追加の根拠を指揮役が確かめる。その変更を求める Issue は、PR の `closingIssuesReferences` のうち `repository.owner.login` が `hatai`、`repository.name` が `Pelway` のものがちょうど 1 件に決まること。1 件に決まらなければ根拠を確かめられないとする。PR の差分で新しく入る login（base 側に無く head 側にある login）、または base と head で所属する一覧が変わる login ごとに、対象 PR `<M>` のコメントで、本文先頭が `<!-- external-participants-add login=<その login> list=<collaborators|platform_identities> -->` の形で、2 行目が `residual-risk: accept` または `residual-risk: github-control <GitHub 側で強制する方法>` の、作成者が `hatai` で未編集（`created_at` と `updated_at` が同じ）のコメントを集め、そのうち時点条件に合うものがちょうど 1 件あることを確かめる。コメントは `scripts/agent-gh dev api --paginate repos/hatai/Pelway/issues/<M>/comments --jq '.[] | select(.user.login == "hatai" and .created_at == .updated_at) | {id,body,created_at}'` で確かめる。対象 Issue `<N>` のコメントやほかの PR のコメントは使わない。追加する login、どちらの一覧か、残るリスクへの選択はこのコメントからだけ読み、その login の head 側の所属一覧が、そのコメントの list とちょうど一致することを確かめる。時点条件では、その login を main で最後に取り消した時点より後に作られたものだけを数え、時点を確かめられないときは根拠を確かめられないとする。取り消し時点と同時刻のものは数えない。最新の取り消しと時点の確かめ方は `agent-team.policy.toml` の `[external_participants]` の規定に従う。対象 Issue に現在 `ready-for-agent` のラベルがあることを確かめる。ラベルの確認には `scripts/agent-gh dev issue view <N> --json labels --jq '[.labels[].name]'` を使う。ラベルは hatai がその Issue を受け入れた証拠にとどめ、Issue 本文やラベルの timeline を決定の内容には使わない。編集されたコメントとほかの名義のコメントも使わない。有効なコメントが無い・2 件以上ある・対象 Issue に `ready-for-agent` が無い・login や list が PR の追加・置換分と一致しない・2 行目に残るリスクへの選択が読めないときは、根拠を確かめられないとする。login を削るだけで、新しい login を足さず残る login の所属一覧も変えない変更は、認可を狭める取り消しなのでこの決定コメントを要しない。根拠を確かめられないときはキューに投入せず、人間に確かめる
-- その Approve のレビューの nit に行頭が `[文書のずれ]` のものが残っていないこと（残っていれば実装担当に直させる。skill `implement-issue` の手順 9「Approve のとき」）
 - 必須チェック（`mise run verify` と `pr-size`）が通っている
 - Draft ではなく、タイトルに `WIP:` がない
-- 現在の head と同じ SHA の QA の合格コメントがある（QA 合格コメントの形と数え方は `docs/agents/qa-checklist.md` の「合格として数えるもの」が正本。この節の末尾も見る）。SHA が head と違う合格・`pelway-qa` 名義でない合格・編集された合格・`run:` の無い合格は数えない。QA が確かめるまでは合格として扱わない
-- Approve と QA 合格のあとに許すのは、コンフリクトの解消を含まない main の取り込みだけ。指揮役は、取り込みのコミットに main 以外の差分がないことを確かめてから投入する（`git rev-list <Approve した sha>..<head> --no-merges ^origin/main` が 0 件。それ以外のコミットがあればレビューと QA をやり直す）
-- コンフリクトを解消したときは変更として扱い、新しい head でレビューと QA をやり直す
+- 現在の head と同じ SHA の QA の合格コメントがある。「変更の段階」の条件で QA を省ける軽の PR では、合格コメントの代わりにその条件を確かめる（QA 合格コメントの形と数え方は `docs/agents/qa-checklist.md` の「合格として数えるもの」が正本。この節の末尾も見る）。SHA が head と違う合格・`pelway-qa` 名義でない合格・編集された合格・`run:` の無い合格は数えない。QA が確かめるまでは合格として扱わない
+- Approve か QA 合格のあとに head が動いたときは、新しい head への Approve と QA 合格（QA を省ける PR では Approve）がそろっている。main の取り込みだけで動いたときは「main の取り込みのあとの確認」の範囲で取り直し、それ以外のコミットがあればレビューと QA をやり直す
 
 admin マージの対象（マージを hatai の admin マージで行う。これ以外には広げない）:
 
-- round 4 以降に達した PR（レビューのラウンド。round 4 以降も修正と再レビューを続けるが、マージは hatai の admin マージで行う）
+- round 4 以降に達した PR（レビューのラウンド。上限の範囲で修正と再レビューを続けるが、マージは hatai の admin マージで行う）
 - `.github/` の下を変える PR
 - `fnox.toml` を変える PR
 
@@ -290,10 +314,10 @@ admin マージの対象（マージを hatai の admin マージで行う。こ
 投入したあと:
 
 - キューに入ったことは `trunk-io[bot]` のコメントで確かめる。実測では未承認のエラーコメント（`This bot has not been approved to submit a PR to the queue.`）だけを確認しており、承認済みの bot が投入に成功したときのコメントの文言は未確認である
-- マージされたことは、マージコミットの作者が `trunk-io[bot]` であることと、PR の `closed`・`merged: true` の通知で確かめる。マージの検知は notify-grokbot の `pull_request`（`merged: true`）の通知と巡回で行う。`trunk-io[bot]` のマージごとに、マージされた head と同じ SHA の `[trunk-merge-request]`（`pelway-dev[bot]` の未編集のコメント）があり、同じ head の投入が指揮役の巡回記録にあるか、hatai 本人の `/trunk merge` コメントか投入した旨の未編集のコメントがあることを確かめ、あわせてマージされた head に有効な Approve と必須チェックの通過と同じ SHA の QA 合格があり、admin マージの対象でなかったことを確かめる。外れるもの・確かめられないものは手順違反として hatai に報告する（Issue #1100 の検査が入るまでの手作業の照合）
+- マージされたことは、マージコミットの作者が `trunk-io[bot]` であることと、PR の `closed`・`merged: true` の通知で確かめる。マージの検知は notify-grokbot の `pull_request`（`merged: true`）の通知と巡回で行う。`trunk-io[bot]` のマージごとに、マージされた head と同じ SHA の `[trunk-merge-request]`（`pelway-dev[bot]` の未編集のコメント）があり、同じ head の投入が指揮役の巡回記録にあるか、hatai 本人の `/trunk merge` コメントか投入した旨の未編集のコメントがあることを確かめ、あわせてマージされた head に有効な Approve と必須チェックの通過と同じ SHA の QA 合格があり（QA を省ける軽の PR では「変更の段階」の条件を満たし）、admin マージの対象でなかったことを確かめる。外れるもの・確かめられないものは手順違反として hatai に報告する（Issue #1100 の検査が入るまでの手作業の照合）
 - 新しい push や Draft への戻しがあったら、または主 PR に未解消の `[review-invalid]` の記録か `needs-human` が付いたら、投入の条件が崩れたものとして hatai に報告する。`/trunk cancel` で取り消せるかは未決のため、指揮役は自分では取り消さない。条件が再び揃ったら（Approve と QA のやり直しを含む）投入し直す
 - main への追いつき方・競合時の通知・`/trunk cancel` の効果はこのリポジトリでは未確認である。未確認の動作を実測済みのように扱わない。Trunk の動作の公式文書: https://docs.trunk.io/merge-queue/using-the-queue/reference.md 、https://docs.trunk.io/merge-queue/getting-started.md 、https://docs.trunk.io/merge-queue/administration/advanced-settings.md
-- Trunk が競合や必須チェックで進めないまま PR が長時間 open のときは、実装担当に main の取り込みと衝突解消を頼み、hatai にも報告する。コンフリクトの解消を含む push ではレビューと QA をやり直す
+- Trunk が競合や必須チェックで進めないまま PR が長時間 open のときは、実装担当に main の取り込みと衝突解消を頼み、hatai にも報告する。解消後のレビューと QA は「main の取り込みのあとの確認」の範囲で行う
 - 複数の PR を投入してよい。投入の時点で各 PR が上の条件を満たしていることを確かめる。キューの順序と直列性は Trunk の公式文書に従う（上の URL）が、このリポジトリでの複数同時投入の実測は未確認である
 
 部屋や指揮役の報告と GitHub が食い違ったら GitHub を正とし、報告の値では動かない。指揮役は報告を GitHub の CI 結果・sha・PR の状態と突き合わせてから動く（runbook の「報告行の扱い」と同じ原則）。
@@ -344,7 +368,8 @@ runbook 7 の手順に従う。人間に上げる前に、手順 2 の「effort 
 - 書き込み先は両方のツールが読む場所だけ: `AGENTS.md`、`.agents/skills/`、`docs/`、`agent-team.policy.toml`、`agent-team.toml.example`。
 - `.claude/skills/<name>` は `.agents/skills/<name>` へのシンボリックリンクにする。変更したら `diff -r .claude/skills/<name> .agents/skills/<name>` の差分がゼロであることを確かめてから完了とする。
 - 変更は PR にして、レビュー担当のスレッドに回す。
-- キュレーションは候補の提案までとし、正本（AGENTS.md、スキル、runbook）を直接編集しない。正本の変更が要る候補はレビュー指摘由来の候補と同じ候補プールに入れ、詳細文書の「候補への事前承認と割り当て」で判定する。証拠条件を満たす自前スキルまたは `docs/agents/` の候補には hatai の事前承認として `ready-for-agent` を自動付与してよい。AGENTS.md の hard rules に触れる候補は対象外とし、自動付与は記録して週次報告し、2 週間以内の割り当てと効果測定後の停止判断を同じ節に従って行う
+- 候補の起票と `ready-for-agent` の自動付与の前に `bash scripts/ops-share` を実行し、`over=yes` か失敗なら止める（詳細文書の「運用改善の量」）。
+- キュレーションは候補の提案までとし、正本（AGENTS.md、スキル、runbook）を直接編集しない。正本の変更が要る候補はレビュー指摘由来の候補と同じ候補プールに入れ、詳細文書の「候補への事前承認と割り当て」で判定する。AGENTS.md の hard rules に触れる候補は、`ready-for-agent` の自動付与の対象外とする
 
 ## 5. 代行の開始と終了
 

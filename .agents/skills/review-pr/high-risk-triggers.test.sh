@@ -89,6 +89,32 @@ assert_eq "assigned_out" "$out" "trigger=assigned-security-yes target=assigned"
 bash "$HELPER" --unknown >/dev/null 2>&1; rc=$?
 assert_eq "bad_arg_rc" "$rc" "2"
 
+# 6. --tier: 変更の段階を 1 行で返す
+expect_tier() { # expect_tier <名前> <段階> <パス...>
+  local name="$1" want="$2" got rc
+  shift 2
+  got="$(printf '%s\n' "$@" | bash "$HELPER" --tier 2>&1)"; rc=$?
+  assert_eq "tier_${name}_rc" "$rc" "0"
+  assert_eq "tier_$name" "$got" "tier=$want"
+}
+expect_tier light light "docs/agents/reading.md" ".agents/skills/write-issue/SKILL.md" "scripts/tests/routine-safety-docs.test.sh"
+for p in .agents/skills/command-team/SKILL.md .agents/skills/coordinate-review/SKILL.md .agents/skills/review-pr/SKILL.md docs/agents/qa-checklist.md \
+  docs/superpowers/specs/agent-team.md scripts/tests/claude-review-gate.test.sh docs/tools/run.sh .agents/skills/x/helper; do
+  expect_tier "not_light:$p" standard "docs/prd.md" "$p"
+done
+expect_tier code standard "crates/pelway-client-core/src/lib.rs" "docs/prd.md"
+expect_tier script standard "scripts/conductor-watch.sh"
+expect_tier empty standard ""
+for p in AGENTS.md crates/x/AGENTS.md docs/agents/decisions.md .github/dependabot.yml agent-team.policy.toml \
+  scripts/agent-gh-role-qa.sh scripts/tests/agent-gh.test.sh scripts/tests/pr-size.test.sh fnox.toml \
+  crates/pelway-auth/README.md .agents/skills/review-pr/high-risk-triggers.test.sh '"docs/\346\227\245.md"'; do
+  expect_tier "heavy:$p" heavy "docs/prd.md" "$p"
+done
+out="$(bash "$HELPER" --tier --diff "$tmp/delete_rename.diff" 2>&1)"
+assert_eq "tier_rename_from_heavy" "$out" "tier=heavy"
+out="$(bash "$HELPER" --tier --diff "$tmp/unsafe_bad.diff" 2>&1)"
+assert_eq "tier_unsafe" "$out" "tier=heavy"
+
 if ((${#failures[@]})); then
   printf 'FAIL: %s\n' "${failures[@]}" >&2
   exit 1

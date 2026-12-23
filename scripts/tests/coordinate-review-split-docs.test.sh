@@ -85,6 +85,16 @@ check review_reference .agents/skills/review-pr/SKILL.md \
   'skill `coordinate-review` の「撤回の台帳」' \
   'skill `coordinate-review` の「Reviewer 行と reviewer-version」'
 
+# 止まる条件は役割スキルに残す。取り方や書式は coordinate-review の参照でよいが、停止の条件と結果は役割側に書く。
+check review_stop_conditions .agents/skills/review-pr/SKILL.md \
+  '従った手順の版を決める SHA を確定できなければ、レビューを投稿せず `verdict: failed` で報告する' \
+  '該当するレビューがちょうど 1 件でないか、`state` が投稿した判定と違えば、`verdict: failed` で報告する'
+check implement_stop_conditions .agents/skills/implement-issue/SKILL.md \
+  '委託記録を残せないとき、またはその ID を読めないときは委託しない'
+check command_stop_conditions .agents/skills/command-team/SKILL.md \
+  '手順書をどちらの版でも取得できなければ、推測で補わず、取得できなかったパスとエラーを返答に書いて止まる' \
+  'レビュー専用インスタンスの実値が一致しなければ、委託・起動しない'
+
 check_absent implement_delegation_json .agents/skills/implement-issue/SKILL.md \
   '"providerInstanceId": "codex_review"'
 check_absent command_delegation_json .agents/skills/command-team/SKILL.md \

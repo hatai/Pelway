@@ -282,8 +282,8 @@ findings() {
 #   shas head=<40 桁> approve:<担当>=<commit の SHA か none> … qa=<sha: の値か none>
 # head         PR の現在の head（40 桁）。
 # approve      pelway-review の担当ごとの最新の Approve の commit の SHA。無ければ none。
-#              担当はレビュー本文の末尾行 `Reviewer: agent=` で区別する（skill implement-issue の
-#              手順 9 と同じ）。DISMISSED は数えない。codex・claude・devin は常に出し、ほかの
+#              担当はレビュー本文の末尾行 `Reviewer: agent=` で区別する（skill coordinate-review
+#              の「結果の突き合わせ」と同じ）。DISMISSED は数えない。codex・claude・devin は常に出し、ほかの
 #              担当は Approve のあるものだけ出す。末尾行で担当を見分けられない Approve は
 #              unknown に出す（隠さないため）。
 # qa           docs/agents/qa-checklist.md「合格として数えるもの」の条件（作成者が pelway-qa[bot]

@@ -83,6 +83,8 @@ PR で変わっていないファイルは worktree（main）の版を読めば�
 
 2 回目以降の round では、前回レビューした sha（`Reviewed:` の行）から今の head までの差分と、前回の must-fix が直ったかを見る。差分は `scripts/agent-gh review api "repos/hatai/Pelway/compare/<前回の sha>...<headRefOid>"` で読み、main の取り込み（merge コミット）で入った変更は見ない。compare の `status` が `diverged`（履歴が書き換わった）ときは、初回と同じく全体を見る。
 
+前回の sha から後に main の取り込みがあるときは、衝突の解消で PR の変更が変わったところを次の方法で見つける。`compare/main...<前回の sha>` と `compare/main...<headRefOid>` の `.files[]`（`filename`・`status`・`patch`）を読み、片方にしか無いファイルと、`patch` が違うファイルを、実装の修正分と合わせて見る。hunk の見出しの行番号だけの違いは数えない。`patch` が無いファイル（バイナリや大きい差分）は中身を head の版で読む。どちらかの `files` が 300 件（API の上限）に達していれば全体を見る。実装のコミットが無く、違うファイルも無ければ、前回の判定をそのまま新しい head に出す。取り込みだけの head の扱いの正本は skill `command-team` の「main の取り込みのあとの確認」。
+
 差分の外で新しく見つけたことは nit か PR 外の所見にする。must-fix にしてよいのは、この PR が入れた正しさ・安全性の欠陥だけ。前回の must-fix が直っていないこと、受け入れ条件を満たしていないこと、verify・pr-size の失敗、PR の作成者の食い違いは、手順 3 の表のとおり must-fix にする。
 
 2 回目以降の round では、前のラウンドまでに自分（`Reviewer:` の行の `agent=` が同じ担当）が出した must-fix のうち、「## 別 Issue」に回した指摘を除き、まだ直ったとも撤回ともされていないものを再判定し、それぞれを「残る」「直った」「撤回」の 1 つに分ける。「直った」は前のラウンドまでに出した must-fix が head の版で直っていることで、判定は今までどおり。分けた結果は手順 4 の形で本文に書く。ほかの担当が出した must-fix は「残る」「直った」「撤回」に分けず、`[残る]` の印を付けない。実装担当の反論も hatai の反論も出ていないものは、今までどおり、直っていなければ must-fix にする。実装担当の反論が出ていて、出した担当の判定がまだのものは、自分で head の版を読んで問題があると確かめられたときだけ must-fix にする（撤回はしない）。
@@ -107,7 +109,7 @@ PR のチェックの結果を読む。ほかの検査より先に行う。必�
 scripts/agent-gh review pr checks <N> --json name,bucket
 ```
 
-この読むコマンドには `--required` を付けない（待つコマンドには付ける）。必須チェックがまだ 1 つも報告されていない head では、`--required` は一覧を返さず `no required checks reported` で失敗するため。返った一覧から、名前が `mise run verify` と `pr-size` の行だけを使う。同じ名前の行が複数あるときは、すべてが `pass` のときだけ pass とし、どれかが `fail` なら fail、どれかが `pending` なら pending とする。`mise run verify` と `pr-size` の `bucket` が `pass` なら pass、`fail` なら fail。pr-size の fail は常に fail として扱う。どちらかが `pending` か、見つからないときは、上の待ち方で待ち、終わってから読み直す。待ち始めから 60 分たっても終わらないときは、レビューを投稿せずに `verdict: failed`、`error: checks timeout` で報告する。`bucket` が `skipping` のときの扱い: PR が Draft で、verify.yml のドラフト抑止（ドラフトの PR では CI のジョブが起動しない）により `skipping` になっているときは、そのチェックを「未実行」として扱う。未実行は pass でも fail でもなく、待ちの対象にもしない（ドラフトの間はジョブが起動しないため、待っても変わらない）。レビュー本文の検査の欄には `mise run verify: 未実行（ドラフト）`、`pr-size: 未実行（ドラフト）` と書く。未実行でもレビューは行い、判定は差分とコードの読み取りで行う。CI の実実行は Draft の解除（`ready_for_review`）で初めて走り、その run の成功は QA が確かめる（必須チェックの成功はマージの条件で、検査抜きのマージはない）。PR が Draft でないのに `skipping` なら、未実行とはせず `pending` と同じく待って読み直す。
+この読むコマンドには `--required` を付けない（待つコマンドには付ける）。必須チェックがまだ 1 つも報告されていない head では、`--required` は一覧を返さず `no required checks reported` で失敗するため。返った一覧から、名前が `mise run verify` と `pr-size` の行だけを使う。同じ名前の行が複数あるときは、すべてが `pass` のときだけ pass とし、どれかが `fail` なら fail、どれかが `pending` なら pending とする。`mise run verify` と `pr-size` の `bucket` が `pass` なら pass、`fail` なら fail。pr-size の fail は常に fail として扱う。どちらかが `pending` か、見つからないときは、上の待ち方で待ち、終わってから読み直す。待ち始めから 60 分たっても終わらないときは、レビューを投稿せずに `verdict: failed`、`error: checks timeout` で報告する。`bucket` が `skipping` のときの扱い: PR が Draft で、verify.yml のドラフト抑止（ドラフトの PR では CI のジョブが起動しない）により `skipping` になっているときは、そのチェックを「未実行」として扱う。未実行は pass でも fail でもなく、待ちの対象にもしない（ドラフトの間はジョブが起動しないため、待っても変わらない）。レビュー本文の検査の欄には `mise run verify: 未実行（ドラフト）`、`pr-size: 未実行（ドラフト）` と書く。未実行でもレビューは行い、判定は差分とコードの読み取りで行う。CI の実実行は Draft の解除（`ready_for_review`）で初めて走り、その run の成功は QA（QA を省ける軽の PR では指揮役）が確かめる（必須チェックの成功はマージの条件で、検査抜きのマージはない）。PR が Draft でないのに `skipping` なら、未実行とはせず `pending` と同じく待って読み直す。
 
 差分に確かめ方を弱める変更があるかを、差分の `-` 行と `+` 行で確かめる。確かめ方を弱める変更は次のどれか:
 
@@ -115,28 +117,24 @@ scripts/agent-gh review pr checks <N> --json name,bucket
 - テストを実行させなくした（`#[ignore]`、`.skip`・`it.skip`・`test.skip`・`describe.skip`、`xit(` を足した）
 - アサーションを減らした、または緩めた（`assert!`・`assert_eq!`・`expect(` などを消した、期待値を広げた、厳密な比較を部分一致や存在の確認に替えた、`#[should_panic]` の条件を消した）
 
-当たる変更があれば、PR 本文の「変更内容」の見出し「確かめ方を弱める変更」に、その変更の理由が書かれているかを読む（書き方は skill `implement-issue` の手順 7）。理由が無い変更は 1 件ずつ must-fix にする。理由があっても、その理由で受け入れ条件を確かめるテストが失われるなら must-fix にする。当たる変更が無ければ、投稿の「検査」に `確かめ方を弱める変更: なし` と書く。
+当たる変更があれば、PR 本文の「変更内容」の見出し「確かめ方を弱める変更」に、その変更の理由が書かれているかを読む（書き方は skill `implement-issue` の手順 7）。その変更で、受け入れ条件か守り（手順 3 の領域）を確かめるテストが失われるなら、理由の有無にかかわらず must-fix にする。それ以外で理由が無い変更は nit にする。当たる変更が無ければ、投稿の「検査」に `確かめ方を弱める変更: なし` と書く。
 
-PR 本文の「失敗の筋」と「リスクとセキュリティへの影響」を読む。次のものは must-fix にする。
+PR 本文の「失敗の筋」と「リスクとセキュリティへの影響」を読む。diff と矛盾する記述や diff から示せる重大な漏れは、その裏にあるコードか文書の欠陥を手順 3 の表で分ける。欄の書き方の不備は nit にする。次のものが当たる。
 
 - 欄が無い、または空のまま残っている
 - 失敗の筋の項目に `確かめ方:` が無い、またはテスト名・コマンド・確認箇所・手順を特定できない
 - リスクとセキュリティへの影響の項目に `対応:` が無い、または軽減策・戻し方・回復方法・受け入れる理由を特定できない
 - `なし` に理由が無い
-- diff と矛盾する、または diff から示せる重大な漏れがある
+- diff が示さない網羅性の不足
 
-diff が示さない網羅性の不足や表現の好みは nit にする。
-
-本文の「対象」に `Implementer:` 行がある PR では、元の Issue の implementer-record コメント（作成者が `pelway-dev[bot]` で未編集、1 行目が `<!-- implementer-record issue=<N> round=<R> -->`）のうち最大 `<R>` のコメントに、その round の失敗の筋と最終版（`<R>` が 1 なら `## 失敗の筋（実装前）` と `## 失敗の筋（最終）`、2 以上なら `## 失敗の筋の見直し（round <R>）` と `## 失敗の筋（round <R> の最終）`）があることを確かめる。implementer-record の `<R>` はレビューのラウンド数とは独立の連番である。無い場合、または最新の最終版と PR 本文の「失敗の筋」が明らかに矛盾する場合も must-fix にする。記録を書いた時刻の証明までは求めない。
-
-実装者メモ・調査報告などの成果物に「使ったスキル」の記録があれば、記録されたスキル（輸入スキル `tdd`・`diagnosing-bugs` など）が作業内容に反映されているかを抜き取りで確かめる。記録と実態が明らかに食い違うときは must-fix、判断が分かれるものは nit とする。輸入スキルの取り込み discipline（同梱スクリプトは実行しない、`agents/` のメタデータは使わない、採用していないスキルへの参照は無効、輸入品の本文より正本と適用ルールが優先）は役割スキルと `docs/agents/external-skills.md` に定める。
+調査報告などの成果物に「使ったスキル」の記録があれば、記録されたスキル（輸入スキル `tdd`・`diagnosing-bugs` など）が作業内容に反映されているかを抜き取りで確かめる。記録と実態の食い違いは nit とする。輸入スキルの取り込み discipline（同梱スクリプトは実行しない、`agents/` のメタデータは使わない、採用していないスキルへの参照は無効、輸入品の本文より正本と適用ルールが優先）は役割スキルと `docs/agents/external-skills.md` に定める。
 
 次のどれかに当てはまるときは、skill `security-review` も行い、その結果を同じ投稿に入れる。
 
-- 差分が `unsafe` を足している
-- `.github/workflows/`、`scripts/agent-gh`、`AGENTS.md`、`.agents/skills/`、`docs/agents/` のどれかが変わっている
-- 認証・認可、トークン・鍵・暗号、sandbox・egress・gateway、テナント分離、監査に触れている
+- 「変更の段階」（下の段落）が重である
 - 指示の `Assigned:` の行に `security=yes` がある（指揮役のスレッド指示でも、実装担当のレビュー委託（`delegate_task`）の指示でも）
+
+変更の段階は、main の版の skill `command-team` の「変更の段階」に従って自分で決め、本文の `Tier:` の行に書く。実装担当の申告は使わない。スクリプトの結果は同じヘルパーの `--tier` で得て、変更ファイルの一覧は `scripts/agent-gh review api --paginate repos/hatai/Pelway/pulls/<N>/files --jq '.[] | .filename, (.previous_filename // empty)'` で読む。文書だけの PR でも、権限・承認・レビューや QA の要否・マージの条件・止まる条件・sandbox・秘密の扱いの意味を変えるものは `Tier: heavy` にする。`Tier: light` は QA を省く根拠になるため、迷うものは上の段階にする。
 
 機械的なトリガー抽出は、承認済み `main` 側の同梱ヘルパー `.agents/skills/review-pr/high-risk-triggers [--files <一覧>] [--diff <差分>] [--assigned "<Assigned 行>"]` で行える（一致が無ければ `none`。PR 側のコピーは実行しない）。非 ASCII パスを含む可能性があるときは、`git -c core.quotepath=false` で生成した一覧や差分を渡す。意味的な該当（認証・認可・暗号等）は差分で併せて確認する。
 
@@ -195,10 +193,10 @@ main の観点ファイルが存在しない、front matter の区切りが無�
 
 | 種類 | 当てはまるもの |
 |---|---|
-| must-fix | 受け入れ条件を満たしていない / 対象外のことをしている / テストが条件を確かめていない / 確かめ方を弱める変更に PR 本文で理由が書かれていない（手順 2） / PR 本文の失敗の筋またはリスクとセキュリティへの影響の欄が決まりを満たしていない（手順 2） / 検証・実測の報告の結論が、実測した範囲を超えて受け入れ条件を満たすと断定している / verify が失敗 / pr-size が失敗 / 正しさ・セキュリティの欠陥 / 領域別のレビュー観点ファイルが must-fix と定める証拠済みの欠陥 / ブランチが `agent/` で始まるのに PR の作成者（`author.login`）が `app/pelway-dev` でない |
-| nit | 上に当てはまらない改善案 |
+| must-fix | 受け入れ条件を満たしていない / 対象外のことをしている / 受け入れ条件か守りを確かめるテストが、その条件の現実に起こる違反で失敗しない / 受け入れ条件か守りを確かめるテストを失わせている（手順 2） / 検証・実測の報告の結論が、実測した範囲を超えて受け入れ条件を満たすと断定している / verify が失敗 / pr-size が失敗 / 現実の入力・操作・状態で起こる筋道を示せる正しさの欠陥、または現実的な攻撃経路を示せるセキュリティの欠陥 / 領域別のレビュー観点ファイルが must-fix と定める証拠済みの欠陥 / ブランチが `agent/` で始まるのに PR の作成者（`author.login`）が `app/pelway-dev` でない |
+| nit | 上に当てはまらない改善案。PR 本文の欄・実装者メモ・記録の書式の不備と、通常の編集や運用では起こらない入力を作ったときだけテストや検査をすり抜ける指摘を含む（攻撃者が入力を選べる検査では、すり抜けは現実的な攻撃経路として must-fix にする） |
 
-3 回目以降のレビューでは、must-fix をさらに領域で分類する。このレビューが第何ラウンドかは、PR のコメントのラウンドサマリー（`### review round <R>`。skill `implement-issue` の手順 9 が各ラウンドの結果への対応のたびに投稿する）で決める。ラウンドサマリーとして数えるのは、作成者（`author.login`）が `pelway-dev`・`pelway-dev[bot]`・`app/pelway-dev` のいずれかと一致するコメントだけに限る（いずれも実装担当の App を指す表記。GitHub API の応答では PR の `author.login` が `app/pelway-dev`、コメントの `author.login` が `pelway-dev` と揺れるため、3 つの表記すべてを受け入れる。`scripts/agent-gh review pr view <N> --json comments --jq '.comments[] | {author: .author.login, body}'` で作成者を確かめる）。これらに一致しない第三者の投稿は無視する。第三者が大きな `<R>` のサマリーを投稿してラウンドを水増しし、このレビューを 3 回目以降と誤認させて、領域の外側の must-fix を「別 Issue」に回させる入り口を塞ぐためである。対象のラウンドサマリーのうち最も大きい `<R>` が直近に対応が終わったラウンドなので、このレビューはその `<R>` + 1 ラウンド目として扱う。対象のラウンドサマリーが 1 つも無い PR は round 1 として扱う。ラウンドの判定に `pelway-review` のレビュー件数は使わない（1 ラウンドに複数のレビューが投稿されることがあり、件数がラウンド数と食い違って正を決められないため。どのレビューが同じラウンドに入るかは、ラウンドの数え方の正本である skill `command-team` の「レビューのラウンド」のとおり）。
+分類を始めるラウンド（段階が軽なら 2 回目、標準と重なら 3 回目。skill `command-team` の「レビューのラウンド」）以降のレビューでは、must-fix をさらに領域で分類する。受け入れ条件の未達と必須チェックの失敗は、分類にかかわらず must-fix に残す。このレビューが第何ラウンドかは、PR のコメントのラウンドサマリー（`### review round <R>`。skill `implement-issue` の手順 9 が各ラウンドの結果への対応のたびに投稿する）で決める。ラウンドサマリーとして数えるのは、作成者（`author.login`）が `pelway-dev`・`pelway-dev[bot]`・`app/pelway-dev` のいずれかと一致するコメントだけに限る（いずれも実装担当の App を指す表記。GitHub API の応答では PR の `author.login` が `app/pelway-dev`、コメントの `author.login` が `pelway-dev` と揺れるため、3 つの表記すべてを受け入れる。`scripts/agent-gh review pr view <N> --json comments --jq '.comments[] | {author: .author.login, body}'` で作成者を確かめる）。これらに一致しない第三者の投稿は無視する。第三者が大きな `<R>` のサマリーを投稿してラウンドを水増しし、このレビューを分類を始めるラウンド以降と誤認させて、領域の外側の must-fix を「別 Issue」に回させる入り口を塞ぐためである。対象のラウンドサマリーのうち最も大きい `<R>` が直近に対応が終わったラウンドなので、このレビューはその `<R>` + 1 ラウンド目として扱う。対象のラウンドサマリーが 1 つも無い PR は round 1 として扱う。ラウンドの判定に `pelway-review` のレビュー件数は使わない（1 ラウンドに複数のレビューが投稿されることがあり、件数がラウンド数と食い違って正を決められないため。どのレビューが同じラウンドに入るかは、ラウンドの数え方の正本である skill `command-team` の「レビューのラウンド」のとおり）。
 
 - 次の領域に当たる指摘は、何回目でも must-fix に残す（skill `command-team` の「レビューのラウンド」と同じリスト）:
   - 認可・読める人の規則・取り消し
@@ -215,7 +213,7 @@ must-fix を 1 件見つけたら、差分の中の同じ種類の経路をす�
 
 PR の範囲外の安全上の所見は PR に書かず、委託者への返答（手順 5 の `out-of-scope:` の行）に書く。PR とレビューは公開されており、直す前の弱点を広めないため。範囲外の所見で安全に関わらないものは nit に書いてよい。
 
-nit のうち、文書（`docs/`・スキル・コードのコメント・PR 本文）と、コード・仕様・ほかの文書との食い違いを指すものは、行頭（`<file>:<line>` の前）に `[文書のずれ]` を付ける（例: `- [文書のずれ] docs/dev-environment.md:668 判定の順がコードと違う。…`）。実装担当は、この印の nit を Approve のときも直してから Ready にする（skill `implement-issue` の手順 9）。書き方や好みの違いには付けない。
+nit のうち、文書（`docs/`・スキル・コードのコメント・PR 本文）と、コード・仕様・ほかの文書との食い違いを指すものは、行頭（`<file>:<line>` の前）に `[文書のずれ]` を付ける（例: `- [文書のずれ] docs/dev-environment.md:668 判定の順がコードと違う。…`）。実装担当は、この印の nit を次の修正 round があれば一緒に直し、Approve のときは後続の PR に回す（skill `implement-issue` の手順 9）。書き方や好みの違いには付けない。
 
 ### 4. 投稿する
 
@@ -224,6 +222,7 @@ nit のうち、文書（`docs/`・スキル・コードのコメント・PR 本
 ```
 Verdict: approve | request-changes
 Reviewed: <headRefOid>
+Tier: light | standard | heavy
 Scope: external-pr issue=<対象 Issue 番号> record=<external-pr-scope のコメント ID>
 
 ## must-fix
@@ -237,7 +236,7 @@ Scope: external-pr issue=<対象 Issue 番号> record=<external-pr-scope のコ�
 - <file>:<line> <指摘の要約>（反論による | 再判定による | hatai の決定のいずれかと、撤回した round <R>）。<確かめた根拠 1 行。hatai の決定のときは hatai の反論のコメントの URL>
 
 ## 別 Issue
-- <file>:<line> <指摘と別 Issue に回す理由 1 行。round 3 以降のレビューで、領域の外側の指摘を別 Issue に回すと分類したときだけ書く。実装側がラウンドサマリーで別 Issue を作り、PR と元の Issue の閉じる条件にリンクする>
+- <file>:<line> <指摘と別 Issue に回す理由 1 行。分類を始めるラウンド以降のレビューで、領域の外側の指摘を別 Issue に回すと分類したときだけ書く。実装側がラウンドサマリーで別 Issue を作り、PR と元の Issue の閉じる条件にリンクする>
 
 ## nit
 - <file>:<line> <提案>
@@ -256,13 +255,13 @@ Scope: external-pr issue=<対象 Issue 番号> record=<external-pr-scope のコ�
 Reviewer: agent=<codex|claude|devin> model=<モデル名> effort=<effort> runtimeMode=<auto-accept-edits|approval-required> security=yes run=<委託記録のコメント ID>
 ```
 
-`Scope:` の行は fleet 外の作成者の PR だけに書き、それ以外の PR では省く。must-fix がなければ「なし」と書く。2 回目以降の round では `## 直った指摘` と `## 撤回した指摘` も必ず書き、該当が無ければ「なし」と書く。自分の初回のレビューでは `## 直った指摘` は書かず、`## 撤回した指摘` には前のレビューの台帳と、hatai の反論によって自分が「hatai の決定」として載せる指摘を書く（どちらも無ければこの節も書かない）。`[残る]` の行は新しい指摘の行と同じく must-fix に数え、その件数を手順 5 の `must-fix:` の行に書く。
+`Tier:` の行は必ず書き、手順 2 で決めた段階を 1 つだけ書く。`Scope:` の行は fleet 外の作成者の PR だけに書き、それ以外の PR では省く。must-fix がなければ「なし」と書く。2 回目以降の round では `## 直った指摘` と `## 撤回した指摘` も必ず書き、該当が無ければ「なし」と書く。自分の初回のレビューでは `## 直った指摘` は書かず、`## 撤回した指摘` には前のレビューの台帳と、hatai の反論によって自分が「hatai の決定」として載せる指摘を書く（どちらも無ければこの節も書かない）。`[残る]` の行は新しい指摘の行と同じく must-fix に数え、その件数を手順 5 の `must-fix:` の行に書く。
 
 must-fix と nit の各行は `<file>:<line>` で始める（`[文書のずれ]` の印の nit と `[残る]` の印の must-fix だけは、印の後に `<file>:<line>` を書く）。`<line>` は `headRefOid` の版の行番号で、差分の表示上の位置ではない。委託者は複数のレビュー担当の指摘をこの位置で突き合わせるため、同じ問題は同じ位置を指す。同じ問題が複数の行にあるときは 1 行にまとめ、最初の位置を先頭に書き、ほかの位置は本文に挙げる。特定の行を持たない指摘（verify・pr-size の失敗、PR の作成者の食い違い、受け入れ条件に対応する変更がどこにも無いもの）は、行番号を作らず、`<file>:<line>` の代わりに `(PR)` か、対象のファイルだけ（`<file>`）を書く（印を付ける行では、印の後に `(PR)` か `<file>` を書く）。消したこと自体が問題の指摘（検査・制限・手順を消した）は、head の版で消えた箇所のすぐ前後に残っている行を `<file>:<line>` に書き、本文で何が消えたかを差分の `-` 行から引く。ファイルごと消えたときは `<file>` だけを書く。
 
 `## 撤回した指摘` の台帳の記録・写し方・再掲の扱いは skill `coordinate-review` の「撤回の台帳」に従う。
 
-reviewer-version 行と末尾の `Reviewer:` 行の値の決め方は skill `coordinate-review` の「Reviewer 行と reviewer-version」に従う。
+reviewer-version 行と末尾の `Reviewer:` 行の値の決め方は skill `coordinate-review` の「Reviewer 行と reviewer-version」に従う。従った手順の版を決める SHA を確定できなければ、レビューを投稿せず `verdict: failed` で報告する。
 
 PR が Draft のままでも投稿する。
 
@@ -280,7 +279,7 @@ scripts/agent-gh review pr review <N> --request-changes --body-file - <<'EOF'
 EOF
 ```
 
-投稿したら、PR に自分のレビューが付いたことを skill `coordinate-review` の「Reviewer 行と reviewer-version」の投稿確認のコマンドで確かめる。
+投稿したら、PR に自分のレビューが付いたことを skill `coordinate-review` の「Reviewer 行と reviewer-version」の投稿確認のコマンドで確かめる。該当するレビューがちょうど 1 件でないか、`state` が投稿した判定と違えば、`verdict: failed` で報告する（`run=` の無い割り当てで照合するレビューの選び方は同じ節）。
 
 ### 5. 終わりの報告
 

@@ -44,6 +44,7 @@ AI 開発チームの実装担当が、GitHub Issue 1 件を Draft PR 1 本に�
 | 作業の継続に force push・rebase・履歴の書き換えが必要 | 必要になった理由と対象ブランチ。force push は実行しない |
 | 修正を続けるうえで PR のマージまたは admin マージの判断が必要 | 対象 PR とマージが必要になった経緯。実装担当はマージせず、hatai の判断を待つ |
 | skill `command-team` の「レビューのラウンド」の round 4 以降のセキュリティ停止に当たった（条件と止まり方はその節） | その節が Issue に書くとするものと、レビュー結果の回数・担当・effort |
+| ラウンドが「変更の段階」の上限（軽 2・標準 3・重 6。skill `command-team` の「変更の段階」「レビューのラウンド」）に達し、そのラウンドの結果が request-changes だった。次の修正に入らない | 段階と上限、残った must-fix の一覧、止まった head の SHA、hatai に選んでもらうこと（修正を続ける・別 Issue に回す・分割する・閉じる） |
 | ラウンドサマリーの履歴から round の記録を確かめられない（確かめられないときの条件は skill `command-team` の「レビューのラウンド」） | 読めた範囲の最大 `<R>`、編集されたコメントか欠けた番号。`<R>` を推測せず、人間に確かめる |
 | `mise run pr-size` が追加 800 行または削除 2000 行の上限を超える | 分割案（PR ごとの範囲と見込み行数）、手元の head の SHA、`git diff --stat origin/main...HEAD` の出力。push せずに止まる。行数を合わせるためにテスト・受け入れ条件の確認・説明を削らない。重複の除去で収まらなければ、その時点で止まる。分けるときは、Issue に hatai が書いた未編集の `<!-- split-plan -->` が入るまでレビューを委託しない（手順 6・8） |
 | 作業に `.github/workflows/` の変更と push が必要で、`pelway-dev` に Workflows 権限が無く push が拒否された（権限があれば自分で push する。`docs/superpowers/specs/agent-team.md` の「制約」） | 必要な変更の内容と、拒否されたときのエラー文。人間が行う |
@@ -58,14 +59,14 @@ AI 開発チームの実装担当が、GitHub Issue 1 件を Draft PR 1 本に�
 | レビューの must-fix に反論して「残る」と判定され、その指摘を直さずに進もうとした（反論の投稿上限は skill `coordinate-review` の「反論と撤回の共通形式」に従う） | 反論した指摘（`<file>:<line>` と、`[残る]` の行のあるレビューの URL、反論のコメントの URL）と、直さない理由。判断を仰ぐ相手（hatai）。撤回の判断は `[rebuttal] review: <レビューの URL>` の形の PR コメントで伝えてもらう必要があることを書くこと |
 | 3 回目以降も must-fix に残る領域（手順 9 の 1 のリスト）の must-fix に反論したところ、レビューの `[残る]` の行に「セキュリティ領域のため hatai の判断が要る」と書かれた（手順 9） | 反論した指摘（`<file>:<line>` と、`[残る]` の行のあるレビューの URL、反論のコメントの URL）と根拠の要点。hatai に撤回するか直すかの判断を仰ぐこと。撤回の判断は `[rebuttal] review: <レビューの URL>` の形の PR コメントで伝えてもらう必要があることを書くこと |
 | 委託が 2 回連続で `failed`（`checks timeout`・`wrong runtime`・利用の上限による `failed` は数えない） | 試したこと（レビュー結果の回数・担当・effort） |
-| implementer-record コメントの投稿後の照合ができない（`pelway-dev[bot]` 名義でない、編集済み、1 行目の implementer-record の印が違う、または API で読めない） | 投稿したコメントの URL、API の応答（`user.login`・`created_at`・`updated_at`・本文の 1 行目）。レビューは委託しない |
+| implementer-record コメントの投稿後の照合ができない（`pelway-dev[bot]` 名義でない、編集済み、1 行目の implementer-record の印が違う、または API で読めない） | 投稿したコメントの URL、API の応答（`user.login`・`created_at`・`updated_at`・本文の 1 行目）。`state: done` で終えない |
 | 詳細文書（`docs/agents/implement-issue-details.md`）の節の読む条件に当たったのに、その文書または節を読めない | 読めなかった文書と節の名前、試した手順とエラー文（ファイルの有無・取得の結果） |
 
 レビューの結果への対応の途中でこの表の条件に当たったときは、止まる前に skill `coordinate-review` の「ラウンドサマリー」の形のラウンドサマリーを PR に残す。`verdict` には受け取ったレビューの結果を写し、`must-fix:` には未対応のまま止まる旨を書く。
 
-止まり方（止まった時点で、どの手順の途中でも手順 5 の形の implementer-record コメントを正本にする。`docs/worklogs/issue-<N>.md` は作らない）:
+止まり方（どの手順の途中でも、「変更の段階」にかかわらず、手順 5 の形の implementer-record コメントを残す）:
 
-1. その round の implementer-record コメントがまだ無ければ、手順 5 の形で Issue に投稿し、返ったコメント URL を控える。すでに投稿済みならそれを使い、同じ round のコメントをもう 1 件投稿しない
+1. 手順 5 の形で Issue に投稿し、返ったコメント URL を控える
 2. 上の表の内容と implementer-record コメントの URL を Issue のコメントに書く
 3. `scripts/agent-gh dev issue edit <N> --add-label needs-human` で `needs-human` を付ける
 
@@ -124,9 +125,7 @@ EOF
 
 ### 4. 受け入れ条件ごとにテストを先に書く
 
-初回（round 1）では、テストを書く前に、implementer-record コメントの下書きに `## 失敗の筋（実装前）` を書く。下書きは `<scratchpad>/implementer-record-round<R>.md` に置き、1 行目を `<!-- implementer-record issue=<N> round=<R> -->` とする。`docs/worklogs/issue-<N>.md` は新たに作らない。各筋は `- 失敗の筋:` と `確かめ方:` の 2 行組で書き、確かめ方にはテスト名、実行コマンド、確認するファイルと箇所、または手順が分かる手作業の確認を書く。該当なしのときは `- なし（理由: <理由>）` と書く。
-
-2 round 目以降では、コードを直す前に `## 失敗の筋の見直し（round <R>）` を書く。変化が無いときは `変化なし（理由: <理由>）` と書く。
+テストを書く前に、失敗の筋を `<scratchpad>/failure-modes.md` に書き出す。各筋は `- 失敗の筋:` と `確かめ方:` の 2 行組で書き、確かめ方にはテスト名、実行コマンド、確認するファイルと箇所、または手順が分かる手作業の確認を書く。該当なしのときは `- なし（理由: <理由>）` と書く。公開する記録は PR 本文の「失敗の筋」だけで、Issue のコメントには写さない。修正の round では、コードを直す前にこの下書きを見直し、増えた筋と外れた筋を反映する。
 
 1. 受け入れ条件 1 つにつき、それを確かめるテストを書く
 2. テストを実行し、失敗することを確かめる。失敗の出力を PR 本文の「確認方法/検証」に貼る。実装が作業ツリーやコミットに既にある（修正 round、実装を先に書いた）ときは、実装を手で戻さずに `scripts/red-check <前の実装の ref> --keep <新しいテストのパス>... -- <テストのコマンド>` で前の実装に当て、その出力と終了コードを貼る。`red-check` は `<ref>` の一時 worktree に `--keep` のファイルだけを作業ツリーから重ねてコマンドを走らせ、その終了コードで終わり、一時 worktree を消す。重ねるファイルは自動で選ばないので、新しいテストのファイル（テストが使う新しい補助ファイルも）を漏れなく `--keep` に挙げる
@@ -142,16 +141,16 @@ EOF
 
 このステップで止まる条件: 読む条件に当たった詳細文書の節を読めない（「止まる条件」の表の詳細文書の行）。
 
-### 5. implementer-record コメントを整える
+### 5. 実装者メモ（implementer-record コメント）の形
 
-実装者メモと失敗の筋は、round ごとに 1 件の Issue コメント（implementer-record コメント）にまとめて残す。`docs/worklogs/issue-<N>.md` は新たに作らない。コメントの下書きは `<scratchpad>/implementer-record-round<R>.md` に置き、1 行目は `<!-- implementer-record issue=<N> round=<R> -->` とする。コメントは投稿後に編集せず、1 round 1 件とする。実装者メモと失敗の筋は公開されるため、レビューの `out-of-scope:`（PR の範囲外の安全上の所見）は書かない。
+実装者メモは、元の Issue の 1 件のコメント（implementer-record コメント）として残す。投稿するのは、終わりの報告の前（手順 10）か、止まるとき（「止まる条件」の止まり方）の 1 回だけで、レビューの round ごとには投稿しない。「変更の段階」（skill `command-team`）が軽の PR では、止まらずに終わるなら投稿しない。
 
-コメントには、手順 4 の失敗の筋（初回は `## 失敗の筋（実装前）`、2 round 目以降は `## 失敗の筋の見直し（round <R>）`）、その round の最終版（初回は `## 失敗の筋（最終）`、2 round 目以降は `## 失敗の筋（round <R> の最終）`）、次の実装者メモを入れる。`<R>` は implementer-record の round で、初回は 1 とし、実装者メモを新たに書く対応（レビューの must-fix、`[文書のずれ]` の nit、停止からの再開、反論だけで直すものが無い再委託）ごとに 1 つ増やす。レビューのラウンドサマリーの `<R>` とは独立に数える。前の round のコメントは消さない。停止からの再開や引き継ぎでは、Issue に残る `pelway-dev[bot]` の未編集の implementer-record コメントの最大 `<R>` を確かめ、その次の round から続ける。
+作業の途中で気づいたことは `<scratchpad>/implementer-record.md` に書きためる。1 行目は `<!-- implementer-record issue=<N> round=<R> -->` とする。`<R>` は同じ Issue の implementer-record コメントの連番で、最初は 1、停止からの再開や引き継ぎでは、Issue に残る `pelway-dev[bot]` の未編集の implementer-record コメントの最大 `<R>` の次から続ける。レビューのラウンドサマリーの `<R>` とは独立に数える。投稿後は編集せず、前のコメントは消さない。`docs/worklogs/issue-<N>.md` は新たに作らない。実装者メモは公開されるため、レビューの `out-of-scope:`（PR の範囲外の安全上の所見）は書かない。
 
 ```markdown
 ## 実装者メモ（round <R>）
 
-対象 head: <push 後の、この round の実装の実体を含む最後のコミットの SHA（通常はその round の push 後の PR head。反論だけで直すものが無い round では前の round の head。実装の実体を含む push 後の head を確かめられない round（実装前の停止など）では書かない）>
+対象 head: <投稿する時点の PR の head の 40 桁の SHA。PR がまだ無い停止では書かない>
 
 1. 詰まった箇所: <手順の番号かファイルのパス>: <何が起きたか>
 2. 曖昧だった文: 「<skill・Issue・AGENTS.md・docs の文をそのまま引用>」（<ファイルのパスと見出し>）
@@ -166,7 +165,15 @@ EOF
 - 2 は引用が必須。いちばん迷った文を、1 文字も変えずに「」で引用する。
 - 3 は仮定を 1 つ以上書く。仮定を置かずに済んだ場合も、前提にしたことを書く。
 - 「特になし」「もっと情報が欲しかった」のような一般論は書かない。どの文・どのファイル・どのコマンドかを書く。
-- 形式検査は同梱ヘルパー `.agents/skills/implement-issue/check-memo --issue <N> --round <R> <scratchpad>/implementer-record-round<R>.md` で確かめる。push 後の対象 head とその round の最終版の失敗の筋を書き終えた完全な下書きでは `--require-failure-modes` を付け、失敗の筋見出しと 40 桁の対象 head も確かめる。実装前の停止などで対象 head や最終版を書けない下書きでは付けない。
+- 投稿の前に、同梱ヘルパー `.agents/skills/implement-issue/check-memo --issue <N> --round <R> <scratchpad>/implementer-record.md` で形式を確かめる。PR があるときは `--require-head` を付け、40 桁の対象 head も確かめる。
+
+投稿:
+
+```bash
+scripts/agent-gh dev issue comment <N> --body-file <scratchpad>/implementer-record.md
+```
+
+投稿後は、返ったコメント URL の ID について、`pelway-dev[bot]` 名義で未編集（`created_at` と `updated_at` が同じ）であり、本文の 1 行目が `<!-- implementer-record issue=<N> round=<R> -->` であることを `scripts/agent-gh dev api repos/hatai/Pelway/issues/comments/<コメント ID> --jq '{user: .user.login, created_at, updated_at, first_line: (.body | split("\n")[0])}'` で確かめる。確かめられなければ「止まる条件」の表の implementer-record の行で止まる。
 
 ### 6. 検査してコミットし、行数を確かめてから push する
 
@@ -177,7 +184,7 @@ scripts/agent-gh dev git fetch origin <ブランチ>
 scripts/agent-gh dev git merge --ff-only origin/<ブランチ>
 ```
 
-修正を終えたら、この round の実装コミットを push する（implementer-record コメントはコミットに含めない）:
+修正を終えたら、この round の実装コミットを push する:
 
 ```bash
 mise run verify > <scratchpad>/verify.log 2>&1; echo "exit=$?"
@@ -200,22 +207,15 @@ scripts/agent-gh dev git push origin HEAD
 - 分けるとき（hatai が分割を選んで PR を複数に分けて出すとき）は、Issue に hatai が書いた未編集の `<!-- split-plan -->` のコメントが入るまでレビューを委託しない（手順 8）。「止まる条件」の表の pr-size の行の決まりである。レビュー担当は hatai が書いた未編集の `<!-- split-plan -->` だけを分割の根拠に数え、実装担当が止まりのコメントに書いた分割案は数えないため（skill `review-pr` の手順 1）。
 - 積み上げ PR（分割計画で親 PR のブランチに積む PR。GitHub 上の base が main ではない PR）では、詳細文書の「手順 6 の詳細」の「積み上げ PR」の測り方で測る（`mise run pr-size` のままでは親 PR の差分まで数える）。
 
-次に、実装コミットを push した後の PR の head の SHA を確かめる（push 後は `scripts/agent-gh-resign` による署名付け替えで SHA が変わることがあるため、必ず push 後の値を取る。PR がすでにある round では `scripts/agent-gh dev pr view <PR 番号> --json headRefOid --jq .headRefOid`。初回は Draft PR の作成が手順 7 のため PR 番号がまだ無く、push 後の `scripts/agent-gh dev git rev-parse HEAD` で確かめる（`agent-gh-resign` が署名付きに付け替えたときはローカル ref もそのコミットに移り、付け替えないときは push したコミットのまま残る。どちらでも remote の `headRefOid` と同じ値になる））。その値を implementer-record コメントの下書きの「対象 head」に記入し、その round の最終版の失敗の筋を足して、手順 5 の helper で検査してから Issue に投稿する。コメントの URL は終わりの報告の `memo:` の行に使うため控える。
+次に、実装コミットを push した後の PR の head の SHA を確かめる（push 後は `scripts/agent-gh-resign` による署名付け替えで SHA が変わることがあるため、必ず push 後の値を取る。PR がすでにある round では `scripts/agent-gh dev pr view <PR 番号> --json headRefOid --jq .headRefOid`。初回は PR 番号がまだ無いので `scripts/agent-gh dev git rev-parse HEAD`。再署名で付け替わったときもローカルの ref は同じコミットに移る）。この値を PR 本文の sha（手順 7）と委託（手順 8）に使う。
 
-```bash
-scripts/agent-gh dev issue comment <N> --body-file <scratchpad>/implementer-record-round<R>.md
-```
-
-投稿後は、返ったコメント URL の ID について、`pelway-dev[bot]` 名義で未編集（`created_at` と `updated_at` が同じ）であり、本文の 1 行目が `<!-- implementer-record issue=<N> round=<R> -->` であることを `scripts/agent-gh dev api repos/hatai/Pelway/issues/comments/<コメント ID> --jq '{user: .user.login, created_at, updated_at, first_line: (.body | split("\n")[0])}'` で確かめる。確かめられなければレビューを委託せず、「止まる条件」の表の implementer-record の行で止まる。
-
-- implementer-record コメントの投稿は、必ずレビュー委託（手順 8）の前に行う。コメントは PR の head を動かさない。
-- 反論だけで直すものが無い round（手順 9「Request changes のとき」の「反論するとき」。実装担当の反論も hatai の反論も同じ）では、実装の変更が無いため verify・コミット・push・pr-size を新たに行わない。implementer-record コメントの「対象 head」には前の round の head（再委託する同じ head）を書いて投稿し、head を動かさずに同じ head のレビューを再委託する。この再委託のレビューは新しいラウンドに数える（数え方の正本は skill `command-team` の「レビューのラウンド」）。
+- 反論だけで直すものが無い round（手順 9「Request changes のとき」の「反論するとき」。実装担当の反論も hatai の反論も同じ）では、実装の変更が無いため verify・コミット・push・pr-size を新たに行わない。`[rebuttal]` のコメントを投稿し、head を動かさずに同じ head のレビューを再委託する。この再委託のレビューは新しいラウンドに数える（数え方の正本は skill `command-team` の「レビューのラウンド」）。
 
 このステップで止まる条件: `mise run pr-size` が追加 800 行または削除 2000 行の上限を超える（push せずに止まる。上の pr-size の項と「止まる条件」の表の pr-size の行）、`mise run verify` が `No space left on device` で失敗した（「止まる条件」の表のディスク満杯の行）、`.github/workflows/` の push が権限で拒否された、sandbox に拒否された、読む条件に当たった詳細文書の節を読めない（「止まる条件」の表の詳細文書の行）。
 
 ### 7. Draft PR を作る（初回だけ）
 
-`## 失敗の筋（最終）` は、初回は手順 6 で implementer-record コメントを投稿する前に書き終える。Draft PR を作る時点では、その最終版がすでにコメントに入っている。実装前の筋のうち最終的な差分に関係するものを残し、実装中に見つけた筋を足す。外した筋には外した理由を残す。2 round 目以降では、レビューの再委託の前に `## 失敗の筋（round <R> の最終）` を書く。round ごとの最終版は消さない。
+PR 本文の「失敗の筋」は、手順 4 の下書きから、最終的な差分に関係するものを残し、実装中に見つけた筋を足して書く。修正の round では、レビューの再委託の前に今の差分に合わせて直す。
 
 `write-pull-request` skill に従って本文を書き、Draft で作る。日本語を含むタイトル・本文・コメントは exec のコマンド引数に書かずファイル経由で渡す決まり（write-pull-request の「定期ルール」）に従うこと。特にタイトルは `--title` に日本語を書かず、英語の仮タイトルで作成したあと `scripts/agent-gh dev api --method PATCH ... --input <JSON ファイル>` で日本語タイトルを設定する。本文の「概要」の最後に `Closes #<N>` を入れる。差分に確かめ方を弱める変更（skill `review-pr` の手順 2「確かめ方を弱める変更」の一覧）があるときは、「変更内容」に見出し「確かめ方を弱める変更」を立て、変更ごとにファイルと行・何をしたか・その理由を書く。理由が書かれていない変更はレビューで must-fix、QA で不合格になる。修正 round で増えたときも書き足す。本文の「対象」の最後に、次の 1 行を必ず入れる。値は、指揮役の指示の 2 行目 `Assigned: role=implement agent=... model=... effort=...` から写す（`role=implement` を除いた残りを、順番も表記も変えずに書く）。指示に `Assigned:` の行が無いときは `model=unknown effort=unknown` と書く。
 
@@ -239,7 +239,7 @@ EOF
 
 修正依頼の場合は PR を作り直さない。push したあと、詳細文書の「手順 7 の詳細」の「修正依頼の round」のとおり `python3 -I scripts/pr-body-update <PR 番号> --verified <sha>` で本文の sha を書き換え、「確認方法/検証」の表・「失敗の筋」・「リスクとセキュリティへの影響」をその round の結果に合わせる。
 
-PR 本文の「レビューと QA」には round の履歴を書かず、実装者メモ（元の Issue の implementer-record コメント）を指す 1 行と、最後に検証した sha だけを書く。round の履歴の正本は実装者メモとする（round サマリーのコメント（手順 9）は別に残す）。
+PR 本文の「レビューと QA」には round の履歴を書かず、最後に検証した sha だけを書く。round の履歴の正本はラウンドサマリーのコメント（手順 9）とする。
 
 PR を作ったら、実在することを確かめる。
 
@@ -266,7 +266,7 @@ PR を作るたびに、T3 のスレッドにそのスレッドの PR を全部�
 
 PR の必須チェック（`mise run verify` と `pr-size`）が通ったら、レビューを委託する。対象 head で verify が fail、必須チェックが未完了、または pr-size が fail のときは委託しない（レビュー担当（skill `review-pr` の手順 2）は verify の fail と pr-size の fail を must-fix に数えるため、内容を読む前に結論が決まり、委託が空振りになる）。pr-size の fail は常に fail として扱う。通過は、委託の直前に同梱の helper `.agents/skills/implement-issue/required-checks <PR 番号>` を実行し、その終了コードで確かめる（標準出力は 2 つのチェックの判定 `<名前>: <pass|fail|pending>`。同じ名前の行の集計は skill `review-pr` の手順 2 と同じ。`bucket` の `skipping` を pass、`cancel` を fail に数えることは helper だけの規則で、helper の冒頭のコメントに書いてある）。
 
-ドラフトの PR では、verify.yml のドラフト抑止により必須チェックのジョブが起動せず `skipping` になる。helper が `skipping` を pass に数えるのはこのためで、CI の検査に合格したという意味ではなく「ドラフトの段階では CI の結果を待たずにレビューを委託してよい」という判断である。ドラフト中はローカルの `mise run verify` の成功を手順として求めるが強制はせず、強制される関門は Draft の解除（`ready_for_review`）で初めて走る CI である。ready 後の run の成功は QA が確かめ、ready 後に CI が落ちたときは、通常の修正の round として直して push する（修正の push は非ドラフトの `synchronize` で CI が走る）。レビュー担当は `skipping` を「未実行」として記録し、verify の fail としては扱わない（skill `review-pr` の手順 2）。
+ドラフトの PR では、verify.yml のドラフト抑止により必須チェックのジョブが起動せず `skipping` になる。helper が `skipping` を pass に数えるのはこのためで、CI の検査に合格したという意味ではなく「ドラフトの段階では CI の結果を待たずにレビューを委託してよい」という判断である。ドラフト中はローカルの `mise run verify` の成功を手順として求めるが強制はせず、強制される関門は Draft の解除（`ready_for_review`）で初めて走る CI である。ready 後の run の成功は QA（QA を省ける軽の PR では指揮役）が確かめ、ready 後に CI が落ちたときは、通常の修正の round として直して push する（修正の push は非ドラフトの `synchronize` で CI が走る）。レビュー担当は `skipping` を「未実行」として記録し、verify の fail としては扱わない（skill `review-pr` の手順 2）。
 
 - 0（通過）: 委託記録（skill `coordinate-review` の「委託記録と実行の対応付け」）を残してから、`delegate_task` を呼ぶ
 - 1（失敗）: 手順 6 に戻って直す。pr-size の超過は「止まる条件」の表のとおり止まる
@@ -277,9 +277,9 @@ PR の必須チェック（`mise run verify` と `pr-size`）が通ったら、�
 
 利用の上限による failed は、上限が解けると自動で再開される。利用の上限かどうかは、子の報告に `error:` が無いか文言だけでは決められないとき、`t3_thread_read`（`view: activity`）の error で確かめる（`Usage limit reached` など）。自動再開した実行の扱いは skill `coordinate-review` の「委託・遅延実行タスクの陳腐化ガード」に従うので、手で予約しない。そのガードで止まった実行の代わりに今の head を見てもらうには、上限が解けて自動再開が終わってから新しい委託記録を残して委託し直す。上限による failed は 2 回連続の failed に数えない。
 
-ラウンドの数え方（同じ head と main の取り込みの扱いを含む）は skill `command-team` の「レビューのラウンド」のとおり。main の取り込みで head が変わったときもレビューはやり直す（新しいラウンドになるかはその節の数え方で決める）。修正のラウンドの回数では止めない。
+ラウンドの数え方（同じ head と main の取り込みの扱いを含む）は skill `command-team` の「レビューのラウンド」のとおり。main の取り込みだけで head が変わったときのレビューの範囲は、同じ skill の「main の取り込みのあとの確認」のとおり。修正のラウンドは「変更の段階」の上限で止まる。
 
-担当と effort は skill `command-team` の「レビュー担当と effort」の表で決める（通常は PR 番号の偶奇、高リスクは使える担当全て、抜き取りは PR 番号を 4 で割った余りが 0 のとき `sampling` の担当を追加。自分が Devin CLI で実装した PR には Devin CLI を付けない）。差分が `unsafe` を足している、`.github/workflows/`・`scripts/agent-gh`・`AGENTS.md`・`.agents/skills/`・`docs/agents/` のどれかが変わっている、`agent-team.policy.toml` を変えている、認証・認可・トークン・鍵・暗号・sandbox・egress・gateway・テナント分離・監査に触れている、のどれかに当たるときは Assigned 行に `security=yes` を付ける。
+委託の前に、skill `command-team` の「変更の段階」で PR の段階を決める（`high-risk-triggers` は本体の checkout の main の版を使う）。担当と effort は同じ skill の「レビュー担当と effort」の表で決める（軽と標準は PR 番号の偶奇で 1 名、重は使える担当全て、標準の PR の抜き取りは PR 番号を 4 で割った余りが 0 のとき `sampling` の担当を追加。自分が Devin CLI で実装した PR には Devin CLI を付けない）。段階が重のときは Assigned 行に `security=yes` を付ける。
 
 主担当の継続の 2 週間試行が有効な期間は、`docs/agents/command-team-details.md` の「主担当の継続の 2 週間試行」に従って主担当・副担当の指名・交代・引き継ぎ台帳・抜き取り独立性を扱う。抜き取りの決定が必要な実行と `sampling:` の行に与える影響は、skill `coordinate-review` の「委託記録と実行の対応付け」と「ラウンドサマリー」に従う。主担当の交代を先に解決してから、追加担当の確認保留を下の回し先で振り替える。
 
@@ -292,7 +292,7 @@ PR の必須チェック（`mise run verify` と `pr-size`）が通ったら、�
 次のラウンドのレビューを委託したら、前ラウンドのレビュースレッド（子タスク）を settle する（`t3_thread_organize` の `action: settle`。runbook 9 の「片付け」と同じ決まりで、前ラウンドが `needs-human` 中・止まっている・迷走中のときは settle しない）。
 
 
-このステップで止まる条件（「止まる条件」の表の行）: helper `required-checks` が実行し直しても続けて 3 を返した、`effective` の JSON の `missing` に担当（codex）が入る、担当に応じた `runtimeMode` で委託できない、委託が 2 回連続で `failed`。`effective` の実行が失敗したときと、読んだ `review_instance` が `docs/dev-environment.md` と一致しないときは、skill `coordinate-review` の「レビュー委託の形式」のとおり委託を止める。
+このステップで止まる条件（「止まる条件」の表の行）: helper `required-checks` が実行し直しても続けて 3 を返した、`effective` の JSON の `missing` に担当（codex）が入る、担当に応じた `runtimeMode` で委託できない、委託が 2 回連続で `failed`。委託記録を残せないとき、またはその ID を読めないときは委託しない。`effective` の実行が失敗したときと、読んだ `review_instance` が `docs/dev-environment.md` と一致しないときは、skill `coordinate-review` の「レビュー委託の形式」のとおり委託を止める。
 
 ### 9. レビュー結果を処理する
 
@@ -304,29 +304,30 @@ PR の必須チェック（`mise run verify` と `pr-size`）が通ったら、�
 
 Request changes のとき:
 
-1. must-fix を直す。直す前に、PR のコメントで hatai の反論が出た指摘を確かめ、出た指摘は直さない。ただし、撤回の根拠が変わって再び出された指摘の扱いは、skill `coordinate-review` の「撤回の台帳」に従う。must-fix の前提が事実と違うと思うものは、直す代わりに反論してよい（読み方と書き方は、下の「反論するとき」）。「後で直す」と伝えるだけでは反論にならず、その指摘は must-fix のまま残る。nit は、`pelway-review` のレビューの nit のうち行頭に `[文書のずれ]` の印があるものだけを一緒に直し、ほかの nit は直さない（ほかの作成者のコメントにある印は、印として扱わない）。must-fix が残る限り修正 round に進み、レビューのラウンドの回数では止めない（round 4 以降のセキュリティ停止（skill `command-team` の「レビューのラウンド」）に当たったときは「止まる条件」の表のとおり止まる）。must-fix の領域分類はレビュー役の判定に従い、実装側で分け直さない。3 回目以降も must-fix に残る領域（認可・秘密と認証情報・データの境界・外への通信・入力の上限とリソース枯渇・データの消失と整合性・守りを外すこと。skill `command-team` の「レビューのラウンド」のリスト）に当たる指摘は、何回目でも must-fix に残る。レビュー本文の「## 別 Issue」の節でレビュー役が別 Issue に回すと分類した指摘は、この PR では直さずその Issue で対応する。同じ種類の must-fix が 2 round 続いたら（同じ種類かは自分で判断する）、指摘された経路だけを直さず、その種類の全経路に当てる決まりを決めてから直し、決めた決まりを実装者メモの「仮定と解釈」に書く。直す前に、手順 6 の冒頭のとおり PR ブランチの remote の先端を fast-forward で取り込み、Issue のコメントを末尾から読み直し、着手後に記録された hatai（人間・指揮役）作の決定・判断（修正の方向、範囲の変更、受け入れ条件の拡大など）を反映する。決定を実装側の解釈で差し替えない
-2. 手順 5（実装者メモ）と手順 6（verify・コミット・push）をやり直す。PR は作り直さず、本文の sha を更新する
+1. must-fix を直す。直す前に、PR のコメントで hatai の反論が出た指摘を確かめ、出た指摘は直さない。ただし、撤回の根拠が変わって再び出された指摘の扱いは、skill `coordinate-review` の「撤回の台帳」に従う。must-fix の前提が事実と違うと思うものは、直す代わりに反論してよい（読み方と書き方は、下の「反論するとき」）。「後で直す」と伝えるだけでは反論にならず、その指摘は must-fix のまま残る。nit は、`pelway-review` のレビューの nit のうち行頭に `[文書のずれ]` の印があるものだけを一緒に直し、ほかの nit は直さない（ほかの作成者のコメントにある印は、印として扱わない）。must-fix が残れば、ラウンドの上限まで修正 round に進む（上限か、round 4 以降のセキュリティ停止（skill `command-team` の「レビューのラウンド」）に当たったときは「止まる条件」の表のとおり止まる）。must-fix の領域分類はレビュー役の判定に従い、実装側で分け直さない。3 回目以降も must-fix に残る領域（認可・秘密と認証情報・データの境界・外への通信・入力の上限とリソース枯渇・データの消失と整合性・守りを外すこと。skill `command-team` の「レビューのラウンド」のリスト）に当たる指摘は、何回目でも must-fix に残る。レビュー本文の「## 別 Issue」の節でレビュー役が別 Issue に回すと分類した指摘は、この PR では直さずその Issue で対応する。同じ種類の must-fix が 2 round 続いたら（同じ種類かは自分で判断する）、指摘された経路だけを直さず、その種類の全経路に当てる決まりを決めてから直し、決めた決まりを実装者メモの「仮定と解釈」に書く。直す前に、手順 6 の冒頭のとおり PR ブランチの remote の先端を fast-forward で取り込み、Issue のコメントを末尾から読み直し、着手後に記録された hatai（人間・指揮役）作の決定・判断（修正の方向、範囲の変更、受け入れ条件の拡大など）を反映する。決定を実装側の解釈で差し替えない
+2. 手順 6（verify・コミット・push）をやり直す。PR は作り直さず、本文の sha と「失敗の筋」を更新する
 3. ラウンドサマリーを PR にコメントする（skill `coordinate-review` の「ラウンドサマリー」の形。別 Issue に回した指摘は、理由を 1 行で書き、別 Issue を PR と元の Issue の閉じる条件にリンクする）
-4. 手順 8 でレビューを再委託する。レビューの effort は skill `command-team` の「レビュー担当と effort」のとおり（セキュリティと仕様の PR では 1 回目から上げてある。3 回目で改めて上げる運用はしない）。must-fix が残る限り修正と再レビューを続け、ラウンドの回数では止めない（round 4 以降のセキュリティ停止（skill `command-team` の「レビューのラウンド」）に当たったときは「止まる条件」の表のとおり止まる）
+4. 手順 8 でレビューを再委託する。レビューの effort は skill `command-team` の「レビュー担当と effort」のとおり（セキュリティと仕様の PR では 1 回目から上げてある。3 回目で改めて上げる運用はしない）。must-fix が残れば、ラウンドの上限まで修正と再レビューを続ける（上限か、round 4 以降のセキュリティ停止（skill `command-team` の「レビューのラウンド」）に当たったときは「止まる条件」の表のとおり止まる）
 
 反論するとき:
 
 - 反論の対象と根拠の種類は、skill `coordinate-review` の「反論と撤回の共通形式」に従う。優先度・範囲・好み（「別 Issue にすべき」「重要度が低い」など）は根拠にできない。領域の分類は上の 1 のとおりレビュー役の判定に従う。
 - 自分の反論の回数と、撤回後に再び出された指摘の数え方は、skill `coordinate-review` の「反論と撤回の共通形式」と「撤回の台帳」に従う。「残る」と判定された指摘は直す。直さないときは「止まる条件」の表で止まる。反論をした round も、ほかの round と同じくラウンドに数える。
 - 上の 1 に挙げた、3 回目以降も must-fix に残る領域の must-fix への反論では撤回されない。レビューの `[残る]` の行に「セキュリティ領域のため hatai の判断が要る」と書かれたら、「止まる条件」の表で止まる。hatai の判断が「撤回」のときは、hatai の `[rebuttal]` の PR コメントだけが効く。hatai が Issue のコメントなど `[rebuttal]` の形でない場所で「撤回」と答えたときは、その指摘を直さずに再び止まり、`[rebuttal]` の形の PR コメントで書き直してもらうよう伝える。
-- hatai の反論は、自分が反論するかどうかに関わらず、Request changes の結果を処理するたびに PR のコメントを読んで確かめる（`scripts/agent-gh dev api --paginate repos/hatai/Pelway/issues/<PR 番号>/comments --jq '.[] | select(.user.login == "hatai") | {created_at, updated_at, body}'`）。読む対象と有効条件、撤回後に再び出された指摘の判定は、skill `coordinate-review` の「反論と撤回の共通形式」と「撤回の台帳」に従う。編集された `[rebuttal]` のコメントがあれば、反論として扱わず、ラウンドサマリーの `must-fix:` の行にその旨を書く。hatai の反論が出た指摘は直さない。再レビューで「撤回（hatai の決定）」とされる。再び出された指摘への対応と反論の回数も同じ参照に従う。その round で直すものが無ければ、手順 6 のとおり implementer-record コメントを投稿し、head を動かさずに同じ head のレビューを再委託する。
-- 反論は PR の専用コメントに、その round の push（実装コミットがある round）と implementer-record コメントの投稿を済ませたあと、再委託（手順 8）の前に投稿する（`scripts/agent-gh dev pr comment <PR 番号> --body-file -`）。投稿した反論は編集しない（編集された反論は、レビュー担当は読まない。skill `review-pr` の手順 2）。コメントの 2 行目の `head:` には再委託する対象 head の sha（実装コミットがある round では push 後の head、反論だけで直すものが無い round では同じ head）を書く。<レビューの URL> は、答えるレビューの `html_url` で、`scripts/agent-gh dev api --paginate repos/hatai/Pelway/pulls/<PR 番号>/reviews --jq '.[] | select(.user.login == "pelway-review[bot]") | {state, submitted_at, html_url, body}'` で読む。指摘ごとの引用と根拠の書式を含むコメントの形は、skill `coordinate-review` の「反論と撤回の共通形式」に従う。
+- hatai の反論は、自分が反論するかどうかに関わらず、Request changes の結果を処理するたびに PR のコメントを読んで確かめる（`scripts/agent-gh dev api --paginate repos/hatai/Pelway/issues/<PR 番号>/comments --jq '.[] | select(.user.login == "hatai") | {created_at, updated_at, body}'`）。読む対象と有効条件、撤回後に再び出された指摘の判定は、skill `coordinate-review` の「反論と撤回の共通形式」と「撤回の台帳」に従う。編集された `[rebuttal]` のコメントがあれば、反論として扱わず、ラウンドサマリーの `must-fix:` の行にその旨を書く。hatai の反論が出た指摘は直さない。再レビューで「撤回（hatai の決定）」とされる。再び出された指摘への対応と反論の回数も同じ参照に従う。その round で直すものが無ければ、head を動かさずに同じ head のレビューを再委託する。
+- 反論は PR の専用コメントに、その round の push（実装コミットがある round）を済ませたあと、再委託（手順 8）の前に投稿する（`scripts/agent-gh dev pr comment <PR 番号> --body-file -`）。投稿した反論は編集しない（編集された反論は、レビュー担当は読まない。skill `review-pr` の手順 2）。コメントの 2 行目の `head:` には再委託する対象 head の sha（実装コミットがある round では push 後の head、反論だけで直すものが無い round では同じ head）を書く。<レビューの URL> は、答えるレビューの `html_url` で、`scripts/agent-gh dev api --paginate repos/hatai/Pelway/pulls/<PR 番号>/reviews --jq '.[] | select(.user.login == "pelway-review[bot]") | {state, submitted_at, html_url, body}'` で読む。指摘ごとの引用と根拠の書式を含むコメントの形は、skill `coordinate-review` の「反論と撤回の共通形式」に従う。
 
 修正依頼（CONFLICTING の解消など、レビュー結果を介さない修正指示）のとき:
 
 - 取り込みの前に、手順 6 の冒頭のとおり PR ブランチの remote の先端を fast-forward で取り込む
 - main の取り込みは merge で行い、各 hunk を解消する前に、両側の変更の意図を一次情報（コミット・PR・Issue）まで遡って確かめる。`--ours` / `--theirs` や、ブロックの見た目での削除で解消しない
 - 両立する変更は両側残す。片方を採るときは、落とした側と理由を round サマリーに書く
-- 解消後は Request changes と同じ流れで進める（手順 5・6 のやり直し・本文の sha 更新・ラウンドサマリー・手順 8 の再委託）
+- 取り込みの merge コミットは、手元に未 push の実装コミットが無い状態で作り、ほかの変更を混ぜずにそれだけを push する（実装コミットと同じ push に入れると、`scripts/agent-gh-resign` が push 全体の再署名を見送り、実装コミットまで未署名で残る）。未署名のまま残る merge コミットの扱いは skill `command-team` の「main の取り込みのあとの確認」のとおりで、記録も確認も要らない
+- 解消後は手順 6 をやり直し、本文の sha を更新し、手順 8 で再委託する。レビューの範囲とラウンドの数え方は skill `command-team` の「main の取り込みのあとの確認」のとおり
 
 Approve のとき:
 
-1. 有効な Approve のレビュー（複数の担当ならその全員）の nit に、行頭が `[文書のずれ]` のものが残っていれば、`pr ready` の前に直す。手順 5（実装者メモ）と手順 6（verify・コミット・push）をやり直し、ラウンドサマリーをコメントしてから、手順 8 でレビューを再委託し、この「Approve のとき」をやり直す。`[文書のずれ]` の nit だけを直す round は、レビューのラウンド数に数えない（その後のレビューの委託も数えず、effort も上げない）。この再対応のラウンドサマリーには、直前の同じラウンドの `<R>` をそのまま使う。印の nit が残る限り同じ流れで直し、回数では止めない
+1. 有効な Approve のレビューに nit が残っていても、`[文書のずれ]` の印の有無にかかわらず直さずに進む（push すると Approve が失効するため）。印のある nit は、ラウンドサマリーの `別 Issue:` の行に位置と要点を書いて後続の PR に回す
 2. ラウンドサマリーを PR にコメントする（skill `coordinate-review` の「ラウンドサマリー」の形）
 3. Draft の解除の直前に、skill `coordinate-review` の「レビュー委託の形式」に定める読み方（main の承認済みの `agent-team.policy.toml` と本体の `agent-team.toml` を合成する `effective` の実行）で必須の役に当たる担当の不足を確かめる。設定は委託のあとにも変わりうるため、委託時の確認では代えない。判定は JSON の `missing`（標準エラーの警告では確かめない）で、実行が失敗したときは不足なしとみなさず解除しない。`missing` に担当が入れば、Approve は揃っていても Draft を解除せず、「止まる条件」の表の行どおり止まる
 4. Draft を解除する（レビュー担当の App には権限がないため、実装担当が行う）
@@ -337,7 +338,7 @@ scripts/agent-gh dev pr ready <PR 番号>
 
 5. 手順 10 に進む
 
-1 で直したとき以外は、Approve の後は PR に push しない。implementer-record コメントは PR の head を動かさないが、レビュー委託の前にだけ投稿し、Approve の後に追記しない。メモの内容に不足があれば、次の修正 round の手順 5・6 でその round のコメントに書く。
+Approve の後は PR に push しない。
 
 複数のレビュー担当の判定が割れたら（approve と request-changes が混ざったら）、修正側（request-changes）の指摘を優先して対応する（セキュリティの指摘は特に修正側を優先する。skill `command-team` の「レビューのラウンド」）。Issue にそれぞれの要点をコメントし、request-changes 側の must-fix に対応する修正 round をそのまま進める（判定が割れたこと自体ではエスカレーションしない）。ただし round 4 以降のセキュリティ停止（skill `command-team` の「レビューのラウンド」）に当たるときは、「止まる条件」の表のとおり止まる。委託の子が `failed` を報告したら、`error: checks timeout` は待って同じラウンドを数えずに再委託し、`error: wrong runtime` は skill `coordinate-review` の「レビュー委託の形式」の呼び出しブロックと突き合わせて委託の設定を直し、同じラウンドを数えずに再委託する。利用の上限による failed は手順 8 の扱いに従う。`error:` が `設定の不備:` で始まるときは再委託せずに止まる（止まる条件）。それ以外は 1 回だけ再委託する（2 回連続で止まる条件）。
 
@@ -346,11 +347,14 @@ hatai の指示がこの手順と食い違うとき（例: 「nit 対応して�
 委託の子の報告には、`out-of-scope:` の行（PR の範囲外の安全上の所見。skill `review-pr` の手順 3）が来ることがある。PR 外の所見を受けたら、終わりの報告（指揮役か hatai あて）の `out-of-scope:` の行に書き、公開の Issue は立てない。implementer-record コメント・ラウンドサマリー・PR 本文など、公開される場所にも写さない。その PR では直さない（対象外のため）。
 
 ラウンドサマリーの投稿コマンド、`<R>` の数え方、テンプレート、`reviewer-version:`・`review:`・主担当継続・抜き取りの行は、skill `coordinate-review` の「ラウンドサマリー」に従う。
-このステップで止まる条件（「止まる条件」の表の行）: `error:` が `設定の不備:` で始まる `failed`（再委託しない）、委託の結果を投稿に結び付けられない、round 4 以降のセキュリティ停止、ラウンドサマリーの履歴から round の記録を確かめられない、委託が 2 回連続で `failed`、Draft の解除の直前の `effective` の JSON の `missing` に担当が入る。
+
+このステップで止まる条件（「止まる条件」の表の行）: `error:` が `設定の不備:` で始まる `failed`（再委託しない）、委託の結果を投稿に結び付けられない、ラウンドの上限、round 4 以降のセキュリティ停止、ラウンドサマリーの履歴から round の記録を確かめられない、委託が 2 回連続で `failed`、Draft の解除の直前の `effective` の JSON の `missing` に担当が入る。
 
 ### 10. 終わりの報告
 
 終わりの報告の前に、自分のブランチがすべて push され、PR のコミット一覧に入っているかを GitHub で確かめる。fetch し直した remote の ref ではなく、PR の `headRefOid` を GitHub から読み取り（`scripts/agent-gh dev pr view <PR 番号> --json headRefOid --jq .headRefOid`）、手元の `git rev-parse HEAD` と同じかを見る。食い違っていれば push し忘れなので、push してから確かめ直す。担当の報告には PR 番号と 40 桁の head sha を書く。
+
+軽でない PR では、ここで手順 5 の実装者メモを投稿する。
 
 最後の返答は次の 6 行だけにする（下の「ターンの終わりの状態の行」の `done`）。Grok Bot と巡回はこの 6 行だけを読む。手順 9 で PR 外の所見を受けていたら、`state:` の行の前に `out-of-scope: <所見の要約 1 行。200 文字以内>` を足して 7 行にする（止まった形でも同じ）。
 
@@ -363,9 +367,9 @@ memo: <implementer-record コメントの URL>（round <implementer-record の R
 state: done
 ```
 
-`memo:` の行の round は implementer-record の round で、レビューのラウンド数とは独立に数える。`review:` の行の `<ラウンド数>` は、その head に対応するラウンドサマリーの `<R>` と同じ値にする。`run` には、手順 9 で現在の head の Approve を有効とした照合に使った実行（現在の head の必要な実行のすべて。定義は skill `coordinate-review` の「委託記録と実行の対応付け」の「必要な実行」）の委託記録の ID をすべて書く。指揮役はこの ID から GitHub 上で投稿と委託記録を確かめ直す（skill `command-team` の「マージ」）。
+`memo:` の行の round は implementer-record の round で、レビューのラウンド数とは独立に数える。実装者メモを投稿しない軽の PR では `memo: none tier=light` と書く。`review:` の行の `<ラウンド数>` は、その head に対応するラウンドサマリーの `<R>` と同じ値にする。`run` には、手順 9 で現在の head の Approve を有効とした照合に使った実行（現在の head の必要な実行のすべて。定義はskill `coordinate-review` の「委託記録と実行の対応付け」の「必要な実行」）の委託記録の ID をすべて書く。指揮役はこの ID から GitHub 上で投稿と委託記録を確かめ直す（skill `command-team` の「マージ」）。
 
-`pr:` の行には終わりの報告時点（`pr ready` を実行した時点）の PR の head の SHA を併記する。implementer-record コメントの「対象 head」はその round の実装の実体を含む push 後のコミット（反論だけで直すものが無い round では再委託した同じ head）を指し、通常は `pr:` 行の head と同じである（巡回はこの一致で終わりの報告と実装を結び付ける）。
+`pr:` の行には終わりの報告時点（`pr ready` を実行した時点）の PR の head の SHA を併記する。implementer-record コメントの「対象 head」はこの SHA と同じにする（巡回は `pr:` の行の SHA と PR の実際の head の一致で、終わりの報告と実装を結び付ける）。
 
 止まった場合は `pr:` の代わりに `stopped: <止まる条件の表の 1 列目>` を書き、最後の行を `state: stopped` にする。
 

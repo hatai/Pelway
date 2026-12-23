@@ -46,7 +46,6 @@ check stop_paths_keep_round_record .agents/skills/implement-issue/SKILL.md \
 check round_summary_record_coordinate .agents/skills/coordinate-review/SKILL.md \
   'ラウンドサマリーの `<R>` は、PR の未編集のラウンドサマリー履歴に残る最大 `<R>` から続ける' \
   'REST の `user.login` が `pelway-dev[bot]` で `user.type` が `Bot`、`created_at` と `updated_at` が同じ（未編集の）もので、1 行目が `### review round <R>` のものだけに限る' \
-  '`[文書のずれ]` の nit だけを直す再対応のラウンドサマリーでは、直前の同じラウンドの `<R>` を使う' \
   '新しいラウンドでは最大 `<R>` + 1 を使い、同じラウンドのままやり直すときは同じ `<R>` を使う' \
   '`<R>` を推測せず、委託元の役割スキルが定める停止条件に従って止まる'
 
@@ -57,7 +56,7 @@ check round_count_ref_command_team_merge .agents/skills/command-team/SKILL.md \
   'round 4 以降に達していないことを「レビューのラウンド」の判定で確かめる（round 4 以降に達したかの条件と、履歴から確かめられないときの条件は、その節が正本）'
 check round_count_same_head_rebuttal .agents/skills/command-team/SKILL.md \
   'ただし、反論だけで直すものが無い round（skill `implement-issue` の手順 9「Request changes のとき」）では' \
-  'implementer-record コメントと `[rebuttal]` の反論コメントを残して同じ head のレビューを再委託したとき' \
+  '`[rebuttal]` の反論コメントを残して同じ head のレビューを再委託したとき' \
   'その再委託のレビューは新しいラウンドに数える'
 check round_count_ref_implement .agents/skills/implement-issue/SKILL.md \
   '| ラウンドサマリーの履歴から round の記録を確かめられない（確かめられないときの条件は skill `command-team` の「レビューのラウンド」） |' \
@@ -75,6 +74,18 @@ check round_count_ref_spec docs/superpowers/specs/agent-team.md \
 
 check conductor_stop_keeps_round_record docs/agents/grokbot-runbook.md \
   'その節のとおり止まる（ラウンドサマリーを誰が残すかは上の段落）'
+
+# 変更の段階の正本と、QA を省ける条件・ラウンドの上限で止まる行（Issue #1375）。
+check review_tiers .agents/skills/command-team/SKILL.md \
+  '### 変更の段階' \
+  'QA を省けるのは、現在の head のスクリプトの結果が `tier=light` で、現在の head への有効な Approve のすべての本文が `Tier: light` の PR だけである'
+check review_tiers AGENTS.md 'The QA pass is waived only for a light-tier PR'
+check review_tiers .agents/skills/review-pr/SKILL.md 'Tier: light | standard | heavy'
+check review_tiers .agents/skills/implement-issue/SKILL.md '| ラウンドが「変更の段階」の上限（軽 2・標準 3・重 6。'
+
+# main の取り込みだけで head が変わったときの確認の正本の節（参照が 3 文書から向く）。
+check merge_only_recheck .agents/skills/command-team/SKILL.md '### main の取り込みのあとの確認'
+check merge_only_recheck docs/agents/qa-checklist.md '## main の取り込みのあとの QA'
 
 # QA の依頼は admin マージの判定から独立させ、QA の合格後にマージ方法を分ける。
 check qa_before_merge_method docs/agents/grokbot-runbook.md \
