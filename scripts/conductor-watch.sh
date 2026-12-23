@@ -416,7 +416,7 @@ if not isinstance(levs, list): levs = None
 if levs is not None:
     comments_cache = {}
     def human_backed(num, t, skip_mark=None):
-        # num の Issue・PR のコメントから t の前 LABEL_BACKUP_HOURS 時間〜t の hatai のコメント（指示の記録。skip_mark 以外）を探す。取得失敗は None（判定の延期）
+        # num の Issue・PR のコメントから t の前 LABEL_BACKUP_HOURS 時間〜t の hatai のコメント（指示の記録。判断待ち記録と skip_mark を除く）を探す。取得失敗は None（判定の延期）
         if num not in comments_cache:
             cs = gh_json("api", f"/repos/hatai/Pelway/issues/{num}/comments?per_page=100&sort=created&direction=desc")
             comments_cache[num] = cs if isinstance(cs, list) else None
