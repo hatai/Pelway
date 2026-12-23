@@ -83,7 +83,7 @@ prepare_markdown_checker() {
 markdown_check_bin=""
 
 # markdown_server_table — 標準入力の Markdown から、生きた対象節の正規サーバー表の本文行だけを返す。
-# live な HTML の h2 または table を文書全体に含む入力は拒否する。ネストした Markdown の表も表数に入り、正規表 1 つとして解釈できなければ拒否する。
+# HTML ブロック・インライン HTML に現れる h2 または table は、HTML コメント内も含めて拒否する。ネストした Markdown の表も表数に入り、正規表 1 つとして解釈できなければ拒否する。
 markdown_server_table() {
   [[ -x "$markdown_check_bin" ]] || return 1
   "$markdown_check_bin"
@@ -410,7 +410,8 @@ fixture_html_block_fake_section='<h2>T3 設定で有効化した MCP サーバ�
 assert_section_fixture_rejected 'HTML ブロックの h2 と pipe table による偽の対象節' "$fixture_html_block_fake_section"
 assert_section_fixture_rejected 'インライン HTML の h2 と pipe table による偽の対象節' 'intro <h2>T3 設定で有効化した MCP サーバーの扱い</h2>\n\n| サーバー名 | 由来と扱い |\n|---|---|\n| claude-code-remote | fixture |\n\n## T3 設定で有効化した MCP サーバーの扱い\n\n| サーバー名 | 由来と扱い |\n|---|---|\n| `checklane` | fixture |\n'
 assert_section_fixture_rejected 'live な HTML table' '## T3 設定で有効化した MCP サーバーの扱い\n\n| サーバー名 | 由来と扱い |\n|---|---|\n| `checklane` | fixture |\n\n## 次の節\n\n<table><tr><td>claude-code-remote</td></tr></table>\n'
-assert_section_fixture_detected 'HTML コメント内の h2 と table は数えない' '## T3 設定で有効化した MCP サーバーの扱い\n\n| サーバー名 | 由来と扱い |\n|---|---|\n| claude-code-remote | fixture |\n\n## 次の節\n\n<!-- <h2>T3 設定で有効化した MCP サーバーの扱い</h2><table></table> -->\n'
+assert_section_fixture_rejected 'HTML 属性内のコメント風文字列の後の h2' '<div data-x="<!--">\n<h2>T3 設定で有効化した MCP サーバーの扱い</h2>\n\n| サーバー名 | 由来と扱い |\n|---|---|\n| claude-code-remote | fixture |\n\n## T3 設定で有効化した MCP サーバーの扱い\n\n| サーバー名 | 由来と扱い |\n|---|---|\n| `checklane` | fixture |\n'
+assert_section_fixture_rejected 'HTML コメント内の h2 と table も fail-closed' '## T3 設定で有効化した MCP サーバーの扱い\n\n| サーバー名 | 由来と扱い |\n|---|---|\n| claude-code-remote | fixture |\n\n## 次の節\n\n<!-- <h2>T3 設定で有効化した MCP サーバーの扱い</h2><table></table> -->\n'
 
 if printf '| `claude-code-remote-extra` | fixture |\n' | table_server_matches claude-code-remote; then
   failures+=("t3_mcp_exception_dev_env_table_fixture: 接頭辞が長い別名を誤検出している")

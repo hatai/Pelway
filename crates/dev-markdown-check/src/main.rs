@@ -25,7 +25,6 @@ struct HeadingInProgress {
 
 #[derive(Debug, Default)]
 struct HtmlScan {
-    in_comment: bool,
     h2: bool,
     table: bool,
 }
@@ -50,44 +49,16 @@ impl HtmlScan {
     fn scan(&mut self, text: &str) {
         let lower = text.to_ascii_lowercase();
         let bytes = lower.as_bytes();
-        let mut index = 0;
-        while index < bytes.len() {
-            if self.in_comment {
-                if bytes[index..].starts_with(b"-->") || bytes[index..].starts_with(b"--!>") {
-                    self.in_comment = false;
-                    index += if bytes[index..].starts_with(b"-->") {
-                        3
-                    } else {
-                        4
-                    };
-                } else {
-                    index += 1;
-                }
-                continue;
-            }
-            if bytes[index..].starts_with(b"<!--") {
-                self.in_comment = true;
-                index += 4;
-                if bytes[index..].starts_with(b">") {
-                    self.in_comment = false;
-                    index += 1;
-                } else if bytes[index..].starts_with(b"->") {
-                    self.in_comment = false;
-                    index += 2;
-                }
-                continue;
-            }
+        for index in 0..bytes.len() {
             if tag_at(bytes, index, "h2") {
                 self.h2 = true;
             }
             if tag_at(bytes, index, "table") {
                 self.table = true;
             }
-            index += 1;
         }
     }
 }
-
 fn scan_markdown(input: &str) -> (Vec<Heading>, Vec<(usize, usize)>, HtmlScan) {
     let mut options = Options::empty();
     options.insert(Options::ENABLE_TABLES);
@@ -331,7 +302,7 @@ fn validate(input: &str) -> Result<Vec<String>, &'static str> {
 
     let (headings, tables, html_scan) = scan_markdown(input);
     if html_scan.h2 || html_scan.table {
-        return Err("input contains a live HTML h2 or table");
+        return Err("input contains an HTML h2 or table");
     }
     let targets = headings
         .iter()
@@ -431,21 +402,12 @@ mod tests {
     }
 
     #[test]
-    fn html_scan_ignores_comments_but_finds_live_tags() {
+    fn html_scan_finds_tags_even_inside_comments() {
         let mut scan = HtmlScan::default();
         scan.scan("<!-- <h2>comment</h2><table></table> -->");
-        assert!(!scan.h2 && !scan.table);
-        scan.scan("<H2\x0c>live</H2><TABLE>");
         assert!(scan.h2 && scan.table);
-    }
-
-    #[test]
-    fn html_scan_follows_incorrect_or_abrupt_comment_closes() {
-        for input in ["<!--><h2>", "<!---><h2>", "<!-- hidden --!><h2>"] {
-            let mut scan = HtmlScan::default();
-            scan.scan(input);
-            assert!(scan.h2, "{input}");
-        }
+        scan.scan("<H2\x0c>live</H2>");
+        assert!(scan.h2);
     }
 
     #[test]
