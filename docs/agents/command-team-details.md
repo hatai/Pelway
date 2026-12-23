@@ -28,11 +28,26 @@ scripts/agent-gh dev api --paginate repos/hatai/Pelway/issues/1028/comments --jq
 
 指揮役は毎回の巡回で、開始記録と現在の UTC 日付から試行の状態を `inactive`（未開始）、`active`（期間中）、`measurement-due`（終了後で未測定、または品質悪化の巻き戻しが未完了）、`closed`（測定と必要な巻き戻しが完了し記録済み）に分ける。結果コメントとして数えるのは、Issue #1028 に `pelway-dev[bot]` の `created_at` と `updated_at` が同じコメントで、1 行目が `<!-- owner-continuity-trial-result start=<YYYY-MM-DD> end=<YYYY-MM-DD> -->`、`start` が開始記録の開始日、`end` が開始日の 13 日後と一致し、2 行目が `rollback-required: <yes|no>`、`created_at` が `end` の 8 日後の `00:00:00Z` 以降のものだけである（後続修正・revert の追跡期間は「測定と記録」のとおり）。`rollback-required: yes` のときは、さらに次の条件をすべて確かめたときだけ `closed` とする: 「品質悪化時の巻き戻し」が定める rollback PR 記録がちょうど 1 件あり、その記録の `created_at` が結果コメントの `created_at` 以後かつ完了コメントの `created_at` より前にあり、完了コメントとして `pelway-dev[bot]` の未編集コメントで、1 行目が `<!-- owner-continuity-trial-rollback-complete start=<開始日> end=<終了日> revert=<rollback PR の URL> -->`、`start`・`end` が結果コメントと一致し、結果コメントの `created_at` 以降に投稿されたものがちょうど 1 件ある。完了コメントの URL は rollback PR 記録の URL と一致し、その PR は「品質悪化時の巻き戻し」の rollback PR の条件を満たし、状態を問わずその条件に合う PR がその URL のちょうど 1 件だけで、`mergedAt` が結果コメントの `created_at` 以後にあり、完了コメントの `created_at` がその `mergedAt` 以後で、マージコミットの版に skill `command-team` の「主担当の継続（Issue #1028 の試行）」の適用節が残っておらず、実装担当と仕様の手順が主担当の継続に従って新しいレビューを委託する手順も残っていない。`rollback-required: no` のときは、この完了コメントなしで結果コメントがちょうど 1 件あれば `closed` とする。結果コメント・rollback PR 記録・完了コメントが 2 件以上あるとき、完了コメントの URL が記録と食い違うとき、URL の PR が読めない・条件に合わない・未マージのとき、マージコミットの版に適用節または主担当の継続に従う委託手順が残るときは、推測で選ばず人間に確かめる。状態が変わった巡回では、状態と根拠のコメント URL を巡回記録に残す。
 
-`active` の間は、実装担当の PR では実装担当が、指揮役がレビュースレッドを立てる PR では指揮役が、`[review-owner]` の指名コメントをレビュー委託・起動の前に確かめる。指名コメントの確認には次のコマンドを使い、条件に合う未編集の `pelway-dev[bot]` のコメントがちょうど 1 件あるときだけ有効とする。0 件なら skill `command-team` の「主担当の継続（Issue #1028 の試行）」の選択手順で指名して残し、2 件以上なら推測で選ばず人間に確かめる。`measurement-due` になったら、新しい PR への主担当の継続の適用を止め、下の「測定と記録」を行う。`rollback-required: yes` の結果コメントがあり完了コメントが無い間は、測定をやり直さず、その結果コメントに書かれた悪化指標を使って「品質悪化時の巻き戻し」の未完の段から再開する。
+`active` の間は、実装担当の PR では実装担当が、指揮役がレビュースレッドを立てる PR では指揮役が、`[review-owner]` の指名コメントをレビュー委託・起動の前に確かめる。指名コメントの確認には次のコマンドを使い、条件に合う未編集の `pelway-dev[bot]` のコメントがちょうど 1 件あるときだけ有効とする。0 件なら下の「指名と選択手順・交代規則」で指名して残し、2 件以上なら推測で選ばず人間に確かめる。`measurement-due` になったら、新しい PR への主担当の継続の適用を止め、下の「測定と記録」を行う。`rollback-required: yes` の結果コメントがあり完了コメントが無い間は、測定をやり直さず、その結果コメントに書かれた悪化指標を使って「品質悪化時の巻き戻し」の未完の段から再開する。
 
 ```bash
 scripts/agent-gh dev api --paginate repos/hatai/Pelway/issues/<PR 番号>/comments --jq '.[] | select(.user.login == "pelway-dev[bot]" and .created_at == .updated_at and (.body | startswith("[review-owner] "))) | {created_at, body}'
 ```
+
+### 指名と選択手順・交代規則
+
+- **対象と指名コメント**: 試行期間中にレビューを委託・起動するすべての PR で、主担当 1 つと副担当 1 つを agent で固定する。実装担当が委託する PR では Draft PR 作成後・最初のレビュー委託前、指揮役がレビュースレッドを立てる PR では起動前に、REST の `user.login` が `pelway-dev[bot]` で `created_at` と `updated_at` が同じコメントを残す（有効な記録が既にあれば書き直さない）。
+
+  ```text
+  [review-owner] primary-agent=<agent> secondary-agent=<agent>
+  ```
+
+- **選択手順**: 「使える」は環境上利用できることとし、同時レビュー枠の空きは初回指名の条件にしない（`missing`・確認保留の担当は選ばない）。
+  - 主担当: 通常の PR では `normal` の行で最初に選ばれた担当、高リスクの PR では `high_risk` の使える担当の先頭。
+  - 副担当: 同じ並びで主担当の次に来る使える担当。無ければ `normal` の並びで主担当以外の先頭の使える担当。それでも無ければ `high_risk` の並びで主担当以外の先頭の使える担当。
+  - Devin CLI が実装した PR では、Devin CLI を主担当にも副担当にもしない。model は固定せず、委託のたびに既存のモデル選択表で選ぶ（いったん上がった model を同じ PR の中で下げない。格上げは交代に数えない）。
+- **追加レビューと抜き取りの独立性**: 高リスクの追加担当・抜き取り・マージ関門で必要な codex は免除しない。抜き取り対象の通常 PR で、主担当の交代解決と確認保留の振り替え後の実効 `sampling` が同じ SHA の他担当（現在有効な主担当を含む）と重なるときは委託せず、`sampling: skipped reason=<owner-overlap|no-independent-reviewer> head=<対象 SHA>` を記録する。独立しているときだけ追加して `sampling: done agent=<agent> run=<委託記録のコメント ID> head=<レビュー対象の SHA>` を記録する（レビュー結果を介さない修正指示だけの round では `sampling: none`）。投稿済みの抜き取りレビューは遡って取り消さず、同じ round の別 SHA では集計用の証跡として残すがその別 SHA の必要な実行にはしない。
+- **交代の条件と規則**: 交代できるのは枠切れ（同時レビュー枠不足・利用上限による `failed`）・環境故障（`missing`・確認保留）・hatai の指示だけである。`wrong runtime`・runtimeMode の拒否・レビュー環境の起動失敗・`設定の不備:` は環境故障に含めない（これらで交代する場合は hatai の判断後に `reason=hatai`）。作業量の都合、round 数、must-fix の数、PR の種別の変化は交代理由にしない。交代時は固定された副担当を次の主担当にし、同じ選択手順で次の副担当も 1 つ固定する。元の主担当が復帰しても自動では戻さない。交代の時点で副担当も使えないときは、別の担当を即席で選ばず人間に確かめる。現在有効な主担当・副担当は最初の指名コメントに有効な引き継ぎ台帳を時系列で重ね、最後の台帳の `to` と `next-secondary` まで辿って決める。
 
 ### 引き継ぎ台帳
 

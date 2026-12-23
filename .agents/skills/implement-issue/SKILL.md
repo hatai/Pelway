@@ -249,7 +249,7 @@ scripts/agent-gh dev pr view <PR 番号> --json number,isDraft,author --jq '{num
 
 `author` が `app/pelway-dev` でなければ、止まる条件と同じ扱いにする。
 
-主担当の継続の 2 週間試行が有効な期間（開始の記録・期間・確認のコマンドは `docs/agents/command-team-details.md` の「主担当の継続の 2 週間試行」）では、PR を作った直後に、skill `command-team` の「主担当の継続（Issue #1028 の試行）」に従って主担当と副担当を選び、`[review-owner]` の指名コメントを残す。有効な指名コメントがすでにあるときは書き直さず、その記録を使う。試行が有効でないときは指名コメントを残さない。
+主担当の継続の 2 週間試行が有効な期間は、`docs/agents/command-team-details.md` の「主担当の継続の 2 週間試行」（「指名と選択手順・交代規則」）に従って主担当と副担当を選び、`[review-owner]` の指名コメントを残す。有効な指名コメントがすでにあるときは書き直さず、その記録を使う。試行が有効でないときは指名コメントを残さない。
 
 PR を作るたびに、T3 のスレッドにそのスレッドの PR を全部紐付ける（`link_pull_requests`。最後の 1 つだけでなく、そのスレッドが作った PR 全部を紐付ける。マージでスレッドが自動的に settle される）。
 
