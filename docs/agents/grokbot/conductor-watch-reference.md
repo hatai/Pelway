@@ -50,6 +50,7 @@
 
 - **置き場**: 共有 git dir（`git rev-parse --path-format=absolute --git-common-dir`）内の `pelway/`。`patrol-state.json` は巡回スクリプトが `subjects`・`updated_at` のみ merge patch で更新し、指揮役だけが持つ `items`（作業状態の印・`implement_thread` の組・`rollback` 等）は巡回スクリプトが一度も書き換えない `patrol-items.json` に分離して置く。
 - **読み書きの安全検査**: `pelway/` を信頼できる基点（共有 git dir）から symlink をたどらず開いて自分所有のディレクトリと確認し、ファイルも symlink / FIFO 非追跡・通常ファイル・4 MiB 以下・許可ビット `0600` の一時ファイル置換で読み書きする。4 MiB 超過や整形不能時は置き換えず前の記録を残す。
+- **停止スレッド検知**: 実装スレッド（題名「[実装] #<N> …」）が completed・failed・interrupted・cancelled で止まっていて、受信箱にあるそのスレッドの最新の知らせ（`thread_id` がその実装スレッドの `threadId` と一致するもの。CI 連続失敗の `stalled` は `thread_id` が空文字なので使わない）の状態の行（skill `implement-issue` の「ターンの終わりの状態の行」）が `working` か無いときは、`implement`・`review` を `conductor` に書き換え、`PATROL #<N> waiting_on=conductor from=… reason=stopped-thread` を残し、同じ止まりにつき 1 回だけ `STALL #<N>` を出す。状態の行が `waiting-conductor` なら `conductor` にして `STALL` は出さない。`waiting-review`・`waiting-checks` なら `waiting_on` は変えず次回確認時刻を約 8 分後まで早める。`needs-human` の対象は書き換えない。
 - **異常ログ（`WATCHER` / `PATROL`）**:
   - 稼働確認: `HEARTBEAT`（既定 10 分、`PELWAY_WATCH_HEARTBEAT_SECS`）
   - スレッド一覧取得失敗: `WATCHER thread-list-failed` / `thread-list-still-failing` / `thread-list-recovered`（失敗中は `threads.json` を保持し、`conductor` の対象を `implement`・`review` に戻さない）
@@ -59,6 +60,7 @@
 
 ## `items` の旧置き場からの移行と復旧
 
-- `patrol-items.json` を一度も公開していないことを巡回記録で積極的に確かめられる初回切り替えだけが移行対象（旧キーが残るだけでは移行扱いにしない。確認不能時は復旧として扱う）。
-- 移行・復旧とも、`再開処理中`・`再開待ち` の項目は起動状況を確認し、起動前待機と確認できたものだけ `rollback` なしの再開印で載せ、試行済み・不明のものは復元可能な割り当て ID で `rollback` を付けるか（復元不能なら仮 ID を書かず）`確認待ち` として使用中のまま hatai に報告する。
+- `patrol-items.json` を一度も公開していないことを巡回記録で積極的に確かめられる初回切り替えだけが移行対象（旧キーが残るだけでは移行扱いにしない。確認不能時は復旧として扱う。「同時数と順番待ち」の手動集計でも同じ分かれ方）。
+- 移行の済んだ環境で `patrol-items.json` が欠けた・読めない回は、旧キーが残っていても移行をやり直さず（復活した旧記録を新記録に載せない）、使用中として数えたまま割り当てを別の根拠（ボード・T3 の一覧・巡回記録）で確かめて `items` を作り直す。
+- 移行・復旧とも、`再開処理中`・`再開待ち` の項目は起動状況を確認し、起動前待機と確認できたものだけ `rollback` なしの再開印で載せ、試行済み・不明のものは復元可能な割り当て ID で `rollback` を付ける。割り当て ID を復元できないものは仮 ID を書かず、`rollback` の無い再開印のまま公開もせず（新しいスレッドが一覧に出るまで使用数から外れる）、`確認待ち` として使用中のまま保留し hatai に報告する。
 - 完成版を一時ファイルに作成し、公開前に巡回記録へ残してから置き換え公開し、旧置き場の `items` を削除して結果を追記する。
