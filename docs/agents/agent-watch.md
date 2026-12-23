@@ -1,0 +1,70 @@
+# agent-watch（状態・受信箱・起こし判定の仕様）
+
+AI 開発チームの見張り役 `agent-watch`（`crates/pelway-agent-watch`）の内部挙動の正本。起動・停止・`pitchfork` のコマンドと自動起動設定は [dev-environment.md](../dev-environment.md) の「pitchfork について」、通知 JSON の形は [notify-payloads.md](notify-payloads.md) を参照する。
+
+## 状態ファイルと送信リトライ
+
+- 状態ファイルは `$XDG_STATE_HOME/pelway/agent-watch.json`（未設定なら `~/.local/state/pelway/agent-watch.json`）。初回起動時は既存スレッドを記録するだけで通知しない。
+- webhook の送信失敗時の扱い:
+  - **恒久失敗（HTTP 400・404・413）**: 送り直さずに送信待ち列から外し、`mode=send-dropped http=<コード>` をログに出す（期限が残っていれば同じ周回で次を送る）。外した通知も指揮役の受信箱には書く。
+  - **再試行可能な失敗（その他の HTTP ステータス・接続失敗・秘密が無い・期限打ち切り）**: 列に残してその周回の送信を止め、次回まで間隔を空ける（`outbox retry_after=<秒>s`）。間隔は 30 秒から失敗ごとに倍増し上限 15 分、成功で 30 秒に戻す。間隔と次回時刻は状態ファイルに永続化する。
+- **1 周の送信期限**: 送信開始から 40 秒。`fnox`（1 件につき URL と鍵の 2 回、各上限 30 秒）・curl（各上限 10 秒、`--connect-timeout 2 --max-time 10`、2 秒おきに最大 2 回再試行）・待機をすべて期限内で行い、残りが 1 ミリ秒未満なら起動しない。期限切れの通知は列に残し `mode=send-failed reason=deadline` を出す。1 周の送信は列の長さによらず 45 秒以内に収まる。
+- **webhook の秘密**: 既定 `~/.config/pelway-agent-notify/fnox.toml`（環境変数 `PELWAY_NOTIFY_FNOX_CONFIG` の絶対パスで上書き可。空文字・相対パスは既定へ戻さず `mode=not-sent reason=no-secret` として列に残す）。キー名は `PELWAY_NOTIFY_WEBHOOK_URL`・`PELWAY_NOTIFY_WEBHOOK_KEY`。値は通知専用 age 鍵（既定 `~/.config/pelway-agent-notify/age.txt`）で暗号化する。
+
+## 起動元制約と単一実行
+
+- 起動してよいのは本体 checkout だけ。worktree から起動された場合は `git rev-parse --git-dir` と `--git-common-dir` の差で検出し、理由を 1 行ログに出して終了コード 0 で終わる。
+- `--project` が起動元 checkout の toplevel と一致しない場合も同じく理由を 1 行出して終了コード 0 で終わる。
+- 状態ディレクトリの `agent-watch.lock`（0600）を `flock` で排他取得し、取得できなければ理由を 1 行出して終了コード 0 で終わる。拒否ログにはパスの種類だけを書き、中身や環境変数は出さない。
+
+## 指揮役の受信箱（`conductor-inbox.jsonl`）
+
+- 知らせを出すたびに、webhook と同じ JSON を共有 git dir の `pelway/conductor-inbox.jsonl` に 1 行ずつ追記する（形は [notify-payloads.md](notify-payloads.md) の「指揮役の受信箱」）。
+- 追記失敗時も webhook 送信と見張りは継続し、失敗した知らせは `inbox_pending`（上限 100 件、超過時は古い順に破棄）に残して次回周回で新着より先に書き直す。更新前の状態ファイルに `inbox_pending` が無い場合は初回周回で送信待ち列の写しも書き直す。
+- **安全性チェック**: `pelway/` は sandbox 内からも書けるため、`pelway/` が symlink または非自分所有のディレクトリ、または受信箱が symlink・非通常ファイル（FIFO 等）・非自分所有・ハードリンク 2 本以上・所有者以外の権限ありの場合は書かない（`O_NOFOLLOW`・`O_NONBLOCK` で開いた fd を検査）。
+- 前回追記が途中で切れて改行の無い断片が残っていたら、追記前に改行で閉じる。
+- 受信箱が 256 MiB を超えていたら書かず・数えず・起こさず、`inbox append failed: inbox is too large` を出す。
+- `patrol-state.json` は種類・所有者・リンク数を同様に確かめ（権限は見ない）、256 KiB を超えるものは読まない（`WAKE skipped reason=patrol-state-too-large`）。
+
+## 起こし判定（wake）
+
+追記後、次の順で指揮役スレッドを起こすかを判定する（ログに出るのは最初に当たった理由だけ）。
+
+1. 登録ファイル確認
+2. 知らせの分類（`own-event` / `repeat-waiting` / `human-non-urgent`。`wake_pending` があるときは先へ進む）
+3. `patrol-state.json` 確認
+4. 既読位置の範囲確認
+5. スレッド ID 形式確認
+6. 最短間隔（cooldown）
+7. 既読が進んだか
+8. 読み終えたか
+
+### 宛先登録ファイル
+
+- 場所: `~/.config/pelway-agent-notify/conductor-thread-id`（sandbox から書けない）。毎回読み直す。`patrol-state.json` の `conductor_thread_id` は使わない。
+- 操作はホスト端末でインストール済みの `~/.local/bin/pelway-agent-watch` を使う（`--register '<スレッド ID>'`・`--unregister`・`--show-registration`）。スレッド ID は `t3 thread list --json` の `threadId` と一致する文字列を単一引用符で渡す。
+- 値の制約: 先頭が `-` でなく、ASCII 英数字と `:`・`_`・`-`・`.`・`%` のみ、256 文字以下（違反時は `WAKE skipped reason=invalid-thread-id`、`--register` も拒否）。
+- 登録先がディレクトリなら失敗、symlink・FIFO 等はたどらずに置換する。読み取り時も非通常ファイル・非自分所有は拒否する（`WAKE skipped reason=conductor-file-unreadable`）。ファイルが無ければ起こさない。
+- `patrol-state.json` は `inbox_offset`（未指定時は 0）だけに使う。無い・壊れている・0 以上の整数でない場合は起こさず `WAKE skipped reason=patrol-state-unreadable` を出す。
+
+### 知らせの絞り込み
+
+- **`own-event`**: その回の知らせの元がすべて登録された指揮役自身のスレッド（`thread_id` 完全一致）なら起こさない。
+- **`human-non-urgent`**: `createdBy` が `agent` 以外（`user` 等）のスレッド由来の知らせで起こすのは `failed`・`waiting`・`stalled`、または `report` 行付きの `finished` のみ。自身の知らせを除いた残りがこれ以外だけなら起こさず受信箱にだけ残す（`inbox_pending_creators` にスレッドごとの `createdBy` を保持）。`createdBy` が無い・文字列でない場合は従来どおり起こす。
+- **`repeat-waiting`**: 承認待ち（`waiting`）は `(thread_id, round)` の組ごとに最初の 1 件だけを起こしに数える（`wake_waiting_rounds` に保持。`round` が無い・0 のものは毎回数える）。
+
+### 既読位置・最短間隔・書き換え検知
+
+- 前回起こした時の `inbox_offset` を `last_wake_inbox_offset` に宛先と組で持ち、そこから進んでいなければ重ねて起こさない（`WAKE skipped reason=not-yet-read`）。
+- 既読位置が受信箱の行数を超えている・行数が不確かな場合は起こさず `WAKE skipped reason=offset-out-of-range` を出す。
+- **最短間隔**: 前回起こし送信完了から既定 300 秒（`PELWAY_AGENT_WATCH_WAKE_COOLDOWN_SECS`、0 以上の整数）は起こさず、`wake_pending`（起こすに足る最後の知らせの行番号）を立てて初回のみ `WAKE deferred reason=cooldown` を出す。`failed`・`stalled` も例外にしない。間隔経過後、新着が無くても 1 回起こして印を消す（すでに追いついていれば起こさず `WAKE skipped reason=already-read`）。
+- **書き換え検知**: `inbox_lines` と `inbox_identity`（デバイス・inode・サイズ・mtime・ctime）を持ち、外部での切り詰め・書き換え・挿入を検知した場合は `inbox_rewritten` を立て、印の行番号を不明（最大値）にして既読による取り消しを抑止する。印の間に送った起こしの位置を `rewritten_wake_offset` に残し、その後に既読位置が進んだら印と基準を消す。
+- 登録ファイルが無い・空のときは `wake_pending` を消す。前回起こし時刻（`last_wake_at`）が未来なら間隔は経過済みと扱う。
+
+### 送信・タイムアウト・失敗時
+
+- 送信文は固定で、`t3 thread send <スレッド> -`（本文は標準入力。知らせの中身は含めない）。
+- `t3` 実行ファイルの解決順: `T3_BIN` → 稼働中 T3 サーバーの `/proc/<pid>/exe`（`$HOME/.t3/wsl-runtime/` 配下の自分所有の通常ファイルに限る）→ PATH の `t3`。
+- `run`・`wake` を通る外部コマンド（`t3`・`gh`・`git`・`hostname`）は `timeout -k 5 30` で包む。webhook 送信の `fnox`・curl は残り期限（`fnox` は 30 秒との短い方）で `timeout -s KILL` にする。
+- 送信失敗時は `WAKE failed <理由>`（`exit=<コード>`・`exit=signal`・`spawn:`・`stdin:`・`wait:`）を 1 行残して送り直さず、`wake_pending` を消す（知らせは受信箱に残る）。
+- sandbox 内から `patrol-state.json` の `inbox_offset` が書き換えられても、送られるのは登録済みスレッドへの固定文（1 件あたり最大 1 回）に限られる。
