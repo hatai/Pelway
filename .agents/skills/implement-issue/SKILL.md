@@ -44,13 +44,14 @@ AI 開発チームの実装担当が、GitHub Issue 1 件を Draft PR 1 本に�
 | 作業の継続に force push・rebase・履歴の書き換えが必要 | 必要になった理由と対象ブランチ。force push は実行しない |
 | 修正を続けるうえで PR のマージまたは admin マージの判断が必要 | 対象 PR とマージが必要になった経緯。実装担当はマージせず、hatai の判断を待つ |
 | skill `command-team` の「レビューのラウンド」の round 4 以降のセキュリティ停止に当たった（条件と止まり方はその節） | その節が Issue に書くとするものと、レビュー結果の回数・担当・effort |
+| ラウンドが「変更の段階」の上限（軽 2・標準 3・重 6。skill `command-team` の「変更の段階」「レビューのラウンド」）に達し、そのラウンドの結果が request-changes だった。次の修正に入らない | 段階と上限、残った must-fix の一覧、止まった head の SHA、hatai に選んでもらうこと（修正を続ける・別 Issue に回す・分割する・閉じる） |
 | ラウンドサマリーの履歴から round の記録を確かめられない（確かめられないときの条件は skill `command-team` の「レビューのラウンド」） | 読めた範囲の最大 `<R>`、編集されたコメントか欠けた番号。`<R>` を推測せず、人間に確かめる |
 | `mise run pr-size` が追加 800 行または削除 2000 行の上限を超える | 分割案（PR ごとの範囲と見込み行数）、手元の head の SHA、`git diff --stat origin/main...HEAD` の出力。push せずに止まる。行数を合わせるためにテスト・受け入れ条件の確認・説明を削らない。重複の除去で収まらなければ、その時点で止まる。分けるときは、Issue に hatai が書いた未編集の `<!-- split-plan -->` が入るまでレビューを委託しない（手順 6・8） |
 | 作業に `.github/workflows/` の変更と push が必要で、`pelway-dev` に Workflows 権限が無く push が拒否された（権限があれば自分で push する。`docs/superpowers/specs/agent-team.md` の「制約」） | 必要な変更の内容と、拒否されたときのエラー文。人間が行う |
 | sandbox が操作を拒否した（worktree 外への書き込み・実行・ネットワークなど） | 止められた操作とコマンド、エラー文。抜け道（`systemd-run`・`nohup`・別のシェル等）は使わない |
 | `mise run verify` が `No space left on device` で失敗した | 失敗したコマンドとエラー文、`df -h ~/.t3/worktrees/Pelway` の出力 |
 | `scripts/agent-gh` の push 後の自動再署名が失敗した。App の認証を保った手動 retry の経路が無いため、直接再実行は retry に数えない | `scripts/agent-gh` の終了コードと再署名失敗の stderr、対象 branch・head、App の認証を保った手動 retry の経路が無いこと |
-| skill `command-team` の「マージ」の「未署名コミットと nit の既定の扱い」の照合で、現在の head に対象外または確認不能な未署名コミットがある。レビューの委託も Draft の解除もしない | コミットの SHA、GitHub の署名状態、作者・committer、見つからなかった記録 |
+| skill `command-team` の「マージ」の「未署名コミットの既定の扱い」の照合で、現在の head に対象外または確認不能な未署名コミットがある。レビューの委託も Draft の解除もしない | コミットの SHA、GitHub の署名状態、作者・committer、見つからなかった記録 |
 | 委託したレビューが `failed` で、`error:` が `設定の不備:` で始まる（レビュー担当の環境の確認で外したツールが残っている。skill `review-pr` の「決まり」）。再委託しない | `error:` の行と、委託した担当。`.agents/skills/implement-issue/review-exceptions.md` の「投稿後の `設定の不備:` の記録（無効記録）」で確かめた投稿の有無（投稿前と確認／記録を残した（記録の内容）／投稿を特定できず `review: unknown` で記録） |
 | 委託の結果を投稿に結び付けられない（手順 9: 報告を受けた実行の投稿が 0 件・2 件以上・状態の不一致のまま、または報告を待つ実行が無いのに、現在の head に報告を受けた実行の投稿でない `pelway-review[bot]` の `APPROVED`・`CHANGES_REQUESTED` の投稿（どの実行にも結び付かない投稿と、報告を確かめられない実行の投稿）が残る。PR にも `needs-human` を付ける） | 委託記録の ID と担当、見つかった投稿の id・`commit_id`・`state`・末尾行。報告を受けた実行の投稿でない投稿が残るときは、hatai にその投稿の dismiss を頼むこと（`.agents/skills/implement-issue/review-exceptions.md` の「結び付かない投稿の取り消し」） |
 | 手順 8 の helper `required-checks` が、実行し直しても続けて 3（判定できない）を返した | 2 回の実行の標準エラー出力と、対象の PR 番号 |
@@ -258,7 +259,7 @@ PR を作るたびに、T3 のスレッドにそのスレッドの PR を全部�
 
 ### 8. レビューを委託する
 
-レビューを委託する前に、skill `command-team` の「マージ」の「未署名コミットと nit の既定の扱い」の照合を行う。対象外または確認不能な未署名コミットがあれば委託せず、hatai の判断に戻す。
+レビューを委託する前に、skill `command-team` の「マージ」の「未署名コミットの既定の扱い」の照合を行う。対象外または確認不能な未署名コミットがあれば委託せず、hatai の判断に戻す。
 
 差分が `scripts/agent-gh` を変えるとき、または `.claude/`・`.mcp.json`・`.codex/`・`.devin/`・`.cursor/`・`.cursorrules`・`.windsurf/`・`.windsurfrules`・`.agents/skills/review-pr/`・`.agents/skills/security-review/`・`.agents/skills/pr-watch/`・`docs/agents/implement-issue-details.md`・`docs/agents/investigate-bug-details.md`・どのディレクトリの `AGENT.md`・`AGENTS.md`・`AGENTS.local.md`・`AGENTS.override.md`・`CLAUDE.md` を足す・変えるときはレビューを委託しない（後者はレビュー担当のツールの設定や従う手順を、委託の子が読む PR の版で差し替えうるため。`.devin/` は Devin CLI がプロジェクト層として読む config・hooks・rules・skills、`.windsurf/`・`.windsurfrules`・`AGENT.md`・`AGENTS.local.md`・`.cursor/`・`.cursorrules` は互換で読まれる経路、`.agents/skills/pr-watch/` は `review-pr` が待ち方の手順として従わせるスキル、`docs/agents/implement-issue-details.md` はこの skill の手順として読まれる定義を持つ詳細文書、`docs/agents/investigate-bug-details.md` は skill `investigate-bug` の手順として読まれる定義を持つ詳細文書）。指揮役が main から立てるレビュースレッドに回るのを待ち、最後の返答を下の「ターンの終わりの状態の行」の `state: waiting-conductor` にして終える（委託の子の worktree は PR の head の checkout になるため、レビュー担当が PR の版の `scripts/agent-gh` を実行してしまう）。
 
@@ -269,7 +270,7 @@ PR を作るたびに、T3 のスレッドにそのスレッドの PR を全部�
 
 PR の必須チェック（`mise run verify` と `pr-size`）が通ったら、レビューを委託する。対象 head で verify が fail、必須チェックが未完了、または pr-size が fail のときは委託しない（レビュー担当（skill `review-pr` の手順 2）は verify の fail と pr-size の fail を must-fix に数えるため、内容を読む前に結論が決まり、委託が空振りになる）。pr-size の fail は常に fail として扱う。通過は、委託の直前に同梱の helper `.agents/skills/implement-issue/required-checks <PR 番号>` を実行し、その終了コードで確かめる（標準出力は 2 つのチェックの判定 `<名前>: <pass|fail|pending>`。同じ名前の行の集計は skill `review-pr` の手順 2 と同じ。`bucket` の `skipping` を pass、`cancel` を fail に数えることは helper だけの規則で、helper の冒頭のコメントに書いてある）。
 
-ドラフトの PR では、verify.yml のドラフト抑止により必須チェックのジョブが起動せず `skipping` になる。helper が `skipping` を pass に数えるのはこのためで、CI の検査に合格したという意味ではなく「ドラフトの段階では CI の結果を待たずにレビューを委託してよい」という判断である。ドラフト中はローカルの `mise run verify` の成功を手順として求めるが強制はせず、強制される関門は Draft の解除（`ready_for_review`）で初めて走る CI である。ready 後の run の成功は QA が確かめ、ready 後に CI が落ちたときは、通常の修正の round として直して push する（修正の push は非ドラフトの `synchronize` で CI が走る）。レビュー担当は `skipping` を「未実行」として記録し、verify の fail としては扱わない（skill `review-pr` の手順 2）。
+ドラフトの PR では、verify.yml のドラフト抑止により必須チェックのジョブが起動せず `skipping` になる。helper が `skipping` を pass に数えるのはこのためで、CI の検査に合格したという意味ではなく「ドラフトの段階では CI の結果を待たずにレビューを委託してよい」という判断である。ドラフト中はローカルの `mise run verify` の成功を手順として求めるが強制はせず、強制される関門は Draft の解除（`ready_for_review`）で初めて走る CI である。ready 後の run の成功は QA（QA を省ける軽の PR では指揮役）が確かめ、ready 後に CI が落ちたときは、通常の修正の round として直して push する（修正の push は非ドラフトの `synchronize` で CI が走る）。レビュー担当は `skipping` を「未実行」として記録し、verify の fail としては扱わない（skill `review-pr` の手順 2）。
 
 - 0（通過）: 委託記録（下の「委託記録」の段落）を残してから、`delegate_task` を呼ぶ
 - 1（失敗）: 手順 6 に戻って直す。pr-size の超過は「止まる条件」の表のとおり止まる
@@ -280,9 +281,9 @@ PR の必須チェック（`mise run verify` と `pr-size`）が通ったら、�
 
 利用の上限による failed は、上限が解けると自動で再開される。利用の上限かどうかは、子の報告に `error:` が無いか文言だけでは決められないとき、`t3_thread_read`（`view: activity`）の error で確かめる（`Usage limit reached` など）。自動再開した実行の扱いは skill `command-team` の「レビュー担当と effort」の「委託・遅延実行タスクの陳腐化ガード」に従うので、手で予約しない。そのガードで止まった実行の代わりに今の head を見てもらうには、上限が解けて自動再開が終わってから新しい委託記録を残して委託し直す。上限による failed は 2 回連続の failed に数えない。
 
-ラウンドの数え方（同じ head と main の取り込みの扱いを含む）は skill `command-team` の「レビューのラウンド」のとおり。main の取り込みで head が変わったときもレビューはやり直す（新しいラウンドになるかはその節の数え方で決める）。修正のラウンドの回数では止めない。
+ラウンドの数え方（同じ head と main の取り込みの扱いを含む）は skill `command-team` の「レビューのラウンド」のとおり。main の取り込みで head が変わったときもレビューはやり直す（新しいラウンドになるかはその節の数え方で決める）。修正のラウンドは「変更の段階」の上限で止まる。
 
-担当と effort は skill `command-team` の「レビュー担当と effort」の表で決める（通常は PR 番号の偶奇、高リスクは使える担当全て、抜き取りは PR 番号を 4 で割った余りが 0 のとき `sampling` の担当を追加。自分が Devin CLI で実装した PR には Devin CLI を付けない）。差分が `unsafe` を足している、`.github/workflows/`・`scripts/agent-gh`・`AGENTS.md`・`.agents/skills/`・`docs/agents/` のどれかが変わっている、`agent-team.policy.toml` を変えている、認証・認可・トークン・鍵・暗号・sandbox・egress・gateway・テナント分離・監査に触れている、のどれかに当たるときは Assigned 行に `security=yes` を付ける。
+委託の前に、skill `command-team` の「変更の段階」で PR の段階を決める（`high-risk-triggers` は本体の checkout の main の版を使う）。担当と effort は同じ skill の「レビュー担当と effort」の表で決める（軽と標準は PR 番号の偶奇で 1 名、重は使える担当全て、標準の PR の抜き取りは PR 番号を 4 で割った余りが 0 のとき `sampling` の担当を追加。自分が Devin CLI で実装した PR には Devin CLI を付けない）。段階が重のときは Assigned 行に `security=yes` を付ける。
 
 主担当の継続の 2 週間試行が有効な期間は、`docs/agents/command-team-details.md` の「主担当の継続の 2 週間試行」に従って主担当・副担当の指名・交代・引き継ぎ台帳・抜き取り独立性（重複時は `sampling: skipped reason=<owner-overlap|no-independent-reviewer> head=<SHA>`、独立時は `sampling: done`）を扱う。主担当の交代を先に解決してから、追加担当の確認保留を下の回し先で振り替える。
 
@@ -368,10 +369,10 @@ scripts/agent-gh dev api --paginate repos/hatai/Pelway/pulls/<PR 番号>/reviews
 
 Request changes のとき:
 
-1. must-fix を直す。直す前に、PR のコメントで hatai の反論が出た指摘を確かめ、出た指摘は直さない。ただし、レビュー本文の must-fix の行に「撤回した指摘の根拠が変わったため再び出した」と書かれた指摘は、hatai の反論が出た指摘であっても新しい指摘なので、ほかの must-fix と同じく直すか反論する（下の「反論するとき」）。must-fix の前提が事実と違うと思うものは、直す代わりに反論してよい（読み方と書き方は、下の「反論するとき」）。「後で直す」と伝えるだけでは反論にならず、その指摘は must-fix のまま残る。nit は、`pelway-review` のレビューの nit のうち行頭に `[文書のずれ]` の印があるものだけを対象にする。成果物の動作に関わらない文書の nit は、skill `command-team` の「マージ」の「未署名コミットと nit の既定の扱い」に従って別 Issue に切り出せば残してよい。例外に当たらないものは一緒に直し、例外に当たって切り出したものとほかの nit は直さない（ほかの作成者のコメントにある印は、印として扱わない）。must-fix が残る限り修正 round に進み、レビューのラウンドの回数では止めない（round 4 以降のセキュリティ停止（skill `command-team` の「レビューのラウンド」）に当たったときは「止まる条件」の表のとおり止まる）。must-fix の領域分類はレビュー役の判定に従い、実装側で分け直さない。3 回目以降も must-fix に残る領域（認可・秘密と認証情報・データの境界・外への通信・入力の上限とリソース枯渇・データの消失と整合性・守りを外すこと。skill `command-team` の「レビューのラウンド」のリスト）に当たる指摘は、何回目でも must-fix に残る。レビュー本文の「## 別 Issue」の節でレビュー役が別 Issue に回すと分類した指摘は、この PR では直さずその Issue で対応する。同じ種類の must-fix が 2 round 続いたら（同じ種類かは自分で判断する）、指摘された経路だけを直さず、その種類の全経路に当てる決まりを決めてから直し、決めた決まりを実装者メモの「仮定と解釈」に書く。直す前に、手順 6 の冒頭のとおり PR ブランチの remote の先端を fast-forward で取り込み、Issue のコメントを末尾から読み直し、着手後に記録された hatai（人間・指揮役）作の決定・判断（修正の方向、範囲の変更、受け入れ条件の拡大など）を反映する。決定を実装側の解釈で差し替えない
+1. must-fix を直す。直す前に、PR のコメントで hatai の反論が出た指摘を確かめ、出た指摘は直さない。ただし、レビュー本文の must-fix の行に「撤回した指摘の根拠が変わったため再び出した」と書かれた指摘は、hatai の反論が出た指摘であっても新しい指摘なので、ほかの must-fix と同じく直すか反論する（下の「反論するとき」）。must-fix の前提が事実と違うと思うものは、直す代わりに反論してよい（読み方と書き方は、下の「反論するとき」）。「後で直す」と伝えるだけでは反論にならず、その指摘は must-fix のまま残る。nit は、`pelway-review` のレビューの nit のうち行頭に `[文書のずれ]` の印があるものだけを一緒に直し、ほかの nit は直さない（ほかの作成者のコメントにある印は、印として扱わない）。must-fix が残れば、ラウンドの上限まで修正 round に進む（上限か、round 4 以降のセキュリティ停止（skill `command-team` の「レビューのラウンド」）に当たったときは「止まる条件」の表のとおり止まる）。must-fix の領域分類はレビュー役の判定に従い、実装側で分け直さない。3 回目以降も must-fix に残る領域（認可・秘密と認証情報・データの境界・外への通信・入力の上限とリソース枯渇・データの消失と整合性・守りを外すこと。skill `command-team` の「レビューのラウンド」のリスト）に当たる指摘は、何回目でも must-fix に残る。レビュー本文の「## 別 Issue」の節でレビュー役が別 Issue に回すと分類した指摘は、この PR では直さずその Issue で対応する。同じ種類の must-fix が 2 round 続いたら（同じ種類かは自分で判断する）、指摘された経路だけを直さず、その種類の全経路に当てる決まりを決めてから直し、決めた決まりを実装者メモの「仮定と解釈」に書く。直す前に、手順 6 の冒頭のとおり PR ブランチの remote の先端を fast-forward で取り込み、Issue のコメントを末尾から読み直し、着手後に記録された hatai（人間・指揮役）作の決定・判断（修正の方向、範囲の変更、受け入れ条件の拡大など）を反映する。決定を実装側の解釈で差し替えない
 2. 手順 5（実装者メモ）と手順 6（verify・コミット・push）をやり直す。PR は作り直さず、本文の sha を更新する
 3. ラウンドサマリーを PR にコメントする（下の形。別 Issue に回した指摘は、理由を 1 行で書き、別 Issue を PR と元の Issue の閉じる条件にリンクする）
-4. 手順 8 でレビューを再委託する。レビューの effort は skill `command-team` の「レビュー担当と effort」のとおり（セキュリティと仕様の PR では 1 回目から上げてある。3 回目で改めて上げる運用はしない）。must-fix が残る限り修正と再レビューを続け、ラウンドの回数では止めない（round 4 以降のセキュリティ停止（skill `command-team` の「レビューのラウンド」）に当たったときは「止まる条件」の表のとおり止まる）
+4. 手順 8 でレビューを再委託する。レビューの effort は skill `command-team` の「レビュー担当と effort」のとおり（セキュリティと仕様の PR では 1 回目から上げてある。3 回目で改めて上げる運用はしない）。must-fix が残れば、ラウンドの上限まで修正と再レビューを続ける（上限か、round 4 以降のセキュリティ停止（skill `command-team` の「レビューのラウンド」）に当たったときは「止まる条件」の表のとおり止まる）
 
 反論するとき:
 
@@ -397,12 +398,10 @@ Request changes のとき:
 
 Approve のとき:
 
-未署名コミットの既定の扱いは skill `command-team` の「マージ」が正本。既定で進められる未署名コミットは、Ready 化やレビューの再委託を止めない。
-
-1. 有効な Approve のレビュー（複数の担当ならその全員）の nit に、行頭が `[文書のずれ]` のものがあるときは、skill `command-team` の「マージ」の「未署名コミットと nit の既定の扱い」に照らす。例外に当たるものは別 Issue に切り出したことを確かめて残し、例外に当たらないものが残っていれば、`pr ready` の前に直す。直すものがあるときは、手順 5（実装者メモ）と手順 6（verify・コミット・push）をやり直し、ラウンドサマリーをコメントしてから、手順 8 でレビューを再委託し、この「Approve のとき」をやり直す。`[文書のずれ]` の nit だけを直す round は、レビューのラウンド数に数えない（その後のレビューの委託も数えず、effort も上げない）。この再対応のラウンドサマリーには、直前の同じラウンドの `<R>` をそのまま使う。例外に当たらない印の nit が残る限り同じ流れで直し、回数では止めない
+1. 有効な Approve のレビューに nit が残っていても、`[文書のずれ]` の印の有無にかかわらず直さずに進む（push すると Approve が失効するため）。印のある nit は、ラウンドサマリーの `別 Issue:` の行に位置と要点を書いて後続の PR に回す
 2. ラウンドサマリーを PR にコメントする（下の形）
 3. Draft の解除の直前に、手順 8 と同じ読み方（main の承認済みの `agent-team.policy.toml` と本体の `agent-team.toml` を合成する `effective` の実行）で必須の役に当たる担当の不足を確かめる。設定は委託のあとにも変わりうるため、委託時の確認では代えない。判定は JSON の `missing`（標準エラーの警告では確かめない）で、実行が失敗したときは不足なしとみなさず解除しない。`missing` に担当が入れば、Approve は揃っていても Draft を解除せず、「止まる条件」の表の行どおり止まる
-4. Draft の解除の直前に、skill `command-team` の「マージ」の「未署名コミットと nit の既定の扱い」の照合を行う。照合の対象は skill `command-team` の同じ節が定める、対象 PR が現在の base に対して追加するコミットとし、対象外または確認不能なら Draft を解除せず、「止まる条件」の表の未署名コミットの照合の行どおり止まる
+4. Draft の解除の直前に、skill `command-team` の「マージ」の「未署名コミットの既定の扱い」の照合を行う。照合の対象は skill `command-team` の同じ節が定める、対象 PR が現在の base に対して追加するコミットとし、対象外または確認不能なら Draft を解除せず、「止まる条件」の表の未署名コミットの照合の行どおり止まる
 5. Draft を解除する（レビュー担当の App には権限がないため、実装担当が行う）
 
 ```bash
@@ -411,7 +410,7 @@ scripts/agent-gh dev pr ready <PR 番号>
 
 6. 手順 10 に進む
 
-1 で直したとき以外は、Approve の後は PR に push しない。implementer-record コメントは PR の head を動かさないが、レビュー委託の前にだけ投稿し、Approve の後に追記しない。メモの内容に不足があれば、次の修正 round の手順 5・6 でその round のコメントに書く。
+Approve の後は PR に push しない。implementer-record コメントは PR の head を動かさないが、レビュー委託の前にだけ投稿し、Approve の後に追記しない。メモの内容に不足があれば、次の修正 round の手順 5・6 でその round のコメントに書く。
 
 複数のレビュー担当の判定が割れたら（approve と request-changes が混ざったら）、修正側（request-changes）の指摘を優先して対応する（セキュリティの指摘は特に修正側を優先する。skill `command-team` の「レビューのラウンド」）。Issue にそれぞれの要点をコメントし、request-changes 側の must-fix に対応する修正 round をそのまま進める（判定が割れたこと自体ではエスカレーションしない）。ただし round 4 以降のセキュリティ停止（skill `command-team` の「レビューのラウンド」）に当たるときは、「止まる条件」の表のとおり止まる。委託の子が `failed` を報告したら、`error: checks timeout` は待って同じラウンドを数えずに再委託し、`error: wrong runtime` は手順 8 のブロックと突き合わせて委託の設定を直し、同じラウンドを数えずに再委託する。利用の上限による failed は手順 8 の扱いに従う。`error:` が `設定の不備:` で始まるときは再委託せずに止まる（止まる条件）。それ以外は 1 回だけ再委託する（2 回連続で止まる条件）。
 
@@ -419,7 +418,7 @@ hatai の指示がこの手順と食い違うとき（例: 「nit 対応して�
 
 委託の子の報告には、`out-of-scope:` の行（PR の範囲外の安全上の所見。skill `review-pr` の手順 3）が来ることがある。PR 外の所見を受けたら、終わりの報告（指揮役か hatai あて）の `out-of-scope:` の行に書き、公開の Issue は立てない。implementer-record コメント・ラウンドサマリー・PR 本文など、公開される場所にも写さない。その PR では直さない（対象外のため）。
 
-ラウンドサマリーは `scripts/agent-gh dev pr comment <PR 番号> --body-file -` で投稿する。`<R>` は、最初のラウンドでは 1 とする。2 回目以降のラウンドサマリーの `<R>` は、PR の未編集のラウンドサマリー履歴に残る最大 `<R>` から続ける。履歴に数えるのは、`scripts/agent-gh dev api --paginate repos/hatai/Pelway/issues/<PR 番号>/comments` で読んだコメントのうち、REST の `user.login` が `pelway-dev[bot]` で `user.type` が `Bot`、`created_at` と `updated_at` が同じ（未編集の）もので、1 行目が `### review round <R>` のものだけに限る。これらに一致しない第三者の投稿は履歴に数えない。新しいラウンドでは最大 `<R>` + 1 を使い、同じラウンドのままやり直すときは同じ `<R>` を使う（新しいラウンドかどうかは skill `command-team` の「レビューのラウンド」の数え方で決める）。反論だけで直すものが無い round では、その round のラウンドサマリーには処理したレビューのラウンドの `<R>` を使い、同じ head への再委託の結果を処理するときは次のラウンドとして最大 `<R>` + 1 を使う。`[文書のずれ]` の nit だけを直す再対応のラウンドサマリーでは、直前の同じラウンドの `<R>` を使う。引き継いだスレッドも自分の委託回数で 1 から数え直さない。仕様見直しでラウンドを数え直したとき（skill `command-team` の「レビューのラウンド」）も、サマリーの `<R>` は履歴から続ける。履歴から round の記録を確かめられないとき（条件と履歴の連続の定義は skill `command-team` の「レビューのラウンド」）は、`<R>` を推測せず、「止まる条件」の表の履歴の行で止まる。最初のラウンドかどうかを確かめられないときも同じ履歴の行で止まる。ラウンドサマリーの形は次のとおり:
+ラウンドサマリーは `scripts/agent-gh dev pr comment <PR 番号> --body-file -` で投稿する。`<R>` は、最初のラウンドでは 1 とする。2 回目以降のラウンドサマリーの `<R>` は、PR の未編集のラウンドサマリー履歴に残る最大 `<R>` から続ける。履歴に数えるのは、`scripts/agent-gh dev api --paginate repos/hatai/Pelway/issues/<PR 番号>/comments` で読んだコメントのうち、REST の `user.login` が `pelway-dev[bot]` で `user.type` が `Bot`、`created_at` と `updated_at` が同じ（未編集の）もので、1 行目が `### review round <R>` のものだけに限る。これらに一致しない第三者の投稿は履歴に数えない。新しいラウンドでは最大 `<R>` + 1 を使い、同じラウンドのままやり直すときは同じ `<R>` を使う（新しいラウンドかどうかは skill `command-team` の「レビューのラウンド」の数え方で決める）。反論だけで直すものが無い round では、その round のラウンドサマリーには処理したレビューのラウンドの `<R>` を使い、同じ head への再委託の結果を処理するときは次のラウンドとして最大 `<R>` + 1 を使う。引き継いだスレッドも自分の委託回数で 1 から数え直さない。仕様見直しでラウンドを数え直したとき（skill `command-team` の「レビューのラウンド」）も、サマリーの `<R>` は履歴から続ける。履歴から round の記録を確かめられないとき（条件と履歴の連続の定義は skill `command-team` の「レビューのラウンド」）は、`<R>` を推測せず、「止まる条件」の表の履歴の行で止まる。最初のラウンドかどうかを確かめられないときも同じ履歴の行で止まる。ラウンドサマリーの形は次のとおり:
 
 ```
 ### review round <R>
@@ -428,7 +427,7 @@ reviewer-version: instructions=<sha> action=<ver> model=<id> taxonomy=<ver>
 review: run=<処理したレビューの委託記録コメント ID> head=<レビュー対象の SHA>
 verdict: approve | request-changes（must-fix <件数>）
 must-fix: <対応した内容。直さずに反論した指摘は「反論した」と書く（hatai の反論によるものは「hatai が反論した」と書く）。Approve のときは「なし」>
-別 Issue: <別 Issue に回した指摘と理由 1 行。無ければ「なし」>
+別 Issue: <別 Issue に回した指摘と理由 1 行。Approve のときに残した `[文書のずれ]` の nit も書く。無ければ「なし」>
 ```
 
 レビューを処理した round では、`reviewer-version:` の行は、処理したレビューの reviewer-version 行から写す。値は `instructions`・`action`・`model`・`taxonomy` の 4 つを順番どおりに書き、版の組を自由文にしない。レビューが版の記録の導入前のもので reviewer-version 行を持たないときだけ、欠けた値を `unknown` とする。
@@ -444,7 +443,7 @@ owner-change: no reason=none
 
 主担当の継続の試行の対象で、抜き取り対象の通常 PR（PR 番号を 4 で割った余りが 0）では、さらに `sampling:` の行を必ず入れる。レビュー結果を介さない修正指示だけを処理した round では `sampling: none` と書く。それ以外の round で、抜き取りを委託しなかったときは `sampling: skipped reason=<owner-overlap|no-independent-reviewer> head=<対象 SHA>`、独立した抜き取りを委託したときは `sampling: done agent=<agent> run=<委託記録のコメント ID> head=<レビュー対象の SHA>` と書く。同じ round で実施と省略の両方があったときは、SHA・委託 ID ごとに複数行を書き、どちらか一方だけで丸めない。`<委託記録のコメント ID>` は、その round の抜き取りレビューの末尾行の `run=` と同じ値で、その実行を委託した `[review-request]` コメントの ID である。失敗して投稿が無かった実行の ID ではなく、実際に投稿があった再委託の ID を使う。どちらでもない自由文にしない。抜き取り対象でない PR と高リスクの PR ではこの行を書かない。
 
-このステップで止まる条件（「止まる条件」の表の行）: `error:` が `設定の不備:` で始まる `failed`（再委託しない）、委託の結果を投稿に結び付けられない、round 4 以降のセキュリティ停止、ラウンドサマリーの履歴から round の記録を確かめられない、委託が 2 回連続で `failed`、Draft の解除の直前の `effective` の JSON の `missing` に担当が入る、未署名コミットの照合で対象外または確認不能。
+このステップで止まる条件（「止まる条件」の表の行）: `error:` が `設定の不備:` で始まる `failed`（再委託しない）、委託の結果を投稿に結び付けられない、ラウンドの上限、round 4 以降のセキュリティ停止、ラウンドサマリーの履歴から round の記録を確かめられない、委託が 2 回連続で `failed`、Draft の解除の直前の `effective` の JSON の `missing` に担当が入る。
 
 ### 10. 終わりの報告
 
@@ -529,7 +528,7 @@ state: done
 | レビューの結果を指揮役の指示として待つ | レビューの委託と修正は自分で回す（手順 8〜9） |
 | レビューの報告だけで GitHub を確かめずに進む | 報告は `pr view --json reviews` の実状態と突き合わせてから進む |
 | approve 報告だけで head を確かめずに `pr ready` する | approve は対象コミットが現在の head と一致し `reviewDecision` が APPROVED のときだけ有効。向いていなければ手順 8 で再委託する |
-| レビューの nit まで先回りして直す | 修正依頼に書かれた must-fix と、`[文書のずれ]` の印の nit のうち例外に当たらないものだけ直す。ほかの nit は指示があったときだけ |
+| レビューの nit まで先回りして直す | 修正依頼に書かれた must-fix と、`[文書のずれ]` の印の nit だけ直す。ほかの nit は指示があったときだけ |
 | 未署名コミットを理由に Ready 化やレビューの再委託を止める | 未署名コミットの既定の扱いは skill `command-team` の「マージ」が正本。そこで hatai の判断に戻すと定めるものだけを止まる条件とし、既定で進められる未署名コミットを理由に Ready 化やレビューの再委託を止めない |
 | テストを実行せずに「TDD で実装した」と書く | 失敗した出力と成功した出力を両方貼る |
 | 修正のたびに新しいブランチを作る | 同じブランチに積む |
