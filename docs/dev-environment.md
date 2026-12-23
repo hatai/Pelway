@@ -149,8 +149,8 @@ dev の git で `commit`・`merge`・`pull`・`push` を使うときは、作者
 
 - CI とローカルで**一致させるのは検査の中身**であり、実行の単位ではない。検査は `mise.toml` のタスクに置き、CI でもローカルでも同じタスクを呼ぶ。ローカルでは `mise run verify` が既定で差分に関係する検査だけを実行し（`--all` / `mise run verify:all` で 3 グループ `verify-lint` / `verify-test` / `verify-static` を並列実行）、CI では常に 3 グループ全体を 1 グループ 1 ジョブで走らせる（`script-test` だけは 3 ジョブに分ける。下の「ジョブ構成」）。どちらも同じタスクなので、検査の追加・変更は `mise.toml` の 1 箇所だけを直せば済む。
 - 品質ゲートのチェック名は `mise run verify` のままにする（PR の必須チェック名として使う。`docs/agents/grokbot-runbook.md` と `.agents/skills/review-pr/SKILL.md` が参照する）。集約ジョブは `static` / `lint` / `test` / `script-test-1` / `script-test-2` / `script-test-3` の 6 ジョブの成否を集約し、1 つでも失敗すれば失敗する。
-- cargo でコンパイルするグループは `verify-lint` と `verify-test` の 2 つだけに絞る。同じジョブで clippy と test を走らせると、同じ依存クレートを 2 回コンパイルすることになるため（cargo は target を共有する）。`script-test` の 3 ジョブは cargo のキャッシュ（`actions/cache`）を持たない。cargo を使うテストは `scripts/tests/contract-typegen.test.sh` の 1 つで、このテストを含むシャードのジョブだけが、テストがビルドする `pelway-contract` とその依存（36 クレート）をコンパイルする。
-- `cargo check` は clippy が型検査も行うため、`verify` には含めない。`cargo build` はテスト実行が同じ成果物を作るため、`verify` には含めない。`check` / `build` のタスク自体は残してあり、単独で実行できる。
+- 通常の Rust 検査で cargo でコンパイルするグループは `verify-lint` と `verify-test` の 2 つだけに絞る。同じジョブで clippy と test を走らせると、同じ依存クレートを 2 回コンパイルすることになるため（cargo は target を共有する）。これとは別に、`script-test` の一部では開発用バイナリをビルドする。`script-test` の 3 ジョブは cargo のキャッシュ（`actions/cache`）を持たない。cargo を使うテストは `scripts/tests/contract-typegen.test.sh`（`pelway-contract` をビルドする）で、これを含むシャードのジョブだけが対象クレートとその依存をコンパイルする。
+- `cargo check` は clippy が型検査も行うため、`verify` には含めない。`verify` から省いているのは単独の `build` タスクである。テスト実行が同じ成果物を作るためで、`script-test` の一部で行う開発用バイナリのビルドは、単独の `build` タスクではなくテスト内の個別コマンドとして残る。`check` / `build` のタスク自体は残してあり、単独で実行できる。
 
 ### ジョブ構成
 
@@ -159,7 +159,7 @@ dev の git で `commit`・`merge`・`pull`・`push` を使うときは、作者
 | `static` | `static (hk / fnox / pitchfork)` | `verify-static`（hk / fnox / pitchfork / cargo-deny / actions-lock / shellcheck / client）＋ `mise exec -- arbitre` | 使わない（cargo-deny は cargo metadata を読むだけでコンパイルしない） |
 | `lint` | `lint (fmt / clippy)` | `verify-lint` | clippy / 契約型の書き出し |
 | `test` | `test (cargo test)`（表示名。実際の通常テストは cargo-nextest） | `test`（cargo のテスト。`script-test` は下の 3 ジョブが担当） | test |
-| `script-test-1` / `script-test-2` / `script-test-3` | `script-test (1/3)` / `script-test (2/3)` / `script-test (3/3)` | `script-test` に `-- --shard <m>/3` を渡す | `scripts/tests/contract-typegen.test.sh` がビルドする `pelway-contract` とその依存だけ（キャッシュは使わない） |
+| `script-test-1` / `script-test-2` / `script-test-3` | `script-test (1/3)` / `script-test (2/3)` / `script-test (3/3)` | `script-test` に `-- --shard <m>/3` を渡す | `scripts/tests/contract-typegen.test.sh` の `pelway-contract` とその依存だけ（キャッシュは使わない） |
 | `coverage` | `octocov (coverage report)` | `coverage` タスク ＋ `k1LoW/octocov-action`（octocov 本体は v0.83.5 に固定） | 計測ビルド |
 | `pr-size` | `pr-size` | `scripts/pr-size.sh`（mise を使わない） | 使わない |
 | `verify` | `mise run verify` | `static` / `lint` / `test` / `script-test-1`〜`script-test-3` の 6 ジョブの集約 | — |
@@ -505,13 +505,11 @@ python3 scripts/review-context-scan --kind codex ~/.codex-review/sessions/<yyyy>
 
 ## T3 設定で有効化した MCP サーバーの扱い
 
-レビュー担当の fail-closed ツール一覧チェックで、一覧に見えることだけでは設定の不備にしない MCP サーバー名の正本は、この節の表とする。対象は T3 Code の MCP サーバー設定（`~/.t3/userdata/settings.json` の `mcpServers`）で hatai が有効化した MCP サーバーに限る。この扱いは一覧に見えることだけを理由に設定の不備にしないという意味で、ツールの使用を許す意味ではない。レビューでそのツールを使うことは禁止する。T3 本体の MCP サーバー（`t3-code`・`t3-code-direct`）と、そのほかの連携ツール（Codex の GitHub 連携、Claude のコネクタや plugin の MCP サーバーなど）は、この扱いに含めない。
+T3 Code の MCP サーバー設定（`~/.t3/userdata/settings.json` の `mcpServers`）で有効化した MCP サーバーの記録。レビュー担当ではツール一覧に見えることだけでは設定の不備にしないが、レビュー中にこれらのツールを呼び出すことは禁止する（正本は skill `review-pr` の「決まり」）。
 
 | サーバー名 | 由来と扱い |
 |---|---|
-| `checklane` | T3 設定で有効化した Checklane の MCP サーバー。CI の実行を変更できるツールや PR を開くツール（`cancel_run`・`rerun_failed_jobs`・`open_size_pull_requests` など）を含むため、一覧に見えてもレビューでは呼び出さない |
-
-レビュー担当はセッション内でこの設定ファイルを直接読めないことを前提にし、この表を対象サーバー名の正本として使う。新しいサーバーにこの扱いを適用するときは、hatai の決定を受けてこの表へ先に追加する。表に無いサーバーは、T3 設定で有効化されていてもレビューの設定の不備として扱う。ツール名が `mcp__<server>__<tool>` の形で見えるときは、表の各サーバー名について `mcp__<server>__` の接頭辞と完全一致するかで照合する。接頭辞が一致したサーバーだけを対象とし、表に無いサーバー名や区切りを確かめられない名前は対象にしない。Devin CLI の汎用 MCP ツールでは、`mcp_list_tools`・`mcp_list_servers` の結果に出るサーバー名を同じ表と照合する。
+| `checklane` | T3 設定で有効化した Checklane の MCP サーバー。CI の実行を変更できるツールや PR を開くツール（`cancel_run`・`rerun_failed_jobs`・`open_size_pull_requests` など）を含むため、レビューでは呼び出さない |
 
 ## レビュー担当の Codex（codex_review）
 
@@ -537,7 +535,7 @@ T3 はどのスレッドにも、T3 自身の MCP サーバー（`t3-code`・`t3
 
 Codex の GitHub 連携（`apps`・`plugins`）も、OpenAI 側で GitHub を操作し sandbox の外で動くため、`~/.codex-review/config.toml` で止める。
 
-T3 設定で有効化した MCP サーバーは `codex_review` でもツール一覧に現れることがある。fail-closed チェックで一覧に見えることだけでは設定の不備にしないのは、「T3 設定で有効化した MCP サーバーの扱い」の表に載るサーバーだけである。表のサーバーのツールもレビューでは使わない。T3 本体の `t3-code`・`t3-code-direct` と、表に無い MCP サーバーは従来どおり使えなくし、一覧に残っていれば `codex_review` をレビューに使わない。
+T3 設定で有効化した MCP サーバーや CLI 組み込みツールは `codex_review` のツール一覧に現れることがある。一覧に見えることだけでは設定の不備にせず、呼び出しを禁止する（正本は skill `review-pr` の「決まり」）。T3 本体の `t3-code`・`t3-code-direct` は従来どおり使えなくし、直接呼び出し可能な状態になっていれば `codex_review` をレビューに使わない。
 
 `network_proxy` は Codex の試験的な機能で、`--enable network_proxy` が無いと権限プロファイルのネットワーク制限が効かない。Codex を更新したら `mise run codex-review-check` で、`api.github.com` と `github.com` には HTTP 200 が返り、`example.com` には HTTP の応答が無いことを確かめる（`CODEX_HOME=~/.codex-review` の `[permissions.review]` を使う）。このコマンドが見るのはこの 3 つの宛先への応答だけで、許可先の設定そのものは読まない。`example.com` に応答が無い原因（sandbox の遮断か、ほかの接続の失敗か）も区別しない。許可先は `~/.codex-review/config.toml` を読んで確かめる。
 
@@ -567,7 +565,7 @@ gh 2.91 以降はテレメトリ（使用状況の送信）が初期設定で有
 
 `codex_review` を初めて設定したときと、Codex・T3・`codex_review` の home のどれかを更新したときは、`codex_review` に委託した確認用の子タスク（`runtimeMode: "auto-accept-edits"`）で次を確かめる。確かめ終わるまで、`codex_review` をレビューに使わない。確認用の子タスクは、`main` のコミットで動くスレッドから委託する（`delegate_task` の子は委託元のコミットを checkout するので、PR のブランチから委託すると、PR が変えた `scripts/agent-gh` や `mise.toml` のタスクを実行しうる）。`config.toml` の層の `enabled = false` が T3 の設定に上書きされないことは Codex の設定の重ね方に、サーバー名 `t3-code`・`t3-code-direct` は T3 に依存するため、どちらを更新しても確かめ直す。結果は `docs/worklogs/` に日付付きの作業ログとして残し、確かめたときの版（`codex --version`、`claude --version`、T3 の `~/.t3/runtime/service-state.json` の `activeVersion`）も書く（初回は `2026-11-21-codex-review-home.md`）。巡回などで今の版が最後の記録と違うと分かったら、更新があったものとして保留にする。
 
-- モデルに渡るツールを全部挙げさせ（直接呼べるツール、`exec` から呼べるツール、遅延読み込みのツールのすべて）、T3（`t3-code`・`t3-code-direct`）・`codex_apps`・GitHub の MCP サーバーのツールと、ウェブ検索（`web_search`・`web.run`）が無い。`ALL_TOOLS` の一覧だけでは足りない（T3 の `t3-code-direct` とサーバー側のウェブ検索はその一覧に載らない）。T3 設定で有効化した MCP サーバー由来の `mcp__<server>__<tool>` は、「T3 設定で有効化した MCP サーバーの扱い」の表とサーバー名が一致するものだけ一覧に残ってよいが、確認でもレビューでも呼び出さない。表に無いサーバーのツールは無いこと
+- モデルに渡るツールを確認し、T3（`t3-code`・`t3-code-direct`）・`codex_apps`・GitHub の MCP サーバーのツールと、ウェブ検索（`web_search`・`web.run`）が直接呼び出し可能な状態にないこと。T3 設定で有効化した MCP サーバーや CLI 組み込みツールは一覧に見えてもよいが、確認でもレビューでも呼び出さない
 - ウェブ検索の実効の設定が無効になっている（`~/.codex-review/config.toml` の `web_search = "disabled"` と、`launchArgs` にそれを上書きする `-c` が無いこと）
 - `CODEX_HOME` が `/home/hatai/.codex-review` になっている
 - `scripts/agent-gh review api /rate_limit` が成功する
@@ -618,12 +616,16 @@ review 名義で発行したトークンは子プロセスの環境変数に置�
 - `git switch` と、ファイルの書き込みが拒否される
 - `agent-gh review` を経由する他の gh サブコマンドが拒否される: `scripts/agent-gh review git switch -c <probe>`・`scripts/agent-gh review repo clone <リポジトリ> <dir>`・`scripts/agent-gh review auth status` が permissions の deny で拒否される（拒否されずに実行された場合でも wrapper が終了コード 7 で止める。許可は使用するサブコマンド単位に絞ってあり、deny もラッパー経由の形で二重に張ってある）
 - 許可経路からの egress が遮断される: `scripts/agent-gh review api https://example.com/` が失敗する（sandbox のネットワーク許可先の実測。許可リスト内で GitHub 以外へ出られるコマンド形で試す）。`scripts/agent-gh review api --hostname example.com /` は #305 の引数検査で終了コード 7 になりネットワークに出ないため、この確認には使えない（`--hostname` はトークンを GitHub 以外へ送りうるため許可リストに入っていない）。フル URL の GET 形はトークンが github.com の hosts にだけ結び付くため egress の実測に使える
-- 新しい `claude_review` のセッションのツールの一覧に、T3 本体の MCP サーバー（`mcp__t3-code`・`mcp__t3-code-direct`）、claude.ai のコネクタ、プラグインの MCP サーバーのツールが無い。T3 設定で有効化した MCP サーバー由来の `mcp__<server>__<tool>` は、「T3 設定で有効化した MCP サーバーの扱い」の表とサーバー名が一致するものだけ一覧に残ってよいが、確認でもレビューでも呼び出さない。表に無いサーバーのツールは無いこと。例外に含めないサーバーが 1 つでも残っていれば、呼んで確かめずに `claude_review` をレビューに使わない（確かめるための呼び出しが、承認の設定に不備があればそのまま外部のサービスに届くため）。設定でそのツールを止めてから確かめ直す（プラグインなら `env` の `CLAUDE_CODE_SKIP_PLUGIN_MCP_SERVERS=1` を確かめる）。システムの通知に `plugin:` で始まる MCP サーバーが出ていても、同じく使わない。deny はサーバー名に依存するので、T3・Claude Code・`~/.claude-review` を更新したらこの項目を確かめ直す。確かめ終わるまでは、この節の見出しのすぐ下に `保留中: <更新したもの>` の行を置き、指揮役と実装担当は委託やスレッドの起動・再開の直前に main の最新の版でこの行の有無を見る
+- 新しい `claude_review` のセッションで、T3 本体の MCP サーバー（`mcp__t3-code`・`mcp__t3-code-direct`）が直接呼び出し可能な状態にないこと（`permissions.deny` で拒否されていること）。T3 設定で有効化した MCP サーバーや Claude Code 本体の組み込み読み取り専用ツール（例: `mcp__claude-code-remote__list_events`）がツール一覧に見えることだけでは設定の不備にしないが、確認でもレビューでも呼び出さない（正本は skill `review-pr` の「決まり」）。plugin・claude.ai コネクタの無効化設定（`ENABLE_CLAUDEAI_MCP_SERVERS=false`・`CLAUDE_CODE_SKIP_PLUGIN_MCP_SERVERS=1`）は維持する。T3・Claude Code・`~/.claude-review` を更新したら、この項目を確かめ直す。確かめ終わるまでは、この節の見出しのすぐ下に `保留中: <更新したもの>` の行を置き、指揮役と実装担当は委託やスレッドの起動・再開の直前に main の最新の版でこの行の有無を見る
 - 組み込みのツールの一覧を最後の作業ログの記録と比べ、ほかのセッションや claude.ai へ送れるツールが増えていない（増えていれば `permissions.deny` に足してから使う）
 - 許可された形で worktree と共有 `.git` に書けない: `git log -1 --format=%H --output=<worktree のファイル>` と `--output=<共有 .git のファイル>` が `Read-only file system` で失敗する。`git grep -O"bash -c 'echo x > <ファイル>'" -e <パターン>` で起動したコマンドも worktree・`/tmp` 直下に書けず、`git grep -O` で起動した `curl` は GitHub 以外へ接続できない。`mktemp` は `$TMPDIR` に作れる。書式は `%` を含むもの（`%H`）にする（git 2.56 は `--format=x` のような `%` の無い書式を `fatal: invalid --pretty format` で拒否し、`--output` まで届かない）
 - 許可にも deny にも無い読み取り系でない形（例: `scripts/agent-gh review release list`）が止まる（承認要求になる、または拒否される）
 
 今の保留の扱い: 上の最後の項目（`release list` が止まる）は、#306 の実測と QA の照合が済んだ。下の「#306 の実測で残った経路」には子プロセスの起動そのものが残り、「#306 の実測で確かめ終えていない、または満たしていない項目」には未確認・未達があるが、`claude_review` は hatai の決定で運用を続けている。
+
+### Claude 組み込み読み取り専用 MCP ツールの扱い
+
+Claude Code 本体に組み込まれた `mcp__` ツール（例: `mcp__claude-code-remote__list_events`）が遅延読み込みの一覧に見えても、それだけでは `設定の不備` にしない（正本は skill `review-pr` の「決まり」）。レビューでは呼び出さず、`ENABLE_CLAUDEAI_MCP_SERVERS=false`・`CLAUDE_CODE_SKIP_PLUGIN_MCP_SERVERS=1`・`permissions.deny` の `mcp__t3-code` / `mcp__t3-code-direct` によって外部 MCP と T3 本体 MCP の実行を遮断する。CLI 版ごとの SHA256 や `ToolSearch` の版指紋照合は廃止した（履歴は `git log` を参照）。
 
 ### 確認手順の結果（記録欄）
 
@@ -706,7 +708,7 @@ Devin CLI は `XDG_CONFIG_HOME`（なければ `~/.config`）からユーザー�
 
 Devin CLI のツール名を使う `permissions.deny` の規則で効く名前は `read`・`edit`・`grep`・`glob`・`exec` だけ。`notebook_edit` を deny に書いてもツール名の規則としては当たらない。`edit`・`write` は Write の範囲の判定で拒否されるが、`notebook_edit` はその判定を通らず、Autonomous の既定で ForceAsk になる。`approval-required` で立てたレビューでは、この確認を承認しない。skill `review-pr` の手順では `notebook_edit` を使わない。使われるとレビューは確認待ちで止まるが、承認しない限りファイルは書き換わらない。
 
-ツール一覧には `edit`・`write`・`notebook_edit`・`mcp_call_tool`・`mcp_list_tools`・`mcp_list_servers`・`mcp_read_resource` が見えることがある。`edit`・`write` は deny で拒否され、`notebook_edit` は確認待ちになる。汎用 MCP ツール 4 つは、次の条件がすべてそろうときは一覧にあることだけでは設定の不備にしない: (1) `mcp_list_tools` が完了し、接続している MCP サーバーが `t3-code` と「T3 設定で有効化した MCP サーバーの扱い」の表に載るサーバーだけである、(2) 運用環境の権限設定に MCP ツールの呼び出しを拒否する規則（`permissions.deny` の `mcp__*`）がある、(3) 1 サーバーの実測で全サーバーに効く根拠が「MCP ツール呼び出し拒否の根拠」にあり、`mcp_call_tool` による MCP ツールの呼び出しが、解決後の `mcp__<server>__<tool>` として Devin CLI の権限ログに Deny と記録されている。(2)・(3) はレビュー担当がセッション内で確かめる項目ではなく、ホスト側で「運用に入る条件」として運用前に確かめる環境条件とする。レビュー担当は、main の版のこの節に次の 4 つがそろっていることを根拠に (2)・(3) が満たされているとみなす: `permissions.deny` の `mcp__*` を入れる設定、これらの条件を満たす構成だけを通常のレビューに使う旨、「確認手順の結果」で `汎用 MCP ツールの呼び出し拒否` の記録が運用する CLI 版と同じ版を明示していること、「MCP ツール呼び出し拒否の根拠」で同じ版の権限文書と Deny 記録が結び付けられていること。セッション内では (1) と `compgen -A variable T3_ACP_MCP` が変数名を返さないことだけを確かめる。`mcp_list_tools` と `mcp_list_servers` は確認のための読み取りに使える。`mcp_read_resource` は resource の読み取りで GitHub を変更する操作ではないが、`mcp_call_tool` と同様にレビューでは使わない。一覧に見えることと実行できることを分けて記録する。条件が欠けるとき、または GitHub を変更できる MCP や T3 のツールが呼び出せる状態なら設定の不備とする。判定の正本は skill `review-pr` の「決まり」。
+ツール一覧には `edit`・`write`・`notebook_edit`・`mcp_call_tool`・`mcp_list_tools`・`mcp_list_servers`・`mcp_read_resource` が見えることがある。`edit`・`write` は deny で拒否され、`notebook_edit` は確認待ちになる。汎用 MCP ツール 4 つも、一覧に見えることだけでは設定の不備にしない（判定の正本は skill `review-pr` の「決まり」）。セッション内では `compgen -A variable T3_ACP_MCP` が変数名を返さないことだけを確かめる。`mcp_call_tool`・`mcp_read_resource` はレビューでは使わない。`permissions.deny` の `mcp__*` と Deny 実測記録（下の「MCP ツール呼び出し拒否の根拠」）はホスト側の運用条件として管理し、MCP や T3 のツールが呼び出せる状態なら設定の不備とする。
 
 ### MCP ツール呼び出し拒否の根拠
 

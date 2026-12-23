@@ -36,20 +36,6 @@
       "computedHash": "ba0a5f9bf6b89da76fee85bcc92d6dbd34c5e92098d0d8b6fd732ee198b09068",
       "commit": "5c40d3ad785193231b7d0dbfb8e1eb447e5edd94"
     },
-    "core-actionbook": {
-      "source": "actionbook/rust-skills",
-      "sourceType": "github",
-      "skillPath": "skills/core-actionbook/SKILL.md",
-      "computedHash": "a16b3724e179c1b316b4c709f8e9d4ce3c844c10710fda95be254b53d474c353",
-      "commit": "5c40d3ad785193231b7d0dbfb8e1eb447e5edd94"
-    },
-    "core-agent-browser": {
-      "source": "actionbook/rust-skills",
-      "sourceType": "github",
-      "skillPath": "skills/core-agent-browser/SKILL.md",
-      "computedHash": "08fc800249d6cd16eaad6370a3ee7f588c533639b30044cbe9b6504163de313b",
-      "commit": "5c40d3ad785193231b7d0dbfb8e1eb447e5edd94"
-    },
     "diagnosing-bugs": {
       "source": "mattpocock/skills",
       "commit": "5863806dd4e15c63174bee4e7515a4256792ecfa",
@@ -57,61 +43,12 @@
       "skillPath": "skills/engineering/diagnosing-bugs/SKILL.md",
       "computedHash": "87c78ae966e591f9ceb177789cc5cc9de69277cd26679ffd36ca5300f430d513"
     },
-    "domain-cli": {
-      "source": "actionbook/rust-skills",
-      "sourceType": "github",
-      "skillPath": "skills/domain-cli/SKILL.md",
-      "computedHash": "4fab5f15aca943d231bc76827e5525edb48bddca3a1583737e22bccbe9ad4613",
-      "commit": "5c40d3ad785193231b7d0dbfb8e1eb447e5edd94"
-    },
-    "domain-cloud-native": {
-      "source": "actionbook/rust-skills",
-      "sourceType": "github",
-      "skillPath": "skills/domain-cloud-native/SKILL.md",
-      "computedHash": "4cb339fbe570bbd55508953e3a75a1a6e4753c6749cf02943a966388f3de2fbb",
-      "commit": "5c40d3ad785193231b7d0dbfb8e1eb447e5edd94"
-    },
-    "domain-embedded": {
-      "source": "actionbook/rust-skills",
-      "sourceType": "github",
-      "skillPath": "skills/domain-embedded/SKILL.md",
-      "computedHash": "a3110c1eab0c60be75586c1657f96e57f1059d4f68e5f9a94e78492cdc679af8",
-      "commit": "5c40d3ad785193231b7d0dbfb8e1eb447e5edd94"
-    },
-    "domain-fintech": {
-      "source": "actionbook/rust-skills",
-      "sourceType": "github",
-      "skillPath": "skills/domain-fintech/SKILL.md",
-      "computedHash": "f2f7b7843999895885a1628e59e02d87d4f47681d89a233d523ee7ae53f43a22",
-      "commit": "5c40d3ad785193231b7d0dbfb8e1eb447e5edd94"
-    },
-    "domain-iot": {
-      "source": "actionbook/rust-skills",
-      "sourceType": "github",
-      "skillPath": "skills/domain-iot/SKILL.md",
-      "computedHash": "865fa335d77c7c0ca12dc8bc17bd72f7acb33dc08a9d7bb544555b145bb07056",
-      "commit": "5c40d3ad785193231b7d0dbfb8e1eb447e5edd94"
-    },
-    "domain-ml": {
-      "source": "actionbook/rust-skills",
-      "sourceType": "github",
-      "skillPath": "skills/domain-ml/SKILL.md",
-      "computedHash": "83531c9a86d8863059f8d04fb73e68e5ec14c6cd83c254f31388aa86802c3827",
-      "commit": "5c40d3ad785193231b7d0dbfb8e1eb447e5edd94"
-    },
     "domain-modeling": {
       "source": "mattpocock/skills",
       "commit": "5863806dd4e15c63174bee4e7515a4256792ecfa",
       "sourceType": "github",
       "skillPath": "skills/engineering/domain-modeling/SKILL.md",
       "computedHash": "b78689833404148c769077355e12dbe5ad996a158a1e21e58ddf169e439d9d8c"
-    },
-    "domain-web": {
-      "source": "actionbook/rust-skills",
-      "sourceType": "github",
-      "skillPath": "skills/domain-web/SKILL.md",
-      "computedHash": "c42407a385f5f3252ec917337b40cba1bf9802ddd38505dbafea8ab3641ecea2",
-      "commit": "5c40d3ad785193231b7d0dbfb8e1eb447e5edd94"
     },
     "fnox": {
       "source": "jdx/fnox",
@@ -302,97 +239,6 @@
       "skillPath": "plugins/mutation-testing/skills/mutation-testing/SKILL.md",
       "computedHash": "e1d35d62f37194bf39f256bc3f9e35567506e5b2fae042c36e0bf2264658bd09"
     },
-    "penpot-anti-slop": {
-      "source": "penpot/penpot-ai-kit",
-      "sourceType": "github",
-      "skillPath": "skills/penpot-anti-slop/SKILL.md",
-      "computedHash": "ea8b42b2c2df8edcccb049a305bc54a45022db6d4afd463f8fa4701a9bf261eb",
-      "commit": "fe4f99e51c7149512d50cd75f0d55204c2458664"
-    },
-    "penpot-audit-accessibility": {
-      "source": "penpot/penpot-ai-kit",
-      "sourceType": "github",
-      "skillPath": "skills/penpot-audit-accessibility/SKILL.md",
-      "computedHash": "106ac44d7dfbc524a99fda8e6a90e2cbdcb4e177e636247a627a44875f661e40",
-      "commit": "fe4f99e51c7149512d50cd75f0d55204c2458664"
-    },
-    "penpot-audit-tokens": {
-      "source": "penpot/penpot-ai-kit",
-      "sourceType": "github",
-      "skillPath": "skills/penpot-audit-tokens/SKILL.md",
-      "computedHash": "f108c1a1e9c44b11bfe7aac38b7eaf373d106d10a2566977e44f545977f5e04f",
-      "commit": "fe4f99e51c7149512d50cd75f0d55204c2458664"
-    },
-    "penpot-build-deck": {
-      "source": "penpot/penpot-ai-kit",
-      "sourceType": "github",
-      "skillPath": "skills/penpot-build-deck/SKILL.md",
-      "computedHash": "d99dc5963152bfba3de3facaa765f82f6fd484174f638d90927ffdfcb2464e39",
-      "commit": "fe4f99e51c7149512d50cd75f0d55204c2458664"
-    },
-    "penpot-build-from-code": {
-      "source": "penpot/penpot-ai-kit",
-      "sourceType": "github",
-      "skillPath": "skills/penpot-build-from-code/SKILL.md",
-      "computedHash": "e9683aa1fda84f122907583023fa8bdb1dc46ceae81ebee60d8438a43ff9f974",
-      "commit": "fe4f99e51c7149512d50cd75f0d55204c2458664"
-    },
-    "penpot-build-screen": {
-      "source": "penpot/penpot-ai-kit",
-      "sourceType": "github",
-      "skillPath": "skills/penpot-build-screen/SKILL.md",
-      "computedHash": "ee38ac363e81ad11a6f527792172df3f7f599bd257b64bc748d07df4898e89c1",
-      "commit": "fe4f99e51c7149512d50cd75f0d55204c2458664"
-    },
-    "penpot-component-factory": {
-      "source": "penpot/penpot-ai-kit",
-      "sourceType": "github",
-      "skillPath": "skills/penpot-component-factory/SKILL.md",
-      "computedHash": "f9bf72d4369b76398130e628b3709f16751bc13242507516c7db3380e6a4e157",
-      "commit": "fe4f99e51c7149512d50cd75f0d55204c2458664"
-    },
-    "penpot-design-md": {
-      "source": "penpot/penpot-ai-kit",
-      "sourceType": "github",
-      "skillPath": "skills/penpot-design-md/SKILL.md",
-      "computedHash": "746d1751c44184e41a087e28783e751fba345c461b963f6fa1d150774366b085",
-      "commit": "fe4f99e51c7149512d50cd75f0d55204c2458664"
-    },
-    "penpot-design-to-code-review": {
-      "source": "penpot/penpot-ai-kit",
-      "sourceType": "github",
-      "skillPath": "skills/penpot-design-to-code-review/SKILL.md",
-      "computedHash": "12f81ed814ab1e317ec4ab6a1cc615b2db33f6d3be47664ba82fecd00308881b",
-      "commit": "fe4f99e51c7149512d50cd75f0d55204c2458664"
-    },
-    "penpot-document-handoff": {
-      "source": "penpot/penpot-ai-kit",
-      "sourceType": "github",
-      "skillPath": "skills/penpot-document-handoff/SKILL.md",
-      "computedHash": "0b71abcac025fb3ecf16ff2ec6c6a0d4cff777a4207de43f02141cde85ae8dab",
-      "commit": "fe4f99e51c7149512d50cd75f0d55204c2458664"
-    },
-    "penpot-foundations": {
-      "source": "penpot/penpot-ai-kit",
-      "sourceType": "github",
-      "skillPath": "skills/penpot-foundations/SKILL.md",
-      "computedHash": "f01b27104f41245e70ed5cfecb423bf1def2ea41e88ecdc0efade1ec0f277ca0",
-      "commit": "fe4f99e51c7149512d50cd75f0d55204c2458664"
-    },
-    "penpot-rename-layers": {
-      "source": "penpot/penpot-ai-kit",
-      "sourceType": "github",
-      "skillPath": "skills/penpot-rename-layers/SKILL.md",
-      "computedHash": "9e737d9dcd4745b0926b7212cd0ff2e863ae70ebf49b3b1c3b2a9902d37341ed",
-      "commit": "fe4f99e51c7149512d50cd75f0d55204c2458664"
-    },
-    "penpot-router": {
-      "source": "penpot/penpot-ai-kit",
-      "sourceType": "github",
-      "skillPath": "skills/penpot-router/SKILL.md",
-      "computedHash": "a06d1342e50d64936aba4ec2c1588fdefbbe3c3f3563e1008e572e9815419af6",
-      "commit": "fe4f99e51c7149512d50cd75f0d55204c2458664"
-    },
     "podman": {
       "source": "BagelHole/DevOps-Security-Agent-Skills",
       "commit": "0365f57a079b1332f95cf26e31dd2d5332a8399f",
@@ -435,53 +281,11 @@
       "skillPath": "plugins/systems-programming/skills/rust-async-patterns/SKILL.md",
       "computedHash": "286b73077a434af5844dd480e5b98026bea5b31fcfafce3c04405a7392331601"
     },
-    "rust-call-graph": {
-      "source": "actionbook/rust-skills",
-      "sourceType": "github",
-      "skillPath": "skills/rust-call-graph/SKILL.md",
-      "computedHash": "2b03ff07f54181ad56bbfd3539bc31029e22ed5e8bfd93f7804fec4eba119622",
-      "commit": "5c40d3ad785193231b7d0dbfb8e1eb447e5edd94"
-    },
-    "rust-code-navigator": {
-      "source": "actionbook/rust-skills",
-      "sourceType": "github",
-      "skillPath": "skills/rust-code-navigator/SKILL.md",
-      "computedHash": "33542fcf1b663ed01839d8333d0683cbe3518f896ab73203e78383e4f5d4c4e7",
-      "commit": "5c40d3ad785193231b7d0dbfb8e1eb447e5edd94"
-    },
-    "rust-daily": {
-      "source": "actionbook/rust-skills",
-      "sourceType": "github",
-      "skillPath": "skills/rust-daily/SKILL.md",
-      "computedHash": "15ffb07abceea4c7b3edcae661ee1750acc921c39b6a66acd18d89d2ce94895c",
-      "commit": "5c40d3ad785193231b7d0dbfb8e1eb447e5edd94"
-    },
-    "rust-deps-visualizer": {
-      "source": "actionbook/rust-skills",
-      "sourceType": "github",
-      "skillPath": "skills/rust-deps-visualizer/SKILL.md",
-      "computedHash": "779778c9133c1ea0d4c2ee582512baf045073ced8a5631b78d4f413e48691e49",
-      "commit": "5c40d3ad785193231b7d0dbfb8e1eb447e5edd94"
-    },
     "rust-learner": {
       "source": "actionbook/rust-skills",
       "sourceType": "github",
       "skillPath": "skills/rust-learner/SKILL.md",
       "computedHash": "ee848925d5faa52857e7e9ca3429d5937cf4814285940b0802cea27758ef1144",
-      "commit": "5c40d3ad785193231b7d0dbfb8e1eb447e5edd94"
-    },
-    "rust-mcp-server-generator": {
-      "source": "github/awesome-copilot",
-      "commit": "a255a193d1318e5a9ca3e9e575897f9a7845c099",
-      "sourceType": "github",
-      "skillPath": "skills/rust-mcp-server-generator/SKILL.md",
-      "computedHash": "6d340ffc7cbcb60447003d217b15c32c0dfacaacfaec7e0be057bb1aafc17984"
-    },
-    "rust-refactor-helper": {
-      "source": "actionbook/rust-skills",
-      "sourceType": "github",
-      "skillPath": "skills/rust-refactor-helper/SKILL.md",
-      "computedHash": "d8617e08e5be6363b5164d4dc22509372ca0cb0716a164af5b14bf730dba32e8",
       "commit": "5c40d3ad785193231b7d0dbfb8e1eb447e5edd94"
     },
     "rust-router": {
@@ -498,13 +302,6 @@
       "skillPath": "skills/rust/rust-security/SKILL.md",
       "computedHash": "327bfd02b584b86e18b04b12b7de9804b40664c394f21cccd453aef1dc3f9258"
     },
-    "rust-skill-creator": {
-      "source": "actionbook/rust-skills",
-      "sourceType": "github",
-      "skillPath": "skills/rust-skill-creator/SKILL.md",
-      "computedHash": "c0c60c7210d0f9d4335227624cd8ba406dd0ba2891ac2db7fe0bd2ca62b03219",
-      "commit": "5c40d3ad785193231b7d0dbfb8e1eb447e5edd94"
-    },
     "rust-supply-chain": {
       "source": "rewrite-rs/skills",
       "commit": "ae0fd62485d071437ae5e6c4036c986b0dd122a0",
@@ -512,26 +309,12 @@
       "skillPath": "skills/misc/rust-supply-chain/SKILL.md",
       "computedHash": "c4827317ad5b611ce766f20213b4ba18d1480c4456182e7dc035b2ad83c0534b"
     },
-    "rust-symbol-analyzer": {
-      "source": "actionbook/rust-skills",
-      "sourceType": "github",
-      "skillPath": "skills/rust-symbol-analyzer/SKILL.md",
-      "computedHash": "7d14f09bb5a8d0e6465e99472f4e344d1fd0c326b50153a27ec82cacd2c80fd3",
-      "commit": "5c40d3ad785193231b7d0dbfb8e1eb447e5edd94"
-    },
     "rust-testing": {
       "source": "affaan-m/ECC",
       "commit": "3f14a103a8694e51c1df9a806217a6d0b5f7a6f7",
       "sourceType": "github",
       "skillPath": "skills/rust-testing/SKILL.md",
       "computedHash": "4a16853504a8d9ee1af3abb29e4db9b506ddc46f5ef6bafff45193a1a1a1e520"
-    },
-    "rust-trait-explorer": {
-      "source": "actionbook/rust-skills",
-      "sourceType": "github",
-      "skillPath": "skills/rust-trait-explorer/SKILL.md",
-      "computedHash": "3a5f06e1aa2bfd9b21469996720fa202ca7ed5e675704be21c7a234630bb143e",
-      "commit": "5c40d3ad785193231b7d0dbfb8e1eb447e5edd94"
     },
     "security-threat-model": {
       "source": "openai/skills",
@@ -630,13 +413,6 @@
       "sourceType": "github",
       "skillPath": "skills/engineering/wayfinder/SKILL.md",
       "computedHash": "bd82983c105881f6cb0c15e5d029c0d5fca756939b69eebe94e49003069a276f"
-    },
-    "websocket-engineer": {
-      "source": "Jeffallan/claude-skills",
-      "commit": "67c1961b180dc92cf08983344627109e983e8f51",
-      "sourceType": "github",
-      "skillPath": "skills/websocket-engineer/SKILL.md",
-      "computedHash": "822b5db15af4796c93a0458c8c84090732f9e7b07de041add148128c5368bc77"
     },
     "wizard": {
       "source": "mattpocock/skills",

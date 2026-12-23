@@ -289,7 +289,7 @@ PR の必須チェック（`mise run verify` と `pr-size`）が通ったら、�
 
 主担当の継続の試行が有効な期間の抜き取り対象の通常 PR では、主担当の交代と確認保留の振り替えを適用した後の実効担当で、抜き取りの独立性を確かめる。独立性の判定、委託しない場合の扱い、別の担当へ即席に替えないことは skill `command-team` の「レビュー担当と effort」の抜き取りの決まりに従う。その決定が必要な実行と `sampling:` の行に与える影響は、skill `coordinate-review` の「委託記録と実行の対応付け」と「ラウンドサマリー」に従う。
 
-`delegate_task` の呼び出しにあたり、task の最初の 2 行、Assigned 行、レビュー専用インスタンスの照合、target・model・options の表、main の承認済みの版を土台にした `effective` の読み方、呼び出し JSON、fail-closed のツール一覧チェック、`Guard:` の行、主担当交代後の `review-owner handoff:` の行は、skill `coordinate-review` の「レビュー委託の形式」に従う。実装担当は、skill `command-team` の「レビュー担当と effort」で決めた担当・model・effort と `security=yes` の有無をその形式に埋める。委託記録、`run=` の発行、実行の投稿と必要な実行の定義は、skill `coordinate-review` の「委託記録と実行の対応付け」に従う。
+`delegate_task` の呼び出しにあたり、task の最初の 2 行、Assigned 行、レビュー専用インスタンスの照合、target・model・options の表、main の承認済みの版を土台にした `effective` の読み方、呼び出し JSON、開始時の設定チェック、`Guard:` の行、主担当交代後の `review-owner handoff:` の行は、skill `coordinate-review` の「レビュー委託の形式」に従う。実装担当は、skill `command-team` の「レビュー担当と effort」で決めた担当・model・effort と `security=yes` の有無をその形式に埋める。委託記録、`run=` の発行、実行の投稿と必要な実行の定義は、skill `coordinate-review` の「委託記録と実行の対応付け」に従う。
 
 委託したら返答を終えて完了の通知を待つ（ポーリングしない）。このときの最後の返答は、下の「ターンの終わりの状態の行」の `waiting-review` にする。チェックの完了を待って返答を終えるときは `waiting-checks` にする。高リスクで複数担当にしたときも含め、その head の必要な実行（skill `coordinate-review` の「委託記録と実行の対応付け」）の結果がそろうまで次に進まない。
 

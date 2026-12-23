@@ -74,10 +74,10 @@ check implement_reference .agents/skills/implement-issue/SKILL.md \
   'skill `coordinate-review` の「レビュー委託の形式」に定める読み方'
 check command_reference .agents/skills/command-team/SKILL.md \
   'レビューを `delegate_task` で委託するとき（実装担当の手順 8、指揮役が実装担当の代わりに委託するとき。' \
-  '呼び出し形式、レビュー専用インスタンスの照合、fail-closed のツール一覧チェック、委託・遅延実行タスクの陳腐化ガード、委託先の worktree に手順書が無いときの取得、委託記録と `run=` の対応付けを skill `coordinate-review` に従って行う' \
+  '呼び出し形式、レビュー専用インスタンスの照合、開始時の設定チェック、委託・遅延実行タスクの陳腐化ガード、委託先の worktree に手順書が無いときの取得、委託記録と `run=` の対応付けを skill `coordinate-review` に従って行う' \
   '「実行の報告」の照合を通るものだけを数え' \
   'その対象 SHA の省略理由は `no-independent-reviewer` とし、ラウンドサマリーに `sampling: skipped reason=no-independent-reviewer head=<再委託をやめた対象 SHA>` と記録する' \
-  'fail-closed のツール一覧チェックに失敗したレビュー' \
+  '開始時の設定チェックに失敗したレビュー' \
   '立て直さず、人間に知らせる'
 check review_reference .agents/skills/review-pr/SKILL.md \
   'skill `coordinate-review` の「反論と撤回の共通形式」' \
