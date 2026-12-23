@@ -68,6 +68,7 @@ fn scan_markdown(input: &str) -> (Vec<Heading>, Vec<(usize, usize)>, HtmlScan) {
     let mut tables = Vec::new();
     let mut current_heading: Option<HeadingInProgress> = None;
     let mut html_scan = HtmlScan::default();
+    html_scan.scan(input);
 
     for (event, range) in Parser::new_ext(input, options).into_offset_iter() {
         match event {
@@ -101,9 +102,6 @@ fn scan_markdown(input: &str) -> (Vec<Heading>, Vec<(usize, usize)>, HtmlScan) {
             }
             Event::End(_) => {
                 stack.pop();
-            }
-            Event::Html(text) | Event::InlineHtml(text) => {
-                html_scan.scan(text.as_ref());
             }
             Event::Text(text) | Event::Code(text) => {
                 if let Some(heading) = &mut current_heading {
@@ -375,7 +373,8 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::{
-        HEADING_TEXT, HtmlScan, canonical_atx_heading, table_preceded_by_blank_line, valid_body_row,
+        HEADING_TEXT, HtmlScan, canonical_atx_heading, scan_markdown, table_preceded_by_blank_line,
+        valid_body_row,
     };
 
     #[test]
@@ -414,6 +413,18 @@ mod tests {
             let mut scan = HtmlScan::default();
             scan.scan(input);
             assert!(scan.h2, "{input:?}");
+        }
+    }
+
+    #[test]
+    fn markdown_scan_finds_raw_tags_the_parser_does_not_emit() {
+        for (input, h2, table) in [
+            ("<h2\x0c1x=1>live</h2>", true, false),
+            ("intro <h2 1x=1>live</h2>", true, false),
+            ("intro <table 1x=1><tr><td>x</td></tr></table>", false, true),
+        ] {
+            let (_, _, scan) = scan_markdown(input);
+            assert_eq!((scan.h2, scan.table), (h2, table), "{input:?}");
         }
     }
 

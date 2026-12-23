@@ -83,7 +83,7 @@ prepare_markdown_checker() {
 markdown_check_bin=""
 
 # markdown_server_table — 標準入力の Markdown から、生きた対象節の正規サーバー表の本文行だけを返す。
-# HTML ブロック・インライン HTML に現れる h2 または table は、HTML コメント内も含めて拒否する。ネストした Markdown の表も表数に入り、正規表 1 つとして解釈できなければ拒否する。
+# 生入力に現れる h2 または table の開始タグは、パーサーの HTML 解釈や HTML コメント内かに関わらず拒否する。ネストした Markdown の表も表数に入り、正規表 1 つとして解釈できなければ拒否する。
 markdown_server_table() {
   [[ -x "$markdown_check_bin" ]] || return 1
   "$markdown_check_bin"
@@ -417,6 +417,8 @@ if ! printf '%b' "$fixture_html_comment_valid_table" | markdown_server_table >/d
 fi
 assert_section_fixture_rejected 'HTML コメント内の h2 も fail-closed' "$fixture_html_comment_valid_table"'<!-- <h2>T3 設定で有効化した MCP サーバーの扱い</h2> -->\n'
 assert_section_fixture_rejected 'HTML コメント内の table も fail-closed' "$fixture_html_comment_valid_table"'<!-- <table></table> -->\n'
+assert_section_fixture_rejected 'form feed と数字始まり属性の h2' '<h2\x0c1x=1>T3 設定で有効化した MCP サーバーの扱い</h2>\n\n| サーバー名 | 由来と扱い |\n|---|---|\n| claude-code-remote | fixture |\n\n'"$fixture_html_comment_valid_table"
+assert_section_fixture_rejected '数字始まり属性のインライン h2' 'intro <h2 1x=1>T3 設定で有効化した MCP サーバーの扱い</h2>\n\n'"$fixture_html_comment_valid_table"
 
 if printf '| `claude-code-remote-extra` | fixture |\n' | table_server_matches claude-code-remote; then
   failures+=("t3_mcp_exception_dev_env_table_fixture: 接頭辞が長い別名を誤検出している")
