@@ -151,21 +151,12 @@ runbook と仕様の `round`（スレッドの実行回数）は、誤判定や�
 
 #### 主担当の継続（Issue #1028 の試行）
 
-読む条件: `docs/agents/command-team-details.md` の「主担当の継続の 2 週間試行」で定める開始記録があり、試行期間中の PR のレビュー担当を決めるとき。開始記録が無い間と試行期間の外では、この節を適用せず、上の表どおりにその round の担当を選ぶ。期間中に指名した PR でも、終了日の後に始めるレビューには適用しない。試行の開始・終了・測定・巻き戻しの手順は同じ節が正本である。
+開始・終了・指名コメント（`[review-owner] primary-agent=<agent> secondary-agent=<agent>`）・引き継ぎ台帳・抜き取りの独立性確認・測定・巻き戻しの正本は `docs/agents/command-team-details.md` の「主担当の継続の 2 週間試行」とする。開始記録が無い間と試行期間の外では適用せず、上の表どおりに担当を選ぶ。
 
-- 対象は試行期間中にレビューを委託・起動するすべての PR。主担当 1 つと副担当 1 つを、agent で固定する。実装担当が委託する PR では、Draft PR を作った実装担当が最初のレビュー委託の前に指名する。指揮役がレビュースレッドを立てる PR では、指揮役が起動の前に指名する。指名は、次の 1 行で始まるコメントを PR に残して行う。記録として数えるのは、REST の `user.login` が `pelway-dev[bot]` で `created_at` と `updated_at` が同じコメントだけである。有効な記録がすでにある PR ではその記録を使い、書き直さない。
-
-  ```text
-  [review-owner] primary-agent=<agent> secondary-agent=<agent>
-  ```
-
-- 主担当は、上の表でその PR に最初に割り当てる使える担当とする。ここでの「使える」は環境上利用できることとし、同時レビュー枠の空きは初回の指名の条件にしない。指名の時点で `missing`・確認保留などで使えない担当は、主担当にも副担当にも選ばない。通常の PR では `normal` の行で選ばれた担当、高リスクの PR では `high_risk` の使える担当の先頭を主担当とする。副担当は同じ並びで主担当の次に来る使える担当とし、無ければ `normal` の並びで主担当以外の先頭の使える担当とする。それでも無ければ、`high_risk` の並びで主担当以外の先頭の使える担当とする。Devin CLI が実装した PR では、Devin CLI を主担当にも副担当にもしない。model は固定せず、委託のたびに既存のモデル選択表で選ぶ。
-- 高リスクの PR に付くほかの担当、抜き取りの担当、マージの関門で必要な codex は、主担当・副担当の指名を変えない追加のレビュー担当とする。主担当の継続はこれらの追加のレビューを免除しない。
-- 抜き取り対象の通常 PR では、主担当の交代の解決と確認保留による振り替えを適用した後の実効担当で、抜き取りの独立性を確かめる。実効の `sampling` の担当が、同じ SHA の抜き取り以外の必要なレビュー担当（現在有効な主担当を含む）と重なるときは、同じ agent に同じ SHA を重ねてレビューさせず、抜き取りは委託しない。別の担当を即席の抜き取り担当に替えない。その round のラウンドサマリーには `sampling: skipped reason=<owner-overlap|no-independent-reviewer> head=<対象 SHA>` を書き、主担当の指摘を抜き取りだけの発見に数えない。設定どおりの `sampling` の担当が現在有効な主担当と同じときは `owner-overlap`、確認保留の振り替えなどで重なったときは `no-independent-reviewer` とする。独立しているときだけ `sampling` の担当を追加し、その round のラウンドサマリーに `sampling: done agent=<agent> run=<委託記録のコメント ID> head=<レビュー対象の SHA>` を書く。最初の抜き取り委託では独立していたが、投稿の無い失敗の後の再委託時に新たに重なったときも再委託せず、その再委託をやめた対象 SHA は skipped にする。投稿済みの抜き取りレビューは遡って取り消さず、同じ round の別の SHA では集計用の証跡として残すが、その別の SHA の必要な実行にはしない。レビュー結果を介さない修正指示だけを処理した round では、これらの行の代わりに `sampling: none` を書く（形は skill `implement-issue` の手順 9）。集計での扱いは `docs/agents/command-team-details.md` の「主担当の継続の 2 週間試行」が正本である。
-- 主担当の記録がある PR の 2 回目以降のレビューでは、主担当の agent を変えない。model は固定せず、委託のたびに既存のモデル選択表で選ぶ。追加行・高リスク・security=yes・round 数で表が強い model を返すときはその model を使い、いったん上がった model を同じ PR の中で下げない。この格上げは交代に数えない。effort は既存の表で上げてよい。PR の種別が途中で変わっても交代理由にしない。
-- 交代できるのは、枠切れ・環境故障・hatai の指示だけである。枠切れは、担当の同時レビュー枠が埋まって委託・起動できない状態、または provider の利用上限による `failed` を指す。環境故障は担当の `missing`・確認保留だけを指す。`wrong runtime`・runtimeMode の拒否・レビュー環境の起動失敗・`設定の不備:` は環境故障に含めず、既存の扱い（設定を直して同じ主担当に再委託する／止まる）に従う。これらで交代する場合は、hatai の判断の後に `reason=hatai` で行う。作業量の都合、round 数、must-fix の数、PR の種別の変化は交代理由にしない。
-- 交代するときは、固定された副担当の agent を次の主担当にする。交代後の最初の委託・起動の前に、`docs/agents/command-team-details.md` の「主担当の継続の 2 週間試行」が定める引き継ぎ台帳を PR に残し、その委託では台帳のコメント URL を引き継ぎ資料としてレビュー担当に示す。台帳では、同じ選択手順で次の副担当も 1 つ固定し、以後は交代後の主担当を継続する。元の主担当が復帰しても、自動では戻さない。交代の時点で副担当も使えないときは、別の担当を即席で選ばず人間に確かめる。現在有効な主担当・副担当は、最初の指名コメントに、有効な引き継ぎ台帳を時系列で重ねて読み、最後の台帳の `to` と `next-secondary` まで辿って決める。
-- ラウンドサマリーには、交代の有無と理由を skill `implement-issue` の手順 9 の形で記録する。指揮役が実装担当のいない PR のラウンドサマリーを残すときも同じ行を書く。
+- 試行期間中は、PR ごとに主担当・副担当の agent を固定する（2 回目以降は model の格上げや effort 引き上げは可だが、交代は枠切れ・環境故障（`missing` / 確認保留）・hatai の指示のみ）。
+- 交代時は副担当を次の主担当にし、交代後の最初の委託前に引き継ぎ台帳を残す。`wrong runtime`・runtimeMode の拒否・`設定の不備:` は環境故障に含めない。
+- 高リスクの追加担当・抜き取り（重複時は `sampling: skipped`）・マージ関門で必要な codex は免除しない。Devin CLI が実装した PR では Devin CLI を主担当にも副担当にもしない。
+- ラウンドサマリーへの記録形式は skill `implement-issue` の手順 9 に従う。
 
 - この表の適用は指揮役だけでなく実装担当も行う。実装担当はこの表でレビュー委託（`delegate_task`）の担当と effort を決め、Assigned 行に写す（skill `implement-issue` の手順 8）。通常と抜き取りの判定は PR 番号だけで決まり、割り当ての記録への記入は不要（実装担当の分は省く。指揮役が立てた分だけ記録する）
 - レビューを `delegate_task` で委託するとき（実装担当の手順 8、指揮役が実装担当の代わりに委託するとき。指揮役は委託元の worktree が `main` のコミットにあることを確かめる。指揮役自身の PR・fleet 外の作成者の PR・外部投入のレビュースレッドは委託せず、runbook の「レビューを始める」で立てる）は、呼び出しを次のブロックから丸ごと写し、`<...>` を埋める。`target.providerInstanceId`・`target.model`・`options` の値は skill `implement-issue` の手順 8 の表（`target.providerInstanceId` と `options` に使う `review_instance`・`effort_option` は main の承認済みの版の `agent-team.policy.toml` から、`target.model` は上の表どおり合成結果から読む。devin の `options` は `{}`）。`role`・`runtimeMode`・`isolation` は省かない。`runtimeMode` は Codex・Claude では `auto-accept-edits`、Devin CLI では `approval-required` にする。ブロックの `task` は最初の 2 行だけを示し、`Guard:` の行は下の「委託・遅延実行タスクの陳腐化ガード」で足す。
@@ -187,7 +178,7 @@ runbook と仕様の `round`（スレッドの実行回数）は、誤判定や�
   ```
 
   この例は Codex 向けで、Claude では `providerInstanceId` を `claude_review`、Devin CLI では `devin_review` に換え、`providerInstanceId` に汎用インスタンスの担当名 `codex`・`claude` は書かない（Assigned 行の `agent=` には担当名を書く）。
-- レビュー担当は、委託の指示とは別に、開始時に fail-closed のツール一覧チェックを行う（開始時に渡されたツール名の一覧を記録し、merge・Issue の変更・comment などの書き込み系ツールが含まれる、または一覧が読めないときは何もせず終了する。ただし `docs/dev-environment.md` の「T3 設定で有効化した MCP サーバーの扱い」の表に載るサーバー由来のツールは、一覧に見えることだけでは設定の不備にせず、レビューでは使わない。チェックの本体は skill `review-pr` の「決まり」）。チェックに失敗したレビュー（`verdict: failed` で `error:` が `設定の不備:` で始まるもの）は結果を採用しない（立て直さず、人間に知らせる。投稿済みのレビューの数え方は下の「hatai のレビューの扱い」の「有効な Approve」が正本）。
+- レビュー担当は、委託の指示とは別に、開始時に設定チェックを行う（正本は skill `review-pr` の「決まり」）。ツール一覧に見えることだけでは `設定の不備` にせず、T3 本体の MCP が直接呼び出し可能な状態・`T3_ACP_MCP*` 環境変数・禁止ツールの実使用を止める。チェックに失敗したレビュー（`verdict: failed` で `error:` が `設定の不備:` で始まるもの）は結果を採用しない（立て直さず、人間に知らせる。投稿済みのレビューの数え方は下の「hatai のレビューの扱い」の「有効な Approve」が正本）。
 - 委託・遅延実行タスクの陳腐化ガード: レビュー・QA の委託（初回・再委託）と、遅延実行タスク（`schedule_task` などで、組んだ時点より後に発火して委託や実行の指示を出すタスク）の task には、上のブロックの task の 2 行の後に次の 1 行を定型文として足す。組んだ時点の head と、発火・着手の時点の head や成果の有無がずれていても、古い SHA のまま動かないようにするため。
 
   ```
@@ -273,7 +264,7 @@ runbook と仕様の `round`（スレッドの実行回数）は、誤判定や�
 
 ### hatai のレビューの扱い
 
-有効な Approve: `pelway-review` の最新の有効なレビューが APPROVED で、対象が主 PR の現在の head であるもの（head が変われば失効し、レビューが無いものとして扱う。dismiss されたレビューは数えない）。投稿したレビュー担当が後から `error:` が `設定の不備:` で始まる `verdict: failed` を報告したレビューは、Approve・Request changes のどちらも数えない（fail-closed のツール一覧チェックに失敗したレビューは結果を採用しない決まりによる。GitHub 上の投稿は残るため、環境の修復と投稿の dismiss は人間が扱う。同じ環境では同じ結果になるため、再委託では置き換えない）。その報告の対象は、対象 PR に残される `[review-invalid]` の記録（対象の PR・SHA・レビューを特定する定型コメント。形・記録として数える作成者（`pelway-dev[bot]` だけ）・解消の照合は `.agents/skills/implement-issue/review-exceptions.md` の「投稿後の `設定の不備:` の記録（無効記録）」が正本）で確かめる。未解消の記録が主 PR に 1 件でもあるあいだは、記録のレビューに限らず、その PR のどの Approve も有効な Approve に数えない（同じ head に別の担当の Approve が先にあっても数えない）。承認の判定はこの定義を通るため、環境の修復とすべての記録の解消までは、その PR の作業の再開も Ready to merge もキュー投入も行わない。記録の解消は、記録のレビューを hatai が手で dismiss したこと（push による自動の取り消しは数えない）か、`review: unknown` の記録と対象を dismiss で確かめられない記録では hatai の解消コメント（`[review-invalid-resolved]`。エージェントは書かない）で確かめる。すべての記録が解消した後も、記録の対象の head（解消コメントで解消した記録では現在の head）が現在の head なら、記録の `to:` の担当の再レビュー（すべての記録の解消の後に残した委託記録の実行の投稿で、同じ head を向いた、dismiss されていないもの。条件と始め方は `.agents/skills/implement-issue/review-exceptions.md` の同じ節）がそろうまで、その head の Approve を数えない。
+有効な Approve: `pelway-review` の最新の有効なレビューが APPROVED で、対象が主 PR の現在の head であるもの（head が変われば失効し、レビューが無いものとして扱う。dismiss されたレビューは数えない）。投稿したレビュー担当が後から `error:` が `設定の不備:` で始まる `verdict: failed` を報告したレビューは、Approve・Request changes のどちらも数えない（開始時の設定チェックに失敗したレビューは結果を採用しない決まりによる。GitHub 上の投稿は残るため、環境の修復と投稿の dismiss は人間が扱う。同じ環境では同じ結果になるため、再委託では置き換えない）。その報告の対象は、対象 PR に残される `[review-invalid]` の記録（対象の PR・SHA・レビューを特定する定型コメント。形・記録として数える作成者（`pelway-dev[bot]` だけ）・解消の照合は `.agents/skills/implement-issue/review-exceptions.md` の「投稿後の `設定の不備:` の記録（無効記録）」が正本）で確かめる。未解消の記録が主 PR に 1 件でもあるあいだは、記録のレビューに限らず、その PR のどの Approve も有効な Approve に数えない（同じ head に別の担当の Approve が先にあっても数えない）。承認の判定はこの定義を通るため、環境の修復とすべての記録の解消までは、その PR の作業の再開も Ready to merge もキュー投入も行わない。記録の解消は、記録のレビューを hatai が手で dismiss したこと（push による自動の取り消しは数えない）か、`review: unknown` の記録と対象を dismiss で確かめられない記録では hatai の解消コメント（`[review-invalid-resolved]`。エージェントは書かない）で確かめる。すべての記録が解消した後も、記録の対象の head（解消コメントで解消した記録では現在の head）が現在の head なら、記録の `to:` の担当の再レビュー（すべての記録の解消の後に残した委託記録の実行の投稿で、同じ head を向いた、dismiss されていないもの。条件と始め方は `.agents/skills/implement-issue/review-exceptions.md` の同じ節）がそろうまで、その head の Approve を数えない。
 
 fleet 外の作成者の PR では、有効な Approve にさらに次を要する。レビュー本文に `Scope: external-pr issue=<N> record=<コメント ID>` の行があり、`issue` が対象 Issue、`record` が external-pr-scope の現行記録のコメント ID と一致し、その現行記録が有効であること。形と現行記録・有効の定義は `docs/agents/command-team-details.md` の「fleet 外の作成者の PR」が正本。行が無い、記録と合わない、または現行記録が無効になった Approve は有効な Approve に数えず、新しい現行記録を残してレビューを取り直す。
 

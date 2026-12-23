@@ -249,7 +249,7 @@ scripts/agent-gh dev pr view <PR 番号> --json number,isDraft,author --jq '{num
 
 `author` が `app/pelway-dev` でなければ、止まる条件と同じ扱いにする。
 
-主担当の継続の 2 週間試行が有効な期間（開始の記録・期間・確認のコマンドは `docs/agents/command-team-details.md` の「主担当の継続の 2 週間試行」）では、PR を作った直後に、skill `command-team` の「主担当の継続（Issue #1028 の試行）」に従って主担当と副担当を選び、`[review-owner]` の指名コメントを残す。有効な指名コメントがすでにあるときは書き直さず、その記録を使う。試行が有効でないときは指名コメントを残さない。
+主担当の継続の 2 週間試行が有効な期間は、`docs/agents/command-team-details.md` の「主担当の継続の 2 週間試行」（「指名と選択手順・交代規則」）に従って主担当と副担当を選び、`[review-owner]` の指名コメントを残す。有効な指名コメントがすでにあるときは書き直さず、その記録を使う。試行が有効でないときは指名コメントを残さない。
 
 PR を作るたびに、T3 のスレッドにそのスレッドの PR を全部紐付ける（`link_pull_requests`。最後の 1 つだけでなく、そのスレッドが作った PR 全部を紐付ける。マージでスレッドが自動的に settle される）。
 
@@ -281,13 +281,9 @@ PR の必須チェック（`mise run verify` と `pr-size`）が通ったら、�
 
 担当と effort は skill `command-team` の「レビュー担当と effort」の表で決める（通常は PR 番号の偶奇、高リスクは使える担当全て、抜き取りは PR 番号を 4 で割った余りが 0 のとき `sampling` の担当を追加。自分が Devin CLI で実装した PR には Devin CLI を付けない）。差分が `unsafe` を足している、`.github/workflows/`・`scripts/agent-gh`・`AGENTS.md`・`.agents/skills/`・`docs/agents/` のどれかが変わっている、`agent-team.policy.toml` を変えている、認証・認可・トークン・鍵・暗号・sandbox・egress・gateway・テナント分離・監査に触れている、のどれかに当たるときは Assigned 行に `security=yes` を付ける。
 
-主担当の継続の 2 週間試行が有効な期間は、レビュー担当を上の表で毎回選び直さず、PR の `[review-owner]` の指名コメントと有効な引き継ぎ台帳から辿る現在有効な主担当の agent を使い、model は委託のたびに既存のモデル選択表で選ぶ。試行期間中にすでに開いていた PR などで指名コメントがまだ無いときは、最初の委託の前に skill `command-team` の「主担当の継続（Issue #1028 の試行）」に従って指名して残す。高リスクの追加担当・抜き取りの担当・マージの関門で必要な codex は、skill `command-team` の「レビュー担当と effort」の表どおりに別途付ける。主担当が枠切れ・環境故障・hatai の指示のどれかで使えないときだけ副担当に交代し、交代後の最初の委託の前に `docs/agents/command-team-details.md` の「主担当の継続の 2 週間試行」が定める引き継ぎ台帳を PR に残す。指名コメントが読めない・複数解釈になるときは、推測で担当を選ばず、`docs/agents/command-team-details.md` の同じ節の確認手順で確かめる。
+主担当の継続の 2 週間試行が有効な期間は、`docs/agents/command-team-details.md` の「主担当の継続の 2 週間試行」に従って主担当・副担当の指名・交代・引き継ぎ台帳・抜き取り独立性（重複時は `sampling: skipped reason=<owner-overlap|no-independent-reviewer> head=<SHA>`、独立時は `sampling: done`）を扱う。主担当の交代を先に解決してから、追加担当の確認保留を下の回し先で振り替える。
 
-主担当の継続の試行が有効な期間に主担当が `missing`・確認保留で使えないときは、下の一般の回し先ではなく、固定された副担当に交代し、引き継ぎ台帳を残す。副担当も使えなければ人間に知らせる。この主担当の交代を先に解決してから、追加のレビュー担当の確認保留を次のとおり振り替える。
-
-委託の直前に、main の最新の `docs/dev-environment.md` で、割り当てる担当と回し先の両方の節（「専用 home での確認」と「レビュー担当の Claude」）の `保留中:` の行の有無を確かめる。保留の間は、使えない担当の番をもう片方の担当に回し（Codex の保留なら Claude、Claude の保留なら Codex）、両方使えなければ人間に知らせる。主担当の継続の試行が有効な期間でも、追加のレビュー担当が使えないときの回し方はこの決まりのままとする。
-
-主担当の継続の試行が有効な期間の抜き取り対象の通常 PR では、主担当の交代と確認保留の振り替えを適用した後の実効担当で、抜き取りの独立性を確かめる。実効の `sampling` の担当が、同じ SHA の抜き取り以外の必要なレビュー担当（現在有効な主担当を含む）と重なるときは、抜き取りを委託せず、その対象 SHA の必要な実行にも含めない。設定どおりの `sampling` の担当が現在有効な主担当と同じときはラウンドサマリーに `sampling: skipped reason=owner-overlap head=<そのときの対象 SHA>`、確認保留の振り替えなどで重なったときは `sampling: skipped reason=no-independent-reviewer head=<そのときの対象 SHA>` を書く。独立しているときだけ抜き取りを委託し、ラウンドサマリーに `sampling: done agent=<agent> run=<委託記録のコメント ID> head=<レビュー対象の SHA>` を書く。最初の抜き取り委託では独立していたが、投稿の無い失敗の後の再委託時に新たに重なったときも再委託せず、その round のラウンドサマリーには `sampling: skipped reason=no-independent-reviewer head=<再委託をやめた対象 SHA>` を書く。投稿済みの抜き取りレビューは遡って取り消さず、同じ round の別の SHA では集計用の証跡として残すが、その別の SHA の必要な実行にはしない。
+委託の直前に、main の最新の `docs/dev-environment.md` で、割り当てる担当と回し先の両方の節（「専用 home での確認」と「レビュー担当の Claude」）の `保留中:` の行の有無を確かめる。保留の間は、使えない担当の番をもう片方の担当に回し（Codex の保留なら Claude、Claude の保留なら Codex）、両方使えなければ人間に知らせる。
 
 `delegate_task` で、ラウンドごとに新規に委託する（同じ委託への追記送信はしない）。task の最初の 2 行は次のとおりにする（1 行目が skill 指示、2 行目が割り当ての行。`Guard:` の行は下の段落で足す）:
 
@@ -326,7 +322,7 @@ Codex・Claude・Devin CLI のレビューでは、`target.providerInstanceId` �
 
 この形は `delegate_task` 専用で、`t3_thread_launch` には使わない（`t3_thread_launch` に `task`・`target` は無く `title` が必須。引数の例は `docs/agents/grokbot-runbook.md` の「4. 仕事の始め方」）。
 
-レビュー担当は、委託の指示とは別に、開始時に fail-closed のツール一覧チェックを行う（開始時に渡されたツール名の一覧を記録し、merge・Issue の変更・comment などの書き込み系ツールが含まれる、または一覧が読めないときは何もせず終了する。ただし `docs/dev-environment.md` の「T3 設定で有効化した MCP サーバーの扱い」の表に載るサーバー由来のツールは、一覧に見えることだけでは設定の不備にせず、レビューでは使わない。チェックの本体は skill `review-pr` の「決まり」）。チェックに失敗したレビュー（`verdict: failed` で `error:` が `設定の不備:` で始まるもの）は結果を採用しない（「止まる条件」の表のとおり止まり、再委託しない。投稿済みのレビューの数え方は skill `command-team` の「hatai のレビューの扱い」の「有効な Approve」が正本）。
+レビュー担当は、委託の指示とは別に、開始時に設定チェックを行う（正本は skill `review-pr` の「決まり」）。チェックに失敗したレビュー（`verdict: failed` で `error:` が `設定の不備:` で始まるもの）は結果を採用しない（「止まる条件」の表のとおり止まり、再委託しない。投稿済みのレビューの数え方は skill `command-team` の「hatai のレビューの扱い」の「有効な Approve」が正本）。
 
 task の 2 行の後に足す `Guard:` の行は、足す対象・行の形・確かめ方のすべてを skill `command-team` の「レビュー担当と effort」の「委託・遅延実行タスクの陳腐化ガード」に従う。反論だけで直すものが無い round の同じ head への再委託でも `Guard:` の行の形は変えない。反論後の投稿だけを (b) の成果に数える例外の条件と確かめ方も、同じ skill `command-team` の陳腐化ガードに従う。委託先の worktree に参照する手順書が無いときは、PR がそのパスを変えていなければ対象 head の版を、変えていれば main の版を、GitHub の contents API で読む（レビューの委託先は、変わっていないパスも main の版に限る review-pr の決まりが優先する）。取得の形と確かめ方は skill `command-team` の「レビュー担当と effort」の「委託先の worktree に手順書が無いとき」に従う。
 
