@@ -19,7 +19,7 @@ workflows:
     '.github/workflows/notify-grokbot.yml': []
     '.github/workflows/pullfrog.yml':
         - 'actions/checkout@v7.0.1'
-        - 'pullfrog/pullfrog@v0.1.194'
+        - 'pullfrog/pullfrog@v0.1.196'
     '.github/workflows/security-scan.yml':
         - 'actions/checkout@v7.0.1'
         - 'jdx/mise-action@v5.6.2'
@@ -29,7 +29,7 @@ workflows:
         - 'jdx/mise-action@v5.6.2'
         - 'jdx/mr-boxington-action@v1.10.2'
         - 'k1low/octocov-action@v1.5.2'
-        - 'trunk-io/analytics-uploader@v3.0.0'
+        - 'trunk-io/analytics-uploader@v3.0.1'
         - 'trunk-io/dynamic-ci@v1'
 dependencies:
     'actions/cache@v6.1.0':
@@ -75,14 +75,14 @@ dependencies:
         uses:
             - 'actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3'
             - 'k1low/gh-setup@5fb38d34ea857e5a942b6fe10f1723e55055f6c0'
-    'pullfrog/pullfrog@v0.1.194':
-        ref: 'v0.1.194'
-        commit: 'sha1-d06da497b8b5192665e2bd6a8f7f2267577ed3d8'
+    'pullfrog/pullfrog@v0.1.196':
+        ref: 'v0.1.196'
+        commit: 'sha1-f2cf97d9c05bcc00723ad56c01c155543469dea6'
         owner_id: 223181266
         repo_id: 1032749534
-    'trunk-io/analytics-uploader@v3.0.0':
-        ref: 'v3.0.0'
-        commit: 'sha1-6bc623e3c4b7a80d7a35badde2a8e8be1e78605d'
+    'trunk-io/analytics-uploader@v3.0.1':
+        ref: 'v3.0.1'
+        commit: 'sha1-c0ad426226d6f3fe31f1e26f400ee9a7b470882a'
         owner_id: 74779146
         repo_id: 734080967
     'trunk-io/dynamic-ci@v1':

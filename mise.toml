@@ -29,7 +29,7 @@ rust = { version = "1.100.1", mr_boxington = true, components = ["rustfmt", "cli
 mr-boxington = "v2.5.1"
 hk = "2.18.0"
 fnox = "v1.54.0"
-pitchfork = "2.39.0"
+pitchfork = "2.40.0"
 # スペルチェッカ（typos）。git hook（hk.pkl の Builtins.typos ステップ）と
 # hk check --all（verify タスク・CI）で実行する。担当が公式リリースを確認の上でピン。
 # 出典: https://github.com/crate-ci/typos/releases/tag/v1.52.0
@@ -37,7 +37,7 @@ typos = "1.53.0"
 # CI（GitHub Actions）の workflow 静的 lint。v3 で jactionlint から arbitre に改名された。
 # 担当が公式リリースを確認の上でピン。
 # 出典: https://github.com/jdx/arbitre/releases/tag/v3.0.0
-arbitre = "3.0.0"
+arbitre = "v3.1.0"
 # workflow YAML の構造をテストから確かめる YAML parser。actions.lock の照合自体は
 # arbitre が担い、yq は workflow 配線テストだけに使う。担当が公式リリースを確認の上でピン。
 # 出典: https://github.com/mikefarah/yq/releases/tag/v4.54.3
@@ -329,6 +329,14 @@ run = "bash scripts/agent-worktree-prune"
 [tasks.conductor-rebuild]
 description = "指揮役を立て直す（新指揮役は MCP の t3_thread_launch で main の専用 worktree に立ててから --to に渡して実行。権限を確かめ、旧指揮役を止め、引き継ぎを指示し、宛先を替える。hatai がホストで実行する。mise run conductor-rebuild -- --from <旧指揮役のスレッド ID> --to <新指揮役のスレッド ID>）"
 run = "bash scripts/conductor-rebuild"
+
+[tasks."agent-team:init"]
+description = "実行マシンで利用可能な AI コーディングツール（CLI）とモデルを検出し、agent-team.toml.example から追跡しない agent-team.toml を生成する（-- --list / --models / --agents / --yes / --dry-run / --force）"
+run = "bash scripts/agent-team-setup init"
+
+[tasks."agent-team:update"]
+description = "既存の agent-team.toml の利用者設定（slots・review_limits・priority 等）を保ったまま、利用可能なツール・モデルを更新する（-- --add-detected / --models / --agents / --yes / --dry-run）"
+run = "bash scripts/agent-team-setup update"
 
 [tasks.codex-review-check]
 description = "レビュー担当の Codex（codex_review）の sandbox から、api.github.com と github.com に HTTP 200 が返り、example.com に応答が無いことを確かめる（Codex を更新したら実行する）"

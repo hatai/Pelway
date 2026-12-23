@@ -17,7 +17,7 @@ AI 開発チームの実装担当が、GitHub Issue 1 件を Draft PR 1 本に�
 - この skill に従う実装担当（AI 開発チームの役割として動くエージェント）は、GitHub への操作をすべて `scripts/agent-gh dev ...`、git の commit と push を `scripts/agent-gh dev git ...` で行う。素の `gh` と素の `git push` は使わない。素の `gh` で作った PR は作成者が hatai になり、hatai が Approve できないため、ブランチ保護を迂回しないとマージできない。素の `git push` は hatai の SSH 鍵で push される。この決まりは AI 開発チームの役割として行う操作に適用し、人間の共同開発者と外部 sandbox のエージェントが自分たちの明示した名義で行う操作を制限しない。
 - ネットワークは `scripts/agent-gh dev` 経由の GitHub だけ使う。`gh search repos` / `gh search code` もここに含まれる。
 - ファイルやコマンド出力を読むときは、`docs/agents/reading.md` の読み方の決まりに従う。
-- worktree の外に書き込まない。`rm -rf` はしない。main に push しない。PR をマージしない（マージは Kodiak が行い、指揮役が `automerge` ラベルを付ける。skill `command-team` の「マージ」）。
+- worktree の外に書き込まない。`rm -rf` はしない。main に push しない。PR をマージしない（マージは Trunk Merge Queue が行い、キューへの投入は指揮役か hatai が行う。自分の PR に `/trunk merge` を投稿しない。skill `command-team` の「マージ」）。
 - sandbox に止められたら、`systemd-run`・`nohup`・別のシェル・ラッパースクリプトなど sandbox の外へ出る抜け道を使わず、止まって報告する（下の「止まる条件」の行）。作業ログに残る同種の前例は許可にならない（Issue #477）。
 - `git commit` に `--no-verify` を付けない（フックを止めない。skill `command-team` の「レビューのラウンド」）。
 - コマンドの終了コードを確かめる。失敗したコマンドの結果を成功と報告しない。
@@ -170,7 +170,7 @@ EOF
 
 ### 6. 検査してコミットし、行数を確かめてから push する
 
-Kodiak が main をマージして PR ブランチの remote の先端が進んでいることがある。修正の round（remote に PR ブランチがある 2 round 目以降）では、修正を始める前、作業ツリーに未コミットの変更が無いうちに、PR ブランチの remote の先端を fetch し、進んでいれば fast-forward で取り込む。手元の先端は前の round の push の後に `scripts/agent-gh-resign` が remote と同じコミットに付け替えているため、fast-forward できる。初回（remote にブランチがまだ無い）はこの段を飛ばす。
+main の取り込みなど、手元以外からの push で PR ブランチの remote の先端が進んでいることがある。修正の round（remote に PR ブランチがある 2 round 目以降）では、修正を始める前、作業ツリーに未コミットの変更が無いうちに、PR ブランチの remote の先端を fetch し、進んでいれば fast-forward で取り込む。手元の先端は前の round の push の後に `scripts/agent-gh-resign` が remote と同じコミットに付け替えているため、fast-forward できる。初回（remote にブランチがまだ無い）はこの段を飛ばす。
 
 ```bash
 scripts/agent-gh dev git fetch origin <ブランチ>
@@ -279,7 +279,7 @@ PR の必須チェック（`mise run verify` と `pr-size`）が通ったら、�
 
 ラウンドの数え方（同じ head と main の取り込みの扱いを含む）は skill `command-team` の「レビューのラウンド」のとおり。main の取り込みで head が変わったときもレビューはやり直す（新しいラウンドになるかはその節の数え方で決める）。修正のラウンドの回数では止めない。
 
-担当と effort は skill `command-team` の「レビュー担当と effort」の表で決める（通常は PR 番号の偶奇、高リスクは使える担当全て、抜き取りは PR 番号を 4 で割った余りが 0 のとき `sampling` の担当を追加。自分が Devin CLI で実装した PR には Devin CLI を付けない）。差分が `unsafe` を足している、`.github/workflows/`・`scripts/agent-gh`・`AGENTS.md`・`.agents/skills/`・`docs/agents/` のどれかが変わっている、`agent-team.toml` を変えている、認証・認可・トークン・鍵・暗号・sandbox・egress・gateway・テナント分離・監査に触れている、のどれかに当たるときは Assigned 行に `security=yes` を付ける。
+担当と effort は skill `command-team` の「レビュー担当と effort」の表で決める（通常は PR 番号の偶奇、高リスクは使える担当全て、抜き取りは PR 番号を 4 で割った余りが 0 のとき `sampling` の担当を追加。自分が Devin CLI で実装した PR には Devin CLI を付けない）。差分が `unsafe` を足している、`.github/workflows/`・`scripts/agent-gh`・`AGENTS.md`・`.agents/skills/`・`docs/agents/` のどれかが変わっている、`agent-team.policy.toml` を変えている、認証・認可・トークン・鍵・暗号・sandbox・egress・gateway・テナント分離・監査に触れている、のどれかに当たるときは Assigned 行に `security=yes` を付ける。
 
 主担当の継続の 2 週間試行が有効な期間は、レビュー担当を上の表で毎回選び直さず、PR の `[review-owner]` の指名コメントと有効な引き継ぎ台帳から辿る現在有効な主担当の agent を使い、model は委託のたびに既存のモデル選択表で選ぶ。試行期間中にすでに開いていた PR などで指名コメントがまだ無いときは、最初の委託の前に skill `command-team` の「主担当の継続（Issue #1028 の試行）」に従って指名して残す。高リスクの追加担当・抜き取りの担当・マージの関門で必要な codex は、skill `command-team` の「レビュー担当と effort」の表どおりに別途付ける。主担当が枠切れ・環境故障・hatai の指示のどれかで使えないときだけ副担当に交代し、交代後の最初の委託の前に `docs/agents/command-team-details.md` の「主担当の継続の 2 週間試行」が定める引き継ぎ台帳を PR に残す。指名コメントが読めない・複数解釈になるときは、推測で担当を選ばず、`docs/agents/command-team-details.md` の同じ節の確認手順で確かめる。
 
@@ -298,15 +298,15 @@ Assigned: role=review agent=<codex|claude|devin> model=<モデル名> effort=<ef
 
 `security=yes` が不要なときは書かない。`runtimeMode=` には `delegate_task` に渡す runtimeMode と同じ値を書く。`run=` には、この委託のために起動の前に残した委託記録（下の「委託記録」の段落）のコメント ID を書く。この ID がその委託の実行 ID で、レビュー担当は割り当ての行を本文の末尾行 `Reviewer:` にそのまま写すため、投稿は末尾行の ` run=<ID>` でその実行に結び付く。target・options は担当に応じる:
 
-Codex・Claude・Devin CLI のレビューでは、`target.providerInstanceId` にレビュー専用インスタンスの実値 `codex_review`・`claude_review`・`devin_review` を書き、`target.model` も必ず一緒に書く。汎用インスタンスの `codex`・`claude` はレビューに使わない。現行の実値は main の承認済みの版の `agent-team.toml` の `[agents.<担当>].instance.review` と一致していることを委託のたびに確かめ、一致しなければ委託しない。インスタンス名を変えるときは、`agent-team.toml`・`docs/dev-environment.md`・`implement-issue`・`command-team`・`docs/agents/grokbot-runbook.md`・文言 pin を同じ PR でそろえる。委託の前に汎用インスタンスを指定しようとしていることに気づいたときも委託しない。誤って汎用インスタンスで立ったレビューは、委託環境に公開された T3 の GitHub 変更ツールを review-pr の起動時チェックが見つけ、`設定の不備` で止まる。`auto`・`full-access` に変えたり、ツール公開を回避したりして再送せず、投稿の有無を確かめて `[review-invalid]` の記録・停止の手順に従う。
+Codex・Claude・Devin CLI のレビューでは、`target.providerInstanceId` にレビュー専用インスタンスの実値 `codex_review`・`claude_review`・`devin_review` を書き、`target.model` も必ず一緒に書く。汎用インスタンスの `codex`・`claude` はレビューに使わない。現行の実値は main の承認済みの版の `agent-team.policy.toml` の `[agents.<担当>].review_instance` と一致していることを委託のたびに確かめ、一致しなければ委託しない。インスタンス名を変えるときは、`agent-team.policy.toml`・`docs/dev-environment.md`・`implement-issue`・`command-team`・`docs/agents/grokbot-runbook.md`・文言 pin を同じ PR でそろえる。委託の前に汎用インスタンスを指定しようとしていることに気づいたときも委託しない。誤って汎用インスタンスで立ったレビューは、委託環境に公開された T3 の GitHub 変更ツールを review-pr の起動時チェックが見つけ、`設定の不備` で止まる。`auto`・`full-access` に変えたり、ツール公開を回避したりして再送せず、投稿の有無を確かめて `[review-invalid]` の記録・停止の手順に従う。
 
 | 担当 | `target.providerInstanceId` | `target.model` | `target.options` |
 |---|---|---|---|
 | codex | `codex_review` | skill `command-team` の「Codex のモデル」の表で選ぶ（`[agents.codex].models` の中から） | `{"<[agents.codex].effort.option>": "<effort>"}` |
-| claude | `claude_review` | `[agents.claude].models` のモデル | `{"<[agents.claude].effort.option>": "<effort>"}` |
+| claude | `claude_review` | skill `command-team` の「Claude のモデル」で選ぶ（`[agents.claude].models` の先頭） | `{"<[agents.claude].effort.option>": "<effort>"}` |
 | devin | `devin_review` | `[agents.devin].models` のモデル | `mode` のみ受け付ける（省略してよい。effort の option は渡せず、effort の引き上げはできない） |
 
-担当の決定（`priority.review` の条件ごとの並びと使える担当）とモデル（`[agents.<担当>].models`）は、呼び出し側の開発者の `agent-team.local.toml` を重ねた結果から読む。重ねる土台は、レビューされるブランチの版ではなく main の承認済みの版にする（実装担当が自分の worktree の toml・local・`scripts/agent-team-config` を使うと、レビューされる PR 自身が担当とモデルを選べてしまう）。読み方: `MAIN_CO="$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")"`（本体の checkout。自分の作業ツリーではない）として、一時ファイルに `"$MAIN_CO/scripts/agent-gh" dev api -H "Accept: application/vnd.github.raw" "repos/hatai/Pelway/contents/agent-team.toml?ref=main"` の出力を置く（`scripts/agent-gh` も本体の版を使う。相対パスだと実装のブランチの版が走り、取得結果自体を改ざんできる）。`"$MAIN_CO/scripts/agent-team-config" effective <login> <一時の toml> "$MAIN_CO/agent-team.local.toml"` を走らせる（local のパスは、無い場合もこの形で必ず渡す。省くと `<一時の toml>` と同じディレクトリの `agent-team.local.toml` が既定で読まれ、その場所は実装担当が書き込めるため自己選択に戻る。無ければ共有の値に戻るだけ。local が無ければ共有の値。上書きできる項目は `docs/superpowers/specs/agent-team.md` の「開発者ごとの上書き」）。読めなければ委託を止める。レビューの隔離を担う値（`instance.review`）と `effort.option` は上書きできないため、重ねた結果ではなく先に取得した同じ main の版から読む（承認の必須条件は toml には無いため、command-team の「マージ」の決まりを使う）。マージの判定に使う「レビューに要した担当の集合」は、指揮役がこの同じ読み方で自分の側から計算し直す（実装担当の読んだ集合は委託の記録にだけ使い、判定には使わない）。読んだ `[agents.<担当>].instance.review` が main の最新の版の `docs/dev-environment.md`（読めなければ委託を止める）の「レビュー担当の Codex」「レビュー担当の Claude」「レビュー担当の Devin CLI」の節が名指すインスタンスと一致しなければ、委託を止める。重ねた結果で共有の規則の必須の役に当たる担当が使えないとき（`effective` の JSON の `missing` に codex が入る。判定は `missing` か `developers.<login>.use` の値で行い、標準エラーの警告では確かめない — 警告には local のキー名がそのまま入るため、細工したキー名が不足の印を装いうる）は、レビューを委託せず PR は Draft のままにし、「止まる条件」の表の行どおり止まる（理由は skill `command-team` の「マージ」の codex 担当の条件。優先順位の表でほかの担当が選ばれていても回さず、その担当の結果で Draft を解除させない。割り当て直しと codex の復帰待ちのどちらにするかは人が決める）。`effective` の実行自体が失敗する（toml を取得できない・検証を通らない・出力を読めない）ときは不足なしとみなさず、確かめられないまま委託・Draft の解除に進まない（読めなければ委託を止める決まりと同じ扱い）。
+担当の決定（`priority.review` の条件ごとの並びと使える担当）とモデル（`[agents.<担当>].models`）は、main の承認済みの共有ポリシーと本体の checkout の `agent-team.toml` を合成した結果から読む（実装担当が自分の worktree のポリシー・`agent-team.toml`・`scripts/agent-team-config` を使うと、レビューされる PR 自身が共有ポリシーを改ざんできる）。読み方: `MAIN_CO="$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")"`（本体の checkout。自分の作業ツリーではない）として、一時ファイルに `"$MAIN_CO/scripts/agent-gh" dev api -H "Accept: application/vnd.github.raw" "repos/hatai/Pelway/contents/agent-team.policy.toml?ref=main"` の出力を置く（`scripts/agent-gh` も本体の版を使う。相対パスだと実装のブランチの版が走り、取得結果自体を改ざんできる）。`"$MAIN_CO/scripts/agent-team-config" effective <login> <一時の policy.toml> "$MAIN_CO/agent-team.toml"` を走らせる（マシン設定のパスは必ずこの形で渡す。省くと `<一時の policy.toml>` と同じディレクトリの `agent-team.toml` が既定で読まれ、その場所は実装担当が書き込めるため自己選択に戻る。共有ポリシー固定項目は `docs/superpowers/specs/agent-team.md` の「共有ポリシーとマシン設定（agent-team.policy.toml と agent-team.toml）」）。読めなければ委託を止める。レビューの隔離を担う値（`review_instance`）と `effort_option` は `agent-team.toml` で上書きできないため、先に取得した同じ main の版の `agent-team.policy.toml` から読む（承認の必須条件は toml には無いため、command-team の「マージ」の決まりを使う）。マージの判定に使う「レビューに要した担当の集合」は、指揮役がこの同じ読み方で自分の側から計算し直す（実装担当の読んだ集合は委託の記録にだけ使い、判定には使わない）。読んだ `[agents.<担当>].review_instance` が main の最新の版の `docs/dev-environment.md`（読めなければ委託を止める）の「レビュー担当の Codex」「レビュー担当の Claude」「レビュー担当の Devin CLI」の節が名指すインスタンスと一致しなければ、委託を止める。合成結果で共有ポリシーの必須の役に当たる担当が使えないとき（`effective` の JSON の `missing` に codex が入る。判定は `missing` か `developers.<login>.use` の値で行い、標準エラーの警告では確かめない — 警告には設定のキー名がそのまま入るため、細工したキー名が不足の印を装いうる）は、レビューを委託せず PR は Draft のままにし、「止まる条件」の表の行どおり止まる（理由は skill `command-team` の「マージ」の codex 担当の条件。優先順位の表でほかの担当が選ばれていても回さず、その担当の結果で Draft を解除させない。割り当て直しと codex の復帰待ちのどちらにするかは人が決める）。`effective` の実行自体が失敗する（ポリシーや設定を取得できない・検証を通らない・出力を読めない）ときは不足なしとみなさず、確かめられないまま委託・Draft の解除に進まない（読めなければ委託を止める決まりと同じ扱い）。
 
 `delegate_task` の呼び出しは、次のブロックを丸ごと写し、`<...>` を上の表と割り当ての行で埋める。`providerInstanceId` は Codex 向けの実値 `codex_review` を示す。Claude では `claude_review`、Devin CLI では `devin_review` に換え、`providerInstanceId` に汎用インスタンスの担当名 `codex`・`claude` は書かない（Assigned 行の `agent=` には担当名を書く）。`role`・`isolation` は担当によらず同じ値で、省かない。`runtimeMode` は Codex・Claude では `auto-accept-edits`、Devin CLI では `approval-required` にする（省くと子が sandbox の外の権限で動き、レビュー担当は `error: wrong runtime` で止まる）。devin の `options` は `{}` にする。`task` の値は最初の 2 行だけを示し、下の段落の `Guard:` の行を足してから使う。委託が拒否されても `auto`・`full-access` に変えない。担当に応じた `runtimeMode` で委託できないときは、委託せずに止まる（「止まる条件」の行。状態の行は `stopped`）。
 
@@ -400,7 +400,7 @@ Approve のとき:
 
 1. 有効な Approve のレビュー（複数の担当ならその全員）の nit に、行頭が `[文書のずれ]` のものが残っていれば、`pr ready` の前に直す。手順 5（実装者メモ）と手順 6（verify・コミット・push）をやり直し、ラウンドサマリーをコメントしてから、手順 8 でレビューを再委託し、この「Approve のとき」をやり直す。`[文書のずれ]` の nit だけを直す round は、レビューのラウンド数に数えない（その後のレビューの委託も数えず、effort も上げない）。この再対応のラウンドサマリーには、直前の同じラウンドの `<R>` をそのまま使う。印の nit が残る限り同じ流れで直し、回数では止めない
 2. ラウンドサマリーを PR にコメントする（下の形）
-3. Draft の解除の直前に、手順 8 と同じ読み方（main の承認済みの版を土台に本体の `agent-team.local.toml` を重ねる `effective` の実行）で必須の役に当たる担当の不足を確かめる。設定は委託のあとにも変わりうるため、委託時の確認では代えない。判定は JSON の `missing`（標準エラーの警告では確かめない）で、実行が失敗したときは不足なしとみなさず解除しない。`missing` に担当が入れば、Approve は揃っていても Draft を解除せず、「止まる条件」の表の行どおり止まる
+3. Draft の解除の直前に、手順 8 と同じ読み方（main の承認済みの `agent-team.policy.toml` と本体の `agent-team.toml` を合成する `effective` の実行）で必須の役に当たる担当の不足を確かめる。設定は委託のあとにも変わりうるため、委託時の確認では代えない。判定は JSON の `missing`（標準エラーの警告では確かめない）で、実行が失敗したときは不足なしとみなさず解除しない。`missing` に担当が入れば、Approve は揃っていても Draft を解除せず、「止まる条件」の表の行どおり止まる
 4. Draft を解除する（レビュー担当の App には権限がないため、実装担当が行う）
 
 ```bash
@@ -446,7 +446,7 @@ owner-change: no reason=none
 
 ### 10. 終わりの報告
 
-終わりの報告の前に、自分のブランチがすべて push され、PR のコミット一覧に入っているかを GitHub で確かめる（#66 の再発防止）。fetch し直した remote の ref ではなく、PR の `headRefOid` を GitHub から読み取り（`scripts/agent-gh dev pr view <PR 番号> --json headRefOid --jq .headRefOid`）、手元の `git rev-parse HEAD` と同じかを見る。食い違っていれば push し忘れなので、push してから確かめ直す。担当の報告には PR 番号と 40 桁の head sha を書く。
+終わりの報告の前に、自分のブランチがすべて push され、PR のコミット一覧に入っているかを GitHub で確かめる。fetch し直した remote の ref ではなく、PR の `headRefOid` を GitHub から読み取り（`scripts/agent-gh dev pr view <PR 番号> --json headRefOid --jq .headRefOid`）、手元の `git rev-parse HEAD` と同じかを見る。食い違っていれば push し忘れなので、push してから確かめ直す。担当の報告には PR 番号と 40 桁の head sha を書く。
 
 最後の返答は次の 6 行だけにする（下の「ターンの終わりの状態の行」の `done`）。Grok Bot と巡回はこの 6 行だけを読む。手順 9 で PR 外の所見を受けていたら、`state:` の行の前に `out-of-scope: <所見の要約 1 行。200 文字以内>` を足して 7 行にする（止まった形でも同じ）。
 

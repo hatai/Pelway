@@ -142,7 +142,7 @@ while true; do
   # （python 側で取得失敗と扱い、前回の処理済み ID を保つ）。
   scripts/agent-gh dev api "/repos/hatai/Pelway/issues/events?per_page=100" > "$D/label-events.json" 2>/dev/null || rm -f "$D/label-events.json"
   python3 -I - "$D" "$P" "$IL" "$PL" "$C" "$trc" "$T3_BIN" <<'PY'
-import json, sys, time, os, re, secrets, stat, subprocess
+import json, sys, time, os, re, secrets, stat, subprocess, tomllib
 from datetime import datetime, timedelta
 d = sys.argv[1]; sp = os.path.join(d, "state.json")
 # スレッド名の形式（skill command-team の「スレッド名」）。指揮役が作ったスレッドだけを見る。
@@ -164,7 +164,7 @@ cur = {"threads": {}, "prs": {}, "since": {} if prev is None else prev.get("sinc
        "slots": None if prev is None else prev.get("slots")}
 # ラベル操作の裏付け検査（Issue #405、2026-11-17 の要件変更）。actor だけでは判定しない
 # （エージェントが hatai のトークンで gh を動かすと、タイムラインの actor が hatai に
-# なることがあるため）。needs-human の解除と automerge の付け外しを、イベント時刻の前
+# なることがあるため）。needs-human の解除を、イベント時刻の前
 # LABEL_BACKUP_HOURS 時間以内の同じ Issue・PR への hatai 本人のコメント（指示の記録）と
 # 突き合わせ、裏付けが無ければ「出どころ不明」として LABEL unbacked 行を出す。
 # 指揮役と T3 スレッドの操作記録との突き合わせは巡回が行う
@@ -438,16 +438,14 @@ if levs is not None:
             evid = e.get("id")
             if evid is None or evid in done: continue
             kind, lab = e.get("event"), ((e.get("label") or {}).get("name") or "")
-            # 検査対象: needs-human は解除のみ（付与はエスカレーションで日常的）、automerge は付け外し両方
-            target = (kind == "unlabeled" and lab == "needs-human") or \
-                     (kind in ("labeled", "unlabeled") and lab == "automerge")
-            if not target:
+            # 検査対象: needs-human の解除だけ（付与はエスカレーションで日常的）
+            if not (kind == "unlabeled" and lab == "needs-human"):
                 done.add(evid); continue
             iss = e.get("issue") if isinstance(e.get("issue"), dict) else {}
             num, t = iss.get("number"), iso(e.get("created_at"))
             if num is None or t is None:
                 done.add(evid); continue
-            backed = human_backed(num, t, GROKBOT_DECISION_MARK if lab == "needs-human" else None)
+            backed = human_backed(num, t, GROKBOT_DECISION_MARK)
             if backed is None: continue  # comments 取得失敗: 次の巡回で再試行
             if not backed:
                 actor = ((e.get("actor") or {}).get("login") or "")
@@ -661,21 +659,24 @@ if not isinstance(ps.get("subjects"), dict): ps["subjects"] = {}
 try: items = json.loads(read_named("patrol-items.json"))["items"]
 except Exception: items = {}
 if not isinstance(items, dict): items = {}
-# SLOTS 行（Issue #714）。実装・調査に使っている枠の数を agent-team.toml の上限と突き
-# 合わせて出す。判断の正本は watch.log の行でなく、見張り自身が巡回ごとに書き直す
-# slots.json（決まりは runbook「3. 同時数と順番待ち」）。共有の規則で必須の役に
-# 当たるのに使えない担当は `SLOTS missing <担当>` の行と slots.json の missing に
-# 出す（Issue #804。指揮役は missing の codex で高リスク・security=yes の着手を止める）。
-# agent-team.toml が無いときは SLOTS を出さない。使用数を確かめられない巡回は
+# SLOTS 行（Issue #714）。実装・調査に使っている枠の数を agent-team.policy.toml と
+# agent-team.toml の上限と突き合わせて出す。判断の正本は watch.log の行でなく、
+# 見張り自身が巡回ごとに書き直す slots.json（決まりは runbook「3. 同時数と順番待ち」）。
+# 共有ポリシーで必須の役に当たるのに使えない担当は `SLOTS missing <担当>` の行と
+# slots.json の missing に出す（指揮役は missing の codex で高リスク・security=yes の着手を止める）。
+# agent-team.policy.toml または agent-team.toml が無いときは SLOTS を出さない。使用数を確かめられない巡回は
 # SLOTS error <理由> だけを出す（直前の巡回の行が残ったまま使われないようにする）。
 # 出すのは、使用数または状態が前回から変わったときと HEARTBEAT の巡回。Issue を持た
 # ない調査（入口B）は数えない。数えるのは open で agent:working の付いた Issue で、
-# agent:devin は devin、ほかは opencode。
+# 開発者は PELWAY_WATCH_DEVELOPER（既定 hatai）、担当は agent-team.policy.toml の
+# assign_label で判定する（ラベルを持たない担当が既定）。
 # 停止の印（停止中・再開処理中・再開待ち）が付いたものは裏付けを取ってから除く
 # （stop_verified は runbook「3. 同時数と順番待ち」の「実際の停止を確認できるもの」と同じ決まり）。
-slots_st = "unavailable"; slots_reason = "agent-team.toml not in worktree"
+slots_st = "unavailable"; slots_reason = "agent-team.policy.toml not in worktree"
 slots_usage = None; slots_lines = None; slots_sig = "unavailable"; slots_missing = None
-if os.path.isfile("agent-team.toml"):
+if os.path.isfile("agent-team.policy.toml") and not os.path.isfile("agent-team.toml"):
+    slots_reason = "agent-team.toml not in worktree"
+elif os.path.isfile("agent-team.policy.toml") and os.path.isfile("agent-team.toml"):
     if issues is None:
         slots_st, slots_reason = "error", "issue-list-failed"
     elif len(issues) >= issue_limit:
@@ -685,7 +686,8 @@ if os.path.isfile("agent-team.toml"):
         slots_st, slots_reason = "error", "fetch-time-missing"
     else:
         try:
-            r = subprocess.run(["scripts/agent-team-config", "slots", "hatai"],
+            watch_dev = os.environ.get("PELWAY_WATCH_DEVELOPER") or "hatai"
+            r = subprocess.run(["scripts/agent-team-config", "slots", watch_dev],
                                stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=60)
             if r.returncode != 0:
                 reason = next((ln.strip() for ln in r.stderr.splitlines() if ln.strip()), None) or f"exit={r.returncode}"
@@ -695,6 +697,18 @@ if os.path.isfile("agent-team.toml"):
                 for ln in r.stdout.splitlines():
                     p = ln.split()
                     if len(p) == 2 and p[1].isdigit(): limits[p[0]] = int(p[1])
+                with open("agent-team.policy.toml", "rb") as tf:
+                    raw_agents = tomllib.load(tf).get("agents") or {}
+                label_agents = [
+                    (name, a["assign_label"])
+                    for name, a in raw_agents.items()
+                    if isinstance(a, dict) and isinstance(a.get("assign_label"), str) and a["assign_label"]
+                ]
+                default_agent = next(
+                    (name for name in limits
+                     if isinstance(raw_agents.get(name), dict) and not (raw_agents[name].get("assign_label") or "")),
+                    None,
+                )
                 marks = set()
                 for n, it in items.items():
                     ws = it.get("work_state") if isinstance(it, dict) else None
@@ -740,24 +754,16 @@ if os.path.isfile("agent-team.toml"):
                     labs = {lb.get("name") for lb in (iss.get("labels") or []) if isinstance(lb, dict)}
                     n = str(iss.get("number"))
                     if "agent:working" not in labs or (n in marks and stop_verified(n)): continue
-                    who = "devin" if "agent:devin" in labs else "opencode"
+                    who = next((name for name, lbl in label_agents if lbl in labs), default_agent)
                     if who in used: used[who] += 1
                 slots_usage = {n: {"used": used[n], "limit": lim} for n, lim in limits.items()}
                 slots_lines = [f"SLOTS{' over' if used[n] > lim else ''} {n} {used[n]}/{lim}" for n, lim in limits.items()]
-                # 開発者ごとの上書き（agent-team.local.toml、Issue #804）が重なっているときは
-                # その存在を 1 行で出す。上書きできる・できない項目の決まりは
-                # agent-team.md の「開発者ごとの上書き」。出すのはあるときだけ。
-                # 表示は「この巡回で枠を算出した実行が実際に重ねた」かどうかに
-                # 合わせる（枠の算出後に別途開くと、巡回中の追加・削除で食い違う）
-                if "agent-team.local.toml: overlay applied" in r.stderr:
-                    slots_lines.append("SLOTS overlay agent-team.local.toml")
-                # 共有の規則で必須の役に当たるのに使えない担当（Issue #804。use から
-                # 外された codex など）を、枠の算出に使った実行が標準出力に出した
-                # 「missing <担当>」の行から拾って SLOTS missing の行と slots.json の
-                # missing に載せる。標準エラーの missing-required の警告は拾わない
-                # （警告には local のキー名がそのまま入り、キー名に目印と一致する
-                # 文字列を置けるため。合成済みの設定から算出した担当名だけが出る
-                # 標準出力の行はその影響を受けない）。
+                # 共有ポリシーで必須の役に当たるのに使えない担当（use から外された codex など）を、
+                # 枠の算出に使った実行が標準出力に出した「missing <担当>」の行から拾って
+                # SLOTS missing の行と slots.json の missing に載せる。標準エラーの
+                # missing-required の警告は拾わない（警告には設定のキー名がそのまま入り、
+                # キー名に目印と一致する文字列を置けるため。合成済みの設定から算出した
+                # 担当名だけが出る標準出力の行はその影響を受けない）。
                 # codex が載るあいだ高リスク・security=yes の仕事の着手は止まる
                 # （マージに要る codex の approve が取れない。runbook「3. 同時数と順番待ち」）
                 slots_missing = []

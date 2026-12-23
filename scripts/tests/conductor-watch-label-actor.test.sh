@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # scripts/conductor-watch.sh のラベル操作裏付け検査（Issue #405、2026-11-17 の要件変更）のテスト。
 # actor だけでは判定しない（エージェントが hatai のトークンで gh を動かすと actor が hatai に
-# なることがある）。needs-human の unlabeled と automerge の labeled/unlabeled について、
+# なることがある）。needs-human の unlabeled について、
 # イベント時刻の前 24 時間以内に同じ Issue・PR への hatai 本人のコメントがあるかを突き合わせ、
 # 無ければ LABEL unbacked（出どころ不明）行を出す。needs-human の解除では Grok Bot 自身の決定の
 # コメント（<!-- grokbot-decision -->）を裏付けに数えない（Issue #602）。モック agent-gh の api が
@@ -158,20 +158,14 @@ run_cycles 2
 check "comment older than window does not back" has "$ROOT/out.log" "issue #194 at=$T0"
 check "comment after the event does not back" has "$ROOT/out.log" "issue #195 at=$T0"
 
-# 5. automerge の付け外しも同じ突き合わせ。裏付けがあれば actor が誰でも沈黙
+# 5. automerge ラベルは検査しない（キューへの投入に使わないため、裏付けの無い付け外しでも沈黙する）
 : > "$ROOT/out.log"
 mock_comments 391 "[]"
-mock_comments 392 "$(jarr "$(lc hatai "$T1H")")"
-mock_comments 393 "$(jarr "$(lc hatai "$T1H")")"
 mock_events "$(jarr \
-  "$(lev 30 labeled automerge kodiak-fiend 391 "$T0" pr)" \
-  "$(lev 31 labeled automerge stranger 392 "$T0" pr)" \
-  "$(lev 32 unlabeled automerge stranger 393 "$T0" pr)")"
+  "$(lev 30 labeled automerge stranger 391 "$T0" pr)" \
+  "$(lev 31 unlabeled automerge stranger 391 "$T0" pr)")"
 run_cycles 2
-check "automerge add without backing warns" \
-  has "$ROOT/out.log" "LABEL unbacked labeled automerge PR #391 at=$T0 by=kodiak-fiend"
-check "automerge add with hatai comment is silent" nhas "$ROOT/out.log" "#392"
-check "automerge removal with hatai comment is silent" nhas "$ROOT/out.log" "#393"
+check "automerge label is not checked" nhas "$ROOT/out.log" "LABEL unbacked"
 
 # 6. needs-human の付与（labeled）は検査しない（エスカレーションでの付与は日常的）
 : > "$ROOT/out.log"
@@ -211,47 +205,35 @@ check "failed events fetch emits no warning" nhas "$ROOT/out.log" "#196"
 check "no traceback on events fetch failure" nhas "$ROOT/out.log" "Traceback"
 
 # 10. needs-human の解除では、hatai の名義でも Grok Bot 自身の決定のコメント（<!-- grokbot-decision -->）を裏付けに数えない。
-# 人間の判断の記録（<!-- grokbot-human-decision -->）と目印の無い hatai のコメントは数える。automerge は目印を見ない。
+# 人間の判断の記録（<!-- grokbot-human-decision -->）と目印の無い hatai のコメントは数える。
 DEC=$'<!-- grokbot-decision -->\n決定: 範囲を縮めて続ける'
 HUM=$'<!-- grokbot-human-decision -->\nhatai「続けてよい」（09:50 JST）'
 mock_comments 501 "$(jarr "$(lc hatai "$T1H" "$DEC")" "$(lc hatai "$T1H" "$DEC")")"
 mock_comments 502 "$(jarr "$(lc hatai "$T1H" "$HUM")")"
 mock_comments 503 "$(jarr "$(lc hatai "$T1H" "$DEC")" "$(lc hatai "$T1H" "外してよい")")"
-mock_comments 504 "$(jarr "$(lc hatai "$T1H" "$DEC")")"
 mock_events "$(jarr \
   "$(lev 70 unlabeled needs-human hatai 501 "$T0")" \
   "$(lev 71 unlabeled needs-human hatai 502 "$T0")" \
-  "$(lev 72 unlabeled needs-human hatai 503 "$T0")" \
-  "$(lev 73 labeled automerge hatai 504 "$T0" pr)")"
+  "$(lev 72 unlabeled needs-human hatai 503 "$T0")")"
 : > "$ROOT/out.log"
 run_cycles 2
 check "needs-human removal backed only by grokbot-decision comments is unbacked (exact line)" \
   eq "$(grep '^LABEL ' "$ROOT/out.log")" "LABEL unbacked unlabeled needs-human issue #501 at=$T0 by=hatai"
 check "grokbot-human-decision comment backs needs-human removal" nhas "$ROOT/out.log" "#502"
 check "unmarked hatai comment still backs needs-human removal" nhas "$ROOT/out.log" "#503"
-check "automerge backing still counts grokbot-decision comments" nhas "$ROOT/out.log" "#504"
 
 WAIT505=$'<!-- human-wait pr=505 since=2026-11-17T00:00:00+09:00 --> 判断待ち: 解除してよいか'
 WAIT506=$'<!-- human-wait pr=506 since=2026-11-17T00:00:00+09:00 --> 判断待ち: 解除してよいか'
-WAIT507=$'<!-- human-wait pr=507 since=2026-11-17T00:00:00+09:00 --> 判断待ち: 解除してよいか'
-WAIT508=$'<!-- human-wait pr=508 since=2026-11-17T00:00:00+09:00 --> 判断待ち: 解除してよいか'
 mock_comments 505 "$(jarr "$(lc hatai "$T1H" "$WAIT505")")"
 mock_comments 506 "$(jarr "$(lc hatai "$T1H" "$WAIT506")" "$(lc hatai "$T1H" "$HUM")")"
-mock_comments 507 "$(jarr "$(lc hatai "$T1H" "$WAIT507")")"
-mock_comments 508 "$(jarr "$(lc hatai "$T1H" "$WAIT508")" "$(lc hatai "$T1H" "$HUM")")"
 mock_events "$(jarr \
   "$(lev 80 unlabeled needs-human hatai 505 "$T0" pr)" \
-  "$(lev 81 unlabeled needs-human hatai 506 "$T0" pr)" \
-  "$(lev 82 labeled automerge hatai 507 "$T0" pr)" \
-  "$(lev 83 labeled automerge hatai 508 "$T0" pr)")"
+  "$(lev 81 unlabeled needs-human hatai 506 "$T0" pr)")"
 : > "$ROOT/out.log"
 run_cycles 2
 check "needs-human removal backed only by human-wait record is unbacked" \
   has "$ROOT/out.log" "LABEL unbacked unlabeled needs-human PR #505 at=$T0 by=hatai"
 check "human decision distinguishes needs-human removal from human-wait-only case" nhas "$ROOT/out.log" "#506"
-check "automerge operation backed only by human-wait record is unbacked" \
-  has "$ROOT/out.log" "LABEL unbacked labeled automerge PR #507 at=$T0 by=hatai"
-check "human decision distinguishes automerge operation from human-wait-only case" nhas "$ROOT/out.log" "#508"
 
 # --- runbook の記述（Issue #405 の受け入れ条件と 2026-11-17 の要件変更） ---
 
@@ -267,8 +249,8 @@ check "runbook: unbacked label ops are reported" \
   has_all "$RUNBOOK" 'LABEL unbacked' '出どころ不明'
 check "runbook: patrol cross-checks conductor and T3 records" \
   has "$RUNBOOK" '指揮役と T3 スレッドの操作記録'
-check "runbook: human-wait records do not back label operations" \
-  has_all "$RUNBOOK" '1 行目が `<!-- human-wait`' '`needs-human` の解除と `automerge` の付け外しのどちらでも裏付けにしない'
+check "runbook: human-wait records do not back needs-human removal" \
+  has_all "$RUNBOOK" '1 行目が `<!-- human-wait`' '`needs-human` の解除の裏付けにしない'
 check "runbook: wait resolution names Issue versus PR label history" \
   has_all "$RUNBOOK" '紐づく Issue がある経路では、紐づく Issue の `needs-human` のラベル履歴' 'PR 単独の経路では、その PR の `needs-human` のラベル履歴'
 outage="$(awk '/^### Claude 不能時の例外/{f=1;next} /^## /{f=0} f' "$RUNBOOK")"

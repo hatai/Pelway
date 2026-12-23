@@ -239,6 +239,9 @@ function buildPlan(root: string, baseArg: string | null, staged: boolean, forceA
       plan.contract_typegen_check = plan.client_verify = true;
       if (tests.includes("scripts/tests/contract-typegen.test.sh")) matched.add("scripts/tests/contract-typegen.test.sh");
     }
+    const markdownCheckPath = cratePaths.some((p) => p === "crates/dev-markdown-check" || p.startsWith("crates/dev-markdown-check/"));
+    const rustWideInput = changed.some((p) => p === "Cargo.toml" || p === "Cargo.lock" || p.startsWith(".cargo/") || p.startsWith(".config/"));
+    if ((affected.has("pelway-dev-markdown-check") || markdownCheckPath || (plan.rust_all && rustWideInput)) && tests.includes("scripts/tests/review-delegation-docs.test.sh")) matched.add("scripts/tests/review-delegation-docs.test.sh");
     plan.script_tests = sortedUnique(matched);
   }
   return plan;
