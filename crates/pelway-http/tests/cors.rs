@@ -11,7 +11,9 @@ use pelway_contract::ids::WorkspaceId;
 use pelway_contract::ledger::ApprovalLedger;
 use pelway_contract::message::channels_path;
 use pelway_contract::store::DEMO_WORKSPACE_ID;
-use pelway_http::{CORS_ALLOWED_ORIGINS_ENV, CorsConfig, SharedLedger, serve_with_cors_config};
+use pelway_http::{
+    CORS_ALLOWED_ORIGINS_ENV, CorsConfig, SharedLedger, serve, serve_with_cors_config,
+};
 
 fn ledger() -> SharedLedger {
     Arc::new(Mutex::new(ApprovalLedger::new()))
@@ -250,6 +252,23 @@ fn actual_requests_echo_only_allowed_origin_and_requests_without_origin_still_wo
 }
 
 #[test]
+fn default_serve_uses_default_origins_when_env_is_absent() {
+    // `serve` が読む環境変数はプロセス全体に効く。env を使うのはこのテストだけなので、
+    // 変更を排他し、edition 2024 の unsafe を明示する。
+    static ENV_LOCK: Mutex<()> = Mutex::new(());
+    let _guard = ENV_LOCK.lock().unwrap();
+
+    unsafe { std::env::remove_var(CORS_ALLOWED_ORIGINS_ENV) };
+    let addr = serve("127.0.0.1:0".parse().unwrap(), ledger())
+        .expect("serve on 127.0.0.1:0")
+        .local_addr();
+    let preflight = preflight_headers("pelway://app");
+    let (status, headers, _) = http(addr, "OPTIONS", "/v1/anything", &preflight);
+    assert_eq!(status, 204);
+    assert!(headers["access-control-allow-origin"] == "pelway://app");
+}
+
+#[test]
 fn host_outside_loopback_allowlist_is_rejected() {
     let addr = spawn(cors(&["pelway://app"]));
     let path = channels_get_path();
@@ -281,4 +300,34 @@ fn host_outside_loopback_allowlist_is_rejected() {
     // 従来どおり経路処理へ進む。Content-Length の省略もこの経路で通る。
     let (status, _, _) = raw_http(addr, "GET", &path, None, &[], None);
     assert_eq!(status, 200);
+}
+
+#[test]
+fn responses_vary_by_origin_even_without_origin() {
+    let addr = spawn(cors(&["pelway://app"]));
+    let path = channels_get_path();
+
+    // Origin なしの応答にも Vary: Origin を付ける。付けないと共有キャッシュが
+    // ACAO の無い応答を許可 Origin 付きの要求へ再利用しうる。
+    let (status, headers, _) = http(addr, "GET", &path, &[]);
+    assert_eq!(status, 200);
+    assert_eq!(headers.get("vary").map(String::as_str), Some("Origin"));
+
+    let (status, headers, _) = http(addr, "GET", &path, &[("Origin", "pelway://app")]);
+    assert_eq!(status, 200);
+    assert_eq!(headers.get("vary").map(String::as_str), Some("Origin"));
+}
+
+#[test]
+fn preflight_no_content_has_no_content_length() {
+    // RFC 9110 §8.6: 204 に Content-Length を送ってはならない。
+    let addr = spawn(cors(&["pelway://app"]));
+    let preflight = preflight_headers("pelway://app");
+    let (status, headers, body) = http(addr, "OPTIONS", "/v1/anything", &preflight);
+    assert_eq!(status, 204);
+    assert_eq!(body, "");
+    assert!(
+        !headers.contains_key("content-length"),
+        "204 に Content-Length を付けない: {headers:?}"
+    );
 }

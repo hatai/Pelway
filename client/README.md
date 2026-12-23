@@ -66,6 +66,12 @@ bun test           # 試験
 
 lint を自動検査から呼ぶときは `bun run lint` を通さない。Bun は package script 本体の起動に失敗しても exit 0 で返ることがあり、このとき script が始まらないため script 側では失敗を検出できない。
 
+## デモサーバーへの接続
+
+renderer はローカルのデモサーバーへ直接 fetch する。開発版（electron-vite の dev server）と配布版（`pelway://app`）で接続先は同じ既定値 `http://127.0.0.1:8787` とし、CSP の `connect-src` では、同一オリジン（開発版では Vite の HMR を含む）とこの Origin だけを許す。ページの Origin は開発版が `http://localhost:5173`、配布版が `pelway://app` と違うため、サーバー側の CORS はこの 2 つを既定で許す。
+
+`PELWAY_SERVER_URL` で固定ポート以外を使う経路は #333 の main にあるが、静的な CSP のデモサーバー向けの接続先は `http://127.0.0.1:8787` だけを許す。固定ポート以外で renderer の通信を使うときは、接続先を決める変更（#757）で CSP の `connect-src` をその接続先の Origin に合わせる。
+
 ## 画面の文言
 
 画面に出す文言は `packages/i18n` のカタログにキーで置き、`message(locale, key, values)` で引く。`packages/i18n/src/messages.ts` の Slint 由来の値は `crates/pelway-client-ui/i18n/{ja,en}/main.ftl` と同じで、画面で使うキーとの一致は `packages/i18n/src/slint-migration.test.ts` が検査する。文言を足すときは ja・en の両方へ同じキーと同じプレースホルダで入れる（禁止表記は `index.test.ts` と `scripts/tests/repo-doc-invariants.test.sh` が検査する）。
