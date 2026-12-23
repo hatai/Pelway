@@ -19,7 +19,7 @@
 
 1. タスク定義: Issue Form `agent-task` で Issue を書き、`ready-for-agent` を付ける（GitHub Projects のボードの Backlog に載る）
 2. 処理の合図: ボードで、処理してよい Issue のカードを Backlog から Todo へ動かす
-3. マージの委任: 指揮役が、`pelway-review` の Approve と必須チェックの通過と現在の head と同じ SHA の QA の合格コメント（`pelway-qa` 名義。形と数え方は `docs/agents/qa-checklist.md`）を確かめ、admin マージの対象に当たらない PR を Trunk Merge Queue に `/trunk merge` で投入することを認める。ケース A（`pelway-dev[bot]` 承認済み）では指揮役が投入し、ケース B（承認が外れた・投入が断られたときの予備）では hatai 本人が投入する（現在の承認状態の記録は skill `command-team` の「マージ」の 1 か所だけ。「マージキュー」参照）。判定が割れた PR は修正側の指摘を優先して対応する。ただし round 4 以降のセキュリティ停止（skill `command-team` の「レビューのラウンド」）に当たれば、その節のとおり止まる。admin マージの対象に当たる PR は hatai がマージし、`needs-human` の PR は人間が判断する
+3. マージの委任: 指揮役が、`pelway-review` の Approve と必須チェックの通過と現在の head と同じ SHA の QA の合格コメント（`pelway-qa` 名義。形と数え方は `docs/agents/qa-checklist.md`）を確かめ、admin マージの対象に当たらない PR を Trunk Merge Queue に `/trunk merge` で投入することを認める。ケース A（`pelway-dev[bot]` 承認済み）では指揮役が投入し、ケース B（承認が外れた・投入が断られたときの予備。Trunk が未署名コミットを理由に拒否した場合はこの予備に進まず、skill `command-team` の「マージ」の停止と報告に従う）では hatai 本人が投入する（現在の承認状態の記録は skill `command-team` の「マージ」の 1 か所だけ。「マージキュー」参照）。判定が割れた PR は修正側の指摘を優先して対応する。ただし round 4 以降のセキュリティ停止（skill `command-team` の「レビューのラウンド」）に当たれば、その節のとおり止まる。admin マージの対象に当たる PR は hatai がマージし、`needs-human` の PR は人間が判断する
 
 ## タスクの入口と流れ
 
@@ -121,7 +121,7 @@ round 2 以降の確認範囲の記録方法と nit の分類・処理はこの�
 
 マージキューとして Trunk Merge Queue を採用する。マージ待ち・検査用の merge branch の検査・マージ実行をキューに任せ、実装スレッドと指揮役がマージ完了まで張り付く負担をなくす。App・org 設定とルールセットの変更は hatai の操作であり、リポジトリに届けるのは設定ファイルと文書である。Trunk の動作の公式文書は https://docs.trunk.io/merge-queue/using-the-queue/reference.md と https://docs.trunk.io/merge-queue/getting-started.md 。管理設定は https://docs.trunk.io/merge-queue/administration/advanced-settings.md を参照する。main への追いつき方・競合時の通知・`/trunk cancel` の効果はこのリポジトリでは未確認である。
 
-- 投入は PR への `/trunk merge` コメントで行う。ケース A（`pelway-dev[bot]` 承認済み）では指揮役が `[trunk-merge-request] head: <現在の head>` を残してコメントする。ケース B（承認が外れた・投入が断られたときの予備）では、指揮役が現在の head と最新の承認済み main で再確認して `[trunk-merge-precheck]` を残したあと、その確認の直後に hatai 本人が `/trunk merge` をコメントするか、trunk-io のコメントのチェックボックスに印を付ける。確認項目・記録の形・保留条件の正本は skill `command-team` の「マージ」。`pelway-dev[bot]` の現在の承認状態の記録は skill `command-team` の「マージ」の 1 か所だけに置き、ここには写さない
+- 投入は PR への `/trunk merge` コメントで行う。ケース A（`pelway-dev[bot]` 承認済み）では指揮役が `[trunk-merge-request] head: <現在の head>` を残してコメントする。ケース B（承認が外れた・投入が断られたときの予備。Trunk が未署名コミットを理由に拒否した場合はこの予備に進まず、skill `command-team` の「マージ」の停止と報告に従う）では、指揮役が現在の head と最新の承認済み main で再確認して `[trunk-merge-precheck]` を残したあと、その確認の直後に hatai 本人が `/trunk merge` をコメントするか、trunk-io のコメントのチェックボックスに印を付ける。確認項目・記録の形・保留条件の正本は skill `command-team` の「マージ」。`pelway-dev[bot]` の現在の承認状態の記録は skill `command-team` の「マージ」の 1 か所だけに置き、ここには写さない
 - キューに入ったことは `trunk-io[bot]` のコメントで確かめ、マージされたことはマージコミットの作者が `trunk-io[bot]` であることと PR の `closed`・`merged: true` の通知で確かめる。マージごとの投入記録と指揮役の巡回記録・有効な Approve・必須チェック・同じ SHA の QA 合格・admin マージ対象外の照合は skill `command-team` の「マージ」に従い、外れるものは手順違反として hatai に報告する。承認済みの bot が投入に成功したときのコメントの文言は未確認である
 - `.trunk/trunk.yaml` は `mise run verify` を Trunk Merge Queue の required status に登録している（リポジトリ内で確認できる）。手順上はこれに加えて `pr-size` も投入条件として確かめる
 - `.kodiak.toml` の削除は別の Issue（この Issue の対象外: #1102）。Trunk 移行前の運用に使った旧設定であり、現在の投入手順では使わない
