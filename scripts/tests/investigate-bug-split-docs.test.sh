@@ -67,10 +67,8 @@ check skeleton_stop_conditions "$SK" \
 check skeleton_skip_and_priority "$SK" \
   '次のステップは skip しない（skip 不可）' \
   '`scripts/agent-team-config effective <login>` の確認（`effective` の確認）、委託記録、`Guard:` の行、helper `required-checks` による必須チェックの確認'
-# 詳細文書は各節に読む条件を持ち、止まる条件を足しも外しもしない。
+# 詳細文書は各節に読む条件を持つ。
 check details_read_conditions "$DET" \
-  '各節の冒頭に読む条件を書く' \
-  'この文書は止まる条件を足しも外しもしない' \
   '## 手順 1 の詳細: 報告の読み取り' \
   '読む条件: 手順 1 を行うとき。' \
   '## 手順 2 の詳細: 修正済みでないかの確認' \

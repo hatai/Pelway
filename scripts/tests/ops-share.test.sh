@@ -20,7 +20,7 @@ expect() {
   [[ "$rc" == "$want_rc" && "$out" == *"$want"* ]] || failures+=("$name: rc=$rc out=[$out] want=$want_rc [$want]")
 }
 
-ops="$(pr app/pelway-dev scripts/a docs/agents/b.md AGENTS.md)"
+ops="$(pr app/pelway-dev scripts/a docs/agents/b.md AGENTS.md .github/workflows/c.yml mise.toml)"
 product="$(pr hatai crates/pelway-db/src/lib.rs)"
 mixed="$(pr hatai crates/pelway-db/src/lib.rs docs/worklogs/x.md)"
 bot="$(pr app/renovate scripts/a)"

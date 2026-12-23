@@ -20,7 +20,7 @@ else
 fi
 
 jq -er --argjson limit "$limit" --argjson max "$max" '
-  def ops: test("^(\\.agents/|\\.claude/|docs/agents/|docs/superpowers/|docs/worklogs/|evals/|scripts/|crates/pelway-agent-watch/|AGENTS\\.md$|CLAUDE\\.md$|agent-team\\.)");
+  def ops: test("^(\\.agents/|\\.claude/|docs/agents/|docs/superpowers/|docs/worklogs/|evals/|scripts/|crates/pelway-agent-watch/|\\.github/|\\.trunk/|\\.buildkite/|docs/dev-environment\\.md$|mise\\.|hk\\.pkl$|skills-lock\\.json$|renovate\\.json$|\\.gitattributes$|AGENTS\\.md$|CLAUDE\\.md$|agent-team\\.)");
   if length >= $max then error("件数が取得の上限に達した") else . end
   | [.[] | select(.author.login | test("renovate|dependabot") | not) | select(.files | length > 0)]
   | length as $total
