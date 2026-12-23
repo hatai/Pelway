@@ -279,7 +279,7 @@ scripts/agent-gh review pr review <N> --request-changes --body-file - <<'EOF'
 EOF
 ```
 
-投稿したら、PR に自分のレビューが付いたことを skill `coordinate-review` の「Reviewer 行と reviewer-version」の投稿確認のコマンドで確かめる。該当するレビューがちょうど 1 件でないか、`state` が投稿した判定と違えば、`verdict: failed` で報告する（`run=` の無い割り当てで照合するレビューの選び方は同じ節）。
+投稿したら、PR に自分のレビューが付いたことを skill `coordinate-review` の「Reviewer 行と reviewer-version」の投稿確認のコマンドで確かめる。`run=` のある割り当てでは、該当するレビューがちょうど 1 件でないか、その `state` が投稿した判定と違えば、`verdict: failed` で報告する。`run=` の無い割り当てでは、返った最後のレビューで確かめ、該当するレビューが無いか、その `state` が投稿した判定と違えば、`verdict: failed` で報告する。
 
 ### 5. 終わりの報告
 

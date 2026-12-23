@@ -88,9 +88,12 @@ check review_reference .agents/skills/review-pr/SKILL.md \
 # 止まる条件は役割スキルに残す。取り方や書式は coordinate-review の参照でよいが、停止の条件と結果は役割側に書く。
 check review_stop_conditions .agents/skills/review-pr/SKILL.md \
   '従った手順の版を決める SHA を確定できなければ、レビューを投稿せず `verdict: failed` で報告する' \
-  '該当するレビューがちょうど 1 件でないか、`state` が投稿した判定と違えば、`verdict: failed` で報告する'
+  '`run=` のある割り当てでは、該当するレビューがちょうど 1 件でないか、その `state` が投稿した判定と違えば、`verdict: failed` で報告する' \
+  '`run=` の無い割り当てでは、返った最後のレビューで確かめ、該当するレビューが無いか、その `state` が投稿した判定と違えば、`verdict: failed` で報告する'
 check implement_stop_conditions .agents/skills/implement-issue/SKILL.md \
-  '委託記録を残せないとき、またはその ID を読めないときは委託しない'
+  '委託記録を残せないとき、またはその ID を読めないときは委託しない' \
+  '`target.providerInstanceId` に書くレビュー専用インスタンスの実値が main の承認済みの版の `agent-team.policy.toml` の `[agents.<担当>].review_instance` と一致しないとき、または汎用インスタンスを指定しようとしていると気づいたときは委託しない' \
+  'main の最新の版の `docs/dev-environment.md` を読めないとき、読んだ `review_instance` が同文書の名指すインスタンスと一致しないときは、skill `coordinate-review` の「レビュー委託の形式」のとおり委託を止める'
 check command_stop_conditions .agents/skills/command-team/SKILL.md \
   '手順書をどちらの版でも取得できなければ、推測で補わず、取得できなかったパスとエラーを返答に書いて止まる' \
   'レビュー専用インスタンスの実値が一致しなければ、委託・起動しない'
