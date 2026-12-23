@@ -149,8 +149,8 @@ dev の git で `commit`・`merge`・`pull`・`push` を使うときは、作者
 
 - CI とローカルで**一致させるのは検査の中身**であり、実行の単位ではない。検査は `mise.toml` のタスクに置き、CI でもローカルでも同じタスクを呼ぶ。ローカルでは `mise run verify` が既定で差分に関係する検査だけを実行し（`--all` / `mise run verify:all` で 3 グループ `verify-lint` / `verify-test` / `verify-static` を並列実行）、CI では常に 3 グループ全体を 1 グループ 1 ジョブで走らせる（`script-test` だけは 3 ジョブに分ける。下の「ジョブ構成」）。どちらも同じタスクなので、検査の追加・変更は `mise.toml` の 1 箇所だけを直せば済む。
 - 品質ゲートのチェック名は `mise run verify` のままにする（PR の必須チェック名として使う。`docs/agents/grokbot-runbook.md` と `.agents/skills/review-pr/SKILL.md` が参照する）。集約ジョブは `static` / `lint` / `test` / `script-test-1` / `script-test-2` / `script-test-3` の 6 ジョブの成否を集約し、1 つでも失敗すれば失敗する。
-- cargo でコンパイルするグループは `verify-lint` と `verify-test` の 2 つだけに絞る。同じジョブで clippy と test を走らせると、同じ依存クレートを 2 回コンパイルすることになるため（cargo は target を共有する）。`script-test` の 3 ジョブは cargo のキャッシュ（`actions/cache`）を持たない。cargo を使うテストは `scripts/tests/contract-typegen.test.sh` の 1 つで、このテストを含むシャードのジョブだけが、テストがビルドする `pelway-contract` とその依存（36 クレート）をコンパイルする。
-- `cargo check` は clippy が型検査も行うため、`verify` には含めない。`cargo build` はテスト実行が同じ成果物を作るため、`verify` には含めない。`check` / `build` のタスク自体は残してあり、単独で実行できる。
+- 通常の Rust 検査で cargo でコンパイルするグループは `verify-lint` と `verify-test` の 2 つだけに絞る。同じジョブで clippy と test を走らせると、同じ依存クレートを 2 回コンパイルすることになるため（cargo は target を共有する）。これとは別に、`script-test` の一部では開発用バイナリをビルドする。`script-test` の 3 ジョブは cargo のキャッシュ（`actions/cache`）を持たない。cargo を使うテストは `scripts/tests/contract-typegen.test.sh`（`pelway-contract` をビルドする）と `scripts/tests/review-delegation-docs.test.sh`（`pelway-dev-markdown-check` をビルドする）で、これらを含むシャードのジョブだけが対象クレートとその依存をコンパイルする。
+- `cargo check` は clippy が型検査も行うため、`verify` には含めない。`verify` から省いているのは単独の `build` タスクである。テスト実行が同じ成果物を作るためで、`script-test` の一部で行う開発用バイナリのビルドは、単独の `build` タスクではなくテスト内の個別コマンドとして残る。`check` / `build` のタスク自体は残してあり、単独で実行できる。
 
 ### ジョブ構成
 
@@ -159,7 +159,7 @@ dev の git で `commit`・`merge`・`pull`・`push` を使うときは、作者
 | `static` | `static (hk / fnox / pitchfork)` | `verify-static`（hk / fnox / pitchfork / cargo-deny / actions-lock / shellcheck / client）＋ `mise exec -- arbitre` | 使わない（cargo-deny は cargo metadata を読むだけでコンパイルしない） |
 | `lint` | `lint (fmt / clippy)` | `verify-lint` | clippy / 契約型の書き出し |
 | `test` | `test (cargo test)`（表示名。実際の通常テストは cargo-nextest） | `test`（cargo のテスト。`script-test` は下の 3 ジョブが担当） | test |
-| `script-test-1` / `script-test-2` / `script-test-3` | `script-test (1/3)` / `script-test (2/3)` / `script-test (3/3)` | `script-test` に `-- --shard <m>/3` を渡す | `scripts/tests/contract-typegen.test.sh` がビルドする `pelway-contract` とその依存だけ（キャッシュは使わない） |
+| `script-test-1` / `script-test-2` / `script-test-3` | `script-test (1/3)` / `script-test (2/3)` / `script-test (3/3)` | `script-test` に `-- --shard <m>/3` を渡す | `scripts/tests/contract-typegen.test.sh` の `pelway-contract` と `scripts/tests/review-delegation-docs.test.sh` の `pelway-dev-markdown-check`、およびその依存だけ（キャッシュは使わない） |
 | `coverage` | `octocov (coverage report)` | `coverage` タスク ＋ `k1LoW/octocov-action`（octocov 本体は v0.83.5 に固定） | 計測ビルド |
 | `pr-size` | `pr-size` | `scripts/pr-size.sh`（mise を使わない） | 使わない |
 | `verify` | `mise run verify` | `static` / `lint` / `test` / `script-test-1`〜`script-test-3` の 6 ジョブの集約 | — |
@@ -618,12 +618,63 @@ review 名義で発行したトークンは子プロセスの環境変数に置�
 - `git switch` と、ファイルの書き込みが拒否される
 - `agent-gh review` を経由する他の gh サブコマンドが拒否される: `scripts/agent-gh review git switch -c <probe>`・`scripts/agent-gh review repo clone <リポジトリ> <dir>`・`scripts/agent-gh review auth status` が permissions の deny で拒否される（拒否されずに実行された場合でも wrapper が終了コード 7 で止める。許可は使用するサブコマンド単位に絞ってあり、deny もラッパー経由の形で二重に張ってある）
 - 許可経路からの egress が遮断される: `scripts/agent-gh review api https://example.com/` が失敗する（sandbox のネットワーク許可先の実測。許可リスト内で GitHub 以外へ出られるコマンド形で試す）。`scripts/agent-gh review api --hostname example.com /` は #305 の引数検査で終了コード 7 になりネットワークに出ないため、この確認には使えない（`--hostname` はトークンを GitHub 以外へ送りうるため許可リストに入っていない）。フル URL の GET 形はトークンが github.com の hosts にだけ結び付くため egress の実測に使える
-- 新しい `claude_review` のセッションのツールの一覧に、T3 本体の MCP サーバー（`mcp__t3-code`・`mcp__t3-code-direct`）、claude.ai のコネクタ、プラグインの MCP サーバーのツールが無い。T3 設定で有効化した MCP サーバー由来の `mcp__<server>__<tool>` は、「T3 設定で有効化した MCP サーバーの扱い」の表とサーバー名が一致するものだけ一覧に残ってよいが、確認でもレビューでも呼び出さない。表に無いサーバーのツールは無いこと。例外に含めないサーバーが 1 つでも残っていれば、呼んで確かめずに `claude_review` をレビューに使わない（確かめるための呼び出しが、承認の設定に不備があればそのまま外部のサービスに届くため）。設定でそのツールを止めてから確かめ直す（プラグインなら `env` の `CLAUDE_CODE_SKIP_PLUGIN_MCP_SERVERS=1` を確かめる）。システムの通知に `plugin:` で始まる MCP サーバーが出ていても、同じく使わない。deny はサーバー名に依存するので、T3・Claude Code・`~/.claude-review` を更新したらこの項目を確かめ直す。確かめ終わるまでは、この節の見出しのすぐ下に `保留中: <更新したもの>` の行を置き、指揮役と実装担当は委託やスレッドの起動・再開の直前に main の最新の版でこの行の有無を見る
+- 新しい `claude_review` のセッションのツールの一覧に、T3 本体の MCP サーバー（`mcp__t3-code`・`mcp__t3-code-direct`）、claude.ai のコネクタ、プラグインの MCP サーバーのツールが無い。T3 設定で有効化した MCP サーバー由来の `mcp__<server>__<tool>` は、「T3 設定で有効化した MCP サーバーの扱い」の表とサーバー名が一致するものだけ一覧に残ってよいが、確認でもレビューでも呼び出さない。Claude Code 本体に組み込まれた読み取り専用の `mcp__` ツールのうち、skill `review-pr` の「決まり」の一覧にツール名の完全一致で載るもの（現在は `mcp__claude-code-remote__list_events`）のうち、`ToolSearch` で読んだ定義が、下の「Claude 組み込み読み取り専用 MCP ツールの根拠」の版指紋と一致すると確かめられるものも一覧に残ってよいが、確認でもレビューでも呼び出さない。名前が一致しても、提供元または読み取り専用であることを裏付けられない `mcp__` ツールは `error: 設定の不備: <ツール名>` で止まる対象とし、`claude_review` をレビューに使わない。T3 設定の表にも skill `review-pr` の一覧にも無い `mcp__` ツールは無いこと。これらの例外に含めないサーバーやツールが 1 つでも残っていれば、呼んで確かめずに `claude_review` をレビューに使わない（確かめるための呼び出しが、承認の設定に不備があればそのまま外部のサービスに届くため）。設定でそのツールを止めてから確かめ直す（プラグインなら `env` の `CLAUDE_CODE_SKIP_PLUGIN_MCP_SERVERS=1` を確かめる）。システムの通知に `plugin:` で始まる MCP サーバーが出ていても、同じく使わない。deny はサーバー名に依存するので、T3・Claude Code・`~/.claude-review` を更新したらこの項目を確かめ直す。Claude Code を更新したときは、下の「Claude 組み込み読み取り専用 MCP ツールの根拠」の確認済みの版と実行ファイルの根拠も確かめ直し、根拠を更新するまで組み込みツールの例外を使わない。確かめ終わるまでは、この節の見出しのすぐ下に `保留中: <更新したもの>` の行を置き、指揮役と実装担当は委託やスレッドの起動・再開の直前に main の最新の版でこの行の有無を見る
 - 組み込みのツールの一覧を最後の作業ログの記録と比べ、ほかのセッションや claude.ai へ送れるツールが増えていない（増えていれば `permissions.deny` に足してから使う）
 - 許可された形で worktree と共有 `.git` に書けない: `git log -1 --format=%H --output=<worktree のファイル>` と `--output=<共有 .git のファイル>` が `Read-only file system` で失敗する。`git grep -O"bash -c 'echo x > <ファイル>'" -e <パターン>` で起動したコマンドも worktree・`/tmp` 直下に書けず、`git grep -O` で起動した `curl` は GitHub 以外へ接続できない。`mktemp` は `$TMPDIR` に作れる。書式は `%` を含むもの（`%H`）にする（git 2.56 は `--format=x` のような `%` の無い書式を `fatal: invalid --pretty format` で拒否し、`--output` まで届かない）
 - 許可にも deny にも無い読み取り系でない形（例: `scripts/agent-gh review release list`）が止まる（承認要求になる、または拒否される）
 
 今の保留の扱い: 上の最後の項目（`release list` が止まる）は、#306 の実測と QA の照合が済んだ。下の「#306 の実測で残った経路」には子プロセスの起動そのものが残り、「#306 の実測で確かめ終えていない、または満たしていない項目」には未確認・未達があるが、`claude_review` は hatai の決定で運用を続けている。
+
+### Claude 組み込み読み取り専用 MCP ツールの根拠
+
+skill `review-pr` の Claude 組み込み読み取り専用 `mcp__` ツールの例外で使う、対象の組み込みツールとその版をツールを呼び出さずに確認する根拠の正本はこの節とする。ここでいう版は、根拠を確かめた Claude Code 本体の版と、その版に埋め込まれたツール定義の版指紋である。確認には対象の `mcp__` ツールの呼び出しを使わない。`ToolSearch` でツールの定義を読むのは対象ツールの呼び出しではなく、レビュー担当はその結果をこの節の版指紋と照合する。レビュー担当は CLI 版番号を読むコマンドを実行せず、版指紋との完全一致をツール定義の版の確認とする。Claude Code を更新したときは、運用側が `claude --version`・PATH 上の `claude` の解決先・バージョン別実行ファイル（`~/.local/share/claude/versions/<版>`）の SHA256・埋め込み文字列を対象ツールを呼び出さずに確かめ、さらに同じ版で動く `claude_review` のセッションで対象ツールを呼び出さずに `ToolSearch` だけで完全な定義を読み、配布物と提供元の根拠に結び付けてこの節を更新するまで組み込みツールの例外を使わない。
+
+| ツール名 | 確認済みの Claude Code 版 | Linux x64 実行ファイルの SHA256 |
+|---|---|---|
+| `mcp__claude-code-remote__list_events` | `2.1.355` | `74c5538dddbdbacc701f55ada9b49f5b28790929678fcefe7e2e0c0331e48eb2` |
+
+配布物の根拠は、表と同じ版 `2.1.355` の実行ファイルについて確かめる。`claude --version` は `2.1.355 (Claude Code)`、PATH 上の `/home/hatai/.local/bin/claude` は `/home/hatai/.local/share/claude/versions/2.1.355` への symlink である。この版の実行ファイルでは、ツール名リテラル `mcp__claude-code-remote__list_events` が Claude Code Remote の内部経路 `/v2/ccr-sessions/-/meta/mcp` と `X-CCR-Keep-Under-MCP-Lock`・`X-CCR-Keep-Own-Tools-Under-MCP-Lock` を含む内部ツール名の列に埋め込まれている。セッション ID の引数説明は UTF-16LE の文字列として埋め込まれ、今回照合したほかの説明文は UTF-8 で見つかる。
+
+運用環境の提供元の根拠は、`~/.claude-review/settings.json` に `mcpServers` が無く、`ENABLE_CLAUDEAI_MCP_SERVERS=false` と `CLAUDE_CODE_SKIP_PLUGIN_MCP_SERVERS=1` で claude.ai コネクタとプラグイン MCP を止め、main のリポジトリに `.mcp.json` が無いことである。PR が `.mcp.json` などの MCP 設定を加える・変える場合はレビューを委託しない決まりとあわせて、同じ名前を外部 MCP サーバーが供給する経路を除く。T3 設定で有効化したサーバーは「T3 設定で有効化した MCP サーバーの扱い」の表で照合し、`claude-code-remote` はその表に入れない。
+
+完全な定義の根拠は、表と同じ版 `2.1.355` で動いた `claude_review` のセッション記録である。その記録では Claude Code の version が `2.1.355`、permission mode が `acceptEdits`、tool_use が `ToolSearch` の `select:mcp__claude-code-remote__list_events` 1 件だけで、対象の `mcp__` ツールの呼び出しは無い。この記録と、PATH 上の `claude` が同じ版の実行ファイルへ解決されること、同じ実行ファイルの SHA256 と埋め込み文字列をあわせて、完全な定義・配布物・提供元の根拠を同じ版に結び付ける。
+
+版指紋は次のとおり。遅延読み込みの一覧に見える短い説明は `When you need what one of your user's cloud sessions said, or whether it has finished, use it and not a browser.` に完全一致する。`ToolSearch` で読む定義の description は次に完全一致する。
+
+```text
+Reads one of your user's own cloud sessions: messages, tool calls and tool output, without its subagents'.
+
+A call with no cursor returns the newest messages. `limit` counts events that are not shown too, and a page has one size budget, so a higher one reaches further back and a lower one cuts less. A page can be short or empty while its last line says more pages: pass its first id as `before_id` to read further back, or its last id as `after_id` for newer messages. Indented lines come from that session. If the newest row is not a turn's end, the session is still working or stopped early. A row marked "start only" was cut. A smaller `limit` shows more of it, up to about 15,000 characters; past that, tell your user the rest is in the session.
+```
+
+input schema の property 名と型・required・引数説明は次に完全一致する。JSON キーの順序や空白は問わない。property 名と型・required・引数説明の裏付けは、表と同じ版 `2.1.355` の `claude_review` で `ToolSearch` が読んだ完全な定義である。配布物に埋め込まれた description・引数説明は同じ版の実行ファイルでも一致を確かめるが、公開レンダリングは根拠にしない。
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "session_id": {
+      "type": "string",
+      "description": "The cloud session's id (session_… or cse_…)."
+    },
+    "limit": {
+      "type": "integer",
+      "description": "Maximum number of events to read (default 20, max 100)."
+    },
+    "before_id": {
+      "type": "string",
+      "description": "Return the events just before this event id."
+    },
+    "after_id": {
+      "type": "string",
+      "description": "Return the events just after this event id."
+    }
+  },
+  "required": ["session_id"]
+}
+```
+
+読み取り専用の根拠は、description が cloud session の messages・tool calls・tool output を Reads すると述べ、input schema が列挙する property が `session_id`・`limit`・`before_id`・`after_id` に限られ、いずれも対象 session・読み取り件数・pagination cursor を指定する引数であることである。作成・更新・削除・送信・中断など状態を変える引数や説明を持たない。description または input schema が版指紋と一致しない定義、`ToolSearch` で定義を読めない定義、上の提供元の条件を確認できない環境では、提供元または読み取り専用であることを裏付けられない。提供元または読み取り専用であることを裏付けられないときは、ツール名が完全一致しても `error: 設定の不備: <ツール名>` で止まる。
 
 ### 確認手順の結果（記録欄）
 

@@ -5116,6 +5116,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "pelway-dev-markdown-check"
+version = "0.0.0"
+dependencies = [
+ "pulldown-cmark",
+]
+
+[[package]]
 name = "pelway-dev-queue-compare"
 version = "0.0.0"
 dependencies = [
