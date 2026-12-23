@@ -73,6 +73,14 @@ check round_count_ref_spec docs/superpowers/specs/agent-team.md \
 check conductor_stop_keeps_round_record docs/agents/grokbot-runbook.md \
   'その節のとおり止まる（ラウンドサマリーを誰が残すかは上の段落）'
 
+# 変更の段階の正本と、QA を省ける条件・ラウンドの上限で止まる行（Issue #1375）。
+check review_tiers .agents/skills/command-team/SKILL.md \
+  '### 変更の段階' \
+  'QA を省けるのは、現在の head のスクリプトの結果が `tier=light` で、現在の head への有効な Approve のすべての本文が `Tier: light` の PR だけである'
+check review_tiers AGENTS.md 'The QA pass is waived only for a light-tier PR'
+check review_tiers .agents/skills/review-pr/SKILL.md 'Tier: light | standard | heavy'
+check review_tiers .agents/skills/implement-issue/SKILL.md '| ラウンドが「変更の段階」の上限（軽 2・標準 3・重 6。'
+
 # QA の依頼は admin マージの判定から独立させ、QA の合格後にマージ方法を分ける。
 check qa_before_merge_method docs/agents/grokbot-runbook.md \
   '正本の条件のうち「admin マージの対象に当たらないこと」を除く条件が、QA の合格以外はそろっている PR は QA 待ちである' \

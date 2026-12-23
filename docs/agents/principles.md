@@ -11,7 +11,7 @@
 
 | slug | why | 正本 | 種別 |
 |---|---|---|---|
-| `review-until-clean` | 回数の上限で止めると must-fix が残ったまま人間に戻り、レビューの往復が滞留する。回数と権限の境界は別の問題として分けて扱う | `docs/agents/decisions.md` の `t629u`、skill `command-team` の「レビューのラウンド」 | 規律 |
+| `review-until-clean` | must-fix を残したままマージせず、往復は変更の段階ごとの上限で止める。上限を超えた往復は指摘が細部に移り、費用に見合わない | `docs/agents/decisions.md` の `issue-1375`、skill `command-team` の「レビューのラウンド」 | 規律 |
 | `pr-size-stop` | 大きい差分はレビュー可能性と問題の切り分けを落とす。例外を常態化させるより、止まって分割案を書くほうが安全 | `docs/agents/decisions.md` の `issue-806`、skill `implement-issue` の止まる条件 | ゲート＋規律 |
 | `quota-failure-not-streak` | 利用上限はコードの問題ではない。失敗として数えると正常な PR が停滞扱いになり、手で再開を予約すると head のずれを見逃す | skill `implement-issue` の「輸入スキル」 | 規律 |
 | `prior-art-first` | 先行方式の比較なしに新しい方式を作ると、既存の守りや運用の知見を取りこぼす。方式の選択は影響範囲が広いので人間の判断に残す | `AGENTS.md` の「Prior art first」（hard rule） | 規律（hard rule の案内） |

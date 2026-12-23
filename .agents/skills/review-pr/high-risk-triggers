@@ -1,22 +1,30 @@
 #!/usr/bin/env bash
 # PR の変更ファイル一覧・差分・Assigned 行から security-review の起動条件を列挙する。
 # 使い方:
-#   high-risk-triggers [--files <path>] [--diff <path>] [--assigned <text>]
+#   high-risk-triggers [--tier] [--files <path>] [--diff <path>] [--assigned <text>]
+#   --tier: 起動条件の一覧の代わりに変更の段階を 1 行で出す（tier=light|standard|heavy）。
+#     heavy = 起動条件に 1 つでも一致（引用符付きで読めないパスも含む）、light = 全パスが文書か文言の試験（手順を定める文書を除く）、
+#     standard = それ以外と空の一覧。内容で重に上がる変更は見ない（skill command-team の「変更の段階」）。
 #   （--files も --diff も省略時は標準入力を変更ファイル一覧として読む）
 #   非 ASCII のファイル名を含む場合は `git -c core.quotepath=false` で生成した出力を渡すこと。
 # 終了コード: 0 = 正常（一致あり/なしとも）、2 = 引数の誤り・入力読取失敗
 set -euo pipefail
 
 usage() {
-  echo "usage: high-risk-triggers [--files <path>] [--diff <path>] [--assigned <text>]" >&2
+  echo "usage: high-risk-triggers [--tier] [--files <path>] [--diff <path>] [--assigned <text>]" >&2
   exit 2
 }
 
 files_arg=""
 diff_arg=""
 assigned=""
+tier=0
 while (($#)); do
   case "$1" in
+    --tier)
+      tier=1
+      shift
+      ;;
     --files)
       (($# >= 2)) || usage
       files_arg="$2"
@@ -101,11 +109,29 @@ if [[ -z "$files_arg" && -z "$diff_arg" ]]; then
   cat >>"$paths_tmp"
 fi
 
+seen=0
+all_light=1
 while IFS= read -r raw_path || [[ -n "$raw_path" ]]; do
   p="${raw_path#./}"
   [[ -n "$p" ]] || continue
+  seen=1
   case "$p" in
-    .github/workflows/*|scripts/agent-gh*|AGENTS.md|.agents/skills/*|docs/agents/*)
+    \"*) printf 'trigger=unreadable-path target=%s\n' "$p" >>"$triggers_tmp" ;;
+  esac
+  case "$p" in
+    # レビュー・QA・マージの手順を定める文書は、文書だけの変更でも QA を省かせない（下限は標準）。
+    .agents/skills/command-team/*|.agents/skills/implement-issue/*|.agents/skills/review-pr/*| \
+    .agents/skills/security-review/*|.agents/skills/pr-watch/*|docs/superpowers/specs/agent-team.md| \
+    docs/agents/qa-checklist.md|docs/agents/grokbot-runbook.md|docs/agents/command-team-details.md| \
+    docs/agents/implement-issue-details.md|docs/agents/invariants.md|docs/agents/review/*) all_light=0 ;;
+    *.md|docs/*.png|docs/*.jpg|docs/*.svg|docs/*.log|docs/*.txt|scripts/tests/*-docs.test.sh) ;;
+    *) all_light=0 ;;
+  esac
+  case "$p" in
+    .github/*|.trunk/*|scripts/agent-gh*|scripts/pr-size.sh|scripts/egress-*|agent-team.policy.toml|docs/agents/decisions.md| \
+    scripts/tests/agent-gh*|scripts/tests/agent-sandbox*|scripts/tests/egress-*|scripts/tests/pr-size.test.sh| \
+    .agents/skills/review-pr/high-risk-triggers*|.agents/skills/implement-issue/required-checks*| \
+    AGENTS.md|*/AGENTS.md|CLAUDE.md|*/CLAUDE.md|.claude/*|.codex/*|.devin/*|.cursor/*|.mcp.json)
       printf 'trigger=ops-control-plane target=%s\n' "$p" >>"$triggers_tmp"
       ;;
   esac
@@ -120,7 +146,15 @@ if [[ "$assigned" =~ (^|[[:space:]])security=yes($|[[:space:]]) ]]; then
   printf 'trigger=assigned-security-yes target=assigned\n' >>"$triggers_tmp"
 fi
 
-if [[ -s "$triggers_tmp" ]]; then
+if ((tier)); then
+  if [[ -s "$triggers_tmp" ]]; then
+    echo "tier=heavy"
+  elif ((seen && all_light)); then
+    echo "tier=light"
+  else
+    echo "tier=standard"
+  fi
+elif [[ -s "$triggers_tmp" ]]; then
   LC_ALL=C sort -u "$triggers_tmp"
 else
   echo "none"
