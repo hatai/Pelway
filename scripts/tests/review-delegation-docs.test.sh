@@ -411,7 +411,12 @@ assert_section_fixture_rejected 'HTML ブロックの h2 と pipe table によ�
 assert_section_fixture_rejected 'インライン HTML の h2 と pipe table による偽の対象節' 'intro <h2>T3 設定で有効化した MCP サーバーの扱い</h2>\n\n| サーバー名 | 由来と扱い |\n|---|---|\n| claude-code-remote | fixture |\n\n## T3 設定で有効化した MCP サーバーの扱い\n\n| サーバー名 | 由来と扱い |\n|---|---|\n| `checklane` | fixture |\n'
 assert_section_fixture_rejected 'live な HTML table' '## T3 設定で有効化した MCP サーバーの扱い\n\n| サーバー名 | 由来と扱い |\n|---|---|\n| `checklane` | fixture |\n\n## 次の節\n\n<table><tr><td>claude-code-remote</td></tr></table>\n'
 assert_section_fixture_rejected 'HTML 属性内のコメント風文字列の後の h2' '<div data-x="<!--">\n<h2>T3 設定で有効化した MCP サーバーの扱い</h2>\n\n| サーバー名 | 由来と扱い |\n|---|---|\n| claude-code-remote | fixture |\n\n## T3 設定で有効化した MCP サーバーの扱い\n\n| サーバー名 | 由来と扱い |\n|---|---|\n| `checklane` | fixture |\n'
-assert_section_fixture_rejected 'HTML コメント内の h2 と table も fail-closed' '## T3 設定で有効化した MCP サーバーの扱い\n\n| サーバー名 | 由来と扱い |\n|---|---|\n| claude-code-remote | fixture |\n\n## 次の節\n\n<!-- <h2>T3 設定で有効化した MCP サーバーの扱い</h2><table></table> -->\n'
+fixture_html_comment_valid_table='## T3 設定で有効化した MCP サーバーの扱い\n\n| サーバー名 | 由来と扱い |\n|---|---|\n| `checklane` | fixture |\n\n## 次の節\n\n'
+if ! printf '%b' "$fixture_html_comment_valid_table" | markdown_server_table >/dev/null 2>&1; then
+  failures+=("t3_mcp_exception_dev_env_table_fixture: コメントなしの正規表を受理できない")
+fi
+assert_section_fixture_rejected 'HTML コメント内の h2 も fail-closed' "$fixture_html_comment_valid_table"'<!-- <h2>T3 設定で有効化した MCP サーバーの扱い</h2> -->\n'
+assert_section_fixture_rejected 'HTML コメント内の table も fail-closed' "$fixture_html_comment_valid_table"'<!-- <table></table> -->\n'
 
 if printf '| `claude-code-remote-extra` | fixture |\n' | table_server_matches claude-code-remote; then
   failures+=("t3_mcp_exception_dev_env_table_fixture: 接頭辞が長い別名を誤検出している")

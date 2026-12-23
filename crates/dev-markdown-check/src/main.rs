@@ -406,8 +406,15 @@ mod tests {
         let mut scan = HtmlScan::default();
         scan.scan("<!-- <h2>comment</h2><table></table> -->");
         assert!(scan.h2 && scan.table);
-        scan.scan("<H2\x0c>live</H2>");
-        assert!(scan.h2);
+    }
+
+    #[test]
+    fn html_scan_checks_uppercase_and_form_feed_from_fresh_state() {
+        for input in ["<H2>live</H2>", "<h2\x0c>live</h2>"] {
+            let mut scan = HtmlScan::default();
+            scan.scan(input);
+            assert!(scan.h2, "{input:?}");
+        }
     }
 
     #[test]
