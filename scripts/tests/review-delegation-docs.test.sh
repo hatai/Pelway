@@ -36,10 +36,12 @@ check pr_watch_reviewer_row .agents/skills/pr-watch/SKILL.md \
 # 委託ブロック・専用インスタンス・runtimeMode の契約
 check implementer_delegate .agents/skills/implement-issue/SKILL.md \
   '"role": "review"' \
+  '"runtimeMode":' \
   '"isolation": "worktree"' \
   '"providerInstanceId": "codex_review"' \
   'claude_review' \
   'devin_review' \
+  '汎用インスタンスの `codex`・`claude` はレビューに使わない' \
   '`auto-accept-edits`' \
   '`approval-required`' \
   '`Guard:`' \
@@ -53,10 +55,13 @@ check implementer_delegate .agents/skills/implement-issue/SKILL.md \
 
 check command_team_delegate .agents/skills/command-team/SKILL.md \
   '"role": "review"' \
+  '"runtimeMode":' \
   '"isolation": "worktree"' \
   '"providerInstanceId": "codex_review"' \
   'claude_review' \
   'devin_review' \
+  '汎用インスタンスの `codex`・`claude` はレビューに使わない' \
+  'どの Approve も有効な Approve に数えない' \
   '`auto-accept-edits`' \
   '`approval-required`' \
   '委託・遅延実行タスクの陳腐化ガード' \
@@ -74,6 +79,7 @@ check runbook_delegate docs/agents/grokbot-runbook.md \
   'codex_review' \
   'claude_review' \
   'devin_review' \
+  '汎用インスタンスの `codex`・`claude` はレビューに使わない' \
   '`auto-accept-edits`' \
   '`approval-required`' \
   'error: checks timeout' \
@@ -121,7 +127,8 @@ check qa_delegation_record docs/agents/qa-checklist.md \
 
 check agents_human_account AGENTS.md \
   'comment_on_issue' \
-  'human'\''s account'
+  'human'\''s account' \
+  'only when hatai has explicitly chosen'
 
 if ((${#failures[@]})); then
   printf 'FAIL: %s\n' "${failures[@]}" >&2

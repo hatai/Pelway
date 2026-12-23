@@ -34,6 +34,7 @@ check agent_team_constraint docs/superpowers/specs/agent-team.md \
 check invariants_scope docs/agents/invariants.md \
   'scripts/agent-gh <dev\|review\|qa>' \
   '人間の名義で無自覚に操作しない' \
+  '環境の身分を明示して使う経路とは区別する' \
   'agent-gh.test.sh:dev_mints_token'
 
 check invariants_external_pr_safety docs/agents/invariants.md \
@@ -57,6 +58,8 @@ check external_participants_list agent-team.policy.toml \
   'collaborators = []' \
   'platform_identities = []' \
   '<!-- external-participants-add login=<login> list=<collaborators|platform_identities> -->' \
+  '未編集（`created_at` と `updated_at` が同じ）' \
+  '対象 Issue のコメントやほかの PR のコメントは使わない' \
   '`ready-for-agent`' \
   'first-parent' \
   '`merged_at`' \
@@ -64,6 +67,7 @@ check external_participants_list agent-team.policy.toml \
 
 check external_pr_flow .agents/skills/command-team/SKILL.md \
   'fleet 外の作成者' \
+  '確かめ直す' \
   'external-pr-automerge-approval' \
   '<!-- external-pr-automerge-approval required=yes -->' \
   '<!-- external-pr-automerge-approval required=no -->' \
@@ -84,9 +88,9 @@ check qa_external_issue_selection docs/agents/qa-checklist.md \
 
 check external_pr_details docs/agents/command-team-details.md \
   '## fleet 外の作成者の PR' \
-  'external-pr-scope' \
-  '`isCrossRepository`' \
-  'hatai の判断'
+  '### レビューを立てる前の人間の判断待ちの確認' \
+  '<!-- external-pr-scope head=<SHA> issue=<N> -->' \
+  '`isCrossRepository`'
 
 check notify_payloads_scope docs/agents/notify-payloads.md \
   'fleet 外'

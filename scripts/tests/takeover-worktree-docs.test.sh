@@ -28,14 +28,17 @@ check runbook_takeover "$RB" \
   '--worktree origin/<PRブランチ> --branch <PRブランチ>-r<N>' \
   'git branch --set-upstream-to=origin/<PRブランチ>' \
   'scripts/agent-gh dev git push origin HEAD:<PRブランチ>' \
-  '`existing_worktree`' \
+  '`existing_worktree`）は引き継ぎに使わない' \
   '`delegate_task`' \
-  'pelway-dev[bot]' \
+  'ほかの作成者のコメントは読まない' \
+  '止まったスレッドの `branch` は使わない' \
   'agent/<Issue 番号>-' \
   '`implement_thread`'
 
-check runbook_send_target "$RB" \
-  '送り先の照合' \
+# 送り先の照合・調査の報告 PR の送り先の本文範囲に限定して検査する（他節の参照だけでは通らない）
+send_target_body="$(awk '/^送り先の照合:/{f=1} /^調査スレッド（ブランチが/{f=0} f' "$ROOT/$RB")"
+for p in \
+  '送り先の照合:' \
   'isCrossRepository' \
   '`t3 thread list`' \
   '`t3_thread_read`' \
@@ -43,10 +46,13 @@ check runbook_send_target "$RB" \
   '引き継ぎ済み' \
   '対象外' \
   '確認待ち' \
-  '調査の報告 PR の送り先' \
+  '調査の報告 PR の送り先:' \
   'agent/investigate-' \
-  'app/pelway-dev' \
-  'Draft の報告 PR'
+  'app/pelway-dev'; do
+  if ! grep -qF -- "$p" <<<"$send_target_body"; then
+    failures+=("runbook_send_target: $RB の送り先の照合本文に無い: $p")
+  fi
+done
 
 check details_takeover docs/agents/implement-issue-details.md \
   '既存の PR ブランチを引き継ぐ' \
