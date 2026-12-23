@@ -40,7 +40,7 @@ skill `implement-issue`（`.agents/skills/implement-issue/SKILL.md`）から、�
 
 読む条件: 修正の round で、push の前に fetch した PR ブランチの remote の先端が、修正の間に進んでいたとき。
 
-- push の前の段で PR ブランチの remote の先端をもう一度 fetch し、修正の間にまた進んでいれば（`scripts/agent-gh dev git merge-base --is-ancestor origin/<ブランチ> HEAD` が非 0）、`scripts/agent-gh dev git merge origin/<ブランチ>` で取り込み、`mise run verify` をやり直してから push する。手元にコミットがあるので、ここでは fast-forward できない。implementer-record コメントの下書きは `<scratchpad>` にあり git の作業ツリーに入らないため、merge は main の変更と重ならない。衝突したら手順 9 の「修正依頼」の解消の決まりに従う。rebase や force push はしない。
+- push の前の段で PR ブランチの remote の先端をもう一度 fetch し、修正の間にまた進んでいれば（`scripts/agent-gh dev git merge-base --is-ancestor origin/<ブランチ> HEAD` が非 0）、`scripts/agent-gh dev git merge origin/<ブランチ>` で取り込み、`mise run verify` をやり直してから push する。手元にコミットがあるので、ここでは fast-forward できない。衝突したら手順 9 の「修正依頼」の解消の決まりに従う。rebase や force push はしない。
 
 ### verify の失敗が自分の変更と無関係に見えるとき
 
@@ -72,7 +72,7 @@ skill `implement-issue`（`.agents/skills/implement-issue/SKILL.md`）から、�
 
 読む条件: 修正依頼の round（PR がすでにあり、作り直さないとき）。
 
-修正依頼の場合は PR を作り直さない。push したあと `python3 -I scripts/pr-body-update <PR 番号> --verified <sha>` で本文の「レビューと QA」の最後に検証した sha（`--verified` には、手順 6 で確かめて implementer-record コメントの「対象 head」に記入した push 後の SHA を渡す）と「対象」の HEAD（PR の現在の `headRefOid`）を書き換える。書き換わるのはこの 2 行の sha だけで、行の前後の文とほかの行は変わらない（行の形は skill `write-pull-request` の手順 4）。終了コードは 0 が書き換えて書き込みの応答まで確認できた、2 が引数の誤り、1 は書き換えなかった（決まった行の過不足。節の見出しや印の行が本文に無い・複数あるか、印の直後に sha が無い。読み取った後に PR が変わった。または GitHub の読み書きの失敗）か、書き換えたあとの照合に失敗した（終了コード 1 でも本文は書き換わっていることがある。stderr に「書き換えましたが」と出て head が進んでいたときはもう一度実行し、返った本文が送った内容と違うときは GitHub で本文を確かめる）。決まった行の過不足で終わったときは stderr に節名と行番号が出るので、そのとおりに本文を直して（足りない行は足す、重なる行や余分な見出しは除く。`scripts/agent-gh dev pr edit <PR 番号> --body-file`）やり直す。道具は書き込む直前に PR を読み直して変わっていれば止まるが、その間に重なった本文の編集は上書きされるので、道具が動いている間はその PR の本文を編集しない。
+修正依頼の場合は PR を作り直さない。push したあと `python3 -I scripts/pr-body-update <PR 番号> --verified <sha>` で本文の「レビューと QA」の最後に検証した sha（`--verified` には、手順 6 で確かめた push 後の SHA を渡す）と「対象」の HEAD（PR の現在の `headRefOid`）を書き換える。書き換わるのはこの 2 行の sha だけで、行の前後の文とほかの行は変わらない（行の形は skill `write-pull-request` の手順 4）。終了コードは 0 が書き換えて書き込みの応答まで確認できた、2 が引数の誤り、1 は書き換えなかった（決まった行の過不足。節の見出しや印の行が本文に無い・複数あるか、印の直後に sha が無い。読み取った後に PR が変わった。または GitHub の読み書きの失敗）か、書き換えたあとの照合に失敗した（終了コード 1 でも本文は書き換わっていることがある。stderr に「書き換えましたが」と出て head が進んでいたときはもう一度実行し、返った本文が送った内容と違うときは GitHub で本文を確かめる）。決まった行の過不足で終わったときは stderr に節名と行番号が出るので、そのとおりに本文を直して（足りない行は足す、重なる行や余分な見出しは除く。`scripts/agent-gh dev pr edit <PR 番号> --body-file`）やり直す。道具は書き込む直前に PR を読み直して変わっていれば止まるが、その間に重なった本文の編集は上書きされるので、道具が動いている間はその PR の本文を編集しない。
 
 修正の round では、PR 本文の「確認方法/検証」の表を、その head の試験の出力から写した最後の round の結果だけに置き換える。前の round の結果は本文に残さない。「失敗の筋」と「リスクとセキュリティへの影響」も、その round の最終版と現在の差分に合わせる。
 
@@ -101,9 +101,9 @@ skill `implement-issue`（`.agents/skills/implement-issue/SKILL.md`）から、�
    | 現在の head に有効な Approve（手順 9 の approve を有効とする条件。有効な Approve そのものの正本は skill `command-team` の「hatai のレビューの扱い」で、手順 9 はそれに結果の確定を加える。現在の head の結果がそろい（手順 8「レビューを委託する」の「必要な実行」）、現在の head の投稿のすべてが、報告を受けた実行の投稿であること。報告を確かめられなければ有効としない）があり、まだ Draft | 手順 9 の「Approve のとき」 |
    | 現在の head に有効な Approve（上の行と同じ定義）があり、Draft でない | 手順 10 の終わりの報告を出し直す（`review:` の行の `run` には、照合に使った実行の ID を書く） |
 
-反論だけで直すものが無い round の再委託の準備が済んだと数えるのは、最新の Request changes の投稿後に、現在の head を `対象 head:` とする implementer-record コメントがあり、かつ、そのレビューに対応する未編集の `[rebuttal]` コメント（実装担当の反論では `pelway-dev[bot]`、hatai の反論では `hatai` の投稿）で 2 行目の `head:` が現在の head と同じものがあるときだけである。
+反論だけで直すものが無い round の再委託の準備が済んだと数えるのは、最新の Request changes の投稿後に、そのレビューに対応する未編集の `[rebuttal]` コメント（実装担当の反論では `pelway-dev[bot]`、hatai の反論では `hatai` の投稿）で 2 行目の `head:` が現在の head と同じものがあるときだけである。
 
-反論だけで直すものが無い round の再開では、準備の時刻（implementer-record コメントと `[rebuttal]` コメントのうち後に投稿された方の `created_at`）より後の `submitted_at` のレビューだけを新しい round のレビューの投稿とし、準備の時刻より前のレビューは前の round の結果として分ける。準備の後の委託記録は、準備の時刻より後の `created_at` の `[review-request] head: <現在の head> to: <担当>` のコメントだけである。
+反論だけで直すものが無い round の再開では、準備の時刻（`[rebuttal]` コメントの `created_at`。複数あれば最後のもの）より後の `submitted_at` のレビューだけを新しい round のレビューの投稿とし、準備の時刻より前のレビューは前の round の結果として分ける。準備の後の委託記録は、準備の時刻より後の `created_at` の `[review-request] head: <現在の head> to: <担当>` のコメントだけである。
 
 `[review-invalid]` の記録がすべて解消していれば、記録のレビューは有効なレビューに数えず、表の残りの行で再開先を決める。記録の対象の head（`.agents/skills/implement-issue/review-exceptions.md` の「投稿後の `設定の不備:` の記録（無効記録）」の最後の段落の定義。解消コメントで解消した記録では、記録の `head:` によらず現在の head）のどれかが現在の head なら、`.agents/skills/implement-issue/review-exceptions.md` の「投稿後の `設定の不備:` の記録（無効記録）」の最後の段落の再レビュー（始め方と、数えるレビュー）を済ませてから表の残りの行に当てる（同じ head の別の担当の結果はそのまま使う）。
 
