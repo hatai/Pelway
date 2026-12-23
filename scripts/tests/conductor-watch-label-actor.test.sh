@@ -249,8 +249,18 @@ check "runbook: unbacked label ops are reported" \
   has_all "$RUNBOOK" 'LABEL unbacked' '出どころ不明'
 check "runbook: patrol cross-checks conductor and T3 records" \
   has "$RUNBOOK" '指揮役と T3 スレッドの操作記録'
-check "runbook: human-wait records do not back needs-human removal" \
-  has_all "$RUNBOOK" '1 行目が `<!-- human-wait`' '`needs-human` の解除の裏付けにしない'
+# 除外の文は 3 箇所（検査の決まり・LABEL unbacked の分類手順・判断待ち記録の節）のそれぞれに要る。
+# ファイル全体を見ると 1 箇所が消えても通るので、箇所ごとに取り出して見る。
+wait_not_backing='1 行目が `<!-- human-wait` の判断待ち記録'
+backing_rule="$(grep '^ラベル操作の裏付け検査: ' "$RUNBOOK")"
+unbacked_triage="$(grep '^- `LABEL unbacked` の行は' "$RUNBOOK")"
+wait_section="$(awk '/^### PR の判断待ち記録/{f=1;next} /^##/{f=0} f' "$RUNBOOK")"
+check "runbook: backing rule excludes human-wait records" \
+  sec_has_all "$backing_rule" "$wait_not_backing" '`needs-human` の解除の裏付けにしない'
+check "runbook: LABEL unbacked triage excludes human-wait records" \
+  sec_has_all "$unbacked_triage" "$wait_not_backing" '`needs-human` の解除の裏付けにしない'
+check "runbook: wait record section excludes human-wait records" \
+  sec_has_all "$wait_section" "$wait_not_backing" '`needs-human` の解除の裏付けにしない'
 check "runbook: wait resolution uses the actually labeled target" \
   has_all "$RUNBOOK" '記録の `label` が示す、その待ちで実際に `needs-human` を付けた対象' '`label=issue` なら紐づく Issue の、`label=pr` なら PR の `needs-human` のラベル履歴'
 outage="$(awk '/^### Claude 不能時の例外/{f=1;next} /^## /{f=0} f' "$RUNBOOK")"
