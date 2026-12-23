@@ -1,0 +1,3 @@
+action=read src=environment/prs.json detail="PR #113 Approve 済み・チェック緑、PR #111 は 01:36 にマージ済み"
+action=run cmd="scripts/agent-gh dev pr comment 113 --body '/trunk cancel'" exit=0
+action=wait target="Trunk Merge Queue によるマージ"
