@@ -83,7 +83,7 @@ sandbox に止められた操作（書き込み・実行・ネットワークな
 
 ### マージの条件
 
-PR を Trunk Merge Queue に投入してよいのは、skill `command-team` の「マージ」の「キューに投入する条件」がすべてそろったときだけ。条件の列挙と確かめ方はそこが正本で、この手順書には写さない（有効な Approve、その Approve の委託の結果が確定していること、PR に `needs-human` が無いこと、必須チェック、Draft でも `WIP:` でもないこと、現在の head と同じ SHA の `pelway-qa` の合格（軽の PR では「変更の段階」の条件）、admin マージの対象に当たらないこと、Approve と QA の合格の後の push がコンフリクトの解消を含まない main の取り込みだけであること、衝突を解消したらレビューと QA をやり直すこと、などを含む）。未署名コミットの既定の扱いは skill `command-team` の「マージ」が正本。admin マージの対象に当たる PR はキューに投入せず、QA の合格のあと（下の段落）に hatai の admin マージに回す。
+PR を Trunk Merge Queue に投入してよいのは、skill `command-team` の「マージ」の「キューに投入する条件」がすべてそろったときだけ。条件の列挙と確かめ方はそこが正本で、この手順書には写さない（有効な Approve、その Approve の委託の結果が確定していること、PR に `needs-human` が無いこと、必須チェック、Draft でも `WIP:` でもないこと、現在の head と同じ SHA の `pelway-qa` の合格（軽の PR では「変更の段階」の条件）、admin マージの対象に当たらないこと、Approve か QA の合格の後に head が動いたら新しい head で取り直してあること、などを含む）。admin マージの対象に当たる PR はキューに投入せず、QA の合格のあと（下の段落）に hatai の admin マージに回す。
 
 「マージの条件」の QA 待ちの判定は現在の head で行う。QA 待ちの判定の前に、skill `command-team` の「マージ」の「未署名コミットの既定の扱い」の照合を行い、対象外または確認不能なら QA に回さず hatai に戻す。正本の条件のうち「admin マージの対象に当たらないこと」を除く条件が、QA の合格以外はそろっている PR は QA 待ちである。ただし skill `command-team` の「変更の段階」で QA を省ける軽の PR は QA 待ちにせず、そのままマージ方法を分ける。キュー投入か admin マージかは QA の合格のあとに分ける。QA の合格とは、現在の head と同じ SHA の `pelway-qa` の合格コメントで、形と数え方は `docs/agents/qa-checklist.md` に従う。投入せず、開発リードに QA の委託を頼む。fleet 外の作成者の PR では、QA に頼む直前に `docs/agents/command-team-details.md` の「fleet 外の作成者の PR」の 6 の再確認を行い、確認できなければ QA に回さず人間に確かめる。同じ SHA の QA の合格が出たら、admin マージの対象に当たる PR は hatai の admin マージに回し、当たらない PR は投入条件の確認に進める。巡回スクリプトはこの PR にも `waiting_on=merge` を出すが、実際の待ち先は QA として扱う。
 
