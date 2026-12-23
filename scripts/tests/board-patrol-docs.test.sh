@@ -222,8 +222,6 @@ check cond6d_command_team_trunk_merge .agents/skills/command-team/SKILL.md \
   'ケース A（`pelway-dev[bot]` が承認済み）' \
   'ケース B（承認が外れた・投入が断られたときの予備）' \
   '`[trunk-merge-request] head: <現在の head>` を残し' \
-  'マージされた head に有効な Approve と必須チェックの通過と同じ SHA の QA 合格があり' \
-  '同じ head の投入が指揮役の巡回記録にあるか' \
   '実装担当は自分の PR に `/trunk merge` を投稿しない' \
   '手順違反として hatai に報告する' \
   'scripts/agent-gh dev pr comment <M> --body' \
@@ -247,6 +245,29 @@ check cond6d_command_team_trunk_merge .agents/skills/command-team/SKILL.md \
   '指揮役は投入操作を行わず、投入直前の確認と投入後の確認を行う' \
   'この事前確認は投入前の関門で、投入後の照合を置き換えない' \
   '見張りの Trunk 対応は Issue #1100 に委ねる'
+# 条件6e（Issue #1118）: マージ後の照合は、受理された投入の特定・時刻での照合・hatai の証跡の head への結び付けを求める
+# （文言の存在の確認。意味はレビューで確かめる）。
+check cond6e_command_team_post_merge .agents/skills/command-team/SKILL.md \
+  '対応を決められないものは、手順違反として hatai に報告する' \
+  '（未編集の）ものだけを数える' \
+  '単独では投入の裏付けに数えない' \
+  '別の head への投入のまま後から push された head がマージされたものとして報告する' \
+  '受理された投入に対応するものだけを数え' \
+  'その PR 番号・head・コメントの ID の組が指揮役の巡回記録にあり' \
+  'マージされた head が PR の head になった後' \
+  'マージされた head と一致する 40 桁の SHA を書いている' \
+  '投入時刻までにそろい、マージ時刻まで有効だったかで判定する' \
+  'マージ時刻より後に届いたものはどの条件の証跡にも数えない' \
+  'dismiss の時刻を確かめられないレビューは数えない' \
+  '`skipped` は通過に数えない' \
+  '投入の直後に `/trunk merge` コメントの ID を PR 番号・head とともに追記する' \
+  '投入した head の 40 桁の SHA を PR にコメントしてもらう'
+check_absent cond6e_old_post_merge_absent .agents/skills/command-team/SKILL.md \
+  'hatai 本人の `/trunk merge` コメントか投入した旨の未編集のコメントがあることを確かめ' \
+  'Issue #1100 の検査が入るまでの手作業の照合'
+check cond6e_runbook_post_merge docs/agents/grokbot-runbook.md \
+  '「マージ後の照合」に従い' \
+  '投入した head の 40 桁の SHA を PR にコメントしてもらう'
 check_absent cond6d_pr_steward_legacy_absent .agents/skills/command-team/SKILL.md \
   'Kodiak がコンフリクトで `automerge` を外した PR' \
   'マージは Kodiak または hatai の admin マージだけが行う' \
