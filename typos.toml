@@ -7,7 +7,7 @@
 [files]
 # 外部管理のベンダー込みスキルと、テンプレートを写した wizard は検査対象外。
 # .agents/skills/ と .claude/skills/ は skills-lock.json がハッシュ込みで
-# 外部リポジトリ（actionbook/rust-skills・penpot/penpot-ai-kit）から固定する内容で、
+# 外部リポジトリ（actionbook/rust-skills 等）から固定する内容で、
 # 手元で直すとハッシュ不一致になり、更新時に上書きされるため。
 # scripts/setup/agent-accounts.sh の前半は wizard skill のテンプレートをそのまま写したライブラリで、
 # 手で直さない（コメントの "NAMEs" が誤検出される）。
@@ -37,3 +37,5 @@ ba = "ba"
 bre = "bre"
 # git push の --delete の一意な接頭辞省略形（docs/worklogs/issue-641.md の記録）。
 delet = "delet"
+# GitHub Actions 用 linter の実名 arbitre（jactionlint v3 の改名後の名前）。
+arbitre = "arbitre"

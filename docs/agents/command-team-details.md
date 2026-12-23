@@ -177,7 +177,7 @@ scripts/agent-gh dev api -H "Accept: application/vnd.github.raw" 'repos/hatai/Pe
 
 ### レビュー指摘の週次ダイジェスト
 
-棚卸し担当は、開いている PR の棚卸しと同じ週次処理で、レビュー指摘・QA 不合格・すり抜けのダイジェストを常設 Issue #1023 に投稿する。ただし公開操作から切り離した分類環境ができるまで、本番分類と定期投稿は行わない。再開するときの対象期間は初回の遡及集計が使った 2026-11-06 始まりの 7 日区切り（UTC）に固定し、実施日の前日までに終わった未投稿の週を古い順にすべて処理し、1 週ごとに投稿を確認してから次の週に進む。棚卸しが遅れても期間をずらさず、同じ週を二度投稿しない。抽出スクリプトの `--start` と `--end` は両端を含む。
+棚卸し担当は、開いている PR の棚卸しと同じ週次処理で、レビュー指摘・QA 不合格・すり抜け・outcome のダイジェストを常設 Issue #1023 に投稿する。ただし公開操作から切り離した分類環境ができるまで、本番分類と定期投稿は行わない。再開するときの対象期間は初回の遡及集計が使った 2026-11-06 始まりの 7 日区切り（UTC）に固定し、実施日の前日までに終わった未投稿の週を古い順にすべて処理し、1 週ごとに投稿を確認してから次の週に進む。棚卸しが遅れても期間をずらさず、同じ週を二度投稿しない。抽出スクリプトの `--start` と `--end` は両端を含む。outcome 指標の定義は `docs/agents/review-outcome-metrics.md` を正本とする。
 
 1. Issue #1023 のコメントを API で読み、作成者が `pelway-dev[bot]`・`created_at` と `updated_at` が同じ・見出しが `### 週次ダイジェスト <start>〜<end>（UTC）` のものだけを投稿済みとする。初回の遡及分は編集済みのため、この条件の代わりに確認済みの ID と期間の組 `7406205259=2026-11-06〜2026-11-12`、`7413076965=2026-11-13〜2026-11-19`、`7424865631=2026-11-20〜2026-11-26`、`7413078104=2026-11-27〜2026-12-03` だけを処理済みとする。投稿直前の再確認にも同じ照合条件を使い、第三者の同名コメントでは投稿済みにしない。実施日の前日までに終わった未投稿の週を古い順にすべて選び、期間ごとの作業ディレクトリを gitignore 済みの `.eval-workspace/` の下に作って抽出する。同じ期間の見出しがすでにあるときは投稿しない。生データはコミットしない。
 
@@ -188,14 +188,15 @@ scripts/agent-gh dev api -H "Accept: application/vnd.github.raw" 'repos/hatai/Pe
    python3 -I scripts/review-improvement archive --digest-dir .eval-workspace/review-digest
    ```
 
-   抽出のあと、分類を始める前に `archive` を実行する。この段では現在の週に classification.json が無いため現在の週はまだ保存されず、Issue #1023 にある過去の週次機械記録が `.eval-workspace/review-digest-archive/` に読み取り専用の cache として広がる。対象週の機械記録だけがすでにあり、ローカルに extract.json だけがあるときは、cache の classification.json をその週の入力に復元する。これは digest 投稿だけに失敗した週を別 worktree で再開する経路であり、この段では `--apply` を付けず、未検証のローカル入力は保存しない。
+   抽出のあと、分類を始める前に `archive` を実行する。この段では現在の週に classification.json が無いため現在の週はまだ保存されず、Issue #1023 にある過去の週次機械記録が `.eval-workspace/review-digest-archive/` に読み取り専用の cache として広がる。対象週の機械記録だけがすでにあり、ローカルに extract.json だけがあるときは、cache の classification.json をその週の入力に復元する。再抽出した extract.json への cache の outcomes の写し取りは archive の outcome 保存（PR-B）で有効になる予定の記述であり、現行の週次機械記録は outcomes を保存しない。復元される分類は outcome を持たない形のため、outcomes を持つ抽出の週は digest が schema 不一致で止まり、この再開経路は PR-B まで outcomes を持つ週には使えない。これは digest 投稿だけに失敗した週を別 worktree で再開する経路であり、この段では `--apply` を付けず、未検証のローカル入力は保存しない。
 
-2. `$work/classification.json` が手順 1 の復元で既にあるときは再分類せず、手順 3 の検算に進む。無いときだけ、本番の分類の前に GLM の較正スレッドで参照例を確かめる。`docs/agents/review-finding-calibration.json` の `.inputs` だけを `$work/calibration-input.json` に写す。較正スレッドには、その入力を分類し、findings は id・judgment（`class` または `non_finding`）・class または reason、reports は id・judgment（`escapee` または `non_escapee`）を持つ JSON だけを `$work/calibration-output.json` に書くよう指示する。比較は `jq -S '.expected | {findings: ([.findings[] | {id, judgment, class: (.class // "")}] | sort_by(.id)), reports: ([.reports[] | {id, judgment}] | sort_by(.id))}' docs/agents/review-finding-calibration.json > "$work/calibration-expected.json"`、`jq -S '{findings: ([.findings[] | {id, judgment, class: (.class // "")}] | sort_by(.id)), reports: ([.reports[] | {id, judgment}] | sort_by(.id))}' "$work/calibration-output.json" > "$work/calibration-actual.json"`、`diff -u "$work/calibration-expected.json" "$work/calibration-actual.json"` で確かめる。2 回の jq と diff がすべて終了コード 0 で、差分が無いときだけ較正が通ったとする。jq か diff が失敗したときは不一致ではなく判定不能として記録し、本番の分類を始めない。比較は id ごとの judgment と class だけに限る。参照例の追加・変更は PR のレビューを通す。一致しなければ本番の分類を始めず、分類表か参照例を改善ループに回す。較正が通ったら GLM の分類スレッドを 1 本立てる。T3 Code では `delegate_task` を使い、provider は `opencode`、model は `agent-team.toml` の `[agents.opencode]` に登録された GLM とする。棚卸し担当の指示は次の 6 行だけにする。分類の方法、出力契約、出力先の命名は `docs/agents/review-finding-classes.md`「分類スレッドの出力契約」に従うため、指示に繰り返し書かない。
+2. `$work/classification.json` が手順 1 の復元で既にあるときは再分類せず、手順 3 の検算に進む。無いときだけ、本番の分類の前に GLM の較正スレッドで参照例を確かめる。`docs/agents/review-finding-calibration.json` の `.inputs` だけを `$work/calibration-input.json` に写す。較正スレッドには、その入力を分類し、findings は id・judgment（`class` または `non_finding`）・class または reason、reports は id・judgment（`escapee` または `non_escapee`）、outcomes は id・judgment（`revert`・`fix_forward`・`not_outcome`・`cannot_judge`）・cause_prs を持つ JSON だけを `$work/calibration-output.json` に書くよう指示する。較正スレッドが読んでよいのは分類表・outcome 判定基準・`calibration-input.json` だけとし、`docs/agents/review-finding-calibration.json`・過去の較正出力・過去の outcome 判定・ディレクトリ一覧・git 履歴・PR を読まないことも指示する。outcome の判断は `docs/agents/review-outcome-metrics.md` の outcome 判定基準版 1 に従わせ、日本語の手動 rollback を revert と判定できることを較正例で確かめる。比較は `jq -S '.expected | {findings: ([.findings[] | {id, judgment, class: (.class // "")}] | sort_by(.id)), reports: ([.reports[] | {id, judgment}] | sort_by(.id)), outcomes: ([.outcomes[] | {id, judgment, cause_prs}] | sort_by(.id))}' docs/agents/review-finding-calibration.json > "$work/calibration-expected.json"`、`jq -S '{findings: ([.findings[] | {id, judgment, class: (.class // "")}] | sort_by(.id)), reports: ([.reports[] | {id, judgment}] | sort_by(.id)), outcomes: ([.outcomes[] | {id, judgment, cause_prs}] | sort_by(.id))}' "$work/calibration-output.json" > "$work/calibration-actual.json"`、`diff -u "$work/calibration-expected.json" "$work/calibration-actual.json"` で確かめる。2 回の jq と diff がすべて終了コード 0 で、差分が無いときだけ較正が通ったとする。jq か diff が失敗したときは不一致ではなく判定不能として記録し、本番の分類を始めない。比較は id ごとの judgment、findings の class、outcomes の cause_prs だけに限る。`cause_prs` は配列そのものを比較し、欠落・`null`・`false` を空配列とみなさない（欠けた出力は差分として検出され、較正は通らない）。参照例の追加・変更は PR のレビューを通す。一致しなければ本番の分類を始めず、分類表か参照例を改善ループに回す。較正が通ったら GLM の分類スレッドを 1 本立てる。T3 Code では `delegate_task` を使い、provider は `opencode`、model は `agent-team.toml` の `[agents.opencode]` に登録された GLM とする。棚卸し担当の指示は次の 7 行だけにする。分類の方法、出力契約、出力先の命名は `docs/agents/review-finding-classes.md`「分類スレッドの出力契約」に従うため、指示に繰り返し書かない。
 
    ```text
    週次ダイジェストの分類スレッドとして、分類表の出力契約どおりに classification.json を作る。
    対象期間: <start>〜<end>（UTC）
    分類表: docs/agents/review-finding-classes.md
+   outcome 判定基準: docs/agents/review-outcome-metrics.md
    抽出結果（読むだけ・絶対パス）: <親の worktree>/.eval-workspace/review-digest/<start>-<end>/extract.json
    前の週の分類 JSON（読むだけ・親の worktree）: <親の worktree>/.eval-workspace/review-digest-archive/*/classification.json
    出力先（子の worktree）: .eval-workspace/review-digest/<start>-<end>/classification.json
@@ -216,11 +217,11 @@ scripts/agent-gh dev api -H "Accept: application/vnd.github.raw" 'repos/hatai/Pe
 
 4. `digest.md` の投稿前に、今回の週の正規化済み機械記録を Issue #1023 に保存する。`archive` の終了コードが 0 で、出力の action が対象週の `archive` または `already-archived` であることを確かめてから次に進む。確かめられないときはダイジェストを投稿しない。保存はダイジェスト本文の公開より先に行い、投稿だけが残って作業ツリーから復旧できない週を作らない。
 
-   週次機械記録は GitHub のコメント本文上限を超えることがあるため、見出しに `part=<i>/<n>` と記録全体の `sha256=<hash>` を持つ連番コメントに分ける。`archive` は同じ週・同じ hash の全部の part が未編集の `pelway-dev[bot]` コメントとしてそろった組だけを履歴として読む。同じ週にそろった組が複数あるときは、分類と分類対象の指摘 id が同じものだけを同一記録の再保存として扱い、違うものは履歴の競合として停止する。対象週の入力がある再実行で part が欠けているときは、同じ hash の不足分だけを補って完了させる。期間後の撤回や分類のやり直しで新しい記録の hash が既存の欠けた組と違うときは、古い欠けた組を履歴に使わず、新しい hash の組を最後まで保存する。hash の無い以前の形の記録は完全なものだけ従来どおり読み、新しく書く記録には必ず hash を付ける。
+   週次機械記録は GitHub のコメント本文上限を超えることがあるため、見出しに `part=<i>/<n>` と記録全体の `sha256=<hash>` を持つ連番コメントに分ける。`archive` は同じ週・同じ hash の全部の part が未編集の `pelway-dev[bot]` コメントとしてそろった組だけを履歴として読む。同じ週にそろった組が複数あるときは、分類と分類対象の指摘 id が同じものだけを同一記録の再保存として扱い、違うものは履歴の競合として停止する。抽出済みの `outcomes` の照合は PR-B で有効になる予定の記述であり、現行の週次機械記録は outcomes を保存しないため照合しない。対象週の入力がある再実行で part が欠けているときは、同じ hash の不足分だけを補って完了させる。期間後の撤回や分類のやり直しで新しい記録の hash が既存の欠けた組と違うときは、古い欠けた組を履歴に使わず、新しい hash の組を最後まで保存する。hash の無い以前の形の記録は完全なものだけ従来どおり読み、新しく書く記録には必ず hash を付ける。
 
-   archive 済みの週は、後の rounds で指摘の撤回・反論受理が起きて抽出結果を再実行したときの値が変わっても、履歴を再計算し直さない。ローカル入力との照合では分類（`classifications`・`non_findings`・`escapees`・`non_escapees`）と分類対象の指摘 id だけを見る。どちらかが archived record と違うときは `archive-conflict` を報告し、`--apply` は終了コード 1 で止まる。このときダイジェストは投稿せず、ローカルの分類 JSON を正本 cache（`.eval-workspace/review-digest-archive/`）と照合して戻す。正本そのものの分類誤りが疑われるときは履歴コメントを編集せず、週・分類・指摘 id を示して人に判断を求める。
+   archive 済みの週は、後の rounds で指摘の撤回・反論受理が起きて抽出結果を再実行したときの値が変わっても、履歴を再計算し直さない。ローカル入力との照合では分類（`classifications`・`non_findings`・`escapees`・`non_escapees`）と分類対象の指摘 id を見る。抽出済みの `outcomes` の照合は PR-B で有効になる予定の記述である。どちらかが archived record と違うときは `archive-conflict` を報告し、`--apply` は終了コード 1 で止まる。このときダイジェストは投稿せず、archive-conflict を人に報告する。正本そのものの分類誤りが疑われるときは履歴コメントを編集せず、週・分類・指摘 id を示して人に判断を求める。食い違った outcome を示す記述は PR-B で有効になる予定の記述であり、現行の週次機械記録は outcomes を保存しないため確認できない。
 
-   archive だけが残って digest が投稿されていない週を別 worktree で再開するときは、同じ期間を再抽出して `extract.json` だけを置き、`archive --apply` を実行する。`archive` が cache から `classification.json` を復元したことを確かめてから `review-digest` と投稿に進む。既存の `classification.json` は復元で上書きしない。週次機械記録の part だけが途中まで残っている週では、同じ期間の抽出と分類をやり直して `archive --apply` を実行する。撤回や分類のやり直しで内容が変わっていても、欠けた組は正本ではないため、新しい hash の組を最後まで保存して次に進む。出力に `archive-conflict` があるときだけ停止する。
+   archive だけが残って digest が投稿されていない週を別 worktree で再開するときは、同じ期間を再抽出して `extract.json` だけを置き、`archive --apply` を実行する。`archive` が `classification.json` を復元したことを確かめてから `review-digest` と投稿に進む。cache の outcomes の写し取りは PR-B で有効になる予定の記述であり、現行では outcomes を持つ週はこの経路で再開できない。既存の `classification.json` がある週は復元で上書きしない。週次機械記録の part だけが途中まで残っている週では、同じ期間の抽出と分類をやり直して `archive --apply` を実行する。撤回や分類のやり直しで内容が変わっていても、欠けた組は正本ではないため、新しい hash の組を最後まで保存する。手順 4 冒頭と同じく、`archive --apply` の終了コードが 0 で、出力の action が対象週の `archive` または `already-archived` であることを確かめてから次に進む。確かめられないときは停止する。
 
    ```bash
    python3 -I scripts/review-improvement archive --digest-dir .eval-workspace/review-digest --apply
@@ -270,7 +271,7 @@ scripts/agent-gh dev api -H "Accept: application/vnd.github.raw" 'repos/hatai/Pe
 - `docs/worklogs/<日付>-inventory.md` に、対象にした PR ごとの判断案・理由・判断期限と、期限切れの判断の一覧と、週次ダイジェストのコメント URL または停止の記録と、feature map のずれの記録（対象が無かった・ずれが無かったときはその旨）と実際に点検した上限（対象の列挙の前に固定した main の先頭のコミット）がある → 該当ファイルを読む
 - `docs/worklogs/<日付>-curation.md` にキュレーションの候補リストがある → 該当ファイルを読む
 - 分類環境の分離が済んでいるときは、常設 Issue #1023 に、実施日の前日までに終わった未投稿の固定 7 日区切り（UTC）を対象にした週次ダイジェストのコメントがある。分離前は投稿せず、その旨を `docs/worklogs/<日付>-inventory.md` に書く → Issue #1023 のコメントか該当ファイル
-- 上の 2 ファイルとこの Issue の実装者メモ（`docs/worklogs/issue-<この Issue の番号>.md`）だけを含む報告 PR がある → PR の変更ファイル一覧
+- 上の 2 ファイルだけを含む報告 PR があり、この Issue の implementer-record コメントがある → PR の変更ファイル一覧と Issue のコメント
 - `mise run verify` と `pr-size` が PR の head で通る → PR のチェック
 - マージまで行う
 
@@ -290,7 +291,7 @@ scripts/agent-gh dev api -H "Accept: application/vnd.github.raw" 'repos/hatai/Pe
 
 ### 規模の見積もり
 
-追加 40〜100 行の見込み（`docs/worklogs/` の新規 2 ファイルと実装者メモ）
+追加 40〜100 行の見込み（`docs/worklogs/` の新規 2 ファイル。実装者メモは Issue の implementer-record コメントに残し、PR の変更に含めない）
 
 ### 採用する方式
 
@@ -305,14 +306,14 @@ fleet 外の作成者の PR では、指揮役と実装担当はブランチを�
 
 1. fleet 外の経路に載せる条件をすべて確かめる。`scripts/agent-gh dev pr view <PR 番号> --json isCrossRepository,author,headRefName,closingIssuesReferences` を読む。作成者が fleet の bot（`app/pelway-dev`）なら、通常の実装担当の経路で扱う。作成者が依存更新 bot（`dependabot[bot]`・`app/dependabot`・`renovate[bot]`・`app/renovate`）なら、fleet 外の作成者の PR ではなく、通常の PR と「Dependabot の PR の扱い」の決まりで扱う。それ以外の fleet 外の作成者の PR では、次のどれかが外れたらレビューにも QA にも回さず、runbook の 7 のエスカレーションにする。
    - `isCrossRepository` が `false` と明示されている（fork ではない）。`true`、値が無い、読めないときは外れる
-   - 作成者の `author.login`（`gh pr view` の値）が、main の承認済みの版の `agent-team.toml` の `[external_participants]` の `collaborators` か `platform_identities` に載っている。main の版は `scripts/agent-gh dev git fetch origin` の後に `scripts/agent-gh dev git show origin/main:agent-team.toml` で読む。PR の版やローカルの古い ref は使わない。`collaborators` は人間の共同開発者、`platform_identities` は外部 sandbox のプラットフォーム連携の名義である
+   - 作成者の `author.login`（`gh pr view` の値）が、main の承認済みの版の `agent-team.policy.toml` の `[external_participants]` の `collaborators` か `platform_identities` に載っている。main の版は `scripts/agent-gh dev git fetch origin` の後に `scripts/agent-gh dev git show origin/main:agent-team.policy.toml` で読む。PR の版やローカルの古い ref は使わない。`collaborators` は人間の共同開発者、`platform_identities` は外部 sandbox のプラットフォーム連携の名義である
    - `headRefName` が `agent/` で始まらない。fleet 外の作成者には `agent/` 以外のブランチを使わせる。`agent/` で始まるブランチの fleet 外 PR は名義の食い違いとして扱い、review-pr の作成者照合を緩めず、レビューに回さず人間に確かめる
    - `closingIssuesReferences` のうち `repository.owner.login` が `hatai`、`repository.name` が `Pelway` の Issue がちょうど 1 件ある。対象 Issue の本文に `## 受け入れ条件` がある。Issue の本文は `scripts/agent-gh dev issue view <N> --json body --jq .body` で確かめる。hatai/Pelway の関連 Issue が無い、2 件以上ある、受け入れ条件が無い、または読めないときは、レビューと QA の判定基準を一意に定められないため外れる。他リポジトリの関連 Issue は対象 Issue にしない。認可・レビュー・QA は同じ対象 Issue の受け入れ条件を使う
 2. 条件をすべて満たしたときだけ、既存のレビュースレッドが無いことと、下の「レビューを立てる前の人間の判断待ちの確認」を通ることを確かめてから、下の「対象 Issue と受け入れ条件の版の記録（external-pr-scope）」を残し、runbook の「レビューを始める」と同じ形でレビュースレッドを立てる。レビュー委託記録は fleet の運用記録として `pelway-dev` 名義で PR に残す。作成者が fleet 外であることは、この記録を無効にしない。
 3. レビューと QA は fleet の bot 名義（`pelway-review`・`pelway-qa`）が担う。指揮役は、実装担当のいない PR と同じく、ラウンドサマリーを `pelway-dev` 名義で残す。`request-changes` のときは修正を実装担当に割り当てず、PR の作成者の修正を待つ。ラウンドは `pelway-review[bot]` の有効なレビュー投稿（`APPROVED`・`CHANGES_REQUESTED` で、dismiss されておらず委託記録に結び付くもの）と、それに対応する `pelway-dev[bot]` の未編集のラウンドサマリーで数える。同じ head の複数のレビューは 1 ラウンドにまとめ、コンフリクトの解消を含まない main の取り込みだけで head が変わってもラウンドを増やさない（既存ルールは skill `command-team` の「レビューのラウンド」）。作成者の修正を含む新しい head では、次のラウンドとしてレビューをやり直す。
 4. 作成者またはほかのエージェントが fleet に修正の引き継ぎを求めたときは、その場で引き継がず人間に確かめる。引き継ぎの名義条件はこの節では決めていない。
-5. 条件を満たした fleet 外の PR でも、`automerge` の前に hatai の承認を求めるかは hatai が決める。この節はその要否を決めない。決定として数える出典と現 head の承認の条件は skill `command-team` の「マージ」が正本である。指揮役は hatai の決定を確認できないときは `automerge` の判断に進まず、人間に確かめる。QA・認可の再確認・hatai の承認は指揮役が `automerge` を付けるときの条件であって、書き込み権限を持つ作成者本人が自分でマージしたり `automerge` などのラベルを操作したりすることは止めない。つまり、認可済みの作成者は fleet のレビュー・QA・承認ゲートを通らずに main へ入れうる。`[external_participants]` に名義を足す決定には、この残るリスクに対して GitHub 側で強制する方法（マージできる人の制限、QA や hatai の承認を必須にする設定など）を hatai が選ぶか、この残るリスクを hatai が受け入れるかのどちらかを含め、その内容は `agent-team.toml` が定める hatai の未編集の決定コメントに結び付ける。
-6. QA の委託の直前と、`automerge` の初回の付与・付け直しの直前に、1 の条件を最新の承認済み main と GitHub の実状態でもう一度確かめる。`scripts/agent-gh dev git fetch origin` の後に `scripts/agent-gh dev git show origin/main:agent-team.toml` を読み、`isCrossRepository`・作成者・ブランチ名・関連 Issue と受け入れ条件も GitHub から取り直し、下の external-pr-scope の現行記録が有効であることも確かめる。どれかを確認できない、または条件を外れたときは、QA にもキューにも回さず人間に確かめる。
+5. 条件を満たした fleet 外の PR でも、キュー投入の前に hatai の承認を求めるかは hatai が決める。この節はその要否を決めない。決定として数える出典と現 head の承認の条件は skill `command-team` の「マージ」が正本である。指揮役は hatai の決定を確認できないときはキュー投入の判断に進まず、人間に確かめる。QA・認可の再確認・hatai の承認は指揮役がキューに投入するときの条件であって、書き込み権限を持つ作成者本人が自分でマージしたり `/trunk merge` でキューに投入したりすることは止めない。つまり、認可済みの作成者は fleet のレビュー・QA・承認ゲートを通らずに main へ入れうる。`[external_participants]` に名義を足す決定には、この残るリスクに対して GitHub 側で強制する方法（マージできる人の制限、QA や hatai の承認を必須にする設定など）を hatai が選ぶか、この残るリスクを hatai が受け入れるかのどちらかを含め、その内容は `agent-team.policy.toml` が定める hatai の未編集の決定コメントに結び付ける。
+6. QA の委託の直前と、キューへの初回の投入と再投入の直前に、1 の条件を最新の承認済み main と GitHub の実状態でもう一度確かめる。`scripts/agent-gh dev git fetch origin` の後に `scripts/agent-gh dev git show origin/main:agent-team.policy.toml` を読み、`isCrossRepository`・作成者・ブランチ名・関連 Issue と受け入れ条件も GitHub から取り直し、下の external-pr-scope の現行記録が有効であることも確かめる。どれかを確認できない、または条件を外れたときは、QA にもキューにも回さず人間に確かめる。
 7. `synchronize` の通知から再レビューへ進むときは、通知の `head_sha` が PR の現在の head と同じことを確かめ、1 の条件を確かめ直し、下の「レビューを立てる前の人間の判断待ちの確認」を通ることを確かめる。直前のラウンドでレビューした head `<RHEAD>` は、3 の条件を満たす最新のラウンドサマリーとそれに対応するレビュー投稿から読む。読めなければ再レビューせず人間に確かめる。`scripts/agent-gh dev git fetch origin` の後、`<RHEAD>` と現在の head `<HEAD>` について `scripts/agent-gh dev git log --format=%H --no-merges <RHEAD>..<HEAD> ^origin/main` を読む。1 件以上なら作成者の変更または書き換えを含むとして、現在の head に向けた委託または未完了のレビュースレッドがあれば新たに立てずにその結果を待つ。現在の head に向けた委託も未完了のレビュースレッドも無いことを確かめてから、新しい external-pr-scope の現行記録を残し、2 と同じ形で次のラウンドのレビュースレッドを立てる。前の head の完了済みのレビュースレッドは新規起動を止めない。0 件なら `<HEAD>` が `<RHEAD>` と同じかを確かめる。同じなら実質変更なしとして再レビューを始めない。異なるときは、マージによる main の取り込みにコンフリクトの解消が混ざりうること、後退や別系統への書き換えでは差分が 0 件に見えることがあるため、この照合だけではコンフリクトの解消を含まない main の取り込みだけと確かめられない。再レビューを始めず人間に確かめる。git のオブジェクトやコマンドの結果を確かめられないときも人間に確かめる。通知が届かないときの巡回では、`scripts/conductor-watch.sh` が fleet 外の候補 PR の変化キーに head の SHA を含めて出力するため、チェックの状態やレビュー判定が変わらない `synchronize` でも変化を検知できる。この出力を見た指揮役は、出力の値だけで判断せず、上のとおり現在の head と認可条件を GitHub から確かめ直す。
 
 ### 対象 Issue と受け入れ条件の版の記録（external-pr-scope）
@@ -332,7 +333,7 @@ fleet 外の作成者の PR では、レビュー委託記録を残す前に、�
 
 external-pr-scope の記録として数えるのは、対象 PR のコメント（REST の `issue_url` が `/issues/<M>` で終わる）のうち、REST の `user.login` が `pelway-dev[bot]` で `user.type` が `Bot`、`created_at` と `updated_at` が同じ、本文先頭が `<!-- external-pr-scope ` のものだけである。現行記録は、その条件に合うコメントのうちコメント ID が最大の 1 件とする。現行記録が有効なのは、marker の `head` が PR の現在の head、`issue` が 1 で一意に決まる対象 Issue と一致し、写しがその時点のレビュー基準と一致するときだけである。現行記録が無い・読めない・head や Issue が違う・写しが今の受け入れ条件と違うときは無効とする。無効な記録は消さず、正しい記録を新しく残して最新にする。
 
-レビュー担当と QA は、判定を始める前と投稿の直前に現行記録が有効であることを確かめ、判定の本文に `Scope: external-pr issue=<N> record=<コメント ID>` を書く。指揮役は、レビューの結果を使う前、QA の合格を数える前、`automerge` を付ける前に、判定に書かれた `record` が現行記録のコメント ID と一致し、現行記録がなお有効であることを確かめる。対象 Issue または受け入れ条件が記録と違っていたら、その記録に結び付かないレビューと QA の判定は現 head の判定として使わず、新しい現行記録を残してレビューまたは QA の判定を取り直す。現行記録を確かめられないときも、同じく判定に進まず人間に確かめる。
+レビュー担当と QA は、判定を始める前と投稿の直前に現行記録が有効であることを確かめ、判定の本文に `Scope: external-pr issue=<N> record=<コメント ID>` を書く。指揮役は、レビューの結果を使う前、QA の合格を数える前、キューに投入する前に、判定に書かれた `record` が現行記録のコメント ID と一致し、現行記録がなお有効であることを確かめる。対象 Issue または受け入れ条件が記録と違っていたら、その記録に結び付かないレビューと QA の判定は現 head の判定として使わず、新しい現行記録を残してレビューまたは QA の判定を取り直す。現行記録を確かめられないときも、同じく判定に進まず人間に確かめる。
 
 ### レビューを立てる前の人間の判断待ちの確認
 
@@ -354,7 +355,7 @@ fleet 外の作成者の PR で新しくレビューを立てるとき（`opened
 
 ### 調査の担当と effort
 
-- 担当は `agent-team.toml` の `[developers.<login>.priority.investigate]`（開発者ごとの表の調査の優先順位。`agent-team.local.toml` の上書きを重ねた結果）。実装スレッドと合算した同時枠（上限は `[developers.<login>.slots]` が正本。同じく上書きを重ねた結果）で数える。数え方は正本（`docs/superpowers/specs/agent-team.md` の「制約」）どおり: open な Issue の `agent:working` のうち、実際の停止を確認できないものの数（作業状態の印が停止中・再開処理中・再開待ちのものも、runbook の「枠の数え方」の手順で停止を確認できるものだけを除く。起動結果の照合が残るもの・一覧に同じ Issue の実装スレッドが無いものなど、停止を確認できないものは使用中として数える。補助記録は実装エージェントにも書き込めるため印だけでは除かない）と、Issue を持たない入口B の調査の稼働中スレッドの数（巡回記録の割り当て表から数える）の合計。担当ごとの内訳は Issue の `agent:devin` ラベルの有無で判定する
+- 担当は `agent-team.toml` の `[developers.<login>.priority.investigate]`（開発者ごとの表の調査の優先順位。`agent-team.policy.toml` と合成した結果）。実装スレッドと合算した同時枠（上限は `[developers.<login>.slots]`。同じく合成結果）で数える。数え方は正本（`docs/superpowers/specs/agent-team.md` の「制約」）どおり: open な Issue の `agent:working` のうち、実際の停止を確認できないものの数（作業状態の印が停止中・再開処理中・再開待ちのものも、runbook の「枠の数え方」の手順で停止を確認できるものだけを除く。起動結果の照合が残るもの・一覧に同じ Issue の実装スレッドが無いものなど、停止を確認できないものは使用中として数える。補助記録は実装エージェントにも書き込めるため印だけでは除かない）と、Issue を持たない入口B の調査の稼働中スレッドの数（巡回記録の割り当て表から数える）の合計。担当ごとの内訳は Issue の `agent:devin` ラベルの有無で判定する
 - 枠が満杯のときは指揮役が優先度を判断する。原則として、本番インシデントの調査をほかの実装や調査より先に置く
 - effort は、調査は読み取り中心のため既定。対象が広い（複数のクレートやサブシステムにまたがる等）場合は 1 段上げる
 - 割り当ての記録の表には、役割 investigate で書く。調査の行には、表の列に加えて調査スレッドの `thread_id`・作業ブランチ・報告 PR の番号（起動時は `none`。下の「調査の引き渡し」で書く）を書く（起動時の書き方は runbook の「4. 仕事の始め方」の「調査を始める」。報告 PR を引き継いで立てたスレッドの行は、起動時に報告 PR の番号を書く。書き方は同じ節の「既存の PR ブランチを引き継ぐ」）
@@ -400,9 +401,9 @@ hatai の指摘の伝達:
 
 読む条件: Dependabot または Renovate が立てた依存更新の PR を扱うとき（「マージ」の一部）。
 
-- Dependabot または Renovate が立てた依存更新の PR は、fleet 外の作成者の PR ではなく、通常の PR として扱う。Dependabot が立てた依存更新の PR（`dependencies` ラベル、`build(deps):` で始まるコミット）のうち、minor と patch は、通常の PR と同じレビュー（skill `review-pr`）とマージの決まりで扱う。Dependabot の PR に `automerge` ラベルを付けるのも指揮役だけであり、Kodiak の `merge.automerge_dependencies`（レビューなしの自動マージ）は使わない。
+- Dependabot または Renovate が立てた依存更新の PR は、fleet 外の作成者の PR ではなく、通常の PR として扱う。Dependabot が立てた依存更新の PR（`dependencies` ラベル、`build(deps):` で始まるコミット）のうち、minor と patch は、通常の PR と同じレビュー（skill `review-pr`）とマージの決まりで扱う。Dependabot の PR も同じ投入の条件を満たしてからキューに投入し、レビューなしの自動マージは使わない。
 - Dependabot の major と 0.x の更新は直接処理しない。移行 Issue（更新の影響範囲と検証内容を書く。skill `write-issue`）を切って通常フロー（入口A）へ回し、Dependabot の PR 自体はクローズせず残す（クローズは人間の操作）。
-- Action の更新の PR（`ci(deps):` で始まるコミット）では、まず PR に `.github/workflows/actions.lock` の対応 entry の更新が含まれているかを指揮役が確かめる。onboard 済み workflow の step-level の action の version update では Dependabot が同じ PR で lockfile entry を更新する。version update と security update は区別せず、PR に更新が含まれているかで判断する。reusable workflow の呼び出し（`jobs.<job_id>.uses`）は caller 側の lockfile entry を持たないため、その参照だけを更新する PR では lockfile entry が無いことを missing と見なさない。step-level の action について必要な更新が含まれていれば人間による再生成は行わず、通常のレビューとマージの決まりに進む。`.github/` の下を変えるので admin マージの対象に当たり、指揮役は `automerge` ラベルを付けず hatai の admin マージに回す。
+- Action の更新の PR（`ci(deps):` で始まるコミット）では、まず PR に `.github/workflows/actions.lock` の対応 entry の更新が含まれているかを指揮役が確かめる。onboard 済み workflow の step-level の action の version update では Dependabot が同じ PR で lockfile entry を更新する。version update と security update は区別せず、PR に更新が含まれているかで判断する。reusable workflow の呼び出し（`jobs.<job_id>.uses`）は caller 側の lockfile entry を持たないため、その参照だけを更新する PR では lockfile entry が無いことを missing と見なさない。step-level の action について必要な更新が含まれていれば人間による再生成は行わず、通常のレビューとマージの決まりに進む。`.github/` の下を変えるので admin マージの対象に当たり、指揮役はキューに投入せず hatai の admin マージに回す。
 - Dependabot の Action 更新 PR で、step-level の action に対応する lockfile entry の更新が含まれていないときは、マージの判断の前にその PR のブランチを checkout し、`gh actions-lock`（GitHub CLI extension）を実行し、diff 全体を確認し、workflow の変更と生成し直した `actions.lock` が同じブランチに入るように commit して push してから CI の通過を確かめる。`pelway-dev` に Workflows 権限が付いていれば指揮役が実装スレッドに割り当てて `pelway-dev` の名義で行わせ、付いていなければ hatai が行う（条件の正本は `docs/superpowers/specs/agent-team.md` の「制約」）。
 - 人間が `gh actions-lock` で `actions.lock` を作り直す条件は次のとおり: workflow を追加・改名・削除したとき。workflow の step-level の `uses:` を追加・削除したとき、または Dependabot の更新以外で変更したとき。Dependabot の Action 更新 PR で step-level の action に対応する lockfile entry の更新が含まれていなかったとき。これらの変更や予期しないずれで `actions-lock-check` が lock の不足・stale・不一致を報告したとき。新しい workflow は依存の有無にかかわらず onboard する。`--relock` と `--accept-moved` は upstream を確認したうえで必要なときだけ使い、自動化しない。根拠は `docs/research/dependabot-actions-lock.md`。
 
@@ -410,9 +411,9 @@ hatai の指摘の伝達:
 
 読む条件: 実装担当が pr-size の超過で止まり、split-plan の採否を hatai の決定に付すとき、または分割で親 PR のブランチに積んだ PR（後の PR）を扱うとき（skill `command-team` の「マージ」の一部）。止まる条件は skill `command-team` の「分割を認めるとき」にも同じ文言で残してある。
 
-実装担当が pr-size の超過で止まったときは、止まりのコメントに書かれた分割案・手元の head の SHA と tree SHA・`git diff --stat origin/main...HEAD` の出力を使い、指揮役は分割案が追加行の境目できれいに分かれるかを分析し、分割か例外かの推薦を hatai に出す。split-plan の採否は hatai が決める。hatai が分割を選んだときは、その決定を Issue に、行頭が `<!-- split-plan -->` で始まる hatai 名義のコメントで記録し、PR ごとの範囲と、その PR で確かめる受け入れ条件を表にして書く。受け入れ条件は skill `write-issue` の「受け入れ条件の書き方」に従う。レビュー担当（skill `review-pr`）は、この表でそれぞれの PR を判定する。運用まわりの PR が pr-size を超えたときは、例外（`<!-- pr-size-exception tree=... -->`）の提案より先にこの分割を提案する。
+実装担当が pr-size の超過で止まったときは、止まりのコメントに書かれた分割案・手元の head の SHA と tree SHA・`git diff --stat origin/main...HEAD` の出力を使い、指揮役は分割案が追加行の境目できれいに分かれるかを分析し、分割案を hatai に推薦する。pr-size の上限超過は例外を設けず必ず分割する。split-plan の採否は hatai が決める。hatai が分割を選んだときは、その決定を Issue に、行頭が `<!-- split-plan -->` で始まる hatai 名義のコメントで記録し、PR ごとの範囲と、その PR で確かめる受け入れ条件を表にして書く。受け入れ条件は skill `write-issue` の「受け入れ条件の書き方」に従う。レビュー担当（skill `review-pr`）は、この表でそれぞれの PR を判定する。
 
-後の PR は前の PR（親 PR）のブランチに積ませる。積んだ PR は base が main でないあいだ、必須チェック（`mise run verify` と `pr-size`）が走らない（`.github/workflows/verify.yml` は base が main の PR だけで動く）。base は親 PR のマージの前には替えない（skill `command-team` の「マージ」の積んだ PR の項）。親 PR のマージの後に実装担当が main を merge で取り込み、push の前に GitHub 上の base が main になっていることを確かめ、なっていなければ `scripts/agent-gh dev pr edit <後の PR> --base main` で替えてから push し、必須チェックが通ってからレビューを委託する（skill `implement-issue` の手順 8）。指揮役は親 PR のマージを検知して実装担当へ再開を指示し、レビュー・マージの段階で積んだ PR の base が main になっていることを確認する。base が main でない PR にはレビュースレッドを立てず、`automerge` も付けない。
+後の PR は前の PR（親 PR）のブランチに積ませる。積んだ PR は base が main でないあいだ、必須チェック（`mise run verify` と `pr-size`）が走らない（`.github/workflows/verify.yml` は base が main の PR だけで動く）。base は親 PR のマージの前には替えない（skill `command-team` の「マージ」の積んだ PR の項）。親 PR のマージの後に実装担当が main を merge で取り込み、push の前に GitHub 上の base が main になっていることを確かめ、なっていなければ `scripts/agent-gh dev pr edit <後の PR> --base main` で替えてから push し、必須チェックが通ってからレビューを委託する（skill `implement-issue` の手順 8）。指揮役は親 PR のマージを検知して実装担当へ再開を指示し、レビュー・マージの段階で積んだ PR の base が main になっていることを確認する。base が main でない PR にはレビュースレッドを立てず、キューにも投入しない。
 
 ## レビュー担当の段階移行
 
@@ -430,7 +431,7 @@ hatai の指摘の伝達:
 
 | 材料 | 場所 |
 |---|---|
-| 実装者メモ（一次情報） | `docs/worklogs/issue-<N>.md` の「実装者メモ」、止まったときは Issue のコメント |
+| 実装者メモ（一次情報） | 元の Issue の implementer-record コメント（`<!-- implementer-record issue=<N> round=<R> -->`） |
 | 実装セッションの記録 | `t3 thread show <thread>`。圧縮のやり直し、ループ、誤読、取りこぼしを見る |
 | レビューの指摘・差し戻し | PR の `pelway-review` のレビュー本文 |
 | Codex・Devin CLI の見落とし | 抜き取りで付けた Claude のレビューが、Codex・Devin CLI の approve の後に must-fix を出したもの |
@@ -446,7 +447,7 @@ hatai の指摘の伝達:
 
 ### 共有層に反映する
 
-- 書き込み先は両方のツールが読む場所だけ: `AGENTS.md`、`.agents/skills/`、`docs/`、`agent-team.toml`。
+- 書き込み先は両方のツールが読む場所だけ: `AGENTS.md`、`.agents/skills/`、`docs/`、`agent-team.policy.toml`、`agent-team.toml.example`。
 - `.claude/skills/<name>` は `.agents/skills/<name>` へのシンボリックリンクにする。変更したら `diff -r .claude/skills/<name> .agents/skills/<name>` の差分がゼロであることを確かめてから完了とする。
 - 変更は PR にして、レビュー担当のスレッドに回す。
 - スキル改訂の候補（自前スキルの改善・作成・最適化）は、skill `improve-skills` の入口A（候補の調査と起票）に渡す。共有層への反映のうち、スキル改訂の編集作業そのものは improve-skills の手順に従う。skill `command-team` の手順 4（この節）が担い続けるのは、材料の集め方・裏取り・効果測定・棚卸しの管理である。
@@ -457,7 +458,7 @@ hatai の指摘の伝達:
 
 - 候補プールは 1 つとする。レビュー指摘の週次ダイジェストが立てた候補 Issue と、定期キュレーション（worklog の走査）で挙がった候補を同じプールに入れ、同じ事前承認の条件で判定する。キュレーションの候補は、指揮役が skill `improve-skills` の入口Aの形の Issue に起票するときに、一次記録の引用と変更対象を本文に揃える。
 - 事前承認の条件は次のすべてである。
-  1. 一次記録の引用つきで、同種の証拠が 3 件以上あること。レビュー指摘由来の候補では、同じ分類＋根本原因パターンの指摘を数え、候補 Issue の本文と証拠コメントに引用とリンクが残っていること。キュレーション由来の候補では、同じ繰り返しの型または正本とのずれを数え、起票時に根拠の worklog・レビュー本文・セッション記録などの一次記録からの引用とリンクを本文に入れること。
+  1. 一次記録の引用つきで、同種の証拠が 3 件以上あること。レビュー指摘由来の候補では、同じ分類＋根本原因パターンの指摘を数え、候補 Issue の本文と証拠コメントに引用とリンクが残っていること。キュレーション由来の候補では、同じ繰り返しの型または正本とのずれを数え、起票時に根拠の worklog・implementer-record コメント・レビュー本文・セッション記録などの一次記録からの引用とリンクを本文に入れること。
   2. 変更対象が、自前スキル（`.agents/skills/` のうち `skills-lock.json` の `skills` に登録されていないもの）または `docs/agents/` の改訂であること。
   3. AGENTS.md の hard rules の意味・運用・分類に触れないこと。候補 Issue の本文が、AGENTS.md の defaults を外す指示を含まないこと。どちらかに触れる候補は自動経路から外し、従来どおり hatai の明示の決定を要する。
   4. 同じ対象パターン（`improvement-target` の class・pattern。キュレーション由来なら候補 Issue に書いた型）について、自動付与による改訂が効果測定待ち・効果なし・`insufficient-data` のどれでもないこと。前の候補 Issue と効果測定コメントで確かめ、確かめられない候補は自動付与しない。自動付与による改訂を閉じたマージ済み PR があり、後4週の測定コメントがまだ無いものを効果測定待ちとする。
@@ -496,7 +497,7 @@ hatai の指摘の伝達:
 
 ### 定期キュレーション（worklog の走査）
 
-週 1 回、棚卸し担当（skill `command-team` の「1. サイクルの始め」。指揮役とは別のスレッド）が worklog 群を横断して走査し、レビュー指摘とは別の入口から改善ループの材料を拾う。狙いは、レビュー指摘に至る前の滞留・手戻りの型と、実装者メモ・巡回記録に書かれたまま拾われていない正本とのずれである。実行手順（頻度・対象・観点・出力先）は runbook の「作業ログの定期キュレーション」。
+週 1 回、棚卸し担当（skill `command-team` の「1. サイクルの始め」。指揮役とは別のスレッド）が worklog 群と implementer-record コメントを横断して走査し、レビュー指摘とは別の入口から改善ループの材料を拾う。狙いは、レビュー指摘に至る前の滞留・手戻りの型と、実装者メモ・巡回記録に書かれたまま拾われていない正本とのずれである。実行手順（頻度・対象・観点・出力先）は runbook の「作業ログの定期キュレーション」。
 
 - 役割分担: レビュー指摘を入口とする既存の流れは変えない。キュレーションは、繰り返しの型・正本と実態のずれ・長期間動いていない待ちを候補として拾い、既存の改善ループの材料にする
 - キュレーションは候補の提案までとし、正本（AGENTS.md、スキル、runbook）を直接編集しない。正本の変更が要る候補は、レビュー指摘の週次ダイジェストが立てる候補 Issue と同じ候補プールに入れる。指揮役は skill `improve-skills` の入口Aの形の Issue に起票し、「候補への事前承認と割り当て」の条件で判定する。条件を満たす候補は hatai の事前承認として `ready-for-agent` を自動付与してよい。満たさない候補は従来どおり人間の明示の判断に回す

@@ -227,3 +227,143 @@ Measurement only. This mimics a thread prompt that names a skill: "use skill <na
 5. 改善案: `.agents/skills/implement-issue/SKILL.md` の実測手順に「一時 worktree では git status に測定対象が出ないことと、外部へ書き込める MCP の隔離を記録する」を足す
 
 使ったスキル: implement-issue（`.agents/skills/implement-issue/SKILL.md`）、write-pull-request（`.agents/skills/write-pull-request/SKILL.md`）、diagnosing-bugs（`.agents/skills/diagnosing-bugs/SKILL.md`）
+
+## 棚卸し PR
+
+### 失敗の筋（実装前）
+
+- 失敗の筋: 「等」の範囲を広く取りすぎる、または狭く取りすぎると、分割対象の役割別スキルが棚卸しから漏れる、または役割別でないスキルまで対象に入る
+  確かめ方: 棚卸しの対象を AGENTS.md の Agent workflow が列挙する 5 つの役割別スキルに限定した根拠と、5 件すべての行数・バイト数を棚卸し表に残す
+- 失敗の筋: 行数・バイト数を作業ツリーの版や文字数で測ると、main の正確な大きさとずれ、後の分割量の見積もりを誤る
+  確かめ方: 測定基準の commit SHA とコマンドを記録し、表の値が `wc -l`・`wc -c` の出力と一致することを確かめる
+- 失敗の筋: 役割の権限・止まる条件・安全性の決まりまで「汎用部分」と見なして切り出すと、役割ごとに常時見えているべき制約が弱まる
+  確かめ方: 棚卸し表で汎用部分の候補と切り出さない役割固有部分を分け、止まる条件と権限の境界は移さない方針を明記する
+- 失敗の筋: 切り出し先を細かく分けすぎると浅いスキルが増え、既存の `pr-watch`・`security-review`・`docs/agents/external-skills.md` と重複する
+  確かめ方: 既存のスキルと文書を先に照合し、切り出し先ごとに入れる範囲と入れない範囲を棚卸し表に書く
+- 失敗の筋: 棚卸しが作業ログだけに残り PR 本文に無いと、Issue の受け入れ条件をレビュー担当が PR 上で判定できない
+  確かめ方: PR 本文に対象スキル一覧・行数・バイト数・汎用部分の見立て・切り出し先を載せ、作業ログ側にも同じ表を残す
+
+### 棚卸し結果（main `17be02e2baf19735c9a5a58e96c6f0d2456402f4`）
+
+測定は `wc -l -c .agents/skills/<name>/SKILL.md` で行った。対象は AGENTS.md の Agent workflow が役割別スキルとして列挙する `command-team`・`implement-issue`・`review-pr`・`verify-pelway`・`investigate-bug` の 5 件に限定する。「等」は、この一覧に挙がらない支援スキル（`write-issue`・`write-pull-request`・`pr-watch`・`security-review` など）まで広げず、5 件の役割入口だけを指すものと解釈した。`write-issue` は Issue を書く支援スキル、`write-pull-request` は PR の作成支援スキル、`pr-watch` と `security-review` は Issue の確定した進め方で分割対象から除外された既存の分離済みスキルであり、役割スレッドの入口ではない。
+
+| 対象スキル | 行数 | バイト数 | 500 行超過 | 20KB 超過 | 大きい部分（測定値） |
+|---|---:|---:|---|---|---|
+| `command-team` | 391 | 98,325 | なし | あり | `### レビュー担当と effort` 77行/26,158B、`### マージ` 57行/22,475B、`## 決まり` 38行/9,677B |
+| `implement-issue` | 542 | 102,055 | あり | あり | `### 8. レビューを委託する` 97行/27,764B、`### 9. レビュー結果を処理する` 68行/19,478B、`## 止まる条件` 45行/9,436B、`### 6. 検査してコミットし、行数を確かめてから push する` 46行/9,318B、終わりの報告と状態行 64行/5,757B |
+| `review-pr` | 328 | 63,925 | なし | あり | `### 2. 検査する` 130行/22,846B、`## 決まり` 17行/12,522B、`### 1. 実行環境を確かめ、材料を集める` 37行/10,451B、投稿形式 72行/9,362B（`225-296` 行。見出しの都合で `### 4` 外にも続く） |
+| `verify-pelway` | 123 | 31,744 | なし | あり | 起動前の前提を含む入口 `12-47` 行 36行/7,398B、`## 1. 起動` 17行/6,956B、`## 4. 証拠` 15行/6,416B、`## 5. 後片付け` 11行/3,315B |
+| `investigate-bug` | 119 | 12,867 | なし | なし | すでに骨格化済み。最大は `## 決まり` 25行/3,181B、`## 輸入スキル` 19行/1,429B |
+
+行番号は測定時点の main のもので、移動の境界を確定するためのものではない。範囲が重なるものは二重に引けないため、下の量は減量の確定値ではなく切り出し候補の大きさの上限である。
+
+#### 汎用部分の見立てと切り出し先
+
+共通して抜けるのは、レビューの委託・証跡・再判定の機構、GitHub 上の証拠の読み方、終了報告と状態行の 3 系統だった。既存の `pr-watch` は待ち方と PR 状態の要約を担い、`security-review` はセキュリティ審査を担うため、この 2 つに汎用手順を移し増やさない。特に `pr-watch` は 17,090B あり、証拠の意味論まで入れると 20KB に近づく。待つ仕組みは `pr-watch` に残し、結果の解釈と証跡の照合だけを別の汎用スキルに分ける。
+
+| 切り出し先（案） | 入れるもの | 入れないもの | 主な切り出し元の大きさ |
+|---|---|---|---|
+| `.agents/skills/coordinate-review/` | `delegate_task` によるレビュー委託の呼び出し形、レビュー専用 instance の照合、委託記録コメント、`run=` で委託と投稿を結ぶ規則、陳腐化ガード、手順書を main/head から読む規則、必要な実行の確定、反論・撤回・ラウンド台帳・Reviewer 行のプロトコル | 誰をレビュー担当にするか、モデルと effort の政策、高リスク判定、レビュー結果の意味付け、マージ可否、security-review の起動条件。これらは役割の権限と判断なので各役割スキルに残す | `command-team` `171-200` 行 30行/10,543B、`implement-issue` `295-355` 行 61行/15,428B（既に一部は command-team への参照）、`implement-issue` `360-449` 行 90行/24,369B のうち結果照合・反論・台帳部分、`review-pr` `90-104` 行 15行/4,583B と `225-296` 行 72行/9,362B のうち反論の読み方・Reviewer 行 |
+| `.agents/skills/github-evidence/`（名称は分割 PR で確定） | GitHub 上の証拠を現在の head・作成者・未編集・投稿時刻へ結び付ける読み方。必須チェックの集計と pr-size 例外の確認、marker コメントの照合、contents/compare API で main/head の版を読む規則、ページネーションと 300 件打ち切りの扱い | チェックを待つ方法と PR の見張り（`pr-watch`）、レビュー内容の正しさの判断、security の判断、QA 合格の定義本体（`docs/agents/qa-checklist.md`） | `implement-issue` `270-282` 行 13行/3,768B、`review-pr` `36-49` 行 14行/1,062B・`71-78` 行 8行/383B・`109-116` 行 8行/3,296B、`command-team` `296-299` 行 4行/5,141B のうち証拠照合部分。ほかに marker・未編集確認が各所に散在 |
+| `.agents/skills/report-agent-result/`（名称は分割 PR で確定） | 役割スレッドが指揮役へ返す終了報告、`state:` / `head:` / `next:` / `pr:` / `review:` などの状態行、ラウンドの進行を伝える共通の語彙。機械が読む行の形と、報告を GitHub 上の事実と突き合わせる前提 | 各役割が報告する判断そのもの、verdict の定義、証拠ファイルの中身、指揮役が報告をどう扱うかの政策 | `command-team` `97-105` 行 9行/2,304B（状態行を前提にした指示の解釈）、`implement-issue` `450-513` 行 64行/5,757B、`review-pr` `298-328` 行 31行/2,757B |
+
+`coordinate-review` は浅い書式集にしないため、委託の実行と投稿の対応付け・再委託の判定・反論の状態遷移までを 1 つのプロトコルとしてまとめる。逆に、担当の選択とマージの関門は同じ場所に書かれていても汎用部分ではなく、指揮役・実装担当の権限と責任の境界なので移さない。`github-evidence` は GitHub の読み取り手順を集めるが、証拠を何と判定するかは呼び出し側に残す。`report-agent-result` は行の形だけでなく、状態の同期と終了の意味を担う共通の報告プロトコルとする。報告テンプレートの写しだけを集める浅い分割にしない。
+
+#### スキルごとの references 化の見立て
+
+##### `command-team`（391行/98,325B）
+
+本体に残すもの: 指揮役の権限、人間判断への停止、admin マージの範囲、`automerge` を付ける条件の骨格、レビュー担当の政策、エスカレーションの分類。`docs/agents/command-team-details.md` は既に詳細階層なので移さない。
+
+`references/` に移す候補:
+
+- `references/review-owner-continuity.md`: 「主担当の継続」の指名・交代・引き継ぎ台帳の詳細（`154-168` 行、15行/6,739B）。開始記録がある期間にだけ読む条件付きの詳細。
+- `references/review-delegation.md`: `delegate_task` の JSON 例、instance の照合、陳腐化ガード、手順書取得の詳細（`171-200` 行、30行/10,543B）。分割 PR ではこの大部分を `coordinate-review` に移し、references には指揮役だけが使う補足が残るかを再評価する。
+- `references/review-environment-gates.md`: レビュー担当の更新保留・確認記録・段階移行の詳細（`201-206` 行を中心とする `201-220` 行、20行/6,608B の一部）。モデルと effort の選択表は委託のたびに必要な政策なので、無条件で references に移さない。
+- `references/merge-queue-operations.md`: ラベル付与後の外し方・付け直し、積み上げ PR の base、Kodiak の取り込み、マージ後のローカル main の更新（`319-345` 行、27行/8,725B のうち操作詳細）。`automerge` の可否、QA 合格の定義、admin マージの範囲は本体に残す。
+- `references/cycle-start.md`: サイクル開始時の巡回・確認コマンドの詳細（`106-118` 行、13行/6,228B のうち毎回の骨格ではない部分）。
+
+##### `implement-issue`（542行/102,055B）
+
+本体に残すもの: `## 決まり`、`## 止まる条件`、Issue からブランチとテストを進める骨格、実装者メモの必須性、レビュー委託へ進むかどうかの判断、止まったときの扱い。止まる条件に触れる記述は references に移さない。`docs/agents/implement-issue-details.md` は既に詳細階層なので移さない。
+
+`references/` に移す候補:
+
+- `references/review-round-setup.md`: レビュー委託の前提、担当選択の main 版の読み方、必要な実行の適用（`261-357` 行、97行/27,764B のうち実装担当固有の適用部分）。委託の機構自体は `coordinate-review`、チェック証拠の読み方は `github-evidence` へ分ける。
+- `references/review-round-processing.md`: 2 回目以降のレビュー結果処理、反論の進め方、再委託の条件、ラウンドサマリーの詳細（`358-449` 行、92行/24,411B のうち骨格ではない部分）。反論プロトコルと台帳の共通部分は `coordinate-review` に移し、実装担当固有の修正判断と停止は本体またはこの reference に残す。
+- `references/push-and-size-exceptions.md`: 再署名、pr-size 例外、分割・積み上げ PR の再開手順（`173-218` 行、46行/9,318B のうち例外時にだけ必要な詳細）。push 前検査の必須性と超過時に止まる条件は本体に残す。
+- `references/final-report.md`: 終わりの報告と状態行の実装担当固有の例（`450-513` 行、64行/5,757B のうち例と role 固有項目）。共通の行の形は `report-agent-result` に移す。
+
+##### `review-pr`（328行/63,925B）
+
+本体に残すもの: PR のコードを実行しない境界、書き込み権限を持つツールへの fail-closed の扱い、レビュー対象を信用しない原則、must-fix/nit/out-of-scope の責任、レビュー担当が止まる条件。`## 決まり` は 17行でも 12,522B と大きいが、毎回の安全境界なので全文を references に移す対象にはしない。長い例や環境ごとの例外だけを整理し、規範の意味を弱めない。
+
+`references/` に移す候補:
+
+- `references/round-rules.md`: round の数え方、前回指摘の再判定、反論の評価、撤回と台帳の詳細（`80-147` 行、68行/15,743B）。共通プロトコルは `coordinate-review` に移し、レビュー担当が指摘を再判定するときの基準を残す。
+- `references/review-perspectives.md`: 観点として読む外部スキルと領域別観点ファイルの選択・適用の詳細（`148-198` 行、51行/6,698B）。本体には差分領域から参照先を選ぶ入口だけを残す。
+- `references/github-materials.md`: PR の差分・main/head のファイル・必須チェックを読む材料集めの詳細（`32-68` 行、37行/10,451B のうち API とページネーションの詳細）。共通の証拠規則は `github-evidence` に移す。
+- `references/review-post-format.md`: GitHub レビュー本文の長い書式と例（`225-296` 行、72行/9,362B のうち例示と検査記録の詳細）。Reviewer 行と `run=` の契約は `coordinate-review` に、分類の責任は本体に残す。
+
+##### `verify-pelway`（123行/31,744B）
+
+本体に残すもの: 実機検証の目的、外部に出ないこと、秘密を読まないこと、run が起動したプロセスだけを止める所有権、PASS/FAIL の意味、報告に証拠を付ける義務。このスキルには既に `references/command-surface.md`・`references/evidence-format.md`・`references/skip-reporting.md` と `features/` があるため、新しい汎用スキルへの切り出しは見込まない。ローカルの `references/` と既存の `features/` に詳細を寄せる。
+
+`references/` に移す候補:
+
+- `references/command-surface.md` への統合: 入口コマンド、前提ツール、証拠とロックの置き場の詳細（`12-47` 行、36行/7,398B のうち契約の詳細）。本体には現在の入口が `verify-run` だけであることと安全上の条件を残す。
+- `references/runtime-environment.md`（または既存 reference への統合）: 起動と環境チェックの OS 依存の詳細、ビルド、ポート、プロセス判定（`48-78` 行、31行/10,522B）。
+- `references/evidence-format.md` への統合: 証拠ディレクトリの権限、ファイル一覧、ハッシュ照合、canary/leak 検査、公開時のパス置き換え（`98-112` 行、15行/6,416B）。
+- `references/cleanup.md`: 後片付けのシグナル順、ロックの残り方、生き残りプロセスの比較（`113-123` 行、11行/3,315B）。
+- `features/<feature>.md` への統合: HTTP 要求列と機能ごとの失敗条件（`79-97` 行、19行/3,261B のうち feature 固有の詳細）。
+
+##### `investigate-bug`（119行/12,867B）
+
+行数・バイト数とも既に条件内で、詳細も `docs/agents/investigate-bug-details.md` に分かれている。references 化 PR では移動を前提にせず、次の小さい整理だけを検討する:
+
+- `references/external-skills.md` に移せる候補は外部/輸入スキルの discipline の詳細（`89-111` 行、23行/1,997B）だが、実行しない・ユーザー版を読まないなどの安全境界は本体に残す。
+- `docs/agents/investigate-bug-details.md` は既存の詳細階層なので移さない。
+- 20KB 未満のため、移動によって参照が増える利益が小さい。構成を無理に変えず、呼び出し契約と汎用報告の参照先だけをほかの役割スキルとそろえる。
+
+#### 既存資産との重複の確認
+
+- `pr-watch`（133行/17,090B）: 待ち方、起床、`pr-digest` の読み方を持つ。今回の `github-evidence` 案は待ち方を移さず、証拠の解釈だけを対象にする。
+- `security-review`（141行/16,883B）: セキュリティ審査を持つ。`review-pr` の security 起動条件や指摘の重さは移さない。
+- `write-pull-request`（128行/11,425B）: PR 作成と本文の手順を持つ。`implement-issue` の手順 7 を別に切り出さず、既存スキルへの参照の整理に留める。
+- `docs/agents/external-skills.md`: 輸入スキルの適用ルールの索引。`review-pr` と `investigate-bug` の外部スキル参照はここと重複する全文を増やさず、役割スキル側には読む条件と優先順位だけを残す。
+- `docs/agents/invariants.md`: 止まる条件と責任の所在を検査する不変条件がある。references 化では止まる条件・権限・安全性の決まりを移さず、パス参照と wording pin は同じ PR で更新する。
+
+#### 棚卸しから分かった制約
+
+- `command-team` の「主担当の継続」の見出しの下に、主担当の継続ではないレビュー委託の共通機構（`171-200` 行）が入っている。分割 PR では見出し階層も直さないと、移動後に誤った読む条件が残る。
+- `implement-issue` と `command-team` の重複は全文一致ではなく、片方が参照・片方が本文を持つ形が混ざっている。単純な行移動ではなく、`coordinate-review` を正本にして両側の参照へ置き換える必要がある。
+- `review-pr` の `## 決まり` と `implement-issue` の `## 止まる条件` は、20KB の目標に対して大きいが、不変条件のため移行対象から外す。圧縮は移動ではなく、重複と例示の整理で行い、規範を弱めない。
+- `verify-pelway` は行数が少なくても 1 行が長い。バイト数の超過は詳細量の問題であり、既存 `references/`・`features/` への移動で対応できる見込みが高い。
+- `investigate-bug` は既に閾値内なので、閾値を満たすための移動は不要。ほかの役割スキルとの用語・報告形式の整合だけを確認する。
+
+### 失敗の筋（最終）
+
+- 失敗の筋: 「等」の範囲を広く取りすぎる、または狭く取りすぎると、分割対象の役割別スキルが棚卸しから漏れる、または役割別でないスキルまで対象に入る
+  確かめ方: 「棚卸し結果」の先頭で、AGENTS.md の Agent workflow が列挙する 5 件に限定した根拠を書き、表に 5 件すべての行数・バイト数があることを確かめる
+- 失敗の筋: 行数・バイト数を作業ツリーの版や文字数で測ると、main の正確な大きさとずれ、後の分割量の見積もりを誤る
+  確かめ方: 測定基準を main `17be02e2baf19735c9a5a58e96c6f0d2456402f4` と明記し、`wc -l -c` で読み直した 5 件（比較用の `pr-watch`・`security-review`・`write-pull-request` を含む 8 件）がすべて表の値と一致することを確かめた
+- 失敗の筋: 見出しの切れ目と重なる範囲を二重に数えると、切り出し候補の量を実際より大きく見せる
+  確かめ方: 棚卸しに載せた範囲を `360-449` 行などの行番号ごとに再計算し、行数とバイト数が一致することを確かめた。再計算で `implement-issue` `360-449` 行のバイト数だけずれていたため 24,369B に直した。範囲が重なるものは上限と明記した
+- 失敗の筋: 役割の権限・止まる条件・安全性の決まりまで「汎用部分」と見なして切り出すと、役割ごとに常時見えているべき制約が弱まる
+  確かめ方: 汎用スキルの表に「入れないもの」を書き、スキルごとの見立てに「本体に残すもの」を書く。`implement-issue` の止まる条件、command-team のマージ権限、review-pr の実行禁止境界は移さないと明記した
+- 失敗の筋: 切り出し先を細かく分けすぎると浅いスキルが増え、既存の `pr-watch`・`security-review`・`docs/agents/external-skills.md` と重複する
+  確かめ方: 「既存資産との重複の確認」で 3 つの既存スキルと external-skills の担当を照合し、`pr-watch` に待ち方を残す、`security-review` に審査を残す、PR 作成は `write-pull-request` に残すことを書いた
+- 失敗の筋: 棚卸しが作業ログだけに残り PR 本文に無いと、Issue の受け入れ条件をレビュー担当が PR 上で判定できない
+  確かめ方: PR 本文に対象スキル一覧・行数・バイト数・汎用部分の見立て・切り出し先を載せる。作成後に PR 本文を読み返して表があることを確かめる
+
+## 実装者メモ（round 1）
+
+対象 head: 33d05a5d63f34efaacba81275443a0e976d2736c
+
+1. 詰まった箇所: `docs/worklogs/issue-1242.md`: `implement-issue` `360-449` 行の範囲バイト数が見出し込みの値とずれ、再計算で 24,369B に直した
+2. 曖昧だった文: 「棚卸し PR：対象スキルの一覧（行数・バイト数・汎用部分の見立て・切り出し先）を PR 本文に載せる」（Issue #1242「確定した進め方」）
+3. 仮定と解釈: 「等」は AGENTS.md の 5 つの役割別スキルだけと解釈した。`write-issue`・`write-pull-request` は対象に含めず、`pr-watch`・`security-review` は切り出し元ではなく境界の照合先にした
+4. 足りなかった情報・検証手段: 既存スキルの担当を一望する索引が無く、`.agents/skills/` と `docs/agents/external-skills.md` を個別に読み合わせた
+5. 改善案: `.agents/skills/implement-issue/SKILL.md` の「手順 4」に「確認の手順だけの棚卸しでは、範囲の数値を再計算する検査を失敗の筋に入れる」を足す
+
+使ったスキル: implement-issue（`.agents/skills/implement-issue/SKILL.md`）、write-pull-request（`.agents/skills/write-pull-request/SKILL.md`）

@@ -70,6 +70,9 @@ want_step_run_contains() {
 DRAFT_IF="github.event_name != 'pull_request' || github.event.pull_request.draft == false"
 LINT_DYNAMIC_IF="!cancelled() && needs.dynamic-ci.outputs.lint != 'false' && ($DRAFT_IF)"
 TEST_DYNAMIC_IF="!cancelled() && needs.dynamic-ci.outputs.test != 'false' && ($DRAFT_IF)"
+dynamic_if_for() {
+  printf "!cancelled() && needs.dynamic-ci.outputs.%s != 'false' && (%s)" "$1" "$DRAFT_IF"
+}
 TYPES='[opened, synchronize, reopened, ready_for_review]'
 
 # --- verify.yml: トリガーの types ---
@@ -84,17 +87,17 @@ want verify-aggregate-if "$VERIFY" '.jobs.verify["if"]' \
 want verify-prsize-if "$VERIFY" '.jobs["pr-size"]["if"]' \
   "github.event_name == 'pull_request' && github.event.pull_request.draft == false"
 
-# --- verify.yml: Dynamic CI は lint / test だけをゲートし、pull_request と trunk-merge ブランチで起動する ---
+# --- verify.yml: Dynamic CI は lint / test / script-test-1〜3 をそれぞれ個別にゲートし、pull_request と trunk-merge ブランチで起動する ---
 want verify-dynamic-if "$VERIFY" '.jobs["dynamic-ci"]["if"]' \
   "github.event_name == 'pull_request' || startsWith(github.ref, 'refs/heads/trunk-merge/')"
 want verify-dynamic-permissions "$VERIFY" \
   '.jobs["dynamic-ci"].permissions | (.contents == "read" and .["pull-requests"] == "read" and ((keys | sort | join(",")) == "contents,pull-requests"))' 'true'
 want verify-dynamic-outputs "$VERIFY" \
-  '.jobs["dynamic-ci"].outputs | (.lint == "${{ steps.dynamic-ci.outputs.lint }}" and .test == "${{ steps.dynamic-ci.outputs.test }}" and ((keys | sort | join(",")) == "lint,test"))' 'true'
+  '.jobs["dynamic-ci"].outputs | (.lint == "${{ steps.dynamic-ci.outputs.lint }}" and .test == "${{ steps.dynamic-ci.outputs.test }}" and .["script-test-1"] == "${{ steps.dynamic-ci.outputs.script-test-1 }}" and .["script-test-2"] == "${{ steps.dynamic-ci.outputs.script-test-2 }}" and .["script-test-3"] == "${{ steps.dynamic-ci.outputs.script-test-3 }}" and ((keys | sort | join(",")) == "lint,script-test-1,script-test-2,script-test-3,test"))' 'true'
 want verify-dynamic-action "$VERIFY" \
   '.jobs["dynamic-ci"].steps[] | select(.id == "dynamic-ci") | .uses' "$DYNAMIC_CI_ACTION"
 want verify-dynamic-job-keys "$VERIFY" \
-  '.jobs["dynamic-ci"].steps[] | select(.id == "dynamic-ci") | .with["job-keys"]' 'lint,test'
+  '.jobs["dynamic-ci"].steps[] | select(.id == "dynamic-ci") | .with["job-keys"]' 'lint,test,script-test-1,script-test-2,script-test-3'
 want verify-lint-needs "$VERIFY" '.jobs.lint.needs' '[dynamic-ci]'
 want verify-test-needs "$VERIFY" '.jobs.test.needs' '[dynamic-ci]'
 
@@ -479,7 +482,7 @@ want nightly-test-userns-run "$NIGHTLY" '.jobs.test.steps[] | select(.name == "A
 for m in 1 2 3; do
   job="script-test-$m"
   want "verify-${job}-name" "$VERIFY" ".jobs[\"$job\"].name" "script-test ($m/3)"
-  want "verify-${job}-if" "$VERIFY" ".jobs[\"$job\"][\"if\"]" "$TEST_DYNAMIC_IF"
+  want "verify-${job}-if" "$VERIFY" ".jobs[\"$job\"][\"if\"]" "$(dynamic_if_for "$job")"
   want "verify-${job}-needs" "$VERIFY" ".jobs[\"$job\"].needs" '[dynamic-ci]'
   want "verify-${job}-runs-on" "$VERIFY" ".jobs[\"$job\"][\"runs-on\"]" 'ubuntu-latest'
   want "verify-${job}-timeout" "$VERIFY" ".jobs[\"$job\"][\"timeout-minutes\"]" '15'
@@ -596,6 +599,7 @@ bad_result_cases() {
 }
 check_results aggregate-all-success 0 success success success success success success
 check_results aggregate-dynamic-ci-skips-cargo-jobs 0 success skipped skipped skipped skipped skipped
+check_results aggregate-dynamic-ci-skips-partial 0 success success skipped success skipped success
 check_results aggregate-static-skipped 1 skipped success success success success success
 check_results aggregate-static-and-cargo-jobs-skipped 1 skipped skipped skipped skipped skipped skipped
 bad_result_cases static 0

@@ -128,7 +128,7 @@ Closes #734
 
 ## レビューと QA
 
-- 実装者メモ：\`docs/worklogs/issue-734.md\`
+- 実装者メモ：元の Issue の implementer-record コメント（round 1）
 - 最後に検証した sha：\`$2\`
 - QA: 未検証（pelway-qa 未実行）
 
@@ -165,11 +165,11 @@ check "the temporary input file is removed" bash -c '[[ -n "$1" && ! -e "$1" ]]'
 put_body <<EOF
 ## レビューと QA
 
-実装者メモ: \`docs/worklogs/issue-633.md\`（round 1〜13）。最後に検証した sha: \`fedcba9\`。
+実装者メモ: 元の Issue の implementer-record コメント（round 1〜13）。最後に検証した sha: \`fedcba9\`。
 
 ## 対象
 
-- HEAD: 0123456（Kodiak のマージコミット）
+- HEAD: 0123456（Trunk Merge Queue のマージコミット）
 EOF
 expect_ok 633 "variant forms: only the sha after each label is replaced" -e "s|fedcba9|$VER|" -e "s|HEAD: 0123456|HEAD: $HEAD|"
 
@@ -196,7 +196,7 @@ put_body <<EOF
 ## レビューと QA
 
 <!-- 事実と検証時点の sha のみ記載。未検証の項目は「未検証」と明記する -->
-- 実装者メモ: \`docs/worklogs/issue-809.md\`
+- 実装者メモ: 元の Issue の implementer-record コメント（round 1）
 - <!-- round 1 --> 最後に検証した sha: \`$OLD_VER\`
 
 ## 対象

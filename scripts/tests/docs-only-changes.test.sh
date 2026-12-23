@@ -22,7 +22,7 @@ check_classify() {
 
 check_classify docs_only_true true \
   docs/agents/implement-issue-details.md \
-  docs/worklogs/issue-1038.md \
+  docs/worklogs/2026-12-20-inventory.md \
   .agents/skills/implement-issue/SKILL.md \
   AGENTS.md \
   CLAUDE.md \

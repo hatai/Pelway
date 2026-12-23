@@ -28,5 +28,6 @@ v0.7の技術選定を、既存のOSSと競合の構成と比べた調査です�
 | [Slint と Tauri＋React のクライアント比較](slint-tauri-client-measurements.md) | Slint 1.18.1 と Tauri を比較した過去の測定記録。読み上げ時の ListView の重さ（#3867）、可変高の仮想リスト、#10861 の再現可否、wry の Linux のインライン変換、型生成（ts-rs/specta）、wasm-opt の WASM サイズ |
 | [Pelway デスクトップの検証駆動面の調査](verify-pelway-driving.md) | Electron/CDP での起動・入力・DOM 観測・スクリーンショット取得の実測、Playwright Electron・wdio-electron-service・Electron Stagewright・OS レベル自動化・API 駆動の比較、verify-pelway の骨格と段階導入の推奨 |
 | [verify の script-test 分割の調査](verify-script-test-sharding.md) | verify ワークフローの test ジョブの内訳の実測（script-test が律速）、分割数と 4 通りの割り方の比較、git/git・Playwright Test・cargo-nextest・pytest-split の分割のやり方、GitHub Actions の needs と matrix の扱い |
+| [sandbox の中から書けるファイルがホストの権限で動くか](sandbox-host-exec-paths.md) | 開発環境（AI 開発チーム）の道具の調査で、v0.7 の技術選定には含めない。Issue #570 の調査。実装担当の sandbox の中から書けるファイルがホストの権限で動くプロセスに使われる経路について調べ、経路はあると判断した（観測・推定・未検証を区別して記載）。公開版は影響と対処状況の概要で、具体的な箇所・条件・手順は掲載しない。対処は Issue #976・#977 |
 
 v0.7 の技術選定に含める文書の判定は「MVP前に検証」「将来の候補」「見送り」の3つです。開発環境（AI 開発チーム）の道具の調査は、文書ごとのおすすめに従います。記載は公式ドキュメントと公開リポジトリにもとづき、実機での検証はしていません（測定報告を除く）。

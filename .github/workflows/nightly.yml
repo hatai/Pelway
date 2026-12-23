@@ -58,7 +58,7 @@ jobs:
     services:
       postgres:
         # docs/research/ の計測と dev-queue-compare の手順例に合わせて 16 系。
-        # タグは動くため digest で固定する（jactionlint unpinned-images）。
+        # タグは動くため digest で固定する（arbitre unpinned-images）。
         image: postgres:19-alpine@sha256:6b82e2d3451fb17269ec8993e3aaad8e02f8d729c8c207a0a3cb83a3e938b6b8
         env:
           POSTGRES_PASSWORD: postgres
@@ -87,13 +87,13 @@ jobs:
       - name: Setup mise (official action)
         uses: jdx/mise-action@v5.6.2
         with:
-          version: v2026.12.10
+          version: v2026.12.15
           install: true
           install_args: --locked
           cache: false
 
       - name: Assert mise version
-        run: bash scripts/assert-mise-version.sh 2026.12.10
+        run: bash scripts/assert-mise-version.sh 2026.12.15
 
       - name: Trust project config
         run: mise trust
@@ -103,7 +103,7 @@ jobs:
       # エントリをそのまま復元する。schedule の run は復元のみで保存しない（Action の既定）。
       - name: Setup mbx cache (mr-boxington-action)
         id: mbx
-        uses: jdx/mr-boxington-action@v1.10.1
+        uses: jdx/mr-boxington-action@v1.10.2
         with:
           cache-key-suffix: ${{ github.job }}
           cache-generation: v1-${{ github.job }}
@@ -169,13 +169,13 @@ jobs:
       - name: Setup mise (official action)
         uses: jdx/mise-action@v5.6.2
         with:
-          version: v2026.12.10
+          version: v2026.12.15
           install: true
           install_args: --locked
           cache: false
 
       - name: Assert mise version
-        run: bash scripts/assert-mise-version.sh 2026.12.10
+        run: bash scripts/assert-mise-version.sh 2026.12.15
 
       - name: Trust project config
         run: mise trust
@@ -224,13 +224,13 @@ jobs:
       - name: Setup mise (official action)
         uses: jdx/mise-action@v5.6.2
         with:
-          version: v2026.12.10
+          version: v2026.12.15
           install: true
           install_args: --locked
           cache: false
 
       - name: Assert mise version
-        run: bash scripts/assert-mise-version.sh 2026.12.10
+        run: bash scripts/assert-mise-version.sh 2026.12.15
 
       - name: Trust project config
         run: mise trust

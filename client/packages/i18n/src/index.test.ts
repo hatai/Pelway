@@ -25,6 +25,27 @@ test("英語カタログに用語集の AI Bot の表記が入っている", () 
   expect(messages.en["rail-dm-ai"]).toBe("DMs · AI Bot");
 });
 
+test("ja・en カタログに GLOSSARY.md の禁止表記が含まれない", () => {
+  const forbidden = [
+    "AI社員",
+    "AI 社員",
+    "AIボット",
+    "AI ボット",
+    "AIbot",
+    "AIBot",
+    "AI bot",
+    "審査ゲート",
+    "検査フィルタ",
+  ];
+  for (const locale of locales) {
+    for (const [key, value] of Object.entries(messages[locale])) {
+      for (const term of forbidden) {
+        expect(value, `${locale}.${key} に禁止表記「${term}」が含まれている`).not.toContain(term);
+      }
+    }
+  }
+});
+
 test("固定文言 API でも ja と en の同じキーを引ける", () => {
   const key: MessageKey = "app-name";
   expect(text("ja", key)).toBe("Pelway");

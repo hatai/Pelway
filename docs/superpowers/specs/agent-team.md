@@ -1,6 +1,6 @@
 # AI 開発チームの運用仕様
 
-指揮役（正本は Grok Bot）・T3 Code・opencode・Devin CLI・Codex・Claude で組む開発チームの運用ルール。人間の手間を最小にし、品質を保ち、指揮役のトークン消費を抑えることを目的とする。この文書は体制の正本で、同時数の上限・担当の登録情報（T3 の provider インスタンス名・モデル）・fleet 外の参加名義の正本は `agent-team.toml` に置く。イベントごとの対応は `docs/agents/grokbot-runbook.md`、指揮役の判断の手順は skill `command-team` に置く。
+指揮役（正本は Grok Bot）・T3 Code・opencode・Devin CLI・Codex・Claude で組む開発チームの運用ルール。人間の手間を最小にし、品質を保ち、指揮役のトークン消費を抑えることを目的とする。この文書は体制の正本で、共有の不変ポリシー・fleet 外の参加名義の正本は `agent-team.policy.toml`、マシンごとの使える担当・provider インスタンス名（implement/investigate）・モデル・同時数の上限・優先順位は追跡しない `agent-team.toml`（テンプレートは `agent-team.toml.example`）に置く。イベントごとの対応は `docs/agents/grokbot-runbook.md`、指揮役の判断の手順は skill `command-team` に置く。
 
 ## 役割と GitHub 上の名義
 
@@ -8,8 +8,8 @@
 |---|---|---|---|
 | 人間（濱田さん） | — | `hatai` | 本人 |
 | 指揮 | Grok Bot（クラウド）。動かないときは人間が指名したエージェントが代行する（runbook の「代行」） | — | T3 Connect 経由の MCP |
-| 実装 | T3 スレッド・opencode・Devin CLI（登録情報は `agent-team.toml` の `[agents]`） | GitHub App `pelway-dev`（`pelway-dev[bot]`） | App のインストールトークン（`fnox` で呼び出しごとに発行、または `env` で短命トークンを注入） |
-| レビュー | 実装担当からのレビュー委託（`delegate_task` の子タスク）・Codex・Devin CLI（通常の PR の Codex とのローテーションと高リスクの PR）と Claude（高リスクの PR と抜き取り。登録情報は `agent-team.toml` の `[agents]`）。指揮役がレビュースレッドを立てるのは、指揮役自身の PR、認可条件を通った fleet 外の作成者の PR（`docs/agents/command-team-details.md` の「fleet 外の作成者の PR」）、外部投入（同じく「外部からのレビュースレッド投入」）の分だけ | GitHub App `pelway-review`（`pelway-review[bot]`） | App のインストールトークン（`fnox` で呼び出しごとに発行、または `env` で短命トークンを注入） |
+| 実装 | T3 スレッド・opencode・Devin CLI（共有ポリシーは `agent-team.policy.toml`、マシン設定は `agent-team.toml` の `[agents]`） | GitHub App `pelway-dev`（`pelway-dev[bot]`） | App のインストールトークン（`fnox` で呼び出しごとに発行、または `env` で短命トークンを注入） |
+| レビュー | 実装担当からのレビュー委託（`delegate_task` の子タスク）・Codex・Devin CLI（通常の PR の Codex とのローテーションと高リスクの PR）と Claude（高リスクの PR と抜き取り。共有ポリシーは `agent-team.policy.toml`、モデル等は `agent-team.toml` の `[agents]`）。指揮役がレビュースレッドを立てるのは、指揮役自身の PR、認可条件を通った fleet 外の作成者の PR（`docs/agents/command-team-details.md` の「fleet 外の作成者の PR」）、外部投入（同じく「外部からのレビュースレッド投入」）の分だけ | GitHub App `pelway-review`（`pelway-review[bot]`） | App のインストールトークン（`fnox` で呼び出しごとに発行、または `env` で短命トークンを注入） |
 
 実装とレビューの App は 2 つに分ける。同じ名義では自分の PR を Approve できないため。`fnox` プロバイダでは App の秘密鍵と ID を役割ごとの fnox 設定に age で暗号化して置き、`scripts/agent-gh` が呼び出しごとにトークンを発行する。役割ごとの設定先は `docs/dev-environment.md` を参照する。`env` プロバイダでは秘密鍵を配らず、実行環境の外で発行した短命のインストールトークンを `PELWAY_AGENT_TOKEN_FILE` または `PELWAY_AGENT_TOKEN` に注入する。インターフェースと検証の正本は `docs/dev-environment.md` の「agent-gh のトークンプロバイダ」。
 
@@ -19,7 +19,7 @@
 
 1. タスク定義: Issue Form `agent-task` で Issue を書き、`ready-for-agent` を付ける（GitHub Projects のボードの Backlog に載る）
 2. 処理の合図: ボードで、処理してよい Issue のカードを Backlog から Todo へ動かす
-3. マージの委任: 指揮役が、`pelway-review` の Approve と必須チェックの通過と 現在の head と同じ SHA の QA の合格コメント（`pelway-qa` 名義。形と数え方は `docs/agents/qa-checklist.md`）を確かめ、admin マージの対象に当たらない PR に `automerge` ラベルを付けて、Kodiak（マージキューの GitHub App。「マージキュー」参照）にマージを委任することを認める（判定が割れた PR は修正側の指摘を優先して対応する。ただし round 4 以降のセキュリティ停止（skill `command-team` の「レビューのラウンド」）に当たれば、その節のとおり止まる。admin マージの対象に当たる PR は hatai がマージし、`needs-human` の PR は人間が判断する）
+3. マージの委任: 指揮役が、`pelway-review` の Approve と必須チェックの通過と現在の head と同じ SHA の QA の合格コメント（`pelway-qa` 名義。形と数え方は `docs/agents/qa-checklist.md`）を確かめ、admin マージの対象に当たらない PR を Trunk Merge Queue に `/trunk merge` で投入することを認める。ケース A（`pelway-dev[bot]` 承認済み）では指揮役が投入し、ケース B（承認が外れた・投入が断られたときの予備）では hatai 本人が投入する（現在の承認状態の記録は skill `command-team` の「マージ」の 1 か所だけ。「マージキュー」参照）。判定が割れた PR は修正側の指摘を優先して対応する。ただし round 4 以降のセキュリティ停止（skill `command-team` の「レビューのラウンド」）に当たれば、その節のとおり止まる。admin マージの対象に当たる PR は hatai がマージし、`needs-human` の PR は人間が判断する
 
 ## タスクの入口と流れ
 
@@ -42,10 +42,10 @@
 1. `ready-for-agent` の付いた Issue は、ボードの組み込みワークフロー（Auto-add、フィルタ `is:issue label:ready-for-agent`）で Backlog に載る。人間がカードを Backlog から Todo へ動かしたものが処理対象になる（Todo が処理の待ち行列を兼ねる）
 2. 指揮役は巡回で、ボードの Todo のカードを並び順に読み、`ready-for-agent` の付いたものから順に `agent:working` を付けて実装スレッドへ割り当てる（`ready-for-agent` は着手後も外さない。巡回の手順は runbook の「ボードと巡回」）
 3. 実装スレッドは skill `implement-issue` に従い、`pelway-dev` の名義でブランチ `agent/<issue番号>-<slug>` に push し、Draft PR（本文に `Closes #<issue番号>`）を作る
-4. 実装スレッドは、Draft PR では verify.yml のドラフト抑止で必須チェックが `skipping` になるため、CI の完了を待たず、ローカルの verify と pr-size を通した head で自分でレビューを委託する（`delegate_task`。手順は skill `implement-issue`）。主担当の継続の 2 週間試行が有効な期間は、PR ごとの主担当・副担当の指名、継続、交代理由、引き継ぎ台帳を skill `command-team` の「主担当の継続（Issue #1028 の試行）」に従って扱う。レビュー委託の子は skill `review-pr` に従い、PR に Approve か Request changes を投稿する。レビュー担当は開始時に fail-closed のツール一覧チェック（渡されたツール名の一覧を記録し、書き込み系ツールが含まれる、または一覧が読めないときは何もせず終了する。ただし `docs/dev-environment.md` の「T3 設定で有効化した MCP サーバーの扱い」の表に載るサーバー由来のツールは、一覧に見えることだけでは設定の不備にせず、レビューでは使わない。）を行い、チェックに失敗したレビューは結果を採用しない（投稿済みのレビューの数え方は skill `command-team` の「hatai のレビューの扱い」の「有効な Approve」が正本）
-5. Request changes なら、実装スレッドが must-fix を直すか、読んで確かめられる根拠を付けて反論して（反論の形は skill `implement-issue` の手順 9、撤回の基準は skill `review-pr` の手順 2）、push し、レビューを再委託する（修正とレビューの繰り返しは実装スレッドの内側で回し、指揮役を経由しない）。must-fix が残る限りこの繰り返しを続け、ラウンドの回数では止めない（ラウンドの数え方は skill `command-team` の「レビューのラウンド」）。force push・PR のマージ・pr-size の例外が必要なとき、`pelway-dev` に Workflows 権限が無いのに `.github/workflows/` の push が必要なときは、回数とは別に hatai の判断を待つ。round 4 以降のセキュリティ停止（skill `command-team` の「レビューのラウンド」）も回数とは別に止まる。セキュリティ領域の must-fix に反論して「残る」となったときも、回数に関わらず hatai の判断を待つ。止まり方は skill `implement-issue`
+4. 実装スレッドは、Draft PR では verify.yml のドラフト抑止で必須チェックが `skipping` になるため、CI の完了を待たず、ローカルの verify と pr-size を通した head で自分でレビューを委託する（`delegate_task`。手順は skill `implement-issue`）。主担当の継続の 2 週間試行が有効な期間は、PR ごとの主担当・副担当の指名、継続、交代理由、引き継ぎ台帳を skill `command-team` の「主担当の継続（Issue #1028 の試行）」に従って扱う。レビュー委託の子は skill `review-pr` に従い、PR に Approve か Request changes を投稿する。レビュー担当は開始時に設定チェック（正本は skill `review-pr` の「決まり」）を行い、チェックに失敗したレビューは結果を採用しない（投稿済みのレビューの数え方は skill `command-team` の「hatai のレビューの扱い」の「有効な Approve」が正本）
+5. Request changes なら、実装スレッドが must-fix を直すか、読んで確かめられる根拠を付けて反論して（反論の形は skill `implement-issue` の手順 9、撤回の基準は skill `review-pr` の手順 2）、push し、レビューを再委託する（修正とレビューの繰り返しは実装スレッドの内側で回し、指揮役を経由しない）。must-fix が残る限りこの繰り返しを続け、ラウンドの回数では止めない（ラウンドの数え方は skill `command-team` の「レビューのラウンド」）。force push・PR のマージが必要なとき、`pelway-dev` に Workflows 権限が無いのに `.github/workflows/` の push が必要なときは、回数とは別に hatai の判断を待つ。round 4 以降のセキュリティ停止（skill `command-team` の「レビューのラウンド」）も回数とは別に止まる。セキュリティ領域の must-fix に反論して「残る」となったときも、回数に関わらず hatai の判断を待つ。止まり方は skill `implement-issue`
 6. Approve されたら、実装担当が自分で `pr ready` で Draft を解除する。Approve のレビューに `[文書のずれ]` の nit が残っていれば、先に直してレビューを再委託する（skill `implement-issue` の手順 9）（レビュー担当の App には Draft を解除する権限がない）し、終わりの報告をする。人間（hatai）のレビューの指摘は、指揮役が `t3 thread send` で実装スレッドに伝える
-7. Approve と必須チェックがそろったら、QA が同じ SHA で独立に確かめ、SHA と run を書いた合格コメントを PR に残す（`docs/agents/qa-checklist.md`）。skill `command-team` の「マージ」の `automerge` を付ける条件（有効な Approve、その委託の結果の確定、PR に `needs-human` が無いこと、必須チェック、同じ SHA の QA の合格、admin マージの対象に当たらないことなど。条件の正本はその節）をすべて確かめてから、指揮役が `automerge` ラベルを付けて Kodiak のマージキューに入れる。admin マージの対象に当たる PR には `automerge` を付けず hatai に回す。QA が確かめるまでは合格として扱わない
+7. Approve と必須チェックがそろったら、QA が同じ SHA で独立に確かめ、SHA と run を書いた合格コメントを PR に残す（`docs/agents/qa-checklist.md`）。skill `command-team` の「マージ」の「キューに投入する条件」（有効な Approve、その委託の結果の確定、PR に `needs-human` が無いこと、必須チェック、同じ SHA の QA の合格、admin マージの対象に当たらないことなど。条件の正本はその節）をすべて確かめてから、ケース A・ケース B のどちらの手順かで Trunk Merge Queue に投入する。admin マージの対象に当たる PR は投入せず hatai に回す。QA が確かめるまでは合格として扱わない
 8. 終わった worktree は pitchfork のデーモン `agent-worktree-prune` が毎時消す（settle されていないスレッドの worktree、生きているプロセスのカレントディレクトリが中にある worktree、最後の変更から 6 時間以内の worktree、追跡ファイルに変更が残っている worktree は残す。残ったものは人間が `mise run agent-worktree-prune` で整理する）
 
 ### 入口B（バグ・インシデント）の調査と起票
@@ -67,9 +67,9 @@ round 2 以降の確認範囲の記録方法と nit の分類・処理はこの�
 
 ## 制約
 
-- AI 開発チームの役割として動くエージェント（実装・調査・レビュー・QA・指揮役）の GitHub への操作は `scripts/agent-gh <dev|review|qa>` で行い、素の `gh` は使わない。bot 名義が要るのは、dev 名義の実装 push と PR 作成、review 名義のレビュー、qa 名義の QA コメントである。hatai 本人の手操作はこの決まりの外にある。人間の共同開発者は自分の GitHub アカウントで開発する。外部サンドボックス／外部エージェントはプラットフォーム自身の GitHub 連携で入ってよい。その PR のレビューと QA は、fork でないこと・main の承認済みの版の `agent-team.toml` の `[external_participants]` に作成者が載ること（同じ login を両方の一覧に入れない）・`agent/` 以外のブランチであること・hatai/Pelway の受け入れ条件のある関連 Issue がちょうど 1 つあることを確かめ、QA の委託と `automerge` の付与・付け直しの前に同じ条件を最新の承認済み main で確かめ直したときだけ、fleet の bot（`pelway-review`・`pelway-qa`）が担う。ただし QA・認可の再確認・hatai の承認は指揮役が `automerge` を付けるときの条件であって、書き込み権限を持つ作成者本人が自分でマージしたり `automerge` などのラベルを操作したりすることは止めない。つまり、認可済みの作成者は fleet のレビュー・QA・承認ゲートを通らずに main へ入れうる。`[external_participants]` に名義を足す決定には、この残るリスクに対して GitHub 側で強制する方法を hatai が選ぶか、この残るリスクを hatai が受け入れるかのどちらかを含め、追加する login・どちらの一覧か・残るリスクへの選択は `agent-team.toml` が定める hatai の未編集の決定コメントに結び付ける。個人トークンへの黙ったフォールバック禁止（#522）は、エージェントが人間の名義で無自覚に操作することの禁止であり続け、環境の身分を明示して使う経路とは区別する。エージェント運用での例外は次の 3 つだけ: GitHub Projects のボード操作（読み取りはホスト側の見張りが人間名義の `gh` で書き出すスナップショット、Status 更新はホスト側の見張りが人間名義の `gh` で処理するキュー。指揮役とエージェントは人間名義の `gh` を直接呼ばない。下の項）、hatai が決定または文面を明示した後に指揮役が hatai 名義で書く marker comment（`<!-- split-plan -->`、`<!-- pr-size-exception tree=<tree SHA> -->`）、`ci(deps):` の Action 更新 PR での `.github/workflows/actions.lock` の再生成とその push を人間が行う場合（Workflows 権限が無いとき。条件は次の項）。レビュー担当と実装担当がこれらの marker comment を信頼するのは、作成者が `hatai` で未編集のときだけとする。`gh search repos` / `gh search code` は検索 capability の名前で、エージェントは `scripts/agent-gh` 経由で呼ぶ（素の `gh` の例外ではない）
+- AI 開発チームの役割として動くエージェント（実装・調査・レビュー・QA・指揮役）の GitHub への操作は `scripts/agent-gh <dev|review|qa>` で行い、素の `gh` は使わない。bot 名義が要るのは、dev 名義の実装 push と PR 作成、review 名義のレビュー、qa 名義の QA コメントである。hatai 本人の手操作はこの決まりの外にある。人間の共同開発者は自分の GitHub アカウントで開発する。外部サンドボックス／外部エージェントはプラットフォーム自身の GitHub 連携で入ってよい。その PR のレビューと QA は、fork でないこと・main の承認済みの版の `agent-team.policy.toml` の `[external_participants]` に作成者が載ること（同じ login を両方の一覧に入れない）・`agent/` 以外のブランチであること・hatai/Pelway の受け入れ条件のある関連 Issue がちょうど 1 つあることを確かめ、QA の委託とキューへの投入・再投入の前に同じ条件を最新の承認済み main で確かめ直したときだけ、fleet の bot（`pelway-review`・`pelway-qa`）が担う。ただし QA・認可の再確認・hatai の承認は指揮役がキューに投入するときの条件であって、書き込み権限を持つ作成者本人が自分でマージしたり `/trunk merge` でキューに投入したりすることは止めない。つまり、認可済みの作成者は fleet のレビュー・QA・承認ゲートを通らずに main へ入れうる。`[external_participants]` に名義を足す決定には、この残るリスクに対して GitHub 側で強制する方法を hatai が選ぶか、この残るリスクを hatai が受け入れるかのどちらかを含め、追加する login・どちらの一覧か・残るリスクへの選択は `agent-team.policy.toml` が定める hatai の未編集の決定コメントに結び付ける。個人トークンへの黙ったフォールバック禁止（#522）は、エージェントが人間の名義で無自覚に操作することの禁止であり続け、環境の身分を明示して使う経路とは区別する。エージェント運用での例外は次の 3 つだけ: GitHub Projects のボード操作（読み取りはホスト側の見張りが人間名義の `gh` で書き出すスナップショット、Status 更新はホスト側の見張りが人間名義の `gh` で処理するキュー。指揮役とエージェントは人間名義の `gh` を直接呼ばない。下の項）、hatai が決定または文面を明示した後に指揮役が hatai 名義で書く marker comment（`<!-- split-plan -->`）、`ci(deps):` の Action 更新 PR での `.github/workflows/actions.lock` の再生成とその push を人間が行う場合（Workflows 権限が無いとき。条件は次の項）。レビュー担当と実装担当がこの marker comment を信頼するのは、作成者が `hatai` で未編集のときだけとする。`gh search repos` / `gh search code` は検索 capability の名前で、エージェントは `scripts/agent-gh` 経由で呼ぶ（素の `gh` の例外ではない）
 - `.github/workflows/` の変更と push は、`pelway-dev` に GitHub App の Workflows 権限が付いているときは実装担当が `pelway-dev` の名義で行う。権限が付いていないときは GitHub が push を拒むので、実装担当は止まって人間に回す（skill `implement-issue` の「止まる条件」）。権限の付与は人間の GitHub 側の操作で、付いているかの現状は `docs/agents/human-actions.md` の H13 に置く。push で動く workflow は承認前に secret を読めるため、`.github/` の下を変える PR は高リスクのレビューを受け、マージは hatai の admin マージで行う（skill `command-team` の「レビュー担当と effort」と「マージ」）。Dependabot が onboard 済み workflow の action 更新で `actions.lock` を同じ PR に更新する通常の場合、再生成は要らない。`actions.lock` を再生成するのは、workflow の追加・改名・削除、step-level の `uses:` の追加・削除・手動変更、step-level の action を更新する Dependabot の PR で lockfile entry の更新が欠けた場合（reusable workflow の呼び出しだけを更新する PR を除く）などで、再生成と結果の push は `.github/workflows/` の変更と同じ条件で行う
-- PR 1 本の差分は追加 800 行・削除 2000 行まで（`mise run pr-size` が追加行と削除行を分けて数える）。`.gitattributes` で `linguist-generated` を付けたファイルは数えない。超過を認めるかは hatai が決め、指揮役は分析と推薦・決定の記録・ラベルの適用を行えるが単独では承認しない。レビューでは、対象 PR に現在の head の tree SHA を指す hatai の未編集の承認コメント（本文先頭が `<!-- pr-size-exception tree=<40 桁の小文字 hex> -->`）があるときだけ、pr-size の失敗を must-fix に数えない。`pr-size-exception` ラベルは人向けの表示で、承認条件ではない。運用の手順の正本は skill `command-team`（「マージ」と「分割を認めるとき」）。pr-size の失敗したままの PR は必須チェックを通らないため Kodiak ではマージできず、`automerge` ラベルは付けずに hatai の例外の判断に回す（`pr-size-exception` 自体は admin マージの対象には加えない）
+- PR 1 本の差分は追加 800 行・削除 2000 行まで（`mise run pr-size` が追加行と削除行を分けて数える）。`.gitattributes` で `linguist-generated` を付けたファイルは数えない。上限を超えたときはエージェントチームのフローで例外を設けず、必ず PR を分割する。実装担当は超過差分を push せずに止まり、レビュー担当と必須チェックは pr-size の fail をそのまま fail として扱う。hatai 本人の手操作はこの決まりの外にある。split-plan の採否は hatai が決め、指揮役は分析と分割案の作成・推薦・決定の記録を行えるが単独では承認しない。運用の手順の正本は skill `command-team`（「マージ」と「分割を認めるとき」）。pr-size の失敗したままの PR は必須チェックを通らないためキューでマージできず、投入しない
 - 実装と調査のスレッドの同時枠の上限は、`agent-team.toml` の `[developers.<login>.slots]` が正本（GLM は実装と調査の合算、Devin CLI は実装の枠）。枠の消費数は、open な Issue の `agent:working` の数から、実際の停止を確認できるもの（補助記録の作業状態の印が停止中・再開処理中・再開待ちのもののうち、runbook の「ボードと巡回」の「枠の数え方」の手順で停止を確認できたものだけ。確認できないものは使用中として数える）を除いた数に、Issue を持たない入口B の調査の稼働中スレッド数（巡回記録の割り当て表から数える）を加えたもの。GLM 枠と Devin CLI 枠の内訳は Issue の `agent:devin` ラベルの有無で判定する。実装の枠を超えた分は指揮役が順番待ちにする（満杯時の優先の判断は `docs/agents/command-team-details.md` の「調査（入口B）」）
 - GitHub Projects のボードの読み書きに使う人間名義の `gh` は、ホスト側の見張りだけが呼ぶ（読み取り `read:project`、書き込み `project` スコープ）。指揮役とエージェントは人間名義の `gh` を直接呼ばず、`scripts/agent-gh` も使わない。ボードの読み取りは、ホスト側の見張りが人間名義で書き出すスナップショット経由で行い、Status の書き込みはボード Status 更新キューに渡してホスト側の見張りに処理させる。真正性の境界は ADR `docs/adr/0015-board-snapshot-readonly-boundary.md` のとおり、指揮役側で `ST_RDONLY` と確認できる読み取り専用マウントに限る。スナップショットが読めない・古いとき（人間名義のスコープが無い・認証が切れたときも、書き出しが止まってスナップショットが古くなるため同じ扱いになる）、巡回はボードの状態に依存する処理だけを止め、手元の確定情報で進められる処理は続ける。止める条件と報告先（hatai への依頼）は runbook の「ボード読み取りスナップショット」に従う
 - レビューの同時数の目安は、`agent-team.toml` の `[developers.<login>.review_limits]` が正本で、順番待ちの管理をしない。通常の PR のレビューは実装担当が委託するため全局管理はせず、実装担当は自分の PR のレビューを 1 件ずつ順に委託し、修正とレビューの繰り返しは直列に回す。指揮役が立てるレビュースレッド（指揮役自身の PR・fleet 外の作成者の PR・外部投入）の同時数はこの目安内に収める。待ち時間や利用上限に実害が出たら、改善ループで見直す
@@ -84,66 +84,65 @@ round 2 以降の確認範囲の記録方法と nit の分類・処理はこの�
 - 実装とレビューのモデル・effort は、pr-size の行数、変更パス、ラベル、修正の回数で振り分ける。しきい値は skill `command-team` に置き、改善ループで調整する。レビューの振り分け（通常・高リスク・抜き取りの条件と effort）は、実装担当がレビュー委託のときに同じ表で適用する
 - 指揮役が T3 のスレッドとして動いているとき、作業をさせるスレッド（実装・調査・レビュー）の作成はネイティブの `t3_thread_launch` で行う（T3 Connect の MCP や CLI のサブプロセスを経由しない）。指揮役が Grok Bot（クラウド）のときは T3 Connect の MCP の同じ操作を使う。実行中のスレッドへの指示送信（`t3_thread_send`）はこの限りではない
 - 終わったスレッドの片付け（settle）: PR を作ったスレッドはその PR をスレッドに紐付け（T3 の PR リンク）、マージで自動的に settle される。それ以外は、指揮役が毎回の巡回で、状態で決めた条件（`docs/agents/grokbot-runbook.md` の「9. 片付け」）に当たるものを `t3_thread_organize`（`action: settle`）で settle する。`needs-human` 中のスレッドは settle しない（人間が再開しうるため）
-- main はルールセットで守る。必須チェックは `mise run verify` と `pr-size` の成功、承認は 1 件必須（Code Owners レビューの必須は外し、`pelway-review` の Approve で満たせる形）、新しいコミットで古い Approve を外す、「マージ前にブランチを最新化すること」を必須とする（Kodiak の直列キューと合わせて、チェックが通ったツリーとマージされるツリーを一致させる）。ルールセットの変更前後の値は「マージキュー」の表に転記する
-- エージェントの PR・指揮役が作った PR・hatai 自身が作った PR のいずれも、`pelway-review` の Approve と必須チェックと QA 合格コメントの後、admin マージの対象に当たらなければ指揮役が `automerge` ラベルを付けて Kodiak がマージする。admin マージの対象に当たる PR には `automerge` を付けない。hatai の admin マージの対象は、round 4 以降に達した PR（レビューのラウンド。round 4 以降も修正と再レビューを続けるが、マージは hatai の admin マージで行う）、`.github/` の下を変える PR、`fnox.toml` を変える PR の 3 つだけである（admin マージの対象はこれ以外に広げない。Kodiak が応答しない等のキューの切り戻しや、必須チェックが失敗したままの `pr-size-exception` は対象に加えず、この 3 つのどれかに当たる PR だけが admin マージされる。`enforce_admins: false` を維持するのはこの admin マージのためである）
+- main はルールセットで守る。API で確認できた現在値は「マージキュー」の表に置く。手順上の必須チェックは `mise run verify` と `pr-size` の成功とし、指揮役は両方を投入条件で確かめる。GitHub 側に登録されていない項目をルールセットの必須として扱わない
+- エージェントの PR・指揮役が作った PR・hatai 自身が作った PR のいずれも、`pelway-review` の Approve と必須チェックと QA 合格コメントの後、admin マージの対象に当たらなければケース A・ケース B のどちらの手順かで Trunk Merge Queue に投入する。admin マージの対象に当たる PR は投入しない。hatai の admin マージの対象は、round 4 以降に達した PR（レビューのラウンド。round 4 以降も修正と再レビューを続けるが、マージは hatai の admin マージで行う）、`.github/` の下を変える PR、`fnox.toml` を変える PR の 3 つだけである（admin マージの対象はこれ以外に広げない。キューの切り戻しや、必須チェックが失敗したままの PR は対象に加えず、この 3 つのどれかに当たる PR だけが admin マージされる。`enforce_admins` の現在値は読めず、hatai の設定。未確認）
 
-## 開発者ごとの上書き（agent-team.local.toml）
+## 共有ポリシーとマシン設定（agent-team.policy.toml と agent-team.toml）
 
-`agent-team.toml` は共有の登録情報として git で追跡し、開発者ごとの差分は追跡しない `agent-team.local.toml` に書いて共有の上に重ねる（Issue #804。雛形は `agent-team.local.toml.example`）。local は `agent-team.toml` と同じディレクトリ（チェックアウトの最上位）に置き、`scripts/agent-team-config` の `validate`・`slots`・`effective` が常に重ねた結果を読む。手順書・skill 側の参照は、`instance.review` など「上書きできない」項目を除き、toml の直接読みではなく重ねた結果（`effective` の出力）を正とする。`conductor-watch.sh` は local が重なっている巡回に `SLOTS overlay agent-team.local.toml` の行を出す。
+共有の不変ポリシーは git で追跡する `agent-team.policy.toml` に置き、マシンごとの使える担当・モデル・同時数の上限・優先順位は `.gitignore` 対象の `agent-team.toml` に置く（テンプレートは `agent-team.toml.example`）。`agent-team.toml` は `mise run agent-team:init` で利用可能な CLI とモデルから生成し、`mise run agent-team:update` で利用者設定を保ったまま更新する。`scripts/agent-team-config` の `validate`・`slots`・`effective` が常に共有ポリシーとマシン設定を合成した結果を読む。手順書・skill 側の参照は、`review_instance` など共有ポリシー固定項目を除き、toml の直接読みではなく合成結果（`effective` の出力）を正とする。
 
-local を置く場所: 本体の checkout に置くと worktree 作成時に `scripts/worktree-setup`（T3 の `runOnWorktreeCreate` または `conductor-rebuild` から起動）が worktree に持ち越す。worktree ごとに別の値にしたいときはその worktree に置く。追跡しないため、`.worktreeinclude` にも列挙してある（Claude Code・Codex の worktreeinclude 機構用。`agent-team.toml` は追跡ファイルのため列挙しない）。
+`agent-team.toml` を置く場所: 本体の checkout に置くと worktree 作成時に `scripts/worktree-setup`（T3 の `runOnWorktreeCreate` または `conductor-rebuild` から起動）が worktree に持ち越す。worktree ごとに別の値にしたいときはその worktree に置く。追跡しないため、`.worktreeinclude` にも `agent-team.toml` を列挙してある（Claude Code・Codex の worktreeinclude 機構用。`agent-team.policy.toml` は追跡ファイルのため列挙しない）。
 
-上書きできる項目・できない項目:
+`agent-team.toml` で設定できる項目・`agent-team.policy.toml` 固定の項目:
 
 | 項目 | 扱い |
 |---|---|
-| `developers.<自分>.use` | 上書き可（配列は丸ごと置き換え。外した担当への参照は上限・優先順位からも落ちる） |
-| `developers.<自分>.slots.<担当>` | 上書き可（表は深く重ねる。1 以上の整数・use・役割の整合は重ねた結果の検証が掛ける） |
-| `developers.<自分>.review_limits.<担当>` | 上書き可（同上） |
-| `developers.<自分>.priority.<役割>.<既存の条件名>` | 上書き可（並びは丸ごと置き換え。共有の toml に無い役割・条件名は警告して無視） |
-| `agents.<既存の担当>.models` | 上書き可（一覧は丸ごと置き換え） |
-| `agents.<既存の担当>.effort.raise` | 上書き可（値の許可リストを丸ごと置き換え。option の名前自体は共有） |
-| `agents.<既存の担当>.instance.implement`・`.investigate` | 上書き可（その環境の provider インスタンス名に合わせる） |
-| `agents.<既存の担当>.instance.review` | 上書き不可（レビュー担当の隔離の前提。main の最新の版と dev-environment.md の照合に使う共有の値） |
-| `agents.<既存の担当>.effort.option` | 上書き不可（委託の引数の組み立て規則は共有） |
-| `agents.<既存の担当>.assign_label` | 上書き不可（割り当てのラベルは共有） |
-| `agents.<新しい id>`・`developers.<共有に無い login>` | 追加不可（警告して無視。共有の toml の PR で追加する） |
-| `external_participants` | 上書き不可（fleet 外の参加名義の認可は共有。指揮役は main の承認済みの版を読む） |
-| `developers.<他の開発者>`（slots・effective の呼び出し側以外の表） | 上書き不可（警告して無視） |
+| `developers.<login>.use` | 上書き可（`agent-team.toml` で設定。実装・レビューそれぞれ 1 つ以上要る） |
+| `developers.<login>.slots.<担当>` | 上書き可（1 以上の整数・use・役割の整合は合成結果の検証が掛ける） |
+| `developers.<login>.review_limits.<担当>` | 上書き可（同上） |
+| `developers.<login>.priority.<役割>.<既存の条件名>` | 上書き可（共有ポリシーに無い役割・条件名は警告して無視） |
+| `agents.<既存の担当>.models` | 上書き可（一覧は丸ごと設定） |
+| `agents.<既存の担当>.effort.raise` | 上書き可（option の名前自体は共有ポリシー固定） |
+| `agents.<既存の担当>.instance.implement`・`.investigate` | 上書き可（共有ポリシーでその担当が担う役割の provider インスタンス名をその環境に合わせる。共有で担わない役割の追加は警告して無視） |
+| `agents.<既存の担当>.review_instance`（`instance.review`） | 上書き不可（レビュー担当の隔離の前提。`agent-team.policy.toml` のみ。main の最新の版と dev-environment.md の照合に使う） |
+| `agents.<既存の担当>.effort_option`（`effort.option`） | 上書き不可（委託の引数の組み立て規則は `agent-team.policy.toml` のみ） |
+| `agents.<既存の担当>.assign_label` | 上書き不可（割り当てのラベルは `agent-team.policy.toml` のみ） |
+| `agents.<新しい id>`・`priority_conditions`・`constraints` | 追加不可（警告して無視。`agent-team.policy.toml` の PR で変更する） |
+| `external_participants` | 上書き不可（fleet 外の参加名義の認可は `agent-team.policy.toml` のみ。指揮役は main の承認済みの版を読む） |
 | 上記以外のキー・知らない最上位キー | 警告して無視 |
 
-上書きの扱いと未決事項:
+合成と検証の扱い:
 
-- 表は深く重ね、配列は丸ごと置き換える。上書きできない項目は「`<file>: warning: <キー>: <理由>`」を標準エラーに出して無視する。警告と検証エラーには local の値を出さず、キー名と理由だけを出す（`effective` などの正常な出力には、設計どおり重ねた結果の値が入る）。黙って適用も黙って無視もしない
-- 重ねた結果は共有の toml と同じ検証を通す。通らなければ `validate`・`slots`・`effective` は非 0 で止まる（共有の規則を local が下げることはできない）。use から担当を外したとき、その担当への共有から継いだ参照（`slots`・`review_limits`・`priority` 内の並び）は重ねた結果から落ちる（残すと検証で止まり、外す上書き自体が書けなくなるため。落とした項目も警告する）。local が明示した項目は落とさずに検証にかける。優先順位の並びが空になる条件は、local が並びを置き換えて埋める
-- 共有の規則で必須の役に当たる担当が local の use で使えなくなるとき（例: codex を外す）は、キー名と直し方（codex を `use` に戻すか、人が担当を割り当て直す）つきの警告を出す（自動で別の担当に回さない）。足りない必須の担当は、`slots` の標準出力の `missing <担当>` の行から見張りが `slots.json` の `missing` と watch.log の `SLOTS missing <担当>` の行に写す（機械向けの経路は標準出力の行。警告のキー名には local のキー名が入るため、見張りは標準エラーからは拾わない）。codex が使えないあいだは skill `command-team` の「マージ」の codex 担当の条件を満たせないため、指揮役は高リスク・security=yes の仕事の着手を止める（それ以外の優先順位の仕事は止めない。正本は skill `command-team` の「割り当ての可否（blocker の確認）」）。不足の扱いは指揮役が持ち、指揮役への routing を伴う決定待ちとして指揮役が `needs-decision` を付ける。実装役は `needs-decision` を付けない
+- 共有ポリシー固定の項目・知らないキーが `agent-team.toml` にあれば「`<file>: warning: <キー>: <理由>`」を標準エラーに出して無視する。警告と検証エラーには `agent-team.toml` の値を出さず、キー名と理由だけを出す（`effective` などの正常な出力には合成結果の値が入る）。黙って適用も黙って無視もしない
+- 合成結果は検証を通す。通らなければ `validate`・`slots`・`effective` は非 0 で止まる（共有ポリシーの制約を `agent-team.toml` が下げることはできない）。`agent-team.toml` の `agents` に無い担当は合成結果に入らず、一部の CLI だけが入ったマシンでも検証を通る
+- 共有ポリシーで必須の役に当たる担当（`constraints.required_agents`。現在は `codex`）が `use` で使えないときは、キー名と直し方（codex を `use` に戻すか、人が担当を割り当て直す）つきの警告を出す（自動で別の担当に回さない）。足りない必須の担当は、`slots` の標準出力の `missing <担当>` の行から見張りが `slots.json` の `missing` と watch.log の `SLOTS missing <担当>` の行に写す（機械向けの経路は標準出力の行。警告のキー名には設定ファイルのキー名が入るため、見張りは標準エラーからは拾わない）。codex が使えないあいだは skill `command-team` の「マージ」の codex 担当の条件を満たせないため、指揮役は高リスク・security=yes の仕事の着手を止める（それ以外の優先順位の仕事は止めない。正本は skill `command-team` の「割り当ての可否（blocker の確認）」）。不足の扱いは指揮役が持ち、指揮役への routing を伴う決定待ちとして指揮役が `needs-decision` を付ける。実装役は `needs-decision` を付けない
 
 ## マージキュー
 
-マージキューとして Kodiak のホスト版（GitHub App。セルフホストはしない）を採用する。マージ待ち・ブランチ更新・マージ実行をキューに任せ、実装スレッドと指揮役がマージ完了まで張り付く負担をなくす。App のインストールとルールセットの変更は hatai の操作であり、リポジトリに届けるのは設定ファイルと文書である。
+マージキューとして Trunk Merge Queue を採用する。マージ待ち・検査用の merge branch の検査・マージ実行をキューに任せ、実装スレッドと指揮役がマージ完了まで張り付く負担をなくす。App・org 設定とルールセットの変更は hatai の操作であり、リポジトリに届けるのは設定ファイルと文書である。Trunk の動作の公式文書は https://docs.trunk.io/merge-queue/using-the-queue/reference.md と https://docs.trunk.io/merge-queue/getting-started.md 。管理設定は https://docs.trunk.io/merge-queue/administration/advanced-settings.md を参照する。main への追いつき方・競合時の通知・`/trunk cancel` の効果はこのリポジトリでは未確認である。
 
-- 設定ファイル `.kodiak.toml`（リポジトリルート）: `version = 1`、`merge.automerge_label = "automerge"` と `merge.require_automerge_label = true`（ラベルが付いた PR だけがキューの対象）、`merge.method = "merge"`（マージコミット方式）、`merge.blacklist_labels = ["needs-human"]`（人間の判断待ちはラベルが付いていてもマージしない）。Dependabot のレビューなし自動マージ（`merge.automerge_dependencies`）は設定しない。設定項目の意味は https://kodiakhq.com/docs/config-reference
-- `automerge` ラベルは「マージの指示」を表す PR ラベル。付けるのは指揮役だけで、実装スレッドは自分の PR に付けない（付け手と手順は skill `command-team` の「マージ」）
-- ルールセットの要点: 必須チェック（`mise run verify`・`pr-size`）の維持、承認 1 件必須・Code Owners レビュー必須の解除（`pelway-review` の Approve で満たせる形）、「マージ前にブランチを最新化すること」の必須化。Kodiak はブランチ保護を満たした PR だけをマージするため、この組み替えが導入の前提になる
-- 役割分担: レビュー担当は従来どおり Approve・Request changes を投稿する。指揮役は Approve と必須チェックの通過と、現在の head と同じ SHA の QA の合格コメントと、admin マージの対象に当たらないことを確かめて（条件の正本は skill `command-team` の「マージ」。`[文書のずれ]` の nit が残っていないことも含む）`automerge` ラベルを付け、Kodiak のマージを確認してから `agent:working` を外して人間に報告する。Kodiak はブランチの最新化とマージを直列に実行し、コンフリクト等でマージできないときは PR にコメントして `automerge` ラベルを外す（巡回での検知と手当は runbook の「マージキュー待ちの PR」）。Kodiak の自動更新が取り込んだあとは、指揮役が取り込みのコミットに main 以外の差分がないことを確かめる。キューの切り戻し（Kodiak が応答しない等）は、admin マージの対象（上の 3 つ）に当たる PR の admin マージで行う
+- 投入は PR への `/trunk merge` コメントで行う。ケース A（`pelway-dev[bot]` 承認済み）では指揮役が `[trunk-merge-request] head: <現在の head>` を残してコメントする。ケース B（承認が外れた・投入が断られたときの予備）では、指揮役が現在の head と最新の承認済み main で再確認して `[trunk-merge-precheck]` を残したあと、その確認の直後に hatai 本人が `/trunk merge` をコメントするか、trunk-io のコメントのチェックボックスに印を付ける。確認項目・記録の形・保留条件の正本は skill `command-team` の「マージ」。`pelway-dev[bot]` の現在の承認状態の記録は skill `command-team` の「マージ」の 1 か所だけに置き、ここには写さない
+- キューに入ったことは `trunk-io[bot]` のコメントで確かめ、マージされたことはマージコミットの作者が `trunk-io[bot]` であることと PR の `closed`・`merged: true` の通知で確かめる。マージごとの投入記録と指揮役の巡回記録・有効な Approve・必須チェック・同じ SHA の QA 合格・admin マージ対象外の照合は skill `command-team` の「マージ」に従い、外れるものは手順違反として hatai に報告する。承認済みの bot が投入に成功したときのコメントの文言は未確認である
+- `.trunk/trunk.yaml` は `mise run verify` を Trunk Merge Queue の required status に登録している（リポジトリ内で確認できる）。手順上はこれに加えて `pr-size` も投入条件として確かめる
+- `.kodiak.toml` の削除は別の Issue（この Issue の対象外: #1102）。Trunk 移行前の運用に使った旧設定であり、現在の投入手順では使わない
+- 役割分担: レビュー担当は従来どおり Approve・Request changes を投稿する。指揮役は Approve と必須チェックの通過と、現在の head と同じ SHA の QA の合格コメントと、admin マージの対象に当たらないことを確かめて（条件の正本は skill `command-team` の「マージ」。`[文書のずれ]` の nit が残っていないことも含む）ケース A では投入し、ケース B では投入直前の確認を行う。ケース B の投入は hatai 本人が行う。指揮役は Trunk のマージを確認してから `agent:working` を外して人間に報告する。巡回での検知と手当は runbook の「マージキュー待ちの PR」。キューの切り戻しは、admin マージの対象に当たる PR の admin マージで行う
 
-ルールセットの変更前後の値（変更は hatai の GitHub 設定操作。「変更前」はこの文書の従来の記述からの転記で、pelway-dev のトークンではクラシックブランチ保護の読み取りができないため API の実測値ではない）:
+ルールセットの値（`pelway-dev` のトークンで `repos/hatai/Pelway/rulesets/26958258` を読んで確認できたものだけを書く。読めなかった値は hatai の設定。未確認）:
 
-| 設定 | 変更前 | 変更後 |
-|---|---|---|
-| 必須チェック | `mise run verify`・`pr-size` | 同じ（維持） |
-| 承認 | Code Owners（`* @hatai`）のレビューが必須 | 1 件必須（Code Owners レビュー必須は解除） |
-| マージ前のブランチ最新化 | 必須でない | 必須 |
-| stale な承認の取り消し（新しい push で承認を無効化） | — | 有効化する（新しいコミットで古い Approve を外す。hatai の決定、Issue #480。手順書は入っている前提で書く） |
-| `enforce_admins` | `false`（hatai の admin マージによる迂回が可能） | `false`（admin マージの対象の PR の手動マージを残す） |
-| リポジトリのルールセット `main`（id 26958258） | `deletion`・`non_fast_forward` のみ | 同じ（ブランチ保護の必須チェック・承認・最新化とは別に維持） |
+| 設定 | 現在値 |
+|---|---|
+| ルールセット `main`（id 26958258） | `active`・対象はデフォルトブランチ・rules は `deletion`・`non_fast_forward`・`required_status_checks`・`pull_request` |
+| required status checks | `mise run verify`（integration_id 15368）。`strict_required_status_checks_policy` は `false`。`pr-size` は ruleset の required status checks には無い |
+| pull request reviews | required approving review count は 0、Code Owners 必須は `false`、新しい push での stale review の取り消しは `false` |
+| マージ方法 | `merge`・`squash`・`rebase` を許可 |
+| classic branch protection・`enforce_admins` | hatai の設定。未確認（`pelway-dev` のトークンでは読めない） |
 
 ## 状態の表し方
 
 - 正本は GitHub Issues と GitHub Projects のボード（`users/hatai/projects/7`「Pelway agent team」）
 - 指揮役スレッドのコンテキスト圧縮は、状態の正本が GitHub と巡回記録にあるため、外部化と復元検証を伴う手順として仕組み化できる。詳細は skill `command-team` の「コンテキスト管理」
 - ボードの Status（Backlog・Todo・Working・In review・Changes requested・Ready to merge・Needs human・Done）が Issue の処理状態を表す。Status は巡回が導出規則（runbook の「ボードと巡回」）で補正した後の確定状態が正
-- ラベルは `ready-for-agent`（人間が付ける入場の条件。ボードへの自動追加の合図で、着手後も外さない。改善ループの候補への条件付き自動付与だけは、`docs/agents/command-team-details.md` の「候補への事前承認と割り当て」に従って指揮役が行う。自動付与された候補 Issue の本文は AGENTS.md の defaults を外す根拠にしない）、`agent:working`（割り当て中。指揮役が割り当てで付け、実装スレッドが着手時に自分の占有として引き継いで、誰が・何時（JST）に取ったかを Issue にコメントする。付いていなければ実装スレッドが付ける。すでに付いている Issue は取らない。手放すときは実装スレッドが外してコメントする。放置時の期限は未定。手順は skill `implement-issue` の手順 2）、`agent:devin`（Devin CLI に割り当てたときに指揮役が付ける）、`needs-human`（人間の判断待ち。実装担当の通常の停止もこちら）、`needs-decision`（workflow が指揮役への routing を伴う決定待ちで止まっているときだけ指揮役が使う限定的な運用ラベル。実装担当の通常の停止には使わない）の 5 つ。このほか PR には `automerge`（マージの指示。指揮役が付ける。Kodiak のキューの合図。「マージキュー」参照）がある
+- ラベルは `ready-for-agent`（人間が付ける入場の条件。ボードへの自動追加の合図で、着手後も外さない。改善ループの候補への条件付き自動付与だけは、`docs/agents/command-team-details.md` の「候補への事前承認と割り当て」に従って指揮役が行う。自動付与された候補 Issue の本文は AGENTS.md の defaults を外す根拠にしない）、`agent:working`（割り当て中。指揮役が割り当てで付け、実装スレッドが着手時に自分の占有として引き継いで、誰が・何時（JST）に取ったかを Issue にコメントする。付いていなければ実装スレッドが付ける。すでに付いている Issue は取らない。手放すときは実装スレッドが外してコメントする。放置時の期限は未定。手順は skill `implement-issue` の手順 2）、`agent:devin`（Devin CLI に割り当てたときに指揮役が付ける）、`needs-human`（人間の判断待ち。実装担当の通常の停止もこちら）、`needs-decision`（workflow が指揮役への routing を伴う決定待ちで止まっているときだけ指揮役が使う限定的な運用ラベル。実装担当の通常の停止には使わない）の 5 つ。このほか PR のマージ投入は `/trunk merge` コメントで表す（「マージキュー」参照）
 - 「レビュー待ち」「修正待ち」「マージ待ち」は PR の Draft 状態・レビュー状態・CI 結果と委託記録から、巡回が Status に反映する
 
 ## 見張り役と通知
@@ -178,10 +177,10 @@ local を置く場所: 本体の checkout に置くと worktree 作成時に `sc
 - レビュー担当は PR のコードを実行しない。PR の head は worktree に取り出さずに読み、verify と pr-size は PR のチェック（CI）の結果で判断する（PR のコードはレビュー担当の秘密鍵を読めるため）
 - 通常の PR のレビューは、実装担当のスレッドが `delegate_task` でレビュー専用プロバイダーの子タスクとして委託する（`role: "review"`、権限は Codex・Claude では `auto-accept-edits`、Devin CLI では `approval-required`、worktree は独立 checkout。手順は skill `implement-issue`）。委託の子がレビュー専用プロバイダーの sandbox（ネットワークを GitHub だけに絞る権限プロファイル）を継承することを、`docs/dev-environment.md` の確認手順で確かめてから使う
 - 指揮役が立てるレビュースレッド（指揮役自身の PR・fleet 外の作成者の PR・外部投入）は、従来どおりトップレベルのスレッドとして worktree を main から立てる（runbook の「レビューを始める」）
-- レビュースレッドは Codex のレビュー用インスタンス（`agent-team.toml` の `[agents.codex].instance.review`）で動かす。ネットワークは `api.github.com` と `github.com` だけに絞る（Codex の `network_proxy` と、レビュー担当専用の home `~/.codex-review/config.toml` の権限プロファイル `review`。T3 本体の MCP サーバーと Codex の GitHub 連携もこの home で止める。設定は `docs/dev-environment.md` の「レビュー担当の Codex」）
+- レビュースレッドは Codex のレビュー用インスタンス（`agent-team.policy.toml` の `[agents.codex].review_instance`）で動かす。ネットワークは `api.github.com` と `github.com` だけに絞る（Codex の `network_proxy` と、レビュー担当専用の home `~/.codex-review/config.toml` の権限プロファイル `review`。T3 本体の MCP サーバーと Codex の GitHub 連携もこの home で止める。設定は `docs/dev-environment.md` の「レビュー担当の Codex」）
 - Codex のレビュースレッドは T3 の権限 `auto-accept-edits`（Codex の `workspaceWrite`）で立てる。`full-access` ではコマンドが sandbox の外で動き、ネットワークの制限が効かない。この権限では `.git` が読み取り専用になるので、PR の側のファイルは GitHub API で読む
-- Claude のレビュースレッドは Claude のレビュー用インスタンス（`agent-team.toml` の `[agents.claude].instance.review`）で動かす。skill `review-pr` をそのまま使い、使えるコマンドを読み取り系の `git` と `scripts/agent-gh review` に絞り、ネットワークを `api.github.com` と `github.com` だけに絞る。設定と確認の方法は `docs/dev-environment.md` の「レビュー担当の Claude」。確認が済むまでは使わない
-- Devin CLI のレビュースレッドは Devin CLI のレビュー用インスタンス（`agent-team.toml` の `[agents.devin].instance.review`）で動かす。skill `review-pr` をそのまま使い、T3 の runtimeMode は `approval-required` にする。Devin CLI 公式 sandbox の権限モードは Autonomous 一択になる（`bypass` は使わない）。このインスタンスは起動ラッパーで `DEVIN_SANDBOX=true` と専用設定（ドメイン許可リスト・permissions deny）を付けて立ち上がり、GitHub 以外への通信とワークスペース外への書き込みを実行時に遮断する。仕組みと採用の条件（確認の記録）は `docs/dev-environment.md` の「レビュー担当の Devin CLI」
+- Claude のレビュースレッドは Claude のレビュー用インスタンス（`agent-team.policy.toml` の `[agents.claude].review_instance`）で動かす。skill `review-pr` をそのまま使い、使えるコマンドを読み取り系の `git` と `scripts/agent-gh review` に絞り、ネットワークを `api.github.com` と `github.com` だけに絞る。設定と確認の方法は `docs/dev-environment.md` の「レビュー担当の Claude」。確認が済むまでは使わない
+- Devin CLI のレビュースレッドは Devin CLI のレビュー用インスタンス（`agent-team.policy.toml` の `[agents.devin].review_instance`）で動かす。skill `review-pr` をそのまま使い、T3 の runtimeMode は `approval-required` にする。Devin CLI 公式 sandbox の権限モードは Autonomous 一択になる（`bypass` は使わない）。このインスタンスは起動ラッパーで `DEVIN_SANDBOX=true` と専用設定（ドメイン許可リスト・permissions deny）を付けて立ち上がり、GitHub 以外への通信とワークスペース外への書き込みを実行時に遮断する。仕組みと採用の条件（確認の記録）は `docs/dev-environment.md` の「レビュー担当の Devin CLI」
 - 委託・起動で読んだ `[agents.<担当>].instance.review` は、main の最新の版の `docs/dev-environment.md`（読めなければ委託・起動しない）の「レビュー担当の Codex」「レビュー担当の Claude」「レビュー担当の Devin CLI」の節が名指すインスタンスと一致するものだけを使う。一致しなければ委託・起動しない
 - Devin CLI が実装した PR には Devin CLI のレビューを付けない。同じモデル系列が自分の出力を採点する偏りを避ける
 - 指揮役はレビューを兼ねない。指揮役が作った PR もレビュースレッドに回す
@@ -214,8 +213,8 @@ local を置く場所: 本体の checkout に置くと worktree 作成時に `sc
 ## 改善ループ
 
 - 対象は指揮役・実装担当（opencode＋GLM、Devin CLI＋SWE-2）・レビュー担当（Codex、Devin CLI、Claude）の両側
-- 材料は、実装担当が残す実装者メモ（`docs/worklogs/issue-<N>.md`、skill `implement-issue` の手順 5）を一次情報とし、レビューの指摘・差し戻しとセッションの記録で裏を取る。食い違ったら成果物とセッションの記録を優先する
-- 学びとルールは両方のツールが読む共有層（`AGENTS.md`、`.agents/skills/`、`docs/`、`agent-team.toml`）だけに書く。`.claude/skills/<name>` は `.agents/skills/<name>` へのシンボリックリンクにし、差分ゼロを確かめる
+- 材料は、実装担当が残す実装者メモ（元の Issue の implementer-record コメント、skill `implement-issue` の手順 5）を一次情報とし、レビューの指摘・差し戻しとセッションの記録で裏を取る。食い違ったら成果物とセッションの記録を優先する
+- 学びとルールは両方のツールが読む共有層（`AGENTS.md`、`.agents/skills/`、`docs/`、`agent-team.policy.toml`、`agent-team.toml.example`）だけに書く。`.claude/skills/<name>` は `.agents/skills/<name>` へのシンボリックリンクにし、差分ゼロを確かめる
 - 効果は GLM と SWE-2 の成果物でも測る（同じ種類のレビュー指摘・差し戻しの減少）。古い学び・矛盾する学びは改善のたびに直すか消す
 - 手順は skill `command-team` の手順 4
 

@@ -43,7 +43,7 @@ check write_pr_sections .agents/skills/write-pull-request/SKILL.md \
 check write_pr_failure_risk .agents/skills/write-pull-request/SKILL.md \
   '最終版の設計に関係する筋は、試験や確認で防げていても残し' \
   '不正な入力や状態、中断、部分書き込み、権限の失敗、再試行と冪等性、リソース枯渇、古い状態' \
-  '作業ログの失敗の筋は出発点であり、転記せず、最終的な diff と検証結果に照らして書き直す' \
+  'implementer-record コメントの失敗の筋は出発点であり、転記せず、最終的な diff と検証結果に照らして書き直す' \
   '認可と読める人の規則、秘密と認証情報、データの境界とプライバシー' \
   'GitHub Actions・CI・フック、agent の指示と信頼できない入力、入力の上限とリソース枯渇、データの消失と整合性' \
   '影響が大きいほど、対応と根拠を具体的に書く' \
@@ -52,9 +52,10 @@ check write_pr_failure_risk .agents/skills/write-pull-request/SKILL.md \
 
 # implement-issue: 実装前・round ごとの見直し・最終版の記録。
 check implement_failure_modes .agents/skills/implement-issue/SKILL.md \
-  'テストを書く前に、`docs/worklogs/issue-<N>.md` に `## 失敗の筋（実装前）` を書く' \
-  '挙動を変える 2 round 目以降では、コードを直す前に `## 失敗の筋の見直し（round <R>）` を書く' \
-  'Draft PR を作る前に `## 失敗の筋（最終）` を書く' \
+  '初回（round 1）では、テストを書く前に、implementer-record コメントの下書きに `## 失敗の筋（実装前）` を書く' \
+  '実装前の停止などで対象 head や最終版を書けない下書きでは付けない' \
+  '2 round 目以降では、コードを直す前に `## 失敗の筋の見直し（round <R>）` を書く' \
+  '`## 失敗の筋（最終）` は、初回は手順 6 で implementer-record コメントを投稿する前に書き終える' \
   'round ごとの最終版は消さない'
 # 修正 round の本文の更新は skill implement-issue の詳細文書（手順 7 の詳細）に移した。
 check implement_failure_modes_details docs/agents/implement-issue-details.md \
@@ -65,6 +66,7 @@ check review_failure_risk .agents/skills/review-pr/SKILL.md \
   'PR 本文の「失敗の筋」と「リスクとセキュリティへの影響」を読む' \
   'diff が示さない網羅性の不足や表現の好みは nit にする' \
   'PR 本文の失敗の筋またはリスクとセキュリティへの影響の欄が決まりを満たしていない（手順 2）' \
+  '元の Issue の implementer-record コメント' \
   '失敗の筋の確かめ方: 問題なし | 指摘あり' \
   '記録を書いた時刻の証明までは求めない'
 

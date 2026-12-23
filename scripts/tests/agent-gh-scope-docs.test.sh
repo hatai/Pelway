@@ -28,14 +28,14 @@ check agents_hard_rule AGENTS.md \
   'External sandboxes or external agents may use their platform' \
   'their PRs are reviewed and QA-checked by the fleet bots only after the authorization conditions' \
   'exactly one linked Issue in hatai/Pelway with acceptance criteria exists' \
-  're-verified against the latest approved main before QA assignment and before applying or reapplying `automerge`' \
+  're-verified against the latest approved main before QA assignment and before submitting or resubmitting the PR to the merge queue' \
   'Silent fallback to a personal token remains forbidden'
 check agent_team_constraint docs/superpowers/specs/agent-team.md \
   'AI 開発チームの役割として動くエージェント' \
   '人間の共同開発者は自分の GitHub アカウントで開発する' \
   '外部サンドボックス／外部エージェントはプラットフォーム自身の GitHub 連携で入ってよい' \
   'hatai/Pelway の受け入れ条件のある関連 Issue がちょうど 1 つあることを確かめ' \
-  'QA の委託と `automerge` の付与・付け直しの前に同じ条件を最新の承認済み main で確かめ直したときだけ' \
+  'QA の委託とキューへの投入・再投入の前に同じ条件を最新の承認済み main で確かめ直したときだけ' \
   '個人トークンへの黙ったフォールバック禁止'
 
 # invariants は agent-gh の行を範囲付きにし、#522 の原則を独立した不変条件として残す。
@@ -58,21 +58,21 @@ check dev_environment_tiers docs/dev-environment.md \
   '| sandbox（外部サンドボックス） | プラットフォーム自身の GitHub 連携を使う。AI 開発チームの role として `scripts/agent-gh` を使う場合は env プロバイダの注入トークンを使う' \
   '| collaborator（人間の共同開発者） | 自分の GitHub アカウントで `gh` を使う' \
   '`isCrossRepository` が `false` と明示されていること' \
-  'main の承認済みの版の `agent-team.toml` の `[external_participants]`' \
+  'main の承認済みの版の `agent-team.policy.toml` の `[external_participants]`' \
   '`headRefName` が `agent/` で始まらないこと' \
   'hatai/Pelway の受け入れ条件のある関連 Issue がちょうど 1 つあること' \
-  'QA の委託と `automerge` の付与・付け直しの前に、同じ条件を最新の承認済み main と GitHub の実状態で確かめ直す' \
+  'QA の委託とキューへの投入・再投入の前に、同じ条件を最新の承認済み main と GitHub の実状態で確かめ直す' \
   'GitHub の検証済み署名付きコミットを全ブランチで必須にする ruleset' \
-  'fleet 外の作成者の push には `agent-gh` の pre-push の門（verify の印・pr-size・コミット名義）が効かず、CI の必須チェックと GitHub 側のブランチ保護・必須レビューだけが安全網である' \
-  '`automerge` の前に hatai の承認を求めるかは hatai が決める' \
-  '書き込み権限を持つ作成者本人が自分でマージしたり `automerge` などのラベルを操作したりすることは止めない' \
+  'fleet 外の作成者の push には `agent-gh` の pre-push の門（pr-size・コミット名義）が効かず、CI の必須チェックと GitHub 側のブランチ保護・必須レビューだけが安全網である' \
+  'キュー投入の前に hatai の承認を求めるかは hatai が決める' \
+  '書き込み権限を持つ作成者本人が自分でマージしたり `/trunk merge` でキューに投入したりすることは止めない' \
   'GitHub 側で強制する方法' \
   'fleet のレビュー・QA・承認ゲートを通らずに main へ入れうる' \
   'この残るリスクを hatai が受け入れるか' \
   '後者の注入トークンは Issue #1231 の env プロバイダで提供済み' \
   'preflight の項目名はこの文書の「環境契約と preflight（env-check）」が正本である'
 
-check external_participants_list agent-team.toml \
+check external_participants_list agent-team.policy.toml \
   '[external_participants]' \
   '同じ login を両方の一覧に入れない' \
   'collaborators = []' \
@@ -102,16 +102,16 @@ check external_participants_list agent-team.toml \
 check external_pr_flow .agents/skills/command-team/SKILL.md \
   '認可条件を通った fleet 外の作成者（人間の共同開発者・外部 sandbox のエージェント）の PR は、指揮役がレビュースレッドに回す' \
   '条件を外れた fleet 外の PR はレビューにも QA にも回さず人間に確かめる' \
-  'QA の委託前と `automerge` の付与・付け直しの前には認可条件を最新の承認済み main で確かめ直す' \
+  'QA の委託前とキューへの投入・再投入の前には認可条件を最新の承認済み main で確かめ直す' \
   '指揮役自身の PR または認可条件を通った fleet 外の作成者の PR: レビュー担当を割り当てる' \
-  'fleet 外の作成者の PR では、`automerge` の前に hatai の承認を要するかの hatai の決定を確認できること' \
+  'fleet 外の作成者の PR では、キュー投入の前に hatai の承認を要するかの hatai の決定を確認できること' \
   'main の承認済みの版の `docs/agents/decisions.md` に ID `external-pr-automerge-approval`' \
   '本文先頭が `<!-- external-pr-automerge-approval required=yes -->` または `<!-- external-pr-automerge-approval required=no -->`' \
   '`commit_id` が現在の head の `hatai` の `APPROVED` レビュー' \
-  '初回の付与と付け直しの直前に、`docs/agents/command-team-details.md` の「fleet 外の作成者の PR」の 6 のとおり認可条件を確かめ直していること' \
+  '初回の投入と再投入の直前に、`docs/agents/command-team-details.md` の「fleet 外の作成者の PR」の 6 のとおり認可条件を確かめ直していること' \
   'レビューと QA は fleet の bot 名義（`pelway-review`・`pelway-qa`）が担う' \
-  '書き込み権限を持つ作成者本人が自分でマージしたり `automerge` などのラベルを操作したりすることは止めない' \
-  '`agent-team.toml` の `[external_participants]` を変える PR では、名義の追加の根拠を' \
+  '書き込み権限を持つ作成者本人が自分でマージしたり `/trunk merge` でキューに投入したりすることは止めない' \
+  '`agent-team.policy.toml` の `[external_participants]` を変える PR では、名義の追加の根拠を' \
   'login ごとに、対象 PR `<M>` のコメントで' \
   '対象 Issue `<N>` のコメントやほかの PR のコメントは使わない' \
   '`<!-- external-participants-add login=<その login> list=<collaborators|platform_identities> -->` の形で' \
@@ -135,7 +135,7 @@ check review_pr_external_participants .agents/skills/review-pr/SKILL.md \
   'repos/hatai/Pelway/issues/<N>/comments --jq' \
   '`error: external-pr-scope invalid`' \
   '`Scope:` の行は fleet 外の作成者の PR だけに書き' \
-  '`agent-team.toml` の `[external_participants]` を変える PR では' \
+  '`agent-team.policy.toml` の `[external_participants]` を変える PR では' \
   '`<!-- external-participants-add login=<その login> list=<collaborators|platform_identities> -->` の形で' \
   'または base と head で所属する一覧が変わる login ごとに' \
   'その login の head 側の所属一覧が、そのコメントの list とちょうど一致することを確かめる' \
@@ -183,11 +183,11 @@ check external_pr_details docs/agents/command-team-details.md \
   '前の head の完了済みのレビュースレッドは新規起動を止めない' \
   '後退や別系統への書き換えでは差分が 0 件に見えることがあるため' \
   'レビューにも QA にも回さず、runbook の 7 のエスカレーションにする' \
-  '`automerge` の前に hatai の承認を求めるかは hatai が決める' \
+  'キュー投入の前に hatai の承認を求めるかは hatai が決める' \
   'ラウンドは `pelway-review[bot]` の有効なレビュー投稿' \
   '同じ head の複数のレビューは 1 ラウンドにまとめ' \
   'コンフリクトの解消を含まない main の取り込みだけで head が変わってもラウンドを増やさない' \
-  'QA の委託の直前と、`automerge` の初回の付与・付け直しの直前に、1 の条件を最新の承認済み main と GitHub の実状態でもう一度確かめる' \
+  'QA の委託の直前と、キューへの初回の投入と再投入の直前に、1 の条件を最新の承認済み main と GitHub の実状態でもう一度確かめる' \
   '指揮役と実装担当はブランチを引き継がず' \
   'レビュー委託記録は fleet の運用記録として `pelway-dev` 名義で PR に残す' \
   '### 対象 Issue と受け入れ条件の版の記録（external-pr-scope）' \
@@ -200,7 +200,7 @@ check external_pr_details docs/agents/command-team-details.md \
   'PR `<M>` と対象 Issue `<N>` に `needs-human` が付いていないこと' \
   '解消済みと記録されていない人間の判断待ちが無いこと' \
   '人間の判断待ちは、対象の `needs-human` が外れるか、後の巡回記録に解消と書かれた時点で解消済みとする' \
-  '書き込み権限を持つ作成者本人が自分でマージしたり `automerge` などのラベルを操作したりすることは止めない'
+  '書き込み権限を持つ作成者本人が自分でマージしたり `/trunk merge` でキューに投入したりすることは止めない'
 check runbook_external_pr_finish docs/agents/grokbot-runbook.md \
   '指揮役自身の PR または fleet 外の作成者の PR なら「マージ」へ' \
   '指揮役がレビューを割り当てるのは、指揮役自身の PR・認可条件を通った fleet 外の作成者の PR・外部投入の分だけ' \

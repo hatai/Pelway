@@ -26,19 +26,20 @@ lockfile = true
 # 試行で不採用になったときは、この 2 つを components と mise.lock から外して戻す。
 # 1.99.1 は rig-core 0.46 の MSRV（1.97.1）を満たす版（ADR 0008、#95）。
 rust = { version = "1.100.1", mr_boxington = true, components = ["rustfmt", "clippy", "llvm-tools", "rust-analyzer", "rust-src"] }
-mr-boxington = "v2.2.0"
-hk = "2.17.0"
-fnox = "v1.53.0"
-pitchfork = "2.39.0"
+mr-boxington = "v2.5.1"
+hk = "2.18.0"
+fnox = "v1.54.0"
+pitchfork = "2.40.0"
 # スペルチェッカ（typos）。git hook（hk.pkl の Builtins.typos ステップ）と
 # hk check --all（verify タスク・CI）で実行する。担当が公式リリースを確認の上でピン。
 # 出典: https://github.com/crate-ci/typos/releases/tag/v1.52.0
 typos = "1.53.0"
-# CI（GitHub Actions）の workflow 静的 lint。担当が公式リリースを確認の上でピン。
-# 出典: https://github.com/jdx/jactionlint/releases/latest （v2.5.0）
-jactionlint = "v2.7.2"
+# CI（GitHub Actions）の workflow 静的 lint。v3 で jactionlint から arbitre に改名された。
+# 担当が公式リリースを確認の上でピン。
+# 出典: https://github.com/jdx/arbitre/releases/tag/v3.0.0
+arbitre = "v3.1.0"
 # workflow YAML の構造をテストから確かめる YAML parser。actions.lock の照合自体は
-# jactionlint が担い、yq は workflow 配線テストだけに使う。担当が公式リリースを確認の上でピン。
+# arbitre が担い、yq は workflow 配線テストだけに使う。担当が公式リリースを確認の上でピン。
 # 出典: https://github.com/mikefarah/yq/releases/tag/v4.54.3
 yq = "4.55.1"
 # CI のカバレッジレポートの生成・保存（octocov）。担当が公式リリースを確認の上でピン。
@@ -71,7 +72,7 @@ node = "26.15.1"
 # bun の安定版。install・fmt・check・test に使う。lint は client/package.json の
 # devDependency に入れた bun の本体で回す（ADR 0014）。
 # 出典: https://github.com/oven-sh/bun/releases/tag/bun-v1.4.5
-bun = "1.4.5"
+bun = "1.5.0"
 # demo-check 一式（scripts/demo-check/*.sh）の静的検査（shellcheck）。shellcheck タスク
 # （verify-static・CI の static ジョブ）から実行する。severity は既定のまま。指摘の個別
 # 抑制は disable コメントに理由を添えたものだけ許す。担当が公式リリースを確認の上でピン。
@@ -234,7 +235,7 @@ run = "hk validate"
 
 [tasks.hk-check]
 description = "hk でリポジトリ全体を検査（読み取り専用・cargo を伴うステップは除く）"
-# hk.pkl には cargo_fmt / cargo_clippy / cargo_check のステップもあるが、同じ検査が
+# hk.pkl には cargo_fmt / cargo_clippy のステップもあるが、同じ検査が
 # fmt-check / clippy タスクで走っており、hk 側でも走らせると依存クレートを
 # 二重にコンパイルすることになる（CI ではジョブ分割のため target が別になり、
 # 二重コンパイルがそのまま時間になる）。そのため hk は cargo を伴わない
@@ -292,10 +293,10 @@ printf '%s\\n' "$warn_out" | bash scripts/deny-warn-extract.sh >&2
 description = "PR の差分行数を数え、800 行を超えたら失敗する（linguist-generated とバイナリは除く）"
 run = "bash scripts/pr-size.sh"
 
-# workflow の uses: と .github/workflows/actions.lock の照合。jactionlint の
+# workflow の uses: と .github/workflows/actions.lock の照合。arbitre の
 # actions-lock / unpinned-uses / yaml-syntax を offline・no-ignores で実行する。
 [tasks.actions-lock-check]
-description = "workflow の uses: と .github/workflows/actions.lock の一致を jactionlint で確かめる（verify-static に含まれる）"
+description = "workflow の uses: と .github/workflows/actions.lock の一致を arbitre で確かめる（verify-static に含まれる）"
 run = "bash scripts/actions-lock-check.sh"
 
 # scripts/ 以下の bash・sh のスクリプト全部の shellcheck 検査（Issue #265・#621）。
@@ -328,6 +329,14 @@ run = "bash scripts/agent-worktree-prune"
 [tasks.conductor-rebuild]
 description = "指揮役を立て直す（新指揮役は MCP の t3_thread_launch で main の専用 worktree に立ててから --to に渡して実行。権限を確かめ、旧指揮役を止め、引き継ぎを指示し、宛先を替える。hatai がホストで実行する。mise run conductor-rebuild -- --from <旧指揮役のスレッド ID> --to <新指揮役のスレッド ID>）"
 run = "bash scripts/conductor-rebuild"
+
+[tasks."agent-team:init"]
+description = "実行マシンで利用可能な AI コーディングツール（CLI）とモデルを検出し、agent-team.toml.example から追跡しない agent-team.toml を生成する（-- --list / --models / --agents / --yes / --dry-run / --force）"
+run = "bash scripts/agent-team-setup init"
+
+[tasks."agent-team:update"]
+description = "既存の agent-team.toml の利用者設定（slots・review_limits・priority 等）を保ったまま、利用可能なツール・モデルを更新する（-- --add-detected / --models / --agents / --yes / --dry-run）"
+run = "bash scripts/agent-team-setup update"
 
 [tasks.codex-review-check]
 description = "レビュー担当の Codex（codex_review）の sandbox から、api.github.com と github.com に HTTP 200 が返り、example.com に応答が無いことを確かめる（Codex を更新したら実行する）"
@@ -362,15 +371,14 @@ description = "pelway-contract から TypeScript の型を temp に書き出し�
 run = "bash scripts/contract-typegen-check"
 
 [tasks.verify]
-description = "開発環境の一括確認（3 グループは並列実行）"
-# 検査は 3 つのグループに分ける。CI でも同じグループを 1 ジョブずつ走らせる
-# （docs/dev-environment.md「CI（GitHub Actions）」を参照）。分け方の理由は
-# cargo でコンパイルするグループを 2 つに絞って、依存クレートの二重コンパイル
-# を避けること。check は clippy に含まれ、build は test が同じ成果物を作るため
-# verify には含めない（check / build タスク自体は残す）。
-# agent-verify-run は前回の印を消してから 3 グループを並列に検査し、すべて通ったときだけ
-# 検証した作業ツリーの木の印を残す（#807。agent-gh の push の verify ゲートが確かめる）。
-run = "python3 -I scripts/agent-verify-run"
+description = "開発環境の確認（既定は差分ベースで必要な検査のみ実行。--all で全体実行、--dry-run で対象表示）"
+# 既定では scripts/verify-plan.ts --run が差分を判定し、必要な検査だけを実行する（未分類・共通設定・
+# 差分なし・ベース解決不可は fail-closed で 3 グループ全体を実行）。
+# --all で全体実行、--dry-run で対象確認のみ。
+# CI は常に verify-lint / verify-test / verify-static の 3 グループ全体を実行する。
+# ローカルの verify は開発者向けの確認であり、push の関門ではない（#1272。
+# CI の verify が唯一の関門）。
+run = "bun scripts/verify-plan.ts --run"
 
 # cargo fmt / clippy・ツールチェーン・hk.pkl の構文・契約型の生成差分を確かめる。
 [tasks.verify-lint]
@@ -388,6 +396,14 @@ depends = ["test", "script-test"]
 [tasks.verify-static]
 description = "cargo をコンパイルに使わない検査（hk / fnox / pitchfork / cargo-deny / actions-lock / shellcheck / client）"
 depends = ["hk-check", "fnox-check", "pitchfork-check", "deny-check", "actions-lock-check", "shellcheck", "client:verify"]
+
+[tasks."verify:all"]
+description = "開発環境の全体確認（差分に関係なく全グループを実行する。mise run verify -- --all の別名）"
+run = "bun scripts/verify-plan.ts --run --all"
+
+[tasks."verify:plan"]
+description = "mise run verify が現在の差分で実行する検査内容を表示する（実行はしない）"
+run = "bun scripts/verify-plan.ts --dry-run"
 
 # client/（Electron と Octane の画面。ADR 0014）のタスク。手順は client/README.md。
 [tasks."client:bootstrap"]
@@ -423,7 +439,7 @@ dir = "{{config_root}}/client"
 usage = 'arg "<option>" help="追加する TypeScript compiler option"'
 run = 'node scripts/type-ratchet.ts --add="${usage_option?}"'
 
-# 整形・lint・型検査・試験。verify-static（CI の static ジョブ）から回す。
+# 整形・lint・文言検査・型検査・試験。verify-static（CI の static ジョブ）から回す。
 # 試験は electron を起動しないので、Electron の本体は取ってこない。
 [tasks."client:verify"]
 description = "client/ の整形・lint（bun lint）・型検査・文言検査・試験"
@@ -445,5 +461,5 @@ run = [
 description = "mise bootstrap の最後に自動実行: hk フックの導入と環境の一括確認"
 run = [
   "hk install --mise",
-  "mise run verify",
+  "mise run verify -- --all",
 ]

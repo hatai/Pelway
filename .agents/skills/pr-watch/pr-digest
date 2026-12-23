@@ -227,7 +227,7 @@ findings() {
 
   # 自動レポートのコメント（bot のログイン名と本文の目印の組で決め打ちする）は指摘ではない。
   # 返信しても編集で開き直るだけなので、返信待ちに数えず件数だけ出す。
-  # bot であることだけでは除外しない（pelway-review のレビューや Kodiak の衝突通知は要対応）。
+  # bot であることだけでは除外しない（pelway-review のレビューやマージキューの通知は要対応）。
   local noise_def='
     def noise:
       (.user.type // "") == "Bot" and (

@@ -314,23 +314,22 @@ git -C "$REMOTE_DIR" cat-file -p "$(git -C "$REMOTE_DIR" rev-parse refs/heads/ag
 (cd "$ROOT" && GH_TOKEN=fake-token bash "$SCRIPT" >/dev/null 2>&1); [[ "$?" == 0 ]] || failures+=("outside_repo: non-zero exit outside repo")
 # --- 9. upstream の無いローカルブランチから HEAD:<dst> で push すると、dst の署名を付け直す（#641） ---
 # scripts/agent-gh dev git push を通す。トークンと名義は偽の fnox・gh から取る。
-# この試験は署名の付け替えに絞るため、verify の門（#807）は外す。門の既定の動きは agent-gh-verify-gate.test.sh で確かめる。
 AGENT_GH="$(dirname "$SCRIPT")/agent-gh"
 git -C "$REPO" switch -qc agent/x-r8 origin/main; git -C "$REPO" branch -q --unset-upstream 2>/dev/null || true
 echo r8 >"$REPO/r8.txt"; git -C "$REPO" add r8.txt; git -C "$REPO" commit -qm "feat: r8"
- : >"$CALL_LOG"; (cd "$REPO" && PELWAY_AGENT_FNOX_CONFIG="$ROOT/fnox.toml" PELWAY_AGENT_SKIP_VERIFY_GATE=1 bash "$AGENT_GH" dev git push -q origin HEAD:agent/x  >"$ROOT/push_head_dst.out" 2>"$ROOT/push_head_dst.err"); RC=$?
+ : >"$CALL_LOG"; (cd "$REPO" && PELWAY_AGENT_FNOX_CONFIG="$ROOT/fnox.toml" bash "$AGENT_GH" dev git push -q origin HEAD:agent/x  >"$ROOT/push_head_dst.out" 2>"$ROOT/push_head_dst.err"); RC=$?
 [[ "$RC" == 0 ]] || failures+=("push_head_dst: exit $RC, want 0 ($(cat "$ROOT/push_head_dst.err"))")
 x_tip="$(git -C "$REMOTE_DIR" rev-parse refs/heads/agent/x)"; git -C "$REMOTE_DIR" cat-file -p "$x_tip" | grep -q '^gpgsig ' || failures+=("push_head_dst: origin agent/x tip unsigned")
 [[ "$(git -C "$REPO" rev-parse refs/heads/agent/x-r8)" == "$x_tip" ]] || failures+=("push_head_dst: local agent/x-r8 not moved to signed tip")
 [[ "$(git -C "$REPO" rev-parse refs/remotes/origin/agent/x)" == "$x_tip" ]] || failures+=("push_head_dst: refs/remotes/origin/agent/x not moved to signed tip")
 # --- 9b. refspec を省いた push でも upstream の更新前 SHA を渡して署名する（#685 round 2） ---
 git -C "$REPO" switch -qc agent/upstream-fallback origin/main; echo fallback-base >"$REPO/fallback-base.txt"; git -C "$REPO" add fallback-base.txt; git -C "$REPO" commit -qm "feat: fallback base"; git -C "$REPO" push -qu origin HEAD; git -C "$REPO" branch -q --set-upstream-to=origin/agent/upstream-fallback
-echo fallback-new >"$REPO/fallback-new.txt"; git -C "$REPO" add fallback-new.txt; git -C "$REPO" commit -qm "feat: fallback new"; : >"$CALL_LOG"; (cd "$REPO" && PELWAY_AGENT_FNOX_CONFIG="$ROOT/fnox.toml" PELWAY_AGENT_SKIP_VERIFY_GATE=1 bash "$AGENT_GH" dev git push  >"$ROOT/push_upstream_fallback.out" 2>"$ROOT/push_upstream_fallback.err"); RC=$?
+echo fallback-new >"$REPO/fallback-new.txt"; git -C "$REPO" add fallback-new.txt; git -C "$REPO" commit -qm "feat: fallback new"; : >"$CALL_LOG"; (cd "$REPO" && PELWAY_AGENT_FNOX_CONFIG="$ROOT/fnox.toml" bash "$AGENT_GH" dev git push  >"$ROOT/push_upstream_fallback.out" 2>"$ROOT/push_upstream_fallback.err"); RC=$?
 [[ "$RC" == 0 ]] || failures+=("push_upstream_fallback: exit $RC, want 0 ($(cat "$ROOT/push_upstream_fallback.err"))"); fallback_tip="$(git -C "$REMOTE_DIR" rev-parse refs/heads/agent/upstream-fallback)"; git -C "$REMOTE_DIR" cat-file -p "$fallback_tip" | grep -q '^gpgsig ' || failures+=("push_upstream_fallback: remote tip unsigned"); [[ "$(git -C "$REPO" rev-parse HEAD)" == "$fallback_tip" ]] || failures+=("push_upstream_fallback: local branch not moved to signed tip")
 mutations=$(grep -c 'api graphql' "$CALL_LOG" || true); [[ "$mutations" == 1 ]] || failures+=("push_upstream_fallback: $mutations mutations, want 1")
 # --- 9c. remote だけを指定した push でも upstream の更新前 SHA を渡して署名する（#685 round 4） ---
 git -C "$REPO" switch -qc agent/push-origin-only origin/main; echo origin-base >"$REPO/origin-base.txt"; git -C "$REPO" add origin-base.txt; git -C "$REPO" commit -qm "feat: origin base"; git -C "$REPO" push -qu origin HEAD; git -C "$REPO" branch -q --set-upstream-to=origin/agent/push-origin-only
-echo origin-new >"$REPO/origin-new.txt"; git -C "$REPO" add origin-new.txt; git -C "$REPO" commit -qm "feat: origin new"; : >"$CALL_LOG"; (cd "$REPO" && PELWAY_AGENT_FNOX_CONFIG="$ROOT/fnox.toml" PELWAY_AGENT_SKIP_VERIFY_GATE=1 bash "$AGENT_GH" dev git push origin  >"$ROOT/push_origin_only.out" 2>"$ROOT/push_origin_only.err"); RC=$?
+echo origin-new >"$REPO/origin-new.txt"; git -C "$REPO" add origin-new.txt; git -C "$REPO" commit -qm "feat: origin new"; : >"$CALL_LOG"; (cd "$REPO" && PELWAY_AGENT_FNOX_CONFIG="$ROOT/fnox.toml" bash "$AGENT_GH" dev git push origin  >"$ROOT/push_origin_only.out" 2>"$ROOT/push_origin_only.err"); RC=$?
 [[ "$RC" == 0 ]] || failures+=("push_origin_only: exit $RC, want 0 ($(cat "$ROOT/push_origin_only.err"))"); origin_tip="$(git -C "$REMOTE_DIR" rev-parse refs/heads/agent/push-origin-only)"; git -C "$REMOTE_DIR" cat-file -p "$origin_tip" | grep -q '^gpgsig ' || failures+=("push_origin_only: remote tip unsigned"); mutations=$(grep -c 'api graphql' "$CALL_LOG" || true); [[ "$mutations" == 1 ]] || failures+=("push_origin_only: $mutations mutations, want 1")
 # --- 9e. 明示・省略の両経路で、pre-push の送信 SHA を第 4 引数に渡す ---
 SPY_SCRIPTS="$ROOT/scripts-spy"; cp -a "$(dirname "$AGENT_GH")" "$SPY_SCRIPTS"
@@ -339,7 +338,7 @@ cat >"$SPY_SCRIPTS/agent-gh-resign" <<'SPY'
 #!/usr/bin/env bash
 printf '%s ' "$@" >>"$SPY_LOG"; printf '\n' >>"$SPY_LOG"
 SPY
-run_spy_push() { local name="$1"; shift; : >"$SPY_LOG"; (cd "$REPO" && PELWAY_AGENT_FNOX_CONFIG="$ROOT/fnox.toml" PELWAY_AGENT_SKIP_VERIFY_GATE=1 bash "$SPY_SCRIPTS/agent-gh" dev git push "$@" >"$ROOT/$name.out" 2>"$ROOT/$name.err"); RC=$?; }
+run_spy_push() { local name="$1"; shift; : >"$SPY_LOG"; (cd "$REPO" && PELWAY_AGENT_FNOX_CONFIG="$ROOT/fnox.toml" bash "$SPY_SCRIPTS/agent-gh" dev git push "$@" >"$ROOT/$name.out" 2>"$ROOT/$name.err"); RC=$?; }
 spy_args_ok() { local name="$1" want_branch="$2" want_sent="$3" r br base sent; read -r r br base sent <"$SPY_LOG"; [[ "$r" == origin && "$br" == "$want_branch" && "$sent" == "$want_sent" ]] || failures+=("$name: args '$r $br $base $sent', want sent $want_sent"); }
 
 git -C "$REPO" switch -qc agent/spy-explicit origin/main; echo spy-explicit >"$REPO/spy-explicit.txt"; git -C "$REPO" add spy-explicit.txt; git -C "$REPO" commit -qm "feat: spy explicit"; explicit_sent="$(git -C "$REPO" rev-parse HEAD)"; run_spy_push spy_explicit -q origin "HEAD:agent/spy-explicit"; [[ "$RC" == 0 ]] || failures+=("spy_explicit: exit $RC, want 0 ($(cat "$ROOT/spy_explicit.err"))"); spy_args_ok spy_explicit agent/spy-explicit "$explicit_sent"
@@ -371,7 +370,7 @@ push_mismatch_case() {
   origin_before="$(git -C "$REMOTE_DIR" rev-parse "refs/heads/$branch")"
   other_before="$(git -C "$OTHER_DIR" rev-parse "refs/heads/$branch")"
   : >"$CALL_LOG"
-  (cd "$REPO" && PELWAY_AGENT_FNOX_CONFIG="$ROOT/fnox.toml" PELWAY_AGENT_SKIP_VERIFY_GATE=1 bash "$AGENT_GH" dev git push "$@"  >"$ROOT/$name.out" 2>"$ROOT/$name.err")
+  (cd "$REPO" && PELWAY_AGENT_FNOX_CONFIG="$ROOT/fnox.toml" bash "$AGENT_GH" dev git push "$@"  >"$ROOT/$name.out" 2>"$ROOT/$name.err")
   RC=$?
   [[ "$RC" == 0 ]] || failures+=("$name: exit $RC, want 0 ($(cat "$ROOT/$name.err"))")
   local api_calls

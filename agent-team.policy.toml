@@ -1,0 +1,87 @@
+# agent-team.policy.toml: AI 開発チーム（docs/superpowers/specs/agent-team.md）が全開発者で
+# 共有する不変ポリシー。
+#
+# - ここに置くのは、マシンローカルの設定で変更できない共有制約だけ:
+#   roles・review_instance・effort_option・assign_label・priority_conditions・
+#   constraints.required_agents・[external_participants]。
+# - 各マシンの使える担当・provider インスタンス名（implement/investigate）・モデル・
+#   effort.raise・同時数の上限・優先順位は、追跡しない agent-team.toml に置く
+#   （テンプレートは agent-team.toml.example。生成・更新は
+#   `mise run agent-team:init` / `mise run agent-team:update`）。
+# - 検証と合成結果の読み出しは scripts/agent-team-config（使い方は `--help`）。
+#   検証は scripts/tests/agent-team-config.test.sh 経由で mise run verify（script-test）に入る。
+
+# ── 担当の共有ポリシー（全開発者で共有）──────────────────────────────
+# 各担当に置くもの:
+#   roles            この担当が担う役割（implement・investigate・review の部分集合。役割可否の正本）
+#   review_instance  review を担うときの T3 provider インスタンス名（隔離の前提。必須）
+#   effort_option    effort を渡す option の名前
+#   assign_label     割り当て時に Issue に付けるラベル（付けないときは空文字）
+
+[agents.opencode]
+roles = ["implement", "investigate"]
+effort_option = "variant"
+assign_label = ""
+
+[agents.devin]
+roles = ["implement", "review"]
+review_instance = "devin_review"
+effort_option = "thought_level"
+assign_label = "agent:devin"
+
+[agents.codex]
+roles = ["review"]
+review_instance = "codex_review"
+effort_option = "reasoningEffort"
+assign_label = ""
+
+[agents.claude]
+roles = ["review"]
+review_instance = "claude_review"
+effort_option = "effort"
+assign_label = ""
+
+# ── 優先順位の条件名（全開発者で共有）────────────────────────────────
+# 各役割で agent-team.toml が指定できる条件名の許可リスト。
+[priority_conditions]
+implement = ["small", "normal", "ambiguous", "harness"]
+investigate = ["default"]
+review = ["normal", "high_risk", "sampling"]
+
+# ── 共有の必須制約（全開発者で共有）──────────────────────────────────
+# マージ等の共有規則で必須となる担当。agent-team.toml の use に無いときは
+# missing として報告され、高リスク・security=yes の着手やマージキューへの投入が止まる。
+[constraints]
+required_agents = ["codex"]
+
+# ── fleet 外の参加名義（全開発者で共有）───────────────────────────
+# fleet 外の作成者の PR を fleet のレビュー・QA の自動化に載せてよい GitHub login。
+# login は `gh pr view --json author` の `author.login` と同じ表記で書く。
+# collaborators は人間の共同開発者、platform_identities は外部 sandbox の
+# プラットフォーム連携の名義。同じ login を両方の一覧に入れない。空配列は「該当なし」。名義の追加は hatai の決定に
+# 基づく main への PR で行う。決定として数えるのは、対象 PR にある、本文先頭が
+# `<!-- external-participants-add login=<login> list=<collaborators|platform_identities> -->` の形で、2 行目が
+# `residual-risk: accept` または `residual-risk: github-control <GitHub 側で強制する方法>` の、作成者が `hatai` で
+# 未編集（`created_at` と `updated_at` が同じ）のコメントだけである。対象 Issue のコメントやほかの PR のコメントは使わない。PR の差分で新しく入る login（base 側に無く
+# head 側にある login）、または base と head で所属する一覧が変わる login ごとに、そのコメントのうち次の時点条件に合うものがちょうど 1 件要る。
+# その login の head 側の所属一覧は、そのコメントの list とちょうど一致する。
+# 追加・置換に使う決定コメントは、その login を main で最後に取り消した時点より後に作られたものだけとする。調べるのは PR の base ではなく現在の main の履歴である。
+# 現在の main の first-parent 履歴を新しい順にたどり、各コミットとその first parent のこのファイルを比べ、その login が `collaborators`・`platform_identities` のどちらかに含まれる状態からどちらにも含まれない状態へ変わった最初のコミットを最新の取り消しとする（このファイルへの分離より前の履歴は旧 `agent-team.toml` に残る。現時点で両方とも空配列）。
+# そのコミットに GitHub 上で結び付く merged PR がちょうど 1 件あり、その `merged_at` を取り消し時点とする。該当する取り消しが無ければこの時点条件は要らない。
+# 決定コメントの `created_at` と取り消し時点は GitHub API の UTC 時刻で比べる。`created_at` が取り消し時点より後のものだけを数え、取り消し時点より前のものと取り消し時点と同時刻のものは数えない。取り消しを PR と `merged_at` に結び付けられないとき、最新の取り消しの有無や時点を確かめられないときは、その login の追加・置換の根拠を確かめられないとする。
+# 対象 Issue に現在 `ready-for-agent` のラベルがあることを確かめる。ラベルは hatai がその Issue を受け入れた証拠にとどめ、
+# Issue 本文やラベルの timeline を追加する名義と残るリスクへの判断の内容には使わない。編集されたコメントとほかの名義のコメントも使わない。
+# login を削るだけで、新しい login を足さず残る login の所属一覧も変えない変更は、認可を狭める取り消しなのでこの決定コメントを要しない。
+# 有効なコメントが無い・2 件以上ある・対象 Issue に `ready-for-agent` が無い・login や list が追加・置換分と一致しない・
+# 残るリスクへの選択が読めないときは、追加の根拠を確かめられないとする。
+# 指揮役とレビュー担当は、コメントの作成者と未編集であること、login・list・残るリスクへの選択を確かめる。
+# 書き込み権限を持つ作成者本人が自分でマージしたり `/trunk merge` で
+# キューに投入したりして fleet のレビュー・QA・承認ゲートを通らない残るリスクについて、GitHub 側で強制する方法
+# （マージできる人の制限、QA や hatai の承認を必須にする設定など）を
+# hatai が選ぶか、この残るリスクを hatai が受け入れるかのどちらかを含める。
+# hatai が名義を追加するまで、fleet 外の PR はレビュー・QA に回さず人間に確かめる。
+# 指揮役は PR の版ではなく main の承認済みの版を読む。
+# agent-team.toml では上書きできない。
+[external_participants]
+collaborators = []
+platform_identities = []

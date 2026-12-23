@@ -10,16 +10,16 @@
     "catalog": {
       "@happy-dom/global-registrator": "21.0.4",
       "@octanejs/electron": "0.0.71",
-      "@octanejs/testing-library": "0.1.93",
+      "@octanejs/testing-library": "0.1.96",
       "@testing-library/dom": "10.4.2",
-      "@tsrx/oxc": "0.25.0",
+      "@tsrx/oxc": "0.26.0",
       "@types/bun": "1.4.5",
       "bun": "1.4.5-canary.20261215.1",
       "electron": "45.7.0",
       "electron-vite": "6.0.0",
-      "octane": "0.41.0",
+      "octane": "0.43.1",
       "typescript": "7.0.2",
-      "vite": "8.4.2"
+      "vite": "8.4.4"
     }
   },
   "scripts": {
@@ -28,6 +28,7 @@
   "devDependencies": {
     "@happy-dom/global-registrator": "catalog:",
     "@octanejs/testing-library": "catalog:",
+    "@pelway/contracts": "workspace:*",
     "@testing-library/dom": "catalog:",
     "@tsrx/oxc": "catalog:",
     "@types/bun": "catalog:",

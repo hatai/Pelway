@@ -25,11 +25,13 @@ check() {
 check round4_record_command_team .agents/skills/command-team/SKILL.md \
   'round 4 以降に達したかは、現在のラウンド数ではなく、連続したラウンドサマリーの履歴に残る最大の `<R>` で判定する' \
   '実装担当の終わりの報告のラウンド数ではなく、ラウンドサマリーの履歴で確かめる' \
-  '初回の付与と付け直しの前に' \
+  '初回の投入と再投入の前に' \
+  'REST の `user.login` が `pelway-dev[bot]` で `user.type` が `Bot`' \
   '`created_at` と `updated_at` が同じ（未編集の）コメント' \
+  '1 行目が `### review round <R>` のものを履歴として' \
   '最大が 4 以上なら、後で 1 から数え直しても round 4 以降に達した PR のままとする' \
-  '履歴を読めない・編集されたサマリーがある・番号の欠けがあるときは round 数を確かめられないので、automerge の対象外と判断せず `needs-human` で人間に確かめる' \
-  '確かめられないとき、または未編集のラウンドサマリーが 1 件も無いときは、`automerge` を付けずに `needs-human` で人間に確かめる' \
+  '履歴を読めない・編集されたサマリーがある・番号の欠けがあるときは round 数を確かめられないので、キュー投入の対象外と判断せず `needs-human` で人間に確かめる' \
+  '確かめられないとき、または未編集のラウンドサマリーが 1 件も無いときは、キューに投入せずに `needs-human` で人間に確かめる' \
   'round 4 以降のレビューでセキュリティ領域（上のリスト）の must-fix が出たら、そのラウンドのサマリーを PR に残してから止めて'
 
 # 実装担当のいない PR でも、指揮役が同じ記録を残す。
@@ -52,6 +54,10 @@ check stop_paths_keep_round_record .agents/skills/implement-issue/SKILL.md \
 # いずれも文言の存在確認で、意味はレビューで引用を読んで判定する。
 check round_count_ref_command_team_merge .agents/skills/command-team/SKILL.md \
   'round 4 以降に達していないことを「レビューのラウンド」の判定で確かめる（round 4 以降に達したかの条件と、履歴から確かめられないときの条件は、その節が正本）'
+check round_count_same_head_rebuttal .agents/skills/command-team/SKILL.md \
+  'ただし、反論だけで直すものが無い round（skill `implement-issue` の手順 9「Request changes のとき」）では' \
+  'implementer-record コメントと `[rebuttal]` の反論コメントを残して同じ head のレビューを再委託したとき' \
+  'その再委託のレビューは新しいラウンドに数える'
 check round_count_ref_implement .agents/skills/implement-issue/SKILL.md \
   '| ラウンドサマリーの履歴から round の記録を確かめられない（確かめられないときの条件は skill `command-team` の「レビューのラウンド」） |' \
   'ラウンドの数え方（同じ head と main の取り込みの扱いを含む）は skill `command-team` の「レビューのラウンド」のとおり' \
