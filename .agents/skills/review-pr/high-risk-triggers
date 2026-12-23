@@ -3,7 +3,7 @@
 # 使い方:
 #   high-risk-triggers [--tier] [--files <path>] [--diff <path>] [--assigned <text>]
 #   --tier: 起動条件の一覧の代わりに変更の段階を 1 行で出す（tier=light|standard|heavy）。
-#     heavy = 起動条件に 1 つでも一致（引用符付きで読めないパスも含む）、light = 全パスが文書か試験、
+#     heavy = 起動条件に 1 つでも一致（引用符付きで読めないパスも含む）、light = 全パスが文書か文言の試験（手順を定める文書を除く）、
 #     standard = それ以外と空の一覧。内容で重に上がる変更は見ない（skill command-team の「変更の段階」）。
 #   （--files も --diff も省略時は標準入力を変更ファイル一覧として読む）
 #   非 ASCII のファイル名を含む場合は `git -c core.quotepath=false` で生成した出力を渡すこと。
@@ -119,7 +119,12 @@ while IFS= read -r raw_path || [[ -n "$raw_path" ]]; do
     \"*) printf 'trigger=unreadable-path target=%s\n' "$p" >>"$triggers_tmp" ;;
   esac
   case "$p" in
-    docs/*|*.md|scripts/tests/*.test.sh|.agents/skills/*/*.test.sh) ;;
+    # レビュー・QA・マージの手順を定める文書は、文書だけの変更でも QA を省かせない（下限は標準）。
+    .agents/skills/command-team/*|.agents/skills/implement-issue/*|.agents/skills/review-pr/*| \
+    .agents/skills/security-review/*|.agents/skills/pr-watch/*|docs/superpowers/specs/agent-team.md| \
+    docs/agents/qa-checklist.md|docs/agents/grokbot-runbook.md|docs/agents/command-team-details.md| \
+    docs/agents/implement-issue-details.md|docs/agents/invariants.md|docs/agents/review/*) all_light=0 ;;
+    *.md|docs/*.png|docs/*.jpg|docs/*.svg|docs/*.log|docs/*.txt|scripts/tests/*-docs.test.sh) ;;
     *) all_light=0 ;;
   esac
   case "$p" in

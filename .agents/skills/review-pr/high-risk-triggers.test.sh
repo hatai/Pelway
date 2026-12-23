@@ -97,7 +97,11 @@ expect_tier() { # expect_tier <名前> <段階> <パス...>
   assert_eq "tier_${name}_rc" "$rc" "0"
   assert_eq "tier_$name" "$got" "tier=$want"
 }
-expect_tier light light "docs/agents/reading.md" ".agents/skills/command-team/SKILL.md" "scripts/tests/pin-inventory.test.sh"
+expect_tier light light "docs/agents/reading.md" ".agents/skills/write-issue/SKILL.md" "scripts/tests/routine-safety-docs.test.sh"
+for p in .agents/skills/command-team/SKILL.md .agents/skills/review-pr/SKILL.md docs/agents/qa-checklist.md \
+  docs/superpowers/specs/agent-team.md scripts/tests/claude-review-gate.test.sh docs/tools/run.sh .agents/skills/x/helper; do
+  expect_tier "not_light:$p" standard "docs/prd.md" "$p"
+done
 expect_tier code standard "crates/pelway-client-core/src/lib.rs" "docs/prd.md"
 expect_tier script standard "scripts/conductor-watch.sh"
 expect_tier empty standard ""
