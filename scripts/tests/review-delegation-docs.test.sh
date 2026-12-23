@@ -435,6 +435,23 @@ check valid_approve_ref_runbook docs/agents/grokbot-runbook.md \
 check valid_approve_ref_spec docs/superpowers/specs/agent-team.md \
   '投稿済みのレビューの数え方は skill `command-team` の「hatai のレビューの扱い」の「有効な Approve」が正本'
 
+# 「実行の報告」の正本は skill coordinate-review「委託記録と実行の対応付け」。共通節は実行の特定と
+# 投稿との照合を持ち、役割ごとの受け取り経路は役割側を指す。指揮役が直接立てたスレッドの判定と、
+# 実装スレッドの state: done の review: 行を結果の確定に使えることを固定する。
+check report_execution_canonical .agents/skills/coordinate-review/SKILL.md \
+  '実行の報告: 実行の `approve` か `request-changes` の報告は' \
+  '受け手の役割スキルが定める経路で、その実行を一意に特定できるものだけを数える' \
+  '報告元のスレッド・委託の子を起動時の割り当てと照合して得た委託記録 ID' \
+  '1 つの報告に複数の実行の ID があるときは、ID ごとに分けて照合する' \
+  '投稿の状態（`APPROVED` か `CHANGES_REQUESTED`）が報告の判定と一致するときだけ' \
+  '指揮役が直接立てたレビュースレッドから受ける報告は `docs/agents/grokbot-runbook.md` の「報告行の扱い」' \
+  '実装スレッドの `state: done` の `review:` の行と直接の `verdict:` の報告を結果の確定に使う照合は skill `command-team` の「マージ」' \
+  '指揮役から実装スレッドへ渡す `run <ID>:` の行は `docs/agents/implement-issue-details.md` の「巡回から定型の指示を受けたとき」に従う'
+check report_execution_ref_command_team .agents/skills/command-team/SKILL.md \
+  '「実行の報告」の照合を通るものだけを数え' \
+  '実装スレッドの終わりの報告（`state: done`）では `pr:` の行がその head を指し' \
+  '指揮役が立てたレビュースレッドでは、その実行（スレッドを立てる前に残した委託記録の ID）から `verdict: approve` か `verdict: request-changes` の報告を受けていること'
+
 # 「必要な実行」の正本は skill coordinate-review「委託記録と実行の対応付け」。ほかの節は必要な担当・必要な実行・
 # 結果がそろう条件を言い直さず、正本の節を示す参照にする（Issue #924）。いずれも文言の存在確認で、
 # 意味はレビューで引用を読んで判定する。

@@ -50,6 +50,10 @@ check coordinate_canonical .agents/skills/coordinate-review/SKILL.md \
   'Guard: head=<対象 head の SHA>' \
   '[review-request] head: <SHA> to: <担当>' \
   '必要な実行: ある head のレビューに要る実行の集合は' \
+  '実行の報告: 実行の `approve` か `request-changes` の報告は' \
+  '受け手の役割スキルが定める経路で、その実行を一意に特定できるものだけを数える' \
+  '1 つの報告に複数の実行の ID があるときは、ID ごとに分けて照合する' \
+  '実装スレッドの `state: done` の `review:` の行と直接の `verdict:` の報告を結果の確定に使う照合は skill `command-team` の「マージ」' \
   '実行の投稿: 委託記録 `<ID>` の実行の投稿とは' \
   '主担当の継続の試行が有効な期間の抜き取り対象の通常 PR では' \
   '再委託時の重なりで抜き取りをやめた対象 SHA では' \
@@ -71,6 +75,7 @@ check implement_reference .agents/skills/implement-issue/SKILL.md \
 check command_reference .agents/skills/command-team/SKILL.md \
   'レビューを `delegate_task` で委託するとき（実装担当の手順 8、指揮役が実装担当の代わりに委託するとき。' \
   '呼び出し形式、レビュー専用インスタンスの照合、fail-closed のツール一覧チェック、委託・遅延実行タスクの陳腐化ガード、委託先の worktree に手順書が無いときの取得、委託記録と `run=` の対応付けを skill `coordinate-review` に従って行う' \
+  '「実行の報告」の照合を通るものだけを数え' \
   'その対象 SHA の省略理由は `no-independent-reviewer` とし、ラウンドサマリーに `sampling: skipped reason=no-independent-reviewer head=<再委託をやめた対象 SHA>` と記録する' \
   'fail-closed のツール一覧チェックに失敗したレビュー' \
   '立て直さず、人間に知らせる'

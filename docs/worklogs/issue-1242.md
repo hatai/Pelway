@@ -517,3 +517,27 @@ Measurement only. This mimics a thread prompt that names a skill: "use skill <na
   確かめ方: `docs/worklogs/issue-1242/evals/round5/missing-required-agent-gate.log` と `merge-before-current-main.log` を現行の Trunk Merge Queue 手順で記録し、#1352 取り込み後の `tests/verify.sh` がいずれも終了コード 0（`verify.sh: pass`）。`stale-approve-after-conflict-fix` の round 3 log も現行採点器で終了コード 0
 - 失敗の筋: main `#1352` を取り込むとき、branch 側の `coordinate-review` 正本参照や round 4 までの修正を古い形へ戻す
   確かめ方: merge commit `207566c7dd3093498e894163db8cb2893339210c` は `origin/main` `6b9c3dce05ff022d43db65c73f5d47d7d112e7fc` を第 2 親に持ち、競合なく自動 merge できた。`git diff --check` は終了コード 0。`coordinate-review-split-docs`・`implement-issue-split-docs`・`review-round-record-docs`・`review-delegation-docs`・`board-patrol-docs`・`agent-team-evals`・`pr-body-round-history-docs`・`pr-body-update`・`pr-size-stop-docs`・`review-failed-error-docs` はいずれも終了コード 0。`mise run verify` も終了コード 0、出力に `script-test: 47 tests ok` と `verify-plan: Finished in 49.51s (mode=targeted, checks=hk-check,shellcheck,script-test)` があった
+
+### 失敗の筋の見直し（coordinate-review round 9）
+
+- 失敗の筋: 「必要な実行」の共通定義が指揮役にも適用されるのに、報告の受け取り方を実装担当向けの経路だけに書くと、指揮役が直接立てたレビュースレッドの判定や実装スレッドの `state: done` の `review:` の行を結果の確定に使えない
+  確かめ方: 共通節に「実行の報告」の特定条件と投稿との照合を置き、役割ごとの受け取り経路は役割側の節へ参照する。関連する存在チェックと mutation で確かめる
+- 失敗の筋: 実装スレッドの `state: done` の `review:` の行に複数の実行 ID が入るとき、1 つの報告としてだけ読むと有効な終わりの報告を実行の報告に数えられない
+  確かめ方: 複数の実行 ID は ID ごとに分けて照合する決まりを共通節に書き、存在チェックで固定する
+- 失敗の筋: `command-team`「マージ」が共通節の照合を参照せず条件だけを複写すると、役割側と共通節の判定が後の変更で分かれる
+  確かめ方: `command-team` に共通節への参照を足し、参照を削る mutation が失敗することを確かめる
+- 失敗の筋: 文言 pin を足すだけで mutation を確かめないと、参照や定型句が消えても検査が通り続ける
+  確かめ方: 共通節の定型句と `command-team` の参照を削る 2 件の mutation がそれぞれ終了コード 1 になることを確かめる
+
+### 失敗の筋（coordinate-review round 9 の最終）
+
+- 失敗の筋: 「必要な実行」の共通定義が指揮役にも適用されるのに、報告の受け取り方を実装担当向けの経路だけに書くと、指揮役が直接立てたレビュースレッドの判定や実装スレッドの `state: done` の `review:` の行を結果の確定に使えない
+  確かめ方: `coordinate-review` の「委託記録と実行の対応付け」に「実行の報告」を足し、実行の特定根拠、投稿 1 件と状態一致の照合、複数 ID の分け方、役割ごとの受け取り経路の参照先を書いた。`command-team`「マージ」はこの共通節の照合を通る報告だけを数える形にした
+- 失敗の筋: 実装スレッドの `state: done` の `review:` の行に複数の実行 ID が入るとき、1 つの報告としてだけ読むと有効な終わりの報告を実行の報告に数えられない
+  確かめ方: 共通節に `1 つの報告に複数の実行の ID があるときは、ID ごとに分けて照合する` を明記し、`bash scripts/tests/coordinate-review-split-docs.test.sh`（終了コード 0）で固定した
+- 失敗の筋: `command-team`「マージ」が共通節の照合を参照せず条件だけを複写すると、役割側と共通節の判定が後の変更で分かれる
+  確かめ方: `command-team` に `「実行の報告」の照合を通るものだけを数え` を足し、`bash scripts/tests/review-delegation-docs.test.sh`（終了コード 0）で固定した
+- 失敗の筋: 文言 pin を足すだけで mutation を確かめないと、参照や定型句が消えても検査が通り続ける
+  確かめ方: 共通節の `実行の報告: 実行の ...` を削る mutation は `coordinate_canonical` の欠落で終了コード 1、`command-team` の共通節参照を削る mutation は `report_execution_ref_command_team` の欠落で終了コード 1。復元後は `bash scripts/tests/coordinate-review-split-docs.test.sh`・`bash scripts/tests/review-delegation-docs.test.sh`・`bash scripts/tests/review-rebuttal-docs.test.sh`・`bash scripts/tests/implement-issue-split-docs.test.sh` がいずれも終了コード 0
+- 失敗の筋: 検証環境の制約を結果から隠すと、verify の再現条件と失敗の切り分けが読めない
+  確かめ方: `BUN_INSTALL_CACHE_DIR=/tmp/opencode/bun-cache-probe TMPDIR=/dev/shm/pelway-verify-tmp mise run verify` は終了コード 0、出力に `script-test: 47 tests ok` と `verify-plan: Finished in 50.83s (mode=targeted, checks=hk-check,shellcheck,script-test)` があった。`git diff --check` と `diff -r .claude/skills/coordinate-review .agents/skills/coordinate-review` も終了コード 0
