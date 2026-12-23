@@ -61,8 +61,13 @@ check unsigned_reference_implement .agents/skills/implement-issue/SKILL.md \
   'Draft の解除の直前に、skill `command-team` の「マージ」の「未署名コミットの既定の扱い」の照合を行う' \
   '照合の対象は skill `command-team` の同じ節が定める、対象 PR が現在の base に対して追加するコミットとし' \
   'コミットの SHA、GitHub の署名状態、作者・committer、見つからなかった記録'
+check unsigned_reference_spec docs/superpowers/specs/agent-team.md \
+  'Draft を解除する直前には、skill `implement-issue` の手順 9 に従って未署名コミットの照合を行い' \
+  '対象外または確認不能なら Draft を解除せず hatai に戻す'
 check unsigned_reference_runbook docs/agents/grokbot-runbook.md \
-  'レビュースレッドを立てる前に、対象 PR の未署名コミットについて skill `command-team` の「マージ」の「未署名コミットの既定の扱い」の照合を行い、対象外または確認不能なら委託記録もスレッドも残さず hatai に戻す'
+  '未署名コミットの既定の扱いは skill `command-team` の「マージ」が正本' \
+  'レビュースレッドを立てる前に、対象 PR の未署名コミットについて skill `command-team` の「マージ」の「未署名コミットの既定の扱い」の照合を行い、対象外または確認不能なら委託記録もスレッドも残さず hatai に戻す' \
+  'QA 待ちの判定の前に、skill `command-team` の「マージ」の「未署名コミットの既定の扱い」の照合を行い、対象外または確認不能なら QA に回さず hatai に戻す'
 
 # 決定一覧は決定の中身だけを書き、必要な記録と照合の仕方は正本に任せる。
 check unsigned_decision docs/agents/decisions.md \
