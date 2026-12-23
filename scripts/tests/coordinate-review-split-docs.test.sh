@@ -76,9 +76,10 @@ check command_reference .agents/skills/command-team/SKILL.md \
   'レビューを `delegate_task` で委託するとき（実装担当の手順 8、指揮役が実装担当の代わりに委託するとき。' \
   '呼び出し形式、レビュー専用インスタンスの照合、開始時の設定チェック、委託・遅延実行タスクの陳腐化ガード、委託先の worktree に手順書が無いときの取得、委託記録と `run=` の対応付けを skill `coordinate-review` に従って行う' \
   '「実行の報告」の照合を通るものだけを数え' \
-  'その対象 SHA の省略理由は `no-independent-reviewer` とし、ラウンドサマリーに `sampling: skipped reason=no-independent-reviewer head=<再委託をやめた対象 SHA>` と記録する' \
   '開始時の設定チェックに失敗したレビュー' \
   '立て直さず、人間に知らせる'
+check sampling_redelegation_overlap docs/agents/command-team-details.md \
+  '再委託時に新たに重なったときも再委託せず、`sampling: skipped reason=no-independent-reviewer head=<再委託をやめた対象 SHA>` を記録する'
 check review_reference .agents/skills/review-pr/SKILL.md \
   'skill `coordinate-review` の「反論と撤回の共通形式」' \
   'skill `coordinate-review` の「撤回の台帳」' \

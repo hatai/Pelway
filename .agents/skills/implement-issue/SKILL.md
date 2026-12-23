@@ -249,7 +249,7 @@ scripts/agent-gh dev pr view <PR 番号> --json number,isDraft,author --jq '{num
 
 `author` が `app/pelway-dev` でなければ、止まる条件と同じ扱いにする。
 
-主担当の継続の 2 週間試行が有効な期間（開始の記録・期間・確認のコマンドは `docs/agents/command-team-details.md` の「主担当の継続の 2 週間試行」）では、PR を作った直後に、skill `command-team` の「主担当の継続（Issue #1028 の試行）」に従って主担当と副担当を選び、`[review-owner]` の指名コメントを残す。有効な指名コメントがすでにあるときは書き直さず、その記録を使う。試行が有効でないときは指名コメントを残さない。
+主担当の継続の 2 週間試行が有効な期間は、`docs/agents/command-team-details.md` の「主担当の継続の 2 週間試行」（「指名と選択手順・交代規則」）に従って主担当と副担当を選び、`[review-owner]` の指名コメントを残す。有効な指名コメントがすでにあるときは書き直さず、その記録を使う。試行が有効でないときは指名コメントを残さない。
 
 PR を作るたびに、T3 のスレッドにそのスレッドの PR を全部紐付ける（`link_pull_requests`。最後の 1 つだけでなく、そのスレッドが作った PR 全部を紐付ける。マージでスレッドが自動的に settle される）。
 
@@ -281,13 +281,9 @@ PR の必須チェック（`mise run verify` と `pr-size`）が通ったら、�
 
 担当と effort は skill `command-team` の「レビュー担当と effort」の表で決める（通常は PR 番号の偶奇、高リスクは使える担当全て、抜き取りは PR 番号を 4 で割った余りが 0 のとき `sampling` の担当を追加。自分が Devin CLI で実装した PR には Devin CLI を付けない）。差分が `unsafe` を足している、`.github/workflows/`・`scripts/agent-gh`・`AGENTS.md`・`.agents/skills/`・`docs/agents/` のどれかが変わっている、`agent-team.policy.toml` を変えている、認証・認可・トークン・鍵・暗号・sandbox・egress・gateway・テナント分離・監査に触れている、のどれかに当たるときは Assigned 行に `security=yes` を付ける。
 
-主担当の継続の 2 週間試行が有効な期間は、レビュー担当を上の表で毎回選び直さず、PR の `[review-owner]` の指名コメントと有効な引き継ぎ台帳から辿る現在有効な主担当の agent を使い、model は委託のたびに既存のモデル選択表で選ぶ。試行期間中にすでに開いていた PR などで指名コメントがまだ無いときは、最初の委託の前に skill `command-team` の「主担当の継続（Issue #1028 の試行）」に従って指名して残す。高リスクの追加担当・抜き取りの担当・マージの関門で必要な codex は、skill `command-team` の「レビュー担当と effort」の表どおりに別途付ける。主担当が枠切れ・環境故障・hatai の指示のどれかで使えないときだけ副担当に交代し、交代後の最初の委託の前に `docs/agents/command-team-details.md` の「主担当の継続の 2 週間試行」が定める引き継ぎ台帳を PR に残す。指名コメントが読めない・複数解釈になるときは、推測で担当を選ばず、`docs/agents/command-team-details.md` の同じ節の確認手順で確かめる。
+主担当の継続の 2 週間試行が有効な期間は、`docs/agents/command-team-details.md` の「主担当の継続の 2 週間試行」に従って主担当・副担当の指名・交代・引き継ぎ台帳・抜き取り独立性を扱う。抜き取りの決定が必要な実行と `sampling:` の行に与える影響は、skill `coordinate-review` の「委託記録と実行の対応付け」と「ラウンドサマリー」に従う。主担当の交代を先に解決してから、追加担当の確認保留を下の回し先で振り替える。
 
-主担当の継続の試行が有効な期間に主担当が `missing`・確認保留で使えないときは、下の一般の回し先ではなく、固定された副担当に交代し、引き継ぎ台帳を残す。副担当も使えなければ人間に知らせる。この主担当の交代を先に解決してから、追加のレビュー担当の確認保留を次のとおり振り替える。
-
-委託の直前に、main の最新の `docs/dev-environment.md` で、割り当てる担当と回し先の両方の節（「専用 home での確認」と「レビュー担当の Claude」）の `保留中:` の行の有無を確かめる。保留の間は、使えない担当の番をもう片方の担当に回し（Codex の保留なら Claude、Claude の保留なら Codex）、両方使えなければ人間に知らせる。主担当の継続の試行が有効な期間でも、追加のレビュー担当が使えないときの回し方はこの決まりのままとする。
-
-主担当の継続の試行が有効な期間の抜き取り対象の通常 PR では、主担当の交代と確認保留の振り替えを適用した後の実効担当で、抜き取りの独立性を確かめる。独立性の判定、委託しない場合の扱い、別の担当へ即席に替えないことは skill `command-team` の「レビュー担当と effort」の抜き取りの決まりに従う。その決定が必要な実行と `sampling:` の行に与える影響は、skill `coordinate-review` の「委託記録と実行の対応付け」と「ラウンドサマリー」に従う。
+委託の直前に、main の最新の `docs/dev-environment.md` で、割り当てる担当と回し先の両方の節（「専用 home での確認」と「レビュー担当の Claude」）の `保留中:` の行の有無を確かめる。保留の間は、使えない担当の番をもう片方の担当に回し（Codex の保留なら Claude、Claude の保留なら Codex）、両方使えなければ人間に知らせる。
 
 `delegate_task` の呼び出しにあたり、task の最初の 2 行、Assigned 行、レビュー専用インスタンスの照合、target・model・options の表、main の承認済みの版を土台にした `effective` の読み方、呼び出し JSON、開始時の設定チェック、`Guard:` の行、主担当交代後の `review-owner handoff:` の行は、skill `coordinate-review` の「レビュー委託の形式」に従う。実装担当は、skill `command-team` の「レビュー担当と effort」で決めた担当・model・effort と `security=yes` の有無をその形式に埋める。委託記録、`run=` の発行、実行の投稿と必要な実行の定義は、skill `coordinate-review` の「委託記録と実行の対応付け」に従う。
 
