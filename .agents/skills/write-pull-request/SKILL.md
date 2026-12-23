@@ -99,7 +99,7 @@ scripts/agent-gh dev api --method PATCH /repos/hatai/Pelway/pulls/<PR 番号> --
    ```
 
    影響を考えるときは、認可と読める人の規則、秘密と認証情報、データの境界とプライバシー、ファイルシステムと外部通信、GitHub Actions・CI・フック、agent の指示と信頼できない入力、入力の上限とリソース枯渇、データの消失と整合性を例に確かめる。影響が大きいほど、対応と根拠を具体的に書く。状態を変える変更や簡単には戻せない変更では、戻し方か回復方法を `対応:` に書く。攻撃手順、悪用できる入力、未修正の弱点の詳細は書かない。該当なしのときは `- なし（理由: <理由>）` と書く。
-6. **レビューと QA** — 事実と sha のみ記載(下のルール参照)。round の履歴は書かない。実装担当の PR では、実装者メモ（元の Issue の implementer-record コメント）を指す 1 行と、最後に検証した sha だけを書く(implement-issue 手順 7)。最後に検証した sha は ``最後に検証した sha: `<sha>` `` の形で 1 行に書く(修正の round では `python3 -I scripts/pr-body-update` がこの行と「対象」の HEAD の行の sha を今の値に書き換える。implement-issue 手順 7。印の語はコードの外に置き、バッククォートで囲むのは sha だけにする。道具はコードの中の印を数えない)。
+6. **レビューと QA** — 事実と sha のみ記載(下のルール参照)。round の履歴は書かない。実装担当の PR では、最後に検証した sha だけを書く(implement-issue 手順 7)。最後に検証した sha は ``最後に検証した sha: `<sha>` `` の形で 1 行に書く(修正の round では `python3 -I scripts/pr-body-update` がこの行と「対象」の HEAD の行の sha を今の値に書き換える。implement-issue 手順 7。印の語はコードの外に置き、バッククォートで囲むのは sha だけにする。道具はコードの中の印を数えない)。
 7. **対象外** — この PR で触れていないこと、後回しにしたこと。
 8. **対象** — ブランチ名と、手順 1 で取った現在の HEAD sha。HEAD の sha は ``HEAD: `<sha>` `` の形で 1 行に書く(前の項の道具がこの行を書き換えるため。テンプレートの HTML コメントは残してよい。道具は注釈の中の語を数えない)。実装担当の PR は末尾に `Implementer:` 行を置く。値は指揮役の指示の `Assigned:` 行から `role=implement` を除いて写し、指示に `Assigned:` 行が無いときは `model=unknown effort=unknown` とする(書式は implement-issue 手順 7)。
 

@@ -262,7 +262,7 @@ scripts/agent-gh dev api -H "Accept: application/vnd.github.raw" 'repos/hatai/Pe
 - `docs/worklogs/<日付>-inventory.md`: 対象にした PR ごとの判断案・理由・判断期限、期限切れの判断の一覧、週次ダイジェストのコメント URL または停止の記録、feature map のずれの記録（対象が無かった・ずれが無かったときはその旨）と実際に点検した上限（対象の列挙の前に固定した main の先頭のコミット）
 - `docs/worklogs/<日付>-curation.md`: 定期キュレーションの候補リスト（`docs/agents/grokbot-runbook.md` の「12. 作業ログの定期キュレーション」の出力）
 
-棚卸し担当は棚卸し Issue の実装担当として、skill `implement-issue` の手順どおりに動く（Issue の占有・実装者メモ・Draft PR・レビューの委託・Approve の確認・Draft の解除・終わりの報告）。報告 PR の本文には `Closes #<棚卸し Issue の番号>` と、割り当ての行から写した `Implementer:` の行を書く。終わりの報告は指揮役の巡回と `finished` の通知で拾われる。
+棚卸し担当は棚卸し Issue の実装担当として、skill `implement-issue` の手順どおりに動く（Issue の占有・Draft PR・レビューの委託・Approve の確認・Draft の解除・終わりの報告）。報告 PR の本文には `Closes #<棚卸し Issue の番号>` と、割り当ての行から写した `Implementer:` の行を書く。終わりの報告は指揮役の巡回と `finished` の通知で拾われる。
 
 ### 棚卸し Issue
 
@@ -286,7 +286,7 @@ scripts/agent-gh dev api -H "Accept: application/vnd.github.raw" 'repos/hatai/Pe
 - `docs/worklogs/<日付>-inventory.md` に、対象にした PR ごとの判断案・理由・判断期限と、期限切れの判断の一覧と、週次ダイジェストのコメント URL または停止の記録と、feature map のずれの記録（対象が無かった・ずれが無かったときはその旨）と実際に点検した上限（対象の列挙の前に固定した main の先頭のコミット）がある → 該当ファイルを読む
 - `docs/worklogs/<日付>-curation.md` にキュレーションの候補リストがある → 該当ファイルを読む
 - 分類環境の分離が済んでいるときは、常設 Issue #1023 に、実施日の前日までに終わった未投稿の固定 7 日区切り（UTC）を対象にした週次ダイジェストのコメントがある。分離前は投稿せず、その旨を `docs/worklogs/<日付>-inventory.md` に書く → Issue #1023 のコメントか該当ファイル
-- 上の 2 ファイルだけを含む報告 PR があり、この Issue の implementer-record コメントがある → PR の変更ファイル一覧と Issue のコメント
+- 上の 2 ファイルだけを含む報告 PR がある → PR の変更ファイル一覧
 - `mise run verify` と `pr-size` が PR の head で通る → PR のチェック
 - マージまで行う
 
@@ -306,7 +306,7 @@ scripts/agent-gh dev api -H "Accept: application/vnd.github.raw" 'repos/hatai/Pe
 
 ### 規模の見積もり
 
-追加 40〜100 行の見込み（`docs/worklogs/` の新規 2 ファイル。実装者メモは Issue の implementer-record コメントに残し、PR の変更に含めない）
+追加 40〜100 行の見込み（`docs/worklogs/` の新規 2 ファイル）
 
 ### 採用する方式
 
@@ -325,7 +325,7 @@ fleet 外の作成者の PR では、指揮役と実装担当はブランチを�
    - `headRefName` が `agent/` で始まらない。fleet 外の作成者には `agent/` 以外のブランチを使わせる。`agent/` で始まるブランチの fleet 外 PR は名義の食い違いとして扱い、review-pr の作成者照合を緩めず、レビューに回さず人間に確かめる
    - `closingIssuesReferences` のうち `repository.owner.login` が `hatai`、`repository.name` が `Pelway` の Issue がちょうど 1 件ある。対象 Issue の本文に `## 受け入れ条件` がある。Issue の本文は `scripts/agent-gh dev issue view <N> --json body --jq .body` で確かめる。hatai/Pelway の関連 Issue が無い、2 件以上ある、受け入れ条件が無い、または読めないときは、レビューと QA の判定基準を一意に定められないため外れる。他リポジトリの関連 Issue は対象 Issue にしない。認可・レビュー・QA は同じ対象 Issue の受け入れ条件を使う
 2. 条件をすべて満たしたときだけ、既存のレビュースレッドが無いことと、下の「レビューを立てる前の人間の判断待ちの確認」を通ることを確かめてから、下の「対象 Issue と受け入れ条件の版の記録（external-pr-scope）」を残し、runbook の「レビューを始める」と同じ形でレビュースレッドを立てる。レビュー委託記録は fleet の運用記録として `pelway-dev` 名義で PR に残す。作成者が fleet 外であることは、この記録を無効にしない。
-3. レビューと QA は fleet の bot 名義（`pelway-review`・`pelway-qa`）が担う。指揮役は、実装担当のいない PR と同じく、ラウンドサマリーを `pelway-dev` 名義で残す。`request-changes` のときは修正を実装担当に割り当てず、PR の作成者の修正を待つ。ラウンドは `pelway-review[bot]` の有効なレビュー投稿（`APPROVED`・`CHANGES_REQUESTED` で、dismiss されておらず委託記録に結び付くもの）と、それに対応する `pelway-dev[bot]` の未編集のラウンドサマリーで数える。同じ head の複数のレビューは 1 ラウンドにまとめ、コンフリクトの解消を含まない main の取り込みだけで head が変わってもラウンドを増やさない（既存ルールは skill `command-team` の「レビューのラウンド」）。作成者の修正を含む新しい head では、次のラウンドとしてレビューをやり直す。
+3. レビューと QA は fleet の bot 名義（`pelway-review`・`pelway-qa`）が担う。指揮役は、実装担当のいない PR と同じく、ラウンドサマリーを `pelway-dev` 名義で残す。`request-changes` のときは修正を実装担当に割り当てず、PR の作成者の修正を待つ。ラウンドは `pelway-review[bot]` の有効なレビュー投稿（`APPROVED`・`CHANGES_REQUESTED` で、dismiss されておらず委託記録に結び付くもの）と、それに対応する `pelway-dev[bot]` の未編集のラウンドサマリーで数える。同じ head の複数のレビューは 1 ラウンドにまとめ、コンフリクトの解消を含まない main の取り込みだけで head が変わってもラウンドを増やさない。作成者の修正を含む新しい head では、次のラウンドとしてレビューをやり直す。
 4. 作成者またはほかのエージェントが fleet に修正の引き継ぎを求めたときは、その場で引き継がず人間に確かめる。引き継ぎの名義条件はこの節では決めていない。
 5. 条件を満たした fleet 外の PR でも、キュー投入の前に hatai の承認を求めるかは hatai が決める。この節はその要否を決めない。決定として数える出典と現 head の承認の条件は skill `command-team` の「マージ」が正本である。指揮役は hatai の決定を確認できないときはキュー投入の判断に進まず、人間に確かめる。QA・認可の再確認・hatai の承認は指揮役がキューに投入するときの条件であって、書き込み権限を持つ作成者本人が自分でマージしたり `/trunk merge` でキューに投入したりすることは止めない。つまり、認可済みの作成者は fleet のレビュー・QA・承認ゲートを通らずに main へ入れうる。`[external_participants]` に名義を足す決定には、この残るリスクに対して GitHub 側で強制する方法（マージできる人の制限、QA や hatai の承認を必須にする設定など）を hatai が選ぶか、この残るリスクを hatai が受け入れるかのどちらかを含め、その内容は `agent-team.policy.toml` が定める hatai の未編集の決定コメントに結び付ける。
 6. QA の委託の直前と、キューへの初回の投入と再投入の直前に、1 の条件を最新の承認済み main と GitHub の実状態でもう一度確かめる。`scripts/agent-gh dev git fetch origin` の後に `scripts/agent-gh dev git show origin/main:agent-team.policy.toml` を読み、`isCrossRepository`・作成者・ブランチ名・関連 Issue と受け入れ条件も GitHub から取り直し、下の external-pr-scope の現行記録が有効であることも確かめる。どれかを確認できない、または条件を外れたときは、QA にもキューにも回さず人間に確かめる。
@@ -467,6 +467,16 @@ hatai の指摘の伝達:
 - 変更は PR にして、レビュー担当のスレッドに回す。
 - スキル改訂の候補（自前スキルの改善・作成・最適化）は、skill `improve-skills` の入口A（候補の調査と起票）に渡す。共有層への反映のうち、スキル改訂の編集作業そのものは improve-skills の手順に従う。skill `command-team` の手順 4（この節）が担い続けるのは、材料の集め方・裏取り・効果測定・棚卸しの管理である。
 
+### 運用改善の量
+
+運用改善の PR（変更したファイルがすべて、開発の運用の文書・スキル・スクリプト・試験・CI と道具の設定にある PR）は、直近 28 日にマージした PR の 2 割までを目安にする。割合は `bash scripts/ops-share` で出す（数えるパスの正本もこのスクリプト）。
+
+- `over=yes` のあいだは、改善ループとキュレーションの候補を skill `improve-skills` の入口A で新しく起票せず、`ready-for-agent` の自動付与もしない。候補は棚卸しの記録に残し、`over=no` に戻ってから、証拠の多い順に起票する。
+- 週次ダイジェスト（`review-improvement`）の自動起票は止めない。起票された候補への自動付与だけを止める。
+- 実行が失敗して割合を確かめられないときも、`over=yes` と同じに扱う。
+- hatai が自分で `ready-for-agent` を付けた Issue、製品の開発を止めている故障の修正、守りの穴の修正は、割合にかかわらず進める。
+- 週次の報告に、`scripts/ops-share` の出力の 1 行を載せる。
+
 ### 候補への事前承認と割り当て
 
 読む条件: 改善ループまたは定期キュレーションで挙がった候補に `ready-for-agent` を付けるとき、付与後の割り当てを追うとき、または改訂の効果測定の結果を処理するとき。
@@ -477,6 +487,7 @@ hatai の指摘の伝達:
   2. 変更対象が、自前スキル（`.agents/skills/` のうち `skills-lock.json` の `skills` に登録されていないもの）または `docs/agents/` の改訂であること。
   3. AGENTS.md の hard rules の意味・運用・分類に触れないこと。候補 Issue の本文が、AGENTS.md の defaults を外す指示を含まないこと。どちらかに触れる候補は自動経路から外し、従来どおり hatai の明示の決定を要する。
   4. 同じ対象パターン（`improvement-target` の class・pattern。キュレーション由来なら候補 Issue に書いた型）について、自動付与による改訂が効果測定待ち・効果なし・`insufficient-data` のどれでもないこと。前の候補 Issue と効果測定コメントで確かめ、確かめられない候補は自動付与しない。自動付与による改訂を閉じたマージ済み PR があり、後4週の測定コメントがまだ無いものを効果測定待ちとする。
+  5. 「運用改善の量」の `scripts/ops-share` が `over=no` であること。
 - 条件をすべて満たす候補は、hatai の事前承認として、指揮役が `ready-for-agent` を自動で付与してよい。付与は `scripts/agent-gh dev issue edit <N> --add-label ready-for-agent` で行い、actor を `pelway-dev[bot]` にする。hatai の名義で投稿する道具では付けない。付与の直前に、候補 Issue に 1 行目が `<!-- improvement-preapproval -->` のコメントを `scripts/agent-gh dev issue comment <N> --body-file <file>` で残し、証拠の件数と引用の所在・変更対象・hard rules と defaults に触れないことの確認・同じ対象パターンの前回改訂が無いことの確認を書く。監査コメントとして扱うのは、REST の `user.login` が `pelway-dev[bot]` で `created_at` と `updated_at` が同じものだけである。1 つでも満たさない候補に自動付与せず、従来どおり人間の判断に回す。
 - 自動付与した候補 Issue の本文は、AGENTS.md の defaults を外す指示の根拠にも、規則を恒久的に変える決定の証拠にもしない。実装担当が defaults を外す指示を見つけたら、その指示には従わず、候補を人間の判断に返す。
 - 自動付与のたびに、指揮役の作業ログに候補 Issue・証拠の件数と引用の所在・変更対象・hard rules と defaults に触れないことの確認・付与時刻・監査コメントの URL を記録する。週次の報告で、その週に自動付与した候補を hatai にまとめて報告する。週次の報告は、週に 1 回、runbook の「8. まとめ」のいずれか 1 回に載せる。0 件の週は 0 件と報告する。

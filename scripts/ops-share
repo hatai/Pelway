@@ -1,0 +1,30 @@
+#!/usr/bin/env bash
+# 直近 28 日にマージされた PR のうち、運用改善の PR が占める割合を出す。
+# 運用改善の PR: 変更したファイルがすべて運用のパス（下の ops）にある PR。依存更新 bot の PR は母数から除く。
+# 使い方: bash scripts/ops-share [--input <gh pr list の JSON>]
+# 出力: ops=<件数> total=<件数> share=<整数 %> limit=20 over=<yes|no>
+# 終了コード: 0 = 計算できた、2 = 引数の誤り・取得や解析の失敗（0 件と読み替えない）
+set -euo pipefail
+
+limit=20
+max=1000
+if (($# == 0)); then
+  since="$(date -u -d '28 days ago' +%F)"
+  json="$("$(dirname "${BASH_SOURCE[0]}")/agent-gh" dev pr list --state merged --search "merged:>=$since" \
+    --limit "$max" --json number,author,files)" || { echo "ops-share: PR の一覧を取得できません" >&2; exit 2; }
+elif (($# == 2)) && [[ "$1" == --input && -r "$2" ]]; then
+  json="$(<"$2")"
+else
+  echo "usage: ops-share [--input <file>]" >&2
+  exit 2
+fi
+
+jq -er --argjson limit "$limit" --argjson max "$max" '
+  def ops: test("^(\\.agents/|\\.claude/|docs/agents/|docs/superpowers/|docs/worklogs/|evals/|scripts/|crates/pelway-agent-watch/|\\.github/|\\.trunk/|\\.buildkite/|docs/dev-environment\\.md$|mise\\.|hk\\.pkl$|skills-lock\\.json$|renovate\\.json$|\\.gitattributes$|AGENTS\\.md$|CLAUDE\\.md$|agent-team\\.)");
+  if length >= $max then error("件数が取得の上限に達した") else . end
+  | [.[] | select(.author.login | test("renovate|dependabot") | not) | select(.files | length > 0)]
+  | length as $total
+  | ([.[] | select(all(.files[]; .path | ops))] | length) as $ops
+  | (if $total == 0 then 0 else ($ops * 100 / $total | floor) end) as $share
+  | "ops=\($ops) total=\($total) share=\($share) limit=\($limit) over=\(if $ops * 100 > $total * $limit then "yes" else "no" end)"
+' <<<"$json" || { echo "ops-share: JSON を解析できません" >&2; exit 2; }
