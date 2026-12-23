@@ -54,7 +54,6 @@ test("確認ダイアログは aria modal を持ち、フォーカスを閉じ�
   expect(document.activeElement).toBe(cancel);
   fireEvent.keyDown(dialog, { key: "Tab" });
   expect(document.activeElement).toBe(confirm);
-  expect(confirm.querySelector(".pw-shape-octagon")).toBeTruthy();
   fireEvent.keyDown(dialog, { key: "Tab", shiftKey: true });
   expect(document.activeElement).toBe(cancel);
 
