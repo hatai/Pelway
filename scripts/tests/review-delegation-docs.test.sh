@@ -20,14 +20,18 @@ check() {
   done
 }
 
+# section_text_stream <heading> — 標準入力の Markdown を pulldown-cmark で解析し、heading の生きたレベル 2 節だけを取り出す。
+# fence・HTML コメント・リストや引用の中の見出しは数えない。同じ heading がちょうど 1 つなければ終了コード 1 を返す。
+section_text_stream() {
+  local heading="$1"
+  [[ -x "$markdown_check_bin" ]] || return 1
+  "$markdown_check_bin" section "$heading"
+}
+
 # section_text <file> <heading> — file から heading のレベル 2 節だけを取り出す。
 section_text() {
   local file="$1" heading="$2"
-  awk -v heading="$heading" '
-    index($0, heading) == 1 { in_section = 1; print; next }
-    in_section && /^## / { exit }
-    in_section { print }
-  ' "$ROOT/$file"
+  section_text_stream "$heading" < "$ROOT/$file"
 }
 
 # check_section <name> <file> <heading> <pattern...> — すべての pattern が節の中にあれば合格。
@@ -35,13 +39,107 @@ check_section() {
   local name="$1" file="$2" heading="$3"
   shift 3
   local text p
-  text="$(section_text "$file" "$heading")"
+  if ! text="$(section_text "$file" "$heading")"; then
+    failures+=("$name: $file の $heading を 1 つに特定できない")
+    return
+  fi
   for p in "$@"; do
     if ! grep -qF -- "$p" <<<"$text"; then
       failures+=("$name: $file の $heading に無い: $p")
     fi
   done
 }
+
+# table_server_matches <server> — 標準入力の表の本文行の先頭セルを正規化し、server と比較する。
+# セル前後の空白とコード書式のバッククォートは除く。厳格な表の検査は markdown_server_table が行う。
+table_server_matches() {
+  local expected="$1"
+  awk -v expected="$expected" '
+    {
+      cell=$0
+      sub(/^[ \t]*\|[ \t]*/, "", cell)
+      sub(/[ \t]*\|.*$/, "", cell)
+      gsub(/[[:space:]`]/, "", cell)
+      if (cell == expected) found=1
+    }
+    END { exit(found ? 0 : 1) }
+  '
+}
+
+# prepare_markdown_checker — pulldown-cmark（Cargo.lock にある GFM 表対応パーサー）を使う検査器を一度だけ build する。
+# 対象見出しまたは生きた表が 1 つに特定できない入力、正規書式でない表は、検査器が終了コード 1 で拒否する。
+prepare_markdown_checker() {
+  local target_dir
+  if ! (cd "$ROOT" && cargo build -q -p pelway-dev-markdown-check --locked < /dev/null); then
+    failures+=("t3_mcp_exception_dev_env: Markdown 表検査器を build できない")
+    return
+  fi
+  target_dir="$(cd "$ROOT" && cargo metadata --no-deps --format-version 1 --offline < /dev/null 2>/dev/null | jq -r '.target_directory // empty')"
+  markdown_check_bin="$target_dir/debug/pelway-dev-markdown-check"
+  if [[ ! -x "$markdown_check_bin" ]]; then
+    failures+=("t3_mcp_exception_dev_env: Markdown 表検査器が無い: $markdown_check_bin")
+  fi
+}
+markdown_check_bin=""
+
+# markdown_server_table — 標準入力の Markdown から、生きた対象節の正規サーバー表の本文行だけを返す。
+# 生入力に現れる h2 または table の開始タグは、パーサーの HTML 解釈や HTML コメント内かに関わらず拒否する。ネストした Markdown の表も表数に入り、正規表 1 つとして解釈できなければ拒否する。
+markdown_server_table() {
+  [[ -x "$markdown_check_bin" ]] || return 1
+  "$markdown_check_bin"
+}
+
+# t3_server_table — dev-environment.md の「T3 設定で有効化した MCP サーバーの扱い」節にあるサーバー表だけを取り出す。
+t3_server_table() {
+  markdown_server_table < "$ROOT/docs/dev-environment.md"
+}
+
+# assert_table_fixture_detected <name> <row> — 正規書式の表の抽出から照合までの経路で、先頭セルの正規化検査が検出することを確かめる。
+assert_table_fixture_detected() {
+  local name="$1" row="$2"
+  if ! printf '## T3 設定で有効化した MCP サーバーの扱い\n\n| サーバー名 | 由来と扱い |\n|---|---|\n%s\n\n## 次の節\n' "$row" | markdown_server_table | table_server_matches claude-code-remote; then
+    failures+=("t3_mcp_exception_dev_env_table_fixture: 検出できない: $name")
+  fi
+}
+
+# assert_table_fixture_rejected <name> <row> — 正規書式でない表の行が抽出で失敗することを確かめる。
+assert_table_fixture_rejected() {
+  local name="$1" row="$2"
+  if printf '## T3 設定で有効化した MCP サーバーの扱い\n\n| サーバー名 | 由来と扱い |\n|---|---|\n%s\n\n## 次の節\n' "$row" | markdown_server_table >/dev/null 2>&1; then
+    failures+=("t3_mcp_exception_dev_env_table_fixture: 拒否できない: $name")
+  fi
+}
+
+# section_without_forbidden_server — 標準入力の Markdown を実ファイルと同じ表検査・照合経路で検査し、
+# 表を特定できないとき、または claude-code-remote を検出したときに終了コード 1 を返す。
+section_without_forbidden_server() {
+  local rows
+  if ! rows="$(markdown_server_table)"; then
+    return 1
+  fi
+  if table_server_matches claude-code-remote <<<"$rows"; then
+    return 1
+  fi
+  return 0
+}
+
+# assert_section_fixture_rejected <name> <fixture> — printf %b に渡す Markdown fixture が、実ファイルと同じ構造抽出・表検査・照合経路で拒否されることを確かめる。
+assert_section_fixture_rejected() {
+  local name="$1" fixture="$2"
+  if printf '%b' "$fixture" | section_without_forbidden_server 2>/dev/null; then
+    failures+=("t3_mcp_exception_dev_env_table_fixture: 拒否できない: $name")
+  fi
+}
+
+# assert_section_fixture_detected <name> <fixture> — printf %b に渡す Markdown fixture について、生きた対象節から claude-code-remote を抽出・照合で検出することを確かめる。
+assert_section_fixture_detected() {
+  local name="$1" fixture="$2"
+  if ! printf '%b' "$fixture" | markdown_server_table | table_server_matches claude-code-remote; then
+    failures+=("t3_mcp_exception_dev_env_table_fixture: 検出できない: $name")
+  fi
+}
+
+prepare_markdown_checker
 
 # 2 回目以降のレビューは前回の sha からの差分と前回の must-fix を見る。差分の外は nit か PR 外の所見。
 check review_rereview_scope .agents/skills/review-pr/SKILL.md \
@@ -212,13 +310,33 @@ check fail_closed_spec docs/superpowers/specs/agent-team.md \
   '投稿済みのレビュー'
 
 # T3 設定で有効化した MCP サーバー由来のツールは、正本の表に載るサーバーだけを
-# 一覧上の対象外にし、使用禁止は維持する（Issue #1157）。T3 本体のサーバーと表に無い
-# サーバーは対象外にしない。いずれも文言の存在確認で、意味はレビューで引用を読んで判定する。
+# 一覧上の対象外にし、使用禁止は維持する（Issue #1157）。Claude Code 本体組み込みの
+# 読み取り専用ツールは、ツール名の完全一致の一覧だけを対象にする（Issue #1340）。
+# T3 本体のサーバー、表に無いサーバー、一覧に無いツールは対象外にしない。
+# いずれも文言の存在確認で、意味はレビューで引用を読んで判定する。
 check t3_mcp_exception_review_pr .agents/skills/review-pr/SKILL.md \
   'T3 設定で有効化した MCP サーバーの扱い' \
   '一覧に見えることだけでは設定の不備にしないが、レビューでは使わない' \
   '`mcp__<server>__` の接頭辞と完全一致するかで照合する' \
   'Devin CLI の汎用 MCP ツールでは、`mcp_list_tools`・`mcp_list_servers` の結果に出るサーバー名を同じ表と照合する' \
+  'T3 本体の MCP サーバー（`t3-code`・`t3-code-direct`）由来のツールは、この例外に含めない'
+check claude_builtin_mcp_exception_review_pr .agents/skills/review-pr/SKILL.md \
+  'Claude Code 本体に組み込まれた読み取り専用の `mcp__` ツール' \
+  'ツール名全体の完全一致で行う' \
+  '`mcp__claude-code-remote__list_events`' \
+  'そのことだけでは `error: 設定の不備: mcp__claude-code-remote__list_events` としない' \
+  '確認でもレビューでも使わない' \
+  'Claude 組み込み読み取り専用 MCP ツールの根拠' \
+  '`ToolSearch` でツールの定義を読み' \
+  '対象の `mcp__` ツールは呼び出さない' \
+  'description・input schema の property 名と型・required・引数説明' \
+  '提供元または読み取り専用であることを裏付けられないときは、ツール名が完全一致しても `error: 設定の不備' \
+  '一覧に無い `mcp__` ツール' \
+  '読み取り専用かどうかを判断できない `mcp__` ツール' \
+  '書き込みができる `mcp__` ツール' \
+  'GitHub や外部の状態を変えられる `mcp__` ツール' \
+  '表に無いサーバー由来の `mcp__` ツール' \
+  'これまでどおり設定の不備とする' \
   'T3 本体の MCP サーバー（`t3-code`・`t3-code-direct`）由来のツールは、この例外に含めない'
 check t3_mcp_exception_dev_env docs/dev-environment.md \
   '## T3 設定で有効化した MCP サーバーの扱い' \
@@ -227,12 +345,84 @@ check t3_mcp_exception_dev_env docs/dev-environment.md \
   '`mcp__<server>__<tool>`' \
   '`mcp__<server>__` の接頭辞と完全一致するかで照合する' \
   'レビューでそのツールを使うことは禁止'
+check claude_builtin_mcp_basis_dev_env docs/dev-environment.md \
+  '### Claude 組み込み読み取り専用 MCP ツールの根拠' \
+  'ツールを呼び出さずに確認する根拠' \
+  '確認済みの Claude Code 版' \
+  '`2.1.355`' \
+  '`74c5538dddbdbacc701f55ada9b49f5b28790929678fcefe7e2e0c0331e48eb2`' \
+  '`session_id`・`limit`・`before_id`・`after_id`' \
+  '完全な定義の根拠は、表と同じ版 `2.1.355` で動いた `claude_review` のセッション記録である' \
+  'tool_use が `ToolSearch` の `select:mcp__claude-code-remote__list_events` 1 件だけで、対象の `mcp__` ツールの呼び出しは無い' \
+  '完全な定義・配布物・提供元の根拠を同じ版に結び付ける' \
+  '提供元または読み取り専用であることを裏付けられないときは、ツール名が完全一致しても `error: 設定の不備'
 check_section t3_mcp_exception_codex_section docs/dev-environment.md '## レビュー担当の Codex（codex_review）' \
   'fail-closed チェックで一覧に見えることだけでは設定の不備にしないのは、「T3 設定で有効化した MCP サーバーの扱い」の表に載るサーバーだけである' \
   'T3 設定で有効化した MCP サーバー由来の `mcp__<server>__<tool>` は、「T3 設定で有効化した MCP サーバーの扱い」の表とサーバー名が一致するものだけ一覧に残ってよいが、確認でもレビューでも呼び出さない'
 check_section t3_mcp_exception_claude_section docs/dev-environment.md '## レビュー担当の Claude（claude_review）' \
   'T3 設定で有効化した MCP サーバー由来の `mcp__<server>__<tool>` は、「T3 設定で有効化した MCP サーバーの扱い」の表とサーバー名が一致するものだけ一覧に残ってよいが、確認でもレビューでも呼び出さない' \
-  '表に無いサーバーのツールは無いこと'
+  'Claude Code 本体に組み込まれた読み取り専用の `mcp__` ツールのうち、skill `review-pr` の「決まり」の一覧にツール名の完全一致で載るもの' \
+  '`mcp__claude-code-remote__list_events`' \
+  '`ToolSearch` で読んだ定義が、下の「Claude 組み込み読み取り専用 MCP ツールの根拠」の版指紋と一致すると確かめられるもの' \
+  '名前が一致しても、提供元または読み取り専用であることを裏付けられない `mcp__` ツールは `error: 設定の不備' \
+  'T3 設定の表にも skill `review-pr` の一覧にも無い `mcp__` ツールは無いこと'
+if ! actual_server_table="$(t3_server_table)"; then
+  failures+=("t3_mcp_exception_dev_env: T3 設定の表を正規書式の表として特定できない")
+elif table_server_matches claude-code-remote <<<"$actual_server_table"; then
+  failures+=("t3_mcp_exception_dev_env: T3 設定の表に claude-code-remote がある")
+fi
+
+# 正規書式の表では、抽出から照合までの実経路で追加行を検出できる。
+assert_table_fixture_detected 'コード書式なし' '| claude-code-remote | fixture |'
+assert_table_fixture_detected 'セル前後の空白' '|   `claude-code-remote`   | fixture |'
+assert_table_fixture_detected '二重バッククォート' '| ``claude-code-remote`` | fixture |'
+assert_table_fixture_detected 'セル前後の空白なし' '|claude-code-remote|fixture|'
+assert_table_fixture_detected '末尾パイプなし' '| claude-code-remote | fixture'
+
+# 正規書式でない行は、追加の有無に関わらず表全体を特定できない。
+assert_table_fixture_rejected '行頭のパイプなし' 'claude-code-remote | fixture |'
+assert_table_fixture_rejected 'パイプなし 1 セル' 'claude-code-remote'
+assert_table_fixture_rejected '行頭の空白' ' | claude-code-remote | fixture |'
+assert_table_fixture_rejected '末尾パイプの後の文字' '| claude-code-remote | fixture | trailing'
+assert_table_fixture_rejected 'バックスラッシュエスケープ' '| claude\-code-remote | fixture |'
+assert_table_fixture_rejected '数値文字参照' '| claude&#45;code&#45;remote | fixture |'
+assert_section_fixture_rejected '行頭のパイプが無い表' '## T3 設定で有効化した MCP サーバーの扱い\n\nサーバー名 | 由来と扱い\n--- | ---\n| `checklane` | fixture |\nclaude-code-remote | 説明\n\n## 次の節\n'
+assert_section_fixture_rejected '1〜2 個のハイフンの区切りセル' '## T3 設定で有効化した MCP サーバーの扱い\n\n| サーバー名 | 由来と扱い |\n|-|--|\n| `checklane` | fixture |\nclaude-code-remote\n\n## 次の節\n'
+assert_section_fixture_rejected 'ヘッダーと区切りのセル数の不一致' '## T3 設定で有効化した MCP サーバーの扱い\n\n| サーバー名 | 由来と扱い |\n| --- |\n| `checklane` | fixture |\n\n## 次の節\n'
+assert_section_fixture_rejected '表の前の空行なし' '## T3 設定で有効化した MCP サーバーの扱い\n説明文\n| サーバー名 | 由来と扱い |\n|---|---|\n| `checklane` | fixture |\n\n## 次の節\n'
+assert_section_fixture_rejected '区切りセル内の空白' '## T3 設定で有効化した MCP サーバーの扱い\n\n| サーバー名 | 由来と扱い |\n| - - | --- |\n| `checklane` | fixture |\n\n## 次の節\n'
+assert_section_fixture_rejected 'decoy 表を含む複数表' '## T3 設定で有効化した MCP サーバーの扱い\n\n| サーバー名 | 由来と扱い |\n|---|---|\n| `checklane` | decoy |\n\n| サーバー名 | 由来と扱い |\n|---|---|\n| `checklane` | fixture |\n\n## 次の節\n'
+assert_section_fixture_rejected 'フェンス風行' '## T3 設定で有効化した MCP サーバーの扱い\n\n| サーバー名 | 由来と扱い |\n|---|---|\n| `checklane` | fixture |\n\n```claude-code-remote```\n\n## 次の節\n'
+assert_section_fixture_rejected '行頭タブ' '## T3 設定で有効化した MCP サーバーの扱い\n\n| サーバー名 | 由来と扱い |\n|---|---|\n| `checklane` | fixture |\n\n\t# 見出し風\n\n## 次の節\n'
+assert_section_fixture_rejected '表の外のパイプ' '## T3 設定で有効化した MCP サーバーの扱い\n\n説明中の例: | `claude-code-remote` | 表ではない |\n\n| サーバー名 | 由来と扱い |\n|---|---|\n| `checklane` | fixture |\n\n## 次の節\n'
+assert_section_fixture_rejected '対象節の重複' '## T3 設定で有効化した MCP サーバーの扱い\n\n| サーバー名 | 由来と扱い |\n|---|---|\n| `checklane` | fixture |\n\n## 次の節\n\n## T3 設定で有効化した MCP サーバーの扱い\n\n| サーバー名 | 由来と扱い |\n|---|---|\n| `checklane` | duplicate |\n'
+fixture_fence_fake_section='```text\n## T3 設定で有効化した MCP サーバーの扱い\n\n| サーバー名 | 由来と扱い |\n|---|---|\n| `checklane` | benign |\n\n## 切断用\n```\n## T3 設定で有効化した MCP サーバーの扱い ##\n\n| サーバー名 | 由来と扱い |\n|---|---|\n| claude-code-remote | fixture |\n'
+assert_section_fixture_detected 'fence 内の偽の対象節の後の表から検出' "$fixture_fence_fake_section"
+assert_section_fixture_rejected 'fence 内の偽の対象節と benign 表' "$fixture_fence_fake_section"
+fixture_html_comment_fake_section='<!--\n## T3 設定で有効化した MCP サーバーの扱い\n\n| サーバー名 | 由来と扱い |\n|---|---|\n| `checklane` | benign |\n\n## 切断用\n-->\n## T3 設定で有効化した MCP サーバーの扱い ##\n\n| サーバー名 | 由来と扱い |\n|---|---|\n| claude-code-remote | fixture |\n'
+assert_section_fixture_detected 'HTML コメント内の偽の対象節の後の表から検出' "$fixture_html_comment_fake_section"
+assert_section_fixture_rejected 'HTML コメント内の偽の対象節と表' "$fixture_html_comment_fake_section"
+assert_section_fixture_rejected 'HTML コメント内だけの表' '## T3 設定で有効化した MCP サーバーの扱い\n\n<!--\n| サーバー名 | 由来と扱い |\n|---|---|\n| `checklane` | fixture |\n\n-->\n\n## 次の節\n'
+assert_section_fixture_detected 'チルダ fence 内の偽の対象節' '~~~text\n## T3 設定で有効化した MCP サーバーの扱い\n\n| サーバー名 | 由来と扱い |\n|---|---|\n| `checklane` | benign |\n\n## 切断用\n~~~\n## T3 設定で有効化した MCP サーバーの扱い ##\n\n| サーバー名 | 由来と扱い |\n|---|---|\n| claude-code-remote | fixture |\n'
+assert_section_fixture_rejected '閉じない fence' '```text\n## T3 設定で有効化した MCP サーバーの扱い\n\n| サーバー名 | 由来と扱い |\n|---|---|\n| `checklane` | fixture |\n'
+assert_section_fixture_rejected '閉じない HTML コメント' '<!--\n## T3 設定で有効化した MCP サーバーの扱い\n\n| サーバー名 | 由来と扱い |\n|---|---|\n| `checklane` | fixture |\n'
+fixture_html_block_fake_section='<h2>T3 設定で有効化した MCP サーバーの扱い</h2>\n\n| サーバー名 | 由来と扱い |\n|---|---|\n| claude-code-remote | fixture |\n\n## T3 設定で有効化した MCP サーバーの扱い\n\n| サーバー名 | 由来と扱い |\n|---|---|\n| `checklane` | fixture |\n'
+assert_section_fixture_rejected 'HTML ブロックの h2 と pipe table による偽の対象節' "$fixture_html_block_fake_section"
+assert_section_fixture_rejected 'インライン HTML の h2 と pipe table による偽の対象節' 'intro <h2>T3 設定で有効化した MCP サーバーの扱い</h2>\n\n| サーバー名 | 由来と扱い |\n|---|---|\n| claude-code-remote | fixture |\n\n## T3 設定で有効化した MCP サーバーの扱い\n\n| サーバー名 | 由来と扱い |\n|---|---|\n| `checklane` | fixture |\n'
+assert_section_fixture_rejected 'live な HTML table' '## T3 設定で有効化した MCP サーバーの扱い\n\n| サーバー名 | 由来と扱い |\n|---|---|\n| `checklane` | fixture |\n\n## 次の節\n\n<table><tr><td>claude-code-remote</td></tr></table>\n'
+assert_section_fixture_rejected 'HTML 属性内のコメント風文字列の後の h2' '<div data-x="<!--">\n<h2>T3 設定で有効化した MCP サーバーの扱い</h2>\n\n| サーバー名 | 由来と扱い |\n|---|---|\n| claude-code-remote | fixture |\n\n## T3 設定で有効化した MCP サーバーの扱い\n\n| サーバー名 | 由来と扱い |\n|---|---|\n| `checklane` | fixture |\n'
+fixture_html_comment_valid_table='## T3 設定で有効化した MCP サーバーの扱い\n\n| サーバー名 | 由来と扱い |\n|---|---|\n| `checklane` | fixture |\n\n## 次の節\n\n'
+if ! printf '%b' "$fixture_html_comment_valid_table" | markdown_server_table >/dev/null 2>&1; then
+  failures+=("t3_mcp_exception_dev_env_table_fixture: コメントなしの正規表を受理できない")
+fi
+assert_section_fixture_rejected 'HTML コメント内の h2 も fail-closed' "$fixture_html_comment_valid_table"'<!-- <h2>T3 設定で有効化した MCP サーバーの扱い</h2> -->\n'
+assert_section_fixture_rejected 'HTML コメント内の table も fail-closed' "$fixture_html_comment_valid_table"'<!-- <table></table> -->\n'
+assert_section_fixture_rejected 'form feed と数字始まり属性の h2' '<h2\x0c1x=1>T3 設定で有効化した MCP サーバーの扱い</h2>\n\n| サーバー名 | 由来と扱い |\n|---|---|\n| claude-code-remote | fixture |\n\n'"$fixture_html_comment_valid_table"
+assert_section_fixture_rejected '数字始まり属性のインライン h2' 'intro <h2 1x=1>T3 設定で有効化した MCP サーバーの扱い</h2>\n\n'"$fixture_html_comment_valid_table"
+
+if printf '| `claude-code-remote-extra` | fixture |\n' | table_server_matches claude-code-remote; then
+  failures+=("t3_mcp_exception_dev_env_table_fixture: 接頭辞が長い別名を誤検出している")
+fi
 check_section t3_mcp_exception_devin_section docs/dev-environment.md '## レビュー担当の Devin CLI（devin_review）' \
   '接続している MCP サーバーが `t3-code` と「T3 設定で有効化した MCP サーバーの扱い」の表に載るサーバーだけである' \
   '期待する状態ではサーバーは `t3-code` と「T3 設定で有効化した MCP サーバーの扱い」の表に載るサーバーだけ'

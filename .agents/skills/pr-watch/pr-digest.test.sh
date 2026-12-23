@@ -456,7 +456,7 @@ fix="$(new_fixture bot_not_noise)"
 { check_run "mise run verify" completed success 10; } | jq -s '{check_runs: .}' >"$fix/check-runs.json"
 echo '{"statuses":[]}' >"$fix/status.json"
 cat >"$fix/conversation.json" <<'EOF'
-[{"id":72,"user":{"login":"kodiakhq[bot]","type":"Bot"},"created_at":"2026-01-02T00:00:00Z","updated_at":"2026-01-02T00:00:00Z","html_url":"https://github.com/hatai/Pelway/pull/217#issuecomment-72","body":"This PR currently has a merge conflict. <!-- octocov -->"}]
+[{"id":72,"user":{"login":"trunk-io[bot]","type":"Bot"},"created_at":"2026-01-02T00:00:00Z","updated_at":"2026-01-02T00:00:00Z","html_url":"https://github.com/hatai/Pelway/pull/217#issuecomment-72","body":"This PR currently has a merge conflict. <!-- octocov -->"}]
 EOF
 run_digest "$fix"
 expect_rc bot_not_noise 11
