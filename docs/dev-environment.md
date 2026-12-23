@@ -867,15 +867,7 @@ fnox -c ~/.config/pelway-agent/fnox.toml list           # PELWAY_DEV_* と PELWA
 scripts/agent-gh review api /rate_limit                 # review 用の設定だけでトークンが発行できる
 ```
 
-**戻し方**: review 用の設定から旧設定へ同じ形で移し戻してから、review 用の設定と鍵を消す:
-
-```bash
-for name in PELWAY_REVIEW_APP_ID PELWAY_REVIEW_APP_INSTALLATION_ID PELWAY_REVIEW_APP_KEY; do
-  fnox -c ~/.config/pelway-agent-review/fnox.toml get "$name" |
-    fnox -c ~/.config/pelway-agent/fnox.toml set --provider age "$name" >/dev/null
-done
-rm -f ~/.config/pelway-agent-review/fnox.toml ~/.config/pelway-agent-review/age.txt
-```
+**復旧方法（現行の分割構成）**: 現行の `scripts/agent-gh review` は `~/.config/pelway-agent-review/fnox.toml`（および `age.txt`）を読み続けるため、review 用設定と鍵は削除しない。設定が壊れた場合は、秘密を別の場所へ退避したうえで同じ場所に review 用の鍵ペアと `fnox.toml` を作り直して `PELWAY_REVIEW_*` の 3 項目を再登録し、上の「確かめ方」（`fnox list` と `scripts/agent-gh review api /rate_limit`）で復旧を確かめる。旧構成（単一設定）へ戻す履歴上の手順は `git log` を参照。
 
 ### 確認手順の結果（記録欄）
 
