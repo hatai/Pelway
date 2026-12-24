@@ -47,7 +47,7 @@ check conductor_round_summary docs/agents/grokbot-runbook.md \
 check stop_paths_keep_round_record .agents/skills/implement-issue/SKILL.md \
   '| skill `command-team` の「レビューのラウンド」の round 4 以降のセキュリティ停止に当たった（条件と止まり方はその節） |' \
   'レビューの結果への対応の途中でこの表の条件に当たったときは、止まる前に skill `coordinate-review` の「ラウンドサマリー」の形のラウンドサマリーを PR に残す'
-check round_summary_record_coordinate .agents/skills/coordinate-review/SKILL.md \
+check round_summary_record_coordinate_summary .agents/skills/coordinate-review/references/summary.md \
   'ラウンドサマリーの `<R>` は、PR の未編集のラウンドサマリー履歴に残る最大 `<R>` から続ける' \
   'REST の `user.login` が `pelway-dev[bot]` で `user.type` が `Bot`、`created_at` と `updated_at` が同じ（未編集の）もので、1 行目が `### review round <R>` のものだけに限る' \
   '新しいラウンドでは最大 `<R>` + 1 を使い、同じラウンドのままやり直すときは同じ `<R>` を使う' \
@@ -66,7 +66,7 @@ check round_count_ref_implement .agents/skills/implement-issue/SKILL.md \
   '| ラウンドサマリーの履歴から round の記録を確かめられない（確かめられないときの条件は skill `command-team` の「レビューのラウンド」） |'
 check round_count_ref_implement_review .agents/skills/implement-issue/references/review.md \
   'ラウンドの数え方（同じ head と main の取り込みの扱いを含む）は skill `command-team` の「レビューのラウンド」のとおり'
-check round_count_ref_coordinate .agents/skills/coordinate-review/SKILL.md \
+check round_count_ref_coordinate_summary .agents/skills/coordinate-review/references/summary.md \
   '新しいラウンドかどうかは skill `command-team` の「レビューのラウンド」の数え方で決める' \
   '仕様見直しでラウンドを数え直したとき（skill `command-team` の「レビューのラウンド」）も、サマリーの `<R>` は履歴から続ける' \
   '履歴から round の記録を確かめられないとき（条件と履歴の連続の定義は skill `command-team` の「レビューのラウンド」）は'

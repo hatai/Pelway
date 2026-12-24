@@ -43,11 +43,15 @@ if ! grep -q '^## レビュー委託の形式$' "$ROOT/.agents/skills/coordinate
 fi
 
 check coordinate_canonical .agents/skills/coordinate-review/SKILL.md \
-  '## レビュー委託の形式' \
+  '## レビュー委託の形式'
+check coordinate_canonical_delegate .agents/skills/coordinate-review/references/delegate.md \
   '`delegate_task` で、ラウンドごとに新規に委託する' \
   '"providerInstanceId": "codex_review"' \
   '一致していることを委託・起動のたびに確かめ' \
-  'Guard: head=<対象 head の SHA>' \
+  '委託タスクが参照する手順書（skill の `SKILL.md`、`docs/agents/qa-checklist.md` など）が委託先の worktree に無いときは'
+check coordinate_canonical_guard .agents/skills/coordinate-review/references/guard.md \
+  'Guard: head=<対象 head の SHA>'
+check coordinate_canonical_runs .agents/skills/coordinate-review/references/runs.md \
   '[review-request] head: <SHA> to: <担当>' \
   '必要な実行: ある head のレビューに要る実行の集合は' \
   '実行の報告: 実行の `approve` か `request-changes` の報告は' \
@@ -58,12 +62,21 @@ check coordinate_canonical .agents/skills/coordinate-review/SKILL.md \
   '主担当の継続の試行が有効な期間の抜き取り対象の通常 PR では' \
   '再委託時の重なりで抜き取りをやめた対象 SHA では' \
   '投稿済みの抜き取りレビューがある head では、後から重なっても必要な実行から外さない' \
-  '末尾行: `pelway-review[bot]` は全担当に共通の名義なので' \
+  '末尾行: `pelway-review[bot]` は全担当に共通の名義なので'
+check coordinate_canonical_rebuttal .agents/skills/coordinate-review/references/rebuttal.md \
   '[rebuttal] review: <レビューの URL>' \
-  '`## 撤回した指摘` は、その PR で撤回した指摘の全件を書く台帳で' \
-  '<!-- reviewer-version: instructions=<sha> action=<ver> model=<id> taxonomy=<ver> -->' \
-  '委託タスクが参照する手順書（skill の `SKILL.md`、`docs/agents/qa-checklist.md` など）が委託先の worktree に無いときは' \
+  '`## 撤回した指摘` は、その PR で撤回した指摘の全件を書く台帳で'
+check coordinate_canonical_reviewer_line .agents/skills/coordinate-review/references/reviewer-line.md \
+  '<!-- reviewer-version: instructions=<sha> action=<ver> model=<id> taxonomy=<ver> -->'
+check coordinate_canonical_summary .agents/skills/coordinate-review/references/summary.md \
   '### review round <R>'
+
+# 止まる条件は SKILL.md の表に残す。
+check coordinate_stop_conditions .agents/skills/coordinate-review/SKILL.md \
+  '## 止まる条件' \
+  '| 委託記録を残せない、またはその ID を読めない | 委託しない |' \
+  '推測で補わず、取得できなかったパスとエラーを返答に書いて止まる' \
+  '`<R>` を推測せず、役割スキルに従って止まる'
 
 check implement_reference .agents/skills/implement-issue/SKILL.md \
   'skill `coordinate-review` の「レビュー委託の形式」' \
@@ -122,10 +135,6 @@ check_absent command_delegation_json_threads .agents/skills/command-team/referen
 check_absent review_rebuttal_protocol .agents/skills/review-pr/SKILL.md \
   '対象になるのは、その指摘を出したレビューより後に投稿されたもの'
 
-check_absent coordinate_reviewer_selection_policy .agents/skills/coordinate-review/SKILL.md \
-  'PR 番号の偶奇'
-check_absent coordinate_sampling_condition .agents/skills/coordinate-review/SKILL.md \
-  'PR 番号を 4 で割った余りが 0'
 check_absent implement_rebuttal_count_policy .agents/skills/implement-issue/SKILL.md \
   '自分の反論は 1 つの指摘につき PR ごとに 1 回まで'
 check_absent implement_rebuttal_count_policy_references .agents/skills/implement-issue/references/results.md \
@@ -142,16 +151,25 @@ check_absent implement_delegation_round_definition .agents/skills/implement-issu
   '`delegate_task` で、ラウンドごとに新規に委託する（同じ委託への追記送信はしない）。task の最初の 2 行'
 check_absent implement_delegation_round_definition_references .agents/skills/implement-issue/references/review.md \
   '`delegate_task` で、ラウンドごとに新規に委託する（同じ委託への追記送信はしない）。task の最初の 2 行'
-check_absent coordinate_effort_policy .agents/skills/coordinate-review/SKILL.md \
-  '追加行が 200 以下'
-check_absent coordinate_merge_gate .agents/skills/coordinate-review/SKILL.md \
-  '`automerge`'
-check_absent coordinate_security_policy .agents/skills/coordinate-review/SKILL.md \
-  'security-review を行う条件'
-check_absent coordinate_implement_stop_condition .agents/skills/coordinate-review/SKILL.md \
-  'PR は Draft のままにし'
-check_absent coordinate_implement_stop_reference .agents/skills/coordinate-review/SKILL.md \
-  'skill `implement-issue` の「止まる条件」'
+
+# 役割スキルの政策は、SKILL.md にも references/ にも置かない。
+for path in "$ROOT"/.agents/skills/coordinate-review/SKILL.md "$ROOT"/.agents/skills/coordinate-review/references/*.md; do
+  file="${path#"$ROOT"/}"
+  check_absent coordinate_reviewer_selection_policy "$file" \
+    'PR 番号の偶奇'
+  check_absent coordinate_sampling_condition "$file" \
+    'PR 番号を 4 で割った余りが 0'
+  check_absent coordinate_effort_policy "$file" \
+    '追加行が 200 以下'
+  check_absent coordinate_merge_gate "$file" \
+    '`automerge`'
+  check_absent coordinate_security_policy "$file" \
+    'security-review を行う条件'
+  check_absent coordinate_implement_stop_condition "$file" \
+    'PR は Draft のままにし'
+  check_absent coordinate_implement_stop_reference "$file" \
+    'skill `implement-issue` の「止まる条件」'
+done
 
 if ((${#failures[@]})); then
   printf 'FAIL\n' >&2
