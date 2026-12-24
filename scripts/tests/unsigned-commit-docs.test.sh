@@ -21,8 +21,10 @@ check() {
 # 正本の見出しと、正本が指す main の取り込みの節・項の見出し。
 check .agents/skills/command-team/SKILL.md \
   '#### 未署名コミットの既定の扱い' \
-  '「main の取り込みのあとの確認」の「未署名の merge コミット」に当たるもの' \
-  '### main の取り込みのあとの確認' \
+  '### main の取り込みのあとの確認'
+check .agents/skills/command-team/references/merge.md \
+  '「main の取り込みのあとの確認」の「未署名の merge コミット」に当たるもの'
+check .agents/skills/command-team/references/rounds.md \
   '- 未署名の merge コミット: '
 
 # 照合する役割が読む文書から、正本の見出しへの参照。

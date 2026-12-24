@@ -34,6 +34,16 @@ check cond2_write_issue_endpoint_state .agents/skills/write-issue/SKILL.md \
   'Draft PR の存在をもって完了とする' \
   '受け入れ条件に到達点の状態が書かれている'
 
+# 分割した役割スキルの SKILL.md の大きさの上限（20KB）。超えるときは、詳細を references/ に移す。
+# implement-issue は implement-issue-split-docs.test.sh が確かめる。
+max_skeleton_bytes=20480
+for skill in command-team review-pr; do
+  skeleton_bytes=$(wc -c < "$ROOT/.agents/skills/$skill/SKILL.md")
+  if ((skeleton_bytes > max_skeleton_bytes)); then
+    failures+=("skeleton_size: $skill の SKILL.md が $skeleton_bytes バイトで上限 $max_skeleton_bytes バイトを超えている")
+  fi
+done
+
 # 条件3: implement-issue の停止条件の表に 2 行。
 check cond3_implement_issue_stop_conditions .agents/skills/implement-issue/SKILL.md \
   'Issue が依存するリポジトリ外の成果物（関連情報の URL・抜粋）に到達できない' \
@@ -50,7 +60,8 @@ check cond4c_write_pr_citation .agents/skills/write-pull-request/SKILL.md \
 # 条件5: command-team の手当て・引き継ぎの前の確認（適用範囲 (a)〜(d)、対象外の明記）。
 check cond5_command_team_handling_gate .agents/skills/command-team/SKILL.md \
   '手当て・引き継ぎの前の確認' \
-  '対象 Issue の受け入れ条件と到達点の状態' \
+  '対象 Issue の受け入れ条件と到達点の状態'
+check cond5_command_team_handling_gate_handling .agents/skills/command-team/references/handling.md \
   '(a) PR の Draft 解除と Draft への復帰' \
   '(b) PR への main 取り込み（update-branch）と base の変更' \
   '(c) Issue のクローズと再オープン' \
