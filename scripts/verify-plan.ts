@@ -33,7 +33,7 @@ const SCRIPT_EXACT_FLAGS: Record<string, BoolKey[]> = {
 };
 const KNOWN_ROOT_FILES = new Set([
   "AGENTS.md", "CLAUDE.md", "README.md", ".env.schema", "agent-team.toml", "agent-team.local.toml.example", "renovate.json", "t3.json",
-  ".worktreeinclude", "typos.toml", ".gitleaks.toml", ".semgrepignore", "osv-scanner.toml", ".octocov.yml", ".kodiak.toml", "skills-lock.json",
+  ".worktreeinclude", "typos.toml", ".gitleaks.toml", ".semgrepignore", "osv-scanner.toml", ".octocov.yml", "skills-lock.json",
   "opencode.json", "opencode.jsonc", ".gitignore", ".gitattributes",
 ]);
 const KNOWN_PREFIXES = ["docs/", ".agents/", ".claude/", "evals/", "assets/", ".trunk/", ".devin/", ".opencode/", ".pelway-review/"];

@@ -269,7 +269,6 @@ check cond6d_spec_trunk_merge docs/superpowers/specs/agent-team.md \
   '現在の head と最新の承認済み main で再確認して `[trunk-merge-precheck]` を残したあと' \
   'ケース A では投入し、ケース B では投入直前の確認を行う' \
   'ケース B の投入は hatai 本人が行う' \
-  '`.kodiak.toml` の削除は別の Issue（この Issue の対象外: #1102）' \
   'hatai の設定。未確認'
 
 if ((${#failures[@]})); then
