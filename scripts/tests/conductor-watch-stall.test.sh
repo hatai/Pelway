@@ -32,6 +32,8 @@ cat > "$ROOT/repo/scripts/agent-gh" <<'EOF'
 [[ "$2 $3" == "issue list" ]] && { cat "$MOCK/issues.json"; exit 0; }
 [[ "$2 $3" == "pr list" ]] && { cat "$MOCK/prs.json"; exit 0; }
 [[ "$2 $3" == "api /repos/hatai/Pelway/issues/events?per_page=100" ]] && { echo '[]'; exit 0; }
+# マージの照合（Issue #1350）の一覧の読み取り。答えずに失敗させ、判定させない（mutation は query で始まらないので当たらない）。
+[[ "$2 $3 $4" == "api graphql -f" && "$5" == 'query=query { repository(owner: "hatai", name: "Pelway") { pullRequests('* ]] && exit 9
 echo "agent-gh $*" >> "$MOCK/other-calls"; exit 9
 EOF
 chmod +x "$ROOT/repo/scripts/agent-gh"

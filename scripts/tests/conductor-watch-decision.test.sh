@@ -63,6 +63,8 @@ if a[:2] == ["issue", "list"]:
     out([{"number": int(n), "state": i["state"].upper(), "labels": labels(i.get("list_labels", i["labels"]))}
          for n, i in st.items()])
 if a[:2] == ["pr", "list"]: out([])
+# マージの照合（Issue #1350）の一覧の読み取り。答えずに失敗させ、判定させない（mutation は query で始まらないので当たらない）。
+if a[:3] == ["api", "graphql", "-f"] and a[3].startswith('query=query { repository(owner: "hatai", name: "Pelway") { pullRequests('): sys.exit(9)
 if a[:2] == ["api", "/repos/hatai/Pelway/issues/events?per_page=100"]: out([])
 if a[:1] == ["api"]:
     m = re.fullmatch(r"/repos/hatai/Pelway/issues/(\d+)(/events|/comments)?(\?per_page=100)?", a[1])

@@ -17,6 +17,8 @@ STATE="$ROOT/repo/.git/pelway/patrol-state.json"; ISTATE="$ROOT/repo/.git/pelway
 
 cat > "$ROOT/repo/scripts/agent-gh" <<'EOF'  # モック: 呼び出しを記録し、issue list / pr list / label-events の読み取りだけに答える（issues.json が無いときは失敗―取得失敗の再現。読み取り以外は exit 9）
 #!/usr/bin/env bash
+# マージの照合（Issue #1350）の一覧の読み取り。答えずに失敗させ、判定させない（mutation は query で始まらないので当たらない）。
+[[ "$2 $3 $4" == "api graphql -f" && "$5" == 'query=query { repository(owner: "hatai", name: "Pelway") { pullRequests('* ]] && exit 9
 echo "$*" >> "$MOCK/gh-calls.log"
 [[ "$2 $3" == "issue list" ]] && {
   # 取得の開始と後続の巡回処理で時計が進む形を作るフラグ（updated_at の確認に使う）。

@@ -222,8 +222,9 @@ check cond6d_command_team_trunk_merge .agents/skills/command-team/references/mer
   '条件を満たしたら下のケースに従い' \
   '`automerge` ラベルだけではキューに入らない' \
   '`pelway-dev[bot]` の承認状態の記録はこの節のこの行だけに置く。現在の状態: ' \
-  '出どころの検査は Issue #1100 の未決事項で今は無い' \
-  'この検査が無い間も、ケース A を通常の経路とする' \
+  '見張りが、投入した人や経路によらず、マージごとに QA の合格と承認を照合する' \
+  '行が出ないことを照合の代わりにしない' \
+  'ケース A を通常の経路とする' \
   'ケース A（`pelway-dev[bot]` が承認済み）' \
   'ケース B（承認が外れた・投入が断られたときの予備。Trunk が未署名コミットを理由に拒否した場合はこの予備に進まず' \
   '`[trunk-merge-request] head: <現在の head>` を残し' \
@@ -275,7 +276,7 @@ check cond6d_command_team_trunk_merge .agents/skills/command-team/references/mer
   '指揮役は投入の保留を伝え、hatai は投入しない' \
   '指揮役は投入操作を行わず、投入直前の確認と投入後の確認を行う' \
   'この事前確認は投入前の関門で、投入後の照合を置き換えない' \
-  '見張りの Trunk 対応は Issue #1100 に委ねる'
+  '確かめられないマージを `MERGE unverified`・`MERGE admin` の行で知らせる'
 check_absent cond6d_pr_steward_legacy_absent .agents/skills/command-team/SKILL.md \
   'Kodiak がコンフリクトで `automerge` を外した PR' \
   'マージは Kodiak または hatai の admin マージだけが行う' \
