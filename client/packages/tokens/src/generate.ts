@@ -90,6 +90,10 @@ function tokenInfo(model: TokenModel): TokenInfo[] {
   });
 }
 
+function isReference(value: unknown): value is string {
+  return typeof value === "string" && /^\{[^{}]+\}$/.test(value);
+}
+
 function numberText(value: unknown, label: string): string {
   if (typeof value !== "number" || !Number.isFinite(value)) throw new Error(`${label} が有限の数値ではありません`);
   return String(value);
@@ -211,7 +215,10 @@ function serializeValue(value: unknown, current: TokenInfo, context: SerializeCo
   }
   if (hasKeys(value, ["color", "style", "width"])) {
     if (typeof value["style"] !== "string") throw new Error("border の style が文字列ではありません");
-    return `${dimensionText(value["width"])} ${value["style"]} ${serializeValue(value["color"], current, context, stack)}`;
+    const width = isReference(value["width"])
+      ? serializeValue(value["width"], current, context, stack)
+      : dimensionText(value["width"]);
+    return `${width} ${value["style"]} ${serializeValue(value["color"], current, context, stack)}`;
   }
   if (hasKeys(value, ["duration", "delay", "timingFunction"])) {
     const property = current.pelway["property"];

@@ -6,7 +6,7 @@ Claude Design の書き出しと、その照合に使った検査ツール・結
 
 | ファイル | 内容 |
 |---|---|
-| `pelway.tokens.json` | トークン正本（DTCG 形式の書き出し）。Claude Design round3（2026-11-09、`claude-design-export-round3-2026-11-09`）時点のもの。`crates/pelway-client-ui/tokens/pelway.tokens.json` はこのファイルのバイト単位の写しで、sha256 の一致を `crates/pelway-client-ui/tests/theme_tokens.rs` が検査する |
+| `pelway.tokens.json` | トークン正本（DTCG 形式）。版は `1.2.0`。Claude Design round3（`claude-design-export-round3-2026-11-09`）の書き出しに、r11〜r13 の寸法とトークンを足したもの。`crates/pelway-client-ui/tokens/pelway.tokens.json` はこのファイルのバイト単位の写しで、バイト列の一致を `crates/pelway-client-ui/tests/theme_tokens.rs` が検査する |
 | `contrast-pairs.json` | コントラスト検査の対象ペア（fg / bg / theme / kind）。kind は decorative・known-exception・retarget-text |
 | `expected-values.json` | 検査ツールが期待する値（`meta.round` は 2） |
 | `check-result.json` | round2 書き出し（`claude-design-export-round2-2026-11-09`）の検査結果。`ok: true` |
@@ -15,8 +15,8 @@ Claude Design の書き出しと、その照合に使った検査ツール・結
 
 ## トークンの出どころ
 
-- 出どころは Claude Design の round2・round3（2026-11-09）。`pelway.tokens.json` と `contrast-pairs.json` は round3 時点の内容で、`pelway.tokens.json` の sha256（`4f523ce1…`）は `docs/design/brief-2026-11-10/PATHMAP.md` が記録する round3 書き出しのハッシュと一致する。
-- テーマは 4 つ（light / dark / light-high-contrast / dark-high-contrast）。色トークンは各テーマ 62 キー、`$value` は 514 件（check-result.json の記録どおり）。
+- 出どころは Claude Design の round2・round3（2026-11-09）。`contrast-pairs.json` は round3 時点の内容。`pelway.tokens.json` は round3 の書き出しから、AI の呼称の説明文を直し、r11〜r13 の 48 個（切り替え列・情報パネル・ブレークポイント・重なり順・動きなど）を足した版 `1.2.0` で、`docs/design/brief-2026-11-10/PATHMAP.md` が記録する round3 書き出しの sha256（`4f523ce1…`）とは一致しない。足したトークンの色はすべて既存の色への参照で、新しい色の値はない。
+- テーマは 4 つ（light / dark / light-high-contrast / dark-high-contrast）。`pelway.tokens.json` の色トークンは各テーマ 67 キー、`$value` は 562 件（`check-result.json` は足す前の 62 キー・514 件の記録）。
 - ブランドのアクセントは `#2B36FF`。`#2B37FF` は誤りで、検査ツールはトークン内への混入を失敗として扱う。
 
 ## check_export_v3.py の実行方法

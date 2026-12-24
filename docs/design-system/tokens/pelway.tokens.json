@@ -3,8 +3,8 @@
   "$extensions": {
     "pelway": {
       "name": "Pelway Design System tokens",
-      "version": "1.1.0-rc",
-      "generated": "2026-11-09",
+      "version": "1.2.0",
+      "generated": "2026-11-17",
       "sources": [
         "uploads/csv.html (PC・ライト)",
         "uploads/csv_dark.html (PC・ダーク)",
@@ -39,14 +39,14 @@
           "avatarFg": "avatar-human-fg",
           "shape": "circle（塗り円。全テーマ・全プラットフォーム）",
           "tag": "なし",
-          "label": "漢字1文字（姓の頭）"
+          "label": "なし（頭文字は入れない。名前はアバターの隣に文字で出す：開発リード判断 2026-11-17 決定A）"
         },
         "ai": {
           "avatarBg": "avatar-ai-bg",
           "avatarFg": "avatar-ai-fg",
           "shape": "rounded-square（radius.avatar-ai＝12px、小は radius.avatar-ai-mini＝7px）",
           "tag": "AIバッジ必須：「AI」の文字・ai-badge-bg の地・ai-badge-fg の文字・Geist Mono",
-          "label": "カタカナ1文字（名の頭）",
+          "label": "「AI」の文字（名前は隣に文字で出す）",
           "status": "レールに状態ラベル（作業中/判断待ち/待機中）"
         }
       },
@@ -135,7 +135,8 @@
           "id": "U14",
           "topic": "動きを減らす設定",
           "values": "prefers-reduced-motion 未対応（作業中の点滅・点灯）",
-          "note": "対応方針"
+          "note": "対応方針",
+          "proposal-r4": "動きのトークンに reducedMotion を持たせる。panel は 0 秒、pulse・flash は止めて静止表示（状態は文字で出す）。"
         },
         {
           "id": "U15",
@@ -1661,6 +1662,58 @@
             }
           }
         }
+      },
+      "step-line-done": {
+        "$value": "{color.light.sub}",
+        "$description": "手順のつながり：完了した区間の線（S02・H-3）",
+        "$extensions": {
+          "pelway": {
+            "css": "--pw-step-line-done",
+            "proposal": "r4"
+          }
+        }
+      },
+      "step-line-todo": {
+        "$value": "{color.light.track}",
+        "$description": "手順のつながり：まだの区間の線。状態は文字でも出すので装飾扱い",
+        "$extensions": {
+          "pelway": {
+            "css": "--pw-step-line-todo",
+            "proposal": "r4"
+          }
+        }
+      },
+      "ws-mark-count": {
+        "$value": "{color.light.acc}",
+        "$description": "切り替え列の未読の数字。dark では unread（#2B36FF）が bg に対して足りないため acc を使う",
+        "$extensions": {
+          "pelway": {
+            "css": "--pw-ws-mark-count",
+            "proposal": "r4"
+          }
+        }
+      },
+      "ws-mark-current-bg": {
+        "$value": "{color.light.ink}",
+        "$description": "切り替え列の今いるワークスペースの印の地（縁も同じ色。見た目は縁なし）。primary-bg は dark 系で avatar-ai-bg と同じ値になるため使わない（r4 案 rc.2）",
+        "$extensions": {
+          "pelway": {
+            "css": "--pw-ws-mark-current-bg",
+            "revision": "rc.2",
+            "proposal": "r4"
+          }
+        }
+      },
+      "ws-mark-current-fg": {
+        "$value": "{color.light.tile}",
+        "$description": "切り替え列の今いるワークスペースの印の文字（名前の1文字目）（r4 案 rc.2）",
+        "$extensions": {
+          "pelway": {
+            "css": "--pw-ws-mark-current-fg",
+            "revision": "rc.2",
+            "proposal": "r4"
+          }
+        }
       }
     },
     "dark": {
@@ -2871,6 +2924,58 @@
             "pelway": {
               "css": "--pw-ext-fx-line"
             }
+          }
+        }
+      },
+      "step-line-done": {
+        "$value": "{color.dark.sub}",
+        "$description": "手順のつながり：完了した区間の線（S02・H-3）",
+        "$extensions": {
+          "pelway": {
+            "css": "--pw-step-line-done",
+            "proposal": "r4"
+          }
+        }
+      },
+      "step-line-todo": {
+        "$value": "{color.dark.track}",
+        "$description": "手順のつながり：まだの区間の線。状態は文字でも出すので装飾扱い",
+        "$extensions": {
+          "pelway": {
+            "css": "--pw-step-line-todo",
+            "proposal": "r4"
+          }
+        }
+      },
+      "ws-mark-count": {
+        "$value": "{color.dark.acc}",
+        "$description": "切り替え列の未読の数字。dark では unread（#2B36FF）が bg に対して足りないため acc を使う",
+        "$extensions": {
+          "pelway": {
+            "css": "--pw-ws-mark-count",
+            "proposal": "r4"
+          }
+        }
+      },
+      "ws-mark-current-bg": {
+        "$value": "{color.dark.ink}",
+        "$description": "切り替え列の今いるワークスペースの印の地（縁も同じ色。見た目は縁なし）。primary-bg は dark 系で avatar-ai-bg と同じ値になるため使わない（r4 案 rc.2）",
+        "$extensions": {
+          "pelway": {
+            "css": "--pw-ws-mark-current-bg",
+            "revision": "rc.2",
+            "proposal": "r4"
+          }
+        }
+      },
+      "ws-mark-current-fg": {
+        "$value": "{color.dark.tile}",
+        "$description": "切り替え列の今いるワークスペースの印の文字（名前の1文字目）（r4 案 rc.2）",
+        "$extensions": {
+          "pelway": {
+            "css": "--pw-ws-mark-current-fg",
+            "revision": "rc.2",
+            "proposal": "r4"
           }
         }
       }
@@ -4156,6 +4261,58 @@
             }
           }
         }
+      },
+      "step-line-done": {
+        "$value": "{color.light-high-contrast.sub}",
+        "$description": "手順のつながり：完了した区間の線（S02・H-3）",
+        "$extensions": {
+          "pelway": {
+            "css": "--pw-step-line-done",
+            "proposal": "r4"
+          }
+        }
+      },
+      "step-line-todo": {
+        "$value": "{color.light-high-contrast.track}",
+        "$description": "手順のつながり：まだの区間の線。状態は文字でも出すので装飾扱い",
+        "$extensions": {
+          "pelway": {
+            "css": "--pw-step-line-todo",
+            "proposal": "r4"
+          }
+        }
+      },
+      "ws-mark-count": {
+        "$value": "{color.light-high-contrast.acc}",
+        "$description": "切り替え列の未読の数字。dark では unread（#2B36FF）が bg に対して足りないため acc を使う",
+        "$extensions": {
+          "pelway": {
+            "css": "--pw-ws-mark-count",
+            "proposal": "r4"
+          }
+        }
+      },
+      "ws-mark-current-bg": {
+        "$value": "{color.light-high-contrast.ink}",
+        "$description": "切り替え列の今いるワークスペースの印の地（縁も同じ色。見た目は縁なし）。primary-bg は dark 系で avatar-ai-bg と同じ値になるため使わない（r4 案 rc.2）",
+        "$extensions": {
+          "pelway": {
+            "css": "--pw-ws-mark-current-bg",
+            "revision": "rc.2",
+            "proposal": "r4"
+          }
+        }
+      },
+      "ws-mark-current-fg": {
+        "$value": "{color.light-high-contrast.tile}",
+        "$description": "切り替え列の今いるワークスペースの印の文字（名前の1文字目）（r4 案 rc.2）",
+        "$extensions": {
+          "pelway": {
+            "css": "--pw-ws-mark-current-fg",
+            "revision": "rc.2",
+            "proposal": "r4"
+          }
+        }
       }
     },
     "dark-high-contrast": {
@@ -5376,6 +5533,58 @@
             }
           }
         }
+      },
+      "step-line-done": {
+        "$value": "{color.dark-high-contrast.sub}",
+        "$description": "手順のつながり：完了した区間の線（S02・H-3）",
+        "$extensions": {
+          "pelway": {
+            "css": "--pw-step-line-done",
+            "proposal": "r4"
+          }
+        }
+      },
+      "step-line-todo": {
+        "$value": "{color.dark-high-contrast.track}",
+        "$description": "手順のつながり：まだの区間の線。状態は文字でも出すので装飾扱い",
+        "$extensions": {
+          "pelway": {
+            "css": "--pw-step-line-todo",
+            "proposal": "r4"
+          }
+        }
+      },
+      "ws-mark-count": {
+        "$value": "{color.dark-high-contrast.acc}",
+        "$description": "切り替え列の未読の数字。dark では unread（#2B36FF）が bg に対して足りないため acc を使う",
+        "$extensions": {
+          "pelway": {
+            "css": "--pw-ws-mark-count",
+            "proposal": "r4"
+          }
+        }
+      },
+      "ws-mark-current-bg": {
+        "$value": "{color.dark-high-contrast.ink}",
+        "$description": "切り替え列の今いるワークスペースの印の地（縁も同じ色。見た目は縁なし）。primary-bg は dark 系で avatar-ai-bg と同じ値になるため使わない（r4 案 rc.2）",
+        "$extensions": {
+          "pelway": {
+            "css": "--pw-ws-mark-current-bg",
+            "revision": "rc.2",
+            "proposal": "r4"
+          }
+        }
+      },
+      "ws-mark-current-fg": {
+        "$value": "{color.dark-high-contrast.tile}",
+        "$description": "切り替え列の今いるワークスペースの印の文字（名前の1文字目）（r4 案 rc.2）",
+        "$extensions": {
+          "pelway": {
+            "css": "--pw-ws-mark-current-fg",
+            "revision": "rc.2",
+            "proposal": "r4"
+          }
+        }
       }
     },
     "$extensions": {
@@ -5395,7 +5604,7 @@
             "ref": "acc",
             "fill": "acc-fill",
             "label": "作業中",
-            "use": "AI Botの作業中。文字は acc、ドットは acc-fill で点滅（pulse）"
+            "use": "AI Bot の作業中。文字は acc、ドットは acc-fill で点滅（pulse）"
           },
           "waitingJudgment": {
             "ref": "ink",
@@ -6467,7 +6676,7 @@
         "value": 220,
         "unit": "px"
       },
-      "$description": "PC左レール幅",
+      "$description": "PC左サイドバー幅（r11 以降は size.sidebar で参照。左端の切り替え列は size.ws-switcher）",
       "$extensions": {
         "pelway": {
           "css": "--pw-size-rail"
@@ -6725,6 +6934,90 @@
           "css": "--pw-size-tabbar-m"
         }
       }
+    },
+    "sidebar": {
+      "$value": "{size.rail}",
+      "$description": "PC：サイドバーの幅（size.rail の別名。r11 で切り替え列ができたため、名前で区別する）",
+      "$extensions": {
+        "pelway": {
+          "css": "--pw-size-sidebar",
+          "proposal": "r4"
+        }
+      }
+    },
+    "ws-switcher": {
+      "$value": {
+        "value": 64,
+        "unit": "px"
+      },
+      "$description": "PC：左端のワークスペース切り替え列の幅（専用の地を持たない）",
+      "$extensions": {
+        "pelway": {
+          "css": "--pw-size-ws-switcher",
+          "proposal": "r4"
+        }
+      }
+    },
+    "ws-mark": {
+      "$value": "{size.h-btn}",
+      "$description": "切り替え列のワークスペースの印（36×36）",
+      "$extensions": {
+        "pelway": {
+          "css": "--pw-size-ws-mark",
+          "proposal": "r4"
+        }
+      }
+    },
+    "info-panel": {
+      "$value": {
+        "value": 260,
+        "unit": "px"
+      },
+      "$description": "PC：右の情報パネルの幅（情報・ピン・ファイル・リンク）。r11 依頼文では size.search の値を借りていた",
+      "$extensions": {
+        "pelway": {
+          "css": "--pw-size-info-panel",
+          "proposal": "r4"
+        }
+      }
+    },
+    "crumb-current-max": {
+      "$value": {
+        "value": 240,
+        "unit": "px"
+      },
+      "$description": "パンくずの今いる場所の最大幅。超えたら末尾を「…」",
+      "$extensions": {
+        "pelway": {
+          "css": "--pw-size-crumb-current-max",
+          "proposal": "r4"
+        }
+      }
+    },
+    "window-min-w": {
+      "$value": "{breakpoint.rail}",
+      "$description": "ネイティブ版の最小ウィンドウ幅（960）",
+      "$extensions": {
+        "pelway": {
+          "css": "--pw-size-window-min-w",
+          "platform": "native",
+          "proposal": "r4"
+        }
+      }
+    },
+    "window-min-h": {
+      "$value": {
+        "value": 640,
+        "unit": "px"
+      },
+      "$description": "ネイティブ版の最小ウィンドウ高さ",
+      "$extensions": {
+        "pelway": {
+          "css": "--pw-size-window-min-h",
+          "platform": "native",
+          "proposal": "r4"
+        }
+      }
     }
   },
   "radius": {
@@ -6899,6 +7192,16 @@
           "css": "--pw-radius-avatar-ai-mini"
         }
       }
+    },
+    "ws-mark": {
+      "$value": "{radius.chip}",
+      "$description": "切り替え列の印の角丸（12）。AIアバターと同じ角丸なので、地の色（今いる印は ws-mark-current-bg、ほかは tile＋border-form）・文字・下の名前で見分ける",
+      "$extensions": {
+        "pelway": {
+          "css": "--pw-radius-ws-mark",
+          "proposal": "r4"
+        }
+      }
     }
   },
   "border": {
@@ -6949,6 +7252,16 @@
       "$extensions": {
         "pelway": {
           "css": "--pw-border-judge"
+        }
+      }
+    },
+    "indicator": {
+      "$value": "{border.focus}",
+      "$description": "選択中を示す棒（タブの下、候補一覧と実行中の手順の左）。全テーマで 2px。色だけに頼らない手がかり",
+      "$extensions": {
+        "pelway": {
+          "css": "--pw-border-indicator",
+          "proposal": "r4"
         }
       }
     }
@@ -7243,6 +7556,17 @@
               "css": "--pw-ring-range"
             }
           }
+        },
+        "overlay": {
+          "$value": "{shadow.float}",
+          "$type": "shadow",
+          "$description": "重ねて出すサイドバー・情報パネルの影（ライト系は既存の shadow.float、ダーク系は影なし＋縁）",
+          "$extensions": {
+            "pelway": {
+              "css": "--pw-shadow-overlay",
+              "proposal": "r4"
+            }
+          }
         }
       },
       "border": {
@@ -7360,6 +7684,21 @@
           "$extensions": {
             "pelway": {
               "css": "--pw-border-ext-fx"
+            }
+          }
+        },
+        "overlay": {
+          "$value": {
+            "color": "{color.light.border-form}",
+            "width": "{border.hairline}",
+            "style": "solid"
+          },
+          "$type": "border",
+          "$description": "重ねて出すパネルの縁（会話の板と同じ地なので、縁で境目を出す）",
+          "$extensions": {
+            "pelway": {
+              "css": "--pw-border-overlay",
+              "proposal": "r4"
             }
           }
         }
@@ -7757,6 +8096,17 @@
               "css": "--pw-ring-range"
             }
           }
+        },
+        "overlay": {
+          "$value": "{themed.dark.shadow.menu}",
+          "$type": "shadow",
+          "$description": "重ねて出すサイドバー・情報パネルの影（ライト系は既存の shadow.float、ダーク系は影なし＋縁）",
+          "$extensions": {
+            "pelway": {
+              "css": "--pw-shadow-overlay",
+              "proposal": "r4"
+            }
+          }
         }
       },
       "border": {
@@ -7838,6 +8188,21 @@
           "$extensions": {
             "pelway": {
               "css": "--pw-border-ext-fx"
+            }
+          }
+        },
+        "overlay": {
+          "$value": {
+            "color": "{color.dark.border-form}",
+            "width": "{border.hairline}",
+            "style": "solid"
+          },
+          "$type": "border",
+          "$description": "重ねて出すパネルの縁（会話の板と同じ地なので、縁で境目を出す）",
+          "$extensions": {
+            "pelway": {
+              "css": "--pw-border-overlay",
+              "proposal": "r4"
             }
           }
         }
@@ -8333,6 +8698,17 @@
               "css": "--pw-ring-range"
             }
           }
+        },
+        "overlay": {
+          "$value": "{shadow.float}",
+          "$type": "shadow",
+          "$description": "重ねて出すサイドバー・情報パネルの影（ライト系は既存の shadow.float、ダーク系は影なし＋縁）",
+          "$extensions": {
+            "pelway": {
+              "css": "--pw-shadow-overlay",
+              "proposal": "r4"
+            }
+          }
         }
       },
       "border": {
@@ -8450,6 +8826,21 @@
           "$extensions": {
             "pelway": {
               "css": "--pw-border-ext-fx"
+            }
+          }
+        },
+        "overlay": {
+          "$value": {
+            "color": "{color.light-high-contrast.border-form}",
+            "width": "{border.hairline}",
+            "style": "solid"
+          },
+          "$type": "border",
+          "$description": "重ねて出すパネルの縁（会話の板と同じ地なので、縁で境目を出す）",
+          "$extensions": {
+            "pelway": {
+              "css": "--pw-border-overlay",
+              "proposal": "r4"
             }
           }
         }
@@ -8892,6 +9283,17 @@
               "css": "--pw-ring-range"
             }
           }
+        },
+        "overlay": {
+          "$value": "{themed.dark-high-contrast.shadow.menu}",
+          "$type": "shadow",
+          "$description": "重ねて出すサイドバー・情報パネルの影（ライト系は既存の shadow.float、ダーク系は影なし＋縁）",
+          "$extensions": {
+            "pelway": {
+              "css": "--pw-shadow-overlay",
+              "proposal": "r4"
+            }
+          }
         }
       },
       "border": {
@@ -8973,6 +9375,21 @@
           "$extensions": {
             "pelway": {
               "css": "--pw-border-ext-fx"
+            }
+          }
+        },
+        "overlay": {
+          "$value": {
+            "color": "{color.dark-high-contrast.border-form}",
+            "width": "{border.hairline}",
+            "style": "solid"
+          },
+          "$type": "border",
+          "$description": "重ねて出すパネルの縁（会話の板と同じ地なので、縁で境目を出す）",
+          "$extensions": {
+            "pelway": {
+              "css": "--pw-border-overlay",
+              "proposal": "r4"
             }
           }
         }
@@ -9295,6 +9712,158 @@
       "$extensions": {
         "pelway": {
           "css": "--pw-motion-autoscroll-delay"
+        }
+      }
+    },
+    "panel": {
+      "$value": {
+        "duration": {
+          "value": 0.2,
+          "unit": "s"
+        },
+        "delay": {
+          "value": 0,
+          "unit": "ms"
+        },
+        "timingFunction": [
+          0,
+          0,
+          0.58,
+          1
+        ]
+      },
+      "$type": "transition",
+      "$description": "パネル（重ねるサイドバー・情報パネル・スレッドの欄）の開け閉め",
+      "$extensions": {
+        "pelway": {
+          "css": "--pw-motion-panel",
+          "property": "transform, opacity",
+          "reducedMotion": "prefers-reduced-motion: reduce のときは duration 0（動かさずに切り替える）",
+          "proposal": "r4"
+        }
+      }
+    }
+  },
+  "breakpoint": {
+    "$type": "dimension",
+    "$description": "ウィンドウ幅の区切り（min-width として使う）。DTCG にメディアクエリの型が無いため dimension で持ち、CSS 変数ではなくビルド時の定数として出す。",
+    "panel-inline": {
+      "$value": {
+        "value": 1440,
+        "unit": "px"
+      },
+      "$description": "これ以上：情報パネルを横に並べる",
+      "$extensions": {
+        "pelway": {
+          "css": "--pw-bp-panel-inline",
+          "media": "(min-width: 1440px)",
+          "proposal": "r4"
+        }
+      }
+    },
+    "sidebar-inline": {
+      "$value": {
+        "value": 1200,
+        "unit": "px"
+      },
+      "$description": "これ以上：サイドバーを常に出す。未満はたたんで重ねて出す",
+      "$extensions": {
+        "pelway": {
+          "css": "--pw-bp-sidebar-inline",
+          "media": "(min-width: 1200px)",
+          "proposal": "r4"
+        }
+      }
+    },
+    "rail": {
+      "$value": {
+        "value": 960,
+        "unit": "px"
+      },
+      "$description": "これ以上：切り替え列を出す（ネイティブ版の最小幅）。未満はウェブのみ",
+      "$extensions": {
+        "pelway": {
+          "css": "--pw-bp-rail",
+          "media": "(min-width: 960px)",
+          "proposal": "r4"
+        }
+      }
+    },
+    "desktop": {
+      "$value": {
+        "value": 600,
+        "unit": "px"
+      },
+      "$description": "これ以上：デスクトップの形。未満はスマホの形（K 系）",
+      "$extensions": {
+        "pelway": {
+          "css": "--pw-bp-desktop",
+          "media": "(min-width: 600px)",
+          "proposal": "r4"
+        }
+      }
+    }
+  },
+  "layer": {
+    "$type": "number",
+    "$description": "重なり順（z-index）。DTCG に専用の型が無いため number。値の間を空けて、あとから差し込めるようにする。",
+    "base": {
+      "$value": 0,
+      "$description": "画面の板（切り替え列・サイドバー・会話・横に並べた情報パネル）",
+      "$extensions": {
+        "pelway": {
+          "css": "--pw-layer-base",
+          "proposal": "r4"
+        }
+      }
+    },
+    "overlay-panel": {
+      "$value": 30,
+      "$description": "重ねて出すサイドバー・情報パネル（減光なし）",
+      "$extensions": {
+        "pelway": {
+          "css": "--pw-layer-overlay-panel",
+          "proposal": "r4"
+        }
+      }
+    },
+    "popover": {
+      "$value": 40,
+      "$description": "メンションの候補・メニュー・ツールチップ",
+      "$extensions": {
+        "pelway": {
+          "css": "--pw-layer-popover",
+          "proposal": "r4"
+        }
+      }
+    },
+    "scrim": {
+      "$value": 50,
+      "$description": "ダイアログの下の減光（既存の scrim の色）",
+      "$extensions": {
+        "pelway": {
+          "css": "--pw-layer-scrim",
+          "proposal": "r4"
+        }
+      }
+    },
+    "dialog": {
+      "$value": 60,
+      "$description": "確認ダイアログ（H-2 など）",
+      "$extensions": {
+        "pelway": {
+          "css": "--pw-layer-dialog",
+          "proposal": "r4"
+        }
+      }
+    },
+    "toast": {
+      "$value": 70,
+      "$description": "トースト（下から110px固定）。ダイアログの上にも出す",
+      "$extensions": {
+        "pelway": {
+          "css": "--pw-layer-toast",
+          "proposal": "r4"
         }
       }
     }

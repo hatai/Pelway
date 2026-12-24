@@ -323,10 +323,16 @@ fn token_names_have_no_duplicates() {
 
 /// 読めないトークン（正本の `$value` が直接の色でないもの）。
 ///
-/// `avatar-human-bg-section` は4テーマすべてで `{color.<theme>.avatar-human-bg}`
-/// の形の参照（DTCG のエイリアス）。自分で参照を解決して値を作らないため、
-/// このトークンは値なし（`None`）のまま残す。
-const UNREADABLE_TOKENS: &[&str] = &["avatar-human-bg-section"];
+/// どれも4テーマすべてで `{color.<theme>.<名前>}` の形の参照（DTCG のエイリアス）。
+/// 自分で参照を解決して値を作らないため、これらのトークンは値なし（`None`）のまま残す。
+const UNREADABLE_TOKENS: &[&str] = &[
+    "avatar-human-bg-section",
+    "step-line-done",
+    "step-line-todo",
+    "ws-mark-count",
+    "ws-mark-current-bg",
+    "ws-mark-current-fg",
+];
 
 /// JSON の成分（0〜1）から 8 bit のチャネルの期待値を作る丸め。
 ///

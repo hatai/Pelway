@@ -151,7 +151,7 @@ function canonicalValue(value: unknown, current: CanonToken, byPath: Map<string,
     return `${value["inset"] === true ? "inset " : ""}${dimText(value["offsetX"])} ${dimText(value["offsetY"])} ${dimText(value["blur"])} ${dimText(value["spread"])} ${canonicalValue(value["color"], current, byPath, stack)}`;
   }
   if (hasKeys(value, ["color", "style", "width"])) {
-    return `${dimText(value["width"])} ${String(value["style"])} ${canonicalValue(value["color"], current, byPath, stack)}`;
+    return `${canonicalValue(value["width"], current, byPath, stack)} ${String(value["style"])} ${canonicalValue(value["color"], current, byPath, stack)}`;
   }
   if (hasKeys(value, ["duration", "delay", "timingFunction"])) {
     return `${String(current.pelway["property"])} ${dimText(value["duration"])} ${canonicalValue(value["timingFunction"], current, byPath, stack)} ${dimText(value["delay"])}`;
@@ -318,6 +318,28 @@ test("複合値・cssValue・typography の letter-spacing を CSS 値にする"
   expect(variables.global["--pw-motion-highlight"]).toBe("background 300ms cubic-bezier(0.25, 0.1, 0.25, 1) 0ms");
   expect(variables.themes["light"]?.base["--pw-border-tile"]).toBe("2px dashed var(--pw-line)");
   expect(variables.themes["light"]?.base["--pw-shadow-tile"]).toBe("inset 1px 2px 3px 4px color(srgb 0 0 0 / 0.5)");
+});
+
+function borderWidthFixture(width: unknown): string {
+  return JSON.stringify({
+    $extensions: { pelway: { themes: ["light"], cssPrefix: "--pw-" } },
+    border: { hairline: token(dimension(1), "--pw-border-hairline") },
+    themed: {
+      light: {
+        border: { overlay: token({ color: color("#010101"), width, style: "solid" }, "--pw-border-overlay") },
+      },
+    },
+  });
+}
+
+test("border の width が参照のときは var にする", () => {
+  const variables = generateThemeVariables(borderWidthFixture("{border.hairline}"));
+
+  expect(variables.themes["light"]?.base["--pw-border-overlay"]).toBe("var(--pw-border-hairline) solid #010101");
+});
+
+test("border の width が参照でない文字列ならエラーにする", () => {
+  expect(() => generateThemeVariables(borderWidthFixture("1px"))).toThrow("dimension がオブジェクトではありません");
 });
 
 test("同名の宣言で隠れる参照は指定先の実値に解決する", () => {
