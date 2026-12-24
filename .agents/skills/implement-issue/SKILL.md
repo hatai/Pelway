@@ -279,11 +279,11 @@ PR の必須チェック（`mise run verify` と `pr-size`）が通ったら、�
 
 ラウンドの数え方（同じ head と main の取り込みの扱いを含む）は skill `command-team` の「レビューのラウンド」のとおり。main の取り込みだけで head が変わったときのレビューの範囲は、同じ skill の「main の取り込みのあとの確認」のとおり。修正のラウンドは「変更の段階」の上限で止まる。
 
-委託の前に、skill `command-team` の「変更の段階」で PR の段階を決める（`high-risk-triggers` は本体の checkout の main の版を使う）。担当と effort は同じ skill の「レビュー担当と effort」の表で決める（軽と標準は PR 番号の偶奇で 1 名、重は使える担当全て、標準の PR の抜き取りは PR 番号を 4 で割った余りが 0 のとき `sampling` の担当を追加。自分が Devin CLI で実装した PR には Devin CLI を付けない）。段階が重のときは Assigned 行に `security=yes` を付ける。
+委託の前に、skill `command-team` の「変更の段階」で PR の段階を決める（`high-risk-triggers` は本体の checkout の main の版を使う）。担当と effort は同じ skill の「レビュー担当と effort」の表で決める（軽は codex の 1 名、標準は PR 番号の偶奇で 1 名、重は使える担当全て、標準の PR の抜き取りは PR 番号を 4 で割った余りが 0 のとき `sampling` の担当を追加。自分が Devin CLI で実装した PR には Devin CLI を付けない）。段階が重のときは Assigned 行に `security=yes` を付ける。
 
 主担当の継続の 2 週間試行が有効な期間は、`docs/agents/command-team-details.md` の「主担当の継続の 2 週間試行」に従って主担当・副担当の指名・交代・引き継ぎ台帳・抜き取り独立性を扱う。抜き取りの決定が必要な実行と `sampling:` の行に与える影響は、skill `coordinate-review` の「委託記録と実行の対応付け」と「ラウンドサマリー」に従う。主担当の交代を先に解決してから、追加担当の確認保留を下の回し先で振り替える。
 
-委託の直前に、main の最新の `docs/dev-environment.md` で、割り当てる担当と回し先の両方の節（「専用 home での確認」と「レビュー担当の Claude」）の `保留中:` の行の有無を確かめる。保留の間は、使えない担当の番をもう片方の担当に回し（Codex の保留なら Claude、Claude の保留なら Codex）、両方使えなければ人間に知らせる。
+委託の直前に、main の最新の `docs/dev-environment.md` で、割り当てる担当と回し先の両方の節（「専用 home での確認」と「レビュー担当の Claude」）の `保留中:` の行の有無を確かめる。保留の間は、軽の PR では委託せずに人間に知らせる。標準と重の PR では、使えない担当の番をもう片方の担当に回し（Codex の保留なら Claude、Claude の保留なら Codex）、両方使えなければ人間に知らせる。
 
 `delegate_task` の呼び出しにあたり、task の最初の 2 行、Assigned 行、レビュー専用インスタンスの照合、target・model・options の表、main の承認済みの版を土台にした `effective` の読み方、呼び出し JSON、開始時の設定チェック、`Guard:` の行、主担当交代後の `review-owner handoff:` の行は、skill `coordinate-review` の「レビュー委託の形式」に従う。実装担当は、skill `command-team` の「レビュー担当と effort」で決めた担当・model・effort と `security=yes` の有無をその形式に埋める。委託記録、`run=` の発行、実行の投稿と必要な実行の定義は、skill `coordinate-review` の「委託記録と実行の対応付け」に従う。
 
