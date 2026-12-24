@@ -80,9 +80,9 @@ check cond3_command_team_report_pr docs/agents/command-team-details.md \
 # implement-issue はその正本を参照し、終わりの報告と実装者メモに対象 head の SHA を明示する。
 check cond4_coordinate_review_request .agents/skills/coordinate-review/SKILL.md \
   '[review-request] head:'
-check cond4_implement_issue_review_request_ref .agents/skills/implement-issue/SKILL.md \
+check cond4_implement_issue_review_request_ref .agents/skills/implement-issue/references/review.md \
   '委託記録、`run=` の発行、実行の投稿と必要な実行の定義は、skill `coordinate-review` の「委託記録と実行の対応付け」に従う'
-check cond4_implement_issue_head .agents/skills/implement-issue/SKILL.md \
+check cond4_implement_issue_head .agents/skills/implement-issue/references/report.md \
   '対象 head' \
   'implementer-record コメント' \
   'memo: <implementer-record コメントの URL>'
@@ -106,8 +106,9 @@ check cond6_runbook_slots_lines docs/agents/grokbot-runbook.md \
   '`SLOTS error`' \
   '`slots.json`' \
   'Issue の枠の使用数は見張りの `slots.json`'
-check cond6_command_team_slots .agents/skills/command-team/SKILL.md \
-  '`slots.json`' \
+check cond6_command_team_slots .agents/skills/command-team/references/assign.md \
+  '`slots.json`'
+check cond6_command_team_slots_cycle .agents/skills/command-team/references/cycle.md \
   '`SLOTS` の行' \
   'キューに置けるファイル名'
 
@@ -123,9 +124,10 @@ check cond6b_runbook_missing docs/agents/grokbot-runbook.md \
   'codex の有効な approve'
 check cond6b_command_team_missing_gate .agents/skills/command-team/SKILL.md \
   '`missing`' \
-  'missing-required' \
-  'codex を `use` に戻すか、人が担当を割り当て直す' \
   'security=yes'
+check cond6b_command_team_missing_gate_assign .agents/skills/command-team/references/assign.md \
+  'missing-required' \
+  'codex を `use` に戻すか、人が担当を割り当て直す'
 check cond6b_spec_missing_gate docs/superpowers/specs/agent-team.md \
   'SLOTS missing' \
   'codex を `use` に戻すか、人が担当を割り当て直す' \
@@ -138,8 +140,9 @@ check cond6b_spec_missing_gate docs/superpowers/specs/agent-team.md \
 # であることが runbook と仕様に書かれ、仕様にはその関門の正本（command-team「マージ」の
 # codex 担当の条件）への参照があること（文言の存在確認）。
 check cond6c_command_team_merge_gate .agents/skills/command-team/SKILL.md \
+  'codex 担当の有効な Approve'
+check cond6c_command_team_merge_gate_merge .agents/skills/command-team/references/merge.md \
   'キューに投入する条件' \
-  'codex 担当の有効な Approve' \
   '委託記録の `to:` が codex の実行の投稿' \
   'codex の委託記録が無い'
 check cond6c_implement_issue_draft_kept .agents/skills/implement-issue/SKILL.md \
@@ -161,7 +164,7 @@ check cond7_toml_ref_runbook docs/agents/grokbot-runbook.md \
   'agent-team.toml'
 check cond7_toml_ref_command_team .agents/skills/command-team/SKILL.md \
   'agent-team.toml'
-check cond7_toml_ref_implement_issue .agents/skills/implement-issue/SKILL.md \
+check cond7_toml_ref_implement_issue .agents/skills/implement-issue/references/results.md \
   'agent-team.toml'
 check cond7_toml_ref_details docs/agents/command-team-details.md \
   'agent-team.toml'
@@ -174,7 +177,7 @@ check cond8_override_table docs/superpowers/specs/agent-team.md \
   '上書き可' \
   '上書き不可' \
   'needs-decision'
-check cond8_merged_read_implement .agents/skills/implement-issue/SKILL.md \
+check cond8_merged_read_implement .agents/skills/implement-issue/references/results.md \
   'agent-team.policy.toml' \
   'agent-team.toml' \
   'effective'
@@ -213,7 +216,7 @@ check cond7d_runbook_no_assign docs/agents/grokbot-runbook.md \
 
 # 条件6d（Issue #1098）: マージキューは Trunk Merge Queue。投入は `/trunk merge`、
 # pelway-dev[bot] の承認状態は 1 か所に書き、ケース A/B の両方の手順を残す。
-check cond6d_command_team_trunk_merge .agents/skills/command-team/SKILL.md \
+check cond6d_command_team_trunk_merge .agents/skills/command-team/references/merge.md \
   '旧運用の Kodiak と `automerge` ラベルは廃止した' \
   '指揮役が行うのはケース A のキューへの投入と、投入直前・投入後の確認だけである' \
   '条件を満たしたら下のケースに従い' \
@@ -222,7 +225,7 @@ check cond6d_command_team_trunk_merge .agents/skills/command-team/SKILL.md \
   '出どころの検査は Issue #1100 の未決事項で今は無い' \
   'この検査が無い間も、ケース A を通常の経路とする' \
   'ケース A（`pelway-dev[bot]` が承認済み）' \
-  'ケース B（承認が外れた・投入が断られたときの予備）' \
+  'ケース B（承認が外れた・投入が断られたときの予備。Trunk が未署名コミットを理由に拒否した場合はこの予備に進まず' \
   '`[trunk-merge-request] head: <現在の head>` を残し' \
   '下の「マージ後の照合」を行う' \
   'その PR 番号・head・コメントの ID の組が指揮役の巡回記録にあり' \
@@ -250,6 +253,10 @@ check cond6d_command_team_trunk_merge .agents/skills/command-team/SKILL.md \
   'この事前確認は投入前の関門で、投入後の照合を置き換えない' \
   '見張りの Trunk 対応は Issue #1100 に委ねる'
 check_absent cond6d_pr_steward_legacy_absent .agents/skills/command-team/SKILL.md \
+  'Kodiak がコンフリクトで `automerge` を外した PR' \
+  'マージは Kodiak または hatai の admin マージだけが行う' \
+  'マージキューへの投入は従来どおり'
+check_absent cond6d_pr_steward_legacy_absent_merge .agents/skills/command-team/references/merge.md \
   'Kodiak がコンフリクトで `automerge` を外した PR' \
   'マージは Kodiak または hatai の admin マージだけが行う' \
   'マージキューへの投入は従来どおり'

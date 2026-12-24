@@ -2,7 +2,8 @@
 
 ## 直したファイル
 
-- `.agents/skills/command-team/SKILL.md`: 「マージ」の投入後の照合を「マージ後の照合」として書き直し、ケース A で残す記録に投入コメントの ID を足した。チェックボックスで投入した旨のコメントを求める文は外した
+- `.agents/skills/command-team/references/merge.md`: 投入後の照合を「マージ後の照合」として書き直し、ケース A で残す記録に投入コメントの ID を足した。チェックボックスで投入した旨のコメントを求める文は外した
+- `.agents/skills/command-team/SKILL.md`: 「止まる条件」の表の、マージ後の照合の行に、hatai 本人の投入で巡回記録に残すものを除くことを足した
 - `docs/agents/grokbot-runbook.md`: 上の決まりと食い違う要約 2 か所
 - `scripts/tests/board-patrol-docs.test.sh`: 条件 6d の古い文の pin 2 件を、新しい文に合わせて替えた
 

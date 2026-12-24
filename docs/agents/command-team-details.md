@@ -43,6 +43,7 @@ scripts/agent-gh dev api --paginate repos/hatai/Pelway/issues/<PR 番号>/commen
   ```
 
 - **選択手順**: 「使える」は環境上利用できることとし、同時レビュー枠の空きは初回指名の条件にしない（`missing`・確認保留の担当は選ばない）。
+  - 軽の PR（skill `command-team` の「変更の段階」）には適用せず、担当は常に codex とする。
   - 主担当: 通常の PR では `normal` の行で最初に選ばれた担当、高リスクの PR では `high_risk` の使える担当の先頭。
   - 副担当: 同じ並びで主担当の次に来る使える担当。無ければ `normal` の並びで主担当以外の先頭の使える担当。それでも無ければ `high_risk` の並びで主担当以外の先頭の使える担当。
   - Devin CLI が実装した PR では、Devin CLI を主担当にも副担当にもしない。model は固定せず、委託のたびに既存のモデル選択表で選ぶ（いったん上がった model を同じ PR の中で下げない。格上げは交代に数えない）。

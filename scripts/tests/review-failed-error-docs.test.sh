@@ -24,25 +24,25 @@ check() {
 }
 
 # 条件 (b)-1: コマンドが失敗していないときの書き方が決まっている。
-check b_no_failed_command .agents/skills/review-pr/SKILL.md \
+check b_no_failed_command .agents/skills/review-pr/references/posting.md \
   'コマンドが失敗していないのに手順を完了できないとき'
-check b_no_failed_command_form .agents/skills/review-pr/SKILL.md \
+check b_no_failed_command_form .agents/skills/review-pr/references/posting.md \
   '（失敗したコマンドなし）'
 
 # 条件 (b)-2: 失敗したコマンドを書かせる決まりが error: の行にある。
-check b_error_line .agents/skills/review-pr/SKILL.md \
+check b_error_line .agents/skills/review-pr/references/posting.md \
   'error: <コマンド> → <エラーの要点 1 行>'
 
 # 条件 (b)-3: failed の報告の形の例が更新されている（コマンド失敗の例と、
 # 失敗したコマンドなしの例の両方）。
-check b_example_command .agents/skills/review-pr/SKILL.md \
+check b_example_command .agents/skills/review-pr/references/posting.md \
   'error: scripts/agent-gh review pr diff <N> -- <パス> → 終了コード 7、review 名義で実行できるのは許可された引数形だけ'
-check b_example_no_command .agents/skills/review-pr/SKILL.md \
+check b_example_no_command .agents/skills/review-pr/references/posting.md \
   'error: 手順 <番号> <節の名前>: <満たせなかった完了の基準>（失敗したコマンドなし）'
 
 # 条件 (b)-4: 既存の定型の error 行（設定の不備・wrong runtime・checks timeout）が
 # 新しい 2 形式より優先すると明記されている。
-check b_precedence .agents/skills/review-pr/SKILL.md \
+check b_precedence .agents/skills/review-pr/references/posting.md \
   '既存の定型を優先し、この 2 形式を当てはめない'
 
 if ((${#failures[@]})); then

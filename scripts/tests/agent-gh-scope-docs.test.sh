@@ -68,14 +68,17 @@ check external_participants_list agent-team.policy.toml \
 check external_pr_flow .agents/skills/command-team/SKILL.md \
   'fleet 外の作成者' \
   '確かめ直す' \
+  '`[external_participants]`' \
+  '`ready-for-agent`'
+check external_pr_flow_merge .agents/skills/command-team/references/merge.md \
   'external-pr-automerge-approval' \
   '<!-- external-pr-automerge-approval required=yes -->' \
   '<!-- external-pr-automerge-approval required=no -->' \
-  '<!-- external-participants-add login=<その login> list=<collaborators|platform_identities> -->' \
-  '`[external_participants]`' \
-  '`ready-for-agent`'
+  '<!-- external-participants-add login=<その login> list=<collaborators|platform_identities> -->'
 
 check review_pr_external_participants .agents/skills/review-pr/SKILL.md \
+  'error: external-pr-scope invalid'
+check review_pr_external_participants .agents/skills/review-pr/references/basis.md \
   'external-pr-scope' \
   '<!-- external-participants-add login=<その login> list=<collaborators|platform_identities> -->' \
   '`ready-for-agent`' \

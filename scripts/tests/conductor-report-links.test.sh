@@ -32,9 +32,10 @@ RB=docs/agents/grokbot-runbook.md
 # 繰り返し出る場合もその都度リンクにする旨）。
 check cond1_rule "$CT" \
   '## 人間あての報告・連絡のリンク' \
+  'エスカレーション'
+check cond1_rule_threads .agents/skills/command-team/references/threads.md \
   'マージ報告' \
   '巡回・ダイジェスト報告' \
-  'エスカレーション' \
   '引き継ぎ報告' \
   '判断を求める' \
   '[#<番号>](https://github.com/hatai/Pelway/issues/<番号>)' \

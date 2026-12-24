@@ -18,8 +18,8 @@ check() {
   done
 }
 
-CT=.agents/skills/command-team/SKILL.md
-II=.agents/skills/implement-issue/SKILL.md
+CT_REF=.agents/skills/command-team/references/handling.md
+II_REF=.agents/skills/implement-issue/references
 RB=docs/agents/grokbot-runbook.md
 
 check runbook_takeover "$RB" \
@@ -58,11 +58,12 @@ check details_takeover docs/agents/implement-issue-details.md \
   '既存の PR ブランチを引き継ぐ' \
   'scripts/agent-gh dev git push origin HEAD:<PRブランチ>'
 
-check implement_issue_pointer "$II" \
-  '既存の PR ブランチを引き継ぐ' \
+check implement_issue_pointer "$II_REF/results.md" \
+  '既存の PR ブランチを引き継ぐ'
+check implement_issue_push_pointer "$II_REF/push.md" \
   'HEAD:<PRブランチ>'
 
-check command_team_pointer "$CT" \
+check command_team_pointer "$CT_REF" \
   '既存の PR ブランチを引き継ぐ'
 
 if ((${#failures[@]})); then
