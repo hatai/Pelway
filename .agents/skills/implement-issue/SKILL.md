@@ -10,7 +10,7 @@ description: "Internal role instructions. Do not invoke automatically. Use only 
 AI 開発チームの実装担当が、GitHub Issue 1 件を Draft PR 1 本にする手順。
 運用全体の仕様は `docs/superpowers/specs/agent-team.md`。
 
-この SKILL.md には骨格（決まり・止まる条件・手順・状態の行）を置く。手順ごとのやり方は `references/` に置き、各手順が指すファイルをその手順に入るときに読む。特定の条件でだけ必要になる詳細は `docs/agents/implement-issue-details.md`（以下、詳細文書）に置く。`references/` のファイルも詳細文書と同じに扱い、読む条件に当たったのに読めなければ、進まずに止まる。正本は「止まる条件」の表である。表のどの行も、どの手順でも当たりうる。
+この SKILL.md には骨格（決まり・止まる条件・手順・状態の行）を置く。手順ごとのやり方は `references/` に置き、各手順が指すファイルをその手順に入るときに読む。特定の条件でだけ必要になる詳細は `docs/agents/implement-issue-details.md`（以下、詳細文書）に置く。`references/` のファイルも詳細文書と同じに扱い、読む条件に当たったのに読めなければ、進まずに止まる。正本は「止まる条件」の表である。各手順の「このステップで止まる条件」は一部の抜き出しで、表のどの行も、どの手順でも当たりうる。
 
 ## 決まり（毎回守る）
 
@@ -59,7 +59,7 @@ AI 開発チームの実装担当が、GitHub Issue 1 件を Draft PR 1 本に�
 | 3 回目以降も must-fix に残る領域（手順 9 の 1 のリスト）の must-fix に反論したところ、レビューの `[残る]` の行に「セキュリティ領域のため hatai の判断が要る」と書かれた（手順 9） | 反論した指摘（`<file>:<line>` と、`[残る]` の行のあるレビューの URL、反論のコメントの URL）と根拠の要点。hatai に撤回するか直すかの判断を仰ぐこと |
 | 委託が 2 回連続で `failed`（`checks timeout`・`wrong runtime`・利用の上限による `failed` は数えない） | 試したこと（レビュー結果の回数・担当・effort） |
 | implementer-record コメントの投稿後の照合ができない（`pelway-dev[bot]` 名義でない、編集済み、1 行目の implementer-record の印が違う、または API で読めない） | 投稿したコメントの URL、API の応答（`user.login`・`created_at`・`updated_at`・本文の 1 行目）。`state: done` で終えない |
-| 詳細文書（`docs/agents/implement-issue-details.md`）の節の読む条件に当たったのに、その文書または節を読めない | 読めなかった文書と節の名前、試した手順とエラー文（ファイルの有無・取得の結果） |
+| 詳細文書（`docs/agents/implement-issue-details.md`）の節か `references/` のファイルの読む条件に当たったのに、読めない | 読めなかった文書と節の名前、試した手順とエラー文（ファイルの有無・取得の結果） |
 
 must-fix への反論で止まる 2 つの行では、撤回の判断は `[rebuttal] review: <レビューの URL>` の形の PR コメントで伝えてもらう必要があることを書くこと。
 
@@ -104,7 +104,7 @@ scripts/agent-gh dev api /installation/repositories --jq '.repositories[].full_n
 
 `references/push.md` に従い、`mise run verify`、コミット、`mise run pr-size`、push の順に行う。verify が失敗したらコミットせず、pr-size の上限を超えたら push しない。
 
-このステップで止まる条件: `mise run pr-size` が追加 800 行または削除 2000 行の上限を超える（push せずに止まる）など、表の検査と push の行。
+このステップで止まる条件: `mise run pr-size` が追加 800 行または削除 2000 行の上限を超える（push せずに止まる）。
 
 ### 7. Draft PR を作る（初回だけ）
 
@@ -116,13 +116,13 @@ scripts/agent-gh dev api /installation/repositories --jq '.repositories[].full_n
 
 `references/review.md` に従う。「委託しない差分」と、条件がそろわない分割・積み上げ PR は、委託せずに `waiting-conductor` で終える。担当が `保留中:` で回し先も無いとき（軽では codex の保留だけで当たる）は、委託せずに人間に知らせる。
 
-このステップで止まる条件: `effective` の JSON の `missing` に担当（codex）が入るなど、表の委託の行。委託記録を残せないとき、またはその ID を読めないときは委託しない。`target.providerInstanceId` に書くレビュー専用インスタンスの実値が main の承認済みの版の `agent-team.policy.toml` の `[agents.<担当>].review_instance` と一致しないとき、または汎用インスタンスを指定しようとしていると気づいたときは委託しない。`effective` の実行が失敗したとき、main の最新の版の `docs/dev-environment.md` を読めないとき、読んだ `review_instance` が同文書の名指すインスタンスと一致しないときは、skill `coordinate-review` の「レビュー委託の形式」のとおり委託を止める。
+このステップで止まる条件: `effective` の JSON の `missing` に担当（codex）が入る。委託記録を残せないとき、またはその ID を読めないときは委託しない。`target.providerInstanceId` に書くレビュー専用インスタンスの実値が main の承認済みの版の `agent-team.policy.toml` の `[agents.<担当>].review_instance` と一致しないとき、または汎用インスタンスを指定しようとしていると気づいたときは委託しない。`effective` の実行が失敗したとき、main の最新の版の `docs/dev-environment.md` を読めないとき、読んだ `review_instance` が同文書の名指すインスタンスと一致しないときは、skill `coordinate-review` の「レビュー委託の形式」のとおり委託を止める。
 
 ### 9. レビュー結果を処理する
 
 `references/results.md` に従い、報告を GitHub の実状態と突き合わせてから、結果に当たる節（Request changes・反論・修正依頼・Approve・`failed`）へ進む。Draft の解除の直前にも `effective` を実行し、実行の失敗は不足なしとみなさず、`missing` に担当が入れば Draft を解除せずに止まる。
 
-このステップで止まる条件（「止まる条件」の表の行）: `error:` が `設定の不備:` で始まる `failed`（再委託しない）など、表のレビューの行。hatai が「撤回」を `[rebuttal]` の形でない場所で答えたときも、直さずに再び止まる。
+このステップで止まる条件（「止まる条件」の表の行）: `error:` が `設定の不備:` で始まる `failed`（再委託しない）、ラウンドの上限。hatai が「撤回」を `[rebuttal]` の形でない場所で答えたときも、直さずに再び止まる。
 
 ### 10. 終わりの報告
 

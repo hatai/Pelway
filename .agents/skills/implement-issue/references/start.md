@@ -1,6 +1,6 @@
 # Issue を読み、取り、テストを先に書く
 
-skill `implement-issue` の手順 1〜4で読む。「決まり」「止まる条件」「手順 N」「ターンの終わりの状態の行」は `SKILL.md` の節を指し、「詳細文書」は `docs/agents/implement-issue-details.md` を指す。止まる条件の正本は `SKILL.md` である。
+skill `implement-issue` の手順 2・4 と、名義の決まりの理由を確かめるときに読む。「決まり」「止まる条件」「手順 N」「ターンの終わりの状態の行」は `SKILL.md` の節を指し、「詳細文書」は `docs/agents/implement-issue-details.md` を指す。止まる条件の正本は `SKILL.md` である。
 
 ## 名義の決まりの理由と適用範囲
 

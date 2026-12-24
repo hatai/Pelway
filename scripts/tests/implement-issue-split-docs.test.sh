@@ -31,6 +31,13 @@ check_absent() {
   fi
 }
 
+# 骨格の大きさの上限（20KB）。超えるときは、条件つきの詳細を references/ に移す。
+max_skeleton_bytes=20480
+skeleton_bytes=$(wc -c < "$ROOT/$SK")
+if ((skeleton_bytes > max_skeleton_bytes)); then
+  failures+=("skeleton_size: $SK が $skeleton_bytes バイトで上限 $max_skeleton_bytes バイトを超えている")
+fi
+
 # 毎回通る手順 8〜9 は骨格に残り、詳細文書には無い。
 check steps_8_9_in_skeleton "$SK" \
   '### 8. レビューを委託する' \
@@ -43,7 +50,7 @@ check skeleton_stop_conditions "$SK" \
   'このステップで止まる条件: `mise run pr-size` が追加 800 行または削除 2000 行の上限を超える' \
   '`effective` の JSON の `missing` に担当（codex）が入る' \
   'このステップで止まる条件（「止まる条件」の表の行）: `error:` が `設定の不備:` で始まる `failed`' \
-  '| 詳細文書（`docs/agents/implement-issue-details.md`）の節の読む条件に当たったのに、その文書または節を読めない |' \
+  '| 詳細文書（`docs/agents/implement-issue-details.md`）の節か `references/` のファイルの読む条件に当たったのに、読めない |' \
   'このステップで止まる条件: PR に未解消の `[review-invalid]` の記録が 1 件でもある'
 
 check skeleton_resign_failure_evidence "$SK" \
