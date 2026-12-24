@@ -113,6 +113,12 @@ check() {
 has() { grep -qF -- "$2" "$1"; }
 nhas() { ! grep -qF -- "$2" "$1"; }
 eq() { [[ "$1" == "$2" ]]; }
+# ラベルイベント <id> が処理済み（状態ファイルの label_seen）になっている
+event_seen() {
+  python3 -I -c 'import json, sys
+sys.exit(int(sys.argv[2]) not in json.load(open(sys.argv[1])).get("label_seen", []))' \
+    "$ROOT/state/pelway/conductor-watch/state.json" "$1"
+}
 has_all() { local f="$1"; shift; local w; for w in "$@"; do grep -qF -- "$w" "$f" || return 1; done; }
 sec_has_all() { local s="$1"; shift; local w; for w in "$@"; do printf '%s\n' "$s" | grep -qF -- "$w" || return 1; done; }
 
@@ -135,7 +141,7 @@ json.dump(d, open(p, "w"))' "$ROOT/state/pelway/conductor-watch/state.json"
 run_cycles 2
 check "upgrade from old state is baseline too" nhas "$ROOT/out.log" "LABEL unbacked"
 
-# 3. needs-human の解除: 前後 24 時間以内に hatai 本人のコメントがあれば沈黙、無ければ警告行
+# 3. needs-human の解除: 解除時刻の前 24 時間以内に hatai 本人のコメントがあれば沈黙、無ければ警告行
 : > "$ROOT/out.log"
 mock_comments 188 "[]"
 mock_comments 190 "$(jarr "$(lc hatai "$T1H")")"
@@ -222,6 +228,21 @@ check "needs-human removal backed only by grokbot-decision comments is unbacked 
 check "grokbot-human-decision comment backs needs-human removal" nhas "$ROOT/out.log" "#502"
 check "unmarked hatai comment still backs needs-human removal" nhas "$ROOT/out.log" "#503"
 
+WAIT505=$'<!-- human-wait pr=505 head=1111111111111111111111111111111111111111 label=pr since=2026-11-17T00:00:00+09:00 --> 判断待ち: 解除してよいか'
+WAIT506=$'<!-- human-wait pr=506 head=1111111111111111111111111111111111111111 label=pr since=2026-11-17T00:00:00+09:00 --> 判断待ち: 解除してよいか'
+mock_comments 505 "$(jarr "$(lc hatai "$T1H" "$WAIT505")")"
+mock_comments 506 "$(jarr "$(lc hatai "$T1H" "$WAIT506")" "$(lc hatai "$T1H" "$HUM")")"
+mock_events "$(jarr \
+  "$(lev 80 unlabeled needs-human hatai 505 "$T0" pr)" \
+  "$(lev 81 unlabeled needs-human hatai 506 "$T0" pr)")"
+: > "$ROOT/out.log"
+run_cycles 2
+check "needs-human removal backed only by human-wait record is unbacked" \
+  has "$ROOT/out.log" "LABEL unbacked unlabeled needs-human PR #505 at=$T0 by=hatai"
+check "human decision distinguishes needs-human removal from human-wait-only case" nhas "$ROOT/out.log" "#506"
+# 警告が無いだけでは、コメントの取得に失敗して判定を次の巡回へ回した場合と区別できない
+check "human-decision-backed removal is judged, not deferred" event_seen 81
+
 # --- runbook の記述（Issue #405 の受け入れ条件と 2026-11-17 の要件変更） ---
 
 check "runbook: permission table limits needs-human removal to hatai" \
@@ -236,6 +257,15 @@ check "runbook: unbacked label ops are reported" \
   has_all "$RUNBOOK" 'LABEL unbacked' '出どころ不明'
 check "runbook: patrol cross-checks conductor and T3 records" \
   has "$RUNBOOK" '指揮役と T3 スレッドの操作記録'
+# 除外の文は 2 箇所（検査の決まり・LABEL unbacked の分類手順）のそれぞれに要る。
+# ファイル全体を見ると 1 箇所が消えても通るので、箇所ごとに取り出して見る。
+wait_not_backing='1 行目が `<!-- human-wait` の判断待ち記録'
+backing_rule="$(grep '^ラベル操作の裏付け検査: ' "$RUNBOOK")"
+unbacked_triage="$(grep '^- `LABEL unbacked` の行は' "$RUNBOOK")"
+check "runbook: backing rule excludes human-wait records" \
+  sec_has_all "$backing_rule" "$wait_not_backing" '`needs-human` の解除の裏付けにしない'
+check "runbook: LABEL unbacked triage excludes human-wait records" \
+  sec_has_all "$unbacked_triage" "$wait_not_backing" '`needs-human` の解除の裏付けにしない'
 outage="$(awk '/^### Claude 不能時の例外/{f=1;next} /^## /{f=0} f' "$RUNBOOK")"
 [[ -n "$outage" ]] || failures+=("runbook: 'Claude 不能時の例外' 節が無い")
 check "runbook: outage exception allows Codex-only approval for docs-only PRs" \
