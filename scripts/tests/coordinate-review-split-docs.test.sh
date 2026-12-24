@@ -67,10 +67,13 @@ check coordinate_canonical .agents/skills/coordinate-review/SKILL.md \
 
 check implement_reference .agents/skills/implement-issue/SKILL.md \
   'skill `coordinate-review` の「レビュー委託の形式」' \
+  'skill `coordinate-review` の「ラウンドサマリー」' \
+  'skill `coordinate-review` の「レビュー委託の形式」のとおり委託を止める'
+check implement_reference_review .agents/skills/implement-issue/references/review.md \
+  'skill `coordinate-review` の「委託記録と実行の対応付け」'
+check implement_reference_results .agents/skills/implement-issue/references/results.md \
   'skill `coordinate-review` の「委託記録と実行の対応付け」' \
   'skill `coordinate-review` の「反論と撤回の共通形式」' \
-  'skill `coordinate-review` の「ラウンドサマリー」' \
-  'skill `coordinate-review` の「レビュー委託の形式」のとおり委託を止める' \
   'skill `coordinate-review` の「レビュー委託の形式」に定める読み方'
 check command_reference .agents/skills/command-team/SKILL.md \
   'レビューを `delegate_task` で委託するとき（実装担当の手順 8、指揮役が実装担当の代わりに委託するとき。' \
@@ -102,6 +105,8 @@ check command_stop_conditions .agents/skills/command-team/SKILL.md \
 
 check_absent implement_delegation_json .agents/skills/implement-issue/SKILL.md \
   '"providerInstanceId": "codex_review"'
+check_absent implement_delegation_json_references .agents/skills/implement-issue/references/review.md \
+  '"providerInstanceId": "codex_review"'
 check_absent command_delegation_json .agents/skills/command-team/SKILL.md \
   '"providerInstanceId": "codex_review"'
 check_absent review_rebuttal_protocol .agents/skills/review-pr/SKILL.md \
@@ -113,11 +118,19 @@ check_absent coordinate_sampling_condition .agents/skills/coordinate-review/SKIL
   'PR 番号を 4 で割った余りが 0'
 check_absent implement_rebuttal_count_policy .agents/skills/implement-issue/SKILL.md \
   '自分の反論は 1 つの指摘につき PR ごとに 1 回まで'
+check_absent implement_rebuttal_count_policy_references .agents/skills/implement-issue/references/results.md \
+  '自分の反論は 1 つの指摘につき PR ごとに 1 回まで'
 check_absent implement_rebuttal_validity_policy .agents/skills/implement-issue/SKILL.md \
+  '読むのは、1 行目が `[rebuttal] review: ` で始まり'
+check_absent implement_rebuttal_validity_policy_references .agents/skills/implement-issue/references/results.md \
   '読むのは、1 行目が `[rebuttal] review: ` で始まり'
 check_absent implement_rebuttal_quote_format .agents/skills/implement-issue/SKILL.md \
   '指摘文の引用を一字一句で書き'
+check_absent implement_rebuttal_quote_format_references .agents/skills/implement-issue/references/results.md \
+  '指摘文の引用を一字一句で書き'
 check_absent implement_delegation_round_definition .agents/skills/implement-issue/SKILL.md \
+  '`delegate_task` で、ラウンドごとに新規に委託する（同じ委託への追記送信はしない）。task の最初の 2 行'
+check_absent implement_delegation_round_definition_references .agents/skills/implement-issue/references/review.md \
   '`delegate_task` で、ラウンドごとに新規に委託する（同じ委託への追記送信はしない）。task の最初の 2 行'
 check_absent coordinate_effort_policy .agents/skills/coordinate-review/SKILL.md \
   '追加行が 200 以下'

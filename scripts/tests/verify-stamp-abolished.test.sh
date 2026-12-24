@@ -41,6 +41,13 @@ targets=(
   docs/dev-environment.md
   docs/superpowers/specs/agent-team.md
   .agents/skills/implement-issue/SKILL.md
+  .agents/skills/implement-issue/references/start.md
+  .agents/skills/implement-issue/references/memo.md
+  .agents/skills/implement-issue/references/push.md
+  .agents/skills/implement-issue/references/review.md
+  .agents/skills/implement-issue/references/results.md
+  .agents/skills/implement-issue/references/report.md
+  .agents/skills/implement-issue/references/pitfalls.md
   .github/workflows/verify.yml
   evals/agent-team/README.md
   scripts/verify-plan.ts
