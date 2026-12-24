@@ -21,6 +21,9 @@
 - PR #1353（マージ後）・#1365（open の状態）: `pulls?state=all&head=hatai:<ブランチ>` が返す PR はどちらも 1 件だった
 - 直近のマージ済み PR 30 件: `pelway-dev[bot]` のコメント 120 件と `pelway-review[bot]` のレビューに、編集されたものは無かった。コメントの削除があったのは #1343 だけで、hatai が `pelway-dev[bot]` のコメント 2 件を消したことを `COMMENT_DELETED_EVENT` で読めた
 - 直近に更新されたマージ済み PR 30 件（GraphQL の `lastEditedAt`）: `hatai` のコメント 34 件とレビュー 21 件、`pelway-qa[bot]` のコメント 4 件、`pelway-dev[bot]` のコメント 120 件、`pelway-review[bot]` のレビュー 42 件に、編集されたものは無かった
+- `Pelway` の新しい PR から読んだコメント 922 件のうち、編集されたもの 213 件: すべてで `lastEditedAt` に値があり、`created_at` と `updated_at` も違っていた。作成と同じ秒の編集は無かった
+- 作成と同じ秒の編集で `lastEditedAt` に値が入る実例: https://github.com/vercel/ai/pull/26359#issuecomment-7949133927 （`createdAt`・`lastEditedAt`・`userContentEdits` の `editedAt` がどれも 2026-12-22 11:33:59 UTC、`updatedAt` は 11:34:00 UTC）。公開リポジトリの編集されたコメントを読んで見つけた 1 件
+- 公開リポジトリのコメントには、`updated_at` だけが進み `lastEditedAt` が空のものがある（調べた 598 件のうち 42 件。22 件は最小化されていて、20 件は理由を確かめられていない）。このため、REST の時刻の差も編集の条件に残した
 - `verify` の run `50246574704` の試行 2: やり直さなかった `pr-size` が、元の完了時刻（試行 2 の開始より前）の `success` のまま `/jobs` に載っている。run `50407359711` の試行 2 には、前の試行で完了した `mise run verify` の `success` が同じように載っている
 
 ## Issue の受け入れ条件から変えた点
@@ -50,6 +53,9 @@
 - 失敗の筋: 投入の時点で有効だった QA 合格や `[review-invalid-resolved]` が後から編集され、未編集の条件で候補から外れる。hatai 本人の投入では「条件が欠けていた」と巡回記録に残るだけで、当時の状態を確かめられないことが報告されない
   対応: 上の 4 名義のコメントとレビューの編集を、書式や未編集の条件で候補を絞る前に全件確かめ、あれば hatai 本人の投入でも報告する
   確かめ方: 同上。報告に回す条件の文があることは `scripts/tests/board-patrol-docs.test.sh` の条件 6d で確かめる
+- 失敗の筋: 判定に使うコメントが作成と同じ秒に編集され、REST の時刻の差に出ないため、未編集と数えられて報告されない
+  対応: 編集の有無を GraphQL の `lastEditedAt` で確かめ、REST の時刻の差でも編集とみなす。`lastEditedAt` を読めなければ確かめられないものとして報告する
+  確かめ方: 同上の冒頭の定義と、2 のケース A・3 の「記録の書き換え」の通読。文があることは条件 6d で確かめる
 - 失敗の筋: 照合に使う値を読めないときに、条件を満たしたと扱う
   対応: 確かめられないものと対応を決められないものは hatai に報告する
   確かめ方: 同上の冒頭の通読
@@ -59,3 +65,4 @@
 - `Submitted by` が載る書式での、`pelway-dev[bot]` の login の表記と、`/trunk merge` コメントの作成時刻との差
 - `pelway-dev[bot]` が自分のコメントを消したときに `COMMENT_DELETED_EVENT` が残るか
 - この手順で dismiss されたレビューを含む PR を照合した実例
+- 作成と同じ秒の編集で、`updated_at` も `created_at` と同じになる実例（見つけた 1 件では、`updated_at` が 1 秒進んでいた）

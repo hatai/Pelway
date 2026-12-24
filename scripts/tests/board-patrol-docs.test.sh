@@ -242,7 +242,10 @@ check cond6d_command_team_trunk_merge .agents/skills/command-team/references/mer
   '編集されたコメントは、どちらの種類でも、数えるかどうかを決めるだけで終えず' \
   '判定に使う記録を残す名義（`pelway-dev[bot]`・`pelway-review[bot]`・`pelway-qa[bot]`・`hatai`）のコメントとレビューの全件を' \
   '本文の書式や未編集の条件で候補を絞る前に、作られた時期によらず確かめる' \
-  'これらの名義のコメントに編集されたもの（REST の `created_at` と `updated_at` が違うもの）がある' \
+  '編集されたコメントとは、GraphQL の `lastEditedAt` に値があるもの、または REST の `created_at` と `updated_at` が違うもの' \
+  '`lastEditedAt` を読めないコメントは、未編集と数えず、確かめられないものとして扱う' \
+  '期間に作られた `pelway-dev[bot]` のコメントに、編集されたもの（冒頭の定義）が無く' \
+  'これらの名義のコメントに編集されたもの（冒頭の定義）がある' \
   'これらの名義のレビューに編集されたもの（GraphQL の `reviews` の `lastEditedAt` に値があるもの）がある' \
   '照合の時点までに PR のコメントの削除（GraphQL の `COMMENT_DELETED_EVENT`）がある' \
   '3 と 4 の状態を組み立て直せないものとして扱い、hatai 本人の投入でも報告する' \
