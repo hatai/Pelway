@@ -59,13 +59,14 @@ check round_count_same_head_rebuttal .agents/skills/command-team/SKILL.md \
   '`[rebuttal]` の反論コメントを残して同じ head のレビューを再委託したとき' \
   'その再委託のレビューは新しいラウンドに数える'
 check round_count_ref_implement .agents/skills/implement-issue/SKILL.md \
-  '| ラウンドサマリーの履歴から round の記録を確かめられない（確かめられないときの条件は skill `command-team` の「レビューのラウンド」） |' \
+  '| ラウンドサマリーの履歴から round の記録を確かめられない（確かめられないときの条件は skill `command-team` の「レビューのラウンド」） |'
+check round_count_ref_implement_review .agents/skills/implement-issue/references/review.md \
   'ラウンドの数え方（同じ head と main の取り込みの扱いを含む）は skill `command-team` の「レビューのラウンド」のとおり'
 check round_count_ref_coordinate .agents/skills/coordinate-review/SKILL.md \
   '新しいラウンドかどうかは skill `command-team` の「レビューのラウンド」の数え方で決める' \
   '仕様見直しでラウンドを数え直したとき（skill `command-team` の「レビューのラウンド」）も、サマリーの `<R>` は履歴から続ける' \
   '履歴から round の記録を確かめられないとき（条件と履歴の連続の定義は skill `command-team` の「レビューのラウンド」）は'
-check round_count_ref_review_pr .agents/skills/review-pr/SKILL.md \
+check round_count_ref_review_pr .agents/skills/review-pr/references/re-review.md \
   'どのレビューが同じラウンドに入るかは、ラウンドの数え方の正本である skill `command-team` の「レビューのラウンド」のとおり'
 check round_count_ref_runbook docs/agents/grokbot-runbook.md \
   '1 ラウンドに複数のレビューがありうるため。ラウンドの数え方は skill `command-team` の「レビューのラウンド」'

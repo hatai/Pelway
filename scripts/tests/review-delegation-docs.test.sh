@@ -25,8 +25,8 @@ check review_pr_core .agents/skills/review-pr/SKILL.md \
   'error: wrong runtime' \
   'error: checks timeout' \
   '`out-of-scope:`' \
-  '`Reviewed:`' \
   '`compgen -A variable T3_ACP_MCP`'
+check review_pr_rereview .agents/skills/review-pr/references/re-review.md '`Reviewed:`'
 
 check pr_watch_reviewer_row .agents/skills/pr-watch/SKILL.md \
   'scripts/agent-gh review pr checks <N> --required --watch --interval 30'
@@ -54,11 +54,13 @@ check implementer_delegate .agents/skills/implement-issue/SKILL.md \
   '`auto-accept-edits`' \
   '`approval-required`' \
   '`Guard:`' \
-  'error: checks timeout' \
-  'Usage limit reached' \
-  '`out-of-scope:`' \
   '.agents/skills/implement-issue/review-exceptions.md' \
   'review-pr'
+check implementer_delegate_failed .agents/skills/implement-issue/references/review.md \
+  'error: checks timeout' \
+  'Usage limit reached'
+check implementer_out_of_scope .agents/skills/implement-issue/references/results.md \
+  '`out-of-scope:`'
 
 check command_team_delegate .agents/skills/command-team/SKILL.md \
   'どの Approve も有効な Approve に数えない' \

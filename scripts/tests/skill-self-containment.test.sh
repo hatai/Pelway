@@ -82,7 +82,7 @@ check cond6c_command_team_grill docs/agents/external-skills.md \
   '質問票' \
   '3 分類' \
   '使ったスキル'
-check cond6d_review_pr_used_skills .agents/skills/review-pr/SKILL.md \
+check cond6d_review_pr_used_skills .agents/skills/review-pr/references/checks.md \
   '使ったスキル' \
   '抜き取り'
 check cond6e_external_skills_doc docs/agents/external-skills.md \

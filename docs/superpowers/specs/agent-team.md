@@ -9,7 +9,7 @@
 | 人間（濱田さん） | — | `hatai` | 本人 |
 | 指揮 | Grok Bot（クラウド）。動かないときは人間が指名したエージェントが代行する（runbook の「代行」） | — | T3 Connect 経由の MCP |
 | 実装 | T3 スレッド・opencode・Devin CLI（共有ポリシーは `agent-team.policy.toml`、マシン設定は `agent-team.toml` の `[agents]`） | GitHub App `pelway-dev`（`pelway-dev[bot]`） | App のインストールトークン（`fnox` で呼び出しごとに発行、または `env` で短命トークンを注入） |
-| レビュー | 実装担当からのレビュー委託（`delegate_task` の子タスク）・Codex・Devin CLI（通常の PR の Codex とのローテーションと高リスクの PR）と Claude（高リスクの PR と抜き取り。共有ポリシーは `agent-team.policy.toml`、モデル等は `agent-team.toml` の `[agents]`）。指揮役がレビュースレッドを立てるのは、指揮役自身の PR、認可条件を通った fleet 外の作成者の PR（`docs/agents/command-team-details.md` の「fleet 外の作成者の PR」）、外部投入（同じく「外部からのレビュースレッド投入」）の分だけ | GitHub App `pelway-review`（`pelway-review[bot]`） | App のインストールトークン（`fnox` で呼び出しごとに発行、または `env` で短命トークンを注入） |
+| レビュー | 実装担当からのレビュー委託（`delegate_task` の子タスク）・Codex（軽の PR は Codex だけ）・Devin CLI（標準の PR の Codex とのローテーションと高リスクの PR）と Claude（高リスクの PR と抜き取り。共有ポリシーは `agent-team.policy.toml`、モデル等は `agent-team.toml` の `[agents]`）。指揮役がレビュースレッドを立てるのは、指揮役自身の PR、認可条件を通った fleet 外の作成者の PR（`docs/agents/command-team-details.md` の「fleet 外の作成者の PR」）、外部投入（同じく「外部からのレビュースレッド投入」）の分だけ | GitHub App `pelway-review`（`pelway-review[bot]`） | App のインストールトークン（`fnox` で呼び出しごとに発行、または `env` で短命トークンを注入） |
 
 実装とレビューの App は 2 つに分ける。同じ名義では自分の PR を Approve できないため。`fnox` プロバイダでは App の秘密鍵と ID を役割ごとの fnox 設定に age で暗号化して置き、`scripts/agent-gh` が呼び出しごとにトークンを発行する。役割ごとの設定先は `docs/dev-environment.md` を参照する。`env` プロバイダでは秘密鍵を配らず、実行環境の外で発行した短命のインストールトークンを `PELWAY_AGENT_TOKEN_FILE` または `PELWAY_AGENT_TOKEN` に注入する。インターフェースと検証の正本は `docs/dev-environment.md` の「agent-gh のトークンプロバイダ」。
 

@@ -28,8 +28,9 @@ check .agents/skills/command-team/SKILL.md \
 # 照合する役割が読む文書から、正本の見出しへの参照。
 # shellcheck disable=SC2016 # バッククォートは文書の文字そのもの
 ref='skill `command-team` の「マージ」の「未署名コミットの既定の扱い」'
-check .agents/skills/implement-issue/SKILL.md \
-  "レビューを委託する前に、${ref}の照合を行う" \
+check .agents/skills/implement-issue/references/review.md \
+  "レビューを委託する前に、${ref}の照合を行う"
+check .agents/skills/implement-issue/references/results.md \
   "Draft の解除の直前に、${ref}の照合を行う"
 check docs/agents/grokbot-runbook.md \
   "QA 待ちの判定の前に、${ref}の照合を行い" \
