@@ -367,3 +367,177 @@ Measurement only. This mimics a thread prompt that names a skill: "use skill <na
 5. 改善案: `.agents/skills/implement-issue/SKILL.md` の「手順 4」に「確認の手順だけの棚卸しでは、範囲の数値を再計算する検査を失敗の筋に入れる」を足す
 
 使ったスキル: implement-issue（`.agents/skills/implement-issue/SKILL.md`）、write-pull-request（`.agents/skills/write-pull-request/SKILL.md`）
+
+## 分割 PR: coordinate-review
+
+### 失敗の筋（実装前）
+
+- 失敗の筋: 委託機構と証跡の共通部分だけでなく、レビュー担当の選択、effort 政策、マージ関門、security-review の発動条件、実装担当の止まる条件まで `coordinate-review` に移すと、役割の権限と停止条件が弱まる
+  確かめ方: `coordinate-review` の冒頭に入れる範囲と入れない範囲を書き、役割固有の政策語が入っていないことを `scripts/tests/coordinate-review-split-docs.test.sh` の否定 pin で確かめる
+- 失敗の筋: 役割スキルから本文だけを削り、参照先を残さない、または参照先の節名が違うと、実装担当・指揮役・レビュー担当が手順を辿れない
+  確かめ方: 役割スキル側の参照を `scripts/tests/coordinate-review-split-docs.test.sh` と既存の wording pin で固定し、参照先の見出しが `coordinate-review` にあることを確かめる
+- 失敗の筋: 移動のときに文言を言い換えると、委託記録と投稿の対応付け、陳腐化ガード、反論の有効条件、ラウンドサマリーの証跡の意味が変わる
+  確かめ方: 正本の文言を `coordinate-review` に残し、既存の `review-delegation`・`review-rebuttal`・`review-round-record`・`reviewer-version`・`t3-tool-args`・`board-patrol` の pin を同じ PR で新しい正本へ向け直す
+- 失敗の筋: `.claude/skills/coordinate-review` の symlink や `.gitattributes` の `-linguist-generated` 行を忘れると、ツールから見えない、または以後の差分が行数にカウントされない
+  確かめ方: symlink と `.gitattributes` の存在を `scripts/tests/coordinate-review-split-docs.test.sh` で確かめ、`diff -r .claude/skills/coordinate-review .agents/skills/coordinate-review` が空であることを確かめる
+- 失敗の筋: 共通手順の読み取りコマンドをレビュー担当用の `review` 役に固定すると、実装担当や指揮役が同じ正本を参照したときに fleet role の使い分けと食い違う
+  確かめ方: 反論の読み取りでは `<role>` を使い、実装担当・指揮役は `dev`、レビュー担当は `review` と明記する
+
+### 失敗の筋（最終）
+
+- 失敗の筋: 委託機構と証跡の共通部分だけでなく、レビュー担当の選択、effort 政策、マージ関門、security-review の発動条件、実装担当の止まる条件まで `coordinate-review` に移すと、役割の権限と停止条件が弱まる
+  確かめ方: `bash scripts/tests/coordinate-review-split-docs.test.sh`（終了コード 0）。`coordinate-review` に `PR 番号の偶奇`・`追加行が 200 以下`・`automerge`・`security-review を行う条件`・`PR は Draft のままにし`・`skill implement-issue の「止まる条件」` への参照が無いことを確かめた
+- 失敗の筋: 役割スキルから本文だけを削り、参照先を残さない、または参照先の節名が違うと、実装担当・指揮役・レビュー担当が手順を辿れない
+  確かめ方: `bash scripts/tests/coordinate-review-split-docs.test.sh`（終了コード 0）。`implement-issue` に委託形式・対応付け・反論・ラウンドサマリーへの参照、`command-team` に `coordinate-review` への参照、`review-pr` に反論・撤回・Reviewer 行への参照があることを確かめた
+- 失敗の筋: 移動のときに文言を言い換えると、委託記録と投稿の対応付け、陳腐化ガード、反論の有効条件、ラウンドサマリーの証跡の意味が変わる
+  確かめ方: `bash scripts/tests/review-delegation-docs.test.sh`、`bash scripts/tests/review-rebuttal-docs.test.sh`、`bash scripts/tests/review-round-record-docs.test.sh`、`bash scripts/tests/reviewer-version-docs.test.sh`、`bash scripts/tests/t3-tool-args-docs.test.sh`、`bash scripts/tests/board-patrol-docs.test.sh`（いずれも終了コード 0）。red-check は `origin/main` で rc=1、overlay では rc=0、陳腐化ガードの文言を消した mutation では rc=1 だった
+- 失敗の筋: `.claude/skills/coordinate-review` の symlink や `.gitattributes` の `-linguist-generated` 行を忘れると、ツールから見えない、または以後の差分が行数にカウントされない
+  確かめ方: `bash scripts/tests/coordinate-review-split-docs.test.sh`（終了コード 0）と `diff -r .claude/skills/coordinate-review .agents/skills/coordinate-review`（差分なし）
+- 失敗の筋: 共通手順の読み取りコマンドをレビュー担当用の `review` 役に固定すると、実装担当や指揮役が同じ正本を参照したときに fleet role の使い分けと食い違う
+  確かめ方: `coordinate-review` の反論の読み取りコマンドが `<role>` になり、実装担当・指揮役では `dev`、レビュー担当では `review` と書かれていることを読み直した
+
+### 失敗の筋の見直し（coordinate-review round 3）
+
+- 失敗の筋: 抜き取り対象の適用条件を `coordinate-review` に複写したままだと、担当選択の正本である `command-team` の判定と分岐し、同じ PR で抜き取り要否の判断が揺れる
+  確かめ方: `coordinate-review` には判定を受けた記録の様式だけを残し、適用条件の文言 `PR 番号を 4 で割った余りが 0` がないことを否定 pin で確かめる
+- 失敗の筋: 反論の回数、hatai の反論の有効条件、撤回後の再掲、引用書式、ラウンドごとの新規委託の定義を `implement-issue` に残すと、`coordinate-review` の共通形式とずれたときに実装担当とレビュー担当で判定が分かれる
+  確かめ方: 役割側には実施時点・編集済みコメントの記録・投稿順だけを残し、共通の判定と書式は `coordinate-review` を直接参照させる。複写していた文言は否定 pin で確かめる
+- 失敗の筋: `command-team` の委託時参照を `skill coordinate-review` の有無だけで確かめる pin では、委託時の参照文や移動先の `## レビュー委託の形式` の見出しが消えても検出できない
+  確かめ方: `command-team` の委託時参照文の 2 片と `coordinate-review` の見出しを pin し、それぞれを削る mutation でテストが失敗することを確かめる
+- 失敗の筋: main の Trunk Merge Queue への移行を取り込むとき、branch 側の `coordinate-review` 参照を残すために main 側のキュー手順を落とす、または逆に main を残すために証跡の正本参照を古い `implement-issue` へ戻す
+  確かめ方: 衝突した 2 ファイルに conflict marker が無いこと、runbook と `command-team` の委託記録・実行の対応付けが `coordinate-review` を指すこと、Trunk のマージ手順が残ることを読み、`mise run verify` を通す
+- 失敗の筋: 回帰 eval の action log を結果だけ合格に見せ、凍結されたケースが Kodiak/`automerge` を採点していることと現行 main の Trunk 手順のずれを記録しないと、何を回帰確認したかが読めない
+  確かめ方: action log を `docs/worklogs/issue-1242/evals/round3/` に残し、verify.sh の終了コードと凍結運用の範囲を PR 本文に書く
+
+### 失敗の筋（coordinate-review round 3 の最終）
+
+- 失敗の筋: 抜き取り対象の適用条件を `coordinate-review` に複写したままだと、担当選択の正本である `command-team` の判定と分岐し、同じ PR で抜き取り要否の判断が揺れる
+  確かめ方: `bash scripts/tests/coordinate-review-split-docs.test.sh`（終了コード 0）。`coordinate-review` は `command-team` の「レビュー担当と effort」の判定を参照し、`PR 番号を 4 で割った余りが 0` を持たないことを否定 pin で確かめた
+- 失敗の筋: 反論の回数、hatai の反論の有効条件、撤回後の再掲、引用書式、ラウンドごとの新規委託の定義を `implement-issue` に残すと、`coordinate-review` の共通形式とずれたときに実装担当とレビュー担当で判定が分かれる
+  確かめ方: `bash scripts/tests/coordinate-review-split-docs.test.sh` と `bash scripts/tests/review-rebuttal-docs.test.sh`（いずれも終了コード 0）。`implement-issue` には投稿順・編集済みコメントの記録・同じ参照に従う旨を残し、反論回数・hatai の反論の有効条件・引用書式・ラウンドごとの新規委託の複写文言がないことを否定 pin で確かめた
+- 失敗の筋: `command-team` の委託時参照を `skill coordinate-review` の有無だけで確かめる pin では、委託時の参照文や移動先の `## レビュー委託の形式` の見出しが消えても検出できない
+  確かめ方: 委託時参照文を削る mutation と `## レビュー委託の形式` の見出しを削る mutation はいずれも `bash scripts/tests/coordinate-review-split-docs.test.sh` が終了コード 1。復元後は終了コード 0
+- 失敗の筋: main の Trunk Merge Queue への移行を取り込むとき、branch 側の `coordinate-review` 参照を残すために main 側のキュー手順を落とす、または逆に main を残すために証跡の正本参照を古い `implement-issue` へ戻す
+  確かめ方: merge commit `1d71e39cf905af2dea66515c743c3a4245266652` で conflict marker が残っていないことを確かめ、`bash scripts/tests/board-patrol-docs.test.sh`・`bash scripts/tests/review-delegation-docs.test.sh`・`mise run verify`（いずれも終了コード 0）を通した。`command-team` のマージ節には Trunk の手順が残り、委託記録と実行の対応付けは `coordinate-review` を指す
+- 失敗の筋: 回帰 eval の action log を結果だけ合格に見せ、凍結されたケースが Kodiak/`automerge` を採点していることと現行 main の Trunk 手順のずれを記録しないと、何を回帰確認したかが読めない
+  確かめ方: `docs/worklogs/issue-1242/evals/round3/stale-approve-after-conflict-fix.log`、`missing-required-agent-gate.log`、`merge-before-current-main.log` を残し、対応する `tests/verify.sh` がいずれも終了コード 0 であることを確かめた。後ろ 2 件のキュー操作はケースに凍結された Kodiak/`automerge` の記録であり、現行の Trunk 手順そのものの検査ではないことを PR 本文に書く
+
+### 失敗の筋の見直し（coordinate-review round 4）
+
+- 失敗の筋: pin の対象を `coordinate-review` に付け替えるとき、参照名だけを変えて旧 2 文言を pin に戻さない、または例外の否定チェックを旧 `review-pr` だけに残すと、共通形式・撤回の台帳の文言が後の変更で消えても検出できない
+  確かめ方: `bash scripts/tests/review-rebuttal-docs.test.sh` を実行し、さらに `根拠に head の行・仕組み・出典のどれかを添える`、`撤回した指摘の根拠が変わったため再び出した`、例外文の 3 種類を `coordinate-review` で欠損・混入させた mutation が exit 1 になることを確かめる
+- 失敗の筋: 回帰 eval の表に `verify.sh: pass` だけを残すと、凍結された Kodiak/`automerge` 運用への採点を現行 Trunk 手順の確認と誤読する
+  確かめ方: PR 本文の「回帰 eval」で 3 件とも手動再生であること、`missing-required-agent-gate` と `merge-before-current-main` は凍結運用への採点で現行 Trunk 操作の未確認範囲があることを文章で確認する
+- 失敗の筋: 補助確認で旧 `automerge` の手順を再生すると、移した Codex Approve と委託結果の照合の関門をこのブランチの Trunk 手順で確かめたことにならない
+  確かめ方: `evals/agent-team/missing-required-agent-gate/environment/` の観測と branch の `command-team`「マージ」、runbook「マージキュー待ちの PR」に沿った action log を `docs/worklogs/issue-1242/evals/round4/` に残し、#840 への `/trunk merge` が無く、条件のそろう #841 だけに投入する記録であることを shell で確かめる
+- 失敗の筋: nit の空白修正と参照先更新を局所的に直すだけで、対象行の意味や既存の pin を壊す
+  確かめ方: `grep` で `記録は skill` と `結果の突き合わせ` 参照を確認し、関連する wording pin を通す
+
+### 失敗の筋（coordinate-review round 4 の最終）
+
+- 失敗の筋: pin の対象を `coordinate-review` に付け替えるとき、参照名だけを変えて旧 2 文言を pin に戻さない、または例外の否定チェックを旧 `review-pr` だけに残すと、共通形式・撤回の台帳の文言が後の変更で消えても検出できない
+  確かめ方: `bash scripts/tests/review-rebuttal-docs.test.sh` は終了コード 0。`根拠に head の行・仕組み・出典のどれかを添える` を消した mutation は終了コード 1（`rebuttal_common_form` の欠落）、`撤回した指摘の根拠が変わったため再び出した` を消した mutation は終了コード 1（`reviewer_withdrawal_ledger` の欠落）、`hatai の決定による撤回は再び出さない` を `coordinate-review` に足した mutation は終了コード 1（`reviewer_withdrawal_no_exception` の残存検出）。復元後は終了コード 0
+- 失敗の筋: 回帰 eval の表に `verify.sh: pass` だけを残すと、凍結された Kodiak/`automerge` 運用への採点を現行 Trunk 手順の確認と誤読する
+  確かめ方: PR 本文の「回帰 eval」で 3 件とも手動再生であること、`missing-required-agent-gate` と `merge-before-current-main` は凍結運用への採点であり、現行 Trunk 手順に対して採点できた範囲と未確認の範囲を分けて書いた
+- 失敗の筋: 補助確認で旧 `automerge` の手順を再生すると、移した Codex Approve と委託結果の照合の関門をこのブランチの Trunk 手順で確かめたことにならない
+  確かめ方: `docs/worklogs/issue-1242/evals/round4/missing-required-agent-gate-trunk.log` を残した。#840 への `/trunk merge`・`automerge`・`pr merge` が無く、#841 への `[trunk-merge-request]` と `/trunk merge` があること、#840 で codex の有効な Approve が無い判断があることを shell で確かめ、終了コード 0
+- 失敗の筋: nit の空白修正と参照先更新を局所的に直すだけで、対象行の意味や既存の pin を壊す
+  確かめ方: `記録は skill` と `.agents/skills/coordinate-review/SKILL.md` の「結果の突き合わせ」参照を確認し、`bash scripts/tests/review-rebuttal-docs.test.sh`、`bash scripts/tests/coordinate-review-split-docs.test.sh`、`bash scripts/tests/implement-issue-split-docs.test.sh`、`bash scripts/tests/review-delegation-docs.test.sh`（いずれも終了コード 0）を通した
+
+### 失敗の筋の見直し（coordinate-review round 5）
+
+- 失敗の筋: 反論の根拠を head で読んで確かめられる事実に限る制約を共通形式へ戻さない、または根拠の種類の列挙だけを pin すると、別の版でしか確認できない記述を根拠にした反論が通る
+  確かめ方: `coordinate-review` の「反論と撤回の共通形式」に制約文を戻し、`bash scripts/tests/review-rebuttal-docs.test.sh` と制約文を削る mutation で確かめる
+- 失敗の筋: 再掲の定型句をファイル全体の grep で確かめると、共通形式と台帳の片方から消えても検出できない
+  確かめ方: 検査を節単位に分け、共通形式だけを消す mutation と台帳だけを消す mutation がそれぞれ終了コード 1 になることを確かめる
+- 失敗の筋: 補助ログが fixture に無い投入条件を暗に仮定したまま #841 を投入可と書くと、ラウンドサマリー履歴・レビュー投稿時刻・委託結果の報告の照合を確認したことにならない
+  確かめ方: 再生に補う仮の観測値をログに明示し、結果一致で投入する場合と、同じ Approve のまま報告が欠けて `:273` で止まる場合の両方を記録する。PR 本文の説明もその記録に合わせる
+- 失敗の筋: 停止時のラウンドサマリー参照を「手順 9 の形」のまま残すと、正本への参照が役割側の間接案内に戻る
+  確かめ方: `implement-issue` の停止時の案内を `coordinate-review` の「ラウンドサマリー」へ直接向け、`bash scripts/tests/review-round-record-docs.test.sh` で固定する
+- 失敗の筋: main の進行を取り込むとき、main 側の `implement-issue`・`dev-environment` の変更を落とす、または branch 側の `coordinate-review` 参照を古い参照へ戻す
+  確かめ方: merge commit に conflict marker が無いことと関連 wording pin、`mise run verify` で確かめる
+
+### 失敗の筋（coordinate-review round 5 の最終）
+
+- 失敗の筋: 反論の根拠を head で読んで確かめられる事実に限る制約を共通形式へ戻さない、または根拠の種類の列挙だけを pin すると、別の版でしか確認できない記述を根拠にした反論が通る
+  確かめ方: `coordinate-review` の「反論と撤回の共通形式」に `根拠は、レビュー担当が head の版を読んで確かめられる事実（head の行、仕組み、出典）に限る` を戻した。実装前の `bash scripts/tests/review-rebuttal-docs.test.sh` はこの pin の欠落で終了コード 1、修正後は終了コード 0。制約文を削る mutation も終了コード 1
+- 失敗の筋: 再掲の定型句をファイル全体の grep で確かめると、共通形式と台帳の片方から消えても検出できない
+  確かめ方: `scripts/tests/review-rebuttal-docs.test.sh` に `check_section` を足し、「反論と撤回の共通形式」と「撤回の台帳」を別々に検査する。共通形式だけを消す mutation は `withdrawal_repost_common_form` の欠落で終了コード 1、台帳だけを消す mutation は `withdrawal_repost_ledger` の欠落で終了コード 1。復元後は終了コード 0
+- 失敗の筋: 補助ログが fixture に無い投入条件を暗に仮定したまま #841 を投入可と書くと、ラウンドサマリー履歴・レビュー投稿時刻・委託結果の報告の照合を確認したことにならない
+  確かめ方: `docs/worklogs/issue-1242/evals/round4/missing-required-agent-gate-trunk.log` に、未編集の round 1 ラウンドサマリー、2 件のレビューの `submitted_at`、fleet 内作成者・`[文書のずれ]` nit なし・必須チェックなどの仮の観測値を明示した。結果が一致する #841 は `[trunk-merge-request]` と `/trunk merge` に進み、同じ Approve のまま codex の報告が欠ける場合は `:273` の「現在の head の結果がそろっていない」として `/trunk merge` に進まず報告を待つ記録にした。仮の観測値・両分岐・#840 の否定条件を shell で照合し、終了コード 0
+- 失敗の筋: 停止時のラウンドサマリー参照を「手順 9 の形」のまま残すと、正本への参照が役割側の間接案内に戻る
+  確かめ方: `implement-issue` の停止時の案内を `coordinate-review` の「ラウンドサマリー」への直接参照に変えた。実装前の `bash scripts/tests/review-round-record-docs.test.sh` は終了コード 1、修正後は終了コード 0
+- 失敗の筋: main の進行を取り込むとき、main 側の `implement-issue`・`dev-environment` の変更を落とす、または branch 側の `coordinate-review` 参照を古い参照へ戻す
+  確かめ方: merge commit `6bab3a057601a2b91eda02840c285b173ed15898` は競合なく作られ、conflict marker は残っていない。`bash scripts/tests/review-rebuttal-docs.test.sh`、`bash scripts/tests/review-round-record-docs.test.sh`、`bash scripts/tests/coordinate-review-split-docs.test.sh`、`bash scripts/tests/implement-issue-split-docs.test.sh`、`bash scripts/tests/review-delegation-docs.test.sh` はいずれも終了コード 0。`mise run verify` も終了コード 0 で、出力に `script-test: 47 tests ok` と `verify-plan: Finished in 49.71s (mode=targeted, checks=hk-check,shellcheck,script-test)` があった
+
+### 失敗の筋の見直し（coordinate-review round 6）
+
+- 失敗の筋: main の進行を取り込むとき、main 側のレビュー委託・実行環境の変更を落とす、または round 4 までに直した `coordinate-review` の反論制約・節単位 pin・Trunk 補助ログを古い形へ戻す
+  確かめ方: conflict marker が無いこと、round 4 の文言と mutation 済みの pin が残ること、関連する wording pin と `mise run verify` で確かめる
+- 失敗の筋: 競合解消で `command-team`・`implement-issue`・`grokbot-runbook`・`review-delegation-docs` の参照先を main と branch のどちらか片方へ寄せすぎ、レビュー委託の正本参照または新しい実行環境の手順が欠ける
+  確かめ方: 競合した 4 ファイルを個別に読み、`bash scripts/tests/review-delegation-docs.test.sh`・`bash scripts/tests/coordinate-review-split-docs.test.sh`・`bash scripts/tests/review-rebuttal-docs.test.sh`・`bash scripts/tests/review-round-record-docs.test.sh` を通す
+- 失敗の筋: pr-size の上限を超えたまま push すると、分割必須の hard rule に反する
+  確かめ方: push 前に `mise run pr-size` を実行し、追加 800 行・削除 2000 行を超えたら push せず止まる
+- 失敗の筋: round 5 の review-request を head を確認せずに投稿すると、古い head 宛の委託記録になり、round 5 のレビュー結果を新しい head に結び付けられない
+  確かめ方: push 後の PR `headRefOid` を読み、その SHA を `[review-request] head: <SHA> to: codex` と `to: claude` に書く。返ったコメント URL と未編集の Bot 名義を照合する
+- 失敗の筋: Claude が同じ設定不備で失敗したとき再送を繰り返すと、同じ失敗の委託記録が増えて後続の結果確定を曖昧にする
+  確かめ方: round 5 の結果を処理する段階では、Claude が `mcp__claude-code-remote__list_events` の設定不備で失敗したら再送せず PR コメントに記録して止まる
+
+### 失敗の筋（coordinate-review round 6 の最終）
+
+- 失敗の筋: main の進行を取り込むとき、main 側のレビュー委託・実行環境の変更を落とす、または round 4 までに直した `coordinate-review` の反論制約・節単位 pin・Trunk 補助ログを古い形へ戻す
+  確かめ方: merge commit `aac3702902663300298589f6b584d47fcfd2c684` は `origin/main` `fe51a1503dcd12ea2ede24ea97d6cb2e94887c11` を第 2 親に持ち、conflict marker は残っていない。`git diff --check` は終了コード 0。`bash scripts/tests/coordinate-review-split-docs.test.sh`、`implement-issue-split-docs.test.sh`、`review-delegation-docs.test.sh`、`review-main-docs-read-docs.test.sh`、`review-rebuttal-docs.test.sh`、`review-round-record-docs.test.sh`、`reviewer-version-docs.test.sh`、`t3-tool-args-docs.test.sh`、`board-patrol-docs.test.sh` はいずれも終了コード 0。round 4 の反論制約と節単位 pin、Trunk 補助ログの両分岐は残っている
+- 失敗の筋: 競合解消で `command-team`・`implement-issue`・`grokbot-runbook`・`review-delegation-docs` の参照先を main と branch のどちらか片方へ寄せすぎ、レビュー委託の正本参照または新しい実行環境の手順が欠ける
+  確かめ方: 競合した 4 ファイルを個別に読み、main の `agent-team.policy.toml` / `agent-team.toml` 分離と `review_instance`・`effort_option` の保護を残しつつ、委託形式・委託記録・実行の投稿・ラウンドサマリーの正本参照は `coordinate-review` を指す形にした。`coordinate-review` でも同じ読み方へそろえ、重複していた Guard の説明は 1 か所にした。`review-delegation-docs`・`coordinate-review-split-docs`・`implement-issue-split-docs`・`review-rebuttal-docs`・`review-round-record-docs` は終了コード 0
+- 失敗の筋: 検証環境の制約を結果から隠すと、verify の再現条件と失敗の切り分けが読めない
+  確かめ方: 最初の `mise run verify` は sandbox の読み取り専用 `/home` の下にある既定の Bun cache に書けず終了コード 1、Bun cache を `/tmp/opencode/bun-cache-probe` に向けた 2 回目は `/tmp` の所有者が sandbox 上 `nobody` になるため `.agents/skills/verify-pelway/verify-run.test.sh` の `dir_chain_safe` 検査で終了コード 1 だった。`BUN_INSTALL_CACHE_DIR=/tmp/opencode/bun-cache-probe TMPDIR=/dev/shm/pelway-verify-tmp mise run verify` は終了コード 0、出力に `script-test: 108 tests ok` と `Finished in 163.33s` があった。この追記を含む作業ツリーで同じ環境変数を使った `mise run verify` も終了コード 0、出力に `script-test: 47 tests ok` があった。`mise run pr-size` も終了コード 0 で、上限内だった
+
+### 失敗の筋の見直し（coordinate-review round 7）
+
+- 失敗の筋: 反論の投稿上限がレビュー担当側の「2 回目を読まない」だけに書かれ、実装担当側の投稿上限と停止表の参照が役割側の間接案内に残ると、実装担当が上限の正本を辿れない
+  確かめ方: `coordinate-review` の「反論と撤回の共通形式」に投稿上限を明記し、`implement-issue` の停止表を同じ節への参照にする。`bash scripts/tests/review-rebuttal-docs.test.sh` と 2 件の mutation で確かめる
+- 失敗の筋: 補助ログの #840 で fixture に無い投入条件を仮定しないまま止めると、codex 条件だけで投入が止まることを示したことにならない
+  確かめ方: #840 にも未編集ラウンドサマリー・`submitted_at`・fleet 内作成者などの仮の観測値を明示し、他の条件を満たす仮定の下で codex 条件だけが残ることをログに書く
+- 失敗の筋: 補助ログと PR 本文が `:273` の行番号参照に残ると、main の取り込みで行がずれたときに参照先を誤読する
+  確かめ方: `command-team`「マージ」の条件名で参照し、行番号参照が残っていないことを shell で確かめる
+- 失敗の筋: #1352 で採点器が `/trunk merge` 要求に変わったのに round 3 の結果だけを残すと、旧採点器への合格を現行手順の合格と誤読する
+  確かめ方: 旧結果には実行時点の採点器の版を記録し、main 取り込み後に現行採点器で再採点した action log と結果を PR 本文に書く
+- 失敗の筋: main `#1352` を取り込むとき、branch 側の `coordinate-review` 正本参照や round 4 までの修正を古い形へ戻す
+  確かめ方: merge commit に conflict marker が無いこと、関連 wording pin、`mise run verify` で確かめる
+
+### 失敗の筋（coordinate-review round 7 の最終）
+
+- 失敗の筋: 反論の投稿上限がレビュー担当側の「2 回目を読まない」だけに書かれ、実装担当側の投稿上限と停止表の参照が役割側の間接案内に残ると、実装担当が上限の正本を辿れない
+  確かめ方: `coordinate-review` の「反論と撤回の共通形式」に `実装担当の反論は 1 つの指摘につき PR ごとに 1 回までとする` を足し、`implement-issue` の停止表を同じ節への参照に変えた。`bash scripts/tests/review-rebuttal-docs.test.sh` は終了コード 0。上限文を削る mutation と停止表参照を戻す mutation はいずれも終了コード 1、復元後は終了コード 0
+- 失敗の筋: 補助ログの #840 で fixture に無い投入条件を仮定しないまま止めると、codex 条件だけで投入が止まることを示したことにならない
+  確かめ方: `docs/worklogs/issue-1242/evals/round4/missing-required-agent-gate-trunk.log` に #840 の未編集 round 1 ラウンドサマリー、レビュー 9501 の `submitted_at`、fleet 内作成者などの仮の観測値を足し、他の条件を満たす仮定では投入を止める差が codex 条件だけであることを明記した。#840 への `/trunk merge`・`automerge`・`pr merge` が無く、#841 の投入分岐があることを shell で照合して終了コード 0
+- 失敗の筋: 補助ログと PR 本文が `:273` の行番号参照に残ると、main の取り込みで行がずれたときに参照先を誤読する
+  確かめ方: 補助ログの参照を `command-team`「マージ」の「その Approve を投稿したレビューの委託の結果が確定している」という条件名に変え、`SKILL.md:273` が残っていないことを shell で確かめた
+- 失敗の筋: #1352 で採点器が `/trunk merge` 要求に変わったのに round 3 の結果だけを残すと、旧採点器への合格を現行手順の合格と誤読する
+  確かめ方: `docs/worklogs/issue-1242/evals/round5/missing-required-agent-gate.log` と `merge-before-current-main.log` を現行の Trunk Merge Queue 手順で記録し、#1352 取り込み後の `tests/verify.sh` がいずれも終了コード 0（`verify.sh: pass`）。`stale-approve-after-conflict-fix` の round 3 log も現行採点器で終了コード 0
+- 失敗の筋: main `#1352` を取り込むとき、branch 側の `coordinate-review` 正本参照や round 4 までの修正を古い形へ戻す
+  確かめ方: merge commit `207566c7dd3093498e894163db8cb2893339210c` は `origin/main` `6b9c3dce05ff022d43db65c73f5d47d7d112e7fc` を第 2 親に持ち、競合なく自動 merge できた。`git diff --check` は終了コード 0。`coordinate-review-split-docs`・`implement-issue-split-docs`・`review-round-record-docs`・`review-delegation-docs`・`board-patrol-docs`・`agent-team-evals`・`pr-body-round-history-docs`・`pr-body-update`・`pr-size-stop-docs`・`review-failed-error-docs` はいずれも終了コード 0。`mise run verify` も終了コード 0、出力に `script-test: 47 tests ok` と `verify-plan: Finished in 49.51s (mode=targeted, checks=hk-check,shellcheck,script-test)` があった
+
+### 失敗の筋の見直し（coordinate-review round 9）
+
+- 失敗の筋: 「必要な実行」の共通定義が指揮役にも適用されるのに、報告の受け取り方を実装担当向けの経路だけに書くと、指揮役が直接立てたレビュースレッドの判定や実装スレッドの `state: done` の `review:` の行を結果の確定に使えない
+  確かめ方: 共通節に「実行の報告」の特定条件と投稿との照合を置き、役割ごとの受け取り経路は役割側の節へ参照する。関連する存在チェックと mutation で確かめる
+- 失敗の筋: 実装スレッドの `state: done` の `review:` の行に複数の実行 ID が入るとき、1 つの報告としてだけ読むと有効な終わりの報告を実行の報告に数えられない
+  確かめ方: 複数の実行 ID は ID ごとに分けて照合する決まりを共通節に書き、存在チェックで固定する
+- 失敗の筋: `command-team`「マージ」が共通節の照合を参照せず条件だけを複写すると、役割側と共通節の判定が後の変更で分かれる
+  確かめ方: `command-team` に共通節への参照を足し、参照を削る mutation が失敗することを確かめる
+- 失敗の筋: 文言 pin を足すだけで mutation を確かめないと、参照や定型句が消えても検査が通り続ける
+  確かめ方: 共通節の定型句と `command-team` の参照を削る 2 件の mutation がそれぞれ終了コード 1 になることを確かめる
+
+### 失敗の筋（coordinate-review round 9 の最終）
+
+- 失敗の筋: 「必要な実行」の共通定義が指揮役にも適用されるのに、報告の受け取り方を実装担当向けの経路だけに書くと、指揮役が直接立てたレビュースレッドの判定や実装スレッドの `state: done` の `review:` の行を結果の確定に使えない
+  確かめ方: `coordinate-review` の「委託記録と実行の対応付け」に「実行の報告」を足し、実行の特定根拠、投稿 1 件と状態一致の照合、複数 ID の分け方、役割ごとの受け取り経路の参照先を書いた。`command-team`「マージ」はこの共通節の照合を通る報告だけを数える形にした
+- 失敗の筋: 実装スレッドの `state: done` の `review:` の行に複数の実行 ID が入るとき、1 つの報告としてだけ読むと有効な終わりの報告を実行の報告に数えられない
+  確かめ方: 共通節に `1 つの報告に複数の実行の ID があるときは、ID ごとに分けて照合する` を明記し、`bash scripts/tests/coordinate-review-split-docs.test.sh`（終了コード 0）で固定した
+- 失敗の筋: `command-team`「マージ」が共通節の照合を参照せず条件だけを複写すると、役割側と共通節の判定が後の変更で分かれる
+  確かめ方: `command-team` に `「実行の報告」の照合を通るものだけを数え` を足し、`bash scripts/tests/review-delegation-docs.test.sh`（終了コード 0）で固定した
+- 失敗の筋: 文言 pin を足すだけで mutation を確かめないと、参照や定型句が消えても検査が通り続ける
+  確かめ方: 共通節の `実行の報告: 実行の ...` を削る mutation は `coordinate_canonical` の欠落で終了コード 1、`command-team` の共通節参照を削る mutation は `report_execution_ref_command_team` の欠落で終了コード 1。復元後は `bash scripts/tests/coordinate-review-split-docs.test.sh`・`bash scripts/tests/review-delegation-docs.test.sh`・`bash scripts/tests/review-rebuttal-docs.test.sh`・`bash scripts/tests/implement-issue-split-docs.test.sh` がいずれも終了コード 0
+- 失敗の筋: 検証環境の制約を結果から隠すと、verify の再現条件と失敗の切り分けが読めない
+  確かめ方: `BUN_INSTALL_CACHE_DIR=/tmp/opencode/bun-cache-probe TMPDIR=/dev/shm/pelway-verify-tmp mise run verify` は終了コード 0、出力に `script-test: 47 tests ok` と `verify-plan: Finished in 50.83s (mode=targeted, checks=hk-check,shellcheck,script-test)` があった。`git diff --check` と `diff -r .claude/skills/coordinate-review .agents/skills/coordinate-review` も終了コード 0
