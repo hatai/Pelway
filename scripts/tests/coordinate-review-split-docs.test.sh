@@ -80,9 +80,11 @@ check command_reference .agents/skills/command-team/SKILL.md \
   '立て直さず、人間に知らせる'
 check sampling_redelegation_overlap docs/agents/command-team-details.md \
   '再委託時に新たに重なったときも再委託せず、`sampling: skipped reason=no-independent-reviewer head=<再委託をやめた対象 SHA>` を記録する'
+check review_reference .agents/skills/review-pr/references/re-review.md \
+  'skill `coordinate-review` の「反論と撤回の共通形式」'
+check review_reference .agents/skills/review-pr/references/posting.md \
+  'skill `coordinate-review` の「撤回の台帳」'
 check review_reference .agents/skills/review-pr/SKILL.md \
-  'skill `coordinate-review` の「反論と撤回の共通形式」' \
-  'skill `coordinate-review` の「撤回の台帳」' \
   'skill `coordinate-review` の「Reviewer 行と reviewer-version」'
 
 # 止まる条件は役割スキルに残す。取り方や書式は coordinate-review の参照でよいが、停止の条件と結果は役割側に書く。
