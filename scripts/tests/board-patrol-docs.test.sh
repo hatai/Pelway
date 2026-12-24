@@ -303,6 +303,54 @@ check cond6d_spec_trunk_merge docs/superpowers/specs/agent-team.md \
   '`.kodiak.toml` の削除は別の Issue（この Issue の対象外: #1102）' \
   'hatai の設定。未確認'
 
+# 条件9（Issue #1339）: 判断待ちの PR に残す 1 行記録の形、記録として数える条件、
+# hatai 名義の記録と決定コメントの区別、解消の扱い、24 時間超えを巡回で拾うこと、
+# PR だけの needs-human も対象であること、重ねて通知しないことが正本に書かれている。
+check cond9_runbook_human_wait_record docs/agents/grokbot-runbook.md \
+  'PR の判断待ち記録' \
+  '<!-- human-wait pr=<M> head=<SHA> label=<issue|pr> since=<YYYY-MM-DDTHH:MM:SS+09:00> --> 判断待ち:' \
+  '作成者が `pelway-dev[bot]`' \
+  'または `hatai`' \
+  '`created_at` と `updated_at` が同じ未編集' \
+  'ほかの作成者の同じ形のコメントは記録として扱わない' \
+  '`<!-- human-wait` の marker で hatai の決定コメントと区別する' \
+  '判断の裏付けにしない' \
+  'PR の head が変わって判断の前提が変わった' \
+  '`head` には待ちにした時点の対象 PR の head の SHA' \
+  '`label` には、その待ちで実際に `needs-human` を付けた対象' \
+  '作成時刻が新しい記録を無条件で現在の待ちにしない' \
+  '`label` と `since` が同じ記録を 1 つの待ちとし、どちらかが違えば別の待ちとする' \
+  '再掲は元の `since` を引き継ぐので、いつ投稿されても元の待ちに入る' \
+  '`since` が、その待ちの最初の記録の `created_at` より後なら書き損じなので、その `created_at` とする' \
+  '記録に書かれた `since` ではなく待ちの時刻を使う' \
+  '待ちの時刻が外れた時刻より前の待ちは、終わった待ちとして除く' \
+  '残った待ちのうち待ちの時刻が最も早いものを、現在の `needs-human` を付けるきっかけになった待ちとする' \
+  '解消したかどうかを見る前に決める' \
+  '開始時刻は、待ちの時刻とする' \
+  'きっかけになった待ちでは、待ちの時刻と付与時刻の早い方を使う' \
+  '巡回の 24 時間判定と「判断待ちの一括出し」は、この基準で決めた開始時刻を使う' \
+  '決定コメントが、その待ちの時刻（手順 2）より後に出ていて、記録に書いた待っている判断に答えていることを Issue・PR のコメントから確かめたとき' \
+  '決定は、それより前に始まった待ちだけを解消する' \
+  'すべてに答えが出るまで解消しない' \
+  '別の待ちには、既にある記録と違う `since` を書く' \
+  '元の `since` を保つ'
+check cond9_runbook_human_wait_patrol docs/agents/grokbot-runbook.md \
+  'open な PR の有効な判断待ち記録' \
+  '「PR の判断待ち記録」の基準で決めた待ちの開始時刻（JST）から 24 時間を超えた判断待ち' \
+  '報告の「判断待ち」の節に出す' \
+  'PR だけに `needs-human` が付いた待ち' \
+  '新しい通知やエスカレーションではない' \
+  '通知・エスカレーションを重ねない' \
+  '初めて 24 時間を超えた待ちは、ほかに変化が無くても通常の巡回報告を出す条件' \
+  '同じ待ちだけが残っている巡回では、そのことだけでは新しい報告を出さず'
+check cond9_runbook_human_wait_batch docs/agents/grokbot-runbook.md \
+  '待ちの長さを「PR の判断待ち記録」の基準で決めた開始時刻から数える' \
+  'その基準は巡回の 24 時間判定と同じで' \
+  '`label` と `since` が同じ記録を 1 つの待ちとし、解消した待ちを除いて数える'
+check cond9_command_team_ref .agents/skills/command-team/SKILL.md \
+  'PR の判断待ち記録' \
+  '巡回の処理順 5'
+
 if ((${#failures[@]})); then
   printf 'FAIL: %s\n' "${failures[@]}" >&2
   exit 1
