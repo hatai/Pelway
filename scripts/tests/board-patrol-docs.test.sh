@@ -80,9 +80,9 @@ check cond3_command_team_report_pr docs/agents/command-team-details.md \
 # implement-issue はその正本を参照し、終わりの報告と実装者メモに対象 head の SHA を明示する。
 check cond4_coordinate_review_request .agents/skills/coordinate-review/SKILL.md \
   '[review-request] head:'
-check cond4_implement_issue_review_request_ref .agents/skills/implement-issue/SKILL.md \
+check cond4_implement_issue_review_request_ref .agents/skills/implement-issue/references/review.md \
   '委託記録、`run=` の発行、実行の投稿と必要な実行の定義は、skill `coordinate-review` の「委託記録と実行の対応付け」に従う'
-check cond4_implement_issue_head .agents/skills/implement-issue/SKILL.md \
+check cond4_implement_issue_head .agents/skills/implement-issue/references/report.md \
   '対象 head' \
   'implementer-record コメント' \
   'memo: <implementer-record コメントの URL>'
@@ -161,7 +161,7 @@ check cond7_toml_ref_runbook docs/agents/grokbot-runbook.md \
   'agent-team.toml'
 check cond7_toml_ref_command_team .agents/skills/command-team/SKILL.md \
   'agent-team.toml'
-check cond7_toml_ref_implement_issue .agents/skills/implement-issue/SKILL.md \
+check cond7_toml_ref_implement_issue .agents/skills/implement-issue/references/results.md \
   'agent-team.toml'
 check cond7_toml_ref_details docs/agents/command-team-details.md \
   'agent-team.toml'
@@ -174,7 +174,7 @@ check cond8_override_table docs/superpowers/specs/agent-team.md \
   '上書き可' \
   '上書き不可' \
   'needs-decision'
-check cond8_merged_read_implement .agents/skills/implement-issue/SKILL.md \
+check cond8_merged_read_implement .agents/skills/implement-issue/references/results.md \
   'agent-team.policy.toml' \
   'agent-team.toml' \
   'effective'

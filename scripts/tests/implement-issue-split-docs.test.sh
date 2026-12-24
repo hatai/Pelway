@@ -47,7 +47,8 @@ check skeleton_stop_conditions "$SK" \
   'このステップで止まる条件: PR に未解消の `[review-invalid]` の記録が 1 件でもある'
 
 check skeleton_resign_failure_evidence "$SK" \
-  '`scripts/agent-gh` の終了コードと再署名失敗の stderr、対象 branch・head' \
+  '`scripts/agent-gh` の終了コードと再署名失敗の stderr、対象 branch・head'
+check push_resign_failure_evidence .agents/skills/implement-issue/references/push.md \
   '失敗の evidence（`scripts/agent-gh` の終了コードと再署名失敗の stderr の該当行など）'
 
 # 飛ばせないステップを骨格に明記し、終了した様式への参照は残さない。
@@ -68,7 +69,7 @@ check details_read_conditions "$DET" \
   '## 輸入スキル'
 
 # 詳細文書は保護対象パス: 手順 8 の委託しないパスの一覧と、review-pr の main の版に従う規則。
-check protected_path_implement "$SK" \
+check protected_path_implement .agents/skills/implement-issue/references/review.md \
   '`.agents/skills/pr-watch/`・`.agents/skills/coordinate-review/`・`docs/agents/implement-issue-details.md`・' \
   '`.agents/skills/coordinate-review/` は `review-pr` が反論・撤回の台帳・Reviewer 行と投稿確認の手順として従わせるスキル'
 check protected_path_review_pr .agents/skills/review-pr/SKILL.md \
