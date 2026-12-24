@@ -228,7 +228,16 @@ check cond6d_command_team_trunk_merge .agents/skills/command-team/references/mer
   'ケース B（承認が外れた・投入が断られたときの予備。Trunk が未署名コミットを理由に拒否した場合はこの予備に進まず' \
   '`[trunk-merge-request] head: <現在の head>` を残し' \
   '下の「マージ後の照合」を行う' \
-  'その PR 番号・head・コメントの ID の組が指揮役の巡回記録にあり' \
+  'PR 番号・head・コメントの ID の組が指揮役の巡回記録にあり' \
+  '編集者が `trunk-io`（`Bot`）か `hatai`（`User`）だけのときに限って投入者と投入時刻を使う' \
+  '投入の後に head が動いたとき、投入時刻と同じ秒の更新があるとき' \
+  '`/trunk merge` コメントが、作成者を問わずちょうど 1 件で' \
+  '受理された投入の証跡が書き換えられた・消された場合と区別できないので報告する' \
+  '投入時刻までにそろい、マージ時刻まで有効だったかで判定する' \
+  '後で dismiss されていても、投入の時点では有効として扱う' \
+  '2 つのジョブ（同じ試行の `/jobs`）がその時刻までに完了し、どちらも `success` であること' \
+  '`sha:` がマージされた head と一致し、`created_at` が投入時刻以前' \
+  '証跡を読めないときは、hatai 本人の投入でも報告する' \
   '実装担当は自分の PR に `/trunk merge` を投稿しない' \
   '手順違反として hatai に報告する' \
   'scripts/agent-gh dev pr comment <M> --body' \
