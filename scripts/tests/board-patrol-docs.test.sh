@@ -78,7 +78,7 @@ check cond3_command_team_report_pr docs/agents/command-team-details.md \
 
 # 条件4: coordinate-review — 委託・再委託のたびに対象 PR へ委託記録コメント。
 # implement-issue はその正本を参照し、終わりの報告と実装者メモに対象 head の SHA を明示する。
-check cond4_coordinate_review_request .agents/skills/coordinate-review/SKILL.md \
+check cond4_coordinate_review_request_runs .agents/skills/coordinate-review/references/runs.md \
   '[review-request] head:'
 check cond4_implement_issue_review_request_ref .agents/skills/implement-issue/references/review.md \
   '委託記録、`run=` の発行、実行の投稿と必要な実行の定義は、skill `coordinate-review` の「委託記録と実行の対応付け」に従う'

@@ -32,22 +32,26 @@ check pr_watch_reviewer_row .agents/skills/pr-watch/SKILL.md \
   'scripts/agent-gh review pr checks <N> --required --watch --interval 30'
 
 # 委託ブロック・専用インスタンス・runtimeMode の契約（正本は skill coordinate-review。Issue #1242）
-check coordinate_review_delegate .agents/skills/coordinate-review/SKILL.md \
+check coordinate_review_delegate_delegate .agents/skills/coordinate-review/references/delegate.md \
   '"role": "review"' \
   '"runtimeMode":' \
   '"isolation": "worktree"' \
   '"providerInstanceId": "codex_review"' \
   'claude_review' \
   'devin_review' \
-  '汎用インスタンスの `codex`・`claude` はレビューに使わない' \
   '`auto-accept-edits`' \
   '`approval-required`' \
   '`Guard:`' \
-  'security=yes run=' \
-  '[review-request] head:' \
+  'security=yes run='
+check coordinate_review_delegate .agents/skills/coordinate-review/SKILL.md \
+  '汎用インスタンスの `codex`・`claude` はレビューに使わない'
+check coordinate_review_delegate_runs .agents/skills/coordinate-review/references/runs.md \
+  '[review-request] head:'
+check coordinate_review_delegate_guard .agents/skills/coordinate-review/references/guard.md \
   '[rebuttal] review: ' \
   '`DISMISSED`' \
-  '`run=<ID>`' \
+  '`run=<ID>`'
+check coordinate_review_delegate_reviewer_line .agents/skills/coordinate-review/references/reviewer-line.md \
   'last == "<Reviewer 行>"'
 
 check implementer_delegate .agents/skills/implement-issue/SKILL.md \
