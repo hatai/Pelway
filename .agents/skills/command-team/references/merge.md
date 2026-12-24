@@ -2,6 +2,17 @@
 
 skill `command-team` の「PR Steward（承認後の番人）」「マージ」で、承認後の PR を扱う・キューに投入する・投入後を確かめるときに読む。節の名前だけで指すものは `SKILL.md` の節で、そこから `references/` の詳細へ進む。「詳細文書」は `docs/agents/command-team-details.md` を指す。止まる条件の正本は `SKILL.md` の「止まる条件」である。
 
+## 目次
+
+- PR Steward（承認後の番人）
+- マージの担い手
+- キューに投入する条件
+- 未署名コミットの既定の扱い
+- admin マージの対象
+- 投入のしかた（ケース A・B）
+- 投入したあと
+- ほかの PR 操作
+
 ## PR Steward（承認後の番人）
 
 PR Steward は、有効な Approve が付いた PR をマージまで運ぶ役割である。担い手は指揮役と見張り（conductor-watch）で、新しい bot は作らない。見張りは PR・CI の変化を検知して指揮役へ渡し、Trunk の投入状態は指揮役が PR 上で確認する。見張りの Trunk 対応は Issue #1100 に委ねる。指揮役は通知と巡回で次の手配を行う。
@@ -63,13 +74,29 @@ admin マージの対象（マージを hatai の admin マージで行う。こ
 
 `pelway-dev[bot]` の承認状態の記録はこの節のこの行だけに置く。現在の状態: 承認済み（hatai が Trunk Bots で承認）。承認済みの状態では `scripts/agent-gh dev` を使う全担当が `/trunk merge` を投稿できる。`/trunk merge` の出どころの検査は Issue #1100 の未決事項で今は無い。この検査が無い間も、ケース A を通常の経路とする。承認を続けるか外すかは hatai が決める。実装担当は自分の PR に `/trunk merge` を投稿しない。
 
-- ケース A（`pelway-dev[bot]` が承認済み）: 指揮役は上の条件を確かめたあと、投入の記録として PR に `[trunk-merge-request] head: <現在の head>` を残し、直後に `scripts/agent-gh dev pr comment <M> --body '/trunk merge'` で PR に `/trunk merge` をコメントして投入する。この投入は結果を伴う操作なので、指揮役は操作発行時の記録（常時ルール）に従って巡回記録に残す。これが通常の経路である。
-- ケース B（承認が外れた・投入が断られたときの予備。Trunk が未署名コミットを理由に拒否した場合はこの予備に進まず、上の「未署名コミットの既定の扱い」の停止と報告に従う）: 指揮役は投入せず、投入の条件がそろったことを開発リード経由で hatai に伝える。hatai から実際に投入する旨が開発リード経由で伝えられたら、指揮役は投入直前の確認として、現在の head と最新の承認済み main を読み直し、上の「キューに投入する条件」をすべて再確認する。再確認できたときだけ、指揮役は PR に `[trunk-merge-precheck] head: <現在の head の 40 桁の SHA> main: <承認済み main の先頭の 40 桁の SHA>` を残し、そのコメントの URL を添えて同じ結果を開発リード経由で hatai に返す。このコメントは事前確認の記録で、単独では投入の裏付けにしない。hatai は、開発リード経由で返された今回の再確認の結果とコメント URL を受け、その URL が指す `pelway-dev[bot]` のコメントが未編集で、`head` が PR の現在の head、`main` が最新の承認済み main の先頭と一致することを確かめたときだけ、その確認の直後に `/trunk merge` をコメントするか、trunk-io のコメントのチェックボックスに印を付けて投入する。再確認できない、条件を満たさない、コメントが無い・読めない、確認後に投入条件が崩れた、または head か main が変わっているときは、指揮役は投入の保留を伝え、hatai は投入しない。チェックボックスで投入したときは、hatai にその旨を PR にコメントしてもらう。指揮役は投入操作を行わず、投入直前の確認と投入後の確認を行う。この事前確認は投入前の関門で、投入後の照合を置き換えない。
+- ケース A（`pelway-dev[bot]` が承認済み）: 指揮役は上の条件を確かめたあと、投入の記録として PR に `[trunk-merge-request] head: <現在の head>` を残し、直後に `scripts/agent-gh dev pr comment <M> --body '/trunk merge'` で PR に `/trunk merge` をコメントして投入する。この投入は結果を伴う操作なので、指揮役は操作発行時の記録（常時ルール）に従って巡回記録に残し、投入の直後に `/trunk merge` コメントの ID を PR 番号・head とともに追記する。投入し直すときは、`[trunk-merge-request]` も巡回記録も投入ごとに新しく残す。これが通常の経路である。
+- ケース B（承認が外れた・投入が断られたときの予備。Trunk が未署名コミットを理由に拒否した場合はこの予備に進まず、上の「未署名コミットの既定の扱い」の停止と報告に従う）: 指揮役は投入せず、投入の条件がそろったことを開発リード経由で hatai に伝える。hatai から実際に投入する旨が開発リード経由で伝えられたら、指揮役は投入直前の確認として、現在の head と最新の承認済み main を読み直し、上の「キューに投入する条件」をすべて再確認する。再確認できたときだけ、指揮役は PR に `[trunk-merge-precheck] head: <現在の head の 40 桁の SHA> main: <承認済み main の先頭の 40 桁の SHA>` を残し、そのコメントの URL を添えて同じ結果を開発リード経由で hatai に返す。このコメントは事前確認の記録で、単独では投入の裏付けにしない。hatai は、開発リード経由で返された今回の再確認の結果とコメント URL を受け、その URL が指す `pelway-dev[bot]` のコメントが未編集で、`head` が PR の現在の head、`main` が最新の承認済み main の先頭と一致することを確かめたときだけ、その確認の直後に `/trunk merge` をコメントするか、trunk-io のコメントのチェックボックスに印を付けて投入する。再確認できない、条件を満たさない、コメントが無い・読めない、確認後に投入条件が崩れた、または head か main が変わっているときは、指揮役は投入の保留を伝え、hatai は投入しない。指揮役は投入操作を行わず、投入直前の確認と投入後の確認を行う。この事前確認は投入前の関門で、投入後の照合を置き換えない。
 
 ## 投入したあと
 
-- キューに入ったことは `trunk-io[bot]` のコメントで確かめる。実測では未承認のエラーコメント（`This bot has not been approved to submit a PR to the queue.`）だけを確認しており、承認済みの bot が投入に成功したときのコメントの文言は未確認である
-- マージされたことは、マージコミットの作者が `trunk-io[bot]` であることと、PR の `closed`・`merged: true` の通知で確かめる。マージの検知は notify-grokbot の `pull_request`（`merged: true`）の通知と巡回で行う。`trunk-io[bot]` のマージごとに、マージされた head と同じ SHA の `[trunk-merge-request]`（`pelway-dev[bot]` の未編集のコメント）があり、同じ head の投入が指揮役の巡回記録にあるか、hatai 本人の `/trunk merge` コメントか投入した旨の未編集のコメントがあることを確かめ、あわせてマージされた head に有効な Approve と必須チェックの通過と同じ SHA の QA 合格があり（QA を省ける軽の PR では「変更の段階」の条件を満たし）、admin マージの対象でなかったことを確かめる。外れるもの・確かめられないものは手順違反として hatai に報告する（Issue #1100 の検査が入るまでの手作業の照合）
+- キューに入ったことは `trunk-io[bot]` のコメントで確かめる。`pelway-dev[bot]` が未承認のときは、エラーコメント（`This bot has not been approved to submit a PR to the queue.`）が付く。`hatai` の投入が受理されてマージされた後のコメントには `Submitted by <表示名> (`@hatai`) at <時刻>` が載る。`pelway-dev[bot]` の投入がマージまで進んだ実例（#891・#1197）のコメントは `Merged successfully` だけで、`Submitted by` の行が無い。`Submitted by` が載る書式での `pelway-dev[bot]` の login の表記は未確認である。行が無いコメントは下の 2 の「読み取れない」、表記が違うものは「投入者がそれ以外」に当たり、どちらも報告になる
+- マージされたことは、マージコミットの作者が `trunk-io[bot]` であることと、PR の `closed`・`merged: true` の通知で確かめる。マージの検知は notify-grokbot の `pull_request`（`merged: true`）の通知と巡回で行う。`trunk-io[bot]` のマージごとに、下の「マージ後の照合」を行う
+- マージ後の照合: 次の 1〜4 をすべて確かめる。外れるもの・確かめられないもの・対応を決められないものは、手順違反として hatai に報告する（指揮役の手作業の照合。見張りによる検知は Issue #1350）。編集されたコメントとは、GraphQL の `lastEditedAt` に値があるもの、または REST の `created_at` と `updated_at` が違うものをいう。REST の時刻は秒単位で、作成と同じ秒の編集は差に出ないことがあるため、`lastEditedAt` を必ず読む。`lastEditedAt` を読めないコメントは、未編集と数えず、確かめられないものとして扱う。`trunk-io[bot]` のコメント（下の 1）を除き、条件がそろったことを示すコメント（投入、`[trunk-merge-request]`、QA 合格、`[review-invalid-resolved]`）は未編集のものだけを数える。条件が欠けたことを示すコメント（`[review-invalid]`、ラウンドサマリー）は、編集を理由に捨てず、正本の読み出しで数える。編集されたコメントは、どちらの種類でも、数えるかどうかを決めるだけで終えず、下の 3 の「記録の書き換え」に当てる
+  1. 基準の値: マージされた head は `repos/hatai/Pelway/pulls/<M>` の `head.sha`（40 桁）、マージ時刻は `merged_at`。受理された投入の投入者と投入時刻は、`trunk-io[bot]`（`user.type` が `Bot`）のコメントの `Submitted by <表示名> (`@<login>`) at <時刻>` から読む。このコメントは Trunk が状態の更新のたびに編集し、書き込み権限を持つほかの名義も編集できるため、GraphQL の `userContentEdits`（コメントの `node_id` で引く）で編集履歴を全件読み、編集者が `trunk-io`（`Bot`）か `hatai`（`User`）だけのときに限って投入者と投入時刻を使う。ほかの編集者がいる、編集者を読めない編集がある、または全件を読めないときは報告する
+  2. マージにつながった投入: 投入時刻に PR の head がマージされた head だったことを、ブランチの更新履歴で確かめる。履歴は `repos/hatai/Pelway/activity?ref=refs/heads/<PR の head.ref>`（`--paginate`）で読み、`timestamp` の順に並べる（ブランチが消えた後も読める）。投入時刻より前の最後の更新の `after` がマージされた head で、投入時刻からマージ時刻までに head を変える更新（`push`・`force_push`・ブランチの作成と削除）が無いときだけ、投入時の head がマージされたと数える。投入の後に head が動いたとき、投入時刻と同じ秒の更新があるとき、隣り合う更新の `before` と `after` がつながらないとき、履歴を読めないときは、投入者によらず報告する。`verify` の実行の時刻は、別の PR や前の head での実行がありうるため、head の証拠にしない。そのうえで、投入者に応じた証跡を確かめる
+     - 投入者が `pelway-dev[bot]`（ケース A）: マージされた head が PR に来た時刻（上の最後の更新の `timestamp`）から投入時刻までを照合の期間とし、次をすべて満たすときだけ、その投入を指揮役の投入と数える。コメントの時刻の順だけで、受理された投入を決めない
+       - 期間に作られた `/trunk merge` コメントが、作成者を問わずちょうど 1 件で、`pelway-dev[bot]` のものである。2 件以上あれば、どれが受理されたかを決められないので報告する
+       - そのコメントの PR 番号・head・コメントの ID の組が指揮役の巡回記録にあり、その直前に、マージされた head と同じ SHA の `[trunk-merge-request]`（`pelway-dev[bot]` のコメント）がある
+       - 期間に作られた `pelway-dev[bot]` のコメントに、編集されたもの（冒頭の定義）が無く、期間の始まりからマージ後の照合の時点までに、PR のコメントの削除（GraphQL の `timelineItems(itemTypes: [COMMENT_DELETED_EVENT])`）が無い。あれば、受理された投入の証跡が書き換えられた・消された場合と区別できないので報告する
+     - 投入者が `hatai`（ケース B と、hatai が自分の判断で投入したとき）: 上の 1 の編集履歴の確かめと、上の head の確かめを通っていれば、hatai 本人の投入と数える。`/trunk merge` コメントか、チェックボックスかは問わず、投入した旨のコメントも求めない
+     - 投入者がそれ以外、または読み取れない: 報告する
+  3. 条件がそろっていた時刻: 「キューに投入する条件」の証跡は、照合の時点に存在するかではなく、投入時刻までにそろい、マージ時刻まで有効だったかで判定する。投入時刻とマージ時刻のそれぞれについて、その時刻までの記録だけで状態を組み立て直し、両方で条件を満たすことを確かめる。どちらかの状態を組み立て直せないときは、確かめられないものとして報告する。GitHub の時刻は秒単位なので、下の記録（レビューの投稿、dismiss、`[review-invalid]` とその解消、試行の開始、ジョブの完了、QA のコメント）の時刻が投入時刻またはマージ時刻と同じ秒で、どちらが先かによって判定が変わるときも、組み立て直せないものとして扱う。組み立て直せないものは「証跡を読めないとき」に当たり、hatai 本人の投入でも報告する
+     - 記録の書き換え（3 と 4 の前提）: コメントの書き込み権限を持つ名義は、ほかの名義のコメントも編集・削除でき、条件が欠けたことを示す記録を書式ごと消すことも、条件がそろっていた証跡（QA 合格、`[review-invalid-resolved]` など）を後から数えられない形に変えることもできる。このため、判定に使う記録を残す名義（`pelway-dev[bot]`・`pelway-review[bot]`・`pelway-qa[bot]`・`hatai`）のコメントとレビューの全件を、本文の書式や未編集の条件で候補を絞る前に、作られた時期によらず確かめる。これらの名義のコメントに編集されたもの（冒頭の定義）がある、これらの名義のレビューに編集されたもの（GraphQL の `reviews` の `lastEditedAt` に値があるもの）がある、または照合の時点までに PR のコメントの削除（GraphQL の `COMMENT_DELETED_EVENT`）があるときは、3 と 4 の状態を組み立て直せないものとして扱い、hatai 本人の投入でも報告する。「条件が欠けていた」と巡回記録に残すだけで終えない
+     - Approve（codex 担当のものを含む）: その時刻までに投稿されたレビューから、その時刻までに dismiss されたものを除き、残りに `references/approve.md` の「有効な Approve」の定義（最新の有効な判定、`[review-invalid]` の記録とその解消を含む）を当てる。記録と解消も、その時刻までのものだけを使う。dismiss は、PR の timeline（`repos/hatai/Pelway/issues/<M>/timeline`）の `review_dismissed` の `dismissed_review.review_id` と `created_at` で、レビューごとに対応させ、dismiss の前の判定は同じ記録の `dismissed_review.state` で読む。投入の時点で有効だった Request changes は、後で dismiss されていても、投入の時点では有効として扱う
+     - 必須チェック（`mise run verify` と `pr-size`）: 対象 PR の実行だけを `repos/hatai/Pelway/actions/workflows/verify.yml/runs?head_sha=<head>&event=pull_request&branch=<PR の head.ref>` で読み、`head_repository.full_name` が `hatai/Pelway` のものに限る。実行の `pull_requests` は空のことがあり、同じブランチと SHA で作り直した PR の実行も同じ検索に載るため、`repos/hatai/Pelway/pulls?state=all&head=hatai:<PR の head.ref>` が返す PR が対象 PR の 1 件だけのときに限って、対象 PR の実行と数える。2 件以上なら「照合不能」とする。その時刻までに始まった試行（`actions/runs/<ID>/attempts/<n>` の `run_started_at`）のうち最新のものについて、2 つのジョブ（同じ試行の `/jobs`）がその時刻までに完了し、どちらも `success` であること。失敗したジョブだけをやり直したときも、やり直さなかったジョブは元の時刻と結果のまま最新の試行の `/jobs` に載るので、前の試行は見ない。`skipped` は通過に数えない。最新の試行が実行中なら前の成功を使わず「実行中」、成功以外で終わっていれば「失敗」、実行を特定できなければ「照合不能」と書き分けて、条件が欠けたものとして扱う（「照合不能」は証跡を読めないときに当たる）
+     - QA 合格: `docs/agents/qa-checklist.md` の「合格として数えるもの」を満たし、`sha:` がマージされた head と一致し、`created_at` が投入時刻より前。QA を省ける軽の PR では、合格コメントの代わりに「変更の段階」の QA を省ける条件を、マージされた head と、投入時刻とマージ時刻のそれぞれで有効な Approve のすべての本文で確かめる
+  4. admin マージの対象（上の 3 つ）に当たらなかったこと
+  - hatai 本人の投入の扱い: 1 と 2 を通った hatai 本人の投入では、3 と 4 の条件が欠けていても手順違反として報告せず、`hatai の投入` として、PR 番号・head・欠けていた条件を巡回記録に残す。欠けた条件を満たしたことにはしない。2 の head の確かめで外れたとき（hatai の投入の後に push された変更がマージされたときを含む）と、証跡を読めないときは、hatai 本人の投入でも報告する。この扱いは照合の結果の分け方だけを決めるもので、「キューに投入する条件」と、指揮役が投入するときの照合は変えない
 - 新しい push や Draft への戻しがあったら、または主 PR に未解消の `[review-invalid]` の記録か `needs-human` が付いたら、投入の条件が崩れたものとして hatai に報告する。`/trunk cancel` で取り消せるかは未決のため、指揮役は自分では取り消さない。条件が再び揃ったら（Approve と QA のやり直しを含む）投入し直す
 - main への追いつき方・競合時の通知・`/trunk cancel` の効果はこのリポジトリでは未確認である。未確認の動作を実測済みのように扱わない。Trunk の動作の公式文書: https://docs.trunk.io/merge-queue/using-the-queue/reference.md 、https://docs.trunk.io/merge-queue/getting-started.md 、https://docs.trunk.io/merge-queue/administration/advanced-settings.md
 - Trunk が競合や必須チェックで進めないまま PR が長時間 open のときは、実装担当に main の取り込みと衝突解消を頼み、hatai にも報告する。解消後のレビューと QA は「main の取り込みのあとの確認」の範囲で行う
