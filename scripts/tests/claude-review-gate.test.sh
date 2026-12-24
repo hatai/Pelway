@@ -7,7 +7,7 @@
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-SKILL="$ROOT/.agents/skills/command-team/SKILL.md"
+SKILL="$ROOT/.agents/skills/command-team/references/review.md"
 DOC="$ROOT/docs/dev-environment.md"
 failures=()
 

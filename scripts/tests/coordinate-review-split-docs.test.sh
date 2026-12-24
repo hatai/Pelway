@@ -76,11 +76,14 @@ check implement_reference_results .agents/skills/implement-issue/references/resu
   'skill `coordinate-review` の「反論と撤回の共通形式」' \
   'skill `coordinate-review` の「レビュー委託の形式」に定める読み方'
 check command_reference .agents/skills/command-team/SKILL.md \
-  'レビューを `delegate_task` で委託するとき（実装担当の手順 8、指揮役が実装担当の代わりに委託するとき。' \
-  '呼び出し形式、レビュー専用インスタンスの照合、開始時の設定チェック、委託・遅延実行タスクの陳腐化ガード、委託先の worktree に手順書が無いときの取得、委託記録と `run=` の対応付けを skill `coordinate-review` に従って行う' \
-  '「実行の報告」の照合を通るものだけを数え' \
-  '開始時の設定チェックに失敗したレビュー' \
   '立て直さず、人間に知らせる'
+check command_reference_approve .agents/skills/command-team/references/approve.md \
+  '開始時の設定チェックに失敗したレビュー'
+check command_reference_merge .agents/skills/command-team/references/merge.md \
+  '「実行の報告」の照合を通るものだけを数え'
+check command_reference_review .agents/skills/command-team/references/review.md \
+  'レビューを `delegate_task` で委託するとき（実装担当の手順 8、指揮役が実装担当の代わりに委託するとき。' \
+  '呼び出し形式、レビュー専用インスタンスの照合、開始時の設定チェック、委託・遅延実行タスクの陳腐化ガード、委託先の worktree に手順書が無いときの取得、委託記録と `run=` の対応付けを skill `coordinate-review` に従って行う'
 check sampling_redelegation_overlap docs/agents/command-team-details.md \
   '再委託時に新たに重なったときも再委託せず、`sampling: skipped reason=no-independent-reviewer head=<再委託をやめた対象 SHA>` を記録する'
 check review_reference .agents/skills/review-pr/references/re-review.md \
@@ -100,6 +103,9 @@ check implement_stop_conditions .agents/skills/implement-issue/SKILL.md \
   '`target.providerInstanceId` に書くレビュー専用インスタンスの実値が main の承認済みの版の `agent-team.policy.toml` の `[agents.<担当>].review_instance` と一致しないとき、または汎用インスタンスを指定しようとしていると気づいたときは委託しない' \
   'main の最新の版の `docs/dev-environment.md` を読めないとき、読んだ `review_instance` が同文書の名指すインスタンスと一致しないときは、skill `coordinate-review` の「レビュー委託の形式」のとおり委託を止める'
 check command_stop_conditions .agents/skills/command-team/SKILL.md \
+  '| 手順書をどちらの版でも取得できない | 推測で補わず、取得できなかったパスとエラーを返答に書いて止まる |' \
+  'レビュー専用インスタンスの実値が一致しない | 委託・起動しない |'
+check command_stop_conditions_review .agents/skills/command-team/references/review.md \
   '手順書をどちらの版でも取得できなければ、推測で補わず、取得できなかったパスとエラーを返答に書いて止まる' \
   'レビュー専用インスタンスの実値が一致しなければ、委託・起動しない'
 
@@ -108,6 +114,10 @@ check_absent implement_delegation_json .agents/skills/implement-issue/SKILL.md \
 check_absent implement_delegation_json_references .agents/skills/implement-issue/references/review.md \
   '"providerInstanceId": "codex_review"'
 check_absent command_delegation_json .agents/skills/command-team/SKILL.md \
+  '"providerInstanceId": "codex_review"'
+check_absent command_delegation_json_review .agents/skills/command-team/references/review.md \
+  '"providerInstanceId": "codex_review"'
+check_absent command_delegation_json_threads .agents/skills/command-team/references/threads.md \
   '"providerInstanceId": "codex_review"'
 check_absent review_rebuttal_protocol .agents/skills/review-pr/SKILL.md \
   '対象になるのは、その指摘を出したレビューより後に投稿されたもの'

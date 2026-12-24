@@ -61,7 +61,8 @@ check spec_no_exception docs/superpowers/specs/agent-team.md \
 check command_team_no_exception .agents/skills/command-team/SKILL.md \
   'pr-size の上限超過は例外を設けず必ず分割する' \
   'split-plan の採否は hatai が決める' \
-  '指揮役は単独では承認しない' \
+  '指揮役は単独では承認しない'
+check command_team_no_exception_merge .agents/skills/command-team/references/merge.md \
   '実装担当は上限超過の差分を push せずに止まる'
 check review_no_exception .agents/skills/review-pr/SKILL.md \
   'pr-size の fail は常に fail として扱う'

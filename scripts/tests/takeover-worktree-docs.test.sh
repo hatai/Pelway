@@ -18,7 +18,7 @@ check() {
   done
 }
 
-CT=.agents/skills/command-team/SKILL.md
+CT_REF=.agents/skills/command-team/references/handling.md
 II_REF=.agents/skills/implement-issue/references
 RB=docs/agents/grokbot-runbook.md
 
@@ -63,7 +63,7 @@ check implement_issue_pointer "$II_REF/results.md" \
 check implement_issue_push_pointer "$II_REF/push.md" \
   'HEAD:<PRブランチ>'
 
-check command_team_pointer "$CT" \
+check command_team_pointer "$CT_REF" \
   '既存の PR ブランチを引き継ぐ'
 
 if ((${#failures[@]})); then

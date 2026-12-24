@@ -23,15 +23,19 @@ check() {
 
 # round 4 到達は現在のラウンド数と分け、履歴の最大値で記録する。
 check round4_record_command_team .agents/skills/command-team/SKILL.md \
-  'round 4 以降に達したかは、現在のラウンド数ではなく、連続したラウンドサマリーの履歴に残る最大の `<R>` で判定する' \
+  '| round 4 以降のレビューでセキュリティ領域の must-fix が出た | ラウンドサマリーを残して止め、hatai の判断に戻す。' \
+  '| ラウンドサマリーの履歴から round を確かめられない | 投入せず `needs-human` で人間に確かめる |'
+check round4_record_command_team_merge .agents/skills/command-team/references/merge.md \
   '実装担当の終わりの報告のラウンド数ではなく、ラウンドサマリーの履歴で確かめる' \
   '初回の投入と再投入の前に' \
   'REST の `user.login` が `pelway-dev[bot]` で `user.type` が `Bot`' \
   '`created_at` と `updated_at` が同じ（未編集の）コメント' \
   '1 行目が `### review round <R>` のものを履歴として' \
+  '確かめられないとき、または未編集のラウンドサマリーが 1 件も無いときは、キューに投入せずに `needs-human` で人間に確かめる'
+check round4_record_command_team_rounds .agents/skills/command-team/references/rounds.md \
+  'round 4 以降に達したかは、現在のラウンド数ではなく、連続したラウンドサマリーの履歴に残る最大の `<R>` で判定する' \
   '最大が 4 以上なら、後で 1 から数え直しても round 4 以降に達した PR のままとする' \
   '履歴を読めない・編集されたサマリーがある・番号の欠けがあるときは round 数を確かめられないので、キュー投入の対象外と判断せず `needs-human` で人間に確かめる' \
-  '確かめられないとき、または未編集のラウンドサマリーが 1 件も無いときは、キューに投入せずに `needs-human` で人間に確かめる' \
   'round 4 以降のレビューでセキュリティ領域（上のリスト）の must-fix が出たら、そのラウンドのサマリーを PR に残してから止めて'
 
 # 実装担当のいない PR でも、指揮役が同じ記録を残す。
@@ -52,9 +56,9 @@ check round_summary_record_coordinate .agents/skills/coordinate-review/SKILL.md 
 # 「ラウンドの数え方」の正本は skill command-team「レビューのラウンド」。ほかの節は同じ head・main の取り込み・
 # 数え直し・履歴の連続と round 4 到達の判定を言い直さず、正本の節を示す参照にする（Issue #926）。
 # いずれも文言の存在確認で、意味はレビューで引用を読んで判定する。
-check round_count_ref_command_team_merge .agents/skills/command-team/SKILL.md \
+check round_count_ref_command_team_merge .agents/skills/command-team/references/merge.md \
   'round 4 以降に達していないことを「レビューのラウンド」の判定で確かめる（round 4 以降に達したかの条件と、履歴から確かめられないときの条件は、その節が正本）'
-check round_count_same_head_rebuttal .agents/skills/command-team/SKILL.md \
+check round_count_same_head_rebuttal .agents/skills/command-team/references/rounds.md \
   'ただし、反論だけで直すものが無い round（skill `implement-issue` の手順 9「Request changes のとき」）では' \
   '`[rebuttal]` の反論コメントを残して同じ head のレビューを再委託したとき' \
   'その再委託のレビューは新しいラウンドに数える'
