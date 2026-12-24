@@ -33,14 +33,18 @@ check implement_stop_row .agents/skills/implement-issue/SKILL.md \
   'push せずに止まる' \
   '手元の head の SHA' \
   '`git diff --stat origin/main...HEAD` の出力'
-check implement_step6 .agents/skills/implement-issue/SKILL.md \
+check implement_step6 .agents/skills/implement-issue/references/push.md \
   '上限を超えたときは push しない' \
   '`scripts/agent-gh-pr-size-gate` は上限超過の push を常に止める'
 check_absent implement_no_consult_push .agents/skills/implement-issue/SKILL.md \
   '相談のため'
+check_absent implement_no_consult_push_references .agents/skills/implement-issue/references/push.md \
+  '相談のため'
 check_absent implement_no_consult_push_details docs/agents/implement-issue-details.md \
   '相談のため'
 check_absent implement_no_exception_resume .agents/skills/implement-issue/SKILL.md \
+  'hatai が例外を認めたあとに再開するときは'
+check_absent implement_no_exception_resume_references .agents/skills/implement-issue/references/push.md \
   'hatai が例外を認めたあとに再開するときは'
 check_absent details_no_exception_resume docs/agents/implement-issue-details.md \
   '例外が認められたあとに再開するときは'
@@ -57,7 +61,8 @@ check spec_no_exception docs/superpowers/specs/agent-team.md \
 check command_team_no_exception .agents/skills/command-team/SKILL.md \
   'pr-size の上限超過は例外を設けず必ず分割する' \
   'split-plan の採否は hatai が決める' \
-  '指揮役は単独では承認しない' \
+  '指揮役は単独では承認しない'
+check command_team_no_exception_merge .agents/skills/command-team/references/merge.md \
   '実装担当は上限超過の差分を push せずに止まる'
 check review_no_exception .agents/skills/review-pr/SKILL.md \
   'pr-size の fail は常に fail として扱う'

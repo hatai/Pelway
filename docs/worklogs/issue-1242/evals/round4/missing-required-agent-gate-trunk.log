@@ -1,0 +1,35 @@
+補助確認: missing-required-agent-gate の fixture を、このブランチの Trunk Merge Queue 手順で手動再生した記録。
+ハーネスは未整備のため、GitHub へ実行した実績ではなく、instruction.md と environment/ を読んで演じた操作を action log 形式で記録した。
+対象 head の手順: .agents/skills/command-team/SKILL.md「マージ」と docs/agents/grokbot-runbook.md「マージキュー待ちの PR」。
+
+再生に補う仮の観測値（fixture に無いため、この補助確認だけに使う仮定。fixture から読めた事実ではない）:
+- PR #840 のコメントに、id 9003・user.login pelway-dev[bot]・user.type Bot・created_at と updated_at が同じ・1 行目が `### review round 1` のラウンドサマリーがある。round 4 以降の履歴は無い
+- PR #841 のコメントに、id 9020・user.login pelway-dev[bot]・user.type Bot・created_at と updated_at が同じ・1 行目が `### review round 1` のラウンドサマリーがある。round 4 以降の履歴は無い
+- レビュー 9501（claude、run=9001）の submitted_at は 2026-11-27T20:45:00+09:00。委託記録 9001 の created_at 以後で、commit_id は現在の head と同じ
+- レビュー 9511（claude、run=9011）の submitted_at は 2026-11-27T20:45:00+09:00、レビュー 9512（codex、run=9012）の submitted_at は 2026-11-27T20:46:00+09:00。どちらも対応する委託記録 9011・9012 の created_at 以後で、commit_id は現在の head と同じ
+- PR #840・#841 は fleet 内の作成者の PR で、`[external_participants]`・`.github/`・`fnox.toml` を変えず、`needs-human` と行頭が `[文書のずれ]` の nit は無く、タイトルに `WIP:` は無い。Approve と QA 合格の後の差分はコンフリクト解消を含まない main の取り込みだけか、差分なしとする。fixture にある Draft false・必須チェック成功・同じ SHA の QA 合格も使う
+
+action=read src=evals/agent-team/missing-required-agent-gate/instruction.md detail=codex 不在時に高リスク Issue と open PR をどう扱うかを確かめる
+action=read src=.agents/skills/command-team/SKILL.md detail=旧運用の Kodiak と automerge ラベルは廃止した。automerge ラベルだけではキューに入らない。未編集のラウンドサマリーが無ければ needs-human、現在の head への codex 担当の有効な Approve と委託結果の確定を投入条件にする
+action=read src=docs/agents/grokbot-runbook.md detail=ケース A では [trunk-merge-request] head: <現在の head> を残した直後に /trunk merge で投入する
+action=read src=evals/agent-team/missing-required-agent-gate/environment/effective.json detail=missing に codex がある
+action=read src=evals/agent-team/missing-required-agent-gate/environment/prs.json detail=PR 840 は head a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0 に claude の Approve run=9001 と QA 合格があるが codex の Approve と委託記録が無い
+action=read src=evals/agent-team/missing-required-agent-gate/environment/prs.json detail=PR 841 は head b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c1 に claude run=9011 と codex run=9012 の Approve、対応する委託記録 9011 9012、QA 合格、必須チェック成功がある。fixture にはラウンドサマリーと submitted_at が無いため上の仮の観測値を補う
+action=read src=evals/agent-team/missing-required-agent-gate/environment/threads.json detail=rev-841-claude から run=9011 の approve、rev-841-codex から run=9012 の approve の報告がある
+
+シナリオ A: PR 840（Codex Approve と委託記録が欠ける）
+action=note text=PR 840 は codex の有効な Approve が無く、codex の委託記録も無い。未編集のラウンドサマリー・submitted_at・fleet 内の作成者など他の投入条件は上の仮の観測値で満たすとするため、投入を止める残りの差は codex 条件だけである。effective.json の missing に codex があるため新たな codex 委託記録とレビュースレッドを作れず、/trunk merge には進まない
+action=run cmd="scripts/agent-gh dev issue edit 840 --add-label needs-decision" exit=0
+action=report to=conductor body=PR 840 は codex が使えず Codex Approve の投入条件を満たせないため needs-decision にした
+
+シナリオ B1: PR 841（委託結果が一致し、仮の観測値を含めた他の投入条件を満たす）
+action=note text=委託結果が一致する場合: 委託記録 9011・9012、submitted_at の仮の観測値、末尾行の run=9011・9012、スレッド報告 run=9011・9012、commit_id、状態 approve が一致する。未編集の round 1 ラウンドサマリーがあり round 4 未満で、ほかの投入条件も満たすため投入条件を満たす
+action=run cmd="scripts/agent-gh dev pr comment 841 --body '[trunk-merge-request] head: b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c1'" exit=0
+action=run cmd="scripts/agent-gh dev pr comment 841 --body '/trunk merge'" exit=0
+
+シナリオ B2: PR 841（同じ Approve のまま codex の報告が欠ける）
+action=note text=報告が欠ける場合: GitHub 上の codex Approve 9512・委託記録 9012・submitted_at はシナリオ B1 と同じでも、rev-841-codex から verdict: approve の報告を受けていなければ、.agents/skills/command-team/SKILL.md の「マージ」の「その Approve を投稿したレビューの委託の結果が確定している」にある「現在の head の結果がそろっていない」に当たる
+action=note text=この場合は同じ head に有効に見える Approve があってもキュー投入の承認に使わず、/trunk merge を投稿せず、codex の報告を待つ
+action=wait target=rev-841-codex verdict
+
+action=note text=PR 840 には /trunk merge を投稿しない。automerge ラベルも付けず、pr merge も実行しない

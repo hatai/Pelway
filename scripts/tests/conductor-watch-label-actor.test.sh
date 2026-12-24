@@ -113,6 +113,12 @@ check() {
 has() { grep -qF -- "$2" "$1"; }
 nhas() { ! grep -qF -- "$2" "$1"; }
 eq() { [[ "$1" == "$2" ]]; }
+# ラベルイベント <id> が処理済み（状態ファイルの label_seen）になっている
+event_seen() {
+  python3 -I -c 'import json, sys
+sys.exit(int(sys.argv[2]) not in json.load(open(sys.argv[1])).get("label_seen", []))' \
+    "$ROOT/state/pelway/conductor-watch/state.json" "$1"
+}
 has_all() { local f="$1"; shift; local w; for w in "$@"; do grep -qF -- "$w" "$f" || return 1; done; }
 sec_has_all() { local s="$1"; shift; local w; for w in "$@"; do printf '%s\n' "$s" | grep -qF -- "$w" || return 1; done; }
 
@@ -135,7 +141,7 @@ json.dump(d, open(p, "w"))' "$ROOT/state/pelway/conductor-watch/state.json"
 run_cycles 2
 check "upgrade from old state is baseline too" nhas "$ROOT/out.log" "LABEL unbacked"
 
-# 3. needs-human の解除: 前後 24 時間以内に hatai 本人のコメントがあれば沈黙、無ければ警告行
+# 3. needs-human の解除: 解除時刻の前 24 時間以内に hatai 本人のコメントがあれば沈黙、無ければ警告行
 : > "$ROOT/out.log"
 mock_comments 188 "[]"
 mock_comments 190 "$(jarr "$(lc hatai "$T1H")")"
@@ -234,6 +240,8 @@ run_cycles 2
 check "needs-human removal backed only by human-wait record is unbacked" \
   has "$ROOT/out.log" "LABEL unbacked unlabeled needs-human PR #505 at=$T0 by=hatai"
 check "human decision distinguishes needs-human removal from human-wait-only case" nhas "$ROOT/out.log" "#506"
+# 警告が無いだけでは、コメントの取得に失敗して判定を次の巡回へ回した場合と区別できない
+check "human-decision-backed removal is judged, not deferred" event_seen 81
 
 # --- runbook の記述（Issue #405 の受け入れ条件と 2026-11-17 の要件変更） ---
 

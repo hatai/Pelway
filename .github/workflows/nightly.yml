@@ -85,15 +85,15 @@ jobs:
 
       # verify.yml と同じ導入（mise 公式 Action・キャッシュなし・--locked）。
       - name: Setup mise (official action)
-        uses: jdx/mise-action@v5.6.2
+        uses: jdx/mise-action@v5.7.0
         with:
-          version: v2026.12.15
+          version: v2026.12.16
           install: true
           install_args: --locked
           cache: false
 
       - name: Assert mise version
-        run: bash scripts/assert-mise-version.sh 2026.12.15
+        run: bash scripts/assert-mise-version.sh 2026.12.16
 
       - name: Trust project config
         run: mise trust
@@ -167,15 +167,15 @@ jobs:
           sudo DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=5 install -y --no-install-recommends libfontconfig1-dev
 
       - name: Setup mise (official action)
-        uses: jdx/mise-action@v5.6.2
+        uses: jdx/mise-action@v5.7.0
         with:
-          version: v2026.12.15
+          version: v2026.12.16
           install: true
           install_args: --locked
           cache: false
 
       - name: Assert mise version
-        run: bash scripts/assert-mise-version.sh 2026.12.15
+        run: bash scripts/assert-mise-version.sh 2026.12.16
 
       - name: Trust project config
         run: mise trust
@@ -222,15 +222,15 @@ jobs:
           persist-credentials: false
 
       - name: Setup mise (official action)
-        uses: jdx/mise-action@v5.6.2
+        uses: jdx/mise-action@v5.7.0
         with:
-          version: v2026.12.15
+          version: v2026.12.16
           install: true
           install_args: --locked
           cache: false
 
       - name: Assert mise version
-        run: bash scripts/assert-mise-version.sh 2026.12.15
+        run: bash scripts/assert-mise-version.sh 2026.12.16
 
       - name: Trust project config
         run: mise trust

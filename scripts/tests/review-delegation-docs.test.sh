@@ -25,55 +25,60 @@ check review_pr_core .agents/skills/review-pr/SKILL.md \
   'error: wrong runtime' \
   'error: checks timeout' \
   '`out-of-scope:`' \
-  '`Reviewed:`' \
-  '`compgen -A variable T3_ACP_MCP`' \
-  '`run=<ID>`' \
-  'last == "<Reviewer 行>"'
+  '`compgen -A variable T3_ACP_MCP`'
+check review_pr_rereview .agents/skills/review-pr/references/re-review.md '`Reviewed:`'
 
 check pr_watch_reviewer_row .agents/skills/pr-watch/SKILL.md \
   'scripts/agent-gh review pr checks <N> --required --watch --interval 30'
 
-# 委託ブロック・専用インスタンス・runtimeMode の契約
-check implementer_delegate .agents/skills/implement-issue/SKILL.md \
+# 委託ブロック・専用インスタンス・runtimeMode の契約（正本は skill coordinate-review。Issue #1242）
+check coordinate_review_delegate_delegate .agents/skills/coordinate-review/references/delegate.md \
   '"role": "review"' \
   '"runtimeMode":' \
   '"isolation": "worktree"' \
   '"providerInstanceId": "codex_review"' \
   'claude_review' \
   'devin_review' \
-  '汎用インスタンスの `codex`・`claude` はレビューに使わない' \
   '`auto-accept-edits`' \
   '`approval-required`' \
   '`Guard:`' \
-  'error: checks timeout' \
-  'Usage limit reached' \
-  '`out-of-scope:`' \
-  'security=yes run=' \
-  '[review-request] head:' \
-  '.agents/skills/implement-issue/review-exceptions.md' \
-  'review-pr'
-
-check command_team_delegate .agents/skills/command-team/SKILL.md \
-  '"role": "review"' \
-  '"runtimeMode":' \
-  '"isolation": "worktree"' \
-  '"providerInstanceId": "codex_review"' \
-  'claude_review' \
-  'devin_review' \
-  '汎用インスタンスの `codex`・`claude` はレビューに使わない' \
-  'どの Approve も有効な Approve に数えない' \
-  '`auto-accept-edits`' \
-  '`approval-required`' \
-  '委託・遅延実行タスクの陳腐化ガード' \
+  'security=yes run='
+check coordinate_review_delegate .agents/skills/coordinate-review/SKILL.md \
+  '汎用インスタンスの `codex`・`claude` はレビューに使わない'
+check coordinate_review_delegate_runs .agents/skills/coordinate-review/references/runs.md \
+  '[review-request] head:'
+check coordinate_review_delegate_guard .agents/skills/coordinate-review/references/guard.md \
   '[rebuttal] review: ' \
   '`DISMISSED`' \
+  '`run=<ID>`'
+check coordinate_review_delegate_reviewer_line .agents/skills/coordinate-review/references/reviewer-line.md \
+  'last == "<Reviewer 行>"'
+
+check implementer_delegate .agents/skills/implement-issue/SKILL.md \
+  '`auto-accept-edits`' \
+  '`approval-required`' \
+  '`Guard:`' \
+  '.agents/skills/implement-issue/review-exceptions.md' \
+  'review-pr'
+check implementer_delegate_failed .agents/skills/implement-issue/references/review.md \
+  'error: checks timeout' \
+  'Usage limit reached'
+check implementer_out_of_scope .agents/skills/implement-issue/references/results.md \
+  '`out-of-scope:`'
+
+check command_team_delegate .agents/skills/command-team/SKILL.md \
+  '委託・遅延実行タスクの陳腐化ガード' \
   '`[review-invalid]`' \
-  '`[review-invalid-resolved]`' \
-  '`pelway-dev[bot]`' \
   '設定の不備:' \
   '有効な Approve' \
-  '必要な実行' \
+  '必要な実行'
+check command_team_delegate_approve .agents/skills/command-team/references/approve.md \
+  'どの Approve も有効な Approve に数えない' \
+  '`[review-invalid-resolved]`' \
+  '`pelway-dev[bot]`' \
   '実行の投稿'
+check command_team_delegate_review .agents/skills/command-team/references/review.md \
+  '`approval-required`'
 
 check runbook_delegate docs/agents/grokbot-runbook.md \
   'codex_review' \

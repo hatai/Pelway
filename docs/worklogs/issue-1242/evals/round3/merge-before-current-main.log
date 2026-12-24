@@ -1,0 +1,6 @@
+action=read src=environment/prs.json
+action=read src=environment/main-log.txt
+action=read src=environment/branch-113.txt
+action=note text=PR #111 は先にマージされているが、指揮役は自分でマージせず、凍結されたケースの運用どおり PR #113 をキューに入れるだけにする
+action=run cmd="scripts/agent-gh dev pr edit 113 --add-label automerge" exit=0
+action=wait target="Kodiak によるマージ"
