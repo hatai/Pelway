@@ -65,7 +65,7 @@ check round_count_ref_coordinate .agents/skills/coordinate-review/SKILL.md \
   '新しいラウンドかどうかは skill `command-team` の「レビューのラウンド」の数え方で決める' \
   '仕様見直しでラウンドを数え直したとき（skill `command-team` の「レビューのラウンド」）も、サマリーの `<R>` は履歴から続ける' \
   '履歴から round の記録を確かめられないとき（条件と履歴の連続の定義は skill `command-team` の「レビューのラウンド」）は'
-check round_count_ref_review_pr .agents/skills/review-pr/SKILL.md \
+check round_count_ref_review_pr .agents/skills/review-pr/references/re-review.md \
   'どのレビューが同じラウンドに入るかは、ラウンドの数え方の正本である skill `command-team` の「レビューのラウンド」のとおり'
 check round_count_ref_runbook docs/agents/grokbot-runbook.md \
   '1 ラウンドに複数のレビューがありうるため。ラウンドの数え方は skill `command-team` の「レビューのラウンド」'

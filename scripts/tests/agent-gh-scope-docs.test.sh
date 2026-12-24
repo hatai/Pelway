@@ -76,6 +76,8 @@ check external_pr_flow .agents/skills/command-team/SKILL.md \
   '`ready-for-agent`'
 
 check review_pr_external_participants .agents/skills/review-pr/SKILL.md \
+  'error: external-pr-scope invalid'
+check review_pr_external_participants .agents/skills/review-pr/references/basis.md \
   'external-pr-scope' \
   '<!-- external-participants-add login=<その login> list=<collaborators|platform_identities> -->' \
   '`ready-for-agent`' \

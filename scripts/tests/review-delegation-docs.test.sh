@@ -25,8 +25,8 @@ check review_pr_core .agents/skills/review-pr/SKILL.md \
   'error: wrong runtime' \
   'error: checks timeout' \
   '`out-of-scope:`' \
-  '`Reviewed:`' \
   '`compgen -A variable T3_ACP_MCP`'
+check review_pr_rereview .agents/skills/review-pr/references/re-review.md '`Reviewed:`'
 
 check pr_watch_reviewer_row .agents/skills/pr-watch/SKILL.md \
   'scripts/agent-gh review pr checks <N> --required --watch --interval 30'
