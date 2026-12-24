@@ -8,6 +8,7 @@ skill `implement-issue` の手順 7 の Draft PR を作る前と、手順 10 の
 | レビューの報告だけで GitHub を確かめずに進む | 報告は `pr view --json reviews` の実状態と突き合わせてから進む |
 | approve 報告だけで head を確かめずに `pr ready` する | approve は対象コミットが現在の head と一致し `reviewDecision` が APPROVED のときだけ有効。向いていなければ手順 8 で再委託する |
 | レビューの nit まで先回りして直す | 修正依頼に書かれた must-fix と、`[文書のずれ]` の印の nit だけ直す。ほかの nit は指示があったときだけ |
+| 未署名コミットを理由に Ready 化やレビューの再委託を止める | 未署名コミットの既定の扱いは skill `command-team` の「マージ」が正本。そこで hatai の判断に戻すと定めるものだけを止まる条件とし、既定で進められる未署名コミットを理由に Ready 化やレビューの再委託を止めない |
 | テストを実行せずに「TDD で実装した」と書く | 失敗した出力と成功した出力を両方貼る |
 | 修正のたびに新しいブランチを作る | 同じブランチに積む |
 | 素の `gh pr create` を使う | `scripts/agent-gh dev pr create --draft` |

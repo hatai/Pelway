@@ -50,6 +50,7 @@ AI 開発チームの実装担当が、GitHub Issue 1 件を Draft PR 1 本に�
 | sandbox が操作を拒否した（worktree 外への書き込み・実行・ネットワークなど） | 止められた操作とコマンド、エラー文。抜け道（`systemd-run`・`nohup`・別のシェル等）は使わない |
 | `mise run verify` が `No space left on device` で失敗した | 失敗したコマンドとエラー文、`df -h ~/.t3/worktrees/Pelway` の出力 |
 | `scripts/agent-gh` の push 後の自動再署名が失敗した。直接再実行しない | `scripts/agent-gh` の終了コードと再署名失敗の stderr、対象 branch・head、App の認証を保った手動 retry の経路が無いこと |
+| skill `command-team` の「マージ」の「未署名コミットの既定の扱い」の照合で、現在の head に対象外または確認不能な未署名コミットがある。レビューの委託も Draft の解除もしない | コミットの SHA、GitHub の署名状態、作者・committer、見つからなかった記録 |
 | 委託したレビューが `failed` で、`error:` が `設定の不備:` で始まる（レビュー担当の環境の確認で外したツールが残っている。skill `review-pr` の「決まり」）。再委託しない | `error:` の行と、委託した担当。`review-exceptions.md` の「投稿後の `設定の不備:` の記録（無効記録）」で確かめた投稿の有無（投稿前と確認／記録を残した（記録の内容）／投稿を特定できず `review: unknown` で記録） |
 | 委託の結果を投稿に結び付けられない（手順 9: 報告を受けた実行の投稿が 0 件・2 件以上・状態の不一致のまま、または報告を待つ実行が無いのに、現在の head に報告を受けた実行の投稿でない `pelway-review[bot]` の `APPROVED`・`CHANGES_REQUESTED` の投稿（どの実行にも結び付かない投稿と、報告を確かめられない実行の投稿）が残る。PR にも `needs-human` を付ける） | 委託記録の ID と担当、見つかった投稿の id・`commit_id`・`state`・末尾行。報告を受けた実行の投稿でない投稿が残るときは、hatai にその投稿の dismiss を頼むこと（`review-exceptions.md` の「結び付かない投稿の取り消し」） |
 | 手順 8 の helper `required-checks` が、実行し直しても続けて 3（判定できない）を返した | 2 回の実行の標準エラー出力と、対象の PR 番号 |
@@ -116,11 +117,11 @@ scripts/agent-gh dev api /installation/repositories --jq '.repositories[].full_n
 
 `references/review.md` に従う。「委託しない差分」と、条件がそろわない分割・積み上げ PR は、委託せずに `waiting-conductor` で終える。担当が `保留中:` で回し先も無いとき（軽では codex の保留だけで当たる）は、委託せずに人間に知らせる。
 
-このステップで止まる条件: `effective` の JSON の `missing` に担当（codex）が入る。委託記録を残せないとき、またはその ID を読めないときは委託しない。`target.providerInstanceId` に書くレビュー専用インスタンスの実値が main の承認済みの版の `agent-team.policy.toml` の `[agents.<担当>].review_instance` と一致しないとき、または汎用インスタンスを指定しようとしていると気づいたときは委託しない。`effective` の実行が失敗したとき、main の最新の版の `docs/dev-environment.md` を読めないとき、読んだ `review_instance` が同文書の名指すインスタンスと一致しないときは、skill `coordinate-review` の「レビュー委託の形式」のとおり委託を止める。
+このステップで止まる条件: 未署名コミットの照合で対象外または確認不能、`effective` の JSON の `missing` に担当（codex）が入る。委託記録を残せないとき、またはその ID を読めないときは委託しない。`target.providerInstanceId` に書くレビュー専用インスタンスの実値が main の承認済みの版の `agent-team.policy.toml` の `[agents.<担当>].review_instance` と一致しないとき、または汎用インスタンスを指定しようとしていると気づいたときは委託しない。`effective` の実行が失敗したとき、main の最新の版の `docs/dev-environment.md` を読めないとき、読んだ `review_instance` が同文書の名指すインスタンスと一致しないときは、skill `coordinate-review` の「レビュー委託の形式」のとおり委託を止める。
 
 ### 9. レビュー結果を処理する
 
-`references/results.md` に従い、報告を GitHub の実状態と突き合わせてから、結果に当たる節（Request changes・反論・修正依頼・Approve・`failed`）へ進む。Draft の解除の直前にも `effective` を実行し、実行の失敗は不足なしとみなさず、`missing` に担当が入れば Draft を解除せずに止まる。
+`references/results.md` に従い、報告を GitHub の実状態と突き合わせてから、結果に当たる節（Request changes・反論・修正依頼・Approve・`failed`）へ進む。Draft の解除の直前にも、未署名コミットの照合と `effective` を実行し、実行の失敗は不足なしとみなさず、`missing` に担当が入れば Draft を解除せずに止まる。
 
 このステップで止まる条件（「止まる条件」の表の行）: `error:` が `設定の不備:` で始まる `failed`（再委託しない）、ラウンドの上限。hatai が「撤回」を `[rebuttal]` の形でない場所で答えたときも、直さずに再び止まる。
 

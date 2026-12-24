@@ -222,7 +222,7 @@ check cond6d_command_team_trunk_merge .agents/skills/command-team/SKILL.md \
   '出どころの検査は Issue #1100 の未決事項で今は無い' \
   'この検査が無い間も、ケース A を通常の経路とする' \
   'ケース A（`pelway-dev[bot]` が承認済み）' \
-  'ケース B（承認が外れた・投入が断られたときの予備）' \
+  'ケース B（承認が外れた・投入が断られたときの予備。Trunk が未署名コミットを理由に拒否した場合はこの予備に進まず' \
   '`[trunk-merge-request] head: <現在の head>` を残し' \
   'マージされた head に有効な Approve と必須チェックの通過と同じ SHA の QA 合格があり' \
   '同じ head の投入が指揮役の巡回記録にあるか' \

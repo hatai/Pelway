@@ -4,6 +4,8 @@
 
 | ID | 決定の中身 | 反映先（反映済みの手順書、または反映する Issue） |
 |---|---|---|
+| issue-1338-unsigned-commits | 未署名コミットを既定で許容するのは一部だけに限る。main の取り込みの merge コミットは issue-1377 の決定に従う。それ以外は再署名の失敗の記録があるものだけを許容し、記録の無い実装コミットや名義の食い違うコミットは hatai の判断に戻す。条件と照合の仕方は反映先だけに書く | `.agents/skills/command-team/SKILL.md`「マージ」の「未署名コミットの既定の扱い」 |
+| issue-1338-merge-admin-boundary | 未署名コミットを理由に admin マージの対象（3 つ）は広げない。既定で許容する未署名コミットがある PR もキュー経路を変えず、Trunk が拒否したときだけ止めて hatai に判断を戻す | `.agents/skills/command-team/SKILL.md`「マージ」 |
 | issue-1375 | レビューと QA の重さは変更の段階（軽・標準・重）で決め、軽の PR では QA を省ける。レビューのラウンドは軽 2・標準 3・重 6 を上限とし、上限で must-fix が残れば止まって hatai が判断する。force push・マージは、回数とは別に hatai が判断する。`.github/workflows/` の push は、`pelway-dev` に Workflows 権限が無いときだけ hatai が判断する。 | `AGENTS.md`、skill `command-team` の「変更の段階」「レビューのラウンド」「マージ」、skill `implement-issue` の手順 8・9、skill `review-pr` の手順 2・3 |
 | issue-1377 | main の取り込みだけで head が変わったときは、レビューと QA を変わったところに限って取り直し、ラウンドに数えない。main の取り込みの未署名の merge コミットは、記録も hatai への確認も無しで進める。実装者メモは終わりか停止のときの 1 回だけ残し、軽の PR が止まらずに終わるときは要らない。 | `AGENTS.md`、skill `command-team` の「main の取り込みのあとの確認」、skill `implement-issue` の手順 5・9、`docs/agents/qa-checklist.md` |
 | issue-806 | `mise run pr-size` が上限を超えたときは push せず、Issue に分割案・手元の head の SHA・`git diff --stat origin/main...HEAD` の出力を書いて止まる。pr-size の上限超過は例外を設けず必ず分割する。 | skill `implement-issue` の「止まる条件」の pr-size の行と手順 6「検査してコミットし、行数を確かめてから push する」 |

@@ -2,6 +2,10 @@
 
 skill `implement-issue` の手順 8で読む。「決まり」「止まる条件」「手順 N」「ターンの終わりの状態の行」は `SKILL.md` の節を指し、「詳細文書」は `docs/agents/implement-issue-details.md` を指す。止まる条件の正本は `SKILL.md` である。
 
+## 未署名コミットを照合する
+
+レビューを委託する前に、skill `command-team` の「マージ」の「未署名コミットの既定の扱い」の照合を行う。対象外または確認不能な未署名コミットがあれば委託せず、hatai の判断に戻す。
+
 ## 委託しない差分
 
 差分が `scripts/agent-gh` を変えるとき、または `.claude/`・`.mcp.json`・`.codex/`・`.devin/`・`.cursor/`・`.cursorrules`・`.windsurf/`・`.windsurfrules`・`.agents/skills/review-pr/`・`.agents/skills/security-review/`・`.agents/skills/pr-watch/`・`.agents/skills/coordinate-review/`・`docs/agents/implement-issue-details.md`・`docs/agents/investigate-bug-details.md`・どのディレクトリの `AGENT.md`・`AGENTS.md`・`AGENTS.local.md`・`AGENTS.override.md`・`CLAUDE.md` を足す・変えるときはレビューを委託しない（後者はレビュー担当のツールの設定や従う手順を、委託の子が読む PR の版で差し替えうるため。`.devin/` は Devin CLI がプロジェクト層として読む config・hooks・rules・skills、`.windsurf/`・`.windsurfrules`・`AGENT.md`・`AGENTS.local.md`・`.cursor/`・`.cursorrules` は互換で読まれる経路、`.agents/skills/pr-watch/` は `review-pr` が待ち方の手順として従わせるスキル、`.agents/skills/coordinate-review/` は `review-pr` が反論・撤回の台帳・Reviewer 行と投稿確認の手順として従わせるスキル、`docs/agents/implement-issue-details.md` はこの skill の手順として読まれる定義を持つ詳細文書、`docs/agents/investigate-bug-details.md` は skill `investigate-bug` の手順として読まれる定義を持つ詳細文書）。指揮役が main から立てるレビュースレッドに回るのを待ち、最後の返答を「ターンの終わりの状態の行」の `state: waiting-conductor` にして終える（委託の子の worktree は PR の head の checkout になるため、レビュー担当が PR の版の `scripts/agent-gh` を実行してしまう）。

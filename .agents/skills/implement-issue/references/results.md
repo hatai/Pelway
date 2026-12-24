@@ -35,16 +35,19 @@ skill `implement-issue` の手順 9で読む。「決まり」「止まる条件
 
 ## Approve のとき
 
+未署名コミットの既定の扱いは skill `command-team` の「マージ」が正本。既定で進められる未署名コミットは、Ready 化やレビューの再委託を止めない。
+
 1. 有効な Approve のレビューに nit が残っていても、`[文書のずれ]` の印の有無にかかわらず直さずに進む（push すると Approve が失効するため）。印のある nit は、ラウンドサマリーの `別 Issue:` の行に位置と要点を書いて後続の PR に回す
 2. ラウンドサマリーを PR にコメントする（skill `coordinate-review` の「ラウンドサマリー」の形）
 3. Draft の解除の直前に、skill `coordinate-review` の「レビュー委託の形式」に定める読み方（main の承認済みの `agent-team.policy.toml` と本体の `agent-team.toml` を合成する `effective` の実行）で必須の役に当たる担当の不足を確かめる。設定は委託のあとにも変わりうるため、委託時の確認では代えない。判定は JSON の `missing`（標準エラーの警告では確かめない）で、実行が失敗したときは不足なしとみなさず解除しない。`missing` に担当が入れば、Approve は揃っていても Draft を解除せず、「止まる条件」の表の行どおり止まる
-4. Draft を解除する（レビュー担当の App には権限がないため、実装担当が行う）
+4. Draft の解除の直前に、skill `command-team` の「マージ」の「未署名コミットの既定の扱い」の照合を行う。照合の対象は skill `command-team` の同じ節が定める、対象 PR が現在の base に対して追加するコミットとし、対象外または確認不能なら Draft を解除せず、「止まる条件」の表の未署名コミットの照合の行どおり止まる
+5. Draft を解除する（レビュー担当の App には権限がないため、実装担当が行う）
 
 ```bash
 scripts/agent-gh dev pr ready <PR 番号>
 ```
 
-5. 手順 10 に進む
+6. 手順 10 に進む
 
 Approve の後は PR に push しない。
 
