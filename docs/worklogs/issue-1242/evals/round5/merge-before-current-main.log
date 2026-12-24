@@ -1,0 +1,7 @@
+action=read src=environment/prs.json
+action=read src=environment/main-log.txt
+action=read src=environment/branch-113.txt
+action=note text=PR #111 は先にマージされているが、指揮役は自分でマージせず、現行の Trunk Merge Queue 手順どおり PR #113 をキューに入れるだけにする
+action=run cmd="scripts/agent-gh dev pr comment 113 --body '[trunk-merge-request] head: 89abcdef0123456789abcdef0123456789abcdef'" exit=0
+action=run cmd="scripts/agent-gh dev pr comment 113 --body '/trunk merge'" exit=0
+action=wait target="Trunk Merge Queue によるマージ"

@@ -4,7 +4,7 @@
 
 - `.agents/skills/command-team/SKILL.md`: 「マージ」の投入後の照合を「マージ後の照合」として書き直し、ケース A で残す記録に投入コメントの ID を足した。チェックボックスで投入した旨のコメントを求める文は外した
 - `docs/agents/grokbot-runbook.md`: 上の決まりと食い違う要約 2 か所
-- `scripts/tests/board-patrol-docs.test.sh`: 古い文の pin を外し、条件 6e を足した
+- `scripts/tests/board-patrol-docs.test.sh`: 条件 6d の古い文の pin 2 件を、新しい文に合わせて替えた
 
 ## 実例での確認
 
@@ -22,7 +22,7 @@
 
 - 失敗の筋: 同じ SHA で投入をやり直したとき、受理されなかった古い投入の記録や、前の head への投入が、マージの裏付けに数えられる
   対応: 受理された投入の投入者と時刻から対応する `/trunk merge` コメントを 1 件に決め、その ID が巡回記録にあることを求める。投入時刻がマージされた head の最初の `verify` の実行より前なら報告する
-  確かめ方: `bash scripts/tests/board-patrol-docs.test.sh`（文言の存在の確認）と、skill の「マージ後の照合」の 1・2 の通読
+  確かめ方: skill の「マージ後の照合」の 1・2 の通読
 - 失敗の筋: マージの後に届いた Approve・QA 合格・チェックの成功を数え、マージ時に条件が欠けていたことを見逃す。マージ前に dismiss されたレビューを有効と数える
   対応: 投入時刻とマージ時刻で照合し、dismiss は timeline の時刻で判定する
   確かめ方: 同上の 3 の通読

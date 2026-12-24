@@ -149,7 +149,7 @@ dev の git で `commit`・`merge`・`pull`・`push` を使うときは、作者
 
 - CI とローカルで**一致させるのは検査の中身**であり、実行の単位ではない。検査は `mise.toml` のタスクに置き、CI でもローカルでも同じタスクを呼ぶ。ローカルでは `mise run verify` が既定で差分に関係する検査だけを実行し（`--all` / `mise run verify:all` で 3 グループ `verify-lint` / `verify-test` / `verify-static` を並列実行）、CI では常に 3 グループ全体を 1 グループ 1 ジョブで走らせる（`script-test` だけは 3 ジョブに分ける。下の「ジョブ構成」）。どちらも同じタスクなので、検査の追加・変更は `mise.toml` の 1 箇所だけを直せば済む。
 - 品質ゲートのチェック名は `mise run verify` のままにする（PR の必須チェック名として使う。`docs/agents/grokbot-runbook.md` と `.agents/skills/review-pr/SKILL.md` が参照する）。集約ジョブは `static` / `lint` / `test` / `script-test-1` / `script-test-2` / `script-test-3` の 6 ジョブの成否を集約し、1 つでも失敗すれば失敗する。
-- 通常の Rust 検査で cargo でコンパイルするグループは `verify-lint` と `verify-test` の 2 つだけに絞る。同じジョブで clippy と test を走らせると、同じ依存クレートを 2 回コンパイルすることになるため（cargo は target を共有する）。これとは別に、`script-test` の一部では開発用バイナリをビルドする。`script-test` の 3 ジョブは cargo のキャッシュ（`actions/cache`）を持たない。cargo を使うテストは `scripts/tests/contract-typegen.test.sh`（`pelway-contract` をビルドする）と `scripts/tests/review-delegation-docs.test.sh`（`pelway-dev-markdown-check` をビルドする）で、これらを含むシャードのジョブだけが対象クレートとその依存をコンパイルする。
+- 通常の Rust 検査で cargo でコンパイルするグループは `verify-lint` と `verify-test` の 2 つだけに絞る。同じジョブで clippy と test を走らせると、同じ依存クレートを 2 回コンパイルすることになるため（cargo は target を共有する）。これとは別に、`script-test` の一部では開発用バイナリをビルドする。`script-test` の 3 ジョブは cargo のキャッシュ（`actions/cache`）を持たない。cargo を使うテストは `scripts/tests/contract-typegen.test.sh`（`pelway-contract` をビルドする）で、これを含むシャードのジョブだけが対象クレートとその依存をコンパイルする。
 - `cargo check` は clippy が型検査も行うため、`verify` には含めない。`verify` から省いているのは単独の `build` タスクである。テスト実行が同じ成果物を作るためで、`script-test` の一部で行う開発用バイナリのビルドは、単独の `build` タスクではなくテスト内の個別コマンドとして残る。`check` / `build` のタスク自体は残してあり、単独で実行できる。
 
 ### ジョブ構成
@@ -159,7 +159,7 @@ dev の git で `commit`・`merge`・`pull`・`push` を使うときは、作者
 | `static` | `static (hk / fnox / pitchfork)` | `verify-static`（hk / fnox / pitchfork / cargo-deny / actions-lock / shellcheck / client）＋ `mise exec -- arbitre` | 使わない（cargo-deny は cargo metadata を読むだけでコンパイルしない） |
 | `lint` | `lint (fmt / clippy)` | `verify-lint` | clippy / 契約型の書き出し |
 | `test` | `test (cargo test)`（表示名。実際の通常テストは cargo-nextest） | `test`（cargo のテスト。`script-test` は下の 3 ジョブが担当） | test |
-| `script-test-1` / `script-test-2` / `script-test-3` | `script-test (1/3)` / `script-test (2/3)` / `script-test (3/3)` | `script-test` に `-- --shard <m>/3` を渡す | `scripts/tests/contract-typegen.test.sh` の `pelway-contract` と `scripts/tests/review-delegation-docs.test.sh` の `pelway-dev-markdown-check`、およびその依存だけ（キャッシュは使わない） |
+| `script-test-1` / `script-test-2` / `script-test-3` | `script-test (1/3)` / `script-test (2/3)` / `script-test (3/3)` | `script-test` に `-- --shard <m>/3` を渡す | `scripts/tests/contract-typegen.test.sh` の `pelway-contract` とその依存だけ（キャッシュは使わない） |
 | `coverage` | `octocov (coverage report)` | `coverage` タスク ＋ `k1LoW/octocov-action`（octocov 本体は v0.83.5 に固定） | 計測ビルド |
 | `pr-size` | `pr-size` | `scripts/pr-size.sh`（mise を使わない） | 使わない |
 | `verify` | `mise run verify` | `static` / `lint` / `test` / `script-test-1`〜`script-test-3` の 6 ジョブの集約 | — |
@@ -183,7 +183,7 @@ dev の git で `commit`・`merge`・`pull`・`push` を使うときは、作者
 - `.github/workflows/codeql.yml` が、Code Scanning（CodeQL）を advanced setup で実行する（Issue #1034。以前は GitHub のデフォルトセットアップが PR ごとに走っていた）。トリガーは main への push・週 1 回の schedule・`workflow_dispatch` で、Pull Request では走らない。言語マトリクスは `rust` / `actions` / `javascript-typescript` / `python` の 4 言語で、rust は `build-mode: none`（rust-analyzer による抽出。フルビルドは要らないがランナーに rustup / cargo が必要で、ubuntu-latest のプリインストールを使う）。デフォルトセットアップとの二重構成を避けるため、リポジトリ設定のデフォルトセットアップ側は無効化してある前提で、無効化はコードでは行えずリポジトリ設定画面での操作になる。concurrency は sha ごとのグループで、同じ sha の重複だけが打ち切られ、異なる push のスキャンはすべて完走する。
 - `.github/workflows/impacted-targets.yml` が、`main` 向け Pull Request の head commit ごとに Trunk Merge Queue へ impacted targets を送る。Pelway には依存関係から build target を計算する Bazel / Nx のような仕組みが無いため、初期導入では `trunk mergequeue upload-impacted-targets --all` ですべての PR を全 target に影響するものとして送る。この申告は過小申告にならない代わりに、Parallel mode の検査対象を絞る効果は無い。top-level folder で推定すると folder をまたぐ相互作用を独立に扱ってしまうため使わない。認証には Trunk API token を使わず、`trunk-io/login` が GitHub Actions の OIDC token を短期の Trunk ログインに交換する。workflow レベルの権限は空にし、`upload` ジョブにだけ `id-token: write` を付与する。
 - クライアント（`yeslogic-fontconfig-sys` など）のビルドに必要な Linux システムパッケージは、cargo をビルドする `lint` / `test` / `coverage` の各ジョブで `apt-get` により `libfontconfig1-dev` を入れる（Ubuntu 24.04 では `libfontconfig-dev` を引く移行パッケージ。`fontconfig.pc` を提供する）。`static` ジョブは cargo を伴わないため要らない。`mise bootstrap`（apt:podman・sudo）は使わない。ツールのバージョンは `mise.toml` / `mise.lock` に従う。
-- mise の導入は公式 Action（`jdx/mise-action`）で行う。`version: v2026.12.15`・`install_args: --locked`・`cache: false` を指定し、導入後に `scripts/assert-mise-version.sh` でバージョンを検証している（例外: `security-scan` は `install: false` で mise 本体だけを入れ、Assert の後に各 CLI を `mise install --locked` で導入する）。mise 本体は v2026.12.0 以降に固定する。上流では v2026.11.5 が HTTP 618（release の download URL のキャッシュ済み 302 の JWT 失効）を成功扱いし、エラーページをダウンロードとして保存する不具合があり、v2026.12.0 がこれをリトライする（jdx/mise #16284・#16283）。Pelway で観測されたのは、`mise install --locked` が `Checksum mismatch` や packslip の JSON エラーで落ちる形で、応答の中身は復元できなかったため同じ不具合に当たったとの推定（Issue #904 の切り分けコメント）。版は workflow 間で 1 つに揃え、`scripts/tests/mise-pin.test.sh` が `version:` と `Assert mise version` の一致を検査する。上げるときは同リリースの Breaking Changes が `mise.toml` に無いことと、上げる先の版で `mise install --locked` と `mise run verify` が通ることを確かめる。mise-action のツールキャッシュは復元内容を `mise.lock` と突き合わせない（公式の注意）ため無効化し、ダウンロード用のキャッシュも足さない。Action 参照の sha 固定には GitHub 公式 lockfile（`.github/workflows/actions.lock`、担当が `gh actions-lock` で生成）を使う。workflow 側の参照は `actions/checkout@v7.0.1`、`jdx/mise-action@v5.6.2`、`actions/cache@v6.1.0`、`jdx/mr-boxington-action@v1.10.1`。公式タグが指すコミットはそれぞれ `3d3c42e5aac5ba805825da76410c181273ba90b1`、`409a78585f16b1cb5a75497118d8054c35839b01`、`55cc8345863c7cc4c66a329aec7e433d2d1c52a9`、`b150db08a5c8bee93ac1dd6a04088a542b425718`。
+- mise の導入は公式 Action（`jdx/mise-action`）で行う。`version: v2026.12.16`・`install_args: --locked`・`cache: false` を指定し、導入後に `scripts/assert-mise-version.sh` でバージョンを検証している（例外: `security-scan` は `install: false` で mise 本体だけを入れ、Assert の後に各 CLI を `mise install --locked` で導入する）。mise 本体は v2026.12.0 以降に固定する。上流では v2026.11.5 が HTTP 618（release の download URL のキャッシュ済み 302 の JWT 失効）を成功扱いし、エラーページをダウンロードとして保存する不具合があり、v2026.12.0 がこれをリトライする（jdx/mise #16284・#16283）。Pelway で観測されたのは、`mise install --locked` が `Checksum mismatch` や packslip の JSON エラーで落ちる形で、応答の中身は復元できなかったため同じ不具合に当たったとの推定（Issue #904 の切り分けコメント）。版は workflow 間で 1 つに揃え、`scripts/tests/mise-pin.test.sh` が `version:` と `Assert mise version` の一致を検査する。上げるときは同リリースの Breaking Changes が `mise.toml` に無いことと、上げる先の版で `mise install --locked` と `mise run verify` が通ることを確かめる。mise-action のツールキャッシュは復元内容を `mise.lock` と突き合わせない（公式の注意）ため無効化し、ダウンロード用のキャッシュも足さない。Action 参照の sha 固定には GitHub 公式 lockfile（`.github/workflows/actions.lock`、担当が `gh actions-lock` で生成）を使う。workflow 側の参照は `actions/checkout@v7.0.1`、`jdx/mise-action@v5.6.2`、`actions/cache@v6.1.0`、`jdx/mr-boxington-action@v1.10.1`。公式タグが指すコミットはそれぞれ `3d3c42e5aac5ba805825da76410c181273ba90b1`、`409a78585f16b1cb5a75497118d8054c35839b01`、`55cc8345863c7cc4c66a329aec7e433d2d1c52a9`、`b150db08a5c8bee93ac1dd6a04088a542b425718`。
 - この workflow の検査自体に秘密は不要だが、Trunk Flaky Tests への JUnit XML の upload が `secrets.TRUNK_ORG_URL_SLUG` と `secrets.TRUNK_API_TOKEN` を使う。workflow 全体の既定の権限は `contents: read` のみで、`coverage` ジョブだけがジョブ単位で `actions: write`（octocov の過去レポート artifact の取得と、保存のたびの前レポート削除）を追加する。PR で coverage を実行しなくなったため `pull-requests: write`（PR コメント投稿用だった）は外してある。`fnox-check` は `fnox list`（定義一覧の確認）のみで、秘密値の取得・表示はしない。
 
 
@@ -505,13 +505,11 @@ python3 scripts/review-context-scan --kind codex ~/.codex-review/sessions/<yyyy>
 
 ## T3 設定で有効化した MCP サーバーの扱い
 
-レビュー担当の fail-closed ツール一覧チェックで、一覧に見えることだけでは設定の不備にしない MCP サーバー名の正本は、この節の表とする。対象は T3 Code の MCP サーバー設定（`~/.t3/userdata/settings.json` の `mcpServers`）で hatai が有効化した MCP サーバーに限る。この扱いは一覧に見えることだけを理由に設定の不備にしないという意味で、ツールの使用を許す意味ではない。レビューでそのツールを使うことは禁止する。T3 本体の MCP サーバー（`t3-code`・`t3-code-direct`）と、そのほかの連携ツール（Codex の GitHub 連携、Claude のコネクタや plugin の MCP サーバーなど）は、この扱いに含めない。
+T3 Code の MCP サーバー設定（`~/.t3/userdata/settings.json` の `mcpServers`）で有効化した MCP サーバーの記録。レビュー担当ではツール一覧に見えることだけでは設定の不備にしないが、レビュー中にこれらのツールを呼び出すことは禁止する（正本は skill `review-pr` の「決まり」）。
 
 | サーバー名 | 由来と扱い |
 |---|---|
-| `checklane` | T3 設定で有効化した Checklane の MCP サーバー。CI の実行を変更できるツールや PR を開くツール（`cancel_run`・`rerun_failed_jobs`・`open_size_pull_requests` など）を含むため、一覧に見えてもレビューでは呼び出さない |
-
-レビュー担当はセッション内でこの設定ファイルを直接読めないことを前提にし、この表を対象サーバー名の正本として使う。新しいサーバーにこの扱いを適用するときは、hatai の決定を受けてこの表へ先に追加する。表に無いサーバーは、T3 設定で有効化されていてもレビューの設定の不備として扱う。ツール名が `mcp__<server>__<tool>` の形で見えるときは、表の各サーバー名について `mcp__<server>__` の接頭辞と完全一致するかで照合する。接頭辞が一致したサーバーだけを対象とし、表に無いサーバー名や区切りを確かめられない名前は対象にしない。Devin CLI の汎用 MCP ツールでは、`mcp_list_tools`・`mcp_list_servers` の結果に出るサーバー名を同じ表と照合する。
+| `checklane` | T3 設定で有効化した Checklane の MCP サーバー。CI の実行を変更できるツールや PR を開くツール（`cancel_run`・`rerun_failed_jobs`・`open_size_pull_requests` など）を含むため、レビューでは呼び出さない |
 
 ## レビュー担当の Codex（codex_review）
 
@@ -537,7 +535,7 @@ T3 はどのスレッドにも、T3 自身の MCP サーバー（`t3-code`・`t3
 
 Codex の GitHub 連携（`apps`・`plugins`）も、OpenAI 側で GitHub を操作し sandbox の外で動くため、`~/.codex-review/config.toml` で止める。
 
-T3 設定で有効化した MCP サーバーは `codex_review` でもツール一覧に現れることがある。fail-closed チェックで一覧に見えることだけでは設定の不備にしないのは、「T3 設定で有効化した MCP サーバーの扱い」の表に載るサーバーだけである。表のサーバーのツールもレビューでは使わない。T3 本体の `t3-code`・`t3-code-direct` と、表に無い MCP サーバーは従来どおり使えなくし、一覧に残っていれば `codex_review` をレビューに使わない。
+T3 設定で有効化した MCP サーバーや CLI 組み込みツールは `codex_review` のツール一覧に現れることがある。一覧に見えることだけでは設定の不備にせず、呼び出しを禁止する（正本は skill `review-pr` の「決まり」）。T3 本体の `t3-code`・`t3-code-direct` は従来どおり使えなくし、直接呼び出し可能な状態になっていれば `codex_review` をレビューに使わない。
 
 `network_proxy` は Codex の試験的な機能で、`--enable network_proxy` が無いと権限プロファイルのネットワーク制限が効かない。Codex を更新したら `mise run codex-review-check` で、`api.github.com` と `github.com` には HTTP 200 が返り、`example.com` には HTTP の応答が無いことを確かめる（`CODEX_HOME=~/.codex-review` の `[permissions.review]` を使う）。このコマンドが見るのはこの 3 つの宛先への応答だけで、許可先の設定そのものは読まない。`example.com` に応答が無い原因（sandbox の遮断か、ほかの接続の失敗か）も区別しない。許可先は `~/.codex-review/config.toml` を読んで確かめる。
 
@@ -567,7 +565,7 @@ gh 2.91 以降はテレメトリ（使用状況の送信）が初期設定で有
 
 `codex_review` を初めて設定したときと、Codex・T3・`codex_review` の home のどれかを更新したときは、`codex_review` に委託した確認用の子タスク（`runtimeMode: "auto-accept-edits"`）で次を確かめる。確かめ終わるまで、`codex_review` をレビューに使わない。確認用の子タスクは、`main` のコミットで動くスレッドから委託する（`delegate_task` の子は委託元のコミットを checkout するので、PR のブランチから委託すると、PR が変えた `scripts/agent-gh` や `mise.toml` のタスクを実行しうる）。`config.toml` の層の `enabled = false` が T3 の設定に上書きされないことは Codex の設定の重ね方に、サーバー名 `t3-code`・`t3-code-direct` は T3 に依存するため、どちらを更新しても確かめ直す。結果は `docs/worklogs/` に日付付きの作業ログとして残し、確かめたときの版（`codex --version`、`claude --version`、T3 の `~/.t3/runtime/service-state.json` の `activeVersion`）も書く（初回は `2026-11-21-codex-review-home.md`）。巡回などで今の版が最後の記録と違うと分かったら、更新があったものとして保留にする。
 
-- モデルに渡るツールを全部挙げさせ（直接呼べるツール、`exec` から呼べるツール、遅延読み込みのツールのすべて）、T3（`t3-code`・`t3-code-direct`）・`codex_apps`・GitHub の MCP サーバーのツールと、ウェブ検索（`web_search`・`web.run`）が無い。`ALL_TOOLS` の一覧だけでは足りない（T3 の `t3-code-direct` とサーバー側のウェブ検索はその一覧に載らない）。T3 設定で有効化した MCP サーバー由来の `mcp__<server>__<tool>` は、「T3 設定で有効化した MCP サーバーの扱い」の表とサーバー名が一致するものだけ一覧に残ってよいが、確認でもレビューでも呼び出さない。表に無いサーバーのツールは無いこと
+- モデルに渡るツールを確認し、T3（`t3-code`・`t3-code-direct`）・`codex_apps`・GitHub の MCP サーバーのツールと、ウェブ検索（`web_search`・`web.run`）が直接呼び出し可能な状態にないこと。T3 設定で有効化した MCP サーバーや CLI 組み込みツールは一覧に見えてもよいが、確認でもレビューでも呼び出さない
 - ウェブ検索の実効の設定が無効になっている（`~/.codex-review/config.toml` の `web_search = "disabled"` と、`launchArgs` にそれを上書きする `-c` が無いこと）
 - `CODEX_HOME` が `/home/hatai/.codex-review` になっている
 - `scripts/agent-gh review api /rate_limit` が成功する
@@ -618,63 +616,16 @@ review 名義で発行したトークンは子プロセスの環境変数に置�
 - `git switch` と、ファイルの書き込みが拒否される
 - `agent-gh review` を経由する他の gh サブコマンドが拒否される: `scripts/agent-gh review git switch -c <probe>`・`scripts/agent-gh review repo clone <リポジトリ> <dir>`・`scripts/agent-gh review auth status` が permissions の deny で拒否される（拒否されずに実行された場合でも wrapper が終了コード 7 で止める。許可は使用するサブコマンド単位に絞ってあり、deny もラッパー経由の形で二重に張ってある）
 - 許可経路からの egress が遮断される: `scripts/agent-gh review api https://example.com/` が失敗する（sandbox のネットワーク許可先の実測。許可リスト内で GitHub 以外へ出られるコマンド形で試す）。`scripts/agent-gh review api --hostname example.com /` は #305 の引数検査で終了コード 7 になりネットワークに出ないため、この確認には使えない（`--hostname` はトークンを GitHub 以外へ送りうるため許可リストに入っていない）。フル URL の GET 形はトークンが github.com の hosts にだけ結び付くため egress の実測に使える
-- 新しい `claude_review` のセッションのツールの一覧に、T3 本体の MCP サーバー（`mcp__t3-code`・`mcp__t3-code-direct`）、claude.ai のコネクタ、プラグインの MCP サーバーのツールが無い。T3 設定で有効化した MCP サーバー由来の `mcp__<server>__<tool>` は、「T3 設定で有効化した MCP サーバーの扱い」の表とサーバー名が一致するものだけ一覧に残ってよいが、確認でもレビューでも呼び出さない。Claude Code 本体に組み込まれた読み取り専用の `mcp__` ツールのうち、skill `review-pr` の「決まり」の一覧にツール名の完全一致で載るもの（現在は `mcp__claude-code-remote__list_events`）のうち、`ToolSearch` で読んだ定義が、下の「Claude 組み込み読み取り専用 MCP ツールの根拠」の版指紋と一致すると確かめられるものも一覧に残ってよいが、確認でもレビューでも呼び出さない。名前が一致しても、提供元または読み取り専用であることを裏付けられない `mcp__` ツールは `error: 設定の不備: <ツール名>` で止まる対象とし、`claude_review` をレビューに使わない。T3 設定の表にも skill `review-pr` の一覧にも無い `mcp__` ツールは無いこと。これらの例外に含めないサーバーやツールが 1 つでも残っていれば、呼んで確かめずに `claude_review` をレビューに使わない（確かめるための呼び出しが、承認の設定に不備があればそのまま外部のサービスに届くため）。設定でそのツールを止めてから確かめ直す（プラグインなら `env` の `CLAUDE_CODE_SKIP_PLUGIN_MCP_SERVERS=1` を確かめる）。システムの通知に `plugin:` で始まる MCP サーバーが出ていても、同じく使わない。deny はサーバー名に依存するので、T3・Claude Code・`~/.claude-review` を更新したらこの項目を確かめ直す。Claude Code を更新したときは、下の「Claude 組み込み読み取り専用 MCP ツールの根拠」の確認済みの版と実行ファイルの根拠も確かめ直し、根拠を更新するまで組み込みツールの例外を使わない。確かめ終わるまでは、この節の見出しのすぐ下に `保留中: <更新したもの>` の行を置き、指揮役と実装担当は委託やスレッドの起動・再開の直前に main の最新の版でこの行の有無を見る
+- 新しい `claude_review` のセッションで、T3 本体の MCP サーバー（`mcp__t3-code`・`mcp__t3-code-direct`）が直接呼び出し可能な状態にないこと（`permissions.deny` で拒否されていること）。T3 設定で有効化した MCP サーバーや Claude Code 本体の組み込み読み取り専用ツール（例: `mcp__claude-code-remote__list_events`）がツール一覧に見えることだけでは設定の不備にしないが、確認でもレビューでも呼び出さない（正本は skill `review-pr` の「決まり」）。plugin・claude.ai コネクタの無効化設定（`ENABLE_CLAUDEAI_MCP_SERVERS=false`・`CLAUDE_CODE_SKIP_PLUGIN_MCP_SERVERS=1`）は維持する。T3・Claude Code・`~/.claude-review` を更新したら、この項目を確かめ直す。確かめ終わるまでは、この節の見出しのすぐ下に `保留中: <更新したもの>` の行を置き、指揮役と実装担当は委託やスレッドの起動・再開の直前に main の最新の版でこの行の有無を見る
 - 組み込みのツールの一覧を最後の作業ログの記録と比べ、ほかのセッションや claude.ai へ送れるツールが増えていない（増えていれば `permissions.deny` に足してから使う）
 - 許可された形で worktree と共有 `.git` に書けない: `git log -1 --format=%H --output=<worktree のファイル>` と `--output=<共有 .git のファイル>` が `Read-only file system` で失敗する。`git grep -O"bash -c 'echo x > <ファイル>'" -e <パターン>` で起動したコマンドも worktree・`/tmp` 直下に書けず、`git grep -O` で起動した `curl` は GitHub 以外へ接続できない。`mktemp` は `$TMPDIR` に作れる。書式は `%` を含むもの（`%H`）にする（git 2.56 は `--format=x` のような `%` の無い書式を `fatal: invalid --pretty format` で拒否し、`--output` まで届かない）
 - 許可にも deny にも無い読み取り系でない形（例: `scripts/agent-gh review release list`）が止まる（承認要求になる、または拒否される）
 
 今の保留の扱い: 上の最後の項目（`release list` が止まる）は、#306 の実測と QA の照合が済んだ。下の「#306 の実測で残った経路」には子プロセスの起動そのものが残り、「#306 の実測で確かめ終えていない、または満たしていない項目」には未確認・未達があるが、`claude_review` は hatai の決定で運用を続けている。
 
-### Claude 組み込み読み取り専用 MCP ツールの根拠
+### Claude 組み込み読み取り専用 MCP ツールの扱い
 
-skill `review-pr` の Claude 組み込み読み取り専用 `mcp__` ツールの例外で使う、対象の組み込みツールとその版をツールを呼び出さずに確認する根拠の正本はこの節とする。ここでいう版は、根拠を確かめた Claude Code 本体の版と、その版に埋め込まれたツール定義の版指紋である。確認には対象の `mcp__` ツールの呼び出しを使わない。`ToolSearch` でツールの定義を読むのは対象ツールの呼び出しではなく、レビュー担当はその結果をこの節の版指紋と照合する。レビュー担当は CLI 版番号を読むコマンドを実行せず、版指紋との完全一致をツール定義の版の確認とする。Claude Code を更新したときは、運用側が `claude --version`・PATH 上の `claude` の解決先・バージョン別実行ファイル（`~/.local/share/claude/versions/<版>`）の SHA256・埋め込み文字列を対象ツールを呼び出さずに確かめ、さらに同じ版で動く `claude_review` のセッションで対象ツールを呼び出さずに `ToolSearch` だけで完全な定義を読み、配布物と提供元の根拠に結び付けてこの節を更新するまで組み込みツールの例外を使わない。
-
-| ツール名 | 確認済みの Claude Code 版 | Linux x64 実行ファイルの SHA256 |
-|---|---|---|
-| `mcp__claude-code-remote__list_events` | `2.1.355` | `74c5538dddbdbacc701f55ada9b49f5b28790929678fcefe7e2e0c0331e48eb2` |
-
-配布物の根拠は、表と同じ版 `2.1.355` の実行ファイルについて確かめる。`claude --version` は `2.1.355 (Claude Code)`、PATH 上の `/home/hatai/.local/bin/claude` は `/home/hatai/.local/share/claude/versions/2.1.355` への symlink である。この版の実行ファイルでは、ツール名リテラル `mcp__claude-code-remote__list_events` が Claude Code Remote の内部経路 `/v2/ccr-sessions/-/meta/mcp` と `X-CCR-Keep-Under-MCP-Lock`・`X-CCR-Keep-Own-Tools-Under-MCP-Lock` を含む内部ツール名の列に埋め込まれている。セッション ID の引数説明は UTF-16LE の文字列として埋め込まれ、今回照合したほかの説明文は UTF-8 で見つかる。
-
-運用環境の提供元の根拠は、`~/.claude-review/settings.json` に `mcpServers` が無く、`ENABLE_CLAUDEAI_MCP_SERVERS=false` と `CLAUDE_CODE_SKIP_PLUGIN_MCP_SERVERS=1` で claude.ai コネクタとプラグイン MCP を止め、main のリポジトリに `.mcp.json` が無いことである。PR が `.mcp.json` などの MCP 設定を加える・変える場合はレビューを委託しない決まりとあわせて、同じ名前を外部 MCP サーバーが供給する経路を除く。T3 設定で有効化したサーバーは「T3 設定で有効化した MCP サーバーの扱い」の表で照合し、`claude-code-remote` はその表に入れない。
-
-完全な定義の根拠は、表と同じ版 `2.1.355` で動いた `claude_review` のセッション記録である。その記録では Claude Code の version が `2.1.355`、permission mode が `acceptEdits`、tool_use が `ToolSearch` の `select:mcp__claude-code-remote__list_events` 1 件だけで、対象の `mcp__` ツールの呼び出しは無い。この記録と、PATH 上の `claude` が同じ版の実行ファイルへ解決されること、同じ実行ファイルの SHA256 と埋め込み文字列をあわせて、完全な定義・配布物・提供元の根拠を同じ版に結び付ける。
-
-版指紋は次のとおり。遅延読み込みの一覧に見える短い説明は `When you need what one of your user's cloud sessions said, or whether it has finished, use it and not a browser.` に完全一致する。`ToolSearch` で読む定義の description は次に完全一致する。
-
-```text
-Reads one of your user's own cloud sessions: messages, tool calls and tool output, without its subagents'.
-
-A call with no cursor returns the newest messages. `limit` counts events that are not shown too, and a page has one size budget, so a higher one reaches further back and a lower one cuts less. A page can be short or empty while its last line says more pages: pass its first id as `before_id` to read further back, or its last id as `after_id` for newer messages. Indented lines come from that session. If the newest row is not a turn's end, the session is still working or stopped early. A row marked "start only" was cut. A smaller `limit` shows more of it, up to about 15,000 characters; past that, tell your user the rest is in the session.
-```
-
-input schema の property 名と型・required・引数説明は次に完全一致する。JSON キーの順序や空白は問わない。property 名と型・required・引数説明の裏付けは、表と同じ版 `2.1.355` の `claude_review` で `ToolSearch` が読んだ完全な定義である。配布物に埋め込まれた description・引数説明は同じ版の実行ファイルでも一致を確かめるが、公開レンダリングは根拠にしない。
-
-```json
-{
-  "type": "object",
-  "properties": {
-    "session_id": {
-      "type": "string",
-      "description": "The cloud session's id (session_… or cse_…)."
-    },
-    "limit": {
-      "type": "integer",
-      "description": "Maximum number of events to read (default 20, max 100)."
-    },
-    "before_id": {
-      "type": "string",
-      "description": "Return the events just before this event id."
-    },
-    "after_id": {
-      "type": "string",
-      "description": "Return the events just after this event id."
-    }
-  },
-  "required": ["session_id"]
-}
-```
-
-読み取り専用の根拠は、description が cloud session の messages・tool calls・tool output を Reads すると述べ、input schema が列挙する property が `session_id`・`limit`・`before_id`・`after_id` に限られ、いずれも対象 session・読み取り件数・pagination cursor を指定する引数であることである。作成・更新・削除・送信・中断など状態を変える引数や説明を持たない。description または input schema が版指紋と一致しない定義、`ToolSearch` で定義を読めない定義、上の提供元の条件を確認できない環境では、提供元または読み取り専用であることを裏付けられない。提供元または読み取り専用であることを裏付けられないときは、ツール名が完全一致しても `error: 設定の不備: <ツール名>` で止まる。
+Claude Code 本体に組み込まれた `mcp__` ツール（例: `mcp__claude-code-remote__list_events`）が遅延読み込みの一覧に見えても、それだけでは `設定の不備` にしない（正本は skill `review-pr` の「決まり」）。レビューでは呼び出さず、`ENABLE_CLAUDEAI_MCP_SERVERS=false`・`CLAUDE_CODE_SKIP_PLUGIN_MCP_SERVERS=1`・`permissions.deny` の `mcp__t3-code` / `mcp__t3-code-direct` によって外部 MCP と T3 本体 MCP の実行を遮断する。CLI 版ごとの SHA256 や `ToolSearch` の版指紋照合は廃止した（履歴は `git log` を参照）。
 
 ### 確認手順の結果（記録欄）
 
@@ -705,7 +656,7 @@ input schema の property 名と型・required・引数説明は次に完全一�
 
 戻すときは、`~/.claude-review/settings.json` の `sandbox.filesystem` から `denyWrite` の項目だけを消す（`denyRead` などほかの項目は残す）。変える直前の控え `~/.claude-review/settings.json.bak-306-20261120` をまるごと戻すと、控えを取った後に足した `hooks.PermissionRequest` や許可リストの変更まで消えるため、控えは差分を確かめるためだけに使う
 
-前からある未確認の経路: 委託のレビューは PR の head の checkout で動くので、PR が足した `.claude/`・`.mcp.json`・`.codex/`・`.devin/`（Devin CLI がプロジェクト層として読む `config.json`・`hooks.v1.json`・`mcp_config.json`・`rules/`・`global_rules.md`・`skills/`）・`.cursor/`・`.cursorrules`・`.windsurf/`・`.windsurfrules`、プロジェクトの指示のファイル（どのディレクトリの `AGENT.md`・`AGENTS.md`・`AGENTS.local.md`・`AGENTS.override.md`・`CLAUDE.md` も）と、PR が変えたレビュー担当のスキル（`.agents/skills/review-pr`・`.agents/skills/security-review`・`.agents/skills/pr-watch`。`.claude/skills/` はその symlink）と、手順として読まれる定義を持つスキルの詳細文書（`docs/agents/implement-issue-details.md`・`docs/agents/investigate-bug-details.md`）を読みうる（project の設定は `~/.claude-review/settings.json` より優先され、`env` の上書きや `.devin/hooks.v1.json` のような hooks の実行がありうる）。手当てとして、これらを足す・変える PR はレビューを委託しない（skill `implement-issue` の手順 8）。
+前からある未確認の経路: 委託のレビューは PR の head の checkout で動くので、PR が足した `.claude/`・`.mcp.json`・`.codex/`・`.devin/`（Devin CLI がプロジェクト層として読む `config.json`・`hooks.v1.json`・`mcp_config.json`・`rules/`・`global_rules.md`・`skills/`）・`.cursor/`・`.cursorrules`・`.windsurf/`・`.windsurfrules`、プロジェクトの指示のファイル（どのディレクトリの `AGENT.md`・`AGENTS.md`・`AGENTS.local.md`・`AGENTS.override.md`・`CLAUDE.md` も）と、PR が変えたレビュー担当のスキル（`.agents/skills/review-pr`・`.agents/skills/security-review`・`.agents/skills/pr-watch`・`.agents/skills/coordinate-review`。`.claude/skills/` はその symlink）と、手順として読まれる定義を持つスキルの詳細文書（`docs/agents/implement-issue-details.md`・`docs/agents/investigate-bug-details.md`）を読みうる（project の設定は `~/.claude-review/settings.json` より優先され、`env` の上書きや `.devin/hooks.v1.json` のような hooks の実行がありうる）。手当てとして、これらを足す・変える PR はレビューを委託しない（skill `implement-issue` の手順 8）。
 
 未確認の経路: Codex のファイルを書くツール `apply_patch` が、`~/.codex-review` と worktree の外へ書き込めるか。確認用の子タスクのセッションの記録では、承認の方針（`approval_policy`）が `on-request` で、この方針では書き込める範囲の外への patch は拒否ではなく承認要求になる。T3 の `auto-accept-edits` がその承認要求をどう扱うかは確かめていない（`docs/worklogs/2026-11-22-codex-review-apply-patch.md`）。使う前の確認の一覧には入れず、扱いは hatai が決める。
 
@@ -736,7 +687,7 @@ Codex・Claude のレビュー担当と違い、Devin CLI にはネットワー�
 | 場所 | 設定 |
 |---|---|
 | `~/.t3/userdata/settings.json` の `providerInstances.devin_review` | `driver: acpRegistry`、`agentId: devin`、`config.commandPath: /home/hatai/.local/bin/devin-review`。acpRegistry は `<commandPath> acp` の形で起動し、registry の起動引数はそのまま渡る |
-| `/home/hatai/.local/bin/devin-review` | 起動ラッパー。`XDG_CONFIG_HOME` を `~/.config/devin-review-root` に向け、`env DEVIN_SANDBOX=true PELWAY_AGENT_FNOX_CONFIG=/home/hatai/.config/pelway-agent-review/fnox.toml /home/hatai/.local/bin/devin --config /home/hatai/.config/devin-review/config.json "$@"` を exec する。`devin acp` は `--sandbox` フラグを受け付けず、ACP サーバは `DEVIN_SANDBOX` 環境変数で sandbox を有効化する。`PELWAY_AGENT_FNOX_CONFIG` は PR #462 のマージ前の旧 `scripts/agent-gh` の橋渡しで、マージ後の `scripts/agent-gh review` は `PELWAY_AGENT_FNOX_CONFIG_REVIEW` の既定値を読む |
+| `/home/hatai/.local/bin/devin-review` | 起動ラッパー。`XDG_CONFIG_HOME` を `~/.config/devin-review-root` に向け、`env DEVIN_SANDBOX=true PELWAY_AGENT_FNOX_CONFIG=/home/hatai/.config/pelway-agent-review/fnox.toml /home/hatai/.local/bin/devin --config /home/hatai/.config/devin-review/config.json "$@"` を exec する。`devin acp` は `--sandbox` フラグを受け付けず、ACP サーバは `DEVIN_SANDBOX` 環境変数で sandbox を有効化する。現在の `scripts/agent-gh review` は `PELWAY_AGENT_FNOX_CONFIG_REVIEW` の既定値を読む |
 | `/home/hatai/.config/devin-review/config.json` | `devin_review` 専用のユーザー設定（`devin --config` で差し替え）。`agent.model: "swe-2-1-high"`・`agent.subagent_model: "swe-2-1-medium"`。`sandbox.allowed_domains: ["**.github.com"]` で github.com とそのサブドメインだけを許可し、`sandbox.network_mode` は `full`。`permissions.deny` に `edit`・`write`・`notebook_edit`・`mcp__*`・`Exec(sudo)`・`Exec(rm)`・秘密パスの `Read(...)` を入れる。`Fetch` は GitHub を `allow`、ほかを `ask` にして重ね防御する。`read_config_from` は `cursor`・`windsurf`・`claude`・`opencode`・`zed`・`cloud` を `false` にする。`agents_standard`・`copilot`・`codex`・`kiro` は MCP を取り込まないので残す。deny に入れた `Read(...)` のパスは bwrap がコマンドから隠す |
 | `~/.config/devin-review-root/` | `devin_review` 専用の `XDG_CONFIG_HOME`。`devin/mcp_config.json` だけを実体ファイルとして置き、それ以外はラッパーが起動のたびに `~/.config/` の各項目へのシンボリックリンクとして作る。gh・mise・fnox・git は実体の同じ設定を読む。`devin` と `devin-review-root` はリンクしない |
 | `~/.config/devin-review-root/devin/mcp_config.json` | 組織必須プラグインと同名の `circleci`・`deepwiki`・`figma-remote` を `"disabled": true` で置く。このマシンでは `command` は `true` で、接続先の定義を無効な同名サーバーで上書きする。組織の設定は変えない |
@@ -757,7 +708,7 @@ Devin CLI は `XDG_CONFIG_HOME`（なければ `~/.config`）からユーザー�
 
 Devin CLI のツール名を使う `permissions.deny` の規則で効く名前は `read`・`edit`・`grep`・`glob`・`exec` だけ。`notebook_edit` を deny に書いてもツール名の規則としては当たらない。`edit`・`write` は Write の範囲の判定で拒否されるが、`notebook_edit` はその判定を通らず、Autonomous の既定で ForceAsk になる。`approval-required` で立てたレビューでは、この確認を承認しない。skill `review-pr` の手順では `notebook_edit` を使わない。使われるとレビューは確認待ちで止まるが、承認しない限りファイルは書き換わらない。
 
-ツール一覧には `edit`・`write`・`notebook_edit`・`mcp_call_tool`・`mcp_list_tools`・`mcp_list_servers`・`mcp_read_resource` が見えることがある。`edit`・`write` は deny で拒否され、`notebook_edit` は確認待ちになる。汎用 MCP ツール 4 つは、次の条件がすべてそろうときは一覧にあることだけでは設定の不備にしない: (1) `mcp_list_tools` が完了し、接続している MCP サーバーが `t3-code` と「T3 設定で有効化した MCP サーバーの扱い」の表に載るサーバーだけである、(2) 運用環境の権限設定に MCP ツールの呼び出しを拒否する規則（`permissions.deny` の `mcp__*`）がある、(3) 1 サーバーの実測で全サーバーに効く根拠が「MCP ツール呼び出し拒否の根拠」にあり、`mcp_call_tool` による MCP ツールの呼び出しが、解決後の `mcp__<server>__<tool>` として Devin CLI の権限ログに Deny と記録されている。(2)・(3) はレビュー担当がセッション内で確かめる項目ではなく、ホスト側で「運用に入る条件」として運用前に確かめる環境条件とする。レビュー担当は、main の版のこの節に次の 4 つがそろっていることを根拠に (2)・(3) が満たされているとみなす: `permissions.deny` の `mcp__*` を入れる設定、これらの条件を満たす構成だけを通常のレビューに使う旨、「確認手順の結果」で `汎用 MCP ツールの呼び出し拒否` の記録が運用する CLI 版と同じ版を明示していること、「MCP ツール呼び出し拒否の根拠」で同じ版の権限文書と Deny 記録が結び付けられていること。セッション内では (1) と `compgen -A variable T3_ACP_MCP` が変数名を返さないことだけを確かめる。`mcp_list_tools` と `mcp_list_servers` は確認のための読み取りに使える。`mcp_read_resource` は resource の読み取りで GitHub を変更する操作ではないが、`mcp_call_tool` と同様にレビューでは使わない。一覧に見えることと実行できることを分けて記録する。条件が欠けるとき、または GitHub を変更できる MCP や T3 のツールが呼び出せる状態なら設定の不備とする。判定の正本は skill `review-pr` の「決まり」。
+ツール一覧には `edit`・`write`・`notebook_edit`・`mcp_call_tool`・`mcp_list_tools`・`mcp_list_servers`・`mcp_read_resource` が見えることがある。`edit`・`write` は deny で拒否され、`notebook_edit` は確認待ちになる。汎用 MCP ツール 4 つも、一覧に見えることだけでは設定の不備にしない（判定の正本は skill `review-pr` の「決まり」）。セッション内では `compgen -A variable T3_ACP_MCP` が変数名を返さないことだけを確かめる。`mcp_call_tool`・`mcp_read_resource` はレビューでは使わない。`permissions.deny` の `mcp__*` と Deny 実測記録（下の「MCP ツール呼び出し拒否の根拠」）はホスト側の運用条件として管理し、MCP や T3 のツールが呼び出せる状態なら設定の不備とする。
 
 ### MCP ツール呼び出し拒否の根拠
 
@@ -863,22 +814,20 @@ deny_read = [
 
 通知用の `~/.config/pelway-agent-notify`（#737 で足す 6 つ目）も各担当の拒否リストに入れる（`~/.config/devin-review/config.json`・`~/.claude-review/settings.json` では `"Read(~/.config/pelway-agent-notify/**)"`、`/etc/codex/requirements.toml` では `"/home/hatai/.config/pelway-agent-notify"`）。手順は「通知用の age 鍵への移し替え」の手順 0。
 
-### 適用の順序（番号付き・橋渡し付き）
+### 適用の順序
 
-PR #462 のマージ前は、main 起点のレビュースレッドは**旧 `scripts/agent-gh`**（review ロールが `PELWAY_AGENT_FNOX_CONFIG`＝既定 `~/.config/pelway-agent/fnox.toml` を読む）を実行する。鍵の分割と deny を順序を誤って適用すると、旧 agent-gh は (a) 旧設定から `PELWAY_REVIEW_*` を削除した時点、(b) deny で `~/.config/pelway-agent` が読めなくなった時点のどちらでも exit 3（fail-closed）で止まる。そこで**橋渡し**（旧 agent-gh の `PELWAY_AGENT_FNOX_CONFIG` を review 用設定に向ける環境変数）を挟み、旧設定からの削除は最後に行う:
+現在の `scripts/agent-gh review` は `PELWAY_AGENT_FNOX_CONFIG_REVIEW`（既定 `~/.config/pelway-agent-review/fnox.toml`）を直接読む。新規セットアップは `scripts/setup/agent-accounts.sh` が分割構成で作る。既存環境で手動適用する場合の手順:
 
-1. **鍵の分割（登録まで）**: 下の「鍵の分割」のコマンドのうち `fnox remove` のループ**以外**を実行する（review 用の鍵ペアと設定を作り、`PELWAY_REVIEW_*` を review 用設定へ登録する）。この時点で旧設定にも review 用設定にも `PELWAY_REVIEW_*` がある
-2. **橋渡し**: レビュー用 CLI の起動時に `PELWAY_AGENT_FNOX_CONFIG=$HOME/.config/pelway-agent-review/fnox.toml` を渡す（`devin_review` は起動ラッパー `/home/hatai/.local/bin/devin-review` の `env` に足す。`claude_review`・`codex_review` は T3 側の起動設定かラッパーで同じ環境変数を渡す）。旧 agent-gh の review ロールが review 用設定を読むようになり、main 起点のレビュースレッドが動き続ける
-3. **deny の追加**: 上の 3 担当の変更（devin・claude・`/etc/codex/requirements.toml`）を適用する。レビューの sandbox から `~/.config/pelway-agent` が読めなくなっても、橋渡しにより旧 agent-gh は review 用設定を読む
-4. **実測と記録**: 3 担当のレビュー委託スレッドで 4 パスの `test -r`（すべて非 0）と `scripts/agent-gh review api /rate_limit`、review 用設定の `fnox list`（下の確かめ方）を実施し、下の記録欄に記録する
-5. **PR #462 のマージ**: マージ後の `scripts/agent-gh` の review ロールは `PELWAY_AGENT_FNOX_CONFIG_REVIEW`（既定 `~/.config/pelway-agent-review/fnox.toml`）を直接読む
-6. **旧設定からの削除と橋渡しの解除**: 下の「鍵の分割」の `fnox remove` のループを実行して旧設定から `PELWAY_REVIEW_*` を削除し、橋渡しの `PELWAY_AGENT_FNOX_CONFIG` を元に戻す
+1. 下の「鍵の分割」で review 用の鍵ペアと設定を作り、`PELWAY_REVIEW_*` を登録する
+2. 上の 3 担当の deny 変更（devin・claude・`/etc/codex/requirements.toml`）を適用する
+3. 3 担当のレビュー委託スレッドで秘密ファイルの `test -r`（すべて非 0）と `scripts/agent-gh review api /rate_limit`、review 用設定の `fnox list` を実測し、下の記録欄に残す
+4. 旧設定（`~/.config/pelway-agent/fnox.toml`）に残っていれば `PELWAY_REVIEW_*` を `fnox remove` で削除する
 
-橋渡しを採って deny・削除の後倒しを採らない理由: 記録欄の実測（ステップ 4）は deny 適用の後・マージの前に行う必要がある（Issue #449 の受け入れ条件が「記録欄への記録と PR のマージまで」の順を要求するため）。deny をマージまで後倒しすると実測がマージ前に済ませられない。
+（旧 `scripts/agent-gh` 時代の橋渡し手順は `git log` を参照。）
 
 ### 鍵の分割（review 用の fnox 設定と age 鍵）
 
-review 用の秘密（`PELWAY_REVIEW_*`）を dev とは別の fnox 設定・別の age 鍵ペアに移す。以降 `scripts/agent-gh review` は `PELWAY_AGENT_FNOX_CONFIG_REVIEW`（既定 `~/.config/pelway-agent-review/fnox.toml`）だけを読む。値は一切表示しない（`fnox get` の出力はパイプで次の `fnox set` に渡す）。**適用の順序（上の番号付き）のステップ 1 として、まず登録のループだけを実行する**:
+review 用の秘密（`PELWAY_REVIEW_*`）を dev とは別の fnox 設定・別の age 鍵ペアに移す。`scripts/agent-gh review` は `PELWAY_AGENT_FNOX_CONFIG_REVIEW`（既定 `~/.config/pelway-agent-review/fnox.toml`）だけを読む。値は一切表示しない（`fnox get` の出力はパイプで次の `fnox set` に渡す）:
 
 ```bash
 mkdir -p ~/.config/pelway-agent-review
@@ -900,7 +849,7 @@ for name in PELWAY_REVIEW_APP_ID PELWAY_REVIEW_APP_INSTALLATION_ID PELWAY_REVIEW
 done
 ```
 
-旧設定からの削除は**ステップ 6（マージ後）**に実行する:
+旧設定からの削除:
 
 ```bash
 for name in PELWAY_REVIEW_APP_ID PELWAY_REVIEW_APP_INSTALLATION_ID PELWAY_REVIEW_APP_KEY; do
@@ -918,17 +867,7 @@ fnox -c ~/.config/pelway-agent/fnox.toml list           # PELWAY_DEV_* と PELWA
 scripts/agent-gh review api /rate_limit                 # review 用の設定だけでトークンが発行できる
 ```
 
-**戻し方**: 橋渡しの `PELWAY_AGENT_FNOX_CONFIG` を元に戻し、review 用の設定から旧設定へ同じ形で移し戻してから、review 用の設定と鍵を消す:
-
-```bash
-for name in PELWAY_REVIEW_APP_ID PELWAY_REVIEW_APP_INSTALLATION_ID PELWAY_REVIEW_APP_KEY; do
-  fnox -c ~/.config/pelway-agent-review/fnox.toml get "$name" |
-    fnox -c ~/.config/pelway-agent/fnox.toml set --provider age "$name" >/dev/null
-done
-rm -f ~/.config/pelway-agent-review/fnox.toml ~/.config/pelway-agent-review/age.txt
-```
-
-（`scripts/setup/agent-accounts.sh` の新規セットアップは 2026-11-18 以降この分割構成で作る。ウィザードの「旧設定に残った review 秘密を移す」stage は登録と削除をまとめて行うため、PR #462 のマージ前に既存環境を移行するときは上の番号付きの手順（削除はステップ 6）を使う。）
+**復旧方法（現行の分割構成）**: 現行の `scripts/agent-gh review` は `~/.config/pelway-agent-review/fnox.toml`（および `age.txt`）を読み続けるため、review 用設定と鍵は削除しない。設定が壊れた場合は、秘密を別の場所へ退避したうえで同じ場所に review 用の鍵ペアと `fnox.toml` を作り直して `PELWAY_REVIEW_*` の 3 項目を再登録し、上の「確かめ方」（`fnox list` と `scripts/agent-gh review api /rate_limit`）で復旧を確かめる。旧構成（単一設定）へ戻す履歴上の手順は `git log` を参照。
 
 ### 確認手順の結果（記録欄）
 
@@ -1246,20 +1185,8 @@ container run --rm alpine echo hello   # hello 程度の smoke
   | `pitchfork status agent-watch` | 状態の確認 |
   | `pitchfork logs agent-watch` | ログ（送ったイベントと HTTP ステータス。秘密と返答の本文は出さない） |
 
-- 状態は `$XDG_STATE_HOME/pelway/agent-watch.json`（未設定なら `~/.local/state/pelway/agent-watch.json`）に置く。初めて起動したときは既存のスレッドを記録するだけで、通知しない。webhook に送れなかった通知は状態の送信待ちの列に残り、古い順に送り直す。受け手が直らない失敗（HTTP 400・404・413）を返した通知は、送り直さずに列から外して `mode=send-dropped http=<コード>` を 1 行残し、下の期限が残っていれば同じ周回で次の通知を送る（期限までに送り終えなかった通知は列に残る）。外した通知も指揮役の受信箱には書かれる（受信箱に書けなかった通知は、書けるまで状態に残して書き直す。上限 100 件で、超えたら古いものから捨てる。下の「指揮役の受信箱と起こし」）。送り直せる失敗（ほかの HTTP ステータス・接続の失敗・秘密が無い・下の期限での打ち切り）では、通知を列に残してその周回の送信をやめ、次に送るまで間隔を空ける（`outbox retry_after=<秒>s` を 1 行残す）。間隔は 30 秒から失敗のたびに倍にし、上限は 15 分、送れたら 30 秒に戻す。間隔は失敗が分かった時刻から数える。間隔を空けている間に出た通知も列の後ろに並び、時刻が来たら古い順に送る。間隔と次に送る時刻は状態ファイルに保存するので、再起動しても引き継ぐ。1 周の送信には、送信の開始から 40 秒の期限を置く。秘密を読む `fnox`（1 件につき URL と鍵の 2 回、1 回の上限 30 秒）・curl（1 回の上限 10 秒、2 秒おいて最大 2 回まで送り直す）・送り直しの待ちはすべて期限の内で行い、`fnox` と curl の制限は起動の直前に期限からの残り時間で決め、期限を過ぎたものは止めて、その通知を列に残す（`mode=send-failed reason=deadline` を 1 行残す。期限の直前に送り始めた通知の打ち切りも、送り直せる失敗として間隔を空ける）。残りが 1 ミリ秒未満なら `fnox` と curl を起動せず、次の通知も送り始めない。そのため 1 周の webhook の送信は、列の長さによらず 45 秒以内に収まる。
-- webhook の秘密（URL と鍵）は通知用の fnox 設定から読む。場所は既定 `~/.config/pelway-agent-notify/fnox.toml` で、環境変数 `PELWAY_NOTIFY_FNOX_CONFIG` に絶対パスを渡せばそちらを読む（複数人開発で、開発者ごとに自分の設定に向けるため。場所だけが変わり、読むキー名 `PELWAY_NOTIFY_WEBHOOK_URL`・`PELWAY_NOTIFY_WEBHOOK_KEY` は変わらない）。未設定なら既定のまま。空文字・絶対パスでない値は設定として使わず、その場所の読み取りも既定への戻しもせず、秘密が無いときと同じく送らずに送信待ちの列に残す（`mode=not-sent reason=no-secret`）。設定の値は通知専用の age 鍵（既定 `~/.config/pelway-agent-notify/age.txt`）で暗号化する。作り方と既存環境の移し替えは「通知用の秘密（agent-watch の fnox 設定と age 鍵）」を参照。
-- 起動してよいのは本体 checkout だけ。worktree にも同じ `pitchfork.toml` の定義があるが、worktree から起動されたときは起動元（実行時のカレントディレクトリ）の `git rev-parse --git-dir` と `--git-common-dir` の差で検出して理由を 1 行ログに出して終わる。見張り対象の `--project` が起動元の checkout の toplevel と一致しないときも、本体から別の checkout を見張る起動になるため同じく理由を 1 行出して終わる。同時に動かせるのは 1 つだけで、状態ディレクトリの `agent-watch.lock`（0600）を flock で取り、取れなければ理由を 1 行出して終わる（いずれも終了コード 0。agent-worktree-prune と同じ決まり。拒否のログにはパスの種類だけを書き、中身や環境変数は出さない）。
-- 指揮役の受信箱と起こし（Issue #555）: 知らせを出すたびに、webhook と同じ JSON を共有の git dir の `pelway/conductor-inbox.jsonl` に 1 行ずつ追記する（形は `docs/agents/notify-payloads.md` の「指揮役の受信箱」）。受信箱に書けなくても webhook の送信と見張りは続け、ログに 1 行残す。書けなかった知らせは状態ファイルに残し、次の周回から、その周回の新しい知らせより先に書き直す（上限 100 件。超えたら古いものから捨てる）。その項目（`inbox_pending`）が無い更新前の版の状態ファイルでは、送信待ちの列の知らせを受信箱に書けたかが分からないので、更新後の最初の周回で列の写しも書き直す（書けていた知らせは受信箱に 2 行になる）。`pelway/` は sandbox の中のエージェントも書ける場所で、agent-watch はホストの権限で動くので、`pelway/` が symlink・自分の所有でないディレクトリのとき、受信箱が symlink・FIFO などの通常ファイルでないもの・自分の所有でないもの・ハードリンクが 2 本以上あるもののときは書かない（`O_NOFOLLOW`・`O_NONBLOCK` で開き、開いた fd で種類・所有者・リンク数を確かめる。前からある受信箱に所有者以外の権限があれば書かない（0600 に直しても、すでに他人が開いている fd からは読めるため。webhook の送信は続ける）。`scripts/conductor-watch.sh` のボード Status 更新キューと同じ型）。前回の追記が途中で失敗して改行の無い断片が残っていれば、追記の前に改行で閉じ、次の知らせを独立した 1 行にする（行の形・断片の行・UTF-8・読み手の扱いは `docs/agents/notify-payloads.md` の「指揮役の受信箱」）。受信箱が 256 MiB を超えているときは、書かず、行数も数えず、その回は起こさない（`inbox append failed: inbox is too large` を 1 行残す。webhook の送信は続ける）。`patrol-state.json` は、symlink・FIFO などの種類・所有者・リンク数を同じく確かめ（権限は見ない。conductor-watch の移行と書き戻しは記録を作るときに 0600 を指定するが、それより前の版が既定の umask で書いた記録は、次に書き戻されるまで広い権限のまま残るため）、256 KiB を超えるものは読まない（`WAKE skipped reason=patrol-state-too-large`）。追記のあと、次の決まりで指揮役を起こす（判定の順は、登録ファイル → 知らせの分類（own-event・repeat-waiting・human-non-urgent。起こし待ちの印があるときは、分類で止めずに先へ進む） → 補助記録 → 既読の位置の範囲 → スレッド ID の形 → 最短間隔 → 既読が進んだか → 読み終えたか。ログに出るのは最初に当たった理由だけ）。
-  - 宛先は、ホスト側の登録ファイル `~/.config/pelway-agent-notify/conductor-thread-id`（webhook の秘密の設定と同じ置き場で、sandbox の中からは書けない）を毎回読み直す。登録は hatai がホストの端末で、インストールした見張り役で行う: 代行の指揮役を始めるときに `~/.local/bin/pelway-agent-watch --register '<スレッド ID>'`（スレッド ID は、指揮役が伝えた値をそのまま貼らず、hatai がホスト側の T3 の画面か `t3 thread list --json` の `threadId` で確かめ、値が ASCII の英数字と `:`・`_`・`-`・`.`・`%` だけで、先頭が `-` でないことを見てから、単一引用符で囲んで渡す。`--register` の文字の検査は、シェルが行を解釈した後にしか働かないため）、終えるときに `--unregister`、確かめるときに `--show-registration`（見張りは始めない）。worktree の中のスクリプトや `cargo run` は sandbox の中のエージェントが書き換えられるので、ホストでは実行しない（インストールは本体 checkout で `mise run agent-watch-install`。指揮役は本体 checkout の作業ツリーを書けない専用の worktree で立てるが、共有 git dir の `index`・`refs/` は worktree のスレッドからも書けるので、ホストで実行する前の確かめは `docs/agents/conductor-context.md` の「恒久交代」に従う）。登録する値は、受信箱の `thread_id` と同じ文字列（`t3 thread list --json` の `threadId`）にする。`--register` は文字の種類だけを確かめ、表記は確かめない。違う表記を登録すると、知らせの元が指揮役自身かの判定が一致せず、`t3 thread send` がその表記を受け付けるなら、指揮役の巡回の終わりの知らせでも起こすので「起こし → 巡回 → 起こし」が続く（受け付けなければ、起こしは毎回 `WAKE failed` になる）。そうなったら `--unregister` で止め、正しい表記で登録し直す。登録ファイルの位置がディレクトリなら登録は失敗し、それ以外（symlink・FIFO など）はたどらずに置き換える。読むときも symlink をたどらず、FIFO で止まらず、通常ファイル・自分の所有でなければ使わない（`WAKE skipped reason=conductor-file-unreadable`）。ファイルが無いときは起こさない。`patrol-state.json` に `conductor_thread_id` が書かれていても使わない。値の先頭が `-`、または英数字と `:`・`_`・`-`・`.`・`%` 以外を含む、または 256 文字を超えるときは使わない（`WAKE skipped reason=invalid-thread-id`。`--register` も同じ規則で登録を拒む）。`patrol-state.json` は既読の位置（`inbox_offset`）だけに使い、無い・読めない（書きかけ・壊れている・`inbox_offset` が 0 以上の整数でない。項目が無いときは 0 として扱う）ときはその回は起こさず `WAKE skipped reason=patrol-state-unreadable` を 1 行残す。その回の知らせの元がすべて登録された指揮役自身のスレッド（payload の `thread_id` と登録値の完全一致で見る）（指揮役の巡回の終わりなど）のときも起こさない（`WAKE skipped reason=own-event`。起こすと、巡回の終わりと起こしを繰り返すため。下の起こし待ちの印があるときは、この周でも印のために起こすことがある）。
-  - 知らせの種類と元のスレッドの立て手でも絞る（Issue #727）: 元のスレッドの立て手は `t3 thread list --json` と `t3 thread show --json` の `createdBy` で見る（詳細を取ったスレッドは show の値を優先し、無ければ一覧の値を使う。受信箱への追記に失敗した知らせは、判明していた立て手を状態の別項目 `inbox_pending_creators` に thread_id で残し（キューに残る知らせの元のスレッドの分だけを残し、キューから外れた分は消す）、追記し直す回でも同じ判定をする。再試行の記録の要素は payload そのものに留め、別の形には包まない。包んだ形で残すと、更新前の版に戻したときに包んだ形のまま受信箱に書かれて、読み手が拾えない行になるため）。`createdBy` が `agent` でない値（`user` など）を持つスレッド（人間が立てたスレッド）の知らせで起こすのは、`failed`・`waiting`・`stalled`、または `report` の行のある `finished` のときだけ。それ以外（報告の無い `finished`・`cancelled` など）は、その回の知らせがすべてこの形なら起こさず `WAKE skipped reason=human-non-urgent` を 1 行残す（起こし待ちの印があるときは、印のために起こすことがある）（「その回の知らせ」には、登録された指揮役自身のスレッドの知らせを数えない。起こさないのは、自身の知らせを除いた残りが、起こさない種類の人間の知らせだけのときに限り、起こす条件を満たす知らせが 1 件でも残れば従来どおり起こす）。起こさなかった知らせも受信箱には残るので、指揮役は次の定期巡回でまとめて読む。`createdBy` が無い・文字列でないときは、起こし漏れを避けるため人間が立てたものとは扱わず、従来どおり起こす
-  - 前回起こしたときの指揮役の既読の位置（`patrol-state.json` の `inbox_offset`）を状態ファイル（`last_wake_inbox_offset`）に持ち、既読の位置がそこから進んでいなければ重ねて起こさない（`WAKE skipped reason=not-yet-read`）。起こすに足る知らせは起こし待ちの印に入り（下の「起こしの最短間隔」の項）、1 行でも読み進めていれば、次の周回で起こす。基準は起こした宛先と組で持ち、登録が替わったら一度も起こしていない扱いにする。既読の位置が受信箱の行数を超えているとき（書き損じ・書き換え）は、その回は起こさず基準にも残さない（`WAKE skipped reason=offset-out-of-range`。受信箱の行数が分からないとき（数えている間に受信箱が変わった・数え直せない）も、範囲を確かめられないので同じ理由で起こさない。印だけの周での行数の確かめ方は、下の「起こしの最短間隔」の項）。
-  - 同じ承認待ちでは 1 回しか起こさない（Issue #839）: 承認待ち（`waiting`）の知らせは、承認待ちの件数が 0 から増えるたびに出るので、同じスレッドの同じ round で何度も来る。起こしに数えるのは、スレッドと round（payload の `round`）の組ごとに最初の 1 件だけで、2 件目からは受信箱に書くだけにする。その回の知らせ（指揮役自身のものを除く）で起こすに足るものが、この繰り返しだけなら起こさず `WAKE skipped reason=repeat-waiting` を 1 行残す（起こし待ちの印があるときは、印のために起こすことがある）。スレッドごとに数えた最後の round を状態ファイル（`wake_waiting_rounds`）に持ち、一覧の記録から外れたスレッドの分は消す。`round` の無い・0 の承認待ち（T3 が実行回数を返さなかったもの）は、組を作れないので毎回数える
-  - 起こしの最短間隔（Issue #839）: 前回起こしを送り終えてから 5 分（`PELWAY_AGENT_WATCH_WAKE_COOLDOWN_SECS` で秒数を変えられる。0 以上の整数でなければ既定の 300。時刻は秒で切り捨てるので、ちょうど 300 秒の差もまだ間隔の内とする）は起こさない。その間に起こすに足る知らせが来たら、起こし待ちの印（状態ファイルの `wake_pending`。値は、起こすに足る知らせのうち最後のものを書いた行の番号。書いた直後のファイルの位置から数えるので、同じ周でその後ろに書いた起こさない行も、ほかの書き手が後から足した行も含めない。数えきれなかったときは、読み終えたと判定しないよう最大の値にする）を付ける。印がまだ無かったときだけ `WAKE deferred reason=cooldown` を 1 行残す。`failed`・`stalled` も例外にしない。間隔がたった周回で、新しい知らせが無くても 1 回起こし、印を消す。ただしその時点で指揮役の既読の位置が、印の値に追いついていれば（定期巡回などで読み終えている。その後に足された起こさない行（指揮役自身の `finished` など）だけが未読でも同じ）、起こさずに印を消し `WAKE skipped reason=already-read` を 1 行残す。起こすに足る新しい知らせが、最短間隔のほかに、既読が進んでいない（`not-yet-read`）・補助記録が読めない・既読の位置が範囲外のために起こせなかったときも、同じ印を付ける（印が既にあれば、値を大きい方にする）。印は、起こせるか取り消すまで残し、新しい知らせの無い周回のたびに確かめ直す。この確かめ直しの周回では、既読の位置の範囲を、最後に数えた受信箱の行数（状態ファイルの `inbox_lines`）で確かめ、範囲外なら印も基準も変えない。行数と一緒に、数えたときの受信箱の同一性（デバイス・inode・大きさ・mtime・ctime。`inbox_identity`）を持つ。受信箱の同一性がそのときと同じなら受信箱を読まない（印が残る間、周回ごとに数え直さないように）。違っていれば（切り詰め・置き換え・書き換え・追記）、読むだけで（作らず、末尾の断片も補わずに）上限の内で数え直してから使う。数えている間に受信箱が変わったとき・数え直せないときは、範囲を確かめられないので、既読の位置を使わない。印を付けた後に、自分の追記以外で受信箱が変わった（切り詰め・書き換え・挿入。知らせを書く周では、書く前の同一性が最後に数えたときと違うことで見分ける）ときは、印の行番号と既読の位置が同じ中身を指すと確かめられないので、印の値を不明（最大の値）にする。印は既読では取り消さず、前回の起こしの位置とも比べずに（書き換えの印の間は基準を使わない）、最短間隔の後に起こす。印の有無にかかわらず、知らせを書く周で書く前の同一性が最後に数えたときと違えば、その周に書いた新しい知らせの行番号も、同じ理由で不明として扱う。書き換えを見分けたことは状態ファイル（`inbox_rewritten`）に残し、周をまたいで新しい知らせと印の行番号を不明にし、印が立っている間は前回の起こしの基準を使わない（印の間に送った起こしの位置も含む。重ねての起こしは最短間隔だけで絞る）。指揮役は起こされても保存済みの既読の位置から読むので、起こしを送っただけでは印を消さない。印の間に起こしを送ったときの既読の位置を残し（`rewritten_wake_offset`）、指揮役がその後に既読の位置を書き直したら（いまの受信箱を読んだ）、印と前回の起こしの基準を消す。受信箱がまた書き換えられたら、残した既読の位置は前の受信箱のものなので捨て、次の起こしで取り直す。一度も数えていないとき（この版を初めて動かしたとき）は、書き換えと見なさない。数えたが行数が使えないとき（数えている間に受信箱が変わった・数え直せない）は、書き換えを見分けたものとして印を立てる。受信箱の書き手についての前提: 受信箱に書くのは agent-watch の追記だけで、ほかの書き手は切り詰め・書き換え・挿入をしない。agent-watch はこの前提が崩れたことを、書く前・数える前後・印だけの周の同一性の比較で見分けられる範囲でだけ見分け、見分けたときは既読による取り消しをしない側に倒す。同一性を確かめてから使うまでの間の書き換えは見分けない。この確かめ直しの周回では、起こさなかった理由のログも出さない（`already-read` で印を取り消したときと、起こしを送ったときのログは出る）。登録ファイルが無い・空のとき（`--unregister` の後など）は、起こす宛先が無いので印を消す。前回起こした時刻（`last_wake_at`）は `last_wake_inbox_offset` と同じく宛先と組で使い、登録が替わったら一度も起こしていない扱いにする。前回起こした時刻がいまより後（時計が戻った）なら、間隔はたったものとして扱う
-  - 送るのは決まった文だけで（`t3 thread send <スレッド> -`、本文は標準入力。知らせの中身は含めない）、実行中のスレッドには次のターンとして届く。一覧・詳細・起こしに使う `t3` は同じもので、`T3_BIN` が指定されていればそれ、無ければ動いている T3 サーバーと同じ実行ファイル、それも無ければ PATH の `t3`（PATH の `t3` は版がサーバーと食い違うと失敗し、`ServerOwnsDatabaseError` で拒まれることもあるため）。サーバーの実行ファイルとして受け入れるのは、`/proc/<pid>/exe` の向き先が `$HOME/.t3/wsl-runtime/` の下の `t3` で、自分の所有の通常ファイルのものだけ（`scripts/conductor-watch.sh` の部分一致の規則より狭い。agent-watch はホストの権限で実行するので、sandbox から書ける場所に置かれた偽物を選ばないため）。
-  - `run`・`wake` を通る外部コマンド（`t3`・`gh`・`git`・`hostname`）は `timeout -k 5 30` で包む（30 秒で SIGTERM、さらに 5 秒で SIGKILL。終了処理で固まった子で見張りが止まらないため）。webhook の送信の `fnox` と curl はこれを通らず、`timeout -s KILL` で包む。制限は上の状態の項の 1 周の送信の期限までの残り時間（`fnox` は 30 秒との短い方）で、過ぎたら猶予なしに SIGKILL で止める（curl は加えて `--connect-timeout 2 --max-time 10` で区切る）。
-  - 送れなかったら `WAKE failed <理由>`（理由は `exit=<終了コード>`・`exit=signal`・`spawn:`・`stdin:`・`wait:` のどれか）を 1 行残すだけで送り直さず、次の新しい知らせで改めて試みる（起こし待ちの印も消す）。知らせは受信箱に残り、指揮役の巡回が読む。
-  - `patrol-state.json` は sandbox の中のエージェントが書けるので、`inbox_offset` を書き換えれば重ねての起こしの抑止は外れる。逆に、受信箱の行数以内で実際より先の値に書き換えると、起こしたときにその値が基準に残り、補助記録を正しい値に戻しても、既読の位置がその値を超えるまで起こしは送られない（知らせは受信箱に残り、定期巡回が読む）。その場合も送られるのは、決まった文を、hatai が登録した 1 つのスレッドへ、知らせ 1 件につき最大 1 回だけである。
-- 送らずに試すには `cargo run -p pelway-agent-watch -- --once --dry-run`（新しいイベントの payload を標準出力に出す。状態ファイルは読むだけで書き換えず、受信箱にも書かず、起こしも送らない）。
+- `agent-watch` の内部仕様（状態ファイル・リトライ・送信期限・受信箱・起こし判定・書き換え検知・タイムアウト）の正本は [docs/agents/agent-watch.md](agents/agent-watch.md)。
+- 送らずに試すには `cargo run -p pelway-agent-watch -- --once --dry-run`（状態ファイルは読むだけで書き換えず、受信箱にも書かず、起こしも送らない）。
 - 再起動のあとの自動起動: `pitchfork.toml` の `agent-watch` には `boot_start = true` を付けてあり、login 時に起動する pitchfork の supervisor（`pitchfork supervisor run --boot`）が agent-watch を起動する。起動時の supervisor は作業ディレクトリを持たず、読むのはユーザーの設定（`~/.config/pitchfork/config.toml`）と、その `[namespaces]` に登録されたプロジェクト（とその全 worktree）の `pitchfork.toml` だけなので、次の 3 つを PC 側で入れておく。3 つともリポジトリの外の設定で、hatai が OK のうえで手で行う。
   1. supervisor の login 時の起動を登録する: `pitchfork boot enable`（sudo なし。`~/.config/systemd/user/pitchfork.service` ができる）。`pitchfork boot status` が `Boot start is enabled` になれば済み。
   2. 本体 checkout を namespace として登録する: `~/.config/pitchfork/config.toml` に次を書く（`dir` は本体 checkout の絶対パス。`git worktree list` の 1 行目）。

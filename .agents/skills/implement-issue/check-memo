@@ -1,17 +1,17 @@
 #!/usr/bin/env bash
-# round ごとの implementer-record コメント（実装者メモと失敗の筋）の形式を検査する。
-# 使い方: check-memo [--issue <N>] [--round <R>] [--require-failure-modes] <comment-file>
+# implementer-record コメント（実装者メモ）の形式を検査する。
+# 使い方: check-memo [--issue <N>] [--round <R>] [--require-head] <comment-file>
 # 終了コード: 0 = 合格、1 = 形式違反、2 = 引数の誤り・読取失敗
 set -euo pipefail
 
 usage() {
-  echo "usage: check-memo [--issue <N>] [--round <R>] [--require-failure-modes] <comment-file>" >&2
+  echo "usage: check-memo [--issue <N>] [--round <R>] [--require-head] <comment-file>" >&2
   exit 2
 }
 
 issue_num=""
 round_num=""
-require_fm=0
+require_head=0
 memo_file=""
 while (($#)); do
   case "$1" in
@@ -25,8 +25,8 @@ while (($#)); do
       round_num="$2"
       shift 2
       ;;
-    --require-failure-modes)
-      require_fm=1
+    --require-head)
+      require_head=1
       shift
       ;;
     -h|--help)
@@ -125,25 +125,12 @@ else
   fi
 fi
 
-if ((require_fm)); then
+if ((require_head)); then
   target_head_line="$(grep -E '^対象 head:' <<<"$section" | head -n 1 || true)"
   if [[ -z "$target_head_line" ]]; then
     errors+=("missing_target_head: 対象 head: の行が無い")
   elif ! grep -qE '^対象 head:[[:space:]]+[0-9a-f]{40}[[:space:]]*$' <<<"$target_head_line"; then
     errors+=("bad_target_head: 対象 head: が 40 桁の sha でない")
-  fi
-  if [[ "$round_num" == 1 ]]; then
-    before_heading='## 失敗の筋（実装前）'
-    final_heading='## 失敗の筋（最終）'
-  else
-    before_heading="## 失敗の筋の見直し（round ${round_num}）"
-    final_heading="## 失敗の筋（round ${round_num} の最終）"
-  fi
-  if ! grep -qxF "$before_heading" "$memo_file"; then
-    errors+=("missing_failure_modes_before: ${before_heading} が無い")
-  fi
-  if ! grep -qxF "$final_heading" "$memo_file"; then
-    errors+=("missing_failure_modes_final: ${final_heading} が無い")
   fi
 fi
 
