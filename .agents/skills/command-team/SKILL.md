@@ -19,7 +19,7 @@ AI 開発チームの指揮役が、毎サイクル実行する判断の手順�
 
 ## 決まり（毎回守る）
 
-- 次のステップは skip しない。仕事に出てきたら、理由があっても省かない: `scripts/agent-team-config effective <login>` の確認（「割り当ての可否（blocker の確認）」と「マージ」）、委託記録（skill `implement-issue` の手順 8「レビューを委託する」）、`Guard:` の行（「レビュー担当と effort」の「委託・遅延実行タスクの陳腐化ガード」）、helper `required-checks` による必須チェックの確認（skill `implement-issue` の手順 8）。
+- 次のステップは skip しない。仕事に出てきたら、理由があっても省かない: `scripts/agent-team-config effective <login>` の確認（「割り当ての可否（blocker の確認）」と「マージ」）、委託記録（skill `coordinate-review` の「委託記録と実行の対応付け」）、`Guard:` の行（skill `coordinate-review` の「委託・遅延実行タスクの陳腐化ガード」）、helper `required-checks` による必須チェックの確認（skill `implement-issue` の手順 8）。
 - 指揮役はコードを書かない。PR のレビューもしない（自分が関わった PR を自分で評価しない）。
 - 指揮役が自分で作った PR（運用文書やスキルの変更）も、レビュー担当のスレッドに回す。
 - 認可条件を通った fleet 外の作成者（人間の共同開発者・外部 sandbox のエージェント）の PR は、指揮役がレビュースレッドに回す。認可条件は `docs/agents/command-team-details.md` の「fleet 外の作成者の PR」が正本で、fork でないこと、main の承認済みの版の `agent-team.policy.toml` の `[external_participants]` に作成者が載ること、`agent/` 以外のブランチであること、hatai/Pelway の受け入れ条件のある関連 Issue がちょうど 1 つあることを含む。条件を外れた fleet 外の PR はレビューにも QA にも回さず人間に確かめる。指揮役と実装担当はそのブランチを引き継がず、修正は PR の作成者が行う。レビューと QA は fleet の bot 名義（`pelway-review`・`pelway-qa`）が担う。指揮役はレビュー委託記録とラウンドサマリーを fleet の運用記録として `pelway-dev` 名義で残し、認可条件を満たす PR の作成者が `pelway-dev` でないことだけを理由に自動化の対象から外さない。QA の委託前とキューへの投入・再投入の前には認可条件を最新の承認済み main で確かめ直す。fleet 外の作成者が自分の明示した名義で行う push・PR 操作は agent-gh の適用範囲外だが、エージェントが人間の個人トークンへ黙ったフォールバックで操作することは許されない。
@@ -41,7 +41,7 @@ AI 開発チームの指揮役が、毎サイクル実行する判断の手順�
   Assigned: role=review agent=<codex|claude|devin> model=<モデル名> effort=<effort> runtimeMode=<auto-accept-edits|approval-required> security=yes run=<委託記録のコメント ID>
   ```
 
-  `runtimeMode=` にはレビュースレッドに渡す runtimeMode と同じ値を書く。`run=` には、スレッドを立てる前に残した委託記録のコメント ID を書く（記録の形と ID の読み方、投稿との結び付けは skill `implement-issue` の手順 8 の「委託記録」と「実行の投稿」の段落）。`security=yes` は、差分が skill `implement-issue` の手順 8 で `security=yes` を付ける条件に当たるときだけ付け、当たらなければ書かない。付いているとレビュー担当は skill `security-review` も行う（skill `review-pr` の手順 2）。指揮役自身の PR は運用文書・スキルの変更が多く、たいてい当たる。
+  `runtimeMode=` にはレビュースレッドに渡す runtimeMode と同じ値を書く。`run=` には、スレッドを立てる前に残した委託記録のコメント ID を書く（記録の形と ID の読み方、投稿との結び付けは skill `coordinate-review` の「委託記録と実行の対応付け」）。`security=yes` は、差分が skill `implement-issue` の手順 8 で `security=yes` を付ける条件に当たるときだけ付け、当たらなければ書かない。付いているとレビュー担当は skill `security-review` も行う（skill `review-pr` の手順 2）。指揮役自身の PR は運用文書・スキルの変更が多く、たいてい当たる。
 
   このレビュー指示を使うのは、指揮役が自らレビュースレッドを立てるとき（指揮役自身の PR・fleet 外の作成者の PR・外部投入）だけ。通常の実装担当の PR には使わない（実装担当が `delegate_task` で自分で委託する。skill `implement-issue` の手順 8）。調査スレッドを立てる指示の形は `docs/agents/command-team-details.md` の「調査（入口B）」。
 
@@ -101,7 +101,7 @@ PR の head・approve・QA の合格のどれかがそろっていることを�
 2. 取り直した値が指示の前提（approve か QA がその head にそろっていること）と合わなければ、指示を送らず、その PR は巡回で扱い直す（レビューや QA の再委託を要する状態なら、それぞれの手順で委託し直す）。
 3. 合うときは、取り直した `shas` 行の値を `前提: head=<SHA> approve:<担当>=<SHA> … qa=<SHA>` の行として指示の本文に書き写す。あわせて、指示の本文に「`前提:` の行の head が、受け取った時点の PR の `headRefOid`（`scripts/agent-gh dev pr view <M> --json headRefOid --jq .headRefOid`）と違えば、この指示を実行せず、今の値（head・approve・QA の sha）を返して止まること」の一文を入れる。受け取った側の止まり方はこの一文で伝える（skill `implement-issue` は変えない）。
 
-この `前提:` の行と一文は、「決まり」の「スレッドに送る指示は、Issue 番号か PR 番号と skill 名だけにする」の例外である。レビュー・QA の委託の `Guard:` の行は、この `前提:` の行とは別のものである（定義は「2. 振り分け」の「レビュー担当と effort」の「委託・遅延実行タスクの陳腐化ガード」）。
+この `前提:` の行と一文は、「決まり」の「スレッドに送る指示は、Issue 番号か PR 番号と skill 名だけにする」の例外である。レビュー・QA の委託の `Guard:` の行は、この `前提:` の行とは別のものである（定義は skill `coordinate-review` の「委託・遅延実行タスクの陳腐化ガード」）。
 
 ## 1. サイクルの始め
 
@@ -158,7 +158,7 @@ PR ごとに変更の段階を 1 つ決め、レビュー担当・QA・ラウン
 
 ### レビュー担当と effort
 
-| 条件 | レビュー担当（`[developers.<login>.priority.review]` の対応するキーの並びと `[agents.<担当>]` の登録情報。優先順位の並び・使える担当・モデルは委託・起動のたびに共有ポリシーとマシン設定を合成した結果（`scripts/agent-team-config effective <login>`。土台は main の承認済みの版の `agent-team.policy.toml`、マシン設定とスクリプトは本体の checkout の版で、skill `implement-issue` の手順 8 と同じ読み方）から読み、`review_instance`（`instance.review`）・`effort_option`（`effort.option`）は main の承認済みの版の `agent-team.policy.toml` から読み（承認の必須条件は toml には無いため「マージ」の決まりを使い）、読めなければ委託・起動を止める。読んだ `[agents.<担当>].review_instance` が main の最新の版の `docs/dev-environment.md`（読めなければ委託・起動を止める）の「レビュー担当の Codex」「レビュー担当の Claude」「レビュー担当の Devin CLI」の節が名指すインスタンスと一致しなければ、委託・起動を止める） |
+| 条件 | レビュー担当（`[developers.<login>.priority.review]` の対応するキーの並びと `[agents.<担当>]` の登録情報。優先順位の並び・使える担当・モデルは委託・起動のたびに共有ポリシーとマシン設定を合成した結果（`scripts/agent-team-config effective <login>`。土台は main の承認済みの版の `agent-team.policy.toml`、マシン設定とスクリプトは本体の checkout の版で、skill `coordinate-review` の「レビュー委託の形式」と同じ読み方）から読み、`review_instance`（`instance.review`）・`effort_option`（`effort.option`）は main の承認済みの版の `agent-team.policy.toml` から読み（承認の必須条件は toml には無いため「マージ」の決まりを使い）、読めなければ委託・起動を止める。読んだ `[agents.<担当>].review_instance` が main の最新の版の `docs/dev-environment.md`（読めなければ委託・起動を止める）の「レビュー担当の Codex」「レビュー担当の Claude」「レビュー担当の Devin CLI」の節が名指すインスタンスと一致しなければ、委託・起動を止める） |
 |---|---|
 | 通常 | `normal` の先頭から PR 番号の偶奇で交互（偶数は先頭、奇数は次）。使えない担当（下の確認ゲート）の番では `normal` の先頭の担当に回す |
 | 高リスク: 「変更の段階」が重 | `high_risk` の使えるもの全て |
@@ -171,40 +171,13 @@ PR ごとに変更の段階を 1 つ決め、レビュー担当・QA・ラウン
 - 試行期間中は、PR ごとに主担当・副担当の agent を固定する（2 回目以降は model の格上げや effort 引き上げは可だが、交代は枠切れ・環境故障（`missing` / 確認保留）・hatai の指示のみ）。
 - 交代時は副担当を次の主担当にし、交代後の最初の委託前に引き継ぎ台帳を残す。`wrong runtime`・runtimeMode の拒否・`設定の不備:` は環境故障に含めない。
 - 高リスクの追加担当・抜き取り（重複時は `sampling: skipped`）・マージ関門で必要な codex は免除しない。Devin CLI が実装した PR では Devin CLI を主担当にも副担当にもしない。
-- ラウンドサマリーへの記録形式は skill `implement-issue` の手順 9 に従う。
+- ラウンドサマリーへの記録形式は skill `coordinate-review` の「ラウンドサマリー」に従う。
+
+#### 委託の実施と環境の確認
 
 - この表の適用は指揮役だけでなく実装担当も行う。実装担当はこの表でレビュー委託（`delegate_task`）の担当と effort を決め、Assigned 行に写す（skill `implement-issue` の手順 8）。通常と抜き取りの判定は PR 番号だけで決まり、割り当ての記録への記入は不要（実装担当の分は省く。指揮役が立てた分だけ記録する）
-- レビューを `delegate_task` で委託するとき（実装担当の手順 8、指揮役が実装担当の代わりに委託するとき。指揮役は委託元の worktree が `main` のコミットにあることを確かめる。指揮役自身の PR・fleet 外の作成者の PR・外部投入のレビュースレッドは委託せず、runbook の「レビューを始める」で立てる）は、呼び出しを次のブロックから丸ごと写し、`<...>` を埋める。`target.providerInstanceId`・`target.model`・`options` の値は skill `implement-issue` の手順 8 の表（`target.providerInstanceId` と `options` に使う `review_instance`・`effort_option` は main の承認済みの版の `agent-team.policy.toml` から、`target.model` は上の表どおり合成結果から読む。devin の `options` は `{}`）。`role`・`runtimeMode`・`isolation` は省かない。`runtimeMode` は Codex・Claude では `auto-accept-edits`、Devin CLI では `approval-required` にする。ブロックの `task` は最初の 2 行だけを示し、`Guard:` の行は下の「委託・遅延実行タスクの陳腐化ガード」で足す。
-
-  Codex・Claude・Devin CLI のレビューでは、`target.providerInstanceId` にレビュー専用インスタンスの実値 `codex_review`・`claude_review`・`devin_review` を書き、`target.model` も必ず一緒に書く。汎用インスタンスの `codex`・`claude` はレビューに使わない。現行の実値は main の承認済みの版の `agent-team.policy.toml` の `[agents.<担当>].review_instance` と一致していることを委託・起動のたびに確かめ、一致しなければ委託・起動しない。インスタンス名を変えるときは、`agent-team.policy.toml`・`docs/dev-environment.md`・`implement-issue`・`command-team`・`docs/agents/grokbot-runbook.md`・文言 pin を同じ PR でそろえる。委託・起動の前に汎用インスタンスを指定しようとしていることに気づいたときも委託・起動しない。誤って汎用インスタンスで立ったレビューは、委託環境に公開された T3 の GitHub 変更ツールを review-pr の起動時チェックが見つけ、`設定の不備` で止まる。`auto`・`full-access` に変えたり、ツール公開を回避したりして再送せず、投稿の有無を確かめて `[review-invalid]` の記録・停止の手順に従う。
-
-  ```json
-  {
-    "target": {
-      "providerInstanceId": "codex_review",
-      "model": "<models から選んだモデル>",
-      "options": {"<effort.option>": "<effort>"}
-    },
-    "role": "review",
-    "runtimeMode": "<レビュー担当の runtimeMode>",
-    "isolation": "worktree",
-    "task": "PR #<M> をレビューする。skill review-pr に従う。\nAssigned: role=review agent=<codex|claude|devin> model=<モデル名> effort=<effort> runtimeMode=<auto-accept-edits|approval-required> security=yes run=<委託記録のコメント ID>"
-  }
-  ```
-
-  この例は Codex 向けで、Claude では `providerInstanceId` を `claude_review`、Devin CLI では `devin_review` に換え、`providerInstanceId` に汎用インスタンスの担当名 `codex`・`claude` は書かない（Assigned 行の `agent=` には担当名を書く）。
-- レビュー担当は、委託の指示とは別に、開始時に設定チェックを行う（正本は skill `review-pr` の「決まり」）。ツール一覧に見えることだけでは `設定の不備` にせず、T3 本体の MCP が直接呼び出し可能な状態・`T3_ACP_MCP*` 環境変数・禁止ツールの実使用を止める。チェックに失敗したレビュー（`verdict: failed` で `error:` が `設定の不備:` で始まるもの）は結果を採用しない（立て直さず、人間に知らせる。投稿済みのレビューの数え方は下の「hatai のレビューの扱い」の「有効な Approve」が正本）。
-- 委託・遅延実行タスクの陳腐化ガード: レビュー・QA の委託（初回・再委託）と、遅延実行タスク（`schedule_task` などで、組んだ時点より後に発火して委託や実行の指示を出すタスク）の task には、上のブロックの task の 2 行の後に次の 1 行を定型文として足す。組んだ時点の head と、発火・着手の時点の head や成果の有無がずれていても、古い SHA のまま動かないようにするため。
-
-  ```
-  Guard: head=<対象 head の SHA>。実行時点で (a) 対象 PR の head が指定 SHA と一致すること、(b) この委託の担当（`Assigned:` の行の `agent=`）による、その SHA に向いた `DISMISSED` でないレビュー（本文の末尾行の `Reviewer:` の `agent=` が一致するもの）、または QA の判定が未投稿であることの両方を確かめ、どちらかが外れていれば何もせず終了する。
-  ```
-
-  - 受け取った側（委託の子・発火したタスク）は、作業の前に (a) と (b) を確かめる。読み取りの `<role>` は委託先の名義で、レビューは `review`、QA は `qa` とする（`qa` は許可された読み取りと判定のコメントの投稿だけを受け付ける。使える形は `docs/agents/qa-checklist.md` の「GitHub の読み取り」）。QA 委託スレッドが `qa` で読めないときは `dev` に切り替えず、`docs/agents/qa-checklist.md` の「分担経路」に従う。下の「委託先の worktree に手順書が無いとき」の取得でも同じ。(a) は `scripts/agent-gh <role> pr view <M> --json headRefOid --jq .headRefOid` が指定 SHA と同じであること。(b) は、レビューなら `pr view <M> --json reviews` の `pelway-review` のレビューのうち、対象コミットが指定 SHA で、`state` が `DISMISSED` でなく、本文の末尾行（最後の空でない行。定義は skill `implement-issue` の手順 9 の「末尾行」の定義）の `Reviewer:` の `agent=` がこの委託の担当と一致するものが無いこと（複数の担当へ委託するとき、先に投稿された他の担当のレビューでこの委託の完了と誤判定しないため。末尾行が `Reviewer:` の行でないレビューは確かめの対象にしない。dismiss されたレビューはその担当の結果として残らないため数えず、無効記録の解消後の再レビューも取り消した投稿で止まらない）、QA なら `pelway-qa[bot]` のコメントに指定 SHA を書いた判定が無いこと（合格・不合格の両方を数える。投稿者の確認は `docs/agents/qa-checklist.md` の「合格として数えるもの」を、判定と SHA の書式は同じ文書の「コメントの形」を参照する）。ただし fleet 外の作成者の PR では、現在有効な external-pr-scope の記録（定義は `docs/agents/command-team-details.md` の「fleet 外の作成者の PR」）に結び付かないレビューと QA の判定（`Scope:` の行が無いもの、`record` が現行記録と違うもの）は、その SHA の成果としてこの確認では数えず、新しい委託を止めない。現行記録と同じ `record` を持つ成果だけを (b) の成果として数える。どちらかが外れていれば、委託・投稿・コメントのどれもせず、外れた条件（現在の head、見つけた成果の URL）を返答に書いて終える。
-  - 反論だけで直すものが無い round の同じ head への再委託では、(b) の成果に数えるレビューを、最新の有効な `[rebuttal]` の `created_at` より後に投稿されたものに限る。有効な `[rebuttal]` は、1 行目が `[rebuttal] review: `、2 行目が `head: <指定 SHA>`、`created_at` と `updated_at` が同じで、投稿者が `pelway-dev[bot]` または `hatai` の PR コメントである。有効な `[rebuttal]` が無いときはこの例外を使わない。この例外は、`Assigned:` の行の `run=<ID>` が指す委託記録の `created_at` が最新の有効な `[rebuttal]` の `created_at` より後のレビュー委託だけに使う。この例外の照合では、レビュー・`[rebuttal]` のコメント・委託記録を REST API（`pulls/<M>/reviews`・`issues/<M>/comments`・`issues/comments/<ID>`）で読む。`created_at` 以前のレビューは前の round の結果としてこの確認では数えないが、末尾行に `run=` が無いレビューは時刻に関係なく (b) の成果に数える。この例外は反論だけで直すものが無い round の再委託だけに使い、ほかの再委託で前の投稿を無視する根拠にしない。
-  - (b) は、末尾行に ` run=<ID>` の無い投稿（委託記録の ID で結ぶ決まりより前の書式）でも外れる。そうした投稿は、どの実行にも結び付かず Approve にも数えないため、再委託でも置き換えられない。委託する側は、再委託の前に、現在の head にどの実行にも結び付かない投稿が残っていないかを確かめ、残っていれば `.agents/skills/implement-issue/review-exceptions.md` の「結び付かない投稿の取り消し」のとおり、hatai の dismiss を確かめてから新しい委託記録を残して委託する（エージェントは dismiss しない。`CHANGES_REQUESTED` の投稿は、指摘を直す push で現在の head から外れる）。
-  - 遅延実行タスクが委託を出すタスクなら、出す委託の task にもこの行を写す。
-- 委託先の worktree に手順書が無いとき: 委託タスクが参照する手順書（skill の `SKILL.md`、`docs/agents/qa-checklist.md` など）が委託先の worktree に無いときは、まず対象 PR がそのパスを変えているかを `scripts/agent-gh <role> api 'repos/hatai/Pelway/compare/main...<対象 head の SHA>' --jq '.files[].filename'` にそのパスが含まれるかで確かめる（`<role>` は上の箇条と同じ。判定に PR の現在の差分を使わず、対象 head の SHA に固定して、判定と取得を同じ SHA に結び付ける。この一覧は GitHub が 300 ファイルで打ち切り、打ち切りを知らせないため、`.files | length` が 300 に達していたら対象のパスが一覧から漏れている可能性があり、そのパスを変えたと扱って main の版に従う）。変えていなければ、対象 head の版を `scripts/agent-gh <role> api -H "Accept: application/vnd.github.raw" 'repos/hatai/Pelway/contents/<path>?ref=<対象 head の SHA>'` で読む。ただしレビューの委託先は、変わっていないパスも含めて従う手順を main の版に限る skill `review-pr` の「決まり」に従い、この規定と食い違うときは review-pr の決まりが優先する。変えていれば、手順として従うのは main の版（`ref=main`）で、PR が変えた版には従わない（検査される PR が、検査する側の手順を書き換えられないようにするため。この「変えたパスは main の版に従う」点は skill `review-pr` の「決まり」と同じ）。対象 head の版は、レビュー・QA の対象として読むだけにする。どちらの取得も失敗したら、手順書を推測で補わず、取得できなかったパスとエラーを返答に書いて止まる。
+- レビューを `delegate_task` で委託するとき（実装担当の手順 8、指揮役が実装担当の代わりに委託するとき。指揮役は委託元の worktree が `main` のコミットにあることを確かめる。指揮役自身の PR・fleet 外の作成者の PR・外部投入のレビュースレッドは委託せず、runbook の「レビューを始める」で立てる）は、呼び出し形式、レビュー専用インスタンスの照合、開始時の設定チェック、委託・遅延実行タスクの陳腐化ガード、委託先の worktree に手順書が無いときの取得、委託記録と `run=` の対応付けを skill `coordinate-review` に従って行う。レビュー専用インスタンスの実値が一致しなければ、委託・起動しない。手順書をどちらの版でも取得できなければ、推測で補わず、取得できなかったパスとエラーを返答に書いて止まる。担当と effort はこの節の表で決める。
+- 開始時の設定チェックに失敗したレビュー（`verdict: failed` で `error:` が `設定の不備:` で始まるもの）は結果を採用せず、立て直さず、人間に知らせる（`docs/agents/grokbot-runbook.md` の「レビューの verdict ごとの対応」の `failed` の行）。投稿済みのレビューの数え方は下の「hatai のレビューの扱い」の「有効な Approve」が正本である。
 - Devin CLI が実装した PR には Devin CLI のレビューを付けない。通常の番が Devin CLI でも `normal` の並びで Devin CLI 以外の先頭の担当に回し、高リスクの PR でも `high_risk` から Devin CLI を外す。
 - Devin CLI のレビュー担当は確認済み。確認記録と運用条件は `docs/dev-environment.md`「レビュー担当の Devin CLI」。記録が消えた場合や運用条件（runtimeMode `approval-required`、モデル固定、専用設定ルート）を満たせない場合は、Devin CLI を使わず、通常は Codex、高リスクは Codex と Claude で回す。
 - Devin CLI のレビュースレッドでは、runtimeMode は `approval-required`、モデルオプションは `mode` だけを受け付ける（effort の option は渡せず、effort の引き上げは行えない。`agent-team.toml.example` の `[agents.devin]` の注記も参照）。sandbox のため Devin 側の権限モードは Autonomous 一択で、`mode` は省略してよい。設定は `docs/dev-environment.md` の「レビュー担当の Devin CLI」。
@@ -228,7 +201,7 @@ PR ごとに変更の段階を 1 つ決め、レビュー担当・QA・ラウン
 
 ### レビューのラウンド
 
-レビューのラウンドの数え方と修正の継続。実装側の処理（修正・再委託・ラウンドサマリー・止まり方）の正本は skill `implement-issue` の手順 8〜9。round 4 以降に達した PR のマージの扱いは「マージ」のとおり。must-fix への反論の形は skill `implement-issue` の手順 9、再判定（残る・直った・撤回）と撤回の基準・台帳は skill `review-pr` の手順 2・4 が正本である。
+レビューのラウンドの数え方と修正の継続。実装側の処理（修正・再委託・ラウンドサマリー・止まり方）の正本は skill `implement-issue` の手順 8〜9。round 4 以降に達した PR のマージの扱いは「マージ」のとおり。must-fix への反論の形は skill `coordinate-review` の「反論と撤回の共通形式」、再判定（残る・直った・撤回）と撤回の基準は skill `review-pr` の手順 2・4、撤回の台帳は skill `coordinate-review` の「撤回の台帳」が正本である。
 
 レビュー指摘の粒度と対象の正本は `docs/superpowers/specs/agent-team.md` の「レビュー指摘の作法」とする。ラウンドの長期化を切り分けるときは、その節に照らして、パターンに束ねられていない指摘の反復・解決済みの再指摘・既存問題を PR の must-fix にしたことを、未解消の must-fix と分ける。nit の分類と処理はここで再定義しない。
 
@@ -314,8 +287,8 @@ PR Steward は、有効な Approve が付いた PR をマージまで運ぶ役�
 
 - admin マージの対象（下の 3 つ）に当たらないこと。当たる PR はキューに投入せず、hatai の admin マージに回す。round 4 以降に達したかは、実装担当の終わりの報告のラウンド数ではなく、ラウンドサマリーの履歴で確かめる。初回の投入と再投入の前に、対象 PR のコメントを `scripts/agent-gh dev api --paginate repos/hatai/Pelway/issues/<M>/comments` で読み、REST の `user.login` が `pelway-dev[bot]` で `user.type` が `Bot`、`created_at` と `updated_at` が同じ（未編集の）コメントのうち、1 行目が `### review round <R>` のものを履歴として、round 4 以降に達していないことを「レビューのラウンド」の判定で確かめる（round 4 以降に達したかの条件と、履歴から確かめられないときの条件は、その節が正本）。確かめられないとき、または未編集のラウンドサマリーが 1 件も無いときは、キューに投入せずに `needs-human` で人間に確かめる
 - 現在の head に有効な Approve がある（「hatai のレビューの扱い」の「有効な Approve」に従う）
-- 現在の head への codex 担当の有効な Approve がある（委託記録の `to:` が codex の実行の投稿（skill `implement-issue` の手順 8「レビューを委託する」の「実行の投稿」）のうち、有効な Approve の条件を満たすもの。マージの関門は toml ではなく GitHub 上の approve で、上の「レビュー担当と effort」の表・`agent-team.toml` の `use`・`priority.review`（high_risk を含む）の変更ではこの条件を下げられない。Issue #804 の hatai 決定）。現在の head に向けた codex の委託記録が無い（優先順位の表で codex が選ばれていない PR）ときは、委託記録を残す前に `scripts/agent-team-config effective <login>` を実行し、その JSON の `missing` で codex の可否を確かめる（判定は JSON の `missing`・`developers.<login>.use` で行い、`slots.json` の記録や標準エラーの警告は使わない）。codex が使えるときだけ委託記録を残して codex のレビュースレッドを立て、その実行の結果の確定を待つ（レビュースレッドの立て方は runbook「4. 仕事の始め方」の「レビューを始める」）。`missing` に codex がある・`effective` を実行できない・出力を読めないときは委託記録もスレッドも残さず、ほかの担当を代理に振らないで conductor-owned の決定待ちとして対象 PR に `needs-decision` を付けて記録する（PR だけに付いたラベルは conductor-watch の 15 分の格上げの対象外。codex が使えないあいだはこの条件を満たせず、キューに投入しない）
-- その Approve を投稿したレビューの委託の結果が確定している: 現在の head の結果がそろっていて（必要な担当・必要な実行・結果がそろう条件の正本は skill `implement-issue` の手順 8「レビューを委託する」の「必要な実行」）、さらに現在の head を向いた `pelway-review[bot]` の `APPROVED`・`CHANGES_REQUESTED` の投稿（dismiss されたものを除く）のすべてが、結果の報告を受けた実行の投稿（skill `implement-issue` の手順 8「レビューを委託する」の「実行の投稿」。実行ごとにちょうど 1 件）である。結果の報告は、実装スレッドの終わりの報告（`state: done`）では `pr:` の行がその head を指し、`review:` の行の `run` にその実行の ID があること、指揮役が立てたレビュースレッドでは、その実行（スレッドを立てる前に残した委託記録の ID）から `verdict: approve` か `verdict: request-changes` の報告を受けていること。指揮役は、報告の ID ごとに、その head に向けた委託記録（委託記録として数える条件は skill `implement-issue` の手順 8「レビューを委託する」の「実行の投稿」の最後の文、その head に向けた記録は同じ手順 8 の「必要な実行」）と、その実行の投稿の `id`・`state`・`commit_id` を GitHub で確かめる。現在の head の結果がそろっていない（同じ手順 8 の「必要な実行」）か、報告の無い実行の投稿・どの実行にも結び付かない投稿（末尾行に `run=` が無いものを含む）が現在の head に 1 件でもあれば、先に結果の確定した担当の Approve がそろっていても、最新のレビューが `APPROVED` でもキュー投入の承認に使わない。結び付かない投稿は、`.agents/skills/implement-issue/review-exceptions.md` の「結び付かない投稿の取り消し」のとおり hatai の dismiss を待つ（レビュー担当は投稿の後に `設定の不備:` で失敗を報告することがあり、同じ App の名義で複数の担当が投稿するため。skill `review-pr` の「決まり」）
+- 現在の head への codex 担当の有効な Approve がある（委託記録の `to:` が codex の実行の投稿（skill `coordinate-review` の「委託記録と実行の対応付け」の「実行の投稿」）のうち、有効な Approve の条件を満たすもの。マージの関門は toml ではなく GitHub 上の approve で、上の「レビュー担当と effort」の表・`agent-team.toml` の `use`・`priority.review`（high_risk を含む）の変更ではこの条件を下げられない。Issue #804 の hatai 決定）。現在の head に向けた codex の委託記録が無い（優先順位の表で codex が選ばれていない PR）ときは、委託記録を残す前に `scripts/agent-team-config effective <login>` を実行し、その JSON の `missing` で codex の可否を確かめる（判定は JSON の `missing`・`developers.<login>.use` で行い、`slots.json` の記録や標準エラーの警告は使わない）。codex が使えるときだけ委託記録を残して codex のレビュースレッドを立て、その実行の結果の確定を待つ（レビュースレッドの立て方は runbook「4. 仕事の始め方」の「レビューを始める」）。`missing` に codex がある・`effective` を実行できない・出力を読めないときは委託記録もスレッドも残さず、ほかの担当を代理に振らないで conductor-owned の決定待ちとして対象 PR に `needs-decision` を付けて記録する（PR だけに付いたラベルは conductor-watch の 15 分の格上げの対象外。codex が使えないあいだはこの条件を満たせず、キューに投入しない）
+- その Approve を投稿したレビューの委託の結果が確定している: 現在の head の結果がそろっていて（必要な担当・必要な実行・結果がそろう条件の正本は skill `coordinate-review` の「委託記録と実行の対応付け」の「必要な実行」）、さらに現在の head を向いた `pelway-review[bot]` の `APPROVED`・`CHANGES_REQUESTED` の投稿（dismiss されたものを除く）のすべてが、結果の報告を受けた実行の投稿（skill `coordinate-review` の「委託記録と実行の対応付け」の「実行の投稿」。実行ごとにちょうど 1 件）である。結果の報告は、skill `coordinate-review` の「委託記録と実行の対応付け」の「実行の報告」の照合を通るものだけを数え、実装スレッドの終わりの報告（`state: done`）では `pr:` の行がその head を指し、`review:` の行の `run` にその実行の ID があること、指揮役が立てたレビュースレッドでは、その実行（スレッドを立てる前に残した委託記録の ID）から `verdict: approve` か `verdict: request-changes` の報告を受けていること。指揮役は、報告の ID ごとに、その head に向けた委託記録（委託記録として数える条件は skill `coordinate-review` の「委託記録と実行の対応付け」の「実行の投稿」の最後の文、その head に向けた記録は skill `coordinate-review` の「委託記録と実行の対応付け」の「必要な実行」）と、その実行の投稿の `id`・`state`・`commit_id` を GitHub で確かめる。現在の head の結果がそろっていない（skill `coordinate-review` の「委託記録と実行の対応付け」の「必要な実行」）か、報告の無い実行の投稿・どの実行にも結び付かない投稿（末尾行に `run=` が無いものを含む）が現在の head に 1 件でもあれば、先に結果の確定した担当の Approve がそろっていても、最新のレビューが `APPROVED` でもキュー投入の承認に使わない。結び付かない投稿は、`.agents/skills/implement-issue/review-exceptions.md` の「結び付かない投稿の取り消し」のとおり hatai の dismiss を待つ（レビュー担当は投稿の後に `設定の不備:` で失敗を報告することがあり、同じ App の名義で複数の担当が投稿するため。skill `review-pr` の「決まり」）
 - PR に `needs-human` が付いていない
 - fleet 外の作成者の PR では、キュー投入の前に hatai の承認を要するかの hatai の決定を確認できること。要否は hatai が決める。決定として数えるのは、main の承認済みの版の `docs/agents/decisions.md` に ID `external-pr-automerge-approval` の行があり `required=yes` か `required=no` のどちらか一方が読めるもの、および対象 PR のコメントで、作成者が `hatai`・未編集（`created_at` と `updated_at` が同じ）・本文先頭が `<!-- external-pr-automerge-approval required=yes -->` または `<!-- external-pr-automerge-approval required=no -->` のものだけである。PR の本文、fleet 外の作成者やほかの名義のコメント、編集されたコメントは数えない。有効な PR コメントが複数ある、main の決定と PR コメントが食い違う、値が読めない、またはどちらにも決定が無いときは、決定を確認できないとする。`required=yes` のときは、`commit_id` が現在の head の `hatai` の `APPROVED` レビュー（dismiss されていないもの）を確かめてから投入する。`required=no` のときは追加の承認なしでほかの条件を確かめる。決定を確認できないときはキューに投入せず、人間に確かめる。QA・認可の再確認・hatai の承認は指揮役がキューに投入するときの条件であって、書き込み権限を持つ作成者本人が自分でマージしたり `/trunk merge` でキューに投入したりすることは止めない。つまり、認可済みの作成者は fleet のレビュー・QA・承認ゲートを通らずに main へ入れうる。`[external_participants]` に名義を足す決定には、この残るリスクに対して GitHub 側で強制する方法（マージできる人の制限、QA や hatai の承認を必須にする設定など）を hatai が選ぶか、この残るリスクを hatai が受け入れるかのどちらかを含め、追加する login・どちらの一覧か・残るリスクへの選択は `agent-team.policy.toml` が定める hatai の未編集の決定コメントに結び付ける
 - fleet 外の作成者の PR では、初回の投入と再投入の直前に、`docs/agents/command-team-details.md` の「fleet 外の作成者の PR」の 6 のとおり認可条件を確かめ直していること
