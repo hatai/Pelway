@@ -18,7 +18,8 @@
 - PR #1353: 同じ履歴で、最後の更新は投入より前の 2026-12-22 15:08:43 UTC、`after` はマージされた head `a6c27bcc7`。どちらのブランチも、削除の後に読めた
 - PR #1103・#1346・#1353: `trunk-io[bot]` のコメントの編集履歴（GraphQL の `userContentEdits`）は 6 件ずつで、編集者はすべて `trunk-io`（`Bot`）だった
 - PR #891・#1197: `pelway-dev[bot]` の `/trunk merge` の後にマージされた。`trunk-io[bot]` のコメントは `Merged successfully` だけで、`Submitted by` の行は無い
-- PR #1353・#1365: `pulls?state=all&head=hatai:<ブランチ>` が返す PR はどちらも 1 件で、マージ後も引けた
+- PR #1353（マージ後）・#1365（open の状態）: `pulls?state=all&head=hatai:<ブランチ>` が返す PR はどちらも 1 件だった
+- 直近のマージ済み PR 30 件: `pelway-dev[bot]` のコメント 120 件と `pelway-review[bot]` のレビューに、編集されたものは無かった。コメントの削除があったのは #1343 だけで、hatai が `pelway-dev[bot]` のコメント 2 件を消したことを `COMMENT_DELETED_EVENT` で読めた
 - `verify` の run `50246574704` の試行 2: やり直さなかった `pr-size` が、元の完了時刻（試行 2 の開始より前）の `success` のまま `/jobs` に載っている。run `50407359711` の試行 2 には、前の試行で完了した `mise run verify` の `success` が同じように載っている
 
 ## Issue の受け入れ条件から変えた点
@@ -42,6 +43,9 @@
 - 失敗の筋: 同じブランチと SHA で PR を作り直したとき、前の PR のチェックの成功が、対象 PR の証跡に数えられる
   対応: そのブランチの PR が対象 PR の 1 件だけのときに限って実行を数え、2 件以上なら照合不能として報告する
   確かめ方: 同上の 3 の通読
+- 失敗の筋: 未解消の `[review-invalid]` や round 4 のラウンドサマリーが編集・削除され、無効な Approve や admin マージの対象が無かった状態に組み立て直される
+  対応: 条件が欠けたことを示す記録は編集を理由に捨てない。`pelway-dev[bot]` のコメントと `pelway-review[bot]` のレビューの編集、PR のコメントの削除は、作られた時期によらず報告する
+  確かめ方: 同上の冒頭と 3 の「記録の書き換え」の通読
 - 失敗の筋: 照合に使う値を読めないときに、条件を満たしたと扱う
   対応: 確かめられないものと対応を決められないものは hatai に報告する
   確かめ方: 同上の冒頭の通読
@@ -49,4 +53,5 @@
 ## 未確認の項目
 
 - `Submitted by` が載る書式での、`pelway-dev[bot]` の login の表記と、`/trunk merge` コメントの作成時刻との差
+- `pelway-dev[bot]` が自分のコメントを消したときに `COMMENT_DELETED_EVENT` が残るか
 - この手順で dismiss されたレビューを含む PR を照合した実例
