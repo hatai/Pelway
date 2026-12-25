@@ -1,5 +1,4 @@
 import { useEffect, useId, useRef } from "octane";
-import type { KeyboardEvent } from "octane";
 import { Button } from "./Button";
 
 export interface ConfirmDialogProps {
@@ -13,8 +12,6 @@ export interface ConfirmDialogProps {
   danger?: boolean;
 }
 
-const focusableSelector = "button:not([disabled])";
-
 export function ConfirmDialog({
   open,
   title,
@@ -25,79 +22,66 @@ export function ConfirmDialog({
   description,
   danger = false,
 }: ConfirmDialogProps) {
-  const dialogRef = useRef<HTMLDivElement | null>(null);
-  const restoreFocusRef = useRef<HTMLElement | null>(null);
+  const dialogRef = useRef<HTMLDialogElement | null>(null);
   const titleId = useId();
   const descriptionId = `${titleId}-description`;
 
   useEffect(() => {
-    if (!open) return;
-    restoreFocusRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     const dialog = dialogRef.current;
-    const initial = dialog?.querySelector<HTMLElement>(".pw-dialog-actions .pw-button:last-of-type") ?? dialog;
-    initial?.focus();
-    return () => restoreFocusRef.current?.focus();
+    if (!open || dialog === null) return;
+    const opener = document.activeElement;
+    dialog.showModal();
+    dialog.querySelector<HTMLElement>(".pw-dialog-actions .pw-button:last-of-type")?.focus();
+    return () => {
+      // 開いたままだと背後が操作不可で、フォーカスを戻せない。
+      dialog.close();
+      if (opener instanceof HTMLElement) opener.focus();
+    };
   }, [open]);
+
+  // フォーカスがダイアログの外（body）に移ってもキーを受け取れるように、document で受ける。
+  useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" && event.key !== "Tab") return;
+      event.preventDefault();
+      if (event.key === "Escape") return onCancel();
+      const buttons = Array.from(dialogRef.current?.querySelectorAll("button") ?? []);
+      const current = buttons.findIndex((button) => button === document.activeElement);
+      const next = event.shiftKey ? (current <= 0 ? buttons.length : current) - 1 : (current + 1) % buttons.length;
+      buttons[next]?.focus();
+    };
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, [open, onCancel]);
 
   if (!open) return null;
 
-  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    if (event.key === "Escape") {
-      event.preventDefault();
-      event.stopPropagation();
-      onCancel();
-      return;
-    }
-    if (event.key !== "Tab") return;
-    event.preventDefault();
-    const dialog = dialogRef.current;
-    if (dialog === null) return;
-    const focusable = Array.from(dialog.querySelectorAll<HTMLElement>(focusableSelector));
-    if (focusable.length === 0) {
-      dialog.focus();
-      return;
-    }
-    const current = focusable.findIndex((element) => element === document.activeElement);
-    const last = focusable.length - 1;
-    const next = event.shiftKey
-      ? current <= 0
-        ? last
-        : current - 1
-      : current < 0 || current === last
-        ? 0
-        : current + 1;
-    focusable[next]?.focus();
-  };
-
   return (
-    <div class="pw-dialog-backdrop">
-      <div
-        class="pw-dialog"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby={titleId}
-        aria-describedby={description === undefined ? undefined : descriptionId}
-        tabindex={-1}
-        ref={dialogRef}
-        onKeyDown={onKeyDown}
-      >
-        <h2 class="pw-dialog-title" id={titleId}>
-          {title}
-        </h2>
-        {description === undefined ? null : (
-          <div class="pw-dialog-description" id={descriptionId}>
-            {description}
-          </div>
-        )}
-        <div class="pw-dialog-actions">
-          <Button variant="secondary" onClick={onCancel}>
-            {cancelLabel}
-          </Button>
-          <Button variant={danger ? "danger" : "primary"} onClick={onConfirm}>
-            {confirmLabel}
-          </Button>
+    <dialog
+      class="pw-dialog"
+      aria-modal="true"
+      aria-labelledby={titleId}
+      aria-describedby={description === undefined ? undefined : descriptionId}
+      tabindex={-1}
+      ref={dialogRef}
+    >
+      <h2 class="pw-dialog-title" id={titleId}>
+        {title}
+      </h2>
+      {description === undefined ? null : (
+        <div class="pw-dialog-description" id={descriptionId}>
+          {description}
         </div>
+      )}
+      <div class="pw-dialog-actions">
+        <Button variant="secondary" onClick={onCancel}>
+          {cancelLabel}
+        </Button>
+        <Button variant={danger ? "danger" : "primary"} onClick={onConfirm}>
+          {confirmLabel}
+        </Button>
       </div>
-    </div>
+    </dialog>
   );
 }

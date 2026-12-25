@@ -1,50 +1,70 @@
 import { expect, test } from "bun:test";
-import { readdirSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-const sourceDir = import.meta.dir;
-const css = readFileSync(join(sourceDir, "components.css"), "utf8");
-const packageJson = JSON.parse(readFileSync(join(sourceDir, "../package.json"), "utf8")) as {
-  exports: Record<string, string>;
-};
+const css = readFileSync(join(import.meta.dir, "components.css"), "utf8");
 
-function productionSources(directory: string): string[] {
-  return readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
-    const path = join(directory, entry.name);
-    if (entry.isDirectory()) return productionSources(path);
-    return /\.tsx?$/.test(entry.name) && !/\.test\.tsx?$/.test(entry.name) && !/\.d\.ts$/.test(entry.name)
-      ? [path]
-      : [];
+const structural =
+  /^(?:display|align-items|justify-content|flex-wrap|cursor|list-style|clip-path|box-sizing): |^flex: (?:none|1)$/;
+const themed =
+  /^(?:(?:margin|padding): 0|max-inline-size: calc\(100% - TOKEN - TOKEN\)|[a-z-]+: TOKEN(?: (?:TOKEN|solid))*)$/;
+
+function declarations(source: string): string[] {
+  return Array.from(source.matchAll(/([^{}]+)\{([^{}]*)\}/g)).flatMap(([, selector = "", body = ""]) =>
+    body.split(";").flatMap((line) => (line.trim() === "" ? [] : [`${selector.trim()} { ${line.trim()}`])),
+  );
+}
+
+/** 配置だけの宣言（structural）を除き、トークン以外の値を持つ宣言を返す。知らない性質の宣言も違反にする。 */
+function hardcoded(source: string): string[] {
+  return declarations(source).filter((entry) => {
+    const declaration = entry.slice(entry.indexOf("{ ") + 2).replace(/var\(--pw-[a-z0-9-]+\)/g, "TOKEN");
+    return !structural.test(declaration) && !themed.test(declaration);
   });
 }
 
-test("UI 部品の CSS はフォーカス表示を持ち、色・寸法・書体をトークンの CSS 変数から引く", () => {
-  expect(css).toContain(":focus-visible");
-  expect(css.match(/var\(--pw-[a-z0-9-]+\)/g)?.length ?? 0).toBeGreaterThan(30);
-  expect(css).not.toMatch(/#[0-9a-fA-F]{3,8}\b/);
-  expect(css).not.toMatch(/\btransparent\b|\bcurrentcolor\b/i);
-  expect(css).not.toMatch(/(^|[^\w.-])(?!0(?:\.0+)?(?![\d.]))\d+(?:\.\d+)?(?:px|rem|em)\b/);
-  expect(css).not.toMatch(/Geist|Noto|sans-serif|monospace/);
-  expect(css).toContain(".pw-shape-octagon");
-  expect(css).toContain(".pw-shape-triangle");
-  expect(packageJson.exports["./components.css"]).toBe("./src/components.css");
+test("UI 部品の CSS は色・寸法・書体をトークンの CSS 変数からだけ引く", () => {
+  expect(hardcoded(css)).toEqual([]);
+  expect(hardcoded(".a { color: red; font: 12px Geist; gap: var(--pw-space-2, 2px) }")).toHaveLength(3);
+  expect(import.meta.resolve("@pelway/ui/components.css")).toBe(import.meta.resolve("./components.css"));
 });
 
-test("packages/ui の production ソースは preload・main・Electron を import しない", () => {
-  const forbidden: string[] = [];
-  for (const path of productionSources(sourceDir)) {
-    const source = readFileSync(path, "utf8");
-    for (const match of source.matchAll(/(?:import|export)[^;]*?from\s*["']([^"']+)["']|import\s*["']([^"']+)["']/g)) {
-      const specifier = match[1] ?? match[2] ?? "";
-      if (
-        specifier === "electron" ||
-        specifier.includes("desktop/src/main") ||
-        specifier.includes("desktop/src/preload") ||
-        specifier.includes("@octanejs/electron")
-      ) {
-        forbidden.push(`${path}: ${specifier}`);
-      }
-    }
-  }
-  expect(forbidden).toEqual([]);
+test("操作できる部品すべてのフォーカス表示をトークンで描き、ほかの規則で消さない", () => {
+  const focus = ":is(.pw-button, .pw-input, .pw-list-option, .pw-dialog):focus-visible";
+  expect(declarations(css).filter((entry) => entry.includes("{ outline"))).toEqual([
+    `${focus} { outline: var(--pw-cue-focus-ring-width) solid var(--pw-focus-ring)`,
+    `${focus} { outline-offset: var(--pw-cue-focus-ring-offset)`,
+  ]);
+});
+
+test("危険の形は八角形、注意の形は三角形に切り抜く", () => {
+  const corners = (shape: string) => {
+    const polygon = new RegExp(`\\.${shape} \\{[^}]*clip-path: polygon\\(([^)]*)\\)`).exec(css)?.[1] ?? "";
+    return new Set(polygon.split(/,\s*/)).size;
+  };
+  expect([corners("pw-shape-octagon"), corners("pw-shape-triangle")]).toEqual([8, 3]);
+});
+
+function lint(source: string) {
+  const command = ["node", "scripts/canary-bun.ts", "lint", "--format=unix", "--stdin"];
+  const result = Bun.spawnSync([...command, "--stdin-filename=packages/ui/src/probe.ts"], {
+    cwd: join(import.meta.dir, "../../.."),
+    stdin: Buffer.from(source),
+  });
+  return { exitCode: result.exitCode, rejected: result.stdout.toString().match(/no-restricted-syntax/g)?.length ?? 0 };
+}
+
+test("lint は packages/ui から preload・main・Electron への依存を動的 import も含めて拒む", () => {
+  const forbidden = [
+    'import "electron";',
+    'export * from "@octanejs/electron";',
+    'export { createBridge } from "../../../apps/desktop/src/preload/bridge";',
+    'export const main = () => import("./../../../apps/desktop/src/main/index");',
+    "export const electron = () => import(`electron`);",
+    'export const required = require("electron");',
+    'export type App = import("electron").App;',
+  ];
+  expect(lint(forbidden.join("\n"))).toEqual({ exitCode: 1, rejected: forbidden.length });
+  const allowed = 'export * from "octane";\nexport const list = () => import("./List");';
+  expect(lint(allowed)).toEqual({ exitCode: 0, rejected: 0 });
 });

@@ -1,4 +1,4 @@
-import { afterEach, expect, mock, test } from "bun:test";
+import { afterEach, expect, mock, spyOn, test } from "bun:test";
 import { useState } from "octane";
 import { cleanup, fireEvent, render, screen } from "@octanejs/testing-library";
 import { ConfirmDialog } from "./index";
@@ -34,13 +34,18 @@ function Harness({ onCancel, onConfirm }: HarnessProps) {
   );
 }
 
-test("確認ダイアログは aria modal を持ち、フォーカスを閉じ込め Esc と確認ボタンを処理する", () => {
-  const onCancel = mock(() => {});
-  const onConfirm = mock(() => {});
-  render(Harness, { props: { onCancel, onConfirm } });
+function openDialog(props: HarnessProps) {
+  render(Harness, { props });
   const opener = screen.getByRole("button", { name: "ダイアログを開く" });
   opener.focus();
   fireEvent.click(opener);
+  return opener;
+}
+
+test("確認ダイアログは aria modal を持ち、フォーカスを閉じ込め Esc と確認ボタンを処理する", () => {
+  const onCancel = mock(() => {});
+  const onConfirm = mock(() => {});
+  const opener = openDialog({ onCancel, onConfirm });
 
   const dialog = screen.getByRole("dialog", { name: "送信の確認" });
   expect(dialog.getAttribute("aria-modal")).toBe("true");
@@ -66,4 +71,27 @@ test("確認ダイアログは aria modal を持ち、フォーカスを閉じ�
   fireEvent.click(opener);
   fireEvent.click(screen.getByRole("button", { name: "実行する" }));
   expect(onConfirm).toHaveBeenCalledTimes(1);
+});
+
+test("背景のクリックなどでフォーカスが body に外れても、Tab はダイアログに戻り Esc で閉じる", () => {
+  const showModal = spyOn(HTMLDialogElement.prototype, "showModal");
+  const onCancel = mock(() => {});
+  const opener = openDialog({ onCancel, onConfirm: () => {} });
+  // 背後を操作不可にするのはブラウザの showModal。happy-dom は open を付けるだけなので、呼んだことを確かめる。
+  expect(showModal).toHaveBeenCalledTimes(1);
+  const blur = () => (document.activeElement as HTMLElement).blur();
+  for (const [shiftKey, name] of [
+    [false, "やめる"],
+    [true, "実行する"],
+  ] as const) {
+    blur();
+    expect(document.activeElement).toBe(document.body);
+    fireEvent.keyDown(document.body, { key: "Tab", shiftKey });
+    expect(document.activeElement).toBe(screen.getByRole("button", { name }));
+  }
+  blur();
+  fireEvent.keyDown(document.body, { key: "Escape" });
+  expect(onCancel).toHaveBeenCalledTimes(1);
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(document.activeElement).toBe(opener);
 });

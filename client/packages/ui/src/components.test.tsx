@@ -64,6 +64,22 @@ test("一覧は矢印キーで項目へ移動し Enter で選ぶ", () => {
   expect(onSelect).toHaveBeenCalledWith("a");
 });
 
+test("一覧は現在の項目が消えるか無効になると、選択済みか最初の有効な項目を Tab の入口にする", () => {
+  const item = (id: string, disabled = false) => ({ id, label: id, disabled });
+  const entries = () => screen.getAllByRole("option").filter((option) => option.getAttribute("tabindex") === "0");
+  const { rerender } = render(List, { props: { label: "担当者", items: [item("a"), item("b"), item("c")] } });
+  fireEvent.keyDown(screen.getByRole("option", { name: "a" }), { key: "ArrowDown" });
+  expect(entries().map((option) => option.textContent)).toEqual(["b"]);
+  for (const [items, selectedId, expected] of [
+    [[item("a")], undefined, "a"],
+    [[item("a"), item("b", true), item("c")], "c", "c"],
+    [[item("a", true), item("c")], "a", "c"],
+  ] as const) {
+    rerender({ props: { label: "担当者", items, selectedId } });
+    expect(entries().map((option) => option.textContent)).toEqual([expected]);
+  }
+});
+
 test("カードは見出しで名前を持ち、内容を入れられる", () => {
   render(Card, { props: { title: "承認内容", children: <p>本文を確認する</p> } });
   const card = screen.getByRole("region", { name: "承認内容" });
@@ -90,6 +106,7 @@ test("トーストは状態を通知し、閉じる操作をキーボード操�
   });
   const toast = screen.getByRole("status");
   expect(toast.textContent).toContain("承認が失効しました");
+  expect(toast.textContent).toContain("注意");
   expect(toast.querySelector(".pw-shape-triangle")).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "閉じる" }));
   expect(onDismiss).toHaveBeenCalledTimes(1);

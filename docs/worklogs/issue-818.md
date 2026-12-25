@@ -20,5 +20,10 @@
   - `cd client && bun test apps/desktop/electron.vite.config.test.ts packages/ui/src/styles.test.ts` 0（8 pass）
   - `cd client && bun check` 0
   - `mise run verify` 0（targeted: hk-check, client:verify, script-test）
-- 未検証・未決:
+- 未検証・未決（2026-12-23 時点）:
   - happy-dom は実ブラウザではないため、実ピクセルのレイアウト・ IME 入力・実ブラウザの `:focus-visible` 発火は未検証。部品カタログと axe は Issue の対象外。
+
+## 2026-12-25（レビュー round 1 の修正）
+
+- 担当: claude（claude-opus-5-6）
+- 内容: must-fix 6 件を直した。結果と検証は Issue #818 の implementer-record（round 2）に残す。

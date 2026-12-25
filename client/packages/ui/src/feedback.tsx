@@ -1,4 +1,5 @@
 import type { OctaneNode } from "octane";
+import { Button } from "./Button";
 
 export type Tone = "neutral" | "info" | "success" | "warning" | "danger";
 
@@ -8,14 +9,10 @@ export interface ToneProps {
   children?: OctaneNode;
 }
 
-function shapeClass(tone: Tone): string | undefined {
-  if (tone === "danger") return "pw-shape-octagon";
-  if (tone === "warning") return "pw-shape-triangle";
-  return undefined;
-}
+const shapes: Partial<Record<Tone, string>> = { danger: "pw-shape-octagon", warning: "pw-shape-triangle" };
 
 function TonePrefix({ tone = "neutral", toneLabel }: { tone?: Tone | undefined; toneLabel?: string | undefined }) {
-  const shape = shapeClass(tone);
+  const shape = shapes[tone];
   if (shape === undefined && toneLabel === undefined) return null;
   return (
     <span class="pw-tone-prefix">
@@ -53,9 +50,9 @@ export function Toast({ tone = "info", toneLabel, children, dismissLabel, onDism
     <div class={["pw-toast", `pw-tone-${tone}`]} role={tone === "danger" ? "alert" : "status"}>
       <TonePrefix tone={tone} toneLabel={toneLabel} />
       <div class="pw-toast-content">{children}</div>
-      <button class="pw-toast-dismiss" type="button" onClick={onDismiss}>
+      <Button variant="secondary" onClick={onDismiss}>
         {dismissLabel}
-      </button>
+      </Button>
     </div>
   );
 }
