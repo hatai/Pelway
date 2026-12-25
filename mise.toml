@@ -349,23 +349,6 @@ run = "bash scripts/agent-team-setup init"
 description = "既存の agent-team.toml の利用者設定（slots・review_limits・priority 等）を保ったまま、利用可能なツール・モデルを更新する（-- --add-detected / --models / --agents / --yes / --dry-run）"
 run = "bash scripts/agent-team-setup update"
 
-[tasks.codex-review-check]
-description = "レビュー担当の Codex（codex_review）の sandbox から、api.github.com と github.com に HTTP 200 が返り、example.com に応答が無いことを確かめる（Codex を更新したら実行する）"
-run = """
-#!/usr/bin/env bash
-set -uo pipefail
-probe() { CODEX_HOME="$HOME/.codex-review" codex sandbox --enable network_proxy -P review -- curl -s -o /dev/null -w '%{http_code}' --max-time 8 "$@" 2>/dev/null; }
-ok=1
-for u in https://api.github.com https://github.com; do
-  code="$(probe "$u")"; echo "$u -> $code"; [[ "$code" == 200 ]] || ok=0
-done
-for u in https://example.com; do
-  code="$(probe "$u")"; echo "$u -> ${code:-000}"; [[ "$code" == 000 || -z "$code" ]] || ok=0
-  code="$(probe --noproxy '*' "$u")"; echo "$u (noproxy) -> ${code:-000}"; [[ "$code" == 000 || -z "$code" ]] || ok=0
-done
-((ok)) && echo "codex-review-check: ok" || { echo "codex-review-check: NG（~/.codex-review/config.toml の [permissions.review] と features を確かめる）"; exit 1; }
-"""
-
 [tasks.agent-watch-install]
 description = "見張り役 pelway-agent-watch を ~/.local/bin にインストールする（pitchfork の agent-watch が動かすバイナリ）"
 run = "cargo install --path crates/pelway-agent-watch --locked --root ~/.local --force"

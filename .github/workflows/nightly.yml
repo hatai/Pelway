@@ -125,7 +125,7 @@ jobs:
       - name: Fetch dependencies
         run: mise run fetch
 
-      # verify-test は script-test を呼び、agent-sandbox の nested bwrap 検査を含む。
+      # verify-test は script-test を呼び、bwrap を使う試験（board-snapshot-read）を含む。
       # Ubuntu の bwrap-userns-restrict profile は bwrap の子から capability を奪い、sysctl だけでは
       # nested の bwrap が作れない。使い捨て VM の中だけ外し、nested bwrap の probe で効いたことを確かめる。
       - name: Allow unprivileged user namespaces

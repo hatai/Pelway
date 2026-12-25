@@ -129,14 +129,14 @@ while IFS= read -r raw_path || [[ -n "$raw_path" ]]; do
   esac
   case "$p" in
     .github/*|.trunk/*|scripts/pr-size.sh|scripts/egress-*|agent-team.policy.toml|docs/agents/decisions.md| \
-    scripts/tests/github-access-docs.test.sh|scripts/tests/agent-sandbox*|scripts/tests/egress-*|scripts/tests/pr-size.test.sh| \
+    scripts/tests/github-access-docs.test.sh|scripts/tests/egress-*|scripts/tests/pr-size.test.sh| \
     .agents/skills/review-pr/high-risk-triggers*|.agents/skills/implement-issue/required-checks*| \
     AGENTS.md|*/AGENTS.md|CLAUDE.md|*/CLAUDE.md|.claude/*|.codex/*|.devin/*|.cursor/*|.mcp.json)
       printf 'trigger=ops-control-plane target=%s\n' "$p" >>"$triggers_tmp"
       ;;
   esac
   case "$p" in
-    crates/pelway-auth/*|crates/pelway-at-rest/*|crates/pelway-audit-checkpoint/*|crates/pelway-db/*|crates/pelway-gateway/*|scripts/agent-sandbox/*|client/apps/desktop/src/main/security.ts|client/apps/desktop/src/preload/*|fnox.toml|deny.toml)
+    crates/pelway-auth/*|crates/pelway-at-rest/*|crates/pelway-audit-checkpoint/*|crates/pelway-db/*|crates/pelway-gateway/*|client/apps/desktop/src/main/security.ts|client/apps/desktop/src/preload/*|fnox.toml|deny.toml)
       printf 'trigger=security-domain target=%s\n' "$p" >>"$triggers_tmp"
       ;;
   esac

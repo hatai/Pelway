@@ -389,7 +389,7 @@ rm -f ~/.config/pelway-agent-notify/age.txt
 
 - **レビュー担当の隔離**: レビュー専用の T3 のインスタンス（`codex_review`・`claude_review`・`devin_review`）、その設定 home と sandbox、レビュー用の GitHub App の鍵。レビューは普段のエージェントで行う（`docs/superpowers/specs/agent-team.md` の「レビュー担当の権限」）。
 - **QA の App**: GitHub App `pelway-qa` とその鍵。QA は普通の `gh` で行う（`docs/agents/qa-checklist.md`）。
-- **実装担当の sandbox**: `scripts/agent-sandbox/` をホストに写した版。実装は普段のエージェントを T3 の worktree で動かす（`docs/superpowers/specs/agent-team.md` の「実装担当の権限」）。
+- **実装担当の sandbox**: コマンドを bwrap の中で動かしていた道具（`~/.local/share/pelway-sandbox/` など）。実装は普段のエージェントを T3 の worktree で動かす（`docs/superpowers/specs/agent-team.md` の「実装担当の権限」）。
 
 これらを用意したことがある PC では、次の設定が残っていることがある。ホームの下と `/etc` の設定なので、片付けは PC の持ち主が行う。上から順に進める。
 
@@ -399,13 +399,12 @@ rm -f ~/.config/pelway-agent-notify/age.txt
 | 2 | `~/.t3/userdata/settings.json` の `providerInstances` | `acpRegistry_devin` の `config.commandPath` が `devin-impl` を指していれば外す。`codex_review`・`claude_review`・`devin_review` は、使っているスレッドが無いことを確かめてから T3 の設定画面で消す |
 | 3 | `~/.config/opencode/plugins/pelway-sandbox/` | opencode のスレッドが動いていないことを確かめてから消し、続けて次の再起動まで進める。opencode は起動のときにこのプラグインを読み、コマンドを中の `sandbox-shell` に通す。読み込んだまま動いている opencode は、消した後のコマンドの起動に失敗する |
 | 4 | T3 の動いているプロセス | T3 を再起動する。動いているプロセスは古い設定のまま動き続ける |
-| 5 | `~/.local/bin/devin-impl`・`~/.config/devin-impl/` | 消す |
+| 5 | `~/.local/share/pelway-sandbox/`・`~/.local/bin/devin-impl`・`~/.config/devin-impl/` | 消す。`~/.local/share/pelway-sandbox/` は、Devin CLI を動かす worktree のどれにも `.devin/hooks.v1.json` が残っていないことを確かめてから消す。残っている worktree では、Devin CLI がコマンドの前にこの中の `devin-hook` を呼ぶ。main を取り込めば無くなる |
 | 6 | `~/.codex-review`・`~/.codex-review-home`・`~/.claude-review`・`~/.claude-review-home`・`~/.config/devin-review`・`~/.config/devin-review-root`・`~/.local/bin/devin-review` | 消す。`~/.codex-review/auth.json` と `~/.config/devin-review-root/` の中には普段の設定へのシンボリックリンクがあることがあるので、リンク先は消さない |
 | 7 | `~/.config/pelway-agent/`・`~/.config/pelway-agent-review/`・`~/.config/pelway-agent-qa/` | 見張り（`scripts/conductor-watch.sh`）を動かしている PC では、main を取り込み、`systemctl --user restart pelway-conductor-watch.service` で起動し直してから消す。`scripts/conductor-watch-ensure.sh` は、動いている見張りを古い版でも残すので、起動し直しには使えない。中身は GitHub App の秘密鍵である |
 
 次は、まだ消さない。
 
-- `~/.local/share/pelway-sandbox/`: リポジトリの `.devin/hooks.v1.json` が、Devin CLI のコマンドの前にこの中の `devin-hook` を呼ぶ。
 - `~/.config/fnox/age.txt`: fnox の既定の age 鍵で、グローバル設定（`~/.config/fnox/config.toml`）のほかの秘密もこの鍵で復号することがある。
 - `~/.config/pelway-agent-notify/`: 見張り役が今も使う（「通知用の秘密（agent-watch の fnox 設定と age 鍵）」）。
 

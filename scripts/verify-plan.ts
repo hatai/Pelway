@@ -34,7 +34,7 @@ const SCRIPT_EXACT_FLAGS: Record<string, BoolKey[]> = {
 const KNOWN_ROOT_FILES = new Set([
   "AGENTS.md", "CLAUDE.md", "README.md", "agent-team.toml", "agent-team.local.toml.example", "renovate.json", "t3.json",
   ".worktreeinclude", "typos.toml", ".gitleaks.toml", ".semgrepignore", "osv-scanner.toml", ".octocov.yml", "skills-lock.json",
-  "opencode.json", "opencode.jsonc", ".gitignore", ".gitattributes",
+  ".gitignore", ".gitattributes",
 ]);
 const KNOWN_PREFIXES = ["docs/", ".agents/", ".claude/", "evals/", "assets/", ".trunk/", ".devin/", ".opencode/", ".pelway-review/"];
 const DIR_RULES: [string, string[]][] = [
@@ -47,12 +47,8 @@ const DIR_RULES: [string, string[]][] = [
   [".claude/skills/", ["scripts/tests/repo-doc-invariants.test.sh", "scripts/tests/conductor-watch-ensure-docs.test.sh"]],
   [".github/workflows/", ["scripts/tests/actions-lock-check.test.sh", "scripts/tests/mise-pin.test.sh", "scripts/tests/workflow-lock-comments.test.sh", "scripts/tests/pin-inventory.test.sh"]],
   ["scripts/demo-check/", ["scripts/demo-check/selftest.sh", "scripts/tests/shellcheck.test.sh"]],
-  ["scripts/agent-sandbox/", ["scripts/tests/agent-sandbox.test.sh", "scripts/tests/agent-sandbox-mise-trust.test.sh"]],
   ["scripts/contract-", ["scripts/tests/contract-typegen.test.sh"]],
   ["evals/agent-team/", ["scripts/tests/agent-team-evals.test.sh"]],
-  [".devin/", ["scripts/tests/agent-sandbox.test.sh"]],
-  [".opencode/", ["scripts/tests/agent-sandbox.test.sh", "scripts/tests/review-context-scan.test.sh"]],
-  [".pelway-review/", ["scripts/tests/agent-sandbox.test.sh", "scripts/tests/review-context-scan.test.sh"]],
 ];
 
 const byteCmp = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);

@@ -538,9 +538,7 @@ Devin CLI は、T3 が引数の検証で返す `-32602` を接続の失敗とし
 
 `Failed to connect to MCP server 't3-code'` が出たら、まず `~/.local/share/devin/cli/logs/` の最新のログで `Invalid parameters for tool` を探し、本当のエラー（引数の誤りかどうか）を確かめてから、接続の障害として扱うかを決める。引数の誤りなら「4. 仕事の始め方」の「MCP の `t3_thread_launch` と `t3_thread_send` の引数」の例に合わせて直す（`delegate_task` の形の流用が多い）。
 
-agent sandbox の shell mode で調べているときは、sandbox の見え方とホストの状態を分ける。`scripts/agent-sandbox/sandbox-shell` は `~/.t3/userdata` を tmpfs で隠し、`T3_ACP_MCP_*`（`T3_ACP_MCP_AUTHORIZATION`・`T3_ACP_MCP_ENDPOINT`・`T3_ACP_MCP_NODE`・`T3_ACP_MCP_ENTRYPOINT`）を環境変数から外す。そのため sandbox 内で `~/.t3/userdata` が空に見えることはホスト側の状態消失の証拠にしない。同じく、sandbox 内の `t3 doctor`・`t3 thread list` の失敗だけで、ホストの T3 状態や接続障害を断定しない。`~/.local/share/devin` も shell mode では隠れるため、sandbox 内で Devin CLI のログが見えないこと自体は異常ではない。ログはホスト側で読む。
-
-接続の障害を疑うときは、まず今のスレッドの native MCP 経路（`t3_thread_list` など 1 本）の成否を確かめ、ホスト側の証拠と切り分ける。ホスト側では Devin CLI のログのほか、該当する `devin acp` / `t3 acp-mcp-bridge` の終了・stderr と T3 サーバーのログを見る。これらを sandbox の外で確かめられない間は、状態消失を前提に再起動や DB 復旧を選ばない。エスカレーションには、native MCP 経路の成否、sandbox 内で見えた症状、ホスト側で未確認の証拠を分けて書く。接続の障害と分かったときだけ、エスカレーションの手順に進む。
+接続の障害を疑うときは、まず今のスレッドの native MCP 経路（`t3_thread_list` など 1 本）の成否を確かめ、ホスト側の証拠と切り分ける。ホスト側では Devin CLI のログのほか、該当する `devin acp` / `t3 acp-mcp-bridge` の終了・stderr と T3 サーバーのログを見る。これらを確かめられない間は、状態消失を前提に再起動や DB 復旧を選ばない。エスカレーションには、native MCP 経路の成否、スレッドで見えた症状、ホスト側で未確認の証拠を分けて書く。接続の障害と分かったときだけ、エスカレーションの手順に進む。
 
 ### 実装担当が止まった（`stopped:`）
 
