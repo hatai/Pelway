@@ -80,11 +80,12 @@ print(json.dumps({"id": int(sys.argv[1]), "event": sys.argv[2],
 EOF
 }
 
-# lc <author> <iso時刻> [本文] — issue コメント 1 件の JSON
+# lc <author> <iso時刻> [本文] [編集の時刻] — issue コメント 1 件の JSON（編集の時刻の既定は作成と同じ＝未編集）
 lc() {
   python3 -I - "$@" <<'EOF'
 import json, sys
-print(json.dumps({"user": {"login": sys.argv[1]}, "created_at": sys.argv[2], **({"body": sys.argv[3]} if len(sys.argv) > 3 else {})}))
+print(json.dumps({"user": {"login": sys.argv[1]}, "created_at": sys.argv[2],
+                  "updated_at": sys.argv[4] if len(sys.argv) > 4 else sys.argv[2], **({"body": sys.argv[3]} if len(sys.argv) > 3 else {})}))
 EOF
 }
 
@@ -270,6 +271,16 @@ check "listed-login-backed removal is judged, not deferred" event_seen 90
 check "comment by an unlisted login does not back" has "$ROOT/out.log" "issue #602 at=$T0"
 check "grokbot-decision under a listed login does not back" has "$ROOT/out.log" "issue #603 at=$T0"
 check "human-wait record under a listed login does not back" has "$ROOT/out.log" "issue #604 at=$T0"
+
+# 11b. 作成後に編集されたコメントは裏付けに数えない。未編集のコメントが別にあれば数える（Issue #1484）
+mock_comments 606 "$(jarr "$(lc hatai "$T1H" "外してよい" "$T0")")"
+mock_comments 607 "$(jarr "$(lc hatai "$T1H" "外してよい" "$T0")" "$(lc hatai "$T1H" "外してよい")")"
+mock_events "$(jarr "$(lev 95 unlabeled needs-human hatai 606 "$T0")" "$(lev 96 unlabeled needs-human hatai 607 "$T0")")"
+: > "$ROOT/out.log"
+run_cycles 2
+check "edited comment does not back" has "$ROOT/out.log" "issue #606 at=$T0"
+check "unedited comment next to an edited one backs" nhas "$ROOT/out.log" "#607"
+check "removal backed by the unedited comment is judged, not deferred" event_seen 96
 
 # 12. 日常の判断者が読めない間は判定を延期して 1 回だけ知らせ、読めるようになったら判定する
 mock_comments 605 "[]"

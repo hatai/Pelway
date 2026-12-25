@@ -198,8 +198,8 @@ last_line() { decision_lines | tail -n 1; }
 calls() { cat "$MOCK/calls" 2>/dev/null; }
 reads_of() { grep -F "/issues/$1" "$MOCK/reads" 2>/dev/null; }
 lines() { printf '%s\n' "$@"; }
-# 期待値: body_for <labeled_at> は格上げのコメントの本文（定型）。labeled_at の既定は $T20、理由の既定は no-registration
-body_for() { printf '%s\n%s' '<!-- conductor-watch-escalation -->' "@hatai \`needs-decision\` が付いた時刻 $1 から 15 分決まらず、指揮役が動いていないため \`needs-human\` に替えました。"; }
+# 期待値: body_for <labeled_at> [宛先] は格上げのコメントの本文（定型）。宛先の既定は、一覧のファイルが無いときの @hatai。labeled_at の既定は $T20、理由の既定は no-registration
+body_for() { printf '%s\n%s' '<!-- conductor-watch-escalation -->' "${2:-@hatai} \`needs-decision\` が付いた時刻 $1 から 15 分決まらず、指揮役が動いていないため \`needs-human\` に替えました。"; }
 overdue() { echo "DECISION overdue #$1 labeled_at=${2:-$T20}"; }
 escalated() { echo "DECISION escalated #$1 labeled_at=$T20 reason=${2:-no-registration}"; }
 label_calls() { lines "issue edit $1 --add-label needs-human" "issue edit $1 --remove-label needs-decision"; }
@@ -528,6 +528,22 @@ check "39: needs-human in the first events fetch -> no overdue, no writes, waiti
 check "39: needs-human in the first events fetch -> next_check_at is a readable datetime, not labeled_at + 15 min" eval 'v="$(nca_after 764 "$T20")" && [[ "$v" =~ ^-?[0-9]+$ && "$v" != 900 ]]'
 gh_edit 'i = st[args[0]]; i["labels"].remove("needs-human"); i["events"][-1].append(ev("unlabeled", "needs-human", args[1]))' 764 "$T5"; run_cycles 1
 check "39: after needs-human is removed -> overdue, then escalated" eq "$(decision_lines)" "$(lines "$(overdue 764)" "$(escalated 764)")"
+fi
+
+# 40. 通知は日常の判断者の全員に宛てる。一覧を読めないときも hatai に知らせて格上げする（Issue #1484）
+if want 40; then
+POLICY="$ROOT/repo/agent-team.policy.toml"
+printf '[decision_makers]\ndaily = ["second", "hatai"]\n' > "$POLICY"
+once 765
+check "40: the notice is addressed to every daily decision-maker" cmp -s "$MOCK/body-765-1" <(body_for "$T20" "@hatai @second")
+check "40: escalated with the list" eq "$(calls)|$(last_line)" "$(escalation_calls 765)|$(escalated 765)"
+once 766 add_comment 766 'pelway-dev[bot]' "$(body_for "$T20" "@hatai")"
+check "40: a notice posted before the list changed is not repeated" eq "$(calls)|$(last_line)" "$(label_calls 766)|$(escalated 766)"
+printf '[' > "$POLICY"
+once 767
+check "40: unreadable list -> still escalated" eq "$(calls)|$(last_line)" "$(escalation_calls 767)|$(escalated 767)"
+check "40: unreadable list -> addressed to hatai" cmp -s "$MOCK/body-767-1" <(body_for "$T20")
+rm -f "$POLICY"
 fi
 
 if ((have_only)); then
