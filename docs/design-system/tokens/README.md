@@ -19,6 +19,15 @@ Claude Design の書き出しと、その照合に使った検査ツール・結
 - テーマは 4 つ（light / dark / light-high-contrast / dark-high-contrast）。`pelway.tokens.json` の色トークンは各テーマ 67 キー、`$value` は 562 件（`check-result.json` は足す前の 62 キー・514 件の記録）。
 - ブランドのアクセントは `#2B36FF`。`#2B37FF` は誤りで、検査ツールはトークン内への混入を失敗として扱う。
 
+## 生成 CSS に出るもの
+
+`client/packages/tokens` は正本の全トークンを CSS 変数に写す。正本の説明と違う出方をするものがある。
+
+- `breakpoint`: 正本の説明は「ビルド時の定数として出す」だが、今の生成器は `:root` に `--pw-bp-*` として出す。メディアクエリの条件では `var()` を使えないため、`@media` には書けない。
+- `motion.panel` の `reducedMotion`: 生成 CSS には出ない。動きを減らす設定のときに 0 秒にする指定は、使う側で書く。
+
+トークンの値で表せない部品の決まり（トースト・Geist の配信）は [`../components.md`](../components.md) にある。
+
 ## check_export_v3.py の実行方法
 
 ```sh
