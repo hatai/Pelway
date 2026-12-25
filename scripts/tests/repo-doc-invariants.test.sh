@@ -154,6 +154,23 @@ if dev_env.is_file():
             if m:
                 errors.append(f"dev_env_version_drift: docs/dev-environment.md:{ln_no} に版番号 {m.group(0)} が直書きされている（正本は mise.toml）")
 
+# 7. Prevent copies of workflow action pins in living docs（正本は .github/workflows の uses:）
+wf_dir = root / ".github" / "workflows"
+if wf_dir.is_dir():
+    uses_re = re.compile(r"^\s*(?:-\s+)?uses:\s*[\"']?([\w.-]+/[\w./-]+)@", re.MULTILINE)
+    actions = {a for p in wf_dir.glob("*.y*ml") for a in uses_re.findall(p.read_text(encoding="utf-8", errors="ignore"))}
+    # 書いた時点の版が意味を持つ記録・調査・計画・決定は対象外。
+    records = ("docs/worklogs/", "docs/research/", "docs/competitors/", "docs/planning/", "docs/superpowers/plans/", "docs/adr/")
+    pin_re = re.compile(r"([\w.-]+/[\w./-]+)@(v?[0-9][\w.-]*|[0-9a-f]{40})\b")
+    for p in sorted((root / "docs").rglob("*.md")):
+        rel = p.relative_to(root).as_posix()
+        if rel.startswith(records):
+            continue
+        for ln_no, line in enumerate(p.read_text(encoding="utf-8", errors="ignore").splitlines(), 1):
+            for m in pin_re.finditer(line):
+                if m.group(1) in actions:
+                    errors.append(f"action_pin_copy: {rel}:{ln_no} に {m.group(0)} が直書きされている（正本は .github/workflows の uses:）")
+
 if errors:
     print("\n".join(errors), file=sys.stderr)
     sys.exit(1)
@@ -224,6 +241,14 @@ make_ipc_fixture "$f" good 'import { isTrustedSender } from "./security";\nexpor
 
 make_clean_fixture "$f"; printf '%s\n' '## ツール構成と採否' 'Rust 1.99.1 を固定' '## 次節' > "$f/docs/dev-environment.md"; expect_fail "dev_env_hardcoded_version" "$f" "dev_env_version_drift:"
 make_clean_fixture "$f"; printf '%s\n' '## ツール構成と採否' '版は mise.toml で固定' '## 次節' > "$f/docs/dev-environment.md"; expect_pass "dev_env_no_hardcoded_version" "$f"
+
+make_pin_fixture() {
+  make_clean_fixture "$1"
+  mkdir -p "$1/.github/workflows" "$1/docs/worklogs"
+  printf '%s\n' '      - uses: acme/setup@v1.2.3 # pin' > "$1/.github/workflows/ci.yml"
+}
+make_pin_fixture "$f"; echo '参照は `acme/setup@v1.2.0`' > "$f/docs/guide.md"; expect_fail "action_pin_in_doc" "$f" "action_pin_copy:"
+make_pin_fixture "$f"; echo '`acme/setup` を使う。別の `acme/other@v1.2.0`' > "$f/docs/guide.md"; echo '`acme/setup@v1.2.0`' > "$f/docs/worklogs/x.md"; expect_pass "action_name_only_or_record" "$f"
 
 if ((${#failures[@]})); then
   printf 'FAIL: %s\n' "${failures[@]}" >&2
