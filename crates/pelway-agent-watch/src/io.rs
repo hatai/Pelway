@@ -672,8 +672,8 @@ pub fn read_patrol_state(path: &Path) -> Result<String, String> {
     Ok(text)
 }
 
-/// いまの指揮役のスレッド ID を登録するホスト側のファイル。sandbox の中からは書けない場所
-/// （webhook の秘密の設定と同じ `~/.config/pelway-agent-notify/`）。代行の開始で hatai が書き、終了で消す。
+/// いまの指揮役のスレッド ID を登録するホスト側のファイル。代行の開始で hatai が書き、終了で消す。
+/// 同じ利用者の権限で動くエージェントは書き換えられる（受け入れる理由は `docs/agents/agent-watch.md` の「宛先登録ファイル」）。
 pub fn conductor_file() -> PathBuf {
     home().join(".config/pelway-agent-notify/conductor-thread-id")
 }
@@ -682,7 +682,7 @@ pub fn conductor_file() -> PathBuf {
 const CONDUCTOR_FILE_MAX_BYTES: u64 = 4096;
 
 /// 登録ファイルを読む。無ければ Ok(None)（指揮役が T3 のスレッドとして動いていない）。
-/// 置き場は sandbox の中から書けないが、多層防御として symlink をたどらず（`O_NOFOLLOW`）、
+/// 壊れた置かれ方のファイルを読まないよう、symlink をたどらず（`O_NOFOLLOW`）、
 /// FIFO で止まらず（`O_NONBLOCK`）に開き、開いた fd で通常ファイル・自分の所有を確かめる。
 pub fn read_conductor_file(path: &Path) -> Result<Option<String>, String> {
     use std::io::Read;
