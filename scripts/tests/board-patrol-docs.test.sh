@@ -346,6 +346,11 @@ check cond9_runbook_human_wait_batch docs/agents/grokbot-runbook.md \
   '待ちの長さを「PR の判断待ち記録」の基準で決めた開始時刻から数える' \
   'その基準は巡回の 24 時間判定と同じで' \
   '`label` と `since` が同じ記録を 1 つの待ちとし、解消した待ちを除いて数える'
+# 条件9（Issue #1400）: hatai 名義の判断待ち記録を、人間のレビューコメントとして扱わない。
+check cond9_runbook_human_wait_not_review docs/agents/grokbot-runbook.md \
+  '1 行目が `<!-- human-wait` で始まるコメント（「7. エスカレーションと停滞」の「PR の判断待ち記録」）は、編集の有無によらず、通常の PR コメントに含めない' \
+  '`needs-human` の有無によらず、紐づく Issue を Changes requested にせず、実装スレッドに伝達せず、対応済みにも記録しない' \
+  'Approve と、1 行目が `<!-- human-wait` で始まる判断待ち記録は除く'
 check cond9_command_team_ref .agents/skills/command-team/SKILL.md \
   'PR の判断待ち記録' \
   '巡回の処理順 5'
