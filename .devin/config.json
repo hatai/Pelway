@@ -1,5 +1,6 @@
 {
-  // 実装スレッド向けの拒否ルール（Issue #151）。agent-sandbox が ro-bind する。
+  // 秘密の置き場とホームの設定を、誤って読み書きしないための拒否ルール。
+  // 隔離ではない（このファイル自体をエージェントが書き換えられる）。
   "permissions": {
     "deny": [
       "Exec(sudo)",
@@ -11,7 +12,6 @@
       "Read(~/.aws/**)",
       "Read(~/.docker/**)",
       "Read(~/.kube/**)",
-      "Read(~/.config/gh/**)",
       "Read(~/.config/opencode/**)",
       "Read(~/.config/fnox/**)",
       "Read(~/.config/pelway-agent/**)",

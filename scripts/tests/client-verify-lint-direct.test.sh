@@ -178,6 +178,8 @@ if (binary !== undefined) console.log(binary);
 
 mkdir -p "$fixture/client"
 cp -- "$ROOT/mise.toml" "$fixture/mise.toml"
+# mise.lock が無いと、mise は全部のツールのロックを通信して作り直す（その終了時に mise が落ちることがある）。
+cp -- "$ROOT/mise.lock" "$fixture/mise.lock"
 if ! tar -C "$ROOT/client" --exclude='node_modules' -cf - . | tar -C "$fixture/client" -xf -; then
   fail_runtime "fixture に client を写せない"
 fi
