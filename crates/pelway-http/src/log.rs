@@ -161,6 +161,10 @@ impl LogSink for FileSink {
 pub enum Route {
     Comments,
     Approve,
+    /// 「直す」（#332。承認カードの本文の改訂）。
+    Revise,
+    /// 承認カードの読み取り（#332）。
+    Card,
     /// 受け渡し（#89。Bot → Bot のタスク受け渡し）。
     Handoffs,
     /// 根拠記録の作成・読取（QA-GDPR-02 の **仮の経路**。経路名は作業ログ参照）。
@@ -302,6 +306,10 @@ pub enum Event {
         author: Pseudonym,
         member_kind: ActorKind,
     },
+    /// 承認カードの本文を直した（#332。本文と長さは出さない）。
+    CardRevised { card: Pseudonym, actor: Pseudonym },
+    /// 承認カードを読み取った（#332）。
+    CardRead { card: Pseudonym, actor: Pseudonym },
     /// 承認した（この要求で新しい疑似送信が行われたときだけ出す）。
     Approved { card: Pseudonym },
     /// 模擬送信した（実外部 I/O は無い。メモリ上の記録のみ）。

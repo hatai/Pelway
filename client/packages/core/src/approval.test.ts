@@ -36,6 +36,8 @@ const success: ApproveOutcome = {
   card_version: 4,
   state: "sent_awaiting_reply",
   simulated_send_id: "send-1",
+  recipient: "customer@example.invalid",
+  body: "合成データの本文",
 };
 const inProgress: Result<ApproveOutcome, ApproveError> = err({ code: "approval_in_progress" });
 const noticeEffect = (notice: Notice): Effect => ({ type: "notice", notice });

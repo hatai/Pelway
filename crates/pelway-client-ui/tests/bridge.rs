@@ -161,6 +161,8 @@ fn approve_response_moves_card_to_sent_view_state() {
         card_version: 4,
         state: TaskState::SentAwaitingReply,
         simulated_send_id: SimulatedSendId::from("send-1"),
+        recipient: "customer@example.invalid".to_owned(),
+        body: "合成データの本文".to_owned(),
     }));
     assert!(effect.is_none());
     assert!(bridge.sent(), "承認が済んだら送信後の表示へ移る");

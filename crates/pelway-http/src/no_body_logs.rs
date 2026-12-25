@@ -15,7 +15,7 @@ use std::net::{Shutdown, SocketAddr, TcpStream};
 use std::sync::{Arc, Mutex};
 use std::thread;
 
-use pelway_contract::approval::Decider;
+use pelway_contract::approval::{Decider, card_path, revise_path};
 use pelway_contract::ledger::{ApprovalLedger, NewCard};
 use pelway_contract::pseudonym::pseudonymize;
 use pelway_contract::snapshot::ActionPayload;
@@ -407,3 +407,40 @@ fn full_flow_emits_all_event_kinds_with_pseudonyms_only() {
 // (g) に相当する salt 読み取り失敗の注入テスト (s2) は、salt のパスを受ける入口を
 // クレート外に公開しない形にしたため、`src/lib.rs` の単体テストに移した
 // （`serve_with_failing_salt_source_returns_err_without_listening`）。
+
+// (g) 「直す」とカードの読み取り（#332）でも、改訂した本文・件名・生の ID は出ない。
+#[test]
+fn revised_body_and_raw_ids_stay_out_of_logs() {
+    let sink = Arc::new(MemorySink::new());
+    let (addr, _ledger) = spawn_logged(&["card-revise"], &sink);
+    let card = "card-revise".into();
+    let revise = |version: u64| {
+        let body = json!({"card_id": "card-revise", "card_version": version, "body": format!("直した本文 {CANARY_BODY}")});
+        let path = revise_path(&card);
+        http(
+            addr,
+            "POST",
+            &path,
+            &comment_headers(),
+            body.to_string().as_bytes(),
+        )
+        .0
+    };
+    assert_eq!(revise(1), 200);
+    assert_eq!(revise(1), 409);
+    let path = format!("{}?actor=m-human-gdpr07", card_path(&card));
+    let (status, body) = http(addr, "GET", &path, &[], b"");
+    assert_eq!(status, 200);
+    assert!(body.contains(CANARY_BODY), "応答には直した本文が載る");
+
+    let lines = sink.lines();
+    let joined = lines.join("\n");
+    assert_no_canary(&joined, "ログ");
+    for id in ["card-revise", "m-human-gdpr07"] {
+        assert!(!joined.contains(id), "生の ID {id} がログにある");
+    }
+    let ks = kinds(&lines);
+    for want in ["card_revised", "card_read"] {
+        assert_eq!(ks.iter().filter(|k| *k == want).count(), 1, "{want}");
+    }
+}
