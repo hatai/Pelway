@@ -250,7 +250,7 @@ hatai への報告は、変化があった回だけ出す。変化は、判断�
 
 ### MCP の `t3_thread_launch` と `t3_thread_send` の引数
 
-実装・レビュー・調査のスレッドを MCP の `t3_thread_launch` で立てるときの引数の例。`title` は `t3_thread_launch` のツール定義上の必須項目で、省略すると T3 が `-32602`（引数の誤り）を返す。「省略すると最初の指示の 1 行目がタイトルになる」という既定動作があるのは CLI の `t3 thread start` の `--title` 側であり、こちらも省略しない（スレッド名の形式は skill `command-team` の「スレッド名」）。`modelSelection.instanceId` には `agent-team.toml` の `[agents.<担当>].instance.<役割>` の provider インスタンス名、`runtimeMode` には `approval-required`・`auto-accept-edits`・`auto`・`full-access` のどれか、`workspaceStrategy.type` には `root`・`existing_worktree`・`worktree` のどれかを入れる。effort は `modelSelection.options` に入れる（option の名前は `[agents.<担当>].effort.option`。effort が `default`（通常）のときは option を入れない。ただし Devin CLI のレビュー用インスタンスの `options` は `mode` だけを受け付け、effort の option は渡せない。「レビューを始める」の Devin CLI の項を参照）。Devin CLI は、実装用インスタンスでは `runtimeMode` を指定せず、レビュー用インスタンスでは `approval-required` を指定する（同項を参照）。レビューの役割の登録情報のうち `review_instance`（`instance.review`）・`effort_option`（`effort.option`）は、対象のブランチがポリシーを変えていても main の承認済みの版の `agent-team.policy.toml` から読み（承認の必須条件は toml には無いため、skill `command-team` の「マージ」の決まりを使い）、`models` とレビュー担当の選択は skill `coordinate-review` の「レビュー委託の形式」と同じ読み方（main の承認済みの `agent-team.policy.toml` と本体の checkout の `agent-team.toml` を、本体の checkout のスクリプトで `effective` する）の結果から読む。読めなければ起動を止める。読んだ `review_instance` が main の最新の版の `docs/dev-environment.md`（読めなければ起動を止める）の「レビュー担当の Codex」「レビュー担当の Claude」「レビュー担当の Devin CLI」の節が名指すインスタンスと一致しなければ、起動を止める。`workspaceStrategy.branch` には CLI の形と同じブランチ名を入れる（実装は `agent/<N>-<slug>`、レビューは `review/<M>-<k>`（Claude は `review/<M>-c<k>`、Devin CLI は `review/<M>-d<k>`）、調査は `agent/investigate-<slug>`）。
+実装・レビュー・調査のスレッドを MCP の `t3_thread_launch` で立てるときの引数の例。`title` は `t3_thread_launch` のツール定義上の必須項目で、省略すると T3 が `-32602`（引数の誤り）を返す。「省略すると最初の指示の 1 行目がタイトルになる」という既定動作があるのは CLI の `t3 thread start` の `--title` 側であり、こちらも省略しない（スレッド名の形式は skill `command-team` の「スレッド名」）。`modelSelection.instanceId` には `agent-team.toml` の `[agents.<担当>].instance.<役割>` の provider インスタンス名、`runtimeMode` には `approval-required`・`auto-accept-edits`・`auto`・`full-access` のどれか、`workspaceStrategy.type` には `root`・`existing_worktree`・`worktree` のどれかを入れる。effort は `modelSelection.options` に入れる（option の名前は `[agents.<担当>].effort.option`。effort が `default`（通常）のときは option を入れない。ただし Devin CLI のレビュー用インスタンスの `options` は `mode` だけを受け付け、effort の option は渡せない。「レビューを始める」の Devin CLI の項を参照）。`runtimeMode` は、Devin CLI の実装用インスタンスでも省かない（値は下の例の後の段落）。Devin CLI のレビュー用インスタンスでは `approval-required` を指定する（同項を参照）。レビューの役割の登録情報のうち `review_instance`（`instance.review`）・`effort_option`（`effort.option`）は、対象のブランチがポリシーを変えていても main の承認済みの版の `agent-team.policy.toml` から読み（承認の必須条件は toml には無いため、skill `command-team` の「マージ」の決まりを使い）、`models` とレビュー担当の選択は skill `coordinate-review` の「レビュー委託の形式」と同じ読み方（main の承認済みの `agent-team.policy.toml` と本体の checkout の `agent-team.toml` を、本体の checkout のスクリプトで `effective` する）の結果から読む。読めなければ起動を止める。読んだ `review_instance` が main の最新の版の `docs/dev-environment.md`（読めなければ起動を止める）の「レビュー担当の Codex」「レビュー担当の Claude」「レビュー担当の Devin CLI」の節が名指すインスタンスと一致しなければ、起動を止める。`workspaceStrategy.branch` には CLI の形と同じブランチ名を入れる（実装は `agent/<N>-<slug>`、レビューは `review/<M>-<k>`（Claude は `review/<M>-c<k>`、Devin CLI は `review/<M>-d<k>`）、調査は `agent/investigate-<slug>`）。
 
 ```json
 {
@@ -261,12 +261,16 @@ hatai への報告は、変化があった回だけ出す。変化は、判断�
     "model": "<モデル名>",
     "options": {"<effort.option>": "<effort>"}
   },
-  "runtimeMode": "auto-accept-edits",
+  "runtimeMode": "full-access",
   "workspaceStrategy": {"type": "worktree", "branch": "agent/<N>-<slug>", "baseRef": "main"},
   "message": "Issue #<N> を実装する。skill implement-issue に従う。\nAssigned: role=implement agent=<担当の id> model=<モデル名> effort=<effort>",
   "clientRequestId": "<新しく作る一意の ID>"
 }
 ```
+
+上の例は実装スレッドのもので、`runtimeMode` は `full-access` にする。`runtimeMode` を省くと指揮役の権限（`full-access`）を引き継ぐので、ほかの役割のスレッドでも必ず値を書く。調査のスレッドは、担当によらず `auto` にする。レビューと棚卸しのスレッドは、それぞれの節が決める値にする。QA のように値が決まっていない役割では、`full-access` 以外を書く。
+
+T3 は、起動元より広い権限のスレッドの起動と、そのスレッドへの送信を `runtime_mode_escalation_denied` で拒否する。実装スレッドでこれが返ったら、権限を下げて立て直したり、`t3` CLI で送り直したりしない。`t3 thread show '<自分のスレッド ID>' --json` で自分の `runtimeMode` を確かめ、`full-access` でなければ、恒久交代（`docs/agents/conductor-context.md`）が要ることを「7. エスカレーションと停滞」の形で hatai に知らせる。
 
 レビューのスレッドでは、`modelSelection.instanceId` にレビュー専用インスタンスの実値 `codex_review`・`claude_review`・`devin_review` を書き、`modelSelection.model` も必ず一緒に書く。汎用インスタンスの `codex`・`claude` はレビューに使わない。現行の実値は main の承認済みの版の `agent-team.policy.toml` の `[agents.<担当>].review_instance` と一致していることを起動のたびに確かめ、一致しなければ起動しない。インスタンス名を変えるときは、`agent-team.policy.toml`・`docs/dev-environment.md`・`coordinate-review`・`implement-issue`・`command-team`・`docs/agents/grokbot-runbook.md`・文言 pin を同じ PR でそろえる。起動の前に汎用インスタンスを指定しようとしていることに気づいたときも起動しない。誤って汎用インスタンスで立ったレビューは、委託環境に公開された T3 の GitHub 変更ツールを review-pr の起動時チェックが見つけ、`設定の不備` で止まる。`auto`・`full-access` に変えたり、ツール公開を回避したりして再送せず、投稿の有無を確かめて `[review-invalid]` の記録・停止の手順に従う。
 
@@ -395,6 +399,8 @@ t3 thread start --provider <provider インスタンス名> --model <モデル�
 Assigned: role=investigate agent=<担当の id> model=<モデル名> effort=<effort>"
 ```
 
+上は渡す値を示す形で、そのままでは実行しない。`t3 thread start` には権限のフラグが無く、プロジェクトの既定（`full-access` のことがある）で立つためである。同じ値を MCP の `t3_thread_launch` に渡し、`runtimeMode` に `auto` を指定して立てる。立てられないときは、権限を変えずに 7 のエスカレーションにする。
+
 `<slug>` は症状を英小文字とハイフンで短くしたもの。effort は `docs/agents/command-team-details.md` の「調査（入口B）」で決める。起動したら、割り当ての記録に役割 investigate の行を足し、起動が返した調査スレッドの `thread_id` と作業ブランチ（`--branch` の `agent/investigate-<slug>`）を書く。報告 PR の番号は、この時点では `none` とし、引き渡しで書く。起動結果が不明で `thread_id` を確かめられなかったときは、「2. ボードと巡回」の「割り当て・停止・再開」の割り当て手順の 4 と同じく、次の巡回で割り当て ID とスレッド履歴を照合し、その ID のスレッドがあればその `thread_id` を行に書き、無ければ起動し直す。`thread_id` が書かれるまでは、引き渡しの結び付けも調査スレッドへの指示も保留にする。調査スレッドの報告（`pr:` に報告の Draft PR）を受けたら、同じ節の「調査の引き渡し」に従う。
 
 ### 棚卸し担当を立てる
@@ -411,7 +417,7 @@ Assigned: role=implement agent=devin model=<モデル名> effort=high"
 ```
 
 - 担当・モデル: devin（`agent-team.toml` と `agent-team.policy.toml` の合成結果の `[agents.devin]` の `instance.implement` と `models`）を既定とする
-- 権限（`runtimeMode`）: `full-access` にしない。Devin CLI で立てるときは「実装を始める」と同じ扱い: `devin-impl` の起動ラッパーがスレッドを bwrap の sandbox に入れ（書き込みは worktree などに限られ、ネットワークは開放。`docs/dev-environment.md` の「実装担当の sandbox」。T3 の実スレッドでの確認は未実施）、`runtimeMode` の指定は要らない。`mode` は `smart` までに限り、`bypass` は使わない（正本は `docs/superpowers/specs/agent-team.md` の「制約」）。Devin 以外の provider に替えるときは、`t3 thread start` ではなく権限を指定できる経路（T3 Connect の MCP・`t3_thread_launch`）で `auto-accept-edits` を指定して立てる（`t3 thread start` には権限のフラグが無く、本体のプロジェクトの既定が `full-access` のことがある。「レビューを始める」と同じ決まり）。`auto-accept-edits` で立てられないときも `auto`・`full-access` に変えず、立てずに 7 のエスカレーションにする
+- 権限（`runtimeMode`）: `full-access` にしない。Devin CLI で立てるときは「実装を始める」と同じ扱い: `devin-impl` の起動ラッパーがスレッドを bwrap の sandbox に入れ（書き込みは worktree などに限られ、ネットワークは開放。`docs/dev-environment.md` の「実装担当の sandbox」。T3 の実スレッドでの確認は未実施）。上のコマンドは渡す値を示す形で、実際は `t3_thread_launch` に同じ値を渡し、`runtimeMode` に `auto` を指定して立てる。`mode` は `smart` までに限り、`bypass` は使わない（正本は `docs/superpowers/specs/agent-team.md` の「制約」）。Devin 以外の provider に替えるときは、`t3 thread start` ではなく権限を指定できる経路（T3 Connect の MCP・`t3_thread_launch`）で `auto-accept-edits` を指定して立てる（`t3 thread start` には権限のフラグが無く、本体のプロジェクトの既定が `full-access` のことがある。「レビューを始める」と同じ決まり）。`auto-accept-edits` で立てられないときも `auto`・`full-access` に変えず、立てずに 7 のエスカレーションにする
 - worktree は必ず `main` から作る。ブランチは `agent/<Issue 番号>-inventory-<日付>` にする（`agent/<Issue 番号>-` で始まる実装スレッドのブランチとして、巡回は実装の列で扱う）
 - スレッド名: 「[実装] #<Issue 番号> 棚卸し <日付>」（「スレッド名」の形式の「実装」に当たる。`[実装] #<番号>` で始めることで、`scripts/conductor-watch.sh` が題名から実装スレッドとして Issue に紐づけ、実装スレッドの止まりの検知にも載る）
 - 割り当ての行の役割: `role=implement`（implement-issue 手順 7 の `Implementer:` 行の転記は `role=implement` を前提に定義されている。棚卸し担当であることの識別はブランチの `-inventory-` と割り当ての記録の役割欄で行う）
