@@ -1,0 +1,30 @@
+---
+name: claude-code-projects
+description: "Use when developing Pelway in a Claude Code Projects thread (the session has mcp__hearthbot__ tools), before starting an issue, committing, opening a PR, or handling reviews. Replaces the T3 Code team flow in the other skills. Keywords: Claude Code Projects, プロジェクトのスレッド, T3 を使わない開発"
+---
+
+# Claude Code Projects での開発
+
+Claude Code Projects のスレッドが、Issue から PR のマージまでを進める手順。このスレッドは T3 Code の開発チームの役割（実装担当・レビュー担当・指揮役・QA）ではなく、hatai と直接やり取りして進める。`AGENTS.md` はこのスレッドにもそのまま当てはまる。
+
+## ほかの skill の読み替え
+
+ほかの skill や `docs/agents/` の手順が T3 Code の仕組みを前提にしているときは、次のとおり読み替える。表に無い T3 Code 専用の手順は行わない。書き方・試験・検査の決まりは、読み替えずに従う。
+
+| T3 Code の手順 | Claude Code Projects での進め方 |
+|---|---|
+| `scripts/agent-gh <役割> ...` と bot 名義、再署名 | この環境の `gh` と `git` を使う。`gh pr`・`gh issue` が拒まれるときは `gh api` の REST を使う |
+| `agent/<N>-<slug>` のブランチ | スレッドに割り当てられた `claude/` で始まるブランチ |
+| `delegate_task` のレビュー委託、`Guard:` の行、委託記録、ラウンドサマリー | 行わない。PR に自動で付くレビュー（Pullfrog、CodeRabbit など）と hatai のレビューに対応する |
+| 実装者メモ（implementer-record コメント） | PR 本文に、確かめたことと残ったことを書く |
+| `watch_pull_request`、`pr-digest --watch` | `subscribe_pr_activity` で PR の通知を受け、ターンを終えて待つ |
+| 指揮役への報告、`state:` の行、`needs-human` を付けて止まる | スレッドで hatai に直接伝える。判断が要るときは決定カードで聞く |
+
+## 手順
+
+1. Issue の本文とコメントを読む。`agent:working` が付いていれば、T3 Code かほかのスレッドが作業中なので着手しない。
+2. 着手するときに自分で `agent:working` を付け、`<!-- claim branch=<ブランチ> -->` で始まる着手のコメントを残す。途中でやめるときはラベルを外し、`<!-- release branch=<ブランチ> -->` で始まるコメントを残す。
+3. 実装し、`mise run verify` と `mise run pr-size` を通す。`mise run doc-claims` が一覧に出した文を、コードと照合する。
+4. push して PR を作る。本文は skill `write-pull-request` に従い、Issue があれば `Closes #<N>` を書く。
+5. レビューの指摘は、コードで確かめてから直すか、直さない理由を返信する。
+6. マージの条件は `AGENTS.md` に従う。キューへの投入は hatai に任せ、hatai が頼んだときだけ自分で `/trunk merge` を投稿する。一度投入した PR がキューから外れたときの再投入は、プロジェクトの指示が許していれば確認せずに行う。
