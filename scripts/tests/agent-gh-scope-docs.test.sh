@@ -46,14 +46,12 @@ check spec_constraints docs/superpowers/specs/agent-team.md \
 
 check dev_environment_tiers docs/dev-environment.md \
   '## GitHub へのアクセスの tier' \
-  'fleet（専用フリート）' \
-  'sandbox（外部サンドボックス）' \
-  'collaborator（人間の共同開発者）' \
-  '`[external_participants]`' \
-  '`isCrossRepository`' \
-  '`headRefName`' \
-  'env プロバイダ' \
-  '環境契約と preflight（env-check）'
+  '普通の `gh` と `git` で参加する' \
+  'マージの条件はどの経路でも同じ' \
+  '承認は必須ではない' \
+  '署名付きコミットは必須ではない' \
+  '書き込み権限のある人が読んで認めるまで、エージェントには渡さない' \
+  '「fleet 外の作成者の PR」'
 
 check external_participants_list agent-team.policy.toml \
   '[external_participants]' \

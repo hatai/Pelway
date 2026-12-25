@@ -200,7 +200,7 @@ finish() {
 
 # AI 開発チーム（docs/superpowers/specs/agent-team.md）の GitHub 名義をそろえる手順書。
 # 実装担当の GitHub App pelway-dev と、レビュー担当の GitHub App pelway-review を作り、
-# 認証情報を age で暗号化して置き、ブランチ保護と Projects ボードを設定する。
+# 認証情報を age で暗号化して置き、Projects ボードを設定する。
 # dev の秘密は ~/.config/pelway-agent/fnox.toml（age 鍵は ~/.config/fnox/age.txt）に、
 # review の秘密は ~/.config/pelway-agent-review/fnox.toml（review 専用の age 鍵は同ディレクトリの age.txt）に、
 # 通知の秘密は ~/.config/pelway-agent-notify/fnox.toml（通知専用の age 鍵は同ディレクトリの age.txt）に置く
@@ -290,9 +290,9 @@ app_stages() {
 
 run_wizard() {
 
-TOTAL_STAGES=14
+TOTAL_STAGES=13
 
-banner "Pelway AI 開発チームの GitHub 名義とブランチ保護"
+banner "Pelway AI 開発チームの GitHub 名義"
 
 stage "gh 拡張 gh-token を入れる"
 say "実装担当とレビュー担当（どちらも GitHub App）のトークンは gh 拡張 Link-/gh-token で発行する。"
@@ -457,16 +457,6 @@ for role in dev review; do
     SKIPPED+=("scripts/agent-gh $role の確認")
   fi
 done
-pause
-
-stage "main のブランチ保護を有効にする"
-say "CODEOWNERS（* @hatai）による人間の Approve と、CI の mise run verify・pr-size の成功を必須にする。"
-warn "このリポジトリ側の変更（CODEOWNERS と CI の pr-size）が main にマージされてから実行する。"
-if confirm "main にマージ済み。scripts/setup/branch-protection.sh を実行する？"; then
-  bash "$REPO_ROOT/scripts/setup/branch-protection.sh"
-else
-  SKIPPED+=("bash scripts/setup/branch-protection.sh")
-fi
 pause
 
 stage "Projects ボードを作る"
