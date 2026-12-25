@@ -102,12 +102,14 @@ jobs:
           token: ${{ secrets.TRUNK_API_TOKEN }}
           job-keys: lint,test,script-test-1,script-test-2,script-test-3
 
-  # 品質ゲート。static が成功し、lint / test / script-test-1〜3 が成功または Dynamic CI で skip された場合だけ成功する。
+  # 品質ゲート。static が成功し、lint / test / script-test-1〜3 が成功または Dynamic CI で skip され、
+  # pr-size が成功または skip（PR 以外の起動では走らない）された場合だけ成功する。GitHub と Trunk の必須チェックは
+  # このジョブだけなので、pr-size の失敗もここで伝えてマージを止める。
   # ジョブ名は PR の必須チェック名として使うため "mise run verify" のままにする
   # （docs/agents/grokbot-runbook.md と .agents/skills/review-pr/SKILL.md が参照する）。
   verify:
     name: mise run verify
-    needs: [static, lint, test, script-test-1, script-test-2, script-test-3]
+    needs: [static, lint, test, script-test-1, script-test-2, script-test-3, pr-size]
     # ドラフトの PR では集約も走らせない（needs が skipped になり失敗扱いになるのを防ぐ）。
     if: always() && (github.event_name != 'pull_request' || github.event.pull_request.draft == false)
     runs-on: ubuntu-latest
@@ -121,14 +123,15 @@ jobs:
           SCRIPT_TEST_1_RESULT: ${{ needs['script-test-1'].result }}
           SCRIPT_TEST_2_RESULT: ${{ needs['script-test-2'].result }}
           SCRIPT_TEST_3_RESULT: ${{ needs['script-test-3'].result }}
+          PR_SIZE_RESULT: ${{ needs['pr-size'].result }}
         run: |
-          results="static=$STATIC_RESULT lint=$LINT_RESULT test=$TEST_RESULT script-test=$SCRIPT_TEST_1_RESULT,$SCRIPT_TEST_2_RESULT,$SCRIPT_TEST_3_RESULT"
+          results="static=$STATIC_RESULT lint=$LINT_RESULT test=$TEST_RESULT script-test=$SCRIPT_TEST_1_RESULT,$SCRIPT_TEST_2_RESULT,$SCRIPT_TEST_3_RESULT pr-size=$PR_SIZE_RESULT"
           echo "$results"
           if [ "$STATIC_RESULT" != "success" ]; then
             echo "::error::検査ジョブが成功していません（$results）"
             exit 1
           fi
-          for result in "$LINT_RESULT" "$TEST_RESULT" "$SCRIPT_TEST_1_RESULT" "$SCRIPT_TEST_2_RESULT" "$SCRIPT_TEST_3_RESULT"; do
+          for result in "$LINT_RESULT" "$TEST_RESULT" "$SCRIPT_TEST_1_RESULT" "$SCRIPT_TEST_2_RESULT" "$SCRIPT_TEST_3_RESULT" "$PR_SIZE_RESULT"; do
             if [ "$result" != "success" ] && [ "$result" != "skipped" ]; then
               echo "::error::検査ジョブが成功していません（$results）"
               exit 1
