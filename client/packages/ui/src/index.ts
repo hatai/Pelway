@@ -12,3 +12,5 @@ export { Card } from "./Card";
 export type { CardProps } from "./Card";
 export { Badge, Banner, Toast } from "./feedback";
 export type { Tone, ToneProps, ToastProps } from "./feedback";
+export { ConfirmDialog } from "./ConfirmDialog";
+export type { ConfirmDialogProps } from "./ConfirmDialog";
