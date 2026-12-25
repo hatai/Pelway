@@ -57,16 +57,19 @@ app_key_status() {
 # 前の作り直しの .bak が残っているときは止まる
 kept=" "
 keep_old() {
-  case "$kept" in *" $1 "*) echo "退避済み: $1.bak" >&2; return 0 ;; esac
-  if [ -e "$1.bak" ]; then echo "この端末で作っていない退避がある。止める: $1.bak" >&2; return 1; fi
+  if [ -e "$1.bak" ]; then
+    case "$kept" in *" $1 "*) echo "退避済み: $1.bak" >&2; return 0 ;; esac
+    echo "この端末で作っていない退避がある。止める: $1.bak" >&2; return 1
+  fi
   cp -p "$1" "$1.bak" && kept="$kept$1 "
 }
 
-# new_config <fnox 設定> <provider> <age 鍵のファイル>: 値の無い設定と age 鍵を新しく作る。どちらかがすでにあれば止まる
+# new_config <fnox 設定> <provider> <age 鍵のファイル>: 値の無い設定を新しく作る。age 鍵は、無ければ作り、あればそれを使う。
+# 設定がすでにあれば止まる
 new_config() {
-  if [ -e "$1" ] || [ -e "$3" ]; then echo "すでにある。止める: $1 か $3" >&2; return 1; fi
+  if [ -e "$1" ]; then echo "すでにある。止める: $1" >&2; return 1; fi
   mkdir -p "$(dirname "$1")" "$(dirname "$3")" && (
-    umask 077 && age-keygen -o "$3" 2>/dev/null &&
+    umask 077 && { [ -e "$3" ] || age-keygen -o "$3" 2>/dev/null; } &&
       printf '[providers.%s]\ntype = "age"\nkey_file = "%s"\nrecipients = ["%s"]\n\n[secrets]\n' "$2" "$3" "$(age-keygen -y "$3")" >"$1"
   )
 }
@@ -106,6 +109,12 @@ renew_age_key() {
 | 2xx | その値はまだ使える |
 | 401・403・404・410 | 拒否された。古い値ならこれが正しい。ただし `app_key_status` で鍵の拒否を示すのは 401 だけで、404 は App ID の間違いを示す |
 | `000`・429・5xx | 届いていないか、相手の一時的な不調。確かめたことにせず、やり直す |
+
+**「退避がある」「退避が残っている」と出て止まったとき**は、前の作り直しが途中で終わっている。先へ進まず、次の順で片付けてから最初の手順に戻る。
+
+1. 残っている `fnox.toml.bak` の値を、`notify_status` か `app_key_status` で確かめる（使い方は各節の手順）。
+2. 2xx が出たら、今の設定の値が `.bak` と同じかを確かめる（`cmp <(fnox -c <設定> get <名前>) <(fnox -c <設定>.bak get <名前>) && echo 同じ`）。同じなら、差し替える前に止まっただけなので、次へ進む。違えば、古い値が消されずに残っている。その webhook か App の鍵を消し、拒否になることを確かめる。
+3. 今の設定（`age.txt` を使う設定のすべて）の値を `fnox -c <設定> get <名前> >/dev/null` で読めることを確かめ、`.bak` を消す。読めない設定があるときは、`age.txt.bak` を消すとその値を失うので、消さずに値を登録し直す。
 
 ## Grok Bot のルーティンの webhook
 
@@ -215,28 +224,40 @@ App の設定画面を開ける、App の持ち主が行う。鍵の名前は Ap
 
 1. 漏れた疑いがあるときは、最初に App のインストールを一時停止する（リポジトリの持ち主の Settings → Applications → 対象の App → Suspend）。鍵を消しても、発行済みのトークンは最長 1 時間使えるため。
 2. **新しい値の発行**: App の設定画面で新しい秘密鍵を作り、`.pem` を受け取る。鍵が 1 本だけのときは古い鍵を消せないので、必ず先に作る（[GitHub の説明](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/managing-private-keys-for-github-apps)）。
-3. **差し替え**: 表の値を入れて退避し、古い鍵がまだ通ること（200）を確かめてから、新しい鍵を登録する。
+3. **差し替え**: 表の値を入れる。
 
    ```bash
    cfg=~/.config/pelway-agent/fnox.toml provider=age age=~/.config/fnox/age.txt id=PELWAY_DEV_APP_ID key=PELWAY_DEV_APP_KEY
-   keep_old "$cfg"
-   # age 鍵も作り直すとき（keep_old の代わり）: renew_age_key "$provider" "$age" "$cfg"
-   app_key_status "$cfg.bak" "$id" "$key"
    ```
+
+   退避して、古い鍵がまだ通ること（200）を確かめる。次の 3 つのうち、当てはまる 1 つだけを打つ。
+
+   ```bash
+   # age 鍵を作り直さないとき
+   keep_old "$cfg" && app_key_status "$cfg.bak" "$id" "$key"
+   ```
+
+   `pelway-dev` の age 鍵は fnox のグローバル設定（`~/.config/fnox/config.toml`）の鍵でもあるので、2 つの設定をまとめて渡す。片方だけを渡すと、もう片方の値が読めなくなる。
+
+   ```bash
+   # age 鍵も作り直すとき: pelway-dev（グローバル設定が無い PC では、最後の引数を外す）
+   renew_age_key "$provider" "$age" "$cfg" ~/.config/fnox/config.toml && app_key_status "$cfg.bak" "$id" "$key"
+   ```
+
+   ```bash
+   # age 鍵も作り直すとき: pelway-review・pelway-qa
+   renew_age_key "$provider" "$age" "$cfg" && app_key_status "$cfg.bak" "$id" "$key"
+   ```
+
+   age 鍵が漏れた疑いのときは、グローバル設定に入っているほかの値も漏れたものとして、それぞれの発行元で作り直す。すべて終わってから、`config.toml.bak` も消す。
+
+   200 が出たら、新しい鍵を登録する。
 
    ```bash
    pem=<受け取った .pem のパス>
    fnox -c "$cfg" set --provider "$provider" "$key" <"$pem" >/dev/null
    app_key_status "$cfg" "$id" "$key"
    ```
-
-   `pelway-dev` の `~/.config/fnox/age.txt` は、fnox のグローバル設定（`~/.config/fnox/config.toml`）の鍵でもある。作り直すときは、この鍵を使う設定をまとめて渡す。片方だけを渡すと、もう片方が読めなくなる。
-
-   ```bash
-   renew_age_key age ~/.config/fnox/age.txt ~/.config/pelway-agent/fnox.toml ~/.config/fnox/config.toml
-   ```
-
-   age 鍵が漏れた疑いのときは、グローバル設定に入っているほかの値も漏れたものとして、それぞれの発行元で作り直す。すべて終わってから、`config.toml.bak` も消す。
 
    200 が出たら、手順 4 のコマンドで新しい鍵の指紋を出し（`$cfg.bak` を `$cfg` に替える）、だれに渡した鍵かと一緒に App の持ち主が手元に控える。GitHub の画面には鍵の持ち主が出ないため。控えたら `.pem` を `rm` で消す。
 4. App の設定画面で古い鍵を消す。どれが古い鍵かは、画面の SHA256 の指紋を次の出力と比べて決める。
