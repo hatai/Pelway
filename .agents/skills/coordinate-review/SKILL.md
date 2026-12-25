@@ -5,6 +5,8 @@ description: "Use when implementing, conducting, or reviewing a Pelway pull requ
 
 # Coordinate Review
 
+Claude Code Projects のスレッド（`mcp__hearthbot__` のツールがある）では、先に skill `claude-code-projects` を読み、T3 Code 前提の手順を読み替える。
+
 レビュー委託の調整に使う共通プロトコル。実装担当・指揮役・レビュー担当が、委託の形式・委託と投稿の対応付け・反論と撤回・ラウンドサマリーを同じ証跡で扱うための正本である。
 
 このスキルに入れるのは、役割をまたぐ委託機構と証跡の形式だけである。レビュー担当の選び方、モデルと effort の政策、マージの関門、セキュリティレビューの発動条件、実装担当の「止まる条件」、レビュー担当が PR のコードを実行しない境界は入れない。それらは各役割スキルに残る。役割スキルから参照された場面でだけ読み、単独の作業手順として使わない。
