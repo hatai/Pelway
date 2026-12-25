@@ -15,15 +15,18 @@ STATE="$ROOT/state/pelway/conductor-watch/state.json"
 mkdir -p "$ROOT/repo/scripts" "$ROOT/repo/.agents/skills/review-pr" "$ROOT/bin" "$MOCK" "$ROOT/state/pelway"
 cp "$REPO/scripts/conductor-watch.sh" "$REPO/scripts/patrol-state-update" "$ROOT/repo/scripts/"
 cp "$REPO/.agents/skills/review-pr/high-risk-triggers" "$ROOT/repo/.agents/skills/review-pr/"
+cp "$REPO/.agents/skills/review-pr/high-risk-triggers" "$MOCK/main-tier"
 
 cat > "$ROOT/repo/scripts/agent-gh" <<'PY'
 #!/usr/bin/env -S python3 -I
-# モック。MOCK_FAIL に含まれる語（空白区切り）の取得は失敗する。
-import json, os, re, sys
+# モック。MOCK_FAIL に含まれる語（空白区切り）の取得は失敗する。MOCK_KILL の番号の PR を読むと、呼び出し元の巡回を殺す。
+# $MOCK/bump の番号の PR は、一覧の 1 ページ目を返した直後に更新されて先頭へ移る。
+import hashlib, json, os, re, signal, sys
 a = sys.argv[2:]
 if a[:2] in (["issue", "list"], ["pr", "list"]): print("[]"); sys.exit(0)
 if a[:1] != ["api"]: sys.exit(9)
-db = json.load(open(os.path.join(os.environ["MOCK"], "db.json")))
+DB, BUMP, TIER = (os.path.join(os.environ["MOCK"], f) for f in ("db.json", "bump", "main-tier"))
+db = json.load(open(DB))
 def out(kind, v):
     if kind in os.environ.get("MOCK_FAIL", "").split(): sys.exit(9)
     print(json.dumps(v)); sys.exit(0)
@@ -37,7 +40,13 @@ if a[1] == "graphql":
     if "pullRequests(" in q:
         rows = sorted((p for p in db.values() if p["listed"]), key=lambda p: p["updated"], reverse=True)
         rows = [{"number": p["pull"]["number"], "mergedAt": p["pull"]["merged_at"], "updatedAt": p["updated"]} for p in rows]
-        out("list", {"data": {"repository": {"pullRequests": page(rows, 3)}}})
+        got = page(rows, 3)
+        if start == 0 and os.path.exists(BUMP + "-relist-fails"): os.remove(BUMP + "-relist-fails"); sys.exit(9)
+        if start == 0 and os.path.exists(BUMP):
+            db[open(BUMP).read().strip()]["updated"] = "2026-12-31T00:00:00Z"
+            os.remove(BUMP); open(BUMP + "-relist-fails", "w") if "relist" in os.environ.get("MOCK_FAIL", "") else None
+            json.dump(db, open(DB, "w"))
+        out("list", {"data": {"repository": {"pullRequests": got}}})
     if "userContentEdits" in q:
         cid = re.search(r'id: ?"([^"]+)"', q).group(1)
         rows = next(c["edits"] for p in db.values() for c in p["comments"] if c["node_id"] == cid)
@@ -49,9 +58,13 @@ if a[1] == "graphql":
         at = {x["node_id"]: x.get("lastEditedAt") for p in db.values() for x in p["comments"] + p["reviews"]}
         out("nodes", {"data": {"nodes": [{"id": i, "lastEditedAt": at[i]} for i in ids]}})
     sys.exit(9)
+if a[1] == "/repos/hatai/Pelway/contents/.agents/skills/review-pr/high-risk-triggers?ref=main":
+    b = open(TIER, "rb").read()
+    out("tier", {"type": "file", "sha": hashlib.sha1(b"blob %d\0" % len(b) + b).hexdigest()})
 m = re.fullmatch(r"/?repos/hatai/Pelway/(pulls|issues)/(\d+)(?:/(\w+))?(?:\?.*)?", a[1])
 if not m or m.group(2) not in db: sys.exit(9)
 kind = m.group(3) or "pull"
+if kind == "pull" and m.group(2) == os.environ.get("MOCK_KILL"): os.kill(os.getppid(), signal.SIGKILL); sys.exit(9)
 v = db[m.group(2)][kind]
 out(kind, [v] if m.group(3) else v)
 PY
@@ -84,14 +97,15 @@ def nid(prefix):
     seq += 1
     return f"{prefix}_{os.getpid()}_{seq}"
 def com(login, body, at=BEFORE, updated=None, kind="Bot", **more):
-    return {"node_id": nid("IC"), "user": {"login": login, "type": kind}, "body": body,
+    return {"node_id": nid("IC"), "id": seq, "html_url": f"https://github.com/hatai/Pelway/pull/1#issuecomment-{seq}", "user": {"login": login, "type": kind}, "body": body,
             "created_at": at, "updated_at": updated or at, "edits": [], **more}
 def qa(body=PASS, at=BEFORE, login="pelway-qa[bot]", **more): return com(login, body, at, **more)
 def rev(state="APPROVED", at=BEFORE, head=HM, tier="standard", login="pelway-review[bot]", **more):
     return {"node_id": nid("PRR"), "id": seq, "user": {"login": login, "type": "Bot"}, "state": state,
             "submitted_at": at, "commit_id": head, "body": f"ok\n\nTier: {tier}\nReviewer: x", **more}
-def dismissed(r, state, at):
-    return {"event": "review_dismissed", "created_at": at, "dismissed_review": {"review_id": r["id"], "state": state}}
+def dismissed(r, state, at, actor="hatai", push=None):
+    return {"event": "review_dismissed", "created_at": at, "actor": {"login": actor},
+            "dismissed_review": {"review_id": r["id"], "state": state, "dismissal_commit_id": push}}
 BOT, HATAI = {"__typename": "Bot", "login": "trunk-io"}, {"__typename": "User", "login": "hatai"}
 def trunk(login="hatai", name="hamada taigen", editors=(BOT, BOT, HATAI), user="trunk-io[bot]", body=None, **more):  # PR #1345 のコメントの形
     return com(user, body or ("😎 Merged successfully - [details](https://app.trunk.io/pelway/merge-queue/x/1345).\n\n"
@@ -112,7 +126,7 @@ fx() { { cat "$ROOT/fx.py"; cat; echo 'save()'; } | python3 -I -; }
 
 run_cycles() {
   echo 0 > "$MOCK/sleeps"
-  MOCK_FAIL="${MOCK_FAIL:-}" SLEEP_MAX="$1" XDG_STATE_HOME="$ROOT/state" PATH="$ROOT/bin:$PATH" T3_BIN="$ROOT/bin/t3" \
+  MOCK_FAIL="${MOCK_FAIL:-}" MOCK_KILL="${MOCK_KILL:-}" SLEEP_MAX="$1" XDG_STATE_HOME="$ROOT/state" PATH="$ROOT/bin:$PATH" T3_BIN="$ROOT/bin/t3" \
   PELWAY_PATROL_STATE="$ROOT/state/pelway/patrol-state.json" PELWAY_BOARD_SNAPSHOT="" \
   PELWAY_BOARD_QUEUE_DIR="$ROOT/queue" \
     bash "$ROOT/repo/scripts/conductor-watch.sh" >>"$ROOT/out.log" 2>&1 &
@@ -181,6 +195,15 @@ a, b = rev("DISMISSED", at="2026-12-24T11:30:00Z"), rev("DISMISSED", at="2026-12
 pr(52, reviews=[rev(), a], timeline=[dismissed(a, "changes_requested", "2026-12-24T11:40:00Z")])
 pr(53, reviews=[rev(), b], timeline=[dismissed(b, "changes_requested", AFTER)])
 pr(54, reviews=[rev(), rev("DISMISSED", at="2026-12-24T11:30:00Z")])
+# マージと同じ秒の記録の間でマージされていれば無効だった承認
+pr(55, reviews=[rev(), rev("CHANGES_REQUESTED", at=AT), rev(at=AT)])
+a = rev("DISMISSED")
+pr(56, reviews=[a, rev(at=AT)], timeline=[dismissed(a, "approved", AT)])
+a = rev("DISMISSED")
+pr(57, reviews=[rev(), a], timeline=[dismissed(a, "approved", AT)])
+a = rev("DISMISSED", at=AT)
+pr(58, reviews=[rev(), a], timeline=[dismissed(a, "changes_requested", AT)])
+pr(59, reviews=[rev(), rev(at=AT)])
 # マージした人と投入者
 pr(60, [], by="hatai")
 pr(61, [trunk()])
@@ -188,6 +211,7 @@ pr(62, [trunk()], [])
 pr(63, [trunk("pelway-dev[bot]")])
 pr(64, [trunk(body="😎 Merged successfully - [details](https://app.trunk.io/x).")])
 pr(65, [trunk("stranger", name="x (`@hatai`) at 2026-12-22 10:33:53 UTC.")])
+pr(76, [trunk("stranger", name="x (`@hatai`) at 2026-12-22 10:33:53 UTC.\u2028y")])
 pr(66, [trunk(editors=(BOT, {"__typename": "Bot", "login": "pelway-dev"}))])
 pr(67, [trunk(editors=(BOT, None))])
 pr(68, [trunk(node_id="IC_short")])
@@ -209,8 +233,42 @@ pr(85, [], light, files=({"filename": "docs/a.md", "previous_filename": "scripts
 pr(86, [], [rev(tier="light", lastEditedAt=BEFORE)], files=docs)
 pr(87, [], [rev(tier="light", body="Tier: light\nTier: heavy")], files=docs)
 pr(88, [], light, files=docs, author="renovate[bot]")
-pr(89, [com("pelway-dev[bot]", f"[review-invalid] head: {HM} review: unknown to: codex")], light, files=docs)
+# 無効記録（approve.md・review-exceptions.md）をマージ時刻までの記録で組み立て直す
+def rec(to="codex", r=None, at="2026-12-24T11:10:00Z", pr=0, head=HM, **more):
+    url = f"https://github.com/hatai/Pelway/pull/{pr}#pullrequestreview-{r['id']}" if r else "unknown"
+    return com("pelway-dev[bot]", f"[review-invalid] head: {head} review: {url} to: {to}", at, **more)
+def note(c, at="2026-12-24T11:20:00Z", login="hatai", **more):
+    return com(login, f"[review-invalid-resolved] {c['html_url']}\n修復済み", at, kind="User", **more)
+def rerun(to="codex", asked="2026-12-24T11:30:00Z", at="2026-12-24T11:40:00Z", tier="light", agent=None, **more):
+    q = com("pelway-dev[bot]", f"[review-request] head: {HM} to: {to}", asked)
+    return q, rev(at=at, body=f"Tier: {tier}\nReviewer: agent={agent or to} model=x run={q['id']}\n", **more)
+c = rec(); pr(89, [c], light, files=docs)
+c = rec(at=AFTER); pr(200, [c], light, files=docs)
+c, (q, r) = rec(), rerun(); pr(201, [c, note(c), q], [*light, r], files=docs)
+c = rec(); pr(202, [c, note(c)], light, files=docs)
+c, (q, r) = rec(), rerun(asked="2026-12-24T11:15:00Z"); pr(203, [c, note(c), q], [*light, r], files=docs)
+c, (q, r) = rec(), rerun(agent="claude"); pr(204, [c, note(c), q], [*light, r], files=docs)
+c, (q, r) = rec(), rerun(); pr(205, [c, note(c, login="stranger"), q], [*light, r], files=docs)
+c, (q, r) = rec(), rerun(); pr(206, [c, note(c, at=AFTER), q], [*light, r], files=docs)
+c, (q, r) = rec(), rerun(); pr(207, [c, note(c, lastEditedAt=AFTER), q], [*light, r], files=docs)
+def by_dismiss(n, actor="hatai", push=None, at="2026-12-24T11:20:00Z", head=HM, again=True, extra=()):
+    bad, (q, r) = rev("DISMISSED", tier="heavy", head=head), rerun()
+    c = rec(r=bad, pr=n, head=head)
+    pr(n, [c, *([q] if again else []), *[note(c) for _ in extra]], [bad, *light, *([r] if again else [])], files=docs,
+       timeline=[dismissed(bad, "approved", at, actor, push)])
+by_dismiss(208)
+by_dismiss(209, actor="pelway-dev[bot]")
+by_dismiss(210, actor="github-actions[bot]", push=OLD)
+by_dismiss(211, actor="github-actions[bot]", push=OLD, extra=(1,))
+by_dismiss(212, head=OLD, again=False)
+by_dismiss(213, again=False)
+c1, c2, (q, r) = rec(), rec("claude"), rerun(); pr(214, [c1, c2, note(c1), note(c2), q], [*light, r], files=docs)
+c, (q, r) = rec(), rerun(); c["updated_at"] = AFTER; pr(215, [c, note(c), q], [*light, r], files=docs)
 pr(90, [], [], files=docs)
+a = rev("DISMISSED")
+pr(91, [], [*light, a], files=docs, timeline=[dismissed(a, "approved", AT)])
+pr(92, [], [*light, rev(at=AT)], files=docs)
+pr(93, [], [*light, rev(tier="light", at=AT)], files=docs)
 PY
 run_cycles 3
 T='trunk-io[bot]'
@@ -242,12 +300,18 @@ silent 51 "approval dismissed after the merge was valid at the merge"
 silent 52 "changes request dismissed before the merge"
 want 53 unverified "$T" no-approval "changes request dismissed after the merge"
 want 54 unverified "$T" no-approval "dismissal without a readable time"
+want 55 unverified "$T" no-approval "changes requested between approvals in the second of the merge"
+want 56 unverified "$T" no-approval "approval replaced within the second of the merge"
+silent 57 "an older approval remains whichever side of the merge the dismissal is on"
+want 58 unverified "$T" no-approval "changes requested and dismissed within the second of the merge"
+silent 59 "every order in the second of the merge is approved"
 want 60 admin hatai no-qa "merged by hatai"
 want 61 admin "$T" no-qa "submitted by hatai (PR #1345 form)"
 want 62 admin "$T" no-qa,no-approval "submitted by hatai, both missing"
 want 63 unverified "$T" no-qa "submitted by pelway-dev"
 want 64 unverified "$T" no-qa "no submitter in the comment"
 want 65 unverified "$T" no-qa "display name cannot pose as hatai"
+want 76 unverified "$T" no-qa "a line separator in the display name does not split the line"
 want 66 unverified "$T" no-qa "edited by another identity"
 want 67 unverified "$T" no-qa "unreadable editor"
 want 68 unverified "$T" no-qa "edit history not fully read"
@@ -267,8 +331,27 @@ want 85 unverified "$T" no-qa "path before a rename is judged"
 want 86 unverified "$T" no-qa "edited approval body"
 want 87 unverified "$T" no-qa "ambiguous Tier line"
 silent 88 "dependency bot is not outside the fleet"
-want 89 unverified "$T" no-qa "review-invalid record leaves the light tier unconfirmed"
+want 89 unverified "$T" no-qa "unresolved review-invalid record"
+silent 200 "review-invalid record after the merge"
+silent 201 "review-invalid record resolved by hatai and reviewed again"
+want 202 unverified "$T" no-qa "resolved record without a new review"
+want 203 unverified "$T" no-qa "new review was requested before the resolution"
+want 204 unverified "$T" no-qa "new review by another agent"
+want 205 unverified "$T" no-qa "resolution by another person"
+want 206 unverified "$T" no-qa "resolution after the merge"
+want 207 unverified "$T" no-qa "edited resolution"
+silent 208 "record resolved by hatai's dismissal and reviewed again"
+want 209 unverified "$T" no-qa "dismissal by another identity does not resolve"
+want 210 unverified "$T" no-qa "dismissal by a push does not resolve"
+silent 211 "dismissal by a push is resolved by hatai's comment"
+silent 212 "a record for another head needs no new review of this head"
+want 213 unverified "$T" no-qa "dismissal of this head's review needs a new review"
+want 214 unverified "$T" no-qa "every recorded agent has to review again"
+want 215 unverified "$T" no-qa "edited review-invalid record"
 want 90 unverified "$T" no-qa,no-approval "light files without an approval"
+want 91 unverified "$T" no-qa "non-light approval dismissed in the second of the merge"
+want 92 unverified "$T" no-qa "non-light approval in the second of the merge"
+silent 93 "light approval in the second of the merge"
 before="$(merges)"
 run_cycles 2
 check "each PR is reported once" eq "$(merges)" "$before"
@@ -277,17 +360,35 @@ check "each PR is reported once" eq "$(merges)" "$before"
 fx <<'PY'
 r = rev("DISMISSED")
 pr(100, [qa()], [r], timeline=[dismissed(r, "approved", BEFORE)])
-pr(101, [], [rev(tier="light")], files=("docs/a.md", "x.rs"))
+pr(101, [], [rev(tier="light")], files=("docs/a.md",))
+pr(103)
 PY
+unjudged() { ! judged "$1"; }
 for kind in list pull comments reviews; do
   MOCK_FAIL="$kind" run_cycles 1
-  check "fetch failure of $kind defers" eq "$(line 100)$(line 101)" ""
+  for n in 100 101 103; do
+    check "fetch failure of $kind defers #$n" eq "$(line $n)" ""
+    check "fetch failure of $kind leaves #$n unjudged" unjudged $n
+  done
 done
-MOCK_FAIL="nodes timeline files" run_cycles 1
-check "fetch failure of nodes, timeline and files defers" eq "$(line 100)$(line 101)" ""
+# 1 種類ずつ失敗させ、その取得に必ず届く PR で見る。ほかの失敗に隠れないよう、残りの PR は判定が済むことも見る
+fail_only() { # <種類> <延期される PR>
+  python3 -I -c 'import json, sys
+p = sys.argv[1]; d = json.load(open(p)); [d["merge_watch"]["done"].pop(n, None) for n in ("100", "101", "103")]; json.dump(d, open(p, "w"))' "$STATE"
+  sed -i '/^MERGE [a-z]* PR #100 /d' "$ROOT/out.log"
+  MOCK_FAIL="$1" run_cycles 1
+  check "fetch failure of $1 defers #$2" eq "$(line "$2")" ""
+  check "fetch failure of $1 leaves #$2 unjudged" unjudged "$2"
+}
+fail_only timeline 100; check "timeline failure reaches only #100" judged 103
+fail_only files 101; check "files failure reaches only #101" judged 103
+fail_only tier 101; check "tier script failure reaches only #101" judged 103
+fail_only nodes 103; check "nodes failure does not reach #100's timeline" eq "$(line 100)" ""
+sed -i '/^MERGE [a-z]* PR #100 /d' "$ROOT/out.log"
 run_cycles 1
 want 100 unverified "$T" no-approval "deferred merge is judged after recovery"
-want 101 unverified "$T" no-qa "deferred light check is judged after recovery"
+silent 101 "deferred light check is judged after recovery"
+silent 103 "deferred QA check is judged after recovery"
 fx <<'PY'
 pr(102, [trunk()])
 PY
@@ -316,15 +417,66 @@ run_cycles 1
 want 130 unverified "$T" no-qa "deferred merge is not overtaken by newer merges"
 want 131 unverified "$T" no-qa "newer merge is judged too"
 
-# 判定スクリプト自身を変えた PR は、変わった後のスクリプトの答えで軽とみなさない
-printf '#!/usr/bin/env bash\necho tier=light\n' > "$ROOT/repo/.agents/skills/review-pr/high-risk-triggers"
-fx <<'PY'
-pr(140, [], [rev(tier="light")], files=(".agents/skills/review-pr/high-risk-triggers",), at="2026-12-24T18:10:00Z")
-pr(141, [], [rev(tier="light")], files=("docs/a.md",), at="2026-12-24T18:10:00Z")
+# 判定器は、手元の版が GitHub の main の版と同じときだけ使う
+light_pr() { fx <<PY
+pr($1, [], [rev(tier="light")], files=("$2",), at="$3")
 PY
+}
+printf '#!/usr/bin/env bash\necho tier=light\n' > "$ROOT/repo/.agents/skills/review-pr/high-risk-triggers"
+light_pr 142 docs/a.md 2026-12-24T18:10:00Z
+run_cycles 1
+want 142 unverified "$T" no-qa "a tier script that differs from main cannot waive QA"
+cp "$ROOT/repo/.agents/skills/review-pr/high-risk-triggers" "$MOCK/main-tier"
+light_pr 140 .agents/skills/review-pr/high-risk-triggers 2026-12-24T18:11:00Z
+light_pr 141 docs/a.md 2026-12-24T18:11:00Z
 run_cycles 1
 want 140 unverified "$T" no-qa "a PR changing the tier script cannot waive its own QA"
-silent 141 "the replaced script is in use"
+silent 141 "the tier script that matches main is used"
+rm "$ROOT/repo/.agents/skills/review-pr/high-risk-triggers"
+light_pr 143 docs/a.md 2026-12-24T18:12:00Z
+run_cycles 1
+want 143 unverified "$T" no-qa "a missing tier script cannot waive QA"
+
+# 1 時間を超える停止からの復帰で、一覧を読んでいる間に次のページの PR が更新されて先頭へ移る
+fx <<'PY'
+for i in range(6): pr(150 + i, [], at=f"2026-12-24T2{i // 2}:{i % 2 * 3}0:00Z")
+PY
+echo 150 > "$MOCK/bump"
+run_cycles 1
+check "the list moved while it was read" test ! -e "$MOCK/bump"
+run_cycles 1
+for n in 150 151 152 153 154 155; do want $n unverified "$T" no-qa "merge #$n is judged although the list moved"; done
+# 先頭のページの読み直しにも失敗した回は、抜けが無いと確かめられないので範囲を進めない
+fx <<'PY'
+for i in range(6): pr(170 + i, [], at=f"2026-12-25T0{i // 2}:{i % 2 * 3}0:00Z")
+PY
+echo 170 > "$MOCK/bump"
+MOCK_FAIL=relist run_cycles 1
+check "the moved merge was not seen in that cycle" eq "$(line 170)" ""
+run_cycles 1
+want 170 unverified "$T" no-qa "the moved merge stays in range when the re-read fails"
+
+# 行を出した直後、状態を保存する前に見張りが止まる
+fx <<'PY'
+pr(160, [], at="2026-12-25T03:00:00Z")
+pr(161, [], at="2026-12-25T03:01:00Z")
+PY
+MOCK_KILL=161 run_cycles 1
+want 160 unverified "$T" no-qa "line is printed before the interruption"
+check "interruption leaves the state unsaved" unjudged 160
+run_cycles 2
+want 160 unverified "$T" no-qa "line is not printed again after the restart"
+want 161 unverified "$T" no-qa "the rest is judged after the restart"
+check "restored line is recorded as judged" judged 160
+# 出す直前に止まった（控えはあるが、ログに行が無い）ときは、再開後に出す
+fx <<'PY'
+pr(162, [], at="2026-12-25T03:10:00Z")
+pr(163, [], at="2026-12-25T03:11:00Z")
+PY
+MOCK_KILL=163 run_cycles 1
+sed -i '/ PR #162 /d' "$ROOT/out.log"
+run_cycles 1
+want 162 unverified "$T" no-qa "a line that never reached the log is printed after the restart"
 check "no line is printed twice" eq "$(merges | sort | uniq -d)" ""
 check "no traceback" eq "$(grep -c Traceback "$ROOT/out.log")" 0
 

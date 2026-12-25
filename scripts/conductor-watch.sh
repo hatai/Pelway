@@ -142,7 +142,7 @@ while true; do
   # （python 側で取得失敗と扱い、前回の処理済み ID を保つ）。
   scripts/agent-gh dev api "/repos/hatai/Pelway/issues/events?per_page=100" > "$D/label-events.json" 2>/dev/null || rm -f "$D/label-events.json"
   python3 -I - "$D" "$P" "$IL" "$PL" "$C" "$trc" "$T3_BIN" <<'PY'
-import json, sys, time, os, re, secrets, stat, subprocess, tomllib
+import hashlib, json, sys, time, os, re, secrets, stat, subprocess, tomllib
 from datetime import datetime, timedelta
 d = sys.argv[1]; sp = os.path.join(d, "state.json")
 # スレッド名の形式（skill command-team の「スレッド名」）。指揮役が作ったスレッドだけを見る。
@@ -634,12 +634,11 @@ if thread_err is None:
         notified.setdefault(wp, {})[v] = 1
     cur["shared_notified"] = {wp: {**keep.get(wp, {}), **notified.get(wp, {})}
                             for wp in set(keep) | set(notified)}
-# 読み取りに失敗して空になったときは、前回の状態を残す（全スレッドを「新規」と誤報しない）。
 # マージの照合（Issue #1350）: main へのマージごとに、マージされた head の QA の合格と承認がマージ時刻までにそろっていたかを
 # 確かめ、確かめられないものを MERGE の行で 1 回だけ出す。数え方は skill command-team の「マージ」の「マージ後の照合」に合わせる
 # （時刻が同じ秒でどちらが先か分からない記録と、編集された記録は、条件を満たした証拠に数えない）。
 # merge_watch は {"since": 見る範囲の始まり, "done": {PR 番号: マージ時刻}}。初回と記録の無い旧状態からの更新は基準化だけ行う。
-# since は最新のマージの MERGE_OVERLAP 前までしか進めない（ページ送りの途中で並びが動いて見えなかった PR を次の巡回で拾う）。
+# since は、一覧を抜けなく読めた回にだけ、最新のマージの MERGE_OVERLAP 前まで進める（一覧に遅れて載る PR も拾えるように残す）。
 # 取得に失敗した PR は done に入れず、since にも追い越させず、次の巡回で判定し直す。
 MERGE_OVERLAP = timedelta(hours=1)
 TIER_SCRIPT = ".agents/skills/review-pr/high-risk-triggers"
@@ -658,6 +657,7 @@ def gql_pages(body, *path):  # body の AFTER を続きの位置に替えなが�
         if not conn["pageInfo"]["hasNextPage"]: return
         after = ", after: " + json.dumps(conn["pageInfo"]["endCursor"])
 def by_bot(x, login): return (x.get("user") or {}).get("login") == login and x["user"].get("type") == "Bot"
+def lines(x): return re.split(r"\r?\n", x.get("body") or "")  # 本文の行。U+2028 などでは分けない（表示名に入ると、行の途中を行とみなすため）
 def unedited(xs):  # REST の時刻に出ない同じ秒の編集も、GraphQL の lastEditedAt で除く
     if not xs: return []
     got = need(gql(f"nodes(ids: {json.dumps([x['node_id'] for x in xs[:100]])}) {{ id ... on IssueComment {{ lastEditedAt }} ... on PullRequestReview {{ lastEditedAt }} }}"))
@@ -665,41 +665,85 @@ def unedited(xs):  # REST の時刻に出ない同じ秒の編集も、GraphQL �
     return [x for x in xs if x["node_id"] in clean]
 def qa_passed(comments, head, merged):  # docs/agents/qa-checklist.md の「合格として数えるもの」
     def ok(c):
-        ls = (c.get("body") or "").splitlines()
+        ls = lines(c)
         return (by_bot(c, "pelway-qa[bot]") and c["created_at"] == c["updated_at"] and iso(c["created_at"]) < merged
                 and ls[:1] == ["QA: pass"] and {l[4:].strip() for l in ls if l.startswith("sha:")} == {head}
                 and any(re.match(r"run:\s*\S", l) for l in ls))
     return bool(unedited([c for c in comments if ok(c)]))
-def verdicts(n, head, merged):  # マージの時点で有効だった pelway-review の判定（古い順）。同じ秒の記録を後と見た並びと、先と見た並びの 2 つ
-    rs = [r for r in need(all_pages(f"/repos/hatai/Pelway/pulls/{n}/reviews?per_page=100"))
-          if by_bot(r, "pelway-review[bot]") and r.get("commit_id") == head and iso(r.get("submitted_at"))]
-    gone = {}
-    if any(r["state"] == "DISMISSED" for r in rs):  # 判定と取り消しの時刻は timeline にだけ残る
-        for e in need(all_pages(f"/repos/hatai/Pelway/issues/{n}/timeline?per_page=100")):
-            if e.get("event") == "review_dismissed":
-                gone[e["dismissed_review"]["review_id"]] = (e["dismissed_review"]["state"].upper(), iso(e["created_at"]))
-    def valid(before):
-        out = []
-        for r in sorted(rs, key=lambda r: (iso(r["submitted_at"]), r["id"])):
-            if not before(iso(r["submitted_at"])): continue
-            state = r["state"]
-            if state == "DISMISSED":
-                state, at = gone.get(r["id"], ("UNKNOWN", None))
-                if at and before(at): continue
-            if state in ("APPROVED", "CHANGES_REQUESTED", "UNKNOWN"): out.append((state, r))
-        return out
-    return valid(lambda t: t < merged), valid(lambda t: t <= merged)
-def qa_waived(n, pr, comments, approvals):  # QA を省ける軽の PR（skill command-team の「変更の段階」）。確かめられなければ False
+def dismissals(n):  # レビューの id → 取り消し。取り消し前の判定・時刻・した人は timeline にだけ残る
+    return {e["dismissed_review"]["review_id"]: {"state": e["dismissed_review"]["state"].upper(), "at": iso(e["created_at"]),
+                                                 "by": (e.get("actor") or {}).get("login"), "push": e["dismissed_review"].get("dismissal_commit_id") is not None}
+            for e in need(all_pages(f"/repos/hatai/Pelway/issues/{n}/timeline?per_page=100")) if e.get("event") == "review_dismissed"}
+def verdicts(reviews, gone, head, merged):  # マージの時点で有効でありえた head への判定（古い順）。(判定, 有効と言い切れるか, 投稿時刻, レビュー)
+    out = []
+    for r in sorted(reviews, key=lambda r: (r.get("submitted_at") or "", r["id"])):
+        t, g, state = iso(r.get("submitted_at")), gone.get(r["id"]), r["state"]
+        if r.get("commit_id") != head or t is None or t > merged or g and g["at"] < merged: continue
+        if state == "DISMISSED": state = g["state"] if g else "UNKNOWN"  # 取り消しの時刻を読めないものは、判定も有効かも分からない
+        if state in ("APPROVED", "CHANGES_REQUESTED", "UNKNOWN"): out.append((state, not g or g["at"] > merged, t, r))
+    return out
+def approved(vs, merged):  # マージと同じ秒の投稿と取り消しのどの間でマージされていても、最新の有効な判定が APPROVED か
+    def holds(v):
+        for state, sure, _, _ in reversed(v):
+            if state != "APPROVED": return False
+            if sure: return True  # 言い切れない Approve は、取り消し済みだった場合に備えて 1 つ前も見る
+        return False
+    return all(holds(vs[:k]) for k in range(sum(t < merged for _, _, t, _ in vs), len(vs) + 1))
+def invalid_records(comments, merged):  # マージの時点であった無効記録（同じ秒のものは、あったとみなす）
+    return [c for c in comments if by_bot(c, "pelway-dev[bot]") and (c.get("body") or "").startswith("[review-invalid] ") and iso(c["created_at"]) <= merged]
+def invalid_cleared(n, comments, reviews, gone, vs, head, merged):
+    # 無効記録がマージまでにすべて解消され、要る再レビューがそろっていたか。定義は .agents/skills/implement-issue/review-exceptions.md の
+    # 「投稿後の `設定の不備:` の記録（無効記録）」。書き換えられた記録や、前後の分からない同じ秒の記録では確かめられない
+    recs, cleared, again = invalid_records(comments, merged), [], set()
+    if not recs: return True
+    if any(c["created_at"] != c["updated_at"] for c in recs) or len(unedited(recs)) != len(recs): return False
+    for c in recs:
+        m = re.fullmatch(r"\[review-invalid\] head: ([0-9a-f]{40}) review: (?:unknown|https://github\.com/hatai/Pelway/pull/(\d+)#pullrequestreview-(\d+)) to: (codex|claude|devin)", lines(c)[0])
+        if not m: return False
+        made = iso(c["created_at"])
+        r = next((r for r in reviews if m[2] == str(n) and m[3] == str(r["id"]) and m[1] == r.get("commit_id")), None)
+        g = gone.get(r["id"]) if r else None
+        if r and not (g and g["at"] < merged): return False
+        if r and not g["push"] and g["at"] >= made:  # 記録の後の手での取り消し。hatai のものだけが解消になる
+            if g["by"] != "hatai" or g["at"] == made: return False
+            at, target = g["at"], m[1]
+        else:  # 取り消しでは解消しない記録は、hatai の解消コメントで解消する。対象は現在の head とみなす
+            notes = unedited([x for x in comments if (x.get("user") or {}).get("login") == "hatai" and x["created_at"] == x["updated_at"]
+                              and lines(x)[0] == f"[review-invalid-resolved] {c['html_url']}" and made < iso(x["created_at"]) < merged])
+            if not notes: return False
+            at, target = min(iso(x["created_at"]) for x in notes), head
+        cleared.append(at)
+        if target == head: again.add(m[4])
+    def rerun(agent):  # すべての解消の後に委託した、その担当の実行の投稿
+        for q in comments:
+            if not by_bot(q, "pelway-dev[bot]") or lines(q)[0] != f"[review-request] head: {head} to: {agent}" or iso(q["created_at"]) <= max(cleared): continue
+            for state, sure, t, r in vs:
+                last = ([l for l in lines(r) if l.strip()] or [""])[-1]
+                if state != "UNKNOWN" and sure and iso(q["created_at"]) <= t < merged and last.startswith(f"Reviewer: agent={agent} ") and last.endswith(f" run={q['id']}"): return True
+        return False
+    return all(map(rerun, again))
+def tier_script():  # 判定器の中身。手元の版が GitHub の main の版と同じと確かめられなければ None
+    # main の中身を取って走らせることはしない（関門を通らずに main へ入ったコードを、人が気づく前にホストで動かさないため）
+    main = need(gh_json("api", f"/repos/hatai/Pelway/contents/{TIER_SCRIPT}?ref=main"))["sha"]
+    try:
+        with open(TIER_SCRIPT, "rb") as f: b = f.read()
+    except OSError: return None
+    return b.decode() if hashlib.sha1(b"blob %d\0" % len(b) + b).hexdigest() == main else None
+def qa_waived(n, pr, comments, reviews, gone, vs, head, merged):  # QA を省ける軽の PR（skill command-team の「変更の段階」）。確かめられなければ False
     author = (pr.get("user") or {}).get("login")
     if author != "pelway-dev[bot]" and author not in DEPENDENCY_BOT_LOGINS: return False  # fleet 外の作成者
-    if not approvals or any(re.findall(r"^Tier:.*$", (r.get("body") or "").replace("\r", ""), re.M) != ["Tier: light"] for r in approvals): return False
-    if any(by_bot(c, "pelway-dev[bot]") and (c.get("body") or "").startswith("[review-invalid] ") for c in comments): return False
+    # マージの時点で有効でありえた Approve のすべて（同じ秒のものを含む）が Tier: light であること
+    approvals = [r for state, _, _, r in vs if state != "CHANGES_REQUESTED"]
+    if any(state == "UNKNOWN" for state, *_ in vs) or any([l for l in lines(r) if l.startswith("Tier:")] != ["Tier: light"] for r in approvals): return False
+    if not invalid_cleared(n, comments, reviews, gone, vs, head, merged): return False
     files = need(all_pages(f"/repos/hatai/Pelway/pulls/{n}/files?per_page=100"))
     paths = [p for f in files for p in (f["filename"], f.get("previous_filename")) if p]
-    # 一覧の打ち切り、行に分かれる名前、判定スクリプト自身を変える PR は確かめられない
+    # 一覧の打ち切り、行に分かれる名前、判定器自身を変える PR は確かめられない
     if len(files) != pr.get("changed_files") or any(not p.isprintable() or p.startswith(TIER_SCRIPT) for p in paths): return False
+    script = tier_script()
+    if script is None: return False
     try:
-        r = subprocess.run([TIER_SCRIPT, "--tier"], input="\n".join(paths) + "\n", stdout=subprocess.PIPE,
+        r = subprocess.run(["bash", "-c", script, TIER_SCRIPT, "--tier"], input="\n".join(paths) + "\n", stdout=subprocess.PIPE,
                            stderr=subprocess.DEVNULL, text=True, timeout=60)
     except (OSError, subprocess.TimeoutExpired): return False
     return r.returncode == 0 and r.stdout.strip() == "tier=light" and len(unedited(approvals)) == len(approvals)
@@ -707,7 +751,7 @@ def submitter(comments):  # Trunk に投入した人の login。読み取れな�
     # 表示名は投入者が決められるので、行の全体を当てて最後の (`@login`) だけを読む
     row = re.compile(r"Submitted by .*\(`@([^`\s]+)`\) at [\d-]+ [\d:]+ UTC\.(?: Merged at [\d-]+ [\d:]+ UTC\.)?")
     hits = [(c, m[1]) for c in comments if by_bot(c, "trunk-io[bot]")
-            for m in map(row.fullmatch, (c.get("body") or "").splitlines()) if m]
+            for m in map(row.fullmatch, lines(c)) if m]
     if len(hits) != 1: return None
     try:
         conns = list(gql_pages(f"node(id: {json.dumps(hits[0][0]['node_id'])}) {{ ... on IssueComment {{ userContentEdits(first: 100AFTER) "
@@ -720,38 +764,65 @@ def merge_line(n):  # 出す行。条件がそろっていたマージは None�
     pr = need(gh_json("api", f"/repos/hatai/Pelway/pulls/{n}"))
     head, merged = pr["head"]["sha"], need(iso(pr["merged_at"]))
     comments = need(all_pages(f"/repos/hatai/Pelway/issues/{n}/comments?per_page=100"))
-    early, late = verdicts(n, head, merged)
-    why = []
-    if not qa_passed(comments, head, merged) and not qa_waived(n, pr, comments, [r for s, r in late if s == "APPROVED"]): why.append("no-qa")
-    if not all(v and v[-1][0] == "APPROVED" for v in (early, late)): why.append("no-approval")
+    reviews = [r for r in need(all_pages(f"/repos/hatai/Pelway/pulls/{n}/reviews?per_page=100")) if by_bot(r, "pelway-review[bot]")]
+    gone = dismissals(n) if invalid_records(comments, merged) or any(r["state"] == "DISMISSED" and r.get("commit_id") == head for r in reviews) else {}
+    vs = verdicts(reviews, gone, head, merged)
+    ok, why = approved(vs, merged), []
+    if not qa_passed(comments, head, merged) and not (ok and qa_waived(n, pr, comments, reviews, gone, vs, head, merged)): why.append("no-qa")
+    if not ok: why.append("no-approval")
     if not why: return None
     by = (pr.get("merged_by") or {}).get("login") or "unknown"
     admin = by == "hatai" or by == "trunk-io[bot]" and submitter(comments) == "hatai"
     return f"MERGE {'admin' if admin else 'unverified'} PR #{n} head={head} by={by} reason={','.join(why)}"
+# 出す行の控え（PR 番号 → 行と、出す前のログの長さ）。出す前に書き、状態を保存する前に止まった次の起動で、行がログに載ったかを確かめる
+MP = os.path.join(d, "merge-lines.json")
+def printed(e):  # 控えの行が標準出力の先（watch.log）に載っているか。通常ファイルでなければ確かめられないので、載っていないとみなす
+    st = os.fstat(1)
+    if not stat.S_ISREG(st.st_mode): return False
+    with open("/proc/self/fd/1", "rb") as f:
+        f.seek(e["at"] if e["at"] <= st.st_size else 0)  # 短くなったログは先頭から見る
+        return e["line"].encode() in f.read().split(b"\n")
+def merged_page():  # マージ済みの PR の一覧（更新の新しい順）のページを順に返す
+    return gql_pages('repository(owner: "hatai", name: "Pelway") { pullRequests(states: MERGED, baseRefName: "main", first: 50AFTER, '
+                     "orderBy: {field: UPDATED_AT, direction: DESC}) { pageInfo { hasNextPage endCursor } nodes { number mergedAt updatedAt } } }",
+                     "repository", "pullRequests")
 def check_merges():
     mw = cur["merge_watch"]
     since = iso(mw["since"]) if mw else None
-    rows = {}
-    for conn in gql_pages('repository(owner: "hatai", name: "Pelway") { pullRequests(states: MERGED, baseRefName: "main", first: 50AFTER, '
-                          "orderBy: {field: UPDATED_AT, direction: DESC}) { pageInfo { hasNextPage endCursor } nodes { number mergedAt updatedAt } } }",
-                          "repository", "pullRequests"):
-        rows.update({str(x["number"]): x["mergedAt"] for x in conn["nodes"]})
+    pages = []
+    for conn in merged_page():
+        pages.append(conn["nodes"])
         if since is None or not conn["nodes"] or iso(conn["nodes"][-1]["updatedAt"]) < since: break
     if since is None:  # 更新時刻はマージ時刻より前にならないので、先頭の更新時刻までのマージはすべて過去のもの
-        start = conn["nodes"][0]["updatedAt"] if conn["nodes"] else "1970-01-01T00:00:00Z"
-        cur["merge_watch"] = {"since": start, "done": {n: at for n, at in rows.items() if iso(at) >= iso(start)}}
+        start = pages[0][0]["updatedAt"] if pages[0] else "1970-01-01T00:00:00Z"
+        cur["merge_watch"] = {"since": start, "done": {str(x["number"]): x["mergedAt"] for x in pages[0] if iso(x["mergedAt"]) >= iso(start)}}
         return
+    # 読んでいる間に更新された PR は先頭へ移り、まだ読んでいないページから抜ける。先頭のページが変わっていなければ、抜けは無い
+    whole = True
+    if len(pages) > 1:
+        try: pages.append(next(merged_page())["nodes"]); whole = pages[-1] == pages[0]
+        except LookupError: whole = False
+    rows = {str(x["number"]): x["mergedAt"] for p in pages for x in p}
     done, waiting = dict(mw["done"]), []
+    try:
+        with open(MP) as f: said = {n: e for n, e in json.load(f).items() if n not in done}
+    except (OSError, ValueError): said = {}
     for n, at in sorted(rows.items(), key=lambda r: iso(r[1])):
         if n in done or iso(at) < since: continue
-        try: line = merge_line(n)
+        try:
+            line = None if n in said and printed(said[n]) else merge_line(n)
+            if line:
+                said[n] = {"line": line, "at": os.fstat(1).st_size}
+                with open(MP + ".tmp", "w") as f: json.dump(said, f)
+                os.replace(MP + ".tmp", MP)
         except Exception: waiting.append(iso(at)); continue  # 取得の失敗と読めない応答。次の巡回で判定し直す
         if line: print(line, flush=True)
         done[n] = at
-    if rows: since = max(since, min([max(map(iso, rows.values())) - MERGE_OVERLAP, *waiting]))
+    if rows and whole: since = max(since, min([max(map(iso, rows.values())) - MERGE_OVERLAP, *waiting]))
     cur["merge_watch"] = {"since": since.isoformat(), "done": {n: at for n, at in done.items() if iso(at) >= since}}
 try: check_merges()
 except Exception: pass  # 一覧の取得の失敗。記録を変えず、次の巡回でやり直す
+# 読み取りに失敗して空になったときは、前回の状態を残す（全スレッドを「新規」と誤報しない）。
 if prev is not None and not threads: cur["threads"] = prev["threads"]
 if prev is not None and not prs: cur["prs"] = prev["prs"]
 # 状態は GitHub の取得結果にかかわらず毎巡回ここで保存する。取得失敗・上限到達で下の
