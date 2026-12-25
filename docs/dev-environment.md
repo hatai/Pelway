@@ -60,8 +60,8 @@ sandbox では AI 開発チームの role の契約を env プロバイダに固
 
 ```bash
 mise run env-check -- collaborator       # 普通の gh で参加するとき（通常はこれだけ）
-mise run env-check -- fleet dev          # agent-gh dev を呼ぶ道具（見張りなど）を動かす PC
-mise run env-check -- sandbox dev        # agent-gh dev を呼ぶ道具を外部 sandbox で動かすとき
+mise run env-check -- fleet dev          # scripts/agent-gh dev を使う PC（見張りと補助スクリプトには要らない）
+mise run env-check -- sandbox dev        # scripts/agent-gh dev を外部 sandbox で使うとき
 ```
 
 | tier | 対象 | セットアップ |
@@ -81,7 +81,7 @@ mise run env-check -- sandbox dev        # agent-gh dev を呼ぶ道具を外部
 - `mise run verify` は `scripts/verify-plan.ts --run` が差分を判定し、変更に関係する検査だけを実行する。未分類のパス・共通設定・差分なし・ベース解決不可のときは fail-closed で `verify-lint`・`verify-test`・`verify-static` の 3 グループ全体を実行する。ローカルの verify は開発者向けの確認で、push の関門ではない（#1272。CI の verify が唯一の関門）。
 - `mise run verify -- --all`（別名 `mise run verify:all`）は差分に関係なく 3 グループ全体を実行する。`mise run verify -- --dry-run`（別名 `mise run verify:plan`）は実行する検査内容だけを表示する。`--base <ref>` で比較元、`--jobs <n>` で `script-test` の並列数を上書きできる。
 - `scripts/script-test.sh` は `--jobs <n>`（または `PELWAY_SCRIPT_TEST_JOBS`）によるローカル並列実行と、`--only <path>` / `--only-from <file>` による対象絞り込みに対応する（収集対象外が 1 件でもあれば終了コード 2 で止まる）。並列のときは最後に所要時間の長いテストを 5 件まで出す。既定の `--jobs` は `1`（直列）で、`scripts/verify-plan.ts --run` は既定で CPU 数（最大 4）を渡す。
-- `mise run env-check -- collaborator`（`agent-gh dev` を呼ぶ道具を動かすなら `<fleet|sandbox> dev`）は CI に秘密が無いため `mise run verify` には含めない。
+- `mise run env-check -- collaborator`（`scripts/agent-gh dev` を使うなら `<fleet|sandbox> dev`）は CI に秘密が無いため `mise run verify` には含めない。
 - `scripts/script-test.sh` を root で実行すると（クラウドの作業環境など）、テストは uid 1000 に見えるユーザー名前空間の中で走る。root は書き込み不可のファイルにも書けるので、「書けないとき」を確かめるテストが root のままでは失敗する。テストを 1 件だけ走らせるときも `mise exec -- bash scripts/script-test.sh --only <path>` を使う。
 - 修正の適用は `mise exec -- hk fix`（ワークツリー上で実行し、ステージはしない）。
 - `mise run test:db` は、`mise run verify` で飛ばされる DB の試験を、使い捨ての PostgreSQL を立てて実行する。PostgreSQL のサーバー（`initdb`・`pg_ctl`）が要る。使い方と探す場所は `scripts/test-db` の先頭にある。
@@ -121,7 +121,7 @@ Cargo 系タスクはすべて `--locked` 付き。`Cargo.lock` が更新を要�
 
 - ルールセットの今の値は `docs/superpowers/specs/agent-team.md` の「マージキュー」の表にある。承認は必須ではないので、書き込み権限のある人は、手順を通さなくても必須チェックだけで main に入れられる。書き込み権限を信頼できる人にだけ渡すのは、このためである。
 - 署名付きコミットは必須ではない。全ブランチで必須にするルールセットの定義は `docs/agents/agent-rulesets.md` にあるが、適用していない。
-- `scripts/agent-gh` と bot 名義は、まだ使っている道具（見張りなど）のために残っている。新しい作業では使わない。
+- 見張り（`scripts/conductor-watch.sh`）と補助スクリプトも、普通の `gh` を使う。`scripts/agent-gh` と bot 名義は、新しい作業では使わない。
 - 指揮役が、自分の割り当てではない PR を自動のレビューに載せる条件は `docs/agents/command-team-details.md` の「fleet 外の作成者の PR」にある。
 
 ## agent-gh のトークンプロバイダ
@@ -429,7 +429,7 @@ rm -f ~/.config/pelway-agent-notify/age.txt
 次は、まだ消さない。
 
 - `~/.local/share/pelway-sandbox/`: リポジトリの `.devin/hooks.v1.json` が、Devin CLI のコマンドの前にこの中の `devin-hook` を呼ぶ。
-- `~/.config/pelway-agent/`（dev 用の App の鍵）と `~/.config/fnox/age.txt`: 見張りなど、`scripts/agent-gh dev` を呼ぶ道具が使う。
+- `~/.config/pelway-agent/`（dev 用の App の鍵）と `~/.config/fnox/age.txt`: `scripts/agent-gh dev` が使う。動いている見張りが、普通の `gh` を使う版で起動し直されていることを確かめるまで残す。
 - `~/.config/pelway-agent-notify/`: 見張り役が今も使う（「通知用の秘密（agent-watch の fnox 設定と age 鍵）」）。
 
 GitHub App（`pelway-dev`・`pelway-review`・`pelway-qa`）のアンインストールと鍵の失効は、`scripts/agent-gh` を呼ぶ道具が無くなってから hatai が行う。
