@@ -23,12 +23,8 @@
 //! # テスト
 //!
 //! 結合テスト（`tests/`）には PostgreSQL が必要で、`PELWAY_DATABASE_URL` が
-//! 未設定の環境（CI を含む）では各テストは飛ぶ。手元での実行例:
-//!
-//! ```sh
-//! PELWAY_DATABASE_URL=postgres://pelway:pelway-dev@127.0.0.1:55432/pelway \
-//!   cargo nextest run -p pelway-db --no-capture
-//! ```
+//! 未設定の環境（PR の CI を含む）では各テストは飛び、合格と表示される。
+//! `mise run test:db` は、使い捨ての PostgreSQL を立てて飛ばさずに実行する。
 
 #![forbid(unsafe_code)]
 

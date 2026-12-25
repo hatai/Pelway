@@ -86,6 +86,7 @@ mise run env-check -- collaborator       # 人間の共同開発者が始める�
 - `mise run env-check -- <fleet|sandbox> <dev|review|qa>`（または `collaborator`）は CI に秘密が無いため `mise run verify` には含めない。
 - `scripts/script-test.sh` を root で実行すると（クラウドの作業環境など）、テストは uid 1000 に見えるユーザー名前空間の中で走る。root は書き込み不可のファイルにも書けるので、「書けないとき」を確かめるテストが root のままでは失敗する。テストを 1 件だけ走らせるときも `mise exec -- bash scripts/script-test.sh --only <path>` を使う。
 - 修正の適用は `mise exec -- hk fix`（ワークツリー上で実行し、ステージはしない）。
+- `mise run test:db` は、`mise run verify` で飛ばされる DB の試験を、使い捨ての PostgreSQL を立てて実行する。PostgreSQL のサーバー（`initdb`・`pg_ctl`）が要る。使い方と探す場所は `scripts/test-db` の先頭にある。
 
 Cargo 系タスクはすべて `--locked` 付き。`Cargo.lock` が更新を要求する状態（依存追加後の未コミットなど）では失敗する。その場合は依存を意図した変更か確認してコミットすること。
 
