@@ -33,7 +33,6 @@ hk.local.pkl
 .env
 .env.*
 !.env.example
-!.env.schema
 
 # OS・エディタの一時ファイル
 .DS_Store

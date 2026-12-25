@@ -256,7 +256,7 @@ description = "fnox の定義一覧を確認（秘密値の取得・表示は行
 run = "fnox list"
 
 [tasks.env-check]
-description = ".env.schema の環境契約にもとづく preflight（tier と role を指定。例: mise run env-check -- fleet dev）。verify には含めない（CI に秘密が無いため）"
+description = "普通の gh が github.com にログイン済みかを確かめる。verify には含めない（人のログインの確認で、CI では意味が無いため）"
 run = "bash scripts/env-check"
 
 [tasks.pitchfork-check]

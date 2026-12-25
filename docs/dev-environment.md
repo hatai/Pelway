@@ -50,29 +50,13 @@ mise bootstrap    # 上の1〜3を順に実行
 - rust のツール定義には `components = ["rustfmt", "clippy", "llvm-tools", "rust-analyzer", "rust-src"]` を明示する（`llvm-tools` は CI のカバレッジ計測が必要とする。`rust-analyzer` と `rust-src` は rust-analyzer-mcp の試行（Issue #1121）のためで、`rust-src` が無いと rust-analyzer は標準ライブラリを読めずに誤りの診断を出す。試行で不採用になったときはこの 2 つを外す）。成分名は rustup が `rustup component list --installed` に出す名前で書く。別名（`llvm-tools-preview`）で書くと、mise が導入済みと判定できず、`mise exec` のたびに rust を入れ直して `mise lock` の一覧を出す。成分の存在は `mise run toolchain-check` で検査する。
 - エディタ等の非対話プロセスからは `mise exec -- cargo build` の形で実行する（mise の shim またはラッパー経由で cargo が解決される）。
 
-## 環境契約と preflight（env-check）
-
-リポジトリの `.env.schema` は、AI 開発チームが作業を始める前に必要な環境項目を宣言した環境契約である。形式は Varlock の env-spec に合わせ、必須項目には `@required`、条件つきの注入元には `@optional` を付け、値そのものが秘密の項目（`PELWAY_AGENT_TOKEN` のトークン値など）には `@sensitive`、token file や fnox 設定ファイルのパスのように秘密を指すだけで秘密そのものではない項目には `@sensitive=false` を付ける。ファイルの存在や gh ログインのような環境変数以外の要件は、`PELWAY_DEV_FNOX_CONFIG_FILE` や `PELWAY_COLLABORATOR_GH_LOGIN` のような論理項目名で宣言し、コメントの `kind` メタデータで確かめ方を指定する。複数のメタデータは空白で区切った `key:value` のコメントに置く。`PELWAY_DEV_APP_ID` などの fnox の項目と `PELWAY_AGENT_TOKEN` などの env プロバイダの項目は、`scripts/agent-gh` が実際に読む名前で宣言する。
-
-preflight は tier（環境の種類）を自動判定しない。利用者が tier を明示し、agent の tier では role（役割）も指定する。実装は bash で、Varlock の CLI には依存しない。不足があれば `missing: <項目名>` の行だけを出力し、終了コード 1 で止まる。秘密値・トークン値・fnox に保存した値は出力しない。fnox の名前は、対応する role の設定ファイルが UTF-8 として読めること（`iconv` がある環境だけで確認）だけで判定し、`fnox get` は呼ばない。fleet の age 鍵は、設定ファイルの中で対象 role の秘密が実際に参照する provider だけを調べる。秘密が provider を指定しないときは、設定の `default_provider`、それも無ければ schema の `provider-names` を使う。対象の秘密が 1 件も設定ファイルに無いときは、鍵の置き場所を決める手掛かりが無いため schema の `provider-names` を使う。環境変数で渡す設定パスは `~` を展開せず実装と同じ字面で扱う。provider が `key_file` を持てばそのパス（相対パスは fnox 設定ファイルからのパス）、持たなければ fnox の既定（`$XDG_CONFIG_HOME/fnox/age.txt`、未設定または相対パスなら `~/.config/fnox/age.txt`）を使う。age 鍵ファイルは通常ファイルとして読み取り可能なことだけを見る。preflight は fnox のグローバル設定を読み込んでマージしない。age 鍵の provider 解決は、setup が作るような `[providers.<名前>]`・`[secrets]`・`[secrets.<名前>]` の単純な代入を読むもので、fnox 本体の TOML 解釈を再実装するものではない。
-
-sandbox では AI 開発チームの role の契約を env プロバイダに固定する。`PELWAY_AGENT_TOKEN_PROVIDER=env` を明示し、注入元は `PELWAY_AGENT_TOKEN_FILE`（mode 0600 の通常ファイル）か `PELWAY_AGENT_TOKEN` のどちらか一方にする。両方の指定は不足として扱う。preflight は token file の中身を読まず、symlink でない通常ファイル・読み取り可・mode 0600・1 バイトから 4096 バイトの範囲だけを見る。token file のパスも `~` を展開せず agent-gh と同じ字面で扱う。fnox 設定ファイルは sandbox の代替にしない。注入トークンが対象 role の App のものかは、preflight ではなく `scripts/agent-gh` が GraphQL viewer で確かめる。
+## 始める前の確認（env-check）
 
 ```bash
-mise run env-check -- collaborator       # 普通の gh で参加するとき（通常はこれだけ）
-mise run env-check -- fleet dev          # scripts/agent-gh dev を使う PC（見張りと補助スクリプトには要らない）
-mise run env-check -- sandbox dev        # scripts/agent-gh dev を外部 sandbox で使うとき
+mise run env-check
 ```
 
-| tier | 対象 | セットアップ |
-|---|---|---|
-| `fleet` | 以前に dev の fnox 設定と age 鍵を作った専用マシン | 新しくは用意しない。`review` と `qa` の役割は使わない（「使わなくなった設定と片付け方」） |
-| `sandbox` | Daytona・VM Bridge・Devin Cloud など | role に対応する GitHub App の短命 installation token を配布側で用意し、`PELWAY_AGENT_TOKEN_PROVIDER=env` と `PELWAY_AGENT_TOKEN_FILE`（主形式）または `PELWAY_AGENT_TOKEN` を渡す。preflight は値を出力せず、直接注入の token は空白が無いこと、token file は metadata だけを見る |
-| `collaborator` | 人間の共同開発者 | `gh auth login` で自分の GitHub アカウントにログインする。preflight は `gh auth status --hostname github.com` の成否だけを見て、トークンやアカウント情報を表示しない |
-
-この表は preflight の対象ごとのセットアップであり、GitHub への参加経路の線引きを定める表ではない。sandbox 全体ではプラットフォーム自身の GitHub 連携も使えるが、AI 開発チームの role として `scripts/agent-gh` を使う作業を始めるときは、対象 role の注入トークンと env プロバイダの指定が要る。
-
-`env-check` は `mise run verify` に含めない。CI には role ごとの fnox 設定も秘密も無く、verify のたびに失敗するためである。作業を始めるスレッドは、自分の tier と role で個別に実行する。
+普通の `gh` が github.com にログイン済みかだけを確かめる。足りないときは `missing:` の行を出して止まる。`gh` の出力は、アカウント名などを含むので表示しない。人のログインの確認なので、`mise run verify` には含めない。
 
 ## 日常のタスク（mise tasks）
 
@@ -81,7 +65,6 @@ mise run env-check -- sandbox dev        # scripts/agent-gh dev を外部 sandbo
 - `mise run verify` は `scripts/verify-plan.ts --run` が差分を判定し、変更に関係する検査だけを実行する。未分類のパス・共通設定・差分なし・ベース解決不可のときは fail-closed で `verify-lint`・`verify-test`・`verify-static` の 3 グループ全体を実行する。ローカルの verify は開発者向けの確認で、push の関門ではない（#1272。CI の verify が唯一の関門）。
 - `mise run verify -- --all`（別名 `mise run verify:all`）は差分に関係なく 3 グループ全体を実行する。`mise run verify -- --dry-run`（別名 `mise run verify:plan`）は実行する検査内容だけを表示する。`--base <ref>` で比較元、`--jobs <n>` で `script-test` の並列数を上書きできる。
 - `scripts/script-test.sh` は `--jobs <n>`（または `PELWAY_SCRIPT_TEST_JOBS`）によるローカル並列実行と、`--only <path>` / `--only-from <file>` による対象絞り込みに対応する（収集対象外が 1 件でもあれば終了コード 2 で止まる）。並列のときは最後に所要時間の長いテストを 5 件まで出す。既定の `--jobs` は `1`（直列）で、`scripts/verify-plan.ts --run` は既定で CPU 数（最大 4）を渡す。
-- `mise run env-check -- collaborator`（`scripts/agent-gh dev` を使うなら `<fleet|sandbox> dev`）は CI に秘密が無いため `mise run verify` には含めない。
 - `scripts/script-test.sh` を root で実行すると（クラウドの作業環境など）、テストは uid 1000 に見えるユーザー名前空間の中で走る。root は書き込み不可のファイルにも書けるので、「書けないとき」を確かめるテストが root のままでは失敗する。テストを 1 件だけ走らせるときも `mise exec -- bash scripts/script-test.sh --only <path>` を使う。
 - 修正の適用は `mise exec -- hk fix`（ワークツリー上で実行し、ステージはしない）。
 - `mise run test:db` は、`mise run verify` で飛ばされる DB の試験を、使い捨ての PostgreSQL を立てて実行する。PostgreSQL のサーバー（`initdb`・`pg_ctl`）が要る。使い方と探す場所は `scripts/test-db` の先頭にある。
