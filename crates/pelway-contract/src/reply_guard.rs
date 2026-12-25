@@ -185,12 +185,24 @@ fn is_anchor(b: u8) -> bool {
         | (b == b'_')
 }
 
-/// `words` のどれかで終わり、その直前が ASCII 英数字でないか（"task" の "sk" は除く）。
-fn ends_with_word(before: &[u8], words: &[&str]) -> bool {
-    words.iter().any(|word| {
-        before
-            .strip_suffix(word.as_bytes())
-            .is_some_and(|head| !head.last().is_some_and(u8::is_ascii_alphanumeric))
+/// `at` にある目印のバイトが、鍵の接頭辞の一部か。
+///
+/// 英数字以外で終わる接頭辞は、直前が ASCII 英数字なら [`has_prefixed_key`] でも必ず
+/// 不一致になるので数えない（"task-" の "sk-" など、普通の文で詳しい検査を呼ばない）。
+fn is_key_prefix_at(bytes: &[u8], at: usize) -> bool {
+    KEY_PREFIXES.iter().any(|(prefix, _)| {
+        let prefix = prefix.as_bytes();
+        let Some(start) = prefix
+            .iter()
+            .rposition(|&b| b == bytes[at])
+            .and_then(|anchor| at.checked_sub(anchor))
+        else {
+            return false;
+        };
+        let (before, from) = bytes.split_at(start);
+        from.starts_with(prefix)
+            && (prefix.last().is_some_and(u8::is_ascii_alphanumeric)
+                || !before.last().is_some_and(u8::is_ascii_alphanumeric))
     })
 }
 
@@ -213,10 +225,9 @@ impl Marks {
         match bytes[at] {
             b'\n' => self.newlines += 1,
             b'B' => self.bearer |= starts("Bearer"),
-            b'K' => self.key_prefix |= before.ends_with(b"A") && starts("KIA"),
-            b'_' => self.key_prefix |= ends_with_word(before, &["ghp", "github_pat"]),
+            b'K' | b'_' => self.key_prefix |= is_key_prefix_at(bytes, at),
             b'-' => {
-                self.key_prefix |= ends_with_word(before, &["sk", "xoxb"]);
+                self.key_prefix |= is_key_prefix_at(bytes, at);
                 self.pem_begin |= starts("-----BEGIN");
                 self.script_arg |= starts("--data") || starts("--header");
             }
@@ -282,15 +293,18 @@ fn has_bearer_token(body: &str) -> bool {
     false
 }
 
+/// 鍵の接頭辞と、その後ろの最小文字数。どれも [`is_anchor`] の `-`・`_`・`K` を含む。
+const KEY_PREFIXES: [(&str, usize); 5] = [
+    ("sk-", thresholds::CREDENTIAL_TOKEN_MIN_CHARS),
+    ("ghp_", thresholds::CREDENTIAL_TOKEN_MIN_CHARS),
+    ("github_pat_", thresholds::CREDENTIAL_TOKEN_MIN_CHARS),
+    ("xoxb-", thresholds::CREDENTIAL_TOKEN_MIN_CHARS),
+    ("AKIA", thresholds::AWS_KEY_ID_MIN_CHARS),
+];
+
 /// 接頭辞付きの API 鍵・トークン。直前が ASCII 英数字なら部分語（"task-" の "sk-"）として無視し、かな・漢字の直後に空白なしで続く鍵は資格情報とする。
 fn has_prefixed_key(body: &str) -> bool {
-    for (prefix, min_len) in [
-        ("sk-", thresholds::CREDENTIAL_TOKEN_MIN_CHARS),
-        ("ghp_", thresholds::CREDENTIAL_TOKEN_MIN_CHARS),
-        ("github_pat_", thresholds::CREDENTIAL_TOKEN_MIN_CHARS),
-        ("xoxb-", thresholds::CREDENTIAL_TOKEN_MIN_CHARS),
-        ("AKIA", thresholds::AWS_KEY_ID_MIN_CHARS),
-    ] {
+    for (prefix, min_len) in KEY_PREFIXES {
         let mut rest = body;
         while let Some(at) = rest.find(prefix) {
             let boundary_ok = rest[..at]
@@ -932,16 +946,8 @@ mod tests {
     #[test]
     fn patterns_are_found_at_every_offset() {
         let key = token_of(20);
-        let cases = [
+        let mut cases = vec![
             (format!("Bearer {key}"), ReplyGuardPattern::CredentialShape),
-            (format!("sk-{key}"), ReplyGuardPattern::CredentialShape),
-            (format!("xoxb-{key}"), ReplyGuardPattern::CredentialShape),
-            (format!("ghp_{key}"), ReplyGuardPattern::CredentialShape),
-            (
-                format!("github_pat_{key}"),
-                ReplyGuardPattern::CredentialShape,
-            ),
-            (format!("AKIA{key}"), ReplyGuardPattern::CredentialShape),
             (
                 "-----BEGIN RSA PRIVATE KEY-----".to_owned(),
                 ReplyGuardPattern::CredentialShape,
@@ -964,6 +970,12 @@ mod tests {
                 ReplyGuardPattern::ToolCallJson,
             ),
         ];
+        // 接頭辞は一覧から取る。一覧に足しただけで、走査が見つけることもここで確かめる。
+        cases.extend(
+            KEY_PREFIXES
+                .iter()
+                .map(|(p, _)| (format!("{p}{key}"), ReplyGuardPattern::CredentialShape)),
+        );
         for (text, pattern) in &cases {
             for offset in 0..=64 {
                 let body = format!("{} {text}", ".".repeat(offset));
