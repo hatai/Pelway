@@ -48,5 +48,5 @@ GitHub App の bot アカウントはコラボレータとして扱われず権�
 
 ## 既存の運用との関係
 
-- 本設計が扱うのは CI 上の助言レビューだけ。既存の `pelway-review` による PR レビュー（skill `review-pr` と、発動条件に合ったときの skill `security-review`）の判定・レビュー担当の sandbox（agent-team.md「レビュー担当の権限」、`docs/dev-environment.md`）は変えない
+- 本設計が扱うのは CI 上の助言レビューだけ。PR の作成者が頼む AI レビュー（skill `review-pr` と、発動条件に合ったときの skill `security-review`）の判定と、レビュー担当の権限（agent-team.md「レビュー担当の権限」）は変えない
 - #191（検査ゲートの fail-closed 意味論）・#193（審査系 AI の隔離原則）は起票済みで未確定のため、本設計は両 Issue 本文の方向と矛盾しない記述に留める。確定後に食い違いが出たら本書を直す

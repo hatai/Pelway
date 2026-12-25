@@ -417,15 +417,12 @@ pause
 review_ready=no
 stage "旧設定に残った review 秘密を移す（既存環境だけ）"
 say "旧設定 ($CFG) に PELWAY_REVIEW_* のいずれかがあるとき、値を表示せずに $REVIEW_CFG へ移す（登録と削除をまとめて行う）。"
-moved=no
 for secret_name in PELWAY_REVIEW_APP_ID PELWAY_REVIEW_APP_INSTALLATION_ID PELWAY_REVIEW_APP_KEY; do
   fnox -c "$CFG" get "$secret_name" >/dev/null 2>&1 || continue
   fnox -c "$CFG" get "$secret_name" | fnox_set "$REVIEW_CFG" review_age "$secret_name"
   fnox -c "$CFG" remove "$secret_name" >/dev/null
   printf '  %s✓ moved%s %s: %s → %s\n' "$GREEN" "$RESET" "$secret_name" "$CFG" "$REVIEW_CFG"
-  moved=yes
 done
-[[ "$moved" == yes ]] && note "PR #462 のマージ前に既存環境を移行するときは、docs/dev-environment.md の番号付きの手順を使う（旧設定からの削除はマージ後）"
 # 完了判定は 3 項目すべてが $REVIEW_CFG に揃ったときだけ。一部だけ揃った状態は次の段階で再入力する。
 if review_secrets_complete "$REVIEW_CFG"; then
   review_ready=yes

@@ -47,8 +47,8 @@ scripts/tests/judge/<wording pin の名前>/
 
 ## hatai に確認する点
 
-- **秘密**: judge の API 鍵を、既存の `PELWAY_LLM_API_KEY`（LLM ゲートウェイ用）と共用するか、judge 専用の名前（例: `PELWAY_JUDGE_API_KEY`）を fnox に足すか。レビュー担当の sandbox からは読めない置き場に置くこと（docs/dev-environment.md の review 用 fnox 設定の分離）は前提とする。
-- **外部への接続**: 実装担当・レビュー担当の sandbox は GitHub 以外に出られない（docs/dev-environment.md の egress の実測）。judge をどこで動かすか: hatai の手元（ホスト）の手動実行か、`.github/workflows/nightly.yml` の nightly か。nightly なら GitHub の Actions に秘密を置くことになる。
+- **秘密**: judge の API 鍵を、既存の `PELWAY_LLM_API_KEY`（LLM ゲートウェイ用）と共用するか、judge 専用の名前（例: `PELWAY_JUDGE_API_KEY`）を fnox に足すか。エージェントは専用の sandbox を使わずに動くので、同じ PC に置いた鍵は読める前提で、置き場を決める。
+- **外部への接続**: judge をどこで動かすか: hatai の手元（ホスト）の手動実行か、`.github/workflows/nightly.yml` の nightly か。nightly なら GitHub の Actions に秘密を置くことになる。
 - **課金**: 1 回の判定と月あたりの上限額。較正で参照例の数だけ呼び出しが増える（1 本あたり 呼び出し数 = 参照例の数 + 1、やり直しで最大 2 倍）。
 - **モデル**: judge に使うモデルと、その版を固定するか。
 

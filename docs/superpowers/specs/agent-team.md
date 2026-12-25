@@ -108,7 +108,7 @@ GitHub の操作は、人もエージェントも、その環境でログイン�
 | `agents.<既存の担当>.models` | 上書き可（一覧は丸ごと設定） |
 | `agents.<既存の担当>.effort.raise` | 上書き可（option の名前自体は共有ポリシー固定） |
 | `agents.<既存の担当>.instance.implement`・`.investigate` | 上書き可（共有ポリシーでその担当が担う役割の provider インスタンス名をその環境に合わせる。共有で担わない役割の追加は警告して無視） |
-| `agents.<既存の担当>.review_instance`（`instance.review`） | 上書き不可（レビュー担当の隔離の前提。`agent-team.policy.toml` のみ。main の最新の版と dev-environment.md の照合に使う） |
+| `agents.<既存の担当>.review_instance`（`instance.review`） | 上書き不可（`agent-team.policy.toml` のみ） |
 | `agents.<既存の担当>.effort_option`（`effort.option`） | 上書き不可（委託の引数の組み立て規則は `agent-team.policy.toml` のみ） |
 | `agents.<既存の担当>.assign_label` | 上書き不可（割り当てのラベルは `agent-team.policy.toml` のみ） |
 | `agents.<新しい id>`・`priority_conditions`・`constraints` | 追加不可（警告して無視。`agent-team.policy.toml` の PR で変更する） |

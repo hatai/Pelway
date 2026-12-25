@@ -4,7 +4,7 @@ AI 開発チームの運用で、人間（hatai）が直接行う操作を正本
 
 ## 数えた基準
 
-- 基準のコミット: `3afed98359f4d521166cd1faa9cb63b9f64a2ad2`。この文書の `パス:行番号` は、すべてこのコミットの行番号。H40〜H42 はこの数え方の外で足した行で、出どころを見出しで書く
+- 基準のコミット: `3afed98359f4d521166cd1faa9cb63b9f64a2ad2`。この文書の `パス:行番号` は、すべてこのコミットの行番号。H40〜H42 はこの数え方の外で足した行で、出どころを見出しで書く。H34〜H36 は使わなくなった設定の操作で、もう行わない（`docs/dev-environment.md`「使わなくなった設定と片付け方」）
 - 対象のファイル（12 個）: `AGENTS.md`、`docs/superpowers/specs/agent-team.md`、`docs/agents/grokbot-runbook.md`、`docs/agents/command-team-details.md`、`docs/agents/conductor-context.md`、`docs/agents/triage-labels.md`、`docs/dev-environment.md`、`.agents/skills/command-team/SKILL.md`、`.agents/skills/write-issue/SKILL.md`、`.agents/skills/implement-issue/SKILL.md`、`.agents/skills/investigate-bug/SKILL.md`、`.agents/skills/review-pr/SKILL.md`
 - 拾う行: 基準のコミットで次の `git grep` に当たる行の全部
 

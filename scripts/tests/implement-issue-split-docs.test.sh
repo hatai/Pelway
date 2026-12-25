@@ -76,8 +76,6 @@ for f in "$ROOT"/.agents/skills/{review-pr,implement-issue}/{SKILL.md,references
     check_absent old_route "${f#"$ROOT"/}" "$p"
   done
 done
-check protected_path_dev_environment docs/dev-environment.md \
-  '`.agents/skills/review-pr`・`.agents/skills/security-review`・`.agents/skills/pr-watch`'
 
 if ((${#failures[@]})); then
   printf 'FAIL: %s\n' "${failures[@]}"

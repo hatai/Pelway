@@ -77,10 +77,15 @@ check review_pr_external_participants .agents/skills/review-pr/references/basis.
   '`[external_participants]`' \
   '<!-- external-participants-add login=<login> list=<collaborators|platform_identities> -->'
 
-check qa_external_issue_selection docs/agents/qa-checklist.md \
-  'fleet 外の作成者' \
-  'external-pr-scope' \
-  'Scope: external-pr'
+check qa_optional docs/agents/qa-checklist.md \
+  '結果もマージの条件ではない' \
+  '専用の担当・GitHub App・資格情報は要らず' \
+  '他リポジトリの Issue も入る' \
+  '書き込み権限のある人が読んで認めるまで'
+check dev_environment_retired docs/dev-environment.md \
+  '## 使わなくなった設定と片付け方' \
+  '`/etc/codex/requirements.toml`' \
+  '次は、まだ消さない'
 
 check external_pr_details docs/agents/command-team-details.md \
   '## fleet 外の作成者の PR' \
@@ -92,10 +97,10 @@ check notify_payloads_scope docs/agents/notify-payloads.md \
   'fleet 外'
 
 check issue_tracker_scope docs/agents/issue-tracker.md \
-  'agent-gh'
+  'the plain `gh` that is logged in'
 
 # 手順書のコマンドは普通の gh で書く（Issue #1488）。旧経路のコマンドを残さない。
-for f in "$ROOT"/.agents/skills/{write-issue,write-pull-request,investigate-bug,security-review,pr-watch}/SKILL.md "$ROOT/docs/agents/investigate-bug-details.md"; do
+for f in "$ROOT"/.agents/skills/{write-issue,write-pull-request,investigate-bug,security-review,pr-watch}/SKILL.md "$ROOT"/docs/agents/{investigate-bug-details,qa-checklist,issue-tracker,pr-image-attachments}.md; do
   if grep -qF 'agent-gh' "$f"; then
     failures+=("old_route: ${f#"$ROOT"/} に agent-gh が残っている")
   fi

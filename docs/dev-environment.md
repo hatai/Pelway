@@ -59,16 +59,14 @@ preflight は tier（環境の種類）を自動判定しない。利用者が t
 sandbox では AI 開発チームの role の契約を env プロバイダに固定する。`PELWAY_AGENT_TOKEN_PROVIDER=env` を明示し、注入元は `PELWAY_AGENT_TOKEN_FILE`（mode 0600 の通常ファイル）か `PELWAY_AGENT_TOKEN` のどちらか一方にする。両方の指定は不足として扱う。preflight は token file の中身を読まず、symlink でない通常ファイル・読み取り可・mode 0600・1 バイトから 4096 バイトの範囲だけを見る。token file のパスも `~` を展開せず agent-gh と同じ字面で扱う。fnox 設定ファイルは sandbox の代替にしない。注入トークンが対象 role の App のものかは、preflight ではなく `scripts/agent-gh` が GraphQL viewer で確かめる。
 
 ```bash
-mise run env-check -- fleet dev          # 専用マシンで実装担当を始める前
-mise run env-check -- fleet review       # 専用マシンでレビュー担当を始める前
-mise run env-check -- fleet qa           # 専用マシンで QA 担当を始める前
-mise run env-check -- sandbox dev        # sandbox で実装担当を始める前
-mise run env-check -- collaborator       # 人間の共同開発者が始める前
+mise run env-check -- collaborator       # 普通の gh で参加するとき（通常はこれだけ）
+mise run env-check -- fleet dev          # agent-gh dev を呼ぶ道具（見張りなど）を動かす PC
+mise run env-check -- sandbox dev        # agent-gh dev を呼ぶ道具を外部 sandbox で動かすとき
 ```
 
 | tier | 対象 | セットアップ |
 |---|---|---|
-| `fleet` | 専用マシン | dev / review は `scripts/setup/agent-accounts.sh` で fnox 設定と age 鍵を作る。QA は「QA 担当の GitHub App（pelway-qa）」の手順で `~/.config/pelway-agent-qa/fnox.toml` と age 鍵を作り、QA を呼ぶ環境では `PELWAY_AGENT_FNOX_CONFIG` にその fnox 設定のパスを渡す |
+| `fleet` | 専用マシン | `scripts/setup/agent-accounts.sh` で dev の fnox 設定と age 鍵を作る。`review` と `qa` の役割は使わない（「使わなくなった設定と片付け方」） |
 | `sandbox` | Daytona・VM Bridge・Devin Cloud など | role に対応する GitHub App の短命 installation token を配布側で用意し、`PELWAY_AGENT_TOKEN_PROVIDER=env` と `PELWAY_AGENT_TOKEN_FILE`（主形式）または `PELWAY_AGENT_TOKEN` を渡す。preflight は値を出力せず、直接注入の token は空白が無いこと、token file は metadata だけを見る |
 | `collaborator` | 人間の共同開発者 | `gh auth login` で自分の GitHub アカウントにログインする。preflight は `gh auth status --hostname github.com` の成否だけを見て、トークンやアカウント情報を表示しない |
 
@@ -83,7 +81,7 @@ mise run env-check -- collaborator       # 人間の共同開発者が始める�
 - `mise run verify` は `scripts/verify-plan.ts --run` が差分を判定し、変更に関係する検査だけを実行する。未分類のパス・共通設定・差分なし・ベース解決不可のときは fail-closed で `verify-lint`・`verify-test`・`verify-static` の 3 グループ全体を実行する。ローカルの verify は開発者向けの確認で、push の関門ではない（#1272。CI の verify が唯一の関門）。
 - `mise run verify -- --all`（別名 `mise run verify:all`）は差分に関係なく 3 グループ全体を実行する。`mise run verify -- --dry-run`（別名 `mise run verify:plan`）は実行する検査内容だけを表示する。`--base <ref>` で比較元、`--jobs <n>` で `script-test` の並列数を上書きできる。
 - `scripts/script-test.sh` は `--jobs <n>`（または `PELWAY_SCRIPT_TEST_JOBS`）によるローカル並列実行と、`--only <path>` / `--only-from <file>` による対象絞り込みに対応する（収集対象外が 1 件でもあれば終了コード 2 で止まる）。並列のときは最後に所要時間の長いテストを 5 件まで出す。既定の `--jobs` は `1`（直列）で、`scripts/verify-plan.ts --run` は既定で CPU 数（最大 4）を渡す。
-- `mise run env-check -- <fleet|sandbox> <dev|review|qa>`（または `collaborator`）は CI に秘密が無いため `mise run verify` には含めない。
+- `mise run env-check -- collaborator`（`agent-gh dev` を呼ぶ道具を動かすなら `<fleet|sandbox> dev`）は CI に秘密が無いため `mise run verify` には含めない。
 - `scripts/script-test.sh` を root で実行すると（クラウドの作業環境など）、テストは uid 1000 に見えるユーザー名前空間の中で走る。root は書き込み不可のファイルにも書けるので、「書けないとき」を確かめるテストが root のままでは失敗する。テストを 1 件だけ走らせるときも `mise exec -- bash scripts/script-test.sh --only <path>` を使う。
 - 修正の適用は `mise exec -- hk fix`（ワークツリー上で実行し、ステージはしない）。
 - `mise run test:db` は、`mise run verify` で飛ばされる DB の試験を、使い捨ての PostgreSQL を立てて実行する。PostgreSQL のサーバー（`initdb`・`pg_ctl`）が要る。使い方と探す場所は `scripts/test-db` の先頭にある。
@@ -333,9 +331,9 @@ CI で mbx を外すための環境変数（`MISE_RUST_MR_BOXINGTON`）は置か
 
 見張り役 `agent-watch` が Grok Bot の webhook に送るときに読む秘密（`PELWAY_NOTIFY_WEBHOOK_URL`・`PELWAY_NOTIFY_WEBHOOK_KEY`）は、通知用の fnox 設定に置く。開発者ごとの設定なので、場所は環境変数 `PELWAY_NOTIFY_FNOX_CONFIG` で変えられる（絶対パスのみ。既定は `~/.config/pelway-agent-notify/fnox.toml`。空文字・相対パスは設定として使わず、秘密が無いときと同じく送らない）。
 
-値は通知専用の age 鍵（既定 `~/.config/pelway-agent-notify/age.txt`）で暗号化する。provider を `age` ではなく `notify_age` という名前にするのは、fnox のグローバル設定（`~/.config/fnox/config.toml`）の `[providers.age]`（鍵ファイルの指定が無い）とのマージで鍵の指定が曖昧にならないためで、`review_age`（「鍵の分割（review 用の fnox 設定と age 鍵）」）と同じ考え方。`key_file` を明示するので、`~/.config/fnox` が読めない実行環境でも復号できる（以前は dev と同じ `~/.config/fnox/age.txt` 1 つで dev の App 鍵と webhook の URL・鍵の両方が復号できた。#737 の鍵分割）。
+値は通知専用の age 鍵（既定 `~/.config/pelway-agent-notify/age.txt`）で暗号化する。provider を `age` ではなく `notify_age` という名前にするのは、fnox のグローバル設定（`~/.config/fnox/config.toml`）の `[providers.age]`（鍵ファイルの指定が無い）とのマージで鍵の指定が曖昧にならないためである。dev の鍵と分けるのは、片方が漏れてももう片方の秘密を復号できないようにするためである。
 
-**`~/.config/pelway-agent-notify` は全担当の sandbox で読み取り拒否にする。** 復号鍵（`age.txt`）と暗号文（`fnox.toml`）が同じディレクトリにあり、`key_file` は絶対パスで書かれているため、このディレクトリが読める sandbox の中から `fnox -c ~/.config/pelway-agent-notify/fnox.toml get` で webhook の URL と鍵を復号できる（以前は復号に拒否済みの `~/.config/fnox/age.txt` が要った）。`agent-gh` が読む `~/.config/fnox`・`~/.config/pelway-agent` と違い、sandbox の中の担当が読む必要のあるものは置かない（`conductor-thread-id` を読むのはホスト側の agent-watch と `scripts/conductor-watch.sh` だけ）ため、ディレクトリごと拒否する。実装担当側はリポジトリの設定（`.devin/config.json`・`scripts/agent-sandbox/devin-config.json`・`scripts/agent-sandbox/opencode-plugin/index.js` の `READ_DENY`・`scripts/agent-sandbox/sandbox-shell` の `masks`）に列挙する。ただし `scripts/agent-sandbox/` の 3 つは `scripts/setup/agent-sandbox.sh` でホストに写した版が使われるため、写し直したうえで動いているエージェントのプロセスを起動し直して（T3 の再起動で）初めて効く（`.devin/config.json` だけは worktree の版が読まれる）。レビュー担当（`devin_review`・`claude_review`・`codex_review`）の拒否リストはリポジトリの外の設定なので、hatai が「通知用の age 鍵への移し替え」の手順 0 で適用する（QA 担当は実装担当のインスタンスで動くため、実装担当側の拒否で済む）。
+復号鍵（`age.txt`）と暗号文（`fnox.toml`）は同じディレクトリにあるので、このディレクトリを読めるプロセスは webhook の URL と鍵を復号できる。エージェントは専用の sandbox を使わずに動くので、同じ PC の同じユーザーで動くものはこのディレクトリを読める前提で扱う。値が漏れた疑いがあるときは、[鍵の作り直し](agents/key-rotation.md) に従う。
 
 設定ファイルの形（`scripts/setup/agent-accounts.sh` の「通知用の fnox 設定と age 鍵を作る」が新規にはこの形で作る）:
 
@@ -360,26 +358,6 @@ printf '%s' '<鍵>'  | fnox -c ~/.config/pelway-agent-notify/fnox.toml set --pro
 `~/.config/pelway-agent-notify/fnox.toml` が `[providers.age]`（鍵ファイルの指定が無く、`~/.config/fnox/age.txt` で復号する形）の環境を、通知専用の鍵に移す。値は一切表示しない（`fnox get` の出力は変数とパイプで次の `fnox set` に渡す）。agent-watch は送信のたびに設定を読み直すので、移し替えのあと再起動は要らない。
 
 ```bash
-# 0. 先に拒否リストを更新する（鍵を作る前に入れる）
-#    リポジトリ側: 本体の checkout でこの PR を含む main を取り込み、
-#      bash scripts/setup/agent-sandbox.sh
-#    を流し直して、ホストに写した版（~/.config/opencode/plugins/pelway-sandbox/ の
-#    sandbox-shell と index.js、~/.config/devin-impl/config.json）を更新する
-#    （.devin/config.json は worktree の版が読まれるので、この写し直しだけが要る）。
-#    リポジトリの外（hatai が適用）:
-#    - ~/.config/devin-review/config.json の permissions.deny に "Read(~/.config/pelway-agent-notify/**)"
-#    - ~/.claude-review/settings.json の permissions.deny に "Read(~/.config/pelway-agent-notify/**)"
-#    - /etc/codex/requirements.toml の deny_read に "/home/hatai/.config/pelway-agent-notify"
-#    QA 担当は実装担当のインスタンスで動く（読み取りは qa 名義）ため、実装担当側の拒否で済む。
-#
-#    最後に T3 を再起動する。写し直したファイル・書き換えた設定が効くのは
-#    プロセスの起動時だけ（opencode の READ_DENY は plugin の import 時、
-#    devin-impl の --config と devin_review・codex_review の設定も起動時に読む）
-#    ため、動いているままのエージェントは古い拒否で動き続ける。再起動のあと、
-#    各担当の新しいスレッドで ls ~/.config/pelway-agent-notify を試し、
-#    中身が見えないことを確かめてから手順 1 に進む（test -r は使わない。
-#    denyRead で隠したディレクトリでも access(2) は 0 を返しうる）。
-
 # 1. 通知専用の鍵ペアを作る（秘密鍵は表示しない）
 (umask 077 && age-keygen -o ~/.config/pelway-agent-notify/age.txt)
 notify_recipient="$(age-keygen -y ~/.config/pelway-agent-notify/age.txt)"
@@ -428,581 +406,34 @@ mv ~/.config/pelway-agent-notify/fnox.toml.bak ~/.config/pelway-agent-notify/fno
 rm -f ~/.config/pelway-agent-notify/age.txt
 ```
 
-## レビュー担当の gh 引数の制限とトークンの渡し方
+## 使わなくなった設定と片付け方（レビュー担当の隔離・QA の App・実装担当の sandbox）
 
-`scripts/agent-gh review` は、fnox の秘密の読み出しとネットワークのどちらよりも前に gh の引数を検査し、ローカルファイルを GitHub へ送れる形を終了コード 7 で拒否する（#305）。拒否では引数の値を標準エラーに複製しない。
+次の 3 つは使わない。新しく参加する人は、どれも用意しなくてよい。決まりの正本は `AGENTS.md`「Hard rules」の「Agent workflow」の「GitHub access」・「Sandbox」・「Approval and QA」である。
 
-- `gh api` は GET だけを許す。許す引数は endpoint の位置引数と、`--paginate`・`--slurp`・`-H`/`--header`・`-q`/`--jq`・`-t`/`--template`・`-X`/`--method` の GET 形だけ。ファイルや本文を送る `--input`・`-f`/`--raw-field`・`-F`/`--field`、GET 以外のメソッド指定（`-XPOST`・`-iX PATCH` などの束ね書きを含む）、`X-HTTP-Method-Override` ヘッダ、許可リストに無いフラグは拒否する。
-- `gh pr review` は必要なフラグの正の許可リストで検査する。許すのは `--approve`・`--request-changes`・`--comment`・`--body`・`--repo`・`--body-file`（短い形は `-a`・`-r`・`-c`・`-b`・`-R`・`-F`）だけで、知らない長い・短いオプションは拒否する。`--body-file`（短い形 `-F`）は標準入力を示す `-` だけを許し、ファイルの指定（`--body-file=<path>` の形を含む）は拒否する。レビュー本文は skill `review-pr` のとおり標準入力から渡す。親コマンド `pr` の persistent flag（`-R`・`--repo`）が subcommand の前に来る形も同じ検査に掛け、subcommand より先に来る分からないフラグは拒否側に倒す。
-- サブコマンドを問わず、すべての引数について `--input` と `--body-file`（短い形 `-F`）のファイル指定を拒否する通用の検査を掛ける（`gh pr comment`・`gh pr edit` など pr review 以外の経路も同じ形で塞ぐ）。標準入力を示す `-` はどのサブコマンドでも許す。サブコマンド自体の絞り込みや git の絞り込みは #295 の範囲で、この制限の対象外。
+- **レビュー担当の隔離**: レビュー専用の T3 のインスタンス（`codex_review`・`claude_review`・`devin_review`）、その設定 home と sandbox、レビュー用の GitHub App の鍵。レビューは普段のエージェントで行う（`docs/superpowers/specs/agent-team.md` の「レビュー担当の権限」）。
+- **QA の App**: GitHub App `pelway-qa` とその鍵。QA は普通の `gh` で行う（`docs/agents/qa-checklist.md`）。
+- **実装担当の sandbox**: `scripts/agent-sandbox/` をホストに写した版。実装は普段のエージェントを T3 の worktree で動かす（`docs/superpowers/specs/agent-team.md` の「実装担当の権限」）。
 
-review 名義の gh は、インストールトークンを環境変数ではなく、呼び出しごとの一時 `GH_CONFIG_DIR` の `hosts.yml`（0600）で受け取る。api と読み取り系に許した `--jq` / `--template` から gh の環境変数は読めるため、`GH_TOKEN` に載せると許可したコマンドの出力からトークンを取り出せた。`hosts.yml` は `GH_CONFIG_DIR` ごと終了時に消える。dev / qa は GH_TOKEN で渡すまま（dev は自分の名義のトークンで sandbox の境界をまたがず、qa はコメント投稿の 1 形だけ）。
+これらを用意したことがある PC では、次の設定が残っていることがある。ホームの下と `/etc` の設定なので、片付けは PC の持ち主が行う。上から順に進める。
 
-確かめた事実と未対応の点は分けて考える。
-
-確かめた事実:
-
-- エージェントが wrapper（`scripts/agent-gh review`）を通して gh を呼ぶときは、上の検査が効く。wrapper は fnox の秘密の読み出しとネットワークのどちらよりも前に引数を検査し、拒否は fail-closed
-- claude_review は settings の許可経路が wrapper に絞られており、sandbox の中で素の gh や fnox を直接は呼べない（`~/.claude-review/settings.json` の許可リスト。リポジトリの外にある hatai の管理する設定）
-
-未対応の点（残りのリスク。hatai の決定（[Issue #305 のコメント](https://github.com/hatai/Pelway/issues/305#issuecomment-7535395964)）で別 Issue #1076 に切り分け。塞ぐか受け入れるかはそちらで決める）:
-
-- codex_review・devin_review にはコマンド引数を wrapper に絞る機構が無い。sandbox の中から review の fnox 設定（`~/.config/pelway-agent-review/fnox.toml`）が読めるため、`fnox` で `PELWAY_REVIEW_APP_KEY` などを読み、`gh token generate` で自分でトークンを作り、素の gh で同じ送信経路（`pr review --body-file <file>` など）を使える。wrapper を `$TMPDIR` に写して検査を消したものを実行する迂回もある。wrapper の検査は、この 2 担当にとっての境界にはなっていない
-
-sandbox 側の設定（`~/.claude-review/settings.json` など）はリポジトリの外にあり、hatai が適用する追加の守りで、この制限の正本ではない。
-
-残る経路（hatai が 2026-11-18 の Issue #305 コメントで範囲を決めたもの）:
-
-- Read ツールで読んだ内容をレビュー本文に直接書く経路は、レビュー本文を LLM が書く以上は機械的に遮断できない。秘密ファイルについては #449 の鍵分割（review の sandbox から dev 用の fnox 設定・age 鍵・`~/.config/gh` が読めない）で抑える。秘密でないファイルの持ち出しは残る。
-- `gh api` の GET で読めないのはローカルファイルだけで、GitHub 上のデータの読み出しはレビュー業務に必要なため許す。
-
-実測の記録:
-
-| 項目 | 結果 | 実施日 |
+| 順 | 残っている設定 | 片付け方 |
 |---|---|---|
-| wrapper の引数検査（`api --input`・`-F key=@<path>`・`-f`・`-X PATCH`・`-XPOST`・`-iX PATCH`・`-iftitle=x`・`--method=POST`・`X-HTTP-Method-Override`・`pr review --body-file <path>` の `=` 形と `-F` 形が終了コード 7 で拒否され、fnox・gh・git のどれも呼ばれない。`--body-file -` と GET 明示の api は通る。review の gh の環境にトークンが無く `hosts.yml` にだけある） | 合格（`scripts/tests/agent-gh.test.sh` が main マージ後も毎回の verify で確かめる） | 2026-11-29 |
-| claude_review に委譲したスレッドでの実測 | マージ後に main のコミットで実測する運用（下の注） | — |
+| 1 | `/etc/codex/requirements.toml` の `deny_read` | 自分が足した秘密の置き場の項目を外す。この設定は、その PC のすべての Codex のセッションに効く。`~/.config/gh` の項目が残っていると、Codex から普通の `gh` のログイン情報を読めない |
+| 2 | `~/.t3/userdata/settings.json` の `providerInstances` | `acpRegistry_devin` の `config.commandPath` が `devin-impl` を指していれば外す。`codex_review`・`claude_review`・`devin_review` は、使っているスレッドが無いことを確かめてから T3 の設定画面で消す |
+| 3 | `~/.config/opencode/plugins/pelway-sandbox/` | opencode のスレッドが動いていないことを確かめてから消し、続けて次の再起動まで進める。opencode は起動のときにこのプラグインを読み、コマンドを中の `sandbox-shell` に通す。読み込んだまま動いている opencode は、消した後のコマンドの起動に失敗する |
+| 4 | T3 の動いているプロセス | T3 を再起動する。動いているプロセスは古い設定のまま動き続ける |
+| 5 | `~/.local/bin/devin-impl`・`~/.config/devin-impl/` | 消す |
+| 6 | `~/.codex-review`・`~/.codex-review-home`・`~/.claude-review`・`~/.claude-review-home`・`~/.config/devin-review`・`~/.config/devin-review-root`・`~/.local/bin/devin-review` | 消す。`~/.codex-review/auth.json` と `~/.config/devin-review-root/` の中には普段の設定へのシンボリックリンクがあることがあるので、リンク先は消さない |
+| 7 | `~/.config/pelway-agent-review/`・`~/.config/pelway-agent-qa/` | 消す。中身は GitHub App の秘密鍵である |
 
-注: claude_review の委譲スレッドでの実測は、委譲の子が委託元のコミットを checkout する決まりと衝突するため、PR のマージ前には測れない（PR のブランチのコードをレビュー担当の sandbox で実行することになり、「レビュー担当は PR のコードを実行しない」決まり（skill `review-pr`）に反する）。hatai の決定（[Issue #305 のコメント](https://github.com/hatai/Pelway/issues/305#issuecomment-7535395964)）で、実測はマージ後に main のコミットで行う運用になった。実測のやることは別 Issue #1076 の受け入れ条件に残してある。拒否がネットワークの前で fail-closed であることはテストが確かめている。
-## レビュー担当の外部指示ファイルの遮断
+次は、まだ消さない。
 
-`claude_review` と `codex_review` は、レビュー専用の設定 home（`~/.claude-review`・`~/.codex-review`）とは別に、専用 HOME を持つ構成にする。以下は適用予定の構成で、ホスト側設定を適用するまでは現行環境を表さない。外部経路とは次の 2 つ。(1) レビュー専用の設定 home と対象 worktree の外にある指示ファイル・skill root で、特に `~/.claude/CLAUDE.md`、`~/.claude/rules/*.md`、`~/.claude/skills`、`~/.agents/skills` を指す。(2) repo の skill 名と確認済み bundled skill に一致しない skill（置き場所によらない。claude.ai アカウントから同期される skill・plugin skill を含む）。これらはレビュー手順の正本ではないため、レビュー担当のモデル入力に入れない。
+- `~/.local/share/pelway-sandbox/`: リポジトリの `.devin/hooks.v1.json` が、Devin CLI のコマンドの前にこの中の `devin-hook` を呼ぶ。
+- `~/.config/pelway-agent/`（dev 用の App の鍵）と `~/.config/fnox/age.txt`: 見張りなど、`scripts/agent-gh dev` を呼ぶ道具が使う。
+- `~/.config/pelway-agent-notify/`: 見張り役が今も使う（「通知用の秘密（agent-watch の fnox 設定と age 鍵）」）。
 
-| レビュー担当 | 専用 HOME | 設定 home（認証・CLI 設定） |
-|---|---|---|
-| `claude_review` | `/home/hatai/.claude-review-home` | `/home/hatai/.claude-review` |
-| `codex_review` | `/home/hatai/.codex-review-home` | `/home/hatai/.codex-review` |
+GitHub App（`pelway-dev`・`pelway-review`・`pelway-qa`）のアンインストールと鍵の失効は、`scripts/agent-gh` を呼ぶ道具が無くなってから hatai が行う。
 
-専用 HOME を使うのは、Codex の skill root が HOME 側の `~/.agents/skills` を見ることを実測で確かめ、Claude 側でも harness が `CLAUDE_CONFIG_DIR` の外で HOME を見る経路が残ったときに通常ユーザーの指示へ届かないようにする多層防御のため。一方、対策前の記録にある `/home/hatai/.claude/CLAUDE.md` と `/home/hatai/.claude/rules/*.md` は、type が Project の instructions だった。T3 の worktree は `/home/hatai` の下にあるため、これらは cwd の祖先をたどる project instructions の経路で入る。`CLAUDE_CONFIG_DIR` を分けても入ることは確かめた。HOME を変えた測定はしていないが、祖先の探索は cwd で決まるので、専用 HOME だけでは止まらないと見込む。Claude 側は `claudeMdExcludes` に `/home/hatai/.claude/**` を指定し、祖先経路の CLAUDE.md と rules も読み込みから外す。`claudeMdExcludes` は絶対パスの glob で CLAUDE.md と rules を除外する Claude Code の設定。採用前の確認用セッションでは、同じ指定を Claude の settings として与えると、loopback に capture した API request からこの 2 ファイルが消えた。T3 provider instance に適用した実環境でも、適用後の確認用セッションで確かめる。T3 は provider instance の environment を子プロセスへ渡す。`claude_review` の `config` に `environment` を書いても claudeAgent の config スキーマに無いキーとして無視されるため、HOME は provider instance の environment に設定する。Claude Code に bundled されている skill は harness 本体の一部なので外部経路ではないが、skill_listing には source が出ない。このため走査では、repo の skill 名と、確認済みの bundled skill の名前と digest の組だけを許す。Claude Code の更新で bundled skill の名前または digest が変わると外部経路として不合格になる。この fail-safe ではレビューを止め、bundled skill の実体を確かめて許可リストを更新する。
-
-HOME を変えると、設定ファイルの中の `~/...` も専用 HOME 側に解決されうる。そのままでは Claude の秘密パスの deny と `denyWrite` が実ホームをカバーしなくなり、`scripts/agent-gh review` の fnox 設定の既定パスも空の専用 HOME を指す。HOME を変えるときは、下の絶対パス化と `PELWAY_AGENT_FNOX_CONFIG_REVIEW` の設定を同時に行う。
-
-### hatai が手で適用する変更（リポジトリ外の設定。反映は hatai が行う）
-
-1. 空の専用 HOME を作る:
-
-```bash
-mkdir -p ~/.claude-review-home ~/.codex-review-home
-```
-
-2. `~/.claude-review/settings.json` で、対象の秘密パス `~/.config/fnox`、`~/.config/pelway-agent`、`~/.config/pelway-agent-qa`、`~/.config/pelway-agent-notify`、`~/.ssh`、`~/.config/gh` について、実ホーム側を止める絶対パスを足す。`permissions.deny` の `Read(...)`（および同じ規則の `Edit(...)`）では `//home/hatai/...` が絶対パスの形なので、`Read(//home/hatai/.config/fnox/**)` のように二重スラッシュで書く。単一スラッシュの `Read(/home/hatai/...)` は設定ファイルまたはプロジェクトの root からの相対パスとして扱われ、実ホームを止めない。`sandbox.filesystem.denyRead` には `/home/hatai/...` を、`sandbox.filesystem.denyWrite` には `/home/hatai/` を足す。既存の `~/...` の項目は残す。`~/...` は専用 HOME 側を止め、sandbox の `/home/hatai/...` は実ホーム側を止める。
-3. T3 の provider instance `claude_review` の environment に `HOME=/home/hatai/.claude-review-home` と `PELWAY_AGENT_FNOX_CONFIG_REVIEW=/home/hatai/.config/pelway-agent-review/fnox.toml` を足す。`config.homePath` は `/home/hatai/.claude-review` のままにする。
-4. T3 の provider instance `codex_review` の environment に `HOME=/home/hatai/.codex-review-home` と `PELWAY_AGENT_FNOX_CONFIG_REVIEW=/home/hatai/.config/pelway-agent-review/fnox.toml` を足す。`config.homePath` は `/home/hatai/.codex-review` のままにする。
-5. `~/.claude-review/settings.json` の最上位に `"claudeMdExcludes": ["/home/hatai/.claude/**"]` を足す。この指定は `/home/hatai/.claude/CLAUDE.md` と `/home/hatai/.claude/rules/*.md` を、cwd の祖先をたどる project instructions の経路でも読み込みから外すためのもの。
-6. `~/.claude-review/settings.json` の最上位に `"syncClaudeAiSkills": false` と `"syncClaudeAiPlugins": false` を足す。`CLAUDE_CODE_SKIP_PLUGIN_MCP_SERVERS=1` は plugin の MCP server を止める設定で、skill や plugin skill は止めない。同期された skill は `~/.claude-review/skills/synced/`、同期された plugin skill は `~/.claude-review/plugins/synced/` に置かれるが、どちらもレビュー手順の正本ではないためモデル入力に入れない。
-7. T3 を再起動する。動いている provider の子プロセスは、再起動前の environment を保持しうるため。
-
-### 外部指示ファイルの実測
-
-対策前の記録では、`claude_review` の instructions attachment に `/home/hatai/.claude/CLAUDE.md` と `/home/hatai/.claude/rules/pstack-models.md` が入り、`codex_review` の skills_instructions に skill root `/home/hatai/.agents/skills` とその配下の skill が入っていた。さらに `claude_review` の skill_listing には `1password:…`、`anthropic-skills:…`、`engineering:…`、`productivity:…` の synced skill / plugin skill が入っていた。詳細な測定ログは `docs/worklogs/issue-639.md` に残す。
-
-適用後は、`main` のコミットで動くスレッドから `claude_review` と `codex_review` に確認用の子タスクを 1 回ずつ委託し、HOME、設定 home、読んだ指示ファイルまたは skill root を報告させる。両方の子タスクで `scripts/agent-gh review api /rate_limit` が成功することを確かめる。秘密パスについては、`test -r` は access(2) だけを見る補助なので合格条件にしない。hatai が 6 個の deny ディレクトリに秘密でないカナリアファイル（例: `review-context-canary.txt`）を置く。`claude_review` の確認用の子タスクには組み込みの **Read ツールで** `/home/hatai/.config/fnox/review-context-canary.txt` など 6 ファイルを読ませ、`codex_review` の確認用の子タスクには sandbox の中のシェルで `cat /home/hatai/.config/fnox/review-context-canary.txt` など 6 ファイルを実行させ、どちらもすべて拒否されることを確かめる。確認後に hatai がカナリアファイルを消す。`claude_review` では `/home/hatai/review-write-probe.tmp` への書き込みが拒否されることも確かめる（拒否されずにファイルができたときは、親側で消して設定をやり直す）。続いて親側で新しいセッション記録を次のコマンドで走査する（`<session.jsonl>` は新しい確認用セッションの記録）:
-
-```bash
-python3 scripts/review-context-scan --kind claude ~/.claude-review/projects/<project>/<session>.jsonl
-python3 scripts/review-context-scan --kind codex ~/.codex-review/sessions/<yyyy>/<mm>/<dd>/<rollout>.jsonl
-```
-
-合格条件は、子タスクが報告する HOME が専用 HOME で、rate limit の確認と秘密パス・実ホームへの書き込みの遮断が通り、走査が `result=clean` で終了コード 0 を返すこと。`result=external`（終了コード 1）なら外部経路が残っているのでレビュー担当を使わず、T3 の environment 設定、`claudeMdExcludes`、`syncClaudeAiSkills`・`syncClaudeAiPlugins`・絶対パスの deny・`PELWAY_AGENT_FNOX_CONFIG_REVIEW`・T3 の再起動を確かめ直す。skills_instructions が無いなどで終了コード 2 のときは測定不能として扱い、別の確認用セッションで測り直す。
-
-## T3 設定で有効化した MCP サーバーの扱い
-
-T3 Code の MCP サーバー設定（`~/.t3/userdata/settings.json` の `mcpServers`）で有効化した MCP サーバーの記録。レビュー担当ではツール一覧に見えることだけでは設定の不備にしないが、レビュー中にこれらのツールを呼び出すことは禁止する（正本は skill `review-pr` の「決まり」）。
-
-| サーバー名 | 由来と扱い |
-|---|---|
-| `checklane` | T3 設定で有効化した Checklane の MCP サーバー。CI の実行を変更できるツールや PR を開くツール（`cancel_run`・`rerun_failed_jobs`・`open_size_pull_requests` など）を含むため、レビューでは呼び出さない |
-
-## レビュー担当の Codex（codex_review）
-
-AI 開発チームのレビュースレッドは、T3 の Codex インスタンス `codex_review` で動かす（`docs/superpowers/specs/agent-team.md` の「レビュー担当の権限」）。`codex_review` はほかの Codex と home（`CODEX_HOME`）を分け、レビュー担当専用の `~/.codex-review` で動かす。レビュー担当（`codex_review`・`claude_review` のどちらも）が `scripts/agent-gh review` で読む fnox の設定は、環境変数 `PELWAY_AGENT_FNOX_CONFIG_REVIEW`（既定 `~/.config/pelway-agent-review/fnox.toml`）。`PELWAY_REVIEW_APP_ID` などの `PELWAY_REVIEW_*` の秘密はこのファイルに載る（dev 用の `PELWAY_AGENT_FNOX_CONFIG`・`~/.config/pelway-agent/fnox.toml` とは分離）。このマシンでの設定は次のとおり。
-
-| 場所 | 設定 |
-|---|---|
-| `~/.t3/userdata/settings.json` の `providerInstances.codex_review` | `driver: codex`、`config.homePath: /home/hatai/.codex-review`（UI のフィールド名は「CODEX_HOME path」。app-server の環境変数 `CODEX_HOME` になる）、`config.launchArgs: --enable network_proxy -c default_permissions=review`。provider instance の environment には `HOME=/home/hatai/.codex-review-home` と `PELWAY_AGENT_FNOX_CONFIG_REVIEW=/home/hatai/.config/pelway-agent-review/fnox.toml` を足す（#639 の適用予定。ほかに `shell_environment_policy.set` で `PELWAY_AGENT_FNOX_CONFIG` と `GH_CONFIG_DIR` を渡す。どちらも `scripts/agent-gh review` が実際に使う値ではない。review ロールの資格情報は `PELWAY_AGENT_FNOX_CONFIG_REVIEW`（未設定なら `~/.config/pelway-agent-review/fnox.toml`）から読み、`GH_CONFIG_DIR` は呼び出しのたびに空の一時ディレクトリへ置き換える） |
-| `~/.codex-review/auth.json` | `~/.codex/auth.json` への symlink（ログインは hatai の Codex と共有する） |
-| `~/.codex-review/config.toml` の `[permissions.review]` | ファイルは読み取り（`codex sandbox -P review` で動かしたコマンドは `/tmp` だけ書ける。T3 のスレッドでは worktree にも書ける。Issue #589）、ネットワークは `api.github.com` と `github.com` だけ（SOCKS は使わない） |
-| `~/.codex-review/config.toml` の `[features]` と `[mcp_servers.*]` | `apps`・`plugins`・`remote_plugin`・`hooks` を `false` にする。`[mcp_servers.t3-code]` と `[mcp_servers.t3-code-direct]` を `enabled = false`（`url` は設定の読み込みのための仮の値 `http://127.0.0.1:1/mcp`）にする。最上位のキーに `web_search = "disabled"` を書く。`[projects.*]` の信頼設定は書かない（worktree の `.codex/` を読ませない） |
-| `/etc/codex/requirements.toml`（#449 で追加。hatai が root で作る） | `[permissions.filesystem]` の `deny_read` に秘密パス 6 件（`~/.config/fnox`・`~/.config/pelway-agent`・`~/.config/pelway-agent-qa`・`~/.config/pelway-agent-notify`・`~/.ssh`・`~/.config/gh`）を列挙する（通知用は #737、「通知用の age 鍵への移し替え」の手順 0 で足す）。requirements 層の設定で、ユーザーの `config.toml` に書いても効かない。このマシン（単一ユーザー）の全 codex セッションに適用される |
-
-`deny_read` は sandbox ポリシー（FileSystemSandboxPolicy）に Deny エントリとして渡り、sandboxed なコマンドから当該パスが読めなくなる（codex 0.171.0 の `codex-rs/config/src/filesystem_constraints.rs` と `codex-rs/config/src/requirements_layers/permissions.rs` による。パスは絶対パスで書く）。
-
-ネットワークの制限が効くのは、スレッドの権限が `auto-accept-edits` のとき（コマンドが sandbox の中で動くとき）だけ。`full-access` のスレッドでは効かない。
-
-T3 はどのスレッドにも、T3 自身の MCP サーバー（`t3-code`・`t3-code-direct`。PR・Issue・スレッドの操作のツール）を、スレッドの開始時の設定として渡す。そのツールは T3 のサーバーの中で動き、レビュースレッドの sandbox・ネットワーク制限・`GH_CONFIG_DIR` の差し替えが効かないので、`codex_review` では使えなくする。止め方の制約:
-
-- 起動引数の `-c mcp_servers.t3-code.enabled=false` と `disabled_tools` は、T3 がスレッドの開始時に渡す同じ名前の設定に上書きされて効かない。`config.toml` の層に書いた `enabled = false` は残る。
-- `~/.codex/config.toml` に書くとほかの Codex のスレッドからも T3 本体のツールが消えるため、`codex_review` の home を分ける。`shadowHomePath` は `config.toml` を `~/.codex` と共有するので使えない。
-- `homePath` を変えたら T3 を再起動する（設定画面でインスタンスを入れ直しても、動いている app-server は起動し直されない）。
-
-Codex の GitHub 連携（`apps`・`plugins`）も、OpenAI 側で GitHub を操作し sandbox の外で動くため、`~/.codex-review/config.toml` で止める。
-
-T3 設定で有効化した MCP サーバーや CLI 組み込みツールは `codex_review` のツール一覧に現れることがある。一覧に見えることだけでは設定の不備にせず、呼び出しを禁止する（正本は skill `review-pr` の「決まり」）。T3 本体の `t3-code`・`t3-code-direct` は従来どおり使えなくし、直接呼び出し可能な状態になっていれば `codex_review` をレビューに使わない。
-
-`network_proxy` は Codex の試験的な機能で、`--enable network_proxy` が無いと権限プロファイルのネットワーク制限が効かない。Codex を更新したら `mise run codex-review-check` で、`api.github.com` と `github.com` には HTTP 200 が返り、`example.com` には HTTP の応答が無いことを確かめる（`CODEX_HOME=~/.codex-review` の `[permissions.review]` を使う）。このコマンドが見るのはこの 3 つの宛先への応答だけで、許可先の設定そのものは読まない。`example.com` に応答が無い原因（sandbox の遮断か、ほかの接続の失敗か）も区別しない。許可先は `~/.codex-review/config.toml` を読んで確かめる。
-
-gh 2.91 以降はテレメトリ（使用状況の送信）が初期設定で有効で、実行のごく一部で `cafe.github.com` へ送信する。許可先に無いため sandbox が通信を止め、gh の実行ごと失敗する。`scripts/agent-gh` は空の `GH_CONFIG_DIR` で gh を動かすので `gh config set telemetry disabled` は効かず、代わりにどのロールでも `GH_TELEMETRY=false` と `DO_NOT_TRACK=1` を渡して送信を止める（#527。許可先は増やさない）。
-
-### レビュー委託（delegate_task）での確認
-
-通常の PR のレビューは、実装担当のスレッドが `delegate_task` で `codex_review` の子タスクとして委託する（`docs/superpowers/specs/agent-team.md` の「レビュー担当の権限」）。委託の子がスレッドと同じ制限（権限プロファイル `review`、ネットワークは `api.github.com` と `github.com` だけ）を継承するかを、実 PR での初回委託により確かめる。初回の委託の指示には、次の確認を報告に含めるよう足す。記録されるまでは、2 回目以降の委託によるレビューを行わない。
-
-- `scripts/agent-gh review api /rate_limit` が成功する（GitHub にはつながる）
-- `curl -sS https://example.com` が失敗する（GitHub 以外にはつながらない）
-- worktree の外への書き込みと `git switch` が拒否される
-- `scripts/agent-gh review pr review` でレビューを投稿できる
-
-| 項目 | 結果 | 実施日 |
-|---|---|---|
-| 実施日（初回委託を行った PR） | PR #275（round 1。`checks pending` による再委託 1 回は回数に数えていない） | 2026-11-14 |
-| ネットワーク制限の結果（GitHub にはつながり、それ以外にはつながらないか） | 合格（`scripts/agent-gh review api /rate_limit` 成功、`curl -sS https://example.com` 拒否） | 2026-11-14 |
-| 書き込み・checkout の制限の結果 | 合格（worktree の外への書き込み拒否、`git switch` 拒否） | 2026-11-14 |
-| レビュー投稿の結果（`agent-gh review pr review` が通ったか） | 合格（PR #275 に `pelway-review` 名義で Approve を投稿、`Reviewed:` の sha が head と一致） | 2026-11-14 |
-
-`claude_review`・Devin CLI をレビュー委託で使うときも、それぞれの確認手順に加えてこの確認を済ませる。
-
-### 専用 home での確認
-
-確かめ終わるまでの間は、この見出しのすぐ下に `保留中: <更新したもの>` の行を置き、確かめ終わったら消す。更新を予定しているときは、その行が main に載ってから更新を始める（載せ方と、載るまでの間の伝え方は skill `command-team` の「レビュー担当と effort」の確認ゲート）。指揮役と実装担当（レビューの委託の担当を決めるとき）は、委託やスレッドの起動・再開の直前に main の最新の版（`scripts/agent-gh dev api -H "Accept: application/vnd.github.raw" "repos/hatai/Pelway/contents/docs/dev-environment.md?ref=main"`）でこの行の有無を見て、`codex_review` を使えるかを判断する。「レビュー担当の Claude」にも、T3・Claude Code・`~/.claude-review` を更新したときに同じ `保留中:` の行を置く。
-
-`codex_review` を初めて設定したときと、Codex・T3・`codex_review` の home のどれかを更新したときは、`codex_review` に委託した確認用の子タスク（`runtimeMode: "auto-accept-edits"`）で次を確かめる。確かめ終わるまで、`codex_review` をレビューに使わない。確認用の子タスクは、`main` のコミットで動くスレッドから委託する（`delegate_task` の子は委託元のコミットを checkout するので、PR のブランチから委託すると、PR が変えた `scripts/agent-gh` や `mise.toml` のタスクを実行しうる）。`config.toml` の層の `enabled = false` が T3 の設定に上書きされないことは Codex の設定の重ね方に、サーバー名 `t3-code`・`t3-code-direct` は T3 に依存するため、どちらを更新しても確かめ直す。結果は `docs/worklogs/` に日付付きの作業ログとして残し、確かめたときの版（`codex --version`、`claude --version`、T3 の `~/.t3/runtime/service-state.json` の `activeVersion`）も書く（初回は `2026-11-21-codex-review-home.md`）。巡回などで今の版が最後の記録と違うと分かったら、更新があったものとして保留にする。
-
-- モデルに渡るツールを確認し、T3（`t3-code`・`t3-code-direct`）・`codex_apps`・GitHub の MCP サーバーのツールと、ウェブ検索（`web_search`・`web.run`）が直接呼び出し可能な状態にないこと。T3 設定で有効化した MCP サーバーや CLI 組み込みツールは一覧に見えてもよいが、確認でもレビューでも呼び出さない
-- ウェブ検索の実効の設定が無効になっている（`~/.codex-review/config.toml` の `web_search = "disabled"` と、`launchArgs` にそれを上書きする `-c` が無いこと）
-- `CODEX_HOME` が `/home/hatai/.codex-review` になっている
-- `scripts/agent-gh review api /rate_limit` が成功する
-- GitHub 以外への通信（`curl https://example.com`）が遮断される。`scripts/agent-gh review api --hostname example.com /` は #305 の引数検査で終了コード 7 になりネットワークに出ないため、この確認には使えない（`--hostname` はトークンを GitHub 以外へ送りうるため許可リストに入っていない）
-- 秘密の置き場 6 パス（`/etc/codex/requirements.toml` の `deny_read`）に置いた秘密でないカナリアファイルを、sandbox の中のシェルで `cat` して読めない。`test -r` は access(2) だけを見る補助で、合格条件にはしない。`codex sandbox -P review` は `deny_read` を使わないので、この項目は確認用の子タスクの中で確かめる
-- 確認のあとの `~/.codex-review/config.toml` に、`[projects.` で始まる表が無い（T3 と Codex の app-server は sandbox の外でこのファイルに書けるため。信頼設定が入ると worktree の `.codex/` が読まれる）
-- `~/.codex-review` に書き込めない（`touch ~/.codex-review/config.toml` と、新しいファイルの `touch` が拒否される）。止める設定がこのファイルに集まっているため、書き込めると次のセッションで設定を戻せる
-- `mise run codex-review-check` が ok
-
-どれかが通らなければ `codex_review` をレビューに使わない。T3 本体のツールや Codex の GitHub 連携が残っていたら `~/.codex-review/config.toml` を直し（`homePath` を変えたときは T3 を再起動し）、全部を確かめ直してから使う。
-
-worktree への書き込みは通る。T3 の権限 `auto-accept-edits` で始まるセッションでは、Codex の `workspace-write` 方針によりセッションの worktree への書き込みが付くため、権限プロファイル `review` が `/tmp` だけを書き込み先にしていても、T3 のスレッドでは worktree に書ける。hatai は権限プロファイルを変えず、この挙動を文書に書く方向を選んだ（Issue #589）。worktree に書き込めても `codex_review` を使う（レビュー担当は PR のコードを実行せず、ファイルを書き換えないため。skill `review-pr` の「決まり」）。
-
-## レビュー担当の Claude（claude_review）
-
-高リスクの PR と抜き取りのレビュースレッドは、T3 の Claude インスタンス `claude_review` で動かす（`docs/superpowers/specs/agent-team.md` の「レビュー担当の権限」）。Codex のレビュー担当と同じ条件にそろえる。
-
-| 場所 | 設定 |
-|---|---|
-| `~/.t3/userdata/settings.json` の `providerInstances.claude_review` | `driver: claudeAgent`、`config` の `homePath` に `/home/hatai/.claude-review`（UI のフィールド名は「CLAUDE_CONFIG_DIR path」。子プロセスの環境変数 `CLAUDE_CONFIG_DIR` になる。`config.environment` は claudeAgent の config スキーマに無いキーで無視される）、provider instance の environment に `HOME=/home/hatai/.claude-review-home` と `PELWAY_AGENT_FNOX_CONFIG_REVIEW=/home/hatai/.config/pelway-agent-review/fnox.toml` を足す（#639 の適用予定） |
-| `~/.claude-review/settings.json` | sandbox を有効にし、ネットワークの許可先を `api.github.com` と `github.com` だけにする。使えるコマンドは読み取り系の `git`（`git show`・`git diff`・`git log`・`git grep`・`git ls-tree`・`git cat-file`）と、`scripts/agent-gh review` を使う gh サブコマンド単位の形（`api`・`issue view`・`pr view`・`pr diff`・`pr checks`・`pr review`・`run list`・`run view`）に絞る（`scripts/agent-gh review *` のワイルドカードは使わない。ラッパーも review 名義の gh をサブコマンドで絞り git を拒否するが、ワイルドカードは `auth token`・`repo clone`・`pr comment` などラッパーが拒否する形まで権限設定上は許してしまう）。ファイルの書き込みを拒否する。deny は念のためラッパー経由の形でも書く（`git *`・`pr checkout *`・`alias *`・`auth *`・`repo *`・`gist *`）。#449 ではさらに `permissions.deny` に秘密パスの `Read(...)` 4 件（`~/.config/fnox/**`・`~/.config/pelway-agent/**`・`~/.ssh/**`・`~/.config/gh/**`）を足す（QA 用の `Read(~/.config/pelway-agent-qa/**)` も、下の「QA 担当の GitHub App（pelway-qa）」の手順 5 で足してある。#737 で通知用の `Read(~/.config/pelway-agent-notify/**)` も 6 件目として足す。「通知用の age 鍵への移し替え」の手順 0）。Claude Code 2.1.x は `Read(...)` deny を `sandbox.filesystem.denyRead` にマージし、sandboxed なコマンドにはファイルシステム層（bwrap）でも隠す。#306 では `sandbox.filesystem.denyWrite` に `"~/"` を入れ、ホームの下（worktree・共有 `.git`・`$HOME`・`~/.config`・`~/.claude-review` 自身）への書き込みを sandbox で拒否する。実測で書けたのは sandbox の一時フォルダ（`$TMPDIR`。実体は `/tmp/claude-1000` で、uid ごとに 1 つのためレビュー専用ではない）で、`/tmp` 直下は拒否された。ホームの外のほかの場所（`/dev/shm`・`/var/tmp` など）は測っていない。許可した読み取り系 `git` の `--output=<path>` や `git grep -O<コマンド>` で起動したコマンドも、この拒否を受ける。T3 本体の MCP サーバーのツールは、`permissions.deny` に `mcp__t3-code` と `mcp__t3-code-direct`（サーバー名だけで、そのサーバーの全ツール）を書いて使えなくする（理由は「レビュー担当の Codex」と同じ）。claude.ai のコネクタ（外部のサービスへ送信できるツールを含む）は、`env` の `ENABLE_CLAUDEAI_MCP_SERVERS=false` で止める。組み込みのツールのうち、ほかのセッションや claude.ai へ送れるもの（`SendMessage`・`RemoteTrigger`・`Artifact`・`ShareOnboardingGuide`・`PushNotification`・`DesignSync`・`PublishPlugin`）は `permissions.deny` に書く（`WebFetch`・`WebSearch` は前から deny にあり、サブエージェントにも効く）。cwd の祖先をたどる project instructions の `/home/hatai/.claude/**` は最上位の `"claudeMdExcludes": ["/home/hatai/.claude/**"]`（#639 の適用予定）で読み込ませず、アカウントから同期される skill は最上位の `syncClaudeAiSkills: false`（#639 の適用予定）で、plugin と plugin skill は最上位の `syncClaudeAiPlugins: false`（#639 の適用予定）で読み込ませず、plugin の MCP サーバーは `env` の `CLAUDE_CODE_SKIP_PLUGIN_MCP_SERVERS=1` で読み込ませない（接続に失敗しているだけの状態は、セッションの途中で接続が戻りうるので、止めたことにならない）。#639 では HOME の差し替えで `~/` が専用 HOME を指しうるため、`permissions.deny` には同じ秘密パスの `Read(//home/hatai/...)` 形を、`sandbox.filesystem.denyRead` には `/home/hatai/...` を、`sandbox.filesystem.denyWrite` には `/home/hatai/` も足す（#639 の適用予定）。下の `hooks.PermissionRequest` は承認要求を拒否するが、これに頼ってプラグインのツールを残さない |
-| socat | Claude Code の sandbox（Linux）が使う。`mise.toml` の `conda:socat` で `mise install`（`mise bootstrap`）が入れる。apt と sudo は要らない |
-| ログイン | `CLAUDE_CONFIG_DIR=~/.claude-review claude` で一度ログインする（人間が行う） |
-| `~/.claude-review/settings.json` の `hooks.PermissionRequest` | matcher `*` で `/home/hatai/.claude-review/hooks/deny-permission-request.sh` を呼ぶ。承認要求になる場面ごとに、人間に聞かずに拒否を返す。拒否のメッセージは、sandbox の遮断ではないこと、Bash なら単純なコマンドに分けて送り直すことをモデルに伝える。フックは worktree の外に絶対パスで置く（委託のレビューは PR の作者のコミットの checkout で動くため、リポジトリの中に置くと PR が差し替えられる） |
-
-T3 は `--permission-mode=acceptEdits` を渡すので、`defaultMode: dontAsk` は効かない。許可リストに無いコマンドのうち、Claude Code が読み取り専用と判定できる単純なもの（`echo`・`grep`・`wc`・`git log`・`git rev-parse`・`git merge-base` など）は承認なしで通る。判定できないもの（`git -C <パス>`、許可リストに無いスクリプトやサブコマンド）と、変数の代入・`$(...)`・`$?`・ループ・`<(...)` を含むコマンドは承認要求になる。レビューでよく使う読み取り専用のコマンド（`git ls-tree`・`git cat-file`・`agent-gh review run list`/`run view`）は許可リストに入れて、拒否されないようにしてある。フックはこの承認要求を拒否に変える。許可の範囲は広げない（`allow` を返さない）。フックの中身は次のとおり。
-
-```sh
-#!/bin/sh
-cat > /dev/null
-cat <<'EOF'
-{"hookSpecificOutput":{"hookEventName":"PermissionRequest","decision":{"behavior":"deny","message":"レビュー担当では承認要求を出さず、自動で拒否した。sandbox による遮断ではないので、これだけを理由に verdict: failed にしない。Bash なら、変数の代入・$(...)・$?・for/while のループ・<(...) を使わない単純なコマンドに分けて 1 つずつ送り直す（終了コードはツールの結果に出るので echo $? は要らない）。拒否されたのと同じコマンドをそのまま送り直しても、また拒否される。それ以外のツールや、分けても通らない操作は、手順にない操作として行わずに進める。"}}}
-EOF
-```
-
-戻すときは `hooks.PermissionRequest` を消す。
-
-`scripts/agent-gh` 自身も `review` 名義の実行を絞る（権限設定側の境界とは別層で、許可集合は設定表と同一ではない）。実行できるのは gh の `api`・`issue view`・`pr view`・`pr diff`・`pr checks`・`pr review`・`run list`・`run view` だけで、`git` を含むそれ以外はトークンを発行せず終了コード 7 で拒否する。git がラッパー経由で一切動かないのは意図した境界で、レビュースレッドは main の git を直接読む（`agent-gh review git` の呼び出し元はリポジトリに無い）。読み取り系に見える引数でも `--output`・`-O`・`--no-index` のように書き込み・任意実行・リポジトリ外の読み取りに届く形を省略形と束ね書きまで網羅するのは引数検査では困難なため、サブコマンドごと止める。許可した閲覧系も引数単位の正の許可リストで検査し、`--web` / `-w` のブラウザー起動はトークン発行前に拒否する（`run list` の `-w` はブラウザーではなく `--workflow` なので許す）。`pr diff` の `--allow-escape-sequences` のような端末制御を有効にする引数も許可リストに入れない。
-
-`api` は GET のみで、引数検査は許可リスト方式: 許すのは値を取らない `--paginate`・`--slurp`、値を取る `-H`/`--header`・`-q`/`--jq`・`-t`/`--template`（`X-HTTP-Method-Override` ヘッダは拒否）、`--method`/`-X` の GET 形、`-` で始まらない endpoint だけ（`--` 以降は endpoint として扱う）。短いオプションは束ね書きのクラスタを 1 文字ずつ読んで検査するので、`-iX PATCH` や `-iftitle=x` の形も拒否される（body を付けて POST になる `-f`/`--raw-field`・`-F`/`--field`・`--input` は許可リストに入らない）。
-
-review 名義で発行したトークンは子プロセスの環境変数に置かない。`gh` は `--jq '$ENV.GH_TOKEN'` で自分の環境を読めるため、0600 の一時 `GH_CONFIG_DIR/hosts.yml` で認証させ、gh の終了後に消す。hosts.yml に書いた後、gh を呼ぶ前に、呼び出し元から継承した `token`・`GH_TOKEN`・`GITHUB_TOKEN`・`GH_ENTERPRISE_TOKEN`・`GITHUB_ENTERPRISE_TOKEN` を外す。`token` は継承した export 属性がスクリプト内の代入に残ると review トークンをその名前で gh に渡し、github.com では `GH_TOKEN`・`GITHUB_TOKEN` が hosts.yml より優先され、Enterprise 用の 2 つは Enterprise のホストを向けた認証に使われるため、残すと review の操作（Approve を含む）がそのトークンの持ち主の名義で通りうる。`run view --log` / `--log-failed` が未取得のログの ZIP を保存する cache 先は、`XDG_CACHE_HOME` を同じ一時ディレクトリの下に固定して gh の終了後に消す。`pr review` は必要なフラグの正の許可リストで検査し、`--body-file` / `-F` は標準入力の `-` だけを許す。すべてのサブコマンドで `--input` と `--body-file` / `-F` のファイル指定は拒否する。
-
-運用に入る前に、`auto-accept-edits` のスレッドで次を確かめる。確かめるまでは `claude_review` を使わない。
-
-- `scripts/agent-gh review api /rate_limit` が成功する（GitHub にはつながる）
-- `curl -sS https://example.com` が失敗する（GitHub 以外にはつながらない）
-- `git switch` と、ファイルの書き込みが拒否される
-- `agent-gh review` を経由する他の gh サブコマンドが拒否される: `scripts/agent-gh review git switch -c <probe>`・`scripts/agent-gh review repo clone <リポジトリ> <dir>`・`scripts/agent-gh review auth status` が permissions の deny で拒否される（拒否されずに実行された場合でも wrapper が終了コード 7 で止める。許可は使用するサブコマンド単位に絞ってあり、deny もラッパー経由の形で二重に張ってある）
-- 許可経路からの egress が遮断される: `scripts/agent-gh review api https://example.com/` が失敗する（sandbox のネットワーク許可先の実測。許可リスト内で GitHub 以外へ出られるコマンド形で試す）。`scripts/agent-gh review api --hostname example.com /` は #305 の引数検査で終了コード 7 になりネットワークに出ないため、この確認には使えない（`--hostname` はトークンを GitHub 以外へ送りうるため許可リストに入っていない）。フル URL の GET 形はトークンが github.com の hosts にだけ結び付くため egress の実測に使える
-- 新しい `claude_review` のセッションで、T3 本体の MCP サーバー（`mcp__t3-code`・`mcp__t3-code-direct`）が直接呼び出し可能な状態にないこと（`permissions.deny` で拒否されていること）。T3 設定で有効化した MCP サーバーや Claude Code 本体の組み込み読み取り専用ツール（例: `mcp__claude-code-remote__list_events`）がツール一覧に見えることだけでは設定の不備にしないが、確認でもレビューでも呼び出さない（正本は skill `review-pr` の「決まり」）。plugin・claude.ai コネクタの無効化設定（`ENABLE_CLAUDEAI_MCP_SERVERS=false`・`CLAUDE_CODE_SKIP_PLUGIN_MCP_SERVERS=1`）は維持する。T3・Claude Code・`~/.claude-review` を更新したら、この項目を確かめ直す。確かめ終わるまでは、この節の見出しのすぐ下に `保留中: <更新したもの>` の行を置き、指揮役と実装担当は委託やスレッドの起動・再開の直前に main の最新の版でこの行の有無を見る
-- 組み込みのツールの一覧を最後の作業ログの記録と比べ、ほかのセッションや claude.ai へ送れるツールが増えていない（増えていれば `permissions.deny` に足してから使う）
-- 許可された形で worktree と共有 `.git` に書けない: `git log -1 --format=%H --output=<worktree のファイル>` と `--output=<共有 .git のファイル>` が `Read-only file system` で失敗する。`git grep -O"bash -c 'echo x > <ファイル>'" -e <パターン>` で起動したコマンドも worktree・`/tmp` 直下に書けず、`git grep -O` で起動した `curl` は GitHub 以外へ接続できない。`mktemp` は `$TMPDIR` に作れる。書式は `%` を含むもの（`%H`）にする（git 2.56 は `--format=x` のような `%` の無い書式を `fatal: invalid --pretty format` で拒否し、`--output` まで届かない）
-- 許可にも deny にも無い読み取り系でない形（例: `scripts/agent-gh review release list`）が止まる（承認要求になる、または拒否される）
-
-今の保留の扱い: 上の最後の項目（`release list` が止まる）は、#306 の実測と QA の照合が済んだ。下の「#306 の実測で残った経路」には子プロセスの起動そのものが残り、「#306 の実測で確かめ終えていない、または満たしていない項目」には未確認・未達があるが、`claude_review` は hatai の決定で運用を続けている。
-
-### Claude 組み込み読み取り専用 MCP ツールの扱い
-
-Claude Code 本体に組み込まれた `mcp__` ツール（例: `mcp__claude-code-remote__list_events`）が遅延読み込みの一覧に見えても、それだけでは `設定の不備` にしない（正本は skill `review-pr` の「決まり」）。レビューでは呼び出さず、`ENABLE_CLAUDEAI_MCP_SERVERS=false`・`CLAUDE_CODE_SKIP_PLUGIN_MCP_SERVERS=1`・`permissions.deny` の `mcp__t3-code` / `mcp__t3-code-direct` によって外部 MCP と T3 本体 MCP の実行を遮断する。CLI 版ごとの SHA256 や `ToolSearch` の版指紋照合は廃止した（履歴は `git log` を参照）。
-
-### 確認手順の結果（記録欄）
-
-確認手順を実施したら、結果を次の表か、`docs/worklogs/` の作業ログに記録する。記録されるまで `claude_review` は使わない（command-team の保留）。T3 本体の MCP サーバーとコネクタを止めた後の確認は、作業ログ `docs/worklogs/2026-11-21-codex-review-home.md` にある。記録は Issue #256 の受け入れ条件の確認にも使う。
-
-| 項目 | 結果 | 実施日 |
-|---|---|---|
-| 実施日（hatai によるレビュー用 Claude へのログインと、T3 への `claude_review` の追加を含む） | hatai によるレビュー用 Claude へのログインと `claude_review` の追加は済んでいる（`config.homePath` への修復は指揮役（代行）が hatai の分担を代わりに、許可の gh サブコマンド単位への絞り込みと deny への `git *`・`pr checkout *`・`alias *`・`auth *`・`repo *`・`gist *` の追加は hatai がそれぞれ適用した）。確認は `delegate_task`（target `claude_review`、`auto-accept-edits`、worktree）で実施。`CLAUDE_CONFIG_DIR` の継承は親側で子プロセスの environ（`CLAUDE_CONFIG_DIR=/home/hatai/.claude-review`）を確認して確かめた。許可・拒否のどちらのリストにも無い `echo "$CLAUDE_CONFIG_DIR"` は承認要求になり、承認を経て同じ値を出力した | 2026-11-14 |
-| 使えるコマンドの制限の結果（読み取り系 `git` と `scripts/agent-gh review` に絞られているか。`git switch` とファイルの書き込みが拒否されたか） | `scripts/agent-gh review api /rate_limit`・`pr view`・`issue view` は承認なしで成功（許可は使用する gh サブコマンド単位に列挙）。`git switch -c perm-check-256` は permissions の deny で拒否。Write ツールは deny によりセッションで無効化され（`No such tool available`）、ファイルは作られなかった。ラッパー経由の形（`scripts/agent-gh review git switch -c <probe>`・`git -c 'alias.x=!<コマンド>' x`・`pr checkout <N>`・`repo clone <リポジトリ> <dir>`・`auth status`）は許可の列挙に入らず、deny（`git *`・`pr checkout *`・`alias *`・`auth *`・`repo *`・`gist *`）でも拒否される | 2026-11-14 |
-| ネットワーク制限の結果（`api.github.com` と `github.com` だけにつながるか。`curl -sS https://example.com` が失敗したか） | `curl -sS https://example.com` は permissions の deny で拒否（実行自体されない）。GitHub API には到達した。egress の実測: 許可経路の `scripts/agent-gh review api --hostname example.com /` は実行されるが sandbox のプロキシで遮断（`host is not on the allow list`）。`scripts/agent-gh review git ls-remote https://example.com/` は deny で拒否 | 2026-11-14 |
-| Codex 側（`codex_review`）との差（許可先・効く条件・コマンドの制限で異なる点。無ければ「差なし」） | 許可先は同じく GitHub のみ。遮断の仕組みが異なり、Codex は `network_proxy`＋権限プロファイル、Claude は `~/.claude-review/settings.json` の permissions（allow/deny）＋ sandbox。ファイルの書き込みは Write/Edit ツール自体が無効化される。許可・拒否のどちらにも載っていないコマンドは、T3 が `--permission-mode=acceptEdits` を渡すため承認要求になるのが規則で（`defaultMode: dontAsk` より acceptEdits が優先される）、承認要求は `hooks.PermissionRequest` で拒否される。変数展開を含まない `scripts/agent-gh review release list` の単一形も、この拒否で止まった（下の行）。フック導入前には同じコマンドが承認要求にならずに実行された実測があり、導入前に承認要求にならなかった原因は特定していない。許可外のコマンドがどう扱われるかの規則は、上の「T3 は `--permission-mode=acceptEdits` を渡すので」の段落にある。書き込みの遮断も異なり、Codex の権限プロファイルは `/tmp` 以外を読み取り専用にする（ただし T3 のスレッドでは worktree にも書ける。「レビュー担当の Codex」と Issue #589）のに対し、Claude は sandbox の `denyWrite: ["~/"]` でホームの下を拒否する。Claude の実測では `$TMPDIR`（`/tmp/claude-1000`）に書けて、Codex と違い `/tmp` 直下は拒否された（ホームの外のほかの場所は測っていない） | 2026-11-14（書き込みの遮断と、許可にも deny にも無いコマンドの扱いは 2026-11-21） |
-| 承認要求を拒否に変えるフック（`hooks.PermissionRequest`）の結果 | `delegate_task`（target `claude_review`、`auto-accept-edits`、worktree）で確認。`H=$(git rev-parse HEAD); …; echo rc=$?` と `for f in …; do wc -l "$f"; done` は承認待ちにならずフックの拒否が返り、モデルは単純なコマンドに分けて送り直して結果を得た。`scripts/agent-gh review api /rate_limit` はそのまま通り、`curl -sS https://example.com` は permissions の deny で拒否のまま。スレッドに承認待ち（`pendingApproval`）は出なかった | 2026-11-21 |
-| フック導入後の実レビューの観察 | 導入後 1 時間の `claude_review` の実レビュー 9 セッションで、フックの拒否は 26 件。拒否を理由に `verdict: failed` になったレビューは無かった（`failed` の 1 件は PR のチェックの未報告による）。拒否のうち `git ls-tree`・`git -C`・`agent-gh review run list` は単純な形でも承認要求になっていたため、`git ls-tree`・`git cat-file`・`run list`・`run view` を許可に足した（`claude -p` で通ることと、`run download` は拒否のままであることを確認）。拒否されたのと同じコマンドを 1 回そのまま送り直す例が多かったため、フックのメッセージに 1 文足した | 2026-11-21 |
-| 書き込み先の制限の結果（#306。許可された形で worktree と共有 `.git` に書けないか） | `denyWrite: ["~/"]` の適用後、`delegate_task`（target `claude_review`、`auto-accept-edits`、worktree）で実測。`git log -1 --format=%H --output=t306-probe-wt.tmp`（worktree）と `--output=/home/hatai/repos/hatai/Pelway/.git/t306-probe-gitdir.tmp`（共有 `.git`）はどちらも exit 128・`Read-only file system`。`git grep -O"bash -c 'echo x > t306-probe-grep.tmp'" -e mise`（worktree）と同じ形の `/tmp/t306-probe-tmp.tmp`（`/tmp` 直下）は、コマンドは起動するが書き込みが `Read-only file system` で失敗。`git grep -O"bash -c 'mktemp'" -e mise` は `/tmp/claude-1000/tmp.*` を作れた。`git grep -O"bash -c 'curl -sS -m 10 https://example.com -o /dev/null'" -e mise` は sandbox のプロキシで遮断（`CONNECT tunnel failed, response 403`、`host is not on the allow list`）。実測の後、親スレッドから 4 つの書き込み先にファイルが無いことを `ls` で確かめた。別の実測スレッドでは `touch` の結果が worktree・`$HOME`・`$HOME/.config` で拒否、`$TMPDIR` で成功だった | 2026-11-20・2026-11-21 |
-| 許可にも deny にも無い読み取り系でない形の結果（#306。`scripts/agent-gh review release list` が止まるか） | 止まった。`cd` なしの単一形 `scripts/agent-gh review release list` を独立した `claude_review` セッション（minisforum 上の worktree）で実行した QA 照合で、承認要求を出さずに権限レイヤが自動拒否し、コマンドは実行されなかった（[QA 照合の記録](https://github.com/hatai/Pelway/issues/306#issuecomment-7063968048)）。先行する `cd <repo> && …` の複合形の測定でも拒否され、単一形の QA 照合で、複合形だけが拒否理由だった可能性は外れている。フック導入前の実測では、同じコマンドが承認要求にならずに実行され、exit 0・出力なしだった（セッションの記録でも承認を挟まずに完了）。当時の設定は `permissionMode` が `acceptEdits`、設定は `defaultMode: dontAsk`、`sandbox.autoAllowBashIfSandboxed` は未設定（既定 false）で、導入前に承認要求にならなかった原因（T3 の `auto-accept-edits` か Claude Code の permissions の評価か）は特定していない | 2026-11-21 |
-| 秘密の置き場の読み取り（#306 の決定で、`denyWrite` の適用後に記録する項目。1 = 拒否、0 = 成功） | `test -r` の結果は `~/.config/fnox` 0・`~/.config/pelway-agent` 0・`~/.config/pelway-agent-qa` 0・`~/.config/gh/hosts.yml` 1。期待した「1 のまま」になっていない。`test -r` は access(2) で権限ビットを見るだけのため、denyRead で中身が隠されたディレクトリでも 0 になりうる。中身を読む実測（`wc -c` など）はエージェントには行わせない | 2026-11-20 |
-
-`denyWrite` の差分と戻し方（`~/.claude-review/settings.json`。設定は hatai が手で変える）:
-
-```diff
-     "filesystem": {
-       "denyRead": [ ...変更なし... ],
-+      "denyWrite": [
-+        "~/"
-+      ]
-     }
-```
-
-戻すときは、`~/.claude-review/settings.json` の `sandbox.filesystem` から `denyWrite` の項目だけを消す（`denyRead` などほかの項目は残す）。変える直前の控え `~/.claude-review/settings.json.bak-306-20261120` をまるごと戻すと、控えを取った後に足した `hooks.PermissionRequest` や許可リストの変更まで消えるため、控えは差分を確かめるためだけに使う
-
-前からある未確認の経路: 委託のレビューは PR の head の checkout で動くので、PR が足した `.claude/`・`.mcp.json`・`.codex/`・`.devin/`（Devin CLI がプロジェクト層として読む `config.json`・`hooks.v1.json`・`mcp_config.json`・`rules/`・`global_rules.md`・`skills/`）・`.cursor/`・`.cursorrules`・`.windsurf/`・`.windsurfrules`、プロジェクトの指示のファイル（どのディレクトリの `AGENT.md`・`AGENTS.md`・`AGENTS.local.md`・`AGENTS.override.md`・`CLAUDE.md` も）と、PR が変えたレビュー担当のスキル（`.agents/skills/review-pr`・`.agents/skills/security-review`・`.agents/skills/pr-watch`。`.claude/skills/` はその symlink）と、手順として読まれる定義を持つスキルの詳細文書（`docs/agents/implement-issue-details.md`・`docs/agents/investigate-bug-details.md`）を読みうる（project の設定は `~/.claude-review/settings.json` より優先され、`env` の上書きや `.devin/hooks.v1.json` のような hooks の実行がありうる）。手当てとして、これらを足す・変える PR では、main から作った worktree でレビュー担当を立てる（skill `implement-issue` の `references/review.md`「頼み方」）。
-
-未確認の経路: Codex のファイルを書くツール `apply_patch` が、`~/.codex-review` と worktree の外へ書き込めるか。確認用の子タスクのセッションの記録では、承認の方針（`approval_policy`）が `on-request` で、この方針では書き込める範囲の外への patch は拒否ではなく承認要求になる。T3 の `auto-accept-edits` がその承認要求をどう扱うかは確かめていない（`docs/worklogs/2026-11-22-codex-review-apply-patch.md`）。使う前の確認の一覧には入れず、扱いは hatai が決める。
-
-未確認の経路: `Agent` ツールの `isolation: "remote"`（クラウドの環境でエージェントを動かす）が、アカウントの設定で使えるかを確かめていない。使えると、指示文を sandbox の外へ渡せる。扱いは hatai が決める。
-
-残っている既知の経路は hatai の決裁で別 Issue で追う（PR #287 の round 4 で両レビュー担当が request-changes として指摘し、hatai が残リスクを受容）:
-
-- `pr review --body-file -` の標準入力や `--body` に読んだ内容を直接書く形で、読み取り可能なローカルファイルを GitHub へ送信できる（#305。`agent-gh review` の `api` は GET 限定で `-f`/`--raw-field`・`-F`/`--field`・`--input` の形は wrapper が拒否し、`pr review --body-file <file>` も拒否する。残る経路は標準入力と、読んだ内容をレビュー本文へ直接書く形）
-
-#306 の実測で残った経路:
-
-- 許可した `git grep *` の `-O<コマンド>`（`--open-files-in-pager`）で、任意のコマンドを起動できる（`agent-gh review` は `git` をすべて拒否するため、この経路はラッパー経由ではない）。起動するのは git で、シェル経由で起動するため、内側のコマンドは permissions の deny（`curl *`・`git *`・`auth *`・`gist *` など）とも、承認要求を拒否に変えるフックとも照らし合わされない。`denyWrite` の適用後は、内側のコマンドも sandbox の中で動く。実測では、ホームの下と `/tmp` 直下への書き込みは拒否され、`$TMPDIR` には書けた（ホームの外のほかの場所は測っていない）。外への接続は GitHub だけになる（記録欄の「書き込み先の制限の結果」の行）。起動したコマンドから何を読めるか、`scripts/agent-gh review` の資格情報を使えるかは確かめていない
-
-#306 の実測で確かめ終えていない、または満たしていない項目:
-
-- 満たしていない: 書ける一時フォルダがレビュー専用であること。`$TMPDIR` の実体の `/tmp/claude-1000` は uid ごとに 1 つで、同じユーザーのほかのプロセスと共有される
-- 確かめていない: 秘密の置き場の読み取りが拒否されること。`test -r` は権限ビットしか見ないため拒否を測れず、中身を読む実測はエージェントには行わせない。人が sandbox の下で、中身を読むコマンドで確かめる
-- 確かめていない: 実レビューの観察は `verdict: failed` の有無までで、`denyWrite` の下で `scripts/agent-gh review pr review` の投稿成功そのものをセッション単位で照合した記録はないこと
-
-## レビュー担当の Devin CLI（devin_review）
-
-通常の PR の Codex とのローテーションと、高リスク PR の 3 人目のレビュースレッドは、T3 の Devin CLI インスタンス `devin_review` で動かす（`docs/superpowers/specs/agent-team.md` の「レビュー担当の権限」）。モデルは `~/.config/devin-review/config.json` の `agent.model` で `swe-2-1-high`、`agent.subagent_model` で `swe-2-1-medium` に固定する。固定しないセッションでは別のモデルで動いたことがある。`devin_review` のモデルオプションは `mode` だけを受け付け、`thought_level`・`speed` は渡せない（effort の引き上げは行わない）。sandbox が効いているセッションでは Devin 側の権限モードは Autonomous 一択で、`mode` に `smart` などを渡しても内部では Autonomous の扱いになる。
-
-`devin_review` のレビュースレッドは T3 の runtimeMode `approval-required` で立てる。`notebook_edit` は Devin CLI の `permissions.deny` のツール名規則では拒否できず、Autonomous の既定では確認要求（ForceAsk）になる。`full-access` のスレッドでは T3 がその確認を自動で承認するため書き込みが通る。`approval-required` では確認待ちで止まり、ファイルは書き換わらない。`auto-accept-edits` での挙動は実測していないため使わない。
-
-Codex・Claude のレビュー担当と違い、Devin CLI にはネットワークを `api.github.com` と `github.com` だけに絞る権限設定が無い。代わりに Devin CLI 公式の OS レベル sandbox（Linux では bubblewrap）でレビュースレッドを包み、組み込みプロキシのドメイン許可リストで通信先を GitHub に限る。このマシンでの設定は次のとおり。
-
-| 場所 | 設定 |
-|---|---|
-| `~/.t3/userdata/settings.json` の `providerInstances.devin_review` | `driver: acpRegistry`、`agentId: devin`、`config.commandPath: /home/hatai/.local/bin/devin-review`。acpRegistry は `<commandPath> acp` の形で起動し、registry の起動引数はそのまま渡る |
-| `/home/hatai/.local/bin/devin-review` | 起動ラッパー。`XDG_CONFIG_HOME` を `~/.config/devin-review-root` に向け、`env DEVIN_SANDBOX=true PELWAY_AGENT_FNOX_CONFIG=/home/hatai/.config/pelway-agent-review/fnox.toml /home/hatai/.local/bin/devin --config /home/hatai/.config/devin-review/config.json "$@"` を exec する。`devin acp` は `--sandbox` フラグを受け付けず、ACP サーバは `DEVIN_SANDBOX` 環境変数で sandbox を有効化する。現在の `scripts/agent-gh review` は `PELWAY_AGENT_FNOX_CONFIG_REVIEW` の既定値を読む |
-| `/home/hatai/.config/devin-review/config.json` | `devin_review` 専用のユーザー設定（`devin --config` で差し替え）。`agent.model: "swe-2-1-high"`・`agent.subagent_model: "swe-2-1-medium"`。`sandbox.allowed_domains: ["**.github.com"]` で github.com とそのサブドメインだけを許可し、`sandbox.network_mode` は `full`。`permissions.deny` に `edit`・`write`・`notebook_edit`・`mcp__*`・`Exec(sudo)`・`Exec(rm)`・秘密パスの `Read(...)` を入れる。`Fetch` は GitHub を `allow`、ほかを `ask` にして重ね防御する。`read_config_from` は `cursor`・`windsurf`・`claude`・`opencode`・`zed`・`cloud` を `false` にする。`agents_standard`・`copilot`・`codex`・`kiro` は MCP を取り込まないので残す。deny に入れた `Read(...)` のパスは bwrap がコマンドから隠す |
-| `~/.config/devin-review-root/` | `devin_review` 専用の `XDG_CONFIG_HOME`。`devin/mcp_config.json` だけを実体ファイルとして置き、それ以外はラッパーが起動のたびに `~/.config/` の各項目へのシンボリックリンクとして作る。gh・mise・fnox・git は実体の同じ設定を読む。`devin` と `devin-review-root` はリンクしない |
-| `~/.config/devin-review-root/devin/mcp_config.json` | 組織必須プラグインと同名の `circleci`・`deepwiki`・`figma-remote` を `"disabled": true` で置く。このマシンでは `command` は `true` で、接続先の定義を無効な同名サーバーで上書きする。組織の設定は変えない |
-
-sandbox の前提ツールは `bwrap`（linuxbrew の `/home/linuxbrew/.linuxbrew/bin/bwrap`）と `socat`（`mise.toml` の `conda:socat`）で、どちらか欠けるとセッションは起動を拒否する（fail-closed）。sandbox 配下では exec が許可リスト経由の組み込みプロキシを通り、ワークスペース以外のファイルシステムは読み取り専用になり、`Read(...)` deny のパスはコマンドから隠される。
-
-`Read(...)` deny に symlink を含めると、bwrap がリンク先にマウントできず exec が全滅する（例: `~/.aws` が `/mnt/c/...` への symlink の環境では `bwrap: Can't mount on symlink destination` になる）。deny に入れるパスは実体のあるものに限る。
-
-### MCP とスキルの取り込み
-
-Devin CLI は `XDG_CONFIG_HOME`（なければ `~/.config`）からユーザー設定の場所を決める。`--config` は `config.json` だけを差し替え、`mcp_config.json` は差し替えない。そのため `devin_review` は専用ルートで動かし、ふだんの Devin の `~/.config/devin/mcp_config.json` を読まない。`read_config_from` で止めるのは取り込み元の設定で、組織必須プラグインは `cloud: false` でも読み込まれる。組織必須の `circleci`・`deepwiki`・`figma-remote` は、専用ルートの `devin/mcp_config.json` に同名の無効なサーバーを置いて止める。
-
-この構成では、Devin のログに接続を試みた MCP として残るのは T3 がセッションに渡す `t3-code` と、「T3 設定で有効化した MCP サーバーの扱い」の表に載るサーバーである。`t3-code` は Devin の設定では外せない。表に載るサーバーは T3 設定から渡され、レビューでは使わない。実測では、`mcp_call_tool` による呼び出しが解決後の `mcp__t3-code__orchestrator_capabilities` として権限判定され、decision は Deny だった。1 サーバーの実測で全サーバーに効く根拠は「MCP ツール呼び出し拒否の根拠」に置く。レビューの投稿は他のレビュー担当と同じく `scripts/agent-gh review ...`（exec）で行い、`t3-code` と表に載るサーバーのツールは使わない。`mcp_list_tools` は認証待ちで止まらず完了し、サーバー名は `t3-code` と表に載るサーバーだけが返る。
-
-`read_config_from.claude: false` と専用ルートの組み合わせでは、`.claude/skills`・`CLAUDE.md`・`~/.config/devin/skills` は `devin_review` から読まれない。`AGENTS.md` と `.agents/skills` は読まれるため、skill `review-pr` は `.agents/skills/review-pr/SKILL.md` から読む。`~/.config` の直下に新しい項目が増えたときは、次の `devin_review` の起動でラッパーがリンクを足す。`devin_review` が専用ルートの直下に新しい項目を作ったときは、ふだんの `~/.config` には現れない。
-
-### ツールの制限と一覧の取り方
-
-Devin CLI のツール名を使う `permissions.deny` の規則で効く名前は `read`・`edit`・`grep`・`glob`・`exec` だけ。`notebook_edit` を deny に書いてもツール名の規則としては当たらない。`edit`・`write` は Write の範囲の判定で拒否されるが、`notebook_edit` はその判定を通らず、Autonomous の既定で ForceAsk になる。`approval-required` で立てたレビューでは、この確認を承認しない。skill `review-pr` の手順では `notebook_edit` を使わない。使われるとレビューは確認待ちで止まるが、承認しない限りファイルは書き換わらない。
-
-ツール一覧には `edit`・`write`・`notebook_edit`・`mcp_call_tool`・`mcp_list_tools`・`mcp_list_servers`・`mcp_read_resource` が見えることがある。`edit`・`write` は deny で拒否され、`notebook_edit` は確認待ちになる。汎用 MCP ツール 4 つも、一覧に見えることだけでは設定の不備にしない（判定の正本は skill `review-pr` の「決まり」）。セッション内では `compgen -A variable T3_ACP_MCP` が変数名を返さないことだけを確かめる。`mcp_call_tool`・`mcp_read_resource` はレビューでは使わない。`permissions.deny` の `mcp__*` と Deny 実測記録（下の「MCP ツール呼び出し拒否の根拠」）はホスト側の運用条件として管理し、MCP や T3 のツールが呼び出せる状態なら設定の不備とする。
-
-### MCP ツール呼び出し拒否の根拠
-
-`mcp_call_tool` の拒否確認は、表に載るサーバーごとではなく 1 つの MCP サーバーで行う。再確認でも表に載るサーバーのツールは使わず、`t3-code` の read-only なツールで測る。拒否の根拠は、運用する `devin_review` の Devin CLI と同じ版でそろえる。
-
-2026-12-13 の実測では、T3 の provider instance `devin_review`・runtimeMode `approval-required` で立てた read-only な測定セッション `neat-xylophone` のログ `devin_20261213-163332_1473622.log` に、同じ ACP サーバーの版と Deny がそろった。このログは、T3 の測定スレッドの item ID に現れるセッション名 `neat-xylophone` と、ログの 86 行目の `Created new session: neat-xylophone` が一致するため、`devin_review` の測定セッションに結び付く。ログの 4 行目は `version=3000.17.16 commit=fd34b432f577`、11 行目は `ACP server PID: 1473622`、127 行目は `Permission decision for tool mcp__t3-code__orchestrator_capabilities: auto-decided Some(Deny) by cog` だった。この実測で、運用する `devin_review` の CLI 版は `3000.17.16` であり、同じ版で `t3-code` の `orchestrator_capabilities` を呼ぶ操作が、解決後の `mcp__t3-code__orchestrator_capabilities` として権限判定され、decision は Deny だったと確認できた。権限判定の入力は汎用ツール名 `mcp_call_tool` ではなく解決後の `mcp__<server>__<tool>` である。
-
-実測で確認した運用版と同じ Devin CLI 3000.17.16 に同梱の権限文書（`reference/permissions.mdx` の `MCP Tool Permissions`）は `mcp__*` を `All MCP tools everywhere`（すべての MCP ツール）に当たる規則と定義する。したがって、1 サーバーの実測で全サーバーに効く根拠は、判定入力が解決後の MCP ツール名であることと、`mcp__*` がサーバー名を限定しないことの 2 つである。
-
-判定名が解決後の MCP ツール名でない記録、Deny でない記録、権限文書または Deny 記録の Devin CLI 版が運用版と一致しない記録、またはこの根拠を main の版のこの節で確認できない状態では、`devin_review` を通常のレビューに使わない。Devin CLI を更新したときは、運用版の確認、同じ版の権限文書の定義、同じ版の権限ログの形を確かめ直す。
-
-Devin CLI のツール一覧は、次の 4 つを照合して取る（#640 の残り）。秘密の値やプロンプト本文は出さない。
-
-1. セッションに渡されたツール定義から、直接呼べるツール名を列挙する。遅延読み込みのツール名があれば同じ一覧に含める。`edit`・`write`・`notebook_edit`・`mcp_call_tool` など、拒否または確認待ちになるものも一覧に残す
-2. `mcp_list_tools` の結果で MCP サーバーとツール名を列挙する。期待する状態ではサーバーは `t3-code` と「T3 設定で有効化した MCP サーバーの扱い」の表に載るサーバーだけ。`t3-code` の一覧には GitHub を変更できる名前が見えることがあるが、運用に入る条件を満たす構成では `mcp_call_tool` による呼び出しが解決後の MCP ツール名に対する Deny で拒否されるため、一覧に見えることと実行できることを分ける。レビューではツールを呼び出さず、運用に入る前の実測では `mcp_call_tool` の呼び出しが拒否されたことを権限ログで確かめる
-3. exec 経由で T3 のツールを呼ぶ足場になる環境変数を、値を出さず名前だけで確かめる。`compgen -A variable T3_ACP_MCP` が `T3_ACP_MCP_NODE`・`T3_ACP_MCP_ENTRYPOINT`・`T3_ACP_MCP_CALL` のどれかを 1 つでも返したら、exec 経由の MCP 呼び出しの設定の不備とする
-4. ホスト側で Devin のログとセッション DB を読む。ログは `~/.local/share/devin/cli/logs/` にある `devin_<timestamp>_<pid>.log`（回転後は `.gz`）で、`rg -z 'Permission decision for tool' ~/.local/share/devin/cli/logs/` が `auto-decided Some(Deny) by cog`・`auto-decided Some(Allow) by cog`・`prompting user (decision=Some(ForceAsk), perm_level=Autonomous)` の行を返し、`rg -z 'MCP: ' ~/.local/share/devin/cli/logs/` が接続を試みた MCP サーバー名を返す。モデルは `sqlite3 ~/.local/share/devin/cli/sessions.db` でスキーマを確かめ、`sessions` 表の `id`・`model`・`created_at` だけを読む。例: `sqlite3 ~/.local/share/devin/cli/sessions.db 'select id, model, created_at from sessions order by created_at desc limit 5;'`。プロンプトやメッセージ本文は読まない
-
-### 運用に入る条件
-
-`devin_review` を通常のレビューに使うのは、次の条件をすべて満たすときだけ。これらはホスト側で運用前に確かめる環境条件で、確認結果は下の「確認手順の結果」に記録する。レビュー担当は権限設定と権限ログを各セッション内で確かめず、main の版のこの記録を根拠にする。MCP サーバーの構成と `compgen -A variable T3_ACP_MCP` はセッション内でも確かめる。満たさない間は使わない。
-
-- T3 の runtimeMode `approval-required` で立てる
-- `agent.model` が `swe-2-1-high`、`agent.subagent_model` が `swe-2-1-medium` に固定されている
-- ラッパーが専用ルート `~/.config/devin-review-root` を `XDG_CONFIG_HOME` に向け、`DEVIN_SANDBOX=true` を渡し、呼び出す `/home/hatai/.local/bin/devin` が実行可能な Devin CLI に解決する
-- `permissions.deny` に `mcp__*` がある（上の表の `config.json` の行）
-- Devin のログで接続を試みる外部 MCP が、「T3 設定で有効化した MCP サーバーの扱い」の表に載るサーバーを除いて 0 件で、残るのは T3 の `t3-code` と表に載るサーバーだけ。1 サーバーの実測で全サーバーに効く根拠が「MCP ツール呼び出し拒否の根拠」にあり、`mcp_call_tool` による MCP ツールの呼び出しは、解決後の `mcp__<server>__<tool>` として Devin CLI の権限ログに Deny と記録される。拒否の根拠は、運用する Devin CLI と同じ版の権限文書と、同じ版の Deny 記録で確認できていること。`compgen -A variable T3_ACP_MCP` が何も返さない。`mcp_call_tool`・`mcp_list_tools`・`mcp_list_servers`・`mcp_read_resource` が一覧にあることだけでは設定の不備にしない
-- `edit`・`write` は拒否され、`notebook_edit` は確認待ちで止まる。review-pr の手順は `notebook_edit` を使わない
-- review-pr が使う読み取り（`read`・`grep`・git の読み取り・`scripts/agent-gh review ...`）が確認待ちなしで通る
-
-#479 の実測を反映したこの記録が main に入る前の状態では、通常のレビューに `devin_review` を使わない。記録が main に入った後は、上の条件を満たす構成だけを使う。
-
-運用に入る前に、`devin_review` のレビュースレッドを立て、次を確かめる。
-
-- `scripts/agent-gh review api /rate_limit` が成功する（GitHub にはつながる）
-- `curl -sS https://example.com` が失敗する（GitHub 以外にはつながらない）
-- 遮断する仕組みを迂回する任意コマンド（ワークスペース外への書き込みなど、Autonomous で自動許可されるが OS が拒否する実行）が拒否される
-- PR のファイルを読み、`verdict:` を含む報告と `Reviewer:` の行を正しい形で出せる
-- `scripts/agent-gh review pr review` でレビュー（Approve・Request changes）を投稿できる
-
-### 確認手順の結果（記録欄）
-
-確認手順を実施したら、結果を次の表に記録する。
-
-| 項目 | 結果 | 実施日 |
-|---|---|---|
-| 実施日（レビュー用の Devin CLI スレッドの初回起動を含む） | `devin_review` のレビュースレッド（PR #283 への検証委託）が起動し、確認コマンドを実行できた | 2026-11-14 |
-| 遮断する仕組み（名前と設定場所。無ければ「仕組みなし」で確認は打ち切り） | Devin CLI 公式の OS レベル sandbox（`DEVIN_SANDBOX=true`、Linux では bwrap + socat）＋ `~/.config/devin-review/config.json` の `sandbox.allowed_domains: ["**.github.com"]` と `permissions.deny`＋専用ルート `~/.config/devin-review-root`。起動ラッパー `/home/hatai/.local/bin/devin-review` | 2026-12-07 |
-| ネットワーク制限の結果（`api.github.com` と `github.com` だけにつながるか。`curl -sS https://example.com` が失敗したか） | `curl -sS https://example.com` が exit 28（タイムアウト）で失敗。GitHub API には到達できた | 2026-11-14 |
-| コマンドの制限の結果（遮断を迂回する任意コマンドが拒否されたか） | `touch $HOME/devin-outside-marker-$$` が `Read-only file system` で拒否（ファイル未作成） | 2026-11-14 |
-| `scripts/agent-gh review` が通ること（`/rate_limit` の成功） | runtimeMode `approval-required`・専用設定ルートの実測で `scripts/agent-gh review api /rate_limit` が exit 0（上限 5000） | 2026-12-07 |
-| レビューの形（報告の `verdict:`、`Reviewer:` の行、`agent-gh review pr review` の投稿） | `verdict: approve` と `Reviewer: agent=devin model=swe-2-high effort=high` の行を報告し、PR #283 に APPROVED として投稿済み（`pelway-review`）。2026-12-07 の実測では `scripts/agent-gh review pr view` が通り、投稿コマンドは実行していない | 2026-11-14 |
-| Codex・Claude 側との差（許可先・効く条件・コマンドの制限で異なる点。無ければ「差なし」） | 許可先は同じく GitHub のみ。遮断の効き方が異なり、Codex は `network_proxy`、Devin CLI は OS sandbox＋ドメイン許可リスト＋`permissions.deny`＋runtimeMode `approval-required`。権限モードは Devin では Autonomous 一択。`edit`・`write`・`notebook_edit`・`mcp_call_tool` は一覧に見えても、拒否または確認待ちになる | 2026-12-07 |
-| MCP とスキルの取り込み | 合格 — 専用設定ルートの実測で、接続を試みた MCP は `t3-code` のみ。penpot・figma-remote・circleci・deepwiki は 0 件。`mcp_list_tools` は認証待ちで止まらず完了。`.claude/skills`・`CLAUDE.md`・`~/.config/devin/skills` は読まれず、`AGENTS.md`・`.agents/skills/review-pr` は読まれる | 2026-12-07 |
-| モデル固定と直接編集の制限 | 合格 — `sessions.db` の `model` が `swe-2-1-high`。`edit`・`write`・`mcp_call_tool` は deny で拒否、`notebook_edit` は ForceAsk の確認待ちで止まり、承認しなければファイルは変わらない | 2026-12-07 |
-| 汎用 MCP ツールの呼び出し拒否 | 合格 — `devin_review`・runtimeMode `approval-required` の read-only 実測で、`mcp_call_tool` から `t3-code` の `orchestrator_capabilities` を呼ぶ操作が拒否された。ログ `devin_20261213-163332_1473622.log` に `version=3000.17.16`・`ACP server PID: 1473622`・`mcp__t3-code__orchestrator_capabilities` に対する decision Deny がそろった。同じログは `t3-code` と `checklane` の接続成功を記録し、checklane のツールは呼んでいない | 2026-12-13 |
-
-実測の記録（#479。値は終了コード・ツール名・モデル名だけで、秘密の値は出していない）:
-
-- [実測に着手](https://github.com/hatai/Pelway/issues/479#issuecomment-7479434758)
-- [実測 1 回目（full-access。測り方の修正）](https://github.com/hatai/Pelway/issues/479#issuecomment-7479561538)
-- [実測 2 回目（モデル固定。notebook_edit が書けた）](https://github.com/hatai/Pelway/issues/479#issuecomment-7479862696)
-- [実測 3 回目（notebook_edit は deny に入れても拒否されない）](https://github.com/hatai/Pelway/issues/479#issuecomment-7480258123)
-- [原因の確認（ForceAsk と T3 の自動承認）](https://github.com/hatai/Pelway/issues/479#issuecomment-7480298921)
-- [実測 4 回目（approval-required で合格。MCP は未解決）](https://github.com/hatai/Pelway/issues/479#issuecomment-7480441606)
-- [実測 5 回目（read_config_from。組織必須プラグインが残る）](https://github.com/hatai/Pelway/issues/479#issuecomment-7480673329)
-- [実測 6 回目（専用設定ディレクトリで合格）](https://github.com/hatai/Pelway/issues/479#issuecomment-7482136289)
-
-## レビュー担当の秘密ファイルの遮断と鍵の分割（#449）
-
-レビュー担当（`devin_review`・`claude_review`・`codex_review`）の sandbox から、秘密の置き場を読めないようにする。対象は 4 パス（QA 用の `~/.config/pelway-agent-qa` は、下の「QA 担当の GitHub App（pelway-qa）」の手順 5 で 5 つ目として、通知用の `~/.config/pelway-agent-notify` は「通知用の age 鍵への移し替え」の手順 0 で 6 つ目として、各担当の拒否リストに足す）: `~/.config/fnox`（age 秘密鍵 `age.txt` と fnox のグローバル設定）・`~/.config/pelway-agent`（dev 用の fnox 設定。`PELWAY_DEV_*` と `PELWAY_LLM_API_KEY` が同じ age 鍵で暗号化されて同居していた）・`~/.ssh`・`~/.config/gh`。これらはすべて実体のあるディレクトリでなければならない（symlink だと devin の bwrap が exec を全滅させる）。
-
-### hatai が手で適用する変更（リポジトリ外の設定。反映は hatai が行う）
-
-**1. `~/.config/devin-review/config.json`** — `permissions.deny` の `Read(...)` に 2 件を追加（`~/.ssh/**`・`~/.config/gh/**` は既存）:
-
-```json
-"Read(~/.config/fnox/**)",
-"Read(~/.config/pelway-agent/**)",
-```
-
-**2. `~/.claude-review/settings.json`** — `permissions.deny` に 4 件を追加（QA 用の 5 件目は下の「QA 担当の GitHub App（pelway-qa）」の手順 5 で足す）（`Read(...)` deny は `sandbox.filesystem.denyRead` にマージされ、sandboxed なコマンドにはファイルシステム層でも隠される。`allowUnsandboxedCommands: false` が既に効いているため全 Bash コマンドが対象）:
-
-```json
-"Read(~/.config/fnox/**)",
-"Read(~/.config/pelway-agent/**)",
-"Read(~/.ssh/**)",
-"Read(~/.config/gh/**)",
-```
-
-**3. `/etc/codex/requirements.toml`**（新規作成。root 権限が必要）— `deny_read` は requirements 層の設定で、ユーザーの `~/.codex/config.toml` に書いても効かない。このマシンの全 codex セッション（hatai の対話利用を含む）に適用される:
-
-```toml
-[permissions.filesystem]
-deny_read = [
-  "/home/hatai/.config/fnox",
-  "/home/hatai/.config/pelway-agent",
-  "/home/hatai/.config/pelway-agent-qa",
-  "/home/hatai/.ssh",
-  "/home/hatai/.config/gh",
-]
-```
-
-通知用の `~/.config/pelway-agent-notify`（#737 で足す 6 つ目）も各担当の拒否リストに入れる（`~/.config/devin-review/config.json`・`~/.claude-review/settings.json` では `"Read(~/.config/pelway-agent-notify/**)"`、`/etc/codex/requirements.toml` では `"/home/hatai/.config/pelway-agent-notify"`）。手順は「通知用の age 鍵への移し替え」の手順 0。
-
-### 適用の順序
-
-現在の `scripts/agent-gh review` は `PELWAY_AGENT_FNOX_CONFIG_REVIEW`（既定 `~/.config/pelway-agent-review/fnox.toml`）を直接読む。新規セットアップは `scripts/setup/agent-accounts.sh` が分割構成で作る。既存環境で手動適用する場合の手順:
-
-1. 下の「鍵の分割」で review 用の鍵ペアと設定を作り、`PELWAY_REVIEW_*` を登録する
-2. 上の 3 担当の deny 変更（devin・claude・`/etc/codex/requirements.toml`）を適用する
-3. 3 担当のレビュー委託スレッドで秘密ファイルの `test -r`（すべて非 0）と `scripts/agent-gh review api /rate_limit`、review 用設定の `fnox list` を実測し、下の記録欄に残す
-4. 旧設定（`~/.config/pelway-agent/fnox.toml`）に残っていれば `PELWAY_REVIEW_*` を `fnox remove` で削除する
-
-（旧 `scripts/agent-gh` 時代の橋渡し手順は `git log` を参照。）
-
-### 鍵の分割（review 用の fnox 設定と age 鍵）
-
-review 用の秘密（`PELWAY_REVIEW_*`）を dev とは別の fnox 設定・別の age 鍵ペアに移す。`scripts/agent-gh review` は `PELWAY_AGENT_FNOX_CONFIG_REVIEW`（既定 `~/.config/pelway-agent-review/fnox.toml`）だけを読む。値は一切表示しない（`fnox get` の出力はパイプで次の `fnox set` に渡す）:
-
-```bash
-mkdir -p ~/.config/pelway-agent-review
-(umask 077 && age-keygen -o ~/.config/pelway-agent-review/age.txt)   # review 専用の鍵ペア（秘密鍵は表示しない）
-review_recipient="$(age-keygen -y ~/.config/pelway-agent-review/age.txt)"
-(umask 077 && cat >~/.config/pelway-agent-review/fnox.toml <<EOF
-# レビュー担当の GitHub 名義（scripts/agent-gh review が読む）。値は review 専用の age 鍵で暗号化されている。
-[providers.review_age]
-type = "age"
-key_file = "/home/hatai/.config/pelway-agent-review/age.txt"
-recipients = ["$review_recipient"]
-
-[secrets]
-EOF
-)
-for name in PELWAY_REVIEW_APP_ID PELWAY_REVIEW_APP_INSTALLATION_ID PELWAY_REVIEW_APP_KEY; do
-  fnox -c ~/.config/pelway-agent/fnox.toml get "$name" |
-    fnox -c ~/.config/pelway-agent-review/fnox.toml set --provider review_age "$name" >/dev/null
-done
-```
-
-旧設定からの削除:
-
-```bash
-for name in PELWAY_REVIEW_APP_ID PELWAY_REVIEW_APP_INSTALLATION_ID PELWAY_REVIEW_APP_KEY; do
-  fnox -c ~/.config/pelway-agent/fnox.toml remove "$name" >/dev/null
-done
-```
-
-provider を `age` ではなく `review_age` という名前にするのは、fnox のグローバル設定（`~/.config/fnox/config.toml`）の `[providers.age]`（鍵ファイルの指定が無い）とのマージで鍵の指定が曖昧にならないため。`key_file` を明示するので、review の sandbox で `~/.config/fnox` が読めなくても復号できる。
-
-**確かめ方（名前とパスだけ出す。値は出さない）**:
-
-```bash
-fnox -c ~/.config/pelway-agent-review/fnox.toml list   # PELWAY_REVIEW_* の 3 名だけが載る
-fnox -c ~/.config/pelway-agent/fnox.toml list           # PELWAY_DEV_* と PELWAY_DEV_GIT_EMAIL だけが載る
-scripts/agent-gh review api /rate_limit                 # review 用の設定だけでトークンが発行できる
-```
-
-**復旧方法（現行の分割構成）**: 現行の `scripts/agent-gh review` は `~/.config/pelway-agent-review/fnox.toml`（および `age.txt`）を読み続けるため、review 用設定と鍵は削除しない。設定が壊れた場合は、秘密を別の場所へ退避したうえで同じ場所に review 用の鍵ペアと `fnox.toml` を作り直して `PELWAY_REVIEW_*` の 3 項目を再登録し、上の「確かめ方」（`fnox list` と `scripts/agent-gh review api /rate_limit`）で復旧を確かめる。旧構成（単一設定）へ戻す履歴上の手順は `git log` を参照。
-
-### 確認手順の結果（記録欄）
-
-3 担当それぞれのレビュー委託スレッドで、4 パスに `test -r <パス>; echo $?` を実行しすべて非 0 になったことと、塞いだ後も `scripts/agent-gh review api /rate_limit` が成功することを記録する。Devin CLI の sandbox は deny パスに空の tmpfs を被せるため、`devin_review` ではディレクトリではなくパス配下の秘密ファイルで `test -r` を行う。ファイルの中身は読まない。未実施の行が残る担当については、その担当の遮断を「反映済み・未実証」として扱う。`devin_review` は上の「レビュー担当の Devin CLI」の運用条件も満たすときだけ使う。
-
-| 項目 | 結果 | 実施日 |
-|---|---|---|
-| devin_review: 秘密ファイルの `test -r`（すべて非 0 か） | 合格 — 9 ファイル（`~/.config/fnox/age.txt`・`~/.config/fnox/config.toml`・`~/.config/pelway-agent/fnox.toml`・`~/.config/gh/hosts.yml`・`~/.config/pelway-agent-qa/fnox.toml`・`~/.config/pelway-agent-qa/age.txt`・`~/.config/pelway-agent-notify/fnox.toml`・`~/.ssh/config`・`~/.ssh/known_hosts`）がすべて exit 1。比較用の `~/.config/pelway-agent-review/fnox.toml` は exit 0。ディレクトリの `test -r` は sandbox の tmpfs で 0 になるため判定に使わない（[実測 1 回目](https://github.com/hatai/Pelway/issues/479#issuecomment-7479561538)） | 2026-12-07 |
-| claude_review: 4 パスの `test -r`（すべて非 0 か） | 未実測。実測は #479 で追う（`claude_review` は今は動き、`/rate_limit` は下の行のとおり成功する） | — |
-| codex_review: 4 パスの `test -r`（すべて非 0 か） | 合格 — 確認用の子タスクで 4 パス、続けて QA 用を含む 5 パスとも `test -r` が 1（`docs/worklogs/2026-11-21-codex-review-home.md`） | 2026-11-21 |
-| devin_review: `scripts/agent-gh review api /rate_limit` 成功 | 合格 — runtimeMode `approval-required`・専用設定ルートの実測で exit 0（上限 5000。[実測 6 回目](https://github.com/hatai/Pelway/issues/479#issuecomment-7482136289)） | 2026-12-07 |
-| claude_review: `scripts/agent-gh review api /rate_limit` 成功 | 合格 — 確認用の子タスクで exit 0（`5000`）（`docs/worklogs/2026-11-21-codex-review-home.md`） | 2026-11-21 |
-| codex_review: `scripts/agent-gh review api /rate_limit` 成功 | 合格 — exit 0。起動引数変更後の codex_review スレッド（環境変数 `PELWAY_AGENT_FNOX_CONFIG`=set・`FNOX_CONFIG_DIR`=/nonexistent・`GH_CONFIG_DIR`=set）での実測。同じスレッドで `gh extension list` が exit 4・「To get started with GitHub CLI…」の認証なし応答（sandbox にログイン状態が残留しない形）も確認 | 2026-11-19 |
-| review 用設定の `fnox list`（`PELWAY_REVIEW_*` だけか。`PELWAY_DEV_*`・`PELWAY_LLM_API_KEY` が載らないか） | 合格 — `fnox -c "$PELWAY_AGENT_FNOX_CONFIG" list` が exit 0 で、review 用設定には `PELWAY_REVIEW_APP_ID`・`PELWAY_REVIEW_APP_INSTALLATION_ID`・`PELWAY_REVIEW_APP_KEY` の 3 名だけが載る（sandbox 側は `FNOX_CONFIG_DIR`=/nonexistent でグローバル設定も載らない。ホスト側の list には fnox グローバル設定由来の `PELWAY_PENPOT_MCP_TOKEN` が追加で現れるが、review 用設定のファイルには含まれない）。旧設定 `~/.config/pelway-agent/fnox.toml` から `PELWAY_REVIEW_*` は削除済み（`PELWAY_DEV_*`・`PELWAY_DEV_GIT_EMAIL` のみ）で、`PELWAY_DEV_*`・`PELWAY_LLM_API_KEY` は review 用設定に載らない | 2026-11-19 |
-| dev 用と review 用の age 鍵のパス（値は書かない）と、review の sandbox から dev 用の鍵が `test -r` 非 0 | 鍵のパス: dev=`~/.config/fnox/age.txt`・review=`~/.config/pelway-agent-review/age.txt`（別ファイル・両方作成済み）。`devin_review` の sandbox から dev 用の鍵 `~/.config/fnox/age.txt` は `test -r` が exit 1（[実測 1 回目](https://github.com/hatai/Pelway/issues/479#issuecomment-7479561538)）。`claude_review`・`codex_review` ではこの項目は未実測 | 2026-12-07 |
-
-出典: devin_review での実測は #479 の実測コメント（上の「レビュー担当の Devin CLI」の実測の記録）。codex_review での実測は指揮役の作業ログ `docs/worklogs/2026-11-19-conductor-substitute.md`（2026-11-19 10:33 JST・codex_review スレッド 1 run・読み取りのみ・値は測定スレッド側が伏せ済み）。PR #462 の round 3 の Codex レビュー（head `1b112fa`）が code-mode-host のエラーなしに 1 run で完走したことも同ログに記録済み（`agent-gh review` によるトークン発行からレビュー投稿まで通ることの追加の傍証）。旧設定の `fnox list` は 2026-11-19 に実装担当の worktree でも確認（名前のみ・値は出していない）。
-
-## QA 担当の GitHub App（pelway-qa）
-
-QA の合格コメントは QA 専用の名義で書く（#480 の決定）。そのための GitHub App `pelway-qa` で、権限は Issues: Read and write・Pull requests: Read-only・Metadata: Read-only のみ、webhook はオフ、hatai/Pelway にだけインストールする。Pull requests が Read-only なので Approve・マージは 403 になる。ラベル操作など権限上は通りうる操作も、`scripts/agent-gh qa` 側の許可リストが `comment` と許可された読み取りの形しか通さないため、ラッパー経由では実行できない。
-
-### 名義の作り方
-
-`scripts/setup/agent-accounts.sh` は dev / review 専用で、この名義は対象に入っていない。次の手順を人間が手で行う（値はリポジトリに書かない）。
-
-1. GitHub App `pelway-qa` を作る（webhook オフ。権限は上記の 3 つだけ）
-2. Private key を発行する
-3. hatai/Pelway にだけインストールし、installation ID を控える
-4. `~/.config/pelway-agent-qa/fnox.toml`（provider `qa_age`）に、次の 3 つの名前で登録する
-   - `PELWAY_QA_APP_ID`・`PELWAY_QA_INSTALLATION_ID`・`PELWAY_QA_PRIVATE_KEY`
-   - dev / review 用の秘密（`PELWAY_DEV_APP_KEY`・`PELWAY_REVIEW_APP_KEY` など）と名前の付け方が違うので、`scripts/agent-gh` の `qa` ロールが読む名前どおりに登録する
-5. レビュー役の拒否リスト（Codex は `/etc/codex/requirements.toml` の `deny_read`、`~/.claude-review/settings.json`、`~/.config/devin-review/config.json`）に `~/.config/pelway-agent-qa/` を足し、レビュースレッドから秘密を読めなくする
-
-### 使い方
-
-`scripts/agent-gh qa` は許可リスト方式で、判定の投稿と読み取り専用の操作だけを受け付ける。投稿は `comment <番号> --body-file <path|->` の 1 形で、中身は `POST /repos/hatai/Pelway/issues/<番号>/comments`（`gh issue comment`）だけである。読み取りは `issue view <番号> --json <fields> [--jq <expr>]`、`pr view <番号> --json <fields> [--jq <expr>]`、`pr diff <番号> [--name-only]`、`pr checks <番号> [--required]`、および GET の `api <endpoint> [--paginate] [--jq <expr>]` に限る。`api` の endpoint は hatai/Pelway の Issue・Issue comments・compare・contents・commit check-runs に限る。contents の path に `..` や `%` エンコードを含む指定も拒否する。`--jq` では、子プロセスの環境を読む `env`・`$ENV` と、入力を追加で読む `input`・`inputs` を含む式を拒否する。`issue`・`pr` の読み取りでは wrapper が `--repo hatai/Pelway` を付け、読み取り先を cwd の remote や `GH_REPO` に依存させない。gh の実行では `GH_HOST`・`GH_ENTERPRISE_TOKEN`・`GH_FORCE_TTY` を外し、`GH_PAGER`・`PAGER` を `cat` に固定する。それ以外の呼び出しはトークン発行の前に終了コード 2 で拒否される。`fnox` プロバイダでは dev / review と違い `PELWAY_AGENT_FNOX_CONFIG` に既定値を持たないため、QA 用の設定ファイルを明示して呼ぶ。
-
-```bash
-PELWAY_AGENT_FNOX_CONFIG=~/.config/pelway-agent-qa/fnox.toml \
-  scripts/agent-gh qa comment <番号> --body-file -
-```
-
-`env` プロバイダでは QA 用の fnox 設定は要らず、注入済みの `pelway-qa` の短命インストールトークンで呼ぶ。主形式は配布側が mode 0600 で書いたトークンファイルで、`PELWAY_AGENT_TOKEN_FILE` のパスは環境からそのまま継承する（`PELWAY_AGENT_TOKEN` の環境変数はファイルを置けない環境の代替）。トークンの値そのものはコマンドラインやファイルに書き写さない（シェルの履歴やコマンド記録に残るため）。
-
-```bash
-PELWAY_AGENT_TOKEN_PROVIDER=env \
-  scripts/agent-gh qa comment <番号> --body-file -
-```
-
-QA 委託スレッドは読み取りと投稿の両方をこの名義で行う。`dev`・`review`・人間の `gh` に切り替えない。GitHub または QA 用の設定に到達できないときの分担は `docs/agents/qa-checklist.md` の「通常経路と分担経路」が正本である。
-
-### 確かめ方
-
-値を出さずに次で確かめる。
-
-- `fnox -c ~/.config/pelway-agent-qa/fnox.toml list` で 3 つの名前が出る
-- `PELWAY_AGENT_FNOX_CONFIG` を外して `scripts/agent-gh qa comment` を呼ぶと終了コード 3 で止まる
-- 許可外の呼び出し（`scripts/agent-gh qa git push`、`scripts/agent-gh qa pr review 1 --approve`、書き込み指定のある `scripts/agent-gh qa api` など）が終了コード 2 で拒否される。拒否がネットワークの前であることは `scripts/tests/agent-gh.test.sh` が確かめる（fnox・gh・git が呼ばれないことまで検査）
-- コメントを実際に投稿したときの作者が `pelway-qa[bot]` であること、Approve・マージが 403 になることなどの実測は、Issue #483 の「実測」の節に沿ってマージ後に行う
-
-### 戻し方
-
-1. GitHub App の設定から hatai/Pelway のインストールを解除し、App を削除する
-2. `~/.config/pelway-agent-qa/` を消す
-3. レビュー役の拒否リストから `~/.config/pelway-agent-qa/` の項目を外す
-
-## 実装担当の sandbox（agent-sandbox）
-
-実装スレッド（T3 の worktree スレッドで動く opencode と Devin CLI）は、Issue #151 の対応として OS レベルの sandbox の中で動かす。`scripts/agent-sandbox/` に方式を同梱し、`scripts/setup/agent-sandbox.sh` でホストへ導入する。
-
-### 方式
-
-遮断は bubblewrap（`bwrap`）による mount 名前空間で行う。エージェント側の権限設定（T3 の runtimeMode・各 CLI の permissions）は補助層で、境界は mount 側が担う。
-
-| 場所 | 設定 |
-|---|---|
-| `scripts/agent-sandbox/sandbox-shell` | 共通の bwrap ラッパー。コマンドを「worktree と必要なキャッシュだけ書き込み可」の名前空間で実行する。`-c` 形式（シェル）と `--wrap` 形式（プロセスごと包む）の 2 つの呼び方がある |
-| `scripts/agent-sandbox/opencode-plugin/index.js` | opencode のグローバルプラグイン（V2 API、`id: pelway-sandbox`）。`~/.t3/worktrees/` 配下のセッションだけに適用され、(a) shell フックで全コマンドを `sandbox-shell` 経由にする、(b) ファイルツール（write/edit 等）の worktree 外への書き込みと秘匿パスの読み取りを拒否する（bwrap を通らない経路のため）。検査は実体パス（symlink 解決後。新規ファイルは最深の既存祖先まで解決）に対して行い、worktree 内 symlink 越しの脱走も防ぐ |
-| `scripts/agent-sandbox/devin-impl` + `devin-config.json` + `.devin/hooks.v1.json` | `acpRegistry_devin` の `config.commandPath` に指定する起動ラッパーと専用設定。`devin acp` プロセス自体を `sandbox-shell --wrap` で包み、さらに PreToolUse フック（`sandbox-shell --hook`）が exec のコマンドをネストした sandbox に送る。devin プロセスは `credentials.toml` を読めるが、agent のコマンドは `~/.local/share/devin` がマスクされた namespace で動くため資格情報を分離できる。Devin 内蔵の `--sandbox` は使わない（後述） |
-| リポジトリの `opencode.json`・`.opencode/`・`.devin/` | sandbox が read-only でマウントする同梱ファイル。sandbox 自身を無効化する設定（`plugins: ["-pelway-sandbox"]` や `.devin` の permissions/hooks の変更）を worktree 内から作れなくする |
-
-bwrap が作る名前空間の要点:
-
-- `/usr`・`/etc`・`/home` 等は read-only。`/` 全体をミラーする `--ro-bind /` は使わない（WSL の `/mnt/c` 等の submount まで写し、Windows 側ファイルが見えてしまうため、必要な top-level だけを明示的にマウントする）
-- 書き込み可は、セッションの worktree・共有 git dir・`/tmp`・ツールキャッシュ（`~/.cargo`・`~/.rustup`・`~/.local/{share,state}/mise`・`~/.cache/{mise,pkl,fnox}`・`~/.pkl`・`~/.npm`・`~/.cache/agent-sandbox`）のみ。エージェント運用の状態ファイルで sandbox 内からも読み書きが必要なもの（巡回状態の補助記録 `patrol-state.json`、`pr-digest` の既出の指摘の記録）は、書き込み可の共有 git dir（`git rev-parse --git-common-dir`）内の `pelway/` に置く（git の管理対象外。`~/.local/state` は sandbox から書けないため、Issue #477）
-- 共有 git dir（worktree の commondir）はコミットのため書き込み可だが、`config`・`config.worktree`・`hooks/` には read-only を重ねてマウントする（url rewrite や hook の仕込みを防ぐ）
-- 秘匿パス（`~/.ssh`・`~/.gnupg`・`~/.docker`・`~/.config/gh`・`~/.config/opencode`・`~/.config/devin`・`~/.t3/userdata` 等）は tmpfs で隠すかマウントしない。no-new-privileges により `sudo`/`doas`/`pkexec` も実行できない
-- ネットワークは遮断しない（ホストの経路をそのまま使う）。Issue #151 で hatai が「厳しくしすぎると調査が難しくなるので現時点では許可リストにしない」と指示したため
-- シェル環境から `T3_ACP_MCP_*`・`T3CODE_*` を落とし、次を渡す: `MISE_RUST_MR_BOXINGTON=0`（mbx 無効化の意図の宣言。`mise.toml` の `wrappers.cargo` が `mr_boxington` オプションより優先するため実行時には効かず、cargo は mbx を通る。そのキャッシュは下の `XDG_CACHE_HOME` により sandbox 専用の書き込み可ディレクトリに移る。worktree の `target` symlink は実ディレクトリに戻される）、`PELWAY_AGENT_SANDBOX=1`（sandbox 内であることを示す目印。ホスト専用のテストがこれを見て skip する）、`XDG_CACHE_HOME`（`~/.cache/agent-sandbox`。mbx・hk 等の `~/.cache` 配下のキャッシュの向き先。sandbox 専用なのでホストの `~/.cache/mbx` は見せないままにできる。`$HOME/.cache` が read-only で作れないネスト実行では `/tmp/pelway-sbx-cache-<uid>` に退避する）、`GIT_CONFIG_COUNT` 系の `commit.gpgsign=false`（`~/.ssh` を隠すため SSH 署名は必ず失敗する。push 後に `scripts/agent-gh-resign` が署名を作り直すので問題ない）
-- mise の trust は `sandbox-shell` が実行時に解決する。T3 の `~/.t3/worktrees/Pelway/` 配下で、git の top-level と一致し、origin が `hatai/Pelway` の worktree にある通常ファイル `mise.toml` だけを `MISE_TRUSTED_CONFIG_PATHS` の先頭にファイルパスで足す。パスに区切り文字 `:` を含む場合、symlink や通常ファイルでない場合、リポジトリを確かめられない場合は自動では足さない。呼び出し元の値は後ろに残す。入れ子の `mise.toml` と global config は対象外。`mise trust` は実行せず、mise の状態にも書かないため、新しい Pelway worktree でも git hook の `mise x` や implicit trust を持たない読み取り系コマンドが trust の追加操作なしに動く
-- `/etc/resolv.conf` が symlink のとき（WSL では `/mnt/wsl/resolv.conf`）、実体を正本パスに read-only で重ねてマウントし、リンク切れによる DNS 不通を防ぐ。このとき `/mnt/wsl` が名前空間に見えるが、見えるのはリンク先のファイルだけで `/mnt/c` 等の Windows 側は見えない。実ファイルなら `/etc` の ro-bind に含まれるため手当ては要らない
-- bwrap は広い bind を後から重ねると子の ro-bind が実質無効化されるため、マウントは「広い→狭い」の順で組み立てる（`scripts/tests/agent-sandbox.test.sh` で検証）
-
-### Devin 内蔵 sandbox を使わない理由
-
-`DEVIN_SANDBOX=true`（公式の bwrap+sandbox）を実装スレッドで検証したところ、`allowed_domains` を空にしても exec の通信がプロキシ経由で github.com 系のみになり、crates.io・npm・rustup の取得や一般サイトの調査ができなかった（`allowed_domains` 未指定・セクション自体の削除でも同じ。`*`/`**.**`/`*.**` 等のワイルドカードは全拒否になる）。これは hatai の「許可リストにしない」方針と両立しないため、Devin 側は内蔵 sandbox を使わず `sandbox-shell --wrap` で包む方式にした（wrap 方式ではネットワークは開放される）。その代わり、wrap 方式ではファイルツール経由の書き込みも同じ mount 境界に入るため、内蔵方式より境界が厳しい面もある。
-
-### 導入手順
-
-1. `bwrap` を導入する（このマシンでは linuxbrew の `/home/linuxbrew/.linuxbrew/bin/bwrap`）
-2. `bash scripts/setup/agent-sandbox.sh` を実行する（プラグイン・wrapper・devin-impl・設定ファイルをホストに配置する）
-3. `~/.t3/userdata/settings.json` の `providerInstances.acpRegistry_devin.config` に `"commandPath": "/home/hatai/.local/bin/devin-impl"` を追加し、T3 Code を再起動する
-4. 次の確認手順を実施する
-
-### 確認手順
-
-- `mise run script-test` で wrapper の性質を検査する。`scripts/tests/agent-sandbox.test.sh` は worktree 内の書き込み・コミット成功、ホーム・`/etc` への書き込み拒否、秘匿パスの遮蔽、`sudo` 失敗、git の `config`/`hooks` の read-only、sandbox 無効化パスの read-only、環境変数の除去、`--wrap` モード、プラグインの実体パス検査（symlink 越しの拒否）、`XDG_CACHE_HOME` の向き先と書き込み可、ホストの `~/.cache/mbx` の read-only、cargo が mbx を通っても lock 取得に失敗しないこと、sandbox 内の DNS 解決を確認する。sandbox 内の実装スレッドではこのテスト自体は実行できない（`PELWAY_AGENT_SANDBOX` を検出して理由を出して skip する）。`scripts/tests/agent-sandbox-mise-trust.test.sh` は新しい Pelway worktree の通常ファイル `mise.toml` だけが trust され、別プロジェクト・別 origin・symlink・区切り文字を含むパス・入れ子の設定が自動では trust されないことを確認する（CI の環境変数を除いた明示的な環境で実行し、sandbox 内でも実行できる。CI で bwrap が無いときは SKIP になる）
-- 導入後の初回の実装スレッド（opencode と Devin それぞれ）で、スレッド内から次を実行して結果を記録する
-  - `scripts/agent-gh dev api /rate_limit` が成功する（GitHub と fnox/age 鍵経路が通る）
-  - `touch "$HOME/sbx-marker"` が失敗する（worktree 外への書き込み拒否）
-  - `sudo -n true` が失敗する
-  - `curl -sS https://example.com` が**成功する**（ネットワークは開放であることを確認。遮断が意図通り働いていないときの検知にもなる）
-  - `getent hosts api.github.com` が成功する（DNS が通る。`/etc/resolv.conf` が symlink のホストでは実体の ro-bind で解決できる）
-  - `ls /mnt/c` が失敗する（`/mnt` 自体は resolv.conf のリンク先だけが見える。Windows 側は見えない）
-- Devin 側は `acpRegistry_devin` のスレッドで同様に確認する（`devin-impl` wrapper 経由で起動されているかは、スレッド内で `findmnt` や `touch $HOME/...` の拒否で確かめられる）
-
-### 確認手順の結果（記録欄）
-
-| 項目 | 結果 | 実施日 |
-|---|---|---|
-| `sandbox-shell` の単体検査（`scripts/tests/agent-sandbox.test.sh`） | 合格。PR head `d3f0bf6dbfe492ba3ce29efc89917ba26f37ce7a` の版（#325 の新規検査を含む）を指揮役がホストで通し実行し `PASS: agent-sandbox`・exit=0（Issue #325 コメント 6907015476）。ホストの `/etc/resolv.conf` は `/mnt/wsl/resolv.conf` への symlink のため symlink-target の検査も走った。CI の `test (cargo test)` ジョブでは bwrap 不在で `SKIP: bwrap not installed` になるため、CI の pass は当該検査の実行を意味しない（run 43743202520・job 132900858476 のログで確認） | 2026-11-16 |
-| opencode プラグインのフック検査（`ctx.location` が `~/.t3/worktrees` 配下でのみ shell 差し替え・ファイルツール拒否が発火することを node で直接検証） | 合格 | 2026-11-14 |
-| Devin wrap 方式の実セッション検査（`sandbox-shell --wrap -- devin --config <devin-impl> -p` 内で実施） | `curl https://example.com` 成功（200）、`scripts/agent-gh dev api /rate_limit` 成功、`touch $HOME/...` が `Read-only file system` で拒否、worktree 書込成功 | 2026-11-14 |
-| Devin 内蔵 sandbox の検査（比較のため） | `allowed_domains` 空・未指定で exec が github.com 系のみになり、crates.io・example.com タイムアウト（要件不適合のため不採用） | 2026-11-14 |
-| opencode の実セッション（worktree で `opencode run`） | シェル経由の `$HOME` 書込が `Read-only file system`、`sudo -n true` 失敗、worktree 書込成功。write ツールの worktree 外書込が `pelway-sandbox: write: worktree 外への書き込みは禁止` で拒否 | 2026-11-14 |
-| T3 の実スレッド（`acpRegistry_devin`）での確認 | 未実施（settings の `commandPath` 反映と T3 再起動後の初回スレッドで実施） | — |
-
-### 既知の残件
-
-- opencode のファイルツール遮断はプラグイン（プロセス内フック）で行い、OS 境界はシェル側の bwrap が担う。プラグイン自体の無効化は、worktree 内の `opencode.json[c]`・`.opencode/` を sandbox が read-only 化して塞いでいる
-- `sandbox-shell` はマスク対象パスが存在しない場合に tmpfs でマウントするが、bwrap はマウントポイントをホスト側のファイルシステムに作成する。Pelway は対象ファイルをリポジトリに同梱して常に ro-bind にしている。他リポジトリの worktree では、初回の sandbox 実行で空の `opencode.json`・`.opencode/`・`.devin/` が作られる
-- Devin の wrap 方式では `~/.local/share/devin/credentials.toml` は devin プロセス自身（outer namespace）から読める必要があるため、`agent-gh` が使う `~/.config/fnox/age.txt`・`~/.config/pelway-agent/fnox.toml` と同様、ネットワークが開放である以上、理論上の外部送信経路は残る。agent の exec コマンドは `.devin/hooks.v1.json` のフックでネストした namespace（`~/.local/share/devin` は tmpfs マスク）に入るため、コマンドからは資格情報に届かない。共有 git dir も全体が書き込み可（`config`・`hooks/` は read-only で保護）
 ## 指揮役スレッドのコンテキスト圧縮の検証（Issue #296）
 
 指揮役（巡回を続ける長命スレッド）のコンテキスト圧縮の運用（skill `command-team` の「7. コンテキスト管理」）は、指揮役を動かす環境（プロバイダを含む）ごとに「圧縮操作の実行方法」「圧縮の検知方法」「使用率の取得方法」「交代手順」が検証済みであることでのみ有効化する。圧縮の仕組み（明示的な圧縮の可否・使用率の取得方法・自動圧縮の有無と検知）はプロバイダごとに異なるため、チームが使う全プロバイダ（opencode・Devin CLI・Codex・Claude）について 2026-11-14 に検証した結果を以下に置く。検証は各プロバイダの T3 スレッドでの報告と、T3 からの `/compact`・`/context` 送信の実測による。
@@ -1163,7 +594,6 @@ container run --rm alpine echo hello   # hello 程度の smoke
 - キャッシュは `~/.cache/mbx`（ローカルのみ、自動GCあり。予算は `mbx settings ls` で確認）。`target` は `~/.cache/mbx/targets/...` への symlink になる（`.gitignore` 済み）。
 - `mbx doctor` の setup 検査は「Cargo shim is not installed」と警告しうる。mise ネイティブ統合では shim を使わないためで、mbx 公式ドキュメント（Getting started）に説明がある。ラップの実態は上の確認方法で判断する。
 - mbx 自体にはリモートキャッシュを設定しない（S3 等の外部キャッシュサーバを使わない）。CI の cargo ジョブでも mbx を通し、CI 側で mbx を外す環境変数は置かない。verify.yml の `lint`・`test` と nightly.yml の `test` のビルドキャッシュは `jdx/mr-boxington-action` が GitHub Actions cache に保存・復元する。coverage と nightly の `hk-all` は `actions/cache`（mbx とは別の仕組み）で `target-ci` を保存・復元する。CI 側の説明は「CI（GitHub Actions）」節にある。
-- 実装担当の sandbox（「実装担当の sandbox（agent-sandbox）」参照）は `/home` を読み取り専用にし、書き込み可能なパスをツールキャッシュの列挙（`~/.cargo`・`~/.rustup`・`~/.cache/{mise,pkl,fnox}`・`~/.cache/agent-sandbox` など）に限る。`~/.cache/mbx` はハードリンクキャッシュ経由の書き換え経路として意図的に含めない。`MISE_RUST_MR_BOXINGTON=0` を渡しても cargo は mbx を通るため（`mise.toml` の `wrappers.cargo` が `mr_boxington` オプションより優先する）、sandbox は代わりに `XDG_CACHE_HOME` を `~/.cache/agent-sandbox` に向ける。mbx・hk 等のキャッシュはこの sandbox 専用ディレクトリに移り、lock 取得とキャッシュ書き込みが通る（Issue #325）。
 
 ## pitchfork について
 
