@@ -42,5 +42,16 @@ minimumReleaseAgeExcludes = [
 # 日本語の説明を含む行が多いので、折り返しの幅を広げる。
 printWidth = 120
 
+# packages/ui の依存の向き（ADR 0014）。import() と require も見るため、no-restricted-imports ではなくセレクタで書く。
+[[lint.overrides]]
+files = ["packages/ui/src/**"]
+excludeFiles = ["**/*.test.ts", "**/*.test.tsx"]
+[lint.overrides.rules]
+"no-restricted-syntax" = [
+  "error",
+  { selector = ":matches(ImportDeclaration, ExportNamedDeclaration[source], ExportAllDeclaration, ImportExpression, TSImportType, TSExternalModuleReference, CallExpression[callee.name='require']):not(:has(> Literal[value=/^(\\.\\/(?!.*\\.\\.)|octane(\\/|$)|@pelway\\/(i18n|tokens|ui)$)/]))", message = "packages/ui が import できるのは octane・@pelway/i18n・@pelway/tokens と、./ か @pelway/ui で読む src の中だけ（ADR 0014）" },
+  { selector = ":matches(Identifier[name='__OCTANE_ELECTRON__'], Literal[value='__OCTANE_ELECTRON__'], TemplateElement[value.raw='__OCTANE_ELECTRON__'])", message = "packages/ui は preload の橋を読まず、props と callback で受ける（ADR 0014）" },
+]
+
 [test]
 preload = ["./test/happy-dom.ts", "./test/octane-plugin.ts"]
