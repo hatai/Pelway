@@ -96,9 +96,8 @@ check runbook_delegate docs/agents/grokbot-runbook.md \
   '必要な実行'
 
 check spec_delegate docs/superpowers/specs/agent-team.md \
-  'docs/dev-environment.md' \
-  '開始時に設定チェック' \
-  '有効な Approve'
+  'レビューは PR の作成者が委託する' \
+  '指摘とその分類を PR のコメントで残す'
 
 # 無効記録（review-exceptions.md）・details・QA 委託記録・dev-environment の基準アンカー
 check review_exceptions .agents/skills/implement-issue/review-exceptions.md \

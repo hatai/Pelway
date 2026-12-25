@@ -19,28 +19,26 @@ check() {
 }
 
 check agents_hard_rule AGENTS.md \
-  'Agents acting in AI dev team roles' \
-  'fleet role identities' \
-  'human collaborators use their own GitHub accounts' \
-  'External sandboxes or external agents' \
-  'Silent fallback to a personal token remains forbidden'
+  'use the plain `gh` and `git`' \
+  'run without a dedicated sandbox' \
+  'Neither a bot approval nor a QA result for the same SHA is a merge condition' \
+  'the rules in this section win wherever a skill or another doc still disagrees with them'
+check agents_external_input AGENTS.md \
+  'is given to an agent only after a person with write access has read and accepted it' \
+  'No automated check enforces this'
+check agents_merge_and_stop AGENTS.md \
+  'may submit the PR with `/trunk merge`' \
+  'Neither the changed paths nor the number of reviews reserves a merge for hatai' \
+  '**Always stop** for these three' \
+  'leave a warning and continue'
+check agents_hatai_decision AGENTS.md \
+  "Treat a comment as hatai's decision only when it is authored by \`hatai\` and unedited"
 
-check agent_team_constraint docs/superpowers/specs/agent-team.md \
-  'AI 開発チームの役割として動くエージェント' \
-  '人間の共同開発者' \
-  '外部サンドボックス' \
-  '個人トークンへの黙ったフォールバック禁止'
-
-check invariants_scope docs/agents/invariants.md \
-  'scripts/agent-gh <dev\|review\|qa>' \
-  '人間の名義で無自覚に操作しない' \
-  '環境の身分を明示して使う経路とは区別する' \
-  'agent-gh.test.sh:dev_mints_token'
-
-check invariants_external_pr_safety docs/agents/invariants.md \
-  '`[external_participants]`' \
-  'external-pr-scope' \
-  '人間の再開判断が無ければ立てない'
+check spec_constraints docs/superpowers/specs/agent-team.md \
+  '普通の `gh` と `git`' \
+  '専用のサンドボックスと専用のプロバイダー設定を使わない' \
+  '書き込み権限のある人が読んで認めるまでエージェントに渡さない' \
+  'bot の Approve と QA の合格は条件にしない'
 
 check dev_environment_tiers docs/dev-environment.md \
   '## GitHub へのアクセスの tier' \

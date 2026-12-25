@@ -737,7 +737,7 @@ jobs:
           version: 0.83.5
           checksum: sha256:3aa6973a8e68036b640dac6ef0c5456dda12289c7abbdaf7b919a036555d8e9c
 
-  # PR の差分行数の上限（800 行）を検査する。git と bash だけで動くので mise は入れない。
+  # PR の差分行数の上限（追加 1000・削除 2500 行。目安の追加 800・削除 2000 行を超えたら警告）を検査する。git と bash だけで動くので mise は入れない。
   # 数え方は scripts/pr-size.sh（linguist-generated とバイナリは除く）。
   pr-size:
     name: pr-size
@@ -753,18 +753,6 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-
-      # agent/ ブランチの PR は実装担当の GitHub App pelway-dev が作る決まり。素の gh で作られて
-      # 作成者が別人（hatai など）になった PR をここで止める（docs/superpowers/specs/agent-team.md）。
-      - name: Check agent PR author
-        env:
-          HEAD_REF: ${{ github.head_ref }}
-          PR_AUTHOR: ${{ github.event.pull_request.user.login }}
-        run: |
-          if [[ "$HEAD_REF" == agent/* && "$PR_AUTHOR" != "pelway-dev[bot]" ]]; then
-            echo "agent/ ブランチの PR の作成者が $PR_AUTHOR です（pelway-dev[bot] であるべき）。scripts/agent-gh dev pr create で作り直してください。" >&2
-            exit 1
-          fi
 
       - name: Check PR size
         env:

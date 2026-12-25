@@ -297,9 +297,7 @@ check cond6d_runbook_trunk_merge docs/agents/grokbot-runbook.md \
   'https://docs.trunk.io/merge-queue/using-the-queue/reference.md'
 check cond6d_spec_trunk_merge docs/superpowers/specs/agent-team.md \
   'マージキューとして Trunk Merge Queue を採用する' \
-  '現在の head と最新の承認済み main で再確認して `[trunk-merge-precheck]` を残したあと' \
-  'ケース A では投入し、ケース B では投入直前の確認を行う' \
-  'ケース B の投入は hatai 本人が行う' \
+  '投入するのは PR の作成者か、作成者が任せたエージェントである' \
   'hatai の設定。未確認'
 
 # 条件9（Issue #1339）: 判断待ちの PR に残す 1 行記録の形、記録として数える条件、

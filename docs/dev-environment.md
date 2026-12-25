@@ -140,7 +140,7 @@ dev の git で `commit`・`merge`・`pull`・`push` を使うときは、作者
 
 ## agent-gh の push の門
 
-- `scripts/agent-gh dev git push` は、一時 pre-push フックの中で、push するコミットの author と committer が `pelway-dev[bot]` であることと、送るブランチの更新ごとの差分が pr-size の上限（追加 800 行・削除 2000 行）の内にあることを確かめる。上限を超えたときは例外を設けず止める。検査の対象と拒否の詳細は `scripts/agent-gh` の冒頭のコメントが正本である。
+- `scripts/agent-gh dev git push` は、一時 pre-push フックの中で、push するコミットの author と committer が `pelway-dev[bot]` であることと、送るブランチの更新ごとの差分が pr-size の上限（追加 1000 行・削除 2500 行）の内にあることを確かめる。上限を超えたときは例外を設けず止める。検査の対象と拒否の詳細は `scripts/agent-gh` の冒頭のコメントが正本である。
 - 一時 pre-push フックは POSIX shell で動き、pr-size ゲートは `scripts/agent-gh-clean-env` の `env -i` 許可リストを通して呼ぶ。shell 起動時の環境注入への防御の境界と残存リスクは [agent-gh の一時 pre-push フックの脅威モデル](agents/agent-gh-threat-model.md)を参照する。
 
 ## CI（GitHub Actions）
