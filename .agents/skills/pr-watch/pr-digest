@@ -8,20 +8,16 @@
 #   pr-digest --logs JOB_ID   失敗した CI ジョブのログ（ノイズを除いたもの）
 #   pr-digest --reply ID BODY レビューコメントのスレッドに返信する
 #
-# GitHub への呼び出しはすべて scripts/agent-gh dev 経由（PR_DIGEST_GH で差し替え可能）。
+# GitHub への呼び出しはログイン済みの gh で行う（PR_DIGEST_GH で差し替え可能）。
 # 終了コード: 0 green · 10 チェック失敗 · 11 未回答の指摘 · 12 まだ実行中
 #             20 手元とリモートが不一致 · 1 エラー
 set -uo pipefail
 
-# .agents/skills/pr-watch にも .claude/skills/pr-watch（symlink）にも置かれるため、
-# 実行されたパスから 3 つ上った所をリポジトリルートとする。
-ROOT="$(cd "$(dirname "$0")/../../.." && pwd)"
-# GH は配列で持つ（リポジトリのパスに空白があっても 1 語のまま渡すため）。
-# PR_DIGEST_GH は空白で区切ったコマンド（例: "bash /path/agent-gh dev"）として読む。
+# PR_DIGEST_GH は空白で区切ったコマンド（例: "bash /path/mock-gh dev"）として読み、配列で持つ。
 if [[ -n "${PR_DIGEST_GH:-}" ]]; then
   read -ra GH <<<"$PR_DIGEST_GH"
 else
-  GH=("$ROOT/scripts/agent-gh" dev)
+  GH=(gh)
 fi
 
 POLL=${PR_DIGEST_POLL:-30}
@@ -151,7 +147,7 @@ review_wait() {
       + \" (since \" + \$origin + \")\""
 }
 
-# 必須チェック（ブランチのルールで必須とされたもの）の内訳を 1 行で出す。表示だけで、
+# 必須チェック（ブランチのルールで必須とされたものと、REQUIRED に挙げたもの）の内訳を 1 行で出す。表示だけで、
 # VERDICT には使わない（VERDICT は全チェックの完走を見る）。レビューの委託は必須チェックの
 # 通過で足りるので（skill review-pr）、任意のチェックを待たずに進めるかの判断に使う。
 # 問い合わせが失敗しても digest は止めず「unknown」と出す。
@@ -178,6 +174,7 @@ required_line() {
   [ -n "$line" ] || { echo "required unknown"; return 0; }
   jq -r --arg expected "$REQUIRED" '
     ($expected | split(",") | map(select(length > 0))) as $want
+    | map(.name as $n | .required = (.required or ($want | index($n) != null)))
     | [.[] | select(.required)] as $seen
     | ($seen + [$want[] | . as $n | select([$seen[].name] | index($n) | not)
                 | {name: "\(.) (not registered)", state: "pending"}]) as $r
@@ -297,8 +294,8 @@ findings() {
 #   shas head=<40 桁> approve:<担当>=<commit の SHA か none> … qa=<sha: の値か none>
 # head         PR の現在の head（40 桁）。
 # approve      pelway-review の担当ごとの最新の Approve の commit の SHA。無ければ none。
-#              担当はレビュー本文の末尾行 `Reviewer: agent=` で区別する（skill coordinate-review
-#              の「結果の突き合わせ」と同じ）。DISMISSED は数えない。codex・claude・devin は常に出し、ほかの
+#              担当はレビュー本文の末尾行 `Reviewer: agent=` で区別する。
+#              DISMISSED は数えない。codex・claude・devin は常に出し、ほかの
 #              担当は Approve のあるものだけ出す。末尾行で担当を見分けられない Approve は
 #              unknown に出す（隠さないため）。
 # qa           docs/agents/qa-checklist.md「合格として数えるもの」の条件（作成者が pelway-qa[bot]

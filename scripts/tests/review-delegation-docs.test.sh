@@ -30,28 +30,6 @@ check review_pr_core .agents/skills/review-pr/SKILL.md \
 check pr_watch_reviewer_row .agents/skills/pr-watch/SKILL.md \
   '`review-pr` の `references/checks.md`'
 
-# 委託ブロック・専用インスタンス・runtimeMode の契約（正本は skill coordinate-review。Issue #1242）
-check coordinate_review_delegate_delegate .agents/skills/coordinate-review/references/delegate.md \
-  '"role": "review"' \
-  '"runtimeMode":' \
-  '"isolation": "worktree"' \
-  '"providerInstanceId": "codex_review"' \
-  'claude_review' \
-  'devin_review' \
-  '`auto-accept-edits`' \
-  '`approval-required`' \
-  '`Guard:`' \
-  'security=yes run='
-check coordinate_review_delegate .agents/skills/coordinate-review/SKILL.md \
-  '汎用インスタンスの `codex`・`claude` はレビューに使わない'
-check coordinate_review_delegate_runs .agents/skills/coordinate-review/references/runs.md \
-  '[review-request] head:'
-check coordinate_review_delegate_guard .agents/skills/coordinate-review/references/guard.md \
-  '[rebuttal] review: ' \
-  '`DISMISSED`' \
-  '`run=<ID>`'
-check coordinate_review_delegate_reviewer_line .agents/skills/coordinate-review/references/reviewer-line.md \
-  'last == "<Reviewer 行>"'
 
 check implementer_delegate .agents/skills/implement-issue/references/review.md \
   '.agents/skills/review-pr/SKILL.md' \
@@ -76,17 +54,7 @@ check spec_delegate docs/superpowers/specs/agent-team.md \
   '指摘とその分類を PR のコメントで残す' \
   '自分で直して PR のブランチに push し、直した箇所をレビューのコメントに書く'
 
-# 無効記録（review-exceptions.md）・details・QA 委託記録・dev-environment の基準アンカー
-check review_exceptions .agents/skills/coordinate-review/references/review-exceptions.md \
-  '[review-invalid] head: <SHA> review:' \
-  '[review-invalid-resolved]' \
-  '`review: unknown`' \
-  'pelway-dev[bot]' \
-  '.submitted_at >= "<T0>"' \
-  'by_push:' \
-  '## 結び付かない投稿の取り消し' \
-  'DISMISSED' \
-  'run: ($last'
+# details・QA 委託記録・dev-environment の基準アンカー
 
 check implement_details docs/agents/implement-issue-details.md \
   '`<!-- ai-review`' \

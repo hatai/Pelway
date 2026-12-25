@@ -76,10 +76,7 @@ check cond3_command_team_hatai_wait docs/agents/command-team-details.md \
 check cond3_command_team_report_pr docs/agents/command-team-details.md \
   '`Part of #<番号>`'
 
-# 条件4: coordinate-review — 委託・再委託のたびに対象 PR へ委託記録コメント。
-# implement-issue は終わりの報告と実装者メモに対象 head の SHA を明示する。
-check cond4_coordinate_review_request_runs .agents/skills/coordinate-review/references/runs.md \
-  '[review-request] head:'
+# 条件4: implement-issue は終わりの報告と実装者メモに対象 head の SHA を明示する。
 check cond4_implement_issue_head .agents/skills/implement-issue/references/report.md \
   '対象 head' \
   'implementer-record コメント' \

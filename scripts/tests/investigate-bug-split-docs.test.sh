@@ -65,8 +65,8 @@ check skeleton_stop_conditions "$SK" \
 
 # 飛ばせないステップを骨格に明記する。
 check skeleton_skip_and_priority "$SK" \
-  '次のステップは skip しない（skip 不可）' \
-  '`scripts/agent-team-config effective <login>` の確認（`effective` の確認）、委託記録、`Guard:` の行、helper `required-checks` による必須チェックの確認'
+  '次のステップは、理由があっても省かない' \
+  '`scripts/agent-team-config effective <login>` の確認（`effective` の確認）、helper `required-checks` による必須チェックの確認'
 # 詳細文書は各節に読む条件を持つ。
 check details_read_conditions "$DET" \
   '## 手順 1 の詳細: 報告の読み取り' \

@@ -37,7 +37,7 @@ check cond2_write_issue_endpoint_state .agents/skills/write-issue/SKILL.md \
 # 分割した役割スキルの SKILL.md の大きさの上限（20KB）。超えるときは、詳細を references/ に移す。
 # implement-issue は implement-issue-split-docs.test.sh が確かめる。
 max_skeleton_bytes=20480
-for skill in command-team coordinate-review review-pr verify-pelway; do
+for skill in command-team review-pr verify-pelway; do
   skeleton_bytes=$(wc -c < "$ROOT/.agents/skills/$skill/SKILL.md")
   if ((skeleton_bytes > max_skeleton_bytes)); then
     failures+=("skeleton_size: $skill の SKILL.md が $skeleton_bytes バイトで上限 $max_skeleton_bytes バイトを超えている")

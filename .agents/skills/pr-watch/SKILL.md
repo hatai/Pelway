@@ -9,7 +9,7 @@ Claude Code Projects のスレッド（`mcp__hearthbot__` のツールがある�
 
 開いている PR（自分のブランチの PR か、番号を指定された PR）を**緑** — すべてのチェックが完走して通過し、未回答のレビュー指摘が無い状態 — まで持っていく。
 
-PR の状態はこのファイルと同じ場所にある `pr-digest` で読む。チェック・ステータス・必須チェックの内訳・head・approve・QA の sha・未回答の指摘・レビュー待ちの経過時間を数行に圧縮して返すので、`gh api` や `gh pr checks` を素手で叩いて同じ情報を組み立て直さない。GitHub との通信は、その環境でログイン済みの普通の `gh` でよい。`pr-digest` は既定で `scripts/agent-gh dev` を呼ぶので、それが使えない環境では `PR_DIGEST_GH=gh` を付けて実行する。
+PR の状態はこのファイルと同じ場所にある `pr-digest` で読む。チェック・ステータス・必須チェックの内訳・head・approve・QA の sha・未回答の指摘・レビュー待ちの経過時間を数行に圧縮して返すので、`gh api` や `gh pr checks` を素手で叩いて同じ情報を組み立て直さない。GitHub との通信には、ログイン済みの普通の `gh` を使う。
 
 ```bash
 PRD="$(git rev-parse --show-toplevel)/.agents/skills/pr-watch/pr-digest"
@@ -133,5 +133,5 @@ digest が返信待ちに数える指摘は 3 面から出る: インライン�
 | `PR_DIGEST_LOG_LINES` | 80 | `--logs` が出す最大行数 |
 | `PR_DIGEST_REQUIRED` | `mise run verify,pr-size` | 未登録でも pending と数える必須チェックの名前（カンマ区切り） |
 | `PR_DIGEST_SEEN_DIR` | 共有 git dir の `pelway/pr-digest` | 既出の指摘の記録先。gh のキャッシュに書けないときの代わりの置き場所（`pelway/gh-cache`）もこの隣 |
-| `PR_DIGEST_GH` | `scripts/agent-gh dev` | GitHub の呼び出し口（テスト用） |
+| `PR_DIGEST_GH` | `gh` | GitHub の呼び出し口（テスト用） |
 | `PR_DIGEST_NOW` | 現在時刻 | `review-wait` の現在時刻の固定（テスト用） |

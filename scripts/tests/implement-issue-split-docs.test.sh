@@ -77,7 +77,7 @@ for f in "$ROOT"/.agents/skills/{review-pr,implement-issue}/{SKILL.md,references
   done
 done
 check protected_path_dev_environment docs/dev-environment.md \
-  '`.agents/skills/review-pr`・`.agents/skills/security-review`・`.agents/skills/pr-watch`・`.agents/skills/coordinate-review`'
+  '`.agents/skills/review-pr`・`.agents/skills/security-review`・`.agents/skills/pr-watch`'
 
 if ((${#failures[@]})); then
   printf 'FAIL: %s\n' "${failures[@]}"

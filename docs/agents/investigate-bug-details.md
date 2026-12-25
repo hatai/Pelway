@@ -60,8 +60,8 @@ skill `investigate-bug`（`.agents/skills/investigate-bug/SKILL.md`）から、�
 ```bash
 git log -i --grep="<キーワード>"
 git log -S"<シンボル>" -- <path>
-scripts/agent-gh dev pr list --state all --search "<キーワード>" --json number,title,state
-scripts/agent-gh dev issue list --state all --search "<キーワード>" --json number,title,state
+gh pr list --state all --search "<キーワード>" --json number,title,state
+gh issue list --state all --search "<キーワード>" --json number,title,state
 ls docs/worklogs/bugs
 ```
 
