@@ -3,6 +3,7 @@
 
 #[path = "../../pelway-db/tests/common/mod.rs"]
 mod common;
+mod mail_mock;
 
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{Shutdown, SocketAddr, TcpStream};
@@ -18,6 +19,9 @@ use pelway_contract::snapshot::ActionPayload;
 use pelway_contract::store::{DEMO_CHANNEL_ID, DEMO_WORKSPACE_ID};
 use pelway_contract::task::ActionKind;
 use pelway_db::chat::ChatDb;
+use pelway_http::mail::{
+    ACCOUNT_ENV, ALLOWED_ENV, DATABASE_URL_ENV, ENABLED_ENV, FROM_ENV, LOOPBACK_ENV, TOKEN_ENV,
+};
 use serde_json::{Value, json};
 
 /// 既定の固定ポートを使うテスト同士が同時に起動しないようにする。
@@ -124,7 +128,8 @@ fn demo_server_command() -> Command {
         .env_remove("PELWAY_LLM_EMBED_MODEL")
         .env_remove("PELWAY_LLM_RESPONSE_FORMAT")
         .env_remove("PELWAY_LLM_TIMEOUT_SECS")
-        .env_remove("PELWAY_LLM_BASIS");
+        .env_remove("PELWAY_LLM_BASIS")
+        .env_remove(ENABLED_ENV);
     cmd
 }
 
@@ -374,6 +379,132 @@ fn restart_keeps_channels_and_messages_with_database() {
     rt.block_on(db.dispose());
 }
 
+/// 宛先がアドレスの承認カードを、サーバーの外から保存先に作る。
+fn save_card(url: &str, id: &CardId) {
+    let mut ledger = ApprovalLedger::new();
+    ledger
+        .attach_persistence(Box::new(ChatDb::connect(url).expect("connect")), &[])
+        .expect("attach");
+    ledger
+        .create_card(NewCard {
+            workspace_id: DEMO_WORKSPACE_ID.into(),
+            channel_id: DEMO_CHANNEL_ID.into(),
+            card_id: id.clone(),
+            payload: ActionPayload {
+                action_kind: ActionKind::CustomerSend,
+                recipient: "customer@example.invalid".to_owned(),
+                body: "合成データの本文".to_owned(),
+                attachments: Vec::new(),
+                account: "acct-1".to_owned(),
+                scope: Vec::new(),
+                reference_version: None,
+                integration_version: None,
+                subject: Some("件名".to_owned()),
+            },
+            requester: "m-tanaka".into(),
+            decider: Decider::Member("m-yamamoto".into()),
+            deadline: None,
+        })
+        .expect("new card");
+}
+
+/// 本物の送信を有効にする変数を揃える。送り先は `loopback`。
+fn enable_mail(cmd: &mut Command, url: &str, loopback: &str) {
+    cmd.env(ENABLED_ENV, "true")
+        .env(DATABASE_URL_ENV, url)
+        .env(TOKEN_ENV, "canary-token")
+        .env(ACCOUNT_ENV, "acct0synthetic")
+        .env(FROM_ENV, "sender@example.invalid")
+        .env(ALLOWED_ENV, "customer@example.invalid")
+        .env(LOOPBACK_ENV, loopback);
+}
+
+// #1438: 本物の送信を有効にして足りない設定があれば、疑似送信に落ちずに起動をやめる。
+#[test]
+fn incomplete_mail_settings_fail_startup() {
+    let run = |name: &str, value: &str| {
+        let mut cmd = demo_server_command();
+        enable_mail(&mut cmd, "postgres://synthetic", "127.0.0.1:1");
+        let output = cmd
+            .stdin(Stdio::null())
+            .env("PELWAY_DEMO_BIND_ADDR", "127.0.0.1:0")
+            .env(name, value)
+            .output()
+            .expect("run pelway-demo-server");
+        assert!(!output.status.success(), "{name}");
+        assert!(output.stdout.is_empty(), "待ち受けを始めない: {name}");
+        String::from_utf8_lossy(&output.stderr).into_owned()
+    };
+    for name in [ALLOWED_ENV, TOKEN_ENV, FROM_ENV, DATABASE_URL_ENV] {
+        let err = run(name, "");
+        assert!(err.contains(name), "{err}");
+        assert!(!err.contains("canary-token"), "{err}");
+    }
+    let err = run(LOOPBACK_ENV, "192.0.2.1:80");
+    assert!(err.contains("loopback"), "{err}");
+}
+
+// #1438: 応答が得られなかった送信は、サーバーを起動し直しても、もう一度は出ない。
+#[test]
+fn unknown_mail_outcome_is_not_sent_again_after_restart() {
+    let rt = tokio::runtime::Runtime::new().expect("runtime");
+    let Some(db) = rt.block_on(common::TestDb::new()) else {
+        eprintln!("skip: PELWAY_DATABASE_URL が未設定（PostgreSQL が必要）");
+        return;
+    };
+    let mock = mail_mock::MailMock::start(mail_mock::Reply::Close);
+    let spawn = || {
+        let mut cmd = demo_server_command();
+        enable_mail(&mut cmd, &db.url(), &mock.addr.to_string());
+        spawn_command(cmd, Some("127.0.0.1:0"))
+    };
+    let id = CardId::from("card-mail-restart");
+    drop(spawn());
+    save_card(&db.url(), &id);
+    let approve = |server: &DemoServer, key: &str| {
+        let (_, card) = get_json(server.addr, &card_path(&id), "m-yamamoto");
+        let body = json!({
+            "card_id": id,
+            "card_version": card["card_version"],
+            "snapshot_hash": card["snapshot_hash"],
+            "idempotency_key": key,
+        });
+        let headers = [
+            ("x-pelway-member-id", "m-yamamoto"),
+            ("x-pelway-member-kind", "human"),
+        ];
+        let body = body.to_string();
+        http(
+            server.addr,
+            "POST",
+            &approve_path(&id),
+            &headers,
+            body.as_bytes(),
+        )
+    };
+
+    let mut server = spawn();
+    assert!(server.ready.contains("mail=loopback"), "{}", server.ready);
+    let (status, body) = approve(&server, "mail-restart-000001");
+    assert_eq!(status, 200, "{body}");
+    assert!(body.contains("outcome_unknown"), "{body}");
+    server.child.kill().expect("kill");
+    let mut log = String::new();
+    let mut stderr = server.child.stderr.take().expect("stderr");
+    stderr.read_to_string(&mut log).expect("read stderr");
+    assert!(log.contains("mail send finished"), "{log}");
+    for secret in ["canary-token", "example.invalid", "件名", "合成データ"] {
+        assert!(!log.contains(secret), "{log}");
+    }
+
+    let server = spawn();
+    let (status, body) = approve(&server, "mail-restart-000002");
+    assert_eq!(status, 409, "{body}");
+    assert_eq!(mock.requests().len(), 1);
+    drop(server);
+    rt.block_on(db.dispose());
+}
+
 // #1481: 承認カードが、直した本文・コメント・承認の結果ごと再起動の後も残る。
 #[test]
 fn restart_keeps_approval_card_with_database() {
@@ -402,34 +533,9 @@ fn restart_keeps_approval_card_with_database() {
         assert_eq!(status, 200, "{text}");
     };
 
-    // 最初の起動で workspace が保存される。カードは、同じ保存先を付けた台帳で作る。
+    // 最初の起動で workspace が保存される。
     drop(spawn());
-    let mut ledger = ApprovalLedger::new();
-    ledger
-        .attach_persistence(Box::new(ChatDb::connect(&db.url()).expect("connect")), &[])
-        .expect("attach");
-    ledger
-        .create_card(NewCard {
-            workspace_id: DEMO_WORKSPACE_ID.into(),
-            channel_id: DEMO_CHANNEL_ID.into(),
-            card_id: id.clone(),
-            payload: ActionPayload {
-                action_kind: ActionKind::CustomerSend,
-                recipient: "customer@example.invalid".to_owned(),
-                body: "合成データの本文".to_owned(),
-                attachments: Vec::new(),
-                account: "acct-1".to_owned(),
-                scope: Vec::new(),
-                reference_version: None,
-                integration_version: None,
-                subject: Some("件名".to_owned()),
-            },
-            requester: "m-tanaka".into(),
-            decider: Decider::Member("m-yamamoto".into()),
-            deadline: None,
-        })
-        .expect("new card");
-    drop(ledger);
+    save_card(&db.url(), &id);
 
     let server = spawn();
     let revise = json!({"card_id": id, "card_version": 1, "body": "直した本文"});

@@ -1,8 +1,14 @@
-//! 承認したメールを本当に送るときの、許可リストと、承認から送信までの順序（#1438）。
-//! 決まりは `docs/adr/0016-external-email-sending.md`。
+//! 承認したメールを本当に送るための設定と、承認から送信までの順序（#1438）。
+//! 決まりは `docs/adr/0016-external-email-sending.md`、設定の手順は
+//! `docs/dev-environment.md` の「本物のメール送信」。
+//!
+//! 既定では無効で、[`Mailer::from_vars`] が `None` を返す。有効にしたのに足りない設定が
+//! あれば、疑似送信には切り替えずエラーにする。エラーの文に、設定の値は出さない。
 
 use std::collections::HashSet;
+use std::net::SocketAddr;
 use std::sync::MutexGuard;
+use std::time::Duration;
 
 use pelway_contract::approval::{ApproveError, ApproveOutcome, ApproveRequest, SendResult};
 use pelway_contract::ids::{MemberId, OperationId};
@@ -14,10 +20,23 @@ use tokio::runtime::{Builder, Runtime};
 
 use crate::{SharedLedger, now_ms};
 
+/// 本物の送信を有効にする変数。`true` のときだけ有効になる。
+pub const ENABLED_ENV: &str = "PELWAY_MAIL_SEND_ENABLED";
+/// 提供元の API トークン。
+pub const TOKEN_ENV: &str = "PELWAY_MAIL_API_TOKEN";
+/// 提供元のアカウント ID。
+pub const ACCOUNT_ENV: &str = "PELWAY_MAIL_ACCOUNT_ID";
 /// 送信元のアドレス。
 pub const FROM_ENV: &str = "PELWAY_MAIL_FROM";
 /// 送ってよい宛先。カンマ区切り。
 pub const ALLOWED_ENV: &str = "PELWAY_MAIL_ALLOWED_RECIPIENTS";
+/// 模擬サーバーの `127.0.0.1:<port>`。あれば、本物の提供元の代わりにここへ送る。
+/// 空の値はエラーにする。
+pub const LOOPBACK_ENV: &str = "PELWAY_MAIL_LOOPBACK_ADDR";
+/// デモの保存先の PostgreSQL の接続先を渡す変数。
+pub const DATABASE_URL_ENV: &str = "PELWAY_DEMO_DATABASE_URL";
+
+const LOOPBACK_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// 許可リストの宛先にだけ、承認済みのメールを送る。
 #[derive(Debug)]
@@ -27,6 +46,7 @@ pub struct Mailer {
     /// [`normalize_address`] を通した宛先。
     allowed: HashSet<String>,
     runtime: Runtime,
+    loopback: bool,
 }
 
 impl Mailer {
@@ -55,7 +75,60 @@ impl Mailer {
             from: from.to_owned(),
             allowed,
             runtime,
+            loopback: false,
         })
+    }
+
+    /// 起動時に出す、送り先の種類。
+    #[must_use]
+    pub fn mode(&self) -> &'static str {
+        if self.loopback { "loopback" } else { "live" }
+    }
+
+    /// 変数から組み立てる。無効なら `None`。`get` で変数を読む。
+    ///
+    /// # Errors
+    /// 有効なのに、足りない設定か使えない値があるとき。保存先が無い場合も含む。再起動の
+    /// 後に同じ承認で 2 回送らないためには、開始の記録が残っている必要があるため。
+    pub fn from_vars(get: impl Fn(&str) -> Option<String>) -> Result<Option<Self>, String> {
+        let var = |name: &str| get(name).filter(|v| !v.trim().is_empty());
+        match var(ENABLED_ENV).as_deref() {
+            None | Some("false") => return Ok(None),
+            Some("true") => {}
+            Some(_) => {
+                return Err(format!(
+                    "{ENABLED_ENV} には true か false を指定してください"
+                ));
+            }
+        }
+        let required = |name: &str| {
+            var(name).ok_or_else(|| format!("{ENABLED_ENV}=true のときは {name} が要ります"))
+        };
+        required(DATABASE_URL_ENV)?;
+        let token = required(TOKEN_ENV)?;
+        let account = required(ACCOUNT_ENV)?;
+        let from = required(FROM_ENV)?;
+        let allowed = required(ALLOWED_ENV)?;
+        let allowed: Vec<&str> = allowed
+            .split(',')
+            .map(str::trim)
+            .filter(|a| !a.is_empty())
+            .collect();
+        // 空でも未設定とみなさない。模擬サーバーのつもりで、本物へ送ることになるため。
+        let loopback = get(LOOPBACK_ENV);
+        let client = match &loopback {
+            Some(addr) => {
+                let addr: SocketAddr = addr.parse().map_err(|_| {
+                    format!("{LOOPBACK_ENV} は 127.0.0.1:<port> の形で指定してください")
+                })?;
+                MailClient::for_loopback(addr, &account, &token, LOOPBACK_TIMEOUT)
+            }
+            None => MailClient::new(&account, &token),
+        }
+        .map_err(|e| format!("メール送信の設定を使えません: {e}"))?;
+        let mut mailer = Self::new(client, from.trim(), &allowed)?;
+        mailer.loopback = loopback.is_some();
+        Ok(Some(mailer))
     }
 
     /// 承認した内容を、このサーバーから送ってよいか。

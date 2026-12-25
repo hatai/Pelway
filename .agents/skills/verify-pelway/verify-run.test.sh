@@ -331,12 +331,12 @@ expect_eq "observe_sockets: write failure" "$(obs "${tmp}/no-such-dir" 42)" 1
 
 repo="${tmp}/repo"
 git init -q "${repo}"
-# 引数の検査まで必ず届くよう、呼び出し元の環境と道具の有無に依存させない: 禁止の 5 つの名前を外し、
+# 引数の検査まで必ず届くよう、呼び出し元の環境と道具の有無に依存させない: 禁止の名前を外し、
 # 前提の確認に使う道具（mise・rustup・ss・pgrep・ps と OS 名）の偽物を PATH の先頭に置く。
 mkdir -p "${tmp}/argbin"
 for b in mise rustup ss pgrep ps; do printf '#!/usr/bin/env bash\nexit 0\n' > "${tmp}/argbin/${b}"; chmod +x "${tmp}/argbin/${b}"; done
 printf '#!/usr/bin/env bash\necho Linux\n' > "${tmp}/argbin/uname"; chmod +x "${tmp}/argbin/uname"
-clean_env=(env -u PELWAY_LLM_API_KEY -u PELWAY_PENPOT_MCP_TOKEN -u PELWAY_DATABASE_URL -u PELWAY_LLM_CUSTOM_BASE_URL -u PELWAY_LLM_BASE_URL)
+clean_env=(env -u PELWAY_LLM_API_KEY -u PELWAY_PENPOT_MCP_TOKEN -u PELWAY_DATABASE_URL -u PELWAY_LLM_CUSTOM_BASE_URL -u PELWAY_LLM_BASE_URL -u PELWAY_MAIL_API_TOKEN -u PELWAY_MAIL_SEND_ENABLED)
 run_args() { (cd "${repo}" && PATH="${tmp}/argbin:${PATH}" "${clean_env[@]}" bash "${tool}" "$@" > /dev/null 2>&1); echo $?; }
 expect_eq "unknown feature exits 2" "$(run_args --feature nope --evidence-root "${tmp}/ev")" 2
 expect_eq "unknown argument exits 2" "$(run_args --bogus)" 2

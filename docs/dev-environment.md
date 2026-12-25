@@ -465,6 +465,7 @@ GitHub App（`pelway-dev`・`pelway-review`・`pelway-qa`）のアンインス�
 - 既定は **fail-closed**（`if_missing = "error"`）: 値を解決できないシークレットがあれば `fnox exec` はエラーで停止する。値の登録を必須にしないものだけ、その秘密個別に `if_missing = "ignore"` を指定する。
 - 現在の宣言:
   - `PELWAY_DATABASE_URL` — ローカル開発用の接続先（loopback・パスワードなしのテンプレート）。接続文字列は将来パスワード等を含めうるので、非秘密の既定値も fnox 側で管理する。
+  - `PELWAY_MAIL_API_TOKEN` — メールの提供元の API トークン。使い方は「[本物のメール送信](#本物のメール送信)」。
   - `PELWAY_LLM_API_KEY` — LLMゲートウェイの API キー（#330）。未登録・送信に使えない形のときは runner が台本モードで起動するため個別 ignore。値は環境変数1本で渡し、リポジトリ・CI には置かない。
 - 秘密にならない既定値（例: `PELWAY_BIND_ADDR=127.0.0.1:0`）は mise の `[env]` 側に置く。
 - `PELWAY_DEMO_DATABASE_URL` は `fnox.toml` に宣言しない。`pelway-demo-server` は、この変数を渡したときだけ PostgreSQL に保存する。保存するものは、チャンネル、発言、承認カード（送信の記録と人の確定を含む）。A/B の判断待ち、runner のタスク、引き継ぎの記録は保存せず、再起動すると消える（#542）。接続ユーザーに要る権限は `crates/pelway-db/src/chat.rs` の `ChatDb::connect` にある。`PELWAY_DATABASE_URL` は読まないので、fnox の既定値があってもメモリだけで動く。
@@ -521,6 +522,19 @@ fi
 - 実キーでの実行: `mise exec -- fnox exec -- <デモ起動コマンド>`。キーが未設定・空白のみ・ヘッダーに載せられない文字を含むときは、落ちずに台本モード（固定の合成応答）で起動する。実提供元の呼び出しが失敗（タイムアウト・検証失敗の再試行尽き・拒否など）した呼び出しも「台本の応答で進めます」の進捗行を出して台本へ落ちる。
 - 予備の提供元（GPT Luna。自動切替ではなく設定の差し替え。ADR 0008）: `PELWAY_LLM_PROVIDER=openai PELWAY_LLM_BASE_URL=https://api.openai.com/v1 PELWAY_LLM_CHAT_MODEL=gpt-6-luna PELWAY_LLM_RESPONSE_FORMAT=json_schema`（キーは同じ `PELWAY_LLM_API_KEY`）。
 - `mise run demo-check` との関係: 許可接続先は 127.0.0.1 と ::1 のみで、実 LLM（z.ai）への接続は検査の対象外とする。提供元 endpoint の宣言は `crates/pelway-llm/src/config.rs` の1ファイルに集約し、そのファイルだけを external-refs 段階の除外とした（`scripts/demo-check/lib.sh` の除外コメント）。他の製品ソースに endpoint を書くと検査が落ちる。`DEMO_CHECK_ACCEPTANCE=1` の runtime loopback 検査は実 LLM 実行環境では成立しないため、実キーでの完走確認は demo-check の合格とは別に手動で記録する。
+
+### 本物のメール送信
+
+`pelway-demo-server` は、既定では承認しても疑似送信にする。設定を揃えて有効にしたときだけ、承認した顧客宛てのメールを提供元（Cloudflare Email Service）へ送る。範囲と順序の決まりは [ADR 0016](adr/0016-external-email-sending.md)、変数の名前と受け付ける値は `crates/pelway-http/src/mail.rs` の先頭にある。
+
+**本物の宛先へ送り始めるには、hatai の別の許可が要る**（#1440）。許可が出るまでは、模擬サーバーにだけつなぐ。
+
+1. `mise exec -- fnox set PELWAY_MAIL_API_TOKEN` でトークンを登録する。暗号文を `fnox.toml` に書く前に、「シークレットの扱い（fnox）」のとおりチームの合意を得る。
+2. 残りの変数を `fnox.local.toml` かシェルで渡す。宛先のアドレスは、公開しているこのリポジトリに書かない。`PELWAY_DEMO_DATABASE_URL` も要る。開始の記録が再起動で消えると、同じメールを 2 回送りうるため。同じデータベースで、サーバーを 2 つ起動しない。互いの送信の記録が見えず、同じカードをそれぞれから送れてしまう。
+3. 模擬サーバーで試すときは、`PELWAY_MAIL_LOOPBACK_ADDR` を足す。
+4. `mise exec -- fnox exec -- cargo run -p pelway-http --bin pelway-demo-server` で起動し、出力の `mail=` で送り先の種類を確かめる。足りない設定があれば、起動に失敗する。
+
+止めるには、`PELWAY_MAIL_SEND_ENABLED` を外して起動し直す。
 
 ## 依存クレートの検査（cargo-deny）
 

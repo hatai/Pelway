@@ -3,12 +3,13 @@
 ## Sub-features
 
 - コメント保存: `POST /v1/approvals/{card_id}/comments`、本文 `SaveCommentRequest`。コメントを保存するだけで、状態・`card_version`・`snapshot_hash` のいずれも変えず、送信もしない。現在の `snapshot_hash` を返す。送信承認待ちでないカードには 409 `not_awaiting_approval`
-- 承認（疑似送信）: `POST /v1/approvals/{card_id}/approve`、本文 `ApproveRequest`。新規の承認は `card_id`・`card_version`・`snapshot_hash` がすべて現在のカードと一致したときだけ受け付け、疑似送信を 1 回だけ行う。状態は `AwaitingSendApproval` → `Sending` → `SentAwaitingReply` と進む。外部への実送信は無い（契約 `approval.rs` の冒頭: 実外部 I/O は無効）
+- 承認（疑似送信）: `POST /v1/approvals/{card_id}/approve`、本文 `ApproveRequest`。新規の承認は `card_id`・`card_version`・`snapshot_hash` がすべて現在のカードと一致したときだけ受け付け、疑似送信を 1 回だけ行う。状態は `AwaitingSendApproval` → `Sending` → `SentAwaitingReply` と進む
+- 承認（本物の送信）: 本物のメール送信を有効にしたサーバーだけで、顧客への送信のカードを承認すると外へ出る。有効にする方法と確かめ方は `docs/dev-environment.md` の「本物のメール送信」、試験は `crates/pelway-http/tests/real_send.rs`。`verify-run` は有効にする設定があると起動を断る
 - 承認の応答と記録: 応答（`ApproveOutcome`）は承認で確定した宛先と本文を返し、台帳の疑似送信の記録（`SimulatedSendRecord`）は確定した中身の全体（宛先・件名・本文など）を残す
 - 直す（改訂）: `POST /v1/approvals/{card_id}/revise`、本文 `ReviseRequest`（`card_id`・`card_version`・`body`）。変えられるのは本文だけで、宛先などの欄を付けた要求は 400。版が 1 上がり、状態は `AwaitingSendApproval` のまま、応答で新しい版と `snapshot_hash` を返す。旧版への承認は 409 `version_conflict` になり、新しい版で承認し直す。直せるのはカードの承認者だけ（403 `not_decider`）。古い版からの改訂は 409 `version_conflict`、送信済みなら 409 `not_awaiting_approval`、空白だけの本文は 422 `empty_body`
 - カードの読み取り: `GET /v1/approvals/{card_id}?actor={member_id}`。版・`snapshot_hash`・宛先・本文・状態を返す。`actor` は必須だが、閲覧の可否は検査しない（認証の無いデモ用。ほかの GET と同じ）
 - 冪等キー: 承認の本文に冪等キーを付ける。冪等キーの照合は現在のカードの版の検査より先で、記録済みの要求と比べる。同じキー・同じ内容の再送は、完了済みなら最初と同じ結果を返し 2 回目の送信をしない（送信後にカードの版が進んでいても、元の要求の再送は記録済みの結果を返す）。処理中なら 409 `approval_in_progress`。同じキーで違う内容なら 422 `idempotency_key_reused` で前の結果は返さない。送信前の検査で失敗した場合はキーを記録しない
-- 結果不明の確定: `POST /v1/approvals/{card_id}/outcome`、本文 `ConfirmOutcomeRequest`。結果が分からない外部への送信を、承認者が「送信済み」か「未送信」に確定する。カードを結果不明にする外部への送信は、HTTP にまだつながっていない（#1438）
+- 結果不明の確定: `POST /v1/approvals/{card_id}/outcome`、本文 `ConfirmOutcomeRequest`。結果が分からない外部への送信を、承認者が「送信済み」か「未送信」に確定する。カードが結果不明になるのは、本物の送信を有効にしたときだけ
 - 承認者の検査: カードの承認者（`decider`）でなければ 403 `not_decider`。操作者は合成ヘッダー `x-pelway-member-id`・`x-pelway-member-kind` で受け、身元の検査は member_id だけで行う（デモ用で認証は無い）。結果不明の確定だけは、`x-pelway-member-kind` が `human` でなければ 403 `not_human`
 - コメントと承認の分離: コメント欄での Enter は承認にも送信にもならず、承認は承認ボタンの操作だけ、という区別は UI の防御で、HTTP 要求からは区別できない。サーバーが保証するのは `approve` が呼ばれない限り何も送らないことだけ（`approval.rs` の冒頭）
 
@@ -32,7 +33,7 @@
 ## Gotchas
 
 - コメント保存の 200 は送信の成否を意味しない。状態・版・`snapshot_hash` は変わらない。「コメントを残せた = 送信に進んだ」はこの API のよくつく嘘である
-- 承認の 200 は実際の送信を意味しない。疑似送信で、外部 I/O は無効。`SentAwaitingReply` は「送信済みで返信待ち」の構造を表すが、相手先には何も届いていない
+- 承認の 200 は実際の送信を意味しない。既定は疑似送信で、`SentAwaitingReply` になっても相手先には何も届いていない。どちらで動いているかは、サーバーの起動時の出力の `mail=` で分かる
 - 冪等リプレイの 200 では疑似送信が増えない。HTTP のハンドラは `send_log` が増えたときだけ承認・疑似送信の監査出来事を出す。200 を見て「今送信された」と読むのは嘘である
 - デモサーバーは起動直後にはカードが 1 枚も無い。カードを作る HTTP の経路も無く、決定のあとに runner が作るまで、カードを前提にした確認は 404 にしかならない
 - 同じ意味の本文（改行コードや末尾の空白だけの違い）への改訂では `snapshot_hash` は変わらないが、版は上がるので旧版への承認は通らない

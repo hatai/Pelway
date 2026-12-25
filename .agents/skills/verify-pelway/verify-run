@@ -20,8 +20,8 @@ DECIDER=m-yamamoto
 # デモ seed（DataStore::new_demo_seeded）の #案件B のメンバー（ID の昇順）。
 SEED_MEMBERS="m-hal,m-sato,m-tanaka,m-yamamoto"
 POLL_SECS=10
-# 子の環境に入れてはいけない変数（fnox の秘密 3 つと、LLM の接続先 2 つ）。証拠には名前を書かずラベルだけ書く。
-FORBIDDEN_ENV="llm_key:PELWAY_LLM_API_KEY penpot_mcp_token:PELWAY_PENPOT_MCP_TOKEN database_url:PELWAY_DATABASE_URL llm_custom_base_url:PELWAY_LLM_CUSTOM_BASE_URL llm_base_url:PELWAY_LLM_BASE_URL"
+# 子の環境に入れてはいけない変数（fnox の秘密、LLM の接続先、本物のメール送信）。証拠には名前を書かずラベルだけ書く。
+FORBIDDEN_ENV="llm_key:PELWAY_LLM_API_KEY penpot_mcp_token:PELWAY_PENPOT_MCP_TOKEN database_url:PELWAY_DATABASE_URL llm_custom_base_url:PELWAY_LLM_CUSTOM_BASE_URL llm_base_url:PELWAY_LLM_BASE_URL mail_api_token:PELWAY_MAIL_API_TOKEN mail_send_enabled:PELWAY_MAIL_SEND_ENABLED"
 # 後片付けの前後で生き残りを比べるプロセス（comm の完全一致の正規表現）。T3 本体は comm が node-MainThread
 # などになるので、実行ファイル名が t3 で親が t3 ではないもの（scripts/agent-worktree-prune が T3 サーバーとして探す名前）も比べる。
 SURVIVOR_COMM='^(demo-serve|pitchfork|pelway-agent-wa|t3-.*)$'

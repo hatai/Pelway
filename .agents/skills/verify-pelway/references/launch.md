@@ -24,7 +24,7 @@ skill `verify-pelway` の 1 章・2 章で、run を始める前、起動か環�
 - プロセス: `/proc/<pid>/exe` がこの run でビルドした `demo-serve` で、その sha256 が起動前に測った値と同じ。使った道具の版は `tools.txt`（`mise`・ツールチェーンの `rustc`・`cargo`・`ss`・`pgrep` など）。
 - ビルドと sha: `git rev-parse HEAD` が run の開始時と同じ。作業ツリーに未コミットの変更があれば起動前に FAIL（`--allow-dirty` は手元の試しだけに使い、その run は証拠にしない）。 git の確認（`git status --porcelain`）に失敗したら止まる（終了コード 2）。子を起動する直前にも作業ツリーと HEAD を見直す。git の確認に失敗したか、HEAD が開始の後に変わっていれば FAIL。作業ツリーの変化も FAIL（開始の後に編集してからビルドした変更を、元のコミットの証拠にしない）。ただし `--allow-dirty` のときは作業ツリーの変化を許し、その代わり `summary.txt` に `allow_dirty=1` が残る（その run は証拠にしない）。
 - ポート: `ss -tlnp` で、この PID の TCP の待ち受けが ready 行の `addr` だけ。`ss -uanp`（未接続も接続済みも含む全状態）で、この PID の UDP のソケットが 0 個（`udp_sockets=0`）。この照合を通るまで HTTP は送らない。
-- 環境: 子の環境の変数の名前の数（`env_name_count`）と、fnox の秘密 3 つ（LLM のキー・Penpot MCP のトークン・DB の URL）と LLM の接続先 2 つ（独自の接続先・既知の接続先）が無いこと（`forbidden_env=none`）。名前の有無だけを見て、値は残さない。証拠には変数名も書かずラベルだけ書く（変数名は leak-phrases の禁止語）。
+- 環境: 子の環境の変数の名前の数（`env_name_count`）と、`verify-run` の `FORBIDDEN_ENV` にある変数（fnox の秘密、LLM の接続先、本物のメール送信）が無いこと（`forbidden_env=none`）。名前の有無だけを見て、値は残さない。証拠には変数名も書かずラベルだけ書く（変数名は leak-phrases の禁止語）。
 - 台本モード: 根拠は、`demo-serve` が LLM の設定を「どの変数も無い」写像で組み立てる（`crates/pelway-http/examples/demo-serve.rs`。キーが無いので必ず `ScriptGateway`）ことと、`network.txt` に外への接続が無いこと。標準エラーの接続先の行 `pelway-runner: LLM endpoint: ...` と ready 行の `llm=script` は記録として残すが、どちらもモードを区別しない（接続先の行はキーの有無を見る前に必ず出る。`llm=script` は固定の文字列）。台本の 2 案は実提供元の失敗時のフォールバックにも使われるので、3 章の段 5 で、ハルの投稿にフォールバックの進捗行（「台本の応答で進めます」）が無いことも確かめる。
 - 認証: デモは認証なし。操作者は合成ヘッダー `x-pelway-member-id`・`x-pelway-member-kind` で名乗る。
 - 二重起動・共有インスタンス: 起動前に、同じ target の下の `demo-serve` が動いていれば FAIL にして止まり、そのプロセスには触らない（1 章）。接続先は自分の ready 行の `addr` だけで、ほかのポートのインスタンスには要求を送らない。

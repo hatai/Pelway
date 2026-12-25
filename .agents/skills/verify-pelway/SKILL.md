@@ -45,7 +45,7 @@ description: "Internal role instructions. Do not invoke automatically. Use only 
 
 守ること:
 
-- AI は台本モードだけで動かす。`PELWAY_LLM_API_KEY`・`PELWAY_LLM_CUSTOM_BASE_URL`・`PELWAY_LLM_BASE_URL` は設定しないし、参照もしない（`verify-run` は起動の前に、自分の環境にこれらと fnox の秘密が無いことを記録する）。`crates/pelway-runner/tests/real_llm.rs` は使わない。外部への実 I/O（AI・メール）と費用は発生させない。
+- AI は台本モードだけで動かす。`PELWAY_LLM_API_KEY`・`PELWAY_LLM_CUSTOM_BASE_URL`・`PELWAY_LLM_BASE_URL` は設定しないし、参照もしない（`verify-run` は起動の前に、自分の環境にこれらと fnox の秘密が無いことを記録する）。`crates/pelway-runner/tests/real_llm.rs` は使わない。`PELWAY_MAIL_SEND_ENABLED` と `PELWAY_MAIL_API_TOKEN` も設定しない（承認しても疑似送信になる）。外部への実 I/O（AI・メール）と費用は発生させない。
 - テスト用データは `DataStore::new_demo_seeded` の合成 seed だけ。実在の人・会社・アドレスは足さない。
 - ログと証拠に、投稿の本文や秘密を出さない（`verify-run` は証拠の `body`・`question` を長さだけ残して伏せる）。
 
