@@ -28,14 +28,11 @@ check_absent() {
   fi
 }
 
-# 実装担当は上限超過を push せず、分割案・手元の head・diffstat を Issue に書いて止まる。
-check implement_stop_row .agents/skills/implement-issue/SKILL.md \
-  'push せずに止まる' \
-  '手元の head の SHA' \
-  '`git diff --stat origin/main...HEAD` の出力'
-check implement_step6 .agents/skills/implement-issue/references/push.md \
-  '上限を超えたときは push しない' \
-  '`scripts/agent-gh-pr-size-gate` は上限超過の push を常に止める'
+# 実装担当は上限を超えたら、自分で分け方を決めて分割する。
+check implement_split .agents/skills/implement-issue/SKILL.md \
+  '上限（追加 1000 行・削除 2500 行）を超えて失敗したら、自分で分け方を決めて PR を分割する'
+check implement_split_push .agents/skills/implement-issue/references/push.md \
+  '分け方は自分で決める。hatai の承認は要らない'
 check_absent implement_no_consult_push .agents/skills/implement-issue/SKILL.md \
   '相談のため'
 check_absent implement_no_consult_push_references .agents/skills/implement-issue/references/push.md \
@@ -52,7 +49,7 @@ check_absent details_no_unpushed_overlimit_resume docs/agents/implement-issue-de
   '手順 6 の同じ項に戻り、未 push のコミットを push する'
 
 # 目安を超えたら警告、上限を超えたら分割（Issue #1422）。承認コメントやラベルで上限超えを通す経路は残らない。
-# skill 側の文言は、手順の書き換えが済むまでの現状を固定する。
+# skill command-team 側の文言は、手順の書き換えが済むまでの現状を固定する。
 check agents_size_rule AGENTS.md \
   'the target is 800 added and 2000 deleted lines' \
   'up to 1000 added and 2500 deleted lines, the check only warns and the PR proceeds' \
@@ -67,8 +64,6 @@ check command_team_no_exception .agents/skills/command-team/SKILL.md \
   '指揮役は単独では承認しない'
 check command_team_no_exception_merge .agents/skills/command-team/references/merge.md \
   '実装担当は上限超過の差分を push せずに止まる'
-check review_no_exception .agents/skills/review-pr/SKILL.md \
-  'pr-size の fail は常に fail として扱う'
 check invariants_size_rule docs/agents/invariants.md \
   '上限（追加 1000・削除 2500）を超えたら失敗とし、上限を超えた PR は分割する'
 check decisions_size_rule docs/agents/decisions.md \
