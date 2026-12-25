@@ -83,7 +83,7 @@ configs_using() {
   pub="$(age-keygen -y "$1")" && [ -n "$pub" ] || return 1
   shift
   for f in "$@"; do [ -e "$f" ] || { echo "探す場所が無い。止める: $f" >&2; return 1; }; done
-  set -- ~/.config "$PWD"/{fnox.toml,fnox.local.toml,.fnox.local.toml,.config/fnox.local.toml} ${PELWAY_NOTIFY_FNOX_CONFIG:+"$PELWAY_NOTIFY_FNOX_CONFIG"} "$@"
+  set -- ~/.config "$PWD"/{,.,.config/}fnox*.toml ${PELWAY_NOTIFY_FNOX_CONFIG:+"$PELWAY_NOTIFY_FNOX_CONFIG"} "$@"
   found="$(grep -RlIsF --exclude='*.bak' "\"$pub\"" "$@" | while IFS= read -r f; do readlink -f "$f"; done | sort -u)"
   # その鍵を定義している provider の名前
   names="$(printf '%s\n' "$found" | while IFS= read -r f; do
@@ -355,7 +355,7 @@ PC をなくしたときなど、退避する元が無い場合の進め方。�
 - 漏れた疑いのある age 鍵が残っているときは、使い回さず、先に鍵を作り直す。`configs_using <age 鍵のファイル>` で、その鍵を使う設定を探す。`~/.config` の外に置いた設定があれば、その場所も足す。
   - 通知用の設定が旧形式のとき: 先に「Grok Bot のルーティンの webhook」の最初にある移し替えを済ませ、その webhook も漏れたものとして作り直す。
   - 設定が見つかったとき: `renew_age_key` で作り直してから進む。見つかった設定の値はすべて漏れたものとして、それぞれの発行元で作り直す。終わったら、各設定の `.bak` と鍵の `.bak` を消す。
-  - 1 つも無いとき: 鍵のファイルを消さず、`mv <age 鍵のファイル> <age 鍵のファイル>.old` で名前を変えてから進む。使っているほかの道具が無いと分かってから消す。
+  - 何も表示されず、1 つも無いとき（「受け継いでいる」と出て止まったときは、上の直し方に従う）: 鍵のファイルを消さず、`mv <age 鍵のファイル> <age 鍵のファイル>.old` で名前を変えてから進む。使っているほかの道具が無いと分かってから消す。
 - `new_config` が「すでにある」と出して止まったときは、設定はもうあるので作らなくてよい。その設定の age 鍵が、この PC で作った、漏れた疑いの無いものだと確かめ、`new_config` を飛ばして値の登録に進む。
 
 - **webhook**: 古いルーティンを持ち主の bot が消し、画面から無くなったことを確かめる。次のコマンドで設定を作り、「Grok Bot のルーティンの webhook」の手順 3 と 4 を行う。手順 4 の 2xx で終わりとする。同じ webhook をリポジトリの Secret にも登録しているときは、「リポジトリの Secret」の手順 2 と 3 も行う。
