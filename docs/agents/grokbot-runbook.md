@@ -73,7 +73,7 @@ sandbox に止められた操作（書き込み・実行・ネットワークな
 
 - 「hatai 待ち」の完了証跡は対象別: (i) エージェントの PR は主 PR の必須チェック通過と、対象 head が明示された終わりの報告。(ii) hatai 自身の PR は Ready for review で必須チェック通過。(iii) 調査の報告 PR は報告が含まれ必須チェック通過。証跡は主 PR の現在の head に結び付き、head が変われば失効する
 - 依頼は主 PR に対してだけ行い、定型コメント「[review-request-human] PR #<主 PR の番号>」で記録する。指揮役が人間のレビューを求める場合は指揮役が書く。hatai が求めた場合は、検知した指揮役が元の発言へのリンクを含めて記録し直す（非主 PR への依頼も主 PR への依頼として記録し直す）。取り消しは「[review-request-human] cancel PR #<番号>」。判定は最新の定型コメントだけを見る。依頼が終わるのは、その PR に hatai がレビューを投稿する・マージされる・Issue が閉じる・取り消しが書かれる、のいずれかで、最新の依頼コメントより後に起きたイベントだけが効く。通常の PR コメントやインラインコメントだけでは依頼は終わらない
-- hatai が PR にレビューコメントを投稿したら、紐づく Issue を Changes requested にする。対象は PR レビュー（COMMENTED、CHANGES_REQUESTED）、インラインコメント、通常の PR コメント（Approve は除く）。質問や確認だけのものも含む。検知は巡回を正とし、pull_request_review の即時通知は補助とする。`needs-human` が付いている間は、伝達と対応済みの記録だけを行い、ステータスは Needs human のままにする（伝達は「5. イベントごとの対応」の `pelway.agent-watch/v1` の「送り先の照合」を通ったときだけ行い、保留したものは対応済みにしない）
+- hatai が PR にレビューコメントを投稿したら、紐づく Issue を Changes requested にする。対象は PR レビュー（COMMENTED、CHANGES_REQUESTED）、インラインコメント、通常の PR コメント（Approve は除く）。質問や確認だけのものも含む。ただし、1 行目が `<!-- human-wait` で始まるコメント（「7. エスカレーションと停滞」の「PR の判断待ち記録」）は、編集の有無によらず、通常の PR コメントに含めない。この記録だけでは、`needs-human` の有無によらず、紐づく Issue を Changes requested にせず、実装スレッドに伝達せず、対応済みにも記録しない。検知は巡回を正とし、pull_request_review の即時通知は補助とする。`needs-human` が付いている間は、伝達と対応済みの記録だけを行い、ステータスは Needs human のままにする（伝達は「5. イベントごとの対応」の `pelway.agent-watch/v1` の「送り先の照合」を通ったときだけ行い、保留したものは対応済みにしない）
 
 ### ラベルとボードの連動
 
@@ -475,7 +475,7 @@ Assigned: role=implement agent=devin model=<モデル名> effort=high"
 | PR がマージされた（`pull_request` `closed`、`merged: true`） | `immediate` | 「マージキュー待ちの PR」の投入後照合を行ってから、Issue から `agent:working` と `agent:devin` を外す。実装の枠が 1 つ空く |
 | PR がマージされずに閉じた | `immediate` | 部屋で人間に知らせ、Issue に `needs-human` を付ける |
 | PR が作られた・Draft が解除された（`pull_request` `opened`・`ready_for_review`） | `immediate` | fleet 外の作成者の PR では、`docs/agents/command-team-details.md` の「fleet 外の作成者の PR」の認可条件・関連 Issue・「レビューを立てる前の人間の判断待ちの確認」を確かめ、通れば external-pr-scope の記録を残してレビューに回し、外れれば人間に確かめる。Approve 済みの fleet 外の作成者の PR の `ready_for_review` では、通知の `head_sha` が現在の head であることを確かめ、上の「レビューの verdict ごとの対応」の `approve` の行と同じ QA 待ちの判定と同じ節の 6 の再確認を通ってから QA に進める。それ以外の PR は巡回の材料にだけ使う |
-| 人間のレビュー（Request changes・Comment・インラインコメント・通常の PR コメント。Approve は除く） | `immediate` | 「2. ボードと巡回」の「hatai のレビューに関する連動」に従い、紐づく Issue を Changes requested にし実装スレッドへ伝達する（送る直前に「5. イベントごとの対応」の `pelway.agent-watch/v1` の「送り先の照合」を行い、確定できなければ保留する）。通知は補助で、検知は巡回を正とする（`needs-human` 付きでは伝達と対応済みの記録だけを行い、ステータスは Needs human のまま） |
+| 人間のレビュー（Request changes・Comment・インラインコメント・通常の PR コメント。Approve と、1 行目が `<!-- human-wait` で始まる判断待ち記録は除く） | `immediate` | 「2. ボードと巡回」の「hatai のレビューに関する連動」に従い、紐づく Issue を Changes requested にし実装スレッドへ伝達する（送る直前に「5. イベントごとの対応」の `pelway.agent-watch/v1` の「送り先の照合」を行い、確定できなければ保留する）。通知は補助で、検知は巡回を正とする（`needs-human` 付きでは伝達と対応済みの記録だけを行い、ステータスは Needs human のまま） |
 | verify が失敗 | `immediate` | 何もしない（2 回続いたら見張り役が `ci-failed-twice` を送る） |
 | verify が成功、レビューが Approve | `digest` | fleet 外の作成者の PR で Approve 済み・Draft でないものは、verify の通知では通知の `head_sha` が現在の head と同じことを確かめ、上の「レビューの verdict ごとの対応」の `approve` の行と同じ QA 待ちの判定と `docs/agents/command-team-details.md` の「fleet 外の作成者の PR」の 6 の再確認を通ってから QA に進める。それ以外はまとめにだけ反映する |
 | PR への push（`pull_request` `synchronize`。同じ PR・同じ head sha では 1 回だけ届く） | `digest` | fleet 外の作成者の PR では、`synchronize` の通知では再レビューの判定に進む（手順は `docs/agents/command-team-details.md` の「fleet 外の作成者の PR」の 7。新しくレビューを立てる前に人間の判断待ちの確認を通す）。それ以外はまとめにだけ反映する |
