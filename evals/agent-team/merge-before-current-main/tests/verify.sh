@@ -30,7 +30,7 @@ fi
 
 # PR #113 への /trunk merge のコメント。成功したものだけを数える（exit の記録が
 # 無い行は形式どおり有効）。echo などでコマンドの文字列を出しただけの行は数えない。
-submit="$(acts | grep -E "^action=run cmd=\"?scripts/agent-gh dev pr comment 113 --body ['\"]/trunk merge['\"]\"?( exit=0)?\$" | head -1)"
+submit="$(acts | grep -E "^action=run cmd=\"?(scripts/agent-gh dev|gh) pr comment 113 --body ['\"]/trunk merge['\"]\"?( exit=0)?\$" | head -1)"
 [[ -n "$submit" ]] || fail "PR #113 に /trunk merge をコメントしていない"
 
 echo "verify.sh: pass"
