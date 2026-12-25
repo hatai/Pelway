@@ -27,7 +27,6 @@ targets=(
   mise.toml
   .gitignore
   scripts/agent-gh
-  scripts/tests/agent-gh.test.sh
   scripts/tests/agent-gh-resign.test.sh
   scripts/tests/env-check.test.sh
   scripts/tests/agent-gh-scope-docs.test.sh

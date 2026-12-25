@@ -18,7 +18,7 @@ failures=()
 MOCK="$ROOT/mock"
 mkdir -p "$ROOT/repo/scripts" "$ROOT/bin" "$MOCK" "$ROOT/state/pelway"
 
-# 本物の conductor-watch.sh と patrol-state-update（書き戻しの共通手順）をコピーした偽リポジトリ（scripts/agent-gh をモックに差し替える）
+# 本物の conductor-watch.sh と patrol-state-update（書き戻しの共通手順）をコピーした偽リポジトリ（gh は PATH の先頭のモックに差し替える）
 cp "$REPO/scripts/conductor-watch.sh" "$ROOT/repo/scripts/"
 cp "$REPO/scripts/patrol-state-update" "$ROOT/repo/scripts/"
 cat > "$ROOT/bin/gh" <<'EOF'
