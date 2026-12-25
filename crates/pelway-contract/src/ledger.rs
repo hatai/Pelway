@@ -1,4 +1,4 @@
-//! 承認カードのメモリ内参照実装（デモ用、データはメモリだけ）。
+//! 承認カードの台帳（デモ用）。カードは [`CardPersistence`] を付けると外にも保存する。
 //!
 //! HTTP 層はこの型をそのまま呼ぶ想定。外部 I/O は一切しない。疑似送信は
 //! メモリ上の記録 [`SimulatedSendRecord`] を 1 件追加するだけ。
@@ -21,6 +21,10 @@
 //!
 //! [`ApprovalLedger::approve`] は 1→2 をまとめて行う。送信が成功して応答だけが失われた場合も、
 //! キーは「完了」で残るので、同じキーの再送は 2 回目の送信をしない。
+//!
+//! キーと「予約しただけ」の状態は保存しない。再起動の後の再送は、カードの状態か版の違いで断る。
+
+mod persist;
 
 use std::collections::HashMap;
 
@@ -47,6 +51,8 @@ use crate::member::MemberKind;
 use crate::snapshot::{ActionPayload, compute_snapshot_hash};
 use crate::store::TsMs;
 use crate::task::TaskState;
+
+pub use persist::CardPersistence;
 
 /// 新しい承認カードの入力（合成データのみ）。
 #[derive(Debug, Clone)]
@@ -124,7 +130,8 @@ impl SendTicket {
 }
 
 /// 開始を記録した送信。`Clone` できないので、結果を記録できるのは 1 回だけ。
-/// 結果を記録しないまま捨てると、カードは「送信中」のまま残る（再起動の後の扱いは #542）。
+/// 結果を記録しないまま捨てると、カードは「送信中」のまま残り、保存してあれば次の起動で
+/// 結果不明になる。
 #[derive(Debug)]
 #[must_use = "結果を finish_send で記録しないと、カードが送信中のまま残る"]
 pub struct StartedSend {
@@ -183,6 +190,8 @@ pub struct ApprovalLedger {
     next_send: u64,
     next_handoff: u64,
     next_decision: u64,
+    /// カードの保存先。無ければメモリだけで動く。
+    persistence: Option<Box<dyn CardPersistence>>,
 }
 
 impl ApprovalLedger {
@@ -222,6 +231,7 @@ impl ApprovalLedger {
     /// 依頼者が承認者に解決され、設定（[`ApprovalPolicy::allow_requester_as_decider`]）が
     /// 兼ねることを許さなければ [`CreateCardError::RequesterAsDeciderNotAllowed`]（#86）。
     /// 件名が検査に通らなければ [`CreateCardError::InvalidSubject`]（#1435）。
+    /// 保存できなければ [`CreateCardError::Unavailable`]。
     ///
     /// # Errors
     /// 上のとおり。エラーのときは台帳の状態を変えない。
@@ -258,7 +268,7 @@ impl ApprovalLedger {
             simulated_send_id: None,
             send_attempts: Vec::new(),
         };
-        Ok(self.cards.entry(new.card_id).or_insert(card))
+        self.commit(card).map_err(|_| CreateCardError::Unavailable)
     }
 
     #[must_use]
@@ -292,9 +302,9 @@ impl ApprovalLedger {
             card = %req.card_id,
         );
         let _guard = span.enter();
-        let card = self
-            .cards
-            .get_mut(&req.card_id)
+        let mut card = self
+            .card(&req.card_id)
+            .cloned()
             .ok_or(ReviseError::CardNotFound)?;
         if card.decider != *operator {
             return Err(ReviseError::NotDecider);
@@ -314,7 +324,8 @@ impl ApprovalLedger {
             body: req.body,
             ..card.payload.clone()
         };
-        replace_payload(card, payload);
+        replace_payload(&mut card, payload);
+        let card = self.commit(card).map_err(|_| ReviseError::Unavailable)?;
         Ok(ReviseOutcome {
             card_id: card.card_id.clone(),
             card_version: card.card_version,
@@ -334,9 +345,9 @@ impl ApprovalLedger {
         card_id: &CardId,
         payload: ActionPayload,
     ) -> Result<u64, ReviseSnapshotError> {
-        let card = self
-            .cards
-            .get_mut(card_id)
+        let mut card = self
+            .card(card_id)
+            .cloned()
             .ok_or(ReviseSnapshotError::CardNotFound)?;
         if card.state != TaskState::AwaitingSendApproval {
             return Err(ReviseSnapshotError::NotAwaitingApproval { state: card.state });
@@ -344,8 +355,10 @@ impl ApprovalLedger {
         payload
             .check_subject()
             .map_err(ReviseSnapshotError::InvalidSubject)?;
-        replace_payload(card, payload);
-        Ok(card.card_version)
+        replace_payload(&mut card, payload);
+        self.commit(card)
+            .map(|card| card.card_version)
+            .map_err(|_| ReviseSnapshotError::Unavailable)
     }
 
     /// コメントを保存する。**状態も `card_version` も `snapshot_hash` も変えず、
@@ -374,9 +387,9 @@ impl ApprovalLedger {
             card = %req.card_id,
         );
         let _guard = span.enter();
-        let card = self
-            .cards
-            .get_mut(&req.card_id)
+        let mut card = self
+            .card(&req.card_id)
+            .cloned()
             .ok_or(CommentError::CardNotFound)?;
         if card.state != TaskState::AwaitingSendApproval {
             return Err(CommentError::NotAwaitingApproval { state: card.state });
@@ -390,6 +403,7 @@ impl ApprovalLedger {
             member_kind,
             body,
         });
+        let card = self.commit(card).map_err(|_| CommentError::Unavailable)?;
         Ok(CommentSaved {
             card_id: card.card_id.clone(),
             comment_id,
@@ -478,7 +492,8 @@ impl ApprovalLedger {
     /// 外部 I/O が別段階（03 §5、TODO(U01)）。
     ///
     /// # Errors
-    /// 予約のカードが消えている場合（台帳の外から壊されない限り起きない）。
+    /// 予約のカードが消えている場合（台帳の外から壊されない限り起きない）。保存できない
+    /// ときは [`ApproveError::Unavailable`] で、送らずに予約を取り消す。
     pub fn perform_simulated_send(
         &mut self,
         ticket: SendTicket,
@@ -490,31 +505,35 @@ impl ApprovalLedger {
             card = %ticket.binding.card_id,
         );
         let _guard = span.enter();
-        let card = self
-            .cards
-            .get_mut(&ticket.binding.card_id)
+        let mut card = self
+            .card(&ticket.binding.card_id)
+            .cloned()
             .ok_or(ApproveError::CardNotFound)?;
         self.next_send += 1;
         let simulated_send_id = SimulatedSendId(format!("sim-{:08}", self.next_send));
-        self.send_log.push(SimulatedSendRecord {
-            simulated_send_id: simulated_send_id.clone(),
-            card_id: card.card_id.clone(),
-            card_version_approved: ticket.binding.card_version,
-            snapshot_hash: ticket.binding.snapshot_hash.clone(),
-            payload: card.payload.clone(),
-        });
         card.state = TaskState::SentAwaitingReply;
         card.card_version += 1;
         card.simulated_send_id = Some(simulated_send_id.clone());
-
         let outcome = ApproveOutcome {
             card_id: card.card_id.clone(),
             card_version: card.card_version,
             state: card.state,
-            simulated_send_id: Some(simulated_send_id),
+            simulated_send_id: Some(simulated_send_id.clone()),
             recipient: card.payload.recipient.clone(),
             body: card.payload.body.clone(),
         };
+        let record = SimulatedSendRecord {
+            simulated_send_id,
+            card_id: card.card_id.clone(),
+            card_version_approved: ticket.binding.card_version,
+            snapshot_hash: ticket.binding.snapshot_hash.clone(),
+            payload: card.payload.clone(),
+        };
+        if self.commit(card).is_err() {
+            self.abort_before_send(ticket);
+            return Err(ApproveError::Unavailable);
+        }
+        self.send_log.push(record);
         self.idempotency.insert(
             ticket.key,
             IdempotencyEntry {
@@ -525,20 +544,22 @@ impl ApprovalLedger {
         Ok(outcome)
     }
 
-    /// 外部への送信の開始を記録する。提供元へ要求を出す前に呼ぶ。
+    /// 外部への送信の開始を記録する。提供元へ要求を出す前に呼ぶ。エラーのときは
+    /// 要求を出してはならない。
     ///
     /// # Errors
-    /// 予約のカードが消えている場合（台帳の外から壊されない限り起きない）。
+    /// 予約のカードが消えている場合（台帳の外から壊されない限り起きない）。開始を保存
+    /// できたと確かめられないときは [`ApproveError::Unavailable`] で、予約を取り消す。
     pub fn start_send(
         &mut self,
         ticket: SendTicket,
         operation_id: OperationId,
         now: TsMs,
     ) -> Result<StartedSend, ApproveError> {
-        let SendTicket { key, binding } = ticket;
-        let card = self
-            .cards
-            .get_mut(&binding.card_id)
+        let binding = &ticket.binding;
+        let mut card = self
+            .card(&binding.card_id)
+            .cloned()
             .ok_or(ApproveError::CardNotFound)?;
         card.send_attempts.push(SendAttempt {
             operation_id,
@@ -549,6 +570,11 @@ impl ApprovalLedger {
             result: None,
             confirmation: None,
         });
+        if self.commit(card).is_err() {
+            self.abort_before_send(ticket);
+            return Err(ApproveError::Unavailable);
+        }
+        let SendTicket { key, binding } = ticket;
         Ok(StartedSend { key, binding })
     }
 
@@ -556,6 +582,9 @@ impl ApprovalLedger {
     /// かったときも、呼び出し側が [`SendResult::Unknown`] で呼ぶ。
     ///
     /// 「送られていない」は送信承認待ちに戻る。版が上がるので、送り直すには新しい承認が要る。
+    ///
+    /// 送信は済んでいるので、結果を保存できなくてもメモリには残し、エラーにしない。その
+    /// まま再起動すると、開始の記録だけが残っているので結果不明になる。
     ///
     /// # Errors
     /// 予約のカードが消えている場合（台帳の外から壊されない限り起きない）。
@@ -565,9 +594,9 @@ impl ApprovalLedger {
         result: SendResult,
     ) -> Result<ApproveOutcome, ApproveError> {
         let StartedSend { key, binding } = started;
-        let card = self
-            .cards
-            .get_mut(&binding.card_id)
+        let mut card = self
+            .card(&binding.card_id)
+            .cloned()
             .ok_or(ApproveError::CardNotFound)?;
         card.state = match &result {
             SendResult::Sent { .. } => TaskState::SentAwaitingReply,
@@ -587,6 +616,9 @@ impl ApprovalLedger {
             recipient: card.payload.recipient.clone(),
             body: card.payload.body.clone(),
         };
+        if self.commit(card.clone()).is_err() {
+            self.cards.insert(card.card_id.clone(), card);
+        }
         self.idempotency.insert(
             key,
             IdempotencyEntry {
@@ -612,9 +644,9 @@ impl ApprovalLedger {
         operator_kind: MemberKind,
         now: TsMs,
     ) -> Result<ConfirmOutcomeResponse, ConfirmOutcomeError> {
-        let card = self
-            .cards
-            .get_mut(&req.card_id)
+        let mut card = self
+            .card(&req.card_id)
+            .cloned()
             .ok_or(ConfirmOutcomeError::CardNotFound)?;
         if card.decider != *operator {
             return Err(ConfirmOutcomeError::NotDecider);
@@ -662,17 +694,16 @@ impl ApprovalLedger {
         let response = confirmed_response(req.card_id, confirmation);
         card.state = response.state;
         card.card_version = response.card_version;
+        self.commit(card)
+            .map_err(|_| ConfirmOutcomeError::Unavailable)?;
         Ok(response)
     }
 
     /// 何も送らないまま中止する（送信前の失敗）。キーを解放し、カードを
     /// 「送信承認待ち」に戻す。送信が始まったかもしれない場合には使わないこと。
     ///
-    /// クレート内（単体テスト）でのみ使う。HTTP 層は `approve` だけを呼び、
-    /// 予約を持ち出さない（依頼 2・作業2 の方針）。
-    /// ライブラリ部では呼ばれないため、テスト専用として許可する。
-    #[cfg_attr(not(test), allow(dead_code))]
-    pub(crate) fn abort_before_send(&mut self, ticket: SendTicket) {
+    /// 予約はメモリだけの状態なので、ここでは保存しない。
+    fn abort_before_send(&mut self, ticket: SendTicket) {
         // #103: 送信前の中止にも同じ trace id。
         let span = tracing::info_span!(
             "abort_before_send",
@@ -755,9 +786,9 @@ impl ApprovalLedger {
     ) -> Result<HandoffDecision, HandoffError> {
         // 1. 検査（4xx）。ここで断った要求はカードも記録も変えない。
         //    承認者はカード作成時に固定した1人（ADR 0002）なので素直に比較する。
-        let card = self
-            .cards
-            .get_mut(&req.card_id)
+        let mut card = self
+            .card(&req.card_id)
+            .cloned()
             .ok_or(HandoffError::CardNotFound)?;
         if card.decider != req.from {
             return Err(HandoffError::NotCurrentDecider {
@@ -769,20 +800,16 @@ impl ApprovalLedger {
         }
 
         // 2. 段数と行き来の検査（拒否）。どちらも担当を依頼者に戻し、通知を返す。
-        let chain = self.handoff_log.entry(req.card_id.clone()).or_default();
+        let chain = self.handoff_log(&req.card_id);
         let depth = u32::try_from(chain.len())
             .unwrap_or(u32::MAX)
             .saturating_add(1);
         if depth > MAX_HANDOFF_DEPTH {
-            return Ok(refuse_handoff(
-                card,
-                &req,
+            let reason = HandoffRefusalReason::DepthLimitExceeded {
                 depth,
-                HandoffRefusalReason::DepthLimitExceeded {
-                    depth,
-                    max: MAX_HANDOFF_DEPTH,
-                },
-            ));
+                max: MAX_HANDOFF_DEPTH,
+            };
+            return self.refuse_handoff(card, &req, depth, reason);
         }
         if chain.iter().any(|r| {
             (r.from == req.from && r.to == req.to) || (r.from == req.to && r.to == req.from)
@@ -790,12 +817,8 @@ impl ApprovalLedger {
             // 「同じ 2 者の間」は向きによらず同じ組として表す。
             let mut between = [req.from.clone(), req.to.clone()];
             between.sort();
-            return Ok(refuse_handoff(
-                card,
-                &req,
-                depth,
-                HandoffRefusalReason::Bouncing { between },
-            ));
+            let reason = HandoffRefusalReason::Bouncing { between };
+            return self.refuse_handoff(card, &req, depth, reason);
         }
 
         // 3. 受理。担当（誰の判断待ちか）を依頼先へ移し、記録を台帳に残す。
@@ -810,9 +833,38 @@ impl ApprovalLedger {
             depth,
             created_at: now,
         };
-        chain.push(record.clone());
         card.decider = record.to.clone();
+        self.commit(card).map_err(|_| HandoffError::Unavailable)?;
+        self.handoff_log
+            .entry(req.card_id)
+            .or_default()
+            .push(record.clone());
         Ok(HandoffDecision::Accepted { record })
+    }
+
+    /// 受け渡しの拒否（段数の上限・同じ 2 者の行き来）。カードの担当を依頼者に戻し、
+    /// チャンネルへの通知を作る。
+    fn refuse_handoff(
+        &mut self,
+        mut card: ApprovalCard,
+        req: &HandoffRequest,
+        depth: u32,
+        reason: HandoffRefusalReason,
+    ) -> Result<HandoffDecision, HandoffError> {
+        card.decider = card.requester.clone();
+        let refusal = HandoffRefusal {
+            notification: HandoffNotification {
+                channel_id: card.channel_id.clone(),
+                reason_key: reason.notification_key().to_owned(),
+                from: req.from.clone(),
+                to: req.to.clone(),
+                depth,
+            },
+            reason,
+            returned_to: card.requester.clone(),
+        };
+        self.commit(card).map_err(|_| HandoffError::Unavailable)?;
+        Ok(HandoffDecision::Refused { refusal })
     }
 
     /// 判断待ち（A/B 決定）を作る（#328）。ID・版（1）・待ち開始時刻は
@@ -927,30 +979,6 @@ impl ApprovalLedger {
                 .filter(|d| &d.workspace_id == workspace_id),
             now,
         )
-    }
-}
-
-/// 受け渡しの拒否（段数の上限・同じ 2 者の行き来）。カードの担当を依頼者に戻し、
-/// チャンネルへの通知を作る。
-fn refuse_handoff(
-    card: &mut ApprovalCard,
-    req: &HandoffRequest,
-    depth: u32,
-    reason: HandoffRefusalReason,
-) -> HandoffDecision {
-    card.decider = card.requester.clone();
-    HandoffDecision::Refused {
-        refusal: HandoffRefusal {
-            reason: reason.clone(),
-            notification: HandoffNotification {
-                channel_id: card.channel_id.clone(),
-                reason_key: reason.notification_key().to_owned(),
-                from: req.from.clone(),
-                to: req.to.clone(),
-                depth,
-            },
-            returned_to: card.requester.clone(),
-        },
     }
 }
 

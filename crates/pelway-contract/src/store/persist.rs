@@ -18,9 +18,9 @@ pub struct SavedChat {
     pub messages: Vec<StoredMessage>,
 }
 
-/// 保存先の失敗。発言の本文や `client_msg_id` を入れないこと（ログに出る）。
+/// 保存先の失敗。保存する値（本文、宛先、`client_msg_id` など）を入れないこと（ログに出る）。
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
-#[error("chat persistence failed: {0}")]
+#[error("persistence failed: {0}")]
 pub struct PersistError(pub String);
 
 /// チャンネルと発言の保存先。
