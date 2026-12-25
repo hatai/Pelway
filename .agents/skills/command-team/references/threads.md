@@ -8,7 +8,7 @@ skill `command-team` の「決まり」「スレッド名」「人間あての�
 
   ```
   Issue #<N> を実装する。skill implement-issue に従う。
-  Assigned: role=implement agent=<opencode|devin> model=<モデル名> effort=<effort>
+  Assigned: role=implement agent=<opencode|devin|claude> model=<モデル名> effort=<effort>
   ```
 
   実装の値は、`agent=` は担当の id、`model=` は `agent-team.toml` の `[agents.<担当>].models` のモデル、`effort=` は `[agents.<担当>].effort.raise` の段の値にする（起動時は `agent-team.policy.toml` の `effort_option` の option に effort を写す）。実装・調査の役割で読む登録情報（`models`・`effort.raise`・`instance.implement`・`instance.investigate`）と優先順位・上限は、共有ポリシーとマシン設定を合成した結果（`scripts/agent-team-config effective <login>` の出力）を正とする。

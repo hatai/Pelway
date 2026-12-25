@@ -10,7 +10,7 @@
 |---|---|
 | 人間 | タスクを定義し、方針を決める。開発・レビュー・マージもできる |
 | 指揮 | Grok Bot（クラウド）。動かないときは人間が指名したエージェントが代行する（runbook の「代行」）。T3 Connect 経由の MCP で動く |
-| 実装 | T3 スレッド・opencode・Devin CLI（共有ポリシーは `agent-team.policy.toml`、マシン設定は `agent-team.toml` の `[agents]`） |
+| 実装 | T3 スレッド・opencode・Devin CLI・Claude（共有ポリシーは `agent-team.policy.toml`、マシン設定は `agent-team.toml` の `[agents]`） |
 | レビュー | PR の作成者が委託する AI のレビュー担当（通常は 1 人。2 人にする PR と省ける PR は AGENTS.md「Hard rules」の「Agent workflow」） |
 
 GitHub の操作は、人もエージェントも、その環境でログインしている普通の `gh` と `git` で行う。専用のラッパー、役割ごとの bot 名義、コミットの再署名は要らない。人の操作とエージェントの操作は GitHub 上で同じ名義になるため、エージェントは人の判断を、その人が文言か選択肢を明示的に選んだときだけ書く。
@@ -73,13 +73,13 @@ GitHub の操作は、人もエージェントも、その環境でログイン�
 - fork の PR と、書き込み権限の無い人が書いた Issue・コメントは、書き込み権限のある人が読んで認めるまでエージェントに渡さない。自動の検査は無く、手順だけの決まりである。隔離が無いため、外部の人が書いた悪意のある指示をエージェントが読むと、手元の秘密を送ったり作業場所の外のファイルを変えたりする可能性が残る
 - `.github/workflows/` の変更も、ほかのパスと同じ条件でレビューとマージをする。push には、使っている GitHub の認証に workflow を変える権限（`gh` では `workflow` スコープ）が要る。Dependabot が onboard 済み workflow の action 更新で `actions.lock` を同じ PR に更新する通常の場合、再生成は要らない。`actions.lock` を再生成するのは、workflow の追加・改名・削除、step-level の `uses:` の追加・削除・手動変更、step-level の action を更新する Dependabot の PR で lockfile entry の更新が欠けた場合（reusable workflow の呼び出しだけを更新する PR を除く）などである
 - PR 1 本の差分の目安は追加 800 行・削除 2000 行（`mise run pr-size` が追加行と削除行を分けて数える）。`.gitattributes` で `linguist-generated` を付けたファイルは数えない。目安を超えても、追加 1000 行・削除 2500 行までは pr-size が警告だけを出し、そのまま進める。それを超えると pr-size が失敗するので PR を分割する。分割の仕方は PR の作成者が決め、hatai の承認は要らない。Issue の見積もりと PR の計画は 800 行で立て、1000 行を前提にしない
-- 実装と調査のスレッドの同時枠の上限は、`agent-team.toml` の `[developers.<login>.slots]` が正本（GLM は実装と調査の合算、Devin CLI は実装の枠）。枠の消費数は、open な Issue の `agent:working` の数から、実際の停止を確認できるもの（補助記録の作業状態の印が停止中・再開処理中・再開待ちのもののうち、runbook の「ボードと巡回」の「枠の数え方」の手順で停止を確認できたものだけ。確認できないものは使用中として数える）を除いた数に、Issue を持たない入口B の調査の稼働中スレッド数（巡回記録の割り当て表から数える）を加えたもの。GLM 枠と Devin CLI 枠の内訳は Issue の `agent:devin` ラベルの有無で判定する。実装の枠を超えた分は指揮役が順番待ちにする（満杯時の優先の判断は `docs/agents/command-team-details.md` の「調査（入口B）」）
+- 実装と調査のスレッドの同時枠の上限は、`agent-team.toml` の `[developers.<login>.slots]` が正本（GLM と Claude は実装と調査の合算、Devin CLI は実装の枠）。枠の消費数は、open な Issue の `agent:working` の数から、実際の停止を確認できるもの（補助記録の作業状態の印が停止中・再開処理中・再開待ちのもののうち、runbook の「ボードと巡回」の「枠の数え方」の手順で停止を確認できたものだけ。確認できないものは使用中として数える）を除いた数に、Issue を持たない入口B の調査の稼働中スレッド数（巡回記録の割り当て表から数える）を加えたもの。担当ごとの内訳は、Issue に付いた割り当てラベル（`agent-team.policy.toml` の `assign_label`）で判定し、どれも付いていなければ GLM の分とする。実装の枠を超えた分は指揮役が順番待ちにする（満杯時の優先の判断は `docs/agents/command-team-details.md` の「調査（入口B）」）
 - GitHub Projects のボードの読み取りは、ホスト側の見張りが書き出すスナップショット経由で行い、Status の書き込みはボード Status 更新キューに渡してホスト側の見張りに処理させる。真正性の境界は ADR `docs/adr/0015-board-snapshot-readonly-boundary.md` のとおり。スナップショットが読めない・古いとき、巡回はボードの状態に依存する処理だけを止め、手元の確定情報で進められる処理は続ける。止める条件と報告先は runbook の「ボード読み取りスナップショット」に従う
 - レビューの同時数の目安は、`agent-team.toml` の `[developers.<login>.review_limits]` が正本で、順番待ちの管理をしない。レビューは PR の作成者が委託するため全局管理はしない。待ち時間や利用上限に実害が出たら、改善ループで見直す
 - GLM は終日使う。時間帯による使用制限はない。Devin CLI のセッションに時間帯・時間量の上限はない
 - Devin CLI のスレッドは `mode` を `smart` までに限って立てる（`bypass` は使わない）
 - 実装の振り分け: 条件（定型・小規模、通常、曖昧で長い調査・デバッグ系、「Devin CLI のハーネスごと任せる」チケット。判定と effort は skill `command-team` に置く）ごとの担当の優先順位は、`agent-team.toml` の `[developers.<login>.priority.implement]`（開発者ごとの表）が正本。担当の登録情報（T3 の provider インスタンス名・モデル・effort の option と段）は `[agents.<id>]` に置く
-- Devin CLI に割り当てた Issue には `agent:devin` ラベルを付け、GitHub 上で担当が見えるようにする（`agent:working` と同じタイミングで付け外し。一覧は `docs/agents/triage-labels.md`）
+- 割り当てた Issue には、担当の割り当てラベル（`agent-team.policy.toml` の `assign_label`。Devin CLI は `agent:devin`、Claude は `agent:claude`、GLM は無し）を付け、GitHub 上で担当が見えるようにする（`agent:working` と同じタイミングで付け外し。閉じた Issue に残ったものは、割り当て直す指揮役か、Issue を取る実装担当が外す。一覧は `docs/agents/triage-labels.md`）
 - SWE-2 は Devin CLI のプランの無料枠で使う。プランの無料モードの同時セッション上限（現在 2 本）は Devin Cloud のセッションの制限で、Devin CLI 経由のスレッドには適用されない。無料枠を超える利用が必要になったら、有料枠の追加か上限の見直しを改善ループで判断する
 - Issue の書き方（タイトル、本文の見出し、受け入れ条件、分割、`ready-for-agent` の前のゲート、差し戻されたときの直し方）は skill `write-issue` に置く。`.github/ISSUE_TEMPLATE/agent-task.yml` はその写しで、空の Issue は作れない（`blank_issues_enabled: false`）
 - 指揮役が渡すプロンプトは Issue 番号と使う skill 名だけにする。作業ルールは AGENTS.md と skill に置く。例外として、スレッドを立てる指示には担当・モデル・effortを示す定型の割り当ての行を入れ、実装担当は PR 本文に `Implementer:`、レビュー担当はレビュー本文に `Reviewer:` の定型の行で写す（書式は skill `command-team`）
@@ -145,7 +145,7 @@ GitHub の操作は、人もエージェントも、その環境でログイン�
 - 正本は GitHub Issues と GitHub Projects のボード（`users/hatai/projects/7`「Pelway agent team」）
 - 指揮役スレッドのコンテキスト圧縮は、状態の正本が GitHub と巡回記録にあるため、外部化と復元検証を伴う手順として仕組み化できる。詳細は skill `command-team` の「コンテキスト管理」
 - ボードの Status（Backlog・Todo・Working・In review・Changes requested・Ready to merge・Needs human・Done）が Issue の処理状態を表す。Status は巡回が導出規則（runbook の「ボードと巡回」）で補正した後の確定状態が正
-- ラベルは `ready-for-agent`（人間が付ける入場の条件。ボードへの自動追加の合図で、着手後も外さない。Issue が閉じると `.github/workflows/issue-closed-labels.yml` が `agent:working` と一緒に外す。改善ループの候補にも指揮役は自動では付けず、`docs/agents/command-team-details.md` の「候補への事前承認と割り当て」に従って日常の判断者に頼む）、`agent:working`（割り当て中。指揮役が割り当てで付け、実装スレッドが着手時に自分の占有として引き継いで、誰が・何時（JST）に取ったかを Issue にコメントする。付いていなければ実装スレッドが付ける。すでに付いている Issue は取らない。手放すときは実装スレッドが外してコメントする。放置時の期限は未定。手順は skill `implement-issue` の手順 2）、`agent:devin`（Devin CLI に割り当てたときに指揮役が付ける）、`needs-human`（人間の判断待ち。実装担当の通常の停止もこちら）、`needs-decision`（workflow が指揮役への routing を伴う決定待ちで止まっているときだけ指揮役が使う限定的な運用ラベル。実装担当の通常の停止には使わない）の 5 つ。このほか PR のマージ投入は `/trunk merge` コメントで表す（「マージキュー」参照）
+- ラベルは `ready-for-agent`（人間が付ける入場の条件。ボードへの自動追加の合図で、着手後も外さない。Issue が閉じると `.github/workflows/issue-closed-labels.yml` が `agent:working` と一緒に外す。改善ループの候補にも指揮役は自動では付けず、`docs/agents/command-team-details.md` の「候補への事前承認と割り当て」に従って日常の判断者に頼む）、`agent:working`（割り当て中。指揮役が割り当てで付け、実装スレッドが着手時に自分の占有として引き継いで、誰が・何時（JST）に取ったかを Issue にコメントする。付いていなければ実装スレッドが付ける。すでに付いている Issue は取らない。手放すときは実装スレッドが外してコメントする。放置時の期限は未定。手順は skill `implement-issue` の手順 2）、`agent:devin`・`agent:claude`（Devin CLI・Claude に割り当てたときに指揮役が付ける）、`needs-human`（人間の判断待ち。実装担当の通常の停止もこちら）、`needs-decision`（workflow が指揮役への routing を伴う決定待ちで止まっているときだけ指揮役が使う限定的な運用ラベル。実装担当の通常の停止には使わない）の 6 つ。このほか PR のマージ投入は `/trunk merge` コメントで表す（「マージキュー」参照）
 - 「レビュー待ち」「修正待ち」「マージ待ち」は PR の Draft 状態・レビュー状態・CI 結果と委託記録から、巡回が Status に反映する
 
 ## 見張り役と通知
@@ -183,7 +183,7 @@ GitHub の操作は、人もエージェントも、その環境でログイン�
 - レビュー担当は、この PR が変えた実装と合わなくなった文書を見つけたら、自分で直して PR のブランチに push し、直した箇所をレビューのコメントに書く。この修正はレビューの回数に数えず、見直しのレビューも要らない。push してよいのは文書の文章だけである。修正は、PR のブランチを手元に取り出さず、GitHub の API（`gh api --method PUT repos/<owner>/<repo>/contents/<パス>` に `message`・base64 にした `content`・`branch`・元のファイルの `sha` を渡す。`sha` は同じパスを `?ref=<ブランチ>` 付きで読んだ応答から取る）か GitHub の画面の編集でコミットする。手元に取り出してコミットや push をすると、Git フックが PR の版の `mise.toml` と `hk.pkl` を読み、PR のコードを実行しうるためである。この方法を使えないときは、直さずに通常の指摘にする。文書と実装のどちらが正しいか決められないとき、`AGENTS.md` の決まりか受け入れ条件が変わるとき、ブランチに push できないときは、直さずに通常の指摘にする。この PR と関係の無いずれは「別の Issue」にする
 - レビュー担当は PR のコードを実行しない。verify と pr-size は PR のチェック（CI）の結果で判断する
 - fork の PR は、書き込み権限のある人が読んで認めるまでレビュー担当に渡さない
-- Devin CLI が実装した PR には Devin CLI のレビューを付けない。同じモデル系列が自分の出力を採点する偏りを避ける
+- 実装した担当と同じ担当のレビューを付けない（Devin CLI と Claude は実装とレビューの両方を担う）。同じモデル系列が自分の出力を採点する偏りを避ける
 - 指揮役はレビューを兼ねない。指揮役が作った PR もレビュー担当に回す
 - CI 上で動かす助言セキュリティレビューの起動の認可と実行の隔離は `docs/agents/ci-security-review.md` に定める
 
@@ -209,7 +209,7 @@ GitHub の操作は、人もエージェントも、その環境でログイン�
 
 ## 改善ループ
 
-- 対象は指揮役・実装担当（opencode＋GLM、Devin CLI＋SWE-2）・レビュー担当（Codex、Devin CLI、Claude）の両側
+- 対象は指揮役・実装担当（opencode＋GLM、Devin CLI＋SWE-2、Claude）・レビュー担当（Codex、Devin CLI、Claude）の両側
 - 材料は、実装担当が残す実装者メモ（元の Issue の implementer-record コメント、skill `implement-issue` の手順 5）を一次情報とし、レビューの指摘・差し戻しとセッションの記録で裏を取る。食い違ったら成果物とセッションの記録を優先する
 - 学びとルールは両方のツールが読む共有層（`AGENTS.md`、`.agents/skills/`、`docs/`、`agent-team.policy.toml`、`agent-team.toml.example`）だけに書く。`.claude/skills/<name>` は `.agents/skills/<name>` へのシンボリックリンクにし、差分ゼロを確かめる
 - 効果は GLM と SWE-2 の成果物でも測る（同じ種類のレビュー指摘・差し戻しの減少）。古い学び・矛盾する学びは改善のたびに直すか消す

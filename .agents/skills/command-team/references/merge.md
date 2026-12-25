@@ -44,7 +44,7 @@ skill `command-team` の「PR Steward」「マージ」「PR を分割すると�
 - 断られた、またはキューから外れたときは、理由を読んで直し、上の 2 つを確かめ直してから投入し直す
 - 投入の後に push や Draft への戻しがあったときは、今の head で上の 2 つを確かめ直す
 - Trunk そのものが動かないときの手作業のマージは hatai が行う
-- マージされたら、Issue に残っている `agent:working` と `agent:devin` を外し、人間に報告する
+- マージされたら、Issue に残っている `agent:working` と割り当てラベル（`agent:devin`・`agent:claude`）を外し、人間に報告する
 - ローカルの `main` は fast-forward だけで `origin/main` に合わせる: `git fetch origin main` の後、`main` で `git merge --ff-only origin/main` を行う。できないときは rebase も reset もせず、報告する
 
 スレッドの報告と GitHub が食い違ったら GitHub を正とする（runbook の「報告行の扱い」）。

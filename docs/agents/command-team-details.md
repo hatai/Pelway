@@ -48,7 +48,7 @@ gh api --paginate repos/hatai/Pelway/issues/<PR 番号>/comments --jq '.[] | sel
   - 軽の PR（skill `command-team` の「変更の段階」）には適用せず、担当は常に codex とする。
   - 主担当: 通常の PR では `normal` の行で最初に選ばれた担当、高リスクの PR では `high_risk` の使える担当の先頭。
   - 副担当: 同じ並びで主担当の次に来る使える担当。無ければ `normal` の並びで主担当以外の先頭の使える担当。それでも無ければ `high_risk` の並びで主担当以外の先頭の使える担当。
-  - Devin CLI が実装した PR では、Devin CLI を主担当にも副担当にもしない。model は固定せず、委託のたびに既存のモデル選択表で選ぶ（いったん上がった model を同じ PR の中で下げない。格上げは交代に数えない）。
+  - 実装した担当は、主担当にも副担当にもしない。model は固定せず、委託のたびに既存のモデル選択表で選ぶ（いったん上がった model を同じ PR の中で下げない。格上げは交代に数えない）。
 - **追加レビューと抜き取りの独立性**: 高リスクの追加担当・抜き取り・マージ関門で必要な codex は免除しない。抜き取り対象の通常 PR で、主担当の交代解決と確認保留の振り替え後の実効 `sampling` が同じ SHA の他担当（現在有効な主担当を含む）と重なるときは委託せず、`sampling: skipped reason=<owner-overlap|no-independent-reviewer> head=<対象 SHA>` を記録する。設定どおりの `sampling` の担当が現在有効な主担当と同じなら `owner-overlap`、確認保留の振り替えなどで重なったなら `no-independent-reviewer` とする。独立しているときだけ追加して `sampling: done agent=<agent> run=<委託記録のコメント ID> head=<レビュー対象の SHA>` を記録する（レビュー結果を介さない修正指示だけの round では `sampling: none`）。最初の抜き取り委託では独立していたが、投稿の無い失敗の後の再委託時に新たに重なったときも再委託せず、`sampling: skipped reason=no-independent-reviewer head=<再委託をやめた対象 SHA>` を記録する。投稿済みの抜き取りレビューは遡って取り消さず、同じ round の別 SHA では集計用の証跡として残すがその別 SHA の必要な実行にはしない。
 - **交代の条件と規則**: 交代できるのは枠切れ（同時レビュー枠不足・利用上限による `failed`）・環境故障（`missing`・確認保留）・hatai の指示だけである。`wrong runtime`・runtimeMode の拒否・レビュー環境の起動失敗・`設定の不備:` は環境故障に含めない（これらで交代する場合は hatai の判断後に `reason=hatai`）。作業量の都合、round 数、must-fix の数、PR の種別の変化は交代理由にしない。交代時は固定された副担当を次の主担当にし、同じ選択手順で次の副担当も 1 つ固定する。元の主担当が復帰しても自動では戻さない。交代の時点で副担当も使えないときは、別の担当を即席で選ばず人間に確かめる。現在有効な主担当・副担当は最初の指名コメントに有効な引き継ぎ台帳を時系列で重ね、最後の台帳の `to` と `next-secondary` まで辿って決める。
 
@@ -355,7 +355,7 @@ fleet 外の作成者の PR でレビューを頼むとき（1 回目と 2 回�
 
 ### 調査の担当と effort
 
-- 担当は `agent-team.toml` の `[developers.<login>.priority.investigate]`（開発者ごとの表の調査の優先順位。`agent-team.policy.toml` と合成した結果）。実装スレッドと合算した同時枠（上限は `[developers.<login>.slots]`。同じく合成結果）で数える。数え方は正本（`docs/superpowers/specs/agent-team.md` の「制約」）どおり: open な Issue の `agent:working` のうち、実際の停止を確認できないものの数（作業状態の印が停止中・再開処理中・再開待ちのものも、runbook の「枠の数え方」の手順で停止を確認できるものだけを除く。起動結果の照合が残るもの・一覧に同じ Issue の実装スレッドが無いものなど、停止を確認できないものは使用中として数える。補助記録は実装エージェントにも書き込めるため印だけでは除かない）と、Issue を持たない入口B の調査の稼働中スレッドの数（巡回記録の割り当て表から数える）の合計。担当ごとの内訳は Issue の `agent:devin` ラベルの有無で判定する
+- 担当は `agent-team.toml` の `[developers.<login>.priority.investigate]`（開発者ごとの表の調査の優先順位。`agent-team.policy.toml` と合成した結果）。実装スレッドと合算した同時枠（上限は `[developers.<login>.slots]`。同じく合成結果）で数える。数え方は正本（`docs/superpowers/specs/agent-team.md` の「制約」）どおり: open な Issue の `agent:working` のうち、実際の停止を確認できないものの数（作業状態の印が停止中・再開処理中・再開待ちのものも、runbook の「枠の数え方」の手順で停止を確認できるものだけを除く。起動結果の照合が残るもの・一覧に同じ Issue の実装スレッドが無いものなど、停止を確認できないものは使用中として数える。補助記録は実装エージェントにも書き込めるため印だけでは除かない）と、Issue を持たない入口B の調査の稼働中スレッドの数（巡回記録の割り当て表から数える）の合計。担当ごとの内訳は Issue の割り当てラベル（`agent-team.policy.toml` の `assign_label`。`agent:devin`・`agent:claude`）で判定する
 - 枠が満杯のときは指揮役が優先度を判断する。原則として、本番インシデントの調査をほかの実装や調査より先に置く
 - effort は、調査は読み取り中心のため既定。対象が広い（複数のクレートやサブシステムにまたがる等）場合は 1 段上げる
 - 割り当ての記録の表には、役割 investigate で書く。調査の行には、表の列に加えて調査スレッドの `thread_id`・作業ブランチ・報告 PR の番号（起動時は `none`。下の「調査の引き渡し」で書く）を書く（起動時の書き方は runbook の「4. 仕事の始め方」の「調査を始める」。報告 PR を引き継いで立てたスレッドの行は、起動時に報告 PR の番号を書く。書き方は同じ節の「既存の PR ブランチを引き継ぐ」）
@@ -417,7 +417,7 @@ hatai の指摘の伝達:
 
 読む条件: 改善ループを回すとき（材料を集めて共有層を直す、変更の効果を測る、関係する文書を棚卸しする）と、棚卸し担当が作業ログの定期キュレーションを行うとき。skill `command-team` の手順 4 から参照される。止まる条件と禁止は skill `command-team` の手順 4 にも同じ文言で残してある。
 
-改善の対象は、指揮役のセッションだけでなく、実装担当（opencode＋GLM、Devin CLI＋SWE-2）とレビュー担当（Codex、Devin CLI、Claude）の両側。
+改善の対象は、指揮役のセッションだけでなく、実装担当（opencode＋GLM、Devin CLI＋SWE-2、Claude）とレビュー担当（Codex、Devin CLI、Claude）の両側。
 
 ### 材料を集める
 

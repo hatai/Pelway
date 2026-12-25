@@ -25,7 +25,7 @@ main の版の `.agents/skills/review-pr/high-risk-triggers --tier` に変更フ
 - 担当の数は AGENTS.md の「Number of reviewers」で決める。
 - 使える担当と並びは、`scripts/agent-team-config effective <login>` の `[developers.<login>.priority.review]` から読む。1 人の PR は `normal` の先頭から PR 番号の偶奇で交互（偶数は先頭、奇数は次）、2 人の PR は `high_risk` の先頭から 2 人にする。
 - 使えない担当の番では、同じ並びの次の担当に回す。
-- Devin CLI が実装した PR には、Devin CLI のレビューを付けない。
+- 実装した担当と同じ担当のレビューを付けない（Devin CLI が実装した PR に Devin CLI、Claude が実装した PR に Claude を付けない）。
 - 使える担当が 1 人もいなければ、文書だけの PR を除いて、投入せずに人間に知らせる。
 
 ### effort

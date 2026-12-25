@@ -27,12 +27,13 @@ check "1: repo policy + example validate (rc=0)" eq "$rc" "0"
 out="$(bash "$CFG" validate 2>&1)"; rc=$?
 check "1: default validate passes (rc=0)" eq "$rc" "0"
 
-# 試験 2: slots hatai（テンプレート）が opencode 3 / devin 6 の 2 行を出す
+# 試験 2: slots hatai（テンプレート）が opencode 3 / devin 6 / claude 3 の 3 行を出す
 out="$(bash "$CFG" slots hatai "$REPO/agent-team.policy.toml" "$REPO/agent-team.toml.example" 2>&1)"; rc=$?
 check "2: slots hatai exits 0" eq "$rc" "0"
 check "2: slots hatai prints opencode 3" eq "$(printf '%s\n' "$out" | grep -cx 'opencode 3')" "1"
 check "2: slots hatai prints devin 6" eq "$(printf '%s\n' "$out" | grep -cx 'devin 6')" "1"
-check "2: slots hatai prints exactly 2 lines" eq "$(printf '%s\n' "$out" | grep -c .)" "2"
+check "2: slots hatai prints claude 3" eq "$(printf '%s\n' "$out" | grep -cx 'claude 3')" "1"
+check "2: slots hatai prints exactly 3 lines" eq "$(printf '%s\n' "$out" | grep -c .)" "3"
 
 # 試験 3: 共有ポリシーの不変制約（roles / review_instance / effort_option / assign_label / priority_conditions / constraints）を pin
 pins="$(python3 -I - "$REPO/agent-team.policy.toml" <<'PY' 2>&1
@@ -42,7 +43,7 @@ want_agents = {
     "opencode": {"roles": ["implement", "investigate"], "effort_option": "variant", "assign_label": ""},
     "devin": {"roles": ["implement", "review"], "review_instance": "devin_review", "effort_option": "thought_level", "assign_label": "agent:devin"},
     "codex": {"roles": ["review"], "review_instance": "codex_review", "effort_option": "reasoningEffort", "assign_label": ""},
-    "claude": {"roles": ["review"], "review_instance": "claude_review", "effort_option": "effort", "assign_label": ""},
+    "claude": {"roles": ["implement", "investigate", "review"], "review_instance": "claude_review", "effort_option": "effort", "assign_label": "agent:claude"},
 }
 want_conds = {
     "implement": ["small", "normal", "ambiguous", "harness"],

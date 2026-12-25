@@ -36,6 +36,7 @@ effort = { raise = ["low", "medium", "high", "xhigh", "max"] }
 # models の 3 つの選び方の条件は skill command-team「Codex のモデル」を参照。
 
 [agents.claude]
+instance = { implement = "claudeAgent", investigate = "claudeAgent" }
 models = ["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"]
 effort = { raise = ["low", "medium", "high", "xhigh", "max"] }
 # models の選び方は skill command-team「Claude のモデル」を参照（既定は先頭のモデル）。
@@ -53,6 +54,7 @@ use = ["opencode", "devin", "codex", "claude"]
 [developers.hatai.slots]
 opencode = 3   # GLM の実装スレッドと調査スレッドの合算
 devin = 6      # Devin CLI の実装スレッド
+claude = 3     # Claude の実装スレッドと調査スレッドの合算
 
 [developers.hatai.review_limits]
 codex = 2
@@ -62,13 +64,13 @@ claude = 1
 # 実装の条件は skill command-team「実装のモデルと effort」の行に対応する。
 [developers.hatai.priority.implement]
 small = ["opencode"]             # 定型・小規模（見積もりが小、文書・設定・テストだけの変更）
-normal = ["devin", "opencode"]   # 通常（仕様が固まった実装。同時に空いていれば先頭を優先）
+normal = ["claude", "devin", "opencode"]   # 通常（仕様が固まった実装。同時に空いていれば先頭を優先）
 ambiguous = ["opencode"]         # 曖昧で長い調査・デバッグ系の Issue
 harness = ["devin"]              # 「Devin CLI のハーネスごと任せる」チケット
 
-# 調査は GLM だけ（実装の枠と合算して数える）。
+# 調査は Claude と GLM（それぞれ実装の枠と合算して数える）。
 [developers.hatai.priority.investigate]
-default = ["opencode"]
+default = ["claude", "opencode"]
 
 # レビューの条件は skill command-team「レビュー担当と effort」の行に対応する。
 [developers.hatai.priority.review]
