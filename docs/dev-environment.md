@@ -148,7 +148,7 @@ dev の git で `commit`・`merge`・`pull`・`push` を使うときは、作者
 ### 規約：CI とローカルで同じ検査を行う
 
 - CI とローカルで**一致させるのは検査の中身**であり、実行の単位ではない。検査は `mise.toml` のタスクに置き、CI でもローカルでも同じタスクを呼ぶ。ローカルでは `mise run verify` が既定で差分に関係する検査だけを実行し（`--all` / `mise run verify:all` で 3 グループ `verify-lint` / `verify-test` / `verify-static` を並列実行）、CI では常に 3 グループ全体を 1 グループ 1 ジョブで走らせる（`script-test` だけは 3 ジョブに分ける。下の「ジョブ構成」）。どちらも同じタスクなので、検査の追加・変更は `mise.toml` の 1 箇所だけを直せば済む。
-- 品質ゲートのチェック名は `mise run verify` のままにする（PR の必須チェック名として使う。`docs/agents/grokbot-runbook.md` と `.agents/skills/review-pr/SKILL.md` が参照する）。集約ジョブは `static` / `lint` / `test` / `script-test-1` / `script-test-2` / `script-test-3` の 6 ジョブの成否を集約し、1 つでも失敗すれば失敗する。
+- 品質ゲートのチェック名は `mise run verify` のままにする（PR の必須チェック名として使う。`docs/agents/grokbot-runbook.md` と `.agents/skills/review-pr/SKILL.md` が参照する）。集約ジョブは `static` / `lint` / `test` / `script-test-1` / `script-test-2` / `script-test-3` / `pr-size` の 7 ジョブの成否を集約し、1 つでも失敗すれば失敗する。
 - 通常の Rust 検査で cargo でコンパイルするグループは `verify-lint` と `verify-test` の 2 つだけに絞る。同じジョブで clippy と test を走らせると、同じ依存クレートを 2 回コンパイルすることになるため（cargo は target を共有する）。これとは別に、`script-test` の一部では開発用バイナリをビルドする。`script-test` の 3 ジョブは cargo のキャッシュ（`actions/cache`）を持たない。cargo を使うテストは `scripts/tests/contract-typegen.test.sh`（`pelway-contract` をビルドする）で、これを含むシャードのジョブだけが対象クレートとその依存をコンパイルする。
 - `cargo check` は clippy が型検査も行うため、`verify` には含めない。`verify` から省いているのは単独の `build` タスクである。テスト実行が同じ成果物を作るためで、`script-test` の一部で行う開発用バイナリのビルドは、単独の `build` タスクではなくテスト内の個別コマンドとして残る。`check` / `build` のタスク自体は残してあり、単独で実行できる。
 

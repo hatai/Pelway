@@ -36,7 +36,7 @@ check_absent() {
   done
 }
 
-# 条件1: agent-team.md — 人間の操作は 3 つ（タスク定義・Todo への移動・マージの委任）、
+# 条件1: agent-team.md — 人間の操作は 3 つ（タスク定義・Todo への移動・needs-human の判断）、
 # 入口A は 起票＋ready-for-agent で Backlog、人間が Todo へ動かしたものから割り当て。
 check cond1_agent_team_human_ops docs/superpowers/specs/agent-team.md \
   '人間が通常の運用で必ず直接行うのは次の 3 つだけ' \
