@@ -32,10 +32,10 @@ gh api --paginate "repos/hatai/Pelway/issues/<N>/events?per_page=100" --jq '.[] 
 
 1. ラベルと、取得コメント・解放コメント（行頭が `<!-- claim ` / `<!-- release ` で始まるもの）を読む。リポジトリは public でだれでもコメントできるため、占有の印として扱うのは、書き込み権限のある人と `pelway-dev[bot]` のコメントだけにする（`gh api --paginate repos/hatai/Pelway/issues/<N>/comments --jq '.[] | select(.author_association == "OWNER" or .author_association == "MEMBER" or .author_association == "COLLABORATOR" or .user.login == "pelway-dev[bot]") | {created_at, user: .user.login, body}'`）
 2. 次のどちらかなら取らずに止まる（「止まる条件」の表）: 別のブランチの取得コメントがあり、それより後に同じブランチの解放コメントが無い／指揮役の割り当て指示ではなく立ったスレッドで、`agent:working` がすでに付いている。ここでの「ブランチ」は push 先のブランチで、別名の作業ツリー（`<PRブランチ>-r<N>`）で引き継いだときは、この比較にも 3 の取得コメントと解放コメントの `branch=` にも、ローカルのブランチ名ではなく最初の指示に書かれた push 先の `<PRブランチ>` を使う（ローカルの別名で比べると、前のスレッドの未解放の取得コメントが別のブランチの占有に見え、手順 7 の前に止まる）
-3. 取る: `agent:working` が無ければ付ける（指揮役が割り当てで付けたものはそのまま自分の占有として引き継ぐ）。そのうえで取得コメントを書く。同じブランチの取得コメントがすでにあり解放されていない（修正依頼・巡回からの再開）ときは書き直さない
+3. 取る: `agent:working` が無ければ付ける（指揮役が割り当てで付けたものはそのまま自分の占有として引き継ぐ）。割り当てラベル（`agent-team.policy.toml` の `assign_label`）も自分の担当に合わせる: 自分の担当のものが無ければ付け、ほかの担当のものが残っていれば外す（見張りはこのラベルで枠を数える）。そのうえで取得コメントを書く。同じブランチの取得コメントがすでにあり解放されていない（修正依頼・巡回からの再開）ときは書き直さない
 
 ```bash
-gh issue edit <N> --add-label agent:working
+gh issue edit <N> --add-label agent:working   # 例: Claude なら --add-label agent:claude --remove-label agent:devin も付ける
 gh issue comment <N> --body-file - <<'EOF'
 <!-- claim branch=agent/<N>-<slug> -->
 着手: <担当（agent とモデル）>が `agent/<N>-<slug>` でこの Issue を取りました（<YYYY-MM-DD HH:MM> JST）。
