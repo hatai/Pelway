@@ -36,7 +36,7 @@ START_WANT="あなたは新しい指揮役。skill command-team と docs/agents/
 
 # 偽の t3。呼び出しを 1 行ずつ記録し、標準入力の本文は宛先ごとのファイルに残す。
 # thread start は受け付けない（スクリプトは新しい指揮役を立てない。呼ぶと exit 9 で失敗し、記録に残る）。
-# 旧指揮役の runtimeMode は auto-accept-edits、新しい指揮役は $NEW_MODE（無ければ auto-accept-edits）。
+# 旧指揮役の runtimeMode は $OLD_MODE（無ければ auto）、新しい指揮役は $NEW_MODE（無ければ full-access）。
 # NEW_NOMODE=1 のとき、新しい指揮役の thread show は runtimeMode を返さない。
 # NEW_WT_AFTER=<n> で新しい指揮役の worktreePath を n 回目の thread show から返す（立てた直後の準備中の演出）。
 # NEW_SHOW_DELAY=<秒> で新しい指揮役の thread show の応答を遅らせる（期限までに終わらない読み取りの演出）。
@@ -67,8 +67,8 @@ case "$1 $2" in
     if [[ -n "${T3_SHOW_FAIL:-}" && "$n" -le "$T3_SHOW_FAIL" ]]; then
       echo "error: t3 server unreachable" >&2; exit 1
     fi
-    mode=auto-accept-edits
-    [[ "$3" == *new* ]] && mode="${NEW_MODE:-auto-accept-edits}"
+    mode="${OLD_MODE:-auto}"
+    [[ "$3" == *new* ]] && mode="${NEW_MODE:-full-access}"
     wt=""; if [[ "$3" == *new* ]]; then
       wt="${NEW_WT-/home/u/.t3/worktrees/Pelway/conductor}"
       [[ -n "${NEW_WT_AFTER:-}" && "$kn" -lt "$NEW_WT_AFTER" ]] && wt=""
@@ -126,7 +126,7 @@ check "4th call sends the handover to the new conductor" [ "$(line 4)" = "thread
 check "handover message is exactly the fixed text" same "$LOG.send-stdin.new-conductor" "$START_WANT"
 check "registers the new conductor" [ "$(cat "$FILE")" = "$NEW" ]
 check "logs the new conductor's runtimeMode and worktree" \
-  grep -qF "conductor-rebuild: new conductor $NEW runtimeMode=auto-accept-edits worktree=$NEW_WT_PATH" "$ROOT/err"
+  grep -qF "conductor-rebuild: new conductor $NEW runtimeMode=full-access worktree=$NEW_WT_PATH" "$ROOT/err"
 # worktree に既にある agent-team.policy.toml は上書きしない（worktree-setup が skip する）
 check "existing agent-team.policy.toml untouched" same "$NEW_WT_PATH/agent-team.policy.toml" "$(git -C "$TEST_REPO" show HEAD:agent-team.policy.toml)"
 # agent-team.policy.toml があっても worktree-setup を通す（agent-team.toml の持ち越しのため）
@@ -204,7 +204,7 @@ run "" --from "$OLD"; rc=$?
 check "no --to: exits non-zero" [ "$rc" -ne 0 ]
 check "no --to: makes no t3 calls" [ ! -s "$LOG" ]
 check "no --to: shows how to launch and rerun" \
-  all_err "$ROOT/err" "t3_thread_launch" "runtimeMode" "full-access" "worktree" "baseRef" "main" "--to" "'<新指揮役のスレッド ID>'"
+  all_err "$ROOT/err" "t3_thread_launch" '"runtimeMode": "full-access"' "worktree" "baseRef" "main" "--to" "'<新指揮役のスレッド ID>'"
 check "no --to: registration unchanged" [ "$(cat "$FILE")" = "mcp:launch:kept" ]
 
 # --provider・--model・--effort は受け付けない（立てる処理が無く、使い道が無いため）
@@ -215,8 +215,16 @@ for arg in "--provider codex --model gpt-6.2-sol" "--provider codex" "--model gp
   check "rejects $arg: makes no t3 calls" [ ! -s "$LOG" ]
 done
 
-# 権限が合わなければ、旧指揮役に何も送らず、登録も変えずに止まる
-for mode in full-access auto; do
+# 旧指揮役の権限は問わない（auto の指揮役から移れるようにするため）。full-access どうしでも交代できる
+printf 'mcp:launch:kept\n' > "$FILE"
+OLD_MODE=full-access run "" --from "$OLD" --to "$NEW"; rc=$?
+check "old conductor in full-access: succeeds" [ "$rc" -eq 0 ]
+check "old conductor in full-access: stops the old conductor" [ "$(count "thread send --wait $OLD -")" -eq 1 ]
+check "old conductor in full-access: registers the new conductor" [ "$(cat "$FILE")" = "$NEW" ]
+
+# 新しい指揮役が full-access でなければ、旧指揮役に何も送らず、登録も変えずに止まる
+# （旧指揮役と同じ auto でも止まる）
+for mode in auto auto-accept-edits; do
   printf 'mcp:launch:kept\n' > "$FILE"
   NEW_MODE="$mode" run "" --from "$OLD" --to "$NEW"; rc=$?
   check "mode $mode: exits 3" [ "$rc" -eq 3 ]
@@ -224,7 +232,7 @@ for mode in full-access auto; do
   check "mode $mode: no handover sent" no_line "thread send $NEW"
   check "mode $mode: no thread start" no_line "thread start"
   check "mode $mode: registration unchanged" [ "$(cat "$FILE")" = "mcp:launch:kept" ]
-  check "mode $mode: tells how to continue" all_err "$ROOT/err" "t3_thread_launch" "--to"
+  check "mode $mode: tells how to continue" all_err "$ROOT/err" "t3_thread_launch" "runtimeMode 'full-access'" "--to"
 done
 
 # 新しい指揮役の runtimeMode が読めない（show が値を返さない）ときも、何も送らず exit 3 で止まる
@@ -235,6 +243,7 @@ check "unreadable mode: nothing sent to the old conductor" no_line "thread send 
 check "unreadable mode: no handover sent" no_line "thread send $NEW"
 check "unreadable mode: no thread start" no_line "thread start"
 check "unreadable mode: registration unchanged" [ "$(cat "$FILE")" = "mcp:launch:kept" ]
+check "unreadable mode: tells how to continue" all_err "$ROOT/err" "t3_thread_launch" "runtimeMode 'full-access'" "--to"
 check "unreadable mode: logs the read values" \
   grep -qF "conductor-rebuild: new conductor $NEW runtimeMode=- worktree=$NEW_WT_PATH" "$ROOT/err"
 
@@ -259,12 +268,12 @@ check "no worktree until the limit: stderr gives the undecided cause and the T3 
 # 最後に読んだ値を出す。期限の境目で読み取りが打ち切られたときは権限は読めず - と出る。
 # 読み取りの所要時間は環境差があるため境目のどちら側になるかは決まらず、ここでは両方を
 # 受ける。権限の値そのものは決定的な条件で厳密に確かめる（読み取りが期限前に終わると
-# auto-accept-edits と出る「interval past the limit」、必ず打ち切られると - と出る
+# full-access と出る「interval past the limit」、必ず打ち切られると - と出る
 # 「first read at zero limit」）
 check "no worktree until the limit: logs the last-read values" \
-  grep -qE "conductor-rebuild: new conductor $NEW runtimeMode=(auto-accept-edits|-) worktree=-" "$ROOT/err"
+  grep -qE "conductor-rebuild: new conductor $NEW runtimeMode=(full-access|-) worktree=-" "$ROOT/err"
 check "no worktree until the limit: tells how to continue" \
-  all_err "$ROOT/err" "t3_thread_launch" "--to"
+  all_err "$ROOT/err" "t3_thread_launch" "runtimeMode 'full-access'" "--to"
 
 # worktree のパスが読み直しの途中で入ったときは、権限の確かめ以降に進む
 printf 'mcp:launch:kept\n' > "$FILE"
@@ -280,7 +289,7 @@ check "worktree arrives while waiting: sends the handover" \
   [ "$(count "thread send $NEW -")" -eq 1 ]
 check "worktree arrives while waiting: registers the new conductor" [ "$(cat "$FILE")" = "$NEW" ]
 check "worktree arrives while waiting: logs the last-read worktree" \
-  grep -qF "conductor-rebuild: new conductor $NEW runtimeMode=auto-accept-edits worktree=$ROOT/late-wt" "$ROOT/err"
+  grep -qF "conductor-rebuild: new conductor $NEW runtimeMode=full-access worktree=$ROOT/late-wt" "$ROOT/err"
 
 # 読み直しの間隔が残り時間を超えるときは、期限を過ぎる読み取りを始めずに止まる
 printf 'mcp:launch:kept\n' > "$FILE"
@@ -290,7 +299,7 @@ check "interval past the limit: exits non-zero" [ "$rc" -ne 0 ]
 # 最後の読み取りが期限より前に終わる条件（読み取り 1 回・即応答）では、権限は読み取れた
 # 値のまま出る（打ち切られていないため - にならない）
 check "interval past the limit: logs the last-read values" \
-  grep -qF "conductor-rebuild: new conductor $NEW runtimeMode=auto-accept-edits worktree=-" "$ROOT/err"
+  grep -qF "conductor-rebuild: new conductor $NEW runtimeMode=full-access worktree=-" "$ROOT/err"
 check "interval past the limit: does not read past the deadline" \
   [ "$(count "thread show $NEW --json")" -eq 1 ]
 check "interval past the limit: nothing sent to either conductor" no_line "thread send"
@@ -484,8 +493,8 @@ check "corrupt output: registration unchanged" [ "$(cat "$FILE")" = "mcp:launch:
 # 起動環境に同名の変数 aborted があるときも、権限の確かめを飛ばさない（aborted はスクリプト内で
 # 初期化する。飛ばすと権限の合わないスレッドに引き継ぎの指示が届く）
 printf 'mcp:launch:kept\n' > "$FILE"
-aborted=1 NEW_MODE=full-access run "" --from "$OLD" --to "$NEW"; rc=$?
-check "ambient aborted: still rejects full-access" [ "$rc" -eq 3 ]
+aborted=1 NEW_MODE=auto run "" --from "$OLD" --to "$NEW"; rc=$?
+check "ambient aborted: still rejects a non-full-access mode" [ "$rc" -eq 3 ]
 check "ambient aborted: nothing sent to the old conductor" no_line "thread send --wait $OLD"
 check "ambient aborted: registration unchanged" [ "$(cat "$FILE")" = "mcp:launch:kept" ]
 aborted=1 run "" --from "$OLD" --to "$NEW"; rc=$?
@@ -493,7 +502,7 @@ check "ambient aborted: normal run still succeeds" [ "$rc" -eq 0 ]
 
 # worktree が無く、かつ権限も合わないときは、権限の失敗（exit 3）で止まる
 printf 'mcp:launch:kept\n' > "$FILE"
-NEW_MODE=full-access NEW_WT="" PELWAY_REBUILD_WT_WAIT=0 PELWAY_REBUILD_WT_INTERVAL=0.1 \
+NEW_MODE=auto NEW_WT="" PELWAY_REBUILD_WT_WAIT=0 PELWAY_REBUILD_WT_INTERVAL=0.1 \
   run "" --from "$OLD" --to "$NEW"; rc=$?
 check "no worktree + bad mode: exits 3" [ "$rc" -eq 3 ]
 check "no worktree + bad mode: nothing sent to the old conductor" no_line "thread send --wait $OLD"
@@ -501,7 +510,7 @@ check "no worktree + bad mode: no handover sent" no_line "thread send $NEW"
 check "no worktree + bad mode: no thread start" no_line "thread start"
 check "no worktree + bad mode: registration unchanged" [ "$(cat "$FILE")" = "mcp:launch:kept" ]
 check "no worktree + bad mode: logs both read values" \
-  grep -qF "conductor-rebuild: new conductor $NEW runtimeMode=full-access worktree=-" "$ROOT/err"
+  grep -qF "conductor-rebuild: new conductor $NEW runtimeMode=auto worktree=-" "$ROOT/err"
 
 # 失敗したら登録を変えずに止まる。thread send はやり直さない（二重送信を防ぐため）。
 printf 'mcp:launch:kept\n' > "$FILE"

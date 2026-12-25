@@ -6,12 +6,14 @@
 #   scripts/conductor-rebuild --from <旧指揮役のスレッド ID> --to <新指揮役のスレッド ID>
 #
 # 新しい指揮役はこのスクリプトでは立てない。t3 thread start には権限（runtimeMode）を指定する
-# フラグが無く、プロジェクトの既定の full-access で立ってしまうため、先に MCP の
-# t3_thread_launch で旧指揮役と同じ権限（full-access 以外）と main から作った worktree を
+# フラグが無く、プロジェクトの既定の権限で立ってしまうため、先に MCP の
+# t3_thread_launch で full-access と main から作った worktree を
 # 指定して立て、そのスレッド ID を --to に渡す（手順は docs/agents/conductor-context.md の
 # 「恒久交代」。--to が無いときはその手順を出して止まる）。
-# 1. 新しい指揮役の権限（runtimeMode）が旧指揮役と同じで、full-access でなく、worktree で
-#    動いていることを確かめる。合わなければ、旧指揮役には何も送らず、登録も変えずに止まる。
+# 1. 新しい指揮役の権限（runtimeMode）が full-access で、worktree で動いていることを確かめる
+#    （T3 は起動元より広い権限のスレッドの起動と送信を拒否するため、full-access でない指揮役は
+#    full-access の実装スレッドを扱えない）。旧指揮役の権限は問わない。合わなければ、
+#    旧指揮役には何も送らず、登録も変えずに止まる。
 #    worktree のパスは立てた直後にまだ空のことがあるため、入るまで上限付きで読み直して待つ
 #    （下の環境変数）。上限を超えても空なら、準備中か worktree なしで立てられたかの判定が
 #    thread show からは取れないため、T3 の画面で確かめる案内を出して止まる
@@ -61,12 +63,12 @@ if [[ "$gitdir" != "$common" && "${PELWAY_REBUILD_ALLOW_WORKTREE:-}" != 1 ]]; th
 fi
 
 # --to は必須。このスクリプトは新しい指揮役を立てない。立てるのは MCP の t3_thread_launch で、
-# 旧指揮役と同じ runtimeMode（full-access 以外）と worktree（baseRef main）を指定して立ててから、
+# runtimeMode full-access と worktree（baseRef main）を指定して立ててから、
 # そのスレッド ID を --to に渡して実行し直す。
 if [[ -z "$to" ]]; then
   echo "conductor-rebuild: --to is required; this script does not create the new conductor." >&2
   echo "conductor-rebuild: launch the new conductor with MCP t3_thread_launch (docs/agents/conductor-context.md の「恒久交代」):" >&2
-  echo "conductor-rebuild:   \"runtimeMode\": \"<旧指揮役と同じ値。full-access 以外>\"" >&2
+  echo "conductor-rebuild:   \"runtimeMode\": \"full-access\"" >&2
   echo "conductor-rebuild:   \"workspaceStrategy\": {\"type\": \"worktree\", \"baseRef\": \"main\"}" >&2
   echo "conductor-rebuild: then run: $0 --from '$from' --to '<新指揮役のスレッド ID>'" >&2
   exit 2
@@ -169,9 +171,8 @@ print(t.get("runtimeMode") or "-", t.get("worktreePath") or "-")' <"$SHOW_OUT"
 }
 show_err() { local e; e="$(sed -n '1p' "$SHOW_ERR")"; [[ -n "$e" ]] && printf ': %s' "$e"; }
 
-read -r old_mode _ < <(show "$from") || die "cannot read the old conductor$(show_err)"
-[[ "$old_mode" != - ]] || die "cannot read the old conductor's runtimeMode"
-[[ "$old_mode" != full-access ]] || die "the old conductor runs in full-access; fix it before rebuilding"
+# 旧指揮役は、読めることだけを確かめる（--from の誤りを、停止の指示を送る前に見つける）
+read -r _ < <(show "$from") || die "cannot read the old conductor$(show_err)"
 
 # 1. 権限を確かめる。worktree のパスは立てた直後にまだ空のことがあるため、入るまで
 #    上限付きで読み直して待つ（待っている間、どのスレッドにも thread send は呼ばない）。
@@ -206,13 +207,13 @@ if [[ -z "$aborted" ]]; then
   if [[ "$new_mode" == - ]]; then
     echo "conductor-rebuild: cannot read the new conductor $to's runtimeMode." >&2
     echo "conductor-rebuild: nothing was sent to the old conductor and the registration is unchanged." >&2
-    echo "conductor-rebuild: launch a replacement with MCP t3_thread_launch (runtimeMode '$old_mode', workspaceStrategy worktree baseRef main), then run: $0 --from '$from' --to '<新指揮役のスレッド ID>'" >&2
+    echo "conductor-rebuild: launch a replacement with MCP t3_thread_launch (runtimeMode 'full-access', workspaceStrategy worktree baseRef main), then run: $0 --from '$from' --to '<新指揮役のスレッド ID>'" >&2
     exit 3
   fi
-  if [[ "$new_mode" != "$old_mode" || "$new_mode" == full-access ]]; then
-    echo "conductor-rebuild: the new conductor $to runs in '$new_mode', but the old one runs in '$old_mode'." >&2
+  if [[ "$new_mode" != full-access ]]; then
+    echo "conductor-rebuild: the new conductor $to runs in '$new_mode', not in 'full-access'." >&2
     echo "conductor-rebuild: nothing was sent to the old conductor and the registration is unchanged." >&2
-    echo "conductor-rebuild: launch a replacement with MCP t3_thread_launch (runtimeMode '$old_mode', workspaceStrategy worktree baseRef main), then run: $0 --from '$from' --to '<新指揮役のスレッド ID>'" >&2
+    echo "conductor-rebuild: launch a replacement with MCP t3_thread_launch (runtimeMode 'full-access', workspaceStrategy worktree baseRef main), then run: $0 --from '$from' --to '<新指揮役のスレッド ID>'" >&2
     exit 3
   fi
 fi
@@ -220,7 +221,7 @@ if [[ "$new_wt" == - ]]; then
   waited=$(( ($(now_us) - start_us) / 1000000 ))
   echo "conductor-rebuild: the new conductor $to still has no worktree after waiting ${waited}s (limit ${WT_WAIT}s); worktree がまだ無い（準備中か、worktree なしで立てられた）." >&2
   echo "conductor-rebuild: check the new conductor's worktree in the T3 window; if it was launched without a worktree, launch a replacement as below. Nothing was sent to the old conductor and the registration is unchanged." >&2
-  echo "conductor-rebuild: launch a replacement with MCP t3_thread_launch (runtimeMode '$old_mode', workspaceStrategy worktree baseRef main), then run: $0 --from '$from' --to '<新指揮役のスレッド ID>'" >&2
+  echo "conductor-rebuild: launch a replacement with MCP t3_thread_launch (runtimeMode 'full-access', workspaceStrategy worktree baseRef main), then run: $0 --from '$from' --to '<新指揮役のスレッド ID>'" >&2
   exit 1
 fi
 

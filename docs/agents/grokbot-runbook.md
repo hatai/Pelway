@@ -248,12 +248,16 @@ hatai への報告は、変化があった回だけ出す。変化は、判断�
     "model": "<モデル名>",
     "options": {"<effort.option>": "<effort>"}
   },
-  "runtimeMode": "auto-accept-edits",
+  "runtimeMode": "full-access",
   "workspaceStrategy": {"type": "worktree", "branch": "agent/<N>-<slug>", "baseRef": "main"},
   "message": "Issue #<N> を実装する。skill implement-issue に従う。\nAssigned: role=implement agent=<担当の id> model=<モデル名> effort=<effort>",
   "clientRequestId": "<新しく作る一意の ID>"
 }
 ```
+
+上の例は実装スレッドのもので、`runtimeMode` は `full-access` にする。`runtimeMode` を省くと指揮役の権限を引き継ぐので、レビュー・調査のスレッドでは、それぞれの節が決める値を必ず書く（節が指定は要らないとする Devin CLI の実装用インスタンスを除く）。
+
+T3 は、起動元より広い権限のスレッドの起動と、そのスレッドへの送信を `runtime_mode_escalation_denied` で拒否する。実装スレッドでこれが返ったら、権限を下げて立て直したり、`t3` CLI で送り直したりしない。`t3 thread show '<自分のスレッド ID>' --json` で自分の `runtimeMode` を確かめ、`full-access` でなければ、恒久交代（`docs/agents/conductor-context.md`）が要ることを「7. エスカレーションと停滞」の形で hatai に知らせる。
 
 レビューのスレッドでは、`modelSelection.instanceId` にレビュー専用インスタンスの実値 `codex_review`・`claude_review`・`devin_review` を書き、`modelSelection.model` も必ず一緒に書く。汎用インスタンスの `codex`・`claude` はレビューに使わない。現行の実値は main の承認済みの版の `agent-team.policy.toml` の `[agents.<担当>].review_instance` と一致していることを起動のたびに確かめ、一致しなければ起動しない。インスタンス名を変えるときは、`agent-team.policy.toml`・`docs/dev-environment.md`・`coordinate-review`・`implement-issue`・`command-team`・`docs/agents/grokbot-runbook.md`・文言 pin を同じ PR でそろえる。起動の前に汎用インスタンスを指定しようとしていることに気づいたときも起動しない。誤って汎用インスタンスで立ったレビューは、委託環境に公開された T3 の GitHub 変更ツールを review-pr の起動時チェックが見つけ、`設定の不備` で止まる。`auto`・`full-access` に変えたり、ツール公開を回避したりして再送せず、投稿の有無を確かめて `[review-invalid]` の記録・停止の手順に従う。
 
