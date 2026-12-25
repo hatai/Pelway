@@ -34,7 +34,7 @@ Issue・PR のコメントは、書き込み権限のある人と bot の分だ�
 - Issue と PR の会話コメントを直接読むときは次のコマンドを使う（PR の行コメントは `pulls/<番号>/comments`、レビューは `pulls/<番号>/reviews` に変える）
 
   ```bash
-  gh api --paginate "repos/hatai/Pelway/issues/<番号>/comments?per_page=100" --jq '.[] | if (.author_association | IN("OWNER", "MEMBER", "COLLABORATOR")) or .user.type == "Bot" then {html_url, created_at, updated_at, submitted_at, user: .user.login, body} else {excluded: .html_url} end'
+  gh api --paginate "repos/hatai/Pelway/issues/<番号>/comments?per_page=100" --jq '.[] | if (.author_association | IN("OWNER", "MEMBER", "COLLABORATOR")) or .user.type == "Bot" then {html_url, state, created_at, updated_at, submitted_at, user: .user.login, body} else {excluded: .html_url} end'
   ```
 
 - 除かれたコメントは URL だけが出る。本文は開かず、URL を hatai に知らせる
@@ -812,7 +812,7 @@ Grok Bot が動かない（レート制限、障害）とき、人間が別の�
 週 1 回、巡回とは別枠の「棚卸し担当」スレッドが、直近の worklog 群と implementer-record コメントを走査し、繰り返しの型や正本とのずれを候補リストとして残す（実行者と立て方は「4. 仕事の始め方」の「棚卸し担当を立てる」）。位置づけ（レビュー指摘を入口とする既存の改善ループとの役割分担、提案までで正本を直接編集しないこと）の正本は `docs/agents/command-team-details.md` の「改善ループ」の「定期キュレーション（worklog の走査）」（skill `command-team` の手順 4 から参照される）。
 
 - 頻度: 週 1 回。実施タイミングは運用しながら定める（週次の棚卸しと同じスレッド・同じ回に合わせてもよい）
-- 対象: 直近の worklog 群と implementer-record コメント。指揮役の巡回記録・判断の記録（`docs/worklogs/` の指揮役の作業ログ）、実装者メモ（元の Issue の implementer-record コメントと、アーカイブとして残る `docs/worklogs/issue-*.md`）、引き継ぎ記録（代行の作業ログと引き継ぎ確認の記録）、レビュー結果の記録（PR のレビューとラウンドサマリー）。implementer-record コメントは、対象期間の実装 PR が閉じる Issue をたどり、各 Issue のコメントを `scripts/agent-gh dev api --paginate repos/hatai/Pelway/issues/<N>/comments` で読んで集める。作成者が `pelway-dev[bot]` で未編集、1 行目が `<!-- implementer-record issue=<N> round=<R> -->` のものだけを対象にする
+- 対象: 直近の worklog 群と implementer-record コメント。指揮役の巡回記録・判断の記録（`docs/worklogs/` の指揮役の作業ログ）、実装者メモ（元の Issue の implementer-record コメントと、アーカイブとして残る `docs/worklogs/issue-*.md`）、引き継ぎ記録（代行の作業ログと引き継ぎ確認の記録）、レビュー結果の記録（PR のレビューとラウンドサマリー）。implementer-record コメントは、対象期間の実装 PR が閉じる Issue をたどり、各 Issue のコメントを、この文書の「Issue と PR の会話コメントを直接読むとき」のコマンドで読んで集める。作成者が `pelway-dev[bot]` で未編集、1 行目が `<!-- implementer-record issue=<N> round=<R> -->` のものだけを対象にする
 - 観点:
   1. 同種の滞留・手戻り・停止が繰り返し起きていないか（型としての繰り返し）
   2. 正本（AGENTS.md、スキル、runbook）の記述と実際の運用がずれている箇所はないか

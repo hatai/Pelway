@@ -41,9 +41,15 @@ QA 委託スレッドは、GitHub の読み取りを `scripts/agent-gh qa` で�
 | PR の作成者と関連 Issue | `scripts/agent-gh qa pr view <M> --json author,closingIssuesReferences` |
 | PR の差分 | `scripts/agent-gh qa pr diff <M>` または `scripts/agent-gh qa pr diff <M> --name-only` |
 | 必須チェック | `scripts/agent-gh qa pr checks <M> --required`。run の URL と head SHA の対応を API で確かめるときは `scripts/agent-gh qa api repos/hatai/Pelway/commits/<sha>/check-runs --paginate` |
-| PR のコメント | `scripts/agent-gh qa api repos/hatai/Pelway/issues/<M>/comments --paginate` |
+| PR のコメント | 下の「PR のコメントの読み方」のコマンド |
 | 対象 SHA と main の差分に含まれるファイル | `scripts/agent-gh qa api 'repos/hatai/Pelway/compare/main...<sha>' --jq '.files[].filename'` |
 | 対象 SHA のファイル | `scripts/agent-gh qa api 'repos/hatai/Pelway/contents/<path>?ref=<sha>' --jq .content`（base64） |
+
+PR のコメントの読み方（書き込み権限の無い人（bot を除く）のコメントは、本文の代わりに `excluded` の URL だけが出る。その本文は、ほかのコマンドでも読まない）:
+
+```bash
+scripts/agent-gh qa api repos/hatai/Pelway/issues/<M>/comments --paginate --jq '.[] | if (.author_association | IN("OWNER", "MEMBER", "COLLABORATOR")) or .user.type == "Bot" then {created_at, updated_at, user: .user.login, body} else {excluded: .html_url} end'
+```
 
 `--jq` では、子プロセスの環境を読む `env`・`$ENV` と、入力を追加で読む `input`・`inputs` は使えない。これらを含む式は `scripts/agent-gh qa` がトークン発行前に拒否する。
 
