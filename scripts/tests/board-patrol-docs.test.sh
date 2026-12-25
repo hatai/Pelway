@@ -351,6 +351,19 @@ check cond9_runbook_human_wait_not_review docs/agents/grokbot-runbook.md \
   '1 行目が `<!-- human-wait` で始まるコメント（「7. エスカレーションと停滞」の「PR の判断待ち記録」）は、編集の有無によらず、通常の PR コメントに含めない' \
   '`needs-human` の有無によらず、紐づく Issue を Changes requested にせず、実装スレッドに伝達せず、対応済みにも記録しない' \
   'Approve と、1 行目が `<!-- human-wait` で始まる判断待ち記録は除く'
+# 条件9（Issue #1401）: since を過去に書き損じたときの直し方、Issue と PR の両方に
+# needs-human を付けたときの記録と数え方、伝達の対象の決まりの参照。
+check cond9_runbook_human_wait_past_since docs/agents/grokbot-runbook.md \
+  '記録を残した者は、投稿の直後に `since` を読み返し' \
+  '実際より前の時刻に書き損じていたら、そのコメントを編集して 1 行目の末尾に「（無効: since の誤り）」と書き足し、正しい `since` で新しい記録を残す' \
+  '1 行目の先頭の `<!-- human-wait` の marker は消さない' \
+  '例 4: '
+check cond9_runbook_human_wait_both_labels docs/agents/grokbot-runbook.md \
+  '`label=issue` の記録を 1 つだけ残し、`label=pr` の記録は残さない' \
+  '巡回の 24 時間判定では、この待ちを Issue の 1 件として数える' \
+  'Issue の項目だけを出し、PR のリンクをその項目の「何を決めるか」に添える'
+check cond9_details_relay_scope docs/agents/command-team-details.md \
+  '伝達の対象になるコメントは、runbook の「hatai のレビューに関する連動」に従う'
 check cond9_command_team_ref .agents/skills/command-team/SKILL.md \
   'PR の判断待ち記録' \
   '巡回の処理順 5'
