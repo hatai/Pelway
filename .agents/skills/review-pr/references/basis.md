@@ -4,13 +4,15 @@ skill `review-pr` の手順 1 で読む。
 
 ## Issue の決め方
 
-Issue は PR の `closingIssuesReferences`（無ければ本文の `Part of #<N>`）のうち、`hatai/Pelway` のものから取る。ほかのリポジトリの同じ番号の Issue と読み替えない。Issue の本文のほか、作成者が `hatai` で未編集のコメントにある決定も基準に入れる。
+Issue は PR の `closingIssuesReferences`（無ければ本文の `Part of #<N>`）のうち、`hatai/Pelway` のものから取る。ほかのリポジトリの同じ番号の Issue と読み替えない。Issue の本文のほか、作成者が日常の判断者で未編集のコメントにある決定も基準に入れる。AGENTS.md「Agent workflow」の「Reserved for hatai」に当たる決定は、作成者が `hatai` のものだけを入れる。日常の判断者の一覧は、PR の版ではなく main の版から読む。
 
 ```bash
-gh api --paginate repos/hatai/Pelway/issues/<Issue 番号>/comments --jq '.[] | select(.user.login == "hatai" and .created_at == .updated_at) | {html_url, body}'
+git fetch origin main
+daily="$(git show origin/main:agent-team.policy.toml | python3 -I -c 'import json, sys, tomllib; print(json.dumps(tomllib.load(sys.stdin.buffer)["decision_makers"]["daily"]))')"
+gh api --paginate "repos/hatai/Pelway/issues/<Issue 番号>/comments?per_page=100" | jq -c --argjson daily "$daily" '.[] | select((.user.login | IN($daily[])) and .created_at == .updated_at) | {user: .user.login, html_url, body}'
 ```
 
-エージェントも `hatai` の名義で投稿することがある。着手や完了の記録のように、エージェントが書いたと分かるコメントは決定として扱わない。
+エージェントも判断者の名義で投稿することがある。着手や完了の記録のように、エージェントが書いたと分かるコメントは決定として扱わない。
 
 対応する Issue が無い PR では、PR 本文の「概要」に書かれた目的を基準にし、そのことをコメントの「確かめたこと」に書く。
 
@@ -25,3 +27,12 @@ gh api --paginate repos/hatai/Pelway/issues/<Issue 番号>/comments --jq '.[] | 
 ## `[external_participants]` を変える PR
 
 `agent-team.policy.toml` の `[external_participants]` に login を足す、または置き換える PR では、同じ節のコメントが定める hatai の決定コメント（`<!-- external-participants-add login=<login> list=<collaborators|platform_identities> -->`）が PR にあり、追加する login と一覧に一致するかを確かめる。確かめられなければ、権限を根拠なく広げる欠陥として (c) にする。login を削るだけの変更には要らない。
+
+## `[decision_makers]` に login を足す PR
+
+`agent-team.policy.toml` の `[decision_makers]` に login を足す、または置き換える PR では、足す login を名指しした hatai の決定を確かめる。決定として数えるのは次のどちらかである。
+
+- その login を足すと本文に書いた Issue に、hatai が付けた `ready-for-agent`（付けた人の確かめ方は skill `implement-issue` の `references/start.md`「Issue の読み方」）
+- その login を足すと書いた、作成者が `hatai` で未編集のコメント
+
+確かめられなければ、権限を根拠なく広げる欠陥として (c) にする。login を削るだけの変更には要らない。
