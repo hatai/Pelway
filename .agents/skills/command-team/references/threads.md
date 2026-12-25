@@ -4,7 +4,7 @@ skill `command-team` の「決まり」「スレッド名」「人間あての�
 
 ## スレッドに送る指示
 
-- スレッドに送る指示は、Issue 番号か PR 番号と skill 名だけにする。hatai の決定は marker comment（split-plan は Issue のコメント）で伝え、指示の文に書き足さない。ただし、スレッドを立てる指示（と、effort やモデルを変えた後の最初の修正の指示）には、2 行目に割り当ての行を必ず入れる。PR の状態を前提にした指示には、「手当て・引き継ぎの前の確認」の「状態を前提にした指示」のとおり、`前提:` の行と、head が違えば止まる一文を入れる。
+- スレッドに送る指示は、Issue 番号か PR 番号と skill 名だけにする。人間の決定は Issue か PR のコメントで伝え、指示の文に書き足さない。ただし、スレッドを立てる指示（と、effort やモデルを変えた後の最初の修正の指示）には、2 行目に割り当ての行を必ず入れる。PR の状態を前提にした指示には、「手当て・引き継ぎの前の確認」の「状態を前提にした指示」のとおり、`前提:` の行と、head が違えば止まる一文を入れる。
 
   ```
   Issue #<N> を実装する。skill implement-issue に従う。
@@ -17,14 +17,12 @@ skill `command-team` の「決まり」「スレッド名」「人間あての�
 
   ```
   PR #<M> をレビューする。skill review-pr に従う。
-  Assigned: role=review agent=<codex|claude|devin> model=<モデル名> effort=<effort> runtimeMode=<auto-accept-edits|approval-required> security=yes run=<委託記録のコメント ID>
+  Assigned: role=review agent=<codex|claude|devin> model=<モデル名> effort=<effort>
   ```
 
-  `runtimeMode=` にはレビュースレッドに渡す runtimeMode と同じ値を書く。`run=` には、スレッドを立てる前に残した委託記録のコメント ID を書く（記録の形と ID の読み方、投稿との結び付けは skill `coordinate-review` の「委託記録と実行の対応付け」）。`security=yes` は、差分が skill `implement-issue` の手順 8 で `security=yes` を付ける条件に当たるときだけ付け、当たらなければ書かない。付いているとレビュー担当は skill `security-review` も行う（skill `review-pr` の手順 2）。指揮役自身の PR は運用文書・スキルの変更が多く、たいてい当たる。
+  このレビュー指示を使うのは、指揮役が自らレビュースレッドを立てるとき（指揮役自身の PR・調査の報告の PR・fleet 外の作成者の PR・外部投入）だけ。通常の実装担当の PR には使わない（実装担当が自分で頼む。skill `implement-issue` の `references/review.md`）。調査スレッドを立てる指示の形は `docs/agents/command-team-details.md` の「調査（入口B）」。
 
-  このレビュー指示を使うのは、指揮役が自らレビュースレッドを立てるとき（指揮役自身の PR・fleet 外の作成者の PR・外部投入）だけ。通常の実装担当の PR には使わない（実装担当が `delegate_task` で自分で委託する。skill `implement-issue` の手順 8）。調査スレッドを立てる指示の形は `docs/agents/command-team-details.md` の「調査（入口B）」。
-
-  実装担当はこの値を PR 本文の `Implementer:` の行に、レビュー担当はレビュー本文の `Reviewer:` の行に、調査担当と棚卸し担当は報告の PR 本文の `Implementer:` の行に写す。
+  実装担当はこの値を PR 本文の `Implementer:` の行に、レビュー担当はレビューのコメントに、調査担当と棚卸し担当は報告の PR 本文の `Implementer:` の行に写す。
 
 - スレッドへの指示は、新しい実行として送る（MCP の `t3_thread_send` で `mode: queue`）。実行中のスレッドに `steer`（既定の `auto`）で送ると、実行の途中に差し込まれ、その実行が指示を扱わずに終わることがある。終わりの報告と PR の head で、指示が扱われたかを確かめる。
 
@@ -35,7 +33,7 @@ skill `command-team` の「決まり」「スレッド名」「人間あての�
 
 ## fleet 外の作成者の PR
 
-- 認可条件を通った fleet 外の作成者（人間の共同開発者・外部 sandbox のエージェント）の PR は、指揮役がレビュースレッドに回す。認可条件は `docs/agents/command-team-details.md` の「fleet 外の作成者の PR」が正本で、fork でないこと、main の承認済みの版の `agent-team.policy.toml` の `[external_participants]` に作成者が載ること、`agent/` 以外のブランチであること、hatai/Pelway の受け入れ条件のある関連 Issue がちょうど 1 つあることを含む。条件を外れた fleet 外の PR はレビューにも QA にも回さず人間に確かめる。指揮役と実装担当はそのブランチを引き継がず、修正は PR の作成者が行う。レビューと QA は fleet の bot 名義（`pelway-review`・`pelway-qa`）が担う。指揮役はレビュー委託記録とラウンドサマリーを fleet の運用記録として `pelway-dev` 名義で残し、認可条件を満たす PR の作成者が `pelway-dev` でないことだけを理由に自動化の対象から外さない。QA の委託前とキューへの投入・再投入の前には認可条件を最新の承認済み main で確かめ直す。fleet 外の作成者が自分の明示した名義で行う push・PR 操作は agent-gh の適用範囲外だが、エージェントが人間の個人トークンへ黙ったフォールバックで操作することは許されない。
+- 認可条件を通った fleet 外の作成者（人間の共同開発者・外部 sandbox のエージェント）の PR は、指揮役がレビュースレッドに回す。認可条件は `docs/agents/command-team-details.md` の「fleet 外の作成者の PR」が正本。条件を外れた PR はレビューに回さず人間に確かめる。指揮役と実装担当はそのブランチを引き継がず、修正は PR の作成者が行う。レビューの担当の数・指摘の扱い・投入の条件は、ほかの PR と同じである。
 
 ## 見張りと巡回の状態の置き場所
 

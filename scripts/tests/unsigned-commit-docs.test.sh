@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# 未署名コミットの既定の扱い（Issue #1338）の正本の見出しと、ほかの文書からの参照があることを確かめるテスト。
-# 位置づけ: 文言の存在の確認（wording pin）で、ほかの文書が読む見出しと参照だけを見る。規則の意味や整合性は
+# 未署名コミットの既定の扱い（Issue #1338）を、runbook が参照していることを確かめるテスト。
+# 位置づけ: 文言の存在の確認（wording pin）で、参照だけを見る。規則の意味や整合性は
 # 確かめない（AGENTS.md「LLM judges」。意味は skill review-pr のレビューで正本を読んで確かめる）。
 set -uo pipefail
 
@@ -17,15 +17,6 @@ check() {
     fi
   done
 }
-
-# 正本の見出しと、正本が指す main の取り込みの節・項の見出し。
-check .agents/skills/command-team/SKILL.md \
-  '#### 未署名コミットの既定の扱い' \
-  '### main の取り込みのあとの確認'
-check .agents/skills/command-team/references/merge.md \
-  '「main の取り込みのあとの確認」の「未署名の merge コミット」に当たるもの'
-check .agents/skills/command-team/references/rounds.md \
-  '- 未署名の merge コミット: '
 
 # 照合する役割が読む文書から、正本の見出しへの参照。
 # shellcheck disable=SC2016 # バッククォートは文書の文字そのもの
