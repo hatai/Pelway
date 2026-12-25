@@ -42,7 +42,7 @@
 | 接続した後の切断、時間切れ | 結果不明 | 要求が届いた可能性がある |
 
 - 「送らない」の明記は、[送信 API のリファレンス](https://developers.cloudflare.com/api/resources/email_sending/methods/send/)の番号ごとの説明にある。
-- 配信を止められている宛先は、[Drop suppressed recipients](https://developers.cloudflare.com/email-service/configuration/domains/#drop-suppressed-recipients) が無効（既定）なら 400 のエラーになり、有効なら `suppressed_recipients` に入る。有効でも、すべての宛先が止められていれば 400 になるので、宛先が 1 件の送信ではどちらでも 400 になる。
+- 配信を止められている宛先は、[Drop suppressed recipients](https://developers.cloudflare.com/email-service/configuration/domains/#drop-suppressed-recipients) が無効（既定）なら 400 のエラーになり、有効なら `suppressed_recipients` に入る。有効でも、すべての宛先が止められていれば 400 になる（[エラーの一覧](https://developers.cloudflare.com/email-service/api/send-emails/rest-api/#error-responses)のコード 10205）。宛先が 1 件の送信では、どちらでも 400 になる。
 
 ## 結果不明の照合
 

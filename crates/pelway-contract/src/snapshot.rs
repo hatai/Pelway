@@ -1,7 +1,7 @@
 //! `snapshot_hash` の計算。
 //!
 //! 承認者が承認する対象は、正規化した操作の中身 [`ActionPayload`]（操作の種類・
-//! 宛先・本文・添付・使うアカウント・範囲・参照版・integration 版。03 §5 の
+//! 宛先・件名・本文・添付・使うアカウント・範囲・参照版・integration 版。03 §5 の
 //! 固定 payload）。カードのコメントは承認の対象外（#87）: コメントを保存しても
 //! `snapshot_hash` は変わらず、保存済みの承認条件が無効にならない。
 //!
@@ -14,6 +14,7 @@ use sha2::{Digest, Sha256};
 use crate::task::ActionKind;
 
 const DOMAIN: &[u8] = b"pelway-contract/snapshot/v2";
+const SUBJECT_TAG: &[u8] = b"subject";
 
 fn put(hasher: &mut Sha256, field: &[u8]) {
     hasher.update((field.len() as u64).to_be_bytes());
@@ -31,6 +32,7 @@ fn put(hasher: &mut Sha256, field: &[u8]) {
 /// - 種類・宛先・アカウントはそのまま。表現が違えば別の操作として別の hash になる。
 /// - 参照版・integration 版（#411）: 版 ID はそのまま。空文字列は「指定なし」
 ///   （`None`）と同じ意味に揃える。
+/// - 件名（#1435）: そのまま。空文字列は「指定なし」（`None`）と同じ意味に揃える。
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "serde", serde(deny_unknown_fields))]
@@ -55,6 +57,26 @@ pub struct ActionPayload {
     /// `None`。連携側の設定が変われば別の hash になる（#411）。
     #[cfg_attr(feature = "serde", serde(skip_serializing_if = "Option::is_none"))]
     pub integration_version: Option<String>,
+    /// 件名（メールの操作だけが持つ）。指定なしは `None`。件名が変われば別の操作
+    /// として別の hash になる（#1435）。台帳は [`ActionPayload::check_subject`] に
+    /// 通らない件名のカードを作らず、改訂も断る。
+    #[cfg_attr(feature = "serde", serde(skip_serializing_if = "Option::is_none"))]
+    pub subject: Option<String>,
+}
+
+/// 件名の上限（UTF-8 のバイト数）。メールの 1 行の上限 998 オクテットに合わせる。
+pub const SUBJECT_MAX_BYTES: usize = 998;
+
+/// 件名が承認の対象として受け取れない理由。値は件名を含まない（ログや応答に
+/// 本文を出さないため）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+pub enum SubjectError {
+    /// CR・LF・NUL を含む。メールのヘッダーに別の行を差し込めるため断る。
+    #[error("subject contains CR, LF or NUL")]
+    ForbiddenChar,
+    /// [`SUBJECT_MAX_BYTES`] を超える。
+    #[error("subject exceeds {max_bytes} bytes")]
+    TooLong { max_bytes: usize },
 }
 
 impl ActionPayload {
@@ -65,6 +87,7 @@ impl ActionPayload {
     /// - 種類・宛先・アカウント: そのまま。
     /// - 参照版・integration 版: 版 ID はそのまま（識別子。表現が違えば別の
     ///   操作として別の hash）。空文字列は「指定なし」（`None`）に揃える。
+    /// - 件名: そのまま。空文字列は「指定なし」（`None`）に揃える。
     #[must_use]
     pub fn normalized(&self) -> Self {
         Self {
@@ -74,9 +97,29 @@ impl ActionPayload {
             attachments: normalize_set(&self.attachments),
             account: self.account.clone(),
             scope: normalize_set(&self.scope),
-            reference_version: normalize_version(&self.reference_version),
-            integration_version: normalize_version(&self.integration_version),
+            reference_version: empty_to_none(&self.reference_version),
+            integration_version: empty_to_none(&self.integration_version),
+            subject: empty_to_none(&self.subject),
         }
+    }
+
+    /// 件名がメールのヘッダーに入れられる値かを確かめる。件名が無ければ通す。
+    ///
+    /// # Errors
+    /// CR・LF・NUL を含む場合と、[`SUBJECT_MAX_BYTES`] を超える場合。
+    pub fn check_subject(&self) -> Result<(), SubjectError> {
+        let Some(subject) = self.subject.as_deref() else {
+            return Ok(());
+        };
+        if subject.contains(['\r', '\n', '\0']) {
+            return Err(SubjectError::ForbiddenChar);
+        }
+        if subject.len() > SUBJECT_MAX_BYTES {
+            return Err(SubjectError::TooLong {
+                max_bytes: SUBJECT_MAX_BYTES,
+            });
+        }
+        Ok(())
     }
 }
 
@@ -96,9 +139,9 @@ fn normalize_set(items: &[String]) -> Vec<String> {
     sorted
 }
 
-/// 版 ID の正規化: 空文字列は「指定なし」（`None`）に揃える。それ以外はそのまま
-/// （識別子。表現が違えば別の操作として別の hash）。
-fn normalize_version(v: &Option<String>) -> Option<String> {
+/// 省略できる欄（版 ID・件名）の正規化: 空文字列は「指定なし」（`None`）に揃える。
+/// それ以外はそのまま（表現が違えば別の操作として別の hash）。
+fn empty_to_none(v: &Option<String>) -> Option<String> {
     match v.as_deref() {
         Some(s) if !s.is_empty() => Some(s.to_owned()),
         _ => None,
@@ -142,6 +185,13 @@ pub fn compute_snapshot_hash(payload: &ActionPayload) -> String {
             p.integration_version.as_deref().unwrap_or("").as_bytes(),
         );
     }
+    // 件名（#1435）。「指定なし」のときは何も足さず、追加前と同じ hash を保つ。
+    // 版のブロックは長さ 0 の区切りで始まる。件名はタグで始めて区別し、値も長さ前置
+    // で足すので、件名にどんなバイト列が入っても版のブロックと同じ入力にならない。
+    if let Some(subject) = &p.subject {
+        put(&mut hasher, SUBJECT_TAG);
+        put(&mut hasher, subject.as_bytes());
+    }
     finish(hasher)
 }
 
@@ -173,6 +223,14 @@ mod tests {
             scope: vec!["tickets:read".to_owned(), "tickets:write".to_owned()],
             reference_version: None,
             integration_version: None,
+            subject: None,
+        }
+    }
+
+    fn with_subject(subject: &str) -> ActionPayload {
+        ActionPayload {
+            subject: Some(subject.to_owned()),
+            ..payload()
         }
     }
 
@@ -361,6 +419,98 @@ mod tests {
         assert_ne!(compute_snapshot_hash(&a), compute_snapshot_hash(&b));
     }
 
+    // #1435 の受け入れ条件: 件名だけが違えば別の hash。空文字列は「指定なし」と同じ。
+    #[test]
+    fn subject_changes_the_hash_and_empty_means_none() {
+        let base = compute_snapshot_hash(&payload());
+        let a = compute_snapshot_hash(&with_subject("お見積りの件"));
+        let b = compute_snapshot_hash(&with_subject("お見積りの件（再送）"));
+        assert_ne!(a, base);
+        assert_ne!(b, base);
+        assert_ne!(a, b);
+        assert_eq!(with_subject("").normalized().subject, None);
+        assert_eq!(compute_snapshot_hash(&with_subject("")), base);
+    }
+
+    // #1435 の受け入れ条件: 件名と版の値を入れ替えても、同じ hash にならない。
+    #[test]
+    fn subject_and_versions_are_not_interchangeable() {
+        let build = |reference: Option<&str>, integration: Option<&str>, subject: Option<&str>| {
+            compute_snapshot_hash(&ActionPayload {
+                reference_version: reference.map(str::to_owned),
+                integration_version: integration.map(str::to_owned),
+                subject: subject.map(str::to_owned),
+                ..payload()
+            })
+        };
+        let (x, y, z) = (Some("x"), Some("y"), Some("z"));
+        let hashes = [
+            build(x, None, None),
+            build(None, x, None),
+            build(None, None, x),
+            build(x, y, z),
+            build(z, y, x),
+            build(x, z, y),
+        ];
+        for (i, a) in hashes.iter().enumerate() {
+            for (j, b) in hashes.iter().enumerate().skip(i + 1) {
+                assert_ne!(a, b, "#{i} と #{j}");
+            }
+        }
+    }
+
+    // #1435 の受け入れ条件: 件名に 0x00 や版の値を並べても、版のブロックと一致しない。
+    // 長さ 0 の区切りの後に件名を長さ前置なしで足す実装だと、2 つ目の値が一致する。
+    #[test]
+    fn subject_bytes_cannot_imitate_the_version_block() {
+        let len = |n: usize| String::from_utf8((n as u64).to_be_bytes().to_vec()).expect("ascii");
+        let (reference, integration) = ("ref-1", "integration-1");
+        let versions = compute_snapshot_hash(&ActionPayload {
+            reference_version: Some(reference.to_owned()),
+            integration_version: Some(integration.to_owned()),
+            ..payload()
+        });
+        let tail = format!("{reference}{}{integration}", len(integration.len()));
+        for subject in [
+            tail.clone(),
+            format!("{}{tail}", len(reference.len())),
+            format!("{}{}{tail}", len(0), len(reference.len())),
+            "\0".repeat(8),
+        ] {
+            assert_ne!(
+                compute_snapshot_hash(&with_subject(&subject)),
+                versions,
+                "subject={subject:?}"
+            );
+        }
+    }
+
+    // #1435 の受け入れ条件: 件名の検査。上限は文字数ではなく UTF-8 のバイト数。
+    #[test]
+    fn subject_check_rejects_header_breaks_and_overlong_values() {
+        assert_eq!(payload().check_subject(), Ok(()));
+        for bad in ["a\rb", "a\nb", "a\r\nBcc: x", "a\0b", "\n"] {
+            assert_eq!(
+                with_subject(bad).check_subject(),
+                Err(SubjectError::ForbiddenChar),
+                "{bad:?}"
+            );
+        }
+        let too_long = Err(SubjectError::TooLong {
+            max_bytes: SUBJECT_MAX_BYTES,
+        });
+        // 「あ」は 3 バイト。332 文字 + 2 バイトで 998 バイト。
+        let at_limit = format!("{}ab", "あ".repeat(332));
+        assert_eq!(at_limit.len(), 998);
+        assert_eq!(with_subject(&at_limit).check_subject(), Ok(()));
+        assert_eq!(
+            with_subject(&format!("{at_limit}c")).check_subject(),
+            too_long
+        );
+        assert_eq!(with_subject(&"a".repeat(998)).check_subject(), Ok(()));
+        assert_eq!(with_subject(&"a".repeat(999)).check_subject(), too_long);
+    }
+
     // #411: 旧形式（版フィールド無し）の JSON はそのまま読める。
     #[cfg(feature = "serde")]
     #[test]
@@ -376,10 +526,12 @@ mod tests {
         let p: ActionPayload = serde_json::from_value(v).expect("deserialize");
         assert_eq!(p.reference_version, None);
         assert_eq!(p.integration_version, None);
+        assert_eq!(p.subject, None);
         // None は JSON に出ない（旧実装と同じ 6 項目の JSON になる）。
         let out = serde_json::to_value(payload()).expect("serialize");
         assert!(out.get("reference_version").is_none());
         assert!(out.get("integration_version").is_none());
+        assert!(out.get("subject").is_none());
     }
 
     // 種類のタグ（as_str）は serde のワイヤ値と同じ 4 値であること。

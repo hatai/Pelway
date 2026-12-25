@@ -34,6 +34,7 @@ fn new_card(id: &str, decider: &str, requester: &str, deadline: Option<TsMs>) ->
             scope: Vec::new(),
             reference_version: None,
             integration_version: None,
+            subject: None,
         },
         requester: MemberId::from(requester),
         decider: Decider::Member(MemberId::from(decider)),

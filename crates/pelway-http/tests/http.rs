@@ -39,6 +39,7 @@ fn new_card_with_decider(id: &str, decider: &str) -> NewCard {
             scope: Vec::new(),
             reference_version: None,
             integration_version: None,
+            subject: None,
         },
         requester: "m-human-http".into(),
         decider: Decider::Member(decider.into()),
