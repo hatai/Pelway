@@ -705,7 +705,7 @@ for number in (122, 900, 901):
     if number != 122: write(f"files-{number}.json", [{"filename": "scripts/window.sh", "status": "modified"}])
 PY
 run_window_extract() {
-  (cd "$ROOT" && FIXTURE="$ROOT/window-fixture" python3 -I "$FAKE/scripts/review-extract" --start "$1" --end "$2") >"$3" 2>"$ROOT/window-stderr"
+  (cd "$ROOT" && PATH="$FAKE/bin:$PATH" FIXTURE="$ROOT/window-fixture" python3 -I "$FAKE/scripts/review-extract" --start "$1" --end "$2") >"$3" 2>"$ROOT/window-stderr"
 }
 run_window_extract 2026-10-31 2026-11-01 "$ROOT/window-wide.json"
 run_window_extract 2026-11-01 2026-11-01 "$ROOT/window-narrow.json"
