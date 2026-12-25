@@ -31,3 +31,18 @@
 ## 2026-12-25（分割）
 
 - 内容: レビュー round 2 の must-fix で追加行が 848 行になり、split-plan の案 A で分けた。この PR から確認ダイアログを外し、マージ後に別の PR で出す。
+
+## 2026-12-26（確認ダイアログの分割 PR）
+
+- 担当: devin（swe-2-1-medium）
+- branch: `agent/818-confirm-dialog`
+- 内容:
+  - split-plan の 2 本目として、確認ダイアログを `ConfirmDialog`・`dialog.test.tsx`・ダイアログの CSS・export に戻した。
+  - レビューで指摘された、重ねたダイアログの最前面だけが Tab と Esc を受ける振る舞いと、`aria-describedby` の確認を含める。
+  - danger の確認ではキャンセルを初期フォーカスにし、開いた直後の Enter で危険な操作を確定しないようにした。
+  - ネイティブの dialog cancel で state を持たないまま閉じないようにし、重ねた dialog を閉じたあとのフォーカス復帰を実ブラウザに合わせた。
+- 検証（コマンドと exit code）:
+  - red: `cd client && bun test packages/ui/src/dialog.test.tsx packages/ui/src/styles.test.ts` 1（`ConfirmDialog` の export が無く、フォーカスの CSS 検査が失敗）
+  - green: `cd client && bun test packages/ui/src/dialog.test.tsx packages/ui/src/styles.test.ts` 0（7 pass / 0 fail）
+  - `cd client && bun check` 0
+  - headless Chrome + CDP の実キー入力で、初期フォーカス・Tab/Shift+Tab・Esc・二重表示・フォーカス復帰がすべて pass
