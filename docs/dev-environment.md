@@ -529,10 +529,11 @@ fi
 
 **本物の宛先へ送り始めるには、hatai の別の許可が要る**（#1440）。許可が出るまでは、模擬サーバーにだけつなぐ。
 
-1. `mise exec -- fnox set PELWAY_MAIL_API_TOKEN` でトークンを登録する。暗号文を `fnox.toml` に書く前に、「シークレットの扱い（fnox）」のとおりチームの合意を得る。
-2. 残りの変数を `fnox.local.toml` かシェルで渡す。宛先のアドレスは、公開しているこのリポジトリに書かない。`PELWAY_DEMO_DATABASE_URL` も要る。開始の記録が再起動で消えると、同じメールを 2 回送りうるため。同じデータベースで、サーバーを 2 つ起動しない。互いの送信の記録が見えず、同じカードをそれぞれから送れてしまう。
-3. 模擬サーバーで試すときは、`PELWAY_MAIL_LOOPBACK_ADDR` を足す。
-4. `mise exec -- fnox exec -- cargo run -p pelway-http --bin pelway-demo-server` で起動し、出力の `mail=` で送り先の種類を確かめる。足りない設定があれば、起動に失敗する。
+1. 変数を `fnox.local.toml` かシェルで渡す。宛先のアドレスは、公開しているこのリポジトリに書かない。`PELWAY_DEMO_DATABASE_URL` も要る。開始の記録が再起動で消えると、同じメールを 2 回送りうるため。同じデータベースで、サーバーを 2 つ起動しない。互いの送信の記録が見えず、同じカードをそれぞれから送れてしまう。
+2. **許可が出るまでは、`PELWAY_MAIL_LOOPBACK_ADDR` に模擬サーバーを必ず設定する。** 無いと、本物の提供元につながる。このときトークンは要らない。試したカードは送信済みとして残るので、データベースは本物の送信と分ける。
+3. `mise exec -- fnox exec -- cargo run -p pelway-http --bin pelway-demo-server` で起動し、**承認する前に**、出力が `mail=loopback` であることを確かめる。`mail=live` なら、承認すると本物のメールが出る。台本モードの下書きは宛先が表示名なので、承認しても `recipient_not_an_address` で断られ、送れない。
+
+許可が出たら、`mise exec -- fnox set PELWAY_MAIL_API_TOKEN` でトークンを登録し、`PELWAY_MAIL_LOOPBACK_ADDR` を外す。暗号文を `fnox.toml` に書く前に、「シークレットの扱い（fnox）」のとおりチームの合意を得る。
 
 止めるには、`PELWAY_MAIL_SEND_ENABLED` を外して起動し直す。
 

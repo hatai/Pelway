@@ -10,7 +10,7 @@
 - カードの読み取り: `GET /v1/approvals/{card_id}?actor={member_id}`。版・`snapshot_hash`・宛先・本文・状態を返す。`actor` は必須だが、閲覧の可否は検査しない（認証の無いデモ用。ほかの GET と同じ）
 - 冪等キー: 承認の本文に冪等キーを付ける。冪等キーの照合は現在のカードの版の検査より先で、記録済みの要求と比べる。同じキー・同じ内容の再送は、完了済みなら最初と同じ結果を返し 2 回目の送信をしない（送信後にカードの版が進んでいても、元の要求の再送は記録済みの結果を返す）。処理中なら 409 `approval_in_progress`。同じキーで違う内容なら 422 `idempotency_key_reused` で前の結果は返さない。送信前の検査で失敗した場合はキーを記録しない
 - 結果不明の確定: `POST /v1/approvals/{card_id}/outcome`、本文 `ConfirmOutcomeRequest`。結果が分からない外部への送信を、承認者が「送信済み」か「未送信」に確定する。カードが結果不明になるのは、本物の送信を有効にしたときだけ
-- 承認者の検査: カードの承認者（`decider`）でなければ 403 `not_decider`。操作者は合成ヘッダー `x-pelway-member-id`・`x-pelway-member-kind` で受け、身元の検査は member_id だけで行う（デモ用で認証は無い）。結果不明の確定だけは、`x-pelway-member-kind` が `human` でなければ 403 `not_human`
+- 承認者の検査: カードの承認者（`decider`）でなければ 403 `not_decider`。操作者は合成ヘッダー `x-pelway-member-id`・`x-pelway-member-kind` で受け、身元の検査は member_id だけで行う（デモ用で認証は無い）。結果不明の確定と、本物の送信になる承認は、`x-pelway-member-kind` が `human` でなければ 403 `not_human`
 - コメントと承認の分離: コメント欄での Enter は承認にも送信にもならず、承認は承認ボタンの操作だけ、という区別は UI の防御で、HTTP 要求からは区別できない。サーバーが保証するのは `approve` が呼ばれない限り何も送らないことだけ（`approval.rs` の冒頭）
 
 ## How to get to it (user POV)

@@ -6,6 +6,7 @@
 //! あれば、疑似送信には切り替えずエラーにする。エラーの文に、設定の値は出さない。
 
 use std::collections::HashSet;
+use std::ffi::OsString;
 use std::net::SocketAddr;
 use std::sync::MutexGuard;
 use std::time::Duration;
@@ -15,7 +16,7 @@ use pelway_contract::ids::{MemberId, OperationId};
 use pelway_contract::ledger::{ApprovalLedger, BeginApproval};
 use pelway_contract::member::MemberKind;
 use pelway_contract::snapshot::ActionPayload;
-use pelway_mail::{Mail, MailClient, NotSentReason, SendOutcome, UnknownReason};
+use pelway_mail::{ConfigError, Mail, MailClient, NotSentReason, SendOutcome, UnknownReason};
 use tokio::runtime::{Builder, Runtime};
 
 use crate::{SharedLedger, now_ms};
@@ -46,7 +47,6 @@ pub struct Mailer {
     /// [`normalize_address`] を通した宛先。
     allowed: HashSet<String>,
     runtime: Runtime,
-    loopback: bool,
 }
 
 impl Mailer {
@@ -75,14 +75,17 @@ impl Mailer {
             from: from.to_owned(),
             allowed,
             runtime,
-            loopback: false,
         })
     }
 
     /// 起動時に出す、送り先の種類。
     #[must_use]
     pub fn mode(&self) -> &'static str {
-        if self.loopback { "loopback" } else { "live" }
+        if self.client.is_loopback() {
+            "loopback"
+        } else {
+            "live"
+        }
     }
 
     /// 変数から組み立てる。無効なら `None`。`get` で変数を読む。
@@ -90,9 +93,17 @@ impl Mailer {
     /// # Errors
     /// 有効なのに、足りない設定か使えない値があるとき。保存先が無い場合も含む。再起動の
     /// 後に同じ承認で 2 回送らないためには、開始の記録が残っている必要があるため。
-    pub fn from_vars(get: impl Fn(&str) -> Option<String>) -> Result<Option<Self>, String> {
-        let var = |name: &str| get(name).filter(|v| !v.trim().is_empty());
-        match var(ENABLED_ENV).as_deref() {
+    pub fn from_vars(get: impl Fn(&str) -> Option<OsString>) -> Result<Option<Self>, String> {
+        let get = |name: &str| {
+            get(name)
+                .map(|v| {
+                    v.into_string()
+                        .map_err(|_| format!("{name} が UTF-8 ではありません"))
+                })
+                .transpose()
+        };
+        let var = |name: &str| Ok::<_, String>(get(name)?.filter(|v| !v.trim().is_empty()));
+        match var(ENABLED_ENV)?.as_deref() {
             None | Some("false") => return Ok(None),
             Some("true") => {}
             Some(_) => {
@@ -102,10 +113,9 @@ impl Mailer {
             }
         }
         let required = |name: &str| {
-            var(name).ok_or_else(|| format!("{ENABLED_ENV}=true のときは {name} が要ります"))
+            var(name)?.ok_or_else(|| format!("{ENABLED_ENV}=true のときは {name} が要ります"))
         };
         required(DATABASE_URL_ENV)?;
-        let token = required(TOKEN_ENV)?;
         let account = required(ACCOUNT_ENV)?;
         let from = required(FROM_ENV)?;
         let allowed = required(ALLOWED_ENV)?;
@@ -115,20 +125,24 @@ impl Mailer {
             .filter(|a| !a.is_empty())
             .collect();
         // 空でも未設定とみなさない。模擬サーバーのつもりで、本物へ送ることになるため。
-        let loopback = get(LOOPBACK_ENV);
+        let loopback = get(LOOPBACK_ENV)?;
         let client = match &loopback {
             Some(addr) => {
                 let addr: SocketAddr = addr.parse().map_err(|_| {
                     format!("{LOOPBACK_ENV} は 127.0.0.1:<port> の形で指定してください")
                 })?;
-                MailClient::for_loopback(addr, &account, &token, LOOPBACK_TIMEOUT)
+                // 平文の HTTP なので、本物のトークンは読まず、渡さない。
+                MailClient::for_loopback(addr, &account, "loopback", LOOPBACK_TIMEOUT)
             }
-            None => MailClient::new(&account, &token),
+            None => MailClient::new(&account, &required(TOKEN_ENV)?),
         }
-        .map_err(|e| format!("メール送信の設定を使えません: {e}"))?;
-        let mut mailer = Self::new(client, from.trim(), &allowed)?;
-        mailer.loopback = loopback.is_some();
-        Ok(Some(mailer))
+        .map_err(|e| match e {
+            ConfigError::InvalidAccountId => format!("{ACCOUNT_ENV} の形が正しくありません"),
+            ConfigError::InvalidToken => format!("{TOKEN_ENV} はヘッダーに載せられない値です"),
+            ConfigError::NotLoopback => format!("{LOOPBACK_ENV} はループバックにしてください"),
+            ConfigError::HttpClient => format!("メール送信の準備に失敗しました: {e}"),
+        })?;
+        Self::new(client, from.trim(), &allowed).map(Some)
     }
 
     /// 承認した内容を、このサーバーから送ってよいか。

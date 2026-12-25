@@ -435,13 +435,13 @@ fn incomplete_mail_settings_fail_startup() {
         assert!(output.stdout.is_empty(), "待ち受けを始めない: {name}");
         String::from_utf8_lossy(&output.stderr).into_owned()
     };
-    for name in [ALLOWED_ENV, TOKEN_ENV, FROM_ENV, DATABASE_URL_ENV] {
+    for name in [ALLOWED_ENV, FROM_ENV, DATABASE_URL_ENV, LOOPBACK_ENV] {
         let err = run(name, "");
         assert!(err.contains(name), "{err}");
         assert!(!err.contains("canary-token"), "{err}");
     }
     let err = run(LOOPBACK_ENV, "192.0.2.1:80");
-    assert!(err.contains("loopback"), "{err}");
+    assert!(err.contains("PELWAY_MAIL_LOOPBACK_ADDR"), "{err}");
 }
 
 // #1438: 応答が得られなかった送信は、サーバーを起動し直しても、もう一度は出ない。
@@ -500,7 +500,12 @@ fn unknown_mail_outcome_is_not_sent_again_after_restart() {
     let server = spawn();
     let (status, body) = approve(&server, "mail-restart-000002");
     assert_eq!(status, 409, "{body}");
-    assert_eq!(mock.requests().len(), 1);
+    let requests = mock.requests();
+    assert_eq!(requests.len(), 1);
+    assert!(
+        !format!("{requests:?}").contains("canary-token"),
+        "模擬サーバーに本物のトークンを渡さない"
+    );
     drop(server);
     rt.block_on(db.dispose());
 }

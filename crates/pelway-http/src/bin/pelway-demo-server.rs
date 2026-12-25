@@ -107,9 +107,7 @@ fn main() {
         Ok(config) => config,
         Err(message) => fail(&message),
     };
-    // UTF-8 でない値を未設定とみなさず、形の検査で断る。
-    let mail_var = |name: &str| std::env::var_os(name).map(|v| v.to_string_lossy().into_owned());
-    let mailer = match Mailer::from_vars(mail_var) {
+    let mailer = match Mailer::from_vars(|name| std::env::var_os(name)) {
         Ok(mailer) => mailer,
         Err(message) => fail(&message),
     };

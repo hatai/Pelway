@@ -4,6 +4,7 @@
 mod mail_mock;
 
 use std::collections::BTreeMap;
+use std::ffi::OsString;
 use std::io::{Read, Write};
 use std::net::{Shutdown, SocketAddr, TcpStream};
 use std::sync::{Arc, Mutex, mpsc};
@@ -129,7 +130,7 @@ fn card(ledger: &SharedLedger) -> ApprovalCard {
 fn approval_without_a_mailer_stays_simulated() {
     let mock = MailMock::start(Reply::Accept);
     let vars = |name: &str| match name {
-        LOOPBACK_ENV => Some(mock.addr.to_string()),
+        LOOPBACK_ENV => Some(mock.addr.to_string().into()),
         _ => None,
     };
     let disabled = Mailer::from_vars(vars).expect("設定なしは正しい");
@@ -425,16 +426,17 @@ fn incomplete_settings_are_errors_that_name_the_variable() {
         ),
     ]
     .into();
-    let build = |vars: &BTreeMap<&str, &str>| {
-        Mailer::from_vars(|name| vars.get(name).map(|v| (*v).to_owned()))
-    };
+    let build =
+        |vars: &BTreeMap<&str, &str>| Mailer::from_vars(|name| vars.get(name).map(OsString::from));
     let live = build(&full).expect("揃っている").expect("有効");
     assert_eq!(live.mode(), "live");
 
     for (name, bad) in [
         (DATABASE_URL_ENV, ""),
         (TOKEN_ENV, " "),
+        (TOKEN_ENV, "canary\ntoken"),
         (ACCOUNT_ENV, ""),
+        (ACCOUNT_ENV, "canary/account"),
         (FROM_ENV, ""),
         (FROM_ENV, "canary-from"),
         (ALLOWED_ENV, ""),
@@ -442,6 +444,7 @@ fn incomplete_settings_are_errors_that_name_the_variable() {
         (ALLOWED_ENV, "canary-to"),
         (ENABLED_ENV, "yes"),
         (LOOPBACK_ENV, "localhost:1"),
+        (LOOPBACK_ENV, "192.0.2.1:1"),
         (LOOPBACK_ENV, ""),
         (LOOPBACK_ENV, " "),
     ] {
@@ -452,8 +455,24 @@ fn incomplete_settings_are_errors_that_name_the_variable() {
         assert!(!error.contains("canary"), "値を出さない: {error}");
     }
     let mut vars = full.clone();
-    vars.insert(LOOPBACK_ENV, "192.0.2.1:80");
-    assert!(build(&vars).expect_err("外の接続先").contains("loopback"));
+    // 模擬サーバーには本物のトークンが要らない。
+    vars.remove(TOKEN_ENV);
     vars.insert(LOOPBACK_ENV, "127.0.0.1:1");
     assert_eq!(build(&vars).unwrap().unwrap().mode(), "loopback");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_setting_that_is_not_utf8_is_an_error() {
+    use std::os::unix::ffi::OsStringExt as _;
+    for bad in [ENABLED_ENV, LOOPBACK_ENV] {
+        let error = Mailer::from_vars(|name| match name {
+            _ if name == bad => Some(OsString::from_vec(vec![b'x', 0xff])),
+            ENABLED_ENV => Some("true".into()),
+            FROM_ENV | ALLOWED_ENV => Some(TO.into()),
+            _ => Some("synthetic".into()),
+        })
+        .expect_err(bad);
+        assert!(error.contains(bad), "{error}");
+    }
 }
