@@ -69,6 +69,9 @@ age = "latest"
 # アプリの中で動く Node は Electron に同梱のもので、この Node ではない。
 # Node は v26 の LTS（Lithium）。出典: https://nodejs.org/dist/index.json
 node = "26.15.1"
+# Cloudflare の CLI（cf）。npm パッケージ cf を npm バックエンドで導入する。
+# 出典: https://www.npmjs.com/package/cf
+"npm:cf" = "1.4.0"
 # bun の安定版。install・fmt・check・test に使う。lint は client/package.json の
 # devDependency に入れた bun の本体で回す（ADR 0014）。
 # 出典: https://github.com/oven-sh/bun/releases/tag/bun-v1.4.5
