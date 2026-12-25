@@ -358,8 +358,9 @@ webhook の値は自分の Grok Bot の webhook ルーティンが発行した�
 
 ```bash
 for name in PELWAY_NOTIFY_WEBHOOK_URL PELWAY_NOTIFY_WEBHOOK_KEY; do
-  read -rsp "$name: " value && echo
-  printf '%s' "$value" | fnox -c ~/.config/pelway-agent-notify/fnox.toml set --provider notify_age "$name" >/dev/null
+  read -rsp "$name: " value && echo && [ -n "$value" ] &&
+    printf '%s' "$value" | fnox -c ~/.config/pelway-agent-notify/fnox.toml set --provider notify_age "$name" >/dev/null ||
+    echo "登録していない: $name" >&2
 done; unset value
 ```
 
