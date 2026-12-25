@@ -45,6 +45,15 @@ check b_example_no_command .agents/skills/review-pr/references/posting.md \
 check b_precedence .agents/skills/review-pr/references/posting.md \
   '既存の定型を優先し、この 2 形式を当てはめない'
 
+# Issue #1402: CI のログの取得は sandbox に遮断されて failed になるので、CI の結果は
+# チェックの一覧だけで判定すると書かれている。
+check no_ci_logs .agents/skills/review-pr/references/checks.md \
+  '`name` と `bucket` だけで判定する' \
+  'CI のログ（`run view --log`・`run view --log-failed`）は取得しない' \
+  'must-fix に `(PR) <チェック名> が失敗` と書く'
+check no_ci_logs_sandbox .agents/skills/review-pr/references/tools.md \
+  'CI のログの取得（`scripts/agent-gh review run view` の `--log`・`--log-failed`）も'
+
 if ((${#failures[@]})); then
   printf 'FAIL: %s\n' "${failures[@]}" >&2
   exit 1
