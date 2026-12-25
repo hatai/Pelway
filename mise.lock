@@ -1101,6 +1101,9 @@ aube = { path = ".mise/locks/npm-cf/1.4.0", digest = "sha256:a99e86fc888f6f9f978
 backend = "npm:cf"
 specifiers = ["1.4.0"]
 
+[tools."npm:cf".provenance]
+repository = "github.com/cloudflare/cf"
+
 [[tools.pitchfork]]
 version = "2.40.0"
 backend = "packslip:github.com/jdx/pitchfork"
