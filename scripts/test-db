@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # 使い捨ての PostgreSQL を立て、PELWAY_DATABASE_URL が無いと飛ばされる DB の試験を実行する。
-# 使い方: scripts/test-db [cargo nextest run の引数...]（既定: -p pelway-db -p pelway-http）
+# 使い方: scripts/test-db [cargo nextest run の引数...]（既定: -p pelway-db -p pelway-http -p pelway-dev-queue-compare）
 # initdb は PELWAY_PG_BIN、PATH、/usr/lib/postgresql/<版>/bin（新しい版から）の順に探す。
 # initdb は root では動かないため、root のときは postgres ユーザーでサーバーを動かす。
 set -euo pipefail
@@ -10,7 +10,7 @@ if [[ -z "$bin" ]]; then
   if initdb="$(command -v initdb)"; then
     bin="$(dirname "$initdb")"
   else
-    bin="$(find /usr/lib/postgresql -mindepth 2 -maxdepth 2 -name bin 2>/dev/null | sort -V | tail -n 1)"
+    bin="$(find /usr/lib/postgresql -mindepth 2 -maxdepth 2 -name bin 2>/dev/null | sort -V | tail -n 1 || true)"
   fi
 fi
 if [[ ! -x "$bin/initdb" || ! -x "$bin/pg_ctl" ]]; then
@@ -40,6 +40,6 @@ if ! pg "$bin/pg_ctl" -D "$work/data" -l "$work/log" -w \
   exit 1
 fi
 
-[[ $# -gt 0 ]] || set -- -p pelway-db -p pelway-http
+[[ $# -gt 0 ]] || set -- -p pelway-db -p pelway-http -p pelway-dev-queue-compare
 PELWAY_DATABASE_URL="postgres://postgres@127.0.0.1:$port/postgres" \
   cargo nextest run --locked "$@"
