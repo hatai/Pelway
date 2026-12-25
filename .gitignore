@@ -63,3 +63,5 @@ mutants.out/
 
 # ユーザー個人のプロジェクト指示（Claude Code の CLAUDE.local.md。コミットしない）
 CLAUDE.local.md
+# roborev snapshots
+/.roborev/
