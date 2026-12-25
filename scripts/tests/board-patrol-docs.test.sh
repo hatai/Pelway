@@ -362,6 +362,11 @@ check cond9_runbook_human_wait_both_labels docs/agents/grokbot-runbook.md \
   '`label=issue` の記録を 1 つだけ残し、`label=pr` の記録は残さない' \
   '巡回の 24 時間判定では、この待ちを Issue の 1 件として数える' \
   'Issue の項目だけを出し、PR のリンクをその項目の「何を決めるか」に添える'
+# 条件9（Issue #1416）: 両方に needs-human が付いた項目は、まだ決まっていない最も早い待ちから数える。
+check cond9_runbook_both_labels_earliest docs/agents/grokbot-runbook.md \
+  'Issue の待ちの時刻（補助記録の `waiting_since`。無ければ `needs-human` が付いた時刻）と、記録の開始時刻のうち、早い方から数える' \
+  'Issue の先の判断に決定が出ていて、残るのが記録の待ちだけなら、記録の開始時刻から数える' \
+  '一括出しでの長さは、「判断待ちの一括出し」のとおり Issue の先の待ちも含めて数える'
 check cond9_details_relay_scope docs/agents/command-team-details.md \
   '伝達の対象になるコメントは、runbook の「hatai のレビューに関する連動」に従う'
 check cond9_command_team_ref .agents/skills/command-team/SKILL.md \
