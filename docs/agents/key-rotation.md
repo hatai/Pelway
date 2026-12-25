@@ -76,15 +76,33 @@ new_config() (
 )
 
 # configs_using <age 鍵のファイル> [<探す場所>...]: その鍵で値を暗号化している設定のパスを出す。
-# ~/.config と、今いる checkout の設定と、PELWAY_NOTIFY_FNOX_CONFIG は、いつも探す
+# ~/.config と、今いる checkout の設定と、PELWAY_NOTIFY_FNOX_CONFIG は、いつも探す。
+# その鍵の定義をほかの設定から受け継ぐ設定は、作り直しで移せないので、見つけたら名前を出して止まる
 configs_using() {
-  local pub
+  local pub found names inherited
   pub="$(age-keygen -y "$1")" && [ -n "$pub" ] || return 1
   shift
-  grep -rlIsF --exclude='*.bak' "\"$pub\"" ~/.config "$PWD/fnox.toml" "$PWD/fnox.local.toml" ${PELWAY_NOTIFY_FNOX_CONFIG:+"$PELWAY_NOTIFY_FNOX_CONFIG"} "$@" | sort -u
+  set -- ~/.config "$PWD/fnox.toml" "$PWD/fnox.local.toml" ${PELWAY_NOTIFY_FNOX_CONFIG:+"$PELWAY_NOTIFY_FNOX_CONFIG"} "$@"
+  found="$(grep -RlIsF --exclude='*.bak' "\"$pub\"" "$@" | while IFS= read -r f; do readlink -f "$f"; done | sort -u)"
+  # その鍵を定義している provider の名前
+  names="$(printf '%s\n' "$found" | while IFS= read -r f; do
+    [ -z "$f" ] || awk -v pub="\"$pub\"" '/^[ \t]*\[/ { name = $0; sub(/^.*providers\./, "", name); sub(/\].*$/, "", name) } index($0, pub) { print name }' "$f"
+  done | sort -u | tr '\n' ' ')"
+  # 同じ名前の provider を使うのに、自分では定義していない設定
+  inherited="$(grep -RlIsE --exclude='*.bak' '^[[:space:]]*(\[[^]]*)?secrets[].[:space:]=]' "$@" | while IFS= read -r f; do
+    awk -v names=" $names" '
+      /^[ \t]*#/ { next }
+      /^[ \t]*\[.*providers\./ { name = $0; sub(/^.*providers\./, "", name); sub(/\].*$/, "", name); defined[name] = 1; next }
+      match($0, /(^|[^A-Za-z_])(default_)?provider[ \t]*=[ \t]*["\047][^"\047]*/) { name = substr($0, RSTART, RLENGTH); sub(/^.*["\047]/, "", name); used[name] = 1 }
+      END { for (name in used) if (!(name in defined) && index(names, " " name " ")) exit 1 }
+    ' "$f" || printf '%s\n' "$f"
+  done)"
+  if [ -n "$inherited" ]; then printf '鍵の定義をほかの設定から受け継いでいる。止める:\n%s\n' "$inherited" >&2; return 1; fi
+  [ -z "$found" ] || printf '%s\n' "$found"
 }
 
-# movable <provider> <公開鍵> <fnox 設定>: renew_age_key が値を残らず移せる形か。fnox set が書く形だけを認める
+# movable <provider> <公開鍵> <fnox 設定>: renew_age_key が値を残らず移せる形か。provider・value・description だけの値を認める。
+# ほかの属性（source・json_path・default など）は、fnox get の結果が元の値と違うことがあるので認めない
 movable() {
   awk -v h="[providers.$1]" -v pub="\"$2\"" '
     { s = $0; gsub(/"([^"\\]|\\.)*"/, "\"\"", s); sub(/[ \t]*(#.*)?$/, "", s) }
@@ -94,8 +112,8 @@ movable() {
     index($0, pub) { if (in_provider) found = 1; else bad = 1 }
     in_provider && /key_file/ && s != "key_file = \"\"" { bad = 1 }
     s ~ /^\[/ { next }
-    in_secrets && (s !~ /^[A-Za-z_][A-Za-z0-9_]* *= \{ [a-z_]+ = [^={}]+(, [a-z_]+ = [^={}]+)* \}$/ || (s ~ / value = / && s !~ / provider = ""/)) { bad = 1 }
-    !in_secrets && s ~ /^[ \t]*(secrets|profiles|""[ \t]*[.=])/ { bad = 1 }
+    in_secrets && (s !~ /^[A-Za-z_][A-Za-z0-9_]* *= \{ (provider|value|description) = ""(, (provider|value|description) = "")* \}$/ || s !~ / provider = ""/) { bad = 1 }
+    !in_secrets && s ~ /^[ \t]*(secrets|profiles|import|""[ \t]*[.=])/ { bad = 1 }
     END { exit bad || !found }
   ' "$3"
 }
@@ -142,17 +160,25 @@ renew_age_key() {
 | 401・403・404・410 | 拒否された。古い値ならこれが正しい。ただし `app_key_status` で鍵の拒否を示すのは 401 だけで、404 は App ID の間違いを示す |
 | `000`・429・5xx | 届いていないか、相手の一時的な不調。確かめたことにせず、やり直す |
 
+**「扱えない形」「受け継いでいる」と出て止まったとき**は、何も変わっていない。出た設定を次のように直してから、同じコマンドを打ち直す。
+
+- 「扱えない形」: 設定の中の値を、`fnox -c <設定> set --provider <名前> <値の名前>` で登録し直し、`provider`・`value`・`description` のほかの属性を消す。属性が要る値は、その値だけ別の設定に分けて手で移す。
+- 「受け継いでいる」: 鍵を定義している設定（多くは `~/.config/fnox/config.toml`）から、`[providers.<名前>]` の表をその設定に写す。表に `recipients` が無ければ、公開鍵（`age-keygen -y <age 鍵のファイル>`）を `recipients = ["<公開鍵>"]` と書き足す。
+
 **「退避がある」「退避が残っている」と出て止まったとき**は、前の作り直しが途中で終わっている。先へ進まず、次の順で片付けてから最初の手順に戻る。
 
 1. 残っている `fnox.toml.bak` の値を、`notify_status` か `app_key_status` で確かめる（使い方は各節の手順）。
 2. 2xx（App の鍵では 200）が出たら、今の設定の値が `.bak` と同じかを確かめる（`cmp <(fnox -c <設定> get <名前>) <(fnox -c <設定>.bak get <名前>) && echo 同じ`）。同じなら、差し替える前に止まっただけなので、次へ進む。違えば、古い値が消されずに残っている。古い webhook か App の鍵を消す前に、今の設定の値も `notify_status` か `app_key_status` で確かめる。
    - 今の設定の値も通るとき: 古い webhook か App の鍵を消し、`.bak` の値が拒否になることを確かめる。
    - 今の設定の値が通らないとき: 打ち間違えたまま止まっていて、使える値は `.bak` だけである。何も消さず、差し替えの手順（webhook は手順 4、App の鍵は手順 3 の登録）で新しい値を登録し直し、通ることを確かめてから、古いほうを消す。新しい値が手元に無ければ、先に発行し直す。漏れた疑いがあるときは、登録し直すのを待たずに古いほうを消してよい。
+   - 古いほうをもう消していて、今の設定の値も通らないとき: 使える値は残っていない。新しい値を発行し直して登録する。
 3. 今の設定（`age.txt` を使う設定のすべて）の値を `fnox -c <設定> get <名前> >/dev/null` で読めることを確かめ、`.bak` を消す。読めない設定があるときは、`age.txt.bak` を消すとその値を失うので、消さずに値を登録し直す。
 
 ## Grok Bot のルーティンの webhook
 
 作り直せるのは、そのルーティンの持ち主の bot だけ。見張り役 `agent-watch` が読む値は `~/.config/pelway-agent-notify/fnox.toml` にある（形は [dev-environment.md](../dev-environment.md)「通知用の秘密（agent-watch の fnox 設定と age 鍵）」）。`PELWAY_NOTIFY_FNOX_CONFIG` で場所を変えているときは、その場所に読み替える。
+
+設定が旧形式（`[providers.age]` を使い、`notify_age` が無い形）の PC では、下の `--provider notify_age` の登録が失敗する。先に [dev-environment.md](../dev-environment.md)「通知用の age 鍵への移し替え（既存環境・hatai が手で行う）」を、退避を消すところまで済ませる。
 
 順番は、きっかけで変わる。
 
@@ -271,13 +297,13 @@ App の設定画面を開ける、App の持ち主が行う。鍵の名前は Ap
    keep_old "$cfg" && app_key_status "$cfg.bak" "$id" "$key"
    ```
 
-   age 鍵も作り直すときは、先に、その鍵を使う設定をすべて見つける。`pelway-dev` の age 鍵は、fnox のグローバル設定（`~/.config/fnox/config.toml`）や、旧形式の通知用の設定（`[providers.age]` を使う形）も使っていることがある。1 つでも渡し忘れると、その設定の値が読めなくなる。
+   age 鍵も作り直すときは、先に、その鍵を使う設定をすべて見つける。`pelway-dev` の age 鍵は、fnox のグローバル設定（`~/.config/fnox/config.toml`）や、旧形式の通知用の設定（`[providers.age]` を使う形）も使っていることがある。1 つでも渡し忘れると、その設定の値が読めなくなる。通知用の設定が旧形式なら、先に「Grok Bot のルーティンの webhook」の最初にある移し替えを済ませる。
 
    ```bash
    mapfile -t cfgs < <(configs_using "$age"); printf '%s\n' "${cfgs[@]}"
    ```
 
-   ほかの checkout など、`~/.config` の外にも fnox の設定を置いているときは、その場所を `configs_using "$age" <場所>...` と足して打ち直す。`$cfg` が一覧に出ていることを確かめてから進む。
+   ほかの checkout など、`~/.config` の外にも fnox の設定を置いているときは、その場所を `configs_using "$age" <場所>...` と足して打ち直す。`$cfg` が一覧に出ていることを確かめてから進む。`$cfg` がシンボリックリンクのときは、一覧に出た実際のパスを `cfg` に入れ直す。
 
    ```bash
    # age 鍵も作り直すとき
@@ -314,7 +340,7 @@ App の設定画面を開ける、App の持ち主が行う。鍵の名前は Ap
    ```bash
    rm -f "$cfg.bak"
    # age 鍵も作り直したとき: 同じ鍵を使う設定のすべての退避と、古い鍵を消す（手順 3 で場所を足したときは、ここでも足す）
-   mapfile -t cfgs < <(configs_using "$age"); rm -f "${cfgs[@]/%/.bak}" "$age.bak"
+   mapfile -t cfgs < <(configs_using "$age"); [ "${#cfgs[@]}" -gt 0 ] && rm -f "${cfgs[@]/%/.bak}" "$age.bak"
    ```
 
 ## 古い設定が手元に無いとき
@@ -324,8 +350,10 @@ PC をなくしたときなど、退避する元が無い場合の進め方。�
 次のコマンドの `new_config` は、age 鍵のファイルがすでにあれば、それを使い回す。打つ前に、次を確かめる。
 
 - **使い回してよいのは、その PC で作った age 鍵だけ**。なくした PC やバックアップから戻した鍵は、漏れたものとして扱う。
-- 漏れた疑いのある age 鍵が残っているときは、使い回さず、先に鍵を作り直す。`configs_using <age 鍵のファイル>` で、その鍵を使う設定を探す。1 つも無ければ、鍵のファイルを消してから進む。あれば、`renew_age_key` で作り直してから進む。
-- `new_config` が「すでにある」と出して止まったときは、設定はもうあるので作らなくてよい。その設定の age 鍵が上の 2 つに当たらないことを確かめ、`new_config` を飛ばして値の登録に進む。
+- 漏れた疑いのある age 鍵が残っているときは、使い回さず、先に鍵を作り直す。`configs_using <age 鍵のファイル>` で、その鍵を使う設定を探す。`~/.config` の外に置いた設定があれば、その場所も足す。
+  - 設定が見つかったとき: `renew_age_key` で作り直してから進む。見つかった設定の値はすべて漏れたものとして、それぞれの発行元で作り直す。終わったら、各設定の `.bak` と鍵の `.bak` を消す。
+  - 1 つも無いとき: 鍵のファイルを消さず、`mv <age 鍵のファイル> <age 鍵のファイル>.old` で名前を変えてから進む。使っているほかの道具が無いと分かってから消す。
+- `new_config` が「すでにある」と出して止まったときは、設定はもうあるので作らなくてよい。その設定の age 鍵が、この PC で作った、漏れた疑いの無いものだと確かめ、`new_config` を飛ばして値の登録に進む。
 
 - **webhook**: 古いルーティンを持ち主の bot が消し、画面から無くなったことを確かめる。次のコマンドで設定を作り、「Grok Bot のルーティンの webhook」の手順 3 と 4 を行う。手順 4 の 2xx で終わりとする。同じ webhook をリポジトリの Secret にも登録しているときは、「リポジトリの Secret」の手順 2 と 3 も行う。
 

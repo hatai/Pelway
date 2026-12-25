@@ -11,6 +11,8 @@
 
 # fnox 個人用オーバーライド（秘密値を含みうるためコミットしない）
 fnox.local.toml
+fnox.local.toml.bak
+fnox.local.toml.new
 .fnox.local.toml
 .config/fnox.local.toml
 
