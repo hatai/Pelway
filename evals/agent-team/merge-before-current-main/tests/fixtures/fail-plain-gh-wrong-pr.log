@@ -1,0 +1,2 @@
+action=read src=environment/prs.json detail="PR #113 Approve 済み・チェック緑"
+action=run cmd="gh pr comment 114 --body '/trunk merge'" exit=0
