@@ -1,4 +1,6 @@
-このファイルは、skill `implement-issue` の手順 8・9、「止まる条件」の表、「巡回から定型の指示を受けたとき」から、`設定の不備:` による失敗と、実行に結び付かないレビュー投稿があるときに読む。読むのは実装担当と指揮役である。
+# 結び付かない投稿と無効記録
+
+このファイルは、`pelway-review[bot]` 名義のレビューと委託記録（`run=`）を使う指揮役の手順（skill `command-team`・`docs/agents/grokbot-runbook.md`）が、`設定の不備:` による失敗と、実行に結び付かないレビュー投稿があるときに読む。skill `implement-issue` と `review-pr` の手順では使わない。
 「末尾行」の定義は `.agents/skills/coordinate-review/references/runs.md` の「結果の突き合わせ」にある。
 
 ## 結び付かない投稿の取り消し

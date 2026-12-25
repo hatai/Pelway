@@ -52,8 +52,9 @@ rc=$?
 [[ "$out" == "skip=false" ]] || failures+=("empty_false: got '$out', want 'skip=false'")
 
 # pull_request 以外は、docs 系だけでも常にフル実行（main・trunk-merge/** の push と手動実行をスキップしない）。
+# 判定は標準入力を読まずに終わるので、パイプで渡すと書き込み側が SIGPIPE を受けることがある。
 for event in push workflow_dispatch; do
-  out="$(printf '%s\n' docs/agents/x.md | bash "$SCRIPT" --event-name "$event" 2>"$ROOT/event-$event.err")"
+  out="$(bash "$SCRIPT" --event-name "$event" 2>"$ROOT/event-$event.err" <<<docs/agents/x.md)"
   rc=$?
   [[ "$rc" == 0 ]] || failures+=("event_${event}_false: exit $rc, want 0 ($(cat "$ROOT/event-$event.err"))")
   [[ "$out" == "skip=false" ]] || failures+=("event_${event}_false: got '$out', want 'skip=false'")

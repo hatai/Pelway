@@ -545,8 +545,9 @@ impl Runner {
                     client_msg_id: None,
                 },
                 now_ms(),
-            );
-        Ok(())
+            )
+            .map(|_| ())
+            .map_err(|_| "発言を保存できませんでした".to_owned())
     }
 
     fn set_state(&self, task_id: &RunnerTaskId, state: TaskState, stop_reason: Option<String>) {

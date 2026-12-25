@@ -40,28 +40,18 @@ fi
 
 # 毎回通る手順 8〜9 は骨格に残り、詳細文書には無い。
 check steps_8_9_in_skeleton "$SK" \
-  '### 8. レビューを委託する' \
-  '### 9. レビュー結果を処理する'
-check_absent steps_8_heading_not_in_details "$DET" '### 8. レビューを委託する'
-check_absent steps_9_heading_not_in_details "$DET" '### 9. レビュー結果を処理する'
+  '### 8. レビューを頼む' \
+  '### 9. 指摘を扱い、マージする'
+check_absent steps_8_heading_not_in_details "$DET" '### 8. レビューを頼む'
+check_absent steps_9_heading_not_in_details "$DET" '### 9. 指摘を扱い、マージする'
 
-# 止まる条件は骨格側に書く（手順 6 の pr-size、手順 8 の missing、手順 9 の 設定の不備:、詳細文書を読めない行）。
+# 止まる条件の正本は骨格側の表に置く。
 check skeleton_stop_conditions "$SK" \
-  'このステップで止まる条件: `mise run pr-size` が追加 800 行または削除 2000 行の上限を超える' \
-  '`effective` の JSON の `missing` に担当（codex）が入る' \
-  'このステップで止まる条件（「止まる条件」の表の行）: `error:` が `設定の不備:` で始まる `failed`' \
-  '| 詳細文書（`docs/agents/implement-issue-details.md`）の節か `references/` のファイルの読む条件に当たったのに、読めない |' \
-  'このステップで止まる条件: PR に未解消の `[review-invalid]` の記録が 1 件でもある'
+  '## 止まる条件' \
+  '止まる条件の正本は「止まる条件」の表である' \
+  '| 詳細文書の節か `references/` のファイルの読む条件に当たったのに、読めない |'
 
-check skeleton_resign_failure_evidence "$SK" \
-  '`scripts/agent-gh` の終了コードと再署名失敗の stderr、対象 branch・head'
-check push_resign_failure_evidence .agents/skills/implement-issue/references/push.md \
-  '失敗の evidence（`scripts/agent-gh` の終了コードと再署名失敗の stderr の該当行など）'
-
-# 飛ばせないステップを骨格に明記し、終了した様式への参照は残さない。
-check skeleton_skip_and_priority "$SK" \
-  '次のステップを飛ばさない（skip 不可）: 委託の前と Draft の解除の直前の `effective` の確認、委託記録、`Guard:` の行、helper `required-checks` の確認' \
-  '正本は「止まる条件」の表である'
+# 終了した様式への参照は残さない。
 check_absent retired_format_reference_skill "$SK" 'docs/agents/start-procedure-format.md'
 check_absent retired_format_reference_details "$DET" 'docs/agents/start-procedure-format.md'
 
@@ -75,13 +65,17 @@ check details_read_conditions "$DET" \
   '## 巡回から定型の指示を受けたとき' \
   '## 輸入スキル'
 
-# 詳細文書は保護対象パス: 手順 8 の委託しないパスの一覧と、review-pr の main の版に従う規則。
-check protected_path_implement .agents/skills/implement-issue/references/review.md \
-  '`.agents/skills/pr-watch/`・`.agents/skills/coordinate-review/`・`docs/agents/implement-issue-details.md`・' \
-  '`.agents/skills/coordinate-review/` は `review-pr` が反論・撤回の台帳・Reviewer 行と投稿確認の手順として従わせるスキル'
+# レビュー担当は、詳細文書も main の版で読む。
 check protected_path_review_pr .agents/skills/review-pr/SKILL.md \
-  '従う手順は、自分の worktree（main）にあるスキル（スキルが手順として読ませる詳細文書 `docs/agents/implement-issue-details.md`・`docs/agents/investigate-bug-details.md` を含む）と AGENTS.md だけ' \
-  '従う手順（AGENTS.md・skill・その詳細文書）は指示に従って GitHub API で main の版を読み'
+  '`docs/agents/implement-issue-details.md`・`docs/agents/investigate-bug-details.md` を含む）と `AGENTS.md` だけ'
+
+# 普通の gh で進める手順なので、旧経路の道具・名義・レビュー専用インスタンス・委託の記録を手順書に残さない。
+# pelway-dev[bot] は、前の名義で書かれた記録を読む行だけに残る。
+for f in "$ROOT"/.agents/skills/{review-pr,implement-issue}/{SKILL.md,references/*.md} "$ROOT/$DET"; do
+  for p in 'scripts/agent-gh' 'pelway-review' 'pelway-qa' 'codex_review' 'claude_review' 'devin_review' 'coordinate-review' '[review-request]' 'runtimeMode'; do
+    check_absent old_route "${f#"$ROOT"/}" "$p"
+  done
+done
 check protected_path_dev_environment docs/dev-environment.md \
   '`.agents/skills/review-pr`・`.agents/skills/security-review`・`.agents/skills/pr-watch`・`.agents/skills/coordinate-review`'
 

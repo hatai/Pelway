@@ -54,13 +54,8 @@ for p in \
   fi
 done
 
-check details_takeover docs/agents/implement-issue-details.md \
-  '既存の PR ブランチを引き継ぐ' \
-  'scripts/agent-gh dev git push origin HEAD:<PRブランチ>'
-
-check implement_issue_pointer "$II_REF/results.md" \
-  '既存の PR ブランチを引き継ぐ'
 check implement_issue_push_pointer "$II_REF/push.md" \
+  '既存の PR ブランチを引き継ぐ' \
   'HEAD:<PRブランチ>'
 
 check command_team_pointer "$CT_REF" \
