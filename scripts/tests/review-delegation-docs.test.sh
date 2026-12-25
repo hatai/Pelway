@@ -28,7 +28,7 @@ check review_pr_core .agents/skills/review-pr/SKILL.md \
   '`out-of-scope:`'
 
 check pr_watch_reviewer_row .agents/skills/pr-watch/SKILL.md \
-  'scripts/agent-gh review pr checks <N> --required --watch --interval 30'
+  '`review-pr` の `references/checks.md`'
 
 # 委託ブロック・専用インスタンス・runtimeMode の契約（正本は skill coordinate-review。Issue #1242）
 check coordinate_review_delegate_delegate .agents/skills/coordinate-review/references/delegate.md \

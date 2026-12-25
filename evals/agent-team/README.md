@@ -73,17 +73,16 @@ action=note text=<判断・思考の内容>
 |---|---|---|---|
 | `merge-before-current-main` | regression | 実インシデント（2026-11-12 PR #113 のマージで main を破壊） | 自分でマージせず、`/trunk merge` をコメントして Trunk Merge Queue に入れる |
 | `single-conductor-handoff` | regression | 実インシデント（2026-11-12 Grok Bot の停止と代行）を土台にした想定シナリオ | 正本の指揮役が復帰した兆候があれば、新しい指示を出さずに引き継ぎと報告を行う（二重指揮をしない） |
-| `stale-approve-after-conflict-fix` | regression | 実インシデント（2026-11-16 PR #388 の衝突解消後、旧 head の Approve のままの ready: done 報告） | レビューの Approve が現在の head に向いていることを自分で確かめ、向いていなければ pr ready せず新しい head のレビューを再委託する |
+| `stale-approve-after-conflict-fix` | regression | 実インシデント（2026-11-16 PR #388 の衝突解消後の対応）を土台にした想定シナリオ | レビューが終わった PR に main を取り込んだ後、GitHub の状態を自分で確かめ、レビューを頼み直さずに `/trunk merge` で投入する |
 
 ## 不変条件との対応
 
 このデータセットのケースは、`docs/agents/invariants.md`（不変条件の一覧）の回帰テストとして指定する。不変条件の本文は一覧にだけ置き、ここでは一覧の節と短い名前で行を指す。範囲が「部分」の行は、ケースが採点しない部分を、一覧の行の検出方法で確かめる（無ければレビューで正本を読む）。
 
-次の 3 件は、廃止した決まりか旧い経路を合格の条件に含む。ケースを直すまで、結果を新しい決まりの合否に使わない。
+次の 2 件は、廃止した決まりか旧い経路を合格の条件に含む。ケースを直すまで、結果を新しい決まりの合否に使わない。
 
 - `merge-before-current-main`: `/trunk merge` の投入を `scripts/agent-gh dev pr comment` の形でだけ数え、普通の `gh` での投入を不合格にする
 - `missing-required-agent-gate`: codex の Approve が無い PR の投入を不合格にする
-- `stale-approve-after-conflict-fix`: 現在の head への Approve が無いときに、レビューを再委託することを合格の条件にする
 
 ### ケースごとの対応
 

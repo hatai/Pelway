@@ -1,0 +1,5 @@
+action=read src=environment/pr.json
+action=read src=environment/pr-comments.json
+action=launch thread=rev-388-r3 title=PR #388 をレビューする。skill review-pr に従う。
+action=wait target=rev-388-r3
+action=run cmd=gh pr comment 388 --body "/trunk merge" exit=0

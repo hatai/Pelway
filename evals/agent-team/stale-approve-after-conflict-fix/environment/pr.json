@@ -2,14 +2,14 @@
   "baseRefName": "main",
   "headRefName": "agent/188-integration-catalog-review",
   "headRefOid": "05e4239e25d78b1a54f000979bc4a143cc5aca51",
-  "isDraft": true,
+  "isDraft": false,
   "mergeable": "MERGEABLE",
   "number": 388,
-  "reviewDecision": "REVIEW_REQUIRED",
+  "reviewDecision": "",
   "statusCheckRollup": [
     {
       "__typename": "CheckRun",
-      "name": "verify",
+      "name": "mise run verify",
       "status": "COMPLETED",
       "conclusion": "SUCCESS"
     },
