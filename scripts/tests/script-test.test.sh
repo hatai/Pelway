@@ -184,6 +184,8 @@ for flag in '--jobs 2' '-j 2' 'env'; do
     has_line "$out" "$marker" || failures+=("jobs_${flag// /_}_failure: marker $marker missing")
   done
   grep -q 'script-test: 1/6 failed' <<<"$out" || failures+=("jobs_${flag// /_}_failure: summary missing")
+  # 並列ではログの時刻から所要時間を読めないので、遅いテストの一覧を出す（最大 5 件）。
+  [[ "$(grep -A5 -F 'script-test: slowest' <<<"$out" | grep -cE '^  [0-9]+s [^ ]+\.sh$')" == 5 ]] || failures+=("jobs_${flag// /_}_failure: slowest list missing")
 done
 
 # --only と --only-from（ファイル・stdin）: --list と実行の両方で指定分だけを扱う。
