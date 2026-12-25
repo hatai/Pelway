@@ -389,19 +389,21 @@ mod tests {
         let ledger = ledger_with_card();
         let mut store = DataStore::new();
         // 本文に @m-bot-2 へのメンションを含むメッセージを保存する。
-        store.add_message(
-            NewMessage {
-                workspace_id: "ws-synthetic".into(),
-                channel_id: "ch-synthetic".into(),
-                author_id: member("m-human-1"),
-                member_kind: MemberKind::Human,
-                purpose_id: PurposeId::P01,
-                body: "@m-bot-2 このタスクをお願いします".to_owned(),
-                thread_root: None,
-                client_msg_id: None,
-            },
-            NOW,
-        );
+        store
+            .add_message(
+                NewMessage {
+                    workspace_id: "ws-synthetic".into(),
+                    channel_id: "ch-synthetic".into(),
+                    author_id: member("m-human-1"),
+                    member_kind: MemberKind::Human,
+                    purpose_id: PurposeId::P01,
+                    body: "@m-bot-2 このタスクをお願いします".to_owned(),
+                    thread_root: None,
+                    client_msg_id: None,
+                },
+                NOW,
+            )
+            .expect("保存できる");
         assert_eq!(store.messages(&"ws-synthetic".into()).len(), 1);
         // カードの担当と受け渡し記録は変わらない。
         assert_eq!(decider(&ledger, "card-1"), member("m-bot-1"));

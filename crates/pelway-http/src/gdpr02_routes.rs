@@ -691,16 +691,18 @@ fn message_route_logs_have_no_body_or_client_msg_id_canary() {
     let channel = "ch-synthetic-gdpr02";
     {
         let mut guard = store.lock().expect("store lock");
-        guard.add_channel(Channel {
-            workspace_id: WorkspaceId::from(WS),
-            channel_id: ChannelId::from(channel),
-            name: "合成チャンネル".to_owned(),
-            members: vec![ChannelMember {
-                member_id: MemberId::from(ACTOR),
-                display_name: "合成 一郎".to_owned(),
-                member_kind: MemberKind::Human,
-            }],
-        });
+        guard
+            .add_channel(Channel {
+                workspace_id: WorkspaceId::from(WS),
+                channel_id: ChannelId::from(channel),
+                name: "合成チャンネル".to_owned(),
+                members: vec![ChannelMember {
+                    member_id: MemberId::from(ACTOR),
+                    display_name: "合成 一郎".to_owned(),
+                    member_kind: MemberKind::Human,
+                }],
+            })
+            .expect("保存できる");
     }
 
     let path = channel_messages_path(&ChannelId::from(channel));

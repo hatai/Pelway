@@ -69,7 +69,8 @@ fn spawn_server() -> (SocketAddr, SharedDataStore) {
                 member_kind: MemberKind::Bot,
             },
         ],
-    });
+    })
+    .expect("保存できる");
     let store: SharedDataStore = Arc::new(Mutex::new(s));
     let ledger: SharedLedger = Arc::new(Mutex::new(ApprovalLedger::new()));
     let addr = serve_with_store("127.0.0.1:0".parse().unwrap(), ledger, Arc::clone(&store))

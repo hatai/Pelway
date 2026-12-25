@@ -807,15 +807,17 @@ fn without_configured_basis_stops_before_calling_llm() {
     // 設定の根拠（P06）の Active な記録を持たない保存部。
     let mut store = DataStore::new();
     store.ensure_workspace(&WorkspaceId::from(WS), now());
-    store.add_channel(Channel {
-        workspace_id: WorkspaceId::from(WS),
-        channel_id: ChannelId::from(CH),
-        name: "案件B".to_owned(),
-        members: vec![
-            member(REQUESTER, "田中", MemberKind::Human),
-            member(HAL, "ハル", MemberKind::Bot),
-        ],
-    });
+    store
+        .add_channel(Channel {
+            workspace_id: WorkspaceId::from(WS),
+            channel_id: ChannelId::from(CH),
+            name: "案件B".to_owned(),
+            members: vec![
+                member(REQUESTER, "田中", MemberKind::Human),
+                member(HAL, "ハル", MemberKind::Bot),
+            ],
+        })
+        .expect("保存できる");
     let gateway = Arc::new(FakeGateway::new(Ok(ab_reply())));
     let (store, _ledger, runner) = fixture(
         store,
