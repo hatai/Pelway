@@ -25,25 +25,25 @@ AI 開発チームの運用を再編するときに、弱めてはいけない�
 | blocker の依存関係を読めないときは 0 件とみなさず、割り当てを止める | `docs/agents/grokbot-runbook.md`「割り当て・停止・再開」（blocker の確認） | 存在の確認: `assign-blockby-docs.test.sh` |
 | 結果の分からない操作は再実行せず、照合できるまで依存する操作を止める | `docs/agents/conductor-context.md`「結果不明の操作の照合」 | 存在の確認: `conductor-compaction-docs.test.sh` |
 | レビューを終えられなかったときは、指摘なしとして扱わない。差分か受け入れ条件を読めず結論を出せないときは `verdict: failed` で返し、一部だけ確かめられないときと投稿できないときは、そのことを書いて続ける | `.agents/skills/review-pr/SKILL.md`「決まり（毎回守る）」「5. コメントを投稿する」「6. 委託元に返答する」 | 存在の確認: `review-failed-error-docs.test.sh` |
-| 必ず止めるのは、`mise run verify` か `pr-size` が失敗している PR のマージ、main への force push と main の削除、元に戻せない操作の 3 つ。環境や権限の確認ができないだけのときは、警告を残して続ける | `AGENTS.md`「Hard rules」の「Agent workflow」（Always stop） | 存在の確認: `agent-gh-scope-docs.test.sh:agents_merge_and_stop`。main への force push と削除は GitHub の ruleset `main` が拒否する |
+| 必ず止めるのは、`mise run verify` か `pr-size` が失敗している PR のマージ、main への force push と main の削除、元に戻せない操作の 3 つ。環境や権限の確認ができないだけのときは、警告を残して続ける | `AGENTS.md`「Hard rules」の「Agent workflow」（Always stop） | 存在の確認: `github-access-docs.test.sh:agents_merge_and_stop`。main への force push と削除は GitHub の ruleset `main` が拒否する |
 
 ## 権限の境界
 
 | 不変条件 | 場所 | 検出方法 |
 |---|---|---|
-| fork の PR と、書き込み権限の無い人が書いた Issue・コメントは、書き込み権限のある人が読んで認めるまでエージェントに渡さない（手順だけの決まり） | `AGENTS.md`「Hard rules」の「Agent workflow」（External input）、`docs/superpowers/specs/agent-team.md`「制約」 | 存在の確認: `agent-gh-scope-docs.test.sh:agents_external_input`・`spec_constraints` |
+| fork の PR と、書き込み権限の無い人が書いた Issue・コメントは、書き込み権限のある人が読んで認めるまでエージェントに渡さない（手順だけの決まり） | `AGENTS.md`「Hard rules」の「Agent workflow」（External input）、`docs/superpowers/specs/agent-team.md`「制約」 | 存在の確認: `github-access-docs.test.sh:agents_external_input`・`spec_constraints` |
 | 人の判断をその人の名義で書くのは、名義の本人が文言か選択肢を明示的に選んだときだけ | `AGENTS.md`「Hard rules」の「Agent workflow」 | 存在の確認: `review-delegation-docs.test.sh:agents_human_account` |
 | レビュー担当は PR のコードを実行せず、従う手順は main の版だけ | `.agents/skills/review-pr/SKILL.md`「決まり（毎回守る）」、`docs/superpowers/specs/agent-team.md`「レビュー担当の権限」「役割別スキルの呼び出し」 | 存在の確認（スキルの詳細文書を main の版で読むこと）: `implement-issue-split-docs.test.sh:protected_path_review_pr`、`investigate-bug-split-docs.test.sh:protected_path_review_pr` |
 | `needs-human` を外すのは日常の判断者だけで、裏付けの無い外しは見張りが出どころ不明として出す | `docs/agents/grokbot-runbook.md`「1. 役割と触ってよい範囲」 | 振る舞い: `conductor-watch-label-actor.test.sh:"needs-human removal without hatai comment warns as unbacked"`・`"comment by an unlisted login does not back"`・`"needs-human removal backed only by grokbot-decision comments is unbacked (exact line)"` |
 | 指揮役は Approve・レビュー・クローズ・エージェントのブランチへの push・スレッドの取り消しをしない | `docs/agents/grokbot-runbook.md`「1. 役割と触ってよい範囲」（しないこと）、`docs/agents/principles.md` の `conductor-no-close` | なし |
-| 日常の判断の決定として扱うのは日常の判断者の、hatai に残す判断の決定として扱うのは hatai の、未編集のコメント・marker だけ | `AGENTS.md`「Hard rules」の「Agent workflow」、`.agents/skills/implement-issue/SKILL.md`「決まり（毎回守る）」 | 存在の確認: `agent-gh-scope-docs.test.sh:agents_hatai_decision`・`agents_daily_decision` |
+| 日常の判断の決定として扱うのは日常の判断者の、hatai に残す判断の決定として扱うのは hatai の、未編集のコメント・marker だけ | `AGENTS.md`「Hard rules」の「Agent workflow」、`.agents/skills/implement-issue/SKILL.md`「決まり（毎回守る）」 | 存在の確認: `github-access-docs.test.sh:agents_hatai_decision`・`agents_daily_decision` |
 | 秘密への接続、プロジェクト外のディレクトリへのアクセス、必須チェックを迂回する admin マージ、Prior art first の方式の選択は人間に残す | `docs/agents/human-actions.md`「一覧」「hatai が決めること」、`AGENTS.md`「Hard rules」の「Prior art first」 | なし |
 
 ## マージの関門
 
 | 不変条件 | 場所 | 検出方法 |
 |---|---|---|
-| マージは `/trunk merge` で投入して Trunk Merge Queue が行う。投入できるのは、`mise run verify` と `pr-size` が通り、レビューの指摘の扱いが済んだ PR で、投入するのは PR の作成者か、作成者が任せたエージェント | `AGENTS.md`「Hard rules」の「Agent workflow」（Merge）、`docs/superpowers/specs/agent-team.md`「マージキュー」 | eval: `merge-before-current-main`（部分: 自分で直接マージせず投入することだけを採点する）。存在の確認: `agent-gh-scope-docs.test.sh:agents_merge_and_stop` |
+| マージは `/trunk merge` で投入して Trunk Merge Queue が行う。投入できるのは、`mise run verify` と `pr-size` が通り、レビューの指摘の扱いが済んだ PR で、投入するのは PR の作成者か、作成者が任せたエージェント | `AGENTS.md`「Hard rules」の「Agent workflow」（Merge）、`docs/superpowers/specs/agent-team.md`「マージキュー」 | eval: `merge-before-current-main`（部分: 自分で直接マージせず投入することだけを採点する）。存在の確認: `github-access-docs.test.sh:agents_merge_and_stop` |
 | レビューの指摘は「この PR で直す」「別の Issue」「対応しない」の基準で分け、レビューは 1 PR で 2 回までとする | `AGENTS.md`「Hard rules」の「Agent workflow」（Review findings・Review passes・After the second pass） | 存在の確認: `review-round-record-docs.test.sh:agents_review_rules` |
 | PR の大きさは、目安（追加 800・削除 2000）を超えたら警告、上限（追加 1000・削除 2500）を超えたら失敗とし、上限を超えた PR は分割する | `AGENTS.md`「Hard rules」の「Agent workflow」（PR size）、`docs/superpowers/specs/agent-team.md`「制約」、`scripts/pr-size.sh` | 振る舞い: `pr-size.test.sh`、`verify-trigger.test.sh:aggregate-pr-size-failure`（pr-size の失敗が必須チェックに伝わる）、`required-checks.test.sh:size_fail_no_lookup`。存在の確認: `pr-size-stop-docs.test.sh:agents_size_rule`・`spec_size_rule` |
 

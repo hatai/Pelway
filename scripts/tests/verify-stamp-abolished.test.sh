@@ -26,12 +26,10 @@ targets=(
   AGENTS.md
   mise.toml
   .gitignore
-  scripts/agent-gh
   scripts/tests/env-check.test.sh
-  scripts/tests/agent-gh-scope-docs.test.sh
+  scripts/tests/github-access-docs.test.sh
   docs/agents/invariants.md
   docs/agents/decisions.md
-  docs/agents/agent-gh-threat-model.md
   docs/agents/implement-issue-details.md
   docs/agents/investigate-bug-details.md
   docs/agents/review-risk-input.md

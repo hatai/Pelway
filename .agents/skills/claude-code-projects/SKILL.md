@@ -13,7 +13,7 @@ Claude Code Projects のスレッドが、Issue から PR のマージまでを�
 
 | T3 Code の手順 | Claude Code Projects での進め方 |
 |---|---|
-| `scripts/agent-gh <役割> ...` と bot 名義、再署名 | この環境の `gh` と `git` を使う。`gh pr`・`gh issue` が拒まれるときは `gh api` の REST を使う |
+| 普通の `gh` と `git` | この環境の `gh` と `git` を使う。`gh pr`・`gh issue` が拒まれるときは `gh api` の REST を使う |
 | `agent/<N>-<slug>` のブランチ | スレッドに割り当てられた `claude/` で始まるブランチ |
 | `delegate_task` のレビュー委託、`Guard:` の行、委託記録、ラウンドサマリー | 行わない。PR に自動で付くレビュー（Pullfrog、CodeRabbit など）と hatai のレビューに対応する |
 | 実装者メモ（implementer-record コメント） | PR 本文に、確かめたことと残ったことを書く |

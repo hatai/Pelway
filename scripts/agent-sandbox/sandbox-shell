@@ -229,8 +229,8 @@ env_args+=(
   # mbx・hk 等の ~/.cache 配下のキャッシュの向き先。sandbox 専用なので
   # ホストの ~/.cache/mbx（ハードリンクキャッシュ）は見せないままにできる。
   XDG_CACHE_HOME="$sbx_cache"
-  # .ssh を隠すため SSH 署名は必ず失敗する。push 後に agent-gh-resign が
-  # 作り直すため sandbox 内では署名を無効化する。
+  # .ssh を隠すため SSH 署名は必ず失敗する。署名は必須ではないので、
+  # sandbox 内では無効化する。
   GIT_CONFIG_COUNT=2
   GIT_CONFIG_KEY_0=commit.gpgsign GIT_CONFIG_VALUE_0=false
   GIT_CONFIG_KEY_1=tag.gpgsign GIT_CONFIG_VALUE_1=false

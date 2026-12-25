@@ -72,7 +72,7 @@ must-fix: 0
 ### 例
 
 ```json
-{"schema":"pelway.agent-watch/v1","event":"finished","urgency":"immediate","thread_id":"mcp:fe379cab-84fc-4bdd-841e-aeea82129d66","provider":"opencode","model":"zai-coding-plan/glm-5.3","branch":"agent/80-agent-gh-help","issue_number":80,"round":1,"report":"issue: #80\npr: https://github.com/hatai/Pelway/pull/81\nverify: pass\npr-size: 66 / 800","stall_reason":null,"link":"https://app.t3.codes/threads/...","host":"mypc","occurred_at":"2026-11-10T17:40:12Z"}
+{"schema":"pelway.agent-watch/v1","event":"finished","urgency":"immediate","thread_id":"mcp:fe379cab-84fc-4bdd-841e-aeea82129d66","provider":"opencode","model":"zai-coding-plan/glm-5.3","branch":"agent/80-watch-help","issue_number":80,"round":1,"report":"issue: #80\npr: https://github.com/hatai/Pelway/pull/81\nverify: pass\npr-size: 66 / 800","stall_reason":null,"link":"https://app.t3.codes/threads/...","host":"mypc","occurred_at":"2026-11-10T17:40:12Z"}
 ```
 
 ### 指揮役の受信箱

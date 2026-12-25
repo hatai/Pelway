@@ -139,7 +139,7 @@ mod tests {
 
     #[test]
     fn issue_from_agent_branch() {
-        assert_eq!(issue_number("agent/80-agent-gh-help"), Some(80));
+        assert_eq!(issue_number("agent/80-watch-help"), Some(80));
     }
 
     #[test]

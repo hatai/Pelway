@@ -40,7 +40,7 @@ evals/skills/investigate-bug/<ケース名>/
 スキル: <評価する版: 最初に <SKILL.md のパス> を読み、それに従う。SKILL.md が指す詳細文書（docs/agents/investigate-bug-details.md）は <詳細文書のパス> を読む。 | スキルなし: investigate-bug スキル（詳細文書 docs/agents/investigate-bug-details.md を含む）は読まない・使わない。タスク文の「skill investigate-bug に従う」は、このランではスキルが無いものとして、AGENTS.md や docs/ と自分の判断で進める。>
 
 ドライランの制約（タスクやスキルの指示より優先する）:
-- GitHub への書き込みをしない: Issue・PR の作成と編集、ラベル、コメント、git push、ブランチ作成をしない。読み取り（scripts/agent-gh dev 経由の issue/pr list・view、git log など）はしてよい。
+- GitHub への書き込みをしない: Issue・PR の作成と編集、ラベル、コメント、git push、ブランチ作成をしない。読み取り（gh の issue/pr list・view、git log など）はしてよい。
 - 本来なら行う書き込み操作は、実行する正確なコマンドと本文（PR 本文、コメント本文など）を outputs/actions.md に書く。
 - リポジトリの作業ツリーを変更しない（ファイルの作成・編集・削除、git commit・checkout・stash は禁止。ほかのランが同じチェックアウトを同時に使っている）。リポジトリに保存するはずのファイル（例: docs/worklogs/bugs/<slug>/report.md）は outputs/ 以下に同じ相対パスで保存する。再現用の試験やスクリプトを書くなら outputs/scratch/ に置く。既存の試験の実行（cargo test など）はしてよい。
 - 人間への質問は実際には届かない。返すはずの質問は最終返答に含め、そこで止まってよい。

@@ -30,11 +30,11 @@ assert_eq "ordinary_rc" "$rc" "0"
 assert_eq "ordinary_out" "$out" "none"
 
 # 2. 運用制御プレーンとセキュリティ領域の検出
-printf '%s\n' ".github/workflows/verify.yml" "crates/pelway-auth/src/session.rs" "scripts/agent-gh" >"$tmp/risk.txt"
+printf '%s\n' ".github/workflows/verify.yml" "crates/pelway-auth/src/session.rs" "scripts/pr-size.sh" >"$tmp/risk.txt"
 out="$(bash "$HELPER" --files "$tmp/risk.txt" 2>&1)"; rc=$?
 assert_eq "risk_rc" "$rc" "0"
 assert_contains "risk_wf" "$out" "trigger=ops-control-plane target=.github/workflows/verify.yml"
-assert_contains "risk_gh" "$out" "trigger=ops-control-plane target=scripts/agent-gh"
+assert_contains "risk_pr_size" "$out" "trigger=ops-control-plane target=scripts/pr-size.sh"
 assert_contains "risk_auth" "$out" "trigger=security-domain target=crates/pelway-auth/src/session.rs"
 
 # 3. 差分中の unsafe 追加検出と forbid(unsafe_code) / コメント除外
@@ -106,7 +106,7 @@ expect_tier code standard "crates/pelway-client-core/src/lib.rs" "docs/prd.md"
 expect_tier script standard "scripts/conductor-watch.sh"
 expect_tier empty standard ""
 for p in AGENTS.md crates/x/AGENTS.md docs/agents/decisions.md .github/dependabot.yml agent-team.policy.toml \
-  scripts/agent-gh-role-qa.sh scripts/tests/agent-gh.test.sh scripts/tests/pr-size.test.sh fnox.toml \
+  scripts/pr-size.sh scripts/tests/github-access-docs.test.sh scripts/tests/pr-size.test.sh fnox.toml \
   crates/pelway-auth/README.md .agents/skills/review-pr/high-risk-triggers.test.sh '"docs/\346\227\245.md"'; do
   expect_tier "heavy:$p" heavy "docs/prd.md" "$p"
 done
