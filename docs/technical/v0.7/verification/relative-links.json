@@ -141,6 +141,10 @@
   },
   {
     "from": "body/03-ai-bot-runtime.md",
+    "to": "../../../adr/0016-external-email-sending.md"
+  },
+  {
+    "from": "body/03-ai-bot-runtime.md",
     "to": "12-communication-secrecy.md"
   },
   {

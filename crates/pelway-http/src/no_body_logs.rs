@@ -27,6 +27,8 @@ use crate::{SharedLedger, serve_with_logger};
 
 /// 本文・コメント用の合成 canary（実在の値ではない）。
 const CANARY_BODY: &str = "PELWAY-CANARY-BODY-7Q2M9X";
+/// 承認カードの件名用の合成 canary（#1435）。
+const CANARY_SUBJECT: &str = "PELWAY-CANARY-SUBJECT-5R8W3J";
 /// 秘密の代わりの合成 canary（鍵や API キーではない）。
 const CANARY_SECRET: &str = "PELWAY-CANARY-SECRET-4K8T1Z";
 /// `client_msg_id` 用の合成 canary（UUIDv4 の形の合成値）。
@@ -35,9 +37,9 @@ const CANARY_MSG_ID: &str = "3f6c2a9e-8b1d-4c7a-9e2f-5a1b7c3d9e04";
 /// テストで使う固定 salt（salt の作り方自体は実装側の `process_salt` の単体テストで確認）。
 const SALT: &[u8] = b"no-body-logs-test-salt";
 
-/// テキスト中の canary の出現回数（3 種の合計）。
+/// テキスト中の canary の出現回数（4 種の合計）。
 fn canary_hits(text: &str) -> usize {
-    [CANARY_BODY, CANARY_SECRET, CANARY_MSG_ID]
+    [CANARY_BODY, CANARY_SUBJECT, CANARY_SECRET, CANARY_MSG_ID]
         .into_iter()
         .map(|c| text.matches(c).count())
         .sum()
@@ -61,6 +63,7 @@ fn new_card(id: &str) -> NewCard {
             scope: Vec::new(),
             reference_version: None,
             integration_version: None,
+            subject: Some(format!("合成データの件名 {CANARY_SUBJECT}")),
         },
         requester: "m-human-gdpr07".into(),
         decider: Decider::Member("m-human-gdpr07".into()),
@@ -302,8 +305,9 @@ fn rejected_and_internal_error_have_no_canary_anywhere() {
 // (d) 陽性対照: canary を含む文字列を検査にかけると検出されること。
 #[test]
 fn canary_scan_detects_known_canaries() {
-    let all_three = format!("x {CANARY_BODY} y {CANARY_SECRET} z {CANARY_MSG_ID}");
-    assert_eq!(canary_hits(&all_three), 3);
+    let all = format!("w {CANARY_SUBJECT} x {CANARY_BODY} y {CANARY_SECRET} z {CANARY_MSG_ID}");
+    assert_eq!(canary_hits(&all), 4);
+    assert_eq!(canary_hits(CANARY_SUBJECT), 1);
     assert_eq!(canary_hits(CANARY_BODY), 1);
     assert_eq!(canary_hits(CANARY_SECRET), 1);
     assert_eq!(canary_hits(CANARY_MSG_ID), 1);

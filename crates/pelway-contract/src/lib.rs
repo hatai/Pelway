@@ -10,7 +10,7 @@
 //!   コメント保存は送信状態へ一切遷移しない。
 //! - 承認には `card_id`・`card_version`・`snapshot_hash`・`idempotency_key` が必須。
 //! - `snapshot_hash` は正規化した操作の中身（[`snapshot::ActionPayload`]：操作の種類・
-//!   宛先・本文・添付・使うアカウント・範囲・参照版・integration 版）からだけ計算する。
+//!   宛先・件名・本文・添付・使うアカウント・範囲・参照版・integration 版）からだけ計算する。
 //!   コメントは対象外で、コメント保存で `snapshot_hash` は変わらない（#87）。変わるのは
 //!   payload 改訂のとき（そのとき `card_version` も上がる）。
 //! - 冪等キーは送信前に「処理中」として (`card_id`, `card_version`, `snapshot_hash`) に

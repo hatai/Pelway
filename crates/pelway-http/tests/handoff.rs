@@ -60,6 +60,7 @@ fn shared_ledger() -> SharedLedger {
                 scope: vec!["tickets:write".to_owned()],
                 reference_version: None,
                 integration_version: None,
+                subject: None,
             },
             requester: "m-human-handoff".into(),
             decider: Decider::Member("m-bot-1".into()),

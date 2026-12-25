@@ -180,6 +180,7 @@ mod tests {
                 scope: Vec::new(),
                 reference_version: None,
                 integration_version: None,
+                subject: None,
             },
             snapshot_hash: "sha256:synthetic-snapshot-inbox".to_owned(),
             state,

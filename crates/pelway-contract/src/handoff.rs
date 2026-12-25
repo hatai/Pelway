@@ -289,6 +289,7 @@ mod tests {
                 scope: vec!["tickets:write".to_owned()],
                 reference_version: None,
                 integration_version: None,
+                subject: None,
             },
             requester: member("m-human-1"),
             decider: Decider::Member(member(decider)),
