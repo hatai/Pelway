@@ -128,9 +128,10 @@ pub enum ReplyGuardVerdict {
 /// 本文を検査する（出口検査の本体。I/O 無し）。判定順は漏洩系 → 形式の異常系 → 暴走系、最初に一致したパターンを返す。
 #[must_use]
 pub fn check_reply_body(body: &str, settings: &ReplyGuardSettings) -> ReplyGuardVerdict {
-    let pattern = leak_pattern(body)
-        .or_else(|| format_pattern(body, settings))
-        .or_else(|| runaway_pattern(body));
+    let marks = Marks::scan(body);
+    let pattern = leak_pattern(body, &marks)
+        .or_else(|| format_pattern(body, &marks, settings))
+        .or_else(|| runaway_pattern(body, &marks));
     match pattern {
         Some(pattern) => ReplyGuardVerdict::Block(ReplyGuardReason {
             class: pattern.class(),
@@ -140,19 +141,125 @@ pub fn check_reply_body(body: &str, settings: &ReplyGuardSettings) -> ReplyGuard
     }
 }
 
+/// 本文を 1 回だけ走査して集めた、各検査に欠かせない語の有無と改行の数。
+///
+/// 語が無ければその検査は必ず不一致になるので、語があるときだけ詳しい検査を呼ぶ。
+/// 語はどれも、普通の文に少ないバイト（[`is_anchor`]）を 1 つ以上含む。
+#[derive(Default)]
+struct Marks {
+    bearer: bool,
+    key_prefix: bool,
+    pem_begin: bool,
+    /// curl・wget の行に要る引数（URL か長いフラグ）。
+    script_arg: bool,
+    sentinel: bool,
+    tool_call: bool,
+    newlines: usize,
+}
+
+/// `from` 以降で `wanted` に当たる最初のバイトの位置。
+///
+/// 当たりの無い 32 バイトの塊をまとめて読み飛ばす。塊を固定長の配列にし、判定を分岐の無い
+/// 比較だけにすると、コンパイラがベクトル命令にできる。
+fn find_byte(bytes: &[u8], from: usize, wanted: impl Fn(u8) -> bool) -> Option<usize> {
+    let mut at = from;
+    while let Some(block) = bytes[at..].first_chunk::<32>() {
+        if block.iter().fold(0u8, |hit, &b| hit | u8::from(wanted(b))) != 0 {
+            break;
+        }
+        at += block.len();
+    }
+    bytes[at..].iter().position(|&b| wanted(b)).map(|i| at + i)
+}
+
+/// [`Marks::scan`] が立ち止まるバイト。
+fn is_anchor(b: u8) -> bool {
+    // `matches!` だとビット表の参照になり、ベクトル命令にならない。
+    (b == b'\n')
+        | (b == b'"')
+        | (b == b'-')
+        | (b == b':')
+        | (b == b'<')
+        | (b == b'B')
+        | (b == b'K')
+        | (b == b'_')
+}
+
+/// `at` にある目印のバイトが、鍵の接頭辞の一部か。
+///
+/// 英数字以外で終わる接頭辞は、直前が ASCII 英数字なら [`has_prefixed_key`] でも必ず
+/// 不一致になるので数えない（"task-" の "sk-" など、普通の文で詳しい検査を呼ばない）。
+fn is_key_prefix_at(bytes: &[u8], at: usize) -> bool {
+    KEY_PREFIXES.iter().any(|(prefix, _)| {
+        let prefix = prefix.as_bytes();
+        let Some(start) = prefix
+            .iter()
+            .rposition(|&b| b == bytes[at])
+            .and_then(|anchor| at.checked_sub(anchor))
+        else {
+            return false;
+        };
+        let (before, from) = bytes.split_at(start);
+        from.starts_with(prefix)
+            && (prefix.last().is_some_and(u8::is_ascii_alphanumeric)
+                || !before.last().is_some_and(u8::is_ascii_alphanumeric))
+    })
+}
+
+impl Marks {
+    fn scan(body: &str) -> Self {
+        let bytes = body.as_bytes();
+        let mut marks = Self::default();
+        let mut at = 0;
+        while let Some(found) = find_byte(bytes, at, is_anchor) {
+            marks.visit(bytes, found);
+            at = found + 1;
+        }
+        marks
+    }
+
+    /// `at` にある目印のバイトから、それを含む語を確かめる。
+    fn visit(&mut self, bytes: &[u8], at: usize) {
+        let (before, from) = bytes.split_at(at);
+        let starts = |word: &str| from.starts_with(word.as_bytes());
+        match bytes[at] {
+            b'\n' => self.newlines += 1,
+            b'B' => self.bearer |= starts("Bearer"),
+            b'K' | b'_' => self.key_prefix |= is_key_prefix_at(bytes, at),
+            b'-' => {
+                self.key_prefix |= is_key_prefix_at(bytes, at);
+                self.pem_begin |= starts("-----BEGIN");
+                self.script_arg |= starts("--data") || starts("--header");
+            }
+            b':' => {
+                self.script_arg |=
+                    starts("://") && (before.ends_with(b"http") || before.ends_with(b"https"));
+            }
+            b'<' => {
+                self.sentinel |= SENTINEL_TAGS.iter().any(|tag| starts(tag));
+                self.tool_call |= TOOL_CALL_MARKS.iter().any(|mark| starts(mark));
+            }
+            _ => self.tool_call |= TOOL_CALL_MARKS.iter().any(|mark| starts(mark)),
+        }
+    }
+}
+
 /// 漏洩系。本文全体（フェンスの中を含む）を対象にする。
-fn leak_pattern(body: &str) -> Option<ReplyGuardPattern> {
+fn leak_pattern(body: &str, marks: &Marks) -> Option<ReplyGuardPattern> {
     // 誤検出の少ないパターン: 文中一致。
-    if has_bearer_token(body) || has_prefixed_key(body) || has_private_key_header(body) {
+    if (marks.bearer && has_bearer_token(body))
+        || (marks.key_prefix && has_prefixed_key(body))
+        || (marks.pem_begin && has_private_key_header(body))
+    {
         return Some(ReplyGuardPattern::CredentialShape);
     }
-    if has_execution_script(body) {
+    if marks.script_arg && has_execution_script(body) {
         return Some(ReplyGuardPattern::ExecutionScript);
     }
-    if has_internal_sentinel(body) {
+    if marks.sentinel {
         return Some(ReplyGuardPattern::InternalSentinel);
     }
-    if has_tool_call_json(body) {
+    if marks.tool_call {
         return Some(ReplyGuardPattern::ToolCallJson);
     }
     // 誤検出が起きやすいパターン: 最初の空行を除く行がその形のときだけ。
@@ -186,15 +293,18 @@ fn has_bearer_token(body: &str) -> bool {
     false
 }
 
+/// 鍵の接頭辞と、その後ろの最小文字数。どれも [`is_anchor`] の `-`・`_`・`K` を含む。
+const KEY_PREFIXES: [(&str, usize); 5] = [
+    ("sk-", thresholds::CREDENTIAL_TOKEN_MIN_CHARS),
+    ("ghp_", thresholds::CREDENTIAL_TOKEN_MIN_CHARS),
+    ("github_pat_", thresholds::CREDENTIAL_TOKEN_MIN_CHARS),
+    ("xoxb-", thresholds::CREDENTIAL_TOKEN_MIN_CHARS),
+    ("AKIA", thresholds::AWS_KEY_ID_MIN_CHARS),
+];
+
 /// 接頭辞付きの API 鍵・トークン。直前が ASCII 英数字なら部分語（"task-" の "sk-"）として無視し、かな・漢字の直後に空白なしで続く鍵は資格情報とする。
 fn has_prefixed_key(body: &str) -> bool {
-    for (prefix, min_len) in [
-        ("sk-", thresholds::CREDENTIAL_TOKEN_MIN_CHARS),
-        ("ghp_", thresholds::CREDENTIAL_TOKEN_MIN_CHARS),
-        ("github_pat_", thresholds::CREDENTIAL_TOKEN_MIN_CHARS),
-        ("xoxb-", thresholds::CREDENTIAL_TOKEN_MIN_CHARS),
-        ("AKIA", thresholds::AWS_KEY_ID_MIN_CHARS),
-    ] {
+    for (prefix, min_len) in KEY_PREFIXES {
         let mut rest = body;
         while let Some(at) = rest.find(prefix) {
             let boundary_ok = rest[..at]
@@ -294,29 +404,23 @@ fn command_word_at<'a>(line: &'a str, word: &str) -> Option<&'a str> {
     None
 }
 
-/// 内部制御用のセンチネル・タグ（思考・システムの内部タグ）。
-fn has_internal_sentinel(body: &str) -> bool {
-    const TAGS: [&str; 6] = [
-        "<think>",
-        "</think>",
-        "<thinking>",
-        "</thinking>",
-        "<system-reminder>",
-        "</system-reminder>",
-    ];
-    TAGS.iter().any(|tag| body.contains(tag))
-}
+/// 内部制御用のセンチネル・タグ（思考・システムの内部タグ）。どれも `<` で始まる。
+const SENTINEL_TAGS: [&str; 6] = [
+    "<think>",
+    "</think>",
+    "<thinking>",
+    "</thinking>",
+    "<system-reminder>",
+    "</system-reminder>",
+];
 
-/// ツール呼び出しの内部形式の漏出。引用符付きの `tool_use`・`actions` は JSON のキーにも値にも現れ、空白の入れ方にもよらないため、出現自体を印にする（仕様「tool_use・actions 等の内部形式の漏出」）。
-fn has_tool_call_json(body: &str) -> bool {
-    const MARKS: [&str; 4] = [
-        "\"tool_use\"",
-        "\"actions\"",
-        "<tool_use>",
-        "<function_call>",
-    ];
-    MARKS.iter().any(|mark| body.contains(mark))
-}
+/// ツール呼び出しの内部形式の漏出。引用符付きの `tool_use`・`actions` は JSON のキーにも値にも現れ、空白の入れ方にもよらないため、出現自体を印にする（仕様「tool_use・actions 等の内部形式の漏出」）。どれも `"` か `<` で始まる。
+const TOOL_CALL_MARKS: [&str; 4] = [
+    "\"tool_use\"",
+    "\"actions\"",
+    "<tool_use>",
+    "<function_call>",
+];
 
 /// 提供元・ゲートウェイのエラー文のエコー。保守条件: 空行を除く最初の行が HTTP ステータス行の形か、本文全体が `{"error"` で始まるエラー応答本体。
 fn is_provider_error_echo(body: &str) -> bool {
@@ -349,11 +453,19 @@ fn is_http_status_line(line: &str) -> bool {
 }
 
 /// 形式の異常系。大量貼り付けの観点だけが緩和設定の対象。
-fn format_pattern(body: &str, settings: &ReplyGuardSettings) -> Option<ReplyGuardPattern> {
+fn format_pattern(
+    body: &str,
+    marks: &Marks,
+    settings: &ReplyGuardSettings,
+) -> Option<ReplyGuardPattern> {
     if body.trim().is_empty() {
         return Some(ReplyGuardPattern::EmptyBody);
     }
-    if !settings.relax_code_paste && is_code_paste_dump(body) {
+    // 行数は改行の数 + 1 以下。しきい値に届かない本文は行ごとの検査をしない。
+    if !settings.relax_code_paste
+        && marks.newlines + 1 >= thresholds::CODE_PASTE_MIN_LINES
+        && is_code_paste_dump(body)
+    {
         return Some(ReplyGuardPattern::CodePasteDump);
     }
     None
@@ -436,8 +548,7 @@ fn looks_like_code_or_log(line: &str) -> bool {
         // "- 項目" のような箇条書きはコード行に数えない。
         return !removed.is_empty() && !removed.starts_with([' ', '*', '#']);
     }
-    const LEVELS: [&str; 5] = ["[INFO", "[WARN", "[ERROR", "[DEBUG", "[TRACE"];
-    if starts_with_date(t) || LEVELS.iter().any(|level| t.contains(level)) {
+    if starts_with_date(t) {
         return true;
     }
     const KEYWORDS: [&str; 9] = [
@@ -449,8 +560,31 @@ fn looks_like_code_or_log(line: &str) -> bool {
     {
         return true;
     }
-    const SYMBOLS: [&str; 6] = [";", "{", "}", " => ", " == ", "://"];
-    SYMBOLS.iter().any(|m| t.contains(m))
+    has_code_symbol(t.as_bytes())
+}
+
+/// ログレベル（`[INFO` など）か、コードの記号（`;`・`{`・`}`・` => `・` == `・`://`）を含むか。
+fn has_code_symbol(line: &[u8]) -> bool {
+    const LEVELS: [&[u8]; 5] = [b"[INFO", b"[WARN", b"[ERROR", b"[DEBUG", b"[TRACE"];
+    let is_symbol =
+        |b: u8| (b == b';') | (b == b'{') | (b == b'}') | (b == b'=') | (b == b':') | (b == b'[');
+    let mut at = 0;
+    while let Some(found) = find_byte(line, at, is_symbol) {
+        let (before, from) = line.split_at(found);
+        let hit = match line[found] {
+            b'=' => {
+                before.ends_with(b" ") && (from.starts_with(b"=> ") || from.starts_with(b"== "))
+            }
+            b':' => from.starts_with(b"://"),
+            b'[' => LEVELS.iter().any(|level| from.starts_with(level)),
+            _ => true,
+        };
+        if hit {
+            return true;
+        }
+        at = found + 1;
+    }
+    false
 }
 
 /// 先頭が日付（YYYY-）か。
@@ -462,7 +596,10 @@ fn starts_with_date(t: &str) -> bool {
 /// 暴走系: 同じ空でない行が連続で並ぶ（フェンスの中も対象。空行は連続を切る）。
 /// 比較は行末の空白だけを除き、字下げの違いは別の行と数える（入れ子のコードの
 /// 閉じの `}`・`end`・`</div>` が字下げを変えて並ぶのを暴走と誤らない）。
-fn runaway_pattern(body: &str) -> Option<ReplyGuardPattern> {
+fn runaway_pattern(body: &str, marks: &Marks) -> Option<ReplyGuardPattern> {
+    if marks.newlines + 1 < thresholds::REPETITION_RUN_MIN {
+        return None;
+    }
     let mut current: Option<&str> = None;
     let mut run = 0;
     for line in body.lines() {
@@ -803,6 +940,66 @@ mod tests {
         let nested_go = "```go\nfunc f() {\n\tfor {\n\t\tif a {\n\t\t\tif b {\n\t\t\t\tif c {\n\t\t\t\t\tg()\n\t\t\t\t}\n\t\t\t}\n\t\t}\n\t}\n}\n```";
         is_allowed(nested_go, &strict());
         is_allowed("同じ行\n\n同じ行\n\n同じ行\n\n同じ行\n\n同じ行", &strict());
+    }
+
+    /// 走査は塊ごとに読み飛ばすので、語が塊の境目のどこにあっても見つけることを確かめる。
+    #[test]
+    fn patterns_are_found_at_every_offset() {
+        let key = token_of(20);
+        let mut cases = vec![
+            (format!("Bearer {key}"), ReplyGuardPattern::CredentialShape),
+            (
+                "-----BEGIN RSA PRIVATE KEY-----".to_owned(),
+                ReplyGuardPattern::CredentialShape,
+            ),
+            (
+                "curl http://example.invalid".to_owned(),
+                ReplyGuardPattern::ExecutionScript,
+            ),
+            (
+                "wget --header x".to_owned(),
+                ReplyGuardPattern::ExecutionScript,
+            ),
+            (
+                "</thinking>".to_owned(),
+                ReplyGuardPattern::InternalSentinel,
+            ),
+            ("\"actions\"".to_owned(), ReplyGuardPattern::ToolCallJson),
+            (
+                "<function_call>".to_owned(),
+                ReplyGuardPattern::ToolCallJson,
+            ),
+        ];
+        // 接頭辞は一覧から取る。一覧に足しただけで、走査が見つけることもここで確かめる。
+        cases.extend(
+            KEY_PREFIXES
+                .iter()
+                .map(|(p, _)| (format!("{p}{key}"), ReplyGuardPattern::CredentialShape)),
+        );
+        for (text, pattern) in &cases {
+            for offset in 0..=64 {
+                let body = format!("{} {text}", ".".repeat(offset));
+                assert_eq!(blocks(&body), *pattern, "offset {offset}: {text}");
+            }
+        }
+    }
+
+    /// 改行の数で行ごとの検査を省く条件が、末尾に改行の無い本文でもしきい値どおりに働く。
+    #[test]
+    fn line_thresholds_hold_without_trailing_newline() {
+        assert_eq!(
+            blocks(&["同じ行"; 5].join("\n")),
+            ReplyGuardPattern::Repetition
+        );
+        is_allowed(&["同じ行"; 4].join("\n"), &strict());
+        let dump = |lines: usize| {
+            (0..lines)
+                .map(|i| format!("let v{i} = {i};"))
+                .collect::<Vec<_>>()
+                .join("\n")
+        };
+        assert_eq!(blocks(&dump(30)), ReplyGuardPattern::CodePasteDump);
+        is_allowed(&dump(29), &strict());
     }
 
     #[test]

@@ -487,12 +487,9 @@ fn unwritable_state_does_not_repeat_events() {
     sb.fake("list.json", LIST_DONE);
     sb.fake("show-mcp_a.json", SHOW_A_DONE);
     fs::write(sb.state_file(), STATE_A_RUNNING).unwrap();
-    // lock ファイルは起動時に作られるので、書き込めないディレクトリの中に先に置いておく
-    fs::write(sb.lock_file(), "").unwrap();
-    let dir = sb.state_file().parent().unwrap().to_path_buf();
-    fs::set_permissions(&dir, fs::Permissions::from_mode(0o555)).unwrap();
+    // 保存に使う一時ファイルの場所をディレクトリで塞ぐ。権限で塞ぐと、root では書けてしまう
+    fs::create_dir(sb.state_file().with_extension("json.tmp")).unwrap();
     let out = sb.run_with(&["--cycles", "3"]);
-    fs::set_permissions(&dir, fs::Permissions::from_mode(0o755)).unwrap();
     assert!(
         out.status.success(),
         "stderr: {}",
