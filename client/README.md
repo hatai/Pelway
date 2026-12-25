@@ -66,6 +66,26 @@ bun test           # 試験
 
 lint を自動検査から呼ぶときは `bun run lint` を通さない。Bun は package script 本体の起動に失敗しても exit 0 で返ることがあり、このとき script が始まらないため script 側では失敗を検出できない。
 
+## デモサーバーへの接続
+
+renderer はローカルのデモサーバーへ直接 fetch する。開発版（electron-vite の dev server）と配布版（`pelway://app`）で接続先は同じ既定値 `http://127.0.0.1:8787` とし、CSP の `connect-src` では、同一オリジン（開発版では Vite の HMR を含む）とこの Origin だけを許す。ページの Origin は開発版が `http://localhost:5173`、配布版が `pelway://app` と違うため、サーバー側の CORS はこの 2 つを既定で許す。
+
+`PELWAY_SERVER_URL` で固定ポート以外を使う経路は #333 の main にあるが、静的な CSP のデモサーバー向けの接続先は `http://127.0.0.1:8787` だけを許す。固定ポート以外で renderer の通信を使うときは、接続先を決める変更（#757）で CSP の `connect-src` をその接続先の Origin に合わせる。
+
+### サーバーが許す Origin の設定
+
+デモサーバーは、起動時に環境変数 `PELWAY_CORS_ALLOWED_ORIGINS` から、応答を許す Origin の一覧を読む。未設定なら、既定の `pelway://app` と loopback の開発サーバー `http://localhost:5173` だけを許す。値はカンマ区切りで書き、次の例はそのままコピーして使える。
+
+```bash
+# 既定の 2 つに、別のポートの開発サーバーを 1 つ足す
+PELWAY_CORS_ALLOWED_ORIGINS="pelway://app,http://localhost:5173,http://localhost:4173" \
+  cargo run -p pelway-http --bin pelway-demo-server
+```
+
+- 設定した値は既定に足されず、既定を置き換える。既定の Origin も使い続けるときは、例のように一緒に書く。
+- 値は `scheme://host[:port]` の形で書く。照合は要求の `Origin` ヘッダーとの完全一致で、`http://localhost:5173` を許しても `http://127.0.0.1:5173` は許さない。カンマの前後の空白は無視する。
+- 次の値が 1 つでもあれば、サーバーは起動しない: `*` やワイルドカード（`http://*.example` など）、path（末尾の `/` だけでも）・query・fragment・`user@` の付いた値、空の要素（空文字や末尾のカンマ）、scheme の無い値（`localhost:5173`・`null` など）、0〜65535 を外れたポート。UTF-8 でない値でも起動せず、既定には戻さない。
+
 ## 画面の文言
 
 画面に出す文言は `packages/i18n` のカタログにキーで置き、`message(locale, key, values)` で引く。`packages/i18n/src/messages.ts` の Slint 由来の値は `crates/pelway-client-ui/i18n/{ja,en}/main.ftl` と同じで、画面で使うキーとの一致は `packages/i18n/src/slint-migration.test.ts` が検査する。文言を足すときは ja・en の両方へ同じキーと同じプレースホルダで入れる（禁止表記は `index.test.ts` と `scripts/tests/repo-doc-invariants.test.sh` が検査する）。
