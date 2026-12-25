@@ -760,7 +760,7 @@ Grok Bot が動かない（レート制限、障害）とき、人間が別の�
 
 1. GitHub の実状態を確認する（`agent:working`・`needs-human` の Issue、Draft・レビュー待ち・マージ待ちの PR、Issue のコメントに残った判断）。各 PR の head・必須チェック・レビューのコメントは、前の指揮役の記録や報告に頼らず、PR ごとに GitHub で確かめる（skill `pr-watch` の `pr-digest`）
 2. `patrol-state.json` と `patrol-items.json`（ともに共有 git dir 内の `pelway/`。`git rev-parse --path-format=absolute --git-common-dir` で場所を解決する）を読み、`subjects` の対象ごとの「誰待ちか・待ち始めた時刻・次の担当・次回確認時刻」と、`items` の作業状態（主 PR、作業状態の印、前回ステータスなど）を把握する
-3. 先に `patrol-state.json` への書き込みに `--claim-conductor` を付けて、持ち主を自分にする（済むまで `items` の書き込みは拒否される。`--items` には付けられない）。続いて記録と GitHub の実状態を突き合わせ、食い違う項目を GitHub を正として直す（`subjects` の食い違いは巡回スクリプトの次の巡回でも直るが、`items` の食い違い・欠落は巡回スクリプトが `patrol-items.json` を書き換えないため指揮役が直す―欠落を直して公開するときは「10. 巡回状態の補助記録」の決まりと同じく、公開の前に巡回記録に残して結果を追記する）
+3. 先に `patrol-state.json` への書き込みに `--claim-conductor` を付けて、持ち主を自分にする（済むまで `items` の書き込みは拒否される。`--items` には付けられない）。T3 の外で動く代行者は、引き継ぐ前に T3 のスレッドを用意し、その ID を使う（持ち主はスレッド ID で照合され、ID が無いと `--claim-conductor` を使えないため）。続いて記録と GitHub の実状態を突き合わせ、食い違う項目を GitHub を正として直す（`subjects` の食い違いは巡回スクリプトの次の巡回でも直るが、`items` の食い違い・欠落は巡回スクリプトが `patrol-items.json` を書き換えないため指揮役が直す―欠落を直して公開するときは「10. 巡回状態の補助記録」の決まりと同じく、公開の前に巡回記録に残して結果を追記する）
 4. `waiting_on` が `conductor` の対象（前指揮役の判断待ち）を引き継ぎ、判断を進めるか人間に確認する
 
 引き継ぎの完了条件:
