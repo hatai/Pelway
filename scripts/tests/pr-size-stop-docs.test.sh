@@ -51,13 +51,16 @@ check_absent details_no_exception_resume docs/agents/implement-issue-details.md 
 check_absent details_no_unpushed_overlimit_resume docs/agents/implement-issue-details.md \
   '手順 6 の同じ項に戻り、未 push のコミットを push する'
 
-# 上限超過は常に分割で処理する。hatai の split-plan 決定だけが残り、承認コメントやラベルの経路は残らない。
-check agents_no_exception AGENTS.md \
-  'An overrun of the PR size limit always requires splitting the PR in the agent workflow; there is no exception path' \
-  '`scripts/agent-gh-pr-size-gate` blocks every over-limit push without consulting GitHub approval state'
-check spec_no_exception docs/superpowers/specs/agent-team.md \
-  '上限を超えたときはエージェントチームのフローで例外を設けず、必ず PR を分割する' \
-  'hatai 本人の手操作はこの決まりの外にある'
+# 目安を超えたら警告、上限を超えたら分割（Issue #1422）。承認コメントやラベルで上限超えを通す経路は残らない。
+# skill 側の文言は、手順の書き換えが済むまでの現状を固定する。
+check agents_size_rule AGENTS.md \
+  'the target is 800 added and 2000 deleted lines' \
+  'up to 1000 added and 2500 deleted lines, the check only warns and the PR proceeds' \
+  "Beyond that, split the PR; the author decides how, without hatai's approval"
+check spec_size_rule docs/superpowers/specs/agent-team.md \
+  '目安は追加 800 行・削除 2000 行' \
+  '追加 1000 行・削除 2500 行までは pr-size が警告だけを出し' \
+  '分割の仕方は PR の作成者が決め、hatai の承認は要らない'
 check command_team_no_exception .agents/skills/command-team/SKILL.md \
   'pr-size の上限超過は例外を設けず必ず分割する' \
   'split-plan の採否は hatai が決める' \
@@ -66,10 +69,10 @@ check command_team_no_exception_merge .agents/skills/command-team/references/mer
   '実装担当は上限超過の差分を push せずに止まる'
 check review_no_exception .agents/skills/review-pr/SKILL.md \
   'pr-size の fail は常に fail として扱う'
-check invariants_no_exception docs/agents/invariants.md \
-  'pr-size の上限超過は例外を設けず必ず分割する'
-check decisions_no_exception docs/agents/decisions.md \
-  'pr-size の上限超過は例外を設けず必ず分割する'
+check invariants_size_rule docs/agents/invariants.md \
+  '上限（追加 1000・削除 2500）を超えたら失敗とし、上限を超えた PR は分割する'
+check decisions_size_rule docs/agents/decisions.md \
+  '上限（追加 1000・削除 2500）を超えたら分割'
 
 # 分割の手順の本文は詳細文書にあり、骨格には止まる条件を残す。
 check command_team_split_stop .agents/skills/command-team/SKILL.md \

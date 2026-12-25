@@ -2058,10 +2058,10 @@ gate_branch() {
   gate_git add -A
   (cd "$GATE_DIR/work" && as 'pelway-dev[bot]' commit -q -m "$1")
 }
-gate_branch agent/642-x main 810 # 上限超え（下の PR の応答の headRefName）
-gate_branch feature main 900
+gate_branch agent/642-x main 1010 # 上限超え（下の PR の応答の headRefName）
+gate_branch feature main 1100
 gate_branch small main 10
-gate_branch small-big small 900 # small の先に +900（push の途中でブランチが動く試験の動かし先。small から fast-forward）
+gate_branch small-big small 1100 # small の先に +1100（push の途中でブランチが動く試験の動かし先。small から fast-forward）
 # gate_run <name> <agent-gh dev git の引数...>: 標準出力を OUT、標準エラーを ERR に分けて入れる（診断は ERR で照合する）
 gate_run() {
   local name="$1"
@@ -2078,7 +2078,7 @@ gate_ref() { "$REAL_GIT" --git-dir="$GATE_DIR/${2:-hatai-Pelway}.git" rev-parse 
 gate_clear() { "$REAL_GIT" --git-dir="$GATE_DIR/hatai-Pelway.git" update-ref -d "$1"; }
 # gate_blocked <name> <ref> [<owner>-Pelway] [<行数>]: ゲートが止め（0 以外・標準エラーに行数）、remote の ref が無いままか
 gate_blocked() {
-  [[ "$RC" != 0 && "$ERR" == *"${4:-+810 / -0}"* && "$ERR" == *'上限を超えています'* ]] || failures+=("$1: not stopped by the gate: rc=$RC $ERR")
+  [[ "$RC" != 0 && "$ERR" == *"${4:-+1010 / -0}"* && "$ERR" == *'上限を超えています'* ]] || failures+=("$1: not stopped by the gate: rc=$RC $ERR")
   [[ -z "$(gate_ref "$2" "${3:-}")" ]] || failures+=("$1: remote $2 changed")
 }
 
@@ -2128,7 +2128,7 @@ for global in "-C $GATE_DIR/work" "-c push.default=current"; do
   [[ "$RC" == 2 && -z "$(gate_ref refs/heads/agent/642-x)" ]] ||
     failures+=("gate_global (${global%% *}): exit $RC (want 2), remote $(gate_ref refs/heads/agent/642-x): $ERR")
 done
-# refs/replace で上限超えのコミットを小さいコミット（small）に見せ替えても、Git が送る本体（+810）を測って止める
+# refs/replace で上限超えのコミットを小さいコミット（small）に見せ替えても、Git が送る本体（+1010）を測って止める
 gate_git replace "$(gate_git rev-parse agent/642-x)" "$(gate_git rev-parse small)"
 gate_run gate_replace push origin HEAD
 gate_blocked gate_replace refs/heads/agent/642-x
@@ -2208,9 +2208,9 @@ PELWAY_AGENT_SKIP_RESIGN=1 gate_run gate_push_config push origin small
 gate_clear refs/heads/mapped
 gate_git config --unset remote.origin.push
 
-# 5. src:dst は送る src の差分を数える（HEAD の small は上限内でも、送る feature は +900）
+# 5. src:dst は送る src の差分を数える（HEAD の small は上限内でも、送る feature は +1100）
 gate_run gate_src push origin feature:refs/heads/agent/642-new
-gate_blocked gate_src refs/heads/agent/642-new "" '+900 / -0'
+gate_blocked gate_src refs/heads/agent/642-new "" '+1100 / -0'
 
 # 6. base は push 元のブランチの branch.<名>.gh-merge-base があれば origin/<その値>（feature と同じ先端でも、設定で差分が 0 になる）。
 #    設定が無いときの origin/main は 1 で確かめた
@@ -2239,9 +2239,9 @@ gate_git config hook.mover.command "sh -c 'git update-ref refs/heads/small $(gat
 PELWAY_AGENT_SKIP_RESIGN=1 gate_run gate_measured_sha push origin small
 [[ "$RC" == 0 && "$(gate_ref refs/heads/small)" == "$small_sha" ]] || failures+=("gate_measured_sha: rc=$RC, remote $(gate_ref refs/heads/small), want $small_sha: $ERR")
 gate_git config --remove-section hook.mover
-# remote と同じ sha だった（最新のまま）ブランチが後で動いても、次の push は動いた先（+910）を送る更新として測って止める
+# remote と同じ sha だった（最新のまま）ブランチが後で動いても、次の push は動いた先（+1110）を送る更新として測って止める
 gate_run gate_moved_after push origin small
-[[ "$RC" != 0 && "$ERR" == *'+910 / -0'* && "$(gate_ref refs/heads/small)" == "$small_sha" ]] ||
+[[ "$RC" != 0 && "$ERR" == *'+1110 / -0'* && "$(gate_ref refs/heads/small)" == "$small_sha" ]] ||
   failures+=("gate_moved_after: rc=$RC, remote $(gate_ref refs/heads/small), want $small_sha: $ERR")
 unset GIT_CONFIG_GLOBAL GIT_CONFIG_NOSYSTEM
 

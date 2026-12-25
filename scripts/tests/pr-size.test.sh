@@ -40,61 +40,68 @@ run_case() {
   fi
 }
 
-# 追加主体: 上限内なら通る
-d="$(new_repo)"; lines 10 >"$d/a.rs"; commit_all "$d"
-run_case add_under_limit "$d" 0 "pr-size: +10 / -0（追加の上限 800、削除の上限 2000）" --base base --limit 800
+# check_size <追加> <削除> <期待する終了コード> <警告の有無 yes|no>: 既定の上限と目安の境界を確かめる
+check_size() {
+  local add="$1" del="$2" want_rc="$3" want_warn="$4" name="size_+$1_-$2" d err warn=no
+  d="$(new_repo)"
+  lines "$((del + 1))" >"$d/old.rs"; commit_all "$d"; git -C "$d" tag -f base >/dev/null
+  lines 1 >"$d/old.rs"
+  ((add == 0)) || lines "$add" >"$d/new.rs"
+  commit_all "$d"
+  run_case "$name" "$d" "$want_rc" "pr-size: +$add / -$del（追加の上限 1000、削除の上限 2500）" --base base
+  err="$(cd "$d" && bash "$SCRIPT" --base base 2>&1 >/dev/null)"
+  grep -q '^警告: 差分が目安（追加 800・削除 2000）を超えています' <<<"$err" && warn=yes
+  [[ "$warn" == "$want_warn" ]] || failures+=("$name: 警告 $warn, want $want_warn")
+}
 
-# 追加主体: 追加が 800 を超えたら失敗
-d="$(new_repo)"; lines 801 >"$d/a.rs"; commit_all "$d"
-run_case add_over_limit "$d" 1 "pr-size: +801 / -0（追加の上限 800、削除の上限 2000）" --base base --limit 800
+# 目安以下は警告なしで通り、目安を超えて上限以下は警告つきで通り、上限を超えたら失敗する
+check_size 800 2000 0 no
+check_size 801 1 0 yes
+check_size 1000 1 0 yes
+check_size 1001 1 1 no
+check_size 1 2001 0 yes
+check_size 1 2500 0 yes
+check_size 1 2501 1 no
+check_size 1001 2501 1 no
 
-# 削除主体: 追加は少なく削除が 2000 以下なら通る
-d="$(new_repo)"; lines 1500 >"$d/old.rs"; commit_all "$d"; git -C "$d" tag -f base >/dev/null
-lines 300 >"$d/old.rs"; commit_all "$d"
-run_case delete_under_limit "$d" 0 "pr-size: +0 / -1200（追加の上限 800、削除の上限 2000）" --base base
-
-# 削除主体: 削除が 2000 を超えたら失敗
-d="$(new_repo)"; lines 2100 >"$d/old.rs"; commit_all "$d"; git -C "$d" tag -f base >/dev/null
-rm "$d/old.rs"; commit_all "$d"
-run_case delete_over_limit "$d" 1 "pr-size: +0 / -2100（追加の上限 800、削除の上限 2000）" --base base
+# 追加の上限は --limit で変えられる
+d="$(new_repo)"; lines 11 >"$d/a.rs"; commit_all "$d"
+run_case add_limit_option "$d" 1 "pr-size: +11 / -0（追加の上限 10、削除の上限 2500）" --base base --limit 10
 
 # 削除の上限は --delete-limit で変えられる
-run_case delete_limit_option "$d" 0 "pr-size: +0 / -2100（追加の上限 800、削除の上限 2100）" --base base --delete-limit 2100
-
-# 両方超えたら失敗
 d="$(new_repo)"; lines 2100 >"$d/old.rs"; commit_all "$d"; git -C "$d" tag -f base >/dev/null
-rm "$d/old.rs"; lines 801 >"$d/new.rs"; commit_all "$d"
-run_case both_over_limit "$d" 1 "pr-size: +801 / -2100（追加の上限 800、削除の上限 2000）" --base base
+rm "$d/old.rs"; commit_all "$d"
+run_case delete_limit_option "$d" 0 "pr-size: +0 / -2100（追加の上限 1000、削除の上限 2100）" --base base --delete-limit 2100
 
 # 生成物の指定は base 側の .gitattributes から読む。
 d="$(new_repo)"; printf 'tokens.json linguist-generated=true\n' >"$d/.gitattributes"; commit_all "$d"; git -C "$d" tag -f base >/dev/null
-lines 900 >"$d/tokens.json"; lines 5 >"$d/a.rs"; commit_all "$d"
-run_case generated_excluded "$d" 0 "pr-size: +5 / -0（追加の上限 800、削除の上限 2000）" --base base
+lines 1100 >"$d/tokens.json"; lines 5 >"$d/a.rs"; commit_all "$d"
+run_case generated_excluded "$d" 0 "pr-size: +5 / -0（追加の上限 1000、削除の上限 2500）" --base base
 
 d="$(new_repo)"; printf '\x00\x01\x02binary' >"$d/blob.bin"; commit_all "$d"
-run_case binary_ignored "$d" 0 "pr-size: +0 / -0（追加の上限 800、削除の上限 2000）" --base base
+run_case binary_ignored "$d" 0 "pr-size: +0 / -0（追加の上限 1000、削除の上限 2500）" --base base
 
 d="$(new_repo)"; lines 3 >"$d/my file.rs"; commit_all "$d"
-run_case space_in_name "$d" 0 "pr-size: +3 / -0（追加の上限 800、削除の上限 2000）" --base base
+run_case space_in_name "$d" 0 "pr-size: +3 / -0（追加の上限 1000、削除の上限 2500）" --base base
 
 d="$(new_repo)"; lines 100 >"$d/old.rs"; commit_all "$d"; git -C "$d" tag -f base >/dev/null
 git -C "$d" mv old.rs new.rs; sed -i '50s/.*/changed/' "$d/new.rs"; commit_all "$d"
-run_case rename_counts_changes_only "$d" 0 "pr-size: +1 / -1（追加の上限 800、削除の上限 2000）" --base base
+run_case rename_counts_changes_only "$d" 0 "pr-size: +1 / -1（追加の上限 1000、削除の上限 2500）" --base base
 
 # PR 自身が .gitattributes で自分を生成物扱いにしても、base の属性で数える。
-d="$(new_repo)"; printf '* linguist-generated=true\n' >"$d/.gitattributes"; lines 900 >"$d/a.rs"; commit_all "$d"
-run_case self_exemption_ignored "$d" 1 "pr-size: +901 / -0（追加の上限 800、削除の上限 2000）" --base base
+d="$(new_repo)"; printf '* linguist-generated=true\n' >"$d/.gitattributes"; lines 1100 >"$d/a.rs"; commit_all "$d"
+run_case self_exemption_ignored "$d" 1 "pr-size: +1101 / -0（追加の上限 1000、削除の上限 2500）" --base base
 
 # base が解決できないときは 0 行で通さず、引数の誤りとして止まる。
-d="$(new_repo)"; lines 900 >"$d/a.rs"; commit_all "$d"
+d="$(new_repo)"; lines 1100 >"$d/a.rs"; commit_all "$d"
 run_case missing_base_fails "$d" 2 "" --base origin/nope --limit 800
 
-# --head で HEAD 以外の ref を比較先にできる（#642）。topic が +900、HEAD（main）は +10。
+# --head で HEAD 以外の ref を比較先にできる（#642）。topic が +1100、HEAD（main）は +10。
 d="$(new_repo)"; git -C "$d" switch -qc topic
-lines 900 >"$d/b.rs"; commit_all "$d"
+lines 1100 >"$d/b.rs"; commit_all "$d"
 git -C "$d" switch -q main; lines 10 >"$d/a.rs"; commit_all "$d"
-run_case head_option "$d" 1 "pr-size: +900 / -0（追加の上限 800、削除の上限 2000）" --base base --head topic
-run_case head_default "$d" 0 "pr-size: +10 / -0（追加の上限 800、削除の上限 2000）" --base base
+run_case head_option "$d" 1 "pr-size: +1100 / -0（追加の上限 1000、削除の上限 2500）" --base base --head topic
+run_case head_default "$d" 0 "pr-size: +10 / -0（追加の上限 1000、削除の上限 2500）" --base base
 run_case missing_head_fails "$d" 2 "" --base base --head refs/heads/nope
 
 # base・head は解決できるが共通祖先が無く差分を測れないときは、0 行で通さず専用の終了コード 3。

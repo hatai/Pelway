@@ -37,8 +37,6 @@ check .agents/skills/implement-issue/references/results.md \
 check docs/agents/grokbot-runbook.md \
   "QA 待ちの判定の前に、${ref}の照合を行い" \
   "対象 PR の未署名コミットについて ${ref}の照合を行い"
-check docs/superpowers/specs/agent-team.md "$ref"
-check docs/agents/decisions.md '「マージ」の「未署名コミットの既定の扱い」'
 
 if ((${#failures[@]})); then
   printf 'FAIL: %s\n' "${failures[@]}" >&2

@@ -74,17 +74,24 @@ check round_count_ref_review_pr .agents/skills/review-pr/references/re-review.md
   'どのレビューが同じラウンドに入るかは、ラウンドの数え方の正本である skill `command-team` の「レビューのラウンド」のとおり'
 check round_count_ref_runbook docs/agents/grokbot-runbook.md \
   '1 ラウンドに複数のレビューがありうるため。ラウンドの数え方は skill `command-team` の「レビューのラウンド」'
-check round_count_ref_spec docs/superpowers/specs/agent-team.md \
-  'レビューのラウンドの数え方は skill `command-team` の「レビューのラウンド」、ラウンドサマリーの `<R>` の付け方（引き継いだスレッドと仕様見直しの数え直しのときを含む）は skill `coordinate-review` の「ラウンドサマリー」のとおり'
 
 check conductor_stop_keeps_round_record docs/agents/grokbot-runbook.md \
   'その節のとおり止まる（ラウンドサマリーを誰が残すかは上の段落）'
+
+# 指摘の分類の基準とレビューの回数の正本（Issue #1422）。
+check agents_review_rules AGENTS.md \
+  'Fix in this PR: (a) an acceptance criterion is not met' \
+  'Separate Issue: none of the above' \
+  'No action: no such path can be written down' \
+  'a PR gets at most two' \
+  'there is no third pass' \
+  'the reviewer fixes the document and pushes the fix to the PR branch' \
+  'Reviewers push documentation text only'
 
 # 変更の段階の正本と、QA を省ける条件・ラウンドの上限で止まる行（Issue #1375）。
 check review_tiers .agents/skills/command-team/SKILL.md \
   '### 変更の段階' \
   'QA を省けるのは、現在の head のスクリプトの結果が `tier=light` で、現在の head への有効な Approve のすべての本文が `Tier: light` の PR だけである'
-check review_tiers AGENTS.md 'The QA pass is waived only for a light-tier PR'
 check review_tiers .agents/skills/review-pr/SKILL.md 'Tier: light | standard | heavy'
 check review_tiers .agents/skills/implement-issue/SKILL.md '| ラウンドが「変更の段階」の上限（軽 2・標準 3・重 6。'
 

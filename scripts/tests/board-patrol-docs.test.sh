@@ -36,10 +36,10 @@ check_absent() {
   done
 }
 
-# 条件1: agent-team.md — 人間の操作は 3 つ（タスク定義・Todo への移動・マージの委任）、
+# 条件1: agent-team.md — 人間の操作は 3 つ（タスク定義・Todo への移動・needs-human の判断）、
 # 入口A は 起票＋ready-for-agent で Backlog、人間が Todo へ動かしたものから割り当て。
 check cond1_agent_team_human_ops docs/superpowers/specs/agent-team.md \
-  '人間が通常の運用で直接行うのは次の 3 つだけ' \
+  '人間が通常の運用で必ず直接行うのは次の 3 つだけ' \
   'hard rule または個別の Issue が hatai の判断とする例外決定は hatai が行う' \
   'Todo へ動か'
 check cond1_agent_team_entry_a docs/superpowers/specs/agent-team.md \
@@ -297,9 +297,7 @@ check cond6d_runbook_trunk_merge docs/agents/grokbot-runbook.md \
   'https://docs.trunk.io/merge-queue/using-the-queue/reference.md'
 check cond6d_spec_trunk_merge docs/superpowers/specs/agent-team.md \
   'マージキューとして Trunk Merge Queue を採用する' \
-  '現在の head と最新の承認済み main で再確認して `[trunk-merge-precheck]` を残したあと' \
-  'ケース A では投入し、ケース B では投入直前の確認を行う' \
-  'ケース B の投入は hatai 本人が行う' \
+  '投入するのは PR の作成者か、作成者が任せたエージェントである' \
   'hatai の設定。未確認'
 
 # 条件9（Issue #1339）: 判断待ちの PR に残す 1 行記録の形、記録として数える条件、

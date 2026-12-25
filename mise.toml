@@ -293,7 +293,7 @@ printf '%s\\n' "$warn_out" | bash scripts/deny-warn-extract.sh >&2
 """
 
 [tasks.pr-size]
-description = "PR の差分行数を数え、800 行を超えたら失敗する（linguist-generated とバイナリは除く）"
+description = "PR の差分行数を数え、追加 800・削除 2000 行の目安を超えたら警告、追加 1000・削除 2500 行を超えたら失敗する（linguist-generated とバイナリは除く）"
 run = "bash scripts/pr-size.sh"
 
 [tasks.doc-claims]
