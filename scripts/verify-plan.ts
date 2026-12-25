@@ -345,7 +345,7 @@ async function executePlan(root: string, plan: Plan, jobsArg: string | null): Pr
   }
   if (plan.mode === "full") verify = await runFull(root, runEnv, plan.full_reasons);
   if (verify !== 0) return verify > 0 ? verify : 1;
-  noteDocClaims(root, plan.base === "explicit" ? "" : plan.base);
+  noteDocClaims(root, ["explicit", "staged"].includes(plan.base) ? "" : plan.base);
   if (stepNames !== null) console.log(`verify-plan: Finished in ${((performance.now() - startedAt) / 1000).toFixed(2)}s (mode=targeted, checks=${stepNames.join(",")})`);
   return 0;
 }

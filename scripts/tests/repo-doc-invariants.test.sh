@@ -160,8 +160,9 @@ if wf_dir.is_dir():
     uses_re = re.compile(r"^\s*(?:-\s+)?uses:\s*[\"']?([\w.-]+/[\w./-]+)@", re.MULTILINE)
     actions = {a for p in wf_dir.glob("*.y*ml") for a in uses_re.findall(p.read_text(encoding="utf-8", errors="ignore"))}
     # 書いた時点の版が意味を持つ記録・調査・計画・決定は対象外。
+    # 新しく書く計画と ADR は照合の対象なので、scripts/doc-claims の除外とは範囲が違う。
     records = ("docs/worklogs/", "docs/research/", "docs/competitors/", "docs/planning/", "docs/superpowers/plans/", "docs/adr/")
-    pin_re = re.compile(r"([\w.-]+/[\w./-]+)@(v?[0-9][\w.-]*|[0-9a-f]{40})\b")
+    pin_re = re.compile(r"(?:github\.com/)?([\w.-]+/[\w./-]+)@(v?[0-9][\w.-]*|[0-9a-f]{40})\b")
     for p in sorted((root / "docs").rglob("*.md")):
         rel = p.relative_to(root).as_posix()
         if rel.startswith(records):
@@ -248,6 +249,7 @@ make_pin_fixture() {
   printf '%s\n' '      - uses: acme/setup@v1.2.3 # pin' > "$1/.github/workflows/ci.yml"
 }
 make_pin_fixture "$f"; echo '参照は `acme/setup@v1.2.0`' > "$f/docs/guide.md"; expect_fail "action_pin_in_doc" "$f" "action_pin_copy:"
+make_pin_fixture "$f"; echo 'https://github.com/acme/setup@v1.2.0' > "$f/docs/guide.md"; expect_fail "action_pin_url_in_doc" "$f" "action_pin_copy:"
 make_pin_fixture "$f"; echo '`acme/setup` を使う。別の `acme/other@v1.2.0`' > "$f/docs/guide.md"; echo '`acme/setup@v1.2.0`' > "$f/docs/worklogs/x.md"; expect_pass "action_name_only_or_record" "$f"
 
 if ((${#failures[@]})); then

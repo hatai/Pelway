@@ -16,6 +16,7 @@ git config commit.gpgsign false
 # 利用者の git 設定で差分の形が変わっても、同じ一覧になること。
 git config diff.noprefix true
 git config diff.mnemonicPrefix true
+git config diff.interHunkContext 10
 mkdir -p docs/worklogs src
 printf '# 題\n\n前からある文\n' >docs/guide.md
 printf '// 前からあるコメント\nfn a() {}\n' >src/a.rs
@@ -35,7 +36,7 @@ expect_claims no_diff ""
 # コミット済み・未コミット・未追跡の 3 つが並び、前からある行は並ばない。
 printf '# 題\n\n前からある文\n足した文\n' >docs/guide.md
 git commit -qam change
-printf '// 前からあるコメント\nfn a() {}\n    /// 上限は 3 回\nfn b() {} // 末尾\n' >src/a.rs
+printf '// 前からあるコメント\nfn a() {}\n    /// 上限は 3 回\nfn b() {} // 末尾\n*last = now;\n' >src/a.rs
 printf '#!/usr/bin/env bash\n# 説明\necho "# 出力"\n' >run
 want='docs/guide.md:4: 足した文
 run:2: # 説明
@@ -64,6 +65,13 @@ printf -- '-- 消える行\n' >docs/gone.md
 expect_claims header_like 'docs/gone.md:1: -- 消える行
 docs/plus.md:1: ++ b/other.md
 docs/plus.md:2: 次の文'
+
+git add -A && git commit -q -m next && git tag -f base >/dev/null
+
+# 離れた 2 か所の変更で、2 つ目の行番号がずれない。
+printf '一\n次の文\n二\n' >docs/plus.md
+expect_claims distant_changes 'docs/plus.md:1: 一
+docs/plus.md:3: 二'
 
 expect_rc() {
   local name="$1" want="$2" rc
