@@ -536,7 +536,7 @@ impl Watcher {
                 eprintln!("agent-watch: WAKE skipped reason={reason}");
             }
         };
-        // 宛先はホスト側の登録ファイルからだけ読む（sandbox から書ける補助記録の値は使わない）
+        // 宛先はホスト側の登録ファイルからだけ読む（補助記録の値は使わない）
         let registered = match io::read_conductor_file(&io::conductor_file()) {
             Ok(Some(text)) => parse_conductor_file(&text),
             Ok(None) => None,

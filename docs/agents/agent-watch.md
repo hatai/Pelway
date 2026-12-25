@@ -41,7 +41,8 @@ AI 開発チームの見張り役 `agent-watch`（`crates/pelway-agent-watch`）
 
 ### 宛先登録ファイル
 
-- 場所: `~/.config/pelway-agent-notify/conductor-thread-id`（sandbox から書けない）。毎回読み直す。`patrol-state.json` の `conductor_thread_id` は使わない。
+- 場所: `~/.config/pelway-agent-notify/conductor-thread-id`。毎回読み直す。`patrol-state.json` の `conductor_thread_id` は使わない。
+- 守り: 置かない。同じ利用者の権限で動くエージェントは、このファイルを書き換えられる。書き換わると、意図しないスレッドが起こされて指揮役の巡回を始めることがある。起こしは決まった文だけを送るので、知らせの中身は漏れず、相手に新しい権限も渡らない。この影響を hatai が受け入れている。登録先は `--show-registration` で確かめる。
 - 操作はホスト端末でインストール済みの `~/.local/bin/pelway-agent-watch` を使う（`--register '<スレッド ID>'`・`--unregister`・`--show-registration`）。スレッド ID は `t3 thread list --json` の `threadId` と一致する文字列を単一引用符で渡す。
 - 値の制約: 先頭が `-` でなく、ASCII 英数字と `:`・`_`・`-`・`.`・`%` のみ、256 文字以下（違反時は `WAKE skipped reason=invalid-thread-id`、`--register` も拒否）。
 - 登録先がディレクトリなら失敗、symlink・FIFO 等はたどらずに置換する。読み取り時も非通常ファイル・非自分所有は拒否する（`WAKE skipped reason=conductor-file-unreadable`）。ファイルが無ければ起こさない。

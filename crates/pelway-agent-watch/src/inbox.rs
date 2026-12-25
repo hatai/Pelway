@@ -71,8 +71,8 @@ pub fn count_lines_at(
     Ok((count, at))
 }
 
-/// 起こしに要る値。宛先はホスト側の登録ファイル（sandbox から書けない）から、
-/// 既読の位置は補助記録（sandbox の中の指揮役が書く）から読む。
+/// 起こしに要る値。宛先はホスト側の登録ファイル（hatai が `--register` で書く）から、
+/// 既読の位置は補助記録（指揮役が書く）から読む。
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct PatrolInfo {
     /// いまの指揮役の T3 スレッド ID（ホスト側の登録ファイルの値）。空なら起こさない。
@@ -91,7 +91,7 @@ pub fn parse_conductor_file(text: &str) -> Option<String> {
 }
 
 /// `patrol-state.json` の中身から、既読の位置（`inbox_offset`）を読む。JSON として読めなければ Err。
-/// 補助記録は sandbox の中のエージェントも書けるので、宛先（`conductor_thread_id`）はここから読まない。
+/// 宛先は登録ファイルを正とするので、補助記録の `conductor_thread_id` は読まない。
 pub fn parse_patrol_state(text: &str) -> Result<PatrolInfo, String> {
     let v: Value = serde_json::from_str(text).map_err(|e| format!("patrol-state: {e}"))?;
     let obj = v
