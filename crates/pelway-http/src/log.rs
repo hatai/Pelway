@@ -163,6 +163,8 @@ pub enum Route {
     Approve,
     /// 「直す」（#332。承認カードの本文の改訂）。
     Revise,
+    /// 結果不明の確定（#1436）。
+    Outcome,
     /// 承認カードの読み取り（#332）。
     Card,
     /// 受け渡し（#89。Bot → Bot のタスク受け渡し）。
@@ -238,6 +240,12 @@ pub enum Code {
     IdempotencyKeyReused,
     /// 承認する人がカードの承認者ではなかった（#86。403）。
     NotDecider,
+    /// 結果不明の確定 (#1436): 操作者が人ではない。
+    NotHuman,
+    /// 結果不明の確定 (#1436): 違う結果で確定済み。
+    AlreadyConfirmed,
+    /// 結果不明の確定 (#1436): カードが結果不明ではない。
+    NotOutcomeUnknown,
     EmptyBody,
     TooLong,
     /// 受け渡し (#89): 依頼元がカードの現在の担当でない。
@@ -308,6 +316,9 @@ pub enum Event {
     },
     /// 承認カードの本文を直した（#332。本文と長さは出さない）。
     CardRevised { card: Pseudonym, actor: Pseudonym },
+    /// 結果不明の送信を確定した（#1436。この要求で新しく確定したときだけ出す。
+    /// 選んだ結果と根拠の文は出さない）。
+    OutcomeConfirmed { card: Pseudonym, actor: Pseudonym },
     /// 承認カードを読み取った（#332）。
     CardRead { card: Pseudonym, actor: Pseudonym },
     /// 承認した（この要求で新しい疑似送信が行われたときだけ出す）。

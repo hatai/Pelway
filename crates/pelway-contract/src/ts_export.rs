@@ -6,7 +6,8 @@ use std::path::Path;
 use ts_rs::{Config, ExportError, TS};
 
 use crate::approval::{
-    ApproveError, ApproveOutcome, ApproveRequest, CommentError, CommentSaved, SaveCommentRequest,
+    ApproveError, ApproveOutcome, ApproveRequest, CommentError, CommentSaved, ConfirmOutcomeError,
+    ConfirmOutcomeRequest, ConfirmOutcomeResponse, SaveCommentRequest,
 };
 use crate::decision::{
     CreateDecisionError, CreateDecisionRequest, DecideRequest, DecisionCard, DecisionError,
@@ -24,6 +25,9 @@ pub fn export_all(out_dir: &Path) -> Result<(), ExportError> {
     ApproveOutcome::export_all(&config)?;
     ApproveError::export_all(&config)?;
     CommentError::export_all(&config)?;
+    ConfirmOutcomeRequest::export_all(&config)?;
+    ConfirmOutcomeResponse::export_all(&config)?;
+    ConfirmOutcomeError::export_all(&config)?;
     CreateDecisionRequest::export_all(&config)?;
     DecideRequest::export_all(&config)?;
     DecisionCard::export_all(&config)?;

@@ -14,6 +14,11 @@
 //! 3. [`ApprovalLedger::abort_before_send`]：何も送らないまま中止するとき（送信前の失敗）だけ、
 //!    キーを解放してカードを「送信承認待ち」に戻す。
 //!
+//! 外部への送信では 2 の代わりに、[`ApprovalLedger::start_send`] で開始を記録してから
+//! 提供元へ要求を 1 回出し、[`ApprovalLedger::finish_send`] で結果を記録する。結果不明に
+//! なったカードは、承認者が [`ApprovalLedger::confirm_outcome`] で確定するまで止まる。
+//! 開始の後は [`SendTicket`] が残らないので、3 の中止はできない。
+//!
 //! [`ApprovalLedger::approve`] は 1→2 をまとめて行う。送信が成功して応答だけが失われた場合も、
 //! キーは「完了」で残るので、同じキーの再送は 2 回目の送信をしない。
 
@@ -21,8 +26,10 @@ use std::collections::HashMap;
 
 use crate::approval::{
     ApprovalCard, ApprovalPolicy, ApproveError, ApproveOutcome, ApproveRequest, CardComment,
-    CommentError, CommentSaved, CreateCardError, Decider, ReviseError, ReviseOutcome,
-    ReviseRequest, ReviseSnapshotError, SaveCommentRequest, parse_comment_body,
+    CommentError, CommentSaved, ConfirmOutcomeError, ConfirmOutcomeRequest, ConfirmOutcomeResponse,
+    ConfirmedResult, CreateCardError, Decider, OUTCOME_BASIS_MAX_CHARS, OutcomeConfirmation,
+    ReviseError, ReviseOutcome, ReviseRequest, ReviseSnapshotError, SaveCommentRequest,
+    SendAttempt, SendResult, parse_comment_body,
 };
 use crate::decision::{
     CreateDecisionError, CreateDecisionRequest, DecideRequest, DecisionCard, DecisionError,
@@ -33,8 +40,8 @@ use crate::handoff::{
     HandoffRefusalReason, HandoffRequest, MAX_HANDOFF_DEPTH,
 };
 use crate::ids::{
-    CardId, ChannelId, CommentId, DecisionId, HandoffId, IdempotencyKey, MemberId, SimulatedSendId,
-    WorkspaceId,
+    CardId, ChannelId, CommentId, DecisionId, HandoffId, IdempotencyKey, MemberId, OperationId,
+    SimulatedSendId, WorkspaceId,
 };
 use crate::member::MemberKind;
 use crate::snapshot::{ActionPayload, compute_snapshot_hash};
@@ -116,6 +123,15 @@ impl SendTicket {
     }
 }
 
+/// 開始を記録した送信。`Clone` できないので、結果を記録できるのは 1 回だけ。
+/// 結果を記録しないまま捨てると、カードは「送信中」のまま残る（再起動の後の扱いは #542）。
+#[derive(Debug)]
+#[must_use = "結果を finish_send で記録しないと、カードが送信中のまま残る"]
+pub struct StartedSend {
+    key: IdempotencyKey,
+    binding: ApprovalBinding,
+}
+
 /// [`ApprovalLedger::begin_approve`] の結果。
 #[derive(Debug)]
 pub enum BeginApproval {
@@ -130,6 +146,22 @@ fn replace_payload(card: &mut ApprovalCard, payload: ActionPayload) {
     card.snapshot_hash = compute_snapshot_hash(&payload);
     card.payload = payload;
     card.card_version += 1;
+}
+
+/// 確定の応答。遷移後の版と状態は、確定の記録だけで決まる（再送にも同じ値を返せる）。
+fn confirmed_response(
+    card_id: CardId,
+    confirmation: OutcomeConfirmation,
+) -> ConfirmOutcomeResponse {
+    ConfirmOutcomeResponse {
+        card_id,
+        card_version: confirmation.card_version + 1,
+        state: match confirmation.result {
+            ConfirmedResult::Sent => TaskState::SentAwaitingReply,
+            ConfirmedResult::NotSent => TaskState::AwaitingSendApproval,
+        },
+        confirmation,
+    }
 }
 
 /// 承認カードの台帳。
@@ -224,6 +256,7 @@ impl ApprovalLedger {
             deadline: new.deadline,
             comments: Vec::new(),
             simulated_send_id: None,
+            send_attempts: Vec::new(),
         };
         Ok(self.cards.entry(new.card_id).or_insert(card))
     }
@@ -478,7 +511,7 @@ impl ApprovalLedger {
             card_id: card.card_id.clone(),
             card_version: card.card_version,
             state: card.state,
-            simulated_send_id,
+            simulated_send_id: Some(simulated_send_id),
             recipient: card.payload.recipient.clone(),
             body: card.payload.body.clone(),
         };
@@ -490,6 +523,146 @@ impl ApprovalLedger {
             },
         );
         Ok(outcome)
+    }
+
+    /// 外部への送信の開始を記録する。提供元へ要求を出す前に呼ぶ。
+    ///
+    /// # Errors
+    /// 予約のカードが消えている場合（台帳の外から壊されない限り起きない）。
+    pub fn start_send(
+        &mut self,
+        ticket: SendTicket,
+        operation_id: OperationId,
+        now: TsMs,
+    ) -> Result<StartedSend, ApproveError> {
+        let SendTicket { key, binding } = ticket;
+        let card = self
+            .cards
+            .get_mut(&binding.card_id)
+            .ok_or(ApproveError::CardNotFound)?;
+        card.send_attempts.push(SendAttempt {
+            operation_id,
+            card_version_approved: binding.card_version,
+            snapshot_hash: binding.snapshot_hash.clone(),
+            payload: card.payload.clone(),
+            started_at: now,
+            result: None,
+            confirmation: None,
+        });
+        Ok(StartedSend { key, binding })
+    }
+
+    /// 外部への送信の結果を記録し、カードを次の状態へ移して版を上げる。応答が得られな
+    /// かったときも、呼び出し側が [`SendResult::Unknown`] で呼ぶ。
+    ///
+    /// 「送られていない」は送信承認待ちに戻る。版が上がるので、送り直すには新しい承認が要る。
+    ///
+    /// # Errors
+    /// 予約のカードが消えている場合（台帳の外から壊されない限り起きない）。
+    pub fn finish_send(
+        &mut self,
+        started: StartedSend,
+        result: SendResult,
+    ) -> Result<ApproveOutcome, ApproveError> {
+        let StartedSend { key, binding } = started;
+        let card = self
+            .cards
+            .get_mut(&binding.card_id)
+            .ok_or(ApproveError::CardNotFound)?;
+        card.state = match &result {
+            SendResult::Sent { .. } => TaskState::SentAwaitingReply,
+            SendResult::NotSent { .. } => TaskState::AwaitingSendApproval,
+            SendResult::Unknown { .. } => TaskState::OutcomeUnknown,
+        };
+        card.card_version += 1;
+        // 「送信中」のカードの送信は 1 つだけなので、最後の記録がこの送信のもの。
+        if let Some(attempt) = card.send_attempts.last_mut() {
+            attempt.result = Some(result);
+        }
+        let outcome = ApproveOutcome {
+            card_id: card.card_id.clone(),
+            card_version: card.card_version,
+            state: card.state,
+            simulated_send_id: None,
+            recipient: card.payload.recipient.clone(),
+            body: card.payload.body.clone(),
+        };
+        self.idempotency.insert(
+            key,
+            IdempotencyEntry {
+                binding,
+                state: IdempotencyState::Completed(outcome.clone()),
+            },
+        );
+        Ok(outcome)
+    }
+
+    /// 結果不明の送信を、承認者が確定する。送信はしない。
+    ///
+    /// 検査順：カードの存在 → 承認者か → 人か → 確定済みか → 状態 → 版 → 根拠の文。
+    /// 確定済みかを状態より先に見るのは、確定で状態が変わった後の再送にも最初の結果を
+    /// 返すため。再送かどうかは、見ていた版と選んだ結果で決める（根拠の文は比べない）。
+    ///
+    /// # Errors
+    /// [`ConfirmOutcomeError`] のいずれか。エラーのときはカードを変えない。
+    pub fn confirm_outcome(
+        &mut self,
+        req: ConfirmOutcomeRequest,
+        operator: &MemberId,
+        operator_kind: MemberKind,
+        now: TsMs,
+    ) -> Result<ConfirmOutcomeResponse, ConfirmOutcomeError> {
+        let card = self
+            .cards
+            .get_mut(&req.card_id)
+            .ok_or(ConfirmOutcomeError::CardNotFound)?;
+        if card.decider != *operator {
+            return Err(ConfirmOutcomeError::NotDecider);
+        }
+        if operator_kind != MemberKind::Human {
+            return Err(ConfirmOutcomeError::NotHuman);
+        }
+        if let Some(confirmed) = card
+            .send_attempts
+            .iter()
+            .filter_map(|a| a.confirmation.as_ref())
+            .find(|c| c.card_version == req.card_version)
+        {
+            if confirmed.result != req.result {
+                return Err(ConfirmOutcomeError::AlreadyConfirmed);
+            }
+            return Ok(confirmed_response(req.card_id, confirmed.clone()));
+        }
+        if card.state != TaskState::OutcomeUnknown {
+            return Err(ConfirmOutcomeError::NotOutcomeUnknown { state: card.state });
+        }
+        if card.card_version != req.card_version {
+            return Err(ConfirmOutcomeError::VersionConflict {
+                current_version: card.card_version,
+            });
+        }
+        if req.basis.trim().is_empty() {
+            return Err(ConfirmOutcomeError::EmptyBasis);
+        }
+        if req.basis.chars().count() > OUTCOME_BASIS_MAX_CHARS {
+            return Err(ConfirmOutcomeError::BasisTooLong {
+                max_chars: OUTCOME_BASIS_MAX_CHARS,
+            });
+        }
+        let confirmation = OutcomeConfirmation {
+            card_version: req.card_version,
+            result: req.result,
+            basis: req.basis,
+            confirmed_by: operator.clone(),
+            confirmed_at: now,
+        };
+        if let Some(attempt) = card.send_attempts.last_mut() {
+            attempt.confirmation = Some(confirmation.clone());
+        }
+        let response = confirmed_response(req.card_id, confirmation);
+        card.state = response.state;
+        card.card_version = response.card_version;
+        Ok(response)
     }
 
     /// 何も送らないまま中止する（送信前の失敗）。キーを解放し、カードを
@@ -1129,13 +1302,10 @@ mod tests {
             .unwrap();
         assert_eq!(out.state, TaskState::SentAwaitingReply);
         assert_eq!(out.card_version, 2);
-        assert_eq!(out.simulated_send_id.as_str(), "sim-00000001");
+        assert_eq!(out.simulated_send_id, Some("sim-00000001".into()));
         assert_eq!(ledger.send_log().len(), 1);
         let card = ledger.card(&"card-1".into()).unwrap();
-        assert_eq!(
-            card.simulated_send_id.as_ref(),
-            Some(&out.simulated_send_id)
-        );
+        assert_eq!(card.simulated_send_id, out.simulated_send_id);
         assert_eq!(ledger.send_log()[0].card_version_approved, 1);
         assert_eq!(
             ledger.idempotency_state(&key("a")),
@@ -1369,7 +1539,7 @@ mod tests {
             assert_eq!(ledger.approve(req.clone(), &decider()).unwrap(), first);
         }
         assert_eq!(ledger.send_log().len(), 1);
-        assert_eq!(first.simulated_send_id.as_str(), "sim-00000001");
+        assert_eq!(first.simulated_send_id, Some("sim-00000001".into()));
     }
 
     #[test]

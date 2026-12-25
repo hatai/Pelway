@@ -18,7 +18,7 @@ v0.7の技術選定を、既存のOSSと競合の構成と比べた調査です�
 | [Dependabot と actions.lock の更新挙動の調査](dependabot-actions-lock.md) | 開発環境（AI 開発チーム）の道具の調査で、v0.7 の技術選定には含めない。Dependabot が onboard 済み workflow の lockfile entry を同じ PR で更新すること、未 onboard の workflow と action を新たに onboard しないこと、reusable workflow の呼び出しが caller 側の lockfile で固定されないことを整理。人間が `gh actions-lock` を実行する条件の根拠 |
 | [Buildkite GitHub Actions Compatibility の調査](buildkite-gha-github-actions-compatibility.md) | 開発環境（AI 開発チーム）の道具の調査で、v0.7 の技術選定には含めない。Buildkite の compile-time expression、workflow レベルの concurrency に対する `github.run_id` の例外、未対応 trigger、schedule、cancellation、secret の扱いを整理。notify-grokbot の修正方式の根拠 |
 | [Pullfrog 影の運用の前提と評価セット](pullfrog-shadow-operations.md) | 開発環境（AI 開発チーム）の道具の調査で、v0.7 の技術選定には含めない。Pullfrog の再レビュー・文脈継続・指示の解釈元・GLM-5.4 指定・collaborator 限定・結果保持の前提確認と、影評価用の 30+5 PR セット。実行方法は評価専用コピー repo での console 手動トリガー |
-| [Cloudflare Email Service の送信](cloudflare-email-service.md) | D3 のメール送信（#1429）の提供元。REST API、失敗の分け方、結果不明の照合、宛先の制限、ドメインの準備を公式文書で確認。冪等キーの記載が無いため、応答の無い送信は再送せず人の確認へ回す |
+| [Cloudflare Email Service の送信](cloudflare-email-service.md) | デモのメール送信（#1429）の提供元。REST API、失敗の分け方、結果不明の照合、宛先の制限、ドメインの準備を公式文書で確認。冪等キーの記載が無いため、応答の無い送信は再送せず人の確認へ回す |
 
 測定報告（実機検証）:
 

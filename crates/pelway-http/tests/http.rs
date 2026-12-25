@@ -10,7 +10,8 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use pelway_contract::approval::{
-    ApproveRequest, Decider, approve_path, card_path, comments_path, revise_path,
+    ApproveRequest, Decider, SendResult, approve_path, card_path, comments_path, outcome_path,
+    revise_path,
 };
 use pelway_contract::ids::IdempotencyKey;
 use pelway_contract::ledger::{ApprovalLedger, BeginApproval, NewCard};
@@ -1509,4 +1510,87 @@ fn missing_card_and_missing_actor_are_rejected() {
     assert!(body.contains("card_not_found"), "{body}");
     let no_actor = card_path(&REVISE_CARD.into());
     assert_eq!(http(addr, "GET", &no_actor, &[], b"").0, 400);
+}
+
+// ---- 結果不明の確定（#1436） ----
+
+/// 承認して、結果が分からないまま終わった送信を台帳に作る。
+fn ledger_with_unknown_outcome() -> SharedLedger {
+    let shared = shared_ledger(&[REVISE_CARD]);
+    let mut ledger = shared.lock().expect("ledger lock");
+    let card = ledger.card(&REVISE_CARD.into()).expect("card");
+    let req = ApproveRequest {
+        card_id: REVISE_CARD.into(),
+        card_version: card.card_version,
+        snapshot_hash: card.snapshot_hash.clone(),
+        idempotency_key: IdempotencyKey::new("unknown-outcome-000001").expect("key"),
+    };
+    let Ok(BeginApproval::Reserved(ticket)) = ledger.begin_approve(&req, &"m-human-http".into())
+    else {
+        panic!("予約できるはず");
+    };
+    let started = ledger
+        .start_send(ticket, "op-http-1".into(), 1)
+        .expect("started");
+    let result = SendResult::Unknown {
+        reason: "no_response".to_owned(),
+    };
+    let _ = ledger.finish_send(started, result).expect("finished");
+    drop(ledger);
+    shared
+}
+
+fn post_outcome(addr: SocketAddr, member: &str, result: &str) -> (u16, Value) {
+    let body = json!({
+        "card_id": REVISE_CARD,
+        "card_version": 2,
+        "result": result,
+        "basis": "受信者に確かめた",
+    });
+    let path = outcome_path(&REVISE_CARD.into());
+    post_json_as(addr, &path, &body.to_string(), member, true)
+}
+
+#[test]
+fn repeated_outcome_confirmation_changes_the_card_once() {
+    let addr = spawn_server(ledger_with_unknown_outcome());
+    assert_eq!(read_card(addr)["state"], "outcome_unknown");
+    let (status, error) = post_outcome(addr, "m-other", "not_sent");
+    assert_eq!((status, &error["code"]), (403, &json!("not_decider")));
+
+    let (status, first) = post_outcome(addr, "m-human-http", "not_sent");
+    assert_eq!(status, 200, "{first}");
+    assert_eq!(first["state"], "awaiting_send_approval");
+    assert_eq!(first["card_version"], 3);
+    let confirmed = read_card(addr);
+    assert_eq!(
+        confirmed["send_attempts"][0]["confirmation"],
+        first["confirmation"]
+    );
+
+    assert_eq!(post_outcome(addr, "m-human-http", "not_sent"), (200, first));
+    let (status, error) = post_outcome(addr, "m-human-http", "sent");
+    assert_eq!((status, &error["code"]), (409, &json!("already_confirmed")));
+    assert_eq!(read_card(addr), confirmed);
+}
+
+#[test]
+fn outcome_confirmation_rejects_bots_and_mismatched_cards() {
+    let addr = spawn_server(ledger_with_unknown_outcome());
+    let post = |path_card: &str, kind: &str| {
+        let body =
+            json!({"card_id": REVISE_CARD, "card_version": 2, "result": "sent", "basis": "x"});
+        let headers = [
+            ("Content-Type", "application/json"),
+            ("x-pelway-member-id", "m-human-http"),
+            ("x-pelway-member-kind", kind),
+        ];
+        let path = outcome_path(&path_card.into());
+        let (status, body) = http(addr, "POST", &path, &headers, body.to_string().as_bytes());
+        let body: Value = serde_json::from_str(&body).expect("json");
+        (status, body["code"].clone())
+    };
+    assert_eq!(post(REVISE_CARD, "bot"), (403, json!("not_human")));
+    assert_eq!(post("card-x", "human"), (422, json!("card_id_mismatch")));
+    assert_eq!(read_card(addr)["state"], "outcome_unknown");
 }

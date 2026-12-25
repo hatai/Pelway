@@ -21,7 +21,7 @@ check_tree() {
 check_tree "without ts-rs" absent -p pelway-contract --locked
 check_tree "with ts-rs" present -p pelway-contract --features ts-rs --locked
 
-expected_text="ApproveError.ts ApproveOutcome.ts ApproveRequest.ts CommentError.ts CommentSaved.ts CreateDecisionError.ts CreateDecisionRequest.ts DecideRequest.ts DecisionCard.ts DecisionError.ts DecisionListItem.ts DecisionOption.ts DecisionOutcome.ts SaveCommentRequest.ts TaskState.ts ids.ts"
+expected_text="ApproveError.ts ApproveOutcome.ts ApproveRequest.ts CommentError.ts CommentSaved.ts ConfirmOutcomeError.ts ConfirmOutcomeRequest.ts ConfirmOutcomeResponse.ts ConfirmedResult.ts CreateDecisionError.ts CreateDecisionRequest.ts DecideRequest.ts DecisionCard.ts DecisionError.ts DecisionListItem.ts DecisionOption.ts DecisionOutcome.ts OutcomeConfirmation.ts SaveCommentRequest.ts TaskState.ts ids.ts"
 read -r -a expected_files <<<"$expected_text"
 generated_dir="client/packages/contracts/src/generated"
 for file in "${expected_files[@]}"; do

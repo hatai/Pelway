@@ -9,6 +9,8 @@
 //!   #332 で「直す」（[`REVISE_PATH`](pelway_contract::approval::REVISE_PATH)）と
 //!   カードの読み取り（[`CARD_PATH`](pelway_contract::approval::CARD_PATH)。`GET`、
 //!   actor はクエリで必須）を足した。
+//!   #1436 で結果不明の確定（[`OUTCOME_PATH`](pelway_contract::approval::OUTCOME_PATH)）を
+//!   足した。確定できるのはカードの承認者で、`x-pelway-member-kind` が `human` のときだけ。
 //!   判定は [`match_path`] でテンプレート定数と照合し、経路を書き写さない（Issue #91）。
 //! - QA-GDPR-02 で加えた **仮の経路**（根拠記録・利用方針の作成・読取・撤回。
 //!   12 §3.2 の論理保存単位に対応する仮の名前で、確定 DDL ではない）:
@@ -90,7 +92,10 @@ use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::time::SystemTime;
 
-use pelway_contract::approval::{ApproveRequest, ReviseError, ReviseRequest, SaveCommentRequest};
+use pelway_contract::approval::{
+    ApproveRequest, ConfirmOutcomeError, ConfirmOutcomeRequest, ReviseError, ReviseRequest,
+    SaveCommentRequest,
+};
 use pelway_contract::decision::{
     CreateDecisionError, CreateDecisionRequest, DecideRequest, DecisionError,
 };
@@ -1216,6 +1221,8 @@ fn route_inner(
         params.first().map(|&card| (card, log::Route::Approve))
     } else if let Some(params) = match_path(pelway_contract::approval::REVISE_PATH, &segments) {
         params.first().map(|&card| (card, log::Route::Revise))
+    } else if let Some(params) = match_path(pelway_contract::approval::OUTCOME_PATH, &segments) {
+        params.first().map(|&card| (card, log::Route::Outcome))
     } else if let Some(params) = match_path(pelway_contract::approval::CARD_PATH, &segments) {
         params.first().map(|&card| (card, log::Route::Card))
     } else if let Some(params) = match_path(pelway_contract::handoff::HANDOFFS_PATH, &segments) {
@@ -1234,6 +1241,7 @@ fn route_inner(
             (log::Route::Comments, "POST") => handle_comments(req, card, ledger, logger),
             (log::Route::Approve, "POST") => handle_approve(req, card, ledger, logger),
             (log::Route::Revise, "POST") => handle_revise(req, card, ledger, logger),
+            (log::Route::Outcome, "POST") => handle_confirm_outcome(req, card, ledger, logger),
             (log::Route::Card, "GET") => handle_get_card(req, card, ledger, logger),
             (log::Route::Handoffs, "POST") => handle_handoffs(req, card, ledger, logger),
             _ => Response::error(
@@ -1441,6 +1449,22 @@ fn revise_error_code(e: &ReviseError) -> log::Code {
     }
 }
 
+/// 契約の確定エラー → 拒否ログの結果コード（#1436）。
+fn confirm_outcome_error_code(e: &ConfirmOutcomeError) -> log::Code {
+    use ConfirmOutcomeError as E;
+    match e {
+        E::CardNotFound => log::Code::CardNotFound,
+        E::CardIdMismatch => log::Code::CardIdMismatch,
+        E::NotDecider => log::Code::NotDecider,
+        E::NotHuman => log::Code::NotHuman,
+        E::AlreadyConfirmed => log::Code::AlreadyConfirmed,
+        E::NotOutcomeUnknown { .. } => log::Code::NotOutcomeUnknown,
+        E::VersionConflict { .. } => log::Code::VersionConflict,
+        E::EmptyBasis => log::Code::EmptyBody,
+        E::BasisTooLong { .. } => log::Code::TooLong,
+    }
+}
+
 /// 契約の受け渡しエラー → 拒否ログの結果コード（#89）。
 fn handoff_error_code(e: &pelway_contract::handoff::HandoffError) -> log::Code {
     use pelway_contract::handoff::HandoffError as E;
@@ -1562,14 +1586,15 @@ fn handle_approve(
                 Ok(outcome) => {
                     if ledger.send_log().len() > sends_before {
                         let card_pid = logger.id(outcome.card_id.as_str());
-                        let send_pid = logger.id(outcome.simulated_send_id.as_str());
                         logger.emit(log::Event::Approved {
                             card: card_pid.clone(),
                         });
-                        logger.emit(log::Event::SimulatedSend {
-                            card: card_pid,
-                            send: send_pid,
-                        });
+                        if let Some(send) = &outcome.simulated_send_id {
+                            logger.emit(log::Event::SimulatedSend {
+                                card: card_pid,
+                                send: logger.id(send.as_str()),
+                            });
+                        }
                     }
                     Response::json(200, &outcome)
                 }
@@ -1618,6 +1643,47 @@ fn handle_revise(
             Response::json(200, &outcome)
         }
         Err(e) => Response::error(e.http_status(), &e, revise_error_code(&e)),
+    }
+}
+
+/// 結果不明の確定（#1436）: `POST /v1/approvals/{card_id}/outcome`。身元・種類・版・
+/// 状態の検査と、同じ確定の再送の扱いは台帳が行う。
+fn handle_confirm_outcome(
+    req: &Request,
+    path_card: &str,
+    ledger: &SharedLedger,
+    logger: &log::Logger,
+) -> Response {
+    let Some(member_id) = header(req, MEMBER_ID_HEADER).filter(|v| !v.is_empty()) else {
+        return bad_request();
+    };
+    let Some(kind) = header(req, MEMBER_KIND_HEADER).and_then(MemberKind::parse) else {
+        return bad_request();
+    };
+    let Ok(confirm_req) = serde_json::from_slice::<ConfirmOutcomeRequest>(&req.body) else {
+        return bad_request();
+    };
+    if confirm_req.card_id.as_str() != path_card {
+        let e = ConfirmOutcomeError::CardIdMismatch;
+        return Response::error(e.http_status(), &e, confirm_outcome_error_code(&e));
+    }
+    let Ok(mut ledger) = ledger.lock() else {
+        return internal_error();
+    };
+    let version = |l: &ApprovalLedger| l.card(&CardId::from(path_card)).map(|c| c.card_version);
+    let before = version(&ledger);
+    match ledger.confirm_outcome(confirm_req, &MemberId::from(member_id), kind, now_ms()) {
+        Ok(response) => {
+            // 再送では版が動かない。
+            if version(&ledger) != before {
+                logger.emit(log::Event::OutcomeConfirmed {
+                    card: logger.id(path_card),
+                    actor: logger.id(member_id),
+                });
+            }
+            Response::json(200, &response)
+        }
+        Err(e) => Response::error(e.http_status(), &e, confirm_outcome_error_code(&e)),
     }
 }
 

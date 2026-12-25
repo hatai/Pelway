@@ -103,6 +103,11 @@ string_id!(
     SimulatedSendId
 );
 string_id!(
+    /// 外部への送信 1 回の ID。提供元へ渡し、人が提供元の記録と照合するときに使う。
+    /// 送信ごとに違う値を、呼び出し側が付ける。
+    OperationId
+);
+string_id!(
     /// 受け渡し記録 ID（サーバー採番）。#89 の Bot → Bot 受け渡し 1 件につき 1 つ。
     HandoffId
 );
