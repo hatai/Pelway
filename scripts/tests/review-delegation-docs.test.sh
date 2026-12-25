@@ -24,6 +24,7 @@ check review_pr_core .agents/skills/review-pr/SKILL.md \
   '### 3. 指摘を 3 つに分ける' \
   '## 確かめたこと' \
   '<!-- ai-review round=<1 か 2> fix=<件数> issue=<件数> skip=<件数> -->' \
+  '.author_association == "COLLABORATOR"' \
   '`out-of-scope:`'
 
 check pr_watch_reviewer_row .agents/skills/pr-watch/SKILL.md \

@@ -35,7 +35,7 @@ EOF
 
 ## Issue を手放す
 
-手放すとき（止まる、または作業をやめる）は、`agent:working` を外し、解放コメントを書く。Draft PR を出して終わりの報告（手順 10）をした後は手放さない。`agent:working` はマージの後に指揮役が外す。
+手放すとき（止まる、または作業をやめる）は、`agent:working` を外し、解放コメントを書く。Draft PR を出して終わりの報告（手順 10）をした後は手放さない。`agent:working` はマージの後に外す（手順 9 の「マージする」）。
 
 ```bash
 gh issue edit <N> --remove-label agent:working
