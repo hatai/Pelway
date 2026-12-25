@@ -6,9 +6,10 @@
 //!   `pelway-http` のサーバー入口が拒否する。
 //! - 保存部は起動ごとに [`DataStore::new_demo_seeded_with_basis`] から作る。既定では
 //!   メモリだけの状態で、プロセスを止めると初期状態へ戻る。
-//! - `PELWAY_DEMO_DATABASE_URL` に PostgreSQL の接続先を渡すと、チャンネルと発言を
-//!   そこへ保存し、次の起動で読み戻す。接続できなければ、メモリだけには切り替えず
-//!   起動に失敗する。判断待ち・承認・runner のタスクは保存しない（#542）。
+//! - `PELWAY_DEMO_DATABASE_URL` に PostgreSQL の接続先を渡すと、チャンネル・発言・
+//!   承認カード（送信の記録を含む）をそこへ保存し、次の起動で読み戻す。接続できなければ、
+//!   メモリだけには切り替えず起動に失敗する。判断待ち・runner のタスク・引き継ぎの
+//!   記録は保存しない（#542）。
 //! - LLM 接続設定は [`DemoLlmConfig::from_env`]。キーが無い、または使えない形のときは
 //!   台本モード（[`ScriptGateway`]）で起動し、実提供元には接続しない。
 //! - 待ち受けを始めたら標準出力に 1 行だけ出す:
@@ -35,7 +36,7 @@ use pelway_runner::{Runner, RunnerConfig};
 const DECIDER: &str = "m-yamamoto";
 /// 待ち受けアドレスを差し替える環境変数。
 const BIND_ADDR_ENV: &str = "PELWAY_DEMO_BIND_ADDR";
-/// チャンネルと発言を保存する PostgreSQL の接続先を渡す環境変数。
+/// 保存先の PostgreSQL の接続先を渡す環境変数。
 const DATABASE_URL_ENV: &str = "PELWAY_DEMO_DATABASE_URL";
 
 fn now_ms() -> u64 {
@@ -66,9 +67,12 @@ fn bind_addr_from_env() -> Result<SocketAddr, String> {
         .map_err(|_| format!("{BIND_ADDR_ENV} は host:port 形式で指定してください: {text}"))
 }
 
-/// 環境変数に接続先があれば、保存部にデータベースを付ける。付けたかどうかを返す。
+/// 環境変数に接続先があれば、保存部と台帳にデータベースを付ける。付けたかどうかを返す。
 /// 接続先にはパスワードが入りうるので、エラーに値を出さない。
-fn attach_database_from_env(store: &mut DataStore) -> Result<bool, String> {
+fn attach_database_from_env(
+    store: &mut DataStore,
+    ledger: &mut ApprovalLedger,
+) -> Result<bool, String> {
     let url = match std::env::var(DATABASE_URL_ENV) {
         Ok(value) => value,
         Err(std::env::VarError::NotPresent) => return Ok(false),
@@ -80,7 +84,15 @@ fn attach_database_from_env(store: &mut DataStore) -> Result<bool, String> {
         return Err(format!("{DATABASE_URL_ENV} が空です"));
     }
     ChatDb::connect(&url)
-        .and_then(|db| store.attach_persistence(Box::new(db)))
+        .and_then(|db| {
+            store.attach_persistence(Box::new(db.clone()))?;
+            let workspaces: Vec<_> = store
+                .workspaces()
+                .iter()
+                .map(|w| w.workspace_id.clone())
+                .collect();
+            ledger.attach_persistence(Box::new(db), &workspaces)
+        })
         .map_err(|err| format!("{DATABASE_URL_ENV} の接続先を使えません: {err}"))?;
     Ok(true)
 }
@@ -101,7 +113,8 @@ fn main() {
         "live"
     };
     let mut store = DataStore::new_demo_seeded_with_basis(now_ms(), config.llm_basis);
-    let store_mode = match attach_database_from_env(&mut store) {
+    let mut ledger = ApprovalLedger::new();
+    let store_mode = match attach_database_from_env(&mut store, &mut ledger) {
         Ok(true) => {
             // 保存の失敗は HTTP では 500 としか返らないので、理由を stderr に出す。
             let _ = init_local_tracing();
@@ -111,7 +124,7 @@ fn main() {
         Err(message) => fail(&message),
     };
     let store: SharedDataStore = Arc::new(Mutex::new(store));
-    let ledger: SharedLedger = Arc::new(Mutex::new(ApprovalLedger::new()));
+    let ledger: SharedLedger = Arc::new(Mutex::new(ledger));
     let runner = Arc::new(Runner::new(
         RunnerConfig {
             bot_member_id: MemberId::from(DEMO_HAL_MEMBER_ID),

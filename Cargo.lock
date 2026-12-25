@@ -5085,6 +5085,7 @@ version = "0.0.0"
 dependencies = [
  "pelway-audit-checkpoint",
  "pelway-contract",
+ "serde_json",
  "sha2 0.11.3",
  "sqlx",
  "tokio",

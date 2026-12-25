@@ -10,9 +10,14 @@ use std::process::{Child, Command, Stdio};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-use pelway_contract::ids::{ChannelId, WorkspaceId};
+use pelway_contract::approval::{Decider, approve_path, card_path, comments_path, revise_path};
+use pelway_contract::ids::{CardId, ChannelId, WorkspaceId};
+use pelway_contract::ledger::{ApprovalLedger, NewCard};
 use pelway_contract::message::{channel_messages_path, channel_path, channels_path};
+use pelway_contract::snapshot::ActionPayload;
 use pelway_contract::store::{DEMO_CHANNEL_ID, DEMO_WORKSPACE_ID};
+use pelway_contract::task::ActionKind;
+use pelway_db::chat::ChatDb;
 use serde_json::{Value, json};
 
 /// 既定の固定ポートを使うテスト同士が同時に起動しないようにする。
@@ -365,6 +370,90 @@ fn restart_keeps_channels_and_messages_with_database() {
     assert_eq!(status, 200, "{next}");
     let seq = |text: &str| serde_json::from_str::<Value>(text).expect("json")["seq"].as_u64();
     assert_eq!(seq(&next), seq(&posted).map(|n| n + 1));
+    drop(server);
+    rt.block_on(db.dispose());
+}
+
+// #1481: 承認カードが、直した本文・コメント・承認の結果ごと再起動の後も残る。
+#[test]
+fn restart_keeps_approval_card_with_database() {
+    let rt = tokio::runtime::Runtime::new().expect("runtime");
+    let Some(db) = rt.block_on(common::TestDb::new()) else {
+        eprintln!("skip: PELWAY_DATABASE_URL が未設定（PostgreSQL が必要）");
+        return;
+    };
+    let spawn = || {
+        let mut cmd = demo_server_command();
+        cmd.env("PELWAY_DEMO_DATABASE_URL", db.url());
+        spawn_command(cmd, Some("127.0.0.1:0"))
+    };
+    let id = CardId::from("card-restart");
+    let read = |addr| {
+        let (status, card) = get_json(addr, &card_path(&id), "m-yamamoto");
+        assert_eq!(status, 200, "{card}");
+        card
+    };
+    let post = |addr, path: &str, body: Value| {
+        let headers = [
+            ("x-pelway-member-id", "m-yamamoto"),
+            ("x-pelway-member-kind", "human"),
+        ];
+        let (status, text) = http(addr, "POST", path, &headers, body.to_string().as_bytes());
+        assert_eq!(status, 200, "{text}");
+    };
+
+    // 最初の起動で workspace が保存される。カードは、同じ保存先を付けた台帳で作る。
+    drop(spawn());
+    let mut ledger = ApprovalLedger::new();
+    ledger
+        .attach_persistence(Box::new(ChatDb::connect(&db.url()).expect("connect")), &[])
+        .expect("attach");
+    ledger
+        .create_card(NewCard {
+            workspace_id: DEMO_WORKSPACE_ID.into(),
+            channel_id: DEMO_CHANNEL_ID.into(),
+            card_id: id.clone(),
+            payload: ActionPayload {
+                action_kind: ActionKind::CustomerSend,
+                recipient: "customer@example.invalid".to_owned(),
+                body: "合成データの本文".to_owned(),
+                attachments: Vec::new(),
+                account: "acct-1".to_owned(),
+                scope: Vec::new(),
+                reference_version: None,
+                integration_version: None,
+                subject: Some("件名".to_owned()),
+            },
+            requester: "m-tanaka".into(),
+            decider: Decider::Member("m-yamamoto".into()),
+            deadline: None,
+        })
+        .expect("new card");
+    drop(ledger);
+
+    let server = spawn();
+    let revise = json!({"card_id": id, "card_version": 1, "body": "直した本文"});
+    post(server.addr, &revise_path(&id), revise);
+    let comment = json!({"card_id": id, "body": "確認しました"});
+    post(server.addr, &comments_path(&id), comment);
+    let edited = read(server.addr);
+    drop(server);
+
+    let server = spawn();
+    assert_eq!(read(server.addr), edited, "再起動の前と同じカードが返る");
+    let approve = json!({
+        "card_id": id,
+        "card_version": edited["card_version"],
+        "snapshot_hash": edited["snapshot_hash"],
+        "idempotency_key": "restart-approve-0001",
+    });
+    post(server.addr, &approve_path(&id), approve);
+    let sent = read(server.addr);
+    assert_eq!(sent["state"], "sent_awaiting_reply");
+    drop(server);
+
+    let server = spawn();
+    assert_eq!(read(server.addr), sent);
     drop(server);
     rt.block_on(db.dispose());
 }

@@ -29,6 +29,7 @@
 #![forbid(unsafe_code)]
 
 pub mod admin;
+mod approval;
 pub mod chat;
 
 use pelway_contract::ids::WorkspaceId;

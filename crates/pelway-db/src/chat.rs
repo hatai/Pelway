@@ -4,6 +4,7 @@
 //! [`begin_workspace_tx`] だけを通るので、RLS の適用を受ける。
 
 use std::str::FromStr;
+use std::sync::Arc;
 use std::time::Duration;
 
 use pelway_contract::ids::{ChannelId, ClientMsgId, MemberId, MessageId, WorkspaceId};
@@ -18,7 +19,7 @@ use tokio::runtime::{Builder, Runtime};
 
 use crate::{MIGRATOR, app_pool_options, begin_workspace_tx};
 
-/// 読み書き 1 回の上限。呼び出し側は保存部のロックを持ったまま待つ。
+/// 読み書き 1 回の上限。呼び出し側は保存部か台帳のロックを持ったまま待つ。
 const OPERATION_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// 時刻の列（TIMESTAMPTZ）を、契約型の UNIX ミリ秒で読む式。
@@ -28,14 +29,14 @@ macro_rules! created_ms {
     };
 }
 
-/// チャンネルと発言の保存先。
+/// チャンネルと発言の保存先。承認カードの保存先も兼ねる（[`crate::approval`]）。
 ///
-/// 同期の [`ChatPersistence`] を満たすため、専用のランタイムの上で待つ。
+/// 同期の口を満たすため、専用のランタイムの上で待つ。
 /// 非同期タスクの中から直接呼ぶと panic する（`spawn_blocking` の中なら呼べる）。
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct ChatDb {
-    runtime: Runtime,
-    pool: PgPool,
+    runtime: Arc<Runtime>,
+    pub(crate) pool: PgPool,
 }
 
 impl ChatDb {
@@ -55,21 +56,30 @@ impl ChatDb {
             MIGRATOR.run(&mut owner).await.map_err(failed)?;
             owner.close().await.map_err(failed)?;
             Ok(app_pool_options()
-                .max_connections(1)
+                .max_connections(2)
                 .connect_lazy_with(options))
         })?;
-        Ok(Self { runtime, pool })
+        Ok(Self {
+            runtime: Arc::new(runtime),
+            pool,
+        })
+    }
+
+    pub(crate) fn run<T>(
+        &self,
+        operation: impl Future<Output = sqlx::Result<T>>,
+    ) -> Result<T, PersistError> {
+        self.runtime.block_on(with_timeout(operation))
     }
 }
 
 impl ChatPersistence for ChatDb {
     fn load(&self, workspace_id: &WorkspaceId) -> Result<Option<SavedChat>, PersistError> {
-        self.runtime
-            .block_on(with_timeout(load(&self.pool, workspace_id)))
+        self.run(load(&self.pool, workspace_id))
     }
 
     fn save(&self, chat: &SavedChat) -> Result<(), PersistError> {
-        self.runtime.block_on(with_timeout(save(&self.pool, chat)))
+        self.run(save(&self.pool, chat))
     }
 }
 
@@ -88,7 +98,7 @@ async fn with_timeout<T>(
 }
 
 /// 契約型に写せない値。
-fn invalid(column: &'static str) -> sqlx::Error {
+pub(crate) fn invalid(column: &'static str) -> sqlx::Error {
     sqlx::Error::Decode(format!("{column} is missing or out of range").into())
 }
 
