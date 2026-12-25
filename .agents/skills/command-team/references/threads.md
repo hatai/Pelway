@@ -20,7 +20,7 @@ skill `command-team` の「決まり」「スレッド名」「人間あての�
   Assigned: role=review agent=<codex|claude|devin> model=<モデル名> effort=<effort>
   ```
 
-  このレビュー指示を使うのは、指揮役が自らレビュースレッドを立てるとき（指揮役自身の PR・調査の報告の PR・fleet 外の作成者の PR・外部投入）だけ。通常の実装担当の PR には使わない（実装担当が自分で頼む。skill `implement-issue` の `references/review.md`）。調査スレッドを立てる指示の形は `docs/agents/command-team-details.md` の「調査（入口B）」。
+  このレビュー指示を使うのは、指揮役が自らレビュースレッドを立てるとき（指揮役自身の PR・調査の報告の PR・依存更新の bot の PR・fleet 外の作成者の PR・外部投入）だけ。通常の実装担当の PR には使わない（実装担当が自分で頼む。skill `implement-issue` の `references/review.md`）。調査スレッドを立てる指示の形は `docs/agents/command-team-details.md` の「調査（入口B）」。
 
   実装担当はこの値を PR 本文の `Implementer:` の行に、レビュー担当はレビューのコメントに、調査担当と棚卸し担当は報告の PR 本文の `Implementer:` の行に写す。
 

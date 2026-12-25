@@ -89,7 +89,7 @@ PR ごとに軽・標準・重のどれか 1 つに決め、実装者メモを�
 
 ### レビュー担当と effort
 
-レビューは PR の作成者が頼む。指揮役が頼むのは、指揮役が自分で作った PR、調査の報告の PR、認可条件を通った fleet 外の作成者の PR だけである。担当・モデル・effort は `references/review.md` で決める。回数・担当の数・指摘の分類は `AGENTS.md`「Agent workflow」が正本で、手順は skill `review-pr` にある。
+レビューは PR の作成者が頼む。指揮役が頼むのは、指揮役が自分で作った PR、調査の報告の PR、依存更新の bot（Dependabot・Renovate）の PR、認可条件を通った fleet 外の作成者の PR だけである。担当・モデル・effort は `references/review.md` で決める。回数・担当の数・指摘の分類は `AGENTS.md`「Agent workflow」が正本で、手順は skill `review-pr` にある。
 
 ### レビューのラウンド
 
@@ -117,7 +117,7 @@ hatai へのレビュー依頼と、hatai が PR に書いた指摘の伝達は�
 
 ### マージ
 
-マージは Trunk Merge Queue が行う。投入するのは PR の作成者か、作成者が任せたエージェントで、指揮役は自分の PR と任された PR だけを投入する。条件は、今の head で `mise run verify` と `pr-size` が通り、レビューの指摘の扱いが済んでいることだけである。変更したパスやレビューの回数を理由に、hatai のマージを待たない。`references/merge.md` に従う。
+マージは Trunk Merge Queue が行う。投入するのは PR の作成者か、作成者が任せたエージェントで、指揮役が投入する PR は `references/merge.md` の「だれが投入するか」の一覧で決める。条件は、今の head で `mise run verify` と `pr-size` が通り、レビューの指摘の扱いが済んでいることだけである。変更したパスやレビューの回数を理由に、hatai のマージを待たない。`references/merge.md` に従う。
 
 ### PR を分割するとき
 

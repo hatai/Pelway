@@ -11,6 +11,7 @@ skill `command-team` の「PR Steward」「マージ」「PR を分割すると�
 - 指揮役が自分で作った PR
 - 作成者が指揮役に任せた PR（実装スレッドの `state: waiting-conductor` を含む）
 - 指揮役がレビューを頼んだ調査の報告の PR
+- 作成者が依存更新の bot（Dependabot・Renovate）の PR。作成者としての対応（レビューを頼む、指摘を扱う、投入する）を指揮役が行う。更新の種類ごとの扱いは「ほかの PR 操作」が指す節に従う
 
 投入の前に、今の head について次の 2 つを確かめる。変更したパス、レビューの回数、bot の Approve の有無は見ない。
 

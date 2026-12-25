@@ -18,7 +18,7 @@ main の版の `.agents/skills/review-pr/high-risk-triggers --tier` に変更フ
 
 ## レビューの委託
 
-レビューは PR の作成者が頼む（skill `implement-issue` の `references/review.md`）。指揮役が頼むのは、指揮役が自分で作った PR、調査の報告の PR、認可条件を通った fleet 外の作成者の PR だけで、runbook の「レビューを始める」で立てる。頼み方と、結果が返らないときの扱いも、作成者の手順と同じである。
+レビューは PR の作成者が頼む（skill `implement-issue` の `references/review.md`）。指揮役が頼むのは、指揮役が自分で作った PR、調査の報告の PR、依存更新の bot（Dependabot・Renovate）の PR、認可条件を通った fleet 外の作成者の PR だけで、runbook の「レビューを始める」で立てる。頼み方と、結果が返らないときの扱いも、作成者の手順と同じである。
 
 ### 担当
 
