@@ -643,7 +643,7 @@ Claude が使えない間のレビュー運用の例外。Codex の承認だけ�
 | `inbox_offset` | 受信箱 `conductor-inbox.jsonl` の既読の位置（行番号）。agent-watch は、前回の起こしの後にこの値が進んでいなければ、次の起こしを送らない（Issue #555）。受信箱が agent-watch の追記以外で変わった（切り詰め・置き換え）ときは、起こした後にこの値が書き直されるまで、前回の起こしの基準を使わず（重ねての起こしは最短間隔だけで絞る）、既読による起こしの取り消しもしない（Issue #839）。受信箱を切り詰め・置き換えるときは、先に実行中の巡回が `inbox_offset` を書き戻し終えるのを待ち、受信箱とこの値の両方を直し終えるまで次の巡回を始めない（実行中の巡回が、置き換えの後に古い受信箱での位置を書き戻すと、残した知らせが飛ばされるため）。切り詰め・置き換えたら、その直後（agent-watch が次に追記する前）に、この値を、いまの受信箱の先頭から既読と確かめられた連続する行の末尾に書き直す（未読の行が残っていれば、その手前まで）。どこまで既読か分からなければ 0 にして先頭から読み直す。値を小さくするときは、下の `--allow-offset-regression` の手順に従う。起こしの宛先はこの記録には置かない（sandbox から書けるため。`pelway-agent-watch --register`） |
 | `pending_thread_sends` | send 不通で未配送のままのスレッド指示の一覧。要素は `to`（宛先のスレッド）・`what`（指示の種類）・`since`（送れなくなった時刻。オフセット付きの ISO 8601） |
 | `conductor_thread_id` | 現指揮役のスレッド ID。引き継ぎ・交代・回復・初回登録で指揮役が書き込み手順の `--claim-conductor` で自分の値にする（この項目は `--claim-conductor` でだけ変わり、通常の patch での変更・削除・無効化は拒否される）。一致しないスレッドからの書き込みは適用されず `anomalies` に記録される（記録の保存が上限を超えるときは記録されない。Issue #671） |
-| `anomalies` | 書き込み手順が記録した異常の一覧（`conductor-mismatch`・`conductor-id-change-refused`・`offset-regression`・`offset-regression-refused`・`invalid-offset`・`numbered-key-refused`・`state-unreadable`・`state-untrusted`・`owner-unverifiable`・`offset-unverifiable`。直近 100 件まで）。巡回は新しい項目を見つけたら巡回記録に残す。`anomalies` は書き込み手順だけが書く項目で、patch からの追記・消去は受け付けない |
+| `anomalies` | 書き込み手順が記録した異常の一覧（`conductor-mismatch`・`conductor-id-change-refused`・`offset-regression`・`offset-regression-refused`・`invalid-offset`・`numbered-key-refused`・`items-key-refused`・`state-unreadable`・`state-untrusted`・`owner-unverifiable`・`offset-unverifiable`。直近 100 件まで）。巡回は新しい項目を見つけたら巡回記録に残す。`anomalies` は書き込み手順だけが書く項目で、patch からの追記・消去は受け付けない |
 | `needs_conductor_claim` | 状態ファイルが読めなかった・正規パスが信頼できる通常ファイルでなかった場合の回復途中の印。書き込み手順が立て、`--claim-conductor` の回復書き込みだけが下ろす（patch からの操作は受け付けない）。立っている間は `--claim-conductor` 以外の `--writer-thread` の書き込みと、オフセットを書く書き込みが拒否される（`--allow-offset-regression` を付けた、スレッド ID を名乗らない書き手のオフセットの書き込みは適用される。比較元が無いときは初期値がそのまま保存され、現行の整数より小さい値に変わるときだけ巻き戻しの記録が付く） |
 | `thread_contacts` | スレッド連絡の帳簿。スレッド ID をキーに、最終接触時刻と次の連絡予定を持つ（下の「スレッド連絡の帳簿（`thread_contacts`）」。Issue #670） |
 
@@ -662,7 +662,7 @@ Claude が使えない間のレビュー運用の例外。Codex の承認だけ�
 
 ### 書き込み手順
 
-`patrol-state.json` への書き込みはすべて、共通の書き込み手順 `scripts/patrol-state-update` にだけ出す。指揮役スレッドの巡回でのオフセットの書き戻し・`scheduled_task_id` の記録も、巡回スクリプト `conductor-watch.sh` の `subjects` の書き戻しも、この手順を通る（`items` の記録先は `patrol-items.json` で、`patrol-state.json` の `items` に触れるのは旧キーの整理（消去）のときだけ。`patrol-items.json` 自体の書き込みはこの手順を通らず、「指揮役が持つ項目」の置き換えで行う）。直接の書き換え（python の `json.dump`・`echo` のリダイレクトなど）は行わない（Issue #671: 複数の指揮役スレッドから同時に書かれ、オフセットが古い値に巻き戻った事故の対策）。例外は旧置き場からの引き継ぎだけ: `conductor-watch.sh` が起動ごとに、新置き場に何も無く（symlink・FIFO も無い）旧置き場（`$XDG_STATE_HOME/pelway/patrol-state.json`）が通常ファイルとして残っていると、そのファイルを新置き場へ 0600 の通常ファイルとして写す（旧ファイルは残るため、新置き場に何も無い起動のたびに繰り返す。読み書きの検査は [conductor-watch-reference.md](grokbot/conductor-watch-reference.md) の「`patrol-state.json` / `patrol-items.json` の安全性と更新ログ」のとおり。項目の書き込みではなくファイルごとのコピーで、`<state>.lock` の外で行い、手順の保護は働かない）。
+`patrol-state.json` への書き込みはすべて、共通の書き込み手順 `scripts/patrol-state-update` にだけ出す。指揮役スレッドの巡回でのオフセットの書き戻し・`scheduled_task_id` の記録も、巡回スクリプト `conductor-watch.sh` の `subjects` の書き戻しも、この手順を通る（`items` の記録先は `patrol-items.json` で、`patrol-state.json` の `items` に触れるのは旧キーの整理（消去）のときだけ。`patrol-items.json` の書き込みは `--items` を付けて同じ手順に出す。決まりは「指揮役が持つ項目」）。直接の書き換え（python の `json.dump`・`echo` のリダイレクトなど）は行わない（Issue #671: 複数の指揮役スレッドから同時に書かれ、オフセットが古い値に巻き戻った事故の対策）。例外は旧置き場からの引き継ぎだけ: `conductor-watch.sh` が起動ごとに、新置き場に何も無く（symlink・FIFO も無い）旧置き場（`$XDG_STATE_HOME/pelway/patrol-state.json`）が通常ファイルとして残っていると、そのファイルを新置き場へ 0600 の通常ファイルとして写す（旧ファイルは残るため、新置き場に何も無い起動のたびに繰り返す。読み書きの検査は [conductor-watch-reference.md](grokbot/conductor-watch-reference.md) の「`patrol-state.json` / `patrol-items.json` の安全性と更新ログ」のとおり。項目の書き込みではなくファイルごとのコピーで、`<state>.lock` の外で行い、手順の保護は働かない）。
 
 手順は merge patch（RFC 7386。オブジェクトは深く併合し、`null` は鍵を消す。patch のオブジェクトは既存値がオブジェクトでなくても空のオブジェクトに再帰的に併合する — この点は RFC 7386 と同じで、中の `null` は常に「鍵を消す」になる）を標準入力に取り、RFC 7386 に無い拡張として、最上位が JSON 配列のときは併合の列として順に適用する（最上位がオブジェクトでも配列でもない入力は受け付けない）。ロックを取って現在値を読み直してから併合し、保護を通った結果だけを原子的に書き戻す。名乗りは `--writer-thread <スレッド ID>`（指揮役スレッド）か `--writer <名前>`（スレッドを持たない書き手。巡回スクリプトは `conductor-watch`）のどちらかを必ず付ける。
 
@@ -731,7 +731,11 @@ agents の表示（busy・working）はセッションの内側の値で、実�
 
 ### 指揮役が持つ項目（`items`）
 
-ボードと巡回の運用に必要な項目は、`patrol-items.json` のキーを Issue 番号とするトップレベルキー `items` に置く。更新主体は指揮役（巡回スクリプトは `patrol-items.json` を一度も書き換えない―読むだけのため、指揮役が書いた印と組が巡回の置き換えで巻き戻ることはない）。ボードから外した Issue の記録は削除する。書き込む回に `patrol-items.json` が無い・読めないときは、その書き込みで直接ファイルを作らず、先に下の移行（初回と積極的に確かめられるとき）か復旧の作り直しを行ってから書く（直接作ると公開の記録が残らず、旧置き場の `items` も消えない。どちらの手順も公開の前に巡回記録に残す）。
+ボードと巡回の運用に必要な項目は、`patrol-items.json` のキーを Issue 番号とするトップレベルキー `items` に置く。更新主体は指揮役（巡回スクリプトは `patrol-items.json` を一度も書き換えない―読むだけのため、指揮役が書いた印と組が巡回の置き換えで巻き戻ることはない）。ボードから外した Issue の記録は削除する。
+
+書き込みは、変える項目だけの merge patch を `scripts/patrol-state-update --items --writer-thread <スレッド ID>` に渡す。ファイルの直接の置き換えはしない（ロックと持ち主の照合が働かず、交代した前の指揮役の書き込みで巻き戻るため）。書けない鍵は拒否され、理由と直し方が標準エラーに出る。巡回やラウンドごとの経緯は作業ログに書き、`waiting_on`・`waiting_since`・`next_owner`・`next_check_at` は `subjects` にだけ書く（2 か所に置くと食い違うため）。既にある対象外の鍵は `null` で消せる。
+
+書き込む回に `patrol-items.json` が無い・読めないときは、その書き込みは適用されない。先に下の移行（初回と積極的に確かめられるとき）か復旧の作り直しを行ってから書く（いきなり作り直すと公開の記録が残らず、旧置き場の `items` も消えない。どちらの手順も公開の前に巡回記録に残す）。
 
 移行・復旧の手順（初回切り替えと `patrol-items.json` 欠損時の作り直し）は [conductor-watch-reference.md](grokbot/conductor-watch-reference.md) の「`items` の旧置き場からの移行と復旧」。
 
