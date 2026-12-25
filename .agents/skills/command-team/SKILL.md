@@ -96,7 +96,10 @@ PR の Draft の切り替え、main の取り込みと base の変更、Issue �
 
 PR ごとに軽・標準・重のどれか 1 つに決め、レビュー担当・QA・ラウンドの上限（2・3・6）を合わせる。下限は承認済み main の版の `.agents/skills/review-pr/high-risk-triggers --tier` の結果で、それより下げない。迷うものは上の段階にする。表と決め方は `references/review.md`。
 
-QA を省けるのは、現在の head のスクリプトの結果が `tier=light` で、現在の head への有効な Approve のすべての本文が `Tier: light` の PR だけである。指揮役がキュー投入の前に両方を確かめる。どちらかを確かめられない PR と、fleet 外の作成者の PR には QA が要る。
+QA を省けるのは、次のどちらかの PR だけである。指揮役がキュー投入の前に、現在の head で確かめる。1 つでも確かめられない PR と、fleet 外の作成者の PR には QA が要る。
+
+- 軽: `--tier` が `tier=light` で、現在の head への有効な Approve のすべての本文が `Tier: light`
+- 小さな標準: `--tier` が `tier=standard`、`--qa` が `qa=waivable` で、現在の head への有効な Approve のすべての本文が `Tier: light` か `Tier: standard`、かつ `QA-waive: yes`
 
 ### レビュー担当と effort
 
@@ -141,7 +144,7 @@ QA を省けるのは、現在の head のスクリプトの結果が `tier=ligh
 - admin マージの対象でない
 - 現在の head に有効な Approve があり、codex 担当の有効な Approve を含む
 - 現在の head の必要な実行の結果がそろい、報告の無い投稿が無い
-- 現在の head の必須チェックと、同じ SHA の `pelway-qa` の合格がある（QA は「変更の段階」で省ける軽の PR を除く）
+- 現在の head の必須チェックと、同じ SHA の `pelway-qa` の合格がある（QA は「変更の段階」で省ける PR を除く）
 - Draft でなく、タイトルに `WIP:` が無く、`needs-human` が付いていない
 - fleet 外の作成者の PR と `[external_participants]` を変える PR では、追加の条件を満たす
 

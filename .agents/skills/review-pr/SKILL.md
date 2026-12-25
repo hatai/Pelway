@@ -123,7 +123,7 @@ PR の範囲外の安全上の所見は PR に書かず、委託者への返答�
 
 ### 4. 投稿する
 
-本文の形、指摘の行の書き方、`[文書のずれ]` の印は `references/posting.md` に従う。`Tier: light | standard | heavy` の行と末尾の `Reviewer:` の行は必ず書く。
+本文の形、指摘の行の書き方、`[文書のずれ]` の印は `references/posting.md` に従う。`Tier: light | standard | heavy` の行と末尾の `Reviewer:` の行は必ず書く。標準の PR の Approve には `QA-waive: yes | no` の行も書く（QA を省く根拠になる。`yes` の条件は同じファイル）。
 
 reviewer-version 行と末尾の `Reviewer:` 行の値の決め方は skill `coordinate-review` の「Reviewer 行と reviewer-version」に従う。従った手順の版を決める SHA を確定できなければ、レビューを投稿せず `verdict: failed` で報告する。
 

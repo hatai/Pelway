@@ -83,8 +83,13 @@ check conductor_stop_keeps_round_record docs/agents/grokbot-runbook.md \
 # 変更の段階の正本と、QA を省ける条件・ラウンドの上限で止まる行（Issue #1375）。
 check review_tiers .agents/skills/command-team/SKILL.md \
   '### 変更の段階' \
-  'QA を省けるのは、現在の head のスクリプトの結果が `tier=light` で、現在の head への有効な Approve のすべての本文が `Tier: light` の PR だけである'
-check review_tiers AGENTS.md 'The QA pass is waived only for a light-tier PR'
+  'QA を省けるのは、次のどちらかの PR だけである' \
+  '`--tier` が `tier=light` で、現在の head への有効な Approve のすべての本文が `Tier: light`' \
+  '`--tier` が `tier=standard`、`--qa` が `qa=waivable` で、現在の head への有効な Approve のすべての本文が `Tier: light` か `Tier: standard`、かつ `QA-waive: yes`'
+check review_tiers .agents/skills/command-team/references/review.md 'high-risk-triggers --qa' '5. 作成者が fleet 外でない'
+check review_tiers AGENTS.md 'The QA pass is waived only in two cases' 'where `--qa` returns `qa=waivable`'
+check review_tiers .agents/skills/review-pr/SKILL.md '`QA-waive: yes | no`'
+check review_tiers .agents/skills/review-pr/references/posting.md 'QA-waive: yes | no' '行が無い Approve では QA を省けない'
 check review_tiers .agents/skills/review-pr/SKILL.md 'Tier: light | standard | heavy'
 check review_tiers .agents/skills/implement-issue/SKILL.md '| ラウンドが「変更の段階」の上限（軽 2・標準 3・重 6。'
 

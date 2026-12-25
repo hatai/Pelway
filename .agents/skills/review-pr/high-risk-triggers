@@ -2,16 +2,21 @@
 # PR の変更ファイル一覧・差分・Assigned 行から security-review の起動条件を列挙する。
 # 使い方:
 #   high-risk-triggers [--tier] [--files <path>] [--diff <path>] [--assigned <text>]
+#   high-risk-triggers --qa [--files <path>] [--assigned <text>]
 #   --tier: 起動条件の一覧の代わりに変更の段階を 1 行で出す（tier=light|standard|heavy）。
 #     heavy = 起動条件に 1 つでも一致（引用符付きで読めないパスも含む）、light = 全パスが文書か文言の試験（手順を定める文書を除く）、
 #     standard = それ以外と空の一覧。内容で重に上がる変更は見ない（skill command-team の「変更の段階」）。
+#   --qa: 標準の PR で QA を省ける大きさと種類かを 1 行で出す（qa=waivable|required）。
+#     入力は「追加行数 TAB 削除行数 TAB パス」の行。rename 前のパスは 0 行の行として足す。
+#     waivable = tier=standard で、crates/・client/ の外の文書と *.test.sh だけで、追加と削除の合計が 50 行以内。
+#     required = それ以外、空の入力、読めない行、同じパスの重複。省くにはレビューの条件も要る（skill command-team の「変更の段階」）。
 #   （--files も --diff も省略時は標準入力を変更ファイル一覧として読む）
 #   非 ASCII のファイル名を含む場合は `git -c core.quotepath=false` で生成した出力を渡すこと。
 # 終了コード: 0 = 正常（一致あり/なしとも）、2 = 引数の誤り・入力読取失敗
 set -euo pipefail
 
 usage() {
-  echo "usage: high-risk-triggers [--tier] [--files <path>] [--diff <path>] [--assigned <text>]" >&2
+  echo "usage: high-risk-triggers [--tier] [--files <path>] [--diff <path>] [--assigned <text>] | --qa [--files <path>] [--assigned <text>]" >&2
   exit 2
 }
 
@@ -19,10 +24,15 @@ files_arg=""
 diff_arg=""
 assigned=""
 tier=0
+qa=0
 while (($#)); do
   case "$1" in
     --tier)
       tier=1
+      shift
+      ;;
+    --qa)
+      qa=1
       shift
       ;;
     --files)
@@ -48,6 +58,42 @@ while (($#)); do
       ;;
   esac
 done
+
+# QA を省ける標準の PR の、追加と削除の合計の上限。
+qa_max_lines=50
+
+if ((qa)); then
+  ((!tier)) && [[ -z "$diff_arg" ]] || usage
+  if [[ -n "$files_arg" ]]; then
+    [[ -r "$files_arg" ]] || { echo "high-risk-triggers: cannot read $files_arg" >&2; exit 2; }
+    rows="$(cat "$files_arg")"
+  else
+    rows="$(cat)"
+  fi
+  total=0
+  small=1
+  declare -A seen_paths=()
+  while IFS=$'\t' read -r added deleted p; do
+    if [[ ! "$added" =~ ^[0-9]{1,6}$ || ! "$deleted" =~ ^[0-9]{1,6}$ || -z "$p" || -n "${seen_paths[$p]:-}" ]]; then
+      small=0
+      break
+    fi
+    seen_paths[$p]=1
+    total=$((total + 10#$added + 10#$deleted))
+    case "$p" in
+      crates/*|client/*) small=0 ;;
+      *.md|docs/*.png|docs/*.jpg|docs/*.svg|docs/*.log|docs/*.txt|*.test.sh) ;;
+      *) small=0 ;;
+    esac
+  done <<<"$rows"
+  if ((small && total <= qa_max_lines)) &&
+    [[ "$(printf '%s\n' "${!seen_paths[@]}" | bash "${BASH_SOURCE[0]}" --tier --assigned "$assigned")" == "tier=standard" ]]; then
+    echo "qa=waivable"
+  else
+    echo "qa=required"
+  fi
+  exit 0
+fi
 
 paths_tmp="$(mktemp)"
 triggers_tmp="$(mktemp)"

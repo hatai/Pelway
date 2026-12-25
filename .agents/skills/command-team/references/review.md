@@ -9,13 +9,21 @@ PR ごとに変更の段階を 1 つ決め、レビュー担当・QA・ラウン
 | 段階 | 当てはまる変更 | レビュー担当 | QA | ラウンドの上限 |
 |---|---|---|---|---|
 | 軽 | 文書・スキルの文言・作業記録・文言の試験（`*-docs.test.sh`）だけ。レビュー・QA・マージの手順を定める文書（一覧は判定スクリプト）と、ほかの試験は除く | codex の 1 名（抜き取りは付けない） | 不要 | 2 |
-| 標準 | 軽にも重にも当たらない変更 | 「通常」の 1 名と、当たる番号では抜き取り | 要る | 3 |
+| 標準 | 軽にも重にも当たらない変更 | 「通常」の 1 名と、当たる番号では抜き取り | 要る（下の「小さな標準」の条件を満たせば不要） | 3 |
 | 重 | 認証・認可・権限・承認、秘密情報、外部通信・sandbox、テナント分離、DB、監査、`unsafe`、`.github/`、`scripts/agent-gh`、`AGENTS.md`、`agent-team.policy.toml` の変更。文書でも、権限・承認・レビューや QA の要否・マージの条件・止まる条件・sandbox・秘密の扱いの意味を変えるもの | `high_risk` の使えるもの全て | 要る | 6 |
 
 - 決め方: 承認済み main の版の `.agents/skills/review-pr/high-risk-triggers --tier` に変更ファイルの全件（rename 前のパスを含む。`pulls/<M>/files` を `--paginate` で読む）を渡し、出た段階を下限とする。そのうえで差分の内容が重の行に当たれば重に上げる。迷うものは上の段階にする。スクリプトの結果より下げない。
 - 実装担当は委託の前に決め、レビュー担当は自分で決め直してレビュー本文の `Tier:` の行に書く。食い違えば高い方を使い、足りないレビュー担当を同じ head に追加で委託する。段階は PR の途中で下げない。
 - 軽の PR では、止まらずに終わるなら実装者メモも要らない（skill `implement-issue` の手順 5）。
-- QA を省けるのは、現在の head のスクリプトの結果が `tier=light` で、現在の head への有効な Approve のすべての本文が `Tier: light` の PR だけである。指揮役がキュー投入の前に両方を確かめる。どちらかを確かめられない PR と、fleet 外の作成者の PR には QA が要る。
+- QA を省けるのは、軽の PR か小さな標準の PR だけである。指揮役がキュー投入の前に確かめる。条件を 1 つでも確かめられない PR と、fleet 外の作成者の PR には QA が要る。
+  - 軽の PR: 現在の head のスクリプトの結果が `tier=light` で、現在の head への有効な Approve のすべての本文が `Tier: light` である。
+  - 小さな標準の PR: 次の 5 つをすべて満たす。1〜3 は承認済み main の版の `high-risk-triggers --qa` が `qa=waivable` を返すことで確かめる。
+    1. `--tier` の結果が `tier=standard` である。
+    2. 変更したすべてのパス（rename 前のパスを含む）が、軽の判定で認めるファイル、手順を定める `.md` の文書、`*.test.sh` のどれかで、`crates/`・`client/` の外にある。
+    3. PR 全体の追加と削除の合計が 50 行以内である。
+    4. 現在の head への有効な Approve のすべての本文に、`Tier: light` か `Tier: standard` の行と、`QA-waive: yes` の行がある。QA が見る受け入れ条件と確かめ方を弱める変更は、レビュー担当がこの行で引き受ける（skill `review-pr` の手順 4）。
+    5. 作成者が fleet 外でない。
+  - `--qa` の入力は `scripts/agent-gh dev api --paginate repos/hatai/Pelway/pulls/<M>/files --jq '.[] | "\(.additions)\t\(.deletions)\t\(.filename)", (.previous_filename // empty | "0\t0\t\(.)")'` で作る。
 
 ## レビュー担当と effort
 

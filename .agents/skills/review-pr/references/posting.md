@@ -10,6 +10,7 @@ skill `review-pr` の手順 4・5 で読む。「手順 N」は `SKILL.md` の�
 Verdict: approve | request-changes
 Reviewed: <headRefOid>
 Tier: light | standard | heavy
+QA-waive: yes | no
 Scope: external-pr issue=<対象 Issue 番号> record=<external-pr-scope のコメント ID>
 
 ## must-fix
@@ -42,7 +43,7 @@ Scope: external-pr issue=<対象 Issue 番号> record=<external-pr-scope のコ�
 Reviewer: agent=<codex|claude|devin> model=<モデル名> effort=<effort> runtimeMode=<auto-accept-edits|approval-required> security=yes run=<委託記録のコメント ID>
 ```
 
-`Tier:` の行は必ず書き、手順 2 で決めた段階を 1 つだけ書く。`Scope:` の行は fleet 外の作成者の PR だけに書き、それ以外の PR では省く。must-fix がなければ「なし」と書く。2 回目以降の round では `## 直った指摘` と `## 撤回した指摘` も必ず書き、該当が無ければ「なし」と書く。自分の初回のレビューでは `## 直った指摘` は書かず、`## 撤回した指摘` には前のレビューの台帳と、hatai の反論によって自分が「hatai の決定」として載せる指摘を書く（どちらも無ければこの節も書かない）。`[残る]` の行は新しい指摘の行と同じく must-fix に数え、その件数を手順 5 の `must-fix:` の行に書く。
+`Tier:` の行は必ず書き、手順 2 で決めた段階を 1 つだけ書く。`QA-waive:` の行は、手順 2 で決めた段階が標準の PR を Approve するときに必ず書き、ほかのときは省く。`yes` と書けるのは、受け入れ条件（必須チェックの合格と、PR のマージそのものを到達点とする条件を除く。どちらも指揮役が確かめる）をすべて現在の head で確かめ、確かめ方を弱める変更が理由の有無によらず 1 件も無いときだけで、それ以外は `no` と書く。変更の大きさとパスは指揮役がスクリプトで確かめるので、この行では判断しない。行が無い Approve では QA を省けない。`Scope:` の行は fleet 外の作成者の PR だけに書き、それ以外の PR では省く。must-fix がなければ「なし」と書く。2 回目以降の round では `## 直った指摘` と `## 撤回した指摘` も必ず書き、該当が無ければ「なし」と書く。自分の初回のレビューでは `## 直った指摘` は書かず、`## 撤回した指摘` には前のレビューの台帳と、hatai の反論によって自分が「hatai の決定」として載せる指摘を書く（どちらも無ければこの節も書かない）。`[残る]` の行は新しい指摘の行と同じく must-fix に数え、その件数を手順 5 の `must-fix:` の行に書く。
 
 `## 撤回した指摘` の台帳の記録・写し方・再掲の扱いは skill `coordinate-review` の「撤回の台帳」に従う。
 

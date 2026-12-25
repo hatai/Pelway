@@ -115,6 +115,51 @@ assert_eq "tier_rename_from_heavy" "$out" "tier=heavy"
 out="$(bash "$HELPER" --tier --diff "$tmp/unsafe_bad.diff" 2>&1)"
 assert_eq "tier_unsafe" "$out" "tier=heavy"
 
+# 7. --qa: 標準の PR で QA を省けるか（文書と *.test.sh だけ・追加と削除の合計 50 行以内）を 1 行で返す
+expect_qa() { # expect_qa <名前> <結果> <"追加 TAB 削除 TAB パス" の行...>
+  local name="$1" want="$2" got rc
+  shift 2
+  got="$(printf '%b\n' "$@" | bash "$HELPER" --qa 2>&1)"; rc=$?
+  assert_eq "qa_${name}_rc" "$rc" "0"
+  assert_eq "qa_$name" "$got" "qa=$want"
+}
+proc=".agents/skills/command-team/SKILL.md"
+expect_qa proc_doc waivable "3\t1\t$proc" "2\t0\tdocs/prd.md"
+expect_qa shell_test waivable "7\t1\tscripts/tests/conductor-watch-label-actor.test.sh"
+expect_qa skill_test waivable "7\t1\t.agents/skills/pr-watch/pr-digest.test.sh"
+expect_qa rename waivable "1\t1\tdocs/agents/qa-checklist.md" "0\t0\tdocs/agents/qa.md"
+expect_qa sum_50 waivable "30\t10\t$proc" "5\t5\tdocs/prd.md"
+expect_qa sum_51 required "30\t10\t$proc" "6\t5\tdocs/prd.md"
+expect_qa leading_zero waivable "08\t09\t$proc"
+for p in crates/pelway-client-core/src/lib.rs crates/pelway-client-core/README.md client/apps/desktop/src/main/index.ts client/README.md \
+  scripts/conductor-watch.sh .agents/skills/pr-watch/pr-digest Cargo.toml Cargo.lock client/bun.lock mise.toml; do
+  expect_qa "not_small:$p" required "1\t1\t$proc" "1\t1\t$p"
+done
+expect_qa rename_from_code required "1\t1\t$proc" "0\t0\tscripts/x.sh"
+for p in AGENTS.md docs/agents/decisions.md .github/dependabot.yml scripts/tests/agent-gh.test.sh .agents/skills/review-pr/high-risk-triggers.test.sh; do
+  expect_qa "heavy:$p" required "1\t1\t$proc" "1\t1\t$p"
+done
+# 軽の PR は --tier の側で決めるので、ここでは省ける結果にしない。
+expect_qa light required "1\t1\tdocs/prd.md"
+expect_qa empty required ""
+expect_qa not_number required "1\t1\t$proc" "-\t-\tdocs/prd.md"
+expect_qa negative required "-5\t1\t$proc"
+expect_qa overflow required "18446744073709551616\t0\t$proc"
+expect_qa no_path required "1\t1\t$proc" "1\t1"
+expect_qa path_only required "$proc"
+expect_qa quoted required "1\t1\t$proc" '1\t1\t"docs/\\346\\227\\245.md"'
+expect_qa duplicate required "1\t1\t$proc" "0\t0\t$proc"
+out="$(printf '1\t1\t%s\n' "$proc" | bash "$HELPER" --qa --assigned "role=review security=yes" 2>&1)"
+assert_eq "qa_assigned_security" "$out" "qa=required"
+printf '1\t1\t%s\n' "$proc" >"$tmp/qa.tsv"
+out="$(bash "$HELPER" --qa --files "$tmp/qa.tsv" 2>&1)"
+assert_eq "qa_files" "$out" "qa=waivable"
+for args in "--qa --tier" "--qa --diff $tmp/unsafe_bad.diff" "--qa --files $tmp/missing.tsv"; do
+  # shellcheck disable=SC2086 # 引数の組を分けて渡す
+  bash "$HELPER" $args </dev/null >/dev/null 2>&1; rc=$?
+  assert_eq "qa_usage:$args" "$rc" "2"
+done
+
 if ((${#failures[@]})); then
   printf 'FAIL: %s\n' "${failures[@]}" >&2
   exit 1
