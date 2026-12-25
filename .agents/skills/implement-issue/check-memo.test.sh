@@ -40,7 +40,12 @@ expect_rc() {
 expect_rc "valid_default" 0 "ok" "$tmp/valid.md"
 expect_rc "valid_with_flags" 0 "ok" --issue 999 --round 1 --require-head "$tmp/valid.md"
 
+# UTF-8 でないロケールでも日本語の引用を見つける（クラウドの作業環境は LANG 未設定で始まる）
+LC_ALL=C expect_rc "valid_c_locale" 0 "ok" "$tmp/valid.md"
+
 sed 's/「番号は移動時に付く」/番号の扱い/' "$tmp/valid.md" >"$tmp/no_quote.md"
+sed 's/「番号は移動時に付く」/「」/' "$tmp/valid.md" >"$tmp/empty_quote.md"
+expect_rc "empty_quote" 1 "missing_quote_in_item2" "$tmp/empty_quote.md"
 expect_rc "no_quote" 1 "missing_quote_in_item2" "$tmp/no_quote.md"
 
 sed 's/`crates\/pelway-db\/tests\/migration_rules.rs`: コメント除外の正規化で手間取った/特になし/' "$tmp/valid.md" >"$tmp/filler.md"

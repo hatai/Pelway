@@ -1,7 +1,8 @@
-use pelway_contract::approval::{ApproveError, CommentError, CreateCardError};
+use pelway_contract::approval::{ApproveError, CommentError, CreateCardError, ReviseSnapshotError};
 use pelway_contract::decision::{CreateDecisionError, DecisionError};
 use pelway_contract::handoff::HandoffError;
 use pelway_contract::ids::InvalidIdempotencyKey;
+use pelway_contract::snapshot::SubjectError;
 use pelway_contract::store::StoreError;
 
 fn assert_std_error<T: std::error::Error>() {}
@@ -10,6 +11,8 @@ fn assert_std_error<T: std::error::Error>() {}
 fn domain_errors_implement_std_error() {
     assert_std_error::<ApproveError>();
     assert_std_error::<CreateCardError>();
+    assert_std_error::<ReviseSnapshotError>();
+    assert_std_error::<SubjectError>();
     assert_std_error::<CommentError>();
     assert_std_error::<DecisionError>();
     assert_std_error::<CreateDecisionError>();

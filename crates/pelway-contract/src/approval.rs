@@ -41,7 +41,7 @@ use crate::ids::{
     CardId, ChannelId, CommentId, IdempotencyKey, MemberId, SimulatedSendId, WorkspaceId,
 };
 use crate::member::MemberKind;
-use crate::snapshot::ActionPayload;
+use crate::snapshot::{ActionPayload, SubjectError};
 use crate::store::TsMs;
 use crate::task::TaskState;
 
@@ -221,7 +221,7 @@ pub struct ApprovalCard {
     pub channel_id: ChannelId,
     pub card_id: CardId,
     pub card_version: u64,
-    /// 正規化した操作の中身（操作の種類・宛先・本文・添付・使うアカウント・範囲・
+    /// 正規化した操作の中身（操作の種類・宛先・件名・本文・添付・使うアカウント・範囲・
     /// 参照版・integration 版）。
     pub payload: ActionPayload,
     /// 承認者が承認する hash。`payload` から
@@ -387,6 +387,23 @@ pub enum CreateCardError {
     /// 承認者の役割が解決できない（代表が未設定など）。
     #[error("approval card decider role could not be resolved")]
     UnresolvedDeciderRole,
+    /// 件名がメールのヘッダーに入れられない（[`ActionPayload::check_subject`]）。
+    #[error("invalid subject: {0}")]
+    InvalidSubject(SubjectError),
+}
+
+/// 承認カードの payload の改訂の失敗。改訂の経路は HTTP に無く台帳メソッドのみ
+/// なので、HTTP ステータスとの対応は持たない。
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum ReviseSnapshotError {
+    #[error("approval card not found")]
+    CardNotFound,
+    /// 送信承認待ちではない（承認済み・送信済み・止まっている等）。
+    #[error("approval card is not awaiting approval (state: {state:?})")]
+    NotAwaitingApproval { state: TaskState },
+    /// 件名がメールのヘッダーに入れられない（[`ActionPayload::check_subject`]）。
+    #[error("invalid subject: {0}")]
+    InvalidSubject(SubjectError),
 }
 
 /// コメント保存 API のエラー。

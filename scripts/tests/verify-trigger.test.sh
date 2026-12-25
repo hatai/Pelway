@@ -7,7 +7,7 @@
 #   2. 検査ジョブがドラフトの PR では起動しない（ジョブごとの if）
 #   3. concurrency が PR では ref・push では sha でグループ化される
 #   4. coverage が main での push と手動実行だけに絞られている
-#   5. script-test が 3 ジョブに分かれ（Issue #1160）、集約ジョブが 6 ジョブの結果を伝える
+#   5. script-test が 3 ジョブに分かれ（Issue #1160）、集約ジョブが 6 ジョブと pr-size の結果を伝える
 #   6. jdx/mr-boxington-action は verify.yml の lint / test と nightly.yml の test にだけ置かれ、保存を PR に
 #      広げる save-on-* が無く、Action のステップは trust の直後・fetch の直前にあること
 # 1〜4 がそろわないと上記の状態が残り、5 がそろわないと script-test の失敗が必須チェックに伝わらないか
@@ -107,9 +107,9 @@ want verify-check-results-present "$VERIFY" \
 want verify-check-results-no-if "$VERIFY" \
   '.jobs.verify.steps[] | select(.name == "Check results") | has("if")' 'false'
 # Check results の run は本文を複写せず、下の aggregate_* のケースで workflow から取り出して実際に実行する。
-want verify-aggregate-needs "$VERIFY" '.jobs.verify.needs | sort' '[lint, script-test-1, script-test-2, script-test-3, static, test]'
+want verify-aggregate-needs "$VERIFY" '.jobs.verify.needs | sort' '[lint, pr-size, script-test-1, script-test-2, script-test-3, static, test]'
 want verify-check-results-env "$VERIFY" \
-  '.jobs.verify.steps[] | select(.name == "Check results") | .env | (.STATIC_RESULT == "${{ needs.static.result }}" and .LINT_RESULT == "${{ needs.lint.result }}" and .TEST_RESULT == "${{ needs.test.result }}" and .SCRIPT_TEST_1_RESULT == "${{ needs['"'"'script-test-1'"'"'].result }}" and .SCRIPT_TEST_2_RESULT == "${{ needs['"'"'script-test-2'"'"'].result }}" and .SCRIPT_TEST_3_RESULT == "${{ needs['"'"'script-test-3'"'"'].result }}" and ((keys | sort | join(",")) == "LINT_RESULT,SCRIPT_TEST_1_RESULT,SCRIPT_TEST_2_RESULT,SCRIPT_TEST_3_RESULT,STATIC_RESULT,TEST_RESULT"))' 'true'
+  '.jobs.verify.steps[] | select(.name == "Check results") | .env | (.STATIC_RESULT == "${{ needs.static.result }}" and .LINT_RESULT == "${{ needs.lint.result }}" and .TEST_RESULT == "${{ needs.test.result }}" and .SCRIPT_TEST_1_RESULT == "${{ needs['"'"'script-test-1'"'"'].result }}" and .SCRIPT_TEST_2_RESULT == "${{ needs['"'"'script-test-2'"'"'].result }}" and .SCRIPT_TEST_3_RESULT == "${{ needs['"'"'script-test-3'"'"'].result }}" and .PR_SIZE_RESULT == "${{ needs['"'"'pr-size'"'"'].result }}" and ((keys | sort | join(",")) == "LINT_RESULT,PR_SIZE_RESULT,SCRIPT_TEST_1_RESULT,SCRIPT_TEST_2_RESULT,SCRIPT_TEST_3_RESULT,STATIC_RESULT,TEST_RESULT"))' 'true'
 want verify-check-results-no-coe "$VERIFY" \
   '.jobs.verify.steps[] | select(.name == "Check results") | has("continue-on-error")' 'false'
 want verify-check-results-no-shell "$VERIFY" \
@@ -131,7 +131,7 @@ want verify-concurrency-cancel "$VERIFY" '.concurrency["cancel-in-progress"]' 't
 want verify-coverage-no-pr-write "$VERIFY" '((.jobs.coverage.permissions? // .permissions? // {}) | .["pull-requests"])' 'null'
 
 # --- verify.yml: docs 系だけの PR では lint・test の cargo 系ステップだけを抜く ---
-want verify-needs "$VERIFY" '.jobs.verify.needs' '[static, lint, test, script-test-1, script-test-2, script-test-3]'
+want verify-needs "$VERIFY" '.jobs.verify.needs' '[static, lint, test, script-test-1, script-test-2, script-test-3, pr-size]'
 DOCS_SKIP_IF="steps.docs_only.outputs.skip != 'true'"
 UPLOAD_IF="\${{ !cancelled() && steps.docs_only.outputs.skip != 'true' }}"
 for job in lint test; do
@@ -505,7 +505,7 @@ for m in 1 2 3; do
   want "verify-${job}-assert-run" "$VERIFY" ".jobs[\"$job\"].steps[] | select(.name == \"Assert mise version\") | .run" "bash scripts/assert-mise-version.sh ${setup_version#v}"
   want "verify-${job}-trust-run" "$VERIFY" ".jobs[\"$job\"].steps[] | select(.name == \"Trust project config\") | .run" 'mise trust'
   want "verify-${job}-userns-run" "$VERIFY" ".jobs[\"$job\"].steps[] | select(.name == \"Allow unprivileged user namespaces\") | .run" "$USERNS_RUN"
-  want "verify-${job}-script-test-run" "$VERIFY" ".jobs[\"$job\"].steps[] | select(.name == \"Verify (mise run script-test)\") | .run" "mise run script-test -- --shard $m/3"
+  want "verify-${job}-script-test-run" "$VERIFY" ".jobs[\"$job\"].steps[] | select(.name == \"Verify (mise run script-test)\") | .run" "mise run script-test -- --shard $m/3 --jobs 4"
 done
 want verify-script-test-steps-same "$VERIFY" \
   '[.jobs["script-test-1"].steps, .jobs["script-test-2"].steps, .jobs["script-test-3"].steps] | map(tojson | sub("--shard [0-9]+/[0-9]+"; "--shard <m>/<n>")) | unique | length' '1'
@@ -576,38 +576,40 @@ printf 'jobs: [\n' >"$vs/workflows-scan-error/codeql.yml"
 [[ "$(userns_scope_mismatches "$vs/workflows-scan-error")" == *scan-error* ]] || failures+=("workflow の走査エラーを報告しない")
 rm -rf "$vs"
 
-# 集約ジョブが needs の 6 ジョブの結果を伝えること: Check results の run を workflow から取り出し、結果の組合せを与えて実際に実行する。
-# 契約は static が success で、lint / test / script-test-1〜3 が success か skipped のときだけ 0 になること。
+# 集約ジョブが needs の 7 ジョブの結果を伝えること: Check results の run を workflow から取り出し、結果の組合せを与えて実際に実行する。
+# 契約は static が success で、lint / test / script-test-1〜3 / pr-size が success か skipped のときだけ 0 になること。
 # 各入力の failure・cancelled・結果なしに加え、static の skipped も変えて、集約が結果を読まない形や非 success を広く許す形を検出する。
 aggregate_run="$(yq -r '.jobs.verify.steps[] | select(.name == "Check results") | .run' "$VERIFY")"
 check_results() {
-  # check_results <name> <want-rc> <static> <lint> <test> <script-test-1> <script-test-2> <script-test-3>
+  # check_results <name> <want-rc> <static> <lint> <test> <script-test-1> <script-test-2> <script-test-3> <pr-size>
   local name="$1" want_rc="$2" rc
   shift 2
-  env -i PATH="$PATH" STATIC_RESULT="$1" LINT_RESULT="$2" TEST_RESULT="$3" SCRIPT_TEST_1_RESULT="$4" SCRIPT_TEST_2_RESULT="$5" SCRIPT_TEST_3_RESULT="$6" bash -e -c "$aggregate_run" >/dev/null 2>&1; rc=$?
+  env -i PATH="$PATH" STATIC_RESULT="$1" LINT_RESULT="$2" TEST_RESULT="$3" SCRIPT_TEST_1_RESULT="$4" SCRIPT_TEST_2_RESULT="$5" SCRIPT_TEST_3_RESULT="$6" PR_SIZE_RESULT="$7" bash -e -c "$aggregate_run" >/dev/null 2>&1; rc=$?
   [[ "$rc" == "$want_rc" ]] || failures+=("$name: exit $rc, want $want_rc")
 }
 bad_result_cases() {
-  # bad_result_cases <label> <index 0-5>: static/lint/test/script-test の 1 入力だけを failure・cancelled・空値にする。
+  # bad_result_cases <label> <index 0-6>: static/lint/test/script-test/pr-size の 1 入力だけを failure・cancelled・空値にする。
   local label="$1" index="$2" bad
   local -a values
   for bad in failure cancelled ''; do
-    values=(success success success success success success)
+    values=(success success success success success success success)
     values[$index]="$bad"
     check_results "aggregate-${label}-${bad:-empty}" 1 "${values[@]}"
   done
 }
-check_results aggregate-all-success 0 success success success success success success
-check_results aggregate-dynamic-ci-skips-cargo-jobs 0 success skipped skipped skipped skipped skipped
-check_results aggregate-dynamic-ci-skips-partial 0 success success skipped success skipped success
-check_results aggregate-static-skipped 1 skipped success success success success success
-check_results aggregate-static-and-cargo-jobs-skipped 1 skipped skipped skipped skipped skipped skipped
+check_results aggregate-all-success 0 success success success success success success success
+check_results aggregate-dynamic-ci-skips-cargo-jobs 0 success skipped skipped skipped skipped skipped success
+check_results aggregate-dynamic-ci-skips-partial 0 success success skipped success skipped success success
+check_results aggregate-static-skipped 1 skipped success success success success success success
+check_results aggregate-static-and-cargo-jobs-skipped 1 skipped skipped skipped skipped skipped skipped success
 bad_result_cases static 0
 bad_result_cases lint 1
 bad_result_cases test 2
 bad_result_cases script-test-1 3
 bad_result_cases script-test-2 4
 bad_result_cases script-test-3 5
+bad_result_cases pr-size 6 # 行数の上限超えが必須チェック（mise run verify）に伝わる
+check_results aggregate-pr-size-skipped 0 success success success success success success skipped # main・trunk-merge の push では走らない
 
 # --- security-scan.yml: types とジョブごとのドラフト抑止 ---
 want secscan-types "$SECSCAN" '.["on"].pull_request.types' "$TYPES"

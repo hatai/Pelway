@@ -171,23 +171,41 @@ if ((${#tests[@]} == 0)); then
   exit 0
 fi
 
+# root は権限の無いファイルやディレクトリにも書けるため、「書けないとき」を確かめるテストが失敗する。
+# root で呼ばれたら（クラウドの作業環境など）、自分を uid 1000 に見せるユーザー名前空間の中で走らせる。
+# 作業ツリーの持ち主も root であることが前提。持ち主は同じ uid 1000 に見えるので、読み書きはそのままでき、chmod は効く。
+run=()
+if ((EUID == 0)); then
+  run=(unshare --user --map-user=1000 --map-group=1000 --)
+  if ! "${run[@]}" true 2>/dev/null; then
+    echo "script-test: ユーザー名前空間を作れないため root のまま実行します（権限を確かめるテストは失敗します）" >&2
+    run=()
+  fi
+fi
+
 if ((jobs > 1 && ${#tests[@]} > 1)); then
   bun_bin="$(resolve_bun)" || { echo "script-test: bun が見つかりません" >&2; exit 2; }
-  printf '%s\0' "${tests[@]}" | "$bun_bin" -e '
+  printf '%s\0' "${tests[@]}" | ${run[@]+"${run[@]}"} "$bun_bin" -e '
 const jobs = Number(Bun.argv[1]), note = Bun.argv[2] ?? "";
 const tests = (await new Response(Bun.stdin.stream()).text()).split("\0").filter(Boolean);
 const failed = new Set();
+const times = [];
 let next = 0;
 async function worker() {
   while (next < tests.length) {
     const t = tests[next++];
+    const t0 = performance.now();
     const p = Bun.spawn(["bash", "-c", "exec bash \"$1\" 2>&1", "_", t], { stdout: "pipe" });
     const [out, rc] = await Promise.all([new Response(p.stdout).text(), p.exited]);
     process.stdout.write(`=== ${t} ===\n${out}${out && !out.endsWith("\n") ? "\n" : ""}`);
+    times.push([Math.round((performance.now() - t0) / 1000), t]);
     if (rc !== 0) { failed.add(t); process.stderr.write(`FAIL ${t}\n`); }
   }
 }
 await Promise.all(Array.from({ length: Math.min(jobs, tests.length) }, worker));
+// 並列では出力が終わった順に並び、ログの時刻から所要時間を読めないため、遅いものを出す。
+times.sort((a, b) => b[0] - a[0]);
+console.log("script-test: slowest" + note + "\n" + times.slice(0, 5).map(([s, t]) => `  ${s}s ${t}\n`).join("").trimEnd());
 if (failed.size) {
   const ord = tests.filter((t) => failed.has(t));
   process.stderr.write(`script-test: ${ord.length}/${tests.length} failed${note}\n` + ord.map((t) => `  ${t}\n`).join(""));
@@ -201,7 +219,7 @@ fi
 failures=()
 for t in "${tests[@]}"; do
   echo "=== $t ==="
-  if ! bash "$t"; then
+  if ! ${run[@]+"${run[@]}"} bash "$t"; then
     echo "FAIL $t" >&2
     failures+=("$t")
   fi

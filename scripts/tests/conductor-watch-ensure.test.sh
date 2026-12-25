@@ -45,7 +45,7 @@ if [[ ! -f "$ENSURE" ]]; then
 elif ! unshare -U -r -m -p -f --mount-proc true 2>/dev/null; then
   echo "skip behavior: unshare (user+pid+mount namespace) unavailable"
 else
-  mkdir -p "$ROOT/repo/scripts" "$ROOT/bin" "$ROOT/sysbin" "$ROOT/systemd-bin" \
+  mkdir -p "$ROOT/repo/scripts" "$ROOT/bin" "$ROOT/sysbin" "$ROOT/sysbin-next" "$ROOT/systemd-bin" \
            "$ROOT/state" "$ROOT/config" "$ROOT/home" "$ROOT/mock" "$ROOT/queue"
   cp "$REPO/scripts/conductor-watch.sh" "$ENSURE" "$ROOT/repo/scripts/"
   cp "$REPO/scripts/patrol-state-update" "$ROOT/repo/scripts/"
@@ -95,6 +95,10 @@ EOF
   for t in bash sh env setsid pgrep ps mkdir cp chmod dirname python3 cat grep sed tr cut wc sleep flock kill ls head tail awk date git mktemp rm ln touch chown sha256sum rmdir mkfifo cmp find; do
     p="$(resolve_tool "$t")" && ln -s "$p" "$ROOT/sysbin/$t"
   done
+  # Claude Code は rm の前に、PATH の次の rm を呼ぶ包みを置く。sysbin だけだと次の rm が無く、
+  # 包みが「command not found」で失敗する。包みは外さず、次の rm を sysbin の後ろに置く。
+  p="$(type -aP rm | sed -n 2p)"
+  [[ -z "$p" ]] || ln -s "$(readlink -f "$p")" "$ROOT/sysbin-next/rm"
 
   # モックの systemctl。start は unit ファイルの ExecStart を読んで setsid で起動し、
   # MainPID を記録する（本物の unit ファイルが ensure に書かせた内容で動くことを
@@ -142,9 +146,9 @@ export PELWAY_BOARD_SNAPSHOT=""
 # （gh が PATH に無いため、実運用の未処理の依頼を読んだ見張りはそれを失敗扱いで消す）。
 export PELWAY_BOARD_QUEUE_DIR="$ROOT/queue"
 if [[ "$MODE" == systemd ]]; then
-  export PATH="$ROOT/bin:$ROOT/systemd-bin:$ROOT/sysbin"
+  export PATH="$ROOT/bin:$ROOT/systemd-bin:$ROOT/sysbin:$ROOT/sysbin-next"
 else
-  export PATH="$ROOT/bin:$ROOT/sysbin"
+  export PATH="$ROOT/bin:$ROOT/sysbin:$ROOT/sysbin-next"
 fi
 ENS="$ROOT/repo/scripts/conductor-watch-ensure.sh"
 LOGD="$ROOT/state/pelway/conductor-watch"

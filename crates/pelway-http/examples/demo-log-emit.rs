@@ -191,6 +191,7 @@ fn synthetic_ledger() -> SharedLedger {
                     scope: Vec::new(),
                     reference_version: None,
                     integration_version: None,
+                    subject: None,
                 },
                 requester: "m-human-gdpr07".into(),
                 decider: Decider::Member("m-human-gdpr07".into()),

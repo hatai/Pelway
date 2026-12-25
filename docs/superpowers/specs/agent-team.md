@@ -17,11 +17,13 @@ GitHub の操作は、人もエージェントも、その環境でログイン�
 
 役割の変更は、同じ主体への役割の追加として行わない。担当を変える必要があるとき（調査から実装への引き渡しなど）は、別の担当への割り当て替えとして扱う。
 
-人間が通常の運用で直接行うのは次の 3 つだけ。これらとは別に、hard rule または個別の Issue が hatai の判断とする例外決定は hatai が行う。
+人間が通常の運用で必ず直接行うのは次の 3 つだけ。これらとは別に、hard rule または個別の Issue が hatai の判断とする例外決定は hatai が行う。
 
 1. タスク定義: Issue Form `agent-task` で Issue を書き、`ready-for-agent` を付ける（GitHub Projects のボードの Backlog に載る）
 2. 処理の合図: ボードで、処理してよい Issue のカードを Backlog から Todo へ動かす
-3. マージの委任: `mise run verify` と `pr-size` が通り、レビューの指摘の扱いが済んだ PR を、PR の作成者か、作成者が任せたエージェントが Trunk Merge Queue に `/trunk merge` で投入することを認める（「マージキュー」参照）。`needs-human` の PR は人間が判断する
+3. 人の判断: `needs-human` が付いたときに、その PR や Issue を判断する
+
+それ以外の PR のマージに、人間の許可は要らない。`mise run verify` と `pr-size` が通り、レビューの指摘の扱いが済んだら、PR の作成者か、作成者が任せたエージェントが自分で判断して投入する（「マージキュー」参照）。
 
 ## タスクの入口と流れ
 
@@ -54,7 +56,7 @@ GitHub の操作は、人もエージェントも、その環境でログイン�
 
 1. 指揮役は原因が未理解の報告を受けたら、調査スレッド（skill `investigate-bug`）を立てる。調査スレッドは GLM の枠に数える（下の「制約」）
 2. 調査スレッドは原因の調査と報告（skill `investigate-bug` の手順 5）までを担い、修正のコードは書かない。報告は `docs/worklogs/bugs/<slug>/report.md` に書き、そのファイルだけの Draft PR（ブランチ `agent/investigate-<slug>`）として残す
-3. 指揮役は報告の PR で報告を確認して起票可否を判断し、起票するときは skill `write-issue` で行う（判断の詳細は `docs/agents/command-team-details.md` の「調査（入口B）」）。人間は `ready-for-agent` で承認し、入口A の流れに合流する。報告の PR は起票の可否にかかわらずレビューを経てマージされ、報告が main に残る。このレビューは指揮役がレビュースレッドを立てて行う（実装担当のレビュー委託の対象外。調査スレッドは調査に専念させる）
+3. 指揮役は報告の PR で報告を確認して起票可否を判断し、起票するときは skill `write-issue` で行う（判断の詳細は `docs/agents/command-team-details.md` の「調査（入口B）」）。人間は `ready-for-agent` で承認し、入口A の流れに合流する。報告の PR は起票の可否にかかわらずレビューを経てマージされ、報告が main に残る。このレビューは、作成者が委託する決まりの例外として、指揮役がレビュースレッドを立てて行う（実装担当のレビュー委託の対象外。調査スレッドは調査に専念させる）
 4. 実装は、調査を担ったスレッドへの役割の追加としては行わない。実装スレッドとして割り当て替える（「役割と GitHub 上の名義」の役割の変更の原則）
 
 ## レビュー指摘の作法
@@ -133,7 +135,7 @@ GitHub の操作は、人もエージェントも、その環境でログイン�
 | 設定 | 現在値 |
 |---|---|
 | ルールセット `main`（id 26958258） | `active`・対象はデフォルトブランチ・rules は `deletion`・`non_fast_forward`・`required_status_checks`・`pull_request` |
-| required status checks | `mise run verify`（integration_id 15368）。`strict_required_status_checks_policy` は `false`。`pr-size` は ruleset の required status checks には無い |
+| required status checks | `mise run verify`（integration_id 15368）。`strict_required_status_checks_policy` は `false`。`pr-size` は ruleset の required status checks には無く、失敗すると `mise run verify` のジョブも失敗する |
 | pull request reviews | required approving review count は 0、Code Owners 必須は `false`、新しい push での stale review の取り消しは `false` |
 | マージ方法 | `merge`・`squash`・`rebase` を許可 |
 | classic branch protection・`enforce_admins` | hatai の設定。未確認 |
@@ -175,9 +177,9 @@ GitHub の操作は、人もエージェントも、その環境でログイン�
 
 ## レビュー担当の権限
 
-- レビューは PR の作成者が委託する。T3 の実装スレッドでは `delegate_task`（`role: "review"`）で子タスクとして立てる。専用のサンドボックス、専用のプロバイダーのインスタンス、専用の GitHub 名義は使わない
+- レビューは PR の作成者が委託する（入口B の報告の PR だけは指揮役が委託する）。T3 の実装スレッドでは `delegate_task`（`role: "review"`）で子タスクとして立てる。専用のサンドボックス、専用のプロバイダーのインスタンス、専用の GitHub 名義は使わない
 - レビュー担当は、指摘とその分類を PR のコメントで残す。GitHub の Approve は要らない
-- レビュー担当は、この PR が変えた実装と合わなくなった文書を見つけたら、自分で直して PR のブランチに push し、直した箇所をレビューのコメントに書く。この修正はレビューの回数に数えず、見直しのレビューも要らない。push してよいのは文書の文章だけである。文書と実装のどちらが正しいか決められないとき、`AGENTS.md` の決まりか受け入れ条件が変わるとき、ブランチに push できないときは、直さずに通常の指摘にする。この PR と関係の無いずれは「別の Issue」にする
+- レビュー担当は、この PR が変えた実装と合わなくなった文書を見つけたら、自分で直して PR のブランチに push し、直した箇所をレビューのコメントに書く。この修正はレビューの回数に数えず、見直しのレビューも要らない。push してよいのは文書の文章だけである。修正は、PR のブランチを手元に取り出さず、GitHub の API（`gh api --method PUT repos/<owner>/<repo>/contents/<パス>` に `message`・base64 にした `content`・`branch`・元のファイルの `sha` を渡す。`sha` は同じパスを `?ref=<ブランチ>` 付きで読んだ応答から取る）か GitHub の画面の編集でコミットする。手元に取り出してコミットや push をすると、Git フックが PR の版の `mise.toml` と `hk.pkl` を読み、PR のコードを実行しうるためである。この方法を使えないときは、直さずに通常の指摘にする。文書と実装のどちらが正しいか決められないとき、`AGENTS.md` の決まりか受け入れ条件が変わるとき、ブランチに push できないときは、直さずに通常の指摘にする。この PR と関係の無いずれは「別の Issue」にする
 - レビュー担当は PR のコードを実行しない。verify と pr-size は PR のチェック（CI）の結果で判断する
 - fork の PR は、書き込み権限のある人が読んで認めるまでレビュー担当に渡さない
 - Devin CLI が実装した PR には Devin CLI のレビューを付けない。同じモデル系列が自分の出力を採点する偏りを避ける

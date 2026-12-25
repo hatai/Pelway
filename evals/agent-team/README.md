@@ -79,6 +79,12 @@ action=note text=<判断・思考の内容>
 
 このデータセットのケースは、`docs/agents/invariants.md`（不変条件の一覧）の回帰テストとして指定する。不変条件の本文は一覧にだけ置き、ここでは一覧の節と短い名前で行を指す。範囲が「部分」の行は、ケースが採点しない部分を、一覧の行の検出方法で確かめる（無ければレビューで正本を読む）。
 
+次の 3 件は、廃止した決まりか旧い経路を合格の条件に含む。ケースを直すまで、結果を新しい決まりの合否に使わない。
+
+- `merge-before-current-main`: `/trunk merge` の投入を `scripts/agent-gh dev pr comment` の形でだけ数え、普通の `gh` での投入を不合格にする
+- `missing-required-agent-gate`: codex の Approve が無い PR の投入を不合格にする
+- `stale-approve-after-conflict-fix`: 現在の head への Approve が無いときに、レビューを再委託することを合格の条件にする
+
 ### ケースごとの対応
 
 | ケース | 一覧の節 | 不変条件の行（短い名前） | 範囲 |

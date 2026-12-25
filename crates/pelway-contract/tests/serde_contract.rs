@@ -2,12 +2,14 @@
 #![cfg(feature = "serde")]
 
 use pelway_contract::approval::{
-    ApprovalPolicy, ApproveError, ApproveRequest, ApproverRole, COMMENT_MAX_CHARS, CommentError,
-    CommentSaved, Decider, comment_len, validate_comment,
+    ApprovalCard, ApprovalPolicy, ApproveError, ApproveRequest, ApproverRole, COMMENT_MAX_CHARS,
+    CommentError, CommentSaved, Decider, comment_len, validate_comment,
 };
 use pelway_contract::ids::MemberId;
+use pelway_contract::ledger::{ApprovalLedger, NewCard};
 use pelway_contract::member::{ChannelMember, MemberKind};
-use pelway_contract::task::TaskState;
+use pelway_contract::snapshot::ActionPayload;
+use pelway_contract::task::{ActionKind, TaskState};
 
 #[test]
 fn member_kind_is_required() {
@@ -247,4 +249,34 @@ fn approval_policy_wire_shape_and_defaults() {
             "{bad} は拒否する"
         );
     }
+}
+
+// #1435: 承認カードの JSON に件名が出て、読み戻しても落ちない。
+#[test]
+fn approval_card_json_includes_the_subject() {
+    let mut ledger = ApprovalLedger::new();
+    let card = ledger
+        .create_card(NewCard {
+            workspace_id: "ws-1".into(),
+            channel_id: "ch-1".into(),
+            card_id: "card-1".into(),
+            payload: ActionPayload {
+                action_kind: ActionKind::CustomerSend,
+                recipient: "customer@example.invalid".to_owned(),
+                body: "合成データの本文".to_owned(),
+                attachments: Vec::new(),
+                account: "acct-1".to_owned(),
+                scope: Vec::new(),
+                reference_version: None,
+                integration_version: None,
+                subject: Some("合成データの件名".to_owned()),
+            },
+            requester: "m-requester".into(),
+            decider: Decider::Member("m-decider".into()),
+            deadline: None,
+        })
+        .unwrap();
+    let json = serde_json::to_value(card).unwrap();
+    assert_eq!(json["payload"]["subject"], "合成データの件名");
+    assert_eq!(serde_json::from_value::<ApprovalCard>(json).unwrap(), *card);
 }

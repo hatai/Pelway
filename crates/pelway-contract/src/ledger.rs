@@ -21,7 +21,8 @@ use std::collections::HashMap;
 
 use crate::approval::{
     ApprovalCard, ApprovalPolicy, ApproveError, ApproveOutcome, ApproveRequest, CardComment,
-    CommentError, CommentSaved, CreateCardError, Decider, SaveCommentRequest, parse_comment_body,
+    CommentError, CommentSaved, CreateCardError, Decider, ReviseSnapshotError, SaveCommentRequest,
+    parse_comment_body,
 };
 use crate::decision::{
     CreateDecisionError, CreateDecisionRequest, DecideRequest, DecisionCard, DecisionError,
@@ -179,6 +180,7 @@ impl ApprovalLedger {
     /// 役割が解決できなければ [`CreateCardError::UnresolvedDeciderRole`]。
     /// 依頼者が承認者に解決され、設定（[`ApprovalPolicy::allow_requester_as_decider`]）が
     /// 兼ねることを許さなければ [`CreateCardError::RequesterAsDeciderNotAllowed`]（#86）。
+    /// 件名が検査に通らなければ [`CreateCardError::InvalidSubject`]（#1435）。
     ///
     /// # Errors
     /// 上のとおり。エラーのときは台帳の状態を変えない。
@@ -186,6 +188,9 @@ impl ApprovalLedger {
         if self.cards.contains_key(&new.card_id) {
             return Err(CreateCardError::DuplicateCardId);
         }
+        new.payload
+            .check_subject()
+            .map_err(CreateCardError::InvalidSubject)?;
         // 設定はカードのワークスペースのものを使う（workspace ごとの設定）。
         let policy = self.policy(&new.workspace_id);
         // 承認者を作成時に解決して固定する（以後、設定を変えても動かない）。
@@ -229,19 +234,23 @@ impl ApprovalLedger {
     /// （03 §3：予約前の編集は前承認を失効させ、送信承認待ちのまま）。
     ///
     /// # Errors
-    /// カードが無い、または送信承認待ちでなければエラー。
+    /// カードが無い、送信承認待ちでない、または件名が検査に通らなければエラー。
+    /// エラーのときはカードを変えない。
     pub fn revise_snapshot(
         &mut self,
         card_id: &CardId,
         payload: ActionPayload,
-    ) -> Result<u64, ApproveError> {
+    ) -> Result<u64, ReviseSnapshotError> {
         let card = self
             .cards
             .get_mut(card_id)
-            .ok_or(ApproveError::CardNotFound)?;
+            .ok_or(ReviseSnapshotError::CardNotFound)?;
         if card.state != TaskState::AwaitingSendApproval {
-            return Err(ApproveError::NotAwaitingApproval { state: card.state });
+            return Err(ReviseSnapshotError::NotAwaitingApproval { state: card.state });
         }
+        payload
+            .check_subject()
+            .map_err(ReviseSnapshotError::InvalidSubject)?;
         card.payload = payload;
         card.snapshot_hash = compute_snapshot_hash(&card.payload);
         card.card_version += 1;
@@ -715,6 +724,7 @@ fn refuse_handoff(
 mod tests {
     use super::*;
     use crate::approval::{COMMENT_MAX_CHARS, comment_len};
+    use crate::snapshot::{SUBJECT_MAX_BYTES, SubjectError};
     use crate::task::ActionKind;
 
     fn payload() -> ActionPayload {
@@ -727,6 +737,7 @@ mod tests {
             scope: vec!["tickets:write".to_owned()],
             reference_version: None,
             integration_version: None,
+            subject: None,
         }
     }
 
@@ -1110,6 +1121,59 @@ mod tests {
         assert_eq!(card.snapshot_hash, compute_snapshot_hash(&card.payload));
         assert_ne!(card.snapshot_hash, before);
         assert_eq!(card.card_version, 2);
+    }
+
+    // #1435 の受け入れ条件: 件名の検査は、カードの作成と改訂の両方にかかる。
+    #[test]
+    fn invalid_subject_is_rejected_on_create_and_revise() {
+        let too_long = SubjectError::TooLong {
+            max_bytes: SUBJECT_MAX_BYTES,
+        };
+        for (subject, want) in [
+            (
+                "件名\r\nBcc: x@example.invalid".to_owned(),
+                SubjectError::ForbiddenChar,
+            ),
+            ("a".repeat(SUBJECT_MAX_BYTES + 1), too_long),
+        ] {
+            let bad = ActionPayload {
+                subject: Some(subject),
+                ..payload()
+            };
+            let mut ledger = ledger_with_card("card-1");
+            let before = ledger.card(&"card-1".into()).unwrap().clone();
+            assert_eq!(
+                ledger.revise_snapshot(&"card-1".into(), bad.clone()),
+                Err(ReviseSnapshotError::InvalidSubject(want))
+            );
+            assert_eq!(ledger.card(&"card-1".into()), Some(&before));
+
+            let mut new = new_card("card-2");
+            new.payload = bad;
+            assert_eq!(
+                ledger.create_card(new).unwrap_err(),
+                CreateCardError::InvalidSubject(want)
+            );
+            assert!(ledger.card(&"card-2".into()).is_none());
+        }
+    }
+
+    // #1435: 承認の後の件名だけの変更も改訂になり、前の版への承認は通らない。
+    #[test]
+    fn subject_only_revision_invalidates_the_previous_approval() {
+        let mut ledger = ledger_with_card("card-1");
+        let old_hash = hash_of(&ledger, "card-1");
+        let revised = ActionPayload {
+            subject: Some("a".repeat(SUBJECT_MAX_BYTES)),
+            ..payload()
+        };
+        assert_eq!(ledger.revise_snapshot(&"card-1".into(), revised), Ok(2));
+        assert_ne!(hash_of(&ledger, "card-1"), old_hash);
+        assert_eq!(
+            ledger.approve(approve_req("card-1", 2, &old_hash, "a"), &decider()),
+            Err(ApproveError::SnapshotMismatch)
+        );
+        assert!(ledger.send_log().is_empty());
     }
 
     // #87 の受け入れ条件: 同じ意味の payload（正規化で同一）は同じ hash。

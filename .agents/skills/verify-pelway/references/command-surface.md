@@ -2,6 +2,17 @@
 
 この文書は、verify-pelway が持つべき検証面の契約である。**この時点で `launch` / `drive` / `prove` / `cleanup` の独立した実行ファイルは無い。** 現在の実行入口は `verify-run` で、その内部順序を将来の面に対応付ける。新しい駆動実装を足すときは、ここに書いた名前と責務から外れない。
 
+## 目次
+
+- 実行の単位
+- `doctor`
+- `launch`
+- `drive`
+- `prove`
+- `cleanup`
+- 現在の `verify-run` との対応
+- 駆動実装への未決事項
+
 ## 実行の単位
 
 1 回の検証は 1 つの run である。run は checkout の SHA、feature、起動した対象、証拠ディレクトリ、run-id を持つ。各段は同じ run-id を引き継ぎ、`cleanup` は成功・失敗・中断に関係なく最後に実行する。

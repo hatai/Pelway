@@ -201,6 +201,12 @@ printf 'note\n' >"$TGT/docs/worklogs/note.md"
 (cd "$TGT" && PATH="$BUN_LINK_DIR:$PATH" MISE_TRUSTED_CONFIG_PATHS="$TGT/mise.toml" mise run verify >"$ROOT/tgt-run.out" 2>&1); rc=$?
 [[ "$rc" == 0 && -f "$TGT/.hk-ran" && ! -e "$TGT/.lint-ran" ]] ||
   fail "targeted_run: rc=$rc hk=$(test -e "$TGT/.hk-ran" && echo y || echo n) lint=$(test -e "$TGT/.lint-ran" && echo y || echo n) out=$(cat "$ROOT/tgt-run.out")"
+grep -q 'doc-claims' "$ROOT/tgt-run.out" && fail "doc_claims_note_without_claims: $(cat "$ROOT/tgt-run.out")"
+cp "$REPO/scripts/doc-claims" "$TGT/scripts/doc-claims"
+printf 'guide\n' >"$TGT/docs/guide.md"
+git -C "$TGT" add scripts/doc-claims && git -C "$TGT" commit -q -m tool && git -C "$TGT" update-ref refs/remotes/origin/main HEAD
+(cd "$TGT" && PATH="$BUN_LINK_DIR:$PATH" MISE_TRUSTED_CONFIG_PATHS="$TGT/mise.toml" mise run verify >"$ROOT/tgt-note.out" 2>&1); rc=$?
+[[ "$rc" == 0 ]] && grep -q '説明文が 1 件' "$ROOT/tgt-note.out" || fail "doc_claims_note: rc=$rc out=$(cat "$ROOT/tgt-note.out")"
 rm -f "$TGT/.hk-ran" "$TGT/.lint-ran"
 (cd "$TGT" && PATH="$BUN_LINK_DIR:$PATH" MISE_TRUSTED_CONFIG_PATHS="$TGT/mise.toml" mise run verify -- --all >"$ROOT/tgt-all.out" 2>&1); rc=$?
 [[ "$rc" == 0 && -f "$TGT/.lint-ran" ]] || fail "targeted_all_override: rc=$rc out=$(cat "$ROOT/tgt-all.out")"

@@ -46,6 +46,7 @@ fn new_card(id: &str) -> NewCard {
             scope: Vec::new(),
             reference_version: None,
             integration_version: None,
+            subject: None,
         },
         requester: "m-edge-requester".into(),
         decider: Decider::Member("m-edge-decider".into()),

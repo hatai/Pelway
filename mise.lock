@@ -1095,6 +1095,12 @@ url = "https://nodejs.org/dist/v26.15.1/node-v26.15.1-win-x64.zip"
 checksum = "sha256:d2547f11d5f9b9d227c73ae32ce7c47ea9acfdf1fe77421268909c5e0c37de1e"
 url = "https://nodejs.org/dist/v26.15.1/node-v26.15.1-win-x64.zip"
 
+[[tools."npm:cf"]]
+version = "1.4.0"
+aube = { path = ".mise/locks/npm-cf/1.4.0", digest = "sha256:a99e86fc888f6f9f978a0e584b50e84cde8d6b21d6857ac8a58938e09059291d" }
+backend = "npm:cf"
+specifiers = ["1.4.0"]
+
 [[tools.pitchfork]]
 version = "2.40.0"
 backend = "packslip:github.com/jdx/pitchfork"

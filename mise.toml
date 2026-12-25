@@ -69,6 +69,9 @@ age = "latest"
 # アプリの中で動く Node は Electron に同梱のもので、この Node ではない。
 # Node は v26 の LTS（Lithium）。出典: https://nodejs.org/dist/index.json
 node = "26.15.1"
+# Cloudflare の CLI（cf）。npm パッケージ cf を npm バックエンドで導入する。
+# 出典: https://www.npmjs.com/package/cf
+"npm:cf" = "1.4.0"
 # bun の安定版。install・fmt・check・test に使う。lint は client/package.json の
 # devDependency に入れた bun の本体で回す（ADR 0014）。
 # 出典: https://github.com/oven-sh/bun/releases/tag/bun-v1.4.5
@@ -292,6 +295,10 @@ printf '%s\\n' "$warn_out" | bash scripts/deny-warn-extract.sh >&2
 [tasks.pr-size]
 description = "PR の差分行数を数え、追加 800・削除 2000 行の目安を超えたら警告、追加 1000・削除 2500 行を超えたら失敗する（linguist-generated とバイナリは除く）"
 run = "bash scripts/pr-size.sh"
+
+[tasks.doc-claims]
+description = "差分で足した文書とコメントの文を、push 前にコードと照合するための一覧にする"
+run = "scripts/doc-claims"
 
 # workflow の uses: と .github/workflows/actions.lock の照合。arbitre の
 # actions-lock / unpinned-uses / yaml-syntax を offline・no-ignores で実行する。
