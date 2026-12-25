@@ -604,6 +604,13 @@ operate() {
     record PASS "台本モード: 実提供元からのフォールバックの進捗行が無い"
   else record FAIL "台本モード: 実提供元からのフォールバックの進捗行が無い" "フォールバックの進捗行がある"; fi
 
+  if [ "${FEATURE}" = mail-draft ]; then
+    http inbox-before-decide GET "/v1/workspaces/${WS}/inbox?actor=${DECIDER}" ""
+    if [ "${STATUS}" = 200 ] && jq -e '.needs_my_decision == []' <<< "${BODY}" > /dev/null 2>&1; then
+      record PASS "メール下書き: 決定の前には承認カードが無い"
+    else record FAIL "メール下書き: 決定の前には承認カードが無い" "status=${STATUS}"; fi
+  fi
+
   http decide POST "/v1/decisions/${DEC_ID}/decide" "${DECIDER}" \
     "{\"decision_id\":\"${DEC_ID}\",\"version\":${DEC_VER:-0},\"option_id\":\"a\"}"
   local outcome="${BODY}" new_ver
@@ -638,15 +645,21 @@ operate() {
   [ "${FEATURE}" = mail-draft ] || return 0
   sleep "${POLL_SECS}"
   http messages-after-decide GET "/v1/channels/${CH}/messages?actor=${REQUESTER}&after_seq=${last}" ""
-  # 中身で判定する: 決定後のハルの投稿に、選んだ案A の本文があること。さらに、下書きを保存先から
-  # 取り直す経路が要る。main にはその経路が無いので、投稿があっても合格にしない。
-  local drafts
+  # 中身で判定する: 決定後のハルの投稿に、選んだ案A の本文があること。さらに、判断待ちに出た
+  # 承認カードを読み直し、保存された下書きにも案A の本文があること。
+  local drafts card
   drafts="$(jq --arg b "${BOT}" --arg a "${SCRIPT_A}" '[.[]? | select(.author_id == $b and (.body | contains($a)))] | length' <<< "${BODY}" 2>/dev/null)"
   if [ "${STATUS}" != 200 ] || [ "${drafts:-0}" = 0 ]; then
     record FAIL "メール下書き: 決定した案A で下書きが作られ、保存先から取り直せる" "機能なし。${POLL_SECS} 秒待っても、案A の本文を含む決定後の bot 投稿が無い"
-  else
-    record FAIL "メール下書き: 決定した案A で下書きが作られ、保存先から取り直せる" "案A を含む bot 投稿は ${drafts} 件あるが、下書きを保存先から取り直す経路が無い（未検証）"
+    return
   fi
+  http inbox-after-decide GET "/v1/workspaces/${WS}/inbox?actor=${DECIDER}" ""
+  card="$(jq -r 'if (.needs_my_decision | length) == 1 then .needs_my_decision[0].card_id else empty end' <<< "${BODY}" 2>/dev/null)"
+  http card GET "/v1/approvals/${card}?actor=${DECIDER}" ""
+  if [ "${STATUS}" = 200 ] && jq -e --arg a "${SCRIPT_A}" \
+      '.state == "awaiting_send_approval" and .card_version == 1 and (.payload.recipient | length) > 0 and (.payload.body | contains($a))' <<< "${BODY}" > /dev/null 2>&1; then
+    record PASS "メール下書き: 決定した案A で下書きが作られ、保存先から取り直せる" "${card}"
+  else record FAIL "メール下書き: 決定した案A で下書きが作られ、保存先から取り直せる" "card=${card:-判断待ちに 1 枚だけある状態ではない} status=${STATUS}"; fi
 }
 
 main() {

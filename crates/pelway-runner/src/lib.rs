@@ -10,8 +10,9 @@
 //! 検証に失敗した応答は1回だけ再試行し、それでもだめなら台本の応答で進める
 //! （フォールバック。タイムアウト・提供元の拒否など他の失敗も同様に台本へ落ちる。
 //! 「台本の応答で進めます」の進捗行を出す）。決定の確定後は、決定された案を
-//! 入力に LLM でメール下書きのデータ（宛先・件名・本文）を作り、
-//! AwaitingSendApproval へ進める（承認カード化は #332 で確認する）。
+//! 入力に LLM でメール下書きのデータ（宛先・件名・本文）を作り、宛先と中身を
+//! 固定した承認カードを台帳に作って AwaitingSendApproval へ進める（#332）。
+//! 以後の改訂・承認・疑似送信は台帳のカードが持ち、タスクの状態は動かさない。
 //! LLM 呼び出しの間はどのロックも持たない。
 
 pub mod demo;
@@ -22,12 +23,16 @@ use std::pin::Pin;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use pelway_contract::approval::Decider;
 use pelway_contract::decision::{CreateDecisionRequest, DecisionOption, DecisionOutcome};
-use pelway_contract::ids::{ChannelId, DecisionId, MemberId, MessageId, OptionId, WorkspaceId};
-use pelway_contract::ledger::ApprovalLedger;
+use pelway_contract::ids::{
+    CardId, ChannelId, DecisionId, MemberId, MessageId, OptionId, WorkspaceId,
+};
+use pelway_contract::ledger::{ApprovalLedger, NewCard};
 use pelway_contract::member::MemberKind;
+use pelway_contract::snapshot::ActionPayload;
 use pelway_contract::store::{DataStore, NewMessage, PurposeId, StoredMessage};
-use pelway_contract::task::TaskState;
+use pelway_contract::task::{ActionKind, TaskState};
 use pelway_llm::{ChatMessage, ChatReply, ChatRequest, LlmError, LlmGateway, Usage};
 use serde_json::Value;
 
@@ -43,6 +48,8 @@ const PROPOSALS_LEAD: &str = "案を作成しました。どちらにするか�
 const DRAFT_LEAD: &str = "メール下書きを作成しました。送信してよいか確認をお願いします。";
 /// 定型の下書き（[`MailDraft::template`]）の投稿に付ける印の行。
 pub const TEMPLATE_MARK: &str = "【定型】この下書きは AI 生成ではなく、定型の文面です。";
+/// 承認カードに固定する送信アカウント（合成。疑似送信だけに使う）。
+const DRAFT_ACCOUNT: &str = "acct-demo-mail";
 /// 外部へ投稿してよい「応答を解釈できない」理由（内部の文字列は含めない）。
 const REASON_INVALID: &str = "LLM の応答を解釈できません";
 /// LLM 呼び出しが panic・キャンセルで中断したときの固定の理由（内部の値は出さない）。
@@ -122,12 +129,14 @@ pub struct RunnerTask {
     /// この ID と一致するときだけ受ける（同じ依頼メッセージを指す別の判断待ちの
     /// 確定ではタスクを進めない）。
     pub decision_id: Option<DecisionId>,
-    /// 決定後に生成したメール下書きのデータ（#330。承認カード化は #332）。
-    /// 生成前は `None`。
+    /// 決定後に生成したメール下書きのデータ（#330）。生成前は `None`。カードを
+    /// 直しても変わらない（直した後の本文は台帳のカードにある）。
     pub draft: Option<MailDraft>,
+    /// 下書きから作った承認カード（#332）。作る前は `None`。
+    pub card_id: Option<CardId>,
 }
 
-/// 決定後に生成するメール下書きのデータ（合成。承認カード化は #332）。
+/// 決定後に生成するメール下書きのデータ（合成）。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MailDraft {
     /// 宛先（表示名）。
@@ -138,6 +147,23 @@ pub struct MailDraft {
     pub body: String,
     /// AI 生成ではない定型の下書きか（LLM の応答が使えず台本に落ちたとき）。
     pub template: bool,
+}
+
+impl MailDraft {
+    /// 承認カードに固定する操作の中身。
+    fn payload(&self) -> ActionPayload {
+        ActionPayload {
+            action_kind: ActionKind::CustomerSend,
+            recipient: self.to.clone(),
+            body: self.body.clone(),
+            attachments: Vec::new(),
+            account: DRAFT_ACCOUNT.to_owned(),
+            scope: Vec::new(),
+            reference_version: None,
+            integration_version: None,
+            subject: Some(self.subject.clone()),
+        }
+    }
 }
 
 /// runner の操作の失敗。
@@ -173,6 +199,7 @@ impl TaskBook {
             stop_reason: None,
             decision_id: None,
             draft: None,
+            card_id: None,
         };
         self.by_request
             .insert(task.request_message_id.clone(), task.task_id.clone());
@@ -374,9 +401,14 @@ impl Runner {
         }
     }
 
-    /// 下書きのデータをタスクに入れ、投稿して AwaitingSendApproval へ進める。
+    /// 下書きから承認カードを作り、投稿して AwaitingSendApproval へ進める。
+    /// カードを作れなければ、確認を求める投稿はせずに止まる。
     fn complete_draft(&self, task: &RunnerTask, draft: MailDraft) {
-        self.set_draft(&task.task_id, draft.clone());
+        let card_id = match self.create_card(task, &draft) {
+            Ok(card_id) => card_id,
+            Err(reason) => return self.stop(task, &reason),
+        };
+        self.set_draft(&task.task_id, draft.clone(), card_id);
         let _ = self.post_stage(
             task,
             &format!(
@@ -392,6 +424,27 @@ impl Runner {
             ),
         );
         self.set_state(&task.task_id, TaskState::AwaitingSendApproval, None);
+    }
+
+    /// 下書きの承認カードを台帳に作る（#332）。承認者は判断待ちの決定者と同じ人。
+    /// カードの ID はタスクの ID から決まるので、1 つのタスクに 2 枚はできない。
+    fn create_card(&self, task: &RunnerTask, draft: &MailDraft) -> Result<CardId, String> {
+        let card_id = CardId(format!("card-{}", task.task_id.0));
+        self.inner
+            .ledger
+            .lock()
+            .map_err(|_| "台帳のロックに失敗しました".to_owned())?
+            .create_card(NewCard {
+                workspace_id: task.workspace_id.clone(),
+                channel_id: task.channel_id.clone(),
+                card_id: card_id.clone(),
+                payload: draft.payload(),
+                requester: task.requester.clone(),
+                decider: Decider::Member(self.inner.config.decider.clone()),
+                deadline: None,
+            })
+            .map_err(|_| "承認カードを作れませんでした".to_owned())?;
+        Ok(card_id)
     }
 
     /// LLM を1回呼ぶ。検証に失敗した応答（提供元の検証失敗 [`LlmError::Invalid`]
@@ -575,11 +628,12 @@ impl Runner {
         true
     }
 
-    fn set_draft(&self, task_id: &RunnerTaskId, draft: MailDraft) {
+    fn set_draft(&self, task_id: &RunnerTaskId, draft: MailDraft, card_id: CardId) {
         if let Ok(mut book) = self.inner.book.lock()
             && let Some(task) = book.tasks.get_mut(task_id)
         {
             task.draft = Some(draft);
+            task.card_id = Some(card_id);
         }
     }
 }
@@ -708,17 +762,19 @@ fn invalid_ab() -> String {
 }
 
 /// 応答本文をメール下書きの形に解釈する。`to`・`subject`・`body` の
-/// 非空白文字列が必須。
+/// 非空白文字列が必須。承認カードに入れられない件名（改行入りなど）も断る。
 fn parse_draft(text: &str) -> Result<MailDraft, String> {
     let invalid = || "応答をメール下書きの形に解釈できません".to_owned();
     let value: serde_json::Value = serde_json::from_str(text).map_err(|_| invalid())?;
     let pick = |key: &str| pick_str(&value, key).ok_or_else(invalid);
-    Ok(MailDraft {
+    let draft = MailDraft {
         to: pick("to")?,
         subject: pick("subject")?,
         body: pick("body")?,
         template: false,
-    })
+    };
+    draft.payload().check_subject().map_err(|_| invalid())?;
+    Ok(draft)
 }
 
 /// `value` から `key` の非空白文字列を取り出す。

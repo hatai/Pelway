@@ -14,6 +14,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+use pelway_contract::approval::ApprovalPolicy;
 use pelway_contract::decision::{
     CreateDecisionRequest, DecideRequest, DecisionListItem, DecisionOption, DecisionOutcome,
 };
@@ -1151,4 +1152,56 @@ fn decision_right_after_creation_is_not_lost() {
             runner.task(&task_id).map(|t| t.state)
         );
     }
+}
+
+/// 件名に改行が入った下書きは承認カードにできない。1 回再試行してから台本へ落ち、
+/// 流れは止まらない（#332）。
+#[test]
+fn draft_with_header_breaking_subject_falls_back_to_script() {
+    let gateway = Arc::new(SchemaGateway {
+        draft_text: Some(
+            r#"{"to": "B社", "subject": "件名\r\nBcc: x@example.invalid", "body": "本文"}"#
+                .to_owned(),
+        ),
+        ..SchemaGateway::default()
+    });
+    let (store, ledger, runner) = fixture(DataStore::new_demo_seeded(now()), gateway.clone());
+    let (_, task_id) = mention_to_decision(&store, &runner);
+    let (_, draft) = decide_to_draft(&ledger, &runner, &task_id, "a");
+    assert_eq!(gateway.draft_calls.load(Ordering::SeqCst), 2);
+    assert!(draft.template);
+    assert_eq!(draft.subject, "案件B 納期のご相談");
+}
+
+/// 承認カードを作れないときは止まり、確認を求める投稿も承認待ちへの遷移もしない（#332）。
+#[test]
+fn task_stops_when_the_approval_card_cannot_be_created() {
+    let gateway = Arc::new(SchemaGateway::default());
+    let (store, ledger, runner) = fixture(DataStore::new_demo_seeded(now()), gateway);
+    // 依頼者が承認者を兼ねられない設定で、承認者本人が依頼する。
+    ledger.lock().expect("ledger").set_policy(
+        &WorkspaceId::from(WS),
+        ApprovalPolicy {
+            allow_requester_as_decider: false,
+            representative: None,
+        },
+    );
+    let message = post(&store, DECIDER, MemberKind::Human, "@ハル 納期の案を作って");
+    let task_id = runner.on_message_posted(&message).expect("task");
+    assert!(wait_state(&runner, &task_id, TaskState::AwaitingDecision));
+    let item = pending_items(&ledger).remove(0);
+    let outcome = decide_item(&ledger, &item, "a", DECIDER);
+    runner.on_decision_made(&item.request_message_id, &outcome);
+    assert!(wait_state(&runner, &task_id, TaskState::Stopped));
+    let posts = bot_messages(&store);
+    assert!(
+        !posts.iter().any(|b| b.contains("送信してよいか")),
+        "{posts:?}"
+    );
+    assert!(
+        posts
+            .iter()
+            .any(|b| b == "止まりました: 承認カードを作れませんでした"),
+        "{posts:?}"
+    );
 }

@@ -1,14 +1,16 @@
 //! runner-lite（#329）の HTTP 経路の結合テスト。`POST /v1/channels/{id}/messages`
 //! でハル宛てのメンションを投稿すると runner がタスクを起こし、bot の投稿と
 //! 判断待ちまで進むことを確かめる。LLM はフェイク（実提供元には接続しない）。
+//! 続けて、できた承認カードを直し、承認し、疑似送信するまでを確かめる（#332）。
 
 use std::io::{Read, Write};
 use std::net::{Shutdown, SocketAddr, TcpStream};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+use pelway_contract::approval::{approve_path, card_path, revise_path};
 use pelway_contract::decision::{decide_path, decisions_path};
-use pelway_contract::ids::{ChannelId, MemberId, WorkspaceId};
+use pelway_contract::ids::{CardId, ChannelId, DecisionId, MemberId, WorkspaceId};
 use pelway_contract::ledger::ApprovalLedger;
 use pelway_contract::member::MemberKind;
 use pelway_contract::message::channel_messages_path;
@@ -19,7 +21,7 @@ use pelway_contract::task::TaskState;
 use pelway_http::{SharedDataStore, SharedLedger, serve_with_store_and_runner};
 use pelway_llm::{ChatReply, ChatRequest, EmbedReply, LlmError, LlmGateway, Usage};
 use pelway_runner::{Runner, RunnerConfig, RunnerTaskId};
-use serde_json::json;
+use serde_json::{Value, json};
 
 fn now() -> u64 {
     u64::try_from(
@@ -62,7 +64,13 @@ impl LlmGateway for FakeGateway {
     }
 }
 
-fn http(addr: SocketAddr, method: &str, path: &str, headers: &[(&str, &str)], body: &[u8]) -> u16 {
+fn http(
+    addr: SocketAddr,
+    method: &str,
+    path: &str,
+    headers: &[(&str, &str)],
+    body: &[u8],
+) -> (u16, Value) {
     let mut stream = TcpStream::connect(addr).expect("connect");
     let mut req = format!("{method} {path} HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n");
     for (k, v) in headers {
@@ -74,10 +82,22 @@ fn http(addr: SocketAddr, method: &str, path: &str, headers: &[(&str, &str)], bo
     let _ = stream.shutdown(Shutdown::Write);
     let mut buf = String::new();
     stream.read_to_string(&mut buf).expect("read response");
-    buf.split_whitespace()
+    let status = buf
+        .split_whitespace()
         .nth(1)
         .and_then(|s| s.parse().ok())
-        .expect("status line")
+        .expect("status line");
+    let body = buf.split_once("\r\n\r\n").map_or("", |(_, b)| b);
+    (status, serde_json::from_str(body).unwrap_or(Value::Null))
+}
+
+/// 操作者 `member` の合成ヘッダー付きで JSON を送る。
+fn post_as(addr: SocketAddr, path: &str, member: &str, body: &Value) -> (u16, Value) {
+    let headers = [
+        ("x-pelway-member-id", member),
+        ("x-pelway-member-kind", "human"),
+    ];
+    http(addr, "POST", path, &headers, body.to_string().as_bytes())
 }
 
 fn wait_until(mut f: impl FnMut() -> bool) -> bool {
@@ -93,8 +113,8 @@ fn wait_until(mut f: impl FnMut() -> bool) -> bool {
     }
 }
 
-#[test]
-fn posted_mention_to_bot_runs_task_to_pending_decision() {
+/// デモ seed とフェイクの LLM の runner を付けたサーバーを立てる。
+fn start_server() -> (SocketAddr, SharedLedger, SharedDataStore, Arc<Runner>) {
     let store: SharedDataStore = Arc::new(Mutex::new(DataStore::new_demo_seeded(now())));
     let ledger: SharedLedger = Arc::new(Mutex::new(ApprovalLedger::new()));
     let runner = Arc::new(Runner::new(
@@ -115,22 +135,27 @@ fn posted_mention_to_bot_runs_task_to_pending_decision() {
         runner.clone(),
     )
     .expect("serve");
-    let addr = server.local_addr();
+    (server.local_addr(), ledger, store, runner)
+}
 
-    // 田中がハル宛てのメンションを投稿する。
-    let status = http(
-        addr,
-        "POST",
-        &channel_messages_path(&ChannelId::from(DEMO_CHANNEL_ID)),
-        &[
-            ("x-pelway-member-id", "m-tanaka"),
-            ("x-pelway-member-kind", "human"),
-        ],
-        json!({"client_msg_id": "cm-mention-http-1", "body": "@ハル 納期延長の案を2つ作って", "thread_root": null})
-            .to_string()
-            .as_bytes(),
-    );
-    assert_eq!(status, 200);
+/// 田中がハル宛てのメンションを投稿する。
+fn post_mention(addr: SocketAddr) {
+    let path = channel_messages_path(&ChannelId::from(DEMO_CHANNEL_ID));
+    let mention = json!({"client_msg_id": "cm-mention-http-1", "body": "@ハル 納期延長の案を2つ作って", "thread_root": null});
+    assert_eq!(post_as(addr, &path, "m-tanaka", &mention).0, 200);
+}
+
+/// 山本が案A で決定を確定する。
+fn decide_a(addr: SocketAddr, decision_id: &DecisionId, version: u64) {
+    let body = json!({"decision_id": decision_id.as_str(), "version": version, "option_id": "a"});
+    let (status, _) = post_as(addr, &decide_path(decision_id), "m-yamamoto", &body);
+    assert_eq!(status, 200, "決定の確定");
+}
+
+#[test]
+fn posted_mention_to_bot_runs_task_to_pending_decision() {
+    let (addr, ledger, store, runner) = start_server();
+    post_mention(addr);
 
     // メンションからタスクが作られ、bot の進捗・案の投稿、判断待ちまで進む
     // （最初のタスクの採番は task-00000001）。
@@ -171,23 +196,7 @@ fn posted_mention_to_bot_runs_task_to_pending_decision() {
     // 山本が案Aを決定すると（#330）、runner がメール下書きを生成して
     // AwaitingSendApproval まで進む。
     let item = &pending[0];
-    let status = http(
-        addr,
-        "POST",
-        &decide_path(&item.decision_id),
-        &[
-            ("x-pelway-member-id", "m-yamamoto"),
-            ("x-pelway-member-kind", "human"),
-        ],
-        json!({
-            "decision_id": item.decision_id.as_str(),
-            "version": item.version,
-            "option_id": "a"
-        })
-        .to_string()
-        .as_bytes(),
-    );
-    assert_eq!(status, 200, "決定の確定");
+    decide_a(addr, &item.decision_id, item.version);
     assert!(wait_until(|| {
         runner
             .task(&task_id)
@@ -213,7 +222,7 @@ fn posted_mention_to_bot_runs_task_to_pending_decision() {
     );
 
     // 決定の一覧経路も残っていること（経路の退行を見る）。
-    let status = http(
+    let (status, _) = http(
         addr,
         "GET",
         &format!(
@@ -271,4 +280,72 @@ fn runner_entry_refuses_non_loopback_listen() {
     }
     let server = serve("127.0.0.1:0").expect("loopback では起動する");
     assert_eq!(server.local_addr().ip().to_string(), "127.0.0.1");
+}
+
+// ---- 承認カード（#332） ----
+
+/// 依頼 → A/B 案 → 案A の決定 → メール下書き → 承認カード → 直す → 承認 → 疑似送信を
+/// HTTP で通す。失効・重なり・拒否の細かい確認は `http.rs` にある。
+#[test]
+fn draft_becomes_an_approval_card_and_is_sent_after_approval() {
+    let (addr, ledger, _store, _runner) = start_server();
+    let get = |path: &str| http(addr, "GET", &format!("{path}?actor=m-yamamoto"), &[], b"").1;
+    post_mention(addr);
+    let pending = decisions_path(&WorkspaceId::from(DEMO_WORKSPACE_ID));
+    let mut decision = Value::Null;
+    assert!(wait_until(|| {
+        decision = get(&pending)[0].clone();
+        decision.is_object()
+    }));
+    let id = DecisionId::from(decision["decision_id"].as_str().expect("decision_id"));
+    decide_a(addr, &id, decision["version"].as_u64().expect("version"));
+
+    let inbox_path = format!("/v1/workspaces/{DEMO_WORKSPACE_ID}/inbox");
+    let mut inbox = Value::Null;
+    assert!(
+        wait_until(|| {
+            inbox = get(&inbox_path)["needs_my_decision"].clone();
+            inbox[0]["card_id"].is_string()
+        }),
+        "下書きの承認カードが判断待ちに出る"
+    );
+    assert_eq!(inbox.as_array().map(Vec::len), Some(1));
+    let card_id = CardId::from(inbox[0]["card_id"].as_str().expect("card_id"));
+    let sends = || ledger.lock().expect("ledger").send_log().len();
+
+    // 宛先と本文が下書きの中身で固定されている。
+    let card = get(&card_path(&card_id));
+    assert_eq!(card["state"], "awaiting_send_approval");
+    assert_eq!(card["card_version"], 1);
+    assert_eq!(card["requester"], "m-tanaka");
+    assert_eq!(card["decider"], "m-yamamoto");
+    let payload = &card["payload"];
+    assert_eq!(payload["action_kind"], "customer_send");
+    assert_eq!(payload["recipient"], "B社 ご担当者");
+    assert_eq!(payload["subject"], "案件B 納期のご相談");
+    let body = payload["body"].as_str().expect("body");
+    assert!(body.contains("納期を2週間延ばす案"), "{body}");
+    assert_eq!(sends(), 0, "承認するまで送らない");
+
+    let new_body = format!("{body}。");
+    let request = json!({"card_id": card_id.as_str(), "card_version": 1, "body": new_body});
+    let (status, revised) = post_as(addr, &revise_path(&card_id), "m-yamamoto", &request);
+    assert_eq!(status, 200, "{revised}");
+    let approve = |seen: &Value, key: &str| {
+        let request = json!({
+            "card_id": card_id.as_str(),
+            "card_version": seen["card_version"],
+            "snapshot_hash": seen["snapshot_hash"],
+            "idempotency_key": key,
+        });
+        post_as(addr, &approve_path(&card_id), "m-yamamoto", &request)
+    };
+    assert_eq!(approve(&card, "approve-old-version-0001").0, 409);
+    assert_eq!(sends(), 0);
+    let (status, outcome) = approve(&revised, "approve-new-version-0001");
+    assert_eq!(status, 200, "{outcome}");
+    assert_eq!(outcome["state"], "sent_awaiting_reply");
+    assert_eq!(outcome["recipient"], "B社 ご担当者");
+    assert_eq!(outcome["body"], new_body);
+    assert_eq!(sends(), 1);
 }

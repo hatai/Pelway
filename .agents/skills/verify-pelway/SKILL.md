@@ -87,7 +87,7 @@ run を始める前、起動で止まったとき、二重起動の拒否を確�
 7. 6 の要求（確定前の `version`）をそのまま再送 — 応答を受け取れなかった利用者の送り直しと同じ。200 で 6 と同じ結果（確定した決定を 1 件読む GET は無いので、保存された選択 a と案A の本文はこの応答で読み直す）
 8. 確定後の `version` で `option_id: "b"` — 409 `already_decided`
 9. 決定後の状態の取り直し: `GET .../decisions?actor=m-yamamoto`（確定した決定が無い）と `GET .../messages?actor=m-tanaka&after_seq=0`（依頼の投稿が 1 件だけ保存されている）
-10. （`mail-draft` だけ）10 秒待ち、5 の最後の seq より後のハルの投稿に、選んだ案A の本文があるか。あっても、下書きを保存先から取り直す経路が main に無いので合格にしない（失敗（機能なし））
+10. （`mail-draft` だけ）6 の前に `GET .../inbox?actor=m-yamamoto` で承認カードが無いことを見る。9 の後に 10 秒待ち、5 の最後の seq より後のハルの投稿に選んだ案A の本文があること、判断待ちに承認カードが 1 枚だけ出ること、`GET /v1/approvals/<card_id>?actor=m-yamamoto` で読み直したカードが送信承認待ち・版 1 で、本文に案A があることを確かめる
 
 既存テストで同じ道筋を確かめるときは `mise exec -- cargo test -p pelway-http --locked --offline --test runner_mention --test decisions --test channels`（フェイクの LLM。実提供元には接続しない）。テストは run の証拠の代わりにならない。
 
