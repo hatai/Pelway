@@ -31,6 +31,7 @@ cat > "$ROOT/bin/gh" <<'EOF'
 #!/usr/bin/env bash
 [[ "$1 $2" == "issue list" ]] && { cat "$MOCK/issues.json"; exit 0; }
 [[ "$1 $2" == "pr list" ]] && { cat "$MOCK/prs.json"; exit 0; }
+[[ "$1 $2" == "api user" ]] && { echo '{"login":"hatai"}'; exit 0; }
 [[ "$1 $2" == "api /repos/hatai/Pelway/issues/events?per_page=100" ]] && { echo '[]'; exit 0; }
 echo "gh $*" >> "$MOCK/other-calls"; exit 9
 EOF
@@ -69,7 +70,7 @@ EOF
 }
 # impl <issue> <status> — その Issue の実装スレッド 1 本
 impl() { printf '[{"threadId":"mcp:impl-%s","title":"[実装] #%s 何かを直す","status":"%s","updatedAt":"2026-11-20T10:00:00Z","createdBy":"agent"}]' "$1" "$1" "$2"; }
-iss() { printf '[{"number":%s,"state":"OPEN","labels":[%s]}]' "$1" "$2"; }
+iss() { printf '[{"number":%s,"state":"OPEN","assignees":[{"login":"hatai"}],"labels":[%s]}]' "$1" "$2"; }
 draft_pr() { printf '[{"number":9%s,"state":"OPEN","isDraft":true,"headRefName":"agent/%s-x","reviewDecision":null,"statusCheckRollup":[]}]' "$1" "$1"; }
 approved_pr() { printf '[{"number":9%s,"state":"OPEN","isDraft":false,"headRefName":"agent/%s-x","reviewDecision":"APPROVED","statusCheckRollup":[{"name":"verify","conclusion":"SUCCESS"}]}]' "$1" "$1"; }
 

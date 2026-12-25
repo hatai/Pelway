@@ -24,6 +24,7 @@ echo "$*" >> "$MOCK/gh-calls.log"
   cat "$MOCK/issues.json"; exit $?
 }
 [[ "$1 $2" == "pr list" ]] && { cat "$MOCK/prs.json"; exit $?; }
+[[ "$1 $2" == "api user" ]] && { echo '{"login":"hatai"}'; exit 0; }
 [[ "$1 $2" == "api /repos/hatai/Pelway/issues/events?per_page=100" ]] && { echo '[]'; exit 0; }
 exit 9
 EOF
@@ -296,7 +297,7 @@ run_cycles 2
 check "invalid toml emits SLOTS error" has "$ROOT/out.log" '^SLOTS error '
 check "no usage emitted on error" nhas "$ROOT/out.log" '^SLOTS (over )?[a-z]+ [0-9]+/[0-9]+$'
 check "heartbeat still emitted on invalid toml" has "$ROOT/out.log" '^HEARTBEAT '
-check "watch kept cycling on invalid toml" bash -c "(( \$(wc -l < '$MOCK/gh-calls.log') - $before == 6 ))"
+check "watch kept cycling on invalid toml" bash -c "(( \$(wc -l < '$MOCK/gh-calls.log') - $before == 8 ))"
 check "slots.json status error" slot_eq status error
 
 # --- 8. 検証を直すと SLOTS の行に戻る ---
@@ -340,7 +341,7 @@ before=$(calls)
 run_cycles 1
 check "no SLOTS lines without toml" nhas "$ROOT/out.log" '^SLOTS '
 check "other lines still emitted without toml" has "$ROOT/out.log" '^HEARTBEAT '
-check "watch kept cycling without toml" bash -c "(( \$(wc -l < '$MOCK/gh-calls.log') - $before == 3 ))"
+check "watch kept cycling without toml" bash -c "(( \$(wc -l < '$MOCK/gh-calls.log') - $before == 4 ))"
 check "slots.json status unavailable without toml" slot_eq status unavailable
 
 # --- 13. slots.json を書けない巡回でも見張りは止まらず、巡回の残りの処理を続ける ---
@@ -350,7 +351,7 @@ set_now 1700003500
 : > "$ROOT/out.log"
 before=$(calls)
 run_cycles 1
-check "watch kept cycling when slots.json unwritable" bash -c "(( \$(wc -l < '$MOCK/gh-calls.log') - $before == 3 ))"
+check "watch kept cycling when slots.json unwritable" bash -c "(( \$(wc -l < '$MOCK/gh-calls.log') - $before == 4 ))"
 check "other lines still emitted when slots.json unwritable" has "$ROOT/out.log" '^HEARTBEAT '
 # 公開に失敗した巡回でも、公開より後の巡回処理（補助記録の更新）まで進むことを確かめる
 check "patrol-state updated when slots.json unwritable" \
@@ -585,10 +586,10 @@ check "13n: unlabeled issue counted to opencode" has "$ROOT/out.log" '^SLOTS ope
 write_toml
 
 # --- 14. 見張りは GitHub に書き込まない（一覧の読み取りのほかに gh を呼ばない） ---
-if grep -vE "^(issue list |pr list |api /repos/hatai/Pelway/issues/events)" "$MOCK/gh-calls.log" | grep -q .; then
+if grep -vE "^(issue list |pr list |api user$|api /repos/hatai/Pelway/issues/events)" "$MOCK/gh-calls.log" | grep -q .; then
   printf 'FAIL %s\n' "no non-read gh calls"
   failures+=("no non-read gh calls")
-  grep -vE "^(issue list |pr list |api /repos/hatai/Pelway/issues/events)" "$MOCK/gh-calls.log" | head -5
+  grep -vE "^(issue list |pr list |api user$|api /repos/hatai/Pelway/issues/events)" "$MOCK/gh-calls.log" | head -5
 else
   printf 'ok   %s\n' "no non-read gh calls"
 fi

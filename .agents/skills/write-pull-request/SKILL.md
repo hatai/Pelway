@@ -50,7 +50,7 @@ gh pr list --head <ブランチ名>
 ```
 
 - 既存がある → `gh pr edit <番号> --body-file` で本文を更新し、タイトルは手順 3 の `api --method PATCH --input` で更新する。重複 PR を作らない。
-- 無い → `gh pr create --draft`。
+- 無い → `gh pr create --draft`。元の Issue の担当者を `gh issue view <Issue 番号> --json assignees --jq '[.assignees[].login] | join(",")'` で読み、出た値を手順 4 の `--assignee` に渡す。元の Issue が無い PR では `@me` を渡す。元の Issue に担当者がいなければ `--assignee` を付けず、報告に書く。
 
 ### 3. タイトルを書く
 
@@ -108,7 +108,7 @@ gh api --method PATCH /repos/hatai/Pelway/pulls/<PR 番号> --input <scratchpad>
 本文は heredoc で渡す（`--body-file -` はファイル経由のため、日本語本文をこの形で渡してよい）。`--title` には日本語を書かず、手順 3 のとおり英語の仮タイトルを渡す:
 
 ```
-gh pr create --draft --title "wip" --body-file - <<'EOF'
+gh pr create --draft --assignee "<担当者>" --title "wip" --body-file - <<'EOF'
 ...本文...
 EOF
 ```

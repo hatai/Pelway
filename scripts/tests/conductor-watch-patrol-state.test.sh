@@ -31,6 +31,7 @@ cat > "$ROOT/bin/gh" <<'EOF'
 #!/usr/bin/env bash
 [[ "$1 $2" == "issue list" ]] && { [[ -e "$MOCK/issues-fail" ]] && exit 1; cat "$MOCK/issues.json"; exit 0; }
 [[ "$1 $2" == "pr list" ]] && { echo '[]'; exit 0; }
+[[ "$1 $2" == "api user" ]] && { echo '{"login":"hatai"}'; exit 0; }
 [[ "$1 $2" == "api /repos/hatai/Pelway/issues/events?per_page=100" ]] && { echo '[]'; exit 0; }
 exit 9
 EOF
@@ -77,7 +78,7 @@ ln -s "$REALPY" "$ROOT/bin/python3"
 
 # Issue 61 は agent:working で PR が無い → waiting_on=implement。記録が読まれれば、待ち始めた時刻
 # （SEEDED_SINCE）と指揮役の項目（scheduled_task_id）が引き継がれ、読まれなければ新しくなる。
-printf '%s\n' '[{"number":61,"state":"OPEN","labels":[{"name":"agent:working"}]}]' > "$MOCK/issues.json"
+printf '%s\n' '[{"number":61,"state":"OPEN","assignees":[{"login":"hatai"}],"labels":[{"name":"agent:working"}]}]' > "$MOCK/issues.json"
 SEEDED_SINCE="2020-01-01T00:00:00+09:00"
 # seed <path> [埋め草のバイト数 | near] — 引き継がれたかを見分けられる記録を書く（埋め草で大きさを変える）。
 # near は、読み取り上限（4 MiB）の 64 バイト手前まで埋めた詰めた JSON で、巡回の書き戻し（字下げと

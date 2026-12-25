@@ -27,6 +27,7 @@ cat > "$ROOT/bin/gh" <<'EOF'
 gf="$(cat "$MOCK/gh-fail" 2>/dev/null || true)"
 [[ "$1 $2" == "issue list" ]] && { case "$gf" in issue|both) exit 9;; esac; cat "$MOCK/issues.json"; exit 0; }
 [[ "$1 $2" == "pr list" ]] && { case "$gf" in pr|both) exit 9;; esac; cat "$MOCK/prs.json"; exit 0; }
+[[ "$1 $2" == "api user" ]] && { echo '{"login":"hatai"}'; exit 0; }
 [[ "$1 $2" == "api /repos/hatai/Pelway/issues/events?per_page=100" ]] && { echo '[]'; exit 0; }
 exit 9
 EOF
@@ -125,7 +126,7 @@ since_of() { grep -o -m1 -- "$2 since=[^ ]*" "$1" | sed 's/.* since=//'; }
 # #43 は実装スレッドがまだ一覧に見えない（止まりの通知がまだ記録されていない）実装中の対象。
 # mcp:run は 45 分変わらない itemCount の実行中スレッド（stalled-45m の材料）。
 reset
-issues '[{"number":41,"state":"OPEN","labels":[{"name":"agent:working"}]},{"number":42,"state":"OPEN","labels":[{"name":"ready-for-agent"}]},{"number":43,"state":"OPEN","labels":[{"name":"agent:working"}]}]'
+issues '[{"number":41,"state":"OPEN","assignees":[{"login":"hatai"}],"labels":[{"name":"agent:working"}]},{"number":42,"state":"OPEN","assignees":[{"login":"hatai"}],"labels":[{"name":"ready-for-agent"}]},{"number":43,"state":"OPEN","assignees":[{"login":"hatai"}],"labels":[{"name":"agent:working"}]}]'
 prs "$(pr41 true)"
 threads "[$(th mcp:impl-41 completed '[実装] #41 何かを直す'),$(th mcp:other running '[実装] #77 別の作業'),$(th mcp:run running '[実装] #88 走り続ける')]"
 inbox 41 $'state: working\nhead: none\nnext: 手順 4'
@@ -153,7 +154,7 @@ FAIL_SINCE="$(since_of "$ROOT/out.log" thread-list-failed)"
 # 失敗中に PR が Ready になり、#42 に needs-human が付く。再通知の間隔（HEARTBEAT_SECS=5 秒）
 # の期限前・期限到来・直後を、巡回時刻の指定で確かめる。
 prs "$(pr41 false)"
-issues '[{"number":41,"state":"OPEN","labels":[{"name":"agent:working"}]},{"number":42,"state":"OPEN","labels":[{"name":"needs-human"}]},{"number":43,"state":"OPEN","labels":[{"name":"agent:working"}]}]'
+issues '[{"number":41,"state":"OPEN","assignees":[{"login":"hatai"}],"labels":[{"name":"agent:working"}]},{"number":42,"state":"OPEN","assignees":[{"login":"hatai"}],"labels":[{"name":"needs-human"}]},{"number":43,"state":"OPEN","assignees":[{"login":"hatai"}],"labels":[{"name":"agent:working"}]}]'
 now_is $((T0 + 5))
 : > "$ROOT/out.log"
 run_cycles 1 5

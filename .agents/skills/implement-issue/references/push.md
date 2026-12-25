@@ -42,9 +42,10 @@ git push -u origin HEAD
 skill `write-pull-request` に従って本文を書き、Draft で作る。
 
 ```bash
-gh pr create --draft --title "<日本語のタイトル>" --body-file <本文のファイル>
+gh pr create --draft --assignee "<担当者>" --title "<日本語のタイトル>" --body-file <本文のファイル>
 ```
 
+- `<担当者>` は、元の Issue の担当者にする。読み方と、担当者がいないときの扱いは、`write-pull-request` の手順 2 に従う。
 - 本文の「失敗の筋」は、手順 4 の下書きから、最終的な差分に関係するものを残し、実装中に見つけた筋を足して書く。
 - 「概要」の最後に `Closes #<N>` を入れる。
 - 差分に確かめ方を弱める変更（skill `review-pr` の `references/checks.md` の「確かめ方を弱める変更」）があるときは、「変更内容」に見出し「確かめ方を弱める変更」を立て、変更ごとにファイル・何をしたか・理由を書く。
