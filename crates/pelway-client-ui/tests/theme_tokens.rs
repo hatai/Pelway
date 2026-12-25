@@ -323,10 +323,17 @@ fn token_names_have_no_duplicates() {
 
 /// 読めないトークン（正本の `$value` が直接の色でないもの）。
 ///
-/// `avatar-human-bg-section` は4テーマすべてで `{color.<theme>.avatar-human-bg}`
-/// の形の参照（DTCG のエイリアス）。自分で参照を解決して値を作らないため、
-/// このトークンは値なし（`None`）のまま残す。
-const UNREADABLE_TOKENS: &[&str] = &["avatar-human-bg-section"];
+/// どれも4テーマすべてで `{color.<theme>.<名前>}` の形の参照（DTCG のエイリアス）。
+/// 自分で参照を解決して値を作らないため、これらのトークンは値なし（`None`）のまま残す。
+/// 組の2つ目は、同じテーマの中の参照先の名前。
+const UNREADABLE_TOKENS: &[(&str, &str)] = &[
+    ("avatar-human-bg-section", "avatar-human-bg"),
+    ("step-line-done", "sub"),
+    ("step-line-todo", "track"),
+    ("ws-mark-count", "acc"),
+    ("ws-mark-current-bg", "ink"),
+    ("ws-mark-current-fg", "tile"),
+];
 
 /// JSON の成分（0〜1）から 8 bit のチャネルの期待値を作る丸め。
 ///
@@ -368,7 +375,7 @@ fn token_values_match_canonical_json() {
         for token in TOKEN_NAMES {
             let expected = canonical_color_token_value(&json, theme.name(), token);
             let got = token_value(theme, token);
-            if UNREADABLE_TOKENS.contains(token) {
+            if UNREADABLE_TOKENS.iter().any(|(name, _)| name == token) {
                 assert!(
                     expected.is_none(),
                     "{token} は読めないトークンの前提（正本の $value が直接の色でない）"
@@ -408,17 +415,28 @@ fn token_values_match_canonical_json() {
 
 #[test]
 fn unreadable_tokens_match_canonical_json_forms() {
-    // 読めないトークンの前提: 4テーマすべてで正本の $value が参照（文字列）であること。
-    // 正本がこの形をやめたら（直接の色になったら）、このテストが落ちる。
-    // そのときは UNREADABLE_TOKENS から外して値を入れてよいかを確かめる。
+    // 読めないトークンの前提: 4テーマすべてで正本の $value が、同じテーマの決まった
+    // 色への参照であること。直接の色になったときも、参照先が変わったときも落ちる。
+    // 直接の色になったときは UNREADABLE_TOKENS から外して値を入れてよいかを確かめる。
     let json = parse_canonical();
     for theme in Theme::ALL {
-        for token in UNREADABLE_TOKENS {
-            let value = canonical_color_token_value(&json, theme.name(), token);
+        let theme = theme.name();
+        for (token, target) in UNREADABLE_TOKENS {
+            let value = object_get(&json, "color")
+                .and_then(|color| object_get(color, theme))
+                .and_then(|tokens| object_get(tokens, token))
+                .and_then(|entry| object_get(entry, "$value"));
+            let Some(Json::Str(reference)) = value else {
+                panic!("正本の {theme}/{token} の $value が参照でない（前提の見直し）");
+            };
+            assert_eq!(
+                *reference,
+                format!("{{color.{theme}.{target}}}"),
+                "正本の {theme}/{token} の参照先"
+            );
             assert!(
-                value.is_none(),
-                "正本の {}/{token} が直接の色として読める形になった（前提の見直し）",
-                theme.name()
+                canonical_color_token_value(&json, theme, target).is_some(),
+                "参照先 {theme}/{target} が直接の色として読めること"
             );
         }
     }

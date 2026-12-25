@@ -9,7 +9,7 @@ use std::str::FromStr;
 use std::sync::atomic::{AtomicU32, Ordering};
 
 use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
-use sqlx::{PgPool, Pool, Postgres};
+use sqlx::{ConnectOptions, PgPool, Pool, Postgres};
 
 pub struct TestDb {
     /// scratch database の所有者（マイグレーション実行と破棄だけに使う）。
@@ -104,6 +104,12 @@ impl TestDb {
             maintenance,
             name,
         })
+    }
+
+    /// scratch database の接続先（所有者で接続する）。
+    #[allow(dead_code, reason = "使わないテストもこのモジュールを取り込む")]
+    pub fn url(&self) -> String {
+        self.owner.connect_options().to_url_lossy().to_string()
     }
 
     /// scratch database を接続ごと削除する。テストの最後に呼ぶ。

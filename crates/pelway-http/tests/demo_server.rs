@@ -1,6 +1,9 @@
 //! デモ用サーバー起動口（#590）の結合テスト。実際の実行バイナリを子プロセスで
 //! 起動し、既定の固定ポート・環境変数・seed・再起動・台本モードを HTTP で確かめる。
 
+#[path = "../../pelway-db/tests/common/mod.rs"]
+mod common;
+
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{Shutdown, SocketAddr, TcpStream};
 use std::process::{Child, Command, Stdio};
@@ -103,6 +106,7 @@ fn message_bodies(addr: SocketAddr) -> Vec<String> {
 fn demo_server_command() -> Command {
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_pelway-demo-server"));
     cmd.env_remove("PELWAY_DEMO_BIND_ADDR")
+        .env_remove("PELWAY_DEMO_DATABASE_URL")
         // mise.toml の既定（ランダムポート）が環境にあっても、デモ用の固定既定値を
         // 上書きしないことを確かめる。起動口が読むのは PELWAY_DEMO_BIND_ADDR だけ。
         .env("PELWAY_BIND_ADDR", "127.0.0.1:0")
@@ -121,7 +125,10 @@ fn demo_server_command() -> Command {
 
 /// 実バイナリを起動し、1 行目の readiness から待ち受けアドレスを読む。
 fn spawn_server(bind_addr: Option<&str>) -> DemoServer {
-    let mut cmd = demo_server_command();
+    spawn_command(demo_server_command(), bind_addr)
+}
+
+fn spawn_command(mut cmd: Command, bind_addr: Option<&str>) -> DemoServer {
     cmd.stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
@@ -319,4 +326,62 @@ fn missing_llm_key_starts_script_mode_and_mention_returns_script() {
         "scripted A/B response appears: {:?}",
         message_bodies(server.addr)
     );
+}
+
+// #549: 保存先のデータベースを渡すと、プロセスを止めて起動し直しても
+// チャンネルと発言が残り、続きの seq で投稿できる。
+#[test]
+fn restart_keeps_channels_and_messages_with_database() {
+    let rt = tokio::runtime::Runtime::new().expect("runtime");
+    let Some(db) = rt.block_on(common::TestDb::new()) else {
+        eprintln!("skip: PELWAY_DATABASE_URL が未設定（PostgreSQL が必要）");
+        return;
+    };
+    let spawn = || {
+        let mut cmd = demo_server_command();
+        cmd.env("PELWAY_DEMO_DATABASE_URL", db.url());
+        spawn_command(cmd, Some("127.0.0.1:0"))
+    };
+    let read = |addr| {
+        let channels = channels_path(&WorkspaceId::from(DEMO_WORKSPACE_ID));
+        (
+            get_json(addr, &channels, "m-tanaka"),
+            get_json(addr, &messages_path(), "m-tanaka"),
+        )
+    };
+
+    let server = spawn();
+    assert!(server.ready.contains("store=postgres"), "{}", server.ready);
+    let (status, posted) = post_message(server.addr, "cm-persist-1", "再起動でも残る投稿");
+    assert_eq!(status, 200, "{posted}");
+    let before = read(server.addr);
+    drop(server);
+
+    let server = spawn();
+    assert_eq!(read(server.addr), before, "再起動の前と同じ内容が返る");
+    let (status, resent) = post_message(server.addr, "cm-persist-1", "再起動でも残る投稿");
+    assert_eq!((status, resent), (200, posted.clone()), "再送は冪等");
+    let (status, next) = post_message(server.addr, "cm-persist-2", "次の投稿");
+    assert_eq!(status, 200, "{next}");
+    let seq = |text: &str| serde_json::from_str::<Value>(text).expect("json")["seq"].as_u64();
+    assert_eq!(seq(&next), seq(&posted).map(|n| n + 1));
+    drop(server);
+    rt.block_on(db.dispose());
+}
+
+// #549: 保存先に接続できないとき、メモリだけの状態で起動してしまわない。
+#[test]
+fn unreachable_database_fails_startup_without_showing_password() {
+    let url = format!("postgres://demo:canary-pw@127.0.0.1:{}/x", unused_port());
+    let output = demo_server_command()
+        .stdin(Stdio::null())
+        .env("PELWAY_DEMO_BIND_ADDR", "127.0.0.1:0")
+        .env("PELWAY_DEMO_DATABASE_URL", url)
+        .output()
+        .expect("run pelway-demo-server");
+    let err = String::from_utf8_lossy(&output.stderr);
+    assert!(!output.status.success(), "{err}");
+    assert!(output.stdout.is_empty(), "待ち受けを始めない");
+    assert!(err.contains("PELWAY_DEMO_DATABASE_URL"), "{err}");
+    assert!(!err.contains("canary-pw"), "{err}");
 }

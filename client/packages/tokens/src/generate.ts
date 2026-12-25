@@ -90,6 +90,11 @@ function tokenInfo(model: TokenModel): TokenInfo[] {
   });
 }
 
+/** `{group.name}` の形の参照なら中のパスを返す。形が違う文字列は参照として扱わない。 */
+function referencePath(value: string): string | undefined {
+  return /^\{([^{}]+)\}$/.exec(value)?.[1];
+}
+
 function numberText(value: unknown, label: string): string {
   if (typeof value !== "number" || !Number.isFinite(value)) throw new Error(`${label} が有限の数値ではありません`);
   return String(value);
@@ -171,9 +176,31 @@ function serializeLeaf(token: TokenInfo, context: SerializeContext, stack: strin
   return serializeValue(token["value"], token, context, [...stack, key]);
 }
 
+/** 参照鎖の終点が border の幅に使える長さであることを確かめてから、scope に沿った参照か実値を返す。 */
+function borderWidthText(width: unknown, current: TokenInfo, context: SerializeContext, stack: string[]): string {
+  const text = typeof width === "string" ? serializeValue(width, current, context, stack) : dimensionText(width);
+  let end = width;
+  // 参照先の欠落は上の serializeValue が、循環は assertNoReferenceCycles が先に拒否する。
+  while (typeof end === "string") {
+    const reference = referencePath(end);
+    const target = reference === undefined ? undefined : context.tokens.get(reference);
+    // cssValue は値の代わりにそのまま出るので、長さかどうかを確かめられない。
+    end = typeof target?.pelway["cssValue"] === "string" ? undefined : target?.value;
+  }
+  if (
+    !hasKeys(end, ["value", "unit"]) ||
+    typeof end["value"] !== "number" ||
+    end["value"] < 0 ||
+    (end["unit"] !== "px" && end["unit"] !== "rem")
+  ) {
+    throw new Error(`border の width が長さではありません: ${pathKey(current.path)}`);
+  }
+  return text;
+}
+
 function serializeValue(value: unknown, current: TokenInfo, context: SerializeContext, stack: string[]): string {
   if (typeof value === "string") {
-    const reference = /^\{([^{}]+)\}$/.exec(value)?.[1];
+    const reference = referencePath(value);
     if (reference === undefined) return JSON.stringify(value);
     const target = context.tokens.get(reference);
     if (target === undefined) throw new Error(`トークンの参照先がありません: ${reference}`);
@@ -211,20 +238,23 @@ function serializeValue(value: unknown, current: TokenInfo, context: SerializeCo
   }
   if (hasKeys(value, ["color", "style", "width"])) {
     if (typeof value["style"] !== "string") throw new Error("border の style が文字列ではありません");
-    return `${dimensionText(value["width"])} ${value["style"]} ${serializeValue(value["color"], current, context, stack)}`;
+    return `${borderWidthText(value["width"], current, context, stack)} ${value["style"]} ${serializeValue(value["color"], current, context, stack)}`;
   }
   if (hasKeys(value, ["duration", "delay", "timingFunction"])) {
     const property = current.pelway["property"];
     if (typeof property !== "string")
       throw new Error(`transition の CSS property 指定がありません: ${pathKey(current.path)}`);
-    return `${property} ${dimensionText(value["duration"])} ${serializeValue(value["timingFunction"], current, context, stack)} ${dimensionText(value["delay"])}`;
+    const properties = property.split(",").map((part) => part.trim());
+    if (properties.includes("")) throw new Error(`transition の CSS property 指定が空です: ${pathKey(current.path)}`);
+    const timing = `${dimensionText(value["duration"])} ${serializeValue(value["timingFunction"], current, context, stack)} ${dimensionText(value["delay"])}`;
+    return properties.map((part) => `${part} ${timing}`).join(", ");
   }
   throw new Error(`未対応のトークン値です: ${pathKey(current.path)}`);
 }
 
 function collectTokenReferences(value: unknown, references: string[] = []): string[] {
   if (typeof value === "string") {
-    const reference = /^\{([^{}]+)\}$/.exec(value)?.[1];
+    const reference = referencePath(value);
     if (reference !== undefined) references.push(reference);
     return references;
   }

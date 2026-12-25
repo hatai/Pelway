@@ -98,3 +98,10 @@ codex の round 3 レビュー（head 446e8ef0）の must-fix から、次の筋
 1. 詰まった箇所: 残り 7 行で preflight の wire 表明を戻すため、`http` を Content-Length 省略型にし、長い値は let・type alias・helper 化で rustfmt の複数行化を避けた。空 body の明示 `Content-Length: 0` は http.rs/edge.rs の従来経路に残ると判断。
 2. 仮定: 「戻す」は methods・headers・vary の 3 値と解釈。browser_like は GET 省略（host 試験）と preflight 省略（`http` の全試験）で重複になるため PR-2 にも置かない。
 3. TDD: 実装済み振る舞いの回帰復元で red なし。cors 8/8 green。スキル: implement-issue。
+
+## 完了メモ（PR-2）
+
+- CSP の決め方: 開発版と配布版でデモサーバーの接続先は同じ既定値 `http://127.0.0.1:8787` とし、renderer の `connect-src` は `'self'` とこの Origin だけに絞る。`'self'` は `default-src` で既に許していた同一オリジン接続を残し、開発版では Vite の HMR に必要である。
+- ページの Origin は開発版が `http://localhost:5173`、配布版が `pelway://app` と違うため、サーバー側の CORS はこの 2 つを既定で許す。接続先そのものは開発版と配布版で同じである。
+- `PELWAY_SERVER_URL` で固定ポート以外を使う経路は #333 の main にあるが、静的な CSP は env に追随しない。固定ポート以外で renderer の通信を使うときは、#757 が接続先の決定と `connect-src` の見直しを同じ変更で行う。
+- ブラウザ wire 挙動の回帰試験は `default_serve_uses_default_origins_when_env_is_absent`・`responses_vary_by_origin_even_without_origin`・`preflight_no_content_has_no_content_length` の 3 件。実装は PR-1 にあり、この PR は client 統合で意味を持つ確かめ方を追加した。

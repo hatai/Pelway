@@ -2207,7 +2207,8 @@ fn handle_post_message(
                 None,
             ),
             // Unavailable は保存先で確定できなかった投稿。同じ client_msg_id で送り直せる。
-            // NotFound・InvalidReference は post_message では起こらない（網羅のための安全側）。
+            // NotFound は、チャンネルがあるのに workspace が未登録という内部の不整合。
+            // InvalidReference は post_message では起こらない（網羅のための安全側）。
             Err(
                 StoreError::Unavailable
                 | StoreError::NotFound

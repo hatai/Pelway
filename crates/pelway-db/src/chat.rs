@@ -1,0 +1,281 @@
+//! チャンネルと発言の保存（#549）。契約層の [`ChatPersistence`] を PostgreSQL で満たす。
+//!
+//! 読み書きは [`APP_ROLE`](crate::APP_ROLE) のプールと
+//! [`begin_workspace_tx`] だけを通るので、RLS の適用を受ける。
+
+use std::str::FromStr;
+use std::time::Duration;
+
+use pelway_contract::ids::{ChannelId, ClientMsgId, MemberId, MessageId, WorkspaceId};
+use pelway_contract::member::{ChannelMember, MemberKind};
+use pelway_contract::message::Channel;
+use pelway_contract::store::{
+    ChatPersistence, PersistError, PurposeId, SavedChat, StoredMessage, StoredWorkspace, TsMs,
+};
+use sqlx::postgres::PgConnectOptions;
+use sqlx::{Connection, PgConnection, PgPool};
+use tokio::runtime::{Builder, Runtime};
+
+use crate::{MIGRATOR, app_pool_options, begin_workspace_tx};
+
+/// 読み書き 1 回の上限。呼び出し側は保存部のロックを持ったまま待つ。
+const OPERATION_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// 時刻の列（TIMESTAMPTZ）を、契約型の UNIX ミリ秒で読む式。
+macro_rules! created_ms {
+    () => {
+        "(extract(epoch FROM created_at) * 1000)::bigint"
+    };
+}
+
+/// チャンネルと発言の保存先。
+///
+/// 同期の [`ChatPersistence`] を満たすため、専用のランタイムの上で待つ。
+/// 非同期タスクの中から直接呼ぶと panic する（`spawn_blocking` の中なら呼べる）。
+#[derive(Debug)]
+pub struct ChatDb {
+    runtime: Runtime,
+    pool: PgPool,
+}
+
+impl ChatDb {
+    /// 接続し、未適用のマイグレーションを当てる。接続ユーザーは表の所有者で、
+    /// `pelway_app` へ `SET ROLE` できること（開発ではスーパーユーザー）。
+    ///
+    /// # Errors
+    /// 接続先の形式が不正なとき、接続またはマイグレーションに失敗したとき。
+    pub fn connect(url: &str) -> Result<Self, PersistError> {
+        let runtime = Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .map_err(failed)?;
+        let options = PgConnectOptions::from_str(url).map_err(failed)?;
+        let pool = runtime.block_on(async {
+            let mut owner = with_timeout(PgConnection::connect_with(&options)).await?;
+            MIGRATOR.run(&mut owner).await.map_err(failed)?;
+            owner.close().await.map_err(failed)?;
+            Ok(app_pool_options()
+                .max_connections(1)
+                .connect_lazy_with(options))
+        })?;
+        Ok(Self { runtime, pool })
+    }
+}
+
+impl ChatPersistence for ChatDb {
+    fn load(&self, workspace_id: &WorkspaceId) -> Result<Option<SavedChat>, PersistError> {
+        self.runtime
+            .block_on(with_timeout(load(&self.pool, workspace_id)))
+    }
+
+    fn save(&self, chat: &SavedChat) -> Result<(), PersistError> {
+        self.runtime.block_on(with_timeout(save(&self.pool, chat)))
+    }
+}
+
+/// sqlx のエラーの表示には、値を含む DETAIL は入らない。
+fn failed(err: impl std::fmt::Display) -> PersistError {
+    PersistError(err.to_string())
+}
+
+async fn with_timeout<T>(
+    operation: impl Future<Output = sqlx::Result<T>>,
+) -> Result<T, PersistError> {
+    tokio::time::timeout(OPERATION_TIMEOUT, operation)
+        .await
+        .map_err(|_| failed("timed out"))?
+        .map_err(failed)
+}
+
+/// 契約型に写せない値。
+fn invalid(column: &'static str) -> sqlx::Error {
+    sqlx::Error::Decode(format!("{column} is missing or out of range").into())
+}
+
+fn to_u64(column: &'static str, value: i64) -> sqlx::Result<u64> {
+    u64::try_from(value).map_err(|_| invalid(column))
+}
+
+fn to_i64(column: &'static str, value: u64) -> sqlx::Result<i64> {
+    i64::try_from(value).map_err(|_| invalid(column))
+}
+
+fn member_kind(value: Option<&str>) -> sqlx::Result<MemberKind> {
+    value
+        .and_then(MemberKind::parse)
+        .ok_or_else(|| invalid("member_kind"))
+}
+
+async fn load(pool: &PgPool, workspace_id: &WorkspaceId) -> sqlx::Result<Option<SavedChat>> {
+    let mut tx = begin_workspace_tx(pool, workspace_id).await?;
+    let id = workspace_id.as_str();
+    let created: Option<i64> = sqlx::query_scalar(concat!(
+        "SELECT ",
+        created_ms!(),
+        " FROM workspaces WHERE id = $1"
+    ))
+    .bind(id)
+    .fetch_optional(&mut *tx)
+    .await?;
+    let Some(created) = created else {
+        return Ok(None);
+    };
+
+    let rows: Vec<(String, String)> = sqlx::query_as(
+        "SELECT id, name FROM channels WHERE workspace_id = $1 ORDER BY created_at, id",
+    )
+    .bind(id)
+    .fetch_all(&mut *tx)
+    .await?;
+    let mut channels: Vec<Channel> = rows
+        .into_iter()
+        .map(|(channel_id, name)| Channel {
+            workspace_id: workspace_id.clone(),
+            channel_id: ChannelId(channel_id),
+            name,
+            members: Vec::new(),
+        })
+        .collect();
+    let rows: Vec<(String, String, String, String)> = sqlx::query_as(
+        "SELECT channel_id, member_id, display_name, member_kind FROM channel_members \
+         WHERE workspace_id = $1 ORDER BY channel_id, position",
+    )
+    .bind(id)
+    .fetch_all(&mut *tx)
+    .await?;
+    for (channel_id, member_id, display_name, kind) in rows {
+        let member = ChannelMember {
+            member_id: MemberId(member_id),
+            display_name,
+            member_kind: member_kind(Some(&kind))?,
+        };
+        if let Some(channel) = channels
+            .iter_mut()
+            .find(|c| c.channel_id.as_str() == channel_id)
+        {
+            channel.members.push(member);
+        }
+    }
+
+    // ID は 0 詰めの連番なので、長さ・文字列の順に並べると保存した順になる。
+    let rows: Vec<MessageRow> = sqlx::query_as(concat!(
+        "SELECT id, channel_id, seq, author, member_kind, purpose_id, body, thread_root, \
+         client_msg_id, ",
+        created_ms!(),
+        " AS created_ms FROM messages WHERE workspace_id = $1 ORDER BY length(id), id"
+    ))
+    .bind(id)
+    .fetch_all(&mut *tx)
+    .await?;
+    let messages = rows
+        .into_iter()
+        .map(|row| row.into_message(workspace_id))
+        .collect::<sqlx::Result<_>>()?;
+    tx.commit().await?;
+    Ok(Some(SavedChat {
+        workspace: StoredWorkspace {
+            workspace_id: workspace_id.clone(),
+            created_at: to_u64("created_at", created)?,
+        },
+        channels,
+        messages,
+    }))
+}
+
+#[derive(sqlx::FromRow)]
+struct MessageRow {
+    id: String,
+    channel_id: String,
+    seq: i64,
+    author: String,
+    member_kind: Option<String>,
+    purpose_id: Option<String>,
+    body: String,
+    thread_root: Option<String>,
+    client_msg_id: Option<String>,
+    created_ms: i64,
+}
+
+impl MessageRow {
+    fn into_message(self, workspace_id: &WorkspaceId) -> sqlx::Result<StoredMessage> {
+        let purpose_id = self.purpose_id.as_deref().and_then(PurposeId::parse);
+        Ok(StoredMessage {
+            message_id: MessageId(self.id),
+            workspace_id: workspace_id.clone(),
+            channel_id: ChannelId(self.channel_id),
+            seq: to_u64("seq", self.seq)?,
+            author_id: MemberId(self.author),
+            member_kind: member_kind(self.member_kind.as_deref())?,
+            purpose_id: purpose_id.ok_or_else(|| invalid("purpose_id"))?,
+            body: self.body,
+            thread_root: self.thread_root.map(MessageId),
+            client_msg_id: self.client_msg_id.map(ClientMsgId),
+            created_at: to_u64("created_at", self.created_ms)?,
+        })
+    }
+}
+
+async fn save(pool: &PgPool, chat: &SavedChat) -> sqlx::Result<()> {
+    let id = chat.workspace.workspace_id.as_str();
+    let at = |ts: TsMs| to_i64("created_at", ts);
+    let mut tx = begin_workspace_tx(pool, &chat.workspace.workspace_id).await?;
+    sqlx::query(
+        "INSERT INTO workspaces (id, name, created_at) \
+         VALUES ($1, $1, 'epoch'::timestamptz + $2 * interval '1 millisecond') \
+         ON CONFLICT (id) DO NOTHING",
+    )
+    .bind(id)
+    .bind(at(chat.workspace.created_at)?)
+    .execute(&mut *tx)
+    .await?;
+    for channel in &chat.channels {
+        // now() は 1 つのトランザクションの中で同じ値になり、足した順が残らない。
+        sqlx::query(
+            "INSERT INTO channels (workspace_id, id, name, created_at) \
+             VALUES ($1, $2, $3, clock_timestamp())",
+        )
+        .bind(channel.workspace_id.as_str())
+        .bind(channel.channel_id.as_str())
+        .bind(&channel.name)
+        .execute(&mut *tx)
+        .await?;
+        for (position, member) in (0_i32..).zip(&channel.members) {
+            sqlx::query(
+                "INSERT INTO channel_members \
+                 (workspace_id, channel_id, member_id, position, display_name, member_kind) \
+                 VALUES ($1, $2, $3, $4, $5, $6)",
+            )
+            .bind(channel.workspace_id.as_str())
+            .bind(channel.channel_id.as_str())
+            .bind(member.member_id.as_str())
+            .bind(position)
+            .bind(&member.display_name)
+            .bind(member.member_kind.as_str())
+            .execute(&mut *tx)
+            .await?;
+        }
+    }
+    for message in &chat.messages {
+        sqlx::query(
+            "INSERT INTO messages \
+             (workspace_id, channel_id, id, seq, author, member_kind, purpose_id, body, \
+              thread_root, client_msg_id, created_at) \
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, \
+                     'epoch'::timestamptz + $11 * interval '1 millisecond')",
+        )
+        .bind(message.workspace_id.as_str())
+        .bind(message.channel_id.as_str())
+        .bind(message.message_id.as_str())
+        .bind(to_i64("seq", message.seq)?)
+        .bind(message.author_id.as_str())
+        .bind(message.member_kind.as_str())
+        .bind(message.purpose_id.as_str())
+        .bind(&message.body)
+        .bind(message.thread_root.as_ref().map(MessageId::as_str))
+        .bind(message.client_msg_id.as_ref().map(ClientMsgId::as_str))
+        .bind(at(message.created_at)?)
+        .execute(&mut *tx)
+        .await?;
+    }
+    tx.commit().await
+}

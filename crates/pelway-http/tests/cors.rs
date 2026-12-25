@@ -2,8 +2,9 @@
 
 use std::collections::HashMap;
 use std::env::VarError;
-use std::io::{Read, Write};
+use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{Shutdown, SocketAddr, TcpStream};
+use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Mutex};
 
 use pelway_contract::decision::decisions_path;
@@ -249,6 +250,51 @@ fn actual_requests_echo_only_allowed_origin_and_requests_without_origin_still_wo
     assert!(!headers.contains_key("access-control-allow-origin"));
 }
 
+/// 起動した子プロセス。捨てるときに必ず止める（テスト失敗で残さない）。
+struct ChildServer(Child);
+
+impl Drop for ChildServer {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+#[test]
+fn default_serve_uses_default_origins_when_env_is_absent() {
+    // 環境変数はプロセス全体に効き、ほかの試験のスレッドも同じプロセスで動く。この
+    // プロセスの環境は変えず、子プロセスに渡す環境だけから外して通常の起動口を通す。
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_pelway-demo-server"));
+    // LLM の設定なども外側の環境に依存させない。
+    for (name, _) in std::env::vars_os() {
+        if name.to_string_lossy().starts_with("PELWAY_") {
+            cmd.env_remove(name);
+        }
+    }
+    cmd.env_remove(CORS_ALLOWED_ORIGINS_ENV)
+        .env_remove(pelway_runner::demo::API_KEY_ENV)
+        .env("PELWAY_DEMO_BIND_ADDR", "127.0.0.1:0")
+        // 標準入力が閉じると終わるので、試験の間は開けておく。
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped());
+    let mut server = ChildServer(cmd.spawn().expect("spawn pelway-demo-server"));
+    let mut ready = String::new();
+    BufReader::new(server.0.stdout.take().expect("stdout pipe"))
+        .read_line(&mut ready)
+        .expect("read readiness");
+    let addr = ready
+        .split_whitespace()
+        .find_map(|part| part.strip_prefix("addr="))
+        .unwrap_or_else(|| panic!("readiness has no addr: {ready:?}"))
+        .parse()
+        .expect("readiness addr parses");
+
+    let preflight = preflight_headers("pelway://app");
+    let (status, headers, _) = http(addr, "OPTIONS", "/v1/anything", &preflight);
+    assert_eq!(status, 204);
+    assert!(headers["access-control-allow-origin"] == "pelway://app");
+}
+
 #[test]
 fn host_outside_loopback_allowlist_is_rejected() {
     let addr = spawn(cors(&["pelway://app"]));
@@ -281,4 +327,34 @@ fn host_outside_loopback_allowlist_is_rejected() {
     // 従来どおり経路処理へ進む。Content-Length の省略もこの経路で通る。
     let (status, _, _) = raw_http(addr, "GET", &path, None, &[], None);
     assert_eq!(status, 200);
+}
+
+#[test]
+fn responses_vary_by_origin_even_without_origin() {
+    let addr = spawn(cors(&["pelway://app"]));
+    let path = channels_get_path();
+
+    // Origin なしの応答にも Vary: Origin を付ける。付けないと共有キャッシュが
+    // ACAO の無い応答を許可 Origin 付きの要求へ再利用しうる。
+    let (status, headers, _) = http(addr, "GET", &path, &[]);
+    assert_eq!(status, 200);
+    assert_eq!(headers.get("vary").map(String::as_str), Some("Origin"));
+
+    let (status, headers, _) = http(addr, "GET", &path, &[("Origin", "pelway://app")]);
+    assert_eq!(status, 200);
+    assert_eq!(headers.get("vary").map(String::as_str), Some("Origin"));
+}
+
+#[test]
+fn preflight_no_content_has_no_content_length() {
+    // RFC 9110 §8.6: 204 に Content-Length を送ってはならない。
+    let addr = spawn(cors(&["pelway://app"]));
+    let preflight = preflight_headers("pelway://app");
+    let (status, headers, body) = http(addr, "OPTIONS", "/v1/anything", &preflight);
+    assert_eq!(status, 204);
+    assert_eq!(body, "");
+    assert!(
+        !headers.contains_key("content-length"),
+        "204 に Content-Length を付けない: {headers:?}"
+    );
 }

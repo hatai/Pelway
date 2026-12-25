@@ -1059,6 +1059,7 @@ bwrap が作る名前空間の要点:
   - `PELWAY_DATABASE_URL` — ローカル開発用の接続先（loopback・パスワードなしのテンプレート）。接続文字列は将来パスワード等を含めうるので、非秘密の既定値も fnox 側で管理する。
   - `PELWAY_LLM_API_KEY` — LLMゲートウェイの API キー（#330）。未登録・送信に使えない形のときは runner が台本モードで起動するため個別 ignore。値は環境変数1本で渡し、リポジトリ・CI には置かない。
 - 秘密にならない既定値（例: `PELWAY_BIND_ADDR=127.0.0.1:0`）は mise の `[env]` 側に置く。
+- `PELWAY_DEMO_DATABASE_URL` は `fnox.toml` に宣言しない。`pelway-demo-server` は、この変数を渡したときだけチャンネルと発言を PostgreSQL に保存する。接続ユーザーに要る権限は `crates/pelway-db/src/chat.rs` の `ChatDb::connect` にある。`PELWAY_DATABASE_URL` は読まないので、fnox の既定値があってもメモリだけで動く。
 - 実行時の注入: `mise exec -- fnox exec -- <コマンド>` で環境変数として渡る。
 - 本物の値を登録するときは、各自が暗号化プロバイダ（age 等）を設定した上で `fnox set <名前>` を使う。暗号文は `fnox set` が `fnox.toml` へ書き込む設計のため、**運用方針としてチームの合意を先に得ること**。
 - 個人用の上書きは `fnox.local.toml`（`.gitignore` 済み）。秘密値を含みうるためコミットしない。
