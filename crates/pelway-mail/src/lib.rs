@@ -59,6 +59,7 @@ pub enum ConfigError {
 pub struct MailClient {
     http: reqwest::Client,
     url: String,
+    loopback: bool,
 }
 
 impl std::fmt::Debug for MailClient {
@@ -138,7 +139,14 @@ impl MailClient {
         Ok(Self {
             http,
             url: format!("{base}/accounts/{account_id}/email/sending/send"),
+            loopback: !https_only,
         })
+    }
+
+    /// 模擬サーバーにつなぐクライアントか。
+    #[must_use]
+    pub fn is_loopback(&self) -> bool {
+        self.loopback
     }
 
     /// メールを 1 回だけ送り、結果を返す。`operation_id` は、結果が分からないときに

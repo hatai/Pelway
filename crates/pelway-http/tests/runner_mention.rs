@@ -3,6 +3,8 @@
 //! 判断待ちまで進むことを確かめる。LLM はフェイク（実提供元には接続しない）。
 //! 続けて、できた承認カードを直し、承認し、疑似送信するまでを確かめる（#332）。
 
+mod mail_mock;
+
 use std::io::{Read, Write};
 use std::net::{Shutdown, SocketAddr, TcpStream};
 use std::sync::{Arc, Mutex};
@@ -18,7 +20,8 @@ use pelway_contract::store::{
     DEMO_CHANNEL_ID, DEMO_HAL_MEMBER_ID, DEMO_WORKSPACE_ID, DataStore, PurposeId,
 };
 use pelway_contract::task::TaskState;
-use pelway_http::{SharedDataStore, SharedLedger, serve_with_store_and_runner};
+use pelway_http::mail::Mailer;
+use pelway_http::{SharedDataStore, SharedLedger, serve_with_mailer, serve_with_store_and_runner};
 use pelway_llm::{ChatReply, ChatRequest, EmbedReply, LlmError, LlmGateway, Usage};
 use pelway_runner::{Runner, RunnerConfig, RunnerTaskId};
 use serde_json::{Value, json};
@@ -35,7 +38,9 @@ fn now() -> u64 {
 
 /// 要求スキーマに合う固定の応答を返すフェイクの gateway（下書き要求には
 /// 下書き JSON、それ以外は A/B JSON）。
-struct FakeGateway;
+struct FakeGateway {
+    draft_to: &'static str,
+}
 
 /// 下書きの応答スキーマか（required に `subject` を含むか）で応答を切り分ける。
 fn is_draft_schema(req: &ChatRequest) -> bool {
@@ -49,12 +54,18 @@ fn is_draft_schema(req: &ChatRequest) -> bool {
 impl LlmGateway for FakeGateway {
     async fn chat(&self, req: ChatRequest) -> Result<ChatReply, LlmError> {
         let text = if is_draft_schema(&req) {
-            r#"{"to": "B社 ご担当者", "subject": "案件B 納期のご相談", "body": "お世話になっております。納期を2週間延ばす案で調整させていただけますでしょうか。"}"#
+            json!({
+                "to": self.draft_to,
+                "subject": "案件B 納期のご相談",
+                "body": "お世話になっております。納期を2週間延ばす案で調整させていただけますでしょうか。",
+            })
+            .to_string()
         } else {
             r#"{"option_a": "納期を2週間延ばす案", "option_b": "範囲を絞って納期を守る案"}"#
+                .to_owned()
         };
         Ok(ChatReply {
-            text: text.to_owned(),
+            text,
             usage: Usage::default(),
         })
     }
@@ -115,6 +126,13 @@ fn wait_until(mut f: impl FnMut() -> bool) -> bool {
 
 /// デモ seed とフェイクの LLM の runner を付けたサーバーを立てる。
 fn start_server() -> (SocketAddr, SharedLedger, SharedDataStore, Arc<Runner>) {
+    start_server_with("B社 ご担当者", None)
+}
+
+fn start_server_with(
+    draft_to: &'static str,
+    mailer: Option<Mailer>,
+) -> (SocketAddr, SharedLedger, SharedDataStore, Arc<Runner>) {
     let store: SharedDataStore = Arc::new(Mutex::new(DataStore::new_demo_seeded(now())));
     let ledger: SharedLedger = Arc::new(Mutex::new(ApprovalLedger::new()));
     let runner = Arc::new(Runner::new(
@@ -126,13 +144,14 @@ fn start_server() -> (SocketAddr, SharedLedger, SharedDataStore, Arc<Runner>) {
         },
         Arc::clone(&store),
         Arc::clone(&ledger),
-        Arc::new(FakeGateway),
+        Arc::new(FakeGateway { draft_to }),
     ));
-    let server = serve_with_store_and_runner(
+    let server = serve_with_mailer(
         "127.0.0.1:0".parse().unwrap(),
         Arc::clone(&ledger),
         Arc::clone(&store),
-        runner.clone(),
+        Some(runner.clone()),
+        mailer,
     )
     .expect("serve");
     (server.local_addr(), ledger, store, runner)
@@ -251,7 +270,9 @@ fn runner_entry_refuses_non_loopback_listen() {
         config,
         Arc::clone(&store),
         Arc::clone(&ledger),
-        Arc::new(FakeGateway),
+        Arc::new(FakeGateway {
+            draft_to: "B社 ご担当者",
+        }),
     ));
     let serve = |addr: &str| {
         let addr: SocketAddr = addr.parse().unwrap();
@@ -283,6 +304,49 @@ fn runner_entry_refuses_non_loopback_listen() {
 }
 
 // ---- 承認カード（#332） ----
+
+// #1438: 許可した宛先の下書きを AI が作っても、人が承認するまで本物の送信は始まらない。
+#[test]
+fn bot_messages_alone_never_send_mail() {
+    const TO: &str = "allowed@example.invalid";
+    let mock = mail_mock::MailMock::start(mail_mock::Reply::Accept);
+    let client =
+        pelway_mail::MailClient::for_loopback(mock.addr, "acct0", "tok", Duration::from_secs(5))
+            .expect("client");
+    let mailer = Mailer::new(client, "from@example.invalid", &[TO]).expect("mailer");
+    let (addr, ledger, _store, runner) = start_server_with(TO, Some(mailer));
+    post_mention(addr);
+    let decider = MemberId::from("m-yamamoto");
+    let workspace = WorkspaceId::from(DEMO_WORKSPACE_ID);
+    let mut pending = Vec::new();
+    assert!(wait_until(|| {
+        let ledger = ledger.lock().expect("ledger");
+        pending = ledger.pending_decisions(&workspace, &decider, now());
+        !pending.is_empty()
+    }));
+    decide_a(addr, &pending[0].decision_id, pending[0].version);
+    let task_id = RunnerTaskId("task-00000001".to_owned());
+    assert!(wait_until(|| {
+        runner
+            .task(&task_id)
+            .is_some_and(|t| t.state == TaskState::AwaitingSendApproval)
+    }));
+    let inbox = ledger.lock().expect("ledger").inbox(&workspace, &decider);
+    let card_id = inbox.needs_my_decision[0].card_id.clone();
+    assert_eq!(mock.requests().len(), 0, "承認するまで送らない");
+
+    let card = ledger.lock().expect("ledger").card(&card_id).cloned();
+    let card = card.expect("card");
+    let request = json!({
+        "card_id": card_id.as_str(),
+        "card_version": card.card_version,
+        "snapshot_hash": card.snapshot_hash,
+        "idempotency_key": "approve-draft-mail-0001",
+    });
+    let (status, outcome) = post_as(addr, &approve_path(&card_id), "m-yamamoto", &request);
+    assert_eq!(status, 200, "{outcome}");
+    assert_eq!(mock.requests().len(), 1, "承認すると 1 通だけ送る");
+}
 
 /// 依頼 → A/B 案 → 案A の決定 → メール下書き → 承認カード → 直す → 承認 → 疑似送信を
 /// HTTP で通す。失効・重なり・拒否の細かい確認は `http.rs` にある。

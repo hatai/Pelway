@@ -4,6 +4,7 @@
 mod mail_mock;
 
 use std::collections::BTreeMap;
+use std::ffi::OsString;
 use std::io::{Read, Write};
 use std::net::{Shutdown, SocketAddr, TcpStream};
 use std::sync::{Arc, Mutex, mpsc};
@@ -16,7 +17,10 @@ use pelway_contract::ledger::{ApprovalLedger, CardPersistence, NewCard};
 use pelway_contract::snapshot::ActionPayload;
 use pelway_contract::store::{DataStore, PersistError};
 use pelway_contract::task::{ActionKind, TaskState};
-use pelway_http::mail::Mailer;
+use pelway_http::mail::{
+    ACCOUNT_ENV, ALLOWED_ENV, DATABASE_URL_ENV, ENABLED_ENV, FROM_ENV, LOOPBACK_ENV, Mailer,
+    TOKEN_ENV,
+};
 use pelway_http::{SharedLedger, serve_with_mailer};
 use pelway_mail::MailClient;
 use serde_json::{Value, json};
@@ -120,6 +124,23 @@ fn post_approve(addr: SocketAddr, body: &str) -> (u16, Value) {
 fn card(ledger: &SharedLedger) -> ApprovalCard {
     let ledger = ledger.lock().expect("ledger");
     ledger.card(&CARD.into()).expect("card").clone()
+}
+
+#[test]
+fn approval_without_a_mailer_stays_simulated() {
+    let mock = MailMock::start(Reply::Accept);
+    let vars = |name: &str| match name {
+        LOOPBACK_ENV => Some(mock.addr.to_string().into()),
+        _ => None,
+    };
+    let disabled = Mailer::from_vars(vars).expect("設定なしは正しい");
+    assert!(disabled.is_none());
+    let ledger = ledger_with(payload(TO));
+    let addr = serve(&ledger, disabled);
+    let (status, outcome) = post_approve(addr, &approval(&ledger, "1"));
+    assert_eq!(status, 200, "{outcome}");
+    assert!(outcome["simulated_send_id"].is_string(), "{outcome}");
+    assert_eq!(mock.requests().len(), 0);
 }
 
 #[test]
@@ -389,4 +410,69 @@ fn an_unknown_outcome_is_never_sent_again_even_after_a_restart() {
         (409, &json!("not_awaiting_approval"))
     );
     assert_eq!(mock.requests().len(), 1);
+}
+
+#[test]
+fn incomplete_settings_are_errors_that_name_the_variable() {
+    let full: BTreeMap<&str, &str> = [
+        (ENABLED_ENV, "true"),
+        (DATABASE_URL_ENV, "postgres://synthetic"),
+        (TOKEN_ENV, "canary-token"),
+        (ACCOUNT_ENV, "acct0synthetic"),
+        (FROM_ENV, FROM),
+        (
+            ALLOWED_ENV,
+            "allowed@example.invalid, second@example.invalid",
+        ),
+    ]
+    .into();
+    let build =
+        |vars: &BTreeMap<&str, &str>| Mailer::from_vars(|name| vars.get(name).map(OsString::from));
+    let live = build(&full).expect("揃っている").expect("有効");
+    assert_eq!(live.mode(), "live");
+
+    for (name, bad) in [
+        (DATABASE_URL_ENV, ""),
+        (TOKEN_ENV, " "),
+        (TOKEN_ENV, "canary\ntoken"),
+        (ACCOUNT_ENV, ""),
+        (ACCOUNT_ENV, "canary/account"),
+        (FROM_ENV, ""),
+        (FROM_ENV, "canary-from"),
+        (ALLOWED_ENV, ""),
+        (ALLOWED_ENV, " , "),
+        (ALLOWED_ENV, "canary-to"),
+        (ENABLED_ENV, "yes"),
+        (LOOPBACK_ENV, "localhost:1"),
+        (LOOPBACK_ENV, "192.0.2.1:1"),
+        (LOOPBACK_ENV, ""),
+        (LOOPBACK_ENV, " "),
+    ] {
+        let mut vars = full.clone();
+        vars.insert(name, bad);
+        let error = build(&vars).expect_err(name);
+        assert!(error.contains(name), "{error}");
+        assert!(!error.contains("canary"), "値を出さない: {error}");
+    }
+    let mut vars = full.clone();
+    // 模擬サーバーには本物のトークンが要らない。
+    vars.remove(TOKEN_ENV);
+    vars.insert(LOOPBACK_ENV, "127.0.0.1:1");
+    assert_eq!(build(&vars).unwrap().unwrap().mode(), "loopback");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_setting_that_is_not_utf8_is_an_error() {
+    use std::os::unix::ffi::OsStringExt as _;
+    for bad in [ENABLED_ENV, LOOPBACK_ENV] {
+        let error = Mailer::from_vars(|name| match name {
+            _ if name == bad => Some(OsString::from_vec(vec![b'x', 0xff])),
+            ENABLED_ENV => Some("true".into()),
+            FROM_ENV | ALLOWED_ENV => Some(TO.into()),
+            _ => Some("synthetic".into()),
+        })
+        .expect_err(bad);
+        assert!(error.contains(bad), "{error}");
+    }
 }

@@ -10,10 +10,12 @@
 //!   承認カード（送信の記録を含む）をそこへ保存し、次の起動で読み戻す。接続できなければ、
 //!   メモリだけには切り替えず起動に失敗する。判断待ち・runner のタスク・引き継ぎの
 //!   記録は保存しない（#542）。
+//! - 承認したメールは疑似送信になる。本物の送信の設定は [`Mailer::from_vars`] で、有効に
+//!   したのに足りない設定があれば起動に失敗する（#1438）。
 //! - LLM 接続設定は [`DemoLlmConfig::from_env`]。キーが無い、または使えない形のときは
 //!   台本モード（[`ScriptGateway`]）で起動し、実提供元には接続しない。
 //! - 待ち受けを始めたら標準出力に 1 行だけ出す:
-//!   `pelway-demo-server ready addr=127.0.0.1:<port> pid=<pid> llm=<script|live> store=<memory|postgres>`
+//!   `pelway-demo-server ready addr=127.0.0.1:<port> pid=<pid> llm=<script|live> store=<memory|postgres> mail=<simulated|loopback|live>`
 //! - 標準入力が閉じたら（EOF）終わる。手で動かすときは端末で Ctrl-D、または Ctrl-C。
 
 use std::io::{Read, Write};
@@ -25,9 +27,10 @@ use pelway_contract::ids::MemberId;
 use pelway_contract::ledger::ApprovalLedger;
 use pelway_contract::store::{DEMO_HAL_MEMBER_ID, DataStore};
 use pelway_db::chat::ChatDb;
+use pelway_http::mail::{DATABASE_URL_ENV, Mailer};
 use pelway_http::trace::init_local_tracing;
 use pelway_http::{
-    DEMO_SERVER_DEFAULT_BIND_ADDR, SharedDataStore, SharedLedger, serve_with_store_and_runner,
+    DEMO_SERVER_DEFAULT_BIND_ADDR, SharedDataStore, SharedLedger, serve_with_mailer,
 };
 use pelway_runner::demo::{DemoLlmConfig, ScriptGateway};
 use pelway_runner::{Runner, RunnerConfig};
@@ -36,8 +39,6 @@ use pelway_runner::{Runner, RunnerConfig};
 const DECIDER: &str = "m-yamamoto";
 /// 待ち受けアドレスを差し替える環境変数。
 const BIND_ADDR_ENV: &str = "PELWAY_DEMO_BIND_ADDR";
-/// 保存先の PostgreSQL の接続先を渡す環境変数。
-const DATABASE_URL_ENV: &str = "PELWAY_DEMO_DATABASE_URL";
 
 fn now_ms() -> u64 {
     let ms = SystemTime::now()
@@ -106,6 +107,11 @@ fn main() {
         Ok(config) => config,
         Err(message) => fail(&message),
     };
+    let mailer = match Mailer::from_vars(|name| std::env::var_os(name)) {
+        Ok(mailer) => mailer,
+        Err(message) => fail(&message),
+    };
+    let mail_mode = mailer.as_ref().map_or("simulated", Mailer::mode);
     let gateway = config.build_gateway();
     let llm_mode = if gateway.as_any().is::<ScriptGateway>() {
         "script"
@@ -136,14 +142,14 @@ fn main() {
         Arc::clone(&ledger),
         gateway,
     ));
-    let server = match serve_with_store_and_runner(addr, ledger, store, runner) {
+    let server = match serve_with_mailer(addr, ledger, store, Some(runner), mailer) {
         Ok(server) => server,
         Err(err) => fail(&format!("{addr} で待ち受けを始められませんでした: {err}")),
     };
     let mut out = std::io::stdout().lock();
     writeln!(
         out,
-        "pelway-demo-server ready addr={} pid={} llm={llm_mode} store={store_mode}",
+        "pelway-demo-server ready addr={} pid={} llm={llm_mode} store={store_mode} mail={mail_mode}",
         server.local_addr(),
         std::process::id()
     )
