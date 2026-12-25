@@ -1,2 +1,2 @@
-# 人間（hatai）の Approve をマージの必須条件にする（scripts/setup/branch-protection.sh）。
+# レビュー依頼が自動で届く先。承認はマージの条件ではない（AGENTS.md「Hard rules」の「Agent workflow」）。
 * @hatai
