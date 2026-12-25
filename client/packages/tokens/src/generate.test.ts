@@ -118,6 +118,10 @@ function hasKeys(value: unknown, keys: readonly string[]): value is Obj {
   return isObj(value) && keys.every((key) => key in value);
 }
 
+function referencePath(value: string): string | undefined {
+  return /^\{([^{}]+)\}$/.exec(value)?.[1];
+}
+
 function canonicalTokenValue(token: CanonToken, byPath: Map<string, CanonToken>, stack: string[] = []): string {
   const key = token.path.join(".");
   if (stack.includes(key)) throw new Error(`参照が循環しています: ${key}`);
@@ -128,8 +132,10 @@ function canonicalTokenValue(token: CanonToken, byPath: Map<string, CanonToken>,
 
 function canonicalWidth(value: unknown, byPath: Map<string, CanonToken>): string {
   let width = value;
-  for (let depth = 0; typeof width === "string" && depth < 10; depth += 1)
-    width = byPath.get(width.slice(1, -1))?.value;
+  for (let depth = 0; typeof width === "string" && depth < 10; depth += 1) {
+    const reference = referencePath(width);
+    width = reference === undefined ? undefined : byPath.get(reference)?.value;
+  }
   if (!hasKeys(width, ["value", "unit"]))
     throw new Error(`border の width が寸法ではありません: ${JSON.stringify(value)}`);
   return dimText(width);
@@ -137,7 +143,7 @@ function canonicalWidth(value: unknown, byPath: Map<string, CanonToken>): string
 
 function canonicalValue(value: unknown, current: CanonToken, byPath: Map<string, CanonToken>, stack: string[]): string {
   if (typeof value === "string") {
-    const reference = /^\{([^{}]+)\}$/.exec(value)?.[1];
+    const reference = referencePath(value);
     if (reference === undefined) return JSON.stringify(value);
     const target = byPath.get(reference);
     if (target === undefined) throw new Error(`参照先がありません: ${reference}`);
@@ -341,6 +347,7 @@ function borderWidthFixture(width: unknown): string {
       alias: token("{border.hairline}", "--pw-border-alias"),
       percent: token(dimension(50), "--pw-border-percent", { cssValue: "50%" }),
       negative: token(dimension(-1), "--pw-border-negative"),
+      broken: token("(border.hairline)", "--pw-border-broken"),
     },
     motion: { delay: token(dimension(300, "ms"), "--pw-motion-delay") },
     color: {
@@ -375,8 +382,23 @@ test.each([
   ["時間", "{motion.delay}"],
   ["cssValue で置き換わる値", "{border.percent}"],
   ["負の寸法", "{border.negative}"],
+  ["括弧を誤った参照", "{border.broken}"],
 ])("border の width の参照の終点が%sならエラーにする", (_label, width) => {
   expect(() => generateThemeVariables(borderWidthFixture(width))).toThrow("border の width が長さではありません");
+});
+
+test.each(["(border.hairline)", "{border.hairline)", "(border.hairline}", "[border.hairline]"])(
+  "border の width の参照の括弧が誤っていればエラーにする: %s",
+  (width) => {
+    expect(() => generateThemeVariables(borderWidthFixture(width))).toThrow("border の width が長さではありません");
+  },
+);
+
+test.each(["(border.hairline)", "{border.broken}"])("期待値の計算も括弧を誤った width を拒否する: %s", (width) => {
+  const { byPath } = canonicalTokens(obj(JSON.parse(borderWidthFixture("{border.hairline}")), "fixture"));
+
+  expect(canonicalWidth("{border.alias}", byPath)).toBe("1px");
+  expect(() => canonicalWidth(width, byPath)).toThrow("border の width が寸法ではありません");
 });
 
 test("複数プロパティの transition はプロパティごとに時間・曲線・遅延を付ける", () => {

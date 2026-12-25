@@ -90,6 +90,11 @@ function tokenInfo(model: TokenModel): TokenInfo[] {
   });
 }
 
+/** `{group.name}` の形の参照なら中のパスを返す。形が違う文字列は参照として扱わない。 */
+function referencePath(value: string): string | undefined {
+  return /^\{([^{}]+)\}$/.exec(value)?.[1];
+}
+
 function numberText(value: unknown, label: string): string {
   if (typeof value !== "number" || !Number.isFinite(value)) throw new Error(`${label} が有限の数値ではありません`);
   return String(value);
@@ -177,7 +182,8 @@ function borderWidthText(width: unknown, current: TokenInfo, context: SerializeC
   let end = width;
   // 参照先の欠落は上の serializeValue が、循環は assertNoReferenceCycles が先に拒否する。
   while (typeof end === "string") {
-    const target = context.tokens.get(end.slice(1, -1));
+    const reference = referencePath(end);
+    const target = reference === undefined ? undefined : context.tokens.get(reference);
     // cssValue は値の代わりにそのまま出るので、長さかどうかを確かめられない。
     end = typeof target?.pelway["cssValue"] === "string" ? undefined : target?.value;
   }
@@ -194,7 +200,7 @@ function borderWidthText(width: unknown, current: TokenInfo, context: SerializeC
 
 function serializeValue(value: unknown, current: TokenInfo, context: SerializeContext, stack: string[]): string {
   if (typeof value === "string") {
-    const reference = /^\{([^{}]+)\}$/.exec(value)?.[1];
+    const reference = referencePath(value);
     if (reference === undefined) return JSON.stringify(value);
     const target = context.tokens.get(reference);
     if (target === undefined) throw new Error(`トークンの参照先がありません: ${reference}`);
@@ -248,7 +254,7 @@ function serializeValue(value: unknown, current: TokenInfo, context: SerializeCo
 
 function collectTokenReferences(value: unknown, references: string[] = []): string[] {
   if (typeof value === "string") {
-    const reference = /^\{([^{}]+)\}$/.exec(value)?.[1];
+    const reference = referencePath(value);
     if (reference !== undefined) references.push(reference);
     return references;
   }
