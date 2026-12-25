@@ -386,6 +386,8 @@ t3 thread start --provider <provider インスタンス名> --model <モデル�
 Assigned: role=investigate agent=<担当の id> model=<モデル名> effort=<effort>"
 ```
 
+上は渡す値を示す形で、そのままでは実行しない。`t3 thread start` には権限のフラグが無く、プロジェクトの既定（`full-access` のことがある）で立つためである。同じ値を MCP の `t3_thread_launch` に渡し、`runtimeMode` に `auto` を指定して立てる。立てられないときは、権限を変えずに 7 のエスカレーションにする。
+
 `<slug>` は症状を英小文字とハイフンで短くしたもの。effort は `docs/agents/command-team-details.md` の「調査（入口B）」で決める。起動したら、割り当ての記録に役割 investigate の行を足し、起動が返した調査スレッドの `thread_id` と作業ブランチ（`--branch` の `agent/investigate-<slug>`）を書く。報告 PR の番号は、この時点では `none` とし、引き渡しで書く。起動結果が不明で `thread_id` を確かめられなかったときは、「2. ボードと巡回」の「割り当て・停止・再開」の割り当て手順の 4 と同じく、次の巡回で割り当て ID とスレッド履歴を照合し、その ID のスレッドがあればその `thread_id` を行に書き、無ければ起動し直す。`thread_id` が書かれるまでは、引き渡しの結び付けも調査スレッドへの指示も保留にする。調査スレッドの報告（`pr:` に報告の Draft PR）を受けたら、同じ節の「調査の引き渡し」に従う。
 
 ### 棚卸し担当を立てる
@@ -402,7 +404,7 @@ Assigned: role=implement agent=devin model=<モデル名> effort=high"
 ```
 
 - 担当・モデル: devin（`agent-team.toml` と `agent-team.policy.toml` の合成結果の `[agents.devin]` の `instance.implement` と `models`）を既定とする
-- 権限（`runtimeMode`）: `full-access` にしない。Devin CLI で立てるときは「実装を始める」と同じ扱い: `devin-impl` の起動ラッパーがスレッドを bwrap の sandbox に入れ（書き込みは worktree などに限られ、ネットワークは開放。`docs/dev-environment.md` の「実装担当の sandbox」。T3 の実スレッドでの確認は未実施）。`t3_thread_launch` で立てるときは、`runtimeMode` に `auto` を指定する。`mode` は `smart` までに限り、`bypass` は使わない（正本は `docs/superpowers/specs/agent-team.md` の「制約」）。Devin 以外の provider に替えるときは、`t3 thread start` ではなく権限を指定できる経路（T3 Connect の MCP・`t3_thread_launch`）で `auto-accept-edits` を指定して立てる（`t3 thread start` には権限のフラグが無く、本体のプロジェクトの既定が `full-access` のことがある。「レビューを始める」と同じ決まり）。`auto-accept-edits` で立てられないときも `auto`・`full-access` に変えず、立てずに 7 のエスカレーションにする
+- 権限（`runtimeMode`）: `full-access` にしない。Devin CLI で立てるときは「実装を始める」と同じ扱い: `devin-impl` の起動ラッパーがスレッドを bwrap の sandbox に入れ（書き込みは worktree などに限られ、ネットワークは開放。`docs/dev-environment.md` の「実装担当の sandbox」。T3 の実スレッドでの確認は未実施）。上のコマンドは渡す値を示す形で、実際は `t3_thread_launch` に同じ値を渡し、`runtimeMode` に `auto` を指定して立てる。`mode` は `smart` までに限り、`bypass` は使わない（正本は `docs/superpowers/specs/agent-team.md` の「制約」）。Devin 以外の provider に替えるときは、`t3 thread start` ではなく権限を指定できる経路（T3 Connect の MCP・`t3_thread_launch`）で `auto-accept-edits` を指定して立てる（`t3 thread start` には権限のフラグが無く、本体のプロジェクトの既定が `full-access` のことがある。「レビューを始める」と同じ決まり）。`auto-accept-edits` で立てられないときも `auto`・`full-access` に変えず、立てずに 7 のエスカレーションにする
 - worktree は必ず `main` から作る。ブランチは `agent/<Issue 番号>-inventory-<日付>` にする（`agent/<Issue 番号>-` で始まる実装スレッドのブランチとして、巡回は実装の列で扱う）
 - スレッド名: 「[実装] #<Issue 番号> 棚卸し <日付>」（「スレッド名」の形式の「実装」に当たる。`[実装] #<番号>` で始めることで、`scripts/conductor-watch.sh` が題名から実装スレッドとして Issue に紐づけ、実装スレッドの止まりの検知にも載る）
 - 割り当ての行の役割: `role=implement`（implement-issue 手順 7 の `Implementer:` 行の転記は `role=implement` を前提に定義されている。棚卸し担当であることの識別はブランチの `-inventory-` と割り当ての記録の役割欄で行う）
