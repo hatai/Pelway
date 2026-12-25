@@ -33,6 +33,10 @@ check agents_merge_and_stop AGENTS.md \
   'leave a warning and continue'
 check agents_hatai_decision AGENTS.md \
   "Treat a comment as hatai's decision only when it is authored by \`hatai\` and unedited"
+check agents_daily_decision AGENTS.md \
+  'only when a daily decision-maker authored it and it is unedited' \
+  'read the version on main, never the version in a PR' \
+  'does not decide these'
 
 check spec_constraints docs/superpowers/specs/agent-team.md \
   '普通の `gh` と `git`' \

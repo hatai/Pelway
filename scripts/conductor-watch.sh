@@ -153,6 +153,7 @@ except Exception: prev = None
 cur = {"threads": {}, "prs": {}, "since": {} if prev is None else prev.get("since", {}),
        "badtitle": [] if prev is None else prev.get("badtitle", []),
        "label_seen": [] if prev is None else prev.get("label_seen", []),
+       "deciders_error": False if prev is None else prev.get("deciders_error", False),
        "due_warned": {} if prev is None else prev.get("due_warned", {}),
        "stall_notified": {} if prev is None else prev.get("stall_notified", {}),
        "decision_warned": {} if prev is None else prev.get("decision_warned", {}),
@@ -165,13 +166,18 @@ cur = {"threads": {}, "prs": {}, "since": {} if prev is None else prev.get("sinc
 # ラベル操作の裏付け検査（Issue #405、2026-11-17 の要件変更）。actor だけでは判定しない
 # （エージェントが hatai のトークンで gh を動かすと、タイムラインの actor が hatai に
 # なることがあるため）。needs-human の解除を、イベント時刻の前
-# LABEL_BACKUP_HOURS 時間以内の同じ Issue・PR への hatai 本人のコメント（指示の記録）と
+# LABEL_BACKUP_HOURS 時間以内の同じ Issue・PR への日常の判断者本人のコメント（指示の記録）と
 # 突き合わせ、裏付けが無ければ「出どころ不明」として LABEL unbacked 行を出す。
 # 指揮役と T3 スレッドの操作記録との突き合わせは巡回が行う
 # （runbook の「指揮役の定期巡回（スケジュール起床）」）。
 LABEL_BACKUP_HOURS = 24
-LABEL_BACKING_AUTHOR = "hatai"
-# Grok Bot も hatai の名義で書くので、needs-human の解除では Grok Bot 自身の決定のコメントを裏付けに数えない（Issue #602）
+def daily_deciders():
+    # 日常の判断者の login（agent-team.policy.toml の [decision_makers].daily）。読めない・形が違うときは None（判定の延期）
+    try:
+        with open("agent-team.policy.toml", "rb") as f: v = tomllib.load(f)["decision_makers"]["daily"]
+    except (OSError, ValueError, KeyError, TypeError): return None
+    return set(v) if isinstance(v, list) and v and all(isinstance(x, str) and x for x in v) else None
+# Grok Bot も人間の名義で書くので、needs-human の解除では Grok Bot 自身の決定のコメントを裏付けに数えない（Issue #602）
 GROKBOT_DECISION_MARK = "<!-- grokbot-decision -->"
 HUMAN_WAIT_MARK = "<!-- human-wait"
 # t3 thread list の取得の判定（Issue #651）。終了コードが 0 で、標準出力が JSON の配列で、
@@ -413,17 +419,23 @@ for pr in prs:
 try: levs = json.load(open(os.path.join(d, "label-events.json")))
 except Exception: levs = None
 if not isinstance(levs, list): levs = None
+deciders = daily_deciders() if levs is not None else None
 if levs is not None:
+    # 読めない間は needs-human の解除を判定できない。黙って止まらないよう、変わり目に 1 回だけ知らせる
+    if (deciders is None) != cur["deciders_error"]:
+        cur["deciders_error"] = deciders is None
+        print("LABEL deciders " + ("unreadable" if deciders is None else "recovered"), flush=True)
     comments_cache = {}
     def human_backed(num, t, skip_mark=None):
-        # num の Issue・PR のコメントから t の前 LABEL_BACKUP_HOURS 時間〜t の hatai のコメント（指示の記録。判断待ち記録と skip_mark を除く）を探す。取得失敗は None（判定の延期）
+        # num の Issue・PR のコメントから t の前 LABEL_BACKUP_HOURS 時間〜t の日常の判断者のコメント（指示の記録。判断待ち記録と skip_mark を除く）を探す。取得失敗は None（判定の延期）
+        if deciders is None: return None
         if num not in comments_cache:
             cs = gh_json("api", f"/repos/hatai/Pelway/issues/{num}/comments?per_page=100&sort=created&direction=desc")
             comments_cache[num] = cs if isinstance(cs, list) else None
         cs = comments_cache[num]
         if cs is None: return None
         for c in cs:
-            if (c.get("user") or {}).get("login") != LABEL_BACKING_AUTHOR: continue
+            if (c.get("user") or {}).get("login") not in deciders: continue
             body = c.get("body") or ""
             if (body.splitlines() or [""])[0].startswith(HUMAN_WAIT_MARK): continue
             if skip_mark and skip_mark in body: continue
@@ -446,7 +458,7 @@ if levs is not None:
             if num is None or t is None:
                 done.add(evid); continue
             backed = human_backed(num, t, GROKBOT_DECISION_MARK)
-            if backed is None: continue  # comments 取得失敗: 次の巡回で再試行
+            if backed is None: continue  # comments の取得失敗・日常の判断者が読めない: 次の巡回で再試行
             if not backed:
                 actor = ((e.get("actor") or {}).get("login") or "")
                 what = f"PR #{num}" if iss.get("pull_request") else f"issue #{num}"

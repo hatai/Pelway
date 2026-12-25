@@ -65,7 +65,7 @@ root, argv = sys.argv[1], sys.argv[2:]
 roles = ("implement", "investigate", "review")
 POLICY_NAME = "agent-team.policy.toml"
 CONFIG_NAME = "agent-team.toml"
-POLICY_TOP_KEYS = ("agents", "priority_conditions", "constraints", "external_participants")
+POLICY_TOP_KEYS = ("agents", "priority_conditions", "constraints", "decision_makers", "external_participants")
 POLICY_AGENT_KEYS = ("roles", "review_instance", "effort_option", "assign_label")
 POLICY_CONSTRAINT_KEYS = ("required_agents",)
 DEV_KEYS = ("use", "slots", "review_limits", "priority")
@@ -131,6 +131,20 @@ def login_list(key, v):
         return
     if len(set(v)) != len(v):
         err(key, "重複する login がある")
+
+
+def check_decision_makers(doc):
+    dm = doc.get("decision_makers")
+    if not isinstance(dm, dict):
+        err("decision_makers", "判断する人の表が要る")
+        return
+    for name in dm:
+        if name != "daily":
+            err(f"decision_makers.{name}", "知らない判断する人のキー")
+    if not dm.get("daily"):
+        err("decision_makers.daily", "日常の判断者の login が 1 つ以上要る")
+    else:
+        login_list("decision_makers.daily", dm["daily"])
 
 
 def check_external_participants(doc):
@@ -209,6 +223,7 @@ def check_policy(doc, label):
         if top not in POLICY_TOP_KEYS:
             err(top, "知らない共有ポリシーの最上位キー")
 
+    check_decision_makers(doc)
     check_external_participants(doc)
 
     agents = doc.get("agents")

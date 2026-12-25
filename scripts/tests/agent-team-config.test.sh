@@ -102,6 +102,8 @@ investigate = ["default"]
 review = ["normal", "high_risk"]
 [constraints]
 required_agents = ["codex"]
+[decision_makers]
+daily = ["a"]
 [external_participants]
 collaborators = []
 platform_identities = []
@@ -175,6 +177,11 @@ p2_bad_case "review_instance on non-review" 's.replace("roles = [\"implement\", 
 p2_bad_case "missing priority_conditions" 's.replace("review = [\"normal\", \"high_risk\"]", "")' "priority_conditions.review"
 p2_bad_case "unknown required_agents" 's.replace("required_agents = [\"codex\"]", "required_agents = [\"ghost\"]")' "constraints.required_agents"
 p2_bad_case "duplicate external_participants" 's.replace("collaborators = []", "collaborators = [\"a\", \"a\"]")' "external_participants.collaborators"
+p2_bad_case "missing decision_makers" 's.replace("[decision_makers]\ndaily = [\"a\"]\n", "")' "decision_makers"
+p2_bad_case "empty decision_makers.daily" 's.replace("daily = [\"a\"]", "daily = []")' "decision_makers.daily"
+p2_bad_case "non-string decision_makers.daily" 's.replace("daily = [\"a\"]", "daily = [\"a\", 1]")' "decision_makers.daily"
+p2_bad_case "duplicate decision_makers.daily" 's.replace("daily = [\"a\"]", "daily = [\"a\", \"a\"]")' "decision_makers.daily"
+p2_bad_case "unknown decision_makers key" 's.replace("daily = [\"a\"]", "daily = [\"a\"]\nweekly = [\"a\"]")' "decision_makers.weekly"
 
 # p2-2: full 2-layer validate, slots, effective JSON, subset CLI machine
 write_p2_cfg "$C2"
@@ -232,19 +239,19 @@ s = s.replace('instance = { implement = \"devin-cli\" }', 'instance = { implemen
 s = s.replace('effort = { raise = [\"medium\", \"high\"] }', 'effort = { option = \"EVIL_EFF_OPT\", raise = [\"medium\", \"high\"] }')
 s = s.replace('normal = [\"devin\", \"opencode\"]', 'normal = [\"devin\", \"opencode\"]\nunknown_cond = [\"opencode\"]')
 s = s.replace('use = [\"opencode\", \"devin\", \"codex\", \"claude\"]', 'use = [\"opencode\", \"devin\", \"codex\", \"claude\"]\nbogus = \"EVIL_DEV\"')
-s += '\n[constraints]\nrequired_agents = []\n[external_participants]\ncollaborators = [\"EVIL_COLLAB\"]\n[agents.ghost]\nmodels = [\"EVIL_GHOST\"]\n'
+s += '\n[constraints]\nrequired_agents = []\n[decision_makers]\ndaily = [\"EVIL_DECIDER\"]\n[external_participants]\ncollaborators = [\"EVIL_COLLAB\"]\n[agents.ghost]\nmodels = [\"EVIL_GHOST\"]\n'
 p.write_text(s)
 " "$C2_IMM"
 bash "$CFG" effective dev "$P2" "$C2_IMM" >"$ROOT/out" 2>"$ROOT/err"; rc=$?
 check "p2-3: immutable overrides still exit 0" eq "$rc" "0"
-for k in "constraints" "external_participants" "agents.devin.roles" "agents.devin.review_instance" \
+for k in "constraints" "decision_makers" "external_participants" "agents.devin.roles" "agents.devin.review_instance" \
          "agents.devin.effort_option" "agents.devin.assign_label" "agents.devin.instance.investigate" \
          "agents.devin.effort.option" "agents.ghost" "developers.dev.bogus" \
          "developers.dev.priority.implement.unknown_cond"; do
   check "p2-3: warns about $k" has "$ROOT/err" "$k"
 done
-check "p2-3: warnings never leak values" bash -c "! grep -qE 'EVIL_COLLAB|EVIL_REV|EVIL_OPT|EVIL_LBL|EVIL_INV|EVIL_EFF_OPT|EVIL_DEV|EVIL_GHOST' '$ROOT/err'"
-check "p2-3: effective preserves policy fields" bash -c "! grep -qE 'EVIL_COLLAB|EVIL_REV|EVIL_OPT|EVIL_LBL|EVIL_INV|EVIL_EFF_OPT|EVIL_DEV|EVIL_GHOST' '$ROOT/out'"
+check "p2-3: warnings never leak values" bash -c "! grep -qE 'EVIL_COLLAB|EVIL_DECIDER|EVIL_REV|EVIL_OPT|EVIL_LBL|EVIL_INV|EVIL_EFF_OPT|EVIL_DEV|EVIL_GHOST' '$ROOT/err'"
+check "p2-3: effective preserves policy fields" bash -c "! grep -qE 'EVIL_COLLAB|EVIL_DECIDER|EVIL_REV|EVIL_OPT|EVIL_LBL|EVIL_INV|EVIL_EFF_OPT|EVIL_DEV|EVIL_GHOST' '$ROOT/out'"
 
 # p2-4: missing required agent & crafted key name cannot pollute missing
 C2_NOC="$PDIR/nocodex.toml"

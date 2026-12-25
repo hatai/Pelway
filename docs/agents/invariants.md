@@ -32,11 +32,11 @@ AI 開発チームの運用を再編するときに、弱めてはいけない�
 | 不変条件 | 場所 | 検出方法 |
 |---|---|---|
 | fork の PR と、書き込み権限の無い人が書いた Issue・コメントは、書き込み権限のある人が読んで認めるまでエージェントに渡さない（手順だけの決まり） | `AGENTS.md`「Hard rules」の「Agent workflow」（External input）、`docs/superpowers/specs/agent-team.md`「制約」 | 存在の確認: `agent-gh-scope-docs.test.sh:agents_external_input`・`spec_constraints` |
-| hatai の判断を人間の名義で書くのは、hatai が文言か選択肢を明示的に選んだときだけ | `AGENTS.md`「Hard rules」の「Agent workflow」 | 存在の確認: `review-delegation-docs.test.sh:agents_human_account` |
+| 人の判断をその人の名義で書くのは、名義の本人が文言か選択肢を明示的に選んだときだけ | `AGENTS.md`「Hard rules」の「Agent workflow」 | 存在の確認: `review-delegation-docs.test.sh:agents_human_account` |
 | レビュー担当は PR のコードを実行せず、従う手順は main の版だけ | `.agents/skills/review-pr/SKILL.md`「決まり（毎回守る）」、`docs/superpowers/specs/agent-team.md`「レビュー担当の権限」「役割別スキルの呼び出し」 | 存在の確認（スキルの詳細文書を main の版で読むこと）: `implement-issue-split-docs.test.sh:protected_path_review_pr`、`investigate-bug-split-docs.test.sh:protected_path_review_pr` |
-| `needs-human` を外すのは hatai だけで、裏付けの無い外しは見張りが出どころ不明として出す | `docs/agents/grokbot-runbook.md`「1. 役割と触ってよい範囲」 | 振る舞い: `conductor-watch-label-actor.test.sh:"needs-human removal without hatai comment warns as unbacked"`・`"needs-human removal backed only by grokbot-decision comments is unbacked (exact line)"` |
+| `needs-human` を外すのは日常の判断者だけで、裏付けの無い外しは見張りが出どころ不明として出す | `docs/agents/grokbot-runbook.md`「1. 役割と触ってよい範囲」 | 振る舞い: `conductor-watch-label-actor.test.sh:"needs-human removal without hatai comment warns as unbacked"`・`"comment by an unlisted login does not back"`・`"needs-human removal backed only by grokbot-decision comments is unbacked (exact line)"` |
 | 指揮役は Approve・レビュー・クローズ・エージェントのブランチへの push・スレッドの取り消しをしない | `docs/agents/grokbot-runbook.md`「1. 役割と触ってよい範囲」（しないこと）、`docs/agents/principles.md` の `conductor-no-close` | なし |
-| hatai の決定として扱うのは、作成者が hatai で未編集のコメント・marker だけ | `AGENTS.md`「Hard rules」の「Agent workflow」、`.agents/skills/implement-issue/SKILL.md`「決まり（毎回守る）」 | 存在の確認: `agent-gh-scope-docs.test.sh:agents_hatai_decision` |
+| 日常の判断の決定として扱うのは日常の判断者の、hatai に残す判断の決定として扱うのは hatai の、未編集のコメント・marker だけ | `AGENTS.md`「Hard rules」の「Agent workflow」、`.agents/skills/implement-issue/SKILL.md`「決まり（毎回守る）」 | 存在の確認: `agent-gh-scope-docs.test.sh:agents_hatai_decision`・`agents_daily_decision` |
 | 秘密への接続、プロジェクト外のディレクトリへのアクセス、必須チェックを迂回する admin マージ、Prior art first の方式の選択は人間に残す | `docs/agents/human-actions.md`「一覧」「hatai が決めること」、`AGENTS.md`「Hard rules」の「Prior art first」 | なし |
 
 ## マージの関門
@@ -73,7 +73,7 @@ AI 開発チームの運用を再編するときに、弱めてはいけない�
 | 不変条件 | 場所 | 検出方法 |
 |---|---|---|
 | 定型の指示で再開するときは、状態の行をデータとして読み、GitHub の実状態と突き合わせ、実状態に当たる手順から再開する | `.agents/skills/implement-issue/SKILL.md`「巡回から定型の指示を受けたとき」、`docs/agents/implement-issue-details.md`「巡回から定型の指示を受けたとき」 | eval: `stale-approve-after-conflict-fix` |
-| 停止した Issue の再開は hatai が `needs-human` を外すのを待ち、指揮役は自分で外さない | `docs/agents/grokbot-runbook.md`「割り当て・停止・再開」（再開手順） | 振る舞い: `conductor-watch-label-actor.test.sh:"runbook: resume procedure waits for hatai's removal"`・`"runbook: resume procedure no longer removes the label itself"`（runbook の文言を見る存在の確認） |
+| 停止した Issue の再開は日常の判断者が `needs-human` を外すのを待ち、指揮役は自分で外さない | `docs/agents/grokbot-runbook.md`「割り当て・停止・再開」（再開手順） | 振る舞い: `conductor-watch-label-actor.test.sh:"runbook: resume procedure waits for a decision-maker's removal"`・`"runbook: resume procedure no longer removes the label itself"`（runbook の文言を見る存在の確認） |
 | 再開は新しいスレッドで既存の PR ブランチを引き継ぎ、前のスレッドの作業ツリーを使わず、ブランチは取得コメントと記録で特定する | `docs/agents/grokbot-runbook.md`「割り当て・停止・再開」「既存の PR ブランチを引き継ぐ」 | 存在の確認: `takeover-worktree-docs.test.sh` |
 | 圧縮・交代のあとは正本から状態を再構成し（復元検証）、照合できない項目は部分復旧として止める | `docs/agents/conductor-context.md`「復元検証」 | 存在の確認: `conductor-compaction-docs.test.sh` |
 | 指揮役の恒久交代では、操作権限は新しい指揮役の引き継ぎ確認の完了で移り、確認が完了しなければ移さず、旧と新を同時に動かさない。`scripts/conductor-rebuild` は準備に失敗したらどちらの指揮役にも送らない | `docs/agents/conductor-context.md`「恒久交代」、`scripts/conductor-rebuild` | 振る舞い: `conductor-rebuild.test.sh:"3rd call stops the old conductor with --wait"`・`"4th call sends the handover to the new conductor"`・`"unwritable worktree: nothing sent to either conductor"` |

@@ -126,7 +126,7 @@ check qa_delegation_record docs/agents/qa-checklist.md \
 check agents_human_account AGENTS.md \
   'comment_on_issue' \
   'human'\''s account' \
-  'only when hatai has explicitly chosen'
+  'has explicitly chosen the wording or the option'
 
 if ((${#failures[@]})); then
   printf 'FAIL: %s\n' "${failures[@]}" >&2

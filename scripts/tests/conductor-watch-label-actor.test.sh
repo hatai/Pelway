@@ -2,7 +2,7 @@
 # scripts/conductor-watch.sh のラベル操作裏付け検査（Issue #405、2026-11-17 の要件変更）のテスト。
 # actor だけでは判定しない（エージェントが hatai のトークンで gh を動かすと actor が hatai に
 # なることがある）。needs-human の unlabeled について、
-# イベント時刻の前 24 時間以内に同じ Issue・PR への hatai 本人のコメントがあるかを突き合わせ、
+# イベント時刻の前 24 時間以内に同じ Issue・PR への日常の判断者本人のコメントがあるかを突き合わせ、
 # 無ければ LABEL unbacked（出どころ不明）行を出す。needs-human の解除では Grok Bot 自身の決定の
 # コメント（<!-- grokbot-decision -->）を裏付けに数えない（Issue #602）。モック agent-gh の api が
 # issues/events と issues/{n}/comments の固定応答を返す。runbook の記述も grep で確かめる。
@@ -61,6 +61,8 @@ exec /bin/sleep 0.03
 EOF
 chmod +x "$ROOT/bin/sleep"
 
+write_policy() { printf '[decision_makers]\ndaily = %s\n' "$1" > "$ROOT/repo/agent-team.policy.toml"; }
+write_policy '["hatai"]'
 mock_events() { printf '%s\n' "$1" > "$MOCK/events.json"; }
 mock_comments() { printf '%s\n' "$2" > "$MOCK/comments-$1.json"; }
 
@@ -119,6 +121,7 @@ event_seen() {
 sys.exit(int(sys.argv[2]) not in json.load(open(sys.argv[1])).get("label_seen", []))' \
     "$ROOT/state/pelway/conductor-watch/state.json" "$1"
 }
+not_seen() { ! event_seen "$1"; }
 has_all() { local f="$1"; shift; local w; for w in "$@"; do grep -qF -- "$w" "$f" || return 1; done; }
 sec_has_all() { local s="$1"; shift; local w; for w in "$@"; do grep -qF -- "$w" <<<"$s" || return 1; done; }
 sec_lacks() { ! sec_has_all "$@"; }
@@ -249,12 +252,52 @@ check "human decision distinguishes needs-human removal from human-wait-only cas
 # 警告が無いだけでは、コメントの取得に失敗して判定を次の巡回へ回した場合と区別できない
 check "human-decision-backed removal is judged, not deferred" event_seen 81
 
+# 11. 日常の判断者（agent-team.policy.toml の [decision_makers].daily）だけが裏付けになる（Issue #1478）
+write_policy '["hatai", "second"]'
+mock_comments 601 "$(jarr "$(lc second "$T1H" "外してよい")")"
+mock_comments 602 "$(jarr "$(lc stranger "$T1H" "外してよい")")"
+mock_comments 603 "$(jarr "$(lc second "$T1H" "$DEC")")"
+mock_comments 604 "$(jarr "$(lc second "$T1H" "$WAIT505")")"
+mock_events "$(jarr \
+  "$(lev 90 unlabeled needs-human second 601 "$T0")" \
+  "$(lev 91 unlabeled needs-human stranger 602 "$T0")" \
+  "$(lev 92 unlabeled needs-human second 603 "$T0")" \
+  "$(lev 93 unlabeled needs-human second 604 "$T0")")"
+: > "$ROOT/out.log"
+run_cycles 2
+check "comment by a listed login other than hatai backs" nhas "$ROOT/out.log" "#601"
+check "listed-login-backed removal is judged, not deferred" event_seen 90
+check "comment by an unlisted login does not back" has "$ROOT/out.log" "issue #602 at=$T0"
+check "grokbot-decision under a listed login does not back" has "$ROOT/out.log" "issue #603 at=$T0"
+check "human-wait record under a listed login does not back" has "$ROOT/out.log" "issue #604 at=$T0"
+
+# 12. 日常の判断者が読めない間は判定を延期して 1 回だけ知らせ、読めるようになったら判定する
+mock_comments 605 "[]"
+mock_events "$(jarr "$(lev 94 unlabeled needs-human rogue 605 "$T0")")"
+for broken in missing empty malformed; do
+  case "$broken" in
+    missing) rm -f "$ROOT/repo/agent-team.policy.toml" ;;
+    empty) write_policy '[]' ;;
+    malformed) write_policy '[' ;;
+  esac
+  [[ "$broken" == missing ]] && : > "$ROOT/out.log"
+  run_cycles 2
+  check "unreadable deciders ($broken) defer judgment" nhas "$ROOT/out.log" "#605"
+  check "unreadable deciders ($broken) keep the event unprocessed" not_seen 94
+done
+check "unreadable deciders are reported once" eq "$(grep -c '^LABEL deciders unreadable$' "$ROOT/out.log")" "1"
+check "no traceback on unreadable deciders" nhas "$ROOT/out.log" "Traceback"
+write_policy '["hatai"]'
+run_cycles 2
+check "deciders recovery is reported" has "$ROOT/out.log" "LABEL deciders recovered"
+check "deferred removal is judged after deciders recover" has "$ROOT/out.log" "LABEL unbacked unlabeled needs-human issue #605 at=$T0 by=rogue"
+
 # --- runbook の記述（Issue #405 の受け入れ条件と 2026-11-17 の要件変更） ---
 
-check "runbook: permission table limits needs-human removal to hatai" \
-  has_all "$RUNBOOK" '`needs-human` を外すのは hatai のみ' '指揮役は Grok Bot 経由で解除を依頼する'
-check "runbook: resume procedure waits for hatai's removal" \
-  has "$RUNBOOK" 'hatai が `needs-human` を外すのを待つ'
+check "runbook: permission table limits needs-human removal to decision-makers" \
+  has_all "$RUNBOOK" '`needs-human` を外すのは日常の判断者（`AGENTS.md`「Hard rules」の「Agent workflow」）のみ' '指揮役は Grok Bot 経由で解除を依頼する'
+check "runbook: resume procedure waits for a decision-maker's removal" \
+  has "$RUNBOOK" '日常の判断者が `needs-human` を外すのを待つ'
 check "runbook: resume procedure no longer removes the label itself" \
   nhas "$RUNBOOK" '`needs-human` を外す（戻り先は使わない）'
 check "runbook: cross-check does not trust actor alone" \

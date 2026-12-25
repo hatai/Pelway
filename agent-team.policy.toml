@@ -3,7 +3,7 @@
 #
 # - ここに置くのは、マシンローカルの設定で変更できない共有制約だけ:
 #   roles・review_instance・effort_option・assign_label・priority_conditions・
-#   constraints.required_agents・[external_participants]。
+#   constraints.required_agents・[decision_makers]・[external_participants]。
 # - 各マシンの使える担当・provider インスタンス名（implement/investigate）・モデル・
 #   effort.raise・同時数の上限・優先順位は、追跡しない agent-team.toml に置く
 #   （テンプレートは agent-team.toml.example。生成・更新は
@@ -53,6 +53,13 @@ review = ["normal", "high_risk", "sampling"]
 # missing として報告され、高リスク・security=yes の着手やマージキューへの投入が止まる。
 [constraints]
 required_agents = ["codex"]
+
+# ── 判断する人（全開発者で共有）─────────────────────────────────────
+# daily は日常の判断者の GitHub login。日常の判断の範囲、hatai に残す判断、login を足す決まりは
+# AGENTS.md「Hard rules」の「Agent workflow」が正本。作業を担当する人の一覧ではない。
+# エージェントは PR の版ではなく main の版を使う。agent-team.toml では上書きできない。
+[decision_makers]
+daily = ["hatai"]
 
 # ── fleet 外の参加名義（全開発者で共有）───────────────────────────
 # fleet 外の作成者の PR を fleet のレビュー・QA の自動化に載せてよい GitHub login。
