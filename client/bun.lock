@@ -65,7 +65,7 @@
     "@tsrx/oxc": "0.26.0",
     "@types/bun": "1.4.5",
     "bun": "1.4.5-canary.20261215.1",
-    "electron": "45.8.0",
+    "electron": "45.8.2",
     "electron-vite": "6.0.0",
     "octane": "0.43.1",
     "typescript": "7.1.2",
@@ -430,7 +430,7 @@
 
     "dom-accessibility-api": ["dom-accessibility-api@0.5.16", "", {}, "sha512-X7BJ2yElsnOJ30pZF4uIIDfBEVgF4XEBxL9Bxhy6dnrm5hkzqmsWHGTiHqRiITNhMyFLyAiWndIJP7Z1NTteDg=="],
 
-    "electron": ["electron@45.8.0", "", { "dependencies": { "@electron-internal/extract-zip": "^1.0.1", "@electron/get": "^5.0.0", "@types/node": "^24.9.0" }, "bin": { "electron": "cli.js", "install-electron": "install.js" } }, "sha512-gbNQuhxd9nqOG43MJyKs2AXjFuPlDcD3mVQAz/k6/fKuwV0xvKl8J4bikC/+b483WCcH/uy+RXtgw6BJ0k/mTQ=="],
+    "electron": ["electron@45.8.2", "", { "dependencies": { "@electron-internal/extract-zip": "^1.0.1", "@electron/get": "^5.0.0", "@types/node": "^24.9.0" }, "bin": { "electron": "cli.js", "install-electron": "install.js" } }, "sha512-m8Nk0X0bvjDBzMiFaOAW55ZuL/Bd8E76RpWfKCLDnQSNck+pVjAVybLfSAd5ju6boPpZsetOKpTs/7/RND9mTQ=="],
 
     "electron-to-chromium": ["electron-to-chromium@1.5.506", "", {}, "sha512-JhFskueBono6E/zOUXtRaCigBZ/jMcHXk5xhm3yIoQxTTSjmtff89uj8JbI7xUxRYuTJ5FhArUlfqF1MkD+wjw=="],
 
