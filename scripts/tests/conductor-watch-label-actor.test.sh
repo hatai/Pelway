@@ -120,7 +120,13 @@ sys.exit(int(sys.argv[2]) not in json.load(open(sys.argv[1])).get("label_seen", 
     "$ROOT/state/pelway/conductor-watch/state.json" "$1"
 }
 has_all() { local f="$1"; shift; local w; for w in "$@"; do grep -qF -- "$w" "$f" || return 1; done; }
-sec_has_all() { local s="$1"; shift; local w; for w in "$@"; do printf '%s\n' "$s" | grep -qF -- "$w" || return 1; done; }
+sec_has_all() { local s="$1"; shift; local w; for w in "$@"; do grep -qF -- "$w" <<<"$s" || return 1; done; }
+sec_lacks() { ! sec_has_all "$@"; }
+
+# 一致した行の後に長い文字列が続いても、照合の途中の書き込みの失敗を「文言が無い」と取り違えない
+long_section="$(printf 'needle\n'; head -c 300000 /dev/zero | tr '\0' 'a')"
+check "sec_has_all: finds a word followed by a long section" sec_has_all "$long_section" 'needle'
+check "sec_has_all: fails when the word is missing" sec_lacks "$long_section" 'needle' 'missing-word'
 
 T0="2026-11-17T01:00:00Z"       # イベントの時刻
 T1H="2026-11-17T00:00:00Z"      # 1 時間前（裏付けになる窓の中）
