@@ -118,6 +118,10 @@ function hasKeys(value: unknown, keys: readonly string[]): value is Obj {
   return isObj(value) && keys.every((key) => key in value);
 }
 
+function referencePath(value: string): string | undefined {
+  return /^\{([^{}]+)\}$/.exec(value)?.[1];
+}
+
 function canonicalTokenValue(token: CanonToken, byPath: Map<string, CanonToken>, stack: string[] = []): string {
   const key = token.path.join(".");
   if (stack.includes(key)) throw new Error(`参照が循環しています: ${key}`);
@@ -126,9 +130,20 @@ function canonicalTokenValue(token: CanonToken, byPath: Map<string, CanonToken>,
   return canonicalValue(token.value, token, byPath, [...stack, key]);
 }
 
+function canonicalWidth(value: unknown, byPath: Map<string, CanonToken>): string {
+  let width = value;
+  for (let depth = 0; typeof width === "string" && depth < 10; depth += 1) {
+    const reference = referencePath(width);
+    width = reference === undefined ? undefined : byPath.get(reference)?.value;
+  }
+  if (!hasKeys(width, ["value", "unit"]))
+    throw new Error(`border の width が寸法ではありません: ${JSON.stringify(value)}`);
+  return dimText(width);
+}
+
 function canonicalValue(value: unknown, current: CanonToken, byPath: Map<string, CanonToken>, stack: string[]): string {
   if (typeof value === "string") {
-    const reference = /^\{([^{}]+)\}$/.exec(value)?.[1];
+    const reference = referencePath(value);
     if (reference === undefined) return JSON.stringify(value);
     const target = byPath.get(reference);
     if (target === undefined) throw new Error(`参照先がありません: ${reference}`);
@@ -151,10 +166,14 @@ function canonicalValue(value: unknown, current: CanonToken, byPath: Map<string,
     return `${value["inset"] === true ? "inset " : ""}${dimText(value["offsetX"])} ${dimText(value["offsetY"])} ${dimText(value["blur"])} ${dimText(value["spread"])} ${canonicalValue(value["color"], current, byPath, stack)}`;
   }
   if (hasKeys(value, ["color", "style", "width"])) {
-    return `${dimText(value["width"])} ${String(value["style"])} ${canonicalValue(value["color"], current, byPath, stack)}`;
+    return `${canonicalWidth(value["width"], byPath)} ${String(value["style"])} ${canonicalValue(value["color"], current, byPath, stack)}`;
   }
   if (hasKeys(value, ["duration", "delay", "timingFunction"])) {
-    return `${String(current.pelway["property"])} ${dimText(value["duration"])} ${canonicalValue(value["timingFunction"], current, byPath, stack)} ${dimText(value["delay"])}`;
+    const timing = `${dimText(value["duration"])} ${canonicalValue(value["timingFunction"], current, byPath, stack)} ${dimText(value["delay"])}`;
+    return String(current.pelway["property"])
+      .split(", ")
+      .map((property) => `${property} ${timing}`)
+      .join(", ");
   }
   throw new Error(`未対応のトークン値です: ${current.path.join(".")}`);
 }
@@ -318,6 +337,96 @@ test("複合値・cssValue・typography の letter-spacing を CSS 値にする"
   expect(variables.global["--pw-motion-highlight"]).toBe("background 300ms cubic-bezier(0.25, 0.1, 0.25, 1) 0ms");
   expect(variables.themes["light"]?.base["--pw-border-tile"]).toBe("2px dashed var(--pw-line)");
   expect(variables.themes["light"]?.base["--pw-shadow-tile"]).toBe("inset 1px 2px 3px 4px color(srgb 0 0 0 / 0.5)");
+});
+
+function borderWidthFixture(width: unknown): string {
+  return JSON.stringify({
+    $extensions: { pelway: { themes: ["light"], cssPrefix: "--pw-" } },
+    border: {
+      hairline: token(dimension(1), "--pw-border-hairline"),
+      alias: token("{border.hairline}", "--pw-border-alias"),
+      percent: token(dimension(50), "--pw-border-percent", { cssValue: "50%" }),
+      negative: token(dimension(-1), "--pw-border-negative"),
+      broken: token("(border.hairline)", "--pw-border-broken"),
+    },
+    motion: { delay: token(dimension(300, "ms"), "--pw-motion-delay") },
+    color: {
+      light: {
+        line: token(color("#020202"), "--pw-line"),
+        alias: token("{color.light.line}", "--pw-line-alias"),
+      },
+    },
+    themed: {
+      light: {
+        border: { overlay: token({ color: color("#010101"), width, style: "solid" }, "--pw-border-overlay") },
+      },
+    },
+  });
+}
+
+test("border の width が参照のときは var にする", () => {
+  const variables = generateThemeVariables(borderWidthFixture("{border.hairline}"));
+
+  expect(variables.themes["light"]?.base["--pw-border-overlay"]).toBe("var(--pw-border-hairline) solid #010101");
+});
+
+test("border の width が別名の別名でも、終点が寸法なら var にする", () => {
+  const variables = generateThemeVariables(borderWidthFixture("{border.alias}"));
+
+  expect(variables.themes["light"]?.base["--pw-border-overlay"]).toBe("var(--pw-border-alias) solid #010101");
+});
+
+test.each([
+  ["色", "{color.light.line}"],
+  ["色の別名", "{color.light.alias}"],
+  ["時間", "{motion.delay}"],
+  ["cssValue で置き換わる値", "{border.percent}"],
+  ["負の寸法", "{border.negative}"],
+  ["括弧を誤った参照", "{border.broken}"],
+])("border の width の参照の終点が%sならエラーにする", (_label, width) => {
+  expect(() => generateThemeVariables(borderWidthFixture(width))).toThrow("border の width が長さではありません");
+});
+
+test.each(["(border.hairline)", "{border.hairline)", "(border.hairline}", "[border.hairline]"])(
+  "border の width の参照の括弧が誤っていればエラーにする: %s",
+  (width) => {
+    expect(() => generateThemeVariables(borderWidthFixture(width))).toThrow("border の width が長さではありません");
+  },
+);
+
+test.each(["(border.hairline)", "{border.broken}"])("期待値の計算も括弧を誤った width を拒否する: %s", (width) => {
+  const { byPath } = canonicalTokens(obj(JSON.parse(borderWidthFixture("{border.hairline}")), "fixture"));
+
+  expect(canonicalWidth("{border.alias}", byPath)).toBe("1px");
+  expect(() => canonicalWidth(width, byPath)).toThrow("border の width が寸法ではありません");
+});
+
+test("複数プロパティの transition はプロパティごとに時間・曲線・遅延を付ける", () => {
+  const tokensPath = join(import.meta.dir, "../../../../docs/design-system/tokens/pelway.tokens.json");
+  const variables = generateThemeVariables(readFileSync(tokensPath, "utf8"));
+
+  expect(variables.global["--pw-motion-panel"]).toBe(
+    "transform 0.2s cubic-bezier(0, 0, 0.58, 1) 0ms, opacity 0.2s cubic-bezier(0, 0, 0.58, 1) 0ms",
+  );
+});
+
+test("transition の property に空の要素があればエラーにする", () => {
+  const fixture = {
+    $extensions: { pelway: { themes: ["light"], cssPrefix: "--pw-" } },
+    motion: {
+      panel: token(
+        { duration: dimension(0.2, "s"), delay: dimension(0, "ms"), timingFunction: [0, 0, 0.58, 1] },
+        "--pw-motion-panel",
+        { property: "transform, " },
+      ),
+    },
+  };
+
+  expect(() => generateThemeVariables(JSON.stringify(fixture))).toThrow("CSS property 指定が空です");
+});
+
+test("border の width が参照でない文字列ならエラーにする", () => {
+  expect(() => generateThemeVariables(borderWidthFixture("1px"))).toThrow("border の width が長さではありません");
 });
 
 test("同名の宣言で隠れる参照は指定先の実値に解決する", () => {
