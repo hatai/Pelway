@@ -1,12 +1,12 @@
 ---
-status: proposed
+status: accepted
 ---
 
 # D3 の外部メールは許可リストの宛先だけに送り、結果が分からない送信は人が確定する
 
-デモ D3 で、承認されたメールを Cloudflare Email Service から本当に送る。外部メールは、利用者が選ぶ外部連携の例外として、許可リストにある宛先だけに認め、初期は無効にする。提供元には二重送信を防ぐ冪等キーの記載が無いため、応答が得られなかった送信は再送せず、承認者が確かめて確定する。提供元を選んだのは hatai。仕様の根拠は [Cloudflare Email Service の調査](../research/cloudflare-email-service.md) にまとめてある。
+デモ D3 で、承認されたメールを Cloudflare Email Service から本当に送る。外部メールは、利用者が選ぶ外部連携の例外として、許可リストにある宛先だけに認め、初期は無効にする。提供元には二重送信を防ぐ冪等キーの記載が無いため、応答が得られなかった送信は再送せず、承認者が確かめて確定する。提供元と、この扱いを決めたのは hatai。仕様の根拠は [Cloudflare Email Service の調査](../research/cloudflare-email-service.md) にまとめてある。
 
-この ADR が `accepted` になっても、本物のメールは送れない。実送信には hatai の別の許可が要る。
+この ADR だけでは、本物のメールは送れない。実送信には hatai の別の許可が要る。
 
 ## 決定
 
