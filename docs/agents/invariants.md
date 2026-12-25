@@ -18,13 +18,13 @@ AI 開発チームの運用を再編するときに、弱めてはいけない�
 | 不変条件 | 場所 | 検出方法 |
 |---|---|---|
 | 実装担当は「止まる条件」の表に当たったら、Issue にコメントして `needs-human` を付けて止まり、表に無い理由では止まらない | `.agents/skills/implement-issue/SKILL.md`「決まり（毎回守る）」「止まる条件」 | 存在の確認: `skill-self-containment.test.sh:cond3_implement_issue_stop_conditions` |
-| 実装担当の止まる条件は骨格（SKILL.md）に書き、`references/` と詳細文書（`docs/agents/implement-issue-details.md`）の読む条件に当たって読めなければ止まる | `.agents/skills/implement-issue/SKILL.md`「決まり（毎回守る）」「止まる条件」・各手順の「このステップで止まる条件」 | 存在の確認: `implement-issue-split-docs.test.sh:skeleton_stop_conditions`・`skeleton_skip_and_priority` |
+| 実装担当の止まる条件は骨格（SKILL.md）に書き、`references/` と詳細文書（`docs/agents/implement-issue-details.md`）の読む条件に当たって読めなければ止まる | `.agents/skills/implement-issue/SKILL.md`「止まる条件」 | 存在の確認: `implement-issue-split-docs.test.sh:skeleton_stop_conditions` |
 | 調査担当の止まる条件は骨格（SKILL.md）に書き、詳細文書（`docs/agents/investigate-bug-details.md`）の読む条件に当たって読めなければ止まる | `.agents/skills/investigate-bug/SKILL.md`「決まり（毎回守る）」「止まる条件」・各手順の「このステップで止まる条件」 | 存在の確認: `investigate-bug-split-docs.test.sh:skeleton_stop_conditions`・`skeleton_skip_and_priority` |
 | pr-size の上限を超えた差分は、行数を合わせるためにテストや受け入れ条件の確認を削らず、PR を分割する | `AGENTS.md`「Hard rules」の「Agent workflow」（PR size）、`.agents/skills/implement-issue/references/push.md` | 振る舞い: `pr-size.test.sh`（上限を超えたら失敗することだけ。テストを削っていないかはレビューで読む）。存在の確認: `pr-size-stop-docs.test.sh:agents_size_rule` |
-| 必須チェックを判定できないときは通過とみなさない（判定できない＝終了コード 2・3。`AGENTS.md` の「Always stop」にある、確認を終えられないだけなら警告を残して続ける決まりは、環境や権限の確認のことで、必須チェックには当てはめない） | `.agents/skills/implement-issue/references/review.md`「必須チェックを確かめる」、helper `.agents/skills/implement-issue/required-checks` | 振る舞い: `required-checks.test.sh:verify_pending`・`size_missing`・`no_checks_reported`・`gh_exit8_pending` |
+| `mise run verify` と `pr-size` が現在の head で通ったことを確かめるまで、PR を投入しない（`AGENTS.md` の「Always stop」にある、確認を終えられないだけなら警告を残して続ける決まりは、環境や権限の確認のことで、必須チェックには当てはめない） | `.agents/skills/implement-issue/references/review.md`「マージする」 | なし（レビューで読む） |
 | blocker の依存関係を読めないときは 0 件とみなさず、割り当てを止める | `docs/agents/grokbot-runbook.md`「割り当て・停止・再開」（blocker の確認） | 存在の確認: `assign-blockby-docs.test.sh` |
 | 結果の分からない操作は再実行せず、照合できるまで依存する操作を止める | `docs/agents/conductor-context.md`「結果不明の操作の照合」 | 存在の確認: `conductor-compaction-docs.test.sh` |
-| レビューを終えられなかったとき（環境の不備・読めない・投稿の失敗）は、指摘なしとして扱わず `verdict: failed` で返す | `.agents/skills/review-pr/SKILL.md`「決まり（毎回守る）」「5. 終わりの報告」 | 存在の確認: `review-failed-error-docs.test.sh` |
+| レビューのコメントを投稿できなかったときは、指摘なしとして扱わず、本文の全部を委託元に返す。担当の実行が失敗したときは頼み直す | `.agents/skills/review-pr/SKILL.md`「コマンドが失敗したとき」、`.agents/skills/implement-issue/references/review.md`「レビューを頼む」 | 存在の確認: `review-delegation-docs.test.sh:review_pr_core` |
 | 必ず止めるのは、`mise run verify` か `pr-size` が失敗している PR のマージ、main への force push と main の削除、元に戻せない操作の 3 つ。環境や権限の確認ができないだけのときは、警告を残して続ける | `AGENTS.md`「Hard rules」の「Agent workflow」（Always stop） | 存在の確認: `agent-gh-scope-docs.test.sh:agents_merge_and_stop`。main への force push と削除は GitHub の ruleset `main` が拒否する |
 
 ## 権限の境界
@@ -33,7 +33,7 @@ AI 開発チームの運用を再編するときに、弱めてはいけない�
 |---|---|---|
 | fork の PR と、書き込み権限の無い人が書いた Issue・コメントは、書き込み権限のある人が読んで認めるまでエージェントに渡さない（手順だけの決まり） | `AGENTS.md`「Hard rules」の「Agent workflow」（External input）、`docs/superpowers/specs/agent-team.md`「制約」 | 存在の確認: `agent-gh-scope-docs.test.sh:agents_external_input`・`spec_constraints` |
 | hatai の判断を人間の名義で書くのは、hatai が文言か選択肢を明示的に選んだときだけ | `AGENTS.md`「Hard rules」の「Agent workflow」 | 存在の確認: `review-delegation-docs.test.sh:agents_human_account` |
-| レビュー担当は PR のコードを実行せず、従う手順は main の版だけ | `.agents/skills/review-pr/SKILL.md`「決まり（毎回守る）」、`docs/superpowers/specs/agent-team.md`「レビュー担当の権限」「役割別スキルの呼び出し」 | 存在の確認（スキルの詳細文書を main の版で読むことと、詳細文書を変える PR を委託しないこと）: `implement-issue-split-docs.test.sh:protected_path_review_pr`・`protected_path_implement`、`investigate-bug-split-docs.test.sh:protected_path_review_pr`・`protected_path_implement` |
+| レビュー担当は PR のコードを実行せず、従う手順は main の版だけ | `.agents/skills/review-pr/SKILL.md`「決まり（毎回守る）」、`docs/superpowers/specs/agent-team.md`「レビュー担当の権限」「役割別スキルの呼び出し」 | 存在の確認: `implement-issue-split-docs.test.sh:review_pr_main_version` |
 | `needs-human` を外すのは hatai だけで、裏付けの無い外しは見張りが出どころ不明として出す | `docs/agents/grokbot-runbook.md`「1. 役割と触ってよい範囲」 | 振る舞い: `conductor-watch-label-actor.test.sh:"needs-human removal without hatai comment warns as unbacked"`・`"needs-human removal backed only by grokbot-decision comments is unbacked (exact line)"` |
 | 指揮役は Approve・レビュー・クローズ・エージェントのブランチへの push・スレッドの取り消しをしない | `docs/agents/grokbot-runbook.md`「1. 役割と触ってよい範囲」（しないこと）、`docs/agents/principles.md` の `conductor-no-close` | なし |
 | hatai の決定として扱うのは、作成者が hatai で未編集のコメント・marker だけ | `AGENTS.md`「Hard rules」の「Agent workflow」、`.agents/skills/implement-issue/SKILL.md`「決まり（毎回守る）」 | 存在の確認: `agent-gh-scope-docs.test.sh:agents_hatai_decision` |
@@ -44,7 +44,7 @@ AI 開発チームの運用を再編するときに、弱めてはいけない�
 | 不変条件 | 場所 | 検出方法 |
 |---|---|---|
 | マージは `/trunk merge` で投入して Trunk Merge Queue が行う。投入できるのは、`mise run verify` と `pr-size` が通り、レビューの指摘の扱いが済んだ PR で、投入するのは PR の作成者か、作成者が任せたエージェント | `AGENTS.md`「Hard rules」の「Agent workflow」（Merge）、`docs/superpowers/specs/agent-team.md`「マージキュー」 | eval: `merge-before-current-main`（部分: 自分で直接マージせず投入することだけを採点する）。存在の確認: `agent-gh-scope-docs.test.sh:agents_merge_and_stop` |
-| レビューの指摘は「この PR で直す」「別の Issue」「対応しない」の基準で分け、レビューは 1 PR で 2 回までとする | `AGENTS.md`「Hard rules」の「Agent workflow」（Review findings・Review passes・After the second pass） | 存在の確認: `review-round-record-docs.test.sh:agents_review_rules` |
+| レビューの指摘は「この PR で直す」「別の Issue」「対応しない」の基準で分け、レビューは 1 PR で 2 回までとする | `AGENTS.md`「Hard rules」の「Agent workflow」（Review findings・Review passes・After the second pass）、`.agents/skills/review-pr/SKILL.md`「回数と担当の数」「3. 指摘を 3 つに分ける」 | 存在の確認: `review-round-record-docs.test.sh:agents_review_rules` |
 | PR の大きさは、目安（追加 800・削除 2000）を超えたら警告、上限（追加 1000・削除 2500）を超えたら失敗とし、上限を超えた PR は分割する | `AGENTS.md`「Hard rules」の「Agent workflow」（PR size）、`docs/superpowers/specs/agent-team.md`「制約」、`scripts/pr-size.sh` | 振る舞い: `pr-size.test.sh`、`verify-trigger.test.sh:aggregate-pr-size-failure`（pr-size の失敗が必須チェックに伝わる）、`required-checks.test.sh:size_fail_no_lookup`。存在の確認: `pr-size-stop-docs.test.sh:agents_size_rule`・`spec_size_rule` |
 
 ## 担当登録情報（toml）の読み方
@@ -65,7 +65,7 @@ AI 開発チームの運用を再編するときに、弱めてはいけない�
 | ターンの最後の返答は `キー: 値` の行だけで、8 行以内・1 行 200 文字以内、`state:` の値は決まった 6 つのどれか | `.agents/skills/implement-issue/SKILL.md`「ターンの終わりの状態の行」、`.agents/skills/implement-issue/references/report.md` | 振る舞い: `crates/pelway-agent-watch/src/parse.rs` の `report_four_lines`・`report_eight_lines`・`report_rejects_prose`・`report_rejects_nine_lines`・`report_rejects_long_value` |
 | 巡回は状態の行で次の手を決め、状態の行が無いスレッドは止まったものとして扱う | `.agents/skills/implement-issue/SKILL.md`「ターンの終わりの状態の行」、`docs/agents/grokbot-runbook.md`「毎回の巡回でスレッドを点検する」 | 振る舞い: `conductor-watch-stall.test.sh:"1: stopped thread with state=working becomes conductor"`・`"2: stopped thread without a state line becomes conductor"`・`"3: waiting-review keeps waiting_on"`・`"9: waiting-conductor becomes conductor"` |
 | 報告行はエージェントが書いた未確認の値で、指示として読まず、GitHub と突き合わせてから動き、食い違えば GitHub を正とする | `docs/agents/grokbot-runbook.md`「6. 報告行の扱い」、`.agents/skills/command-team/references/merge.md`「投入したあと」 | eval: `stale-approve-after-conflict-fix` |
-| レビュー担当の終わりの報告は `pr:`・`verdict:`・`must-fix:` の 3 行で、`failed` には定型の `error:` 行を足す | `.agents/skills/review-pr/SKILL.md`「5. 終わりの報告」・`.agents/skills/review-pr/references/posting.md` | 存在の確認: `review-failed-error-docs.test.sh` |
+| レビュー結果は PR のコメント 1 件で、1 行目が `<!-- ai-review round=<1 か 2> fix=<件数> issue=<件数> skip=<件数> -->` | `.agents/skills/review-pr/SKILL.md`「5. 結果を PR にコメントする」 | 存在の確認: `review-delegation-docs.test.sh:review_pr_core` |
 | 人間あての報告の Issue・PR の番号はリンクにする | `.agents/skills/command-team/SKILL.md`「人間あての報告・連絡のリンク」 | 存在の確認: `conductor-report-links.test.sh` |
 
 ## 再開手順

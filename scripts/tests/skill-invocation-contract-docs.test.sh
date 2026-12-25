@@ -145,7 +145,7 @@ check_skill_file() {
     problems=$((problems + 1))
   fi
   if [[ "$name" == review-pr ]] &&
-     ! grep -qF '委託レビューでは、この入口の案内より取得元の固定を優先し、従う手順は GitHub API で解決した main の承認済みの版に限る' "$file"; then
+     ! grep -qF '委託レビューでは、この入口の案内より取得元の固定を優先し、従う手順は main の承認済みの版に限る' "$file"; then
     printf '%s\n' "$name: 委託レビューの main 固定の優先順位が無い"
     problems=$((problems + 1))
   fi

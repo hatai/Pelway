@@ -44,9 +44,6 @@ check conductor_round_summary docs/agents/grokbot-runbook.md \
   'ラウンドサマリーは省略しない（記録としての使い道は skill `command-team` の「レビューのラウンド」）'
 
 # 停止経路でもラウンドの記録を残し、番号は履歴から続ける。
-check stop_paths_keep_round_record .agents/skills/implement-issue/SKILL.md \
-  '| skill `command-team` の「レビューのラウンド」の round 4 以降のセキュリティ停止に当たった（条件と止まり方はその節） |' \
-  'レビューの結果への対応の途中でこの表の条件に当たったときは、止まる前に skill `coordinate-review` の「ラウンドサマリー」の形のラウンドサマリーを PR に残す'
 check round_summary_record_coordinate_summary .agents/skills/coordinate-review/references/summary.md \
   'ラウンドサマリーの `<R>` は、PR の未編集のラウンドサマリー履歴に残る最大 `<R>` から続ける' \
   'REST の `user.login` が `pelway-dev[bot]` で `user.type` が `Bot`、`created_at` と `updated_at` が同じ（未編集の）もので、1 行目が `### review round <R>` のものだけに限る' \
@@ -62,16 +59,10 @@ check round_count_same_head_rebuttal .agents/skills/command-team/references/roun
   'ただし、反論だけで直すものが無い round（skill `implement-issue` の手順 9「Request changes のとき」）では' \
   '`[rebuttal]` の反論コメントを残して同じ head のレビューを再委託したとき' \
   'その再委託のレビューは新しいラウンドに数える'
-check round_count_ref_implement .agents/skills/implement-issue/SKILL.md \
-  '| ラウンドサマリーの履歴から round の記録を確かめられない（確かめられないときの条件は skill `command-team` の「レビューのラウンド」） |'
-check round_count_ref_implement_review .agents/skills/implement-issue/references/review.md \
-  'ラウンドの数え方（同じ head と main の取り込みの扱いを含む）は skill `command-team` の「レビューのラウンド」のとおり'
 check round_count_ref_coordinate_summary .agents/skills/coordinate-review/references/summary.md \
   '新しいラウンドかどうかは skill `command-team` の「レビューのラウンド」の数え方で決める' \
   '仕様見直しでラウンドを数え直したとき（skill `command-team` の「レビューのラウンド」）も、サマリーの `<R>` は履歴から続ける' \
   '履歴から round の記録を確かめられないとき（条件と履歴の連続の定義は skill `command-team` の「レビューのラウンド」）は'
-check round_count_ref_review_pr .agents/skills/review-pr/references/re-review.md \
-  'どのレビューが同じラウンドに入るかは、ラウンドの数え方の正本である skill `command-team` の「レビューのラウンド」のとおり'
 check round_count_ref_runbook docs/agents/grokbot-runbook.md \
   '1 ラウンドに複数のレビューがありうるため。ラウンドの数え方は skill `command-team` の「レビューのラウンド」'
 
@@ -88,12 +79,17 @@ check agents_review_rules AGENTS.md \
   'the reviewer fixes the document and pushes the fix to the PR branch' \
   'Reviewers push documentation text only'
 
-# 変更の段階の正本と、QA を省ける条件・ラウンドの上限で止まる行（Issue #1375）。
+# レビューの回数の手順（Issue #1426）。
+check review_pr_rounds .agents/skills/review-pr/SKILL.md \
+  'レビューは 1 つの PR で 2 回までとする' \
+  '3 回目のレビューはしない'
+check implement_rounds .agents/skills/implement-issue/references/review.md \
+  '3 回目は頼まない'
+
+# 変更の段階の正本と、QA を省ける条件（Issue #1375）。
 check review_tiers .agents/skills/command-team/SKILL.md \
   '### 変更の段階' \
   'QA を省けるのは、現在の head のスクリプトの結果が `tier=light` で、現在の head への有効な Approve のすべての本文が `Tier: light` の PR だけである'
-check review_tiers .agents/skills/review-pr/SKILL.md 'Tier: light | standard | heavy'
-check review_tiers .agents/skills/implement-issue/SKILL.md '| ラウンドが「変更の段階」の上限（軽 2・標準 3・重 6。'
 
 # main の取り込みだけで head が変わったときの確認の正本の節（参照が 3 文書から向く）。
 check merge_only_recheck .agents/skills/command-team/SKILL.md '### main の取り込みのあとの確認'

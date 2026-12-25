@@ -45,7 +45,6 @@ targets=(
   .agents/skills/implement-issue/references/memo.md
   .agents/skills/implement-issue/references/push.md
   .agents/skills/implement-issue/references/review.md
-  .agents/skills/implement-issue/references/results.md
   .agents/skills/implement-issue/references/report.md
   .agents/skills/implement-issue/references/pitfalls.md
   .github/workflows/verify.yml

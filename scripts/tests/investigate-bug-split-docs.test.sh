@@ -85,12 +85,6 @@ check details_read_conditions "$DET" \
   '読む条件: 手順 3 で外部スキルを読むとき。' \
   '## 輸入スキル: 試行の割り当てでの diagnosing-bugs'
 
-# 詳細文書は保護対象パス: implement-issue 手順 8 の委託しないパスの一覧と、review-pr の main の版に従う規則。
-check protected_path_implement .agents/skills/implement-issue/references/review.md \
-  '`docs/agents/implement-issue-details.md`・`docs/agents/investigate-bug-details.md`・どのディレクトリ' \
-  '`docs/agents/investigate-bug-details.md` は skill `investigate-bug` の手順として読まれる定義を持つ詳細文書'
-check protected_path_review_pr .agents/skills/review-pr/SKILL.md \
-  '詳細文書 `docs/agents/implement-issue-details.md`・`docs/agents/investigate-bug-details.md` を含む）と AGENTS.md だけ'
 
 if ((${#failures[@]})); then
   printf 'FAIL: %s\n' "${failures[@]}"

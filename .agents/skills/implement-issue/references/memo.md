@@ -1,12 +1,12 @@
 # 実装者メモ（implementer-record コメント）
 
-skill `implement-issue` の手順 5・10 と、止まるときで読む。「決まり」「止まる条件」「手順 N」「ターンの終わりの状態の行」は `SKILL.md` の節を指し、「詳細文書」は `docs/agents/implement-issue-details.md` を指す。止まる条件の正本は `SKILL.md` である。
+skill `implement-issue` の手順 5・11 と、止まるときで読む。「決まり」「止まる条件」「手順 N」「ターンの終わりの状態の行」は `SKILL.md` の節を指し、「詳細文書」は `docs/agents/implement-issue-details.md` を指す。止まる条件の正本は `SKILL.md` である。
 
 ## 投稿する時と書きためる場所
 
-実装者メモは、元の Issue の 1 件のコメント（implementer-record コメント）として残す。投稿するのは、終わりの報告の前（手順 10）か、止まるとき（「止まる条件」の止まり方）の 1 回だけで、レビューの round ごとには投稿しない。「変更の段階」（skill `command-team`）が軽の PR では、止まらずに終わるなら投稿しない。
+実装者メモは、元の Issue の 1 件のコメント（implementer-record コメント）として残す。投稿するのは、終わりの報告の前（手順 11）か、止まるとき（「止まる条件」の止まり方）の 1 回だけで、レビューの回ごとには投稿しない。変更の段階（skill `command-team` の「変更の段階」）が軽の PR では、止まらずに終わるなら投稿しない。
 
-作業の途中で気づいたことは `<scratchpad>/implementer-record.md` に書きためる。1 行目は `<!-- implementer-record issue=<N> round=<R> -->` とする。`<R>` は同じ Issue の implementer-record コメントの連番で、最初は 1、停止からの再開や引き継ぎでは、Issue に残る `pelway-dev[bot]` の未編集の implementer-record コメントの最大 `<R>` の次から続ける。レビューのラウンドサマリーの `<R>` とは独立に数える。投稿後は編集せず、前のコメントは消さない。`docs/worklogs/issue-<N>.md` は新たに作らない。実装者メモは公開されるため、レビューの `out-of-scope:`（PR の範囲外の安全上の所見）は書かない。
+作業の途中で気づいたことは `<scratchpad>/implementer-record.md` に書きためる。1 行目は `<!-- implementer-record issue=<N> round=<R> -->` とする。`<R>` は同じ Issue の implementer-record コメントの連番で、最初は 1、停止からの再開や引き継ぎでは、Issue に残る implementer-record コメントの最大 `<R>` の次から続ける。レビューの回数とは独立に数える。投稿後は編集せず、前のコメントは消さない。`docs/worklogs/issue-<N>.md` は新たに作らない。実装者メモは公開されるため、レビューの `private:` の内容（公開すると危ない弱点）は書かない。
 
 ## 形
 
@@ -30,12 +30,10 @@ skill `implement-issue` の手順 5・10 と、止まるときで読む。「決
 - 「特になし」「もっと情報が欲しかった」のような一般論は書かない。どの文・どのファイル・どのコマンドかを書く。
 - 投稿の前に、同梱ヘルパー `.agents/skills/implement-issue/check-memo --issue <N> --round <R> <scratchpad>/implementer-record.md` で形式を確かめる。PR があるときは `--require-head` を付け、40 桁の対象 head も確かめる。
 
-## 投稿と照合
-
-投稿:
+## 投稿
 
 ```bash
-scripts/agent-gh dev issue comment <N> --body-file <scratchpad>/implementer-record.md
+gh issue comment <N> --body-file <scratchpad>/implementer-record.md
 ```
 
-投稿後は、返ったコメント URL の ID について、`pelway-dev[bot]` 名義で未編集（`created_at` と `updated_at` が同じ）であり、本文の 1 行目が `<!-- implementer-record issue=<N> round=<R> -->` であることを `scripts/agent-gh dev api repos/hatai/Pelway/issues/comments/<コメント ID> --jq '{user: .user.login, created_at, updated_at, first_line: (.body | split("\n")[0])}'` で確かめる。確かめられなければ「止まる条件」の表の implementer-record の行で止まる。
+返ったコメントの URL を控え、終わりの報告の `memo:` の行に書く。

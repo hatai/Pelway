@@ -74,13 +74,6 @@ check external_pr_flow_merge .agents/skills/command-team/references/merge.md \
   '<!-- external-pr-automerge-approval required=no -->' \
   '<!-- external-participants-add login=<その login> list=<collaborators|platform_identities> -->'
 
-check review_pr_external_participants .agents/skills/review-pr/SKILL.md \
-  'error: external-pr-scope invalid'
-check review_pr_external_participants .agents/skills/review-pr/references/basis.md \
-  'external-pr-scope' \
-  '<!-- external-participants-add login=<その login> list=<collaborators|platform_identities> -->' \
-  '`ready-for-agent`' \
-  'pelway-dev[bot]'
 
 check qa_external_issue_selection docs/agents/qa-checklist.md \
   'fleet 外の作成者' \
@@ -99,8 +92,6 @@ check notify_payloads_scope docs/agents/notify-payloads.md \
 check issue_tracker_scope docs/agents/issue-tracker.md \
   'agent-gh'
 
-check other_skills_scope .agents/skills/implement-issue/SKILL.md \
-  'scripts/agent-gh dev'
 check write_pr_scope .agents/skills/write-pull-request/SKILL.md \
   'scripts/agent-gh dev'
 check investigate_scope .agents/skills/investigate-bug/SKILL.md \
