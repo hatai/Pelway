@@ -2,7 +2,7 @@
 
 ## 境界と残る制限
 
-`scripts/agent-gh` の gh 経路にある許可リストは、誤操作を減らす事故防止です。実装担当と同じ環境が GitHub App の秘密を使える以上、故意の実装担当はクライアント側の制限を迂回できます。攻撃者への境界は GitHub 側の ruleset と、main へのマージを止める必須チェック（`mise run verify`・`pr-size`）に置きます。
+`scripts/agent-gh` の gh 経路にある許可リストは、誤操作を減らす事故防止です。実装担当と同じ環境が GitHub App の秘密を使える以上、故意の実装担当はクライアント側の制限を迂回できます。攻撃者への境界は GitHub 側の ruleset と、main へのマージを止める必須チェック `mise run verify`（`pr-size` が失敗すると、このチェックも失敗する）に置きます。
 
 `scripts/setup/agent-signed-commit-ruleset.json` は、全ブランチで GitHub の検証済み署名付きコミットだけを受け付ける repository ruleset の定義です。これにより、REST の Git Data API で作る署名なしコミットをブランチに置けなくなります。
 
@@ -41,10 +41,10 @@
 5. main 側の必須チェックが変わっていないことを確認する。
 
    ```bash
-   gh api repos/hatai/Pelway/branches/main/protection/required_status_checks --jq '.contexts'
+   gh api repos/hatai/Pelway/rules/branches/main --jq '.[] | select(.type == "required_status_checks") | .parameters.required_status_checks[].context'
    ```
 
-   期待する値には `mise run verify` と `pr-size` が含まれます。
+   期待する値は `mise run verify` です。`pr-size` は単独では必須チェックに入っていません。
 
 ## 失敗時の戻し方
 
