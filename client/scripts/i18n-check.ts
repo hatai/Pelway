@@ -172,7 +172,7 @@ const destructuredMembers = (pattern: ast.AstNode | undefined) =>
 function hoistVarBindings(root: unknown, scope: Scope): void {
   if (!ast.isAstNode(root)) return;
   const visit = (node: ast.AstNode, isRoot: boolean): void => {
-    if (!isRoot && (isFunctionNode(node) || node.type === "StaticBlock")) return;
+    if (isFunctionNode(node) || (!isRoot && node.type === "StaticBlock")) return;
     if (node.type === "VariableDeclaration" && node["kind"] === "var") {
       for (const declaration of ast.nodeChildren(node["declarations"])) {
         for (const name of patternIdentifiers(declaration["id"])) scope.bindings.set(name, LOCAL);
@@ -358,8 +358,9 @@ export function catalogKeysReferencedInSource(
       if (functionName !== undefined) functionScope.bindings.set(functionName, LOCAL);
       for (const name of ast.nodeChildren(node["params"]).flatMap(patternIdentifiers))
         functionScope.bindings.set(name, LOCAL);
-      hoistVarBindings(node["body"], functionScope);
-      for (const child of valueChildren(node)) visit(child, functionScope);
+      const bodyScope = newScope(functionScope);
+      hoistVarBindings(node["body"], bodyScope);
+      for (const child of valueChildren(node)) visit(child, child === node["body"] ? bodyScope : functionScope);
       return;
     }
 
@@ -373,7 +374,7 @@ export function catalogKeysReferencedInSource(
       childScope = newScope(scope);
       for (const name of patternIdentifiers(node["param"])) childScope.bindings.set(name, LOCAL);
     }
-    for (const child of valueChildren(node)) visit(child, childScope);
+    for (const child of valueChildren(node)) visit(child, child === node["discriminant"] ? scope : childScope);
   };
   for (const child of ast.childAstNodes(root)) visit(child, programScope);
   return used;

@@ -98,11 +98,6 @@ test.each([
     `${NAMESPACE}function f(i18n: unknown) { i18n.message(locale, "shadowed-key"); }\ni18n.message(locale, "real-key");\n`,
     ["real-key"],
   ],
-])("参照解決: %s", (_label, source, expected) => {
-  expect(usedKeys(source)).toEqual(expected);
-});
-
-test.each([
   [
     "後置 const のキー",
     `${MESSAGE}function read() { message(locale, key); }\nconst key = "real-key";\nread();\n`,
@@ -123,7 +118,17 @@ test.each([
     `${MESSAGE}class Fixture { static { var message = () => ""; message(locale, "shadowed-key"); } }\nmessage(locale, "real-key");\n`,
     ["real-key"],
   ],
-])("参照解決の宣言順: %s", (_label, source, expected) => {
+  [
+    "switch の条件式と case の同名のキー",
+    `${MESSAGE}const key = "real-key";\nswitch (f(message(locale, key))) { case 1: const key = "switch-key"; message(locale, key); }\n`,
+    ["real-key", "switch-key"],
+  ],
+  [
+    "引数の既定値と本体の var の同名の別名",
+    `${MESSAGE}const read = message;\nfunction f(value = read(locale, "real-key")) { var read = g; return read(value, "shadowed-key"); }\n`,
+    ["real-key"],
+  ],
+])("参照解決: %s", (_label, source, expected) => {
   expect(usedKeys(source)).toEqual(expected);
 });
 
@@ -135,6 +140,7 @@ test.each([
     "namespace の分割代入",
     `${NAMESPACE}const { message: read, initialLocale } = i18n;\nread(initialLocale(tag), "real-key");\n`,
   ],
+  ["入れ子の関数の既定値", `${MESSAGE}const f = () => (v = message(locale, "real-key")) => { var message = v; };\n`],
   ["キーの別名", `${MESSAGE}const baseKey = "real-key";\nconst key = baseKey;\nmessage(locale, key);\n`],
   [
     "同名のプロパティ・型・仮引数",
@@ -163,14 +169,11 @@ test.each([
   expect(() => usedKeys(source)).toThrow(/fixture\.tsx:2:\d+ 文言 API の参照を静的に追えません/);
 });
 
-test("循環した別名で止まらない", () => {
-  const source = `${MESSAGE}const a = b;\nconst b = a;\nmessage(locale, a);\n`;
+test.each([
+  ["循環した別名", `${MESSAGE}const a = b;\nconst b = a;\nmessage(locale, a);\n`],
+  ["オブジェクトのプロパティ", `${MESSAGE}const keys = { key: "real-key" };\nmessage(locale, keys.key);\n`],
+])("message のキーが静的に解決できない参照形は失敗にする: %s", (_label, source) => {
   expect(() => usedKeys(source)).toThrow("キーを静的に解決できません");
-});
-
-test("message のキーが静的に解決できない参照形は失敗にする", () => {
-  const source = `${MESSAGE}const keys = { key: "real-key" };\nmessage(locale, keys.key);\n`;
-  expect(() => usedKeys(source)).toThrow("静的に解決できません");
 });
 
 const JA = `export const ja = { "used-key": "使う", "slint-key": "画面" } as const;`;
