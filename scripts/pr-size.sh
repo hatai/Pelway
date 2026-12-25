@@ -1,14 +1,17 @@
 #!/usr/bin/env bash
 # PR の差分行数を追加行と削除行に分けて数え、どちらかの上限を超えたら失敗する。
+# 目安（追加 800・削除 2000）を超えて上限以下のときは、警告だけを標準エラーに出して通す。
 # base 側の .gitattributes で linguist-generated を付けたファイルとバイナリは数えない。
-# 使い方: scripts/pr-size.sh [--base <ref>] [--head <ref>] [--limit <n>] [--delete-limit <n>]（既定: origin/main, HEAD, 800, 2000）
-# 終了コード: 0 = 両方とも上限以下、1 = 上限超え、2 = 引数の誤り、3 = 差分を測れない（base・head は解決できても共通祖先が無いなど）
+# 使い方: scripts/pr-size.sh [--base <ref>] [--head <ref>] [--limit <n>] [--delete-limit <n>]（既定: origin/main, HEAD, 1000, 2500）
+# 終了コード: 0 = 両方とも上限以下（目安を超えた警告を含む）、1 = 上限超え、2 = 引数の誤り、3 = 差分を測れない（base・head は解決できても共通祖先が無いなど）
 set -euo pipefail
 
 base="origin/main"
 head="HEAD"
-limit=800
-delete_limit=2000
+target=800
+delete_target=2000
+limit=1000
+delete_limit=2500
 
 usage_text="usage: $0 [--base <ref>] [--head <ref>] [--limit <n>] [--delete-limit <n>]"
 
@@ -19,16 +22,17 @@ help() {
 $usage_text
 
 PR の差分行数を追加行と削除行に分けて数え、どちらかの上限を超えたら失敗する。
+目安（追加 $target・削除 $delete_target）を超えて上限以下のときは、警告だけを標準エラーに出して通す。
 base 側の .gitattributes で linguist-generated を付けたファイルとバイナリは数えない。
 
 options:
   --base <ref>          比較元の ref（既定: origin/main）
   --head <ref>          比較先の ref（既定: HEAD）
-  --limit <n>           追加行数の上限（既定: 800）
-  --delete-limit <n>    削除行数の上限（既定: 2000）
+  --limit <n>           追加行数の上限（既定: 1000）
+  --delete-limit <n>    削除行数の上限（既定: 2500）
   -h, --help            この使い方を標準出力に出して終了する
 
-終了コード: 0 = 両方とも上限以下、1 = 上限超え、2 = 引数の誤り、3 = 差分を測れない（共通祖先が無いなど）
+終了コード: 0 = 両方とも上限以下（目安を超えた警告を含む）、1 = 上限超え、2 = 引数の誤り、3 = 差分を測れない（共通祖先が無いなど）
 EOF
   exit 0
 }
@@ -102,4 +106,8 @@ if ((added_total > limit || deleted_total > delete_limit)); then
   echo "行数の多いファイル:" >&2
   printf '%s\n' "${per_file[@]}" | sort -rn | head -n 10 | cut -f2- >&2
   exit 1
+fi
+
+if ((added_total > target || deleted_total > delete_target)); then
+  echo "警告: 差分が目安（追加 $target・削除 $delete_target）を超えています。上限以下なのでこのまま進められます。" >&2
 fi

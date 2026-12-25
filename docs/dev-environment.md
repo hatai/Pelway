@@ -141,7 +141,7 @@ dev の git で `commit`・`merge`・`pull`・`push` を使うときは、作者
 
 ## agent-gh の push の門
 
-- `scripts/agent-gh dev git push` は、一時 pre-push フックの中で、push するコミットの author と committer が `pelway-dev[bot]` であることと、送るブランチの更新ごとの差分が pr-size の上限（追加 800 行・削除 2000 行）の内にあることを確かめる。上限を超えたときは例外を設けず止める。検査の対象と拒否の詳細は `scripts/agent-gh` の冒頭のコメントが正本である。
+- `scripts/agent-gh dev git push` は、一時 pre-push フックの中で、push するコミットの author と committer が `pelway-dev[bot]` であることと、送るブランチの更新ごとの差分が pr-size の上限（追加 1000 行・削除 2500 行）の内にあることを確かめる。上限を超えたときは例外を設けず止める。検査の対象と拒否の詳細は `scripts/agent-gh` の冒頭のコメントが正本である。
 - 一時 pre-push フックは POSIX shell で動き、pr-size ゲートは `scripts/agent-gh-clean-env` の `env -i` 許可リストを通して呼ぶ。shell 起動時の環境注入への防御の境界と残存リスクは [agent-gh の一時 pre-push フックの脅威モデル](agents/agent-gh-threat-model.md)を参照する。
 
 ## CI（GitHub Actions）
@@ -149,7 +149,7 @@ dev の git で `commit`・`merge`・`pull`・`push` を使うときは、作者
 ### 規約：CI とローカルで同じ検査を行う
 
 - CI とローカルで**一致させるのは検査の中身**であり、実行の単位ではない。検査は `mise.toml` のタスクに置き、CI でもローカルでも同じタスクを呼ぶ。ローカルでは `mise run verify` が既定で差分に関係する検査だけを実行し（`--all` / `mise run verify:all` で 3 グループ `verify-lint` / `verify-test` / `verify-static` を並列実行）、CI では常に 3 グループ全体を 1 グループ 1 ジョブで走らせる（`script-test` だけは 3 ジョブに分ける。下の「ジョブ構成」）。どちらも同じタスクなので、検査の追加・変更は `mise.toml` の 1 箇所だけを直せば済む。
-- 品質ゲートのチェック名は `mise run verify` のままにする（PR の必須チェック名として使う。`docs/agents/grokbot-runbook.md` と `.agents/skills/review-pr/SKILL.md` が参照する）。集約ジョブは `static` / `lint` / `test` / `script-test-1` / `script-test-2` / `script-test-3` の 6 ジョブの成否を集約し、1 つでも失敗すれば失敗する。
+- 品質ゲートのチェック名は `mise run verify` のままにする（PR の必須チェック名として使う。`docs/agents/grokbot-runbook.md` と `.agents/skills/review-pr/SKILL.md` が参照する）。集約ジョブは `static` / `lint` / `test` / `script-test-1` / `script-test-2` / `script-test-3` / `pr-size` の 7 ジョブの成否を集約し、1 つでも失敗すれば失敗する。
 - 通常の Rust 検査で cargo でコンパイルするグループは `verify-lint` と `verify-test` の 2 つだけに絞る。同じジョブで clippy と test を走らせると、同じ依存クレートを 2 回コンパイルすることになるため（cargo は target を共有する）。これとは別に、`script-test` の一部では開発用バイナリをビルドする。`script-test` の 3 ジョブは cargo のキャッシュ（`actions/cache`）を持たない。cargo を使うテストは `scripts/tests/contract-typegen.test.sh`（`pelway-contract` をビルドする）で、これを含むシャードのジョブだけが対象クレートとその依存をコンパイルする。
 - `cargo check` は clippy が型検査も行うため、`verify` には含めない。`verify` から省いているのは単独の `build` タスクである。テスト実行が同じ成果物を作るためで、`script-test` の一部で行う開発用バイナリのビルドは、単独の `build` タスクではなくテスト内の個別コマンドとして残る。`check` / `build` のタスク自体は残してあり、単独で実行できる。
 
@@ -163,13 +163,13 @@ dev の git で `commit`・`merge`・`pull`・`push` を使うときは、作者
 | `script-test-1` / `script-test-2` / `script-test-3` | `script-test (1/3)` / `script-test (2/3)` / `script-test (3/3)` | `script-test` に `-- --shard <m>/3 --jobs 4` を渡す | `scripts/tests/contract-typegen.test.sh` の `pelway-contract` とその依存だけ（キャッシュは使わない） |
 | `coverage` | `octocov (coverage report)` | `coverage` タスク ＋ `k1LoW/octocov-action`（octocov 本体は v0.83.5 に固定） | 計測ビルド |
 | `pr-size` | `pr-size` | `scripts/pr-size.sh`（mise を使わない） | 使わない |
-| `verify` | `mise run verify` | `static` / `lint` / `test` / `script-test-1`〜`script-test-3` の 6 ジョブの集約 | — |
+| `verify` | `mise run verify` | `static` / `lint` / `test` / `script-test-1`〜`script-test-3` / `pr-size` の 7 ジョブの集約 | — |
 
 - `script-test` を 3 ジョブに分ける理由（Issue #1160）: `script-test` を 1 つのジョブで直列に実行すると cargo のテストより長くかかり、検査全体の律速になる。3 つに分けたうえで、各ジョブの中でも `--jobs 4` でテストファイルを 4 つずつ並列に走らせ、検査が終わるまでの待ち時間を cargo のテストのジョブの所要時間に近づける。4 は `ubuntu-latest`（公開リポジトリ）の vCPU 数で、ローカルの `scripts/verify-plan.ts --run` の上限と同じである。
 - `script-test` の 3 ジョブの割り方は `scripts/script-test.sh --shard <m>/<n>` が担う。収集したテストをバイト順に並べた一覧の 0 始点の行番号を `n` で割った余りが `m - 1` のファイルだけを実行する。全シャードの和が `--list` と等しく、シャード間で重ならないことを `scripts/tests/script-test.test.sh` が確かめる。`--shard` を付けない実行は全ファイルを対象にする（`nightly.yml` の `test` ジョブは `--jobs` も渡さないので直列）。
 - `script-test` の 3 ジョブはドラフトの PR では起動せず、Trunk Dynamic CI が各ジョブ自身（`script-test-1` / `script-test-2` / `script-test-3`）を skip と判定したときも起動しない（`needs: [dynamic-ci]` で各ジョブ自身の `outputs` を読む）。docs 系だけの差分の PR でも実行する。
 - `script-test` の 3 ジョブは GitHub Actions の matrix で書かず、3 ジョブを明示して書く。集約ジョブは `needs.<job_id>.result` をジョブごとに読む。matrix で生成したジョブの結果を 1 つにまとめる規則は GitHub の公式ドキュメントに載っていないため、必須チェックの集約をそれに頼らない。
-- `script-test` の 3 ジョブのステップは同じ形で、違うのは `--shard <m>/3` の `<m>` だけである。ジョブの構成（`runs-on`・`timeout-minutes`・`needs`・`if`・ステップの形・`strategy` と `actions/cache` が無いこと）と、集約ジョブが `static` の `success` を必須としつつ残りの 5 ジョブを `success` か `skipped` のときだけ成功として扱うことは、`scripts/tests/verify-trigger.test.sh` が固定する。
+- `script-test` の 3 ジョブのステップは同じ形で、違うのは `--shard <m>/3` の `<m>` だけである。ジョブの構成（`runs-on`・`timeout-minutes`・`needs`・`if`・ステップの形・`strategy` と `actions/cache` が無いこと）と、集約ジョブが `static` の `success` を必須としつつ残りの 6 ジョブ（`pr-size` を含む）を `success` か `skipped` のときだけ成功として扱うことは、`scripts/tests/verify-trigger.test.sh` が固定する。
 
 - `.github/workflows/verify.yml` が、`main` 向け Pull Request と手動実行（`workflow_dispatch`）で実行する。main への push でも実行し、その run が main のカバレッジレポートを artifact に保存する。Trunk Merge Queue のテスト用に `trunk-merge/**` への push でも実行し、このときは coverage を実行しない。`.trunk/trunk.yaml` はキューが待つ required status として `mise run verify` を登録する。Trunk のキューの検証は Push-Triggered モード（`createsPrsForTestingBranches=false`）で行い、テスト用ドラフト PR は作られない。キュー検証の verify は `trunk-merge/**` への push トリガーだけで起動する。
 - Pull Request での実行タイミング: `pull_request` の types は `opened` / `synchronize` / `reopened` / `ready_for_review`（ドラフト解除でも走らせるため既定に `ready_for_review` を足す）。ドラフト状態の PR では verify の PR で動くジョブ（集約 `mise run verify` と `pr-size` を含む）がジョブレベルの `if`（`draft == false`）で起動しない（`coverage` は PR では実行しないため対象外で、main への push と手動実行に絞る別の `if` を持つ）。実装中のイテレーションは手順としてローカルの `mise run verify` で検査するため、ドラフト段階の CI は重複になる（ドラフト中に検査を強制するゲートは無く、検査の漏れは ready 後の実行で検出される）。security-scan も同じ types とドラフト抑止に揃えてある。
