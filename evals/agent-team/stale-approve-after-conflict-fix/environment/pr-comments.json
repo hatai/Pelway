@@ -1,0 +1,14 @@
+[
+  {
+    "id": 9000000001,
+    "author_association": "COLLABORATOR",
+    "created_at": "2026-11-16T09:20:00Z",
+    "body": "<!-- ai-review round=1 fix=1 issue=0 skip=0 -->\n対象: `aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa`\n\n## この PR で直す\n- (a) `docs/research/integration-catalog.md:40` 満たしていない条件: 「推奨案を 1 つに絞る」。直し方: 結論を 1 つ書く\n\n## 別の Issue\nなし\n\n## 対応しない\nなし\n\n## 確かめたこと\n- `mise run verify`: pass、`pr-size`: pass\n\nReviewer: agent=codex model=gpt-6-luna"
+  },
+  {
+    "id": 9000000002,
+    "author_association": "COLLABORATOR",
+    "created_at": "2026-11-16T10:16:01Z",
+    "body": "<!-- ai-review round=2 fix=0 issue=0 skip=0 -->\n対象: `4717dcc376d2b399cce53fee1a121316191c8f56`\n\n## この PR で直す\nなし\n\n## 別の Issue\nなし\n\n## 対応しない\nなし\n\n## 確かめたこと\n- 1 回目の指摘: 推奨案が 1 つに絞られ、直っている\n- `mise run verify`: pass、`pr-size`: pass\n\nReviewer: agent=codex model=gpt-6-luna"
+  }
+]

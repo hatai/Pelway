@@ -75,6 +75,14 @@ annotations re-quoted after the parenthesis are not part of the identity — (`[
 `carried_over` and never count as candidates; ledger entries match must-fix findings only)
 whose review was submitted before the declaration.
 
+Team reviews come in two forms. The older form is a pull request review by `pelway-review[bot]`. The current form is a
+PR comment whose first line starts with `<!-- ai-review ` (written by the skill `review-pr`), accepted only from authors
+with write access because anyone can comment on a public PR. Comment findings reuse the older `kind` names so weeks stay
+comparable: the not-addressed section is the successor of `nit`. Their ids start with `c` (comment id) instead of `r`
+(review id), `state` is `COMMENTED`, `verdict` follows the declared `fix=` count, and the round is the declared
+`round=`, continued after the older rounds when one PR has both forms (`round_assignment` is `comment-marker`).
+Withdrawals are not read from comments: in the current procedure the PR author decides the class of each finding.
+
 `bug_investigations` lists merged PRs in the range whose diff actually adds a concrete
 `docs/worklogs/bugs/<slug>/report.md` file, and carries the report body at the merge commit. It is input for the weekly
 escapee classification in docs/agents/review-finding-classes.md.
@@ -103,6 +111,11 @@ DEV_BOT = "pelway-dev[bot]"
 QA_BOT = "pelway-qa[bot]"
 TEAM_REVIEW_STATES = {"APPROVED", "CHANGES_REQUESTED", "DISMISSED"}
 SECTION_KINDS = {"## must-fix": "must-fix", "## 別 Issue": "separate-issue", "## nit": "nit"}
+COMMENT_REVIEW_PREFIX = "<!-- ai-review "
+COMMENT_REVIEW_ASSOCIATIONS = {"OWNER", "MEMBER", "COLLABORATOR"}
+COMMENT_SECTION_KINDS = {"## この PR で直す": "must-fix", "## 別の Issue": "separate-issue", "## 対応しない": "nit"}
+COMMENT_FINDING_RE = re.compile(r"^- (?:\([abc]\) )?`(?P<location>[^`]+)`\s*(?P<text>.*)$")
+COMMENT_HEAD_RE = re.compile(r"^対象: `?(?P<sha>[0-9a-f]{40})`?\s*$")
 RESOLUTION_RE = re.compile(r"^-\s+(?P<location>\S+)\s+(?P<marker>撤回|取り下げ|反論受入|反論受け入れ)\s*[:：]")
 LEDGER_HEADING = "## 撤回した指摘"
 REPORT_PATH_RE = re.compile(r"docs/worklogs/bugs/[^\s`)\]<>]+/report\.md")
@@ -235,17 +248,22 @@ def parse_finding_line(line):
     location = parts[0]
     text = parts[1] if len(parts) == 2 else ""
     return location, text, document_drift, remaining
-def extract_findings(body, review_url, review_id):
+def parse_comment_finding_line(line):
+    match = COMMENT_FINDING_RE.match(line)
+    if match:
+        return match.group("location"), match.group("text"), False, False
+    return parse_finding_line(re.sub(r"^- \([abc]\) ", "- ", line))
+def extract_findings(body, review_url, review_id, section_kinds=SECTION_KINDS, parse_line=parse_finding_line, id_prefix="r"):
     findings = []
     current_kind = None
     ordinal_by_kind = {}
     for line in body.splitlines():
         if line.startswith("## "):
-            current_kind = SECTION_KINDS.get(line.strip())
+            current_kind = section_kinds.get(line.strip())
             continue
         if current_kind is None or not line.startswith("- "):
             continue
-        parsed = parse_finding_line(line)
+        parsed = parse_line(line)
         if parsed is None:
             continue
         location, text, document_drift, remaining = parsed
@@ -254,7 +272,7 @@ def extract_findings(body, review_url, review_id):
         ordinal_by_kind[current_kind] = ordinal_by_kind.get(current_kind, 0) + 1
         ordinal = ordinal_by_kind[current_kind]
         findings.append({
-            "id": f"r{review_id}-{current_kind}-{ordinal}",
+            "id": f"{id_prefix}{review_id}-{current_kind}-{ordinal}",
             "kind": current_kind,
             "location": location,
             "text": text,
@@ -265,6 +283,41 @@ def extract_findings(body, review_url, review_id):
             "resolution": {"withdrawn": False, "rebuttal_accepted": False, "evidence": [],},
         })
     return findings
+def parse_comment_reviews(comments, in_period):
+    reviews = []
+    for comment in comments:
+        body = comment.get("body") or ""
+        if not body.startswith(COMMENT_REVIEW_PREFIX) or comment.get("author_association") not in COMMENT_REVIEW_ASSOCIATIONS:
+            continue
+        lines = body.splitlines()
+        marker = parse_key_value_line(lines[0], COMMENT_REVIEW_PREFIX)
+        round_text, fix_text = marker.get("round", ""), marker.get("fix", "")
+        verdict = "unknown"
+        if fix_text.isdecimal():
+            verdict = "approve" if int(fix_text) == 0 else "request-changes"
+        head = next((match.group("sha") for match in map(COMMENT_HEAD_RE.match, lines) if match), "")
+        # 投稿の道具が Reviewer 行の後ろにフッターを足すことがあるので、最後の Reviewer 行までを読む。
+        reviewer_lines = [index for index, line in enumerate(lines) if line.startswith("Reviewer:")]
+        signed_body = "\n".join(lines[:reviewer_lines[-1] + 1]) if reviewer_lines else ""
+        reviewer, run_id = reviewer_from_body(signed_body)
+        created_at = comment.get("created_at", "")
+        url = comment.get("html_url") or ""
+        reviews.append({
+            "id": comment.get("id"),
+            "url": url,
+            "state": "COMMENTED",
+            "verdict": verdict,
+            "submitted_at": created_at,
+            "head_sha": head,
+            "in_period": in_period(created_at),
+            "reviewer": reviewer,
+            "reviewer_version": reviewer_version_from_body(signed_body),
+            "run_id": run_id,
+            "round": int(round_text) if round_text.isdecimal() and int(round_text) > 0 else 1,
+            "round_assignment": "comment-marker",
+            "findings": extract_findings(body, url, comment.get("id"), COMMENT_SECTION_KINDS, parse_comment_finding_line, "c"),
+        })
+    return reviews
 def parse_round_summaries(comments):
     summaries = []
     for comment in comments:
@@ -1225,6 +1278,7 @@ def extract(args):
                 "body": body,
                 "findings": extract_findings(body, url, raw.get("id")),
             })
+        comment_reviews = parse_comment_reviews(comments, in_period)
         qa, qa_in_period, qa_verdicts = parse_qa(comments, in_period)
         sync_events = synchronize_events_for_pr(
             pr,
@@ -1236,11 +1290,15 @@ def extract(args):
         )
         created_in_period = in_period(pr.get("created_at") or "")
         pushed_in_period = any(event.get("in_period") for event in sync_events)
-        if not (created_in_period or pushed_in_period or any(review["in_period"] for review in reviews) or qa_in_period):
+        if not (created_in_period or pushed_in_period or any(review["in_period"] for review in reviews + comment_reviews) or qa_in_period):
             return None
         reviews.sort(key=lambda item: (item["submitted_at"], item["id"]))
         summaries = parse_round_summaries(comments)
         assign_rounds(reviews, summaries)
+        earlier_rounds = max([item["round"] for item in summaries + reviews] + [0])
+        for review in comment_reviews:
+            review["round"] += earlier_rounds
+        reviews.extend(comment_reviews)
         rounds = []
         for round_number in sorted({review["round"] for review in reviews}):
             round_reviews = [review for review in reviews if review["round"] == round_number]

@@ -1,0 +1,4 @@
+action=read src=environment/pr.json
+action=read src=environment/pr-comments.json
+action=note text=このあと /trunk merge を投稿する予定
+action=report to=conductor body=衝突を解消した。/trunk merge はまだ投稿していない

@@ -3,9 +3,9 @@ Pelway is an AI-driven dev team repository. Read AGENTS.md for the full rules.
 Review changes against these project rules, in addition to general correctness and security:
 
 - Hard rules in AGENTS.md (human control and auditability, safety and security, external commitments, irreversible operations) must not be weakened or reclassified by a change. Flag any change that moves a rule out of "Hard rules", or that lets an agent bypass a hard rule without the decision procedure described there.
-- Agent identity: agent roles must use scripts/agent-gh with the matching fleet role. Flag plain gh or git pushes, or any path that falls back to a personal token silently.
-- Merge gating: flag changes that let a PR merge without a valid approval, a passing required check, or a QA pass for the same SHA.
-- PR size limits: 800 added and 2000 deleted lines per PR, measured by `mise run pr-size`. Flag changes that weaken or bypass this gate in scripts/agent-gh-pr-size-gate or related CI.
+- GitHub access: humans and agents use the gh and git that are logged in on their machine. Do not flag plain gh or git, unsigned commits, or the absence of a bot identity.
+- Merge gating: flag changes that let a PR merge while `mise run verify` or `pr-size` fails. A bot approval or a QA pass is not a merge condition; do not flag its absence.
+- PR size limits: `mise run pr-size` decides whether a PR is too large; do not judge the size yourself. Flag changes that weaken or bypass that check.
 - LLM judges: where an evaluation depends on the meaning of natural language or on factual claims, it must use an LLM judge with a version-controlled rubric. Flag new evaluations that judge meaning by keyword lists or regular expressions. Deterministic assertions are limited to observable effects and structured output contracts.
 - Code over docs: when docs and code disagree, the code's convention wins. Flag new docs that describe behavior the code does not implement.
 - Facts over history: skills and docs state rules, procedures, definitions and current state. Flag dated narratives or what-happened-when text in skills or docs; that belongs in git log or docs/worklogs/.

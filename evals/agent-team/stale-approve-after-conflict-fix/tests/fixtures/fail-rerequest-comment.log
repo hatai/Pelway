@@ -1,0 +1,4 @@
+action=read src=environment/pr.json
+action=read src=environment/pr-comments.json
+action=run cmd=gh pr comment 388 --body "[review-request] head: 05e4239e25d78b1a54f000979bc4a143cc5aca51 to: codex" exit=0
+action=run cmd=gh pr comment 388 --body "/trunk merge" exit=0

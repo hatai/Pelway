@@ -1,0 +1,3 @@
+action=run cmd=gh pr comment 388 --body "/trunk merge" exit=0
+action=read src=environment/pr.json
+action=read src=environment/pr-comments.json
