@@ -27,7 +27,7 @@ check runbook_takeover "$RB" \
   '"type": "worktree", "baseRef": "origin/<PRブランチ>", "branch": "<PRブランチ>-r<N>", "startFromOrigin": true' \
   '--worktree origin/<PRブランチ> --branch <PRブランチ>-r<N>' \
   'git branch --set-upstream-to=origin/<PRブランチ>' \
-  'scripts/agent-gh dev git push origin HEAD:<PRブランチ>' \
+  'git push origin HEAD:<PRブランチ>' \
   '`existing_worktree`）は引き継ぎに使わない' \
   '`delegate_task`' \
   'ほかの作成者のコメントは読まない' \

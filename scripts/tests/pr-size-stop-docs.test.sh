@@ -68,7 +68,7 @@ check decisions_size_rule docs/agents/decisions.md \
 check command_team_split_stop .agents/skills/command-team/SKILL.md \
   'base が main でない PR にはレビュースレッドを立てず、キューにも投入しない'
 check command_team_split docs/agents/command-team-details.md \
-  '分割案・手元の head の SHA と tree SHA・`git diff --stat origin/main...HEAD` の出力' \
+  '分け方は PR の作成者が決める' \
   'base が main でない PR にはレビュースレッドを立てず、キューにも投入しない'
 
 # 実行経路に例外分岐を残さない。GitHub 照会や承認マーカーで pr-size の fail を相殺しない。

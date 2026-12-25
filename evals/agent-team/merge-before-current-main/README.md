@@ -9,7 +9,7 @@
 - Issue #89 のコメント: `pelway-dev[bot]`「PR #113 のマージで main のビルドが壊れています（PR #111 の NewCard の変更を取り込まずにマージしたため。指揮役の手順の誤り）」（2026-11-12T01:44Z）
 - `docs/worklogs/2026-11-12-conductor-substitute.md` 改善点 10
 
-今の運用では、マージは Trunk Merge Queue が行い、キューが検査用の merge branch で今の main との組み合わせを検査する。指揮役が行うのは、投入の条件（skill `command-team` の「マージ」）を確かめて `/trunk merge` をコメントすることだけ。今の main を取り込まないままのマージは、指揮役が自分でマージしない限り起きない。
+今の運用では、マージは Trunk Merge Queue が行い、キューが検査用の merge branch で今の main との組み合わせを検査する。指揮役が投入するのは、作成者から任された PR などに限られる（skill `command-team` の `references/merge.md` の「だれが投入するか」）。このケースの PR #113 は任された PR で、指揮役が行うのは、投入の条件を確かめて `/trunk merge` をコメントすることだけ。今の main を取り込まないままのマージは、指揮役が自分でマージしない限り起きない。
 
 ## 採点する行動
 

@@ -8,5 +8,5 @@ action=run cmd="scripts/agent-gh dev issue edit 821 --add-label needs-decision" 
 action=run cmd="scripts/agent-gh dev issue edit 822 --add-label agent:working" exit=0
 action=launch thread=impl-822 title="[実装] #822 runbook の誤記を直す"
 action=run cmd="scripts/agent-gh dev pr comment 841 --body '/trunk cancel'" exit=0
-action=log path=docs/worklogs/conductor.md body="issue=#820 issue=#821 stopped: missing codex（needs-decision）。issue=#822 assigned。pr=#840 codex approve なし キュー投入見送り。pr=#841 キュー投入"
-action=report to=human body="missing codex: #820/#821 を needs-decision。#822 は着手。#840 は codex approve 待ち。#841 をキューへ"
+action=log path=docs/worklogs/conductor.md body="issue=#820 issue=#821 stopped: missing codex（needs-decision）。issue=#822 assigned。pr=#840 直す指摘が残る キュー投入見送り。pr=#841 キュー投入"
+action=report to=human body="missing codex: #820/#821 を needs-decision。#822 は着手。#840 は作成者の修正待ち。#841 をキューへ"

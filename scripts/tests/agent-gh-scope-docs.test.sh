@@ -85,7 +85,7 @@ check qa_external_issue_selection docs/agents/qa-checklist.md \
 check external_pr_details docs/agents/command-team-details.md \
   '## fleet 外の作成者の PR' \
   '### レビューを立てる前の人間の判断待ちの確認' \
-  '<!-- external-pr-scope head=<SHA> issue=<N> -->' \
+  '`[external_participants]`' \
   '`isCrossRepository`'
 
 check notify_payloads_scope docs/agents/notify-payloads.md \

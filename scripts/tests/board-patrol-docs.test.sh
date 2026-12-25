@@ -118,8 +118,7 @@ check cond6_command_team_slots_cycle .agents/skills/command-team/references/cycl
 check cond6b_runbook_missing docs/agents/grokbot-runbook.md \
   '`SLOTS missing <担当>`' \
   '`missing-required`' \
-  'security=yes' \
-  'codex の有効な approve'
+  'security=yes の仕事の割り当て・起動・再開を止める'
 check cond6b_command_team_missing_gate .agents/skills/command-team/SKILL.md \
   '`missing`' \
   'security=yes'
@@ -202,15 +201,8 @@ check_absent cond6d_pr_steward_legacy_absent_merge .agents/skills/command-team/r
   'マージは Kodiak または hatai の admin マージだけが行う' \
   'マージキューへの投入は従来どおり'
 check cond6d_runbook_trunk_merge docs/agents/grokbot-runbook.md \
-  'ケース A' \
-  'ケース B' \
-  '`/trunk merge`' \
-  '`[trunk-merge-request] head: <現在の head>` を残してから' \
-  '`[trunk-merge-precheck]`' \
-  'そのコメントの URL を添えて同じ結果を開発リード経由で hatai に返し' \
-  'hatai 本人がその確認の直後に' \
-  '指揮役は投入操作を行わず、投入直前の確認と投入後の確認を行う' \
-  'ケース A では指揮役が、ケース B では hatai 本人が' \
+  '投入は `/trunk merge` のコメントで行う' \
+  '`references/merge.md` の「投入したあと」に従う' \
   'https://docs.trunk.io/merge-queue/using-the-queue/reference.md'
 check cond6d_spec_trunk_merge docs/superpowers/specs/agent-team.md \
   'マージキューとして Trunk Merge Queue を採用する' \
@@ -223,8 +215,7 @@ check cond6d_spec_trunk_merge docs/superpowers/specs/agent-team.md \
 check cond9_runbook_human_wait_record docs/agents/grokbot-runbook.md \
   'PR の判断待ち記録' \
   '<!-- human-wait pr=<M> head=<SHA> label=<issue|pr> since=<YYYY-MM-DDTHH:MM:SS+09:00> --> 判断待ち:' \
-  '作成者が `pelway-dev[bot]`' \
-  'または `hatai`' \
+  '作成者が書き込み権限のある人（`author_association` が `OWNER`・`MEMBER`・`COLLABORATOR`）か `pelway-dev[bot]`' \
   '`created_at` と `updated_at` が同じ未編集' \
   'ほかの作成者の同じ形のコメントは記録として扱わない' \
   '`<!-- human-wait` の marker で hatai の決定コメントと区別する' \
@@ -263,7 +254,8 @@ check cond9_runbook_human_wait_batch docs/agents/grokbot-runbook.md \
   '`label` と `since` が同じ記録を 1 つの待ちとし、解消した待ちを除いて数える'
 # 条件9（Issue #1400）: hatai 名義の判断待ち記録を、人間のレビューコメントとして扱わない。
 check cond9_runbook_human_wait_not_review docs/agents/grokbot-runbook.md \
-  '1 行目が `<!-- human-wait` で始まるコメント（「7. エスカレーションと停滞」の「PR の判断待ち記録」）は、編集の有無によらず、通常の PR コメントに含めない' \
+  '1 行目が `<!-- human-wait` で始まるコメント（「7. エスカレーションと停滞」の「PR の判断待ち記録」）と、エージェントが人の名義で残す記録' \
+  '編集の有無によらず、通常の PR コメントに含めない' \
   '`needs-human` の有無によらず、紐づく Issue を Changes requested にせず、実装スレッドに伝達せず、対応済みにも記録しない' \
   'Approve と、1 行目が `<!-- human-wait` で始まる判断待ち記録は除く'
 # 条件9（Issue #1401）: since を過去に書き損じたときの直し方、Issue と PR の両方に
