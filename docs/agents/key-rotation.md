@@ -65,39 +65,71 @@ keep_old() {
 }
 
 # new_config <fnox 設定> <provider> <age 鍵のファイル>: 値の無い設定を新しく作る。age 鍵は、無ければ作り、あればそれを使う。
-# 設定がすでにあれば止まる
-new_config() {
-  if [ -e "$1" ]; then echo "すでにある。止める: $1" >&2; return 1; fi
-  mkdir -p "$(dirname "$1")" "$(dirname "$3")" && (
-    umask 077 && { [ -e "$3" ] || age-keygen -o "$3" 2>/dev/null; } &&
-      printf '[providers.%s]\ntype = "age"\nkey_file = "%s"\nrecipients = ["%s"]\n\n[secrets]\n' "$2" "$3" "$(age-keygen -y "$3")" >"$1"
-  )
+# 使い回してよいのは、この PC で作った、漏れた疑いの無い age 鍵だけ。設定がすでにあるか、age 鍵として読めないファイルなら止まる
+new_config() (
+  umask 077
+  [ ! -e "$1" ] || { echo "すでにある。止める: $1" >&2; exit 1; }
+  mkdir -p "$(dirname "$1")" "$(dirname "$3")" || exit 1
+  [ -e "$3" ] || age-keygen -o "$3" 2>/dev/null || { echo "age 鍵を作れない。止める: $3" >&2; exit 1; }
+  pub="$(age-keygen -y "$3" 2>/dev/null)" && [ -n "$pub" ] || { echo "age 鍵として読めない。止める: $3" >&2; exit 1; }
+  printf '[providers.%s]\ntype = "age"\nkey_file = "%s"\nrecipients = ["%s"]\n\n[secrets]\n' "$2" "$3" "$pub" >"$1"
+)
+
+# configs_using <age 鍵のファイル> [<探す場所>...]: その鍵で値を暗号化している設定のパスを出す。
+# ~/.config と、今いる checkout の設定と、PELWAY_NOTIFY_FNOX_CONFIG は、いつも探す
+configs_using() {
+  local pub
+  pub="$(age-keygen -y "$1")" && [ -n "$pub" ] || return 1
+  shift
+  grep -rlIsF --exclude='*.bak' "\"$pub\"" ~/.config "$PWD/fnox.toml" "$PWD/fnox.local.toml" ${PELWAY_NOTIFY_FNOX_CONFIG:+"$PELWAY_NOTIFY_FNOX_CONFIG"} "$@" | sort -u
+}
+
+# movable <provider> <公開鍵> <fnox 設定>: renew_age_key が値を残らず移せる形か。fnox set が書く形だけを認める
+movable() {
+  awk -v h="[providers.$1]" -v pub="\"$2\"" '
+    { s = $0; gsub(/"([^"\\]|\\.)*"/, "\"\"", s); sub(/[ \t]*(#.*)?$/, "", s) }
+    s == "" { next }
+    s ~ /^[ \t]*\[/ && s ~ /^[ \t]|secrets|profiles|""/ && s != "[secrets]" { bad = 1 }
+    s ~ /^\[/ { in_secrets = (s == "[secrets]"); in_provider = (s == h) }
+    index($0, pub) { if (in_provider) found = 1; else bad = 1 }
+    in_provider && /key_file/ && s != "key_file = \"\"" { bad = 1 }
+    s ~ /^\[/ { next }
+    in_secrets && (s !~ /^[A-Za-z_][A-Za-z0-9_]* *= \{ [a-z_]+ = [^={}]+(, [a-z_]+ = [^={}]+)* \}$/ || (s ~ / value = / && s !~ / provider = ""/)) { bad = 1 }
+    !in_secrets && s ~ /^[ \t]*(secrets|profiles|""[ \t]*[.=])/ { bad = 1 }
+    END { exit bad || !found }
+  ' "$3"
 }
 
 # renew_age_key <provider> <age 鍵のファイル> <その鍵を使う fnox 設定>...: age 鍵を作り直し、渡した設定の値を新しい鍵で暗号化し直す。
-# 古い設定と鍵は .bak に残り、.bak の設定は古い鍵で読める。値を移し終えるまで、元のファイルは変えない
+# 古い設定と鍵は .bak に残り、.bak の設定は古い鍵で読める。値を移し終えるまで、元のファイルは変えない。途中で止まったら、作りかけは消える
 renew_age_key() {
-  local provider="$1" age="$2" cfg name value old new
+  local provider="$1" age="$2" cfg old
   shift 2
+  [ "$#" -gt 0 ] || { echo "設定が渡されていない。止める" >&2; return 1; }
   [ -f "$age" ] && old="$(age-keygen -y "$age")" || { echo "age 鍵を読めない。止める: $age" >&2; return 1; }
   for cfg in "$@"; do
     if [ -e "$cfg.bak" ] || [ -e "$age.bak" ]; then echo "退避（.bak）が残っている。止める: $cfg" >&2; return 1; fi
-    if ! grep -qF "\"$old\"" "$cfg" || grep -qE '^\[(profiles|secrets\.)' "$cfg" ||
-      awk '/^\[/ { f = ($0 == "[secrets]"); next } f && /value = / && !/provider = / { x = 1 } END { exit !x }' "$cfg"; then echo "この鍵の設定ではないか、扱えない形。止める: $cfg" >&2; return 1; fi
+    movable "$provider" "$old" "$cfg" || { echo "この鍵の設定ではないか、扱えない形。止める: $cfg" >&2; return 1; }
   done
-  rm -f "$age.new"
-  (umask 077 && age-keygen -o "$age.new" 2>/dev/null) && new="$(age-keygen -y "$age.new")" || return 1
-  for cfg in "$@"; do
-    (umask 077 && sed "s|\"$old\"|\"$new\"|" "$cfg" >"$cfg.new") || return 1
-    while read -r name; do
-      value="$(fnox -c "$cfg" get "$name" </dev/null)" &&
-        printf '%s' "$value" | fnox -c "$cfg.new" set --provider "$provider" "$name" >/dev/null ||
-        { echo "$name を移せない。元のファイルは変えていない" >&2; return 1; }
-    done < <(awk -v p="provider = \"$provider\"" '/^\[/ { f = ($0 == "[secrets]"); next } f && index($0, p) { sub(/ *=.*/, ""); print }' "$cfg")
-  done
-  for cfg in "$@"; do
-    (umask 077 && awk -v h="[providers.$provider]" -v k="key_file = \"$age.bak\"" '/^\[/ { f = ($0 == h) } f && /^key_file = / { next } { print } $0 == h { print k }' "$cfg" >"$cfg.bak") || return 1
-  done
+  (
+    umask 077
+    made=("$age.new" "${@/%/.new}" "${@/%/.bak}") done=
+    trap '[ -n "$done" ] || rm -f "${made[@]}"' EXIT
+    rm -f "$age.new"
+    age-keygen -o "$age.new" 2>/dev/null && new="$(age-keygen -y "$age.new")" || exit 1
+    for cfg in "$@"; do
+      sed "s|\"$old\"|\"$new\"|" "$cfg" >"$cfg.new" || exit 1
+      while read -r name; do
+        value="$(fnox -c "$cfg" get "$name" </dev/null)" &&
+          printf '%s' "$value" | fnox -c "$cfg.new" set --provider "$provider" "$name" >/dev/null ||
+          { echo "$name を移せない。元のファイルは変えていない" >&2; exit 1; }
+      done < <(awk -v p="provider = \"$provider\"" '/^\[/ { f = ($0 ~ /^\[secrets\]/); next } f && index($0, p) { sub(/ *=.*/, ""); print }' "$cfg")
+    done
+    for cfg in "$@"; do
+      awk -v h="[providers.$provider]" -v k="key_file = \"$age.bak\"" '/^\[/ { f = (index($0, h) == 1) } f && /^key_file = / { next } { print } /^\[/ && f { print k }' "$cfg" >"$cfg.bak" || exit 1
+    done
+    done=1
+  ) || return 1
   mv "$age" "$age.bak" && mv "$age.new" "$age" && for cfg in "$@"; do mv "$cfg.new" "$cfg" || return 1; done
 }
 ```
@@ -113,7 +145,9 @@ renew_age_key() {
 **「退避がある」「退避が残っている」と出て止まったとき**は、前の作り直しが途中で終わっている。先へ進まず、次の順で片付けてから最初の手順に戻る。
 
 1. 残っている `fnox.toml.bak` の値を、`notify_status` か `app_key_status` で確かめる（使い方は各節の手順）。
-2. 2xx が出たら、今の設定の値が `.bak` と同じかを確かめる（`cmp <(fnox -c <設定> get <名前>) <(fnox -c <設定>.bak get <名前>) && echo 同じ`）。同じなら、差し替える前に止まっただけなので、次へ進む。違えば、古い値が消されずに残っている。その webhook か App の鍵を消し、拒否になることを確かめる。
+2. 2xx（App の鍵では 200）が出たら、今の設定の値が `.bak` と同じかを確かめる（`cmp <(fnox -c <設定> get <名前>) <(fnox -c <設定>.bak get <名前>) && echo 同じ`）。同じなら、差し替える前に止まっただけなので、次へ進む。違えば、古い値が消されずに残っている。古い webhook か App の鍵を消す前に、今の設定の値も `notify_status` か `app_key_status` で確かめる。
+   - 今の設定の値も通るとき: 古い webhook か App の鍵を消し、`.bak` の値が拒否になることを確かめる。
+   - 今の設定の値が通らないとき: 打ち間違えたまま止まっていて、使える値は `.bak` だけである。何も消さず、差し替えの手順（webhook は手順 4、App の鍵は手順 3 の登録）で新しい値を登録し直し、通ることを確かめてから、古いほうを消す。新しい値が手元に無ければ、先に発行し直す。漏れた疑いがあるときは、登録し直すのを待たずに古いほうを消してよい。
 3. 今の設定（`age.txt` を使う設定のすべて）の値を `fnox -c <設定> get <名前> >/dev/null` で読めることを確かめ、`.bak` を消す。読めない設定があるときは、`age.txt.bak` を消すとその値を失うので、消さずに値を登録し直す。
 
 ## Grok Bot のルーティンの webhook
@@ -230,26 +264,27 @@ App の設定画面を開ける、App の持ち主が行う。鍵の名前は Ap
    cfg=~/.config/pelway-agent/fnox.toml provider=age age=~/.config/fnox/age.txt id=PELWAY_DEV_APP_ID key=PELWAY_DEV_APP_KEY
    ```
 
-   退避して、古い鍵がまだ通ること（200）を確かめる。次の 3 つのうち、当てはまる 1 つだけを打つ。
+   退避して、古い鍵がまだ通ること（200）を確かめる。age 鍵を作り直すかどうかで、打つコマンドが変わる。
 
    ```bash
    # age 鍵を作り直さないとき
    keep_old "$cfg" && app_key_status "$cfg.bak" "$id" "$key"
    ```
 
-   `pelway-dev` の age 鍵は fnox のグローバル設定（`~/.config/fnox/config.toml`）の鍵でもあるので、2 つの設定をまとめて渡す。片方だけを渡すと、もう片方の値が読めなくなる。
+   age 鍵も作り直すときは、先に、その鍵を使う設定をすべて見つける。`pelway-dev` の age 鍵は、fnox のグローバル設定（`~/.config/fnox/config.toml`）や、旧形式の通知用の設定（`[providers.age]` を使う形）も使っていることがある。1 つでも渡し忘れると、その設定の値が読めなくなる。
 
    ```bash
-   # age 鍵も作り直すとき: pelway-dev（グローバル設定が無い PC では、最後の引数を外す）
-   renew_age_key "$provider" "$age" "$cfg" ~/.config/fnox/config.toml && app_key_status "$cfg.bak" "$id" "$key"
+   mapfile -t cfgs < <(configs_using "$age"); printf '%s\n' "${cfgs[@]}"
    ```
+
+   ほかの checkout など、`~/.config` の外にも fnox の設定を置いているときは、その場所を `configs_using "$age" <場所>...` と足して打ち直す。`$cfg` が一覧に出ていることを確かめてから進む。
 
    ```bash
-   # age 鍵も作り直すとき: pelway-review・pelway-qa
-   renew_age_key "$provider" "$age" "$cfg" && app_key_status "$cfg.bak" "$id" "$key"
+   # age 鍵も作り直すとき
+   renew_age_key "$provider" "$age" "${cfgs[@]}" && app_key_status "$cfg.bak" "$id" "$key"
    ```
 
-   age 鍵が漏れた疑いのときは、グローバル設定に入っているほかの値も漏れたものとして、それぞれの発行元で作り直す。すべて終わってから、`config.toml.bak` も消す。
+   age 鍵が漏れた疑いのときは、一覧に出た設定に入っているほかの値も漏れたものとして、それぞれの発行元で作り直す。
 
    200 が出たら、新しい鍵を登録する。
 
@@ -274,11 +309,23 @@ App の設定画面を開ける、App の持ち主が行う。鍵の名前は Ap
    app_key_status "$cfg.bak" "$id" "$key"
    ```
 
-6. `rm -f "$cfg.bak" "$age.bak"` で退避を消す。手順 1 で一時停止したときは、停止から 1 時間たった後に再開する。
+6. 退避を消す。age 鍵が漏れた疑いのときは、一覧に出た設定のほかの値も作り直し終えてから消す。手順 1 で一時停止したときは、停止から 1 時間たった後に再開する。
+
+   ```bash
+   rm -f "$cfg.bak"
+   # age 鍵も作り直したとき: 同じ鍵を使う設定のすべての退避と、古い鍵を消す
+   mapfile -t cfgs < <(configs_using "$age"); rm -f "${cfgs[@]/%/.bak}" "$age.bak"
+   ```
 
 ## 古い設定が手元に無いとき
 
 PC をなくしたときなど、退避する元が無い場合の進め方。古い値では試せないので、消したことを画面で確かめ、「古い値では試していない」と記録する。
+
+次のコマンドの `new_config` は、age 鍵のファイルがすでにあれば、それを使い回す。打つ前に、次を確かめる。
+
+- **使い回してよいのは、その PC で作った age 鍵だけ**。なくした PC やバックアップから戻した鍵は、漏れたものとして扱う。
+- 漏れた疑いのある age 鍵が残っているときは、使い回さず、先に鍵を作り直す。`configs_using <age 鍵のファイル>` で、その鍵を使う設定を探す。1 つも無ければ、鍵のファイルを消してから進む。あれば、`renew_age_key` で作り直してから進む。
+- `new_config` が「すでにある」と出して止まったときは、設定はもうあるので作らなくてよい。その設定の age 鍵が上の 2 つに当たらないことを確かめ、`new_config` を飛ばして値の登録に進む。
 
 - **webhook**: 古いルーティンを持ち主の bot が消し、画面から無くなったことを確かめる。次のコマンドで設定を作り、「Grok Bot のルーティンの webhook」の手順 3 と 4 を行う。手順 4 の 2xx で終わりとする。同じ webhook をリポジトリの Secret にも登録しているときは、「リポジトリの Secret」の手順 2 と 3 も行う。
 
