@@ -55,6 +55,7 @@
   - 稼働確認: `HEARTBEAT`（既定 10 分、`PELWAY_WATCH_HEARTBEAT_SECS`）
   - スレッド一覧取得失敗: `WATCHER thread-list-failed` / `thread-list-still-failing` / `thread-list-recovered`（失敗中は `threads.json` を保持し、`conductor` の対象を `implement`・`review` に戻さない）
   - 未配送指示滞留（30 分超、`PELWAY_WATCH_PENDING_SENDS_SECS`）: `WATCHER pending-sends-stalled` / `pending-sends-still-stalled` / `pending-sends-recovered` / `pending-sends-error`
+  - マージの照合の停止: `WATCHER merge-watch-unreadable`（`merge-watch.json` を読めない間、`HEARTBEAT` の回ごと。記録には触らない）
   - 書き戻しスキップ: `WATCHER patrol-state-write-skipped`（`reason=dir-invalid|too-large|unencodable|write-failed`。`write-failed` 時は `PATROL-STATE write-failed` も出力）/ `patrol-state-write-recovered`
   - 状態の食い違い: GitHub 実状態を正として上書きし、変化した対象に `PATROL` 行を出す（GitHub 取得失敗・上限打ち切り時は前回値を保持）。
 

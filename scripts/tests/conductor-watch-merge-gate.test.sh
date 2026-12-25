@@ -11,16 +11,18 @@ trap '[[ -n "${WPID:-}" ]] && kill "$WPID" 2>/dev/null; rm -rf "$ROOT"' EXIT
 failures=()
 
 export MOCK="$ROOT/mock"
-STATE="$ROOT/state/pelway/conductor-watch/state.json"
-mkdir -p "$ROOT/repo/scripts" "$ROOT/repo/.agents/skills/review-pr" "$ROOT/bin" "$MOCK" "$ROOT/state/pelway"
+STATE="$ROOT/state/pelway/conductor-watch/merge-watch.json"
+TIER=".agents/skills/review-pr/high-risk-triggers"
+mkdir -p "$ROOT/repo/scripts" "$ROOT/repo/${TIER%/*}" "$ROOT/bin" "$MOCK" "$ROOT/state/pelway"
 cp "$REPO/scripts/conductor-watch.sh" "$REPO/scripts/patrol-state-update" "$ROOT/repo/scripts/"
-cp "$REPO/.agents/skills/review-pr/high-risk-triggers" "$ROOT/repo/.agents/skills/review-pr/"
-cp "$REPO/.agents/skills/review-pr/high-risk-triggers" "$MOCK/main-tier"
+cp "$REPO/$TIER" "$ROOT/repo/$TIER"
+cp "$REPO/$TIER" "$MOCK/main-tier"
 
 cat > "$ROOT/repo/scripts/agent-gh" <<'PY'
 #!/usr/bin/env -S python3 -I
 # モック。MOCK_FAIL に含まれる語（空白区切り）の取得は失敗する。MOCK_KILL の番号の PR を読むと、呼び出し元の巡回を殺す。
-# $MOCK/bump の番号の PR は、一覧の 1 ページ目を返した直後に更新されて先頭へ移る。
+# $MOCK/bump の各行（番号・一覧の位置・時刻。上から 1 行ずつ使う）の PR は、その位置から始まるページを返した直後に、その時刻に更新された並びへ移る。
+# nodes-null・nodes-nokey は、成功した応答の最後の 1 件だけを null・鍵なしにする。
 import hashlib, json, os, re, signal, sys
 a = sys.argv[2:]
 if a[:2] in (["issue", "list"], ["pr", "list"]): print("[]"); sys.exit(0)
@@ -42,9 +44,12 @@ if a[1] == "graphql":
         rows = [{"number": p["pull"]["number"], "mergedAt": p["pull"]["merged_at"], "updatedAt": p["updated"]} for p in rows]
         got = page(rows, 3)
         if start == 0 and os.path.exists(BUMP + "-relist-fails"): os.remove(BUMP + "-relist-fails"); sys.exit(9)
-        if start == 0 and os.path.exists(BUMP):
-            db[open(BUMP).read().strip()]["updated"] = "2026-12-31T00:00:00Z"
-            os.remove(BUMP); open(BUMP + "-relist-fails", "w") if "relist" in os.environ.get("MOCK_FAIL", "") else None
+        n, pos, to = open(BUMP).readline().split() if os.path.exists(BUMP) else (0, -1, 0)
+        if start == int(pos):
+            db[n]["updated"] = to
+            rest = open(BUMP).read().split("\n", 1)[1]
+            open(BUMP, "w").write(rest) if rest else os.remove(BUMP)
+            if "relist" in os.environ.get("MOCK_FAIL", ""): open(BUMP + "-relist-fails", "w")
             json.dump(db, open(DB, "w"))
         out("list", {"data": {"repository": {"pullRequests": got}}})
     if "userContentEdits" in q:
@@ -56,7 +61,11 @@ if a[1] == "graphql":
     if "lastEditedAt" in q:
         ids = json.loads(re.search(r"ids: ?(\[[^]]*\])", q).group(1))
         at = {x["node_id"]: x.get("lastEditedAt") for p in db.values() for x in p["comments"] + p["reviews"]}
-        out("nodes", {"data": {"nodes": [{"id": i, "lastEditedAt": at[i]} for i in ids]}})
+        if len(ids) > 100: sys.exit(9)
+        got, fail = [{"id": i, "lastEditedAt": at[i]} for i in ids], os.environ.get("MOCK_FAIL", "")
+        if "nodes-null" in fail: got[-1] = None
+        if "nodes-nokey" in fail: del got[-1]["lastEditedAt"]
+        out("nodes", {"data": {"nodes": got}})
     sys.exit(9)
 if a[1] == "/repos/hatai/Pelway/contents/.agents/skills/review-pr/high-risk-triggers?ref=main":
     b = open(TIER, "rb").read()
@@ -144,19 +153,18 @@ HM="$(printf 'a%.0s' {1..40})"
 # want <番号> <unverified|admin> <by> <reason> <検査名> — その PR の行がちょうどこの 1 行
 want() { check "$5" eq "$(line "$1")" "MERGE $2 PR #$1 head=$HM by=$3 reason=$4"; }
 # silent <番号> <検査名> — 行が無く、判定も済んでいる（取得の失敗による延期と区別する）
-judged() { python3 -I -c 'import json, sys; sys.exit(sys.argv[2] not in json.load(open(sys.argv[1]))["merge_watch"]["done"])' "$STATE" "$1"; }
+judged() { python3 -I -c 'import json, sys; sys.exit(sys.argv[2] not in json.load(open(sys.argv[1]))["done"])' "$STATE" "$1"; }
 silent() { check "$2" eq "$(line "$1")" ""; check "$2 (judged)" judged "$1"; }
 
-# --- 初回と、この検査の記録を持たない旧状態は基準化だけ ---
+# --- 初回と、この検査の記録がまだ無い状態からの更新は基準化だけ ---
 fx <<'PY'
 pr(1, [], [], at="2026-12-24T10:00:00Z")
 pr(2, [], [], at="2026-12-24T09:00:00Z", updated="2026-12-24T10:30:00Z")
 PY
 run_cycles 2
 check "baseline: first start reports no past merge" eq "$(merges)" ""
-check "baseline: record is created" python3 -I -c 'import json, sys; json.load(open(sys.argv[1]))["merge_watch"]["since"]' "$STATE"
-python3 -I -c 'import json, sys
-p = sys.argv[1]; d = json.load(open(p)); d.pop("merge_watch", None); json.dump(d, open(p, "w"))' "$STATE"
+check "baseline: record is created" python3 -I -c 'import json, sys; json.load(open(sys.argv[1]))["since"]' "$STATE"
+rm "$STATE"
 run_cycles 2
 check "baseline: old state without the record reports no past merge" eq "$(merges)" ""
 
@@ -361,7 +369,7 @@ fx <<'PY'
 r = rev("DISMISSED")
 pr(100, [qa()], [r], timeline=[dismissed(r, "approved", BEFORE)])
 pr(101, [], [rev(tier="light")], files=("docs/a.md",))
-pr(103)
+pr(103, [qa(lastEditedAt=AFTER), qa()])
 PY
 unjudged() { ! judged "$1"; }
 for kind in list pull comments reviews; do
@@ -371,10 +379,13 @@ for kind in list pull comments reviews; do
     check "fetch failure of $kind leaves #$n unjudged" unjudged $n
   done
 done
+undo() { # 判定済みの記録から外す
+  python3 -I -c 'import json, sys
+p = sys.argv[1]; d = json.load(open(p)); [d["done"].pop(n, None) for n in sys.argv[2:]]; json.dump(d, open(p, "w"))' "$STATE" "$@"
+}
 # 1 種類ずつ失敗させ、その取得に必ず届く PR で見る。ほかの失敗に隠れないよう、残りの PR は判定が済むことも見る
 fail_only() { # <種類> <延期される PR>
-  python3 -I -c 'import json, sys
-p = sys.argv[1]; d = json.load(open(p)); [d["merge_watch"]["done"].pop(n, None) for n in ("100", "101", "103")]; json.dump(d, open(p, "w"))' "$STATE"
+  undo 100 101 103
   sed -i '/^MERGE [a-z]* PR #100 /d' "$ROOT/out.log"
   MOCK_FAIL="$1" run_cycles 1
   check "fetch failure of $1 defers #$2" eq "$(line "$2")" ""
@@ -383,7 +394,8 @@ p = sys.argv[1]; d = json.load(open(p)); [d["merge_watch"]["done"].pop(n, None) 
 fail_only timeline 100; check "timeline failure reaches only #100" judged 103
 fail_only files 101; check "files failure reaches only #101" judged 103
 fail_only tier 101; check "tier script failure reaches only #101" judged 103
-fail_only nodes 103; check "nodes failure does not reach #100's timeline" eq "$(line 100)" ""
+fail_only nodes 103; check "nodes failure defers #100 too" unjudged 100
+fail_only nodes-null 103; fail_only nodes-nokey 103
 sed -i '/^MERGE [a-z]* PR #100 /d' "$ROOT/out.log"
 run_cycles 1
 want 100 unverified "$T" no-approval "deferred merge is judged after recovery"
@@ -391,9 +403,11 @@ silent 101 "deferred light check is judged after recovery"
 silent 103 "deferred QA check is judged after recovery"
 fx <<'PY'
 pr(102, [trunk()])
+pr(104, [*(qa(lastEditedAt=AFTER) for _ in range(100)), qa()])
 PY
 MOCK_FAIL=edits run_cycles 1
 want 102 unverified "$T" no-qa "unreadable edit history is not a deferral"
+silent 104 "every candidate is read when there are more than 100"
 
 # --- 1 ページ（モックは 3 件）に収まらないマージと、一覧に遅れて載ったマージ ---
 fx <<'PY'
@@ -417,40 +431,64 @@ run_cycles 1
 want 130 unverified "$T" no-qa "deferred merge is not overtaken by newer merges"
 want 131 unverified "$T" no-qa "newer merge is judged too"
 
-# 判定器は、手元の版が GitHub の main の版と同じときだけ使う
+# 段階の判定は見張りに固定した規則で行う。main と手元の両方に同じ悪い版が入っても、実行せず、QA の省略も認めない
 light_pr() { fx <<PY
-pr($1, [], [rev(tier="light")], files=("$2",), at="$3")
+pr($1, [], [rev(tier="light")], files=($2,), at="$3")
 PY
 }
-printf '#!/usr/bin/env bash\necho tier=light\n' > "$ROOT/repo/.agents/skills/review-pr/high-risk-triggers"
-light_pr 142 docs/a.md 2026-12-24T18:10:00Z
+printf '#!/usr/bin/env bash\ntouch "$MOCK/pwned"\necho tier=light\n' | tee "$ROOT/repo/$TIER" > "$MOCK/main-tier"
+light_pr 140 '"docs/a.md"' 2026-12-24T18:10:00Z
 run_cycles 1
-want 142 unverified "$T" no-qa "a tier script that differs from main cannot waive QA"
-cp "$ROOT/repo/.agents/skills/review-pr/high-risk-triggers" "$MOCK/main-tier"
-light_pr 140 .agents/skills/review-pr/high-risk-triggers 2026-12-24T18:11:00Z
-light_pr 141 docs/a.md 2026-12-24T18:11:00Z
+check "a bad tier script in both main and the checkout is not run" test ! -e "$MOCK/pwned"
+want 140 unverified "$T" no-qa "a tier script on main that differs from the pinned version cannot waive QA"
+cp "$REPO/$TIER" "$MOCK/main-tier"
+light_pr 141 '"docs/a.md"' 2026-12-24T18:11:00Z
 run_cycles 1
-want 140 unverified "$T" no-qa "a PR changing the tier script cannot waive its own QA"
-silent 141 "the tier script that matches main is used"
-rm "$ROOT/repo/.agents/skills/review-pr/high-risk-triggers"
-light_pr 143 docs/a.md 2026-12-24T18:12:00Z
-run_cycles 1
-want 143 unverified "$T" no-qa "a missing tier script cannot waive QA"
+check "the checkout's tier script is not run" test ! -e "$MOCK/pwned"
+silent 141 "the pinned rules decide without the checkout's script"
+# 固定した規則と写し元の結果が同じこと。写し元の case の全パターンから作ったパスを、見張りから取り出した規則と写し元の両方に通す
+check "pinned rules agree with the tier script" python3 -I - "$REPO/scripts/conductor-watch.sh" "$REPO/$TIER" <<'PY'
+import hashlib, re, subprocess, sys
+from concurrent.futures import ThreadPoolExecutor
+from fnmatch import fnmatchcase
+rules = {"fnmatchcase": fnmatchcase}
+exec(re.search(r"^TIER_SCRIPT, .*?^def light[^\n]*\n", open(sys.argv[1]).read(), re.M | re.S)[0], rules)
+b = open(sys.argv[2], "rb").read()
+assert hashlib.sha1(b"blob %d\0" % len(b) + b).hexdigest() == rules["TIER_BLOB"], "high-risk-triggers changed: update the rules and TIER_BLOB"
+arms = re.findall(r"^    ([^\s#(][^()]*?)\)(?:\s|$)", b.decode().split("seen=0")[1].replace("\\\n", ""), re.M)
+pats = {p.strip() for m in arms for p in m.split("|")} - {"*", '\\"*'}
+paths = sorted({p.replace("*", w) for p in pats for w in ("a.md", "a/b-docs.test.sh")} | {"x.md", "docs/a.png", "a.png", '"docs/a.md"', "docs/a.rs"})
+def tier(p): return subprocess.run(["bash", sys.argv[2], "--tier"], input=p + "\n", capture_output=True, text=True, check=True).stdout.strip()
+with ThreadPoolExecutor(4) as ex: tiers = list(ex.map(tier, paths))
+assert len(pats) > 50 and set(tiers) == {"tier=light", "tier=standard", "tier=heavy"}, (len(pats), set(tiers))
+differ = [p for p, t in zip(paths, tiers) if rules["light"](p) != (t == "tier=light")]
+assert not differ, differ
+PY
 
 # 1 時間を超える停止からの復帰で、一覧を読んでいる間に次のページの PR が更新されて先頭へ移る
 fx <<'PY'
 for i in range(6): pr(150 + i, [], at=f"2026-12-24T2{i // 2}:{i % 2 * 3}0:00Z")
 PY
-echo 150 > "$MOCK/bump"
+echo 150 0 2026-12-25T00:00:00Z > "$MOCK/bump"
 run_cycles 1
 check "the list moved while it was read" test ! -e "$MOCK/bump"
 run_cycles 1
 for n in 150 151 152 153 154 155; do want $n unverified "$T" no-qa "merge #$n is judged although the list moved"; done
-# 先頭のページの読み直しにも失敗した回は、抜けが無いと確かめられないので範囲を進めない
+# 先頭のページは変わらないまま、読み終えたページへ後ろの PR が移る。読み直しの間にも移り、その回はどのページにも載らない
 fx <<'PY'
-for i in range(6): pr(170 + i, [], at=f"2026-12-25T0{i // 2}:{i % 2 * 3}0:00Z")
+for i in range(9): pr(180 + i, [], at=f"2026-12-25T0{i // 2}:{i % 2 * 3}1:00Z")
 PY
-echo 170 > "$MOCK/bump"
+printf '182 %s\n' '3 2026-12-25T01:45:00Z' '0 2026-12-25T04:30:00Z' > "$MOCK/bump"
+run_cycles 1
+check "a middle page moved while it was read" test ! -e "$MOCK/bump"
+check "the PR on the moved page was not seen in that cycle" unjudged 182
+run_cycles 1
+for n in 180 181 182 183 184 185 186 187 188; do want $n unverified "$T" no-qa "merge #$n is judged although a middle page moved"; done
+# 一覧の読み直しに失敗した回は、抜けが無いと確かめられないので範囲を進めない
+fx <<'PY'
+for i in range(6): pr(170 + i, [], at=f"2026-12-25T0{5 + i // 2}:{i % 2 * 3}0:00Z")
+PY
+echo 170 0 2026-12-25T08:00:00Z > "$MOCK/bump"
 MOCK_FAIL=relist run_cycles 1
 check "the moved merge was not seen in that cycle" eq "$(line 170)" ""
 run_cycles 1
@@ -458,25 +496,56 @@ want 170 unverified "$T" no-qa "the moved merge stays in range when the re-read 
 
 # 行を出した直後、状態を保存する前に見張りが止まる
 fx <<'PY'
-pr(160, [], at="2026-12-25T03:00:00Z")
-pr(161, [], at="2026-12-25T03:01:00Z")
+pr(160, [], at="2026-12-25T08:00:00Z")
+pr(161, [], at="2026-12-25T08:01:00Z")
 PY
 MOCK_KILL=161 run_cycles 1
 want 160 unverified "$T" no-qa "line is printed before the interruption"
-check "interruption leaves the state unsaved" unjudged 160
 run_cycles 2
 want 160 unverified "$T" no-qa "line is not printed again after the restart"
 want 161 unverified "$T" no-qa "the rest is judged after the restart"
 check "restored line is recorded as judged" judged 160
-# 出す直前に止まった（控えはあるが、ログに行が無い）ときは、再開後に出す
+# 送達を記録する前に止まり、共有のログには別の出力元の同じ行だけがある
 fx <<'PY'
-pr(162, [], at="2026-12-25T03:10:00Z")
-pr(163, [], at="2026-12-25T03:11:00Z")
+pr(162, [], at="2026-12-25T08:10:00Z")
+pr(163, [], at="2026-12-25T08:11:00Z")
 PY
 MOCK_KILL=163 run_cycles 1
-sed -i '/ PR #162 /d' "$ROOT/out.log"
+own="$(line 162)"
+undo 162
+sed -i '/ PR #162 /d' "$ROOT/out.log"; echo "$own" >> "$ROOT/out.log"
 run_cycles 1
-want 162 unverified "$T" no-qa "a line that never reached the log is printed after the restart"
+check "the same text in the shared log is not a delivery" eq "$(line 162 | command grep -c .)" 2
+sed -i '0,/ PR #162 /{/ PR #162 /d}' "$ROOT/out.log"
+
+# 状態の保存が途中で止まった後の再開。延期中の PR と、止まっている間のマージを判定する
+fx <<'PY'
+pr(190, [], at="2026-12-25T08:20:00Z")
+PY
+MOCK_FAIL=pull run_cycles 1
+check "#190 is deferred" unjudged 190
+fx <<'PY'
+pr(191, [], at="2026-12-25T08:30:00Z")
+PY
+D="${STATE%/*}"
+for f in "$D/state.json" "$D/merge-watch.json.tmp"; do printf '{"threads": {"a' > "$f"; done
+run_cycles 1
+want 190 unverified "$T" no-qa "deferred merge is judged after a torn save"
+want 191 unverified "$T" no-qa "merge during the stop is judged after a torn save"
+# 記録そのものが読めないときは、基準化も上書きもせずに知らせる
+fx <<'PY'
+pr(192, [], at="2026-12-25T08:40:00Z")
+PY
+cp "$STATE" "$ROOT/saved"
+for torn in '{"since": "2026' '{"since": null, "done": {}}'; do
+  printf '%s' "$torn" > "$STATE"
+  PELWAY_WATCH_HEARTBEAT_SECS=0 run_cycles 1
+  check "unreadable record is left as it is: $torn" eq "$(cat "$STATE")" "$torn"
+done
+check "unreadable record is reported" eq "$(grep -c '^WATCHER merge-watch-unreadable ' "$ROOT/out.log")" 2
+cp "$ROOT/saved" "$STATE"
+run_cycles 1
+want 192 unverified "$T" no-qa "merge is judged after the record is restored"
 check "no line is printed twice" eq "$(merges | sort | uniq -d)" ""
 check "no traceback" eq "$(grep -c Traceback "$ROOT/out.log")" 0
 

@@ -142,8 +142,9 @@ while true; do
   # （python 側で取得失敗と扱い、前回の処理済み ID を保つ）。
   scripts/agent-gh dev api "/repos/hatai/Pelway/issues/events?per_page=100" > "$D/label-events.json" 2>/dev/null || rm -f "$D/label-events.json"
   python3 -I - "$D" "$P" "$IL" "$PL" "$C" "$trc" "$T3_BIN" <<'PY'
-import hashlib, json, sys, time, os, re, secrets, stat, subprocess, tomllib
+import json, sys, time, os, re, secrets, stat, subprocess, tomllib
 from datetime import datetime, timedelta
+from fnmatch import fnmatchcase
 d = sys.argv[1]; sp = os.path.join(d, "state.json")
 # スレッド名の形式（skill command-team の「スレッド名」）。指揮役が作ったスレッドだけを見る。
 TITLE = [re.compile(r"^\[実装\] #\d+ \S"), re.compile(r"^\[レビュー\] PR #\d+ \S"), re.compile(r"^\[(?!実装\]|レビュー\])[^\]\s]+\] \S")]
@@ -153,7 +154,6 @@ except Exception: prev = None
 cur = {"threads": {}, "prs": {}, "since": {} if prev is None else prev.get("since", {}),
        "badtitle": [] if prev is None else prev.get("badtitle", []),
        "label_seen": [] if prev is None else prev.get("label_seen", []),
-       "merge_watch": None if prev is None else prev.get("merge_watch"),
        "due_warned": {} if prev is None else prev.get("due_warned", {}),
        "stall_notified": {} if prev is None else prev.get("stall_notified", {}),
        "decision_warned": {} if prev is None else prev.get("decision_warned", {}),
@@ -637,11 +637,23 @@ if thread_err is None:
 # マージの照合（Issue #1350）: main へのマージごとに、マージされた head の QA の合格と承認がマージ時刻までにそろっていたかを
 # 確かめ、確かめられないものを MERGE の行で 1 回だけ出す。数え方は skill command-team の「マージ」の「マージ後の照合」に合わせる
 # （時刻が同じ秒でどちらが先か分からない記録と、編集された記録は、条件を満たした証拠に数えない）。
-# merge_watch は {"since": 見る範囲の始まり, "done": {PR 番号: マージ時刻}}。初回と記録の無い旧状態からの更新は基準化だけ行う。
+# 記録は state.json と別の merge-watch.json に {"since": 見る範囲の始まり, "done": {PR 番号: マージ時刻}} で持つ。基準化だけで終えるのは、このファイルが無い初回だけ。
 # since は、一覧を抜けなく読めた回にだけ、最新のマージの MERGE_OVERLAP 前まで進める（一覧に遅れて載る PR も拾えるように残す）。
 # 取得に失敗した PR は done に入れず、since にも追い越させず、次の巡回で判定し直す。
 MERGE_OVERLAP = timedelta(hours=1)
-TIER_SCRIPT = ".agents/skills/review-pr/high-risk-triggers"
+# 軽の段階の判定。main や checkout のスクリプトは、関門を通らずに入った版かもしれないので実行せず、規則をここに固定する。
+# TIER_BLOB は写し元の high-risk-triggers の blob。main の版がこれと違う間は、QA を省けると認めない（写し元を変えるときは、規則と一緒に直す）
+TIER_SCRIPT, TIER_BLOB = ".agents/skills/review-pr/high-risk-triggers", "560e81b5552976045bdfa175d8c4358ce4aaeb6b"
+TIER_LIGHT = "*.md docs/*.png docs/*.jpg docs/*.svg docs/*.log docs/*.txt scripts/tests/*-docs.test.sh".split()
+TIER_NOT_LIGHT = """"* .agents/skills/command-team/* .agents/skills/implement-issue/* .agents/skills/review-pr/* .agents/skills/security-review/*
+.agents/skills/pr-watch/* .agents/skills/coordinate-review/* docs/superpowers/specs/agent-team.md docs/agents/qa-checklist.md
+docs/agents/grokbot-runbook.md docs/agents/command-team-details.md docs/agents/implement-issue-details.md docs/agents/invariants.md
+docs/agents/review/* .github/* .trunk/* scripts/agent-gh* scripts/pr-size.sh scripts/egress-* agent-team.policy.toml docs/agents/decisions.md
+scripts/tests/agent-gh* scripts/tests/agent-sandbox* scripts/tests/egress-* scripts/tests/pr-size.test.sh AGENTS.md */AGENTS.md
+CLAUDE.md */CLAUDE.md .claude/* .codex/* .devin/* .cursor/* .mcp.json crates/pelway-auth/* crates/pelway-at-rest/*
+crates/pelway-audit-checkpoint/* crates/pelway-db/* crates/pelway-gateway/* scripts/agent-sandbox/*
+client/apps/desktop/src/main/security.ts client/apps/desktop/src/preload/* fnox.toml deny.toml""".split()
+def light(p): return any(fnmatchcase(p, g) for g in TIER_LIGHT) and not any(fnmatchcase(p, g) for g in TIER_NOT_LIGHT)
 def need(v):  # 取得の失敗（None）は、その PR の判定を次の巡回に延ばす
     if v is None: raise LookupError("fetch failed")
     return v
@@ -659,10 +671,14 @@ def gql_pages(body, *path):  # body の AFTER を続きの位置に替えなが�
 def by_bot(x, login): return (x.get("user") or {}).get("login") == login and x["user"].get("type") == "Bot"
 def lines(x): return re.split(r"\r?\n", x.get("body") or "")  # 本文の行。U+2028 などでは分けない（表示名に入ると、行の途中を行とみなすため）
 def unedited(xs):  # REST の時刻に出ない同じ秒の編集も、GraphQL の lastEditedAt で除く
-    if not xs: return []
-    got = need(gql(f"nodes(ids: {json.dumps([x['node_id'] for x in xs[:100]])}) {{ id ... on IssueComment {{ lastEditedAt }} ... on PullRequestReview {{ lastEditedAt }} }}"))
-    clean = {n["id"] for n in got["nodes"] if n and "lastEditedAt" in n and n["lastEditedAt"] is None}
-    return [x for x in xs if x["node_id"] in clean]
+    at = {}
+    for i in range(0, len(xs), 100):
+        ids = json.dumps([x["node_id"] for x in xs[i:i + 100]])
+        got = need(gql(f"nodes(ids: {ids}) {{ id ... on IssueComment {{ lastEditedAt }} ... on PullRequestReview {{ lastEditedAt }} }}"))
+        at.update((n["id"], n["lastEditedAt"]) for n in got["nodes"] if n and "lastEditedAt" in n)
+    # 応答から欠けたものは、編集されたとも未編集とも分からない。取得の失敗として判定を延ばす
+    if any(x["node_id"] not in at for x in xs): raise LookupError("lastEditedAt missing")
+    return [x for x in xs if at[x["node_id"]] is None]
 def qa_passed(comments, head, merged):  # docs/agents/qa-checklist.md の「合格として数えるもの」
     def ok(c):
         ls = lines(c)
@@ -722,13 +738,6 @@ def invalid_cleared(n, comments, reviews, gone, vs, head, merged):
                 if state != "UNKNOWN" and sure and iso(q["created_at"]) <= t < merged and last.startswith(f"Reviewer: agent={agent} ") and last.endswith(f" run={q['id']}"): return True
         return False
     return all(map(rerun, again))
-def tier_script():  # 判定器の中身。手元の版が GitHub の main の版と同じと確かめられなければ None
-    # main の中身を取って走らせることはしない（関門を通らずに main へ入ったコードを、人が気づく前にホストで動かさないため）
-    main = need(gh_json("api", f"/repos/hatai/Pelway/contents/{TIER_SCRIPT}?ref=main"))["sha"]
-    try:
-        with open(TIER_SCRIPT, "rb") as f: b = f.read()
-    except OSError: return None
-    return b.decode() if hashlib.sha1(b"blob %d\0" % len(b) + b).hexdigest() == main else None
 def qa_waived(n, pr, comments, reviews, gone, vs, head, merged):  # QA を省ける軽の PR（skill command-team の「変更の段階」）。確かめられなければ False
     author = (pr.get("user") or {}).get("login")
     if author != "pelway-dev[bot]" and author not in DEPENDENCY_BOT_LOGINS: return False  # fleet 外の作成者
@@ -738,15 +747,10 @@ def qa_waived(n, pr, comments, reviews, gone, vs, head, merged):  # QA を省け
     if not invalid_cleared(n, comments, reviews, gone, vs, head, merged): return False
     files = need(all_pages(f"/repos/hatai/Pelway/pulls/{n}/files?per_page=100"))
     paths = [p for f in files for p in (f["filename"], f.get("previous_filename")) if p]
-    # 一覧の打ち切り、行に分かれる名前、判定器自身を変える PR は確かめられない
-    if len(files) != pr.get("changed_files") or any(not p.isprintable() or p.startswith(TIER_SCRIPT) for p in paths): return False
-    script = tier_script()
-    if script is None: return False
-    try:
-        r = subprocess.run(["bash", "-c", script, TIER_SCRIPT, "--tier"], input="\n".join(paths) + "\n", stdout=subprocess.PIPE,
-                           stderr=subprocess.DEVNULL, text=True, timeout=60)
-    except (OSError, subprocess.TimeoutExpired): return False
-    return r.returncode == 0 and r.stdout.strip() == "tier=light" and len(unedited(approvals)) == len(approvals)
+    # 一覧の打ち切りと、行に分かれる名前は確かめられない
+    if not paths or len(files) != pr.get("changed_files") or not all(p.isprintable() and light(p) for p in paths): return False
+    if need(gh_json("api", f"/repos/hatai/Pelway/contents/{TIER_SCRIPT}?ref=main"))["sha"] != TIER_BLOB: return False
+    return len(unedited(approvals)) == len(approvals)
 def submitter(comments):  # Trunk に投入した人の login。読み取れない・trunk-io と hatai 以外が編集した・履歴を全件読めないときは None
     # 表示名は投入者が決められるので、行の全体を当てて最後の (`@login`) だけを読む
     row = re.compile(r"Submitted by .*\(`@([^`\s]+)`\) at [\d-]+ [\d:]+ UTC\.(?: Merged at [\d-]+ [\d:]+ UTC\.)?")
@@ -774,54 +778,49 @@ def merge_line(n):  # 出す行。条件がそろっていたマージは None�
     by = (pr.get("merged_by") or {}).get("login") or "unknown"
     admin = by == "hatai" or by == "trunk-io[bot]" and submitter(comments) == "hatai"
     return f"MERGE {'admin' if admin else 'unverified'} PR #{n} head={head} by={by} reason={','.join(why)}"
-# 出す行の控え（PR 番号 → 行と、出す前のログの長さ）。出す前に書き、状態を保存する前に止まった次の起動で、行がログに載ったかを確かめる
-MP = os.path.join(d, "merge-lines.json")
-def printed(e):  # 控えの行が標準出力の先（watch.log）に載っているか。通常ファイルでなければ確かめられないので、載っていないとみなす
-    st = os.fstat(1)
-    if not stat.S_ISREG(st.st_mode): return False
-    with open("/proc/self/fd/1", "rb") as f:
-        f.seek(e["at"] if e["at"] <= st.st_size else 0)  # 短くなったログは先頭から見る
-        return e["line"].encode() in f.read().split(b"\n")
-def merged_page():  # マージ済みの PR の一覧（更新の新しい順）のページを順に返す
-    return gql_pages('repository(owner: "hatai", name: "Pelway") { pullRequests(states: MERGED, baseRefName: "main", first: 50AFTER, '
-                     "orderBy: {field: UPDATED_AT, direction: DESC}) { pageInfo { hasNextPage endCursor } nodes { number mergedAt updatedAt } } }",
-                     "repository", "pullRequests")
-def check_merges():
-    mw = cur["merge_watch"]
-    since = iso(mw["since"]) if mw else None
+def merged_pages(since):  # マージ済みの PR の一覧（更新の新しい順）を、since より前の更新に届くページまで読む（since が None なら 1 ページ）
     pages = []
-    for conn in merged_page():
+    for conn in gql_pages('repository(owner: "hatai", name: "Pelway") { pullRequests(states: MERGED, baseRefName: "main", first: 50AFTER, '
+                          "orderBy: {field: UPDATED_AT, direction: DESC}) { pageInfo { hasNextPage endCursor } nodes { number mergedAt updatedAt } } }",
+                          "repository", "pullRequests"):
         pages.append(conn["nodes"])
         if since is None or not conn["nodes"] or iso(conn["nodes"][-1]["updatedAt"]) < since: break
+    return pages
+MP = os.path.join(d, "merge-watch.json")
+def save_merges(since, done):  # 途中で止まっても壊れた記録を残さないよう、置き換えで保存する
+    with open(MP + ".tmp", "w") as f: json.dump({"since": since, "done": done}, f)
+    os.replace(MP + ".tmp", MP)
+def check_merges():
+    try:
+        with open(MP) as f: mw = json.load(f)
+        since, done = need(iso(mw["since"])), dict(mw["done"])
+    except FileNotFoundError: since = None
+    except Exception as e:  # 基準化すると未判定のマージを黙って捨てるので、記録に触らず、直るまで HEARTBEAT の回ごとに知らせる
+        if hb: print(f"WATCHER merge-watch-unreadable path={MP} exc={type(e).__name__}", flush=True)
+        return
+    pages = merged_pages(since)
     if since is None:  # 更新時刻はマージ時刻より前にならないので、先頭の更新時刻までのマージはすべて過去のもの
         start = pages[0][0]["updatedAt"] if pages[0] else "1970-01-01T00:00:00Z"
-        cur["merge_watch"] = {"since": start, "done": {str(x["number"]): x["mergedAt"] for x in pages[0] if iso(x["mergedAt"]) >= iso(start)}}
-        return
-    # 読んでいる間に更新された PR は先頭へ移り、まだ読んでいないページから抜ける。先頭のページが変わっていなければ、抜けは無い
-    whole = True
+        return save_merges(start, {str(x["number"]): x["mergedAt"] for x in pages[0] if iso(x["mergedAt"]) >= iso(start)})
+    # 複数のページを読む間に並びが動くと、どのページにも載らない PR が出る。全ページを読み直して同じだったときだけ、抜けが無いとみなす
+    again = pages
     if len(pages) > 1:
-        try: pages.append(next(merged_page())["nodes"]); whole = pages[-1] == pages[0]
-        except LookupError: whole = False
-    rows = {str(x["number"]): x["mergedAt"] for p in pages for x in p}
-    done, waiting = dict(mw["done"]), []
-    try:
-        with open(MP) as f: said = {n: e for n, e in json.load(f).items() if n not in done}
-    except (OSError, ValueError): said = {}
+        try: again = merged_pages(since)
+        except LookupError: again = []
+    rows, waiting = {str(x["number"]): x["mergedAt"] for p in pages + again for x in p}, []
     for n, at in sorted(rows.items(), key=lambda r: iso(r[1])):
         if n in done or iso(at) < since: continue
-        try:
-            line = None if n in said and printed(said[n]) else merge_line(n)
-            if line:
-                said[n] = {"line": line, "at": os.fstat(1).st_size}
-                with open(MP + ".tmp", "w") as f: json.dump(said, f)
-                os.replace(MP + ".tmp", MP)
+        try: line = merge_line(n)
         except Exception: waiting.append(iso(at)); continue  # 取得の失敗と読めない応答。次の巡回で判定し直す
-        if line: print(line, flush=True)
+        # 送達は、見張りだけが書くこの記録で 1 件ずつ確かめる（watch.log にはほかの出力も混じる）。出した直後、保存の前に止まったときは、
+        # 知らせを失わないよう次の起動で出し直す。保存できない間に毎回出し直さないよう、出す前にも保存できることを確かめる
+        if line: save_merges(mw["since"], done); print(line, flush=True)
         done[n] = at
-    if rows and whole: since = max(since, min([max(map(iso, rows.values())) - MERGE_OVERLAP, *waiting]))
-    cur["merge_watch"] = {"since": since.isoformat(), "done": {n: at for n, at in done.items() if iso(at) >= since}}
+        save_merges(mw["since"], done)
+    if rows and again == pages: since = max(since, min([max(map(iso, rows.values())) - MERGE_OVERLAP, *waiting]))
+    save_merges(since.isoformat(), {n: at for n, at in done.items() if iso(at) >= since})
 try: check_merges()
-except Exception: pass  # 一覧の取得の失敗。記録を変えず、次の巡回でやり直す
+except Exception: pass  # 一覧の取得か保存の失敗。次の巡回でやり直す
 # 読み取りに失敗して空になったときは、前回の状態を残す（全スレッドを「新規」と誤報しない）。
 if prev is not None and not threads: cur["threads"] = prev["threads"]
 if prev is not None and not prs: cur["prs"] = prev["prs"]
