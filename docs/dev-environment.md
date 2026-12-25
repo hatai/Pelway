@@ -401,7 +401,7 @@ rm -f ~/.config/pelway-agent-notify/age.txt
 | 4 | T3 の動いているプロセス | T3 を再起動する。動いているプロセスは古い設定のまま動き続ける |
 | 5 | `~/.local/bin/devin-impl`・`~/.config/devin-impl/` | 消す |
 | 6 | `~/.codex-review`・`~/.codex-review-home`・`~/.claude-review`・`~/.claude-review-home`・`~/.config/devin-review`・`~/.config/devin-review-root`・`~/.local/bin/devin-review` | 消す。`~/.codex-review/auth.json` と `~/.config/devin-review-root/` の中には普段の設定へのシンボリックリンクがあることがあるので、リンク先は消さない |
-| 7 | `~/.config/pelway-agent/`・`~/.config/pelway-agent-review/`・`~/.config/pelway-agent-qa/` | 見張り（`scripts/conductor-watch.sh`）を動かしている PC では、普通の `gh` を使う版で起動し直してから消す。中身は GitHub App の秘密鍵である |
+| 7 | `~/.config/pelway-agent/`・`~/.config/pelway-agent-review/`・`~/.config/pelway-agent-qa/` | 見張り（`scripts/conductor-watch.sh`）を動かしている PC では、main を取り込み、`systemctl --user restart pelway-conductor-watch.service` で起動し直してから消す。`scripts/conductor-watch-ensure.sh` は、動いている見張りを古い版でも残すので、起動し直しには使えない。中身は GitHub App の秘密鍵である |
 
 次は、まだ消さない。
 
