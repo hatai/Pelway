@@ -16,7 +16,8 @@
 #   roles            この担当が担う役割（implement・investigate・review の部分集合。役割可否の正本）
 #   review_instance  review を担うときの T3 provider インスタンス名（隔離の前提。必須）
 #   effort_option    effort を渡す option の名前
-#   assign_label     割り当て時に Issue に付けるラベル（付けないときは空文字）
+#   assign_label     割り当て時に Issue に付けるラベル（付けないときは空文字）。見張りはこのラベルで枠の使用数を
+#                    担当ごとに分ける。implement・investigate を担う担当で空文字にできるのは 1 つだけ
 
 [agents.opencode]
 roles = ["implement", "investigate"]
@@ -36,10 +37,10 @@ effort_option = "reasoningEffort"
 assign_label = ""
 
 [agents.claude]
-roles = ["review"]
+roles = ["implement", "investigate", "review"]
 review_instance = "claude_review"
 effort_option = "effort"
-assign_label = ""
+assign_label = "agent:claude"
 
 # ── 優先順位の条件名（全開発者で共有）────────────────────────────────
 # 各役割で agent-team.toml が指定できる条件名の許可リスト。

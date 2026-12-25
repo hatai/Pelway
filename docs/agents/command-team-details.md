@@ -355,7 +355,7 @@ fleet 外の作成者の PR でレビューを頼むとき（1 回目と 2 回�
 
 ### 調査の担当と effort
 
-- 担当は `agent-team.toml` の `[developers.<login>.priority.investigate]`（開発者ごとの表の調査の優先順位。`agent-team.policy.toml` と合成した結果）。実装スレッドと合算した同時枠（上限は `[developers.<login>.slots]`。同じく合成結果）で数える。数え方は正本（`docs/superpowers/specs/agent-team.md` の「制約」）どおり: open な Issue の `agent:working` のうち、実際の停止を確認できないものの数（作業状態の印が停止中・再開処理中・再開待ちのものも、runbook の「枠の数え方」の手順で停止を確認できるものだけを除く。起動結果の照合が残るもの・一覧に同じ Issue の実装スレッドが無いものなど、停止を確認できないものは使用中として数える。補助記録は実装エージェントにも書き込めるため印だけでは除かない）と、Issue を持たない入口B の調査の稼働中スレッドの数（巡回記録の割り当て表から数える）の合計。担当ごとの内訳は Issue の `agent:devin` ラベルの有無で判定する
+- 担当は `agent-team.toml` の `[developers.<login>.priority.investigate]`（開発者ごとの表の調査の優先順位。`agent-team.policy.toml` と合成した結果）。実装スレッドと合算した同時枠（上限は `[developers.<login>.slots]`。同じく合成結果）で数える。数え方は正本（`docs/superpowers/specs/agent-team.md` の「制約」）どおり: open な Issue の `agent:working` のうち、実際の停止を確認できないものの数（作業状態の印が停止中・再開処理中・再開待ちのものも、runbook の「枠の数え方」の手順で停止を確認できるものだけを除く。起動結果の照合が残るもの・一覧に同じ Issue の実装スレッドが無いものなど、停止を確認できないものは使用中として数える。補助記録は実装エージェントにも書き込めるため印だけでは除かない）と、Issue を持たない入口B の調査の稼働中スレッドの数（巡回記録の割り当て表から数える）の合計。担当ごとの内訳は Issue の割り当てラベル（`agent-team.policy.toml` の `assign_label`。`agent:devin`・`agent:claude`）で判定する
 - 枠が満杯のときは指揮役が優先度を判断する。原則として、本番インシデントの調査をほかの実装や調査より先に置く
 - effort は、調査は読み取り中心のため既定。対象が広い（複数のクレートやサブシステムにまたがる等）場合は 1 段上げる
 - 割り当ての記録の表には、役割 investigate で書く。調査の行には、表の列に加えて調査スレッドの `thread_id`・作業ブランチ・報告 PR の番号（起動時は `none`。下の「調査の引き渡し」で書く）を書く（起動時の書き方は runbook の「4. 仕事の始め方」の「調査を始める」。報告 PR を引き継いで立てたスレッドの行は、起動時に報告 PR の番号を書く。書き方は同じ節の「既存の PR ブランチを引き継ぐ」）
@@ -417,7 +417,7 @@ hatai の指摘の伝達:
 
 読む条件: 改善ループを回すとき（材料を集めて共有層を直す、変更の効果を測る、関係する文書を棚卸しする）と、棚卸し担当が作業ログの定期キュレーションを行うとき。skill `command-team` の手順 4 から参照される。止まる条件と禁止は skill `command-team` の手順 4 にも同じ文言で残してある。
 
-改善の対象は、指揮役のセッションだけでなく、実装担当（opencode＋GLM、Devin CLI＋SWE-2）とレビュー担当（Codex、Devin CLI、Claude）の両側。
+改善の対象は、指揮役のセッションだけでなく、実装担当（opencode＋GLM、Devin CLI＋SWE-2、Claude）とレビュー担当（Codex、Devin CLI、Claude）の両側。
 
 ### 材料を集める
 

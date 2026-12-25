@@ -585,6 +585,27 @@ check "13n: custom assign_label counted to devin" has "$ROOT/out.log" '^SLOTS de
 check "13n: unlabeled issue counted to opencode" has "$ROOT/out.log" '^SLOTS opencode 1/3$'
 write_toml
 
+# --- 13o. 実装と調査も担う Claude の Issue を、割り当てラベルで opencode と分けて数える ---
+python3 -I - "$ROOT/repo/agent-team.policy.toml" "$ROOT/repo/agent-team.toml" <<'PY'
+import re, sys
+policy, config = sys.argv[1:]
+def edit(path, pattern, repl):
+    with open(path, encoding="utf-8") as f: text = f.read()
+    text, n = re.subn(pattern, repl, text, flags=re.S)
+    assert n == 1, (path, pattern, n)
+    with open(path, "w", encoding="utf-8") as f: f.write(text)
+edit(policy, r'(\[agents\.claude\]\nroles = )\["review"\](.*?assign_label = )""', r'\1["implement", "investigate", "review"]\2"agent:claude"')
+edit(config, r'\[agents\.claude\]\n', '[agents.claude]\ninstance = { implement = "claudeAgent", investigate = "claudeAgent" }\n')
+edit(config, r'(\nuse = \["opencode", "devin", "codex")\]', r'\1, "claude"]')
+edit(config, r'(\[developers\.hatai\.slots\]\n)', r'\1claude = 3\n')
+edit(config, r'(\[developers\.hatai\.review_limits\]\n)', r'\1claude = 1\n')
+PY
+mock_issues "$(jarr "$(iss 11 OPEN agent:working)" "$(iss 12 OPEN agent:working agent:claude)" "$(iss 13 OPEN agent:working agent:claude)")"
+run_cycles 1
+check "13o: labeled issues counted to claude" has "$ROOT/out.log" '^SLOTS claude 2/3$'
+check "13o: claude issues not counted to opencode" has "$ROOT/out.log" '^SLOTS opencode 1/3$'
+write_toml
+
 # --- 14. 見張りは GitHub に書き込まない（一覧の読み取りのほかに gh を呼ばない） ---
 if grep -vE "^(issue list |pr list |api user$|api /repos/hatai/Pelway/issues/events)" "$MOCK/gh-calls.log" | grep -q .; then
   printf 'FAIL %s\n' "no non-read gh calls"
