@@ -735,6 +735,8 @@ agents の表示（busy・working）はセッションの内側の値で、実�
 
 書き込みは、変える項目だけの merge patch を `scripts/patrol-state-update --items --writer-thread <スレッド ID>` に渡す。ファイルの直接の置き換えはしない（ロックと持ち主の照合が働かず、交代した前の指揮役の書き込みで巻き戻るため）。書けない鍵は拒否され、理由と直し方が標準エラーに出る。巡回やラウンドごとの経緯は作業ログに書き、`waiting_on`・`waiting_since`・`next_owner`・`next_check_at` は `subjects` にだけ書く（2 か所に置くと食い違うため）。既にある対象外の鍵は `null` で消せる。
 
+配列（`implement_thread`・`resolved_ids`・`status_log`）は併合されず丸ごと置き換わるので、今の要素を読み、残すものも含めた全体を渡す。オブジェクト（`work_state`・`rollback`）は併合され、書かなかった項目が残るので、新しい印に替えるときは、配列形式の patch で先に `null` にしてから新しい値を書く。
+
 書き込む回に `patrol-items.json` が無い・読めないときは、その書き込みは適用されない。先に下の移行（初回と積極的に確かめられるとき）か復旧の作り直しを行ってから書く（いきなり作り直すと公開の記録が残らず、旧置き場の `items` も消えない。どちらの手順も公開の前に巡回記録に残す）。
 
 移行・復旧の手順（初回切り替えと `patrol-items.json` 欠損時の作り直し）は [conductor-watch-reference.md](grokbot/conductor-watch-reference.md) の「`items` の旧置き場からの移行と復旧」。
@@ -778,7 +780,7 @@ Grok Bot が動かない（レート制限、障害）とき、人間が別の�
 
 1. GitHub の実状態を確認する（`agent:working`・`needs-human` の Issue、Draft・レビュー待ち・マージ待ちの PR、Issue のコメントに残った判断）。各 PR の head・approve・QA の合格の sha は、前の指揮役の記録や報告に頼らず、PR ごとに skill `pr-watch` の `pr-digest` の `shas` 行を読んで確かめる（skill `command-team` の「手当て・引き継ぎの前の確認」の「状態を前提にした指示」が指示の前提に書き写すのと同じ行）
 2. `patrol-state.json` と `patrol-items.json`（ともに共有 git dir 内の `pelway/`。`git rev-parse --path-format=absolute --git-common-dir` で場所を解決する）を読み、`subjects` の対象ごとの「誰待ちか・待ち始めた時刻・次の担当・次回確認時刻」と、`items` の作業状態（主 PR、作業状態の印、前回ステータスなど）を把握する
-3. 記録と GitHub の実状態を突き合わせ、食い違う項目を GitHub を正として直す（`subjects` の食い違いは巡回スクリプトの次の巡回でも直るが、`items` の食い違い・欠落は巡回スクリプトが `patrol-items.json` を書き換えないため指揮役が直す―欠落を直して公開するときは「10. 巡回状態の補助記録」の決まりと同じく、公開の前に巡回記録に残して結果を追記する）
+3. 先に `patrol-state.json` への書き込みに `--claim-conductor` を付けて、持ち主を自分にする（済むまで `items` の書き込みは拒否される。`--items` には付けられない）。続いて記録と GitHub の実状態を突き合わせ、食い違う項目を GitHub を正として直す（`subjects` の食い違いは巡回スクリプトの次の巡回でも直るが、`items` の食い違い・欠落は巡回スクリプトが `patrol-items.json` を書き換えないため指揮役が直す―欠落を直して公開するときは「10. 巡回状態の補助記録」の決まりと同じく、公開の前に巡回記録に残して結果を追記する）
 4. `waiting_on` が `conductor` の対象（前指揮役の判断待ち）を引き継ぎ、判断を進めるか人間に確認する
 
 引き継ぎの完了条件:
