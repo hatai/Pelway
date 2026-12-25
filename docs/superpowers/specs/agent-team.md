@@ -79,7 +79,7 @@ GitHub の操作は、人もエージェントも、その環境でログイン�
 - GLM は終日使う。時間帯による使用制限はない。Devin CLI のセッションに時間帯・時間量の上限はない
 - Devin CLI のスレッドは `mode` を `smart` までに限って立てる（`bypass` は使わない）
 - 実装の振り分け: 条件（定型・小規模、通常、曖昧で長い調査・デバッグ系、「Devin CLI のハーネスごと任せる」チケット。判定と effort は skill `command-team` に置く）ごとの担当の優先順位は、`agent-team.toml` の `[developers.<login>.priority.implement]`（開発者ごとの表）が正本。担当の登録情報（T3 の provider インスタンス名・モデル・effort の option と段）は `[agents.<id>]` に置く
-- 割り当てた Issue には、担当の割り当てラベル（`agent-team.policy.toml` の `assign_label`。Devin CLI は `agent:devin`、Claude は `agent:claude`、GLM は無し）を付け、GitHub 上で担当が見えるようにする（`agent:working` と同じタイミングで付け外し。一覧は `docs/agents/triage-labels.md`）
+- 割り当てた Issue には、担当の割り当てラベル（`agent-team.policy.toml` の `assign_label`。Devin CLI は `agent:devin`、Claude は `agent:claude`、GLM は無し）を付け、GitHub 上で担当が見えるようにする（`agent:working` と同じタイミングで付け外し。閉じた Issue に残ったものは、割り当て直すときに指揮役が外す。一覧は `docs/agents/triage-labels.md`）
 - SWE-2 は Devin CLI のプランの無料枠で使う。プランの無料モードの同時セッション上限（現在 2 本）は Devin Cloud のセッションの制限で、Devin CLI 経由のスレッドには適用されない。無料枠を超える利用が必要になったら、有料枠の追加か上限の見直しを改善ループで判断する
 - Issue の書き方（タイトル、本文の見出し、受け入れ条件、分割、`ready-for-agent` の前のゲート、差し戻されたときの直し方）は skill `write-issue` に置く。`.github/ISSUE_TEMPLATE/agent-task.yml` はその写しで、空の Issue は作れない（`blank_issues_enabled: false`）
 - 指揮役が渡すプロンプトは Issue 番号と使う skill 名だけにする。作業ルールは AGENTS.md と skill に置く。例外として、スレッドを立てる指示には担当・モデル・effortを示す定型の割り当ての行を入れ、実装担当は PR 本文に `Implementer:`、レビュー担当はレビュー本文に `Reviewer:` の定型の行で写す（書式は skill `command-team`）
@@ -183,7 +183,7 @@ GitHub の操作は、人もエージェントも、その環境でログイン�
 - レビュー担当は、この PR が変えた実装と合わなくなった文書を見つけたら、自分で直して PR のブランチに push し、直した箇所をレビューのコメントに書く。この修正はレビューの回数に数えず、見直しのレビューも要らない。push してよいのは文書の文章だけである。修正は、PR のブランチを手元に取り出さず、GitHub の API（`gh api --method PUT repos/<owner>/<repo>/contents/<パス>` に `message`・base64 にした `content`・`branch`・元のファイルの `sha` を渡す。`sha` は同じパスを `?ref=<ブランチ>` 付きで読んだ応答から取る）か GitHub の画面の編集でコミットする。手元に取り出してコミットや push をすると、Git フックが PR の版の `mise.toml` と `hk.pkl` を読み、PR のコードを実行しうるためである。この方法を使えないときは、直さずに通常の指摘にする。文書と実装のどちらが正しいか決められないとき、`AGENTS.md` の決まりか受け入れ条件が変わるとき、ブランチに push できないときは、直さずに通常の指摘にする。この PR と関係の無いずれは「別の Issue」にする
 - レビュー担当は PR のコードを実行しない。verify と pr-size は PR のチェック（CI）の結果で判断する
 - fork の PR は、書き込み権限のある人が読んで認めるまでレビュー担当に渡さない
-- Devin CLI が実装した PR には Devin CLI のレビューを付けない。同じモデル系列が自分の出力を採点する偏りを避ける
+- 実装した担当と同じ担当のレビューを付けない（Devin CLI と Claude は実装とレビューの両方を担う）。同じモデル系列が自分の出力を採点する偏りを避ける
 - 指揮役はレビューを兼ねない。指揮役が作った PR もレビュー担当に回す
 - CI 上で動かす助言セキュリティレビューの起動の認可と実行の隔離は `docs/agents/ci-security-review.md` に定める
 

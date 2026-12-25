@@ -46,10 +46,10 @@ EOF
 
 ## Issue を手放す
 
-手放すとき（止まる、または作業をやめる）は、`agent:working` を外し、解放コメントを書く。Draft PR を出して終わりの報告（手順 10）をした後は手放さない。`agent:working` はマージの後に外す（手順 9 の「マージする」）。
+手放すとき（止まる、または作業をやめる）は、`agent:working` と割り当てラベル（`agent-team.policy.toml` の `assign_label`）を外し、解放コメントを書く。Draft PR を出して終わりの報告（手順 10）をした後は手放さない。`agent:working` はマージの後に外す（手順 9 の「マージする」）。
 
 ```bash
-gh issue edit <N> --remove-label agent:working
+gh issue edit <N> --remove-label agent:working --remove-label agent:devin --remove-label agent:claude
 gh issue comment <N> --body-file - <<'EOF'
 <!-- release branch=agent/<N>-<slug> -->
 手放しました: <担当>、<YYYY-MM-DD HH:MM> JST。理由: <止まる条件の 1 列目、またはやめた理由>

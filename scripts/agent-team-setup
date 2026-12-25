@@ -682,6 +682,22 @@ def reconcile_update_dev(dev_cfg, enabled, newly_added, policy_agents, pcond, tm
     }
 
 
+def fill_missing_limits(dev_cfg, policy_agents, tmpl_dev):
+    """共有ポリシーで担当の役割が増えたとき、更新の対象でない開発者の表に足りない上限だけを補う。"""
+    out = dict(dev_cfg)
+    use = dev_cfg.get("use") if isinstance(dev_cfg.get("use"), list) else []
+    for key, wants in (("slots", {"implement", "investigate"}), ("review_limits", {"review"})):
+        if not isinstance(dev_cfg.get(key), dict):
+            continue
+        limits = dict(dev_cfg[key])
+        t_limits = tmpl_dev.get(key) or {}
+        for n in use:
+            if n in policy_agents and n not in limits and wants & set(policy_agents[n]["roles"]):
+                limits[n] = t_limits[n] if type(t_limits.get(n)) is int and t_limits[n] >= 1 else 1
+        out[key] = limits
+    return out
+
+
 def main():
     opts = parse_args(ARGV)
     policy = load_toml_regular(opts["policy"], "共有ポリシー")
@@ -887,13 +903,13 @@ def main():
         }
         summary.append(f"{name}={','.join(models)}({src})")
 
-    # 他の開発者の表は保ち、target_login だけ更新する
+    # 他の開発者の表は、検証に要る上限の不足だけを補って保ち、target_login だけ更新する
     devs_cfg = {}
     for dev_name, d in old_devs.items():
         if dev_name == target_login:
             devs_cfg[dev_name] = reconcile_update_dev(d, enabled, newly_added, policy_agents, pcond, tmpl_dev_default)
         elif isinstance(d, dict):
-            devs_cfg[dev_name] = d
+            devs_cfg[dev_name] = fill_missing_limits(d, policy_agents, tmpl_dev_default)
 
     rendered = render_toml("update", policy_agents, agents_cfg, devs_cfg)
     validate_and_publish(rendered, opts["policy"], out_path, opts["dry_run"])

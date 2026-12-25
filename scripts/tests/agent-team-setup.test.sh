@@ -415,13 +415,29 @@ OUT19="$ROOT/out19.toml"
 BIN="$ROOT/bin-all"
 PATH="$BIN" bash "$SETUP" init --yes --login alice --policy "$POLICY" --template "$TMPL" --output "$OUT19" >/dev/null 2>&1
 sed -i -e '/^instance = .*claudeAgent/d' -e '/^claude = 3$/d' -e 's/"claude", "devin", "opencode"/"devin", "opencode"/' "$OUT19"
+cat >> "$OUT19" <<'EOF'
+
+[developers.bob]
+use = ["opencode", "codex", "claude"]
+[developers.bob.slots]
+opencode = 5
+[developers.bob.review_limits]
+codex = 4
+claude = 2
+[developers.bob.priority.implement]
+normal = ["opencode"]
+[developers.bob.priority.review]
+normal = ["codex"]
+EOF
 bash "$CFG" validate "$POLICY" "$OUT19" >/dev/null 2>"$ROOT/stderr19"; rc=$?
 check "19: config without claude instance fails validate" eq "$([ "$rc" -ne 0 ] && echo yes)" "yes"
 check "19: error names the missing instance" has "$ROOT/stderr19" "agents.claude.instance.implement"
-PATH="$BIN" bash "$SETUP" update --yes --policy "$POLICY" --template "$TMPL" --output "$OUT19" >/dev/null 2>&1; rc=$?
+PATH="$BIN" bash "$SETUP" update --yes --login alice --policy "$POLICY" --template "$TMPL" --output "$OUT19" >/dev/null 2>&1; rc=$?
 check "19: update exits 0" eq "$rc" "0"
 check "19: update fills instance and slot, keeps priority" \
   python3 -I -c "import tomllib,sys; d=tomllib.load(open(sys.argv[1],'rb')); dev=d['developers']['alice']; assert d['agents']['claude']['instance']=={'implement':'claudeAgent','investigate':'claudeAgent'} and dev['slots']['claude']==3 and dev['priority']['implement']['normal']==['devin','opencode'], d" "$OUT19"
+check "19: update fills only the missing slot of the other developer" \
+  python3 -I -c "import tomllib,sys; b=tomllib.load(open(sys.argv[1],'rb'))['developers']['bob']; assert b=={'use':['opencode','codex','claude'],'slots':{'opencode':5,'claude':3},'review_limits':{'codex':4,'claude':2},'priority':{'implement':{'normal':['opencode']},'review':{'normal':['codex']}}}, b" "$OUT19"
 
 if ((${#failures[@]})); then
   printf '\n%d failed\n' "${#failures[@]}"
