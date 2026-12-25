@@ -54,23 +54,11 @@ check spec_delegate docs/superpowers/specs/agent-team.md \
   '指摘とその分類を PR のコメントで残す' \
   '自分で直して PR のブランチに push し、直した箇所をレビューのコメントに書く'
 
-# details・QA 委託記録・dev-environment の基準アンカー
+# details の基準アンカー
 
 check implement_details docs/agents/implement-issue-details.md \
   '`<!-- ai-review`' \
   '`waiting-review`'
-
-check dev_env_mcp_anchors docs/dev-environment.md \
-  '## T3 設定で有効化した MCP サーバーの扱い' \
-  '| `checklane` |' \
-  '### Claude 組み込み読み取り専用 MCP ツールの扱い' \
-  '### MCP ツール呼び出し拒否の根拠' \
-  '`devin_20261213-163332_1473622.log`' \
-  'auto-decided Some(Deny) by cog'
-
-check qa_delegation_record docs/agents/qa-checklist.md \
-  '[qa-request] head: <40 桁の SHA> to: <担当>' \
-  'QA 委託スレッド'
 
 check agents_human_account AGENTS.md \
   'comment_on_issue' \

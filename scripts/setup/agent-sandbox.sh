@@ -32,5 +32,5 @@ cat <<EOF
     "acpRegistry_devin": {"config": {"commandPath": "$HOME/.local/bin/devin-impl"}}
   }
 
-確認手順は docs/dev-environment.md「実装担当の sandbox」を参照。
+この sandbox は使わない決まりになっている。片付け方は docs/dev-environment.md「使わなくなった設定と片付け方」を参照。
 EOF

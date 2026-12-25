@@ -298,9 +298,9 @@ findings() {
 #              DISMISSED は数えない。codex・claude・devin は常に出し、ほかの
 #              担当は Approve のあるものだけ出す。末尾行で担当を見分けられない Approve は
 #              unknown に出す（隠さないため）。
-# qa           docs/agents/qa-checklist.md「合格として数えるもの」の条件（作成者が pelway-qa[bot]
+# qa           廃止した QA 専用の名義の合格コメント（作成者が pelway-qa[bot]
 #              の Bot・投稿の後に編集されていない・1 行目が `QA: pass`・`sha:`・`run:` の行がある）
-#              を満たす最新のコメントの `sha:`。無ければ none。
+#              のうち最新のものの `sha:`。無ければ none。新しい PR では none になる。
 # sha と head の一致は読む側が確かめる。マージの条件（有効な Approve の定義）は skill
 # command-team の「マージ」が正本で、この行は指示の前提の照合に使う。
 # レビューとコメントの JSON は引数ではなく標準入力で渡す（コメントの多い PR では 1 つの引数の
