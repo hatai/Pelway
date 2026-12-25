@@ -35,12 +35,12 @@ with_gh="PATH=$TMP/bin:/usr/bin:/bin"
 # ログイン済みなら通る。gh の出力は表に出ない（出力の完全一致で確かめる）。
 for arg in '' collaborator; do
   check_case "present:$arg" 0 'env-check: ok' "$with_gh" FAKE_GH_RC=0 "$bash_bin" "$SCRIPT" ${arg:+"$arg"}
-  [[ "$(cat "$TMP/gh.log")" == 'auth status --hostname github.com' ]] ||
+  [[ "$(cat "$TMP/gh.log")" == 'auth status --active --hostname github.com' ]] ||
     failures+=("present:$arg: gh の呼び方が違う: $(cat "$TMP/gh.log")")
 done
 check_case not_logged_in 1 'missing: github.com へのログインを確かめられない（gh auth login を実行する）' \
   "$with_gh" FAKE_GH_RC=1 "$bash_bin" "$SCRIPT"
-check_case no_gh 1 'missing: gh が見つからない（mise install を実行する）' \
+check_case no_gh 1 'missing: gh が見つからない（https://cli.github.com の手順で入れる）' \
   PATH="$TMP/no-gh" "$bash_bin" "$SCRIPT"
 
 # 引数の誤りは終了コード 2 で、gh を呼ばない。

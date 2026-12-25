@@ -8,12 +8,11 @@ if [[ $# -eq 1 && ( $1 == -h || $1 == --help ) ]]; then usage; exit 0; fi
 if [[ $# -gt 1 || ( $# -eq 1 && $1 != collaborator ) ]]; then usage >&2; exit 2; fi
 
 if ! command -v gh >/dev/null 2>&1; then
-  echo 'missing: gh が見つからない（mise install を実行する）'
+  echo 'missing: gh が見つからない（https://cli.github.com の手順で入れる）'
   exit 1
 fi
-check=(gh auth status --hostname github.com)
-if command -v timeout >/dev/null 2>&1; then check=(timeout 10 "${check[@]}"); fi
-if ! "${check[@]}" </dev/null >/dev/null 2>&1; then
+# 時間で打ち切らない。gh がトークンを更新している途中で止めると、ログイン情報を失うことがある。
+if ! gh auth status --active --hostname github.com </dev/null >/dev/null 2>&1; then
   echo 'missing: github.com へのログインを確かめられない（gh auth login を実行する）'
   exit 1
 fi
