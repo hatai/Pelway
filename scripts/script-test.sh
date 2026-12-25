@@ -171,9 +171,21 @@ if ((${#tests[@]} == 0)); then
   exit 0
 fi
 
+# root は権限の無いファイルやディレクトリにも書けるため、「書けないとき」を確かめるテストが失敗する。
+# root で呼ばれたら（クラウドの作業環境など）、自分を uid 1000 に見せるユーザー名前空間の中で走らせる。
+# 作業ツリーの持ち主も root であることが前提。持ち主は同じ uid 1000 に見えるので、読み書きはそのままでき、chmod は効く。
+run=()
+if ((EUID == 0)); then
+  run=(unshare --user --map-user=1000 --map-group=1000 --)
+  if ! "${run[@]}" true 2>/dev/null; then
+    echo "script-test: ユーザー名前空間を作れないため root のまま実行します（権限を確かめるテストは失敗します）" >&2
+    run=()
+  fi
+fi
+
 if ((jobs > 1 && ${#tests[@]} > 1)); then
   bun_bin="$(resolve_bun)" || { echo "script-test: bun が見つかりません" >&2; exit 2; }
-  printf '%s\0' "${tests[@]}" | "$bun_bin" -e '
+  printf '%s\0' "${tests[@]}" | ${run[@]+"${run[@]}"} "$bun_bin" -e '
 const jobs = Number(Bun.argv[1]), note = Bun.argv[2] ?? "";
 const tests = (await new Response(Bun.stdin.stream()).text()).split("\0").filter(Boolean);
 const failed = new Set();
@@ -207,7 +219,7 @@ fi
 failures=()
 for t in "${tests[@]}"; do
   echo "=== $t ==="
-  if ! bash "$t"; then
+  if ! ${run[@]+"${run[@]}"} bash "$t"; then
     echo "FAIL $t" >&2
     failures+=("$t")
   fi

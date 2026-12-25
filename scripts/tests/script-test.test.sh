@@ -210,6 +210,26 @@ out="$(PELWAY_SCRIPT_TEST_JOBS=0 bash "$SCRIPT" "$TREE" 2>&1)"; rc=$?
 [[ "$rc" == 2 ]] || failures+=("bad_env_jobs: exit $rc, want 2")
 grep -qE '(aaa|zzz|skill|selftest|new)-ok' <<<"$out" && failures+=("bad_env_jobs: test ran")
 
+# root で呼ばれたら、テストは直列でも並列でも uid 1000 に見える名前空間の中で走る。名前空間を作れなければ
+# 警告を出して root のまま走る。CI は root ではないため、名前空間の中の root から呼ぶ。
+if unshare --user --map-root-user unshare --user --map-user=1000 --map-group=1000 true 2>/dev/null; then
+  UID_TREE="$ROOT/uid-tree"
+  mkdir -p "$UID_TREE/scripts/tests" "$UID_TREE/scripts/demo-check" "$ROOT/no-unshare"
+  for t in scripts/tests/a.test.sh scripts/tests/b.test.sh scripts/demo-check/selftest.sh; do
+    printf '#!/usr/bin/env bash\necho "uid=$(id -u)"\n' >"$UID_TREE/$t"
+  done
+  for n in 1 2; do
+    out="$(unshare --user --map-root-user bash "$SCRIPT" --jobs "$n" "$UID_TREE" 2>&1)" || failures+=("root_jobs_$n: failed: $out")
+    [[ "$(grep -c '^uid=1000$' <<<"$out")" == 3 ]] || failures+=("root_jobs_$n: tests did not run as uid 1000: $out")
+  done
+  printf '#!/bin/sh\nexit 1\n' >"$ROOT/no-unshare/unshare"
+  chmod +x "$ROOT/no-unshare/unshare"
+  out="$(unshare --user --map-root-user env PATH="$ROOT/no-unshare:$PATH" bash "$SCRIPT" "$UID_TREE" 2>&1)" || failures+=("root_fallback: failed: $out")
+  [[ "$(grep -c '^uid=0$' <<<"$out")" == 3 && "$out" == *"root のまま実行します"* ]] || failures+=("root_fallback: $out")
+else
+  echo "skip root cases: nested user namespaces unavailable"
+fi
+
 if ((${#failures[@]})); then
   printf 'FAIL %s\n' "${failures[@]}"
   exit 1

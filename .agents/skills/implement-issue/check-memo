@@ -109,7 +109,9 @@ for prefix in "${items[@]}"; do
     errors+=("empty_or_filler_item: $prefix")
   fi
   if [[ "$prefix" == "2. 曖昧だった文:" ]]; then
-    if ! grep -qE '「[^」]+」' <<<"$val"; then
+    # 「」の間が空でない引用を探す。正規表現の [^」] は UTF-8 でないロケールではバイト単位になり、
+    # 日本語の引用を見落とすため、空の「」を除いてからパターンで照合する。
+    if [[ "${val//「」/}" != *「*」* ]]; then
       errors+=("missing_quote_in_item2: 2. 曖昧だった文: に「...」の引用が無い")
     fi
   fi
