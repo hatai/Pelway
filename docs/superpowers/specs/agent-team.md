@@ -17,7 +17,7 @@ GitHub の操作は、人もエージェントも、その環境でログイン�
 
 役割の変更は、同じ主体への役割の追加として行わない。担当を変える必要があるとき（調査から実装への引き渡しなど）は、別の担当への割り当て替えとして扱う。
 
-人間が通常の運用で必ず直接行うのは次の 3 つだけ。これらとは別に、hard rule または個別の Issue が hatai の判断とする例外決定は hatai が行う。
+人間が通常の運用で必ず直接行うのは次の 3 つだけ。1 の `ready-for-agent` の付与と 3 は日常の判断者が行う。日常の判断者と hatai に残す判断は AGENTS.md「Hard rules」の「Agent workflow」が正本。これらとは別に、hard rule または個別の Issue が hatai の判断とする例外決定は hatai が行う。
 
 1. タスク定義: Issue Form `agent-task` で Issue を書き、`ready-for-agent` を付ける（GitHub Projects のボードの Backlog に載る）
 2. 処理の合図: ボードで、処理してよい Issue のカードを Backlog から Todo へ動かす

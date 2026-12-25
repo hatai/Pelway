@@ -89,6 +89,8 @@ implement = ["small", "normal", "ambiguous", "harness"]
 investigate = ["default"]
 review = ["normal", "high_risk", "sampling"]
 
+[decision_makers]
+daily = ["dev"]
 [constraints]
 required_agents = ["codex"]
 EOF
