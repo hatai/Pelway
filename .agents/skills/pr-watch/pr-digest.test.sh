@@ -35,6 +35,8 @@ emit() {
   if [ -n "$jq_expr" ]; then jq -r "$jq_expr" <"$1" || exit 1
   else cat "$1" || exit 1; fi
 }
+# author_association の無い応答は OWNER の書き込みとして返す（書き手で除く試験だけが値を書く）。
+emit_authored() { jq 'map({author_association: "OWNER"} + .)' <"$1" || exit 1; }
 nth() { # nth <ベース名>: N 回目のファイル。無ければ番号の近いもの、最後はベース名を繰り返す
   local base="$1" n f i
   touch "$fix/.$base"
@@ -85,10 +87,10 @@ if [[ "$all" == api* ]]; then
   fi
   case "$all" in
     *"/status"*)             emit "$fix/status.json"; exit 0 ;;
-    *"pulls/"*"/comments"*)  emit "$fix/inline.json"; exit 0 ;;
-    *"issues/"*"/comments"*) emit "$fix/conversation.json"; exit 0 ;;
+    *"pulls/"*"/comments"*)  emit_authored "$fix/inline.json"; exit 0 ;;
+    *"issues/"*"/comments"*) emit_authored "$fix/conversation.json"; exit 0 ;;
     *"issues/"*"/timeline"*) emit "$fix/timeline.json"; exit 0 ;;
-    *"pulls/"*"/reviews"*)   emit "$fix/reviews.json"; exit 0 ;;
+    *"pulls/"*"/reviews"*)   emit_authored "$fix/reviews.json"; exit 0 ;;
     *"actions/jobs/"*)       emit "$fix/jobs.json"; exit 0 ;;
   esac
   echo "mock: unhandled api call: $all" >&2; exit 2
@@ -685,6 +687,57 @@ fix="$(shas_fixture shas_large_comments)"
 run_digest "$fix"
 expect_has shas_large_comments "shas head=$SH_HEAD approve:codex=none approve:claude=none approve:devin=none qa=$SH_HEAD"
 expect_lacks shas_large_comments "Argument list too long"
+
+# ---- 37. external_only: 書き込み権限の無い人の書き込みは URL だけを出す --------------------
+
+external_at='"created_at":"2026-01-02T00:00:00Z","updated_at":"2026-01-02T00:00:00Z"'
+external_url="https://github.com/hatai/Pelway/pull/217"
+fix="$(new_fixture external_only)"
+{ check_run "mise run verify" completed success 10; } | jq -s '{check_runs: .}' >"$fix/check-runs.json"
+echo '{"statuses":[]}' >"$fix/status.json"
+cat >"$fix/inline.json" <<EOF
+[{"id":801,"in_reply_to_id":null,"user":{"login":"stranger","type":"User"},"author_association":"NONE",
+  "path":"src/lib.rs","line":1,$external_at,"html_url":"$external_url#discussion_r801","body":"EXT-INLINE"}]
+EOF
+cat >"$fix/conversation.json" <<EOF
+[{"id":802,"user":{"login":"stranger","type":"User"},"author_association":"NONE",
+  $external_at,"html_url":"$external_url#issuecomment-802","body":"EXT-CONVO"}]
+EOF
+cat >"$fix/reviews.json" <<EOF
+[{"id":803,"user":{"login":"stranger","type":"User"},"author_association":"NONE","state":"CHANGES_REQUESTED",
+  "submitted_at":"2026-01-02T00:00:00Z","html_url":"$external_url#pullrequestreview-803","body":"EXT-REVIEW"}]
+EOF
+for mode in "" --all --watch; do
+  name="external_only${mode:+ $mode}"
+  run_digest "$fix" ${mode:+"$mode"}
+  expect_rc "$name" 0
+  expect_has "$name" "VERDICT green"
+  expect_has "$name" "comments 0 inline · 0 conversation (0 noise) · 0 reviews · 0 が返信待ち"
+  expect_has "$name" "external 3 件"
+  expect_has "$name" "$external_url#discussion_r801"
+  expect_has "$name" "$external_url#issuecomment-802"
+  expect_has "$name" "$external_url#pullrequestreview-803"
+  expect_lacks "$name" "EXT-"
+  expect_lacks "$name" "stranger"
+  [ ! -s "$fix/seen/hatai-Pelway-217" ] || failures+=("$name: 除いた書き込みが seen に入った")
+done
+
+# ---- 38. external_mixed: 共同開発者と bot の書き込みは今までどおり出す ---------------------
+
+fix="$(new_fixture external_mixed)"
+{ check_run "mise run verify" completed success 10; } | jq -s '{check_runs: .}' >"$fix/check-runs.json"
+echo '{"statuses":[]}' >"$fix/status.json"
+jq -n --arg url "$external_url" '
+  [["NONE", "User"], ["CONTRIBUTOR", "User"], ["NONE", "Bot"], ["MEMBER", "User"], ["COLLABORATOR", "User"]]
+  | to_entries | map({id: (810 + .key), user: {login: "writer-\(.key)", type: .value[1]},
+      author_association: .value[0], created_at: "2026-01-02T00:00:00Z", updated_at: "2026-01-02T00:00:00Z",
+      html_url: "\($url)#issuecomment-\(810 + .key)", body: "BODY-\(.key)"})' >"$fix/conversation.json"
+run_digest "$fix"
+expect_rc external_mixed 11
+expect_has external_mixed "external 2 件"
+expect_has external_mixed "3 が返信待ち"
+for i in 0 1; do expect_lacks external_mixed "BODY-$i"; done
+for i in 2 3 4; do expect_has external_mixed "BODY-$i"; done
 
 # ---- 結果 -------------------------------------------------------------------
 
