@@ -27,7 +27,7 @@ p_hlib="crates/pelway-http""/src/lib.rs"
 p_clib="crates/pelway-contract""/src/lib.rs"
 p_glib="crates/pelway-gateway""/src/lib.rs"
 p_ipc="client/apps/desktop""/src/main/ipc.ts"
-p_alert="scripts/agent-gh""-write-alert.py"
+p_state="scripts/patrol""-state-update"
 p_wf=".github/workflows""/verify.yml"
 p_skill=".agents/skills/command-team""/SKILL.md"
 p_runbook="docs/agents""/grokbot-runbook.md"
@@ -45,8 +45,8 @@ check_js gateway_only "$(plan_files --file "$p_glib")" \
   'd.mode==="targeted" && JSON.stringify(d.rust_crates)==="[\"pelway-gateway\"]"'
 check_js client_ipc "$(plan_files --file "$p_ipc")" \
   'd.mode==="targeted" && d.client_verify && !d.rust_fmt && d.rust_crates.length===0 && d.script_tests.includes("scripts/tests/repo-doc-invariants.test.sh")'
-check_js script_1hop "$(plan_files --file "$p_alert")" \
-  'd.mode==="targeted" && d.shellcheck && d.script_tests.includes("scripts/tests/agent-gh-resign.test.sh") && d.script_tests.includes("scripts/tests/conductor-watch-resign-alert.test.sh")'
+check_js script_1hop "$(plan_files --file "$p_state")" \
+  'd.mode==="targeted" && d.shellcheck && d.script_tests.includes("scripts/tests/patrol-state-update.test.sh") && d.script_tests.includes("scripts/tests/conductor-watch-patrol-state.test.sh")'
 # 文書とスキルだけの変更では、ensure の動作検査（約 1 分）ではなく文書側の検査だけを選ぶ。
 for p in "$p_skill" "$p_runbook"; do
   check_js "ensure_docs_$p" "$(plan_files --file "$p")" \

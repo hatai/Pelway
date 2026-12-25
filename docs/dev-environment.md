@@ -66,7 +66,7 @@ mise run env-check -- sandbox dev        # scripts/agent-gh dev を外部 sandbo
 
 | tier | 対象 | セットアップ |
 |---|---|---|
-| `fleet` | 専用マシン | `scripts/setup/agent-accounts.sh` で dev の fnox 設定と age 鍵を作る。`review` と `qa` の役割は使わない（「使わなくなった設定と片付け方」） |
+| `fleet` | 以前に dev の fnox 設定と age 鍵を作った専用マシン | 新しくは用意しない。`review` と `qa` の役割は使わない（「使わなくなった設定と片付け方」） |
 | `sandbox` | Daytona・VM Bridge・Devin Cloud など | role に対応する GitHub App の短命 installation token を配布側で用意し、`PELWAY_AGENT_TOKEN_PROVIDER=env` と `PELWAY_AGENT_TOKEN_FILE`（主形式）または `PELWAY_AGENT_TOKEN` を渡す。preflight は値を出力せず、直接注入の token は空白が無いこと、token file は metadata だけを見る |
 | `collaborator` | 人間の共同開発者 | `gh auth login` で自分の GitHub アカウントにログインする。preflight は `gh auth status --hostname github.com` の成否だけを見て、トークンやアカウント情報を表示しない |
 
@@ -120,7 +120,7 @@ Cargo 系タスクはすべて `--locked` 付き。`Cargo.lock` が更新を要�
 | 書き込み権限の無い人 | fork から PR を作る。書き込み権限のある人が読んで認めるまで、エージェントには渡さない | main のルールセットと、書き込み権限が無いこと |
 
 - ルールセットの今の値は `docs/superpowers/specs/agent-team.md` の「マージキュー」の表にある。承認は必須ではないので、書き込み権限のある人は、手順を通さなくても必須チェックだけで main に入れられる。書き込み権限を信頼できる人にだけ渡すのは、このためである。
-- 署名付きコミットは必須ではない。全ブランチで必須にするルールセットの定義は `docs/agents/agent-rulesets.md` にあるが、適用していない。
+- 署名付きコミットは必須ではない。
 - 見張り（`scripts/conductor-watch.sh`）と補助スクリプトも、普通の `gh` を使う。`scripts/agent-gh` と bot 名義は、新しい作業では使わない。
 - 指揮役が、自分の割り当てではない PR を自動のレビューに載せる条件は `docs/agents/command-team-details.md` の「fleet 外の作成者の PR」にある。
 
@@ -335,15 +335,23 @@ CI で mbx を外すための環境変数（`MISE_RUST_MR_BOXINGTON`）は置か
 
 復号鍵（`age.txt`）と暗号文（`fnox.toml`）は同じディレクトリにあるので、このディレクトリを読めるプロセスは webhook の URL と鍵を復号できる。エージェントは専用の sandbox を使わずに動くので、同じ PC の同じユーザーで動くものはこのディレクトリを読める前提で扱う。値が漏れた疑いがあるときは、[鍵の作り直し](agents/key-rotation.md) に従う。
 
-設定ファイルの形（`scripts/setup/agent-accounts.sh` の「通知用の fnox 設定と age 鍵を作る」が新規にはこの形で作る）:
+新しく作るときは、リポジトリの checkout の中の bash で次を打つ（`fnox` と `age-keygen` の版は `mise.toml` が決めるため）。設定がすでにあるときは何も変えずに止まる。鍵がすでにあるときは、その鍵を使う。秘密鍵は表示しない。
 
-```toml
+```bash
+dir=~/.config/pelway-agent-notify
+(
+  umask 077
+  if [ -e "$dir/fnox.toml" ]; then echo "すでにある。止める: $dir/fnox.toml" >&2; exit 1; fi
+  mkdir -p "$dir" && { [ -e "$dir/age.txt" ] || age-keygen -o "$dir/age.txt" 2>/dev/null; } &&
+    recipient="$(age-keygen -y "$dir/age.txt")" && cat >"$dir/fnox.toml" <<EOF
 [providers.notify_age]
 type = "age"
-key_file = "/home/<ユーザー>/.config/pelway-agent-notify/age.txt"
-recipients = ["<age-keygen -y で出る公開鍵>"]
+key_file = "$dir/age.txt"
+recipients = ["$recipient"]
 
 [secrets]
+EOF
+)
 ```
 
 webhook の値は自分の Grok Bot の webhook ルーティンが発行したものを `fnox set` で登録する（値は画面に出さない）:
