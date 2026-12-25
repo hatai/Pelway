@@ -48,3 +48,13 @@ regexes = [
   '''^675aa8ac486490744fed2aa98e89bda05f39f6d274edb870f6f4053e7211f842$''',
   '''^b4f0fcab9a1219d7cf8349facbb42b40a953a06b521b37ed607ccb111202c078$''',
 ]
+
+# 削除済みの文書にある、example.com へのハンドシェイクの例の Sec-WebSocket-Key（固定値）。
+# このヘッダーは接続ごとの使い捨ての乱数で、認証情報ではない（RFC 6455 の 4.1 節）。秘密ではない。
+# ファイルは削除済みだが、main の検査は git 履歴全体を見るため、この除外は残す。
+[[allowlists]]
+description = "websocket-engineer スキル（削除済み）のハンドシェイクの例の Sec-WebSocket-Key"
+targetRules = ["generic-api-key"]
+condition = "AND"
+paths = ['''^\.agents/skills/websocket-engineer/references/protocol\.md$''']
+regexes = ['''^x3JJHMbDL1EzLkh9GBhXDw==$''']
