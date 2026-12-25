@@ -12,6 +12,8 @@
 #     #! で始まり bash か sh を含むファイルの数と一致する
 #   - scripts/ の写しに warning 級の指摘を 1 件含むスクリプトを足すと、検査が
 #     0 以外で終わる（info 級だけなら通る）。リポジトリのファイルは変えない
+# 並列の検査（ファイルを束に分ける）:
+#   - どの束に指摘があっても失敗し、別の束のファイルへの source で偽の指摘を出さない
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -70,14 +72,17 @@ if [[ "$got_count" != "$want_count" ]]; then
   failures+=("mise run shellcheck reported '${got_count:-<none>}' files checked, want ${want_count}")
 fi
 
-# 7. scripts/ の写しで確かめる（mise タスクの本体 scripts/shellcheck.sh を写しのルートに当てる。
-#    リポジトリのファイルは変えない）:
+# 7. 小さな写しで確かめる（mise タスクの本体 scripts/shellcheck.sh を写しのルートに当てる。
+#    リポジトリのファイルは変えない。全ファイルの検査は 5 で済んでいるため、写すのは本体と
+#    demo-check だけにし、束が複数できる数の問題の無いスクリプトを足す）:
 #    - info 級（SC2016）だけのスクリプトは、demo-check の外なら通り、
 #      scripts/demo-check/*.sh なら既定の severity のため失敗する
 #    - warning 級（SC2164）を 1 件含むスクリプトで失敗し、その指摘を出す
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
-cp -a scripts "$tmp/scripts"
+mkdir "$tmp/scripts"
+cp -a scripts/shellcheck.sh scripts/demo-check "$tmp/scripts/"
+for i in {01..12}; do printf '#!/usr/bin/env bash\necho ok\n' > "$tmp/scripts/clean-$i.sh"; done
 sc() { mise exec -- bash "$tmp/scripts/shellcheck.sh" "$tmp" 2>&1; }
 if [[ ! -f "$tmp/scripts/shellcheck.sh" ]]; then
   failures+=("scripts/shellcheck.sh is missing")
@@ -94,12 +99,24 @@ else
     failures+=("shellcheck.sh failed on demo-check/info-only.sh without reporting SC2016: $(head -n3 <<<"$out")")
   fi
   rm "$tmp/scripts/demo-check/info-only.sh"
+  # source 先（a-lib.sh）と使う側（z-user.sh）は並びの両端にあり、別の束に入る
+  printf '#!/usr/bin/env bash\nlib_value=1\nexport lib_value\n' > "$tmp/scripts/a-lib.sh"
+  printf '#!/usr/bin/env bash\n# shellcheck source=scripts/a-lib.sh\n. scripts/a-lib.sh\necho "$lib_value"\n' > "$tmp/scripts/z-user.sh"
+  if ! out="$(sc)"; then
+    failures+=("shellcheck.sh failed on a source across batches (want pass): $(head -n3 <<<"$out")")
+  fi
   mkdir -p "$tmp/scripts/sub"
   printf '#!/bin/sh\ncd /nonexistent\n' > "$tmp/scripts/sub/warn.sh"
   if out="$(sc)"; then
     failures+=("shellcheck.sh passed with a warning-level finding in scripts/sub/warn.sh (want non-zero)")
   elif ! grep -q 'sub/warn.sh' <<<"$out" || ! grep -q 'SC2164' <<<"$out"; then
     failures+=("shellcheck.sh failed without reporting SC2164 in scripts/sub/warn.sh: $(head -n3 <<<"$out")")
+  fi
+  mv "$tmp/scripts/sub/warn.sh" "$tmp/scripts/a-warn.sh"
+  if out="$(sc)"; then
+    failures+=("shellcheck.sh passed with a warning-level finding in the first batch (want non-zero)")
+  elif ! grep -q 'a-warn.sh' <<<"$out"; then
+    failures+=("shellcheck.sh failed without reporting scripts/a-warn.sh: $(head -n3 <<<"$out")")
   fi
 fi
 
