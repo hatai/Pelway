@@ -189,17 +189,23 @@ if ((jobs > 1 && ${#tests[@]} > 1)); then
 const jobs = Number(Bun.argv[1]), note = Bun.argv[2] ?? "";
 const tests = (await new Response(Bun.stdin.stream()).text()).split("\0").filter(Boolean);
 const failed = new Set();
+const times = [];
 let next = 0;
 async function worker() {
   while (next < tests.length) {
     const t = tests[next++];
+    const t0 = performance.now();
     const p = Bun.spawn(["bash", "-c", "exec bash \"$1\" 2>&1", "_", t], { stdout: "pipe" });
     const [out, rc] = await Promise.all([new Response(p.stdout).text(), p.exited]);
     process.stdout.write(`=== ${t} ===\n${out}${out && !out.endsWith("\n") ? "\n" : ""}`);
+    times.push([Math.round((performance.now() - t0) / 1000), t]);
     if (rc !== 0) { failed.add(t); process.stderr.write(`FAIL ${t}\n`); }
   }
 }
 await Promise.all(Array.from({ length: Math.min(jobs, tests.length) }, worker));
+// 並列では出力が終わった順に並び、ログの時刻から所要時間を読めないため、遅いものを出す。
+times.sort((a, b) => b[0] - a[0]);
+console.log("script-test: slowest" + note + "\n" + times.slice(0, 5).map(([s, t]) => `  ${s}s ${t}\n`).join("").trimEnd());
 if (failed.size) {
   const ord = tests.filter((t) => failed.has(t));
   process.stderr.write(`script-test: ${ord.length}/${tests.length} failed${note}\n` + ord.map((t) => `  ${t}\n`).join(""));
