@@ -105,6 +105,10 @@
   },
   {
     "from": "body/03-ai-bot-runtime.md",
+    "to": "../../../adr/0016-external-email-sending.md"
+  },
+  {
+    "from": "body/03-ai-bot-runtime.md",
     "to": "08-decisions-open.md#u01"
   },
   {
@@ -269,6 +273,10 @@
   },
   {
     "from": "body/10-domestic-only.md",
+    "to": "../../../adr/0016-external-email-sending.md"
+  },
+  {
+    "from": "body/10-domestic-only.md",
     "to": "08-decisions-open.md"
   },
   {
@@ -286,6 +294,10 @@
   {
     "from": "body/11-integrations.md",
     "to": "../sources/v0.6/fixed/pelway-technical-docs/research/existing-chat-and-agent-oss.md"
+  },
+  {
+    "from": "body/11-integrations.md",
+    "to": "../../../adr/0016-external-email-sending.md"
   },
   {
     "from": "body/11-integrations.md",
