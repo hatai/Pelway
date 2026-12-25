@@ -79,9 +79,10 @@ new_config() (
 # ~/.config と、今いる checkout の設定と、PELWAY_NOTIFY_FNOX_CONFIG は、いつも探す。
 # その鍵の定義をほかの設定から受け継ぐ設定は、作り直しで移せないので、見つけたら名前を出して止まる
 configs_using() {
-  local pub found names inherited
+  local pub found names inherited f
   pub="$(age-keygen -y "$1")" && [ -n "$pub" ] || return 1
   shift
+  for f in "$@"; do [ -e "$f" ] || { echo "探す場所が無い。止める: $f" >&2; return 1; }; done
   set -- ~/.config "$PWD/fnox.toml" "$PWD/fnox.local.toml" ${PELWAY_NOTIFY_FNOX_CONFIG:+"$PELWAY_NOTIFY_FNOX_CONFIG"} "$@"
   found="$(grep -RlIsF --exclude='*.bak' "\"$pub\"" "$@" | while IFS= read -r f; do readlink -f "$f"; done | sort -u)"
   # その鍵を定義している provider の名前
@@ -170,7 +171,7 @@ renew_age_key() {
 1. 残っている `fnox.toml.bak` の値を、`notify_status` か `app_key_status` で確かめる（使い方は各節の手順）。
 2. 2xx（App の鍵では 200）が出たら、今の設定の値が `.bak` と同じかを確かめる（`cmp <(fnox -c <設定> get <名前>) <(fnox -c <設定>.bak get <名前>) && echo 同じ`）。同じなら、差し替える前に止まっただけなので、次へ進む。違えば、古い値が消されずに残っている。古い webhook か App の鍵を消す前に、今の設定の値も `notify_status` か `app_key_status` で確かめる。
    - 今の設定の値も通るとき: 古い webhook か App の鍵を消し、`.bak` の値が拒否になることを確かめる。
-   - 今の設定の値が通らないとき: 打ち間違えたまま止まっていて、使える値は `.bak` だけである。何も消さず、差し替えの手順（webhook は手順 4、App の鍵は手順 3 の登録）で新しい値を登録し直し、通ることを確かめてから、古いほうを消す。新しい値が手元に無ければ、先に発行し直す。漏れた疑いがあるときは、登録し直すのを待たずに古いほうを消してよい。
+   - 今の設定の値が拒否されるとき（上の表の 401 など。`000`・429・5xx はやり直す）: 打ち間違えたまま止まっていて、使える値は `.bak` だけである。何も消さず、差し替えの手順（webhook は手順 4、App の鍵は手順 3 の登録）で新しい値を登録し直し、通ることを確かめてから、古いほうを消す。新しい値が手元に無ければ、先に発行し直す。漏れた疑いがあるときは、登録し直すのを待たずに古いほうを消してよい。
    - 古いほうをもう消していて、今の設定の値も通らないとき: 使える値は残っていない。新しい値を発行し直して登録する。
 3. 今の設定（`age.txt` を使う設定のすべて）の値を `fnox -c <設定> get <名前> >/dev/null` で読めることを確かめ、`.bak` を消す。読めない設定があるときは、`age.txt.bak` を消すとその値を失うので、消さずに値を登録し直す。
 
@@ -303,7 +304,7 @@ App の設定画面を開ける、App の持ち主が行う。鍵の名前は Ap
    mapfile -t cfgs < <(configs_using "$age"); printf '%s\n' "${cfgs[@]}"
    ```
 
-   ほかの checkout など、`~/.config` の外にも fnox の設定を置いているときは、その場所を `configs_using "$age" <場所>...` と足して打ち直す。`$cfg` が一覧に出ていることを確かめてから進む。`$cfg` がシンボリックリンクのときは、一覧に出た実際のパスを `cfg` に入れ直す。
+   ほかの checkout など、`~/.config` の外にも fnox の設定を置いているときは、その場所を `configs_using "$age" <場所>...` と足して打ち直す。`$cfg` が一覧に出ていることを確かめてから進む。設定の古い写しなど、使っていないファイルが混ざっていたら、消すか、`cfgs=(<使う設定>...)` で一覧を作り直す。`$cfg` がシンボリックリンクのときは、一覧に出た実際のパスを `cfg` に入れ直す。
 
    ```bash
    # age 鍵も作り直すとき
