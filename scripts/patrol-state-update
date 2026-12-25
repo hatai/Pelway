@@ -18,6 +18,9 @@ patrol-items.json で、patrol-state.json の items に触れるのは旧キー�
 - watch_log_offset・inbox_offset を現行値より小さい値へ書き戻す変更（巻き戻り）は
   拒否し、試みを anomalies に記録する。ログの切り詰めなどで意図して小さい値に
   戻すときだけ --allow-offset-regression を付け、適用のうえ anomalies に記録する
+- 名前に数字を含む最上位の鍵（last_patrol_check_<日時> など）を新しく足す変更は
+  拒否し、試みを anomalies に記録する。巡回や案件のたびに鍵が増えると、消す人がいない
+  まま記録が膨らみ続けるため（Issue #1463）。既にある鍵の更新と削除はできる
 - 状態ファイルが JSON のオブジェクトとして読めないときは、空として上書きしない。
   元のファイルを <state>.unreadable-<時刻> にコピーして anomalies に記録する
   （コピーなので、回復状態が原子的に書き戻されるまで読めない元ファイルが
@@ -92,7 +95,7 @@ from datetime import datetime
 OFFSET_KEYS = ("watch_log_offset", "inbox_offset")
 ANOMALY_MAX = 100
 LOCK_TIMEOUT_SECS = 10.0
-STATE_MAX_BYTES = 4 * 1024 * 1024  # 読み取りと書き込みの上限（4 MiB）。conductor-watch.sh の read_ps と同じ値。変えるときは両方を直す
+STATE_MAX_BYTES = 4 * 1024 * 1024  # 読み取りと書き込みの上限（4 MiB）。読み手（conductor-watch.sh の PS_MAX、pelway-agent-watch の PATROL_STATE_MAX_BYTES）も同じ値にする（tests/patrol-state-update.test.sh が確かめる）
 LOCK_RETRY_SECS = 0.1
 
 
@@ -419,6 +422,15 @@ def main():
                     notes.append({"kind": "offset-regression", **entry})
                 else:
                     refuse.append({"kind": "offset-regression-refused", **entry})
+
+        # 番号・日付入りの鍵を増やさない（冒頭の説明）。既にある鍵は、更新も削除もできる
+        numbered = sorted(k for k in result if k not in base and any(c.isdigit() for c in k))
+        if numbered:
+            refuse.append({"kind": "numbered-key-refused", "writer": who,
+                           "keys": numbered, "at": now_iso})
+            print("patrol-state-update: 名前に数字を含む最上位の鍵は新しく作れません: "
+                  f"{', '.join(numbered)}。数字の無い固定の鍵を上書きするか、Issue ごとの値は "
+                  "patrol-items.json、経緯は作業ログに書き、この鍵を除いて全体を出し直してください", file=sys.stderr)
 
         if refuse:
             out = copy.deepcopy(base)

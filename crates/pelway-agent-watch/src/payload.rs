@@ -16,6 +16,12 @@ pub fn build_payload(event: &Event, d: &ThreadDetail, host: &str, occurred_at: &
         Event::Waiting => ("waiting", None),
         Event::Stalled(StallReason::NoActivity) => ("stalled", Some("no-activity")),
         Event::Stalled(StallReason::CiFailedTwice) => ("stalled", Some("ci-failed-twice")),
+        Event::Stalled(StallReason::PatrolStateTooLarge) => {
+            ("stalled", Some("patrol-state-too-large"))
+        }
+        Event::Stalled(StallReason::PatrolStateUnreadable) => {
+            ("stalled", Some("patrol-state-unreadable"))
+        }
     };
     json!({
         "schema": SCHEMA,

@@ -1949,12 +1949,100 @@ fn oversized_patrol_state_has_its_own_reason() {
     sb.conductor("mcp:conductor-1");
     sb.patrol_state(&format!(
         r#"{{"inbox_offset":0,"pad":"{}"}}"#,
-        "x".repeat(300 * 1024)
+        "x".repeat(PATROL_STATE_LIMIT)
     ));
     let out = sb.run_with(&["--once"]);
     assert!(out.status.success(), "stderr: {}", stderr(&out));
     assert!(sb.read_fake("t3-send-args").is_empty());
     assert!(stderr(&out).contains("WAKE skipped reason=patrol-state-too-large"));
+}
+
+/// 補助記録の上限。書き込み手順（`scripts/patrol-state-update`）の上限と同じ値。
+const PATROL_STATE_LIMIT: usize = 4 * 1024 * 1024;
+
+#[test]
+fn patrol_state_the_writer_accepts_is_read() {
+    // 書き込み手順が書ける最大の大きさの記録でも、起こしが止まらない（Issue #1463）
+    let sb = Sandbox::new("wake-patrol-at-limit");
+    one_event(&sb);
+    sb.conductor("mcp:conductor-1");
+    let head = r#"{"inbox_offset":0,"pad":""#;
+    let pad = "x".repeat(PATROL_STATE_LIMIT - head.len() - 2);
+    sb.patrol_state(&format!("{head}{pad}\"}}"));
+    let out = sb.run_with(&["--once"]);
+    assert!(out.status.success(), "stderr: {}", stderr(&out));
+    assert_eq!(sends(&sb), 1, "{}", stderr(&out));
+}
+
+/// 受信箱に書かれた知らせの `stall_reason`（null は除く）。
+fn stall_reasons(sb: &Sandbox) -> Vec<String> {
+    inbox_events(sb)
+        .iter()
+        .filter_map(|e| e["stall_reason"].as_str().map(str::to_string))
+        .collect()
+}
+
+#[test]
+fn repeated_patrol_state_skips_are_notified_once_per_outage() {
+    let sb = Sandbox::new("wake-patrol-skips-notified");
+    one_event(&sb);
+    sb.fake("fnox-ok", "");
+    sb.fake("curl-code", "200");
+    sb.conductor("mcp:conductor-1");
+    let too_large = format!(
+        r#"{{"inbox_offset":0,"pad":"{}"}}"#,
+        "x".repeat(PATROL_STATE_LIMIT)
+    );
+    sb.patrol_state(&too_large);
+    let cycles = |n: usize| {
+        for _ in 0..n {
+            let out = sb.run_with(&["--once"]);
+            assert!(out.status.success(), "stderr: {}", stderr(&out));
+        }
+    };
+    // 続けて 3 周読めないまでは知らせない（一時的な読み損ねでは知らせない）
+    cycles(3);
+    assert!(stall_reasons(&sb).is_empty());
+    // 続いている間は 1 回だけ、webhook と受信箱の両方に出す（再起動をまたいでも繰り返さない）
+    cycles(4);
+    assert_eq!(stall_reasons(&sb), ["patrol-state-too-large"]);
+    let sent = sb.read_fake("curl-bodies");
+    assert_eq!(
+        sent.matches(r#""stall_reason":"patrol-state-too-large""#)
+            .count(),
+        1
+    );
+    assert_eq!(sends(&sb), 0);
+    // 読めるようになれば、後に回した起こしを送る
+    sb.patrol_state(r#"{"inbox_offset":0}"#);
+    cycles(1);
+    assert_eq!(sends(&sb), 1);
+    // 直った後にまた読めなくなったら、改めて知らせる
+    b_fails_at(&sb, "2026-11-10T16:20:00Z");
+    sb.patrol_state(r#"{"inbox_off"#);
+    cycles(5);
+    assert_eq!(
+        stall_reasons(&sb),
+        ["patrol-state-too-large", "patrol-state-unreadable"]
+    );
+}
+
+#[test]
+fn short_patrol_state_skips_are_not_notified() {
+    let sb = Sandbox::new("wake-patrol-skips-short");
+    one_event(&sb);
+    sb.conductor("mcp:conductor-1");
+    for body in [
+        r#"{"inbox_off"#,
+        r#"{"inbox_off"#,
+        r#"{"inbox_offset":0}"#,
+        r#"{"inbox_off"#,
+        r#"{"inbox_off"#,
+    ] {
+        sb.patrol_state(body);
+        sb.run_with(&["--once"]);
+    }
+    assert!(stall_reasons(&sb).is_empty());
 }
 
 // ---- webhook の送信の失敗と送信待ちの列（Issue #513） ----

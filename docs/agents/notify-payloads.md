@@ -18,14 +18,14 @@ Grok Bot の webhook には 2 種類の JSON が届く。`schema` で見分け�
 | `schema` | string | `"pelway.agent-watch/v1"` |
 | `event` | string | `finished` / `failed` / `cancelled` / `waiting` / `stalled` |
 | `urgency` | string | 常に `"immediate"` |
-| `thread_id` | string | T3 のスレッド ID（`t3 thread send` の宛先）。`stall_reason` が `ci-failed-twice` のときは空文字（このときは `provider` / `model` / `link` も空文字、`round` は 0。スレッドは `issue_number` から探す） |
+| `thread_id` | string | T3 のスレッド ID（`t3 thread send` の宛先）。`stall_reason` が `ci-failed-twice`・`patrol-state-too-large`・`patrol-state-unreadable` のときは空文字（このときは `provider` / `model` / `link` も空文字、`round` は 0。`ci-failed-twice` のスレッドは `issue_number` から探す。`patrol-state-*` はスレッドの出来事ではなく、`branch`・`issue_number` も `null`） |
 | `provider` | string | `opencode`（実装担当）/ `codex`（レビュー担当）など |
 | `model` | string | 例: `zai-coding-plan/glm-5.3` |
 | `branch` | string / null | スレッドの worktree のブランチ |
 | `issue_number` | number / null | `branch` が `agent/<番号>-...` のときの番号 |
 | `round` | number | スレッドの実行回数（最初の指示が 1、`t3 thread send` のたびに 1 増える） |
 | `report` | string / null | `event` が `finished` で、スレッドの最後のメッセージが `キー: 値` の行だけで 8 行以内の返答のとき、その本文。形だけで判定するので、値の中身は検査しない |
-| `stall_reason` | string / null | `event` が `stalled` のとき `no-activity`（実行中のまま 45 分更新なし）か `ci-failed-twice`（`agent/` ブランチで verify が 2 回続けて失敗） |
+| `stall_reason` | string / null | `event` が `stalled` のとき `no-activity`（実行中のまま 45 分更新なし）、`ci-failed-twice`（`agent/` ブランチで verify が 2 回続けて失敗）か `patrol-state-too-large`・`patrol-state-unreadable`（`patrol-state.json` が上限を超えた・読めないため、指揮役への起こしが止まり続けている） |
 | `link` | string | T3 の画面でスレッドを開く URL |
 | `host` | string | 見張り役が動いているマシン名 |
 | `occurred_at` | string | 見張り役が検知した時刻（UTC、`2026-11-10T16:57:09Z` 形式） |

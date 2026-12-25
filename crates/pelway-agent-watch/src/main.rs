@@ -279,6 +279,11 @@ impl Watcher {
             events.extend(self.ci_events(was_initialized));
             self.last_ci = Some(Instant::now());
         }
+        // 補助記録を読めず起こしが止まり続けていることは、起こし以外の経路でも知らせる（Issue #1463）。
+        // スレッドの出来事ではないので、スレッドの詳細は付かない
+        if let Some(event) = self.state.take_patrol_state_stall() {
+            events.push((event, ThreadDetail::default()));
+        }
 
         let occurred_at = format_utc(now);
         let payloads: Vec<(Value, String)> = events
@@ -544,6 +549,7 @@ impl Watcher {
             // 登録が無い・空（指揮役が T3 のスレッドとして動いていない）。起こす宛先が無いので、
             // 後に回した起こしも取り消す
             self.state.wake_pending = None;
+            self.state.patrol_state_skips = None;
             return;
         };
         // 前回の起こしの記録は、そのときの宛先にだけ使う（指揮役が替わったら一度も起こしていない扱い）
@@ -581,18 +587,20 @@ impl Watcher {
         let inbox_offset =
             match io::read_patrol_state(&patrol_state).and_then(|t| parse_patrol_state(&t)) {
                 Ok(info) => info.inbox_offset,
-                Err(e) if e.contains("too large") => {
+                Err(e) => {
                     // 書きかけ・壊れているのと見分けられるよう、上限超えは別の理由で出す
-                    log("patrol-state-too-large");
-                    defer(&mut self.state);
-                    return;
-                }
-                Err(_) => {
-                    log("patrol-state-unreadable");
+                    let too_large = e.contains("too large");
+                    log(if too_large {
+                        "patrol-state-too-large"
+                    } else {
+                        "patrol-state-unreadable"
+                    });
+                    self.state.record_patrol_state_skip(too_large);
                     defer(&mut self.state);
                     return;
                 }
             };
+        self.state.patrol_state_skips = None;
         // 既読の位置は受信箱の行数を超えられない。超える値（書き損じ・sandbox からの書き換え）は
         // 使わず保存もしない（保存すると、補助記録を直しても以後の起こしが止まり続けるため）。
         // 行数が分からないとき（数えたことが無い・数えている間に受信箱が変わった・数え直せない）は、

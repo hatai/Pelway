@@ -24,7 +24,7 @@ AI 開発チームの見張り役 `agent-watch`（`crates/pelway-agent-watch`）
 - **安全性チェック**: `pelway/` は sandbox 内からも書けるため、`pelway/` が symlink または非自分所有のディレクトリ、または受信箱が symlink・非通常ファイル（FIFO 等）・非自分所有・ハードリンク 2 本以上・所有者以外の権限ありの場合は書かない（`O_NOFOLLOW`・`O_NONBLOCK` で開いた fd を検査）。
 - 前回追記が途中で切れて改行の無い断片が残っていたら、追記前に改行で閉じる。
 - 受信箱が 256 MiB を超えていたら書かず・数えず・起こさず、`inbox append failed: inbox is too large` を出す。
-- `patrol-state.json` は種類・所有者・リンク数を同様に確かめ（権限は見ない）、256 KiB を超えるものは読まない（`WAKE skipped reason=patrol-state-too-large`）。
+- `patrol-state.json` は種類・所有者・リンク数を同様に確かめ（権限は見ない）、書き込み手順 `scripts/patrol-state-update` と同じ上限を超えるものは読まない（`WAKE skipped reason=patrol-state-too-large`）。
 
 ## 起こし判定（wake）
 
@@ -46,6 +46,7 @@ AI 開発チームの見張り役 `agent-watch`（`crates/pelway-agent-watch`）
 - 値の制約: 先頭が `-` でなく、ASCII 英数字と `:`・`_`・`-`・`.`・`%` のみ、256 文字以下（違反時は `WAKE skipped reason=invalid-thread-id`、`--register` も拒否）。
 - 登録先がディレクトリなら失敗、symlink・FIFO 等はたどらずに置換する。読み取り時も非通常ファイル・非自分所有は拒否する（`WAKE skipped reason=conductor-file-unreadable`）。ファイルが無ければ起こさない。
 - `patrol-state.json` は `inbox_offset`（未指定時は 0）だけに使う。無い・壊れている・0 以上の整数でない場合は起こさず `WAKE skipped reason=patrol-state-unreadable` を出す。
+- `patrol-state.json` を読めずに起こしを見送る周回が続いたら（回数は `src/watch.rs` の `PATROL_STATE_SKIPS_TO_NOTIFY`）、`stalled` の知らせを webhook と受信箱に 1 回出す。読めるようになるまで繰り返さず、直った後にまた続いたら改めて出す。起こし自体が止まっているので、指揮役はこの知らせでは起きず、webhook か定期巡回で気付く。
 
 ### 知らせの絞り込み
 

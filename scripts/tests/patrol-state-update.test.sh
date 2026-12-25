@@ -350,6 +350,37 @@ check "refusal record over the limit is not written" upd 3 '{"watch_log_offset":
 check "refusal record over the limit: state byte-identical" cmp -s "$STATE" "$ROOT/near.orig"
 check "refusal record over the limit: stderr says the attempt is not recorded" has <(printf '%s' "$LAST_ERR") "記録されていません"
 
+# --- 番号・日付入りの最上位の鍵は増やせない（巡回のたびに鍵が増えて記録が膨らみ、起こしが止まった。Issue #1463） ---
+put_state '{"conductor_thread_id":"mcp:cur","inbox_offset":40,"last_patrol_check_20261224":"old","pr7_note":"old"}'
+check "new dated top-level key refused" upd 3 '{"last_patrol_check_20261225":"x","inbox_offset":41}' --writer-thread mcp:cur
+check "dated key refusal: stderr names the key" has <(printf '%s' "$LAST_ERR") "last_patrol_check_20261225"
+check "dated key refusal: recorded" anoms_has numbered-key-refused
+check "dated key refusal: key not stored" eq "$(pget last_patrol_check_20261225)" '""'
+check "dated key refusal: rest of the patch not applied" eq "$(pget inbox_offset)" '40'
+check "dated key refused for non-thread writer" upd 3 '{"check_1":1}' --writer conductor-watch
+check "existing numbered key can be updated" upd 0 '{"pr7_note":"new"}' --writer-thread mcp:cur
+check "existing numbered key can be deleted" upd 0 '{"last_patrol_check_20261224":null}' --writer-thread mcp:cur
+check "existing numbered key is gone" eq "$(pget last_patrol_check_20261224)" '""'
+check "deleting an absent numbered key is a no-op" upd 0 '{"last_patrol_check_20261224":null}' --writer-thread mcp:cur
+check "fixed key and nested numbers accepted" upd 0 '{"last_patrol_check":"x","subjects":{"61":{"waiting_on":"human"}}}' --writer-thread mcp:cur
+
+# --- 上限は読み手と書き手で同じ値（食い違うと、書けた記録を agent-watch が読めず起こしが止まる。Issue #1463） ---
+limits() { # 3 つのファイルにある上限の値（重複を除く）。どれかで見つからなければ missing を出す
+  timeout 30 python3 -I - "$REPO" <<'PY'
+import math, re, sys
+found = set()
+for path, name in (("scripts/patrol-state-update", "STATE_MAX_BYTES"),
+                   ("scripts/conductor-watch.sh", "PS_MAX"),
+                   ("crates/pelway-agent-watch/src/io.rs", r"const PATROL_STATE_MAX_BYTES: u64")):
+    text = open(f"{sys.argv[1]}/{path}", encoding="utf-8").read()
+    values = re.findall(rf"^{name} = ([\d_]+(?: \* [\d_]+)*)", text, re.M)
+    if not values: print("missing", path)
+    found |= {math.prod(int(n) for n in v.split(" * ")) for v in values}
+print(*sorted(found))
+PY
+}
+check "size limit is the same for every reader and writer" eq "$(limits)" '4194304'
+
 # --- 読み取りの入出力エラーは、種類の不適合と分けて扱う（正常なファイルを読めなかったときは正規パスを保つ） ---
 put_state '{"conductor_thread_id":"mcp:cur","watch_log_offset":600,"inbox_offset":40}'; cp "$STATE" "$ROOT/io.orig"
 check "read failure exits 1 and keeps the state" python3 -I - "$UPD" "$STATE" <<'PY'

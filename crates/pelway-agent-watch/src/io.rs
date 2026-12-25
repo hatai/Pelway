@@ -651,7 +651,9 @@ pub fn count_inbox(path: &Path) -> Result<InboxCount, String> {
 }
 
 /// 補助記録（`patrol-state.json`）の大きさの上限。これを超えるものは読まない。
-const PATROL_STATE_MAX_BYTES: u64 = 256 * 1024;
+/// 書き込み手順の上限と同じ値にする。小さいと、書けた記録を読めず起こしが止まる（Issue #1463）。
+/// `scripts/tests/patrol-state-update.test.sh` が一致を確かめる。
+const PATROL_STATE_MAX_BYTES: u64 = 4 * 1024 * 1024;
 
 /// 指揮役の補助記録（`patrol-state.json`）を、種類と大きさを確かめてから読む。
 pub fn read_patrol_state(path: &Path) -> Result<String, String> {
