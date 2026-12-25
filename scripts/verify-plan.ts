@@ -326,6 +326,13 @@ async function runTargeted(root: string, plan: Plan, lanes: Record<string, LaneI
   return [0, stepNames, startedAt];
 }
 
+function noteDocClaims(root: string, base: string): void {
+  // 照合の促しだけなので、数えられないとき（共通祖先の無い clone など）は何も出さず、検査の結果も変えない。
+  const r = spawnSync("bash", [join(import.meta.dir, "doc-claims"), "--count", ...(base ? ["--base", base] : [])], { cwd: root });
+  const n = r.status === 0 ? r.stdout.toString("utf8").trim() : "0";
+  if (n !== "0") note(`差分で足した説明文が ${n} 件あります。push の前に mise run doc-claims でコードと照合してください`);
+}
+
 async function executePlan(root: string, plan: Plan, jobsArg: string | null): Promise<number> {
   const jobs = jobsArg ?? (process.env.PELWAY_SCRIPT_TEST_JOBS || String(Math.max(1, Math.min(cpus().length || 1, 4))));
   if (!isPosInt(jobs)) { note(`PELWAY_SCRIPT_TEST_JOBS が不正なため終了します: ${jobs}`); return 2; }
@@ -338,6 +345,7 @@ async function executePlan(root: string, plan: Plan, jobsArg: string | null): Pr
   }
   if (plan.mode === "full") verify = await runFull(root, runEnv, plan.full_reasons);
   if (verify !== 0) return verify > 0 ? verify : 1;
+  noteDocClaims(root, ["explicit", "staged"].includes(plan.base) ? "" : plan.base);
   if (stepNames !== null) console.log(`verify-plan: Finished in ${((performance.now() - startedAt) / 1000).toFixed(2)}s (mode=targeted, checks=${stepNames.join(",")})`);
   return 0;
 }

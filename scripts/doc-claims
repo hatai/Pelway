@@ -1,0 +1,113 @@
+#!/usr/bin/env bash
+# 差分で足した説明文（文書とコードのコメント）を一覧にする。使い方と範囲は --help。
+set -euo pipefail
+
+usage() { echo "usage: $0 [--base <ref>] [--count]" >&2; exit 2; }
+
+help() {
+  cat <<'EOF'
+usage: scripts/doc-claims [--base <ref>] [--count]
+
+base との共通祖先から作業ツリーまで（未コミット・未追跡を含む）に足した説明文を、
+<ファイル>:<行>: <文> の形で並べる。push の前に 1 件ずつコードと照合するための一覧で、
+ズレの有無は判定しない。
+
+options:
+  --base <ref>   比較元の ref（既定: origin/main）
+  --count        件数だけを出す
+  -h, --help     この使い方を出す
+
+並べるもの: Markdown の行、行頭から始まるコメント、TOML の description。
+並べないもの: 記録と調査の文書（下の exclude）、コードと同じ行の末尾のコメント、
+Markdown のコードブロックの囲みの行。PR 本文は差分に無いので、別に照合する。
+
+終了コード: 0 = 一覧を出した（0 件を含む）、2 = 引数の誤り、3 = 差分を取れない
+EOF
+}
+
+base="origin/main"
+count_only=0
+while (($#)); do
+  case "$1" in
+    -h | --help) help; exit 0 ;;
+    --base) (($# >= 2)) || usage; base="$2"; shift 2 ;;
+    --count) count_only=1; shift ;;
+    *) usage ;;
+  esac
+done
+
+exclude=(':(exclude)docs/worklogs' ':(exclude)docs/research' ':(exclude)docs/competitors' ':(exclude)docs/planning')
+
+root="$(git rev-parse --show-toplevel)" || exit 3
+cd "$root"
+if ! merge_base="$(git merge-base "$base" HEAD 2>/dev/null)"; then
+  echo "doc-claims: $base との共通祖先が見つかりません（git fetch origin main を先に実行する）" >&2
+  exit 3
+fi
+
+tmp="$(mktemp -d)"
+trap 'rm -rf "$tmp"' EXIT
+
+# 未追跡のファイルも差分に入れる。利用者の index を変えないよう、写しに intent-to-add する。
+index="$(git rev-parse --git-path index)"
+if [[ -f "$index" ]]; then cp "$index" "$tmp/index"; fi
+export GIT_INDEX_FILE="$tmp/index"
+if ! git add --intent-to-add -- . 2>"$tmp/err" ||
+  ! git -c core.quotePath=false diff --no-color --no-ext-diff --no-textconv --no-renames \
+    --src-prefix=a/ --dst-prefix=b/ -U0 --inter-hunk-context=0 "$merge_base" -- . "${exclude[@]}" >"$tmp/diff" 2>"$tmp/err"; then
+  cat "$tmp/err" >&2
+  echo "doc-claims: 差分を取れません" >&2
+  exit 3
+fi
+
+awk '
+  function kind_of(p) {
+    if (p ~ /\.(md|mdx)$/) return "md"
+    if (p ~ /\.(rs|ts|tsx|js|jsx|mjs|cjs|css|pkl|slint|jsonc)$/) return "c"
+    if (p ~ /\.sql$/) return "sql"
+    if (p ~ /\.toml$/) return "toml"
+    if (p ~ /\.(sh|bash|py|yml|yaml)$/ || p !~ /\.[^\/]*$/) return "hash"
+    return ""
+  }
+  function is_claim(t) {
+    if (kind == "md") return t !~ /^(```|~~~)/
+    if (kind == "c") return t ~ /^(\/\/|\/\*|\*([ \t]|$))/
+    if (kind == "sql") return t ~ /^--/
+    if (kind == "toml" && t ~ /^description[ \t]*=/) return 1
+    if (kind == "toml" || kind == "hash") return t ~ /^#/ && t !~ /^#!/
+    return 0
+  }
+  # hunk の残り行数を数え、本文の行を見出し（+++ など）と取り違えない。
+  removed > 0 && /^-/ { removed--; next }
+  added > 0 && /^\+/ {
+    added--
+    text = substr($0, 2)
+    gsub(/^[ \t]+|[ \t\r]+$/, "", text)
+    if (text ~ /[^ \t#\/*<>!|:=-]/ && is_claim(text)) printf "%s:%d: %s\n", path, line, text
+    line++
+    next
+  }
+  /^\+\+\+ / { path = substr($0, 7); sub(/\t$/, "", path); kind = kind_of(path); next }
+  /^@@ / {
+    split($2, o, ","); split($3, n, ",")
+    removed = ($2 ~ /,/) ? o[2] + 0 : 1
+    added = ($3 ~ /,/) ? n[2] + 0 : 1
+    line = substr(n[1], 2) + 0
+  }
+' "$tmp/diff" >"$tmp/claims"
+
+total="$(($(wc -l <"$tmp/claims")))"
+if ((count_only)); then
+  echo "$total"
+  exit 0
+fi
+cat "$tmp/claims"
+echo "doc-claims: $total 件（base: $base）"
+if ((total)); then
+  cat <<'EOF'
+1 件ずつ、次のどれかにする:
+  消す      コードを読めば分かる条件・値・一覧の写し。守りたい内容ならテストにする
+  指す      別の場所に正本がある内容。ファイル・コマンド・テストの名前だけを書く
+  照合する  残す文（理由・使い方・制約）。根拠のコードを開き、条件・例外・数が合うことを確かめる
+EOF
+fi

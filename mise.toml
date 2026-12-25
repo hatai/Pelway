@@ -296,6 +296,10 @@ printf '%s\\n' "$warn_out" | bash scripts/deny-warn-extract.sh >&2
 description = "PR の差分行数を数え、800 行を超えたら失敗する（linguist-generated とバイナリは除く）"
 run = "bash scripts/pr-size.sh"
 
+[tasks.doc-claims]
+description = "差分で足した文書とコメントの文を、push 前にコードと照合するための一覧にする"
+run = "scripts/doc-claims"
+
 # workflow の uses: と .github/workflows/actions.lock の照合。arbitre の
 # actions-lock / unpinned-uses / yaml-syntax を offline・no-ignores で実行する。
 [tasks.actions-lock-check]
