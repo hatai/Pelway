@@ -53,26 +53,49 @@ app_key_status() {
     curl -q --silent --max-time 10 --output /dev/null --write-out '%{http_code}\n' --config - https://api.github.com/app
 }
 
-# keep_old <fnox 設定>: 設定を .bak に退避する。打ち直しても、最初の退避を上書きしない
+# keep_old <fnox 設定>: 設定を .bak に退避する。同じ端末で打ち直しても、最初の退避を上書きしない。
+# 前の作り直しの .bak が残っているときは止まる
+kept=" "
 keep_old() {
-  if [ -e "$1.bak" ]; then echo "退避済み: $1.bak" >&2; else cp -p "$1" "$1.bak"; fi
+  case "$kept" in *" $1 "*) echo "退避済み: $1.bak" >&2; return 0 ;; esac
+  if [ -e "$1.bak" ]; then echo "この端末で作っていない退避がある。止める: $1.bak" >&2; return 1; fi
+  cp -p "$1" "$1.bak" && kept="$kept$1 "
 }
 
-# renew_age_key <fnox 設定> <provider> <age 鍵のファイル>: age 鍵を作り直し、設定の中の値を新しい鍵で暗号化し直す。
-# 古い設定と鍵は .bak に残り、.bak の設定は古い鍵で読める。途中で失敗したら元のファイルには触れない
+# new_config <fnox 設定> <provider> <age 鍵のファイル>: 値の無い設定と age 鍵を新しく作る。どちらかがすでにあれば止まる
+new_config() {
+  if [ -e "$1" ] || [ -e "$3" ]; then echo "すでにある。止める: $1 か $3" >&2; return 1; fi
+  mkdir -p "$(dirname "$1")" "$(dirname "$3")" && (
+    umask 077 && age-keygen -o "$3" 2>/dev/null &&
+      printf '[providers.%s]\ntype = "age"\nkey_file = "%s"\nrecipients = ["%s"]\n\n[secrets]\n' "$2" "$3" "$(age-keygen -y "$3")" >"$1"
+  )
+}
+
+# renew_age_key <provider> <age 鍵のファイル> <その鍵を使う fnox 設定>...: age 鍵を作り直し、渡した設定の値を新しい鍵で暗号化し直す。
+# 古い設定と鍵は .bak に残り、.bak の設定は古い鍵で読める。値を移し終えるまで、元のファイルは変えない
 renew_age_key() {
-  local cfg="$1" provider="$2" age="$3" name value
-  if [ -e "$cfg.bak" ] || [ -e "$age.bak" ]; then echo "前の退避（.bak）が残っている。中身を確かめてから進める" >&2; return 1; fi
-  rm -f "$cfg.new" "$age.new"
-  (umask 077 && age-keygen -o "$age.new" 2>/dev/null) && cp -p "$cfg" "$cfg.new" || return 1
-  sed -i "s|^recipients = .*|recipients = [\"$(age-keygen -y "$age.new")\"]|" "$cfg.new"
-  while read -r name; do
-    value="$(fnox -c "$cfg" get "$name" </dev/null)" &&
-      printf '%s' "$value" | fnox -c "$cfg.new" set --provider "$provider" "$name" >/dev/null ||
-      { echo "$name を移せない。元のファイルは変えていない" >&2; rm -f "$cfg.new" "$age.new"; return 1; }
-  done < <(awk '/^\[/ { f = ($0 == "[secrets]"); next } f && /^[A-Za-z_]/ { sub(/ *=.*/, ""); print }' "$cfg")
-  sed -e '/^key_file = /d' -e "s|^\[providers\.$provider\]\$|&\nkey_file = \"$age.bak\"|" "$cfg" >"$cfg.bak" && chmod 600 "$cfg.bak" &&
-    mv "$age" "$age.bak" && mv "$age.new" "$age" && mv "$cfg.new" "$cfg"
+  local provider="$1" age="$2" cfg name value old new
+  shift 2
+  [ -f "$age" ] && old="$(age-keygen -y "$age")" || { echo "age 鍵を読めない。止める: $age" >&2; return 1; }
+  for cfg in "$@"; do
+    if [ -e "$cfg.bak" ] || [ -e "$age.bak" ]; then echo "退避（.bak）が残っている。止める: $cfg" >&2; return 1; fi
+    if ! grep -qF "\"$old\"" "$cfg" || grep -qE '^\[(profiles|secrets\.)' "$cfg" ||
+      awk '/^\[/ { f = ($0 == "[secrets]"); next } f && /value = / && !/provider = / { x = 1 } END { exit !x }' "$cfg"; then echo "この鍵の設定ではないか、扱えない形。止める: $cfg" >&2; return 1; fi
+  done
+  rm -f "$age.new"
+  (umask 077 && age-keygen -o "$age.new" 2>/dev/null) && new="$(age-keygen -y "$age.new")" || return 1
+  for cfg in "$@"; do
+    (umask 077 && sed "s|\"$old\"|\"$new\"|" "$cfg" >"$cfg.new") || return 1
+    while read -r name; do
+      value="$(fnox -c "$cfg" get "$name" </dev/null)" &&
+        printf '%s' "$value" | fnox -c "$cfg.new" set --provider "$provider" "$name" >/dev/null ||
+        { echo "$name を移せない。元のファイルは変えていない" >&2; return 1; }
+    done < <(awk -v p="provider = \"$provider\"" '/^\[/ { f = ($0 == "[secrets]"); next } f && index($0, p) { sub(/ *=.*/, ""); print }' "$cfg")
+  done
+  for cfg in "$@"; do
+    (umask 077 && awk -v h="[providers.$provider]" -v k="key_file = \"$age.bak\"" '/^\[/ { f = ($0 == h) } f && /^key_file = / { next } { print } $0 == h { print k }' "$cfg" >"$cfg.bak") || return 1
+  done
+  mv "$age" "$age.bak" && mv "$age.new" "$age" && for cfg in "$@"; do mv "$cfg.new" "$cfg" || return 1; done
 }
 ```
 
@@ -88,12 +111,18 @@ renew_age_key() {
 
 作り直せるのは、そのルーティンの持ち主の bot だけ。見張り役 `agent-watch` が読む値は `~/.config/pelway-agent-notify/fnox.toml` にある（形は [dev-environment.md](../dev-environment.md)「通知用の秘密（agent-watch の fnox 設定と age 鍵）」）。`PELWAY_NOTIFY_FNOX_CONFIG` で場所を変えているときは、その場所に読み替える。
 
+順番は、きっかけで変わる。
+
+- **漏れた疑いがあるとき**: 1 → 2 → 6 → 3 → 4 → 5 → 7 → 8。古い webhook を先に消す。リポジトリの Secret にも同じ webhook を登録しているときは、手順 6 の前に、次の節の手順 1 を済ませる。
+- **それ以外**: 1 から 8 の順。新しい値で届くことを手順 4 で確かめてから、古い webhook を消す。
+- **PC をなくしたなど、古い設定が手元に無いとき**: 「古い設定が手元に無いとき」に従う。
+
 1. 古い設定を退避する。age 鍵も作り直すときは、`keep_old` の代わりに `renew_age_key` を使う。
 
    ```bash
    dir=~/.config/pelway-agent-notify
    keep_old "$dir/fnox.toml"
-   # age 鍵も作り直すとき: renew_age_key "$dir/fnox.toml" notify_age "$dir/age.txt"
+   # age 鍵も作り直すとき: renew_age_key notify_age "$dir/age.txt" "$dir/fnox.toml"
    ```
 
 2. 古い値がまだ通ることを確かめる。2xx が出る。
@@ -110,11 +139,11 @@ renew_age_key() {
    for name in PELWAY_NOTIFY_WEBHOOK_URL PELWAY_NOTIFY_WEBHOOK_KEY; do
      read -rsp "$name: " value && echo
      printf '%s' "$value" | fnox -c "$dir/fnox.toml" set --provider notify_age "$name" >/dev/null
-   done; unset value
+   done; unset value; notify_status "$dir/fnox.toml"
    ```
 
-   `agent-watch` は送るたびに設定を読むので、再起動は要らない。
-5. 同じ webhook をリポジトリの Secret にも登録しているときは、次の節の手順 1〜3 を行う。漏れた疑いがあるときは、先に手順 6 を済ませる。
+   最後に 2xx が出れば、新しい値は通る。`agent-watch` は送るたびに設定を読むので、再起動は要らない。
+5. 同じ webhook をリポジトリの Secret にも登録しているときは、次の節の手順 1〜3 を行う（手順 1 を済ませていれば 2 から）。
 6. 古いルーティン（または古い webhook）を、持ち主の bot が消す。
 7. **古い値が無効になったことの確認**: 1 行目が 2xx、2 行目が拒否になる。
 
@@ -122,7 +151,7 @@ renew_age_key() {
    notify_status "$dir/fnox.toml"; notify_status "$dir/fnox.toml.bak"
    ```
 
-   あわせて、この手順のテスト通知が Grok Bot に 1 件だけ届いたことを部屋で確かめる。
+   テスト通知は GitHub の通知の形で送るので、受け手のルーティンによっては部屋に出ない。見張り役の本物の通知が新しい値で届いていることは、次に通知が出た後の `pitchfork logs agent-watch` の HTTP ステータスで確かめる。
 8. 退避を消す。消すまでは、古い値がディスクに残る。
 
    ```bash
@@ -133,10 +162,19 @@ renew_age_key() {
 
 差し替えられるのはリポジトリの管理者。**新しい値の発行**は、共通の webhook の持ち主が前の節の手順 3 で行う。持ち主と管理者が別の人なら、持ち主に一時的に管理者の権限を付けるか、二人で同じ画面を使って持ち主が入力し、値をチャットで送らない。
 
-1. 持ち主が、手元に残る古い値を打ち、まだ通ることを確かめる。2xx が出る。GitHub の Secret は登録した後に読み出せないので、確認には手元の値を使う。端末は手順 4 まで閉じない。
+漏れた疑いがあるときは、手順 1 の後に手順 4 を先に行い、新しい値を発行してから 2・3 に進む。
+
+1. 持ち主が、手元に残る古い値で、まだ通ることを確かめる。2xx が出る。GitHub の Secret は登録した後に読み出せないので、確認には手元の値を使う。端末は手順 4 まで閉じない。
 
    ```bash
    read -rsp '古い URL: ' old_url && echo && read -rsp '古い Authorization（Bearer を含む全体）: ' old_auth && echo && webhook_status "$old_url" "$old_auth"
+   ```
+
+   前の節で退避した `.bak` に同じ値があるときは、打たずに読み取る。
+
+   ```bash
+   bak=~/.config/pelway-agent-notify/fnox.toml.bak
+   old_url="$(fnox -c "$bak" get PELWAY_NOTIFY_WEBHOOK_URL)" && old_auth="Bearer $(fnox -c "$bak" get PELWAY_NOTIFY_WEBHOOK_KEY)" && webhook_status "$old_url" "$old_auth"
    ```
 
    古い値がどこにも残っていないときは、手順 4 の代わりに、古いルーティンが消えていることを持ち主の画面で確かめ、「古い値では試していない」と記録する。すでに古いルーティンを消したときも、ここでは 2xx にならないので同じ扱いにする。
@@ -173,6 +211,8 @@ App の設定画面を開ける、App の持ち主が行う。鍵の名前は Ap
 | `pelway-review` | `~/.config/pelway-agent-review/fnox.toml` | `review_age` | `~/.config/pelway-agent-review/age.txt` | `PELWAY_REVIEW_APP_ID` | `PELWAY_REVIEW_APP_KEY` |
 | `pelway-qa` | `~/.config/pelway-agent-qa/fnox.toml` | `qa_age` | `~/.config/pelway-agent-qa/age.txt` | `PELWAY_QA_APP_ID` | `PELWAY_QA_PRIVATE_KEY` |
 
+この表と違う場所に置いているときは、その場所に読み替える。古い設定が手元に無いときは、「古い設定が手元に無いとき」に従う。
+
 1. 漏れた疑いがあるときは、最初に App のインストールを一時停止する（リポジトリの持ち主の Settings → Applications → 対象の App → Suspend）。鍵を消しても、発行済みのトークンは最長 1 時間使えるため。
 2. **新しい値の発行**: App の設定画面で新しい秘密鍵を作り、`.pem` を受け取る。鍵が 1 本だけのときは古い鍵を消せないので、必ず先に作る（[GitHub の説明](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/managing-private-keys-for-github-apps)）。
 3. **差し替え**: 表の値を入れて退避し、古い鍵がまだ通ること（200）を確かめてから、新しい鍵を登録する。
@@ -180,7 +220,7 @@ App の設定画面を開ける、App の持ち主が行う。鍵の名前は Ap
    ```bash
    cfg=~/.config/pelway-agent/fnox.toml provider=age age=~/.config/fnox/age.txt id=PELWAY_DEV_APP_ID key=PELWAY_DEV_APP_KEY
    keep_old "$cfg"
-   # age 鍵も作り直すとき（keep_old の代わり）: renew_age_key "$cfg" "$provider" "$age"
+   # age 鍵も作り直すとき（keep_old の代わり）: renew_age_key "$provider" "$age" "$cfg"
    app_key_status "$cfg.bak" "$id" "$key"
    ```
 
@@ -190,7 +230,13 @@ App の設定画面を開ける、App の持ち主が行う。鍵の名前は Ap
    app_key_status "$cfg" "$id" "$key"
    ```
 
-   `~/.config/fnox/age.txt` は fnox の既定の鍵でもある。作り直す前に、この鍵で暗号化したほかの fnox 設定が無いかを確かめる。あれば、その値も漏れたものとして作り直し、同じ新しい鍵で登録し直すまで `.bak` を消さない。
+   `pelway-dev` の `~/.config/fnox/age.txt` は、fnox のグローバル設定（`~/.config/fnox/config.toml`）の鍵でもある。作り直すときは、この鍵を使う設定をまとめて渡す。片方だけを渡すと、もう片方が読めなくなる。
+
+   ```bash
+   renew_age_key age ~/.config/fnox/age.txt ~/.config/pelway-agent/fnox.toml ~/.config/fnox/config.toml
+   ```
+
+   age 鍵が漏れた疑いのときは、グローバル設定に入っているほかの値も漏れたものとして、それぞれの発行元で作り直す。すべて終わってから、`config.toml.bak` も消す。
 
    200 が出たら、手順 4 のコマンドで新しい鍵の指紋を出し（`$cfg.bak` を `$cfg` に替える）、だれに渡した鍵かと一緒に App の持ち主が手元に控える。GitHub の画面には鍵の持ち主が出ないため。控えたら `.pem` を `rm` で消す。
 4. App の設定画面で古い鍵を消す。どれが古い鍵かは、画面の SHA256 の指紋を次の出力と比べて決める。
@@ -208,3 +254,31 @@ App の設定画面を開ける、App の持ち主が行う。鍵の名前は Ap
    ```
 
 6. `rm -f "$cfg.bak" "$age.bak"` で退避を消す。手順 1 で一時停止したときは、停止から 1 時間たった後に再開する。
+
+## 古い設定が手元に無いとき
+
+PC をなくしたときなど、退避する元が無い場合の進め方。古い値では試せないので、消したことを画面で確かめ、「古い値では試していない」と記録する。
+
+- **webhook**: 古いルーティンを持ち主の bot が消し、画面から無くなったことを確かめる。次のコマンドで設定を作り、「Grok Bot のルーティンの webhook」の手順 3 と 4 を行う。手順 4 の 2xx で終わりとする。同じ webhook をリポジトリの Secret にも登録しているときは、「リポジトリの Secret」の手順 2 と 3 も行う。
+
+  ```bash
+  dir=~/.config/pelway-agent-notify
+  notify_status() { webhook_status "$(fnox -c "$1" get PELWAY_NOTIFY_WEBHOOK_URL)" "Bearer $(fnox -c "$1" get PELWAY_NOTIFY_WEBHOOK_KEY)"; }
+  new_config "$dir/fnox.toml" notify_age "$dir/age.txt"
+  ```
+
+- **GitHub App の秘密鍵**: 「GitHub App の秘密鍵」の手順 1 と 2 を行い、画面で古い鍵を消す。控えの指紋で見分け、控えが無ければ、新しい鍵のほかをすべて消す（ほかの人が使っている鍵も止まるので、先に知らせる）。1 時間たってから一時停止を解く。その App を使い続けるときだけ、表の値を入れて設定を作り直す。App ID は App の設定画面にある。
+
+  ```bash
+  cfg=~/.config/pelway-agent/fnox.toml provider=age age=~/.config/fnox/age.txt id=PELWAY_DEV_APP_ID key=PELWAY_DEV_APP_KEY
+  new_config "$cfg" "$provider" "$age"
+  printf '%s' '<App ID>' | fnox -c "$cfg" set --provider "$provider" "$id" >/dev/null
+  ```
+
+  ```bash
+  pem=<受け取った .pem のパス>
+  fnox -c "$cfg" set --provider "$provider" "$key" <"$pem" >/dev/null
+  app_key_status "$cfg" "$id" "$key"
+  ```
+
+  200 が出たら、手順 3 と同じように指紋を控えて `.pem` を消す。残りの値の名前は `scripts/setup/agent-accounts.sh` にある。
