@@ -229,12 +229,16 @@ async fn save(pool: &PgPool, chat: &SavedChat) -> sqlx::Result<()> {
     .execute(&mut *tx)
     .await?;
     for channel in &chat.channels {
-        sqlx::query("INSERT INTO channels (workspace_id, id, name) VALUES ($1, $2, $3)")
-            .bind(channel.workspace_id.as_str())
-            .bind(channel.channel_id.as_str())
-            .bind(&channel.name)
-            .execute(&mut *tx)
-            .await?;
+        // now() は 1 つのトランザクションの中で同じ値になり、足した順が残らない。
+        sqlx::query(
+            "INSERT INTO channels (workspace_id, id, name, created_at) \
+             VALUES ($1, $2, $3, clock_timestamp())",
+        )
+        .bind(channel.workspace_id.as_str())
+        .bind(channel.channel_id.as_str())
+        .bind(&channel.name)
+        .execute(&mut *tx)
+        .await?;
         for (position, member) in (0_i32..).zip(&channel.members) {
             sqlx::query(
                 "INSERT INTO channel_members \

@@ -912,7 +912,7 @@ impl DataStore {
     ///
     /// # Errors
     /// 同じ `client_msg_id` で要求の内容が違うとき [`StoreError::Conflict`]。
-    /// 保存先で確定できないとき [`StoreError::Unavailable`]（記録しない）。
+    /// 保存先に関する失敗は [`add_message`](Self::add_message) と同じ。
     pub fn post_message(
         &mut self,
         input: NewMessage,

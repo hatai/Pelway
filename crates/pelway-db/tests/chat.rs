@@ -38,16 +38,24 @@ fn chat(workspace: &str) -> SavedChat {
         created_at: 1_798_182_133_457 + seq,
     };
     SavedChat {
-        channels: vec![Channel {
-            workspace_id: workspace_id.clone(),
-            channel_id: ChannelId::from("ch-1"),
-            name: "案件".to_owned(),
-            // 並び順が ID の順と違っても、そのまま戻ること。
-            members: vec![
-                member("m-z", MemberKind::Human),
-                member("m-a", MemberKind::Bot),
-            ],
-        }],
+        // チャンネルも参加者も、並び順が ID の順と違っても、そのまま戻ること。
+        channels: vec![
+            Channel {
+                workspace_id: workspace_id.clone(),
+                channel_id: ChannelId::from("ch-1"),
+                name: "案件".to_owned(),
+                members: vec![
+                    member("m-z", MemberKind::Human),
+                    member("m-a", MemberKind::Bot),
+                ],
+            },
+            Channel {
+                workspace_id: workspace_id.clone(),
+                channel_id: ChannelId::from("ch-0"),
+                name: "後から足した".to_owned(),
+                members: vec![],
+            },
+        ],
         messages: vec![
             message(1, MemberKind::Human, None, Some("cm-1")),
             message(2, MemberKind::Bot, Some("msg-00000001"), None),
