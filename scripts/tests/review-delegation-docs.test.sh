@@ -62,18 +62,8 @@ check implementer_results .agents/skills/implement-issue/references/results.md \
   '`out-of-scope:`'
 
 check command_team_delegate .agents/skills/command-team/SKILL.md \
-  '委託・遅延実行タスクの陳腐化ガード' \
-  '`[review-invalid]`' \
-  '設定の不備:' \
-  '有効な Approve' \
-  '必要な実行'
-check command_team_delegate_approve .agents/skills/command-team/references/approve.md \
-  'どの Approve も有効な Approve に数えない' \
-  '`[review-invalid-resolved]`' \
-  '`pelway-dev[bot]`' \
-  '実行の投稿'
-check command_team_delegate_review .agents/skills/command-team/references/review.md \
-  '`approval-required`'
+  '### レビュー担当と effort' \
+  'skill `review-pr`'
 
 check runbook_delegate docs/agents/grokbot-runbook.md \
   'codex_review' \

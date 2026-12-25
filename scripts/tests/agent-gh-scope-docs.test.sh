@@ -67,14 +67,11 @@ check external_participants_list agent-team.policy.toml \
 
 check external_pr_flow .agents/skills/command-team/SKILL.md \
   'fleet 外の作成者' \
-  '確かめ直す' \
-  '`[external_participants]`' \
   '`ready-for-agent`'
-check external_pr_flow_merge .agents/skills/command-team/references/merge.md \
-  'external-pr-automerge-approval' \
-  '<!-- external-pr-automerge-approval required=yes -->' \
-  '<!-- external-pr-automerge-approval required=no -->' \
-  '<!-- external-participants-add login=<その login> list=<collaborators|platform_identities> -->'
+check policy_login_change_merge .agents/skills/command-team/references/merge.md \
+  '`[external_participants]`' \
+  '`[decision_makers]`' \
+  '`references/basis.md`'
 
 check review_pr_external_participants .agents/skills/review-pr/references/basis.md \
   '`[external_participants]`' \

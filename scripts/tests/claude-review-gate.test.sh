@@ -1,29 +1,13 @@
 #!/usr/bin/env bash
-# Issue #256: claude_review の稼働ゲート。
-# command-team が Claude のレビュー担当の保留（「確認が済むまで使わない」）を解くときは、
-# 解除の行が確認記録を参照し、docs/dev-environment.md「レビュー担当の Claude」の
-# 記録欄（確認手順の結果）が全項目記入済みであることが前提。
-# 記録を消す・保留の文面だけ戻す変更はここで検出する。
+# Issue #256: docs/dev-environment.md「レビュー担当の Claude」の記録欄（確認手順の結果）が、
+# 全項目記入済みのまま残っていることを確かめる。
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-SKILL="$ROOT/.agents/skills/command-team/references/review.md"
 DOC="$ROOT/docs/dev-environment.md"
 failures=()
 
-# 1. command-team の「Claude のレビュー担当」の行:
-#    - 保留（確認が済むまで使わない）が解けている
-#    - 確認記録（dev-environment.md の確認手順の結果）を参照している
-claude_line="$(grep -n 'Claude のレビュー担当' "$SKILL")"
-[[ -n "$claude_line" ]] || failures+=("command-team: 'Claude のレビュー担当' の行が無い")
-if [[ -n "$claude_line" ]]; then
-  grep -qF '確認が済むまで使わない' <<<"$claude_line" && \
-    failures+=("command-team: Claude の保留（確認が済むまで使わない）が残っている")
-  grep -qF '確認手順の結果' <<<"$claude_line" || \
-    failures+=("command-team: Claude の行が記録欄（確認手順の結果）を参照していない: $claude_line")
-fi
-
-# 2. dev-environment.md「レビュー担当の Claude」節の記録欄:
+# dev-environment.md「レビュー担当の Claude」節の記録欄:
 #    - 4 行分の項目がある
 #    - 各項目の結果セル（2 列目）が記入済み（空欄・プレースホルダーでない）
 #    - 未実施・未記入が残っていない

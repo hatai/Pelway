@@ -49,7 +49,6 @@ check_absent details_no_unpushed_overlimit_resume docs/agents/implement-issue-de
   '手順 6 の同じ項に戻り、未 push のコミットを push する'
 
 # 目安を超えたら警告、上限を超えたら分割（Issue #1422）。承認コメントやラベルで上限超えを通す経路は残らない。
-# skill command-team 側の文言は、手順の書き換えが済むまでの現状を固定する。
 check agents_size_rule AGENTS.md \
   'the target is 800 added and 2000 deleted lines' \
   'up to 1000 added and 2500 deleted lines, the check only warns and the PR proceeds' \
@@ -58,12 +57,8 @@ check spec_size_rule docs/superpowers/specs/agent-team.md \
   '目安は追加 800 行・削除 2000 行' \
   '追加 1000 行・削除 2500 行までは pr-size が警告だけを出し' \
   '分割の仕方は PR の作成者が決め、hatai の承認は要らない'
-check command_team_no_exception .agents/skills/command-team/SKILL.md \
-  'pr-size の上限超過は例外を設けず必ず分割する' \
-  'split-plan の採否は hatai が決める' \
-  '指揮役は単独では承認しない'
-check command_team_no_exception_merge .agents/skills/command-team/references/merge.md \
-  '実装担当は上限超過の差分を push せずに止まる'
+check command_team_split_owner .agents/skills/command-team/SKILL.md \
+  'PR の分け方は PR の作成者が決める。指揮役や hatai の承認を待たせない'
 check invariants_size_rule docs/agents/invariants.md \
   '上限（追加 1000・削除 2500）を超えたら失敗とし、上限を超えた PR は分割する'
 check decisions_size_rule docs/agents/decisions.md \

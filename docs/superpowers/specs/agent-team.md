@@ -119,7 +119,7 @@ GitHub の操作は、人もエージェントも、その環境でログイン�
 
 - 共有ポリシー固定の項目・知らないキーが `agent-team.toml` にあれば「`<file>: warning: <キー>: <理由>`」を標準エラーに出して無視する。警告と検証エラーには `agent-team.toml` の値を出さず、キー名と理由だけを出す（`effective` などの正常な出力には合成結果の値が入る）。黙って適用も黙って無視もしない
 - 合成結果は検証を通す。通らなければ `validate`・`slots`・`effective` は非 0 で止まる（共有ポリシーの制約を `agent-team.toml` が下げることはできない）。`agent-team.toml` の `agents` に無い担当は合成結果に入らず、一部の CLI だけが入ったマシンでも検証を通る
-- 共有ポリシーで必須の役に当たる担当（`constraints.required_agents`。現在は `codex`）が `use` で使えないときは、キー名と直し方（codex を `use` に戻すか、人が担当を割り当て直す）つきの警告を出す（自動で別の担当に回さない）。足りない必須の担当は、`slots` の標準出力の `missing <担当>` の行から見張りが `slots.json` の `missing` と watch.log の `SLOTS missing <担当>` の行に写す（機械向けの経路は標準出力の行。警告のキー名には設定ファイルのキー名が入るため、見張りは標準エラーからは拾わない）。codex が使えないあいだは skill `command-team` の「マージ」の codex 担当の条件を満たせないため、指揮役は高リスク・security=yes の仕事の着手を止める（それ以外の優先順位の仕事は止めない。正本は skill `command-team` の「割り当ての可否（blocker の確認）」）。不足の扱いは指揮役が持ち、指揮役への routing を伴う決定待ちとして指揮役が `needs-decision` を付ける。実装役は `needs-decision` を付けない
+- 共有ポリシーで必須の役に当たる担当（`constraints.required_agents`。現在は `codex`）が `use` で使えないときは、キー名と直し方（codex を `use` に戻すか、人が担当を割り当て直す）つきの警告を出す（自動で別の担当に回さない）。足りない必須の担当は、`slots` の標準出力の `missing <担当>` の行から見張りが `slots.json` の `missing` と watch.log の `SLOTS missing <担当>` の行に写す（機械向けの経路は標準出力の行。警告のキー名には設定ファイルのキー名が入るため、見張りは標準エラーからは拾わない）。codex が使えないあいだ、指揮役は高リスク・security=yes の仕事の着手を止める（それ以外の優先順位の仕事は止めない。正本は skill `command-team` の「割り当ての可否（blocker の確認）」）。不足の扱いは指揮役が持ち、指揮役への routing を伴う決定待ちとして指揮役が `needs-decision` を付ける。実装役は `needs-decision` を付けない
 
 ## マージキュー
 

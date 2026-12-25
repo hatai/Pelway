@@ -131,22 +131,12 @@ check cond6b_spec_missing_gate docs/superpowers/specs/agent-team.md \
   'codex を `use` に戻すか、人が担当を割り当て直す' \
   '「割り当ての可否（blocker の確認）」'
 
-# 条件6c（Issue #804・hatai 決定の追加条件）: マージには現在の head への codex の
-# 有効な Approve が優先順位の表と独立して要ることが command-team の「マージ」（正本）に、
-# missing の機械向けの経路が標準出力の `missing <担当>` の行
-# であることが runbook と仕様に書かれ、仕様にはその関門の正本（command-team「マージ」の
-# codex 担当の条件）への参照があること（文言の存在確認）。
-check cond6c_command_team_merge_gate .agents/skills/command-team/SKILL.md \
-  'codex 担当の有効な Approve'
-check cond6c_command_team_merge_gate_merge .agents/skills/command-team/references/merge.md \
-  'キューに投入する条件' \
-  '委託記録の `to:` が codex の実行の投稿' \
-  'codex の委託記録が無い'
+# 条件6c（Issue #804）: missing の機械向けの経路が標準出力の `missing <担当>` の行であることが、
+# runbook と仕様に書かれている（文言の存在確認）。
 check cond6c_runbook_missing_channel docs/agents/grokbot-runbook.md \
   '`missing <担当>` の行'
 check cond6c_spec_missing_channel docs/superpowers/specs/agent-team.md \
-  '`missing <担当>` の行' \
-  '「マージ」の codex 担当の条件'
+  '`missing <担当>` の行'
 
 # 条件7（Issue #715）: 上限と登録情報の正本が agent-team.toml であることが、
 # 対象の 4 文書のそれぞれに参照として書かれている。
@@ -198,68 +188,11 @@ check cond7c_runbook_slots docs/agents/grokbot-runbook.md \
 check cond7d_runbook_no_assign docs/agents/grokbot-runbook.md \
   '使用数か上限を確認できなければ'
 
-# 条件6d（Issue #1098）: マージキューは Trunk Merge Queue。投入は `/trunk merge`、
-# pelway-dev[bot] の承認状態は 1 か所に書き、ケース A/B の両方の手順を残す。
+# 条件6d（Issue #1098）: マージキューは Trunk Merge Queue。投入は `/trunk merge`。
 check cond6d_command_team_trunk_merge .agents/skills/command-team/references/merge.md \
-  '旧運用の Kodiak と `automerge` ラベルは廃止した' \
-  '指揮役が行うのはケース A のキューへの投入と、投入直前・投入後の確認だけである' \
-  '条件を満たしたら下のケースに従い' \
-  '`automerge` ラベルだけではキューに入らない' \
-  '`pelway-dev[bot]` の承認状態の記録はこの節のこの行だけに置く。現在の状態: ' \
-  '出どころの検査は Issue #1100 の未決事項で今は無い' \
-  'この検査が無い間も、ケース A を通常の経路とする' \
-  'ケース A（`pelway-dev[bot]` が承認済み）' \
-  'ケース B（承認が外れた・投入が断られたときの予備。Trunk が未署名コミットを理由に拒否した場合はこの予備に進まず' \
-  '`[trunk-merge-request] head: <現在の head>` を残し' \
-  '下の「マージ後の照合」を行う' \
-  'PR 番号・head・コメントの ID の組が指揮役の巡回記録にあり' \
-  '編集者が `trunk-io`（`Bot`）か `hatai`（`User`）だけのときに限って投入者と投入時刻を使う' \
-  '投入の後に head が動いたとき、投入時刻と同じ秒の更新があるとき' \
-  '`/trunk merge` コメントが、作成者を問わずちょうど 1 件で' \
-  '受理された投入の証跡が書き換えられた・消された場合と区別できないので報告する' \
-  '投入時刻までにそろい、マージ時刻まで有効だったかで判定する' \
-  '後で dismiss されていても、投入の時点では有効として扱う' \
-  '2 つのジョブ（同じ試行の `/jobs`）がその時刻までに完了し、どちらも `success` であること' \
-  '`sha:` がマージされた head と一致し、`created_at` が投入時刻より前' \
-  'どちらが先かによって判定が変わるときも、組み立て直せないものとして扱う' \
-  '条件が欠けたことを示すコメント（`[review-invalid]`、ラウンドサマリー）は、編集を理由に捨てず、正本の読み出しで数える' \
-  '編集されたコメントは、どちらの種類でも、数えるかどうかを決めるだけで終えず' \
-  '判定に使う記録を残す名義（`pelway-dev[bot]`・`pelway-review[bot]`・`pelway-qa[bot]`・`hatai`）のコメントとレビューの全件を' \
-  '本文の書式や未編集の条件で候補を絞る前に、作られた時期によらず確かめる' \
-  '編集されたコメントとは、GraphQL の `lastEditedAt` に値があるもの、または REST の `created_at` と `updated_at` が違うもの' \
-  '`lastEditedAt` を読めないコメントは、未編集と数えず、確かめられないものとして扱う' \
-  '期間に作られた `pelway-dev[bot]` のコメントに、編集されたもの（冒頭の定義）が無く' \
-  'これらの名義のコメントに編集されたもの（冒頭の定義）がある' \
-  'これらの名義のレビューに編集されたもの（GraphQL の `reviews` の `lastEditedAt` に値があるもの）がある' \
-  '照合の時点までに PR のコメントの削除（GraphQL の `COMMENT_DELETED_EVENT`）がある' \
-  '3 と 4 の状態を組み立て直せないものとして扱い、hatai 本人の投入でも報告する' \
-  '「条件が欠けていた」と巡回記録に残すだけで終えない' \
-  '返す PR が対象 PR の 1 件だけのときに限って、対象 PR の実行と数える' \
-  'やり直さなかったジョブは元の時刻と結果のまま最新の試行の `/jobs` に載る' \
-  '証跡を読めないときは、hatai 本人の投入でも報告する' \
-  '実装担当は自分の PR に `/trunk merge` を投稿しない' \
-  '手順違反として hatai に報告する' \
-  'scripts/agent-gh dev pr comment <M> --body' \
-  '`/trunk merge` をコメントして投入する' \
-  'キューに入ったことは `trunk-io[bot]` のコメントで確かめる' \
-  'マージコミットの作者が `trunk-io[bot]`' \
-  'Trunk の競合時の通知はこのリポジトリでは未確認のままにする' \
-  'ケース A のキューへの投入と投入後の確認は「マージ」の手順に従って指揮役が行う' \
-  'ケース B の投入は hatai 本人が行い' \
-  'マージの実行は Trunk Merge Queue か hatai の admin マージだけに限る' \
-  '現在の head と最新の承認済み main を読み直し' \
-  '上の「キューに投入する条件」をすべて再確認する' \
-  '`[trunk-merge-precheck] head: <現在の head の 40 桁の SHA> main: <承認済み main の先頭の 40 桁の SHA>` を残し' \
-  'このコメントは事前確認の記録で、単独では投入の裏付けにしない' \
-  'そのコメントの URL を添えて同じ結果を開発リード経由で hatai に返す' \
-  '開発リード経由で返された今回の再確認の結果とコメント URL を受け' \
-  'その URL が指す `pelway-dev[bot]` のコメントが未編集で' \
-  'その確認の直後に `/trunk merge` をコメントするか' \
-  '確認後に投入条件が崩れた' \
-  '指揮役は投入の保留を伝え、hatai は投入しない' \
-  '指揮役は投入操作を行わず、投入直前の確認と投入後の確認を行う' \
-  'この事前確認は投入前の関門で、投入後の照合を置き換えない' \
-  '見張りの Trunk 対応は Issue #1100 に委ねる'
+  '投入するのは PR の作成者か、作成者が任せたエージェントである' \
+  "gh pr comment <M> --body '/trunk merge'" \
+  'キューに入ったことは `trunk-io[bot]` のコメントで'
 check_absent cond6d_pr_steward_legacy_absent .agents/skills/command-team/SKILL.md \
   'Kodiak がコンフリクトで `automerge` を外した PR' \
   'マージは Kodiak または hatai の admin マージだけが行う' \

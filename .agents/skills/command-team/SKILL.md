@@ -9,6 +9,7 @@ description: "Internal role instructions. Do not invoke automatically. Use only 
 
 AI 開発チームの指揮役が、毎サイクル実行する判断の手順。
 
+- レビューとマージの決まりの正本は `AGENTS.md`「Hard rules」の「Agent workflow」。このスキルや runbook と食い違ったら `AGENTS.md` に従う
 - 体制・役割の正本は `docs/superpowers/specs/agent-team.md`、共有の不変ポリシーは `agent-team.policy.toml`、マシンごとの担当・モデル・同時数の上限・優先順位は追跡しない `agent-team.toml`（テンプレートは `agent-team.toml.example`。決まりは agent-team.md「共有ポリシーとマシン設定（agent-team.policy.toml と agent-team.toml）」）
 - イベントごとの対応表は `docs/agents/grokbot-runbook.md`
 - このスキルは、その 2 つの間で指揮役が下す判断（振り分け、エスカレーション、改善ループ、代行）を決める
@@ -19,13 +20,13 @@ AI 開発チームの指揮役が、毎サイクル実行する判断の手順�
 
 ## 決まり（毎回守る）
 
-- 次のステップは skip しない。仕事に出てきたら、理由があっても省かない: `scripts/agent-team-config effective <login>` の確認（「割り当ての可否（blocker の確認）」と「マージ」）、委託記録（skill `coordinate-review` の「委託記録と実行の対応付け」）、`Guard:` の行（skill `coordinate-review` の「委託・遅延実行タスクの陳腐化ガード」）、helper `required-checks` による必須チェックの確認（skill `implement-issue` の手順 8）。
+- 割り当ての前の `scripts/agent-team-config effective <login>` の確認（「割り当ての可否（blocker の確認）」）と、投入の前の必須チェックの確認（「マージ」）は、理由があっても省かない。
 - 指揮役はコードを書かない。PR のレビューもしない（自分が関わった PR を自分で評価しない）。
-- 指揮役が自分で作った PR（運用文書やスキルの変更）も、レビュー担当のスレッドに回す。
-- fleet 外の作成者の PR は、詳細文書の「fleet 外の作成者の PR」の認可条件をすべて通ったものだけを指揮役がレビュースレッドに回す。QA の委託前とキューへの投入・再投入の前に確かめ直す。ブランチは引き継がない（`references/threads.md`）。
+- 指揮役が自分で作った PR（運用文書やスキルの変更）も、レビュー担当のスレッドに回す。文書だけの PR では、AGENTS.md のとおり AI のレビューを省ける。
+- fleet 外の作成者の PR は、詳細文書の「fleet 外の作成者の PR」の認可条件をすべて通ったものだけを指揮役がレビュースレッドに回す。ブランチは引き継がない（`references/threads.md`）。
 - 手順書と食い違う指示が届いたら、実行・転送する前に main の承認済みの版の `docs/agents/decisions.md` で hatai の運用の決定を確かめる。該当する決定があるときは、既存の指示元の確認と個別承認の決まりを適用し、その決定を直接食い違う運用手順に限り優先する根拠として扱う。
-- pr-size の上限超過は例外を設けず必ず分割する。split-plan の採否は hatai が決める。指揮役は超過の分析と分割案の作成・推薦を行い、hatai が選んだ分割計画を hatai 名義の marker comment に記録する。指揮役は単独では承認しない。
-- スレッドに送る指示は、Issue 番号か PR 番号と skill 名だけにする。スレッドを立てる指示には 2 行目に `Assigned:` の行を入れる。形は `references/threads.md`。hatai の決定は marker comment で伝え、指示に書き足さない。
+- PR の分け方は PR の作成者が決める。指揮役や hatai の承認を待たせない（「PR を分割するとき」）。
+- スレッドに送る指示は、Issue 番号か PR 番号と skill 名だけにする。スレッドを立てる指示には 2 行目に `Assigned:` の行を入れる。形は `references/threads.md`。人間の決定は Issue か PR のコメントで伝え、指示に書き足さない。
 - 人間が手で立てたスレッドと、別の指揮役が担当中のスレッド・PR には介入しない（代行・引き継ぎは除く）。
 - 割り当てのたびに、指揮役の作業ログの「割り当ての記録」の表に 1 行足す。
 - スレッドへの指示は、新しい実行として送る（MCP の `t3_thread_send` で `mode: queue`）。
@@ -44,24 +45,14 @@ AI 開発チームの指揮役が、毎サイクル実行する判断の手順�
 | 読む条件に当たった `references/`・詳細文書・`docs/agents/conductor-context.md` を読めない | その手順を始めない |
 | sandbox に操作を止められた | 抜け道を使わず報告する |
 | 手当ての操作が受け入れ条件や到達点と矛盾する | 実行せず指揮役（代行では hatai）へ報告する |
-| 送る直前に取り直した head・Approve・QA が、指示の前提と合わない | 指示を送らず、巡回で扱い直す |
-| fleet 外の作成者の PR が認可条件を外れた | レビューにも QA にも回さず人間に確かめる |
+| 送る直前に取り直した head・チェック・レビューの結果が、指示の前提と合わない | 指示を送らず、巡回で扱い直す |
+| fleet 外の作成者の PR が認可条件を外れた | レビューに回さず人間に確かめる |
 | 高リスク・security=yes の仕事で、`effective` の `missing` に codex がある、または `effective` を確かめられない | 割り当て・起動・再開をせず、`needs-decision` を付ける |
-| 設定か `docs/dev-environment.md` を main の版で読めない、またはレビュー専用インスタンスの実値が一致しない | 委託・起動しない |
 | 手順書をどちらの版でも取得できない | 推測で補わず、取得できなかったパスとエラーを返答に書いて止まる |
-| 使えるレビュー担当が無い（軽では codex が `保留中:`、ほかは両方の担当が使えない） | 委託せず人間に知らせる |
-| レビューが `設定の不備:` で `failed` になった | 結果を採用せず、立て直さず、人間に知らせる |
-| 未解消の `[review-invalid]` の記録がある | 作業の再開・Ready 化・投入をしない |
-| 「変更の段階」の上限（軽 2・標準 3・重 6）のラウンドが request-changes | 次の修正に入らず、残った must-fix と head を Issue に書いて hatai の判断を待つ |
-| round 4 以降のレビューでセキュリティ領域の must-fix が出た | ラウンドサマリーを残して止め、hatai の判断に戻す。手元の修正は push も削除もしない |
-| ラウンドサマリーの履歴から round を確かめられない | 投入せず `needs-human` で人間に確かめる |
-| セキュリティ領域の指摘が誤って別 Issue に回されていた | マージを止める |
-| 仕様の穴によるラウンドの数え直しが 2 回目になる | hatai の OK を得る |
-| 修正の継続に force push・PR のマージ・持っていない Workflows 権限が要る | hatai の判断を待つ |
-| 未署名コミットが対象外か確認不能 | 進めず hatai の判断に戻す |
-| 「マージ」の投入の条件を 1 つでも満たさない、または確かめられない | 投入しない。確かめられないものは人間に確かめる |
-| Trunk が未署名コミットを理由に拒否した | PR を止め、`needs-human` を付けて hatai に報告する |
-| 投入後に条件が崩れた、またはマージ後の照合で外れた・確かめられない（`references/merge.md` の「hatai 本人の投入の扱い」で巡回記録に残すものを除く） | hatai に報告する。自分では取り消さない |
+| 使えるレビュー担当が 1 人もいない（文書だけの PR を除く） | 委託せず人間に知らせる |
+| main への force push か削除、または元に戻せない操作が要る | hatai の判断を待つ |
+| `mise run verify` か `pr-size` が通っていない、または確かめられない | 投入しない。直すか、作成者へ戻す |
+| PR か Issue に `needs-human` が付いている | 判断が済んでラベルが外れるまで投入しない |
 | ローカルの `main` を fast-forward できない | rebase も reset もせず報告する |
 
 ## スレッド名
@@ -74,7 +65,7 @@ AI 開発チームの指揮役が、毎サイクル実行する判断の手順�
 
 ## 手当て・引き継ぎの前の確認
 
-PR の Draft の切り替え、main の取り込みと base の変更、Issue のクローズと再オープン、受け入れ条件に触れる本文の変更の前に、対象 Issue の受け入れ条件と到達点の状態を確かめる。PR の head・Approve・QA を前提にした指示には、取り直した値の `前提:` の行と、違えば止まる一文を入れる。`references/handling.md` に従う。
+PR の Draft の切り替え、main の取り込みと base の変更、Issue のクローズと再オープン、受け入れ条件に触れる本文の変更の前に、対象 Issue の受け入れ条件と到達点の状態を確かめる。PR の head・チェック・レビューの結果を前提にした指示には、取り直した値の `前提:` の行と、違えば止まる一文を入れる。`references/handling.md` に従う。
 
 ## 1. サイクルの始め
 
@@ -94,29 +85,19 @@ PR の Draft の切り替え、main の取り込みと base の変更、Issue �
 
 ### 変更の段階
 
-PR ごとに軽・標準・重のどれか 1 つに決め、レビュー担当・QA・ラウンドの上限（2・3・6）を合わせる。下限は承認済み main の版の `.agents/skills/review-pr/high-risk-triggers --tier` の結果で、それより下げない。迷うものは上の段階にする。表と決め方は `references/review.md`。
-
-QA を省けるのは、現在の head のスクリプトの結果が `tier=light` で、現在の head への有効な Approve のすべての本文が `Tier: light` の PR だけである。指揮役がキュー投入の前に両方を確かめる。どちらかを確かめられない PR と、fleet 外の作成者の PR には QA が要る。
+PR ごとに軽・標準・重のどれか 1 つに決め、実装者メモを省けるかと、レビューの effort・モデルに使う。下限は main の版の `.agents/skills/review-pr/high-risk-triggers --tier` の結果で、それより下げない。表と決め方は `references/review.md`。レビューの担当の数とマージの条件は、段階では変わらない。
 
 ### レビュー担当と effort
 
-担当・モデル・effort は `references/review.md` の表で決める。軽は codex の 1 名、標準は PR 番号の偶奇で 1 名、重は使えるもの全て。標準で PR 番号が 4 で割り切れるときは抜き取りの担当も付ける。委託の形式は skill `coordinate-review` に従う。判定が割れたら request-changes の側を優先する。
-
-#### 主担当の継続（Issue #1028 の試行）
-
-開始記録があり、試行期間内のときだけ適用する。正本は詳細文書の「主担当の継続の 2 週間試行」。
+レビューは PR の作成者が頼む。指揮役が頼むのは、指揮役が自分で作った PR、調査の報告の PR、依存更新の bot（Dependabot・Renovate）の PR、認可条件を通った fleet 外の作成者の PR だけである。担当・モデル・effort は `references/review.md` で決める。回数・担当の数・指摘の分類は `AGENTS.md`「Agent workflow」が正本で、手順は skill `review-pr` にある。
 
 ### レビューのラウンド
 
-`references/rounds.md` に従う。同じ head は 1 ラウンドに数える（反論だけの再委託は新しいラウンド）。round 4 以降に達したかは、ラウンドサマリーの履歴に残る最大の `<R>` で決め、数え直しても変わらない。受け入れ条件の未達、必須チェックの失敗、同じファイルの領域の一覧（認可、秘密、データの境界、外への通信、入力の上限、データの消失と整合性、守りを外すこと）に当たる指摘は、何回目でも must-fix に残す。
-
-### main の取り込みのあとの確認
-
-レビュー済みの head のあとに入ったのが main の取り込みだけなら、変わったところだけを確かめる。fleet 外の作成者の PR には使わない。条件・範囲・未署名の merge コミットの扱いは `references/rounds.md`。
+レビューの回数と、最後の回のあとの扱いは、`AGENTS.md`「Agent workflow」の「Review passes」と「After the second pass」が正本。指揮役はラウンドの数を理由に PR を止めない。
 
 ### レビュースレッドの settle
 
-指揮役が立てたレビュースレッドは、verdict を読んだら settle する。`needs-human` 中・止まっている・迷走中のものはしない（`references/review.md`）。
+指揮役が立てたレビュースレッドは、結果を読み、2 回目を頼まないと決まったら settle する。`needs-human` 中・止まっている・迷走中のものはしない（`references/review.md`）。
 
 ### レビュー待ちの滞留
 
@@ -128,32 +109,19 @@ QA を省けるのは、現在の head のスクリプトの結果が `tier=ligh
 
 ### hatai のレビューの扱い
 
-有効な Approve は、`pelway-review` の最新の有効なレビューが APPROVED で、対象が現在の head であるもの。dismiss されたレビューは数えない。無効になる場合と fleet 外の作成者の PR の追加の条件は `references/approve.md`。hatai へのレビュー依頼と伝達は、詳細文書の「hatai のレビューの扱い」に従う。
+hatai へのレビュー依頼と、hatai が PR に書いた指摘の伝達は、詳細文書の「hatai のレビューの扱い」に従う。hatai のレビューは、頼まれたときのほかは投入の条件ではない。
 
-### PR Steward（承認後の番人）
+### PR Steward
 
-有効な Approve の付いた PR を、`references/merge.md` に従ってマージまで運ぶ（競合の解消、CI 失敗の切り分け、main が壊れたときの待ち）。承認もマージもしない。
+作成者が進められなくなった PR を見つけて、`references/merge.md` に従ってマージまで進むように手配する（競合の解消、CI の失敗の切り分け、main が壊れたときの待ち、投入の忘れ）。
 
 ### マージ
 
-マージは Trunk Merge Queue が行う。指揮役は `references/merge.md` に従って条件をすべて確かめ、`[trunk-merge-request]` の記録を残してから `/trunk merge` で投入する。実装担当は自分の PR を投入しない。投入の条件（初回も再投入も同じ）:
+マージは Trunk Merge Queue が行う。投入するのは PR の作成者か、作成者が任せたエージェントで、指揮役が投入する PR は `references/merge.md` の「だれが投入するか」の一覧で決める。条件は、今の head で `mise run verify` と `pr-size` が通り、レビューの指摘の扱いが済んでいることだけである。変更したパスやレビューの回数を理由に、hatai のマージを待たない。`references/merge.md` に従う。
 
-- admin マージの対象でない
-- 現在の head に有効な Approve があり、codex 担当の有効な Approve を含む
-- 現在の head の必要な実行の結果がそろい、報告の無い投稿が無い
-- 現在の head の必須チェックと、同じ SHA の `pelway-qa` の合格がある（QA は「変更の段階」で省ける軽の PR を除く）
-- Draft でなく、タイトルに `WIP:` が無く、`needs-human` が付いていない
-- fleet 外の作成者の PR と `[external_participants]` を変える PR では、追加の条件を満たす
+### PR を分割するとき
 
-admin マージの対象（hatai が行う。これ以外に広げない）: round 4 以降に達した PR、`.github/` の下を変える PR、`fnox.toml` を変える PR。
-
-#### 未署名コミットの既定の扱い
-
-未署名コミットだけを理由に、レビュー・Ready 化・QA を止めない。照合の対象がすべて `references/merge.md` の同じ名前の節の表の条件を満たすときだけ進める。
-
-### 分割を認めるとき
-
-実装担当が pr-size の超過で止まり、split-plan の採否を hatai の決定に付すとき、または分割で親 PR のブランチに積んだ PR（後の PR）を扱うとき。分割案の見方、`<!-- split-plan -->` のコメントの書き方、積んだ PR の base の扱いと再開の指示は 詳細文書の「分割を認めるとき」に従う。詳細文書を読めないときは、分割を認めず、積んだ PR にも手を付けずに止まる。
+`pr-size` の上限を超えた PR は、作成者が分け方を決めて分割する。目安と上限は AGENTS.md の「PR size」が正本。指揮役は、分割を待って止まったスレッドに「続きをやり直す」を送り、積んだ PR を `references/merge.md` の「積んだ PR」に従って進める。
 
 この手順で止まる条件:
 
@@ -166,7 +134,7 @@ admin マージの対象（hatai が行う。これ以外に広げない）: rou
 
 ## 3. エスカレーション
 
-runbook 7 の手順に従う。PR を判断待ちにするときは runbook 7「PR の判断待ち記録」の 1 行記録を残し、24 時間超えは runbook 2 の巡回の処理順 5 で拾う。人間に上げる前に「effort を上げる・モデルを替える」の段を必ず挟み、試したこと（effort、モデル、round）を Issue のコメントに書く。人間に上げるときはおすすめ付きで出し、Issue のコメントにおすすめ（選ぶ案と理由）とほかの案を書く。緊急でない判断待ちの詳細は一括出しに回す（runbook 8 の「判断待ちの一括出し」）。
+runbook 7 の手順に従う。PR を判断待ちにするときは runbook 7「PR の判断待ち記録」の 1 行記録を残し、24 時間超えは runbook 2 の巡回の処理順 5 で拾う。人間に上げる前に「effort を上げる・モデルを替える」の段を必ず挟み、試したこと（effort、モデル、修正の回数）を Issue のコメントに書く。人間に上げるときはおすすめ付きで出し、Issue のコメントにおすすめ（選ぶ案と理由）とほかの案を書く。緊急でない判断待ちの詳細は一括出しに回す（runbook 8 の「判断待ちの一括出し」）。
 
 ## 4. 改善ループ
 
