@@ -26,5 +26,5 @@ Claude Code Projects のスレッドが、Issue から PR のマージまでを�
 2. 着手するときに自分で `agent:working` を付け、`<!-- claim branch=<ブランチ> -->` で始まる着手のコメントを残す。途中でやめるときはラベルを外し、`<!-- release branch=<ブランチ> -->` で始まるコメントを残す。
 3. 実装し、`mise run verify` と `mise run pr-size` を通す。`mise run doc-claims` が一覧に出した文を、コードと照合する。
 4. push して PR を作る。本文は skill `write-pull-request` に従い、Issue があれば `Closes #<N>` を書く。
-5. レビューの指摘は、`AGENTS.md`「Hard rules」の「Agent workflow」の分類で扱い、直さないものには理由を返信する。
+5. レビューの指摘は、`AGENTS.md`「Hard rules」の「Agent workflow」の分類で扱い、直さないものには理由を返信する。同じ節がレビュアー 2 人を求める PR で、自動のレビューが足りないとき（CodeRabbit は回数制限で止まることがある）は、hatai の了承を得て、実装の会話を引き継がない別のエージェントに差分全体を読ませ、結果を PR にコメントする。
 6. マージの条件も同じ節に従う。投入の直前に Issue のコメントを読み直し、手順 1 のブランチももう一度確かめる。別の実装があると分かったら、投入せずにどちらで仕上げるかを hatai に決定カードで聞く。`/trunk merge` は、hatai に任されたときに投稿する。一度投入した PR がキューから外れたときの再投入は、プロジェクトの指示が許していれば確認せずに行う。

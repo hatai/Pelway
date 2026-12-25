@@ -6,7 +6,7 @@
 - 承認（疑似送信）: `POST /v1/approvals/{card_id}/approve`、本文 `ApproveRequest`。新規の承認は `card_id`・`card_version`・`snapshot_hash` がすべて現在のカードと一致したときだけ受け付け、疑似送信を 1 回だけ行う。状態は `AwaitingSendApproval` → `Sending` → `SentAwaitingReply` と進む。外部への実送信は無い（契約 `approval.rs` の冒頭: 実外部 I/O は無効）
 - 冪等キー: 承認の本文に冪等キーを付ける。冪等キーの照合は現在のカードの版の検査より先で、記録済みの要求と比べる。同じキー・同じ内容の再送は、完了済みなら最初と同じ結果を返し 2 回目の送信をしない（送信後にカードの版が進んでいても、元の要求の再送は記録済みの結果を返す）。処理中なら 409 `approval_in_progress`。同じキーで違う内容なら 422 `idempotency_key_reused` で前の結果は返さない。送信前の検査で失敗した場合はキーを記録しない
 - 結果不明の確定: `POST /v1/approvals/{card_id}/outcome`、本文 `ConfirmOutcomeRequest`。結果が分からない外部への送信を、承認者が「送信済み」か「未送信」に確定する。カードを結果不明にする外部への送信は、HTTP にまだつながっていない（#1438）
-- 承認者の検査: カードの承認者（`decider`）でなければ 403 `not_decider`。操作者は合成ヘッダー `x-pelway-member-id`・`x-pelway-member-kind` で受け、身元の検査は member_id だけで行う（デモ用で認証は無い）
+- 承認者の検査: カードの承認者（`decider`）でなければ 403 `not_decider`。操作者は合成ヘッダー `x-pelway-member-id`・`x-pelway-member-kind` で受け、身元の検査は member_id だけで行う（デモ用で認証は無い）。結果不明の確定だけは、`x-pelway-member-kind` が `human` でなければ 403 `not_human`
 - コメントと承認の分離: コメント欄での Enter は承認にも送信にもならず、承認は承認ボタンの操作だけ、という区別は UI の防御で、HTTP 要求からは区別できない。サーバーが保証するのは `approve` が呼ばれない限り何も送らないことだけ（`approval.rs` の冒頭）
 
 ## How to get to it (user POV)
