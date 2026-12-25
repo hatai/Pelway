@@ -4,7 +4,7 @@
 
 一覧と比較の前提は[競合調査](../competitors.md)を参照する。「確認」は公式資料・公開リポジトリに記載があるという意味で、実機検証済みではない。「未確認」は今回の資料で裏付けられなかった項目で、機能がないという意味ではない。
 
-この文書は `CopilotKit の OpenBot` を扱う。`nightly-labs/openbot`（https://github.com/nightly-labs/openbot）とは別の製品であり、この文書の対象ではない。`nightly-labs/openbot` は Electron クライアントの構成を参考にした先であり、PolyForm Noncommercial 1.0.0 のためコードは写さない。
+この文書は `CopilotKit の OpenBot` を扱う。Synthetify Labs の OpenBot（https://openbot.run/ 、リポジトリは https://github.com/openbot-hub/openbot 。旧 `nightly-labs/openbot`）とは別の製品であり、この文書の対象ではない。openbot.run の OpenBot は Electron クライアントの構成を参考にした先であり、PolyForm Noncommercial 1.0.0 のためコードは写さない。
 
 ## 概要
 

@@ -3,7 +3,9 @@
 # 始まり bash か sh を含むファイルを全部検査する。
 #   - scripts/demo-check/*.sh: severity 既定（style 以上の指摘で失敗）。shebang の無い
 #     もの（source される lib.sh）も含める
-#   - それ以外: --severity=warning（info・style 級は対象にしない）
+#   - それ以外: --severity=warning（info・style 級は対象にしない）。数ファイルずつに分けて
+#     並列に検査する（並列数は CPU 数、最大 4）。shellcheck は引数に並べたファイルへの source だけを
+#     既定で辿るため、分け方で指摘が変わらないように --external-sources を付ける
 # 使い方: scripts/shellcheck.sh [<root>]（既定: カレントディレクトリ）
 # 終了コード: 0 = 指摘 0 件、それ以外 = 指摘あり・検査不能
 set -euo pipefail
@@ -44,7 +46,14 @@ if ((${#demo[@]})); then
   shellcheck --exclude="$excludes" "${demo[@]}" || rc=1
 fi
 if ((${#rest[@]})); then
-  shellcheck --severity=warning --exclude="$excludes" "${rest[@]}" || rc=1
+  jobs="$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 1)"
+  ((jobs <= 4)) || jobs=4
+  # 指摘は束ごとにまとめて出す（並列の出力を行の途中で混ぜない）。どれかの束が失敗すると xargs が非 0 で終わる。
+  # shellcheck disable=SC2016 # 子の bash が展開する
+  printf '%s\0' "${rest[@]}" | xargs -0 -n 4 -P "$jobs" bash -c '
+    out="$(shellcheck --severity=warning --external-sources --exclude="$0" "$@" 2>&1)"; rc=$?
+    [[ -z "$out" ]] || printf "%s\n" "$out"
+    exit "$rc"' "$excludes" || rc=1
 fi
 if ((rc)); then
   echo "shellcheck: findings above (${total} files checked)" >&2

@@ -29,6 +29,10 @@ p_glib="crates/pelway-gateway""/src/lib.rs"
 p_ipc="client/apps/desktop""/src/main/ipc.ts"
 p_alert="scripts/agent-gh""-write-alert.py"
 p_wf=".github/workflows""/verify.yml"
+p_skill=".agents/skills/command-team""/SKILL.md"
+p_runbook="docs/agents""/grokbot-runbook.md"
+p_ensure="scripts/conductor-watch""-ensure.sh"
+p_watch="scripts/conductor""-watch.sh"
 check_js docs_only "$(plan_files --file "$p_doc")" \
   'd.mode==="targeted" && d.hk_check && !d.rust_fmt && !d.rust_all && d.rust_crates.length===0 && !d.client_verify && d.script_tests.length===0'
 check_js http_auth "$(plan_files --file "$p_auth")" \
@@ -43,6 +47,15 @@ check_js client_ipc "$(plan_files --file "$p_ipc")" \
   'd.mode==="targeted" && d.client_verify && !d.rust_fmt && d.rust_crates.length===0 && d.script_tests.includes("scripts/tests/repo-doc-invariants.test.sh")'
 check_js script_1hop "$(plan_files --file "$p_alert")" \
   'd.mode==="targeted" && d.shellcheck && d.script_tests.includes("scripts/tests/agent-gh-resign.test.sh") && d.script_tests.includes("scripts/tests/conductor-watch-resign-alert.test.sh")'
+# 文書とスキルだけの変更では、ensure の動作検査（約 1 分）ではなく文書側の検査だけを選ぶ。
+for p in "$p_skill" "$p_runbook"; do
+  check_js "ensure_docs_$p" "$(plan_files --file "$p")" \
+    'd.script_tests.includes("scripts/tests/conductor-watch-ensure-docs.test.sh") && !d.script_tests.includes("scripts/tests/conductor-watch-ensure.test.sh")'
+done
+for p in "$p_ensure" "$p_watch"; do
+  check_js "ensure_behavior_$p" "$(plan_files --file "$p")" \
+    'd.script_tests.includes("scripts/tests/conductor-watch-ensure.test.sh")'
+done
 check_js workflow_verify "$(plan_files --file "$p_wf")" \
   'd.mode==="targeted" && d.actions_lock_check && d.arbitre_check && d.script_tests.includes("scripts/tests/verify-trigger.test.sh") && d.script_tests.includes("scripts/tests/actions-lock-check.test.sh")'
 for p in mise.toml mise.lock scripts/verify-plan.ts unexpected.xyz; do

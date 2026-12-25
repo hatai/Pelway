@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # scripts/conductor-watch-ensure.sh のテスト。
-# 構造検査（存在・実行権・構文・正本が ensure を指すか）は常に行う。
+# 構造検査（存在・実行権・構文・見張り本体が ensure を指すか）は常に行う。手順書とスキルの側の検査は、
+# 文書だけの変更で下の動作検査（約 1 分）を走らせないよう conductor-watch-ensure-docs.test.sh に分けてある。
 # 起動・冪等・kill 後の再起動・セッション切り離しの動作は、ユーザー+PID+マウント
 # 名前空間の中で行う。名前空間内の /proc には名前空間内のプロセスだけが見えるため、
 # 実環境で動いている conductor-watch.sh と混ざらない（pgrep の数え間違いが起きない）。
@@ -34,14 +35,8 @@ has() { grep -q "$2" "$1"; }
 check "ensure script exists"        test -f "$ENSURE"
 check "ensure script is executable" test -x "$ENSURE"
 check "ensure script syntax"        bash -n "$ENSURE"
-check "command-team points to ensure" \
-  has "$REPO/.agents/skills/command-team/SKILL.md" "conductor-watch-ensure.sh"
-check "runbook points to ensure" \
-  has "$REPO/docs/agents/grokbot-runbook.md" "conductor-watch-ensure.sh"
 check "watch header points to ensure" \
   has "$REPO/scripts/conductor-watch.sh" "conductor-watch-ensure.sh"
-check "skill trees identical" \
-  diff -qr "$REPO/.agents/skills" "$REPO/.claude/skills"
 
 # --- 動作（名前空間の中。ensure が無い、または unshare が使えないときは飛ばす） ---
 
