@@ -427,7 +427,7 @@ if levs is not None:
         print("LABEL deciders " + ("unreadable" if deciders is None else "recovered"), flush=True)
     comments_cache = {}
     def human_backed(num, t, skip_mark=None):
-        # num の Issue・PR のコメントから t の前 LABEL_BACKUP_HOURS 時間〜t の日常の判断者のコメント（指示の記録。判断待ち記録と skip_mark を除く）を探す。取得失敗は None（判定の延期）
+        # num の Issue・PR のコメントから t の前 LABEL_BACKUP_HOURS 時間〜t の日常の判断者の未編集のコメント（指示の記録。判断待ち記録と skip_mark を除く）を探す。取得失敗は None（判定の延期）
         if deciders is None: return None
         if num not in comments_cache:
             cs = gh_json("api", f"/repos/hatai/Pelway/issues/{num}/comments?per_page=100&sort=created&direction=desc")
@@ -439,6 +439,7 @@ if levs is not None:
             body = c.get("body") or ""
             if (body.splitlines() or [""])[0].startswith(HUMAN_WAIT_MARK): continue
             if skip_mark and skip_mark in body: continue
+            if c.get("updated_at") != c.get("created_at"): continue  # 作成後に編集されたコメントは、解除の時点の指示か確かめられない
             ct = iso(c.get("created_at"))
             if ct is not None and t - timedelta(hours=LABEL_BACKUP_HOURS) <= ct <= t:
                 return True
@@ -516,8 +517,9 @@ def open_labeling(evs):  # needs-decision の今の付与の時刻。最後の�
     return last.get("created_at") if last.get("event") == "labeled" and iso(last.get("created_at")) else None
 def escalate(n, lt, reason):
     # 3 段（通知 → needs-human の付与 → needs-decision の解除）は runbook の格上げの項どおり。各段は記録と書く直前の読み直し（events・Issue・events）だけで決め、読み取りに失敗した周は書かない
-    body = (f"{ESCALATION_MARK}\n@hatai `needs-decision` が付いた時刻 {lt} から 15 分決まらず、"
-            "指揮役が動いていないため `needs-human` に替えました。")
+    # 宛先は日常の判断者の全員。一覧を読めなくても格上げは止めず、hatai に知らせる
+    text = f" `needs-decision` が付いた時刻 {lt} から 15 分決まらず、指揮役が動いていないため `needs-human` に替えました。"
+    body = f"{ESCALATION_MARK}\n" + " ".join("@" + x for x in sorted(daily_deciders() or {"hatai"})) + text
     steps = {None: ("comment", ["issue", "comment", n, "--body-file", "-"], None, "commented"),
              "commented": ("label", ["issue", "edit", n, "--add-label", "needs-human"], "adding", "added"),
              "added": ("label", ["issue", "edit", n, "--remove-label", "needs-decision"], None, "removed")}
@@ -531,7 +533,8 @@ def escalate(n, lt, reason):
             cs = all_pages(f"/repos/hatai/Pelway/issues/{n}/comments?per_page=100")
             if cs is None: return
             # 通知の重複を防ぐだけの確かめ（実装担当も同じ名義で書くので、ラベルの操作や保留の判定の根拠にはしない）
-            if any((c.get("user") or {}).get("login") == ESCALATION_AUTHOR and c.get("body") == body for c in cs): stage = "commented"
+            # 宛先は比べない（投稿の後に一覧が変わっても、同じ通知を重ねない）
+            if any((c.get("user") or {}).get("login") == ESCALATION_AUTHOR and (c.get("body") or "").startswith(f"{ESCALATION_MARK}\n@") and c["body"].endswith(text) for c in cs): stage = "commented"
         evs = events(n)
         iss = gh_json("api", f"/repos/hatai/Pelway/issues/{n}") if evs is not None else None
         if not isinstance(iss, dict): return

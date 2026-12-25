@@ -32,7 +32,7 @@
 
 指揮役が動いていないとき、15 分を超えた `needs-decision` を `conductor-watch` が次の 3 段で `needs-human` に格上げする（途中で失敗してもラベル 0 個の状態を作らないため、`needs-human` 付与が先）。
 
-1. **`commented`**: 目印 `<!-- conductor-watch-escalation -->` と `@hatai` を含む定型コメントを `pelway-dev` 名義で投稿（完全一致コメントが既にあれば再投稿しない）
+1. **`commented`**: 目印 `<!-- conductor-watch-escalation -->` と、日常の判断者の全員への宛先（一覧を読めないときは `@hatai`）を含む定型コメントを `pelway-dev` 名義で投稿（同じ `labeled_at` の定型コメントが既にあれば、宛先が違っても再投稿しない）
 2. **`adding` → `added`**: 呼び出し前に events 最大 ID（`seen`）を記録し、`needs-human` を付与。次周は終了コードではなく `seen` より後の `pelway-dev[bot]` の `labeled` イベントで照合して `added` に進める
 3. **`removed`**: `stage` が `added` のときだけ `needs-decision` を外す（その後に人間が `needs-human` を外していても付け直さない）
 
