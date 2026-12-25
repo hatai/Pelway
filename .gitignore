@@ -11,8 +11,14 @@
 
 # fnox 個人用オーバーライド（秘密値を含みうるためコミットしない）
 fnox.local.toml
+fnox.local.toml.bak
+fnox.local.toml.new
 .fnox.local.toml
+.fnox.local.toml.bak
+.fnox.local.toml.new
 .config/fnox.local.toml
+.config/fnox.local.toml.bak
+.config/fnox.local.toml.new
 
 # マシンごとの agent-team 設定（テンプレートは agent-team.toml.example、生成は mise run agent-team:init。
 # 共有の不変ポリシーは agent-team.policy.toml。hk の pre-commit でも add -f による誤コミットを止める）
