@@ -2,7 +2,7 @@
 
 [#1429](https://github.com/hatai/Pelway/issues/1429)（D3 で、承認したメールを本物で 1 回だけ送る）の送り先として、Cloudflare Email Service の送信（Email Sending）の仕様を公式文書で確かめた記録。送り先に Cloudflare を選んだのは hatai。
 
-- 確認日は 2026-12-25。根拠は `developers.cloudflare.com/email-service/` の公式文書だけで、実際の送信、アカウントの設定、応答の実測はしていない。
+- 確認日は 2026-12-25。根拠は `developers.cloudflare.com` の公式文書（Email Service と API リファレンス）だけで、実際の送信、アカウントの設定、応答の実測はしていない。
 - 「記載が無い」は、確かめた文書に見つからなかったという意味で、機能が無いという意味ではない。
 - この文書は、実接続や実送信の許可ではない。
 
@@ -32,14 +32,17 @@
 
 | 応答 | 扱い | 根拠 |
 |---|---|---|
-| 200 で宛先が `delivered` か `queued` にある | 送信済み | 受理された |
-| 200 で宛先が `permanent_bounces` か `suppressed_recipients` にある | 届かなかった | 宛先ごとの結果が明示されている |
+| 200 で宛先が `delivered` か `queued` にある | 送信済み | 受理された。`queued` の後で配送に失敗することがある |
+| 200 で宛先が `permanent_bounces` か `suppressed_recipients` にある | 届かなかった | 宛先ごとの結果が明示されている。`suppressed_recipients` は下の設定が有効なときだけ返る |
 | 200 だが本文を読めない、宛先がどの一覧にも無い | 結果不明 | 受理された可能性がある |
-| 400・401・403・404・409・429 で、本文が一覧にあるエラー | 送られていない | 要求の拒否。409（準備中）は「送っていない」と明記されている。ほかは拒否の説明からの推定 |
+| 400・401・403・404・409・429 で、本文が一覧にあるエラー | 送られていない | 400・409・429 は「送らない」と明記されている。401・403・404 は拒否の説明からの推定 |
 | 上の番号で、本文が一覧のエラーではない | 結果不明 | 途中の中継が返した応答と区別できない |
-| 500・503 などの 5xx | 結果不明 | 送られていないという記載が無い |
+| 500・503 などの 5xx | 結果不明 | 500 と 503 は「送らない」と明記されているが、二重送信を避けるため安全側に置く。ほかの 5xx は記載が無い |
 | 接続を確立する前の失敗 | 送られていない | 要求が出ていない |
 | 接続した後の切断、時間切れ | 結果不明 | 要求が届いた可能性がある |
+
+- 「送らない」の明記は、[送信 API のリファレンス](https://developers.cloudflare.com/api/resources/email_sending/methods/send/)の番号ごとの説明にある。
+- 配信を止められている宛先は、[Drop suppressed recipients](https://developers.cloudflare.com/email-service/configuration/domains/#drop-suppressed-recipients) が無効（既定）なら 400 のエラーになり、有効なら `suppressed_recipients` に入る。有効でも、すべての宛先が止められていれば 400 になるので、宛先が 1 件の送信ではどちらでも 400 になる。
 
 ## 結果不明の照合
 
@@ -47,7 +50,8 @@
 - 独自のヘッダーは、この記録の項目に無い。応答を失うと `message_id` も分からないため、自動の照合は宛先・件名・日時の一致までになる。同じ宛先へ同じ件名で送ると区別できない。
 - 記録が現れるまでの時間と、全件が必ず残るかは記載を見つけられなかった。記録が無いことを「未送信」の証拠にしない。
 - 管理画面の [Activity log](https://developers.cloudflare.com/email-service/observability/logs/#message-preview) では、送ったメールのヘッダーを見られる。`X-Pelway-Operation-Id` のような操作の ID を付けて送れば、人が確実に照合できる。保持は約 7 日。
-- この表示は Email preview の設定が有効なときだけ使え、[新しいドメインでは最初から有効](https://developers.cloudflare.com/email-service/configuration/domains/#email-preview)。有効な間は、本文が約 7 日 Cloudflare に残る。
+- 受理した後の配送の結果は、[Event subscriptions](https://developers.cloudflare.com/email-service/reference/event-subscriptions/) でも受け取れる。受け取りには Cloudflare Queues が要る。
+- Activity log のヘッダーの表示は Email preview の設定が有効なときだけ使え、[新しいドメインでは最初から有効](https://developers.cloudflare.com/email-service/configuration/domains/#email-preview)。有効な間は、本文が約 7 日 Cloudflare に残る。
 
 ## 宛先の制限と料金
 
