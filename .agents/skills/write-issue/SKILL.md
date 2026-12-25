@@ -5,6 +5,8 @@ description: "Use when filing a new GitHub issue for the AI dev team (including 
 
 # Write Issue
 
+Claude Code Projects のスレッド（`mcp__hearthbot__` のツールがある）では、先に skill `claude-code-projects` を読み、T3 Code 前提の手順を読み替える。
+
 AI 開発チームに渡す Issue のタイトルと本文を書く・直す手順。`write-pull-request` と対になる。
 実装担当は Issue の本文だけを読んで作業し、レビュー担当は受け入れ条件と対象外だけを基準にする。本文に無いことは、だれも確かめない。
 

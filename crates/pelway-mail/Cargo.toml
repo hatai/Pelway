@@ -1,0 +1,25 @@
+[package]
+# 承認済みのメール 1 通を Cloudflare Email Service の REST API に渡す部品（#1437）。
+# 決まりは docs/adr/0016-external-email-sending.md。
+name = "pelway-mail"
+version = "0.0.0"
+edition = "2024"
+publish = false
+description = "Draft outbound mail client for Pelway: one request per approved mail to Cloudflare Email Service, never retried. Not wired to the server yet."
+
+[dependencies]
+# pelway-llm と同じ 0.13 系。TLS は rustls のみ。ライセンス: MIT OR Apache-2.0。
+reqwest = { version = "0.13", default-features = false, features = ["json", "rustls"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+tracing = "0.1"
+
+[dev-dependencies]
+# 模擬サーバーと非同期の試験の実行。
+tokio = { version = "1", features = ["macros", "rt", "net", "io-util", "time"] }
+# 秘密と本文がログに出ないことの確認用に、出力を捕まえる。
+tracing-subscriber = { version = "0.3", default-features = false, features = [
+  "fmt",
+  "std",
+] }
