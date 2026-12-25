@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # scripts/conductor-watch.sh の needs-decision の 15 分の検知（DECISION overdue）と、指揮役が動いていないときの
-# needs-human への格上げ（Issue #602）のテスト。モックの agent-gh が GitHub の状態を $MOCK/gh.json に持ち、書き込みの引数を
+# needs-human への格上げ（Issue #602）のテスト。モックの gh が GitHub の状態を $MOCK/gh.json に持ち、書き込みの引数を
 # $MOCK/calls に、読み取りの path を $MOCK/reads に記録する。読み取りの間の変更は on_read で差し込む。モックの t3 が一覧を返す。
 set -uo pipefail
 
@@ -40,14 +40,14 @@ STATE="$PELWAY/patrol-state.json"
 REG="$ROOT/conductor-thread-id"
 CONDUCTOR="conductor-thread-7f3a"
 
-# モックの agent-gh。$MOCK/fail-<events|reread|comment|edit-add|edit-remove> があると、その呼び出しは失敗する。-lost の付く
-# ものはラベルを変えてから失敗を返し（応答が失われた）、fail-edit-add-crash は付けた直後に見張りを止める。ラベルが変わったときだけ pelway-dev[bot] 名義のイベント（増える ID 付き）を残す。
-cat > "$ROOT/repo/scripts/agent-gh" <<'EOF'
+# モックの gh。$MOCK/fail-<events|reread|comment|edit-add|edit-remove> があると、その呼び出しは失敗する。-lost の付く
+# ものはラベルを変えてから失敗を返し（応答が失われた）、fail-edit-add-crash は付けた直後に見張りを止める。ラベルが変わったときだけ operator 名義のイベント（増える ID 付き）を残す。
+cat > "$ROOT/bin/gh" <<'EOF'
 #!/usr/bin/env python3
 import json, os, re, sys, time
 mock = os.environ["MOCK"]; gp = os.path.join(mock, "gh.json")
 st = json.load(open(gp)) if os.path.exists(gp) else {}
-a = sys.argv[2:]
+a = sys.argv[1:]
 def out(v): print(json.dumps(v)); sys.exit(0)
 def failing(k): return os.path.exists(os.path.join(mock, "fail-" + k))
 def labels(names): return [{"name": l} for l in names]
@@ -64,6 +64,9 @@ if a[:2] == ["issue", "list"]:
          for n, i in st.items()])
 if a[:2] == ["pr", "list"]: out([])
 if a[:2] == ["api", "/repos/hatai/Pelway/issues/events?per_page=100"]: out([])
+if a == ["api", "user"]:
+    if failing("user"): sys.exit(9)
+    out({"login": "operator"})
 if a[:1] == ["api"]:
     m = re.fullmatch(r"/repos/hatai/Pelway/issues/(\d+)(/events|/comments)?(\?per_page=100)?", a[1])
     if m and m.group(1) in st:
@@ -87,7 +90,7 @@ if a[:2] == ["issue", "comment"] and a[3:] == ["--body-file", "-"] and a[2] in s
     k = sum(1 for f in os.listdir(mock) if f.startswith(f"body-{a[2]}-")) + 1
     open(os.path.join(mock, f"body-{a[2]}-{k}"), "w").write(body)
     if failing("comment"): sys.exit(9)
-    st[a[2]].setdefault("comments", []).append({"user": {"login": "pelway-dev[bot]"}, "body": body})
+    st[a[2]].setdefault("comments", []).append({"user": {"login": "operator"}, "body": body})
     save(); sys.exit(0)
 if a[:2] == ["issue", "edit"] and len(a) == 5 and a[2] in st and a[3] in ("--add-label", "--remove-label"):
     i, add = st[a[2]], a[3] == "--add-label"; i.pop("list_labels", None); kind = "edit-add" if add else "edit-remove"
@@ -97,14 +100,14 @@ if a[:2] == ["issue", "edit"] and len(a) == 5 and a[2] in st and a[3] in ("--add
     i["labels"] = sorted(set(i["labels"]) | {a[4]}) if add else [l for l in i["labels"] if l != a[4]]
     if changed:
         i["events"][-1].append({"event": "labeled" if add else "unlabeled", "label": {"name": a[4]},
-                                "actor": {"login": "pelway-dev[bot]"}, "created_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())})
+                                "actor": {"login": "operator"}, "created_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())})
     save()
     if failing(kind + "-lost"): sys.exit(9)
     if add and failing("edit-add-crash"): os.kill(os.getppid(), 9)
     sys.exit(0)
 sys.exit(9)
 EOF
-chmod +x "$ROOT/repo/scripts/agent-gh"
+chmod +x "$ROOT/bin/gh"
 # モックの t3。$MOCK/fail-t3 があると、[] を出してから失敗する（空の一覧と区別できるかを見る）。
 cat > "$ROOT/bin/t3" <<'EOF'
 #!/usr/bin/env bash
@@ -336,14 +339,14 @@ fail_first edit-remove 717; heal; : > "$MOCK/reads"; reg "$CONDUCTOR"; run_cycle
 check "16: conductor running -> the leftover removal is not retried" eq "$(calls)" ""
 fi
 
-# 17. 同じ目印・同じ本文でも、pelway-dev[bot] 以外のコメントは書いた印にしない
+# 17. 同じ目印・同じ本文でも、見張りの gh の名義（operator）以外のコメントは書いた印にしない
 if want 17; then
 once 718 add_comment 718 stranger "$(body_for "$T20")"
 check "17: a stranger's marker comment does not suppress the notice" eq "$(calls)" "$(escalation_calls 718)"
 fi
 # 18. 前の labeled_at の格上げのコメントは、新しい labeled_at の書いた印にしない
 if want 18; then
-once 719 add_comment 719 'pelway-dev[bot]' "$(body_for "$T40")"
+once 719 add_comment 719 'operator' "$(body_for "$T40")"
 check "18: a comment for an older labeled_at does not suppress the notice" eq "$(calls)" "$(escalation_calls 719)"
 fi
 # 19. 登録ファイルは 1 行目だけを読む（pelway-agent-watch の parse_conductor_file と同じ）
@@ -357,18 +360,18 @@ if want 20; then
 CYCLES=2 once 721 on_read comments 721 "i['events'][-1].append(ev('labeled', 'needs-decision', '$T5'))"
 check "20: re-labeled between reads -> overdue for the old labeled_at only, no writes" eq "$(decision_lines)|$(calls)" "$(overdue 721)|"
 fi
-# 21. 外し直しの前にも同じ確認をする。根拠は見張りの記録だけで、同じ App の名義の定型コメントがあっても記録が無ければ外さず、読みもしない
+# 21. 外し直しの前にも同じ確認をする。根拠は見張りの記録だけで、同じ名義の定型コメントがあっても記録が無ければ外さず、読みもしない
 if want 21; then
 fail_first edit-remove 722; heal; on_read events 722 "i['events'][-1].append(ev('labeled', 'needs-decision', '$T5'))" 1; run_cycles 1
 check "21: re-labeled before the retried removal -> no writes" eq "$(calls)" ""
 fail_first edit-remove 745; heal; on_read issue 745 "i['events'][-1].append(ev('labeled', 'needs-decision', '$T5'))"; run_cycles 1
 check "21: re-labeled during the issue re-read -> no writes" eq "$(calls)" ""
-reset; issue_with 723 "$T20" needs-decision needs-human; add_comment 723 'pelway-dev[bot]' "$(body_for "$T20")"; run_cycles 1
+reset; issue_with 723 "$T20" needs-decision needs-human; add_comment 723 'operator' "$(body_for "$T20")"; run_cycles 1
 check "21: the template comment without the watcher's record -> needs-decision is not removed, no per-issue reads" eq "$(calls)|$(reads_of 723)" "|"
 fi
-# 22. 同じ pelway-dev[bot] の名義でも、定型の本文と完全には一致しないコメントは書いた印にしない
+# 22. 同じ operator の名義でも、定型の本文と完全には一致しないコメントは書いた印にしない
 if want 22; then
-once 724 add_comment 724 'pelway-dev[bot]' "$(printf '%s\n%s' '<!-- conductor-watch-escalation -->' "needs-decision の時刻 $T20 から 15 分たちました。")"
+once 724 add_comment 724 'operator' "$(printf '%s\n%s' '<!-- conductor-watch-escalation -->' "needs-decision の時刻 $T20 から 15 分たちました。")"
 check "22: a same-App comment that is not the template does not suppress the notice" eq "$(calls)" "$(escalation_calls 724)"
 fi
 
@@ -470,7 +473,7 @@ if want 34; then
 once 743 on_read events 743 "i['labels'].append('needs-human'); i['events'][-1].append(ev('labeled', 'needs-human', '$T5'))" 2
 check "34: someone else's needs-human before the notice -> no writes, no record" eq "$(calls)|$(record_of 743)" "|"
 # 定型コメントだけで見張りの記録が無い（ほかの担当が書いた）ときは、別の担当の needs-human で held にせず、外れたら格上げを続ける
-reset; issue_with 744 "$T20" needs-decision; add_comment 744 'pelway-dev[bot]' "$(body_for "$T20")"
+reset; issue_with 744 "$T20" needs-decision; add_comment 744 'operator' "$(body_for "$T20")"
 on_read issue 744 "i['labels'].append('needs-human')"; run_cycles 1
 check "34: template comment without a record, another's needs-human -> no writes, no held" eq "$(calls)|$(record_of 744)" "|"
 set_labels 744 needs-decision; again
@@ -537,13 +540,21 @@ printf '[decision_makers]\ndaily = ["second", "hatai"]\n' > "$POLICY"
 once 765
 check "40: the notice is addressed to every daily decision-maker" cmp -s "$MOCK/body-765-1" <(body_for "$T20" "@hatai @second")
 check "40: escalated with the list" eq "$(calls)|$(last_line)" "$(escalation_calls 765)|$(escalated 765)"
-once 766 add_comment 766 'pelway-dev[bot]' "$(body_for "$T20" "@hatai")"
+once 766 add_comment 766 'operator' "$(body_for "$T20" "@hatai")"
 check "40: a notice posted before the list changed is not repeated" eq "$(calls)|$(last_line)" "$(label_calls 766)|$(escalated 766)"
 printf '[' > "$POLICY"
 once 767
 check "40: unreadable list -> still escalated" eq "$(calls)|$(last_line)" "$(escalation_calls 767)|$(escalated 767)"
 check "40: unreadable list -> addressed to hatai" cmp -s "$MOCK/body-767-1" <(body_for "$T20")
 rm -f "$POLICY"
+fi
+
+# 41. 見張りの gh の login を読めない周は何も書かず、読めるようになった周に格上げする
+if want 41; then
+fail_first user 768
+check "41: unknown own login -> no writes" eq "$(calls)" ""
+heal; run_cycles 1
+check "41: login readable again -> escalated" eq "$(calls)|$(last_line)" "$(escalation_calls 768)|$(escalated 768)"
 fi
 
 if ((have_only)); then

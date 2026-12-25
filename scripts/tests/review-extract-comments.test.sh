@@ -8,7 +8,7 @@ REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 ROOT="$(mktemp -d)"
 trap 'rm -rf "$ROOT"' EXIT
 export FIXTURE="$ROOT/fixture"
-mkdir -p "$ROOT/scripts" "$FIXTURE"
+mkdir -p "$ROOT/scripts" "$ROOT/bin" "$FIXTURE"
 cp "$REPO/scripts/review-extract" "$ROOT/scripts/"
 
 python3 - "$FIXTURE" <<'PY'
@@ -80,21 +80,21 @@ for n in (1, 2, 4):
     write(f"reviews-{n}.json", [])
 PY
 
-cat >"$ROOT/scripts/agent-gh" <<'EOS'
+cat >"$ROOT/bin/gh" <<'EOS'
 #!/usr/bin/env bash
-rest="${3#repos/hatai/Pelway/}"
+rest="${2#repos/hatai/Pelway/}"
 case "$rest" in
   pulls\?*) cat "$FIXTURE/pulls.json" ;;
   pulls/*/reviews*) n="${rest#pulls/}"; cat "$FIXTURE/reviews-${n%%/*}.json" ;;
   issues/*/comments*) n="${rest#issues/}"; cat "$FIXTURE/comments-${n%%/*}.json" ;;
   issues/*/timeline*) echo '[]' ;;
   actions/workflows/*) echo '{"total_count":0,"workflow_runs":[]}' ;;
-  *) echo "unexpected endpoint: $3" >&2; exit 9 ;;
+  *) echo "unexpected endpoint: $2" >&2; exit 9 ;;
 esac
 EOS
-chmod +x "$ROOT/scripts/agent-gh"
+chmod +x "$ROOT/bin/gh"
 
-if ! python3 -I "$ROOT/scripts/review-extract" --start 2026-11-01 --end 2026-11-30 >"$ROOT/out.json"; then
+if ! PATH="$ROOT/bin:$PATH" python3 -I "$ROOT/scripts/review-extract" --start 2026-11-01 --end 2026-11-30 >"$ROOT/out.json"; then
   echo "FAIL: review-extract が失敗した" >&2
   exit 1
 fi

@@ -74,8 +74,6 @@ check command_team_split docs/agents/command-team-details.md \
 # 実行経路に例外分岐を残さない。GitHub 照会や承認マーカーで pr-size の fail を相殺しない。
 check_absent required_no_exception_branch .agents/skills/implement-issue/required-checks \
   'size_exception'
-check_absent merge_queue_no_exception_branch scripts/conductor-merge-queue.sh \
-  'pr_size_exception'
 check_absent agent_gh_no_exception_branch scripts/agent-gh \
   '上限を超えて例外が無ければ止める'
 

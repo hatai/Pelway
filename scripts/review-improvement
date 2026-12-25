@@ -23,6 +23,10 @@ from datetime import date, datetime, time, timedelta, timezone
 from pathlib import Path
 from urllib.parse import urlencode
 DEV_BOT = "pelway-dev[bot]"
+WRITER_ASSOCIATIONS = {"OWNER", "MEMBER", "COLLABORATOR"}
+def written_by_team(item):
+    """Accept records written by people with write access, and the older records written by the former bot."""
+    return (item.get("user") or {}).get("login") == DEV_BOT or item.get("author_association") in WRITER_ASSOCIATIONS
 CANDIDATE_RE = re.compile(r"^<!-- review-improvement-candidate key=([0-9a-f]{64}) -->$", re.MULTILINE)
 EVIDENCE_RE = re.compile(r"^<!-- review-improvement-evidence finding=([^\s]+) -->$", re.MULTILINE)
 TARGET_RE = re.compile(r"^<!-- improvement-target class=(\S+) pattern=([a-z0-9-]+) skill=([a-z0-9-]+) -->$", re.MULTILINE)
@@ -128,8 +132,8 @@ def exists_at(dir_fd, name):
         return False
 def require_extract_repo(extract, repo, name):
     if extract.get("repo") != repo: die(f"repository mismatch for {name}: extraction is {extract.get('repo')}, expected {repo}")
-def api_json(agent_gh, endpoint, method="GET", payload=None):
-    cmd = [str(agent_gh), "dev", "api", endpoint]
+def api_json(gh, endpoint, method="GET", payload=None):
+    cmd = [gh, "api", endpoint]
     temporary = None
     if method != "GET": cmd += ["-X", method]
     if payload is not None:
@@ -147,24 +151,24 @@ def api_json(agent_gh, endpoint, method="GET", payload=None):
         return json.loads(proc.stdout)
     except json.JSONDecodeError as exc:
         die(f"GitHub API returned invalid JSON for {endpoint}: {exc}")
-def api_paginated(agent_gh, base, params):
+def api_paginated(gh, base, params):
     items = []
     page = 1
     while True:
         query = dict(params)
         query["per_page"] = "100"
         query["page"] = str(page)
-        chunk = api_json(agent_gh, f"{base}?{urlencode(query)}")
+        chunk = api_json(gh, f"{base}?{urlencode(query)}")
         if not isinstance(chunk, list): die(f"expected a JSON array from {base}")
         items.extend(chunk)
         if len(chunk) < 100: return items
         page += 1
-def graphql_json(agent_gh, query, variables):
-    data = api_json(agent_gh, "graphql", method="POST", payload={"query": query, "variables": variables})
+def graphql_json(gh, query, variables):
+    data = api_json(gh, "graphql", method="POST", payload={"query": query, "variables": variables})
     if data.get("errors"): die("GitHub GraphQL failed: " + json.dumps(data["errors"], ensure_ascii=False))
     if not isinstance(data.get("data"), dict): die("GitHub GraphQL returned no data object")
     return data["data"]
-def closed_pull_requests(agent_gh, repo, issue_numbers):
+def closed_pull_requests(gh, repo, issue_numbers):
     owner, name = repo.split("/", 1)
     result = {}
     numbers = sorted(set(issue_numbers))
@@ -173,7 +177,7 @@ def closed_pull_requests(agent_gh, repo, issue_numbers):
         fields = []
         for number in batch: fields.append(f"i{number}: issue(number: {number}) {{ closedByPullRequestsReferences(first: 100) {{ nodes {{ number url merged mergedAt }} }} }}")
         query = "query($owner: String!, $name: String!) { repository(owner: $owner, name: $name) { " + " ".join(fields) + " } }"
-        data = graphql_json(agent_gh, query, {"owner": owner, "name": name}).get("repository")
+        data = graphql_json(gh, query, {"owner": owner, "name": name}).get("repository")
         if not isinstance(data, dict): die("GitHub GraphQL returned no repository object")
         for number in batch:
             item = data.get(f"i{number}")
@@ -278,11 +282,11 @@ def week_from_record_payload(record):
     for verdict in [item for pr in week["extract"].get("prs", []) for item in pr.get("qa_verdicts", [])]: parse_ts(verdict.get("commented_at", ""))
     for item in week["extract"].get("bug_investigations", []): parse_ts(item.get("merged_at", ""))
     return week
-def archived_weeks(agent_gh, repo, state_issue):
-    comments = issue_comments(agent_gh, repo, state_issue)
+def archived_weeks(gh, repo, state_issue):
+    comments = issue_comments(gh, repo, state_issue)
     groups = {}
     for order, comment in enumerate(comments):
-        if not isinstance(comment, dict) or (comment.get("user") or {}).get("login") != DEV_BOT: continue
+        if not isinstance(comment, dict) or not written_by_team(comment): continue
         if comment.get("created_at") != comment.get("updated_at"): continue
         part = parse_week_record_part(comment.get("body") or "")
         if part is None: continue
@@ -348,7 +352,7 @@ def same_record_identity(local_record, archived_record):
         and positive_finding_ids(local_record) == positive_finding_ids(archived_record)
     )
 def sync_weekly_records(args, local_weeks, cache_fd=None, report_archived=False):
-    archived, incomplete = archived_weeks(args.agent_gh, args.repo, args.state_issue)
+    archived, incomplete = archived_weeks(args.gh, args.repo, args.state_issue)
     combined = dict(archived)
     actions = []
     if cache_fd is not None:
@@ -375,7 +379,7 @@ def sync_weekly_records(args, local_weeks, cache_fd=None, report_archived=False)
                 if existing is not None and part["part"] in existing["parts"]:
                     if existing["parts"][part["part"]] != part["payload"]: die(f"partial archived weekly record part differs for {week['name']}")
                     continue
-                created = api_json(args.agent_gh, f"repos/{args.repo}/issues/{args.state_issue}/comments", method="POST", payload={"body": part["body"]})
+                created = api_json(args.gh, f"repos/{args.repo}/issues/{args.state_issue}/comments", method="POST", payload={"body": part["body"]})
                 if created.get("html_url"): comment_urls.append(created.get("html_url"))
             if comment_urls: action["comment_url"] = comment_urls[0]
             if cache_fd is not None:
@@ -627,24 +631,24 @@ def split_candidate_evidence(label, pattern, skill, evidence, window_counts):
         break
     if evidence and not selected: die("internal error: candidate issue template exceeds the GitHub body budget")
     return selected, evidence[len(selected):]
-def milestone_number(agent_gh, repo, title):
-    rows = api_paginated(agent_gh, f"repos/{repo}/milestones", {"state": "open"})
+def milestone_number(gh, repo, title):
+    rows = api_paginated(gh, f"repos/{repo}/milestones", {"state": "open"})
     if not isinstance(rows, list): die("milestones endpoint must return a list")
     matches = [row.get("number") for row in rows if isinstance(row, dict) and row.get("title") == title and row.get("state") == "open"]
     if len(matches) != 1 or not isinstance(matches[0], int): die(f"open milestone not found exactly once: {title}")
     return matches[0]
-def candidate_issues(agent_gh, repo):
-    rows = api_paginated(agent_gh, f"repos/{repo}/issues", {"state": "all"})
+def candidate_issues(gh, repo):
+    rows = api_paginated(gh, f"repos/{repo}/issues", {"state": "all"})
     candidates = defaultdict(list)
     for row in rows:
         if not isinstance(row, dict) or "pull_request" in row: continue
-        if (row.get("user") or {}).get("login") != DEV_BOT: continue
+        if not written_by_team(row): continue
         match = CANDIDATE_RE.search(marker_header(row.get("body") or ""))
         if match: candidates[match.group(1)].append(row)
     for key in candidates: candidates[key].sort(key=lambda item: item.get("number", 0))
     return candidates
-def issue_comments(agent_gh, repo, number):
-    return api_paginated(agent_gh, f"repos/{repo}/issues/{number}/comments", {})
+def issue_comments(gh, repo, number):
+    return api_paginated(gh, f"repos/{repo}/issues/{number}/comments", {})
 def collect_recorded_findings(*texts):
     recorded = set()
     for text in texts: recorded.update(EVIDENCE_RE.findall(marker_header(text or "")))
@@ -682,8 +686,8 @@ def run_candidates(args):
         sys.stdout.write(json.dumps({"actions": sync_actions + scan_actions}, ensure_ascii=False, indent=2, sort_keys=True) + "\n")
         return 0
     grouped = select_threshold_rows(windows, args.threshold)
-    existing = candidate_issues(args.agent_gh, args.repo)
-    milestone = milestone_number(args.agent_gh, args.repo, args.milestone_title) if grouped else None
+    existing = candidate_issues(args.gh, args.repo)
+    milestone = milestone_number(args.gh, args.repo, args.milestone_title) if grouped else None
     for (label, pattern), rows in sorted(grouped.items()):
         key = candidate_key(label, pattern)
         skill = infer_skill(label, rows)
@@ -691,8 +695,8 @@ def run_candidates(args):
         texts = []
         for entry in entries:
             texts.append(entry.get("body") or "")
-            comments = issue_comments(args.agent_gh, args.repo, entry["number"])
-            texts.extend(comment.get("body") or "" for comment in comments if isinstance(comment, dict) and (comment.get("user") or {}).get("login") == DEV_BOT)
+            comments = issue_comments(args.gh, args.repo, entry["number"])
+            texts.extend(comment.get("body") or "" for comment in comments if isinstance(comment, dict) and written_by_team(comment))
         recorded = collect_recorded_findings(*texts)
         fresh_rows = [row for row in rows if row["id"] not in recorded]
         open_issue = next((entry for entry in entries if entry.get("state") != "closed"), None)
@@ -707,17 +711,17 @@ def run_candidates(args):
             body = render_candidate_issue(label, pattern, skill, body_rows, window_counts)
             action = {"action": "create", "class": label, "pattern": pattern, "skill": skill, "evidence": [row["id"] for row in create_rows]}
             if args.apply:
-                created = api_json(args.agent_gh, f"repos/{args.repo}/issues", method="POST", payload={"title": f"スキル改訂候補: {skill} で {pattern} を減らす", "body": body, "milestone": milestone})
+                created = api_json(args.gh, f"repos/{args.repo}/issues", method="POST", payload={"title": f"スキル改訂候補: {skill} で {pattern} を減らす", "body": body, "milestone": milestone})
                 number = created.get("number")
                 if not isinstance(number, int): die("created candidate issue is missing an integer number")
-                readback = api_json(args.agent_gh, f"repos/{args.repo}/issues/{number}")
+                readback = api_json(args.gh, f"repos/{args.repo}/issues/{number}")
                 if (readback.get("milestone") or {}).get("number") != milestone:
-                    api_json(args.agent_gh, f"repos/{args.repo}/issues/{number}", method="PATCH", payload={"milestone": milestone})
-                    readback = api_json(args.agent_gh, f"repos/{args.repo}/issues/{number}")
+                    api_json(args.gh, f"repos/{args.repo}/issues/{number}", method="PATCH", payload={"milestone": milestone})
+                    readback = api_json(args.gh, f"repos/{args.repo}/issues/{number}")
                 if (readback.get("milestone") or {}).get("number") != milestone: die(f"created candidate issue #{number} is not in milestone {milestone}")
                 chunks = chunk_evidence_rows(remaining_rows, lambda selected: render_evidence_comment(label, pattern, selected))
                 for chunk in chunks:
-                    api_json(args.agent_gh, f"repos/{args.repo}/issues/{number}/comments", method="POST", payload={"body": render_evidence_comment(label, pattern, chunk)})
+                    api_json(args.gh, f"repos/{args.repo}/issues/{number}/comments", method="POST", payload={"body": render_evidence_comment(label, pattern, chunk)})
                 if chunks: action["evidence_comment_parts"] = len(chunks)
                 action.update({"issue": number, "url": created.get("html_url")})
             scan_actions.append(action)
@@ -730,7 +734,7 @@ def run_candidates(args):
         if args.apply:
             comment_urls = []
             for chunk in chunks:
-                created = api_json(args.agent_gh, f"repos/{args.repo}/issues/{open_issue['number']}/comments", method="POST", payload={"body": render_evidence_comment(label, pattern, chunk)})
+                created = api_json(args.gh, f"repos/{args.repo}/issues/{open_issue['number']}/comments", method="POST", payload={"body": render_evidence_comment(label, pattern, chunk)})
                 if created.get("html_url"): comment_urls.append(created.get("html_url"))
             if comment_urls: action["comment_url"] = comment_urls[0]
         scan_actions.append(action)
@@ -808,8 +812,8 @@ def render_measurement(pr, issue, label, pattern, pre_start_dt, merged_ts, post_
         "件数は週次ダイジェストと同じ母集団で数える。QA 不合格は期間内の有効な `QA: fail` コメント、すり抜けは分類スレッドが merge 後の変更によるバグ調査と判定した報告を、期間内で原因の変更ごとに重複を除いた件数である。",
         "",
     ])
-def improvement_target_issues(agent_gh, repo):
-    rows = api_paginated(agent_gh, f"repos/{repo}/issues", {"state": "all"})
+def improvement_target_issues(gh, repo):
+    rows = api_paginated(gh, f"repos/{repo}/issues", {"state": "all"})
     targets = []
     for row in rows:
         if not isinstance(row, dict) or "pull_request" in row: continue
@@ -821,8 +825,8 @@ def run_measurements(args):
     local_weeks = load_local_weeks(args)
     weeks, actions, _archived = sync_weekly_records(args, local_weeks)
     data = digest_data(weeks)
-    target_rows = improvement_target_issues(args.agent_gh, args.repo)
-    closing = closed_pull_requests(args.agent_gh, args.repo, [issue["number"] for issue, _targets in target_rows]) if target_rows else {}
+    target_rows = improvement_target_issues(args.gh, args.repo)
+    closing = closed_pull_requests(args.gh, args.repo, [issue["number"] for issue, _targets in target_rows]) if target_rows else {}
     for issue, targets in sorted(target_rows, key=lambda item: item[0].get("number", 0)):
         issue_number = issue["number"]
         pulls = sorted(closing.get(issue_number, []), key=lambda row: row.get("number", 0))
@@ -844,10 +848,10 @@ def run_measurements(args):
                 if not coverage_ok(weeks, pre_start_day, post_coverage_end):
                     actions.append({"action": "insufficient-data", "issue": issue_number, "pr": pr.get("number"), "class": label, "pattern": pattern, "required_range": f"{pre_start_day.isoformat()}..{post_coverage_end.isoformat()}"})
                     continue
-                comments = issue_comments(args.agent_gh, args.repo, issue_number)
+                comments = issue_comments(args.gh, args.repo, issue_number)
                 marker = f"<!-- improvement-measurement pr={pr['number']} class={label} pattern={pattern} -->"
                 already = any(
-                    isinstance(comment, dict) and (comment.get("user") or {}).get("login") == DEV_BOT
+                    isinstance(comment, dict) and written_by_team(comment)
                     and (comment.get("body") or "").splitlines()[:1] == [marker]
                     for comment in comments
                 )
@@ -859,7 +863,7 @@ def run_measurements(args):
                 body = render_measurement(pr, issue, label, pattern, pre_start_dt, merged_ts, post_end_dt, before, after)
                 action = {"action": "comment", "issue": issue_number, "pr": pr.get("number"), "class": label, "pattern": pattern, "before": before, "after": after}
                 if args.apply:
-                    created = api_json(args.agent_gh, f"repos/{args.repo}/issues/{issue_number}/comments", method="POST", payload={"body": body})
+                    created = api_json(args.gh, f"repos/{args.repo}/issues/{issue_number}/comments", method="POST", payload={"body": body})
                     action["comment_url"] = created.get("html_url")
                 actions.append(action)
     if not actions: actions.append({"action": "no-measurements"})
@@ -868,7 +872,7 @@ def run_measurements(args):
 def add_common(parser):
     parser.add_argument("--digest-dir", required=True)
     parser.add_argument("--repo", default="hatai/Pelway")
-    parser.add_argument("--agent-gh", default=str(Path(__file__).resolve().parent / "agent-gh"))
+    parser.add_argument("--gh", default="gh")
     parser.add_argument("--apply", action="store_true", help="write issues or comments; default is a read-only plan")
     parser.add_argument("--state-issue", type=int, default=1023, help="issue that stores durable weekly machine records")
 def parse_args(argv):

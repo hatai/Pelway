@@ -152,7 +152,7 @@ def parse_args(argv):
     parser.add_argument("--start", required=True, help="first UTC date to include, YYYY-MM-DD")
     parser.add_argument("--end", required=True, help="last UTC date to include, YYYY-MM-DD")
     parser.add_argument("--repo", default="hatai/Pelway", help="GitHub repository in OWNER/REPO form")
-    parser.add_argument("--agent-gh", help="path to scripts/agent-gh (default: sibling of this script)")
+    parser.add_argument("--gh", default="gh", help="GitHub CLI to call (default: gh on PATH)")
     parser.add_argument("--jobs", type=int, default=8, help="number of PRs to fetch concurrently (1-16)")
     args = parser.parse_args(argv)
     def parse_day(value, name):
@@ -607,22 +607,22 @@ def causal_fix_reference_numbers(pr, repo):
         if number is not None:
             numbers.add(number)
     return numbers
-def outcome_files(agent_gh, repo, number, cache):
+def outcome_files(gh, repo, number, cache):
     if number not in cache:
-        rows = api_paginated(agent_gh, f"repos/{repo}/pulls/{number}/files", {})
+        rows = api_paginated(gh, f"repos/{repo}/pulls/{number}/files", {})
         cache[number] = sorted({
             item.get("filename") for item in rows
             if isinstance(item, dict) and isinstance(item.get("filename"), str) and not IGNORED_OUTCOME_FILE_RE.search(item.get("filename", ""))
         })
     return cache[number]
-def same_files_fix_cause(agent_gh, repo, fix_pr, earlier, cache):
-    fix_files = set(outcome_files(agent_gh, repo, fix_pr.get("number"), cache))
+def same_files_fix_cause(gh, repo, fix_pr, earlier, cache):
+    fix_files = set(outcome_files(gh, repo, fix_pr.get("number"), cache))
     if not fix_files:
         return None, []
     file_counts = {}
     earlier_files = {}
     for item in earlier:
-        files = outcome_files(agent_gh, repo, item.get("number"), cache)
+        files = outcome_files(gh, repo, item.get("number"), cache)
         earlier_files[item.get("number")] = files
         for filename in set(files):
             file_counts[filename] = file_counts.get(filename, 0) + 1
@@ -634,7 +634,7 @@ def same_files_fix_cause(agent_gh, repo, fix_pr, earlier, cache):
         if len(shared) >= 2 or exact_singleton:
             return item, shared
     return None, []
-def detect_fix_forward(agent_gh, repo, pr, earlier, file_cache, merged_by_number):
+def detect_fix_forward(gh, repo, pr, earlier, file_cache, merged_by_number):
     if not is_fix_candidate(pr, repo):
         return None
     causal_references = causal_fix_reference_numbers(pr, repo)
@@ -655,7 +655,7 @@ def detect_fix_forward(agent_gh, repo, pr, earlier, file_cache, merged_by_number
         first = min(positions, default=0)
         evidence.append({"rule": "unresolved-pull-reference", "text": outcome_text_clip(text, max(0, first - 100), first + 160)})
     else:
-        cause, shared = same_files_fix_cause(agent_gh, repo, pr, earlier, file_cache)
+        cause, shared = same_files_fix_cause(gh, repo, pr, earlier, file_cache)
         if cause is not None:
             cause_prs = [cause.get("number")]
             attribution = "same-files-estimate"
@@ -672,7 +672,7 @@ def detect_fix_forward(agent_gh, repo, pr, earlier, file_cache, merged_by_number
     event["signals"] = evidence
     event["shared_files"] = shared
     return event
-def extract_outcomes(agent_gh, repo, pulls, start_dt, end_exclusive, jobs=4):
+def extract_outcomes(gh, repo, pulls, start_dt, end_exclusive, jobs=4):
     merged_by_number = {}
     for pr in pulls:
         number = pr.get("number")
@@ -718,7 +718,7 @@ def extract_outcomes(agent_gh, repo, pulls, start_dt, end_exclusive, jobs=4):
             file_numbers.add(pr.get("number"))
             file_numbers.update(item.get("number") for item in earlier)
     def fetch_files(number):
-        rows = api_paginated(agent_gh, f"repos/{repo}/pulls/{number}/files", {})
+        rows = api_paginated(gh, f"repos/{repo}/pulls/{number}/files", {})
         return number, sorted({
             item.get("filename") for item in rows
             if isinstance(item, dict) and isinstance(item.get("filename"), str) and not IGNORED_OUTCOME_FILE_RE.search(item.get("filename", ""))
@@ -729,7 +729,7 @@ def extract_outcomes(agent_gh, repo, pulls, start_dt, end_exclusive, jobs=4):
             for number, files in executor.map(fetch_files, sorted(file_numbers)):
                 file_cache[number] = files
     for pr, earlier in candidate_rows:
-        event = detect_fix_forward(agent_gh, repo, pr, earlier, file_cache, merged_by_number)
+        event = detect_fix_forward(gh, repo, pr, earlier, file_cache, merged_by_number)
         if event is not None:
             candidates.append(event)
     candidates.sort(key=lambda item: (item.get("merged_at") or "", item.get("pr") or 0))
@@ -787,11 +787,11 @@ def parse_qa(comments, in_period):
         verdict.pop("id", None)
         verdicts.append(verdict)
     return latest, any(item["in_period"] for item in valid), verdicts
-def api_json(agent_gh, endpoint, allow_not_found=False):
+def api_json(gh, endpoint, allow_not_found=False):
     last_error = ""
     for attempt in range(3):
         proc = subprocess.run(
-            [str(agent_gh), "dev", "api", endpoint],
+            [gh, "api", endpoint],
             text=True,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
@@ -810,7 +810,7 @@ def api_json(agent_gh, endpoint, allow_not_found=False):
             sleep(0.5 * (attempt + 1))
     sys.stderr.write(f"review-extract: GitHub API failed for {endpoint}: {last_error}\n")
     raise SystemExit(1)
-def api_paginated(agent_gh, base, params):
+def api_paginated(gh, base, params):
     items = []
     page = 1
     while True:
@@ -818,7 +818,7 @@ def api_paginated(agent_gh, base, params):
         query["per_page"] = "100"
         query["page"] = str(page)
         endpoint = f"{base}?{urlencode(query)}"
-        chunk = api_json(agent_gh, endpoint)
+        chunk = api_json(gh, endpoint)
         if not isinstance(chunk, list):
             sys.stderr.write(f"review-extract: expected a JSON array from {endpoint}\n")
             raise SystemExit(1)
@@ -826,7 +826,7 @@ def api_paginated(agent_gh, base, params):
         if len(chunk) < 100:
             return items
         page += 1
-def api_paginated_object(agent_gh, base, params, key, allow_not_found=False):
+def api_paginated_object(gh, base, params, key, allow_not_found=False):
     items = []
     page = 1
     while True:
@@ -834,7 +834,7 @@ def api_paginated_object(agent_gh, base, params, key, allow_not_found=False):
         query["per_page"] = "100"
         query["page"] = str(page)
         endpoint = f"{base}?{urlencode(query)}"
-        payload = api_json(agent_gh, endpoint, allow_not_found=allow_not_found)
+        payload = api_json(gh, endpoint, allow_not_found=allow_not_found)
         if payload is None and allow_not_found:
             return None
         if not isinstance(payload, dict) or not isinstance(payload.get(key), list):
@@ -848,14 +848,14 @@ def api_paginated_object(agent_gh, base, params, key, allow_not_found=False):
         if len(chunk) < 100:
             return items
         page += 1
-def workflow_runs_by_day(agent_gh, repo, workflow, start_day, end_day):
+def workflow_runs_by_day(gh, repo, workflow, start_day, end_day):
     runs = []
     seen_ids = set()
     day = start_day
     while day <= end_day:
         day_text = day.isoformat()
         chunk = api_paginated_object(
-            agent_gh,
+            gh,
             f"repos/{repo}/actions/workflows/{workflow}/runs",
             {"event": "pull_request", "created": f"{day_text}..{day_text}"},
             "workflow_runs",
@@ -1244,7 +1244,7 @@ def parse_review_requests(comments, in_period):
     requests.sort(key=lambda item: (item["occurred_at"], item.get("comment_id") or 0))
     return requests
 def extract(args):
-    agent_gh = Path(args.agent_gh) if args.agent_gh else Path(__file__).resolve().parent / "agent-gh"
+    gh = args.gh
     start_dt = utc_day(args.start_date)
     end_exclusive = utc_day(args.end_date + timedelta(days=1))
     def in_period(value):
@@ -1254,8 +1254,8 @@ def extract(args):
         return start_dt <= moment < end_exclusive
     def build_pr(pr):
         number = pr["number"]
-        reviews_raw = api_paginated(agent_gh, f"repos/{args.repo}/pulls/{number}/reviews", {})
-        comments = api_paginated(agent_gh, f"repos/{args.repo}/issues/{number}/comments", {})
+        reviews_raw = api_paginated(gh, f"repos/{args.repo}/pulls/{number}/reviews", {})
+        comments = api_paginated(gh, f"repos/{args.repo}/issues/{number}/comments", {})
         reviews = []
         for raw in reviews_raw:
             user = raw.get("user") or {}
@@ -1331,7 +1331,7 @@ def extract(args):
             "qa_verdicts": qa_verdicts,
         }
     pulls = api_paginated(
-        agent_gh,
+        gh,
         f"repos/{args.repo}/pulls",
         {"state": "all", "sort": "created", "direction": "desc"},
     )
@@ -1360,8 +1360,8 @@ def extract(args):
     notify_runs = {}
     workflow_status = {}
     if candidates:
-        verify_runs = workflow_runs_by_day(agent_gh, args.repo, "verify.yml", run_window_start, args.end_date)
-        notify_run_list = workflow_runs_by_day(agent_gh, args.repo, "notify-grokbot.yml", run_window_start, args.end_date)
+        verify_runs = workflow_runs_by_day(gh, args.repo, "verify.yml", run_window_start, args.end_date)
+        notify_run_list = workflow_runs_by_day(gh, args.repo, "notify-grokbot.yml", run_window_start, args.end_date)
         workflow_status["verify.yml"] = "not-found" if verify_runs is None else "ok"
         workflow_status["notify-grokbot.yml"] = "not-found" if notify_run_list is None else "ok"
         intervals_by_number = {}
@@ -1402,7 +1402,7 @@ def extract(args):
             attribution_prs.append(pr)
             seen_attribution_numbers.add(number)
         def fetch_timeline(candidate):
-            return candidate.get("number"), api_paginated(agent_gh, f"repos/{args.repo}/issues/{candidate.get('number')}/timeline", {})
+            return candidate.get("number"), api_paginated(gh, f"repos/{args.repo}/issues/{candidate.get('number')}/timeline", {})
         with ThreadPoolExecutor(max_workers=args.jobs) as pool:
             for number, events in pool.map(fetch_timeline, attribution_prs):
                 created = parse_ts((by_number[number].get("created_at") or "")) if by_number.get(number, {}).get("created_at") else None
@@ -1418,7 +1418,7 @@ def extract(args):
             continue
         body = pr.get("body") or ""
         report = REPORT_PATH_RE.search(body)
-        files = api_paginated(agent_gh, f"repos/{args.repo}/pulls/{number}/files", {})
+        files = api_paginated(gh, f"repos/{args.repo}/pulls/{number}/files", {})
         report_paths = sorted(
             item.get("filename") for item in files
             if isinstance(item, dict) and item.get("status") == "added" and REPORT_PATH_RE.fullmatch(item.get("filename") or "")
@@ -1430,12 +1430,12 @@ def extract(args):
         if not isinstance(ref, str) or not re.fullmatch(r"[0-9a-f]{40}", ref):
             sys.stderr.write(f"review-extract: merged report PR {number} is missing merge_commit_sha\n")
             raise SystemExit(1)
-        content = api_json(agent_gh, f"repos/{args.repo}/contents/{quote(report_path, safe='/')}?{urlencode({'ref': ref})}")
+        content = api_json(gh, f"repos/{args.repo}/contents/{quote(report_path, safe='/')}?{urlencode({'ref': ref})}")
         encoded = content.get("content", "") if isinstance(content, dict) else ""
         report_bodies = {}
         try:
             for path in report_paths:
-                item = api_json(agent_gh, f"repos/{args.repo}/contents/{quote(path, safe='/')}?{urlencode({'ref': ref})}") if path != report_path else content
+                item = api_json(gh, f"repos/{args.repo}/contents/{quote(path, safe='/')}?{urlencode({'ref': ref})}") if path != report_path else content
                 data = item.get("content", "") if isinstance(item, dict) else ""
                 if not data:
                     sys.stderr.write(f"review-extract: empty report body for PR {number}: {path}\n")
@@ -1465,7 +1465,7 @@ def extract(args):
         with ThreadPoolExecutor(max_workers=args.jobs) as pool:
             results = list(pool.map(build_pr, candidates))
     output_prs = [result for result in results if result is not None]
-    outcomes = extract_outcomes(agent_gh, args.repo, pulls, start_dt, end_exclusive, args.jobs)
+    outcomes = extract_outcomes(gh, args.repo, pulls, start_dt, end_exclusive, args.jobs)
     return {"schema_version": SCHEMA_VERSION, "repo": args.repo, "range": {"start": args.start, "end": args.end, "timezone": "UTC",},
         "prs": output_prs,
         "bug_investigations": investigations,

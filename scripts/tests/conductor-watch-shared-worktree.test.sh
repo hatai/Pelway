@@ -16,14 +16,14 @@ cp "$REPO/scripts/conductor-watch.sh" "$ROOT/repo/scripts/"
 cp "$REPO/scripts/patrol-state-update" "$ROOT/repo/scripts/"
 git init -q "$ROOT/repo"
 
-# モックの agent-gh: 一覧は空、それ以外は失敗する（この試験はスレッドだけを見る）。
-cat > "$ROOT/repo/scripts/agent-gh" <<'EOF'
+# モックの gh: 一覧は空、それ以外は失敗する（この試験はスレッドだけを見る）。
+cat > "$ROOT/bin/gh" <<'EOF'
 #!/usr/bin/env bash
-[[ "$2 $3" == "issue list" || "$2 $3" == "pr list" ]] && { echo '[]'; exit 0; }
-[[ "$2 $3" == "api /repos/hatai/Pelway/issues/events?per_page=100" ]] && { echo '[]'; exit 0; }
+[[ "$1 $2" == "issue list" || "$1 $2" == "pr list" ]] && { echo '[]'; exit 0; }
+[[ "$1 $2" == "api /repos/hatai/Pelway/issues/events?per_page=100" ]] && { echo '[]'; exit 0; }
 exit 9
 EOF
-chmod +x "$ROOT/repo/scripts/agent-gh"
+chmod +x "$ROOT/bin/gh"
 # モックの t3: thread show <id> --json は $MOCK/show/<id> の作業ツリーを返す。
 # ファイルが無いか中身が FAIL のスレッドは失敗する。呼び出しは $MOCK/show-calls に記録する。
 cat > "$ROOT/bin/t3" <<'EOF'

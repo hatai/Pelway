@@ -26,15 +26,15 @@ PELWAY="$ROOT/repo/.git/pelway"
 STATE="$PELWAY/patrol-state.json"
 OLD_STATE="$ROOT/state/pelway/patrol-state.json"
 
-# モックの agent-gh: issue list / pr list だけに答える
-cat > "$ROOT/repo/scripts/agent-gh" <<'EOF'
+# モックの gh: issue list / pr list だけに答える
+cat > "$ROOT/bin/gh" <<'EOF'
 #!/usr/bin/env bash
-[[ "$2 $3" == "issue list" ]] && { [[ -e "$MOCK/issues-fail" ]] && exit 1; cat "$MOCK/issues.json"; exit 0; }
-[[ "$2 $3" == "pr list" ]] && { echo '[]'; exit 0; }
-[[ "$2 $3" == "api /repos/hatai/Pelway/issues/events?per_page=100" ]] && { echo '[]'; exit 0; }
+[[ "$1 $2" == "issue list" ]] && { [[ -e "$MOCK/issues-fail" ]] && exit 1; cat "$MOCK/issues.json"; exit 0; }
+[[ "$1 $2" == "pr list" ]] && { echo '[]'; exit 0; }
+[[ "$1 $2" == "api /repos/hatai/Pelway/issues/events?per_page=100" ]] && { echo '[]'; exit 0; }
 exit 9
 EOF
-chmod +x "$ROOT/repo/scripts/agent-gh"
+chmod +x "$ROOT/bin/gh"
 cat > "$ROOT/bin/t3" <<'EOF'
 #!/usr/bin/env bash
 [[ "$1 $2" == "thread list" ]] && { echo '[]'; exit 0; }

@@ -22,15 +22,15 @@ STATE="$PELWAY/patrol-state.json"
 INBOX="$PELWAY/conductor-inbox.jsonl"
 SNAP="$ROOT/state/pelway/conductor-watch/threads.json"
 
-cat > "$ROOT/repo/scripts/agent-gh" <<'EOF'
+cat > "$ROOT/bin/gh" <<'EOF'
 #!/usr/bin/env bash
 gf="$(cat "$MOCK/gh-fail" 2>/dev/null || true)"
-[[ "$2 $3" == "issue list" ]] && { case "$gf" in issue|both) exit 9;; esac; cat "$MOCK/issues.json"; exit 0; }
-[[ "$2 $3" == "pr list" ]] && { case "$gf" in pr|both) exit 9;; esac; cat "$MOCK/prs.json"; exit 0; }
-[[ "$2 $3" == "api /repos/hatai/Pelway/issues/events?per_page=100" ]] && { echo '[]'; exit 0; }
+[[ "$1 $2" == "issue list" ]] && { case "$gf" in issue|both) exit 9;; esac; cat "$MOCK/issues.json"; exit 0; }
+[[ "$1 $2" == "pr list" ]] && { case "$gf" in pr|both) exit 9;; esac; cat "$MOCK/prs.json"; exit 0; }
+[[ "$1 $2" == "api /repos/hatai/Pelway/issues/events?per_page=100" ]] && { echo '[]'; exit 0; }
 exit 9
 EOF
-chmod +x "$ROOT/repo/scripts/agent-gh"
+chmod +x "$ROOT/bin/gh"
 # モックの t3: $MOCK/t3-mode で応答を切り替える
 cat > "$ROOT/bin/t3" <<'EOF'
 #!/usr/bin/env bash

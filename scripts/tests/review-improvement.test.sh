@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # scripts/review-improvement のテスト（Issue #987）。固定の週次抽出・分類 JSON と偽の
-# scripts/agent-gh で、閾値超過の候補起票、既存候補への追記、効果測定コメント、
+# gh で、閾値超過の候補起票、既存候補への追記、効果測定コメント、
 # 再実行時の冪等性を確かめる。
 set -uo pipefail
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -71,14 +71,14 @@ issue201 = {"number": 201, "state": "closed", "title": "引用だけの改訂 Is
 write(fixture / "closed-issues.json", [issue200, issue201])
 write(fixture / "issue-200.json", issue200)
 write(fixture / "issue-201.json", issue201)
-write(fixture / "issue-comments-200.json", [{"id": 1, "body": "引用: <!-- improvement-measurement pr=250 class=テスト不足 pattern=missing-negative-test --> は引用であって測定済みの印ではない", "user": {"login": "pelway-dev[bot]", "type": "Bot"}, "created_at": "2026-12-01T00:00:00Z", "updated_at": "2026-12-01T00:00:00Z"}])
+write(fixture / "issue-comments-200.json", [{"id": 1, "body": "引用: <!-- improvement-measurement pr=250 class=テスト不足 pattern=missing-negative-test --> は引用であって測定済みの印ではない", "user": {"login": "pelway-dev[bot]", "type": "Bot"}, "created_at": "2026-12-01T00:00:00Z", "updated_at": "2026-12-01T00:00:00Z"}, {"id": 2, "body": "<!-- improvement-measurement pr=250 class=テスト不足 pattern=missing-negative-test -->\n書き込み権限の無い人の印は測定済みに数えない", "user": {"login": "stranger", "type": "User"}, "author_association": "NONE", "created_at": "2026-12-01T00:00:00Z", "updated_at": "2026-12-01T00:00:00Z"}])
 write(fixture / "issue-comments-201.json", [])
 write(fixture / "issue-comments-1023.json", [])
 write(fixture / "closing-200.json", [{"number": 250, "url": "https://github.com/hatai/Pelway/pull/250", "merged": True, "mergedAt": "2026-11-06T10:00:00Z"}])
 write(fixture / "closing-201.json", [])
 write(fixture / "milestones.json", [{"number": 8, "title": "D0 開発の土台・見張り", "state": "open"}])
 PY
-cat > "$FIXTURE/agent-gh" <<'PYGH'
+cat > "$FIXTURE/gh" <<'PYGH'
 #!/usr/bin/env python3
 import json, os, pathlib, re, sys
 from urllib.parse import parse_qs, urlparse
@@ -95,11 +95,11 @@ def issue_for(number):
     path = fixture / f"issue-{number}.json"
     return json.loads(path.read_text(encoding="utf-8")) if path.exists() else None
 args = sys.argv[1:]
-if args[:2] != ["dev", "api"]:
+if args[:1] != ["api"]:
     sys.stderr.write("unexpected command\n")
     raise SystemExit(9)
-endpoint, method, input_path = args[2], "GET", None
-rest = args[3:]
+endpoint, method, input_path = args[1], "GET", None
+rest = args[2:]
 for index, value in enumerate(rest):
     if value == "-X" and index + 1 < len(rest): method = rest[index + 1]
     if value == "--input" and index + 1 < len(rest): input_path = pathlib.Path(rest[index + 1])
@@ -116,7 +116,7 @@ elif method == "POST" and path == "repos/hatai/Pelway/issues":
     payload = json.loads(input_path.read_text(encoding="utf-8"))
     items = created()
     number = 300 + len(items)
-    item = {"number": number, "state": "open", "title": payload["title"], "body": payload["body"], "milestone": {"number": payload.get("milestone")}, "html_url": f"https://github.com/hatai/Pelway/issues/{number}", "user": {"login": "pelway-dev[bot]", "type": "Bot"}, "labels": payload.get("labels", []), "payload": payload}
+    item = {"number": number, "state": "open", "title": payload["title"], "body": payload["body"], "milestone": {"number": payload.get("milestone")}, "html_url": f"https://github.com/hatai/Pelway/issues/{number}", "user": {"login": "member", "type": "User"}, "author_association": "COLLABORATOR", "labels": payload.get("labels", []), "payload": payload}
     items.append(item)
     write("created-issues.json", items)
     print(json.dumps(item, ensure_ascii=False))
@@ -128,7 +128,7 @@ elif method == "POST" and path.startswith("repos/hatai/Pelway/issues/") and path
     number = int(path.split("/")[-2])
     payload = json.loads(input_path.read_text(encoding="utf-8"))
     rows = comments()
-    item = {"id": 9000 + len(rows), "issue": number, "body": payload["body"], "html_url": f"https://github.com/hatai/Pelway/issues/{number}#issuecomment-{9000 + len(rows)}", "user": {"login": "pelway-dev[bot]", "type": "Bot"}, "created_at": "2026-12-04T00:00:00Z", "updated_at": "2026-12-04T00:00:00Z"}
+    item = {"id": 9000 + len(rows), "issue": number, "body": payload["body"], "html_url": f"https://github.com/hatai/Pelway/issues/{number}#issuecomment-{9000 + len(rows)}", "user": {"login": "member", "type": "User"}, "author_association": "COLLABORATOR", "created_at": "2026-12-04T00:00:00Z", "updated_at": "2026-12-04T00:00:00Z"}
     rows.append(item)
     write("created-comments.json", rows)
     print(json.dumps(item, ensure_ascii=False))
@@ -148,7 +148,7 @@ else:
     sys.stderr.write(f"unexpected endpoint: {method} {endpoint}\n")
     raise SystemExit(9)
 PYGH
-chmod +x "$FIXTURE/agent-gh"
+chmod +x "$FIXTURE/gh"
 LARGE="$ROOT/large-digest"
 mkdir -p "$LARGE"
 python3 - "$LARGE" <<'PYGEN'
@@ -186,7 +186,7 @@ for week_index in range(4):
     write(root / f"{start.isoformat()}-{end.isoformat()}" / "classification.json", {"schema_version": 2, "classifications": classifications, "non_findings": [], "escapees": [], "non_escapees": []})
 PYGEN
 run_tool() {
-  (cd "$REPO" && python3 -I "$TOOL" "$@" --agent-gh "$FIXTURE/agent-gh") >"$ROOT/out.json" 2>"$ROOT/stderr"
+  (cd "$REPO" && python3 -I "$TOOL" "$@" --gh "$FIXTURE/gh") >"$ROOT/out.json" 2>"$ROOT/stderr"
   return $?
 }
 check() {
@@ -314,7 +314,7 @@ chmod 0700 "$PARENT_NOWRITE"
 check "archive rejects a parent without owner write permission" bash -c 'test "$1" -ne 0 && grep -q "owned and writable" "$2"' _ "$rc" "$ROOT/stderr"
 DOT_INPUT="$ROOT/dot-input/digest"; mkdir -p "$DOT_INPUT"
 cp -R "$DIGEST/2026-11-27-2026-12-03" "$DOT_INPUT/"
-(cd "$DOT_INPUT" && python3 -I "$TOOL" candidates --digest-dir . --through 2026-12-03 --state-issue 1998 --agent-gh "$FIXTURE/agent-gh") >"$ROOT/out.json" 2>"$ROOT/stderr"
+(cd "$DOT_INPUT" && python3 -I "$TOOL" candidates --digest-dir . --through 2026-12-03 --state-issue 1998 --gh "$FIXTURE/gh") >"$ROOT/out.json" 2>"$ROOT/stderr"
 rc=$?
 check "dot digest dir is accepted" bash -c 'test "$1" -eq 0 && jq -e ".actions" "$2" >/dev/null' _ "$rc" "$ROOT/out.json"
 # 復元する分類は cache でなく、今回の保存先 Issue から確認した記録に結び付く。並行する別の保存先の
@@ -350,7 +350,7 @@ module.archived_weeks = lambda *a: ({key: archived_week}, {})
 # この run の cache 更新は、並行する別の保存先の run に上書きされて残らない（cache は検証済み記録の写しではない）。
 module.write_archived_cache = lambda *a, **k: None
 
-args = types.SimpleNamespace(digest_dir=str(base / "digest"), repo="hatai/Pelway", state_issue=1995, apply=False, agent_gh=None)
+args = types.SimpleNamespace(digest_dir=str(base / "digest"), repo="hatai/Pelway", state_issue=1995, apply=False, gh=None)
 out = io.StringIO()
 with contextlib.redirect_stdout(out):
     rc = module.run_archive(args)
@@ -408,7 +408,7 @@ def swapping_load_weeks(digest_fd, repo):
     return weeks
 module.load_weeks = swapping_load_weeks
 
-args = types.SimpleNamespace(digest_dir=str(base / "digest"), repo="hatai/Pelway", state_issue=1995, apply=False, agent_gh=None)
+args = types.SimpleNamespace(digest_dir=str(base / "digest"), repo="hatai/Pelway", state_issue=1995, apply=False, gh=None)
 err = io.StringIO()
 try:
     with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err):

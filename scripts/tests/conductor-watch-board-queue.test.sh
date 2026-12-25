@@ -18,14 +18,6 @@ mkdir -p "$ROOT/repo/scripts" "$ROOT/bin" "$MOCK" "$ROOT/state" "$QUEUE"
 # 本物の conductor-watch.sh と patrol-state-update（書き戻しの共通手順）をコピーした偽リポジトリ（scripts/agent-gh をモックに差し替える）
 cp "$REPO/scripts/conductor-watch.sh" "$ROOT/repo/scripts/"
 cp "$REPO/scripts/patrol-state-update" "$ROOT/repo/scripts/"
-cat > "$ROOT/repo/scripts/agent-gh" <<'EOF'
-#!/usr/bin/env bash
-# モック: 巡回の取得は常に空（キュー処理とは無関係）。
-if [[ "$2 $3" == "issue list" || "$2 $3" == "pr list" ]]; then echo '[]'; exit 0; fi
-exit 9
-EOF
-chmod +x "$ROOT/repo/scripts/agent-gh"
-
 cat > "$ROOT/bin/t3" <<'EOF'
 #!/usr/bin/env bash
 [[ "$1 $2" == "thread list" ]] && { echo '[]'; exit 0; }
@@ -49,6 +41,9 @@ cat > "$ROOT/bin/gh" <<'EOF'
 #!/usr/bin/env bash
 # モック gh: 呼び出しを gh-calls.log に 1 行ずつ記録し、project 系の固定応答を返す。
 # MOCK_VIEW_FAIL・MOCK_FIELD_FAIL・MOCK_ITEM_LIST_FAIL・MOCK_EDIT_FAIL があるとき、それぞれの project 操作は失敗する。
+# 巡回の一覧の取得は常に空で、記録しない（この試験が見る呼び出しとは無関係）。
+if [[ "$1 $2" == "issue list" || "$1 $2" == "pr list" ]]; then echo '[]'; exit 0; fi
+[[ "$1" == "api" ]] && exit 9
 echo "$*" >> "$MOCK/gh-calls.log"
 case "$1 $2" in
   "project view")

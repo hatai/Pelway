@@ -15,23 +15,16 @@ cp "$REPO/scripts/"{conductor-watch.sh,agent-team-config,patrol-state-update} "$
 git init -q "$ROOT/repo"
 STATE="$ROOT/repo/.git/pelway/patrol-state.json"; ISTATE="$ROOT/repo/.git/pelway/patrol-items.json"; SLOTS="$ROOT/state/pelway/conductor-watch/slots.json"
 
-cat > "$ROOT/repo/scripts/agent-gh" <<'EOF'  # モック: 呼び出しを記録し、issue list / pr list / label-events の読み取りだけに答える（issues.json が無いときは失敗―取得失敗の再現。読み取り以外は exit 9）
+cat > "$ROOT/bin/gh" <<'EOF'  # モック: 呼び出しを記録し、issue list / pr list / label-events の読み取りだけに答える（issues.json が無いときは失敗―取得失敗の再現。読み取り以外は exit 9）
 #!/usr/bin/env bash
 echo "$*" >> "$MOCK/gh-calls.log"
-[[ "$2 $3" == "issue list" ]] && {
+[[ "$1 $2" == "issue list" ]] && {
   # 取得の開始と後続の巡回処理で時計が進む形を作るフラグ（updated_at の確認に使う）。
   [[ -f "$MOCK/advance-now" ]] && echo $(( $(cat "$PELWAY_WATCH_NOW") + 120 )) > "$PELWAY_WATCH_NOW"
   cat "$MOCK/issues.json"; exit $?
 }
-[[ "$2 $3" == "pr list" ]] && { cat "$MOCK/prs.json"; exit $?; }
-[[ "$2 $3" == "api /repos/hatai/Pelway/issues/events?per_page=100" ]] && { echo '[]'; exit 0; }
-exit 9
-EOF
-chmod +x "$ROOT/repo/scripts/agent-gh"
-
-cat > "$ROOT/bin/gh" <<'EOF'  # 素の gh のモック: 呼ばれたことを記録して失敗する（実運用のキュー・実際の gh に触れないことの確認）
-#!/usr/bin/env bash
-echo "$*" >> "$MOCK/gh-direct-calls.log"
+[[ "$1 $2" == "pr list" ]] && { cat "$MOCK/prs.json"; exit $?; }
+[[ "$1 $2" == "api /repos/hatai/Pelway/issues/events?per_page=100" ]] && { echo '[]'; exit 0; }
 exit 9
 EOF
 chmod +x "$ROOT/bin/gh"
@@ -591,15 +584,14 @@ check "13n: custom assign_label counted to devin" has "$ROOT/out.log" '^SLOTS de
 check "13n: unlabeled issue counted to opencode" has "$ROOT/out.log" '^SLOTS opencode 1/3$'
 write_toml
 
-# --- 14. 見張りは GitHub に書き込まない（agent-gh は読み取りだけ、素の gh も呼ばない） ---
-if grep -vE "^(dev issue list |dev pr list |dev api /repos/hatai/Pelway/issues/events)" "$MOCK/gh-calls.log" | grep -q .; then
-  printf 'FAIL %s\n' "no non-read agent-gh calls"
-  failures+=("no non-read agent-gh calls")
-  grep -vE "^(dev issue list |dev pr list |dev api /repos/hatai/Pelway/issues/events)" "$MOCK/gh-calls.log" | head -5
+# --- 14. 見張りは GitHub に書き込まない（一覧の読み取りのほかに gh を呼ばない） ---
+if grep -vE "^(issue list |pr list |api /repos/hatai/Pelway/issues/events)" "$MOCK/gh-calls.log" | grep -q .; then
+  printf 'FAIL %s\n' "no non-read gh calls"
+  failures+=("no non-read gh calls")
+  grep -vE "^(issue list |pr list |api /repos/hatai/Pelway/issues/events)" "$MOCK/gh-calls.log" | head -5
 else
-  printf 'ok   %s\n' "no non-read agent-gh calls"
+  printf 'ok   %s\n' "no non-read gh calls"
 fi
-check "no direct gh calls (board queue isolated)" bash -c "[[ ! -s '$MOCK/gh-direct-calls.log' ]]"
 
 if ((${#failures[@]})); then
   printf '\n%d failed\n' "${#failures[@]}"

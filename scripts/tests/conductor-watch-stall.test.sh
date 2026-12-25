@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # scripts/conductor-watch.sh の止まりの検知（Issue #504）のテスト。
-# モックの t3・agent-gh で、実装スレッドの状態と GitHub の状態を返し、指揮役の受信箱
+# モックの t3・gh で、実装スレッドの状態と GitHub の状態を返し、指揮役の受信箱
 # （conductor-inbox.jsonl。Issue #555）に実装担当の状態の行（skill implement-issue の
 # 「ターンの終わりの状態の行」）を置いて、補助記録の waiting_on と watch.log の行を確かめる。
 # 試験 10 以降は受信箱の読み手（Issue #569）: 壊れた行・型の違う行を飛ばすこと、状態の行を
@@ -25,16 +25,16 @@ PELWAY="$ROOT/repo/.git/pelway"
 STATE="$PELWAY/patrol-state.json"
 INBOX="$PELWAY/conductor-inbox.jsonl"
 
-# モックの agent-gh: issue list / pr list だけに答える。それ以外の呼び出しは記録して失敗する
+# モックの gh: issue list / pr list だけに答える。それ以外の呼び出しは記録して失敗する
 # （書き込み系の呼び出しが無いことを確かめるため）。
-cat > "$ROOT/repo/scripts/agent-gh" <<'EOF'
+cat > "$ROOT/bin/gh" <<'EOF'
 #!/usr/bin/env bash
-[[ "$2 $3" == "issue list" ]] && { cat "$MOCK/issues.json"; exit 0; }
-[[ "$2 $3" == "pr list" ]] && { cat "$MOCK/prs.json"; exit 0; }
-[[ "$2 $3" == "api /repos/hatai/Pelway/issues/events?per_page=100" ]] && { echo '[]'; exit 0; }
-echo "agent-gh $*" >> "$MOCK/other-calls"; exit 9
+[[ "$1 $2" == "issue list" ]] && { cat "$MOCK/issues.json"; exit 0; }
+[[ "$1 $2" == "pr list" ]] && { cat "$MOCK/prs.json"; exit 0; }
+[[ "$1 $2" == "api /repos/hatai/Pelway/issues/events?per_page=100" ]] && { echo '[]'; exit 0; }
+echo "gh $*" >> "$MOCK/other-calls"; exit 9
 EOF
-chmod +x "$ROOT/repo/scripts/agent-gh"
+chmod +x "$ROOT/bin/gh"
 cat > "$ROOT/bin/t3" <<'EOF'
 #!/usr/bin/env bash
 [[ "$1 $2" == "thread list" ]] && { cat "$MOCK/threads.json"; exit 0; }
