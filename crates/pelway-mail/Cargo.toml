@@ -5,7 +5,7 @@ name = "pelway-mail"
 version = "0.0.0"
 edition = "2024"
 publish = false
-description = "Draft outbound mail client for Pelway: one request per approved mail to Cloudflare Email Service, never retried. Not wired to the server yet."
+description = "Draft outbound mail client for Pelway: one request per approved mail to Cloudflare Email Service, never retried."
 
 [dependencies]
 # pelway-llm と同じ 0.13 系。TLS は rustls のみ。ライセンス: MIT OR Apache-2.0。

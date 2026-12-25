@@ -240,8 +240,16 @@ pub enum Code {
     IdempotencyKeyReused,
     /// 承認する人がカードの承認者ではなかった（#86。403）。
     NotDecider,
-    /// 結果不明の確定 (#1436): 操作者が人ではない。
+    /// 結果不明の確定 (#1436) か外部への送信の承認 (#1438): 操作者が人ではない。
     NotHuman,
+    /// 外部への送信 (#1438): 承認の期限が過ぎた。
+    Expired,
+    /// 外部への送信 (#1438): 宛先がアドレスの形でない。
+    RecipientNotAnAddress,
+    /// 外部への送信 (#1438): 宛先が許可リストに無い。
+    RecipientNotAllowed,
+    /// 外部への送信 (#1438): 件名が無いか、添付がある。
+    MailContentUnsupported,
     /// 結果不明の確定 (#1436): 違う結果で確定済み。
     AlreadyConfirmed,
     /// 結果不明の確定 (#1436): カードが結果不明ではない。
@@ -275,6 +283,15 @@ pub enum Code {
     /// Host がループバックの許可リストに無い（403。DNS rebinding の遮断）。
     HostNotAllowed,
     /// 応答は拒否だが対応する結果コードが不明（通常は出ない）。
+    Unknown,
+}
+
+/// 外部への送信の結果の種類。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MailOutcome {
+    Accepted,
+    NotSent,
     Unknown,
 }
 
@@ -321,10 +338,15 @@ pub enum Event {
     OutcomeConfirmed { card: Pseudonym, actor: Pseudonym },
     /// 承認カードを読み取った（#332）。
     CardRead { card: Pseudonym, actor: Pseudonym },
-    /// 承認した（この要求で新しい疑似送信が行われたときだけ出す）。
+    /// 承認した（この要求で新しい送信が行われたときだけ出す）。
     Approved { card: Pseudonym },
     /// 模擬送信した（実外部 I/O は無い。メモリ上の記録のみ）。
     SimulatedSend { card: Pseudonym, send: Pseudonym },
+    /// 提供元へメールの要求を出し終えた（#1438）。
+    MailSend {
+        card: Pseudonym,
+        outcome: MailOutcome,
+    },
     /// 受け渡しを受け入れた（#89。依頼元から依頼先へ担当を移した）。
     /// from・to は仮名化、段数は数値。
     HandoffAccepted {

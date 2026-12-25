@@ -441,12 +441,18 @@ impl std::io::Write for Captured {
 async fn debug_and_logs_do_not_contain_secrets_or_mail() {
     let captured = Captured::default();
     let writer = captured.clone();
+    let this_thread = std::thread::current().id();
     let subscriber = tracing_subscriber::fmt()
         .with_max_level(tracing::Level::TRACE)
-        .with_writer(move || writer.clone())
+        // 同じプロセスで並行するほかの試験のログは捨てる。
+        .with_writer(move || match std::thread::current().id() == this_thread {
+            true => writer.clone(),
+            false => Captured::default(),
+        })
         .finish();
     // 並行するほかの試験が先にログの有効・無効を決めても捕まえられるよう、全体に設定する。
     tracing::subscriber::set_global_default(subscriber).unwrap();
+    let take_logs = || String::from_utf8(std::mem::take(&mut *captured.0.lock().unwrap())).unwrap();
 
     let mut text = format!("{:?}", mail());
     for reply in [
@@ -459,6 +465,7 @@ async fn debug_and_logs_do_not_contain_secrets_or_mail() {
         let outcome = client.send(&mail(), OPERATION_ID).await;
         text.push_str(&format!("{client:?} {outcome:?}"));
     }
+    let mut logs = take_logs();
     // 接続の失敗は、期限切れとそれ以外を見分けられる。
     let refused = {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -470,10 +477,10 @@ async fn debug_and_logs_do_not_contain_secrets_or_mail() {
             .send(&mail(), OPERATION_ID)
             .await;
         assert_eq!(got, SendOutcome::NotSent(NotSentReason::ConnectFailed));
-        let logs = String::from_utf8(captured.0.lock().unwrap().clone()).unwrap();
-        assert!(logs.contains(&format!("timed_out={timed_out}")), "{logs}");
+        let log = take_logs();
+        assert!(log.contains(&format!("timed_out={timed_out}")), "{log}");
+        logs.push_str(&log);
     }
-    let logs = String::from_utf8(captured.0.lock().unwrap().clone()).unwrap();
     for kind in ["accepted", "not_sent", "unknown"] {
         assert!(logs.contains(kind), "ログを捕まえられていない: {kind}");
     }

@@ -5150,6 +5150,7 @@ dependencies = [
  "pelway-contract",
  "pelway-db",
  "pelway-llm",
+ "pelway-mail",
  "pelway-runner",
  "serde",
  "serde_json",

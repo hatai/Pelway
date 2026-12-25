@@ -10,9 +10,12 @@ description = "Draft minimal loopback-only HTTP/1.1 layer for the Pelway demo ba
 [dependencies]
 pelway-contract = { path = "../pelway-contract", version = "0.0.0" } # version は cargo-deny の wildcards 検査のため（path 依存の解決には影響しない）
 pelway-db = { path = "../pelway-db", version = "0.0.0" } # デモ用サーバーのチャンネルと発言の保存先（#549）
+pelway-mail = { path = "../pelway-mail", version = "0.0.0" } # 承認したメールの本物の送信（#1438）。既定では無効
 pelway-runner = { path = "../pelway-runner", version = "0.0.0" } # runner-lite（#329）。メンション発火のフック先
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+# 本物の送信（非同期）を、接続ごとのスレッドから待つ。
+tokio = { version = "1", features = ["rt-multi-thread", "net", "time"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt", "std"] }
 

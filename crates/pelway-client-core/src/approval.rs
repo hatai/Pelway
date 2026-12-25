@@ -84,6 +84,8 @@ pub enum ReloadReason {
     /// 読み直しても承認者は変わらないが、再送を止めるために読み直し状態へ移す
     /// （UI はこのアカウントでは承認できないことを示す）。
     NotDecider,
+    /// 今の内容か操作者では、外部へ送れない。カードは変わっていない。
+    CannotSend { error: ApproveError },
 }
 
 /// クライアントの不具合の内容（422 系）。
@@ -298,6 +300,13 @@ impl<K: KeySource, C: Clock> ApprovalMachine<K, C> {
                     self.enter_needs_reload(ReloadReason::CardNotFound)
                 }
                 ApproveError::NotDecider => self.enter_needs_reload(ReloadReason::NotDecider),
+                error @ (ApproveError::NotHuman
+                | ApproveError::Expired
+                | ApproveError::RecipientNotAnAddress
+                | ApproveError::RecipientNotAllowed
+                | ApproveError::MailContentUnsupported) => {
+                    self.enter_needs_reload(ReloadReason::CannotSend { error })
+                }
                 ApproveError::IdempotencyKeyReused => {
                     let reason = BugReason::IdempotencyKeyReused;
                     self.phase = Phase::ClientBug {
