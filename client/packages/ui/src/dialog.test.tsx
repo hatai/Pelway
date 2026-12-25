@@ -6,30 +6,36 @@ import { ConfirmDialog } from "./index";
 afterEach(cleanup);
 
 interface HarnessProps {
-  onCancel: () => void;
+  onCancel: (title: string) => void;
   onConfirm: () => void;
 }
 
 function Harness({ onCancel, onConfirm }: HarnessProps) {
-  const [open, setOpen] = useState(false);
+  const [depth, setDepth] = useState(0);
   return (
     <div>
-      <button type="button" onClick={() => setOpen(true)}>
+      <button type="button" onClick={() => setDepth(1)}>
         ダイアログを開く
       </button>
-      <ConfirmDialog
-        open={open}
-        title="送信の確認"
-        description="この操作を実行しますか。"
-        confirmLabel="実行する"
-        cancelLabel="やめる"
-        danger
-        onConfirm={onConfirm}
-        onCancel={() => {
-          onCancel();
-          setOpen(false);
-        }}
-      />
+      {["送信の確認", "最後の確認"].map((title, index) => (
+        <ConfirmDialog
+          key={title}
+          open={depth > index}
+          title={title}
+          description="この操作を実行しますか。"
+          confirmLabel="実行する"
+          cancelLabel="やめる"
+          danger
+          onConfirm={() => {
+            onConfirm();
+            setDepth(index + 2);
+          }}
+          onCancel={() => {
+            onCancel(title);
+            setDepth(index);
+          }}
+        />
+      ))}
     </div>
   );
 }
@@ -47,7 +53,7 @@ test("確認ダイアログは aria modal を持ち、フォーカスを閉じ�
   const onConfirm = mock(() => {});
   const opener = openDialog({ onCancel, onConfirm });
 
-  const dialog = screen.getByRole("dialog", { name: "送信の確認" });
+  const dialog = screen.getByRole("dialog", { name: "送信の確認", description: "この操作を実行しますか。" });
   expect(dialog.getAttribute("aria-modal")).toBe("true");
   expect(dialog.textContent).toContain("この操作を実行しますか。");
   const confirm = screen.getByRole("button", { name: "実行する" });
@@ -94,4 +100,18 @@ test("背景のクリックなどでフォーカスが body に外れても、Ta
   expect(onCancel).toHaveBeenCalledTimes(1);
   expect(screen.queryByRole("dialog")).toBeNull();
   expect(document.activeElement).toBe(opener);
+});
+
+test("重ねて開くと最前面だけが Tab と Esc を受け、閉じると開いたボタンにフォーカスを戻す", () => {
+  const onCancel = mock((_title: string) => {});
+  openDialog({ onCancel, onConfirm: () => {} });
+  const next = screen.getByRole("button", { name: "実行する" });
+  fireEvent.click(next);
+  const [below, top] = screen.getAllByRole("dialog");
+  fireEvent.keyDown(document.body, { key: "Tab" });
+  expect(document.activeElement).toBe(top?.querySelector("button") ?? null);
+  fireEvent.keyDown(document.body, { key: "Escape" });
+  expect(onCancel.mock.calls).toEqual([["最後の確認"]]);
+  expect(screen.getByRole("dialog")).toBe(below as HTMLElement);
+  expect(document.activeElement).toBe(next);
 });

@@ -1,5 +1,6 @@
 :is(.pw-button, .pw-input, .pw-list-option, .pw-dialog, .pw-badge, .pw-banner, .pw-toast) {
   font: var(--pw-type-ui);
+  letter-spacing: var(--pw-type-ui-letter-spacing);
 }
 
 :is(.pw-button, .pw-input, .pw-list-option, .pw-dialog):focus-visible {
@@ -51,6 +52,7 @@
 
 .pw-field-label {
   font: var(--pw-type-section);
+  letter-spacing: var(--pw-type-section-letter-spacing);
 }
 
 .pw-input {
@@ -74,6 +76,7 @@
 :is(.pw-card-title, .pw-dialog-title) {
   margin: 0;
   font: var(--pw-type-heading);
+  letter-spacing: var(--pw-type-heading-letter-spacing);
 }
 
 :is(.pw-card-body, .pw-dialog-description, .pw-dialog-actions) {
@@ -98,11 +101,13 @@
 }
 
 .pw-list-option[aria-selected="true"] {
+  border-inline-start: var(--pw-cue-selected-bar) solid var(--pw-acc);
   background: var(--pw-acc-wash);
 }
 
 .pw-list-label {
   font: var(--pw-type-list-title);
+  letter-spacing: var(--pw-type-list-title-letter-spacing);
 }
 
 .pw-shape {
@@ -125,6 +130,11 @@
 :is(.pw-badge, .pw-banner, .pw-toast) {
   color: var(--pw-ink);
   background: var(--pw-well);
+}
+
+.pw-toast {
+  color: var(--pw-toast-fg);
+  background: var(--pw-toast-bg);
 }
 
 .pw-badge {

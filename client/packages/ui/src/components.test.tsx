@@ -51,8 +51,9 @@ test("一覧は矢印キーで項目へ移動し Enter で選ぶ", () => {
     },
   });
   screen.getByRole("listbox", { name: "担当者" });
-  const first = screen.getByRole("option", { name: "Alice" });
-  const second = screen.getByRole("option", { name: "Bob" });
+  const first = screen.getByRole("option", { name: "Alice", selected: true });
+  const second = screen.getByRole("option", { name: "Bob", selected: false });
+  expect(screen.getByRole("option", { name: "Carol" }).getAttribute("aria-disabled")).toBe("true");
   expect(first.getAttribute("tabindex")).toBe("0");
   expect(second.getAttribute("tabindex")).toBe("-1");
   first.focus();

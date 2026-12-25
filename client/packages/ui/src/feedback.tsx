@@ -45,7 +45,7 @@ export interface ToastProps extends ToneProps {
   onDismiss: () => void;
 }
 
-export function Toast({ tone = "info", toneLabel, children, dismissLabel, onDismiss }: ToastProps) {
+export function Toast({ tone = "neutral", toneLabel, children, dismissLabel, onDismiss }: ToastProps) {
   return (
     <div class={["pw-toast", `pw-tone-${tone}`]} role={tone === "danger" ? "alert" : "status"}>
       <TonePrefix tone={tone} toneLabel={toneLabel} />

@@ -12,6 +12,9 @@ export interface ConfirmDialogProps {
   danger?: boolean;
 }
 
+// 開いている順。最後が最前面で、キーを受けるのは最前面だけにする。
+const openDialogs: HTMLDialogElement[] = [];
+
 export function ConfirmDialog({
   open,
   title,
@@ -31,9 +34,11 @@ export function ConfirmDialog({
     if (!open || dialog === null) return;
     const opener = document.activeElement;
     dialog.showModal();
+    openDialogs.push(dialog);
     dialog.querySelector<HTMLElement>(".pw-dialog-actions .pw-button:last-of-type")?.focus();
     return () => {
       // 開いたままだと背後が操作不可で、フォーカスを戻せない。
+      openDialogs.splice(openDialogs.indexOf(dialog), 1);
       dialog.close();
       if (opener instanceof HTMLElement) opener.focus();
     };
@@ -43,6 +48,8 @@ export function ConfirmDialog({
   useEffect(() => {
     if (!open) return;
     const onKeyDown = (event: KeyboardEvent) => {
+      // 上のダイアログが同じキーで閉じた直後に、下が続けて処理しないよう defaultPrevented も見る。
+      if (event.defaultPrevented || openDialogs.at(-1) !== dialogRef.current) return;
       if (event.key !== "Escape" && event.key !== "Tab") return;
       event.preventDefault();
       if (event.key === "Escape") return onCancel();

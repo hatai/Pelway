@@ -1,9 +1,12 @@
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { generateThemesCss } from "../../tokens/src/index";
 
 const css = readFileSync(join(import.meta.dir, "components.css"), "utf8");
 
+const tokensJson = join(import.meta.dir, "../../../../docs/design-system/tokens/pelway.tokens.json");
+const tokens = new Set(generateThemesCss(readFileSync(tokensJson, "utf8")).match(/--pw-[a-z0-9-]+(?=:)/g));
 const structural =
   /^(?:display|align-items|justify-content|flex-wrap|cursor|list-style|clip-path|box-sizing): |^flex: (?:none|1)$/;
 const themed =
@@ -15,17 +18,21 @@ function declarations(source: string): string[] {
   );
 }
 
-/** 配置だけの宣言（structural）を除き、トークン以外の値を持つ宣言を返す。知らない性質の宣言も違反にする。 */
+/** 配置だけの宣言（structural）を除き、正本にあるトークン以外の値を持つ宣言を返す。知らない性質の宣言も違反にする。 */
 function hardcoded(source: string): string[] {
   return declarations(source).filter((entry) => {
-    const declaration = entry.slice(entry.indexOf("{ ") + 2).replace(/var\(--pw-[a-z0-9-]+\)/g, "TOKEN");
+    const declaration = entry
+      .slice(entry.indexOf("{ ") + 2)
+      .replace(/var\((--pw-[a-z0-9-]+)\)/g, (use, name) => (tokens.has(name) ? "TOKEN" : use));
     return !structural.test(declaration) && !themed.test(declaration);
   });
 }
 
 test("UI 部品の CSS は色・寸法・書体をトークンの CSS 変数からだけ引く", () => {
   expect(hardcoded(css)).toEqual([]);
-  expect(hardcoded(".a { color: red; font: 12px Geist; gap: var(--pw-space-2, 2px) }")).toHaveLength(3);
+  expect(
+    hardcoded(".a { color: red; font: 12px Geist; gap: var(--pw-space-2, 2px); fill: var(--pw-on-ac) }"),
+  ).toHaveLength(4);
   expect(import.meta.resolve("@pelway/ui/components.css")).toBe(import.meta.resolve("./components.css"));
 });
 
@@ -63,6 +70,9 @@ test("lint は packages/ui から preload・main・Electron への依存を動�
     "export const electron = () => import(`electron`);",
     'export const required = require("electron");',
     'export type App = import("electron").App;',
+    "export const bridge = window.__OCTANE_ELECTRON__;",
+    'export const byKey = globalThis["__OCTANE_ELECTRON__"];',
+    "export const { __OCTANE_ELECTRON__: destructured } = globalThis;",
   ];
   expect(lint(forbidden.join("\n"))).toEqual({ exitCode: 1, rejected: forbidden.length });
   const allowed = 'export * from "octane";\nexport const list = () => import("./List");';
