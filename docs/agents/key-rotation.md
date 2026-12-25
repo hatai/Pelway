@@ -18,7 +18,8 @@
 
 - **漏れた疑いがあるとき**は、先に古い値を無効にする。その間に届かない通知は、指揮役の巡回が補う。
 - **それ以外**は、新しい値で届くことを確かめてから、古い値を無効にする。
-- どちらでも、最後に「古い値は拒否され、新しい値は通る」の両方を確かめる。片方しか確かめられなかったら、終わったことにせず、確かめられなかったものを記録する。
+- どちらでも、古い値を無効にする前に、その値がまだ通ることを一度確かめる。打ち間違えた値も「拒否」になるので、先に通ることを見ておかないと、無効になったのか打ち間違いなのかを区別できない。
+- 最後に「古い値は拒否され、新しい値は通る」の両方を確かめる。片方しか確かめられなかったら、終わったことにせず、確かめられなかったものを記録する。
 
 記録に残すのは、日付・対象の名前・HTTP ステータス・件数だけにする。値・URL・鍵の一部は、Issue・PR・ログ・スクリーンショットのどこにも残さない。
 
@@ -51,6 +52,28 @@ app_key_status() {
   printf 'header = "Authorization: Bearer %s.%s"\n' "$body" "$sig" |
     curl -q --silent --max-time 10 --output /dev/null --write-out '%{http_code}\n' --config - https://api.github.com/app
 }
+
+# keep_old <fnox 設定>: 設定を .bak に退避する。打ち直しても、最初の退避を上書きしない
+keep_old() {
+  if [ -e "$1.bak" ]; then echo "退避済み: $1.bak" >&2; else cp -p "$1" "$1.bak"; fi
+}
+
+# renew_age_key <fnox 設定> <provider> <age 鍵のファイル>: age 鍵を作り直し、設定の中の値を新しい鍵で暗号化し直す。
+# 古い設定と鍵は .bak に残り、.bak の設定は古い鍵で読める。途中で失敗したら元のファイルには触れない
+renew_age_key() {
+  local cfg="$1" provider="$2" age="$3" name value
+  if [ -e "$cfg.bak" ] || [ -e "$age.bak" ]; then echo "前の退避（.bak）が残っている。中身を確かめてから進める" >&2; return 1; fi
+  rm -f "$cfg.new" "$age.new"
+  (umask 077 && age-keygen -o "$age.new" 2>/dev/null) && cp -p "$cfg" "$cfg.new" || return 1
+  sed -i "s|^recipients = .*|recipients = [\"$(age-keygen -y "$age.new")\"]|" "$cfg.new"
+  while read -r name; do
+    value="$(fnox -c "$cfg" get "$name" </dev/null)" &&
+      printf '%s' "$value" | fnox -c "$cfg.new" set --provider "$provider" "$name" >/dev/null ||
+      { echo "$name を移せない。元のファイルは変えていない" >&2; rm -f "$cfg.new" "$age.new"; return 1; }
+  done < <(awk '/^\[/ { f = ($0 == "[secrets]"); next } f && /^[A-Za-z_]/ { sub(/ *=.*/, ""); print }' "$cfg")
+  sed -e '/^key_file = /d' -e "s|^\[providers\.$provider\]\$|&\nkey_file = \"$age.bak\"|" "$cfg" >"$cfg.bak" && chmod 600 "$cfg.bak" &&
+    mv "$age" "$age.bak" && mv "$age.new" "$age" && mv "$cfg.new" "$cfg"
+}
 ```
 
 結果の読み方:
@@ -65,20 +88,19 @@ app_key_status() {
 
 作り直せるのは、そのルーティンの持ち主の bot だけ。見張り役 `agent-watch` が読む値は `~/.config/pelway-agent-notify/fnox.toml` にある（形は [dev-environment.md](../dev-environment.md)「通知用の秘密（agent-watch の fnox 設定と age 鍵）」）。`PELWAY_NOTIFY_FNOX_CONFIG` で場所を変えているときは、その場所に読み替える。
 
-1. 古い設定を退避する。
+1. 古い設定を退避する。age 鍵も作り直すときは、`keep_old` の代わりに `renew_age_key` を使う。
 
    ```bash
    dir=~/.config/pelway-agent-notify
-   cp -p "$dir/fnox.toml" "$dir/fnox.toml.bak"
+   keep_old "$dir/fnox.toml"
+   # age 鍵も作り直すとき: renew_age_key "$dir/fnox.toml" notify_age "$dir/age.txt"
    ```
 
-2. age 鍵も作り直すときだけ、鍵を替える。古い設定は、退避した古い鍵で読むように直す。
+2. 古い値がまだ通ることを確かめる。2xx が出る。
 
    ```bash
-   mv "$dir/age.txt" "$dir/age.txt.bak"
-   sed -i 's|/age\.txt"|/age.txt.bak"|' "$dir/fnox.toml.bak"
-   (umask 077 && age-keygen -o "$dir/age.txt" 2>/dev/null)
-   sed -i "s|^recipients = .*|recipients = [\"$(age-keygen -y "$dir/age.txt")\"]|" "$dir/fnox.toml"
+   notify_status() { webhook_status "$(fnox -c "$1" get PELWAY_NOTIFY_WEBHOOK_URL)" "Bearer $(fnox -c "$1" get PELWAY_NOTIFY_WEBHOOK_KEY)"; }
+   notify_status "$dir/fnox.toml.bak"
    ```
 
 3. **新しい値の発行**: 持ち主が Grok Bot にルーティンの webhook の作り直しを頼み、新しい URL と鍵を自分の画面で受け取る。
@@ -92,29 +114,33 @@ app_key_status() {
    ```
 
    `agent-watch` は送るたびに設定を読むので、再起動は要らない。
-5. 古いルーティン（または古い webhook）を、持ち主の bot が消す。
-6. **古い値が無効になったことの確認**: 1 行目が 2xx、2 行目が拒否になる。
+5. 同じ webhook をリポジトリの Secret にも登録しているときは、次の節の手順 1〜3 を行う。漏れた疑いがあるときは、先に手順 6 を済ませる。
+6. 古いルーティン（または古い webhook）を、持ち主の bot が消す。
+7. **古い値が無効になったことの確認**: 1 行目が 2xx、2 行目が拒否になる。
 
    ```bash
-   for cfg in "$dir/fnox.toml" "$dir/fnox.toml.bak"; do
-     webhook_status "$(fnox -c "$cfg" get PELWAY_NOTIFY_WEBHOOK_URL)" "Bearer $(fnox -c "$cfg" get PELWAY_NOTIFY_WEBHOOK_KEY)"
-   done
+   notify_status "$dir/fnox.toml"; notify_status "$dir/fnox.toml.bak"
    ```
 
-   あわせて、テスト通知が Grok Bot に 1 件だけ届いたことを部屋で確かめる。
-7. 退避を消す。消すまでは、古い値がディスクに残る。
+   あわせて、この手順のテスト通知が Grok Bot に 1 件だけ届いたことを部屋で確かめる。
+8. 退避を消す。消すまでは、古い値がディスクに残る。
 
    ```bash
    rm -f "$dir/fnox.toml.bak" "$dir/age.txt.bak"
    ```
 
-同じ webhook をリポジトリの Secret にも登録しているときは、手順 5 の前に次の節の手順 1 も行う。
-
 ## リポジトリの Secret（`GROKBOT_WEBHOOK_URL`・`GROKBOT_WEBHOOK_AUTH`）
 
 差し替えられるのはリポジトリの管理者。**新しい値の発行**は、共通の webhook の持ち主が前の節の手順 3 で行う。持ち主と管理者が別の人なら、持ち主に一時的に管理者の権限を付けるか、二人で同じ画面を使って持ち主が入力し、値をチャットで送らない。
 
-1. **差し替え**: `GROKBOT_WEBHOOK_AUTH` には `Bearer ` を含むヘッダーの値全体を入れる（`agent-watch` の `PELWAY_NOTIFY_WEBHOOK_KEY` は `Bearer ` を含まない）。
+1. 持ち主が、手元に残る古い値を打ち、まだ通ることを確かめる。2xx が出る。GitHub の Secret は登録した後に読み出せないので、確認には手元の値を使う。端末は手順 4 まで閉じない。
+
+   ```bash
+   read -rsp '古い URL: ' old_url && echo && read -rsp '古い Authorization（Bearer を含む全体）: ' old_auth && echo && webhook_status "$old_url" "$old_auth"
+   ```
+
+   古い値がどこにも残っていないときは、手順 4 の代わりに、古いルーティンが消えていることを持ち主の画面で確かめ、「古い値では試していない」と記録する。すでに古いルーティンを消したときも、ここでは 2xx にならないので同じ扱いにする。
+2. **差し替え**: `GROKBOT_WEBHOOK_AUTH` には `Bearer ` を含むヘッダーの値全体を入れる（`agent-watch` の `PELWAY_NOTIFY_WEBHOOK_KEY` は `Bearer ` を含まない）。
 
    ```bash
    for name in GROKBOT_WEBHOOK_URL GROKBOT_WEBHOOK_AUTH; do
@@ -123,7 +149,7 @@ app_key_status() {
    done; unset value
    ```
 
-2. 新しい値で届くことを、手動実行のテスト通知で確かめる。実行が終わってから 2 つ目のコマンドを打つ。
+3. 新しい値で届くことを、手動実行のテスト通知で確かめる。実行が終わってから 2 つ目のコマンドを打つ。
 
    ```bash
    gh workflow run notify-grokbot.yml -R hatai/Pelway
@@ -131,37 +157,40 @@ app_key_status() {
    ```
 
    `Grok Bot notification delivered. HTTP status: 2xx` と出れば届いている。送信に失敗してもジョブは成功で終わるので、ジョブの色では判断しない。
-3. 古い webhook を、持ち主の bot が消す。
-4. **古い値が無効になったことの確認**: GitHub の Secret は登録した後に読み出せない。持ち主が、手元に残る古い値で確かめる。
+4. 古い webhook を持ち主の bot が消し、**古い値が無効になったことを確認**する。拒否になる。
 
    ```bash
-   read -rsp 'URL: ' url && echo; read -rsp 'Authorization: ' auth && echo
-   webhook_status "$url" "$auth"; unset url auth
+   webhook_status "$old_url" "$old_auth"; unset old_url old_auth
    ```
-
-   古い値がどこにも残っていないときは、古いルーティンが消えていることを持ち主の画面で確かめ、「古い値では試していない」と記録する。
 
 ## GitHub App の秘密鍵
 
 App の設定画面を開ける、App の持ち主が行う。鍵の名前は App ごとに違う。
 
-| App | fnox 設定 | provider | App ID の名前 | 秘密鍵の名前 |
-|---|---|---|---|---|
-| `pelway-dev` | `~/.config/pelway-agent/fnox.toml` | `age` | `PELWAY_DEV_APP_ID` | `PELWAY_DEV_APP_KEY` |
-| `pelway-review` | `~/.config/pelway-agent-review/fnox.toml` | `review_age` | `PELWAY_REVIEW_APP_ID` | `PELWAY_REVIEW_APP_KEY` |
-| `pelway-qa` | `~/.config/pelway-agent-qa/fnox.toml` | `qa_age` | `PELWAY_QA_APP_ID` | `PELWAY_QA_PRIVATE_KEY` |
+| App | fnox 設定 | provider | age 鍵のファイル | App ID の名前 | 秘密鍵の名前 |
+|---|---|---|---|---|---|
+| `pelway-dev` | `~/.config/pelway-agent/fnox.toml` | `age` | `~/.config/fnox/age.txt` | `PELWAY_DEV_APP_ID` | `PELWAY_DEV_APP_KEY` |
+| `pelway-review` | `~/.config/pelway-agent-review/fnox.toml` | `review_age` | `~/.config/pelway-agent-review/age.txt` | `PELWAY_REVIEW_APP_ID` | `PELWAY_REVIEW_APP_KEY` |
+| `pelway-qa` | `~/.config/pelway-agent-qa/fnox.toml` | `qa_age` | `~/.config/pelway-agent-qa/age.txt` | `PELWAY_QA_APP_ID` | `PELWAY_QA_PRIVATE_KEY` |
 
 1. 漏れた疑いがあるときは、最初に App のインストールを一時停止する（リポジトリの持ち主の Settings → Applications → 対象の App → Suspend）。鍵を消しても、発行済みのトークンは最長 1 時間使えるため。
 2. **新しい値の発行**: App の設定画面で新しい秘密鍵を作り、`.pem` を受け取る。鍵が 1 本だけのときは古い鍵を消せないので、必ず先に作る（[GitHub の説明](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/managing-private-keys-for-github-apps)）。
-3. **差し替え**: 表の値を入れて実行する。
+3. **差し替え**: 表の値を入れて退避し、古い鍵がまだ通ること（200）を確かめてから、新しい鍵を登録する。
 
    ```bash
-   cfg=~/.config/pelway-agent/fnox.toml provider=age id=PELWAY_DEV_APP_ID key=PELWAY_DEV_APP_KEY
+   cfg=~/.config/pelway-agent/fnox.toml provider=age age=~/.config/fnox/age.txt id=PELWAY_DEV_APP_ID key=PELWAY_DEV_APP_KEY
+   keep_old "$cfg"
+   # age 鍵も作り直すとき（keep_old の代わり）: renew_age_key "$cfg" "$provider" "$age"
+   app_key_status "$cfg.bak" "$id" "$key"
+   ```
+
+   ```bash
    pem=<受け取った .pem のパス>
-   cp -p "$cfg" "$cfg.bak"
    fnox -c "$cfg" set --provider "$provider" "$key" <"$pem" >/dev/null
    app_key_status "$cfg" "$id" "$key"
    ```
+
+   `~/.config/fnox/age.txt` は fnox の既定の鍵でもある。作り直す前に、この鍵で暗号化したほかの fnox 設定が無いかを確かめる。あれば、その値も漏れたものとして作り直し、同じ新しい鍵で登録し直すまで `.bak` を消さない。
 
    200 が出たら、手順 4 のコマンドで新しい鍵の指紋を出し（`$cfg.bak` を `$cfg` に替える）、だれに渡した鍵かと一緒に App の持ち主が手元に控える。GitHub の画面には鍵の持ち主が出ないため。控えたら `.pem` を `rm` で消す。
 4. App の設定画面で古い鍵を消す。どれが古い鍵かは、画面の SHA256 の指紋を次の出力と比べて決める。
@@ -178,4 +207,4 @@ App の設定画面を開ける、App の持ち主が行う。鍵の名前は Ap
    app_key_status "$cfg.bak" "$id" "$key"
    ```
 
-6. `rm -f "$cfg.bak"` で退避を消す。手順 1 で一時停止したときは、停止から 1 時間たった後に再開する。
+6. `rm -f "$cfg.bak" "$age.bak"` で退避を消す。手順 1 で一時停止したときは、停止から 1 時間たった後に再開する。
