@@ -90,6 +90,8 @@ fn outcome() -> ApproveOutcome {
         card_version: 4,
         state: TaskState::SentAwaitingReply,
         simulated_send_id: SimulatedSendId::from("send-1"),
+        recipient: "customer@example.invalid".to_owned(),
+        body: "合成データの本文".to_owned(),
     }
 }
 

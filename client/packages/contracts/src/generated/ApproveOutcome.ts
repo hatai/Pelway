@@ -16,4 +16,12 @@ export type ApproveOutcome = {
    */
   state: TaskState;
   simulated_send_id: SimulatedSendId;
+  /**
+   * 承認で確定した宛先。
+   */
+  recipient: string;
+  /**
+   * 承認で確定した本文。
+   */
+  body: string;
 };

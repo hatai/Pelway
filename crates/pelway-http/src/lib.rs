@@ -6,6 +6,9 @@
 //!   （`/v1/approvals/{card_id}/comments`・`/v1/approvals/{card_id}/approve`）。
 //!   仕様 04 §3 の `POST /v1/approvals/{id}/decide` をデモ向けに「コメント保存」と
 //!   「承認」の 2 API に分けたもの（`pelway-contract` の approval.rs 参照）。
+//!   #332 で「直す」（[`REVISE_PATH`](pelway_contract::approval::REVISE_PATH)）と
+//!   カードの読み取り（[`CARD_PATH`](pelway_contract::approval::CARD_PATH)。`GET`、
+//!   actor はクエリで必須）を足した。
 //!   判定は [`match_path`] でテンプレート定数と照合し、経路を書き写さない（Issue #91）。
 //! - QA-GDPR-02 で加えた **仮の経路**（根拠記録・利用方針の作成・読取・撤回。
 //!   12 §3.2 の論理保存単位に対応する仮の名前で、確定 DDL ではない）:
@@ -32,10 +35,10 @@
 //!   （投稿・取得。取得は `after_seq` で差分だけを取る）。GET 系は actor が
 //!   クエリで必須、投稿は合成ヘッダー・`purpose_id` は P01 固定・
 //!   `client_msg_id` 必須（再送は冪等、違う内容は 409）。
-//! - 認証は無い（デモ用）。comments/approve の要求者は合成ヘッダー
+//! - 認証は無い（デモ用）。comments/approve/revise の要求者は合成ヘッダー
 //!   （`x-pelway-member-id`、`x-pelway-member-kind`。値は仕様 04 §2 の
 //!   `human|bot|external_agent|external_tool`）で受ける。
-//!   approve では操作した人がカードの承認者（ADR 0002。指名した1人または役割）
+//!   approve と revise では操作した人がカードの承認者（ADR 0002。指名した1人または役割）
 //!   であることを台帳が確かめ、違えば 403 `not_decider` で断る（#86）。
 //!   QA-GDPR-02 の仮経路では、**合成の利用者 ID を引数（要求本文・クエリの
 //!   `actor`）で受け取る**（開発リードの仮の決め方 2026-11-10。ヘッダーや環境から
@@ -87,12 +90,12 @@ use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::time::SystemTime;
 
-use pelway_contract::approval::{ApproveRequest, SaveCommentRequest};
+use pelway_contract::approval::{ApproveRequest, ReviseError, ReviseRequest, SaveCommentRequest};
 use pelway_contract::decision::{
     CreateDecisionError, CreateDecisionRequest, DecideRequest, DecisionError,
 };
 use pelway_contract::handoff::{HandoffDecision, HandoffRequest};
-use pelway_contract::ids::{BasisId, ChannelId, MemberId, WorkspaceId};
+use pelway_contract::ids::{BasisId, CardId, ChannelId, MemberId, WorkspaceId};
 use pelway_contract::ledger::ApprovalLedger;
 use pelway_contract::member::MemberKind;
 use pelway_contract::message::PostMessageRequest;
@@ -1211,6 +1214,10 @@ fn route_inner(
         params.first().map(|&card| (card, log::Route::Comments))
     } else if let Some(params) = match_path(pelway_contract::approval::APPROVE_PATH, &segments) {
         params.first().map(|&card| (card, log::Route::Approve))
+    } else if let Some(params) = match_path(pelway_contract::approval::REVISE_PATH, &segments) {
+        params.first().map(|&card| (card, log::Route::Revise))
+    } else if let Some(params) = match_path(pelway_contract::approval::CARD_PATH, &segments) {
+        params.first().map(|&card| (card, log::Route::Card))
     } else if let Some(params) = match_path(pelway_contract::handoff::HANDOFFS_PATH, &segments) {
         params.first().map(|&card| (card, log::Route::Handoffs))
     } else {
@@ -1226,6 +1233,8 @@ fn route_inner(
         let resp = match (route_kind, req.method.as_str()) {
             (log::Route::Comments, "POST") => handle_comments(req, card, ledger, logger),
             (log::Route::Approve, "POST") => handle_approve(req, card, ledger, logger),
+            (log::Route::Revise, "POST") => handle_revise(req, card, ledger, logger),
+            (log::Route::Card, "GET") => handle_get_card(req, card, ledger, logger),
             (log::Route::Handoffs, "POST") => handle_handoffs(req, card, ledger, logger),
             _ => Response::error(
                 405,
@@ -1420,6 +1429,18 @@ fn approve_error_code(e: &pelway_contract::approval::ApproveError) -> log::Code 
     }
 }
 
+/// 契約の改訂エラー → 拒否ログの結果コード（#332）。
+fn revise_error_code(e: &ReviseError) -> log::Code {
+    match e {
+        ReviseError::CardNotFound => log::Code::CardNotFound,
+        ReviseError::CardIdMismatch => log::Code::CardIdMismatch,
+        ReviseError::NotDecider => log::Code::NotDecider,
+        ReviseError::NotAwaitingApproval { .. } => log::Code::NotAwaitingApproval,
+        ReviseError::VersionConflict { .. } => log::Code::VersionConflict,
+        ReviseError::EmptyBody => log::Code::EmptyBody,
+    }
+}
+
 /// 契約の受け渡しエラー → 拒否ログの結果コード（#89）。
 fn handoff_error_code(e: &pelway_contract::handoff::HandoffError) -> log::Code {
     use pelway_contract::handoff::HandoffError as E;
@@ -1556,6 +1577,74 @@ fn handle_approve(
             }
         }
         Err(_) => internal_error(),
+    }
+}
+
+/// 「直す」（#332）: `POST /v1/approvals/{card_id}/revise`。本文を差し替えて版を上げ、
+/// 前の版への承認を無効にする。身元・版・状態の検査は台帳が行う。
+fn handle_revise(
+    req: &Request,
+    path_card: &str,
+    ledger: &SharedLedger,
+    logger: &log::Logger,
+) -> Response {
+    // 合成ヘッダーの受け取りは approve と同じ（kind は形式だけ検証する）。
+    let Some(member_id) = header(req, MEMBER_ID_HEADER).filter(|v| !v.is_empty()) else {
+        return bad_request();
+    };
+    if header(req, MEMBER_KIND_HEADER)
+        .and_then(MemberKind::parse)
+        .is_none()
+    {
+        return bad_request();
+    }
+    let Ok(revise_req) = serde_json::from_slice::<ReviseRequest>(&req.body) else {
+        return bad_request();
+    };
+    let result = if revise_req.card_id.as_str() == path_card {
+        let Ok(mut ledger) = ledger.lock() else {
+            return internal_error();
+        };
+        ledger.revise_body(revise_req, &MemberId::from(member_id))
+    } else {
+        Err(ReviseError::CardIdMismatch)
+    };
+    match result {
+        Ok(outcome) => {
+            logger.emit(log::Event::CardRevised {
+                card: logger.id(path_card),
+                actor: logger.id(member_id),
+            });
+            Response::json(200, &outcome)
+        }
+        Err(e) => Response::error(e.http_status(), &e, revise_error_code(&e)),
+    }
+}
+
+/// 承認カードの読み取り（#332）: `GET /v1/approvals/{card_id}?actor={member_id}`。
+/// 承認と改訂に使う版・`snapshot_hash` と、固定した宛先・本文を返す。actor は
+/// 記録用で、ほかの GET 経路と同じく閲覧の可否は検査しない（認証の無いデモ用）。
+fn handle_get_card(
+    req: &Request,
+    path_card: &str,
+    ledger: &SharedLedger,
+    logger: &log::Logger,
+) -> Response {
+    let Some(actor) = query_param_decoded(&req.path, "actor").filter(|a| !a.is_empty()) else {
+        return bad_request();
+    };
+    let Ok(ledger) = ledger.lock() else {
+        return internal_error();
+    };
+    match ledger.card(&CardId::from(path_card)) {
+        Some(card) => {
+            logger.emit(log::Event::CardRead {
+                card: logger.id(path_card),
+                actor: logger.id(&actor),
+            });
+            Response::json(200, card)
+        }
+        None => Response::error(404, &ReviseError::CardNotFound, log::Code::CardNotFound),
     }
 }
 

@@ -21,8 +21,8 @@ use std::collections::HashMap;
 
 use crate::approval::{
     ApprovalCard, ApprovalPolicy, ApproveError, ApproveOutcome, ApproveRequest, CardComment,
-    CommentError, CommentSaved, CreateCardError, Decider, ReviseSnapshotError, SaveCommentRequest,
-    parse_comment_body,
+    CommentError, CommentSaved, CreateCardError, Decider, ReviseError, ReviseOutcome,
+    ReviseRequest, ReviseSnapshotError, SaveCommentRequest, parse_comment_body,
 };
 use crate::decision::{
     CreateDecisionError, CreateDecisionRequest, DecideRequest, DecisionCard, DecisionError,
@@ -65,6 +65,8 @@ pub struct SimulatedSendRecord {
     pub card_version_approved: u64,
     /// 承認された `snapshot_hash`（正規化した payload の hash。コメントは含まない）。
     pub snapshot_hash: String,
+    /// 承認で確定した操作の中身（宛先・件名・本文など）。
+    pub payload: ActionPayload,
 }
 
 /// 冪等キーが結び付く承認の内容。
@@ -121,6 +123,13 @@ pub enum BeginApproval {
     Reserved(SendTicket),
     /// 同じキー・同じ内容の承認は完了済み。最初の結果を返す（送信しない）。
     Replay(ApproveOutcome),
+}
+
+/// 検査済みの payload に差し替え、hash を計算し直して版を上げる。
+fn replace_payload(card: &mut ApprovalCard, payload: ActionPayload) {
+    card.snapshot_hash = compute_snapshot_hash(&payload);
+    card.payload = payload;
+    card.card_version += 1;
 }
 
 /// 承認カードの台帳。
@@ -230,6 +239,57 @@ impl ApprovalLedger {
         self.idempotency.get(key).map(|e| &e.state)
     }
 
+    /// 「直す」（#332）。本文だけを差し替えて版を上げ、前の版への承認を無効にする。
+    /// 宛先・件名などほかの中身は変えない。直せるのはカードの承認者だけ。
+    ///
+    /// 検査順：カードの存在 → 操作者の身元 → 状態 → 版 → 本文。状態を版より先に見る
+    /// のは、疑似送信でも版が上がるため（送信済みのカードには「版が古い」ではなく
+    /// 「承認待ちでない」と返す）。
+    ///
+    /// # Errors
+    /// [`ReviseError`] のいずれか。エラーのときはカードを変えない。
+    pub fn revise_body(
+        &mut self,
+        req: ReviseRequest,
+        operator: &MemberId,
+    ) -> Result<ReviseOutcome, ReviseError> {
+        let span = tracing::info_span!(
+            "revise_body",
+            trace_id = %crate::trace::trace_id_for_card(&req.card_id),
+            card = %req.card_id,
+        );
+        let _guard = span.enter();
+        let card = self
+            .cards
+            .get_mut(&req.card_id)
+            .ok_or(ReviseError::CardNotFound)?;
+        if card.decider != *operator {
+            return Err(ReviseError::NotDecider);
+        }
+        if card.state != TaskState::AwaitingSendApproval {
+            return Err(ReviseError::NotAwaitingApproval { state: card.state });
+        }
+        if card.card_version != req.card_version {
+            return Err(ReviseError::VersionConflict {
+                current_version: card.card_version,
+            });
+        }
+        if req.body.trim().is_empty() {
+            return Err(ReviseError::EmptyBody);
+        }
+        let payload = ActionPayload {
+            body: req.body,
+            ..card.payload.clone()
+        };
+        replace_payload(card, payload);
+        Ok(ReviseOutcome {
+            card_id: card.card_id.clone(),
+            card_version: card.card_version,
+            snapshot_hash: card.snapshot_hash.clone(),
+            state: card.state,
+        })
+    }
+
     /// 送信前の payload 改訂。版を上げ、前の版への承認を無効にする
     /// （03 §3：予約前の編集は前承認を失効させ、送信承認待ちのまま）。
     ///
@@ -251,9 +311,7 @@ impl ApprovalLedger {
         payload
             .check_subject()
             .map_err(ReviseSnapshotError::InvalidSubject)?;
-        card.payload = payload;
-        card.snapshot_hash = compute_snapshot_hash(&card.payload);
-        card.card_version += 1;
+        replace_payload(card, payload);
         Ok(card.card_version)
     }
 
@@ -410,6 +468,7 @@ impl ApprovalLedger {
             card_id: card.card_id.clone(),
             card_version_approved: ticket.binding.card_version,
             snapshot_hash: ticket.binding.snapshot_hash.clone(),
+            payload: card.payload.clone(),
         });
         card.state = TaskState::SentAwaitingReply;
         card.card_version += 1;
@@ -420,6 +479,8 @@ impl ApprovalLedger {
             card_version: card.card_version,
             state: card.state,
             simulated_send_id,
+            recipient: card.payload.recipient.clone(),
+            body: card.payload.body.clone(),
         };
         self.idempotency.insert(
             ticket.key,
@@ -1121,6 +1182,57 @@ mod tests {
         assert_eq!(card.snapshot_hash, compute_snapshot_hash(&card.payload));
         assert_ne!(card.snapshot_hash, before);
         assert_eq!(card.card_version, 2);
+    }
+
+    // #332: 「直す」は本文だけを変えて版を上げ、断るときはカードを変えない。
+    #[test]
+    fn revise_body_changes_only_the_body_and_rejects_without_side_effects() {
+        let mut ledger = ledger_with_card("card-1");
+        let before = ledger.card(&"card-1".into()).unwrap().clone();
+        let req = |version, body: &str| ReviseRequest {
+            card_id: "card-1".into(),
+            card_version: version,
+            body: body.to_owned(),
+        };
+        let stale = ReviseError::VersionConflict { current_version: 1 };
+        let other = MemberId::from("m-other");
+        for (request, operator, want, status) in [
+            (req(1, "x"), other, ReviseError::NotDecider, 403),
+            (req(0, "x"), decider(), stale.clone(), 409),
+            (req(2, "x"), decider(), stale, 409),
+            (req(1, " \n"), decider(), ReviseError::EmptyBody, 422),
+        ] {
+            assert_eq!(want.http_status(), status);
+            assert_eq!(ledger.revise_body(request, &operator), Err(want));
+            assert_eq!(ledger.card(&"card-1".into()), Some(&before));
+        }
+
+        let out = ledger.revise_body(req(1, "直した"), &decider()).unwrap();
+        let card = ledger.card(&"card-1".into()).unwrap().clone();
+        let want = ActionPayload {
+            body: "直した".to_owned(),
+            ..payload()
+        };
+        assert_eq!(card.payload, want);
+        assert_eq!((out.card_version, card.card_version), (2, 2));
+        assert_eq!(out.snapshot_hash, compute_snapshot_hash(&want));
+        assert_eq!(out.state, TaskState::AwaitingSendApproval);
+
+        let sent = ledger
+            .approve(
+                approve_req("card-1", 2, &out.snapshot_hash, "a"),
+                &decider(),
+            )
+            .unwrap();
+        assert_eq!((sent.recipient, sent.body), (want.recipient, want.body));
+        let refused = ReviseError::NotAwaitingApproval {
+            state: TaskState::SentAwaitingReply,
+        };
+        assert_eq!(refused.http_status(), 409);
+        assert_eq!(
+            ledger.revise_body(req(3, "送信後"), &decider()),
+            Err(refused)
+        );
     }
 
     // #1435 の受け入れ条件: 件名の検査は、カードの作成と改訂の両方にかかる。

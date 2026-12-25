@@ -1,5 +1,5 @@
 //! 承認カードと承認 API の契約。03 §5（固定承認）と 04 §3 の `approvals/{id}/decide` を
-//! デモ向けに「コメント保存」と「承認」の 2 つの別 API に分けたもの。
+//! デモ向けに「コメント保存」「直す（改訂）」「承認」の別 API に分けたもの。
 //!
 //! # API（案）
 //!
@@ -7,6 +7,8 @@
 //! |---|---|---|
 //! | `POST /v1/approvals/{card_id}/comments` | [`SaveCommentRequest`] | コメントを保存するだけ。状態・`card_version`・`snapshot_hash` のいずれも変えず、送信しない。現在の `snapshot_hash` を返す。送信承認待ちでないカードには 409 `not_awaiting_approval` |
 //! | `POST /v1/approvals/{card_id}/approve` | [`ApproveRequest`] | 版・snapshot・冪等キーを検査し、疑似送信を 1 回だけ行う |
+//! | `POST /v1/approvals/{card_id}/revise` | [`ReviseRequest`] | 「直す」。本文だけを差し替えて版を上げる。前の版への承認は通らなくなり、状態は送信承認待ちのまま。送信しない |
+//! | `GET /v1/approvals/{card_id}?actor={member_id}` | なし | 現在のカード（[`ApprovalCard`]）を返す。承認と改訂に使う版と `snapshot_hash` はここで読む |
 //!
 //! # UI とサーバーの役割分担
 //!
@@ -126,6 +128,10 @@ pub fn resolve_decider(decider: &Decider, policy: &ApprovalPolicy) -> Option<Mem
 pub const COMMENTS_PATH: &str = "/v1/approvals/{card_id}/comments";
 /// 承認 API のパス。
 pub const APPROVE_PATH: &str = "/v1/approvals/{card_id}/approve";
+/// 「直す」（改訂）API のパス。
+pub const REVISE_PATH: &str = "/v1/approvals/{card_id}/revise";
+/// カードを読む API のパス。
+pub const CARD_PATH: &str = "/v1/approvals/{card_id}";
 
 /// [`COMMENTS_PATH`] の `{card_id}` を差し替えて、要求に使う実際の経路を作る。
 /// サーバー（`pelway-http`）の経路判定もテストもこの関数で経路を作り、
@@ -139,6 +145,18 @@ pub fn comments_path(card_id: &CardId) -> String {
 #[must_use]
 pub fn approve_path(card_id: &CardId) -> String {
     APPROVE_PATH.replace("{card_id}", card_id.as_str())
+}
+
+/// [`REVISE_PATH`] の `{card_id}` を差し替えて、要求に使う実際の経路を作る。
+#[must_use]
+pub fn revise_path(card_id: &CardId) -> String {
+    REVISE_PATH.replace("{card_id}", card_id.as_str())
+}
+
+/// [`CARD_PATH`] の `{card_id}` を差し替えて、要求に使う実際の経路を作る。
+#[must_use]
+pub fn card_path(card_id: &CardId) -> String {
+    CARD_PATH.replace("{card_id}", card_id.as_str())
 }
 
 /// コメント本文の上限。単位は Unicode のコードポイント数（Rust の `str::chars().count()`）。
@@ -323,6 +341,10 @@ pub struct ApproveOutcome {
     /// 疑似送信後は常に [`TaskState::SentAwaitingReply`]。
     pub state: TaskState,
     pub simulated_send_id: SimulatedSendId,
+    /// 承認で確定した宛先。
+    pub recipient: String,
+    /// 承認で確定した本文。
+    pub body: String,
 }
 
 /// 承認 API のエラー。どれも新たな送信を起こさない。
@@ -373,6 +395,67 @@ impl ApproveError {
     }
 }
 
+/// `POST /v1/approvals/{card_id}/revise` の入力。変えられるのは本文だけで、宛先などの
+/// 欄は受け付けない（未知のフィールドとして断る）。
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(deny_unknown_fields))]
+pub struct ReviseRequest {
+    pub card_id: CardId,
+    /// 直す人が画面で見ていた版。現在の版と違えば 409。
+    pub card_version: u64,
+    /// 差し替える本文の全体。
+    pub body: String,
+}
+
+/// 改訂の結果。次の承認にはこの版と hash を使う。
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(deny_unknown_fields))]
+pub struct ReviseOutcome {
+    pub card_id: CardId,
+    /// 改訂後の版。
+    pub card_version: u64,
+    pub snapshot_hash: String,
+    /// 改訂後も常に [`TaskState::AwaitingSendApproval`]。
+    pub state: TaskState,
+}
+
+/// 改訂 API のエラー。どれもカードを変えない。
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(tag = "code", rename_all = "snake_case"))]
+pub enum ReviseError {
+    #[error("approval card not found")]
+    CardNotFound,
+    #[error("card_id in path and body differ")]
+    CardIdMismatch,
+    /// 操作した人はこのカードの承認者ではない。
+    #[error("operator is not the approval card decider")]
+    NotDecider,
+    /// 送信承認待ちではない（送信中・送信済み等）。
+    #[error("approval card is not awaiting approval (state: {state:?})")]
+    NotAwaitingApproval { state: TaskState },
+    /// 画面の版が古い。読み直してから直す。
+    #[error("approval card version conflict (current version: {current_version})")]
+    VersionConflict { current_version: u64 },
+    #[error("body must not be blank")]
+    EmptyBody,
+}
+
+impl ReviseError {
+    /// HTTP ステータスへの対応。
+    #[must_use]
+    pub fn http_status(&self) -> u16 {
+        match self {
+            Self::CardNotFound => 404,
+            Self::NotDecider => 403,
+            Self::CardIdMismatch | Self::EmptyBody => 422,
+            Self::NotAwaitingApproval { .. } | Self::VersionConflict { .. } => 409,
+        }
+    }
+}
+
 /// カード作成（合成データ）の失敗（ADR 0002・#86）。
 /// 作成の経路は HTTP に無く台帳メソッドのみなので、HTTP ステータスとの対応は持たない。
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -392,8 +475,8 @@ pub enum CreateCardError {
     InvalidSubject(SubjectError),
 }
 
-/// 承認カードの payload の改訂の失敗。改訂の経路は HTTP に無く台帳メソッドのみ
-/// なので、HTTP ステータスとの対応は持たない。
+/// 承認カードの payload 全体の改訂（台帳メソッドのみ）の失敗。HTTP の改訂は本文
+/// だけを変える別の入口で、エラーは [`ReviseError`]。
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum ReviseSnapshotError {
     #[error("approval card not found")]
@@ -506,6 +589,8 @@ mod tests {
         let card = CardId::from("card-1");
         assert_eq!(comments_path(&card), "/v1/approvals/card-1/comments");
         assert_eq!(approve_path(&card), "/v1/approvals/card-1/approve");
+        assert_eq!(revise_path(&card), "/v1/approvals/card-1/revise");
+        assert_eq!(card_path(&card), "/v1/approvals/card-1");
         // テンプレートのプレフィックスは仕様 04 §3 の approvals の下。
         assert!(comments_path(&card).starts_with("/v1/approvals/"));
         assert!(approve_path(&card).starts_with("/v1/approvals/"));

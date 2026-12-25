@@ -9,7 +9,9 @@ use std::sync::{Arc, Barrier, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use pelway_contract::approval::{ApproveRequest, Decider, approve_path, comments_path};
+use pelway_contract::approval::{
+    ApproveRequest, Decider, approve_path, card_path, comments_path, revise_path,
+};
 use pelway_contract::ids::IdempotencyKey;
 use pelway_contract::ledger::{ApprovalLedger, BeginApproval, NewCard};
 use pelway_contract::snapshot::ActionPayload;
@@ -1323,4 +1325,188 @@ fn approve_requires_member_headers() {
         1,
         "版は変わっていない"
     );
+}
+
+// ---- 承認カードの「直す」・失効・再承認・疑似送信（#332） ----
+
+const REVISE_CARD: &str = "card-revise";
+
+/// カードを `GET /v1/approvals/{card_id}` で読む。
+fn read_card(addr: SocketAddr) -> Value {
+    let path = format!("{}?actor=m-human-http", card_path(&REVISE_CARD.into()));
+    let (status, body) = http(addr, "GET", &path, &[], b"");
+    assert_eq!(status, 200);
+    serde_json::from_str(&body).expect("card json")
+}
+
+fn revise_request(version: u64, body: &str) -> Value {
+    json!({"card_id": REVISE_CARD, "card_version": version, "body": body})
+}
+
+fn post_revise(addr: SocketAddr, member: &str, body: &Value) -> (u16, Value) {
+    let path = revise_path(&REVISE_CARD.into());
+    post_json_as(addr, &path, &body.to_string(), member, true)
+}
+
+/// `seen`（画面で見ていたカードか改訂の応答）の版と hash で承認する。
+fn approve_seen(addr: SocketAddr, seen: &Value, key: &str) -> (u16, Value) {
+    let body = json!({
+        "card_id": REVISE_CARD,
+        "card_version": seen["card_version"],
+        "snapshot_hash": seen["snapshot_hash"],
+        "idempotency_key": key,
+    });
+    let path = approve_path(&REVISE_CARD.into());
+    post_json(addr, &path, &body.to_string(), true)
+}
+
+fn send_count(ledger: &SharedLedger) -> usize {
+    ledger.lock().expect("ledger lock").send_log().len()
+}
+
+#[test]
+fn one_char_revision_invalidates_the_old_version_until_reapproved() {
+    let ledger = shared_ledger(&[REVISE_CARD]);
+    let addr = spawn_server(ledger.clone());
+    let old = read_card(addr);
+    assert_eq!(old["card_version"], 1);
+    let new_body = format!("{}。", old["payload"]["body"].as_str().expect("body"));
+    let (status, revised) = post_revise(addr, "m-human-http", &revise_request(1, &new_body));
+    assert_eq!(status, 200, "{revised}");
+    assert_eq!(revised["card_version"], 2);
+    assert_eq!(revised["state"], "awaiting_send_approval");
+    assert_ne!(revised["snapshot_hash"], old["snapshot_hash"]);
+
+    // 旧版への承認は拒否され、送信もされない。版だけ合わせても古い hash では通らない。
+    let (status, error) = approve_seen(addr, &old, "approve-old-version-0001");
+    assert_eq!(status, 409);
+    assert_eq!(
+        error,
+        json!({"code": "version_conflict", "current_version": 2})
+    );
+    let mixed = json!({"card_version": 2, "snapshot_hash": old["snapshot_hash"]});
+    let (status, error) = approve_seen(addr, &mixed, "approve-old-hash-000001");
+    assert_eq!((status, &error["code"]), (409, &json!("snapshot_mismatch")));
+    assert_eq!(send_count(&ledger), 0);
+    assert_eq!(read_card(addr)["state"], "awaiting_send_approval");
+
+    // 再承認は、改訂の応答にある版と hash で通る。
+    let (status, outcome) = approve_seen(addr, &revised, "approve-new-version-0001");
+    assert_eq!(status, 200, "{outcome}");
+    assert_eq!(outcome["body"], new_body);
+    assert_eq!(send_count(&ledger), 1);
+}
+
+#[test]
+fn approving_the_latest_version_records_recipient_and_body() {
+    let ledger = shared_ledger(&[REVISE_CARD]);
+    let addr = spawn_server(ledger.clone());
+    let request = revise_request(1, "直した本文です。");
+    let (status, revised) = post_revise(addr, "m-human-http", &request);
+    assert_eq!(status, 200);
+    let (status, outcome) = approve_seen(addr, &revised, "approve-latest-0000001");
+    assert_eq!(status, 200);
+    assert_eq!(outcome["state"], "sent_awaiting_reply");
+    assert_eq!(outcome["recipient"], "customer@example.invalid");
+    assert_eq!(outcome["body"], "直した本文です。");
+    {
+        let ledger = ledger.lock().expect("ledger lock");
+        let [record] = ledger.send_log() else {
+            panic!("疑似送信は 1 件");
+        };
+        assert_eq!(record.payload.recipient, "customer@example.invalid");
+        assert_eq!(record.payload.body, "直した本文です。");
+        assert_eq!(record.card_version_approved, 2);
+        assert_eq!(json!(record.snapshot_hash), revised["snapshot_hash"]);
+    }
+
+    // 送信済みのカードは直せず、本文は確定したまま残る。
+    let sent = read_card(addr);
+    assert_eq!(sent["state"], "sent_awaiting_reply");
+    let version = sent["card_version"].as_u64().expect("version");
+    let request = revise_request(version, "送信後の変更");
+    let (status, error) = post_revise(addr, "m-human-http", &request);
+    assert_eq!(status, 409);
+    assert_eq!(error["code"], "not_awaiting_approval");
+    assert_eq!(read_card(addr), sent);
+}
+
+#[test]
+fn overlapping_approvals_of_the_same_version_send_once() {
+    // 押すたびに違うキーになる場合と、同じキーの再送が重なる場合。
+    for same_key in [false, true] {
+        let ledger = shared_ledger(&[REVISE_CARD]);
+        let addr = spawn_server(ledger.clone());
+        let seen = read_card(addr);
+        let barrier = Barrier::new(8);
+        let results: Vec<(u16, Value)> = thread::scope(|scope| {
+            let handles: Vec<_> = (0..8)
+                .map(|i| {
+                    let (seen, barrier) = (&seen, &barrier);
+                    let n = if same_key { 0 } else { i };
+                    scope.spawn(move || {
+                        barrier.wait();
+                        approve_seen(addr, seen, &format!("approve-overlap-{n:08}"))
+                    })
+                })
+                .collect();
+            handles
+                .into_iter()
+                .map(|h| h.join().expect("join"))
+                .collect()
+        });
+        assert_eq!(send_count(&ledger), 1, "same_key={same_key}");
+        let ok: Vec<_> = results.iter().filter(|(s, _)| *s == 200).collect();
+        if same_key {
+            assert_eq!(ok.len(), 8, "再送には最初と同じ結果を返す");
+            assert!(ok.iter().all(|r| *r == ok[0]));
+        } else {
+            assert_eq!(ok.len(), 1);
+            assert_eq!(results.iter().filter(|(s, _)| *s == 409).count(), 7);
+        }
+    }
+}
+
+#[test]
+fn rejected_revisions_leave_the_card_unchanged() {
+    let ledger = shared_ledger(&[REVISE_CARD]);
+    let addr = spawn_server(ledger.clone());
+    let before = read_card(addr);
+    let good = revise_request(1, "直した本文です。");
+    let mut other_card = good.clone();
+    other_card["card_id"] = json!("card-other");
+    // 変えられるのは本文だけ。宛先を付けた要求は断る。
+    let mut recipient = good.clone();
+    recipient["recipient"] = json!("other@example.invalid");
+    let owner = "m-human-http";
+    let blank = revise_request(1, " \n\u{3000}");
+    let cases = [
+        ("", good.clone(), 400, "bad_request"),
+        (owner, recipient, 400, "bad_request"),
+        ("m-other", good, 403, "not_decider"),
+        (owner, other_card, 422, "card_id_mismatch"),
+        (owner, revise_request(2, "x"), 409, "version_conflict"),
+        (owner, blank, 422, "empty_body"),
+    ];
+    for (member, request, want_status, want_code) in cases {
+        let (status, error) = post_revise(addr, member, &request);
+        assert_eq!((status, &error["code"]), (want_status, &json!(want_code)));
+        assert_eq!(read_card(addr), before, "{want_code}");
+    }
+    assert_eq!(send_count(&ledger), 0);
+}
+
+#[test]
+fn missing_card_and_missing_actor_are_rejected() {
+    let addr = spawn_server(shared_ledger(&[REVISE_CARD]));
+    let missing = "card-missing".into();
+    let body = json!({"card_id": "card-missing", "card_version": 1, "body": "x"}).to_string();
+    let (status, error) = post_json(addr, &revise_path(&missing), &body, true);
+    assert_eq!((status, &error["code"]), (404, &json!("card_not_found")));
+    let path = format!("{}?actor=m-human-http", card_path(&missing));
+    let (status, body) = http(addr, "GET", &path, &[], b"");
+    assert_eq!(status, 404);
+    assert!(body.contains("card_not_found"), "{body}");
+    let no_actor = card_path(&REVISE_CARD.into());
+    assert_eq!(http(addr, "GET", &no_actor, &[], b"").0, 400);
 }
