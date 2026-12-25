@@ -1,0 +1,43 @@
+# Issue が閉じられたら、作業の状態を表すラベル ready-for-agent と agent:working を外す。
+# - 誰がどの経路で閉じても（PR のマージ・手動・ボードの自動クローズ）同じに外す
+# - 再オープンしてもラベルは戻さない。付け直しの決まりは docs/agents/triage-labels.md
+# - checkout も Issue の本文・タイトルの参照もしない。run に渡すのは Issue 番号だけ
+name: issue-closed-labels
+
+on:
+  issues:
+    types: [closed]
+
+permissions: {}
+
+# 同じ Issue の閉じる・開き直すが重なっても、実行中の run は止めずに順に走らせる。
+concurrency:
+  group: issue-closed-labels-${{ github.event.issue.number }}
+  cancel-in-progress: false
+
+jobs:
+  remove-labels:
+    name: Remove agent labels
+    if: >-
+      contains(github.event.issue.labels.*.name, 'ready-for-agent') ||
+      contains(github.event.issue.labels.*.name, 'agent:working')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    steps:
+      - name: Remove ready-for-agent and agent:working
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          ISSUE_NUMBER: ${{ github.event.issue.number }}
+        run: |
+          set -eu
+          # 走るまでの間に開き直された Issue からは外さない。
+          state="$(gh issue view "$ISSUE_NUMBER" --json state --jq .state)"
+          if [ "$state" != "CLOSED" ]; then
+            echo "::notice::Issue #$ISSUE_NUMBER is $state; labels are kept."
+            exit 0
+          fi
+          # 付いていないラベルを指定しても失敗しないので、指揮役が先に外していても成功する。
+          gh issue edit "$ISSUE_NUMBER" --remove-label ready-for-agent --remove-label agent:working
