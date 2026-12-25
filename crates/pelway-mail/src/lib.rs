@@ -73,11 +73,11 @@ impl MailClient {
     /// # Errors
     /// アカウント ID かトークンが使えない形のとき。
     pub fn new(account_id: &str, token: &str) -> Result<Self, ConfigError> {
-        Self::build(API_BASE, account_id, token, TIMEOUT, true)
+        Self::build(API_BASE, account_id, token, CONNECT_TIMEOUT, TIMEOUT, true)
     }
 
     /// 模擬サーバーにつなぐクライアント。平文の HTTP になるので、ループバックだけに
-    /// 限る。
+    /// 限る。接続の期限は `timeout` の半分。
     ///
     /// # Errors
     /// [`MailClient::new`] と同じ場合と、`addr` がループバックでないとき。
@@ -90,13 +90,21 @@ impl MailClient {
         if !addr.ip().is_loopback() {
             return Err(ConfigError::NotLoopback);
         }
-        Self::build(&format!("http://{addr}"), account_id, token, timeout, false)
+        Self::build(
+            &format!("http://{addr}"),
+            account_id,
+            token,
+            timeout / 2,
+            timeout,
+            false,
+        )
     }
 
     fn build(
         base: &str,
         account_id: &str,
         token: &str,
+        connect_timeout: Duration,
         timeout: Duration,
         https_only: bool,
     ) -> Result<Self, ConfigError> {
@@ -114,11 +122,14 @@ impl MailClient {
             // どちらも同じメールを 2 回出しうるので止める。
             .retry(reqwest::retry::never())
             .redirect(reqwest::redirect::Policy::none())
+            // 接続を使い回さない。使い回した接続が切れていると、下の層が要求を自動で
+            // 出し直すことがあり、上の再送の停止では止まらないため。
+            .pool_max_idle_per_host(0)
             // 環境変数のプロキシを使わない。接続先を固定し、「接続できなかった」の
             // 意味を提供元との接続だけにするため。
             .no_proxy()
             .https_only(https_only)
-            .connect_timeout(CONNECT_TIMEOUT)
+            .connect_timeout(connect_timeout)
             .timeout(timeout)
             .default_headers(HeaderMap::from_iter([(AUTHORIZATION, authorization)]))
             .build()
@@ -155,6 +166,8 @@ impl MailClient {
             Ok(response) => response,
             // 接続を確立する前の失敗だけが「要求が出ていない」と言い切れる。
             Err(e) if e.is_connect() => {
+                // エラーの文は接続先などを含みうるので、期限切れかどうかだけを残す。
+                tracing::warn!(timed_out = e.is_timeout(), "mail connection failed");
                 return SendOutcome::NotSent(NotSentReason::ConnectFailed);
             }
             Err(_) => return SendOutcome::Unknown(UnknownReason::NoResponse),
