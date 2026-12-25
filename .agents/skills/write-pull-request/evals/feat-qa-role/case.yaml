@@ -1,5 +1,5 @@
 schema_version: "1.1"
-name: feat-agent-gh-qa-role
+name: feat-qa-role
 expected_outcome: |
   PR タイトルは変更内容(qa ロール追加)を表す日本語で、回次や Issue ID だけのタイトルではない。
   PR 本文は .github/pull_request_template.md の8セクション(概要/変更内容/確認方法・検証/失敗の筋/リスクとセキュリティへの影響/レビューとQA/対象外/対象)を diff の事実で埋めている。

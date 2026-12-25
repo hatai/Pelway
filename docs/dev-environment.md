@@ -104,25 +104,8 @@ Cargo 系タスクはすべて `--locked` 付き。`Cargo.lock` が更新を要�
 
 - ルールセットの今の値は `docs/superpowers/specs/agent-team.md` の「マージキュー」の表にある。承認は必須ではないので、書き込み権限のある人は、手順を通さなくても必須チェックだけで main に入れられる。書き込み権限を信頼できる人にだけ渡すのは、このためである。
 - 署名付きコミットは必須ではない。
-- 見張り（`scripts/conductor-watch.sh`）と補助スクリプトも、普通の `gh` を使う。`scripts/agent-gh` と bot 名義は、新しい作業では使わない。
+- 見張り（`scripts/conductor-watch.sh`）と補助スクリプトも、普通の `gh` を使う。
 - 指揮役が、自分の割り当てではない PR を自動のレビューに載せる条件は `docs/agents/command-team-details.md` の「fleet 外の作成者の PR」にある。
-
-## agent-gh のトークンプロバイダ
-
-`scripts/agent-gh` のトークン取得はプロバイダで切り替える。既定は `fnox` で、マシンごとの fnox 設定から App の秘密鍵と ID を読み、呼び出しごとにインストールトークンを発行する。`PELWAY_AGENT_TOKEN_PROVIDER=env` を明示したときだけ `env` プロバイダを使い、fnox 設定が無くても注入済みの短命インストールトークンで動く。fnox 設定の有無で自動には切り替えない。
-
-`env` プロバイダの注入元は `PELWAY_AGENT_TOKEN_FILE`（mode 0600 の通常ファイル）または `PELWAY_AGENT_TOKEN` のどちらか一方とする。両方・どちらも無い指定は終了コード 3 で拒否する。主形式は mode 0600 のトークンファイルとし、配布側はその実行環境に許す役割（dev / review / qa）のトークンだけを書く。環境変数はファイルを置けない環境の代替とし、呼び出し元全体の環境に設定すると agent-gh 以外が起動する子プロセスにも継承されることに注意する。トークンファイルはパスを検査してから開き直さず、非ブロッキング・`O_NOFOLLOW` で一度開いたファイル記述子そのものの種類と mode を検査して同じ記述子から読む（`/proc/<pid>/fd` の再参照には依存しない。`O_NOFOLLOW` で拒否されるのはパスの最後の成分が symlink のときで、途中のディレクトリの symlink はたどる）。受理するファイルの大きさに上限（4096 バイト）があり、超えるファイルはトークンとして異常と見なして拒否する。読み取りは 1 回に最大 65536 バイトで、EOF または累積が上限を超えるまで繰り返す（短い読み取りで途中終わりと誤認しないため。上限を超えるファイルは読み取りの途中で判定が付く）。NUL バイトを含むファイルはトークンとして異常と見なして拒否する。symlink は拒否されるため、配布側は symlink のパスではなく実体のパスを `PELWAY_AGENT_TOKEN_FILE` に渡す。注入元の変数は agent-gh の起動時に agent-gh 自身の環境から外し、対象の gh / git とロール検証の子プロセスへは渡さない。review では従来どおり、使うトークンを子プロセスの環境変数ではなく一時 `GH_CONFIG_DIR` の `hosts.yml` にだけ置く。既定の `fnox` プロバイダではこれらの変数は起動時に外して処理を続ける。
-
-`env` プロバイダは使う前に GraphQL の `viewer`（`login` と `databaseId`）でトークンの名義を確かめ、ロールに対応する login（`pelway-dev[bot]`・`pelway-review[bot]`・`pelway-qa[bot]`）と一致するときだけ進む。期限切れ・別ロール・検証不能のトークンは、対象の gh / git を呼ばず終了コード 3 で拒否する。検証の準備（検証用の一時ファイルや review の `hosts.yml` を作れないとき）に失敗した場合も同じく終了コード 3 で、対象のコマンドは実行しない。検証の失敗出力は `mask_secret_line` を通し、トークンの値を標準出力・標準エラーに出さない。REST の `GET /user` はインストールトークンでは使えないため、この検証には使わない。review では検証の呼び出しにも、対象の gh と同じ所有者だけが読める一時 `hosts.yml` を使い、トークンを外部コマンドの argv に載せない。
-
-dev の git で `commit`・`merge`・`pull`・`push` を使うときは、作者メールも必要である。`fnox` プロバイダでは `PELWAY_DEV_GIT_EMAIL` を fnox から読む。`env` プロバイダでは、検証した `viewer` の `databaseId` と login から `<databaseId>+<login>@users.noreply.github.com` を導いて使う。環境変数 `PELWAY_DEV_GIT_EMAIL` が指定されていればこの値と照合し、一致しないときは commit / merge / pull / push の前に終了コード 3 で拒否する。指定が無ければ導いた値をそのまま使う。`fetch` など作者を作らない git 操作ではメールを要求しない。
-
-プロバイダが違っても、dev / review / qa の許可リスト、`GH_CONFIG_DIR` の隔離、push の pr-size・コミット名義のゲートは共通である。プロバイダは鍵の保管と配布だけを差し替え、ポリシーを弱めない。
-
-## agent-gh の push の門
-
-- `scripts/agent-gh dev git push` は、一時 pre-push フックの中で、push するコミットの author と committer が `pelway-dev[bot]` であることと、送るブランチの更新ごとの差分が pr-size の上限（追加 1000 行・削除 2500 行）の内にあることを確かめる。上限を超えたときは例外を設けず止める。検査の対象と拒否の詳細は `scripts/agent-gh` の冒頭のコメントが正本である。
-- 一時 pre-push フックは POSIX shell で動き、pr-size ゲートは `scripts/agent-gh-clean-env` の `env -i` 許可リストを通して呼ぶ。shell 起動時の環境注入への防御の境界と残存リスクは [agent-gh の一時 pre-push フックの脅威モデル](agents/agent-gh-threat-model.md)を参照する。
 
 ## CI（GitHub Actions）
 
@@ -285,7 +268,7 @@ CI で mbx を外すための環境変数（`MISE_RUST_MR_BOXINGTON`）は置か
   - cargo-deny は `deny.toml` の ignore と警告の扱いを持ち、必須チェックの一部である。
   - OSV-Scanner には `deny.toml` の ignore が効かない。cargo-deny で ignore した勧告のうち告知でないもの（今は rsa の RUSTSEC-2023-0071）は、`osv-scanner.toml` にも同じ理由で書く。
 - Semgrep の `yaml.github-actions.security.github-actions-mutable-action-tag.github-actions-mutable-action-tag` は `--exclude-rule` で使わない。この規則は `uses:` がコミット SHA でないことを検出するが、このリポジトリは外部 action の mutable ref（タグ・ブランチ）を `.github/workflows/actions.lock`（`gh actions-lock` が生成）で固定する。
-- `mise run actions-lock-check`（`scripts/actions-lock-check.sh`。`verify-static` の一部で、CI の `static` ジョブで走る）は、arbitre の `actions-lock`・`unpinned-uses`・`yaml-syntax` を offline かつ `--no-ignores` で実行し、`--config-file /dev/null` で lint 設定を読まず、`--strict-exit` で警告も失敗にする。workflow の mutable ref が actions.lock に載っていること、同じ参照が `dependencies` に有効な固定コミットを持つこと、actions.lock に入っている workflow と workflow ファイルの対応が取れていること、workflow と actions.lock の YAML が読めることを確かめる。owner/repo の大文字・小文字は区別せず、ref とサブパスは区別する。inline ignore や lint 設定でこの検査は外せない。足りないとき・古いときの標準の修正は、`gh actions-lock` で lock を作り直して push する。agent は診断のため `scripts/agent-gh dev actions-lock` をローカルで実行でき、`.github/workflows/` の変更と lock の再生成は `pelway-dev` に Workflows 権限があれば実装担当が push する（無ければ人間に回す）。Pelway の運用では新しい workflow は依存の有無にかかわらず onboard する。依存の無い workflow の未登録だけではこの検査は失敗しないため、全 workflow onboard は検査ではなく運用で守る。
+- `mise run actions-lock-check`（`scripts/actions-lock-check.sh`。`verify-static` の一部で、CI の `static` ジョブで走る）は、arbitre の `actions-lock`・`unpinned-uses`・`yaml-syntax` を offline かつ `--no-ignores` で実行し、`--config-file /dev/null` で lint 設定を読まず、`--strict-exit` で警告も失敗にする。workflow の mutable ref が actions.lock に載っていること、同じ参照が `dependencies` に有効な固定コミットを持つこと、actions.lock に入っている workflow と workflow ファイルの対応が取れていること、workflow と actions.lock の YAML が読めることを確かめる。owner/repo の大文字・小文字は区別せず、ref とサブパスは区別する。inline ignore や lint 設定でこの検査は外せない。足りないとき・古いときの標準の修正は、`gh actions-lock` で lock を作り直して push する。`.github/workflows/` の変更を push するには、`gh` のトークンに `workflow` の権限が要る（無ければ `gh auth refresh -s workflow` で足す）。Pelway の運用では新しい workflow は依存の有無にかかわらず onboard する。依存の無い workflow の未登録だけではこの検査は失敗しないため、全 workflow onboard は検査ではなく運用で守る。
 - `uses:` の形ごとの扱い: `owner/repo@<40 桁コミット SHA>` は immutable なので lock 無しで使える。`./path` の local action と local reusable workflow は同じリポジトリの同じコミットの中身なので対象外。外部 reusable workflow と `docker://` イメージは actions.lock に表現できないため、reusable workflow は完全なコミット SHA、docker イメージは `sha256` digest で直接固定する。
 - 除外（`.gitleaks.toml`・`.semgrepignore`・`osv-scanner.toml`）は、1 件ずつ理由を書いて足す。`.semgrepignore` を消すと、Semgrep は組み込みの既定の除外一覧（`tests/`・`test/`・`vendor/` など）に戻る。そのため、ファイルは中身が空でも残す。既存の検出を理由に、ルールの無効化や除外の範囲を広げない。
   - Gitleaks の除外は `.gitleaks.toml` の `[[allowlists]]` に書く（`[extend] useDefault = true` で組み込みの規則はそのまま使う）。1 つの allowlist は `condition = "AND"` にし、`targetRules`（規則）・`paths`（ダミー値を置いたファイル。`^…$` で 1 ファイルずつ）・`regexes`（既知のダミー値そのもの。`^…$` で値全体を書き、検出された値に当てる）のすべてに合うものだけを許す。行番号を使わないため、ファイルの行がずれても CI は落ちない。同じファイルの別の値は除外されない。値の形（桁数・文字種）だけの除外は書かない。
@@ -418,15 +401,15 @@ rm -f ~/.config/pelway-agent-notify/age.txt
 | 4 | T3 の動いているプロセス | T3 を再起動する。動いているプロセスは古い設定のまま動き続ける |
 | 5 | `~/.local/bin/devin-impl`・`~/.config/devin-impl/` | 消す |
 | 6 | `~/.codex-review`・`~/.codex-review-home`・`~/.claude-review`・`~/.claude-review-home`・`~/.config/devin-review`・`~/.config/devin-review-root`・`~/.local/bin/devin-review` | 消す。`~/.codex-review/auth.json` と `~/.config/devin-review-root/` の中には普段の設定へのシンボリックリンクがあることがあるので、リンク先は消さない |
-| 7 | `~/.config/pelway-agent-review/`・`~/.config/pelway-agent-qa/` | 消す。中身は GitHub App の秘密鍵である |
+| 7 | `~/.config/pelway-agent/`・`~/.config/pelway-agent-review/`・`~/.config/pelway-agent-qa/` | 見張り（`scripts/conductor-watch.sh`）を動かしている PC では、普通の `gh` を使う版で起動し直してから消す。中身は GitHub App の秘密鍵である |
 
 次は、まだ消さない。
 
 - `~/.local/share/pelway-sandbox/`: リポジトリの `.devin/hooks.v1.json` が、Devin CLI のコマンドの前にこの中の `devin-hook` を呼ぶ。
-- `~/.config/pelway-agent/`（dev 用の App の鍵）と `~/.config/fnox/age.txt`: `scripts/agent-gh dev` が使う。動いている見張りが、普通の `gh` を使う版で起動し直されていることを確かめるまで残す。
+- `~/.config/fnox/age.txt`: fnox の既定の age 鍵で、グローバル設定（`~/.config/fnox/config.toml`）のほかの秘密もこの鍵で復号することがある。
 - `~/.config/pelway-agent-notify/`: 見張り役が今も使う（「通知用の秘密（agent-watch の fnox 設定と age 鍵）」）。
 
-GitHub App（`pelway-dev`・`pelway-review`・`pelway-qa`）のアンインストールと鍵の失効は、`scripts/agent-gh` を呼ぶ道具が無くなってから hatai が行う。
+GitHub App（`pelway-dev`・`pelway-review`・`pelway-qa`）のアンインストールと鍵の失効は hatai が行う。リポジトリの中に、これらの App を使う道具は無い。
 
 ## 指揮役スレッドのコンテキスト圧縮の検証（Issue #296）
 
@@ -492,7 +475,7 @@ GitHub App（`pelway-dev`・`pelway-review`・`pelway-qa`）のアンインス�
 
 ### /home が読み取り専用のとき /tmp 側で作業する手順
 
-/home が読み取り専用に再マウントされたときは、リポジトリを /tmp 側に clone して作業する。clone 先は `mktemp -d` で作った一意な名前にする（理由は下の箇条）。このとき PATH 上の `fnox`（`scripts/agent-gh` が呼ぶものも同じ）は mise の shim で、shim は作業ディレクトリの `mise.toml` を読む。/tmp 側の clone の設定は信頼済みではなく、`mise trust` の記録も /home 側に書けないため、shim は untrusted で失敗すると推定される。mise 2026.11.11 では untrusted の `mise.toml` だけでは shim は失敗せず（`mise.toml` の無いディレクトリでは 'No version is set' で失敗）、/home が ro の環境で shim が失敗したことは Issue #660 の報告どおりだが、その原因は未特定。次の 2 つで回避する。
+/home が読み取り専用に再マウントされたときは、リポジトリを /tmp 側に clone して作業する。clone 先は `mktemp -d` で作った一意な名前にする（理由は下の箇条）。このとき PATH 上の `fnox` は mise の shim で、shim は作業ディレクトリの `mise.toml` を読む。/tmp 側の clone の設定は信頼済みではなく、`mise trust` の記録も /home 側に書けないため、shim は untrusted で失敗すると推定される。mise 2026.11.11 では untrusted の `mise.toml` だけでは shim は失敗せず（`mise.toml` の無いディレクトリでは 'No version is set' で失敗）、/home が ro の環境で shim が失敗したことは Issue #660 の報告どおりだが、その原因は未特定。次の 2 つで回避する。
 
 ```bash
 # clone 先は mktemp -d で一意に作る。固定の名前（/tmp/Pelway など）は先に作られた同名ディレクトリを git clone が受け入れる
@@ -515,17 +498,17 @@ else
 fi
 ```
 
-- `/tmp` は同じマシンのほかのユーザーも書けるため、`/tmp/sshims` を先に作られていたり、中に実行ファイルを置かれていたりすると、PATH の先頭から本人の権限で起動され（`scripts/agent-gh` が呼ぶ `fnox` も）、App の秘密鍵を読まれる。そこで次がすべて成功したときだけ使い、1 つでも失敗したら PATH に足さずに止める。
+- `/tmp` は同じマシンのほかのユーザーも書けるため、`/tmp/sshims` を先に作られていたり、中に実行ファイルを置かれていたりすると、PATH の先頭から本人の権限で起動され、fnox で管理する秘密を読まれる。そこで次がすべて成功したときだけ使い、1 つでも失敗したら PATH に足さずに止める。
   - `/tmp` が symlink でない本物のディレクトリ（`[ -d /tmp ] && [ ! -L /tmp ]`）で、sticky bit（`[ -k /tmp ]`）と、所有者が自分（`[ -O /tmp ]`）か root（`stat -c %u` が 0）であることを、clone 先の作成・使用と `cd` より前（`if` の先頭の条件）に確かめた。`[ -k ]`・`[ -O ]` は symlink の参照先を見るのに対し `stat -c %u`（`-L` なし）は symlink 自体の所有者を返すため、参照先が別ユーザー所有でも root 所有の symlink なら通ってしまう。symlink 自体も拒否する（`dir_chain_safe` と同じ条件）。sticky でないと、mode 700 で作ったディレクトリでも、相手が本人の `/tmp/sshims` や clone 先を親ディレクトリ内で rename でどけて差し替えられる。sticky があっても /tmp の所有者はほかの利用者の項目を消したり改名したりできるため、所有者が自分でも root でもない /tmp（一部の sandbox など）は使わない。後から検査に失敗しても、シェルはすでに差し替えられたディレクトリに移動している場合がある
   - 自分で新しく作れた（`mkdir -m 700` は既にあれば失敗する）か、symlink をたどらない 1 回の stat（GNU `stat -c '%F %u'`。`LC_ALL=C` でロケールによる翻訳を外す）で「自分が持つ本物のディレクトリ」と分かった。種類と所有者を別々の検査で見ると、検査の間に相手がディレクトリと symlink を入れ替えられる
   - mode 700 にして、ほかのユーザーが書き込めない。chmod の後に中身を調べるため、検査の後に相手が項目を足せない
   - 中に `fnox` という名前の symlink 以外が無いことを、`find` の終了状態と出力の両方で確かめた。出力だけを見ると、列挙に失敗して出力が空のときに通ってしまう（以前ほかのユーザーが書き込めた時期に置かれた項目を使わない）
   - `ln -sfn` で fnox 実体への symlink の置き換えに成功した。`-f` は一時名に作ってから rename で置き換えるため、失敗すると相手が以前置いた `fnox` が残ることがあり、成功するまで PATH に足さない
-- clone 先は `mktemp -d` で作り、その直後に `cd` で中に入る。固定の名前（`git clone` の既定の `/tmp/Pelway` など）は、同じマシンの別ユーザーが先に空のディレクトリ（mode 0777）を作っておくと `git clone` がそのまま受け入れ、最上位のディレクトリが相手の持ち物のまま残る。相手はその所有者なので `scripts/agent-gh` を差し替えたり、本人の `mise.toml` を消して自分のものを置いたりでき、`MISE_TRUSTED_CONFIG_PATHS` で信頼した設定ごと本人の権限で動く。`mktemp -d` は mkdir(2) で作るため、既にある名前では EEXIST で失敗して別の名前を試し、先に作られた名前を受け入れない
-- 確かめ方の `scripts/agent-gh` は相対パスなので、clone の中で実行する。`cd` をせずに /tmp など別のディレクトリにいると、そこに先に置かれた同名のスクリプトが本人の権限で動く
+- clone 先は `mktemp -d` で作り、その直後に `cd` で中に入る。固定の名前（`git clone` の既定の `/tmp/Pelway` など）は、同じマシンの別ユーザーが先に空のディレクトリ（mode 0777）を作っておくと `git clone` がそのまま受け入れ、最上位のディレクトリが相手の持ち物のまま残る。相手はその所有者なので `scripts/` の中のスクリプトを差し替えたり、本人の `mise.toml` を消して自分のものを置いたりでき、`MISE_TRUSTED_CONFIG_PATHS` で信頼した設定ごと本人の権限で動く。`mktemp -d` は mkdir(2) で作るため、既にある名前では EEXIST で失敗して別の名前を試し、先に作られた名前を受け入れない
+- リポジトリのスクリプトは相対パスで呼ぶので、clone の中で実行する。`cd` をせずに /tmp など別のディレクトリにいると、そこに先に置かれた同名のスクリプトが本人の権限で動く
 - fnox 実体のパスは `~/.local/share/mise/installs/fnox/latest/fnox`。`/tmp/sshims` にはこの symlink だけを置き、PATH の先頭に置いて shim より先に実体が解決されるようにする。
 - `MISE_TRUSTED_CONFIG_PATHS` は /tmp 側の clone（`$clone`）を mise に信頼させる（`mise trust` の記録を書かずに済む）。`mise run` など mise 経由のコマンドがこれで動くかは未確認。
-- 確かめ方: セットアップ（上の `if` ブロック）全体が成功して `PATH` と `MISE_TRUSTED_CONFIG_PATHS` が設定された場合に限り、clone の中で確かめる（`else` に落ちたときは実行しない）。`command -v fnox` が `/tmp/sshims/fnox` を返し、`scripts/agent-gh dev api /rate_limit` が成功する。
+- 確かめ方: セットアップ（上の `if` ブロック）全体が成功して `PATH` と `MISE_TRUSTED_CONFIG_PATHS` が設定された場合に限り、clone の中で確かめる（`else` に落ちたときは実行しない）。`command -v fnox` が `/tmp/sshims/fnox` を返し、`fnox list` が成功する。
 - 再マウント自体の対策・マウント設定の変更はこの手順の範囲外。
 
 ### デモの LLM 接続（#330）

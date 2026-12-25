@@ -74,8 +74,6 @@ check command_team_split docs/agents/command-team-details.md \
 # 実行経路に例外分岐を残さない。GitHub 照会や承認マーカーで pr-size の fail を相殺しない。
 check_absent required_no_exception_branch .agents/skills/implement-issue/required-checks \
   'size_exception'
-check_absent agent_gh_no_exception_branch scripts/agent-gh \
-  '上限を超えて例外が無ければ止める'
 
 # 旧い承認ラベル・marker・helper の名前は active tree に残さない。docs/worklogs は歴史なので対象外。
 legacy='pr-size-'
@@ -94,11 +92,9 @@ elif [ "$grep_rc" -ne 1 ]; then
   failures+=("active_tree_no_legacy: git grep の実行に失敗（rc=$grep_rc）: $(sed -n '1,5p' "$scratch" | tr '\n' ' ')")
 fi
 
-# pre-push フックの説明に例外経路の文言を残さない（docs/dev-environment.md「agent-gh の push の門」）。
+# 開発環境の説明に例外経路の文言を残さない。
 check_absent dev_env_no_exception_prose docs/dev-environment.md \
   '記録された例外'
-check dev_env_stop_docs docs/dev-environment.md \
-  '上限を超えたときは例外を設けず止める'
 
 if ((${#failures[@]})); then
   printf 'FAIL: %s\n' "${failures[@]}" >&2

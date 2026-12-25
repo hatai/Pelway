@@ -12,7 +12,7 @@ PR ごとに変更の段階を 1 つ決める。この節が段階の正本で�
 |---|---|
 | 軽 | 文書・スキルの文言・作業記録・文言の試験（`*-docs.test.sh`）だけ。レビュー・マージの手順を定める文書（一覧は判定スクリプト）と、ほかの試験は除く |
 | 標準 | 軽にも重にも当たらない変更 |
-| 重 | 認証・認可・権限・承認、秘密情報、外部通信、テナント分離、DB、監査、`unsafe`、`.github/`、`scripts/agent-gh`、`AGENTS.md`、`agent-team.policy.toml` の変更。文書でも、権限・承認・レビューの要否・マージの条件・止まる条件・秘密の扱いの意味を変えるもの |
+| 重 | 認証・認可・権限・承認、秘密情報、外部通信、テナント分離、DB、監査、`unsafe`、`.github/`、`AGENTS.md`、`agent-team.policy.toml` の変更。文書でも、権限・承認・レビューの要否・マージの条件・止まる条件・秘密の扱いの意味を変えるもの |
 
 main の版の `.agents/skills/review-pr/high-risk-triggers --tier` に変更ファイルの全件（rename 前のパスを含む。`gh api --paginate repos/hatai/Pelway/pulls/<M>/files` で読む）を渡し、出た段階を下限とする。差分の内容が重の行に当たれば重に上げる。迷うものは上の段階にする。
 

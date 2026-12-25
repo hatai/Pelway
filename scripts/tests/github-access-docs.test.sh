@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# agent-gh の適用範囲と tier ごとの参加経路（Issue #1233）の構造・識別子の存在確認（wording pin）。
+# GitHub へのアクセスと tier ごとの参加経路、レビュー・マージの決まりの構造・識別子の存在確認（wording pin）。
 # 長い文章の丸ごと引用は避け、marker・見出し・ポリシー項目・不変条件のアンカーだけを確かめる。
 # 意味や整合性の評価は PR 本文の引用とレビューで行う（AGENTS.md「LLM judges」）。
 set -uo pipefail
@@ -110,4 +110,4 @@ if ((${#failures[@]})); then
   printf 'FAIL: %s\n' "${failures[@]}" >&2
   exit 1
 fi
-echo "agent-gh-scope-docs: ok"
+echo "github-access-docs: ok"

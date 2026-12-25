@@ -128,8 +128,8 @@ while IFS= read -r raw_path || [[ -n "$raw_path" ]]; do
     *) all_light=0 ;;
   esac
   case "$p" in
-    .github/*|.trunk/*|scripts/agent-gh*|scripts/pr-size.sh|scripts/egress-*|agent-team.policy.toml|docs/agents/decisions.md| \
-    scripts/tests/agent-gh*|scripts/tests/agent-sandbox*|scripts/tests/egress-*|scripts/tests/pr-size.test.sh| \
+    .github/*|.trunk/*|scripts/pr-size.sh|scripts/egress-*|agent-team.policy.toml|docs/agents/decisions.md| \
+    scripts/tests/github-access-docs.test.sh|scripts/tests/agent-sandbox*|scripts/tests/egress-*|scripts/tests/pr-size.test.sh| \
     .agents/skills/review-pr/high-risk-triggers*|.agents/skills/implement-issue/required-checks*| \
     AGENTS.md|*/AGENTS.md|CLAUDE.md|*/CLAUDE.md|.claude/*|.codex/*|.devin/*|.cursor/*|.mcp.json)
       printf 'trigger=ops-control-plane target=%s\n' "$p" >>"$triggers_tmp"

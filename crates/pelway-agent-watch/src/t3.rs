@@ -48,7 +48,7 @@ mod tests {
     use super::*;
 
     const SHOW: &str = r#"{"thread":{"threadId":"mcp:t1","status":"completed","updatedAt":"2026-11-10T17:43:20.093Z",
-      "branch":"agent/80-agent-gh-help","providerInstanceId":"opencode","model":"zai-coding-plan/glm-5.3",
+      "branch":"agent/80-watch-help","providerInstanceId":"opencode","model":"zai-coding-plan/glm-5.3",
       "runCount":2,"pendingRequestCount":0,"link":"https://app.t3.codes/threads/x"},
       "messages":[{"role":"assistant","text":"first"},{"role":"user","text":"next"},{"role":"assistant","text":"issue: #80"}]}"#;
 
@@ -69,7 +69,7 @@ mod tests {
     fn show_reads_fields_and_last_assistant() {
         let d = parse_show(SHOW).unwrap();
         assert_eq!(d.id, "mcp:t1");
-        assert_eq!(d.branch.as_deref(), Some("agent/80-agent-gh-help"));
+        assert_eq!(d.branch.as_deref(), Some("agent/80-watch-help"));
         assert_eq!(d.provider, "opencode");
         assert_eq!(d.run_count, 2);
         assert_eq!(d.pending_requests, 0);
