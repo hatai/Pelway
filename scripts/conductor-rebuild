@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # 指揮役の立て直し（恒久交代。docs/agents/conductor-context.md の「恒久交代」）を始める。
-# hatai がホストの端末で、必ず本体 checkout の版を実行する（worktree の版は sandbox の中から
-# 書き換えられる。下の worktree の確かめは、書き換えられていない版を誤って worktree から起動したときの止め具）。
+# hatai がホストの端末で、必ず本体 checkout の版を実行する（worktree の版は、エージェントが
+# 作業で書き換えていることがある。下の worktree の確かめは、書き換えられていない版を誤って worktree から起動したときの止め具）。
 #
 #   scripts/conductor-rebuild --from <旧指揮役のスレッド ID> --to <新指揮役のスレッド ID>
 #
