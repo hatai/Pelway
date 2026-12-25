@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # scripts/agent-gh の `dev issue rewrite <番号> --body-file <path|-> --comment-file <path|->`（#810）のテスト。
-# 偽の fnox・gh を PATH の先頭に置く（scripts/tests/agent-gh.test.sh と同じ作り）。偽 gh は Issue の本文を
+# 偽の fnox・gh を PATH の先頭に置く。偽 gh は Issue の本文を
 # 1 件分だけ覚えて GitHub の代わりをし、受けた引数を CALL_LOG に 1 行 1 呼び出しで追記する。
 set -uo pipefail
 
