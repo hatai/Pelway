@@ -190,6 +190,12 @@ required_line() {
       + (if $opt > 0 then " · optional \($opt) pending" else "" end)' <<<"$line"
 }
 
+# 書き込み権限のある人と bot の書き込みだけを残す（標準入力も標準出力も JSON の配列）。
+# リポジトリは public でだれでもコメントできるので、それ以外の本文は指示の混入を防ぐため
+# エージェントに見せない。
+INSIDER='(.author_association | IN("OWNER", "MEMBER", "COLLABORATOR")) or .user.type == "Bot"'
+insiders() { jq "map(select($INSIDER))"; }
+
 # 未回答の指摘をすべて JSON で OPEN に入れる。watch ループが付けたり外したりできるよう、
 # 出力でなくグローバル変数に置く。
 findings() {
@@ -214,6 +220,8 @@ findings() {
   local inline open
   inline=$(api --paginate "repos/$repo/pulls/$pr/comments?per_page=100" | jq -s 'add // []') \
     || die "レビューコメントが読めない"
+  EXTERNAL=$inline
+  inline=$(insiders <<<"$inline") || die "レビューコメントの書き手を見分けられない"
   open=$(jq --arg me "$viewer" --argjson n "$BODY_CHARS" "
     $clean_def
     [.[] | select(.in_reply_to_id != null and .user.login == \$me)] as \$mine
@@ -239,6 +247,8 @@ findings() {
   local convo convo_open noise_n
   convo=$(api --paginate "repos/$repo/issues/$pr/comments?per_page=100" | jq -s 'add // []') \
     || die "会話コメントが読めない"
+  EXTERNAL+=$convo
+  convo=$(insiders <<<"$convo") || die "会話コメントの書き手を見分けられない"
   noise_n=$(jq "$noise_def [.[] | select(noise)] | length" <<<"$convo")
   convo_open=$(jq --arg me "$viewer" --argjson n "$BODY_CHARS" "
     $clean_def
@@ -263,6 +273,11 @@ findings() {
   local reviews review_open
   reviews=$(api --paginate "repos/$repo/pulls/$pr/reviews?per_page=100" | jq -s 'add // []') \
     || die "レビューが読めない"
+  EXTERNAL+=$reviews
+  reviews=$(insiders <<<"$reviews") || die "レビューの書き手を見分けられない"
+  # 除いた書き込みは URL だけを残す。書き手の名前と本文は出力に載せない。
+  EXTERNAL=$(jq -s "add | map(select(($INSIDER) | not) | .html_url)" <<<"$EXTERNAL") \
+    || die "除いた書き込みの URL を集められない"
   review_open=$(jq --arg me "$viewer" --argjson n "$BODY_CHARS" "
     $clean_def
     group_by(.user.login)
@@ -401,6 +416,7 @@ digest() {
   local open_n seen_file
   open_n=$(jq length <<<"$open")
   echo "comments $(jq length <<<"$inline") inline · $(jq length <<<"$convo") conversation ($noise_n noise) · $(jq length <<<"$reviews") reviews · $open_n が返信待ち"
+  jq -r 'select(length > 0) | "external \(length) 件（書き込み権限の無い人。本文は出さない）: \(join(" "))"' <<<"$EXTERNAL"
   shas_line "$head" "$reviews" "$convo"
   [ "$decision" = "CHANGES_REQUESTED" ] && echo "REVIEW changes requested"
 

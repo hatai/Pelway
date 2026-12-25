@@ -4,16 +4,8 @@
 //! 同じ PostgreSQL に対する結合テスト（`tests/` 配下）で比べる。比較の結果と採否は
 //! `docs/adr/0006-db-queue-choice.md` に記録する。
 //!
-//! テストの実行には PostgreSQL が必要。CI には PostgreSQL が無いため、
-//! `PELWAY_DATABASE_URL` が未設定の環境では各テストは飛ぶ。手元での実行例:
-//!
-//! ```sh
-//! podman run -d --name pelway-queue-compare-pg -p 127.0.0.1:55432:5432 \
-//!   -e POSTGRES_USER=pelway -e POSTGRES_PASSWORD=pelway-dev -e POSTGRES_DB=pelway \
-//!   docker.io/library/postgres:16-alpine
-//! PELWAY_DATABASE_URL=postgres://pelway:pelway-dev@127.0.0.1:55432/pelway \
-//!   cargo nextest run -p pelway-dev-queue-compare --no-capture
-//! ```
+//! テストの実行には PostgreSQL が必要。`PELWAY_DATABASE_URL` が未設定の環境（PR の CI を含む）では
+//! 各テストは飛び、合格と表示される。`mise run test:db` は、使い捨ての PostgreSQL を立てて飛ばさずに実行する。
 //!
 //! 各テストは接続先に一意な名前の scratch database を作り、終わったら削除する。
 
