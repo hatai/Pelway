@@ -354,11 +354,13 @@ EOF
 )
 ```
 
-webhook の値は自分の Grok Bot の webhook ルーティンが発行したものを `fnox set` で登録する（値は画面に出さない）:
+webhook の値は自分の Grok Bot の webhook ルーティンが発行したものを登録する。値は聞かれてから貼り付ける。入力は画面にも bash の履歴にも残らない。
 
 ```bash
-printf '%s' '<URL>' | fnox -c ~/.config/pelway-agent-notify/fnox.toml set --provider notify_age PELWAY_NOTIFY_WEBHOOK_URL
-printf '%s' '<鍵>'  | fnox -c ~/.config/pelway-agent-notify/fnox.toml set --provider notify_age PELWAY_NOTIFY_WEBHOOK_KEY
+for name in PELWAY_NOTIFY_WEBHOOK_URL PELWAY_NOTIFY_WEBHOOK_KEY; do
+  read -rsp "$name: " value && echo
+  printf '%s' "$value" | fnox -c ~/.config/pelway-agent-notify/fnox.toml set --provider notify_age "$name" >/dev/null
+done; unset value
 ```
 
 ### 通知用の age 鍵への移し替え（既存環境・hatai が手で行う）
