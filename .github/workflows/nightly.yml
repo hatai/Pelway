@@ -40,6 +40,8 @@ env:
   CARGO_PROFILE_DEV_DEBUG: "0"
   CARGO_PROFILE_TEST_DEBUG: "0"
   CARGO_TARGET_DIR: ${{ github.workspace }}/target-ci
+  # 理由は verify.yml の env の説明を参照
+  MISE_SKILLS_FETCH: "false"
   CARGO_HTTP_MULTIPLEXING: "false"
   CARGO_NET_RETRY: "10"
 
