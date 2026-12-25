@@ -412,7 +412,7 @@ rm -f ~/.config/pelway-agent-notify/age.txt
 
 - **レビュー担当の隔離**: レビュー専用の T3 のインスタンス（`codex_review`・`claude_review`・`devin_review`）、その設定 home と sandbox、レビュー用の GitHub App の鍵。レビューは普段のエージェントで行う（`docs/superpowers/specs/agent-team.md` の「レビュー担当の権限」）。
 - **QA の App**: GitHub App `pelway-qa` とその鍵。QA は普通の `gh` で行う（`docs/agents/qa-checklist.md`）。
-- **実装担当の sandbox**: `scripts/agent-sandbox/` をホストに写した版。実装は普段のエージェントを T3 の worktree で動かす（同じ文書の「実装担当の権限」）。
+- **実装担当の sandbox**: `scripts/agent-sandbox/` をホストに写した版。実装は普段のエージェントを T3 の worktree で動かす（`docs/superpowers/specs/agent-team.md` の「実装担当の権限」）。
 
 これらを用意したことがある PC では、次の設定が残っていることがある。ホームの下と `/etc` の設定なので、片付けは PC の持ち主が行う。上から順に進める。
 

@@ -4,7 +4,7 @@ PR の変更が受け入れ条件どおりに動くかを、レビューとは�
 
 動作確認は必須の工程ではなく、結果もマージの条件ではない（`AGENTS.md`「Agent workflow」の「Approval and QA」）。画面や振る舞いを変える PR で、作成者が必要と判断したときに行う。作成者が自分で確かめても、別の人やエージェントに頼んでもよい。専用の担当・GitHub App・資格情報は要らず、ログインしている普通の `gh` を使う。
 
-fork の PR は、書き込み権限のある人が読んで認めるまで、手元で動かさず、エージェントにも渡さない（同じ節の「External input」）。
+fork の PR は、書き込み権限のある人が読んで認めるまで、手元で動かさず、エージェントにも渡さない（`AGENTS.md`「Agent workflow」の「External input」）。
 
 ## 対象
 
@@ -19,7 +19,7 @@ gh pr view <M> --json headRefOid --jq .headRefOid
 ## 確認項目
 
 1. 必須チェックの結果を `gh pr checks <M>` で見る。落ちているチェックがあれば、先にそれを直す。
-2. PR が閉じる Issue の「受け入れ条件」を 1 つずつ確かめる。振る舞いの条件は、実際に動かして見る。動かし方は、デモの流れなら skill `verify-pelway`、それ以外は `docs/dev-environment.md` にある。`closingIssuesReferences` には他リポジトリの Issue も入るので、番号だけで `hatai/Pelway` の Issue と読み替えない。
+2. PR が閉じる Issue の「受け入れ条件」を 1 つずつ確かめる。振る舞いの条件は、実際に動かして見る。動かし方は、デモの流れなら skill `verify-pelway`、それ以外は PR 本文の「確認方法/検証」の手順に従う。手順が書かれていなければ、作成者に聞く。`closingIssuesReferences` には他リポジトリの Issue も入るので、番号だけで `hatai/Pelway` の Issue と読み替えない。
 3. テストの削除や無効化のような、確かめ方を弱める変更が差分にあれば、PR 本文に理由があるかを見る。何を弱める変更と数えるかは、skill `review-pr` の `references/checks.md` の「確かめ方を弱める変更」にある。
 
 確かめられなかった項目は、通ったことにせず、確かめられなかった理由と一緒に書く。
