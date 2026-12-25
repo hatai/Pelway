@@ -135,12 +135,59 @@ pub struct State {
     /// 一覧の記録（`threads`）から外れたスレッドの項目は消す。
     #[serde(default)]
     pub wake_waiting_rounds: BTreeMap<String, u32>,
+    /// 補助記録を読めずに起こしを見送り続けている間の記録（Issue #1463）。読めたら `None` に戻る。
+    #[serde(default)]
+    pub patrol_state_skips: Option<PatrolStateSkips>,
+}
+
+/// 補助記録を読めずに起こしを見送った周回が、これだけ続いたら知らせる。
+/// 1 回だけの読み損ねでは知らせないため。
+pub const PATROL_STATE_SKIPS_TO_NOTIFY: u32 = 3;
+
+/// 補助記録を読めずに起こしを見送り続けている間の記録。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PatrolStateSkips {
+    /// 続けて見送った周回の数。
+    pub count: u32,
+    /// 最後に見送ったときの理由が、上限超えか（そうでなければ、無い・壊れているなど）。
+    pub too_large: bool,
+    /// 知らせを出したか。読めない間に 2 回出さないため。
+    pub notified: bool,
+}
+
+impl State {
+    /// 補助記録を読めずに起こしを見送ったことを数える。
+    pub fn record_patrol_state_skip(&mut self, too_large: bool) {
+        let skips = self.patrol_state_skips.get_or_insert(PatrolStateSkips {
+            count: 0,
+            too_large,
+            notified: false,
+        });
+        skips.count = skips.count.saturating_add(1);
+        skips.too_large = too_large;
+    }
+
+    /// 見送りが続いていて、まだ知らせていなければ、知らせるイベントを 1 回だけ返す。
+    pub fn take_patrol_state_stall(&mut self) -> Option<Event> {
+        let skips = self
+            .patrol_state_skips
+            .as_mut()
+            .filter(|s| !s.notified && s.count >= PATROL_STATE_SKIPS_TO_NOTIFY)?;
+        skips.notified = true;
+        Some(Event::Stalled(if skips.too_large {
+            StallReason::PatrolStateTooLarge
+        } else {
+            StallReason::PatrolStateUnreadable
+        }))
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum StallReason {
     NoActivity,
     CiFailedTwice,
+    PatrolStateTooLarge,
+    PatrolStateUnreadable,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
