@@ -93,13 +93,13 @@ use std::sync::{Arc, Mutex};
 use std::time::SystemTime;
 
 use pelway_contract::approval::{
-    ApproveRequest, ConfirmOutcomeError, ConfirmOutcomeRequest, ReviseError, ReviseRequest,
-    SaveCommentRequest,
+    ApproveError, ApproveRequest, CommentError, ConfirmOutcomeError, ConfirmOutcomeRequest,
+    ReviseError, ReviseRequest, SaveCommentRequest,
 };
 use pelway_contract::decision::{
     CreateDecisionError, CreateDecisionRequest, DecideRequest, DecisionError,
 };
-use pelway_contract::handoff::{HandoffDecision, HandoffRequest};
+use pelway_contract::handoff::{HandoffDecision, HandoffError, HandoffRequest};
 use pelway_contract::ids::{BasisId, CardId, ChannelId, MemberId, WorkspaceId};
 use pelway_contract::ledger::ApprovalLedger;
 use pelway_contract::member::MemberKind;
@@ -1416,6 +1416,7 @@ fn comment_error_code(e: &pelway_contract::approval::CommentError) -> log::Code 
     use pelway_contract::approval::CommentError as E;
     match e {
         E::CardNotFound => log::Code::CardNotFound,
+        E::Unavailable => log::Code::Internal,
         E::EmptyBody => log::Code::EmptyBody,
         E::TooLong { .. } => log::Code::TooLong,
         E::NotAwaitingApproval { .. } => log::Code::NotAwaitingApproval,
@@ -1427,6 +1428,7 @@ fn approve_error_code(e: &pelway_contract::approval::ApproveError) -> log::Code 
     use pelway_contract::approval::ApproveError as E;
     match e {
         E::CardNotFound => log::Code::CardNotFound,
+        E::Unavailable => log::Code::Internal,
         E::CardIdMismatch => log::Code::CardIdMismatch,
         E::NotDecider => log::Code::NotDecider,
         E::VersionConflict { .. } => log::Code::VersionConflict,
@@ -1441,6 +1443,7 @@ fn approve_error_code(e: &pelway_contract::approval::ApproveError) -> log::Code 
 fn revise_error_code(e: &ReviseError) -> log::Code {
     match e {
         ReviseError::CardNotFound => log::Code::CardNotFound,
+        ReviseError::Unavailable => log::Code::Internal,
         ReviseError::CardIdMismatch => log::Code::CardIdMismatch,
         ReviseError::NotDecider => log::Code::NotDecider,
         ReviseError::NotAwaitingApproval { .. } => log::Code::NotAwaitingApproval,
@@ -1454,6 +1457,7 @@ fn confirm_outcome_error_code(e: &ConfirmOutcomeError) -> log::Code {
     use ConfirmOutcomeError as E;
     match e {
         E::CardNotFound => log::Code::CardNotFound,
+        E::Unavailable => log::Code::Internal,
         E::CardIdMismatch => log::Code::CardIdMismatch,
         E::NotDecider => log::Code::NotDecider,
         E::NotHuman => log::Code::NotHuman,
@@ -1470,6 +1474,7 @@ fn handoff_error_code(e: &pelway_contract::handoff::HandoffError) -> log::Code {
     use pelway_contract::handoff::HandoffError as E;
     match e {
         E::CardNotFound => log::Code::CardNotFound,
+        E::Unavailable => log::Code::Internal,
         E::CardIdMismatch => log::Code::CardIdMismatch,
         E::NotCurrentDecider { .. } => log::Code::NotCurrentDecider,
         E::SelfHandoff => log::Code::SelfHandoff,
@@ -1540,6 +1545,7 @@ fn handle_comments(
                     });
                     Response::json(200, &saved)
                 }
+                Err(CommentError::Unavailable) => internal_error(),
                 Err(e) => Response::error(e.http_status(), &e, comment_error_code(&e)),
             }
         }
@@ -1598,6 +1604,7 @@ fn handle_approve(
                     }
                     Response::json(200, &outcome)
                 }
+                Err(ApproveError::Unavailable) => internal_error(),
                 Err(e) => Response::error(e.http_status(), &e, approve_error_code(&e)),
             }
         }
@@ -1642,6 +1649,7 @@ fn handle_revise(
             });
             Response::json(200, &outcome)
         }
+        Err(ReviseError::Unavailable) => internal_error(),
         Err(e) => Response::error(e.http_status(), &e, revise_error_code(&e)),
     }
 }
@@ -1683,6 +1691,7 @@ fn handle_confirm_outcome(
             }
             Response::json(200, &response)
         }
+        Err(ConfirmOutcomeError::Unavailable) => internal_error(),
         Err(e) => Response::error(e.http_status(), &e, confirm_outcome_error_code(&e)),
     }
 }
@@ -1763,6 +1772,7 @@ fn handle_handoffs(
                 });
                 Response::json(200, &HandoffDecision::Refused { refusal })
             }
+            Err(HandoffError::Unavailable) => internal_error(),
             Err(e) => Response::error(e.http_status(), &e, handoff_error_code(&e)),
         },
         Err(_) => internal_error(),

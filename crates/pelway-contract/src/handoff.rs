@@ -158,6 +158,11 @@ pub enum HandoffError {
     /// 依頼先が依頼元と同じ。受け渡しにならない。
     #[error("handoff target must differ from the requester")]
     SelfHandoff,
+    /// 保存先で確定できなかった。カードは変えていない。HTTP では共通の 500 を返すので、
+    /// ワイヤ形式には無い。
+    #[error("approval card could not be saved")]
+    #[cfg_attr(feature = "serde", serde(skip))]
+    Unavailable,
 }
 
 impl HandoffError {
@@ -166,6 +171,7 @@ impl HandoffError {
     pub fn http_status(&self) -> u16 {
         match self {
             Self::CardNotFound => 404,
+            Self::Unavailable => 500,
             Self::CardIdMismatch | Self::SelfHandoff => 422,
             Self::NotCurrentDecider { .. } => 409,
         }

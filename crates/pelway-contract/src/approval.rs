@@ -446,6 +446,12 @@ pub enum ApproveError {
     /// 同じ冪等キーが別の内容（card_id・card_version・snapshot_hash のどれか）に使われた。
     #[error("idempotency key was reused with different approval content")]
     IdempotencyKeyReused,
+    /// 保存先で確定できなかった。カードは変えていない。HTTP では共通の 500 を返すので、
+    /// ワイヤ形式には無い。
+    #[error("approval card could not be saved")]
+    #[cfg_attr(feature = "ts-rs", ts(skip))]
+    #[cfg_attr(feature = "serde", serde(skip))]
+    Unavailable,
 }
 
 impl ApproveError {
@@ -454,6 +460,7 @@ impl ApproveError {
     pub fn http_status(&self) -> u16 {
         match self {
             Self::CardNotFound => 404,
+            Self::Unavailable => 500,
             Self::NotDecider => 403,
             Self::CardIdMismatch | Self::IdempotencyKeyReused => 422,
             Self::VersionConflict { .. }
@@ -510,6 +517,11 @@ pub enum ReviseError {
     VersionConflict { current_version: u64 },
     #[error("body must not be blank")]
     EmptyBody,
+    /// 保存先で確定できなかった。カードは変えていない。HTTP では共通の 500 を返すので、
+    /// ワイヤ形式には無い。
+    #[error("approval card could not be saved")]
+    #[cfg_attr(feature = "serde", serde(skip))]
+    Unavailable,
 }
 
 impl ReviseError {
@@ -518,6 +530,7 @@ impl ReviseError {
     pub fn http_status(&self) -> u16 {
         match self {
             Self::CardNotFound => 404,
+            Self::Unavailable => 500,
             Self::NotDecider => 403,
             Self::CardIdMismatch | Self::EmptyBody => 422,
             Self::NotAwaitingApproval { .. } | Self::VersionConflict { .. } => 409,
@@ -583,6 +596,12 @@ pub enum ConfirmOutcomeError {
     EmptyBasis,
     #[error("basis exceeds {max_chars} characters")]
     BasisTooLong { max_chars: usize },
+    /// 保存先で確定できなかった。カードは変えていない。HTTP では共通の 500 を返すので、
+    /// ワイヤ形式には無い。
+    #[error("approval card could not be saved")]
+    #[cfg_attr(feature = "ts-rs", ts(skip))]
+    #[cfg_attr(feature = "serde", serde(skip))]
+    Unavailable,
 }
 
 impl ConfirmOutcomeError {
@@ -591,6 +610,7 @@ impl ConfirmOutcomeError {
     pub fn http_status(&self) -> u16 {
         match self {
             Self::CardNotFound => 404,
+            Self::Unavailable => 500,
             Self::NotDecider | Self::NotHuman => 403,
             Self::CardIdMismatch | Self::EmptyBasis | Self::BasisTooLong { .. } => 422,
             Self::AlreadyConfirmed
@@ -617,6 +637,9 @@ pub enum CreateCardError {
     /// 件名がメールのヘッダーに入れられない（[`ActionPayload::check_subject`]）。
     #[error("invalid subject: {0}")]
     InvalidSubject(SubjectError),
+    /// 保存先で確定できなかった。カードは変えていない。
+    #[error("approval card could not be saved")]
+    Unavailable,
 }
 
 /// 承認カードの payload 全体の改訂（台帳メソッドのみ）の失敗。HTTP の改訂は本文
@@ -631,6 +654,9 @@ pub enum ReviseSnapshotError {
     /// 件名がメールのヘッダーに入れられない（[`ActionPayload::check_subject`]）。
     #[error("invalid subject: {0}")]
     InvalidSubject(SubjectError),
+    /// 保存先で確定できなかった。カードは変えていない。
+    #[error("approval card could not be saved")]
+    Unavailable,
 }
 
 /// コメント保存 API のエラー。
@@ -650,6 +676,12 @@ pub enum CommentError {
     /// 変わらないので、hash 整合のためではない）。
     #[error("approval card is not awaiting approval (state: {state:?})")]
     NotAwaitingApproval { state: TaskState },
+    /// 保存先で確定できなかった。カードは変えていない。HTTP では共通の 500 を返すので、
+    /// ワイヤ形式には無い。
+    #[error("approval card could not be saved")]
+    #[cfg_attr(feature = "ts-rs", ts(skip))]
+    #[cfg_attr(feature = "serde", serde(skip))]
+    Unavailable,
 }
 
 impl CommentError {
@@ -658,6 +690,7 @@ impl CommentError {
     pub fn http_status(&self) -> u16 {
         match self {
             Self::CardNotFound => 404,
+            Self::Unavailable => 500,
             Self::EmptyBody | Self::TooLong { .. } => 422,
             Self::NotAwaitingApproval { .. } => 409,
         }

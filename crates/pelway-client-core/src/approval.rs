@@ -293,7 +293,10 @@ impl<K: KeySource, C: Clock> ApprovalMachine<K, C> {
                 ApproveError::NotAwaitingApproval { state } => {
                     self.enter_needs_reload(ReloadReason::NotAwaitingApproval { state })
                 }
-                ApproveError::CardNotFound => self.enter_needs_reload(ReloadReason::CardNotFound),
+                // Unavailable はワイヤ形式に無いので、サーバーの応答からは来ない。
+                ApproveError::CardNotFound | ApproveError::Unavailable => {
+                    self.enter_needs_reload(ReloadReason::CardNotFound)
+                }
                 ApproveError::NotDecider => self.enter_needs_reload(ReloadReason::NotDecider),
                 ApproveError::IdempotencyKeyReused => {
                     let reason = BugReason::IdempotencyKeyReused;
@@ -330,8 +333,12 @@ impl<K: KeySource, C: Clock> ApprovalMachine<K, C> {
             Err(CommentError::TooLong { .. }) => CommentAttempt::Reject(Notice::CommentTooLong {
                 max_chars: COMMENT_MAX_CHARS,
             }),
-            Err(CommentError::CardNotFound) | Err(CommentError::NotAwaitingApproval { .. }) => {
-                unreachable!("クライアント側の検査では CardNotFound・NotAwaitingApproval は出ない")
+            Err(
+                CommentError::CardNotFound
+                | CommentError::NotAwaitingApproval { .. }
+                | CommentError::Unavailable,
+            ) => {
+                unreachable!("クライアント側の検査では本文の誤りしか出ない")
             }
         }
     }
@@ -356,7 +363,9 @@ impl<K: KeySource, C: Clock> ApprovalMachine<K, C> {
                 self.enter_needs_reload(ReloadReason::NotAwaitingApproval { state })
             }
             CommentError::CardNotFound => self.enter_needs_reload(ReloadReason::CardNotFound),
-            CommentError::EmptyBody | CommentError::TooLong { .. } => None,
+            CommentError::EmptyBody | CommentError::TooLong { .. } | CommentError::Unavailable => {
+                None
+            }
         }
     }
 

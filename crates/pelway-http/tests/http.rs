@@ -10,12 +10,14 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use pelway_contract::approval::{
-    ApproveRequest, Decider, SendResult, approve_path, card_path, comments_path, outcome_path,
-    revise_path,
+    ApprovalCard, ApproveRequest, Decider, SendResult, approve_path, card_path, comments_path,
+    outcome_path, revise_path,
 };
-use pelway_contract::ids::IdempotencyKey;
-use pelway_contract::ledger::{ApprovalLedger, BeginApproval, NewCard};
+use pelway_contract::handoff::handoffs_path;
+use pelway_contract::ids::{IdempotencyKey, WorkspaceId};
+use pelway_contract::ledger::{ApprovalLedger, BeginApproval, CardPersistence, NewCard};
 use pelway_contract::snapshot::ActionPayload;
+use pelway_contract::store::PersistError;
 use pelway_contract::task::ActionKind;
 use pelway_http::{
     CONNECTION_DEADLINE, MAX_BODY_BYTES, MAX_HEAD_BYTES, SharedLedger, serve,
@@ -1592,5 +1594,59 @@ fn outcome_confirmation_rejects_bots_and_mismatched_cards() {
     };
     assert_eq!(post(REVISE_CARD, "bot"), (403, json!("not_human")));
     assert_eq!(post("card-x", "human"), (422, json!("card_id_mismatch")));
+    assert_eq!(read_card(addr)["state"], "outcome_unknown");
+}
+
+// ---- 保存の失敗（#1481） ----
+
+/// 書き込みがいつも失敗する保存先。
+#[derive(Debug)]
+struct BrokenDisk;
+
+impl CardPersistence for BrokenDisk {
+    fn load(&self, _: &WorkspaceId) -> Result<Vec<ApprovalCard>, PersistError> {
+        Ok(Vec::new())
+    }
+    fn save(&self, _: &ApprovalCard) -> Result<(), PersistError> {
+        Err(PersistError("disk-detail".to_owned()))
+    }
+}
+
+#[test]
+fn unsaved_changes_return_500_and_leave_the_card() {
+    let broken = |shared: SharedLedger| {
+        let mut ledger = shared.lock().expect("ledger lock");
+        ledger
+            .attach_persistence(Box::new(BrokenDisk), &[])
+            .expect("attach");
+        drop(ledger);
+        shared
+    };
+    let shared = broken(shared_ledger(&[REVISE_CARD]));
+    let id = REVISE_CARD.into();
+    let approve = approve_json_for(&shared, REVISE_CARD, "unsaved-approve-0001");
+    let addr = spawn_server(shared);
+    let before = read_card(addr);
+    let handoff = json!({
+        "card_id": REVISE_CARD, "from": "m-human-http", "to": "m-next",
+        "context": {
+            "decisions": [], "sent": [], "current_state": "awaiting_send_approval",
+            "remaining_work": [], "awaiting": "m-next",
+        },
+    });
+    let revise = json!({"card_id": REVISE_CARD, "card_version": 1, "body": "直した本文"});
+    let internal = (500, json!({"code": "internal"}));
+    assert_eq!(post_comments(addr, REVISE_CARD, "コメント"), internal);
+    for (path, body) in [
+        (revise_path(&id), revise.to_string()),
+        (handoffs_path(&id), handoff.to_string()),
+        (approve_path(&id), approve),
+    ] {
+        assert_eq!(post_json(addr, &path, &body, true), internal, "{path}");
+    }
+    assert_eq!(read_card(addr), before);
+
+    let addr = spawn_server(broken(ledger_with_unknown_outcome()));
+    assert_eq!(post_outcome(addr, "m-human-http", "sent"), internal);
     assert_eq!(read_card(addr)["state"], "outcome_unknown");
 }
