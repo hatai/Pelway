@@ -5147,10 +5147,13 @@ name = "pelway-http"
 version = "0.0.0"
 dependencies = [
  "pelway-contract",
+ "pelway-db",
  "pelway-llm",
  "pelway-runner",
  "serde",
  "serde_json",
+ "sqlx",
+ "tokio",
  "tracing",
  "tracing-subscriber",
 ]

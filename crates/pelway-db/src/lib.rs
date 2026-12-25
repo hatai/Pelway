@@ -33,6 +33,7 @@
 #![forbid(unsafe_code)]
 
 pub mod admin;
+pub mod chat;
 
 use pelway_contract::ids::WorkspaceId;
 use sqlx::postgres::PgPoolOptions;
@@ -50,6 +51,8 @@ pub const APP_ROLE: &str = "pelway_app";
 /// 監査する（#149）。
 pub const ADMIN_ROLE: &str = "pelway_admin";
 
+static MIGRATOR: sqlx::migrate::Migrator = sqlx::migrate!("./migrations");
+
 /// 埋め込みのマイグレーションを実行する。表の所有者（開発ではスーパーユーザー）の
 /// プールに対して呼ぶこと。
 ///
@@ -57,7 +60,7 @@ pub const ADMIN_ROLE: &str = "pelway_admin";
 ///
 /// マイグレーションの適用に失敗したとき [`sqlx::migrate::MigrateError`] を返す。
 pub async fn migrate(pool: &PgPool) -> Result<(), sqlx::migrate::MigrateError> {
-    sqlx::migrate!("./migrations").run(pool).await
+    MIGRATOR.run(pool).await
 }
 
 /// [`APP_ROLE`] で動くプールのオプション。接続ごとに `SET ROLE` するので、

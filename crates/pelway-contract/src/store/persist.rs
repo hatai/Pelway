@@ -5,7 +5,7 @@
 //! 1 つの保存先に書くサーバーは 1 プロセスだけとする（別のプロセスが書いた行は、
 //! 次に書き込みが失敗して読み直すまで見えない）。
 
-use super::{DataStore, StorageMedium, StoreError, StoredMessage, StoredWorkspace, TsMs};
+use super::{DataStore, StorageMedium, StoreError, StoredMessage, StoredWorkspace};
 use crate::ids::WorkspaceId;
 use crate::message::Channel;
 
@@ -76,20 +76,17 @@ impl DataStore {
         workspace_id: &WorkspaceId,
         channels: Vec<Channel>,
         messages: Vec<StoredMessage>,
-        now: TsMs,
     ) -> Result<(), StoreError> {
         let Some(persistence) = &self.persistence else {
             return Ok(());
         };
+        // 未登録の workspace の行は、読み直しの対象にならず見えなくなるので保存しない。
         let workspace = self
             .workspaces
             .iter()
             .find(|w| &w.workspace_id == workspace_id)
             .cloned()
-            .unwrap_or_else(|| StoredWorkspace {
-                workspace_id: workspace_id.clone(),
-                created_at: now,
-            });
+            .ok_or(StoreError::NotFound)?;
         let result = persistence.save(&SavedChat {
             workspace,
             channels,
@@ -161,6 +158,8 @@ mod tests {
         Lost,
         /// 行は確定したが、応答が失われて失敗に見える。
         CommittedButUnknown,
+        /// `load` だけが失敗し続ける。
+        Unreadable,
     }
 
     #[derive(Debug, Clone)]
@@ -180,7 +179,11 @@ mod tests {
 
     impl ChatPersistence for Fake {
         fn load(&self, _: &WorkspaceId) -> Result<Option<SavedChat>, PersistError> {
-            Ok(self.0.lock().unwrap().0.clone())
+            let state = self.0.lock().unwrap();
+            if state.1 == Fault::Unreadable {
+                return Err(PersistError("fault".to_owned()));
+            }
+            Ok(state.0.clone())
         }
         fn save(&self, chat: &SavedChat) -> Result<(), PersistError> {
             let mut state = self.0.lock().unwrap();
@@ -268,6 +271,55 @@ mod tests {
         let saved = fake.saved().messages;
         assert_eq!(saved.last(), Some(&retried));
         assert_eq!(saved, messages(&store), "二重に保存されない");
+    }
+
+    #[test]
+    fn failed_reload_is_retried_before_the_next_write() {
+        let fake = Fake::new();
+        let mut store = store_on(&fake);
+        fake.fail_with(Fault::CommittedButUnknown);
+        assert_eq!(post(&mut store, "cm-1"), Err(StoreError::Unavailable));
+        fake.fail_with(Fault::Unreadable);
+        assert_eq!(post(&mut store, "cm-1"), Err(StoreError::Unavailable));
+
+        fake.fail_with(Fault::None);
+        post(&mut store, "cm-1").expect("送り直せる");
+        assert_eq!(fake.saved().messages, messages(&store));
+    }
+
+    #[test]
+    fn failed_attach_leaves_the_store_in_memory() {
+        for fault in [Fault::Unreadable, Fault::Lost] {
+            let fake = Fake::new();
+            fake.fail_with(fault);
+            let mut store = DataStore::new_demo_seeded(1_000);
+            store
+                .attach_persistence(Box::new(fake.clone()))
+                .expect_err("保存先を使えない");
+            assert!(
+                store
+                    .registered_locations()
+                    .iter()
+                    .all(|l| l.medium == StorageMedium::Memory)
+            );
+            post(&mut store, "cm-1").expect("メモリには投稿できる");
+            assert_eq!(fake.0.lock().unwrap().0, None, "{fault:?}");
+        }
+    }
+
+    #[test]
+    fn unregistered_workspace_is_not_saved() {
+        let fake = Fake::new();
+        let mut store = store_on(&fake);
+        let before = fake.saved();
+        let added = store.add_channel(Channel {
+            workspace_id: WorkspaceId::from("ws-unregistered"),
+            channel_id: ChannelId::from("ch-x"),
+            name: "x".to_owned(),
+            members: vec![],
+        });
+        assert_eq!(added, Err(StoreError::NotFound));
+        assert_eq!(fake.saved(), before);
     }
 
     #[test]
