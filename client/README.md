@@ -76,6 +76,9 @@ lint を自動検査から呼ぶときは `bun run lint` を通さない。Bun �
 `mise run client:verify`（したがって `mise run verify`）は `bun scripts/i18n-check.ts` と `bun scripts/ui-text-check.ts` を `bun check` と試験の前に実行し、次を検査する。
 
 - ja・en 間のキー差、空の文言、プレースホルダ差、ソース上の重複キー、未使用キー
+  - 使用に数えるのは、`apps/desktop/src/renderer` と `packages/ui` の `message`・`text` の呼び出しで渡したキーと、`crates/pelway-client-ui/src/i18n.rs` の `USED_KEYS` にあるキー。後者は `client/` の画面から参照していなくても数える
+  - キーは文字列か、文字列の `const`（別名も可）で渡す。`let`・条件式・引数で渡すと、静的に解決できないため失敗する
+  - `message`・`text` は直接呼ぶか、同じファイルの `const` の別名・namespace の分割代入で使う。関数に渡す・export する・`messages` を直接引くなど、使われるキーを追えない参照は位置を示して失敗する
 - `apps/desktop/src/renderer` と `packages/ui` での JSX の文言のべた書きと、文字列で書いた `aria-label`・`alt`・`placeholder`・`title`
 
 ## 言語ごとの表示確認

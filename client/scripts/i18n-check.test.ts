@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import {
   catalogKeysReferencedInSource,
   duplicateKeysInSource,
@@ -9,6 +9,7 @@ import {
   runI18nCheck,
   validateCatalogs,
 } from "./i18n-check";
+import { rustUsedKeys } from "./rust-used-keys";
 import { sourceFilesInRoots } from "./source-ast";
 
 const usedKeys = (
@@ -122,30 +123,109 @@ test.each([
   expect(usedKeys(source)).toEqual(expected);
 });
 
+test.each([
+  ["変数への代入", `import { message } from "@pelway/i18n";\nconst read = message;\nread(locale, "real-key");\n`],
+  ["二重の別名", `import { text } from "@pelway/i18n";\nconst a = text;\nconst b = a;\nb(locale, "real-key");\n`],
+  [
+    "namespace のメソッド",
+    `import * as i18n from "@pelway/i18n";\nconst read = i18n.message;\nread(locale, "real-key");\n`,
+  ],
+  [
+    "namespace の分割代入",
+    `import * as i18n from "@pelway/i18n";\nconst { message: read, initialLocale } = i18n;\nread(initialLocale(tag), "real-key");\n`,
+  ],
+  [
+    "キーの別名",
+    `import { message } from "@pelway/i18n";\nconst baseKey = "real-key";\nconst key = baseKey;\nmessage(locale, key);\n`,
+  ],
+  [
+    "同名のプロパティ・型・仮引数",
+    `import { message } from "@pelway/i18n";\ntype Read = typeof message;\nconst view = { message: message(locale, "real-key") };\nconst f = ({ message }: { message: string }) => [message, view.message];\n`,
+  ],
+])("別名の解決: %s", (_label, source) => {
+  expect(usedKeys(source)).toEqual(["real-key"]);
+});
+
+test.each([
+  ["引数", `import { message } from "@pelway/i18n";\nrender(message);\n`],
+  ["let の別名", `import { message } from "@pelway/i18n";\nlet read = message;\n`],
+  ["条件式", `import { message, text } from "@pelway/i18n";\n(flag ? message : text)(locale, "real-key");\n`],
+  ["メソッド経由", `import { message } from "@pelway/i18n";\nmessage.call(null, locale, "real-key");\n`],
+  ["省略記法のプロパティ", `import { message } from "@pelway/i18n";\nconst api = { message };\n`],
+  ["namespace の受け渡し", `import * as i18n from "@pelway/i18n";\nrender(i18n);\n`],
+  ["namespace の計算参照", `import * as i18n from "@pelway/i18n";\ni18n[name](locale, "real-key");\n`],
+  ["namespace の残余", `import * as i18n from "@pelway/i18n";\nconst { initialLocale, ...rest } = i18n;\n`],
+  ["カタログの直接参照", `import { messages } from "@pelway/i18n";\nmessages.ja["real-key"];\n`],
+  ["別名の export", `import { message } from "@pelway/i18n";\nexport const read = message;\n`],
+  ["export の指定", `import { message } from "@pelway/i18n";\nexport { message };\n`],
+  ["再 export", `\nexport { message } from "@pelway/i18n";\n`],
+  ["すべての再 export", `\nexport * from "@pelway/i18n";\n`],
+  ["動的 import", `\nconst api = import("@pelway/i18n");\n`],
+])("追えない文言 API の参照は位置を示して失敗にする: %s", (_label, source) => {
+  expect(() => usedKeys(source)).toThrow(/fixture\.tsx:2:\d+ 文言 API の参照を静的に追えません/);
+});
+
+test("循環した別名で止まらない", () => {
+  const source = `import { message } from "@pelway/i18n";\nconst a = b;\nconst b = a;\nmessage(locale, a);\n`;
+  expect(() => usedKeys(source)).toThrow("キーを静的に解決できません");
+});
+
 test("message のキーが静的に解決できない参照形は失敗にする", () => {
   const source = `import { message } from "@pelway/i18n";\nconst keys = { key: "real-key" };\nmessage(locale, keys.key);\n`;
   expect(() => usedKeys(source)).toThrow("静的に解決できません");
 });
 
-test("検証したカタログの内容を静的に読む", () => {
-  const clientDir = mkdtempSync(join(tmpdir(), "pelway-i18n-catalog-"));
-  for (const directory of [
-    "packages/i18n/src",
-    "apps/desktop/src/renderer",
-    "packages/ui",
-    "crates/pelway-client-ui/src",
-  ]) {
-    mkdirSync(join(clientDir, directory), { recursive: true });
+const JA = `export const ja = { "used-key": "使う", "slint-key": "画面" } as const;`;
+const EN = `export const en = { "used-key": "Used", "slint-key": "Screen" } as const;`;
+const RUST = `pub const USED_KEYS: &[&str] = &["used-key", "slint-key"];\n`;
+const CATALOG_FILE = "packages/i18n/src/messages.ts";
+const RUST_FILE = "crates/pelway-client-ui/src/i18n.rs";
+
+function checkFixture(options: { ja?: string; en?: string; rust?: string; link?: string } = {}) {
+  const root = mkdtempSync(join(tmpdir(), "pelway-i18n-catalog-"));
+  for (const directory of ["packages/i18n/src", "apps/desktop/src/renderer", "packages/ui", dirname(RUST_FILE)]) {
+    mkdirSync(join(root, directory), { recursive: true });
   }
-  writeFileSync(
-    join(clientDir, "packages/i18n/src/messages.ts"),
-    `export const ja = { "used-key": "使う" } as const;\nexport const en = { "used-key": "Used" } as const;\nexport const messages = { ja, en } as const;\n`,
-  );
-  writeFileSync(
-    join(clientDir, "crates/pelway-client-ui/src/i18n.rs"),
-    `pub const USED_KEYS: &[&str] = &["used-key"];\n`,
-  );
-  expect(runI18nCheck(clientDir, clientDir, () => {})).toBe(0);
+  const files = {
+    [CATALOG_FILE]: `${options.ja ?? JA}\n${options.en ?? EN}\nexport const messages = { ja, en } as const;\n`,
+    [RUST_FILE]: options.rust ?? RUST,
+  };
+  for (const [file, content] of Object.entries(files)) {
+    if (file === options.link) symlinkSync(join(root, "missing"), join(root, file));
+    else writeFileSync(join(root, file), content);
+  }
+  const lines: string[] = [];
+  return { code: runI18nCheck(root, root, (line) => lines.push(line)), lines };
+}
+
+test("検証したカタログの内容を静的に読む", () => {
+  expect(checkFixture()).toEqual({ code: 0, lines: [] });
+});
+
+test.each([
+  ["en のキーの欠落", { en: `export const en = { "slint-key": "Screen" } as const;` }, ["en に無いキー: used-key"]],
+  ["ja のキーの欠落", { ja: `export const ja = { "slint-key": "画面" } as const;` }, ["ja に無いキー: used-key"]],
+  [
+    "重複したキー",
+    { en: `export const en = { "used-key": "Used", "used-key": "Used", "slint-key": "Screen" } as const;` },
+    ["重複したキー: used-key"],
+  ],
+  [
+    "コメントにしか残らない USED_KEYS のキー",
+    {
+      rust: `// pub const USED_KEYS: &[&str] = &["slint-key"];\n/* 入れ子 /* "slint-key" */ USED_KEYS ]; */\npub const USED_KEYS: &[&str] = &[\n  "used-key", // ]; "slint-key"\n  // "slint-key",\n];\n`,
+    },
+    ["使われていないキー: slint-key"],
+  ],
+])("検査の入口は失敗を終了値 1 と診断で返す: %s", (_label, options, lines) => {
+  expect(checkFixture(options)).toEqual({ code: 1, lines });
+});
+
+test("USED_KEYS の宣言を Rust の字句として読み、読めない形は失敗にする", () => {
+  const prefix = `const NOTE: &str = "pub const USED_KEYS = [\\"x\\"];";\nconst RAW: &str = r#"" // "#;\nconst QUOTE: char = '"';\nfn f<'a>(v: &'a str) {}\n`;
+  expect(rustUsedKeys(`${prefix}${RUST}`)).toEqual(["used-key", "slint-key"]);
+  expect(() => rustUsedKeys(`// ${RUST}`)).toThrow("USED_KEYS");
+  expect(() => rustUsedKeys(`pub const USED_KEYS: &[&str] = &[KEY, "used-key"];\n`)).toThrow("USED_KEYS");
 });
 
 test("走査では dist と node_modules を外し、通常の TypeScript ソースだけを返す", () => {
@@ -170,11 +250,6 @@ test("走査ルートとファイルの symlink を拒否する", () => {
   expect(() => sourceFilesInRoots([`${realRoot}-link`])).toThrow("symlink");
 });
 
-test("カタログ入口では境界検査が読み込みに先行する", () => {
-  const clientDir = mkdtempSync(join(tmpdir(), "pelway-i18n-client-"));
-  const outsideDir = mkdtempSync(join(tmpdir(), "pelway-i18n-outside-"));
-  mkdirSync(join(clientDir, "packages/i18n/src"), { recursive: true });
-  writeFileSync(join(outsideDir, "messages.ts"), "throw new Error('loaded');\n");
-  symlinkSync(join(outsideDir, "messages.ts"), join(clientDir, "packages/i18n/src/messages.ts"));
-  expect(() => runI18nCheck(clientDir, clientDir, () => {})).toThrow("symlink");
+test.each([CATALOG_FILE, RUST_FILE])("入口では境界検査が読み込みに先行する: %s", (link) => {
+  expect(() => checkFixture({ link })).toThrow("symlink");
 });

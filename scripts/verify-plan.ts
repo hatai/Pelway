@@ -37,6 +37,8 @@ const KNOWN_ROOT_FILES = new Set([
   "opencode.json", "opencode.jsonc", ".gitignore", ".gitattributes",
 ]);
 const KNOWN_PREFIXES = ["docs/", ".agents/", ".claude/", "evals/", "assets/", ".trunk/", ".devin/", ".opencode/", ".pelway-review/"];
+/** client:verify が読む client/ の外の Slint 側の入力（`client/scripts/i18n-check.ts` と `client/packages/i18n/src/slint-migration.test.ts`）。 */
+const CLIENT_CATALOG_INPUTS = ["crates/pelway-client-ui/src/i18n.rs", "crates/pelway-client-ui/i18n/"];
 const DIR_RULES: [string, string[]][] = [
   ["docs/adr/", ["scripts/tests/repo-doc-invariants.test.sh", "scripts/tests/routine-safety-docs.test.sh", "scripts/tests/production-topology-docs.test.sh"]],
   ["crates/pelway-client-ui/i18n/", ["scripts/tests/repo-doc-invariants.test.sh"]],
@@ -204,7 +206,7 @@ function buildPlan(root: string, baseArg: string | null, staged: boolean, forceA
   for (const p of changed) {
     if (ALWAYS_FULL.has(p)) fullReasons.push(`共通設定・検証本体が変更された: ${p}`);
     else if (p === "Cargo.toml" || p === "Cargo.lock" || p.startsWith(".cargo/") || p.startsWith(".config/")) plan.rust_all = plan.rust_fmt = plan.deny_check = plan.contract_typegen_check = true;
-    else if (p.startsWith("crates/")) { cratePaths.push(p); plan.rust_fmt = true; if (p.endsWith("/Cargo.toml")) plan.deny_check = true; }
+    else if (p.startsWith("crates/")) { cratePaths.push(p); plan.rust_fmt = true; if (p.endsWith("/Cargo.toml")) plan.deny_check = true; if (CLIENT_CATALOG_INPUTS.some((input) => p.startsWith(input))) plan.client_verify = true; }
     else if (p.startsWith("client/")) { plan.client_verify = true; if (p.startsWith("client/packages/contracts/src/generated/")) plan.contract_typegen_check = true; }
     else if (p.startsWith("scripts/")) { plan.shellcheck = true; for (const k of SCRIPT_EXACT_FLAGS[p] ?? []) plan[k] = true; if (p.startsWith("scripts/contract-")) plan.contract_typegen_check = true; }
     else if (p.startsWith(".github/")) plan.actions_lock_check = plan.arbitre_check = true;

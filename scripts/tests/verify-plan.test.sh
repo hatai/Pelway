@@ -26,6 +26,9 @@ p_auth="crates/pelway-http""/src/auth.rs"
 p_hlib="crates/pelway-http""/src/lib.rs"
 p_clib="crates/pelway-contract""/src/lib.rs"
 p_glib="crates/pelway-gateway""/src/lib.rs"
+p_uikeys="crates/pelway-client-ui""/src/i18n.rs"
+p_uiftl="crates/pelway-client-ui""/i18n/en/main.ftl"
+p_uiother="crates/pelway-client-ui""/src/lib.rs"
 p_ipc="client/apps/desktop""/src/main/ipc.ts"
 p_alert="scripts/agent-gh""-write-alert.py"
 p_wf=".github/workflows""/verify.yml"
@@ -39,6 +42,11 @@ check_js contract_rdeps "$(plan_files --file "$p_clib")" \
   'd.mode==="targeted" && d.contract_typegen_check && d.client_verify && ["pelway-contract","pelway-client-core","pelway-client-ui","pelway-http","pelway-runner","pelway-db"].every((c)=>d.rust_crates.includes(c)) && d.script_tests.includes("scripts/tests/contract-typegen.test.sh")'
 check_js gateway_only "$(plan_files --file "$p_glib")" \
   'd.mode==="targeted" && JSON.stringify(d.rust_crates)==="[\"pelway-gateway\"]"'
+for p in "$p_uikeys" "$p_uiftl"; do
+  check_js "client_catalog_input_$p" "$(plan_files --file "$p")" \
+    'd.mode==="targeted" && d.client_verify && d.rust_fmt && d.rust_crates.includes("pelway-client-ui")'
+done
+check_js client_ui_other "$(plan_files --file "$p_uiother")" 'd.mode==="targeted" && !d.client_verify'
 check_js client_ipc "$(plan_files --file "$p_ipc")" \
   'd.mode==="targeted" && d.client_verify && !d.rust_fmt && d.rust_crates.length===0 && d.script_tests.includes("scripts/tests/repo-doc-invariants.test.sh")'
 check_js script_1hop "$(plan_files --file "$p_alert")" \

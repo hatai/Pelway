@@ -1,5 +1,6 @@
 import { join } from "node:path";
 import type { EcmaScriptModule } from "@tsrx/oxc/parser";
+import { rustUsedKeys } from "./rust-used-keys";
 import * as ast from "./source-ast";
 
 export type Catalog = Readonly<Record<string, string>>;
@@ -113,14 +114,18 @@ export function validateCatalogs(catalogs: Catalogs, options: { usedKeys: Readon
   return failures;
 }
 
-type CatalogName = "message" | "text";
-type Binding = { catalog?: CatalogName; namespace?: true; string?: string };
+const I18N_MODULE = "@pelway/i18n";
+const API_NAMES = ["message", "text", "messages"] as const;
+type Api = (typeof API_NAMES)[number] | "namespace";
+/** `alias` は const の初期化式。`member` は分割代入で取り出したプロパティ名。 */
+type Binding = { api?: Api; alias?: { expression: ast.AstNode; scope: Scope; member?: string } };
 interface Scope {
   parent: Scope | undefined;
   bindings: Map<string, Binding>;
 }
 
 const LOCAL: Binding = {};
+const apiName = (name: string | undefined): Api | undefined => API_NAMES.find((api) => api === name);
 const newScope = (parent: Scope | undefined): Scope => ({ parent, bindings: new Map() });
 const identifierName = (node: unknown): string | undefined =>
   ast.isAstNode(node) && node.type === "Identifier" && typeof node["name"] === "string" ? node["name"] : undefined;
@@ -163,16 +168,38 @@ function hoistVarBindings(root: unknown, scope: Scope): void {
   visit(root, true);
 }
 
+/** 束縛の名前を除き、分割代入の既定値と計算キーだけを返す。 */
+function patternExpressions(pattern: unknown): ast.AstNode[] {
+  if (!ast.isAstNode(pattern)) return [];
+  if (pattern.type === "RestElement") return patternExpressions(pattern["argument"]);
+  if (pattern.type === "TSParameterProperty") return patternExpressions(pattern["parameter"]);
+  if (pattern.type === "ArrayPattern") return ast.nodeChildren(pattern["elements"]).flatMap(patternExpressions);
+  if (pattern.type === "AssignmentPattern") {
+    return [...patternExpressions(pattern["left"]), ...(ast.isAstNode(pattern["right"]) ? [pattern["right"]] : [])];
+  }
+  if (pattern.type !== "ObjectPattern") return [];
+  return ast.nodeChildren(pattern["properties"]).flatMap((property) => {
+    if (property.type !== "Property") return patternExpressions(property);
+    const key = property["computed"] === true && ast.isAstNode(property["key"]) ? [property["key"]] : [];
+    return [...key, ...patternExpressions(property["value"])];
+  });
+}
+
 function bindVariableDeclaration(node: ast.AstNode, scope: Scope): void {
   if (node["kind"] === "var") return;
   for (const declaration of ast.nodeChildren(node["declarations"])) {
-    const initializer = ast.isAstNode(declaration["init"]) ? declaration["init"] : undefined;
-    const value =
-      node["kind"] === "const" && ast.isAstNode(declaration["id"]) && declaration["id"].type === "Identifier"
-        ? ast.staticStringText(initializer)
-        : undefined;
-    const binding = value === undefined ? LOCAL : { string: value };
-    for (const name of patternIdentifiers(declaration["id"])) scope.bindings.set(name, binding);
+    const id = ast.isAstNode(declaration["id"]) ? declaration["id"] : undefined;
+    const expression = ast.isAstNode(declaration["init"]) ? declaration["init"] : undefined;
+    for (const name of patternIdentifiers(id)) scope.bindings.set(name, LOCAL);
+    if (node["kind"] !== "const" || expression === undefined) continue;
+    const name = identifierName(id);
+    if (name !== undefined) scope.bindings.set(name, { alias: { expression, scope } });
+    for (const property of id?.type === "ObjectPattern" ? ast.nodeChildren(id["properties"]) : []) {
+      const local = identifierName(property["value"]);
+      const member = ast.staticKeyText(property["key"], property["computed"]);
+      if (local !== undefined && member !== undefined)
+        scope.bindings.set(local, { alias: { expression, scope, member } });
+    }
   }
 }
 
@@ -206,39 +233,65 @@ function hoistDirectBindings(container: unknown, scope: Scope): void {
 function bindImports(root: ast.AstNode, scope: Scope): void {
   const moduleInfo = root["moduleInfo"] as EcmaScriptModule | null;
   for (const entry of moduleInfo?.staticImports ?? []) {
-    if (entry.moduleRequest.value !== "@pelway/i18n") continue;
+    if (entry.moduleRequest.value !== I18N_MODULE) continue;
     for (const specifier of entry.entries) {
       if (specifier.isType) continue;
-      if (specifier.importName.kind === "NamespaceObject")
-        scope.bindings.set(specifier.localName.value, { namespace: true });
-      if (specifier.importName.name === "message" || specifier.importName.name === "text") {
-        scope.bindings.set(specifier.localName.value, { catalog: specifier.importName.name });
-      }
+      const api =
+        specifier.importName.kind === "NamespaceObject" ? "namespace" : apiName(specifier.importName.name ?? undefined);
+      if (api !== undefined) scope.bindings.set(specifier.localName.value, { api });
     }
   }
 }
 
-function catalogCallee(callee: ast.AstNode | undefined, scope: Scope): CatalogName | undefined {
-  const expression = ast.unwrapExpression(callee);
-  if (expression?.type === "Identifier") {
-    const name = identifierName(expression);
-    return name === undefined ? undefined : resolveBinding(scope, name)?.catalog;
+/** 式が指す文言 API を、const の別名と namespace のプロパティをたどって求める。 */
+function resolveApi(
+  expression: unknown,
+  scope: Scope,
+  seen: ReadonlySet<Binding> = new Set<Binding>(),
+): Api | undefined {
+  const node = ast.isAstNode(expression) ? ast.unwrapExpression(expression) : undefined;
+  if (node?.type === "MemberExpression") {
+    if (resolveApi(node["object"], scope, seen) !== "namespace") return undefined;
+    return apiName(ast.staticKeyText(node["property"], node["computed"]));
   }
-  if (expression?.type !== "MemberExpression") return undefined;
-  const object = ast.unwrapExpression(ast.isAstNode(expression["object"]) ? expression["object"] : undefined);
-  const objectName = identifierName(object);
-  const binding = objectName === undefined ? undefined : resolveBinding(scope, objectName);
-  const property = ast.staticKeyText(expression["property"], expression["computed"]);
-  if (binding?.namespace !== true) return undefined;
-  return property === "message" || property === "text" ? property : undefined;
+  const name = identifierName(node);
+  const binding = name === undefined ? undefined : resolveBinding(scope, name);
+  if (binding?.alias === undefined || seen.has(binding)) return binding?.api;
+  const { alias } = binding;
+  const base = resolveApi(alias.expression, alias.scope, new Set([...seen, binding]));
+  if (alias.member === undefined) return base;
+  return base === "namespace" ? apiName(alias.member) : undefined;
 }
 
 function staticKeyValue(expression: ast.AstNode | undefined, scope: Scope): string | undefined {
-  const direct = ast.staticStringText(expression);
-  if (direct !== undefined) return direct;
-  const unwrapped = ast.unwrapExpression(expression);
-  const name = unwrapped?.type === "Identifier" ? identifierName(unwrapped) : undefined;
-  return name === undefined ? undefined : resolveBinding(scope, name)?.string;
+  const seen = new Set<Binding>();
+  let current = { expression, scope };
+  for (;;) {
+    const direct = ast.staticStringText(current.expression);
+    if (direct !== undefined) return direct;
+    const name = identifierName(ast.unwrapExpression(current.expression));
+    const binding = name === undefined ? undefined : resolveBinding(current.scope, name);
+    if (binding?.alias === undefined || binding.alias.member !== undefined || seen.has(binding)) return undefined;
+    seen.add(binding);
+    current = binding.alias;
+  }
+}
+
+const TS_VALUE =
+  /^TS(?:(?:As|Satisfies|NonNull|Instantiation)Expression|TypeAssertion|Enum(?:Declaration|Body|Member)|Module(?:Declaration|Block)|ExportAssignment)$/;
+
+/** 値として評価される子だけを返す。型・束縛の名前・プロパティ名・ラベルは文言 API の参照ではない。 */
+function valueChildren(node: ast.AstNode): ast.AstNode[] {
+  if (node.type === "ImportDeclaration" || node["exportKind"] === "type") return [];
+  if (/^(?:Labeled|Break|Continue)Statement$/.test(node.type)) return ast.nodeChildren([node["body"]]);
+  if (node.type === "ExportSpecifier") return ast.nodeChildren([node["local"]]);
+  const names = new Set<unknown>([node["id"]]);
+  if (node["computed"] !== true) names.add(node.type === "MemberExpression" ? node["property"] : node["key"]);
+  if (node.type === "CatchClause") names.add(node["param"]);
+  if (isFunctionNode(node)) for (const param of ast.nodeChildren(node["params"])) names.add(param);
+  const isValue = (child: ast.AstNode) =>
+    !names.has(child) && (!child.type.startsWith("TS") || TS_VALUE.test(child.type));
+  return [...[...names].flatMap(patternExpressions), ...ast.childAstNodes(node).filter(isValue)];
 }
 
 export function catalogKeysReferencedInSource(
@@ -257,16 +310,70 @@ export function catalogKeysReferencedInSource(
     throw new Error(`${file}:${position.line}:${position.column} ${detail}`);
   };
 
-  const visit = (node: ast.AstNode, scope: Scope): void => {
-    if (node.type === "CallExpression") {
-      const callee = ast.isAstNode(node["callee"]) ? node["callee"] : undefined;
-      const calleeKind = catalogCallee(callee, scope);
-      if (calleeKind !== undefined) {
-        const keyNode = ast.nodeChildren(node["arguments"])[1];
-        const key = staticKeyValue(keyNode, scope);
-        if (key === undefined) fail(keyNode ?? node, "message/text のキーを静的に解決できません");
-        if (key !== undefined && catalogKeys.has(key)) used.add(key);
+  const failReference = (node: ast.AstNode): never =>
+    fail(node, "文言 API の参照を静的に追えません（直接呼ぶか、export しない const の別名で使ってください）");
+  const isTrackedAlias = (declarator: ast.AstNode, scope: Scope): boolean => {
+    const api = resolveApi(declarator["init"], scope);
+    const id = ast.isAstNode(declarator["id"]) ? declarator["id"] : undefined;
+    if (api === undefined || id?.type === "Identifier") return api !== undefined;
+    return (
+      api === "namespace" &&
+      id?.type === "ObjectPattern" &&
+      ast
+        .nodeChildren(id["properties"])
+        .every(
+          (property) =>
+            identifierName(property["value"]) !== undefined &&
+            ast.staticKeyText(property["key"], property["computed"]) !== undefined,
+        )
+    );
+  };
+  /** export した名前や module をまたぐ参照は、ほかのファイルでの使われ方を追えない。 */
+  const checkModuleReference = (node: ast.AstNode, scope: Scope): void => {
+    if (node["exportKind"] === "type") return;
+    const source = ast.isAstNode(node["source"]) ? ast.staticStringText(node["source"]) : undefined;
+    const specifiers = ast.nodeChildren(node["specifiers"]).filter((specifier) => specifier["exportKind"] !== "type");
+    const reexports =
+      node.type !== "ExportNamedDeclaration" ||
+      specifiers.some((specifier) => apiName(ast.staticKeyText(specifier["local"], false)) !== undefined);
+    if (source === I18N_MODULE && reexports) failReference(node);
+    const declaration = ast.isAstNode(node["declaration"]) ? node["declaration"] : undefined;
+    for (const declarator of ast.nodeChildren(declaration?.["declarations"])) {
+      for (const name of patternIdentifiers(declarator["id"])) {
+        if (resolveApi({ type: "Identifier", name }, scope) !== undefined) failReference(declarator);
       }
+    }
+  };
+
+  const visit = (node: ast.AstNode, scope: Scope): void => {
+    if (/^(?:ExportNamedDeclaration|ExportAllDeclaration|ImportExpression)$/.test(node.type)) {
+      checkModuleReference(node, scope);
+      if (ast.isAstNode(node["source"]) && node.type !== "ImportExpression") return;
+    }
+    if (node.type === "Identifier" || node.type === "MemberExpression") {
+      if (resolveApi(node, scope) !== undefined) failReference(node);
+      if (node.type === "MemberExpression" && resolveApi(node["object"], scope) === "namespace") {
+        if (ast.staticKeyText(node["property"], node["computed"]) === undefined) failReference(node);
+        return;
+      }
+    }
+    if (node.type === "CallExpression") {
+      const callee = resolveApi(node["callee"], scope);
+      if (callee === "message" || callee === "text") {
+        const args = ast.nodeChildren(node["arguments"]);
+        const spread = args.slice(0, 2).some((argument) => argument.type === "SpreadElement");
+        const key = spread ? undefined : staticKeyValue(args[1], scope);
+        if (key === undefined) fail(args[1] ?? node, "message/text のキーを静的に解決できません");
+        if (key !== undefined && catalogKeys.has(key)) used.add(key);
+        for (const argument of args) visit(argument, scope);
+        return;
+      }
+    }
+    if (node.type === "VariableDeclaration" && node["kind"] === "const") {
+      for (const declarator of ast.nodeChildren(node["declarations"])) {
+        if (!isTrackedAlias(declarator, scope)) visit(declarator, scope);
+      }
+      return;
     }
     if (isFunctionNode(node)) {
       const functionScope = newScope(scope);
@@ -275,7 +382,7 @@ export function catalogKeysReferencedInSource(
       for (const name of ast.nodeChildren(node["params"]).flatMap(patternIdentifiers))
         functionScope.bindings.set(name, LOCAL);
       hoistVarBindings(node["body"], functionScope);
-      for (const child of ast.childAstNodes(node)) visit(child, functionScope);
+      for (const child of valueChildren(node)) visit(child, functionScope);
       return;
     }
 
@@ -289,7 +396,7 @@ export function catalogKeysReferencedInSource(
       childScope = newScope(scope);
       for (const name of patternIdentifiers(node["param"])) childScope.bindings.set(name, LOCAL);
     }
-    for (const child of ast.childAstNodes(node)) visit(child, childScope);
+    for (const child of valueChildren(node)) visit(child, childScope);
   };
   for (const child of ast.childAstNodes(root)) visit(child, programScope);
   return used;
@@ -303,14 +410,7 @@ export function collectUsedKeys(clientDir: string, repoRoot: string, catalogKeys
       used.add(key);
   }
   const rustSource = ast.readRegularFile(join(repoRoot, "crates/pelway-client-ui/src/i18n.rs"), repoRoot);
-  const usedKeysStart = rustSource.indexOf("pub const USED_KEYS");
-  const usedKeysEnd = usedKeysStart < 0 ? -1 : rustSource.indexOf("];", usedKeysStart);
-  if (usedKeysStart < 0 || usedKeysEnd < 0)
-    throw new Error("crates/pelway-client-ui/src/i18n.rs に USED_KEYS がありません");
-  for (const match of rustSource.slice(usedKeysStart, usedKeysEnd).matchAll(/"([A-Za-z0-9-]+)"/g)) {
-    const key = match[1] ?? "";
-    if (key !== undefined && catalogKeys.has(key)) used.add(key);
-  }
+  for (const key of rustUsedKeys(rustSource)) if (catalogKeys.has(key)) used.add(key);
   return used;
 }
 
@@ -318,7 +418,7 @@ export function runI18nCheck(clientDir: string, repoRoot: string, err: (line: st
   const catalogPath = join(clientDir, "packages/i18n/src/messages.ts");
   const source = ast.readRegularFile(catalogPath, clientDir);
   const catalogs = catalogsInSource(catalogPath, source);
-  const catalogKeys = new Set(Object.keys(catalogs["ja"] ?? {}));
+  const catalogKeys = new Set(Object.values(catalogs).flatMap((catalog) => Object.keys(catalog)));
   const failures = [
     ...duplicateKeysInSource(source).map((key) => `重複したキー: ${key}`),
     ...validateCatalogs(catalogs, { usedKeys: collectUsedKeys(clientDir, repoRoot, catalogKeys) }),
