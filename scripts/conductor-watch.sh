@@ -135,8 +135,8 @@ while true; do
   iat="$(if [[ -n "${PELWAY_WATCH_NOW:-}" && -r "$PELWAY_WATCH_NOW" ]]; then cat "$PELWAY_WATCH_NOW"; else date +%s; fi)"
   if printf '%s' "$iat" > "$D/issues-at"; then PELWAY_WATCH_ISSUES_AT="$iat"; else PELWAY_WATCH_ISSUES_AT=""; fi
   export PELWAY_WATCH_THREADS_AT PELWAY_WATCH_ISSUES_AT
-  gh issue list --state all --limit "$IL" --json number,state,labels > "$D/issues.json" 2>/dev/null || rm -f "$D/issues.json"
-  gh pr list --state all --limit "$PL" --json number,state,isDraft,headRefName,headRefOid,reviewDecision,statusCheckRollup,author,isCrossRepository,closingIssuesReferences > "$D/prs.json" 2>/dev/null || rm -f "$D/prs.json"
+  gh issue list --state all --limit "$IL" --json number,state,labels,assignees > "$D/issues.json" 2>/dev/null || rm -f "$D/issues.json"
+  gh pr list --state all --limit "$PL" --json number,state,isDraft,headRefName,headRefOid,reviewDecision,statusCheckRollup,author,assignees,isCrossRepository,closingIssuesReferences > "$D/prs.json" 2>/dev/null || rm -f "$D/prs.json"
   # ラベルイベント（issues/events は PR のラベルイベントも含む）。付け外しの裏付け検査
   # （runbook の「1. 役割と触ってよい範囲」）に使う。取得に失敗したらファイルを消す
   # （python 側で取得失敗と扱い、前回の処理済み ID を保つ）。
@@ -154,6 +154,8 @@ cur = {"threads": {}, "prs": {}, "since": {} if prev is None else prev.get("sinc
        "badtitle": [] if prev is None else prev.get("badtitle", []),
        "label_seen": [] if prev is None else prev.get("label_seen", []),
        "deciders_error": False if prev is None else prev.get("deciders_error", False),
+       "login_error": False if prev is None else prev.get("login_error", False),
+       "unassigned": [] if prev is None else prev.get("unassigned", []),
        "due_warned": {} if prev is None else prev.get("due_warned", {}),
        "stall_notified": {} if prev is None else prev.get("stall_notified", {}),
        "decision_warned": {} if prev is None else prev.get("decision_warned", {}),
@@ -304,6 +306,16 @@ def run_gh(*args, stdin=None):  # gh の標準出力。失敗（終了コード�
 def gh_json(*args):
     try: return json.loads(run_gh(*args))
     except Exception: return None
+own_login_cache = []
+def own_login():  # 見張りの gh の login（担当者の判定と、格上げのコメント・ラベルを自分が書いたかの照合に使う）。1 周に 1 回だけ読む。取得失敗は None
+    if not own_login_cache:
+        me = gh_json("api", "user")
+        own_login_cache.append((me.get("login") if isinstance(me, dict) else None) or None)
+    return own_login_cache[0]
+def logins(x):  # Issue・PR の担当者の login
+    return [a["login"] for a in (x.get("assignees") or []) if isinstance(a, dict) and isinstance(a.get("login"), str)]
+def mine(x): return own_login() is not None and logins(x) == [own_login()]  # 指揮役が扱うのは、担当者が自分 1 人だけのもの
+def others(x): return bool(logins(x)) and not mine(x)  # 自分の login を読めない巡回は、担当者のいるものをすべて含む
 # 見張りが動いていることを示す行（Issue #504）。HEARTBEAT_SECS ごとに 1 行。
 # PELWAY_WATCH_HEARTBEAT_SECS で差し替えられる（テスト用）。
 HEARTBEAT_SECS = env_secs("PELWAY_WATCH_HEARTBEAT_SECS", 600)
@@ -403,6 +415,12 @@ def fleet_external_candidate(pr):
             and (r.get("repository") or {}).get("name") == "Pelway"]
     return len(ours) == 1
 
+issue_by_num = {i.get("number"): i for i in issues or [] if isinstance(i, dict)}
+def pr_scope(pr):  # PR の担当者を見る先。元の Issue。元の Issue が無い（調査の報告など）か一覧に無いときは PR 自身
+    m = re.match(r"agent/(\d+)", pr.get("headRefName") or "")
+    refs = [int(m.group(1))] if m else [r.get("number") for r in pr.get("closingIssuesReferences") or [] if isinstance(r, dict)]
+    return issue_by_num.get(refs[0], pr) if len(refs) == 1 else pr
+
 for pr in prs:
     external = fleet_external_candidate(pr)
     if not (pr.get("headRefName") or "").startswith("agent/") and not external: continue
@@ -412,8 +430,13 @@ for pr in prs:
     if external:
         sep = "" if key.endswith("|") else ","
         key = f"{key}{sep}sha={(pr.get('headRefOid') or '')[:7]}"
-    n = str(pr["number"]); cur["prs"][n] = key
-    if prev is not None and prev["prs"].get(n) != key and (n in prev["prs"] or pr["state"] == "OPEN"):
+    n = str(pr["number"])
+    if issues is None or own_login() is None:
+        # 担当者を確かめられない巡回は、前回の値のままにして次の巡回で知らせる
+        if prev is not None and n in prev["prs"]: cur["prs"][n] = prev["prs"][n]
+        continue
+    cur["prs"][n] = key
+    if mine(pr_scope(pr)) and prev is not None and prev["prs"].get(n) != key and (n in prev["prs"] or pr["state"] == "OPEN"):
         print(f"PR #{n} {pr['headRefName']} {key}", flush=True)
 # ラベルイベントの裏付け検査。初回観測と label_seen を持たない旧状態からの更新は
 # 基準化だけ（過去のイベントを遡って報告しない）。events・comments の取得に失敗した
@@ -472,12 +495,6 @@ if levs is not None:
     cur["label_seen"] = [e.get("id") for e in levs if isinstance(e, dict) and e.get("id") in done]
 # needs-decision（指揮役への routing を伴う決定待ちの印）が最新の labeled から DECISION_SECS たっても外れない Issue を DECISION overdue で知らせ（同じ labeled_at に 1 回）、指揮役が動いていなければ needs-human に格上げする（#602）
 DECISION_SECS = 15 * 60
-own_login_cache = []
-def own_login():  # 見張りの gh の login（格上げのコメント・ラベルを自分が書いたかの照合に使う）。1 周に 1 回だけ読む。取得失敗は None
-    if not own_login_cache:
-        me = gh_json("api", "user")
-        own_login_cache.append((me.get("login") if isinstance(me, dict) else None) or None)
-    return own_login_cache[0]
 # 格上げの段の記録（Issue 番号 → labeled_at・stage・seen・reason）。どこで止まっても次の周が照合できるよう、段が変わるたびにその場で置き換える
 EP = os.path.join(d, "escalation.json")
 try: esc = {k: v for k, v in json.load(open(EP)).items() if isinstance(v, dict)}
@@ -579,7 +596,7 @@ if issues is not None:
     reason = conductor_absence() if thread_err is None else None  # 一覧の取得に失敗した周は判定しない
     for iss in issues:
         labs = {l.get("name") for l in (iss.get("labels") or []) if isinstance(l, dict)}
-        if iss.get("state") != "OPEN" or "needs-decision" not in labs: continue
+        if iss.get("state") != "OPEN" or "needs-decision" not in labs or others(iss): continue
         n = str(iss.get("number")); labeled.add(n)
         # needs-human もあれば人間待ち（DECISION も補助記録の起点も出さない）。格上げが途中の Issue だけ、前の付与の完了を照合する（書くのは指揮役がいない周だけ）
         human = "needs-human" in labs
@@ -690,7 +707,7 @@ if not isinstance(items, dict): items = {}
 # agent-team.policy.toml または agent-team.toml が無いときは SLOTS を出さない。使用数を確かめられない巡回は
 # SLOTS error <理由> だけを出す（直前の巡回の行が残ったまま使われないようにする）。
 # 出すのは、使用数または状態が前回から変わったときと HEARTBEAT の巡回。Issue を持た
-# ない調査（入口B）は数えない。数えるのは open で agent:working の付いた Issue で、
+# ない調査（入口B）は数えない。数えるのは open で agent:working の付いた Issue（担当者がほかの人だけのものを除く）で、
 # 開発者は PELWAY_WATCH_DEVELOPER（既定 hatai）、担当は agent-team.policy.toml の
 # assign_label で判定する（ラベルを持たない担当が既定）。
 # 停止の印（停止中・再開処理中・再開待ち）が付いたものは裏付けを取ってから除く
@@ -776,6 +793,7 @@ elif os.path.isfile("agent-team.policy.toml") and os.path.isfile("agent-team.tom
                     if not isinstance(iss, dict) or iss.get("state") != "OPEN": continue
                     labs = {lb.get("name") for lb in (iss.get("labels") or []) if isinstance(lb, dict)}
                     n = str(iss.get("number"))
+                    if own_login() and logins(iss) and own_login() not in logins(iss): continue  # ほかの人の環境の枠
                     if "agent:working" not in labs or (n in marks and stop_verified(n)): continue
                     who = next((name for name, lbl in label_agents if lbl in labs), default_agent)
                     if who in used: used[who] += 1
@@ -835,8 +853,22 @@ try:
 except Exception:
     pass
 json.dump(cur, open(sp, "w"))
+# 担当者（Issue #739）。指揮役が扱うのは担当者が自分 1 人だけの Issue で、ほかは下の記録に入れない。
+# 担当者のいない Issue は、扱う段階のラベルが付いたものの番号だけを、変わったときと HEARTBEAT の巡回に知らせる。
+# 自分の login を読めない巡回は、だれのものか決められないので、記録を書き換えない。
+WAIT_LABELS = {"needs-human", "needs-decision", "agent:working", "ready-for-agent"}
+if own_login() is None:
+    if not cur["login_error"] or hb: print("ASSIGNEE login-unreadable reason=gh-api-user-failed", flush=True)
+elif cur["login_error"]: print("ASSIGNEE login-recovered", flush=True)
+cur["login_error"] = own_login() is None
+if issues is not None and own_login() is not None:
+    free = sorted(i["number"] for i in issues if i.get("state") == "OPEN" and not logins(i)
+                  and WAIT_LABELS & {l.get("name") for l in (i.get("labels") or []) if isinstance(l, dict)})
+    if free and (free != cur["unassigned"] or hb): print("ASSIGNEE none " + " ".join(f"#{n}" for n in free), flush=True)
+    cur["unassigned"] = free
+json.dump(cur, open(sp, "w"))
 # 取得に成功し、かつどちらの一覧も打ち切られていない（件数が上限に達していない）ときだけ更新する。
-if issues is not None and prs_ok and len(issues) < issue_limit and len(prs) < pr_limit:
+if own_login() is not None and issues is not None and prs_ok and len(issues) < issue_limit and len(prs) < pr_limit:
     pr_of = {}
     for p in prs:
         m = re.match(r"agent/(\d+)", p.get("headRefName") or "")
@@ -908,8 +940,8 @@ if issues is not None and prs_ok and len(issues) < issue_limit and len(prs) < pr
     new_subj = {}
     for iss in issues:
         n = str(iss.get("number"))
-        # 閉じた Issue と待ち状態でない Issue は GitHub が正: 記録に残さない（残っていれば消える）
-        if iss.get("state") != "OPEN": continue
+        # 閉じた Issue と待ち状態でない Issue は GitHub が正: 記録に残さない（残っていれば消える）。担当者が自分 1 人でない Issue も同じ
+        if iss.get("state") != "OPEN" or not mine(iss): continue
         labels = {l.get("name") for l in (iss.get("labels") or []) if isinstance(l, dict)}
         pr = pr_of.get(n)
         if "needs-human" in labels or n in late_human:

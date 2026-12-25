@@ -2,6 +2,13 @@
 
 ホスト側見張り役 `scripts/conductor-watch.sh` と補助記録（`patrol-state.json` / `patrol-items.json`）の詳細仕様・故障切り分けの正本。巡回時の判断手順は [grokbot-runbook.md](../grokbot-runbook.md) を参照する。
 
+## 担当者の絞り込み
+
+見張りは、担当者が自分の login 1 人だけの Issue だけを補助記録の `subjects` に入れる。判定と `ASSIGNEE` の行の決まりは `scripts/conductor-watch.sh` と `scripts/tests/conductor-watch-assignee.test.sh` が持つ。指揮役の動き方は runbook の「割り当て・停止・再開」の「担当者の確認」。ほかと扱いが違うのは次の 2 つである。
+
+- 担当者のいない `needs-decision` は、知らせと格上げの対象に残す。だれの担当でもない決定待ちを、止まったままにしないため
+- `LABEL unbacked` は担当者で絞らない。ラベル操作の監査は、すべての Issue と PR を対象にする
+
 ## ボード読み取りスナップショット
 
 エージェント実行環境では人間名義の `gh` が使えないため、ボードの読み取りはホスト側の `conductor-watch.sh` が書き出すスナップショット JSON（既定 `~/.local/state/pelway/conductor-watch/board-snapshot.json`、`XDG_STATE_HOME` で上書き可）を `scripts/board-snapshot-read` で読む。境界の決定は [ADR 0015](../../adr/0015-board-snapshot-readonly-boundary.md)。

@@ -25,6 +25,7 @@ cat > "$ROOT/bin/gh" <<'EOF'
 # モック: issue list / pr list に $MOCK の JSON を返す。pr list の呼び出し回数を $MOCK/cycle に数える。
 # MOCK_ISSUE_FAIL / MOCK_PR_FAIL があれば、失敗（exit 9）の代わりに [] を標準出力に出してから失敗する
 # （一時的な API 失敗で空配列相当が stdout に残るケースの再現）。
+[[ "$1 $2" == "api user" ]] && { echo '{"login":"hatai"}'; exit 0; }
 if [[ "$1 $2" == "issue list" ]]; then
   [[ -n "${MOCK_ISSUE_FAIL:-}" ]] && { echo '[]'; exit 9; }
   cat "$MOCK/issues.json"; exit 0
@@ -69,7 +70,7 @@ mock_threads
 iss() {
   python3 -I - "$@" <<'EOF'
 import json, sys
-print(json.dumps({"number": int(sys.argv[1]), "state": sys.argv[2],
+print(json.dumps({"number": int(sys.argv[1]), "state": sys.argv[2], "assignees": [{"login": "hatai"}],
                   "labels": [{"name": l} for l in sys.argv[3:]]}))
 EOF
 }
@@ -252,7 +253,7 @@ OLD_UPDATED="2020-01-01T00:00:00+09:00"
 python3 -I - > "$MOCK/issues.json" <<'EOF'
 import json
 # 上限（1000 件）ちょうど。対象の Issue #11 を含む
-issues = [{"number": 11, "state": "OPEN", "labels": [{"name": "agent:working"}]}]
+issues = [{"number": 11, "state": "OPEN", "assignees": [{"login": "hatai"}], "labels": [{"name": "agent:working"}]}]
 issues += [{"number": 2000 - i, "state": "CLOSED", "labels": []} for i in range(999)]
 print(json.dumps(issues))
 EOF
@@ -333,7 +334,7 @@ print(json.dumps([
   {"number": 777, "state": "OPEN", "isDraft": False, "headRefName": "external/fix",
    "headRefOid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
    "reviewDecision": None, "statusCheckRollup": [],
-   "author": {"login": "app/external"}, "isCrossRepository": False,
+   "author": {"login": "app/external"}, "isCrossRepository": False, "assignees": [{"login": "hatai"}],
    "closingIssuesReferences": [{"number": 1233, "repository": {"owner": {"login": "hatai"}, "name": "Pelway"}}]}
 ]))
 EOF
@@ -347,7 +348,7 @@ print(json.dumps([
   {"number": 777, "state": "OPEN", "isDraft": False, "headRefName": "external/fix",
    "headRefOid": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
    "reviewDecision": None, "statusCheckRollup": [],
-   "author": {"login": "app/external"}, "isCrossRepository": False,
+   "author": {"login": "app/external"}, "isCrossRepository": False, "assignees": [{"login": "hatai"}],
    "closingIssuesReferences": [{"number": 1233, "repository": {"owner": {"login": "hatai"}, "name": "Pelway"}}]}
 ]))
 EOF
@@ -361,7 +362,7 @@ import json
 base = {"number": 778, "state": "OPEN", "isDraft": False, "headRefName": "external/fork",
         "headRefOid": "cccccccccccccccccccccccccccccccccccccccc",
         "reviewDecision": None, "statusCheckRollup": [],
-        "author": {"login": "app/external"}, "isCrossRepository": True,
+        "author": {"login": "app/external"}, "isCrossRepository": True, "assignees": [{"login": "hatai"}],
         "closingIssuesReferences": [{"number": 1233, "repository": {"owner": {"login": "hatai"}, "name": "Pelway"}}]}
 print(json.dumps([base]))
 EOF
@@ -375,7 +376,7 @@ print(json.dumps([
   {"number": 779, "state": "OPEN", "isDraft": False, "headRefName": "external/no-issue",
    "headRefOid": "dddddddddddddddddddddddddddddddddddddddd",
    "reviewDecision": None, "statusCheckRollup": [],
-   "author": {"login": "app/external"}, "isCrossRepository": False,
+   "author": {"login": "app/external"}, "isCrossRepository": False, "assignees": [{"login": "hatai"}],
    "closingIssuesReferences": []}
 ]))
 EOF
@@ -390,7 +391,7 @@ print(json.dumps([
   {"number": 780 + i, "state": "OPEN", "isDraft": False,
    "headRefName": branch, "headRefOid": sha,
    "reviewDecision": None, "statusCheckRollup": [],
-   "author": {"login": login}, "isCrossRepository": False,
+   "author": {"login": login}, "isCrossRepository": False, "assignees": [{"login": "hatai"}],
    "closingIssuesReferences": [issue]}
   for i, (branch, sha, login) in enumerate([
     ("dependabot/cargo/serde", "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee", "dependabot[bot]"),

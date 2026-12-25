@@ -60,7 +60,8 @@ def hook(what, n, i):  # この呼び出しの間に、ほかの誰かが Issue 
     exec(code, {"i": i, "ev": lambda k, l, at: {"event": k, "label": {"name": l}, "created_at": at}})
     save(); os.remove(hp)
 if a[:2] == ["issue", "list"]:
-    out([{"number": int(n), "state": i["state"].upper(), "labels": labels(i.get("list_labels", i["labels"]))}
+    out([{"number": int(n), "state": i["state"].upper(), "labels": labels(i.get("list_labels", i["labels"])),
+          "assignees": [{"login": x} for x in i.get("assignees", ["operator"])]}
          for n, i in st.items()])
 if a[:2] == ["pr", "list"]: out([])
 if a[:2] == ["api", "/repos/hatai/Pelway/issues/events?per_page=100"]: out([])

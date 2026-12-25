@@ -25,6 +25,7 @@ cat > "$ROOT/bin/gh" <<'EOF'
 #!/usr/bin/env bash
 [[ "$1 $2" == "issue list" ]] && { cat "$MOCK/issues.json"; exit 0; }
 [[ "$1 $2" == "pr list" ]] && { cat "$MOCK/prs.json"; exit 0; }
+[[ "$1 $2" == "api user" ]] && { echo '{"login":"hatai"}'; exit 0; }
 [[ "$1 $2" == "api /repos/hatai/Pelway/issues/events?per_page=100" ]] && { echo '[]'; exit 0; }
 exit 9
 EOF

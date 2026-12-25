@@ -20,7 +20,7 @@ GitHub の操作は、人もエージェントも、その環境でログイン�
 人間が通常の運用で必ず直接行うのは次の 3 つだけ。1 の `ready-for-agent` の付与と 3 は日常の判断者が行う。日常の判断者と hatai に残す判断は AGENTS.md「Hard rules」の「Agent workflow」が正本。これらとは別に、hard rule または個別の Issue が hatai の判断とする例外決定は hatai が行う。
 
 1. タスク定義: Issue Form `agent-task` で Issue を書き、`ready-for-agent` を付ける（GitHub Projects のボードの Backlog に載る）
-2. 処理の合図: ボードで、処理してよい Issue のカードを Backlog から Todo へ動かす
+2. 処理の合図: ボードで、処理してよい Issue のカードを Backlog から Todo へ動かし、作業を任せる指揮役の持ち主を担当者（assignee）に付ける
 3. 人の判断: `needs-human` が付いたときに、その PR や Issue を判断する
 
 それ以外の PR のマージに、人間の許可は要らない。`mise run verify` と `pr-size` が通り、レビューの指摘の扱いが済んだら、PR の作成者か、作成者が任せたエージェントが自分で判断して投入する（「マージキュー」参照）。
@@ -44,7 +44,7 @@ GitHub の操作は、人もエージェントも、その環境でログイン�
 ### 入口A（通常の開発）の流れ
 
 1. `ready-for-agent` の付いた Issue は、ボードの組み込みワークフロー（Auto-add、フィルタ `is:issue label:ready-for-agent`）で Backlog に載る。人間がカードを Backlog から Todo へ動かしたものが処理対象になる（Todo が処理の待ち行列を兼ねる）
-2. 指揮役は巡回で、ボードの Todo のカードを並び順に読み、`ready-for-agent` の付いたものから順に `agent:working` を付けて実装スレッドへ割り当てる（`ready-for-agent` は着手後も Issue が閉じるまで外さない。巡回の手順は runbook の「ボードと巡回」）
+2. 指揮役は巡回で、ボードの Todo のカードを並び順に読み、`ready-for-agent` が付き、担当者が自分の GitHub アカウント 1 人だけのものから順に `agent:working` を付けて実装スレッドへ割り当てる（`ready-for-agent` は着手後も Issue が閉じるまで外さない。巡回の手順は runbook の「ボードと巡回」）
 3. 実装スレッドは skill `implement-issue` に従い、ブランチ `agent/<issue番号>-<slug>` に push し、Draft PR（本文に `Closes #<issue番号>`）を作る
 4. 実装スレッドは、Draft PR では verify.yml のドラフト抑止で必須チェックが `skipping` になるため、CI の完了を待たず、ローカルの verify と pr-size を通した head で自分でレビューを委託する（`delegate_task`）。レビュー担当は指摘に分類を付けて PR のコメントに残す。担当の数は AGENTS.md「Hard rules」の「Agent workflow」に従う
 5. PR の作成者は指摘の分類を確かめて決め、「この PR で直す」ものを直して push し、2 回目のレビューを同じ担当に委託する。「別の Issue」に分けたものは 1 件の Issue にまとめる。レビューは 2 回までで、分類の基準・2 回目の範囲・2 回目の後の扱いは AGENTS.md「Hard rules」の「Agent workflow」が正本
