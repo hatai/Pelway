@@ -826,11 +826,12 @@ impl DataStore {
     /// channel を保存部に加える。
     ///
     /// # Errors
-    /// 保存先で確定できないとき [`StoreError::Unavailable`]（追加しない）。
+    /// 保存先で確定できないとき [`StoreError::Unavailable`]。保存先があるのに
+    /// workspace が未登録のとき [`StoreError::NotFound`]（どちらも追加しない）。
     pub fn add_channel(&mut self, channel: Channel) -> Result<(), StoreError> {
         self.reload_after_failure()?;
         let workspace_id = channel.workspace_id.clone();
-        self.persist(&workspace_id, vec![channel.clone()], vec![], 0)?;
+        self.persist(&workspace_id, vec![channel.clone()], vec![])?;
         self.channels.push(channel);
         Ok(())
     }
@@ -865,7 +866,8 @@ impl DataStore {
     /// [`post_message`](Self::post_message)）。
     ///
     /// # Errors
-    /// 保存先で確定できないとき [`StoreError::Unavailable`]（追加しない）。
+    /// 保存先で確定できないとき [`StoreError::Unavailable`]。保存先があるのに
+    /// workspace が未登録のとき [`StoreError::NotFound`]（どちらも追加しない）。
     pub fn add_message(
         &mut self,
         input: NewMessage,
@@ -894,7 +896,7 @@ impl DataStore {
             client_msg_id: input.client_msg_id,
             created_at: now,
         };
-        self.persist(&message.workspace_id, vec![], vec![message.clone()], now)?;
+        self.persist(&message.workspace_id, vec![], vec![message.clone()])?;
         self.next_message = number;
         self.messages.push(message.clone());
         Ok(message)
