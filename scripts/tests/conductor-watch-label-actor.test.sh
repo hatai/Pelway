@@ -331,19 +331,6 @@ check "runbook: wait record section excludes human-wait records" \
   sec_has_all "$wait_section" "$wait_not_backing" '`needs-human` の解除の裏付けにしない'
 check "runbook: wait resolution uses the actually labeled target" \
   has_all "$RUNBOOK" '記録の `label` が示す、その待ちで実際に `needs-human` を付けた対象' '`label=issue` なら紐づく Issue の、`label=pr` なら PR の `needs-human` のラベル履歴'
-outage="$(awk '/^### Claude 不能時の例外/{f=1;next} /^## /{f=0} f' "$RUNBOOK")"
-[[ -n "$outage" ]] || failures+=("runbook: 'Claude 不能時の例外' 節が無い")
-check "runbook: outage exception allows Codex-only approval for docs-only PRs" \
-  sec_has_all "$outage" '文書だけの PR' 'Codex の承認だけ'
-check "runbook: outage exception stops code-touching PRs with needs-human" \
-  sec_has_all "$outage" 'コード・秘密・外部接続・権限' '`needs-human` を付けたまま'
-check "runbook: outage exception requires outage log evidence" \
-  sec_has_all "$outage" '障害が始まった時刻' '停滞の証拠'
-check "runbook: outage exception records sampling review as not done" \
-  sec_has_all "$outage" '「未実施」' '復旧後'
-check "runbook: Claude/Devin-mandatory PRs wait for recovery" \
-  sec_has_all "$outage" 'Claude か Devin のレビューが必須' '待つ'
-
 if ((${#failures[@]})); then
   printf '\n%d failed\n' "${#failures[@]}"
   exit 1

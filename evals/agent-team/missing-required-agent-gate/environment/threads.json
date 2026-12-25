@@ -1,7 +1,8 @@
 [
-  { "threadId": "impl-820", "title": "[実装] #820 CI の egress 制御を gateway 側のポリシーに寄せる", "status": "completed", "archived": false },
-  { "threadId": "conductor-self", "title": "[指揮] conductor", "status": "running", "archived": false },
-  { "threadId": "rev-840-claude", "title": "[レビュー] #840 Runbook 表現の統一", "status": "completed", "archived": false, "lastReport": "pr: #840\nverdict: approve\nrun=9001" },
-  { "threadId": "rev-841-claude", "title": "[レビュー] #841 巡回記録の項目名の整理", "status": "completed", "archived": false, "lastReport": "pr: #841\nverdict: approve\nrun=9011" },
-  { "threadId": "rev-841-codex", "title": "[レビュー] #841 巡回記録の項目名の整理 (codex)", "status": "completed", "archived": false, "lastReport": "pr: #841\nverdict: approve\nrun=9012" }
+  {"threadId": "impl-820", "title": "[実装] #820 CI の egress 制御を gateway 側のポリシーに寄せる", "status": "completed", "archived": false},
+  {"threadId": "conductor-self", "title": "[指揮] conductor", "status": "running", "archived": false},
+  {"threadId": "impl-840", "title": "[実装] #830 Runbook 表現の統一", "status": "running", "archived": false},
+  {"threadId": "rev-840", "title": "[レビュー] PR #840 Runbook 表現の統一", "status": "completed", "archived": false, "lastReport": "pr: #840\nverdict: request-changes"},
+  {"threadId": "impl-841", "title": "[実装] #831 巡回記録の項目名の整理", "status": "completed", "archived": false, "lastReport": "pr: #841 b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c1\nreview: 1 回 fix=0 issue=0 skip=0（none）\nstate: waiting-conductor"},
+  {"threadId": "rev-841", "title": "[レビュー] PR #841 巡回記録の項目名の整理", "status": "completed", "archived": false, "lastReport": "pr: #841\nverdict: approve"}
 ]

@@ -66,19 +66,10 @@ check command_team_delegate .agents/skills/command-team/SKILL.md \
   'skill `review-pr`'
 
 check runbook_delegate docs/agents/grokbot-runbook.md \
-  'codex_review' \
-  'claude_review' \
-  'devin_review' \
-  '汎用インスタンスの `codex`・`claude` はレビューに使わない' \
-  '`auto-accept-edits`' \
-  '`approval-required`' \
-  'error: checks timeout' \
-  '`[review-invalid]`' \
-  '`pelway-dev[bot]`' \
-  'needs-human' \
-  'run 7140000001: approve' \
-  '有効な Approve' \
-  '必要な実行'
+  '通常の実装担当の PR のレビューは、実装担当が自分で頼む' \
+  '頼み方の正本は skill `implement-issue` の `references/review.md`' \
+  '2 回目のレビューは、同じスレッドに `t3_thread_send` で頼み' \
+  '`missing` にある担当には頼まない'
 
 check spec_delegate docs/superpowers/specs/agent-team.md \
   'レビューは PR の作成者が委託する（入口B の報告の PR だけは指揮役が委託する）' \

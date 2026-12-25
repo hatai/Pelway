@@ -48,7 +48,7 @@ COMMON=(
   'blocker の番号・状態・取得した時刻'
   '巡回の最初'
   '割り当てる直前'
-  'scripts/agent-gh dev api'
+  '`gh api` で読む'
   'deps-read'
   'dependencies/blocked_by'
   '--paginate'

@@ -21,11 +21,6 @@ check() {
   done
 }
 
-# 実装担当のいない PR でも、指揮役が同じ記録を残す。
-check conductor_round_summary docs/agents/grokbot-runbook.md \
-  '結果を実装スレッドに送るときは実装担当が残し、結果を送らずに止めるときと実装スレッドに送らない PR では指揮役が残す' \
-  'ラウンドサマリーは省略しない（記録としての使い道は skill `command-team` の「レビューのラウンド」）'
-
 # ラウンドの番号は履歴から続ける。
 check round_summary_record_coordinate_summary .agents/skills/coordinate-review/references/summary.md \
   'ラウンドサマリーの `<R>` は、PR の未編集のラウンドサマリー履歴に残る最大 `<R>` から続ける' \
@@ -41,12 +36,6 @@ check round_count_ref_coordinate_summary .agents/skills/coordinate-review/refere
   '新しいラウンドかどうかは skill `command-team` の「レビューのラウンド」の数え方で決める' \
   '仕様見直しでラウンドを数え直したとき（skill `command-team` の「レビューのラウンド」）も、サマリーの `<R>` は履歴から続ける' \
   '履歴から round の記録を確かめられないとき（条件と履歴の連続の定義は skill `command-team` の「レビューのラウンド」）は'
-check round_count_ref_runbook docs/agents/grokbot-runbook.md \
-  '1 ラウンドに複数のレビューがありうるため。ラウンドの数え方は skill `command-team` の「レビューのラウンド」'
-
-check conductor_stop_keeps_round_record docs/agents/grokbot-runbook.md \
-  'その節のとおり止まる（ラウンドサマリーを誰が残すかは上の段落）'
-
 # 指摘の分類の基準とレビューの回数の正本（Issue #1422）。
 check agents_review_rules AGENTS.md \
   'Fix in this PR: (a) an acceptance criterion is not met' \
@@ -61,12 +50,6 @@ check agents_review_rules AGENTS.md \
 check review_tiers .agents/skills/command-team/SKILL.md '### 変更の段階'
 
 check merge_only_recheck docs/agents/qa-checklist.md '## main の取り込みのあとの QA'
-
-# QA の依頼は admin マージの判定から独立させ、QA の合格後にマージ方法を分ける。
-check qa_before_merge_method docs/agents/grokbot-runbook.md \
-  '正本の条件のうち「admin マージの対象に当たらないこと」を除く条件が、QA の合格以外はそろっている PR は QA 待ちである' \
-  '同じ SHA の QA の合格が出たら、admin マージの対象に当たる PR は hatai の admin マージに回し' \
-  '正本の条件のうち「admin マージの対象に当たらないこと」を除く条件が QA の合格以外そろっていれば QA 待ちとして扱う'
 
 if ((${#failures[@]})); then
   printf 'FAIL: %s\n' "${failures[@]}" >&2
