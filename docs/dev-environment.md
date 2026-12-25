@@ -414,16 +414,17 @@ rm -f ~/.config/pelway-agent-notify/age.txt
 - **QA の App**: GitHub App `pelway-qa` とその鍵。QA は普通の `gh` で行う（`docs/agents/qa-checklist.md`）。
 - **実装担当の sandbox**: `scripts/agent-sandbox/` をホストに写した版。実装は普段のエージェントを T3 の worktree で動かす（同じ文書の「実装担当の権限」）。
 
-これらを用意したことがある PC では、次の設定が残っていることがある。ホームの下と `/etc` の設定なので、片付けは PC の持ち主が行う。上から順に進め、起動の設定が指しているファイルを先に消さない。
+これらを用意したことがある PC では、次の設定が残っていることがある。ホームの下と `/etc` の設定なので、片付けは PC の持ち主が行う。上から順に進める。
 
 | 順 | 残っている設定 | 片付け方 |
 |---|---|---|
 | 1 | `/etc/codex/requirements.toml` の `deny_read` | 自分が足した秘密の置き場の項目を外す。この設定は、その PC のすべての Codex のセッションに効く。`~/.config/gh` の項目が残っていると、Codex から普通の `gh` のログイン情報を読めない |
 | 2 | `~/.t3/userdata/settings.json` の `providerInstances` | `acpRegistry_devin` の `config.commandPath` が `devin-impl` を指していれば外す。`codex_review`・`claude_review`・`devin_review` は、使っているスレッドが無いことを確かめてから T3 の設定画面で消す |
-| 3 | T3 の動いているプロセス | T3 を再起動する。動いているプロセスは古い設定のまま動き続ける |
-| 4 | `~/.config/opencode/plugins/pelway-sandbox/`・`~/.local/bin/devin-impl`・`~/.config/devin-impl/` | 消す |
-| 5 | `~/.codex-review`・`~/.codex-review-home`・`~/.claude-review`・`~/.claude-review-home`・`~/.config/devin-review`・`~/.config/devin-review-root`・`~/.local/bin/devin-review` | 消す。`~/.codex-review/auth.json` と `~/.config/devin-review-root/` の中には普段の設定へのシンボリックリンクがあることがあるので、リンク先は消さない |
-| 6 | `~/.config/pelway-agent-review/`・`~/.config/pelway-agent-qa/` | 消す。中身は GitHub App の秘密鍵である |
+| 3 | `~/.config/opencode/plugins/pelway-sandbox/` | opencode のスレッドが動いていないことを確かめてから消し、続けて次の再起動まで進める。opencode は起動のときにこのプラグインを読み、コマンドを中の `sandbox-shell` に通す。読み込んだまま動いている opencode は、消した後のコマンドの起動に失敗する |
+| 4 | T3 の動いているプロセス | T3 を再起動する。動いているプロセスは古い設定のまま動き続ける |
+| 5 | `~/.local/bin/devin-impl`・`~/.config/devin-impl/` | 消す |
+| 6 | `~/.codex-review`・`~/.codex-review-home`・`~/.claude-review`・`~/.claude-review-home`・`~/.config/devin-review`・`~/.config/devin-review-root`・`~/.local/bin/devin-review` | 消す。`~/.codex-review/auth.json` と `~/.config/devin-review-root/` の中には普段の設定へのシンボリックリンクがあることがあるので、リンク先は消さない |
+| 7 | `~/.config/pelway-agent-review/`・`~/.config/pelway-agent-qa/` | 消す。中身は GitHub App の秘密鍵である |
 
 次は、まだ消さない。
 
