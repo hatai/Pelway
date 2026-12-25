@@ -186,8 +186,8 @@ pub fn compute_snapshot_hash(payload: &ActionPayload) -> String {
         );
     }
     // 件名（#1435）。「指定なし」のときは何も足さず、追加前と同じ hash を保つ。
-    // 版のブロックは長さ 0 の区切りで始まるので、件名は長さが 0 でないタグで始め、
-    // 件名にどんなバイト列が入っても版のブロックと取り違えないようにする。
+    // 版のブロックは長さ 0 の区切りで始まる。件名はタグで始めて区別し、値も長さ前置
+    // で足すので、件名にどんなバイト列が入っても版のブロックと同じ入力にならない。
     if let Some(subject) = &p.subject {
         put(&mut hasher, SUBJECT_TAG);
         put(&mut hasher, subject.as_bytes());
@@ -460,7 +460,7 @@ mod tests {
     }
 
     // #1435 の受け入れ条件: 件名に 0x00 や版の値を並べても、版のブロックと一致しない。
-    // タグを長さ 0 の区切りにした実装だと、最初の 1 組が同じバイト列になる。
+    // 長さ 0 の区切りの後に件名を長さ前置なしで足す実装だと、2 つ目の値が一致する。
     #[test]
     fn subject_bytes_cannot_imitate_the_version_block() {
         let len = |n: usize| String::from_utf8((n as u64).to_be_bytes().to_vec()).expect("ascii");
