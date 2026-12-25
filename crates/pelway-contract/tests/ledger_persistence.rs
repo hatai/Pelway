@@ -330,6 +330,25 @@ fn start_is_refused_unless_it_is_saved() {
 }
 
 #[test]
+fn simulated_send_that_only_looked_unsaved_is_never_repeated() {
+    let (fake, mut ledger) = setup();
+    let before = card(&ledger).clone();
+    let req = approval(&ledger, "a");
+    fake.fail_with(Fault::CommittedButUnknown);
+    assert_eq!(
+        ledger.approve(req.clone(), &APPROVER.into()),
+        Err(ApproveError::Unavailable)
+    );
+    assert_eq!(card(&ledger), &before, "予約を取り消す");
+
+    // 書けていたので、起動し直すと送信済みで読め、同じ承認は通らない。
+    let mut restarted = fake.restart();
+    assert_eq!(card(&restarted).state, TaskState::SentAwaitingReply);
+    assert!(restarted.approve(req, &APPROVER.into()).is_err());
+    assert_eq!(card(&restarted), &fake.saved());
+}
+
+#[test]
 fn unsaved_result_stays_visible_and_becomes_unknown_after_restart() {
     let (fake, mut ledger) = setup();
     let req = approval(&ledger, "a");

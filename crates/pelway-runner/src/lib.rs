@@ -427,9 +427,10 @@ impl Runner {
     }
 
     /// 下書きの承認カードを台帳に作る（#332）。承認者は判断待ちの決定者と同じ人。
-    /// カードの ID はタスクの ID から決まるので、1 つのタスクに 2 枚はできない。
+    /// カードの ID は依頼メッセージの ID から決まるので、1 つの依頼に 2 枚はできない。
+    /// タスクの番号は再起動で最初に戻り、保存済みのカードと重なるので使わない（#1481）。
     fn create_card(&self, task: &RunnerTask, draft: &MailDraft) -> Result<CardId, String> {
-        let card_id = CardId(format!("card-{}", task.task_id.0));
+        let card_id = CardId(format!("card-{}", task.request_message_id.as_str()));
         self.inner
             .ledger
             .lock()

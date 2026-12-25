@@ -1173,6 +1173,33 @@ fn draft_with_header_breaking_subject_falls_back_to_script() {
     assert_eq!(draft.subject, "案件B 納期のご相談");
 }
 
+/// runner を作り直しても（タスクの番号は最初に戻る）、残っているカードと重ならずに
+/// 次の依頼のカードを作れる（#1481）。
+#[test]
+fn new_runner_does_not_reuse_the_id_of_a_remaining_card() {
+    let gateway = Arc::new(SchemaGateway::default());
+    let (store, ledger, runner) = fixture(DataStore::new_demo_seeded(now()), gateway.clone());
+    let draft_card = |runner: &Runner| {
+        let (_, task_id) = mention_to_decision(&store, runner);
+        decide_to_draft(&ledger, runner, &task_id, "a");
+        let card_id = runner.task(&task_id).and_then(|t| t.card_id);
+        (task_id, card_id.expect("カードの ID が残る"))
+    };
+    let (first_task, first_card) = draft_card(&runner);
+    let restarted = Runner::new(
+        runner_config(TEST_TIMEOUT),
+        Arc::clone(&store),
+        Arc::clone(&ledger),
+        gateway,
+    );
+    let (second_task, second_card) = draft_card(&restarted);
+    assert_eq!(first_task, second_task, "タスクの番号は最初に戻る");
+    assert_ne!(first_card, second_card);
+    let ledger = ledger.lock().expect("ledger");
+    assert!(ledger.card(&first_card).is_some());
+    assert!(ledger.card(&second_card).is_some());
+}
+
 /// 承認カードを作れないときは止まり、確認を求める投稿も承認待ちへの遷移もしない（#332）。
 #[test]
 fn task_stops_when_the_approval_card_cannot_be_created() {
