@@ -83,7 +83,7 @@ configs_using() {
   pub="$(age-keygen -y "$1")" && [ -n "$pub" ] || return 1
   shift
   for f in "$@"; do [ -e "$f" ] || { echo "探す場所が無い。止める: $f" >&2; return 1; }; done
-  set -- ~/.config "$PWD/fnox.toml" "$PWD/fnox.local.toml" ${PELWAY_NOTIFY_FNOX_CONFIG:+"$PELWAY_NOTIFY_FNOX_CONFIG"} "$@"
+  set -- ~/.config "$PWD"/{fnox.toml,fnox.local.toml,.fnox.local.toml,.config/fnox.local.toml} ${PELWAY_NOTIFY_FNOX_CONFIG:+"$PELWAY_NOTIFY_FNOX_CONFIG"} "$@"
   found="$(grep -RlIsF --exclude='*.bak' "\"$pub\"" "$@" | while IFS= read -r f; do readlink -f "$f"; done | sort -u)"
   # その鍵を定義している provider の名前
   names="$(printf '%s\n' "$found" | while IFS= read -r f; do
@@ -173,7 +173,7 @@ renew_age_key() {
    - 今の設定の値も通るとき: 古い webhook か App の鍵を消し、`.bak` の値が拒否になることを確かめる。
    - 今の設定の値が拒否されるとき（上の表の 401 など。`000`・429・5xx はやり直す）: 打ち間違えたまま止まっていて、使える値は `.bak` だけである。何も消さず、差し替えの手順（webhook は手順 4、App の鍵は手順 3 の登録）で新しい値を登録し直し、通ることを確かめてから、古いほうを消す。新しい値が手元に無ければ、先に発行し直す。漏れた疑いがあるときは、登録し直すのを待たずに古いほうを消してよい。
    - 古いほうをもう消していて、今の設定の値も通らないとき: 使える値は残っていない。新しい値を発行し直して登録する。
-3. 今の設定（`age.txt` を使う設定のすべて）の値を `fnox -c <設定> get <名前> >/dev/null` で読めることを確かめ、`.bak` を消す。読めない設定があるときは、`age.txt.bak` を消すとその値を失うので、消さずに値を登録し直す。
+3. `age.txt.new` か、設定の `.new` が残っていて、`age.txt.bak` があるときは、最後の差し替えの途中で止まっている。残っている `.new` を元の名前に `mv` して、差し替えを終える（`age.txt` が先、設定が後）。次に、今の設定（`age.txt` を使う設定のすべて）の値を `fnox -c <設定> get <名前> >/dev/null` で読めることを確かめ、`.bak` を消す。読めない設定があるときは、`age.txt.bak` を消すとその値を失うので、消さずに値を登録し直す。
 
 ## Grok Bot のルーティンの webhook
 
