@@ -1,8 +1,9 @@
 //! 合成データ用のメモリ内保存部（QA-GDPR-02 の仮置き。04・05・10 が使う前提の置き場）。
 //!
 //! - workspace・channel・message・明示メモリ・根拠記録・利用方針・削除/制限記録を
-//!   **メモリだけ** に持つ。ディスクには書かない（07 のログが `target/demo-logs/` に
-//!   出る既存経路以外、この crate はファイルを作らない）。
+//!   メモリに持つ。ディスクには書かない（07 のログが `target/demo-logs/` に
+//!   出る既存経路以外、この crate はファイルを作らない）。チャンネルと発言だけは、
+//!   [`DataStore::attach_persistence`] で付けた保存先にも書き通す。
 //! - 保存する記録の ID・時刻・版・epoch は **サーバーが付ける**。要求や画面から来た
 //!   値を正本にしない（12 §3.2 の `communication_basis_records` /
 //!   `communication_use_policies` の列名は論理単位で、確定 DDL ではない）。
@@ -39,6 +40,9 @@ use crate::ids::{
 };
 use crate::member::{ChannelMember, MemberKind};
 use crate::message::Channel;
+
+mod persist;
+pub use persist::{ChatPersistence, PersistError, SavedChat};
 
 /// サーバーが付けた時刻（UNIX エポックからのミリ秒）。ログの `ts_ms` と同じ単位。
 pub type TsMs = u64;
@@ -332,6 +336,8 @@ pub enum StorageMedium {
     Memory,
     /// ファイル（07 の既存ログは `target/demo-logs/` の下）。
     File,
+    /// データベース（[`DataStore::attach_persistence`] で付けた保存先）。
+    Database,
 }
 
 impl StorageLocation {
@@ -363,6 +369,12 @@ impl StorageRegistry {
     /// 保存部を登録する（同一 name の再登録も許す。単なる登録簿）。
     pub fn register(&mut self, location: StorageLocation) {
         self.entries.push(location);
+    }
+
+    fn set_medium(&mut self, name: &str, medium: StorageMedium) {
+        for entry in self.entries.iter_mut().filter(|e| e.name == name) {
+            entry.medium = medium;
+        }
     }
 
     /// 登録済みの保存先一覧。
@@ -550,6 +562,9 @@ pub enum StoreError {
     /// 同じ `client_msg_id` の再投稿だが要求の内容が違う（04 §2 の 409 相当）。
     #[error("conflicting repost for the same client_msg_id")]
     Conflict,
+    /// チャンネルと発言の保存先で確定できなかった（メモリにも反映していない）。
+    #[error("chat persistence is unavailable")]
+    Unavailable,
 }
 
 /// 合成の参照列（`*_ref`）の形式: `ref:` の後に ASCII 小文字・数字・`-`・`_` だけが
@@ -635,7 +650,8 @@ fn mention_tokens(body: &str) -> Vec<&str> {
     tokens
 }
 
-/// 合成データ用のメモリ内保存部。ディスクには書かない。
+/// 合成データ用のメモリ内保存部。チャンネルと発言は、
+/// [`attach_persistence`](Self::attach_persistence) で付けた保存先にも書き通す。
 #[derive(Debug, Default)]
 pub struct DataStore {
     workspaces: Vec<StoredWorkspace>,
@@ -650,6 +666,9 @@ pub struct DataStore {
     next_memory: u64,
     next_basis: u64,
     next_restriction: u64,
+    persistence: Option<Box<dyn ChatPersistence>>,
+    /// 前の書き込みが失敗し、保存先とメモリがずれているかもしれない。
+    reload_before_write: bool,
 }
 
 impl DataStore {
@@ -702,7 +721,7 @@ impl DataStore {
         let workspace_id = WorkspaceId::from(DEMO_WORKSPACE_ID);
         store.ensure_workspace(&workspace_id, now);
         let channel_id = ChannelId::from(DEMO_CHANNEL_ID);
-        store.add_channel(Channel {
+        let seeded = store.add_channel(Channel {
             workspace_id: workspace_id.clone(),
             channel_id: channel_id.clone(),
             name: "案件B".to_owned(),
@@ -729,6 +748,7 @@ impl DataStore {
                 },
             ],
         });
+        seeded.expect("保存先の無い保存部への追加は失敗しない");
         // 過去の会話（合成）。
         let history = [
             ("m-tanaka", "案件B、顧客から納期延長の相談が来ています"),
@@ -736,7 +756,7 @@ impl DataStore {
             ("m-yamamoto", "了解です。資料を確認しておきます"),
         ];
         for (i, (author, body)) in history.iter().enumerate() {
-            store.add_message(
+            let seeded = store.add_message(
                 NewMessage {
                     workspace_id: workspace_id.clone(),
                     channel_id: channel_id.clone(),
@@ -749,6 +769,7 @@ impl DataStore {
                 },
                 now.saturating_sub((history.len() - i) as TsMs),
             );
+            seeded.expect("保存先の無い保存部への追加は失敗しない");
         }
         // 指定された根拠の Active な記録（デモの is_purpose_enabled を満たす
         // seed 専用）。参照形式の検証は既存の作成経路を通し、status・発効だけ
@@ -803,8 +824,15 @@ impl DataStore {
     }
 
     /// channel を保存部に加える。
-    pub fn add_channel(&mut self, channel: Channel) {
+    ///
+    /// # Errors
+    /// 保存先で確定できないとき [`StoreError::Unavailable`]（追加しない）。
+    pub fn add_channel(&mut self, channel: Channel) -> Result<(), StoreError> {
+        self.reload_after_failure()?;
+        let workspace_id = channel.workspace_id.clone();
+        self.persist(&workspace_id, vec![channel.clone()], vec![], 0)?;
         self.channels.push(channel);
+        Ok(())
     }
 
     /// workspace の channel 一覧。
@@ -835,20 +863,26 @@ impl DataStore {
     /// メッセージを 1 件保存する。ID・seq・時刻はサーバー付け。
     /// 冪等の確認はしない（seed など内部の追加に使う。投稿経路は
     /// [`post_message`](Self::post_message)）。
-    pub fn add_message(&mut self, input: NewMessage, now: TsMs) -> StoredMessage {
-        self.next_message += 1;
-        let seq = u64::try_from(
-            self.messages
-                .iter()
-                .filter(|m| {
-                    m.workspace_id == input.workspace_id && m.channel_id == input.channel_id
-                })
-                .count(),
-        )
-        .unwrap_or(u64::MAX)
+    ///
+    /// # Errors
+    /// 保存先で確定できないとき [`StoreError::Unavailable`]（追加しない）。
+    pub fn add_message(
+        &mut self,
+        input: NewMessage,
+        now: TsMs,
+    ) -> Result<StoredMessage, StoreError> {
+        self.reload_after_failure()?;
+        let number = self.next_message + 1;
+        let seq = self
+            .messages
+            .iter()
+            .filter(|m| m.workspace_id == input.workspace_id && m.channel_id == input.channel_id)
+            .map(|m| m.seq)
+            .max()
+            .unwrap_or(0)
             + 1;
         let message = StoredMessage {
-            message_id: MessageId(format!("msg-{:08}", self.next_message)),
+            message_id: MessageId(format!("msg-{number:08}")),
             workspace_id: input.workspace_id,
             channel_id: input.channel_id,
             seq,
@@ -860,8 +894,10 @@ impl DataStore {
             client_msg_id: input.client_msg_id,
             created_at: now,
         };
+        self.persist(&message.workspace_id, vec![], vec![message.clone()], now)?;
+        self.next_message = number;
         self.messages.push(message.clone());
-        message
+        Ok(message)
     }
 
     /// メッセージの投稿（冪等）。`client_msg_id` を持つ投稿は
@@ -874,11 +910,13 @@ impl DataStore {
     ///
     /// # Errors
     /// 同じ `client_msg_id` で要求の内容が違うとき [`StoreError::Conflict`]。
+    /// 保存先で確定できないとき [`StoreError::Unavailable`]（記録しない）。
     pub fn post_message(
         &mut self,
         input: NewMessage,
         now: TsMs,
     ) -> Result<StoredMessage, StoreError> {
+        self.reload_after_failure()?;
         if let Some(client_msg_id) = &input.client_msg_id
             && let Some(existing) = self.messages.iter().find(|m| {
                 m.workspace_id == input.workspace_id
@@ -897,7 +935,7 @@ impl DataStore {
                 Err(StoreError::Conflict)
             };
         }
-        Ok(self.add_message(input, now))
+        self.add_message(input, now)
     }
 
     /// workspace のメッセージ一覧。
@@ -1266,13 +1304,17 @@ mod tests {
     fn basis_and_policy_serialization_avoid_message_and_memory_content() {
         let mut store = DataStore::new();
         store.ensure_workspace(&ws(), 1);
-        store.add_channel(Channel {
-            workspace_id: ws(),
-            channel_id: ChannelId::from("ch-synthetic-02"),
-            name: "合成チャンネル".to_owned(),
-            members: Vec::new(),
-        });
-        store.add_message(new_message(format!("合成本文 {CANARY_BODY}")), 10);
+        store
+            .add_channel(Channel {
+                workspace_id: ws(),
+                channel_id: ChannelId::from("ch-synthetic-02"),
+                name: "合成チャンネル".to_owned(),
+                members: Vec::new(),
+            })
+            .expect("保存できる");
+        store
+            .add_message(new_message(format!("合成本文 {CANARY_BODY}")), 10)
+            .expect("保存できる");
         store.add_explicit_memory(
             NewExplicitMemory {
                 workspace_id: ws(),

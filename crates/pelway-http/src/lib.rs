@@ -12,7 +12,7 @@
 //!   `POST|GET /v1/workspaces/{workspace_id}/communication-basis-records`、
 //!   `POST /v1/workspaces/{workspace_id}/communication-basis-records/{basis_id}/withdraw`
 //!   （撤回 = 取得と同じ1操作）、`POST|GET /v1/workspaces/{workspace_id}/communication-use-policies`。
-//!   保存は [`pelway_contract::store::DataStore`]（メモリのみ・ディスクに書かない）。
+//!   保存は [`pelway_contract::store::DataStore`]。
 //! - #88 で加えた **仮の経路** `GET /v1/workspaces/{workspace_id}/inbox?actor={member_id}`
 //!   （判断待ち一覧）。一覧用のデータは保存せず、台帳
 //!   （[`pelway_contract::ledger::ApprovalLedger`]）の承認カードを検索して
@@ -1641,7 +1641,9 @@ fn handle_create_basis_record(
         // 参照形式以外の値(本文等の複製)は保存しない。列名は応答に出さない。
         Err(StoreError::InvalidReference { .. }) => return bad_request(),
         // create で NotFound・Conflict は起こらない(網羅のための安全側)。
-        Err(StoreError::NotFound | StoreError::Conflict) => return internal_error(),
+        Err(StoreError::NotFound | StoreError::Conflict | StoreError::Unavailable) => {
+            return internal_error();
+        }
     };
     // 保存した: 仮名 ID・種別だけ。参照列（evidence_ref 等）の中身は出さない。
     logger.emit(log::Event::BasisRecordSaved {
@@ -1716,7 +1718,7 @@ fn handle_withdraw_basis_record(
             Response::error(404, &HttpError::NotFound, log::Code::NotFound)
         }
         // 撤回で Conflict は起こらない(網羅のための安全側)。
-        Err(StoreError::Conflict) => internal_error(),
+        Err(StoreError::Conflict | StoreError::Unavailable) => internal_error(),
     }
 }
 
@@ -1745,7 +1747,9 @@ fn handle_create_use_policy(
         Ok(policy) => policy,
         Err(StoreError::InvalidReference { .. }) => return bad_request(),
         // create で NotFound・Conflict は起こらない(網羅のための安全側)。
-        Err(StoreError::NotFound | StoreError::Conflict) => return internal_error(),
+        Err(StoreError::NotFound | StoreError::Conflict | StoreError::Unavailable) => {
+            return internal_error();
+        }
     };
     logger.emit(log::Event::UsePolicySaved {
         workspace: workspace_pid,
@@ -2047,10 +2051,13 @@ fn handle_post_message(
                 Response::error(409, &HttpError::Conflict, log::Code::Conflict),
                 None,
             ),
-            // post_message で NotFound・InvalidReference は起こらない（網羅のための安全側）。
-            Err(StoreError::NotFound | StoreError::InvalidReference { .. }) => {
-                (internal_error(), None)
-            }
+            // Unavailable は保存先で確定できなかった投稿。同じ client_msg_id で送り直せる。
+            // NotFound・InvalidReference は post_message では起こらない（網羅のための安全側）。
+            Err(
+                StoreError::Unavailable
+                | StoreError::NotFound
+                | StoreError::InvalidReference { .. },
+            ) => (internal_error(), None),
         }
     };
     // runner-lite（#329）: 保存が済んでロックを離してからメンションを通知する。
