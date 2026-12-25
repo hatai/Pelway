@@ -4,9 +4,9 @@ skill `implement-issue` の手順 5・10 と、止まるときで読む。「決
 
 ## 投稿する時と書きためる場所
 
-実装者メモは、元の Issue の 1 件のコメント（implementer-record コメント）として残す。投稿するのは、終わりの報告の前（手順 10）か、止まるとき（「止まる条件」の止まり方）の 1 回だけで、レビューの round ごとには投稿しない。「変更の段階」（skill `command-team`）が軽の PR では、止まらずに終わるなら投稿しない。
+実装者メモは、元の Issue の 1 件のコメント（implementer-record コメント）として残す。投稿するのは、終わりの報告の前（手順 10）か、止まるとき（「止まる条件」の止まり方）の 1 回だけで、レビューの回ごとには投稿しない。「変更の段階」（skill `command-team`）が軽の PR では、止まらずに終わるなら投稿しない。
 
-作業の途中で気づいたことは `<scratchpad>/implementer-record.md` に書きためる。1 行目は `<!-- implementer-record issue=<N> round=<R> -->` とする。`<R>` は同じ Issue の implementer-record コメントの連番で、最初は 1、停止からの再開や引き継ぎでは、Issue に残る `pelway-dev[bot]` の未編集の implementer-record コメントの最大 `<R>` の次から続ける。レビューのラウンドサマリーの `<R>` とは独立に数える。投稿後は編集せず、前のコメントは消さない。`docs/worklogs/issue-<N>.md` は新たに作らない。実装者メモは公開されるため、レビューの `out-of-scope:`（PR の範囲外の安全上の所見）は書かない。
+作業の途中で気づいたことは `<scratchpad>/implementer-record.md` に書きためる。1 行目は `<!-- implementer-record issue=<N> round=<R> -->` とする。`<R>` は同じ Issue の implementer-record コメントの連番で、最初は 1、停止からの再開や引き継ぎでは、Issue に残る未編集の implementer-record コメントの最大 `<R>` の次から続ける。レビューの回とは独立に数える。投稿後は編集せず、前のコメントは消さない。`docs/worklogs/issue-<N>.md` は新たに作らない。実装者メモは公開されるため、レビューの `out-of-scope:`（PR の範囲外の安全上の所見）は書かない。
 
 ## 形
 
@@ -35,7 +35,7 @@ skill `implement-issue` の手順 5・10 と、止まるときで読む。「決
 投稿:
 
 ```bash
-scripts/agent-gh dev issue comment <N> --body-file <scratchpad>/implementer-record.md
+gh issue comment <N> --body-file <scratchpad>/implementer-record.md
 ```
 
-投稿後は、返ったコメント URL の ID について、`pelway-dev[bot]` 名義で未編集（`created_at` と `updated_at` が同じ）であり、本文の 1 行目が `<!-- implementer-record issue=<N> round=<R> -->` であることを `scripts/agent-gh dev api repos/hatai/Pelway/issues/comments/<コメント ID> --jq '{user: .user.login, created_at, updated_at, first_line: (.body | split("\n")[0])}'` で確かめる。確かめられなければ「止まる条件」の表の implementer-record の行で止まる。
+投稿後は、返ったコメント URL の ID について、本文の 1 行目が `<!-- implementer-record issue=<N> round=<R> -->` であることを `gh api repos/hatai/Pelway/issues/comments/<コメント ID> --jq '.body | split("\n")[0]'` で確かめる。違えば正しい形で投稿し直す。投稿が通らなければ、メモの全文を最後の返答の前のメッセージに書いて続ける。

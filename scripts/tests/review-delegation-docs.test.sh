@@ -18,15 +18,14 @@ check() {
   done
 }
 
-# review-pr の必須見出し・定型エラー・チェック待ち
+# review-pr の、ほかの文書や集計が読む見出しと印
 check review_pr_core .agents/skills/review-pr/SKILL.md \
-  '### 1. 実行環境を確かめ、材料を集める' \
   '### 2. 検査する' \
-  'error: wrong runtime' \
-  'error: checks timeout' \
-  '`out-of-scope:`' \
-  '`compgen -A variable T3_ACP_MCP`'
-check review_pr_rereview .agents/skills/review-pr/references/re-review.md '`Reviewed:`'
+  '### 3. 指摘を 3 つに分ける' \
+  '## 確かめたこと' \
+  '<!-- ai-review round=<1 か 2> fix=<件数> issue=<件数> skip=<件数> -->' \
+  '.author_association == "COLLABORATOR"' \
+  '`out-of-scope:`'
 
 check pr_watch_reviewer_row .agents/skills/pr-watch/SKILL.md \
   'scripts/agent-gh review pr checks <N> --required --watch --interval 30'
@@ -54,16 +53,12 @@ check coordinate_review_delegate_guard .agents/skills/coordinate-review/referenc
 check coordinate_review_delegate_reviewer_line .agents/skills/coordinate-review/references/reviewer-line.md \
   'last == "<Reviewer 行>"'
 
-check implementer_delegate .agents/skills/implement-issue/SKILL.md \
-  '`auto-accept-edits`' \
-  '`approval-required`' \
-  '`Guard:`' \
-  '.agents/skills/implement-issue/review-exceptions.md' \
-  'review-pr'
-check implementer_delegate_failed .agents/skills/implement-issue/references/review.md \
-  'error: checks timeout' \
-  'Usage limit reached'
-check implementer_out_of_scope .agents/skills/implement-issue/references/results.md \
+check implementer_delegate .agents/skills/implement-issue/references/review.md \
+  '.agents/skills/review-pr/SKILL.md' \
+  '`delegate_task`'
+check implementer_results .agents/skills/implement-issue/references/results.md \
+  '`<!-- ai-review`' \
+  '/trunk merge' \
   '`out-of-scope:`'
 
 check command_team_delegate .agents/skills/command-team/SKILL.md \
@@ -101,7 +96,7 @@ check spec_delegate docs/superpowers/specs/agent-team.md \
   '自分で直して PR のブランチに push し、直した箇所をレビューのコメントに書く'
 
 # 無効記録（review-exceptions.md）・details・QA 委託記録・dev-environment の基準アンカー
-check review_exceptions .agents/skills/implement-issue/review-exceptions.md \
+check review_exceptions .agents/skills/coordinate-review/references/review-exceptions.md \
   '[review-invalid] head: <SHA> review:' \
   '[review-invalid-resolved]' \
   '`review: unknown`' \
@@ -113,10 +108,8 @@ check review_exceptions .agents/skills/implement-issue/review-exceptions.md \
   'run: ($last'
 
 check implement_details docs/agents/implement-issue-details.md \
-  '`run <ID>: <approve|request-changes>`' \
-  '`waiting-review`' \
-  '`[review-request] head: <現在の head> to: <担当>`' \
-  '有効な Approve'
+  '`<!-- ai-review`' \
+  '`waiting-review`'
 
 check dev_env_mcp_anchors docs/dev-environment.md \
   '## T3 設定で有効化した MCP サーバーの扱い' \

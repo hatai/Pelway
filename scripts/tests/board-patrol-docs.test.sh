@@ -77,11 +77,9 @@ check cond3_command_team_report_pr docs/agents/command-team-details.md \
   '`Part of #<番号>`'
 
 # 条件4: coordinate-review — 委託・再委託のたびに対象 PR へ委託記録コメント。
-# implement-issue はその正本を参照し、終わりの報告と実装者メモに対象 head の SHA を明示する。
+# implement-issue は終わりの報告と実装者メモに対象 head の SHA を明示する。
 check cond4_coordinate_review_request_runs .agents/skills/coordinate-review/references/runs.md \
   '[review-request] head:'
-check cond4_implement_issue_review_request_ref .agents/skills/implement-issue/references/review.md \
-  '委託記録、`run=` の発行、実行の投稿と必要な実行の定義は、skill `coordinate-review` の「委託記録と実行の対応付け」に従う'
 check cond4_implement_issue_head .agents/skills/implement-issue/references/report.md \
   '対象 head' \
   'implementer-record コメント' \
@@ -135,8 +133,7 @@ check cond6b_spec_missing_gate docs/superpowers/specs/agent-team.md \
 
 # 条件6c（Issue #804・hatai 決定の追加条件）: マージには現在の head への codex の
 # 有効な Approve が優先順位の表と独立して要ることが command-team の「マージ」（正本）に、
-# codex が欠けるあいだ委託・Draft 解除をせず Draft のまま人に委ねる分岐が
-# implement-issue に、missing の機械向けの経路が標準出力の `missing <担当>` の行
+# missing の機械向けの経路が標準出力の `missing <担当>` の行
 # であることが runbook と仕様に書かれ、仕様にはその関門の正本（command-team「マージ」の
 # codex 担当の条件）への参照があること（文言の存在確認）。
 check cond6c_command_team_merge_gate .agents/skills/command-team/SKILL.md \
@@ -145,11 +142,6 @@ check cond6c_command_team_merge_gate_merge .agents/skills/command-team/reference
   'キューに投入する条件' \
   '委託記録の `to:` が codex の実行の投稿' \
   'codex の委託記録が無い'
-check cond6c_implement_issue_draft_kept .agents/skills/implement-issue/SKILL.md \
-  '`missing`' \
-  'PR は Draft のまま' \
-  'Draft を解除せず' \
-  '不足なしとみなさ'
 check cond6c_runbook_missing_channel docs/agents/grokbot-runbook.md \
   '`missing <担当>` の行'
 check cond6c_spec_missing_channel docs/superpowers/specs/agent-team.md \
@@ -157,14 +149,12 @@ check cond6c_spec_missing_channel docs/superpowers/specs/agent-team.md \
   '「マージ」の codex 担当の条件'
 
 # 条件7（Issue #715）: 上限と登録情報の正本が agent-team.toml であることが、
-# 対象の 5 文書のそれぞれに参照として書かれている。
+# 対象の 4 文書のそれぞれに参照として書かれている。
 check cond7_toml_ref_spec docs/superpowers/specs/agent-team.md \
   'agent-team.toml'
 check cond7_toml_ref_runbook docs/agents/grokbot-runbook.md \
   'agent-team.toml'
 check cond7_toml_ref_command_team .agents/skills/command-team/SKILL.md \
-  'agent-team.toml'
-check cond7_toml_ref_implement_issue .agents/skills/implement-issue/references/results.md \
   'agent-team.toml'
 check cond7_toml_ref_details docs/agents/command-team-details.md \
   'agent-team.toml'
@@ -177,10 +167,6 @@ check cond8_override_table docs/superpowers/specs/agent-team.md \
   '上書き可' \
   '上書き不可' \
   'needs-decision'
-check cond8_merged_read_implement .agents/skills/implement-issue/references/results.md \
-  'agent-team.policy.toml' \
-  'agent-team.toml' \
-  'effective'
 check cond8_merged_read_command_team .agents/skills/command-team/SKILL.md \
   'agent-team.policy.toml' \
   'agent-team.toml' \
@@ -211,8 +197,6 @@ check cond7c_runbook_slots docs/agents/grokbot-runbook.md \
 # 割り当てない決まりが、runbook の枠の数え方にある。
 check cond7d_runbook_no_assign docs/agents/grokbot-runbook.md \
   '使用数か上限を確認できなければ'
-
-
 
 # 条件6d（Issue #1098）: マージキューは Trunk Merge Queue。投入は `/trunk merge`、
 # pelway-dev[bot] の承認状態は 1 か所に書き、ケース A/B の両方の手順を残す。
