@@ -4,7 +4,7 @@ AI 開発チームの運用で、人間（hatai）が直接行う操作を正本
 
 ## 数えた基準
 
-- 基準のコミット: `3afed98359f4d521166cd1faa9cb63b9f64a2ad2`。この文書の `パス:行番号` は、すべてこのコミットの行番号
+- 基準のコミット: `3afed98359f4d521166cd1faa9cb63b9f64a2ad2`。この文書の `パス:行番号` は、すべてこのコミットの行番号。H40〜H42 はこの数え方の外で足した行で、出どころを見出しで書く
 - 対象のファイル（12 個）: `AGENTS.md`、`docs/superpowers/specs/agent-team.md`、`docs/agents/grokbot-runbook.md`、`docs/agents/command-team-details.md`、`docs/agents/conductor-context.md`、`docs/agents/triage-labels.md`、`docs/dev-environment.md`、`.agents/skills/command-team/SKILL.md`、`.agents/skills/write-issue/SKILL.md`、`.agents/skills/implement-issue/SKILL.md`、`.agents/skills/investigate-bug/SKILL.md`、`.agents/skills/review-pr/SKILL.md`
 - 拾う行: 基準のコミットで次の `git grep` に当たる行の全部
 
@@ -86,6 +86,9 @@ comm -23 hits.txt cited.txt
 | H37 | 安全と方針を決裁する（残るリスクの受容、ネットワークの方針、ライセンスの許可、LLM を呼ぶ根拠の既定値、レビュー担当の使用停止） | `docs/superpowers/specs/agent-team.md:152`、`docs/agents/conductor-context.md:109`、`docs/dev-environment.md:270`、`docs/dev-environment.md:416`、`docs/dev-environment.md:420`、`docs/dev-environment.md:492`、`docs/dev-environment.md:499`、`docs/dev-environment.md:604`、`docs/dev-environment.md:615` | GitHub: Issue・PR のコメントで決める。決定は文書に記録される | 条件付き。条件: `#603` の必ず人間に聞く範囲（sandbox の外での実行、秘密・外部への接続）に当たらない決裁に限る（ライセンスの許可、既定値など） | リスクの受容とネットワークの方針は、秘密・外部への接続か sandbox の外での実行に当たる | 文書（決裁の記録の形を目印のコメントに揃える） |
 | H38 | 脆弱性の疑いで止まった調査に判断を出す（公開してよい範囲、証拠と修正案の置き場） | `.agents/skills/investigate-bug/SKILL.md`（「4. 根本原因を突き止める」）、`docs/agents/command-team-details.md:66`、`docs/agents/grokbot-runbook.md:285` | 部屋と GitHub: スレッドの返答の概要を読み、判断を伝える。Issue なら `needs-human` が付く | できない | `#603` の必ず人間に聞く範囲: 秘密・外部への接続に当たり、`#603` も skill `investigate-bug` の止まりを今のまま `needs-human` とする（`#603` の対象外） | 文書（変えるなら `#603` の必ず人間に聞く範囲と skill `investigate-bug` の手順 4） |
 | H39 | 代行中の指揮役が止まったときに判断する（受け入れ条件と矛盾する操作、main の fast-forward ができない） | `.agents/skills/command-team/SKILL.md:86`、`.agents/skills/command-team/SKILL.md:191` | 部屋: 代行者の報告を受けて判断する | 条件付き。条件: Grok Bot が復旧していて、代行者の報告を受けられるとき（代行は Grok Bot が動かないときの体制） | 報告先が hatai なのは、代行中は正本の指揮役が動いていないため | 文書（skill `command-team` の「手当て・引き継ぎの前の確認」と「マージ」の「代行の場合は hatai」） |
+| H40 | Grok Bot のルーティンの webhook を作り直し、通知用の fnox 設定を差し替える（行うのはルーティンの持ち主） | `docs/agents/key-rotation.md`（「Grok Bot のルーティンの webhook」） | 部屋: 自分の bot に作り直しを頼む。PC: `fnox set` で登録し、HTTP ステータスで確かめる | できない | 権限境界の 1: 秘密への接続 | なし（秘密の値を扱うため） |
+| H41 | GitHub App の秘密鍵を作り直し、古い鍵を消す（行うのは App の持ち主） | `docs/agents/key-rotation.md`（「GitHub App の秘密鍵」） | GitHub: App の設定画面。PC: `fnox set` で登録し、HTTP ステータスで確かめる | できない | 権限境界の 1: 秘密への接続 | なし（秘密の値を扱うため） |
+| H42 | リポジトリの Secret `GROKBOT_WEBHOOK_URL`・`GROKBOT_WEBHOOK_AUTH` を差し替える（行うのはリポジトリの管理者） | `docs/agents/key-rotation.md`（「リポジトリの Secret」） | PC: `gh secret set` で登録し、手動実行のテスト通知で確かめる | できない | 権限境界の 1: 秘密への接続 | なし（秘密の値を扱うため） |
 
 ## 操作ではない行
 
