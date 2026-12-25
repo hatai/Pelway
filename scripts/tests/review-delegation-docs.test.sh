@@ -97,7 +97,8 @@ check runbook_delegate docs/agents/grokbot-runbook.md \
 
 check spec_delegate docs/superpowers/specs/agent-team.md \
   'レビューは PR の作成者が委託する' \
-  '指摘とその分類を PR のコメントで残す'
+  '指摘とその分類を PR のコメントで残す' \
+  '自分で直して PR のブランチに push し、直した箇所をレビューのコメントに書く'
 
 # 無効記録（review-exceptions.md）・details・QA 委託記録・dev-environment の基準アンカー
 check review_exceptions .agents/skills/implement-issue/review-exceptions.md \

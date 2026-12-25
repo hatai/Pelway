@@ -84,7 +84,9 @@ check agents_review_rules AGENTS.md \
   'Separate Issue: none of the above' \
   'No action: no such path can be written down' \
   'a PR gets at most two' \
-  'there is no third pass'
+  'there is no third pass' \
+  'the reviewer fixes the document and pushes the fix to the PR branch' \
+  'Reviewers push documentation text only'
 
 # 変更の段階の正本と、QA を省ける条件・ラウンドの上限で止まる行（Issue #1375）。
 check review_tiers .agents/skills/command-team/SKILL.md \
