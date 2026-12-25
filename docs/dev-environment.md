@@ -82,7 +82,7 @@ mise run env-check -- collaborator       # 人間の共同開発者が始める�
 
 - `mise run verify` は `scripts/verify-plan.ts --run` が差分を判定し、変更に関係する検査だけを実行する。未分類のパス・共通設定・差分なし・ベース解決不可のときは fail-closed で `verify-lint`・`verify-test`・`verify-static` の 3 グループ全体を実行する。ローカルの verify は開発者向けの確認で、push の関門ではない（#1272。CI の verify が唯一の関門）。
 - `mise run verify -- --all`（別名 `mise run verify:all`）は差分に関係なく 3 グループ全体を実行する。`mise run verify -- --dry-run`（別名 `mise run verify:plan`）は実行する検査内容だけを表示する。`--base <ref>` で比較元、`--jobs <n>` で `script-test` の並列数を上書きできる。
-- `scripts/script-test.sh` は `--jobs <n>`（または `PELWAY_SCRIPT_TEST_JOBS`）によるローカル並列実行と、`--only <path>` / `--only-from <file>` による対象絞り込みに対応する（収集対象外が 1 件でもあれば終了コード 2 で止まる）。既定の `--jobs` は `1`（直列）で、`scripts/verify-plan.ts --run` は既定で CPU 数（最大 4）を渡す。
+- `scripts/script-test.sh` は `--jobs <n>`（または `PELWAY_SCRIPT_TEST_JOBS`）によるローカル並列実行と、`--only <path>` / `--only-from <file>` による対象絞り込みに対応する（収集対象外が 1 件でもあれば終了コード 2 で止まる）。並列のときは最後に所要時間の長いテストを 5 件まで出す。既定の `--jobs` は `1`（直列）で、`scripts/verify-plan.ts --run` は既定で CPU 数（最大 4）を渡す。
 - `mise run env-check -- <fleet|sandbox> <dev|review|qa>`（または `collaborator`）は CI に秘密が無いため `mise run verify` には含めない。
 - 修正の適用は `mise exec -- hk fix`（ワークツリー上で実行し、ステージはしない）。
 
