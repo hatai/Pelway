@@ -10,8 +10,8 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use pelway_contract::approval::{
-    ApprovalCard, ApproveRequest, Decider, SendResult, approve_path, card_path, comments_path,
-    outcome_path, revise_path,
+    ApprovalCard, ApproveRequest, Decider, OUTCOME_BASIS_MAX_CHARS, SendResult, approve_path,
+    card_path, comments_path, outcome_path, revise_path,
 };
 use pelway_contract::handoff::handoffs_path;
 use pelway_contract::ids::{IdempotencyKey, WorkspaceId};
@@ -1595,6 +1595,37 @@ fn outcome_confirmation_rejects_bots_and_mismatched_cards() {
     assert_eq!(post(REVISE_CARD, "bot"), (403, json!("not_human")));
     assert_eq!(post("card-x", "human"), (422, json!("card_id_mismatch")));
     assert_eq!(read_card(addr)["state"], "outcome_unknown");
+}
+
+#[test]
+fn outcome_confirmation_errors_have_their_status_and_code() {
+    let addr = spawn_server(ledger_with_unknown_outcome());
+    let post = |card: &str, version: u64, basis: &str| {
+        let body =
+            json!({"card_id": card, "card_version": version, "result": "sent", "basis": basis});
+        let path = outcome_path(&card.into());
+        let (status, body) = post_json_as(addr, &path, &body.to_string(), "m-human-http", true);
+        (status, body["code"].clone())
+    };
+    let before = read_card(addr);
+    let long = "あ".repeat(OUTCOME_BASIS_MAX_CHARS + 1);
+    for (card, version, basis, want) in [
+        ("card-x", 2, "x", (404, "card_not_found")),
+        (REVISE_CARD, 1, "x", (409, "version_conflict")),
+        (REVISE_CARD, 2, " \n", (422, "empty_basis")),
+        (REVISE_CARD, 2, &long, (422, "basis_too_long")),
+    ] {
+        assert_eq!(post(card, version, basis), (want.0, json!(want.1)));
+    }
+    assert_eq!(read_card(addr), before);
+
+    // 送信していないカードには、確定するものが無い。
+    let addr = spawn_server(shared_ledger(&[REVISE_CARD]));
+    let (status, body) = post_outcome(addr, "m-human-http", "sent");
+    assert_eq!(
+        (status, &body["code"]),
+        (409, &json!("not_outcome_unknown"))
+    );
 }
 
 // ---- 保存の失敗（#1481） ----

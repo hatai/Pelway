@@ -556,6 +556,13 @@ impl ApprovalLedger {
         operation_id: OperationId,
         now: TsMs,
     ) -> Result<StartedSend, ApproveError> {
+        // #103: 送信の記録にも同じ trace id。
+        let span = tracing::info_span!(
+            "start_send",
+            trace_id = %crate::trace::trace_id_for_card(&ticket.binding.card_id),
+            card = %ticket.binding.card_id,
+        );
+        let _guard = span.enter();
         let binding = &ticket.binding;
         let mut card = self
             .card(&binding.card_id)
@@ -594,6 +601,13 @@ impl ApprovalLedger {
         result: SendResult,
     ) -> Result<ApproveOutcome, ApproveError> {
         let StartedSend { key, binding } = started;
+        // #103: 送信の記録にも同じ trace id。
+        let span = tracing::info_span!(
+            "finish_send",
+            trace_id = %crate::trace::trace_id_for_card(&binding.card_id),
+            card = %binding.card_id,
+        );
+        let _guard = span.enter();
         let mut card = self
             .card(&binding.card_id)
             .cloned()
@@ -644,6 +658,13 @@ impl ApprovalLedger {
         operator_kind: MemberKind,
         now: TsMs,
     ) -> Result<ConfirmOutcomeResponse, ConfirmOutcomeError> {
+        // #103: 送信の記録にも同じ trace id。
+        let span = tracing::info_span!(
+            "confirm_outcome",
+            trace_id = %crate::trace::trace_id_for_card(&req.card_id),
+            card = %req.card_id,
+        );
+        let _guard = span.enter();
         let mut card = self
             .card(&req.card_id)
             .cloned()
@@ -2172,6 +2193,49 @@ mod tests {
             .find(|(name, _, card)| name == "save_comment" && card == "card-b")
             .expect("card-b の save_comment span");
         assert_eq!(card_b.1, expected_b);
+    }
+
+    /// 外部への送信の開始・結果・確定も、承認と同じ trace id を載せる。
+    #[test]
+    fn external_send_spans_share_the_card_trace_id() {
+        install_global_test_registry();
+        let capture = SpanCapture::default();
+        {
+            use tracing_subscriber::layer::SubscriberExt;
+            let subscriber = tracing_subscriber::registry().with(capture.clone());
+            tracing::subscriber::with_default(subscriber, || {
+                let mut ledger = ledger_with_card("card-a");
+                let req = current_req(&ledger, "card-a", "k1");
+                let ticket = reserve(&mut ledger, &req);
+                let started = ledger
+                    .start_send(ticket, "op-a".into(), 1)
+                    .expect("started");
+                let unknown = SendResult::Unknown {
+                    reason: "no_response".to_owned(),
+                };
+                let outcome = ledger.finish_send(started, unknown).expect("finished");
+                let confirm = ConfirmOutcomeRequest {
+                    card_id: "card-a".into(),
+                    card_version: outcome.card_version,
+                    result: ConfirmedResult::Sent,
+                    basis: "受信者に確かめた".to_owned(),
+                };
+                ledger
+                    .confirm_outcome(confirm, &decider(), MemberKind::Human, 2)
+                    .expect("confirmed");
+            });
+        }
+        let spans = capture.take();
+        let expected = crate::trace::trace_id_for_card(&"card-a".into()).to_string();
+        for phase in [
+            "begin_approve",
+            "start_send",
+            "finish_send",
+            "confirm_outcome",
+        ] {
+            let want = (phase.to_owned(), expected.clone(), "card-a".to_owned());
+            assert!(spans.contains(&want), "{phase} の span が {spans:?} に無い");
+        }
     }
 
     /// 送信前の中止（`abort_before_send`）も同じカードの trace id を載せる。

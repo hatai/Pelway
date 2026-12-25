@@ -8,7 +8,7 @@ use std::time::Duration;
 use pelway_mail::{ConfigError, Mail, MailClient, NotSentReason, SendOutcome, UnknownReason};
 use serde_json::{Value, json};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use tokio::net::{TcpListener, TcpStream};
+use tokio::net::{TcpListener, TcpSocket, TcpStream};
 
 const ACCOUNT: &str = "acct0synthetic";
 const OPERATION_ID: &str = "op-synthetic-0001";
@@ -198,6 +198,62 @@ async fn unreadable_success_is_unknown() {
 }
 
 #[tokio::test]
+async fn response_is_read_up_to_the_limit() {
+    const LIMIT: usize = 64 * 1024;
+    // JSON の後ろの空白は、中身を変えずに長さだけを変える。
+    let json = accepted("delivered");
+    let padded = |len: usize| json.clone() + &" ".repeat(len - json.len());
+    let at_limit = http(200, padded(LIMIT)).await;
+    assert!(
+        matches!(at_limit, SendOutcome::Accepted { .. }),
+        "{at_limit:?}"
+    );
+    assert_eq!(http(200, padded(LIMIT + 1)).await, unreadable(200));
+}
+
+/// 接続を閉じずに待つサーバーへ続けて送っても、前の接続を使い回さない。
+#[tokio::test]
+async fn each_send_opens_its_own_connection() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let client = client(listener.local_addr().unwrap(), Duration::from_secs(5));
+    // (接続の番号, 要求) の記録。
+    let requests = Arc::new(Mutex::new(Vec::new()));
+    let log = Arc::clone(&requests);
+    tokio::spawn(async move {
+        let mut connection = 0;
+        loop {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            let log = Arc::clone(&log);
+            tokio::spawn(async move {
+                let body = accepted("delivered");
+                let response = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n{body}",
+                    body.len()
+                );
+                while stream.readable().await.is_ok() {
+                    let mut probe = [0u8; 1];
+                    if !matches!(stream.peek(&mut probe).await, Ok(n) if n > 0) {
+                        return;
+                    }
+                    read_request(&mut stream).await;
+                    log.lock().unwrap().push(connection);
+                    stream.write_all(response.as_bytes()).await.unwrap();
+                }
+            });
+            connection += 1;
+        }
+    });
+    for _ in 0..2 {
+        let outcome = client.send(&mail(), OPERATION_ID).await;
+        assert!(
+            matches!(outcome, SendOutcome::Accepted { .. }),
+            "{outcome:?}"
+        );
+    }
+    assert_eq!(*requests.lock().unwrap(), [0, 1]);
+}
+
+#[tokio::test]
 async fn missing_or_contradicting_recipient_is_unknown() {
     for body in [
         delivery(&[], TO),
@@ -341,6 +397,33 @@ fn unusable_settings_are_rejected() {
     );
 }
 
+/// 接続を受け付ける枠が埋まっていて、新しい接続が確立しないサーバー。
+struct FullBacklog {
+    addr: SocketAddr,
+    _listener: TcpListener,
+    _held: Vec<TcpStream>,
+}
+
+impl FullBacklog {
+    async fn start() -> Self {
+        let socket = TcpSocket::new_v4().unwrap();
+        socket.bind("127.0.0.1:0".parse().unwrap()).unwrap();
+        let listener = socket.listen(1).unwrap();
+        let addr = listener.local_addr().unwrap();
+        let mut held = Vec::new();
+        let wait = Duration::from_millis(200);
+        while let Ok(stream) = tokio::time::timeout(wait, TcpStream::connect(addr)).await {
+            held.push(stream.unwrap());
+            assert!(held.len() < 64, "枠が埋まらない");
+        }
+        Self {
+            addr,
+            _listener: listener,
+            _held: held,
+        }
+    }
+}
+
 #[derive(Clone, Default)]
 struct Captured(Arc<Mutex<Vec<u8>>>);
 
@@ -375,6 +458,20 @@ async fn debug_and_logs_do_not_contain_secrets_or_mail() {
         let client = mock.client();
         let outcome = client.send(&mail(), OPERATION_ID).await;
         text.push_str(&format!("{client:?} {outcome:?}"));
+    }
+    // 接続の失敗は、期限切れとそれ以外を見分けられる。
+    let refused = {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        listener.local_addr().unwrap()
+    };
+    let full = FullBacklog::start().await;
+    for (addr, timed_out) in [(refused, false), (full.addr, true)] {
+        let got = client(addr, Duration::from_secs(1))
+            .send(&mail(), OPERATION_ID)
+            .await;
+        assert_eq!(got, SendOutcome::NotSent(NotSentReason::ConnectFailed));
+        let logs = String::from_utf8(captured.0.lock().unwrap().clone()).unwrap();
+        assert!(logs.contains(&format!("timed_out={timed_out}")), "{logs}");
     }
     let logs = String::from_utf8(captured.0.lock().unwrap().clone()).unwrap();
     for kind in ["accepted", "not_sent", "unknown"] {

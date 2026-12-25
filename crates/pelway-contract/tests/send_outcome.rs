@@ -4,6 +4,7 @@ use pelway_contract::approval::{
     ApprovalCard, ApproveError, ApproveRequest, ConfirmOutcomeError, ConfirmOutcomeRequest,
     ConfirmOutcomeResponse, ConfirmedResult, Decider, OUTCOME_BASIS_MAX_CHARS, SendResult,
 };
+use pelway_contract::handoff::{HandoffContext, HandoffRequest};
 use pelway_contract::ids::{IdempotencyKey, MemberId};
 use pelway_contract::ledger::{ApprovalLedger, BeginApproval, NewCard, SendTicket};
 use pelway_contract::member::MemberKind;
@@ -285,4 +286,34 @@ fn refused_confirmations_leave_the_card_unchanged() {
         Err(ConfirmOutcomeError::AlreadyConfirmed)
     );
     assert_eq!(card(&ledger), &before);
+}
+
+#[test]
+fn handing_off_an_unknown_card_moves_the_right_to_confirm() {
+    let mut ledger = ledger();
+    send(&mut ledger, "a", unknown());
+    let handoff = HandoffRequest {
+        card_id: CARD.into(),
+        from: APPROVER.into(),
+        to: "m-next".into(),
+        context: HandoffContext {
+            decisions: Vec::new(),
+            sent: Vec::new(),
+            current_state: TaskState::OutcomeUnknown,
+            remaining_work: Vec::new(),
+            awaiting: "m-next".into(),
+        },
+    };
+    ledger.hand_off(handoff, 150).expect("引き継げる");
+    let version = card(&ledger).card_version;
+    let req = || confirmation(version, ConfirmedResult::Sent);
+    assert_eq!(
+        confirm(&mut ledger, req()),
+        Err(ConfirmOutcomeError::NotDecider),
+        "前の承認者は確定できない"
+    );
+    ledger
+        .confirm_outcome(req(), &"m-next".into(), MemberKind::Human, 200)
+        .expect("新しい承認者は確定できる");
+    assert_eq!(card(&ledger).state, TaskState::SentAwaitingReply);
 }
