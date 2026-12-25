@@ -27,3 +27,7 @@
 
 - 担当: claude（claude-opus-5-6）
 - 内容: must-fix 6 件を直した。結果と検証は Issue #818 の implementer-record（round 2）に残す。
+
+## 2026-12-25（分割）
+
+- 内容: レビュー round 2 の must-fix で追加行が 848 行になり、split-plan の案 A で分けた。この PR から確認ダイアログを外し、マージ後に別の PR で出す。

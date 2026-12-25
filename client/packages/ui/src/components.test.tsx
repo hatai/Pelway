@@ -11,6 +11,10 @@ test("ボタンは props の表示と callback を持ち、button role で操作
   expect(button.getAttribute("type")).toBe("button");
   fireEvent.click(button);
   expect(onClick).toHaveBeenCalledTimes(1);
+
+  cleanup();
+  render(Button, { props: { children: "送信", variant: "danger" } });
+  expect(screen.getByRole("button", { name: "送信" }).querySelector(".pw-shape-octagon")).toBeTruthy();
 });
 
 test("テキスト入力は label と入力値を結び付け、1 行と複数行で変更を callback に返す", () => {

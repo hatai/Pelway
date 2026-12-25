@@ -1,9 +1,9 @@
-:is(.pw-button, .pw-input, .pw-list-option, .pw-dialog, .pw-badge, .pw-banner, .pw-toast) {
+:is(.pw-button, .pw-input, .pw-list-option, .pw-badge, .pw-banner, .pw-toast) {
   font: var(--pw-type-ui);
   letter-spacing: var(--pw-type-ui-letter-spacing);
 }
 
-:is(.pw-button, .pw-input, .pw-list-option, .pw-dialog):focus-visible {
+:is(.pw-button, .pw-input, .pw-list-option):focus-visible {
   outline: var(--pw-cue-focus-ring-width) solid var(--pw-focus-ring);
   outline-offset: var(--pw-cue-focus-ring-offset);
 }
@@ -66,20 +66,19 @@
   border-color: var(--pw-danger-fg);
 }
 
-:is(.pw-card, .pw-dialog) {
+.pw-card {
   border: var(--pw-border-tile);
   border-radius: var(--pw-radius-card);
   padding: var(--pw-space-tile-pad-y) var(--pw-space-tile-pad-x);
-  color: var(--pw-ink);
 }
 
-:is(.pw-card-title, .pw-dialog-title) {
+.pw-card-title {
   margin: 0;
   font: var(--pw-type-heading);
   letter-spacing: var(--pw-type-heading-letter-spacing);
 }
 
-:is(.pw-card-body, .pw-dialog-description, .pw-dialog-actions) {
+.pw-card-body {
   margin-block-start: var(--pw-space-12);
 }
 
@@ -172,23 +171,4 @@
 .pw-tone-info {
   color: var(--pw-acc);
   background: var(--pw-acc-wash);
-}
-
-.pw-dialog {
-  box-sizing: border-box;
-  inline-size: var(--pw-size-card);
-  max-inline-size: calc(100% - var(--pw-space-24) - var(--pw-space-24));
-  background: var(--pw-sheet-bg);
-  box-shadow: var(--pw-shadow-menu);
-}
-
-.pw-dialog::backdrop {
-  background: var(--pw-scrim);
-}
-
-.pw-dialog-actions {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-  gap: var(--pw-space-8);
 }
