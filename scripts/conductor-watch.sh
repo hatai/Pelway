@@ -7,14 +7,14 @@
 # 巡回のたびに、ボード Status 更新の書き込みキュー（$PELWAY_BOARD_QUEUE_DIR、既定
 # /tmp/pelway-board-queue）の *.json を処理する。キューの形式と結果の見方は
 # runbook の「ボード Status 更新キュー」。実行するのは gh project の読み取り
-# （view・field-list・item-list）と item-edit だけで、人間名義の gh が使われる
-# （エージェント環境から人間名義 gh は使えないため、ホスト側のこの常駐で処理する）。
-# 巡回のたびに（間隔の制御あり）、人間名義の gh でボードを読み、Todo の並び順と
+# （view・field-list・item-list）と item-edit だけである。
+# GitHub との通信はすべて、見張りを動かす人が普段ログインしている gh で行う。
+# 巡回のたびに（間隔の制御あり）、ボードを読み、Todo の並び順と
 # 各カードの Status などをスナップショット JSON（$PELWAY_BOARD_SNAPSHOT、既定
 # $XDG_STATE_HOME/pelway/conductor-watch/board-snapshot.json）に書き出す（runbook の「ボード読み取り
 # スナップショット」。指揮役はそれを scripts/board-snapshot-read で読む）。
 # 取得に失敗した巡回は前の書き出しを残す（消さない・空にしない）。
-# GitHub への書き込みはほかに 1 つだけ: needs-decision が 15 分決まらず指揮役が動いていない Issue に、scripts/agent-gh dev で
+# GitHub への書き込みはほかに 1 つだけ: needs-decision が 15 分決まらず指揮役が動いていない Issue に、
 # コメントを書き、needs-decision を needs-human に替える（Issue #602。runbook の「指揮役の定期巡回（スケジュール起床）」）。
 # 使い方: scripts/conductor-watch-ensure.sh で起動する（冪等の起動入口。止めるまで 30 秒ごとに見る）
 D="${XDG_STATE_HOME:-$HOME/.local/state}/pelway/conductor-watch"; mkdir -p "$D"
@@ -23,7 +23,7 @@ Q="${PELWAY_BOARD_QUEUE_DIR:-/tmp/pelway-board-queue}"; mkdir -p "$Q"
 # 既定は見張りの状態ディレクトリ。共有の /tmp とは違い、sandbox からは読み取り専用で
 # 見えるため、エージェントは書き出しを偽装できない（slots.json と同じ経路）。
 # PELWAY_BOARD_SNAPSHOT を空にすると書き出し自体を止める（テスト用。
-# 人間名義の gh を呼ばせない）。
+# 実際の gh を呼ばせない）。
 SNAP="${PELWAY_BOARD_SNAPSHOT-${XDG_STATE_HOME:-$HOME/.local/state}/pelway/conductor-watch/board-snapshot.json}"
 # 一覧の 1 回の取得上限。件数が上限に達した巡回は打ち切りの可能性があるため、
 # python 側で巡回状態を更新しない（窓外の対象を消したり誤判定したりしない）。
@@ -135,12 +135,12 @@ while true; do
   iat="$(if [[ -n "${PELWAY_WATCH_NOW:-}" && -r "$PELWAY_WATCH_NOW" ]]; then cat "$PELWAY_WATCH_NOW"; else date +%s; fi)"
   if printf '%s' "$iat" > "$D/issues-at"; then PELWAY_WATCH_ISSUES_AT="$iat"; else PELWAY_WATCH_ISSUES_AT=""; fi
   export PELWAY_WATCH_THREADS_AT PELWAY_WATCH_ISSUES_AT
-  scripts/agent-gh dev issue list --state all --limit "$IL" --json number,state,labels > "$D/issues.json" 2>/dev/null || rm -f "$D/issues.json"
-  scripts/agent-gh dev pr list --state all --limit "$PL" --json number,state,isDraft,headRefName,headRefOid,reviewDecision,statusCheckRollup,author,isCrossRepository,closingIssuesReferences > "$D/prs.json" 2>/dev/null || rm -f "$D/prs.json"
+  gh issue list --state all --limit "$IL" --json number,state,labels > "$D/issues.json" 2>/dev/null || rm -f "$D/issues.json"
+  gh pr list --state all --limit "$PL" --json number,state,isDraft,headRefName,headRefOid,reviewDecision,statusCheckRollup,author,isCrossRepository,closingIssuesReferences > "$D/prs.json" 2>/dev/null || rm -f "$D/prs.json"
   # ラベルイベント（issues/events は PR のラベルイベントも含む）。付け外しの裏付け検査
   # （runbook の「1. 役割と触ってよい範囲」）に使う。取得に失敗したらファイルを消す
   # （python 側で取得失敗と扱い、前回の処理済み ID を保つ）。
-  scripts/agent-gh dev api "/repos/hatai/Pelway/issues/events?per_page=100" > "$D/label-events.json" 2>/dev/null || rm -f "$D/label-events.json"
+  gh api "/repos/hatai/Pelway/issues/events?per_page=100" > "$D/label-events.json" 2>/dev/null || rm -f "$D/label-events.json"
   python3 -I - "$D" "$P" "$IL" "$PL" "$C" "$trc" "$T3_BIN" <<'PY'
 import json, sys, time, os, re, secrets, stat, subprocess, tomllib
 from datetime import datetime, timedelta
@@ -180,6 +180,8 @@ def daily_deciders():
 # Grok Bot も人間の名義で書くので、needs-human の解除では Grok Bot 自身の決定のコメントを裏付けに数えない（Issue #602）
 GROKBOT_DECISION_MARK = "<!-- grokbot-decision -->"
 HUMAN_WAIT_MARK = "<!-- human-wait"
+# 見張り自身の格上げのコメントも、見張りを動かす人の名義になるので裏付けに数えない
+ESCALATION_MARK = "<!-- conductor-watch-escalation -->"
 # t3 thread list の取得の判定（Issue #651）。終了コードが 0 で、標準出力が JSON の配列で、
 # 各要素がスレッドの形（後の処理が読むフィールドの型を持つ dict）のときだけ成功とし、
 # threads.json を差し替える。失敗した巡回は空の一覧として扱い、スレッドに基づく判定
@@ -292,15 +294,15 @@ def read_named(name):  # 同じディレクトリにあるほかの記録（patr
 def iso(s):
     try: return datetime.fromisoformat(str(s).replace("Z", "+00:00"))
     except Exception: return None
-def agent_gh(*args, stdin=None):  # scripts/agent-gh dev の標準出力。失敗（終了コード・例外）は None
+def run_gh(*args, stdin=None):  # gh の標準出力。失敗（終了コード・例外）は None
     io = {"input": stdin} if stdin is not None else {"stdin": subprocess.DEVNULL}
     try:
-        r = subprocess.run(["scripts/agent-gh", "dev", *args], stdout=subprocess.PIPE,
+        r = subprocess.run(["gh", *args], stdout=subprocess.PIPE,
                            stderr=subprocess.DEVNULL, text=True, timeout=60, **io)
     except Exception: return None
     return r.stdout if r.returncode == 0 else None
 def gh_json(*args):
-    try: return json.loads(agent_gh(*args))
+    try: return json.loads(run_gh(*args))
     except Exception: return None
 # 見張りが動いていることを示す行（Issue #504）。HEARTBEAT_SECS ごとに 1 行。
 # PELWAY_WATCH_HEARTBEAT_SECS で差し替えられる（テスト用）。
@@ -427,7 +429,7 @@ if levs is not None:
         print("LABEL deciders " + ("unreadable" if deciders is None else "recovered"), flush=True)
     comments_cache = {}
     def human_backed(num, t, skip_mark=None):
-        # num の Issue・PR のコメントから t の前 LABEL_BACKUP_HOURS 時間〜t の日常の判断者の未編集のコメント（指示の記録。判断待ち記録と skip_mark を除く）を探す。取得失敗は None（判定の延期）
+        # num の Issue・PR のコメントから t の前 LABEL_BACKUP_HOURS 時間〜t の日常の判断者の未編集のコメント（指示の記録。判断待ち記録・格上げのコメント・skip_mark を除く）を探す。取得失敗は None（判定の延期）
         if deciders is None: return None
         if num not in comments_cache:
             cs = gh_json("api", f"/repos/hatai/Pelway/issues/{num}/comments?per_page=100&sort=created&direction=desc")
@@ -437,7 +439,7 @@ if levs is not None:
         for c in cs:
             if (c.get("user") or {}).get("login") not in deciders: continue
             body = c.get("body") or ""
-            if (body.splitlines() or [""])[0].startswith(HUMAN_WAIT_MARK): continue
+            if (body.splitlines() or [""])[0].startswith((HUMAN_WAIT_MARK, ESCALATION_MARK)): continue
             if skip_mark and skip_mark in body: continue
             if c.get("updated_at") != c.get("created_at"): continue  # 作成後に編集されたコメントは、解除の時点の指示か確かめられない
             ct = iso(c.get("created_at"))
@@ -470,8 +472,12 @@ if levs is not None:
     cur["label_seen"] = [e.get("id") for e in levs if isinstance(e, dict) and e.get("id") in done]
 # needs-decision（指揮役への routing を伴う決定待ちの印）が最新の labeled から DECISION_SECS たっても外れない Issue を DECISION overdue で知らせ（同じ labeled_at に 1 回）、指揮役が動いていなければ needs-human に格上げする（#602）
 DECISION_SECS = 15 * 60
-ESCALATION_MARK = "<!-- conductor-watch-escalation -->"
-ESCALATION_AUTHOR = "pelway-dev[bot]"
+own_login_cache = []
+def own_login():  # 見張りの gh の login（格上げのコメント・ラベルを自分が書いたかの照合に使う）。1 周に 1 回だけ読む。取得失敗は None
+    if not own_login_cache:
+        me = gh_json("api", "user")
+        own_login_cache.append((me.get("login") if isinstance(me, dict) else None) or None)
+    return own_login_cache[0]
 # 格上げの段の記録（Issue 番号 → labeled_at・stage・seen・reason）。どこで止まっても次の周が照合できるよう、段が変わるたびにその場で置き換える
 EP = os.path.join(d, "escalation.json")
 try: esc = {k: v for k, v in json.load(open(EP)).items() if isinstance(v, dict)}
@@ -517,6 +523,8 @@ def open_labeling(evs):  # needs-decision の今の付与の時刻。最後の�
     return last.get("created_at") if last.get("event") == "labeled" and iso(last.get("created_at")) else None
 def escalate(n, lt, reason):
     # 3 段（通知 → needs-human の付与 → needs-decision の解除）は runbook の格上げの項どおり。各段は記録と書く直前の読み直し（events・Issue・events）だけで決め、読み取りに失敗した周は書かない
+    me = own_login()
+    if me is None: return  # 自分の名義が分からない間は、書いた後に照合できないので書かない
     # 宛先は日常の判断者の全員。一覧を読めなくても格上げは止めず、hatai に知らせる
     text = f" `needs-decision` が付いた時刻 {lt} から 15 分決まらず、指揮役が動いていないため `needs-human` に替えました。"
     body = f"{ESCALATION_MARK}\n" + " ".join("@" + x for x in sorted(daily_deciders() or {"hatai"})) + text
@@ -532,9 +540,9 @@ def escalate(n, lt, reason):
         if stage is None:
             cs = all_pages(f"/repos/hatai/Pelway/issues/{n}/comments?per_page=100")
             if cs is None: return
-            # 通知の重複を防ぐだけの確かめ（実装担当も同じ名義で書くので、ラベルの操作や保留の判定の根拠にはしない）
+            # 通知の重複を防ぐだけの確かめ（見張りを動かす人や実装担当も同じ名義で書くので、ラベルの操作や保留の判定の根拠にはしない）
             # 宛先は比べない（投稿の後に一覧が変わっても、同じ通知を重ねない）
-            if any((c.get("user") or {}).get("login") == ESCALATION_AUTHOR and (c.get("body") or "").startswith(f"{ESCALATION_MARK}\n@") and c["body"].endswith(text) for c in cs): stage = "commented"
+            if any((c.get("user") or {}).get("login") == me and (c.get("body") or "").startswith(f"{ESCALATION_MARK}\n@") and c["body"].endswith(text) for c in cs): stage = "commented"
         evs = events(n)
         iss = gh_json("api", f"/repos/hatai/Pelway/issues/{n}") if evs is not None else None
         if not isinstance(iss, dict): return
@@ -548,7 +556,7 @@ def escalate(n, lt, reason):
         human = "needs-human" in labs or bool(nh and nh[-1]["event"] == "labeled")
         if stage == "adding":
             new = [e for e in label_events(evs, "needs-human") if isinstance(e.get("id"), int) and e["id"] > rec.get("seen", 0)]
-            if any(e["event"] == "labeled" and (e.get("actor") or {}).get("login") == ESCALATION_AUTHOR for e in new):
+            if any(e["event"] == "labeled" and (e.get("actor") or {}).get("login") == me for e in new):
                 remember(n, lt, "added", reason=reason)
                 stage = "added"  # 自分の名義で付いた。その後に人間が外していても付け直さず、needs-decision を外す
             elif new: stage = "held"  # 試行の後にほかの誰かが付け外しした: 出どころを確かめられない
@@ -561,7 +569,7 @@ def escalate(n, lt, reason):
         if stage == "held": remember(n, lt, "held", reason=reason); print(f"DECISION held #{n} labeled_at={lt}", flush=True); return
         step, args, intent, done = steps[stage]
         if intent: remember(n, lt, intent, seen=max((e["id"] for e in evs if isinstance(e.get("id"), int)), default=0), reason=reason)
-        if agent_gh(*args, stdin=body if stage is None else None) is None: print(f"DECISION escalate-failed #{n} step={step}", flush=True); return
+        if run_gh(*args, stdin=body if stage is None else None) is None: print(f"DECISION escalate-failed #{n} step={step}", flush=True); return
         if intent: add_tried = True; continue  # 付与は終了コードでなく試行の後の付与イベントで照合する（変更なしの成功・応答の喪失と取り違えない）
         remember(n, lt, done, reason=reason)
         if done == "removed": print(f"DECISION escalated #{n} labeled_at={lt} reason={reason}", flush=True); return
@@ -952,7 +960,7 @@ if issues is not None and prs_ok and len(issues) < issue_limit and len(prs) < pr
                     cur["stall_notified"][n] = key
                 won, owner = "conductor", "conductor"
             elif st == "waiting-conductor":
-                # scripts/agent-gh を変える PR で、指揮役のレビュースレッドを待っている（Issue #622）。
+                # 指揮役のレビュースレッドを待っている（Issue #622）。
                 # 止まりではなく指揮役が動く合図なので、conductor にして STALL は出さない。
                 won, owner = "conductor", "conductor"
             elif st in ("waiting-review", "waiting-checks"):
@@ -1221,7 +1229,7 @@ for name, req in pending:
     else:
         fail(name, "item-edit", **gh_failure_detail(r))
 PY
-  # ボード読み取りスナップショット: 人間名義の gh で item-list を読み、
+  # ボード読み取りスナップショット: gh で item-list を読み、
   # 指揮役が sandbox から読める JSON を原子的に書き出す（runbook の
   # 「ボード読み取りスナップショット」）。間隔（PELWAY_BOARD_SNAPSHOT_INTERVAL 秒、
   # 既定 240）ごとに必ず取り直す。前の書き出しは読まない（置き場の取り違えへの

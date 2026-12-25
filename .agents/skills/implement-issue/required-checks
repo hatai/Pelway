@@ -13,13 +13,10 @@
 # この helper だけの規則（review-pr は扱わない）: bucket の skipping は pass、cancel は
 # fail に数え、それ以外の未知の bucket は判定できない（3）とする。
 #
-# GitHub への呼び出しはすべて scripts/agent-gh dev 経由（REQUIRED_CHECKS_GH で差し替え可能）。
+# GitHub への呼び出しは普通の gh で行う（REQUIRED_CHECKS_GH で差し替え可能）。
 set -uo pipefail
 
-# .agents/skills/implement-issue にも .claude/skills/implement-issue（symlink）にも置かれるため、
-# 実行されたパスから 3 つ上った所をリポジトリルートとする。
-ROOT="$(cd "$(dirname "$0")/../../.." && pwd)"
-GH=${REQUIRED_CHECKS_GH:-"$ROOT/scripts/agent-gh dev"}
+GH=${REQUIRED_CHECKS_GH:-gh}
 NAMES=("mise run verify" "pr-size")
 
 die() { echo "required-checks: $*" >&2; exit 3; }

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # .agents/skills/implement-issue/required-checks のテスト。
-# agent-gh をモックに置き換え、固定 JSON への応答で出力と終了コードを確かめる。
+# gh をモックに置き換え、固定 JSON への応答で出力と終了コードを確かめる。
 set -uo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -9,18 +9,16 @@ failures=()
 ROOT="$(mktemp -d)"
 trap 'rm -rf "$ROOT"' EXIT
 
-# ---- agent-gh のモック -----------------------------------------------------
-# `dev <gh の引数...>` を受け、$RC_FIXTURE のファイルから応答する。
+# ---- gh のモック -----------------------------------------------------------
+# gh の引数を受け、$RC_FIXTURE のファイルから応答する。
 #   pr checks   : checks.json（無ければ失敗）。checks.rc / checks.err で gh の終了を再現
 #   repo view   : repo-view.json（無ければ失敗）
 #   api graphql : graphql.json（無ければ失敗）
 # --jq が付いた呼び出しは、その式をモック内で jq に通してから返す（gh と同じ扱い）。
 mkdir -p "$ROOT/bin"
-cat >"$ROOT/bin/agent-gh" <<'MOCK'
+cat >"$ROOT/bin/gh" <<'MOCK'
 #!/usr/bin/env bash
 set -uo pipefail
-[ "${1:-}" = dev ] || { echo "mock: role must be dev" >&2; exit 2; }
-shift
 fix="${RC_FIXTURE:?}"
 all="$*"
 printf '%s\n' "$all" >>"$fix/.calls"
@@ -49,7 +47,7 @@ case "$all" in
 esac
 echo "mock: unhandled: $all" >&2; exit 2
 MOCK
-chmod +x "$ROOT/bin/agent-gh"
+chmod +x "$ROOT/bin/gh"
 
 # ---- テストの部品 -----------------------------------------------------------
 TREE=0123456789abcdef0123456789abcdef01234567
@@ -87,7 +85,7 @@ legacy_marker() { printf '<!-- %s tree=%s -->\nこの tree の超過を認める
 
 run() {
   local fix="$1"; shift
-  out="$(RC_FIXTURE="$fix" REQUIRED_CHECKS_GH="bash $ROOT/bin/agent-gh dev" bash "$HELPER" "$@" 2>/dev/null)"
+  out="$(RC_FIXTURE="$fix" REQUIRED_CHECKS_GH="bash $ROOT/bin/gh" bash "$HELPER" "$@" 2>/dev/null)"
   rc=$?
 }
 expect_rc() { [ "$rc" = "$2" ] || failures+=("$1: exit $rc, want $2 (out: ${out//$'\n'/ | })"); }

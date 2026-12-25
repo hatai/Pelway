@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# scripts/review-extract のテスト（Issue #985）。偽の scripts/agent-gh が返す固定の GitHub API 応答で、
+# scripts/review-extract のテスト（Issue #985）。偽の gh が返す固定の GitHub API 応答で、
 # 対象期間の PR の選択、レビュー本文からの指摘の抽出、ラウンドへの割り付け、後のラウンドの
 # 取り下げ・反論受入の判定、QA 合否、outcome（revert・fix-forward）の検出、同じ入力に対する出力のバイト一致を確かめる。
 set -uo pipefail
@@ -476,10 +476,11 @@ write("files-261.json", [{"filename": "scripts/old-input.sh", "status": "modifie
 write("files-262.json", [{"filename": "scripts/old-input.sh", "status": "modified"}])
 write("files-263.json", [{"filename": "scripts/outcome.sh", "status": "modified"}])
 PY
-cat >"$FAKE/scripts/agent-gh" <<'AGENTGH'
+mkdir -p "$FAKE/bin"
+cat >"$FAKE/bin/gh" <<'FAKEGH'
 #!/usr/bin/env bash
-printf '%s\n' "$3" >>"$FIXTURE/calls.log"
-[[ "$1 $2" == "dev api" ]] || exit 9
+printf '%s\n' "$2" >>"$FIXTURE/calls.log"
+[[ "$1" == "api" ]] || exit 9
 emit() {
   if [[ "${FIXTURE_REVERSED:-}" == 1 ]]; then
     jq 'if type == "array" then reverse elif has("workflow_runs") then .workflow_runs |= reverse else . end' "$FIXTURE/$1"
@@ -487,7 +488,7 @@ emit() {
     cat "$FIXTURE/$1"
   fi
 }
-rest="${3#repos/hatai/Pelway/}"
+rest="${2#repos/hatai/Pelway/}"
 serve_runs() {
   local normal="$1" overflow="$2" wf="$3" endpoint="$4"
   if [[ "${FIXTURE_WF404:-}" == "$wf" ]]; then
@@ -525,14 +526,14 @@ case "$rest" in
   issues/*/timeline*) n="${rest#issues/}"; emit "timeline-${n%%/*}.json" ;;
   pulls/*/files*) n="${rest#pulls/}"; emit "files-${n%%/*}.json" ;;
   contents/docs/worklogs/bugs/*) ref="${rest##*ref=}"; printf '{\"content\":\"%s\\n\"}' "$(printf 'merge-time report body %s' "$ref" | base64 -w0)" ;;
-  *) echo "unexpected endpoint: $3" >&2; exit 9 ;;
+  *) echo "unexpected endpoint: $2" >&2; exit 9 ;;
 esac
-AGENTGH
-chmod +x "$FAKE/scripts/agent-gh"
+FAKEGH
+chmod +x "$FAKE/bin/gh"
 : >"$FIXTURE/calls.log"
 run_extract_range() {
   local start="$1" end="$2" out="$3"
-  (cd "$ROOT" && env FIXTURE="$FIXTURE" FIXTURE_REVERSED="${FIXTURE_REVERSED:-}" FIXTURE_OVERFLOW="${FIXTURE_OVERFLOW:-}" FIXTURE_WF404="${FIXTURE_WF404:-}" FIXTURE_WF500="${FIXTURE_WF500:-}" python3 -I "$FAKE/scripts/review-extract" --start "$start" --end "$end") >"$out" 2>"$ROOT/stderr"
+  (cd "$ROOT" && env PATH="$FAKE/bin:$PATH" FIXTURE="$FIXTURE" FIXTURE_REVERSED="${FIXTURE_REVERSED:-}" FIXTURE_OVERFLOW="${FIXTURE_OVERFLOW:-}" FIXTURE_WF404="${FIXTURE_WF404:-}" FIXTURE_WF500="${FIXTURE_WF500:-}" python3 -I "$FAKE/scripts/review-extract" --start "$start" --end "$end") >"$out" 2>"$ROOT/stderr"
 }
 run_extract() {
   run_extract_range 2026-11-01 2026-11-30 "$1"

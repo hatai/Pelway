@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # scripts/pr-body-update のテスト（Issue #809）。偽のリポジトリ（本物の scripts/pr-body-update と偽の
-# scripts/agent-gh）で、PR 本文の決まった 2 行（「レビューと QA」の最後に検証した sha、「対象」の HEAD）
+# gh）で、PR 本文の決まった 2 行（「レビューと QA」の最後に検証した sha、「対象」の HEAD）
 # だけが PR の headRefOid と指定した sha に書き換わること、決まった行が無いときは何も書き換えずに
 # 失敗してどの行が無いかを出すこと、日本語の本文を argv でなく --input のファイルで渡すことを確かめる。
 # 印はコードの外（HTML コメント・コードブロック・インラインコード・字下げされた行の中を除く）にあるものだけを
@@ -16,23 +16,23 @@ failures=()
 TOOL="$REPO/scripts/pr-body-update"
 FAKE="$ROOT/repo"
 MOCK="$ROOT/mock"
-mkdir -p "$FAKE/scripts" "$MOCK"
+mkdir -p "$FAKE/scripts" "$FAKE/bin" "$MOCK"
 cp "$TOOL" "$FAKE/scripts/"
 : >"$MOCK/calls.log"
 
-# 偽の scripts/agent-gh。GitHub 側の PR の状態（body: 本文、head: PR の headRefOid）を $MOCK に持つ。
-#   dev api repos/hatai/Pelway/pulls/<N>                             → {body, head.sha, html_url} を返す
-#   dev api --method PATCH repos/hatai/Pelway/pulls/<N> --input <F> → <F> の body を保存して {body, head.sha} を返す
+# 偽の gh。GitHub 側の PR の状態（body: 本文、head: PR の headRefOid）を $MOCK に持つ。
+#   api repos/hatai/Pelway/pulls/<N>                             → {body, head.sha, html_url} を返す
+#   api --method PATCH repos/hatai/Pelway/pulls/<N> --input <F> → <F> の body を保存して {body, head.sha} を返す
 # MOCK_READ_FAIL・MOCK_PATCH_FAIL があるときはその呼び出しが終了コード 1。ほかの呼び出しは終了コード 9。
 # MOCK_CHANGE=body|head があるとき、2 回目の GET の前に本文の末尾に 1 行足すか head を替える（別の編集・push の重なり）。
 # MOCK_PATCH_HEAD があるとき、PATCH の応答の head は書き込みの直前に進んだ別の値になる。
 # MOCK_PATCH_BODY があるとき、PATCH の応答の本文は送った本文と違う（末尾に改行が 1 つ多い）ものになる。
 # 引数は $MOCK/calls.log に 1 行 1 引数で残る（呼び出しの区切りは空行）。
-cat >"$FAKE/scripts/agent-gh" <<'EOF'
+cat >"$FAKE/bin/gh" <<'EOF'
 #!/usr/bin/env bash
 printf '%s\n' "$@" >>"$MOCK/calls.log"
 printf '\n' >>"$MOCK/calls.log"
-[[ "$1 $2" == "dev api" ]] || exit 9
+[[ "$1" == "api" ]] || exit 9
 method=GET endpoint="" input=""
 while (($#)); do
   case "$1" in
@@ -66,13 +66,13 @@ else
   exit 9
 fi
 EOF
-chmod +x "$FAKE/scripts/agent-gh"
+chmod +x "$FAKE/bin/gh"
 echo 6940d00be0179d3157f73ff912ff5ef3a333189e >"$MOCK/head"
 
-# upd [args...]: リポジトリの外（$ROOT。本体は自分の置き場所の隣の agent-gh を使う）から本体を実行して
+# upd [args...]: リポジトリの外（$ROOT。gh は PATH の先頭に置いた偽物を使う）から本体を実行して
 # 終了コードを返す。出力は $ROOT/out・$ROOT/err。一時ファイルは TMPDIR に作られる
-upd() { : >"$MOCK/gets"; (cd "$ROOT" && MOCK="$MOCK" timeout 30 python3 -I "$FAKE/scripts/pr-body-update" "$@") >"$ROOT/out" 2>"$ROOT/err"; }
-# patches: 偽の agent-gh が受けた PATCH の回数
+upd() { : >"$MOCK/gets"; (cd "$ROOT" && MOCK="$MOCK" PATH="$FAKE/bin:$PATH" timeout 30 python3 -I "$FAKE/scripts/pr-body-update" "$@") >"$ROOT/out" 2>"$ROOT/err"; }
+# patches: 偽の gh が受けた PATCH の回数
 patches() { grep -c '^PATCH$' "$MOCK/calls.log" || true; }
 # input_file: --input に渡したファイルのパス
 input_file() { awk '$0 == "--input" { getline; print; exit }' "$MOCK/calls.log"; }
@@ -86,7 +86,7 @@ has_all() { local f="$1"; shift; local w; for w in "$@"; do grep -q -- "$w" "$f"
 no_nonascii() { ! LC_ALL=C grep -q '[^[:space:][:print:]]' "$1"; }
 # fails_quietly <終了コード>: 0 でなく、PATCH を送っていない。GitHub 側の本文も置いたまま
 fails_quietly() { (( $1 != 0 )) && [[ "$(patches)" == 0 ]] && cmp -s "$MOCK/body" "$ROOT/given"; }
-# bad_args [args...]: 終了コード 2 で、agent-gh を呼ばない
+# bad_args [args...]: 終了コード 2 で、gh を呼ばない
 bad_args() { local rc=0; upd "$@" || rc=$?; [[ "$rc" == 2 && ! -s "$MOCK/calls.log" ]]; }
 # put_body: 標準入力の本文を GitHub 側に置き、呼び出しの記録を空にする。期待値の元として $ROOT/given にも残す
 put_body() { cat >"$MOCK/body"; cp "$MOCK/body" "$ROOT/given"; : >"$MOCK/calls.log"; }
@@ -151,7 +151,7 @@ check "exit 0 on success" eq "$rc" 0
 check "HEAD line becomes headRefOid and the verified line becomes the given sha" ok_as
 check "diff before and after has only the two fixed lines on each side" eq "$(diff "$ROOT/given" "$MOCK/body" | grep -c '^[<>]')" 4
 check "the decoy lines outside the two sections are untouched" has "$MOCK/body" '0000000000000000000000000000000000000000'
-check "reads twice (before planning and right before the write) and patches once" eq "$(grep -c '^dev$' "$MOCK/calls.log")" 3
+check "reads twice (before planning and right before the write) and patches once" eq "$(grep -c '^api$' "$MOCK/calls.log")" 3
 check "stdout reports the PR and the new values" has_all "$ROOT/out" 743 "$HEAD" "$VER"
 upd 743 --verified "${VER^^}"
 check "an uppercase --verified is written in lowercase" cmp -s "$MOCK/body" <(expected_body)

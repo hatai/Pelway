@@ -4,7 +4,7 @@
 # なることがある）。needs-human の unlabeled について、
 # イベント時刻の前 24 時間以内に同じ Issue・PR への日常の判断者本人のコメントがあるかを突き合わせ、
 # 無ければ LABEL unbacked（出どころ不明）行を出す。needs-human の解除では Grok Bot 自身の決定の
-# コメント（<!-- grokbot-decision -->）を裏付けに数えない（Issue #602）。モック agent-gh の api が
+# コメント（<!-- grokbot-decision -->）を裏付けに数えない（Issue #602）。モック gh の api が
 # issues/events と issues/{n}/comments の固定応答を返す。runbook の記述も grep で確かめる。
 set -uo pipefail
 
@@ -21,25 +21,25 @@ mkdir -p "$ROOT/repo/scripts" "$ROOT/bin" "$MOCK" "$ROOT/state/pelway"
 # 本物の conductor-watch.sh と patrol-state-update（書き戻しの共通手順）をコピーした偽リポジトリ（scripts/agent-gh をモックに差し替える）
 cp "$REPO/scripts/conductor-watch.sh" "$ROOT/repo/scripts/"
 cp "$REPO/scripts/patrol-state-update" "$ROOT/repo/scripts/"
-cat > "$ROOT/repo/scripts/agent-gh" <<'EOF'
+cat > "$ROOT/bin/gh" <<'EOF'
 #!/usr/bin/env bash
 # モック: issue list / pr list は空を返す。api は issues/events と issues/{n}/comments に
 # $MOCK の JSON を返す。MOCK_EVENTS_FAIL / MOCK_COMMENTS_FAIL があるとき失敗する。
-if [[ "$2 $3" == "issue list" || "$2 $3" == "pr list" ]]; then echo '[]'; exit 0; fi
-if [[ "$2" == "api" ]]; then
-  case "$3" in
+if [[ "$1 $2" == "issue list" || "$1 $2" == "pr list" ]]; then echo '[]'; exit 0; fi
+if [[ "$1" == "api" ]]; then
+  case "$2" in
     "/repos/hatai/Pelway/issues/events?per_page=100")
       [[ -n "${MOCK_EVENTS_FAIL:-}" ]] && exit 9
       cat "$MOCK/events.json"; exit 0 ;;
     /repos/hatai/Pelway/issues/*/comments*)
-      n="${3#/repos/hatai/Pelway/issues/}"; n="${n%%/*}"
+      n="${2#/repos/hatai/Pelway/issues/}"; n="${n%%/*}"
       [[ -n "${MOCK_COMMENTS_FAIL:-}" ]] && exit 9
       cat "$MOCK/comments-$n.json"; exit 0 ;;
   esac
 fi
 exit 9
 EOF
-chmod +x "$ROOT/repo/scripts/agent-gh"
+chmod +x "$ROOT/bin/gh"
 
 cat > "$ROOT/bin/t3" <<'EOF'
 #!/usr/bin/env bash
@@ -173,6 +173,13 @@ mock_events "$(jarr \
 run_cycles 2
 check "comment older than window does not back" has "$ROOT/out.log" "issue #194 at=$T0"
 check "comment after the event does not back" has "$ROOT/out.log" "issue #195 at=$T0"
+
+# 4b. 見張り自身の格上げのコメントは、判断者と同じ名義でも裏付けにならない
+: > "$ROOT/out.log"
+mock_comments 196 "$(jarr "$(lc hatai "$T1H" $'<!-- conductor-watch-escalation -->\n@hatai 替えました。')")"
+mock_events "$(jarr "$(lev 22 unlabeled needs-human hatai 196 "$T0")")"
+run_cycles 2
+check "the watcher's own escalation comment does not back" has "$ROOT/out.log" "issue #196 at=$T0"
 
 # 5. automerge ラベルは検査しない（キューへの投入に使わないため、裏付けの無い付け外しでも沈黙する）
 : > "$ROOT/out.log"

@@ -16,9 +16,9 @@ sha」・HEAD という語）を含む行は節に 1 つだけ、その行の中
 リスト項目・引用の中のフェンス付きコードを見つけたときも、その構造を解かず同様に書き換えない）。
 同時編集: この API は条件付き更新（If-Match）を受け付けないため、書き込む直前に PR を読み直し、最初の
 読み取りから本文か head が変わっていれば書き込まない。書き込みの応答の head と本文も確かめる。読み直しと
-書き込みの間には競合が残る（書き込みの前に GitHub App のトークンを発行するなど、時間がかかることがある）。
+書き込みの間には競合が残る。
 その間に重なった本文の編集は上書きで消えるため、この道具が動いている間はその PR の本文を編集しないこと。
-GitHub との読み書きは scripts/agent-gh dev api だけを使う。本文は argv でなく --input のファイルで渡す
+GitHub との読み書きは gh api だけを使う。本文は argv でなく --input のファイルで渡す
 （非 ASCII を argv で渡さない決まり。skill write-pull-request）。
 終了コード: 0 = 書き換えて書き込みの応答も確認できた、1 = 書き換えなかった（決まった行の過不足、読み取り後の
 変更、GitHub への読み書きの失敗）、または書き換えたが応答の確認に失敗した（stderr に「書き換えましたが」と出る。
@@ -54,18 +54,17 @@ def die(msg, rc=1):
     sys.exit(rc)
 
 
-def agent_gh(*args):
-    """scripts/agent-gh dev api <args...> を呼び、その CompletedProcess（出力は UTF-8）を返す。"""
-    gh = os.path.join(os.path.dirname(os.path.abspath(__file__)), "agent-gh")
+def gh_api(*args):
+    """gh api <args...> を呼び、その CompletedProcess（出力は UTF-8）を返す。"""
     try:
-        return subprocess.run([gh, "dev", "api", *args], capture_output=True, encoding="utf-8")
+        return subprocess.run(["gh", "api", *args], capture_output=True, encoding="utf-8")
     except OSError as e:
-        die(f"scripts/agent-gh を実行できません: {e}")
+        die(f"gh を実行できません: {e}")
 
 
 def read_pr(pr):
     """PR の (本文, headRefOid, URL) を返す。読めなければ終わる。"""
-    got = agent_gh(f"repos/{REPO}/pulls/{pr}")
+    got = gh_api(f"repos/{REPO}/pulls/{pr}")
     if got.returncode != 0:
         sys.stderr.write(got.stderr)
         die(f"PR #{pr} を読めません")
@@ -268,7 +267,7 @@ def main():
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as f:
             json.dump({"body": new_body}, f, ensure_ascii=False)
-        sent = agent_gh("--method", "PATCH", f"repos/{REPO}/pulls/{pr}", "--input", path)
+        sent = gh_api("--method", "PATCH", f"repos/{REPO}/pulls/{pr}", "--input", path)
     finally:
         os.unlink(path)
     if sent.returncode != 0:

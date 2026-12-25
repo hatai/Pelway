@@ -148,7 +148,7 @@ if [[ "$mode" == systemd ]]; then
     echo "conductor-watch.sh はすでに unit $UNIT で動いています（pid: $unit_pid）"
     exit 0
   fi
-  # 見張りが t3・fnox・scripts/agent-gh を PATH から見つけられるよう、現在の環境変数を
+  # 見張りが t3・gh を PATH から見つけられるよう、現在の環境変数を
   # ユーザーマネージャに取り込む（unit ファイルには環境を書き込まない）。
   vars=(PATH)
   [[ -n "${XDG_STATE_HOME:-}" ]] && vars+=(XDG_STATE_HOME)

@@ -21,14 +21,14 @@ git init -q "$ROOT/repo"
 PELWAY="$ROOT/repo/.git/pelway"
 STATE="$PELWAY/patrol-state.json"
 
-cat > "$ROOT/repo/scripts/agent-gh" <<'EOF'
+cat > "$ROOT/bin/gh" <<'EOF'
 #!/usr/bin/env bash
-[[ "$2 $3" == "issue list" ]] && { cat "$MOCK/issues.json"; exit 0; }
-[[ "$2 $3" == "pr list" ]] && { cat "$MOCK/prs.json"; exit 0; }
-[[ "$2 $3" == "api /repos/hatai/Pelway/issues/events?per_page=100" ]] && { echo '[]'; exit 0; }
+[[ "$1 $2" == "issue list" ]] && { cat "$MOCK/issues.json"; exit 0; }
+[[ "$1 $2" == "pr list" ]] && { cat "$MOCK/prs.json"; exit 0; }
+[[ "$1 $2" == "api /repos/hatai/Pelway/issues/events?per_page=100" ]] && { echo '[]'; exit 0; }
 exit 9
 EOF
-chmod +x "$ROOT/repo/scripts/agent-gh"
+chmod +x "$ROOT/bin/gh"
 # モックの t3: 空の一覧に成功するだけ（この試験ではスレッド側の材料は使わない）
 cat > "$ROOT/bin/t3" <<'EOF'
 #!/usr/bin/env bash

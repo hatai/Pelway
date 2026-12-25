@@ -10,7 +10,7 @@ limit=20
 max=1000
 if (($# == 0)); then
   since="$(date -u -d '28 days ago' +%F)"
-  json="$("$(dirname "${BASH_SOURCE[0]}")/agent-gh" dev pr list --state merged --search "merged:>=$since" \
+  json="$(gh pr list --repo hatai/Pelway --state merged --search "merged:>=$since" \
     --limit "$max" --json number,author,files)" || { echo "ops-share: PR の一覧を取得できません" >&2; exit 2; }
 elif (($# == 2)) && [[ "$1" == --input && -r "$2" ]]; then
   json="$(<"$2")"

@@ -60,7 +60,7 @@ else
 
   # 見張りが呼ぶ外部コマンドのモック。巡回の成否は問わない（動作検査はプロセスの
   # 生死だけを見る）ため、どちらも空の一覧を返すだけにする。
-  cat > "$ROOT/repo/scripts/agent-gh" <<'EOF'
+  cat > "$ROOT/bin/gh" <<'EOF'
 #!/usr/bin/env bash
 echo '[]'
 EOF
@@ -68,7 +68,7 @@ EOF
 #!/usr/bin/env bash
 echo '[]'
 EOF
-  chmod +x "$ROOT/repo/scripts/agent-gh" "$ROOT/bin/t3"
+  chmod +x "$ROOT/bin/gh" "$ROOT/bin/t3"
 
   # systemctl を除いた最小 PATH。ここに無いコマンドは名前空間内で「無い」扱いになる。
   resolve_tool() {
@@ -169,7 +169,7 @@ nhas() { ! grep -q "$2" "$1"; }
 argpid=""; copypid=""
 start_decoys() {  # 1) shellcheck の検査と同じ形（スクリプトのパスを引数に並べるだけ） 2) リポジトリの外の写しの見張り（conductor-watch の試験と同じ形）
   local d="$ROOT/elsewhere/tmp.a1B2c3/repo/scripts"
-  bash -c 'exec -a "shellcheck --severity=warning scripts/agent-gh scripts/conductor-watch.sh scripts/agent-team-config" sleep 300' >/dev/null 2>&1 &
+  bash -c 'exec -a "shellcheck --severity=warning scripts/conductor-watch.sh scripts/agent-team-config" sleep 300' >/dev/null 2>&1 &
   argpid=$!
   mkdir -p "$d"
   printf '#!/usr/bin/env bash\nwhile :; do sleep 30; done\n' >"$d/conductor-watch.sh"
@@ -283,7 +283,7 @@ else
   # 空白を含む checkout: 連続して実行しても、ensure は自分が起動した見張りを見失わず 1 本のまま
   # （Issue #808。引数は /proc の NUL 区切りで読み、パスは物理パスで比べる）
   S="$ROOT/with space/repo/scripts"; mkdir -p "$S"
-  cp "$ROOT/repo/scripts/"{conductor-watch.sh,agent-gh,patrol-state-update} "$S/"; cp "$ENS" "$S/conductor-watch-ensure.sh"
+  cp "$ROOT/repo/scripts/"{conductor-watch.sh,patrol-state-update} "$S/"; cp "$ENS" "$S/conductor-watch-ensure.sh"
   bash "$S/conductor-watch-ensure.sh" >"$MOCK/space1.log" 2>&1
   t "fallback: spaces in path: first ensure exits 0"    eq "$?" "0"
   bash "$S/conductor-watch-ensure.sh" >"$MOCK/space2.log" 2>&1

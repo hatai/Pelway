@@ -21,14 +21,6 @@ mkdir -p "$ROOT/repo/scripts" "$ROOT/bin" "$MOCK" "$ROOT/state" "$QUEUE"
 
 cp "$REPO/scripts/conductor-watch.sh" "$ROOT/repo/scripts/"
 cp "$REPO/scripts/patrol-state-update" "$ROOT/repo/scripts/"
-cat > "$ROOT/repo/scripts/agent-gh" <<'MOCK1'
-#!/usr/bin/env bash
-# モック: 巡回の取得は常に空（スナップショットとは無関係）。
-if [[ "$2 $3" == "issue list" || "$2 $3" == "pr list" ]]; then echo '[]'; exit 0; fi
-exit 9
-MOCK1
-chmod +x "$ROOT/repo/scripts/agent-gh"
-
 cat > "$ROOT/bin/t3" <<'MOCK2'
 #!/usr/bin/env bash
 [[ "$1 $2" == "thread list" ]] && { echo '[]'; exit 0; }
@@ -87,6 +79,9 @@ cat > "$ROOT/bin/gh" <<'MOCK4'
 # 打ち切られた応答（totalCount 5）を返し、5 以上なら 5 件の応答を返す。
 # MOCK_TRUNCATE_ALWAYS があるとき、取り直し後にも 3 件だけの応答を返す。
 # MOCK_BAD_ITEM があるとき、番号の無い Issue を含む応答を返す。
+# 巡回の一覧の取得は常に空で、記録しない（この試験が見る呼び出しとは無関係）。
+if [[ "$1 $2" == "issue list" || "$1 $2" == "pr list" ]]; then echo '[]'; exit 0; fi
+[[ "$1" == "api" ]] && exit 9
 echo "$*" >> "$MOCK/gh-calls.log"
 if [[ "$1 $2" == "project item-list" ]]; then
   if [[ -n "${MOCK_READ_FAIL:-}" ]]; then echo "boom" >&2; exit 1; fi

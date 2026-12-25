@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# scripts/conductor-watch.sh のテスト。モックの t3・agent-gh で GitHub と T3 の状態を返し、
+# scripts/conductor-watch.sh のテスト。モックの t3・gh で GitHub と T3 の状態を返し、
 # 巡回状態の補助記録（patrol-state.json）への反映を確かめる。runbook の記述も grep で確かめる。
 set -uo pipefail
 
@@ -20,23 +20,23 @@ cp "$REPO/scripts/conductor-watch.sh" "$ROOT/repo/scripts/"
 cp "$REPO/scripts/patrol-state-update" "$ROOT/repo/scripts/"
 git init -q "$ROOT/repo"
 STATE="$ROOT/repo/.git/pelway/patrol-state.json"
-cat > "$ROOT/repo/scripts/agent-gh" <<'EOF'
+cat > "$ROOT/bin/gh" <<'EOF'
 #!/usr/bin/env bash
 # モック: issue list / pr list に $MOCK の JSON を返す。pr list の呼び出し回数を $MOCK/cycle に数える。
 # MOCK_ISSUE_FAIL / MOCK_PR_FAIL があれば、失敗（exit 9）の代わりに [] を標準出力に出してから失敗する
 # （一時的な API 失敗で空配列相当が stdout に残るケースの再現）。
-if [[ "$2 $3" == "issue list" ]]; then
+if [[ "$1 $2" == "issue list" ]]; then
   [[ -n "${MOCK_ISSUE_FAIL:-}" ]] && { echo '[]'; exit 9; }
   cat "$MOCK/issues.json"; exit 0
 fi
-if [[ "$2 $3" == "pr list" ]]; then
+if [[ "$1 $2" == "pr list" ]]; then
   [[ -n "${MOCK_PR_FAIL:-}" ]] && { echo '[]'; exit 9; }
   echo $(( $(cat "$MOCK/cycle" 2>/dev/null || echo 0) + 1 )) > "$MOCK/cycle"
   cat "$MOCK/prs.json"; exit 0
 fi
 exit 9
 EOF
-chmod +x "$ROOT/repo/scripts/agent-gh"
+chmod +x "$ROOT/bin/gh"
 
 cat > "$ROOT/bin/t3" <<'EOF'
 #!/usr/bin/env bash
