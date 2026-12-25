@@ -57,14 +57,11 @@ export function catalogsInSource(file: string, sourceText: string): Catalogs {
   const root = ast.parseSource(file, sourceText);
   const objects = new Map<string, ast.AstNode>();
   for (const statement of ast.nodeChildren(root["body"])) {
-    const declaration =
-      statement.type.startsWith("Export") && ast.isAstNode(statement["declaration"])
-        ? statement["declaration"]
-        : statement;
+    const declaration = exportedDeclaration(statement);
     if (declaration.type !== "VariableDeclaration") continue;
     for (const declarator of ast.nodeChildren(declaration["declarations"])) {
       const name = identifierName(declarator["id"]);
-      const initializer = ast.unwrapExpression(ast.isAstNode(declarator["init"]) ? declarator["init"] : undefined);
+      const initializer = ast.unwrapExpression(nodeAt(declarator, "init"));
       if (name !== undefined && initializer?.type === "ObjectExpression") objects.set(name, initializer);
     }
   }
@@ -94,20 +91,15 @@ export function validateCatalogs(catalogs: Catalogs, options: { usedKeys: Readon
       return catalog === undefined || !Object.hasOwn(catalog, key) ? [] : [[locale, catalog[key] ?? ""] as const];
     });
     for (const [locale, value] of present) if (value.trim() === "") failures.push(`${locale} の ${key} が空の文言です`);
-    if (present.length > 1) {
-      const [firstLocale, firstValue] = present[0] ?? ["", ""];
-      const firstPlaceholders = placeholdersIn(firstValue);
-      for (const [locale, value] of present.slice(1)) {
-        const placeholders = placeholdersIn(value);
-        const differs =
-          firstPlaceholders.size !== placeholders.size ||
-          [...firstPlaceholders].some((name) => !placeholders.has(name));
-        if (differs) {
-          failures.push(
-            `${key} のプレースホルダが ${firstLocale} と ${locale} で食い違います: ${firstLocale}=[${sorted(firstPlaceholders).join(", ")}], ${locale}=[${sorted(placeholders).join(", ")}]`,
-          );
-        }
-      }
+    const [first, ...rest] = present.map(([locale, value]) => ({
+      locale,
+      names: sorted(placeholdersIn(value)).join(", "),
+    }));
+    for (const other of rest) {
+      if (first === undefined || first.names === other.names) continue;
+      failures.push(
+        `${key} のプレースホルダが ${first.locale} と ${other.locale} で食い違います: ${first.locale}=[${first.names}], ${other.locale}=[${other.names}]`,
+      );
     }
     if (!options.usedKeys.has(key)) failures.push(`使われていないキー: ${key}`);
   }
@@ -129,6 +121,10 @@ const apiName = (name: string | undefined): Api | undefined => API_NAMES.find((a
 const newScope = (parent: Scope | undefined): Scope => ({ parent, bindings: new Map() });
 const identifierName = (node: unknown): string | undefined =>
   ast.isAstNode(node) && node.type === "Identifier" && typeof node["name"] === "string" ? node["name"] : undefined;
+const nodeAt = (node: ast.AstNode | undefined, key: string): ast.AstNode | undefined => {
+  const child = node?.[key];
+  return ast.isAstNode(child) ? child : undefined;
+};
 const isFunctionNode = (node: ast.AstNode): boolean =>
   ["FunctionDeclaration", "FunctionExpression", "ArrowFunctionExpression"].includes(node.type);
 const LEXICAL_SCOPE = /^(?:BlockStatement|StaticBlock|ForStatement|ForInStatement|ForOfStatement|SwitchStatement)$/;
@@ -141,18 +137,37 @@ function resolveBinding(scope: Scope | undefined, name: string): Binding | undef
   return undefined;
 }
 
-function patternIdentifiers(pattern: unknown): string[] {
-  if (!ast.isAstNode(pattern)) return [];
-  if (pattern.type === "Identifier") return typeof pattern["name"] === "string" ? [pattern["name"]] : [];
-  if (pattern.type === "RestElement") return patternIdentifiers(pattern["argument"]);
-  if (pattern.type === "AssignmentPattern") return patternIdentifiers(pattern["left"]);
-  if (pattern.type === "ArrayPattern") return ast.nodeChildren(pattern["elements"]).flatMap(patternIdentifiers);
-  if (pattern.type === "TSParameterProperty") return patternIdentifiers(pattern["parameter"]);
-  if (pattern.type !== "ObjectPattern") return [];
-  return ast
-    .nodeChildren(pattern["properties"])
-    .flatMap((property) => patternIdentifiers(property.type === "Property" ? property["value"] : property["argument"]));
+/** 分割代入のパターンを、束縛する名前と、評価される式（既定値と計算キー）に分ける。 */
+function patternParts(pattern: unknown): { names: string[]; expressions: ast.AstNode[] } {
+  const parts: ReturnType<typeof patternParts> = { names: [], expressions: [] };
+  const walk = (node: ast.AstNode | undefined): void => {
+    const name = identifierName(node);
+    if (name !== undefined) parts.names.push(name);
+    if (node?.type === "RestElement") walk(nodeAt(node, "argument"));
+    if (node?.type === "TSParameterProperty") walk(nodeAt(node, "parameter"));
+    if (node?.type === "ArrayPattern") ast.nodeChildren(node["elements"]).forEach(walk);
+    if (node?.type === "ObjectPattern") ast.nodeChildren(node["properties"]).forEach(walk);
+    if (node?.type === "AssignmentPattern") {
+      walk(nodeAt(node, "left"));
+      parts.expressions.push(...ast.nodeChildren([node["right"]]));
+    }
+    if (node?.type === "Property") {
+      if (node["computed"] === true) parts.expressions.push(...ast.nodeChildren([node["key"]]));
+      walk(nodeAt(node, "value"));
+    }
+  };
+  walk(ast.isAstNode(pattern) ? pattern : undefined);
+  return parts;
 }
+const patternIdentifiers = (pattern: unknown): string[] => patternParts(pattern).names;
+
+/** `const { member: local } = ...` の組。既定値・残余・解決できないキーのプロパティは undefined にする。 */
+const destructuredMembers = (pattern: ast.AstNode | undefined) =>
+  (pattern?.type === "ObjectPattern" ? ast.nodeChildren(pattern["properties"]) : []).map((property) => {
+    const local = identifierName(property["value"]);
+    const member = ast.staticKeyText(property["key"], property["computed"]);
+    return local === undefined || member === undefined ? undefined : { local, member };
+  });
 
 function hoistVarBindings(root: unknown, scope: Scope): void {
   if (!ast.isAstNode(root)) return;
@@ -168,39 +183,23 @@ function hoistVarBindings(root: unknown, scope: Scope): void {
   visit(root, true);
 }
 
-/** 束縛の名前を除き、分割代入の既定値と計算キーだけを返す。 */
-function patternExpressions(pattern: unknown): ast.AstNode[] {
-  if (!ast.isAstNode(pattern)) return [];
-  if (pattern.type === "RestElement") return patternExpressions(pattern["argument"]);
-  if (pattern.type === "TSParameterProperty") return patternExpressions(pattern["parameter"]);
-  if (pattern.type === "ArrayPattern") return ast.nodeChildren(pattern["elements"]).flatMap(patternExpressions);
-  if (pattern.type === "AssignmentPattern") {
-    return [...patternExpressions(pattern["left"]), ...(ast.isAstNode(pattern["right"]) ? [pattern["right"]] : [])];
-  }
-  if (pattern.type !== "ObjectPattern") return [];
-  return ast.nodeChildren(pattern["properties"]).flatMap((property) => {
-    if (property.type !== "Property") return patternExpressions(property);
-    const key = property["computed"] === true && ast.isAstNode(property["key"]) ? [property["key"]] : [];
-    return [...key, ...patternExpressions(property["value"])];
-  });
-}
-
 function bindVariableDeclaration(node: ast.AstNode, scope: Scope): void {
   if (node["kind"] === "var") return;
   for (const declaration of ast.nodeChildren(node["declarations"])) {
-    const id = ast.isAstNode(declaration["id"]) ? declaration["id"] : undefined;
-    const expression = ast.isAstNode(declaration["init"]) ? declaration["init"] : undefined;
+    const id = nodeAt(declaration, "id");
+    const expression = nodeAt(declaration, "init");
     for (const name of patternIdentifiers(id)) scope.bindings.set(name, LOCAL);
     if (node["kind"] !== "const" || expression === undefined) continue;
     const name = identifierName(id);
     if (name !== undefined) scope.bindings.set(name, { alias: { expression, scope } });
-    for (const property of id?.type === "ObjectPattern" ? ast.nodeChildren(id["properties"]) : []) {
-      const local = identifierName(property["value"]);
-      const member = ast.staticKeyText(property["key"], property["computed"]);
-      if (local !== undefined && member !== undefined)
-        scope.bindings.set(local, { alias: { expression, scope, member } });
+    for (const entry of destructuredMembers(id)) {
+      if (entry !== undefined) scope.bindings.set(entry.local, { alias: { expression, scope, member: entry.member } });
     }
   }
+}
+
+function exportedDeclaration(statement: ast.AstNode): ast.AstNode {
+  return (statement.type.startsWith("Export") ? nodeAt(statement, "declaration") : undefined) ?? statement;
 }
 
 function directStatements(container: ast.AstNode): ast.AstNode[] {
@@ -213,20 +212,13 @@ function directStatements(container: ast.AstNode): ast.AstNode[] {
 function hoistDirectBindings(container: unknown, scope: Scope): void {
   if (!ast.isAstNode(container)) return;
   for (const rawStatement of directStatements(container)) {
-    const statement =
-      rawStatement.type.startsWith("Export") && ast.isAstNode(rawStatement["declaration"])
-        ? rawStatement["declaration"]
-        : rawStatement;
+    const statement = exportedDeclaration(rawStatement);
     if (statement.type === "VariableDeclaration") bindVariableDeclaration(statement, scope);
     const runtime = ["FunctionDeclaration", "ClassDeclaration", "TSEnumDeclaration"].includes(statement.type);
     const name = runtime ? identifierName(statement["id"]) : undefined;
     if (name !== undefined) scope.bindings.set(name, LOCAL);
   }
-  const variable = ast.isAstNode(container["init"])
-    ? container["init"]
-    : ast.isAstNode(container["left"])
-      ? container["left"]
-      : undefined;
+  const variable = nodeAt(container, "init") ?? nodeAt(container, "left");
   if (variable?.type === "VariableDeclaration") bindVariableDeclaration(variable, scope);
 }
 
@@ -244,11 +236,7 @@ function bindImports(root: ast.AstNode, scope: Scope): void {
 }
 
 /** 式が指す文言 API を、const の別名と namespace のプロパティをたどって求める。 */
-function resolveApi(
-  expression: unknown,
-  scope: Scope,
-  seen: ReadonlySet<Binding> = new Set<Binding>(),
-): Api | undefined {
+function resolveApi(expression: unknown, scope: Scope, seen: ReadonlySet<Binding> = new Set()): Api | undefined {
   const node = ast.isAstNode(expression) ? ast.unwrapExpression(expression) : undefined;
   if (node?.type === "MemberExpression") {
     if (resolveApi(node["object"], scope, seen) !== "namespace") return undefined;
@@ -291,7 +279,7 @@ function valueChildren(node: ast.AstNode): ast.AstNode[] {
   if (isFunctionNode(node)) for (const param of ast.nodeChildren(node["params"])) names.add(param);
   const isValue = (child: ast.AstNode) =>
     !names.has(child) && (!child.type.startsWith("TS") || TS_VALUE.test(child.type));
-  return [...[...names].flatMap(patternExpressions), ...ast.childAstNodes(node).filter(isValue)];
+  return [...[...names].flatMap((name) => patternParts(name).expressions), ...ast.childAstNodes(node).filter(isValue)];
 }
 
 export function catalogKeysReferencedInSource(
@@ -314,31 +302,20 @@ export function catalogKeysReferencedInSource(
     fail(node, "文言 API の参照を静的に追えません（直接呼ぶか、export しない const の別名で使ってください）");
   const isTrackedAlias = (declarator: ast.AstNode, scope: Scope): boolean => {
     const api = resolveApi(declarator["init"], scope);
-    const id = ast.isAstNode(declarator["id"]) ? declarator["id"] : undefined;
+    const id = nodeAt(declarator, "id");
     if (api === undefined || id?.type === "Identifier") return api !== undefined;
-    return (
-      api === "namespace" &&
-      id?.type === "ObjectPattern" &&
-      ast
-        .nodeChildren(id["properties"])
-        .every(
-          (property) =>
-            identifierName(property["value"]) !== undefined &&
-            ast.staticKeyText(property["key"], property["computed"]) !== undefined,
-        )
-    );
+    return api === "namespace" && id?.type === "ObjectPattern" && !destructuredMembers(id).includes(undefined);
   };
   /** export した名前や module をまたぐ参照は、ほかのファイルでの使われ方を追えない。 */
   const checkModuleReference = (node: ast.AstNode, scope: Scope): void => {
     if (node["exportKind"] === "type") return;
-    const source = ast.isAstNode(node["source"]) ? ast.staticStringText(node["source"]) : undefined;
+    const source = ast.staticStringText(nodeAt(node, "source"));
     const specifiers = ast.nodeChildren(node["specifiers"]).filter((specifier) => specifier["exportKind"] !== "type");
     const reexports =
       node.type !== "ExportNamedDeclaration" ||
       specifiers.some((specifier) => apiName(ast.staticKeyText(specifier["local"], false)) !== undefined);
     if (source === I18N_MODULE && reexports) failReference(node);
-    const declaration = ast.isAstNode(node["declaration"]) ? node["declaration"] : undefined;
-    for (const declarator of ast.nodeChildren(declaration?.["declarations"])) {
+    for (const declarator of ast.nodeChildren(nodeAt(node, "declaration")?.["declarations"])) {
       for (const name of patternIdentifiers(declarator["id"])) {
         if (resolveApi({ type: "Identifier", name }, scope) !== undefined) failReference(declarator);
       }
@@ -348,7 +325,7 @@ export function catalogKeysReferencedInSource(
   const visit = (node: ast.AstNode, scope: Scope): void => {
     if (/^(?:ExportNamedDeclaration|ExportAllDeclaration|ImportExpression)$/.test(node.type)) {
       checkModuleReference(node, scope);
-      if (ast.isAstNode(node["source"]) && node.type !== "ImportExpression") return;
+      if (nodeAt(node, "source") !== undefined && node.type !== "ImportExpression") return;
     }
     if (node.type === "Identifier" || node.type === "MemberExpression") {
       if (resolveApi(node, scope) !== undefined) failReference(node);

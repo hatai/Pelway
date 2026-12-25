@@ -23,6 +23,10 @@ const pair = (key: string, ja: string, en: string): Parameters<typeof validateCa
   en: { [key]: en },
 });
 
+const MESSAGE = `import { message } from "@pelway/i18n";\n`;
+const BOTH = `import { message, text } from "@pelway/i18n";\n`;
+const NAMESPACE = `import * as i18n from "@pelway/i18n";\n`;
+
 test.each([
   ["直接", `export const ja = { "rail-today": "今日", "rail-today": "今日" };`, "rail-today"],
   ["計算", `export const ja = { "app-name": "a", ["app-" + "name"]: "b" };`, "app-name"],
@@ -76,22 +80,22 @@ test("カタログキーと同じ文字列の識別子だけでは使用に数�
 test.each([
   [
     "直接呼び出し",
-    `import { message, text } from "@pelway/i18n";\nexport function Fixture() { return <p>{message(locale, "greeting-title")}{text(locale, "rail-today")}</p>; }\n`,
+    `${BOTH}export function Fixture() { return <p>{message(locale, "greeting-title")}{text(locale, "rail-today")}</p>; }\n`,
     ["greeting-title", "rail-today"],
   ],
   [
     "const のキー",
-    `import { message } from "@pelway/i18n";\nconst key = "real-key";\nexport function Fixture() { return <p>{message(locale, key)}</p>; }\n`,
+    `${MESSAGE}const key = "real-key";\nexport function Fixture() { return <p>{message(locale, key)}</p>; }\n`,
     ["real-key"],
   ],
   [
     "named import の shadow",
-    `import { message } from "@pelway/i18n";\nfunction f(message: unknown) { message(locale, "shadowed-key"); }\nmessage(locale, "real-key");\n`,
+    `${MESSAGE}function f(message: unknown) { message(locale, "shadowed-key"); }\nmessage(locale, "real-key");\n`,
     ["real-key"],
   ],
   [
     "namespace import の shadow",
-    `import * as i18n from "@pelway/i18n";\nfunction f(i18n: unknown) { i18n.message(locale, "shadowed-key"); }\ni18n.message(locale, "real-key");\n`,
+    `${NAMESPACE}function f(i18n: unknown) { i18n.message(locale, "shadowed-key"); }\ni18n.message(locale, "real-key");\n`,
     ["real-key"],
   ],
 ])("参照解決: %s", (_label, source, expected) => {
@@ -101,22 +105,22 @@ test.each([
 test.each([
   [
     "後置 const のキー",
-    `import { message } from "@pelway/i18n";\nfunction read() { message(locale, key); }\nconst key = "real-key";\nread();\n`,
+    `${MESSAGE}function read() { message(locale, key); }\nconst key = "real-key";\nread();\n`,
     ["real-key"],
   ],
   [
     "後置ローカル宣言の shadow",
-    `import { message } from "@pelway/i18n";\nfunction outer() {\nconst read = () => message(locale, "shadowed-key");\nconst message = () => "";\nread();\n}\nouter();\n`,
+    `${MESSAGE}function outer() {\nconst read = () => message(locale, "shadowed-key");\nconst message = () => "";\nread();\n}\nouter();\n`,
     [],
   ],
   [
     "switch case の後置 const",
-    `import { message } from "@pelway/i18n";\nswitch (kind) { case 1: message(locale, key); break; case 2: const key = "switch-key"; }\n`,
+    `${MESSAGE}switch (kind) { case 1: message(locale, key); break; case 2: const key = "switch-key"; }\n`,
     ["switch-key"],
   ],
   [
     "static block の var",
-    `import { message } from "@pelway/i18n";\nclass Fixture { static { var message = () => ""; message(locale, "shadowed-key"); } }\nmessage(locale, "real-key");\n`,
+    `${MESSAGE}class Fixture { static { var message = () => ""; message(locale, "shadowed-key"); } }\nmessage(locale, "real-key");\n`,
     ["real-key"],
   ],
 ])("参照解決の宣言順: %s", (_label, source, expected) => {
@@ -124,40 +128,34 @@ test.each([
 });
 
 test.each([
-  ["変数への代入", `import { message } from "@pelway/i18n";\nconst read = message;\nread(locale, "real-key");\n`],
+  ["変数への代入", `${MESSAGE}const read = message;\nread(locale, "real-key");\n`],
   ["二重の別名", `import { text } from "@pelway/i18n";\nconst a = text;\nconst b = a;\nb(locale, "real-key");\n`],
-  [
-    "namespace のメソッド",
-    `import * as i18n from "@pelway/i18n";\nconst read = i18n.message;\nread(locale, "real-key");\n`,
-  ],
+  ["namespace のメソッド", `${NAMESPACE}const read = i18n.message;\nread(locale, "real-key");\n`],
   [
     "namespace の分割代入",
-    `import * as i18n from "@pelway/i18n";\nconst { message: read, initialLocale } = i18n;\nread(initialLocale(tag), "real-key");\n`,
+    `${NAMESPACE}const { message: read, initialLocale } = i18n;\nread(initialLocale(tag), "real-key");\n`,
   ],
-  [
-    "キーの別名",
-    `import { message } from "@pelway/i18n";\nconst baseKey = "real-key";\nconst key = baseKey;\nmessage(locale, key);\n`,
-  ],
+  ["キーの別名", `${MESSAGE}const baseKey = "real-key";\nconst key = baseKey;\nmessage(locale, key);\n`],
   [
     "同名のプロパティ・型・仮引数",
-    `import { message } from "@pelway/i18n";\ntype Read = typeof message;\nconst view = { message: message(locale, "real-key") };\nconst f = ({ message }: { message: string }) => [message, view.message];\n`,
+    `${MESSAGE}type Read = typeof message;\nconst view = { message: message(locale, "real-key") };\nconst f = ({ message }: { message: string }) => [message, view.message];\n`,
   ],
 ])("別名の解決: %s", (_label, source) => {
   expect(usedKeys(source)).toEqual(["real-key"]);
 });
 
 test.each([
-  ["引数", `import { message } from "@pelway/i18n";\nrender(message);\n`],
-  ["let の別名", `import { message } from "@pelway/i18n";\nlet read = message;\n`],
-  ["条件式", `import { message, text } from "@pelway/i18n";\n(flag ? message : text)(locale, "real-key");\n`],
-  ["メソッド経由", `import { message } from "@pelway/i18n";\nmessage.call(null, locale, "real-key");\n`],
-  ["省略記法のプロパティ", `import { message } from "@pelway/i18n";\nconst api = { message };\n`],
-  ["namespace の受け渡し", `import * as i18n from "@pelway/i18n";\nrender(i18n);\n`],
-  ["namespace の計算参照", `import * as i18n from "@pelway/i18n";\ni18n[name](locale, "real-key");\n`],
-  ["namespace の残余", `import * as i18n from "@pelway/i18n";\nconst { initialLocale, ...rest } = i18n;\n`],
+  ["引数", `${MESSAGE}render(message);\n`],
+  ["let の別名", `${MESSAGE}let read = message;\n`],
+  ["条件式", `${BOTH}(flag ? message : text)(locale, "real-key");\n`],
+  ["メソッド経由", `${MESSAGE}message.call(null, locale, "real-key");\n`],
+  ["省略記法のプロパティ", `${MESSAGE}const api = { message };\n`],
+  ["namespace の受け渡し", `${NAMESPACE}render(i18n);\n`],
+  ["namespace の計算参照", `${NAMESPACE}i18n[name](locale, "real-key");\n`],
+  ["namespace の残余", `${NAMESPACE}const { initialLocale, ...rest } = i18n;\n`],
   ["カタログの直接参照", `import { messages } from "@pelway/i18n";\nmessages.ja["real-key"];\n`],
-  ["別名の export", `import { message } from "@pelway/i18n";\nexport const read = message;\n`],
-  ["export の指定", `import { message } from "@pelway/i18n";\nexport { message };\n`],
+  ["別名の export", `${MESSAGE}export const read = message;\n`],
+  ["export の指定", `${MESSAGE}export { message };\n`],
   ["再 export", `\nexport { message } from "@pelway/i18n";\n`],
   ["すべての再 export", `\nexport * from "@pelway/i18n";\n`],
   ["動的 import", `\nconst api = import("@pelway/i18n");\n`],
@@ -166,12 +164,12 @@ test.each([
 });
 
 test("循環した別名で止まらない", () => {
-  const source = `import { message } from "@pelway/i18n";\nconst a = b;\nconst b = a;\nmessage(locale, a);\n`;
+  const source = `${MESSAGE}const a = b;\nconst b = a;\nmessage(locale, a);\n`;
   expect(() => usedKeys(source)).toThrow("キーを静的に解決できません");
 });
 
 test("message のキーが静的に解決できない参照形は失敗にする", () => {
-  const source = `import { message } from "@pelway/i18n";\nconst keys = { key: "real-key" };\nmessage(locale, keys.key);\n`;
+  const source = `${MESSAGE}const keys = { key: "real-key" };\nmessage(locale, keys.key);\n`;
   expect(() => usedKeys(source)).toThrow("静的に解決できません");
 });
 
