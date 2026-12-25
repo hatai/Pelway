@@ -79,6 +79,13 @@ Permanently changing a rule or its classification requires hatai's explicit deci
 
 Skills and docs state facts only: rules, procedures, definitions, current state. Do not write chronological information — dates, event narratives, what-happened-when — in them. Chronological information lives in `git log` and in documents where the timeline itself is the point, such as worklogs under `docs/worklogs/`.
 
+### Docs hold what code cannot
+
+- Docs and comments state purpose, reasons, constraints, and how to start. For conditions, values, lists, and defaults that code, configuration, or a test decides, name the file, command, or test instead of restating them.
+- When a statement must stay true, enforce it with a test or generate it from its source; write prose only for what neither can hold.
+- Each fact has one home. Other documents link to it.
+- Before pushing, run `mise run doc-claims` and, for every listed line, delete it, turn it into a pointer, or check it against the code it describes. Check the PR body the same way.
+
 ### Agent workflow
 
 - Invoke the role skills (`command-team`, `implement-issue`, `review-pr`, `verify-pelway`, and `investigate-bug`) only when the exact skill name appears in a user or thread prompt. Do not invoke them merely because a task matches their descriptions. When a skill is named, read and apply `.agents/skills/<name>/SKILL.md`; use the same procedure when the Skill tool is absent or cannot start it. When an active procedure references a section, follow that reference. Role-specific rules about where instructions are read from take precedence over this generic file-read contract; delegated reviews follow the approved `main` version rather than the worktree copy.
