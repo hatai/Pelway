@@ -2035,7 +2035,8 @@ fn short_patrol_state_skips_are_not_notified() {
     for body in [
         r#"{"inbox_off"#,
         r#"{"inbox_off"#,
-        r#"{"inbox_offset":0}"#,
+        // 読めるが範囲外の位置。起こし待ちが残るので、後の周回でも補助記録を読む
+        r#"{"inbox_offset":999}"#,
         r#"{"inbox_off"#,
         r#"{"inbox_off"#,
     ] {
