@@ -724,7 +724,7 @@ impl ApprovalLedger {
     /// 「送信承認待ち」に戻す。送信が始まったかもしれない場合には使わないこと。
     ///
     /// 予約はメモリだけの状態なので、ここでは保存しない。
-    fn abort_before_send(&mut self, ticket: SendTicket) {
+    pub fn abort_before_send(&mut self, ticket: SendTicket) {
         // #103: 送信前の中止にも同じ trace id。
         let span = tracing::info_span!(
             "abort_before_send",

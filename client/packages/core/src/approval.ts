@@ -28,7 +28,13 @@ export type ReloadReason =
   | { kind: "snapshot_mismatch" }
   | { kind: "not_awaiting_approval"; state: TaskState }
   | { kind: "card_not_found" }
-  | { kind: "not_decider" };
+  | { kind: "not_decider" }
+  | { kind: "cannot_send"; code: CannotSendCode };
+/** 今の内容か操作者では外部へ送れない理由。カードは変わっていない。 */
+export type CannotSendCode = Extract<
+  ApproveError["code"],
+  "not_human" | "expired" | "recipient_not_an_address" | "recipient_not_allowed" | "mail_content_unsupported"
+>;
 export type BugReason = "idempotency_key_reused" | "card_id_mismatch";
 export type Notice =
   | { kind: "cannot_check_approval" }
@@ -135,6 +141,12 @@ export class ApprovalMachine {
         return this.enterNeedsReload({ kind: "card_not_found" });
       case "not_decider":
         return this.enterNeedsReload({ kind: "not_decider" });
+      case "not_human":
+      case "expired":
+      case "recipient_not_an_address":
+      case "recipient_not_allowed":
+      case "mail_content_unsupported":
+        return this.enterNeedsReload({ kind: "cannot_send", code: error.code });
       case "idempotency_key_reused":
       case "card_id_mismatch":
         this.phase = { name: "client_bug", reason: error.code };

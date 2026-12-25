@@ -6,7 +6,7 @@
 //! | method/path | 入力 | 動作 |
 //! |---|---|---|
 //! | `POST /v1/approvals/{card_id}/comments` | [`SaveCommentRequest`] | コメントを保存するだけ。状態・`card_version`・`snapshot_hash` のいずれも変えず、送信しない。現在の `snapshot_hash` を返す。送信承認待ちでないカードには 409 `not_awaiting_approval` |
-//! | `POST /v1/approvals/{card_id}/approve` | [`ApproveRequest`] | 版・snapshot・冪等キーを検査し、疑似送信を 1 回だけ行う |
+//! | `POST /v1/approvals/{card_id}/approve` | [`ApproveRequest`] | 版・snapshot・冪等キーを検査し、送信を 1 回だけ行う。既定は疑似送信 |
 //! | `POST /v1/approvals/{card_id}/revise` | [`ReviseRequest`] | 「直す」。本文だけを差し替えて版を上げる。前の版への承認は通らなくなり、状態は送信承認待ちのまま。送信しない |
 //! | `POST /v1/approvals/{card_id}/outcome` | [`ConfirmOutcomeRequest`] | 結果不明の送信を、承認者が「送信済み」か「未送信」に確定する。送信しない |
 //! | `GET /v1/approvals/{card_id}?actor={member_id}` | なし | 現在のカード（[`ApprovalCard`]）を返す。承認と改訂に使う版と `snapshot_hash` はここで読む |
@@ -38,7 +38,7 @@
 //! TODO(U06): 承認者は単一（ADR 0002: 指名した1人か役割「代表」のどちらか。#86）。
 //! 複数承認者・「ワークスペースの誰でも承認できる」設定・承認期限は作らない。
 //! TODO(U01): 開始資格（5 秒）は S1 検証前のため表さない。外部への送信の開始・結果・
-//! 人の確定は [`SendAttempt`] に残す（ADR 0016）。HTTP の承認が行うのは疑似送信だけ。
+//! 人の確定は [`SendAttempt`] に残す（ADR 0016）。
 
 use crate::ids::{
     CardId, ChannelId, CommentId, IdempotencyKey, MemberId, OperationId, SimulatedSendId,
@@ -446,6 +446,21 @@ pub enum ApproveError {
     /// 同じ冪等キーが別の内容（card_id・card_version・snapshot_hash のどれか）に使われた。
     #[error("idempotency key was reused with different approval content")]
     IdempotencyKeyReused,
+    /// 外部への送信を承認できるのは人だけ。
+    #[error("only a human can approve an external send")]
+    NotHuman,
+    /// 承認の期限が過ぎた（ADR 0002）。
+    #[error("approval deadline has passed")]
+    Expired,
+    /// 宛先がメールアドレスの形ではない。
+    #[error("recipient is not an email address")]
+    RecipientNotAnAddress,
+    /// 宛先がサーバーの許可リストに無い（ADR 0016）。
+    #[error("recipient is not on the allow list")]
+    RecipientNotAllowed,
+    /// 件名が無いか、添付がある。承認した内容のままでは送れない。
+    #[error("mail needs a subject and cannot carry attachments")]
+    MailContentUnsupported,
     /// 保存先で確定できなかった。カードは変えていない。HTTP では共通の 500 を返すので、
     /// ワイヤ形式には無い。
     #[error("approval card could not be saved")]
@@ -461,9 +476,14 @@ impl ApproveError {
         match self {
             Self::CardNotFound => 404,
             Self::Unavailable => 500,
-            Self::NotDecider => 403,
-            Self::CardIdMismatch | Self::IdempotencyKeyReused => 422,
+            Self::NotDecider | Self::NotHuman => 403,
+            Self::CardIdMismatch
+            | Self::IdempotencyKeyReused
+            | Self::RecipientNotAnAddress
+            | Self::RecipientNotAllowed
+            | Self::MailContentUnsupported => 422,
             Self::VersionConflict { .. }
+            | Self::Expired
             | Self::SnapshotMismatch
             | Self::NotAwaitingApproval { .. }
             | Self::ApprovalInProgress => 409,

@@ -10,6 +10,9 @@
 //!
 //! 接続先はループバック（127.0.0.1）だけ。外部への接続は無い。
 
+#[path = "../tests/mail_mock/mod.rs"]
+mod mail_mock;
+
 use std::io::{Read, Write};
 use std::net::{Shutdown, SocketAddr, TcpStream};
 use std::sync::{Arc, Mutex};
@@ -215,6 +218,55 @@ fn logs_have_no_canary_and_at_least_one_event() {
     assert_no_canary(&lines.join("\n"), "ログ");
     // 各行が JSON Lines として妥当なことは kinds() のパースで確認する。
     assert_eq!(kinds(&lines).len(), lines.len());
+}
+
+// (a2) 本物の送信（#1438）でも、トークン・宛先・件名・本文がログに出ないこと。
+#[test]
+fn sent_and_refused_mail_have_no_canary_in_logs() {
+    const TO: &str = "customer@example.invalid";
+    let mock = mail_mock::MailMock::start(mail_mock::Reply::Accept);
+    let sink = Arc::new(MemorySink::new());
+    for allowed in ["other@example.invalid", TO] {
+        let mut ledger = ApprovalLedger::new();
+        ledger.create_card(new_card("card-flow-1")).expect("card");
+        let ledger = Arc::new(Mutex::new(ledger));
+        let timeout = std::time::Duration::from_secs(5);
+        let client =
+            pelway_mail::MailClient::for_loopback(mock.addr, "acct0", CANARY_SECRET, timeout)
+                .expect("client");
+        let mailer = crate::mail::Mailer::new(client, "from@example.invalid", &[allowed]);
+        let server = crate::serve_inner_with_cors(
+            "127.0.0.1:0".parse().unwrap(),
+            Arc::clone(&ledger),
+            Arc::new(Mutex::new(crate::DataStore::new_demo_seeded(0))),
+            crate::CONNECTION_DEADLINE,
+            Arc::new(Logger::with_sink(
+                Arc::clone(&sink) as Arc<dyn LogSink>,
+                SALT.to_vec(),
+            )),
+            crate::Integrations {
+                runner: None,
+                mailer: Some(Arc::new(mailer.expect("mailer"))),
+            },
+            crate::CorsConfig::default(),
+        )
+        .expect("serve");
+        let req = approve_json(&ledger, "card-flow-1", "mail-canary-000001", None);
+        let expected = if allowed == TO { 200 } else { 422 };
+        assert_eq!(post_approve(server.local_addr(), &req).0, expected);
+    }
+
+    // 送った要求には入っていて、ログには無い。
+    let requests = mock.requests();
+    assert_eq!(requests.len(), 1);
+    let (head, body) = &requests[0];
+    assert!(head.contains(CANARY_SECRET));
+    assert_eq!(canary_hits(&body.to_string()), 2, "件名と本文");
+    let log = sink.lines().join("\n");
+    assert_no_canary(&log, "ログ");
+    assert!(!log.contains("example.invalid"), "{log}");
+    let sends = kinds(&sink.lines());
+    assert_eq!(sends.iter().filter(|k| *k == "mail_send").count(), 1);
 }
 
 // (b) 生の合成 ID がログに 0 件で、仮名化した ID があること。

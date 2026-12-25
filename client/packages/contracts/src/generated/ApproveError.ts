@@ -12,4 +12,9 @@ export type ApproveError =
   | { code: "snapshot_mismatch" }
   | { code: "not_awaiting_approval"; state: TaskState }
   | { code: "approval_in_progress" }
-  | { code: "idempotency_key_reused" };
+  | { code: "idempotency_key_reused" }
+  | { code: "not_human" }
+  | { code: "expired" }
+  | { code: "recipient_not_an_address" }
+  | { code: "recipient_not_allowed" }
+  | { code: "mail_content_unsupported" };

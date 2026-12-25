@@ -1,0 +1,392 @@
+//! 承認したメールの本物の送信（#1438）の結合テスト。送り先はループバックの模擬サーバー
+//! だけで、外部のネットワークに出ない。
+
+mod mail_mock;
+
+use std::collections::BTreeMap;
+use std::io::{Read, Write};
+use std::net::{Shutdown, SocketAddr, TcpStream};
+use std::sync::{Arc, Mutex, mpsc};
+use std::time::Duration;
+
+use mail_mock::{MailMock, Reply};
+use pelway_contract::approval::{ApprovalCard, Decider, approve_path, card_path, comments_path};
+use pelway_contract::ids::{CardId, WorkspaceId};
+use pelway_contract::ledger::{ApprovalLedger, CardPersistence, NewCard};
+use pelway_contract::snapshot::ActionPayload;
+use pelway_contract::store::{DataStore, PersistError};
+use pelway_contract::task::{ActionKind, TaskState};
+use pelway_http::mail::Mailer;
+use pelway_http::{SharedLedger, serve_with_mailer};
+use pelway_mail::MailClient;
+use serde_json::{Value, json};
+
+const WS: &str = "ws-synthetic";
+const CARD: &str = "card-mail";
+const OTHER_CARD: &str = "card-other";
+const APPROVER: &str = "m-approver";
+const FROM: &str = "sender@example.invalid";
+const TO: &str = "allowed@example.invalid";
+
+fn payload(to: &str) -> ActionPayload {
+    ActionPayload {
+        action_kind: ActionKind::CustomerSend,
+        recipient: to.to_owned(),
+        body: "合成データの本文\n2 行目".to_owned(),
+        attachments: Vec::new(),
+        account: "acct-1".to_owned(),
+        scope: Vec::new(),
+        reference_version: None,
+        integration_version: None,
+        subject: Some("合成データの件名".to_owned()),
+    }
+}
+
+fn new_card(id: &str, payload: ActionPayload, deadline: Option<u64>) -> NewCard {
+    NewCard {
+        workspace_id: WS.into(),
+        channel_id: "ch-synthetic".into(),
+        card_id: id.into(),
+        payload,
+        requester: "m-requester".into(),
+        decider: Decider::Member(APPROVER.into()),
+        deadline,
+    }
+}
+
+fn ledger_with(payload: ActionPayload) -> SharedLedger {
+    let mut ledger = ApprovalLedger::new();
+    ledger
+        .create_card(new_card(CARD, payload, None))
+        .expect("new card");
+    Arc::new(Mutex::new(ledger))
+}
+
+fn mailer(mock: &MailMock, allowed: &[&str]) -> Mailer {
+    let client =
+        MailClient::for_loopback(mock.addr, "acct0synthetic", "tok", Duration::from_secs(5))
+            .expect("client");
+    Mailer::new(client, FROM, allowed).expect("mailer")
+}
+
+fn serve(ledger: &SharedLedger, mailer: Option<Mailer>) -> SocketAddr {
+    let store = Arc::new(Mutex::new(DataStore::new_demo_seeded(0)));
+    let addr = "127.0.0.1:0".parse().unwrap();
+    serve_with_mailer(addr, Arc::clone(ledger), store, None, mailer)
+        .expect("serve")
+        .local_addr()
+}
+
+fn http(addr: SocketAddr, method: &str, path: &str, kind: &str, body: &str) -> (u16, Value) {
+    let mut stream = TcpStream::connect(addr).expect("connect");
+    stream
+        .set_read_timeout(Some(Duration::from_secs(10)))
+        .expect("read timeout");
+    write!(
+        stream,
+        "{method} {path} HTTP/1.1\r\nHost: 127.0.0.1\r\nx-pelway-member-id: {APPROVER}\r\n\
+         x-pelway-member-kind: {kind}\r\nContent-Length: {}\r\n\r\n{body}",
+        body.len()
+    )
+    .expect("write");
+    let _ = stream.shutdown(Shutdown::Write);
+    let mut buf = String::new();
+    stream.read_to_string(&mut buf).expect("read response");
+    let status = buf.split_whitespace().nth(1).and_then(|s| s.parse().ok());
+    let body = buf.split_once("\r\n\r\n").map_or("", |(_, b)| b);
+    (
+        status.expect("status"),
+        serde_json::from_str(body).unwrap_or(Value::Null),
+    )
+}
+
+/// 承認者が今の版を見て作る、承認の要求。
+fn approval(ledger: &SharedLedger, key: &str) -> String {
+    let ledger = ledger.lock().expect("ledger");
+    let card = ledger.card(&CARD.into()).expect("card");
+    json!({
+        "card_id": CARD,
+        "card_version": card.card_version,
+        "snapshot_hash": card.snapshot_hash,
+        "idempotency_key": format!("real-send-key-000{key}"),
+    })
+    .to_string()
+}
+
+fn post_approve(addr: SocketAddr, body: &str) -> (u16, Value) {
+    http(addr, "POST", &approve_path(&CARD.into()), "human", body)
+}
+
+fn card(ledger: &SharedLedger) -> ApprovalCard {
+    let ledger = ledger.lock().expect("ledger");
+    ledger.card(&CARD.into()).expect("card").clone()
+}
+
+#[test]
+fn approved_version_is_what_the_provider_receives_once() {
+    let mock = MailMock::start(Reply::Accept);
+    let ledger = ledger_with(payload("allowed@Example.INVALID"));
+    let addr = serve(&ledger, Some(mailer(&mock, &["allowed@EXAMPLE.invalid"])));
+    let req = approval(&ledger, "1");
+    let (status, first) = post_approve(addr, &req);
+    assert_eq!(
+        (status, &first["state"]),
+        (200, &json!("sent_awaiting_reply"))
+    );
+    assert_eq!(first["simulated_send_id"], Value::Null);
+    assert_eq!(post_approve(addr, &req), (200, first), "同じキーの再送");
+
+    let requests = mock.requests();
+    assert_eq!(requests.len(), 1);
+    let (head, body) = &requests[0];
+    let card = card(&ledger);
+    assert_eq!(card.send_attempts.len(), 1);
+    let attempt = &card.send_attempts[0];
+    assert_eq!(body["from"], FROM);
+    assert_eq!(body["to"], attempt.payload.recipient);
+    assert_eq!(body["subject"], json!(attempt.payload.subject));
+    assert_eq!(body["text"], attempt.payload.body);
+    assert_eq!(
+        body["headers"]["X-Pelway-Operation-Id"],
+        attempt.operation_id.as_str()
+    );
+    assert!(head.starts_with("POST "), "{head}");
+}
+
+/// 承認しても送らず、カードも変えない。
+fn assert_refused(payload: ActionPayload, allowed: &[&str], status: u16, code: &str) {
+    let mock = MailMock::start(Reply::Accept);
+    let ledger = ledger_with(payload);
+    let addr = serve(&ledger, Some(mailer(&mock, allowed)));
+    let before = card(&ledger);
+    let (got, error) = post_approve(addr, &approval(&ledger, "1"));
+    assert_eq!((got, &error["code"]), (status, &json!(code)));
+    assert_eq!(card(&ledger), before);
+    assert_eq!(mock.requests().len(), 0);
+}
+
+#[test]
+fn recipients_outside_the_allow_list_are_refused() {
+    for to in [
+        "other@example.invalid",
+        "Allowed@example.invalid",
+        "allowed@sub.example.invalid",
+    ] {
+        assert_refused(payload(to), &[TO], 422, "recipient_not_allowed");
+    }
+}
+
+#[test]
+fn recipients_that_are_not_a_single_address_are_refused() {
+    for to in [
+        "B社 ご担当者",
+        "allowed@example.invalid\r\nBcc: x@example.invalid",
+        "allowed@example.invalid\n",
+        "allowed@example.invalid\0",
+        "allowed@example.invalid,x@example.invalid",
+        "名前 <allowed@example.invalid>",
+        " allowed@example.invalid",
+        "@example.invalid",
+        "allowed@",
+    ] {
+        assert_refused(payload(to), &[TO], 422, "recipient_not_an_address");
+    }
+    // 許可リストの側にも、こうした値は入れられない。
+    let mock = MailMock::start(Reply::Accept);
+    for bad in ["allowed@example.invalid\n", "B社 ご担当者"] {
+        let client = MailClient::for_loopback(mock.addr, "a", "t", Duration::from_secs(1));
+        let error = Mailer::new(client.expect("client"), FROM, &[bad]).expect_err("使えない値");
+        assert!(!error.contains(bad), "値を出さない: {error}");
+    }
+}
+
+#[test]
+fn content_that_mail_cannot_carry_is_refused() {
+    let no_subject = ActionPayload {
+        subject: None,
+        ..payload(TO)
+    };
+    let attached = ActionPayload {
+        attachments: vec!["file-1".to_owned()],
+        ..payload(TO)
+    };
+    for payload in [no_subject, attached] {
+        assert_refused(payload, &[TO], 422, "mail_content_unsupported");
+    }
+}
+
+#[test]
+fn bots_and_expired_cards_cannot_send() {
+    let mock = MailMock::start(Reply::Accept);
+    let ledger = ledger_with(payload(TO));
+    let addr = serve(&ledger, Some(mailer(&mock, &[TO])));
+    let path = approve_path(&CARD.into());
+    let (status, error) = http(addr, "POST", &path, "bot", &approval(&ledger, "1"));
+    assert_eq!((status, &error["code"]), (403, &json!("not_human")));
+
+    let mut expired = ApprovalLedger::new();
+    expired
+        .create_card(new_card(CARD, payload(TO), Some(1)))
+        .expect("new card");
+    let expired = Arc::new(Mutex::new(expired));
+    let addr = serve(&expired, Some(mailer(&mock, &[TO])));
+    let (status, error) = post_approve(addr, &approval(&expired, "1"));
+    assert_eq!((status, &error["code"]), (409, &json!("expired")));
+    assert_eq!(mock.requests().len(), 0);
+}
+
+#[test]
+fn changing_the_content_after_reading_it_blocks_the_send() {
+    let changes: [fn(&mut ActionPayload); 3] = [
+        |p| p.subject = Some("別の件名".to_owned()),
+        |p| p.body = "別の本文".to_owned(),
+        |p| p.recipient = "second@example.invalid".to_owned(),
+    ];
+    for change in changes {
+        let mock = MailMock::start(Reply::Accept);
+        let ledger = ledger_with(payload(TO));
+        let addr = serve(
+            &ledger,
+            Some(mailer(&mock, &[TO, "second@example.invalid"])),
+        );
+        let seen = approval(&ledger, "1");
+        let mut changed = payload(TO);
+        change(&mut changed);
+        ledger
+            .lock()
+            .expect("ledger")
+            .revise_snapshot(&CARD.into(), changed)
+            .expect("revise");
+        let (status, error) = post_approve(addr, &seen);
+        assert_eq!((status, &error["code"]), (409, &json!("version_conflict")));
+        assert_eq!(mock.requests().len(), 0);
+    }
+}
+
+#[test]
+fn other_requests_are_served_while_the_provider_is_slow() {
+    let (go, wait) = mpsc::channel();
+    let mock = MailMock::start(Reply::AcceptAfter(wait));
+    let ledger = ledger_with(payload(TO));
+    ledger
+        .lock()
+        .expect("ledger")
+        .create_card(new_card(OTHER_CARD, payload(TO), None))
+        .expect("new card");
+    let addr = serve(&ledger, Some(mailer(&mock, &[TO])));
+    let req = approval(&ledger, "1");
+    let first = std::thread::spawn({
+        let req = req.clone();
+        move || post_approve(addr, &req)
+    });
+    while mock.requests().is_empty() {
+        assert!(!first.is_finished(), "提供元に届く前に終わった");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+
+    // 提供元はまだ応答していない。
+    let read = |id: &str| {
+        let path = format!("{}?actor={APPROVER}", card_path(&CardId::from(id)));
+        http(addr, "GET", &path, "human", "")
+    };
+    assert_eq!(read(OTHER_CARD).0, 200);
+    assert_eq!(read(CARD).1["state"], "sending");
+    let comment = json!({"card_id": OTHER_CARD, "body": "確認しました"}).to_string();
+    let path = comments_path(&OTHER_CARD.into());
+    assert_eq!(http(addr, "POST", &path, "human", &comment).0, 200);
+    let (status, error) = post_approve(addr, &req);
+    assert_eq!(
+        (status, &error["code"]),
+        (409, &json!("approval_in_progress"))
+    );
+    let (status, error) = post_approve(addr, &approval(&ledger, "2"));
+    assert_eq!(
+        (status, &error["code"]),
+        (409, &json!("not_awaiting_approval"))
+    );
+
+    go.send(()).expect("signal");
+    assert_eq!(first.join().expect("approve").0, 200);
+    assert_eq!(mock.requests().len(), 1);
+}
+
+/// カードの保存先の偽物。`fail` の間は保存に失敗する。
+#[derive(Debug, Clone, Default)]
+struct Disk {
+    cards: Arc<Mutex<BTreeMap<String, ApprovalCard>>>,
+    fail: Arc<Mutex<bool>>,
+}
+
+impl Disk {
+    /// サーバーを起動し直したときの台帳。
+    fn open(&self) -> SharedLedger {
+        let mut ledger = ApprovalLedger::new();
+        ledger
+            .attach_persistence(Box::new(self.clone()), &[WS.into()])
+            .expect("attach");
+        Arc::new(Mutex::new(ledger))
+    }
+}
+
+impl CardPersistence for Disk {
+    fn load(&self, _: &WorkspaceId) -> Result<Vec<ApprovalCard>, PersistError> {
+        Ok(self.cards.lock().unwrap().values().cloned().collect())
+    }
+
+    fn save(&self, card: &ApprovalCard) -> Result<(), PersistError> {
+        if *self.fail.lock().unwrap() {
+            return Err(PersistError("synthetic".to_owned()));
+        }
+        let id = card.card_id.as_str().to_owned();
+        self.cards.lock().unwrap().insert(id, card.clone());
+        Ok(())
+    }
+}
+
+#[test]
+fn nothing_is_sent_unless_the_start_is_saved() {
+    let mock = MailMock::start(Reply::Accept);
+    let disk = Disk::default();
+    let ledger = disk.open();
+    ledger
+        .lock()
+        .expect("ledger")
+        .create_card(new_card(CARD, payload(TO), None))
+        .expect("new card");
+    let addr = serve(&ledger, Some(mailer(&mock, &[TO])));
+    *disk.fail.lock().unwrap() = true;
+    let (status, error) = post_approve(addr, &approval(&ledger, "1"));
+    assert_eq!((status, &error["code"]), (500, &json!("internal")));
+    assert_eq!(card(&ledger).state, TaskState::AwaitingSendApproval);
+    assert_eq!(mock.requests().len(), 0);
+}
+
+#[test]
+fn an_unknown_outcome_is_never_sent_again_even_after_a_restart() {
+    let mock = MailMock::start(Reply::Close);
+    let disk = Disk::default();
+    let ledger = disk.open();
+    ledger
+        .lock()
+        .expect("ledger")
+        .create_card(new_card(CARD, payload(TO), None))
+        .expect("new card");
+    let addr = serve(&ledger, Some(mailer(&mock, &[TO])));
+    let req = approval(&ledger, "1");
+    let (status, outcome) = post_approve(addr, &req);
+    assert_eq!(
+        (status, &outcome["state"]),
+        (200, &json!("outcome_unknown"))
+    );
+    assert_eq!(post_approve(addr, &req), (200, outcome));
+
+    let ledger = disk.open();
+    let addr = serve(&ledger, Some(mailer(&mock, &[TO])));
+    assert_eq!(post_approve(addr, &req).0, 409, "前の要求の再送");
+    let (status, error) = post_approve(addr, &approval(&ledger, "2"));
+    assert_eq!(
+        (status, &error["code"]),
+        (409, &json!("not_awaiting_approval"))
+    );
+    assert_eq!(mock.requests().len(), 1);
+}

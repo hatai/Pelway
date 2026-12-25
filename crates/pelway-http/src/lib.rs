@@ -51,10 +51,12 @@
 //!   参照形式だけを受け付け、形式に合わない値（本文や人物情報の自由文の複製）は
 //!   400 で拒否する（作成応答・GET 一覧の直列化に出さない）。
 //! - 待ち受けは 127.0.0.1 だけ。127.0.0.2 など 127/8 のほかのアドレスや `::1` を含む
-//!   IPv6 も拒否（QA 18:21、リード決定 2026-11-09 19:14）。外部への接続はしない。
+//!   IPv6 も拒否（QA 18:21、リード決定 2026-11-09 19:14）。外部へ接続するのは、本物の送信（[`mail`]）を
+//!   付けたときだけ。
 //! - [`ApprovalLedger`](pelway_contract::ledger::ApprovalLedger) 全体を 1 つの
 //!   `std::sync::Mutex` で包んで共有する。1 つの要求の中で予約から模擬送信・
 //!   完了までをロックを持ったまま行い、途中で別の要求が割り込まない。
+//!   本物の送信では、開始を保存したらロックを離し、提供元の応答を待つ間はほかの要求を通す。
 //!   ロックが poison した場合は 500 を返して状態を変えない
 //!   （[`pelway_contract::store::DataStore`] も同じ扱い）。
 //! - 要求本文の上限は [`MAX_BODY_BYTES`]（64 KiB）。`Content-Length` が上限を超えたら
@@ -93,8 +95,8 @@ use std::sync::{Arc, Mutex};
 use std::time::SystemTime;
 
 use pelway_contract::approval::{
-    ApproveError, ApproveRequest, CommentError, ConfirmOutcomeError, ConfirmOutcomeRequest,
-    ReviseError, ReviseRequest, SaveCommentRequest,
+    ApprovalCard, ApproveError, ApproveRequest, CommentError, ConfirmOutcomeError,
+    ConfirmOutcomeRequest, ReviseError, ReviseRequest, SaveCommentRequest,
 };
 use pelway_contract::decision::{
     CreateDecisionError, CreateDecisionRequest, DecideRequest, DecisionError,
@@ -108,6 +110,8 @@ use pelway_contract::store::{
     CreateBasisRecordRequest, CreateUsePolicyRequest, DataStore, NewBasisRecord, NewMessage,
     NewUsePolicy, PurposeId, StoreError, WithdrawBasisRecordRequest,
 };
+use pelway_contract::task::ActionKind;
+use pelway_mail::SendOutcome;
 use serde::Serialize;
 
 /// デモ用サーバー実行バイナリ（`pelway-demo-server`）の既定の待ち受けアドレス。
@@ -116,6 +120,7 @@ use serde::Serialize;
 pub const DEMO_SERVER_DEFAULT_BIND_ADDR: &str = "127.0.0.1:8787";
 
 pub mod log;
+pub mod mail;
 pub mod trace;
 
 // GDPR-07「本文を残さないログ」の検証（QA 用）。もともと tests/no_body_logs.rs の
@@ -608,6 +613,32 @@ pub fn serve_with_store_and_runner(
     )
 }
 
+/// [`serve_with_store_and_runner`] に、承認したメールの本物の送信（#1438）を加えたもの。
+/// `mailer` が `None` なら疑似送信のまま。
+///
+/// # Errors
+/// 127.0.0.1 以外のアドレス、またはソケットの失敗。環境変数の CORS 設定が不正なら [`ServeError::InvalidCorsConfig`]。
+pub fn serve_with_mailer(
+    addr: SocketAddr,
+    ledger: SharedLedger,
+    store: SharedDataStore,
+    runner: Option<Arc<pelway_runner::Runner>>,
+    mailer: Option<mail::Mailer>,
+) -> Result<Server, ServeError> {
+    serve_inner_with_cors(
+        addr,
+        ledger,
+        store,
+        CONNECTION_DEADLINE,
+        Arc::new(log::Logger::disabled()),
+        Integrations {
+            runner,
+            mailer: mailer.map(Arc::new),
+        },
+        CorsConfig::from_env().map_err(ServeError::InvalidCorsConfig)?,
+    )
+}
+
 /// [`serve_with_logger`] に QA-GDPR-02 の保存部を加えたもの。**テストと既知 salt の
 /// 検証用**（ログ付き・保存部指定）。本番相当のログ付き起動は
 /// [`serve_with_store_and_logger_urandom`] を使う。
@@ -685,7 +716,7 @@ pub fn serve_with_cors_config(
         Arc::new(Mutex::new(DataStore::new_demo_seeded(now_ms()))),
         CONNECTION_DEADLINE,
         Arc::new(log::Logger::disabled()),
-        None,
+        Integrations::default(),
         cors,
     )
 }
@@ -705,9 +736,19 @@ fn serve_inner(
         store,
         connection_deadline,
         logger,
-        runner,
+        Integrations {
+            runner,
+            mailer: None,
+        },
         cors,
     )
+}
+
+/// 経路処理から呼ぶ、付けても付けなくてもよい部品。
+#[derive(Clone, Default)]
+struct Integrations {
+    runner: Option<Arc<pelway_runner::Runner>>,
+    mailer: Option<Arc<mail::Mailer>>,
 }
 
 /// 経路処理へ進めるかを決める入口の判定材料。CORS の Origin 許可リストと、
@@ -724,7 +765,7 @@ fn serve_inner_with_cors(
     store: SharedDataStore,
     connection_deadline: std::time::Duration,
     logger: Arc<log::Logger>,
-    runner: Option<Arc<pelway_runner::Runner>>,
+    integrations: Integrations,
     cors: CorsConfig,
 ) -> Result<Server, ServeError> {
     // 待ち受けは 127.0.0.1 だけ（QA 18:21、リード決定 2026-11-09 19:14）。
@@ -740,12 +781,12 @@ fn serve_inner_with_cors(
     };
     std::thread::spawn(move || {
         for stream in listener.incoming() {
-            let (Ok(mut stream), ledger, store, logger, runner, admission) = (
+            let (Ok(mut stream), ledger, store, logger, integrations, admission) = (
                 stream,
                 Arc::clone(&ledger),
                 Arc::clone(&store),
                 Arc::clone(&logger),
-                runner.clone(),
+                integrations.clone(),
                 admission.clone(),
             ) else {
                 continue;
@@ -757,7 +798,7 @@ fn serve_inner_with_cors(
                     &store,
                     connection_deadline,
                     &logger,
-                    runner.as_deref(),
+                    &integrations,
                     &admission,
                 );
             });
@@ -797,7 +838,7 @@ fn handle_conn(
     store: &SharedDataStore,
     connection_deadline: std::time::Duration,
     logger: &log::Logger,
-    runner: Option<&pelway_runner::Runner>,
+    integrations: &Integrations,
     admission: &Admission,
 ) {
     let started = std::time::Instant::now();
@@ -806,7 +847,7 @@ fn handle_conn(
     // 1 回の読み取りのタイムアウトは read_once / drain が読み取りのたびに設定する。
     let deadline = deadline_at(std::time::Instant::now(), connection_deadline);
     let (response, route) = match read_request(stream, deadline) {
-        Ok(req) => route(&req, ledger, store, logger, runner, admission),
+        Ok(req) => route(&req, ledger, store, logger, integrations, admission),
         Err(resp) => (resp, log::Route::Unknown),
     };
     let elapsed_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
@@ -1118,7 +1159,7 @@ fn route(
     ledger: &SharedLedger,
     store: &SharedDataStore,
     logger: &log::Logger,
-    runner: Option<&pelway_runner::Runner>,
+    integrations: &Integrations,
     admission: &Admission,
 ) -> (Response, log::Route) {
     if let Some(host) = header(req, "host")
@@ -1143,7 +1184,7 @@ fn route(
         );
     }
 
-    let (mut response, route) = route_inner(req, ledger, store, logger, runner);
+    let (mut response, route) = route_inner(req, ledger, store, logger, integrations);
     // 応答は Origin の有無で変わる（ACAO の付与）ため、すべての経路応答に
     // `Vary: Origin` を付ける。付けないと共有キャッシュが Origin なしの応答を
     // 許可 Origin 付きの要求へ再利用しうる（fetch spec の CORS とキャッシュの節）。
@@ -1201,7 +1242,7 @@ fn route_inner(
     ledger: &SharedLedger,
     store: &SharedDataStore,
     logger: &log::Logger,
-    runner: Option<&pelway_runner::Runner>,
+    integrations: &Integrations,
 ) -> (Response, log::Route) {
     let path = req.path.split('?').next().unwrap_or("");
     let segments: Vec<&str> = path.split('/').collect();
@@ -1239,7 +1280,9 @@ fn route_inner(
         });
         let resp = match (route_kind, req.method.as_str()) {
             (log::Route::Comments, "POST") => handle_comments(req, card, ledger, logger),
-            (log::Route::Approve, "POST") => handle_approve(req, card, ledger, logger),
+            (log::Route::Approve, "POST") => {
+                handle_approve(req, card, ledger, logger, integrations.mailer.as_deref())
+            }
             (log::Route::Revise, "POST") => handle_revise(req, card, ledger, logger),
             (log::Route::Outcome, "POST") => handle_confirm_outcome(req, card, ledger, logger),
             (log::Route::Card, "GET") => handle_get_card(req, card, ledger, logger),
@@ -1281,7 +1324,13 @@ fn route_inner(
             card: None,
         });
         let resp = match req.method.as_str() {
-            "POST" => handle_decide(req, decision, ledger, logger, runner),
+            "POST" => handle_decide(
+                req,
+                decision,
+                ledger,
+                logger,
+                integrations.runner.as_deref(),
+            ),
             _ => Response::error(
                 405,
                 &HttpError::MethodNotAllowed,
@@ -1316,7 +1365,9 @@ fn route_inner(
             card: None,
         });
         let resp = match req.method.as_str() {
-            "POST" => handle_post_message(req, channel, store, logger, runner),
+            "POST" => {
+                handle_post_message(req, channel, store, logger, integrations.runner.as_deref())
+            }
             "GET" => handle_list_channel_messages(req, channel, store, logger),
             _ => Response::error(
                 405,
@@ -1436,6 +1487,11 @@ fn approve_error_code(e: &pelway_contract::approval::ApproveError) -> log::Code 
         E::NotAwaitingApproval { .. } => log::Code::NotAwaitingApproval,
         E::ApprovalInProgress => log::Code::ApprovalInProgress,
         E::IdempotencyKeyReused => log::Code::IdempotencyKeyReused,
+        E::NotHuman => log::Code::NotHuman,
+        E::Expired => log::Code::Expired,
+        E::RecipientNotAnAddress => log::Code::RecipientNotAnAddress,
+        E::RecipientNotAllowed => log::Code::RecipientNotAllowed,
+        E::MailContentUnsupported => log::Code::MailContentUnsupported,
     }
 }
 
@@ -1558,6 +1614,7 @@ fn handle_approve(
     path_card: &str,
     ledger: &SharedLedger,
     logger: &log::Logger,
+    mailer: Option<&mail::Mailer>,
 ) -> Response {
     // 認証は無い（デモ用）。合成ヘッダーで承認する人を受ける（#86）。
     // 台帳がカードの承認者であることを確かめ、違えば 403 で断る。
@@ -1568,8 +1625,8 @@ fn handle_approve(
         return bad_request();
     };
     // 種類は仕様 04 §2 の 4 値（MemberKind::parse が serde のワイヤ値と同じ対応を持つ）。
-    // 承認の身元検査（承認者との一致）は member_id だけで行う。kind は形式だけ検証する。
-    let Some(_member_kind) = MemberKind::parse(kind) else {
+    // 承認者との一致は member_id だけで見る。kind は、外部へ送るときに人であることを見る。
+    let Some(member_kind) = MemberKind::parse(kind) else {
         return bad_request();
     };
 
@@ -1581,9 +1638,26 @@ fn handle_approve(
         return Response::error(e.http_status(), &e, approve_error_code(&e));
     }
 
-    // 予約から模擬送信・完了までをロックを持ったまま行い、割り込みを許さない。
+    let shared = ledger;
     match ledger.lock() {
         Ok(mut ledger) => {
+            // メールとして送るのは顧客への送信だけ。ほかの操作は疑似送信のまま。
+            let is_mail = |c: &ApprovalCard| c.payload.action_kind == ActionKind::CustomerSend;
+            if let Some(mailer) = mailer
+                && ledger.card(&approve_req.card_id).is_some_and(is_mail)
+            {
+                let operator = MemberId::from(member_id);
+                let result = mail::approve_and_send(
+                    mailer,
+                    shared,
+                    ledger,
+                    &approve_req,
+                    &operator,
+                    member_kind,
+                );
+                return mail_response(result, logger);
+            }
+            // 予約から模擬送信・完了までをロックを持ったまま行い、割り込みを許さない。
             // 冪等リプレイ（再送）では send_log が増えない。この要求で新しい
             // 疑似送信が行われたときだけ承認・模擬送信の出来事を出す。
             let sends_before = ledger.send_log().len();
@@ -1609,6 +1683,30 @@ fn handle_approve(
             }
         }
         Err(_) => internal_error(),
+    }
+}
+
+/// 本物の送信をした承認の応答。送信の結果が何であっても、記録できていれば 200 で、
+/// 結果はカードの状態で伝える。
+fn mail_response(result: Result<mail::Approved, ApproveError>, logger: &log::Logger) -> Response {
+    match result {
+        Ok((outcome, sent)) => {
+            if let Some(sent) = sent {
+                let card = logger.id(outcome.card_id.as_str());
+                logger.emit(log::Event::Approved { card: card.clone() });
+                logger.emit(log::Event::MailSend {
+                    card,
+                    outcome: match sent {
+                        SendOutcome::Accepted { .. } => log::MailOutcome::Accepted,
+                        SendOutcome::NotSent(_) => log::MailOutcome::NotSent,
+                        SendOutcome::Unknown(_) => log::MailOutcome::Unknown,
+                    },
+                });
+            }
+            Response::json(200, &outcome)
+        }
+        Err(ApproveError::Unavailable) => internal_error(),
+        Err(e) => Response::error(e.http_status(), &e, approve_error_code(&e)),
     }
 }
 
