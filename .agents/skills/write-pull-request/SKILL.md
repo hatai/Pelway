@@ -5,6 +5,8 @@ description: "Use when creating a new GitHub pull request or fixing the title/bo
 
 # Write Pull Request
 
+Claude Code Projects のスレッド（`mcp__hearthbot__` のツールがある）では、先に skill `claude-code-projects` を読み、T3 Code 前提の手順を読み替える。
+
 GitHub PR のタイトルと説明本文を書く・直す手順。
 情報源はその時点の実際の差分。作業メモ、過去のドラフト、自分の記憶ではない。
 
