@@ -315,7 +315,7 @@ def own_login():  # 見張りの gh の login（担当者の判定と、格上�
 def logins(x):  # Issue・PR の担当者の login
     return [a["login"] for a in (x.get("assignees") or []) if isinstance(a, dict) and isinstance(a.get("login"), str)]
 def mine(x): return own_login() is not None and logins(x) == [own_login()]  # 指揮役が扱うのは、担当者が自分 1 人だけのもの
-def others(x): return own_login() is not None and bool(logins(x)) and not mine(x)
+def others(x): return bool(logins(x)) and not mine(x)  # 自分の login を読めない巡回は、担当者のいるものをすべて含む
 # 見張りが動いていることを示す行（Issue #504）。HEARTBEAT_SECS ごとに 1 行。
 # PELWAY_WATCH_HEARTBEAT_SECS で差し替えられる（テスト用）。
 HEARTBEAT_SECS = env_secs("PELWAY_WATCH_HEARTBEAT_SECS", 600)

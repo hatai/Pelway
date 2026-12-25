@@ -124,9 +124,12 @@ check "PR lines follow the source issue's assignee, or the PR's own" \
 # --- 5. ほかの人が担当の needs-decision は格上げしない ---
 issues 21:needs-decision:me 22:needs-decision:other 23:needs-decision:
 prs; : > "$MOCK/calls"
-cycle 30
-check "needs-decision of mine and unassigned ones is overdue" \
-  eq "$(grep -o '^DECISION overdue #[0-9]*' "$OUT" | tr '\n' ' ')" "DECISION overdue #21 DECISION overdue #23 "
+touch "$MOCK/user-fail"; cycle 30
+check "unreadable login -> only the unassigned needs-decision is overdue" \
+  eq "$(grep -o '^DECISION overdue #[0-9]*' "$OUT" | tr '\n' ' ')" "DECISION overdue #23 "
+rm "$MOCK/user-fail"; cycle 30
+check "login readable again -> mine is overdue, others are not" \
+  eq "$(grep -o '^DECISION overdue #[0-9]*' "$OUT" | tr '\n' ' ')" "DECISION overdue #21 "
 check "needs-decision of others is not even read" eq "$(grep -c 'issues/22' "$MOCK/calls")" "0"
 
 # --- 6. 枠は、担当者がほかの人だけの Issue を数えない ---
