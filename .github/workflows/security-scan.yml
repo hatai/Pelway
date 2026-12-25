@@ -32,6 +32,8 @@ concurrency:
 env:
   # mise.security.toml / mise.security.lock を読ませる。
   MISE_ENV: security
+  # 理由は verify.yml の env の説明を参照
+  MISE_SKILLS_FETCH: "false"
 
 jobs:
   gitleaks:

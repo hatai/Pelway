@@ -71,6 +71,9 @@ env:
   # コンテキストでも cargo を直接呼ぶため、ここにも置く）。
   CARGO_HTTP_MULTIPLEXING: "false"
   CARGO_NET_RETRY: "10"
+  # mise は、ツールに付属するエージェント用のスキル文書も取りに行き、取れないとそのツールの導入を
+  # 失敗にする。CI では使わないので取らない（配布元の一時的な障害で CI を落とさない）。
+  MISE_SKILLS_FETCH: "false"
 
 jobs:
   dynamic-ci:
@@ -159,7 +162,7 @@ jobs:
       # - cache: false — mise-action のツールキャッシュは復元内容を mise.lock と突き合わせない
       #   （公式の注意）。リモートキャッシュを使わない方針のため無効化する。追加の cache も足さない。
       # jdx/mise-action のコミット sha は GitHub 公式 lockfile（.github/workflows/actions.lock）
-      # で固定する。workflow 側は公式 lock 生成が書き換えた具体タグ @v5.6.2 を参照する。
+      # で固定する。workflow 側は公式 lock 生成が書き換えた具体タグを参照する。
       - name: Setup mise (official action)
         uses: jdx/mise-action@v5.7.0
         with:
