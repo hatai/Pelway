@@ -8,6 +8,7 @@
 //! | `POST /v1/approvals/{card_id}/comments` | [`SaveCommentRequest`] | コメントを保存するだけ。状態・`card_version`・`snapshot_hash` のいずれも変えず、送信しない。現在の `snapshot_hash` を返す。送信承認待ちでないカードには 409 `not_awaiting_approval` |
 //! | `POST /v1/approvals/{card_id}/approve` | [`ApproveRequest`] | 版・snapshot・冪等キーを検査し、疑似送信を 1 回だけ行う |
 //! | `POST /v1/approvals/{card_id}/revise` | [`ReviseRequest`] | 「直す」。本文だけを差し替えて版を上げる。前の版への承認は通らなくなり、状態は送信承認待ちのまま。送信しない |
+//! | `POST /v1/approvals/{card_id}/outcome` | [`ConfirmOutcomeRequest`] | 結果不明の送信を、承認者が「送信済み」か「未送信」に確定する。送信しない |
 //! | `GET /v1/approvals/{card_id}?actor={member_id}` | なし | 現在のカード（[`ApprovalCard`]）を返す。承認と改訂に使う版と `snapshot_hash` はここで読む |
 //!
 //! # UI とサーバーの役割分担
@@ -36,11 +37,12 @@
 //!
 //! TODO(U06): 承認者は単一（ADR 0002: 指名した1人か役割「代表」のどちらか。#86）。
 //! 複数承認者・「ワークスペースの誰でも承認できる」設定・承認期限は作らない。
-//! TODO(U01): 開始資格（5 秒）・attempt_started・結果不明への遷移は S1 検証前のため
-//! 疑似送信では表さない。実外部 I/O は無効。
+//! TODO(U01): 開始資格（5 秒）は S1 検証前のため表さない。外部への送信の開始・結果・
+//! 人の確定は [`SendAttempt`] に残す（ADR 0016）。HTTP の承認が行うのは疑似送信だけ。
 
 use crate::ids::{
-    CardId, ChannelId, CommentId, IdempotencyKey, MemberId, SimulatedSendId, WorkspaceId,
+    CardId, ChannelId, CommentId, IdempotencyKey, MemberId, OperationId, SimulatedSendId,
+    WorkspaceId,
 };
 use crate::member::MemberKind;
 use crate::snapshot::{ActionPayload, SubjectError};
@@ -130,6 +132,8 @@ pub const COMMENTS_PATH: &str = "/v1/approvals/{card_id}/comments";
 pub const APPROVE_PATH: &str = "/v1/approvals/{card_id}/approve";
 /// 「直す」（改訂）API のパス。
 pub const REVISE_PATH: &str = "/v1/approvals/{card_id}/revise";
+/// 結果不明の確定 API のパス。
+pub const OUTCOME_PATH: &str = "/v1/approvals/{card_id}/outcome";
 /// カードを読む API のパス。
 pub const CARD_PATH: &str = "/v1/approvals/{card_id}";
 
@@ -151,6 +155,12 @@ pub fn approve_path(card_id: &CardId) -> String {
 #[must_use]
 pub fn revise_path(card_id: &CardId) -> String {
     REVISE_PATH.replace("{card_id}", card_id.as_str())
+}
+
+/// [`OUTCOME_PATH`] の `{card_id}` を差し替えて、要求に使う実際の経路を作る。
+#[must_use]
+pub fn outcome_path(card_id: &CardId) -> String {
+    OUTCOME_PATH.replace("{card_id}", card_id.as_str())
 }
 
 /// [`CARD_PATH`] の `{card_id}` を差し替えて、要求に使う実際の経路を作る。
@@ -262,6 +272,64 @@ pub struct ApprovalCard {
     pub comments: Vec<CardComment>,
     /// 疑似送信済みなら、その安定 ID。
     pub simulated_send_id: Option<SimulatedSendId>,
+    /// 外部への送信の記録（古い順）。疑似送信は含まない。
+    pub send_attempts: Vec<SendAttempt>,
+}
+
+/// 外部への送信 1 回の記録。提供元へ要求を出す前に作り、結果と人の確定を足していく。
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(deny_unknown_fields))]
+pub struct SendAttempt {
+    pub operation_id: OperationId,
+    pub card_version_approved: u64,
+    pub snapshot_hash: String,
+    /// 承認で確定した操作の中身。カードは後で直されることがあるので、ここに写しを残す。
+    pub payload: ActionPayload,
+    pub started_at: TsMs,
+    /// まだ結果を記録していなければ `None`。
+    pub result: Option<SendResult>,
+    /// 結果不明を人が確定した記録。
+    pub confirmation: Option<OutcomeConfirmation>,
+}
+
+/// 外部への送信の結果（分け方は ADR 0016）。`reason` は画面に出るので、分類の名前だけを
+/// 入れ、宛先・本文・提供元の応答の文は入れない。
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(tag = "kind", rename_all = "snake_case"))]
+pub enum SendResult {
+    /// 提供元が受理した。相手に届いたという意味ではない。
+    Sent { provider_message_id: String },
+    /// 送られていない。
+    NotSent { reason: String },
+    /// 送られたかどうか分からない。
+    Unknown { reason: String },
+}
+
+/// 人が結果不明を確定するときに選ぶ結果。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(feature = "ts-rs", derive(ts_rs::TS))]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
+pub enum ConfirmedResult {
+    Sent,
+    NotSent,
+}
+
+/// 結果不明を確定した記録。
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "ts-rs", derive(ts_rs::TS))]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(deny_unknown_fields))]
+pub struct OutcomeConfirmation {
+    /// 確定した人が見ていた、結果不明のときの版。
+    pub card_version: u64,
+    pub result: ConfirmedResult,
+    /// 根拠の文。
+    pub basis: String,
+    pub confirmed_by: MemberId,
+    pub confirmed_at: TsMs,
 }
 
 /// カードに付いたコメント。`snapshot_hash` の計算には含まれない（#87）。
@@ -338,9 +406,10 @@ pub struct ApproveOutcome {
     pub card_id: CardId,
     /// 承認による遷移後の版。
     pub card_version: u64,
-    /// 疑似送信後は常に [`TaskState::SentAwaitingReply`]。
+    /// 送信の結果で決まる。疑似送信後は常に [`TaskState::SentAwaitingReply`]。
     pub state: TaskState,
-    pub simulated_send_id: SimulatedSendId,
+    /// 外部への送信では `None`。
+    pub simulated_send_id: Option<SimulatedSendId>,
     /// 承認で確定した宛先。
     pub recipient: String,
     /// 承認で確定した本文。
@@ -452,6 +521,81 @@ impl ReviseError {
             Self::NotDecider => 403,
             Self::CardIdMismatch | Self::EmptyBody => 422,
             Self::NotAwaitingApproval { .. } | Self::VersionConflict { .. } => 409,
+        }
+    }
+}
+
+/// 確定の根拠の文の上限（Unicode のコードポイント数）。
+pub const OUTCOME_BASIS_MAX_CHARS: usize = 1000;
+
+/// `POST /v1/approvals/{card_id}/outcome` の入力。確定する人は合成ヘッダーから決める。
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "ts-rs", derive(ts_rs::TS))]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(deny_unknown_fields))]
+pub struct ConfirmOutcomeRequest {
+    pub card_id: CardId,
+    /// 確定する人が画面で見ていた版。
+    pub card_version: u64,
+    pub result: ConfirmedResult,
+    pub basis: String,
+}
+
+/// 確定の結果。同じ確定の再送には、最初と同じ値を返す。
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "ts-rs", derive(ts_rs::TS))]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(deny_unknown_fields))]
+pub struct ConfirmOutcomeResponse {
+    pub card_id: CardId,
+    /// 確定による遷移後の版。
+    pub card_version: u64,
+    /// 「送信済み」なら [`TaskState::SentAwaitingReply`]、「未送信」なら
+    /// [`TaskState::AwaitingSendApproval`]。
+    pub state: TaskState,
+    pub confirmation: OutcomeConfirmation,
+}
+
+/// 確定 API のエラー。どれもカードを変えない。
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[cfg_attr(feature = "ts-rs", derive(ts_rs::TS))]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(tag = "code", rename_all = "snake_case"))]
+pub enum ConfirmOutcomeError {
+    #[error("approval card not found")]
+    CardNotFound,
+    #[error("card_id in path and body differ")]
+    CardIdMismatch,
+    /// 操作した人はこのカードの承認者ではない。
+    #[error("operator is not the approval card decider")]
+    NotDecider,
+    /// 確定できるのは人だけ（ADR 0016）。
+    #[error("only a human can confirm an unknown outcome")]
+    NotHuman,
+    /// この結果不明は、違う結果で確定済み。
+    #[error("the outcome is already confirmed with a different result")]
+    AlreadyConfirmed,
+    #[error("approval card outcome is not unknown (state: {state:?})")]
+    NotOutcomeUnknown { state: TaskState },
+    #[error("approval card version conflict (current version: {current_version})")]
+    VersionConflict { current_version: u64 },
+    #[error("basis must not be blank")]
+    EmptyBasis,
+    #[error("basis exceeds {max_chars} characters")]
+    BasisTooLong { max_chars: usize },
+}
+
+impl ConfirmOutcomeError {
+    /// HTTP ステータスへの対応。
+    #[must_use]
+    pub fn http_status(&self) -> u16 {
+        match self {
+            Self::CardNotFound => 404,
+            Self::NotDecider | Self::NotHuman => 403,
+            Self::CardIdMismatch | Self::EmptyBasis | Self::BasisTooLong { .. } => 422,
+            Self::AlreadyConfirmed
+            | Self::NotOutcomeUnknown { .. }
+            | Self::VersionConflict { .. } => 409,
         }
     }
 }

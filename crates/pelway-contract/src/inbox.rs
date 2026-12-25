@@ -189,6 +189,7 @@ mod tests {
             deadline: None,
             comments: Vec::new(),
             simulated_send_id: None,
+            send_attempts: Vec::new(),
         }
     }
 

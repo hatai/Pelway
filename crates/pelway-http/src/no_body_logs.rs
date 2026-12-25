@@ -15,8 +15,11 @@ use std::net::{Shutdown, SocketAddr, TcpStream};
 use std::sync::{Arc, Mutex};
 use std::thread;
 
-use pelway_contract::approval::{Decider, card_path, revise_path};
-use pelway_contract::ledger::{ApprovalLedger, NewCard};
+use pelway_contract::approval::{
+    ApproveRequest, Decider, SendResult, card_path, outcome_path, revise_path,
+};
+use pelway_contract::ids::IdempotencyKey;
+use pelway_contract::ledger::{ApprovalLedger, BeginApproval, NewCard};
 use pelway_contract::pseudonym::pseudonymize;
 use pelway_contract::snapshot::ActionPayload;
 use pelway_contract::task::ActionKind;
@@ -443,4 +446,57 @@ fn revised_body_and_raw_ids_stay_out_of_logs() {
     for want in ["card_revised", "card_read"] {
         assert_eq!(ks.iter().filter(|k| *k == want).count(), 1, "{want}");
     }
+}
+
+// #1436: 結果不明の確定。根拠の文も生の ID もログに出ず、再送では出来事を重ねない。
+#[test]
+fn outcome_basis_and_raw_ids_stay_out_of_logs() {
+    let sink = Arc::new(MemorySink::new());
+    let (addr, shared) = spawn_logged(&["card-outcome"], &sink);
+    {
+        let mut ledger = shared.lock().expect("ledger lock");
+        let card = ledger.card(&"card-outcome".into()).expect("card");
+        let approver = card.decider.clone();
+        let req = ApproveRequest {
+            card_id: card.card_id.clone(),
+            card_version: card.card_version,
+            snapshot_hash: card.snapshot_hash.clone(),
+            idempotency_key: IdempotencyKey::new("outcome-log-key-0001").expect("key"),
+        };
+        let Ok(BeginApproval::Reserved(ticket)) = ledger.begin_approve(&req, &approver) else {
+            panic!("予約できるはず");
+        };
+        let started = ledger
+            .start_send(ticket, "op-log-1".into(), 1)
+            .expect("started");
+        let reason = "no_response".to_owned();
+        let _ = ledger
+            .finish_send(started, SendResult::Unknown { reason })
+            .expect("finished");
+    }
+    let body = json!({
+        "card_id": "card-outcome",
+        "card_version": 2,
+        "result": "sent",
+        "basis": format!("根拠 {CANARY_BODY}"),
+    })
+    .to_string();
+    let path = outcome_path(&"card-outcome".into());
+    for _ in 0..2 {
+        let (status, response) = http(addr, "POST", &path, &comment_headers(), body.as_bytes());
+        assert_eq!(status, 200, "{response}");
+        assert!(response.contains(CANARY_BODY), "応答には根拠の文が載る");
+    }
+
+    let lines = sink.lines();
+    let joined = lines.join("\n");
+    assert_no_canary(&joined, "ログ");
+    for id in ["card-outcome", "m-human-gdpr07"] {
+        assert!(!joined.contains(id), "生の ID {id} がログにある");
+    }
+    let confirmed = kinds(&lines)
+        .iter()
+        .filter(|k| *k == "outcome_confirmed")
+        .count();
+    assert_eq!(confirmed, 1);
 }

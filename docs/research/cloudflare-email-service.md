@@ -1,6 +1,6 @@
-# Cloudflare Email Service の送信の調査（D3 のメール送信）
+# Cloudflare Email Service の送信の調査（デモのメール送信）
 
-[#1429](https://github.com/hatai/Pelway/issues/1429)（D3 で、承認したメールを本物で 1 回だけ送る）の送り先として、Cloudflare Email Service の送信（Email Sending）の仕様を公式文書で確かめた記録。送り先に Cloudflare を選んだのは hatai。
+[#1429](https://github.com/hatai/Pelway/issues/1429)（デモで、承認したメールを本物で 1 回だけ送る）の送り先として、Cloudflare Email Service の送信（Email Sending）の仕様を公式文書で確かめた記録。送り先に Cloudflare を選んだのは hatai。
 
 - 確認日は 2026-12-25。根拠は `developers.cloudflare.com` の公式文書（Email Service と API リファレンス）だけで、実際の送信、アカウントの設定、応答の実測はしていない。
 - 「記載が無い」は、確かめた文書に見つからなかったという意味で、機能が無いという意味ではない。
@@ -9,7 +9,7 @@
 ## 結論
 
 - Pelway のサーバーから REST API で送れる。Workers のコードは要らない。
-- 無料プランは、受信者が確認の操作を済ませた宛先にしか送れない。D3 のテスト宛先だけに送る条件を、Pelway の許可リストと Cloudflare の 2 か所で守れる。
+- 無料プランは、受信者が確認の操作を済ませた宛先にしか送れない。デモのテスト宛先だけに送る条件を、Pelway の許可リストと Cloudflare の 2 か所で守れる。
 - 二重送信を防ぐ冪等キーの記載は無い。**応答が得られなかった送信は再送せず、結果不明として人の確認へ回す。**
 - 送信の記録は API で引けるが、Pelway の操作と 1 対 1 に結び付く項目が無い。照合の材料にはなるが、「未送信」の証拠には使わない。
 

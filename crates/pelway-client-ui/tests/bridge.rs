@@ -160,7 +160,7 @@ fn approve_response_moves_card_to_sent_view_state() {
         card_id: CardId::from("card-1"),
         card_version: 4,
         state: TaskState::SentAwaitingReply,
-        simulated_send_id: SimulatedSendId::from("send-1"),
+        simulated_send_id: Some(SimulatedSendId::from("send-1")),
         recipient: "customer@example.invalid".to_owned(),
         body: "合成データの本文".to_owned(),
     }));

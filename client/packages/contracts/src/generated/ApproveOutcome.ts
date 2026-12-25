@@ -12,10 +12,13 @@ export type ApproveOutcome = {
    */
   card_version: number;
   /**
-   * 疑似送信後は常に [`TaskState::SentAwaitingReply`]。
+   * 送信の結果で決まる。疑似送信後は常に [`TaskState::SentAwaitingReply`]。
    */
   state: TaskState;
-  simulated_send_id: SimulatedSendId;
+  /**
+   * 外部への送信では `None`。
+   */
+  simulated_send_id: SimulatedSendId | null;
   /**
    * 承認で確定した宛先。
    */
