@@ -121,7 +121,7 @@ while IFS= read -r raw_path || [[ -n "$raw_path" ]]; do
   case "$p" in
     # レビュー・QA・マージの手順を定める文書は、文書だけの変更でも QA を省かせない（下限は標準）。
     .agents/skills/command-team/*|.agents/skills/implement-issue/*|.agents/skills/review-pr/*| \
-    .agents/skills/security-review/*|.agents/skills/pr-watch/*|.agents/skills/coordinate-review/*|docs/superpowers/specs/agent-team.md| \
+    .agents/skills/security-review/*|.agents/skills/pr-watch/*|docs/superpowers/specs/agent-team.md| \
     docs/agents/qa-checklist.md|docs/agents/grokbot-runbook.md|docs/agents/command-team-details.md| \
     docs/agents/implement-issue-details.md|docs/agents/invariants.md|docs/agents/review/*) all_light=0 ;;
     *.md|docs/*.png|docs/*.jpg|docs/*.svg|docs/*.log|docs/*.txt|scripts/tests/*-docs.test.sh) ;;

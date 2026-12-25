@@ -28,7 +28,7 @@ description: "Internal role instructions. Do not invoke automatically. Use only 
   返答に書く（指揮役が報告者に取り次ぐ）。`needs-human` も同じ扱い。
 - 秘密（トークン、鍵、ユーザーの非公開内容）は調査記録・コミット・Issue に貼らない。
   原因を証明するのに必要な最小の引用だけを残す。
-- この skill に従う調査担当（AI 開発チームの役割として動くエージェント）は、GitHub への操作を `scripts/agent-gh dev ...` で行う（素の `gh` を使わない）。
+- GitHub への操作は、ログイン済みの普通の `gh` と `git` で行う。
 - 再現できない・確定できない原因を「見つけた原因」として報告しない。そのまま「未確定」と
   報告し、試したことと証拠を列挙する。
 - sandbox に止められたら、`systemd-run`・`nohup`・別のシェル・ラッパースクリプトなど
@@ -36,7 +36,7 @@ description: "Internal role instructions. Do not invoke automatically. Use only 
 - 根拠・事例を書くときは、一次記録（ログの行、読み取ったデータ、キャプチャ、Issue・PR の
   コメント）からの引用を付ける。引用で裏付けられない内容は「想定」と明記する。
 - 詳細文書の節の読む条件に当たったら、その節を読んでから進む。読めなければ進まずに止まる（下の「止まる条件」）。
-- 次のステップは skip しない（skip 不可）。仕事に出てきたら、理由があっても省かない: `scripts/agent-team-config effective <login>` の確認（`effective` の確認）、委託記録、`Guard:` の行、helper `required-checks` による必須チェックの確認。これらは調査の手順 1〜5 には通常出てこない。詳細文書を読まなかったこと、読む条件に当たらなかったことは、これらを飛ばす理由にならない。
+- 次のステップは、理由があっても省かない: `scripts/agent-team-config effective <login>` の確認（`effective` の確認）、helper `required-checks` による必須チェックの確認。これらは調査の手順 1〜5 には通常出てこない。詳細文書を読まなかったこと、読む条件に当たらなかったことは、これらを飛ばす理由にならない。
 
 ## 止まる条件
 

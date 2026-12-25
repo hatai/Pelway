@@ -21,21 +21,11 @@ check() {
   done
 }
 
-# ラウンドの番号は履歴から続ける。
-check round_summary_record_coordinate_summary .agents/skills/coordinate-review/references/summary.md \
-  'ラウンドサマリーの `<R>` は、PR の未編集のラウンドサマリー履歴に残る最大 `<R>` から続ける' \
-  'REST の `user.login` が `pelway-dev[bot]` で `user.type` が `Bot`、`created_at` と `updated_at` が同じ（未編集の）もので、1 行目が `### review round <R>` のものだけに限る' \
-  '新しいラウンドでは最大 `<R>` + 1 を使い、同じラウンドのままやり直すときは同じ `<R>` を使う' \
-  '`<R>` を推測せず、委託元の役割スキルが定める停止条件に従って止まる'
 
 # 指揮役のスキルは、レビューの回数を書き写さず AGENTS.md を指す（Issue #1487）。
 check round_ref_command_team .agents/skills/command-team/SKILL.md \
   '### レビューのラウンド' \
   '「Review passes」と「After the second pass」が正本'
-check round_count_ref_coordinate_summary .agents/skills/coordinate-review/references/summary.md \
-  '新しいラウンドかどうかは skill `command-team` の「レビューのラウンド」の数え方で決める' \
-  '仕様見直しでラウンドを数え直したとき（skill `command-team` の「レビューのラウンド」）も、サマリーの `<R>` は履歴から続ける' \
-  '履歴から round の記録を確かめられないとき（条件と履歴の連続の定義は skill `command-team` の「レビューのラウンド」）は'
 # 指摘の分類の基準とレビューの回数の正本（Issue #1422）。
 check agents_review_rules AGENTS.md \
   'Fix in this PR: (a) an acceptance criterion is not met' \

@@ -22,12 +22,12 @@ AI 開発チームに渡す Issue のタイトルと本文を書く・直す手�
 - 本文の見出しは下の「本文の構成」の 8 つをこの順で全部書く。書くことが無い見出しも消さず「なし」と書く。
 - 本文の構成の正本はこのスキル。`.github/ISSUE_TEMPLATE/agent-task.yml` はその写しなので、見出しを変えるときは両方を同じ PR で直す。
 - Issue の正本は本文。決まったこと・直したことはコメントで済ませず、本文に書き直す。コメントは経緯と目印（`<!-- split-plan -->`）だけに使う。
-- AI 開発チームのエージェントは `scripts/agent-gh dev` 経由で立てる。Web のフォームを通らない起票でも、このスキルの形にそろえる。
+- 起票は、ログイン済みの普通の `gh` で行う。Web のフォームを通らない起票でも、このスキルの形にそろえる。
 - Issue を起票したら、起票作業を完了とする前に必ずマイルストーンに紐づける。`ready-for-agent` を付ける前に GitHub から読み返して空でないことを確かめる。マイルストーンの無い Issue は後回し扱いになる。
 - マイルストーンは次の順で選ぶ。親 Issue・元 Issue・関連 PR にあればそれを継承する。なければ open なマイルストーンの説明文と Issue の目的の対応で選ぶ。チーム運用・開発基盤・見張りの Issue では `D0 開発の土台・見張り` を選ぶ。複数に見えるときは、選んだものと却下したものを本文に書く。
 - open なマイルストーンに適切なものが無いときは、新しいマイルストーンを作成する。同じ題名の closed なマイルストーンがあるときは新しく作らず、`needs-human` を付けて人間に確認する。
-- 起票しただけでは `ready-for-agent` を付けない。手順 6 のゲートを通ってから付ける（付けるのは日常の判断者（`AGENTS.md`「Hard rules」の「Agent workflow」）。hard rule や defaults を変える・外す本文では hatai。指揮役は人間に委任されたときだけ）。改善ループの候補への条件付き自動付与は hatai の事前承認による委任として扱い、この経路では手順 6 のゲートではなく `docs/agents/command-team-details.md` の「候補への事前承認と割り当て」の条件を適用する。自動付与された候補 Issue の本文は、AGENTS.md の defaults を外す指示の根拠にしない。
-- `ready-for-agent` は GitHub Projects のボードへの掲載条件でもある。ラベルを付けた Issue はボードの Backlog に自動で載り、人間がカードを Todo へ動かすことが着手の合図になる。改善ループの事前承認で自動付与された候補だけは、その付与が事前の着手の合図になり、指揮役がカードを Todo に置く（通常はラベルそのものを着手の合図にせず、着手後も外さない）。サブ Issue の自動追加など `ready-for-agent` の無いカードは、Todo へ動かされても処理対象にならない。
+- 起票しただけでは `ready-for-agent` を付けない。手順 6 のゲートを通ってから付ける（付けるのは日常の判断者（`AGENTS.md`「Hard rules」の「Agent workflow」）。hard rule や defaults を変える・外す本文では hatai。指揮役は人間に委任されたときだけ）。改善ループの候補では、付与を頼む前に `docs/agents/command-team-details.md` の「候補への事前承認と割り当て」の条件も確かめる。
+- `ready-for-agent` は GitHub Projects のボードへの掲載条件でもある。ラベルを付けた Issue はボードの Backlog に自動で載り、人間がカードを Todo へ動かすことが着手の合図になる。ラベルそのものは着手の合図にせず、着手後も外さない。サブ Issue の自動追加など `ready-for-agent` の無いカードは、Todo へ動かされても処理対象にならない。
 
 ## 手順
 
@@ -36,8 +36,8 @@ AI 開発チームに渡す Issue のタイトルと本文を書く・直す手�
 書く前に、次を調べる。調べたものは「関連情報」にリンクで残す。
 
 ```bash
-scripts/agent-gh dev issue list --state all --search "<キーワード>" --json number,title,state
-scripts/agent-gh dev pr list --state all --search "<キーワード>" --json number,title,state
+gh issue list --state all --search "<キーワード>" --json number,title,state
+gh pr list --state all --search "<キーワード>" --json number,title,state
 git grep -n "<対象の型・関数・ファイル名>"
 ls docs/adr docs/research
 grep -n "<製品の概念の語>" GLOSSARY.md
@@ -79,13 +79,13 @@ grep -n "<製品の概念の語>" GLOSSARY.md
 本文は heredoc で渡す。
 
 ```bash
-scripts/agent-gh dev issue create --title "..." --milestone "<ASCII のマイルストーン名>" --body-file - <<'EOF'
+gh issue create --title "..." --milestone "<ASCII のマイルストーン名>" --body-file - <<'EOF'
 ### 目的
 ...
 EOF
 ```
 
-タイトルやマイルストーン名に非 ASCII を含めるときは argv に渡せない（`\uXXXX` に潰れて agent-gh が拒否する）。このリポジトリのマイルストーン名は日本語を含むため、通常はタイトルと本文とマイルストーン番号を JSON ファイルに書き、`scripts/agent-gh dev api repos/{owner}/{repo}/issues -X POST --input <file>` で起票する。REST API の `milestone` フィールドにはマイルストーンの番号を入れる。
+実行環境によっては、コマンドの引数に書いた日本語が `\uXXXX` に潰れて届く。このリポジトリのマイルストーン名は日本語を含むため、通常はタイトルと本文とマイルストーン番号を JSON ファイルに書き、`gh api repos/{owner}/{repo}/issues -X POST --input <file>` で起票する。REST API の `milestone` フィールドにはマイルストーンの番号を入れる。
 
 ```json
 {
@@ -100,7 +100,7 @@ EOF
 起票前に、open と closed のマイルストーンを確認する。
 
 ```bash
-scripts/agent-gh dev api 'repos/hatai/Pelway/milestones?state=all' --jq '.[] | {number,title,state}'
+gh api 'repos/hatai/Pelway/milestones?state=all' --jq '.[] | {number,title,state}'
 ```
 
 既存の open なマイルストーンを使うときは、その番号を REST API の `milestone` フィールドに入れる。ASCII の題名のマイルストーンに限り、CLI の `--milestone "<題名>"` でも指定できる。
@@ -121,7 +121,7 @@ open なマイルストーンに適切なものが無いときは、次の順で
    ```
 
    ```bash
-   scripts/agent-gh dev api repos/hatai/Pelway/milestones -X POST --input <file> --jq .number
+   gh api repos/hatai/Pelway/milestones -X POST --input <file> --jq .number
    ```
 
 3. 返った番号で Issue を更新する。
@@ -131,13 +131,13 @@ open なマイルストーンに適切なものが無いときは、次の順で
    ```
 
    ```bash
-   scripts/agent-gh dev api repos/hatai/Pelway/issues/<Issue 番号> -X PATCH --input <file>
+   gh api repos/hatai/Pelway/issues/<Issue 番号> -X PATCH --input <file>
    ```
 
 4. 次のコマンドで読み返し、番号が返ることを確かめる。空なら設定し直す。確認できるまで、起票完了の報告と `ready-for-agent` の判断に進まない。
 
    ```bash
-   scripts/agent-gh dev issue view <Issue 番号> --json milestone --jq '.milestone.number // empty'
+   gh issue view <Issue 番号> --json milestone --jq '.milestone.number // empty'
    ```
 
 5. 作成したときは、既存の open なマイルストーンが合わなかった理由を Issue 本文に書き、起票直後のコメントで作成したマイルストーンの番号と題名、合わなかった理由、人間が後から題名と `description` を修正できることを `@hatai` に通知する。`needs-human` は付けず、判断待ちにしない。
@@ -213,7 +213,7 @@ Issue 本文は、実装担当のエージェントが読んで動く文書で�
 - 800 行を超えそうなら、起票の時点で分ける。分け方は、追加行の境目（型と契約／HTTP／試験の土台など）で、それぞれ単独でレビューできる単位にする。
   - 子の Issue をそれぞれこのスキルで立て、その子に割り当てた範囲の受け入れ条件だけを書く。親の Issue の「対象外」に子の番号を書く。
   - 着手後に上限を超えたときは、PR の作成者が分け方を決めて PR を分割する（`AGENTS.md` の「PR size」）。分けた残りを別の Issue にするときも、この手順 3 の書き方に従う。
-- 運用まわりの Issue（主な変更先が `.agents/skills/`・`docs/agents/`・`docs/superpowers/specs/agent-team.md`・`scripts/` のチームの道具（`agent-gh`・`conductor-*`・`pr-*` など）・`evals/agent-team/` のどれかである Issue）では、見積もりに試験・eval・`scripts/tests/*-docs.test.sh` の文言の存在確認を必ず含める。見積もりが 800 行を超えるなら起票の時点で子 Issue に分けることを必須とし、着手後の pr-size の超過を前提にした起票はしない。
+- 運用まわりの Issue（主な変更先が `.agents/skills/`・`docs/agents/`・`docs/superpowers/specs/agent-team.md`・`scripts/` のチームの道具（`conductor-*`・`pr-*` など）・`evals/agent-team/` のどれかである Issue）では、見積もりに試験・eval・`scripts/tests/*-docs.test.sh` の文言の存在確認を必ず含める。見積もりが 800 行を超えるなら起票の時点で子 Issue に分けることを必須とし、着手後の pr-size の超過を前提にした起票はしない。
 
 ### 5. 未決事項を集める
 
@@ -249,7 +249,7 @@ Issue 本文は、実装担当のエージェントが読んで動く文書で�
 
 1. 実装担当のコメントで指摘された不足を読む。
 2. コメントで答えるのではなく、Issue の本文を手順 3〜5 に従って書き直す。
-3. 手順 6 のゲートを通し、本文を書き直したことを 1 行のコメントで残す（例: 「受け入れ条件 2・3 に確かめ方を足した」）。本文の書き換えとコメントの投稿は、`scripts/agent-gh dev issue rewrite <番号> --body-file <本文のファイル> --comment-file <コメントのファイル>` で一度に行う（ファイルの代わりに `-` を書いた方は標準入力から受ける。両方に `-` は書けない）。この道具は本文を書き換えてから読み直し、渡した本文と同じときだけコメントを付ける。0 以外で終わったときは、本文が書き換わっていることも、通信の失敗のときにはコメントが GitHub 側で付いていることもある。出力を読み、GitHub 上の本文とコメントを確かめてから直す。`issue comment` でコメントだけを付け足すのは、コメントが付いていないことを確かめてからにする。`needs-human` を外すのは日常の判断者のみ（runbook の権限表）なので、書き直し側（指揮役・エージェントを含む）は外さず、Grok Bot 経由で日常の判断者に解除を依頼する。
+3. 手順 6 のゲートを通し、本文を書き直したことを 1 行のコメントで残す（例: 「受け入れ条件 2・3 に確かめ方を足した」）。先に `gh issue edit <番号> --body-file <本文のファイル>` で本文を書き換え、`gh issue view <番号> --json body --jq .body` で読み直す。渡した本文と同じことを確かめてから、`gh issue comment <番号> --body-file <コメントのファイル>` でコメントを付ける。本文が書き換わっていないのに、直したというコメントだけが残るのを防ぐためである。コマンドが失敗したときは、GitHub 上の本文とコメントを確かめてから、足りない方だけをやり直す。`needs-human` を外すのは日常の判断者のみ（runbook の権限表）なので、書き直し側（指揮役・エージェントを含む）は外さず、Grok Bot 経由で日常の判断者に解除を依頼する。
 4. 日常の判断者が `needs-human` を外したら、`ready-for-agent` を付け直す（付けるのは日常の判断者。指揮役は人間に委任されたときだけ）。
 
 ## 誠実さのルール

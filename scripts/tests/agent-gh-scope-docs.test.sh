@@ -94,14 +94,12 @@ check notify_payloads_scope docs/agents/notify-payloads.md \
 check issue_tracker_scope docs/agents/issue-tracker.md \
   'agent-gh'
 
-check write_pr_scope .agents/skills/write-pull-request/SKILL.md \
-  'scripts/agent-gh dev'
-check investigate_scope .agents/skills/investigate-bug/SKILL.md \
-  'scripts/agent-gh dev'
-check security_review_scope .agents/skills/security-review/SKILL.md \
-  'scripts/agent-gh'
-check pr_watch_scope .agents/skills/pr-watch/SKILL.md \
-  'scripts/agent-gh'
+# 手順書のコマンドは普通の gh で書く（Issue #1488）。旧経路のコマンドを残さない。
+for f in "$ROOT"/.agents/skills/{write-issue,write-pull-request,investigate-bug,security-review,pr-watch}/SKILL.md "$ROOT/docs/agents/investigate-bug-details.md"; do
+  if grep -qF 'agent-gh' "$f"; then
+    failures+=("old_route: ${f#"$ROOT"/} に agent-gh が残っている")
+  fi
+done
 
 if ((${#failures[@]})); then
   printf 'FAIL: %s\n' "${failures[@]}" >&2

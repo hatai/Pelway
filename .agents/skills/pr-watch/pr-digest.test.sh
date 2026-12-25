@@ -557,6 +557,13 @@ echo '{"statuses":[]}' >"$fix/status.json"
 run_digest "$fix"
 expect_rc required_unregistered 12
 expect_has required_unregistered "required 1/2 pass · pending: mise run verify (not registered) · optional 1 pending"
+# ブランチのルールで必須でない pr-size も、REQUIRED に挙げた名前なら結果で数える。
+{ required_ctx "mise run verify" COMPLETED '"SUCCESS"' true
+  required_ctx "pr-size" COMPLETED '"SUCCESS"' false
+} | required_json >"$fix/required.json"
+run_digest "$fix"
+expect_rc required_unregistered 12
+expect_has required_named "required 2/2 pass"
 
 # ---- 31. logs_mise_prefixed: 実際の gh のログの形（時刻は空白区切り）と、mise の
 #          [タスク名] 接頭辞・色付きの行からエラー行を残す -----------------------------

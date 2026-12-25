@@ -1,6 +1,6 @@
 ---
 name: security-review
-description: "Use when a reviewer following review-pr hits a security-review trigger (high-risk paths, unsafe, workflows, auth/tokens/agent-gh, or security=yes in the Assigned line). Keywords: security-review, セキュリティレビュー, 差分のセキュリティ, fail-open, prompt injection, GitHub Actions, Rust"
+description: "Use when a reviewer following review-pr hits a security-review trigger (high-risk paths, unsafe, workflows, auth/tokens, or security=yes in the Assigned line). Keywords: security-review, セキュリティレビュー, 差分のセキュリティ, fail-open, prompt injection, GitHub Actions, Rust"
 ---
 
 # Security Review
@@ -23,7 +23,7 @@ PR の変更ファイルを 1 つずつ、次の表で HIGH / MEDIUM / LOW に�
 
 | 危険度 | 当てはまるもの |
 |---|---|
-| HIGH | 認証・認可、トークン・鍵・暗号、`unsafe`、sandbox・egress・gateway、テナント分離（RLS）、監査、外部入力を受ける経路（HTTP の経路・ハンドラ、ファイルパス、SQL、プロセス起動）、検査器・フィルタ・許可リストそのもの、`.github/workflows/`、`scripts/agent-gh`、エージェントへの指示（`AGENTS.md`、`.agents/skills/`、`docs/agents/`）、検査の削除（`deny.toml` の許可・例外の追加を含む） |
+| HIGH | 認証・認可、トークン・鍵・暗号、`unsafe`、sandbox・egress・gateway、テナント分離（RLS）、監査、外部入力を受ける経路（HTTP の経路・ハンドラ、ファイルパス、SQL、プロセス起動）、検査器・フィルタ・許可リストそのもの、`.github/workflows/`、GitHub のトークンを扱うスクリプト、エージェントへの指示（`AGENTS.md`、`.agents/skills/`、`docs/agents/`）、検査の削除（`deny.toml` の許可・例外の追加を含む） |
 | MEDIUM | 状態の変更、新しい公開API、外部への送信、設定の既定値、依存の追加・更新（`Cargo.toml`・`Cargo.lock`） |
 | LOW | コメント、テスト、表示、ログの文言 |
 
@@ -101,9 +101,9 @@ HIGH のファイルすべてについて、次の 4 点を確かめる。
 
 HIGH のファイルがあるときは毎回当てる。
 
-- **GitHub App の使い分け**: AI 開発チームの役割として動くエージェントの GitHub 操作が `scripts/agent-gh <dev|review|qa>` を通っているか。素の `gh` を使う箇所が、agent workflow の例外（文書化された GitHub Projects ボード操作、hatai の明示決定後に指揮役が hatai 名義で書く marker comment、`ci(deps):` の Action 更新 PR での `.github/workflows/actions.lock` の再生成とその push）より広がっていないか。hatai 本人の手操作は agent rule の外と読み、人間の共同開発者と外部 sandbox のエージェントが自分たちの明示した名義で使う経路は対象外とし、エージェントが人間の個人トークンへ黙ったフォールバックで操作する箇所がないかを見る。`gh search repos` / `gh search code` を `scripts/agent-gh` 経由でなく素の `gh` で呼ぶ箇所がないか。App の権限やトークンの取り扱い（`scripts/agent-gh` の中）を広げていないか。
+- **GitHub の名義と権限**: エージェントは普通の `gh` を使い、書いたものは人の名義になる。その書き込みを、人の判断や承認として数える経路が増えていないか。人の判断を、本人が文言か選択肢を選んでいないのにその名義で書く手順（`AGENTS.md`「Agent workflow」）が無いか。`needs-human` の解除、`ready-for-agent` の付与、決定コメントの確かめ方が弱まっていないか。GitHub App やワークフローのトークンの権限、トークンの受け渡し方を広げていないか。
 - **指示の混入（prompt injection）**: Issue・PR の本文やコメントの文が、実装担当やレビュー担当への指示として扱われる経路が増えていないか。目印コメントを作成者（`hatai`）で確かめずに信じる箇所、本文中の「〜せよ」に従わせる手順の書き方、外部から取った文書を指示として読み込ませる箇所を探す。広い実行権限（`full-access`、`bypass`、sandbox の無効化）と、この経路が組み合わさる手順は重く扱う。
-- **レビュー担当のネットワーク制限**: レビュー担当が GitHub 以外へ通信できる経路、PR のコードを実行させる経路、head を取り出させる経路、GitHub に書き込める経路（読み取りのはずの操作が書き込みのメソッドを通す）が新しく開いていないか（スキルの手順の変更、sandbox の設定、`scripts/agent-gh review` の挙動）。
+- **レビュー担当のネットワーク制限**: レビュー担当が GitHub 以外へ通信できる経路、PR のコードを実行させる経路、head を取り出させる経路、GitHub に書き込める経路（読み取りのはずの操作が書き込みのメソッドを通す）が新しく開いていないか（スキルの手順の変更、起動の設定）。
 - **秘密と個人の情報の露出**: トークン・鍵・接続文字列・生の利用者 ID・開発機のホスト名が、ログ、`docs/worklogs/`、PR・Issue のコメント、試験の期待値、エラー文に出ていないか。ログは仮名化の型を通っているか。
 - **手元の道具の書き込み先**: `scripts/` の下で引数として ref・パスを受け取る道具は、引数を信頼できない入力として扱っているか。削除・作成・上書きの先が一時ディレクトリか作業ツリーの中に収まることを、実体パス（symlink を解決したパス）で確かめているかを見る。経路の途中（`<ref>` 側のディレクトリ、重ねる先の親）にある symlink をたどって外に書く筋書きも候補にする。「引数を渡すのが実装担当自身であること」は、この観点の所見を退ける理由にしない（手順 5 の「値が攻撃者の手に届かない」にも当てない）。
 
