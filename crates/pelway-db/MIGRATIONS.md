@@ -33,6 +33,7 @@
   （例: `deferred/drop-audit-retention.sql`）。
 - **適用の仕組み**: 適用は次のデプロイ（前リリースのコードが環境から消えた後）の最初の PR で、`deferred/` のファイルを `migrations/` の末尾（その時点の最大番号 + 1）へ移動し、先頭付近に `-- pelway:deferred-promoted` 行を付けて確定する。
 - 連番の一意性、`deferred/` の非連番命名、テナント表の RLS（`ENABLE`・`FORCE`・表単位の `nullif` ポリシー）、未注釈の破壊的 DDL（`DROP TABLE/COLUMN/INDEX/CONSTRAINT/VIEW/FUNCTION`・`TRUNCATE`・`RENAME`・`ALTER [COLUMN] ... SET NOT NULL/TYPE`。動的 SQL 文字列はレビューで確認）は `tests/migration_rules.rs` が機械検査する。
+- `workspace_id` を持つ表を足すときは、空・空白だけの値を拒否する CHECK 制約も付ける（ADR 0005）。書き方は `0007_workspace_id_not_blank.sql` にそろえ、`tests/workspace_id_blank.rs` の表の一覧に足す。この試験は PostgreSQL が要るので、`mise run test:db` で走らせる。
 - `deferred/` に置いたまま次のデプロイを逃したものは、その次の PR で必ず繰り上げる。
 
 ## ロック待ちの上限
