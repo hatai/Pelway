@@ -135,9 +135,7 @@ pub fn check_reply_attachment(
                 original_content_hash,
             } => {
                 if sha256_content_hash(input.bytes).as_str() == original_content_hash {
-                    ReplyGuardAttachmentVerdict::AllowWithNote(
-                        ReplyGuardAttachmentNote::ContentInspectionOmitted,
-                    )
+                    ReplyGuardAttachmentVerdict::Allow
                 } else {
                     ReplyGuardAttachmentVerdict::Block(
                         ReplyGuardAttachmentBlock::EncryptedForwardHashMismatch,
@@ -247,6 +245,7 @@ mod tests {
         "sha256:3ab2f3790f916bd37e3be62d6861dcdd4989abc69b415569b93150dfc72c4a9e";
     const CHANGED_HASH: &str =
         "sha256:7bc6fff214a9cded271faef84ca3d69afa1d37fa326cf23788d1b878251f8e6d";
+    const ONE_MIB: usize = 1_048_576;
 
     fn strict() -> ReplyGuardSettings {
         ReplyGuardSettings::default()
@@ -393,7 +392,7 @@ mod tests {
 
     #[test]
     fn oversized_attachment_is_blocked_before_content_extraction() {
-        let mut bytes = vec![0u8; thresholds::ATTACHMENT_CONTENT_MAX_BYTES + 1];
+        let mut bytes = vec![0u8; ONE_MIB + 1];
         bytes[0] = 0xff;
         assert_eq!(
             check(&plain_input(&bytes)),
@@ -408,7 +407,7 @@ mod tests {
 
     #[test]
     fn max_size_attachment_is_still_scanned() {
-        let bytes = vec![b'a'; thresholds::ATTACHMENT_CONTENT_MAX_BYTES];
+        let bytes = vec![b'a'; ONE_MIB];
         assert_eq!(
             check(&plain_input(&bytes)),
             ReplyGuardAttachmentVerdict::Allow
@@ -443,12 +442,7 @@ mod tests {
                 original_content_hash: ENCRYPTED_HASH,
             },
         );
-        assert_eq!(
-            check(&matching),
-            ReplyGuardAttachmentVerdict::AllowWithNote(
-                ReplyGuardAttachmentNote::ContentInspectionOmitted
-            )
-        );
+        assert_eq!(check(&matching), ReplyGuardAttachmentVerdict::Allow);
         let uppercase_hash = ENCRYPTED_HASH.to_uppercase();
         for hash in [
             CHANGED_HASH,
@@ -533,6 +527,7 @@ mod tests {
             "attachment.content_inspection_omitted"
         );
     }
+
     #[test]
     fn structural_block_codes_are_fixed() {
         for (block, code) in [
@@ -561,6 +556,7 @@ mod tests {
             "leak.credential_shape"
         );
     }
+
     #[test]
     fn input_debug_redacts_name_and_content_bytes() {
         let token = token_of(30);
@@ -573,5 +569,7 @@ mod tests {
             !debug.contains("body-with-sensitive-looking-content"),
             "debug leaks content bytes: {debug}"
         );
+        assert!(debug.contains("ReplyGuardAttachmentInput"));
+        assert!(debug.contains("bytes: <35 bytes>"), "debug: {debug}");
     }
 }
