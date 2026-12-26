@@ -1,78 +1,96 @@
 //! 記録に残す前の伏せる処理。残すものを挙げ、挙げていないものはすべて伏せる。
 //!
-//! 知らない項目が増えても値が漏れないよう、「伏せる項目」ではなく「残す項目」で決める。
-//! 残すのは、応答の形の変化を見つけるのに要るものだけである。
+//! 残すのは、応答の形の変化を見つけるのに要るものだけである。知らない項目は、名前も
+//! 中身も伏せる。提供元が項目を足したときに、識別子や自由な文が残らないようにするため。
 
 use std::collections::BTreeMap;
 
 use serde_json::Value;
 
-/// 伏せた文字列と項目名の代わりに置く値。
+/// 伏せた文字列、知らない項目の名前と中身の代わりに置く値。
 pub const MASK: &str = "<redacted>";
 
-/// 短い符号を値に持つ項目。符号の形（[`is_code`]）の値だけを残す。
-const CODE_KEYS: [&str; 5] = ["object", "role", "type", "finish_reason", "model"];
+/// 名前を残す項目。値は、下の 2 つの表に無ければ伏せる。
+#[rustfmt::skip]
+const FIELDS: &[&str] = &[
+    // 要求
+    "model", "messages", "role", "content", "type", "text", "input", "dimensions", "encoding_format",
+    "response_format", "json_schema", "name", "strict", "schema", "properties", "required",
+    "additionalProperties", "summary", "count",
+    // 応答
+    "id", "request_id", "object", "created", "choices", "index", "message", "reasoning_content",
+    "refusal", "annotations", "logprobs", "finish_reason", "system_fingerprint", "service_tier",
+    "data", "embedding", "usage", "prompt_tokens_details", "completion_tokens_details",
+];
 
-/// 0 以上の整数を残す項目。`usage` の下の整数も残す。
-const COUNT_KEYS: [&str; 2] = ["index", "dimensions"];
+/// 0 以上の整数を残す項目。
+#[rustfmt::skip]
+const COUNTS: &[&str] = &[
+    "index", "dimensions", "prompt_tokens", "completion_tokens", "total_tokens", "cached_tokens",
+    "reasoning_tokens",
+];
+
+/// 文字列を残す項目と、残す値。モデル名は [`redact`] の引数で受ける。
+const CODES: &[(&str, &[&str])] = &[
+    ("role", &["system", "user", "assistant"]),
+    ("object", &["chat.completion", "list", "embedding"]),
+    (
+        "type",
+        &[
+            "text",
+            "json_object",
+            "json_schema",
+            "object",
+            "string",
+            "integer",
+        ],
+    ),
+    ("finish_reason", &["stop", "length", "content_filter"]),
+    ("required", REPLY_FIELDS),
+];
 
 /// 本文の中の JSON で残す項目名。台本のスキーマ（`lib.rs`）の項目に限る。
-pub(crate) const REPLY_KEYS: [&str; 2] = ["summary", "count"];
+const REPLY_FIELDS: &[&str] = &["summary", "count"];
 
-/// `body` を伏せる。`known` は鍵や入力文など、どこに現れても残さない文字列。
+/// `body` を伏せる。`models` は、`model` の値として残すモデル名。
 ///
 /// 結果をもう一度伏せても変わらない。記録の伏せ忘れは、この性質で見つける。
-pub fn redact(body: &Value, known: &[&str]) -> Value {
-    walk(body, "", Place::Wire, known)
+pub fn redact(body: &Value, models: &[&str]) -> Value {
+    walk(body, "", false, models)
 }
 
-/// 値のある場所。
-#[derive(Clone, Copy, PartialEq)]
-enum Place {
-    /// 提供元とやり取りする JSON。
-    Wire,
-    /// その中の `usage` の下。
-    Usage,
-    /// 本文の文字列の中の JSON（モデルか利用者が書いたもの）。
-    Text,
-}
-
-fn walk(value: &Value, key: &str, place: Place, known: &[&str]) -> Value {
+/// `in_text` は、本文の文字列の中の JSON（モデルか利用者が書いたもの）かどうか。
+fn walk(value: &Value, field: &str, in_text: bool, models: &[&str]) -> Value {
     match value {
         Value::Null | Value::Bool(_) => value.clone(),
-        Value::Number(n) => {
-            let keep = place == Place::Usage || (place == Place::Wire && COUNT_KEYS.contains(&key));
-            if keep && n.is_u64() {
-                value.clone()
-            } else if n.is_f64() {
-                Value::from(0.0)
-            } else {
-                Value::from(0)
-            }
-        }
+        Value::Number(n) if !in_text && n.is_u64() && COUNTS.contains(&field) => value.clone(),
+        Value::Number(n) if n.is_f64() => Value::from(0.0),
+        Value::Number(_) => Value::from(0),
         Value::String(s) => {
-            let keep = place != Place::Text
-                && CODE_KEYS.contains(&key)
-                && is_code(s)
-                && (key == "model" || !s.contains(|c: char| c.is_ascii_digit()))
-                && !contains_any(s, known);
-            Value::String(if keep { s.clone() } else { text(s, known) })
+            let known = CODES
+                .iter()
+                .any(|(name, codes)| *name == field && codes.contains(&s.as_str()))
+                || (field == "model" && models.contains(&s.as_str()));
+            Value::String(if known && !in_text {
+                s.clone()
+            } else {
+                text(s)
+            })
         }
-        Value::Array(items) => items.iter().map(|v| walk(v, key, place, known)).collect(),
+        Value::Array(items) => items
+            .iter()
+            .map(|v| walk(v, field, in_text, models))
+            .collect(),
         Value::Object(fields) => {
             // serde_json の並べ方は feature で変わる。文字列に戻す JSON のために、ここで並べる。
             let mut out = BTreeMap::new();
+            let kept = if in_text { REPLY_FIELDS } else { FIELDS };
             for (name, value) in fields {
-                let place = match place {
-                    Place::Wire if name == "usage" => Place::Usage,
-                    other => other,
-                };
-                let keep = match place {
-                    Place::Text => REPLY_KEYS.contains(&name.as_str()),
-                    Place::Wire | Place::Usage => is_field_name(name) && !contains_any(name, known),
-                };
-                let kept = if keep { name.as_str() } else { MASK };
-                out.insert(kept.to_owned(), walk(value, name, place, known));
+                if kept.contains(&name.as_str()) || (!in_text && COUNTS.contains(&name.as_str())) {
+                    out.insert(name.clone(), walk(value, name, in_text, models));
+                } else {
+                    out.insert(MASK.to_owned(), Value::from(MASK));
+                }
             }
             Value::Object(out.into_iter().collect())
         }
@@ -80,7 +98,7 @@ fn walk(value: &Value, key: &str, place: Place, known: &[&str]) -> Value {
 }
 
 /// 自由な文を伏せる。JSON（コードフェンス付きも含む）なら、ゲートウェイの検証に要る形だけを残す。
-fn text(s: &str, known: &[&str]) -> String {
+fn text(s: &str) -> String {
     if s.is_empty() {
         return String::new();
     }
@@ -91,7 +109,7 @@ fn text(s: &str, known: &[&str]) -> String {
         .map(|rest| rest.trim_start_matches("json").trim());
     match serde_json::from_str::<Value>(fenced.unwrap_or(trimmed)) {
         Ok(json) if json.is_object() || json.is_array() => {
-            let json = walk(&json, "", Place::Text, known);
+            let json = walk(&json, "", true, &[]);
             if fenced.is_some() {
                 format!("```json\n{json}\n```")
             } else {
@@ -100,23 +118,4 @@ fn text(s: &str, known: &[&str]) -> String {
         }
         _ => MASK.to_owned(),
     }
-}
-
-/// モデル名や終わり方のような、短い ASCII の符号か。
-pub(crate) fn is_code(s: &str) -> bool {
-    is_short_ascii(s, "_-./")
-}
-
-fn is_field_name(s: &str) -> bool {
-    is_short_ascii(s, "_-$")
-}
-
-fn is_short_ascii(s: &str, marks: &str) -> bool {
-    (1..=64).contains(&s.len())
-        && s.chars()
-            .all(|c| c.is_ascii_alphanumeric() || marks.contains(c))
-}
-
-fn contains_any(s: &str, known: &[&str]) -> bool {
-    known.iter().any(|k| !k.is_empty() && s.contains(k))
 }

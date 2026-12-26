@@ -205,10 +205,6 @@ run = "cargo fetch --locked"
 description = "LLMゲートウェイの測定（#95）。合成データでスキーマ適合率・応答時間・トークン数・recall@k の表を出力。例: mise run llm-eval -- --provider zai（fnox の PELWAY_LLM_API_KEY 使用。CI は tests/eval.rs のモック試験のみ）"
 run = "cargo run --quiet -p pelway-dev-llm-eval --locked"
 
-[tasks.llm-record]
-description = "LLM の提供元とのやり取りを伏字で記録する（#792）。人が自分のトークンで実行する。手順は docs/testing/llm-transcripts.md"
-run = "cargo run --quiet -p pelway-dev-llm-transcript --locked --"
-
 [tasks.toolchain-check]
 description = "rust.components の全成分の名前の照合（rustup の導入済み一覧と）と、rustfmt・cargo-clippy・llvm-tools の実体の存在確認（欠けていれば失敗し、暗黙の自動ダウンロードには頼らない）"
 run = """

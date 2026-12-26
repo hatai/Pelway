@@ -1,28 +1,26 @@
-//! LLM の提供元とのやり取りを伏字の JSONL に記録し、再生して `pelway-llm` を確かめる（#792）。
+//! LLM の提供元とのやり取りの、伏字の記録を再生して `pelway-llm` を確かめる（#792）。
 //!
-//! 記録（[`record`]）も再生（[`replay`]）も、ゲートウェイの接続先をループバックの
-//! サーバーに向け、同じ台本（[`Scenario`]）を流す。記録ではサーバーが要求を提供元へ渡し、
-//! 再生では記録と比べて、記録した応答を返す。形式と手順は `docs/testing/llm-transcripts.md`。
+//! 再生（[`replay`]）は、ゲートウェイの接続先をループバックのサーバーに向けて台本
+//! （[`Scenario`]）を流す。サーバーは要求を記録と比べ、記録した応答を返す。
+//! 形式は `docs/testing/llm-transcripts.md`。
 
 pub mod redact;
 
 use std::collections::VecDeque;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
 
 use axum::body::Bytes;
 use axum::extract::State;
 use axum::http::{Method, StatusCode, Uri};
-use pelway_llm::config::custom_base_url_allowed;
 use pelway_llm::{
     ChatMessage, ChatReply, ChatRequest, EmbedReply, GatewayOptions, LlmError, LlmGateway,
-    OpenAiGateway, ProviderConfig, ResponseFormatCapability, SecretToken,
+    OpenAiGateway, ProviderConfig, ResponseFormatCapability,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use crate::redact::{is_code, redact};
+use crate::redact::redact;
 
 /// 提供元との 1 回の記録。JSONL の 1 行目が [`Header`]、2 行目からが [`Exchange`]。
 #[derive(Clone, Debug, PartialEq)]
@@ -37,17 +35,16 @@ pub struct Transcript {
 pub struct Header {
     pub provider: String,
     pub version: String,
-    pub response_format: ResponseFormat,
+    /// 提供元の `response_format` が `json_schema` に対応するか。
+    pub json_schema: bool,
     pub chat_model: String,
     pub embed_model: String,
 }
 
-/// [`ResponseFormatCapability`] の記録での書き方。
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum ResponseFormat {
-    JsonSchema,
-    JsonObject,
+impl Header {
+    fn models(&self) -> [&str; 2] {
+        [&self.chat_model, &self.embed_model]
+    }
 }
 
 /// 要求 1 件と応答 1 件。ヘッダーは記録しない。
@@ -93,11 +90,11 @@ impl Scenario {
         match self {
             Scenario::Chat => gateway.chat(chat).await.map(Reply::Chat),
             Scenario::ChatSchema => {
-                // 項目を変えるときは redact::REPLY_KEYS も合わせる。
+                // 項目を変えるときは redact.rs の REPLY_FIELDS も合わせる。
                 chat.schema = Some(json!({
                     "type": "object",
-                    "properties": {"summary": {"type": "string"}, "count": {"type": "integer"}},
-                    "required": ["summary", "count"],
+                    "properties": {"count": {"type": "integer"}, "summary": {"type": "string"}},
+                    "required": ["count", "summary"],
                     "additionalProperties": false
                 }));
                 gateway.chat(chat).await.map(Reply::Chat)
@@ -165,8 +162,8 @@ impl Transcript {
             }
         }
         for (i, e) in self.exchanges.iter().enumerate() {
-            let clean = redact(&e.request, known) == e.request
-                && redact(&e.response, known) == e.response
+            let clean = redact(&e.request, &h.models()) == e.request
+                && redact(&e.response, &h.models()) == e.response
                 && is_code(&e.path)
                 && is_code(&e.method);
             if !clean {
@@ -181,21 +178,18 @@ impl Transcript {
     }
 }
 
-/// ループバックのサーバーが、受けた要求をどう扱うか。
-enum Upstream {
-    /// 提供元へ渡す。
-    Provider {
-        http: reqwest::Client,
-        base_url: String,
-        key: SecretToken,
-    },
-    /// 記録と比べ、記録した応答を返す。
-    Recorded(Mutex<VecDeque<Exchange>>),
+/// モデル名やパスのような、短い ASCII の符号か。
+fn is_code(s: &str) -> bool {
+    (1..=64).contains(&s.len())
+        && s.chars()
+            .all(|c| c.is_ascii_alphanumeric() || "_-./".contains(c))
 }
 
 struct Wire {
-    upstream: Upstream,
-    /// 受けた順の往復。伏せる前の値を持つので、外へ出さない。
+    /// まだ使っていない記録と、その 1 行目。
+    recorded: Mutex<VecDeque<Exchange>>,
+    header: Header,
+    /// 受けた順の往復。記録と違う要求は `Err`。
     seen: Mutex<Vec<Result<Exchange, String>>>,
 }
 
@@ -204,61 +198,26 @@ impl Wire {
         self.seen.lock().expect("wire poisoned")
     }
 
-    async fn answer(&self, method: Method, uri: Uri, body: Bytes) -> Result<Exchange, String> {
+    fn answer(&self, method: Method, uri: Uri, body: Bytes) -> Result<Exchange, String> {
         let request: Value =
             serde_json::from_slice(&body).map_err(|_| "要求が JSON ではありません")?;
-        let path = uri.path_and_query().map_or("/", |p| p.as_str()).to_owned();
-        let method = method.to_string();
-        match &self.upstream {
-            Upstream::Provider {
-                http,
-                base_url,
-                key,
-            } => {
-                let reply = http
-                    .post(format!("{base_url}{path}"))
-                    .bearer_auth(key.expose())
-                    .json(&request)
-                    .send()
-                    .await
-                    .map_err(|e| format!("提供元に届きません: {}", e.without_url()))?;
-                let status = reply.status();
-                if !status.is_success() {
-                    // 本文には鍵の一部が入りうるので、出さない。
-                    return Err(format!("提供元が {} で拒否しました", status.as_u16()));
-                }
-                let response = reply
-                    .json()
-                    .await
-                    .map_err(|_| "提供元の応答を JSON として読めません")?;
-                Ok(Exchange {
-                    // 台本の名前は、流した側が入れる。
-                    scenario: Scenario::Chat,
-                    method,
-                    path,
-                    request,
-                    status: status.as_u16(),
-                    response,
-                })
-            }
-            Upstream::Recorded(exchanges) => {
-                let recorded = exchanges
-                    .lock()
-                    .expect("recorded poisoned")
-                    .pop_front()
-                    .ok_or("記録より多くの要求を送りました")?;
-                let request = redact(&request, &INPUTS);
-                if (&method, &path, &request)
-                    != (&recorded.method, &recorded.path, &recorded.request)
-                {
-                    return Err(format!(
-                        "要求が記録と違います\n  今: {method} {path} {request}\n  記録: {} {} {}",
-                        recorded.method, recorded.path, recorded.request
-                    ));
-                }
-                Ok(recorded)
-            }
+        let request = redact(&request, &self.header.models());
+        let path = uri.path_and_query().map_or("/", |p| p.as_str());
+        let recorded = self
+            .recorded
+            .lock()
+            .expect("recorded poisoned")
+            .pop_front()
+            .ok_or("記録より多くの要求を送りました")?;
+        if (method.as_str(), path, &request)
+            != (&recorded.method, &recorded.path, &recorded.request)
+        {
+            return Err(format!(
+                "要求が記録と違います\n  今: {method} {path} {request}\n  記録: {} {} {}",
+                recorded.method, recorded.path, recorded.request
+            ));
         }
+        Ok(recorded)
     }
 }
 
@@ -268,7 +227,7 @@ async fn handle(
     uri: Uri,
     body: Bytes,
 ) -> (StatusCode, String) {
-    let answer = wire.answer(method, uri, body).await;
+    let answer = wire.answer(method, uri, body);
     let reply = match &answer {
         Ok(e) => (
             StatusCode::from_u16(e.status).unwrap_or(StatusCode::BAD_GATEWAY),
@@ -284,10 +243,11 @@ async fn handle(
 /// 1 つの台本が要求をちょうど 1 回送らないとき、往復を受けられなかったときは `Err`。
 async fn play(
     config: &ProviderConfig,
-    upstream: Upstream,
+    transcript: &Transcript,
 ) -> Result<Vec<(Exchange, Result<Reply, LlmError>)>, String> {
     let wire = Arc::new(Wire {
-        upstream,
+        recorded: Mutex::new(transcript.exchanges.clone().into()),
+        header: transcript.header.clone(),
         seen: Mutex::new(Vec::new()),
     });
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
@@ -307,9 +267,10 @@ async fn play(
     };
     let options = GatewayOptions {
         https_only: false,
+        // 環境のプロキシ設定を使わせず、ループバックへ直接つなぐ。
+        proxy: Some(reqwest::Proxy::custom(|_| None::<reqwest::Url>)),
         ..GatewayOptions::default()
     };
-    // 本物の鍵は提供元へ渡す所だけで付け、ゲートウェイには渡さない。
     let token = Arc::new("loopback".to_owned());
     let gateway = OpenAiGateway::new(&config, token, &options).map_err(|e| e.to_string())?;
 
@@ -333,62 +294,6 @@ async fn play(
     Ok(played)
 }
 
-/// 提供元へ台本を流し、伏せた記録を返す。ファイルには書かない。
-/// 提供元が拒否したとき、応答が JSON でないとき、伏せ忘れがあるときは `Err`。
-/// ゲートウェイが応答を扱えたかは見ない。[`replay`] で確かめる。
-pub async fn record(
-    config: &ProviderConfig,
-    version: &str,
-    key: &SecretToken,
-) -> Result<Transcript, String> {
-    if !custom_base_url_allowed(&config.base_url) {
-        return Err("ループバック以外の接続先は https に限る".into());
-    }
-    let mut known = vec![key.expose()];
-    known.extend(INPUTS);
-    let mut transcript = Transcript {
-        header: Header {
-            provider: config.name.clone(),
-            version: version.to_owned(),
-            response_format: match config.response_format {
-                ResponseFormatCapability::JsonSchema => ResponseFormat::JsonSchema,
-                ResponseFormatCapability::JsonObject => ResponseFormat::JsonObject,
-            },
-            chat_model: config.chat_model.clone(),
-            embed_model: config.embed_model.clone(),
-        },
-        exchanges: Vec::new(),
-    };
-    // 送る前に、1 行目に残せない名前を断る。
-    transcript.check(&known)?;
-
-    #[expect(
-        clippy::disallowed_methods,
-        reason = "再送・リダイレクト・タイムアウトをここで決めるため"
-    )]
-    let http = reqwest::Client::builder()
-        .retry(reqwest::retry::never())
-        .redirect(reqwest::redirect::Policy::none())
-        // ゲートウェイの全体のタイムアウト（既定）より先に切る。
-        .timeout(Duration::from_secs(110))
-        .build()
-        .map_err(|e| format!("HTTP クライアントを作れません: {e}"))?;
-    let upstream = Upstream::Provider {
-        http,
-        base_url: config.base_url.trim_end_matches('/').to_owned(),
-        key: key.clone(),
-    };
-    for (exchange, _) in play(config, upstream).await? {
-        transcript.exchanges.push(Exchange {
-            request: redact(&exchange.request, &known),
-            response: redact(&exchange.response, &known),
-            ..exchange
-        });
-    }
-    transcript.check(&known)?;
-    Ok(transcript)
-}
-
 /// 記録を再生する。今のゲートウェイが同じ要求を送り、記録した応答を扱えれば `Ok`。
 /// 外部のネットワークには出ない。
 pub async fn replay(transcript: &Transcript) -> Result<(), String> {
@@ -397,13 +302,13 @@ pub async fn replay(transcript: &Transcript) -> Result<(), String> {
         return Err(format!("台本の往復がそろっていません: {recorded:?}"));
     }
     let h = &transcript.header;
-    let format = match h.response_format {
-        ResponseFormat::JsonSchema => ResponseFormatCapability::JsonSchema,
-        ResponseFormat::JsonObject => ResponseFormatCapability::JsonObject,
+    let format = if h.json_schema {
+        ResponseFormatCapability::JsonSchema
+    } else {
+        ResponseFormatCapability::JsonObject
     };
     let config = ProviderConfig::new(&h.provider, "", &h.chat_model, &h.embed_model, format);
-    let upstream = Upstream::Recorded(Mutex::new(transcript.exchanges.clone().into()));
-    for (exchange, result) in play(&config, upstream).await? {
+    for (exchange, result) in play(&config, transcript).await? {
         let scenario = exchange.scenario;
         let reply = result.map_err(|e| format!("{scenario:?}: 記録した応答を扱えません: {e}"))?;
         compare(&reply, &exchange.response)
