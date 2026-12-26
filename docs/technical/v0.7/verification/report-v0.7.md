@@ -77,3 +77,21 @@ round 5（Claude 例外レビューの指摘への対応・2026-11-21）: 期限
 04へ ch04-tenant-resolution（テナントの解決）を新設した。節対応（current-sections.json・section-correspondence.json・source-correspondence.md）へ1節を登録し、対応は165行から166行へ、現行見出しは135から136へ増えた。current-sections.json の04の行番号は現在の本文に合わせ直した。
 
 内容は Issue #207 のコメントで hatai が確定した R1・R2 の8問に従う。ADR 0005・0012・0014 と、`pelway-http`・`pelway-auth`・`pelway-db` の今の実装を目視で照合した。verify.py を再実行し static_pass=true。原本と凍結ZIPはこの環境に無いため not-run。追記は文書のみで、認証基盤の実装、公開、実外部I/Oの許可を意味しない。
+
+## AI Botを外す・戻すの追記（2026-12-26 JST、Issue #415）
+
+03へ ch03-bot-removal（AI Botを外す・戻す）と下位の10節を新設し、固定承認の手順4・7の検査へBotの所属の状態と世代を加えた。04へ所属の表と3つのAPI案、08へ未決 U11、13へ R17（期間は［値：未定］）を加えた。節対応へ11節を登録し、対応は166行から177行へ、現行見出しは136から147へ増えた。
+
+v0.7 本文、ADR 0001・0002・0009・0017、世代管理の検討文書と目視で照合し、次のとおり合わせた。(1) 外した瞬間に「止まっている」とは書かず、外部runの停止を確かめるまで9状態の元の状態を保つ。(2) 秘密の消去は、Webhookの秘密の規則と同じく停止の確認を待たない。(3) ほかのBotも使う接続は残し、grant epochを上げない。(4) 凍結した記憶にも R02 の期限と削除の規則を当てる。(5) 監査の保存期間は R11 で365日と決まっているため値を変えず、法務の確認だけを U11 に残す。
+
+verify.py を再実行し static_pass=true。原本と凍結ZIPはこの環境に無いため not-run。追記は文書のみで、runtime 試験、実装、実外部I/Oの許可を意味しない。
+
+レビューの指摘への対応: 11bの件数を取れる人をオーナーに限り、合計に読めない場所の分を含めるかを U11 に加えた。Webhookは一つのBotだけに属すると11と04に定め、外したBotのものだけを止める形にした。戻すときのチャンネルへの参加は、戻す時点の参加と権限を確かめて決める。承認の確定も、外す処理と同じ行のlockで順序を決める。verify.py を再実行し static_pass=true。
+
+## sandbox controller・分離単位・提供元の条件の追記（2026-12-26 JST、Issue #184）
+
+03へ ch03-sandbox-controller（sandbox controllerの分離）、ch03-sandbox-isolation（実行環境の分離単位とnetwork）、ch03-sandbox-provider（実行環境の提供元の条件）を新設し、08へ未決 U10（実行環境の提供元）を登録した。01・05には03への参照を足した。節対応（current-sections.json・section-correspondence.json・source-correspondence.md）へ3節を登録し、対応は177行から180行へ、現行見出しは147から150へ増えた。current-sections.json の行番号は、変更した章の現在の本文に合わせ直した。
+
+ADR 0001・0003・0008・0012、技術文書 §4・§9.9、01・05・10 と、`scripts/egress-host-default-deny` の今の検査を目視で照合した。verify.py を再実行し static_pass=true。原本と凍結ZIPはこの環境に無いため not-run。追記は文書のみで、controller の実装、提供元の選定、実外部I/Oの許可を意味しない。
+
+レビューの指摘への対応: controller が sandbox 側の network に接続する条件と着信の拒否を明記し、「隔離と秘密」の volume の文を、controller が要求の識別子から作る形にそろえた。verify.py を再実行し static_pass=true。

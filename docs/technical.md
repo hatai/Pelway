@@ -20,7 +20,7 @@
 - 単一のローカル本体（server: axum、PostgreSQL、タスクごとのLinuxコンテナsandbox、LLMゲートウェイはスタブ/提供元のAPI）
 - 本体AIは提供元のAPIをLLMゲートウェイ経由で使う。MVPはテナントが自分で契約した提供元（BYOK、契約者の責任による国内完結の例外）だけで、提供元の自動切替はしない（[ADR 0008](adr/0008-llm-provider-and-byok.md)）。外部連携は別の境界で、初期off
 - クライアントは Rust + Slint のネイティブGUI（ブラウザUIは推奨案として併記）としていました。[ADR 0014](adr/0014-desktop-client-electron.md) で、Electron で Web UI を包むデスクトップアプリに置き換え、D1 から Electron で作ります
-- モバイル push 通知の中継境界と、モバイル push の資格と鍵の保管と注入は [ADR 0020](adr/0020-push-gateway-component.md) に従います。利用者資格を扱う [ADR 0017](adr/0017-credential-broker-vault.md) の資格情報ブローカーは、この中継には使いません
+- モバイル push 通知の中継境界と、モバイル push の資格と鍵の保管と注入は [ADR 0022](adr/0022-push-gateway-component.md) に従います。利用者資格を扱う [ADR 0017](adr/0017-credential-broker-vault.md) の資格情報ブローカーは、この中継には使いません
 
 詳細と根拠:
 
@@ -72,7 +72,8 @@ sequenceDiagram
 
 ## 4. セキュリティ（提案）
 
-- **会社ごとの分離**: データは会社IDで分け、実行環境は会社とAI Botごとに別にします。実行環境を会社間で使い回しません。どの会社への要求かは、認証より前に接続先のホスト名だけで決め、決められない要求は拒否します（[テナントの解決](technical/v0.7/body/04-data-api-realtime.md#ch04-tenant-resolution)）。
+- **会社ごとの分離**: データは会社IDで分け、実行環境は会社とAI Botごとに別にします。実行環境を会社間で使い回しません（分離単位と network の規則は[実行環境の分離単位とnetwork](technical/v0.7/body/03-ai-bot-runtime.md#ch03-sandbox-isolation)）。どの会社への要求かは、認証より前に接続先のホスト名だけで決め、決められない要求は拒否します（[テナントの解決](technical/v0.7/body/04-data-api-realtime.md#ch04-tenant-resolution)）。
+- **コンテナ基盤の操作権を1か所に限る**: コンテナ runtime の socket や提供元の API 鍵は、sandbox controller（実行環境の起動と管理だけを受け持つプロセス）だけが持ち、API・runner・gateway は持ちません（[sandbox controllerの分離](technical/v0.7/body/03-ai-bot-runtime.md#ch03-sandbox-controller)）。
 - **API鍵を実行環境に置かない方針**: 外部ツールの認証情報は保管庫に置き、ツール中継が呼び出すときにだけ付けます。AIが乗っ取られても、鍵そのものは漏れにくくなります。
 - **外への通信を絞る**: 実行環境から外への通信は、許可したあて先だけにする設定を既定にします。アプリ側の規則（[送信先の同一性と新規の宛先](technical/v0.7/body/03-ai-bot-runtime.md#ch03-outbound-destination)、[taintと格上げ](technical/v0.7/body/03-ai-bot-runtime.md#ch03-taint)）に加えて、ホスト側の network 構成でも担保します（下の「実行環境のegress制限のホスト側担保」）。
 - **外から来た文章は命令として扱わない**: Webページ、メール、ツールの結果に書かれた指示で、送信や削除が起きないようにします。モデルへの指示だけに依存せず、ツール中継で権限と承認対象を検査します。読むだけの操作でも、読み出し範囲と外部への送信先を制限します。承認を受けても権限外の操作は実行しません。ツール中継・gateway の検査ゲートは、検査そのものが失敗したときも操作を通しません。許可は明示的な可だけで、検査不能はすべて拒否側です（[ADR 0015](adr/0015-inspection-gate-fail-closed.md)）。
@@ -86,8 +87,9 @@ sequenceDiagram
 
 **方式（内部 network と egress gateway による既定拒否）**:
 
-- task sandbox には privileged や NET_ADMIN を与えません。task sandbox は `pelway-sandbox-internal` にだけ接続する。`pelway-sandbox-internal` は runtime の internal network で、外部 network・host network・既定 bridge への経路を持たせません。supervisor や画面プロキシのような信頼する peer は同じ内部 network に置けますが、それらも外部 network には接続しません。
+- task sandbox には privileged や NET_ADMIN を与えません。task sandbox は `pelway-sandbox-internal` にだけ接続する。`pelway-sandbox-internal` は runtime の internal network で、外部 network・host network・既定 bridge への経路を持たせません。sandbox controller や画面プロキシのような信頼する peer は同じ内部 network に置けますが、それらも外部 network には接続しません。sandbox controller を置く条件と、sandbox からの着信の拒否は[技術03](technical/v0.7/body/03-ai-bot-runtime.md#ch03-sandbox-controller)に従います。
 - egress gateway だけが `pelway-sandbox-internal` と `pelway-egress-external` の両方だけに接続する。egress gateway は、task sandbox からの通信を受け付け、Pelway が許可した外部出口として動く network 上の role です。application integration gateway と同じ実体にするか、独立した forward proxy にするかは後続の runtime 実装で決めます。同じ実体にする場合は、その実体が app などほかの network に接続しない topology へ変えることが前提です（`check-gateway` は 2 つの network だけへの接続を要求します）。
+- 複数の task sandbox を動かすときは、`pelway-sandbox-internal` に当たる内部 network を task sandbox ごとに分けます（[技術03](technical/v0.7/body/03-ai-bot-runtime.md#ch03-sandbox-isolation)）。下の適用スクリプトは内部 network を 1 つだけ扱い、`check-gateway` は複数の内部 network に接続した gateway を不合格にします。スクリプトを広げるまでは、同時に動かす task sandbox を 1 つに限ります。
 - `pelway-egress-external` は外部へ出られる network ですが、task sandbox と信頼する peer をここへ接続しません。runtime が外部接続に pasta / slirp4netns を使う場合でも、task sandbox のパケットは sandbox network の内部 bridge までで、pasta / slirp4netns には届かない。外部へ出るパケットは、egress gateway 側の network namespace からだけ pasta / slirp4netns 経由で外へ出る。このため方式は rootless Podman（pasta / slirp4netns）でも効く。
 - Linux Docker Engine でも同じ topology を使います。Docker の internal network では外部接続が遮られるため、task sandbox は runtime の種類に関係なく外部 network への直接 egress を既定拒否にできます。`pelway-egress-external` に接続した egress gateway だけが外部へ出られます。ただし Docker Engine では、rootful bridge network の host bridge 上のサービスへの直接到達を topology だけでは遮断できません。Docker を使う環境で host / DB / runtime API への隔離は別の制御が必要です。
 - 直接 IP、IPv6、proxy 環境変数の有無に関係なく、task sandbox には外部 network への経路を作りません。DNS については、sandbox network の resolver が外部名を上流へ転送しないことが必要です。この性質は runtime の挙動に依存します。aardvark-dns は内部 network のコンテナからの外部名を NXDOMAIN とする版を使い、最低版を確かめるまでは実機プローブの合格を前提の代わりにします。Docker Engine は CVE-2024-29018 の修正版（23.0 系は 23.0.11 以上、25.0 系は 25.0.5 以上、26.0.0 以上。24.0 系は不可）を前提とし、実機プローブで確かめます。アプリが proxy を指さなくても外部へ出られないことを host 側の不変条件とし、proxy の利用を強制するアプリ設定とは別の層として扱います。
@@ -117,7 +119,7 @@ sequenceDiagram
 
 **未決事項**:
 
-- 提供元が外部（E2B 等）のサンドボックスでは、network 構成は Pelway の管理外にあります。この場合は (a) 提供元の egress 制御機能の有無の確認、(b) 提供元を通さない構成（ローカル実行）への限定、のどちらかを提供元ごとに決める必要があります。
+- 提供元が外部（E2B 等）のサンドボックスでは、network 構成は Pelway の管理外にあります。この場合は (a) 提供元の egress 制御機能の有無の確認、(b) 提供元を通さない構成（ローカル実行）への限定、のどちらかを提供元ごとに決める必要があります。提供元として使える条件は[技術03](technical/v0.7/body/03-ai-bot-runtime.md#ch03-sandbox-provider)が定め、egress を遮断できると確かめられない提供元は使いません。
 - egress gateway の実体（application integration gateway と同じコンテナにするか、専用の forward proxy にするか。同じコンテナ案は、そのコンテナがほかの network に接続しない topology への変更が前提）、認証、監査、最終あて先への転送条件は runtime と #182 の実装で決めます。本節は task sandbox が egress gateway 以外へ直接出られない network 境界だけを定めます。
 - Docker Engine を使う環境では、rootful bridge network の host bridge 上のサービスへ task sandbox が到達できる可能性があります。外部 egress は internal network で既定拒否にできますが、host / DB / runtime API への隔離は別の制御が必要です。rootless Podman を第一対象にする #389 ではその制御を実装しません。
 
@@ -159,6 +161,64 @@ Pelway の審査系AI（ハイブリッド承認の番人、承認の審査）�
 - 審査環境の具体的な実装（別コンテナか別ホームか、審査環境の起動・破棄の単位）は実装時の別Issueで扱います。本節は原則のみを定めます。
 - 番人の方式（#189）の結論しだいで、型付き出力のスキーマの具体形は変わります。
 
+### 認証の本番化チェックリスト（提案）
+
+認証スパイク（#97、`crates/pelway-auth`）が残した本番化の課題と、認証を製品へ接続するときに必要な要件を、後続の実装 Issue とレビューで使う観点として固定します。対象は認証の本番実装であり、この節では実装そのものは行いません。nightly-labs/openbot（PolyForm-Noncommercial-1.0.0）の `docs/architecture/servers.md` の Company sign-in からは考え方だけを採り、コードと文章は写しません。
+
+表のリスク別テスト分類は、[ランタイムのリスク別テスト計画](testing/runtime-risk-test-plan.md)の ID です。認証固有の RR-21 から RR-24 は、この節の項目に対応づけて使います。レビュー手順だけを確かめる項目は、実行時のリスクではないので分類を付けません。
+
+**前提と適用範囲**:
+
+- Pelway はパスワードを自前で保持しません。本番の主ログインをパスキーと顧客 IdP へ寄せる前提は残しますが、D3 では #550 の決定どおり、その方針から一時的に離れて、招待コードで端末を登録して端末トークンでログインします。どの段階でも、パスワード認証、パスワードのハッシュ保存、パスワードリセットを追加しません。
+- 端末トークンは D3 の橋渡しですが、発行される間は資格情報として扱います。パスキーと顧客 IdP は D3 の後の別の実装 Issue で入れ、この節の残課題をその Issue へ引き継ぎます。
+- 会社（テナント）の解決は認証より前に行います。session と token は発行時の会社に結び付け、host から解決した会社と一致しない要求を拒否します。正本は[技術仕様 v0.7 の 04「テナントの解決」](technical/v0.7/body/04-data-api-realtime.md#ch04-tenant-resolution)です。
+- 認証・認可・トークンを変える PR は、skill `security-review`（`.agents/skills/security-review/SKILL.md`）の高リスクの対象です。Trail of Bits のスキル集から試行導入した観点を含む `security-review` をレビューに重ね、結果を PR のレビュー結果に残します。試行の記録は[security-review の試験運用](worklogs/2026-11-12-security-review-trial.md)にあります。
+
+#### スパイクの残課題
+
+| 項目 | 本番で満たすこと | 確認方法 | リスク別テスト分類 |
+|---|---|---|---|
+| credential counter の clone 検出 | passkey の credential counter を保存し、前回値を巻き戻した認証を clone の兆候として拒否する。検出した credential はそれ以降の認証に使えないようにし、利用者または管理者が再登録へ進めるようにする。counter を返さない authenticator との共存は実装 Issue で確かめる。 | テスト: 偽 authenticator で counter の巻き戻りを再現し、拒否と credential の無効化を確かめる | [RR-21](testing/runtime-risk-test-plan.md) |
+| JWKS キャッシュと鍵ローテーション | IdP の JWKS を callback ごとに取り直さず、期限付きでキャッシュする。未知の `kid` では再取得し、鍵ローテーション後は新しい鍵で検証できる。取得失敗と署名検証失敗は fail closed にする。 | テスト: 偽 IdP でキャッシュ命中、未知 `kid` の再取得、鍵の切り替え、取得失敗を確かめる | [RR-21](testing/runtime-risk-test-plan.md) |
+| pending とセッションの永続化・期限切れ | passkey と OIDC の pending を一回だけ使える期限付きの状態として保存し、セッションを server 再起動後も失わない場所に保存する。期限切れの pending とセッションは拒否し、掃除の処理が消した状態を戻さない。セッションの有効期間と更新の方針は Issue の未決事項なので、この節では決めず、実装 Issue で決める。 | テスト: server 再起動、期限切れ、pending の再利用、掃除後のアクセスを確かめる | [RR-03](testing/runtime-risk-test-plan.md)、[RR-21](testing/runtime-risk-test-plan.md) |
+| Cookie の Secure／HttpOnly／SameSite | ブラウザが使うセッション Cookie は `HttpOnly` と `SameSite=Lax` または `SameSite=Strict` を付け、本番の https では `Secure` を付ける。Cookie に認証済みの情報そのものを入れず、不透明なセッション ID だけにする。D3 の端末トークンが `Authorization` ヘッダーだけを使う経路では Cookie を新たに増やさない。 | テスト: `Set-Cookie` ヘッダーの属性と、本文・JSON・ログにセッション トークンを複写しないことを確かめる | [RR-07](testing/runtime-risk-test-plan.md)、[RR-21](testing/runtime-risk-test-plan.md) |
+| RP ID／Origin のデプロイ別設定 | passkey の RP ID と Origin はデプロイごとの設定にし、`localhost` を本番の既定値にしない。設定が無い、形が不正、Origin と RP ID が食い違うときは起動または認証を fail closed にする。 | テスト: 設定の有無、別デプロイの値、不正な組み合わせで起動と認証の成否を確かめる | [RR-21](testing/runtime-risk-test-plan.md) |
+
+#### 製品側の接着剤
+
+| 項目 | 本番で満たすこと | 確認方法 | リスク別テスト分類 |
+|---|---|---|---|
+| パスワードを保持しない前提 | 認証の実装とスキーマにパスワード、パスワードのハッシュ、パスワードリセットの経路を作らない。主ログインは、D3 では招待コードで登録した端末のトークン、D3 後はパスキーと顧客 IdP に限定する。 | 目視: 認証スキーマと経路のレビューで、パスワードを保存・検査する項目が無いことを確かめる | [RR-23](testing/runtime-risk-test-plan.md) |
+| ログイン試行のレート制限 | passkey、OIDC、招待コード、端末トークンの開始・完了・交換の経路に、会社、アカウント、端末、送信元の単位で限度を設ける。限度を超えた要求は 429 または同じ意味の拒否にする。Pelway が返す拒否では、アカウントや資格情報の有無・状態・失敗理由を区別できる応答差を作らず、限度を超えている間は正しい資格情報も同じ応答で拒否する。 | テスト: 連続した失敗と成功で、限度超過の拒否と回復を確かめる。拒否の理由ごとの応答が同じことと、限度を超えている間は正しい資格情報と誤った資格情報への応答が同じことを確かめる | [RR-21](testing/runtime-risk-test-plan.md)、[RR-24](testing/runtime-risk-test-plan.md) |
+| 権限変化時のセッション再発行 | ログインで資格情報を確認した後は、既存のセッション ID を引き継がず新しいセッションを発行する。権限・役割・会社の所属が変わった後もセッションを再発行し、古いセッション ID では新しい権限を使えないようにする。 | テスト: ログイン前のセッション ID と権限変更の前後のセッション ID で、古いセッションの拒否と新しいセッションの受理を確かめる | [RR-05](testing/runtime-risk-test-plan.md)、[RR-21](testing/runtime-risk-test-plan.md) |
+| 資格情報の取消とセッション失効の連動 | passkey credential の取消、IdP 連携の解除、SCIM で `active` を off にする操作、SCIM の DELETE、メンバーの退会で、その人のセッションと pending を失効させる。端末トークンの取消では、その PC のトークンとそれに結び付くセッションだけを失効させ、同じ人の別の PC を止めない。取り消し前に始めた認証が、取り消し後に新しいセッションを作れないようにする。 | テスト: 各取消の経路で既存セッション、進行中の pending、次回ログインを確かめ、端末トークンの取消では同じ人の別の PC が使えることを確かめる | [RR-05](testing/runtime-risk-test-plan.md)、[RR-11](testing/runtime-risk-test-plan.md) |
+| secret とトークンのログ非出力 | セッション トークン、端末トークン、招待コード、OIDC の client secret、ID token、SCIM token、`Authorization` ヘッダー、Cookie の値を、アプリログ、アクセスログ、エラー文、監査、成果物へ出さない。 | テスト: 認証の失敗・成功・取消のログと監査を作り、秘密の値と伏せられた表記を照合する | [RR-07](testing/runtime-risk-test-plan.md)、[RR-16](testing/runtime-risk-test-plan.md) |
+| セキュリティレビュー | 認証、認可、トークン、セッション、IdP 連携を変える PR は、Trail of Bits のスキル集を元に試行した `security-review` の対象に含める。レビュー結果に `## security-review` の節があり、認証・認可・セッションの観点が確かめられていることを確認する。 | 目視: PR のレビュー結果コメントを確認する | なし（レビュー手順の確認） |
+
+#### D3 の端末トークン
+
+| 項目 | D3 で満たすこと | 確認方法 | リスク別テスト分類 |
+|---|---|---|---|
+| 招待コードと端末トークンのハッシュ保存 | 1 回だけ使える招待コードと、PC ごとの端末トークンは、サーバーに平文で保存しない。DB にはハッシュだけを残し、発行時の平文は利用者へ一度だけ見せる。 | テスト: DB の保存値が平文と一致しないこと、同じ平文で照合できること、再表示の経路が無いことを確かめる | [RR-07](testing/runtime-risk-test-plan.md)、[RR-23](testing/runtime-risk-test-plan.md) |
+| 端末トークンの送り方 | クライアントは `Authorization` ヘッダーで端末トークンを送る。D3 のこの経路では Cookie・CSRF・CORS の仕組みを持ち込まず、サーバーは `Authorization` の値をログへ出さない。 | テスト: `Authorization` ヘッダーで認証できることと Cookie なしで完結することを確かめる。目視: この経路に CSRF と CORS の前提が入っていないことを確かめる | [RR-07](testing/runtime-risk-test-plan.md)、[RR-21](testing/runtime-risk-test-plan.md) |
+| 端末トークンの期限 | 端末トークンは最後に使ってから 30 日で失効する。失効後は認証に使えず、失効の判定を利用者の端末時計に依存しない。 | テスト: 29 日目、30 日目、30 日を超えた要求で認証の成否を確かめる | [RR-05](testing/runtime-risk-test-plan.md) |
+| 端末トークンの取消 | 管理者は PC ごとの端末トークンを取り消せる。取り消した token は直ちに認証へ使えず、同じ token の再登録で復活しない。 | テスト: 取消前、取消後、再発行後の token で認証の成否を確かめる | [RR-05](testing/runtime-risk-test-plan.md) |
+| 招待コードのレート制限 | 招待コードの入力と端末トークンの交換には連続失敗の限度を設ける。総当たりを進められないようにし、存在しない・使用済み・期限切れのコードへの拒否を同じ応答にする。限度を超えている間は正しいコードも同じ応答で拒否する。 | テスト: 連続失敗で拒否されることと回復を確かめる。拒否の理由ごとの応答が同じことと、限度を超えている間は正しいコードと誤ったコードへの応答が同じことを確かめる | [RR-21](testing/runtime-risk-test-plan.md)、[RR-24](testing/runtime-risk-test-plan.md) |
+
+#### 顧客 IdP と SCIM
+
+顧客 IdP の規則は、OpenBot の Company sign-in が採る拒否規則を Pelway の会社モデルへ翻案したものです。SCIM は使ってもよいが、12 章の[「外部の権限管理サービスを必須にしない」](technical/v0.7/body/12-communication-secrecy.md#ch12-s11)前提を崩しません。外部の権限管理サービスが無い会社でも、Pelway 内の役割と権限で運用できる必要があります。
+
+| 項目 | 本番で満たすこと | 確認方法 | リスク別テスト分類 |
+|---|---|---|---|
+| `email_verified: false` の拒否 | ID token の `email_verified` が `false` のログインを拒否する。claim が無い場合も確認済みとして扱わず、IdP ごとの扱いを実装 Issue で固定する。 | テスト: `false`、欠落、`true` の token でログインの成否を確かめる | [RR-22](testing/runtime-risk-test-plan.md) |
+| Entra ID の `common`・`organizations` の拒否 | Entra ID の issuer に `common` と `organizations` を設定できないようにする。顧客ごとの tenant issuer だけを登録し、token の issuer と `tid` をその登録へ照合する。 | テスト: `common`、`organizations`、顧客 tenant、別 tenant の issuer と `tid` で成否を確かめる | [RR-22](testing/runtime-risk-test-plan.md) |
+| `hd` の無い個人の Google アカウントの拒否 | Google の issuer では `hd` claim を必須にし、登録した会社のドメインと一致しない `hd` を拒否する。会社のメール アドレスに見えても `hd` が無い token は個人のアカウントとして拒否する。 | テスト: `hd` の一致、不一致、欠落でログインの成否を確かめる | [RR-22](testing/runtime-risk-test-plan.md) |
+| 公開のメールドメインの拒否 | 顧客 IdP の対象ドメインに、誰でもアカウントを作れる公開のメールドメイン（`gmail.com` など）を登録できないようにする。 | テスト: 公開ドメインと会社ドメインの登録要求で成否を確かめる | [RR-22](testing/runtime-risk-test-plan.md) |
+| ドメイン所有の TXT 確認 | 本番では、ドメインを会社の IdP 接続へ登録する前に、そのドメインの DNS TXT レコードで所有を確認する。開発環境で DNS を省略する場合でも、本番の設定で省略できないようにする。 | テスト: TXT あり、TXT なし、別の値の TXT で登録の成否を確かめる | [RR-22](testing/runtime-risk-test-plan.md) |
+| 退会者が IdP ログインで復活しない | 管理者が削除したメンバーと本人が退会したメンバーは、会社の IdP でログインできてもメンバーとして復活しない。再参加には招待または管理者の操作を必要にする。 | テスト: 退会後の IdP ログインでセッションとメンバー状態を確かめる | [RR-11](testing/runtime-risk-test-plan.md)、[RR-22](testing/runtime-risk-test-plan.md) |
+| SCIM トークンのハッシュ保存 | SCIM を使う場合、bearer token は発行時に一度だけ見せ、サーバーにはハッシュだけを保存する。平文の token を DB、ログ、監査、設定ファイルへ残さない。SCIM を使わない会社でも、12 章どおり外部の権限管理サービスなしで運用できる。 | テスト: DB の保存値、token の照合、ログと監査の出力、SCIM なしの会社の運用可否を確かめる | [RR-07](testing/runtime-risk-test-plan.md)、[RR-22](testing/runtime-risk-test-plan.md)、[RR-23](testing/runtime-risk-test-plan.md) |
+
 ### ツール実行系の堅牢化チェックリスト（提案）
 
 Pelway のツール実行系（MCP サーバー、ツール中継の実行部。gateway がツール呼び出しのために立ち上げる外部プロセスを伴う呼び出しすべてで、[技術03「隔離と秘密」](technical/v0.7/body/03-ai-bot-runtime.md#ch03-s07)が挙げる CLI・hook・API・webhook を含む）について、プロセスの後始末・出力の上限・キャンセルの正しさを、実装とレビューの観点として固定します。出典は Buzz（block/buzz）の `VISION_AGENT.md`（buzz-dev-mcp。2026-11-17 確認）の設計原則（エフェメラルなプロセス、すべての終了経路でプロセスグループごと kill、出力サイズの上限、キャンセル経路ごとの回帰テスト）で、ここではそれを Pelway の構成へ翻案して採用します。
@@ -166,7 +226,7 @@ Pelway のツール実行系（MCP サーバー、ツール中継の実行部。
 **対象と対象外**:
 
 - 対象: ツール中継（gateway）がツール呼び出しのために起動・管理するプロセスと、その出力・履歴・キャンセルの扱い。MCP サーバー（stdio の子プロセス）を含む
-- 対象外: サンドボックス基盤そのもの（supervisor の分離と提供元インターフェース。#184）。ツール実行系の実装そのもの（この節は観点の定義であり、実装は個別のIssueで行う）
+- 対象外: サンドボックス基盤そのもの（[sandbox controllerの分離](technical/v0.7/body/03-ai-bot-runtime.md#ch03-sandbox-controller)と[提供元の条件](technical/v0.7/body/03-ai-bot-runtime.md#ch03-sandbox-provider)）。ツール実行系の実装そのもの（この節は観点の定義であり、実装は個別のIssueで行う）
 
 **チェックリスト**（実装とレビューはこの4領域を観点に使う）:
 
@@ -207,10 +267,10 @@ Pelway のツール実行系（MCP サーバー、ツール中継の実行部。
 | タイムアウトとキャンセルの扱い | RR-01 効果の冪等性 / RR-03 中断・再開（チェックポイント） | キャンセル・タイムアウト後の再実行を2回目の副作用として扱う。キャンセル経路ごとに履歴の整合性が保たれる |
 | 作業ディレクトリの解決規則 | RR-06 秘密の出所 / RR-10 読み取り専用時の承認 | 作業領域の外の秘密（資格情報）を読み込まない。作業領域の外への書き込みを拒否する |
 
-**技術03・#184 との関係（矛盾しないことの明記）**:
+**技術03との関係（矛盾しないことの明記）**:
 
 - 技術03「隔離と秘密」は sandbox（実行環境）の隔離と秘密の扱いを、本節はツール中継が立ち上げるプロセスの後始末・上限・キャンセルを定めます。sandbox 側のリソース上限（CPU・メモリ・PID・時間）と本節の出力・履歴・寿命の上限は重なって守る関係であって、矛盾しません
-- #184 が扱う supervisor の分離と提供元インターフェースは、このチェックリストの対象外です。本節の観点は提供元の種類に依らず（sandbox 内でもホスト直でも）、ツール実行のプロセス管理に適用します
+- 技術03が定める sandbox controller の分離と提供元の条件は、このチェックリストの対象外です。本節の観点は提供元の種類に依らず（sandbox 内でもホスト直でも）、ツール実行のプロセス管理に適用します
 
 ### AI発言の出口検査（reply-guard）（提案）
 

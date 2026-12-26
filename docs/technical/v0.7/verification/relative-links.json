@@ -1,7 +1,11 @@
 [
   {
     "from": "body/01-architecture.md",
-    "to": "../../../adr/0020-push-gateway-component.md"
+    "to": "03-ai-bot-runtime.md#ch03-sandbox-controller"
+  },
+  {
+    "from": "body/01-architecture.md",
+    "to": "../../../adr/0022-push-gateway-component.md"
   },
   {
     "from": "body/01-architecture.md",
@@ -121,6 +125,14 @@
   },
   {
     "from": "body/03-ai-bot-runtime.md",
+    "to": "#ch03-bot-removal"
+  },
+  {
+    "from": "body/03-ai-bot-runtime.md",
+    "to": "#ch03-bot-removal"
+  },
+  {
+    "from": "body/03-ai-bot-runtime.md",
     "to": "../../../adr/0002-designated-approver-and-expiry.md"
   },
   {
@@ -134,6 +146,106 @@
   {
     "from": "body/03-ai-bot-runtime.md",
     "to": "#ch03-run-origin"
+  },
+  {
+    "from": "body/03-ai-bot-runtime.md",
+    "to": "#ch03-sandbox-controller"
+  },
+  {
+    "from": "body/03-ai-bot-runtime.md",
+    "to": "#ch03-sandbox-provider"
+  },
+  {
+    "from": "body/03-ai-bot-runtime.md",
+    "to": "../../../adr/0012-production-topology-single-host.md"
+  },
+  {
+    "from": "body/03-ai-bot-runtime.md",
+    "to": "05-local-dev.md#ch05-s06"
+  },
+  {
+    "from": "body/03-ai-bot-runtime.md",
+    "to": "#ch03-sandbox-provider"
+  },
+  {
+    "from": "body/03-ai-bot-runtime.md",
+    "to": "08-decisions-open.md#u05"
+  },
+  {
+    "from": "body/03-ai-bot-runtime.md",
+    "to": "#ch03-sandbox-isolation"
+  },
+  {
+    "from": "body/03-ai-bot-runtime.md",
+    "to": "#ch03-s07"
+  },
+  {
+    "from": "body/03-ai-bot-runtime.md",
+    "to": "../../../adr/0003-audience-bound-agent-output.md"
+  },
+  {
+    "from": "body/03-ai-bot-runtime.md",
+    "to": "../../../adr/0001-ai-identity-and-delegation.md"
+  },
+  {
+    "from": "body/03-ai-bot-runtime.md",
+    "to": "#ch03-taint"
+  },
+  {
+    "from": "body/03-ai-bot-runtime.md",
+    "to": "../../../technical.md"
+  },
+  {
+    "from": "body/03-ai-bot-runtime.md",
+    "to": "#ch03-outbound-destination"
+  },
+  {
+    "from": "body/03-ai-bot-runtime.md",
+    "to": "../../../technical.md"
+  },
+  {
+    "from": "body/03-ai-bot-runtime.md",
+    "to": "#ch03-sandbox-controller"
+  },
+  {
+    "from": "body/03-ai-bot-runtime.md",
+    "to": "08-decisions-open.md"
+  },
+  {
+    "from": "body/03-ai-bot-runtime.md",
+    "to": "08-decisions-open.md#u10"
+  },
+  {
+    "from": "body/03-ai-bot-runtime.md",
+    "to": "01-architecture.md"
+  },
+  {
+    "from": "body/03-ai-bot-runtime.md",
+    "to": "#ch03-sandbox-isolation"
+  },
+  {
+    "from": "body/03-ai-bot-runtime.md",
+    "to": "#ch03-s07"
+  },
+  {
+    "from": "body/03-ai-bot-runtime.md",
+    "to": "../../../technical.md"
+  },
+  {
+    "from": "body/03-ai-bot-runtime.md",
+    "to": "10-domestic-only.md"
+  },
+  {
+    "from": "body/03-ai-bot-runtime.md",
+    "to": "../../../adr/0008-llm-provider-and-byok.md"
+  },
+  {
+    "from": "body/03-ai-bot-runtime.md",
+    "to": "../../../technical.md"
+  },
+  {
+    "from": "body/03-ai-bot-runtime.md",
+    "to": "../../../adr/0012-production-topology-single-host.md"
   },
   {
     "from": "body/03-ai-bot-runtime.md",
@@ -217,6 +329,106 @@
   },
   {
     "from": "body/03-ai-bot-runtime.md",
+    "to": "08-decisions-open.md#u11"
+  },
+  {
+    "from": "body/03-ai-bot-runtime.md",
+    "to": "../../../research/revocation-generation-model.md"
+  },
+  {
+    "from": "body/03-ai-bot-runtime.md",
+    "to": "#ch03-s05"
+  },
+  {
+    "from": "body/03-ai-bot-runtime.md",
+    "to": "#ch03-bot-removal-limits"
+  },
+  {
+    "from": "body/03-ai-bot-runtime.md",
+    "to": "04-data-api-realtime.md#ch04-s07"
+  },
+  {
+    "from": "body/03-ai-bot-runtime.md",
+    "to": "13-operational-defaults.md"
+  },
+  {
+    "from": "body/03-ai-bot-runtime.md",
+    "to": "#ch03-s03"
+  },
+  {
+    "from": "body/03-ai-bot-runtime.md",
+    "to": "11-integrations.md#ch11-webhook-secret"
+  },
+  {
+    "from": "body/03-ai-bot-runtime.md",
+    "to": "#ch03-s08"
+  },
+  {
+    "from": "body/03-ai-bot-runtime.md",
+    "to": "12-communication-secrecy.md#ch12-s08"
+  },
+  {
+    "from": "body/03-ai-bot-runtime.md",
+    "to": "#ch03-s04"
+  },
+  {
+    "from": "body/03-ai-bot-runtime.md",
+    "to": "../../../adr/0017-credential-broker-vault.md"
+  },
+  {
+    "from": "body/03-ai-bot-runtime.md",
+    "to": "13-operational-defaults.md#ch13-s04"
+  },
+  {
+    "from": "body/03-ai-bot-runtime.md",
+    "to": "06-i18n.md#ch06-s02"
+  },
+  {
+    "from": "body/03-ai-bot-runtime.md",
+    "to": "#ch03-s08"
+  },
+  {
+    "from": "body/03-ai-bot-runtime.md",
+    "to": "13-operational-defaults.md"
+  },
+  {
+    "from": "body/03-ai-bot-runtime.md",
+    "to": "08-decisions-open.md#u05"
+  },
+  {
+    "from": "body/03-ai-bot-runtime.md",
+    "to": "12-communication-secrecy.md#ch12-s15"
+  },
+  {
+    "from": "body/03-ai-bot-runtime.md",
+    "to": "12-communication-secrecy.md#ch12-s11"
+  },
+  {
+    "from": "body/03-ai-bot-runtime.md",
+    "to": "#ch03-taint"
+  },
+  {
+    "from": "body/03-ai-bot-runtime.md",
+    "to": "../../../adr/0009-hybrid-approval-with-preapproved-types.md"
+  },
+  {
+    "from": "body/03-ai-bot-runtime.md",
+    "to": "12-communication-secrecy.md#ch12-s07"
+  },
+  {
+    "from": "body/03-ai-bot-runtime.md",
+    "to": "08-decisions-open.md#u11"
+  },
+  {
+    "from": "body/03-ai-bot-runtime.md",
+    "to": "04-data-api-realtime.md#ch04-s04"
+  },
+  {
+    "from": "body/03-ai-bot-runtime.md",
+    "to": "../../../testing/runtime-risk-test-plan.md"
+  },
+  {
+    "from": "body/03-ai-bot-runtime.md",
     "to": "../../../adr/0016-external-email-sending.md"
   },
   {
@@ -226,6 +438,10 @@
   {
     "from": "body/03-ai-bot-runtime.md",
     "to": "13-operational-defaults.md"
+  },
+  {
+    "from": "body/04-data-api-realtime.md",
+    "to": "03-ai-bot-runtime.md#ch03-bot-removal"
   },
   {
     "from": "body/04-data-api-realtime.md",
@@ -254,6 +470,10 @@
   {
     "from": "body/04-data-api-realtime.md",
     "to": "13-operational-defaults.md"
+  },
+  {
+    "from": "body/05-local-dev.md",
+    "to": "03-ai-bot-runtime.md#ch03-sandbox-isolation"
   },
   {
     "from": "body/06-i18n.md",
@@ -289,6 +509,18 @@
   },
   {
     "from": "body/08-decisions-open.md",
+    "to": "03-ai-bot-runtime.md#ch03-sandbox-provider"
+  },
+  {
+    "from": "body/08-decisions-open.md",
+    "to": "../../../adr/0012-production-topology-single-host.md"
+  },
+  {
+    "from": "body/08-decisions-open.md",
+    "to": "03-ai-bot-runtime.md#ch03-bot-removal"
+  },
+  {
+    "from": "body/08-decisions-open.md",
     "to": "../../../adr/0014-desktop-client-electron.md"
   },
   {
@@ -298,6 +530,10 @@
   {
     "from": "body/08-decisions-open.md",
     "to": "../../../adr/0008-llm-provider-and-byok.md"
+  },
+  {
+    "from": "body/08-decisions-open.md",
+    "to": "../../../adr/0020-chat-markdown-rendering.md"
   },
   {
     "from": "body/08-decisions-open.md",
@@ -373,7 +609,7 @@
   },
   {
     "from": "body/10-domestic-only.md",
-    "to": "../../../adr/0020-push-gateway-component.md"
+    "to": "../../../adr/0022-push-gateway-component.md"
   },
   {
     "from": "body/10-domestic-only.md",
@@ -513,7 +749,15 @@
   },
   {
     "from": "body/13-operational-defaults.md",
-    "to": "../../../adr/0020-push-gateway-component.md"
+    "to": "08-decisions-open.md#u11"
+  },
+  {
+    "from": "body/13-operational-defaults.md",
+    "to": "03-ai-bot-runtime.md#ch03-bot-removal"
+  },
+  {
+    "from": "body/13-operational-defaults.md",
+    "to": "../../../adr/0022-push-gateway-component.md"
   },
   {
     "from": "body/13-operational-defaults.md",
@@ -1906,6 +2150,62 @@
   {
     "from": "source-correspondence.md",
     "to": "body/04-data-api-realtime.md#ch04-tenant-resolution"
+  },
+  {
+    "from": "source-correspondence.md",
+    "to": "body/03-ai-bot-runtime.md#ch03-bot-removal"
+  },
+  {
+    "from": "source-correspondence.md",
+    "to": "body/03-ai-bot-runtime.md#ch03-bot-removal-state"
+  },
+  {
+    "from": "source-correspondence.md",
+    "to": "body/03-ai-bot-runtime.md#ch03-bot-removal-stop"
+  },
+  {
+    "from": "source-correspondence.md",
+    "to": "body/03-ai-bot-runtime.md#ch03-bot-removal-limits"
+  },
+  {
+    "from": "source-correspondence.md",
+    "to": "body/03-ai-bot-runtime.md#ch03-bot-removal-credentials"
+  },
+  {
+    "from": "source-correspondence.md",
+    "to": "body/03-ai-bot-runtime.md#ch03-bot-removal-keep"
+  },
+  {
+    "from": "source-correspondence.md",
+    "to": "body/03-ai-bot-runtime.md#ch03-bot-removal-memory"
+  },
+  {
+    "from": "source-correspondence.md",
+    "to": "body/03-ai-bot-runtime.md#ch03-bot-removal-restore"
+  },
+  {
+    "from": "source-correspondence.md",
+    "to": "body/03-ai-bot-runtime.md#ch03-bot-removal-actor"
+  },
+  {
+    "from": "source-correspondence.md",
+    "to": "body/03-ai-bot-runtime.md#ch03-bot-removal-client"
+  },
+  {
+    "from": "source-correspondence.md",
+    "to": "body/03-ai-bot-runtime.md#ch03-bot-removal-tests"
+  },
+  {
+    "from": "source-correspondence.md",
+    "to": "body/03-ai-bot-runtime.md#ch03-sandbox-controller"
+  },
+  {
+    "from": "source-correspondence.md",
+    "to": "body/03-ai-bot-runtime.md#ch03-sandbox-isolation"
+  },
+  {
+    "from": "source-correspondence.md",
+    "to": "body/03-ai-bot-runtime.md#ch03-sandbox-provider"
   },
   {
     "from": "status.md",

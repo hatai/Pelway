@@ -32,3 +32,15 @@ _Avoid_: IdP テナント（IdP 接続の意味で）
 
 **installation**:
 モバイル push の対象として登録した、1 台の端末上のモバイルアプリのインスタンス。利用者のアカウントそのものではなく、同じ利用者が複数の installation を持ち得る。
+
+**AI Bot を外す**:
+AI Bot の所属を終わらせ、新しい操作を止めること。決められた期間内なら、オーナーが所属・設定・記憶だけを「戻す」ことができる。
+_Avoid_: AI Bot の削除、AI Bot の停止（この意味で）
+
+**sandbox controller**:
+コンテナ基盤の操作権を持つ唯一の部品。task sandbox の起動と管理だけを受け持つ。Rakazo の supervisor に当たる。
+_Avoid_: supervisor（Pelway の部品の名前として）
+
+**実行環境の提供元**:
+task sandbox を実際に動かす基盤。rootless Podman や外部のサービスなど。LLM の提供元とは別のもの。
+_Avoid_: sandbox プロバイダ、provider（単独で）
