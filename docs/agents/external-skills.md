@@ -49,6 +49,15 @@ Rust 系の輸入スキル（`rust-router`・`rust-learner`・`coding-guidelines
 - actionbook MCP のツールがセッションに無ければ、その段を飛ばして `agent-browser` か Web 取得のツールを使う。
 - `coding-guidelines` の `G_` 接頭辞と、std の代わりに `parking_lot`・`crossbeam` を勧める行には従わない。既存のコードは std の同期プリミティブを使い、`G_` を使わない。
 
+## e2e の適用ルール
+
+`e2e`（取得元は `e2e-inc/e2e`、Apache-2.0）は、クライアントの E2E（`docs/client-ui-testing.md` の 5 節）を書くとき・落ちた試験を調べるときに読む。版は `client/package.json` の `e2e` に合わせ、依存を上げる PR で `skills-lock.json` の `ref` のタグも同じ版で取り込み直す。入れた版の `client/apps/desktop/node_modules/e2e/skills/e2e` との `diff -r` が空であることを確かめる。
+
+- 試験は `npx e2e` でなく `mise run client:e2e -- <引数>` で動かす。ビルドと xvfb の準備がこのタスクに入っている。
+- `agent.*`・`e2e explore`・モデルや executor の設定・外部のブラウザのサービスは使わない（理由は `docs/client-ui-testing.md` の 5 節）。操作は `screen.*` と `fixtures.ts` の `keyboard` で書く。
+- `e2e feedback` は使わない。外部へ送るので、道具の不具合は最終報告に書く。
+- `test` は `e2e` からでなく `client/apps/desktop/e2e/fixtures.ts` から読み込む。
+
 ## mattpocock/skills（MIT）
 
 上流: <https://github.com/mattpocock/skills>。取り込み時点の上流コミット: `5863806dd4e15c63174bee4e7515a4256792ecfa`（main の head として取得）。

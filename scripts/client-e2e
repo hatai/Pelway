@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# クライアントの E2E（mise run client:e2e の本体）。アプリをビルドし、e2e で Electron を起動して試験する。
-# 引数は e2e run にそのまま渡す（例: mise run client:e2e -- --grep メンション）。
+# クライアントの E2E（mise run client:e2e の本体）。アプリをビルドし、e2e で Electron とブラウザを起動して試験する。
+# 引数は e2e run にそのまま渡す（例: mise run client:e2e -- --target chromium）。
 set -euo pipefail
 
 cd "$(dirname "$0")/../client/apps/desktop"

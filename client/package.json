@@ -9,6 +9,7 @@
     ],
     "catalog": {
       "@e2e-dev/electron": "0.1.1",
+      "@e2e-dev/web": "0.17.2",
       "@happy-dom/global-registrator": "21.0.4",
       "@octanejs/electron": "0.0.74",
       "@octanejs/testing-library": "0.1.97",
