@@ -1,7 +1,6 @@
 //! チャンネルの時系列の仮想化の検査（Issue 385。テスト用 backend。窓は開かない）。
 //!
-//! `crates/dev-client-probe/tests/virtualization.rs` と同型: ListView 内部の
-//! flickable にスクロールイベントを送って、実体化した行を数えて位置を確かめる。
+//! ListView 内部の flickable にスクロールイベントを送って、実体化した行を数えて位置を確かめる。
 //! 行の実体化と位置は `timeline-row` の id を持つ要素を要素 API で読み、
 //! 行番号と行の位置は `record-timeline-row` コールバックが流す。記録した
 //! 行番号が連続していることと、行番号で隣り合う行が実位置でも隙間なく

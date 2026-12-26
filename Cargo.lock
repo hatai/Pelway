@@ -5092,20 +5092,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "pelway-dev-client-probe"
-version = "0.0.0"
-dependencies = [
- "i-slint-backend-testing",
- "libc",
- "serde",
- "serde_json",
- "slint",
- "slint-build",
- "ts-rs",
- "wasm-bindgen",
-]
-
-[[package]]
 name = "pelway-dev-llm-eval"
 version = "0.0.0"
 dependencies = [

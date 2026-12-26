@@ -287,7 +287,6 @@ Semgrep（規則は `check_id` の最後の部分）:
 
 | 規則 | ファイル | 残す理由 |
 |---|---|---|
-| `args` | `crates/dev-client-probe/src/bin/perf.rs` | 規則が問題にする `argv[0]`（呼び出し側が偽れる）は `skip(1)` で捨てている。残りは開発用の計測の件数と間隔で、数値としてだけ読む |
 | `args` | `crates/dev-llm-eval/src/main.rs` | `parse_args` が `argv[0]` を捨てる。残りは開発者が手元で渡す評価の設定で、権限の判断に使わない |
 | `args` | `crates/dev-llm-transcript/src/main.rs` | `argv[0]` は `skip(1)` で捨てている。残りは開発者が手元で渡す記録の設定で、権限の判断に使わない |
 | `args` | `crates/pelway-agent-watch/src/main.rs` | `argv[0]` は `skip(1)` で捨てている。残りは起動した本人の操作の指定で、呼び出し元の身元や権限の判断に使わない |
@@ -298,7 +297,6 @@ Semgrep（規則は `check_id` の最後の部分）:
 | `current-exe` | `crates/pelway-http/src/trace.rs` | テストが自分自身を子プロセスとして起動し直すためだけに使う。パスを信頼の判断に使わない |
 | `current-exe` | `crates/pelway-llm/tests/gateway.rs` | テストが自分自身を子プロセスとして起動し直すためだけに使う。パスを信頼の判断に使わない |
 | `current-exe` | `crates/pelway-llm/tests/pure.rs` | テストが自分自身を子プロセスとして起動し直すためだけに使う。パスを信頼の判断に使わない |
-| `temp-dir` | `crates/dev-client-probe/tests/typegen.rs` | テストだけ。置くのは生成した TypeScript の型で、秘密を含まない |
 | `temp-dir` | `crates/pelway-agent-watch/src/io.rs` | テスト（`#[cfg(test)]`）だけ。置くのは合成したファイルと偽の `/proc` で、秘密を含まない |
 | `temp-dir` | `crates/pelway-agent-watch/tests/once.rs` | テストだけ。置くのは偽のコマンドと合成した状態で、秘密を含まない |
 | `temp-dir` | `crates/pelway-at-rest/src/attachments.rs` | テスト（`#[cfg(test)]`）だけ。置くのは合成データの添付で、秘密を含まない |
@@ -311,7 +309,6 @@ Semgrep（規則は `check_id` の最後の部分）:
 | `unquoted-variable-expansion-in-command` | `scripts/tests/env-check.test.sh` | `${arg:+"$arg"}` は中で引用済み。外側に引用符を付けると、値が空のときに空の引数が渡る |
 | `unquoted-variable-expansion-in-command` | `scripts/tests/mise-pin.test.sh` | テスト内の固定の文字列を `set --` で語に分けるため、引用符を付けない |
 | `unquoted-variable-expansion-in-command` | `scripts/tests/script-test.test.sh` | テスト内の固定の文字列を、オプションと値の複数の引数に分けて渡すため、引用符を付けない |
-| `unsafe-usage` | `crates/dev-client-probe/src/bin/perf.rs` | プロセスの CPU 時間を読む `clock_gettime` に、標準ライブラリの代わりが無い。安全である理由は `// SAFETY:` コメント |
 | `unsafe-usage` | `crates/pelway-agent-watch/src/io.rs` | `openat`（開いたディレクトリの fd を起点に開く）と、それが返す fd の `from_raw_fd`、`geteuid` に、標準ライブラリの安定した代わりが無い。安全である理由は `// SAFETY:` コメント |
 
 OSV-Scanner の unmaintained（依存の経路は `deny.toml` の `ignore`）:

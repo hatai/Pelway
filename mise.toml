@@ -177,15 +177,14 @@ env -u PELWAY_LLM_API_KEY cargo mutants --in-diff "$diff_file" --jobs 4
 # --exclude: dev 用 crate と開発見張り役 pelway-agent-watch をテスト・レポートの
 # 両方から外す。pelway-db は coverage ジョブの PostgreSQL サービスで RLS テストが
 # 走るため集計対象（#161 で #157 の暫定除外を解除）。cargo の --exclude は
-# パッケージ名（Cargo.toml の name）を受け取るため、ディレクトリ名の dev-client-probe
-# ではなく pelway-dev-client-probe と書く。
+# パッケージ名（Cargo.toml の name）を受け取るため、ディレクトリ名の dev-smoke
+# ではなく pelway-dev-smoke と書く。
 # --ignore-filename-regex: build.rs の生成コード（out/ 配下）と統合テストの
 # コード自身（crates/<crate>/tests/）をレポートから外す。
 [tasks.coverage]
 description = "カバレッジを cargo llvm-cov nextest で lcov.info に計測する（手書きの製品コードのみを集計。verify.yml の coverage ジョブと共通）"
 run = '''
 cargo llvm-cov nextest --workspace --locked --no-cfg-coverage \
-  --exclude pelway-dev-client-probe \
   --exclude pelway-dev-queue-compare \
   --exclude pelway-dev-smoke \
   --exclude pelway-agent-watch \

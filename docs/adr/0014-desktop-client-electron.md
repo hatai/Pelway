@@ -64,7 +64,6 @@ crates/
   pelway-http/ ほか      サーバー側（変えない）
   pelway-client-ui/     Slint。D1 の中で #826 で廃止
   pelway-client-core/   Slint 用の核。#752 の TypeScript 版のマージ後に #827 で廃止（TS 版は client/packages/core）
-  dev-client-probe/     D1 の中で #825 で廃止
 client/                 Web と Electron（Node。版は mise で固定）
   package.json          workspaces（apps/*・packages/*）
   apps/
@@ -162,7 +161,7 @@ Electron 公式の[セキュリティチェックリスト](https://www.electron
 
 ## Slint の廃止の時期
 
-D1 の中で #766 の子 Issue の順に廃止する。それまで `pelway-client-ui`・`dev-client-probe`・`deny.toml` の slint の台帳（#229）は今のまま残す。
+D1 の中で #766 の子 Issue の順に廃止する。それまで `pelway-client-ui`・`deny.toml` の slint の台帳（#229）は今のまま残す。
 
 1. #825 で `dev-client-probe` を消す（#751 のマージの後に着手）
 2. #826 で `pelway-client-ui` を消し、`deny.toml` の slint の台帳とライセンスの例外、`.agents/skills/slint/` を外す（#333・#820 のマージと #754 の後に着手し、#229 を閉じる）
