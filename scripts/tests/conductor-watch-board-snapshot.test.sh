@@ -199,7 +199,6 @@ check "snapshot does not leak canary" bash -c '! grep -q CANARY814_SECRET "$1"' 
 check "watch log does not leak canary" bash -c '! grep -q CANARY814_SECRET "$1"' _ "$ROOT/out.log"
 
 # 2. reader（scripts/board-snapshot-read）がその書き出しを正常と読める
-# （テストの置き場は書き込み可の tmp のため、書き込み可否の検査は外す）
 PELWAY_BOARD_SNAPSHOT="$SNAP" python3 "$REPO/scripts/board-snapshot-read" > "$ROOT/read.json"
 check "reader accepts written snapshot" test "$(jqv 'd["ok"]' "$ROOT/read.json")" = "True"
 
