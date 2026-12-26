@@ -2,6 +2,24 @@
 
 AI 開発チームの見張り役 `agent-watch`（`crates/pelway-agent-watch`）の内部挙動の正本。起動・停止・`pitchfork` のコマンドと自動起動設定は [dev-environment.md](../dev-environment.md) の「pitchfork について」、通知 JSON の形は [notify-payloads.md](notify-payloads.md) を参照する。
 
+## OTel の合図の並行測定（`shadow`）
+
+T3 が出す OpenTelemetry（OTel）の記録を、スレッドが変わった合図として使えるかを測る。定期取得が見つけた変化ごとに、対応する合図が届いていたかをログに出す。通知・受信箱・起こし・状態ファイルは、`shadow` でも `off` でも同じである。設計は [agent-watch-otel-signal.md](../superpowers/specs/agent-watch-otel-signal.md)、始め方・集計・戻し方は [dev-environment.md](../dev-environment.md) の「pitchfork について」。
+
+- 切り替え: `~/.config/pelway-agent-notify/agent-watch-signal` に `off` か `shadow` を書き、agent-watch を再起動する。ファイルが無ければ `off`。使えない値や読めないファイルでは受信口を開かず、`SIGNAL disabled reason=<理由>` を出す。
+- 受信口は自分の PC の中からの要求だけを受ける。開けなくても見張りは続ける。`--dry-run` では開かない。
+- 要求の本文と属性には作業場所などが含まれるため、保存せず、ログにも出さない。
+- 認証は付けない。偽の合図で変わるのは比較のログだけで、通知には影響しないためである。
+
+| ログの行 | 意味 |
+|---|---|
+| `SIGNAL compare … matched=true lead_secs=<秒>` | 対応する合図があった。`lead_secs` は合図の受信から定期取得の検知までの時間で、合図のほうが遅ければ負になる |
+| `SIGNAL compare … matched=false` | 対応する合図が無かった |
+| `SIGNAL compare … excluded=<理由>` | 合図の有無を確かめられないため、比較から除いた |
+| `SIGNAL silent` / `SIGNAL active silent_secs=<秒>` | 受信が途切れた / 戻った。`silent_secs` は途切れていた時間 |
+
+対応の条件、除く理由、待つ時間は `crates/pelway-agent-watch/src/compare.rs`、受け付ける要求は `src/otlp.rs`、合図とみなす記録の名前は `src/signal.rs` が決める。
+
 ## 状態ファイルと送信リトライ
 
 - 状態ファイルは `$XDG_STATE_HOME/pelway/agent-watch.json`（未設定なら `~/.local/state/pelway/agent-watch.json`）。初回起動時は既存スレッドを記録するだけで通知しない。

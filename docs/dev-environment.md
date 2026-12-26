@@ -610,6 +610,30 @@ container run --rm alpine echo hello   # hello 程度の smoke
   | `pitchfork logs agent-watch` | ログ（送ったイベントと HTTP ステータス。秘密と返答の本文は出さない） |
 
 - `agent-watch` の内部仕様（状態ファイル・リトライ・送信期限・受信箱・起こし判定・書き換え検知・タイムアウト）の正本は [docs/agents/agent-watch.md](agents/agent-watch.md)。
+- OTel の合図の並行測定（通知は変わらない。ログの読み方は [docs/agents/agent-watch.md](agents/agent-watch.md)）:
+  1. 見張り役を入れ替え、`shadow` で動かす。`pitchfork logs agent-watch` に `SIGNAL shadow listening=` が出れば受信できる。
+
+     ```bash
+     mise run agent-watch-install
+     printf 'shadow\n' > ~/.config/pelway-agent-notify/agent-watch-signal
+     pitchfork restart agent-watch
+     ```
+
+  2. 実行中のスレッドが無いときに、T3 の「Settings → Maintenance → Diagnostics」で traces の送り先を `http://127.0.0.1:43180/v1/traces` にし、T3 サーバーを再起動する。
+  3. 直近 3 日の比較の結果を、イベントの種類ごとに数える。
+
+     ```bash
+     pitchfork logs agent-watch --raw --no-pager --since "$(date -d '3 days ago' '+%Y-%m-%d %H:%M:%S')" |
+       grep -o 'SIGNAL compare .*' | sed -E 's/thread=[^ ]+ //; s/ lead_secs=.*//' | sort | uniq -c
+     ```
+
+  4. CPU の使用率を見る（起動からの平均。agent-watch が動かす `t3` は含まない）。
+
+     ```bash
+     ps -o cputimes=,etimes= -p "$(pgrep -x pelway-agent-wa)" | awk '{printf "%.2f%%\n", 100 * $1 / $2}'
+     ```
+
+  - 戻すには、設定ファイルに `off` と書いて `pitchfork restart agent-watch`。T3 の送り先は残してもよく、T3 の再起動は要らない。
 - 送らずに試すには `cargo run -p pelway-agent-watch -- --once --dry-run`（状態ファイルは読むだけで書き換えず、受信箱にも書かず、起こしも送らない）。
 - 再起動のあとの自動起動: `pitchfork.toml` の `agent-watch` には `boot_start = true` を付けてあり、login 時に起動する pitchfork の supervisor（`pitchfork supervisor run --boot`）が agent-watch を起動する。起動時の supervisor は作業ディレクトリを持たず、読むのはユーザーの設定（`~/.config/pitchfork/config.toml`）と、その `[namespaces]` に登録されたプロジェクト（とその全 worktree）の `pitchfork.toml` だけなので、次の 3 つを PC 側で入れておく。3 つともリポジトリの外の設定で、hatai が OK のうえで手で行う。
   1. supervisor の login 時の起動を登録する: `pitchfork boot enable`（sudo なし。`~/.config/systemd/user/pitchfork.service` ができる）。`pitchfork boot status` が `Boot start is enabled` になれば済み。
