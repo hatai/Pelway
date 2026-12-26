@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { compare, medians, readTree, type Report, usage } from "./perf";
+import { compare, measureEnv, medians, readTree, type Report, usage } from "./perf";
 
 const dirs: string[] = [];
 afterEach(() => {
@@ -15,16 +15,18 @@ interface FakeProcess {
   args?: string[];
   pssKb?: number;
   ticks?: number;
+  /** 終わった子から引き継いだ CPU 時間。 */
+  childTicks?: number;
 }
 
 /** /proc の代わり。プロセス名には、stat の区切りと紛れる空白と括弧を入れる。 */
 function fakeProc(processes: FakeProcess[]): string {
   const dir = mkdtempSync(join(tmpdir(), "pelway-perf-"));
   dirs.push(dir);
-  for (const { pid, ppid, args = [], pssKb, ticks = 0 } of processes) {
+  for (const { pid, ppid, args = [], pssKb, ticks = 0, childTicks = 0 } of processes) {
     mkdirSync(join(dir, String(pid)));
     const write = (name: string, text: string) => writeFileSync(join(dir, String(pid), name), text);
-    write("stat", `${pid} (a) b (c) S ${ppid} 1 1 0 -1 0 0 0 0 0 ${ticks} 5 0 0 20 0 1 0 100 0 0`);
+    write("stat", `${pid} (a) b (c) S ${ppid} 1 1 0 -1 0 0 0 0 0 ${ticks} 5 ${childTicks} 0 20 0 1 0 100 0 0`);
     write("cmdline", ["electron", ...args].join("\0"));
     if (pssKb !== undefined) write("smaps_rollup", `Rss:   ${pssKb * 2} kB\nPss:   ${pssKb} kB\nPss_Dirty: 1 kB\n`);
   }
@@ -60,6 +62,34 @@ describe("プロセス木", () => {
     });
   });
 
+  test("CPU は、間に終わった子が間に使った分も数える", () => {
+    const parent = { pid: 10, ppid: 1, pssKb: 1 };
+    const before = readTree(
+      10,
+      fakeProc([parent, { pid: 11, ppid: 10, args: ["--type=utility"], pssKb: 1, ticks: 95 }]),
+    );
+    // 子は前の時点で 100、終わるまでに 150 を使った。親は 150 をまとめて引き継ぐ。
+    const after = readTree(10, fakeProc([{ ...parent, childTicks: 150 }]));
+    expect(usage(before, after, 10)).toMatchObject({ cpu_percent: 5, "cpu_percent.main": 5 });
+  });
+
+  test("CPU は、親子が続けて終わっても数える", () => {
+    const root = { pid: 10, ppid: 1, pssKb: 1 };
+    const before = readTree(
+      10,
+      fakeProc([root, { pid: 11, ppid: 10, pssKb: 1, ticks: 95 }, { pid: 12, ppid: 11, pssKb: 1, ticks: 195 }]),
+    );
+    const after = readTree(10, fakeProc([{ ...root, childTicks: 350 }]));
+    expect(usage(before, after, 10)).toMatchObject({ cpu_percent: 5 });
+  });
+
+  test("終わった子の CPU 時間を親が引き継いでいなければ失敗する", () => {
+    const parent = { pid: 10, ppid: 1, pssKb: 1 };
+    const before = readTree(10, fakeProc([parent, { pid: 11, ppid: 10, pssKb: 1, ticks: 95 }]));
+    const after = readTree(10, fakeProc([{ ...parent, ticks: 500 }]));
+    expect(() => usage(before, after, 10)).toThrow("CPU");
+  });
+
   test("測る間に終わったプロセスは飛ばす", () => {
     const tree = readTree(10, fakeProc([...app(), { pid: 13, ppid: 10, args: ["--type=utility"] }]));
     expect(tree.map(({ pid }) => pid)).toEqual([10, 11, 12]);
@@ -78,8 +108,22 @@ describe("プロセス木", () => {
 });
 
 test("中央値は項目ごとに出し、回数が偶数なら中の 2 つの平均にする", () => {
-  expect(medians([{ a: 10, b: 1 }, { a: 2 }, { a: 4 }])).toEqual({ a: 4, b: 1 });
+  expect(medians([{ a: 10 }, { a: 2 }, { a: 4 }])).toEqual({ a: 4 });
   expect(medians([{ a: 1 }, { a: 100 }, { a: 2 }, { a: 4 }])).toEqual({ a: 3 });
+});
+
+test("一部の回にしか居ない種別は、居ない回を 0 として中央値を出す", () => {
+  expect(medians([{ a: 100 }, {}, {}])).toEqual({ a: 0 });
+});
+
+test("計測の環境には、開発者が設定した Pelway の接続先や鍵を渡さない", () => {
+  const env = measureEnv({
+    PATH: "/bin",
+    PELWAY_DEMO_DATABASE_URL: "postgres://x",
+    PELWAY_LLM_API_KEY: "x",
+    PELWAY_SERVER_URL: "http://127.0.0.1:8787",
+  });
+  expect(env).toEqual({ PATH: "/bin", PELWAY_DEMO_BIND_ADDR: "127.0.0.1:0" });
 });
 
 describe("比較", () => {
@@ -107,8 +151,13 @@ describe("比較", () => {
     expect(compare(runs(200, 210, 300), runs(301, 400, 500))).not.toContain("ばらつき内");
   });
 
-  test("片方にしか無い項目は、差を出さずに並べる", () => {
-    expect(compare(report({}), report({ "pss_mib.utility": 3 }))).toMatch(/PSS utility \(MiB\)\s+-\s+3\.0\s+-\s+-/);
+  test("片方に居ない種別は 0 として比べ、範囲にも入れる", () => {
+    expect(compare(report({}), report({ "pss_mib.utility": 3 }))).toMatch(
+      /PSS utility \(MiB\)\s+0\.0\s+3\.0\s+\+3\.0\s+-\s*$/m,
+    );
+    const before = report({ "pss_mib.utility": 100 });
+    const after = { ...report({ "pss_mib.utility": 0 }), runs: [{ "pss_mib.utility": 100 }, {}, {}] };
+    expect(compare(before, after)).toMatch(/-100\.0%\s+ばらつき内/);
   });
 
   test("条件が違うときは、どれが違うかを警告する", () => {

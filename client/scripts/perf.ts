@@ -5,7 +5,7 @@ import { createRequire } from "node:module";
 import { cpus, loadavg, release, tmpdir, type } from "node:os";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
-import { SERVER_URL_ENV } from "../apps/desktop/src/main/server-config";
+import type { EnvLike } from "../apps/desktop/src/main/server-config";
 import { runDev } from "./dev";
 import { withAppWindow } from "./dev-drive";
 
@@ -34,10 +34,14 @@ export interface Report {
 
 interface ProcessSample {
   pid: number;
+  parent: number;
   kind: string;
   pssKb: number;
   rssKb: number;
+  /** 自分が使った CPU 時間。 */
   ticks: number;
+  /** 終わった子（その子孫を含む）から引き継いだ CPU 時間。 */
+  childTicks: number;
 }
 
 /** 測る間に終わったプロセスは null にする。権限が無いなどの失敗は、合計が小さく出ないようにそのまま投げる。 */
@@ -53,7 +57,7 @@ function readIfAlive(file: string): string | null {
 /** root とその子孫。renderer と GPU は zygote の子になるので、直接の子だけでは足りない。 */
 export function readTree(root: number, procDir = "/proc"): ProcessSample[] {
   const children = new Map<number, number[]>();
-  const ticks = new Map<number, number>();
+  const cpu = new Map<number, Pick<ProcessSample, "parent" | "ticks" | "childTicks">>();
   for (const pid of readdirSync(procDir)
     .filter((name) => /^[0-9]+$/.test(name))
     .map(Number)) {
@@ -63,46 +67,63 @@ export function readTree(root: number, procDir = "/proc"): ProcessSample[] {
     const fields = stat.slice(stat.lastIndexOf(")") + 2).split(" ");
     const parent = Number(fields[1]);
     children.set(parent, [...(children.get(parent) ?? []), pid]);
-    ticks.set(pid, Number(fields[11]) + Number(fields[12]));
+    const sum = (first: number) => Number(fields[first]) + Number(fields[first + 1]);
+    cpu.set(pid, { parent, ticks: sum(11), childTicks: sum(13) });
   }
   const pids = [root];
   for (const pid of pids) pids.push(...(children.get(pid) ?? []));
   const samples = pids.flatMap((pid): ProcessSample[] => {
     const memory = readIfAlive(join(procDir, String(pid), "smaps_rollup"));
     const args = readIfAlive(join(procDir, String(pid), "cmdline"));
-    if (memory === null || args === null) return [];
+    const times = cpu.get(pid);
+    if (memory === null || args === null || times === undefined) return [];
     const kb = (name: string) => {
       const value = new RegExp(`^${name}:\\s+([0-9]+) kB$`, "m").exec(memory)?.[1];
       if (value === undefined) throw new Error(`PID ${pid} の ${name} を読めません`);
       return Number(value);
     };
     const kind = /--type=([\w-]+)/.exec(args)?.[1] ?? "main";
-    return [{ pid, kind, pssKb: kb("Pss"), rssKb: kb("Rss"), ticks: ticks.get(pid) ?? 0 }];
+    return [{ pid, kind, pssKb: kb("Pss"), rssKb: kb("Rss"), ...times }];
   });
   if (samples[0]?.pid !== root) throw new Error(`アプリ（PID ${root}）が動いていません`);
   return samples;
 }
 
-/** 後の時点のメモリと、2 つの時点の間の CPU（1 コアを使い切ると 100%）を、合計と種別ごとに出す。 */
+/**
+ * 後の時点のメモリと、2 つの時点の間の CPU（1 コアを使い切ると 100%）を、合計と種別ごとに出す。
+ * 間に終わったプロセスの CPU は、引き継いだ親の種別に入る。
+ */
 export function usage(before: ProcessSample[], after: ProcessSample[], seconds: number): Metrics {
+  const alive = new Set(after.map(({ pid }) => pid));
+  const start = new Map(before.map(({ pid, ticks, childTicks }) => [pid, { ticks, childTicks }]));
+  // 親は、子が前の時点までに使った分も一緒に引き継ぐので、その分を親の始まりの値に足す。子孫から先に見る。
+  for (const { pid, parent } of before.toReversed()) {
+    const [own, heir] = [start.get(pid), start.get(parent)];
+    if (!alive.has(pid) && own !== undefined && heir !== undefined) heir.childTicks += own.ticks + own.childTicks;
+  }
   const metrics: Metrics = {};
   const add = (name: string, kind: string, value: number) => {
     for (const key of [name, `${name}.${kind}`]) metrics[key] = (metrics[key] ?? 0) + value;
   };
-  for (const { pid, kind, pssKb, rssKb, ticks } of after) {
-    const startTicks = before.find((sample) => sample.pid === pid)?.ticks ?? 0;
+  for (const { pid, kind, pssKb, rssKb, ticks, childTicks } of after) {
+    const from = start.get(pid) ?? { ticks: 0, childTicks: 0 };
+    if (childTicks < from.childTicks)
+      throw new Error(`終わった子の CPU 時間が親（PID ${pid}）に入っていないので、CPU を集計できません`);
     add("pss_mib", kind, pssKb / 1024);
     add("rss_mib", kind, rssKb / 1024);
-    add("cpu_percent", kind, ((ticks - startTicks) / TICKS_PER_SECOND / seconds) * 100);
+    add("cpu_percent", kind, ((ticks + childTicks - from.ticks - from.childTicks) / TICKS_PER_SECOND / seconds) * 100);
   }
   return metrics;
 }
+
+/** 各回の値。その回に居なかった種別は、何も使っていないので 0 とする。 */
+const valuesOf = (runs: Metrics[], key: string) => runs.map((run) => run[key] ?? 0);
 
 export function medians(runs: Metrics[]): Metrics {
   const keys = [...new Set(runs.flatMap((run) => Object.keys(run)))].sort();
   return Object.fromEntries(
     keys.map((key) => {
-      const values = runs.flatMap((run) => run[key] ?? []).sort((a, b) => a - b);
+      const values = valuesOf(runs, key).sort((a, b) => a - b);
       const middle = values.slice(Math.ceil(values.length / 2) - 1, Math.floor(values.length / 2) + 1);
       return [key, middle.reduce((sum, value) => sum + value, 0) / middle.length];
     }),
@@ -141,20 +162,19 @@ export function compare(before: Report, after: Report): string {
   const signed = (value: number) => `${value > 0 ? "+" : ""}${value.toFixed(1)}`;
   const keys = [...new Set([...Object.keys(before.median), ...Object.keys(after.median)])].sort();
   const range = (report: Report, key: string) => {
-    const values = report.runs.flatMap((run) => run[key] ?? []);
+    const values = valuesOf(report.runs, key);
     return { min: Math.min(...values), max: Math.max(...values) };
   };
   const rows = keys.map((key) => {
     const [x, y] = [range(before, key), range(after, key)];
-    const [a, b] = [before.median[key], after.median[key]];
-    const both = a !== undefined && b !== undefined;
+    const [a, b] = [before.median[key] ?? 0, after.median[key] ?? 0];
     return [
       label(key),
-      a?.toFixed(1) ?? "-",
-      b?.toFixed(1) ?? "-",
-      both ? signed(b - a) : "-",
-      both && a !== 0 ? `${signed(((b - a) / a) * 100)}%` : "-",
-      both && a !== b && x.min <= y.max && y.min <= x.max ? "ばらつき内" : "",
+      a.toFixed(1),
+      b.toFixed(1),
+      signed(b - a),
+      a === 0 ? "-" : `${signed(((b - a) / a) * 100)}%`,
+      a !== b && x.min <= y.max && y.min <= x.max ? "ばらつき内" : "",
     ];
   });
   const names = Object.keys(before.conditions) as (keyof Report["conditions"])[];
@@ -254,6 +274,15 @@ async function measure(out: string, count: number): Promise<void> {
   console.log(`PSS の合計は、ADR 0014 の目標 ${MEMORY_TARGET_MIB} MiB ${verdict}。保存しました: ${out}`);
 }
 
+/**
+ * 専用のデモサーバーを空いているポートで起動する環境。利用者が設定した DB・LLM・メールの接続先や鍵を使うと、
+ * 測るたびにそこへ書き込み、画面の中身も変わるので、Pelway の設定はどれも引き継がない。
+ */
+export function measureEnv(env: EnvLike): EnvLike {
+  const inherited = Object.entries(env).filter(([name]) => !name.startsWith("PELWAY_"));
+  return { ...Object.fromEntries(inherited), PELWAY_DEMO_BIND_ADDR: "127.0.0.1:0" };
+}
+
 async function main(args: string[]): Promise<number> {
   const { positionals, values } = parseArgs({
     args,
@@ -277,10 +306,6 @@ async function main(args: string[]): Promise<number> {
   }
   if (command !== "measure") throw new Error(USAGE);
   if (existsSync(out)) throw new Error(`${out} がもうあります。別の名前を指定してください`);
-  // 画面の中身が毎回同じになるように、専用のデモサーバーを空いているポートで起動してつながせる。
-  const env = { ...process.env, PELWAY_DEMO_BIND_ADDR: "127.0.0.1:0" };
-  delete (env as NodeJS.ProcessEnv)[SERVER_URL_ENV];
-  delete (env as NodeJS.ProcessEnv)["PELWAY_CORS_ALLOWED_ORIGINS"];
   const cwd = join(import.meta.dirname, "../..");
   return runDev(
     { file: "cargo", args: ["run", "-p", "pelway-http", "--bin", "pelway-demo-server"], cwd },
@@ -289,7 +314,7 @@ async function main(args: string[]): Promise<number> {
       args: [import.meta.path, "measure-app", "--out", out, "--runs", String(runs)],
       cwd,
     },
-    env,
+    measureEnv(process.env),
     () => undefined,
   );
 }
