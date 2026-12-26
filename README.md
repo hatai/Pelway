@@ -23,6 +23,7 @@
 | [アーキテクチャ図 v0.7](docs/architecture-v0.7.md) | 現行アーキテクチャの図解 |
 | [ローカル開発環境](docs/dev-environment.md) | ツールの採否、セットアップと日常のタスク、コンテナ（Docker不使用）の方針 |
 | [バックアップと復旧の運用要件](docs/operations/backup-recovery.md) | 時点復旧（PITR）の方式、復旧ドリル、失敗の検知と通知 |
+| [PostgreSQL のアップグレードの方針](docs/operations/postgres-upgrade.md) | メジャー版を上げるときのスクリプト、事前検証、切り戻し、所要時間の見積もり方 |
 | [負荷試験とメトリクス](docs/load-testing.md) | 対象シナリオと合否の目安、収集するメトリクスと設定のコード管理方針 |
 | [ブランドとUI](docs/brand-ui.md) | 選定済みAロゴ、現在の画面案、改善提案 |
 | [決定ログ](docs/decisions.md) | 確定した方針、統合時の提案、未決事項 |
