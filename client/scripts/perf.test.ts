@@ -85,6 +85,7 @@ test("中央値は項目ごとに出し、回数が偶数なら中の 2 つの�
 describe("比較", () => {
   const report = (median: Report["median"], conditions: Partial<Report["conditions"]> = {}): Report => ({
     commit: "abc",
+    load: 0.5,
     conditions: { os: "Linux 6", cpu: "x", display: "wayland", settleSeconds: 10, idleSeconds: 10, ...conditions },
     runs: [median],
     median,
@@ -95,6 +96,15 @@ describe("比較", () => {
     expect(text).toMatch(/最初の描画 \(ms\)\s+400\.0\s+500\.0\s+\+100\.0\s+\+25\.0%/);
     expect(text).toMatch(/PSS \(MiB\)\s+200\.0\s+150\.0\s+-50\.0\s+-25\.0%/);
     expect(text).not.toContain("警告");
+  });
+
+  test("各回の値の範囲が重なる差には、ばらつき内と付ける", () => {
+    const runs = (...values: number[]): Report => ({
+      ...report({ startup_ms: values[1] ?? 0 }),
+      runs: values.map((startup_ms) => ({ startup_ms })),
+    });
+    expect(compare(runs(200, 210, 300), runs(290, 400, 500))).toMatch(/\+90\.5%\s+ばらつき内/);
+    expect(compare(runs(200, 210, 300), runs(301, 400, 500))).not.toContain("ばらつき内");
   });
 
   test("片方にしか無い項目は、差を出さずに並べる", () => {

@@ -2,7 +2,7 @@
 import { type ChildProcess, execFileSync, spawn } from "node:child_process";
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import { cpus, release, tmpdir, type } from "node:os";
+import { cpus, loadavg, release, tmpdir, type } from "node:os";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { SERVER_URL_ENV } from "../apps/desktop/src/main/server-config";
@@ -25,6 +25,8 @@ type Metrics = Record<string, number>;
 
 export interface Report {
   commit: string;
+  /** 測り終えた時点の、1 分間の負荷平均。ほかの作業が動いていたかの手がかりにする。 */
+  load: number;
   conditions: { os: string; cpu: string; display: string; settleSeconds: number; idleSeconds: number };
   runs: Metrics[];
   median: Metrics;
@@ -138,7 +140,12 @@ function table(rows: string[][]): string {
 export function compare(before: Report, after: Report): string {
   const signed = (value: number) => `${value > 0 ? "+" : ""}${value.toFixed(1)}`;
   const keys = [...new Set([...Object.keys(before.median), ...Object.keys(after.median)])].sort();
+  const range = (report: Report, key: string) => {
+    const values = report.runs.flatMap((run) => run[key] ?? []);
+    return { min: Math.min(...values), max: Math.max(...values) };
+  };
   const rows = keys.map((key) => {
+    const [x, y] = [range(before, key), range(after, key)];
     const [a, b] = [before.median[key], after.median[key]];
     const both = a !== undefined && b !== undefined;
     return [
@@ -147,6 +154,7 @@ export function compare(before: Report, after: Report): string {
       b?.toFixed(1) ?? "-",
       both ? signed(b - a) : "-",
       both && a !== 0 ? `${signed(((b - a) / a) * 100)}%` : "-",
+      both && a !== b && x.min <= y.max && y.min <= x.max ? "ばらつき内" : "",
     ];
   });
   const names = Object.keys(before.conditions) as (keyof Report["conditions"])[];
@@ -154,9 +162,12 @@ export function compare(before: Report, after: Report): string {
     .filter((name) => before.conditions[name] !== after.conditions[name])
     .map((name) => `${name}: ${before.conditions[name]} / ${after.conditions[name]}`);
   return [
-    `前: ${before.commit}（${before.runs.length} 回の中央値）  後: ${after.commit}（${after.runs.length} 回の中央値）`,
+    ...[before, after].map(
+      ({ commit, runs, load }, index) =>
+        `${index === 0 ? "前" : "後"}: ${commit}（${runs.length} 回の中央値、負荷平均 ${load.toFixed(1)}）`,
+    ),
     ...(different.length === 0 ? [] : [`警告: 測った条件が違います（${different.join("、")}）`]),
-    table([["項目", "前", "後", "差", "割合"], ...rows]),
+    table([["項目", "前", "後", "差", "割合", ""], ...rows]),
   ].join("\n");
 }
 
@@ -225,6 +236,7 @@ async function measure(out: string, count: number): Promise<void> {
   }
   const report: Report = {
     commit: execFileSync("git", ["describe", "--always", "--dirty"], { encoding: "utf8" }).trim(),
+    load: loadavg()[0] ?? 0,
     conditions: {
       os: `${type()} ${release()}`,
       cpu: cpus()[0]?.model ?? "",
