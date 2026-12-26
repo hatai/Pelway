@@ -177,6 +177,13 @@ INTERVAL=86400 start_watch 4
 n_calls=$(grep -c "^board-read" "$MOCK/gh-calls.log" || true)
 check "within interval only one fetch per process" test "$n_calls" -eq 1
 
+# 4b. 既定の間隔は、reader が古いとみなす既定の上限より短い。1 回の取得が失敗しても
+#     上限を超えないよう、間隔の 2 倍が上限に収まることを確かめる
+interval="$(sed -n 's/.*PELWAY_BOARD_SNAPSHOT_INTERVAL:-\([0-9]*\)}.*/\1/p' "$REPO/scripts/conductor-watch.sh")"
+max_age="$(sed -n 's/.*"PELWAY_BOARD_SNAPSHOT_MAX_AGE", \([0-9]*\)).*/\1/p' "$REPO/scripts/board-snapshot-read")"
+fresh_enough() { [[ "$interval" =~ ^[0-9]+$ && "$max_age" =~ ^[0-9]+$ ]] && ((interval * 2 <= max_age)); }
+check "default interval ($interval) keeps the snapshot under the stale limit ($max_age)" fresh_enough
+
 # 5. 偽の新しい書き出し（置き場を取り違えた構成で置かれうる）があっても取り直す。
 #    鮮度の判定に前の書き出しの内容を使わない（使うと、偽の fetched_at で
 #    取り直しが止まり、偽のカードが本物に戻らない）
