@@ -627,9 +627,9 @@ container run --rm alpine echo hello   # hello 程度の smoke
        grep -o 'SIGNAL compare .*' | sed -E 's/thread=[^ ]+ //; s/ lead_secs=.*//' | sort | uniq -c
      ```
 
-     `updatedAt` より前に終わった合図で対応とみなした件数は、同じログを `grep -c 'ended_secs=-'` で数える。合図の無かった変化は `grep 'matched=false'` で 1 件ずつ出し、スレッド ID から原因を調べる。対応する合図のある割合は、`matched=true` の件数を `matched=true` と `matched=false` の合計で割って出す。`excluded=` の行は割合に入れず、件数だけを報告する。
+     `updatedAt` より前に終わった合図で対応とみなした件数は、同じログを `grep -c 'ended_secs=-'` で数える。合図の無かった変化は `grep 'matched=false'` で 1 件ずつ出し、スレッド ID から原因を調べる。対応する合図のある割合は、終了（`finished`・`failed`・`cancelled`）と `waiting` のそれぞれで、`matched=true` の件数を `matched=true` と `matched=false` の合計で割って出す。`excluded=` の行は割合に入れず、件数だけを報告する。
 
-  4. 途切れた後に戻った分の `silent_secs` を合計する（秒）。次の 3 つはコマンドでは扱えないので、手で直す。`SIGNAL silent` の後に `SIGNAL active` が無いまま `SIGNAL shadow listening=` が出ていれば、途切れている間に agent-watch を再起動しており、それまでの分が `silent_secs` に入らないので、途切れの始まりから止めるまでの時間を足す。最後の行が `SIGNAL silent` なら今も途切れているので、途切れの始まりから今までの時間を足す。途切れの始まりは、`SIGNAL silent` の行の時刻から `crates/pelway-agent-watch/src/compare.rs` の `SILENT_MS` を引いて求める。時刻を見るため、このコマンドには `--raw` を付けない。T3 を止めていた時間は `silent_secs` に入るので、手元の記録をもとに引く。割合は、この合計を、T3 と agent-watch の両方が動いていた秒数で割って出す。
+  4. 途切れた後に戻った分の `silent_secs` を合計する（秒）。コマンドで扱えない分は手で直す。`SIGNAL silent` の行のうち、次に出る行が `SIGNAL active` でないものは、1 行ごとに途切れの時間を足す。終わりは、次が `SIGNAL shadow listening=`（途切れている間の再起動）ならその行の時刻、次の行が無ければ今とする。始まりは、`SIGNAL silent` の行の時刻から `crates/pelway-agent-watch/src/compare.rs` の `SILENT_MS` を引いたおおよその時刻とする。T3 を止めていた時間も合計に入るので、手元の記録をもとに引く。割合は、この合計を、T3 と agent-watch の両方が動いていた秒数（直近 3 日から、どちらかが止まっていた時間を引く）で割って出す。時刻を見るため、このコマンドには `--raw` を付けない。
 
      ```bash
      pitchfork logs agent-watch --no-pager --since "$(date -d '3 days ago' '+%Y-%m-%d %H:%M:%S')" |
