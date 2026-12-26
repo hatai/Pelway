@@ -118,10 +118,11 @@ function parse(source: string): Doc {
   const plain = (s: string) => s.replaceAll(open, "").replaceAll(close, "");
   const fromHtml = (html: string) => {
     for (const m of html.replace(/<!--[\s\S]*?(?:-->|$)/g, "").matchAll(/<[a-z](?:"[^"]*"|'[^']*'|[^'">])*>/gi)) {
-      for (const [, name, dq, sq, bare] of m[0].matchAll(/\s(id|name|href|src)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))/gi)) {
+      // 属性を前から順に全部読む。欲しい属性だけを探すと、ほかの属性の値の中の href= を拾う。
+      for (const [, name, dq, sq, bare] of m[0].replace(/^<[^\s/>]+/, "").matchAll(/([^\s"'<>/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/g)) {
         const value = dq ?? sq ?? bare ?? "";
         if (/^(id|name)$/i.test(name)) anchors.add(value);
-        else targets.push(value);
+        else if (/^(href|src)$/i.test(name)) targets.push(value);
       }
     }
     return "";
