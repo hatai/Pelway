@@ -132,11 +132,6 @@
   background: var(--pw-well);
 }
 
-.pw-toast {
-  color: var(--pw-toast-fg);
-  background: var(--pw-toast-bg);
-}
-
 .pw-badge {
   border-radius: var(--pw-radius-tag);
   padding: var(--pw-space-2) var(--pw-space-8);
@@ -172,6 +167,41 @@
 .pw-tone-info {
   color: var(--pw-acc);
   background: var(--pw-acc-wash);
+}
+
+/* 種別の色より後に書き、どの種別でもトーストの色を保つ。種別は形と文字で示す。 */
+.pw-toast {
+  color: var(--pw-toast-fg);
+  background: var(--pw-toast-bg);
+}
+
+.pw-toast .pw-shape {
+  background: var(--pw-toast-fg);
+}
+
+/* 下からの距離は、トークンの正本の layer.toast の説明による。 */
+.pw-toasts {
+  box-sizing: border-box;
+  inset-block-start: auto;
+  inset-block-end: 110px;
+  max-inline-size: calc(100% - var(--pw-space-24) - var(--pw-space-24));
+  margin: 0 auto;
+  border: 0;
+  padding: 0;
+  overflow: visible;
+  background: none;
+}
+
+.pw-toast-item + .pw-toast-item {
+  margin-block-start: var(--pw-space-8);
+}
+
+.pw-list-status {
+  margin: 0;
+  padding: var(--pw-space-8);
+  color: var(--pw-sub);
+  font: var(--pw-type-body);
+  letter-spacing: var(--pw-type-body-letter-spacing);
 }
 
 .pw-dialog {

@@ -91,11 +91,13 @@ test("送信中の Enter とボタンの連打では、もう一度送らない"
   onPost = mock(() => new Promise<boolean>((resolve) => (finish = resolve)));
   open();
   write("連打");
+  const button = screen.getByRole("button", { name: post });
   press("Enter");
   press("Enter");
-  fireEvent.click(screen.getByRole("button", { name: post }));
+  fireEvent.click(button);
   expect(onPost).toHaveBeenCalledTimes(1);
   expect(input().readOnly).toBe(true);
+  expect(screen.getByRole("button", { name: message("ja", "channel.posting") })).toBeTruthy();
   finish(false);
   await screen.findByText(message("ja", "channel.post-failed"));
   expect(input().value).toBe("連打");

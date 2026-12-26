@@ -1,11 +1,12 @@
 import { message } from "@pelway/i18n";
 import { Banner, List } from "@pelway/ui";
 import { Composer, type ComposerProps } from "./Composer";
+import { ListStatus, type ConnectionStatus } from "./ListStatus";
 import { Timeline, type TimelineProps } from "./Timeline";
 
 export interface ChannelViewProps
   extends Omit<ComposerProps, "channelName">, Pick<TimelineProps, "messages" | "viewerId"> {
-  connection: "connecting" | "connected" | "offline";
+  connection: ConnectionStatus;
   /** 取得前と、チャンネルが無いときは null。 */
   channelName: string | null;
   /** 表示ユーザーとして選べる人。 */
@@ -44,9 +45,17 @@ export function ChannelView(props: ChannelViewProps) {
             {message(locale, connection === "offline" ? "connection.offline" : "connection.connecting")}
           </Banner>
         )}
-        {channelName === null ? null : (
+        {channelName === null ? (
+          <ListStatus locale={locale} list="channels" connection={connection} />
+        ) : (
           <>
-            <Timeline locale={locale} label={channelName} messages={messages} viewerId={viewerId} />
+            <Timeline
+              locale={locale}
+              label={channelName}
+              messages={messages}
+              viewerId={viewerId}
+              connection={connection}
+            />
             <Composer
               locale={locale}
               channelName={channelName}

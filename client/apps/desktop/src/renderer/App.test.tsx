@@ -11,6 +11,7 @@ const SERVER_URL = "http://127.0.0.1:8787";
 const SEEDED = "案件B、顧客から納期延長の相談が来ています";
 const OFFLINE = message("ja", "connection.offline");
 const FAILED = message("ja", "channel.post-failed");
+const RECONNECTED = message("ja", "connection.restored");
 
 let server: FakePelwayServer;
 let invoked: string[];
@@ -68,6 +69,7 @@ test.each(["ja", "en"] as const)("起動時に main から受け取った接続�
   expect(screen.getByRole("listbox", { name: message(locale, "rail-viewing-as", { name: "田中" }) })).toBeTruthy();
   expect(screen.getByRole("button", { name: message(locale, "channel.post") })).toBeTruthy();
   expect(screen.queryByText(message(locale, "connection.connecting"))).toBeNull();
+  expect(screen.queryByText(message(locale, "connection.restored"))).toBeNull();
 });
 
 test("main.tsx と同じ props なしの呼び方で、OS の言語と画面の fetch を使う", async () => {
@@ -144,6 +146,15 @@ test("サーバーが落ちたら「つながっていません」を出して�
   server.responder = null;
   await poll();
   await waitFor(() => expect(screen.queryByText(OFFLINE)).toBeNull());
+  expect((await screen.findByText(RECONNECTED)).closest(".pw-toast")).toBeTruthy();
+});
+
+test("チャンネルが 1 つも無いサーバーでは、読込中のあとに空の案内を出す", async () => {
+  server.responder = () => Response.json([]);
+  render(App, { props: { locale: "ja", fetch: server.fetch } });
+  expect(screen.getByText(message("ja", "channels.loading"))).toBeTruthy();
+  expect(await screen.findByText(message("ja", "channels.empty"))).toBeTruthy();
+  expect(screen.queryByText(message("ja", "channels.loading"))).toBeNull();
 });
 
 test("応答が届かなかった投稿は入力を残し、もう一度送っても二重にならない", async () => {
