@@ -109,7 +109,7 @@ use pelway_contract::ledger::ApprovalLedger;
 use pelway_contract::member::MemberKind;
 use pelway_contract::message::PostMessageRequest;
 use pelway_contract::reply_guard::ReplyGuardSettings;
-use pelway_contract::reply_guard_pipeline::REPLY_GUARD_AI_REJECTION;
+use pelway_contract::reply_guard_pipeline::{REPLY_GUARD_AI_REJECTION, ReplyGuardAuditKey};
 use pelway_contract::server_status::{SERVER_STATUS_PATH, SafeModeReason, ServerStatus};
 use pelway_contract::store::{
     CreateBasisRecordRequest, CreateUsePolicyRequest, DataStore, NewBasisRecord, NewMessage,
@@ -825,6 +825,13 @@ fn serve_inner_with_cors(
     // 127.0.0.2 など 127/8 のほか、`::1` を含む IPv6 も拒否する。
     if addr.ip() != std::net::IpAddr::V4(std::net::Ipv4Addr::LOCALHOST) {
         return Err(ServeError::NotLoopback(addr));
+    }
+    // 監査 hash は鍵付きにする。サーバー起動ごとに OS の CSPRNG から読み、
+    // 固定の開発用鍵のまま監査レコードを作らない。ロックが poison 済みの store は
+    // 要求処理でも使えないため、ここで無理に回復はしない。
+    let audit_key = log::read_salt_from(Path::new(log::SALT_SOURCE)).map_err(ServeError::Io)?;
+    if let Ok(mut store) = store.lock() {
+        store.set_reply_guard_audit_key(ReplyGuardAuditKey::from(audit_key));
     }
     let listener = TcpListener::bind(addr).map_err(ServeError::Io)?;
     let addr = listener.local_addr().map_err(ServeError::Io)?;

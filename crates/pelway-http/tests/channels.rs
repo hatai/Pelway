@@ -393,7 +393,7 @@ fn assert_secret_post_blocked(addr: SocketAddr, body: &str, client_msg_id: &str)
 
 #[test]
 fn bot_secret_posts_are_rejected_generically_and_not_listed() {
-    let (addr, _store) = spawn_server();
+    let (addr, store) = spawn_server();
     let fenced = format!("```text\n鍵: Bearer {SECRET}\n```");
     for (body, id) in [
         (format!("確認用の値: Bearer {SECRET}"), "cm-secret-inline"),
@@ -401,6 +401,19 @@ fn bot_secret_posts_are_rejected_generically_and_not_listed() {
     ] {
         assert_secret_post_blocked(addr, &body, id);
     }
+    let store = store.lock().unwrap();
+    let entries = store.reply_guard_audit_entries();
+    assert_eq!(entries.len(), 2);
+    assert!(
+        entries
+            .iter()
+            .all(|e| e.body_hash.starts_with("hmac-sha256:"))
+    );
+    assert_ne!(
+        entries[0].body_hash,
+        "hmac-sha256:8d7a5f02a8a08767b8ca4ed6200bba72e34c2d5c88a8069ddf87ffbbf17571ef",
+        "起動時の鍵に差し替わっていない"
+    );
 }
 
 #[test]

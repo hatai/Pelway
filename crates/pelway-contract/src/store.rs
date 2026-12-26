@@ -44,8 +44,8 @@ use crate::reply_guard::{
     ReplyGuardPattern, ReplyGuardReason, ReplyGuardSettings, ReplyGuardVerdict, check_reply_body,
 };
 use crate::reply_guard_pipeline::{
-    ReplyGuardAuditEntry, ReplyGuardNotice, ReplyGuardRateLimiter, SharedReplyGuardNotifier,
-    body_hash,
+    ReplyGuardAuditEntry, ReplyGuardAuditKey, ReplyGuardNotice, ReplyGuardRateLimiter,
+    SharedReplyGuardNotifier, keyed_body_hash,
 };
 
 mod message_log;
@@ -697,6 +697,7 @@ pub struct DataStore {
     reply_guard_notifier: Option<SharedReplyGuardNotifier>,
     reply_guard_notices: Vec<ReplyGuardNotice>,
     reply_guard_audit: Vec<ReplyGuardAuditEntry>,
+    reply_guard_audit_key: ReplyGuardAuditKey,
     reply_guard_rate_limiter: ReplyGuardRateLimiter,
 }
 
@@ -963,6 +964,11 @@ impl DataStore {
         &self.reply_guard_audit
     }
 
+    /// 監査 hash の鍵を差し替える。HTTP サーバーは起動時にランダムな鍵を注入する。
+    pub fn set_reply_guard_audit_key(&mut self, key: ReplyGuardAuditKey) {
+        self.reply_guard_audit_key = key;
+    }
+
     fn bot_reply_block_reason(
         &mut self,
         input: &NewMessage,
@@ -1011,7 +1017,7 @@ impl DataStore {
     ) {
         self.reply_guard_audit.push(ReplyGuardAuditEntry {
             reason_code: reason.pattern.code(),
-            body_hash: body_hash(body),
+            body_hash: keyed_body_hash(&self.reply_guard_audit_key, body),
         });
         let Some(recipient) = self.reply_guard_admin(channel_id) else {
             return;

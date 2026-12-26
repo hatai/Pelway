@@ -7,7 +7,9 @@ use pelway_contract::ids::{ChannelId, MemberId, WorkspaceId};
 use pelway_contract::member::MemberKind::{self, Bot, Human};
 use pelway_contract::reply_guard::ReplyGuardPattern::*;
 use pelway_contract::reply_guard::{ReplyGuardClass, ReplyGuardSettings};
-use pelway_contract::reply_guard_pipeline::{ReplyGuardNotice, ReplyGuardNotifier, rate_limits};
+use pelway_contract::reply_guard_pipeline::{
+    ReplyGuardAuditKey, ReplyGuardNotice, ReplyGuardNotifier, rate_limits,
+};
 use pelway_contract::store::{
     DEMO_CHANNEL_ID, DEMO_HAL_MEMBER_ID, DEMO_WORKSPACE_ID, DataStore, NewMessage, PurposeId,
     StoreError,
@@ -81,6 +83,7 @@ fn bot_save_paths_are_guarded_and_human_posts_are_not() {
 #[test]
 fn notice_and_audit_record_the_required_details_and_stay_append_only() {
     let mut store = seeded();
+    store.set_reply_guard_audit_key(ReplyGuardAuditKey::from([7u8; 32]));
     let body = secret_body();
     post_blocked(&mut store, body.clone(), 2_000);
     let notice = &store.reply_guard_notices()[0];
@@ -93,8 +96,14 @@ fn notice_and_audit_record_the_required_details_and_stay_append_only() {
     let first = store.reply_guard_audit_entries().to_vec();
     let entry = &first[0];
     assert_eq!(entry.reason_code, "leak.credential_shape");
-    assert_eq!(entry.body_hash.len(), "sha256:".len() + 64);
-    assert!(!format!("{entry:?}").contains(SECRET));
+    assert_eq!(entry.body_hash.len(), "hmac-sha256:".len() + 64);
+    let debug = format!("{entry:?}");
+    for forbidden in [SECRET, "created_at", "channel", "author"] {
+        assert!(
+            !debug.contains(forbidden),
+            "監査に余計な項目が入った: {debug}"
+        );
+    }
 
     #[derive(Debug, Default)]
     struct Recording(Mutex<Vec<ReplyGuardNotice>>);
@@ -105,7 +114,8 @@ fn notice_and_audit_record_the_required_details_and_stay_append_only() {
     }
     let recording = Arc::new(Recording::default());
     store.set_reply_guard_notifier(recording.clone());
-    post_blocked(&mut store, format!("再送: Bearer {SECRET}"), 2_001);
+    store.set_reply_guard_audit_key(ReplyGuardAuditKey::from([8u8; 32]));
+    post_blocked(&mut store, body, 2_001);
     assert_eq!(recording.0.lock().unwrap().len(), 1);
     assert_eq!(store.reply_guard_notices().len(), 1);
     let entries = store.reply_guard_audit_entries();
