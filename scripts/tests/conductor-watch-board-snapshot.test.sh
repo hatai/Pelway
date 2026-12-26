@@ -199,8 +199,7 @@ check "snapshot does not leak canary" bash -c '! grep -q CANARY814_SECRET "$1"' 
 check "watch log does not leak canary" bash -c '! grep -q CANARY814_SECRET "$1"' _ "$ROOT/out.log"
 
 # 2. reader（scripts/board-snapshot-read）がその書き出しを正常と読める
-# （テストの置き場は書き込み可の tmp のため、書き込み可否の検査は外す）
-PELWAY_BOARD_SNAPSHOT="$SNAP" PELWAY_BOARD_SNAPSHOT_ALLOW_WRITABLE=1 python3 "$REPO/scripts/board-snapshot-read" > "$ROOT/read.json"
+PELWAY_BOARD_SNAPSHOT="$SNAP" python3 "$REPO/scripts/board-snapshot-read" > "$ROOT/read.json"
 check "reader accepts written snapshot" test "$(jqv 'd["ok"]' "$ROOT/read.json")" = "True"
 
 # 3. item-list が失敗する巡回では前の書き出しが残る（消えない・空にならない）
@@ -270,8 +269,6 @@ INTERVAL=0 start_watch 2
 check "publish resumes after limit restored" test "$(jqv '[i["number"] for i in d["items"]]' "$SNAP")" = "[810, 811, 812]"
 
 # 10. 既定の置き場は見張りの状態ディレクトリ（$XDG_STATE_HOME/pelway/conductor-watch/）。
-#     共有の /tmp はエージェントも書けるため真正性を確かめられないが、状態ディレクトリは
-#     sandbox から読み取り専用で見える（runbook「ボード読み取りスナップショット」）。
 #     PELWAY_BOARD_SNAPSHOT を指定しない起動で状態ディレクトリに書き出す
 rm -f "$SNAP"
 STATESNAP="$ROOT/state/pelway/conductor-watch/board-snapshot.json"

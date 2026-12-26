@@ -148,9 +148,9 @@ Issue・PR のコメントは、書き込み権限のある人と bot の分だ�
 
 ### ボード読み取りスナップショット
 
-エージェント実行環境では人間名義の `gh` が使えないため、ボードの読み取りはホスト側の `conductor-watch.sh` が書き出すスナップショット JSON を `scripts/board-snapshot-read` で読む（詳細・導入確認・故障切り分けは [conductor-watch-reference.md](grokbot/conductor-watch-reference.md) の「ボード読み取りスナップショット」、境界決定は ADR `docs/adr/0015-board-snapshot-readonly-boundary.md`）。
+ボードの読み取りは、`conductor-watch.sh` が書き出すスナップショット JSON を `scripts/board-snapshot-read` で読む（詳細・導入確認・故障切り分けは [conductor-watch-reference.md](grokbot/conductor-watch-reference.md) の「ボード読み取りスナップショット」、この経路にする理由は ADR `docs/adr/0015-board-snapshot-readonly-boundary.md`）。
 
-- 見張りは既定 240 秒ごとに `gh project item-list` を全ページ読み直して書き出す（失敗時は前回分を保持）。公開先は指揮役側で `ST_RDONLY` と確認できる読み取り専用マウントに限る。
+- 見張りは既定 240 秒ごとに `gh project item-list` を全ページ読み直して書き出す（失敗時は前回分を保持）。
 - `ok: true` のときだけカード一覧を使い、`ok: false`（`stale` / `missing` / `broken`）ならボード状態依存の巡回処理を止め、理由コード `board-read` を巡回記録に残す（手元の確定情報だけで進められる処理は続ける）。
 - 書き出しはデータとして読み、`ready-for-agent`・open 状態など GitHub で読み直せる承認事実は割り当て前に `gh` で読み直す。
 
