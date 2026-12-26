@@ -10,7 +10,7 @@ use std::collections::VecDeque;
 use std::fs::File;
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, Weak};
 use std::time::Duration;
 
 use axum::body::Bytes;
@@ -144,9 +144,28 @@ impl Transcript {
 
     /// 1 行目から決まる置き場所。
     pub fn path(&self) -> PathBuf {
-        transcripts_dir()
-            .join(&self.header.provider)
-            .join(format!("{}.jsonl", self.header.version))
+        self.path_in(&transcripts_dir(), "jsonl")
+    }
+
+    fn path_in(&self, dir: &Path, extension: &str) -> PathBuf {
+        dir.join(&self.header.provider)
+            .join(format!("{}.{extension}", self.header.version))
+    }
+
+    /// 往復のまだ無い記録。1 行目に残せない名前は `Err`。
+    fn empty(config: &ProviderConfig, version: &str, known: &[&str]) -> Result<Self, String> {
+        let transcript = Self {
+            header: Header {
+                provider: config.name.clone(),
+                version: version.to_owned(),
+                json_schema: config.response_format == ResponseFormatCapability::JsonSchema,
+                chat_model: config.chat_model.clone(),
+                embed_model: config.embed_model.clone(),
+            },
+            exchanges: Vec::new(),
+        };
+        transcript.check(known)?;
+        Ok(transcript)
     }
 
     /// 伏せ忘れが無いことを確かめる。`known` は、どこにも残してはならない文字列。
@@ -278,13 +297,23 @@ impl Wire {
     }
 }
 
+/// 接続は、待ち受けを止めた後も残りうる。鍵を持つ `Wire` を接続に持たせず、弱い参照だけを渡す。
+fn router(wire: &Arc<Wire>) -> axum::Router {
+    axum::Router::new()
+        .fallback(handle)
+        .with_state(Arc::downgrade(wire))
+}
+
 async fn handle(
-    State(wire): State<Arc<Wire>>,
+    State(wire): State<Weak<Wire>>,
     method: Method,
     uri: Uri,
     headers: HeaderMap,
     body: Bytes,
 ) -> (StatusCode, String) {
+    let Some(wire) = wire.upgrade() else {
+        return (StatusCode::SERVICE_UNAVAILABLE, "{}".to_owned());
+    };
     if headers.get(AUTHORIZATION).map(|v| v.as_bytes()) != Some(wire.authorization.as_bytes()) {
         return (StatusCode::UNAUTHORIZED, "{}".to_owned());
     }
@@ -320,10 +349,8 @@ async fn play(
     let address = listener
         .local_addr()
         .map_err(|e| format!("待ち受けの番地を取れません: {e}"))?;
-    let app = axum::Router::new()
-        .fallback(handle)
-        .with_state(wire.clone());
-    // 途中で抜けても待ち受けを止め、鍵を持つ `Wire` を残さない（JoinSet は drop で止める）。
+    let app = router(&wire);
+    // 途中で抜けても待ち受けを止める（JoinSet は drop で止める）。
     let mut server = tokio::task::JoinSet::new();
     server.spawn(async move { axum::serve(listener, app).await });
 
@@ -397,18 +424,7 @@ pub async fn record(
     }
     let mut known = vec![key.expose()];
     known.extend(INPUTS);
-    let mut transcript = Transcript {
-        header: Header {
-            provider: config.name.clone(),
-            version: version.to_owned(),
-            json_schema: config.response_format == ResponseFormatCapability::JsonSchema,
-            chat_model: config.chat_model.clone(),
-            embed_model: config.embed_model.clone(),
-        },
-        exchanges: Vec::new(),
-    };
-    // 送る前に、1 行目に残せない名前を断る。
-    transcript.check(&known)?;
+    let mut transcript = Transcript::empty(config, version, &known)?;
 
     let upstream = Upstream::Provider {
         http: provider_client(&config.base_url)?,
@@ -430,27 +446,42 @@ pub async fn record(
     Ok((transcript, unhandled))
 }
 
-/// [`record`] の結果を `path` に書く。上書きはせず、失敗したときはファイルを残さない。
+/// 書きかけの記録。どう抜けても drop で消す。
+struct Partial(PathBuf);
+
+impl Drop for Partial {
+    fn drop(&mut self) {
+        if let Err(e) = std::fs::remove_file(&self.0) {
+            eprintln!("{} を消せません: {e}", self.0.display());
+        }
+    }
+}
+
+/// [`record`] の結果を `<dir>/<提供元>/<版>.jsonl` に残す。上書きはしない。
+///
+/// 要求には料金がかかるので、送る前に `<版>.partial` を作って押さえる。`.jsonl` は、
+/// 書き終えてから一度に現れる。
 pub async fn record_to(
-    path: &Path,
+    dir: &Path,
     config: &ProviderConfig,
     version: &str,
     key: &SecretToken,
 ) -> Result<(Transcript, Vec<Scenario>), String> {
-    // 要求には料金がかかるので、送る前に書き先を作って押さえる。
-    let mut file =
-        File::create_new(path).map_err(|e| format!("{} を作れません: {e}", path.display()))?;
-    let recorded = match record(config, version, key).await {
-        Ok((transcript, unhandled)) => file
-            .write_all(transcript.to_jsonl().as_bytes())
-            .map(|()| (transcript, unhandled))
-            .map_err(|e| format!("{} に書けません: {e}", path.display())),
-        Err(e) => Err(e),
-    };
-    recorded.map_err(|error| match std::fs::remove_file(path) {
-        Ok(()) => error,
-        Err(e) => format!("{error}（{} も消せません: {e}）", path.display()),
-    })
+    let names = Transcript::empty(config, version, &[key.expose()])?;
+    let path = names.path_in(dir, "jsonl");
+    let partial = names.path_in(dir, "partial");
+    let mut file = File::create_new(&partial)
+        .map_err(|e| format!("{} を作れません: {e}", partial.display()))?;
+    let partial = Partial(partial);
+    if path.exists() {
+        return Err(format!("{} は既にあります", path.display()));
+    }
+    let (transcript, unhandled) = record(config, version, key).await?;
+    file.write_all(transcript.to_jsonl().as_bytes())
+        // rename と違い、書き先があれば失敗する。
+        .and_then(|()| std::fs::hard_link(&partial.0, &path))
+        .map_err(|e| format!("{} に書けません: {e}", path.display()))?;
+    Ok((transcript, unhandled))
 }
 
 /// 記録を再生する。今のゲートウェイが同じ要求を送り、記録した応答を扱えれば `Ok`。
@@ -519,11 +550,12 @@ fn compare(reply: &Reply, response: &Value) -> Result<(), &'static str> {
 
 #[cfg(test)]
 mod tests {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
     use super::*;
 
-    #[tokio::test]
-    async fn a_request_without_the_run_token_never_reaches_the_upstream() {
-        let wire = Arc::new(Wire {
+    fn wire() -> Arc<Wire> {
+        Arc::new(Wire {
             upstream: Upstream::Provider {
                 http: provider_client("not-a-url").unwrap(),
                 // 送ろうとすると、通信の前に失敗する接続先。
@@ -532,11 +564,52 @@ mod tests {
             },
             authorization: "Bearer run".to_owned(),
             seen: Mutex::new(Vec::new()),
-        });
+        })
+    }
+
+    /// 本文を送りきらない接続は、待ち受けを止めても残る。鍵は一緒に残らない。
+    #[tokio::test]
+    async fn an_unfinished_connection_does_not_keep_the_key() {
+        let wire = wire();
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let mut client = tokio::net::TcpStream::connect(listener.local_addr().unwrap())
+            .await
+            .unwrap();
+        let mut server = tokio::task::JoinSet::new();
+        let app = router(&wire);
+        server.spawn(async move { axum::serve(listener, app).await });
+        let head =
+            "POST / HTTP/1.1\r\nhost: x\r\ncontent-length: 2\r\nexpect: 100-continue\r\n\r\n";
+        client.write_all(head.as_bytes()).await.unwrap();
+        // 100 が返れば、サーバーは本文を待っている。
+        let mut reply = [0; 12];
+        client.read_exact(&mut reply).await.unwrap();
+        assert_eq!(&reply, b"HTTP/1.1 100");
+
+        server.shutdown().await;
+        let key = Arc::downgrade(&wire);
+        drop(wire);
+        assert!(key.upgrade().is_none());
+        // 接続はまだ生きていて、本文が届くと断られる。
+        client.write_all(b"{}").await.unwrap();
+        let mut rest = String::new();
+        client.read_to_string(&mut rest).await.unwrap();
+        assert!(rest.contains("HTTP/1.1 503"), "{rest}");
+    }
+
+    #[tokio::test]
+    async fn a_request_without_the_run_token_never_reaches_the_upstream() {
+        let wire = wire();
         let send = |method, token: &'static str| {
             let headers = HeaderMap::from_iter([(AUTHORIZATION, token.parse().unwrap())]);
             let uri = Uri::from_static("/embeddings");
-            handle(State(wire.clone()), method, uri, headers, "{}".into())
+            handle(
+                State(Arc::downgrade(&wire)),
+                method,
+                uri,
+                headers,
+                "{}".into(),
+            )
         };
         assert_eq!(
             send(Method::POST, "Bearer guess").await.0,

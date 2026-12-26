@@ -10,6 +10,10 @@ fn committed() -> Vec<(String, Transcript)> {
     for provider in std::fs::read_dir(transcripts_dir()).unwrap() {
         for file in std::fs::read_dir(provider.unwrap().path()).unwrap() {
             let path = file.unwrap().path();
+            // 記録の最中にだけある、書きかけのファイル。
+            if path.extension().is_some_and(|e| e == "partial") {
+                continue;
+            }
             let text = std::fs::read_to_string(&path).unwrap();
             let transcript =
                 Transcript::parse(&text).unwrap_or_else(|e| panic!("{}: {e}", path.display()));

@@ -32,11 +32,8 @@ async fn run(args: &[String]) -> Result<(), String> {
     let key = FnoxEnvTokenSource::new()
         .token()
         .map_err(|e| e.to_string())?;
-    let path = transcripts_dir()
-        .join(provider)
-        .join(format!("{version}.jsonl"));
-    let (transcript, unhandled) = record_to(&path, &config, version, &key).await?;
-    println!("記録しました: {}", path.display());
+    let (transcript, unhandled) = record_to(&transcripts_dir(), &config, version, &key).await?;
+    println!("記録しました: {}", transcript.path().display());
     if !unhandled.is_empty() {
         return Err(format!(
             "記録は残しましたが、ゲートウェイが応答を扱えませんでした: {unhandled:?}"
