@@ -101,4 +101,31 @@ mod tests {
         assert_eq!(start_with("not json", "400"), ["SIGNAL silent"]);
         assert!(start_with("{}", "200").is_empty());
     }
+
+    #[test]
+    fn received_signal_reaches_the_comparison() {
+        let now = now_ms();
+        let mut comparator = Comparator::new(now - 400_000);
+        for ago in (0..=400).rev().step_by(50) {
+            comparator.on_request(Vec::new(), now - ago * 1000);
+        }
+        let comparator = Arc::new(Mutex::new(comparator));
+        let addr = start(0, comparator.clone()).unwrap();
+        let body = format!(
+            r#"{{"resourceSpans":[{{"scopeSpans":[{{"spans":[{{"name":"orchestrationV2.EventSink.write",
+            "endTimeUnixNano":"{}000000","attributes":[{{"key":"orchestration_v2.thread_id",
+            "value":{{"stringValue":"a"}}}}]}}]}}]}}]}}"#,
+            now
+        );
+        assert!(post(addr, &body).contains("200"));
+        let mut comparator = comparator.lock().unwrap();
+        let updated_at = pelway_agent_watch::format_utc(now / 1000);
+        comparator.on_change("a", "finished", &updated_at, now + 1_000);
+        let lines = comparator.tick(now + 1_000);
+        assert_eq!(lines.len(), 1, "{lines:?}");
+        assert!(
+            lines[0].contains("thread=a event=finished matched=true"),
+            "{lines:?}"
+        );
+    }
 }

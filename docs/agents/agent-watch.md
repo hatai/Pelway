@@ -13,10 +13,10 @@ T3 が出す OpenTelemetry（OTel）の記録を、スレッドが変わった�
 
 | ログの行 | 意味 |
 |---|---|
-| `SIGNAL compare … matched=true lead_secs=<秒>` | 対応する合図があった。`lead_secs` は合図の受信から定期取得の検知までの時間で、合図のほうが遅ければ負になる |
+| `SIGNAL compare … matched=true lead_secs=<秒> ended_secs=<秒>` | 対応する合図があった。`lead_secs` は合図の受信から定期取得の検知までの時間で、合図のほうが遅ければ負になる。`ended_secs` は合図の終了時刻から `updatedAt` を引いた時間で、負なら途中の合図を数えた可能性がある |
 | `SIGNAL compare … matched=false` | 対応する合図が無かった |
 | `SIGNAL compare … excluded=<理由>` | 合図の有無を確かめられないため、比較から除いた |
-| `SIGNAL silent` / `SIGNAL active silent_secs=<秒>` | 受信が途切れた / 戻った。`silent_secs` は途切れていた時間 |
+| `SIGNAL silent` / `SIGNAL active silent_secs=<秒>` | 受信が途切れた / 戻った。`silent_secs` は途切れる前の最後の要求から戻るまでの時間 |
 
 対応の条件、除く理由、待つ時間は `crates/pelway-agent-watch/src/compare.rs`、受け付ける要求は `src/otlp.rs`、合図とみなす記録の名前は `src/signal.rs` が決める。
 

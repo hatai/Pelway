@@ -627,7 +627,16 @@ container run --rm alpine echo hello   # hello 程度の smoke
        grep -o 'SIGNAL compare .*' | sed -E 's/thread=[^ ]+ //; s/ lead_secs=.*//' | sort | uniq -c
      ```
 
-  4. CPU の使用率を見る（起動からの平均。agent-watch が動かす `t3` は含まない）。
+     2 秒の余裕に頼って対応とみなした件数は、同じログを `grep -c 'ended_secs=-'` で数える。
+
+  4. 受信が途切れていた時間を合計する（秒）。最後の行が `SIGNAL silent` なら今も途切れているので、その行の時刻から今までの時間を足す。T3 か agent-watch を止めていた時間は、合計からも割合の分母からも除く。
+
+     ```bash
+     pitchfork logs agent-watch --raw --no-pager --since "$(date -d '3 days ago' '+%Y-%m-%d %H:%M:%S')" |
+       grep -E 'SIGNAL (silent|active)' | tee /dev/stderr | awk -F'silent_secs=' 'NF > 1 { s += $2 } END { print s + 0 }'
+     ```
+
+  5. CPU の使用率を見る（起動からの平均。agent-watch が動かす `t3` は含まない）。
 
      ```bash
      ps -o cputimes=,etimes= -p "$(pgrep -x pelway-agent-wa)" | awk '{printf "%.2f%%\n", 100 * $1 / $2}'
