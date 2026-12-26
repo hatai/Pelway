@@ -92,15 +92,15 @@ Electron のユーザーデータは、worktree の中の `client/apps/desktop/.
 PELWAY_CLIENT_DEBUG=1 mise run client:dev   # 別の端末で動かしておく
 
 bun client/scripts/dev-drive.ts text                  # 画面の文言を出す
-bun client/scripts/dev-drive.ts screenshot shot.png   # 窓の中を撮って保存する（同じ名前のファイルは上書きする）
+bun client/scripts/dev-drive.ts screenshot shot.png   # 窓の中を撮って保存する（同じ名前のファイルがあれば失敗する）
 bun client/scripts/dev-drive.ts type --role textbox --name メッセージ --text こんにちは --write
 bun client/scripts/dev-drive.ts click --role button --name 投稿 --write
 ```
 
 - `click` と `type` はアプリの状態を変えるので、`--write` を付けないと何もせずに失敗する。
 - 要素は、支援技術に見える役割と名前で指す。合う要素が無いときは、同じ役割の要素の名前を並べて失敗する。
-- `type` は、いま入っている文字を消さずに足す。
-- ポートは開いている間、この PC のどのプログラムからも操作できる。そのため普段の `client:dev` では開かず、パッケージにした版では起動引数で指定されても開かない（`apps/desktop/src/main/debug-port.ts`）。
+- `type` は `input` と `textarea` の末尾に文字を足す。いま入っている文字は消さない。
+- ポートは開いている間、この PC のどのプログラムからも操作できる。そのため普段の `client:dev` でも、パッケージにした版でも、起動引数で指定されても開かない（`apps/desktop/src/main/debug-port.ts`）。
 
 ## デモサーバーへの接続
 

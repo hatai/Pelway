@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { drive } from "./dev-drive";
@@ -18,6 +18,23 @@ const axNode = (role: string, name: string, backendDOMNodeId: number, disabled =
   backendDOMNodeId,
   properties: disabled ? [{ name: "disabled", value: { value: true } }] : [],
 });
+
+/** 試験の前に読む happy-dom のうち、ここで使う分の型。scripts の型検査には DOM の型が入らない。 */
+interface TextArea {
+  value: string;
+  readOnly: boolean;
+  selectionStart: number;
+  selectionEnd: number;
+  focus(): void;
+  select(): void;
+  remove(): void;
+  setRangeText(text: string, start: number, end: number): void;
+}
+const page = (
+  globalThis as unknown as {
+    document: { body: { append(field: TextArea): void }; createElement(tag: "textarea"): TextArea };
+  }
+).document;
 
 const cleanups: (() => void)[] = [];
 afterEach(() => {
@@ -61,7 +78,8 @@ function fakeApp(overrides: Record<string, unknown> = {}) {
       message(socket, data) {
         const { id, ...call } = JSON.parse(String(data)) as Call & { id: number };
         calls.push(call);
-        const result = results[call.method] ?? {};
+        const planned = results[call.method] ?? {};
+        const result = typeof planned === "function" ? planned(call.params) : planned;
         socket.send(
           JSON.stringify(result instanceof Error ? { id, error: { message: result.message } } : { id, result }),
         );
@@ -95,6 +113,16 @@ describe("読み取り", () => {
     expect(app.calls.find(({ method }) => method === "Page.captureScreenshot")?.params["format"]).toBe("png");
   });
 
+  test("screenshot は、既存のファイルにもシンボリックリンクの先にも書かずに失敗する", async () => {
+    const app = fakeApp();
+    const existing = join(app.dir, "existing.png");
+    const link = join(app.dir, "link.png");
+    writeFileSync(existing, "元の中身");
+    symlinkSync(existing, link);
+    for (const file of [existing, link]) await expect(drive(["screenshot", file], app.dir)).rejects.toThrow("EEXIST");
+    expect(readFileSync(existing, "utf8")).toBe("元の中身");
+  });
+
   test("撮影に失敗したら、エラーにしてファイルを作らない", async () => {
     const app = fakeApp({ "Page.captureScreenshot": new Error("撮れない") });
     const file = join(app.dir, "shot.png");
@@ -123,11 +151,38 @@ describe("状態を変える操作", () => {
     ]);
   });
 
-  test("type は、要素にフォーカスして文字を入れる", async () => {
-    const app = fakeApp();
+  /** 渡された関数を、画面の代わりに happy-dom の欄で動かす。 */
+  function fakeField(field: TextArea) {
+    page.body.append(field);
+    cleanups.push(() => field.remove());
+    return fakeApp({
+      "DOM.focus": () => (field.focus(), {}),
+      "Runtime.callFunctionOn": ({ functionDeclaration }: { functionDeclaration: string }) => ({
+        result: { value: (new Function(`return (${functionDeclaration})`)() as () => unknown).call(field) },
+      }),
+      "Input.insertText": ({ text }: { text: string }) => (
+        field.setRangeText(text, field.selectionStart, field.selectionEnd),
+        {}
+      ),
+    });
+  }
+
+  test("type は、選択中の下書きも消さずに末尾へ文字を足す", async () => {
+    const field = page.createElement("textarea");
+    field.value = "下書き";
+    const app = fakeField(field);
+    field.select();
     await drive([...type, "--write"], app.dir);
     expect(app.calls.find(({ method }) => method === "DOM.focus")?.params).toEqual({ backendNodeId: 5 });
-    expect(app.input()).toEqual([{ method: "Input.insertText", params: { text: "やあ" }, sessionId: "s1" }]);
+    expect(field.value).toBe("下書きやあ");
+  });
+
+  test("type は、読み取り専用の欄では入力せずに失敗する", async () => {
+    const field = page.createElement("textarea");
+    field.readOnly = true;
+    const app = fakeField(field);
+    await expect(drive([...type, "--write"], app.dir)).rejects.toThrow("いま文字を入れられません");
+    expect(app.input()).toEqual([]);
   });
 
   test("要素が無い・2 つ以上ある・無効・ほかの要素に隠れているときは、操作せずに失敗する", async () => {

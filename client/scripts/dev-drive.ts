@@ -167,6 +167,17 @@ async function click(send: Send, backendNodeId: number, label: string): Promise<
   await send("Input.dispatchMouseEvent", { type: "mouseReleased", ...mouse });
 }
 
+/**
+ * 画面の中で動かす関数。文字を入れられる欄なら、挿入の位置を末尾へ移して true を返す。
+ * Input.insertText は選択中の文字を置き換え、読み取り専用の欄では何もせずに成功するので、先に確かめる。
+ */
+const MOVE_CARET_TO_END = `function () {
+  if (document.activeElement !== this || typeof this.setSelectionRange !== "function") return false;
+  if (this.readOnly || this.disabled) return false;
+  this.setSelectionRange(this.value.length, this.value.length);
+  return true;
+}`;
+
 async function perform(send: Send, command: Command): Promise<string> {
   switch (command.kind) {
     case "text": {
@@ -179,7 +190,8 @@ async function perform(send: Send, command: Command): Promise<string> {
     case "screenshot": {
       const { data } = await send<{ data: string }>("Page.captureScreenshot", { format: "png" });
       const file = resolve(command.file);
-      writeFileSync(file, Buffer.from(data, "base64"));
+      // wx は既存のファイルとシンボリックリンクに書かずに失敗する。指定の間違いで別のファイルを失わせない。
+      writeFileSync(file, Buffer.from(data, "base64"), { flag: "wx" });
       return `保存しました: ${file}`;
     }
     case "click": {
@@ -189,9 +201,17 @@ async function perform(send: Send, command: Command): Promise<string> {
     }
     case "type": {
       const backendNodeId = await findElement(send, command.role, command.name);
+      const label = `${command.role}「${command.name}」`;
       await send("DOM.focus", { backendNodeId });
+      const { object } = await send<{ object: { objectId: string } }>("DOM.resolveNode", { backendNodeId });
+      const { result } = await send<{ result: { value?: boolean } }>("Runtime.callFunctionOn", {
+        objectId: object.objectId,
+        functionDeclaration: MOVE_CARET_TO_END,
+        returnByValue: true,
+      });
+      if (result.value !== true) throw new Error(`${label} には、いま文字を入れられません`);
       await send("Input.insertText", { text: command.text });
-      return `入力しました: ${command.role}「${command.name}」`;
+      return `入力しました: ${label}`;
     }
   }
 }

@@ -17,7 +17,7 @@ test("開発版は PELWAY_CLIENT_DEBUG=1 のときだけ、空いているポー
   expect([...on.switches]).toEqual([["remote-debugging-port", "0"]]);
 
   for (const env of [{}, { PELWAY_CLIENT_DEBUG: "" }, { PELWAY_CLIENT_DEBUG: "0" }]) {
-    const off = commandLine();
+    const off = commandLine({ "remote-debugging-port": "9222", "remote-debugging-pipe": "" });
     applyDebugPort(off, env, false);
     expect(off.switches.size).toBe(0);
   }

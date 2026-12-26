@@ -4,7 +4,7 @@
 
 - ポートは固定せず、Chromium に空きポートを選ばせ、ユーザーデータの `DevToolsActivePort` から読む。複数の worktree で同時に動かしても衝突せず、記録に起動ごとの ID が入るので、前の起動の残りからほかのプログラムにつながることも無い。
 - 開発版でも `PELWAY_CLIENT_DEBUG=1` のときだけ開く。`.agents/skills/verify-pelway/references/command-surface.md` の「既定の dev 起動に常時開ける設計にはしない」に合わせた。
-- パッケージにした版では、開かないだけでなく、起動引数の `--remote-debugging-port` と `--remote-debugging-pipe` も消す。Electron は引数だけでポートを開くためである。
+- 起動引数の `--remote-debugging-port` と `--remote-debugging-pipe` は、どの版でも消す。Electron は引数だけでポートを開くためである。
 - openbot からは、読み取りと操作を分けて明示のフラグを求める考え方だけを使った（ADR 0014）。録画は Issue の受け入れ条件に無いので作っていない。
 
 ## 確かめたこと
