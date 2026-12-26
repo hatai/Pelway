@@ -6,7 +6,7 @@
 
 - 入口は `mise run client:verify`。依存で `client:type-ratchet` が先に回り、`client:type-ratchet` は `client:bootstrap`（`bun install --frozen-lockfile`）に依存する。`client:verify` 本体の実行内容は `bun fmt --check`、`node scripts/canary-bun.ts lint`、`bun scripts/i18n-check.ts`、`bun scripts/ui-text-check.ts`、`bun check`、`bun test --reporter=junit --reporter-outfile junit.xml --retry=0`（`mise.toml` の `client:verify`）。`mise run verify` からも同じ検査が回る。
 - `bun test` は `client/bunfig.toml` の `[test].preload` で `client/test/happy-dom.ts` と `client/test/octane-plugin.ts` を先に読む。個別のテストファイルで同じ初期化を繰り返さない。
-- `client:verify` と `bun test` は Electron の実行ファイルを起動しない。ローカルの Pelway サーバーにも接続しない。起動の確認は `mise run client:dev` を人が動かす手順、端から端までの E2E は 5 節の `mise run client:e2e` で扱う。
+- `client:verify` と `bun test` は Electron の実行ファイルを起動しない。ローカルの Pelway サーバーにも接続しない。起動の確認は `mise run client:dev` を動かす手順、端から端までの E2E は 5 節の `mise run client:e2e` で扱う。
 - 試験ファイルは対象のファイルの隣に置く。TypeScript は `*.test.ts`、Octane の部品は `*.test.tsx` を使う。
 
 ## 2. Octane の部品の試験
@@ -39,7 +39,7 @@
 mise run client:e2e                        # ビルドして全部の試験を回す
 mise run client:e2e -- --target chromium   # 動かす先を絞る（electron・chromium・firefox・webkit）
 mise run client:e2e -- --grep メンション   # 名前で絞る
-mise run client:e2e -- --step              # 1 手ずつ進める（画面のある環境では窓が見える）
+mise run client:e2e -- --headed --step     # 1 手ずつ進める（画面のある環境では窓が見える）
 ```
 
 - 道具は [e2e](https://e2e.com)。同じ試験を、ビルドしたアプリを起動した Electron と、同じ画面を開いたブラウザで動かす。どちらも、試験ごとに空のユーザーデータと新しい偽のサーバーで始める（`client/apps/desktop/e2e/fixtures.ts`）。画面の無い Linux では xvfb の中で動く。
@@ -54,7 +54,7 @@ mise run client:e2e -- --step              # 1 手ずつ進める（画面のあ
 
 ## 6. この文書の試験で確かめられないもの
 
-- `mise run client:dev` での起動は、GUI がある環境で人が確かめる。サーバーにつながればチャンネルの会話が出て、つながらなければ「つながっていません」と出る。手順は verify-pelway の `features/client-ui.md`、全言語での見え方の手順は `client/README.md`。
+- `mise run client:dev` での起動と見た目は、試験では確かめられないので、動かして見る。サーバーにつながればチャンネルの会話が出て、つながらなければ「つながっていません」と出る。手順は verify-pelway の `features/client-ui.md`、全言語での見え方の手順は `client/README.md`。
 - 実際の Chromium の描画・OS 連携・ウィンドウの挙動を `bun test` で合格にしない。E2E に無い流れは `mise run client:dev` で確かめる。承認カードを通す流れの E2E は #762 で足す。
 - 実機の IME・文字選択・NVDA・VoiceOver・Orca は 3 OS で確かめる。happy-dom の試験はその代わりにならない。
 - 通信層と画面の試験と E2E は、偽の Pelway サーバー（`client/test/fake-pelway-server.ts`）の上で動く。CORS と実サーバーとの食い違いは検出できない（CSP は E2E だけが検出する）ので、通信を変えたときは `mise run client:dev` で実サーバーと Electron の開発版を起動して確かめる。

@@ -21,7 +21,8 @@ description: "Internal role instructions. Do not invoke automatically. Use only 
 | 変えたもの | 確かめ方 | 詳細 |
 |---|---|---|
 | 何でも | `mise run verify` | 整形・型・単体の試験。利用者の道筋を通した証拠にはならない |
-| サーバーの API、AI の返答の流れ、判断待ち、下書き | `verify-run --feature <decision か mail-draft>` | `references/verify-run.md` |
+| メンションから決定、下書きの承認カードができるまでの流れ | `verify-run --feature <decision か mail-draft>` | `references/verify-run.md` |
+| ほかのサーバーの振る舞い（カードの改訂・承認・送信、引き継ぎ、監査など） | 触れた領域の `features/*.md` にある crate の試験 | `verify-run` はこの経路を呼ばないので、PASS でも証拠にならない |
 | PostgreSQL に触れるコード・マイグレーション | `mise run test:db` | `mise run verify` は接続先が無いと DB の試験を飛ばし、合格と表示する |
 | 画面の操作・表示、画面とサーバーの通信 | `mise run client:e2e -- --target electron,chromium` | `docs/client-ui-testing.md` の 5 節。試験の無い操作を変えたら、試験を足す |
 | 見た目、文言、翻訳 | 開発版を動かし、画面を撮って自分で見る | `client/README.md` の「動いている開発版を外から読む・撮る・操作する」と、言語ごとの表示確認 |
@@ -33,8 +34,9 @@ description: "Internal role instructions. Do not invoke automatically. Use only 
 
 - 直す前の版か、変更を一時的に壊した版で、選んだ確かめ方が失敗することを見る。壊しても通るなら、その確かめ方は変更を見ていない。
 - 落ちたら原因を直し、落ちた分だけをやり直す。待ち時間を延ばす、段を飛ばす、期待値を今の出力に合わせる、で通さない。
-- AI とメールは台本と疑似送信だけを使い、外へ送らず、費用を出さない。本物の接続先を使う確認は、hatai に頼まれたときだけ行う。
+- AI とメールは台本と疑似送信だけを使い、外へ送らず、費用を出さない。秘密の環境変数がある環境や `fnox exec` の下で動かさない。`client:dev` のサーバーは環境変数しだいで本物の AI・メール・データベースにつながるので、操作の前に、起動の行が `llm=script store=memory mail=simulated` であることを確かめる。違えば、操作せずに止める。
 - データは合成のデモの seed だけを使う。
+- ログと証拠に秘密を出さない。
 - 自分が起動したプロセスだけを、記録した PID で止める。
 
 ## 3. 証拠を見る
