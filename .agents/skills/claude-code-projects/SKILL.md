@@ -24,7 +24,7 @@ Claude Code Projects のスレッドが、Issue から PR のマージまでを�
 
 1. Issue の本文とコメントを読む。`agent:working` が付いていれば、T3 Code かほかのスレッドが作業中なので着手しない。T3 Code はラベルもコメントも残さずに着手していることがあるので、`git ls-remote origin 'refs/heads/agent/<N>-*'` も確かめ、main に入っていないブランチがあれば、着手せずに hatai に聞く。
 2. 着手するときに自分で `agent:working` を付け、`<!-- claim branch=<ブランチ> -->` で始まる着手のコメントを残す。途中でやめるときはラベルを外し、`<!-- release branch=<ブランチ> -->` で始まるコメントを残す。
-3. 実装し、`mise run verify` と `mise run pr-size` を通す。PostgreSQL を使うコードを変えたときは `mise run test:db` も通す（PR の CI は DB の試験を飛ばし、合格と表示する）。`mise run doc-claims` が一覧に出した文を、コードと照合する。
+3. 実装し、`mise run verify` と `mise run pr-size` を通す。PostgreSQL を使うコードを変えたときは `mise run test:db` も通す（PR の CI は DB の試験を飛ばし、合格と表示する）。`mise run doc-claims` が一覧に出した文を、コードと照合する。一覧に出るのは足した文だけなので、変えた関数・設定・用語の名前で `crates/`・`client/`・`docs/` を検索し、前の動きを書いた文も直す。
 4. push して PR を作る。本文は skill `write-pull-request` に従い、Issue があれば `Closes #<N>` を書く。
 5. skill `code-review` と `security-review` でレビューする。文書だけの PR でも行い、hatai の了承は待たない。
    - どちらも、実装の会話を引き継がない新しいサブエージェントに読ませる。1 回目の `code-review` の起点は `origin/main`、仕様は Issue の受け入れ条件と対象外にし、Spec の担当には差分が持ち込む不具合も挙げさせる。`security-review` は危険度の高い変更が無くても行う。
