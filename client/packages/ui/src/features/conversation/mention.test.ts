@@ -39,6 +39,13 @@ test("候補を入れると、前後の文を残して @名前 と空白に置�
   expect(insert("@佐藤 お願い", 2, sato, [sato])).toEqual({ text: "@佐藤 お願い", caret: 4 });
   expect(insert("@佐お願い", 2, sato, [sato]).text).toBe("@佐藤 お願い");
   expect(insert("@m-sato お願い", 4, sato, [sato]).text).toBe("@佐藤 お願い");
+  // 残りは大文字と小文字を区別せず、名前と ID のうち本文に続いているほうを消す。
+  const alice = member("m-alice", "Alice");
+  expect(insert("@ALICE hi", 3, alice, [alice])).toEqual({ text: "@Alice hi", caret: 7 });
+  expect(insert("@ALIBI hi", 3, alice, [alice]).text).toBe("@Alice IBI hi");
+  const mari = member("m-mari", "Mari");
+  expect(insert("@m-mari hi", 2, mari, [mari]).text).toBe("@Mari hi");
+  expect(insert("@mari hi", 2, mari, [mari]).text).toBe("@Mari hi");
   // サーバーが表示名の完全一致で 1 人に決められない名前は、ID で書く。
   const spaced = member("m-1", "山田 太郎");
   expect(insert("@", 1, spaced, [spaced]).text).toBe("@m-1 ");
