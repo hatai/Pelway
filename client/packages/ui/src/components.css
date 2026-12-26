@@ -316,6 +316,96 @@
   letter-spacing: var(--pw-type-mono-10-letter-spacing);
 }
 
+.pw-approval {
+  box-sizing: border-box;
+  display: grid;
+  gap: var(--pw-space-8);
+  max-inline-size: var(--pw-size-card);
+  margin-inline-start: var(--pw-space-msg-indent);
+  border-radius: var(--pw-radius-card);
+  padding: var(--pw-space-16) var(--pw-space-18);
+  color: var(--pw-ext-fg);
+  background: var(--pw-ext-bg);
+}
+
+.pw-approval-label {
+  color: var(--pw-ext-label);
+  font: var(--pw-type-caption);
+  letter-spacing: var(--pw-type-caption-letter-spacing);
+}
+
+.pw-approval-title {
+  margin: 0;
+  overflow-wrap: anywhere;
+  font: var(--pw-type-heading);
+  letter-spacing: var(--pw-type-heading-letter-spacing);
+}
+
+.pw-approval-mail {
+  display: grid;
+  gap: var(--pw-space-4);
+  overflow-wrap: anywhere;
+}
+
+.pw-approval-meta {
+  color: var(--pw-ext-meta);
+  font: var(--pw-type-note);
+  letter-spacing: var(--pw-type-note-letter-spacing);
+}
+
+.pw-approval-body {
+  border-radius: var(--pw-radius-mini);
+  padding: var(--pw-space-10) var(--pw-space-12);
+  white-space: pre-wrap;
+  color: var(--pw-ext-body-fg);
+  background: var(--pw-ext-body-bg);
+  font: var(--pw-type-mail-body);
+  letter-spacing: var(--pw-type-mail-body-letter-spacing);
+}
+
+.pw-approval-editor {
+  display: grid;
+  gap: var(--pw-space-8);
+}
+
+.pw-approval-editor .pw-field {
+  color: var(--pw-ext-fg);
+}
+
+.pw-approval-editor .pw-input {
+  field-sizing: content;
+  max-block-size: 40dvh;
+  resize: vertical;
+}
+
+.pw-approval-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--pw-space-8);
+  border-block-start: var(--pw-border-hairline) solid var(--pw-ext-divider);
+  padding-block-start: var(--pw-space-12);
+}
+
+.pw-approval-actions .pw-button-primary {
+  border-color: var(--pw-ext-go-bg);
+  color: var(--pw-ext-go-fg);
+  background: var(--pw-ext-go-bg);
+}
+
+.pw-approval-actions .pw-button-secondary {
+  border: var(--pw-border-ext-fx) solid var(--pw-ext-fx-line);
+  color: var(--pw-ext-fx-fg);
+  background: var(--pw-ext-bg);
+}
+
+.pw-approval .pw-banner-content {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--pw-space-8);
+}
+
 .pw-composer {
   position: relative;
   display: grid;
