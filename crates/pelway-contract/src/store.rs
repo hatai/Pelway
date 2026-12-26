@@ -626,16 +626,28 @@ fn validate_scope(column: &'static str, value: &str) -> Result<(), StoreError> {
 /// なければその `@` はメンションではない。
 fn mention_tokens(body: &str) -> Vec<&str> {
     let mut tokens = Vec::new();
-    let mut rest = body;
-    while let Some(at) = rest.find('@') {
-        rest = &rest[at + 1..];
-        let end = rest
-            .find(|c: char| !(c.is_alphanumeric() || c == '-' || c == '_'))
-            .unwrap_or(rest.len());
-        if end > 0 {
-            tokens.push(&rest[..end]);
+    let mut i = 0;
+    while i < body.len() {
+        let Some(c) = body[i..].chars().next() else {
+            break;
+        };
+        if c != '@' {
+            i += c.len_utf8();
+            continue;
         }
-        rest = &rest[end..];
+        let start = i + c.len_utf8();
+        let mut end = start;
+        while let Some(t) = body[end..].chars().next() {
+            if t.is_alphanumeric() || t == '-' || t == '_' {
+                end += t.len_utf8();
+            } else {
+                break;
+            }
+        }
+        if end > start {
+            tokens.push(&body[start..end]);
+        }
+        i = end;
     }
     tokens
 }
