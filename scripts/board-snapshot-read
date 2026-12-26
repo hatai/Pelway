@@ -6,7 +6,7 @@
 出力は標準出力の JSON 1 件:
 
 - 読めるとき: {"ok": true, "fetched_at": <epoch>, "age_seconds": <秒>, "items": [...]}
-  items は gh project item-list の返却順のまま。各要素は
+  items はボードの並び順のまま。各要素は
   id・type（Issue / PullRequest / DraftIssue）・number（Issue・PR のとき）・
   repository・status・labels・assignees を持つ。
 - 読めないとき: {"ok": false, "reason": "missing" | "broken" | "stale", ...} で
