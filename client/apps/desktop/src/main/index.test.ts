@@ -12,11 +12,15 @@ const registered: {
   protocol: Map<string, (request: { url: string }) => Promise<Response>>;
   headers: { urls: string[]; listener: HeadersReceivedListener }[];
   loaded: string[];
-} = { ipc: new Map(), protocol: new Map(), headers: [], loaded: [] };
+  switches: Map<string, string>;
+} = { ipc: new Map(), protocol: new Map(), headers: [], loaded: [], switches: new Map() };
 
 const app = {
   isPackaged: false,
-  commandLine: { appendSwitch() {} },
+  commandLine: {
+    appendSwitch: (name: string, value: string) => void registered.switches.set(name, value),
+    removeSwitch: (name: string) => void registered.switches.delete(name),
+  },
   on() {},
   whenReady: () => Promise.resolve(),
   quit() {},
@@ -53,7 +57,7 @@ void mock.module("electron", () => ({
   },
 }));
 
-const names = ["PELWAY_SERVER_URL", "ELECTRON_RENDERER_URL"] as const;
+const names = ["PELWAY_SERVER_URL", "ELECTRON_RENDERER_URL", "PELWAY_CLIENT_DEBUG"] as const;
 const saved = names.map((name) => [name, process.env[name]] as const);
 afterEach(() => {
   for (const [name, value] of saved) {
@@ -62,16 +66,20 @@ afterEach(() => {
   }
 });
 
+let starts = 0;
+
 /** 入口は読み込んだときに環境変数を読むので、起動ごとに別のモジュールとして読み直す。 */
 async function startMain(packaged: boolean): Promise<void> {
   registered.ipc.clear();
   registered.protocol.clear();
   registered.headers.length = 0;
   registered.loaded.length = 0;
+  registered.switches = new Map([["remote-debugging-port", "9222"]]);
   process.env["PELWAY_SERVER_URL"] = "http://127.0.0.1:9999";
   process.env["ELECTRON_RENDERER_URL"] = "http://localhost:5173";
+  process.env["PELWAY_CLIENT_DEBUG"] = "1";
   app.isPackaged = packaged;
-  const entry = `./index.ts?packaged=${packaged}`;
+  const entry = `./index.ts?packaged=${packaged}&start=${++starts}`;
   await import(entry);
   await Bun.sleep(0);
 }
@@ -103,4 +111,11 @@ test("開発版は開発サーバーの画面を読み、その応答に、IPC �
   expect(registered.ipc.get(SERVER_CONFIG_CHANNEL)!({ senderFrame: { url: "http://localhost:5173/" } })).toEqual({
     serverUrl: "http://127.0.0.1:9999",
   });
+});
+
+test("デバッグポートは開発版でだけ開き、配布版では起動引数で指定されても開かない", async () => {
+  await startMain(false);
+  expect(registered.switches.get("remote-debugging-port")).toBe("0");
+  await startMain(true);
+  expect(registered.switches.has("remote-debugging-port")).toBe(false);
 });
