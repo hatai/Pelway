@@ -337,7 +337,8 @@ fn find_row_write_violations(sql: &str) -> Vec<&'static str> {
                 "MERGE" if next_is("INTO") => violations.push("MERGE"),
                 "INSERT" if next_is("INTO") => {
                     let level = same_depth(rest);
-                    let from_query = level.iter().any(|t| t.is("SELECT") || t.is("TABLE"))
+                    let query_words = ["SELECT", "TABLE", "UNION", "EXCEPT", "INTERSECT"];
+                    let from_query = level.iter().any(|t| query_words.iter().any(|w| t.is(w)))
                         || !level.iter().any(|t| t.is("VALUES"));
                     if from_query {
                         violations.push("INSERT ... SELECT");
@@ -776,6 +777,14 @@ fn row_write_detector_catches_rewrites_and_allows_seed_rows_and_ddl() {
         (
             "CREATE UNLOGGED TABLE a (x) AS SELECT x FROM b;",
             "CREATE TABLE ... AS",
+        ),
+        (
+            "CREATE TABLE IF NOT EXISTS a AS SELECT x FROM b;",
+            "CREATE TABLE ... AS",
+        ),
+        (
+            "INSERT INTO a VALUES (1) UNION ALL (SELECT x FROM b);",
+            "INSERT ... SELECT",
         ),
         ("SELECT x INTO a FROM b;", "SELECT ... INTO"),
         (
