@@ -228,7 +228,9 @@ done
             .env("HOME", self.root.join("home"))
             .env("XDG_STATE_HOME", self.root.join("state"))
             // 通知用 fnox 設定の場所は試験ごとに決める（実行環境の値を拾わない）
-            .env_remove("PELWAY_NOTIFY_FNOX_CONFIG");
+            .env_remove("PELWAY_NOTIFY_FNOX_CONFIG")
+            .env_remove("PELWAY_AGENT_WATCH_SIGNAL")
+            .env_remove("PELWAY_AGENT_WATCH_OTLP_PORT");
         cmd
     }
 

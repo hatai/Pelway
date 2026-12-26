@@ -6,7 +6,7 @@ AI 開発チームの見張り役 `agent-watch`（`crates/pelway-agent-watch`）
 
 T3 が出す OpenTelemetry（OTel）の記録を、スレッドが変わった合図として使えるかを測る。定期取得が見つけた変化ごとに、対応する合図が届いていたかをログに出す。通知・受信箱・起こし・状態ファイルは、`shadow` でも `off` でも同じである。設計は [agent-watch-otel-signal.md](../superpowers/specs/agent-watch-otel-signal.md)、始め方・集計・戻し方は [dev-environment.md](../dev-environment.md) の「pitchfork について」。
 
-- 切り替え: `~/.config/pelway-agent-notify/agent-watch-signal` に `off` か `shadow` を書き、agent-watch を再起動する。ファイルが無ければ `off`。使えない値や読めないファイルでは受信口を開かず、`SIGNAL disabled reason=<理由>` を出す。
+- 切り替え: `~/.config/pelway-agent-notify/agent-watch-signal` に `off` か `shadow` を書き、agent-watch を再起動する。ファイルが無ければ `off`。環境変数 `PELWAY_AGENT_WATCH_SIGNAL` があればファイルより優先する（テスト用）。使えない値や読めないファイルでは受信口を開かず、`SIGNAL disabled reason=<理由>` を出す。
 - 受信口は自分の PC の中からの要求だけを受ける。開けなくても見張りは続ける。`--dry-run` では開かない。
 - 要求の本文と属性には作業場所などが含まれるため、保存せず、ログにも出さない。ログに出すスレッド ID は、定期取得で見つけたものである。
 - 認証は付けない。偽の合図で変わるのは比較の結果だけで、通知の中身は変わらないためである。同じ PC のプログラムが大量の要求を送れば、見張りのメモリを使わせることはできる。
@@ -18,7 +18,7 @@ T3 が出す OpenTelemetry（OTel）の記録を、スレッドが変わった�
 | `SIGNAL compare … excluded=<理由>` | 合図の有無を確かめられないため、比較から除いた |
 | `SIGNAL silent` / `SIGNAL active silent_secs=<秒>` | 受信が途切れた / 戻った。`silent_secs` は途切れる前の最後の要求から戻るまでの時間 |
 
-対応の条件、除く理由、待つ時間は `crates/pelway-agent-watch/src/compare.rs`、受け付ける要求は `src/otlp.rs`、合図とみなす記録の名前は `src/signal.rs` が決める。
+対応の条件、除く理由、待つ時間は `crates/pelway-agent-watch/src/compare.rs`、受け付ける要求は `crates/pelway-agent-watch/src/otlp.rs`、合図とみなす記録の名前は `crates/pelway-agent-watch/src/signal.rs` が決める。
 
 ## 状態ファイルと送信リトライ
 

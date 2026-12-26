@@ -627,9 +627,9 @@ container run --rm alpine echo hello   # hello 程度の smoke
        grep -o 'SIGNAL compare .*' | sed -E 's/thread=[^ ]+ //; s/ lead_secs=.*//' | sort | uniq -c
      ```
 
-     2 秒の余裕に頼って対応とみなした件数は、同じログを `grep -c 'ended_secs=-'` で数える。
+     `updatedAt` より前に終わった合図で対応とみなした件数は、同じログを `grep -c 'ended_secs=-'` で数える。合図の無かった変化は `grep 'matched=false'` で 1 件ずつ出し、スレッド ID から原因を調べる。
 
-  4. 途切れた後に戻った分の `silent_secs` を合計する（秒）。次の 2 つはコマンドでは扱えないので、手で直す。最後の行が `SIGNAL silent` なら今も途切れているので、その分を足す。T3 を止めていた時間は `silent_secs` に入るので、合計と割合の分母の両方から引く。
+  4. 途切れた後に戻った分の `silent_secs` を合計する（秒）。次の 2 つはコマンドでは扱えないので、手で直す。最後の行が `SIGNAL silent` なら今も途切れているので、その分を足す。T3 を止めていた時間は `silent_secs` に入るので、手元の記録をもとに引く。割合は、この合計を、T3 と agent-watch の両方が動いていた秒数で割って出す。
 
      ```bash
      pitchfork logs agent-watch --raw --no-pager --since "$(date -d '3 days ago' '+%Y-%m-%d %H:%M:%S')" |
