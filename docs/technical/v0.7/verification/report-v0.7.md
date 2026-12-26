@@ -95,3 +95,13 @@ verify.py を再実行し static_pass=true。原本と凍結ZIPはこの環境�
 ADR 0001・0003・0008・0012、技術文書 §4・§9.9、01・05・10 と、`scripts/egress-host-default-deny` の今の検査を目視で照合した。verify.py を再実行し static_pass=true。原本と凍結ZIPはこの環境に無いため not-run。追記は文書のみで、controller の実装、提供元の選定、実外部I/Oの許可を意味しない。
 
 レビューの指摘への対応: controller が sandbox 側の network に接続する条件と着信の拒否を明記し、「隔離と秘密」の volume の文を、controller が要求の識別子から作る形にそろえた。verify.py を再実行し static_pass=true。
+
+## 能力定義の宣言項目の追記（2026-12-26 JST、Issue #487）
+
+11へ ch11-capability-declaration（能力定義の宣言項目）と ch11-revocation-scope（取り消しの効き方とrevoke）を新設し、08へ未決 U12（宣言の置き場所）を加えた。節対応へ2節を登録し、対応は180行から182行へ、現行見出しは150から152へ増えた。current-sections.json の08・11の行番号は現在の位置へ直した。
+
+03・10の本文と ADR 0004・0017 を目視で照合し、次のとおり合わせた。(1) `revoke` によるPelway側の停止は、宣言が欠けていても行う。(2) 提供元の失効がその人の許可全体に及び、同じ許可を使うほかの接続があるときは、提供元へ失効を求めない。03の資格情報の消去と「未対応」の表示の条件にも同じ扱いを書いた。(3) tokenをagentへ渡すSwitchの方式は採らず、ADR 0017の実行方法に従う。
+
+verify.py を再実行し static_pass=true。原本と凍結ZIPはこの環境に無いため not-run。追記は文書のみで、宣言ファイルの読み込み、Adapterの実装、実外部I/Oの許可を意味しない。
+
+レビューの指摘への対応: 失効の範囲を確かめられないときに「許可全体」と宣言する規則をやめ、宣言に無いものとして扱い、連携を有効にしないと改めた。verify.py を再実行し static_pass=true。

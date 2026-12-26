@@ -21,6 +21,9 @@ use tracing_subscriber::fmt::MakeWriter;
 ///
 /// [`tracing_subscriber::fmt`] だけを重ねる。`EnvFilter`（`RUST_LOG` などの自動設定）も
 /// OpenTelemetry 系の layer も持たない。レベルは INFO 固定。
+///
+/// 書けなかったことは知らせない。`tracing_subscriber` は標準エラーへ知らせるので、
+/// 標準エラーの読み手がいないと、ログを出したスレッドが panic する。
 fn local_subscriber<W>(writer: W) -> impl Subscriber + Send + Sync + 'static
 where
     W: for<'a> MakeWriter<'a> + Send + Sync + 'static,
@@ -28,6 +31,7 @@ where
     tracing_subscriber::fmt()
         .with_max_level(tracing::Level::INFO)
         .with_writer(writer)
+        .log_internal_errors(false)
         .finish()
 }
 
@@ -177,6 +181,29 @@ version = "0.0.0"
         // このテスト自身か別のテストかにかかわらず、2 回目は必ず失敗する）。
         let _ = init_local_tracing();
         assert!(!init_local_tracing());
+    }
+
+    /// 標準エラーの読み手がいないプロセスで動かす。このテスト自身を子として起動する。
+    #[test]
+    fn unwritable_stderr_does_not_panic() {
+        const CHILD: &str = "PELWAY_TEST_UNWRITABLE_STDERR";
+        if std::env::var_os(CHILD).is_some() {
+            tracing::subscriber::with_default(local_subscriber(io::stderr), || {
+                tracing::info!("probe");
+            });
+            return;
+        }
+        let (reader, stderr) = io::pipe().expect("pipe");
+        drop(reader);
+        let name = "trace::tests::unwritable_stderr_does_not_panic";
+        let status = std::process::Command::new(std::env::current_exe().expect("exe"))
+            .args(["--exact", name, "--nocapture"])
+            .env(CHILD, "1")
+            .stdout(std::process::Stdio::null())
+            .stderr(stderr)
+            .status()
+            .expect("子を起動できる");
+        assert!(status.success(), "{status}");
     }
 
     #[test]

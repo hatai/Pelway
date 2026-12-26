@@ -64,6 +64,17 @@ impl CardPersistence for Fake {
 
     fn save(&self, card: &ApprovalCard) -> Result<(), PersistError> {
         let mut state = self.0.lock().unwrap();
+        let ids = |c: &ApprovalCard| -> Vec<_> {
+            c.send_attempts
+                .iter()
+                .map(|a| a.operation_id.clone())
+                .collect()
+        };
+        if let Some(saved) = state.0.get(card.card_id.as_str())
+            && !ids(saved).iter().all(|id| ids(card).contains(id))
+        {
+            return Err(PersistError("unknown send".to_owned()));
+        }
         if state.1 != Fault::Lost {
             state.0.insert(card.card_id.as_str().into(), card.clone());
         }
@@ -315,9 +326,12 @@ fn start_is_refused_unless_it_is_saved() {
         );
         assert_eq!(card(&ledger), &before, "予約を取り消す");
 
-        // そのまま動き続ければ、同じキーで承認し直せて、記録は 1 件になる。
+        // 書けていなければ、同じキーで承認し直せる。書けていれば、起動し直すまで断られる。
+        // どちらも記録は 1 件になる。
         fake.fail_with(Fault::None);
-        let _started = start(&mut ledger, &req).expect("開始できる");
+        let ticket = reserve(&mut ledger, &req);
+        let retried = ledger.start_send(ticket, "op-2".into(), 100);
+        assert_eq!(retried.is_ok(), fault == Fault::Lost, "{fault:?}");
         assert_eq!(fake.saved().send_attempts.len(), 1);
     }
 

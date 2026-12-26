@@ -1,6 +1,8 @@
 //! 承認したメールの本物の送信（#1438）の結合テスト。送り先はループバックの模擬サーバー
 //! だけで、外部のネットワークに出ない。
 
+#[path = "../../pelway-db/tests/common/mod.rs"]
+mod common;
 mod mail_mock;
 
 use std::collections::BTreeMap;
@@ -15,8 +17,11 @@ use pelway_contract::approval::{ApprovalCard, Decider, approve_path, card_path, 
 use pelway_contract::ids::{CardId, WorkspaceId};
 use pelway_contract::ledger::{ApprovalLedger, CardPersistence, NewCard};
 use pelway_contract::snapshot::ActionPayload;
-use pelway_contract::store::{DataStore, PersistError};
+use pelway_contract::store::{
+    ChatPersistence, DataStore, PersistError, SavedChat, StoredWorkspace,
+};
 use pelway_contract::task::{ActionKind, TaskState};
+use pelway_db::chat::ChatDb;
 use pelway_http::mail::{
     ACCOUNT_ENV, ALLOWED_ENV, DATABASE_URL_ENV, ENABLED_ENV, FROM_ENV, LOOPBACK_ENV, Mailer,
     TOKEN_ENV,
@@ -417,6 +422,57 @@ fn an_unknown_outcome_is_never_sent_again_even_after_a_restart() {
         (409, &json!("not_awaiting_approval"))
     );
     assert_eq!(mock.requests().len(), 1);
+}
+
+/// サーバーの lock が切れてから気付くまでの間、同じデータベースに 2 つのサーバーが付く。
+#[test]
+fn two_servers_on_one_database_send_a_card_once() {
+    let rt = tokio::runtime::Runtime::new().expect("runtime");
+    let Some(db) = rt.block_on(common::TestDb::new()) else {
+        eprintln!("skip: PELWAY_DATABASE_URL が未設定（PostgreSQL が必要）");
+        return;
+    };
+    let cards = ChatDb::connect(&db.url()).expect("connect");
+    let workspace = StoredWorkspace {
+        workspace_id: WS.into(),
+        created_at: 1,
+    };
+    let chat = SavedChat {
+        workspace,
+        channels: vec![],
+        messages: vec![],
+    };
+    ChatPersistence::save(&cards, &chat).expect("workspace");
+    let open = || {
+        let mut ledger = ApprovalLedger::new();
+        ledger
+            .attach_persistence(Box::new(cards.clone()), &[WS.into()])
+            .expect("attach");
+        Arc::new(Mutex::new(ledger))
+    };
+    let first = open();
+    first
+        .lock()
+        .expect("ledger")
+        .create_card(new_card(CARD, payload(TO), None))
+        .expect("new card");
+    let second = open();
+
+    let mock = MailMock::start(Reply::Accept);
+    let send = |ledger: &SharedLedger| {
+        let addr = serve(ledger, Some(mailer(&mock, &[TO])));
+        post_approve(addr, &approval(ledger, "1"))
+    };
+    let (status, outcome) = send(&first);
+    assert_eq!(status, 200, "{outcome}");
+    let (status, error) = send(&second);
+    assert_eq!((status, &error["code"]), (500, &json!("internal")));
+    assert_eq!(mock.requests().len(), 1);
+    let saved = CardPersistence::load(&cards, &WS.into()).expect("load");
+    assert_eq!(saved, [card(&first)], "1 つ目の送信の記録が残る");
+
+    drop((first, second, cards));
+    rt.block_on(db.dispose());
 }
 
 #[test]
