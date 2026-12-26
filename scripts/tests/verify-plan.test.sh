@@ -179,7 +179,7 @@ json_out="$("$BUN_BIN" "$PLANNER" --root "$REPO" --run --json --file "$p_doc" 2>
 TGT="$ROOT/mise-verify-targeted"
 mkdir -p "$TGT/scripts" "$TGT/docs/worklogs"
 cp "$PLANNER" "$TGT/scripts/verify-plan.ts"
-printf '/.hk-ran\n/.lint-ran\n' >"$TGT/.gitignore"
+printf '/.hk-ran\n/.lint-ran\n/.links-ran\n/.media-ran\n' >"$TGT/.gitignore"
 cat >"$TGT/mise.toml" <<'EOS'
 [tasks.verify-lint]
 run = "touch .lint-ran"
@@ -190,9 +190,9 @@ run = "true"
 [tasks.hk-check]
 run = "touch .hk-ran"
 [tasks.doc-links-check]
-run = "true"
+run = "touch .links-ran"
 [tasks.media-dirs-check]
-run = "true"
+run = "touch .media-ran"
 EOS
 sed -n '/^\[tasks\.verify\]/,/^\[tasks\.verify-lint\]/p' "$REPO/mise.toml" | sed '$d' >>"$TGT/mise.toml"
 git -C "$TGT" init -q -b main
@@ -206,7 +206,7 @@ printf 'note\n' >"$TGT/docs/worklogs/note.md"
 [[ "$rc" == 0 && ! -e "$TGT/.hk-ran" && ! -e "$TGT/.lint-ran" ]] && grep -q '^mode: targeted' "$ROOT/tgt-dry.out" ||
   fail "targeted_dry_run: rc=$rc out=$(cat "$ROOT/tgt-dry.out")"
 (cd "$TGT" && PATH="$BUN_LINK_DIR:$PATH" MISE_TRUSTED_CONFIG_PATHS="$TGT/mise.toml" mise run verify >"$ROOT/tgt-run.out" 2>&1); rc=$?
-[[ "$rc" == 0 && -f "$TGT/.hk-ran" && ! -e "$TGT/.lint-ran" ]] ||
+[[ "$rc" == 0 && -f "$TGT/.hk-ran" && -f "$TGT/.links-ran" && -f "$TGT/.media-ran" && ! -e "$TGT/.lint-ran" ]] ||
   fail "targeted_run: rc=$rc hk=$(test -e "$TGT/.hk-ran" && echo y || echo n) lint=$(test -e "$TGT/.lint-ran" && echo y || echo n) out=$(cat "$ROOT/tgt-run.out")"
 grep -q 'doc-claims' "$ROOT/tgt-run.out" && fail "doc_claims_note_without_claims: $(cat "$ROOT/tgt-run.out")"
 cp "$REPO/scripts/doc-claims" "$TGT/scripts/doc-claims"

@@ -19,7 +19,7 @@ const ALLOWED_DIRS: { dir: string; purpose: string }[] = [
   { dir: "docs/technical/v0.7/sources/", purpose: "凍結した原本の写し" },
   { dir: ".agents/skills/mutation-testing/assets/", purpose: "外部のスキルに同梱の画像" },
 ];
-const MEDIA = /\.(png|apng|jpe?g|gif|webp|avif|heic|heif|bmp|tiff?|ico|icns|svg|mp4|m4v|mov|webm|mkv|avi)$/i;
+const MEDIA = /\.(png|apng|jpe?g|jfif|gif|webp|avif|jxl|heic|heif|bmp|tiff?|ico|icns|svgz?|mp4|m4v|mov|webm|mkv|avi|wmv|asf|flv|f4v|mpe?g|m2ts|ogv|3gp|3g2)$/i;
 
 const root = process.argv[2] ?? ".";
 const ls = spawnSync("git", ["-C", root, "ls-files", "-z", "--cached", "--others", "--exclude-standard"], { maxBuffer: 64 * 1024 * 1024 });

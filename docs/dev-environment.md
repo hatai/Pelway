@@ -66,7 +66,7 @@ mise run env-check
 - `mise run verify -- --all`（別名 `mise run verify:all`）は差分に関係なく 3 グループ全体を実行する。`mise run verify -- --dry-run`（別名 `mise run verify:plan`）は実行する検査内容だけを表示する。`--base <ref>` で比較元、`--jobs <n>` で `script-test` の並列数を上書きできる。
 - `scripts/script-test.sh` は `--jobs <n>`（または `PELWAY_SCRIPT_TEST_JOBS`）によるローカル並列実行と、`--only <path>` / `--only-from <file>` による対象絞り込みに対応する（収集対象外が 1 件でもあれば終了コード 2 で止まる）。並列のときは最後に所要時間の長いテストを 5 件まで出す。既定の `--jobs` は `1`（直列）で、`scripts/verify-plan.ts --run` は既定で CPU 数（最大 4）を渡す。
 - `scripts/script-test.sh` を root で実行すると（クラウドの作業環境など）、テストは uid 1000 に見えるユーザー名前空間の中で走る。root は書き込み不可のファイルにも書けるので、「書けないとき」を確かめるテストが root のままでは失敗する。テストを 1 件だけ走らせるときも `mise exec -- bash scripts/script-test.sh --only <path>` を使う。
-- 文書のリンクの検査（`mise run doc-links-check`）で、直せない切れたリンクを例外にするときは、`scripts/doc-links-check.ts` の `SKIPPED_SOURCES` に理由と一緒に足す。
+- 文書のリンクの検査（`mise run doc-links-check`）で、直せない切れたリンクを例外にするときは、`scripts/doc-links-check.ts` の `KNOWN_BROKEN` に、リンク元とリンク先の組で理由と一緒に足す。
 - 画像と動画の置き場所は `scripts/media-dirs-check.ts` の `ALLOWED_DIRS` で決め、`mise run media-dirs-check` が外に置いたものを見つける。PR に見せるだけの画像はコミットせず、`docs/agents/pr-image-attachments.md` の手順で添付する。
 - 修正の適用は `mise exec -- hk fix`（ワークツリー上で実行し、ステージはしない）。
 - `mise run test:db` は、`mise run verify` で飛ばされる DB の試験を、使い捨ての PostgreSQL を立てて実行する。PostgreSQL のサーバー（`initdb`・`pg_ctl`）が要る。使い方と探す場所は `scripts/test-db` の先頭にある。

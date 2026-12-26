@@ -63,6 +63,10 @@ links bad_line_of_longer_target 1 "docs/page.md:3: ../target.md:" $'[a](../targe
 links bad_reference 1 "none.md" $'[a][r]\n\n[r]: none.md'
 links bad_image 1 "none.png" '![a](none.png)'
 links bad_html 1 "none.png" '<p><img src="none.png"></p>'
+links bad_html_unquoted 1 "none.md" '<a href=none.md>x</a>'
+links ok_html_unquoted 0 "" $'<a name=sec></a> [a](#sec) <a href=target.md>x</a>'
+links bad_html_after_gt 1 "none.md" '<a title="a > b" href="none.md">x</a>'
+links bad_between_rules 1 "docs/page.md:3: none.md" $'---\n\n[a](none.md)\n\n---'
 links bad_table 1 "none.md" $'| a |\n|---|\n| [x](none.md) |'
 links bad_anchor 1 "#none" '[a](target.md#none)'
 links bad_same_page_anchor 1 "#none" '[a](#none)'
@@ -81,20 +85,24 @@ git -C "$REPO" add -A
 rm "$REPO/src/a.rs"
 links bad_deleted_file 1 "src/a.rs" '[a](../src/a.rs)'
 
-# 例外の対象に切れたリンクがあれば通し、無くなったら例外を外すよう失敗する。
+# 例外はリンク元とリンク先の組だけに効く。切れが無くなったら例外を外すよう失敗する。
 reset_repo
-mkdir -p "$REPO/.agents/skills/podman"
-printf '[a](none.md)\n' >"$REPO/.agents/skills/podman/SKILL.md"
+skill="$REPO/.agents/skills/podman/SKILL.md"
+known='[a](../docker-management/) [b](../../orchestration/kubernetes-ops/) [c](../../../security/hardening/container-hardening/)'
+mkdir -p "$(dirname "$skill")"
+printf '%s\n' "$known" >"$skill"
 links ok_exception 0 "" 'x'
-printf 'x\n' >"$REPO/.agents/skills/podman/SKILL.md"
-links bad_unused_exception 1 ".agents/skills/podman/" 'x'
+printf '%s [d](none.md)\n' "$known" >"$skill"
+links bad_other_link_in_exception 1 "SKILL.md:1: none.md" 'x'
+printf 'x\n' >"$skill"
+links bad_unused_exception 1 "KNOWN_BROKEN" 'x'
 
 reset_repo
 mkdir -p "$REPO/assets/logo"
 printf 'x' >"$REPO/assets/logo/a.png"
 run media-dirs-check.ts
 [[ "$RC" == 0 ]] || failures+=("media_allowed: exit $RC, want 0: $OUT")
-for f in docs/shot.png docs/sub/Shot.PNG src/demo.mp4 top.svg assets.gif; do
+for f in docs/shot.png docs/sub/Shot.PNG src/demo.mp4 docs/demo.wmv docs/demo.mpeg docs/demo.mpg top.svg assets.gif; do
   printf 'x' >"$REPO/$f"
   run media-dirs-check.ts
   [[ "$RC" == 1 && "$OUT" == *"$f: "* ]] || failures+=("media_outside $f: exit $RC: $OUT")

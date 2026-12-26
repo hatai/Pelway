@@ -12,11 +12,72 @@ import { spawnSync } from "node:child_process";
 import { lstatSync, readFileSync } from "node:fs";
 import { dirname, join, normalize } from "node:path/posix";
 
-/** 切れたリンクを許す Markdown。直せない理由があるものだけを、理由と一緒に置く。 */
-const SKIPPED_SOURCES: { prefix: string; reason: string }[] = [
-  { prefix: ".agents/skills/podman/", reason: "外部のスキル。中身を skills-lock.json のハッシュで固定していて、元のリポジトリの隣のスキルを指すリンクを直せない" },
-  { prefix: "docs/technical/v0.7/consultations/draft-snapshot.md", reason: "凍結した写し。写す前の置き場所を基準にしたリンクを、当時の内容のまま残す" },
-  { prefix: "docs/technical/v0.7/sources/", reason: "凍結した原本の写し。写していない文書へのリンクを、当時の内容のまま残す" },
+/** 切れたままにするリンク。直せない理由があるものだけを、リンク元とリンク先の組で置く。 */
+const KNOWN_BROKEN: { source: string; targets: string[]; reason: string }[] = [
+  {
+    source: ".agents/skills/podman/SKILL.md",
+    reason: "外部のスキル。skills-lock.json のハッシュで固定していて直せない",
+    targets: [
+      "../../../security/hardening/container-hardening/",
+      "../../orchestration/kubernetes-ops/",
+      "../docker-management/",
+    ],
+  },
+  {
+    source: "docs/technical/v0.7/consultations/draft-snapshot.md",
+    reason: "凍結した写し。写す前の置き場所を基準にしたリンクを残す",
+    targets: [
+      "03-ai-bot-runtime.md",
+      "07-performance-plan.md",
+      "08-decisions-open.md",
+      "08-decisions-open.md#u01",
+      "08-decisions-open.md#u06",
+      "09-sources.md",
+      "11-integrations.md",
+      "12-communication-secrecy.md",
+      "13-operational-defaults.md",
+    ],
+  },
+  {
+    source: "docs/technical/v0.7/sources/addenda/2026-11-09-best-effort-cancel/proposal-v0.1.md",
+    reason: "凍結した原本の写し。写していない文書へのリンクを残す",
+    targets: [
+      "../../reviews/v0.6-snapshot/pelway-technical-docs/08-decisions-open.md",
+      "../../reviews/v0.6-snapshot/pelway-technical-docs/11-integrations.md",
+    ],
+  },
+  {
+    source: "docs/technical/v0.7/sources/addenda/2026-11-09-best-effort-cancel/proposal-v0.2.md",
+    reason: "凍結した原本の写し。写していない文書へのリンクを残す",
+    targets: [
+      "../../reviews/technical-s1-policy-addendum-draft.md",
+      "../../reviews/v0.6-snapshot/pelway-technical-docs/08-decisions-open.md",
+      "../../reviews/v0.6-snapshot/pelway-technical-docs/11-integrations.md",
+    ],
+  },
+  {
+    source: "docs/technical/v0.7/sources/addenda/2026-11-09-secrecy/operational-defaults-disposition-v0.1.md",
+    reason: "凍結した原本の写し。写していない文書へのリンクを残す",
+    targets: [
+      "../../reviews/technical-operational-defaults-input-2026-11-09.md",
+    ],
+  },
+  {
+    source: "docs/technical/v0.7/sources/addenda/2026-11-09-secrecy/secrecy-addendum-v0.1.md",
+    reason: "凍結した原本の写し。写していない文書へのリンクを残す",
+    targets: [
+      "../../delivery-v0.6/README.md",
+      "../../delivery-v0.6/final-confirmation.md",
+    ],
+  },
+  {
+    source: "docs/technical/v0.7/sources/addenda/2026-11-09-secrecy/secrecy-addendum-v0.2.md",
+    reason: "凍結した原本の写し。写していない文書へのリンクを残す",
+    targets: [
+      "../../delivery-v0.6/README.md",
+      "../../delivery-v0.6/final-confirmation.md",
+    ],
+  },
 ];
 
 type Link = { target: string; line: number };
@@ -34,21 +95,31 @@ const decode = (s: string) => {
 const slug = (heading: string) =>
   heading.trim().toLowerCase().replace(/[^\p{L}\p{M}\p{N}\p{Pc}\- ]/gu, "").replaceAll(" ", "-");
 
-/** YAML の front matter を、行番号を変えずに空行へ置き換える。残すと見出しとして読まれる。 */
-const blankFrontMatter = (src: string) =>
-  src.replace(/^---\r?\n[\s\S]*?\n---[ \t]*(?=\r?\n|$)/, (m) => m.replace(/[^\n]/g, ""));
+/**
+ * YAML の front matter を、行番号を変えずに空行へ置き換える。残すと見出しとして読まれる。
+ * 水平線に挟まれただけの本文を消さないよう、YAML の対応表として読めるものだけを除く。
+ */
+function blankFrontMatter(src: string): string {
+  const m = /^---[ \t]*\r?\n([\s\S]*?)\n---[ \t]*(?=\r?\n|$)/.exec(src);
+  if (!m) return src;
+  try {
+    const data = Bun.YAML.parse(m[1]);
+    if (typeof data !== "object" || data === null || Array.isArray(data)) return src;
+  } catch { return src; }
+  return m[0].replace(/[^\n]/g, "") + src.slice(m[0].length);
+}
 
 function parse(source: string): Doc {
   const text = blankFrontMatter(source);
   const targets: string[] = [], anchors = new Set<string>(), seen = new Map<string, number>();
   // 行の途中の HTML のタグは、ただの文字と同じ text で届く。印を付けておき、コードの中のものは印を消して除く。
-  const mark = "\uE000";
-  const markedTag = new RegExp(`${mark}(<[^>]*>)`, "g");
-  const plain = (s: string) => s.replaceAll(mark, "");
+  const [open, close] = ["\uE000", "\uE001"];
+  const markedTag = new RegExp(`${open}([^${close}]*)${close}`, "g");
+  const plain = (s: string) => s.replaceAll(open, "").replaceAll(close, "");
   const fromHtml = (html: string) => {
-    for (const m of html.replace(/<!--[\s\S]*?(?:-->|$)/g, "").matchAll(/<[a-z][^>]*>/gi)) {
-      for (const [, name, dq, sq] of m[0].matchAll(/\s(id|name|href|src)\s*=\s*(?:"([^"]*)"|'([^']*)')/gi)) {
-        const value = dq ?? sq ?? "";
+    for (const m of html.replace(/<!--[\s\S]*?(?:-->|$)/g, "").matchAll(/<[a-z](?:"[^"]*"|'[^']*'|[^'">])*>/gi)) {
+      for (const [, name, dq, sq, bare] of m[0].matchAll(/\s(id|name|href|src)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))/gi)) {
+        const value = dq ?? sq ?? bare ?? "";
         if (/^(id|name)$/i.test(name)) anchors.add(value);
         else targets.push(value);
       }
@@ -56,7 +127,7 @@ function parse(source: string): Doc {
     return "";
   };
   const rendered = Bun.markdown.render(text, {
-    text: (s) => (/^<[/a-z!][\s\S]*>$/i.test(s) ? mark + s : s),
+    text: (s) => (/^<[/a-z!][\s\S]*>$/i.test(s) ? open + s + close : s),
     codespan: plain,
     code: () => "",
     link: (children, { href }) => { targets.push(href); return children; },
@@ -120,13 +191,13 @@ function broken(source: string, target: string): string | null {
 const sources = [...files].filter((p) => p.endsWith(".md") && stat(p)?.isFile()).sort();
 if (!sources.length) die("Markdown が 1 件も見つかりません");
 let total = 0, bad = 0;
-const usedSkips = new Set<string>();
+const known = new Map(KNOWN_BROKEN.map((k) => [k.source, new Set(k.targets)]));
+const stillBroken = new Set<string>();
 for (const source of sources) {
-  const skip = SKIPPED_SOURCES.find((s) => source.startsWith(s.prefix));
   for (const { target, line } of load(source).links) {
     total++;
     const reason = broken(source, target);
-    if (reason && skip) usedSkips.add(skip.prefix);
+    if (reason && known.get(source)?.has(target)) stillBroken.add(`${source} ${target}`);
     else if (reason) { bad++; console.error(`${source}:${line || "?"}: ${target}: ${reason}`); }
   }
 }
@@ -134,10 +205,11 @@ if (bad) {
   console.error(`doc-links-check: ${bad} 件のリンクが切れています。リンクを直してください`);
   process.exit(1);
 }
-// 要らなくなった例外を残すと、後で切れたリンクを見逃す。対象のファイルがあるときだけ確かめる。
-const unused = SKIPPED_SOURCES.filter((s) => !usedSkips.has(s.prefix) && sources.some((p) => p.startsWith(s.prefix)));
+// 要らなくなった例外を残すと、後で切れたリンクを見逃す。リンク元のファイルがあるときだけ確かめる。
+const unused = KNOWN_BROKEN.filter((k) => files.has(k.source))
+  .flatMap((k) => k.targets.map((t) => `${k.source} ${t}`)).filter((k) => !stillBroken.has(k));
 if (unused.length) {
-  for (const s of unused) console.error(`doc-links-check: 例外 ${s.prefix} に切れたリンクがありません。SKIPPED_SOURCES から外してください`);
+  for (const k of unused) console.error(`doc-links-check: 例外のリンクは切れていません。KNOWN_BROKEN から外してください: ${k}`);
   process.exit(1);
 }
-console.log(`doc-links-check: ${sources.length} 件の Markdown のリンク ${total} 件に切れはありません`);
+console.log(`doc-links-check: ${sources.length} 件の Markdown のリンク ${total} 件に、新しい切れはありません（例外 ${stillBroken.size} 組）`);
