@@ -41,7 +41,9 @@ use crate::ids::{
 use crate::member::{ChannelMember, MemberKind};
 use crate::message::Channel;
 
+mod message_log;
 mod persist;
+use message_log::MessageLog;
 pub use persist::{ChatPersistence, PersistError, SavedChat};
 
 /// サーバーが付けた時刻（UNIX エポックからのミリ秒）。ログの `ts_ms` と同じ単位。
@@ -624,28 +626,16 @@ fn validate_scope(column: &'static str, value: &str) -> Result<(), StoreError> {
 /// なければその `@` はメンションではない。
 fn mention_tokens(body: &str) -> Vec<&str> {
     let mut tokens = Vec::new();
-    let mut i = 0;
-    while i < body.len() {
-        let Some(c) = body[i..].chars().next() else {
-            break;
-        };
-        if c != '@' {
-            i += c.len_utf8();
-            continue;
+    let mut rest = body;
+    while let Some(at) = rest.find('@') {
+        rest = &rest[at + 1..];
+        let end = rest
+            .find(|c: char| !(c.is_alphanumeric() || c == '-' || c == '_'))
+            .unwrap_or(rest.len());
+        if end > 0 {
+            tokens.push(&rest[..end]);
         }
-        let start = i + c.len_utf8();
-        let mut end = start;
-        while let Some(t) = body[end..].chars().next() {
-            if t.is_alphanumeric() || t == '-' || t == '_' {
-                end += t.len_utf8();
-            } else {
-                break;
-            }
-        }
-        if end > start {
-            tokens.push(&body[start..end]);
-        }
-        i = end;
+        rest = &rest[end..];
     }
     tokens
 }
@@ -656,7 +646,7 @@ fn mention_tokens(body: &str) -> Vec<&str> {
 pub struct DataStore {
     workspaces: Vec<StoredWorkspace>,
     channels: Vec<Channel>,
-    messages: Vec<StoredMessage>,
+    messages: MessageLog,
     explicit_memories: Vec<ExplicitMemory>,
     basis_records: Vec<BasisRecord>,
     use_policies: Vec<UsePolicy>,
@@ -855,10 +845,20 @@ impl DataStore {
     /// channel のメッセージ一覧（保存順 = seq の昇順。`seq` はチャンネル内の発言順）。
     #[must_use]
     pub fn channel_messages(&self, channel_id: &ChannelId) -> Vec<&StoredMessage> {
-        self.messages
-            .iter()
-            .filter(|m| &m.channel_id == channel_id)
-            .collect()
+        self.messages.in_channel(channel_id, |_| true).collect()
+    }
+
+    /// channel のメッセージのうち、`after_seq` より後で `before_seq` より前のもの
+    /// （どちらも省ける。保存順 = seq の昇順）。
+    pub fn channel_messages_between(
+        &self,
+        channel_id: &ChannelId,
+        after_seq: Option<u64>,
+        before_seq: Option<u64>,
+    ) -> impl Iterator<Item = &StoredMessage> {
+        self.messages.in_channel(channel_id, move |seq| {
+            after_seq.is_none_or(|a| seq > a) && before_seq.is_none_or(|b| seq < b)
+        })
     }
 
     /// メッセージを 1 件保存する。ID・seq・時刻はサーバー付け。
@@ -877,12 +877,9 @@ impl DataStore {
         let number = self.next_message + 1;
         let seq = self
             .messages
-            .iter()
-            .filter(|m| m.workspace_id == input.workspace_id && m.channel_id == input.channel_id)
-            .map(|m| m.seq)
-            .max()
-            .unwrap_or(0)
-            + 1;
+            .in_channel(&input.channel_id, |_| true)
+            .rfind(|m| m.workspace_id == input.workspace_id)
+            .map_or(1, |last| last.seq + 1);
         let message = StoredMessage {
             message_id: MessageId(format!("msg-{number:08}")),
             workspace_id: input.workspace_id,
@@ -920,11 +917,9 @@ impl DataStore {
     ) -> Result<StoredMessage, StoreError> {
         self.reload_after_failure()?;
         if let Some(client_msg_id) = &input.client_msg_id
-            && let Some(existing) = self.messages.iter().find(|m| {
-                m.workspace_id == input.workspace_id
-                    && m.author_id == input.author_id
-                    && m.client_msg_id.as_ref() == Some(client_msg_id)
-            })
+            && let Some(existing) =
+                self.messages
+                    .sent_as(&input.workspace_id, &input.author_id, client_msg_id)
         {
             let same_request = existing.channel_id == input.channel_id
                 && existing.member_kind == input.member_kind
