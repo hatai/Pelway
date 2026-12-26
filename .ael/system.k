@@ -19,11 +19,12 @@ ael.Component("outside_demo") {
 ael.Component("runner") {
     title = "pelway-runner"
     statement = "メンションから仕事を起こし、LLM への到達を受け持つ。"
+    description = "本体が runner_demo の台本を直接参照しているので、デモ実装への依存はここでは禁じていない。"
 }
 
 ael.Component("runner_demo") {
     title = "pelway_runner::demo"
-    statement = "デモの入口だけが使う、台本と LLM の設定を持つ。"
+    statement = "デモの台本と LLM の設定を持つ。"
 }
 
 ael.Component("demo_server") {

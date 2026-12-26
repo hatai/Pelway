@@ -605,10 +605,11 @@ fi
 
 ## 境界の検査（AEL）
 
-`mise run ael-check` が、`.ael/system.k` に書いた境界に反する import を落とす。Cargo は `src/` と `tests/` の依存の区別までは守るが、依存を `[dependencies]` へ移す変更と、crate の中の 1 つのモジュールへの依存は止めない。その分を AEL で守る。境界ごとの理由は `.ael/system.k` の `reason` に、違反を落とすことの確認は `scripts/tests/ael-boundaries.test.sh` にある。
+`mise run ael-check` は 2 つを検査する。AEL が `.ael/system.k` に書いた境界に反する import を落とし、`scripts/crate-deps-check.ts` が、開発用に留める crate を `[dependencies]` へ移す変更を落とす。AEL はソースだけを見て `Cargo.toml` の依存の区分を見ないので、両方が要る。境界ごとの理由は `.ael/system.k` の `reason` に、違反を落とすことの確認は `scripts/tests/ael-boundaries.test.sh` にある。
 
 - crate を足す・消すとき、`pelway-http` の `src/bin/` か `pelway-runner` の `src/` にファイルを足すときは、`.ael/system.k` の所有の宣言も直す。直さないと検査が落ちる。
-- 検査するのは Rust のソースに書かれた import とパスだけで、マクロが作る参照や、実行時に渡される依存は見えない。
+- `pelway-runner` の本体から `pelway_runner::demo` への参照は禁じていない。本体が台本を直接参照しているためである。
+- AEL が検査するのは Rust のソースに書かれた import とパスだけで、マクロが作る参照や、実行時に渡される依存は見えない。
 
 **仕様の変更の承認**: `.ael/` の変更は architect の承認を得てから行う。architect は `AGENTS.md` の「Daily decisions」の日常の判断者で、禁止を外す・弱める変更や検査の対象から外す変更がセキュリティの境界に当たるときは、`AGENTS.md` の「Reserved for hatai」のとおり hatai である。承認は、仕様をどう変えるかを書いた Issue に architect が付けた `ready-for-agent` か、architect が書いた未編集のコメントで示す。実装担当はその URL を PR 本文に書き、レビュー担当は `.ael/` の差分が承認の範囲に収まることを確かめる。`ael check` は、コミットしていない `.ael/` の変更を終了コード 3 で落とす。承認を得た変更に限り、`PELWAY_AEL_SPEC_APPROVED=1 mise run verify` で通す。承認が無いのに違反を消すために `.ael/` を直したり、この変数を付けたりしない。コミットした後の変更は CI の `ael` ジョブでは落ちないので、承認の有無はレビューで確かめる。
 

@@ -55,6 +55,35 @@ violate http-demo-module crates/pelway-http/src/lib.rs 'use pelway_runner::demo;
 violate http-demo-path crates/pelway-http/src/lib.rs 'fn leak(g: pelway_runner::demo::ScriptGateway) {}' "(component.runner_demo)"
 violate other-crate-demo crates/dev-smoke/src/lib.rs 'use pelway_runner::demo::ScriptGateway;' "(component.runner_demo)"
 
+# 境界 1・2: import が無くても、開発用の依存を通常の依存へ移す変更を落とす。
+cp "$ROOT/Cargo.toml" "$ROOT/Cargo.lock" "$repo/"
+if command -v bun >/dev/null 2>&1; then BUN=(bun); else BUN=(mise -C "$ROOT" exec -- bun); fi
+deps_check() { # deps_check <名前> <期待する終了コード> <出力にあるべき文字列>
+  local out rc
+  out="$("${BUN[@]}" "$ROOT/scripts/crate-deps-check.ts" "$repo" 2>&1)"; rc=$?
+  [[ "$rc" == "$2" && "$out" == *"$3"* ]] || fail "$1: exit=$rc（期待 $2）: $out"
+}
+promote() { # promote <名前> <依存する側> <相手> <足す表の見出し>
+  printf '\n[%s]\n%s = { path = "../%s", version = "0.0.0" }\n' "$4" "$3" "$3" >>"$repo/crates/$2/Cargo.toml"
+  deps_check "$1" 1 "$2 の $3 への依存は dev-dependencies に留める"
+  git -C "$repo" checkout -q -- crates
+}
+deps_check deps-clean 0 "crate-deps-check: ok"
+# [dependencies] の表は既にあるので、同じ意味の target 別の表と、ビルドの依存で足す。
+promote http-llm-normal pelway-http pelway-llm "target.'cfg(all())'.dependencies"
+promote http-llm-build pelway-http pelway-llm build-dependencies
+promote client-ui-http-normal pelway-client-ui pelway-http "target.'cfg(all())'.dependencies"
+# Issue が挙げた形そのもの: dev-dependencies の行を [dependencies] へ移す。
+for pair in "pelway-http pelway-llm" "pelway-client-ui pelway-http"; do
+  read -r from to <<<"$pair"
+  m="$repo/crates/$from/Cargo.toml"
+  line="$(grep -m1 "^$to = " "$m")"
+  sed -i "/^$to = /d" "$m"
+  awk -v l="$line" '{ print } $0 == "[dependencies]" { print l }' "$m" >"$tmp/m" && cp "$tmp/m" "$m"
+  deps_check "moved-$from" 1 "$from の $to への依存は dev-dependencies に留める"
+  git -C "$repo" checkout -q -- crates
+done
+
 # どの component にも属さないファイルは、置き場所を決めるまで落ちる。
 violate unowned-crate crates/pelway-new/src/lib.rs 'pub fn f() {}' "bind/unowned-file"
 violate unowned-http-bin crates/pelway-http/src/bin/other.rs 'fn main() {}' "bind/unowned-file"

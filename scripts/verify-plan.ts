@@ -32,6 +32,7 @@ const EXACT_FLAGS: Record<string, BoolKey[]> = {
 };
 const SCRIPT_EXACT_FLAGS: Record<string, BoolKey[]> = {
   "scripts/script-test.sh": ["script_tests_all"], "scripts/actions-lock-check.sh": ["actions_lock_check"], "scripts/deny-warn-extract.sh": ["deny_check"],
+  "scripts/crate-deps-check.ts": ["ael_check"],
 };
 const KNOWN_ROOT_FILES = new Set([
   "AGENTS.md", "CLAUDE.md", "README.md", "agent-team.toml", "agent-team.local.toml.example", "renovate.json", "t3.json",

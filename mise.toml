@@ -307,9 +307,9 @@ printf '%s\\n' "$warn_out" | bash scripts/deny-warn-extract.sh >&2
 """
 
 [tasks.ael-check]
-description = "AEL で crate の境界を検査する（仕様は .ael/）。コミットしていない仕様の変更は、承認を得たあと PELWAY_AEL_SPEC_APPROVED=1 を付けて通す"
+description = "AEL で crate の境界を検査し（仕様は .ael/）、開発用に留める依存を Cargo.toml で確かめる。コミットしていない仕様の変更は、承認を得たあと PELWAY_AEL_SPEC_APPROVED=1 を付けて通す"
 # AEL_NO_DAEMON=1: 検査のたびに常駐プロセスを残さない。
-run = "AEL_NO_DAEMON=1 ael check --strict ${PELWAY_AEL_SPEC_APPROVED:+--allow-spec-edit}"
+run = ["AEL_NO_DAEMON=1 ael check --strict ${PELWAY_AEL_SPEC_APPROVED:+--allow-spec-edit}", "bun scripts/crate-deps-check.ts"]
 
 [tasks.pr-size]
 description = "PR の差分行数を数え、追加 800・削除 2000 行の目安を超えたら警告、追加 1000・削除 2500 行を超えたら失敗する（linguist-generated とバイナリは除く）"
