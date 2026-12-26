@@ -41,7 +41,7 @@
 | RR-21 | 認証の式典とセッション固定 | 認証の開始と完了は同じ会社・IdP 接続・端末に結び付け、pending を一回だけ使える期限付きにする。passkey の credential counter の巻き戻り、OIDC の state・nonce・issuer の不一致、RP ID・Origin の不一致は拒否する。ログインと権限変化の後はセッションを再発行し、古いセッションで新しい権限を使えない。 | [技術仕様 v0.7 の 04](../technical/v0.7/body/04-data-api-realtime.md#ch04-tenant-resolution)、[ADR 0015](../adr/0015-inspection-gate-fail-closed.md) | なし（Pelway 固有の観点） |
 | RR-22 | 顧客 IdP と SCIM の組織境界 | 顧客 IdP の token は、会社が登録した組織のものだけを受け付ける。`email_verified: false`、Entra ID の `common`・`organizations`、Google の `hd` の欠落または不一致、公開のメールドメイン、DNS TXT で所有を確認できないドメインは拒否する。退会したメンバーは IdP でログインできても復活せず、SCIM token はハッシュだけを保存する。 | [技術仕様 v0.7 の 12](../technical/v0.7/body/12-communication-secrecy.md#ch12-s11)、[ADR 0015](../adr/0015-inspection-gate-fail-closed.md)、[ADR 0017](../adr/0017-credential-broker-vault.md) | なし（Pelway 固有の観点） |
 | RR-23 | 認証資格情報の保管 | Pelway はパスワードを保存しない。招待コード、端末トークン、SCIM token など認証に使う bearer secret はサーバーに平文で保存せず、ハッシュだけを残す。発行時以外に平文を再表示せず、DB・ログ・監査・設定ファイルへ残さない。 | [技術仕様 v0.7 の 12](../technical/v0.7/body/12-communication-secrecy.md#ch12-s11)、[ADR 0017](../adr/0017-credential-broker-vault.md) | なし（Pelway 固有の観点） |
-| RR-24 | 認証試行の総当たりと列挙 | passkey、OIDC、招待コード、端末トークンの開始・完了・交換の経路は、会社、アカウント、端末、送信元の単位で連続した試行を制限する。限度を超えた要求を拒否し、応答の本文や時間差から資格情報の存在と正誤を推測できないようにする。 | [ADR 0015](../adr/0015-inspection-gate-fail-closed.md) | なし（Pelway 固有の観点） |
+| RR-24 | 認証試行の総当たりと列挙 | passkey、OIDC、招待コード、端末トークンの開始・完了・交換の経路は、会社、アカウント、端末、送信元の単位で連続した試行を制限する。限度を超えた要求を拒否し、拒否どうしの応答の本文や時間差から資格情報の有無・状態・失敗理由を推測できないようにする。限度を超えている間は正しい資格情報も拒否し、その応答を誤った資格情報への拒否と区別できないようにする。 | [ADR 0015](../adr/0015-inspection-gate-fail-closed.md) | なし（Pelway 固有の観点） |
 
 ## Rakazo の分類から外したもの
 
