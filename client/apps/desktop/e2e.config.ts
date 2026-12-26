@@ -9,7 +9,8 @@ export default {
     {
       name: "electron",
       // 試験は画面の文言で要素を探すので、起動した OS の言語に左右されないように固定する。
-      engine: electron({ env: { PELWAY_UI_LOCALE: "ja" } }),
+      // PELWAY_CLIENT_DEBUG は、道具がアプリを動かすパイプをアプリに閉じさせないため（src/main/debug-port.ts）。
+      engine: electron({ env: { PELWAY_UI_LOCALE: "ja", PELWAY_CLIENT_DEBUG: "pipe" } }),
       app: { appPath: "." },
     },
   ],
