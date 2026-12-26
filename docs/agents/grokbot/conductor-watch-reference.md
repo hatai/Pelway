@@ -11,12 +11,10 @@
 
 ## ボード読み取りスナップショット
 
-エージェント実行環境では人間名義の `gh` が使えないため、ボードの読み取りはホスト側の `conductor-watch.sh` が書き出すスナップショット JSON（既定 `~/.local/state/pelway/conductor-watch/board-snapshot.json`、`XDG_STATE_HOME` で上書き可）を `scripts/board-snapshot-read` で読む。境界の決定は [ADR 0015](../../adr/0015-board-snapshot-readonly-boundary.md)。
+ボードの読み取りは、`conductor-watch.sh` が書き出すスナップショット JSON（既定 `~/.local/state/pelway/conductor-watch/board-snapshot.json`、`XDG_STATE_HOME` で上書き可）を `scripts/board-snapshot-read` で読む。この経路にする理由と、書き出しの内容を信じる範囲は [ADR 0015](../../adr/0015-board-snapshot-readonly-boundary.md)。
 
-- **公開条件と導入確認**:
-  - 指揮役側で `ST_RDONLY` と確認できる読み取り専用マウントに限る。書き込み可能な領域（`/tmp` や worktree 配下）を向く構成では reader が `broken`（`writable-location`）で拒否する。
-  - `PELWAY_BOARD_SNAPSHOT_ALLOW_WRITABLE` は合成テスト専用で運用では使わない。
-  - 導入時は (1) ホストと指揮役の `fetched_at` が一致すること、(2) reader が `ok: true` を返すこと、(3) 別エージェント環境から状態ディレクトリへ書けないこと、を確かめる。
+- **導入確認**:
+  - 導入時は、(1) 見張りと指揮役の `fetched_at` が一致すること、(2) reader が `ok: true` を返すこと、を確かめる。
   - 既存の古い見張りは起動入口 `conductor-watch-ensure.sh` がそのまま採用するため、導入時は hatai がホストで停止・再起動し、ファイル生成と `BOARD snapshot-failed` 不在を確認する。
 - **書き出し形式（`version: 1`）**:
   - 既定 240 秒ごとに必ず `gh project item-list` を人間名義で全ページ再取得し（打ち切り応答は `totalCount` で再取得）、一時ファイルからの置き換えで書き出す。
@@ -27,8 +25,7 @@
   - `reason` / `detail` ごとの依頼先:
     - `stale`（960 秒超）: 見張りプロセスの稼働と `BOARD snapshot-failed` ログを確認
     - `missing`: 見張りの版と書き出し先の確認
-    - `broken` + `writable-location`: 指揮役側の読み取り専用マウント設定
-    - `broken` + `foreign-owner`: uid の見え方
+    - `broken` + `foreign-owner`: 書き出し先の取り違えと、見張りを動かすユーザー
     - 見張り出力 `item-list`・`gh-exec`: ホスト側 `gh` の認証・実行
     - `replace` / `write`: 所有者・権限・空き容量
     - `too-large`・`truncated`・`bad-item`: ボードの件数やカード状態

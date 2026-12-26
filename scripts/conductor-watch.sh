@@ -20,8 +20,7 @@
 D="${XDG_STATE_HOME:-$HOME/.local/state}/pelway/conductor-watch"; mkdir -p "$D"
 Q="${PELWAY_BOARD_QUEUE_DIR:-/tmp/pelway-board-queue}"; mkdir -p "$Q"
 # ボード読み取りスナップショットの書き出し先（runbook の「ボード読み取りスナップショット」）。
-# 既定は見張りの状態ディレクトリ。共有の /tmp とは違い、sandbox からは読み取り専用で
-# 見えるため、エージェントは書き出しを偽装できない（slots.json と同じ経路）。
+# 既定は見張りの状態ディレクトリ。
 # PELWAY_BOARD_SNAPSHOT を空にすると書き出し自体を止める（テスト用。
 # 実際の gh を呼ばせない）。
 SNAP="${PELWAY_BOARD_SNAPSHOT-${XDG_STATE_HOME:-$HOME/.local/state}/pelway/conductor-watch/board-snapshot.json}"
@@ -1245,13 +1244,12 @@ for name, req in pending:
         fail(name, "item-edit", **gh_failure_detail(r))
 PY
   # ボード読み取りスナップショット: gh で item-list を読み、
-  # 指揮役が sandbox から読める JSON を原子的に書き出す（runbook の
+  # 指揮役が読む JSON を原子的に書き出す（runbook の
   # 「ボード読み取りスナップショット」）。間隔（PELWAY_BOARD_SNAPSHOT_INTERVAL 秒、
   # 既定 240）ごとに必ず取り直す。前の書き出しは読まない（置き場の取り違えへの
   # 多層防御。内容を鮮度の判定に信じない）。
   # 取得に失敗した巡回は前の書き出しを残し、失敗を BOARD snapshot-failed の行で出す。
-  # 書き出し先は見張りの状態ディレクトリ（ホストだけが更新できる場所。
-  # runbook の節）。一時ファイルは書き込み途中を読ませないためと、
+  # 書き出し先は見張りの状態ディレクトリ。一時ファイルは書き込み途中を読ませないためと、
   # symlink で外のファイルを上書きさせないために、予測不能な名前を
   # O_EXCL|O_NOFOLLOW で作ってから置き換える。
   if [[ -n "$SNAP" ]]; then

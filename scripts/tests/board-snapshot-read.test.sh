@@ -23,7 +23,6 @@ check() {
 # run_read: 環境を固定して reader を実行し、stdout を $ROOT/out.json、終了コードを rc に残す
 run_read() {
   PELWAY_BOARD_SNAPSHOT="$SNAP" PELWAY_BOARD_SNAPSHOT_NOW="$NOW" \
-    PELWAY_BOARD_SNAPSHOT_ALLOW_WRITABLE="${ALLOW_WRITABLE-1}" \
     python3 "$READER" > "$ROOT/out.json" 2> "$ROOT/err.txt"
   rc=$?
 }
@@ -210,100 +209,15 @@ run_read
 check "inf number in draft: reason is broken" test "$(jqv 'd["reason"]')" = "broken"
 
 # 11. 既定の置き場は見張りの状態ディレクトリ（$XDG_STATE_HOME/pelway/conductor-watch/）。
-# 共有の /tmp とは違い、sandbox からは読み取り専用で見えるため、書き出し元の
-# 区別ができる（runbook「ボード読み取りスナップショット」）
+# 書き込みできる場所にあっても受け付ける（ADR 0015）
 mkdir -p "$ROOT/state/pelway/conductor-watch"
 write_ok_snapshot $((NOW - 60))
 cp "$SNAP" "$ROOT/state/pelway/conductor-watch/board-snapshot.json"
 rm -f "$SNAP"
-( cd "$ROOT" && env -u PELWAY_BOARD_SNAPSHOT XDG_STATE_HOME="$ROOT/state" HOME="$ROOT/nohome" PELWAY_BOARD_SNAPSHOT_NOW="$NOW" PELWAY_BOARD_SNAPSHOT_ALLOW_WRITABLE=1 python3 "$READER" > "$ROOT/out.json" 2> "$ROOT/err.txt" )
+( cd "$ROOT" && env -u PELWAY_BOARD_SNAPSHOT XDG_STATE_HOME="$ROOT/state" HOME="$ROOT/nohome" PELWAY_BOARD_SNAPSHOT_NOW="$NOW" python3 "$READER" > "$ROOT/out.json" 2> "$ROOT/err.txt" )
 rc=$?
 check "default path is state dir: exit 0" test "$rc" -eq 0
 check "default path is state dir: ok=true" test "$(jqv 'd["ok"]')" = "True"
-
-# 12. 公開先が読み取り専用マウント（ST_RDONLY）と確認できない場所にある書き出しは
-# broken（detail: writable-location）にする。所有者やパーミッションビットの検査では
-# 同じ uid の別のエージェントの変更を区別できないため、運用で使う公開先は
-# ホストだけが更新できる読み取り専用マウントに限る。
-# この検査は PELWAY_BOARD_SNAPSHOT_ALLOW_WRITABLE を付けずに行う。
-write_ok_snapshot $((NOW - 60))
-ALLOW_WRITABLE='' run_read
-check "writable file location: exit nonzero" test "$rc" -ne 0
-check "writable file location: reason is broken" test "$(jqv 'd["reason"]')" = "broken"
-check "writable file location: detail is writable-location" test "$(jqv 'd["detail"]')" = "writable-location"
-check "writable file location: items not exposed" test "$(jqv '"items" in d')" = "False"
-
-# ファイルのパーミッションビットを 444 にしても、書き込み可マウントにある限り拒否する。
-# ビットは同じ uid の別エージェントが chmod で戻せるため、信頼境界にしない。
-chmod 444 "$SNAP"
-ALLOW_WRITABLE='' run_read
-check "mode 444 on writable mount: detail is writable-location" test "$(jqv 'd["detail"]')" = "writable-location"
-check "mode 444 on writable mount: items not exposed" test "$(jqv '"items" in d')" = "False"
-chmod 644 "$SNAP"
-
-# ファイルと親ディレクトリのチェーンを 555 にしても、書き込み可マウントにある限り拒否する。
-# ただしチェーンをたどる設計への退化はこの試験では検知できず、試験 13 の bwrap を使う否定が担う。
-mkdir -p "$ROOT/chain/pelway/conductor-watch"
-cp "$SNAP" "$ROOT/chain/pelway/conductor-watch/board-snapshot.json"
-chmod 444 "$ROOT/chain/pelway/conductor-watch/board-snapshot.json"
-chmod 555 "$ROOT/chain" "$ROOT/chain/pelway" "$ROOT/chain/pelway/conductor-watch"
-SNAP="$ROOT/chain/pelway/conductor-watch/board-snapshot.json" ALLOW_WRITABLE='' run_read
-check "mode 555 chain on writable mount: detail is writable-location" test "$(jqv 'd["detail"]')" = "writable-location"
-check "mode 555 chain on writable mount: items not exposed" test "$(jqv '"items" in d')" = "False"
-chmod 755 "$ROOT/chain" "$ROOT/chain/pelway" "$ROOT/chain/pelway/conductor-watch"
-SNAP="$ROOT/snapshot.json"
-
-# 13. positive: チェーン全体が読み取り専用のマウントにある書き出しは受け付ける。
-# 否定の試験だけでは「常に拒否する退化」に気づけないため、bwrap で読み取り専用の
-# bind マウントを作って確かめる（bwrap の無い環境では飛ばす）。
-# 対照として、同じ配置を書き込み可の bind にすると拒否されることも確かめる
-write_ok_snapshot $((NOW - 60))
-mkdir -p "$ROOT/rochain/pelway/conductor-watch"
-cp "$SNAP" "$ROOT/rochain/pelway/conductor-watch/board-snapshot.json"
-# bwrap の /tmp は新しい tmpfs なので、repo が /tmp の一時 worktree にある
-# red-check でも reader が見えるよう、reader 自体も読み取り専用 bind の中に置く
-cp "$READER" "$ROOT/rochain/board-snapshot-read"
-if command -v bwrap >/dev/null 2>&1 && bwrap --dev-bind / / true 2>/dev/null; then
-  bwrap --die-with-parent --ro-bind / / --dev /dev --proc /proc --tmpfs /tmp \
-    --ro-bind "$ROOT/rochain" /tmp/rochain \
-    --setenv PELWAY_BOARD_SNAPSHOT /tmp/rochain/pelway/conductor-watch/board-snapshot.json \
-    --setenv PELWAY_BOARD_SNAPSHOT_NOW "$NOW" \
-    python3 /tmp/rochain/board-snapshot-read > "$ROOT/out.json" 2> "$ROOT/err.txt"
-  rc=$?
-  check "readonly mount: exit 0" test "$rc" -eq 0
-  check "readonly mount: ok=true" test "$(jqv 'd["ok"]')" = "True"
-  bwrap --die-with-parent --ro-bind / / --dev /dev --proc /proc --tmpfs /tmp \
-    --ro-bind "$ROOT/rochain" /tmp/rochain \
-    --bind "$ROOT/rochain" /tmp/rwchain \
-    --setenv PELWAY_BOARD_SNAPSHOT /tmp/rwchain/pelway/conductor-watch/board-snapshot.json \
-    --setenv PELWAY_BOARD_SNAPSHOT_NOW "$NOW" \
-    python3 /tmp/rochain/board-snapshot-read > "$ROOT/out.json" 2> "$ROOT/err.txt"
-  rc=$?
-  check "writable mount control: exit nonzero" test "$rc" -ne 0
-  check "writable mount control: detail is writable-location" test "$(jqv 'd["detail"]')" = "writable-location"
-
-  # 書き込み可の bind マウントの中で、ファイルと親ディレクトリのチェーンを
-  # パーミッションビットだけ読み取り専用に見せても拒否する。
-  # ビットは同じ uid の別エージェントが chmod で戻せるため、信頼境界にしない。
-  mkdir -p "$ROOT/modechain/pelway/conductor-watch"
-  cp "$ROOT/rochain/pelway/conductor-watch/board-snapshot.json" "$ROOT/modechain/pelway/conductor-watch/board-snapshot.json"
-  chmod 444 "$ROOT/modechain/pelway/conductor-watch/board-snapshot.json"
-  chmod 555 "$ROOT/modechain" "$ROOT/modechain/pelway" "$ROOT/modechain/pelway/conductor-watch"
-  bwrap --die-with-parent --ro-bind / / --dev /dev --proc /proc --tmpfs /tmp \
-    --ro-bind "$ROOT/rochain" /tmp/rochain \
-    --bind "$ROOT/modechain" /tmp/modechain \
-    --setenv PELWAY_BOARD_SNAPSHOT /tmp/modechain/pelway/conductor-watch/board-snapshot.json \
-    --setenv PELWAY_BOARD_SNAPSHOT_NOW "$NOW" \
-    python3 /tmp/rochain/board-snapshot-read > "$ROOT/out.json" 2> "$ROOT/err.txt"
-  rc=$?
-  check "chmod-disguised writable mount: exit nonzero" test "$rc" -ne 0
-  check "chmod-disguised writable mount: detail is writable-location" test "$(jqv 'd["detail"]')" = "writable-location"
-  check "chmod-disguised writable mount: items not exposed" test "$(jqv '"items" in d')" = "False"
-  chmod 755 "$ROOT/modechain" "$ROOT/modechain/pelway" "$ROOT/modechain/pelway/conductor-watch"
-else
-  printf "skip readonly mount (bwrap unavailable)\n"
-  check "readonly mount: skip recorded" true
-fi
 
 printf '\n'
 if ((${#failures[@]})); then

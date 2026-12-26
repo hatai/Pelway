@@ -475,8 +475,7 @@ rm -rf "$vt"
 # 導出し、step のオブジェクト全文は写さない。ステップの削除・順序の変更・無効化キーの付加・checkout/mise の
 # 入力の変更・cargo のキャッシュの復元は構造検査で検出し、mise の版は setup step から導出して Assert と照合する。
 SCRIPT_TEST_NAMES='Checkout > Setup mise (official action) > Assert mise version > Trust project config > Allow unprivileged user namespaces > Verify (mise run script-test)'
-# sysctl だけでは bwrap の子に重なる unpriv_bwrap profile の capability deny が残り、nested の bwrap だけ落ちる。
-USERNS_RUN=$'sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0\nif [ -f /etc/apparmor.d/bwrap-userns-restrict ]; then\n  sudo mkdir -p /etc/apparmor.d/disable\n  sudo ln -sf /etc/apparmor.d/bwrap-userns-restrict /etc/apparmor.d/disable/bwrap-userns-restrict\n  sudo apparmor_parser -R /etc/apparmor.d/bwrap-userns-restrict\nfi\nbwrap --unshare-user --ro-bind / / --proc /proc -- /usr/bin/bwrap --unshare-user --ro-bind / / --proc /proc -- /usr/bin/true'
+USERNS_RUN=$'sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0\nunshare --user --map-root-user unshare --user --map-user=1000 --map-group=1000 true\nunshare -U -r -m -p -f --mount-proc true'
 want nightly-test-userns-keys "$NIGHTLY" '.jobs.test.steps[] | select(.name == "Allow unprivileged user namespaces") | keys | sort | join(",")' 'name,run'
 want nightly-test-userns-run "$NIGHTLY" '.jobs.test.steps[] | select(.name == "Allow unprivileged user namespaces") | .run' "$USERNS_RUN"
 for m in 1 2 3; do
@@ -561,11 +560,11 @@ yq '.jobs.static.steps += [{"name":"x","run":"sudo sysctl -w kernel.apparmor_res
 cp "$vs/verify-userns-outside.yml" "$vs/workflows-verify-userns/verify.yml"
 expect_userns_scope_detected "verify の script-test 以外の user namespace 緩和" "$vs/workflows-verify-userns"
 copy_workflow_fixtures "$vs/workflows-nightly-userns"
-yq '.jobs["hk-all"].steps += [{"name":"x","run":"sudo apparmor_parser -R /etc/apparmor.d/bwrap-userns-restrict"}]' "$NIGHTLY" >"$vs/nightly-userns-outside.yml"
+yq '.jobs["hk-all"].steps += [{"name":"x","run":"sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0"}]' "$NIGHTLY" >"$vs/nightly-userns-outside.yml"
 cp "$vs/nightly-userns-outside.yml" "$vs/workflows-nightly-userns/nightly.yml"
 expect_userns_scope_detected "nightly の test 以外の user namespace 緩和" "$vs/workflows-nightly-userns"
 copy_workflow_fixtures "$vs/workflows-codeql-userns"
-yq '.jobs.analyze.steps += [{"name":"x","run":"sudo apparmor_parser -R /etc/apparmor.d/bwrap-userns-restrict"}]' "$ROOT/.github/workflows/codeql.yml" >"$vs/codeql-userns.yml"
+yq '.jobs.analyze.steps += [{"name":"x","run":"sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0"}]' "$ROOT/.github/workflows/codeql.yml" >"$vs/codeql-userns.yml"
 cp "$vs/codeql-userns.yml" "$vs/workflows-codeql-userns/codeql.yml"
 expect_userns_scope_detected "許可していない workflow での user namespace 緩和" "$vs/workflows-codeql-userns"
 copy_workflow_fixtures "$vs/workflows-yaml-userns"
