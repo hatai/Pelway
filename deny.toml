@@ -3,8 +3,9 @@
 # 公式文書: https://embarkstudios.github.io/cargo-deny/
 # 例外（ignore・例外ライセンス）の足し方は docs/dev-environment.md の「cargo-deny」節。
 # 対象はワークスペース全部（dev- で始まる開発用クレートも含む。#168 の決定）。
-# Cargo.lock の全 835 エントリのうち、ターゲット固有・feature-gated などで cargo-deny の
-# 評価グラフに入らないものは自動的に除外される（グラフは cargo metadata の解決結果に従う）。
+# Cargo.lock のエントリのうち、ターゲット固有・feature-gated などで cargo-deny の評価グラフに
+# 入らないものは自動的に除外される（グラフは cargo metadata の解決結果に従う。例と確かめ方は
+# docs/dev-environment.md の「セキュリティスキャン（security-scan）」）。
 
 # ---- RustSec advisory（脆弱性・yanked・unmaintained） ----
 [advisories]
@@ -22,7 +23,7 @@ unmaintained = "none"
 unsound = "none"
 # unmaintained = "none" のため、下の unmaintained 系の ignore エントリは第1段の検査に
 # 現れない（未使用扱い）。台帳として意図的に残すので、未使用警告を出さない。
-# （第2段の deny-warn.toml には ignore が無く、既知の 5 件も毎回警告として表示される）
+# （第2段の deny-warn.toml には ignore が無く、この台帳に載った勧告も毎回警告として表示される）
 unused-ignored-advisory = "allow"
 # 例外の台帳。1 件ごとに理由と解消用のフォロー Issue の番号を必ず添える。
 ignore = [
@@ -37,6 +38,10 @@ ignore = [
     { id = "RUSTSEC-2026-0370", reason = "zvariant 5.15.1（slint の zbus/atspi 経由）。解消は #229" },
     { id = "RUSTSEC-2026-0371", reason = "zbus_names 4.3.5（slint の zbus/atspi 経由）。解消は #229" },
     { id = "RUSTSEC-2026-0372", reason = "zvariant_derive 5.15.1（slint の zbus/atspi 経由）。解消は #229" },
+    # 以下も unmaintained（上流の soft-deprecate による。勧告は jiff / time への置き換えを挙げる）。
+    { id = "RUSTSEC-2026-0543", reason = "chrono 0.4.46（pelway-schedule の直接依存、pelway-auth の dev 依存、croner・i-slint-core・oauth2・openidconnect・object_store 経由）。解消は #1617" },
+    { id = "RUSTSEC-2026-0555", reason = "chrono-tz 0.10.4（pelway-schedule の dev 依存）。解消は #1617" },
+    { id = "RUSTSEC-2026-0542", reason = "humantime（object_store の旧版が依存。今の Cargo.lock に無いが、osv-scanner の報告と突き合わせるための台帳）。解消は #1617" },
 ]
 
 # ---- ライセンス ----
