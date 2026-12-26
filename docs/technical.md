@@ -86,7 +86,7 @@ sequenceDiagram
 
 **方式（内部 network と egress gateway による既定拒否）**:
 
-- task sandbox には privileged や NET_ADMIN を与えません。task sandbox は `pelway-sandbox-internal` にだけ接続する。`pelway-sandbox-internal` は runtime の internal network で、外部 network・host network・既定 bridge への経路を持たせません。sandbox controller や画面プロキシのような信頼する peer は同じ内部 network に置けますが、それらも外部 network には接続しません。
+- task sandbox には privileged や NET_ADMIN を与えません。task sandbox は `pelway-sandbox-internal` にだけ接続する。`pelway-sandbox-internal` は runtime の internal network で、外部 network・host network・既定 bridge への経路を持たせません。sandbox controller や画面プロキシのような信頼する peer は同じ内部 network に置けますが、それらも外部 network には接続しません。sandbox controller を置く条件と、sandbox からの着信の拒否は[技術03](technical/v0.7/body/03-ai-bot-runtime.md#ch03-sandbox-controller)に従います。
 - egress gateway だけが `pelway-sandbox-internal` と `pelway-egress-external` の両方だけに接続する。egress gateway は、task sandbox からの通信を受け付け、Pelway が許可した外部出口として動く network 上の role です。application integration gateway と同じ実体にするか、独立した forward proxy にするかは後続の runtime 実装で決めます。同じ実体にする場合は、その実体が app などほかの network に接続しない topology へ変えることが前提です（`check-gateway` は 2 つの network だけへの接続を要求します）。
 - 複数の task sandbox を動かすときは、`pelway-sandbox-internal` に当たる内部 network を task sandbox ごとに分けます（[技術03](technical/v0.7/body/03-ai-bot-runtime.md#ch03-sandbox-isolation)）。下の適用スクリプトは内部 network を 1 つだけ扱い、`check-gateway` は複数の内部 network に接続した gateway を不合格にします。スクリプトを広げるまでは、同時に動かす task sandbox を 1 つに限ります。
 - `pelway-egress-external` は外部へ出られる network ですが、task sandbox と信頼する peer をここへ接続しません。runtime が外部接続に pasta / slirp4netns を使う場合でも、task sandbox のパケットは sandbox network の内部 bridge までで、pasta / slirp4netns には届かない。外部へ出るパケットは、egress gateway 側の network namespace からだけ pasta / slirp4netns 経由で外へ出る。このため方式は rootless Podman（pasta / slirp4netns）でも効く。
