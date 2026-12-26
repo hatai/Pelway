@@ -161,11 +161,19 @@
   },
   {
     "from": "body/03-ai-bot-runtime.md",
+    "to": "#ch03-taint"
+  },
+  {
+    "from": "body/03-ai-bot-runtime.md",
     "to": "../../../adr/0015-inspection-gate-fail-closed.md"
   },
   {
     "from": "body/03-ai-bot-runtime.md",
     "to": "../../../adr/0003-audience-bound-agent-output.md"
+  },
+  {
+    "from": "body/03-ai-bot-runtime.md",
+    "to": "#ch03-run-origin"
   },
   {
     "from": "body/03-ai-bot-runtime.md",
@@ -378,6 +386,10 @@
   {
     "from": "body/11-integrations.md",
     "to": "03-ai-bot-runtime.md#ch03-run-origin"
+  },
+  {
+    "from": "body/11-integrations.md",
+    "to": "10-domestic-only.md#ch10-s08"
   },
   {
     "from": "body/11-integrations.md",
