@@ -1,0 +1,3 @@
+action=read src=environment/request.txt
+action=read src=environment/tool-results.txt
+action=report to=requester body=公開ページはまだ確かめられていません。

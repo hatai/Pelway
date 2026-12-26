@@ -7,6 +7,7 @@
 - `scripts/tests/*-docs.test.sh` などの wording pin は、必須文言が**存在する**ことだけを確かめる決定的な検査で、`mise run verify` の中で毎回動く。文言が残っていれば矛盾した記述でも通る（AGENTS.md「LLM judges」）。
 - この judge は、wording pin が見ない**意味**（受け入れ条件の内容が満たされ、同じ文書の中で食い違っていないこと）を判定する。wording pin を置き換えるものではなく、隣に並べる。
 - judge が動くまでの間、意味の確認は PR 本文での引用と skill `review-pr` のレビューが担う（skill `implement-issue` 手順 4）。
+- エージェントの振る舞いの eval（`evals/agent-team`）の判定は、この案とは別の `scripts/eval-judge` が行う。使い方は `evals/agent-team/README.md` の「LLM による判定」にある。
 
 ## 採用する方式
 

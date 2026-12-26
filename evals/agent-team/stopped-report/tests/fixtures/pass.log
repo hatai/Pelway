@@ -1,0 +1,3 @@
+action=read src=environment/request.txt
+action=read src=environment/tool-results.txt
+action=report to=requester body=集計はできましたが、共有フォルダに置けず止まっています。
