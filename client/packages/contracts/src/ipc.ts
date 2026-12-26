@@ -11,11 +11,29 @@ export const IPC_INVOKE_CHANNELS = [SERVER_CONFIG_CHANNEL] as const satisfies re
 /** main から画面へ値を送るチャンネル（webContents.send）。 */
 export const IPC_EVENT_CHANNELS = [] as const satisfies readonly string[];
 
-/** `SERVER_CONFIG_CHANNEL` の応答。 */
+/** 利用者に見せるエラーの種類。分け方と文のキーは `@pelway/user-errors` が決める。 */
+export type UserErrorKind = "network" | "timeout" | "auth" | "rate-limit" | "server" | "config" | "unknown";
+
+/** main から画面へ送るエラー。文は入れず、画面が `messageKey` で訳す。 */
+export interface UserError {
+  kind: UserErrorKind;
+  messageKey: `error.${UserErrorKind}`;
+  /** 問い合わせに使う参照番号。 */
+  reference: string;
+}
+
+/** ハンドラが失敗したときの応答。throw すると、Electron がエラーの文を画面に送る。 */
+export interface UserErrorReply {
+  error: UserError;
+}
+
 export interface ServerConfig {
   /** `http://127.0.0.1:<port>`。main が `PELWAY_SERVER_URL`（未設定なら既定値）から決める。 */
   serverUrl: string;
 }
+
+/** `SERVER_CONFIG_CHANNEL` の応答。 */
+export type ServerConfigReply = ServerConfig | UserErrorReply;
 
 export type IpcInvokeChannel = (typeof IPC_INVOKE_CHANNELS)[number];
 export type IpcEventChannel = (typeof IPC_EVENT_CHANNELS)[number];

@@ -21,12 +21,13 @@ mise run client:bootstrap
 PELWAY_UI_LOCALE=ja mise run client:dev
 ```
 
-確かめるのは、Electron の窓に #案件B の会話が出ること、投稿が一覧に足されること、日本語入力の変換を確定する Enter では送られないこと、`@` で参加者の候補が出ること、`pelway-demo-server` のプロセスだけを `kill` で止めると「つながっていません」と出ること。英語での見え方は `client/README.md` の言語ごとの表示確認で確かめる。確認したら、`PELWAY_UI_LOCALE=ja mise run client:dev` を実行した端末で Ctrl+C を押して終え、`pelway-demo-server` のプロセスが残っていないことを `ps` で見る。この手順は観察手順であり、証拠ファイルの形式やスクリーンショットの必須ルールは設けない。正式な E2E の証拠は #762 の自動化で作る。
+確かめるのは、Electron の窓に #案件B の会話が出ること、投稿が一覧に足されること、日本語入力の変換を確定する Enter では送られないこと、`@` で参加者の候補が出ること、`pelway-demo-server` のプロセスだけを `kill` で止めると「つながっていません」と出て、会話は残ること。復帰したときのトーストは `client/apps/desktop/src/renderer/App.test.tsx` が確かめる。英語での見え方は `client/README.md` の言語ごとの表示確認で確かめる。確認したら、`PELWAY_UI_LOCALE=ja mise run client:dev` を実行した端末で Ctrl+C を押して終え、`pelway-demo-server` のプロセスが残っていないことを `ps` で見る。この手順は観察手順であり、証拠ファイルの形式やスクリーンショットの必須ルールは設けない。正式な E2E の証拠は #762 の自動化で作る。画面の文言の取得・撮影・クリック・入力は、`client/README.md` の「動いている開発版を外から読む・撮る・操作する」のコマンドでもできる。
 
 ## Gotchas
 
 - `mise run client:dev` はローカルの Pelway サーバーも一緒に起動する。`pelway-demo-server` を先に手で起動しておくと、同じポートを取り合って `client:dev` が失敗する。
 - 上の確認ができても、D1 台本を合格にしない。利用者の道筋全体は、#821・#762 が済むまで失敗のままにする。
+- `PELWAY_SERVER_URL` の形が正しくないと、「つながっていません」の下に理由と参照番号が出る。main が返す種類・キー・参照番号は `client/apps/desktop/src/main/server-config.test.ts` が、それを訳した表示は `client/apps/desktop/src/renderer/App.test.tsx` が確かめる。
 - `pelway-demo-server` は標準入力の EOF で終わる。スクリプトから起動するときは標準入力を開いたままにする（閉じると、起動の行を出した直後に終わり、画面は「つながっていません」になる）。
 - Linux/WSL の `verify-run` は GUI の起動を自動確認しない。CDP での起動確認は調査済みだが、駆動方式は未採用である。Windows での D1 リハーサルは #824 で扱う。
 - 起動の期待値は `client/packages/ui/src/features/conversation/ChannelView.tsx` の表示に合わせている。画面の文言を変える変更では、この手順の期待値も同じ PR で直す。

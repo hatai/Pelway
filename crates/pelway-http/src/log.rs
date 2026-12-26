@@ -187,6 +187,8 @@ pub enum Route {
     Channel,
     /// メッセージの投稿・取得（#327。channel 経路）。
     Messages,
+    /// サーバーの状態（#790）。
+    ServerStatus,
     /// 経路が確定しない読み取りエラー・未知の経路。
     Unknown,
 }
@@ -284,6 +286,8 @@ pub enum Code {
     OriginNotAllowed,
     /// Host がループバックの許可リストに無い（403。DNS rebinding の遮断）。
     HostNotAllowed,
+    /// 安全モードで動いているため断った（#790。503）。
+    SafeMode,
     /// 応答は拒否だが対応する結果コードが不明（通常は出ない）。
     Unknown,
 }

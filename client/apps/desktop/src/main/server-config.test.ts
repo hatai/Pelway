@@ -94,9 +94,11 @@ describe("IPC で画面に接続先を渡す", () => {
     expect(() => handler({ senderFrame: { url: "pelway://app.evil.example/" } })).toThrow();
   });
 
-  test("環境変数が不正なときは、ハンドラが呼ばれるごとにエラーを返す（起動は止めない）", () => {
+  test("環境変数が不正なときは、文や設定値ではなく種類・キー・参照番号だけを返す（起動は止めない）", () => {
     const ipc = fakeIpc();
     registerServerConfigIpc(ipc, "pelway://app", env({ PELWAY_SERVER_URL: "http://192.0.2.1:8787" }));
-    expect(() => ipc.handlers.get(SERVER_CONFIG_CHANNEL)!(trusted)).toThrow();
+    expect(ipc.handlers.get(SERVER_CONFIG_CHANNEL)!(trusted)).toEqual({
+      error: { kind: "config", messageKey: "error.config", reference: "PW-CONFIG-ERR_SERVER_URL" },
+    });
   });
 });

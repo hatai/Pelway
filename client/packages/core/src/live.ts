@@ -35,12 +35,14 @@ export interface LiveSnapshot {
   readonly connection: ConnectionState;
   /** 表示中のチャンネル。取得前と、チャンネルが 1 つも無いときは null。 */
   readonly channel: Channel | null;
-  /** 表示中のチャンネルのメッセージ（seq の昇順）。切断中は最後に取れた分を残す。 */
+  /** 表示中のチャンネルのメッセージ（seq の昇順）。切断中は最後に取れた分を残す。最初の取得では channel より後に入る。 */
   readonly messages: readonly StoredMessage[];
   /** 表示中のチャンネルの、メールの承認カード（見つけた順）。 */
   readonly approvals: readonly ApprovalView[];
   /** 表示ユーザーの member_id。GET の `actor` と、投稿のヘッダーに使う。 */
   readonly actorId: string;
+  /** 表示中のチャンネルの履歴を一度でも取れたか。取れるまでは投稿させない（投稿の成功が、履歴の失敗を隠すため）。 */
+  readonly canPost: boolean;
 }
 
 /**
@@ -104,6 +106,7 @@ export class LiveSession {
       messages: [],
       approvals: [],
       actorId: options.actorId,
+      canPost: false,
     };
   }
 
@@ -122,19 +125,22 @@ export class LiveSession {
     return this.#enqueue(async () => {
       let next: Loaded;
       let startedAs: string;
+      let isStale: boolean;
       try {
         do {
           startedAs = this.#snapshot.actorId;
           next = await this.#load(startedAs);
           // 取得の途中で表示ユーザーが切り替わったら、前のユーザーとして取った結果は使わない。
-        } while (startedAs !== this.#snapshot.actorId);
+          const { actorId } = this.#snapshot;
+          isStale = actorId !== startedAs && actorId !== next.actorId;
+        } while (isStale);
       } catch (error) {
         this.#update({ connection: "offline" });
         throw error;
       }
       const { cards, ...rest } = next;
       this.#desk.sync(cards, rest.messages.at(-1)?.message_id ?? null);
-      this.#update({ connection: "connected", ...rest, approvals: this.#desk.views() });
+      this.#update({ connection: "connected", ...rest, canPost: rest.channel !== null, approvals: this.#desk.views() });
       for (const { request, operatorId } of this.#desk.dueRechecks()) await this.#sendApprove(request, operatorId);
     });
   }
@@ -180,11 +186,11 @@ export class LiveSession {
     return true;
   }
 
-  /** 今の表示ユーザーとチャンネルに宛てた投稿を作る。チャンネルが無ければ null。送り直すときは同じ値を `post` に渡す。 */
+  /** 今の表示ユーザーとチャンネルに宛てた投稿を作る。チャンネルが無いか、履歴をまだ取れていなければ null。送り直すときは同じ値を `post` に渡す。 */
   createPost(body: string): PendingPost | null {
-    const { channel, actorId } = this.#snapshot;
+    const { channel, actorId, canPost } = this.#snapshot;
     const author = findHuman(channel, actorId);
-    if (channel === null || author === undefined) return null;
+    if (channel === null || author === undefined || !canPost) return null;
     return { clientMsgId: crypto.randomUUID(), body, channelId: channel.channel_id, author };
   }
 
@@ -273,6 +279,10 @@ export class LiveSession {
     if (channel === null) return { channel: null, messages: [], cards: [], actorId };
     const viewer = findHuman(channel, actorId) ?? channel.members.find((m) => m.member_kind === "human");
     const viewerId = viewer?.member_id ?? actorId;
+    // 最初の取得では、残りを待つ間と取れなかったときに、どちらの一覧の状態かを画面が分けられるようにする。
+    if (this.#snapshot.channel === null && this.#snapshot.connection !== "connected") {
+      this.#update({ channel, actorId: viewerId, canPost: false });
+    }
     // カードは下書きの投稿より先に作られる。一覧を先に取ると、見つけたカードの投稿が発言に入っている。
     const listed = parseCardIds(await this.#get(`/v1/workspaces/${workspace}/inbox`, viewerId), channel.channel_id);
     const messages = await this.#loadMessages(channel.channel_id, viewerId);

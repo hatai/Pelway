@@ -2,6 +2,7 @@ import type { Locale } from "@pelway/i18n";
 import { ApprovalCard, type ApprovalActions, type ApprovalCardItem } from "@pelway/ui";
 import { useEffect, useLayoutEffect, useMemo, useRef } from "octane";
 import { AiBadge, Avatar } from "./identity";
+import { ListStatus, type ConnectionStatus } from "./ListStatus";
 
 export interface TimelineMessage {
   id: string;
@@ -22,14 +23,16 @@ export interface TimelineProps extends ApprovalActions {
   viewerId: string;
   /** 会話の中に出す承認カード。 */
   approvals: readonly ApprovalCardItem[];
+  connection: ConnectionStatus;
 }
 
 /** 下端からこの距離（px）までなら、下端を見ているとみなす。 */
 const BOTTOM_TOLERANCE = 24;
 
 /** 会話の一覧。下端を見ている間と自分が発言したときは、新しい発言に合わせて下端へ動かす。 */
-export function Timeline({ locale, label, messages, viewerId, approvals, ...actions }: TimelineProps) {
+export function Timeline({ locale, label, messages, viewerId, connection, approvals, ...actions }: TimelineProps) {
   const scrollerRef = useRef<HTMLDivElement | null>(null);
+  const listRef = useRef<HTMLOListElement | null>(null);
   const isAtBottom = useRef(true);
   const lastTop = useRef(0);
   const [clock, dateTime] = useMemo(
@@ -60,7 +63,7 @@ export function Timeline({ locale, label, messages, viewerId, approvals, ...acti
       if (isAtBottom.current) scrollToBottom();
     });
     observer.observe(scroller);
-    if (scroller.firstElementChild !== null) observer.observe(scroller.firstElementChild);
+    if (listRef.current !== null) observer.observe(listRef.current);
     return () => observer.disconnect();
   }, []);
 
@@ -89,7 +92,8 @@ export function Timeline({ locale, label, messages, viewerId, approvals, ...acti
         lastTop.current = scrollTop;
       }}
     >
-      <ol class="pw-messages">
+      {messages.length === 0 ? <ListStatus locale={locale} list="messages" connection={connection} /> : null}
+      <ol ref={listRef} class="pw-messages">
         {messages.flatMap(({ id, author, isAi, body, createdAt }) => [
           <li key={id} class="pw-message">
             <Avatar name={author} isAi={isAi} locale={locale} />

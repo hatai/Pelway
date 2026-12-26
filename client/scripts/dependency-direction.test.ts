@@ -77,6 +77,15 @@ const forbidden: Record<string, string[]> = {
   ],
 };
 
+const userErrorsForbidden = [
+  'import "electron";',
+  'import "@pelway/ui";',
+  'export * from "../../core/src/index";',
+  'export const desktop = () => import("@pelway/desktop");',
+];
+forbidden["packages/user-errors/src/probe.ts"] = [...userErrorsForbidden, 'import "@pelway/core";'];
+forbidden["packages/user-errors/src/probe.test.ts"] = userErrorsForbidden;
+
 const allowed: Record<string, string[]> = {
   "packages/ui/src/probe.ts": [
     'export * from "octane";',
@@ -93,10 +102,20 @@ const allowed: Record<string, string[]> = {
     'export { createRoot } from "octane";',
     'export type { FetchLike } from "@pelway/contracts";',
     'export { LiveSession } from "@pelway/core";',
+    'export { toUserError } from "@pelway/user-errors";',
     'export { message } from "@pelway/i18n";',
     'export { ChannelView } from "@pelway/ui";',
     'export { useLiveSession } from "../useLiveSession";',
     'export * from "./main-view";',
+  ],
+  "packages/user-errors/src/probe.ts": [
+    'export type { UserError } from "@pelway/contracts";',
+    'export { message } from "@pelway/i18n";',
+    'export * from "./classify";',
+  ],
+  "packages/user-errors/src/probe.test.ts": [
+    'export { expect } from "bun:test";',
+    'export { LiveError } from "@pelway/core";',
   ],
   "packages/core/src/probe.test.ts": [
     'export { expect } from "bun:test";',

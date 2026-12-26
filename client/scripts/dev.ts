@@ -8,9 +8,18 @@ import { dirname, join } from "node:path";
 import { createInterface } from "node:readline";
 import { type EnvLike, SERVER_URL_ENV, serverUrlFromEnv } from "../apps/desktop/src/main/server-config";
 import { DEV_SERVER_PORT_ENV } from "../apps/desktop/dev-server-port";
-import { claimInstance, type Instance, openRegistry, recordDesktop, registryPath, stopProcess } from "./dev-instance";
+import {
+  claimInstance,
+  devUserDataDir,
+  type Instance,
+  openRegistry,
+  recordDesktop,
+  registryPath,
+  stopProcess,
+} from "./dev-instance";
 
 const BIND_ADDR_ENV = "PELWAY_DEMO_BIND_ADDR";
+const SAFE_MODE_LINE = /^pelway-demo-server safe-mode /;
 const CORS_ENV = "PELWAY_CORS_ALLOWED_ORIGINS";
 const READY_LINE = /^pelway-demo-server ready addr=(127\.0\.0\.1:[0-9]+) /;
 
@@ -81,6 +90,8 @@ export async function runDev(
       console.log(line);
       const match = READY_LINE.exec(line);
       if (match !== null) done(match[1]);
+      // 安全モードのサーバーは何も保存できず、自分では終わらない。
+      if (SAFE_MODE_LINE.test(line)) done(undefined);
     });
     void serverClosed.then(() => done(undefined));
   });
@@ -90,7 +101,9 @@ export async function runDev(
     return 128 + constants.signals[stoppedBy];
   }
   if (addr === undefined) {
-    console.error("client:dev: サーバーが待ち受けを始める前に終わったので、Electron を起動しません");
+    server.stdin.end();
+    await serverClosed;
+    console.error("client:dev: サーバーを使える状態で起動できなかったので、Electron を起動しません");
     return 1;
   }
 
@@ -137,14 +150,13 @@ if (import.meta.main) {
     cwd: worktree,
   };
   // 終了の合図を Electron へ渡すのは electron-vite なので、間に bun run を挟まずに直接起動する。
-  // ユーザーデータは worktree の中に置く。worktree を消せば一緒に消える。
   const desktop: Command = {
     file: "node",
     args: [
       join(dirname(electronVite), "bin/electron-vite.js"),
       "dev",
       "--",
-      `--user-data-dir=${join(desktopDir, ".dev-user-data")}`,
+      `--user-data-dir=${devUserDataDir(worktree)}`,
     ],
     cwd: desktopDir,
   };
