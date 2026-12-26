@@ -629,11 +629,11 @@ container run --rm alpine echo hello   # hello 程度の smoke
 
      `updatedAt` より前に終わった合図で対応とみなした件数は、同じログを `grep -c 'ended_secs=-'` で数える。合図の無かった変化は `grep 'matched=false'` で 1 件ずつ出し、スレッド ID から原因を調べる。
 
-  4. 途切れた後に戻った分の `silent_secs` を合計する（秒）。次の 2 つはコマンドでは扱えないので、手で直す。最後の行が `SIGNAL silent` なら今も途切れているので、その分を足す。T3 を止めていた時間は `silent_secs` に入るので、手元の記録をもとに引く。割合は、この合計を、T3 と agent-watch の両方が動いていた秒数で割って出す。
+  4. 途切れた後に戻った分の `silent_secs` を合計する（秒）。次の 3 つはコマンドでは扱えないので、手で直す。`SIGNAL silent` の後に `SIGNAL active` が無いまま `SIGNAL shadow listening=` が出ていれば、途切れている間に agent-watch を再起動しており、それまでの分が `silent_secs` に入らないので、止めるまでの時間を足す。最後の行が `SIGNAL silent` なら今も途切れているので、その分を足す。T3 を止めていた時間は `silent_secs` に入るので、手元の記録をもとに引く。割合は、この合計を、T3 と agent-watch の両方が動いていた秒数で割って出す。
 
      ```bash
      pitchfork logs agent-watch --raw --no-pager --since "$(date -d '3 days ago' '+%Y-%m-%d %H:%M:%S')" |
-       grep -E 'SIGNAL (silent|active)' | tee /dev/stderr | awk -F'silent_secs=' 'NF > 1 { s += $2 } END { print s + 0 }'
+       grep -E 'SIGNAL (silent|active|shadow listening=)' | tee /dev/stderr | awk -F'silent_secs=' 'NF > 1 { s += $2 } END { print s + 0 }'
      ```
 
   5. CPU の使用率を見る（起動からの平均。agent-watch が動かす `t3` は含まない）。

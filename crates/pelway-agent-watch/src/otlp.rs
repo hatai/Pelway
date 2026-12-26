@@ -7,8 +7,10 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use axum::Router;
 use axum::body::Bytes;
-use axum::extract::{DefaultBodyLimit, State};
+use axum::extract::{DefaultBodyLimit, Request, State};
 use axum::http::{HeaderMap, StatusCode, header::CONTENT_TYPE};
+use axum::middleware::{Next, from_fn_with_state};
+use axum::response::Response;
 use axum::routing::post;
 use pelway_agent_watch::compare::Comparator;
 use pelway_agent_watch::signal::extract_signals;
@@ -32,6 +34,7 @@ pub fn start(port: u16, comparator: Shared) -> Result<SocketAddr, String> {
     let app = Router::new()
         .route("/v1/traces", post(receive))
         .layer(DefaultBodyLimit::max(MAX_BODY_BYTES))
+        .layer(from_fn_with_state(comparator.clone(), count_rejected))
         .with_state(comparator);
     std::thread::Builder::new()
         .name("otlp".to_string())
@@ -45,6 +48,22 @@ pub fn start(port: u16, comparator: Shared) -> Result<SocketAddr, String> {
         })
         .map_err(|e| e.to_string())?;
     Ok(addr)
+}
+
+/// 拒否した要求を数える。本文の大きさや宛先の誤りは `receive` に届かないので、外側で見る。
+async fn count_rejected(
+    State(comparator): State<Shared>,
+    request: Request,
+    next: Next,
+) -> Response {
+    let response = next.run(request).await;
+    if !response.status().is_success() {
+        comparator
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .on_rejected(response.status().as_u16());
+    }
+    response
 }
 
 async fn receive(State(comparator): State<Shared>, headers: HeaderMap, body: Bytes) -> StatusCode {
@@ -76,10 +95,14 @@ mod tests {
     use super::*;
 
     fn post(addr: SocketAddr, body: &str) -> String {
+        post_as(addr, "/v1/traces", "application/json", body)
+    }
+
+    fn post_as(addr: SocketAddr, path: &str, content_type: &str, body: &str) -> String {
         let mut s = std::net::TcpStream::connect(addr).unwrap();
         write!(
             s,
-            "POST /v1/traces HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
+            "POST {path} HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\n\r\n{body}",
             body.len()
         )
         .unwrap();
@@ -98,8 +121,32 @@ mod tests {
             assert!(post(addr, body).contains(status));
             comparator.lock().unwrap().tick(before + 80_000)
         };
-        assert_eq!(start_with("not json", "400"), ["SIGNAL silent"]);
+        assert_eq!(
+            start_with("not json", "400"),
+            ["SIGNAL silent", "SIGNAL rejected status=400 count=1"]
+        );
         assert!(start_with("{}", "200").is_empty());
+    }
+
+    #[test]
+    fn every_rejection_is_counted_by_status() {
+        let now = now_ms();
+        let comparator = Arc::new(Mutex::new(Comparator::new(now)));
+        let addr = start(0, comparator.clone()).unwrap();
+        for (path, content_type, status) in [
+            ("/v1/traces", "application/x-protobuf", "415"),
+            ("/v1/logs", "application/json", "404"),
+            ("/v1/traces", "application/json", "200"),
+        ] {
+            assert!(post_as(addr, path, content_type, "{}").contains(status));
+        }
+        assert_eq!(
+            comparator.lock().unwrap().tick(now),
+            [
+                "SIGNAL rejected status=404 count=1",
+                "SIGNAL rejected status=415 count=1"
+            ]
+        );
     }
 
     #[test]
