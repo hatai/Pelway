@@ -232,7 +232,11 @@ export function rustUsedKeys(rustSource: string): string[] {
 
 export function runI18nCheck(clientDir: string, err: (line: string) => void = console.error): number {
   const repoRoot = join(clientDir, "..");
-  const roots = [join(clientDir, "apps/desktop/src/renderer"), join(clientDir, "packages/ui")];
+  const roots = [
+    join(clientDir, "apps/desktop/src/renderer"),
+    join(clientDir, "packages/ui"),
+    join(clientDir, "packages/user-errors"),
+  ];
   const used = new Set(
     rustUsedKeys(ast.readRegularFile(join(repoRoot, "crates/pelway-client-ui/src/i18n.rs"), repoRoot)),
   );

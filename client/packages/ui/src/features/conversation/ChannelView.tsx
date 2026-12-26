@@ -1,13 +1,18 @@
 import { message } from "@pelway/i18n";
 import { Banner, List } from "@pelway/ui";
 import { Composer, type ComposerProps } from "./Composer";
+import { ListStatus, type ConnectionStatus } from "./ListStatus";
 import { Timeline, type TimelineProps } from "./Timeline";
 
 export interface ChannelViewProps
   extends Omit<ComposerProps, "channelName">, Pick<TimelineProps, "messages" | "viewerId"> {
-  connection: "connecting" | "connected" | "offline";
+  connection: ConnectionStatus;
+  /** つながらない理由の文。分からないときは null。 */
+  offlineReason?: string | null;
   /** 取得前と、チャンネルが無いときは null。 */
   channelName: string | null;
+  /** false の間は投稿欄を出さない。 */
+  canPost: boolean;
   /** 表示ユーザーとして選べる人。 */
   viewers: readonly { id: string; name: string }[];
   onSelectViewer: (id: string) => void;
@@ -15,8 +20,8 @@ export interface ChannelViewProps
 
 /** 左に表示ユーザーの切り替え、右にチャンネルの会話と入力欄を置く。 */
 export function ChannelView(props: ChannelViewProps) {
-  const { locale, connection, channelName, viewers, viewerId, messages, onSelectViewer } = props;
-  const { members, decideKey, onPost } = props;
+  const { locale, connection, offlineReason = null, channelName, viewers, viewerId, messages, onSelectViewer } = props;
+  const { members, decideKey, onPost, canPost } = props;
   const viewerName = viewers.find((viewer) => viewer.id === viewerId)?.name;
   const viewingAs = viewerName === undefined ? null : message(locale, "rail-viewing-as", { name: viewerName });
 
@@ -42,18 +47,29 @@ export function ChannelView(props: ChannelViewProps) {
         {connection === "connected" ? null : (
           <Banner tone={connection === "offline" ? "warning" : "info"}>
             {message(locale, connection === "offline" ? "connection.offline" : "connection.connecting")}
+            {connection === "offline" && offlineReason !== null ? <div>{offlineReason}</div> : null}
           </Banner>
         )}
-        {channelName === null ? null : (
+        {channelName === null ? (
+          <ListStatus locale={locale} list="channels" connection={connection} />
+        ) : (
           <>
-            <Timeline locale={locale} label={channelName} messages={messages} viewerId={viewerId} />
-            <Composer
+            <Timeline
               locale={locale}
-              channelName={channelName}
-              members={members}
-              decideKey={decideKey}
-              onPost={onPost}
+              label={channelName}
+              messages={messages}
+              viewerId={viewerId}
+              connection={connection}
             />
+            {canPost ? (
+              <Composer
+                locale={locale}
+                channelName={channelName}
+                members={members}
+                decideKey={decideKey}
+                onPost={onPost}
+              />
+            ) : null}
           </>
         )}
       </div>

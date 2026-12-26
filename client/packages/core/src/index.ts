@@ -4,5 +4,6 @@
 export * from "./contract";
 export * from "./input";
 export * from "./approval";
+export * from "./approval-desk";
 export * from "./decision";
 export * from "./live";

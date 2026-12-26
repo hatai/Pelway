@@ -12,6 +12,13 @@ const structural =
 const themed =
   /^(?:(?:margin|padding|border): 0(?: TOKEN)?|box-shadow:(?:\s+inset 0 0 0 TOKEN TOKEN,?)+|grid-template-columns: TOKEN minmax\(0, 1fr\)|max-inline-size: calc\(100% - TOKEN - TOKEN\)|[a-z-]+: TOKEN(?: (?:TOKEN|solid))*)$/;
 
+// popover の既定の位置と見た目を打ち消す宣言。110px は、トークンの正本が説明だけで決めていて、値のトークンが無い。
+const toastPlacement = new Set(
+  ["inset-block-start: auto", "inset-block-end: 110px", "margin: 0 auto", "overflow: visible", "background: none"].map(
+    (declaration) => `.pw-toasts { ${declaration}`,
+  ),
+);
+
 function declarations(source: string): string[] {
   return Array.from(source.replace(/\/\*[^]*?\*\//g, "").matchAll(/([^{}]+)\{([^{}]*)\}/g)).flatMap(
     ([, selector = "", body = ""]) =>
@@ -25,6 +32,7 @@ function hardcoded(source: string): string[] {
     const declaration = entry
       .slice(entry.indexOf("{ ") + 2)
       .replace(/var\((--pw-[a-z0-9-]+)\)/g, (use, name) => (tokens.has(name) ? "TOKEN" : use));
+    if (toastPlacement.has(entry)) return false;
     return !structural.test(declaration) && !themed.test(declaration);
   });
 }
