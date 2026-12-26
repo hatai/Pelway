@@ -23,6 +23,8 @@ check agents_hard_rule AGENTS.md \
   'run without a dedicated sandbox' \
   'Neither a bot approval nor a QA result for the same SHA is a merge condition' \
   'the rules in this section win wherever a skill or another doc still disagrees with them'
+check agents_mcp_fallback AGENTS.md \
+  "may perform the same GitHub operations with T3's MCP tools"
 check agents_external_input AGENTS.md \
   'is given to an agent only after a person with write access has read and accepted it' \
   'No automated check enforces this'
@@ -76,6 +78,19 @@ check policy_login_change_merge .agents/skills/command-team/references/merge.md 
 check review_pr_external_participants .agents/skills/review-pr/references/basis.md \
   '`[external_participants]`' \
   '<!-- external-participants-add login=<login> list=<collaborators|platform_identities> -->'
+
+# Codex は自身の sandbox のために gh が通信できないことがある（Issue #1550）。
+check codex_review_request .agents/skills/implement-issue/references/review.md \
+  '`runtimeMode: "auto"`' \
+  'git fetch origin main <PR のブランチ>'
+check codex_review_fallback .agents/skills/review-pr/SKILL.md \
+  '`pull_request_read`' \
+  '`read_issue`' \
+  '`pull_request_respond`' \
+  'git show origin/main:<パス>' \
+  '`author_association`'
+check codex_deny_read docs/dev-environment.md \
+  '`runtimeMode: "auto"`'
 
 check qa_optional docs/agents/qa-checklist.md \
   '結果もマージの条件ではない' \
