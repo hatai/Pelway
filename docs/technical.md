@@ -20,6 +20,7 @@
 - 単一のローカル本体（server: axum、PostgreSQL、タスクごとのLinuxコンテナsandbox、LLMゲートウェイはスタブ/提供元のAPI）
 - 本体AIは提供元のAPIをLLMゲートウェイ経由で使う。MVPはテナントが自分で契約した提供元（BYOK、契約者の責任による国内完結の例外）だけで、提供元の自動切替はしない（[ADR 0008](adr/0008-llm-provider-and-byok.md)）。外部連携は別の境界で、初期off
 - クライアントは Rust + Slint のネイティブGUI（ブラウザUIは推奨案として併記）としていました。[ADR 0014](adr/0014-desktop-client-electron.md) で、Electron で Web UI を包むデスクトップアプリに置き換え、D1 から Electron で作ります
+- モバイル push 通知の中継境界と資格情報の保管は [ADR 0018](adr/0018-push-gateway-component.md) に従い、資格情報ブローカーの原則は [ADR 0017](adr/0017-credential-broker-vault.md) に従います
 
 詳細と根拠:
 

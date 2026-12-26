@@ -1,6 +1,10 @@
 [
   {
     "from": "body/01-architecture.md",
+    "to": "../../../adr/0018-push-gateway-component.md"
+  },
+  {
+    "from": "body/01-architecture.md",
     "to": "12-communication-secrecy.md"
   },
   {
@@ -289,6 +293,10 @@
   },
   {
     "from": "body/10-domestic-only.md",
+    "to": "../../../adr/0018-push-gateway-component.md"
+  },
+  {
+    "from": "body/10-domestic-only.md",
     "to": "08-decisions-open.md"
   },
   {
@@ -394,6 +402,10 @@
   {
     "from": "body/13-operational-defaults.md",
     "to": "../../../operations/backup-recovery.md"
+  },
+  {
+    "from": "body/13-operational-defaults.md",
+    "to": "../../../adr/0018-push-gateway-component.md"
   },
   {
     "from": "body/13-operational-defaults.md",
