@@ -8,10 +8,11 @@ import {
   useState,
   useSyncExternalStore,
 } from "octane";
+import type { OctaneNode } from "octane";
 import { subscribeTopDialog, topDialog } from "./dialog-stack";
 import { Toast, type Tone } from "./feedback";
 
-/** トーストを出しておく時間。ポインターかフォーカスが載っている間は数えない。 */
+/** トーストを出しておく時間。ポインターかフォーカスが載っている間は止め、外れたら残りから数える。 */
 export const TOAST_DURATION_MS = 5000;
 
 export interface ToastNotice {
@@ -23,13 +24,14 @@ export interface ToastEntry extends ToastNotice {
   id: number;
 }
 
-/** 出しているトーストの一覧。`show` で足し、`Toasts` に渡して表示する。 */
+/** 出しているトーストの一覧。`show` で足して `dismiss` に渡す id を受け取り、`Toasts` に渡して表示する。 */
 export function useToasts() {
   const [toasts, setToasts] = useState<readonly ToastEntry[]>([]);
   const nextId = useRef(0);
   const show = useCallback((notice: ToastNotice) => {
     const id = nextId.current++;
     setToasts((current) => [...current, { ...notice, id }]);
+    return id;
   }, []);
   const dismiss = useCallback((id: number) => setToasts((current) => current.filter((toast) => toast.id !== id)), []);
   return { toasts, show, dismiss };
@@ -47,55 +49,80 @@ export interface ToastsProps {
  * トーストの置き場所。モーダルなダイアログは top layer に載り、その外は操作できなくなるので、z-index では上に
  * 出せない。popover で top layer に載せ、ダイアログが開いている間は最前面のダイアログの中に置く。
  */
-export function Toasts(props: ToastsProps) {
+export function Toasts({ lang, toasts, dismissLabel, onDismiss }: ToastsProps) {
   const dialog = useSyncExternalStore(subscribeTopDialog, topDialog);
-  if (props.toasts.length === 0) return null;
-  return createPortal(<ToastSurface {...props} />, dialog ?? document.body);
+  const [hoveredId, setHoveredId] = useState<number | null>(null);
+  const [focusedId, setFocusedId] = useState<number | null>(null);
+  const releaseAll = useCallback(() => {
+    setHoveredId(null);
+    setFocusedId(null);
+  }, []);
+  if (toasts.length === 0) return null;
+  const surface = (
+    <ToastSurface lang={lang} onRemove={releaseAll}>
+      {toasts.map(({ id, tone, toneLabel, text }) => (
+        <div
+          key={id}
+          class="pw-toast-item"
+          onMouseEnter={() => setHoveredId(id)}
+          onMouseLeave={() => setHoveredId(null)}
+          onFocus={() => setFocusedId(id)}
+          onBlur={() => setFocusedId(null)}
+        >
+          <Toast
+            tone={tone}
+            {...(toneLabel === undefined ? {} : { toneLabel })}
+            dismissLabel={dismissLabel}
+            onDismiss={() => onDismiss(id)}
+          >
+            {text}
+          </Toast>
+        </div>
+      ))}
+    </ToastSurface>
+  );
+  return (
+    <>
+      {toasts.map(({ id }) => (
+        <ToastTimer key={id} isHeld={id === hoveredId || id === focusedId} onExpire={() => onDismiss(id)} />
+      ))}
+      {createPortal(surface, dialog ?? document.body)}
+    </>
+  );
 }
 
-function ToastSurface({ lang, toasts, dismissLabel, onDismiss }: ToastsProps) {
+interface ToastSurfaceProps {
+  lang: string;
+  children: OctaneNode;
+  onRemove: () => void;
+}
+
+/** 置き場所が変わるたびに作り直される。要素が消えるときは leave や blur が届かないことがあるので、onRemove で知らせる。 */
+function ToastSurface({ lang, children, onRemove }: ToastSurfaceProps) {
   const surfaceRef = useRef<HTMLDivElement | null>(null);
-  useLayoutEffect(() => surfaceRef.current?.showPopover(), []);
+  useLayoutEffect(() => {
+    surfaceRef.current?.showPopover();
+    return onRemove;
+  }, []);
   return (
     <div ref={surfaceRef} class="pw-toasts" popover="manual" lang={lang}>
-      {toasts.map((toast) => (
-        <ToastItem key={toast.id} toast={toast} dismissLabel={dismissLabel} onDismiss={onDismiss} />
-      ))}
+      {children}
     </div>
   );
 }
 
-interface ToastItemProps extends Pick<ToastsProps, "dismissLabel" | "onDismiss"> {
-  toast: ToastEntry;
-}
-
-function ToastItem({ toast, dismissLabel, onDismiss }: ToastItemProps) {
-  const { id, tone, toneLabel, text } = toast;
-  const [isHovered, setHovered] = useState(false);
-  const [isFocused, setFocused] = useState(false);
-  const isHeld = isHovered || isFocused;
-  const dismiss = useEffectEvent(() => onDismiss(id));
+/** トースト 1 件の残り時間。portal の外に置き、ダイアログの開閉で時間が最初に戻らないようにする。 */
+function ToastTimer({ isHeld, onExpire }: { isHeld: boolean; onExpire: () => void }) {
+  const remaining = useRef(TOAST_DURATION_MS);
+  const expire = useEffectEvent(onExpire);
   useEffect(() => {
     if (isHeld) return;
-    const timer = setTimeout(() => dismiss(), TOAST_DURATION_MS);
-    return () => clearTimeout(timer);
+    const startedAt = performance.now();
+    const timer = setTimeout(() => expire(), remaining.current);
+    return () => {
+      clearTimeout(timer);
+      remaining.current -= performance.now() - startedAt;
+    };
   }, [isHeld]);
-  return (
-    <div
-      class="pw-toast-item"
-      onMouseEnter={() => setHovered(true)}
-      onMouseLeave={() => setHovered(false)}
-      onFocus={() => setFocused(true)}
-      onBlur={() => setFocused(false)}
-    >
-      <Toast
-        tone={tone}
-        {...(toneLabel === undefined ? {} : { toneLabel })}
-        dismissLabel={dismissLabel}
-        onDismiss={() => onDismiss(id)}
-      >
-        {text}
-      </Toast>
-    </div>
-  );
+  return null;
 }

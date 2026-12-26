@@ -87,6 +87,40 @@ test.each([
   expect(shown()).toBe(0);
 });
 
+test("載っていた時間を除いた残りの時間で消える", async () => {
+  render(Harness);
+  click("知らせる");
+  await advance(TOAST_DURATION_MS - 1000);
+  await act(() => void fireEvent.mouseEnter(item()));
+  await advance(TOAST_DURATION_MS);
+  await act(() => void fireEvent.mouseLeave(item()));
+  await advance(900);
+  expect(shown()).toBe(1);
+  await advance(100);
+  expect(shown()).toBe(0);
+});
+
+test("ダイアログを開閉しても、元の期限で消える", async () => {
+  render(Harness);
+  click("知らせる");
+  await advance(2000);
+  click("開く");
+  await advance(2000);
+  click("やめる");
+  expect(shown()).toBe(1);
+  await advance(TOAST_DURATION_MS - 4000);
+  expect(shown()).toBe(0);
+});
+
+test("ポインターが載ったままダイアログの中へ移っても、時間が来れば消える", async () => {
+  render(Harness);
+  click("知らせる");
+  await act(() => void fireEvent.mouseEnter(item()));
+  click("開く");
+  await advance(TOAST_DURATION_MS);
+  expect(shown()).toBe(0);
+});
+
 test("モーダルなダイアログが開いている間は、最前面のダイアログの中で top layer に出し直す", () => {
   render(Harness);
   click("知らせる");

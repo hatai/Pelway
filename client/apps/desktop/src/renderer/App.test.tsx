@@ -149,6 +149,33 @@ test("サーバーが落ちたら「つながっていません」を出して�
   expect((await screen.findByText(RECONNECTED)).closest(".pw-toast")).toBeTruthy();
 });
 
+test("復帰してすぐまた切れたら、「つながりました」を消して「つながっていません」だけを出す", async () => {
+  await open();
+  const refuse = () => Promise.reject(new Error("refused"));
+  server.responder = refuse;
+  await poll();
+  await screen.findByText(OFFLINE);
+  server.responder = null;
+  await poll();
+  await screen.findByText(RECONNECTED);
+  server.responder = refuse;
+  await poll();
+  await screen.findByText(OFFLINE);
+  await waitFor(() => expect(screen.queryByText(RECONNECTED)).toBeNull());
+});
+
+test("チャンネルが取れてメッセージだけが遅れて失敗したら、メッセージの読込中と失敗を出す", async () => {
+  let fail = () => {};
+  const failed = new Promise<Response>((resolve) => (fail = () => resolve(new Response(null, { status: 500 }))));
+  server.responder = (request, serve) => (request.path.endsWith("/messages") ? failed : serve(request));
+  render(App, { props: { locale: "ja", fetch: server.fetch } });
+  expect(await screen.findByText(message("ja", "messages.loading"))).toBeTruthy();
+  expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("案件B");
+  fail();
+  expect(await screen.findByText(message("ja", "messages.failed"))).toBeTruthy();
+  expect(screen.queryByText(message("ja", "channels.failed"))).toBeNull();
+});
+
 test("チャンネルが 1 つも無いサーバーでは、読込中のあとに空の案内を出す", async () => {
   server.responder = () => Response.json([]);
   render(App, { props: { locale: "ja", fetch: server.fetch } });

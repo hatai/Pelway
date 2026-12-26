@@ -19,10 +19,13 @@ export function App({ locale = initialLocale(navigator.language), fetch = browse
   const live = useLiveSession(config.data?.serverUrl ?? null, fetch);
   const { toasts, show, dismiss } = useToasts();
   const wasOffline = useRef(false);
+  const restoredToast = useRef<number | null>(null);
   useEffect(() => {
     if (live.connection === "connected" && wasOffline.current) {
-      show({ tone: "success", text: message(locale, "connection.restored") });
+      restoredToast.current = show({ tone: "success", text: message(locale, "connection.restored") });
     }
+    // 出している間にまた切れたら、「つながっていません」と食い違うので消す。
+    if (live.connection === "offline" && restoredToast.current !== null) dismiss(restoredToast.current);
     wasOffline.current = live.connection === "offline";
   }, [live.connection]);
   const members = live.channel?.members ?? [];

@@ -23,7 +23,7 @@ export interface LiveSnapshot {
   readonly connection: ConnectionState;
   /** 表示中のチャンネル。取得前と、チャンネルが 1 つも無いときは null。 */
   readonly channel: Channel | null;
-  /** 表示中のチャンネルのメッセージ（seq の昇順）。切断中は最後に取れた分を残す。 */
+  /** 表示中のチャンネルのメッセージ（seq の昇順）。切断中は最後に取れた分を残す。最初の取得では channel より後に入る。 */
   readonly messages: readonly StoredMessage[];
   /** 表示ユーザーの member_id。GET の `actor` と、投稿のヘッダーに使う。 */
   readonly actorId: string;
@@ -90,12 +90,15 @@ export class LiveSession {
     return this.#enqueue(async () => {
       let next: Pick<LiveSnapshot, "channel" | "messages" | "actorId">;
       let startedAs: string;
+      let isStale: boolean;
       try {
         do {
           startedAs = this.#snapshot.actorId;
           next = await this.#load(startedAs);
           // 取得の途中で表示ユーザーが切り替わったら、前のユーザーとして取った結果は使わない。
-        } while (startedAs !== this.#snapshot.actorId);
+          const { actorId } = this.#snapshot;
+          isStale = actorId !== startedAs && actorId !== next.actorId;
+        } while (isStale);
       } catch (error) {
         this.#update({ connection: "offline" });
         throw error;
@@ -164,6 +167,10 @@ export class LiveSession {
     if (channel === null) return { channel: null, messages: [], actorId };
     const viewer = findHuman(channel, actorId) ?? channel.members.find((m) => m.member_kind === "human");
     const viewerId = viewer?.member_id ?? actorId;
+    // 最初の取得では、メッセージを待つ間と取れなかったときに、どちらの一覧の状態かを画面が分けられるようにする。
+    if (this.#snapshot.channel === null && this.#snapshot.connection !== "connected") {
+      this.#update({ channel, actorId: viewerId });
+    }
     return { channel, messages: await this.#loadMessages(channel.channel_id, viewerId), actorId: viewerId };
   }
 

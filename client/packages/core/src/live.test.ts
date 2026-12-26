@@ -68,6 +68,31 @@ describe("取得", () => {
     expect(notified).toBe(before);
   });
 
+  test("最初の取得では、メッセージを待つ間も取れなかった後も、取れたチャンネルを持つ", async () => {
+    const { server, session } = setup({ actorId: "m-unknown" });
+    let whileLoading = session.getSnapshot();
+    server.responder = (request, serve) => {
+      if (request.path === CHANNELS) return serve(request);
+      whileLoading = session.getSnapshot();
+      return new Response(null, { status: 500 });
+    };
+    expect(await failure(session.refresh())).toEqual(["status", 500]);
+    const loaded = { channel: server.channel, messages: [], actorId: "m-tanaka" };
+    expect(whileLoading).toEqual({ connection: "connecting", ...loaded });
+    expect(session.getSnapshot()).toEqual({ connection: "offline", ...loaded });
+    server.responder = null;
+    server.requests.length = 0;
+    await session.refresh();
+    expect(server.requests.map((r) => r.path)).toEqual([CHANNELS, MESSAGES]);
+  });
+
+  test("最初の表示ユーザーがメンバーに居ないとき、替わりの人として 1 回だけ取る", async () => {
+    const { server, session } = setup({ actorId: "m-unknown" });
+    await session.refresh();
+    expect(session.getSnapshot().actorId).toBe("m-tanaka");
+    expect(server.requests.map((r) => r.path)).toEqual([CHANNELS, MESSAGES]);
+  });
+
   test("1 ページに収まらない履歴は、after_seq で続きを取る", async () => {
     const { server, session } = setup();
     while (server.messages.length < MESSAGE_PAGE_LIMIT + 5) server.addMessage("m-sato", "human", "履歴");
