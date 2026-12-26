@@ -268,3 +268,16 @@ round 5 の最終から変わった 2 件だけを書く。ほかの筋は「失
 5. 改善案: `crates/pelway-contract` の `PostMessageRequest` が配列形式（フィールド順の 3 要素）も受け付けることが意図したものかを確認する（意図でなければ実サーバーの側で拒む。意図なら偽サーバーも同じに受け付ける）。`docs/agents/implement-issue-details.md` の「verify の失敗が自分の変更と無関係に見えるとき」に、`deny-check` の advisory DB の取得失敗は再実行で通るか確かめるだけでよいことを書く
 
 使ったスキル: implement-issue、write-pull-request、ja-text-communication
+
+## PR-2b（通信層 `LiveSession`）
+
+分割計画の PR-2b の受け入れ条件（b-1〜b-5）を引き継ぎ、今の main の上で書き直した。T3 側の手元にあったコミットは push されていなかったので使っていない。
+
+Slint 版の `live.rs` と変えたところ:
+
+- 投稿の宛先と名義は、`client_msg_id` ごとの表ではなく `PendingPost` の値に固定する。表が長時間の稼働で増え続ける繰越 nit は、これで無くなる。
+- `channel_id` は path の成分としてエンコードする（繰越 nit のもう 1 件）。
+- 途中で中断した取得を続きから再開する仕組みと、応答の大きさに応じて件数を減らす仕組みは移していない。デモの履歴の量では要らないため。
+- 4xx で断られた投稿は切断と扱わない。Slint 版は「つながっていません」にしていたが、サーバーは応えているため。
+
+確かめ方は `client/packages/core/src/live.test.ts`。
