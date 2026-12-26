@@ -43,7 +43,10 @@ test("候補を入れると、前後の文を残して @名前 と空白に置�
   const alice = member("m-alice", "Alice");
   expect(insert("@ALICE hi", 3, alice, [alice])).toEqual({ text: "@Alice hi", caret: 7 });
   expect(insert("@ALIBI hi", 3, alice, [alice]).text).toBe("@Alice IBI hi");
+  // 英数字が続くときは別の語の途中なので消さない（m-1 と m-10）。
   const mari = member("m-mari", "Mari");
+  const first = member("m-1", "Mari");
+  expect(insert("@m-10 hi", 2, first, [first]).text).toBe("@Mari -10 hi");
   expect(insert("@m-mari hi", 2, mari, [mari]).text).toBe("@Mari hi");
   expect(insert("@mari hi", 2, mari, [mari]).text).toBe("@Mari hi");
   // サーバーが表示名の完全一致で 1 人に決められない名前は、ID で書く。
