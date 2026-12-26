@@ -1,5 +1,6 @@
-export { ChannelView } from "./ChannelView";
-export type { ChannelViewProps } from "./ChannelView";
+export { ChannelView } from "./features/conversation/ChannelView";
+export type { ChannelViewProps } from "./features/conversation/ChannelView";
+export type { ComposerAction, ComposerKeyInput } from "./features/conversation/Composer";
 export { Button } from "./Button";
 export type { ButtonProps } from "./Button";
 export { TextInput } from "./TextInput";

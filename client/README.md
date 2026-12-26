@@ -22,7 +22,7 @@ Pelway のデスクトップアプリ（Electron）と、その画面（Octane�
 
 `packages/tokens` は `../docs/design-system/tokens/pelway.tokens.json` を読み、4 テーマ（`light`、`dark`、`light-high-contrast`、`dark-high-contrast`）の CSS 変数に写す。正本 JSON は読むだけで書き換えない。変数名は leaf の `$extensions.pelway.css` が `--` で始まるときだけそれを使い、`--` で始まらない値とグループに付いた `css` は変数名として扱わず、`$extensions.pelway.cssPrefix` と leaf のパスから作る。`cssValue` の指定を優先し、参照は参照元の scope から `var(--...)` で正しく見え、かつ同名の宣言が cascade で参照先を隠さないときだけ `var` に写す。別テーマや base から mobile への参照のようにそもそも見えない参照は生成時に拒否し、mobile の値が同じ変数名の base を指すときや同名の上書きに隠されるときは参照先の実値に解決する。
 
-desktop の `dev` と `build` では、`apps/desktop/electron.vite.config.ts` が `packages/tokens/src/write-themes-css.ts` を呼んで `apps/desktop/src/renderer/generated/tokens.css` を作る。このファイルは生成物なので git に入れない。`apps/desktop/src/renderer/index.html` は同じファイルを `<link rel="stylesheet">` で読み、`<html>` に `data-pw-theme="light"` と `data-pw-platform="desktop"` を付ける。テーマを切り替えるときは `data-pw-theme` を 4 テーマのどれかに変える。mobile の値を使う場面では `data-pw-platform="mobile"` にする。
+desktop の `dev` と `build` では、`apps/desktop/electron.vite.config.ts` が `packages/tokens/src/write-themes-css.ts` を呼んで `apps/desktop/src/renderer/generated/tokens.css` を作る。このファイルは生成物なので git に入れない。`apps/desktop/src/renderer/index.html` は同じファイルを `<link rel="stylesheet">` で読み（`packages/ui` の部品の CSS は、隣の `app.css` が取り込む）、`<html>` に `data-pw-theme="light"` と `data-pw-platform="desktop"` を付ける。テーマを切り替えるときは `data-pw-theme` を 4 テーマのどれかに変える。mobile の値を使う場面では `data-pw-platform="mobile"` にする。
 
 `packages/ui` の部品では、次のように CSS 変数を使う。
 

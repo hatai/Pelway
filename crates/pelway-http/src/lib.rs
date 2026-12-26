@@ -2370,9 +2370,7 @@ fn handle_list_channel_messages(
         return Response::error(404, &HttpError::NotFound, log::Code::NotFound);
     }
     let messages: Vec<_> = store
-        .channel_messages(&channel_id)
-        .into_iter()
-        .filter(|m| after_seq.is_none_or(|a| m.seq > a) && before_seq.is_none_or(|b| m.seq < b))
+        .channel_messages_between(&channel_id, after_seq, before_seq)
         .take(limit.unwrap_or(u64::MAX) as usize)
         .collect();
     logger.emit(log::Event::MessagesListed {

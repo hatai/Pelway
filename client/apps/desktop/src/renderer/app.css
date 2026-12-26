@@ -1,0 +1,7 @@
+@import "@pelway/ui/components.css";
+
+body {
+  margin: 0;
+  color: var(--pw-ink);
+  background: var(--pw-bg);
+}

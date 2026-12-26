@@ -1,6 +1,6 @@
 # Reason / Reason Network（Reason Machines）
 
-確認日：2026-11-11（JST、日本時間）
+確認日：2026-11-11（JST、日本時間）。名称、価格、同席の行は2026-12-26（JST）に再確認
 
 一覧と比較の前提は[競合調査](../competitors.md)を参照する。「確認」は公式資料・公開リポジトリに記載があるという意味で、実機検証済みではない。「未確認」は今回の資料で裏付けられなかった項目で、機能がないという意味ではない。
 
@@ -10,19 +10,19 @@
 
 | 項目 | 内容 |
 |---|---|
-| 提供元 | Reason Machines。Y Combinator（F26）の支援先と記載。[公式][reason] |
+| 提供元 | Reason（旧称Reason Machines。公式サイトはreason.bot）。Y Combinator（F26）の支援先と記載。[公式][reason] [変更履歴][changelog] |
 | 公式URL | [reasonmachines.com][reason]、[ドキュメント][docsidx]、[reason-machines/reason-network][netrepo] |
 | 製品の説明 | Reasonはリポジトリ、ツール、計算機を使うコーディングエージェント。利用者のPCとReasonのcloud computerでコード編集とコマンド実行を行う。Reason Networkは、利用者や知人のPC上のコーディングエージェント同士が仕事を頼み合うpeer-to-peerのネットワーク。[ドキュメント][docsidx] [利用ガイド][reasonguide] [Network][netdoc] |
 | 利用経路 | Webアプリ、デスクトップアプリ（Mac）、CLI、HTTP API、MCP、ACP、Slack。[ドキュメント][docsidx] [公式][reason] [AI employees][reasonjobs] |
 | ライセンス | Reason本体の公開リポジトリは未確認。Reason Networkのエンジンは`MIT OR Apache-2.0`。[Cargo.toml][netcargo] [Network][netdoc] |
-| 価格 | Pro $50/人/月（週1,250 credits）、Max $200/人/月（週5,000 credits）、Enterpriseは要問い合わせ。1 credit = $0.04。追加購入は$20〜$500の一回払いで、期限なしでworkspace共有。持ち込みモデル（ChatGPT、Claude、API keyなど）は提供元が請求。Reason Networkは無料。[プラン][reasonprice] [Network][netdoc] |
+| 価格 | Free（対象の新しい個人workspaceで1日10 credits）、Pro $20/月（500 credits、週ごとに配分）から。月の予算を選ぶ形で、$50なら1,250 credits。Enterpriseは要問い合わせ。以前からの契約は元の条件のまま。一方、公式ドキュメントのプランのページはPro $50/人/月、Max $200/人/月と記載し、料金ページと合わない。Reason Networkは無料。[料金][price2] [プラン][reasonprice] [Network][netdoc] |
 | 席 | 他のメンバーがいるworkspaceでは、各人にProまたはMaxの席が必要（Enterpriseなどを除く）。[プラン][reasonprice] |
 
 ## 機能
 
 | 観点 | 内容 | 出典 |
 |---|---|---|
-| 複数人＋複数AIの同一チャンネル参加 | workspaceにはOwner、Admin、Memberの役割がある。Slackのスレッドで@Reasonに依頼できる。同じ業務チャンネルに複数人と複数AIが常駐する仕様は未確認。 | [Workspaces][ws] [公式][reason] |
+| 複数人＋複数AIの同一チャンネル参加 | workspaceにはOwner、Admin、Memberの役割がある。Slackのスレッドで@Reasonに依頼できる。sessionの中で別の人や別のエージェントをメンションして加えられる。Botをworkspaceの全員と共有でき、Botごとにモデル、skill、記憶を持つ。人とAIが常駐する独自の業務チャンネルは未確認。 | [Workspaces][ws] [公式][reason] [変更履歴][changelog] |
 | AIの役割・専門性の設定 | Reasonは名前と継続指示を持つエージェント。指示には仕事、信頼する参照元、返信してよい相手、禁止事項を書く。修正は記憶に残る。公式トップは「名前とチームを付ける」と説明。 | [AI employees][reasonjobs] [公式][reason] |
 | 起動条件 | Loopで定時（cronなど）、webhook、GitHubのイベント、Slackチャンネルの新着で動く。 | [AI employees][reasonjobs] |
 | 実行能力 | 1つのSessionで利用者のPCとcloud computerの両方でコマンドを実行できる。cloud computerはブラウザとterminalを持つ。非公開リポジトリにはReason GitHub Appを入れ、PRを作る。 | [利用ガイド][reasonguide] [Computers][computers] [AI employees][reasonjobs] |
@@ -95,6 +95,8 @@ Reason本体は公式ドキュメントから、Reason Networkは公開リポジ
 - [Reason Machines：reason-network DESIGN.md](https://github.com/reason-machines/reason-network/blob/main/DESIGN.md)
 - [Reason Machines：reason-machines/OpenAra](https://github.com/reason-machines/OpenAra)
 - [Reason Machines：reason-machines/reason-plugins](https://github.com/reason-machines/reason-plugins)
+- [Reason：Changelog](https://reason.bot/changelog)
+- [Reason：Pricing](https://reason.bot/pricing)
 
 [reason]: https://reasonmachines.com/
 [docsidx]: https://docs.reasonmachines.com/llms.txt
@@ -110,3 +112,5 @@ Reason本体は公式ドキュメントから、Reason Networkは公開リポジ
 [netdesign]: https://github.com/reason-machines/reason-network/blob/main/DESIGN.md
 [openara]: https://github.com/reason-machines/OpenAra
 [plugins]: https://github.com/reason-machines/reason-plugins
+[changelog]: https://reason.bot/changelog
+[price2]: https://reason.bot/pricing

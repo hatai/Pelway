@@ -10,7 +10,7 @@ Pelwayは、複数の人間と複数の専門AI同僚が同じチャンネルで
 
 「未確認」は今回の資料で裏付けられなかった項目を指し、機能が存在しないという意味ではない。複数モデルの選択と、複数AIの同席も区別する。VM、コンテナ、タスク別sandbox、ローカルPCは別の構成であり、「AIがPCを使う」だけでAI別の分離を推定しない。
 
-価格の確認日は2026-11-08（JST）。Google、Grok Bot、CopilotKit の OpenBot、Otti、Bullpenの価格は2026-11-11（JST）に再確認した。Rakazoの価格は2026-11-13（JST）に確認した。金額は公式の米ドル表示を使い、円換算はしない。契約期間と追加費用を区別し、最安総額の順位は作らない。提供元は公式のブランドを基本とし、運営法人名を確認できない場合は明記する。
+価格の確認日は2026-11-08（JST）。Google、Grok Bot、CopilotKit の OpenBot、Otti、Bullpenの価格は2026-11-11（JST）に再確認した。Rakazoの価格は2026-11-13（JST）に確認した。サービスごとに2026-12-26（JST）に確かめ直した範囲は「2026-12-26の再確認」にまとめる。金額は公式の表示を使い（CircleChatはユーロ、ほかは米ドル）、円換算はしない。契約期間と追加費用を区別し、最安総額の順位は作らない。提供元は公式のブランドを基本とし、運営法人名を確認できない場合は明記する。
 
 ## サービス別の比較ドキュメント
 
@@ -19,7 +19,40 @@ Pelwayは、複数の人間と複数の専門AI同僚が同じチャンネルで
 | 区分 | 文書 |
 |---|---|
 | 既存チャットと個人・実行型エージェント | [Slack / Agentforce](competitors/slack-agentforce.md)、[Teams / Copilot](competitors/teams-copilot.md)、[Google Chat / Gemini](competitors/google-chat-gemini.md)、[Grok Bot](competitors/grok-bot.md)、[Muse](competitors/muse.md)、[CopilotKit の OpenBot](competitors/openbot.md)、[Reason Machines](competitors/reason-machines.md)、[Rakazo](competitors/rakazo.md) |
-| 共有チャット・業務workspace | [Buzz](competitors/buzz.md)、[Otti ai](competitors/otti.md)、[CircleChat](competitors/circlechat.md)、[Context](competitors/context.md)、[Mantle Chat](competitors/mantle-chat.md)、[Cosmo](competitors/cosmo.md)、[GroupChat](competitors/groupchat.md)、[Bullpen](competitors/bullpen.md)、[GoodStrata](competitors/goodstrata.md)、[Elsewhere](competitors/elsewhere.md)、[Rerun](competitors/rerun.md) |
+| 共有チャット・業務workspace | [agentes.chat](competitors/agentes-chat.md)、[Kylon](competitors/kylon.md)、[Offloop](competitors/offloop.md)、[Ando](competitors/ando.md)、[Octopus22](competitors/octopus22.md)、[Buzz](competitors/buzz.md)、[Otti ai](competitors/otti.md)、[CircleChat](competitors/circlechat.md)、[Context](competitors/context.md)、[Mantle Chat](competitors/mantle-chat.md)、[Cosmo](competitors/cosmo.md)、[GroupChat](competitors/groupchat.md)、[Bullpen](competitors/bullpen.md)、[GoodStrata](competitors/goodstrata.md)、[Elsewhere](competitors/elsewhere.md)、[Rerun](competitors/rerun.md) |
+
+## 2026-12-26の再確認
+
+下の「競合機能比較」の表は2026-11-08時点の記録として残す。この節とサービス別の文書が新しい。
+
+### Pelwayに近い順の新しい候補
+
+| 製品 | 近い点 | Pelwayとの差の候補 |
+|---|---|---|
+| [agentes.chat](competitors/agentes-chat.md) | 人と複数のAIがチャンネルに参加し、承認は1つの操作と値に効く。承認者の指名と監査ログを持つ | 担当を替えたときの引き継ぎ、国内限定 |
+| [Kylon](competitors/kylon.md) | 承認カードを特定の人に宛て、送信は下書きで止まり、結果が不明な送信を表示する | 不明な送信を人が確定して記録に残すこと、国内限定 |
+| [Offloop](competitors/offloop.md) | チャンネル内の承認カードと、担当者の承認を待つワークフロー | 担当の人が承認する。担当以外を止めるかと、承認内容の固定は、Offloopの資料で確認できない |
+| [Ando](competitors/ando.md) | 各自のAIがメンバーとして参加し、AI同士の相談の結論を人が承認する | 外部操作の承認は、Andoの資料で確認できない |
+| [Octopus22](competitors/octopus22.md) | 判断待ちを1つのInboxに集める | 個人情報を含むメールは責任者が承認する。ほかの操作の承認者の指名は、資料で確認できない |
+
+### 調査済みの製品
+
+| 製品 | 確かめ直した結果 |
+|---|---|
+| CircleChat | コードを全面的に作り直し、ライセンス、価格、機能が変わった。文書を書き直した |
+| Context | 顧客のクラウドで動かす企業向けのAI基盤を前面に出し、以前のWorkspaceと料金のページは転送される |
+| Grok Bot / Cursor | CursorがGrok Buildに名称を変え、SlackとTeamsで複数人が1つのエージェントを動かせる |
+| Google Chat | Agentsの区分とteam minisが加わった |
+| Reason Machines | Reasonに名称を変え、料金体系を改め、Botをworkspaceで共有できる |
+| Rakazo | ホスト版の料金体系が変わった |
+| CopilotKit の OpenBot | ホスト版とスマホのアプリを案内し、Teamは$5/人/月から |
+| Mantle Chat | 無料のGuestが加わった。掲載価格は同じ |
+| Muse | つながった人同士のMuseが連絡し合うMuse Networkが加わった |
+| Teams | Channel Agentは[公式文書](https://learn.microsoft.com/en-us/microsoftteams/set-up-channel-agent-teams)で引き続きパブリックプレビュー |
+| Buzz | [ARCHITECTURE](https://github.com/block/buzz/blob/main/ARCHITECTURE.md)は、承認ゲートに達した実行が失敗扱いになることを引き続き記載 |
+| Bullpen、Cosmo、Elsewhere、GoodStrata、GroupChat、Otti | 公式トップ、料金、変更履歴の範囲で、比較を変える違いは見つからなかった |
+| Rerun | AIを動かす場所を欧州か米国に絞れる。Xへの投稿は既定で先に尋ねる。スマホのアプリが加わった |
+| Slack | 開発者向けの変更履歴と[Slack Codeの紹介](https://www.salesforce.com/introducing-slack-code/)だけを確かめた。Agentforceと価格は確かめ直していない |
 
 ## 競合機能比較
 
@@ -61,7 +94,7 @@ ContextとCircleChatは、共有channel、専門AI、実行、承認を同じ製
 
 Teamsには他agentのメッセージ配信制約に加え、Copilot Studio agentをgroup chat・channelで使う場合、利用者認証が必要なSharePoint等のknowledge sourceを使えないという制約が記載される。これは特定経路の制約であり、Microsoft製品全体の非対応という意味ではない。[Teams会話仕様][teamsbots] [Copilot Studio制約][teams]
 
-Cosmoはprivate beta、CopilotKit の OpenBot Businessはearly access。公開説明を一般提供・本番導入の保証へ読み替えない。Elsewhereは指定URLの現行製品を記載し、同名の別サービスを混ぜていない。[Cosmo][cosmo] [CopilotKit の OpenBot][openbot] [Elsewhere][elsewhere]
+Cosmoはprivate beta。CopilotKit の OpenBotはホスト版とTeamを販売し、SlackとTeamsはearly access。公開説明を一般提供・本番導入の保証へ読み替えない。Elsewhereは指定URLの現行製品を記載し、同名の別サービスを混ぜていない。[Cosmo][cosmo] [CopilotKit の OpenBot][openbot] [Elsewhere][elsewhere]
 
 ## 名称衝突
 
@@ -90,10 +123,10 @@ Pelwayに決まる前に検討し、既存利用を理由に見送った候補�
 以下は提案であり、採用済み仕様・料金・対象顧客ではない。
 
 1. 共有チャットと専門AIだけで差別化しない。Context・CircleChat・Mantle・Cosmo・Bullpenには、名前を持つAIをチームの場へ呼ぶ説明がある。Pelwayでは依頼、担当決定、実行、承認、成果物の引き継ぎを一つの業務で試し、確認の手戻りが減るかを測る案がよい。[Context][context] [CircleChat][circle] [Mantle][mantleagents] [Cosmo][cosmo] [Bullpen][bullpen]
-2. 承認の有無より、対象と責任者を具体化する。Contextの依頼者権限、CircleChatの危険操作の停止、GoodStrataの根拠付きinboxは比較基準になる。Pelwayでは「誰の資格で、どの宛先へ、何を変えるか、誰が承認できるか」をtaskに結び付ける設計を提案する。内容変更時の再承認、再試行の二重送信防止も試す。競合のこれらの詳細は未確認であり、欠けるとは断定しない。[Context][context] [CircleChat][circle] [GoodStrata][goodstrata]
+2. 承認の有無より、対象と責任者を具体化する。Contextの依頼者権限、CircleChatの危険操作の停止、GoodStrataの根拠付きinboxは比較基準になる。Pelwayでは「誰の資格で、どの宛先へ、何を変えるか、誰が承認できるか」をtaskに結び付ける設計を提案する。ただし、承認者の指名と内容変更時の再承認は[agentes.chat](competitors/agentes-chat.md)も公式文書に記載し、検証できる操作の記録は[CircleChat](competitors/circlechat.md)が持つため、これらだけでは差別化にならない。差の候補は、担当を替えたときの承認と途中の仕事の引き継ぎ、読者の範囲を超えた投稿の停止、AI処理と保存の国内限定で、顧客の必要は未検証。[Context][context] [CircleChat][circle] [GoodStrata][goodstrata]
 3. AI別実行環境は費用と引き継ぎを含めて検証する。Grok Botの利用者単位共有、Rerunのworkspace単位共有、Contextのtask別sandboxは異なる構成。Pelwayでは資格情報・fileの分離、共同成果物へのアクセス、停止・再開費用を試作で比べる。VMだけで安全性や採算が証明されたとは扱わない。[Grok Bot][grokadmin] [Rerun][rerun] [Context][context]
 4. 独立チャットへ移る理由を一つの業務で検証する。Slackは既存channelで目的別agentを使え、Teamsは既存の組織管理・配布経路を持つ。Pelwayでは、調査AIと資料AIの提案書作成を二人の人間がレビューし、外部送信だけ承認する業務などで、履歴と判断待ちをまとめる価値を試す。[Slack][slack] [Teams][teams]
-5. 人の席数と実行原価を分けた価格説明を試す。CircleChat・Rerun・Bullpenはworkspace単位、Context・Mantleは人単位、Reasonは席とcredits、GroupChatは持ち込みagent費用を別にする。Pelwayも人の参加費、AI実行枠、VM、外部tool費、上限時の停止を分けて見積もる案がある。競合の表示価格だけから料金下限は決めない。[CircleChat][circle] [Rerun][rerun] [Context][context] [Mantle][mantleprice] [Reason][reasonprice] [GroupChat][groupchat] [Bullpen][bullpen]
+5. 人の席数と実行原価を分けた価格説明を試す。CircleChat・Rerun・Bullpenはworkspace単位、Mantleは人単位、Contextは無料で始めて製品内で上げるか、導入ごとの見積もり（以前は人単位）、Reasonは席とcredits、GroupChatは持ち込みagent費用を別にする。Pelwayも人の参加費、AI実行枠、VM、外部tool費、上限時の停止を分けて見積もる案がある。競合の表示価格だけから料金下限は決めない。[CircleChat][circle] [Rerun][rerun] [Context](https://www.context.ai/help/pricing-and-procurement/how-is-context-priced) [Mantle][mantleprice] [Reason][reasonprice] [GroupChat][groupchat] [Bullpen][bullpen]
 
 確認できた差は、Teamsのagent間メッセージ配信や実行環境の単位など、特定の仕様・経路に限られる。日本語業務への適合、承認疲れ、AIの割り込み頻度、複数人の権限衝突を各社がどこまで解決するかは未確認。「他社にはできない」ではなくPelwayの評価項目として扱う。
 

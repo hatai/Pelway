@@ -1,6 +1,6 @@
 # Mantle Chat
 
-確認日：2026-11-11（JST、日本時間）
+確認日：2026-11-11（JST、日本時間）。価格とGuestの行は2026-12-26（JST）に再確認
 
 一覧と比較の前提は[競合調査](../competitors.md)を参照する。「確認」は公式資料・公開リポジトリに記載があるという意味で、実機検証済みではない。「未確認」は今回の資料で裏付けられなかった項目で、機能がないという意味ではない。
 
@@ -22,6 +22,7 @@
 | 観点 | 内容 | 出典 |
 |---|---|---|
 | 複数人＋複数AIの同一チャンネル参加 | channelで誰でもAIをメンションでき、回答はchannel全体に見える。保存したagentも `@` で選んでchannelの話し合いに呼ぶ。agentはworkspaceの共有資源。 | [公式][top] [Agents][agents] |
+| 社外の人の参加 | 全プランで無料のGuestを招待できる。workspace、チャンネル、canvasを読み取り専用にできる。 | [11月の更新][nov] |
 | AIの役割・専門性の設定 | agentごとに名前、短い説明、instructions、model、knowledge（fileとcanvas）、tools（接続アプリの操作）を設定する。テンプレートから作ることもできる。 | [Agents][agents] |
 | 実行能力 | Tasksは手動、定期、On Complete、接続アプリのイベントで起動し、指定したchannelへ結果を投稿する。自動起動は有料plan。macOSアプリはCodex、Claude Code、Cursor、OpenCode、Grok CLIを利用者のMac上で動かし、fileの編集とコマンドを実行する。 | [Tasks][tasks] [desktop][desktop] |
 | 承認・権限管理（Macのcoding agent） | 権限はRead only、Ask first（既定）、Edit automatically（コマンドは承認）、Full accessの4段階。Edit automaticallyとFull accessはフォルダごとに一度確認する。Plan modeもある（Claude Code、Codex、OpenCode）。 | [desktop][desktop] |
@@ -103,6 +104,7 @@
 - [null-decision/mantle-chat-plugin docs/tools.md](https://github.com/null-decision/mantle-chat-plugin/blob/main/docs/tools.md)
 - [null-decision/mantle-chat-plugin scripts](https://github.com/null-decision/mantle-chat-plugin/tree/main/scripts)
 - [null-decision/mantle-chat-plugin .claude-plugin/plugin.json](https://github.com/null-decision/mantle-chat-plugin/blob/main/.claude-plugin/plugin.json)
+- [Mantle：November 2026 update](https://mantle.chat/blog/monthly-update-november-2026)
 
 [top]: https://mantle.chat/
 [price]: https://mantle.chat/pricing
@@ -119,3 +121,4 @@
 [tools]: https://github.com/null-decision/mantle-chat-plugin/blob/main/docs/tools.md
 [pluginscripts]: https://github.com/null-decision/mantle-chat-plugin/tree/main/scripts
 [pluginjson]: https://github.com/null-decision/mantle-chat-plugin/blob/main/.claude-plugin/plugin.json
+[nov]: https://mantle.chat/blog/monthly-update-november-2026

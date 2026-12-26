@@ -391,6 +391,8 @@ rm -f ~/.config/pelway-agent-notify/age.txt
 - **QA の App**: GitHub App `pelway-qa` とその鍵。QA は普通の `gh` で行う（`docs/agents/qa-checklist.md`）。
 - **実装担当の sandbox**: コマンドを bwrap の中で動かしていた道具（`~/.local/share/pelway-sandbox/` など）。実装は普段のエージェントを T3 の worktree で動かす（`docs/superpowers/specs/agent-team.md` の「実装担当の権限」）。
 
+ただし、`AGENTS.md`「GitHub access」の条件に合わせてコメントと approve に bot の名義を使う個人の環境では、そのための GitHub App の鍵を残してよい。
+
 これらを用意したことがある PC では、次の設定が残っていることがある。ホームの下と `/etc` の設定なので、片付けは PC の持ち主が行う。上から順に進める。
 
 | 順 | 残っている設定 | 片付け方 |
@@ -401,14 +403,14 @@ rm -f ~/.config/pelway-agent-notify/age.txt
 | 4 | T3 の動いているプロセス | T3 を再起動する。動いているプロセスは古い設定のまま動き続ける |
 | 5 | `~/.local/share/pelway-sandbox/`・`~/.local/bin/devin-impl`・`~/.config/devin-impl/` | 消す。`~/.local/share/pelway-sandbox/` は、Devin CLI を動かす worktree のどれにも `.devin/hooks.v1.json` が残っていないことを確かめてから消す。残っている worktree では、Devin CLI がコマンドの前にこの中の `devin-hook` を呼ぶ。main を取り込めば無くなる |
 | 6 | `~/.codex-review`・`~/.codex-review-home`・`~/.claude-review`・`~/.claude-review-home`・`~/.config/devin-review`・`~/.config/devin-review-root`・`~/.local/bin/devin-review` | 消す。`~/.codex-review/auth.json` と `~/.config/devin-review-root/` の中には普段の設定へのシンボリックリンクがあることがあるので、リンク先は消さない |
-| 7 | `~/.config/pelway-agent/`・`~/.config/pelway-agent-review/`・`~/.config/pelway-agent-qa/` | 見張り（`scripts/conductor-watch.sh`）を動かしている PC では、main を取り込み、`systemctl --user restart pelway-conductor-watch.service` で起動し直してから消す。`scripts/conductor-watch-ensure.sh` は、動いている見張りを古い版でも残すので、起動し直しには使えない。中身は GitHub App の秘密鍵である |
+| 7 | `~/.config/pelway-agent/`・`~/.config/pelway-agent-review/`・`~/.config/pelway-agent-qa/` | 見張り（`scripts/conductor-watch.sh`）を動かしている PC では、main を取り込み、`systemctl --user restart pelway-conductor-watch.service` で起動し直してから消す。`scripts/conductor-watch-ensure.sh` は、動いている見張りを古い版でも残すので、起動し直しには使えない。中身は GitHub App の秘密鍵である。上の例外に当たる PC では、使っている名義の鍵のディレクトリは消さない |
 
 次は、まだ消さない。
 
 - `~/.config/fnox/age.txt`: fnox の既定の age 鍵で、グローバル設定（`~/.config/fnox/config.toml`）のほかの秘密もこの鍵で復号することがある。
 - `~/.config/pelway-agent-notify/`: 見張り役が今も使う（「通知用の秘密（agent-watch の fnox 設定と age 鍵）」）。
 
-GitHub App（`pelway-dev`・`pelway-review`・`pelway-qa`）のアンインストールと鍵の失効は hatai が行う。リポジトリの中に、これらの App を使う道具は無い。
+GitHub App（`pelway-dev`・`pelway-review`・`pelway-qa`）のアンインストールと鍵の失効は hatai が行う。上の例外に当たる環境では、使っている名義の App と鍵は残す。リポジトリの中に、これらの App を使う道具は無い。
 
 ## 指揮役スレッドのコンテキスト圧縮の検証（Issue #296）
 

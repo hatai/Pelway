@@ -4,33 +4,26 @@ import { tmpdir } from "node:os";
 import { isAbsolute, join, relative, resolve } from "node:path";
 import { build } from "electron-vite";
 
-function attributesOf(tag: string): Map<string, string> {
-  const source = tag.replace(/^<[a-zA-Z][^\s>]*\s*/, "").replace(/\/?>\s*$/, "");
-  const attributes = new Map<string, string>();
-  for (const match of source.matchAll(/([^\s=/>]+)(?:\s*=\s*("[^"]*"|'[^']*'|[^\s>]+))?/g)) {
-    const name = match[1];
-    if (name === undefined) continue;
-    const raw = match[2] ?? "";
-    const quoted = (raw.startsWith('"') && raw.endsWith('"')) || (raw.startsWith("'") && raw.endsWith("'"));
-    attributes.set(name.toLowerCase(), quoted ? raw.slice(1, -1) : raw);
-  }
-  return attributes;
-}
-
-function withoutHtmlComments(html: string): string {
-  return html.replace(/<!--[\s\S]*?-->/g, "");
+function attributesOfElements(html: string, selector: string): Map<string, string>[] {
+  const elements: Map<string, string>[] = [];
+  new HTMLRewriter()
+    .on(selector, {
+      element(element) {
+        elements.push(new Map(element.attributes));
+      },
+    })
+    .transform(html);
+  return elements;
 }
 
 function htmlElementAttributes(html: string): Map<string, string> {
-  const tag = /<html\b[^>]*>/i.exec(withoutHtmlComments(html));
-  if (tag === null) throw new Error("renderer HTML に <html> がありません");
-  return attributesOf(tag[0]);
+  const attributes = attributesOfElements(html, "html")[0];
+  if (attributes === undefined) throw new Error("renderer HTML に <html> がありません");
+  return attributes;
 }
 
 function activeStylesheetHrefs(html: string): string[] {
-  const uncommented = withoutHtmlComments(html);
-  return [...uncommented.matchAll(/<link\b[^>]*>/gi)]
-    .map((match) => attributesOf(match[0]))
+  return attributesOfElements(html, "link")
     .filter((attributes) => (attributes.get("rel") ?? "").toLowerCase().split(/\s+/).includes("stylesheet"))
     .map((attributes) => attributes.get("href"))
     .filter((href): href is string => href !== undefined);
@@ -47,9 +40,7 @@ function builtStylesheetPath(rendererRoot: string, href: string): string {
 }
 
 function activeCspContents(html: string): string[] {
-  const uncommented = withoutHtmlComments(html);
-  return [...uncommented.matchAll(/<meta\b[^>]*>/gi)]
-    .map((match) => attributesOf(match[0]))
+  return attributesOfElements(html, "meta")
     .filter((attributes) => (attributes.get("http-equiv") ?? "").toLowerCase() === "content-security-policy")
     .map((attributes) => attributes.get("content"))
     .filter((content): content is string => content !== undefined);
@@ -154,7 +145,11 @@ test("main・preload・renderer のビルド出力が依存 bundle とテーマ 
     expect(existsSync(cssPath)).toBe(true);
     const builtCss = readFileSync(cssPath, "utf8");
     const generatedCss = readFileSync(join(import.meta.dirname, "src/renderer/generated/tokens.css"), "utf8");
-    expect(builtCss).toBe(generatedCss);
+    expect(builtCss.startsWith(generatedCss)).toBe(true);
+    // app.css の `@import "@pelway/ui/components.css"` は中身に展開される（残ると配布版で読めない）。
+    const componentsCss = readFileSync(new URL(import.meta.resolve("@pelway/ui/components.css")), "utf8");
+    expect(builtCss).toContain(componentsCss.trim());
+    expect(builtCss).not.toContain("@import");
   } finally {
     process.chdir(cwd);
     rmSync(outDir, { recursive: true, force: true });

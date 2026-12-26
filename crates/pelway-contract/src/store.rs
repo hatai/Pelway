@@ -41,7 +41,9 @@ use crate::ids::{
 use crate::member::{ChannelMember, MemberKind};
 use crate::message::Channel;
 
+mod message_log;
 mod persist;
+use message_log::MessageLog;
 pub use persist::{ChatPersistence, PersistError, SavedChat};
 
 /// サーバーが付けた時刻（UNIX エポックからのミリ秒）。ログの `ts_ms` と同じ単位。
@@ -621,7 +623,7 @@ fn validate_scope(column: &'static str, value: &str) -> Result<(), StoreError> {
 /// 本文中の `@メンション` のトークン（`@` の直後の名前・ID 部分）を出現順に抜き出す。
 /// トークンは Unicode の英数字（かな・漢字を含む）と `-`・`_` の連続で、
 /// 空白・句読点・`@`・その他の記号で切れる。`@` の直後がトークン文字で
-/// なければその `@` はメンションではない。
+/// なければその `@` はメンションではない。日本語入力で打たれる全角の `＠` も `@` と同じに読む。
 fn mention_tokens(body: &str) -> Vec<&str> {
     let mut tokens = Vec::new();
     let mut i = 0;
@@ -629,7 +631,7 @@ fn mention_tokens(body: &str) -> Vec<&str> {
         let Some(c) = body[i..].chars().next() else {
             break;
         };
-        if c != '@' {
+        if !matches!(c, '@' | '＠') {
             i += c.len_utf8();
             continue;
         }
@@ -656,7 +658,7 @@ fn mention_tokens(body: &str) -> Vec<&str> {
 pub struct DataStore {
     workspaces: Vec<StoredWorkspace>,
     channels: Vec<Channel>,
-    messages: Vec<StoredMessage>,
+    messages: MessageLog,
     explicit_memories: Vec<ExplicitMemory>,
     basis_records: Vec<BasisRecord>,
     use_policies: Vec<UsePolicy>,
@@ -855,10 +857,20 @@ impl DataStore {
     /// channel のメッセージ一覧（保存順 = seq の昇順。`seq` はチャンネル内の発言順）。
     #[must_use]
     pub fn channel_messages(&self, channel_id: &ChannelId) -> Vec<&StoredMessage> {
-        self.messages
-            .iter()
-            .filter(|m| &m.channel_id == channel_id)
-            .collect()
+        self.messages.in_channel(channel_id, |_| true).collect()
+    }
+
+    /// channel のメッセージのうち、`after_seq` より後で `before_seq` より前のもの
+    /// （どちらも省ける。保存順 = seq の昇順）。
+    pub fn channel_messages_between(
+        &self,
+        channel_id: &ChannelId,
+        after_seq: Option<u64>,
+        before_seq: Option<u64>,
+    ) -> impl Iterator<Item = &StoredMessage> {
+        self.messages.in_channel(channel_id, move |seq| {
+            after_seq.is_none_or(|a| seq > a) && before_seq.is_none_or(|b| seq < b)
+        })
     }
 
     /// メッセージを 1 件保存する。ID・seq・時刻はサーバー付け。
@@ -877,12 +889,9 @@ impl DataStore {
         let number = self.next_message + 1;
         let seq = self
             .messages
-            .iter()
-            .filter(|m| m.workspace_id == input.workspace_id && m.channel_id == input.channel_id)
-            .map(|m| m.seq)
-            .max()
-            .unwrap_or(0)
-            + 1;
+            .in_channel(&input.channel_id, |_| true)
+            .rfind(|m| m.workspace_id == input.workspace_id)
+            .map_or(1, |last| last.seq + 1);
         let message = StoredMessage {
             message_id: MessageId(format!("msg-{number:08}")),
             workspace_id: input.workspace_id,
@@ -920,11 +929,9 @@ impl DataStore {
     ) -> Result<StoredMessage, StoreError> {
         self.reload_after_failure()?;
         if let Some(client_msg_id) = &input.client_msg_id
-            && let Some(existing) = self.messages.iter().find(|m| {
-                m.workspace_id == input.workspace_id
-                    && m.author_id == input.author_id
-                    && m.client_msg_id.as_ref() == Some(client_msg_id)
-            })
+            && let Some(existing) =
+                self.messages
+                    .sent_as(&input.workspace_id, &input.author_id, client_msg_id)
         {
             let same_request = existing.channel_id == input.channel_id
                 && existing.member_kind == input.member_kind
@@ -1843,6 +1850,15 @@ mod tests {
             [
                 MemberId::from(DEMO_HAL_MEMBER_ID),
                 MemberId::from("m-tanaka")
+            ]
+        );
+
+        // 日本語入力で打たれる全角の ＠ も、半角と同じに読む。
+        assert_eq!(
+            store.mentioned_members(&demo_ws(), &demo_channel(), "@田中 と＠ハル お願いします"),
+            [
+                MemberId::from("m-tanaka"),
+                MemberId::from(DEMO_HAL_MEMBER_ID)
             ]
         );
 

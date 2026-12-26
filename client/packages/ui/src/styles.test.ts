@@ -8,13 +8,14 @@ const css = readFileSync(join(import.meta.dir, "components.css"), "utf8");
 const tokensJson = join(import.meta.dir, "../../../../docs/design-system/tokens/pelway.tokens.json");
 const tokens = new Set(generateThemesCss(readFileSync(tokensJson, "utf8")).match(/--pw-[a-z0-9-]+(?=:)/g));
 const structural =
-  /^(?:display|align-items|justify-content|flex-wrap|cursor|list-style|clip-path|box-sizing): |^flex: (?:none|1)$/;
+  /^(?:display|align-items|align-content|justify-content|flex-direction|flex-wrap|cursor|list-style|clip-path|box-sizing|position|overflow-y|overflow-wrap|white-space|field-sizing|resize): |^flex: (?:none|1)$|^(?:min|max|inset)?-?(?:block|inline)-(?:size|end|start): (?:0|100%|\d+dvh)$/;
 const themed =
-  /^(?:(?:margin|padding): 0|max-inline-size: calc\(100% - TOKEN - TOKEN\)|[a-z-]+: TOKEN(?: (?:TOKEN|solid))*)$/;
+  /^(?:(?:margin|padding|border): 0(?: TOKEN)?|box-shadow:(?:\s+inset 0 0 0 TOKEN TOKEN,?)+|grid-template-columns: TOKEN minmax\(0, 1fr\)|max-inline-size: calc\(100% - TOKEN - TOKEN\)|[a-z-]+: TOKEN(?: (?:TOKEN|solid))*)$/;
 
 function declarations(source: string): string[] {
-  return Array.from(source.matchAll(/([^{}]+)\{([^{}]*)\}/g)).flatMap(([, selector = "", body = ""]) =>
-    body.split(";").flatMap((line) => (line.trim() === "" ? [] : [`${selector.trim()} { ${line.trim()}`])),
+  return Array.from(source.replace(/\/\*[^]*?\*\//g, "").matchAll(/([^{}]+)\{([^{}]*)\}/g)).flatMap(
+    ([, selector = "", body = ""]) =>
+      body.split(";").flatMap((line) => (line.trim() === "" ? [] : [`${selector.trim()} { ${line.trim()}`])),
   );
 }
 
@@ -37,11 +38,19 @@ test("UI 部品の CSS は色・寸法・書体をトークンの CSS 変数か�
 });
 
 test("操作できる部品すべてのフォーカス表示をトークンで描き、ほかの規則で消さない", () => {
-  const focus = ":is(.pw-button, .pw-input, .pw-list-option, .pw-dialog):focus-visible";
+  const focus = ":is(.pw-button, .pw-input, .pw-list-option, .pw-dialog, .pw-timeline):focus-visible";
   expect(declarations(css).filter((entry) => entry.includes("{ outline"))).toEqual([
     `${focus} { outline: var(--pw-cue-focus-ring-width) solid var(--pw-focus-ring)`,
     `${focus} { outline-offset: var(--pw-cue-focus-ring-offset)`,
   ]);
+});
+
+test("会話の入力欄は静止時に枠が無く、AI アバターは地の色と違う線を内側に持つ", () => {
+  const rule = (selector: string) => declarations(css).filter((entry) => entry.startsWith(`${selector} {`));
+  expect(rule(".pw-composer-input")).toContain(".pw-composer-input { border: 0");
+  expect(rule(".pw-avatar-ai").find((entry) => entry.includes("{ box-shadow"))).toMatch(
+    /inset 0 0 0 var\(--pw-border-focus-m\) var\(--pw-avatar-ai-fg\)$/,
+  );
 });
 
 test("危険の形は八角形、注意の形は三角形に切り抜く", () => {

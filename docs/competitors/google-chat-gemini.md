@@ -1,6 +1,6 @@
 # Google Chat / Gemini（Google）
 
-確認日：2026-11-11（JST、日本時間）
+確認日：2026-11-11（JST、日本時間）。Agentsの行は2026-12-26（JST）に再確認
 
 一覧と比較の前提は[競合調査](../competitors.md)を参照する。「確認」は公式資料・公開リポジトリに記載があるという意味で、実機検証済みではない。「未確認」は今回の資料で裏付けられなかった項目で、機能がないという意味ではない。
 
@@ -22,6 +22,7 @@
 | 観点 | 内容 | 出典 |
 |---|---|---|
 | 複数人＋複数AIの同一チャンネル参加 | Ask Geminiは個人のセッションで使う。Google Chatアプリは、スペースに追加されると、DMやスペースでメンションされたメッセージを受け取る。複数の専門AIがスペースのメンバーとして協働する仕様は未確認。 | [発表][blog] [Chatアプリの操作イベント][interact] |
+| Agentsの一覧とteam minis | Google Chatの会話一覧にAgentsの区分があり、個人用のGemini、team minis、組織が作ったエージェント、第三者のエージェントが並ぶ。team minisは、チームで協働する専任のエージェントと説明する。新しいGemini agentを使える人に順に提供する。外部操作の承認は未確認。 | [発表][minis] |
 | AIの役割・専門性の設定 | Workspace Studioで作ったスキルを、Ask Geminiから`@スキル名`で呼べる（例：スペースの会話から状況報告を作る「Project Summary」）。GemsはChatのAsk Geminiからは使えず、他のWorkspaceアプリのGeminiサイドパネルで使える。 | [Ask Gemini][askhelp] [発表][blog] |
 | 実行能力 | Docs・Slides・Sheetsの作成、Driveのファイル管理、タスクの作成・変更・削除、主カレンダーへの予定作成・変更・削除、画像生成、Deep Research。VMやコード実行は未確認。 | [Ask Gemini][askhelp] |
 | 承認・権限管理 | 管理者がGemini in Workspace in ChatとWorkspace Intelligenceを全アプリで有効にし、利用者がWorkspace Smart Featuresに登録している必要がある。Ask Geminiが送信・削除の前に確認を求めるかは未確認。 | [発表][blog] [Ask Gemini][askhelp] |
@@ -91,6 +92,7 @@ Google ChatとGeminiはクローズドなので、公式ドキュメントに書
 - [Google for Developers：Build a Google Chat app with an Agent2Agent agent](https://developers.google.com/workspace/add-ons/chat/quickstart-a2a-agent?hl=en)
 - [Google for Developers：Build a Google Chat app with a Gemini Enterprise AI agent](https://developers.google.com/workspace/add-ons/chat/quickstart-ge-agent?hl=en)
 - [A2A Project：a2aproject/A2A](https://github.com/a2aproject/A2A)
+- [Google Workspace Updates：Agents section in Google Chat](https://workspaceupdates.googleblog.com/search?q=team+minis)
 
 [blog]: https://workspaceupdates.googleblog.com/2026/08/ask-gemini-in-chat.html
 [askhelp]: https://support.google.com/chat/answer/17036303?hl=en
@@ -103,3 +105,4 @@ Google ChatとGeminiはクローズドなので、公式ドキュメントに書
 [qa2a]: https://developers.google.com/workspace/add-ons/chat/quickstart-a2a-agent?hl=en
 [qge]: https://developers.google.com/workspace/add-ons/chat/quickstart-ge-agent?hl=en
 [a2arepo]: https://github.com/a2aproject/A2A
+[minis]: https://workspaceupdates.googleblog.com/search?q=team+minis

@@ -239,7 +239,7 @@ def atomic_write(dfd, name, data):
         raise
 
 
-def read_trusted(dfd, name):
+def read_verified(dfd, name):
     # (中身, 不適合の種類) を返す。無いときは (None, None)。
     # 正規パスは O_RDONLY|O_NOFOLLOW|O_NONBLOCK で 1 回だけ開き、fstat で
     # 通常ファイル・自己所有・リンク数 1・サイズ上限を確かめ、その fd から
@@ -338,7 +338,7 @@ def update_items(dfd, state_name, state, owner_known, opts, patches):
         record_refusal(dfd, state_name, copy.deepcopy(state), [], [
             {"kind": "conductor-mismatch", "writer": who, "recorded": rec, "file": ITEMS_NAME,
              "keys": sorted({k for p in patches for k in p}), "at": now_iso}], who)
-    raw, untrusted = read_trusted(dfd, ITEMS_NAME)
+    raw, untrusted = read_verified(dfd, ITEMS_NAME)
     base = None
     if raw is not None:
         try: base = json.loads(raw)
@@ -435,7 +435,7 @@ def main():
                 except OSError:
                     pass
         base, unreadable = {}, False
-        raw_state, untrusted_reason = read_trusted(dfd, name)
+        raw_state, untrusted_reason = read_verified(dfd, name)
         if raw_state is not None:
             try:
                 loaded = json.loads(raw_state)
