@@ -19,6 +19,8 @@ const SETTLE_SECONDS = 5;
 const IDLE_SECONDS = 6;
 /** /proc の CPU 時間の単位。Linux は利用者に見せる値を 1 秒 100 刻みに固定している。 */
 const TICKS_PER_SECOND = 100;
+/** 読んでいる途中でプロセスが入れ替わったときに、読む回数の上限。 */
+const MAX_READS = 10;
 
 /** 項目の名前から値へ。`pss_mib.renderer` のように、点の後ろはプロセスの種別。 */
 type Metrics = Record<string, number>;
@@ -45,7 +47,7 @@ interface ProcessSample {
 }
 
 /** 測る間に終わったプロセスは null にする。権限が無いなどの失敗は、合計が小さく出ないようにそのまま投げる。 */
-function readIfAlive(file: string): string | null {
+export function readIfAlive(file: string): string | null {
   try {
     return readFileSync(file, "utf8");
   } catch (error) {
@@ -54,39 +56,57 @@ function readIfAlive(file: string): string | null {
   }
 }
 
+type CpuTimes = Pick<ProcessSample, "pid" | "parent" | "ticks" | "childTicks">;
+
 /** root とその子孫。renderer と GPU は zygote の子になるので、直接の子だけでは足りない。 */
-export function readTree(root: number, procDir = "/proc"): ProcessSample[] {
+function scanTree(root: number, procDir: string, read: typeof readIfAlive): CpuTimes[] {
+  const processes = new Map<number, CpuTimes>();
   const children = new Map<number, number[]>();
-  const cpu = new Map<number, Pick<ProcessSample, "parent" | "ticks" | "childTicks">>();
   for (const pid of readdirSync(procDir)
     .filter((name) => /^[0-9]+$/.test(name))
-    .map(Number)) {
-    const stat = readIfAlive(join(procDir, String(pid), "stat"));
+    .map(Number)
+    .sort((a, b) => a - b)) {
+    const stat = read(join(procDir, String(pid), "stat"));
     if (stat === null) continue;
     // プロセス名は空白と括弧を含みうるので、最後の括弧の後ろから数える。
     const fields = stat.slice(stat.lastIndexOf(")") + 2).split(" ");
     const parent = Number(fields[1]);
-    children.set(parent, [...(children.get(parent) ?? []), pid]);
     const sum = (first: number) => Number(fields[first]) + Number(fields[first + 1]);
-    cpu.set(pid, { parent, ticks: sum(11), childTicks: sum(13) });
+    children.set(parent, [...(children.get(parent) ?? []), pid]);
+    processes.set(pid, { pid, parent, ticks: sum(11), childTicks: sum(13) });
   }
   const pids = [root];
   for (const pid of pids) pids.push(...(children.get(pid) ?? []));
-  const samples = pids.flatMap((pid): ProcessSample[] => {
-    const memory = readIfAlive(join(procDir, String(pid), "smaps_rollup"));
-    const args = readIfAlive(join(procDir, String(pid), "cmdline"));
-    const times = cpu.get(pid);
-    if (memory === null || args === null || times === undefined) return [];
-    const kb = (name: string) => {
-      const value = new RegExp(`^${name}:\\s+([0-9]+) kB$`, "m").exec(memory)?.[1];
-      if (value === undefined) throw new Error(`PID ${pid} の ${name} を読めません`);
-      return Number(value);
-    };
-    const kind = /--type=([\w-]+)/.exec(args)?.[1] ?? "main";
-    return [{ pid, kind, pssKb: kb("Pss"), rssKb: kb("Rss"), ...times }];
-  });
-  if (samples[0]?.pid !== root) throw new Error(`アプリ（PID ${root}）が動いていません`);
-  return samples;
+  return pids.flatMap((pid) => processes.get(pid) ?? []);
+}
+
+/**
+ * プロセス木のメモリと CPU を読む。読んでいる途中で子が回収されると、その CPU 時間が子にも親にも入らない。
+ * 前後の 2 回の走査で、居るプロセスと、終わった子から引き継いだ CPU 時間が同じになるまで取り直す。
+ */
+export function readTree(root: number, procDir = "/proc", read = readIfAlive): ProcessSample[] {
+  const state = (tree: CpuTimes[]) => tree.map(({ pid, childTicks }) => `${pid}:${childTicks}`).join();
+  for (let attempt = 0; attempt < MAX_READS; attempt++) {
+    const tree = scanTree(root, procDir, read);
+    if (tree[0]?.pid !== root) throw new Error(`アプリ（PID ${root}）が動いていません`);
+    const samples = tree.flatMap((times) => readSample(times, procDir, read) ?? []);
+    if (samples.length === tree.length && state(scanTree(root, procDir, read)) === state(tree)) return samples;
+  }
+  throw new Error("プロセスの入れ替わりが収まらないので、メモリと CPU を集計できません");
+}
+
+function readSample(times: CpuTimes, procDir: string, read: typeof readIfAlive): ProcessSample | null {
+  const { pid } = times;
+  const memory = read(join(procDir, String(pid), "smaps_rollup"));
+  const args = read(join(procDir, String(pid), "cmdline"));
+  if (memory === null || args === null) return null;
+  const kb = (name: string) => {
+    const value = new RegExp(`^${name}:\\s+([0-9]+) kB$`, "m").exec(memory)?.[1];
+    if (value === undefined) throw new Error(`PID ${pid} の ${name} を読めません`);
+    return Number(value);
+  };
+  const kind = /--type=([\w-]+)/.exec(args)?.[1] ?? "main";
+  return { ...times, kind, pssKb: kb("Pss"), rssKb: kb("Rss") };
 }
 
 /**

@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { compare, measureEnv, medians, readTree, type Report, usage } from "./perf";
+import { compare, measureEnv, medians, readIfAlive, readTree, type Report, usage } from "./perf";
 
 const dirs: string[] = [];
 afterEach(() => {
@@ -90,9 +90,45 @@ describe("プロセス木", () => {
     expect(() => usage(before, after, 10)).toThrow("CPU");
   });
 
-  test("測る間に終わったプロセスは飛ばす", () => {
-    const tree = readTree(10, fakeProc([...app(), { pid: 13, ppid: 10, args: ["--type=utility"] }]));
-    expect(tree.map(({ pid }) => pid)).toEqual([10, 11, 12]);
+  test("読んでいる途中で子の一部が回収されても、親に移った CPU を落とさない", () => {
+    const parent = { pid: 10, ppid: 1, pssKb: 1 };
+    // 子 A（11）は前の時点で 100、その後に 50 を使う。子 B は間に生まれ、150 を使って先に回収されている。
+    const before = readTree(10, fakeProc([parent, { pid: 11, ppid: 10, pssKb: 1, ticks: 95 }]));
+    const proc = fakeProc([
+      { ...parent, childTicks: 150 },
+      { pid: 11, ppid: 10, pssKb: 1, ticks: 145 },
+    ]);
+    const reaped = fakeProc([{ ...parent, childTicks: 300 }]);
+    let raced = false;
+    const after = readTree(10, proc, (file) => {
+      const text = readIfAlive(file);
+      if (!raced && file.endsWith("10/stat")) {
+        raced = true;
+        rmSync(join(proc, "11"), { recursive: true });
+        writeFileSync(join(proc, "10", "stat"), readFileSync(join(reaped, "10", "stat")));
+      }
+      return text;
+    });
+    expect(usage(before, after, 10)).toMatchObject({ cpu_percent: 20 });
+  });
+
+  test("メモリを読む前に子が終わったら、取り直す", () => {
+    const proc = fakeProc(app());
+    const tree = readTree(10, proc, (file) => {
+      if (file.endsWith("12/smaps_rollup")) rmSync(join(proc, "12"), { recursive: true });
+      return readIfAlive(file);
+    });
+    expect(tree.map(({ pid }) => pid)).toEqual([10, 11]);
+  });
+
+  test("プロセスの入れ替わりが収まらなければ失敗する", () => {
+    let ticks = 0;
+    const proc = fakeProc(app());
+    const churn = (file: string) => {
+      const text = readIfAlive(file);
+      return file.endsWith("10/stat") ? (text?.replace(/ 0 0 20 /, ` ${++ticks} 0 20 `) ?? null) : text;
+    };
+    expect(() => readTree(10, proc, churn)).toThrow("入れ替わり");
   });
 
   test("メモリを読めないプロセスがあれば失敗する", () => {
