@@ -13,21 +13,26 @@
   "ignoreIssues": {
     // 除外の理由: Rust の契約型（pelway-contract）の写しで、画面がまだ使わない型もそろえて出す（scripts/tests/contract-typegen.test.sh が確かめる）。
     "packages/contracts/src/{index,generated/*}.ts": ["types"],
-    // 除外の理由: default export は e2e のコマンドが読む設定で、コードからは import しない。
-    "apps/desktop/e2e.config.ts": ["exports"],
   },
   "workspaces": {
     ".": {
-      // mise のタスクや人が直接起動するものと、試験が子プロセスで動かすもの。
+      // mise のタスクや人が直接起動するもの、bun test が先に読むもの、試験が子プロセスで動かすもの。
+      // knip が package.json や道具の設定から自分で見つける入口は、ここに書かないと使わない export を見逃す。
       "entry": [
-        "scripts/{dev,dev-drive,dev-stop,i18n-check,perf,type-ratchet,ui-text-check}.ts",
+        "scripts/{canary-bun,dev,dev-drive,dev-stop,i18n-check,perf,type-ratchet,ui-text-check}.ts",
         "**/*.test.ts",
-        "test/hermetic.probe.ts",
+        "test/{happy-dom,hermetic,hermetic.probe,octane-plugin}.ts",
       ],
       "project": ["scripts/**/*.ts", "test/**/*.ts"],
     },
     "apps/desktop": {
-      "entry": ["e2e.config.ts", "e2e/**/*.e2e.ts", "**/*.test.{ts,tsx}"],
+      // ここに書く理由は上の "." と同じ。
+      "entry": [
+        "{e2e,electron.vite}.config.ts",
+        "src/{main,preload}/index.ts",
+        "e2e/**/*.e2e.ts",
+        "**/*.test.{ts,tsx}",
+      ],
       "project": ["**/*.{ts,tsx}"],
     },
     "packages/*": {

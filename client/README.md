@@ -206,9 +206,10 @@ mise run client:type-ratchet-add <option>     # 新しい compiler option を現
 
 `mise run client:verify`（したがって `mise run verify`）は [knip](https://knip.dev) を回し、使っていないファイル・export・型・依存と、`package.json` に記載の無い依存があれば失敗する。設定と、除外ごとの理由は `knip.jsonc` にある。
 
-- 指摘されたものは消すか、`export` を外す。残す理由があるときだけ `knip.jsonc` に除外を足し、すぐ上のコメントに理由を書く。
-- 直接起動するスクリプトを `scripts/` に足したときは、`knip.jsonc` の `entry` に足す。
+- 指摘されたものは消すか、`export` を外す。残す理由があるときだけ、`knip.jsonc` に除外を足すか、その export に `@public` を付け、コメントに理由を書く。
+- 直接起動するスクリプトや、道具が読む設定・前処理のファイルを足したときは、`knip.jsonc` の `entry` に足す。knip が `package.json` などから自分で見つけるファイルも、`entry` に無いと使わない export を見逃す。
 - 試験だけが使う export は、使っているものとして数える。
+- `index.html` が読む `apps/desktop/src/renderer/main.tsx` の export は、`entry` に書いても検査されない。
 - `client/package.json` に書いた依存は、どの包みから import しても記載があるものとして扱う。包みの `package.json` への書き忘れは、この場合は見つからない。
 
 ## IPC のチャンネルを足すとき
