@@ -537,27 +537,27 @@
     },
     {
       "heading": "## 今回の完成判定と確認範囲",
-      "line": 31,
+      "line": 32,
       "anchor": "ch08-s04"
     },
     {
       "heading": "## 継承する技術選定",
-      "line": 36,
+      "line": 37,
       "anchor": "ch08-s05"
     },
     {
       "heading": "## 試験の追跡表（いずれも未実施）",
-      "line": 64,
+      "line": 65,
       "anchor": "ch08-s06"
     },
     {
       "heading": "## 安全ゲート・障害注入の追跡",
-      "line": 89,
+      "line": 90,
       "anchor": "ch08-s07"
     },
     {
       "heading": "## 追補で追加する受入条件",
-      "line": 111,
+      "line": 112,
       "anchor": "ch08-s08"
     }
   ],
@@ -630,48 +630,63 @@
       "anchor": "ch03-s07"
     },
     {
-      "heading": "## 送信先の同一性と新規の宛先",
+      "heading": "## sandbox controllerの分離",
       "line": 119,
+      "anchor": "ch03-sandbox-controller"
+    },
+    {
+      "heading": "## 実行環境の分離単位とnetwork",
+      "line": 150,
+      "anchor": "ch03-sandbox-isolation"
+    },
+    {
+      "heading": "## 実行環境の提供元の条件",
+      "line": 178,
+      "anchor": "ch03-sandbox-provider"
+    },
+    {
+      "heading": "## 送信先の同一性と新規の宛先",
+      "line": 224,
       "anchor": "ch03-outbound-destination"
     },
     {
       "heading": "## taintと格上げ",
-      "line": 150,
+      "line": 255,
       "anchor": "ch03-taint"
     },
     {
       "heading": "## 実行の起点ごとの道具と入力",
-      "line": 188,
+      "line": 293,
       "anchor": "ch03-run-origin"
     },
     {
       "heading": "## 監査とローカル推論",
-      "line": 210,
+      "line": 315,
       "anchor": "ch03-s08"
     },
     {
       "heading": "## 「作業を見る」の境界",
-      "line": 223,
+      "line": 328,
       "anchor": "ch03-s09"
     },
     {
       "heading": "## 理由/境界の共通翻訳キー案",
-      "line": 228,
+      "line": 333,
       "anchor": "ch03-s10"
     },
     {
       "heading": "## 論理操作・固定承認・試行の関係",
-      "line": 254,
+      "line": 359,
       "anchor": "ch03-s11"
     },
     {
       "heading": "### 承認版・提供元キーと復旧の追加条件",
-      "line": 265,
+      "line": 370,
       "anchor": "ch03-s12"
     },
     {
       "heading": "## 通信目的と根拠・開始資格・結果不明の追加契約",
-      "line": 276,
+      "line": 381,
       "anchor": "ch03-s13"
     }
   ],

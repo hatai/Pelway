@@ -26,3 +26,11 @@ _Avoid_: 未知のドメイン、未承認サイト
 **テナント**:
 会社。データと権限を分ける単位で、識別子は `workspace_id`。OIDC の設定や経路に出る `tenant` は、会社の中に登録した IdP 接続を指し、テナントとは別のもの。
 _Avoid_: IdP テナント（IdP 接続の意味で）
+
+**sandbox controller**:
+コンテナ基盤の操作権を持つ唯一の部品。task sandbox の起動と管理だけを受け持つ。Rakazo の supervisor に当たる。
+_Avoid_: supervisor（Pelway の部品の名前として）
+
+**実行環境の提供元**:
+task sandbox を実際に動かす基盤。rootless Podman や外部のサービスなど。LLM の提供元とは別のもの。
+_Avoid_: sandbox プロバイダ、provider（単独で）

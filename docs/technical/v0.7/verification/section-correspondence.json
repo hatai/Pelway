@@ -1492,5 +1492,32 @@
     "target": "body/04-data-api-realtime.md#ch04-tenant-resolution",
     "disposition": "追加",
     "reason": "Issue #207 に基づく新設。block/buzz の考え方だけを参照しコードは移植しない"
+  },
+  {
+    "source": "https://github.com/hatai/Pelway/issues/184",
+    "source_line": 1,
+    "source_heading": "受け入れ条件: 基盤の操作権を持つ管理主体の分離",
+    "archive": null,
+    "target": "body/03-ai-bot-runtime.md#ch03-sandbox-controller",
+    "disposition": "追加",
+    "reason": "Issue #184 に基づく新設。Rakazo の考え方だけを参照しコードは移植しない"
+  },
+  {
+    "source": "https://github.com/hatai/Pelway/issues/184",
+    "source_line": 1,
+    "source_heading": "受け入れ条件: 実行環境の分離単位とネットワーク分離の規則",
+    "archive": null,
+    "target": "body/03-ai-bot-runtime.md#ch03-sandbox-isolation",
+    "disposition": "追加",
+    "reason": "Issue #184 に基づく新設。Rakazo の考え方だけを参照しコードは移植しない"
+  },
+  {
+    "source": "https://github.com/hatai/Pelway/issues/184",
+    "source_line": 1,
+    "source_heading": "受け入れ条件: 提供元を差し替えるためのインターフェース境界",
+    "archive": null,
+    "target": "body/03-ai-bot-runtime.md#ch03-sandbox-provider",
+    "disposition": "追加",
+    "reason": "Issue #184 に基づく新設。Rakazo の考え方だけを参照しコードは移植しない"
   }
 ]

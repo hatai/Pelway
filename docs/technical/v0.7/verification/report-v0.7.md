@@ -77,3 +77,9 @@ round 5（Claude 例外レビューの指摘への対応・2026-11-21）: 期限
 04へ ch04-tenant-resolution（テナントの解決）を新設した。節対応（current-sections.json・section-correspondence.json・source-correspondence.md）へ1節を登録し、対応は165行から166行へ、現行見出しは135から136へ増えた。current-sections.json の04の行番号は現在の本文に合わせ直した。
 
 内容は Issue #207 のコメントで hatai が確定した R1・R2 の8問に従う。ADR 0005・0012・0014 と、`pelway-http`・`pelway-auth`・`pelway-db` の今の実装を目視で照合した。verify.py を再実行し static_pass=true。原本と凍結ZIPはこの環境に無いため not-run。追記は文書のみで、認証基盤の実装、公開、実外部I/Oの許可を意味しない。
+
+## sandbox controller・分離単位・提供元の条件の追記（2026-12-26 JST、Issue #184）
+
+03へ ch03-sandbox-controller（sandbox controllerの分離）、ch03-sandbox-isolation（実行環境の分離単位とnetwork）、ch03-sandbox-provider（実行環境の提供元の条件）を新設し、08へ未決 U10（実行環境の提供元）を登録した。01・05には03への参照を足した。節対応（current-sections.json・section-correspondence.json・source-correspondence.md）へ3節を登録し、対応は166行から169行へ、現行見出しは136から139へ増えた。current-sections.json の行番号は、変更した章の現在の本文に合わせ直した。
+
+ADR 0001・0003・0008・0012、技術文書 §4・§9.9、01・05・10 と、`scripts/egress-host-default-deny` の今の検査を目視で照合した。verify.py を再実行し static_pass=true。原本と凍結ZIPはこの環境に無いため not-run。追記は文書のみで、controller の実装、提供元の選定、実外部I/Oの許可を意味しない。
