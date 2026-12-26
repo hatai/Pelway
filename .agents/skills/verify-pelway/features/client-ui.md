@@ -29,5 +29,5 @@ PELWAY_UI_LOCALE=ja mise run client:dev
 - 上の確認ができても、D1 台本を合格にしない。利用者の道筋全体は、#821・#762 が済むまで失敗のままにする。
 - `PELWAY_SERVER_URL` の形が正しくないと、「つながっていません」の下に理由と参照番号が出る。main が返す種類・キー・参照番号は `client/apps/desktop/src/main/server-config.test.ts` が、それを訳した表示は `client/apps/desktop/src/renderer/App.test.tsx` が確かめる。
 - `pelway-demo-server` は標準入力の EOF で終わる。スクリプトから起動するときは標準入力を開いたままにする（閉じると、起動の行を出した直後に終わり、画面は「つながっていません」になる）。
-- Linux/WSL の `verify-run` は GUI の起動を自動確認しない。CDP での起動確認は調査済みだが、駆動方式は未採用である。Windows での D1 リハーサルは #824 で扱う。
+- Linux/WSL の `verify-run` は GUI の起動を自動確認しない。CDP での起動確認は調査済みだが、駆動方式は未採用である。Windows の実機での起動と確認項目は `docs/testing/windows-client-dev.md` にある。
 - 起動の期待値は `client/packages/ui/src/features/conversation/ChannelView.tsx` の表示に合わせている。画面の文言を変える変更では、この手順の期待値も同じ PR で直す。

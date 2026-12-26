@@ -58,6 +58,8 @@ mise run client:verify      # 整形・lint・文言検査・未使用コード�
 mise run client:e2e         # ビルドしたアプリを Electron で起動して試験する（docs/client-ui-testing.md の 5 節）
 ```
 
+デモ機の Windows で、まっさらな状態から起動する手順と実機での確認項目は [docs/testing/windows-client-dev.md](../docs/testing/windows-client-dev.md) にある。
+
 `client/` の中で個別に回すときは次のとおり。
 
 ```bash
