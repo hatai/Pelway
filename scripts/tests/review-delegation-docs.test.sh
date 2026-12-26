@@ -71,7 +71,8 @@ check projects_reviewer .agents/skills/claude-code-projects/SKILL.md \
   'main から作った worktree でサブエージェントを立てる' \
   '`<!-- ai-review`'
 
-# 文書だけの PR でレビューを省けるという文言が戻っていないこと（Issue #1547）
+# 文書だけの PR でレビューを省けるという、前にあった文言が戻っていないこと（Issue #1547）。
+# 決まった文言の有無だけを確かめる。言い換えは見つけられず、意味はレビュー担当が読んで判断する
 review_skip='may skip the AI review|skipped docs-only|レビューを省ける|レビューを省いて|文書だけの PR は省ける|文書だけの PR を除'
 if found="$(grep -rnE -- "$review_skip" "$ROOT/AGENTS.md" "$ROOT/docs/agents" "$ROOT/docs/superpowers" "$ROOT/.agents/skills")"; then
   failures+=("review_not_skippable: レビューを省ける文言がある: $found")

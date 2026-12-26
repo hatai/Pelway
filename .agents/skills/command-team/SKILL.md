@@ -117,7 +117,7 @@ hatai へのレビュー依頼と、hatai が PR に書いた指摘の伝達は�
 
 ### マージ
 
-マージは Trunk Merge Queue が行う。投入するのは PR の作成者か、作成者が任せたエージェントで、指揮役が投入する PR は `references/merge.md` の「だれが投入するか」の一覧で決める。条件は、今の head で `mise run verify` と `pr-size` が通り、レビューの指摘の扱いが済んでいることだけである。変更したパスやレビューの回数を理由に、hatai のマージを待たない。`references/merge.md` に従う。
+マージは Trunk Merge Queue が行う。投入するのは PR の作成者か、作成者が任せたエージェントで、指揮役が投入する PR は `references/merge.md` の「だれが投入するか」の一覧で決める。条件は、今の head で `mise run verify` と `pr-size` が通り、必要な数の担当のレビュー結果のコメントがあり、指摘の扱いが済んでいることだけである。変更したパスやレビューの回数を理由に、hatai のマージを待たない。`references/merge.md` に従う。
 
 ### PR を分割するとき
 

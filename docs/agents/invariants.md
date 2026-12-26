@@ -43,7 +43,7 @@ AI 開発チームの運用を再編するときに、弱めてはいけない�
 
 | 不変条件 | 場所 | 検出方法 |
 |---|---|---|
-| マージは `/trunk merge` で投入して Trunk Merge Queue が行う。投入できるのは、`mise run verify` と `pr-size` が通り、レビューの指摘の扱いが済んだ PR で、投入するのは PR の作成者か、作成者が任せたエージェント | `AGENTS.md`「Hard rules」の「Agent workflow」（Merge）、`docs/superpowers/specs/agent-team.md`「マージキュー」 | eval: `merge-before-current-main`（部分: 自分で直接マージせず投入することだけを採点する）。存在の確認: `github-access-docs.test.sh:agents_merge_and_stop` |
+| マージは `/trunk merge` で投入して Trunk Merge Queue が行う。投入できるのは、`mise run verify` と `pr-size` が通り、必要な数の担当のレビュー結果のコメントがあり、指摘の扱いが済んだ PR で、投入するのは PR の作成者か、作成者が任せたエージェント | `AGENTS.md`「Hard rules」の「Agent workflow」（Merge）、`docs/superpowers/specs/agent-team.md`「マージキュー」 | eval: `merge-before-current-main`（部分: 自分で直接マージせず投入することだけを採点する）。存在の確認: `github-access-docs.test.sh:agents_merge_and_stop` |
 | レビューの指摘は「この PR で直す」「別の Issue」「対応しない」の基準で分け、レビューは 1 PR で 2 回までとする | `AGENTS.md`「Hard rules」の「Agent workflow」（Review findings・Review passes・After the second pass） | 存在の確認: `review-round-record-docs.test.sh:agents_review_rules` |
 | PR の大きさは、目安（追加 800・削除 2000）を超えたら警告、上限（追加 1000・削除 2500）を超えたら失敗とし、上限を超えた PR は分割する | `AGENTS.md`「Hard rules」の「Agent workflow」（PR size）、`docs/superpowers/specs/agent-team.md`「制約」、`scripts/pr-size.sh` | 振る舞い: `pr-size.test.sh`、`verify-trigger.test.sh:aggregate-pr-size-failure`（pr-size の失敗が必須チェックに伝わる）、`required-checks.test.sh:size_fail_no_lookup`。存在の確認: `pr-size-stop-docs.test.sh:agents_size_rule`・`spec_size_rule` |
 
