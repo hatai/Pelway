@@ -33,7 +33,12 @@ export type ReloadReason =
 /** 今の内容か操作者では外部へ送れない理由。カードは変わっていない。 */
 export type CannotSendCode = Extract<
   ApproveError["code"],
-  "not_human" | "expired" | "recipient_not_an_address" | "recipient_not_allowed" | "mail_content_unsupported"
+  | "not_human"
+  | "expired"
+  | "recipient_not_an_address"
+  | "recipient_not_allowed"
+  | "sender_mismatch"
+  | "mail_content_unsupported"
 >;
 export type BugReason = "idempotency_key_reused" | "card_id_mismatch";
 export type Notice =
@@ -145,6 +150,7 @@ export class ApprovalMachine {
       case "expired":
       case "recipient_not_an_address":
       case "recipient_not_allowed":
+      case "sender_mismatch":
       case "mail_content_unsupported":
         return this.enterNeedsReload({ kind: "cannot_send", code: error.code });
       case "idempotency_key_reused":

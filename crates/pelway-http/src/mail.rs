@@ -78,6 +78,12 @@ impl Mailer {
         })
     }
 
+    /// 送信元のアドレス。承認カードの `account` は、これと同じでなければ送らない。
+    #[must_use]
+    pub fn from_address(&self) -> &str {
+        &self.from
+    }
+
     /// 起動時に出す、送り先の種類。
     #[must_use]
     pub fn mode(&self) -> &'static str {
@@ -147,6 +153,10 @@ impl Mailer {
 
     /// 承認した内容を、このサーバーから送ってよいか。
     fn check(&self, payload: &ActionPayload) -> Result<Mail, ApproveError> {
+        // 承認者が見た送信元と違うアドレスから送らない。
+        if payload.account != self.from {
+            return Err(ApproveError::SenderMismatch);
+        }
         let to =
             normalize_address(&payload.recipient).ok_or(ApproveError::RecipientNotAnAddress)?;
         if !self.allowed.contains(&to) {

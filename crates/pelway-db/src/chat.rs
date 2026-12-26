@@ -84,11 +84,11 @@ impl ChatPersistence for ChatDb {
 }
 
 /// sqlx のエラーの表示には、値を含む DETAIL は入らない。
-fn failed(err: impl std::fmt::Display) -> PersistError {
+pub(crate) fn failed(err: impl std::fmt::Display) -> PersistError {
     PersistError(err.to_string())
 }
 
-async fn with_timeout<T>(
+pub(crate) async fn with_timeout<T>(
     operation: impl Future<Output = sqlx::Result<T>>,
 ) -> Result<T, PersistError> {
     tokio::time::timeout(OPERATION_TIMEOUT, operation)

@@ -31,6 +31,7 @@
 pub mod admin;
 mod approval;
 pub mod chat;
+pub mod server_lock;
 
 use pelway_contract::ids::WorkspaceId;
 use sqlx::postgres::PgPoolOptions;

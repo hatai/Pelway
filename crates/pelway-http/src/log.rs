@@ -248,6 +248,8 @@ pub enum Code {
     RecipientNotAnAddress,
     /// 外部への送信 (#1438): 宛先が許可リストに無い。
     RecipientNotAllowed,
+    /// 外部への送信 (#1529): カードの送信元がサーバーの送信元と違う。
+    SenderMismatch,
     /// 外部への送信 (#1438): 件名が無いか、添付がある。
     MailContentUnsupported,
     /// 結果不明の確定 (#1436): 違う結果で確定済み。

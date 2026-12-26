@@ -30,7 +30,7 @@ use pelway_contract::ledger::ApprovalLedger;
 use pelway_contract::store::{DEMO_HAL_MEMBER_ID, DataStore};
 use pelway_http::{SharedDataStore, SharedLedger, serve_with_store_and_runner};
 use pelway_runner::demo::DemoLlmConfig;
-use pelway_runner::{Runner, RunnerConfig};
+use pelway_runner::{Runner, RunnerConfig, SIMULATED_ACCOUNT};
 
 /// デモ seed で判断待ちの決定者になる人（山本）。
 const DECIDER: &str = "m-yamamoto";
@@ -54,6 +54,7 @@ fn main() {
             decider: MemberId::from(DECIDER),
             llm_basis: config.llm_basis,
             llm_timeout: config.timeout,
+            account: SIMULATED_ACCOUNT.to_owned(),
         },
         Arc::clone(&store),
         Arc::clone(&ledger),

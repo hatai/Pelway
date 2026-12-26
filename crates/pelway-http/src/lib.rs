@@ -1491,6 +1491,7 @@ fn approve_error_code(e: &pelway_contract::approval::ApproveError) -> log::Code 
         E::Expired => log::Code::Expired,
         E::RecipientNotAnAddress => log::Code::RecipientNotAnAddress,
         E::RecipientNotAllowed => log::Code::RecipientNotAllowed,
+        E::SenderMismatch => log::Code::SenderMismatch,
         E::MailContentUnsupported => log::Code::MailContentUnsupported,
     }
 }

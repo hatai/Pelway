@@ -458,6 +458,9 @@ pub enum ApproveError {
     /// 宛先がサーバーの許可リストに無い（ADR 0016）。
     #[error("recipient is not on the allow list")]
     RecipientNotAllowed,
+    /// カードの送信元（`account`）が、このサーバーの送信元と違う。
+    #[error("sender account does not match this server")]
+    SenderMismatch,
     /// 件名が無いか、添付がある。承認した内容のままでは送れない。
     #[error("mail needs a subject and cannot carry attachments")]
     MailContentUnsupported,
@@ -481,6 +484,7 @@ impl ApproveError {
             | Self::IdempotencyKeyReused
             | Self::RecipientNotAnAddress
             | Self::RecipientNotAllowed
+            | Self::SenderMismatch
             | Self::MailContentUnsupported => 422,
             Self::VersionConflict { .. }
             | Self::Expired
