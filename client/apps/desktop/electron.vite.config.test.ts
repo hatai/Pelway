@@ -154,7 +154,11 @@ test("main・preload・renderer のビルド出力が依存 bundle とテーマ 
     expect(existsSync(cssPath)).toBe(true);
     const builtCss = readFileSync(cssPath, "utf8");
     const generatedCss = readFileSync(join(import.meta.dirname, "src/renderer/generated/tokens.css"), "utf8");
-    expect(builtCss).toBe(generatedCss);
+    expect(builtCss.startsWith(generatedCss)).toBe(true);
+    // app.css の `@import "@pelway/ui/components.css"` は中身に展開される（残ると配布版で読めない）。
+    const componentsCss = readFileSync(new URL(import.meta.resolve("@pelway/ui/components.css")), "utf8");
+    expect(builtCss).toContain(componentsCss.trim());
+    expect(builtCss).not.toContain("@import");
   } finally {
     process.chdir(cwd);
     rmSync(outDir, { recursive: true, force: true });
