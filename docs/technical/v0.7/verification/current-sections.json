@@ -474,43 +474,48 @@
       "anchor": "ch04-s03"
     },
     {
-      "heading": "## 順序と再接続",
+      "heading": "## テナントの解決",
       "line": 56,
+      "anchor": "ch04-tenant-resolution"
+    },
+    {
+      "heading": "## 順序と再接続",
+      "line": 134,
       "anchor": "ch04-s04"
     },
     {
       "heading": "## キャッシュと削除",
-      "line": 69,
+      "line": 147,
       "anchor": "ch04-s05"
     },
     {
       "heading": "## 配置/データ所在の最小境界",
-      "line": 74,
+      "line": 152,
       "anchor": "ch04-s06"
     },
     {
       "heading": "## 同時更新と成果物の耐久化",
-      "line": 83,
+      "line": 161,
       "anchor": "ch04-s07"
     },
     {
       "heading": "## 外部イベントの帰属",
-      "line": 92,
+      "line": 170,
       "anchor": "ch04-s08"
     },
     {
       "heading": "## 操作種類の正規値",
-      "line": 99,
+      "line": 177,
       "anchor": "ch04-s09"
     },
     {
       "heading": "## 外部I/Oの開始受理と復旧",
-      "line": 104,
+      "line": 182,
       "anchor": "ch04-s10"
     },
     {
       "heading": "## 目的別根拠・派生物・容量予約のデータ契約",
-      "line": 113,
+      "line": 191,
       "anchor": "ch04-s11"
     }
   ],

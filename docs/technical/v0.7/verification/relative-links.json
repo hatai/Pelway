@@ -225,6 +225,14 @@
   },
   {
     "from": "body/04-data-api-realtime.md",
+    "to": "#ch04-tenant-resolution"
+  },
+  {
+    "from": "body/04-data-api-realtime.md",
+    "to": "../../../adr/0005-postgres-row-level-security.md"
+  },
+  {
+    "from": "body/04-data-api-realtime.md",
     "to": "../sources/v0.6/fixed/pelway-technical-docs/research/existing-chat-and-agent-oss.md"
   },
   {
@@ -1878,6 +1886,10 @@
   {
     "from": "source-correspondence.md",
     "to": "body/11-integrations.md#ch11-webhook-secret"
+  },
+  {
+    "from": "source-correspondence.md",
+    "to": "body/04-data-api-realtime.md#ch04-tenant-resolution"
   },
   {
     "from": "status.md",
