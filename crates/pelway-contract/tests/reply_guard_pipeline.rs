@@ -159,6 +159,13 @@ fn rate_limit_blocks_posts_beyond_limit_with_replaceable_clock() {
         "成功分が窓から抜けたあとの再試行です".to_owned(),
         start + rate_limits::WINDOW_MS + 1,
     );
+
+    // エポック直後の時刻でも、窓の長さに満たない時刻 0 の試行を期限切れにしない。
+    let mut early = seeded();
+    for i in 0..limit {
+        post_ok(&mut early, format!("最初の進捗{i}です"), 0);
+    }
+    post_blocked(&mut early, "エポック直後の超過分です".to_owned(), 1);
 }
 
 #[test]

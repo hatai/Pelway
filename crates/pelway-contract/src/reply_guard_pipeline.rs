@@ -96,11 +96,10 @@ impl ReplyGuardRateLimiter {
     /// 止めた本文だけを繰り返す暴走も連続投稿として止めるため。
     pub(crate) fn allow_attempt(&mut self, input: &crate::store::NewMessage, now: TsMs) -> bool {
         let times = self.posts.entry(input.author_id.clone()).or_default();
-        while times
-            .front()
-            .is_some_and(|at| *at <= now.saturating_sub(rate_limits::WINDOW_MS))
-        {
-            times.pop_front();
+        if let Some(cutoff) = now.checked_sub(rate_limits::WINDOW_MS) {
+            while times.front().is_some_and(|at| *at <= cutoff) {
+                times.pop_front();
+            }
         }
         // 上限を超えた試行も時刻に残す。残さないと、短い間隔で試し続ける Bot が
         // 最初の成功分だけ期限切れになると再び通る。保持は直近の上限件だけで足り、

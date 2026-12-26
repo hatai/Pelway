@@ -2376,8 +2376,8 @@ fn member_headers(req: &Request) -> Option<(&str, MemberKind)> {
     Some((id, kind))
 }
 
-/// reply-guard のチャンネル設定の変更（#453）。人間のチャンネル管理者だけ。
-/// Bot や外部主体からは変更できず、緩和できるのは大量貼り付けの観点だけ
+/// reply-guard のチャンネル設定の変更（#453）。チャンネル管理者とみなされる
+/// 人間の操作者だけ。緩和できるのは大量貼り付けの観点だけ
 /// （緩和対象外の検査は [`ReplyGuardSettings`] 側の適用で保つ）。
 fn handle_set_reply_guard_settings(
     req: &Request,
