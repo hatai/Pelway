@@ -3,7 +3,7 @@ import { type ChildProcess, spawn } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { demoBindAddr } from "./dev";
+import { demoBindAddr, devInstanceEnv } from "./dev";
 
 const dirs: string[] = [];
 const children: ChildProcess[] = [];
@@ -26,7 +26,7 @@ function start(serverCode: string, desktopCode: string) {
   writeFileSync(
     join(dir, "entry.ts"),
     `import { runDev } from ${JSON.stringify(join(import.meta.dir, "dev.ts"))};
-process.exit(await runDev(${JSON.stringify(command(serverCode))}, ${JSON.stringify(command(desktopCode))}, process.env));`,
+process.exit(await runDev(${JSON.stringify(command(serverCode))}, ${JSON.stringify(command(desktopCode))}, process.env, (pid) => require("fs").writeFileSync("reported.pid", String(pid))));`,
   );
   const child = spawn(process.execPath, [join(dir, "entry.ts")], { cwd: dir, stdio: "ignore" });
   children.push(child);
@@ -59,6 +59,12 @@ describe("サーバーと Electron の同時起動", () => {
     expect(alive(Number(readFileSync(run.path("server.pid"), "utf8")))).toBe(false);
   });
 
+  test("起動した Electron の PID を知らせる", async () => {
+    const run = start(SERVER, `require("fs").writeFileSync("desktop.pid", String(process.pid)); ${DESKTOP}`);
+    expect(await run.exit).toBe(0);
+    expect(readFileSync(run.path("reported.pid"), "utf8")).toBe(readFileSync(run.path("desktop.pid"), "utf8"));
+  });
+
   test("サーバーが起動に失敗したら Electron を起動しない", async () => {
     const run = start("process.exit(2)", DESKTOP);
     expect(await run.exit).toBe(1);
@@ -87,9 +93,9 @@ describe("サーバーと Electron の同時起動", () => {
 });
 
 describe("サーバーの待ち受けアドレス", () => {
-  test("PELWAY_SERVER_URL があれば、そのポートで待ち受けさせる", () => {
-    expect(demoBindAddr({})).toBeUndefined();
-    expect(demoBindAddr({ PELWAY_DEMO_BIND_ADDR: "127.0.0.1:0" })).toBe("127.0.0.1:0");
+  test("指定が無ければ空いているポートに任せ、あればそのポートで待ち受けさせる", () => {
+    expect(demoBindAddr({})).toBe("127.0.0.1:0");
+    expect(demoBindAddr({ PELWAY_DEMO_BIND_ADDR: "127.0.0.1:8888" })).toBe("127.0.0.1:8888");
     expect(demoBindAddr({ PELWAY_SERVER_URL: "http://127.0.0.1:9999/" })).toBe("127.0.0.1:9999");
   });
 
@@ -98,4 +104,15 @@ describe("サーバーの待ち受けアドレス", () => {
     expect(() => demoBindAddr(both)).toThrow("PELWAY_DEMO_BIND_ADDR");
     expect(() => demoBindAddr({ PELWAY_SERVER_URL: "http://192.0.2.1:8787" })).toThrow("PELWAY_SERVER_URL");
   });
+});
+
+test("割り当てたポートの Origin を、サーバーが許す Origin に入れる", () => {
+  const origins = (env: Record<string, string>) => devInstanceEnv(env, 5180)["PELWAY_CORS_ALLOWED_ORIGINS"];
+  expect(devInstanceEnv({ KEEP: "1" }, 5180)).toMatchObject({ KEEP: "1", PELWAY_CLIENT_DEV_PORT: "5180" });
+  expect(origins({})).toBe("pelway://app,http://localhost:5180");
+  expect(origins({ PELWAY_CORS_ALLOWED_ORIGINS: "http://localhost:4173" })).toBe(
+    "http://localhost:4173,http://localhost:5180",
+  );
+  const listed = "http://localhost:5180, pelway://app";
+  expect(origins({ PELWAY_CORS_ALLOWED_ORIGINS: listed })).toBe(listed);
 });

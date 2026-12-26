@@ -7,19 +7,30 @@ import { constants } from "node:os";
 import { dirname, join } from "node:path";
 import { createInterface } from "node:readline";
 import { type EnvLike, SERVER_URL_ENV, serverUrlFromEnv } from "../apps/desktop/src/main/server-config";
+import { DEV_SERVER_PORT_ENV } from "../apps/desktop/dev-server-port";
+import { claimInstance, openRegistry, recordDesktop, registryPath } from "./dev-instance";
 
 const BIND_ADDR_ENV = "PELWAY_DEMO_BIND_ADDR";
+const CORS_ENV = "PELWAY_CORS_ALLOWED_ORIGINS";
 const READY_LINE = /^pelway-demo-server ready addr=(127\.0\.0\.1:[0-9]+) /;
 
-/** サーバーに渡す待ち受けアドレス。undefined ならサーバーの既定値に任せる。 */
-export function demoBindAddr(env: EnvLike): string | undefined {
+/** サーバーに渡す待ち受けアドレス。指定が無ければ、ほかの worktree とぶつからないように空いているポートを選ばせる。 */
+export function demoBindAddr(env: EnvLike): string {
   const bindAddr = env[BIND_ADDR_ENV];
-  if (env[SERVER_URL_ENV] === undefined) return bindAddr;
+  if (env[SERVER_URL_ENV] === undefined) return bindAddr ?? "127.0.0.1:0";
   const fromUrl = serverUrlFromEnv(env).slice("http://".length);
   if (bindAddr !== undefined && bindAddr !== fromUrl) {
     throw new Error(`${SERVER_URL_ENV} と ${BIND_ADDR_ENV} が違うアドレスを指しています。どちらか一方だけを設定する`);
   }
   return fromUrl;
+}
+
+/** 開発サーバーのポートを渡し、そのポートの画面からの通信をサーバーに許させる。 */
+export function devInstanceEnv(env: EnvLike, port: number): EnvLike {
+  const origin = `http://localhost:${port}`;
+  const origins = env[CORS_ENV] ?? "pelway://app";
+  const listed = origins.split(",").some((entry) => entry.trim() === origin);
+  return { ...env, [DEV_SERVER_PORT_ENV]: String(port), [CORS_ENV]: listed ? origins : `${origins},${origin}` };
 }
 
 export interface Command {
@@ -29,11 +40,15 @@ export interface Command {
 }
 
 /** サーバーの待ち受けを待って Electron を起動し、Electron が終わったらサーバーも終わらせる。終了コードを返す。 */
-export async function runDev(serverCommand: Command, desktopCommand: Command, env: EnvLike): Promise<number> {
-  const bindAddr = demoBindAddr(env);
+export async function runDev(
+  serverCommand: Command,
+  desktopCommand: Command,
+  env: EnvLike,
+  onDesktopStarted: (pid: number) => void,
+): Promise<number> {
   const server = spawn(serverCommand.file, serverCommand.args, {
     cwd: serverCommand.cwd,
-    env: { ...env, ...(bindAddr === undefined ? {} : { [BIND_ADDR_ENV]: bindAddr }) },
+    env: { ...env, [BIND_ADDR_ENV]: demoBindAddr(env) },
     stdio: ["pipe", "pipe", "inherit"],
   });
   let desktop: ReturnType<typeof spawn> | undefined;
@@ -78,6 +93,7 @@ export async function runDev(serverCommand: Command, desktopCommand: Command, en
     stdio: "inherit",
   });
   desktop = child;
+  if (child.pid !== undefined) onDesktopStarted(child.pid);
   let serverLost = false;
   void serverClosed.then(() => {
     if (child.exitCode !== null || child.signalCode !== null || stoppedBy !== undefined) return;
@@ -98,18 +114,34 @@ export async function runDev(serverCommand: Command, desktopCommand: Command, en
 }
 
 if (import.meta.main) {
+  const worktree = join(import.meta.dirname, "../..");
   const desktopDir = join(import.meta.dirname, "../apps/desktop");
   const electronVite = createRequire(join(desktopDir, "package.json")).resolve("electron-vite/package.json");
   const server: Command = {
     file: "cargo",
     args: ["run", "-p", "pelway-http", "--bin", "pelway-demo-server"],
-    cwd: join(import.meta.dirname, "../.."),
+    cwd: worktree,
   };
   // 終了の合図を Electron へ渡すのは electron-vite なので、間に bun run を挟まずに直接起動する。
+  // ユーザーデータは worktree の中に置く。worktree を消せば一緒に消える。
   const desktop: Command = {
     file: "node",
-    args: [join(dirname(electronVite), "bin/electron-vite.js"), "dev"],
+    args: [
+      join(dirname(electronVite), "bin/electron-vite.js"),
+      "dev",
+      "--",
+      `--user-data-dir=${join(desktopDir, ".dev-user-data")}`,
+    ],
     cwd: desktopDir,
   };
-  process.exit(await runDev(server, desktop, process.env));
+  try {
+    const registry = openRegistry(registryPath(process.env));
+    const port = claimInstance(registry, worktree, process.pid);
+    console.log(`client:dev: 開発サーバーのポートは ${port}、PID は ${process.pid}（止める: mise run client:stop）`);
+    const env = devInstanceEnv(process.env, port);
+    process.exit(await runDev(server, desktop, env, (pid) => recordDesktop(registry, worktree, pid)));
+  } catch (error) {
+    console.error(`client:dev: ${(error as Error).message}`);
+    process.exit(1);
+  }
 }
