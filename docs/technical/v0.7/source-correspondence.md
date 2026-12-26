@@ -181,5 +181,8 @@ v0.6本文の元見出し100件を逆引きし、統合版の全見出しと追�
 | [Issue #415 受け入れ条件: 外せる人と、外す・戻すの監査記録](https://github.com/hatai/Pelway/issues/415) | [統合先](body/03-ai-bot-runtime.md#ch03-bot-removal-actor) | 追加 | Issue #415 に基づく新設。エンジニアチームの仕様案を採り、v0.7 本文と照合して具体化した |
 | [Issue #415 受け入れ条件: クライアントの挙動](https://github.com/hatai/Pelway/issues/415) | [統合先](body/03-ai-bot-runtime.md#ch03-bot-removal-client) | 追加 | Issue #415 に基づく新設。エンジニアチームの仕様案を採り、v0.7 本文と照合して具体化した |
 | [Issue #415 受け入れ条件: 受け入れ試験の案6項](https://github.com/hatai/Pelway/issues/415) | [統合先](body/03-ai-bot-runtime.md#ch03-bot-removal-tests) | 追加 | Issue #415 に基づく新設。エンジニアチームの仕様案を採り、v0.7 本文と照合して具体化した |
+| [Issue #184 受け入れ条件: 基盤の操作権を持つ管理主体の分離](https://github.com/hatai/Pelway/issues/184) | [統合先](body/03-ai-bot-runtime.md#ch03-sandbox-controller) | 追加 | Issue #184 に基づく新設。Rakazo の考え方だけを参照しコードは移植しない |
+| [Issue #184 受け入れ条件: 実行環境の分離単位とネットワーク分離の規則](https://github.com/hatai/Pelway/issues/184) | [統合先](body/03-ai-bot-runtime.md#ch03-sandbox-isolation) | 追加 | Issue #184 に基づく新設。Rakazo の考え方だけを参照しコードは移植しない |
+| [Issue #184 受け入れ条件: 提供元を差し替えるためのインターフェース境界](https://github.com/hatai/Pelway/issues/184) | [統合先](body/03-ai-bot-runtime.md#ch03-sandbox-provider) | 追加 | Issue #184 に基づく新設。Rakazo の考え方だけを参照しコードは移植しない |
 | [Issue #487 受け入れ条件: 宣言項目の採否、当たる決まり、宣言に無い項目の扱い](https://github.com/hatai/Pelway/issues/487) | [統合先](body/11-integrations.md#ch11-capability-declaration) | 追加 | Issue #487 に基づく新設。sandbox-quantum/switch の考え方だけを参照しコードは移植しない |
 | [Issue #487 受け入れ条件: 取り消しの効き方と revoke の整合](https://github.com/hatai/Pelway/issues/487) | [統合先](body/11-integrations.md#ch11-revocation-scope) | 追加 | Issue #487 に基づく新設。sandbox-quantum/switch の考え方だけを参照しコードは移植しない |
