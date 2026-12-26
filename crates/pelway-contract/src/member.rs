@@ -10,6 +10,7 @@ use crate::ids::MemberId;
 /// `bot` は Pelway 内の AI メンバー、`external_agent` / `external_tool` は
 /// 外部の主体（04 §2: 単独では権限を持たず委任元を参照する）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "ts-rs", derive(ts_rs::TS))]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
 pub enum MemberKind {
