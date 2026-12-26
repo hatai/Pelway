@@ -169,3 +169,4 @@ v0.6本文の元見出し100件を逆引きし、統合版の全見出しと追�
 | [Issue #182 受け入れ条件: taint の定義と格上げ規則、審査へ渡す情報の制限](https://github.com/hatai/Pelway/issues/182) | [統合先](body/03-ai-bot-runtime.md#ch03-taint) | 追加 | Issue #182 に基づく新設。Rakazo と nightly-labs/openbot の考え方だけを参照しコードは移植しない |
 | [Issue #182 受け入れ条件: 起点ごとの道具と受け取れる入力、外部起点の run の新規宛先](https://github.com/hatai/Pelway/issues/182) | [統合先](body/03-ai-bot-runtime.md#ch03-run-origin) | 追加 | Issue #182 に基づく新設。Rakazo と nightly-labs/openbot の考え方だけを参照しコードは移植しない |
 | [Issue #182 受け入れ条件: Webhook の秘密の扱い](https://github.com/hatai/Pelway/issues/182) | [統合先](body/11-integrations.md#ch11-webhook-secret) | 追加 | Issue #182 に基づく新設。Rakazo と nightly-labs/openbot の考え方だけを参照しコードは移植しない |
+| [Issue #207 受け入れ条件: テナント解決の方式、主張との不一致の扱い、RLSとの役割分担](https://github.com/hatai/Pelway/issues/207) | [統合先](body/04-data-api-realtime.md#ch04-tenant-resolution) | 追加 | Issue #207 に基づく新設。block/buzz の考え方だけを参照しコードは移植しない |

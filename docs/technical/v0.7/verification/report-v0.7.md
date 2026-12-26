@@ -71,3 +71,9 @@ round 5（Claude 例外レビューの指摘への対応・2026-11-21）: 期限
 取り込み先は、次版の技術仕様が無いため v0.7 本文とした。ADR 0004・0009・0015・0016・0017 と技術文書 §3・§4 の関連節を grep と目視で照合した。verify.py を再実行し static_pass=true（節対応の未対応0、相対リンクのエラー0、本文アンカー重複0、履歴コピー182件一致）。原本と凍結ZIPはこの環境に無いため not-run。追記は文書のみで、起動方法の採用、実装、実外部I/Oの許可を意味しない。
 
 レビューの指摘への対応: 段階が決まっていない操作を承認へ回さず止める行を分け、印の引き継ぎ先に後のrunのふるまいを変える設定を加えた。審査へ渡せる本文をPelwayが組み立てたものに限り、Webhookの秘密の発行と受信の開始を別の条件にし、署名の無い受信を不採用（採否は U09）とした。verify.py を再実行し static_pass=true。
+
+## テナントの解決の追記（2026-12-26 JST、Issue #207）
+
+04へ ch04-tenant-resolution（テナントの解決）を新設した。節対応（current-sections.json・section-correspondence.json・source-correspondence.md）へ1節を登録し、対応は165行から166行へ、現行見出しは135から136へ増えた。current-sections.json の04の行番号は現在の本文に合わせ直した。
+
+内容は Issue #207 のコメントで hatai が確定した R1・R2 の8問に従う。ADR 0005・0012・0014 と、`pelway-http`・`pelway-auth`・`pelway-db` の今の実装を目視で照合した。verify.py を再実行し static_pass=true。原本と凍結ZIPはこの環境に無いため not-run。追記は文書のみで、認証基盤の実装、公開、実外部I/Oの許可を意味しない。
