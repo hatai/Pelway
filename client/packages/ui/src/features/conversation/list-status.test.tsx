@@ -20,6 +20,10 @@ function open(props: Partial<ChannelViewProps>, locale: Locale = "ja") {
     decideKey: () => null,
     onSelectViewer: () => {},
     onPost: async () => true,
+    approvals: [],
+    onApprove: () => {},
+    onRevise: async () => true,
+    onShowLatest: () => {},
   };
   render(ChannelView, { props: { ...base, ...props } });
 }

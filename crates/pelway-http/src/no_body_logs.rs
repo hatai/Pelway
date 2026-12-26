@@ -251,7 +251,7 @@ fn sent_and_refused_mail_have_no_canary_in_logs() {
                 runner: None,
                 mailer: Some(Arc::new(mailer.expect("mailer"))),
             },
-            crate::CorsConfig::default(),
+            crate::Admission::new(crate::CorsConfig::default()),
         )
         .expect("serve");
         let req = approve_json(&ledger, "card-flow-1", "mail-canary-000001", None);

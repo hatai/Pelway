@@ -4,6 +4,7 @@ import { initialLocale, message, type Locale } from "@pelway/i18n";
 import { ChannelView, Toasts, useToasts } from "@pelway/ui";
 import { toUserError, userErrorMessage } from "@pelway/user-errors";
 import { useEffect, useRef } from "octane";
+import { approvalItem } from "./approval-item";
 import { decideComposerKey } from "./composer-keys";
 import { useLiveSession } from "./useLiveSession";
 
@@ -59,6 +60,10 @@ export function App({ locale = initialLocale(navigator.language), fetch = browse
           name: display_name,
           isAi: isAi(member_kind),
         }))}
+        approvals={live.approvals.map((view) => approvalItem(view, live.actorId, nameOf))}
+        onApprove={live.approve}
+        onRevise={live.revise}
+        onShowLatest={live.showLatest}
         decideKey={decideComposerKey}
         onSelectViewer={live.switchActor}
         onPost={live.post}

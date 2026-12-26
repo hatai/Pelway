@@ -23,5 +23,5 @@ tracing-subscriber = { version = "0.3", default-features = false, features = ["f
 # runner 配線のテストでフェイクの LlmGateway を立てる。
 pelway-llm = { path = "../pelway-llm", version = "0.0.0" }
 # pelway-db の tests/common（scratch database）を再起動のテストで使う。
-sqlx = { version = "0.9", default-features = false, features = ["postgres", "runtime-tokio"] }
+sqlx = { version = "0.9", default-features = false, features = ["migrate", "postgres", "runtime-tokio"] }
 tokio = { version = "1", features = ["rt-multi-thread"] }

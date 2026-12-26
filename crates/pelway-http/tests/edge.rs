@@ -109,6 +109,7 @@ fn http_status_maps_every_variant() {
         (HttpError::RequestTimeout, 408),
         (HttpError::HeadersTooLarge, 431),
         (HttpError::Internal, 500),
+        (HttpError::SafeMode, 503),
     ];
     for (e, want) in cases {
         assert_eq!(e.http_status(), want, "{e:?}");

@@ -1,4 +1,5 @@
 import type { Locale } from "@pelway/i18n";
+import { ApprovalCard, type ApprovalActions, type ApprovalCardItem } from "@pelway/ui";
 import { useEffect, useLayoutEffect, useMemo, useRef } from "octane";
 import { AiBadge, Avatar } from "./identity";
 import { ListStatus, type ConnectionStatus } from "./ListStatus";
@@ -13,13 +14,15 @@ export interface TimelineMessage {
   createdAt: number;
 }
 
-export interface TimelineProps {
+export interface TimelineProps extends ApprovalActions {
   locale: Locale;
   /** 読み上げでの一覧の名前。 */
   label: string;
   /** 時刻の順に並んだ発言。 */
   messages: readonly TimelineMessage[];
   viewerId: string;
+  /** 会話の中に出す承認カード。 */
+  approvals: readonly ApprovalCardItem[];
   connection: ConnectionStatus;
 }
 
@@ -27,9 +30,11 @@ export interface TimelineProps {
 const BOTTOM_TOLERANCE = 24;
 
 /** 会話の一覧。下端を見ている間と自分が発言したときは、新しい発言に合わせて下端へ動かす。 */
-export function Timeline({ locale, label, messages, viewerId, connection }: TimelineProps) {
+export function Timeline({ locale, label, messages, viewerId, connection, approvals, ...actions }: TimelineProps) {
   const scrollerRef = useRef<HTMLDivElement | null>(null);
+  const listRef = useRef<HTMLOListElement | null>(null);
   const isAtBottom = useRef(true);
+  const lastTop = useRef(0);
   const [clock, dateTime] = useMemo(
     () => [
       new Intl.DateTimeFormat(locale, { hour: "2-digit", minute: "2-digit", hourCycle: "h23" }),
@@ -39,7 +44,9 @@ export function Timeline({ locale, label, messages, viewerId, connection }: Time
   );
   const scrollToBottom = () => {
     const scroller = scrollerRef.current;
-    if (scroller !== null) scroller.scrollTop = scroller.scrollHeight;
+    if (scroller === null) return;
+    scroller.scrollTop = scroller.scrollHeight;
+    lastTop.current = scroller.scrollTop;
   };
 
   const last = messages.at(-1);
@@ -48,15 +55,27 @@ export function Timeline({ locale, label, messages, viewerId, connection }: Time
     if (isAtBottom.current) scrollToBottom();
   }, [last?.id]);
 
-  // 入力欄が伸びたときや窓の大きさが変わったときも、見ていた下端を保つ。
+  // 入力欄や承認カードが伸びたときと、窓の大きさが変わったときも、見ていた下端を保つ。
   useEffect(() => {
-    if (scrollerRef.current === null) return;
+    const scroller = scrollerRef.current;
+    if (scroller === null) return;
     const observer = new ResizeObserver(() => {
       if (isAtBottom.current) scrollToBottom();
     });
-    observer.observe(scrollerRef.current);
+    observer.observe(scroller);
+    if (listRef.current !== null) observer.observe(listRef.current);
     return () => observer.disconnect();
   }, []);
+
+  const messageIds = new Set(messages.map((message) => message.id));
+  const cardsAfter = (messageId: string | null) =>
+    approvals
+      .filter(({ afterMessageId: after }) => (after !== null && messageIds.has(after) ? after : null) === messageId)
+      .map((item) => (
+        <li key={`approval-${item.id}`}>
+          <ApprovalCard locale={locale} item={item} {...actions} />
+        </li>
+      ));
 
   return (
     <div
@@ -67,12 +86,15 @@ export function Timeline({ locale, label, messages, viewerId, connection }: Time
       tabindex={0}
       onScroll={(event) => {
         const { scrollHeight, scrollTop, clientHeight } = event.currentTarget;
-        isAtBottom.current = scrollHeight - scrollTop - clientHeight <= BOTTOM_TOLERANCE;
+        const reachesBottom = scrollHeight - scrollTop - clientHeight <= BOTTOM_TOLERANCE;
+        // カードが伸びると、ブラウザが見えている位置を保とうとして下へ動かす。上へ動いたときだけ、読み返しとみなす。
+        if (reachesBottom || scrollTop < lastTop.current) isAtBottom.current = reachesBottom;
+        lastTop.current = scrollTop;
       }}
     >
       {messages.length === 0 ? <ListStatus locale={locale} list="messages" connection={connection} /> : null}
-      <ol class="pw-messages">
-        {messages.map(({ id, author, isAi, body, createdAt }) => (
+      <ol ref={listRef} class="pw-messages">
+        {messages.flatMap(({ id, author, isAi, body, createdAt }) => [
           <li key={id} class="pw-message">
             <Avatar name={author} isAi={isAi} locale={locale} />
             <div class="pw-message-content">
@@ -85,8 +107,10 @@ export function Timeline({ locale, label, messages, viewerId, connection }: Time
               </div>
               <div class="pw-message-body">{body}</div>
             </div>
-          </li>
-        ))}
+          </li>,
+          ...cardsAfter(id),
+        ])}
+        {cardsAfter(null)}
       </ol>
     </div>
   );

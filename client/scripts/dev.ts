@@ -19,6 +19,7 @@ import {
 } from "./dev-instance";
 
 const BIND_ADDR_ENV = "PELWAY_DEMO_BIND_ADDR";
+const SAFE_MODE_LINE = /^pelway-demo-server safe-mode /;
 const CORS_ENV = "PELWAY_CORS_ALLOWED_ORIGINS";
 const READY_LINE = /^pelway-demo-server ready addr=(127\.0\.0\.1:[0-9]+) /;
 
@@ -89,6 +90,8 @@ export async function runDev(
       console.log(line);
       const match = READY_LINE.exec(line);
       if (match !== null) done(match[1]);
+      // 安全モードのサーバーは何も保存できず、自分では終わらない。
+      if (SAFE_MODE_LINE.test(line)) done(undefined);
     });
     void serverClosed.then(() => done(undefined));
   });
@@ -98,7 +101,9 @@ export async function runDev(
     return 128 + constants.signals[stoppedBy];
   }
   if (addr === undefined) {
-    console.error("client:dev: サーバーが待ち受けを始める前に終わったので、Electron を起動しません");
+    server.stdin.end();
+    await serverClosed;
+    console.error("client:dev: サーバーを使える状態で起動できなかったので、Electron を起動しません");
     return 1;
   }
 
