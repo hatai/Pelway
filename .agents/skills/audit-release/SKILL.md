@@ -141,10 +141,10 @@ wc -l < "$OUT/residue"
 
 ### G. 依存と検査
 
-- パス: `Cargo.toml` `Cargo.lock` `client/bun.lock` `client/package.json` `.cargo` `deny.toml` `deny-warn.toml` `osv-scanner.toml` `.semgrepignore` `.gitleaks.toml` `clippy.toml` `hk.pkl` `mise.toml` `mise.lock` `mise.security.toml` `mise.security.lock` `.mise` `.config` `.github` `scripts` `.agents/skills/audit-release`
+- パス: `Cargo.toml` `Cargo.lock` `client/bun.lock` `client/package.json` `.cargo` `deny.toml` `deny-warn.toml` `osv-scanner.toml` `.semgrepignore` `.gitleaks.toml` `.gitattributes` `clippy.toml` `hk.pkl` `mise.toml` `mise.lock` `mise.security.toml` `mise.security.lock` `.mise` `.config` `.github` `scripts` `.agents/skills/audit-release`
 - 問い: 公開済みの脆弱性がある依存を配らないか。ほかのゲートが頼る検査が弱まっていないか。
 - 確かめ方:
-  - `mise run deny-check` と `mise run actions-lock-check` が通る。`client/bun.lock` の依存は、`.github/workflows/security-scan.yml` の、出すコミットを含む最新の実行の結果を見る。
+  - `mise run deny-check` と `mise run actions-lock-check` が通る。`client/bun.lock` の依存は、`client` で `mise exec -- bun audit` を実行し、exit 0 であることを確かめる（security-scan の依存の検査は `Cargo.lock` だけを読む）。
   - 除外・無視・許可の一覧と、必須チェックの条件が増えた箇所を読み、理由を確かめる。
 
 ## 5. 報告する
