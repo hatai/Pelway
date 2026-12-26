@@ -7,7 +7,9 @@
 pub mod redact;
 
 use std::collections::VecDeque;
-use std::path::PathBuf;
+use std::fs::File;
+use std::io::Write;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -321,7 +323,9 @@ async fn play(
     let app = axum::Router::new()
         .fallback(handle)
         .with_state(wire.clone());
-    let server = tokio::spawn(async move { axum::serve(listener, app).await });
+    // 途中で抜けても待ち受けを止め、鍵を持つ `Wire` を残さない（JoinSet は drop で止める）。
+    let mut server = tokio::task::JoinSet::new();
+    server.spawn(async move { axum::serve(listener, app).await });
 
     let config = ProviderConfig {
         base_url: format!("http://{address}"),
@@ -353,34 +357,41 @@ async fn play(
             result,
         ));
     }
-    server.abort();
     Ok(played)
 }
 
 /// 提供元へ送る HTTP クライアント。
-fn provider_client() -> Result<reqwest::Client, String> {
+///
+/// 平文でつなぐのはループバックだけなので、鍵を環境のプロキシへ送らないように直接つなぐ。
+fn provider_client(base_url: &str) -> Result<reqwest::Client, String> {
     #[expect(
         clippy::disallowed_methods,
         reason = "再送・リダイレクト・タイムアウトをここで決めるため"
     )]
-    let http = reqwest::Client::builder()
+    let mut builder = reqwest::Client::builder()
         .retry(reqwest::retry::never())
         .redirect(reqwest::redirect::Policy::none())
         // ゲートウェイの全体のタイムアウト（既定）より先に切る。
-        .timeout(Duration::from_secs(110))
+        .timeout(Duration::from_secs(110));
+    if !base_url.starts_with("https:") {
+        builder = builder.no_proxy();
+    }
+    builder
         .build()
-        .map_err(|e| format!("HTTP クライアントを作れません: {e}"))?;
-    Ok(http)
+        .map_err(|e| format!("HTTP クライアントを作れません: {e}"))
 }
 
-/// 提供元へ台本を流し、伏せた記録を返す。ファイルには書かない。
+/// 提供元へ台本を流し、伏せた記録と、ゲートウェイが応答を扱えなかった台本を返す。
+/// ファイルには書かない。
 /// 提供元が拒否したとき、応答が JSON でないとき、伏せ忘れがあるときは `Err`。
-/// ゲートウェイが応答を扱えたかは見ない。[`replay`] で確かめる。
+///
+/// 扱えなかったことは、伏せた後の値では分からないことがある（整数の項目に小数が来たとき
+/// など）ので、[`replay`] とは別に、元の応答で見た結果を返す。
 pub async fn record(
     config: &ProviderConfig,
     version: &str,
     key: &SecretToken,
-) -> Result<Transcript, String> {
+) -> Result<(Transcript, Vec<Scenario>), String> {
     if !custom_base_url_allowed(&config.base_url) {
         return Err("ループバック以外の接続先は https に限る".into());
     }
@@ -400,11 +411,15 @@ pub async fn record(
     transcript.check(&known)?;
 
     let upstream = Upstream::Provider {
-        http: provider_client()?,
+        http: provider_client(&config.base_url)?,
         base_url: config.base_url.trim_end_matches('/').to_owned(),
         key: key.clone(),
     };
-    for (exchange, _) in play(config, upstream).await? {
+    let mut unhandled = Vec::new();
+    for (exchange, result) in play(config, upstream).await? {
+        if result.is_err() {
+            unhandled.push(exchange.scenario);
+        }
         transcript.exchanges.push(Exchange {
             request: redact_request(&exchange.request, &transcript.header.models()),
             response: redact_response(&exchange.response, &transcript.header.models()),
@@ -412,7 +427,30 @@ pub async fn record(
         });
     }
     transcript.check(&known)?;
-    Ok(transcript)
+    Ok((transcript, unhandled))
+}
+
+/// [`record`] の結果を `path` に書く。上書きはせず、失敗したときはファイルを残さない。
+pub async fn record_to(
+    path: &Path,
+    config: &ProviderConfig,
+    version: &str,
+    key: &SecretToken,
+) -> Result<(Transcript, Vec<Scenario>), String> {
+    // 要求には料金がかかるので、送る前に書き先を作って押さえる。
+    let mut file =
+        File::create_new(path).map_err(|e| format!("{} を作れません: {e}", path.display()))?;
+    let recorded = match record(config, version, key).await {
+        Ok((transcript, unhandled)) => file
+            .write_all(transcript.to_jsonl().as_bytes())
+            .map(|()| (transcript, unhandled))
+            .map_err(|e| format!("{} に書けません: {e}", path.display())),
+        Err(e) => Err(e),
+    };
+    recorded.map_err(|error| match std::fs::remove_file(path) {
+        Ok(()) => error,
+        Err(e) => format!("{error}（{} も消せません: {e}）", path.display()),
+    })
 }
 
 /// 記録を再生する。今のゲートウェイが同じ要求を送り、記録した応答を扱えれば `Ok`。
@@ -487,7 +525,7 @@ mod tests {
     async fn a_request_without_the_run_token_never_reaches_the_upstream() {
         let wire = Arc::new(Wire {
             upstream: Upstream::Provider {
-                http: provider_client().unwrap(),
+                http: provider_client("not-a-url").unwrap(),
                 // 送ろうとすると、通信の前に失敗する接続先。
                 base_url: "not-a-url".to_owned(),
                 key: SecretToken::new("local-test-token"),

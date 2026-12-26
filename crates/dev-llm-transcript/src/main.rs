@@ -1,10 +1,9 @@
 //! `mise run llm-record` の本体。人が自分のトークンで提供元へつなぎ、記録を 1 件作る。
 //! 手順は `docs/testing/llm-transcripts.md`。
 
-use std::io::Write;
 use std::process::ExitCode;
 
-use pelway_dev_llm_transcript::{record, replay, transcripts_dir};
+use pelway_dev_llm_transcript::{record_to, replay, transcripts_dir};
 use pelway_llm::{FnoxEnvTokenSource, ProviderConfig, TokenSource};
 
 #[tokio::main(flavor = "current_thread")]
@@ -33,19 +32,16 @@ async fn run(args: &[String]) -> Result<(), String> {
     let key = FnoxEnvTokenSource::new()
         .token()
         .map_err(|e| e.to_string())?;
-    // 要求には料金がかかるので、送る前に書き先を確かめる。
     let path = transcripts_dir()
         .join(provider)
         .join(format!("{version}.jsonl"));
-    if path.exists() {
-        return Err(format!("{} は既にあります", path.display()));
-    }
-    let transcript = record(&config, version, &key).await?;
-
-    std::fs::File::create_new(&path)
-        .and_then(|mut file| file.write_all(transcript.to_jsonl().as_bytes()))
-        .map_err(|e| format!("{} に書けません: {e}", path.display()))?;
+    let (transcript, unhandled) = record_to(&path, &config, version, &key).await?;
     println!("記録しました: {}", path.display());
+    if !unhandled.is_empty() {
+        return Err(format!(
+            "記録は残しましたが、ゲートウェイが応答を扱えませんでした: {unhandled:?}"
+        ));
+    }
     replay(&transcript)
         .await
         .map_err(|e| format!("記録は残しましたが、再生が食い違います: {e}"))
