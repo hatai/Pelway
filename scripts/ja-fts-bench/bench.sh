@@ -30,7 +30,7 @@ mkdir -p "$WORK" "$CHECKS"
 ALIVE='m.deleted_at IS NULL AND (m.expires_at IS NULL OR m.expires_at > now())'
 
 log() { printf '[%s] %s\n' "$(date +%H:%M:%S)" "$*" >&2; }
-ok()  { : >"$CHECKS/$1.ok"; log "check ok: $1${2:+ ($2)}"; }
+ok()  { : >"$CHECKS/$1.ok"; log "check ok: $1${2:+" ($2)"}"; }
 fail(){ printf 'check FAIL: %s: %s\n' "$1" "${2:-}" >&2; exit 1; }
 
 c_name() { [[ $1 == bigm ]] && echo ja-fts-bigm || echo ja-fts-groonga; }

@@ -198,10 +198,9 @@ pub fn lock_path() -> PathBuf {
     state_path().with_file_name("agent-watch.lock")
 }
 
-/// lock ファイル（0600）を flock（LOCK_EX | LOCK_NB）で取る。
+/// lock ファイル（0600）を `File::try_lock`（Linux では flock の LOCK_EX | LOCK_NB）で取る。
 /// 取れたら File を返す（持っている間ロックが効く）。別プロセスが持っていれば Ok(None)。
 pub fn try_lock(path: &Path) -> Result<Option<fs::File>, String> {
-    use std::os::unix::io::AsRawFd;
     if let Some(dir) = path.parent() {
         fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     }
@@ -214,15 +213,11 @@ pub fn try_lock(path: &Path) -> Result<Option<fs::File>, String> {
         .map_err(|e| e.to_string())?;
     // create(true) では既存ファイルの権限が変わらないので、0600 に揃え直す
     fs::set_permissions(path, fs::Permissions::from_mode(0o600)).map_err(|e| e.to_string())?;
-    let rc = unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) };
-    if rc == 0 {
-        return Ok(Some(file));
+    match file.try_lock() {
+        Ok(()) => Ok(Some(file)),
+        Err(fs::TryLockError::WouldBlock) => Ok(None),
+        Err(fs::TryLockError::Error(e)) => Err(e.to_string()),
     }
-    let err = std::io::Error::last_os_error();
-    if err.raw_os_error() == Some(libc::EWOULDBLOCK) {
-        return Ok(None);
-    }
-    Err(err.to_string())
 }
 
 /// 状態ファイルを読む。無ければ初回扱い、壊れていればログに残して初回扱いにする。
@@ -433,32 +428,18 @@ fn send_once(
 /// 中のファイルはその fd からの `openat` で開く。パスで確かめてからパスで開くと、
 /// その間に `pelway/` を別のディレクトリへの symlink に差し替えられるため。
 fn open_pelway_dir(dir: &Path, create: bool) -> Result<fs::File, String> {
-    use std::os::unix::ffi::OsStrExt;
     use std::os::unix::fs::{DirBuilderExt, MetadataExt};
-    use std::os::unix::io::FromRawFd;
     if create && fs::symlink_metadata(dir).is_err() {
         fs::DirBuilder::new()
             .mode(0o700)
             .create(dir)
             .map_err(|e| e.to_string())?;
     }
-    let c = std::ffi::CString::new(dir.as_os_str().as_bytes()).map_err(|e| e.to_string())?;
-    // SAFETY: c は NUL 終端の C 文字列で、呼び出しの間生きている。open は fd を返すだけで、
-    // 返った fd の持ち主は直後の from_raw_fd だけ
-    let fd = unsafe {
-        libc::open(
-            c.as_ptr(),
-            libc::O_RDONLY | libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC,
-        )
-    };
-    if fd < 0 {
-        return Err(format!(
-            "pelway dir: {}",
-            std::io::Error::last_os_error().kind()
-        ));
-    }
-    // SAFETY: fd は直前の open が返した、ほかに持ち主の無い有効な fd
-    let dirf = unsafe { fs::File::from_raw_fd(fd) };
+    let dirf = fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW)
+        .open(dir)
+        .map_err(|e| format!("pelway dir: {}", e.kind()))?;
     let meta = dirf.metadata().map_err(|e| e.to_string())?;
     if !meta.file_type().is_dir() {
         return Err("pelway dir is not a plain directory".to_string());

@@ -62,12 +62,16 @@ fn fnox_env_token_source_reads_pelway_llm_api_key() {
     let source = FnoxEnvTokenSource::new();
     assert_eq!(source.var, "PELWAY_LLM_API_KEY");
     // 未設定なら未送信として失敗する。
+    // SAFETY: cargo-nextest（`mise run test`）はテストごとに別のプロセスを立てるので、
+    // このプロセスに、環境変数を並行して読み書きするほかのテストは無い
     unsafe { std::env::remove_var("PELWAY_LLM_API_KEY") };
     assert!(matches!(source.token(), Err(LlmError::NotSent(_))));
 
+    // SAFETY: 上の remove_var と同じ（環境変数を並行して読み書きするスレッドが無い）
     unsafe { std::env::set_var("PELWAY_LLM_API_KEY", "env-token-value") };
     let token = source.token().unwrap();
     assert_eq!(token.expose(), "env-token-value");
+    // SAFETY: 上の remove_var と同じ（環境変数を並行して読み書きするスレッドが無い）
     unsafe { std::env::remove_var("PELWAY_LLM_API_KEY") };
 }
 

@@ -712,11 +712,15 @@ async fn fnox_env_token_source_reads_pelway_llm_api_key() {
     let source = FnoxEnvTokenSource::new();
     assert_eq!(source.var, "PELWAY_LLM_API_KEY");
     // 未設定なら未送信として失敗する。
+    // SAFETY: cargo-nextest（`mise run test`）はテストごとに別のプロセスを立てるので、
+    // このプロセスに、環境変数を並行して読み書きするほかのテストは無い。モックサーバーも
+    // 同じスレッド（current_thread の runtime）で動き、環境変数に触れない
     unsafe { std::env::remove_var("PELWAY_LLM_API_KEY") };
     assert!(matches!(source.token(), Err(LlmError::NotSent(_))));
 
     let payload = chat_json("\"ok\"");
     let mock = mock_server(Arc::new(move |_: &Recorded| Reply::ok(&payload))).await;
+    // SAFETY: 上の remove_var と同じ（環境変数を並行して読み書きするスレッドが無い）
     unsafe { std::env::set_var("PELWAY_LLM_API_KEY", "env-token-value") };
     let gateway = OpenAiGateway::new(
         &config(&mock.base_url, ResponseFormatCapability::JsonSchema),
@@ -725,6 +729,7 @@ async fn fnox_env_token_source_reads_pelway_llm_api_key() {
     )
     .unwrap();
     chat(&gateway, "要約して").await.unwrap();
+    // SAFETY: 上の remove_var と同じ（環境変数を並行して読み書きするスレッドが無い）
     unsafe { std::env::remove_var("PELWAY_LLM_API_KEY") };
     let records = mock.records();
     assert_eq!(
