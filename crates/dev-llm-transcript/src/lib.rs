@@ -20,7 +20,7 @@ use pelway_llm::{
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use crate::redact::redact;
+use crate::redact::{redact_request, redact_response};
 
 /// 提供元との 1 回の記録。JSONL の 1 行目が [`Header`]、2 行目からが [`Exchange`]。
 #[derive(Clone, Debug, PartialEq)]
@@ -90,7 +90,7 @@ impl Scenario {
         match self {
             Scenario::Chat => gateway.chat(chat).await.map(Reply::Chat),
             Scenario::ChatSchema => {
-                // 項目を変えるときは redact.rs の REPLY_FIELDS も合わせる。
+                // 項目を変えるときは redact.rs の表 も合わせる。
                 chat.schema = Some(json!({
                     "type": "object",
                     "properties": {"count": {"type": "integer"}, "summary": {"type": "string"}},
@@ -162,8 +162,8 @@ impl Transcript {
             }
         }
         for (i, e) in self.exchanges.iter().enumerate() {
-            let clean = redact(&e.request, &h.models()) == e.request
-                && redact(&e.response, &h.models()) == e.response
+            let clean = redact_request(&e.request, &h.models()) == e.request
+                && redact_response(&e.response, &h.models()) == e.response
                 && is_code(&e.path)
                 && is_code(&e.method);
             if !clean {
@@ -201,7 +201,7 @@ impl Wire {
     fn answer(&self, method: Method, uri: Uri, body: Bytes) -> Result<Exchange, String> {
         let request: Value =
             serde_json::from_slice(&body).map_err(|_| "要求が JSON ではありません")?;
-        let request = redact(&request, &self.header.models());
+        let request = redact_request(&request, &self.header.models());
         let path = uri.path_and_query().map_or("/", |p| p.as_str());
         let recorded = self
             .recorded

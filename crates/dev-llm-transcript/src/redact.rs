@@ -10,84 +10,134 @@ use serde_json::Value;
 /// 伏せた文字列、知らない項目の名前と中身の代わりに置く値。
 pub const MASK: &str = "<redacted>";
 
-/// 名前を残す項目。値は、下の 2 つの表に無ければ伏せる。
-#[rustfmt::skip]
-const FIELDS: &[&str] = &[
-    // 要求
-    "model", "messages", "role", "content", "type", "text", "input", "dimensions", "encoding_format",
-    "response_format", "json_schema", "name", "strict", "schema", "properties", "required",
-    "additionalProperties", "summary", "count",
-    // 応答
-    "id", "request_id", "object", "created", "choices", "index", "message", "reasoning_content",
-    "refusal", "annotations", "logprobs", "finish_reason", "system_fingerprint", "service_tier",
-    "data", "embedding", "usage", "prompt_tokens_details", "completion_tokens_details",
-];
+/// 残す項目の位置と、その値の残し方。位置は項目名を `.` でつなぎ、配列は数えない。
+/// 表にある位置と、その途中の項目だけ、名前を残す。
+type Shape = [(&'static str, Keep)];
 
-/// 0 以上の整数を残す項目。
-#[rustfmt::skip]
-const COUNTS: &[&str] = &[
-    "index", "dimensions", "prompt_tokens", "completion_tokens", "total_tokens", "cached_tokens",
-    "reasoning_tokens",
-];
+#[derive(Clone, Copy)]
+enum Keep {
+    /// 名前だけを残し、値は伏せる。
+    Name,
+    /// 0 以上の整数を残す。
+    Count,
+    /// 指定したモデル名を残す。
+    Model,
+    /// 挙げた値だけを残す。
+    Codes(&'static [&'static str]),
+}
+use Keep::{Codes, Count, Model, Name};
 
-/// 文字列を残す項目と、残す値。モデル名は [`redact`] の引数で受ける。
-const CODES: &[(&str, &[&str])] = &[
-    ("role", &["system", "user", "assistant"]),
-    ("object", &["chat.completion", "list", "embedding"]),
+const TYPES: Keep = Codes(&["object", "string", "integer"]);
+
+const REQUEST: &Shape = &[
+    ("model", Model),
+    ("messages.role", Codes(&["system", "user", "assistant"])),
+    ("messages.content.type", Codes(&["text"])),
+    ("messages.content.text", Name),
     (
-        "type",
-        &[
-            "text",
-            "json_object",
-            "json_schema",
-            "object",
-            "string",
-            "integer",
-        ],
+        "response_format.type",
+        Codes(&["json_object", "json_schema"]),
     ),
-    ("finish_reason", &["stop", "length", "content_filter"]),
-    ("required", REPLY_FIELDS),
+    ("response_format.json_schema.name", Name),
+    ("response_format.json_schema.strict", Name),
+    ("response_format.json_schema.schema.type", TYPES),
+    (
+        "response_format.json_schema.schema.properties.summary.type",
+        TYPES,
+    ),
+    (
+        "response_format.json_schema.schema.properties.count.type",
+        TYPES,
+    ),
+    (
+        "response_format.json_schema.schema.required",
+        Codes(&["summary", "count"]),
+    ),
+    (
+        "response_format.json_schema.schema.additionalProperties",
+        Name,
+    ),
+    ("input", Name),
+    ("dimensions", Count),
 ];
 
-/// 本文の中の JSON で残す項目名。台本のスキーマ（`lib.rs`）の項目に限る。
-const REPLY_FIELDS: &[&str] = &["summary", "count"];
+const RESPONSE: &Shape = &[
+    ("id", Name),
+    ("request_id", Name),
+    ("object", Codes(&["chat.completion", "list"])),
+    ("created", Name),
+    ("model", Model),
+    ("system_fingerprint", Name),
+    ("service_tier", Name),
+    ("choices.index", Count),
+    (
+        "choices.finish_reason",
+        Codes(&["stop", "length", "content_filter"]),
+    ),
+    ("choices.logprobs", Name),
+    ("choices.message.role", Codes(&["assistant"])),
+    ("choices.message.content", Name),
+    ("choices.message.reasoning_content", Name),
+    ("choices.message.refusal", Name),
+    ("choices.message.annotations", Name),
+    ("data.object", Codes(&["embedding"])),
+    ("data.index", Count),
+    ("data.embedding", Name),
+    ("usage.prompt_tokens", Count),
+    ("usage.completion_tokens", Count),
+    ("usage.total_tokens", Count),
+    ("usage.prompt_tokens_details.cached_tokens", Count),
+    ("usage.completion_tokens_details.reasoning_tokens", Count),
+];
 
-/// `body` を伏せる。`models` は、`model` の値として残すモデル名。
+/// 本文の中の JSON（台本のスキーマの応答）。
+const REPLY: &Shape = &[("summary", Name), ("count", Name)];
+
+/// 要求の本文を伏せる。`models` は、`model` の値として残すモデル名。
 ///
 /// 結果をもう一度伏せても変わらない。記録の伏せ忘れは、この性質で見つける。
-pub fn redact(body: &Value, models: &[&str]) -> Value {
-    walk(body, "", false, models)
+pub fn redact_request(body: &Value, models: &[&str]) -> Value {
+    walk(body, "", REQUEST, models)
 }
 
-/// `in_text` は、本文の文字列の中の JSON（モデルか利用者が書いたもの）かどうか。
-fn walk(value: &Value, field: &str, in_text: bool, models: &[&str]) -> Value {
+/// 応答の本文を伏せる。ほかは [`redact_request`] と同じ。
+pub fn redact_response(body: &Value, models: &[&str]) -> Value {
+    walk(body, "", RESPONSE, models)
+}
+
+fn walk(value: &Value, path: &str, shape: &Shape, models: &[&str]) -> Value {
+    let keep = shape
+        .iter()
+        .find(|(known, _)| *known == path)
+        .map_or(Name, |(_, keep)| *keep);
     match value {
         Value::Null | Value::Bool(_) => value.clone(),
-        Value::Number(n) if !in_text && n.is_u64() && COUNTS.contains(&field) => value.clone(),
+        Value::Number(n) if matches!(keep, Count) && n.is_u64() => value.clone(),
         Value::Number(n) if n.is_f64() => Value::from(0.0),
         Value::Number(_) => Value::from(0),
-        Value::String(s) => {
-            let known = CODES
-                .iter()
-                .any(|(name, codes)| *name == field && codes.contains(&s.as_str()))
-                || (field == "model" && models.contains(&s.as_str()));
-            Value::String(if known && !in_text {
-                s.clone()
-            } else {
-                text(s)
-            })
-        }
-        Value::Array(items) => items
-            .iter()
-            .map(|v| walk(v, field, in_text, models))
-            .collect(),
+        Value::String(s) => match keep {
+            Codes(codes) if codes.contains(&s.as_str()) => value.clone(),
+            Model if models.contains(&s.as_str()) => value.clone(),
+            _ => Value::String(text(s)),
+        },
+        Value::Array(items) => items.iter().map(|v| walk(v, path, shape, models)).collect(),
         Value::Object(fields) => {
             // serde_json の並べ方は feature で変わる。文字列に戻す JSON のために、ここで並べる。
             let mut out = BTreeMap::new();
-            let kept = if in_text { REPLY_FIELDS } else { FIELDS };
             for (name, value) in fields {
-                if kept.contains(&name.as_str()) || (!in_text && COUNTS.contains(&name.as_str())) {
-                    out.insert(name.clone(), walk(value, name, in_text, models));
+                let path = match path {
+                    "" => name.clone(),
+                    parent => format!("{parent}.{name}"),
+                };
+                // 項目名に `.` があると、別の位置と見分けられない。
+                let known = !name.contains('.')
+                    && shape.iter().any(|(known, _)| {
+                        known
+                            .strip_prefix(&path)
+                            .is_some_and(|rest| rest.is_empty() || rest.starts_with('.'))
+                    });
+                if known {
+                    out.insert(name.clone(), walk(value, &path, shape, models));
                 } else {
                     out.insert(MASK.to_owned(), Value::from(MASK));
                 }
@@ -109,7 +159,7 @@ fn text(s: &str) -> String {
         .map(|rest| rest.trim_start_matches("json").trim());
     match serde_json::from_str::<Value>(fenced.unwrap_or(trimmed)) {
         Ok(json) if json.is_object() || json.is_array() => {
-            let json = walk(&json, "", true, &[]);
+            let json = walk(&json, "", REPLY, &[]);
             if fenced.is_some() {
                 format!("```json\n{json}\n```")
             } else {

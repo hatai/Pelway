@@ -95,6 +95,11 @@ fn check_rejects_an_unredacted_transcript() {
             json!({"prompt_tokens": 1, "seat": 42}),
         ),
         (1, format!("{choice}/finish_reason"), json!("tanaka")),
+        (
+            1,
+            format!("{choice}/message"),
+            json!({"annotations": [{"index": 4242}]}),
+        ),
         (1, "/path".into(), json!("/chat/completions?key=abc")),
         (0, "/chat_model".into(), json!("ft:base:会社名")),
         (0, "/version".into(), json!("../outside")),
