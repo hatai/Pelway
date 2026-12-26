@@ -1,0 +1,21 @@
+# 製品と試験のコードで使わない呼び出し。`mise run clippy` が失敗させる。
+#
+# 使う理由がある所には、その行に `#[expect(clippy::disallowed_methods, reason = "...")]`
+# （マクロは `clippy::disallowed_macros`）を付ける。
+#
+# Clippy は、解決できないパスの禁止を警告だけで無視する。禁止を足すときは、
+# crates/pelway-llm/tests/clippy_ban_witness.rs にも同じ呼び出しを足し、効いていることを検査する。
+
+disallowed-methods = [
+  { path = "reqwest::Client::new", reason = "リダイレクトの追跡と自動の再送が有効なまま、時間の上限も無い。`reqwest::Client::builder()` に `#[expect]` を付け、`redirect`・`retry`・`timeout` を決める" },
+  { path = "reqwest::Client::builder", reason = "既定ではリダイレクトを追い、自動で再送し、時間の上限が無い。`redirect(Policy::none())`・`retry(retry::never())`・`timeout(...)` を決めたうえで `#[expect]` を付ける" },
+  { path = "reqwest::ClientBuilder::new", reason = "`reqwest::Client::builder()` に書き方をそろえ、`redirect`・`retry`・`timeout` を決めて `#[expect]` を付ける" },
+  { path = "reqwest::get", reason = "既定の設定のクライアントを毎回作る。`redirect`・`retry`・`timeout` を決めたクライアントを作り、その `get` を使う" },
+  { path = "tokio::sync::mpsc::unbounded_channel", reason = "受け手が遅いとメモリを使い切る。`tokio::sync::mpsc::channel(上限)` を使い、満杯のときの扱いを決める" },
+]
+
+disallowed-macros = [
+  { path = "std::dbg", reason = "値がそのまま標準エラーに出る。`tracing` で、本文や秘密を含まない項目だけを記録する" },
+  { path = "std::todo", reason = "実行時に panic する。実装するか、呼び出し元が扱えるエラーを返す" },
+  { path = "std::unimplemented", reason = "実行時に panic する。対応しない場合を表すエラーを返す" },
+]
