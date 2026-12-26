@@ -273,11 +273,11 @@ mod tests {
             .collect()
     }
 
-    fn credential_reason() -> ReplyGuardReason {
+    fn credential_reason(match_at: usize) -> ReplyGuardReason {
         ReplyGuardReason {
             class: ReplyGuardClass::Leak,
             pattern: ReplyGuardPattern::CredentialShape,
-            match_at: 0,
+            match_at,
         }
     }
 
@@ -287,7 +287,7 @@ mod tests {
         assert_eq!(
             check(&plain_input(body.as_bytes())),
             ReplyGuardAttachmentVerdict::Block(ReplyGuardAttachmentBlock::Content(
-                credential_reason()
+                credential_reason(11)
             ))
         );
     }
@@ -298,7 +298,7 @@ mod tests {
         assert_eq!(
             check(&plain_input(body.as_bytes())),
             ReplyGuardAttachmentVerdict::Block(ReplyGuardAttachmentBlock::Content(
-                credential_reason()
+                credential_reason(8)
             ))
         );
     }
@@ -310,9 +310,9 @@ mod tests {
         input.name = &name;
         assert_eq!(
             check(&input),
-            ReplyGuardAttachmentVerdict::Block(
-                ReplyGuardAttachmentBlock::Name(credential_reason())
-            )
+            ReplyGuardAttachmentVerdict::Block(ReplyGuardAttachmentBlock::Name(credential_reason(
+                0
+            )))
         );
     }
 
@@ -323,9 +323,9 @@ mod tests {
         input.name = &name;
         assert_eq!(
             check(&input),
-            ReplyGuardAttachmentVerdict::Block(
-                ReplyGuardAttachmentBlock::Name(credential_reason())
-            )
+            ReplyGuardAttachmentVerdict::Block(ReplyGuardAttachmentBlock::Name(credential_reason(
+                0
+            )))
         );
     }
 
@@ -517,11 +517,11 @@ mod tests {
             assert_eq!(block.code(), code);
         }
         assert_eq!(
-            ReplyGuardAttachmentBlock::Name(credential_reason()).code(),
+            ReplyGuardAttachmentBlock::Name(credential_reason(0)).code(),
             "leak.credential_shape"
         );
         assert_eq!(
-            ReplyGuardAttachmentBlock::Content(credential_reason()).code(),
+            ReplyGuardAttachmentBlock::Content(credential_reason(0)).code(),
             "leak.credential_shape"
         );
     }
