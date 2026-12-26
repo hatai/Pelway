@@ -13,7 +13,7 @@ export default defineConfig({
       // electron-vite の既定では dependencies を bundle の外に置く。main が読む @pelway の包みの公開先は拡張子の
       // 無い相対 import を持つ TypeScript で、Electron（Node）の ESM ローダーは読めない。外に残ると main は
       // app.whenReady() より前に落ちるので、preload と同じく bundle に含める。
-      externalizeDeps: { exclude: ["@pelway/contracts", "@pelway/user-errors"] },
+      externalizeDeps: { exclude: ["@pelway/contracts", "@pelway/i18n", "@pelway/user-errors"] },
       rollupOptions: { input: { index: "src/main/index.ts" } },
     },
   },
