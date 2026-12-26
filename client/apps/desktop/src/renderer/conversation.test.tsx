@@ -144,8 +144,11 @@ test("入れ終えた名前をもう一度確定すると、本文を変えず�
   expect(input().selectionStart).toBe(4);
   fireEvent.keyUp(input(), { key: "Enter" });
   await waitFor(() => expect(options()).toEqual([]));
-  write("@佐藤 お願いし");
-  await waitFor(() => expect(input().selectionStart).toBe(8));
+  // 次に本文が変わったとき、前の確定のカーソル位置へ戻らない。
+  fireEvent.input(input(), { target: { value: "@佐藤 お願いし" } });
+  input().setSelectionRange(8, 8);
+  await Bun.sleep(0);
+  expect(input().selectionStart).toBe(8);
 });
 
 test("変換中に候補を押して compositionend が届かなくても、次の Enter で送る", async () => {

@@ -35,6 +35,10 @@ test("候補を入れると、前後の文を残して @名前 と空白に置�
     text: "了解 @佐藤 お願いします",
     caret: 7,
   });
+  // 名前の途中で確定しても、残りの文字が二重にならない。名前の続きでない文は残す。
+  expect(insert("@佐藤 お願い", 2, sato, [sato])).toEqual({ text: "@佐藤 お願い", caret: 4 });
+  expect(insert("@佐お願い", 2, sato, [sato]).text).toBe("@佐藤 お願い");
+  expect(insert("@m-sato お願い", 4, sato, [sato]).text).toBe("@佐藤 お願い");
   // サーバーが表示名の完全一致で 1 人に決められない名前は、ID で書く。
   const spaced = member("m-1", "山田 太郎");
   expect(insert("@", 1, spaced, [spaced]).text).toBe("@m-1 ");

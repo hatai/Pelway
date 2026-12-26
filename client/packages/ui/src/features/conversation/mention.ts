@@ -39,6 +39,12 @@ export function insertMention(
 ): { text: string; caret: number } {
   // サーバーは表示名か ID の完全一致で宛先を決める。表示名で 1 人に決まらないときは ID を入れる。
   const isUnique = members.filter(({ name }) => name === member.name).length === 1;
-  const before = `${text.slice(0, token.start)}@${WHOLE_TOKEN.test(member.name) && isUnique ? member.name : member.id} `;
-  return { text: before + text.slice(caret).replace(/^ /, ""), caret: before.length };
+  const label = WHOLE_TOKEN.test(member.name) && isUnique ? member.name : member.id;
+  const before = `${text.slice(0, token.start)}@${label} `;
+  // 名前の途中で確定したときは、カーソルの後ろに残る名前の続きも置き換える。続きでない文は消さない。
+  const typed = [member.name, member.id].find((key) => key.toLowerCase().startsWith(token.query.toLowerCase())) ?? "";
+  const rest = typed.slice(token.query.length);
+  const after = text.slice(caret);
+  const kept = after.startsWith(rest) ? after.slice(rest.length) : after;
+  return { text: before + kept.replace(/^ /, ""), caret: before.length };
 }
