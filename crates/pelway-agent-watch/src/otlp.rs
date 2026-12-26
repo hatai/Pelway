@@ -1,0 +1,104 @@
+//! T3 の OTel の記録を受け取る HTTP の受信口（OTLP/HTTP の JSON、traces だけ）。
+//! 自分の PC の中からの要求だけを受ける。本文と属性には作業場所などが含まれるので、
+//! 合図のほかは保存せず、ログにも出さない。
+
+use std::net::{Ipv4Addr, SocketAddr, TcpListener};
+use std::sync::{Arc, Mutex, PoisonError};
+
+use axum::Router;
+use axum::body::Bytes;
+use axum::extract::{DefaultBodyLimit, State};
+use axum::http::{HeaderMap, StatusCode, header::CONTENT_TYPE};
+use axum::routing::post;
+use pelway_agent_watch::compare::Comparator;
+use pelway_agent_watch::signal::extract_signals;
+
+use crate::io::now_ms;
+
+const MAX_BODY_BYTES: usize = 16 * 1024 * 1024;
+
+type Shared = Arc<Mutex<Comparator>>;
+
+/// 受信口を開き、専用のスレッドで受け始める。`port` が 0 なら空いているポートを使う。
+pub fn start(port: u16, comparator: Shared) -> Result<SocketAddr, String> {
+    let listener =
+        TcpListener::bind((Ipv4Addr::LOCALHOST, port)).map_err(|e| e.kind().to_string())?;
+    listener.set_nonblocking(true).map_err(|e| e.to_string())?;
+    let addr = listener.local_addr().map_err(|e| e.to_string())?;
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .map_err(|e| e.to_string())?;
+    let app = Router::new()
+        .route("/v1/traces", post(receive))
+        .layer(DefaultBodyLimit::max(MAX_BODY_BYTES))
+        .with_state(comparator);
+    std::thread::Builder::new()
+        .name("otlp".to_string())
+        .spawn(move || {
+            let served = runtime.block_on(async {
+                axum::serve(tokio::net::TcpListener::from_std(listener)?, app).await
+            });
+            if let Err(e) = served {
+                eprintln!("agent-watch: SIGNAL receiver stopped: {}", e.kind());
+            }
+        })
+        .map_err(|e| e.to_string())?;
+    Ok(addr)
+}
+
+async fn receive(State(comparator): State<Shared>, headers: HeaderMap, body: Bytes) -> StatusCode {
+    if !is_json(&headers) {
+        return StatusCode::UNSUPPORTED_MEDIA_TYPE;
+    }
+    let Ok(signals) = extract_signals(&body) else {
+        return StatusCode::BAD_REQUEST;
+    };
+    comparator
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .on_request(signals, now_ms());
+    StatusCode::OK
+}
+
+fn is_json(headers: &HeaderMap) -> bool {
+    headers
+        .get(CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.split(';').next())
+        .is_some_and(|v| v.trim().eq_ignore_ascii_case("application/json"))
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io::{Read, Write};
+
+    use super::*;
+
+    fn post(addr: SocketAddr, body: &str) -> String {
+        let mut s = std::net::TcpStream::connect(addr).unwrap();
+        write!(
+            s,
+            "POST /v1/traces HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
+            body.len()
+        )
+        .unwrap();
+        let mut text = String::new();
+        s.read_to_string(&mut text).unwrap();
+        text.lines().next().unwrap_or_default().to_string()
+    }
+
+    #[test]
+    fn rejected_requests_do_not_count_as_received() {
+        // 60 秒前に起動して、まだ正しい要求が届いていない見張り
+        let before = now_ms();
+        let start_with = |body: &str, status: &str| {
+            let comparator = Arc::new(Mutex::new(Comparator::new(before - 60_000)));
+            let addr = start(0, comparator.clone()).unwrap();
+            assert!(post(addr, body).contains(status));
+            comparator.lock().unwrap().tick(before + 80_000)
+        };
+        assert_eq!(start_with("not json", "400"), ["SIGNAL silent"]);
+        assert!(start_with("{}", "200").is_empty());
+    }
+}

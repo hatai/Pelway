@@ -3050,3 +3050,229 @@ fn rewrite_seen_on_a_quiet_cycle_is_kept_until_the_next_wake() {
     let out = run_cooldown(&sb);
     assert_eq!(sends(&sb), 4, "{}", stderr(&out));
 }
+
+/// `shadow` で動き続ける見張り。標準エラーは最後まで `log` に集める。
+struct ShadowChild {
+    _child: KillOnDrop,
+    port: u16,
+    log: std::sync::Arc<std::sync::Mutex<String>>,
+}
+
+impl ShadowChild {
+    fn log(&self) -> String {
+        self.log.lock().unwrap().clone()
+    }
+}
+
+fn shadow_command(sb: &Sandbox, args: &[&str]) -> Command {
+    let mut cmd = sb.command(args);
+    cmd.env("PELWAY_AGENT_WATCH_SIGNAL", "shadow")
+        .env("PELWAY_AGENT_WATCH_OTLP_PORT", "0");
+    cmd
+}
+
+fn shadow_child(sb: &Sandbox) -> ShadowChild {
+    use std::io::BufRead;
+    let child = shadow_command(sb, &[])
+        .env("PELWAY_AGENT_WATCH_POLL_SECS", "1")
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut child = KillOnDrop(child);
+    let pipe = child.0.stderr.take().unwrap();
+    let log = std::sync::Arc::new(std::sync::Mutex::new(String::new()));
+    let sink = log.clone();
+    std::thread::spawn(move || {
+        for line in std::io::BufReader::new(pipe).lines().map_while(Result::ok) {
+            *sink.lock().unwrap() += &format!("{line}\n");
+        }
+    });
+    let port = wait_for("the receiver to listen", || {
+        let log = log.lock().unwrap();
+        let (_, rest) = log.split_once("listening=127.0.0.1:")?;
+        rest.split_once('\n')?.0.parse().ok()
+    });
+    ShadowChild {
+        _child: child,
+        port,
+        log,
+    }
+}
+
+/// 条件が値を返すまで、最大 10 秒待つ。
+fn wait_for<T>(what: &str, mut ready: impl FnMut() -> Option<T>) -> T {
+    for _ in 0..1000 {
+        if let Some(v) = ready() {
+            return v;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    panic!("waited 10 seconds for {what}");
+}
+
+/// HTTP の要求を 1 つ送り、ステータスを返す（PATH の curl は偽物なので使わない）。
+fn http(port: u16, method_path: &str, content_type: &str, body: &[u8]) -> u16 {
+    use std::io::{Read, Write};
+    let mut s = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
+    s.set_read_timeout(Some(std::time::Duration::from_secs(10)))
+        .unwrap();
+    write!(
+        s,
+        "{method_path} HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\n\r\n",
+        body.len()
+    )
+    .unwrap();
+    s.write_all(body).unwrap();
+    let mut head = [0; 12];
+    s.read_exact(&mut head).unwrap();
+    std::str::from_utf8(&head[9..]).unwrap().parse().unwrap()
+}
+
+const TRACES: &str = "POST /v1/traces";
+
+#[test]
+fn shadow_receiver_status_codes() {
+    let sb = Sandbox::new("shadow-status");
+    sb.fake("list.json", LIST_DONE);
+    let child = shadow_child(&sb);
+    let port = child.port;
+    let json = "application/json";
+    assert_eq!(http(port, TRACES, json, b"{}"), 200);
+    assert_eq!(
+        http(port, TRACES, "Application/JSON; charset=utf-8", b"{}"),
+        200
+    );
+    assert_eq!(http(port, TRACES, "application/x-protobuf", b"{}"), 415);
+    assert_eq!(http(port, TRACES, json, b"not json"), 400);
+    let limit = 16 * 1024 * 1024;
+    let mut body = vec![b' '; limit];
+    body[..2].copy_from_slice(b"{}");
+    assert_eq!(http(port, TRACES, json, &body), 200);
+    body.push(b' ');
+    assert_eq!(http(port, TRACES, json, &body), 413);
+    assert_eq!(http(port, "GET /v1/traces", json, b""), 405);
+    assert_eq!(http(port, "POST /other", json, b"{}"), 404);
+}
+
+/// 受信箱の知らせから、実行ごとに変わる検知時刻を除いたもの。
+fn inbox_without_time(sb: &Sandbox) -> Vec<serde_json::Value> {
+    let mut events = inbox_events(sb);
+    for e in &mut events {
+        e.as_object_mut().unwrap().remove("occurred_at").unwrap();
+    }
+    events
+}
+
+#[test]
+fn shadow_keeps_inbox_and_state_shape() {
+    let off = Sandbox::new("shadow-off");
+    five_events(&off);
+    let off_out = off.run_with(&["--once"]);
+    let shadow = Sandbox::new("shadow-on");
+    five_events(&shadow);
+    let out = shadow_command(&shadow, &["--once"]).output().unwrap();
+
+    assert_eq!(inbox_without_time(&off).len(), 6);
+    assert_eq!(inbox_without_time(&shadow), inbox_without_time(&off));
+    let keys = |sb: &Sandbox| {
+        let state = read_state(sb);
+        let keys: Vec<String> = state.as_object().unwrap().keys().cloned().collect();
+        keys
+    };
+    assert_eq!(keys(&shadow), keys(&off));
+    assert!(!stderr(&off_out).contains("SIGNAL"), "{}", stderr(&off_out));
+    let log = stderr(&out);
+    for (id, event) in [
+        ("a", "finished"),
+        ("b", "failed"),
+        ("c", "cancelled"),
+        ("d", "waiting"),
+    ] {
+        let line =
+            format!("agent-watch: SIGNAL compare thread=mcp:{id} event={event} excluded=startup\n");
+        assert!(log.contains(&line), "{line}{log}");
+    }
+    assert_eq!(log.matches("SIGNAL compare").count(), 4, "{log}");
+}
+
+#[test]
+fn shadow_port_in_use_keeps_notifying() {
+    let taken = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    let port = taken.local_addr().unwrap().port().to_string();
+    let sb = Sandbox::new("shadow-port");
+    five_events(&sb);
+    let out = shadow_command(&sb, &["--once"])
+        .env("PELWAY_AGENT_WATCH_OTLP_PORT", port)
+        .output()
+        .unwrap();
+    assert!(out.status.success());
+    assert!(stderr(&out).contains("agent-watch: SIGNAL disabled reason=bind-failed\n"));
+    assert_eq!(inbox_events(&sb).len(), 6);
+}
+
+#[test]
+fn signal_mode_from_file_and_env() {
+    let sb = Sandbox::new("signal-mode");
+    sb.fake("list.json", LIST_DONE);
+    let dir = sb.root.join("home/.config/pelway-agent-notify");
+    fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("agent-watch-signal");
+    let run = |env: Option<&str>| {
+        let mut cmd = sb.command(&["--once"]);
+        cmd.env("PELWAY_AGENT_WATCH_OTLP_PORT", "0");
+        if let Some(v) = env {
+            cmd.env("PELWAY_AGENT_WATCH_SIGNAL", v);
+        }
+        stderr(&cmd.output().unwrap())
+    };
+    let listening = "SIGNAL shadow listening=127.0.0.1:";
+    assert!(!run(None).contains("SIGNAL"));
+    fs::write(&file, "shadow\n").unwrap();
+    assert!(run(None).contains(listening));
+    assert!(!run(Some("off")).contains("SIGNAL"));
+    assert!(run(Some("on")).contains("SIGNAL disabled reason=on-not-supported\n"));
+    fs::rename(&file, dir.join("real")).unwrap();
+    std::os::unix::fs::symlink(dir.join("real"), &file).unwrap();
+    let log = run(None);
+    assert!(
+        log.contains("SIGNAL disabled reason=mode-file-unreadable\n"),
+        "{log}"
+    );
+}
+
+#[test]
+fn shadow_dry_run_does_not_listen() {
+    let sb = Sandbox::new("shadow-dry");
+    sb.fake("list.json", LIST_DONE);
+    let out = shadow_command(&sb, &["--once", "--dry-run"])
+        .output()
+        .unwrap();
+    assert!(!stderr(&out).contains("listening="), "{}", stderr(&out));
+}
+
+#[test]
+fn shadow_logs_no_payload() {
+    let sb = Sandbox::new("shadow-secret");
+    one_event(&sb);
+    let child = shadow_child(&sb);
+    let signal = br#"{"resourceSpans":[{"scopeSpans":[{"spans":[{
+      "name":"orchestrationV2.EventSink.write","endTimeUnixNano":"1798266895756876218",
+      "attributes":[{"key":"orchestration_v2.thread_id","value":{"stringValue":"mcp:a"}},
+                    {"key":"cwd","value":{"stringValue":"secret-marker"}}]}]}]}]}"#;
+    let json = "application/json";
+    assert_eq!(http(child.port, TRACES, json, signal), 200);
+    assert_eq!(http(child.port, TRACES, json, b"{\"secret-marker"), 400);
+    wait_for("the change to be compared", || {
+        child
+            .log()
+            .contains("SIGNAL compare thread=mcp:a")
+            .then_some(())
+    });
+    wait_for("the state to be saved", || {
+        (read_state(&sb)["threads"]["mcp:a"]["status"] == "completed").then_some(())
+    });
+    assert!(!child.log().contains("secret-marker"), "{}", child.log());
+    let state = fs::read_to_string(sb.state_file()).unwrap();
+    assert!(!state.contains("secret-marker"), "{state}");
+}
