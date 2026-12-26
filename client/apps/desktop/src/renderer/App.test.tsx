@@ -11,6 +11,7 @@ const SERVER_URL = "http://127.0.0.1:8787";
 const SEEDED = "案件B、顧客から納期延長の相談が来ています";
 const OFFLINE = message("ja", "connection.offline");
 const FAILED = message("ja", "channel.post-failed");
+const RECONNECTED = message("ja", "connection.restored");
 
 let server: FakePelwayServer;
 let invoked: string[];
@@ -68,6 +69,7 @@ test.each(["ja", "en"] as const)("起動時に main から受け取った接続�
   expect(screen.getByRole("listbox", { name: message(locale, "rail-viewing-as", { name: "田中" }) })).toBeTruthy();
   expect(screen.getByRole("button", { name: message(locale, "channel.post") })).toBeTruthy();
   expect(screen.queryByText(message(locale, "connection.connecting"))).toBeNull();
+  expect(screen.queryByText(message(locale, "connection.restored"))).toBeNull();
 });
 
 test("main.tsx と同じ props なしの呼び方で、OS の言語と画面の fetch を使う", async () => {
@@ -128,7 +130,7 @@ test("山本に切り替えると、次の取り直しの actor と投稿のヘ�
   expect(await screen.findByRole("listbox", { name: "山本として表示" })).toBeTruthy();
   server.requests.length = 0;
   await poll();
-  expect(server.requests.map((r) => r.query.get("actor"))).toEqual(["m-yamamoto", "m-yamamoto"]);
+  expect(server.requests.map((r) => r.query.get("actor"))).toEqual(["m-yamamoto", "m-yamamoto", "m-yamamoto"]);
   write("山本の投稿");
   submit();
   await screen.findByText("山本の投稿");
@@ -144,6 +146,63 @@ test("サーバーが落ちたら「つながっていません」を出して�
   server.responder = null;
   await poll();
   await waitFor(() => expect(screen.queryByText(OFFLINE)).toBeNull());
+  expect((await screen.findByText(RECONNECTED)).closest(".pw-toast")).toBeTruthy();
+});
+
+test("復帰してすぐまた切れたら、「つながりました」を消して「つながっていません」だけを出す", async () => {
+  await open();
+  const refuse = () => Promise.reject(new Error("refused"));
+  server.responder = refuse;
+  await poll();
+  await screen.findByText(OFFLINE);
+  server.responder = null;
+  await poll();
+  await screen.findByText(RECONNECTED);
+  server.responder = refuse;
+  await poll();
+  await screen.findByText(OFFLINE);
+  await waitFor(() => expect(screen.queryByText(RECONNECTED)).toBeNull());
+});
+
+test("チャンネルが取れてメッセージだけが遅れて失敗したら、メッセージの読込中と失敗を出す", async () => {
+  let fail = () => {};
+  const failed = new Promise<Response>((resolve) => (fail = () => resolve(new Response(null, { status: 500 }))));
+  server.responder = (request, serve) => (request.path.endsWith("/messages") ? failed : serve(request));
+  render(App, { props: { locale: "ja", fetch: server.fetch } });
+  expect(await screen.findByText(message("ja", "messages.loading"))).toBeTruthy();
+  expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("案件B");
+  fail();
+  expect(await screen.findByText(message("ja", "messages.failed"))).toBeTruthy();
+  expect(screen.queryByText(message("ja", "channels.failed"))).toBeNull();
+});
+
+test("最初の履歴を取れるまでは投稿欄を出さず、取れた後は切れても書きかけを残す", async () => {
+  const failHistory: FakePelwayServer["responder"] = (request, serve) =>
+    request.method === "GET" && request.path.endsWith("/messages")
+      ? new Response(null, { status: 500 })
+      : serve(request);
+  const composer = () => screen.queryByLabelText(message("ja", "channel.compose"));
+  server.responder = failHistory;
+  render(App, { props: { locale: "ja", fetch: server.fetch } });
+  expect(await screen.findByText(message("ja", "messages.failed"))).toBeTruthy();
+  expect(composer()).toBeNull();
+  await waitFor(() => expect(polls).toHaveLength(1));
+  server.responder = null;
+  await poll();
+  await screen.findByText(SEEDED);
+  write("書きかけ");
+  server.responder = failHistory;
+  await poll();
+  await screen.findByText(OFFLINE);
+  expect(input().value).toBe("書きかけ");
+});
+
+test("チャンネルが 1 つも無いサーバーでは、読込中のあとに空の案内を出す", async () => {
+  server.responder = () => Response.json([]);
+  render(App, { props: { locale: "ja", fetch: server.fetch } });
+  expect(screen.getByText(message("ja", "channels.loading"))).toBeTruthy();
+  expect(await screen.findByText(message("ja", "channels.empty"))).toBeTruthy();
+  expect(screen.queryByText(message("ja", "channels.loading"))).toBeNull();
 });
 
 test("応答が届かなかった投稿は入力を残し、もう一度送っても二重にならない", async () => {
@@ -171,6 +230,18 @@ test("main から接続先を受け取れなければ、何も取りに行かず
   useServerConfig(() => Promise.reject(new Error("PELWAY_SERVER_URL must be http://127.0.0.1:<port>")));
   render(App, { props: { locale: "ja", fetch: server.fetch } });
   expect(await screen.findByText(OFFLINE)).toBeTruthy();
+  expect(screen.getByText(/PW-UNKNOWN/).textContent).toContain(message("ja", "error.unknown"));
+  expect(screen.queryByText(/PELWAY_SERVER_URL/)).toBeNull();
+  expect(server.requests).toEqual([]);
+});
+
+test.each(["ja", "en"] as const)("main が種類とキーで送ったエラーを、画面の言語で訳して出す（%s）", async (locale) => {
+  const error = { kind: "config", messageKey: "error.config", reference: "PW-CONFIG-ERR_SERVER_URL" };
+  useServerConfig(() => Promise.resolve({ error }));
+  render(App, { props: { locale, fetch: server.fetch } });
+  const shown = await screen.findByText(new RegExp(error.reference));
+  expect(shown.textContent).toContain(message(locale, "error.config"));
+  expect(screen.getByText(message(locale, "connection.offline"))).toBeTruthy();
   expect(server.requests).toEqual([]);
 });
 

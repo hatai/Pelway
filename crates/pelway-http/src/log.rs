@@ -189,6 +189,8 @@ pub enum Route {
     Messages,
     /// reply-guard のチャンネル設定（#453。channel 経路）。
     ReplyGuardSettings,
+    /// サーバーの状態（#790）。
+    ServerStatus,
     /// 経路が確定しない読み取りエラー・未知の経路。
     Unknown,
 }
@@ -290,6 +292,8 @@ pub enum Code {
     Forbidden,
     /// reply-guard が Bot の発言を止めた（#453。422）。
     ReplyGuardBlocked,
+    /// 安全モードで動いているため断った（#790。503）。
+    SafeMode,
     /// 応答は拒否だが対応する結果コードが不明（通常は出ない）。
     Unknown,
 }

@@ -242,6 +242,7 @@ pub fn validate_comment(body: &str) -> Result<(), CommentError> {
 /// `card_version` は承認に関わる内容（payload の改訂、状態遷移）でだけ増える。
 /// コメント保存では `card_version` も `snapshot_hash` も変わらない（#87）。
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "ts-rs", derive(ts_rs::TS))]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "serde", serde(deny_unknown_fields))]
 pub struct ApprovalCard {
@@ -278,6 +279,7 @@ pub struct ApprovalCard {
 
 /// 外部への送信 1 回の記録。提供元へ要求を出す前に作り、結果と人の確定を足していく。
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "ts-rs", derive(ts_rs::TS))]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "serde", serde(deny_unknown_fields))]
 pub struct SendAttempt {
@@ -296,6 +298,7 @@ pub struct SendAttempt {
 /// 外部への送信の結果（分け方は ADR 0016）。`reason` は画面に出るので、分類の名前だけを
 /// 入れ、宛先・本文・提供元の応答の文は入れない。
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "ts-rs", derive(ts_rs::TS))]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "serde", serde(tag = "kind", rename_all = "snake_case"))]
 pub enum SendResult {
@@ -334,6 +337,7 @@ pub struct OutcomeConfirmation {
 
 /// カードに付いたコメント。`snapshot_hash` の計算には含まれない（#87）。
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "ts-rs", derive(ts_rs::TS))]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "serde", serde(deny_unknown_fields))]
 pub struct CardComment {
@@ -341,6 +345,7 @@ pub struct CardComment {
     pub author_id: MemberId,
     pub member_kind: MemberKind,
     /// 改行（Enter で挿入されたもの）をそのまま含む。
+    #[cfg_attr(feature = "ts-rs", ts(type = "string"))]
     pub body: CommentBody,
 }
 
@@ -498,6 +503,7 @@ impl ApproveError {
 /// `POST /v1/approvals/{card_id}/revise` の入力。変えられるのは本文だけで、宛先などの
 /// 欄は受け付けない（未知のフィールドとして断る）。
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "ts-rs", derive(ts_rs::TS))]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "serde", serde(deny_unknown_fields))]
 pub struct ReviseRequest {
@@ -510,6 +516,7 @@ pub struct ReviseRequest {
 
 /// 改訂の結果。次の承認にはこの版と hash を使う。
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "ts-rs", derive(ts_rs::TS))]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "serde", serde(deny_unknown_fields))]
 pub struct ReviseOutcome {
@@ -523,6 +530,7 @@ pub struct ReviseOutcome {
 
 /// 改訂 API のエラー。どれもカードを変えない。
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[cfg_attr(feature = "ts-rs", derive(ts_rs::TS))]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "serde", serde(tag = "code", rename_all = "snake_case"))]
 pub enum ReviseError {
@@ -544,6 +552,7 @@ pub enum ReviseError {
     /// 保存先で確定できなかった。カードは変えていない。HTTP では共通の 500 を返すので、
     /// ワイヤ形式には無い。
     #[error("approval card could not be saved")]
+    #[cfg_attr(feature = "ts-rs", ts(skip))]
     #[cfg_attr(feature = "serde", serde(skip))]
     Unavailable,
 }

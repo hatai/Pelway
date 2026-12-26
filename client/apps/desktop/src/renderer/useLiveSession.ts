@@ -12,6 +12,10 @@ export interface LiveSessionView extends LiveSnapshot {
   switchActor: (memberId: string) => void;
   /** 保存されたら true。失敗した投稿と同じ本文・同じ宛先・同じ名義なら、同じ投稿として送り直す。 */
   post: (body: string) => Promise<boolean>;
+  approve: (cardId: string) => void;
+  /** 直した本文が保存されたら true。 */
+  revise: (cardId: string, body: string) => Promise<boolean>;
+  showLatest: (cardId: string) => void;
 }
 
 /** `serverUrl` のサーバーにつなぎ、画面が出ている間は取り直し続ける。null の間は何も取りに行かない。 */
@@ -60,5 +64,8 @@ export function useLiveSession(serverUrl: string | null, fetch: FetchLike): Live
     },
     [session],
   );
-  return { ...snapshot, switchActor, post };
+  const approve = useCallback((cardId: string) => void session.approve(cardId), [session]);
+  const revise = useCallback((cardId: string, body: string) => session.revise(cardId, body), [session]);
+  const showLatest = useCallback((cardId: string) => session.showLatest(cardId), [session]);
+  return { ...snapshot, switchActor, post, approve, revise, showLatest };
 }

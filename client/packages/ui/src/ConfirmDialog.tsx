@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef } from "octane";
 import { Button } from "./Button";
+import { pushDialog, topDialog } from "./dialog-stack";
 
 export interface ConfirmDialogProps {
   open: boolean;
@@ -11,9 +12,6 @@ export interface ConfirmDialogProps {
   description?: string;
   danger?: boolean;
 }
-
-// 開いている順。最後が最前面で、キーを受けるのは最前面だけにする。
-const openDialogs: HTMLDialogElement[] = [];
 
 export function ConfirmDialog({
   open,
@@ -34,19 +32,18 @@ export function ConfirmDialog({
     if (!open || dialog === null) return;
     const opener = document.activeElement;
     dialog.showModal();
-    openDialogs.push(dialog);
+    const removeDialog = pushDialog(dialog);
     const initialFocus = danger
       ? dialog.querySelector<HTMLElement>(".pw-dialog-actions .pw-button-secondary")
       : dialog.querySelector<HTMLElement>(".pw-dialog-actions .pw-button:last-of-type");
     initialFocus?.focus();
     return () => {
-      const index = openDialogs.indexOf(dialog);
-      if (index >= 0) openDialogs.splice(index, 1);
+      removeDialog();
       if (dialog.open) dialog.close();
       const restoreFocus = () => {
         if (!(opener instanceof HTMLElement) || !document.contains(opener)) return;
-        const top = openDialogs.at(-1);
-        if (top !== undefined && !top.contains(opener)) return;
+        const top = topDialog();
+        if (top !== null && !top.contains(opener)) return;
         opener.focus();
       };
       restoreFocus();
@@ -60,7 +57,7 @@ export function ConfirmDialog({
     if (!open) return;
     const onKeyDown = (event: KeyboardEvent) => {
       // 上のダイアログが同じキーで閉じた直後に、下が続けて処理しないよう defaultPrevented も見る。
-      if (event.defaultPrevented || openDialogs.at(-1) !== dialogRef.current) return;
+      if (event.defaultPrevented || topDialog() !== dialogRef.current) return;
       if (event.key !== "Escape" && event.key !== "Tab") return;
       event.preventDefault();
       if (event.key === "Escape") return onCancel();

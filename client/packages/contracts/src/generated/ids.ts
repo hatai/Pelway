@@ -14,6 +14,8 @@ export type MemberId = string;
 
 export type MessageId = string;
 
+export type OperationId = string;
+
 export type OptionId = string;
 
 export type SimulatedSendId = string;

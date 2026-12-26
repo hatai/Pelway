@@ -3,6 +3,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { isAbsolute, join, relative, resolve } from "node:path";
 import { build } from "electron-vite";
+import { devServerPort } from "./dev-server-port";
 import config from "./electron.vite.config";
 
 function attributesOfElements(html: string, selector: string): Map<string, string>[] {
@@ -133,7 +134,7 @@ test("main・preload・renderer のビルド出力が依存 bundle とテーマ 
     expect(main).toContain("app:server-config");
     expect(preload).toContain("app:server-config");
     for (const output of [main, preload]) {
-      expect(output).not.toMatch(/["']@pelway\/[a-z]+["']/);
+      expect(output).not.toMatch(/["']@pelway\/[^"']+["']/);
     }
 
     const rendererRoot = join(outDir, "renderer");
@@ -160,3 +161,11 @@ test("main・preload・renderer のビルド出力が依存 bundle とテーマ 
     rmSync(outDir, { recursive: true, force: true });
   }
 }, 20_000);
+
+test("開発サーバーは割り当てられたポートを使い、指定が不正なら既定に戻さない", () => {
+  expect(devServerPort({ PELWAY_CLIENT_DEV_PORT: "5180" })).toBe(5180);
+  expect(devServerPort({})).toBe(5173);
+  for (const value of ["", "abc", "0", "65536"]) {
+    expect(() => devServerPort({ PELWAY_CLIENT_DEV_PORT: value })).toThrow("PELWAY_CLIENT_DEV_PORT");
+  }
+});

@@ -7,7 +7,7 @@
 #   - --minimum-release-age 7d で公開から7日未満の版を除外する（供給網衛生。
 #     exact pin にも有効）
 #   - 対象は [tools] のみ。mise 本体（mise.toml の min_version と verify・nightly・
-#     security-scan・mise-bump の 4 workflow の jdx/mise-action version ピン。docs/dev-environment.md
+#     security-scan・mise-bump・client-e2e の workflow の jdx/mise-action version ピン。docs/dev-environment.md
 #     参照）は「検証済みバージョン」として意図的に固定しており、この workflow では更新しない
 #   - PR は1本のローリング PR（branch: chore/mise-tools-bump）。ツールごとに分けない
 #     （mise.lock を共有するため分割の意味が薄く、verify CI の実行回数も増える）

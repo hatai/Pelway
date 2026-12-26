@@ -24,6 +24,7 @@ function open(messages: ChannelViewProps["messages"] = []) {
     locale: "ja",
     connection: "connected",
     channelName: "案件B",
+    canPost: true,
     viewers: [{ id: "m-tanaka", name: "田中" }],
     viewerId: "m-tanaka",
     messages,
@@ -31,6 +32,10 @@ function open(messages: ChannelViewProps["messages"] = []) {
     decideKey: decideComposerKey,
     onSelectViewer: () => {},
     onPost,
+    approvals: [],
+    onApprove: () => {},
+    onRevise: async () => true,
+    onShowLatest: () => {},
   };
   const view = render(ChannelView, { props });
   rerender = (next) => view.rerender({ props: { ...props, messages: next } });
@@ -91,11 +96,13 @@ test("送信中の Enter とボタンの連打では、もう一度送らない"
   onPost = mock(() => new Promise<boolean>((resolve) => (finish = resolve)));
   open();
   write("連打");
+  const button = screen.getByRole("button", { name: post });
   press("Enter");
   press("Enter");
-  fireEvent.click(screen.getByRole("button", { name: post }));
+  fireEvent.click(button);
   expect(onPost).toHaveBeenCalledTimes(1);
   expect(input().readOnly).toBe(true);
+  expect(screen.getByRole("button", { name: message("ja", "channel.posting") })).toBeTruthy();
   finish(false);
   await screen.findByText(message("ja", "channel.post-failed"));
   expect(input().value).toBe("連打");
@@ -233,4 +240,28 @@ test("新しい発言が来たら下端に追従する。上を読んでいる�
   scrollTo(200);
   scrollTo(1000);
   expect(add("e", "m-sato")).toBe(1400);
+  // 下端にいるとき、伸びた分だけブラウザが下へ動かしても、読み返しとはみなさない。
+  scrollTo(1100);
+  height += 100;
+  scrollTo(1120);
+  expect(add("f", "m-sato")).toBe(1600);
+});
+
+test("0 件の表示で始まった会話でも、後から出た発言やカードの伸びに下端を合わせる", () => {
+  const observed: Element[] = [];
+  const original = globalThis.ResizeObserver;
+  globalThis.ResizeObserver = class {
+    observe(target: Element) {
+      observed.push(target);
+    }
+    unobserve() {}
+    disconnect() {}
+  };
+  try {
+    open();
+    rerender([said("a", "m-sato")]);
+    expect(observed).toContain(screen.getByText("a").closest("ol") as Element);
+  } finally {
+    globalThis.ResizeObserver = original;
+  }
 });
