@@ -9,7 +9,7 @@
 //! | `POST /v1/approvals/{card_id}/approve` | [`ApproveRequest`] | 版・snapshot・冪等キーを検査し、送信を 1 回だけ行う。既定は疑似送信 |
 //! | `POST /v1/approvals/{card_id}/revise` | [`ReviseRequest`] | 「直す」。本文だけを差し替えて版を上げる。前の版への承認は通らなくなり、状態は送信承認待ちのまま。送信しない |
 //! | `POST /v1/approvals/{card_id}/outcome` | [`ConfirmOutcomeRequest`] | 結果不明の送信を、承認者が「送信済み」か「未送信」に確定する。送信しない |
-//! | `GET /v1/approvals/{card_id}?actor={member_id}` | なし | 現在のカード（[`ApprovalCard`]）を返す。承認と改訂に使う版と `snapshot_hash` はここで読む |
+//! | `GET /v1/approvals/{card_id}?actor={member_id}` | なし | 現在のカードと、承認したときの送り方（[`ApprovalCardDetail`]）を返す。承認と改訂に使う版と `snapshot_hash` はここで読む |
 //!
 //! # UI とサーバーの役割分担
 //!

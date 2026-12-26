@@ -299,7 +299,10 @@ describe("本物の送信", () => {
     expect(shown.textContent).toContain(ja("approval-confirm-by", { name: "山本" }));
   });
 
-  test("直している途中に別の画面から承認され、送られずに戻ると、古い版の文を残さない", async () => {
+  test.each([
+    { name: "送信中を見た", seesSending: true },
+    { name: "送信中を見ないうちに戻った", seesSending: false },
+  ])("直している途中に別の画面から承認され、送られずに戻ると、古い版の文を残さない: $name", async ({ seesSending }) => {
     server.mailResult = { kind: "not_sent", reason: "bounced" };
     await open();
     fireEvent.click(button("ext-fix"));
@@ -307,14 +310,48 @@ describe("本物の送信", () => {
     const { card_version, snapshot_hash } = server.cards.get(CARD) as ApprovalCard;
     const body = { card_id: CARD, card_version, snapshot_hash, idempotency_key: "other-window-key-0001" };
     const headers = { "x-pelway-member-id": "m-yamamoto", "x-pelway-member-kind": "human" };
-    // 送信中の版も一度見せる。版が変わらないまま承認待ちでなくなる。
-    (server.cards.get(CARD) as ApprovalCard).state = "sending";
-    await poll();
-    (server.cards.get(CARD) as ApprovalCard).state = "awaiting_send_approval";
+    if (seesSending) {
+      (server.cards.get(CARD) as ApprovalCard).state = "sending";
+      await poll();
+      (server.cards.get(CARD) as ApprovalCard).state = "awaiting_send_approval";
+    }
     const url = `http://127.0.0.1:8787/v1/approvals/${CARD}/approve`;
     await server.fetch(url, { method: "POST", headers, body: JSON.stringify(body) });
     await poll();
     await waitFor(() => expect(button("ext-send").disabled).toBe(false));
     expect(card().queryByLabelText(ja("approval-revise-label"))).toBeNull();
+    expect(card().getByText(ja("approval-not-sent", { reason: ja("approval-reason-bounced") }))).toBeTruthy();
+  });
+
+  test("根拠を書いている間に次の送信も結果不明になると、前の操作の根拠を残さない", async () => {
+    server.mailResult = { kind: "unknown", reason: "no_response" };
+    await open();
+    fireEvent.click(button("ext-send"));
+    fireEvent.input(basis(await unknown()), { target: { value: "op-1 の根拠" } });
+    const now = server.cards.get(CARD) as ApprovalCard;
+    const [first] = now.send_attempts;
+    if (first === undefined) throw new Error("送信の記録が無い");
+    const second = { ...first, operation_id: "op-2", card_version_approved: 3 };
+    server.cards.set(CARD, { ...now, card_version: 4, send_attempts: [first, second] });
+    await poll();
+    const shown = await unknown();
+    expect(shown.textContent).toContain("op-2");
+    expect((basis(shown) as HTMLTextAreaElement).value).toBe("");
+  });
+
+  test("今の送信の記録をまだ取れていない間は、前の送信の操作の ID を出さない", async () => {
+    server.mailResult = { kind: "not_sent", reason: "bounced" };
+    await open();
+    fireEvent.click(button("ext-send"));
+    await waitFor(() => expect(server.sends).toHaveLength(1));
+    await waitFor(() => expect(button("ext-send").disabled).toBe(false));
+    server.mailResult = { kind: "unknown", reason: "no_response" };
+    server.responder = async (request, serve) =>
+      request.method === "GET" ? new Response("", { status: 500 }) : serve(request);
+    fireEvent.click(button("ext-send"));
+    expect((await unknown()).textContent).not.toContain("op-1");
+    server.responder = null;
+    await poll();
+    await waitFor(() => expect(screen.getByText(ja("approval-operation-id", { id: "op-2" }))).toBeTruthy());
   });
 });

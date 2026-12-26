@@ -25,7 +25,7 @@ export interface ApprovalCardItem {
   notSentReason: string | null;
   /** 前の送信の結果を、人が「未送信」と確定したところ。 */
   confirmedNotSent: boolean;
-  /** 最後に外部へ送ろうとした操作の ID。 */
+  /** この版の結果になった送信の、操作の ID。記録をまだ取れていなければ null。 */
   operationId: string | null;
   /** 見せている版を、承認することも直すこともできる。 */
   canAct: boolean;
@@ -120,7 +120,9 @@ export function ApprovalCard(props: ApprovalCardProps) {
         <Route locale={locale} route={route} />
       ) : null}
       <Notice locale={locale} item={item} onShowLatest={onShowLatest} />
-      {status === "unknown" ? <OutcomeForm locale={locale} item={item} onConfirmOutcome={onConfirmOutcome} /> : null}
+      {status === "unknown" ? (
+        <OutcomeForm key={version} locale={locale} item={item} onConfirmOutcome={onConfirmOutcome} />
+      ) : null}
       {isEditing ? (
         <div class="pw-approval-editor">
           <TextInput

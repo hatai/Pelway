@@ -1864,7 +1864,7 @@ fn handle_confirm_outcome(
 }
 
 /// 承認カードの読み取り（#332）: `GET /v1/approvals/{card_id}?actor={member_id}`。
-/// 承認と改訂に使う版・`snapshot_hash` と、固定した宛先・本文を返す。actor は
+/// 応答は [`ApprovalCardDetail`]。actor は
 /// 記録用で、ほかの GET 経路と同じく閲覧の可否は検査しない（認証の無いデモ用）。
 fn handle_get_card(
     req: &Request,

@@ -274,6 +274,25 @@ describe("外部への送信", () => {
     expect(view(session).card.send_attempts).toHaveLength(1);
   });
 
+  test("承認を確かめ直す間に本文が直されていたら、読んでいない本文には替えずに承認を止める", async () => {
+    server.mailResult = { kind: "not_sent", reason: "bounced" };
+    const session = await open();
+    loseResponses();
+    await session.approve(CARD);
+    server.responder = null;
+    const { card } = view(session);
+    const sent = server.cards.get(CARD);
+    if (sent === undefined) throw new Error("カードが無い");
+    const payload = { ...sent.payload, body: "別の画面で直した本文" };
+    server.cards.set(CARD, { ...sent, payload, card_version: 3, snapshot_hash: "sha256:other" });
+    now = 10_000;
+    await session.refresh();
+    expect(view(session)).toMatchObject({ outdated: true, canAct: false });
+    expect(view(session).card.payload.body).toBe(card.payload.body);
+    session.showLatest(CARD);
+    expect(view(session).card.payload.body).toBe("別の画面で直した本文");
+  });
+
   test("結果不明を確定すると、見ていた版と根拠を承認者として送り、確定の後のカードを出す", async () => {
     server.mailResult = { kind: "unknown", reason: "no_response" };
     const session = await open();

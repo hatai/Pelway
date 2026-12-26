@@ -35,6 +35,6 @@ export function approvalItem(
     route: card.send_route,
     notSentReason: isLatestResult && attempt.result?.kind === "not_sent" ? attempt.result.reason : null,
     confirmedNotSent: confirmation?.result === "not_sent" && confirmation.card_version + 1 === card.card_version,
-    operationId: attempt?.operation_id ?? null,
+    operationId: isLatestResult ? attempt.operation_id : null,
   };
 }

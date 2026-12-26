@@ -91,22 +91,12 @@ export class ApprovalDesk {
 
   /**
    * サーバーから取り直したカードに合わせる。一覧に無いカードは消す。
-   *
-   * 承認待ちのまま版が変わったカードは、見せている版を残して承認だけ止める。読んでいない本文に
-   * 差し替わった直後のボタンを、前の本文のつもりで押させないため。
    */
   sync(cards: readonly ApprovalCardDetail[], lastMessageId: string | null): void {
     const next = new Map<CardId, Entry>();
     for (const latest of cards) {
       const entry = this.#entries.get(latest.card_id) ?? this.#create(latest, lastMessageId);
-      const deciderChanged = entry.card.decider !== latest.decider;
-      entry.latest = latest;
-      if (isSame(entry.card, latest)) {
-        entry.card = latest;
-        if (entry.stale || deciderChanged) adopt(entry);
-      } else if (!isAwaiting(latest) || !isAwaiting(entry.card)) {
-        adopt(entry);
-      }
+      receive(entry, latest);
       next.set(latest.card_id, entry);
     }
     this.#entries = next;
@@ -117,12 +107,10 @@ export class ApprovalDesk {
     if (entry !== undefined && !isSame(entry.card, entry.latest)) adopt(entry);
   }
 
-  /** 操作の直後に取り直したカードを見せる。 */
-  replace(card: ApprovalCardDetail): void {
+  /** 操作の直後に取り直した 1 枚に合わせる。 */
+  update(card: ApprovalCardDetail): void {
     const entry = this.#entries.get(card.card_id);
-    if (entry === undefined) return;
-    entry.latest = card;
-    adopt(entry);
+    if (entry !== undefined) receive(entry, card);
   }
 
   /** 結果不明を確定できるカード。確定できない状態のときと、操作する人が承認者でないときは null。 */
@@ -218,6 +206,22 @@ const canAct = (entry: Entry) =>
 
 const isStaleReason = (kind: string) =>
   kind === "version_conflict" || kind === "snapshot_mismatch" || kind === "not_awaiting_approval";
+
+/**
+ * サーバーの今のカードを受け取る。
+ *
+ * 承認待ちのまま中身が変わったカードは、見せている版を残して承認だけ止める。読んでいない本文に
+ * 差し替わった直後のボタンを、前の本文のつもりで押させないため。
+ */
+function receive(entry: Entry, latest: ApprovalCardDetail): void {
+  const deciderChanged = entry.card.decider !== latest.decider;
+  const isUnread = isAwaiting(entry.card) && isAwaiting(latest) && entry.card.snapshot_hash !== latest.snapshot_hash;
+  entry.latest = latest;
+  if (isSame(entry.card, latest)) {
+    entry.card = latest;
+    if (entry.stale || deciderChanged) adopt(entry);
+  } else if (!isUnread) adopt(entry);
+}
 
 /** サーバーの今の版を見せ、承認の途中の状態を捨てる。 */
 function adopt(entry: Entry): void {

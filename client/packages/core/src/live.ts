@@ -276,7 +276,7 @@ export class LiveSession {
   /** 操作の後のカードを取り直して見せる。取れなければ、次の取り直しに任せる。 */
   async #reloadCard(cardId: CardId, actorId: string): Promise<void> {
     const card = await this.#loadCard(cardId, actorId).catch(() => null);
-    if (card !== null) this.#desk.replace(card);
+    if (card !== null) this.#desk.update(card);
     this.#publishApprovals();
   }
 
