@@ -23,7 +23,7 @@ unmaintained = "none"
 unsound = "none"
 # unmaintained = "none" のため、下の unmaintained 系の ignore エントリは第1段の検査に
 # 現れない（未使用扱い）。台帳として意図的に残すので、未使用警告を出さない。
-# （第2段の deny-warn.toml には ignore が無く、この台帳に載った勧告も毎回警告として表示される）
+# （第2段の deny-warn.toml には ignore が無く、評価グラフに入っている勧告は台帳に載っていても毎回警告として表示される）
 unused-ignored-advisory = "allow"
 # 例外の台帳。1 件ごとに理由と解消用のフォロー Issue の番号を必ず添える。
 ignore = [
