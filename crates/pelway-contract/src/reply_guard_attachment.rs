@@ -172,11 +172,12 @@ const HEX: &[u8; 16] = b"0123456789abcdef";
 
 /// 検査対象のテキストとして取り出す。UTF-8 と NUL の無いことを確かめる。
 ///
-/// 取り出せる形式は `text/*` と、テキストとして意味が決まる JSON・XML・shell 等の
-/// application 系に限る。UTF-16 など UTF-8 以外の charset は復号しないため、
-/// 誤読して検査をすり抜けないよう取り出し失敗として扱う。
+/// 取り出せる形式は、UTF-8 に復号した文字列そのものが内容になる direct text に限る。
+/// JSON・XML・HTML・ソース言語のように、形式に沿って値や実体参照を復号しないと
+/// 読める内容が決まらない形式は、専用の抽出器ができるまで取り出し失敗として止める。
+/// UTF-16 など UTF-8 以外の charset も復号しないため、誤読して検査をすり抜けないよう止める。
 fn extract_text<'a>(bytes: &'a [u8], mime: &str) -> Option<&'a str> {
-    if !is_textual_mime(mime) || !charset_is_utf8(mime) {
+    if !is_direct_text_mime(mime) || !charset_is_utf8(mime) {
         return None;
     }
     let text = std::str::from_utf8(bytes).ok()?;
@@ -186,36 +187,19 @@ fn extract_text<'a>(bytes: &'a [u8], mime: &str) -> Option<&'a str> {
     Some(text)
 }
 
-fn is_textual_mime(mime: &str) -> bool {
+fn is_direct_text_mime(mime: &str) -> bool {
     let media_type = mime.split(';').next().unwrap_or_default().trim();
-    let bytes = media_type.as_bytes();
-    if bytes.len() >= 5 && bytes[..5].eq_ignore_ascii_case(b"text/") {
-        return true;
-    }
-    let lower = media_type.to_ascii_lowercase();
-    TEXTUAL_APPLICATION_TYPES.contains(&lower.as_str())
-        || has_textual_suffix(&lower, "+json")
-        || has_textual_suffix(&lower, "+xml")
+    DIRECT_TEXT_MEDIA_TYPES
+        .iter()
+        .any(|allowed| media_type.eq_ignore_ascii_case(allowed))
 }
 
-const TEXTUAL_APPLICATION_TYPES: [&str; 10] = [
-    "application/json",
-    "application/xml",
-    "application/yaml",
-    "application/x-yaml",
-    "application/toml",
-    "application/sql",
-    "application/javascript",
-    "application/x-javascript",
-    "application/x-sh",
-    "application/x-shellscript",
+const DIRECT_TEXT_MEDIA_TYPES: [&str; 4] = [
+    "text/plain",
+    "text/markdown",
+    "text/csv",
+    "text/tab-separated-values",
 ];
-
-fn has_textual_suffix(media_type: &str, suffix: &str) -> bool {
-    media_type
-        .strip_suffix(suffix)
-        .is_some_and(|base| base.contains('/'))
-}
 
 fn charset_is_utf8(mime: &str) -> bool {
     for param in mime.split(';').skip(1) {
@@ -471,18 +455,8 @@ mod tests {
             "text/plain",
             "TEXT/MARKDOWN; charset=UTF-8",
             "text/plain; x-testing=1",
-            "application/json",
-            "application/problem+json",
-            "application/xml",
-            "application/yaml",
-            "application/x-yaml",
-            "application/toml",
-            "application/sql",
-            "application/javascript",
-            "application/x-javascript",
-            "application/x-sh",
-            "application/x-shellscript",
-            "image/svg+xml",
+            "text/csv",
+            "text/tab-separated-values",
         ] {
             let mut input =
                 plain_input("調査結果をまとめました。次の手順を確認してください。".as_bytes());
@@ -571,5 +545,25 @@ mod tests {
         );
         assert!(debug.contains("ReplyGuardAttachmentInput"));
         assert!(debug.contains("bytes: <35 bytes>"), "debug: {debug}");
+    }
+
+    #[test]
+    fn structured_or_escaped_formats_are_blocked_until_decoders_exist() {
+        for mime in [
+            "application/json",
+            "application/problem+json",
+            "application/xml",
+            "image/svg+xml",
+            "text/html",
+            "text/javascript",
+        ] {
+            let mut input = plain_input(b"{\"note\":\"benign\"}");
+            input.mime = mime;
+            assert_eq!(
+                check(&input),
+                ReplyGuardAttachmentVerdict::Block(ReplyGuardAttachmentBlock::UnreadableContent),
+                "mime {mime}"
+            );
+        }
     }
 }
