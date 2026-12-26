@@ -66,7 +66,7 @@ check agents_human_account AGENTS.md \
   'has explicitly chosen the wording or the option'
 
 check projects_reviewer .agents/skills/claude-code-projects/SKILL.md \
-  'skill `review-pr`' \
+  'skill `code-review` と `security-review`' \
   '`<!-- ai-review`'
 
 # 文書だけの PR でレビューを省けるという文言が戻っていないこと（Issue #1547）

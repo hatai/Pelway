@@ -15,7 +15,7 @@ Claude Code Projects のスレッドが、Issue から PR のマージまでを�
 |---|---|
 | 普通の `gh` と `git` | この環境の `gh` と `git` を使う。`gh pr`・`gh issue` が拒まれるときは `gh api` の REST を使う |
 | `agent/<N>-<slug>` のブランチ | スレッドに割り当てられた `claude/` で始まるブランチ |
-| `delegate_task` のレビュー委託、`Guard:` の行、委託記録、ラウンドサマリー | 手順 5 のとおり、別のエージェントにレビューを頼む |
+| `delegate_task` のレビュー委託、`Guard:` の行、委託記録、ラウンドサマリー | 手順 5 のとおり、skill `code-review` と `security-review` でレビューする |
 | 実装者メモ（implementer-record コメント） | PR 本文に、確かめたことと残ったことを書く |
 | `watch_pull_request`、`pr-digest --watch` | `subscribe_pr_activity` で PR の通知を受け、ターンを終えて待つ |
 | 指揮役への報告、`state:` の行、`needs-human` を付けて止まる | スレッドで hatai に直接伝える。判断が要るときは決定カードで聞く |
@@ -26,5 +26,11 @@ Claude Code Projects のスレッドが、Issue から PR のマージまでを�
 2. 着手するときに自分で `agent:working` を付け、`<!-- claim branch=<ブランチ> -->` で始まる着手のコメントを残す。途中でやめるときはラベルを外し、`<!-- release branch=<ブランチ> -->` で始まるコメントを残す。
 3. 実装し、`mise run verify` と `mise run pr-size` を通す。PostgreSQL を使うコードを変えたときは `mise run test:db` も通す（PR の CI は DB の試験を飛ばし、合格と表示する）。`mise run doc-claims` が一覧に出した文を、コードと照合する。
 4. push して PR を作る。本文は skill `write-pull-request` に従い、Issue があれば `Closes #<N>` を書く。
-5. 実装の会話を引き継がない別のエージェントに、main の版の skill `review-pr` に従って差分全体をレビューさせる。文書だけの PR でも頼み、hatai の了承は待たない。担当の数は `AGENTS.md`「Hard rules」の「Number of reviewers」に従い、PR に自動で付くレビュー（Pullfrog、CodeRabbit など）は数えない。結果は `review-pr` の手順 5 の形（1 行目が `<!-- ai-review` で始まる）で PR のコメントに残す。指摘は、自動のレビューと hatai の指摘も含めて同じ節の分類で扱い、直さないものには理由を返信する。別のエージェントを立てられないときは、投入せずに hatai に決定カードで聞く。
-6. マージの条件も同じ節に従う。投入の直前に、skill `implement-issue` の `references/results.md` の「マージする」のとおりレビュー結果のコメントがあることを確かめる。あわせて Issue のコメントを読み直し、手順 1 のブランチももう一度確かめる。別の実装があると分かったら、投入せずにどちらで仕上げるかを hatai に決定カードで聞く。`/trunk merge` は、hatai に任されたときに投稿する。一度投入した PR がキューから外れたときの再投入は、プロジェクトの指示が許していれば確認せずに行う。
+5. skill `code-review` と `security-review` でレビューする。文書だけの PR でも行い、hatai の了承は待たない。
+   - どちらも、実装の会話を引き継がない新しいサブエージェントに読ませる。`code-review` の起点は `origin/main`、仕様は Issue の受け入れ条件と対象外にし、Spec の担当には差分が持ち込む不具合も挙げさせる。`security-review` は危険度の高い変更が無くても行う。
+   - 指摘は、skill `review-pr` の「3. 指摘を 3 つに分ける」で分ける。PR に自動で付くレビュー（Pullfrog、CodeRabbit など）と hatai の指摘も同じ基準で分け、直さないものには理由を返信する。自動で付くレビューは、担当の数に数えない。
+   - 結果は `review-pr` の手順 5 の形（1 行目が `<!-- ai-review` で始まる）で PR のコメントに残す。`AGENTS.md`「Hard rules」の「Number of reviewers」が 2 人を求める PR では、2 つの skill の結果を別のコメントにし、それぞれを 1 人と数える。
+   - レビューは 2 回まで。1 回目で「この PR で直す」が 0 件なら終わる。あれば直し、2 回目は同じ 2 つの skill で、直ったかと、修正で変わった行だけを見る。
+   - 2 回目の後に「この PR で直す」が残ったら、3 回目は行わない。直して確かめられるものは直し、確かめた結果を PR に書く。直せないものは、その部分を PR から外して 1 件の Issue にまとめ、別の PR で直す。外すと受け入れ条件を満たせないときは、投入せずに hatai に決定カードで聞く。
+   - サブエージェントを立てられないときも、投入せずに hatai に決定カードで聞く。
+6. マージの条件は `AGENTS.md`「Hard rules」の「Merge」に従う。「この PR で直す」が残っていないときだけ投入する。投入の直前に、skill `implement-issue` の `references/results.md` の「マージする」のとおりレビュー結果のコメントがあることを確かめる。あわせて Issue のコメントを読み直し、手順 1 のブランチももう一度確かめる。別の実装があると分かったら、投入せずにどちらで仕上げるかを hatai に決定カードで聞く。`/trunk merge` は、hatai に任されたときに投稿する。一度投入した PR がキューから外れたときの再投入は、プロジェクトの指示が許していれば確認せずに行う。
