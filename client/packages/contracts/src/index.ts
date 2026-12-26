@@ -7,15 +7,7 @@ export {
   SERVER_CONFIG_CHANNEL,
 } from "./ipc";
 export type { IpcEventChannel, IpcInvokeChannel, ServerConfig } from "./ipc";
-export type {
-  Channel,
-  ChannelMember,
-  FetchLike,
-  MemberKind,
-  PostMessageRequest,
-  PurposeId,
-  StoredMessage,
-} from "./wire";
+export type { Channel, ChannelMember, FetchLike, PostMessageRequest, PurposeId, StoredMessage } from "./wire";
 
 export type { CardId } from "./generated/ids";
 export type { ChannelId } from "./generated/ids";
@@ -24,12 +16,17 @@ export type { DecisionId } from "./generated/ids";
 export type { IdempotencyKey } from "./generated/ids";
 export type { MemberId } from "./generated/ids";
 export type { MessageId } from "./generated/ids";
+export type { OperationId } from "./generated/ids";
 export type { OptionId } from "./generated/ids";
 export type { SimulatedSendId } from "./generated/ids";
 export type { WorkspaceId } from "./generated/ids";
+export type { ActionKind } from "./generated/ActionKind";
+export type { ActionPayload } from "./generated/ActionPayload";
+export type { ApprovalCard } from "./generated/ApprovalCard";
 export type { ApproveError } from "./generated/ApproveError";
 export type { ApproveOutcome } from "./generated/ApproveOutcome";
 export type { ApproveRequest } from "./generated/ApproveRequest";
+export type { CardComment } from "./generated/CardComment";
 export type { CommentError } from "./generated/CommentError";
 export type { CommentSaved } from "./generated/CommentSaved";
 export type { ConfirmedResult } from "./generated/ConfirmedResult";
@@ -44,6 +41,15 @@ export type { DecisionError } from "./generated/DecisionError";
 export type { DecisionListItem } from "./generated/DecisionListItem";
 export type { DecisionOption } from "./generated/DecisionOption";
 export type { DecisionOutcome } from "./generated/DecisionOutcome";
+export type { Inbox } from "./generated/Inbox";
+export type { InboxItem } from "./generated/InboxItem";
+export type { InboxReason } from "./generated/InboxReason";
+export type { MemberKind } from "./generated/MemberKind";
 export type { OutcomeConfirmation } from "./generated/OutcomeConfirmation";
+export type { ReviseError } from "./generated/ReviseError";
+export type { ReviseOutcome } from "./generated/ReviseOutcome";
+export type { ReviseRequest } from "./generated/ReviseRequest";
 export type { SaveCommentRequest } from "./generated/SaveCommentRequest";
+export type { SendAttempt } from "./generated/SendAttempt";
+export type { SendResult } from "./generated/SendResult";
 export type { TaskState } from "./generated/TaskState";

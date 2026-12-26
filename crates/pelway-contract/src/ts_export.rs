@@ -6,13 +6,15 @@ use std::path::Path;
 use ts_rs::{Config, ExportError, TS};
 
 use crate::approval::{
-    ApproveError, ApproveOutcome, ApproveRequest, CommentError, CommentSaved, ConfirmOutcomeError,
-    ConfirmOutcomeRequest, ConfirmOutcomeResponse, SaveCommentRequest,
+    ApprovalCard, ApproveError, ApproveOutcome, ApproveRequest, CommentError, CommentSaved,
+    ConfirmOutcomeError, ConfirmOutcomeRequest, ConfirmOutcomeResponse, ReviseError, ReviseOutcome,
+    ReviseRequest, SaveCommentRequest,
 };
 use crate::decision::{
     CreateDecisionError, CreateDecisionRequest, DecideRequest, DecisionCard, DecisionError,
     DecisionListItem, DecisionOption, DecisionOutcome,
 };
+use crate::inbox::Inbox;
 use crate::task::TaskState;
 
 /// 書き出し対象と依存にある ID 型を `out_dir` に書き出す。整数表現は環境変数に委ねない。
@@ -25,6 +27,11 @@ pub fn export_all(out_dir: &Path) -> Result<(), ExportError> {
     ApproveOutcome::export_all(&config)?;
     ApproveError::export_all(&config)?;
     CommentError::export_all(&config)?;
+    ApprovalCard::export_all(&config)?;
+    ReviseRequest::export_all(&config)?;
+    ReviseOutcome::export_all(&config)?;
+    ReviseError::export_all(&config)?;
+    Inbox::export_all(&config)?;
     ConfirmOutcomeRequest::export_all(&config)?;
     ConfirmOutcomeResponse::export_all(&config)?;
     ConfirmOutcomeError::export_all(&config)?;
