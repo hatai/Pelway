@@ -4,16 +4,10 @@ export type { ComposerAction, ComposerKeyInput } from "./features/conversation/C
 export { ApprovalCard } from "./features/approval/ApprovalCard";
 export type { ApprovalActions, ApprovalCardItem } from "./features/approval/ApprovalCard";
 export { Button } from "./Button";
-export type { ButtonProps } from "./Button";
 export { TextInput } from "./TextInput";
-export type { TextInputProps } from "./TextInput";
 export { List } from "./List";
-export type { ListItem, ListProps } from "./List";
 export { Card } from "./Card";
-export type { CardProps } from "./Card";
 export { Badge, Banner, Toast } from "./feedback";
-export type { Tone, ToneProps, ToastProps } from "./feedback";
+export type { Tone } from "./feedback";
 export { TOAST_DURATION_MS, Toasts, useToasts } from "./Toasts";
-export type { ToastEntry, ToastNotice, ToastsProps } from "./Toasts";
 export { ConfirmDialog } from "./ConfirmDialog";
-export type { ConfirmDialogProps } from "./ConfirmDialog";
