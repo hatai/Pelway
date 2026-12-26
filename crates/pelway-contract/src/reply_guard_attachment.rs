@@ -173,7 +173,7 @@ const HEX: &[u8; 16] = b"0123456789abcdef";
 /// 検査対象のテキストとして取り出す。UTF-8 と NUL の無いことを確かめる。
 ///
 /// 取り出せる形式は、UTF-8 に復号した文字列そのものが内容になる direct text に限る。
-/// JSON・XML・HTML・ソース言語のように、形式に沿って値や実体参照を復号しないと
+/// JSON・XML・HTML・Markdown・CSV・ソース言語のように、形式に沿って値や実体参照を復号しないと
 /// 読める内容が決まらない形式は、専用の抽出器ができるまで取り出し失敗として止める。
 /// UTF-16 など UTF-8 以外の charset も復号しないため、誤読して検査をすり抜けないよう止める。
 fn extract_text<'a>(bytes: &'a [u8], mime: &str) -> Option<&'a str> {
@@ -194,12 +194,7 @@ fn is_direct_text_mime(mime: &str) -> bool {
         .any(|allowed| media_type.eq_ignore_ascii_case(allowed))
 }
 
-const DIRECT_TEXT_MEDIA_TYPES: [&str; 4] = [
-    "text/plain",
-    "text/markdown",
-    "text/csv",
-    "text/tab-separated-values",
-];
+const DIRECT_TEXT_MEDIA_TYPES: [&str; 2] = ["text/plain", "text/tab-separated-values"];
 
 fn charset_is_utf8(mime: &str) -> bool {
     for param in mime.split(';').skip(1) {
@@ -453,9 +448,8 @@ mod tests {
     fn benign_text_attachment_is_allowed() {
         for mime in [
             "text/plain",
-            "TEXT/MARKDOWN; charset=UTF-8",
+            "TEXT/PLAIN; charset=UTF-8",
             "text/plain; x-testing=1",
-            "text/csv",
             "text/tab-separated-values",
         ] {
             let mut input =
@@ -556,6 +550,8 @@ mod tests {
             "image/svg+xml",
             "text/html",
             "text/javascript",
+            "text/markdown",
+            "text/csv",
         ] {
             let mut input = plain_input(b"{\"note\":\"benign\"}");
             input.mime = mime;
