@@ -13,9 +13,9 @@ description: "Use when サーバーかデスクトップのリリースの前に
 
 作業ツリーが空（`git status --porcelain` の出力が無い）であることを確かめる。空でなければ、監査した内容と出す内容が食い違うので、先にコミットするか、出すコミットの worktree で行う。
 
-`BASE` は、利用者がいま使っている版のコミットにする。タグや GitHub Releases は、配布に失敗した版にも残るので、それだけでは決めない。
+比べる元（`BASES`）は、利用者がいま使っているすべての版のコミットにする。タグや GitHub Releases は、配布に失敗した版にも残るので、それだけでは決めない。
 
-- 実際に配った版を、配布の記録か依頼した人の指示から取る。デスクトップは ADR 0014 の「配布経路」のホストが配っている版、サーバーは動いている版。利用者の版が複数あれば、すべて使う。古い版だけと比べると、間の版で足して今回取り消した変更が、差分に出ない。
+- 実際に配った版を、配布の記録か依頼した人の指示から取る。デスクトップは ADR 0014 の「配布経路」のホストが配っている版、サーバーは動いている版。利用者の版が複数あれば、すべて使う。古い版だけと比べると、間の版で足して出す版で取り消した変更が、差分に出ない。使われている版の一覧に抜けが無いか分からないときは、依頼した人に聞く。
 - 取った版のコミットを、`git ls-remote --tags origin` と `gh release list` に照らす（デスクトップのタグの形は ADR 0014 の「リリースと版」。サーバーのタグの形は決まっていない）。食い違えば、理由が分かるまで進めない。
 - まだ 1 度も配っていないと確かめられたら、最初のリリースとして空のツリーを使い、全ファイルを範囲にする。配ったかどうか分からないときは、最初のリリースとみなさず、依頼した人に聞く。
 
@@ -37,7 +37,7 @@ changed > "$OUT/range"
 wc -l < "$OUT/range"
 ```
 
-スクリプトが 0 以外で終わったら、件数を使わず、直してやり直す。直せなければ、7 つのゲートと結論をすべて「確かめられなかった」にする。
+スクリプトが 0 以外で終わったか、範囲が 0 件なら（比べる元の取り違えが疑わしい）、件数を使わず、直してやり直す。直せなければ、7 つのゲートと結論をすべて「確かめられなかった」にする。
 
 `--no-renames` は外さない。外すと、改名したファイルの元のパスが範囲から消える。
 
@@ -82,7 +82,7 @@ wc -l < "$OUT/residue"
 
 7 つすべてを扱う。問いに、差分を読んで答える。「確かめ方」のコマンドは答えの一部で、合格しても差分を読むことは省かない。
 
-「確かめ方」の `$BASE` は、`BASES` の版の 1 つを指す。使う検査は版ごとに繰り返し、結果も版ごとに書く。1 つの版でも終えられなければ、そのゲートは「確かめられなかった」にする。
+「確かめ方」の `$BASE` は、`BASES` の版の 1 つを指す。使う検査は `for BASE in "${BASES[@]}"` で版ごとに繰り返し、結果も版ごとに書く。1 つの版でも終えられなければ、そのゲートは「確かめられなかった」にする。
 
 検査のうち前のリリースと比べるものは、最初のリリースでは比べる相手が無い。「比較の対象なし（最初のリリース）」と書き、合格とは書かない。
 
@@ -94,7 +94,7 @@ wc -l < "$OUT/residue"
   - リリース済みの移行が変わっていない（適用済みの移行を変えると、起動時の適用が失敗する）: `git diff --no-renames --name-status --diff-filter=MD "$BASE" -- 'crates/pelway-db/migrations/[0-9]*.sql'` の出力が無い。
   - `cargo nextest run --locked -p pelway-db --test migration_rules` と `mise run test:db` が通る。
   - `crates/pelway-db/MIGRATIONS.md` が、機械検査では分からないのでレビューで確かめるとしている点を、足した移行ごとに読んで確かめる。
-  - `BASE` の時点で `migrations/deferred/` にあった移行が、繰り上がっている。
+  - `BASE` の時点で `migrations/deferred/` にあった移行が、繰り上がっている。逆に、`-- pelway:deferred-promoted` の行を持つ足した移行は、どれも `BASE` の `migrations/deferred/` にあったものである（`git ls-tree -r --name-only "$BASE" -- crates/pelway-db/migrations/deferred/` と中身を比べる）。この行があると `migration_rules` は破壊的な DDL を見逃すので、`BASE` に無かったものは止める。
 
 ### B. 契約と保存した値
 
@@ -120,7 +120,7 @@ wc -l < "$OUT/residue"
 - 問い: 前のリリースが書いた監査の行と署名を、新しいコードで検証できるか。監査の行を消す・書き換える権限が増えていないか。
 - 確かめ方:
   - `cargo nextest run --locked -p pelway-audit-checkpoint` が通り、`git diff "$BASE" -- crates/pelway-audit-checkpoint/tests/compat.rs` で固定値が変わっていない。固定値を新しい出力に合わせて直した変更は、合格に見えても止める。
-  - 足した移行の `GRANT` と `REVOKE` を読む。`admin_audit_events` の権限は、A の `mise run test:db` に含まれる `crates/pelway-db/tests/admin_audit.rs` の結果も使う。
+  - 足した移行のうち、権限・ロール・所有者・行の分離（`GRANT`・`REVOKE`・`ROLE`・`OWNER`・`POLICY`・`ROW LEVEL SECURITY`・`DEFAULT PRIVILEGES`）を変える文を読む。`admin_audit_events` の権限は、A の `mise run test:db` に含まれる `crates/pelway-db/tests/admin_audit.rs` の結果も使う。
 
 ### E. 外への送信と実行
 
