@@ -102,7 +102,7 @@ test("送信中の Enter とボタンの連打では、もう一度送らない"
   expect(input().readOnly).toBe(false);
 });
 
-test("@ で参加者の候補を出し、矢印で選んで Enter で入れる。候補が出ている間の Enter では送らない", async () => {
+test("@ で参加者の候補を出し、矢印で選んで Enter で入れる。候補が出ている間は Enter で送らず、Shift+Enter は改行に任せる", async () => {
   open();
   write("確認お願いします@");
   expect(names()).toEqual(["田中", "佐藤", "ハル"]);
@@ -113,6 +113,7 @@ test("@ で参加者の候補を出し、矢印で選んで Enter で入れる�
   press("ArrowDown");
   press("ArrowDown");
   expect(active()).toBe("佐藤");
+  expect(press("Enter", { shiftKey: true })).toBe(false);
   expect(input().getAttribute("aria-activedescendant")).toBe(options()[1]?.id ?? "");
   expect(press("Enter")).toBe(true);
   await waitFor(() => expect(input().value).toBe("確認お願いします@佐藤 "));

@@ -6,7 +6,8 @@ export function decideComposerKey(input: ComposerKeyInput): ComposerAction {
   const context = {
     focus: Focus.MessageInput,
     ime: input.isComposing ? ImeState.Composing : ImeState.NotComposing,
-    mentionListOpen: input.isMentionListOpen,
+    // `onKey` は候補が開いていると Shift を見ない。候補が出ていても Shift+Enter は改行にする。
+    mentionListOpen: input.isMentionListOpen && !(input.key === "enter" && input.shift),
   };
   switch (onKey(context, input.key, { ctrlOrCmd: input.ctrlOrCmd, shift: input.shift })) {
     case Action.Send:
