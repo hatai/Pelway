@@ -146,9 +146,12 @@ export class LiveSession {
         throw error;
       }
       const { channel, messages } = this.#snapshot;
-      if (channel?.channel_id === saved.channel_id && !messages.some((m) => m.message_id === saved.message_id)) {
-        this.#update({ messages: [...messages, saved].sort((a, b) => a.seq - b.seq) });
-      }
+      const isNew =
+        channel?.channel_id === saved.channel_id && !messages.some((m) => m.message_id === saved.message_id);
+      this.#update({
+        connection: "connected",
+        messages: isNew ? [...messages, saved].sort((x, y) => x.seq - y.seq) : messages,
+      });
       return saved;
     });
   }
