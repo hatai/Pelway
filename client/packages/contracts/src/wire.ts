@@ -3,7 +3,8 @@
 // 置き換える。フィールド名・型は ts-rs の出力と同じ形（ID は文字列、u64 は number、Option は null、
 // 列挙型は文字列の union）。
 
-export type MemberKind = "human" | "bot" | "external_agent" | "external_tool";
+import type { MemberKind } from "./generated/MemberKind";
+
 /** 目的 ID（P01〜P08）。ワイヤでは小文字。 */
 export type PurposeId = "p01" | "p02" | "p03" | "p04" | "p05" | "p06" | "p07" | "p08";
 

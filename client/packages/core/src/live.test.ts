@@ -4,6 +4,7 @@ import { DEMO_CHANNEL_ID, DEMO_WORKSPACE_ID, createFakePelwayServer } from "../.
 import { LiveError, LiveSession, MESSAGE_PAGE_LIMIT, type LiveSessionOptions, type PendingPost } from "./live";
 
 const CHANNELS = `/v1/workspaces/${DEMO_WORKSPACE_ID}/channels`;
+const INBOX = `/v1/workspaces/${DEMO_WORKSPACE_ID}/inbox`;
 const MESSAGES = `/v1/channels/${DEMO_CHANNEL_ID}/messages`;
 
 function setup(options: Partial<LiveSessionOptions> = {}) {
@@ -38,17 +39,20 @@ describe("取得", () => {
       connection: "connecting",
       channel: null,
       messages: [],
+      approvals: [],
       actorId: "m-tanaka",
     });
     await session.refresh();
     expect(server.requests.map((r) => [r.method, r.path, r.query.get("actor")])).toEqual([
       ["GET", CHANNELS, "m-tanaka"],
+      ["GET", INBOX, "m-tanaka"],
       ["GET", MESSAGES, "m-tanaka"],
     ]);
     expect(session.getSnapshot()).toEqual({
       connection: "connected",
       channel: server.channel,
       messages: server.messages,
+      approvals: [],
       actorId: "m-tanaka",
     });
   });
@@ -179,6 +183,7 @@ describe("表示ユーザー", () => {
         memberId,
         memberId,
         memberId,
+        memberId,
       ]);
     }
     expect(session.switchActor("m-hal")).toBe(false);
@@ -202,7 +207,7 @@ describe("表示ユーザー", () => {
   test("最初の表示ユーザーがチャンネルに居なければ、先頭の人として取る", async () => {
     const { server, session } = setup({ actorId: "居ない 人" });
     await session.refresh();
-    expect(server.requests.map((r) => r.query.get("actor"))).toEqual(["居ない 人", "m-tanaka"]);
+    expect(server.requests.map((r) => r.query.get("actor"))).toEqual(["居ない 人", "m-tanaka", "m-tanaka"]);
     expect(session.getSnapshot().actorId).toBe("m-tanaka");
   });
 });

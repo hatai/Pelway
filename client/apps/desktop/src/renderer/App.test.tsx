@@ -128,7 +128,7 @@ test("山本に切り替えると、次の取り直しの actor と投稿のヘ�
   expect(await screen.findByRole("listbox", { name: "山本として表示" })).toBeTruthy();
   server.requests.length = 0;
   await poll();
-  expect(server.requests.map((r) => r.query.get("actor"))).toEqual(["m-yamamoto", "m-yamamoto"]);
+  expect(server.requests.map((r) => r.query.get("actor"))).toEqual(["m-yamamoto", "m-yamamoto", "m-yamamoto"]);
   write("山本の投稿");
   submit();
   await screen.findByText("山本の投稿");
