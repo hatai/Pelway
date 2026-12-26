@@ -14,6 +14,7 @@ use pelway_contract::server_status::SafeModeReason;
 use pelway_contract::store::{
     ChatPersistence, PersistError, PurposeId, SavedChat, StoredMessage, StoredWorkspace, TsMs,
 };
+use sqlx::migrate::Migrate;
 use sqlx::postgres::PgConnectOptions;
 use sqlx::{Connection, PgConnection, PgPool};
 use tokio::runtime::{Builder, Runtime};
@@ -70,6 +71,9 @@ impl ChatDb {
             let mut owner = with_timeout(PgConnection::connect_with(&options))
                 .await
                 .map_err(unavailable)?;
+            // 別の移行が走っていれば、終わるのを待ってから版を比べる。`run` も同じ lock を取るが、
+            // 同じ接続なので重ねて取れる。接続を閉じると外れる。
+            owner.lock().await.map_err(|err| migration(failed(err)))?;
             // sqlx の `run` は、版を比べる前に移行の表を作ろうとする。先に読むだけで確かめる。
             let applied = with_timeout(latest_applied(&mut owner))
                 .await
