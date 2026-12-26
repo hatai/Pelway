@@ -1,0 +1,45 @@
+// 使っていないファイル・export・型・依存と、記載の無い依存の検査（knip。使い方は README.md の「使っていないコードの検査」）。
+// 除外を足すときは、理由をすぐ上のコメントに書く。
+{
+  "$schema": "./node_modules/knip/schema-jsonc.json",
+  // 要らなくなった除外や、何にも当たらない入口が残ったら失敗させる。
+  "treatConfigHintsAsErrors": true,
+  // どの包みも外へ公開しないので、包みの入口（index.ts）の export も、使う所が無ければ失敗させる。
+  "includeEntryExports": true,
+  // 除外の理由: 同じファイルの export（関数の引数や部品の props など）が使う型は、名前を付けて読めるように export しておく。
+  "ignoreExportsUsedInFile": { "interface": true, "type": true },
+  // 除外の理由: flock は npm の依存ではなく、OS（util-linux）のコマンド。
+  "ignoreBinaries": ["flock"],
+  "ignoreIssues": {
+    // 除外の理由: Rust の契約型（pelway-contract）の写しで、画面がまだ使わない型もそろえて出す（scripts/tests/contract-typegen.test.sh が確かめる）。
+    "packages/contracts/src/{index,generated/*}.ts": ["types"],
+  },
+  "workspaces": {
+    ".": {
+      // mise のタスクや人が直接起動するもの、bun test が先に読むもの、試験が子プロセスで動かすもの。
+      // knip が package.json や道具の設定から自分で見つける入口は、ここに書かないと使わない export を見逃す。
+      "entry": [
+        "scripts/{canary-bun,dev,dev-drive,dev-stop,i18n-check,perf,type-ratchet,ui-text-check}.ts",
+        "**/*.test.ts",
+        "test/{happy-dom,hermetic,hermetic.probe,octane-plugin}.ts",
+      ],
+      "project": ["scripts/**/*.ts", "test/**/*.ts"],
+    },
+    "apps/desktop": {
+      // ここに書く理由は上の "." と同じ。
+      "entry": [
+        "{e2e,electron.vite}.config.ts",
+        "src/{main,preload}/index.ts",
+        // main.tsx は、それを読む index.html を書かないと検査されない。
+        "src/renderer/index.html",
+        "e2e/**/*.e2e.ts",
+        "**/*.test.{ts,tsx}",
+      ],
+      "project": ["**/*.{ts,tsx}"],
+    },
+    "packages/*": {
+      "entry": ["**/*.test.{ts,tsx}"],
+      "project": ["**/*.{ts,tsx}"],
+    },
+  },
+}

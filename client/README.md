@@ -54,7 +54,7 @@ typography の `--pw-type-*` は CSS の `font` shorthand なので、`font` プ
 mise run client:bootstrap   # 依存を入れる（Electron の本体は client:dev と client:e2e が取ってくる）
 mise run client:dev         # ローカルの Pelway サーバーと Electron の開発版を一緒に起動する
 mise run client:stop        # この worktree の client:dev を止める
-mise run client:verify      # 整形・lint・文言検査・型検査・試験（mise run verify からも回る）
+mise run client:verify      # 整形・lint・文言検査・未使用コードの検査・型検査・試験（mise run verify からも回る）
 mise run client:e2e         # ビルドしたアプリを Electron で起動して試験する（docs/client-ui-testing.md の 5 節）
 ```
 
@@ -65,6 +65,7 @@ bun fmt            # 整形する（検査だけなら bun fmt --check）
 node scripts/canary-bun.ts lint   # canary の bun lint（client:verify と同じ入口）
 bun scripts/i18n-check.ts    # 文言カタログのキーの検査
 bun scripts/ui-text-check.ts # JSX と利用者に見える属性のべた書き文言の検査
+node node_modules/knip/bin/knip.js   # 使っていないコードと依存の検査
 bun check          # 型検査
 bun test           # 試験
 ```
@@ -200,6 +201,15 @@ mise run client:type-ratchet-add <option>     # 新しい compiler option を現
 ```
 
 更新は悪化した件数を自動で基準値へ入れない。悪化と改善が混ざったときは改善分だけが書き込まれ、悪化が残る限り終了コードは失敗になる。更新と追加は flock で直列化し、書き込みの直前に基準値が読み取り時から変わっていないかを確かめる。別の更新が先に入っていたときは上書きせず失敗するので、もう一度実行する。ロックはファイルの残存ではなくプロセスが持つ flock だけを見るため、中断したプロセスの残りでは止まらない。ファイルを rename したときは、基準値のパスを同じ変更で手動で移す。オプションのエラーが 0 件になったら、ラチェットで縛り続けず、tsconfig で有効化して基準値から外す。0 件のオプションは `client:type-ratchet-add` に拒否される。
+
+## 使っていないコードの検査
+
+`mise run client:verify`（したがって `mise run verify`）は [knip](https://knip.dev) を回し、使っていないファイル・export・型・依存と、`package.json` に記載の無い依存があれば失敗する。設定と、除外ごとの理由は `knip.jsonc` にある。
+
+- 指摘されたものは消すか、`export` を外す。残す理由があるときだけ、`knip.jsonc` に除外を足すか、その export に `@public` を付け、コメントに理由を書く。
+- 直接起動するスクリプトや、道具が読む設定・前処理のファイルを足したときは、`knip.jsonc` の `entry` に足す。knip が `package.json` などから自分で見つけるファイルも、`entry` に無いと使わない export を見逃す。
+- 試験だけが使う export は、使っているものとして数える。
+- `client/package.json` に書いた依存は、どの包みから import しても記載があるものとして扱う。包みの `package.json` への書き忘れは、この場合は見つからない。
 
 ## IPC のチャンネルを足すとき
 

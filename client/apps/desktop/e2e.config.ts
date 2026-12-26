@@ -3,6 +3,10 @@
 import { electron } from "@e2e-dev/electron";
 import type { E2EConfig } from "e2e";
 
+/**
+ * e2e のコマンドが読み、コードからは import しない。knip（使っていないコードの検査）の対象から外す。
+ * @public
+ */
 export default {
   tests: "e2e/**/*.e2e.ts",
   targets: [
