@@ -117,4 +117,4 @@ files = ["apps/desktop/src/renderer/**/*.test.ts", "apps/desktop/src/renderer/**
 ]
 
 [test]
-preload = ["./test/happy-dom.ts", "./test/octane-plugin.ts"]
+preload = ["./test/hermetic.ts", "./test/happy-dom.ts", "./test/octane-plugin.ts"]
