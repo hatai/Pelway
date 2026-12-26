@@ -150,6 +150,7 @@ describe("approval machine", () => {
       [{ code: "card_not_found" }, { kind: "card_not_found" }],
       [{ code: "not_decider" }, { kind: "not_decider" }],
       [{ code: "recipient_not_allowed" }, { kind: "cannot_send", code: "recipient_not_allowed" }],
+      [{ code: "sender_mismatch" }, { kind: "cannot_send", code: "sender_mismatch" }],
     ];
     for (const [error, reason] of cases) {
       const { m } = make();

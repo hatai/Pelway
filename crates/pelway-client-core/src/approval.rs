@@ -304,6 +304,7 @@ impl<K: KeySource, C: Clock> ApprovalMachine<K, C> {
                 | ApproveError::Expired
                 | ApproveError::RecipientNotAnAddress
                 | ApproveError::RecipientNotAllowed
+                | ApproveError::SenderMismatch
                 | ApproveError::MailContentUnsupported) => {
                     self.enter_needs_reload(ReloadReason::CannotSend { error })
                 }

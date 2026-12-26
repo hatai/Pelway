@@ -55,6 +55,9 @@ fn assert_no_canary(text: &str, label: &str) {
     assert_eq!(canary_hits(text), 0, "{label} に canary がある: {text}");
 }
 
+/// カードとサーバーの送信元。
+const MAIL_FROM: &str = "from@example.invalid";
+
 fn new_card(id: &str) -> NewCard {
     NewCard {
         workspace_id: "ws-synthetic-gdpr07".into(),
@@ -65,7 +68,7 @@ fn new_card(id: &str) -> NewCard {
             recipient: "customer@example.invalid".to_owned(),
             body: format!("合成データの本文 {CANARY_BODY}"),
             attachments: Vec::new(),
-            account: "acct-cw-1".to_owned(),
+            account: MAIL_FROM.to_owned(),
             scope: Vec::new(),
             reference_version: None,
             integration_version: None,
@@ -234,7 +237,7 @@ fn sent_and_refused_mail_have_no_canary_in_logs() {
         let client =
             pelway_mail::MailClient::for_loopback(mock.addr, "acct0", CANARY_SECRET, timeout)
                 .expect("client");
-        let mailer = crate::mail::Mailer::new(client, "from@example.invalid", &[allowed]);
+        let mailer = crate::mail::Mailer::new(client, MAIL_FROM, &[allowed]);
         let server = crate::serve_inner_with_cors(
             "127.0.0.1:0".parse().unwrap(),
             Arc::clone(&ledger),

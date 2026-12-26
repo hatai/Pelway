@@ -17,4 +17,5 @@ export type ApproveError =
   | { code: "expired" }
   | { code: "recipient_not_an_address" }
   | { code: "recipient_not_allowed" }
+  | { code: "sender_mismatch" }
   | { code: "mail_content_unsupported" };

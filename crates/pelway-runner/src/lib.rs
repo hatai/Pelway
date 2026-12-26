@@ -48,8 +48,8 @@ const PROPOSALS_LEAD: &str = "案を作成しました。どちらにするか�
 const DRAFT_LEAD: &str = "メール下書きを作成しました。送信してよいか確認をお願いします。";
 /// 定型の下書き（[`MailDraft::template`]）の投稿に付ける印の行。
 pub const TEMPLATE_MARK: &str = "【定型】この下書きは AI 生成ではなく、定型の文面です。";
-/// 承認カードに固定する送信アカウント（合成。疑似送信だけに使う）。
-const DRAFT_ACCOUNT: &str = "acct-demo-mail";
+/// 疑似送信のときに、承認カードに固定する送信元（合成）。
+pub const SIMULATED_ACCOUNT: &str = "acct-demo-mail";
 /// 外部へ投稿してよい「応答を解釈できない」理由（内部の文字列は含めない）。
 const REASON_INVALID: &str = "LLM の応答を解釈できません";
 /// LLM 呼び出しが panic・キャンセルで中断したときの固定の理由（内部の値は出さない）。
@@ -101,6 +101,9 @@ pub struct RunnerConfig {
     /// LLM の1呼び出しのタイムアウト（これを越えたら失敗として台本へ落ちる。
     /// 実提供元の HTTP タイムアウトとは別に runner 側でも区切る）。
     pub llm_timeout: Duration,
+    /// 承認カードに固定する送信元。本物の送信が有効なら、サーバーの送信元と同じ値に
+    /// する（違うカードは、承認しても送られない）。
+    pub account: String,
 }
 
 /// runner が採番するタスク ID。サーバー付けで連番。
@@ -151,13 +154,13 @@ pub struct MailDraft {
 
 impl MailDraft {
     /// 承認カードに固定する操作の中身。
-    fn payload(&self) -> ActionPayload {
+    fn payload(&self, account: &str) -> ActionPayload {
         ActionPayload {
             action_kind: ActionKind::CustomerSend,
             recipient: self.to.clone(),
             body: self.body.clone(),
             attachments: Vec::new(),
-            account: DRAFT_ACCOUNT.to_owned(),
+            account: account.to_owned(),
             scope: Vec::new(),
             reference_version: None,
             integration_version: None,
@@ -439,7 +442,7 @@ impl Runner {
                 workspace_id: task.workspace_id.clone(),
                 channel_id: task.channel_id.clone(),
                 card_id: card_id.clone(),
-                payload: draft.payload(),
+                payload: draft.payload(&self.inner.config.account),
                 requester: task.requester.clone(),
                 decider: Decider::Member(self.inner.config.decider.clone()),
                 deadline: None,
@@ -774,7 +777,10 @@ fn parse_draft(text: &str) -> Result<MailDraft, String> {
         body: pick("body")?,
         template: false,
     };
-    draft.payload().check_subject().map_err(|_| invalid())?;
+    draft
+        .payload(SIMULATED_ACCOUNT)
+        .check_subject()
+        .map_err(|_| invalid())?;
     Ok(draft)
 }
 

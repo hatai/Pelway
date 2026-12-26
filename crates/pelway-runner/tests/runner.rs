@@ -32,7 +32,9 @@ use pelway_runner::demo::{
     BASIS_ENV, CHAT_MODEL_ENV, CUSTOM_BASE_URL_ENV, DemoLlmConfig, RESPONSE_FORMAT_ENV,
     TIMEOUT_SECS_ENV,
 };
-use pelway_runner::{MailDraft, Runner, RunnerConfig, RunnerError, RunnerTaskId, TEMPLATE_MARK};
+use pelway_runner::{
+    MailDraft, Runner, RunnerConfig, RunnerError, RunnerTaskId, SIMULATED_ACCOUNT, TEMPLATE_MARK,
+};
 
 const WS: &str = DEMO_WORKSPACE_ID;
 const CH: &str = DEMO_CHANNEL_ID;
@@ -204,6 +206,7 @@ fn runner_config(timeout: Duration) -> RunnerConfig {
         decider: MemberId::from(DECIDER),
         llm_basis: PurposeId::P06,
         llm_timeout: timeout,
+        account: SIMULATED_ACCOUNT.to_owned(),
     }
 }
 

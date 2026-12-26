@@ -12,7 +12,8 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use pelway_contract::approval::{Decider, approve_path, card_path, comments_path, revise_path};
-use pelway_contract::ids::{CardId, ChannelId, WorkspaceId};
+use pelway_contract::decision::{decide_path, decisions_path};
+use pelway_contract::ids::{CardId, ChannelId, DecisionId, WorkspaceId};
 use pelway_contract::ledger::{ApprovalLedger, NewCard};
 use pelway_contract::message::{channel_messages_path, channel_path, channels_path};
 use pelway_contract::snapshot::ActionPayload;
@@ -379,6 +380,9 @@ fn restart_keeps_channels_and_messages_with_database() {
     rt.block_on(db.dispose());
 }
 
+/// 本物の送信を有効にしたときの送信元。
+const MAIL_FROM: &str = "sender@example.invalid";
+
 /// 宛先がアドレスの承認カードを、サーバーの外から保存先に作る。
 fn save_card(url: &str, id: &CardId) {
     let mut ledger = ApprovalLedger::new();
@@ -395,7 +399,7 @@ fn save_card(url: &str, id: &CardId) {
                 recipient: "customer@example.invalid".to_owned(),
                 body: "合成データの本文".to_owned(),
                 attachments: Vec::new(),
-                account: "acct-1".to_owned(),
+                account: MAIL_FROM.to_owned(),
                 scope: Vec::new(),
                 reference_version: None,
                 integration_version: None,
@@ -414,7 +418,7 @@ fn enable_mail(cmd: &mut Command, url: &str, loopback: &str) {
         .env(DATABASE_URL_ENV, url)
         .env(TOKEN_ENV, "canary-token")
         .env(ACCOUNT_ENV, "acct0synthetic")
-        .env(FROM_ENV, "sender@example.invalid")
+        .env(FROM_ENV, MAIL_FROM)
         .env(ALLOWED_ENV, "customer@example.invalid")
         .env(LOOPBACK_ENV, loopback);
 }
@@ -506,6 +510,114 @@ fn unknown_mail_outcome_is_not_sent_again_after_restart() {
         !format!("{requests:?}").contains("canary-token"),
         "模擬サーバーに本物のトークンを渡さない"
     );
+    drop(server);
+    rt.block_on(db.dispose());
+}
+
+// #1529: 同じデータベースを使うサーバーは 1 つだけ。強制終了の後はそのまま起動でき、
+// lock の接続だけを失ったサーバーは終了する。
+#[test]
+fn database_is_used_by_one_server_at_a_time() {
+    let rt = tokio::runtime::Runtime::new().expect("runtime");
+    let Some(db) = rt.block_on(common::TestDb::new()) else {
+        eprintln!("skip: PELWAY_DATABASE_URL が未設定（PostgreSQL が必要）");
+        return;
+    };
+    let command = |mail: bool| {
+        let mut cmd = demo_server_command();
+        cmd.env(DATABASE_URL_ENV, db.url());
+        if mail {
+            enable_mail(&mut cmd, &db.url(), "127.0.0.1:1");
+        }
+        cmd
+    };
+    let mut first = spawn_command(command(false), Some("127.0.0.1:0"));
+    for mail in [false, true] {
+        let second = command(mail)
+            .stdin(Stdio::null())
+            .env("PELWAY_DEMO_BIND_ADDR", "127.0.0.1:0")
+            .output()
+            .expect("run pelway-demo-server");
+        assert!(!second.status.success(), "mail={mail}");
+        assert!(second.stdout.is_empty(), "待ち受けを始めない: mail={mail}");
+        let err = String::from_utf8_lossy(&second.stderr);
+        assert!(err.contains("別のサーバーが使っています"), "{err}");
+    }
+    assert!(!message_bodies(first.addr).is_empty(), "1 つ目は動き続ける");
+
+    first.child.kill().expect("kill");
+    let mut next = spawn_command(command(true), Some("127.0.0.1:0"));
+    // 標準エラーの読み手がいなくても終了する。
+    drop(next.child.stderr.take());
+
+    let cut: Vec<bool> = rt
+        .block_on(
+            sqlx::query_scalar(
+                "SELECT pg_terminate_backend(pid) FROM pg_locks \
+                 WHERE locktype = 'advisory' AND granted AND database = \
+                 (SELECT oid FROM pg_database WHERE datname = current_database())",
+            )
+            .fetch_all(&db.owner),
+        )
+        .expect("terminate");
+    assert_eq!(cut, [true], "lock を持つ接続は 1 つ");
+    let mut status = None;
+    assert!(
+        wait_until(|| {
+            status = next.child.try_wait().expect("try_wait");
+            status.is_some()
+        }),
+        "lock を失ったサーバーは終了する"
+    );
+    assert!(!status.expect("status").success());
+    drop(spawn_command(command(false), Some("127.0.0.1:0")));
+    rt.block_on(db.dispose());
+}
+
+// #1529: 本物の送信が有効なとき、AI の下書きから作るカードの送信元はサーバーの送信元になる。
+#[test]
+fn drafted_card_uses_the_mail_sender() {
+    let rt = tokio::runtime::Runtime::new().expect("runtime");
+    let Some(db) = rt.block_on(common::TestDb::new()) else {
+        eprintln!("skip: PELWAY_DATABASE_URL が未設定（PostgreSQL が必要）");
+        return;
+    };
+    let mut cmd = demo_server_command();
+    enable_mail(&mut cmd, &db.url(), "127.0.0.1:1");
+    let server = spawn_command(cmd, Some("127.0.0.1:0"));
+    let (status, body) = post_message(server.addr, "cm-sender", "@ハル 納期延長の案を2つ作って");
+    assert_eq!(status, 200, "{body}");
+    let workspace = WorkspaceId::from(DEMO_WORKSPACE_ID);
+    let mut decision = Value::Null;
+    assert!(wait_until(|| {
+        decision = get_json(server.addr, &decisions_path(&workspace), "m-yamamoto").1[0].clone();
+        decision.is_object()
+    }));
+    let id = DecisionId::from(decision["decision_id"].as_str().expect("decision_id"));
+    let headers = [
+        ("x-pelway-member-id", "m-yamamoto"),
+        ("x-pelway-member-kind", "human"),
+    ];
+    let request = json!({"decision_id": id, "version": decision["version"], "option_id": "a"});
+    let request = request.to_string();
+    let (status, body) = http(
+        server.addr,
+        "POST",
+        &decide_path(&id),
+        &headers,
+        request.as_bytes(),
+    );
+    assert_eq!(status, 200, "{body}");
+    let inbox_path = format!("/v1/workspaces/{DEMO_WORKSPACE_ID}/inbox");
+    let mut card_id = Value::Null;
+    assert!(wait_until(|| {
+        let (_, inbox) = get_json(server.addr, &inbox_path, "m-yamamoto");
+        card_id = inbox["needs_my_decision"][0]["card_id"].clone();
+        card_id.is_string()
+    }));
+    let card_id = CardId::from(card_id.as_str().expect("card_id"));
+    let (_, card) = get_json(server.addr, &card_path(&card_id), "m-yamamoto");
+    assert_eq!(card["payload"]["account"], MAIL_FROM, "{card}");
     drop(server);
     rt.block_on(db.dispose());
 }

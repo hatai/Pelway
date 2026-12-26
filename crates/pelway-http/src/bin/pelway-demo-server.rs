@@ -9,7 +9,8 @@
 //! - `PELWAY_DEMO_DATABASE_URL` に PostgreSQL の接続先を渡すと、チャンネル・発言・
 //!   承認カード（送信の記録を含む）をそこへ保存し、次の起動で読み戻す。接続できなければ、
 //!   メモリだけには切り替えず起動に失敗する。判断待ち・runner のタスク・引き継ぎの
-//!   記録は保存しない（#542）。
+//!   記録は保存しない（#542）。同じ接続先を使えるサーバーは 1 つだけで、2 つ目は起動に
+//!   失敗する。使っている印の lock（[`ServerLock`]）を失ったサーバーは終了する（#1529）。
 //! - 承認したメールは疑似送信になる。本物の送信の設定は [`Mailer::from_vars`] で、有効に
 //!   したのに足りない設定があれば起動に失敗する（#1438）。
 //! - LLM 接続設定は [`DemoLlmConfig::from_env`]。キーが無い、または使えない形のときは
@@ -27,13 +28,14 @@ use pelway_contract::ids::MemberId;
 use pelway_contract::ledger::ApprovalLedger;
 use pelway_contract::store::{DEMO_HAL_MEMBER_ID, DataStore};
 use pelway_db::chat::ChatDb;
+use pelway_db::server_lock::ServerLock;
 use pelway_http::mail::{DATABASE_URL_ENV, Mailer};
 use pelway_http::trace::init_local_tracing;
 use pelway_http::{
     DEMO_SERVER_DEFAULT_BIND_ADDR, SharedDataStore, SharedLedger, serve_with_mailer,
 };
 use pelway_runner::demo::{DemoLlmConfig, ScriptGateway};
-use pelway_runner::{Runner, RunnerConfig};
+use pelway_runner::{Runner, RunnerConfig, SIMULATED_ACCOUNT};
 
 /// デモ seed で判断待ちの決定者になる人（山本）。
 const DECIDER: &str = "m-yamamoto";
@@ -48,7 +50,8 @@ fn now_ms() -> u64 {
 }
 
 fn fail(message: &str) -> ! {
-    eprintln!("pelway-demo-server: error: {message}");
+    // eprintln! は、標準エラーの読み手がいないと panic し、終了まで進まない。
+    let _ = writeln!(std::io::stderr(), "pelway-demo-server: error: {message}");
     std::process::exit(2);
 }
 
@@ -84,6 +87,19 @@ fn attach_database_from_env(
     if url.trim().is_empty() {
         return Err(format!("{DATABASE_URL_ENV} が空です"));
     }
+    let unusable = |err| format!("{DATABASE_URL_ENV} の接続先を使えません: {err}");
+    // マイグレーションと読み込みより先に取る。
+    let lock = ServerLock::acquire(&url)
+        .map_err(unusable)?
+        .ok_or_else(|| {
+            format!("{DATABASE_URL_ENV} の接続先は、別のサーバーが使っています。先に止めてください")
+        })?;
+    std::thread::spawn(move || {
+        let err = lock.wait_until_lost();
+        fail(&format!(
+            "データベースとの接続が切れたので終了します。起動し直してください: {err}"
+        ))
+    });
     ChatDb::connect(&url)
         .and_then(|db| {
             store.attach_persistence(Box::new(db.clone()))?;
@@ -94,7 +110,7 @@ fn attach_database_from_env(
                 .collect();
             ledger.attach_persistence(Box::new(db), &workspaces)
         })
-        .map_err(|err| format!("{DATABASE_URL_ENV} の接続先を使えません: {err}"))?;
+        .map_err(unusable)?;
     Ok(true)
 }
 
@@ -112,6 +128,10 @@ fn main() {
         Err(message) => fail(&message),
     };
     let mail_mode = mailer.as_ref().map_or("simulated", Mailer::mode);
+    let account = mailer
+        .as_ref()
+        .map_or(SIMULATED_ACCOUNT, Mailer::from_address)
+        .to_owned();
     let gateway = config.build_gateway();
     let llm_mode = if gateway.as_any().is::<ScriptGateway>() {
         "script"
@@ -137,6 +157,7 @@ fn main() {
             decider: MemberId::from(DECIDER),
             llm_basis: config.llm_basis,
             llm_timeout: config.timeout,
+            account,
         },
         Arc::clone(&store),
         Arc::clone(&ledger),

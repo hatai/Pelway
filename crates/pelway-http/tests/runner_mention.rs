@@ -23,7 +23,7 @@ use pelway_contract::task::TaskState;
 use pelway_http::mail::Mailer;
 use pelway_http::{SharedDataStore, SharedLedger, serve_with_mailer, serve_with_store_and_runner};
 use pelway_llm::{ChatReply, ChatRequest, EmbedReply, LlmError, LlmGateway, Usage};
-use pelway_runner::{Runner, RunnerConfig, RunnerTaskId};
+use pelway_runner::{Runner, RunnerConfig, RunnerTaskId, SIMULATED_ACCOUNT};
 use serde_json::{Value, json};
 
 fn now() -> u64 {
@@ -135,12 +135,17 @@ fn start_server_with(
 ) -> (SocketAddr, SharedLedger, SharedDataStore, Arc<Runner>) {
     let store: SharedDataStore = Arc::new(Mutex::new(DataStore::new_demo_seeded(now())));
     let ledger: SharedLedger = Arc::new(Mutex::new(ApprovalLedger::new()));
+    let account = mailer
+        .as_ref()
+        .map_or(SIMULATED_ACCOUNT, Mailer::from_address)
+        .to_owned();
     let runner = Arc::new(Runner::new(
         RunnerConfig {
             bot_member_id: MemberId::from(DEMO_HAL_MEMBER_ID),
             decider: MemberId::from("m-yamamoto"),
             llm_basis: PurposeId::P06,
             llm_timeout: Duration::from_secs(30),
+            account,
         },
         Arc::clone(&store),
         Arc::clone(&ledger),
@@ -265,6 +270,7 @@ fn runner_entry_refuses_non_loopback_listen() {
         decider: MemberId::from("m-yamamoto"),
         llm_basis: PurposeId::P06,
         llm_timeout: Duration::from_secs(30),
+        account: SIMULATED_ACCOUNT.to_owned(),
     };
     let runner = Arc::new(Runner::new(
         config,

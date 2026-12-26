@@ -38,7 +38,7 @@ fn payload(to: &str) -> ActionPayload {
         recipient: to.to_owned(),
         body: "合成データの本文\n2 行目".to_owned(),
         attachments: Vec::new(),
-        account: "acct-1".to_owned(),
+        account: FROM.to_owned(),
         scope: Vec::new(),
         reference_version: None,
         integration_version: None,
@@ -184,6 +184,13 @@ fn assert_refused(payload: ActionPayload, allowed: &[&str], status: u16, code: &
     assert_eq!((got, &error["code"]), (status, &json!(code)));
     assert_eq!(card(&ledger), before);
     assert_eq!(mock.requests().len(), 0);
+}
+
+#[test]
+fn a_card_with_another_sender_is_refused() {
+    let mut other = payload(TO);
+    other.account = "other@example.invalid".to_owned();
+    assert_refused(other, &[TO], 422, "sender_mismatch");
 }
 
 #[test]
