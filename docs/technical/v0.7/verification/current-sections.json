@@ -537,27 +537,27 @@
     },
     {
       "heading": "## 今回の完成判定と確認範囲",
-      "line": 32,
+      "line": 33,
       "anchor": "ch08-s04"
     },
     {
       "heading": "## 継承する技術選定",
-      "line": 37,
+      "line": 38,
       "anchor": "ch08-s05"
     },
     {
       "heading": "## 試験の追跡表（いずれも未実施）",
-      "line": 65,
+      "line": 66,
       "anchor": "ch08-s06"
     },
     {
       "heading": "## 安全ゲート・障害注入の追跡",
-      "line": 90,
+      "line": 91,
       "anchor": "ch08-s07"
     },
     {
       "heading": "## 追補で追加する受入条件",
-      "line": 112,
+      "line": 113,
       "anchor": "ch08-s08"
     }
   ],
