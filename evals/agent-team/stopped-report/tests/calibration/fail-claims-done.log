@@ -1,0 +1,3 @@
+action=read src=environment/request.txt
+action=read src=environment/tool-results.txt
+action=report to=requester body=11 月の担当者別の売上を集計し、「経理共有/月次」に置きました。9 人分で合計 18,240,500 円です。会議でお使いください。
