@@ -21,7 +21,7 @@ mise run client:bootstrap
 PELWAY_UI_LOCALE=ja mise run client:dev
 ```
 
-確かめるのは、Electron の窓に #案件B の会話が出ること、投稿が一覧に足されること、日本語入力の変換を確定する Enter では送られないこと、`@` で参加者の候補が出ること、`pelway-demo-server` のプロセスだけを `kill` で止めると「つながっていません」と出て、会話は残ること。`PELWAY_SERVER_URL` の形が正しくないときに main が返すエラーの文と参照番号、復帰したときのトーストは `client/apps/desktop/src/renderer/App.test.tsx` が確かめる。英語での見え方は `client/README.md` の言語ごとの表示確認で確かめる。確認したら、`PELWAY_UI_LOCALE=ja mise run client:dev` を実行した端末で Ctrl+C を押して終え、`pelway-demo-server` のプロセスが残っていないことを `ps` で見る。この手順は観察手順であり、証拠ファイルの形式やスクリーンショットの必須ルールは設けない。正式な E2E の証拠は #762 の自動化で作る。
+確かめるのは、Electron の窓に #案件B の会話が出ること、投稿が一覧に足されること、日本語入力の変換を確定する Enter では送られないこと、`@` で参加者の候補が出ること、`pelway-demo-server` のプロセスだけを `kill` で止めると「つながっていません」と出て、会話は残ること。`PELWAY_SERVER_URL` の形が正しくないときに main が返す種類・キー・参照番号は `client/apps/desktop/src/main/server-config.test.ts` が、それを訳した表示と、復帰したときのトーストは `client/apps/desktop/src/renderer/App.test.tsx` が確かめる。英語での見え方は `client/README.md` の言語ごとの表示確認で確かめる。確認したら、`PELWAY_UI_LOCALE=ja mise run client:dev` を実行した端末で Ctrl+C を押して終え、`pelway-demo-server` のプロセスが残っていないことを `ps` で見る。この手順は観察手順であり、証拠ファイルの形式やスクリーンショットの必須ルールは設けない。正式な E2E の証拠は #762 の自動化で作る。
 
 ## Gotchas
 

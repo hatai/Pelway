@@ -127,7 +127,7 @@ PELWAY_CORS_ALLOWED_ORIGINS="pelway://app,http://localhost:5173,http://localhost
 エラーを画面に出すときは `packages/user-errors` を通す。`toUserError(error)` が種類・文のキー・参照番号に変え、`userErrorMessage(locale, error)` が画面の言語の文にする。種類とキーの一覧は `src/index.ts` の `USER_ERROR_KEYS`。
 
 - main のハンドラが失敗したときは、throw せずに `{ error: toUserError(error) }` を返す。throw すると、Electron が元のエラーの文を画面に送る。信頼しない送り元を拒むときだけは throw する。
-- 参照番号に入れるのは、`src/index.ts` の一覧にある code と HTTP のステータスだけにする。`code` や `message` には秘密が入りうるので、一覧に無い値は書き写さず「不明」にする。
+- 参照番号に入れるのは、`src/index.ts` の一覧にある code と HTTP のステータスだけにする。`code` や `message` には秘密が入りうるので、一覧に無い値は書き写さない。種類は、一覧の code のほかに HTTP のステータスやエラーの名前からも決め、どれでも決まらなければ「不明」にする。
 - 種類を足すときは、`packages/contracts/src/ipc.ts` の `UserErrorKind`、`USER_ERROR_KEYS`、ja・en のカタログを同じ変更で直す。
 
 ## 言語ごとの表示確認

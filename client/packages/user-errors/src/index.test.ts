@@ -61,6 +61,18 @@ describe("エラーを種類に分ける", () => {
   });
 });
 
+test("読み出すと例外を投げるエラーも不明にする", () => {
+  const hostile = (property: string) =>
+    Object.defineProperty(new Error("x"), property, {
+      get() {
+        throw new Error("getter");
+      },
+    });
+  for (const error of [hostile("code"), hostile("cause"), new Error("outer", { cause: hostile("status") })]) {
+    expect(toUserError(error)).toEqual({ kind: "unknown", messageKey: "error.unknown", reference: "PW-UNKNOWN" });
+  }
+});
+
 test("種類ごとのキーに、ja と en の文がある", () => {
   for (const [kind, key] of Object.entries(USER_ERROR_KEYS)) {
     expect(key).toBe(`error.${kind}` as typeof key);

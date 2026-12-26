@@ -88,6 +88,15 @@ function classify(error: object): Classified | null {
 }
 
 function classifyWithCauses(error: unknown): Classified {
+  try {
+    return walkCauses(error);
+  } catch {
+    // getter や Proxy が投げても、失敗の表示そのものは失敗させない。
+    return { kind: "unknown" };
+  }
+}
+
+function walkCauses(error: unknown): Classified {
   let isFetchFailure = false;
   let current = error;
   for (let depth = 0; depth < MAX_CAUSES && typeof current === "object" && current !== null; depth++) {
