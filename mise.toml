@@ -317,6 +317,14 @@ run = "bash scripts/actions-lock-check.sh"
 description = "shellcheck で scripts/ の bash・sh のスクリプト全部を検査する（demo-check 一式は severity 既定、ほかは warning 以上。指摘 0 件で通る。verify-static に含まれる）"
 run = "bash scripts/shellcheck.sh"
 
+[tasks.doc-links-check]
+description = "Markdown の相対リンクと #アンカー の先があることを確かめる（外部の URL は対象外。verify-static に含まれる）"
+run = "bun scripts/doc-links-check.ts"
+
+[tasks.media-dirs-check]
+description = "画像・動画が、決めた置き場所の外に無いことを確かめる（verify-static に含まれる）"
+run = "bun scripts/media-dirs-check.ts"
+
 [tasks.script-test]
 # テストは scripts/script-test.sh が収集する（scripts/tests/*.test.sh、
 # .agents/skills/<name>/*.test.sh、scripts/demo-check/selftest.sh）。
@@ -388,8 +396,8 @@ depends = ["test", "script-test"]
 # cargo-deny は cargo metadata と Cargo.lock を読むだけでコンパイルしない。
 # shellcheck もシェルスクリプトの静的解析のためコンパイルを伴わない）。
 [tasks.verify-static]
-description = "cargo をコンパイルに使わない検査（hk / fnox / pitchfork / cargo-deny / actions-lock / shellcheck / client）"
-depends = ["hk-check", "fnox-check", "pitchfork-check", "deny-check", "actions-lock-check", "shellcheck", "client:verify"]
+description = "cargo をコンパイルに使わない検査（hk / fnox / pitchfork / cargo-deny / actions-lock / shellcheck / 文書のリンク / 画像の置き場所 / client）"
+depends = ["hk-check", "fnox-check", "pitchfork-check", "deny-check", "actions-lock-check", "shellcheck", "doc-links-check", "media-dirs-check", "client:verify"]
 
 [tasks."verify:all"]
 description = "開発環境の全体確認（差分に関係なく全グループを実行する。mise run verify -- --all の別名）"
