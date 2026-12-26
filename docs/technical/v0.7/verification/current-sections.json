@@ -146,37 +146,37 @@
     },
     {
       "heading": "## 4. 削除・失効反映の内部目標",
-      "line": 53,
+      "line": 54,
       "anchor": "ch13-s05"
     },
     {
       "heading": "## 5. 容量と逼迫時の停止条件",
-      "line": 68,
+      "line": 69,
       "anchor": "ch13-s06"
     },
     {
       "heading": "## 6. 取消・開始資格・結果不明",
-      "line": 89,
+      "line": 90,
       "anchor": "ch13-s07"
     },
     {
       "heading": "## 7. 有人対応、役割、一時権限",
-      "line": 105,
+      "line": 106,
       "anchor": "ch13-s08"
     },
     {
       "heading": "## 8. 法定保存と製品設定を混ぜない",
-      "line": 124,
+      "line": 125,
       "anchor": "ch13-s09"
     },
     {
       "heading": "## 9. 検証計画と見直し",
-      "line": 142,
+      "line": 143,
       "anchor": "ch13-s10"
     },
     {
       "heading": "## 10. 残る確認の正本",
-      "line": 161,
+      "line": 162,
       "anchor": "ch13-s11"
     }
   ],
@@ -470,52 +470,52 @@
     },
     {
       "heading": "## API",
-      "line": 32,
+      "line": 33,
       "anchor": "ch04-s03"
     },
     {
       "heading": "## テナントの解決",
-      "line": 56,
+      "line": 60,
       "anchor": "ch04-tenant-resolution"
     },
     {
       "heading": "## 順序と再接続",
-      "line": 134,
+      "line": 138,
       "anchor": "ch04-s04"
     },
     {
       "heading": "## キャッシュと削除",
-      "line": 147,
+      "line": 151,
       "anchor": "ch04-s05"
     },
     {
       "heading": "## 配置/データ所在の最小境界",
-      "line": 152,
+      "line": 156,
       "anchor": "ch04-s06"
     },
     {
       "heading": "## 同時更新と成果物の耐久化",
-      "line": 161,
+      "line": 165,
       "anchor": "ch04-s07"
     },
     {
       "heading": "## 外部イベントの帰属",
-      "line": 170,
+      "line": 174,
       "anchor": "ch04-s08"
     },
     {
       "heading": "## 操作種類の正規値",
-      "line": 177,
+      "line": 181,
       "anchor": "ch04-s09"
     },
     {
       "heading": "## 外部I/Oの開始受理と復旧",
-      "line": 182,
+      "line": 186,
       "anchor": "ch04-s10"
     },
     {
       "heading": "## 目的別根拠・派生物・容量予約のデータ契約",
-      "line": 191,
+      "line": 195,
       "anchor": "ch04-s11"
     }
   ],
@@ -537,27 +537,27 @@
     },
     {
       "heading": "## 今回の完成判定と確認範囲",
-      "line": 31,
+      "line": 32,
       "anchor": "ch08-s04"
     },
     {
       "heading": "## 継承する技術選定",
-      "line": 36,
+      "line": 37,
       "anchor": "ch08-s05"
     },
     {
       "heading": "## 試験の追跡表（いずれも未実施）",
-      "line": 64,
+      "line": 65,
       "anchor": "ch08-s06"
     },
     {
       "heading": "## 安全ゲート・障害注入の追跡",
-      "line": 89,
+      "line": 90,
       "anchor": "ch08-s07"
     },
     {
       "heading": "## 追補で追加する受入条件",
-      "line": 111,
+      "line": 112,
       "anchor": "ch08-s08"
     }
   ],
@@ -650,28 +650,83 @@
       "anchor": "ch03-s08"
     },
     {
-      "heading": "## 「作業を見る」の境界",
+      "heading": "## AI Botを外す・戻す",
       "line": 223,
+      "anchor": "ch03-bot-removal"
+    },
+    {
+      "heading": "### 所属の状態と世代番号",
+      "line": 230,
+      "anchor": "ch03-bot-removal-state"
+    },
+    {
+      "heading": "### 外した瞬間に止めるもの",
+      "line": 257,
+      "anchor": "ch03-bot-removal-stop"
+    },
+    {
+      "heading": "### 確実にはできないこと",
+      "line": 273,
+      "anchor": "ch03-bot-removal-limits"
+    },
+    {
+      "heading": "### 資格情報の失効と消去",
+      "line": 294,
+      "anchor": "ch03-bot-removal-credentials"
+    },
+    {
+      "heading": "### 残すもの",
+      "line": 301,
+      "anchor": "ch03-bot-removal-keep"
+    },
+    {
+      "heading": "### 記憶の凍結と消去",
+      "line": 314,
+      "anchor": "ch03-bot-removal-memory"
+    },
+    {
+      "heading": "### 戻すとき",
+      "line": 324,
+      "anchor": "ch03-bot-removal-restore"
+    },
+    {
+      "heading": "### 外せる人",
+      "line": 331,
+      "anchor": "ch03-bot-removal-actor"
+    },
+    {
+      "heading": "### クライアント",
+      "line": 338,
+      "anchor": "ch03-bot-removal-client"
+    },
+    {
+      "heading": "### 受け入れ試験の案",
+      "line": 348,
+      "anchor": "ch03-bot-removal-tests"
+    },
+    {
+      "heading": "## 「作業を見る」の境界",
+      "line": 362,
       "anchor": "ch03-s09"
     },
     {
       "heading": "## 理由/境界の共通翻訳キー案",
-      "line": 228,
+      "line": 367,
       "anchor": "ch03-s10"
     },
     {
       "heading": "## 論理操作・固定承認・試行の関係",
-      "line": 254,
+      "line": 398,
       "anchor": "ch03-s11"
     },
     {
       "heading": "### 承認版・提供元キーと復旧の追加条件",
-      "line": 265,
+      "line": 409,
       "anchor": "ch03-s12"
     },
     {
       "heading": "## 通信目的と根拠・開始資格・結果不明の追加契約",
-      "line": 276,
+      "line": 420,
       "anchor": "ch03-s13"
     }
   ],
