@@ -14,9 +14,11 @@
 ## 失敗の筋（最終）
 
 - 失敗の筋: 調査文書が無い、または ADR 0008 で使う提供元ごとの行が足りず、受け入れ条件の表として読めない。
-  確かめ方: `bash scripts/tests/byok-provider-terms-docs.test.sh`。`docs/research/byok-provider-terms.md` の存在と、Z.ai・OpenAI・Vertex AI を示す行を確かめる。
+  確かめ方: `bash scripts/tests/byok-provider-terms-docs.test.sh`。`docs/research/byok-provider-terms.md` の存在と、表の 1 列目に Z.ai・OpenAI・Vertex AI の行があることを確かめる。
 - 失敗の筋: 表の行に規約の出典 URL が無く、どの規約を読んだ可否か追えない。
-  確かめ方: 同じテストで、表中の各行が少なくとも 1 つの `https://` URL を含むことを確かめる。
+  確かめ方: 同じテストで、「提供元 × 使い方の表」のデータ行をすべて取り出し、各行の出典欄が少なくとも 1 つの `https://` URL を含むことを確かめる。Standard API Key の行から URL を除いた写しでは `source_url: 表の 1 行目の出典に https URL が無い` / `FAIL: structure`（exit=1）になることを確かめた。
+- 失敗の筋: テストが URL を含む行だけを集め、URL を落とした行を検査対象から外す。
+  確かめ方: 表の見出しと区切り行を除くデータ行を先に取り出し、行数・提供元の 1 列目・出典欄を検査する。修正前の検査では同じ写しでも exit=0 だった。
 - 失敗の筋: `docs/research/README.md` の表に新しい文書への行が無く、索引から辿れない。
   確かめ方: 同じテストで README のリンクとタイトルを確かめる。
 - 失敗の筋: 作業ログが無く、判断や未検証の扱いを後から追えない。
