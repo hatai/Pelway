@@ -1,5 +1,5 @@
-import type { FetchLike } from "@pelway/contracts";
-import { LiveSession, type LiveSnapshot, type PendingPost } from "@pelway/core";
+import type { ConfirmedResult, FetchLike } from "@pelway/contracts";
+import { LiveSession, type ConfirmReply, type LiveSnapshot, type PendingPost } from "@pelway/core";
 import { useCallback, useEffect, useMemo, useRef, useSyncExternalStore } from "octane";
 
 /** 取り直しが終わってから、次に取り直すまでの間隔。 */
@@ -16,6 +16,7 @@ export interface LiveSessionView extends LiveSnapshot {
   /** 直した本文が保存されたら true。 */
   revise: (cardId: string, body: string) => Promise<boolean>;
   showLatest: (cardId: string) => void;
+  confirmOutcome: (cardId: string, result: ConfirmedResult, basis: string) => Promise<ConfirmReply>;
 }
 
 /** `serverUrl` のサーバーにつなぎ、画面が出ている間は取り直し続ける。null の間は何も取りに行かない。 */
@@ -67,5 +68,9 @@ export function useLiveSession(serverUrl: string | null, fetch: FetchLike): Live
   const approve = useCallback((cardId: string) => void session.approve(cardId), [session]);
   const revise = useCallback((cardId: string, body: string) => session.revise(cardId, body), [session]);
   const showLatest = useCallback((cardId: string) => session.showLatest(cardId), [session]);
-  return { ...snapshot, switchActor, post, approve, revise, showLatest };
+  const confirmOutcome = useCallback(
+    (cardId: string, result: ConfirmedResult, basis: string) => session.confirmOutcome(cardId, result, basis),
+    [session],
+  );
+  return { ...snapshot, switchActor, post, approve, revise, showLatest, confirmOutcome };
 }

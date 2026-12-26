@@ -38,10 +38,12 @@ export const COMMENT_MAX_CHARS = 4000;
 export const COMMENTS_PATH = "/v1/approvals/{card_id}/comments";
 export const APPROVE_PATH = "/v1/approvals/{card_id}/approve";
 export const REVISE_PATH = "/v1/approvals/{card_id}/revise";
+export const OUTCOME_PATH = "/v1/approvals/{card_id}/outcome";
 export const CARD_PATH = "/v1/approvals/{card_id}";
 export const commentsPath = (cardId: CardId) => COMMENTS_PATH.replace("{card_id}", () => cardId);
 export const approvePath = (cardId: CardId) => APPROVE_PATH.replace("{card_id}", () => cardId);
 export const revisePath = (cardId: CardId) => REVISE_PATH.replace("{card_id}", () => cardId);
+export const outcomePath = (cardId: CardId) => OUTCOME_PATH.replace("{card_id}", () => cardId);
 export const cardPath = (cardId: CardId) => CARD_PATH.replace("{card_id}", () => cardId);
 export const commentLen = (value: string) => [...value].length;
 export function validateComment(body: string): Result<null, CommentError> {

@@ -24,6 +24,7 @@ function open(props: Partial<ChannelViewProps>, locale: Locale = "ja") {
     onApprove: () => {},
     onRevise: async () => true,
     onShowLatest: () => {},
+    onConfirmOutcome: async () => "confirmed" as const,
   };
   render(ChannelView, { props: { ...base, ...props } });
 }

@@ -36,6 +36,7 @@ function open(messages: ChannelViewProps["messages"] = []) {
     onApprove: () => {},
     onRevise: async () => true,
     onShowLatest: () => {},
+    onConfirmOutcome: async () => "confirmed" as const,
   };
   const view = render(ChannelView, { props });
   rerender = (next) => view.rerender({ props: { ...props, messages: next } });
@@ -249,8 +250,12 @@ test("新しい発言が来たら下端に追従する。上を読んでいる�
 
 test("0 件の表示で始まった会話でも、後から出た発言やカードの伸びに下端を合わせる", () => {
   const observed: Element[] = [];
+  let notify = () => {};
   const original = globalThis.ResizeObserver;
   globalThis.ResizeObserver = class {
+    constructor(callback: ResizeObserverCallback) {
+      notify = () => callback([], this);
+    }
     observe(target: Element) {
       observed.push(target);
     }
@@ -261,6 +266,10 @@ test("0 件の表示で始まった会話でも、後から出た発言やカー
     open();
     rerender([said("a", "m-sato")]);
     expect(observed).toContain(screen.getByText("a").closest("ol") as Element);
+    const log = screen.getByRole("log", { name: "案件B" });
+    Object.defineProperty(log, "scrollHeight", { value: 900 });
+    notify();
+    expect(log.scrollTop).toBe(900);
   } finally {
     globalThis.ResizeObserver = original;
   }

@@ -1,7 +1,8 @@
 // 承認カードの画面を、偽の Pelway サーバーにつないで、利用者の操作どおりに試す。
-import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { clearElectronBridge, installElectronBridge } from "@octanejs/electron";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@octanejs/testing-library";
+import type { ApprovalCard } from "@pelway/contracts";
 import { message, type Locale, type MessageKey } from "@pelway/i18n";
 import { createFakePelwayServer, type FakePelwayServer } from "../../../../test/fake-pelway-server";
 import { App } from "./App";
@@ -183,4 +184,137 @@ test("宛先と本文を console に出さない", async () => {
   } finally {
     for (const spy of spies) spy.mockRestore();
   }
+});
+
+describe("本物の送信", () => {
+  const FROM = "sender@example.invalid";
+  const unknown = () => screen.findByRole("region", { name: ja("approval-unknown") });
+  const basis = (shown: HTMLElement) => within(shown).getByLabelText(ja("approval-confirm-basis"));
+  const confirmButton = (shown: HTMLElement, key: MessageKey) =>
+    within(shown).getByRole("button", { name: ja(key) }) as HTMLButtonElement;
+  beforeEach(() => {
+    server.sendRoute = { kind: "live", from: FROM };
+  });
+
+  test.each(["ja", "en"] as const)(
+    "承認の前に、実際に送ることと送信元、国内限定の外であることを出す（%s）",
+    async (locale) => {
+      await open(locale);
+      const shown = screen.getByRole("region", { name: message(locale, "ext-card-question", { address: TO }) });
+      for (const text of [
+        message(locale, "approval-route-live", { address: FROM }),
+        message(locale, "tone-warning"),
+        message(locale, "boundary-selected-external"),
+        message(locale, "boundary-selected-external-desc"),
+      ])
+        expect(shown.textContent).toContain(text);
+    },
+  );
+
+  test("疑似送信と模擬サーバー行きでは、実際に送るとは出さない", async () => {
+    server.sendRoute = { kind: "simulated" };
+    await open();
+    const shown = screen.getByRole("region", { name: QUESTION });
+    expect(shown.textContent).not.toContain("実際に送信されます");
+    expect(shown.textContent).not.toContain(ja("boundary-selected-external"));
+    server.sendRoute = { kind: "loopback", from: FROM };
+    await poll();
+    await waitFor(() => expect(shown.textContent).toContain(ja("approval-route-loopback", { address: FROM })));
+    expect(shown.textContent).not.toContain("実際に送信されます");
+  });
+
+  test("提供元に断られると理由を出し、直すまで残して、承認し直せる", async () => {
+    server.mailResult = { kind: "not_sent", reason: "rejected_400_E1001" };
+    await open();
+    fireEvent.click(button("ext-send"));
+    const reason = ja("approval-reason-rejected", { code: "rejected_400_E1001" });
+    await waitFor(() => expect(card().getByText(ja("approval-not-sent", { reason }))).toBeTruthy());
+    expect(button("ext-send").disabled).toBe(false);
+    await revise("短くした本文");
+    expect(card().queryByText(ja("approval-not-sent", { reason }))).toBeNull();
+    expect(card().getByText(ja("approval-reapproval"))).toBeTruthy();
+  });
+
+  test("送る前に断られると、理由と、このカードからは送れないことを出し、ボタンを止める", async () => {
+    await open();
+    server.responder = async (request, serve) =>
+      request.path.endsWith("/approve")
+        ? Response.json({ code: "recipient_not_allowed" }, { status: 422 })
+        : serve(request);
+    fireEvent.click(button("ext-send"));
+    const text = ja("approval-cannot-send", { reason: ja("approval-cannot-recipient") });
+    await waitFor(() => expect(card().getByText(text)).toBeTruthy());
+    await poll();
+    expect(card().getByText(text)).toBeTruthy();
+    expect(card().queryByText(ja("approval-route-live", { address: FROM }))).toBeNull();
+    expect(button("ext-send").disabled).toBe(true);
+  });
+
+  test("結果不明では送るボタンを出さず、確かめ方と操作の ID を出し、「未送信」に確定すると承認し直せる", async () => {
+    server.mailResult = { kind: "unknown", reason: "no_response" };
+    await open();
+    fireEvent.click(button("ext-send"));
+    const shown = await unknown();
+    expect(within(shown).queryByRole("button", { name: ja("ext-send") })).toBeNull();
+    expect(shown.textContent).toContain(ja("approval-check-guide"));
+    expect(shown.textContent).toContain(ja("approval-check-warning"));
+    expect(within(shown).getByText(ja("approval-operation-id", { id: "op-1" }))).toBeTruthy();
+    expect(confirmButton(shown, "approval-confirm-not-sent").disabled).toBe(true);
+    fireEvent.input(basis(shown), { target: { value: "受信者に確認" } });
+    fireEvent.click(confirmButton(shown, "approval-confirm-not-sent"));
+    await waitFor(() => expect(card().getByText(ja("approval-confirmed-not-sent"))).toBeTruthy());
+    expect(button("ext-send").disabled).toBe(false);
+    expect(server.cards.get(CARD)?.send_attempts[0]?.confirmation).toMatchObject({
+      result: "not_sent",
+      basis: "受信者に確認",
+      confirmed_by: "m-yamamoto",
+    });
+    expect(server.sends).toHaveLength(1);
+  });
+
+  test("「送信済み」に確定できる。確定できなければ理由を出して根拠を残す", async () => {
+    server.mailResult = { kind: "unknown", reason: "no_response" };
+    await open();
+    fireEvent.click(button("ext-send"));
+    const shown = await unknown();
+    fireEvent.input(basis(shown), { target: { value: "管理画面で一致" } });
+    server.responder = () => Promise.reject(new Error("refused"));
+    fireEvent.click(confirmButton(shown, "approval-confirm-sent"));
+    await waitFor(() => expect(within(shown).getByText(ja("approval-confirm-failed"))).toBeTruthy());
+    expect((basis(shown) as HTMLTextAreaElement).value).toBe("管理画面で一致");
+    server.responder = null;
+    fireEvent.click(confirmButton(shown, "approval-confirm-sent"));
+    expect(await screen.findByRole("region", { name: ja("approval-sent") })).toBeTruthy();
+  });
+
+  test("承認者でない人には、結果不明を確定するボタンを出さない", async () => {
+    server.mailResult = { kind: "unknown", reason: "no_response" };
+    await open();
+    fireEvent.click(button("ext-send"));
+    await unknown();
+    fireEvent.click(screen.getByRole("option", { name: "田中" }));
+    await poll();
+    const shown = await unknown();
+    expect(within(shown).queryAllByRole("button")).toEqual([]);
+    expect(shown.textContent).toContain(ja("approval-confirm-by", { name: "山本" }));
+  });
+
+  test("直している途中に別の画面から承認され、送られずに戻ると、古い版の文を残さない", async () => {
+    server.mailResult = { kind: "not_sent", reason: "bounced" };
+    await open();
+    fireEvent.click(button("ext-fix"));
+    write("古い版をもとに書いた文");
+    const { card_version, snapshot_hash } = server.cards.get(CARD) as ApprovalCard;
+    const body = { card_id: CARD, card_version, snapshot_hash, idempotency_key: "other-window-key-0001" };
+    const headers = { "x-pelway-member-id": "m-yamamoto", "x-pelway-member-kind": "human" };
+    // 送信中の版も一度見せる。版が変わらないまま承認待ちでなくなる。
+    (server.cards.get(CARD) as ApprovalCard).state = "sending";
+    await poll();
+    (server.cards.get(CARD) as ApprovalCard).state = "awaiting_send_approval";
+    const url = `http://127.0.0.1:8787/v1/approvals/${CARD}/approve`;
+    await server.fetch(url, { method: "POST", headers, body: JSON.stringify(body) });
+    await poll();
+    await waitFor(() => expect(button("ext-send").disabled).toBe(false));
+    expect(card().queryByLabelText(ja("approval-revise-label"))).toBeNull();
+  });
 });

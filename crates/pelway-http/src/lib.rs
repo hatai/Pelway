@@ -97,7 +97,7 @@ use std::sync::{Arc, Mutex};
 use std::time::SystemTime;
 
 use pelway_contract::approval::{
-    ApprovalCard, ApproveError, ApproveRequest, CommentError, ConfirmOutcomeError,
+    ApprovalCardDetail, ApproveError, ApproveRequest, CommentError, ConfirmOutcomeError,
     ConfirmOutcomeRequest, ReviseError, ReviseRequest, SaveCommentRequest,
 };
 use pelway_contract::decision::{
@@ -113,7 +113,6 @@ use pelway_contract::store::{
     CreateBasisRecordRequest, CreateUsePolicyRequest, DataStore, NewBasisRecord, NewMessage,
     NewUsePolicy, PurposeId, StoreError, WithdrawBasisRecordRequest,
 };
-use pelway_contract::task::ActionKind;
 use pelway_mail::SendOutcome;
 use serde::Serialize;
 
@@ -1339,7 +1338,9 @@ fn route_inner(
             }
             (log::Route::Revise, "POST") => handle_revise(req, card, ledger, logger),
             (log::Route::Outcome, "POST") => handle_confirm_outcome(req, card, ledger, logger),
-            (log::Route::Card, "GET") => handle_get_card(req, card, ledger, logger),
+            (log::Route::Card, "GET") => {
+                handle_get_card(req, card, ledger, logger, integrations.mailer.as_deref())
+            }
             (log::Route::Handoffs, "POST") => handle_handoffs(req, card, ledger, logger),
             _ => Response::error(
                 405,
@@ -1712,11 +1713,8 @@ fn handle_approve(
     let shared = ledger;
     match ledger.lock() {
         Ok(mut ledger) => {
-            // メールとして送るのは顧客への送信だけ。ほかの操作は疑似送信のまま。
-            let is_mail = |c: &ApprovalCard| c.payload.action_kind == ActionKind::CustomerSend;
-            if let Some(mailer) = mailer
-                && ledger.card(&approve_req.card_id).is_some_and(is_mail)
-            {
+            let card = ledger.card(&approve_req.card_id);
+            if let Some(mailer) = card.and_then(|c| mail::mailer_for(mailer, c)) {
                 let operator = MemberId::from(member_id);
                 let result = mail::approve_and_send(
                     mailer,
@@ -1873,6 +1871,7 @@ fn handle_get_card(
     path_card: &str,
     ledger: &SharedLedger,
     logger: &log::Logger,
+    mailer: Option<&mail::Mailer>,
 ) -> Response {
     let Some(actor) = query_param_decoded(&req.path, "actor").filter(|a| !a.is_empty()) else {
         return bad_request();
@@ -1886,7 +1885,11 @@ fn handle_get_card(
                 card: logger.id(path_card),
                 actor: logger.id(&actor),
             });
-            Response::json(200, card)
+            let detail = ApprovalCardDetail {
+                card: card.clone(),
+                send_route: mail::send_route(mailer, card),
+            };
+            Response::json(200, &detail)
         }
         None => Response::error(404, &ReviseError::CardNotFound, log::Code::CardNotFound),
     }

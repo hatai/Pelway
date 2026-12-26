@@ -277,6 +277,30 @@ pub struct ApprovalCard {
     pub send_attempts: Vec<SendAttempt>,
 }
 
+/// 今このカードを承認したときの送り方。サーバーの設定で決まり、カードには保存しない。
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "ts-rs", derive(ts_rs::TS))]
+#[cfg_attr(feature = "serde", derive(serde::Serialize))]
+#[cfg_attr(feature = "serde", serde(tag = "kind", rename_all = "snake_case"))]
+pub enum SendRoute {
+    /// 疑似送信。何も送らない。
+    Simulated,
+    /// 本物と同じ手順で、手元の模擬サーバーへ送る。
+    Loopback { from: String },
+    /// 本物の提供元へ送る。
+    Live { from: String },
+}
+
+/// `GET /v1/approvals/{card_id}` の応答。カードの各欄と同じ階層に `send_route` を足す。
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "ts-rs", derive(ts_rs::TS))]
+#[cfg_attr(feature = "serde", derive(serde::Serialize))]
+pub struct ApprovalCardDetail {
+    #[cfg_attr(feature = "serde", serde(flatten))]
+    pub card: ApprovalCard,
+    pub send_route: SendRoute,
+}
+
 /// 外部への送信 1 回の記録。提供元へ要求を出す前に作り、結果と人の確定を足していく。
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[cfg_attr(feature = "ts-rs", derive(ts_rs::TS))]

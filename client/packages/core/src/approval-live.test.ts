@@ -45,7 +45,10 @@ describe("取得", () => {
   test("承認者にも依頼者にもカードを出し、見つけたときの最後の発言の後に置く", async () => {
     for (const actor of ["m-yamamoto", "m-tanaka"]) {
       const session = await open(actor);
-      expect(view(session).card).toEqual(server.cards.get(CARD) as never);
+      expect(view(session).card).toEqual({
+        ...server.addCard(CARD, "納期を2週間延ばしたいです。"),
+        send_route: server.sendRoute,
+      });
       expect(view(session).afterMessageId).toBe("msg-3");
       server.addMessage("m-sato", "human", "後の発言");
       await session.refresh();
@@ -67,6 +70,14 @@ describe("取得", () => {
     await session.refresh();
     expect(session.getSnapshot()).toMatchObject({ connection: "connected", approvals: [] });
   });
+
+  test.each([undefined, null, { kind: "other" }, { kind: "live" }])(
+    "送り方が読めないカード（%j）は、疑似送信とみなさずに受け入れない",
+    async (route) => {
+      server.sendRoute = route as never;
+      await expect(open()).rejects.toThrow("live session: response");
+    },
+  );
 
   test.each([{ card_version: "1" }, { state: "approved" }, { payload: {} }])(
     "契約の形でないカード %j は受け入れない",
@@ -153,7 +164,7 @@ describe("承認", () => {
       request.path === APPROVE ? Response.json({ code: "recipient_not_allowed" }, { status: 422 }) : serve(request);
     await session.approve(CARD);
     await session.refresh();
-    expect(view(session)).toMatchObject({ problem: "refused", canAct: false, outdated: false });
+    expect(view(session)).toMatchObject({ problem: "recipient_not_allowed", canAct: false, outdated: false });
   });
 
   test("送信中に変わったカードは、版が同じでも押せなくする", async () => {
@@ -235,5 +246,65 @@ describe("改訂と失効", () => {
     expect(await mine.revise(CARD, "後から直した本文")).toBe(false);
     expect(view(mine).outdated).toBe(true);
     expect(server.cards.get(CARD)?.payload.body).toBe("先に直した本文");
+  });
+});
+
+describe("外部への送信", () => {
+  const confirms = () => server.requests.filter((r) => r.path.endsWith("/outcome"));
+  beforeEach(() => {
+    server.sendRoute = { kind: "live", from: "sender@example.invalid" };
+  });
+
+  test("承認の直後に、次の取り直しを待たずに送信の記録を出す", async () => {
+    server.mailResult = { kind: "unknown", reason: "no_response" };
+    const session = await open();
+    await session.approve(CARD);
+    expect(view(session).card).toMatchObject({ state: "outcome_unknown", send_attempts: [{ operation_id: "op-1" }] });
+  });
+
+  test("送信の記録を取れなければ状態だけを出し、次の取り直しで記録を出す", async () => {
+    server.mailResult = { kind: "not_sent", reason: "bounced" };
+    const session = await open();
+    server.responder = async (request, serve) =>
+      request.method === "GET" ? new Response("", { status: 500 }) : serve(request);
+    await session.approve(CARD);
+    expect(view(session).card).toMatchObject({ state: "awaiting_send_approval", card_version: 2, send_attempts: [] });
+    server.responder = null;
+    await session.refresh();
+    expect(view(session).card.send_attempts).toHaveLength(1);
+  });
+
+  test("結果不明を確定すると、見ていた版と根拠を承認者として送り、確定の後のカードを出す", async () => {
+    server.mailResult = { kind: "unknown", reason: "no_response" };
+    const session = await open();
+    await session.approve(CARD);
+    expect(await session.confirmOutcome(CARD, "not_sent", "受信者に確認")).toBe("confirmed");
+    expect(confirms()[0]?.body).toEqual({ card_id: CARD, card_version: 2, result: "not_sent", basis: "受信者に確認" });
+    expect(confirms()[0]?.headers.get("x-pelway-member-id")).toBe("m-yamamoto");
+    expect(view(session).card).toMatchObject({ state: "awaiting_send_approval", card_version: 3 });
+    expect(server.sends).toHaveLength(1);
+  });
+
+  test("承認者でない人と、結果不明でないカードでは、確定を送らない", async () => {
+    server.mailResult = { kind: "unknown", reason: "no_response" };
+    const session = await open();
+    expect(await session.confirmOutcome(CARD, "sent", "根拠")).toBe("failed");
+    await session.approve(CARD);
+    session.switchActor("m-tanaka");
+    await session.refresh();
+    expect(await session.confirmOutcome(CARD, "sent", "根拠")).toBe("failed");
+    expect(confirms()).toEqual([]);
+  });
+
+  test("確定の応答が届かなくても、同じ確定を送り直せる。長すぎる根拠は分けて返す", async () => {
+    server.mailResult = { kind: "unknown", reason: "no_response" };
+    const session = await open();
+    await session.approve(CARD);
+    expect(await session.confirmOutcome(CARD, "sent", "あ".repeat(1001))).toBe("basis_too_long");
+    loseResponses();
+    expect(await session.confirmOutcome(CARD, "sent", "根拠")).toBe("failed");
+    server.responder = null;
+    expect(await session.confirmOutcome(CARD, "sent", "根拠")).toBe("confirmed");
+    expect(view(session).card.state).toBe("sent_awaiting_reply");
   });
 });

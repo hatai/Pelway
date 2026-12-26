@@ -1,22 +1,25 @@
 // 表示中のチャンネルの承認カードを並べて持つ。カードごとの承認の可否と連打の防止は ApprovalMachine に任せ、
 // ここは「どの版を見せているか」と「サーバーの今の版」の差を持つ。通信はしない（`live.ts` が行う）。
 import type {
-  ApprovalCard,
+  ApprovalCardDetail,
   ApproveError,
   ApproveOutcome,
   ApproveRequest,
   CardId,
   ReviseOutcome,
 } from "@pelway/contracts";
-import { ApprovalMachine, type CardView, type Clock, type KeySource } from "./approval";
+import { ApprovalMachine, type CannotSendCode, type CardView, type Clock, type KeySource } from "./approval";
 import type { Result } from "./contract";
 
-/** `cannot_check` はもう一度押すと同じ冪等キーで確かめる。`refused` はこの版のままでは承認できない。 */
-export type ApprovalProblem = "cannot_check" | "refused";
+/**
+ * `cannot_check` はもう一度押すと同じ冪等キーで確かめる。`refused` はこの版のままでは承認できない。
+ * それ以外は、サーバーが送る前に断った理由で、このカードからは送れない。
+ */
+export type ApprovalProblem = "cannot_check" | "refused" | CannotSendCode;
 
 export interface ApprovalView {
   /** 見せている版。サーバーの今の版とは限らない（`outdated`）。 */
-  readonly card: ApprovalCard;
+  readonly card: ApprovalCardDetail;
   /** このカードを最初に見つけたときの、最後の発言。カードはこの発言の後に置く。 */
   readonly afterMessageId: string | null;
   /** 承認も改訂もできる。承認者かどうかは見ない。 */
@@ -32,8 +35,8 @@ export interface ApprovalView {
 }
 
 interface Entry {
-  card: ApprovalCard;
-  latest: ApprovalCard;
+  card: ApprovalCardDetail;
+  latest: ApprovalCardDetail;
   readonly machine: ApprovalMachine;
   readonly afterMessageId: string | null;
   /** 結果を待っている承認の冪等キー。 */
@@ -46,15 +49,15 @@ interface Entry {
 /** 作られたばかりのカードの版。改訂と状態の変化のたびに増える。 */
 const FIRST_VERSION = 1;
 
-const viewOf = ({ card_id, card_version, snapshot_hash, state }: ApprovalCard): CardView => ({
+const viewOf = ({ card_id, card_version, snapshot_hash, state }: ApprovalCardDetail): CardView => ({
   card_id,
   card_version,
   snapshot_hash,
   state,
 });
-const isAwaiting = (card: ApprovalCard) => card.state === "awaiting_send_approval";
+const isAwaiting = (card: ApprovalCardDetail) => card.state === "awaiting_send_approval";
 /** 承認の対象と状態が同じか。送信を始めたときは、版を上げずに状態だけが変わる。 */
-const isSame = (a: ApprovalCard, b: ApprovalCard) =>
+const isSame = (a: ApprovalCardDetail, b: ApprovalCardDetail) =>
   a.card_version === b.card_version && a.snapshot_hash === b.snapshot_hash && a.state === b.state;
 
 export class ApprovalDesk {
@@ -92,7 +95,7 @@ export class ApprovalDesk {
    * 承認待ちのまま版が変わったカードは、見せている版を残して承認だけ止める。読んでいない本文に
    * 差し替わった直後のボタンを、前の本文のつもりで押させないため。
    */
-  sync(cards: readonly ApprovalCard[], lastMessageId: string | null): void {
+  sync(cards: readonly ApprovalCardDetail[], lastMessageId: string | null): void {
     const next = new Map<CardId, Entry>();
     for (const latest of cards) {
       const entry = this.#entries.get(latest.card_id) ?? this.#create(latest, lastMessageId);
@@ -112,6 +115,20 @@ export class ApprovalDesk {
   showLatest(cardId: CardId): void {
     const entry = this.#entries.get(cardId);
     if (entry !== undefined && !isSame(entry.card, entry.latest)) adopt(entry);
+  }
+
+  /** 操作の直後に取り直したカードを見せる。 */
+  replace(card: ApprovalCardDetail): void {
+    const entry = this.#entries.get(card.card_id);
+    if (entry === undefined) return;
+    entry.latest = card;
+    adopt(entry);
+  }
+
+  /** 結果不明を確定できるカード。確定できない状態のときと、操作する人が承認者でないときは null。 */
+  confirmable(cardId: CardId, operatorId: string): ApprovalCardDetail | null {
+    const card = this.#entries.get(cardId)?.card;
+    return card?.state === "outcome_unknown" && card.decider === operatorId ? card : null;
   }
 
   /** 承認ボタン。押せないときと、操作する人が承認者でないときは null。 */
@@ -151,11 +168,12 @@ export class ApprovalDesk {
     const { notice } = effect;
     if (notice.kind === "cannot_check_approval") entry.problem = "cannot_check";
     else if (notice.kind === "needs_reload" && isStaleReason(notice.reason.kind)) entry.stale = true;
+    else if (notice.kind === "needs_reload" && notice.reason.kind === "cannot_send") entry.problem = notice.reason.code;
     else entry.problem = "refused";
   }
 
   /** 改訂を始める。見せている版を返し、`finishRevise` までは承認も改訂も止める。 */
-  startRevise(cardId: CardId, operatorId: string): ApprovalCard | null {
+  startRevise(cardId: CardId, operatorId: string): ApprovalCardDetail | null {
     const entry = this.#actable(cardId, operatorId);
     if (entry === undefined) return null;
     entry.revising = true;
@@ -180,7 +198,7 @@ export class ApprovalDesk {
     return entry !== undefined && canAct(entry) && entry.card.decider === operatorId ? entry : undefined;
   }
 
-  #create(card: ApprovalCard, afterMessageId: string | null): Entry {
+  #create(card: ApprovalCardDetail, afterMessageId: string | null): Entry {
     const machine = new ApprovalMachine(viewOf(card), this.keys, this.clock);
     return {
       card,

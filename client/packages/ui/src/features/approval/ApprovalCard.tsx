@@ -1,9 +1,11 @@
 import { message, type Locale, type MessageKey } from "@pelway/i18n";
 import { Banner, Button, TextInput } from "@pelway/ui";
 import { useId, useState } from "octane";
+import { OutcomeForm, type ConfirmOutcome } from "./OutcomeForm";
 
 export interface ApprovalCardItem {
   id: string;
+  version: number;
   /** この発言の後に置く。発言が一覧に無ければ最後に置く。 */
   afterMessageId: string | null;
   recipient: string;
@@ -17,6 +19,14 @@ export interface ApprovalCardItem {
   status: "awaiting" | "sending" | "sent" | "unknown" | "other";
   /** 疑似送信で送信済みになった。 */
   simulated: boolean;
+  /** 今承認したときの送り方。サーバーが決める。 */
+  route: { kind: "simulated" } | { kind: "loopback" | "live"; from: string };
+  /** 前の送信が送られなかった理由の分類。この版より前の版の失敗は入れない。 */
+  notSentReason: string | null;
+  /** 前の送信の結果を、人が「未送信」と確定したところ。 */
+  confirmedNotSent: boolean;
+  /** 最後に外部へ送ろうとした操作の ID。 */
+  operationId: string | null;
   /** 見せている版を、承認することも直すこともできる。 */
   canAct: boolean;
   /** 承認の結果を待っている。 */
@@ -25,7 +35,7 @@ export interface ApprovalCardItem {
   outdated: boolean;
   hasLatest: boolean;
   needsReapproval: boolean;
-  problem: "cannot_check" | "refused" | null;
+  problem: "cannot_check" | "refused" | keyof typeof CANNOT_SEND | null;
 }
 
 export interface ApprovalActions {
@@ -33,6 +43,7 @@ export interface ApprovalActions {
   /** 直した本文がサーバーに保存されたら true。false なら書いた文を残す。 */
   onRevise: (id: string, body: string) => Promise<boolean>;
   onShowLatest: (id: string) => void;
+  onConfirmOutcome: ConfirmOutcome;
 }
 
 export interface ApprovalCardProps extends ApprovalActions {
@@ -48,34 +59,35 @@ const HEADINGS = {
   other: "approval-closed",
 } as const satisfies Record<Exclude<ApprovalCardItem["status"], "awaiting">, MessageKey>;
 
+/** サーバーが送る前に断った理由。どれも、このカードからは送れない。 */
+const CANNOT_SEND = {
+  not_human: "approval-cannot-not-human",
+  expired: "approval-cannot-expired",
+  recipient_not_an_address: "approval-cannot-address",
+  recipient_not_allowed: "approval-cannot-recipient",
+  sender_mismatch: "approval-cannot-sender",
+  mail_content_unsupported: "approval-cannot-content",
+} as const satisfies Record<string, MessageKey>;
+
 /** メールの承認カード。見せている宛先・件名・本文が、そのまま承認の対象になる。 */
-export function ApprovalCard({ locale, item, onApprove, onRevise, onShowLatest }: ApprovalCardProps) {
-  const { id, recipient, subject, body, decider, isDecider, status, canAct } = item;
+export function ApprovalCard(props: ApprovalCardProps) {
+  const { locale, item, onApprove, onRevise, onShowLatest, onConfirmOutcome } = props;
+  const { id, version, recipient, subject, body, decider, isDecider, status, canAct, route } = item;
   const headingId = useId();
   const editorId = useId();
-  /** 直している途中の本文。直していなければ null。 */
-  const [draft, setDraft] = useState<string | null>(null);
+  /** 直している途中の本文と、もとにした版。直していなければ null。 */
+  const [draft, setDraft] = useState<{ version: number; body: string; failed: boolean } | null>(null);
   const [saving, setSaving] = useState(false);
-  const [failed, setFailed] = useState(false);
   const isAwaiting = status === "awaiting";
-  const isEditing = draft !== null && isAwaiting && isDecider;
+  // 古い版をもとに書いた文は、版が変わったら捨てる。残すと、今の版への変更を気づかずに上書きできてしまう。
+  const isEditing = draft?.version === version && isAwaiting && isDecider;
 
   const save = async () => {
     if (draft === null) return;
     setSaving(true);
-    const saved = await onRevise(id, draft);
+    const saved = await onRevise(id, draft.body);
     setSaving(false);
-    setFailed(!saved);
-    if (saved) setDraft(null);
-  };
-  const stopEditing = () => {
-    setDraft(null);
-    setFailed(false);
-  };
-  // 書いていた文は古い版をもとにしている。残すと、最新の版への変更を気づかずに上書きできてしまう。
-  const showLatest = (cardId: string) => {
-    stopEditing();
-    onShowLatest(cardId);
+    setDraft(saved ? null : { ...draft, failed: true });
   };
 
   return (
@@ -98,27 +110,37 @@ export function ApprovalCard({ locale, item, onApprove, onRevise, onShowLatest }
         <div class="pw-approval-body">{body}</div>
       </div>
       {item.simulated ? <div class="pw-approval-label">{message(locale, "approval-simulated")}</div> : null}
-      <Notice locale={locale} item={item} onShowLatest={showLatest} />
+      {route.kind === "live" && !item.simulated ? (
+        <div class="pw-approval-boundary">
+          <strong>{message(locale, "boundary-selected-external")}</strong>
+          <div>{message(locale, "boundary-selected-external-desc")}</div>
+        </div>
+      ) : null}
+      {isAwaiting && (item.problem === null || item.problem === "cannot_check") ? (
+        <Route locale={locale} route={route} />
+      ) : null}
+      <Notice locale={locale} item={item} onShowLatest={onShowLatest} />
+      {status === "unknown" ? <OutcomeForm locale={locale} item={item} onConfirmOutcome={onConfirmOutcome} /> : null}
       {isEditing ? (
         <div class="pw-approval-editor">
           <TextInput
             id={editorId}
             label={message(locale, "approval-revise-label")}
-            value={draft}
-            onValueChange={setDraft}
+            value={draft.body}
+            onValueChange={(next) => setDraft({ ...draft, body: next })}
             multiline
             disabled={saving}
           />
-          {failed ? (
+          {draft.failed ? (
             <Banner tone="warning" toneLabel={message(locale, "tone-warning")}>
               {message(locale, "approval-revise-failed")}
             </Banner>
           ) : null}
           <div class="pw-approval-actions">
-            <Button disabled={!canAct || draft.trim() === "" || draft === body} onClick={() => void save()}>
+            <Button disabled={!canAct || draft.body.trim() === "" || draft.body === body} onClick={() => void save()}>
               {message(locale, "approval-revise-save")}
             </Button>
-            <Button variant="secondary" disabled={saving} onClick={stopEditing}>
+            <Button variant="secondary" disabled={saving} onClick={() => setDraft(null)}>
               {message(locale, "approval-revise-cancel")}
             </Button>
           </div>
@@ -129,7 +151,7 @@ export function ApprovalCard({ locale, item, onApprove, onRevise, onShowLatest }
           <Button disabled={!canAct} onClick={() => onApprove(id)}>
             {message(locale, "ext-send")}
           </Button>
-          <Button variant="secondary" disabled={!canAct} onClick={() => setDraft(body)}>
+          <Button variant="secondary" disabled={!canAct} onClick={() => setDraft({ version, body, failed: false })}>
             {message(locale, "ext-fix")}
           </Button>
           <span class="pw-approval-label">{message(locale, "ext-lock-note", { name: decider })}</span>
@@ -139,23 +161,37 @@ export function ApprovalCard({ locale, item, onApprove, onRevise, onShowLatest }
   );
 }
 
+/** 承認すると本当に送られるのかを、承認の前に知らせる。 */
+function Route({ locale, route }: Pick<ApprovalCardProps, "locale"> & Pick<ApprovalCardItem, "route">) {
+  if (route.kind === "simulated") return null;
+  if (route.kind === "loopback") {
+    return <Banner tone="info">{message(locale, "approval-route-loopback", { address: route.from })}</Banner>;
+  }
+  return (
+    <Banner tone="warning" toneLabel={message(locale, "tone-warning")}>
+      {message(locale, "approval-route-live", { address: route.from })}
+    </Banner>
+  );
+}
+
+/** 送られなかった理由の文。知らない分類は、記録された名前のまま出す。 */
+function notSentText(locale: Locale, reason: string): string {
+  if (reason === "connect_failed") return message(locale, "approval-reason-connect");
+  if (reason === "bounced") return message(locale, "approval-reason-bounced");
+  if (reason === "suppressed") return message(locale, "approval-reason-suppressed");
+  if (reason.startsWith("rejected_")) return message(locale, "approval-reason-rejected", { code: reason });
+  return reason;
+}
+
 /** 今の版の承認について、利用者が知るべきことを 1 つだけ出す。 */
 function Notice({ locale, item, onShowLatest }: Pick<ApprovalCardProps, "locale" | "item" | "onShowLatest">) {
   if (item.status !== "awaiting") return null;
   if (item.checking) return <Banner tone="info">{message(locale, "approval-checking")}</Banner>;
-  const key: MessageKey | null = item.outdated
-    ? "approval-outdated"
-    : item.problem === "cannot_check"
-      ? "approval-cannot-check"
-      : item.problem === "refused"
-        ? "approval-refused"
-        : item.needsReapproval
-          ? "approval-reapproval"
-          : null;
-  if (key === null) return null;
+  const text = noticeText(locale, item);
+  if (text === null) return null;
   return (
     <Banner tone="warning" toneLabel={message(locale, "tone-warning")}>
-      <div>{message(locale, key)}</div>
+      <div>{text}</div>
       {item.outdated && item.hasLatest ? (
         <Button variant="secondary" onClick={() => onShowLatest(item.id)}>
           {message(locale, "approval-show-latest")}
@@ -163,4 +199,19 @@ function Notice({ locale, item, onShowLatest }: Pick<ApprovalCardProps, "locale"
       ) : null}
     </Banner>
   );
+}
+
+function noticeText(locale: Locale, item: ApprovalCardItem): string | null {
+  const { outdated, problem, notSentReason, confirmedNotSent, needsReapproval } = item;
+  if (outdated) return message(locale, "approval-outdated");
+  if (problem === "cannot_check") return message(locale, "approval-cannot-check");
+  if (problem === "refused") return message(locale, "approval-refused");
+  if (problem !== null) {
+    return message(locale, "approval-cannot-send", { reason: message(locale, CANNOT_SEND[problem]) });
+  }
+  if (notSentReason !== null) {
+    return message(locale, "approval-not-sent", { reason: notSentText(locale, notSentReason) });
+  }
+  if (confirmedNotSent) return message(locale, "approval-confirmed-not-sent");
+  return needsReapproval ? message(locale, "approval-reapproval") : null;
 }
