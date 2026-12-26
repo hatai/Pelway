@@ -418,57 +418,6 @@ fn script_command_at(line: &str) -> Option<usize> {
     })
 }
 
-/// シェル風の引用符を外した語の一覧。変数展開やコマンド置換は行わず、
-/// 実行スクリプトらしい引数の並びを確認するためだけに使う。
-fn shell_like_words(input: &str) -> Vec<String> {
-    let mut words = Vec::new();
-    let mut current = String::new();
-    let mut quote: Option<char> = None;
-    let mut escaped = false;
-    let mut has_word = false;
-    for c in input.chars() {
-        if escaped {
-            current.push(c);
-            escaped = false;
-            has_word = true;
-            continue;
-        }
-        if c == '\\' && quote != Some('\'') {
-            escaped = true;
-            continue;
-        }
-        if let Some(open) = quote {
-            if c == open {
-                quote = None;
-            } else {
-                current.push(c);
-            }
-            has_word = true;
-            continue;
-        }
-        match c {
-            '\'' | '"' => {
-                quote = Some(c);
-                has_word = true;
-            }
-            _ if c.is_whitespace() => {
-                if has_word {
-                    words.push(std::mem::take(&mut current));
-                    has_word = false;
-                }
-            }
-            _ => {
-                current.push(c);
-                has_word = true;
-            }
-        }
-    }
-    if has_word {
-        words.push(current);
-    }
-    words
-}
-
 /// URL の scheme を書かない宛先らしい語（`internal-api/v1`、`example.com`、
 /// `localhost` など）。フラグや、日本語の説明に普通に出る語は含めない。
 fn looks_like_destination(word: &str) -> bool {
@@ -482,7 +431,9 @@ fn looks_like_destination(word: &str) -> bool {
 /// 短い `-H` / `-d` がオプションの値を伴う構文で使われ、その後ろに宛先らしい語
 /// があるか。値の 1 語を読み飛ばすため、説明文の「`-d` オプション」では宛先が残らない。
 fn has_short_script_flag_with_destination(args: &str) -> bool {
-    let words = shell_like_words(args);
+    let Some(words) = shlex::split(args) else {
+        return false;
+    };
     words.iter().enumerate().any(|(at, word)| {
         matches!(word.as_str(), "-H" | "-d")
             && words.iter().skip(at + 2).any(|w| looks_like_destination(w))
