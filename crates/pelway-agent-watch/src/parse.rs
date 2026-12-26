@@ -29,6 +29,21 @@ pub fn parse_utc_epoch(s: &str) -> Option<i64> {
     Some(days_from_civil(year, month, day) * 86_400 + hour * 3_600 + minute * 60 + second)
 }
 
+/// `parse_utc_epoch` のミリ秒版。ミリ秒より細かい桁は切り捨てる。
+pub fn parse_utc_epoch_ms(s: &str) -> Option<i64> {
+    let secs = parse_utc_epoch(s)?;
+    let Some((_, frac)) = s.strip_suffix('Z')?.split_once('.') else {
+        return Some(secs * 1000);
+    };
+    num(frac)?;
+    let millis = frac
+        .bytes()
+        .chain(std::iter::repeat(b'0'))
+        .take(3)
+        .fold(0, |ms, b| ms * 10 + i64::from(b - b'0'));
+    Some(secs * 1000 + millis)
+}
+
 fn num(s: &str) -> Option<i64> {
     if s.is_empty() || !s.bytes().all(|b| b.is_ascii_digit()) {
         return None;
@@ -111,6 +126,21 @@ pub fn extract_report(text: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn epoch_ms_keeps_the_fraction() {
+        let base = 1_798_266_600_000;
+        for (text, want) in [
+            ("2026-12-26T06:30:00Z", Some(base)),
+            ("2026-12-26T06:30:00.9Z", Some(base + 900)),
+            ("2026-12-26T06:30:00.093Z", Some(base + 93)),
+            ("2026-12-26T06:30:00.093999Z", Some(base + 93)),
+            ("2026-12-26T06:30:00.x9Z", None),
+            ("", None),
+        ] {
+            assert_eq!(parse_utc_epoch_ms(text), want, "{text}");
+        }
+    }
 
     #[test]
     fn epoch_with_millis() {

@@ -3,6 +3,8 @@
 
 use serde_json::{Map, Value};
 
+use crate::inbox::valid_thread_id;
+
 /// 合図として扱う記録の名前。T3 の内部の名前なので、T3 の更新で変わりうる。
 const SIGNAL_NAMES: [&str; 2] = [
     "orchestrationV2.EventSink.write",
@@ -38,17 +40,25 @@ pub struct Signal {
 }
 
 /// OTLP の JSON から合図を取り出す。形の崩れた記録は、それだけを飛ばす。
+/// 記録の入れ物の形が違えば、受信できていると数えないようにエラーを返す。
 pub fn extract_signals(body: &[u8]) -> Result<Vec<Signal>, serde_json::Error> {
     let root: Map<String, Value> = serde_json::from_slice(body)?;
-    Ok(items(root.get("resourceSpans"))
-        .flat_map(|resource| items(resource.get("scopeSpans")))
-        .flat_map(|scope| items(scope.get("spans")))
-        .filter_map(signal)
-        .collect())
+    let mut signals = Vec::new();
+    for resource in items(root.get("resourceSpans"))? {
+        for scope in items(resource.get("scopeSpans"))? {
+            signals.extend(items(scope.get("spans"))?.iter().filter_map(signal));
+        }
+    }
+    Ok(signals)
 }
 
-fn items(value: Option<&Value>) -> impl Iterator<Item = &Value> {
-    value.and_then(Value::as_array).into_iter().flatten()
+/// 無ければ空とみなし、配列でなければエラーにする。
+fn items(value: Option<&Value>) -> Result<&[Value], serde_json::Error> {
+    match value {
+        None => Ok(&[]),
+        Some(Value::Array(items)) => Ok(items),
+        Some(_) => Err(serde::de::Error::custom("expected an array")),
+    }
 }
 
 fn signal(span: &Value) -> Option<Signal> {
@@ -60,12 +70,15 @@ fn signal(span: &Value) -> Option<Signal> {
     let ended_ns = end
         .as_u64()
         .or_else(|| end.as_str().and_then(|s| s.parse().ok()))?;
-    let thread_id = items(span.get("attributes"))
+    let thread_id = span
+        .get("attributes")?
+        .as_array()?
+        .iter()
         .find(|a| a.get("key").and_then(Value::as_str) == Some(THREAD_ID_KEY))?
         .get("value")?
         .get("stringValue")?
         .as_str()
-        .filter(|id| !id.is_empty())?;
+        .filter(|id| valid_thread_id(id))?;
     Some(Signal {
         thread_id: thread_id.to_string(),
         ended_ms: i64::try_from(ended_ns / 1_000_000).ok()?,
@@ -122,6 +135,8 @@ mod tests {
             span("orchestrationV2.EventSink.writeOther", END, Some("a")),
             span(WRITE, END, None),
             span(WRITE, END, Some("")),
+            span(WRITE, END, Some("--help")),
+            span(WRITE, END, Some(&"a".repeat(1 << 20))),
         ]))
         .unwrap();
         assert!(got.is_empty());
@@ -160,6 +175,14 @@ mod tests {
         assert!(extract_signals(b"not json").is_err());
         assert!(extract_signals(b"").is_err());
         assert!(extract_signals(b"[]").is_err());
+        // 形が変わったのに受信できていると数えると、途切れに気付けない
+        for body in [
+            r#"{"resourceSpans":"x"}"#,
+            r#"{"resourceSpans":[{"scopeSpans":{}}]}"#,
+            r#"{"resourceSpans":[{"scopeSpans":[{"spans":1}]}]}"#,
+        ] {
+            assert!(extract_signals(body.as_bytes()).is_err(), "{body}");
+        }
     }
     #[test]
     fn mode_values() {
