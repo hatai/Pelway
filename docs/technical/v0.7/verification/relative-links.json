@@ -389,11 +389,19 @@
   },
   {
     "from": "body/11-integrations.md",
+    "to": "03-ai-bot-runtime.md#ch03-s08"
+  },
+  {
+    "from": "body/11-integrations.md",
     "to": "03-ai-bot-runtime.md#ch03-taint"
   },
   {
     "from": "body/11-integrations.md",
     "to": "10-domestic-only.md#ch10-s08"
+  },
+  {
+    "from": "body/11-integrations.md",
+    "to": "#ch11-s13"
   },
   {
     "from": "body/11-integrations.md",

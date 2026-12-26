@@ -37,47 +37,47 @@
     },
     {
       "heading": "## 業務状態と外部実行の対応（追加提案・要確認）",
-      "line": 94,
+      "line": 95,
       "anchor": "ch11-s07"
     },
     {
       "heading": "## 表示契約",
-      "line": 112,
+      "line": 113,
       "anchor": "ch11-s08"
     },
     {
       "heading": "## 外部agentの権限を過信しない",
-      "line": 126,
+      "line": 127,
       "anchor": "ch11-s09"
     },
     {
       "heading": "## 三つの往復例",
-      "line": 133,
+      "line": 134,
       "anchor": "ch11-s10"
     },
     {
       "heading": "## 今と後の範囲",
-      "line": 140,
+      "line": 141,
       "anchor": "ch11-s11"
     },
     {
       "heading": "## 入力一式・実行区画・資格情報の制約",
-      "line": 149,
+      "line": 150,
       "anchor": "ch11-s12"
     },
     {
       "heading": "## 取消後の限定確認",
-      "line": 160,
+      "line": 161,
       "anchor": "ch11-s13"
     },
     {
       "heading": "### 実送出の有効化と設定上の同意の区別",
-      "line": 168,
+      "line": 169,
       "anchor": "ch11-s14"
     },
     {
       "heading": "## 連携設定・個別承認・法的根拠の三層",
-      "line": 173,
+      "line": 174,
       "anchor": "ch11-s15"
     }
   ],
@@ -636,37 +636,37 @@
     },
     {
       "heading": "## 実行の起点ごとの道具と入力",
-      "line": 185,
+      "line": 188,
       "anchor": "ch03-run-origin"
     },
     {
       "heading": "## 監査とローカル推論",
-      "line": 206,
+      "line": 210,
       "anchor": "ch03-s08"
     },
     {
       "heading": "## 「作業を見る」の境界",
-      "line": 219,
+      "line": 223,
       "anchor": "ch03-s09"
     },
     {
       "heading": "## 理由/境界の共通翻訳キー案",
-      "line": 224,
+      "line": 228,
       "anchor": "ch03-s10"
     },
     {
       "heading": "## 論理操作・固定承認・試行の関係",
-      "line": 250,
+      "line": 254,
       "anchor": "ch03-s11"
     },
     {
       "heading": "### 承認版・提供元キーと復旧の追加条件",
-      "line": 261,
+      "line": 265,
       "anchor": "ch03-s12"
     },
     {
       "heading": "## 通信目的と根拠・開始資格・結果不明の追加契約",
-      "line": 272,
+      "line": 276,
       "anchor": "ch03-s13"
     }
   ],
