@@ -103,6 +103,29 @@ bun client/scripts/dev-drive.ts click --role button --name 投稿 --write
 - `type` は `input` と `textarea` の末尾に文字を足す。いま入っている文字は消さない。
 - ポートは開いている間、この PC のどのプログラムからも操作できる。そのため普段の `client:dev` でも、パッケージにした版でも、起動引数で指定されても開かない（`apps/desktop/src/main/debug-port.ts`）。
 
+## 起動時間・メモリ・CPU を測る
+
+変更の前と後で 1 回ずつ測り、結果の差を出す。測れるのは Linux だけで、窓を出せる環境が要る。1 回の測定はビルドを除いて約 1 分かかる。
+
+```bash
+mise run client:perf -- --out before.json   # 変更の前のコミットで
+mise run client:perf -- --out after.json    # 変更の後のコミットで
+bun client/scripts/perf.ts compare before.json after.json
+```
+
+`client:perf` はアプリをビルドし、専用のデモサーバーにつないで繰り返し起動する。出す値は、各回の中央値である（回数は `--runs` で変える）。開発サーバーは使わないので、`client:dev` の体感とは違う。
+
+| 項目       | 測り方                                                                                                      |
+| ---------- | ----------------------------------------------------------------------------------------------------------- |
+| 最初の描画 | Electron のプロセスを起動する直前から、画面に最初の文字か画像が描かれる（First Contentful Paint）まで       |
+| PSS・RSS   | 起動が落ち着いた後の、main とその子孫（zygote・GPU・utility・renderer）の `/proc/<pid>/smaps_rollup` の合計 |
+| CPU        | 何も操作しない間に、同じプロセス木が使った CPU 時間の割合。1 コアを使い切ると 100%                          |
+
+- ADR 0014 のメモリの目標とは PSS の合計で比べる。RSS は、プロセスどうしで共有する分を重ねて数えるので、合計が実際より大きく出る。
+- 測る間は、ビルドや試験など CPU を使うものを止め、窓を隠さない。最初の描画の記録が無い回があると、測定は失敗する。
+- 比べるのは同じ PC で測った結果どうしにする。OS・CPU・画面・待ち時間が違うと、`compare` が警告を出す。
+- 差が各回のばらつきより小さいときは、変わったと判断しない。各回の値は、保存した JSON の `runs` にある。
+
 ## デモサーバーへの接続
 
 `mise run client:dev` は、`pelway-demo-server` をビルドして起動し、待ち受けたアドレスを `PELWAY_SERVER_URL` で Electron に渡す。窓を閉じるか端末で Ctrl+C を押すと、サーバーも止まる。サーバーが起動できないときは Electron を起動しない。サーバーのポートは、指定が無ければサーバーの既定値を使う。既定値を使う `client:dev` がほかの worktree で動いているときだけ、空いているものを OS が選ぶ。
