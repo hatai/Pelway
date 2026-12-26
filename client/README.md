@@ -84,6 +84,24 @@ Electron のユーザーデータは、worktree の中の `client/apps/desktop/.
 
 `mise run client:stop` は、この worktree の記録にある PID のプロセスだけを止める。プロセスの名前では探さない。PID が別のプロセスに使い回されていれば、止めない。
 
+## 動いている開発版を外から読む・撮る・操作する
+
+`PELWAY_CLIENT_DEBUG=1` を付けて起動した開発版には、`scripts/dev-drive.ts` がデバッグポート（CDP）でつなぎ、窓の中を読み書きする。つなぐ先は、同じ worktree の `client:dev` で動いている開発版だけである。
+
+```bash
+PELWAY_CLIENT_DEBUG=1 mise run client:dev   # 別の端末で動かしておく
+
+bun client/scripts/dev-drive.ts text                  # 画面の文言を出す
+bun client/scripts/dev-drive.ts screenshot shot.png   # 窓の中を撮って保存する（同じ名前のファイルがあれば失敗する）
+bun client/scripts/dev-drive.ts type --role textbox --name メッセージ --text こんにちは --write
+bun client/scripts/dev-drive.ts click --role button --name 投稿 --write
+```
+
+- `click` と `type` はアプリの状態を変えるので、`--write` を付けないと何もせずに失敗する。
+- 要素は、支援技術に見える役割と名前で指す。合う要素が無いときは、同じ役割の要素の名前を並べて失敗する。
+- `type` は `input` と `textarea` の末尾に文字を足す。いま入っている文字は消さない。
+- ポートは開いている間、この PC のどのプログラムからも操作できる。そのため普段の `client:dev` でも、パッケージにした版でも、起動引数で指定されても開かない（`apps/desktop/src/main/debug-port.ts`）。
+
 ## デモサーバーへの接続
 
 `mise run client:dev` は、`pelway-demo-server` をビルドして起動し、待ち受けたアドレスを `PELWAY_SERVER_URL` で Electron に渡す。窓を閉じるか端末で Ctrl+C を押すと、サーバーも止まる。サーバーが起動できないときは Electron を起動しない。サーバーのポートは、指定が無ければサーバーの既定値を使う。既定値を使う `client:dev` がほかの worktree で動いているときだけ、空いているものを OS が選ぶ。

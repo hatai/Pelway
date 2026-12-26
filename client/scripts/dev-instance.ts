@@ -28,6 +28,11 @@ export function registryPath(env: Readonly<Record<string, string | undefined>>, 
   return join(state, "pelway/client-dev/instances-v1.sqlite");
 }
 
+/** 開発版のユーザーデータ。worktree の中に置くので、worktree を消せば一緒に消える。 */
+export function devUserDataDir(worktree: string): string {
+  return join(worktree, "client/apps/desktop/.dev-user-data");
+}
+
 export function openRegistry(file: string): Database {
   mkdirSync(dirname(file), { recursive: true });
   const registry = new Database(file);
