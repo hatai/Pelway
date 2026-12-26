@@ -28,7 +28,7 @@ lockfile = true
 rust = { version = "1.101.0", mr_boxington = true, components = ["rustfmt", "clippy", "llvm-tools", "rust-analyzer", "rust-src"] }
 mr-boxington = "v2.6.0"
 hk = "2.18.0"
-fnox = "v1.54.0"
+fnox = "v1.55.0"
 pitchfork = "2.41.0"
 # スペルチェッカ（typos）。git hook（hk.pkl の Builtins.typos ステップ）と
 # hk check --all（verify タスク・CI）で実行する。担当が公式リリースを確認の上でピン。
