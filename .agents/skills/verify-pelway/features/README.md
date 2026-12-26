@@ -13,7 +13,7 @@ Pelway の振る舞いレベルの feature map。領域ごとに 1 ファイル�
 
 ## 前提条件
 
-- 駆動の前提（Linux・道具・秘密の無い環境・証拠の置き場）は verify-pelway の SKILL.md と `references/command-surface.md` に従う。ここには繰り返さない。
+- 駆動の前提（Linux・道具・秘密の無い環境・証拠の置き場）は `references/verify-run.md` と `references/command-surface.md` に従う。ここには繰り返さない。
 - デモの固定条件: 決定者は `demo-serve` が `m-yamamoto` に固定している。LLM は verify-run では台本モード（実 LLM には接続しない）。保存はメモリだけで、プロセスを止めると投稿・タスク・カードは消える。
 - map を保守するときの基点は、作業を始める時点の main のコードである（同じ PR で振る舞いと map を更新するときの扱いは「規約」を参照）。実装前の機能・統合前の crate を「動く」と書かない。
 
@@ -56,4 +56,4 @@ feature map の棚卸しは、親 spec（Issue #1110）が §8 と呼ぶ週次�
 | ハルへのメンションから A/B 案 | `mention-proposal.md` | `decision`（段 2・4・5） | 動く（LLM は台本モード） |
 | 判断待ちと決定 | `decision.md` | `decision`（段 4・6〜9） | 動く |
 | 決定後のメール下書き | `mail-draft.md` | `mail-draft`（段 10） | 動く（承認カードとして読み直せる。LLM は台本モード） |
-| クライアント画面からの操作 | `client-ui.md` | なし（Electron 開発版の起動確認は手動。run の合否に入れない） | 失敗（依存機能が未完成） |
+| クライアント画面からの操作 | `client-ui.md` | なし（会話の部分は `mise run client:e2e`。run の合否に入れない） | 失敗（依存機能が未完成） |

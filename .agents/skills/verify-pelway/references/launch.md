@@ -1,6 +1,6 @@
 # 起動と環境チェック
 
-skill `verify-pelway` の 1 章・2 章で、run を始める前、起動か環境チェックで止まったとき、二重起動の拒否を確かめるときに読む。「N 章」「前提 N」「守ること」は `SKILL.md` の節を指す。各章の「失敗」の条件の正本は `SKILL.md` である。
+skill `verify-pelway` の 1 章・2 章で、run を始める前、起動か環境チェックで止まったとき、二重起動の拒否を確かめるときに読む。「N 章」「前提 N」「守ること」は `references/verify-run.md` の節を指す。各章の「失敗」の条件の正本は `references/verify-run.md` である。
 
 ## 1. 起動
 

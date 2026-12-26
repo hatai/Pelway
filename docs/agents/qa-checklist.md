@@ -19,7 +19,7 @@ gh pr view <M> --json headRefOid --jq .headRefOid
 ## 確認項目
 
 1. 必須チェックの結果を `gh pr checks <M>` で見る。落ちているチェックがあれば、先にそれを直す。
-2. PR が閉じる Issue の「受け入れ条件」を 1 つずつ確かめる。振る舞いの条件は、実際に動かして見る。動かし方は、デモの流れなら skill `verify-pelway`、それ以外は PR 本文の「確認方法/検証」の手順に従う。手順が書かれていなければ、作成者に聞く。`closingIssuesReferences` には他リポジトリの Issue も入るので、番号だけで `hatai/Pelway` の Issue と読み替えない。
+2. PR が閉じる Issue の「受け入れ条件」を 1 つずつ確かめる。振る舞いの条件は、実際に動かして見る。動かし方は、PR 本文の「確認方法/検証」の手順と、skill `verify-pelway` の「1. 確かめることを決める」の表に従う。手順が書かれていなければ、作成者に聞く。`closingIssuesReferences` には他リポジトリの Issue も入るので、番号だけで `hatai/Pelway` の Issue と読み替えない。
 3. テストの削除や無効化のような、確かめ方を弱める変更が差分にあれば、PR 本文に理由があるかを見る。何を弱める変更と数えるかは、skill `review-pr` の `references/checks.md` の「確かめ方を弱める変更」にある。
 
 確かめられなかった項目は、通ったことにせず、確かめられなかった理由と一緒に書く。
