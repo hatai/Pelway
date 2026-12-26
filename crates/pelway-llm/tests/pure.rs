@@ -2,8 +2,6 @@
 //! 公開 API と純粋ロジック（設定・トークン・エラー分類・スキーマ検証）を確かめる。
 //! rig-core を使った接続の結合試験は tests/gateway.rs（後続の差分）が担う。
 
-use std::sync::Mutex;
-
 use pelway_llm::config::{ProviderConfig, ResponseFormatCapability};
 use pelway_llm::token::{FnoxEnvTokenSource, SecretToken, TokenSource};
 use pelway_llm::{LlmError, SecretToken as ReexportedSecretToken};
@@ -52,27 +50,48 @@ fn secret_token_never_appears_in_debug() {
     let _: ReexportedSecretToken = ReexportedSecretToken::new("x");
 }
 
+/// 子プロセスで動かす場面の名前を渡す環境変数。
+const CHILD_CASE: &str = "PELWAY_TEST_FNOX_ENV_CASE";
+
+/// このテストバイナリの `name` だけを、`PELWAY_LLM_API_KEY` を `token` にした子プロセスで動かす。
+/// 環境変数の変更はプロセス全体に効き、並行するほかのスレッドの読み取りとぶつかるため、
+/// このプロセスの環境は変えない。
+fn run_in_child(name: &str, case: &str, token: Option<&str>) {
+    let mut child = std::process::Command::new(std::env::current_exe().expect("exe"));
+    child
+        .args(["--exact", name, "--nocapture"])
+        .env(CHILD_CASE, case)
+        .env_remove("PELWAY_LLM_API_KEY");
+    if let Some(token) = token {
+        child.env("PELWAY_LLM_API_KEY", token);
+    }
+    let output = child.output().expect("子を起動できる");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    // 名前が合わず 1 件も動かなかったときも、子は成功で終わる。
+    assert!(
+        output.status.success() && stdout.contains("1 passed"),
+        "{case}: {}\n{stdout}\n{}",
+        output.status,
+        String::from_utf8_lossy(&output.stderr)
+    );
+}
+
 /// fnox の環境変数（PELWAY_LLM_API_KEY）からトークンを取る。
-/// 環境変数はプロセス全体に効くため、変更は排他する。
+/// 未設定と設定済みの場面を、それぞれ子プロセスで確かめる。
 #[test]
 fn fnox_env_token_source_reads_pelway_llm_api_key() {
-    static ENV_LOCK: Mutex<()> = Mutex::new(());
-    let _guard = ENV_LOCK.lock().unwrap();
-
     let source = FnoxEnvTokenSource::new();
     assert_eq!(source.var, "PELWAY_LLM_API_KEY");
-    // 未設定なら未送信として失敗する。
-    // SAFETY: cargo-nextest（`mise run test`）はテストごとに別のプロセスを立てるので、
-    // このプロセスに、環境変数を並行して読み書きするほかのテストは無い
-    unsafe { std::env::remove_var("PELWAY_LLM_API_KEY") };
-    assert!(matches!(source.token(), Err(LlmError::NotSent(_))));
-
-    // SAFETY: 上の remove_var と同じ（環境変数を並行して読み書きするスレッドが無い）
-    unsafe { std::env::set_var("PELWAY_LLM_API_KEY", "env-token-value") };
-    let token = source.token().unwrap();
-    assert_eq!(token.expose(), "env-token-value");
-    // SAFETY: 上の remove_var と同じ（環境変数を並行して読み書きするスレッドが無い）
-    unsafe { std::env::remove_var("PELWAY_LLM_API_KEY") };
+    match std::env::var(CHILD_CASE).as_deref() {
+        // 未設定なら未送信として失敗する。
+        Ok("unset") => assert!(matches!(source.token(), Err(LlmError::NotSent(_)))),
+        Ok("set") => assert_eq!(source.token().unwrap().expose(), "env-token-value"),
+        _ => {
+            let name = "fnox_env_token_source_reads_pelway_llm_api_key";
+            run_in_child(name, "unset", None);
+            run_in_child(name, "set", Some("env-token-value"));
+        }
+    }
 }
 
 /// エラーの分類: 拒否（ProviderResponse）はステータスと本文を保つ。

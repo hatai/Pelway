@@ -290,6 +290,8 @@ Semgrep（規則は `check_id` の最後の部分）:
 | `args` | `crates/pelway-contract/src/bin/export-contract-types.rs` | `argv[0]` は `skip(1)` で捨てている。受け取るのは開発者が指定する型の書き出し先だけ |
 | `current-exe` | `crates/pelway-client-ui/tests/no_body_persist.rs` | テストが自分自身を子プロセスとして起動し直すためだけに使う。パスを信頼の判断に使わない |
 | `current-exe` | `crates/pelway-http/src/trace.rs` | テストが自分自身を子プロセスとして起動し直すためだけに使う。パスを信頼の判断に使わない |
+| `current-exe` | `crates/pelway-llm/tests/gateway.rs` | テストが自分自身を子プロセスとして起動し直すためだけに使う。パスを信頼の判断に使わない |
+| `current-exe` | `crates/pelway-llm/tests/pure.rs` | テストが自分自身を子プロセスとして起動し直すためだけに使う。パスを信頼の判断に使わない |
 | `temp-dir` | `crates/dev-client-probe/tests/typegen.rs` | テストだけ。置くのは生成した TypeScript の型で、秘密を含まない |
 | `temp-dir` | `crates/pelway-agent-watch/src/io.rs` | テスト（`#[cfg(test)]`）だけ。置くのは合成したファイルと偽の `/proc` で、秘密を含まない |
 | `temp-dir` | `crates/pelway-agent-watch/tests/once.rs` | テストだけ。置くのは偽のコマンドと合成した状態で、秘密を含まない |
@@ -305,8 +307,6 @@ Semgrep（規則は `check_id` の最後の部分）:
 | `unquoted-variable-expansion-in-command` | `scripts/tests/script-test.test.sh` | テスト内の固定の文字列を、オプションと値の複数の引数に分けて渡すため、引用符を付けない |
 | `unsafe-usage` | `crates/dev-client-probe/src/bin/perf.rs` | プロセスの CPU 時間を読む `clock_gettime` に、標準ライブラリの代わりが無い。安全である理由は `// SAFETY:` コメント |
 | `unsafe-usage` | `crates/pelway-agent-watch/src/io.rs` | `openat`（開いたディレクトリの fd を起点に開く）と、それが返す fd の `from_raw_fd`、`geteuid` に、標準ライブラリの安定した代わりが無い。安全である理由は `// SAFETY:` コメント |
-| `unsafe-usage` | `crates/pelway-llm/tests/gateway.rs` | 環境変数からトークンを読む実装を確かめるテストで、`set_var`・`remove_var` は edition 2024 で `unsafe`。安全である理由は `// SAFETY:` コメント |
-| `unsafe-usage` | `crates/pelway-llm/tests/pure.rs` | 環境変数からトークンを読む実装を確かめるテストで、`set_var`・`remove_var` は edition 2024 で `unsafe`。安全である理由は `// SAFETY:` コメント |
 
 OSV-Scanner の unmaintained（依存の経路は `deny.toml` の `ignore`）:
 
