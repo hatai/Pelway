@@ -281,3 +281,12 @@ Slint 版の `live.rs` と変えたところ:
 - 4xx で断られた投稿は切断と扱わない。Slint 版は「つながっていません」にしていたが、サーバーは応えているため。
 
 確かめ方は `client/packages/core/src/live.test.ts`。
+
+## PR-2c（画面結線）
+
+分割計画の PR-2c の受け入れ条件（c-1〜c-8）は `client/apps/desktop/src/renderer/App.test.tsx` で確かめる。
+
+- 失敗した投稿と同じ本文・宛先・名義で押し直したときは、同じ `client_msg_id` で送る。表示ユーザーを替えたあとは、新しい名義の別の投稿になる。
+- 土台の確認用だった `FoundationGreeting`・`Greeting` は、チャンネルの画面に替わったので消した。
+- 画面は素のまま（`packages/ui` の `components.css` も読み込んでいない）。見た目は #820 で作る。
+- 実サーバーでの確認は、Xvfb 上の Electron（本番ビルド）を Playwright で動かし、`pelway-demo-server` につないで行った。起動時の表示、投稿、表示ユーザーの切り替え、別のクライアントからの投稿の反映、サーバー停止での「つながっていません」、再起動での復帰が通った。

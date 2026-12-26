@@ -23,6 +23,7 @@
         "@octanejs/electron": "catalog:",
         "@pelway/contracts": "workspace:*",
         "@pelway/core": "workspace:*",
+        "@pelway/i18n": "workspace:*",
         "@pelway/tokens": "workspace:*",
         "@pelway/ui": "workspace:*",
         "octane": "catalog:",
