@@ -6,6 +6,7 @@ pub mod inbox;
 pub mod outbox;
 pub mod parse;
 pub mod payload;
+pub mod signal;
 pub mod t3;
 pub mod watch;
 
