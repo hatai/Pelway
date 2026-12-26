@@ -12,7 +12,6 @@
   "ignoreBinaries": ["flock"],
   "ignoreIssues": {
     // 除外の理由: Rust の契約型（pelway-contract）の写しで、画面がまだ使わない型もそろえて出す（scripts/tests/contract-typegen.test.sh が確かめる）。
-    // 除外はファイル単位なので、index.ts が出す手書きの型（ipc.ts・wire.ts）の未使用も見つからない。
     "packages/contracts/src/{index,generated/*}.ts": ["types"],
   },
   "workspaces": {
