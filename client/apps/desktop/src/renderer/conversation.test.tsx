@@ -134,6 +134,41 @@ test("候補は入力で絞り込み、クリックでも入る。参加者に�
   await waitFor(() => expect(input().value).toBe("@ハル "));
 });
 
+test("入れ終えた名前をもう一度確定すると、本文を変えずに名前の後ろへカーソルを動かし、候補を閉じる", async () => {
+  open();
+  write("@佐藤 お願い");
+  input().setSelectionRange(3, 3);
+  fireEvent.click(input());
+  expect(names()).toEqual(["佐藤"]);
+  press("Enter");
+  expect(input().selectionStart).toBe(4);
+  fireEvent.keyUp(input(), { key: "Enter" });
+  await waitFor(() => expect(options()).toEqual([]));
+  write("@佐藤 お願いし");
+  await waitFor(() => expect(input().selectionStart).toBe(8));
+});
+
+test("変換中に候補を押して compositionend が届かなくても、次の Enter で送る", async () => {
+  open();
+  write("@");
+  fireEvent.compositionStart(input());
+  fireEvent.click(options()[1] as HTMLElement);
+  await waitFor(() => expect(input().value).toBe("@佐藤 "));
+  press("Enter");
+  expect(onPost.mock.calls).toEqual([["@佐藤 "]]);
+});
+
+test("Esc で候補を閉じて送った後も、次の発言の先頭の @ で候補を出す", async () => {
+  open();
+  write("@");
+  press("Escape");
+  write("@佐藤さん");
+  press("Enter");
+  await waitFor(() => expect(input().value).toBe(""));
+  write("@");
+  expect(names()).toHaveLength(3);
+});
+
 test("Esc は入力を残して候補だけを閉じ、同じ @ では出し直さない。次の @ ではまた出す", () => {
   open();
   write("@");

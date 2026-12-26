@@ -74,8 +74,15 @@ export function Composer({ locale, channelName, members, decideKey, onPost }: Co
     const input = inputRef.current;
     if (input === null || token === null) return;
     const next = insertMention(input.value, input.selectionStart, token, member, members);
-    nextCaret.current = next.caret;
-    setDraft(next.text);
+    // 変換中に候補を押すと、本文の置き換えで変換が終わり、compositionend が届かないことがある。
+    isComposing.current = false;
+    if (next.text === draft) {
+      // 入れ終えた名前をもう一度確定したとき。本文が変わらず描画の後の処理が走らないので、ここで動かす。
+      input.setSelectionRange(next.caret, next.caret);
+    } else {
+      nextCaret.current = next.caret;
+      setDraft(next.text);
+    }
     setToken(null);
     input.focus();
   };
@@ -91,6 +98,7 @@ export function Composer({ locale, channelName, members, decideKey, onPost }: Co
     if (!saved) return;
     setDraft("");
     setToken(null);
+    dismissedStart.current = null;
   };
 
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
