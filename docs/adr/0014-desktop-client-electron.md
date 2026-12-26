@@ -48,7 +48,7 @@ Octane（[octanejs/octane](https://github.com/octanejs/octane)。MIT。React の
 - アクセシビリティ：ダイアログのフォーカスの閉じ込めと戻し、メニューと一覧の矢印キー操作、`aria-*` の付け方。部品ごとに NVDA・VoiceOver・Orca での確認が要る。
 - IME：入力欄とメンション候補で、変換中の Enter・Esc を扱う（QA-APR-01・QA-MEN-01。今は `pelway-client-core` の `on_key`）。`compositionstart`／`compositionend` と `isComposing` の扱いを、3 つの OS の差を含めて試す。
 - 仮想スクロール：会話の一覧は行ごとに高さが違う。可変高の仮想リスト（高さの測り直し、下端への追従、上への読み足し）を自前で作るか、Octane の移植版（`@octanejs/tanstack-virtual` など）を使うかは、D3 で決める。D1 は件数が少ないので、仮想スクロールを入れず素の一覧にする（#820）。
-- 発言の書式の表示：Markdown の変換、対応する書式、リンクの検査、使う部品は [ADR 0019](0019-chat-markdown-rendering.md) で決めた。
+- 発言の書式の表示：Markdown の変換、対応する書式、リンクの検査、使う部品は [ADR 0020](0020-chat-markdown-rendering.md) で決めた。
 - テーマとトークン：4 つのテーマとデザイントークン（`docs/design-system/tokens/pelway.tokens.json`）を CSS 変数に落とす仕組み。
 
 ## ディレクトリ構成

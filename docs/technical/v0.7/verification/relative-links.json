@@ -297,7 +297,7 @@
   },
   {
     "from": "body/08-decisions-open.md",
-    "to": "../../../adr/0019-chat-markdown-rendering.md"
+    "to": "../../../adr/0020-chat-markdown-rendering.md"
   },
   {
     "from": "body/08-decisions-open.md",
