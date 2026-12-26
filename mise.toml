@@ -27,7 +27,7 @@ lockfile = true
 # 1.99.1 は rig-core 0.46 の MSRV（1.97.1）を満たす版（ADR 0008、#95）。
 rust = { version = "1.101.0", mr_boxington = true, components = ["rustfmt", "clippy", "llvm-tools", "rust-analyzer", "rust-src"] }
 mr-boxington = "v2.5.1"
-hk = "2.18.0"
+hk = "2.19.0"
 fnox = "v1.54.0"
 pitchfork = "2.41.0"
 # スペルチェッカ（typos）。git hook（hk.pkl の Builtins.typos ステップ）と
