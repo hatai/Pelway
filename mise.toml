@@ -427,6 +427,16 @@ description = "この worktree の client:dev を、記録した PID で止め�
 dir = "{{config_root}}/client"
 run = "bun scripts/dev-stop.ts"
 
+[tasks."client:perf"]
+description = "ビルドしたアプリの起動時間・メモリ・CPU を測り、結果を JSON に保存する（Linux だけ）"
+depends = ["client:bootstrap"]
+dir = "{{config_root}}/client"
+run = [
+  "node apps/desktop/node_modules/electron/install.js",
+  "cd apps/desktop && bun run build",
+  "bun scripts/perf.ts measure",
+]
+
 # TypeScript の未導入の厳格化オプションのエラー件数を、type-ratchet-baseline.json 以下に縛る。
 [tasks."client:type-ratchet"]
 description = "client/ の TypeScript 厳格化オプションの型エラーラチェット"

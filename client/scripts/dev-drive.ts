@@ -216,17 +216,22 @@ async function perform(send: Send, command: Command): Promise<string> {
   }
 }
 
-/** コマンドを 1 つ実行し、端末に出す文字列を返す。 */
-export async function drive(args: string[], userDataDir: string): Promise<string> {
-  const command = parseCommand(args);
+/** デバッグポートを開いているアプリの窓につなぎ、work が終わったら切る。 */
+export async function withAppWindow<T>(userDataDir: string, work: (send: Send) => Promise<T>): Promise<T> {
   const app = await connect(browserEndpoint(userDataDir));
   try {
     const targetId = await appWindow(app.send);
     const { sessionId } = await app.send<{ sessionId: string }>("Target.attachToTarget", { targetId, flatten: true });
-    return await perform(app.attach(sessionId), command);
+    return await work(app.attach(sessionId));
   } finally {
     app.close();
   }
+}
+
+/** コマンドを 1 つ実行し、端末に出す文字列を返す。 */
+export async function drive(args: string[], userDataDir: string): Promise<string> {
+  const command = parseCommand(args);
+  return withAppWindow(userDataDir, (send) => perform(send, command));
 }
 
 if (import.meta.main) {
