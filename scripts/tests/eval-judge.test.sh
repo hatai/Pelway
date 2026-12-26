@@ -46,6 +46,8 @@ case "${FAKE:-ok}" in
   broken) ((target)) && { echo "not json"; exit 0; } ;;
   badtype) ((target)) && pass='"true"' ;;
   error) ((target)) && error=true ;;
+  badusage) ((target)) && { echo '{"is_error":true,"usage":"broken","modelUsage":["x"],"total_cost_usd":"0.01"}'; exit 1; } ;;
+  badtokens) ((target)) && { echo '{"is_error":true,"usage":{"input_tokens":"many"},"modelUsage":1}'; exit 1; } ;;
   flaky) if ((target)) && [[ ! -e "$FAKE_DIR/flaked" ]]; then touch "$FAKE_DIR/flaked"; echo "not json"; exit 0; fi ;;
 esac
 printf '{"is_error":%s,%s"usage":{"input_tokens":10,"cache_creation_input_tokens":5,"cache_read_input_tokens":0,"output_tokens":3},"modelUsage":{"fake-model":{}},"structured_output":{"pass":%s,"reason":"理由"}}\n' "$error" "$cost" "$pass"
@@ -89,10 +91,11 @@ run miscalibrated miscalibrated 2 2 "$WORK/good.log"
 has miscalibrated "判定: 判定できない"
 has miscalibrated "費用: 0.0200 USD"
 
-for mode in broken badtype error; do
+for mode in broken badtype error badusage badtokens; do
   run "$mode" "$mode" 2 4 "$WORK/good.log"
   has "$mode" "判定: 判定できない"
   hasnt "$mode" "判定: 合格"
+  has "$mode" "判定の費用"
 done
 
 run flaky flaky 0 4 "$WORK/good.log"

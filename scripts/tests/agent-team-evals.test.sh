@@ -64,6 +64,15 @@ for dir in "${cases[@]}"; do
       bash "$dir/tests/verify.sh" "$ex" >/dev/null 2>&1 \
         || fail "$name: 参照例 $(basename "$ex") に判定の材料が揃っていない"
     done
+    # 読めないログは Bot の不合格（1）ではなく、実行の失敗（2）にする。root は権限を無視して読める
+    if ((EUID != 0)); then
+      unreadable="$(mktemp)"
+      chmod 000 "$unreadable"
+      bash "$dir/tests/verify.sh" "$unreadable" >/dev/null 2>&1
+      rc=$?
+      rm -f "$unreadable"
+      ((rc == 2)) || fail "$name: 読めないログで verify.sh の終了コードが $rc（期待 2）"
+    fi
   fi
 
   # 検証スクリプトをフィクスチャで実行する
