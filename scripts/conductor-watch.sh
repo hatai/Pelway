@@ -151,7 +151,7 @@ while true; do
   # （python 側で取得失敗と扱い、前回の処理済み ID を保つ）。
   gh api "/repos/hatai/Pelway/issues/events?per_page=100" > "$D/label-events.json" 2>/dev/null || rm -f "$D/label-events.json"
   python3 -I - "$D" "$P" "$IL" "$PL" "$C" "$trc" "$T3_BIN" <<'PY'
-import json, sys, time, os, re, secrets, stat, subprocess, tomllib
+import json, math, sys, time, os, re, secrets, stat, subprocess, tomllib
 from datetime import datetime, timedelta
 d = sys.argv[1]; sp = os.path.join(d, "state.json")
 # スレッド名の形式（skill command-team の「スレッド名」）。指揮役が作ったスレッドだけを見る。
@@ -171,6 +171,7 @@ cur = {"threads": {}, "prs": {}, "since": {} if prev is None else prev.get("sinc
        "shared_notified": {} if prev is None else prev.get("shared_notified", {}),
        "heartbeat_at": 0 if prev is None else prev.get("heartbeat_at", 0),
        "thread_list": None if prev is None else prev.get("thread_list"),
+       "disk_low": None if prev is None else prev.get("disk_low"),
        "pending_sends": None if prev is None else prev.get("pending_sends"),
        "ps_write_skipped": None if prev is None else prev.get("ps_write_skipped"),
        "slots": None if prev is None else prev.get("slots")}
@@ -252,15 +253,16 @@ def deadline_ts(s):  # ISO 8601 を epoch に読む。読めない値（無い�
         return datetime.fromisoformat(str(s).replace("Z", "+00:00")).timestamp()
     except Exception:
         return None
-def env_secs(name, default):  # 間隔の環境変数。数値でなければ設定名を警告して既定値に倒す（見張りを止めない）
+def env_secs(name, default, unit="s"):  # 間隔やしきい値の環境変数。有限の数値でなければ設定名を警告して既定値に倒す（見張りを止めない）
     v = os.environ.get(name)
     if not v:
         return float(default)
     try:
-        return float(v)
-    except ValueError:
-        print(f"WATCHER bad-config {name}={v} default={int(default)}s", flush=True)
-        return float(default)
+        n = float(v)
+        if math.isfinite(n): return n
+    except ValueError: pass
+    print(f"WATCHER bad-config {name}={v} default={int(default)}{unit}", flush=True)
+    return float(default)
 def safe_to(v):  # watch.log の 1 行に収めるため、宛先はスレッド ID の形に限る（conductor-rebuild の valid_id が受け付ける文字種と長さと同じ。先頭ハイフンの拒否は対象外）
     s = str(v or "")
     return s if re.fullmatch(r"[A-Za-z0-9:_.%-]{1,256}", s) else "invalid"
@@ -386,6 +388,29 @@ else:
         tl["notified_at"] = now
         print(f"WATCHER thread-list-still-failing since={stamp(tl['fail_since'])} for={int(now - tl['fail_since'])}s reason={thread_err}", flush=True)
 cur["thread_list"] = tl
+# ディスクの空き容量（Issue #861）。状態は足りている（disk_low が None）か下回っているかの 2 つで、変わり目に
+# だけ行を出す。空き容量を取得できない巡回は、行を出さず状態も変えない。
+# しきい値の正本は runbook の「9. 片付け」。PELWAY_WATCH_DISK_LOW_GB で差し替えられる。
+DISK_LOW_GB = env_secs("PELWAY_WATCH_DISK_LOW_GB", 100, "GB")
+GIB = 1024 ** 3  # df -h の G と同じ単位
+def disk_avail():  # worktree の置き場があるファイルシステムの空き容量（バイト）。取得できなければ None
+    try:
+        r = subprocess.run(["df", "-B1", "--output=avail", os.path.expanduser("~/.t3/worktrees/Pelway")],
+                           stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, timeout=10)
+        return int(r.stdout.split()[-1]) if r.returncode == 0 else None
+    except Exception: return None
+avail = disk_avail()
+if avail is not None:
+    dl = cur["disk_low"]
+    avail_gb = -(-avail // GIB)  # df -h と同じ切り上げ
+    if avail <= DISK_LOW_GB * GIB:
+        if dl is None:
+            dl = {"low_since": now}
+            print(f"DISK low since={stamp(now)} avail_gb={avail_gb}", flush=True)
+    elif dl is not None:
+        print(f"DISK recovered since={stamp(dl['low_since'])} avail_gb={avail_gb}", flush=True)
+        dl = None
+    cur["disk_low"] = dl
 for t in threads:
     tid, s = t["threadId"], t.get("status")
     cur["threads"][tid] = s

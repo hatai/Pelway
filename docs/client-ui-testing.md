@@ -4,7 +4,7 @@
 
 ## 1. 検査の入口と範囲
 
-- 入口は `mise run client:verify`。依存で `client:type-ratchet` が先に回り、`client:type-ratchet` は `client:bootstrap`（`bun install --frozen-lockfile`）に依存する。`client:verify` 本体の実行内容は `bun fmt --check`、`node scripts/canary-bun.ts lint`、`bun scripts/i18n-check.ts`、`bun scripts/ui-text-check.ts`、`node node_modules/knip/bin/knip.js`、`bun check`、`bun test --reporter=junit --reporter-outfile junit.xml --retry=0`（`mise.toml` の `client:verify`）。`mise run verify` からも同じ検査が回る。
+- 入口は `mise run client:verify`。依存で `client:type-ratchet` が先に回り、`client:type-ratchet` は `client:bootstrap`（`bun install --frozen-lockfile`）に依存する。`client:verify` 本体の実行内容は `bun fmt --check`、`node scripts/canary-bun.ts lint`、`bun scripts/i18n-check.ts`、`bun scripts/ui-text-check.ts`、`bun scripts/ui-foundation-check.ts`、`node node_modules/knip/bin/knip.js`、`bun check`、`bun test --reporter=junit --reporter-outfile junit.xml --retry=0`（`mise.toml` の `client:verify`）。`mise run verify` からも同じ検査が回る。
 - `bun test` は `client/bunfig.toml` の `[test].preload` で `client/test/` の前処理を先に読む。個別のテストファイルで同じ初期化を繰り返さない。
 - 前処理の `client/test/hermetic.ts` が、試験を開発者の環境変数とホームから切り離す。消す変数の名前の決まりと理由はこのファイルだけに書く。試験に要る環境変数は、開発者の環境に頼らず試験の中で設定する。Worker には前処理が効かないので、Worker を使う試験は `env` を明示する。
 - `client:verify` と `bun test` は Electron の実行ファイルを起動しない。ローカルの Pelway サーバーにも接続しない。起動の確認は `mise run client:dev` を人が動かす手順、端から端までの Electron E2E は 5 節の `mise run client:e2e` で扱う。

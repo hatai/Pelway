@@ -3,6 +3,7 @@ name: tests
 paths:
   - /crates/*/tests/**
   - /crates/dev-llm-eval/data/**
+  - /crates/dev-llm-transcript/transcripts/**
   - /client/**/*.test.ts
   - /client/**/*.test.tsx
   - /client/test/**

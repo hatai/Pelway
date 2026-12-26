@@ -459,10 +459,10 @@ dir = "{{config_root}}/client"
 usage = 'arg "<option>" help="追加する TypeScript compiler option"'
 run = 'node scripts/type-ratchet.ts --add="${usage_option?}"'
 
-# 整形・lint・文言検査・未使用コードの検査・型検査・試験。verify-static（CI の static ジョブ）から回す。
+# 整形・lint・文言検査・UI の基盤の検査・未使用コードの検査・型検査・試験。verify-static（CI の static ジョブ）から回す。
 # 試験は electron を起動しないので、Electron の本体は取ってこない。
 [tasks."client:verify"]
-description = "client/ の整形・lint（bun lint）・型検査・文言検査・未使用コードの検査（knip）・試験"
+description = "client/ の整形・lint（bun lint）・型検査・文言検査・UI の基盤の検査・未使用コードの検査（knip）・試験"
 depends = ["client:type-ratchet"]
 dir = "{{config_root}}/client"
 run = [
@@ -470,6 +470,7 @@ run = [
   "node scripts/canary-bun.ts lint",
   "bun scripts/i18n-check.ts",
   "bun scripts/ui-text-check.ts",
+  "bun scripts/ui-foundation-check.ts",
   "node node_modules/knip/bin/knip.js",
   "bun check",
   "bun test --reporter=junit --reporter-outfile junit.xml --retry=0",

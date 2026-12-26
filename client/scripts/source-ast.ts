@@ -119,7 +119,11 @@ export function readRegularFile(path: string, boundary?: string): string {
   return readFileSync(path, "utf8");
 }
 
-export function sourceFilesInRoots(roots: readonly string[], boundary?: string): string[] {
+export function sourceFilesInRoots(
+  roots: readonly string[],
+  boundary?: string,
+  pattern = /(?<!\.test)\.tsx?$/,
+): string[] {
   const files: string[] = [];
   const walkDirectory = (directory: string, rootRealPath: string): void => {
     for (const entry of readdirSync(directory, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
@@ -127,7 +131,7 @@ export function sourceFilesInRoots(roots: readonly string[], boundary?: string):
       if (entry.isSymbolicLink()) throw new Error(`走査対象に symlink は使えません: ${path}`);
       if (entry.isDirectory()) {
         if (!["dist", "node_modules"].includes(entry.name)) walkDirectory(path, rootRealPath);
-      } else if (/\.tsx?$/.test(entry.name) && !/\.test\.tsx?$/.test(entry.name)) {
+      } else if (pattern.test(entry.name)) {
         if (!entry.isFile()) throw new Error(`走査対象が通常ファイルではありません: ${path}`);
         const realPath = realpathSync(path);
         if (!realPath.startsWith(`${rootRealPath}${sep}`)) throw new Error(`走査ルートの外の実体パスです: ${path}`);
