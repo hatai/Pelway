@@ -79,7 +79,7 @@ flowchart LR
 | DB、ファイル、推論 | Linux側。GPU推論がホストAPIを要する場合は国内ホストの別プロセス | CPU別イメージとdriverを検証。macOSのGPUをLinuxコンテナから当然使えるとはしない |
 | サンドボックス | 同一ランタイムの独立したコンテナ | 入れ子コンテナを既定にしない。ホストホームやruntime socketをマウントしない |
 
-モバイル push を有効にする構成では、server・runner・連携 gateway とは別の push-gateway を Linux コンテナとして加える。push-gateway は配送先の解決、APNs／FCM への接続、再送分類、失効トークンの処理を担う。配送 payload には業務内容を入れず、APNs／FCM の資格情報や暗号化鍵は Pelway サービス運用側のボールトを正本とし、それぞれを使う 1 つのサービスプロセスにだけ注入する。境界の正本は [ADR 0018](../../../adr/0018-push-gateway-component.md)。
+モバイル push を有効にする構成では、server・runner・連携 gateway とは別の push-gateway を Linux コンテナとして加える。push-gateway は配送先の解決、APNs／FCM への接続、再送分類、失効トークンの処理を担う。配送 payload には業務内容を入れず、APNs／FCM の資格情報や暗号化鍵は Pelway サービス運用側のボールトを正本とし、それぞれを使う 1 つのサービスプロセスにだけ注入する。境界の正本は [ADR 0020](../../../adr/0020-push-gateway-component.md)。
 
 WindowsのWSL 2とmacOSのApple containerはLinux実行基盤。Windows/macOS GUIの製品試験や署名を代替しない。GUIからの入口はloopback限定。localhostでもOrigin検査、CSRF対策、認証を省略しない。
 

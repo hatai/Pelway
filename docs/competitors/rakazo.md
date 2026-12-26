@@ -29,7 +29,7 @@
 | 承認・権限管理 | 3モード。Ask（変更を伴う操作で尋ねる）、Auto（承認モデルが依頼との一致を審査し、外れるものと取り消せないものは尋ねる）、Never ask。承認カードはAllow once・Always allow（ツール単位・サイト単位）・Deny。Allow/Blockリストは設定で管理し、Blockは全モードでカードなしの拒否として優先する。ボットの指示・モデル変更とスペース作成、コマンドの監視や外部コンテンツ由来のサイトを含むルーティンは常にカードを出し、Always allowでも省略しない。支出上限は日次・週次・月次または無期限でリセットし、アカウントの全ボットとスペースが対象。承認設定はスペース単位でも変えられる。 | [承認][approvals] |
 | 承認者 | ボットはメッセージを送った人のアカウントで動き、その質問に答えられるのはその人だけ。ルーチンは所有者のアカウントで動き、編集すると自分のものになる。承認者を依頼者と別に指定する仕組みは未確認。 | [スペース][spaces] |
 | 記憶 | ボットごとのMEMORY.md（1行1事実、上限4 KB。変われば書き直し、成り立たないものは削除）。スペース単位の共有メモリ。外部プロバイダ（Supermemory・Serenity・Honcho）はIsolated/Sharedの範囲を選べる。記憶はスペースをまたがない。未完了のOpen workリストは記憶とは別。 | [記憶][memory] |
-| スキル | 手順を書いたスキルのライブラリを持ち、ボット自身も保存する。GitHubリポジトリやプラグインからの取り込みは指示のみで、同梱スクリプトは実行しない。ボットの画面で手順を録画して教えるTeach a taskもある。 | [スキル][skills] |
+| スキル | 手順を書いたスキルのライブラリを持ち、ボット自身も保存する。GitHubリポジトリやプラグインから取り込んだスキルに同梱されたスクリプトは、ボットのコンピュータへ写し、通常の承認のもとで実行する（[2026-12-20の変更][skillscripts]より前は指示のみで、実行しなかった。2026-12-26に再確認）。ボットの画面で手順を録画して教えるTeach a taskもある。 | [スキル][skills] |
 | 外部連携 | アプリカタログ（Gmail・Slack・GitHub・Notion・Linearなど。セルフホストでは運営者がComposioかPipedreamを設定した場合のみ表示）。任意のHTTPS MCPサーバー、OpenAPI・GraphQL、Executor、GitHubのプラグイン。資格情報は暗号化して保管し、モデルには渡さない。MCPセッションはrun単位で再利用する。 | [連携][integrations] [README][repo] |
 | 起動条件（ルーティン） | 時刻（cron対応）、変更監視（5分〜1日間隔でファイル・コマンド出力・ツール。v0.11.0で公開HTTPSアドレスも）、Webhook、GitHubイベント（push・issue・pull request）、メール（ボット専用アドレス）、Slackメッセージ。Webhook・メール・Slack由来のrunは所有者の承認モードとAlways allowに従い、変更を伴うツールは審査し、購入は拒否する。 | [ルーティン][routines] [v0.11.0][release] |
 | ボットによるボット管理 | Fleet management（list_fleet・create_group・set_child_instructionsなど）。自分が開始したrunだけが使え、AskとAutoでは他ボットの指示・モデル変更は常に承認カードを出し、Auto審査とAlways allowでは省略しない。 | [ボット管理][fleet] |
@@ -127,6 +127,7 @@
 [approvals]: https://rakazo.com/docs/approvals/
 [memory]: https://rakazo.com/docs/memory/
 [skills]: https://rakazo.com/docs/skills/
+[skillscripts]: https://github.com/elie222/rakazo/commit/d73b396f0ed77f6403ce58ea5259d13ab863de89
 [spaces]: https://rakazo.com/docs/spaces/
 [models]: https://rakazo.com/docs/models/
 [subs]: https://rakazo.com/docs/model-subscriptions/

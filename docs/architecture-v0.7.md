@@ -2,7 +2,7 @@
 
 状態：統合版 v0.7 本文の図解に、v0.7 後の ADR で決まった変更を重ねた設計。実装・導入・接続済みではない。実外部I/Oは無効（S1の実装検証待ち）。
 
-根拠（[v0.7本文](technical/v0.7/body/)内のファイル。01-architecture.md、02-stack-comparison.md、03-ai-bot-runtime.md、04-data-api-realtime.md、08-decisions-open.md、10-domestic-only.md、11-integrations.md。加えて [ADR 0014](adr/0014-desktop-client-electron.md)、[ADR 0018](adr/0018-push-gateway-component.md)）。
+根拠（[v0.7本文](technical/v0.7/body/)内のファイル。01-architecture.md、02-stack-comparison.md、03-ai-bot-runtime.md、04-data-api-realtime.md、08-decisions-open.md、10-domestic-only.md、11-integrations.md。加えて [ADR 0014](adr/0014-desktop-client-electron.md)、[ADR 0020](adr/0020-push-gateway-component.md)）。
 
 ## 1. 全体構成
 
@@ -52,7 +52,7 @@ flowchart LR
 ```
 
 - 実線は国内の本体。破線は利用者が選んだ場合だけ使う外部経路で、本体の「国外送信なし」の保証に含めない。外部から取り込んだ成果物のPelway側コピーは国内に保存する。
-- server・runner・gatewayは最低3つの別プロセス（Linuxコンテナ）。モバイル push を有効にする構成では、これに独立した push-gateway を加える。push-gateway の責務、通知内容、資格情報の正本は [ADR 0018](adr/0018-push-gateway-component.md)。初版は別のメッセージブローカーを使わずDBキュー。
+- server・runner・gatewayは最低3つの別プロセス（Linuxコンテナ）。モバイル push を有効にする構成では、これに独立した push-gateway を加える。push-gateway の責務、通知内容、資格情報の正本は [ADR 0020](adr/0020-push-gateway-component.md)。初版は別のメッセージブローカーを使わずDBキュー。
 - 初版の必須でないもの：wiki・RAG（pgvector）、常時VM。将来候補：OpenTelemetry。未選定：日本語全文検索（pg_bigm、Tantivy/Lindera）。比較対象：egui。icedとGPUIは読み上げの制約で初版の採用比較から除外。クライアントの比較は [ADR 0014](adr/0014-desktop-client-electron.md)（デスクトップアプリは Electron で Web UI を包む）で終えた。
 
 ## 2. 依頼から処理・外部送信までの流れと権限の関門
@@ -81,7 +81,7 @@ flowchart TD
 - `core_domestic_policy`（本体）と `integration_grant`（外部連携）の2つのpolicyで分ける。本体のAI処理・保存は国内限定。
 - 外部連携は初期off。国外の可能性を表示し、権限のある利用者・管理者が明示的に有効化する。国外というだけで一律禁止はしない。
 - 接続するだけでは認証に必要な情報だけを送り、業務データ（会話・添付・repo・log）は同期・索引化・送出しない。業務データは操作ごとの個別承認を経て、許可された内容だけを送る。
-- モバイル push は APNs／FCM を使う国外処理の可能性のある経路とする。配送には端末トークンと提供元の配送制御の値を使い、payload は固定の起動通知だけで、業務データを送らない（[ADR 0018](adr/0018-push-gateway-component.md)）。モバイル端末から本体 API や push-gateway への接続の可否と管理外端末の扱いは v0.7 の未決事項（08・10）のままで、図の線は接続の許可を示さない。
+- モバイル push は APNs／FCM を使う国外処理の可能性のある経路とする。配送には端末トークンと提供元の配送制御の値を使い、payload は固定の起動通知だけで、業務データを送らない（[ADR 0020](adr/0020-push-gateway-component.md)）。モバイル端末から本体 API や push-gateway への接続の可否と管理外端末の扱いは v0.7 の未決事項（08・10）のままで、図の線は接続の許可を示さない。
 
 ## 4. 取消P方針
 

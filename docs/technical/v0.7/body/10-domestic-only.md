@@ -28,7 +28,7 @@
 | DNS/NTP/TLS検証/OS/driver/IME | 国内管理端末の機能 | resolver、OCSP、telemetry、cloud変換、翻訳 | 全host/VMを棚卸し。アプリ設定だけで遮断済みとしない |
 | 選択済み外部連携 | 提供元の処理/保存/運用先。国外あり得る | export payload、検索語、成果物、外部model | 別責任分界。送信先・data・国外可能性を表示、初期off、明示有効化とscope/承認/監査 |
 | 外部メール | 初期はdummyのみ | 宛先、配送経路、受信先 | 利用者選択の外部連携の例外をmail全般へ適用してよいか未決。自動で例外化しない。デモは許可リストの宛先だけを例外とする（[ADR 0016](../../../adr/0016-external-email-sending.md)。実送信は別の許可） |
-| モバイル push | push-gateway から APNs／FCM（国外あり得る） | 固定の起動通知、端末トークン、配送制御の値 | 初期off・明示有効化。業務内容と配送 capability は送らない。FCM では短命の access token の取得のため Google の token 発行先へ資格の証明と scope を送り、端末トークンと通知内容は送らない。資格情報の保管、再送、失効トークンの扱いは [ADR 0018](../../../adr/0018-push-gateway-component.md) |
+| モバイル push | push-gateway から APNs／FCM（国外あり得る） | 固定の起動通知、端末トークン、配送制御の値 | 初期off・明示有効化。業務内容と配送 capability は送らない。FCM では短命の access token の取得のため Google の token 発行先へ資格の証明と scope を送り、端末トークンと通知内容は送らない。資格情報の保管、再送、失効トークンの扱いは [ADR 0020](../../../adr/0020-push-gateway-component.md) |
 
 画面撮影、コピー、clipboard同期、download後の持出しは製品だけで完全防止できない。これを要件から除外した許可が出たとはしない。UI案は添付downloadを初期無効、コピーは保持し未保証表示。導入端末の管理条件・可否は判断待ちで、本体国内適合を宣言しない。国外端末アクセスの責任分界は外部連携許可と別の未決事項。
 

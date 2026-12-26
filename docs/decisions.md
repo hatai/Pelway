@@ -13,7 +13,8 @@
 | 権限 | 原則として許可制とし、設定によって許可範囲を調整できる方向 |
 | 承認 | 社外に出る操作は、個別の内容への承認に加え、事前に決裁された型に一致するものの自動実行を認める（[ADR 0009](adr/0009-hybrid-approval-with-preapproved-types.md)）。取り消せない操作は都度承認のまま。検査ゲートの許可は明示的な可だけで、検査不能はすべて拒否側とする（[ADR 0015](adr/0015-inspection-gate-fail-closed.md)）。審査の却下理由の詳細は AI Bot へ返さず、人間の承認カードだけに出す（ADR 0009） |
 | 外部メール | デモでは許可リストの宛先だけに送る。結果が分からない送信は再送せず、承認者が確定する（[ADR 0016](adr/0016-external-email-sending.md)）。実送信には別の許可が要る |
-| モバイル push | APNs／FCM への接続は独立した push-gateway に置き、通知には業務の本文を載せない。詳細と資格情報の境界は [ADR 0018](adr/0018-push-gateway-component.md)。実装は別 Issue |
+| モバイル push | APNs／FCM への接続は独立した push-gateway に置き、通知には業務の本文を載せない。詳細と資格情報の境界は [ADR 0020](adr/0020-push-gateway-component.md)。実装は別 Issue |
+| 外部スキル | 取り込むのは指示だけとし、同梱スクリプトは実行しない。実行が要るものは連携として登録し、段階の宣言と確定を経る（[ADR 0019](adr/0019-external-skill-import-instructions-only.md)） |
 | 非対象 | 社内wikiと外向けQ&Aの自動生成 |
 | ブランド | Pelway名と選定済みA案ロゴを維持する |
 
