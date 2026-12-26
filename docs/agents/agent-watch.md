@@ -17,7 +17,7 @@ T3 が出す OpenTelemetry（OTel）の記録を、スレッドが変わった�
 | `SIGNAL compare … matched=false` | 対応する合図が無かった |
 | `SIGNAL compare … excluded=<理由>` | 合図の有無を確かめられないため、比較から除いた |
 | `SIGNAL silent` / `SIGNAL active silent_secs=<秒>` | 受信が途切れた / 戻った。`silent_secs` は途切れる前の最後の要求から戻るまでの時間 |
-| `SIGNAL rejected status=<HTTP ステータス> count=<件数>` | 受け付けられない要求を拒否した。`count` は前にこの行を出してからの件数。`silent` と一緒に出ていれば、T3 の送る形か宛先が受信口と合っていない可能性がある |
+| `SIGNAL rejected status=<HTTP ステータス> count=<件数>` | 受け付けられない要求を拒否した。`count` は前にこの行を出してからの件数。間を空けてまとめて出すので（間隔は `compare.rs` の `REJECT_LOG_MS`）、拒否した時刻より遅れることがある。`silent` と一緒に出ていれば、T3 の送る形か宛先が受信口と合っていない可能性がある |
 
 対応の条件、除く理由、待つ時間は `crates/pelway-agent-watch/src/compare.rs`、受け付ける要求は `crates/pelway-agent-watch/src/otlp.rs`、合図とみなす記録の名前は `crates/pelway-agent-watch/src/signal.rs` が決める。
 
