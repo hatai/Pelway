@@ -35,6 +35,14 @@
 | エージェント連携 | Agent Client Protocol。ツールはMCPのゲートウェイを通す。 | [構成][arch] |
 | リアルタイム | WebSocket。 | [構成][arch] |
 
+## 2.0より前の版の記録
+
+[技術](../technical.md)が参照する仕組みで、作り直す前のコードにあったもの。現在の版にあるかは未確認。
+
+| 観点 | 内容 | 出典 |
+|---|---|---|
+| 返信の検査 | サーバー側でエラー出力、拒否文、ツール呼び出しのJSON、トークン漏れ、繰り返しなどを含む返信を拒否する（reply-guard）。 | [旧版のREADME][oldrepo] |
+
 ## Pelwayとの比較［提案］
 
 この節は本書の整理と提案であり、CircleChatの資料が述べている内容ではない。Pelway側は[ビジョン](../vision.md)、[PRD](../prd.md)、[技術](../technical.md)の構想を含み、実装済みの機能とは限らない。
@@ -63,6 +71,7 @@
 - [tashfeenahmed/circlechat docs/security.md](https://github.com/tashfeenahmed/circlechat/blob/main/docs/security.md)
 - [tashfeenahmed/circlechat docs/agents.md](https://github.com/tashfeenahmed/circlechat/blob/main/docs/agents.md)
 - [tashfeenahmed/circlechat docs/architecture.md](https://github.com/tashfeenahmed/circlechat/blob/main/docs/architecture.md)
+- [tashfeenahmed/circlechat README（2.0より前の版）](https://github.com/tashfeenahmed/circlechat/blob/ca7dada/README.md)
 
 [site]: https://circlechat.co/
 [price]: https://circlechat.co/pricing
@@ -72,3 +81,4 @@
 [secmd]: https://github.com/tashfeenahmed/circlechat/blob/main/docs/security.md
 [agents]: https://github.com/tashfeenahmed/circlechat/blob/main/docs/agents.md
 [arch]: https://github.com/tashfeenahmed/circlechat/blob/main/docs/architecture.md
+[oldrepo]: https://github.com/tashfeenahmed/circlechat/blob/ca7dada/README.md
