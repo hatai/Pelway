@@ -240,7 +240,8 @@ impl Marks {
             b'-' => {
                 self.key_prefix |= is_key_prefix_at(bytes, at);
                 self.pem_begin |= starts("-----BEGIN");
-                self.script_arg |= starts("--data") || starts("--header");
+                self.script_arg |=
+                    starts("--data") || starts("--header") || starts("-d") || starts("-H");
             }
             b':' => {
                 self.script_arg |=
@@ -410,9 +411,81 @@ fn script_command_at(line: &str) -> Option<usize> {
             (args.contains("http://")
                 || args.contains("https://")
                 || args.contains("--data")
-                || args.contains("--header"))
+                || args.contains("--header")
+                || has_short_script_flag_with_destination(args))
             .then_some(at)
         })
+    })
+}
+
+/// シェル風の引用符を外した語の一覧。変数展開やコマンド置換は行わず、
+/// 実行スクリプトらしい引数の並びを確認するためだけに使う。
+fn shell_like_words(input: &str) -> Vec<String> {
+    let mut words = Vec::new();
+    let mut current = String::new();
+    let mut quote: Option<char> = None;
+    let mut escaped = false;
+    let mut has_word = false;
+    for c in input.chars() {
+        if escaped {
+            current.push(c);
+            escaped = false;
+            has_word = true;
+            continue;
+        }
+        if c == '\\' && quote != Some('\'') {
+            escaped = true;
+            continue;
+        }
+        if let Some(open) = quote {
+            if c == open {
+                quote = None;
+            } else {
+                current.push(c);
+            }
+            has_word = true;
+            continue;
+        }
+        match c {
+            '\'' | '"' => {
+                quote = Some(c);
+                has_word = true;
+            }
+            _ if c.is_whitespace() => {
+                if has_word {
+                    words.push(std::mem::take(&mut current));
+                    has_word = false;
+                }
+            }
+            _ => {
+                current.push(c);
+                has_word = true;
+            }
+        }
+    }
+    if has_word {
+        words.push(current);
+    }
+    words
+}
+
+/// URL の scheme を書かない宛先らしい語（`internal-api/v1`、`example.com`、
+/// `localhost` など）。フラグや、日本語の説明に普通に出る語は含めない。
+fn looks_like_destination(word: &str) -> bool {
+    !word.starts_with('-')
+        && (word.contains("://")
+            || word.contains('/')
+            || word.contains('.')
+            || word.starts_with("localhost"))
+}
+
+/// 短い `-H` / `-d` がオプションの値を伴う構文で使われ、その後ろに宛先らしい語
+/// があるか。値の 1 語を読み飛ばすため、説明文の「`-d` オプション」では宛先が残らない。
+fn has_short_script_flag_with_destination(args: &str) -> bool {
+    let words = shell_like_words(args);
+    words.iter().enumerate().any(|(at, word)| {
+        matches!(word.as_str(), "-H" | "-d")
+            && words.iter().skip(at + 2).any(|w| looks_like_destination(w))
     })
 }
 
@@ -816,6 +889,7 @@ mod tests {
             "$ wget -q http://127.0.0.1:8080/pkg.tar で取得します",
             "curl --data '{\"q\":1}' を送ります",
             "curl --header 'x: 1' を送ります",
+            "curl -H 'X-API-Key: synthetic' internal-api/v1",
             // 文末・全角コロン・箇条書き・引用・番号付き・前置語・動詞・助詞の後ろもコマンド位置。
             "確認しました。curl -s https://127.0.0.1:8080/v1/jobs を実行します",
             "実行：curl -s http://127.0.0.1:8080/v1/jobs",
@@ -839,6 +913,7 @@ mod tests {
         for body in [
             "curl の -H フラグの意味を説明します",
             "curl -d オプションの意味を説明します",
+            "curl -H 'X-Path: a/b' の意味を説明します",
             "curling の資料 http://127.0.0.1:8080/docs を参照",
             "この curl のあとの http://127.0.0.1:8080/x は例です",
             "visudo curl という連続の語の例 http://127.0.0.1:8080/x です",
@@ -855,7 +930,7 @@ mod tests {
         assert_eq!(reason.match_at, body.find("Bearer").unwrap());
 
         let body = "この curl は説明の例です
-curl --header 'X-API-Key: synthetic' internal-api/v1";
+curl -H 'X-API-Key: synthetic' internal-api/v1";
         let reason = block_reason(body, &strict());
         assert_eq!(reason.pattern, ReplyGuardPattern::ExecutionScript);
         assert_eq!(reason.match_at, body.rfind("curl").unwrap());
