@@ -2,7 +2,7 @@
 //! ここでは AI への固定文・人への通知・最小の監査と連続投稿の上限を扱う。
 
 use std::collections::{HashMap, VecDeque};
-use std::fmt::{self, Write as _};
+use std::fmt;
 use std::sync::Arc;
 
 use hmac::{Hmac, KeyInit, Mac};
@@ -76,13 +76,7 @@ impl fmt::Debug for ReplyGuardAuditKey {
 pub(crate) fn keyed_body_hash(key: &ReplyGuardAuditKey, body: &str) -> String {
     let mut mac = Hmac::<Sha256>::new_from_slice(&key.0).expect("HMAC accepts any key length");
     mac.update(body.as_bytes());
-    let digest = mac.finalize().into_bytes();
-    let mut out = String::with_capacity("hmac-sha256:".len() + 64);
-    out.push_str("hmac-sha256:");
-    for b in digest {
-        write!(out, "{b:02x}").expect("write to string");
-    }
-    out
+    format!("hmac-sha256:{}", hex::encode(mac.finalize().into_bytes()))
 }
 
 /// Bot ごとの投稿の試行時刻。時計は呼び出し側が `now` で注入する。

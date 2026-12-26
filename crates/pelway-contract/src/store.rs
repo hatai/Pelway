@@ -583,10 +583,8 @@ pub enum StoreError {
 /// reply-guard のチャンネル設定を変えられない理由。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 pub enum ReplyGuardSettingsError {
-    /// チャンネルが無い。
     #[error("channel not found")]
     ChannelNotFound,
-    /// 人間のチャンネル管理者ではない。
     #[error("only the human channel administrator can change reply guard settings")]
     Forbidden,
 }
@@ -946,8 +944,7 @@ impl DataStore {
         Ok(settings)
     }
 
-    /// 通知の送り先を差し替える。差し替えたあとはメモリ内の記録へは残さず、
-    /// 差し替え先だけに渡す。
+    /// 通知の送り先を差し替える。差し替えたあとはメモリ内の記録へは残さない。
     pub fn set_reply_guard_notifier(&mut self, notifier: SharedReplyGuardNotifier) {
         self.reply_guard_notifier = Some(notifier);
     }
@@ -996,8 +993,7 @@ impl DataStore {
         }
     }
 
-    /// 保存以外の場所へ出す前に、生成した Bot 本文を検査する（連続投稿の計数は
-    /// 実際の投稿時に 1 回だけ）。止めたときは通知と監査を残す。
+    /// 保存以外の場所へ出す前に、生成した Bot 本文を検査する（計数は投稿時に 1 回だけ）。
     ///
     /// # Errors
     /// 検査で止めたとき [`StoreError::ReplyGuardBlocked`]。

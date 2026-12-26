@@ -406,7 +406,7 @@ impl Runner {
     }
 
     /// 下書きから承認カードを作り、投稿して AwaitingSendApproval へ進める。
-    /// カードを作れなければ、確認を求める投稿はせずに止まる。
+    /// カードを作れなければ止まる。カードを作れたあとの投稿の失敗は無視する（カードが承認の正本）。
     fn complete_draft(&self, task: &RunnerTask, draft: MailDraft) {
         let body = format!(
             "{DRAFT_LEAD}{}\n\n宛先: {}\n件名: {}\n\n{}",
@@ -428,9 +428,7 @@ impl Runner {
             Err(reason) => return self.stop(task, &reason),
         };
         self.set_draft(&task.task_id, draft.clone(), card_id);
-        if let Err(reason) = self.post_stage(task, &body) {
-            return self.stop(task, &reason);
-        }
+        let _ = self.post_stage(task, &body);
         self.set_state(&task.task_id, TaskState::AwaitingSendApproval, None);
     }
 

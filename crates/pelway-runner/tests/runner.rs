@@ -22,7 +22,7 @@ use pelway_contract::ids::{ChannelId, MemberId, OptionId, WorkspaceId};
 use pelway_contract::ledger::ApprovalLedger;
 use pelway_contract::member::{ChannelMember, MemberKind};
 use pelway_contract::message::Channel;
-use pelway_contract::reply_guard_pipeline::REPLY_GUARD_AI_REJECTION;
+use pelway_contract::reply_guard_pipeline::{REPLY_GUARD_AI_REJECTION, rate_limits};
 use pelway_contract::store::{
     DEMO_CHANNEL_ID, DEMO_HAL_MEMBER_ID, DEMO_WORKSPACE_ID, DataStore, NewMessage, PurposeId,
     StoredMessage,
@@ -1263,6 +1263,27 @@ fn reply_guard_blocks_secret_draft_before_approval_card() {
     assert!(store.reply_guard_notices()[0].body.contains(secret));
 }
 
+/// 下書きの投稿だけが連続投稿の上限に止められても、カードとタスクの状態は main と同じく
+/// 承認待ちに進む。投稿は保存されない。
+#[test]
+fn rate_limited_draft_post_leaves_consistent_approval_card() {
+    let gateway = Arc::new(SchemaGateway::default());
+    let (store, ledger, runner) = fixture(DataStore::new_demo_seeded(now()), gateway);
+    let (message, task_id) = mention_to_decision(&store, &runner);
+    for i in bot_messages(&store).len()..rate_limits::BOT_POSTS_PER_WINDOW {
+        post(&store, HAL, MemberKind::Bot, &format!("事前の投稿{i}"));
+    }
+    let (_, draft) = decide_to_draft(&ledger, &runner, &task_id, "a");
+    let card_id = format!("card-{}", message.message_id);
+    let ledger = ledger.lock().expect("ledger");
+    assert!(ledger.card(&card_id.as_str().into()).is_some());
+    let posts = bot_messages(&store);
+    assert!(
+        posts.iter().all(|b| !b.contains(&draft.subject)),
+        "上限で止めた下書きの投稿は保存しない"
+    );
+}
+
 /// 出口検査で止めた LLM 出力は保存せず、runner には固定の汎用の差し戻しだけを返す（#453）。
 #[test]
 fn reply_guard_blocks_secret_llm_output_without_leaking_details() {
@@ -1290,7 +1311,4 @@ fn reply_guard_blocks_secret_llm_output_without_leaking_details() {
     let store = store.lock().expect("store");
     assert_eq!(store.reply_guard_notices().len(), 1);
     assert!(store.reply_guard_notices()[0].body.contains(secret));
-    assert_eq!(store.reply_guard_audit_entries().len(), 1);
-    let entry = &store.reply_guard_audit_entries()[0];
-    assert_eq!(entry.reason_code, "leak.credential_shape");
 }

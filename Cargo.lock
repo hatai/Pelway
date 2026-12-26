@@ -5069,6 +5069,7 @@ dependencies = [
 name = "pelway-contract"
 version = "0.0.0"
 dependencies = [
+ "hex",
  "hmac 0.13.0",
  "nutype",
  "serde",
