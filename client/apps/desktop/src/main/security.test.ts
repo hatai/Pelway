@@ -129,7 +129,7 @@ describe("denyAllPermissions", () => {
 });
 
 describe("disableSpellChecker", () => {
-  test("既定のセッションの綴りの辞書の一覧を空にする（setSpellCheckerLanguages に空の一覧を渡す）", () => {
+  test("渡したセッションの setSpellCheckerLanguages に空の一覧を渡す", () => {
     const calls: string[][] = [];
     const fakeSession = {
       setSpellCheckerLanguages(languages: string[]) {
