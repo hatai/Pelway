@@ -166,6 +166,8 @@ enum Tok {
     Word(String),
     /// `'...'` と `$tag$...$tag$` の中身。
     Text(String),
+    /// `"..."` の中身。予約語にはならない。
+    Quoted(String),
     Sym(char),
 }
 
@@ -232,9 +234,9 @@ fn lex(sql: &str) -> Vec<Tok> {
             out.push(Tok::Text(text));
             i = end;
         } else if c[i] == '"' {
-            // 引用された名前は予約語にならない。
-            i = read_quoted(&c, i + 1, '"', false).1;
-            out.push(Tok::Sym('"'));
+            let (name, end) = read_quoted(&c, i + 1, '"', false);
+            out.push(Tok::Quoted(name));
+            i = end;
         } else if let Some(len) = (c[i] == '$').then(|| dollar_tag_len(&c[i..])).flatten() {
             let tag = &c[i..i + len];
             let body = i + len;
@@ -404,7 +406,12 @@ fn find_lock_timeout_violations(sql: &str) -> Vec<&'static str> {
             .iter()
             .any(|w| toks[0].is(w));
         let resets_all = toks[0].is("RESET") && toks.get(1).is_some_and(|t| t.is("ALL"));
-        if toks.iter().any(|t| t.is("LOCK_TIMEOUT")) || resets_all || (!in_do && ends_tx) {
+        // `set_config('lock_timeout', ...)` と `"lock_timeout"` も数える。
+        let names_setting = toks.iter().any(|t| match t {
+            Tok::Word(s) | Tok::Text(s) | Tok::Quoted(s) => s.eq_ignore_ascii_case("lock_timeout"),
+            Tok::Sym(_) => false,
+        });
+        if names_setting || resets_all || (!in_do && ends_tx) {
             violations.push("途中で lock_timeout の効き目を変えている");
         }
     }
@@ -715,6 +722,8 @@ fn lock_timeout_detector_requires_effective_first_statement() {
         "-- no-transaction\nSET LOCAL lock_timeout = '5s';",
         "SET LOCAL lock_timeout = '5s'; SET LOCAL lock_timeout = 0;",
         "SET LOCAL lock_timeout = '5s'; DO $$ BEGIN SET LOCAL lock_timeout = 0; END $$;",
+        "SET LOCAL lock_timeout = '5s'; SET LOCAL \"lock_timeout\" = 0;",
+        "SET LOCAL lock_timeout = '5s'; SELECT set_config('lock_timeout', '0', true);",
         "SET LOCAL lock_timeout = '5s'; RESET ALL;",
         "SET LOCAL lock_timeout = '5s'; COMMIT; ALTER TABLE a ADD COLUMN b int;",
     ] {
