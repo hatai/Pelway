@@ -13,6 +13,7 @@ afterEach(() => {
 });
 
 const READY = "pelway-demo-server ready addr=127.0.0.1:45678 pid=1 llm=script store=memory mail=simulated";
+const SAFE_MODE = "pelway-demo-server safe-mode addr=127.0.0.1:45678 pid=1 reason=db_too_new";
 /** 本物のサーバーと同じく、標準入力の EOF で終わる。 */
 const SERVER = `require("fs").writeFileSync("server.pid", String(process.pid)); console.log("${READY}"); process.stdin.resume(); process.stdin.on("end", () => process.exit(0));`;
 const DESKTOP = `require("fs").writeFileSync("desktop.url", process.env.PELWAY_SERVER_URL);`;
@@ -63,6 +64,13 @@ describe("サーバーと Electron の同時起動", () => {
     const run = start("process.exit(2)", DESKTOP);
     expect(await run.exit).toBe(1);
     expect(existsSync(run.path("desktop.url"))).toBe(false);
+  });
+
+  test("サーバーが安全モードに入ったら Electron を起動せず、サーバーも終わらせる", async () => {
+    const run = start(SERVER.replace(READY, SAFE_MODE), DESKTOP);
+    expect(await run.exit).toBe(1);
+    expect(existsSync(run.path("desktop.url"))).toBe(false);
+    expect(alive(Number(readFileSync(run.path("server.pid"), "utf8")))).toBe(false);
   });
 
   // Windows の kill は合図を届けずに終わらせるので、止め方の違いは POSIX でだけ確かめる。

@@ -34,6 +34,7 @@ pub mod member;
 pub mod message;
 pub mod pseudonym;
 pub mod reply_guard;
+pub mod server_status;
 pub mod snapshot;
 pub mod store;
 pub mod task;

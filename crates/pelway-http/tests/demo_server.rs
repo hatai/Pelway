@@ -16,6 +16,7 @@ use pelway_contract::decision::{decide_path, decisions_path};
 use pelway_contract::ids::{CardId, ChannelId, DecisionId, WorkspaceId};
 use pelway_contract::ledger::{ApprovalLedger, NewCard};
 use pelway_contract::message::{channel_messages_path, channel_path, channels_path};
+use pelway_contract::server_status::SERVER_STATUS_PATH;
 use pelway_contract::snapshot::ActionPayload;
 use pelway_contract::store::{DEMO_CHANNEL_ID, DEMO_WORKSPACE_ID};
 use pelway_contract::task::ActionKind;
@@ -696,4 +697,93 @@ fn unreachable_database_fails_startup_without_showing_password() {
     assert!(output.stdout.is_empty(), "待ち受けを始めない");
     assert!(err.contains("PELWAY_DEMO_DATABASE_URL"), "{err}");
     assert!(!err.contains("canary-pw"), "{err}");
+}
+
+// #790: データベースを安全に使えないときは、理由の語だけを返す安全モードで動く。
+#[test]
+fn unsafe_database_starts_safe_mode_with_reason_word_only() {
+    let rt = tokio::runtime::Runtime::new().expect("runtime");
+    let Some(db) = rt.block_on(common::TestDb::new()) else {
+        eprintln!("skip: PELWAY_DATABASE_URL が未設定（PostgreSQL が必要）");
+        return;
+    };
+    let execute = |sql: &'static str| {
+        rt.block_on(sqlx::raw_sql(sql).execute(&db.owner))
+            .unwrap_or_else(|err| panic!("{sql}: {err}"));
+    };
+    // サーバーの接続だけを数えられるように名前を付ける。
+    let app_name = format!("safe-mode-{}", std::process::id());
+    let url = db.url();
+    let sep = if url.contains('?') { '&' } else { '?' };
+    let url = format!("{url}{sep}application_name={app_name}");
+    let spawn = || {
+        let mut cmd = demo_server_command();
+        cmd.env(DATABASE_URL_ENV, &url);
+        spawn_command(cmd, Some("127.0.0.1:0"))
+    };
+    let server_connections = || -> i64 {
+        let count = "SELECT count(*) FROM pg_stat_activity WHERE application_name = $1";
+        rt.block_on(
+            sqlx::query_scalar(count)
+                .bind(&app_name)
+                .fetch_one(&db.owner),
+        )
+        .expect("count connections")
+    };
+    drop(spawn());
+
+    // 後のものほど起動の先の段階で失敗する。どれも 2 つ目の SQL で元に戻る。
+    for (reason, damage, repair) in [
+        (
+            "load_failed",
+            "UPDATE workspaces SET created_at = created_at - interval '1000 years'",
+            "UPDATE workspaces SET created_at = created_at + interval '1000 years'",
+        ),
+        (
+            "migration_failed",
+            "UPDATE _sqlx_migrations SET checksum = checksum || '\\x00' WHERE version = 1",
+            "UPDATE _sqlx_migrations SET checksum = substr(checksum, 1, length(checksum) - 1) \
+             WHERE version = 1",
+        ),
+        (
+            "db_too_new",
+            "INSERT INTO _sqlx_migrations (version, description, success, checksum, execution_time) \
+             VALUES (9999, 'from newer server', true, '', 0)",
+            "DELETE FROM _sqlx_migrations WHERE version = 9999",
+        ),
+    ] {
+        execute(damage);
+        let server = spawn();
+        assert_eq!(
+            server.ready,
+            format!(
+                "pelway-demo-server safe-mode addr={} pid={} reason={reason}\n",
+                server.addr,
+                server.child.id()
+            )
+        );
+        let (status, body) = http(server.addr, "GET", SERVER_STATUS_PATH, &[], b"");
+        let expected = format!(r#"{{"status":"safe_mode","reason":"{reason}"}}"#);
+        assert_eq!((status, body), (200, expected));
+        let (status, body) = post_message(server.addr, "cm-safe-mode", "保存されない投稿");
+        assert_eq!((status, body.as_str()), (503, r#"{"code":"safe_mode"}"#));
+
+        assert!(
+            wait_until(|| server_connections() == 0),
+            "接続を残さない: {reason}"
+        );
+
+        // データベースを放しているので、直せば安全モードのサーバーを止めなくても使える。
+        execute(repair);
+        let repaired = spawn();
+        assert!(
+            repaired.ready.contains("store=postgres"),
+            "{}",
+            repaired.ready
+        );
+        assert!(!message_bodies(repaired.addr).contains(&"保存されない投稿".to_owned()));
+        drop(repaired);
+        drop(server);
+    }
+    rt.block_on(db.dispose());
 }

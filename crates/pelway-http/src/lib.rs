@@ -37,6 +37,8 @@
 //!   （投稿・取得。取得は `after_seq` で差分だけを取る）。GET 系は actor が
 //!   クエリで必須、投稿は合成ヘッダー・`purpose_id` は P01 固定・
 //!   `client_msg_id` 必須（再送は冪等、違う内容は 409）。
+//! - サーバーの状態 `GET /v1/server/status`（契約の `SERVER_STATUS_PATH`）。データベースを
+//!   安全に使えないときの安全モード（[`serve_safe_mode`]）では、この経路だけが応じる。
 //! - 認証は無い（デモ用）。comments/approve/revise の要求者は合成ヘッダー
 //!   （`x-pelway-member-id`、`x-pelway-member-kind`。値は仕様 04 §2 の
 //!   `human|bot|external_agent|external_tool`）で受ける。
@@ -106,6 +108,7 @@ use pelway_contract::ids::{BasisId, CardId, ChannelId, MemberId, WorkspaceId};
 use pelway_contract::ledger::ApprovalLedger;
 use pelway_contract::member::MemberKind;
 use pelway_contract::message::PostMessageRequest;
+use pelway_contract::server_status::{SERVER_STATUS_PATH, SafeModeReason, ServerStatus};
 use pelway_contract::store::{
     CreateBasisRecordRequest, CreateUsePolicyRequest, DataStore, NewBasisRecord, NewMessage,
     NewUsePolicy, PurposeId, StoreError, WithdrawBasisRecordRequest,
@@ -357,6 +360,8 @@ pub enum HttpError {
     HostNotAllowed,
     /// ロックが poison するなど、内部状態に触れない。
     Internal,
+    /// 安全モードで動いていて、状態を問う経路のほかは応じない（ADR 0024）。
+    SafeMode,
 }
 
 impl HttpError {
@@ -374,6 +379,7 @@ impl HttpError {
             Self::OriginNotAllowed => 403,
             Self::HostNotAllowed => 403,
             Self::Internal => 500,
+            Self::SafeMode => 503,
         }
     }
 }
@@ -635,7 +641,30 @@ pub fn serve_with_mailer(
             runner,
             mailer: mailer.map(Arc::new),
         },
-        CorsConfig::from_env().map_err(ServeError::InvalidCorsConfig)?,
+        Admission::new(CorsConfig::from_env().map_err(ServeError::InvalidCorsConfig)?),
+    )
+}
+
+/// 安全モードのサーバーを起動する（ADR 0024）。状態を問う
+/// [`SERVER_STATUS_PATH`] だけに応じ、ほかの経路は 503 で断る。保存部も台帳も受け取らない
+/// ので、データベースには触れない。
+///
+/// # Errors
+/// 127.0.0.1 以外のアドレス、またはソケットの失敗。環境変数の CORS 設定が不正なら [`ServeError::InvalidCorsConfig`]。
+pub fn serve_safe_mode(addr: SocketAddr, reason: SafeModeReason) -> Result<Server, ServeError> {
+    let cors = CorsConfig::from_env().map_err(ServeError::InvalidCorsConfig)?;
+    // 空の保存部と台帳は、経路処理に進まないので使われない。
+    serve_inner_with_cors(
+        addr,
+        SharedLedger::default(),
+        SharedDataStore::default(),
+        CONNECTION_DEADLINE,
+        Arc::new(log::Logger::disabled()),
+        Integrations::default(),
+        Admission {
+            safe_mode: Some(reason),
+            ..Admission::new(cors)
+        },
     )
 }
 
@@ -717,7 +746,7 @@ pub fn serve_with_cors_config(
         CONNECTION_DEADLINE,
         Arc::new(log::Logger::disabled()),
         Integrations::default(),
-        cors,
+        Admission::new(cors),
     )
 }
 
@@ -740,7 +769,7 @@ fn serve_inner(
             runner,
             mailer: None,
         },
-        cors,
+        Admission::new(cors),
     )
 }
 
@@ -751,12 +780,25 @@ struct Integrations {
     mailer: Option<Arc<mail::Mailer>>,
 }
 
-/// 経路処理へ進めるかを決める入口の判定材料。CORS の Origin 許可リストと、
-/// Host ヘッダーを照合する待ち受けポート。接続ごとに複製してスレッドへ渡す。
+/// 経路処理へ進めるかを決める入口の判定材料。CORS の Origin 許可リスト、Host ヘッダーを
+/// 照合する待ち受けポート、安全モードの理由。接続ごとに複製してスレッドへ渡す。
 #[derive(Clone)]
 struct Admission {
     cors: CorsConfig,
+    /// 待ち受けを始めたときに決まる。
     bind_port: u16,
+    /// あれば、状態を問う経路のほかは経路処理へ進めない（ADR 0024）。
+    safe_mode: Option<SafeModeReason>,
+}
+
+impl Admission {
+    fn new(cors: CorsConfig) -> Self {
+        Self {
+            cors,
+            bind_port: 0,
+            safe_mode: None,
+        }
+    }
 }
 
 fn serve_inner_with_cors(
@@ -766,7 +808,7 @@ fn serve_inner_with_cors(
     connection_deadline: std::time::Duration,
     logger: Arc<log::Logger>,
     integrations: Integrations,
-    cors: CorsConfig,
+    admission: Admission,
 ) -> Result<Server, ServeError> {
     // 待ち受けは 127.0.0.1 だけ（QA 18:21、リード決定 2026-11-09 19:14）。
     // 127.0.0.2 など 127/8 のほか、`::1` を含む IPv6 も拒否する。
@@ -776,8 +818,8 @@ fn serve_inner_with_cors(
     let listener = TcpListener::bind(addr).map_err(ServeError::Io)?;
     let addr = listener.local_addr().map_err(ServeError::Io)?;
     let admission = Admission {
-        cors,
         bind_port: addr.port(),
+        ..admission
     };
     std::thread::spawn(move || {
         for stream in listener.incoming() {
@@ -1184,7 +1226,10 @@ fn route(
         );
     }
 
-    let (mut response, route) = route_inner(req, ledger, store, logger, integrations);
+    let (mut response, route) = match admission.safe_mode {
+        Some(reason) => (route_safe_mode(req, reason), log::Route::Unknown),
+        None => route_inner(req, ledger, store, logger, integrations),
+    };
     // 応答は Origin の有無で変わる（ACAO の付与）ため、すべての経路応答に
     // `Vary: Origin` を付ける。付けないと共有キャッシュが Origin なしの応答を
     // 許可 Origin 付きの要求へ再利用しうる（fetch spec の CORS とキャッシュの節）。
@@ -1193,6 +1238,15 @@ fn route(
         response = response.with_header("Access-Control-Allow-Origin", origin);
     }
     (response, route)
+}
+
+fn route_safe_mode(req: &Request, reason: SafeModeReason) -> Response {
+    let path = req.path.split('?').next().unwrap_or("");
+    if req.method == "GET" && path == SERVER_STATUS_PATH {
+        return Response::json(200, &ServerStatus::SafeMode { reason });
+    }
+    let error = HttpError::SafeMode;
+    Response::error(error.http_status(), &error, log::Code::SafeMode)
 }
 
 fn requested_headers_allowed(value: Option<&str>) -> bool {
@@ -1393,6 +1447,22 @@ fn route_inner(
             ),
         };
         return (resp, log::Route::Channel);
+    }
+    if path == SERVER_STATUS_PATH {
+        logger.emit(log::Event::RequestReceived {
+            route: log::Route::ServerStatus,
+            method,
+            card: None,
+        });
+        let resp = match req.method.as_str() {
+            "GET" => Response::json(200, &ServerStatus::Ready),
+            _ => Response::error(
+                405,
+                &HttpError::MethodNotAllowed,
+                log::Code::MethodNotAllowed,
+            ),
+        };
+        return (resp, log::Route::ServerStatus);
     }
     // 仮の経路（QA-GDPR-02）: /v1/workspaces/{workspace_id}/communication-basis-records
     // （POST 作成・GET 一覧）、.../{basis_id}/withdraw（POST 撤回 = 取得と同じ1操作）、
@@ -2394,6 +2464,7 @@ fn reason_phrase(status: u16) -> &'static str {
         422 => "Unprocessable Entity",
         431 => "Request Header Fields Too Large",
         500 => "Internal Server Error",
+        503 => "Service Unavailable",
         _ => "Unknown",
     }
 }

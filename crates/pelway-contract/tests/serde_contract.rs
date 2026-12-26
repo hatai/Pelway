@@ -8,6 +8,7 @@ use pelway_contract::approval::{
 use pelway_contract::ids::MemberId;
 use pelway_contract::ledger::{ApprovalLedger, NewCard};
 use pelway_contract::member::{ChannelMember, MemberKind};
+use pelway_contract::server_status::{SafeModeReason, ServerStatus};
 use pelway_contract::snapshot::ActionPayload;
 use pelway_contract::task::{ActionKind, TaskState};
 
@@ -279,4 +280,24 @@ fn approval_card_json_includes_the_subject() {
     let json = serde_json::to_value(card).unwrap();
     assert_eq!(json["payload"]["subject"], "合成データの件名");
     assert_eq!(serde_json::from_value::<ApprovalCard>(json).unwrap(), *card);
+}
+
+// #790: 安全モードの応答は、理由の語のほかに欄を持たない。as_str も同じ語になる。
+#[test]
+fn server_status_carries_only_the_reason_word() {
+    for (reason, word) in [
+        (SafeModeReason::DbTooNew, "db_too_new"),
+        (SafeModeReason::MigrationFailed, "migration_failed"),
+        (SafeModeReason::LoadFailed, "load_failed"),
+    ] {
+        assert_eq!(reason.as_str(), word);
+        assert_eq!(
+            serde_json::to_string(&ServerStatus::SafeMode { reason }).unwrap(),
+            format!(r#"{{"status":"safe_mode","reason":"{word}"}}"#)
+        );
+    }
+    assert_eq!(
+        serde_json::to_string(&ServerStatus::Ready).unwrap(),
+        r#"{"status":"ready"}"#
+    );
 }
