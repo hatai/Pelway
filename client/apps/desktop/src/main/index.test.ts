@@ -14,14 +14,16 @@ const registered: {
   loaded: string[];
 } = { ipc: new Map(), protocol: new Map(), headers: [], loaded: [] };
 
+const app = {
+  isPackaged: false,
+  commandLine: { appendSwitch() {} },
+  on() {},
+  whenReady: () => Promise.resolve(),
+  quit() {},
+};
+
 void mock.module("electron", () => ({
-  app: {
-    isPackaged: false,
-    commandLine: { appendSwitch() {} },
-    on() {},
-    whenReady: () => Promise.resolve(),
-    quit() {},
-  },
+  app,
   BrowserWindow: class {
     loadURL(url: string) {
       registered.loaded.push(url);
@@ -61,25 +63,26 @@ afterEach(() => {
 });
 
 /** 入口は読み込んだときに環境変数を読むので、起動ごとに別のモジュールとして読み直す。 */
-async function startMain(devServerUrl: string | undefined): Promise<void> {
+async function startMain(packaged: boolean): Promise<void> {
   registered.ipc.clear();
   registered.protocol.clear();
   registered.headers.length = 0;
   registered.loaded.length = 0;
   process.env["PELWAY_SERVER_URL"] = "http://127.0.0.1:9999";
-  if (devServerUrl === undefined) delete process.env["ELECTRON_RENDERER_URL"];
-  else process.env["ELECTRON_RENDERER_URL"] = devServerUrl;
-  const entry = `./index.ts?start=${devServerUrl ?? "bundled"}`;
+  process.env["ELECTRON_RENDERER_URL"] = "http://localhost:5173";
+  app.isPackaged = packaged;
+  const entry = `./index.ts?packaged=${packaged}`;
   await import(entry);
   await Bun.sleep(0);
 }
 
 const POLICY = "connect-src 'self' http://127.0.0.1:9999";
 
-test("同梱の画面の応答に、IPC で渡す接続先だけを許す CSP が付く", async () => {
-  await startMain(undefined);
+test("配布版は同梱の画面を読み、その応答に、IPC で渡す接続先だけを許す CSP が付く", async () => {
+  await startMain(true);
   const page = "pelway://app/index.html";
   expect(registered.loaded).toEqual([page]);
+  expect(registered.headers).toEqual([]);
   const response = await registered.protocol.get("pelway")!({ url: page });
   expect(response.status).toBe(200);
   expect(response.headers.get("Content-Security-Policy")).toBe(POLICY);
@@ -88,8 +91,8 @@ test("同梱の画面の応答に、IPC で渡す接続先だけを許す CSP �
   });
 });
 
-test("開発サーバーの画面の応答に、IPC で渡す接続先だけを許す CSP が付く", async () => {
-  await startMain("http://localhost:5173");
+test("開発版は開発サーバーの画面を読み、その応答に、IPC で渡す接続先だけを許す CSP が付く", async () => {
+  await startMain(false);
   expect(registered.loaded).toEqual(["http://localhost:5173"]);
   expect(registered.headers.map(({ urls }) => urls)).toEqual([["http://localhost:5173/*"]]);
   let headers: unknown;
