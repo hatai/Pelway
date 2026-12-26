@@ -41,10 +41,14 @@ export function insertMention(
   const isUnique = members.filter(({ name }) => name === member.name).length === 1;
   const label = WHOLE_TOKEN.test(member.name) && isUnique ? member.name : member.id;
   const before = `${text.slice(0, token.start)}@${label} `;
-  // 名前の途中で確定したときは、カーソルの後ろに残る名前の続きも置き換える。続きでない文は消さない。
-  const typed = [member.name, member.id].find((key) => key.toLowerCase().startsWith(token.query.toLowerCase())) ?? "";
-  const rest = typed.slice(token.query.length);
+  // 名前や ID の途中で確定したときは、カーソルの後ろに残る続きも置き換える。続きでない文は消さない。
+  // 日本語は名前の直後に助詞が続くので、語の切れ目を見るのは英数字どうしのときだけにする。
   const after = text.slice(caret);
-  const kept = after.startsWith(rest) ? after.slice(rest.length) : after;
+  const rests = [member.name, member.id]
+    .filter((key) => key.toLowerCase().startsWith(token.query.toLowerCase()))
+    .map((key) => key.slice(token.query.length))
+    .filter((rest) => after.toLowerCase().startsWith(rest.toLowerCase()))
+    .filter((rest) => !(/[A-Za-z0-9_-]$/.test(rest) && /^[A-Za-z0-9_-]/.test(after.slice(rest.length))));
+  const kept = after.slice(Math.max(0, ...rests.map((rest) => rest.length)));
   return { text: before + kept.replace(/^ /, ""), caret: before.length };
 }

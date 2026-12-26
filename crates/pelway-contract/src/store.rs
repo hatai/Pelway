@@ -621,7 +621,7 @@ fn validate_scope(column: &'static str, value: &str) -> Result<(), StoreError> {
 /// 本文中の `@メンション` のトークン（`@` の直後の名前・ID 部分）を出現順に抜き出す。
 /// トークンは Unicode の英数字（かな・漢字を含む）と `-`・`_` の連続で、
 /// 空白・句読点・`@`・その他の記号で切れる。`@` の直後がトークン文字で
-/// なければその `@` はメンションではない。
+/// なければその `@` はメンションではない。日本語入力で打たれる全角の `＠` も `@` と同じに読む。
 fn mention_tokens(body: &str) -> Vec<&str> {
     let mut tokens = Vec::new();
     let mut i = 0;
@@ -629,7 +629,7 @@ fn mention_tokens(body: &str) -> Vec<&str> {
         let Some(c) = body[i..].chars().next() else {
             break;
         };
-        if c != '@' {
+        if !matches!(c, '@' | '＠') {
             i += c.len_utf8();
             continue;
         }
@@ -1843,6 +1843,15 @@ mod tests {
             [
                 MemberId::from(DEMO_HAL_MEMBER_ID),
                 MemberId::from("m-tanaka")
+            ]
+        );
+
+        // 日本語入力で打たれる全角の ＠ も、半角と同じに読む。
+        assert_eq!(
+            store.mentioned_members(&demo_ws(), &demo_channel(), "@田中 と＠ハル お願いします"),
+            [
+                MemberId::from("m-tanaka"),
+                MemberId::from(DEMO_HAL_MEMBER_ID)
             ]
         );
 

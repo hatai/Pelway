@@ -300,6 +300,10 @@
   color: var(--pw-avatar-ai-fg);
   background: var(--pw-avatar-ai-bg);
   border-radius: var(--pw-radius-avatar-ai);
+  /* 縁に沿わせると背景に溶けて見えないので、地の色を 1 本挟んだ内側に線を引く。 */
+  box-shadow:
+    inset 0 0 0 var(--pw-border-hairline) var(--pw-avatar-ai-bg),
+    inset 0 0 0 var(--pw-border-focus-m) var(--pw-avatar-ai-fg);
 }
 
 .pw-ai-badge {
@@ -332,6 +336,7 @@
   max-block-size: 40dvh;
   field-sizing: content;
   resize: none;
+  border: 0;
   padding: var(--pw-space-10) var(--pw-space-18);
   background: var(--pw-well);
 }
