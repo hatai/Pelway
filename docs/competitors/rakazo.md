@@ -1,6 +1,6 @@
 # Rakazo（elie222 / Inbox Zero Inc.）
 
-確認日：2026-11-13（JST、日本時間）
+確認日：2026-11-13（JST、日本時間）。価格は2026-12-26（JST）に再確認
 
 一覧と比較の前提は[競合調査](../competitors.md)を参照する。「確認」は公式資料・公開リポジトリに記載があるという意味で、実機検証済みではない。「未確認」は今回の資料で裏付けられなかった項目で、機能がないという意味ではない。
 
@@ -14,7 +14,7 @@
 | 提供形態 | セルフホスト（公開イメージとDocker Compose）と、ホスト版（app.rakazo.com。トップページにBeta表示）。[README][repo] [料金][pricing] |
 | 対応環境 | Web、デスクトップ（Electron。macOS・Windows・Linux）、iPhone・iPad・Android（Expo）。UI言語に日本語を含む。[README][repo] |
 | ライセンス | Apache-2.0。[README][repo] |
-| 価格 | セルフホスト無料。ホスト版はStandard $15/月（年払い$12/月）、Pro $49/月、Max $99/月。ボットのコンピュータはStandard 25時間/月（4 vCPU/8 GB）、Pro 100時間（8 vCPU/16 GB）、Max 200時間（16 vCPU/32 GB）。Rakazo creditsは$10/月から（モデル利用は提供元価格に上乗せなし。$30/月でコンピュータ30時間など）。7日間試用（コンピュータ10時間付き）。超過課金なし、同時実行は最大5台。[料金][pricing] [公式][site] |
+| 価格 | セルフホスト無料。ホスト版は年払いの月あたりでStandard $16、Pro $40、Max $80、Ultra $160（月払いは$20、$50、$100、$200）。AIの利用枠と、ボットのコンピュータの利用枠（Standardは月$7.50分）を含む。7日間試用。専用サーバーの運用代行は$300/月。[料金][pricing2] |
 | データの所在地 | 料金の比較表で、ホスト版の各プランに「EU hosting」の含む表示。既定の保存地域と日本リージョンは未確認。セルフホストの置き場所は運営者の選択。[料金][pricing] |
 | コミュニティ | スター約8.1k、fork約1.5k（2026-11-13時点）。リポジトリ作成は2026-08-13、最新版v0.11.0（2026-11-12 JST公開）。[リポジトリAPI][repoapi] [v0.11.0][release] |
 
@@ -113,6 +113,7 @@
 - [Rakazo docs：Self-hosting](https://rakazo.com/docs/self-host/)
 - [Rakazo docs：Computer providers](https://rakazo.com/docs/self-host-sandbox-providers/)
 - [Rakazo docs：Audit log](https://rakazo.com/docs/self-host-audit-log/)
+- [Rakazo：Pricing（2026-12-26再確認）](https://rakazo.com/pricing)
 
 [site]: https://rakazo.com/
 [pricing]: https://rakazo.com/pricing/
@@ -140,3 +141,4 @@
 [selfhost]: https://rakazo.com/docs/self-host/
 [providers]: https://rakazo.com/docs/self-host-sandbox-providers/
 [audit]: https://rakazo.com/docs/self-host-audit-log/
+[pricing2]: https://rakazo.com/pricing

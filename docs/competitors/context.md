@@ -1,6 +1,6 @@
 # Context Workspace（Context）
 
-確認日：2026-11-11（JST、日本時間）
+確認日：2026-11-11（JST、日本時間）。打ち出しと価格は2026-12-26（JST）に再確認
 
 一覧と比較の前提は[競合調査](../competitors.md)を参照する。「確認」は公式資料・公開リポジトリに記載があるという意味で、実機検証済みではない。「未確認」は今回の資料で裏付けられなかった項目で、機能がないという意味ではない。
 
@@ -10,10 +10,11 @@
 |---|---|
 | 提供元 | Explore Interfaces Inc.（Delaware法人、所在地San Francisco）。製品名・サイト名はContext。[Terms][terms] |
 | 公式URL | [Context Workspace][ws]、Webアプリはworkspace.context.ai。[Workspace][ws] |
+| 現在の打ち出し | 公式トップは「Sovereign AI for the Enterprise」を掲げ、顧客のクラウドや社内のサーバーで動かすAIの基盤と導入支援を売る。以前のWorkspaceと料金のページは別のページへ転送され、下のWorkspaceの記載は現在のページでは確かめられない。[公式][home] |
 | 製品の説明 | すべてのagentが名前を持つメンバーとして参加するチームのworkspace。chat、files、tasks、skills、appletsをまとめ、agentは依頼した人の権限で動く。[Workspace][ws] |
 | 提供段階 | Web、デスクトップ（Mac、Windows、Linux）、CLI（Context Code）を提供。モバイル（iPhone、iPad）はPrivate preview。[Workspace][ws] [Desktop][desktop] |
 | ライセンス | 未確認。公開リポジトリは見つからなかった。 |
-| 価格 | Free $0（"Includes the whole workspace"）、Plus $20（"Per person per month"）、Enterprise（"Talk to us about a plan"、自社クラウドで稼働）。Plusの請求期間、年払いの有無、税の扱いは未確認。[Workspace][ws] |
+| 価格 | 初回の導入は固定の初期費用と、利用分を含む月額の最低料金が中心で、打ち合わせの後に見積もる。以前に掲載していたFreeとPlus $20/人/月は、現在のページでは確認できない。[打ち合わせの案内][session] |
 | 利用量 | モデル利用はcreditsで計量し、上位モデルは単価が高い。各turnの実行前に残高を確認する。planごとに同時に動けるagent数の上限がある。上限の数値は製品内の課金画面に表示するとされ、公開資料では未確認。[self-serve billing][billing] |
 
 ## 機能
@@ -103,6 +104,8 @@
 - [Context Help：Where does Context run](https://www.context.ai/help/deployment/where-does-context-run)
 - [Context Help：How does self-serve billing work](https://www.context.ai/help/pricing-and-procurement/how-does-self-serve-billing-work)
 - [Context：Terms](https://www.context.ai/terms)
+- [Context公式トップ](https://www.context.ai/)
+- [Context：Book a working session](https://www.context.ai/working-session)
 
 [ws]: https://www.context.ai/product/workspace
 [together]: https://www.context.ai/product/together
@@ -117,3 +120,5 @@
 [where]: https://www.context.ai/help/deployment/where-does-context-run
 [billing]: https://www.context.ai/help/pricing-and-procurement/how-does-self-serve-billing-work
 [terms]: https://www.context.ai/terms
+[home]: https://www.context.ai/
+[session]: https://www.context.ai/working-session

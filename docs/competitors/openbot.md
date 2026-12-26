@@ -1,6 +1,6 @@
 # CopilotKit の OpenBot
 
-確認日：2026-11-11（JST、日本時間）
+確認日：2026-11-11（JST、日本時間）。提供段階と価格は2026-12-26（JST）に再確認
 
 一覧と比較の前提は[競合調査](../competitors.md)を参照する。「確認」は公式資料・公開リポジトリに記載があるという意味で、実機検証済みではない。「未確認」は今回の資料で裏付けられなかった項目で、機能がないという意味ではない。
 
@@ -13,9 +13,9 @@
 | 提供元 | CopilotKit。READMEはCopilotKitをAG-UIの開発元と紹介している。[README][repo] |
 | 公式URL | [open.bot/business][biz]、[CopilotKit/OpenBot][repo] |
 | 製品の説明 | AIの同僚（Bot）ごとにブラウザ・ファイル・ツールを持つコンピューターを与え、すべての操作を実行前に判定し、実行後に記録するセルフホスト可能なworkspace。自作のAG-UI agentを持ち込める。[README][repo] |
-| 提供段階 | Mac・Windowsのデスクトップアプリは配布中。iOS・Android・Slack・Teamsはearly access、Webは「Coming soon」。ホスト版はearly access。[Business公式][biz] [料金][price] |
+| 提供段階 | Mac・Windowsのデスクトップアプリ、iOS、Android、Webを案内。Slack・Teamsはearly access。ホスト版（OpenBot Cloud）を個人とチームに提供。[Business公式][biz] [料金][price] |
 | ライセンス | アプリのテンプレートはMIT。永続的な会話・記憶などを担うCopilotKit Intelligenceは別ライセンスで、ローカル利用は無料のライセンス、Kubernetesでの本番利用は本番ライセンスが必要。[README][repo] |
-| 価格 | 個人利用は無料（モデル費は提供元が別請求）。CopilotKit の OpenBot for Business Pay as you goは「Up to $29 / user / month」（説明文は「per active user per month」）、チームが大きくなると単価が下がる、カードで月払い、契約期間の縛りなし。Annualは個別見積もりで、SSO・RBAC、オフライン・エアギャップ環境、24時間サポートなどを含む。両プランとも組織ごとの月間モデル利用額が$5,000を超えた分に5%の利用料。セルフホストとホスト版は同じプラン価格。[料金][price] |
+| 価格 | 個人利用は無料（モデル費は提供元が別請求。ホスト版は最初の500回の実行まで無料）。Teamは利用した人の数で決まり、最初の5人が$5/人/月、6人目以降は人数に応じて最大$29/人/月。Enterpriseは個別見積もりで、SSO・RBAC、オフライン・エアギャップ環境、24時間サポートなどを含む。組織の月間モデル利用額が$5,000を超えた分に5%の利用料。[料金][price] |
 
 ## 機能
 
