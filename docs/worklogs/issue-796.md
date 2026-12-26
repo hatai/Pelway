@@ -6,7 +6,7 @@ skill `audit-release` を 1 度実行した記録。スキルの振り分けと�
 
 監査: サーバーとデスクトップ 最初のリリース..4db152b65f9d1170269750ba14ef025364849801（origin/main）
 
-`git ls-remote --tags origin` と `gh release list` はどちらも 0 件だったので、空のツリーを `BASE` にした。
+`git ls-remote --tags origin` と `gh release list` はどちらも 0 件で、配布物を作る workflow も無い（#759）。まだ 1 度も配っていないので、空のツリーを `BASE` にした。
 
 範囲: 1996 件 = ゲートに入れた 526 件（重複を除く）+ 外した 1470 件 + 残り 0 件
 
@@ -16,9 +16,9 @@ skill `audit-release` を 1 度実行した記録。スキルの振り分けと�
 | B. 契約と保存した値 | 発火した | 103 | `mise run contract:typegen-check` 合格。前のリリースとの互換は、比較の対象なし（最初のリリース） | `scripts/tests/contract-typegen.test.sh` 合格 | 問題なし |
 | C. 認証とテナントの分離 | 発火した | 57 | `pelway-auth` 29 件合格。`rls.rs` は A の `mise run test:db` で合格。`cargo tree --workspace -e normal -i pelway-auth` に、使う側の crate が出ない | 同じコマンドを `pelway-db` に使うと `pelway-http` が出た | 問題 1 |
 | D. 監査の鎖 | 発火した | 21 | `pelway-audit-checkpoint` 29 件合格。`admin_audit_events` への `GRANT` は `pelway_audit` の `SELECT, INSERT` だけ。`compat.rs` の固定値は、比較の対象なし（最初のリリース） | 使い捨ての worktree で固定値を変えると、差分に 1 行の変更が出た | 問題なし |
-| E. 外への送信と実行 | 発火した | 38 | 5 つの crate 87 件合格・skipped 2（どちらも実際の LLM につなぐ手動の試験 `real_llm.rs`）。`real_send` 14 件合格。メールの提供元へ送る呼び出しは `crates/pelway-http/src/mail.rs` の 1 か所。LLM の接続先は `crates/pelway-llm/src/config.rs` の一覧で、それ以外は別の環境変数で明示したときだけ使う | 不要（出力なしを合格とする検査を使わない） | 問題なし |
-| F. デスクトップ | 発火した | 204 | `mise run client:verify` 合格（516 件）。`security.ts` と `index.ts` を ADR 0014 の表と突き合わせた。`client/apps` と `client/packages` に、端末へ保存する処理は無い | 端末に書く場所の検索は、`write-themes-css.ts` などの `writeFileSync` を拾った | 問題 2 |
-| G. 依存と検査 | 発火した | 175 | `mise run deny-check` と `mise run actions-lock-check` 合格。同じコミットの security-scan は 3 ジョブとも成功（[実行](https://github.com/hatai/Pelway/actions/runs/51991665377)） | `scripts/tests/actions-lock-check.test.sh` 合格 | 問題なし。脆弱性の例外は `rsa` の 1 件（#228）で、使うのは C のとおり配るサーバーに入っていない `pelway-auth` だけ |
+| E. 外への送信と実行 | 発火した | 61 | 5 つの crate 87 件合格・skipped 2（どちらも実際の LLM につなぐ手動の試験 `real_llm.rs`）。`real_send` 14 件合格。メールの提供元へ送る呼び出しは `crates/pelway-http/src/mail.rs` の 1 か所。LLM の接続先は `crates/pelway-llm/src/config.rs` の一覧で、それ以外は別の環境変数で明示したときだけ使う | 不要（出力なしを合格とする検査を使わない） | 問題なし |
+| F. デスクトップ | 確かめられなかった | 204 | 配布物が無く、fuse と asar の検査を確かめられない。確かめるには #758 の配布物が要る。ほかは終えた: `mise run client:verify` 合格（516 件）。`security.ts` と `index.ts` を ADR 0014 の表と突き合わせた。`client/apps` と `client/packages` に、端末へ保存する処理は無い | 端末に書く場所の検索は、`write-themes-css.ts` などの `writeFileSync` を拾った | 問題 2 |
+| G. 依存と検査 | 発火した | 177 | `mise run deny-check` と `mise run actions-lock-check` 合格。同じコミットの security-scan は 3 ジョブとも成功（[実行](https://github.com/hatai/Pelway/actions/runs/51991665377)） | `scripts/tests/actions-lock-check.test.sh` 合格 | 問題なし。脆弱性の例外は `rsa` の 1 件（#228）で、使うのは C のとおり配るサーバーに入っていない `pelway-auth` だけ |
 
 外したまとまり:
 
@@ -39,3 +39,5 @@ skill `audit-release` を 1 度実行した記録。スキルの振り分けと�
 - `mise.security.toml`、`.mise`、`.config`、デザイントークン、ADR 0014 が残りに出た。ゲートの検査が使うので、G と F のパスに足した。このスキル自身も、弱めると監査が弱まるので G に入れた。
 - `scripts/tests/actions-lock-check.test.sh` は、`mise exec --` を付けないと道具が見つからずに落ちた。動かし方を手順 3 に書いた。
 - `mise run test:db` は、この PC では mise の `initdb` の版が決まっておらず失敗した。`PELWAY_PG_BIN` に PostgreSQL 16 の `bin` を渡すと通った。
+- 1 つのファイルが複数のゲートに触れることがある。`crates/pelway-http` を E に、`client/bun.lock` と `client/package.json` を G に足し、ゲートに入ったファイルもほかのゲートに照らす手順にした。
+- `BASE` のコミットが手元に無いと、パイプの末尾の `sort` が成功して全件 0 に見える。コマンドを `set -euo pipefail` のスクリプトにまとめ、無いコミットを渡すと exit 128 で止まることを確かめた。

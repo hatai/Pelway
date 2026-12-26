@@ -13,20 +13,25 @@ description: "Use when サーバーかデスクトップのリリースの前に
 
 作業ツリーが空（`git status --porcelain` の出力が無い）であることを確かめる。空でなければ、監査した内容と出す内容が食い違うので、先にコミットするか、出すコミットの worktree で行う。
 
-`BASE` は、同じ製品の前のリリースのコミットにする。
+`BASE` は、利用者がいま使っている版のコミットにする。タグや GitHub Releases は、配布に失敗した版にも残るので、それだけでは決めない。
 
-- デスクトップ: いちばん新しい `desktop-vX.Y.Z` のタグ（ADR 0014 の「リリースと版」）。
-- サーバー: タグの形が決まっていない。前に出したコミットを、依頼した人の指示か配布の記録から取る。
-- タグは `git ls-remote --tags origin` と `gh release list` で確かめる。手元だけにあるタグは使わない。
-- 前のリリースが無いと確かめられたら、最初のリリースとして空のツリーを使い、全ファイルを範囲にする。あるかどうか分からないときは、最初のリリースとみなさず、依頼した人に聞く。
+- 実際に配った版を、配布の記録か依頼した人の指示から取る。デスクトップは ADR 0014 の「配布経路」のホストが配っている版、サーバーは動いている版。利用者の版が複数あれば、いちばん古いものを使う。
+- 取った版のコミットを、`git ls-remote --tags origin` と `gh release list` に照らす（デスクトップのタグの形は ADR 0014 の「リリースと版」。サーバーのタグの形は決まっていない）。食い違えば、理由が分かるまで進めない。
+- まだ 1 度も配っていないと確かめられたら、最初のリリースとして空のツリーを使い、全ファイルを範囲にする。配ったかどうか分からないときは、最初のリリースとみなさず、依頼した人に聞く。
+
+手順 1 と 2 のコマンドは、1 つの bash のスクリプトにまとめて実行する。途中の失敗が 0 件に見えないように、先頭の `set` を外さない。
 
 ```bash
+set -euo pipefail
 export LC_ALL=C
-OUT=$(mktemp -d)
-BASE=<前のリリースのコミット>   # 最初のリリースなら BASE=$(git hash-object -t tree /dev/null)
+OUT=$(mktemp -d); echo "OUT=$OUT"
+BASE=<配った版のコミット>   # 最初のリリースなら BASE=$(git hash-object -t tree /dev/null)
+git rev-parse --verify "$BASE^{tree}" > /dev/null   # 失敗したら git fetch origin <タグかコミット> で取ってやり直す
 git diff --name-only --no-renames "$BASE" HEAD | sort > "$OUT/range"
 wc -l < "$OUT/range"
 ```
+
+スクリプトが 0 以外で終わったら、件数を使わず、直してやり直す。直せなければ、7 つのゲートと結論をすべて「確かめられなかった」にする。
 
 `--no-renames` は外さない。外すと、改名したファイルの元のパスが範囲から消える。
 
@@ -43,13 +48,14 @@ route() { # route <ゲートの記号> <パス...>
 }
 route A crates/pelway-db
 # …残りのゲートも同じ形で…
-sort -u "$OUT"/gate-* "$OUT"/dismissed-* 2>/dev/null | comm -23 "$OUT/range" - > "$OUT/residue"
+touch "$OUT/dismissed-none"
+sort -u "$OUT"/gate-* "$OUT"/dismissed-* | comm -23 "$OUT/range" - > "$OUT/residue"
 wc -l < "$OUT/residue"
 ```
 
 「古いパス」が出たら、移った先を探してこのスキルのパスを直す。消えたパスで 0 件になったゲートを、発火しなかったと報告しないためである。
 
-パスの一覧は出発点で、振り分けの根拠はファイルの中身である。残り（`residue`）を読み、ゲートの問いに触れるファイルはそのゲートに足す。どのゲートにも触れないファイルは、まとまりごとに理由を付けて `dismissed-<名前>` に書く。理由は「配布物に入らず、ゲートの検査も使っていない」のように、まとまりの全ファイルに当てはまるものにする。ゲートの検査が使う試験・スクリプト・手順書は外さず、そのゲートに入れる。検査を弱める変更が、検査の合格に隠れるためである。
+パスの一覧は出発点で、振り分けの根拠はファイルの中身である。範囲の全ファイルについて、すでにどこかのゲートに入ったものも含め、問いに触れるゲートをすべて選び、パスに無くても足す。1 つのゲートに入ったことは、ほかのゲートから外す理由にならない。どのゲートにも触れないファイルは、まとまりごとに理由を付けて `dismissed-<名前>` に書く。理由は「配布物に入らず、ゲートの検査も使っていない」のように、まとまりの全ファイルに当てはまるものにする。ゲートの検査が使う試験・スクリプト・手順書は外さず、そのゲートに入れる。検査を弱める変更が、検査の合格に隠れるためである。
 
 終わりの条件は、`residue` が 0 件になること。0 件にできなければ、残った件数とパスを報告に書き、監査の結論を「確かめられなかった」にする。
 
@@ -110,7 +116,7 @@ wc -l < "$OUT/residue"
 
 ### E. 外への送信と実行
 
-- パス: `crates/pelway-mail` `crates/pelway-llm` `crates/pelway-gateway` `crates/pelway-runner` `crates/pelway-schedule` `crates/pelway-contract/src/ledger.rs` `crates/pelway-contract/src/ledger`
+- パス: `crates/pelway-mail` `crates/pelway-llm` `crates/pelway-gateway` `crates/pelway-runner` `crates/pelway-schedule` `crates/pelway-http` `crates/pelway-contract/src/ledger.rs` `crates/pelway-contract/src/ledger`
 - 問い: 人の承認なしに、または二重に、外へ送る道が増えていないか。外の LLM に渡すデータや送り先が広がっていないか。
 - 確かめ方:
   - 上の crate の試験（`cargo nextest run --locked -p <crate>`）と、`crates/pelway-http/tests/real_send.rs` が通る。
@@ -127,7 +133,7 @@ wc -l < "$OUT/residue"
 
 ### G. 依存と検査
 
-- パス: `Cargo.toml` `Cargo.lock` `.cargo` `deny.toml` `deny-warn.toml` `osv-scanner.toml` `.semgrepignore` `.gitleaks.toml` `clippy.toml` `hk.pkl` `mise.toml` `mise.lock` `mise.security.toml` `mise.security.lock` `.mise` `.config` `.github` `scripts` `.agents/skills/audit-release`
+- パス: `Cargo.toml` `Cargo.lock` `client/bun.lock` `client/package.json` `.cargo` `deny.toml` `deny-warn.toml` `osv-scanner.toml` `.semgrepignore` `.gitleaks.toml` `clippy.toml` `hk.pkl` `mise.toml` `mise.lock` `mise.security.toml` `mise.security.lock` `.mise` `.config` `.github` `scripts` `.agents/skills/audit-release`
 - 問い: 公開済みの脆弱性がある依存を配らないか。ほかのゲートが頼る検査が弱まっていないか。
 - 確かめ方:
   - `mise run deny-check` と `mise run actions-lock-check` が通る。`client/bun.lock` の依存は、`.github/workflows/security-scan.yml` の、出すコミットを含む最新の実行の結果を見る。
@@ -137,9 +143,9 @@ wc -l < "$OUT/residue"
 
 7 行すべてを書く。状態は次の 3 つから選ぶ。
 
-- **発火した**: 範囲に 1 件以上あり、確かめ方をすべて終えた。結果に「問題なし」か、見つけた問題を書く。
+- **発火した**: 範囲に 1 件以上あり、確かめ方をすべて終え、古いパスも残っていない。結果に「問題なし」か、見つけた問題を書く。
 - **発火しなかった**: 範囲に 0 件で、パスが古くないことも確かめた。
-- **確かめられなかった**: 範囲に 1 件以上あり、終えられなかった確かめ方が 1 つでもある。理由と、確かめるのに要るものを書く。
+- **確かめられなかった**: 件数が分からない、古いパスの移った先が分からない、または終えられなかった確かめ方が 1 つでもある。0 件でもこの状態になる。理由と、確かめるのに要るものを書く。
 
 ```markdown
 監査: <製品> <BASE か「最初のリリース」>..<HEAD の 40 桁>
@@ -153,6 +159,6 @@ wc -l < "$OUT/residue"
 結論: <出せる | 止める | 確かめられなかった>
 ```
 
-結論は、見つけた問題が 1 つでもあれば「止める」、問題は無いが確かめられなかったゲートか残りがあれば「確かめられなかった」、どちらも無ければ「出せる」とする。「比較の対象なし（最初のリリース）」だけでは「確かめられなかった」にしない。
+結論は、見つけた問題が 1 つでもあれば「止める」、問題は無いが「確かめられなかった」のゲートか残りがあれば「確かめられなかった」、どちらも無ければ「出せる」とする。「比較の対象なし（最初のリリース）」だけでは「確かめられなかった」にしない。
 
 公開する前に直さないと危ない弱点は、報告や Issue に書かず、hatai に直接知らせる（`AGENTS.md`「Separate Issues」）。
