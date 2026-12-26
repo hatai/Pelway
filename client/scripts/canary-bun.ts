@@ -80,6 +80,13 @@ export function probeLintSupport(
   return { supported: result.status === 0, detail: `exit ${result.status ?? "不明"}`, timedOut: false };
 }
 
+// import.meta.main の無い処理系では下の判定が偽になり、lint をせずに exit 0 で終わる。黙って通さずに失敗させる。
+if (import.meta.main === undefined) {
+  throw new Error(
+    `canary-bun: この処理系（${process.version}）には import.meta.main が無い。mise.toml で固定した Node で動かす。`,
+  );
+}
+
 if (import.meta.main) {
   const target = currentTarget();
   if (process.env[REENTRY_GUARD] === "1") {

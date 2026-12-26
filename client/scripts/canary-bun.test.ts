@@ -150,10 +150,35 @@ describe("findCanaryBinary", () => {
     expect(findCanaryBinary(client, TARGET, "linux")).toBeUndefined();
   });
 
-  test("bun の包みが無いときは返さない", () => {
+  test("client/node_modules が無いときは返さない", () => {
     const root = mkdtempSync(join(tmpdir(), "canary-bun-"));
     roots.push(root);
     expect(findCanaryBinary(join(root, "client"), TARGET, "linux")).toBeUndefined();
+  });
+
+  test("本体の包みがあっても bun の包みが無いときは返さない", () => {
+    const { client } = makeTree();
+    rmSync(join(client, "node_modules", "bun"), { recursive: true });
+    makeBinaryPackage(join(client, "node_modules", "@oven", `bun-${TARGET}`));
+    // bun の包みもある同じ形の木で本体が返ることは「client/node_modules の中の本体を返す」が確かめる。
+    // 解決の結果はパスごとに覚えられるので、1 つの木で包みを足し引きして比べない。
+    expect(existsSync(join(client, "node_modules", "@oven", `bun-${TARGET}`, "bin", "bun"))).toBe(true);
+    expect(findCanaryBinary(client, TARGET, "linux")).toBeUndefined();
+  });
+});
+
+describe("import.meta.main の無い処理系", () => {
+  test("直接動かすと lint をせずに成功で終わらず、原因を示して失敗する", () => {
+    const { client } = makeTree();
+    const wrapper = copyWrapper(client);
+    // import.meta.main を持たない処理系を、本体の先頭で消して再現する（import は巻き上げられるので先頭に足せる）。
+    writeFileSync(wrapper, `delete (import.meta as { main?: boolean }).main;\n${readFileSync(wrapper, "utf8")}`);
+
+    const result = runCopiedWrapper(client, wrapper, join(client, "fake-count"));
+
+    expect(result.error).toBeUndefined();
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain("import.meta.main");
   });
 });
 
