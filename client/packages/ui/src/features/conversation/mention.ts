@@ -1,0 +1,44 @@
+/** メンションの候補に出すチャンネルの参加者。 */
+export interface MentionMember {
+  id: string;
+  name: string;
+  isAi: boolean;
+}
+
+/** カーソルの直前にある、入力途中の `@…`。 */
+export interface MentionToken {
+  /** `@` の位置。 */
+  start: number;
+  query: string;
+}
+
+// トークンに使える文字は、サーバーが本文からメンションを読む規則（`crates/pelway-contract/src/store.rs` の
+// `mention_tokens`）に合わせる。日本語は前の語と空白で区切らないので、`@` の直前で除くのはメールアドレスに
+// なる英数字と記号だけにする。日本語入力では全角の `＠` も打たれるので、候補は同じように出す。
+const TOKEN = String.raw`[\p{Alphabetic}\p{N}_-]`;
+const OPEN_TOKEN = new RegExp(String.raw`(?<![A-Za-z0-9._%+-])[@＠](${TOKEN}*)$`, "u");
+const WHOLE_TOKEN = new RegExp(`^${TOKEN}+$`, "u");
+
+export function findMentionToken(text: string, caret: number): MentionToken | null {
+  const match = OPEN_TOKEN.exec(text.slice(0, caret));
+  return match === null ? null : { start: match.index, query: match[1] ?? "" };
+}
+
+export function filterMembers(members: readonly MentionMember[], query: string): MentionMember[] {
+  const prefix = query.toLowerCase();
+  return members.filter(({ id, name }) => [name, id].some((key) => key.toLowerCase().startsWith(prefix)));
+}
+
+/** 入力途中の `@…` を `member` へのメンションに置き換え、続けて入力する位置を返す。 */
+export function insertMention(
+  text: string,
+  caret: number,
+  token: MentionToken,
+  member: MentionMember,
+  members: readonly MentionMember[],
+): { text: string; caret: number } {
+  // サーバーは表示名か ID の完全一致で宛先を決める。表示名で 1 人に決まらないときは ID を入れる。
+  const isUnique = members.filter(({ name }) => name === member.name).length === 1;
+  const before = `${text.slice(0, token.start)}@${WHOLE_TOKEN.test(member.name) && isUnique ? member.name : member.id} `;
+  return { text: before + text.slice(caret).replace(/^ /, ""), caret: before.length };
+}

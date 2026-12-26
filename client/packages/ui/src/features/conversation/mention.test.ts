@@ -1,0 +1,42 @@
+import { expect, test } from "bun:test";
+import { filterMembers, findMentionToken, insertMention, type MentionMember } from "./mention";
+
+const member = (id: string, name: string): MentionMember => ({ id, name, isAi: false });
+const tanaka = member("m-tanaka", "田中");
+const sato = member("m-sato", "佐藤");
+
+test.each([
+  ["@", 1, { start: 0, query: "" }],
+  ["確認お願いします@ハ", 10, { start: 8, query: "ハ" }],
+  ["改行の後\n＠m-s", 9, { start: 5, query: "m-s" }],
+  ["@田中 と @佐", 3, { start: 0, query: "田中" }],
+  ["@田中 ", 4, null],
+  ["user@example", 12, null],
+  ["@田中。", 4, null],
+])("%j のカーソル %d の直前から、入力途中のメンションを見つける", (text, caret, expected) => {
+  expect(findMentionToken(text, caret)).toEqual(expected);
+});
+
+test("候補は表示名か ID の前方一致で絞り込み、渡された参加者のほかは出さない", () => {
+  const members = [tanaka, sato];
+  expect(filterMembers(members, "")).toEqual(members);
+  expect(filterMembers(members, "佐")).toEqual([sato]);
+  expect(filterMembers(members, "M-TA")).toEqual([tanaka]);
+  expect(filterMembers(members, "山本")).toEqual([]);
+});
+
+test("候補を入れると、前後の文を残して @名前 と空白に置き換え、その直後にカーソルを置く", () => {
+  const insert = (text: string, caret: number, to: MentionMember, members: MentionMember[]) => {
+    const token = findMentionToken(text, caret);
+    if (token === null) throw new Error("no token");
+    return insertMention(text, caret, token, to, members);
+  };
+  expect(insert("了解 ＠佐 お願いします", 5, sato, [tanaka, sato])).toEqual({
+    text: "了解 @佐藤 お願いします",
+    caret: 7,
+  });
+  // サーバーが表示名の完全一致で 1 人に決められない名前は、ID で書く。
+  const spaced = member("m-1", "山田 太郎");
+  expect(insert("@", 1, spaced, [spaced]).text).toBe("@m-1 ");
+  expect(insert("@", 1, tanaka, [tanaka, member("m-2", "田中")]).text).toBe("@m-tanaka ");
+});

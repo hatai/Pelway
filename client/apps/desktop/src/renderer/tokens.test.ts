@@ -7,4 +7,5 @@ test("画面の入口がテーマ用の CSS と既定のテーマ属性を持つ
   expect(html).toContain('data-pw-theme="light"');
   expect(html).toContain('data-pw-platform="desktop"');
   expect(html).toContain('<link rel="stylesheet" href="./generated/tokens.css" />');
+  expect(html).toContain('<link rel="stylesheet" href="./app.css" />');
 });

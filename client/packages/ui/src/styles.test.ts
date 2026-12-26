@@ -8,9 +8,9 @@ const css = readFileSync(join(import.meta.dir, "components.css"), "utf8");
 const tokensJson = join(import.meta.dir, "../../../../docs/design-system/tokens/pelway.tokens.json");
 const tokens = new Set(generateThemesCss(readFileSync(tokensJson, "utf8")).match(/--pw-[a-z0-9-]+(?=:)/g));
 const structural =
-  /^(?:display|align-items|justify-content|flex-wrap|cursor|list-style|clip-path|box-sizing): |^flex: (?:none|1)$/;
+  /^(?:display|align-items|align-content|justify-content|flex-direction|flex-wrap|cursor|list-style|clip-path|box-sizing|position|overflow-y|overflow-wrap|white-space|field-sizing|resize): |^flex: (?:none|1)$|^(?:min|max|inset)?-?(?:block|inline)-(?:size|end|start): (?:0|100%|\d+dvh)$/;
 const themed =
-  /^(?:(?:margin|padding): 0|max-inline-size: calc\(100% - TOKEN - TOKEN\)|[a-z-]+: TOKEN(?: (?:TOKEN|solid))*)$/;
+  /^(?:(?:margin|padding): 0(?: TOKEN)?|grid-template-columns: TOKEN minmax\(0, 1fr\)|max-inline-size: calc\(100% - TOKEN - TOKEN\)|[a-z-]+: TOKEN(?: (?:TOKEN|solid))*)$/;
 
 function declarations(source: string): string[] {
   return Array.from(source.matchAll(/([^{}]+)\{([^{}]*)\}/g)).flatMap(([, selector = "", body = ""]) =>
@@ -37,7 +37,7 @@ test("UI 部品の CSS は色・寸法・書体をトークンの CSS 変数か�
 });
 
 test("操作できる部品すべてのフォーカス表示をトークンで描き、ほかの規則で消さない", () => {
-  const focus = ":is(.pw-button, .pw-input, .pw-list-option, .pw-dialog):focus-visible";
+  const focus = ":is(.pw-button, .pw-input, .pw-list-option, .pw-dialog, .pw-timeline):focus-visible";
   expect(declarations(css).filter((entry) => entry.includes("{ outline"))).toEqual([
     `${focus} { outline: var(--pw-cue-focus-ring-width) solid var(--pw-focus-ring)`,
     `${focus} { outline-offset: var(--pw-cue-focus-ring-offset)`,
