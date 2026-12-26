@@ -15,6 +15,7 @@ use pelway_contract::ids::{ChannelId, MemberId, MessageId, WorkspaceId};
 use pelway_contract::ledger::ApprovalLedger;
 use pelway_contract::member::{ChannelMember, MemberKind};
 use pelway_contract::message::Channel;
+use pelway_contract::reply_guard_pipeline::rate_limits;
 use pelway_contract::store::{DataStore, NewMessage, PurposeId, StoredMessage};
 use pelway_http::{SharedDataStore, SharedLedger, serve_with_store};
 
@@ -511,6 +512,7 @@ fn poll_pages_through_history_over_the_limit() {
 
     // 1 ページ分を超える履歴を保存部に足す（サーバーは limit 件までを返す
     // ため、クライアントが after_seq で続きを取らないと全件に届かない）。
+    // 時刻は reply-guard の時間窓より広い間隔にする。
     let extra = live::MESSAGE_PAGE_LIMIT as usize + 5;
     {
         let mut store = store.lock().expect("store lock");
@@ -527,7 +529,7 @@ fn poll_pages_through_history_over_the_limit() {
                         thread_root: None,
                         client_msg_id: None,
                     },
-                    3_000_000 + i as u64,
+                    3_000_000 + i as u64 * (rate_limits::WINDOW_MS + 1),
                 )
                 .expect("seed history message");
         }
@@ -754,6 +756,7 @@ fn poll_shows_new_posts_on_a_history_over_the_fetch_budget() {
     let (addr, store) = spawn_demo_server();
     // 1 件約 60 KiB の投稿を 570 件（合計で保持予算 32 MiB を超える配置。
     // ASCII 60,000 バイトなので投稿の要求本文上限 64 KiB に収まる投稿）。
+    // 時刻は reply-guard の時間窓より広い間隔にする。
     let extra = 570usize;
     {
         let mut store = store.lock().expect("store lock");
@@ -770,7 +773,7 @@ fn poll_shows_new_posts_on_a_history_over_the_fetch_budget() {
                         thread_root: None,
                         client_msg_id: None,
                     },
-                    4_000_000 + i as u64,
+                    4_000_000 + i as u64 * (rate_limits::WINDOW_MS + 1),
                 )
                 .expect("seed post");
         }

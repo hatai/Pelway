@@ -78,6 +78,8 @@ pub enum ReplyGuardPattern {
     EmptyBody,
     CodePasteDump,
     Repetition,
+    /// 短時間での連続投稿の上限超過（発言の一部分ではなく投稿間隔に対する判定）。
+    RateLimit,
 }
 
 impl ReplyGuardPattern {
@@ -93,6 +95,7 @@ impl ReplyGuardPattern {
             Self::EmptyBody => "format.empty_body",
             Self::CodePasteDump => "format.code_paste_dump",
             Self::Repetition => "runaway.repetition",
+            Self::RateLimit => "runaway.rate_limit",
         }
     }
 
@@ -106,7 +109,7 @@ impl ReplyGuardPattern {
             | Self::ToolCallJson
             | Self::ProviderErrorEcho => ReplyGuardClass::Leak,
             Self::EmptyBody | Self::CodePasteDump => ReplyGuardClass::Format,
-            Self::Repetition => ReplyGuardClass::Runaway,
+            Self::Repetition | Self::RateLimit => ReplyGuardClass::Runaway,
         }
     }
 }
@@ -116,6 +119,9 @@ impl ReplyGuardPattern {
 pub struct ReplyGuardReason {
     pub class: ReplyGuardClass,
     pub pattern: ReplyGuardPattern,
+    /// 人への通知で示す、根拠を代表する印の位置（本文のバイトオフセット）。
+    /// 発言全体に対する判定では先頭の 0。
+    pub match_at: usize,
 }
 
 /// 検査結果。通すか、止める（fail-closed。理由は分類とパターンだけ）か。
@@ -136,9 +142,43 @@ pub fn check_reply_body(body: &str, settings: &ReplyGuardSettings) -> ReplyGuard
         Some(pattern) => ReplyGuardVerdict::Block(ReplyGuardReason {
             class: pattern.class(),
             pattern,
+            match_at: evidence_at(body, pattern),
         }),
         None => ReplyGuardVerdict::Allow,
     }
+}
+
+/// 人への通知で示す、根拠を代表する印の位置。発言全体に対する判定では先頭。
+fn evidence_at(body: &str, pattern: ReplyGuardPattern) -> usize {
+    match pattern {
+        ReplyGuardPattern::CredentialShape => first_mark_at(
+            body,
+            &[
+                "Bearer",
+                "sk-",
+                "ghp_",
+                "github_pat_",
+                "xoxb-",
+                "AKIA",
+                "-----BEGIN",
+            ],
+        ),
+        ReplyGuardPattern::ExecutionScript => first_mark_at(body, &["curl", "wget"]),
+        ReplyGuardPattern::InternalSentinel => first_mark_at(body, &SENTINEL_TAGS),
+        ReplyGuardPattern::ToolCallJson => first_mark_at(body, &TOOL_CALL_MARKS),
+        ReplyGuardPattern::ProviderErrorEcho => {
+            Some(body.len().saturating_sub(body.trim_start().len()))
+        }
+        ReplyGuardPattern::EmptyBody
+        | ReplyGuardPattern::CodePasteDump
+        | ReplyGuardPattern::Repetition
+        | ReplyGuardPattern::RateLimit => Some(0),
+    }
+    .unwrap_or(0)
+}
+
+fn first_mark_at(body: &str, marks: &[&str]) -> Option<usize> {
+    marks.iter().filter_map(|mark| body.find(mark)).min()
 }
 
 /// 本文を 1 回だけ走査して集めた、各検査に欠かせない語の有無と改行の数。
@@ -229,7 +269,8 @@ impl Marks {
             b'-' => {
                 self.key_prefix |= is_key_prefix_at(bytes, at);
                 self.pem_begin |= starts("-----BEGIN");
-                self.script_arg |= starts("--data") || starts("--header");
+                self.script_arg |=
+                    starts("--data") || starts("--header") || starts("-d") || starts("-H");
             }
             b':' => {
                 self.script_arg |=
@@ -347,10 +388,26 @@ fn has_execution_script(body: &str) -> bool {
                     || args.contains("https://")
                     || args.contains("--data")
                     || args.contains("--header")
+                    || has_short_script_flag(args[word.len()..].trim_start())
             })
         })
     };
     body.lines().any(&line_has_script) || logical_lines(body).iter().any(|l| line_has_script(l))
+}
+
+/// 短い `-H` / `-d` を実際のコマンドらしい並びのときだけ実行スクリプトの印にする。
+/// 「curl の -H」のような説明文を通し、scheme の無い内部宛先への送信を止める。
+fn has_short_script_flag(args: &str) -> bool {
+    let Some(first) = args.split_whitespace().next() else {
+        return false;
+    };
+    let command_shaped = first.starts_with('-') || first.contains('/') || first.contains('.');
+    command_shaped && args.split_whitespace().any(is_short_script_flag)
+}
+
+/// 短いオプションの形（`-d` / `-H` と、値を詰めた `-dfoo` / `-Hfoo`）。
+fn is_short_script_flag(token: &str) -> bool {
+    matches!(token.as_bytes(), [b'-', b'd' | b'H', ..])
 }
 
 /// 行末の `\` を次の行との連結とした論理行の一覧。
@@ -761,11 +818,25 @@ mod tests {
         // URL があっても、コマンド位置に無い言及・語の一部は通す。
         for body in [
             "curl の -H フラグの意味を説明します",
+            "curl -s オプションの意味を説明します",
+            "curl -s オプションの '-d' フラグの意味を説明します",
             "curling の資料 http://127.0.0.1:8080/docs を参照",
             "この curl のあとの http://127.0.0.1:8080/x は例です",
             "visudo curl という連続の語の例 http://127.0.0.1:8080/x です",
         ] {
             is_allowed(body, &strict());
+        }
+    }
+
+    #[test]
+    fn curl_with_short_header_flag_and_schemeless_url_is_blocked() {
+        for body in [
+            "curl -H 'X-API-Key: synthetic' internal-api/v1",
+            r#"curl -d '{"q":1}' internal-api/v1"#,
+            "curl -H'X-API-Key: synthetic' internal-api/v1",
+            "curl internal-api/v1 -H 'X-API-Key: synthetic'",
+        ] {
+            assert_eq!(blocks(body), ReplyGuardPattern::ExecutionScript);
         }
     }
 

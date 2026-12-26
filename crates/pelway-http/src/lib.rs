@@ -106,9 +106,11 @@ use pelway_contract::ids::{BasisId, CardId, ChannelId, MemberId, WorkspaceId};
 use pelway_contract::ledger::ApprovalLedger;
 use pelway_contract::member::MemberKind;
 use pelway_contract::message::PostMessageRequest;
+use pelway_contract::reply_guard::ReplyGuardSettings;
+use pelway_contract::reply_guard_pipeline::REPLY_GUARD_AI_REJECTION;
 use pelway_contract::store::{
     CreateBasisRecordRequest, CreateUsePolicyRequest, DataStore, NewBasisRecord, NewMessage,
-    NewUsePolicy, PurposeId, StoreError, WithdrawBasisRecordRequest,
+    NewUsePolicy, PurposeId, ReplyGuardSettingsError, StoreError, WithdrawBasisRecordRequest,
 };
 use pelway_contract::task::ActionKind;
 use pelway_mail::SendOutcome;
@@ -355,6 +357,13 @@ pub enum HttpError {
     OriginNotAllowed,
     /// Host がループバックの許可リストに無い（DNS rebinding の遮断）。
     HostNotAllowed,
+    /// 権限の無い操作。
+    Forbidden,
+    /// reply-guard が Bot の発言を止めた。`message` は固定の汎用文だけ。
+    ReplyGuardBlocked {
+        /// AI へ返す固定の汎用文（理由・パターン・一致位置・本文は入れない）。
+        message: &'static str,
+    },
     /// ロックが poison するなど、内部状態に触れない。
     Internal,
 }
@@ -373,6 +382,8 @@ impl HttpError {
             Self::HeadersTooLarge => 431,
             Self::OriginNotAllowed => 403,
             Self::HostNotAllowed => 403,
+            Self::Forbidden => 403,
+            Self::ReplyGuardBlocked { .. } => 422,
             Self::Internal => 500,
         }
     }
@@ -1357,6 +1368,26 @@ fn route_inner(
         };
         return (resp, log::Route::Channels);
     }
+    if let Some(params) = match_path(
+        pelway_contract::message::CHANNEL_REPLY_GUARD_SETTINGS_PATH,
+        &segments,
+    ) {
+        let channel = params[0];
+        logger.emit(log::Event::RequestReceived {
+            route: log::Route::ReplyGuardSettings,
+            method,
+            card: None,
+        });
+        let resp = match req.method.as_str() {
+            "POST" => handle_set_reply_guard_settings(req, channel, store),
+            _ => Response::error(
+                405,
+                &HttpError::MethodNotAllowed,
+                log::Code::MethodNotAllowed,
+            ),
+        };
+        return (resp, log::Route::ReplyGuardSettings);
+    }
     if let Some(params) = match_path(pelway_contract::message::CHANNEL_MESSAGES_PATH, &segments) {
         let channel = params[0];
         logger.emit(log::Event::RequestReceived {
@@ -1904,10 +1935,13 @@ fn handle_create_basis_record(
         Ok(record) => record,
         // 参照形式以外の値(本文等の複製)は保存しない。列名は応答に出さない。
         Err(StoreError::InvalidReference { .. }) => return bad_request(),
-        // create で NotFound・Conflict は起こらない(網羅のための安全側)。
-        Err(StoreError::NotFound | StoreError::Conflict | StoreError::Unavailable) => {
-            return internal_error();
-        }
+        // create で NotFound・Conflict・ReplyGuardBlocked は起こらない(網羅のための安全側)。
+        Err(
+            StoreError::NotFound
+            | StoreError::Conflict
+            | StoreError::Unavailable
+            | StoreError::ReplyGuardBlocked,
+        ) => return internal_error(),
     };
     // 保存した: 仮名 ID・種別だけ。参照列（evidence_ref 等）の中身は出さない。
     logger.emit(log::Event::BasisRecordSaved {
@@ -1981,8 +2015,10 @@ fn handle_withdraw_basis_record(
         Err(StoreError::NotFound) => {
             Response::error(404, &HttpError::NotFound, log::Code::NotFound)
         }
-        // 撤回で Conflict は起こらない(網羅のための安全側)。
-        Err(StoreError::Conflict | StoreError::Unavailable) => internal_error(),
+        // 撤回で Conflict・ReplyGuardBlocked は起こらない(網羅のための安全側)。
+        Err(StoreError::Conflict | StoreError::Unavailable | StoreError::ReplyGuardBlocked) => {
+            internal_error()
+        }
     }
 }
 
@@ -2010,10 +2046,13 @@ fn handle_create_use_policy(
     ) {
         Ok(policy) => policy,
         Err(StoreError::InvalidReference { .. }) => return bad_request(),
-        // create で NotFound・Conflict は起こらない(網羅のための安全側)。
-        Err(StoreError::NotFound | StoreError::Conflict | StoreError::Unavailable) => {
-            return internal_error();
-        }
+        // create で NotFound・Conflict・ReplyGuardBlocked は起こらない(網羅のための安全側)。
+        Err(
+            StoreError::NotFound
+            | StoreError::Conflict
+            | StoreError::Unavailable
+            | StoreError::ReplyGuardBlocked,
+        ) => return internal_error(),
     };
     logger.emit(log::Event::UsePolicySaved {
         workspace: workspace_pid,
@@ -2254,6 +2293,46 @@ fn handle_get_channel(
     }
 }
 
+fn member_headers(req: &Request) -> Option<(&str, MemberKind)> {
+    let id = header(req, MEMBER_ID_HEADER).filter(|v| !v.is_empty())?;
+    let kind = MemberKind::parse(header(req, MEMBER_KIND_HEADER)?)?;
+    Some((id, kind))
+}
+
+/// reply-guard のチャンネル設定の変更（#453）。人間のチャンネル管理者だけ。
+/// Bot や外部主体からは変更できず、緩和できるのは大量貼り付けの観点だけ
+/// （緩和対象外の検査は [`ReplyGuardSettings`] 側の適用で保つ）。
+fn handle_set_reply_guard_settings(
+    req: &Request,
+    path_channel: &str,
+    store: &SharedDataStore,
+) -> Response {
+    let Some((member_id, member_kind)) = member_headers(req) else {
+        return bad_request();
+    };
+    let Ok(settings) = serde_json::from_slice::<ReplyGuardSettings>(&req.body) else {
+        return bad_request();
+    };
+    let Ok(mut store) = store.lock() else {
+        return internal_error();
+    };
+    let channel_id = ChannelId::from(path_channel);
+    match store.set_reply_guard_settings(
+        &channel_id,
+        &MemberId::from(member_id),
+        member_kind,
+        settings,
+    ) {
+        Ok(settings) => Response::json(200, &settings),
+        Err(ReplyGuardSettingsError::ChannelNotFound) => {
+            Response::error(404, &HttpError::NotFound, log::Code::NotFound)
+        }
+        Err(ReplyGuardSettingsError::Forbidden) => {
+            Response::error(403, &HttpError::Forbidden, log::Code::Forbidden)
+        }
+    }
+}
+
 /// メッセージ投稿（#327。04 §3 の `POST /v1/channels/{id}/messages`）。投稿者は
 /// 合成ヘッダー、`purpose_id` は P01（指定参加者への保存・配送）に固定。
 /// 無いチャンネルは 404。同じ `client_msg_id` の再送は冪等、違う内容は 409。
@@ -2264,14 +2343,7 @@ fn handle_post_message(
     logger: &log::Logger,
     runner: Option<&pelway_runner::Runner>,
 ) -> Response {
-    let Some(member_id) = header(req, MEMBER_ID_HEADER).filter(|v| !v.is_empty()) else {
-        return bad_request();
-    };
-    let Some(kind) = header(req, MEMBER_KIND_HEADER) else {
-        return bad_request();
-    };
-    // 種類は仕様 04 §2 の 4 値。ここでは形式だけでなく投稿者の member_kind として保存する。
-    let Some(member_kind) = MemberKind::parse(kind) else {
+    let Some((member_id, member_kind)) = member_headers(req) else {
         return bad_request();
     };
 
@@ -2313,6 +2385,18 @@ fn handle_post_message(
             // 同じ client_msg_id の再投稿だが内容が違う（04 §2 の 409）。
             Err(StoreError::Conflict) => (
                 Response::error(409, &HttpError::Conflict, log::Code::Conflict),
+                None,
+            ),
+            // 検査で止めた発言は保存しない。AI へ返すのは固定の汎用文だけで、
+            // 分類・パターン・一致位置・元の本文は応答にもログにも入れない。
+            Err(StoreError::ReplyGuardBlocked) => (
+                Response::error(
+                    422,
+                    &HttpError::ReplyGuardBlocked {
+                        message: REPLY_GUARD_AI_REJECTION,
+                    },
+                    log::Code::ReplyGuardBlocked,
+                ),
                 None,
             ),
             // Unavailable は保存先で確定できなかった投稿。同じ client_msg_id で送り直せる。

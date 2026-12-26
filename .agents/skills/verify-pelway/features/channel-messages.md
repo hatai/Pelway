@@ -7,6 +7,7 @@
 - 取得と差分: `GET /v1/channels/{channel_id}/messages?actor=<member_id>&after_seq=<seq>`（`seq` より後だけ）
 - メッセージの形（`crates/pelway-contract/src/store.rs` の `StoredMessage`）: `seq` はチャンネル内で単調に進む採番で、発言の順序はこれで決まる。`member_kind` は必須で 4 値（`human` / `bot` / `external_agent` / `external_tool`）。`client_msg_id` は冪等のための利用者側の ID で、HTTP の投稿の入力（`PostMessageRequest`）では必須だが、保存型では `Option` で、応答は保存型をそのまま返すため、無い発言ではキー自体が省略される。HTTP の投稿経路を通らない発言（デモの初期発言・Bot の投稿）は `client_msg_id` を持たず、GET の応答でも省略される。`thread_root` はスレッドの根のメッセージ ID で、無ければ無しで保存される。契約の `Message` 型（`message.rs`）は `client_msg_id` を必須とするが、保存部は意図的にそちらを使わず `StoredMessage` を使う（store.rs の冒頭の注記）
 - スレッド: `thread_root` は保存されて応答に返るが、スレッド単位で読む経路や表示はまだ無い。保存されることと、スレッドの機能があることは別である
+- 発言の出口検査: Bot の投稿は保存前に reply-guard を通し、止めた投稿は 422 `reply_guard_blocked` で保存されない。大量貼り付けの緩和だけ `POST /v1/channels/{channel_id}/reply-guard-settings` で変えられる（操作者はチャンネル管理者。現在の縮約では members の先頭の人間）
 
 ## How to get to it (user POV)
 
@@ -14,7 +15,7 @@
 
 ## Driving it with verify-run
 
-`verify-run --feature decision` の起動の合図（一覧と `after_seq=0` で seed を確かめる）、段 2（投稿）、段 3（同じ `client_msg_id` の再送が同じ `message_id`）、段 5（`after_seq` で読み戻し、依頼が 1 件だけ）、段 9（決定後に `after_seq=0` で取り直す）。応答は `steps/NN-seed-channels.resp`・`steps/NN-seed-messages.resp`・`steps/NN-mention.resp`・`steps/NN-mention-resend.resp`・`steps/NN-messages-after-mention.resp`・`steps/NN-final-messages.resp`。テストは `mise exec -- cargo test -p pelway-http --locked --offline --test channels`。
+`verify-run --feature decision` の起動の合図（一覧と `after_seq=0` で seed を確かめる）、段 2（投稿）、段 3（同じ `client_msg_id` の再送が同じ `message_id`）、段 5（`after_seq` で読み戻し、依頼が 1 件だけ）、段 9（決定後に `after_seq=0` で取り直す）。応答は `steps/NN-seed-channels.resp`・`steps/NN-seed-messages.resp`・`steps/NN-mention.resp`・`steps/NN-mention-resend.resp`・`steps/NN-messages-after-mention.resp`・`steps/NN-final-messages.resp`。テストは `mise exec -- cargo test -p pelway-http --locked --offline --test channels` と `mise exec -- cargo test -p pelway-contract --locked --offline --test reply_guard_pipeline`（遮断と設定の経路は verify-run では駆動しない）。
 
 ## Gotchas
 
@@ -23,3 +24,4 @@
 - 同じ `client_msg_id`・同じ内容の再送は同じメッセージを返し、記録は増えない。冪等のキーは workspace × 投稿者 × `client_msg_id` で、内容の比較にはチャンネル・`member_kind`・`purpose_id`・本文・`thread_root` が入る。どれかが違う再送は 409 で記録しない。API では `client_msg_id` は必須で、無い投稿は 400 で保存されない（store の API では無しも許すが、その経路は HTTP に出ていない）。run ごとに `cm-verify-<run_id>` を使う。
 - 証拠の `.req`・`.resp` では `body` を `<redacted len=N>` に伏せている。本文には demo-check の canary を埋めてあり、証拠に出たら run が FAIL になる。
 - 保存はメモリだけ。プロセスを止めると投稿は消える（後片付けで消すべき一時状態はこれだけ）。
+- reply-guard の設定・通知・監査もメモリだけ。止めた発言の本文は既定の通知レコードか差し替えた通知先に残り、監査には理由コードと本文 hash だけが残る。
