@@ -409,15 +409,16 @@ run = "bun scripts/verify-plan.ts --dry-run"
 
 # client/（Electron と Octane の画面。ADR 0014）のタスク。手順は client/README.md。
 [tasks."client:bootstrap"]
-description = "client/ の依存を bun.lock どおりに入れる（Electron の本体は初めて起動したときに取ってくる）"
+description = "client/ の依存を bun.lock どおりに入れる（Electron の本体は client:dev が取ってくる）"
 dir = "{{config_root}}/client"
 run = "bun install --frozen-lockfile"
 
 [tasks."client:dev"]
-description = "Electron の開発版を起動する"
+description = "ローカルの Pelway サーバーと Electron の開発版を一緒に起動する（止めるとサーバーも止まる）"
 depends = ["client:bootstrap"]
-dir = "{{config_root}}/client/apps/desktop"
-run = "bun run dev"
+dir = "{{config_root}}/client"
+# electron-vite は Electron の本体が無いと取りに行かずに失敗するので、先に取ってくる（あれば何もしない）。
+run = ["node apps/desktop/node_modules/electron/install.js", "bun scripts/dev.ts"]
 
 # TypeScript の未導入の厳格化オプションのエラー件数を、type-ratchet-baseline.json 以下に縛る。
 [tasks."client:type-ratchet"]

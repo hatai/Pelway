@@ -8,13 +8,14 @@ Pelway のデスクトップアプリ（Electron）と、その画面（Octane�
 | ---------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
 | `apps/desktop/src/main/`     | Electron の main。窓、セキュリティの既定（`security.ts`）、同梱の資産を出す `pelway://app/`（`app-protocol.ts`）                             |
 | `apps/desktop/src/preload/`  | 画面に出す IPC の橋（`bridge.ts`）。`packages/contracts` で宣言したチャンネルだけを通す                                                      |
-| `apps/desktop/src/renderer/` | 画面の殻と、サーバーを取り直し続ける `useLiveSession.ts`。CSP は `index.html` に書く                                                         |
+| `apps/desktop/src/renderer/` | 画面の殻と、サーバーを取り直し続ける `useLiveSession.ts`。CSP は `index.html` と main の `csp.ts`                                            |
 | `packages/contracts/`        | IPC のチャンネルの一覧（`src/ipc.ts`）と、ワイヤ上の型（`src/wire.ts`）                                                                      |
 | `packages/core/`             | `pelway-client-core` を TypeScript に移したもの（契約・承認カードの状態機械・判断待ちの盤・入力キー判定）と、サーバーとの通信層（`live.ts`） |
 | `packages/ui/`               | 自前の UI 部品                                                                                                                               |
 | `packages/tokens/`           | デザイントークンの正本 JSON を CSS 変数に写す変換と、画面用の CSS を作る生成スクリプト                                                       |
 | `packages/i18n/`             | ja・en の画面文言カタログと文言の取得                                                                                                        |
 | `test/`                      | `bun test` の前に読むもの（happy-dom と、Octane のコンパイラを通す bun のプラグイン）と、偽の Pelway サーバー（`fake-pelway-server.ts`）     |
+| `scripts/`                   | 開発と検査のスクリプト。`mise run client:dev` の本体は `dev.ts`                                                                              |
 
 `packages/contracts/src/generated/` には `pelway-contract` から ts-rs で書き出した契約型を置く。`mise run contract:typegen` で作り直す。
 
@@ -49,8 +50,8 @@ typography の `--pw-type-*` は CSS の `font` shorthand なので、`font` プ
 リポジトリの直下で次を実行する。
 
 ```bash
-mise run client:bootstrap   # 依存を入れる（Electron の本体は初めて起動したときに取ってくる）
-mise run client:dev         # Electron の開発版を起動する
+mise run client:bootstrap   # 依存を入れる（Electron の本体は client:dev が取ってくる）
+mise run client:dev         # ローカルの Pelway サーバーと Electron の開発版を一緒に起動する
 mise run client:verify      # 整形・lint・文言検査・型検査・試験（mise run verify からも回る）
 ```
 
@@ -68,9 +69,18 @@ lint を自動検査から呼ぶときは `bun run lint` を通さない。Bun �
 
 ## デモサーバーへの接続
 
-renderer はローカルのデモサーバーへ直接 fetch する。開発版（electron-vite の dev server）と配布版（`pelway://app`）で接続先は同じ既定値 `http://127.0.0.1:8787` とし、CSP の `connect-src` では、同一オリジン（開発版では Vite の HMR を含む）とこの Origin だけを許す。ページの Origin は開発版が `http://localhost:5173`、配布版が `pelway://app` と違うため、サーバー側の CORS はこの 2 つを既定で許す。
+`mise run client:dev` は、`pelway-demo-server` をビルドして起動し、待ち受けたアドレスを `PELWAY_SERVER_URL` で Electron に渡す。窓を閉じるか端末で Ctrl+C を押すと、サーバーも止まる。サーバーが起動できないとき（ポートが使用中など）は Electron を起動しない。
 
-`PELWAY_SERVER_URL` で固定ポート以外を使う経路は main（`server-config.ts`）にあるが、静的な CSP のデモサーバー向けの接続先は `http://127.0.0.1:8787` だけを許す。固定ポート以外で renderer の通信を使うときは、接続先を決める変更（#757）で CSP の `connect-src` をその接続先の Origin に合わせる。
+既定のポートの代わりに別のポートを使うときは、どちらか一方の変数を渡す。
+
+```bash
+PELWAY_SERVER_URL=http://127.0.0.1:9999 mise run client:dev   # ポートを指定する
+PELWAY_DEMO_BIND_ADDR=127.0.0.1:0 mise run client:dev         # 空いているポートを使う
+```
+
+renderer はサーバーへ直接 fetch する。接続先は main が決め（`server-config.ts`）、CSP の `connect-src` は同一オリジン（開発版では Vite の HMR を含む）とその接続先の Origin だけを許す（`csp.ts`）。ページの Origin は開発版が `http://localhost:5173`、配布版が `pelway://app` と違うため、サーバー側の CORS はこの 2 つを既定で許す。
+
+開発サーバーのポートが使用中のとき、`client:dev` は別のポートへ移らずに失敗する。移ると Origin が変わり、サーバーの CORS に拒まれるためである。
 
 ### サーバーが許す Origin の設定
 

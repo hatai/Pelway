@@ -120,7 +120,7 @@ client/                 Web と Electron（Node。版は mise で固定）
 - **lint の追加の検査**：使っていないコードの検出（knip）は、土台ができてから決める。型の抜けを「減る方向にだけ」縛る仕組みは Issue #774 で `client:type-ratchet` として決めた。使い方は `client/README.md` の「TypeScript の型エラーラチェット」を参照する。
 - **依存の更新**：`.github/dependabot.yml` に npm の項目を足し、今の cargo・actions と同じく cooldown を 7 日にする。Electron の major は別のグループにする。`osv-scanner.toml` の対象に JS の lockfile を足す。npm の依存の監査とライセンスの検査は、cargo-deny と別に足す。
 - **クラッシュとログ**：main のログは秘密（トークン、Authorization など）を伏せてから、ユーザーデータのフォルダに回しながら書く。クラッシュダンプは手元に残すだけで、外へ送らない。終了の記録で「きれいに終わらなかった」ことを次の起動で見分け、画面に出す。不具合のときは、利用者が「診断情報を書き出す」でログとダンプを zip にして手で渡す。D3 では分析のイベントを外へ送らない。
-- **開発環境**：`mise run client:dev` で、ローカルの Pelway サーバーと Electron の開発版を一緒に起動する（常駐させるものは `pitchfork.toml` で扱う）。`mise run client:bootstrap` で依存を入れる。画面の確認は開発版で行う。
+- **開発環境**：`mise run client:dev` で、ローカルの Pelway サーバーと Electron の開発版を一緒に起動する。サーバーは `client:dev` と一緒に止めるので、`pitchfork.toml` の常駐プロセスにはせず、起動スクリプトの子プロセスにする（`client/scripts/dev.ts`）。`mise run client:bootstrap` で依存を入れる。画面の確認は開発版で行う。
 - **リリースの通知**：`notify-grokbot.yml` の仕組みにリリースのイベントを足す。`docs/agents/notify-payloads.md` の変更になるので、手順書の変更として hatai の承認が要る。
 
 ## Electron のセキュリティの既定
@@ -150,7 +150,7 @@ Electron 公式の[セキュリティチェックリスト](https://www.electron
 | 19 | Check which fuses you can change | 採る | `RunAsNode` など使わない fuse を切り、asar の完全性の検査を有効にする |
 | 20 | Do not expose Electron APIs to untrusted web content | 採る | preload の `contextBridge` で出すのは、`packages/contracts` で宣言したチャンネルだけを通す `invoke`/`on` の橋 1 つ。`ipcRenderer` をそのまま出さない |
 
-画面と server の業務通信は、renderer から直接 fetch する。server は CORS の Origin 許可リストで Electron の renderer を限定し、renderer は CSP の `connect-src` で接続先を自前の server に絞る（#817）。接続先は開発版・配布版ともに既定 `http://127.0.0.1:8787` で、`connect-src` も同一オリジン（開発版では Vite の HMR を含む）とこの Origin だけを許す。ページの Origin は開発版が `http://localhost:5173`、配布版が `pelway://app` と違い、CORS の既定はこの 2 つを許す。`PELWAY_SERVER_URL` で固定ポート以外を使うときは、接続先を決める変更（#757）が `connect-src` をその Origin に合わせる。server 側の検査（Origin、CSRF、WebSocket の認証。v0.7 [04](../technical/v0.7/body/04-data-api-realtime.md)）は、Electron から来る要求にも省かない。
+画面と server の業務通信は、renderer から直接 fetch する。server は CORS の Origin 許可リストで Electron の renderer を限定し、renderer は CSP の `connect-src` で接続先を自前の server に絞る（#817）。接続先は main が決め、`connect-src` は同一オリジン（開発版では Vite の HMR を含む）とその接続先の Origin だけを許す（`client/apps/desktop/src/main/csp.ts`）。ページの Origin は開発版が `http://localhost:5173`、配布版が `pelway://app` と違い、CORS の既定はこの 2 つを許す。server 側の検査（Origin、CSRF、WebSocket の認証。v0.7 [04](../technical/v0.7/body/04-data-api-realtime.md)）は、Electron から来る要求にも省かない。
 
 ## 配布とライセンス表示
 

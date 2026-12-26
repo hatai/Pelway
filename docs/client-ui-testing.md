@@ -28,14 +28,14 @@
 
 ## 4. CSP の試験
 
-- renderer の CSP は `client/apps/desktop/src/renderer/index.html` の `<meta http-equiv="Content-Security-Policy">` が正本。試験では HTML を読み、directive ごとに分解して確かめる（例は `client/apps/desktop/src/renderer/csp.test.ts`）。
+- renderer の CSP は、`client/apps/desktop/src/renderer/index.html` の `<meta http-equiv="Content-Security-Policy">` と、main が応答のヘッダーで重ねる `connect-src`（`client/apps/desktop/src/main/csp.ts`）の 2 つで、両方を満たす通信だけが通る。`<meta>` は HTML を読んで directive ごとに分解し（`client/apps/desktop/src/renderer/csp.test.ts`）、ヘッダーは main の単体試験で確かめる（`client/apps/desktop/src/main/csp.test.ts`）。
 - `script-src 'self'` と `object-src 'none'` を外さない。外部のスクリプトや object を足す変更は、ADR 0014 のセキュリティの既定に反する。
 - `frame-ancestors` は `<meta>` の CSP では効かないので、HTML に書かない。窓の遷移と新しい窓は main の `hardenWebContents` で止める。
-- サーバーへ renderer から直接 fetch する通信では、CSP の `connect-src` で接続先を自前の server に絞る。現在の接続先は開発版・配布版ともに既定 `http://127.0.0.1:8787` で、`connect-src` も同一オリジン（開発版では Vite の HMR を含む）とこの Origin だけを許す。`connect-src` を変えるときは `csp.test.ts` も同じ変更で直す。`PELWAY_SERVER_URL` で固定ポート以外を使うときは、接続先を決める変更（#757）が `connect-src` をその Origin に合わせる。
+- サーバーへ renderer から直接 fetch する通信では、CSP の `connect-src` で接続先を自前の server に絞る。接続先のポートは起動ごとに決まるので、1 つのオリジンへの絞り込みは `<meta>` ではなくヘッダーの側で行う。
 
 ## 5. この文書の試験で確かめられないもの
 
-- `mise run client:dev` での起動は、GUI がある環境で人が確かめる。デモサーバーが動いていればチャンネルの会話が出て、動いていなければ「つながっていません」と出る。手順は verify-pelway の `features/client-ui.md`、全言語での見え方の手順は `client/README.md`。
+- `mise run client:dev` での起動は、GUI がある環境で人が確かめる。サーバーにつながればチャンネルの会話が出て、つながらなければ「つながっていません」と出る。手順は verify-pelway の `features/client-ui.md`、全言語での見え方の手順は `client/README.md`。
 - Playwright の Electron E2E は #762 で作る。E2E ができるまで、実際の Chromium の描画・OS 連携・ウィンドウの挙動を `bun test` で合格にしない。
 - 実機の IME・文字選択・NVDA・VoiceOver・Orca は 3 OS で確かめる。happy-dom の試験はその代わりにならない。
-- 通信層と画面の試験は偽の Pelway サーバー（`client/test/fake-pelway-server.ts`）の上で動く。CORS・CSP・実サーバーとの食い違いは検出できないので、通信を変えたときは実サーバーと Electron の開発版を起動して確かめる。サーバーと開発版の同時起動は #757 で進める。
+- 通信層と画面の試験は偽の Pelway サーバー（`client/test/fake-pelway-server.ts`）の上で動く。CORS・CSP・実サーバーとの食い違いは検出できないので、通信を変えたときは `mise run client:dev` で実サーバーと Electron の開発版を起動して確かめる。
