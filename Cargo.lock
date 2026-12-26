@@ -4994,9 +4994,11 @@ dependencies = [
 name = "pelway-agent-watch"
 version = "0.0.0"
 dependencies = [
+ "axum",
  "libc",
  "serde",
  "serde_json",
+ "tokio",
 ]
 
 [[package]]

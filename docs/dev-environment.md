@@ -588,7 +588,7 @@ container run --rm alpine echo hello   # hello 程度の smoke
 
 ## pitchfork について
 
-- ツールは mise で 2.33.1 に固定する。
+- ツールの版は `mise.toml` で固定する。
 - `pitchfork.toml` には AI 開発チームの見張り役 `agent-watch`（`crates/pelway-agent-watch`）と、worktree の片付け `agent-worktree-prune` を定義する。`agent-watch` は T3 のスレッドの状態変化を Grok Bot の webhook に通知し、同じ知らせを指揮役の受信箱に書いて、いまの指揮役のスレッドを起こす常駐プロセスで、仕様は `docs/superpowers/specs/agent-team.md`「見張り役と通知」。
 - `agent-worktree-prune` は cron（毎時 0 分）で `scripts/agent-worktree-prune --auto` を走らせる。消すのは `~/.t3/worktrees/Pelway` の下の、settle されたスレッドの（またはスレッドの無い）worktree のうち、main に取り込み済みか PR がマージ済み・クローズ済みのもの。未追跡のファイルは捨て、追跡ファイルに変更が残るものは残す。生きているプロセスのカレントディレクトリ（`/proc/<pid>/cwd`）が中にある worktree と、最後の変更（作業ツリーと、git dir の `HEAD`・`index` の更新時刻のうち新しいもの）から 6 時間以内の worktree も残す。この 2 つは一覧を作るときと消す直前の両方で確かめる（消す直前は、更新時刻の走査の間に始まったプロセスも見逃さないよう、走査の後にもプロセスを確かめ直す）。`t3 thread list` に出ない `delegate_task` の子スレッドの worktree を守るためで、T3 の CLI には子スレッドを列挙する手段が無い。T3 に問い合わせられない回と `/proc` を読めない回は何も消さない。消したあとに `git worktree prune`・`git fetch --prune origin`・`mbx gc` を走らせる。pitchfork の supervisor が動いていれば、`pitchfork start` しなくても cron で動く。supervisor は各 worktree の `pitchfork.toml` の cron も動かすが、`--auto` は main の checkout 以外では何もせずに終わり、同時に 2 つは走らない（`$XDG_STATE_HOME/pelway/agent-worktree-prune.lock`）。
 
@@ -610,6 +610,39 @@ container run --rm alpine echo hello   # hello 程度の smoke
   | `pitchfork logs agent-watch` | ログ（送ったイベントと HTTP ステータス。秘密と返答の本文は出さない） |
 
 - `agent-watch` の内部仕様（状態ファイル・リトライ・送信期限・受信箱・起こし判定・書き換え検知・タイムアウト）の正本は [docs/agents/agent-watch.md](agents/agent-watch.md)。
+- OTel の合図の並行測定（通知は変わらない。ログの読み方は [docs/agents/agent-watch.md](agents/agent-watch.md)）:
+  1. 見張り役を入れ替え、`shadow` で動かす。`pitchfork logs agent-watch` に `SIGNAL shadow listening=` が出れば受信できる。
+
+     ```bash
+     mise run agent-watch-install
+     printf 'shadow\n' > ~/.config/pelway-agent-notify/agent-watch-signal
+     pitchfork restart agent-watch
+     ```
+
+  2. 実行中のスレッドが無いときに、T3 の「Settings → Maintenance → Diagnostics」で traces の送り先を `http://127.0.0.1:43180/v1/traces` にし、T3 サーバーを再起動する。
+  3. 直近 3 日の比較の結果を、イベントの種類ごとに数える。
+
+     ```bash
+     pitchfork logs agent-watch --raw --no-pager --since "$(date -d '3 days ago' '+%Y-%m-%d %H:%M:%S')" |
+       grep -o 'SIGNAL compare .*' | sed -E 's/thread=[^ ]+ //; s/ lead_secs=.*//' | sort | uniq -c
+     ```
+
+     `updatedAt` より前に終わった合図で対応とみなした件数は、同じログを `grep -c 'ended_secs=-'` で数える。合図の無かった変化は `grep 'matched=false'` で 1 件ずつ出し、スレッド ID から原因を調べる。対応する合図のある割合は、終了（`finished`・`failed`・`cancelled`）と `waiting` のそれぞれで、`matched=true` の件数を `matched=true` と `matched=false` の合計で割って出す。`excluded=` の行は割合に入れず、件数だけを報告する。
+
+  4. 途切れた後に戻った分の `silent_secs` を合計する（秒）。コマンドで扱えない分は手で直す。`SIGNAL silent` の行のうち、次に出る行が `SIGNAL active` でないものは、1 行ごとに途切れの時間を足す。終わりは、次が `SIGNAL shadow listening=`（途切れている間の再起動）ならその行の時刻、次の行が無ければ今とする。始まりは、`SIGNAL silent` の行の時刻から `crates/pelway-agent-watch/src/compare.rs` の `SILENT_MS` を引いたおおよその時刻とする。T3 を止めていた時間も合計に入るので、手元の記録をもとに引く。割合は、この合計を、T3 と agent-watch の両方が動いていた秒数（直近 3 日から、どちらかが止まっていた時間を引く）で割って出す。時刻を見るため、このコマンドには `--raw` を付けない。
+
+     ```bash
+     pitchfork logs agent-watch --no-pager --since "$(date -d '3 days ago' '+%Y-%m-%d %H:%M:%S')" |
+       grep -E 'SIGNAL (silent|active|shadow listening=)' | tee /dev/stderr | awk -F'silent_secs=' 'NF > 1 { s += $2 } END { print s + 0 }'
+     ```
+
+  5. CPU の使用率を見る（起動からの平均。agent-watch が動かす `t3` は含まない）。
+
+     ```bash
+     ps -o cputimes=,etimes= -p "$(pgrep -x pelway-agent-wa)" | awk '{printf "%.2f%%\n", 100 * $1 / $2}'
+     ```
+
+  - 戻すには、設定ファイルに `off` と書いて `pitchfork restart agent-watch`。T3 の送り先は残してもよく、T3 の再起動は要らない。
 - 送らずに試すには `cargo run -p pelway-agent-watch -- --once --dry-run`（状態ファイルは読むだけで書き換えず、受信箱にも書かず、起こしも送らない）。
 - 再起動のあとの自動起動: `pitchfork.toml` の `agent-watch` には `boot_start = true` を付けてあり、login 時に起動する pitchfork の supervisor（`pitchfork supervisor run --boot`）が agent-watch を起動する。起動時の supervisor は作業ディレクトリを持たず、読むのはユーザーの設定（`~/.config/pitchfork/config.toml`）と、その `[namespaces]` に登録されたプロジェクト（とその全 worktree）の `pitchfork.toml` だけなので、次の 3 つを PC 側で入れておく。3 つともリポジトリの外の設定で、hatai が OK のうえで手で行う。
   1. supervisor の login 時の起動を登録する: `pitchfork boot enable`（sudo なし。`~/.config/systemd/user/pitchfork.service` ができる）。`pitchfork boot status` が `Boot start is enabled` になれば済み。
