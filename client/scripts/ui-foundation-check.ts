@@ -25,11 +25,13 @@ const RAW_ROLES =
 const COLOR_LITERAL =
   /(?<![\w&-])#(?:[\da-f]{3,4}|[\da-f]{6}|[\da-f]{8})(?![\w-])|\b(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch|color|color-mix)\(/i;
 const COLOR_PROPERTY = /^(?:(?:[a-z-]+-)?color|background|fill|stroke): /;
-const LENGTH_LITERAL = /(?<![\w.#-])(?:\d*\.)?\d+(?:px|r?em|r?lh|ch|ex|pt|[sld]?v(?:h|w|b|i|min|max))(?![\w-])/;
+const LENGTH_LITERAL =
+  /(?<![\w.#]|\w-)(?:\d*\.)?\d+(?:px|r?em|r?lh|ch|ex|cm|mm|in|pc|pt|cq(?:w|h|i|b|min|max)|[sld]?v(?:h|w|b|i|min|max))(?![\w-])/;
 
-// 配置だけの宣言と、トークンから引く宣言。どちらにも当たらない宣言は、知らない性質も含めて違反にする。
+// 配置だけの宣言（長さを書いたら違反）と、画面に対する大きさと、トークンから引く宣言。どれにも当たらない宣言は、知らない性質も含めて違反にする。
 const STRUCTURAL =
-  /^(?:display|align-items|align-content|justify-content|flex-direction|flex-wrap|cursor|list-style|clip-path|box-sizing|position|overflow-y|overflow-wrap|white-space|field-sizing|resize): |^flex: (?:none|1)$|^(?:min|max|inset)?-?(?:block|inline)-(?:size|end|start): (?:0|100%|\d+dvh)$/;
+  /^(?:display|align-items|align-content|justify-content|flex-direction|flex-wrap|cursor|list-style|clip-path|box-sizing|position|overflow-y|overflow-wrap|white-space|field-sizing|resize): |^flex: (?:none|1)$/;
+const RELATIVE_SIZE = /^(?:min|max|inset)?-?(?:block|inline)-(?:size|end|start): (?:0|100%|\d+dvh)$/;
 const THEMED =
   /^(?:(?:margin|padding|border): 0(?: TOKEN)?|box-shadow:(?:\s+inset 0 0 0 TOKEN TOKEN,?)+|grid-template-columns: TOKEN minmax\(0, 1fr\)|max-inline-size: calc\(100% - TOKEN - TOKEN\)|[a-z-]+: TOKEN(?: (?:TOKEN|solid))*)$/;
 // popover の既定の位置と見た目を打ち消す宣言。110px は、トークンの正本が説明だけで決めていて、値のトークンが無い。
@@ -41,11 +43,17 @@ const TOAST_PLACEMENT = new Set([
   "background: none",
 ]);
 
-function declarationKind({ selector, text }: Declaration, tokens: ReadonlySet<string>): Kind | undefined {
+function declarationKind(declaration: Declaration, tokens: ReadonlySet<string>): Kind | undefined {
+  const { selector } = declaration;
+  const text = declaration.text
+    .replace(/^([\w-]+)\s*:\s*/, "$1: ")
+    .replace(/\s*,\s*/g, ", ")
+    .replace(/\s+/g, " ");
   if (selector === ".pw-toasts" && TOAST_PLACEMENT.has(text)) return undefined;
   const themed = text.replace(/var\((--pw-[a-z0-9-]+)\)/g, (use, name) => (tokens.has(name) ? "TOKEN" : use));
   const hasColor = COLOR_LITERAL.test(text);
-  if (!hasColor && (STRUCTURAL.test(themed) || THEMED.test(themed))) return undefined;
+  const isPlacement = (STRUCTURAL.test(text) && !LENGTH_LITERAL.test(text)) || RELATIVE_SIZE.test(text);
+  if (!hasColor && (isPlacement || THEMED.test(themed))) return undefined;
   return hasColor || COLOR_PROPERTY.test(text) ? "color" : "value";
 }
 
@@ -78,45 +86,124 @@ const scanCss = (sourceText: string, tokens: ReadonlySet<string>): Found[] =>
     return kind === undefined ? [] : [{ offset: declaration.offset, kind, text: declaration.text }];
   });
 
-/** 条件式の枝を開いて、書いてある文字列と数だけを返す。実行時に決まる値は返さない。 */
-const staticLeaves: (value: unknown) => { node: ast.AstNode; text: string }[] = (value) => {
-  const node = ast.isAstNode(value) ? ast.unwrapExpression(value) : undefined;
+type Binding = { name: string; scope: ast.AstNode; value: ast.AstNode | undefined };
+type Resolve = (value: unknown) => ast.AstNode | undefined;
+
+const SCOPE =
+  /^(?:Program|BlockStatement|FunctionDeclaration|FunctionExpression|ArrowFunctionExpression|For\w*Statement)$/;
+
+/** 名前を、同じファイルでその名前に入れた式にたどる関数を返す。引数や import のように、値が書かれていない名前は undefined にする。 */
+function bindingsOf(root: ast.AstNode): (identifier: ast.AstNode) => ast.AstNode | undefined {
+  const bindings: Binding[] = [];
+  const bind = (pattern: unknown, scope: ast.AstNode, value: ast.AstNode | undefined): void => {
+    if (!ast.isAstNode(pattern)) return;
+    if (pattern.type === "Identifier") bindings.push({ name: String(pattern["name"]), scope, value });
+    else for (const child of ast.childAstNodes(pattern)) bind(child, scope, undefined);
+  };
+  const walk = (node: ast.AstNode, outer: ast.AstNode): void => {
+    const scope = SCOPE.test(node.type) ? node : outer;
+    if (node.type === "FunctionDeclaration") bind(node["id"], outer, node);
+    for (const parameter of ast.nodeChildren(node["params"])) bind(parameter, scope, undefined);
+    if (node.type === "VariableDeclarator") {
+      bind(node["id"], scope, ast.isAstNode(node["init"]) ? node["init"] : undefined);
+    }
+    for (const child of ast.childAstNodes(node)) walk(child, scope);
+  };
+  walk(root, root);
+  const contains = (scope: ast.AstNode, node: ast.AstNode): boolean =>
+    (scope.start ?? 0) <= (node.start ?? 0) && (node.end ?? 0) <= (scope.end ?? 0);
+  // 内側の scope ほど後から始まる。
+  return (identifier) =>
+    bindings
+      .filter(({ name, scope }) => name === identifier["name"] && contains(scope, identifier))
+      .sort((left, right) => (right.scope.start ?? 0) - (left.scope.start ?? 0))[0]?.value;
+}
+
+/** 括弧や型の注釈を外し、名前と `styles.box` の形を、書いてある式までたどる。 */
+function resolver(bindingOf: (identifier: ast.AstNode) => ast.AstNode | undefined): Resolve {
+  const resolve = (value: unknown, seen: readonly ast.AstNode[]): ast.AstNode | undefined => {
+    const node = ast.isAstNode(value) ? ast.unwrapExpression(value) : undefined;
+    if (node === undefined || seen.includes(node)) return undefined;
+    const next = [...seen, node];
+    if (node.type === "JSXExpressionContainer") return resolve(node["expression"], next);
+    if (node.type === "Identifier") return resolve(bindingOf(node), next);
+    if (node.type !== "MemberExpression") return node;
+    const key = ast.staticKeyText(node["property"], node["computed"]);
+    const object = resolve(node["object"], next);
+    const property = ast
+      .nodeChildren(object?.type === "ObjectExpression" ? object["properties"] : undefined)
+      .find((entry) => key !== undefined && ast.staticKeyText(entry["key"], entry["computed"]) === key);
+    return resolve(property?.["value"], next);
+  };
+  return (value) => resolve(value, []);
+}
+
+/** 条件式の枝を開く。 */
+const branches: (value: unknown, resolve: Resolve) => ast.AstNode[] = (value, resolve) => {
+  const node = resolve(value);
   if (node === undefined) return [];
-  if (node.type === "JSXExpressionContainer") return staticLeaves(node["expression"]);
-  if (node.type === "ConditionalExpression") return [node["consequent"], node["alternate"]].flatMap(staticLeaves);
-  if (node.type === "LogicalExpression") return [node["left"], node["right"]].flatMap(staticLeaves);
-  if (node.type === "UnaryExpression" && node["operator"] === "-") {
-    return staticLeaves(node["argument"]).map((leaf) => ({ node, text: `-${leaf.text}` }));
+  if (node.type === "ConditionalExpression") {
+    return [node["consequent"], node["alternate"]].flatMap((branch) => branches(branch, resolve));
   }
-  const text = typeof node["value"] === "number" ? String(node["value"]) : ast.staticStringText(node);
-  return text === undefined ? [] : [{ node, text }];
+  if (node.type === "LogicalExpression") {
+    return [node["left"], node["right"]].flatMap((branch) => branches(branch, resolve));
+  }
+  return [node];
 };
+
+/** 書いてある文字列と数だけを返す。実行時に決まる値は返さない。 */
+const staticLeaves = (value: unknown, resolve: Resolve): { node: ast.AstNode; text: string }[] =>
+  branches(value, resolve).flatMap((node) => {
+    const isNegative = node.type === "UnaryExpression" && node["operator"] === "-";
+    const operand = isNegative ? resolve(node["argument"]) : node;
+    const number = typeof operand?.["value"] === "number" ? String(operand["value"]) : undefined;
+    const text = isNegative ? number && `-${number}` : (number ?? ast.staticStringText(node));
+    return text === undefined ? [] : [{ node, text }];
+  });
 
 const cssName = (name: string): string =>
   name.startsWith("--") ? name : name.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`);
 
+const jsxName = (name: unknown): string | undefined =>
+  ast.isAstNode(name) && name.type === "JSXIdentifier" && typeof name["name"] === "string" ? name["name"] : undefined;
+
+const PRESENTATION = /^(?:fill|stroke|color)$/;
+
+function presentationKind(name: string, text: string, tokens: ReadonlySet<string>): Kind | undefined {
+  if (/^(?:none|currentColor)$/i.test(text)) return undefined;
+  return declarationKind({ offset: 0, selector: "", text: `${name}: ${text}` }, tokens);
+}
+
 function scanSource(root: ast.AstNode, isUi: boolean, tokens: ReadonlySet<string>): Found[] {
   const found: Found[] = [];
+  const resolve = resolver(bindingsOf(root));
+  // 属性から先に見た値。同じ値を 2 回数えない。
   const checked = new Set<ast.AstNode>();
   const add = (node: ast.AstNode, kind: Kind, text: string): void => {
     found.push({ offset: node.start ?? 0, kind, text });
   };
-  const checkDeclaration = (name: string, value: unknown): void => {
-    for (const { node, text } of staticLeaves(value)) {
-      const declaration = `${cssName(name)}: ${text}`;
-      const kind = declarationKind({ offset: 0, selector: "", text: declaration }, tokens);
+  const checkLeaves = (value: unknown, check: (node: ast.AstNode, text: string) => void): void => {
+    for (const { node, text } of staticLeaves(value, resolve)) {
+      if (checked.has(node)) continue;
       ast.walkAst(node, (child) => checked.add(child));
-      if (kind !== undefined) add(node, kind, declaration);
+      check(node, text);
     }
   };
-  const checkStyle = (style: ast.AstNode): void => {
-    ast.walkAst(style, (node) => {
-      const name = node.type === "Property" ? ast.staticKeyText(node["key"], node["computed"]) : undefined;
-      if (name !== undefined) checkDeclaration(name, node["value"]);
-    });
-    for (const { node, text } of staticLeaves(style)) {
-      checked.add(node);
+  const checkStyle = (value: unknown): void => {
+    checkLeaves(value, (node, text) => {
       for (const { kind, text: declaration } of scanCss(`style{${text}}`, tokens)) add(node, kind, declaration);
+    });
+    for (const style of branches(value, resolve)) {
+      for (const property of ast.nodeChildren(style.type === "ObjectExpression" ? style["properties"] : undefined)) {
+        if (property.type === "SpreadElement") checkStyle(property["argument"]);
+        const name = ast.staticKeyText(property["key"], property["computed"]);
+        if (name === undefined) continue;
+        checkLeaves(property["value"], (node, text) => {
+          const declaration = `${cssName(name)}: ${text}`;
+          const kind = declarationKind({ offset: 0, selector: "", text: declaration }, tokens);
+          if (kind !== undefined) add(node, kind, declaration);
+        });
+      }
     }
   };
   const checkElement = (node: ast.AstNode): void => {
@@ -124,7 +211,7 @@ function scanSource(root: ast.AstNode, isUi: boolean, tokens: ReadonlySet<string
     const role = ast
       .nodeChildren(node["attributes"])
       .filter((attribute) => jsxName(attribute["name"]) === "role")
-      .flatMap((attribute) => staticLeaves(attribute["value"]))
+      .flatMap((attribute) => staticLeaves(attribute["value"], resolve))
       .find(({ text }) => RAW_ROLES.test(text));
     if (name !== undefined && RAW_ELEMENTS.has(name)) add(node, "element", `<${name}>`);
     else if (role !== undefined) add(node, "element", `role="${role.text}"`);
@@ -132,17 +219,18 @@ function scanSource(root: ast.AstNode, isUi: boolean, tokens: ReadonlySet<string
 
   ast.walkAst(root, (node) => {
     if (!isUi && node.type === "JSXOpeningElement") checkElement(node);
-    if (node.type === "JSXAttribute") {
-      const name = jsxName(node["name"]);
-      if (name === "data-testid") add(node, "testId", name);
-      if (name === "style" && ast.isAstNode(node["value"])) checkStyle(node["value"]);
-      if (name === "fill" || name === "stroke" || name === "color") {
-        for (const leaf of staticLeaves(node["value"])) {
-          checked.add(leaf.node);
-          if (!/^(?:none|currentColor|var\(.*\))$/.test(leaf.text)) add(leaf.node, "color", `${name}: ${leaf.text}`);
-        }
-      }
+    if (node.type !== "JSXAttribute") return;
+    const name = jsxName(node["name"]);
+    if (name === "data-testid") add(node, "testId", name);
+    if (name === "style") checkStyle(node["value"]);
+    if (name !== undefined && PRESENTATION.test(name)) {
+      checkLeaves(node["value"], (leaf, text) => {
+        const kind = presentationKind(name, text, tokens);
+        if (kind !== undefined) add(leaf, kind, `${name}: ${text}`);
+      });
     }
+  });
+  ast.walkAst(root, (node) => {
     if (checked.has(node)) return;
     const text =
       node.type === "TemplateElement"
@@ -157,26 +245,76 @@ function scanSource(root: ast.AstNode, isUi: boolean, tokens: ReadonlySet<string
   return found;
 }
 
-const jsxName = (name: unknown): string | undefined =>
-  ast.isAstNode(name) && name.type === "JSXIdentifier" && typeof name["name"] === "string" ? name["name"] : undefined;
+/** `index.html` の開始タグを、コメントを除いて読む。 */
+function htmlTags(sourceText: string): { offset: number; name: string; attributes: Map<string, string> }[] {
+  const source = sourceText.replace(/<!--[^]*?-->/g, (comment) => comment.replace(/[^\n]/g, " "));
+  return Array.from(source.matchAll(/<([a-z][\w-]*)((?:"[^"]*"|'[^']*'|[^"'>])*)>/gi)).map((tag) => ({
+    offset: tag.index,
+    name: (tag[1] ?? "").toLowerCase(),
+    attributes: new Map(
+      Array.from((tag[2] ?? "").matchAll(/([^\s=/"']+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"']+)))?/g)).map(
+        ([, name = "", double, single, bare]) => [name.toLowerCase(), double ?? single ?? bare ?? ""],
+      ),
+    ),
+  }));
+}
+
+const scanHtml = (sourceText: string, tokens: ReadonlySet<string>): Found[] =>
+  htmlTags(sourceText).flatMap(({ offset, name, attributes }) => {
+    const role = attributes.get("role") ?? "";
+    const found: Omit<Found, "offset">[] = [];
+    if (RAW_ELEMENTS.has(name)) found.push({ kind: "element", text: `<${name}>` });
+    else if (RAW_ROLES.test(role)) found.push({ kind: "element", text: `role="${role}"` });
+    if (attributes.has("data-testid")) found.push({ kind: "testId", text: "data-testid" });
+    found.push(...scanCss(`style{${attributes.get("style") ?? ""}}`, tokens));
+    for (const [attribute, text] of attributes) {
+      const kind = PRESENTATION.test(attribute) ? presentationKind(attribute, text, tokens) : undefined;
+      if (kind !== undefined) found.push({ kind, text: `${attribute}: ${text}` });
+    }
+    return found.map((entry) => ({ ...entry, offset }));
+  });
 
 /**
- * 文字列に書いたクラス名に当たる正規表現を返す。`pw-tone-${tone}` のように組み立てた名前は、式の所を何にでも当てる。
- * 型から値までは追わないので、組み立てた名前と形が同じクラスは、使っていなくても見つからない。
+ * `class` に渡した式から、同じファイルの中でたどれる文字列を集め、当たるクラス名の正規表現を返す。
+ * `pw-tone-${tone}` のように組み立てた名前は、式の所を何にでも当てるので、形が同じ使っていないクラスは見つからない。
  */
 function classPatterns(root: ast.AstNode): RegExp[] {
+  const bindingOf = bindingsOf(root);
   const texts: string[] = [];
+  const seen = new Set<ast.AstNode>();
+  const collect = (value: unknown): void => {
+    if (!ast.isAstNode(value) || seen.has(value)) return;
+    seen.add(value);
+    if (value.type === "Identifier") collect(bindingOf(value));
+    if (value.type === "Property") texts.push(ast.staticKeyText(value["key"], value["computed"]) ?? "");
+    if (value.type === "Literal" && typeof value["value"] === "string") texts.push(value["value"]);
+    if (value.type === "TemplateLiteral") {
+      texts.push(ast.nodeChildren(value["quasis"]).map(ast.templatePartText).join("*"));
+    }
+    for (const child of ast.childAstNodes(value)) collect(child);
+  };
   ast.walkAst(root, (node) => {
-    if (node.type === "Literal" && typeof node["value"] === "string") texts.push(node["value"]);
-    if (node.type === "TemplateLiteral") {
-      texts.push(ast.nodeChildren(node["quasis"]).map(ast.templatePartText).join("*"));
+    const name =
+      node.type === "JSXAttribute"
+        ? jsxName(node["name"])
+        : node.type === "Property"
+          ? ast.staticKeyText(node["key"], node["computed"])
+          : undefined;
+    if (name !== undefined && /^class(?:Name)?$/.test(name)) collect(node["value"]);
+    const callee = node.type === "CallExpression" && ast.isAstNode(node["callee"]) ? node["callee"] : undefined;
+    const target = callee !== undefined && ast.isAstNode(callee["object"]) ? callee["object"] : undefined;
+    if (ast.staticKeyText(target?.["property"], target?.["computed"]) === "classList") {
+      for (const argument of ast.nodeChildren(node["arguments"])) collect(argument);
     }
   });
-  return texts
+  return patternsOf(texts);
+}
+
+const patternsOf = (texts: readonly string[]): RegExp[] =>
+  texts
     .flatMap((text) => text.split(/\s+/))
     .filter((name) => /^[a-z_][\w*-]*$/i.test(name))
     .map((name) => new RegExp(`^${name.replaceAll("*", "[\\w-]*")}$`));
-}
 
 export function runUiFoundationCheck(
   clientDir: string,
@@ -193,7 +331,11 @@ export function runUiFoundationCheck(
   // generated/ は、client:dev とビルドがトークンの正本から作る CSS。
   const styles = files(/\.css$/).filter(({ path }) => !path.startsWith(`${RENDERER}/generated/`));
 
-  const used = sources.flatMap(({ root }) => classPatterns(root));
+  const pages = files(/\.html$/);
+  const used = [
+    ...sources.flatMap(({ root }) => classPatterns(root)),
+    ...pages.flatMap(({ text }) => patternsOf(htmlTags(text).map(({ attributes }) => attributes.get("class") ?? ""))),
+  ];
   const seen = new Set<string>();
   const unusedClasses = (text: string): Found[] =>
     parseCss(text).selectors.flatMap((selector) =>
@@ -208,6 +350,7 @@ export function runUiFoundationCheck(
 
   const results = [
     ...sources.map((file) => ({ ...file, found: scanSource(file.root, file.path.startsWith(`${UI}/`), tokens) })),
+    ...pages.map((file) => ({ ...file, found: scanHtml(file.text, tokens) })),
     ...styles.map((file) => ({ ...file, found: [...scanCss(file.text, tokens), ...unusedClasses(file.text)] })),
   ];
   const counts = new Map<Kind, number>();

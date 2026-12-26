@@ -40,6 +40,23 @@ const width = "12px";
 const shadow = (x: string) => \`\${x} 0 rgb(0 0 0)\`;
 document.querySelector(".pw-queried");
 `,
+  "apps/desktop/src/renderer/Bound.tsx": `const box = { color: "red", width: 12 };
+const boxes = { small: { gap: "4px" } };
+export const Bound = ({ wide }: { wide: boolean }) => {
+  const size = 3;
+  return (
+    <p id="pw-anchor" style={wide ? box : { ...boxes.small, zIndex: size }}>
+      <svg fill="var(--pw-ink, #f00)" />
+    </p>
+  );
+};
+`,
+  "apps/desktop/src/renderer/index.html": `<!-- <button> -->
+<body style="color: red">
+  <button type="button">x</button>
+  <p role="dialog" data-testid="p"></p>
+</body>
+`,
   "apps/desktop/src/renderer/app.css": `.pw-app {
   color: #ff0000;
   background: red;
@@ -48,6 +65,7 @@ document.querySelector(".pw-queried");
   margin: var(--pw-space-2, 2px);
 }
 .pw-queried,
+.pw-anchor,
 .pw-tested {
   color: var(--pw-ink);
 }
@@ -75,16 +93,26 @@ test("全部違反する木では、種類ごとの違反をすべて位置つ�
     `${app}:9:14 data-testid: data-testid`,
     `${app}:12:15 トークンを通さない値: 12px`,
     `${app}:13:35 色のリテラル: 0 rgb(0 0 0)`,
+    "apps/desktop/src/renderer/Bound.tsx:1:22 色のリテラル: color: red",
+    "apps/desktop/src/renderer/Bound.tsx:1:36 トークンを通さない値: width: 12",
+    "apps/desktop/src/renderer/Bound.tsx:2:31 トークンを通さない値: gap: 4px",
+    "apps/desktop/src/renderer/Bound.tsx:4:16 トークンを通さない値: z-index: 3",
+    "apps/desktop/src/renderer/Bound.tsx:7:17 色のリテラル: fill: var(--pw-ink, #f00)",
+    "apps/desktop/src/renderer/index.html:2:1 色のリテラル: color: red",
+    "apps/desktop/src/renderer/index.html:3:3 packages/ui の外の素の部品: <button>",
+    `apps/desktop/src/renderer/index.html:4:3 packages/ui の外の素の部品: role="dialog"`,
+    "apps/desktop/src/renderer/index.html:4:3 data-testid: data-testid",
     `${css}:2:3 色のリテラル: color: #ff0000`,
     `${css}:3:3 色のリテラル: background: red`,
     `${css}:4:3 トークンを通さない値: gap: 12px`,
     `${css}:5:3 トークンを通さない値: border-radius: var(--pw-unknown)`,
     `${css}:6:3 トークンを通さない値: margin: var(--pw-space-2, 2px)`,
     `${css}:8:1 使っていない CSS クラス: .pw-queried`,
+    `${css}:8:1 使っていない CSS クラス: .pw-anchor`,
     `${css}:8:1 使っていない CSS クラス: .pw-tested`,
     "packages/ui/src/components.css:1:1 使っていない CSS クラス: .pw-dead",
     "packages/ui/src/components.css:1:12 トークンを通さない値: font: 12px Geist",
-    "UI の基盤の検査: 色のリテラル 7 件、トークンを通さない値 7 件、packages/ui の外の素の部品 3 件、data-testid 2 件、使っていない CSS クラス 3 件（どれも 0 件にする）",
+    "UI の基盤の検査: 色のリテラル 10 件、トークンを通さない値 10 件、packages/ui の外の素の部品 5 件、data-testid 3 件、使っていない CSS クラス 4 件（どれも 0 件にする）",
   ]);
 });
 
@@ -95,21 +123,26 @@ export const App = ({ size }: { size: number }) => (
   <main class="pw-app" style={{ color: "var(--pw-ink)", blockSize: size }}>
     <a href="#top" role="status">x</a>
     <Button />
+    <svg fill="none" stroke="var(--pw-ink)" style="color:var(--pw-ink);margin:0" />
   </main>
 );
 document.getElementById("root");
 `,
+    "apps/desktop/src/renderer/index.html": `<body class="pw-body"><div id="root"></div></body>`,
     // client:dev が作る生成物。トークンの値を持つので数えない。
     "apps/desktop/src/renderer/generated/tokens.css": `:root { --pw-ink: #000; }\n`,
     "apps/desktop/src/renderer/app.css": `@import "@pelway/ui/components.css";
 /* color: #fff; */
+.pw-body { clip-path: polygon(50% 0%, 100% 100%, 0% 100%); }
 .pw-app { margin: 0; color: var(--pw-ink); }
 `,
-    "packages/ui/src/Button.tsx": `export const Button = ({ variant = "primary", off = false }) => (
-  <button class={["pw-button", \`pw-button-\${variant}\`, { "pw-off": off }]} />
-);
+    "packages/ui/src/Button.tsx": `export const Button = ({ variant = "primary", off = false }) => {
+  const shapes = { primary: "pw-shape" };
+  const shared = { class: "pw-shared" };
+  return <button {...shared} class={["pw-button", \`pw-button-\${variant}\`, shapes[variant], { "pw-off": off }]} />;
+};
 `,
-    "packages/ui/src/components.css": `:is(.pw-button, .pw-off):hover { gap: var(--pw-space-8); }
+    "packages/ui/src/components.css": `:is(.pw-button, .pw-off, .pw-shape, .pw-shared):hover { gap: var(--pw-space-8); }
 .pw-button-primary { display: flex; padding: var(--pw-space-2) var(--pw-space-8); }
 `,
   });
@@ -126,11 +159,16 @@ test.each([
     ".pw-a { color: red; font: 12px Geist; gap: var(--pw-space-2, 2px); fill: var(--pw-in) }",
     ["color: red", "font: 12px Geist", "gap: var(--pw-space-2, 2px)", "fill: var(--pw-in)"],
   ],
+  [
+    "配置の性質に書いた長さ",
+    ".pw-a { clip-path: inset(12px); inset-block-end: 100%; clip-path: inset(-1px) }",
+    ["clip-path: inset(12px)", "clip-path: inset(-1px)"],
+  ],
   ["自前の CSS 変数", ".pw-a { --size: 12px }", ["--size: 12px"]],
 ])("CSS の宣言を区切る: %s", (_label, css, expected) => {
   const { lines } = check({
     "packages/ui/src/a.css": css,
-    "packages/ui/src/a.ts": `export const a = "pw-a";\n`,
+    "packages/ui/src/a.tsx": `export const A = () => <p class="pw-a" />;\n`,
   });
   expect(lines.slice(0, -1).map((line) => line.replace(/^\S+ [^:]*: /, ""))).toEqual(expected);
 });
