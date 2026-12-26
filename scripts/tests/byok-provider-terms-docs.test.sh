@@ -33,7 +33,7 @@ else:
         if not in_table_section or not line.startswith("|"):
             continue
         cells = [cell.strip() for cell in line.strip().strip("|").split("|")]
-        if not cells or cells[0] in {"提供元", "---"} or set(cells[0]) <= set("-: "):
+        if not cells or cells[0] in {"提供元", "---"} or (cells[0] and set(cells[0]) <= set("-: ")):
             continue
         rows.append((line, cells))
     if len(rows) < 6:
@@ -43,6 +43,8 @@ else:
         if provider not in providers_in_rows:
             errors.append(f"provider_missing: {provider} が表の 1 列目に無い")
     for index, (row, cells) in enumerate(rows, 1):
+        if not cells[0]:
+            errors.append(f"provider_empty: 表の {index} 行目の提供元が空")
         if len(cells) < 5 or not re.search(r"https://[^)\s|]+", cells[4]):
             errors.append(f"source_url: 表の {index} 行目の出典に https URL が無い")
 
