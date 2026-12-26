@@ -148,14 +148,18 @@ describe("投稿", () => {
   test("投稿の前に始めた取り直しの結果で、投稿が一覧から消えない", async () => {
     const { server, session, bodies, draft } = setup();
     await session.refresh();
-    // 要求を受けた時点の一覧を、投稿が先に終わるだけ遅らせて返す。
+    // 要求を受けた時点の一覧を写し取ってから、投稿が先に終わるだけ遅らせて返す。
+    const listed = Promise.withResolvers<void>();
     server.responder = async (request, serve) => {
       const response = await serve(request);
-      if (request.method === "GET") await Bun.sleep(10);
+      if (request.method === "GET" && request.path === MESSAGES) {
+        listed.resolve();
+        await Bun.sleep(10);
+      }
       return response;
     };
     const refreshing = session.refresh();
-    await Bun.sleep(15); // 一覧の GET が出たあと
+    await listed.promise;
     await Promise.all([refreshing, session.post(draft("割り込んだ投稿"))]);
     expect(bodies().at(-1)).toBe("割り込んだ投稿");
   });
