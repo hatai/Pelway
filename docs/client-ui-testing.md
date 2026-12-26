@@ -13,7 +13,7 @@
 
 - `client/test/happy-dom.ts` は `@happy-dom/global-registrator` で DOM を `globalThis` に入れる。部品の試験はこの DOM の上で動かす。
 - `client/test/octane-plugin.ts` は Octane のコンパイラを `environment: "client"` で通す bun のプラグイン。`packages/ui` と `apps/desktop/src/renderer` の `.ts`・`.tsx` を画面用に変換する。Octane が用意するサーバー向けの読み込みを部品の試験に使わない。
-- 部品は `@octanejs/testing-library` の `render` で出し、`screen` の role・label・表示文字で確かめる。`afterEach(cleanup)` で DOM を片付ける。例は `client/packages/ui/src/Greeting.test.tsx`。
+- 部品は `@octanejs/testing-library` の `render` で出し、`screen` の role・label・表示文字で確かめる。`afterEach(cleanup)` で DOM を片付ける。例は `client/packages/ui/src/components.test.tsx`。
 - 確かめるのは、props と callback の境界で見える振る舞い（表示、状態、操作の結果）にする。Octane のコンパイル後の内部表現や DOM の実装詳細を固定しない。
 - happy-dom は実ブラウザではない。ピクセル単位のレイアウト、OS の IME、NVDA・VoiceOver・Orca、実際のフォーカス移動を合格にしない。これらは 5 節の実機確認と将来の E2E で扱う。
 
@@ -35,7 +35,7 @@
 
 ## 5. この文書の試験で確かめられないもの
 
-- `mise run client:dev` での起動は、GUI がある環境で人が確かめる。現在の期待値は、日本語で起動した窓に「Electron と Octane の土台が動いています。」と出ること。手順は verify-pelway の `features/client-ui.md`、全言語での見え方の手順は `client/README.md`。
+- `mise run client:dev` での起動は、GUI がある環境で人が確かめる。デモサーバーが動いていればチャンネルの会話が出て、動いていなければ「つながっていません」と出る。手順は verify-pelway の `features/client-ui.md`、全言語での見え方の手順は `client/README.md`。
 - Playwright の Electron E2E は #762 で作る。E2E ができるまで、実際の Chromium の描画・OS 連携・ウィンドウの挙動を `bun test` で合格にしない。
 - 実機の IME・文字選択・NVDA・VoiceOver・Orca は 3 OS で確かめる。happy-dom の試験はその代わりにならない。
-- サーバーとの通信は #333・#817、サーバーと開発版の同時起動は #757 で進める。通信の実装ができるまで、画面操作がサーバーへ届くことをこの文書の単体試験で合格にしない。
+- 通信層と画面の試験は偽の Pelway サーバー（`client/test/fake-pelway-server.ts`）の上で動く。CORS・CSP・実サーバーとの食い違いは検出できないので、通信を変えたときは実サーバーと Electron の開発版を起動して確かめる。サーバーと開発版の同時起動は #757 で進める。

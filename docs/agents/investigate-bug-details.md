@@ -102,7 +102,7 @@ ls docs/worklogs/bugs
 
   | 対象の領域 | 読むもの |
   |---|---|
-  | `client/` の Electron・Octane の画面: 見えない、更新されない、レイアウトが崩れる、IPC が届かない | `docs/adr/0014-desktop-client-electron.md`、`client/README.md`、`client/` の既存の試験（`client/packages/ui/src/Greeting.test.tsx`、`client/apps/desktop/src/main/security.test.ts`、`client/apps/desktop/src/preload/bridge.test.ts` など） |
+  | `client/` の Electron・Octane の画面: 見えない、更新されない、レイアウトが崩れる、IPC が届かない | `docs/adr/0014-desktop-client-electron.md`、`client/README.md`、`client/` の既存の試験（`client/packages/ui/src/components.test.tsx`、`client/apps/desktop/src/main/security.test.ts`、`client/apps/desktop/src/preload/bridge.test.ts` など） |
   | 止まる・応答が無い・ロック（`pelway-runner`、`pelway-gateway`、tokio、台帳の `Mutex`）: ハング、デッドロック、poison、取りこぼし | `.agents/skills/m07-concurrency/patterns/common-errors.md` と、`.agents/skills/m07-concurrency/SKILL.md` の「Error → Design Question」。async の経路（tokio）なら `.agents/skills/rust-async-patterns/SKILL.md` の「Best Practices」の「Don'ts」（await をまたぐロック、async の中の `std::thread::sleep` など、ハングの典型） |
   | DB（`pelway-db`、SQL、RLS）: 行が見えない・見えすぎる、ロック待ち、遅い | `.agents/skills/supabase-postgres-best-practices/references/` のうち症状に合うもの（`security-rls-*`、`lock-*`、`monitor-*`、`query-*`）。sqlx のクエリのコードは `.agents/skills/sqlx-postgres/SKILL.md` |
 

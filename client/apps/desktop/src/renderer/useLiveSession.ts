@@ -1,0 +1,64 @@
+import type { FetchLike } from "@pelway/contracts";
+import { LiveSession, type LiveSnapshot, type PendingPost } from "@pelway/core";
+import { useCallback, useEffect, useMemo, useRef, useSyncExternalStore } from "octane";
+
+/** 取り直しが終わってから、次に取り直すまでの間隔。 */
+export const POLL_INTERVAL_MS = 1500;
+// デモの seed（`crates/pelway-contract` の `new_demo_seeded`）の workspace と、最初の表示ユーザー（田中）。
+const DEMO_WORKSPACE_ID = "ws-demo-01";
+const DEMO_ACTOR_ID = "m-tanaka";
+
+export interface LiveSessionView extends LiveSnapshot {
+  switchActor: (memberId: string) => void;
+  /** 保存されたら true。失敗した投稿と同じ本文・同じ宛先・同じ名義なら、同じ投稿として送り直す。 */
+  post: (body: string) => Promise<boolean>;
+}
+
+/** `serverUrl` のサーバーにつなぎ、画面が出ている間は取り直し続ける。null の間は何も取りに行かない。 */
+export function useLiveSession(serverUrl: string | null, fetch: FetchLike): LiveSessionView {
+  const session = useMemo(
+    () =>
+      new LiveSession({ serverUrl: serverUrl ?? "", workspaceId: DEMO_WORKSPACE_ID, actorId: DEMO_ACTOR_ID, fetch }),
+    [serverUrl, fetch],
+  );
+  const snapshot = useSyncExternalStore(session.subscribe, session.getSnapshot);
+  const unsent = useRef<PendingPost | null>(null);
+
+  useEffect(() => {
+    if (serverUrl === null) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let stopped = false;
+    const poll = async () => {
+      // 失敗は session が接続状態として持つので、ここでは次の取り直しまで待つだけにする。
+      await session.refresh().catch(() => undefined);
+      if (!stopped) timer = setTimeout(poll, POLL_INTERVAL_MS);
+    };
+    void poll();
+    return () => {
+      stopped = true;
+      clearTimeout(timer);
+    };
+  }, [session, serverUrl]);
+
+  const switchActor = useCallback((memberId: string) => void session.switchActor(memberId), [session]);
+  const post = useCallback(
+    async (body: string) => {
+      const next = session.createPost(body);
+      if (next === null) return false;
+      const last = unsent.current;
+      const isRetry =
+        last?.body === body && last.channelId === next.channelId && last.author.member_id === next.author.member_id;
+      const pending = isRetry ? last : next;
+      unsent.current = pending;
+      try {
+        await session.post(pending);
+      } catch {
+        return false;
+      }
+      unsent.current = null;
+      return true;
+    },
+    [session],
+  );
+  return { ...snapshot, switchActor, post };
+}

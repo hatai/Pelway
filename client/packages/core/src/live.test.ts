@@ -129,6 +129,7 @@ describe("投稿", () => {
     server.responder = null;
     session.switchActor("m-yamamoto");
     await session.post(pending);
+    expect(session.getSnapshot().connection).toBe("connected");
     await session.post(pending);
     const saved = server.messages.filter((m) => m.body === "届いたが応答が無い");
     expect(saved.map((m) => m.author_id)).toEqual(["m-tanaka"]);
@@ -145,9 +146,20 @@ describe("投稿", () => {
   });
 
   test("投稿の前に始めた取り直しの結果で、投稿が一覧から消えない", async () => {
-    const { session, bodies, draft } = setup();
+    const { server, session, bodies, draft } = setup();
     await session.refresh();
+    // 要求を受けた時点の一覧を写し取ってから、投稿が先に終わるだけ遅らせて返す。
+    const listed = Promise.withResolvers<void>();
+    server.responder = async (request, serve) => {
+      const response = await serve(request);
+      if (request.method === "GET" && request.path === MESSAGES) {
+        listed.resolve();
+        await Bun.sleep(10);
+      }
+      return response;
+    };
     const refreshing = session.refresh();
+    await listed.promise;
     await Promise.all([refreshing, session.post(draft("割り込んだ投稿"))]);
     expect(bodies().at(-1)).toBe("割り込んだ投稿");
   });

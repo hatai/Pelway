@@ -1,34 +1,182 @@
-import { afterEach, expect, test } from "bun:test";
-import { cleanup, render, screen } from "@octanejs/testing-library";
-import { createRoot, flushSync } from "octane";
-import { foundationGreetingText } from "@pelway/ui";
+import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
+import { clearElectronBridge, installElectronBridge } from "@octanejs/electron";
+import { cleanup, fireEvent, render, screen, waitFor } from "@octanejs/testing-library";
+import { SERVER_CONFIG_CHANNEL } from "@pelway/contracts";
+import { message, type Locale } from "@pelway/i18n";
+import { createFakePelwayServer, type FakePelwayServer } from "../../../../test/fake-pelway-server";
 import { App } from "./App";
+import { POLL_INTERVAL_MS } from "./useLiveSession";
 
-afterEach(cleanup);
+const SERVER_URL = "http://127.0.0.1:8787";
+const SEEDED = "案件B、顧客から納期延長の相談が来ています";
+const OFFLINE = message("ja", "connection.offline");
+const FAILED = message("ja", "channel.post-failed");
 
-test.each(["ja", "en"] as const)("画面の入口の文言を %s のカタログから出す", (locale) => {
-  render(App, { props: { locale } });
-  const expected = foundationGreetingText(locale).message;
-  const text = screen.getByText(expected);
-  expect(screen.getByRole("heading", { level: 1 }).textContent).toBe(foundationGreetingText(locale).title);
-  expect(text).toBeTruthy();
-  expect(text.closest("[lang]")?.getAttribute("lang")).toBe(locale);
+let server: FakePelwayServer;
+let invoked: string[];
+/** 予約された次の取り直し。実時間を待たずに、試験が進める。 */
+let polls: (() => void)[];
+const realSetTimeout = globalThis.setTimeout;
+
+beforeEach(() => {
+  server = createFakePelwayServer();
+  invoked = [];
+  polls = [];
+  useServerConfig(() => Promise.resolve({ serverUrl: SERVER_URL }));
+  // spyOn で差し替えると testing-library が偽のタイマーと見なすので、ただの関数を入れる。
+  globalThis.setTimeout = ((run: () => void, delay?: number) => {
+    if (delay !== POLL_INTERVAL_MS) return realSetTimeout(run, delay);
+    polls.push(run);
+    return 0;
+  }) as typeof setTimeout;
+});
+afterEach(() => {
+  cleanup();
+  clearElectronBridge();
+  globalThis.setTimeout = realSetTimeout;
 });
 
-test("本番と同じ props なしの呼び方で画面を描画する", () => {
-  const originalLanguage = navigator.language;
+function useServerConfig(respond: () => Promise<unknown>) {
+  installElectronBridge({
+    invoke: <T,>(channel: string) => {
+      invoked.push(channel);
+      return respond() as Promise<T>;
+    },
+    on: () => () => undefined,
+  } as unknown as Parameters<typeof installElectronBridge>[0]);
+}
+
+async function open(locale: Locale = "ja") {
+  render(App, { props: { locale, fetch: server.fetch } });
+  await screen.findByText(SEEDED);
+  await waitFor(() => expect(polls).toHaveLength(1));
+}
+async function poll() {
+  polls.shift()?.();
+  await waitFor(() => expect(polls).toHaveLength(1));
+}
+const input = () => screen.getByLabelText(message("ja", "channel.compose")) as HTMLInputElement;
+const submit = () => fireEvent.click(screen.getByRole("button", { name: message("ja", "channel.post") }));
+const write = (body: string) => fireEvent.input(input(), { target: { value: body } });
+const saved = (body: string) => server.messages.filter((m) => m.body === body);
+
+test.each(["ja", "en"] as const)("起動時に main から受け取った接続先へ取りに行き、会話を出す（%s）", async (locale) => {
+  await open(locale);
+  expect(invoked).toEqual([SERVER_CONFIG_CHANNEL]);
+  expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("案件B");
+  expect(screen.getByRole("main").getAttribute("lang")).toBe(locale);
+  expect(screen.getByRole("listbox", { name: message(locale, "rail-viewing-as", { name: "田中" }) })).toBeTruthy();
+  expect(screen.getByRole("button", { name: message(locale, "channel.post") })).toBeTruthy();
+  expect(screen.queryByText(message(locale, "connection.connecting"))).toBeNull();
+});
+
+test("main.tsx と同じ props なしの呼び方で、OS の言語と画面の fetch を使う", async () => {
+  const language = navigator.language;
   Object.defineProperty(navigator, "language", { configurable: true, value: "en-US" });
-  const container = document.createElement("div");
-  document.body.appendChild(container);
-  const root = createRoot(container);
+  const fetch = spyOn(globalThis, "fetch").mockImplementation(server.fetch as typeof globalThis.fetch);
   try {
-    root.render(App);
-    flushSync();
-    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Pelway");
-    expect(screen.getByText("The Electron and Octane foundation is running.")).toBeTruthy();
+    render(App);
+    expect(await screen.findByText(SEEDED)).toBeTruthy();
+    expect(screen.getByRole("main").getAttribute("lang")).toBe("en");
+    expect(fetch).toHaveBeenCalled();
   } finally {
-    root.unmount();
-    container.remove();
-    Object.defineProperty(navigator, "language", { configurable: true, value: originalLanguage });
+    Object.defineProperty(navigator, "language", { configurable: true, value: language });
+    fetch.mockRestore();
+  }
+});
+
+test("入力して投稿するとサーバーに届き、一覧に出て、入力欄が空になる", async () => {
+  await open();
+  write("画面からの投稿");
+  submit();
+  expect(await screen.findByText("画面からの投稿")).toBeTruthy();
+  expect(saved("画面からの投稿").map((m) => m.author_id)).toEqual(["m-tanaka"]);
+  await waitFor(() => expect(input().value).toBe(""));
+});
+
+test("1〜2 秒ごとに取り直し、ほかのユーザーの投稿を出す。画面を閉じたら止める", async () => {
+  expect(POLL_INTERVAL_MS).toBeGreaterThanOrEqual(1000);
+  expect(POLL_INTERVAL_MS).toBeLessThanOrEqual(2000);
+  await open();
+  server.addMessage("m-sato", "human", "佐藤の割り込み");
+  await poll();
+  expect(await screen.findByText("佐藤の割り込み")).toBeTruthy();
+  const inFlight = polls.shift();
+  inFlight?.();
+  cleanup();
+  await Bun.sleep(20);
+  expect(polls).toEqual([]);
+});
+
+test("山本に切り替えると、次の取り直しの actor と投稿のヘッダーが山本になる", async () => {
+  await open();
+  const names = screen.getAllByRole("option").map((option) => option.textContent);
+  expect(names).toEqual(["田中", "山本", "佐藤"]);
+  fireEvent.click(screen.getByRole("option", { name: "山本" }));
+  expect(await screen.findByRole("listbox", { name: "山本として表示" })).toBeTruthy();
+  server.requests.length = 0;
+  await poll();
+  expect(server.requests.map((r) => r.query.get("actor"))).toEqual(["m-yamamoto", "m-yamamoto"]);
+  write("山本の投稿");
+  submit();
+  await screen.findByText("山本の投稿");
+  expect(saved("山本の投稿").map((m) => m.author_id)).toEqual(["m-yamamoto"]);
+});
+
+test("サーバーが落ちたら「つながっていません」を出して会話を残し、復帰したら消す", async () => {
+  await open();
+  server.responder = () => Promise.reject(new Error("refused"));
+  await poll();
+  expect(await screen.findByText(OFFLINE)).toBeTruthy();
+  expect(screen.getByText(SEEDED)).toBeTruthy();
+  server.responder = null;
+  await poll();
+  await waitFor(() => expect(screen.queryByText(OFFLINE)).toBeNull());
+});
+
+test("応答が届かなかった投稿は入力を残し、もう一度送っても二重にならない", async () => {
+  await open();
+  server.responder = async (request, serve) => {
+    await serve(request);
+    throw new Error("connection reset");
+  };
+  write("届いたか分からない投稿");
+  submit();
+  expect(await screen.findByText(FAILED)).toBeTruthy();
+  expect(input().value).toBe("届いたか分からない投稿");
+  server.responder = null;
+  submit();
+  await waitFor(() => expect(input().value).toBe(""));
+  expect(screen.queryByText(FAILED)).toBeNull();
+  expect(saved("届いたか分からない投稿")).toHaveLength(1);
+  // 送り終えた後の同じ本文は、別の投稿として送る。
+  write("届いたか分からない投稿");
+  submit();
+  await waitFor(() => expect(saved("届いたか分からない投稿")).toHaveLength(2));
+});
+
+test("main から接続先を受け取れなければ、何も取りに行かず「つながっていません」を出す", async () => {
+  useServerConfig(() => Promise.reject(new Error("PELWAY_SERVER_URL must be http://127.0.0.1:<port>")));
+  render(App, { props: { locale: "ja", fetch: server.fetch } });
+  expect(await screen.findByText(OFFLINE)).toBeTruthy();
+  expect(server.requests).toEqual([]);
+});
+
+test("本文を console に出さない", async () => {
+  const methods = ["log", "info", "warn", "error", "debug"] as const;
+  const spies = methods.map((method) => spyOn(console, method).mockImplementation(() => undefined));
+  try {
+    await open();
+    write("canary-body");
+    submit();
+    await screen.findByText("canary-body");
+    server.responder = () => new Response("canary-response", { status: 500 });
+    write("canary-lost");
+    submit();
+    await screen.findByText(FAILED);
+    const logged = spies.flatMap((spy) => spy.mock.calls).map((call) => Bun.inspect(call));
+    expect(logged.filter((line) => line.includes("canary") || line.includes(SEEDED))).toEqual([]);
+  } finally {
+    for (const spy of spies) spy.mockRestore();
   }
 });

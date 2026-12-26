@@ -1,7 +1,5 @@
-export { FoundationGreeting, foundationGreetingText } from "./FoundationGreeting";
-export { Greeting } from "./Greeting";
-export type { GreetingProps } from "./Greeting";
-export type { FoundationGreetingProps, FoundationGreetingText } from "./FoundationGreeting";
+export { ChannelView } from "./ChannelView";
+export type { ChannelViewProps } from "./ChannelView";
 export { Button } from "./Button";
 export type { ButtonProps } from "./Button";
 export { TextInput } from "./TextInput";
