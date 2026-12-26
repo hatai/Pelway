@@ -25,7 +25,7 @@ PELWAY_UI_LOCALE=ja mise run client:dev
 
 ## Gotchas
 
-- `mise run client:dev` はローカルの Pelway サーバーも一緒に起動する。先に手で起動した `pelway-demo-server` にはつながらない。画面がつながるサーバーのアドレスは、`client:dev` の出力の `pelway-demo-server ready` の行に出る。
+- `mise run client:dev` はローカルの Pelway サーバーも一緒に起動する。`pelway-demo-server` を先に手で起動しておくと、同じポートを取り合って `client:dev` が失敗する（ほかの worktree の `client:dev` が動いているときは、空いているポートを使うので失敗しない）。
 - 上の確認ができても、D1 台本を合格にしない。利用者の道筋全体は、#821・#762 が済むまで失敗のままにする。
 - `pelway-demo-server` は標準入力の EOF で終わる。スクリプトから起動するときは標準入力を開いたままにする（閉じると、起動の行を出した直後に終わり、画面は「つながっていません」になる）。
 - Linux/WSL の `verify-run` は GUI の起動を自動確認しない。CDP での起動確認は調査済みだが、駆動方式は未採用である。Windows での D1 リハーサルは #824 で扱う。

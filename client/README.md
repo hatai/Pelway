@@ -85,7 +85,7 @@ Electron のユーザーデータは、worktree の中の `client/apps/desktop/.
 
 ## デモサーバーへの接続
 
-`mise run client:dev` は、`pelway-demo-server` をビルドして起動し、待ち受けたアドレスを `PELWAY_SERVER_URL` で Electron に渡す。窓を閉じるか端末で Ctrl+C を押すと、サーバーも止まる。サーバーが起動できないときは Electron を起動しない。サーバーのポートは、指定が無ければ空いているものを OS が選ぶ。
+`mise run client:dev` は、`pelway-demo-server` をビルドして起動し、待ち受けたアドレスを `PELWAY_SERVER_URL` で Electron に渡す。窓を閉じるか端末で Ctrl+C を押すと、サーバーも止まる。サーバーが起動できないときは Electron を起動しない。サーバーのポートは、指定が無ければサーバーの既定値を使う。ほかの worktree の `client:dev` が動いているときだけ、空いているものを OS が選ぶ。
 
 ポートを決めて使うときは、どちらか一方の変数を渡す。
 
@@ -94,7 +94,7 @@ PELWAY_SERVER_URL=http://127.0.0.1:9999 mise run client:dev
 PELWAY_DEMO_BIND_ADDR=127.0.0.1:9999 mise run client:dev
 ```
 
-renderer はサーバーへ直接 fetch する。接続先は main が決め（`server-config.ts`）、CSP の `connect-src` は同一オリジン（開発版では Vite の HMR を含む）とその接続先の Origin だけを許す（`csp.ts`）。ページの Origin は開発版が `http://localhost:<割り当てたポート>`、配布版が `pelway://app` と違う。`client:dev` は、割り当てたポートの Origin をサーバーの CORS の許可に足して起動する。
+renderer はサーバーへ直接 fetch する。接続先は main が決め（`server-config.ts`）、CSP の `connect-src` は同一オリジン（開発版では Vite の HMR を含む）とその接続先の Origin だけを許す（`csp.ts`）。ページの Origin は開発版が `http://localhost:<割り当てたポート>`、配布版が `pelway://app` と違う。`client:dev` は、この 2 つを許す設定でサーバーを起動する。`PELWAY_CORS_ALLOWED_ORIGINS` を自分で設定したときはその値をそのまま使うので、割り当てたポートの Origin も入れる。
 
 割り当ての後に開発サーバーのポートがほかのプロセスに取られたとき、`client:dev` は別のポートへ移らずに失敗する。移ると Origin が変わり、サーバーの CORS に拒まれるためである。
 

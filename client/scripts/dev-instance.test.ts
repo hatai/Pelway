@@ -38,16 +38,16 @@ const running = ({ child }: { child: ChildProcess }) => child.exitCode === null 
 
 test("worktree ごとに違うポートを割り当て、同じ worktree には同じポートを返す", () => {
   const { registry, worktrees } = setup("a", "b");
-  const [a, b] = worktrees.map((worktree) => claimInstance(registry, worktree, deadPid()));
+  const [a, b] = worktrees.map((worktree) => claimInstance(registry, worktree, deadPid()).port);
   expect(a).not.toBe(b);
-  expect(claimInstance(registry, worktrees[0]!, deadPid())).toBe(a!);
+  expect(claimInstance(registry, worktrees[0]!, deadPid()).port).toBe(a!);
 });
 
 test("同時に割り当てても、ポートは重ならない", async () => {
   const names = ["a", "b", "c", "d", "e", "f"];
   const { file, worktrees } = setup(...names);
   const code = `import { claimInstance, openRegistry } from ${JSON.stringify(join(import.meta.dir, "dev-instance.ts"))};
-console.log(claimInstance(openRegistry(process.argv[1]), process.argv[2], process.pid));`;
+console.log(claimInstance(openRegistry(process.argv[1]), process.argv[2], process.pid).port);`;
   const ports = await Promise.all(
     worktrees.map((worktree) =>
       new Response(Bun.spawn([process.execPath, "-e", code, file, worktree]).stdout).text().then(Number),
@@ -59,10 +59,10 @@ console.log(claimInstance(openRegistry(process.argv[1]), process.argv[2], proces
 
 test("使用中のポートは割り当てず、割り当て済みでも別のポートに替える", () => {
   const { registry, worktrees } = setup("a");
-  const first = claimInstance(registry, worktrees[0]!, deadPid());
+  const first = claimInstance(registry, worktrees[0]!, deadPid()).port;
   const other = Bun.listen({ hostname: "127.0.0.1", port: first, socket: { data() {} } });
   try {
-    expect(claimInstance(registry, worktrees[0]!, deadPid())).not.toBe(first);
+    expect(claimInstance(registry, worktrees[0]!, deadPid()).port).not.toBe(first);
   } finally {
     other.stop(true);
   }
@@ -70,9 +70,19 @@ test("使用中のポートは割り当てず、割り当て済みでも別の�
 
 test("消えた worktree のポートは、ほかの worktree に回す", () => {
   const { registry, worktrees } = setup("a", "b");
-  const port = claimInstance(registry, worktrees[0]!, deadPid());
+  const port = claimInstance(registry, worktrees[0]!, deadPid()).port;
   rmSync(worktrees[0]!, { recursive: true });
-  expect(claimInstance(registry, worktrees[1]!, deadPid())).toBe(port);
+  expect(claimInstance(registry, worktrees[1]!, deadPid()).port).toBe(port);
+});
+
+test("ほかの worktree の開発版が動いているかを知らせる", async () => {
+  const { registry, worktrees } = setup("a", "b");
+  const dev = sleeper();
+  expect(claimInstance(registry, worktrees[0]!, dev.pid).othersRunning).toBe(false);
+  expect(claimInstance(registry, worktrees[1]!, deadPid()).othersRunning).toBe(true);
+  dev.child.kill("SIGKILL");
+  await dev.exit;
+  expect(claimInstance(registry, worktrees[1]!, deadPid()).othersRunning).toBe(false);
 });
 
 test("同じ worktree で動いている間は、2 つ目を起動させない", () => {

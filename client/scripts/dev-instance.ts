@@ -45,6 +45,11 @@ export function openRegistry(file: string): Database {
  * 動いていなければ null。
  */
 function processStarted(pid: number): string | null {
+  try {
+    process.kill(pid, 0);
+  } catch (error) {
+    if ((error as { code?: string }).code === "ESRCH") return null;
+  }
   if (process.platform === "linux") {
     try {
       // 2 番目の項目（実行ファイル名）は空白や括弧を含みうるので、最後の ")" の後ろから数える。
@@ -87,8 +92,14 @@ function portFree(port: number): boolean {
   });
 }
 
+export interface Instance {
+  port: number;
+  /** ほかの worktree の開発版が動いている。 */
+  othersRunning: boolean;
+}
+
 /** この worktree のポートを決め、動かしているプロセスとして devPid を記録する。前と同じポートが空いていれば使い続ける。 */
-export function claimInstance(registry: Database, worktree: string, devPid: number): number {
+export function claimInstance(registry: Database, worktree: string, devPid: number): Instance {
   return registry
     .transaction(() => {
       const rows = registry.query<Row, []>("SELECT * FROM instances").all();
@@ -100,9 +111,12 @@ export function claimInstance(registry: Database, worktree: string, devPid: numb
         );
       }
       const taken = new Set<number>();
+      let othersRunning = false;
       for (const row of rows) {
         if (row === own) continue;
-        if (existsSync(row.worktree) || livePids(row).length > 0) taken.add(row.port);
+        const live = livePids(row).length > 0;
+        othersRunning ||= live;
+        if (live || existsSync(row.worktree)) taken.add(row.port);
         else registry.run("DELETE FROM instances WHERE worktree = ?", [row.worktree]);
       }
       let port = own?.port ?? DEFAULT_DEV_SERVER_PORT;
@@ -118,7 +132,7 @@ export function claimInstance(registry: Database, worktree: string, devPid: numb
         devPid,
         processStarted(devPid),
       ]);
-      return port;
+      return { port, othersRunning };
     })
     .immediate();
 }

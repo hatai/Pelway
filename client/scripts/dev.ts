@@ -8,16 +8,16 @@ import { dirname, join } from "node:path";
 import { createInterface } from "node:readline";
 import { type EnvLike, SERVER_URL_ENV, serverUrlFromEnv } from "../apps/desktop/src/main/server-config";
 import { DEV_SERVER_PORT_ENV } from "../apps/desktop/dev-server-port";
-import { claimInstance, openRegistry, recordDesktop, registryPath } from "./dev-instance";
+import { claimInstance, type Instance, openRegistry, recordDesktop, registryPath } from "./dev-instance";
 
 const BIND_ADDR_ENV = "PELWAY_DEMO_BIND_ADDR";
 const CORS_ENV = "PELWAY_CORS_ALLOWED_ORIGINS";
 const READY_LINE = /^pelway-demo-server ready addr=(127\.0\.0\.1:[0-9]+) /;
 
-/** サーバーに渡す待ち受けアドレス。指定が無ければ、ほかの worktree とぶつからないように空いているポートを選ばせる。 */
-export function demoBindAddr(env: EnvLike): string {
+/** サーバーに渡す待ち受けアドレス。undefined ならサーバーの既定値に任せる。 */
+export function demoBindAddr(env: EnvLike): string | undefined {
   const bindAddr = env[BIND_ADDR_ENV];
-  if (env[SERVER_URL_ENV] === undefined) return bindAddr ?? "127.0.0.1:0";
+  if (env[SERVER_URL_ENV] === undefined) return bindAddr;
   const fromUrl = serverUrlFromEnv(env).slice("http://".length);
   if (bindAddr !== undefined && bindAddr !== fromUrl) {
     throw new Error(`${SERVER_URL_ENV} と ${BIND_ADDR_ENV} が違うアドレスを指しています。どちらか一方だけを設定する`);
@@ -25,12 +25,20 @@ export function demoBindAddr(env: EnvLike): string {
   return fromUrl;
 }
 
-/** 開発サーバーのポートを渡し、そのポートの画面からの通信をサーバーに許させる。 */
-export function devInstanceEnv(env: EnvLike, port: number): EnvLike {
-  const origin = `http://localhost:${port}`;
-  const origins = env[CORS_ENV] ?? "pelway://app";
-  const listed = origins.split(",").some((entry) => entry.trim() === origin);
-  return { ...env, [DEV_SERVER_PORT_ENV]: String(port), [CORS_ENV]: listed ? origins : `${origins},${origin}` };
+/**
+ * 割り当てを Electron の側とサーバーに渡す環境変数にする。利用者が明示した値は変えない。
+ * サーバーの既定のポートは 1 つしか使えないので、ほかの開発版が動いているときは空いているポートを選ばせる。
+ */
+export function devInstanceEnv(env: EnvLike, { port, othersRunning }: Instance): EnvLike {
+  const defaults = {
+    [CORS_ENV]: `pelway://app,${devOrigin(port)}`,
+    ...(othersRunning && env[SERVER_URL_ENV] === undefined ? { [BIND_ADDR_ENV]: "127.0.0.1:0" } : {}),
+  };
+  return { ...defaults, ...env, [DEV_SERVER_PORT_ENV]: String(port) };
+}
+
+function devOrigin(port: number): string {
+  return `http://localhost:${port}`;
 }
 
 export interface Command {
@@ -46,9 +54,10 @@ export async function runDev(
   env: EnvLike,
   onDesktopStarted: (pid: number) => void,
 ): Promise<number> {
+  const bindAddr = demoBindAddr(env);
   const server = spawn(serverCommand.file, serverCommand.args, {
     cwd: serverCommand.cwd,
-    env: { ...env, [BIND_ADDR_ENV]: demoBindAddr(env) },
+    env: { ...env, ...(bindAddr === undefined ? {} : { [BIND_ADDR_ENV]: bindAddr }) },
     stdio: ["pipe", "pipe", "inherit"],
   });
   let desktop: ReturnType<typeof spawn> | undefined;
@@ -93,11 +102,18 @@ export async function runDev(
     stdio: "inherit",
   });
   desktop = child;
-  if (child.pid !== undefined) onDesktopStarted(child.pid);
-  let serverLost = false;
+  let failed = false;
+  try {
+    if (child.pid !== undefined) onDesktopStarted(child.pid);
+  } catch (error) {
+    // 記録の無いプロセスは client:stop で止められないので、残さない。
+    failed = true;
+    console.error(`client:dev: Electron の PID を記録できないので終わります: ${(error as Error).message}`);
+    child.kill();
+  }
   void serverClosed.then(() => {
-    if (child.exitCode !== null || child.signalCode !== null || stoppedBy !== undefined) return;
-    serverLost = true;
+    if (child.exitCode !== null || child.signalCode !== null || stoppedBy !== undefined || failed) return;
+    failed = true;
     console.error("client:dev: サーバーが終わりました。窓を閉じて client:dev を起動し直してください");
   });
   const code = await new Promise<number>((done) => {
@@ -110,7 +126,7 @@ export async function runDev(
   server.stdin.end();
   await serverClosed;
   if (stoppedBy !== undefined) return 128 + constants.signals[stoppedBy];
-  return serverLost ? 1 : code;
+  return failed ? 1 : code;
 }
 
 if (import.meta.main) {
@@ -136,9 +152,13 @@ if (import.meta.main) {
   };
   try {
     const registry = openRegistry(registryPath(process.env));
-    const port = claimInstance(registry, worktree, process.pid);
+    const instance = claimInstance(registry, worktree, process.pid);
+    const { port } = instance;
     console.log(`client:dev: 開発サーバーのポートは ${port}、PID は ${process.pid}（止める: mise run client:stop）`);
-    const env = devInstanceEnv(process.env, port);
+    const env = devInstanceEnv(process.env, instance);
+    if (!env[CORS_ENV]?.split(",").some((origin) => origin.trim() === devOrigin(port))) {
+      console.error(`client:dev: ${CORS_ENV} に ${devOrigin(port)} が無いので、画面はサーバーにつながりません`);
+    }
     process.exit(await runDev(server, desktop, env, (pid) => recordDesktop(registry, worktree, pid)));
   } catch (error) {
     console.error(`client:dev: ${(error as Error).message}`);
