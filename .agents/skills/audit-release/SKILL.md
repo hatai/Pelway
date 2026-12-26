@@ -15,7 +15,7 @@ description: "Use when サーバーかデスクトップのリリースの前に
 
 `BASE` は、利用者がいま使っている版のコミットにする。タグや GitHub Releases は、配布に失敗した版にも残るので、それだけでは決めない。
 
-- 実際に配った版を、配布の記録か依頼した人の指示から取る。デスクトップは ADR 0014 の「配布経路」のホストが配っている版、サーバーは動いている版。利用者の版が複数あれば、いちばん古いものを使う。
+- 実際に配った版を、配布の記録か依頼した人の指示から取る。デスクトップは ADR 0014 の「配布経路」のホストが配っている版、サーバーは動いている版。利用者の版が複数あれば、すべて使う。古い版だけと比べると、間の版で足して今回取り消した変更が、差分に出ない。
 - 取った版のコミットを、`git ls-remote --tags origin` と `gh release list` に照らす（デスクトップのタグの形は ADR 0014 の「リリースと版」。サーバーのタグの形は決まっていない）。食い違えば、理由が分かるまで進めない。
 - まだ 1 度も配っていないと確かめられたら、最初のリリースとして空のツリーを使い、全ファイルを範囲にする。配ったかどうか分からないときは、最初のリリースとみなさず、依頼した人に聞く。
 
@@ -25,9 +25,15 @@ description: "Use when サーバーかデスクトップのリリースの前に
 set -euo pipefail
 export LC_ALL=C
 OUT=$(mktemp -d); echo "OUT=$OUT"
-BASE=<配った版のコミット>   # 最初のリリースなら BASE=$(git hash-object -t tree /dev/null)
-git rev-parse --verify "$BASE^{tree}" > /dev/null   # 失敗したら git fetch origin <タグかコミット> で取ってやり直す
-git diff --name-only --no-renames "$BASE" HEAD | sort > "$OUT/range"
+BASES=(<配った版のコミット> …)   # 最初のリリースなら BASES=("$(git hash-object -t tree /dev/null)")
+for b in "${BASES[@]}"; do
+  git rev-parse --verify "$b^{tree}" > /dev/null   # 失敗したら git fetch origin <タグかコミット> で取ってやり直す
+done
+changed() { # どれかの版から変わったファイル
+  local b
+  for b in "${BASES[@]}"; do git diff --name-only --no-renames "$b" HEAD -- "$@"; done | sort -u
+}
+changed > "$OUT/range"
 wc -l < "$OUT/range"
 ```
 
@@ -43,7 +49,7 @@ wc -l < "$OUT/range"
 route() { # route <ゲートの記号> <パス...>
   local g="$1" p; shift
   for p in "$@"; do [ -n "$(git ls-files -- "$p")" ] || echo "古いパス: $g $p"; done
-  git diff --name-only --no-renames "$BASE" HEAD -- "$@" | sort > "$OUT/gate-$g"
+  changed "$@" > "$OUT/gate-$g"
   echo "$g: $(wc -l < "$OUT/gate-$g")"
 }
 route A crates/pelway-db
@@ -75,6 +81,8 @@ wc -l < "$OUT/residue"
 ## 4. ゲート
 
 7 つすべてを扱う。問いに、差分を読んで答える。「確かめ方」のコマンドは答えの一部で、合格しても差分を読むことは省かない。
+
+「確かめ方」の `$BASE` は、`BASES` の版の 1 つを指す。使う検査は版ごとに繰り返し、結果も版ごとに書く。1 つの版でも終えられなければ、そのゲートは「確かめられなかった」にする。
 
 検査のうち前のリリースと比べるものは、最初のリリースでは比べる相手が無い。「比較の対象なし（最初のリリース）」と書き、合格とは書かない。
 
@@ -148,7 +156,7 @@ wc -l < "$OUT/residue"
 - **確かめられなかった**: 件数が分からない、古いパスの移った先が分からない、または終えられなかった確かめ方が 1 つでもある。0 件でもこの状態になる。理由と、確かめるのに要るものを書く。
 
 ```markdown
-監査: <製品> <BASE か「最初のリリース」>..<HEAD の 40 桁>
+監査: <製品> <BASES のすべての版か「最初のリリース」>..<HEAD の 40 桁>
 範囲: <件数> 件 = ゲートに入れた <件数> 件（重複を除く）+ 外した <件数> 件 + 残り <件数> 件
 
 | ゲート | 状態 | 件数 | 確かめたコマンドと結果 | 検出の確認 | 結果 |
