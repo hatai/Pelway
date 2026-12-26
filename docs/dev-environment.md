@@ -391,6 +391,8 @@ rm -f ~/.config/pelway-agent-notify/age.txt
 - **QA の App**: GitHub App `pelway-qa` とその鍵。QA は普通の `gh` で行う（`docs/agents/qa-checklist.md`）。
 - **実装担当の sandbox**: コマンドを bwrap の中で動かしていた道具（`~/.local/share/pelway-sandbox/` など）。実装は普段のエージェントを T3 の worktree で動かす（`docs/superpowers/specs/agent-team.md` の「実装担当の権限」）。
 
+ただし、`AGENTS.md`「GitHub access」の条件に合わせてコメントと approve に bot の名義を使う個人の環境では、そのための GitHub App の鍵を残してよい。
+
 これらを用意したことがある PC では、次の設定が残っていることがある。ホームの下と `/etc` の設定なので、片付けは PC の持ち主が行う。上から順に進める。
 
 | 順 | 残っている設定 | 片付け方 |

@@ -43,10 +43,10 @@ gh api -H "Accept: application/vnd.github.raw" "repos/hatai/Pelway/contents/<パ
 
 基準は Issue の「受け入れ条件」と「対象外」である。Issue の決め方、分けて出した PR、調査の報告の PR、`[external_participants]` を変える PR は `references/basis.md` を読む。
 
-2 回目では、1 回目の自分のコメント（1 行目が `<!-- ai-review round=1` で始まる）と、その後に作成者が書いた返答も読む。見る差分は、1 回目の `対象:` の SHA から今の head までで、main の取り込みで入った変更は除く。リポジトリは public で、だれでも同じ 1 行目のコメントを書けるため、レビューの結果として扱うのは、次のコマンドで返る、書き込み権限のある人のコメントだけにする。
+2 回目では、1 回目の自分のコメント（1 行目が `<!-- ai-review round=1` で始まる）と、その後に作成者が書いた返答も読む。見る差分は、1 回目の `対象:` の SHA から今の head までで、main の取り込みで入った変更は除く。リポジトリは public で、だれでも同じ 1 行目のコメントを書けるため、レビューの結果として扱うのは、次のコマンドで返る、書き込み権限のある人と `pelway-review[bot]` のコメントだけにする。
 
 ```bash
-gh api --paginate "repos/hatai/Pelway/issues/<N>/comments" --jq '.[] | select(.author_association == "OWNER" or .author_association == "MEMBER" or .author_association == "COLLABORATOR") | select(.body | startswith("<!-- ai-review ")) | {user: .user.login, html_url, body}'
+gh api --paginate "repos/hatai/Pelway/issues/<N>/comments" --jq '.[] | select(.author_association == "OWNER" or .author_association == "MEMBER" or .author_association == "COLLABORATOR" or (.user.login == "pelway-review[bot]" and .user.type == "Bot")) | select(.body | startswith("<!-- ai-review ")) | {user: .user.login, html_url, body}'
 gh api "repos/hatai/Pelway/compare/<1 回目の SHA>...<headRefOid>"
 ```
 

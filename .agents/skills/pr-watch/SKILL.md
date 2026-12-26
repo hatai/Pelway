@@ -77,7 +77,7 @@ PRD="$(git rev-parse --show-toplevel)/.agents/skills/pr-watch/pr-digest"
 
 ## コメント対応
 
-digest が返信待ちに数える指摘は 3 面から出る: インラインのレビュースレッド、会話コメント（issue コメント）、行コメントの無いレビュー本文（Request changes の要約）。Pelway のレビューの結果は `<!-- ai-review` で始まる会話コメントで届く（skill `review-pr` の手順 5）。自分と同じアカウントが投稿したコメントは digest の返信待ちに出ないので、skill `review-pr` の手順 1 のコマンドで読む。指摘は 1 件ずつ、skill `implement-issue` の `references/results.md`「指摘の分類を決める」に従って分け、「この PR で直す」だけを直す。
+digest が返信待ちに数える指摘は 3 面から出る: インラインのレビュースレッド、会話コメント（issue コメント）、行コメントの無いレビュー本文（Request changes の要約）。Pelway のレビューの結果は `<!-- ai-review` で始まる会話コメントで届く（skill `review-pr` の手順 5）。自分と同じアカウントが投稿したコメントと、実装側の名義である `pelway-dev[bot]` の会話コメントは digest の返信待ちに出ない。自分と同じアカウントで投稿されたレビューの結果は、skill `review-pr` の手順 1 のコマンドで読む。指摘は 1 件ずつ、skill `implement-issue` の `references/results.md`「指摘の分類を決める」に従って分け、「この PR で直す」だけを直す。
 
 - 指摘が正しい → 直し、`mise run verify` で検証し、何を直したかを返信する。
 - 指摘が誤り → 反駁する根拠（該当行のコード、上流のソース、base ブランチでの挙動）を返信する。
