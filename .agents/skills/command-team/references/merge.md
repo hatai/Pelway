@@ -13,7 +13,7 @@ skill `command-team` の「PR Steward」「マージ」「PR を分割すると�
 - 指揮役がレビューを頼んだ調査の報告の PR
 - 作成者が依存更新の bot（Dependabot・Renovate）の PR。作成者としての対応（レビューを頼む、指摘を扱う、投入する）を指揮役が行う。更新の種類ごとの扱いは「ほかの PR 操作」が指す節に従う
 
-投入の前に、今の head について次の 2 つを確かめる。変更したパス、レビューの回数、bot の Approve の有無は見ない。
+投入の前に、今の head について次の 3 つを確かめる。変更したパス、レビューの回数、bot の Approve の有無は見ない。
 
 1. 必須チェックが通っている。`skipping`・`pending`・行が無い・読めないは、通過とみなさない
 
@@ -22,6 +22,7 @@ skill `command-team` の「PR Steward」「マージ」「PR を分割すると�
    ```
 
 2. レビューの指摘の扱いが済んでいる（AGENTS.md の「Review findings」から「After the second pass」まで）。作成者から任された PR では、作成者が分類を決め、「この PR で直す」を直し、「別の Issue」をまとめたことを PR のコメントで確かめる。済んでいなければ、投入せずに作成者へ戻す
+3. レビュー結果のコメントがある。確かめ方は skill `implement-issue` の `references/results.md` の「マージする」の 3 と同じ。無ければ、投入せずにレビューを頼むか、作成者へ戻す
 
 投入は `gh pr comment <M> --body '/trunk merge'` で行う。結果を伴う操作なので、巡回記録に残す（`SKILL.md` の「決まり」）。
 
@@ -41,8 +42,8 @@ skill `command-team` の「PR Steward」「マージ」「PR を分割すると�
 ## 投入したあと
 
 - キューに入ったことは `trunk-io[bot]` のコメントで、マージされたことは `gh api repos/hatai/Pelway/pulls/<M> --jq .merged` が `true` になったことで確かめる。待ち方は skill `pr-watch` の「待ち方」（T3 のスレッドでは `watch_pull_request`）
-- 断られた、またはキューから外れたときは、理由を読んで直し、上の 2 つを確かめ直してから投入し直す
-- 投入の後に push や Draft への戻しがあったときは、今の head で上の 2 つを確かめ直す
+- 断られた、またはキューから外れたときは、理由を読んで直し、上の 3 つを確かめ直してから投入し直す
+- 投入の後に push や Draft への戻しがあったときは、今の head で上の 3 つを確かめ直す
 - Trunk そのものが動かないときの手作業のマージは hatai が行う
 - マージされたら、Issue に残っている `agent:working` と割り当てラベル（`agent:devin`・`agent:claude`）を外し、人間に報告する
 - ローカルの `main` は fast-forward だけで `origin/main` に合わせる: `git fetch origin main` の後、`main` で `git merge --ff-only origin/main` を行う。できないときは rebase も reset もせず、報告する

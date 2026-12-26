@@ -11,7 +11,7 @@
 | 人間 | タスクを定義し、方針を決める。開発・レビュー・マージもできる |
 | 指揮 | Grok Bot（クラウド）。動かないときは人間が指名したエージェントが代行する（runbook の「代行」）。T3 Connect 経由の MCP で動く |
 | 実装 | T3 スレッド・opencode・Devin CLI・Claude（共有ポリシーは `agent-team.policy.toml`、マシン設定は `agent-team.toml` の `[agents]`） |
-| レビュー | PR の作成者が委託する AI のレビュー担当（通常は 1 人。2 人にする PR と省ける PR は AGENTS.md「Hard rules」の「Agent workflow」） |
+| レビュー | PR の作成者が委託する AI のレビュー担当（通常は 1 人。2 人にする PR と、担当に数えない自動レビューは AGENTS.md「Hard rules」の「Agent workflow」） |
 
 GitHub の操作は、人もエージェントも、その環境でログインしている普通の `gh` と `git` で行う。専用のラッパー、役割ごとの bot 名義、コミットの再署名は要らない。人の操作とエージェントの操作は GitHub 上で同じ名義になるため、エージェントは人の判断を、その人が文言か選択肢を明示的に選んだときだけ書く。
 
@@ -88,7 +88,7 @@ GitHub の操作は、人もエージェントも、その環境でログイン�
 - 指揮役が T3 のスレッドとして動いているとき、作業をさせるスレッド（実装・調査・レビュー）の作成はネイティブの `t3_thread_launch` で行う（T3 Connect の MCP や CLI のサブプロセスを経由しない）。指揮役が Grok Bot（クラウド）のときは T3 Connect の MCP の同じ操作を使う。実行中のスレッドへの指示送信（`t3_thread_send`）はこの限りではない
 - 終わったスレッドの片付け（settle）: PR を作ったスレッドはその PR をスレッドに紐付け（T3 の PR リンク）、マージで自動的に settle される。それ以外は、指揮役が毎回の巡回で、状態で決めた条件（`docs/agents/grokbot-runbook.md` の「9. 片付け」）に当たるものを `t3_thread_organize`（`action: settle`）で settle する。`needs-human` 中のスレッドは settle しない（人間が再開しうるため）
 - main はルールセットで守る。API で確認できた現在値は「マージキュー」の表に置く。必須承認の数は 0 のままにし、書き込み権限は信頼できる人にだけ渡す。手順上の必須チェックは `mise run verify` と `pr-size` の成功とする。GitHub 側に登録されていない項目をルールセットの必須として扱わない
-- マージの条件は、だれが作った PR でも同じである。`mise run verify` と `pr-size` が通り、レビューの指摘の扱いが済んでいれば投入できる。bot の Approve と QA の合格は条件にしない。変更したパスやレビューの回数を理由に、hatai の admin マージに限ることはしない
+- マージの条件は、だれが作った PR でも同じである。`mise run verify` と `pr-size` が通り、必要な数の担当のレビュー結果のコメントがあり、指摘の扱いが済んでいれば投入できる。文書だけの PR でも同じで、Pullfrog などの自動レビューは担当に数えない。bot の Approve と QA の合格は条件にしない。変更したパスやレビューの回数を理由に、hatai の admin マージに限ることはしない
 - 必ず止めるのは、`mise run verify` か `pr-size` が失敗している PR のマージ、main への force push と main の削除、元に戻せない操作（本番データの削除、秘密の公開など）の 3 つとする。環境や権限の確認ができないだけのときは、警告を残して続ける
 
 ## 共有ポリシーとマシン設定（agent-team.policy.toml と agent-team.toml）

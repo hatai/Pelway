@@ -27,7 +27,7 @@ description: "Internal role instructions. Do not invoke automatically. Use only 
 - 2 回目の後は、作成者が残りの「この PR で直す」を直し、再現する試験か確かめた手順を PR に書いてマージする。直せない部分は PR から外して別の Issue に回し、外すと受け入れ条件を満たせないときは PR を閉じて Issue を書き直す。
 - 「別の Issue」の指摘は、作成者が 1 つの PR から 1 件の Issue にまとめるか、同じ内容の既存の Issue に足す。`ready-for-agent` は付けない。作成者の手順は skill `implement-issue` の `references/results.md` にある。
 - 3 回目は無い。自分の `round=2` のコメントがすでにある PR のレビューを頼まれたら、レビューせずにそのことを返答する。
-- 担当は 1 人。認可・秘密・データの保存や移行を変える PR だけ 2 人で、同じ回に並べて行い、担当ごとにコメントを 1 件残す。文書だけの PR は、AI のレビューを省ける。
+- 担当は 1 人。認可・秘密・データの保存や移行を変える PR だけ 2 人で、同じ回に並べて行い、担当ごとにコメントを 1 件残す。文書だけの PR でも同じである。Pullfrog や CodeRabbit などの自動レビューは、担当の数に数えない。
 - 手順 4 の文書の修正は、回数に数えない。
 
 ## 手順

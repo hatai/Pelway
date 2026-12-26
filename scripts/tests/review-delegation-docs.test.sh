@@ -65,6 +65,18 @@ check agents_human_account AGENTS.md \
   'human'\''s account' \
   'has explicitly chosen the wording or the option'
 
+check projects_reviewer .agents/skills/claude-code-projects/SKILL.md \
+  'skill `review-pr`' \
+  '`<!-- ai-review`'
+
+# 文書だけの PR でレビューを省けるという文言が戻っていないこと（Issue #1547）
+review_skip='may skip the AI review|skipped docs-only|レビューを省ける|レビューを省いて|文書だけの PR は省ける|文書だけの PR を除'
+if found="$(grep -rnE -- "$review_skip" "$ROOT/AGENTS.md" "$ROOT/docs/agents" "$ROOT/docs/superpowers" "$ROOT/.agents/skills")"; then
+  failures+=("review_not_skippable: レビューを省ける文言がある: $found")
+elif (($? != 1)); then
+  failures+=("review_not_skippable: 検索に失敗した")
+fi
+
 if ((${#failures[@]})); then
   printf 'FAIL: %s\n' "${failures[@]}" >&2
   exit 1

@@ -4,6 +4,7 @@
 
 | ID | 決定の中身 | 反映先（反映済みの手順書、または反映する Issue） |
 |---|---|---|
+| issue-1547 | Pullfrog などの自動レビューだけではマージしない。文書だけの PR も含め、作成者とは別の人かエージェントのレビュー結果のコメントが PR に付いてから投入する。Claude Code Projects で作る PR も同じ | `AGENTS.md`「Hard rules」の「Number of reviewers」「Merge」、skill `implement-issue`・`claude-code-projects` |
 | issue-1422 | 開発フローは、安全のための隔離より作業効率を優先する。普通の `gh` と `git` を使い、専用のラッパー・役割別の bot 名義・再署名・サンドボックスを使わない。bot の Approve と QA の合格をマージの条件にしない。レビューは 1 PR で 2 回までとし、指摘は基準で「この PR で直す」「別の Issue」「対応しない」に分ける。この PR が変えた実装と文書のずれは、レビュー担当が直して push する。PR の大きさは目安（追加 800・削除 2000）を超えたら警告、上限（追加 1000・削除 2500）を超えたら分割とし、分割の仕方は作成者が決める。hatai の admin マージに限る対象は設けない。手順書や skill と食い違うときは `AGENTS.md` を優先する | `AGENTS.md`「Hard rules」の「Agent workflow」、`docs/superpowers/specs/agent-team.md`、skill `review-pr`・`implement-issue` |
 | issue-1377 | 実装者メモは終わりか停止のときの 1 回だけ残し、軽の PR が止まらずに終わるときは要らない。 | `AGENTS.md`、skill `implement-issue` の手順 5 |
 | issue-1274 | `docs/worklogs/issue-<N>.md` 形式の実装者メモは廃止し、実装者メモは implementer-record コメント（`<!-- implementer-record issue=<N> round=<R> -->`）として元の Issue に残す。`<R>` はレビューのラウンド数とは独立の連番とする。既存の `docs/worklogs/` はアーカイブとして削除しない。 | AGENTS.md、skill `implement-issue` の手順 5 |
