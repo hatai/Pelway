@@ -72,6 +72,11 @@ export function ApprovalCard({ locale, item, onApprove, onRevise, onShowLatest }
     setDraft(null);
     setFailed(false);
   };
+  // 書いていた文は古い版をもとにしている。残すと、最新の版への変更を気づかずに上書きできてしまう。
+  const showLatest = (cardId: string) => {
+    stopEditing();
+    onShowLatest(cardId);
+  };
 
   return (
     <section class="pw-approval" aria-labelledby={headingId}>
@@ -93,7 +98,7 @@ export function ApprovalCard({ locale, item, onApprove, onRevise, onShowLatest }
         <div class="pw-approval-body">{body}</div>
       </div>
       {item.simulated ? <div class="pw-approval-label">{message(locale, "approval-simulated")}</div> : null}
-      <Notice locale={locale} item={item} onShowLatest={onShowLatest} />
+      <Notice locale={locale} item={item} onShowLatest={showLatest} />
       {isEditing ? (
         <div class="pw-approval-editor">
           <TextInput

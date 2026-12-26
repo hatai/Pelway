@@ -111,6 +111,21 @@ test("ほかの画面で本文が変わると、旧版の承認ボタンが押�
   expect(server.sends).toEqual([]);
 });
 
+test("直している途中で最新の版に替えると編集をやめ、古い版の文で上書きさせない", async () => {
+  await open();
+  fireEvent.click(button("ext-fix"));
+  write("古い版をもとに書いた文");
+  server.addCard(CARD, "別の画面で直した本文").card_version = 2;
+  await poll();
+  fireEvent.click(button("approval-show-latest"));
+  await waitFor(() => expect(button("ext-send").disabled).toBe(false));
+  expect(card().queryByLabelText(ja("approval-revise-label"))).toBeNull();
+  fireEvent.click(button("ext-fix"));
+  expect((card().getByLabelText(ja("approval-revise-label")) as HTMLTextAreaElement).value).toBe(
+    "別の画面で直した本文",
+  );
+});
+
 test("承認ボタンを連打しても、承認と送信は 1 回だけ", async () => {
   await open();
   const send = button("ext-send");
