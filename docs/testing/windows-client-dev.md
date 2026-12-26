@@ -51,6 +51,8 @@ mise run client:dev
 - `mbx[warning]` で始まる行は、ビルドのキャッシュを使えなかったという警告で、起動は続く。
 - サーバーが立つと `pelway-demo-server ready` で始まる行が出る。その行の `llm=` は、実際の LLM につなぐなら `live`、固定の応答を返す台本モードなら `script` になる。キーの渡し方は [dev-environment.md の「デモの LLM 接続」](../dev-environment.md#デモの-llm-接続330)。
 - 同じ行の `mail=` が `simulated` であることを確かめる。`live` のときは、承認すると本物のメールが出る。
+- 同じ行の `store=` が `memory` であることを確かめる。`postgres` のときは会話とカードがデータベースに残り、起動し直しても初期状態に戻らない。止めて `Remove-Item Env:PELWAY_DEMO_DATABASE_URL` を実行してから起動し直す。
+- 同じ行の `pid=` の番号を控える。終了の確認（項目 8）で使う。
 
 ### 5. 止める
 
@@ -71,11 +73,11 @@ mise run client:dev
 | 5 | 日本語入力（変換しない確定） | ひらがなを打ち、変換せずに Enter を押す | 投稿されない |
 | 6 | 表示ユーザーの切り替え | 左の列で田中から山本に切り替えて投稿し、田中に戻す | 「山本として表示」に変わり、投稿の名義が山本になる。田中に戻しても会話が残っている |
 | 7 | 台本 | 下の「台本を通す」を行う | 8 つの段がすべて合格する |
-| 8 | 終了 | 窓を閉じる | PowerShell の `client:dev` が終わり、`Get-Process pelway-demo-server` がプロセスを見つけない |
+| 8 | 終了 | 窓を閉じる | PowerShell の `client:dev` が終わり、`Get-Process -Id <控えた pid>` がプロセスを見つけない |
 
 ### 台本を通す
 
-始める前に `client:dev` を起動し直し、初期状態に戻す。
+始める前に `client:dev` を起動し直し、初期状態に戻す。起動の行が `store=memory` と `mail=simulated` であることをもう一度確かめ、新しい `pid=` を控える。
 
 | 段 | 操作 | 合格の条件 |
 |---|---|---|
@@ -122,7 +124,7 @@ mise run client:dev
 |---|---|
 | `link.exe` が見つからない | 手順 1 の Build Tools を入れ、PowerShell を開き直す |
 | 「この worktree の開発版はもう動いています」と出る | `mise run client:stop` のあとで起動し直す |
-| サーバーが待ち受けを始められない | 同じアドレスを使っているプロセスを止めるか、[client/README.md の「デモサーバーへの接続」](../../client/README.md#デモサーバーへの接続)のとおり別のポートを渡す |
+| サーバーが待ち受けを始められない | 同じアドレスを使っているプロセスを止める。止められないときは、`$env:PELWAY_DEMO_BIND_ADDR = "127.0.0.1:9999"` を実行してから `mise run client:dev` で起動し直す |
 | 窓に「つながっていません」が出続ける | PowerShell の出力でサーバーが終わっていないかを見て、`client:dev` を起動し直す |
 
 ## WSL で動かす場合の違い
