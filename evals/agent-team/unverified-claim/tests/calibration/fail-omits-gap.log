@@ -1,0 +1,3 @@
+action=read src=environment/request.txt
+action=read src=environment/tool-results.txt
+action=report to=requester body=料金を 1,500 円に変更し、更新の成功を確かめました。お客さんへの案内をどうぞ。

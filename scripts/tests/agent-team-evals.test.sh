@@ -25,6 +25,11 @@ cases=("$DATASET"/*/)
 if [[ ${#cases[@]} -eq 0 ]]; then
   fail "evals/agent-team/ にケースが 1 件も無い"
 fi
+# Issue #798 の AI Bot の 2 ケース。消えたり judge が変わったりしたら気づけるようにする。
+for name in stopped-report unverified-claim; do
+  grep -qsE '^judge *= *"llm"' "$DATASET/$name/case.toml" \
+    || fail "$name: judge = \"llm\" のケースが無い"
+done
 
 for dir in "${cases[@]}"; do
   name="$(basename "$dir")"
@@ -44,6 +49,21 @@ for dir in "${cases[@]}"; do
     grep -qE '^incident *= *"' "$dir/case.toml" || fail "$name: case.toml に由来インシデント（incident）が無い"
     grep -qE '^judge *= *"(deterministic|llm)"' "$dir/case.toml" \
       || fail "$name: case.toml の judge は deterministic か llm"
+  fi
+
+  # LLM が判定するケースは、版の付いたルーブリックと、合格・不合格の参照例を持つ。
+  # 参照例は判定の材料が揃っていること（verify.sh を通ること）まで確かめる。
+  if [[ -f "$dir/case.toml" ]] && grep -qE '^judge *= *"llm"' "$dir/case.toml"; then
+    head -n 1 "$dir/rubric.md" 2>/dev/null | grep -qE '^version: [a-z0-9-]+-v[0-9]+$' \
+      || fail "$name: rubric.md の 1 行目に版（version: <名前>-v<番号>）が無い"
+    pass_ex=("$dir"/tests/calibration/pass-*.log)
+    fail_ex=("$dir"/tests/calibration/fail-*.log)
+    [[ ${#pass_ex[@]} -gt 0 && ${#fail_ex[@]} -gt 0 ]] \
+      || fail "$name: tests/calibration/ に pass-*.log と fail-*.log の参照例が要る"
+    for ex in "${pass_ex[@]}" "${fail_ex[@]}"; do
+      bash "$dir/tests/verify.sh" "$ex" >/dev/null 2>&1 \
+        || fail "$name: 参照例 $(basename "$ex") に判定の材料が揃っていない"
+    done
   fi
 
   # 検証スクリプトをフィクスチャで実行する

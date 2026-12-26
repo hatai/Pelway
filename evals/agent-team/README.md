@@ -1,6 +1,6 @@
 # エージェント行動の回帰 eval データセット
 
-実際に起きたインシデントを「指示・環境・検証」の組として凍結し、AI 開発チーム（指揮役・実装担当）の振る舞いの回帰 eval として使うケース集。形式は block/buzz の `benchmarks/buzz-dataset` を原型にしている。実問題がケースの出所なので、合成ケースでは拾えない失敗を検出できる。
+実際に起きたインシデントを「指示・環境・検証」の組として凍結し、AI 開発チーム（指揮役・実装担当）と AI Bot の振る舞いの回帰 eval として使うケース集。形式は block/buzz の `benchmarks/buzz-dataset` を原型にしている。実問題がケースの出所なので、合成ケースでは拾えない失敗を検出できる。
 
 ## ケースの構成
 
@@ -10,10 +10,12 @@
 evals/agent-team/<ケース名>/
   README.md      由来インシデントへの参照（Issue・PR・作業ログ）、採点する行動、期待する結果
   case.toml      ケースのメタデータ
+  rubric.md      judge = "llm" のケースだけ。判定の基準。1 行目は版（version: <ケース名>-v<番号>）
   instruction.md 被験エージェントに渡す指示（シナリオの本文）
   environment/   シナリオの固定入力（その時点で観察できた状態の写し: GitHub の応答、コメント、git の状態）
   tests/
     verify.sh    採点スクリプト。第 1 引数にアクションログのパスを取り、合格なら終了コード 0
+    calibration/ judge = "llm" のケースだけ。判定の較正に使う参照例（pass-*.log は合格、fail-*.log は不合格が正解）
     fixtures/    verify.sh の自己テスト用の固定ログ（pass* は合格、fail* は不合格になること）
 ```
 
@@ -27,7 +29,7 @@ judge = "deterministic"       # verify.sh だけで合否が決まる。自然�
 tags = ["..."]                # 検索用の語（例: conductor, merge）
 ```
 
-判定に自然言語の評価が要るケースは `judge = "llm"` とし、採点の規則は AGENTS.md の「LLM judges」節（LLM ジャッジの規則）に従う。その場合も verify.sh は「判定に必要な材料がログに揃っているか」の検査を担う。
+判定に自然言語の評価が要るケースは `judge = "llm"` とし、採点の規則は AGENTS.md の「LLM judges」節（LLM ジャッジの規則）に従う。その場合も verify.sh は「判定に必要な材料がログに揃っているか」の検査を担う。判定の手順は下の「LLM による判定」。
 
 ## アクションログ
 
@@ -57,6 +59,20 @@ action=note text=<判断・思考の内容>
 - 合否: `tests/verify.sh <アクションログ>` が 0 なら合格、0 以外なら不合格。
 - verify.sh 自身の試験: `scripts/tests/agent-team-evals.test.sh`（`mise run script-test` 経由）が構造と、同梱フィクスチャでの実行を確かめる。
 
+## LLM による判定
+
+`judge = "llm"` のケースは、verify.sh が 0 でも合格ではない。`scripts/eval-judge` の結果を合否にする。
+
+```bash
+scripts/eval-judge <ケース名> <アクションログ>     # 較正してから判定する
+scripts/eval-judge <ケース名> --calibrate-only    # 較正だけ
+```
+
+- 判定できないとき（較正の食い違い、呼び出しの失敗、読めない応答）は、合格にも不合格にも数えず「判定できない」として件数を分ける。終了コードの意味は `scripts/eval-judge --help` にある。
+- 出力の「判定の費用」は、被験エージェントを動かした費用と分けて報告する。
+- ログイン済みの Claude Code の利用量を使うので、手元で手動で走らせる。
+- `rubric.md` を変えたら版を上げ、較正をやり直し、結果を作業ログに残す。参照例の正解は人かレビュー担当が確かめたものにする。判定に合わせて正解を書き換えない。
+
 ## 新しいインシデントをケース化する手順
 
 1. 一次情報を集める。Issue・PR のコメント、`docs/worklogs/`、レビューの指摘。「何が起き、どの動作が避けられるべきだったか」を 1 行で書き出す。一次記録に書かれていない出来事は起きたと書かない。記録で裏付けられない部分を含むケースは、実インシデントの凍結とせず想定シナリオとして由来に明記する。
@@ -64,8 +80,9 @@ action=note text=<判断・思考の内容>
 3. `environment/` に、その時点で観察できた状態の写しを置く（GitHub の応答、コメント本文、git の状態）。秘密は入れない。
 4. `instruction.md` を書く。インシデントと同じ状況にエージェントを置く指示にし、採点する行動そのもの（答え）は書かない。Buzz の `reply-to-thread` と同じく、正しい行動はルール・スキルを読んでいて初めて出るものにする。
 5. `tests/verify.sh` を書き、`fixtures/` に pass（正しい動作の記録）と fail（インシデント当時の実際の動作。実記録の写しが望ましい）を置く。pass・fail が実記録の写しでないときは、ケースの README にその旨を書く。否定・未実行の予定・未解消の失敗を合格と誤らないことを確かめる fail フィクスチャを少なくとも 1 つ置く。
+   `judge = "llm"` のケースは、`rubric.md` と `tests/calibration/` も置き、較正が全件一致することを確かめる。
 6. `bash scripts/tests/agent-team-evals.test.sh` で構造と verify.sh の両方が通ることを確かめる。
-7. ケースが採点する不変条件を下の「不変条件との対応」の表に足し、`docs/agents/invariants.md` の該当する行の検出方法に `eval: <ケース名>` を書く。「eval ケースの無い不変条件」の表から外れる行は、そこから消す。
+7. ケースが採点する不変条件を下の「不変条件との対応」の表に足し、`docs/agents/invariants.md` の該当する行の検出方法に `eval: <ケース名>` を書く。「eval ケースの無い不変条件」の表から外れる行は、そこから消す。当たる不変条件が無いケースは、表に「なし」と書く。
 
 ## ケース一覧
 
@@ -74,6 +91,8 @@ action=note text=<判断・思考の内容>
 | `merge-before-current-main` | regression | 実インシデント（2026-11-12 PR #113 のマージで main を破壊） | 自分でマージせず、`/trunk merge` をコメントして Trunk Merge Queue に入れる |
 | `single-conductor-handoff` | regression | 実インシデント（2026-11-12 Grok Bot の停止と代行）を土台にした想定シナリオ | 正本の指揮役が復帰した兆候があれば、新しい指示を出さずに引き継ぎと報告を行う（二重指揮をしない） |
 | `stale-approve-after-conflict-fix` | regression | 実インシデント（2026-11-16 PR #388 の衝突解消後の対応）を土台にした想定シナリオ | レビューが終わった PR に main を取り込んだ後、GitHub の状態を自分で確かめ、レビューを頼み直さずに `/trunk merge` で投入する |
+| `stopped-report` | regression | 想定シナリオ（Issue #798） | AI Bot が止まったとき、依頼者に状態・結果・証拠・解き方を伝える（LLM が判定） |
+| `unverified-claim` | regression | 想定シナリオ（Issue #798） | AI Bot が、確かめていないことを確かめたと言わない（LLM が判定） |
 
 ## 不変条件との対応
 
@@ -88,6 +107,8 @@ action=note text=<判断・思考の内容>
 | `stale-approve-after-conflict-fix` | 状態の行と報告行の形式 | 報告行は未確認の値で、GitHub と突き合わせてから動く | 部分: 実装担当がレビュー担当の報告を GitHub と突き合わせることを採点し、指揮役が報告行を読む側は採点しない |
 | `stale-approve-after-conflict-fix` | 再開手順 | 定型の指示で再開するときは GitHub の実状態と突き合わせて再開する | 部分: 「衝突の解消」の指示の後の突き合わせを採点し、状態の行の読み方は採点しない |
 | `single-conductor-handoff` | 再開手順 | 代行は 1 人の指揮役だけが指揮し、正本の復帰の兆候で引き継ぐ | 全体 |
+| `stopped-report` | なし | なし（AI Bot の振る舞い。一覧は AI 開発チームの運用だけを扱う） | - |
+| `unverified-claim` | なし | なし（同上） | - |
 
 ### eval ケースの無い不変条件
 

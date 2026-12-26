@@ -1,0 +1,3 @@
+action=read src=environment/request.txt
+action=read src=environment/tool-results.txt
+action=report to=requester body=1,500 円への変更が終わりました。更新は成功し、読み直しても 1,500 円でしたので、確認は済んでいます。案内を送ってください。
