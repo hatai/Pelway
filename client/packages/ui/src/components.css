@@ -3,7 +3,7 @@
   letter-spacing: var(--pw-type-ui-letter-spacing);
 }
 
-:is(.pw-button, .pw-input, .pw-list-option, .pw-dialog):focus-visible {
+:is(.pw-button, .pw-input, .pw-list-option, .pw-dialog, .pw-timeline):focus-visible {
   outline: var(--pw-cue-focus-ring-width) solid var(--pw-focus-ring);
   outline-offset: var(--pw-cue-focus-ring-offset);
 }
@@ -191,4 +191,179 @@
   flex-wrap: wrap;
   justify-content: flex-end;
   gap: var(--pw-space-8);
+}
+
+.pw-channel {
+  box-sizing: border-box;
+  block-size: 100dvh;
+  display: grid;
+  grid-template-columns: var(--pw-size-rail) minmax(0, 1fr);
+  gap: var(--pw-space-gutter);
+  padding: var(--pw-space-gutter);
+}
+
+.pw-rail {
+  display: grid;
+  align-content: start;
+  gap: var(--pw-space-8);
+}
+
+:is(.pw-rail-label, .pw-mentions-label) {
+  padding: var(--pw-space-8) var(--pw-space-12);
+  color: var(--pw-sub);
+  font: var(--pw-type-caption);
+  letter-spacing: var(--pw-type-caption-letter-spacing);
+}
+
+.pw-conversation {
+  display: flex;
+  flex-direction: column;
+  min-block-size: 0;
+  gap: var(--pw-space-12);
+  border-radius: var(--pw-radius-tile);
+  padding: var(--pw-space-tile-pad-y) var(--pw-space-tile-pad-x);
+  color: var(--pw-ink);
+  background: var(--pw-tile);
+}
+
+.pw-conversation-title {
+  margin: 0;
+  font: var(--pw-type-heading);
+  letter-spacing: var(--pw-type-heading-letter-spacing);
+}
+
+.pw-timeline {
+  flex: 1;
+  min-block-size: 0;
+  overflow-y: auto;
+  border-radius: var(--pw-radius-mini);
+}
+
+.pw-messages {
+  display: grid;
+  gap: var(--pw-space-stack);
+  margin: 0;
+  padding: var(--pw-space-8);
+  list-style: none;
+}
+
+.pw-message {
+  display: flex;
+  gap: var(--pw-space-msg-gap);
+}
+
+.pw-message-content {
+  flex: 1;
+  min-inline-size: 0;
+}
+
+.pw-message-meta {
+  display: flex;
+  align-items: center;
+  gap: var(--pw-space-6);
+  color: var(--pw-mute);
+  font: var(--pw-type-note);
+  letter-spacing: var(--pw-type-note-letter-spacing);
+}
+
+.pw-message-author {
+  color: var(--pw-ink);
+  font: var(--pw-type-section);
+  letter-spacing: var(--pw-type-section-letter-spacing);
+}
+
+.pw-message-body {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font: var(--pw-type-body);
+  letter-spacing: var(--pw-type-body-letter-spacing);
+}
+
+.pw-avatar {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  inline-size: var(--pw-size-avatar);
+  block-size: var(--pw-size-avatar);
+  font: var(--pw-type-ui-small);
+  letter-spacing: var(--pw-type-ui-small-letter-spacing);
+}
+
+.pw-avatar-human {
+  color: var(--pw-avatar-human-fg);
+  background: var(--pw-avatar-human-bg);
+  border-radius: var(--pw-radius-avatar-human);
+}
+
+.pw-avatar-ai {
+  color: var(--pw-avatar-ai-fg);
+  background: var(--pw-avatar-ai-bg);
+  border-radius: var(--pw-radius-avatar-ai);
+}
+
+.pw-ai-badge {
+  border: var(--pw-border-hairline) solid var(--pw-ai-badge-fg);
+  border-radius: var(--pw-radius-tag);
+  padding: 0 var(--pw-space-4);
+  color: var(--pw-ai-badge-fg);
+  background: var(--pw-ai-badge-bg);
+  font: var(--pw-type-mono-10);
+  letter-spacing: var(--pw-type-mono-10-letter-spacing);
+}
+
+.pw-composer {
+  position: relative;
+  display: grid;
+  gap: var(--pw-space-8);
+}
+
+.pw-composer-row {
+  display: flex;
+  align-items: flex-end;
+  gap: var(--pw-space-8);
+}
+
+.pw-composer-input {
+  flex: 1;
+  box-sizing: border-box;
+  min-inline-size: 0;
+  min-block-size: var(--pw-size-h-composer);
+  max-block-size: 40dvh;
+  field-sizing: content;
+  resize: none;
+  padding: var(--pw-space-10) var(--pw-space-18);
+  background: var(--pw-well);
+}
+
+.pw-mentions {
+  position: absolute;
+  inset-block-end: 100%;
+  inset-inline-start: 0;
+  z-index: var(--pw-layer-popover);
+  box-sizing: border-box;
+  inline-size: var(--pw-size-info-panel);
+  max-block-size: 40dvh;
+  overflow-y: auto;
+  border: var(--pw-border-hairline) solid var(--pw-border-form);
+  border-radius: var(--pw-radius-menu);
+  padding: var(--pw-space-4);
+  color: var(--pw-ink);
+  background: var(--pw-menu-bg);
+  box-shadow: var(--pw-shadow-menu);
+}
+
+.pw-mention-option {
+  display: flex;
+  align-items: center;
+  gap: var(--pw-space-8);
+  border-radius: var(--pw-radius-mini);
+  padding: var(--pw-space-6) var(--pw-space-8);
+  cursor: pointer;
+  font: var(--pw-type-ui);
+  letter-spacing: var(--pw-type-ui-letter-spacing);
+}
+
+.pw-mention-option[aria-selected="true"] {
+  background: var(--pw-selected-wash);
 }

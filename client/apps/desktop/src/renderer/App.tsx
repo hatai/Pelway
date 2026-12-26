@@ -1,7 +1,8 @@
 import { useInvokeState } from "@octanejs/electron";
-import { SERVER_CONFIG_CHANNEL, type FetchLike, type ServerConfig } from "@pelway/contracts";
+import { SERVER_CONFIG_CHANNEL, type FetchLike, type MemberKind, type ServerConfig } from "@pelway/contracts";
 import { initialLocale, type Locale } from "@pelway/i18n";
 import { ChannelView } from "@pelway/ui";
+import { decideComposerKey } from "./composer-keys";
 import { useLiveSession } from "./useLiveSession";
 
 export interface AppProps {
@@ -17,6 +18,7 @@ export function App({ locale = initialLocale(navigator.language), fetch = browse
   const live = useLiveSession(config.data?.serverUrl ?? null, fetch);
   const members = live.channel?.members ?? [];
   const nameOf = (id: string) => members.find((member) => member.member_id === id)?.display_name ?? id;
+  const isAi = (kind: MemberKind) => kind !== "human";
   return (
     <ChannelView
       locale={locale}
@@ -26,11 +28,20 @@ export function App({ locale = initialLocale(navigator.language), fetch = browse
         .filter((member) => member.member_kind === "human")
         .map((member) => ({ id: member.member_id, name: member.display_name }))}
       viewerId={live.actorId}
-      messages={live.messages.map(({ message_id, author_id, body }) => ({
+      messages={live.messages.map(({ message_id, author_id, member_kind, body, created_at }) => ({
         id: message_id,
+        authorId: author_id,
         author: nameOf(author_id),
+        isAi: isAi(member_kind),
         body,
+        createdAt: created_at,
       }))}
+      members={members.map(({ member_id, display_name, member_kind }) => ({
+        id: member_id,
+        name: display_name,
+        isAi: isAi(member_kind),
+      }))}
+      decideKey={decideComposerKey}
       onSelectViewer={live.switchActor}
       onPost={live.post}
     />

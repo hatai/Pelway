@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
 import { clearElectronBridge, installElectronBridge } from "@octanejs/electron";
-import { cleanup, fireEvent, render, screen, waitFor } from "@octanejs/testing-library";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@octanejs/testing-library";
 import { SERVER_CONFIG_CHANNEL } from "@pelway/contracts";
 import { message, type Locale } from "@pelway/i18n";
 import { createFakePelwayServer, type FakePelwayServer } from "../../../../test/fake-pelway-server";
@@ -55,7 +55,7 @@ async function poll() {
   polls.shift()?.();
   await waitFor(() => expect(polls).toHaveLength(1));
 }
-const input = () => screen.getByLabelText(message("ja", "channel.compose")) as HTMLInputElement;
+const input = () => screen.getByLabelText(message("ja", "channel.compose")) as HTMLTextAreaElement;
 const submit = () => fireEvent.click(screen.getByRole("button", { name: message("ja", "channel.post") }));
 const write = (body: string) => fireEvent.input(input(), { target: { value: body } });
 const saved = (body: string) => server.messages.filter((m) => m.body === body);
@@ -92,6 +92,18 @@ test("入力して投稿するとサーバーに届き、一覧に出て、入�
   expect(await screen.findByText("画面からの投稿")).toBeTruthy();
   expect(saved("画面からの投稿").map((m) => m.author_id)).toEqual(["m-tanaka"]);
   await waitFor(() => expect(input().value).toBe(""));
+});
+
+test("Enter の連打は 1 件だけ保存し、入力欄の候補にはチャンネルの参加者だけを出す", async () => {
+  await open();
+  write("連打の投稿");
+  for (let i = 0; i < 3; i++) fireEvent.keyDown(input(), { key: "Enter" });
+  await waitFor(() => expect(input().value).toBe(""));
+  expect(saved("連打の投稿")).toHaveLength(1);
+  write("@");
+  const candidates = within(screen.getByRole("listbox", { name: message("ja", "mention-candidates-label") }));
+  const options = candidates.getAllByRole("option").map((option) => option.textContent);
+  expect(options).toEqual(server.channel.members.map((m) => expect.stringContaining(m.display_name)));
 });
 
 test("1〜2 秒ごとに取り直し、ほかのユーザーの投稿を出す。画面を閉じたら止める", async () => {

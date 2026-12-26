@@ -1,0 +1,236 @@
+// 会話の画面（`@pelway/ui` の ChannelView）を、画面が実際に使うキーの判定（`decideComposerKey`）と合わせて試す。
+import { afterEach, beforeEach, expect, mock, test } from "bun:test";
+import { cleanup, fireEvent, render, screen, waitFor } from "@octanejs/testing-library";
+import { message } from "@pelway/i18n";
+import { ChannelView, type ChannelViewProps } from "@pelway/ui";
+import { decideComposerKey } from "./composer-keys";
+
+const post = message("ja", "channel.post");
+const members = [
+  { id: "m-tanaka", name: "田中", isAi: false },
+  { id: "m-sato", name: "佐藤", isAi: false },
+  { id: "m-hal", name: "ハル", isAi: true },
+];
+const said = (id: string, authorId: string, body = id): ChannelViewProps["messages"][number] => {
+  const { name = authorId, isAi = false } = members.find((m) => m.id === authorId) ?? {};
+  return { id, authorId, author: name, isAi, body, createdAt: new Date(2026, 11, 26, 9, 5).getTime() };
+};
+
+let onPost: ReturnType<typeof mock<(body: string) => Promise<boolean>>>;
+let rerender: (messages: ChannelViewProps["messages"]) => void;
+
+function open(messages: ChannelViewProps["messages"] = []) {
+  const props: ChannelViewProps = {
+    locale: "ja",
+    connection: "connected",
+    channelName: "案件B",
+    viewers: [{ id: "m-tanaka", name: "田中" }],
+    viewerId: "m-tanaka",
+    messages,
+    members,
+    decideKey: decideComposerKey,
+    onSelectViewer: () => {},
+    onPost,
+  };
+  const view = render(ChannelView, { props });
+  rerender = (next) => view.rerender({ props: { ...props, messages: next } });
+}
+
+beforeEach(() => {
+  onPost = mock(async (_body: string) => true);
+});
+afterEach(cleanup);
+
+const input = () => screen.getByLabelText(message("ja", "channel.compose")) as HTMLTextAreaElement;
+const write = (value: string) => {
+  fireEvent.input(input(), { target: { value } });
+  input().setSelectionRange(value.length, value.length);
+  fireEvent.keyUp(input(), { key: value.at(-1) ?? "" });
+};
+/** キーを押す。画面が既定の動き（改行など）を止めたら true。 */
+const press = (key: string, init: KeyboardEventInit = {}) => !fireEvent.keyDown(input(), { key, ...init });
+const options = () => screen.queryAllByRole("option").filter((o) => o.closest(".pw-mentions") !== null);
+const names = () => options().map((o) => o.querySelector("span:nth-child(2)")?.textContent);
+const active = () => names()[options().findIndex((o) => o.getAttribute("aria-selected") === "true")];
+
+test("Enter で送って入力欄を空にし、Shift+Enter は送らず改行に任せる", async () => {
+  open();
+  write("1 行目");
+  expect(press("Enter", { shiftKey: true })).toBe(false);
+  expect(onPost).not.toHaveBeenCalled();
+  write("1 行目\n2 行目");
+  expect(press("Enter")).toBe(true);
+  expect(onPost.mock.calls).toEqual([["1 行目\n2 行目"]]);
+  await waitFor(() => expect(input().value).toBe(""));
+  expect(press("Enter")).toBe(true);
+  write(" \n　");
+  press("Enter");
+  expect(onPost).toHaveBeenCalledTimes(1);
+});
+
+test("IME の変換中の Enter と Esc では送らず、変換が終わった後の Enter で送る", () => {
+  open();
+  fireEvent.compositionStart(input());
+  write("こんにちは");
+  // isComposing を持つ Enter（Chromium）と、持たない Enter のどちらも、compositionend までは変換のキー。
+  for (const init of [{ isComposing: true }, {}]) {
+    expect(press("Enter", init)).toBe(false);
+    expect(press("Escape", init)).toBe(false);
+  }
+  fireEvent.compositionEnd(input());
+  // WebKit は、変換を確定した Enter を compositionend の後に keyCode 229 で届ける。
+  expect(press("Enter", { keyCode: 229 })).toBe(false);
+  expect(press("Enter", { isComposing: true })).toBe(false);
+  expect(onPost).not.toHaveBeenCalled();
+  expect(press("Enter")).toBe(true);
+  expect(onPost.mock.calls).toEqual([["こんにちは"]]);
+});
+
+test("送信中の Enter とボタンの連打では、もう一度送らない", async () => {
+  let finish = (_saved: boolean) => {};
+  onPost = mock(() => new Promise<boolean>((resolve) => (finish = resolve)));
+  open();
+  write("連打");
+  press("Enter");
+  press("Enter");
+  fireEvent.click(screen.getByRole("button", { name: post }));
+  expect(onPost).toHaveBeenCalledTimes(1);
+  expect(input().readOnly).toBe(true);
+  finish(false);
+  await screen.findByText(message("ja", "channel.post-failed"));
+  expect(input().value).toBe("連打");
+  expect(input().readOnly).toBe(false);
+});
+
+test("@ で参加者の候補を出し、矢印で選んで Enter で入れる。候補が出ている間は Enter で送らず、Shift+Enter は改行に任せる", async () => {
+  open();
+  write("確認お願いします@");
+  expect(names()).toEqual(["田中", "佐藤", "ハル"]);
+  expect(options()[2]?.textContent).toContain("AI");
+  expect(active()).toBe("田中");
+  press("ArrowUp");
+  expect(active()).toBe("ハル");
+  press("ArrowDown");
+  press("ArrowDown");
+  expect(active()).toBe("佐藤");
+  expect(press("Enter", { shiftKey: true })).toBe(false);
+  expect(input().getAttribute("aria-activedescendant")).toBe(options()[1]?.id ?? "");
+  expect(press("Enter")).toBe(true);
+  await waitFor(() => expect(input().value).toBe("確認お願いします@佐藤 "));
+  expect(input().selectionStart).toBe(input().value.length);
+  expect(options()).toEqual([]);
+  expect(onPost).not.toHaveBeenCalled();
+  press("Enter");
+  expect(onPost.mock.calls).toEqual([["確認お願いします@佐藤 "]]);
+});
+
+test("候補は入力で絞り込み、クリックでも入る。参加者に居ない名前では出ない", async () => {
+  open();
+  write("@山");
+  expect(options()).toEqual([]);
+  write("@ハ");
+  expect(names()).toEqual(["ハル"]);
+  fireEvent.click(options()[0] as HTMLElement);
+  await waitFor(() => expect(input().value).toBe("@ハル "));
+});
+
+test("入れ終えた名前をもう一度確定すると、本文を変えずに名前の後ろへカーソルを動かし、候補を閉じる", async () => {
+  open();
+  write("@佐藤 お願い");
+  input().setSelectionRange(3, 3);
+  fireEvent.click(input());
+  expect(names()).toEqual(["佐藤"]);
+  press("Enter");
+  expect(input().selectionStart).toBe(4);
+  fireEvent.keyUp(input(), { key: "Enter" });
+  await waitFor(() => expect(options()).toEqual([]));
+  // 次に本文が変わったとき、前の確定のカーソル位置へ戻らない。
+  fireEvent.input(input(), { target: { value: "@佐藤 お願いし" } });
+  input().setSelectionRange(8, 8);
+  await Bun.sleep(0);
+  expect(input().selectionStart).toBe(8);
+});
+
+test("変換中に候補を押して compositionend が届かなくても、次の Enter で送る", async () => {
+  open();
+  write("@");
+  fireEvent.compositionStart(input());
+  fireEvent.click(options()[1] as HTMLElement);
+  await waitFor(() => expect(input().value).toBe("@佐藤 "));
+  press("Enter");
+  expect(onPost.mock.calls).toEqual([["@佐藤 "]]);
+});
+
+test("Esc で候補を閉じて送った後も、次の発言の先頭の @ で候補を出す", async () => {
+  open();
+  write("@");
+  press("Escape");
+  write("@佐藤さん");
+  press("Enter");
+  await waitFor(() => expect(input().value).toBe(""));
+  write("@");
+  expect(names()).toHaveLength(3);
+});
+
+test("Esc は入力を残して候補だけを閉じ、同じ @ では出し直さない。次の @ ではまた出す", () => {
+  open();
+  write("@");
+  expect(press("Escape")).toBe(true);
+  expect(options()).toEqual([]);
+  write("@佐");
+  expect(input().value).toBe("@佐");
+  expect(options()).toEqual([]);
+  write("@佐 @");
+  expect(names()).toHaveLength(3);
+});
+
+test("候補が出ていても、変換中の Enter と矢印は IME に任せ、確定した文字で絞り込む", () => {
+  open();
+  write("@");
+  fireEvent.compositionStart(input());
+  write("@さとう");
+  expect(names()).toHaveLength(3);
+  for (const key of ["Enter", "Escape", "ArrowDown"]) expect(press(key, { isComposing: true })).toBe(false);
+  expect(active()).toBe("田中");
+  write("@佐藤");
+  fireEvent.compositionEnd(input());
+  expect(names()).toEqual(["佐藤"]);
+  expect(onPost).not.toHaveBeenCalled();
+});
+
+test("発言を渡された順に、名前・時刻・本文で出す。AI の発言には印を付け、本文の HTML は文字のまま出す", () => {
+  open([said("a", "m-sato"), said("b", "m-hal", "<img src=x onerror=alert(1)>\n2 行目")]);
+  const [first, second] = screen.getAllByRole("listitem");
+  expect(first?.textContent).toBe("佐佐藤09:05a");
+  expect(second?.querySelector(".pw-message-body")?.textContent).toBe("<img src=x onerror=alert(1)>\n2 行目");
+  expect(second?.querySelector("img")).toBeNull();
+  expect(screen.getAllByRole("img", { name: message("ja", "ai-bot-label") })).toEqual([
+    second?.querySelector(".pw-ai-badge") as HTMLElement,
+  ]);
+});
+
+test("新しい発言が来たら下端に追従する。上を読んでいる間は動かさず、自分が発言したら下端へ戻る", () => {
+  const messages = [said("a", "m-sato")];
+  open(messages);
+  const log = screen.getByRole("log", { name: "案件B" });
+  let height = 1000;
+  Object.defineProperty(log, "scrollHeight", { get: () => height });
+  Object.defineProperty(log, "clientHeight", { value: 300 });
+  const add = (id: string, authorId: string) => {
+    height += 100;
+    messages.push(said(id, authorId));
+    rerender([...messages]);
+    return log.scrollTop;
+  };
+  const scrollTo = (top: number) => {
+    log.scrollTop = top;
+    fireEvent.scroll(log);
+  };
+  expect(add("b", "m-sato")).toBe(1100);
+  scrollTo(200);
+  expect(add("c", "m-sato")).toBe(200);
+  expect(add("d", "m-tanaka")).toBe(1300);
+  scrollTo(200);
+  scrollTo(1000);
+  expect(add("e", "m-sato")).toBe(1400);
+});
