@@ -1,16 +1,28 @@
-// 実サーバーとの通信層。チャンネルとメッセージの取得、投稿、表示ユーザーの切り替え、接続状態を持つ。
+// 実サーバーとの通信層。チャンネル・メッセージ・承認カードの取得、投稿、カードの改訂と承認、
+// 表示ユーザーの切り替え、接続状態を持つ。
 // fetch は外から受け取り、画面へは書き換えない値（LiveSnapshot）で渡す。取り直す間隔は呼び出し側が決める。
 //
 // 失敗の内容は LiveError の種別とステータスだけで表し、本文・応答・client_msg_id は載せない
 // （エラーがそのままログへ渡っても、会話が漏れないようにするため）。
 import type {
+  ApprovalCard,
+  ApproveError,
+  ApproveOutcome,
+  ApproveRequest,
+  CardId,
   Channel,
   ChannelMember,
   FetchLike,
   MemberKind,
   PostMessageRequest,
+  ReviseError,
+  ReviseOutcome,
+  ReviseRequest,
   StoredMessage,
+  TaskState,
 } from "@pelway/contracts";
+import { ApprovalDesk, type ApprovalView } from "./approval-desk";
+import { approvePath, cardPath, err, ok, revisePath } from "./contract";
 
 /** 1 回の要求で取るメッセージの件数。続きは `after_seq` で取る。 */
 export const MESSAGE_PAGE_LIMIT = 200;
@@ -25,6 +37,8 @@ export interface LiveSnapshot {
   readonly channel: Channel | null;
   /** 表示中のチャンネルのメッセージ（seq の昇順）。切断中は最後に取れた分を残す。 */
   readonly messages: readonly StoredMessage[];
+  /** 表示中のチャンネルの、メールの承認カード（見つけた順）。 */
+  readonly approvals: readonly ApprovalView[];
   /** 表示ユーザーの member_id。GET の `actor` と、投稿のヘッダーに使う。 */
   readonly actorId: string;
 }
@@ -61,18 +75,36 @@ export interface LiveSessionOptions {
   actorId: string;
   fetch: FetchLike;
   requestTimeoutMs?: number;
+  /** 承認の結果を確かめ直す間隔を測る時計。試験で差し替える。 */
+  nowMs?: () => number;
+}
+
+/** 1 回の取り直しで得たもの。 */
+interface Loaded extends Pick<LiveSnapshot, "channel" | "messages" | "actorId"> {
+  cards: ApprovalCard[];
 }
 
 export class LiveSession {
   readonly #options: LiveSessionOptions;
   readonly #listeners = new Set<() => void>();
+  readonly #desk: ApprovalDesk;
   #snapshot: LiveSnapshot;
   /** 取り直しと投稿を 1 つずつ進める列。投稿の前に始めた取得が、投稿を足した一覧を古い内容で上書きしない。 */
   #queue: Promise<unknown> = Promise.resolve();
 
   constructor(options: LiveSessionOptions) {
     this.#options = options;
-    this.#snapshot = { connection: "connecting", channel: null, messages: [], actorId: options.actorId };
+    this.#desk = new ApprovalDesk(
+      { freshKey: () => crypto.randomUUID() },
+      { nowMs: options.nowMs ?? (() => performance.now()) },
+    );
+    this.#snapshot = {
+      connection: "connecting",
+      channel: null,
+      messages: [],
+      approvals: [],
+      actorId: options.actorId,
+    };
   }
 
   readonly getSnapshot = (): LiveSnapshot => this.#snapshot;
@@ -83,12 +115,12 @@ export class LiveSession {
   };
 
   /**
-   * チャンネルとメッセージを取り直して、一覧を置き換える。差分ではなく全件を取るのは、サーバーが再起動して
+   * チャンネル・メッセージ・承認カードを取り直して、一覧を置き換える。差分ではなく全件を取るのは、サーバーが再起動して
    * seq を振り直しても、古い一覧と新しい一覧が混ざらないようにするため。失敗したら `offline` にして投げる。
    */
   refresh(): Promise<void> {
     return this.#enqueue(async () => {
-      let next: Pick<LiveSnapshot, "channel" | "messages" | "actorId">;
+      let next: Loaded;
       let startedAs: string;
       try {
         do {
@@ -100,8 +132,45 @@ export class LiveSession {
         this.#update({ connection: "offline" });
         throw error;
       }
-      this.#update({ connection: "connected", ...next });
+      const { cards, ...rest } = next;
+      this.#desk.sync(cards, rest.messages.at(-1)?.message_id ?? null);
+      this.#update({ connection: "connected", ...rest, approvals: this.#desk.views() });
+      for (const { request, operatorId } of this.#desk.dueRechecks()) await this.#sendApprove(request, operatorId);
     });
+  }
+
+  /**
+   * 見せている版を承認する。送るのは押した時点の版で、結果は `approvals` に出る。
+   * 承認されたか分からないときは、取り直しのたびに同じ冪等キーで確かめ直す。
+   */
+  async approve(cardId: CardId): Promise<void> {
+    const { actorId } = this.#snapshot;
+    const request = this.#desk.pressApprove(cardId, actorId);
+    if (request === null) return;
+    this.#publishApprovals();
+    await this.#enqueue(() => this.#sendApprove(request, actorId));
+  }
+
+  /** 見せている版の本文を差し替える。サーバーに保存されたら true。 */
+  async revise(cardId: CardId, body: string): Promise<boolean> {
+    const { actorId } = this.#snapshot;
+    const card = this.#desk.startRevise(cardId, actorId);
+    if (card === null) return false;
+    this.#publishApprovals();
+    const request: ReviseRequest = { card_id: cardId, card_version: card.card_version, body };
+    return this.#enqueue(async () => {
+      const reply = await this.#operate(revisePath(encodeURIComponent(cardId)), actorId, request, parseReviseOutcome);
+      if (reply.kind === "ok") this.#desk.finishRevise(cardId, { outcome: reply.value, body });
+      else this.#desk.finishRevise(cardId, isReviseConflict(reply) ? "conflict" : "failed");
+      this.#publishApprovals();
+      return reply.kind === "ok";
+    });
+  }
+
+  /** 版が変わって承認できなくなったカードを、今の版に替えて見せる。 */
+  showLatest(cardId: CardId): void {
+    this.#desk.showLatest(cardId);
+    this.#publishApprovals();
   }
 
   /** 表示ユーザーを替える。表示中のチャンネルの人のメンバーでなければ替えずに false を返す。 */
@@ -156,15 +225,72 @@ export class LiveSession {
     });
   }
 
-  async #load(actorId: string): Promise<Pick<LiveSnapshot, "channel" | "messages" | "actorId">> {
+  async #sendApprove(request: ApproveRequest, operatorId: string): Promise<void> {
+    const reply = await this.#operate(
+      approvePath(encodeURIComponent(request.card_id)),
+      operatorId,
+      request,
+      parseApproveOutcome,
+    );
+    if (reply.kind === "ok") this.#desk.onApproveResult(request, ok(reply.value));
+    else {
+      const known = reply.kind === "rejected" && isApproveErrorCode(reply.code);
+      // 応答が無い・5xx・読めない応答では、承認されたかどうかが分からない。
+      const error = known ? ({ code: reply.code } as ApproveError) : { code: "approval_in_progress" as const };
+      this.#desk.onApproveResult(request, err(error));
+    }
+    this.#publishApprovals();
+  }
+
+  /** カードへの操作を 1 回送る。4xx は `rejected`、サーバーが応えたか分からないときは `unknown`。 */
+  async #operate<T>(path: string, operatorId: string, body: object, parse: (value: unknown) => T): Promise<Reply<T>> {
+    try {
+      const headers = {
+        "content-type": "application/json",
+        "x-pelway-member-id": operatorId,
+        "x-pelway-member-kind": "human",
+      };
+      const { status, text } = await this.#send(path, { method: "POST", headers, body: JSON.stringify(body) });
+      if (status >= 400 && status < 500) {
+        this.#update({ connection: "connected" });
+        return { kind: "rejected", code: fields(parseJson(text))["code"] };
+      }
+      if (status !== 200) throw new LiveError("status", status);
+      const value = parse(parseJson(text));
+      this.#update({ connection: "connected" });
+      return { kind: "ok", value };
+    } catch {
+      this.#update({ connection: "offline" });
+      return { kind: "unknown" };
+    }
+  }
+
+  async #load(actorId: string): Promise<Loaded> {
     const workspace = encodeURIComponent(this.#options.workspaceId);
     const channels = parseArray(await this.#get(`/v1/workspaces/${workspace}/channels`, actorId), parseChannel);
     const selected = this.#snapshot.channel?.channel_id;
     const channel = channels.find((c) => c.channel_id === selected) ?? channels[0] ?? null;
-    if (channel === null) return { channel: null, messages: [], actorId };
+    if (channel === null) return { channel: null, messages: [], cards: [], actorId };
     const viewer = findHuman(channel, actorId) ?? channel.members.find((m) => m.member_kind === "human");
     const viewerId = viewer?.member_id ?? actorId;
-    return { channel, messages: await this.#loadMessages(channel.channel_id, viewerId), actorId: viewerId };
+    // カードは下書きの投稿より先に作られる。一覧を先に取ると、見つけたカードの投稿が発言に入っている。
+    const listed = parseCardIds(await this.#get(`/v1/workspaces/${workspace}/inbox`, viewerId), channel.channel_id);
+    const messages = await this.#loadMessages(channel.channel_id, viewerId);
+    // 送信の後のカードは承認者の判断待ちから外れるので、一度見つけたカードは取り続ける。
+    const ids = [...new Set([...this.#desk.ids(), ...listed])];
+    const cards = await Promise.all(ids.map((id) => this.#loadCard(id, viewerId)));
+    const shown = cards.filter((card) => card?.channel_id === channel.channel_id) as ApprovalCard[];
+    return { channel, messages, cards: shown, actorId: viewerId };
+  }
+
+  /** サーバーが作り直されるなどして無くなったカードは null。 */
+  async #loadCard(cardId: CardId, actorId: string): Promise<ApprovalCard | null> {
+    try {
+      return parseCard(await this.#get(cardPath(encodeURIComponent(cardId)), actorId));
+    } catch (error) {
+      if (error instanceof LiveError && error.status === 404) return null;
+      throw error;
+    }
   }
 
   async #loadMessages(channelId: string, actorId: string): Promise<StoredMessage[]> {
@@ -191,23 +317,20 @@ export class LiveSession {
   }
 
   async #request(path: string, init: RequestInit): Promise<unknown> {
+    const { ok: succeeded, status, text } = await this.#send(path, init);
+    if (!succeeded) throw new LiveError("status", status);
+    return parseJson(text);
+  }
+
+  async #send(path: string, init: RequestInit): Promise<{ ok: boolean; status: number; text: string }> {
     // ブラウザの fetch は、オブジェクトのメソッドとして呼ぶと Illegal invocation になる。変数に取り出して呼ぶ。
     const { fetch, serverUrl, requestTimeoutMs = REQUEST_TIMEOUT_MS } = this.#options;
     const signal = AbortSignal.timeout(requestTimeoutMs);
-    let response: Response;
-    let text: string;
     try {
-      response = await fetch(`${serverUrl}${path}`, { ...init, cache: "no-store", signal });
-      text = await response.text();
+      const response = await fetch(`${serverUrl}${path}`, { ...init, cache: "no-store", signal });
+      return { ok: response.ok, status: response.status, text: await response.text() };
     } catch {
       throw new LiveError("network");
-    }
-    if (!response.ok) throw new LiveError("status", response.status);
-    try {
-      return JSON.parse(text);
-    } catch {
-      // JSON.parse のエラー文は応答の一部を含むことがあるので、引き継がない。
-      throw new LiveError("response");
     }
   }
 
@@ -217,11 +340,17 @@ export class LiveSession {
     return result;
   }
 
+  #publishApprovals(): void {
+    this.#update({ approvals: this.#desk.views() });
+  }
+
   #update(change: Partial<LiveSnapshot>): void {
     this.#snapshot = { ...this.#snapshot, ...change };
     for (const listener of this.#listeners) listener();
   }
 }
+
+type Reply<T> = { kind: "ok"; value: T } | { kind: "rejected"; code: unknown } | { kind: "unknown" };
 
 const findHuman = (channel: Channel | null, memberId: string): ChannelMember | undefined =>
   channel?.members.find((m) => m.member_id === memberId && m.member_kind === "human");
@@ -234,6 +363,15 @@ const isMemberKind = (value: unknown): value is MemberKind => MEMBER_KINDS.inclu
 function fields(value: unknown): Record<string, unknown> {
   if (typeof value !== "object" || value === null || Array.isArray(value)) throw new LiveError("response");
   return value as Record<string, unknown>;
+}
+
+function parseJson(text: string): unknown {
+  try {
+    return JSON.parse(text);
+  } catch {
+    // JSON.parse のエラー文は応答の一部を含むことがあるので、引き継がない。
+    throw new LiveError("response");
+  }
 }
 
 function parseArray<T>(value: unknown, parse: (item: unknown) => T): T[] {
@@ -266,4 +404,85 @@ function parseMessage(value: unknown): StoredMessage {
     Number.isSafeInteger(created_at);
   if (!valid) throw new LiveError("response");
   return message as unknown as StoredMessage;
+}
+
+const TASK_STATES: Record<TaskState, true> = {
+  requested: true,
+  working: true,
+  awaiting_decision: true,
+  awaiting_send_approval: true,
+  sending: true,
+  sent_awaiting_reply: true,
+  outcome_unknown: true,
+  stopped: true,
+  done: true,
+};
+const APPROVE_ERROR_CODES: Record<ApproveError["code"], true> = {
+  card_not_found: true,
+  card_id_mismatch: true,
+  not_decider: true,
+  version_conflict: true,
+  snapshot_mismatch: true,
+  not_awaiting_approval: true,
+  approval_in_progress: true,
+  idempotency_key_reused: true,
+  not_human: true,
+  expired: true,
+  recipient_not_an_address: true,
+  recipient_not_allowed: true,
+  sender_mismatch: true,
+  mail_content_unsupported: true,
+};
+const isTaskState = (value: unknown): value is TaskState => isString(value) && Object.hasOwn(TASK_STATES, value);
+const isApproveErrorCode = (value: unknown): value is ApproveError["code"] =>
+  isString(value) && Object.hasOwn(APPROVE_ERROR_CODES, value);
+const REVISE_CONFLICTS: readonly unknown[] = [
+  "version_conflict",
+  "not_awaiting_approval",
+] satisfies ReviseError["code"][];
+const isReviseConflict = (reply: Reply<unknown>) => reply.kind === "rejected" && REVISE_CONFLICTS.includes(reply.code);
+
+/** 判断待ち一覧から、表示中のチャンネルのメールのカードの ID を選ぶ。 */
+function parseCardIds(value: unknown, channelId: string): CardId[] {
+  const { needs_my_decision, my_requests } = fields(value);
+  const parseItem = (item: unknown): CardId[] => {
+    const { card_id, channel_id, action_kind } = fields(item);
+    if (!isString(card_id) || !isString(channel_id) || !isString(action_kind)) throw new LiveError("response");
+    return channel_id === channelId && action_kind === "customer_send" ? [card_id] : [];
+  };
+  return [...parseArray(needs_my_decision, parseItem), ...parseArray(my_requests, parseItem)].flat();
+}
+
+function parseCard(value: unknown): ApprovalCard {
+  const card = fields(value);
+  const { card_id, channel_id, snapshot_hash, decider, card_version, state, simulated_send_id } = card;
+  const { recipient, body, subject } = fields(card["payload"]);
+  const valid =
+    [card_id, channel_id, snapshot_hash, decider, recipient, body].every(isString) &&
+    (subject === undefined || isString(subject)) &&
+    (simulated_send_id === null || isString(simulated_send_id)) &&
+    Number.isSafeInteger(card_version) &&
+    isTaskState(state);
+  if (!valid) throw new LiveError("response");
+  return value as ApprovalCard;
+}
+
+function parseApproveOutcome(value: unknown): ApproveOutcome {
+  const { card_version, state, simulated_send_id, recipient, body } = fields(value);
+  const valid =
+    Number.isSafeInteger(card_version) &&
+    isTaskState(state) &&
+    (simulated_send_id === null || isString(simulated_send_id)) &&
+    isString(recipient) &&
+    isString(body);
+  if (!valid) throw new LiveError("response");
+  return value as ApproveOutcome;
+}
+
+function parseReviseOutcome(value: unknown): ReviseOutcome {
+  const { card_version, snapshot_hash, state } = fields(value);
+  if (!Number.isSafeInteger(card_version) || !isString(snapshot_hash) || !isTaskState(state)) {
+    throw new LiveError("response");
+  }
+  return value as ReviseOutcome;
 }

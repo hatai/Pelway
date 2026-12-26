@@ -33,6 +33,7 @@ use crate::task::{ActionKind, TaskState};
 
 /// 一覧の項目がそのタブに入っている理由（タブの中での分類）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "ts-rs", derive(ts_rs::TS))]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
 pub enum InboxReason {
@@ -49,6 +50,7 @@ pub enum InboxReason {
 /// 判断待ちの一覧の 1 項目。カードのコピーではなく、カードを指す表示用の値。
 /// 本文は含めない（内容は元のチャンネルのカードで確認する）。
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "ts-rs", derive(ts_rs::TS))]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct InboxItem {
     pub card_id: CardId,
@@ -87,6 +89,7 @@ impl InboxItem {
 
 /// メンバー 1 人ぶんの判断待ちの一覧（2 つのタブ）。
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[cfg_attr(feature = "ts-rs", derive(ts_rs::TS))]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct Inbox {
     /// 「自分の判断待ち」タブ。自分が承認する項目・自分が担当する引き継ぎ・
