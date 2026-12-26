@@ -1,5 +1,5 @@
-amends "package://github.com/jdx/hk/releases/download/v2.18.0/hk@2.18.0#/Config.pkl"
-import "package://github.com/jdx/hk/releases/download/v2.18.0/hk@2.18.0#/Builtins.pkl"
+amends "package://github.com/jdx/hk/releases/download/v2.19.0/hk@2.19.0#/Config.pkl"
+import "package://github.com/jdx/hk/releases/download/v2.19.0/hk@2.19.0#/Builtins.pkl"
 
 // Pelway の git hook とチェック構成。手順は docs/dev-environment.md。
 // ツールのバージョンは mise.toml で固定し、hk は mise 経由で起動する。
@@ -8,7 +8,7 @@ import "package://github.com/jdx/hk/releases/download/v2.18.0/hk@2.18.0#/Builtin
 // この 3 行も同じ版に更新する（scripts/tests/hk-version-pin.test.sh が揃っているか確かめる）。
 // フックの導入は初回セットアップの手順として mise exec -- hk install --mise を実行する。
 
-min_hk_version = "2.18.0"
+min_hk_version = "2.19.0"
 default_branch = "main"
 
 // 凍結文書（docs/）とブランド素材（assets/）は自動修正の対象外とする。
