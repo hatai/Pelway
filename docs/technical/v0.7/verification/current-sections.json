@@ -17,62 +17,67 @@
     },
     {
       "heading": "## 接続手段の選び方",
-      "line": 37,
+      "line": 39,
       "anchor": "ch11-s04"
     },
     {
       "heading": "## 公式手段の確認例",
-      "line": 52,
+      "line": 54,
       "anchor": "ch11-s05"
     },
     {
       "heading": "## 受信、再接続、重複、取消",
-      "line": 66,
+      "line": 68,
       "anchor": "ch11-s06"
     },
     {
+      "heading": "## Webhookの秘密",
+      "line": 81,
+      "anchor": "ch11-webhook-secret"
+    },
+    {
       "heading": "## 業務状態と外部実行の対応（追加提案・要確認）",
-      "line": 79,
+      "line": 94,
       "anchor": "ch11-s07"
     },
     {
       "heading": "## 表示契約",
-      "line": 97,
+      "line": 112,
       "anchor": "ch11-s08"
     },
     {
       "heading": "## 外部agentの権限を過信しない",
-      "line": 111,
+      "line": 126,
       "anchor": "ch11-s09"
     },
     {
       "heading": "## 三つの往復例",
-      "line": 118,
+      "line": 133,
       "anchor": "ch11-s10"
     },
     {
       "heading": "## 今と後の範囲",
-      "line": 125,
+      "line": 140,
       "anchor": "ch11-s11"
     },
     {
       "heading": "## 入力一式・実行区画・資格情報の制約",
-      "line": 134,
+      "line": 149,
       "anchor": "ch11-s12"
     },
     {
       "heading": "## 取消後の限定確認",
-      "line": 145,
+      "line": 160,
       "anchor": "ch11-s13"
     },
     {
       "heading": "### 実送出の有効化と設定上の同意の区別",
-      "line": 153,
+      "line": 168,
       "anchor": "ch11-s14"
     },
     {
       "heading": "## 連携設定・個別承認・法的根拠の三層",
-      "line": 158,
+      "line": 173,
       "anchor": "ch11-s15"
     }
   ],
@@ -527,27 +532,27 @@
     },
     {
       "heading": "## 今回の完成判定と確認範囲",
-      "line": 29,
+      "line": 31,
       "anchor": "ch08-s04"
     },
     {
       "heading": "## 継承する技術選定",
-      "line": 34,
+      "line": 36,
       "anchor": "ch08-s05"
     },
     {
       "heading": "## 試験の追跡表（いずれも未実施）",
-      "line": 51,
+      "line": 64,
       "anchor": "ch08-s06"
     },
     {
       "heading": "## 安全ゲート・障害注入の追跡",
-      "line": 76,
+      "line": 89,
       "anchor": "ch08-s07"
     },
     {
       "heading": "## 追補で追加する受入条件",
-      "line": 98,
+      "line": 111,
       "anchor": "ch08-s08"
     }
   ],
@@ -596,57 +601,72 @@
     },
     {
       "heading": "## 9状態と遷移",
-      "line": 12,
+      "line": 14,
       "anchor": "ch03-s03"
     },
     {
       "heading": "## 暫定採用した取消P方針と残るS1",
-      "line": 62,
+      "line": 65,
       "anchor": "ch03-s04"
     },
     {
       "heading": "## 固定承認と外部副作用",
-      "line": 69,
+      "line": 72,
       "anchor": "ch03-s05"
     },
     {
       "heading": "## 実行所有者、再開、引継ぎ、取消",
-      "line": 85,
+      "line": 92,
       "anchor": "ch03-s06"
     },
     {
       "heading": "## 隔離と秘密",
-      "line": 96,
+      "line": 103,
       "anchor": "ch03-s07"
     },
     {
+      "heading": "## 送信先の同一性と新規の宛先",
+      "line": 119,
+      "anchor": "ch03-outbound-destination"
+    },
+    {
+      "heading": "## taintと格上げ",
+      "line": 150,
+      "anchor": "ch03-taint"
+    },
+    {
+      "heading": "## 実行の起点ごとの道具と入力",
+      "line": 185,
+      "anchor": "ch03-run-origin"
+    },
+    {
       "heading": "## 監査とローカル推論",
-      "line": 112,
+      "line": 206,
       "anchor": "ch03-s08"
     },
     {
       "heading": "## 「作業を見る」の境界",
-      "line": 119,
+      "line": 219,
       "anchor": "ch03-s09"
     },
     {
       "heading": "## 理由/境界の共通翻訳キー案",
-      "line": 124,
+      "line": 224,
       "anchor": "ch03-s10"
     },
     {
       "heading": "## 論理操作・固定承認・試行の関係",
-      "line": 141,
+      "line": 250,
       "anchor": "ch03-s11"
     },
     {
       "heading": "### 承認版・提供元キーと復旧の追加条件",
-      "line": 152,
+      "line": 261,
       "anchor": "ch03-s12"
     },
     {
       "heading": "## 通信目的と根拠・開始資格・結果不明の追加契約",
-      "line": 163,
+      "line": 272,
       "anchor": "ch03-s13"
     }
   ],

@@ -42,7 +42,7 @@ Claude Code、Cursor、Datadog、Google Workspaceは例示であり限定しな�
 |---|---|---|
 | MCP | 型付きtool/resource呼出し | 長期job、sandbox、業務承認の全てを代替しない。rmcpは条件付き依存候補 |
 | REST/GraphQL | jobの作成・取得・取消、文書操作 | endpointごとの冪等性・version/ETag・結果照会をAdapterが表す |
-| webhook | 進捗/成果/alertのpush | 署名・timestamp/replay確認、inbox永続化後ACK、順不同・再送を扱う。初期は外部公開しない |
+| webhook | 進捗/成果/alertのpush | 署名・timestamp/replay確認、inbox永続化後ACK、順不同・再送を扱う。秘密は[Webhookの秘密](#ch11-webhook-secret)。初期は外部公開しない |
 | SSE/polling | 長時間jobの観測 | cursor期限切れや切断で再submitしない。状態照会へ戻る |
 | CLIとlocal bridge | 国内hostまたは別審査した利用者端末のagentとの入出力 | shell文字列を連結せず引数を型付け。bridge認証・OS権限・作業directoryを限定 |
 | hooks | lifecycle進捗、tool実行前後の通知 | 設定によりfail-openもあり得る。hookだけを強制承認境界にしない |
@@ -76,6 +76,19 @@ local bridgeと同じ端末のCLIとの接続は、loopbackの認証済みIPCま
 dispatchのoutbox再試行と外部副作用の再送を分ける。送信した可能性のあるoperationは新IDで勝手に再submitしない。照会証拠を人へ示す。duplicate eventは業務表示と業務監査を二重にせず、受信/replayの診断件数は別に残す。
 
 連携取消で新dispatchとtoken利用を止める。受付はreason-cancel-accepted(-pending)と件数を集約表示し、外部run行は停止要求済み（結果確認中）として停止確認まで元状態を保つ。Pに基づく遷移の行単位の採否は08 U06、長引く停止確認期限はU07。取消と完了が競合した場合、遅れて来た成果物を『取消要求後に到着』として保存し、自動採用・送信しない。既に送ったデータや提供元の保持を取消で消せると保証しない。撤回後のcallback/成果物は隔離し、受信だけでrun再開・公開・メモリ作成をしない。外部取扱いが続く場合、委託監督・相当措置ルートの継続確認・外部残存追跡を連携解除だけで打ち切らない。
+
+<a id="ch11-webhook-secret"></a>
+## Webhookの秘密
+
+受信の署名を確かめる秘密は、受信を許す唯一の根拠なので、作成から廃止まで次のとおり扱う。Webhookを外部公開する許可ではない。秘密の検証に通っても、本文は外部の内容のままで、[03の起点の表](03-ai-bot-runtime.md#ch03-run-origin)のWebhookの行に従う。考え方はnightly-labs/openbotの[events.md「Threat model」](https://github.com/nightly-labs/openbot/blob/164899481d3428bb76a489006d0183a683b47dff/docs/architecture/events.md#threat-model)を参考にした（PolyForm-Noncommercial-1.0.0。コードと文面は写していない）。
+
+- **一度だけ表示する**: serverが暗号論的乱数で作り、作成または再発行した人の画面に一度だけ表示する。後から読み出すAPIと画面は作らない。失くしたときは再発行する。
+- **保存と検証**: 資格情報brokerに暗号化して置き、署名の検証だけに使う。Bot、モデル、作業sandbox、成果物へ渡さない。
+- **ログで伏せる**: 値を応答へ載せる前に、ログの伏せ字の対象へ登録する。登録できなければ発行を失敗にする。そのままの値に加え、base64やURLエンコードした形も伏せる。受信した署名ヘッダーもログに残さない。監査には、作成・再発行・廃止の主体、時刻、WebhookのIDだけを残す。
+- **AI Botが作ったとき**: 作成の道具は人の発言で始まったrunだけで使える。道具の結果には秘密を含めず、秘密が未発行であることとWebhookのIDだけを返す。結果はモデルの提供元へ渡るためである。Webhookは未発行の間は受信を受け付けない。`integration.enable` の対象scope権限を持つ人が画面で発行すると、その人にだけ一度表示し、受信を有効にする。
+- **送信側が作った秘密**: 送信側が値を決める場合は、人が専用の入力画面から登録する。登録後は表示せず、ほかの扱いは同じとする。会話に書かせない。
+- **URLに秘密を含む方式**: 署名を付けられない送信側のためにURLへ秘密を含める場合は、URL全体を秘密として同じ規則で扱う。
+- **再発行と廃止**: 再発行した時点で前の値を無効にする。Webhookの削除、連携の取消、作成したBotの除去では受信を止め、値を消す。
 
 <a id="ch11-s07"></a>
 ## 業務状態と外部実行の対応（追加提案・要確認）

@@ -63,3 +63,9 @@ round 3（レビュー指摘への対応・2026-11-21）: 監査行の保存項�
 round 4（レビュー指摘への対応・2026-11-21・濱田さん決定 14:34 JST）: 送信承認待ちへの回答（snapshot版・承認decision版を参照）と判断待ちのまま確定した場合（decision_idと確定後の版を参照し、送信承認のsnapshot版を参照させない）の参照を書き分け、承認期限の到来など人・Botが回答しない期限切れの失効を、失効を確定したserverを記録主体として監査に残し応答の無い承認者・決定者へ帰属させない文を定めた。テストの固定文言にdecision_idと確定後の版・serverを記録主体の2行を追加。verify.py再実行 static_pass=true（検証時刻 2026-11-21T15:15:13 JST）。main e109a2b1をgit mergeで取り込み（mergeコミット bc903426）。
 
 round 5（Claude 例外レビューの指摘への対応・2026-11-21）: 期限切れの失効の事象に、actorを失効を確定したserverとし、失効した承認のsnapshot版・承認decision版を結び付ける参照を明記した。送信承認待ちへの回答者必須の記述を承認・却下・取り下げに限定して期限切れ失効を外し、判断待ちに期限切れが無いため当該文の「決定者」を削った。テストの固定文言に失効した承認への参照の1行を追加し、serverの文言を行の修正に合わせて更新した。verify.py再実行 static_pass=true（検証時刻 2026-11-21T15:34:17 JST）。
+
+## 送信先・taint・起点・Webhookの秘密の追記（2026-12-26 JST、Issue #182）
+
+03へ ch03-outbound-destination（送信先の同一性と新規の宛先）、ch03-taint（taintと格上げ）、ch03-run-origin（実行の起点ごとの道具と入力）を、11へ ch11-webhook-secret（Webhookの秘密）を新設した。08へ未決 U09（送信先と起点の運用値）を登録した。節対応（current-sections.json・section-correspondence.json・source-correspondence.md）へ4節を登録し、対応は161行から165行へ、現行見出しは131から135へ増えた。current-sections.json の03・08・11の行番号は現在の本文に合わせ直した。
+
+取り込み先は、次版の技術仕様が無いため v0.7 本文とした。ADR 0004・0009・0015・0016・0017 と技術文書 §3・§4 の関連節を grep と目視で照合した。verify.py を再実行し static_pass=true（節対応の未対応0、相対リンクのエラー0、本文アンカー重複0、履歴コピー182件一致）。原本と凍結ZIPはこの環境に無いため not-run。追記は文書のみで、起動方法の採用、実装、実外部I/Oの許可を意味しない。
