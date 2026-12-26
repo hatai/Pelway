@@ -76,7 +76,9 @@ for f in "$ROOT"/.agents/skills/{review-pr,implement-issue}/{SKILL.md,references
   for p in 'scripts/agent-gh' 'pelway-qa' 'codex_review' 'claude_review' 'devin_review' 'coordinate-review' '[review-request]' 'runtimeMode'; do
     check_absent old_route "${f#"$ROOT"/}" "$p"
   done
-  if sed 's/pelway-review\[bot\]//g' "$f" | grep -qF 'pelway-review'; then
+  # grep -q へのパイプは、pipefail のもとで sed が SIGPIPE で落ちると一致を見落とす。
+  rest="$(sed 's/pelway-review\[bot\]//g' "$f")"
+  if [[ "$rest" == *pelway-review* ]]; then
     failures+=("old_route: ${f#"$ROOT"/} に残っている: pelway-review（書き手の login 以外）")
   fi
 done
