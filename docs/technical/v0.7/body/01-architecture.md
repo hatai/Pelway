@@ -64,7 +64,7 @@ flowchart LR
 | Electronデスクトップ | 各ホストの通常プロセス | OSごとの Electron・Node・bun の開発環境。IME、GPU、通知、読み上げはホストで試す |
 | Web UIとTypeScript core | ホストブラウザまたはElectronのrenderer | 静的資源のビルドはコンテナ可。DOM・JavaScript・ブラウザ機能の試験はホスト |
 | server、runner、gateway | Linuxコンテナ。論理境界として別プロセス | Linux向けイメージ。最低3プロセスであり「2プロセス」とは呼ばない |
-| sandbox controller | 信頼するホスト/コンテナランタイム側の限定API | 任意のruntime socketをBotやsandboxへ公開しない |
+| sandbox controller | 信頼するホスト/コンテナランタイム側の限定API | 任意のruntime socketをBotやsandboxへ公開しない。権限と受け付ける要求は[03](03-ai-bot-runtime.md#ch03-sandbox-controller) |
 | DB、ファイル、推論 | Linux側。GPU推論がホストAPIを要する場合は国内ホストの別プロセス | CPU別イメージとdriverを検証。macOSのGPUをLinuxコンテナから当然使えるとはしない |
 | サンドボックス | 同一ランタイムの独立したコンテナ | 入れ子コンテナを既定にしない。ホストホームやruntime socketをマウントしない |
 

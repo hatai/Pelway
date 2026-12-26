@@ -537,27 +537,27 @@
     },
     {
       "heading": "## 今回の完成判定と確認範囲",
-      "line": 32,
+      "line": 33,
       "anchor": "ch08-s04"
     },
     {
       "heading": "## 継承する技術選定",
-      "line": 37,
+      "line": 38,
       "anchor": "ch08-s05"
     },
     {
       "heading": "## 試験の追跡表（いずれも未実施）",
-      "line": 65,
+      "line": 66,
       "anchor": "ch08-s06"
     },
     {
       "heading": "## 安全ゲート・障害注入の追跡",
-      "line": 90,
+      "line": 91,
       "anchor": "ch08-s07"
     },
     {
       "heading": "## 追補で追加する受入条件",
-      "line": 112,
+      "line": 113,
       "anchor": "ch08-s08"
     }
   ],
@@ -630,103 +630,118 @@
       "anchor": "ch03-s07"
     },
     {
-      "heading": "## 送信先の同一性と新規の宛先",
+      "heading": "## sandbox controllerの分離",
       "line": 119,
+      "anchor": "ch03-sandbox-controller"
+    },
+    {
+      "heading": "## 実行環境の分離単位とnetwork",
+      "line": 150,
+      "anchor": "ch03-sandbox-isolation"
+    },
+    {
+      "heading": "## 実行環境の提供元の条件",
+      "line": 178,
+      "anchor": "ch03-sandbox-provider"
+    },
+    {
+      "heading": "## 送信先の同一性と新規の宛先",
+      "line": 224,
       "anchor": "ch03-outbound-destination"
     },
     {
       "heading": "## taintと格上げ",
-      "line": 150,
+      "line": 255,
       "anchor": "ch03-taint"
     },
     {
       "heading": "## 実行の起点ごとの道具と入力",
-      "line": 188,
+      "line": 293,
       "anchor": "ch03-run-origin"
     },
     {
       "heading": "## 監査とローカル推論",
-      "line": 210,
+      "line": 315,
       "anchor": "ch03-s08"
     },
     {
       "heading": "## AI Botを外す・戻す",
-      "line": 223,
+      "line": 328,
       "anchor": "ch03-bot-removal"
     },
     {
       "heading": "### 所属の状態と世代番号",
-      "line": 230,
+      "line": 335,
       "anchor": "ch03-bot-removal-state"
     },
     {
       "heading": "### 外した瞬間に止めるもの",
-      "line": 257,
+      "line": 362,
       "anchor": "ch03-bot-removal-stop"
     },
     {
       "heading": "### 確実にはできないこと",
-      "line": 273,
+      "line": 378,
       "anchor": "ch03-bot-removal-limits"
     },
     {
       "heading": "### 資格情報の失効と消去",
-      "line": 294,
+      "line": 399,
       "anchor": "ch03-bot-removal-credentials"
     },
     {
       "heading": "### 残すもの",
-      "line": 301,
+      "line": 406,
       "anchor": "ch03-bot-removal-keep"
     },
     {
       "heading": "### 記憶の凍結と消去",
-      "line": 314,
+      "line": 419,
       "anchor": "ch03-bot-removal-memory"
     },
     {
       "heading": "### 戻すとき",
-      "line": 324,
+      "line": 429,
       "anchor": "ch03-bot-removal-restore"
     },
     {
       "heading": "### 外せる人",
-      "line": 332,
+      "line": 437,
       "anchor": "ch03-bot-removal-actor"
     },
     {
       "heading": "### クライアント",
-      "line": 339,
+      "line": 444,
       "anchor": "ch03-bot-removal-client"
     },
     {
       "heading": "### 受け入れ試験の案",
-      "line": 349,
+      "line": 454,
       "anchor": "ch03-bot-removal-tests"
     },
     {
       "heading": "## 「作業を見る」の境界",
-      "line": 363,
+      "line": 468,
       "anchor": "ch03-s09"
     },
     {
       "heading": "## 理由/境界の共通翻訳キー案",
-      "line": 368,
+      "line": 473,
       "anchor": "ch03-s10"
     },
     {
       "heading": "## 論理操作・固定承認・試行の関係",
-      "line": 399,
+      "line": 504,
       "anchor": "ch03-s11"
     },
     {
       "heading": "### 承認版・提供元キーと復旧の追加条件",
-      "line": 410,
+      "line": 515,
       "anchor": "ch03-s12"
     },
     {
       "heading": "## 通信目的と根拠・開始資格・結果不明の追加契約",
-      "line": 421,
+      "line": 526,
       "anchor": "ch03-s13"
     }
   ],

@@ -71,7 +71,8 @@ sequenceDiagram
 
 ## 4. セキュリティ（提案）
 
-- **会社ごとの分離**: データは会社IDで分け、実行環境は会社とAI Botごとに別にします。実行環境を会社間で使い回しません。どの会社への要求かは、認証より前に接続先のホスト名だけで決め、決められない要求は拒否します（[テナントの解決](technical/v0.7/body/04-data-api-realtime.md#ch04-tenant-resolution)）。
+- **会社ごとの分離**: データは会社IDで分け、実行環境は会社とAI Botごとに別にします。実行環境を会社間で使い回しません（分離単位と network の規則は[実行環境の分離単位とnetwork](technical/v0.7/body/03-ai-bot-runtime.md#ch03-sandbox-isolation)）。どの会社への要求かは、認証より前に接続先のホスト名だけで決め、決められない要求は拒否します（[テナントの解決](technical/v0.7/body/04-data-api-realtime.md#ch04-tenant-resolution)）。
+- **コンテナ基盤の操作権を1か所に限る**: コンテナ runtime の socket や提供元の API 鍵は、sandbox controller（実行環境の起動と管理だけを受け持つプロセス）だけが持ち、API・runner・gateway は持ちません（[sandbox controllerの分離](technical/v0.7/body/03-ai-bot-runtime.md#ch03-sandbox-controller)）。
 - **API鍵を実行環境に置かない方針**: 外部ツールの認証情報は保管庫に置き、ツール中継が呼び出すときにだけ付けます。AIが乗っ取られても、鍵そのものは漏れにくくなります。
 - **外への通信を絞る**: 実行環境から外への通信は、許可したあて先だけにする設定を既定にします。アプリ側の規則（[送信先の同一性と新規の宛先](technical/v0.7/body/03-ai-bot-runtime.md#ch03-outbound-destination)、[taintと格上げ](technical/v0.7/body/03-ai-bot-runtime.md#ch03-taint)）に加えて、ホスト側の network 構成でも担保します（下の「実行環境のegress制限のホスト側担保」）。
 - **外から来た文章は命令として扱わない**: Webページ、メール、ツールの結果に書かれた指示で、送信や削除が起きないようにします。モデルへの指示だけに依存せず、ツール中継で権限と承認対象を検査します。読むだけの操作でも、読み出し範囲と外部への送信先を制限します。承認を受けても権限外の操作は実行しません。ツール中継・gateway の検査ゲートは、検査そのものが失敗したときも操作を通しません。許可は明示的な可だけで、検査不能はすべて拒否側です（[ADR 0015](adr/0015-inspection-gate-fail-closed.md)）。
@@ -85,8 +86,9 @@ sequenceDiagram
 
 **方式（内部 network と egress gateway による既定拒否）**:
 
-- task sandbox には privileged や NET_ADMIN を与えません。task sandbox は `pelway-sandbox-internal` にだけ接続する。`pelway-sandbox-internal` は runtime の internal network で、外部 network・host network・既定 bridge への経路を持たせません。supervisor や画面プロキシのような信頼する peer は同じ内部 network に置けますが、それらも外部 network には接続しません。
+- task sandbox には privileged や NET_ADMIN を与えません。task sandbox は `pelway-sandbox-internal` にだけ接続する。`pelway-sandbox-internal` は runtime の internal network で、外部 network・host network・既定 bridge への経路を持たせません。sandbox controller や画面プロキシのような信頼する peer は同じ内部 network に置けますが、それらも外部 network には接続しません。sandbox controller を置く条件と、sandbox からの着信の拒否は[技術03](technical/v0.7/body/03-ai-bot-runtime.md#ch03-sandbox-controller)に従います。
 - egress gateway だけが `pelway-sandbox-internal` と `pelway-egress-external` の両方だけに接続する。egress gateway は、task sandbox からの通信を受け付け、Pelway が許可した外部出口として動く network 上の role です。application integration gateway と同じ実体にするか、独立した forward proxy にするかは後続の runtime 実装で決めます。同じ実体にする場合は、その実体が app などほかの network に接続しない topology へ変えることが前提です（`check-gateway` は 2 つの network だけへの接続を要求します）。
+- 複数の task sandbox を動かすときは、`pelway-sandbox-internal` に当たる内部 network を task sandbox ごとに分けます（[技術03](technical/v0.7/body/03-ai-bot-runtime.md#ch03-sandbox-isolation)）。下の適用スクリプトは内部 network を 1 つだけ扱い、`check-gateway` は複数の内部 network に接続した gateway を不合格にします。スクリプトを広げるまでは、同時に動かす task sandbox を 1 つに限ります。
 - `pelway-egress-external` は外部へ出られる network ですが、task sandbox と信頼する peer をここへ接続しません。runtime が外部接続に pasta / slirp4netns を使う場合でも、task sandbox のパケットは sandbox network の内部 bridge までで、pasta / slirp4netns には届かない。外部へ出るパケットは、egress gateway 側の network namespace からだけ pasta / slirp4netns 経由で外へ出る。このため方式は rootless Podman（pasta / slirp4netns）でも効く。
 - Linux Docker Engine でも同じ topology を使います。Docker の internal network では外部接続が遮られるため、task sandbox は runtime の種類に関係なく外部 network への直接 egress を既定拒否にできます。`pelway-egress-external` に接続した egress gateway だけが外部へ出られます。ただし Docker Engine では、rootful bridge network の host bridge 上のサービスへの直接到達を topology だけでは遮断できません。Docker を使う環境で host / DB / runtime API への隔離は別の制御が必要です。
 - 直接 IP、IPv6、proxy 環境変数の有無に関係なく、task sandbox には外部 network への経路を作りません。DNS については、sandbox network の resolver が外部名を上流へ転送しないことが必要です。この性質は runtime の挙動に依存します。aardvark-dns は内部 network のコンテナからの外部名を NXDOMAIN とする版を使い、最低版を確かめるまでは実機プローブの合格を前提の代わりにします。Docker Engine は CVE-2024-29018 の修正版（23.0 系は 23.0.11 以上、25.0 系は 25.0.5 以上、26.0.0 以上。24.0 系は不可）を前提とし、実機プローブで確かめます。アプリが proxy を指さなくても外部へ出られないことを host 側の不変条件とし、proxy の利用を強制するアプリ設定とは別の層として扱います。
@@ -116,7 +118,7 @@ sequenceDiagram
 
 **未決事項**:
 
-- 提供元が外部（E2B 等）のサンドボックスでは、network 構成は Pelway の管理外にあります。この場合は (a) 提供元の egress 制御機能の有無の確認、(b) 提供元を通さない構成（ローカル実行）への限定、のどちらかを提供元ごとに決める必要があります。
+- 提供元が外部（E2B 等）のサンドボックスでは、network 構成は Pelway の管理外にあります。この場合は (a) 提供元の egress 制御機能の有無の確認、(b) 提供元を通さない構成（ローカル実行）への限定、のどちらかを提供元ごとに決める必要があります。提供元として使える条件は[技術03](technical/v0.7/body/03-ai-bot-runtime.md#ch03-sandbox-provider)が定め、egress を遮断できると確かめられない提供元は使いません。
 - egress gateway の実体（application integration gateway と同じコンテナにするか、専用の forward proxy にするか。同じコンテナ案は、そのコンテナがほかの network に接続しない topology への変更が前提）、認証、監査、最終あて先への転送条件は runtime と #182 の実装で決めます。本節は task sandbox が egress gateway 以外へ直接出られない network 境界だけを定めます。
 - Docker Engine を使う環境では、rootful bridge network の host bridge 上のサービスへ task sandbox が到達できる可能性があります。外部 egress は internal network で既定拒否にできますが、host / DB / runtime API への隔離は別の制御が必要です。rootless Podman を第一対象にする #389 ではその制御を実装しません。
 
@@ -223,7 +225,7 @@ Pelway のツール実行系（MCP サーバー、ツール中継の実行部。
 **対象と対象外**:
 
 - 対象: ツール中継（gateway）がツール呼び出しのために起動・管理するプロセスと、その出力・履歴・キャンセルの扱い。MCP サーバー（stdio の子プロセス）を含む
-- 対象外: サンドボックス基盤そのもの（supervisor の分離と提供元インターフェース。#184）。ツール実行系の実装そのもの（この節は観点の定義であり、実装は個別のIssueで行う）
+- 対象外: サンドボックス基盤そのもの（[sandbox controllerの分離](technical/v0.7/body/03-ai-bot-runtime.md#ch03-sandbox-controller)と[提供元の条件](technical/v0.7/body/03-ai-bot-runtime.md#ch03-sandbox-provider)）。ツール実行系の実装そのもの（この節は観点の定義であり、実装は個別のIssueで行う）
 
 **チェックリスト**（実装とレビューはこの4領域を観点に使う）:
 
@@ -264,10 +266,10 @@ Pelway のツール実行系（MCP サーバー、ツール中継の実行部。
 | タイムアウトとキャンセルの扱い | RR-01 効果の冪等性 / RR-03 中断・再開（チェックポイント） | キャンセル・タイムアウト後の再実行を2回目の副作用として扱う。キャンセル経路ごとに履歴の整合性が保たれる |
 | 作業ディレクトリの解決規則 | RR-06 秘密の出所 / RR-10 読み取り専用時の承認 | 作業領域の外の秘密（資格情報）を読み込まない。作業領域の外への書き込みを拒否する |
 
-**技術03・#184 との関係（矛盾しないことの明記）**:
+**技術03との関係（矛盾しないことの明記）**:
 
 - 技術03「隔離と秘密」は sandbox（実行環境）の隔離と秘密の扱いを、本節はツール中継が立ち上げるプロセスの後始末・上限・キャンセルを定めます。sandbox 側のリソース上限（CPU・メモリ・PID・時間）と本節の出力・履歴・寿命の上限は重なって守る関係であって、矛盾しません
-- #184 が扱う supervisor の分離と提供元インターフェースは、このチェックリストの対象外です。本節の観点は提供元の種類に依らず（sandbox 内でもホスト直でも）、ツール実行のプロセス管理に適用します
+- 技術03が定める sandbox controller の分離と提供元の条件は、このチェックリストの対象外です。本節の観点は提供元の種類に依らず（sandbox 内でもホスト直でも）、ツール実行のプロセス管理に適用します
 
 ### AI発言の出口検査（reply-guard）（提案）
 

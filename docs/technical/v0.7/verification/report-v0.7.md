@@ -87,3 +87,11 @@ v0.7 本文、ADR 0001・0002・0009・0017、世代管理の検討文書と目�
 verify.py を再実行し static_pass=true。原本と凍結ZIPはこの環境に無いため not-run。追記は文書のみで、runtime 試験、実装、実外部I/Oの許可を意味しない。
 
 レビューの指摘への対応: 11bの件数を取れる人をオーナーに限り、合計に読めない場所の分を含めるかを U11 に加えた。Webhookは一つのBotだけに属すると11と04に定め、外したBotのものだけを止める形にした。戻すときのチャンネルへの参加は、戻す時点の参加と権限を確かめて決める。承認の確定も、外す処理と同じ行のlockで順序を決める。verify.py を再実行し static_pass=true。
+
+## sandbox controller・分離単位・提供元の条件の追記（2026-12-26 JST、Issue #184）
+
+03へ ch03-sandbox-controller（sandbox controllerの分離）、ch03-sandbox-isolation（実行環境の分離単位とnetwork）、ch03-sandbox-provider（実行環境の提供元の条件）を新設し、08へ未決 U10（実行環境の提供元）を登録した。01・05には03への参照を足した。節対応（current-sections.json・section-correspondence.json・source-correspondence.md）へ3節を登録し、対応は177行から180行へ、現行見出しは147から150へ増えた。current-sections.json の行番号は、変更した章の現在の本文に合わせ直した。
+
+ADR 0001・0003・0008・0012、技術文書 §4・§9.9、01・05・10 と、`scripts/egress-host-default-deny` の今の検査を目視で照合した。verify.py を再実行し static_pass=true。原本と凍結ZIPはこの環境に無いため not-run。追記は文書のみで、controller の実装、提供元の選定、実外部I/Oの許可を意味しない。
+
+レビューの指摘への対応: controller が sandbox 側の network に接続する条件と着信の拒否を明記し、「隔離と秘密」の volume の文を、controller が要求の識別子から作る形にそろえた。verify.py を再実行し static_pass=true。
