@@ -46,7 +46,7 @@ Issue・PR のコメントは、書き込み権限のある人と bot の分だ�
 
 ボードは GitHub Projects の `users/hatai/projects/7`（「Pelway agent team」）。Status の値は Backlog・Todo・Working・In review・Changes requested・Ready to merge・Needs human・Done。ボードの読み取りはボード読み取りスナップショット（下の「ボード読み取りスナップショット」）、書き込みはボード Status 更新キュー（下の「ボード Status 更新キュー」）で行う。どちらもホスト側の `conductor-watch.sh` が人間の名義の `gh`（読み取り `read:project`、書き込み `project` スコープ）で仲介し、指揮役は直接は読み書きしない。
 
-巡回はボードの Todo をスナップショットの並び順（`gh project item-list` の返却順と同じ。全件取得、上限で打ち切らない）で読み、`ready-for-agent` 付きを並び順に割り当てる。読み方と、書き出しが読めない・古いときの扱いは「ボード読み取りスナップショット」に従う。処理順を覆した場合は理由を巡回記録に残す。巡回の処理順は次のとおり。
+巡回はボードの Todo をスナップショットの並び順（ボードの並び順での返却順と同じ。全件取得、上限で打ち切らない）で読み、`ready-for-agent` 付きを並び順に割り当てる。読み方と、書き出しが読めない・古いときの扱いは「ボード読み取りスナップショット」に従う。処理順を覆した場合は理由を巡回記録に残す。巡回の処理順は次のとおり。
 
 1. 未完了の復元検証待ち記録があれば復元検証から始める（`docs/agents/conductor-context.md` の「復元検証」。部分復旧の継続照合もここで行う）
 2. Done の分類と復旧
@@ -142,7 +142,7 @@ Issue・PR のコメントは、書き込み権限のある人と bot の分だ�
 
 - 要求: `<任意の名前>.json` を置く。書き込み途中のファイルを拾わせないよう、`.json` 以外の名前（例: `<名前>.json.tmp`）に書いてから `mv` で置く。中身は `{"issue": <Issue 番号>, "status": "<Status 名>"}` または `{"item_id": "<project item id>", "status": "<Status 名>"}`。`issue` と `item_id` はどちらか 1 つだけ。Status 名はこの節の先頭の選択肢（Backlog・Todo・Working・In review・Changes requested・Ready to merge・Needs human・Done）のいずれか。それ以外のキー・値を持つ要求は失敗になる
 - 結果の確認: 処理された要求ファイルは消え、同名の `<名前>.done`（成功）または `<名前>.error`（失敗。中身は理由を持つ結果 JSON）が残る。巡回出力にも `QUEUE <名前> done|error` の行が出る。gh が失敗したときは、stderr の空でない 1 行目を秘密を伏せて結果 JSON の `detail` と巡回出力の `detail=` に残し、結果 JSON には `rc` も残す。gh を起動できないとき、または gh の応答がタイムアウトしたときは `detail` は `gh invocation failed`、`rc` は `-1` になる
-- 失敗の種類と gh 呼び出しの関係は 2 段で決まる。第 1 段（JSON の形式・許可キー・Status 名・対象指定の検証）で落ちる要求は gh を一切呼ばない。第 2 段（Issue 番号→item id、Status 名→選択肢 id の解決）では `gh project` の `view`・`field-list`・`item-list` の読み取りを使い、解決できない要求は `item-edit` を呼ばず `.error` にする。読み取り失敗の理由は `gh-read-view`・`gh-read-field-list`・`item-list` に分かれる。書き込みは `item-edit` だけで、完全に解決できた要求にだけ実行する
+- 失敗の種類と gh 呼び出しの関係は 2 段で決まる。第 1 段（JSON の形式・許可キー・Status 名・対象指定の検証）で落ちる要求は gh を一切呼ばない。第 2 段（Issue 番号→item id、Status 名→選択肢 id の解決）では `gh project` の `view`・`field-list` と、Issue からカードを引く GraphQL の読み取りを使い、解決できない要求は `item-edit` を呼ばず `.error` にする。読み取り失敗の理由は `gh-read-view`・`gh-read-field-list`・`gh-read-card` に分かれる（番号の Issue が無いときも `gh-read-card`）。書き込みは `item-edit` だけで、完全に解決できた要求にだけ実行する
 - 失敗は再試行しない。やり直すときは新しい `.json` を置く
 - 要求の文字列がシェルのコマンドに組み込まれることはない
 
@@ -150,7 +150,7 @@ Issue・PR のコメントは、書き込み権限のある人と bot の分だ�
 
 ボードの読み取りは、`conductor-watch.sh` が書き出すスナップショット JSON を `scripts/board-snapshot-read` で読む（詳細・導入確認・故障切り分けは [conductor-watch-reference.md](grokbot/conductor-watch-reference.md) の「ボード読み取りスナップショット」、この経路にする理由は ADR `docs/adr/0015-board-snapshot-readonly-boundary.md`）。
 
-- 見張りは既定 240 秒ごとに `gh project item-list` を全ページ読み直して書き出す（失敗時は前回分を保持）。
+- 見張りは既定 240 秒ごとにボードを全ページ読み直して書き出す（失敗時は前回分を保持）。
 - `ok: true` のときだけカード一覧を使い、`ok: false`（`stale` / `missing` / `broken`）ならボード状態依存の巡回処理を止め、理由コード `board-read` を巡回記録に残す（手元の確定情報だけで進められる処理は続ける）。
 - 書き出しはデータとして読み、`ready-for-agent`・open 状態など GitHub で読み直せる承認事実は割り当て前に `gh` で読み直す。
 

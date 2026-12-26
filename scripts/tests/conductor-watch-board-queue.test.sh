@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # scripts/conductor-watch.sh のボード Status 更新キュー（/tmp/pelway-board-queue 相当）のテスト。
-# モック gh が gh project 系（view / field-list / item-list / item-edit）の応答を返し、
+# モック gh が gh project 系（view / field-list / item-edit）とカードの問い合わせ（api graphql）の応答を返し、
 # 呼び出しを 1 行ずつ記録する。不正な要求で item-edit が呼ばれないこと、
 # 要求の文字列がシェルに実行されないことを確かめる。
 set -uo pipefail
@@ -40,9 +40,21 @@ chmod +x "$ROOT/bin/sleep"
 cat > "$ROOT/bin/gh" <<'EOF'
 #!/usr/bin/env bash
 # モック gh: 呼び出しを gh-calls.log に 1 行ずつ記録し、project 系の固定応答を返す。
-# MOCK_VIEW_FAIL・MOCK_FIELD_FAIL・MOCK_ITEM_LIST_FAIL・MOCK_EDIT_FAIL があるとき、それぞれの project 操作は失敗する。
+# MOCK_VIEW_FAIL・MOCK_FIELD_FAIL・MOCK_CARD_FAIL・MOCK_EDIT_FAIL があるとき、それぞれの操作は失敗する。
 # 巡回の一覧の取得は常に空で、記録しない（この試験が見る呼び出しとは無関係）。
 if [[ "$1 $2" == "issue list" || "$1 $2" == "pr list" ]]; then echo '[]'; exit 0; fi
+if [[ "$1 $2" == "api graphql" && "$*" == *projectItems* ]]; then
+  number="${!#}"; number="${number#number=}"
+  echo "read-card $number" >> "$MOCK/gh-calls.log"
+  if [[ -n "${MOCK_CARD_FAIL:-}" ]]; then echo 'mock card read failed' >&2; exit 1; fi
+  # 352・353 はボードにある。354 は別のプロジェクトにだけある。ほかは Issue が無い（gh は 1 で終わる）
+  case "$number" in
+    352|353) nodes='{"id":"PVTI_other","project":{"id":"PVT_other"}},{"id":"PVTI_i'"$number"'","project":{"id":"PVT_proj7"}}' ;;
+    354) nodes='{"id":"PVTI_other","project":{"id":"PVT_other"}}' ;;
+    *) echo 'gh: Could not resolve to an Issue' >&2; exit 1 ;;
+  esac
+  echo '{"data":{"repository":{"issue":{"projectItems":{"nodes":['"$nodes"']}}}}}'; exit 0
+fi
 [[ "$1" == "api" ]] && exit 9
 echo "$*" >> "$MOCK/gh-calls.log"
 case "$1 $2" in
@@ -58,12 +70,6 @@ case "$1 $2" in
       exit 1
     fi
     cat "$MOCK/field-list.json"; exit 0 ;;
-  "project item-list")
-    if [[ -n "${MOCK_ITEM_LIST_FAIL:-}" ]]; then
-      printf '%s\n' 'mock item-list failed' >&2
-      exit 1
-    fi
-    cat "$MOCK/item-list.json"; exit 0 ;;
   "project item-edit")
     if [[ -n "${MOCK_EDIT_FAIL:-}" ]]; then
       printf '%s\n' "mock edit failed token ghs_0123456789abcdefghijklmn env $GH_TOKEN" 'second line must not appear' >&2
@@ -92,18 +98,10 @@ print(json.dumps({"fields": [{"id": "PVTSSF_status", "name": "Status",
                   "type": "ProjectV2SingleSelectField", "options": opts}]}))
 EOF
 
-cat > "$MOCK/item-list.json" <<'EOF'
-{"items": [
-  {"id": "PVTI_i352", "content": {"type": "Issue", "number": 352, "repository": "hatai/Pelway"}},
-  {"id": "PVTI_i353", "content": {"type": "Issue", "number": 353, "repository": "hatai/Pelway"}},
-  {"id": "PVTI_p100", "content": {"type": "PullRequest", "number": 100, "repository": "hatai/Pelway"}}
-]}
-EOF
-
 start_watch() {
   MOCK="$MOCK" SLEEP_MAX="${SLEEP_MAX:-}" MOCK_EDIT_FAIL="${MOCK_EDIT_FAIL:-}" \
   MOCK_VIEW_FAIL="${MOCK_VIEW_FAIL:-}" MOCK_FIELD_FAIL="${MOCK_FIELD_FAIL:-}" \
-  MOCK_ITEM_LIST_FAIL="${MOCK_ITEM_LIST_FAIL:-}" GH_TOKEN="opaque-env-secret" \
+  MOCK_CARD_FAIL="${MOCK_CARD_FAIL:-}" GH_TOKEN="opaque-env-secret" \
   PELWAY_BOARD_QUEUE_DIR="$QUEUE" XDG_STATE_HOME="$ROOT/state" PATH="$ROOT/bin:$PATH" \
   PELWAY_PATROL_STATE="$ROOT/state/pelway/patrol-state.json" \
   PELWAY_BOARD_SNAPSHOT="" \
@@ -141,14 +139,14 @@ check "item-edit called with resolved ids" \
   has "$MOCK/gh-calls.log" "item-edit --project-id PVT_proj7 --id PVTI_i352 --field-id PVTSSF_status --single-select-option-id opt-4"
 check "QUEUE line on stdout" has "$ROOT/out.log" "QUEUE 352-in-review.json done"
 
-# 2. item id 指定 → item-list を引かずにそのまま item-edit
+# 2. item id 指定 → カードを引かずにそのまま item-edit
 : > "$MOCK/gh-calls.log"
 req direct-item.json '{"item_id": "PVTI_direct", "status": "Done"}'
 run_cycles 1
 check "item_id request produces .done" test -f "$QUEUE/direct-item.done"
 check "item-edit uses given item id" \
   has "$MOCK/gh-calls.log" "item-edit --project-id PVT_proj7 --id PVTI_direct --field-id PVTSSF_status --single-select-option-id opt-8"
-check "item-list not fetched for item_id target" nhas "$MOCK/gh-calls.log" "item-list"
+check "card not read for item_id target" nhas "$MOCK/gh-calls.log" "read-card"
 
 # 3. 構造・選択肢・対象の検証で落ちる要求は gh をまったく呼ばず .error。
 # シェルに実行させようとする文字列も実行されない
@@ -175,6 +173,7 @@ check "injection string not executed" test ! -e "$ROOT/pwned"
 # （Issue がボードに無い / PR の番号 / プロジェクトの選択肢に無い Status）
 : > "$MOCK/gh-calls.log"
 req no-item.json '{"issue": 999, "status": "Working"}'
+req other-board.json '{"issue": 354, "status": "Working"}'
 req pr-number.json '{"issue": 100, "status": "Working"}'
 req no-option.json '{"issue": 352, "status": "Done"}'
 # 「Done」だけ選択肢から消した field-list に差し替える
@@ -187,11 +186,12 @@ print(json.dumps({"fields": [{"id": "PVTSSF_status", "name": "Status",
                   "type": "ProjectV2SingleSelectField", "options": opts}]}))
 EOF
 run_cycles 1
-for f in no-item pr-number no-option; do
+for f in no-item other-board pr-number no-option; do
   check "$f produces .error" test -f "$QUEUE/$f.error"
 done
 check "unresolvable requests never call item-edit" nhas "$MOCK/gh-calls.log" "item-edit"
-check "gh reads still happened" has "$MOCK/gh-calls.log" "project item-list"
+check "gh reads still happened" has "$MOCK/gh-calls.log" "read-card 999"
+check "card on another board is not found" has "$QUEUE/other-board.error" '"reason": "item-not-found"'
 
 # 5. item-edit 自体の失敗は .error（呼び出しは記録に残る）
 python3 -I - > "$MOCK/field-list.json" <<'EOF'
@@ -303,14 +303,14 @@ check "field-list token not in watcher output" nhas "$ROOT/out.log" 'github_pat_
 check "field-list env token not in watcher output" nhas "$ROOT/out.log" 'opaque-env-secret'
 check "field-list second line not in watcher output" nhas "$ROOT/out.log" 'second line must not appear'
 
-req read-item-list-fail.json '{"issue": 352, "status": "Todo"}'
+req read-card-fail.json '{"issue": 352, "status": "Todo"}'
 : > "$MOCK/gh-calls.log"
-MOCK_ITEM_LIST_FAIL=1 run_cycles 1
-check "item-list failure produces .error" test -f "$QUEUE/read-item-list-fail.error"
-check "item-list failure reason is distinct" has "$QUEUE/read-item-list-fail.error" '"reason": "item-list"'
-check "item-list stderr detail in error json" has "$QUEUE/read-item-list-fail.error" '"detail": "mock item-list failed"'
-check "item-list stderr detail in watcher output" \
-  has "$ROOT/out.log" 'QUEUE read-item-list-fail.json error: item-list detail=mock item-list failed'
+MOCK_CARD_FAIL=1 run_cycles 1
+check "card read failure produces .error" test -f "$QUEUE/read-card-fail.error"
+check "card read failure reason is distinct" has "$QUEUE/read-card-fail.error" '"reason": "gh-read-card"'
+check "card read stderr detail in error json" has "$QUEUE/read-card-fail.error" '"detail": "mock card read failed"'
+check "card read stderr detail in watcher output" \
+  has "$ROOT/out.log" 'QUEUE read-card-fail.json error: gh-read-card detail=mock card read failed'
 
 if ((${#failures[@]})); then
   printf '\n%d failed\n' "${#failures[@]}"

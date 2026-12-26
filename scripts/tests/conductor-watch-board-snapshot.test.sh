@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # scripts/conductor-watch.sh のボード読み取りスナップショット（Issue #814）のテスト。
-# モック gh が item-list の応答を返し、見張りが人間名義の gh でボードを読んで
+# モック gh がボードの GraphQL の応答を返し、見張りが人間名義の gh でボードを読んで
 # スナップショット JSON を書き出すこと、取得に失敗した巡回では前の書き出しが
 # 残ること（消えない・空にならない）、間隔の管理はプロセス内の記憶だけで行い
 # 前の書き出しの内容では取り直しを止めないこと（置き場の取り違えへの多層防御）、
-# 打ち切られた応答は件数で取り直すこと、容量の上限を超える書き出しは公開しないことを確かめる。
+# 複数ページをつなぐこと、件数の足りない応答と容量の上限を超える書き出しは公開しないことを確かめる。
 # 本物のボードには触れない。
 set -uo pipefail
 
@@ -73,86 +73,49 @@ chmod +x "$ROOT/bin/sleep"
 
 cat > "$ROOT/bin/gh" <<'MOCK4'
 #!/usr/bin/env bash
-# モック gh: 呼び出しを記録し、item-list の固定応答を返す。
-# MOCK_READ_FAIL があるとき item-list は失敗する。
-# MOCK_TRUNCATE があるとき、--limit が 5 より小さい呼び出しには 3 件だけの
-# 打ち切られた応答（totalCount 5）を返し、5 以上なら 5 件の応答を返す。
-# MOCK_TRUNCATE_ALWAYS があるとき、取り直し後にも 3 件だけの応答を返す。
-# MOCK_BAD_ITEM があるとき、番号の無い Issue を含む応答を返す。
+# モック gh: ボードの読み取り（projectV2 の問い合わせ）を board-read として記録し、固定応答を返す。
+# MOCK_READ_FAIL があるとき読み取りは失敗する。MOCK_BOARD は返す応答の名前（既定 pages）。
 # 巡回の一覧の取得は常に空で、記録しない（この試験が見る呼び出しとは無関係）。
 if [[ "$1 $2" == "issue list" || "$1 $2" == "pr list" ]]; then echo '[]'; exit 0; fi
-[[ "$1" == "api" ]] && exit 9
-echo "$*" >> "$MOCK/gh-calls.log"
-if [[ "$1 $2" == "project item-list" ]]; then
+if [[ "$1 $2" == "api graphql" && "$*" == *projectV2* ]]; then
+  echo "board-read $*" | tr '\n' ' ' >> "$MOCK/gh-calls.log"; echo >> "$MOCK/gh-calls.log"
   if [[ -n "${MOCK_READ_FAIL:-}" ]]; then echo "boom" >&2; exit 1; fi
-  if [[ -n "${MOCK_TRUNCATE_ALWAYS:-}" ]]; then cat "$MOCK/item-list-truncated.json"; exit 0; fi
-  if [[ -n "${MOCK_TRUNCATE:-}" ]]; then
-    lim=1000; prev=""
-    for a in "$@"; do [[ "$prev" == "--limit" ]] && lim="$a"; prev="$a"; done
-    if [[ "$lim" -lt 5 ]]; then cat "$MOCK/item-list-truncated.json"; else cat "$MOCK/item-list-full5.json"; fi
-    exit 0
-  fi
-  if [[ -n "${MOCK_BAD_ITEM:-}" ]]; then cat "$MOCK/item-list-bad.json"; exit 0; fi
-  if [[ -n "${MOCK_NONASCII:-}" ]]; then cat "$MOCK/item-list-nonascii.json"; exit 0; fi
-  cat "$MOCK/item-list.json"; exit 0
+  cat "$MOCK/${MOCK_BOARD:-pages}.json"; exit 0
 fi
-echo "unexpected gh call: $*" >&2
+[[ "$1" == "api" ]] && exit 9
+echo "unexpected gh call: $*" | tee -a "$MOCK/gh-calls.log" >&2
 exit 9
 MOCK4
 chmod +x "$ROOT/bin/gh"
 
-# item-list の返却。content 型のほか status・labels・assignees を項目ごとに持つ
-cat > "$MOCK/item-list.json" <<'MOCK5'
-{"items": [
-  {"id": "PVTI_a", "content": {"type": "Issue", "number": 810, "repository": "hatai/Pelway", "title": "CANARY814_SECRET_TITLE", "body": "CANARY814_SECRET_BODY"},
-   "status": "Todo", "labels": ["ready-for-agent"], "assignees": []},
-  {"id": "PVTI_b", "content": {"type": "Issue", "number": 811, "repository": "hatai/Pelway", "title": "b"},
-   "status": "Todo", "labels": ["ready-for-agent", "P0"], "assignees": ["hatai"]},
-  {"id": "PVTI_c", "content": {"type": "PullRequest", "number": 812, "repository": "hatai/Pelway", "title": "c"},
-   "status": "In review", "labels": [], "assignees": []}
-], "totalCount": 3}
+# gh api graphql --paginate --slurp の応答（ページの配列）を作る
+"$REALPY" -I - "$MOCK" <<'MOCK5'
+import json, sys
+def card(id, number=None, type="Issue", status="Todo", labels=(), assignees=(), **extra):
+    c = {"__typename": type, "repository": {"nameWithOwner": "hatai/Pelway"},
+         "labels": {"nodes": [{"name": n} for n in labels]},
+         "assignees": {"nodes": [{"login": n} for n in assignees]}, **extra}
+    if number is not None:
+        c["number"] = number
+    return {"id": id, "fieldValueByName": {"name": status} if status else None, "content": c}
+def write(name, total, *pages):
+    out = [{"data": {"user": {"projectV2": {"items": {"totalCount": total, "nodes": p,
+            "pageInfo": {"hasNextPage": p is not pages[-1], "endCursor": "c"}}}}}} for p in pages]
+    with open(f"{sys.argv[1]}/{name}.json", "w", encoding="utf-8") as f:
+        json.dump(out, f, ensure_ascii=False)
+a = card("PVTI_a", 810, labels=["ready-for-agent"], title="CANARY814_SECRET_TITLE", body="CANARY814_SECRET_BODY")
+b = card("PVTI_b", 811, labels=["ready-for-agent", "P0"], assignees=["hatai"])
+c = card("PVTI_c", 812, type="PullRequest", status="In review")
+draft = {"id": "PVTI_d", "fieldValueByName": None, "content": {"__typename": "DraftIssue", "assignees": {"nodes": []}}}
+write("pages", 3, [a, b], [c])
+write("truncated", 5, [a, b, c])
+write("draft", 2, [a, draft])
+write("nonascii", 1, [card("PVTI_a", 810, labels=["準備完了"])])
+write("bad-item", 1, [card("PVTI_x")])
 MOCK5
 
-# 打ち切りの試験用: 3 件だけの応答（totalCount 5）と 5 件の応答
-cat > "$MOCK/item-list-truncated.json" <<'MOCK6'
-{"items": [
-  {"id": "PVTI_a", "content": {"type": "Issue", "number": 810, "repository": "hatai/Pelway", "title": "a"},
-   "status": "Todo", "labels": [], "assignees": []},
-  {"id": "PVTI_b", "content": {"type": "Issue", "number": 811, "repository": "hatai/Pelway", "title": "b"},
-   "status": "Todo", "labels": [], "assignees": []},
-  {"id": "PVTI_c", "content": {"type": "Issue", "number": 812, "repository": "hatai/Pelway", "title": "c"},
-   "status": "Todo", "labels": [], "assignees": []}
-], "totalCount": 5}
-MOCK6
-cat > "$MOCK/item-list-full5.json" <<'MOCK7'
-{"items": [
-  {"id": "PVTI_a", "content": {"type": "Issue", "number": 810, "repository": "hatai/Pelway", "title": "a"},
-   "status": "Todo", "labels": [], "assignees": []},
-  {"id": "PVTI_b", "content": {"type": "Issue", "number": 811, "repository": "hatai/Pelway", "title": "b"},
-   "status": "Todo", "labels": [], "assignees": []},
-  {"id": "PVTI_c", "content": {"type": "Issue", "number": 812, "repository": "hatai/Pelway", "title": "c"},
-   "status": "Todo", "labels": [], "assignees": []},
-  {"id": "PVTI_d", "content": {"type": "Issue", "number": 813, "repository": "hatai/Pelway", "title": "d"},
-   "status": "Todo", "labels": [], "assignees": []},
-  {"id": "PVTI_e", "content": {"type": "Issue", "number": 814, "repository": "hatai/Pelway", "title": "e"},
-   "status": "Todo", "labels": [], "assignees": []}
-], "totalCount": 5}
-MOCK7
-cat > "$MOCK/item-list-nonascii.json" <<'MOCKN'
-{"items": [
-  {"id": "PVTI_a", "content": {"type": "Issue", "number": 810, "repository": "hatai/Pelway", "title": "a"},
-   "status": "Todo", "labels": ["準備完了"], "assignees": []}
-], "totalCount": 1}
-MOCKN
-cat > "$MOCK/item-list-bad.json" <<'MOCK8'
-{"items": [
-  {"id": "PVTI_x", "content": {"type": "Issue", "repository": "hatai/Pelway", "title": "x"},
-   "status": "Todo", "labels": [], "assignees": []}
-], "totalCount": 1}
-MOCK8
-
 start_watch() {
-  local interval="${INTERVAL:-0}" mock_fail="${RFAIL:-}" mock_truncate="${TRUNC:-}" mock_bad="${BADITEM:-}"
+  local interval="${INTERVAL:-0}" mock_fail="${RFAIL:-}"
   echo 0 > "$MOCK/sleeps"
   local snapvar=(PELWAY_BOARD_SNAPSHOT="$SNAP")
   # 指定しない起動では呼び出し元からの引き継ぎも外す（env -u は先頭に置く）
@@ -161,11 +124,10 @@ start_watch() {
   local locenv=()
   [[ -n "${LOCALE_ASCII:-}" ]] && locenv=(LC_ALL=C PYTHONUTF8=0)
   env "${unsetvar[@]}" "${locenv[@]}" \
-  MOCK="$MOCK" SLEEP_MAX="$1" MOCK_READ_FAIL="$mock_fail" MOCK_TRUNCATE="$mock_truncate" MOCK_TRUNCATE_ALWAYS="${TRUNCALWAYS:-}" MOCK_BAD_ITEM="$mock_bad" MOCK_NONASCII="${NONASCII:-}" UTF8HACK="${UTF8HACK:-}" \
+  MOCK="$MOCK" SLEEP_MAX="$1" MOCK_READ_FAIL="$mock_fail" MOCK_BOARD="${BOARD:-}" UTF8HACK="${UTF8HACK:-}" \
   PELWAY_BOARD_QUEUE_DIR="$QUEUE" XDG_STATE_HOME="$ROOT/state" PATH="$ROOT/bin:$PATH" \
   PELWAY_PATROL_STATE="$ROOT/state/pelway/patrol-state.json" \
   "${snapvar[@]}" PELWAY_BOARD_SNAPSHOT_INTERVAL="$interval" \
-  PELWAY_BOARD_SNAPSHOT_FIRST_LIMIT="${FIRST_LIMIT:-}" \
   PELWAY_BOARD_SNAPSHOT_MAX_BYTES="${MAXBYTES:-}" \
     bash "$ROOT/repo/scripts/conductor-watch.sh" >>"$ROOT/out.log" 2>&1 &
   WPID=$!
@@ -182,7 +144,7 @@ nhas() { ! grep -qF "$2" "$1"; }
 
 jqv() { python3 -c 'import json,sys; print(eval(sys.argv[1], {"d": json.load(open(sys.argv[2]))}))' "$1" "$2" 2>/dev/null; }
 
-# 1. 巡回で item-list が読まれ、スナップショットが書き出される
+# 1. 巡回でボードの全ページが読まれ、スナップショットが書き出される
 : > "$MOCK/gh-calls.log"
 INTERVAL=0 start_watch 2
 check "snapshot file written" test -f "$SNAP"
@@ -202,17 +164,17 @@ check "watch log does not leak canary" bash -c '! grep -q CANARY814_SECRET "$1"'
 PELWAY_BOARD_SNAPSHOT="$SNAP" python3 "$REPO/scripts/board-snapshot-read" > "$ROOT/read.json"
 check "reader accepts written snapshot" test "$(jqv 'd["ok"]' "$ROOT/read.json")" = "True"
 
-# 3. item-list が失敗する巡回では前の書き出しが残る（消えない・空にならない）
+# 3. ボードの読み取りが失敗する巡回では前の書き出しが残る（消えない・空にならない）
 before="$(cat "$SNAP")"
 INTERVAL=0 RFAIL=1 start_watch 2
 check "failed cycle keeps old snapshot" test "$(cat "$SNAP")" = "$before"
 check "failed cycle logged" has "$ROOT/out.log" "BOARD snapshot"
 
 # 4. 間隔の制御: 同じ見張りのプロセスの中では、間隔（INTERVAL 秒）より前に
-#    取ったばかりなら取り直さない（1 回の起動で item-list は 1 回だけ）
+#    取ったばかりなら取り直さない（1 回の起動で読み取りは 1 回だけ）
 : > "$MOCK/gh-calls.log"
 INTERVAL=86400 start_watch 4
-n_calls=$(grep -c "item-list" "$MOCK/gh-calls.log" || true)
+n_calls=$(grep -c "^board-read" "$MOCK/gh-calls.log" || true)
 check "within interval only one fetch per process" test "$n_calls" -eq 1
 
 # 5. 偽の新しい書き出し（置き場を取り違えた構成で置かれうる）があっても取り直す。
@@ -222,7 +184,7 @@ now_epoch=$(date +%s)
 python3 -c 'import json,sys; json.dump({"version": 1, "fetched_at": float(sys.argv[2]), "items": [{"id": "FAKE", "type": "Issue", "number": 999, "status": "Todo", "labels": ["ready-for-agent"], "assignees": []}]}, open(sys.argv[1], "w"))' "$SNAP" "$now_epoch"
 : > "$MOCK/gh-calls.log"
 INTERVAL=86400 start_watch 1
-check "forged fresh snapshot does not suppress refetch" has "$MOCK/gh-calls.log" "item-list"
+check "forged fresh snapshot does not suppress refetch" has "$MOCK/gh-calls.log" "board-read"
 check "forged snapshot replaced with real data" test "$(jqv '[i["number"] for i in d["items"]]' "$SNAP")" = "[810, 811, 812]"
 
 # 6. 書き出し先に FIFO が置かれていても見張りは止まらず、通常ファイルに置き換わる
@@ -233,27 +195,23 @@ INTERVAL=0 start_watch 2
 check "fifo does not stop watch" test -f "$SNAP" -a ! -p "$SNAP"
 check "fifo replaced with valid snapshot" test "$(jqv 'd["version"]' "$SNAP")" = "1"
 
-# 7. 打ち切られた取得（totalCount が件数を超える）は件数を上限に取り直し、全件で公開する
-rm -f "$SNAP"
-: > "$MOCK/gh-calls.log"
-TRUNC=1 FIRST_LIMIT=3 INTERVAL=0 start_watch 2
-check "truncated fetch refetches with total" test "$(jqv '[i["number"] for i in d["items"]]' "$SNAP")" = "[810, 811, 812, 813, 814]"
-n_lim=$(grep -c -- "--limit 5" "$MOCK/gh-calls.log" || true)
-check "refetch uses totalCount as limit" test "$n_lim" -ge 1
-
-# 7b. 取り直しても件数が足りない応答は公開せず、前の書き出しが残る
+# 7. 件数が totalCount に足りない応答は公開せず、前の書き出しが残る
 before="$(cat "$SNAP")"
 : > "$ROOT/out.log"
-TRUNCALWAYS=1 FIRST_LIMIT=3 INTERVAL=0 start_watch 2
-check "persistently truncated snapshot not published" test "$(cat "$SNAP")" = "$before"
-check "persistent truncation logged" has "$ROOT/out.log" "snapshot-failed reason=truncated"
+BOARD=truncated INTERVAL=0 start_watch 2
+check "truncated snapshot not published" test "$(cat "$SNAP")" = "$before"
+check "truncation logged" has "$ROOT/out.log" "snapshot-failed reason=truncated"
+
+# 7b. 下書きのカード（番号も Status も無い）は、Status を null にして公開する
+BOARD=draft INTERVAL=0 start_watch 2
+check "draft card published without status" test "$(jqv '[(i["type"], i["status"]) for i in d["items"]]' "$SNAP")" = "[('Issue', 'Todo'), ('DraftIssue', None)]"
 
 # 8. 形の違うカード（番号の無い Issue）を含む応答は公開せず、前の書き出しが残る
 before="$(cat "$SNAP")"
 : > "$ROOT/out.log"
-BADITEM=1 INTERVAL=0 start_watch 2
+BOARD=bad-item INTERVAL=0 start_watch 2
 check "bad item not published" test "$(cat "$SNAP")" = "$before"
-check "bad item logged" has "$ROOT/out.log" "snapshot-failed"
+check "bad item logged" has "$ROOT/out.log" "snapshot-failed reason=bad-item"
 
 # 9. 書き出しが上限（reader と同じ 4 MiB。試験では PELWAY_BOARD_SNAPSHOT_MAX_BYTES で
 #    小さくする）を超えるときは公開せず、前の書き出しを残して理由を記録する。
@@ -283,7 +241,7 @@ check "default path snapshot readable" test "$(jqv '[i["number"] for i in d["ite
 #     UTF-8 と決めて行う。ロケールの既定の文字コードに任せると、検査を通った後に
 #     読めないバイト列で前回分を置き換える・公開が止まる
 rm -f "$SNAP"
-NONASCII=1 UTF8HACK=1 LOCALE_ASCII=1 INTERVAL=0 start_watch 2
+BOARD=nonascii UTF8HACK=1 LOCALE_ASCII=1 INTERVAL=0 start_watch 2
 check "non-ascii under C locale published" test -f "$SNAP"
 check "non-ascii label round-trips" test "$(jqv 'd["items"][0]["labels"]' "$SNAP")" = "['準備完了']"
 check "non-ascii write has no traceback" nhas "$ROOT/out.log" "Traceback"
