@@ -99,7 +99,7 @@ check "broken(item without number): reason is broken" test "$(jqv 'd["reason"]')
 # JSON を返す（type が配列・オブジェクトだと集合の照合で、NaN・±Infinity だと時刻の計算で
 # 例外になっていた）
 python3 -c 'import json,sys; json.dump({"version": 1, "fetched_at": float(sys.argv[2]), "items": [{"id": "x", "type": "Issue", "number": 1}]}, open(sys.argv[1], "w"))' "$SNAP" "$NOW"
-python3 -c 'import json; d = json.load(open("'$SNAP'")); d["items"][0]["type"] = ["Issue"]; json.dump(d, open("'$SNAP'", "w"))'
+python3 -c 'import json, sys; d = json.load(open(sys.argv[1])); d["items"][0]["type"] = ["Issue"]; json.dump(d, open(sys.argv[1], "w"))' "$SNAP"
 run_read
 check "broken(type array): exit nonzero" test "$rc" -ne 0
 check "broken(type array): reason is broken" test "$(jqv 'd["reason"]')" = "broken"

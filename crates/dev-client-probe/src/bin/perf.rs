@@ -22,6 +22,8 @@ fn cpu_time() -> Duration {
         tv_sec: 0,
         tv_nsec: 0,
     };
+    // SAFETY: ts は初期化済みで、呼び出しの間ほかから参照されない書き込める timespec。
+    // clock_gettime は渡したポインタを呼び出しの後まで持たない
     if unsafe { libc::clock_gettime(libc::CLOCK_PROCESS_CPUTIME_ID, &mut ts) } == 0 {
         Duration::new(ts.tv_sec as u64, ts.tv_nsec as u32)
     } else {
