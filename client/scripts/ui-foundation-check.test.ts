@@ -51,6 +51,14 @@ export const Bound = ({ wide }: { wide: boolean }) => {
   );
 };
 `,
+  "apps/desktop/src/renderer/Shared.tsx": `const ratio = "100%";
+const classes = { primary: "pw-app", old: "pw-old" };
+export const Shared = ({ kind }: { kind: string }) => (
+  <p class={[classes.primary, kind === "pw-compared" && "pw-app"]} style={{ inlineSize: ratio, fontSize: ratio }} />
+);
+document.body.classList.contains("pw-asked");
+document.body.classList.replace("pw-replaced", "pw-app");
+`,
   "apps/desktop/src/renderer/index.html": `<!-- <button> -->
 <body style="color: red">
   <button type="button">x</button>
@@ -66,6 +74,10 @@ export const Bound = ({ wide }: { wide: boolean }) => {
 }
 .pw-queried,
 .pw-anchor,
+.pw-old,
+.pw-compared,
+.pw-asked,
+.pw-replaced,
 .pw-tested {
   color: var(--pw-ink);
 }
@@ -98,6 +110,7 @@ test("全部違反する木では、種類ごとの違反をすべて位置つ�
     "apps/desktop/src/renderer/Bound.tsx:2:31 トークンを通さない値: gap: 4px",
     "apps/desktop/src/renderer/Bound.tsx:4:16 トークンを通さない値: z-index: 3",
     "apps/desktop/src/renderer/Bound.tsx:7:17 色のリテラル: fill: var(--pw-ink, #f00)",
+    "apps/desktop/src/renderer/Shared.tsx:1:15 トークンを通さない値: font-size: 100%",
     "apps/desktop/src/renderer/index.html:2:1 色のリテラル: color: red",
     "apps/desktop/src/renderer/index.html:3:3 packages/ui の外の素の部品: <button>",
     `apps/desktop/src/renderer/index.html:4:3 packages/ui の外の素の部品: role="dialog"`,
@@ -109,10 +122,14 @@ test("全部違反する木では、種類ごとの違反をすべて位置つ�
     `${css}:6:3 トークンを通さない値: margin: var(--pw-space-2, 2px)`,
     `${css}:8:1 使っていない CSS クラス: .pw-queried`,
     `${css}:8:1 使っていない CSS クラス: .pw-anchor`,
+    `${css}:8:1 使っていない CSS クラス: .pw-old`,
+    `${css}:8:1 使っていない CSS クラス: .pw-compared`,
+    `${css}:8:1 使っていない CSS クラス: .pw-asked`,
+    `${css}:8:1 使っていない CSS クラス: .pw-replaced`,
     `${css}:8:1 使っていない CSS クラス: .pw-tested`,
     "packages/ui/src/components.css:1:1 使っていない CSS クラス: .pw-dead",
     "packages/ui/src/components.css:1:12 トークンを通さない値: font: 12px Geist",
-    "UI の基盤の検査: 色のリテラル 10 件、トークンを通さない値 10 件、packages/ui の外の素の部品 5 件、data-testid 3 件、使っていない CSS クラス 4 件（どれも 0 件にする）",
+    "UI の基盤の検査: 色のリテラル 10 件、トークンを通さない値 11 件、packages/ui の外の素の部品 5 件、data-testid 3 件、使っていない CSS クラス 8 件（どれも 0 件にする）",
   ]);
 });
 
@@ -123,17 +140,18 @@ export const App = ({ size }: { size: number }) => (
   <main class="pw-app" style={{ color: "var(--pw-ink)", blockSize: size }}>
     <a href="#top" role="status">x</a>
     <Button />
-    <svg fill="none" stroke="var(--pw-ink)" style="color:var(--pw-ink);margin:0" />
+    <svg fill="none" stroke="var(--pw-ink)" style="color:var( --pw-ink );margin:0" />
   </main>
 );
 document.getElementById("root");
+document.body.classList.toggle("pw-toggled");
 `,
     "apps/desktop/src/renderer/index.html": `<body class="pw-body"><div id="root"></div></body>`,
     // client:dev が作る生成物。トークンの値を持つので数えない。
     "apps/desktop/src/renderer/generated/tokens.css": `:root { --pw-ink: #000; }\n`,
     "apps/desktop/src/renderer/app.css": `@import "@pelway/ui/components.css";
 /* color: #fff; */
-.pw-body { clip-path: polygon(50% 0%, 100% 100%, 0% 100%); }
+.pw-body, .pw-toggled { clip-path: polygon(50% 0%, 100% 100%, 0% 100%); }
 .pw-app { margin: 0; color: var(--pw-ink); }
 `,
     "packages/ui/src/Button.tsx": `export const Button = ({ variant = "primary", off = false }) => {
@@ -161,8 +179,8 @@ test.each([
   ],
   [
     "配置の性質に書いた長さ",
-    ".pw-a { clip-path: inset(12px); inset-block-end: 100%; clip-path: inset(-1px) }",
-    ["clip-path: inset(12px)", "clip-path: inset(-1px)"],
+    ".pw-a { clip-path: inset(12px); inset-block-end: 100%; clip-path: inset(-1PX) }",
+    ["clip-path: inset(12px)", "clip-path: inset(-1PX)"],
   ],
   ["自前の CSS 変数", ".pw-a { --size: 12px }", ["--size: 12px"]],
 ])("CSS の宣言を区切る: %s", (_label, css, expected) => {

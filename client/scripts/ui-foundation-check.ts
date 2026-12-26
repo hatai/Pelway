@@ -26,7 +26,7 @@ const COLOR_LITERAL =
   /(?<![\w&-])#(?:[\da-f]{3,4}|[\da-f]{6}|[\da-f]{8})(?![\w-])|\b(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch|color|color-mix)\(/i;
 const COLOR_PROPERTY = /^(?:(?:[a-z-]+-)?color|background|fill|stroke): /;
 const LENGTH_LITERAL =
-  /(?<![\w.#]|\w-)(?:\d*\.)?\d+(?:px|r?em|r?lh|ch|ex|cm|mm|in|pc|pt|cq(?:w|h|i|b|min|max)|[sld]?v(?:h|w|b|i|min|max))(?![\w-])/;
+  /(?<![\w.#]|\w-)(?:\d*\.)?\d+(?:px|r?em|r?lh|ch|ex|cm|mm|in|pc|pt|cq(?:w|h|i|b|min|max)|[sld]?v(?:h|w|b|i|min|max))(?![\w-])/i;
 
 // 配置だけの宣言（長さを書いたら違反）と、画面に対する大きさと、トークンから引く宣言。どれにも当たらない宣言は、知らない性質も含めて違反にする。
 const STRUCTURAL =
@@ -50,7 +50,7 @@ function declarationKind(declaration: Declaration, tokens: ReadonlySet<string>):
     .replace(/\s*,\s*/g, ", ")
     .replace(/\s+/g, " ");
   if (selector === ".pw-toasts" && TOAST_PLACEMENT.has(text)) return undefined;
-  const themed = text.replace(/var\((--pw-[a-z0-9-]+)\)/g, (use, name) => (tokens.has(name) ? "TOKEN" : use));
+  const themed = text.replace(/var\(\s*(--pw-[a-z0-9-]+)\s*\)/g, (use, name) => (tokens.has(name) ? "TOKEN" : use));
   const hasColor = COLOR_LITERAL.test(text);
   const isPlacement = (STRUCTURAL.test(text) && !LENGTH_LITERAL.test(text)) || RELATIVE_SIZE.test(text);
   if (!hasColor && (isPlacement || THEMED.test(themed))) return undefined;
@@ -177,14 +177,17 @@ function presentationKind(name: string, text: string, tokens: ReadonlySet<string
 function scanSource(root: ast.AstNode, isUi: boolean, tokens: ReadonlySet<string>): Found[] {
   const found: Found[] = [];
   const resolve = resolver(bindingsOf(root));
-  // 属性から先に見た値。同じ値を 2 回数えない。
+  // 属性から先に見た値。後の文字列だけの検査では見ない。
   const checked = new Set<ast.AstNode>();
   const add = (node: ast.AstNode, kind: Kind, text: string): void => {
-    found.push({ offset: node.start ?? 0, kind, text });
+    const offset = node.start ?? 0;
+    // 同じ変数を同じ性質に 2 回使っても、書いた所は 1 つなので 1 件と数える。
+    if (!found.some((entry) => entry.offset === offset && entry.kind === kind && entry.text === text)) {
+      found.push({ offset, kind, text });
+    }
   };
   const checkLeaves = (value: unknown, check: (node: ast.AstNode, text: string) => void): void => {
     for (const { node, text } of staticLeaves(value, resolve)) {
-      if (checked.has(node)) continue;
       ast.walkAst(node, (child) => checked.add(child));
       check(node, text);
     }
@@ -280,11 +283,17 @@ const scanHtml = (sourceText: string, tokens: ReadonlySet<string>): Found[] =>
  */
 function classPatterns(root: ast.AstNode): RegExp[] {
   const bindingOf = bindingsOf(root);
+  const resolve = resolver(bindingOf);
   const texts: string[] = [];
   const seen = new Set<ast.AstNode>();
   const collect = (value: unknown): void => {
     if (!ast.isAstNode(value) || seen.has(value)) return;
     seen.add(value);
+    // 比べる相手の文字列は、付けるクラスではない。
+    if (value.type === "BinaryExpression" && value["operator"] !== "+") return;
+    // `classes.primary` のように選ぶ値が決まるときは、その値だけをたどる。
+    const chosen = value.type === "MemberExpression" ? resolve(value) : undefined;
+    if (chosen !== undefined) return collect(chosen);
     if (value.type === "Identifier") collect(bindingOf(value));
     if (value.type === "Property") texts.push(ast.staticKeyText(value["key"], value["computed"]) ?? "");
     if (value.type === "Literal" && typeof value["value"] === "string") texts.push(value["value"]);
@@ -304,7 +313,10 @@ function classPatterns(root: ast.AstNode): RegExp[] {
     const callee = node.type === "CallExpression" && ast.isAstNode(node["callee"]) ? node["callee"] : undefined;
     const target = callee !== undefined && ast.isAstNode(callee["object"]) ? callee["object"] : undefined;
     if (ast.staticKeyText(target?.["property"], target?.["computed"]) === "classList") {
-      for (const argument of ast.nodeChildren(node["arguments"])) collect(argument);
+      const method = ast.staticKeyText(callee?.["property"], callee?.["computed"]);
+      const args = ast.nodeChildren(node["arguments"]);
+      const added = method === "add" ? args : method === "toggle" ? args.slice(0, 1) : [];
+      for (const argument of method === "replace" ? args.slice(1) : added) collect(argument);
     }
   });
   return patternsOf(texts);
