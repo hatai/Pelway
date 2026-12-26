@@ -33,6 +33,22 @@
       "depNameTemplate": "jdx/mise",
       "extractVersionTemplate": "^v(?<version>\\d+\\.\\d+\\.\\d+)$",
       "versioningTemplate": "semver"
+    },
+    {
+      "customType": "regex",
+      "description": "hk.pkl の package:// URL と min_hk_version を mise.toml の hk と同じ版に追従させる",
+      "managerFilePatterns": [
+        "/^hk\\.pkl$/"
+      ],
+      "matchStrings": [
+        "package://github\\.com/jdx/hk/releases/download/v(?<currentValue>\\d+\\.\\d+\\.\\d+)/hk@\\d+\\.\\d+\\.\\d+#",
+        "min_hk_version = \"(?<currentValue>\\d+\\.\\d+\\.\\d+)\""
+      ],
+      "datasourceTemplate": "github-releases",
+      "depNameTemplate": "hk",
+      "packageNameTemplate": "jdx/hk",
+      "extractVersionTemplate": "^v(?<version>\\d+\\.\\d+\\.\\d+)$",
+      "versioningTemplate": "semver"
     }
   ],
   "packageRules": [
@@ -78,6 +94,13 @@
         "jdx/mise"
       ],
       "groupName": "jdx/mise"
+    },
+    {
+      "description": "mise.toml・mise.lock の hk と hk.pkl の版を必ず 1 つの PR で同時更新する",
+      "matchDepNames": [
+        "hk"
+      ],
+      "groupName": "hk"
     }
   ]
 }

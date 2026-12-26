@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # hk.pkl のピン（amends / import の package:// URL と min_hk_version）が mise.toml の hk の版に
-# 揃っていることの検査。mise.toml の hk は Renovate が更新するが、hk.pkl の 3 行はどの
-# 自動更新の対象でもないため（renovate.json に規則が無い）、更新漏れが黙って広がる。
+# 揃っていることの検査。Renovate は両方を同時に更新する（renovate.json）が、手作業や
+# mise-bump では hk.pkl の更新が漏れることがあり、放っておくと黙って広がる。
 # 両方は同じ版を指す（hk.pkl 冒頭の注記）。
 set -uo pipefail
 
