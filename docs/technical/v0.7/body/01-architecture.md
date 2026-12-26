@@ -19,6 +19,7 @@ flowchart LR
    RUN[runner: リース / 手順再開]
    LOCAL[LLM gateway: スタブ / ローカル推論]
    GW[連携gateway: 権限 / 秘密 / 通信policy]
+   PGW[push-gateway: 配送先解決 / APNs・FCM]
    CTRL[隔離されたsandbox起動controller]
    SB[タスクsandbox: 秘密なし / 外部出口なし]
    AD[信頼側Adapter: 型付き要求 / secretなし]
@@ -30,6 +31,10 @@ flowchart LR
  subgraph EXT[利用者が明示選択する外部サービス：国外処理・保存あり得る]
   AG[Claude Code / Cursor等]
   TOOL[Datadog / Google Workspace等]
+  PUSH[APNs / FCM]
+ end
+ subgraph MOBILE[利用者のモバイル端末：接続条件は別審査]
+  MOB[モバイルアプリ: 将来]
  end
  GUI --> WEB
  WEB --> CORE
@@ -52,9 +57,15 @@ flowchart LR
  AG -.->|進捗 / 差分 / 失敗：未信頼データ| GW
  TOOL -.->|文書 / アラート：未信頼データ| GW
  GW -->|帰属/署名検証してinboxへ保存| API
+ RUN -->|配送要求: 配送 capability・request ID・期限| PGW
+ PGW -->|authority store| DB
+ PGW -.->|端末トークン宛の固定の起動通知だけ| PUSH
+ PUSH -.->|端末への配送| MOB
+ MOB -->|installation の登録/回転/失効| PGW
+ MOB -->|認証済みAPIで確認| API
 ```
 
-実線の本体データは国内ローカル保存・処理の設計。破線は利用者選択の例外経路で、本体の「国外送信なし」に含めて保証しない。外部から取り込んだ成果物のPelway保存コピーは国内に置く。提供元に残るコピー・ログ・セッションは外部サービスの責任分界。local bridgeは利用者端末で動く案で、管理host内に固定しない。ただし国外端末への接続許可を得た意味ではなく、所在/認証/端末管理を別に確認する。
+実線の本体データは国内ローカル保存・処理の設計。破線は利用者選択の例外経路で、本体の「国外送信なし」に含めて保証しない。モバイル push を有効にする構成でも、APNs／FCM へ送るのは固定の起動通知、端末トークン、配送制御の値だけとし、業務内容と配送 capability は送らない。外部から取り込んだ成果物のPelway保存コピーは国内に置く。提供元に残るコピー・ログ・セッションは外部サービスの責任分界。local bridgeは利用者端末で動く案で、管理host内に固定しない。ただし国外端末への接続許可を得た意味ではなく、所在/認証/端末管理を別に確認する。モバイルアプリと本体 API・push-gateway の間の線も接続の可否を決めたものではなく、管理外の端末をどう扱うかは未決のままとする。
 
 <a id="ch01-s03"></a>
 ## ホストとコンテナ
@@ -67,6 +78,8 @@ flowchart LR
 | sandbox controller | 信頼するホスト/コンテナランタイム側の限定API | 任意のruntime socketをBotやsandboxへ公開しない。権限と受け付ける要求は[03](03-ai-bot-runtime.md#ch03-sandbox-controller) |
 | DB、ファイル、推論 | Linux側。GPU推論がホストAPIを要する場合は国内ホストの別プロセス | CPU別イメージとdriverを検証。macOSのGPUをLinuxコンテナから当然使えるとはしない |
 | サンドボックス | 同一ランタイムの独立したコンテナ | 入れ子コンテナを既定にしない。ホストホームやruntime socketをマウントしない |
+
+モバイル push を有効にする構成では、server・runner・連携 gateway とは別の push-gateway を Linux コンテナとして加える。push-gateway は配送先の解決、APNs／FCM への接続、再送分類、失効トークンの処理を担う。配送 payload には業務内容を入れず、APNs／FCM の資格情報や暗号化鍵は Pelway サービス運用側のボールトを正本とし、それぞれを使う 1 つのサービスプロセスにだけ注入する。境界の正本は [ADR 0022](../../../adr/0022-push-gateway-component.md)。
 
 WindowsのWSL 2とmacOSのApple containerはLinux実行基盤。Windows/macOS GUIの製品試験や署名を代替しない。GUIからの入口はloopback限定。localhostでもOrigin検査、CSRF対策、認証を省略しない。
 
