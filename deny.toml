@@ -26,11 +26,10 @@ unsound = "none"
 unused-ignored-advisory = "allow"
 # 例外の台帳。1 件ごとに理由と解消用のフォロー Issue の番号を必ず添える。
 ignore = [
-    # rsa の Marvin Attack（タイミング側チャネルでの鍵復元）。依存ツリーの rsa 0.9.10
-    # （openidconnect 4.1.0 経由）と 0.10.0-rc.19（crypto-glue 0.2.2 経由）が対象。
-    # 修正の rsa >= 0.10.0 正式版は、crypto-glue 0.2.2 が同版で削除された feature sha2 を
-    # 要求するため適用不可。上流の対応待ち。
-    { id = "RUSTSEC-2023-0071", reason = "rsa >= 0.10.0 への更新が crypto-glue / webauthn-rs / openidconnect の対応待ち。解消は #228" },
+    # rsa の Marvin Attack（秘密鍵を使う処理の時間差からの鍵復元）。対象は openidconnect が
+    # 必須の依存として要求する rsa 0.9 系。修正は rsa 0.10 以上で、openidconnect の対応版が
+    # 出るまで上げられない。
+    { id = "RUSTSEC-2023-0071", reason = "rsa 0.10 以上への更新が openidconnect の対応待ち。解消は #228" },
     # 以下は unmaintained（脆弱性ではない）。いずれも slint 1.18.1 の間接依存で、
     # unmaintained = "none" のため検査には現れない。slint の更新で解消するまでの台帳。
     { id = "RUSTSEC-2026-0441", reason = "pin-utils 0.1.1（slint の spin_on 経由）。解消は #229" },
