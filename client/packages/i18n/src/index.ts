@@ -1,5 +1,5 @@
-// 画面の文言（ja・en）を置く（ADR 0014）。Slint 版の文言の移設は #754。
-// 通信の結線（Issue 333）で使う固定文言は text で引ける。ja と en でキーを揃える（index.test.ts が確かめる）。
+// 画面の文言（ja・en）を置く（ADR 0014）。
+// 通信の結線（Issue 333）で使う固定文言は text で引ける。ja と en のキーの一致は scripts/i18n-check.ts が確かめる。
 import { messages } from "./messages";
 
 export { messages } from "./messages";
@@ -9,7 +9,7 @@ export type Locale = (typeof locales)[number];
 export type MessageKey = keyof (typeof messages)["ja"];
 export type MessageValues = Readonly<Record<string, string | number>>;
 
-const PLACEHOLDER = /\{\s*\$([A-Za-z][A-Za-z0-9_-]*)\s*\}/g;
+export const PLACEHOLDER = /\{\s*\$([A-Za-z][A-Za-z0-9_-]*)\s*\}/g;
 
 export function initialLocale(languageTag: string): Locale {
   const primary = languageTag.split(/[-_]/)[0]?.toLowerCase() ?? "";
