@@ -309,6 +309,10 @@
   },
   {
     "from": "body/03-ai-bot-runtime.md",
+    "to": "08-decisions-open.md#u11"
+  },
+  {
+    "from": "body/03-ai-bot-runtime.md",
     "to": "04-data-api-realtime.md#ch04-s04"
   },
   {

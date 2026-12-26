@@ -24,6 +24,7 @@
 | dispatch_attempts | attempt ID、operation、approval_version_id、予約、attempt_started_at、検査時epoch/version/fence/hashとBotの所属の世代、拒否/結果、開始資格を得たgateway実行ID。unique(workspace,approval_version_id)、同一operationの未解決試行は最大1。同じattempt_startedから資格を再発行しない |
 | provider_operation_keys | unique(provider,provider_account_ref,API冪等名前空間,key)、logical operationへの不変対応、保証範囲/期限。再承認や別attemptは同じ行を参照 |
 | integrations / grants | provider、owner/admin、有効化版、scope、送信data分類、送信先、国外可能性、社内有効化説明版と通信当事者の根拠refを分離、credential ref、失効epoch |
+| webhooks | 起動するBot（一つだけ）、integration、受信の状態、秘密のcredential ref。秘密はWebhookごとに別で、ほかのWebhookやBotと共有しない |
 | inbox / outbox / sync_events | unique(workspace,integration,external_account,source_event_id)、payload hash、stream_pos、subject version、未処理/処理済み。取込と業務適用を分離 |
 | audit_events | actor、subject、操作、結果、snapshot hash、policy版、日時、prev_hash。秘密・prompt全文を既定で含めない |
 
@@ -49,7 +50,7 @@
 | POST /v1/integrations/{id}/enable | scope、送信先・データ分類、国外可能性の説明版と明示同意、対象scopeのintegration.enable権限（委譲された利用者または管理者） |
 | POST /v1/integrations/{id}/revoke | epoch増加、broker拒否、未dispatchを停止、外部停止確認を追跡 |
 | POST /v1/integrations/{id}/events | 将来の受信口。署名・再送検証とinbox永続化のみでACK。初期ローカルは公開しない |
-| GET /v1/bots/{id}/removal-preview | 止まるものの種類ごとの件数と、現在の所属の世代。一つでも数えられなければ失敗を返す |
+| GET /v1/bots/{id}/removal-preview | オーナーだけ。数える前に役割を確かめ、ほかの人は拒否する。止まるものの種類ごとの件数と、現在の所属の世代。一つでも数えられなければ失敗を返す |
 | POST /v1/bots/{id}/remove | expected_generation。オーナーだけ。状態と世代の更新をcommitし、止めた件数を返す。提供元の失効の結果は後から同期で届く |
 | POST /v1/bots/{id}/restore | expected_generation。オーナーだけ、戻せる期限内だけ。接続、承認、ルーティンの再開は含まない |
 | GET /v1/sync?since= | 権限付き差分またはresync_requiredとsnapshot watermark |

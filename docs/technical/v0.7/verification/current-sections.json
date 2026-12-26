@@ -37,47 +37,47 @@
     },
     {
       "heading": "## 業務状態と外部実行の対応（追加提案・要確認）",
-      "line": 95,
+      "line": 96,
       "anchor": "ch11-s07"
     },
     {
       "heading": "## 表示契約",
-      "line": 113,
+      "line": 114,
       "anchor": "ch11-s08"
     },
     {
       "heading": "## 外部agentの権限を過信しない",
-      "line": 127,
+      "line": 128,
       "anchor": "ch11-s09"
     },
     {
       "heading": "## 三つの往復例",
-      "line": 134,
+      "line": 135,
       "anchor": "ch11-s10"
     },
     {
       "heading": "## 今と後の範囲",
-      "line": 141,
+      "line": 142,
       "anchor": "ch11-s11"
     },
     {
       "heading": "## 入力一式・実行区画・資格情報の制約",
-      "line": 150,
+      "line": 151,
       "anchor": "ch11-s12"
     },
     {
       "heading": "## 取消後の限定確認",
-      "line": 161,
+      "line": 162,
       "anchor": "ch11-s13"
     },
     {
       "heading": "### 実送出の有効化と設定上の同意の区別",
-      "line": 169,
+      "line": 170,
       "anchor": "ch11-s14"
     },
     {
       "heading": "## 連携設定・個別承認・法的根拠の三層",
-      "line": 174,
+      "line": 175,
       "anchor": "ch11-s15"
     }
   ],
@@ -470,52 +470,52 @@
     },
     {
       "heading": "## API",
-      "line": 33,
+      "line": 34,
       "anchor": "ch04-s03"
     },
     {
       "heading": "## テナントの解決",
-      "line": 60,
+      "line": 61,
       "anchor": "ch04-tenant-resolution"
     },
     {
       "heading": "## 順序と再接続",
-      "line": 138,
+      "line": 139,
       "anchor": "ch04-s04"
     },
     {
       "heading": "## キャッシュと削除",
-      "line": 151,
+      "line": 152,
       "anchor": "ch04-s05"
     },
     {
       "heading": "## 配置/データ所在の最小境界",
-      "line": 156,
+      "line": 157,
       "anchor": "ch04-s06"
     },
     {
       "heading": "## 同時更新と成果物の耐久化",
-      "line": 165,
+      "line": 166,
       "anchor": "ch04-s07"
     },
     {
       "heading": "## 外部イベントの帰属",
-      "line": 174,
+      "line": 175,
       "anchor": "ch04-s08"
     },
     {
       "heading": "## 操作種類の正規値",
-      "line": 181,
+      "line": 182,
       "anchor": "ch04-s09"
     },
     {
       "heading": "## 外部I/Oの開始受理と復旧",
-      "line": 186,
+      "line": 187,
       "anchor": "ch04-s10"
     },
     {
       "heading": "## 目的別根拠・派生物・容量予約のデータ契約",
-      "line": 195,
+      "line": 196,
       "anchor": "ch04-s11"
     }
   ],
@@ -691,42 +691,42 @@
     },
     {
       "heading": "### 外せる人",
-      "line": 331,
+      "line": 332,
       "anchor": "ch03-bot-removal-actor"
     },
     {
       "heading": "### クライアント",
-      "line": 338,
+      "line": 339,
       "anchor": "ch03-bot-removal-client"
     },
     {
       "heading": "### 受け入れ試験の案",
-      "line": 348,
+      "line": 349,
       "anchor": "ch03-bot-removal-tests"
     },
     {
       "heading": "## 「作業を見る」の境界",
-      "line": 362,
+      "line": 363,
       "anchor": "ch03-s09"
     },
     {
       "heading": "## 理由/境界の共通翻訳キー案",
-      "line": 367,
+      "line": 368,
       "anchor": "ch03-s10"
     },
     {
       "heading": "## 論理操作・固定承認・試行の関係",
-      "line": 398,
+      "line": 399,
       "anchor": "ch03-s11"
     },
     {
       "heading": "### 承認版・提供元キーと復旧の追加条件",
-      "line": 409,
+      "line": 410,
       "anchor": "ch03-s12"
     },
     {
       "heading": "## 通信目的と根拠・開始資格・結果不明の追加契約",
-      "line": 420,
+      "line": 421,
       "anchor": "ch03-s13"
     }
   ],
