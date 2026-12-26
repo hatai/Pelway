@@ -8,7 +8,8 @@ import { basename, dirname, join, relative, sep } from "node:path";
 type BoolKey =
   | "hk_check" | "hk_validate" | "toolchain_check" | "fnox_check" | "pitchfork_check"
   | "deny_check" | "actions_lock_check" | "arbitre_check" | "shellcheck"
-  | "client_verify" | "contract_typegen_check" | "rust_fmt" | "rust_all" | "script_tests_all";
+  | "client_verify" | "contract_typegen_check" | "rust_fmt" | "rust_all" | "script_tests_all"
+  | "doc_links_check" | "media_dirs_check";
 type Plan = Record<BoolKey, boolean> & {
   mode: "full" | "targeted"; base: string; changed: string[]; full_reasons: string[];
   rust_crates: string[]; rust_doc_crates: string[]; script_tests: string[];
@@ -20,6 +21,7 @@ const EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
 const CHECK_KEYS: BoolKey[] = [
   "hk_check", "hk_validate", "toolchain_check", "fnox_check", "pitchfork_check", "deny_check", "actions_lock_check",
   "arbitre_check", "shellcheck", "client_verify", "contract_typegen_check", "rust_fmt", "rust_all", "script_tests_all",
+  "doc_links_check", "media_dirs_check",
 ];
 const ALWAYS_FULL = new Set([
   "mise.toml", "mise.lock", "mise.security.toml", "mise.security.lock", "scripts/verify-plan.ts",
@@ -196,7 +198,8 @@ function buildPlan(root: string, baseArg: string | null, staged: boolean, forceA
     if (!(changed = c).length) return newPlan("targeted", baseRef);
   }
   const plan = newPlan("targeted", baseRef, changed), fullReasons: string[] = [], cratePaths: string[] = [], affected = new Set<string>();
-  plan.hk_check = true;
+  // どのファイルの移動や削除でもリンクは切れ、画像はどこにでも置けるので、差分の場所によらず確かめる。
+  plan.hk_check = plan.doc_links_check = plan.media_dirs_check = true;
   for (const p of changed) {
     if (ALWAYS_FULL.has(p)) fullReasons.push(`共通設定・検証本体が変更された: ${p}`);
     else if (p === "Cargo.toml" || p === "Cargo.lock" || p.startsWith(".cargo/") || p.startsWith(".config/")) plan.rust_all = plan.rust_fmt = plan.deny_check = plan.contract_typegen_check = true;
@@ -247,7 +250,7 @@ function formatDryRun(plan: Plan): string {
   if (plan.rust_all) checks.push("clippy(all)", "test(all)");
   else if (plan.rust_crates.length) checks.push(`clippy(${plan.rust_crates.join(",")})`, `nextest(${plan.rust_crates.join(",")})`);
   if (plan.contract_typegen_check) checks.push("contract:typegen-check");
-  for (const k of ["hk_check", "hk_validate", "toolchain_check", "fnox_check", "pitchfork_check", "deny_check", "actions_lock_check", "arbitre_check", "shellcheck", "client_verify"] as BoolKey[]) if (plan[k]) checks.push(k.replaceAll("_", "-"));
+  for (const k of ["hk_check", "hk_validate", "toolchain_check", "fnox_check", "pitchfork_check", "deny_check", "actions_lock_check", "arbitre_check", "shellcheck", "doc_links_check", "media_dirs_check", "client_verify"] as BoolKey[]) if (plan[k]) checks.push(k.replaceAll("_", "-"));
   if (plan.script_tests_all) checks.push("script-test(all)");
   else if (plan.script_tests.length) checks.push(`script-test(${plan.script_tests.length})`);
   lines.push(`checks: ${checks.length ? checks.join(", ") : "none"}`);
@@ -288,7 +291,7 @@ function buildTargetedLanes(scriptDir: string, plan: Plan, scriptTestJobs: strin
     if (plan.rust_doc_crates.length) rust.push(["doctest", [...cargo, "test", "--doc", ...plan.rust_doc_crates.flatMap((c) => ["-p", c]), "--locked"]]);
   } else if (plan.contract_typegen_check) rust.push(["contract:typegen-check", ["mise", "run", "contract:typegen-check"]]);
   if (rust.length) lanes.rust = rust;
-  for (const k of ["hk_check", "hk_validate", "toolchain_check", "fnox_check", "pitchfork_check", "deny_check", "actions_lock_check", "shellcheck"] as BoolKey[]) {
+  for (const k of ["hk_check", "hk_validate", "toolchain_check", "fnox_check", "pitchfork_check", "deny_check", "actions_lock_check", "shellcheck", "doc_links_check", "media_dirs_check"] as BoolKey[]) {
     if (plan[k]) { const t = k.replaceAll("_", "-"); stat.push([t, ["mise", "run", t]]); }
   }
   if (plan.arbitre_check) stat.push(["arbitre", Bun.which("arbitre") ? ["arbitre"] : ["mise", "exec", "--", "arbitre"]]);

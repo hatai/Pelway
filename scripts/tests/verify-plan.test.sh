@@ -35,6 +35,9 @@ p_ensure="scripts/conductor-watch""-ensure.sh"
 p_watch="scripts/conductor""-watch.sh"
 check_js docs_only "$(plan_files --file "$p_doc")" \
   'd.mode==="targeted" && d.hk_check && !d.rust_fmt && !d.rust_all && d.rust_crates.length===0 && !d.client_verify && d.script_tests.length===0'
+for p in "$p_doc" "$p_auth" "$p_ipc"; do
+  check_js "doc_assets_always_$p" "$(plan_files --file "$p")" 'd.doc_links_check && d.media_dirs_check'
+done
 check_js http_auth "$(plan_files --file "$p_auth")" \
   'd.mode==="targeted" && d.rust_fmt && JSON.stringify(d.rust_crates)==="[\"pelway-client-ui\",\"pelway-http\"]" && !d.client_verify && !d.contract_typegen_check && d.script_tests.length===0'
 check_js http_lib_codeql "$(plan_files --file "$p_hlib")" \
@@ -186,6 +189,10 @@ run = "true"
 run = "true"
 [tasks.hk-check]
 run = "touch .hk-ran"
+[tasks.doc-links-check]
+run = "true"
+[tasks.media-dirs-check]
+run = "true"
 EOS
 sed -n '/^\[tasks\.verify\]/,/^\[tasks\.verify-lint\]/p' "$REPO/mise.toml" | sed '$d' >>"$TGT/mise.toml"
 git -C "$TGT" init -q -b main
