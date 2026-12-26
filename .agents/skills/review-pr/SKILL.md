@@ -7,7 +7,7 @@ description: "Internal role instructions. Do not invoke automatically. Use only 
 
 このスキルは役割別スキルである。プロンプトで名前を指されたときだけ使う。名前を指されたら `.agents/skills/review-pr/SKILL.md` を読んで適用する。Skill ツールで起動できない、または一覧に見えないランタイムでも、このファイルを読んで適用することが呼び出しの契約である。委託レビューでは、この入口の案内より取得元の固定を優先し、従う手順は GitHub API で解決した main の承認済みの版に限る。
 
-レビュー担当が PR 1 本をレビューし、指摘を 3 つに分けて PR のコメント 1 件に残す手順。普段のエージェントと、その環境でログインしている普通の `gh` で行う。レビューは 1 PR で 2 回までで、GitHub の Approve と Request changes は使わない。
+レビュー担当が PR 1 本をレビューし、指摘を 3 つに分けて PR のコメント 1 件に残す手順。普段のエージェントと、その環境でログインしている普通の `gh` で行う。レビューは 1 PR で 2 回までで、GitHub の Request changes は使わない。
 
 指摘の分類の基準（手順 3）と回数（「レビューの回数と担当の数」）の、手順としての正本はこのファイルである。決まりそのものは `AGENTS.md`「Hard rules」の「Agent workflow」にあり、食い違ったら `AGENTS.md` に従う。
 
