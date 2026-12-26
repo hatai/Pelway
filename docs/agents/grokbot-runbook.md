@@ -429,6 +429,7 @@ Assigned: role=implement agent=devin model=<モデル名> effort=high"
 | `stalled` | 7 の「停滞」 | 7 の「停滞」 |
 | `bad-title`（`scripts/conductor-watch.sh`） | タイトルを skill `command-team` の「スレッド名」の形式に直す（`t3_thread_update` の rename） | 同じ |
 | `shared-worktree`（`scripts/conductor-watch.sh`。行は `THREAD shared-worktree path=<パス> threads=<threadId>,…`） | 人間が立てたスレッド（`createdBy` が `agent` でないもの）を含むときは、どれも止めずに人間に知らせる。チームのスレッドだけのときは、後から立ったスレッドをすべて止め（`t3_thread_interrupt`。本数によらず、最も早く立った 1 本だけを残す）、人間に知らせる | 同じ |
+| `approval-hidden`（`scripts/conductor-watch.sh`。行は `THREAD approval-hidden <threadId> <題名> count=<N> since=<見張りが気づいた時刻>`） | 許可の問い合わせで止まっているのに、`t3_pending_request` の一覧には出ていない（一覧に出るのは質問だけ）。受けた担当は、まず許可の種類（`external_directory` など。コマンド本文やパスは写さない）を巡回の記録に書き、スレッドの `link` を付けて hatai に伝える。許可は代わりに通さない | 同じ |
 
 実装担当のレビュー委託の子スレッドは `t3 thread list` に現れない（委託の結果は実装スレッドが処理する）。この表の「レビュースレッド」は、指揮役が立てたトップレベルのレビュースレッドのこと。
 

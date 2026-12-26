@@ -169,6 +169,7 @@ cur = {"threads": {}, "prs": {}, "since": {} if prev is None else prev.get("sinc
        "stall_notified": {} if prev is None else prev.get("stall_notified", {}),
        "decision_warned": {} if prev is None else prev.get("decision_warned", {}),
        "shared_notified": {} if prev is None else prev.get("shared_notified", {}),
+       "approval_hidden": {} if prev is None else prev.get("approval_hidden", {}),
        "heartbeat_at": 0 if prev is None else prev.get("heartbeat_at", 0),
        "thread_list": None if prev is None else prev.get("thread_list"),
        "pending_sends": None if prev is None else prev.get("pending_sends"),
@@ -648,20 +649,37 @@ if issues is not None:
 # 残りのスレッドが同じパスにいると確かめられたときだけ記録を保つ（失敗の巡回で再通知しない）。
 # 残りのどれかが一覧から消えた・別のパスに移ったと確かめられたら、共有の解消として記録を消す。
 # 一覧の取得に失敗した巡回は記録を保ち、正常に空の一覧は共有の解消として記録を消す。
+# 一覧に出ない許可待ち（Issue #681）: 同じ show の応答で、待ちの数（pendingRequestCount）が 1 以上なのに
+# 質問の一覧（pendingQuestionRequestIds。T3 は質問が無いとき項目ごと省く）が空の、動いているスレッドを
+# THREAD approval-hidden の行で知らせる。t3_pending_request の一覧に出るのは質問だけで、許可の問い合わせは
+# 出ないため。通知済みの記録は、数が 0 と読めたときと、スレッドが調べる対象から外れたときだけ消す
+# （show の失敗や項目の欠落では保つ）。応答のほかの中身（メッセージなど）は出力に含めない。
 if thread_err is None:
     by_path, failed = {}, set()
+    hidden_old = cur["approval_hidden"] if isinstance(cur["approval_hidden"], dict) else {}
+    hidden = {}
     for t in threads:
         if t.get("settled") or t.get("parentThreadId"): continue
         tid = t.get("threadId")
+        if tid in hidden_old: hidden[tid] = hidden_old[tid]
         try:
             r = subprocess.run([sys.argv[7], "thread", "show", tid, "--json"],
                                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, timeout=60)
-            wp = json.loads(r.stdout)["thread"].get("worktreePath") if r.returncode == 0 else None
+            detail = json.loads(r.stdout)["thread"] if r.returncode == 0 else {}
+            wp = detail.get("worktreePath")
             if r.returncode != 0: failed.add(tid)
         except Exception:
-            failed.add(tid); wp = None
+            failed.add(tid); wp = None; detail = {}
         if isinstance(wp, str) and wp:
             by_path.setdefault(wp, []).append(tid)
+        waits = detail.get("pendingRequestCount")
+        if type(waits) is not int: continue  # 項目が無い・読めない（真偽値も数と扱わない）
+        if waits == 0: hidden.pop(tid, None)
+        elif waits > 0 and detail.get("pendingQuestionRequestIds", []) == [] and tid not in hidden \
+                and t.get("status") in ("running", "starting", "preparing"):
+            hidden[tid] = now
+            print(f"THREAD approval-hidden {tid} {' '.join((t.get('title') or '').split())[:40]} count={waits} since={stamp(now)}", flush=True)
+    cur["approval_hidden"] = hidden
     old = {}
     for wp, combs in (cur["shared_notified"] if isinstance(cur["shared_notified"], dict) else {}).items():
         if isinstance(combs, str): combs = {combs: 1}  # 旧形式（パス → 組み合わせ）を読み替える
