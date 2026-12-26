@@ -547,6 +547,8 @@ fn database_is_used_by_one_server_at_a_time() {
 
     first.child.kill().expect("kill");
     let mut next = spawn_command(command(true), Some("127.0.0.1:0"));
+    // 標準エラーの読み手がいなくても終了する。
+    drop(next.child.stderr.take());
 
     let cut: Vec<bool> = rt
         .block_on(

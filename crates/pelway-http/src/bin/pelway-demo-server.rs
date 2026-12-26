@@ -50,7 +50,8 @@ fn now_ms() -> u64 {
 }
 
 fn fail(message: &str) -> ! {
-    eprintln!("pelway-demo-server: error: {message}");
+    // eprintln! は、標準エラーの読み手がいないと panic し、終了まで進まない。
+    let _ = writeln!(std::io::stderr(), "pelway-demo-server: error: {message}");
     std::process::exit(2);
 }
 
