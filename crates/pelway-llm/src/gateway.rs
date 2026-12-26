@@ -1,7 +1,7 @@
 //! [`LlmGateway`] の実装。OpenAI 互換エンドポイントに rig-core でつなぐ。
 //!
 //! rig-core はここ（と [`crate::error`]）に隠れる。HTTP クライアントは Pelway 側で
-//! `reqwest::Client` を作り（`retry::never()`・タイムアウト・プロキシ）、
+//! `reqwest::Client` を作り（再送とリダイレクトの停止・タイムアウト・プロキシ）、
 //! [`rig_reqwest::ReqwestClient`] で包んで `connect()` に渡す。
 //! 認証ヘッダーは [`HttpMiddleware`] の `before_request_headers` で要求ごとに付ける
 //! （トークンを要求ごとに取り出す、ADR 0008）。rig 自身は再試行しない。
@@ -83,10 +83,17 @@ impl OpenAiGateway {
         tokens: Arc<dyn TokenSource>,
         options: &GatewayOptions,
     ) -> Result<Self, LlmError> {
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "再送・リダイレクト・タイムアウトをここで決めるため"
+        )]
         let mut builder = reqwest::Client::builder()
             // reqwest 0.13 は既定で「安全に再試行できる」要求を最大2回再送する
             // （HTTP/2 GOAWAY 等）。結果不明の自動再送を許さないため無効化する。
             .retry(reqwest::retry::never())
+            // 既定はリダイレクトを追い、307・308 では本文もそのまま送り直す。
+            // 設定した接続先とは別の宛先へ本文を送らないため、追わない。
+            .redirect(reqwest::redirect::Policy::none())
             .connect_timeout(options.connect_timeout)
             .timeout(options.timeout);
         if let Some(proxy) = &options.proxy {

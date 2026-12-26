@@ -7,7 +7,7 @@
 //! - 提供元は設定（[`ProviderConfig`]）で1つだけ選ぶ。自動切替・fallback はない
 //!   （ADR 0008「提供元への接続には rig-core を使う」、Pelway 10 の D2/D3）。
 //! - HTTP クライアントは Pelway 側で作って rig に渡す。`reqwest::retry::never()`、
-//!   接続・全体のタイムアウト、プロキシを設定し、再送は一切しない。
+//!   接続・全体のタイムアウト、プロキシを設定し、再送もリダイレクトの追跡もしない。
 //! - トークンは要求ごとに [`TokenSource`] から取り出す（MVP は fnox の
 //!   `PELWAY_LLM_API_KEY`、将来の短時間トークンに差し替えられる形）。
 //!   トークンは [`SecretToken`] に包み、`Debug` 出力に出さない。

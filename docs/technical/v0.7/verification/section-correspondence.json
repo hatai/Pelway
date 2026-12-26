@@ -1447,5 +1447,50 @@
     "target": "body/06-i18n.md#ch06-display-name",
     "disposition": "追加",
     "reason": "Issue #489 に基づく新設。Switch の設計思想のみ参照しコードは移植しない。紛らわしい語の拒否範囲は未決 U08"
+  },
+  {
+    "source": "https://github.com/hatai/Pelway/issues/182",
+    "source_line": 1,
+    "source_heading": "受け入れ条件: 送信先の同一性判定（registrable domain 単位、共有ホストのテナント分離）",
+    "archive": null,
+    "target": "body/03-ai-bot-runtime.md#ch03-outbound-destination",
+    "disposition": "追加",
+    "reason": "Issue #182 に基づく新設。Rakazo と nightly-labs/openbot の考え方だけを参照しコードは移植しない"
+  },
+  {
+    "source": "https://github.com/hatai/Pelway/issues/182",
+    "source_line": 1,
+    "source_heading": "受け入れ条件: taint の定義と格上げ規則、審査へ渡す情報の制限",
+    "archive": null,
+    "target": "body/03-ai-bot-runtime.md#ch03-taint",
+    "disposition": "追加",
+    "reason": "Issue #182 に基づく新設。Rakazo と nightly-labs/openbot の考え方だけを参照しコードは移植しない"
+  },
+  {
+    "source": "https://github.com/hatai/Pelway/issues/182",
+    "source_line": 1,
+    "source_heading": "受け入れ条件: 起点ごとの道具と受け取れる入力、外部起点の run の新規宛先",
+    "archive": null,
+    "target": "body/03-ai-bot-runtime.md#ch03-run-origin",
+    "disposition": "追加",
+    "reason": "Issue #182 に基づく新設。Rakazo と nightly-labs/openbot の考え方だけを参照しコードは移植しない"
+  },
+  {
+    "source": "https://github.com/hatai/Pelway/issues/182",
+    "source_line": 1,
+    "source_heading": "受け入れ条件: Webhook の秘密の扱い",
+    "archive": null,
+    "target": "body/11-integrations.md#ch11-webhook-secret",
+    "disposition": "追加",
+    "reason": "Issue #182 に基づく新設。Rakazo と nightly-labs/openbot の考え方だけを参照しコードは移植しない"
+  },
+  {
+    "source": "https://github.com/hatai/Pelway/issues/207",
+    "source_line": 1,
+    "source_heading": "受け入れ条件: テナント解決の方式、主張との不一致の扱い、RLSとの役割分担",
+    "archive": null,
+    "target": "body/04-data-api-realtime.md#ch04-tenant-resolution",
+    "disposition": "追加",
+    "reason": "Issue #207 に基づく新設。block/buzz の考え方だけを参照しコードは移植しない"
   }
 ]

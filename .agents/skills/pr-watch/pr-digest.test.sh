@@ -56,7 +56,9 @@ case "$all" in
     [ -f "$fix/required.json" ] || { echo "mock: graphql forbidden" >&2; exit 1; }
     emit "$fix/required.json"; exit 0 ;;
   "api graphql"*)
-    printf '{"data":{"viewer":{"login":"pelway-dev[bot]"}}}\n' >"$fix/.viewer.json"
+    # viewer ファイルがあれば、その login で見る。
+    jq -n --arg me "$(cat "$fix/viewer" 2>/dev/null || echo 'pelway-dev[bot]')" \
+      '{data: {viewer: {login: $me}}}' >"$fix/.viewer.json"
     emit "$fix/.viewer.json"; exit 0 ;;
 esac
 
@@ -745,6 +747,33 @@ expect_has external_mixed "external 2 件"
 expect_has external_mixed "3 が返信待ち"
 for i in 0 1; do expect_lacks external_mixed "BODY-$i"; done
 for i in 2 3 4; do expect_has external_mixed "BODY-$i"; done
+
+# ---- 39. own_side_bot: 人のアカウントで見ても、pelway-dev[bot] は実装側の書き手として扱う ----
+
+bot_convo() { # bot_convo <id> <login> <type> <時刻の時> <本文>
+  jq -n --argjson id "$1" --arg login "$2" --arg type "$3" --arg at "2026-01-02T$4:00:00Z" --arg body "$5" --arg url "$external_url" '
+    {id: $id, user: {login: $login, type: $type}, author_association: "NONE", created_at: $at, updated_at: $at,
+     html_url: "\($url)#issuecomment-\($id)", body: $body}'
+}
+fix="$(new_fixture own_side_bot)"
+echo hatai >"$fix/viewer"
+{ check_run "mise run verify" completed success 10; } | jq -s '{check_runs: .}' >"$fix/check-runs.json"
+echo '{"statuses":[]}' >"$fix/status.json"
+{ bot_convo 821 "pelway-dev[bot]" Bot 00 "DEV-NOTE"
+  bot_convo 822 "pelway-review[bot]" Bot 01 "REVIEW-RESULT"; } | jq -s . >"$fix/conversation.json"
+run_digest "$fix"
+expect_rc own_side_bot 11
+expect_has own_side_bot "1 が返信待ち"
+expect_has own_side_bot "REVIEW-RESULT"
+expect_lacks own_side_bot "DEV-NOTE"
+
+# pelway-dev[bot] が permalink を引用して返信すると閉じる。
+bot_convo 823 "pelway-dev[bot]" Bot 02 "対応しました $external_url#issuecomment-822" |
+  jq -s --slurpfile old "$fix/conversation.json" '$old[0] + .' >"$fix/next.json"
+mv "$fix/next.json" "$fix/conversation.json"
+run_digest "$fix"
+expect_rc own_side_bot_reply 0
+expect_has own_side_bot_reply "0 が返信待ち"
 
 # ---- 結果 -------------------------------------------------------------------
 

@@ -123,7 +123,6 @@ impl DataStore {
         let id = chat.workspace.workspace_id.clone();
         self.workspaces.retain(|w| w.workspace_id != id);
         self.channels.retain(|c| c.workspace_id != id);
-        self.messages.retain(|m| m.workspace_id != id);
         // 採番は、読み込んだ ID のうち最も大きい番号の続きから始める。
         self.next_message = chat
             .messages
@@ -132,7 +131,7 @@ impl DataStore {
             .fold(self.next_message, u64::max);
         self.workspaces.push(chat.workspace);
         self.channels.extend(chat.channels);
-        self.messages.extend(chat.messages);
+        self.messages.replace_workspace(&id, chat.messages);
     }
 }
 

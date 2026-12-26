@@ -71,10 +71,16 @@ check protected_path_review_pr .agents/skills/review-pr/SKILL.md \
 
 # 普通の gh で進める手順なので、旧経路の道具・名義・レビュー専用インスタンス・委託の記録を手順書に残さない。
 # pelway-dev[bot] は、前の名義で書かれた記録を読む行だけに残る。
+# pelway-review は、レビュー結果の書き手を表す login（pelway-review[bot]）の形だけを認める（Issue #1539）。
 for f in "$ROOT"/.agents/skills/{review-pr,implement-issue}/{SKILL.md,references/*.md} "$ROOT/$DET"; do
-  for p in 'scripts/agent-gh' 'pelway-review' 'pelway-qa' 'codex_review' 'claude_review' 'devin_review' 'coordinate-review' '[review-request]' 'runtimeMode'; do
+  for p in 'scripts/agent-gh' 'pelway-qa' 'codex_review' 'claude_review' 'devin_review' 'coordinate-review' '[review-request]' 'runtimeMode'; do
     check_absent old_route "${f#"$ROOT"/}" "$p"
   done
+  # grep -q へのパイプは、pipefail のもとで sed が SIGPIPE で落ちると一致を見落とす。
+  rest="$(sed 's/pelway-review\[bot\]//g' "$f")"
+  if [[ "$rest" == *pelway-review* ]]; then
+    failures+=("old_route: ${f#"$ROOT"/} に残っている: pelway-review（書き手の login 以外）")
+  fi
 done
 
 if ((${#failures[@]})); then

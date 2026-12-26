@@ -241,6 +241,10 @@ findings() {
 
   # 会話コメント（issue コメント）にはスレッドが無い。自分がその permalink を引用した
   # 会話コメントを後から投稿するまで未解決とする。返信より後の編集は指摘を開き直す。
+  # pelway-dev[bot] は実装側の名義なので、人のアカウントで見ていても自分の書き込みとして扱う。
+  local own_def='
+    def own:
+      .user.login == $me or (.user.login == "pelway-dev[bot]" and .user.type == "Bot");'
   local convo convo_open noise_n
   convo=$(api --paginate "repos/$repo/issues/$pr/comments?per_page=100" | jq -s 'add // []') \
     || die "会話コメントが読めない"
@@ -251,10 +255,11 @@ findings() {
     $clean_def
     $link_def
     $noise_def
-    [.[] | select(.user.login == \$me)
+    $own_def
+    [.[] | select(own)
          | {id, created_at, body, html_url}] as \$mine
     | [.[]
-       | select(.user.login != \$me)
+       | select(own | not)
        | select(noise | not)
        | . as \$c
        | select(

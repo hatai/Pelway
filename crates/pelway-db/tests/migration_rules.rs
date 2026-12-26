@@ -154,6 +154,271 @@ fn find_destructive_ddl_violations(sql: &str) -> Vec<&'static str> {
     violations
 }
 
+/// ここまでの移行は、ロック待ちの上限と行の書き換えの規則より前に出荷した（#1566）。
+const LAST_EXEMPT_VERSION: u32 = 6;
+
+/// ロック待ちの上限に書ける最大の値（ミリ秒）。理由は MIGRATIONS.md の「ロック待ちの上限」。
+const MAX_LOCK_TIMEOUT_MS: u64 = 5_000;
+
+/// 行の書き換えとロック待ちの検査で使う字句。語は大文字にそろえる。
+#[derive(Clone, Debug, PartialEq)]
+enum Tok {
+    Word(String),
+    /// `'...'` と `$tag$...$tag$` の中身。
+    Text(String),
+    /// `"..."` の中身。予約語にはならない。
+    Quoted(String),
+    Sym(char),
+}
+
+impl Tok {
+    fn is(&self, word: &str) -> bool {
+        matches!(self, Tok::Word(w) if w == word)
+    }
+}
+
+/// `start` から閉じの `quote` までを読み、中身と次の位置を返す。
+fn read_quoted(c: &[char], start: usize, quote: char, backslash: bool) -> (String, usize) {
+    let (mut text, mut i) = (String::new(), start);
+    while i < c.len() {
+        if c[i] == quote && c.get(i + 1) != Some(&quote) {
+            break;
+        }
+        if c[i] == quote || (backslash && c[i] == '\\') {
+            i += 1;
+        }
+        text.extend(c.get(i));
+        i += 1;
+    }
+    (text, i + 1)
+}
+
+/// `$` で始まる位置がドル引用の開始なら、タグの長さ（両端の `$` を含む）を返す。
+fn dollar_tag_len(c: &[char]) -> Option<usize> {
+    let name = c[1..]
+        .iter()
+        .take_while(|x| x.is_alphanumeric() || **x == '_')
+        .count();
+    let starts_with_digit = c.get(1).is_some_and(|x| x.is_ascii_digit());
+    (c.get(name + 1) == Some(&'$') && !starts_with_digit).then_some(name + 2)
+}
+
+fn lex(sql: &str) -> Vec<Tok> {
+    let c: Vec<char> = sql.chars().collect();
+    let (mut out, mut i) = (Vec::new(), 0);
+    while i < c.len() {
+        let next = c.get(i + 1).copied();
+        if c[i].is_whitespace() {
+            i += 1;
+        } else if c[i] == '-' && next == Some('-') {
+            while i < c.len() && c[i] != '\n' {
+                i += 1;
+            }
+        } else if c[i] == '/' && next == Some('*') {
+            // PostgreSQL のブロックコメントは入れ子にできる。
+            let mut depth = 1;
+            i += 2;
+            while i < c.len() && depth > 0 {
+                match (c[i], c.get(i + 1)) {
+                    ('/', Some('*')) => (depth, i) = (depth + 1, i + 2),
+                    ('*', Some('/')) => (depth, i) = (depth - 1, i + 2),
+                    _ => i += 1,
+                }
+            }
+        } else if c[i] == '\'' {
+            // `E'...'` だけがバックスラッシュを特別に扱う。
+            let escapes = i > 0
+                && matches!(c[i - 1], 'e' | 'E')
+                && matches!(out.last(), Some(Tok::Word(w)) if w == "E");
+            let (text, end) = read_quoted(&c, i + 1, '\'', escapes);
+            out.push(Tok::Text(text));
+            i = end;
+        } else if c[i] == '"' {
+            let (name, end) = read_quoted(&c, i + 1, '"', false);
+            out.push(Tok::Quoted(name));
+            i = end;
+        } else if let Some(len) = (c[i] == '$').then(|| dollar_tag_len(&c[i..])).flatten() {
+            let tag = &c[i..i + len];
+            let body = i + len;
+            let end = (body..c.len())
+                .find(|&j| c[j..].starts_with(tag))
+                .unwrap_or(c.len());
+            out.push(Tok::Text(c[body..end].iter().collect()));
+            i = end + len;
+        } else if c[i].is_alphanumeric() || c[i] == '_' {
+            let start = i;
+            while i < c.len() && (c[i].is_alphanumeric() || matches!(c[i], '_' | '$')) {
+                i += 1;
+            }
+            let word: String = c[start..i].iter().collect();
+            out.push(Tok::Word(word.to_ascii_uppercase()));
+        } else {
+            out.push(Tok::Sym(c[i]));
+            i += 1;
+        }
+    }
+    out
+}
+
+struct Stmt {
+    toks: Vec<Tok>,
+    in_do: bool,
+}
+
+/// `;` で文に分ける。適用時に動く `DO` の本体も、中の文に分けて後ろに並べる。
+/// 関数の本体は定義だけで動かないため、中を見ない。
+fn statements(sql: &str) -> Vec<Stmt> {
+    let split = |sql: &str, in_do: bool| -> Vec<Stmt> {
+        lex(sql)
+            .split(|t| *t == Tok::Sym(';'))
+            .filter(|s| !s.is_empty())
+            .map(|s| Stmt {
+                toks: s.to_vec(),
+                in_do,
+            })
+            .collect()
+    };
+    let mut out = Vec::new();
+    for stmt in split(sql, false) {
+        let bodies: Vec<Stmt> = stmt
+            .toks
+            .iter()
+            .filter(|_| stmt.toks[0].is("DO"))
+            .filter_map(|t| match t {
+                Tok::Text(body) => Some(split(body, true)),
+                _ => None,
+            })
+            .flatten()
+            .collect();
+        out.push(stmt);
+        out.extend(bodies);
+    }
+    out
+}
+
+/// `toks` のうち、始まりと同じ括弧の深さにある語だけを、囲む括弧が閉じるまで返す。
+fn same_depth(toks: &[Tok]) -> Vec<&Tok> {
+    let (mut depth, mut out) = (0i32, Vec::new());
+    for t in toks {
+        match t {
+            Tok::Sym('(') => depth += 1,
+            Tok::Sym(')') if depth == 0 => break,
+            Tok::Sym(')') => depth -= 1,
+            _ if depth == 0 => out.push(t),
+            _ => {}
+        }
+    }
+    out
+}
+
+fn find_row_write_violations(sql: &str) -> Vec<&'static str> {
+    let stmts = statements(sql);
+    let do_has_loop = stmts
+        .iter()
+        .any(|s| s.in_do && s.toks.iter().any(|t| t.is("LOOP")));
+    let mut violations = Vec::new();
+    for Stmt { toks, in_do } in &stmts {
+        for (i, tok) in toks.iter().enumerate() {
+            let Tok::Word(word) = tok else { continue };
+            let rest = &toks[i + 1..];
+            let next_is = |w: &str| rest.first().is_some_and(|t| t.is(w));
+            let prev_in = |ws: &[&str]| i > 0 && ws.iter().any(|w| toks[i - 1].is(w));
+            match word.as_str() {
+                // `ON UPDATE SET NULL`・`FOR [NO KEY] UPDATE` は行の書き換えではない。
+                // `DO UPDATE` は次の腕で数える。
+                "UPDATE"
+                    if !prev_in(&["ON", "FOR", "KEY", "DO"])
+                        && rest.iter().any(|t| t.is("SET")) =>
+                {
+                    violations.push("UPDATE ... SET");
+                }
+                "DO" if next_is("UPDATE") => violations.push("ON CONFLICT DO UPDATE"),
+                "DELETE" if next_is("FROM") => violations.push("DELETE FROM"),
+                "MERGE" if next_is("INTO") => violations.push("MERGE"),
+                "INSERT" if next_is("INTO") => {
+                    let level = same_depth(rest);
+                    let query_words = ["SELECT", "TABLE", "UNION", "EXCEPT", "INTERSECT"];
+                    let from_query = level.iter().any(|t| query_words.iter().any(|w| t.is(w)))
+                        || !level.iter().any(|t| t.is("VALUES"));
+                    if from_query {
+                        violations.push("INSERT ... SELECT");
+                    } else if *in_do && do_has_loop {
+                        violations.push("LOOP の中の INSERT");
+                    }
+                }
+                "TABLE"
+                    if prev_in(&["CREATE", "TEMP", "TEMPORARY", "UNLOGGED"])
+                        && same_depth(rest).iter().any(|t| t.is("AS")) =>
+                {
+                    violations.push("CREATE TABLE ... AS");
+                }
+                // `CREATE TABLE ... AS` と同じ働き。DO の中では変数への代入になる。
+                "SELECT" if !in_do && same_depth(rest).iter().any(|t| t.is("INTO")) => {
+                    violations.push("SELECT ... INTO");
+                }
+                _ => {}
+            }
+        }
+    }
+    violations
+}
+
+/// 読めるのは、単位なし（ミリ秒）・`ms`・`s` の整数だけ。ほかの書き方は `None`。
+fn lock_timeout_ms(value: &Tok) -> Option<u64> {
+    let (Tok::Word(v) | Tok::Text(v)) = value else {
+        return None;
+    };
+    let v = v.trim();
+    let digits = v.bytes().take_while(u8::is_ascii_digit).count();
+    let n: u64 = v[..digits].parse().ok()?;
+    match v[digits..].trim() {
+        "" | "ms" => Some(n),
+        "s" => n.checked_mul(1_000),
+        _ => None,
+    }
+}
+
+fn find_lock_timeout_violations(sql: &str) -> Vec<&'static str> {
+    let mut violations = Vec::new();
+    // sqlx はファイルの先頭がこの印のとき、トランザクションを張らずに実行する。
+    if sql.starts_with("-- no-transaction") {
+        violations.push("-- no-transaction では SET LOCAL が効かない");
+    }
+    let stmts = statements(sql);
+    let value = match stmts.first().map(|s| s.toks.as_slice()) {
+        Some([set, local, name, eq, value])
+            if set.is("SET")
+                && local.is("LOCAL")
+                && name.is("LOCK_TIMEOUT")
+                && (*eq == Tok::Sym('=') || eq.is("TO")) =>
+        {
+            value
+        }
+        _ => {
+            violations.push("最初の文が SET LOCAL lock_timeout ではない");
+            return violations;
+        }
+    };
+    if !lock_timeout_ms(value).is_some_and(|ms| (1..=MAX_LOCK_TIMEOUT_MS).contains(&ms)) {
+        violations.push("lock_timeout の値が 1ms から 5s までの整数ではない");
+    }
+    for Stmt { toks, in_do } in &stmts[1..] {
+        let ends_tx = ["COMMIT", "END", "ROLLBACK", "ABORT"]
+            .iter()
+            .any(|w| toks[0].is(w));
+        let resets_all = toks[0].is("RESET") && toks.get(1).is_some_and(|t| t.is("ALL"));
+        // `set_config('lock_timeout', ...)` と `"lock_timeout"` も数える。
+        let names_setting = toks.iter().any(|t| match t {
+            Tok::Word(s) | Tok::Text(s) | Tok::Quoted(s) => s.eq_ignore_ascii_case("lock_timeout"),
+            Tok::Sym(_) => false,
+        });
+        if names_setting || resets_all || (!in_do && ends_tx) {
+            violations.push("途中で lock_timeout の効き目を変えている");
+        }
+    }
+    violations
+}
+
 fn is_numbered_migration_name(name: &str) -> bool {
     let digits = name.bytes().take_while(|b| b.is_ascii_digit()).count();
     digits > 0 && matches!(name.as_bytes().get(digits), Some(b'_' | b'-'))
@@ -288,7 +553,14 @@ fn find_tenant_rls_violations(sql: &str) -> Vec<String> {
 fn migration_rules_document_covers_required_elements() {
     let doc = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/MIGRATIONS.md"))
         .expect("crates/pelway-db/MIGRATIONS.md があること（Issue #223 の受け入れ条件）");
-    for required in ["前リリース互換", "deferred", "改名", "待機中の列"] {
+    for required in [
+        "前リリース互換",
+        "deferred",
+        "改名",
+        "待機中の列",
+        "## ロック待ちの上限",
+        "## 行の書き換え",
+    ] {
         assert!(
             doc.contains(required),
             "MIGRATIONS.md に「{required}」が必要"
@@ -392,6 +664,147 @@ fn destructive_ddl_detector_catches_violations_and_allows_safe_or_promoted_sql()
             vec![want],
             "sql={sql}"
         );
+    }
+}
+
+/// 規則より後の移行だけに検査を当て、`ファイル名: 違反` を集める。
+fn violations_after_exempt(check: fn(&str) -> Vec<&'static str>) -> Vec<String> {
+    sql_files_in("migrations")
+        .into_iter()
+        .filter(|(name, _)| {
+            let version = name.split('_').next().and_then(|v| v.parse::<u32>().ok());
+            version.is_none_or(|v| v > LAST_EXEMPT_VERSION)
+        })
+        .flat_map(|(name, path)| {
+            let sql = std::fs::read_to_string(&path).expect("SQL 読取可");
+            check(&sql).into_iter().map(move |v| format!("{name}: {v}"))
+        })
+        .collect()
+}
+
+#[test]
+fn active_migrations_bound_lock_wait() {
+    let violations = violations_after_exempt(find_lock_timeout_violations);
+    assert!(
+        violations.is_empty(),
+        "ロック待ちの上限の違反: {violations:?}"
+    );
+}
+
+#[test]
+fn active_migrations_do_not_rewrite_rows() {
+    let violations = violations_after_exempt(find_row_write_violations);
+    assert!(violations.is_empty(), "行の書き換え: {violations:?}");
+}
+
+#[test]
+fn lock_timeout_detector_requires_effective_first_statement() {
+    for ok in [
+        include_str!("fixtures/migrations_with_lock_timeout/9001_add_probe.sql"),
+        "-- 説明\n/* SELECT 1; /* 入れ子 */ */\nset local lock_timeout to '5000 ms';\nCREATE TABLE a (id int);",
+        "SET LOCAL lock_timeout = 5000; INSERT INTO notes VALUES ('SET lock_timeout = 0');",
+        "SET LOCAL lock_timeout = '5s'; DO $$ BEGIN PERFORM 1; END $$;",
+    ] {
+        assert_eq!(find_lock_timeout_violations(ok), [""; 0], "sql={ok}");
+    }
+    for bad in [
+        "",
+        "CREATE TABLE a (id int);",
+        "-- SET LOCAL lock_timeout = '5s';\nCREATE TABLE a (id int);",
+        "CREATE TABLE a (id int); SET LOCAL lock_timeout = '5s';",
+        "SET lock_timeout = '5s';",
+        "SET LOCAL statement_timeout = '5s';",
+        "SET LOCAL lock_timeout = 0;",
+        "SET LOCAL lock_timeout = '0s';",
+        "SET LOCAL lock_timeout = '1us';",
+        "SET LOCAL lock_timeout = '6s';",
+        "SET LOCAL lock_timeout = '1min';",
+        "SET LOCAL lock_timeout = DEFAULT;",
+        "-- no-transaction\nSET LOCAL lock_timeout = '5s';",
+        "SET LOCAL lock_timeout = '5s'; SET LOCAL lock_timeout = 0;",
+        "SET LOCAL lock_timeout = '5s'; DO $$ BEGIN SET LOCAL lock_timeout = 0; END $$;",
+        "SET LOCAL lock_timeout = '5s'; SET LOCAL \"lock_timeout\" = 0;",
+        "SET LOCAL lock_timeout = '5s'; SELECT set_config('lock_timeout', '0', true);",
+        "SET LOCAL lock_timeout = '5s'; RESET ALL;",
+        "SET LOCAL lock_timeout = '5s'; COMMIT; ALTER TABLE a ADD COLUMN b int;",
+    ] {
+        assert_eq!(find_lock_timeout_violations(bad).len(), 1, "sql={bad}");
+    }
+}
+
+#[test]
+fn row_write_detector_catches_rewrites_and_allows_seed_rows_and_ddl() {
+    for ok in [
+        "INSERT INTO roles (id, label) VALUES ('a', 'UPDATE t SET x'), ('b', 'it''s; DELETE FROM t');",
+        "INSERT INTO roles VALUES ('a') ON CONFLICT DO NOTHING;",
+        "INSERT INTO roles DEFAULT VALUES;",
+        "GRANT SELECT, INSERT, UPDATE, DELETE ON a TO b; REVOKE UPDATE, DELETE ON a FROM b;",
+        "CREATE POLICY p ON a FOR UPDATE TO b USING (true);",
+        "CREATE TABLE a (b int REFERENCES c ON DELETE CASCADE ON UPDATE SET NULL, d int GENERATED ALWAYS AS (b + 1) STORED);",
+        "CREATE TRIGGER t BEFORE INSERT OR UPDATE OR DELETE ON a FOR EACH ROW EXECUTE FUNCTION f();",
+        "-- UPDATE a SET b = 1;\n/* x /* y */ DELETE FROM a; */ SELECT 1;",
+        "COMMENT ON TABLE a IS $c$UPDATE a SET b = 1$c$; COMMENT ON TABLE a IS E'it\\'s; DELETE FROM a';",
+        "ALTER TABLE a ADD COLUMN \"delete\" int;",
+        // 関数は定義だけで、適用時には動かない。
+        "CREATE FUNCTION f() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN UPDATE a SET b = 1; END $$;",
+        "DO $$ DECLARE n int; BEGIN SELECT 1 INTO n; PERFORM 1 FROM a FOR NO KEY UPDATE; END $$;",
+    ] {
+        assert_eq!(find_row_write_violations(ok), [""; 0], "sql={ok}");
+    }
+    for (sql, want) in [
+        ("UPDATE a SET b = 1;", "UPDATE ... SET"),
+        ("update only public.\"a\" as x set b = 1", "UPDATE ... SET"),
+        ("DELETE /* x */ FROM a;", "DELETE FROM"),
+        ("INSERT INTO a SELECT * FROM b;", "INSERT ... SELECT"),
+        ("INSERT INTO a (x) (SELECT x FROM b);", "INSERT ... SELECT"),
+        ("INSERT INTO a TABLE b;", "INSERT ... SELECT"),
+        (
+            "INSERT INTO a VALUES (1) UNION ALL SELECT x FROM b;",
+            "INSERT ... SELECT",
+        ),
+        (
+            "WITH n AS (INSERT INTO a SELECT 1 RETURNING x) SELECT * FROM n;",
+            "INSERT ... SELECT",
+        ),
+        (
+            "WITH d AS (DELETE FROM a RETURNING x) SELECT * FROM d;",
+            "DELETE FROM",
+        ),
+        (
+            "MERGE INTO a USING b ON a.x = b.x WHEN MATCHED THEN DO NOTHING;",
+            "MERGE",
+        ),
+        (
+            "CREATE UNLOGGED TABLE a (x) AS SELECT x FROM b;",
+            "CREATE TABLE ... AS",
+        ),
+        (
+            "CREATE TABLE IF NOT EXISTS a AS SELECT x FROM b;",
+            "CREATE TABLE ... AS",
+        ),
+        (
+            "INSERT INTO a VALUES (1) UNION ALL (SELECT x FROM b);",
+            "INSERT ... SELECT",
+        ),
+        ("SELECT x INTO a FROM b;", "SELECT ... INTO"),
+        (
+            "INSERT INTO a VALUES (1) ON CONFLICT (x) DO UPDATE SET x = 2;",
+            "ON CONFLICT DO UPDATE",
+        ),
+        (
+            "DO $x$ BEGIN IF true THEN UPDATE a SET b = 1; END IF; END $x$;",
+            "UPDATE ... SET",
+        ),
+        (
+            "DO LANGUAGE plpgsql 'BEGIN DELETE FROM a WHERE b = ''x''; END';",
+            "DELETE FROM",
+        ),
+        (
+            "DO $$ BEGIN FOR r IN SELECT x FROM b LOOP INSERT INTO a VALUES (r.x); END LOOP; END $$;",
+            "LOOP の中の INSERT",
+        ),
+    ] {
+        assert_eq!(find_row_write_violations(sql), [want], "sql={sql}");
     }
 }
 

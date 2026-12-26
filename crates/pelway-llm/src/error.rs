@@ -5,7 +5,7 @@
 //! - `reqwest::Error::is_connect()` が真なら未送信が確定 → [`LlmError::NotSent`]
 //! - それ以外の送信エラー・タイムアウトは結果不明と保守的に扱う → [`LlmError::OutcomeUnknown`]
 //!   （タイムアウトは結果の確定ではなく、再送は許可しない: Pelway 03）
-//! - 4xx/5xx は拒否。5xx も「相手が処理したか不明」なため自動再送はしない → [`LlmError::Rejected`]
+//! - 2xx 以外の応答は拒否（リダイレクトは追わないので 3xx も含む）。5xx も「相手が処理したか不明」なため自動再送はしない → [`LlmError::Rejected`]
 //! - 応答の解釈失敗・スキーマ違反 → [`LlmError::Invalid`]
 
 use rig_core::error::ProviderError;
@@ -18,7 +18,7 @@ pub enum LlmError {
     NotSent(String),
     /// 送ったが結果不明（送信後のタイムアウト・切断）。自動再送はしない。
     OutcomeUnknown(String),
-    /// 提供元の拒否（4xx/5xx）。
+    /// 提供元の拒否（2xx 以外の応答）。
     Rejected { status: u16, body: String },
     /// 応答が不正（解釈失敗・スキーマ違反）。
     Invalid(String),

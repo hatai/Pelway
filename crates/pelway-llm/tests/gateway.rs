@@ -41,6 +41,11 @@ enum Reply {
         status: u16,
         body: String,
     },
+    /// `location` への転送を求める。
+    Redirect {
+        status: u16,
+        location: String,
+    },
 }
 
 impl Reply {
@@ -172,6 +177,12 @@ async fn serve_connection(
         } => {
             tokio::time::sleep(after).await;
             write_response(&mut stream, status, &body).await?;
+        }
+        Reply::Redirect { status, location } => {
+            let response = format!(
+                "HTTP/1.1 {status} Redirect\r\nLocation: {location}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+            );
+            stream.write_all(response.as_bytes()).await?;
         }
     }
     stream.shutdown().await.ok();
@@ -875,4 +886,40 @@ async fn failed_send_reservation_policy() {
         .await
         .unwrap();
     assert_eq!(mock.records().len(), 1);
+}
+
+// ---- 転送の応答 ----
+
+/// 転送の応答を受けても、本文もトークンも転送先へ送らず、拒否として返す。
+#[tokio::test]
+async fn redirects_are_not_followed() {
+    for status in [302, 307, 308] {
+        let target =
+            mock_server(Arc::new(|_: &Recorded| Reply::ok(&chat_json("\"転送先\"")))).await;
+        let location = format!("{}/elsewhere", target.base_url);
+        let origin = mock_server(Arc::new(move |_: &Recorded| Reply::Redirect {
+            status,
+            location: location.clone(),
+        }))
+        .await;
+        let gateway = test_gateway(
+            &origin.base_url,
+            ResponseFormatCapability::JsonSchema,
+            options(),
+        );
+        let rejected = LlmError::Rejected {
+            status,
+            body: String::new(),
+        };
+        assert_eq!(chat(&gateway, "秘密の本文").await, Err(rejected.clone()));
+        assert_eq!(
+            gateway.embed(vec!["秘密の本文".to_string()]).await.err(),
+            Some(rejected)
+        );
+        assert_eq!(origin.records().len(), 2);
+        assert!(
+            target.records().is_empty(),
+            "転送先に要求を出さない: {status}"
+        );
+    }
 }

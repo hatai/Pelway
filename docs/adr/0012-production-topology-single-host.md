@@ -30,6 +30,8 @@ Pelway の本番配置の雛形は、クラウド固有サービスに依存し�
 
 - ネットワークは `edge`（リバースプロキシ↔API・push-gateway）、`app`（API・ワーカー・ゲートウェイ間に加え、runner↔sandbox controller の制御面と runner↔push-gateway の配送要求）、`data`（API・ワーカー・push-gateway↔Postgres）、`sandbox`（controller・連携 gateway↔task sandbox）に分ける。[05 ローカル環境](../technical/v0.7/body/05-local-dev.md)の「`app` と `sandbox` を分け、DB は sandbox から到達不能にする」を本番でも維持する。このため sandbox controller は制御面の `app` と `sandbox` の両方に置き、task sandbox は `sandbox` のみに置いて `data` には参加させない（sandbox から Postgres への到達経路を作らない）。Postgres と sandbox に `ports` を持たせない（ホストに公開しない）。
 - マイグレーションはワンショットの migrate サービス（owner 接続はここだけ、適用したら終わる）で当てる。LLM ゲートウェイは `app` 側の別プロセス。連携 gateway は `app` と `sandbox` の両方に置く: task sandbox からの操作要求（v0.7 01 の `SB --> GW`）は `sandbox` 経由で受け、承認と attempt 記録のための API との往復は `app` 経由で行う。task sandbox から見た `sandbox` 上の隣は controller と連携 gateway だけで、sandbox の外部出口は連携 gateway だけ（v0.7 01 の「外部出口はGWだけ」）のままにする。push-gateway は `edge`・`app`・`data` に置き、`sandbox` には置かない。リバースプロキシは installation の登録・回転・失効に必要な経路だけを push-gateway へ転送し、runner からの配送要求は `app`、authority store への接続は `data` を通す。添付・成果物・バックアップはホストのローカルボリュームに置く。
+- リバースプロキシは、受け取った Host を書き換えずに API へ渡し、自分で返す応答も会社に対応づけたホスト名にだけ返す。会社の決め方の正本は[v0.7 04 の「テナントの解決」](../technical/v0.7/body/04-data-api-realtime.md#ch04-tenant-resolution)。
+
 - コンテナには公開入口のリバースプロキシも含めて `restart: unless-stopped`・`no-new-privileges:true`・`cap_drop: ALL`（必要なものだけ戻す）・リソース制限（pids・memory）・ログ上限を付け、Rakazo の本番 Compose と同じ守りを雛形にする。
 - プロダクト機能の定期実行（ルーティン）は DB キュー経由で server・runner が処理する（ADR 0010・0011）。この systemd タイマーはホスト運用の定期ジョブ専用であり、両者を混ぜない。
 
