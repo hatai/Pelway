@@ -67,6 +67,8 @@ check agents_human_account AGENTS.md \
 
 check projects_reviewer .agents/skills/claude-code-projects/SKILL.md \
   'skill `code-review` と `security-review`' \
+  '使う手順は main の版に固定する' \
+  'main から作った worktree でサブエージェントを立てる' \
   '`<!-- ai-review`'
 
 # 文書だけの PR でレビューを省けるという文言が戻っていないこと（Issue #1547）
