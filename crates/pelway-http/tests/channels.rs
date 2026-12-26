@@ -371,6 +371,20 @@ fn assert_secret_post_blocked(addr: SocketAddr, body: &str, client_msg_id: &str)
 }
 
 #[test]
+fn external_agent_and_tool_posts_are_rejected_like_bot_posts() {
+    let (addr, _store) = spawn_server();
+    let body = format!("確認用の値: Bearer {SECRET}");
+    for (kind, id) in [
+        ("external_agent", "cm-external-agent-guarded"),
+        ("external_tool", "cm-external-tool-guarded"),
+    ] {
+        let (status, resp) = post_message(addr, CH, BOT, kind, &message_body(id, &body));
+        assert_eq!(status, 422, "{kind} の発言も止める: {resp}");
+        assert!(resp.contains("reply_guard_blocked"), "{resp}");
+    }
+}
+
+#[test]
 fn bot_secret_posts_are_rejected_generically_and_not_listed() {
     let (addr, store) = spawn_server();
     let fenced = format!("```text\n鍵: Bearer {SECRET}\n```");

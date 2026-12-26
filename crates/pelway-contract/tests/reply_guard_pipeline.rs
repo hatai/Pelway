@@ -87,6 +87,21 @@ fn bot_save_paths_are_guarded_and_human_posts_are_not() {
 }
 
 #[test]
+fn external_agents_and_tools_are_guarded_like_bots() {
+    for kind in [MemberKind::ExternalAgent, MemberKind::ExternalTool] {
+        let mut store = seeded();
+        assert_eq!(
+            store.post_message(msg(BOT, kind, secret_body()), 2_000),
+            Err(StoreError::ReplyGuardBlocked),
+            "{kind:?} の発言も保存前に止める"
+        );
+        assert!(bodies(&store).iter().all(|b| !b.contains(SECRET)));
+        assert_eq!(store.reply_guard_notices().len(), 1);
+        assert_eq!(store.reply_guard_audit_entries().len(), 1);
+    }
+}
+
+#[test]
 fn notice_and_audit_record_the_required_details_and_stay_append_only() {
     let mut store = seeded();
     store.set_reply_guard_audit_key(ReplyGuardAuditKey::from([7u8; 32]));

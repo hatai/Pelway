@@ -929,7 +929,7 @@ impl DataStore {
         input: &NewMessage,
         now: TsMs,
     ) -> Option<ReplyGuardReason> {
-        if input.member_kind != MemberKind::Bot {
+        if input.member_kind == MemberKind::Human {
             return None;
         }
         if !self.reply_guard_rate_limiter.allow_attempt(input, now) {
