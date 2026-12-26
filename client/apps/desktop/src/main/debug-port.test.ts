@@ -23,8 +23,16 @@ test("開発版は PELWAY_CLIENT_DEBUG=1 のときだけ、空いているポー
   }
 });
 
+test("パッケージにしていない版は PELWAY_CLIENT_DEBUG=pipe のとき、起動引数のパイプだけを残す", () => {
+  const line = commandLine({ "remote-debugging-port": "9222", "remote-debugging-pipe": "" });
+  applyDebugPort(line, { PELWAY_CLIENT_DEBUG: "pipe" }, false);
+  expect([...line.switches]).toEqual([["remote-debugging-pipe", ""]]);
+});
+
 test("パッケージにした版は、環境変数でも起動引数でもデバッグポートを開かない", () => {
-  const line = commandLine({ "remote-debugging-port": "9222", "remote-debugging-pipe": "", lang: "ja" });
-  applyDebugPort(line, { PELWAY_CLIENT_DEBUG: "1" }, true);
-  expect([...line.switches]).toEqual([["lang", "ja"]]);
+  for (const debug of ["1", "pipe"]) {
+    const line = commandLine({ "remote-debugging-port": "9222", "remote-debugging-pipe": "", lang: "ja" });
+    applyDebugPort(line, { PELWAY_CLIENT_DEBUG: debug }, true);
+    expect([...line.switches]).toEqual([["lang", "ja"]]);
+  }
 });
