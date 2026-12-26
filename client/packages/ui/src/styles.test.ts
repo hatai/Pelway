@@ -60,30 +60,3 @@ test("危険の形は八角形、注意の形は三角形に切り抜く", () =>
   };
   expect([corners("pw-shape-octagon"), corners("pw-shape-triangle")]).toEqual([8, 3]);
 });
-
-function lint(source: string) {
-  const command = ["node", "scripts/canary-bun.ts", "lint", "--format=unix", "--stdin"];
-  const result = Bun.spawnSync([...command, "--stdin-filename=packages/ui/src/probe.ts"], {
-    cwd: join(import.meta.dir, "../../.."),
-    stdin: Buffer.from(source),
-  });
-  return { exitCode: result.exitCode, rejected: result.stdout.toString().match(/no-restricted-syntax/g)?.length ?? 0 };
-}
-
-test("lint は packages/ui から preload・main・Electron への依存を動的 import も含めて拒む", () => {
-  const forbidden = [
-    'import "electron";',
-    'export * from "@octanejs/electron";',
-    'export { createBridge } from "../../../apps/desktop/src/preload/bridge";',
-    'export const main = () => import("./../../../apps/desktop/src/main/index");',
-    "export const electron = () => import(`electron`);",
-    'export const required = require("electron");',
-    'export type App = import("electron").App;',
-    "export const bridge = window.__OCTANE_ELECTRON__;",
-    'export const byKey = globalThis["__OCTANE_ELECTRON__"];',
-    "export const { __OCTANE_ELECTRON__: destructured } = globalThis;",
-  ];
-  expect(lint(forbidden.join("\n"))).toEqual({ exitCode: 1, rejected: forbidden.length });
-  const allowed = 'export * from "octane";\nexport const list = () => import("./List");';
-  expect(lint(allowed)).toEqual({ exitCode: 0, rejected: 0 });
-});

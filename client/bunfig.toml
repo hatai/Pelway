@@ -53,5 +53,25 @@ excludeFiles = ["**/*.test.ts", "**/*.test.tsx"]
   { selector = ":matches(Identifier[name='__OCTANE_ELECTRON__'], Literal[value='__OCTANE_ELECTRON__'], TemplateElement[value.raw='__OCTANE_ELECTRON__'])", message = "packages/ui は preload の橋を読まず、props と callback で受ける（ADR 0014）" },
 ]
 
+# packages/core の依存の向き（ADR 0014）。書き方の理由は packages/ui と同じ。
+[[lint.overrides]]
+files = ["packages/core/**"]
+excludeFiles = ["**/*.test.ts", "**/*.test.tsx"]
+[lint.overrides.rules]
+"no-restricted-syntax" = [
+  "error",
+  { selector = ":matches(ImportDeclaration, ExportNamedDeclaration[source], ExportAllDeclaration, ImportExpression, TSImportType, TSExternalModuleReference, CallExpression[callee.name='require']):not(:has(> Literal[value=/^(\\.\\/(?!.*\\.\\.)|@pelway\\/contracts$)/]))", message = "packages/core が import できるのは @pelway/contracts と、./ で読む src の中だけ（ADR 0014）" },
+]
+
+# renderer の依存の向き（ADR 0014）。相対パスは、下の階層から ../ で戻れるように、main・preload という名前の部分を含むものだけを拒む。
+[[lint.overrides]]
+files = ["apps/desktop/src/renderer/**"]
+excludeFiles = ["**/*.test.ts", "**/*.test.tsx"]
+[lint.overrides.rules]
+"no-restricted-syntax" = [
+  "error",
+  { selector = ":matches(ImportDeclaration, ExportNamedDeclaration[source], ExportAllDeclaration, ImportExpression, TSImportType, TSExternalModuleReference, CallExpression[callee.name='require']):not(:has(> Literal[value=/^(\\.\\.?\\/(?!(.*\\/)?(main|preload)(?![\\w-]))|octane(\\/|$)|@octanejs\\/electron$|@pelway\\/(contracts|core|i18n|ui)$)/]))", message = "renderer が import できるのは octane・@octanejs/electron・@pelway/contracts・@pelway/core・@pelway/i18n・@pelway/ui と相対パスで、main と preload は読めない（ADR 0014）" },
+]
+
 [test]
 preload = ["./test/happy-dom.ts", "./test/octane-plugin.ts"]

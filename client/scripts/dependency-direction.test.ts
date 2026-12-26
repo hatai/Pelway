@@ -1,0 +1,89 @@
+import { expect, test } from "bun:test";
+import { join } from "node:path";
+
+/** source を client/ の filename にあるものとして lint し、終了コードと、依存の向きの規則が拒んだ件数を返す。 */
+function lint(filename: string, source: string) {
+  const command = ["node", "scripts/canary-bun.ts", "lint", "--format=unix", "--stdin"];
+  const result = Bun.spawnSync([...command, `--stdin-filename=${filename}`], {
+    cwd: join(import.meta.dir, ".."),
+    stdin: Buffer.from(source),
+  });
+  return { exitCode: result.exitCode, rejected: result.stdout.toString().match(/no-restricted-syntax/g)?.length ?? 0 };
+}
+
+// 1 行に 1 つずつ違反を書く。行ごとに拒まれることを確かめるため、件数は行数と一致させる。
+const forbidden: Record<string, string[]> = {
+  "packages/ui/src/probe.ts": [
+    'import "electron";',
+    'import "@pelway/core";',
+    'import "@pelway/desktop";',
+    'export * from "@octanejs/electron";',
+    'export { createBridge } from "../../../apps/desktop/src/preload/bridge";',
+    'export const main = () => import("./../../../apps/desktop/src/main/index");',
+    "export const electron = () => import(`electron`);",
+    'export const required = require("electron");',
+    'export type App = import("electron").App;',
+    "export const bridge = window.__OCTANE_ELECTRON__;",
+    'export const byKey = globalThis["__OCTANE_ELECTRON__"];',
+    "export const { __OCTANE_ELECTRON__: destructured } = globalThis;",
+  ],
+  "packages/core/src/probe.ts": [
+    'import "electron";',
+    'import "@pelway/ui";',
+    'import "@pelway/tokens/generate";',
+    'import type { Locale } from "@pelway/i18n";',
+    'import "@pelway/desktop";',
+    'export * from "../../ui/src/index";',
+    'export { createBridge } from "./../../../apps/desktop/src/preload/bridge";',
+    'export const ui = () => import("@pelway/ui");',
+    "export const electron = () => import(`electron`);",
+    'export const required = require("electron");',
+    'export type App = import("electron").App;',
+  ],
+  "apps/desktop/src/renderer/probe.tsx": [
+    'import "../main";',
+    'import "../preload";',
+    'import type { Bridge } from "../preload/bridge";',
+    'export * from "../main/index.ts";',
+    'export { security } from "./../main/security";',
+    'export const main = () => import("../../src/main/index");',
+    "export const preload = () => import(`../preload/bridge`);",
+    'export const required = require("../main/security");',
+    'export type Security = import("../main/security").Security;',
+    'import "@pelway/desktop/src/main/index";',
+    'import "@pelway/tokens";',
+    'import "electron";',
+  ],
+  "apps/desktop/src/renderer/features/probe.ts": ['import "../../main/security";', 'import "../../preload/bridge";'],
+};
+
+const allowed: Record<string, string[]> = {
+  "packages/ui/src/probe.ts": [
+    'export * from "octane";',
+    'export { message } from "@pelway/i18n";',
+    'export const list = () => import("./List");',
+  ],
+  "packages/core/src/probe.ts": [
+    'export type { FetchLike } from "@pelway/contracts";',
+    'export * from "./approval";',
+    'export const live = () => import("./live");',
+  ],
+  "apps/desktop/src/renderer/features/probe.ts": [
+    'export { useInvokeState } from "@octanejs/electron";',
+    'export { createRoot } from "octane";',
+    'export type { FetchLike } from "@pelway/contracts";',
+    'export { LiveSession } from "@pelway/core";',
+    'export { message } from "@pelway/i18n";',
+    'export { ChannelView } from "@pelway/ui";',
+    'export { useLiveSession } from "../useLiveSession";',
+    'export * from "./main-view";',
+  ],
+};
+
+test.each(Object.entries(forbidden))("lint は %s から向きに反する依存を動的 import も含めて拒む", (filename, lines) => {
+  expect(lint(filename, lines.join("\n"))).toEqual({ exitCode: 1, rejected: lines.length });
+});
+
+test.each(Object.entries(allowed))("lint は %s から決めた向きの依存を通す", (filename, lines) => {
+  expect(lint(filename, lines.join("\n"))).toEqual({ exitCode: 0, rejected: 0 });
+});
