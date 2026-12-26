@@ -160,6 +160,64 @@ Pelway の審査系AI（ハイブリッド承認の番人、承認の審査）�
 - 審査環境の具体的な実装（別コンテナか別ホームか、審査環境の起動・破棄の単位）は実装時の別Issueで扱います。本節は原則のみを定めます。
 - 番人の方式（#189）の結論しだいで、型付き出力のスキーマの具体形は変わります。
 
+### 認証の本番化チェックリスト（提案）
+
+認証スパイク（#97、`crates/pelway-auth`）が残した本番化の課題と、認証を製品へ接続するときに必要な要件を、後続の実装 Issue とレビューで使う観点として固定します。対象は認証の本番実装であり、この節では実装そのものは行いません。nightly-labs/openbot（PolyForm-Noncommercial-1.0.0）の `docs/architecture/servers.md` の Company sign-in からは考え方だけを採り、コードと文章は写しません。
+
+表のリスク別テスト分類は、[ランタイムのリスク別テスト計画](testing/runtime-risk-test-plan.md)の ID です。認証固有の RR-21 から RR-24 は、この節の項目に対応づけて使います。レビュー手順だけを確かめる項目は、実行時のリスクではないので分類を付けません。
+
+**前提と適用範囲**:
+
+- Pelway はパスワードを自前で保持しません。本番の主ログインをパスキーと顧客 IdP へ寄せる前提は残しますが、D3 では #550 の決定どおり、その方針から一時的に離れて、招待コードで端末を登録して端末トークンでログインします。どの段階でも、パスワード認証、パスワードのハッシュ保存、パスワードリセットを追加しません。
+- 端末トークンは D3 の橋渡しですが、発行される間は資格情報として扱います。パスキーと顧客 IdP は D3 の後の別の実装 Issue で入れ、この節の残課題をその Issue へ引き継ぎます。
+- 会社（テナント）の解決は認証より前に行います。session と token は発行時の会社に結び付け、host から解決した会社と一致しない要求を拒否します。正本は[技術仕様 v0.7 の 04「テナントの解決」](technical/v0.7/body/04-data-api-realtime.md#ch04-tenant-resolution)です。
+- 認証・認可・トークンを変える PR は、skill `security-review`（`.agents/skills/security-review/SKILL.md`）の高リスクの対象です。Trail of Bits のスキル集から試行導入した観点を含む `security-review` をレビューに重ね、結果を PR のレビュー結果に残します。試行の記録は[security-review の試験運用](worklogs/2026-11-12-security-review-trial.md)にあります。
+
+#### スパイクの残課題
+
+| 項目 | 本番で満たすこと | 確認方法 | リスク別テスト分類 |
+|---|---|---|---|
+| credential counter の clone 検出 | passkey の credential counter を保存し、前回値を巻き戻した認証を clone の兆候として拒否する。検出した credential はそれ以降の認証に使えないようにし、利用者または管理者が再登録へ進めるようにする。counter を返さない authenticator との共存は実装 Issue で確かめる。 | テスト: 偽 authenticator で counter の巻き戻りを再現し、拒否と credential の無効化を確かめる | [RR-21](testing/runtime-risk-test-plan.md) |
+| JWKS キャッシュと鍵ローテーション | IdP の JWKS を callback ごとに取り直さず、期限付きでキャッシュする。未知の `kid` では再取得し、鍵ローテーション後は新しい鍵で検証できる。取得失敗と署名検証失敗は fail closed にする。 | テスト: 偽 IdP でキャッシュ命中、未知 `kid` の再取得、鍵の切り替え、取得失敗を確かめる | [RR-21](testing/runtime-risk-test-plan.md) |
+| pending とセッションの永続化・期限切れ | passkey と OIDC の pending を一回だけ使える期限付きの状態として保存し、セッションを server 再起動後も失わない場所に保存する。期限切れの pending とセッションは拒否し、掃除の処理が消した状態を戻さない。セッションの有効期間と更新の方針は Issue の未決事項なので、この節では決めず、実装 Issue で決める。 | テスト: server 再起動、期限切れ、pending の再利用、掃除後のアクセスを確かめる | [RR-03](testing/runtime-risk-test-plan.md)、[RR-21](testing/runtime-risk-test-plan.md) |
+| Cookie の Secure／HttpOnly／SameSite | ブラウザが使うセッション Cookie は `HttpOnly` と `SameSite=Lax` または `SameSite=Strict` を付け、本番の https では `Secure` を付ける。Cookie に認証済みの情報そのものを入れず、不透明なセッション ID だけにする。D3 の端末トークンが `Authorization` ヘッダーだけを使う経路では Cookie を新たに増やさない。 | テスト: `Set-Cookie` ヘッダーの属性と、本文・JSON・ログにセッション トークンを複写しないことを確かめる | [RR-07](testing/runtime-risk-test-plan.md)、[RR-21](testing/runtime-risk-test-plan.md) |
+| RP ID／Origin のデプロイ別設定 | passkey の RP ID と Origin はデプロイごとの設定にし、`localhost` を本番の既定値にしない。設定が無い、形が不正、Origin と RP ID が食い違うときは起動または認証を fail closed にする。 | テスト: 設定の有無、別デプロイの値、不正な組み合わせで起動と認証の成否を確かめる | [RR-21](testing/runtime-risk-test-plan.md) |
+
+#### 製品側の接着剤
+
+| 項目 | 本番で満たすこと | 確認方法 | リスク別テスト分類 |
+|---|---|---|---|
+| パスワードを保持しない前提 | 認証の実装とスキーマにパスワード、パスワードのハッシュ、パスワードリセットの経路を作らない。主ログインは、D3 では招待コードで登録した端末のトークン、D3 後はパスキーと顧客 IdP に限定する。 | 目視: 認証スキーマと経路のレビューで、パスワードを保存・検査する項目が無いことを確かめる | [RR-23](testing/runtime-risk-test-plan.md) |
+| ログイン試行のレート制限 | passkey、OIDC、招待コード、端末トークンの開始・完了・交換の経路に、会社、アカウント、端末、送信元の単位で限度を設ける。限度を超えた要求は 429 または同じ意味の拒否にする。Pelway が返す拒否では、アカウントや資格情報の有無・状態・失敗理由を区別できる応答差を作らず、限度を超えている間は正しい資格情報も同じ応答で拒否する。 | テスト: 連続した失敗と成功で、限度超過の拒否と回復を確かめる。拒否の理由ごとの応答が同じことと、限度を超えている間は正しい資格情報と誤った資格情報への応答が同じことを確かめる | [RR-21](testing/runtime-risk-test-plan.md)、[RR-24](testing/runtime-risk-test-plan.md) |
+| 権限変化時のセッション再発行 | ログインで資格情報を確認した後は、既存のセッション ID を引き継がず新しいセッションを発行する。権限・役割・会社の所属が変わった後もセッションを再発行し、古いセッション ID では新しい権限を使えないようにする。 | テスト: ログイン前のセッション ID と権限変更の前後のセッション ID で、古いセッションの拒否と新しいセッションの受理を確かめる | [RR-05](testing/runtime-risk-test-plan.md)、[RR-21](testing/runtime-risk-test-plan.md) |
+| 資格情報の取消とセッション失効の連動 | passkey credential の取消、IdP 連携の解除、SCIM で `active` を off にする操作、SCIM の DELETE、メンバーの退会で、その人のセッションと pending を失効させる。端末トークンの取消では、その PC のトークンとそれに結び付くセッションだけを失効させ、同じ人の別の PC を止めない。取り消し前に始めた認証が、取り消し後に新しいセッションを作れないようにする。 | テスト: 各取消の経路で既存セッション、進行中の pending、次回ログインを確かめ、端末トークンの取消では同じ人の別の PC が使えることを確かめる | [RR-05](testing/runtime-risk-test-plan.md)、[RR-11](testing/runtime-risk-test-plan.md) |
+| secret とトークンのログ非出力 | セッション トークン、端末トークン、招待コード、OIDC の client secret、ID token、SCIM token、`Authorization` ヘッダー、Cookie の値を、アプリログ、アクセスログ、エラー文、監査、成果物へ出さない。 | テスト: 認証の失敗・成功・取消のログと監査を作り、秘密の値と伏せられた表記を照合する | [RR-07](testing/runtime-risk-test-plan.md)、[RR-16](testing/runtime-risk-test-plan.md) |
+| セキュリティレビュー | 認証、認可、トークン、セッション、IdP 連携を変える PR は、Trail of Bits のスキル集を元に試行した `security-review` の対象に含める。レビュー結果に `## security-review` の節があり、認証・認可・セッションの観点が確かめられていることを確認する。 | 目視: PR のレビュー結果コメントを確認する | なし（レビュー手順の確認） |
+
+#### D3 の端末トークン
+
+| 項目 | D3 で満たすこと | 確認方法 | リスク別テスト分類 |
+|---|---|---|---|
+| 招待コードと端末トークンのハッシュ保存 | 1 回だけ使える招待コードと、PC ごとの端末トークンは、サーバーに平文で保存しない。DB にはハッシュだけを残し、発行時の平文は利用者へ一度だけ見せる。 | テスト: DB の保存値が平文と一致しないこと、同じ平文で照合できること、再表示の経路が無いことを確かめる | [RR-07](testing/runtime-risk-test-plan.md)、[RR-23](testing/runtime-risk-test-plan.md) |
+| 端末トークンの送り方 | クライアントは `Authorization` ヘッダーで端末トークンを送る。D3 のこの経路では Cookie・CSRF・CORS の仕組みを持ち込まず、サーバーは `Authorization` の値をログへ出さない。 | テスト: `Authorization` ヘッダーで認証できることと Cookie なしで完結することを確かめる。目視: この経路に CSRF と CORS の前提が入っていないことを確かめる | [RR-07](testing/runtime-risk-test-plan.md)、[RR-21](testing/runtime-risk-test-plan.md) |
+| 端末トークンの期限 | 端末トークンは最後に使ってから 30 日で失効する。失効後は認証に使えず、失効の判定を利用者の端末時計に依存しない。 | テスト: 29 日目、30 日目、30 日を超えた要求で認証の成否を確かめる | [RR-05](testing/runtime-risk-test-plan.md) |
+| 端末トークンの取消 | 管理者は PC ごとの端末トークンを取り消せる。取り消した token は直ちに認証へ使えず、同じ token の再登録で復活しない。 | テスト: 取消前、取消後、再発行後の token で認証の成否を確かめる | [RR-05](testing/runtime-risk-test-plan.md) |
+| 招待コードのレート制限 | 招待コードの入力と端末トークンの交換には連続失敗の限度を設ける。総当たりを進められないようにし、存在しない・使用済み・期限切れのコードへの拒否を同じ応答にする。限度を超えている間は正しいコードも同じ応答で拒否する。 | テスト: 連続失敗で拒否されることと回復を確かめる。拒否の理由ごとの応答が同じことと、限度を超えている間は正しいコードと誤ったコードへの応答が同じことを確かめる | [RR-21](testing/runtime-risk-test-plan.md)、[RR-24](testing/runtime-risk-test-plan.md) |
+
+#### 顧客 IdP と SCIM
+
+顧客 IdP の規則は、OpenBot の Company sign-in が採る拒否規則を Pelway の会社モデルへ翻案したものです。SCIM は使ってもよいが、12 章の[「外部の権限管理サービスを必須にしない」](technical/v0.7/body/12-communication-secrecy.md#ch12-s11)前提を崩しません。外部の権限管理サービスが無い会社でも、Pelway 内の役割と権限で運用できる必要があります。
+
+| 項目 | 本番で満たすこと | 確認方法 | リスク別テスト分類 |
+|---|---|---|---|
+| `email_verified: false` の拒否 | ID token の `email_verified` が `false` のログインを拒否する。claim が無い場合も確認済みとして扱わず、IdP ごとの扱いを実装 Issue で固定する。 | テスト: `false`、欠落、`true` の token でログインの成否を確かめる | [RR-22](testing/runtime-risk-test-plan.md) |
+| Entra ID の `common`・`organizations` の拒否 | Entra ID の issuer に `common` と `organizations` を設定できないようにする。顧客ごとの tenant issuer だけを登録し、token の issuer と `tid` をその登録へ照合する。 | テスト: `common`、`organizations`、顧客 tenant、別 tenant の issuer と `tid` で成否を確かめる | [RR-22](testing/runtime-risk-test-plan.md) |
+| `hd` の無い個人の Google アカウントの拒否 | Google の issuer では `hd` claim を必須にし、登録した会社のドメインと一致しない `hd` を拒否する。会社のメール アドレスに見えても `hd` が無い token は個人のアカウントとして拒否する。 | テスト: `hd` の一致、不一致、欠落でログインの成否を確かめる | [RR-22](testing/runtime-risk-test-plan.md) |
+| 公開のメールドメインの拒否 | 顧客 IdP の対象ドメインに、誰でもアカウントを作れる公開のメールドメイン（`gmail.com` など）を登録できないようにする。 | テスト: 公開ドメインと会社ドメインの登録要求で成否を確かめる | [RR-22](testing/runtime-risk-test-plan.md) |
+| ドメイン所有の TXT 確認 | 本番では、ドメインを会社の IdP 接続へ登録する前に、そのドメインの DNS TXT レコードで所有を確認する。開発環境で DNS を省略する場合でも、本番の設定で省略できないようにする。 | テスト: TXT あり、TXT なし、別の値の TXT で登録の成否を確かめる | [RR-22](testing/runtime-risk-test-plan.md) |
+| 退会者が IdP ログインで復活しない | 管理者が削除したメンバーと本人が退会したメンバーは、会社の IdP でログインできてもメンバーとして復活しない。再参加には招待または管理者の操作を必要にする。 | テスト: 退会後の IdP ログインでセッションとメンバー状態を確かめる | [RR-11](testing/runtime-risk-test-plan.md)、[RR-22](testing/runtime-risk-test-plan.md) |
+| SCIM トークンのハッシュ保存 | SCIM を使う場合、bearer token は発行時に一度だけ見せ、サーバーにはハッシュだけを保存する。平文の token を DB、ログ、監査、設定ファイルへ残さない。SCIM を使わない会社でも、12 章どおり外部の権限管理サービスなしで運用できる。 | テスト: DB の保存値、token の照合、ログと監査の出力、SCIM なしの会社の運用可否を確かめる | [RR-07](testing/runtime-risk-test-plan.md)、[RR-22](testing/runtime-risk-test-plan.md)、[RR-23](testing/runtime-risk-test-plan.md) |
+
 ### ツール実行系の堅牢化チェックリスト（提案）
 
 Pelway のツール実行系（MCP サーバー、ツール中継の実行部。gateway がツール呼び出しのために立ち上げる外部プロセスを伴う呼び出しすべてで、[技術03「隔離と秘密」](technical/v0.7/body/03-ai-bot-runtime.md#ch03-s07)が挙げる CLI・hook・API・webhook を含む）について、プロセスの後始末・出力の上限・キャンセルの正しさを、実装とレビューの観点として固定します。出典は Buzz（block/buzz）の `VISION_AGENT.md`（buzz-dev-mcp。2026-11-17 確認）の設計原則（エフェメラルなプロセス、すべての終了経路でプロセスグループごと kill、出力サイズの上限、キャンセル経路ごとの回帰テスト）で、ここではそれを Pelway の構成へ翻案して採用します。

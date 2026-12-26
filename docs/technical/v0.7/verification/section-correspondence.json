@@ -1494,6 +1494,105 @@
     "reason": "Issue #207 に基づく新設。block/buzz の考え方だけを参照しコードは移植しない"
   },
   {
+    "source": "https://github.com/hatai/Pelway/issues/415",
+    "source_line": 1,
+    "source_heading": "受け入れ条件: AI Botを外す・戻すの全体",
+    "archive": null,
+    "target": "body/03-ai-bot-runtime.md#ch03-bot-removal",
+    "disposition": "追加",
+    "reason": "Issue #415 に基づく新設。エンジニアチームの仕様案を採り、v0.7 本文と照合して具体化した"
+  },
+  {
+    "source": "https://github.com/hatai/Pelway/issues/415",
+    "source_line": 1,
+    "source_heading": "受け入れ条件: 所属の状態と世代番号による直前検査",
+    "archive": null,
+    "target": "body/03-ai-bot-runtime.md#ch03-bot-removal-state",
+    "disposition": "追加",
+    "reason": "Issue #415 に基づく新設。エンジニアチームの仕様案を採り、v0.7 本文と照合して具体化した"
+  },
+  {
+    "source": "https://github.com/hatai/Pelway/issues/415",
+    "source_line": 1,
+    "source_heading": "受け入れ条件: 外した瞬間に止めるものの一覧",
+    "archive": null,
+    "target": "body/03-ai-bot-runtime.md#ch03-bot-removal-stop",
+    "disposition": "追加",
+    "reason": "Issue #415 に基づく新設。エンジニアチームの仕様案を採り、v0.7 本文と照合して具体化した"
+  },
+  {
+    "source": "https://github.com/hatai/Pelway/issues/415",
+    "source_line": 1,
+    "source_heading": "受け入れ条件: 確実にはできないことと、提供元ごとの失効結果の表示",
+    "archive": null,
+    "target": "body/03-ai-bot-runtime.md#ch03-bot-removal-limits",
+    "disposition": "追加",
+    "reason": "Issue #415 に基づく新設。エンジニアチームの仕様案を採り、v0.7 本文と照合して具体化した"
+  },
+  {
+    "source": "https://github.com/hatai/Pelway/issues/415",
+    "source_line": 1,
+    "source_heading": "受け入れ条件: 秘密の値と接続の削除",
+    "archive": null,
+    "target": "body/03-ai-bot-runtime.md#ch03-bot-removal-credentials",
+    "disposition": "追加",
+    "reason": "Issue #415 に基づく新設。エンジニアチームの仕様案を採り、v0.7 本文と照合して具体化した"
+  },
+  {
+    "source": "https://github.com/hatai/Pelway/issues/415",
+    "source_line": 1,
+    "source_heading": "受け入れ条件: 残すものの一覧と、外した操作の監査記録",
+    "archive": null,
+    "target": "body/03-ai-bot-runtime.md#ch03-bot-removal-keep",
+    "disposition": "追加",
+    "reason": "Issue #415 に基づく新設。エンジニアチームの仕様案を採り、v0.7 本文と照合して具体化した"
+  },
+  {
+    "source": "https://github.com/hatai/Pelway/issues/415",
+    "source_line": 1,
+    "source_heading": "受け入れ条件: 記憶の凍結と、期間経過後の鍵ごとの消去",
+    "archive": null,
+    "target": "body/03-ai-bot-runtime.md#ch03-bot-removal-memory",
+    "disposition": "追加",
+    "reason": "Issue #415 に基づく新設。エンジニアチームの仕様案を採り、v0.7 本文と照合して具体化した"
+  },
+  {
+    "source": "https://github.com/hatai/Pelway/issues/415",
+    "source_line": 1,
+    "source_heading": "受け入れ条件: 戻るときの範囲",
+    "archive": null,
+    "target": "body/03-ai-bot-runtime.md#ch03-bot-removal-restore",
+    "disposition": "追加",
+    "reason": "Issue #415 に基づく新設。エンジニアチームの仕様案を採り、v0.7 本文と照合して具体化した"
+  },
+  {
+    "source": "https://github.com/hatai/Pelway/issues/415",
+    "source_line": 1,
+    "source_heading": "受け入れ条件: 外せる人と、外す・戻すの監査記録",
+    "archive": null,
+    "target": "body/03-ai-bot-runtime.md#ch03-bot-removal-actor",
+    "disposition": "追加",
+    "reason": "Issue #415 に基づく新設。エンジニアチームの仕様案を採り、v0.7 本文と照合して具体化した"
+  },
+  {
+    "source": "https://github.com/hatai/Pelway/issues/415",
+    "source_line": 1,
+    "source_heading": "受け入れ条件: クライアントの挙動",
+    "archive": null,
+    "target": "body/03-ai-bot-runtime.md#ch03-bot-removal-client",
+    "disposition": "追加",
+    "reason": "Issue #415 に基づく新設。エンジニアチームの仕様案を採り、v0.7 本文と照合して具体化した"
+  },
+  {
+    "source": "https://github.com/hatai/Pelway/issues/415",
+    "source_line": 1,
+    "source_heading": "受け入れ条件: 受け入れ試験の案6項",
+    "archive": null,
+    "target": "body/03-ai-bot-runtime.md#ch03-bot-removal-tests",
+    "disposition": "追加",
+    "reason": "Issue #415 に基づく新設。エンジニアチームの仕様案を採り、v0.7 本文と照合して具体化した"
+  },
+  {
     "source": "https://github.com/hatai/Pelway/issues/184",
     "source_line": 1,
     "source_heading": "受け入れ条件: 基盤の操作権を持つ管理主体の分離",
