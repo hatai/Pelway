@@ -2,7 +2,7 @@
 
 skill `command-team` の「変更の段階」「レビュー担当と effort」「レビュースレッドの settle」「レビュー待ちの滞留」で、段階を決める・レビューを頼む・後片付けをするときに読む。節の名前だけで指すものは `SKILL.md` の節で、そこから `references/` の詳細へ進む。「詳細文書」は `docs/agents/command-team-details.md` を指す。止まる条件の正本は `SKILL.md` の「止まる条件」である。
 
-レビューの回数、担当の数、省ける PR、指摘の分類は `AGENTS.md`「Hard rules」の「Agent workflow」が正本で、手順は skill `review-pr` にある。ここには書かない。
+レビューの回数、担当の数、指摘の分類は `AGENTS.md`「Hard rules」の「Agent workflow」が正本で、手順は skill `review-pr` にある。ここには書かない。
 
 ## 変更の段階
 
@@ -26,7 +26,7 @@ main の版の `.agents/skills/review-pr/high-risk-triggers --tier` に変更フ
 - 使える担当と並びは、`scripts/agent-team-config effective <login>` の `[developers.<login>.priority.review]` から読む。1 人の PR は `normal` の先頭から PR 番号の偶奇で交互（偶数は先頭、奇数は次）、2 人の PR は `high_risk` の先頭から 2 人にする。
 - 使えない担当の番では、同じ並びの次の担当に回す。
 - 実装した担当と同じ担当のレビューを付けない（Devin CLI が実装した PR に Devin CLI、Claude が実装した PR に Claude を付けない）。
-- 使える担当が 1 人もいなければ、文書だけの PR を除いて、投入せずに人間に知らせる。
+- 使える担当が 1 人もいなければ、文書だけの PR でも、投入せずに人間に知らせる。
 
 ### effort
 
