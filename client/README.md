@@ -101,7 +101,7 @@ PELWAY_CORS_ALLOWED_ORIGINS="pelway://app,http://localhost:5173,http://localhost
 
 画面に出す文言は `packages/i18n` のカタログにキーで置き、`message(locale, key, values)` で引く。`packages/i18n/src/messages.ts` の Slint 由来の値は `crates/pelway-client-ui/i18n/{ja,en}/main.ftl` と同じで、画面で使うキーとの一致は `packages/i18n/src/slint-migration.test.ts` が検査する。文言を足すときは ja・en の両方へ同じキーと同じプレースホルダで入れる（禁止表記は `index.test.ts` と `scripts/tests/repo-doc-invariants.test.sh` が検査する）。
 
-カタログのキーは `bun scripts/i18n-check.ts` が検査する。見つける誤りは `scripts/i18n-check.test.ts` に並べてある。未使用の判定は、`apps/desktop/src/renderer`・`packages/ui` のソース（試験を除く）にキーが文字列として書かれているかで決める。`` `rail-${name}` `` のように組み立てたキーは見つけられないので、キーは全体を文字列で書く。Slint 版の `USED_KEYS` にあるキーは、`client/` の画面でまだ使っていなくても使用中と数える。
+カタログのキーは `bun scripts/i18n-check.ts` が検査する。見つける誤りは `scripts/i18n-check.test.ts` に並べてある。未使用の判定では、`apps/desktop/src/renderer`・`packages/ui`（試験を除く）の `message`・`text` に渡したキーを数える。引数で受け取ったキーや、別のファイルで決めたキーまではたどれない。使っているのに未使用と出たときは、キーを文字列で書いた宣言に `MessageKey` と型を書く。Slint 版の `USED_KEYS` にあるキーは、`client/` の画面でまだ使っていなくても使用中と数える。
 
 `mise run client:verify`（したがって `mise run verify`）は、この検査に続けて `bun scripts/ui-text-check.ts` を `bun check` と試験の前に実行し、`apps/desktop/src/renderer` と `packages/ui` での JSX の文言のべた書きと、文字列で書いた `aria-label`・`alt`・`placeholder`・`title` を検査する。
 

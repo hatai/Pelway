@@ -1,8 +1,8 @@
 import { afterEach, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, cpSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { checkCatalog, referencedStrings, runI18nCheck, rustUsedKeys } from "./i18n-check";
+import { checkCatalog, referencedKeys, runI18nCheck, rustUsedKeys } from "./i18n-check";
 
 const catalog = (ja: string, en: string): string =>
   `export const ja = {${ja}} as const;\nexport const en = {${en}} as const;\n`;
@@ -46,18 +46,36 @@ test.each([
   expect(() => checkCatalog("messages.ts", source, new Set(["a"]))).toThrow("messages.ts");
 });
 
+const IMPORT = `import { message, text, type MessageKey } from "@pelway/i18n";\n`;
 test.each([
-  ["直接の引数", `message(locale, "a");`, true],
-  ["条件式", `message(locale, on ? "a" : "b");`, true],
-  ["定数", `const KEY: MessageKey = "a"; message(locale, KEY);`, true],
-  ["キーの表", `const KEYS = { on: "a" } as const;`, true],
-  ["式の無いテンプレート", "message(locale, `a`);", true],
-  ["属性の中の呼び出し", `const x = <i aria-label={message(locale, "a")} />;`, true],
-  ["注釈", `// message(locale, "a")`, false],
-  ["型", `type Key = "a";`, false],
-  ["属性の値", `const x = <i id="a" />;`, false],
-])("使用に数える文字列: %s", (_label, source, used) => {
-  expect(referencedStrings("fixture.tsx", source).has("a")).toBe(used);
+  ["直接の引数", `${IMPORT}message(locale, "a");`, ["a"]],
+  ["text の引数", `${IMPORT}text(locale, "a");`, ["a"]],
+  ["式の無いテンプレート", `${IMPORT}message(locale, \`a\`);`, ["a"]],
+  ["属性の中の呼び出し", `${IMPORT}const x = <i aria-label={message(locale, "a")} />;`, ["a"]],
+  ["別名の import", `import { message as m } from "@pelway/i18n"; m(locale, "a");`, ["a"]],
+  ["namespace の import", `import * as i18n from "@pelway/i18n"; i18n.message(locale, "a");`, ["a"]],
+  ["条件式の両枝", `${IMPORT}message(locale, state === "x" ? "a" : "b");`, ["a", "b"]],
+  ["定数", `${IMPORT}const KEY = "a"; message(locale, KEY);`, ["a"]],
+  ["定数の別名", `${IMPORT}const A = "a"; const B = A; message(locale, B);`, ["a"]],
+  ["互いを指す定数", `${IMPORT}const A = B; const B = A; message(locale, A);`, []],
+  ["キーの表", `${IMPORT}const KEYS = { x: "a", "y": "b" } as const; message(locale, KEYS[state]);`, ["a", "b"]],
+  ["キーを返す関数", `${IMPORT}function keyOf() { return "a"; } message(locale, keyOf());`, ["a"]],
+  [
+    "MessageKey と書いた配列を回す",
+    `${IMPORT}const KEYS: MessageKey[] = ["a", "b"]; KEYS.map((key) => message(locale, key));`,
+    ["a", "b"],
+  ],
+  ["MessageKey を返す関数", `${IMPORT}const keyOf = (on: boolean): MessageKey => (on ? "a" : "b");`, ["a", "b"]],
+  ["MessageKey の satisfies", `${IMPORT}const T = [{ key: "a" }] satisfies { key: MessageKey }[];`, ["a"]],
+  ["注釈", `${IMPORT}// message(locale, "a")`, []],
+  ["型", `${IMPORT}type Key = "a";`, []],
+  ["属性の文字列", `${IMPORT}const x = <i id="a" />;`, []],
+  ["属性の式の文字列", `${IMPORT}const x = <i data-testid={"a"} />;`, []],
+  ["キーに使わない定数", `${IMPORT}const TEST_ID = "a";`, []],
+  ["キーでない引数", `${IMPORT}message(locale, "b", { name: "a" });`, ["b"]],
+  ["別のモジュールの同名の関数", `import { message } from "./log"; message(level, "a");`, []],
+])("使用に数えるキー: %s", (_label, source, expected) => {
+  expect([...referencedKeys("fixture.tsx", source)].sort()).toEqual(expected);
 });
 
 test("USED_KEYS は注釈を除いて読み、宣言が無ければ失敗にする", () => {
@@ -71,20 +89,25 @@ afterEach(() => {
   for (const directory of created.splice(0)) rmSync(directory, { recursive: true, force: true });
 });
 
-const runInTree = (messages: string): { code: number; errors: string[] } => {
+const makeTree = (messages: string): string => {
   const root = mkdtempSync(join(tmpdir(), "pelway-i18n-check-"));
   created.push(root);
   const files = {
     "client/packages/i18n/src/messages.ts": messages,
-    "client/packages/ui/src/View.tsx": `message(locale, "ui");`,
-    "client/apps/desktop/src/renderer/App.tsx": `message(locale, "app");`,
-    "client/apps/desktop/src/renderer/App.test.tsx": `message(locale, "only-test");`,
+    "client/packages/ui/src/View.tsx": `${IMPORT}message(locale, "ui");`,
+    "client/apps/desktop/src/renderer/App.tsx": `${IMPORT}message(locale, "app");`,
+    "client/apps/desktop/src/renderer/App.test.tsx": `${IMPORT}message(locale, "only-test");`,
     "crates/pelway-client-ui/src/i18n.rs": `pub const USED_KEYS: &[&str] = &["slint"];`,
   };
   for (const [path, content] of Object.entries(files)) {
     mkdirSync(dirname(join(root, path)), { recursive: true });
     writeFileSync(join(root, path), content);
   }
+  return root;
+};
+
+const runInTree = (messages: string): { code: number; errors: string[] } => {
+  const root = makeTree(messages);
   const errors: string[] = [];
   return { code: runI18nCheck(join(root, "client"), (line) => errors.push(line)), errors };
 };
@@ -98,4 +121,20 @@ test("入口は画面・部品・Slint の使用を合わせて調べ、誤り�
     code: 1,
     errors: ["どこからも使われないキー: only-test"],
   });
+});
+
+test("カタログのコードを実行せずに調べる", () => {
+  const all = `"ui": "u", "app": "a", "slint": "s"`;
+  const source = `${catalog(all, all)}export const messages = { ja, en };\nthrow new Error("実行された");\n`;
+  const client = join(makeTree(""), "client");
+  cpSync(join(import.meta.dir, "../packages/i18n/src"), join(client, "packages/i18n/src"), { recursive: true });
+  writeFileSync(join(client, "packages/i18n/src/messages.ts"), source);
+  mkdirSync(join(client, "scripts"));
+  for (const name of ["i18n-check.ts", "source-ast.ts"]) {
+    copyFileSync(join(import.meta.dir, name), join(client, "scripts", name));
+  }
+  symlinkSync(join(import.meta.dir, "../node_modules"), join(client, "node_modules"));
+  const result = Bun.spawnSync([process.execPath, join(client, "scripts/i18n-check.ts")]);
+  expect(result.stderr.toString()).toBe("");
+  expect(result.exitCode).toBe(0);
 });

@@ -1,10 +1,11 @@
 import { join } from "node:path";
-import { PLACEHOLDER } from "../packages/i18n/src/index";
+import { PLACEHOLDER } from "../packages/i18n/src/placeholder";
 import * as ast from "./source-ast";
 
 type Entry = { key: string; text: string };
 
 const LOCALES = ["ja", "en"] as const;
+const KEY_FUNCTIONS = new Set(["message", "text"]);
 
 function catalogEntries(fileName: string, program: ast.AstNode, locale: string): Entry[] {
   const declarators = ast
@@ -51,16 +52,83 @@ export function checkCatalog(fileName: string, sourceText: string, used: Readonl
   return failures;
 }
 
-// 呼び出しの引数までは追わず、ソースに書かれた文字列を使用とみなす。条件式や定数を経由するキーも数えるためで、
-// 代わりに、キーと同じ文字列を別の用途で書いたときは未使用を見逃す。
-export function referencedStrings(fileName: string, sourceText: string): Set<string> {
-  const strings = new Set<string>();
-  ast.walkAst(ast.parseSource(fileName, sourceText), (node, parent) => {
-    if (parent?.type === "JSXAttribute" || parent?.type === "TSLiteralType") return;
-    const text = ast.staticStringText(node);
-    if (text !== undefined) strings.add(text);
+const child = (node: ast.AstNode | undefined, name: string): ast.AstNode | undefined => {
+  const value = node?.[name];
+  return ast.isAstNode(value) ? value : undefined;
+};
+
+const identifierName = (node: ast.AstNode | undefined): string | undefined =>
+  node?.type === "Identifier" && typeof node["name"] === "string" ? node["name"] : undefined;
+
+function mentionsMessageKey(type: ast.AstNode | undefined): boolean {
+  let found = false;
+  if (type !== undefined) ast.walkAst(type, (node) => (found ||= identifierName(node) === "MessageKey"));
+  return found;
+}
+
+/** 値になる部分だけを返す。条件・比較・型・プロパティ名に書いた文字列はキーにならない。 */
+function valueNodes(node: ast.AstNode): (ast.AstNode | undefined)[] {
+  if (node.type.startsWith("TS") || node.type === "BinaryExpression") return [];
+  if (node.type === "ConditionalExpression") return [child(node, "consequent"), child(node, "alternate")];
+  if (node.type === "SwitchCase") return ast.nodeChildren(node["consequent"]);
+  if (node.type === "Property") return [child(node, "value")];
+  if (node.type === "MemberExpression") return [child(node, "object")];
+  if (node.type === "VariableDeclarator") return [child(node, "init")];
+  return ast.childAstNodes(node);
+}
+
+/**
+ * 使用に数えるのは、message・text のキーの引数と、MessageKey と型を書いた宣言の中の文字列。
+ * 引数の名前は同じファイルの定義を名前だけでたどる（スコープは見ない）。
+ * たどれない使い方は未使用として失敗するので、定義に MessageKey と型を書いて直す。
+ */
+export function referencedKeys(fileName: string, sourceText: string): Set<string> {
+  const program = ast.parseSource(fileName, sourceText);
+  const functions = new Set<string>();
+  const namespaces = new Set<string>();
+  const definitions = new Map<string, ast.AstNode[]>();
+  const define = (name: string | undefined, value: ast.AstNode | undefined): void => {
+    if (name !== undefined && value !== undefined) definitions.set(name, [...(definitions.get(name) ?? []), value]);
+  };
+  ast.walkAst(program, (node) => {
+    if (node.type === "VariableDeclarator") define(identifierName(child(node, "id")), child(node, "init"));
+    if (node.type === "FunctionDeclaration") define(identifierName(child(node, "id")), child(node, "body"));
+    if (node.type !== "ImportDeclaration" || child(node, "source")?.["value"] !== "@pelway/i18n") return;
+    for (const specifier of ast.nodeChildren(node["specifiers"])) {
+      const local = identifierName(child(specifier, "local"));
+      if (local === undefined) continue;
+      if (specifier.type === "ImportNamespaceSpecifier") namespaces.add(local);
+      else if (KEY_FUNCTIONS.has(identifierName(child(specifier, "imported")) ?? "")) functions.add(local);
+    }
   });
-  return strings;
+
+  const keys = new Set<string>();
+  const visited = new Set<ast.AstNode>();
+  const collect = (expression: ast.AstNode | undefined): void => {
+    const node = ast.unwrapExpression(expression);
+    if (node === undefined || visited.has(node)) return;
+    visited.add(node);
+    const text = ast.staticStringText(node);
+    if (text !== undefined) keys.add(text);
+    else if (node.type === "Identifier") definitions.get(identifierName(node) ?? "")?.forEach(collect);
+    else valueNodes(node).forEach(collect);
+  };
+  const isKeyFunction = (callee: ast.AstNode | undefined): boolean =>
+    callee?.type === "MemberExpression"
+      ? namespaces.has(identifierName(child(callee, "object")) ?? "") &&
+        KEY_FUNCTIONS.has(identifierName(child(callee, "property")) ?? "")
+      : functions.has(identifierName(callee) ?? "");
+  ast.walkAst(program, (node) => {
+    if (node.type === "CallExpression" && isKeyFunction(child(node, "callee"))) {
+      collect(ast.nodeChildren(node["arguments"])[1]);
+    }
+    if (mentionsMessageKey(child(child(node, "id"), "typeAnnotation"))) collect(child(node, "init"));
+    if (mentionsMessageKey(child(node, "returnType"))) collect(child(node, "body"));
+    if (/^TS(As|Satisfies)Expression$/.test(node.type) && mentionsMessageKey(child(node, "typeAnnotation"))) {
+      collect(child(node, "expression"));
+    }
+  });
+  return keys;
 }
 
 /** Slint 版の画面が使うキー。Slint の廃止までは、移した文言をここにあるだけで使用中と数える。 */
@@ -78,7 +146,7 @@ export function runI18nCheck(clientDir: string, err: (line: string) => void = co
     rustUsedKeys(ast.readRegularFile(join(repoRoot, "crates/pelway-client-ui/src/i18n.rs"), repoRoot)),
   );
   for (const file of ast.sourceFilesInRoots(roots, clientDir)) {
-    for (const text of referencedStrings(file, ast.readRegularFile(file))) used.add(text);
+    for (const key of referencedKeys(file, ast.readRegularFile(file))) used.add(key);
   }
   const catalogPath = join(clientDir, "packages/i18n/src/messages.ts");
   const failures = checkCatalog("messages.ts", ast.readRegularFile(catalogPath, clientDir), used);
