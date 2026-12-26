@@ -170,3 +170,14 @@ v0.6本文の元見出し100件を逆引きし、統合版の全見出しと追�
 | [Issue #182 受け入れ条件: 起点ごとの道具と受け取れる入力、外部起点の run の新規宛先](https://github.com/hatai/Pelway/issues/182) | [統合先](body/03-ai-bot-runtime.md#ch03-run-origin) | 追加 | Issue #182 に基づく新設。Rakazo と nightly-labs/openbot の考え方だけを参照しコードは移植しない |
 | [Issue #182 受け入れ条件: Webhook の秘密の扱い](https://github.com/hatai/Pelway/issues/182) | [統合先](body/11-integrations.md#ch11-webhook-secret) | 追加 | Issue #182 に基づく新設。Rakazo と nightly-labs/openbot の考え方だけを参照しコードは移植しない |
 | [Issue #207 受け入れ条件: テナント解決の方式、主張との不一致の扱い、RLSとの役割分担](https://github.com/hatai/Pelway/issues/207) | [統合先](body/04-data-api-realtime.md#ch04-tenant-resolution) | 追加 | Issue #207 に基づく新設。block/buzz の考え方だけを参照しコードは移植しない |
+| [Issue #415 受け入れ条件: AI Botを外す・戻すの全体](https://github.com/hatai/Pelway/issues/415) | [統合先](body/03-ai-bot-runtime.md#ch03-bot-removal) | 追加 | Issue #415 に基づく新設。エンジニアチームの仕様案を採り、v0.7 本文と照合して具体化した |
+| [Issue #415 受け入れ条件: 所属の状態と世代番号による直前検査](https://github.com/hatai/Pelway/issues/415) | [統合先](body/03-ai-bot-runtime.md#ch03-bot-removal-state) | 追加 | Issue #415 に基づく新設。エンジニアチームの仕様案を採り、v0.7 本文と照合して具体化した |
+| [Issue #415 受け入れ条件: 外した瞬間に止めるものの一覧](https://github.com/hatai/Pelway/issues/415) | [統合先](body/03-ai-bot-runtime.md#ch03-bot-removal-stop) | 追加 | Issue #415 に基づく新設。エンジニアチームの仕様案を採り、v0.7 本文と照合して具体化した |
+| [Issue #415 受け入れ条件: 確実にはできないことと、提供元ごとの失効結果の表示](https://github.com/hatai/Pelway/issues/415) | [統合先](body/03-ai-bot-runtime.md#ch03-bot-removal-limits) | 追加 | Issue #415 に基づく新設。エンジニアチームの仕様案を採り、v0.7 本文と照合して具体化した |
+| [Issue #415 受け入れ条件: 秘密の値と接続の削除](https://github.com/hatai/Pelway/issues/415) | [統合先](body/03-ai-bot-runtime.md#ch03-bot-removal-credentials) | 追加 | Issue #415 に基づく新設。エンジニアチームの仕様案を採り、v0.7 本文と照合して具体化した |
+| [Issue #415 受け入れ条件: 残すものの一覧と、外した操作の監査記録](https://github.com/hatai/Pelway/issues/415) | [統合先](body/03-ai-bot-runtime.md#ch03-bot-removal-keep) | 追加 | Issue #415 に基づく新設。エンジニアチームの仕様案を採り、v0.7 本文と照合して具体化した |
+| [Issue #415 受け入れ条件: 記憶の凍結と、期間経過後の鍵ごとの消去](https://github.com/hatai/Pelway/issues/415) | [統合先](body/03-ai-bot-runtime.md#ch03-bot-removal-memory) | 追加 | Issue #415 に基づく新設。エンジニアチームの仕様案を採り、v0.7 本文と照合して具体化した |
+| [Issue #415 受け入れ条件: 戻るときの範囲](https://github.com/hatai/Pelway/issues/415) | [統合先](body/03-ai-bot-runtime.md#ch03-bot-removal-restore) | 追加 | Issue #415 に基づく新設。エンジニアチームの仕様案を採り、v0.7 本文と照合して具体化した |
+| [Issue #415 受け入れ条件: 外せる人と、外す・戻すの監査記録](https://github.com/hatai/Pelway/issues/415) | [統合先](body/03-ai-bot-runtime.md#ch03-bot-removal-actor) | 追加 | Issue #415 に基づく新設。エンジニアチームの仕様案を採り、v0.7 本文と照合して具体化した |
+| [Issue #415 受け入れ条件: クライアントの挙動](https://github.com/hatai/Pelway/issues/415) | [統合先](body/03-ai-bot-runtime.md#ch03-bot-removal-client) | 追加 | Issue #415 に基づく新設。エンジニアチームの仕様案を採り、v0.7 本文と照合して具体化した |
+| [Issue #415 受け入れ条件: 受け入れ試験の案6項](https://github.com/hatai/Pelway/issues/415) | [統合先](body/03-ai-bot-runtime.md#ch03-bot-removal-tests) | 追加 | Issue #415 に基づく新設。エンジニアチームの仕様案を採り、v0.7 本文と照合して具体化した |
