@@ -124,7 +124,7 @@ mise run client:dev
 |---|---|
 | `link.exe` が見つからない | 手順 1 の Build Tools を入れ、PowerShell を開き直す |
 | 「この worktree の開発版はもう動いています」と出る | `mise run client:stop` のあとで起動し直す |
-| サーバーが待ち受けを始められない | 同じアドレスを使っているプロセスを止める。止められないときは、`$env:PELWAY_DEMO_BIND_ADDR = "127.0.0.1:9999"` を実行してから `mise run client:dev` で起動し直す |
+| サーバーが待ち受けを始められない | 同じアドレスを使っているプロセスを止める。止められないときは、`Remove-Item Env:PELWAY_SERVER_URL -ErrorAction SilentlyContinue` と `$env:PELWAY_DEMO_BIND_ADDR = "127.0.0.1:9999"` を実行してから `mise run client:dev` で起動し直す |
 | 窓に「つながっていません」が出続ける | PowerShell の出力でサーバーが終わっていないかを見て、`client:dev` を起動し直す |
 
 ## WSL で動かす場合の違い
