@@ -68,18 +68,18 @@ impl ServerLock {
     }
 
     /// 接続が切れるまで待ち、その理由を返す。切れると lock も外れ、別のサーバーが起動
-    /// できるので、呼び出し側はすぐに終了する。`release` が立ったら、lock を放して
-    /// `None` を返す。
+    /// できるので、呼び出し側はすぐに終了する。`release` が立ったら、接続が
+    /// 生きていることを確かめ、lock を放して `None` を返す。
     #[must_use]
     pub fn wait_until_lost(mut self, release: &AtomicBool) -> Option<PersistError> {
         self.runtime.block_on(async {
             loop {
                 tokio::time::sleep(CHECK_INTERVAL).await;
-                if release.load(Ordering::Relaxed) {
-                    return None;
-                }
                 if let Err(err) = with_timeout(self.conn.ping()).await {
                     return Some(err);
+                }
+                if release.load(Ordering::Relaxed) {
+                    return None;
                 }
             }
         })

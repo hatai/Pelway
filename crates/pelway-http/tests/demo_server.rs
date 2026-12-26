@@ -25,6 +25,8 @@ use pelway_http::mail::{
     ACCOUNT_ENV, ALLOWED_ENV, DATABASE_URL_ENV, ENABLED_ENV, FROM_ENV, LOOPBACK_ENV, TOKEN_ENV,
 };
 use serde_json::{Value, json};
+use sqlx::migrate::Migrate;
+use sqlx::{Connection, PgConnection};
 
 /// 既定の固定ポートを使うテスト同士が同時に起動しないようにする。
 static PROCESS_LOCK: Mutex<()> = Mutex::new(());
@@ -732,7 +734,7 @@ fn unsafe_database_starts_safe_mode_with_reason_word_only() {
     };
     drop(spawn());
 
-    // 後のものほど起動の先の段階で失敗する。どれも 2 つ目の SQL で元に戻る。
+    // どれも 2 つ目の SQL で元に戻る。
     for (reason, damage, repair) in [
         (
             "load_failed",
@@ -785,5 +787,52 @@ fn unsafe_database_starts_safe_mode_with_reason_word_only() {
         drop(repaired);
         drop(server);
     }
+    rt.block_on(db.dispose());
+}
+
+// #790: 起動の途中でデータベースとの接続が切れたときは、起動し直せば直るので、安全モードに
+// 留まらずに終了する。
+#[test]
+fn connection_lost_during_startup_exits_instead_of_safe_mode() {
+    let rt = tokio::runtime::Runtime::new().expect("runtime");
+    let Some(db) = rt.block_on(common::TestDb::new()) else {
+        eprintln!("skip: PELWAY_DATABASE_URL が未設定（PostgreSQL が必要）");
+        return;
+    };
+    let _context = rt.enter();
+    let mut migrating = rt
+        .block_on(PgConnection::connect(&db.url()))
+        .expect("connect");
+    rt.block_on(migrating.lock()).expect("migration lock");
+    let mut child = demo_server_command()
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .env("PELWAY_DEMO_BIND_ADDR", "127.0.0.1:0")
+        .env(DATABASE_URL_ENV, db.url())
+        .spawn()
+        .expect("spawn pelway-demo-server");
+
+    // 移行の lock を待っているサーバーの接続を、データベースの再起動のようにすべて切る。
+    let cut = "WITH waiting AS (SELECT count(*) AS n FROM pg_locks l \
+         JOIN pg_database d ON d.oid = l.database \
+         WHERE l.locktype = 'advisory' AND NOT l.granted AND d.datname = current_database()) \
+         SELECT count(pg_terminate_backend(l.pid)) FROM pg_locks l \
+         JOIN pg_database d ON d.oid = l.database, waiting \
+         WHERE waiting.n > 0 AND l.locktype = 'advisory' AND d.datname = current_database() \
+         AND l.pid <> pg_backend_pid()";
+    let was_cut = wait_until(|| {
+        let n: i64 = rt
+            .block_on(sqlx::query_scalar(cut).fetch_one(&mut migrating))
+            .expect("terminate");
+        n == 2
+    });
+    // 安全モードに入ったときは、標準入力を閉じると正常に終わる。
+    drop(child.stdin.take());
+    let output = child.wait_with_output().expect("wait");
+    assert!(was_cut, "lock を待つ接続と、使っている印の接続を切ること");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert_eq!(stdout, "", "待ち受けを始めない");
+    assert!(!output.status.success());
     rt.block_on(db.dispose());
 }
