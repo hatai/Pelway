@@ -393,6 +393,10 @@
   },
   {
     "from": "body/13-operational-defaults.md",
+    "to": "../../../operations/audit-log-shipping.md"
+  },
+  {
+    "from": "body/13-operational-defaults.md",
     "to": "../../../operations/backup-recovery.md"
   },
   {
