@@ -99,4 +99,4 @@
 [grokplans]: https://cursor.com/help/grok-bot/plans
 [grokprice]: https://cursor.com/pricing
 [grokadmin]: https://docs.x.ai/grok-bot/teams-and-enterprises
-[grokcl]: https://cursor.com/changelog
+[grokcl]: https://cursor.com/changelog/multiplayer-slack

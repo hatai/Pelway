@@ -24,7 +24,7 @@
 | AIの役割・専門性の設定 | Coworkerは名前、handle（@メンションの宛先）、soul（system prompt）、モデル、使える道具の種類、記憶、skill、ファイル、DBを持つ。モデルは会話ごとに変えられる。テンプレートから作るか、仕事を一文で説明して作る。 | [Concepts][concepts] [公式][rerun] |
 | AI間の引き継ぎ | Coworkerは別のCoworkerを呼び出して仕事を渡す（例：見込み客を探す、連絡する、CRMに登録する）。他のCoworkerからの呼び出しも実行（run）の起点になる。 | [公式][rerun] [Concepts][concepts] |
 | 実行能力 | Coworkerごとの画面とブラウザで、APIのないアプリも操作する。shell、ファイル、DB。 | [Computer use][cu] [Concepts][concepts] |
-| 承認・権限管理 | 製品として強制されるのは支出で、承認なしに購入できない。送信や削除などは利用者がCoworkerに与える指示で決まる。止まったrunはboardと通知に質問を残して待つ。workspaceの誰でも承認でき、最初に応答した人がrunを再開させる。autopilotがオンなら、Chief of Staffが利用者の書いたルールで質問に答える。 | [Human in the loop][hitl] |
+| 承認・権限管理 | 製品として強制されるのは支出で、承認なしに購入できない。送信や削除などは利用者がCoworkerに与える指示で決まる。止まったrunはboardと通知に質問を残して待つ。既定ではworkspaceの誰でも承認でき、最初に応答した人がrunを再開させる。Coworkerごとに「Approved by」で1人を選ぶと、その人だけが承認できる。[誰が承認するか][rerunwho] autopilotがオンなら、Chief of Staffが利用者の書いたルールで質問に答える。 | [Human in the loop][hitl] |
 | AIの処理の場所と、Xへの投稿 | workspaceのPrivacyの設定で、Rerun creditのAIをどこで動かすか（場所を問わない、欧州、米国）を選べる。Xへの投稿と返信は、設定で切らない限り、Coworkerが先に尋ねる。 | [変更履歴][changelog] |
 | 役割（人） | Owner、Builder（Box、Coworker、アプリ、自動化を作る。招待したメンバーの既定）、Viewer（閲覧）。 | [Teams][teams] |
 | 外部連携 | アプリ（Stripe、Gmail、Notion、Slackなど）はCoworkerごとに入れる。任意のMCPサーバーを登録できる。READMEは「200+の連携、任意のMCP、Composio経由の2,000+のアプリ」、トップページは「3,000+の連携」と記載。 | [Concepts][concepts] [README][repo] [公式][rerun] |
@@ -66,7 +66,7 @@
 | 観点 | Rerun | Pelway（構想） | Pelwayでの扱い |
 |---|---|---|---|
 | 人とAIの同席 | boardを共有し、会話はCoworkerごと | 複数人と複数AIが同じチャンネル | 同じ会話での同席は差を出せる可能性がある |
-| 承認者 | workspaceの誰でも承認でき、最初の応答で再開 | 判断する人を指定する | 「誰の判断待ちか」を固定する方針を保つ |
+| 承認者 | 既定は会話にいる誰でも。Coworkerごとに承認者を1人に固定できる | 判断する人を指定する | 「誰の判断待ちか」を固定する方針を保つ |
 | 承認の強制 | 製品で強制するのは支出。Xへの投稿は既定で先に尋ねる。ほかの送信・削除は指示次第 | 外部操作は承認を実行内容に結び付ける | 送信も製品側で止める点を比較の観点にする |
 | 承認の表示 | メッセージ欄の上のカード、項目ごとの承認、差分表示 | 本文・宛先・添付を固定し、変更時は差分を見せる | 項目ごとの承認と差分表示を参考にする |
 | 対応待ち | To handleタブ、board左下の件数 | 判断待ちを「今日」画面にまとめる | 件数と一覧の両方を出す方式を参考にする |
@@ -101,6 +101,7 @@
 - [Rerun：README スクリーンショット（screen-team）](https://github.com/rerun-build/rerun/blob/main/.github/assets/screen-team.jpg)
 - [Rerun：Changelog](https://rerun.build/changelog)
 
+[rerunwho]: https://github.com/rerun-build/rerun/blob/72ba5fe/apps/docs/agents/human-in-the-loop.mdx
 [rerun]: https://rerun.build/
 [pricing]: https://rerun.build/pricing
 [terms]: https://rerun.build/terms

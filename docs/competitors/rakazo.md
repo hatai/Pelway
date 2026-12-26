@@ -14,7 +14,7 @@
 | 提供形態 | セルフホスト（公開イメージとDocker Compose）と、ホスト版（app.rakazo.com。トップページにBeta表示）。[README][repo] [料金][pricing] |
 | 対応環境 | Web、デスクトップ（Electron。macOS・Windows・Linux）、iPhone・iPad・Android（Expo）。UI言語に日本語を含む。[README][repo] |
 | ライセンス | Apache-2.0。[README][repo] |
-| 価格 | セルフホスト無料。ホスト版は年払いの月あたりでStandard $16、Pro $40、Max $80、Ultra $160（月払いは$20、$50、$100、$200）。AIの利用枠と、ボットのコンピュータの利用枠（Standardは月$7.50分）を含む。7日間試用。専用サーバーの運用代行は$300/月。[料金][pricing2] |
+| 価格 | セルフホスト無料。ホスト版は年払いの月あたりでStandard $16、Pro $40、Max $80、Ultra $160（月払いは$20、$50、$100、$200）。AIの利用枠と、ボットのコンピュータの利用枠（Standardは月$7.50分）を含む。7日間試用。専用サーバーの運用代行は$300/月。[料金][pricing] |
 | データの所在地 | 料金の比較表で、ホスト版の各プランに「EU hosting」の含む表示。既定の保存地域と日本リージョンは未確認。セルフホストの置き場所は運営者の選択。[料金][pricing] |
 | コミュニティ | スター約8.1k、fork約1.5k（2026-11-13時点）。リポジトリ作成は2026-08-13、最新版v0.11.0（2026-11-12 JST公開）。[リポジトリAPI][repoapi] [v0.11.0][release] |
 
@@ -141,4 +141,3 @@
 [selfhost]: https://rakazo.com/docs/self-host/
 [providers]: https://rakazo.com/docs/self-host-sandbox-providers/
 [audit]: https://rakazo.com/docs/self-host-audit-log/
-[pricing2]: https://rakazo.com/pricing

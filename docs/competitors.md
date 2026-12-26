@@ -126,7 +126,7 @@ Pelwayに決まる前に検討し、既存利用を理由に見送った候補�
 2. 承認の有無より、対象と責任者を具体化する。Contextの依頼者権限、CircleChatの危険操作の停止、GoodStrataの根拠付きinboxは比較基準になる。Pelwayでは「誰の資格で、どの宛先へ、何を変えるか、誰が承認できるか」をtaskに結び付ける設計を提案する。ただし、承認者の指名と内容変更時の再承認は[agentes.chat](competitors/agentes-chat.md)も公式文書に記載し、検証できる操作の記録は[CircleChat](competitors/circlechat.md)が持つため、これらだけでは差別化にならない。差の候補は、担当を替えたときの承認と途中の仕事の引き継ぎ、読者の範囲を超えた投稿の停止、AI処理と保存の国内限定で、顧客の必要は未検証。[Context][context] [CircleChat][circle] [GoodStrata][goodstrata]
 3. AI別実行環境は費用と引き継ぎを含めて検証する。Grok Botの利用者単位共有、Rerunのworkspace単位共有、Contextのtask別sandboxは異なる構成。Pelwayでは資格情報・fileの分離、共同成果物へのアクセス、停止・再開費用を試作で比べる。VMだけで安全性や採算が証明されたとは扱わない。[Grok Bot][grokadmin] [Rerun][rerun] [Context][context]
 4. 独立チャットへ移る理由を一つの業務で検証する。Slackは既存channelで目的別agentを使え、Teamsは既存の組織管理・配布経路を持つ。Pelwayでは、調査AIと資料AIの提案書作成を二人の人間がレビューし、外部送信だけ承認する業務などで、履歴と判断待ちをまとめる価値を試す。[Slack][slack] [Teams][teams]
-5. 人の席数と実行原価を分けた価格説明を試す。CircleChat・Rerun・Bullpenはworkspace単位、Context・Mantleは人単位、Reasonは席とcredits、GroupChatは持ち込みagent費用を別にする。Pelwayも人の参加費、AI実行枠、VM、外部tool費、上限時の停止を分けて見積もる案がある。競合の表示価格だけから料金下限は決めない。[CircleChat][circle] [Rerun][rerun] [Context][context] [Mantle][mantleprice] [Reason][reasonprice] [GroupChat][groupchat] [Bullpen][bullpen]
+5. 人の席数と実行原価を分けた価格説明を試す。CircleChat・Rerun・Bullpenはworkspace単位、Mantleは人単位、Contextは導入ごとの見積もり（以前は人単位）、Reasonは席とcredits、GroupChatは持ち込みagent費用を別にする。Pelwayも人の参加費、AI実行枠、VM、外部tool費、上限時の停止を分けて見積もる案がある。競合の表示価格だけから料金下限は決めない。[CircleChat][circle] [Rerun][rerun] [Context][context] [Mantle][mantleprice] [Reason][reasonprice] [GroupChat][groupchat] [Bullpen][bullpen]
 
 確認できた差は、Teamsのagent間メッセージ配信や実行環境の単位など、特定の仕様・経路に限られる。日本語業務への適合、承認疲れ、AIの割り込み頻度、複数人の権限衝突を各社がどこまで解決するかは未確認。「他社にはできない」ではなくPelwayの評価項目として扱う。
 

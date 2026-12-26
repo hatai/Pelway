@@ -98,4 +98,4 @@
 [biz]: https://muse.ai/business
 [design]: https://muse.ai/blog/how-we-designed-muse
 [security]: https://muse.ai/blog/security-and-safety-for-ai-agents-our-approach-with-muse
-[museblog]: https://muse.ai/blog
+[museblog]: https://muse.ai/blog/how-we-built-muse-network
