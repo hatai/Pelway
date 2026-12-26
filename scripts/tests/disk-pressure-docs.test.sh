@@ -31,16 +31,6 @@ section() {
   ' "$1"
 }
 
-# lines_with <file> <pattern...> — どの pattern にも当たる行だけを残す。
-lines_with() {
-  local file="$1"
-  shift
-  local p
-  for p in "$@"; do
-    grep -F -- "$p" "$file" || return
-  done
-}
-
 # pressure — 「9. 片付け」の節のうち、ディスクの逼迫のブロック（見出しの行から最後の項まで）。
 # ブロックの外にある同じ語（settle の条件の「消す worktree」など）を拾わないように、範囲を絞る。
 scratch="$(mktemp)"
@@ -99,16 +89,15 @@ check keep_meaning "$S" \
   'pitchfork のデーモン `agent-worktree-prune` が毎時消す' \
   '残ったものは人間が `mise run agent-worktree-prune` で整理する'
 
-# 定期巡回の箇条書きから「9. 片付け」の空き容量の確認への参照。
+# 定期巡回の箇条書きから「9. 片付け」の空き容量の確認への参照。同じ行に両方があることを確かめる。
+# grep -q は最初の一致で読み込みを終え、書き込み側を SIGPIPE で失敗させるので、-q を付けずに終了コードで判定する。
 section "$RUNBOOK" '### 指揮役の定期巡回（スケジュール起床）' | grep -E '^- ' >"$scratch"
-lines_with "$S" '「9. 片付け」' '空き容量' >"$scratch.tmp" || failures+=("patrol_reference: 定期巡回の箇条書きに「9. 片付け」の空き容量の確認への参照が無い")
-rm -f "$scratch.tmp"
+grep -F -- '「9. 片付け」' "$S" | grep -F -- '空き容量' >/dev/null || failures+=("patrol_reference: 定期巡回の箇条書きに「9. 片付け」の空き容量の確認への参照が無い")
 
 # 仕様の入口A の項 8（worktree の片付け）から runbook「9. 片付け」への参照。項 8 の行だけを調べる。
 grep -E '^8\. 終わった worktree は' "$SPEC" >"$scratch"
 [ -s "$S" ] || failures+=("spec_item8: agent-team.md の入口A に項 8（終わった worktree）が無い")
-lines_with "$S" '`docs/agents/grokbot-runbook.md` の「9. 片付け」' >"$scratch.tmp" || failures+=("spec_reference: 項 8 に runbook の「9. 片付け」への参照句が無い")
-rm -f "$scratch.tmp"
+grep -F -- '`docs/agents/grokbot-runbook.md` の「9. 片付け」' "$S" >/dev/null || failures+=("spec_reference: 項 8 に runbook の「9. 片付け」への参照句が無い")
 
 if ((${#failures[@]})); then
   printf 'FAIL: %s\n' "${failures[@]}" >&2
