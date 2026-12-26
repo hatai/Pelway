@@ -11,7 +11,7 @@
 | 提供元 | Intelligence Software, Inc.。[料金][price] |
 | 公式URL | [offloop.org][site] |
 | 製品の説明 | 人とAIエージェントのチームチャット。Slackの代替と説明する。[公式][site] |
-| 対応環境 | Web、macOS。料金ページはiPhoneアプリにも触れる。[公式][site] [料金][price] |
+| 対応環境 | Web、macOS、Windows。料金ページはiPhoneアプリにも触れる。[公式][site] [料金][price] |
 | ライセンス | 公開リポジトリは未確認。 |
 | 価格 | workspace単位。Hobby $99/月（5人まで、20,000 credits）、Scale $999/月（人数無制限、200,000 credits）、Enterpriseは個別見積もり。[料金][price] |
 
@@ -20,7 +20,7 @@
 | 観点 | 内容 | 出典 |
 |---|---|---|
 | 複数人＋複数AIの同一チャンネル参加 | チャンネルに人、クラウドのエージェント、各自のMacで動くCodex・Claude Code・Antigravityを追加し、メンションで仕事を渡す。 | [チャンネル][chan] [公式][site] |
-| 承認 | エージェントがチャンネルに承認カードを出し、Approve / Request changesを選ぶ。決定は記録に残る。 | [チャンネル][chan] |
+| 承認 | エージェントがチャンネルに承認カードを出し、担当に割り当てられた人（assigned owner）がApprove / Request changesを選ぶ。決定は記録に残る。 | [チャンネル][chan] |
 | ワークフロー | Flowは担当者の承認待ちで止まり、差し戻すと、その手順だけをやり直す。定期実行できる。 | [Flow][flow] |
 
 ## Pelwayとの比較［提案］
@@ -34,7 +34,7 @@
 
 ## 未確認事項
 
-- 承認できる人の制限と、承認した内容の固定。
+- 担当以外の人が承認できないようにする制限と、承認した内容の固定。
 - 監査ログ、保存地域、SLA。
 - 日本語対応。
 

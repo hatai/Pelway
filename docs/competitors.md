@@ -10,7 +10,7 @@ Pelwayは、複数の人間と複数の専門AI同僚が同じチャンネルで
 
 「未確認」は今回の資料で裏付けられなかった項目を指し、機能が存在しないという意味ではない。複数モデルの選択と、複数AIの同席も区別する。VM、コンテナ、タスク別sandbox、ローカルPCは別の構成であり、「AIがPCを使う」だけでAI別の分離を推定しない。
 
-価格の確認日は2026-11-08（JST）。Google、Grok Bot、CopilotKit の OpenBot、Otti、Bullpenの価格は2026-11-11（JST）に再確認した。Rakazoの価格は2026-11-13（JST）に確認した。サービスごとに2026-12-26（JST）に確かめ直した範囲は「2026-12-26の再確認」にまとめる。金額は公式の米ドル表示を使い、円換算はしない。契約期間と追加費用を区別し、最安総額の順位は作らない。提供元は公式のブランドを基本とし、運営法人名を確認できない場合は明記する。
+価格の確認日は2026-11-08（JST）。Google、Grok Bot、CopilotKit の OpenBot、Otti、Bullpenの価格は2026-11-11（JST）に再確認した。Rakazoの価格は2026-11-13（JST）に確認した。サービスごとに2026-12-26（JST）に確かめ直した範囲は「2026-12-26の再確認」にまとめる。金額は公式の表示を使い（CircleChatはユーロ、ほかは米ドル）、円換算はしない。契約期間と追加費用を区別し、最安総額の順位は作らない。提供元は公式のブランドを基本とし、運営法人名を確認できない場合は明記する。
 
 ## サービス別の比較ドキュメント
 
@@ -31,9 +31,9 @@ Pelwayは、複数の人間と複数の専門AI同僚が同じチャンネルで
 |---|---|---|
 | [agentes.chat](competitors/agentes-chat.md) | 人と複数のAIがチャンネルに参加し、承認は1つの操作と値に効く。承認者の指名と監査ログを持つ | 担当を替えたときの引き継ぎ、国内限定 |
 | [Kylon](competitors/kylon.md) | 承認カードを特定の人に宛て、送信は下書きで止まり、結果が不明な送信を表示する | 不明な送信を人が確定して記録に残すこと、国内限定 |
-| [Offloop](competitors/offloop.md) | チャンネル内の承認カードと、担当者の承認を待つワークフロー | 承認者の制限と承認内容の固定は、Offloopの資料で確認できない |
+| [Offloop](competitors/offloop.md) | チャンネル内の承認カードと、担当者の承認を待つワークフロー | 担当の人が承認する。担当以外を止めるかと、承認内容の固定は、Offloopの資料で確認できない |
 | [Ando](competitors/ando.md) | 各自のAIがメンバーとして参加し、AI同士の相談の結論を人が承認する | 外部操作の承認は、Andoの資料で確認できない |
-| [Octopus22](competitors/octopus22.md) | 判断待ちを1つのInboxに集める | 承認者の指名は、Octopus22の資料で確認できない |
+| [Octopus22](competitors/octopus22.md) | 判断待ちを1つのInboxに集める | 個人情報を含むメールは責任者が承認する。ほかの操作の承認者の指名は、資料で確認できない |
 
 ### 調査済みの製品
 
@@ -50,7 +50,8 @@ Pelwayは、複数の人間と複数の専門AI同僚が同じチャンネルで
 | Muse | つながった人同士のMuseが連絡し合うMuse Networkが加わった |
 | Teams | Channel Agentは[公式文書](https://learn.microsoft.com/en-us/microsoftteams/set-up-channel-agent-teams)で引き続きパブリックプレビュー |
 | Buzz | [ARCHITECTURE](https://github.com/block/buzz/blob/main/ARCHITECTURE.md)は、承認ゲートに達した実行が失敗扱いになることを引き続き記載 |
-| Bullpen、Cosmo、Elsewhere、GoodStrata、GroupChat、Otti、Rerun | 公式トップ、料金、変更履歴の範囲で、比較を変える違いは見つからなかった |
+| Bullpen、Cosmo、Elsewhere、GoodStrata、GroupChat、Otti | 公式トップ、料金、変更履歴の範囲で、比較を変える違いは見つからなかった |
+| Rerun | AIを動かす場所を欧州か米国に絞れる。Xへの投稿は既定で先に尋ねる。スマホのアプリが加わった |
 | Slack | 開発者向けの変更履歴と[Slack Codeの紹介](https://www.salesforce.com/introducing-slack-code/)だけを確かめた。Agentforceと価格は確かめ直していない |
 
 ## 競合機能比較
@@ -93,7 +94,7 @@ ContextとCircleChatは、共有channel、専門AI、実行、承認を同じ製
 
 Teamsには他agentのメッセージ配信制約に加え、Copilot Studio agentをgroup chat・channelで使う場合、利用者認証が必要なSharePoint等のknowledge sourceを使えないという制約が記載される。これは特定経路の制約であり、Microsoft製品全体の非対応という意味ではない。[Teams会話仕様][teamsbots] [Copilot Studio制約][teams]
 
-Cosmoはprivate beta、CopilotKit の OpenBot Businessはearly access。公開説明を一般提供・本番導入の保証へ読み替えない。Elsewhereは指定URLの現行製品を記載し、同名の別サービスを混ぜていない。[Cosmo][cosmo] [CopilotKit の OpenBot][openbot] [Elsewhere][elsewhere]
+Cosmoはprivate beta。CopilotKit の OpenBotはホスト版とTeamを販売し、SlackとTeamsはearly access。公開説明を一般提供・本番導入の保証へ読み替えない。Elsewhereは指定URLの現行製品を記載し、同名の別サービスを混ぜていない。[Cosmo][cosmo] [CopilotKit の OpenBot][openbot] [Elsewhere][elsewhere]
 
 ## 名称衝突
 

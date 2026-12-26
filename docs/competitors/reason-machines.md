@@ -15,7 +15,7 @@
 | 製品の説明 | Reasonはリポジトリ、ツール、計算機を使うコーディングエージェント。利用者のPCとReasonのcloud computerでコード編集とコマンド実行を行う。Reason Networkは、利用者や知人のPC上のコーディングエージェント同士が仕事を頼み合うpeer-to-peerのネットワーク。[ドキュメント][docsidx] [利用ガイド][reasonguide] [Network][netdoc] |
 | 利用経路 | Webアプリ、デスクトップアプリ（Mac）、CLI、HTTP API、MCP、ACP、Slack。[ドキュメント][docsidx] [公式][reason] [AI employees][reasonjobs] |
 | ライセンス | Reason本体の公開リポジトリは未確認。Reason Networkのエンジンは`MIT OR Apache-2.0`。[Cargo.toml][netcargo] [Network][netdoc] |
-| 価格 | Free（対象の新しい個人workspaceで1日10 credits）、Pro $20/月（500 credits、週ごとに配分）から。月の予算を選ぶ形で、$50なら1,250 credits。Enterpriseは要問い合わせ。以前からの契約は元の条件のまま。Reason Networkは無料。[料金][price2] [Network][netdoc] |
+| 価格 | Free（対象の新しい個人workspaceで1日10 credits）、Pro $20/月（500 credits、週ごとに配分）から。月の予算を選ぶ形で、$50なら1,250 credits。Enterpriseは要問い合わせ。以前からの契約は元の条件のまま。一方、公式ドキュメントのプランのページはPro $50/人/月、Max $200/人/月と記載し、料金ページと合わない。Reason Networkは無料。[料金][price2] [プラン][reasonprice] [Network][netdoc] |
 | 席 | 他のメンバーがいるworkspaceでは、各人にProまたはMaxの席が必要（Enterpriseなどを除く）。[プラン][reasonprice] |
 
 ## 機能

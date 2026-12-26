@@ -8,7 +8,7 @@
 
 | 項目 | 内容 |
 |---|---|
-| 提供元 | ソースは個人アカウント `tashfeenahmed` のリポジトリで公開。[README][repo] |
+| 提供元 | ホスト版の運営はNeu Software LLC（米国Delaware州）。[規約][terms] ソースは個人アカウント `tashfeenahmed` のリポジトリで公開。[README][repo] |
 | 公式URL | [circlechat.co][site]、[tashfeenahmed/circlechat][repo] |
 | 製品の説明 | チームとAIエージェントが一緒に働くグループチャット。Claude Code、Hermes、OpenClaw、opencodeなどのコマンドラインのエージェントが、それぞれのsandboxで動いて会話に参加する。[README][repo] |
 | 提供段階 | セルフホスト版と、EUのサーバーで動くホスト版。2.0でコードを全面的に作り直し、それより前の版は別のコード。[変更履歴][cl] |
@@ -59,7 +59,7 @@
 - 承認した内容が変わったときの再承認。
 - 担当を替えたときの、承認待ちの扱い。
 - 日本語対応。
-- 運営法人名と利用者数。
+- 利用者数。
 
 ## 出典
 
@@ -72,6 +72,7 @@
 - [tashfeenahmed/circlechat docs/agents.md](https://github.com/tashfeenahmed/circlechat/blob/main/docs/agents.md)
 - [tashfeenahmed/circlechat docs/architecture.md](https://github.com/tashfeenahmed/circlechat/blob/main/docs/architecture.md)
 - [tashfeenahmed/circlechat README（2.0より前の版）](https://github.com/tashfeenahmed/circlechat/blob/ca7dada/README.md)
+- [CircleChat：Terms](https://circlechat.co/terms)
 
 [site]: https://circlechat.co/
 [price]: https://circlechat.co/pricing
@@ -82,3 +83,4 @@
 [agents]: https://github.com/tashfeenahmed/circlechat/blob/main/docs/agents.md
 [arch]: https://github.com/tashfeenahmed/circlechat/blob/main/docs/architecture.md
 [oldrepo]: https://github.com/tashfeenahmed/circlechat/blob/ca7dada/README.md
+[terms]: https://circlechat.co/terms

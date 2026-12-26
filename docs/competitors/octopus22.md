@@ -19,7 +19,7 @@
 | 観点 | 内容 | 出典 |
 |---|---|---|
 | 承認の対象 | 名前ではなく実際の効果で操作を判定する。読み取りは自由に行い、送信、支払い、公開、削除は承認を待つ。接続アプリの操作ごとに4つの設定を選べる。 | [承認][appr] |
-| 承認の例外 | 同僚自身のアドレスからのメールは、社外の宛先に個人情報や機微な情報を渡す場合を除いて、尋ねずに送る。 | [承認][appr] |
+| 承認の例外と責任者 | 同僚自身のアドレスからのメールは尋ねずに送る。社外の宛先に個人情報や機微な情報を渡すものは、その同僚の責任者が承認するまで止める。 | [承認][appr] [権限と承認][perm] |
 | 判断待ちの一覧 | 承認の依頼とメンションを1つのInboxに集め、メモを付けて承認・却下する。 | [承認][appr] |
 | 記録 | ツールの呼び出しをすべて手順ごとに残す。 | [承認][appr] |
 
@@ -34,7 +34,7 @@
 
 ## 未確認事項
 
-- 承認できる人の指定、承認した内容の固定。
+- 個人情報を含むメール以外の操作で承認できる人の指定、承認した内容の固定。
 - 複数の人が同じroomでAIを使う場合の権限。
 - 日本語対応、保存地域。
 
@@ -43,7 +43,9 @@
 - [Octopus22公式](https://octopus22.com/)
 - [Octopus22：Pricing](https://octopus22.com/pricing)
 - [Octopus22：Approvals](https://octopus22.com/features/approvals)
+- [Octopus22 Help：Permissions and approvals](https://octopus22.com/help/permissions-and-approvals)
 
 [site]: https://octopus22.com/
 [price]: https://octopus22.com/pricing
 [appr]: https://octopus22.com/features/approvals
+[perm]: https://octopus22.com/help/permissions-and-approvals

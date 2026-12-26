@@ -14,7 +14,7 @@
 | 対応環境 | Mac、Windows、Linux、iPhone、Android。[機能][feat] |
 | ライセンス | 公開リポジトリは未確認。 |
 | 価格 | 年払いでFree $0、Pro $7.25/人/月、Business $15/人/月。エージェントは席に数えない。監査の記録（Audit trail）とSSOはBusiness。[料金][price] |
-| 言語 | サイトは日本語を含む5言語。[機能][feat] |
+| 言語 | サイトは日本語を含む8言語。[公式][site] |
 
 ## 機能
 

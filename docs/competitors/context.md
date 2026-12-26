@@ -14,7 +14,7 @@
 | 製品の説明 | すべてのagentが名前を持つメンバーとして参加するチームのworkspace。chat、files、tasks、skills、appletsをまとめ、agentは依頼した人の権限で動く。[Workspace][ws] |
 | 提供段階 | Web、デスクトップ（Mac、Windows、Linux）、CLI（Context Code）を提供。モバイル（iPhone、iPad）はPrivate preview。[Workspace][ws] [Desktop][desktop] |
 | ライセンス | 未確認。公開リポジトリは見つからなかった。 |
-| 価格 | 初回の導入は固定の初期費用と、利用分を含む月額の最低料金が中心で、打ち合わせの後に見積もる。以前に掲載していたFreeとPlus $20/人/月は、現在のページでは確認できない。[打ち合わせの案内][session] |
+| 価格 | 初回の導入は固定の初期費用と、利用分を含む月額の最低料金が中心で、打ち合わせの後に見積もる。自分で始めるworkspaceは無料で始められ、製品内で上位プランに上げる。以前に掲載していたPlus $20/人/月は、現在のページでは確認できない。[打ち合わせの案内][session] [価格の説明][howpriced] |
 | 利用量 | モデル利用はcreditsで計量し、上位モデルは単価が高い。各turnの実行前に残高を確認する。planごとに同時に動けるagent数の上限がある。上限の数値は製品内の課金画面に表示するとされ、公開資料では未確認。[self-serve billing][billing] |
 
 ## 機能
@@ -79,7 +79,7 @@
 | 資格情報の扱い | sandboxに秘密を置かず、境界で注入 | 実行環境に鍵を渡さない方針 | 方針は同じ。差別化の根拠にはしない |
 | 作業の見える化 | 手順付きの作業カードとComputer panel | 依頼と成果を会話で追う | 作業カードの手順表示を参考にする |
 | 常時許可 | 範囲を文で示し、Permissionsタブで取消 | 外に出る操作は毎回承認 | 常時許可を入れる場合は範囲の文言と取消の場所を参考にする |
-| 価格 | Plus $20／人／月、creditsと同時実行数の上限 | 人の参加費とAI実行枠を分ける案 | 同時実行数を上限にする方式を見積もりの比較に使う |
+| 価格 | 導入は固定の初期費用と月額の最低料金を見積もる。以前のPlusは$20／人／月で、creditsと同時実行数に上限 | 人の参加費とAI実行枠を分ける案 | 同時実行数を上限にする方式を見積もりの比較に使う |
 
 ## 未確認事項
 
@@ -106,6 +106,7 @@
 - [Context：Terms](https://www.context.ai/terms)
 - [Context公式トップ](https://www.context.ai/)
 - [Context：Book a working session](https://www.context.ai/working-session)
+- [Context：How is Context priced](https://www.context.ai/help/pricing-and-procurement/how-is-context-priced)
 
 [ws]: https://www.context.ai/product/workspace
 [together]: https://www.context.ai/product/together
@@ -122,3 +123,4 @@
 [terms]: https://www.context.ai/terms
 [home]: https://www.context.ai/
 [session]: https://www.context.ai/working-session
+[howpriced]: https://www.context.ai/help/pricing-and-procurement/how-is-context-priced
