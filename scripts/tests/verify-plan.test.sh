@@ -72,6 +72,10 @@ check_js workflow_verify "$(plan_files --file "$p_wf")" \
 for p in mise.toml mise.lock scripts/verify-plan.ts unexpected.xyz; do
   check_js "full_$p" "$(plan_files --file "$p")" 'd.mode==="full"'
 done
+p_ael=".ael""/system.k"
+check_js ael_spec "$(plan_files --file "$p_ael")" 'd.mode==="targeted" && d.ael_check && d.script_tests.includes("scripts/tests/ael-boundaries.test.sh")'
+check_js ael_crates "$(plan_files --file "$p_auth")" 'd.ael_check'
+check_js ael_docs_only "$(plan_files --file "$p_doc")" '!d.ael_check'
 check_js explicit_all "$(plan_files --all --file "$p_doc")" 'd.mode==="full"'
 
 # 2. Temp git repo + minimal Cargo workspace + fake cargo runner checks
@@ -187,7 +191,7 @@ json_out="$("$BUN_BIN" "$PLANNER" --root "$REPO" --run --json --file "$p_doc" 2>
 TGT="$ROOT/mise-verify-targeted"
 mkdir -p "$TGT/scripts" "$TGT/docs/worklogs"
 cp "$PLANNER" "$TGT/scripts/verify-plan.ts"
-printf '/.hk-ran\n/.lint-ran\n/.links-ran\n/.media-ran\n' >"$TGT/.gitignore"
+printf '/.hk-ran\n/.lint-ran\n/.links-ran\n/.media-ran\n/.ael-ran\n' >"$TGT/.gitignore"
 cat >"$TGT/mise.toml" <<'EOS'
 [tasks.verify-lint]
 run = "touch .lint-ran"
@@ -201,6 +205,8 @@ run = "touch .hk-ran"
 run = "touch .links-ran"
 [tasks.media-dirs-check]
 run = "touch .media-ran"
+[tasks.ael-check]
+run = "touch .ael-ran"
 EOS
 sed -n '/^\[tasks\.verify\]/,/^\[tasks\.verify-lint\]/p' "$REPO/mise.toml" | sed '$d' >>"$TGT/mise.toml"
 git -C "$TGT" init -q -b main
@@ -224,7 +230,7 @@ git -C "$TGT" add scripts/doc-claims && git -C "$TGT" commit -q -m tool && git -
 [[ "$rc" == 0 ]] && grep -q '説明文が 1 件' "$ROOT/tgt-note.out" || fail "doc_claims_note: rc=$rc out=$(cat "$ROOT/tgt-note.out")"
 rm -f "$TGT/.hk-ran" "$TGT/.lint-ran"
 (cd "$TGT" && PATH="$BUN_LINK_DIR:$PATH" MISE_TRUSTED_CONFIG_PATHS="$TGT/mise.toml" mise run verify -- --all >"$ROOT/tgt-all.out" 2>&1); rc=$?
-[[ "$rc" == 0 && -f "$TGT/.lint-ran" ]] || fail "targeted_all_override: rc=$rc out=$(cat "$ROOT/tgt-all.out")"
+[[ "$rc" == 0 && -f "$TGT/.lint-ran" && -f "$TGT/.ael-ran" ]] || fail "targeted_all_override: rc=$rc out=$(cat "$ROOT/tgt-all.out")"
 
 if ((${#failures[@]})); then
   printf 'FAIL %s\n' "${failures[@]}"
