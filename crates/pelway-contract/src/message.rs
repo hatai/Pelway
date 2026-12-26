@@ -14,10 +14,6 @@ pub const CHANNEL_PATH: &str = "/v1/channels/{channel_id}";
 /// `POST/GET /v1/channels/{id}/messages`。投稿は `POST`、取得は `GET`）。
 pub const CHANNEL_MESSAGES_PATH: &str = "/v1/channels/{channel_id}/messages";
 
-/// reply-guard のチャンネル設定 API のパス（#453。緩和の変更は `POST`）。
-pub const CHANNEL_REPLY_GUARD_SETTINGS_PATH: &str =
-    "/v1/channels/{channel_id}/reply-guard-settings";
-
 /// [`CHANNELS_PATH`] の `{workspace_id}` を差し替えて、要求に使う実際の経路を作る。
 /// サーバー（`pelway-http`）の経路判定もテストもこの関数で経路を作り、
 /// 文字列リテラルで書き写さない（Issue #91）。
@@ -37,13 +33,6 @@ pub fn channel_path(channel_id: &ChannelId) -> String {
 #[must_use]
 pub fn channel_messages_path(channel_id: &ChannelId) -> String {
     CHANNEL_MESSAGES_PATH.replace("{channel_id}", channel_id.as_str())
-}
-
-/// [`CHANNEL_REPLY_GUARD_SETTINGS_PATH`] の `{channel_id}` を差し替えて、要求に使う実際の
-/// 経路を作る。
-#[must_use]
-pub fn channel_reply_guard_settings_path(channel_id: &ChannelId) -> String {
-    CHANNEL_REPLY_GUARD_SETTINGS_PATH.replace("{channel_id}", channel_id.as_str())
 }
 
 /// チャンネル。
@@ -110,10 +99,6 @@ mod tests {
         assert_eq!(
             channel_messages_path(&"ch-1".into()),
             "/v1/channels/ch-1/messages"
-        );
-        assert_eq!(
-            channel_reply_guard_settings_path(&"ch-1".into()),
-            "/v1/channels/ch-1/reply-guard-settings"
         );
         assert!(channels_path(&"ws-1".into()).starts_with("/v1/workspaces/"));
     }

@@ -1261,6 +1261,9 @@ fn reply_guard_blocks_secret_draft_before_approval_card() {
     let store = store.lock().expect("store");
     assert_eq!(store.reply_guard_notices().len(), 1);
     assert!(store.reply_guard_notices()[0].body.contains(secret));
+    assert_eq!(store.reply_guard_audit_entries().len(), 1);
+    let entry = &store.reply_guard_audit_entries()[0];
+    assert_eq!(entry.reason_code, "leak.credential_shape");
 }
 
 /// 下書きの投稿だけが連続投稿の上限に止められても、カードとタスクの状態は main と同じく

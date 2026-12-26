@@ -10,9 +10,7 @@ use std::sync::{Arc, Mutex};
 use pelway_contract::ids::{ChannelId, MemberId, WorkspaceId};
 use pelway_contract::ledger::ApprovalLedger;
 use pelway_contract::member::{ChannelMember, MemberKind};
-use pelway_contract::message::{
-    Channel, channel_messages_path, channel_path, channel_reply_guard_settings_path, channels_path,
-};
+use pelway_contract::message::{Channel, channel_messages_path, channel_path, channels_path};
 use pelway_contract::reply_guard_pipeline::REPLY_GUARD_AI_REJECTION;
 use pelway_contract::store::DataStore;
 use pelway_http::{SharedDataStore, SharedLedger, serve_with_store};
@@ -21,7 +19,6 @@ use serde_json::{Value, json};
 const WS: &str = "ws-synthetic-channels";
 const CH: &str = "ch-synthetic-talk";
 const ME: &str = "m-human-poster";
-const OTHER: &str = "m-other-human";
 const BOT: &str = "m-bot-runner";
 
 /// 生の HTTP/1.1 要求を 1 回送り、(状態コード, 本文) を返す。
@@ -71,11 +68,6 @@ fn spawn_server() -> (SocketAddr, SharedDataStore) {
                 member_id: MemberId::from(BOT),
                 display_name: "合成ボット".to_owned(),
                 member_kind: MemberKind::Bot,
-            },
-            ChannelMember {
-                member_id: MemberId::from(OTHER),
-                display_name: "合成 二郎".to_owned(),
-                member_kind: MemberKind::Human,
             },
         ],
     })
@@ -162,7 +154,7 @@ fn channel_list_and_info_are_served() {
     assert_eq!(info["channel_id"], CH);
     assert_eq!(info["name"], "合成チャンネル");
     let members = info["members"].as_array().expect("members is an array");
-    assert_eq!(members.len(), 3, "{info}");
+    assert_eq!(members.len(), 2, "{info}");
     assert_eq!(members[0]["member_id"], ME);
     assert_eq!(members[0]["member_kind"], "human");
     assert_eq!(members[1]["member_kind"], "bot");
@@ -364,19 +356,6 @@ fn route_and_input_validation() {
 
 const SECRET: &str = "PELWAY-CANARY-BODY-7Q2M9X-1234567890";
 
-fn post_guard_settings(addr: SocketAddr, channel: &str, member: &str, kind: &str) -> (u16, String) {
-    http(
-        addr,
-        "POST",
-        &channel_reply_guard_settings_path(&ChannelId::from(channel)),
-        &[
-            ("x-pelway-member-id", member),
-            ("x-pelway-member-kind", kind),
-        ],
-        br#"{"relax_code_paste":true}"#,
-    )
-}
-
 fn assert_secret_post_blocked(addr: SocketAddr, body: &str, client_msg_id: &str) {
     let (status, resp) = post_message(addr, CH, BOT, "bot", &message_body(client_msg_id, body));
     assert_eq!(status, 422, "{resp}");
@@ -402,39 +381,16 @@ fn bot_secret_posts_are_rejected_generically_and_not_listed() {
         assert_secret_post_blocked(addr, &body, id);
     }
     let store = store.lock().unwrap();
+    let entries = store.reply_guard_audit_entries();
+    assert_eq!(entries.len(), 2);
+    assert!(
+        entries
+            .iter()
+            .all(|e| e.body_hash.starts_with("hmac-sha256:"))
+    );
     assert_ne!(
-        store.reply_guard_audit_entries()[0].body_hash,
+        entries[0].body_hash,
         "hmac-sha256:8d7a5f02a8a08767b8ca4ed6200bba72e34c2d5c88a8069ddf87ffbbf17571ef",
         "起動時の鍵に差し替わっていない"
     );
-}
-
-#[test]
-fn only_human_channel_admin_can_relax_code_paste() {
-    let (addr, _store) = spawn_server();
-    for (member, kind, label) in [
-        (BOT, "bot", "Bot"),
-        (BOT, "human", "人間を名乗る Bot"),
-        (OTHER, "human", "管理者でない人間"),
-        (ME, "bot", "管理者でも種別が食い違う名義"),
-    ] {
-        let (status, resp) = post_guard_settings(addr, CH, member, kind);
-        assert_eq!(status, 403, "{label}には緩和させない: {resp}");
-    }
-    let (status, resp) = post_guard_settings(addr, CH, ME, "human");
-    assert_eq!(status, 200, "チャンネルの管理者は緩和できる: {resp}");
-    assert!(resp.contains("\"relax_code_paste\":true"));
-
-    let paste = (0..30)
-        .map(|i| format!("let value{i} = compute({i});"))
-        .collect::<Vec<_>>()
-        .join("\n");
-    let (status, resp) = post_message(
-        addr,
-        CH,
-        BOT,
-        "bot",
-        &message_body("cm-relaxed-paste", &paste),
-    );
-    assert_eq!(status, 200, "緩和後は大量貼り付けの観点だけ通る: {resp}");
 }

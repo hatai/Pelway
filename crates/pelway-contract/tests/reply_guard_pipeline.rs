@@ -5,8 +5,8 @@ use std::sync::{Arc, Mutex};
 
 use pelway_contract::ids::{ChannelId, MemberId, WorkspaceId};
 use pelway_contract::member::MemberKind::{self, Bot, Human};
+use pelway_contract::reply_guard::ReplyGuardClass;
 use pelway_contract::reply_guard::ReplyGuardPattern::*;
-use pelway_contract::reply_guard::{ReplyGuardClass, ReplyGuardSettings};
 use pelway_contract::reply_guard_pipeline::{
     ReplyGuardAuditKey, ReplyGuardNotice, ReplyGuardNotifier, rate_limits,
 };
@@ -102,6 +102,7 @@ fn notice_and_audit_record_the_required_details_and_stay_append_only() {
     let first = store.reply_guard_audit_entries().to_vec();
     let entry = &first[0];
     assert_eq!(entry.reason_code, "leak.credential_shape");
+    assert_eq!(entry.body_hash.len(), "hmac-sha256:".len() + 64);
     let debug = format!("{entry:?}");
     for forbidden in [SECRET, "created_at", "channel", "author"] {
         assert!(
@@ -168,32 +169,16 @@ fn rate_limit_blocks_posts_beyond_limit_with_replaceable_clock() {
 }
 
 #[test]
-fn relaxed_channel_still_blocks_leak_and_runaway() {
+fn precheck_for_generated_artifacts_records_the_block_without_a_post() {
     let mut store = seeded();
-    let relaxed = ReplyGuardSettings {
-        relax_code_paste: true,
-    };
+    assert_eq!(
+        store.check_bot_body(&ChannelId::from(CH), &secret_body()),
+        Err(StoreError::ReplyGuardBlocked)
+    );
+    assert_eq!(store.reply_guard_notices().len(), 1);
+    assert_eq!(store.reply_guard_audit_entries().len(), 1);
+    assert!(bodies(&store).iter().all(|b| !b.contains(SECRET)));
     store
-        .set_reply_guard_settings(&ChannelId::from(CH), &MemberId::from(ADMIN), Human, relaxed)
-        .expect("管理者は緩和できる");
-    let paste = (0..30)
-        .map(|i| format!("let value{i} = compute({i});"))
-        .collect::<Vec<_>>()
-        .join("\n");
-    post_ok(&mut store, paste, 2_000);
-
-    for (body, pattern) in [
-        (secret_body(), CredentialShape),
-        (
-            "curl --header x internal-api/v1".to_owned(),
-            ExecutionScript,
-        ),
-        ("同じ行です\n".repeat(5), Repetition),
-    ] {
-        post_blocked(&mut store, body, 3_000);
-        assert_eq!(
-            store.reply_guard_notices().last().map(|n| n.pattern),
-            Some(pattern)
-        );
-    }
+        .check_bot_body(&ChannelId::from(CH), "通常の下書きです")
+        .expect("通る本文は precheck でも通る");
 }
