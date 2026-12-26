@@ -1,6 +1,6 @@
 # Grok Bot（Cursor / x.ai）
 
-確認日：2026-11-11（JST、日本時間）
+確認日：2026-11-11（JST、日本時間）。Cloud Agentsの行は2026-12-26（JST）に再確認
 
 一覧と比較の前提は[競合調査](../competitors.md)を参照する。「確認」は公式資料・公開リポジトリに記載があるという意味で、実機検証済みではない。「未確認」は今回の資料で裏付けられなかった項目で、機能がないという意味ではない。
 
@@ -25,6 +25,7 @@
 | AI間の引き継ぎ | Botは別のBotに非同期でメッセージを送り、仕事と文脈を渡す。受け渡しは会話上に表示される。Bot間の受け渡しを止めるスイッチはなく、指示で制御する。 | [作業ガイド][grokwork] [group chats][grokgroup] |
 | 実行能力 | 永続的なクラウドの計算機でブラウザ、コマンドライン、ファイルを使う。接続アプリがない作業は画面操作で行う。コーディング作業はCloud Agentへ委任できる。 | [作業ガイド][grokwork] [組織向け][grokadmin] |
 | 承認・権限管理 | 送信、購入、削除、公開、本番環境の変更は承認の対象。独立した審査モデルAuto Reviewが危険な操作を「実行」「承認を求める」「拒否」に振り分ける。利用者は「Ask first」「Allow automatically」のルールを追加できる。Auto Reviewの強制とチーム共通ルールはEnterprise限定。BotはサインインしたメンバーとしてBot固有の身元を持たず、メンバー以上の権限を持たない。 | [セキュリティ][groksec] [組織向け][grokadmin] |
+| 複数人でのCloud Agentsの操作 | Cursorは名称をGrok Buildに変えた。Grok Botとは別のCloud Agentsでは、SlackとTeamsのスレッドで複数の人が1つのエージェントを動かせる。エージェントはチームが持つservice accountで動き、個人の秘密は読み込まない。承認の依頼は、その時に指示している人へ個別に届き、チャンネルには何を待っているかを知らせる。 | [変更履歴][grokcl] |
 | 承認者 | Team Botは回答している相手に承認を求める。Slackのスレッドとgroup chatでは、依頼した人だけが承認できる。その人が応答しない場合の扱いは未確認。 | [Team Bots][grokteam] |
 | 外部連携 | 接続アプリ（MCP）はチームのCursorのコネクタ方針を引き継ぐ。OAuthトークンはCursorのコネクタ側に残り、Botには渡らない。MCPの許可リストはEnterprise限定。 | [組織向け][grokadmin] |
 | 認証情報 | Vault（保存したログイン）、連携したパスワード管理ツール、Secure Form（入力値をモデルに渡さず参照で入力するフォーム）の順に使う。 | [作業ガイド][grokwork] [セキュリティ][groksec] |
@@ -87,6 +88,7 @@
 - [Cursor：Grok Bot plans](https://cursor.com/help/grok-bot/plans)
 - [Cursor：Pricing](https://cursor.com/pricing)
 - [x.ai：Grok Bot for teams and enterprises](https://docs.x.ai/grok-bot/teams-and-enterprises)
+- [Cursor：Changelog（Multiplayer Agents）](https://cursor.com/changelog)
 
 [grok]: https://cursor.com/docs/grok-bot
 [grokwork]: https://cursor.com/docs/grok-bot/work
@@ -97,3 +99,4 @@
 [grokplans]: https://cursor.com/help/grok-bot/plans
 [grokprice]: https://cursor.com/pricing
 [grokadmin]: https://docs.x.ai/grok-bot/teams-and-enterprises
+[grokcl]: https://cursor.com/changelog/multiplayer-slack

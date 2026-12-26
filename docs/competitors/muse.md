@@ -1,6 +1,6 @@
 # Muse（Meta）
 
-確認日：2026-11-11（JST、日本時間）
+確認日：2026-11-11（JST、日本時間）。Muse Networkの行は2026-12-26（JST）に再確認
 
 一覧と比較の前提は[競合調査](../competitors.md)を参照する。「確認」は公式資料・公開リポジトリに記載があるという意味で、実機検証済みではない。「未確認」は今回の資料で裏付けられなかった項目で、機能がないという意味ではない。
 
@@ -21,6 +21,7 @@
 | 観点 | 内容 | 出典 |
 |---|---|---|
 | 複数人＋複数AIの同一チャンネル参加 | 個人用エージェントとして説明。複数人や複数AIが同じ会話に入る仕様は未確認。Small Business向けページもチーム機能に触れていない。 | [公式発表][muse] [Small Business][biz] |
+| 利用者間のAIの連絡 | Muse Networkは、つながった人同士のMuseが連絡や調整のやり取りをすると説明する。チームの共有チャンネルとは別の仕組み。 | [ブログ][museblog] |
 | AIの役割・専門性の設定 | 名前、性格、設定はMuseに伝えて変える。アバターは利用者が作り名前を付ける。複数の専門職AIを置く仕様は未確認。 | [利用ガイド][museguide] [設計ブログ][design] |
 | 会話の分け方 | 1本の長いメインチャットに加え、話題ごとのside chatを作れる。Museは両方の状況を把握して応答する。 | [利用ガイド][museguide] [設計ブログ][design] |
 | 実行能力 | 専用VMのファイルシステム、terminal、ブラウザで作業する。フォーム入力、メール送信、旅行予約、購入。必要な道具がなければ自分でコードを書いて作る。PDF、表計算、文書、画像、podcastの読み取りと生成。 | [公式発表][muse] [設計ブログ][design] [利用ガイド][museguide] |
@@ -87,6 +88,7 @@
 - [Meta：Muse for Small Business](https://muse.ai/business)
 - [Meta：How we designed Muse](https://muse.ai/blog/how-we-designed-muse)
 - [Meta：Security and safety for AI agents: our approach with Muse](https://muse.ai/blog/security-and-safety-for-ai-agents-our-approach-with-muse)
+- [Muse blog：How We Built Muse Network](https://muse.ai/blog)
 
 [muse]: https://about.fb.com/news/2026/09/introducing-muse-personal-ai-agent/
 [museguide]: https://www.meta.com/help/superintelligence/1331373868832401/
@@ -96,3 +98,4 @@
 [biz]: https://muse.ai/business
 [design]: https://muse.ai/blog/how-we-designed-muse
 [security]: https://muse.ai/blog/security-and-safety-for-ai-agents-our-approach-with-muse
+[museblog]: https://muse.ai/blog/how-we-built-muse-network
