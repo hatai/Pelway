@@ -53,14 +53,14 @@
 
 A2 の Web UI（Octane）で実装時に決める事項（2026-11-12 の設計変更で React から変更）。SPA（SSR なし）と Octane バージョンの完全固定は確定済み。個別の選定は Web scaffold の実装 Issue で行い、結果を本章へ反映する。
 
-- ビルド基盤： Vite / Rspack / Rsbuild のプラグイン選択と `octane.config.ts`（jsxImportSource・requireDirective・strong mode）
+- ビルド基盤： Vite / Rspack / Rsbuild のプラグイン選択と `octane.config.ts`（jsxImportSource・requireDirective・strong mode）（[ADR 0014](../../../adr/0014-desktop-client-electron.md#運用の仕組み) で決定済み：electron-vite の中で Vite を使い、renderer の設定に Octane の Vite プラグインを入れる）
 - 記述方言： `.tsrx` と `.tsx` の使い分け規約
 - エディタ・CI: `.tsrx` は plain `tsc` で型検査できない。`octane/compiler/volar`・`octane analyze`・ESLint/Biome 対応の確認
 - スタイリング: Octane の兄弟スコープ `<style>`・素の CSS/Tailwind・`@octanejs/*` バインディングの選択。Electron とブラウザで共有するデザイントークンの扱い
 - 状態管理： `octane/signals` の併用可否、Strong mode（`"use strong"` / `compiler.strong`）の採否
-- テスト: `@octanejs/testing-library` の充足性
+- テスト: `@octanejs/testing-library` の充足性（[ADR 0014](../../../adr/0014-desktop-client-electron.md#運用の仕組み) で決定済み：`bun test` で回し、Octane の部品は happy-dom と `@octanejs/testing-library` で試験する）
 - UI バインディング: 採用部品（仮想リスト・Markdown・シンタックスハイライト・リッチテキスト・アクセシブルプリミティブ等）ごとの実動作確認。Markdown の部品と表示の方式は [ADR 0020](../../../adr/0020-chat-markdown-rendering.md) で決定済み
-- React の併用： Octane は React 互換 API で React 向けライブラリも使える。`ReactCompat`/`OctaneCompat` による React 部品の混在や、場合によって React を使うか
+- React の併用： Octane は React 互換 API で React 向けライブラリも使える。`ReactCompat`/`OctaneCompat` による React 部品の混在や、場合によって React を使うか（[ADR 0014](../../../adr/0014-desktop-client-electron.md#web-ui-のフレームワーク) で決定済み：React は使わない）
 - エージェント連携： `octane mcp` 等コーディングエージェント向けツールの導入可否
 
 <a id="ch08-s06"></a>
