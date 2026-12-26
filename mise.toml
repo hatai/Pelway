@@ -411,7 +411,7 @@ run = "bun scripts/verify-plan.ts --dry-run"
 
 # client/（Electron と Octane の画面。ADR 0014）のタスク。手順は client/README.md。
 [tasks."client:bootstrap"]
-description = "client/ の依存を bun.lock どおりに入れる（Electron の本体は client:dev が取ってくる）"
+description = "client/ の依存を bun.lock どおりに入れる（Electron の本体は client:dev と client:e2e が取ってくる）"
 dir = "{{config_root}}/client"
 run = "bun install --frozen-lockfile"
 

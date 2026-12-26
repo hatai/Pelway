@@ -21,7 +21,8 @@ test("候補から選んだハルへのメンションを、Enter で投稿で�
 });
 
 test("ほかの人の新しい発言が、操作しなくても出る", async ({ screen, server }) => {
-  await expect(screen.getByRole("heading", "案件B")).toBeVisible();
+  // 最初の一覧が出てから足す。その前に足すと、自動の更新が壊れていても最初の一覧に入って合格する。
+  await expect(screen.getByText("了解です。資料を確認しておきます")).toBeVisible();
   server.addMessage("m-hal", "bot", "延長の案を 2 つ用意しました");
   await expect(screen.getByText("延長の案を 2 つ用意しました")).toBeVisible();
 });

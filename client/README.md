@@ -50,7 +50,7 @@ typography の `--pw-type-*` は CSS の `font` shorthand なので、`font` プ
 リポジトリの直下で次を実行する。
 
 ```bash
-mise run client:bootstrap   # 依存を入れる（Electron の本体は client:dev が取ってくる）
+mise run client:bootstrap   # 依存を入れる（Electron の本体は client:dev と client:e2e が取ってくる）
 mise run client:dev         # ローカルの Pelway サーバーと Electron の開発版を一緒に起動する
 mise run client:stop        # この worktree の client:dev を止める
 mise run client:verify      # 整形・lint・文言検査・型検査・試験（mise run verify からも回る）

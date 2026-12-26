@@ -38,7 +38,7 @@
 ```bash
 mise run client:e2e                        # ビルドして全部の試験を回す
 mise run client:e2e -- --grep メンション   # 名前で絞る
-mise run client:e2e -- --headed --step     # 窓を見ながら 1 手ずつ進める
+mise run client:e2e -- --step              # 1 手ずつ進める（画面のある環境では窓が見える）
 ```
 
 - 道具は [e2e](https://e2e.com) の Electron 対応。ビルドしたアプリを、試験ごとに空のユーザーデータと新しい偽のサーバーで起動する（`client/apps/desktop/e2e/fixtures.ts`）。画面の無い Linux では xvfb の中で動く。
