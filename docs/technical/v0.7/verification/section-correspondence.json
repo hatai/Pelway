@@ -1591,5 +1591,23 @@
     "target": "body/03-ai-bot-runtime.md#ch03-bot-removal-tests",
     "disposition": "追加",
     "reason": "Issue #415 に基づく新設。エンジニアチームの仕様案を採り、v0.7 本文と照合して具体化した"
+  },
+  {
+    "source": "https://github.com/hatai/Pelway/issues/487",
+    "source_line": 1,
+    "source_heading": "受け入れ条件: 宣言項目の採否、当たる決まり、宣言に無い項目の扱い",
+    "archive": null,
+    "target": "body/11-integrations.md#ch11-capability-declaration",
+    "disposition": "追加",
+    "reason": "Issue #487 に基づく新設。sandbox-quantum/switch の考え方だけを参照しコードは移植しない"
+  },
+  {
+    "source": "https://github.com/hatai/Pelway/issues/487",
+    "source_line": 1,
+    "source_heading": "受け入れ条件: 取り消しの効き方と revoke の整合",
+    "archive": null,
+    "target": "body/11-integrations.md#ch11-revocation-scope",
+    "disposition": "追加",
+    "reason": "Issue #487 に基づく新設。sandbox-quantum/switch の考え方だけを参照しコードは移植しない"
   }
 ]

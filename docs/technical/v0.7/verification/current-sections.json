@@ -16,68 +16,78 @@
       "anchor": "ch11-s03"
     },
     {
-      "heading": "## 接続手段の選び方",
+      "heading": "## 能力定義の宣言項目",
       "line": 39,
+      "anchor": "ch11-capability-declaration"
+    },
+    {
+      "heading": "### 取り消しの効き方と`revoke`",
+      "line": 65,
+      "anchor": "ch11-revocation-scope"
+    },
+    {
+      "heading": "## 接続手段の選び方",
+      "line": 80,
       "anchor": "ch11-s04"
     },
     {
       "heading": "## 公式手段の確認例",
-      "line": 54,
+      "line": 95,
       "anchor": "ch11-s05"
     },
     {
       "heading": "## 受信、再接続、重複、取消",
-      "line": 68,
+      "line": 109,
       "anchor": "ch11-s06"
     },
     {
       "heading": "## Webhookの秘密",
-      "line": 81,
+      "line": 122,
       "anchor": "ch11-webhook-secret"
     },
     {
       "heading": "## 業務状態と外部実行の対応（追加提案・要確認）",
-      "line": 96,
+      "line": 137,
       "anchor": "ch11-s07"
     },
     {
       "heading": "## 表示契約",
-      "line": 114,
+      "line": 155,
       "anchor": "ch11-s08"
     },
     {
       "heading": "## 外部agentの権限を過信しない",
-      "line": 128,
+      "line": 169,
       "anchor": "ch11-s09"
     },
     {
       "heading": "## 三つの往復例",
-      "line": 135,
+      "line": 176,
       "anchor": "ch11-s10"
     },
     {
       "heading": "## 今と後の範囲",
-      "line": 142,
+      "line": 183,
       "anchor": "ch11-s11"
     },
     {
       "heading": "## 入力一式・実行区画・資格情報の制約",
-      "line": 151,
+      "line": 192,
       "anchor": "ch11-s12"
     },
     {
       "heading": "## 取消後の限定確認",
-      "line": 162,
+      "line": 203,
       "anchor": "ch11-s13"
     },
     {
       "heading": "### 実送出の有効化と設定上の同意の区別",
-      "line": 170,
+      "line": 211,
       "anchor": "ch11-s14"
     },
     {
       "heading": "## 連携設定・個別承認・法的根拠の三層",
-      "line": 175,
+      "line": 216,
       "anchor": "ch11-s15"
     }
   ],
@@ -537,27 +547,27 @@
     },
     {
       "heading": "## 今回の完成判定と確認範囲",
-      "line": 32,
+      "line": 33,
       "anchor": "ch08-s04"
     },
     {
       "heading": "## 継承する技術選定",
-      "line": 37,
+      "line": 38,
       "anchor": "ch08-s05"
     },
     {
       "heading": "## 試験の追跡表（いずれも未実施）",
-      "line": 65,
+      "line": 66,
       "anchor": "ch08-s06"
     },
     {
       "heading": "## 安全ゲート・障害注入の追跡",
-      "line": 90,
+      "line": 91,
       "anchor": "ch08-s07"
     },
     {
       "heading": "## 追補で追加する受入条件",
-      "line": 112,
+      "line": 113,
       "anchor": "ch08-s08"
     }
   ],
