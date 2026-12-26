@@ -174,6 +174,7 @@ conductor-watch は、上の「ボード Status 更新キュー」の処理（`g
 - `conductor-watch` の格上げは 1 つの `labeled_at` につき `commented` → `adding`/`added`（`needs-human` 付与）→ `removed`（`needs-decision` 解除）の 3 段で進め、段の記録は `$XDG_STATE_HOME/pelway/conductor-watch/escalation.json` に残す。競合・`held`・失敗時の再試行・指揮役復帰時の後処理の詳細は [conductor-watch-reference.md](grokbot/conductor-watch-reference.md) の「`needs-decision` の 3 段格上げ（`conductor-watch`）」。
 - 巡回のたびにスレッド連絡の帳簿（`thread_contacts`）の棚卸しをする（下の「毎回の巡回でスレッドを点検する」。Issue #670）
 - 巡回の報告は、下の「巡回の報告の形」に従う
+- 空き容量を確認し、ディスクが逼迫していたら人間に worktree の片付けを依頼する（「9. 片付け」）
 
 ### 毎回の巡回でスレッドを点検する
 
@@ -615,6 +616,19 @@ Devin CLI は、T3 が引数の検証で返す `-32602` を接続の失敗とし
 - `needs-human` の付いたもの、止まっているもの（上の 5 に当たるものを除く）、迷走中のものは、上に当たっても settle せず、巡回の報告の「判断待ち」に回す
 - 棚卸し担当はスレッドに触れない（settle・スレッド・worktree・ブランチの削除、アーカイブ、中断、再開のいずれも行わない。棚卸し担当の成果は提案まで）。終わったスレッドの settle は指揮役が毎回の巡回で行う
 - worktree は pitchfork のデーモン `agent-worktree-prune` が毎時消す（settle されたスレッドの（またはスレッドの無い）worktree のうち、main に取り込み済みかマージ済み・クローズ済みの PR のものだけ。未追跡のファイルは捨て、追跡ファイルに変更が残るもの、生きているプロセスのカレントディレクトリが中にあるもの、最後の変更から 6 時間以内のものは残す）。settle しないと worktree は残るので、終わったスレッドは上のとおり settle する。残ったものは人間が `mise run agent-worktree-prune` で整理する
+
+ディスクの逼迫（`~/.t3/worktrees/Pelway` があるディスクの空き容量が足りないこと）への対応は、次のとおりに指揮役が検知して人間に依頼し、人間がホストで worktree を整理する。
+
+- 逼迫の定義: `df -h ~/.t3/worktrees/Pelway` の Avail（空き容量）が 100GB 以下
+- T3 のスレッドとして動いている指揮役は毎回の巡回で空き容量を確認する。クラウドの Grok Bot は `df` を実行できないので、`No space left on device` の報告だけをきっかけにする
+- きっかけは 2 つある。1 つ目は空き容量がしきい値を下回ること。2 つ目は実装スレッドの報告または PR 本文に `No space left on device` があること
+- 指揮役は worktree を消さない。dry-run と削除は人間がホストで行う
+- 人間がホストで行う手順:
+  1. `mise run agent-worktree-prune -- --dry-run` で一覧を見る
+  2. 作業中の Issue（`agent:working` が付いた open の Issue）の worktree が「消す worktree」に入っていないことを確かめる
+  3. `mise run agent-worktree-prune -- --yes` を実行する。`--auto` は使わない
+- 指揮役の依頼の形: 巡回の報告（「巡回の報告の形」）の「判断待ち」の「hatai 待ち」に 1 行載せる。作業中の Issue の worktree パスの一覧（`t3_worktree_list` で調べたもの）を報告に添える。空き容量がしきい値を下回っている間は載せ続け、上回ったら外す。`No space left on device` で実装スレッドが止まったときは、「7. エスカレーションと停滞」のエスカレーション手順 3 と同じ方法で部屋に 1 行知らせる
+- 実行後の報告: 人間が指揮役スレッドに、スクリプトの出力から数えた「消した worktree の件数」と「残した worktree の件数」を伝える。指揮役は `df` で使用率を実測し、一覧にあった作業中の worktree が残っていることを確かめる。結果を巡回記録と次回の「8. まとめ」の「人間の判断待ち」に書く。`No space left on device` が出た Issue があれば、その Issue にコメントする
 - マージ後の Issue と PR はボードの組み込みワークフローが Done にする
 
 ## 10. 巡回状態の補助記録
