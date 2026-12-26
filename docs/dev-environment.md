@@ -397,7 +397,7 @@ rm -f ~/.config/pelway-agent-notify/age.txt
 
 | 順 | 残っている設定 | 片付け方 |
 |---|---|---|
-| 1 | `/etc/codex/requirements.toml` の `deny_read` | 自分が足した秘密の置き場の項目を外す。この設定は、その PC のすべての Codex のセッションに効く。`~/.config/gh` の項目が残っていると、Codex から普通の `gh` のログイン情報を読めない |
+| 1 | `/etc/codex/requirements.toml` の `deny_read` | 自分が足した秘密の置き場の項目を外す。この設定は、その PC のすべての Codex のセッションに効く。`~/.config/gh` の項目が残っていると、Codex から普通の `gh` のログイン情報を読めない。`deny_read` を 1 件でも残した PC の Codex では、フルアクセスのスレッドが起動しない。`runtimeMode: "auto"` なら起動するが、コマンドは sandbox の中で動き、shell の `gh` は通信できない。残すときのレビューの頼み方は `.agents/skills/implement-issue/references/review.md` の「頼み方」に従う |
 | 2 | `~/.t3/userdata/settings.json` の `providerInstances` | `acpRegistry_devin` の `config.commandPath` が `devin-impl` を指していれば外す。`codex_review`・`claude_review`・`devin_review` は、使っているスレッドが無いことを確かめてから T3 の設定画面で消す |
 | 3 | `~/.config/opencode/plugins/pelway-sandbox/` | opencode のスレッドが動いていないことを確かめてから消し、続けて次の再起動まで進める。opencode は起動のときにこのプラグインを読み、コマンドを中の `sandbox-shell` に通す。読み込んだまま動いている opencode は、消した後のコマンドの起動に失敗する |
 | 4 | T3 の動いているプロセス | T3 を再起動する。動いているプロセスは古い設定のまま動き続ける |

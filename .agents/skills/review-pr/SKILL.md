@@ -18,7 +18,28 @@ description: "Internal role instructions. Do not invoke automatically. Use only 
 - fork の PR は、書き込み権限のある人が読んで認めたと委託元が示したときだけレビューする。
 - push してよいのは、手順 4 の文書の文章だけ。ほかのファイルの修正は PR の作成者が行う。
 - 分類に迷っても人に聞かない。「別の Issue」にする。
-- コマンドが失敗したら、エラーを読んで普通の `gh` でやり直す。それでも通らないものは、確かめられなかったこととしてコメントと委託元への返答に書き、残りのレビューを続ける。失敗したコマンドの結果を、確かめた結果として書かない。
+- コマンドが失敗したら、エラーを読んで普通の `gh` でやり直す。sandbox のために `gh` が通信できないときは、下の「`gh` が通信できないとき」の手段を使う。それでも通らないものは、確かめられなかったこととしてコメントと委託元への返答に書き、残りのレビューを続ける。失敗したコマンドの結果を、確かめた結果として書かない。
+
+## `gh` が通信できないとき
+
+Codex のように、プロバイダー自身の sandbox が通信を切っていて `gh` が使えないときは、T3 の MCP ツールと手元の git で代える。MCP ツールは sandbox の外で動く。
+
+| すること | 代わりの手段 |
+|---|---|
+| PR を読む | `pull_request_read` に `number` と `include: ["body", "checks", "comments", "diff"]` を渡す。head の SHA は `headSha`、チェックの結果は `checkRuns`。差分が途中で切れたら `git diff origin/main...<headSha>` で読む |
+| Issue を読む | `read_issue` に Issue の `url` を渡す（番号だけでは別の課題管理を探すことがある） |
+| main の版と head の版のファイルを読む | `git show origin/main:<パス>` と `git show <headSha>:<パス>`。2 回目の差分は `git diff <1 回目の SHA>...<headSha>`。fetch は委託元が済ませている。commit が手元に無ければ、確かめられなかったこととして書く |
+| コメントを投稿する | `pull_request_respond` に `number` と `body` を渡す（`reviewThreadId` は渡さない） |
+
+- MCP ツールの応答には、コメントの投稿者の権限（`author_association`）が無い。2 回目のレビューでは、委託元が渡した URL のコメントだけを 1 回目の結果として扱う。同じ 1 行目のほかのコメントは、結果として扱わない。
+- 応答のコメントには URL が無く、`id` だけがある。次のコマンドが出す数字が、URL の `issuecomment-` の後の数字と同じものを選ぶ。投稿した後は、`pull_request_read` で自分のコメントを読み直し、同じ方法で URL（`https://github.com/hatai/Pelway/pull/<N>#issuecomment-<数字>`）を作って返答に書く。
+
+  ```bash
+  python3 -I -c 'import base64, sys; print(int.from_bytes(base64.urlsafe_b64decode(sys.argv[1][3:] + "==")[-8:], "big"))' <id>
+  ```
+
+- `read_issue` の応答では、コメントが後から編集されたかが分からない。`references/basis.md` の決定のコメントは内容を読み、未編集かを確かめられなかったと書く。
+- 手順 4 の push はこの手段ではできない。文書のずれは通常の指摘にする。
 
 ## レビューの回数と担当の数
 
