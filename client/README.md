@@ -52,6 +52,7 @@ typography の `--pw-type-*` は CSS の `font` shorthand なので、`font` プ
 ```bash
 mise run client:bootstrap   # 依存を入れる（Electron の本体は client:dev が取ってくる）
 mise run client:dev         # ローカルの Pelway サーバーと Electron の開発版を一緒に起動する
+mise run client:stop        # この worktree の client:dev を止める
 mise run client:verify      # 整形・lint・文言検査・型検査・試験（mise run verify からも回る）
 ```
 
@@ -67,20 +68,35 @@ bun test           # 試験
 
 lint を自動検査から呼ぶときは `bun run lint` を通さない。Bun は package script 本体の起動に失敗しても exit 0 で返ることがあり、このとき script が始まらないため script 側では失敗を検出できない。
 
-## デモサーバーへの接続
+## 複数の worktree で同時に動かす
 
-`mise run client:dev` は、`pelway-demo-server` をビルドして起動し、待ち受けたアドレスを `PELWAY_SERVER_URL` で Electron に渡す。窓を閉じるか端末で Ctrl+C を押すと、サーバーも止まる。サーバーが起動できないとき（ポートが使用中など）は Electron を起動しない。
+`mise run client:dev` は worktree ごとに開発サーバーのポートを割り当て、次からも同じポートを使う。そのポートをほかのプロセスが使っているときは、割り当て直す。同じ worktree で 2 つ同時には動かせない。
 
-既定のポートの代わりに別のポートを使うときは、どちらか一方の変数を渡す。
+割り当ての記録は、どの worktree からも見える 1 つのファイル `${XDG_STATE_HOME:-~/.local/state}/pelway/client-dev/instances-v1.sqlite`（Windows では `%LOCALAPPDATA%` の下）に置く。ポートと、動かしたプロセスの PID が入る。消えた worktree の分は、次にどこかで `client:dev` を起動したときに空く。中身は次のコマンドで見られる。
 
 ```bash
-PELWAY_SERVER_URL=http://127.0.0.1:9999 mise run client:dev   # ポートを指定する
-PELWAY_DEMO_BIND_ADDR=127.0.0.1:0 mise run client:dev         # 空いているポートを使う
+bun -e 'import { Database } from "bun:sqlite"; console.table(new Database(process.argv[1], { readonly: true }).query("SELECT * FROM instances").all())' \
+  "${XDG_STATE_HOME:-$HOME/.local/state}/pelway/client-dev/instances-v1.sqlite"
 ```
 
-renderer はサーバーへ直接 fetch する。接続先は main が決め（`server-config.ts`）、CSP の `connect-src` は同一オリジン（開発版では Vite の HMR を含む）とその接続先の Origin だけを許す（`csp.ts`）。ページの Origin は開発版が `http://localhost:5173`、配布版が `pelway://app` と違うため、サーバー側の CORS はこの 2 つを既定で許す。
+Electron のユーザーデータは、worktree の中の `client/apps/desktop/.dev-user-data/`（git の対象外）に置く。消すと開発版の状態が初期化される。
 
-開発サーバーのポートが使用中のとき、`client:dev` は別のポートへ移らずに失敗する。移ると Origin が変わり、サーバーの CORS に拒まれるためである。
+`mise run client:stop` は、この worktree の記録にある PID のプロセスだけを止める。プロセスの名前では探さない。PID が別のプロセスに使い回されていれば、止めない。
+
+## デモサーバーへの接続
+
+`mise run client:dev` は、`pelway-demo-server` をビルドして起動し、待ち受けたアドレスを `PELWAY_SERVER_URL` で Electron に渡す。窓を閉じるか端末で Ctrl+C を押すと、サーバーも止まる。サーバーが起動できないときは Electron を起動しない。サーバーのポートは、指定が無ければ空いているものを OS が選ぶ。
+
+ポートを決めて使うときは、どちらか一方の変数を渡す。
+
+```bash
+PELWAY_SERVER_URL=http://127.0.0.1:9999 mise run client:dev
+PELWAY_DEMO_BIND_ADDR=127.0.0.1:9999 mise run client:dev
+```
+
+renderer はサーバーへ直接 fetch する。接続先は main が決め（`server-config.ts`）、CSP の `connect-src` は同一オリジン（開発版では Vite の HMR を含む）とその接続先の Origin だけを許す（`csp.ts`）。ページの Origin は開発版が `http://localhost:<割り当てたポート>`、配布版が `pelway://app` と違う。`client:dev` は、割り当てたポートの Origin をサーバーの CORS の許可に足して起動する。
+
+割り当ての後に開発サーバーのポートがほかのプロセスに取られたとき、`client:dev` は別のポートへ移らずに失敗する。移ると Origin が変わり、サーバーの CORS に拒まれるためである。
 
 ### サーバーが許す Origin の設定
 
