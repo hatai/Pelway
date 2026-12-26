@@ -17,7 +17,7 @@ Claude Code、Cursor、Datadog、Google Workspaceは例示であり限定しな�
 
 | 能力/操作案 | 契約 |
 |---|---|
-| describe_capabilities | submit、observe、resume、cancel、fetch_artifact、read、write等。対応の有無、beta条件、提供元の冪等key/結果照会/scope、source event IDの名前空間と有効期間、重複判定・version/順序・cursor失効時の照合規則を返す |
+| describe_capabilities | submit、observe、resume、cancel、fetch_artifact、read、write等。対応の有無、beta条件、提供元の冪等key/結果照会/scope、source event IDの名前空間と有効期間、重複判定・version/順序・cursor失効時の照合規則を返す。安全上の項目は[能力定義の宣言項目](#ch11-capability-declaration) |
 | describe_data_boundary | 送信先、送信data、処理/保存場所、国外可能性/未確認、region選択、保持/運用条件の説明版 |
 | submit | operation ID、承認snapshot、task/run、input artifact、scopeを受け、外部refまたはunknownを返す |
 | observe | cursor付きpoll/stream、または署名付きcallbackを正規化。受信を実行命令にしない |
@@ -25,7 +25,7 @@ Claude Code、Cursor、Datadog、Google Workspaceは例示であり限定しな�
 | cancel | 取消要求を送る。acceptedとstopped_confirmedを別に返す。未対応なら未対応と示す |
 | fetch_artifact | 取得許可・内容hash・size/型を検査し国内保存へ取り込む |
 | execute_tool | tool名と型付き引数、read/write、副作用の可能性、必要承認を明示 |
-| revoke | 新dispatch停止、epoch失効、資格情報broker拒否、外部停止/保持確認の未完を返す |
+| revoke | 新dispatch停止、epoch失効、資格情報broker拒否、外部停止/保持確認の未完を返す。提供元での失効は[取り消しの効き方](#ch11-revocation-scope)に従う |
 
 同じevent keyに違う内容hashは隔離し、黙って重複扱いしない。外部IDから内部runへの帰属は04の登録済対応から決める。
 
@@ -34,6 +34,48 @@ Claude Code、Cursor、Datadog、Google Workspaceは例示であり限定しな�
 権限は、会社ルール、依頼者、Bot役割、task scope、integration grant、接続account、個別承認、および12の目的/source/必要当事者を覆う利用・提供根拠の共通部分を超えない。grantの初期値はoff。国外性未確認でも、権限ある利用者/管理者が説明を読んで明示設定上の有効化ができるが、通信当事者の根拠と個別承認は別に必要。提供元のscopeが広い場合でもPelwayの操作範囲を広げない。
 
 `submit`・`resume`・`write`・`cancel`・`execute_tool` など、外部へ dispatch するすべての操作を通すツール中継・gateway の検査ゲートは、許可を検査者の明示的な可だけに限定する。例外、キャンセル、タイムアウト、検査者不在、応答の形式不正、証拠または metadata の欠落・不一致、証拠の期限切れはすべて拒否側で、検査不能の操作を dispatch しない（[ADR 0015](../../../adr/0015-inspection-gate-fail-closed.md)）。
+
+<a id="ch11-capability-declaration"></a>
+## 能力定義の宣言項目
+
+Adapterを追加するときは、連携ごとに次の8項目を宣言し、毎回同じ項目を確かめる。宣言は`describe_capabilities`が返す内容の一部で、連携を有効にする許可ではない。項目の立て方は、sandbox-quantum/switchの[接続先カタログ](https://github.com/sandbox-quantum/switch/blob/74e10ff51b58ba4cc222580e74155a6359bd15fa/core/switch_core/connections/catalog/google-workspace/connection.yaml)を参考にした（Apache-2.0に改変版Commons Clauseを付けたもの。コードと文面は写していない）。
+
+| 項目 | 採否 | 宣言すること | Pelwayでの扱い | 当たる決まり |
+|---|---|---|---|---|
+| 取り消しの効き方 | 採る | 提供元へ失効を求める手段の有無。効く範囲（その1トークン／その人の許可全体）。発行済みのaccess tokenも使えなくなるか | [下の節](#ch11-revocation-scope)に従う。範囲を確かめられないときは推測した値を書かず、宣言に無いものとして扱う | [10の`integration_grant`](10-domestic-only.md#ch10-s04)（grant epochと新dispatchの拒否） |
+| トークンの最長寿命 | 変えて採る | 提供元が発行するaccess tokenの最長寿命と、短く指定できるか | Switchはtokenをagentへ渡すが、PelwayはBotにも作業sandboxにも渡さない。寿命は、[ADR 0017](../../../adr/0017-credential-broker-vault.md)のどちらの実行方法を使うかと、資格リースの期限を決めるために使う | [03の隔離と秘密](03-ai-bot-runtime.md#ch03-s07)（短命でscopeを限定したtoken） |
+| CLIの許可リストと拒否リスト | 変えて採る | 使えるサブコマンドとオプションの許可リスト、常に断るものの拒否リスト。許可した操作ごとの段階の案 | 許可リストに無いものは、拒否リストに無くても断る。両方にあれば拒否が勝つ。段階は管理者が確定し、確定するまで取り消せない操作として止める | [ADR 0004](../../../adr/0004-declared-action-tiers.md)（操作の段階）、[03の隔離と秘密](03-ai-bot-runtime.md#ch03-s07)（CLIも同じgatewayを通す） |
+| パスの向き | 採る | パスを受け取る引数とオプションごとに、読み込みか書き出しか | 読み込みは承認済みのexport一式の中、書き出しはtask用の書込領域の中だけを許す。リンクをたどった後の実際の場所で比べる。向きの宣言が無い引数にパスを渡す呼び出しは断る | [03の隔離と秘密](03-ai-bot-runtime.md#ch03-s07)（書込領域）、[10の通信policy](10-domestic-only.md#ch10-s04)（export対象の固定） |
+| 出力の上限と時間切れ | 採る | 1回の呼び出しで受け取る最大バイト数と、待つ最長時間 | sandboxの上限を超える値は使えない。上限で切った出力は途中までと記録し、全文として扱わない。外部への書き込みを始めた後の時間切れは結果不明とし、自動で再送しない | [03の隔離と秘密](03-ai-bot-runtime.md#ch03-s07)（資源と時間の上限） |
+| トークン拒否の見分け方 | 採る | 提供元がtokenを拒否したことを示す、終了コードや応答の項目などの構造化された値 | 一致したらその接続の新dispatchを止め、人に再接続を求める。別のaccountへ切り替えない。一致しない失敗を、エラーの文章から推測してtokenの拒否とみなさない。拒否されたことだけを、外部操作が未実行の証拠にしない | [10の`integration_grant`](10-domestic-only.md#ch10-s04)（accountごとの許可）、[10の三層](10-domestic-only.md#ch10-s09)（別accountでの迂回の禁止） |
+| CLIの固定版とhash | 変えて採る | CLIの版と、実行区画のOS・CPUごとの配布物のsha256 | Switchは配布元のURLも宣言する。Pelwayは実行中にdownloadせず、構築時に取得と検査を済ませる。hashが一致しない、または使うOS・CPUの値が無いCLIは起動しない | [10の構築時と実行時](10-domestic-only.md#ch10-s05)（固定hash、自動downloadの無効）、[03の隔離と秘密](03-ai-bot-runtime.md#ch03-s07)（許可済みイメージ） |
+| 読み取りと書き込みの権限の範囲 | 採る | 提供元のscopeを、読み取りだけの接続と書き込みを含む接続に分けたもの。操作ごとに必要なscope | 読み取りだけのgrantでは、書き込みのscopeを提供元へ求めない。得たscopeが操作に足りなければ断る。scopeが広くても、許す操作は増やさず、操作の段階も下げない | [ADR 0004](../../../adr/0004-declared-action-tiers.md)（読み取りと書き込みの段階）、[10の`integration_grant`](10-domestic-only.md#ch10-s04)（操作ごとの許可） |
+
+**宣言に無い項目は使えないものとして扱う（fail closed）**:
+
+- 項目が欠けている、値を解釈できない、または知らない値のときは、その項目に頼る操作を使えないものとし、dispatchしない。既定値や提供元の説明文で補わない。
+- 当てはまらない項目も省かず、「該当しない」と理由を書く。例えば、CLIを使わないAdapterのCLIの項目がこれに当たる。「提供元に手段が無い」も宣言の一つで、書いていないことと区別する。
+- 宣言が欠けていても、止める操作は断らない。`revoke`によるPelway側の停止は、宣言の有無や中身にかかわらず行う。
+- 宣言は版を付けて固定する。必要なscopeなどが変わったときのgrantと承認の再検査は、[取消後の限定確認](#ch11-s13)の規則に従う。
+- 宣言は、Adapterと同じく監査と固定版の確認を受けたものだけを使う。外部のserverが自分で申告した値は、確かめるまで宣言にしない。
+
+宣言は、まだ決まっていない[CLIの実行区画と認証の方式](#ch11-s12)を決めるものではない。宣言の置き場所と、機械が読む形にするかは[08のU12](08-decisions-open.md#u12)に残し、決まるまではこの表だけとする。
+
+<a id="ch11-revocation-scope"></a>
+### 取り消しの効き方と`revoke`
+
+`revoke`は、宣言がどの値でも、先にPelway側を止める（新dispatchの停止、epochの失効、brokerの拒否）。宣言した効き方は、その後に提供元へ何を求め、何を未完として返すかだけを決める。
+
+| 宣言した効き方 | 提供元へ求めること | 未完として返すこと |
+|---|---|---|
+| その1トークン | そのtokenの失効 | 使えなくなると宣言していない発行済みのaccess token。寿命が切れるまで残り得る |
+| その人の許可全体 | 同じ会社の中に、同じ許可を使うほかの有効な接続が無いときだけ、失効を求める。あれば求めない | 求めなかったときは、提供元に許可が残ること。発行済みのaccess tokenは上の行と同じ |
+| 手段が無い | 求めない | 提供元の失効の全体 |
+| 宣言が無い、または解釈できない | 求めない | 提供元の失効の全体。この宣言がそろうまで、連携を有効にせず、有効だったものは新dispatchを止める |
+
+- ほかの接続があるときに求めないのは、一つの接続を取り消す操作で、無関係の接続まで止めないためである。許可全体を切りたい人には、止まる接続を示し、提供元の画面で行う方法を添える。値は[03の消去の規則](03-ai-bot-runtime.md#ch03-bot-removal-credentials)どおり消し、後で失効を求めるために残さない。
+- 提供元が失効を受け付けても、外部runの停止、渡したデータの削除、開始済みの操作の取消を意味しない。これらは`revoke`の外部停止/保持確認の未完として、別に返す。
+- 提供元の結果の表示は、[03の失効済み・失敗・未対応](03-ai-bot-runtime.md#ch03-bot-removal-limits)を使う。
 
 <a id="ch11-s04"></a>
 ## 接続手段の選び方

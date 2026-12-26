@@ -109,11 +109,116 @@ BotがBotへ依頼する子タスクは親taskへ関連付ける。人の確認�
 | microVM / gVisor等 | 分離強化の候補（gVisor runsc、crun＋libkrun） | CPU・OS・syscall・起動費用・egress拒否の維持の検証 | MVP前に比較 |
 | ホストOS別sandbox | ホストツールに近い | 3OS別実装、ホスト侵害の検証範囲が大きい | 初版では採らない |
 
-sandboxは非root、capabilityなし、read-onlyルート、task用の書込領域のみ。CPU・メモリ・PID・時間の上限を設定する。ホストホーム、DB資格情報、container runtime socketを渡さない。起動controllerは許可済みイメージとvolumeだけを受け付ける。
+sandboxは非root、capabilityなし、read-onlyルート、task用の書込領域のみ。CPU・メモリ・PID・時間の上限を設定する。ホストホーム、DB資格情報、container runtime socketを渡さない。起動controllerは許可済みイメージだけを受け付け、書込領域のvolumeは要求の識別子から自分で作る（[受け付ける要求](#ch03-sandbox-controller)）。
 
 秘密はgatewayの資格情報brokerに置く。OS credential storeの参照とコンテナ内プロセスの関係は05の境界で設計し、Bot・LLM・成果物・ログへ値を出さない。短命でtask/scopeを限定したbroker用tokenと本サービスのrefresh tokenを区別する。
 
 MCPはツール呼出し方式の一つで、外部agentの全ジョブ管理・隔離ではない。CLI、hook、API、webhookも同じgatewayの権限・承認を通す。ツール説明や外部文書はデータであり、管理者の許可を拡張しない。
+
+<a id="ch03-sandbox-controller"></a>
+## sandbox controllerの分離
+
+コンテナ基盤を操作できる部品を、task sandboxの起動と管理だけを受け持つ一つの独立したプロセスに限る。Pelwayではこの部品をsandbox controller（この章では controller）と呼ぶ。この節から[実行環境の提供元の条件](#ch03-sandbox-provider)までは、Rakazo（固定した版、Apache-2.0）の[supervisor](https://github.com/elie222/rakazo/blob/a69269eca08bcd8cfd18e3d484bfc24a4981863c/docs/self-host-docker-computers.md)と[`SandboxProvider`](https://github.com/elie222/rakazo/blob/a69269eca08bcd8cfd18e3d484bfc24a4981863c/docs/computer-runtime.md#computer-contract)を出発点に、Pelwayの分離単位へ翻案した。考え方だけを使い、コードは写していない。
+
+**基盤へ触れる部品**: 基盤への操作権とは、コンテナruntimeのsocketやAPI、runtimeのCLI、外部の提供元のAPIと鍵をいう。
+
+| 部品 | 基盤への操作権 | controllerへの要求 |
+|---|---|---|
+| server（API） | 持たない | 出さない。取消や停止は状態として記録し、runnerが読んで要求する |
+| runner | 持たない | 出せる唯一の部品 |
+| 連携gateway、LLM gateway、egress gateway | 持たない | 出さない |
+| controller | 持つ唯一の部品 | 受ける |
+| task sandbox | 持たない | 出せない。controllerはsandboxからの着信を受けない |
+
+- 人が行う配置作業とホストの定期処理（[ADR 0012](../../../adr/0012-production-topology-single-host.md)）は、アプリの部品ではないのでこの表の外に置く。アプリの部品がその権限を借りる経路は作らない。
+- 外部の提供元を使う場合も、APIの鍵はcontrollerだけが持つ。Rakazoでは、遠隔の提供元をAPIとworkerが直接呼ぶ。Pelwayは採らない。公開入口を持つserverや、モデルの出力を扱うrunnerに、全社の実行環境を操作できる鍵を置かないためである。
+- controllerはDBの接続、LLMの鍵、資格情報brokerの秘密を持たない。`data` networkにも接続しない。controllerの侵害はホストへ影響し得るので（[05](05-local-dev.md#ch05-s06)）、本体のデータへの経路を重ねない。
+
+**受け付ける要求**: controllerは基盤のAPIを中継せず、[提供元の操作](#ch03-sandbox-provider)に対応する型付きの要求だけを受ける。
+
+- 制御APIは `app` 側のアドレスだけで待ち受け、公開入口とsandbox側のnetworkでは待ち受けない。controllerがsandbox側のnetworkに接続するのは、提供元の操作に要る場合だけとする。接続するときは、制御APIに限らず、sandbox側からの着信をすべて拒否する。拒否できていることを確かめられなければ接続しない。呼び出し元がrunnerであることを認証する。同じnetworkにいることを認証の代わりにしない。認証の方式は[U05](08-decisions-open.md#u05)のservice identityに含む。
+- 起動の要求が選べるのは、許可済みイメージの識別子、資源の上限の区分、期限だけである。mount、volume、network、利用者ID、capability、特権、runtimeの引数、ホストのパスは要求に含められない。含む要求は、無視せずに拒否する。
+- 起動の要求には `workspace_id`、BotのID、taskのID、runのID、fencing tokenを必ず付ける。controllerはこれをsandboxに記録し、後の要求のたびに照合する。会社、Bot、taskのどれかが違う要求と、記録より古いfencing tokenの要求は拒否し、新しいtokenの正しい要求を受けたら記録を進める。sandboxの参照を知っているだけでは操作できない。
+- controllerが作るnetworkは、[sandboxごとの内部network](#ch03-sandbox-isolation)だけとする。そのnetworkへgatewayを接続するのもcontrollerが行う。外へ出るnetworkは人が用意し、controllerは作成も変更もしない。
+- 監査には、要求の種類、上の識別子、イメージのdigest、結果を残す。実行したコマンドの本文、出力、ファイルの中身はcontrollerのログに書かない。
+
+**止まったとき**: controllerが止まっている、応答しない、設定を読めないときは、新しいsandboxを起動しない。serverやrunnerが代わりに起動せず、ホスト上でコマンドを直接実行しない。runnerが失われても残らないよう、controllerは期限を過ぎたsandboxを自分で止めて消す。controllerの再起動後は、基盤に記録した識別子から対応を復元し、runnerが延長しないsandboxを止めて消す。
+
+**残る限界**: runnerは全社のtaskを扱うので、runnerが侵害されると、正しい形の要求で各社のsandboxを操作され得る。controllerの分離が防ぐのは、そこからホストと基盤の全体へ広がることである。
+
+<a id="ch03-sandbox-isolation"></a>
+## 実行環境の分離単位とnetwork
+
+**分離単位**: 一つのtask sandboxは、一つの会社の、一つのBotの、一つのtaskだけに属する。会社とBotの境界はどの構成でも守り、taskごとに分けるのは[隔離と秘密](#ch03-s07)の使い捨ての方針による。
+
+- 会社、Bot、taskのどれかが違えば、別のsandboxを使う。同じBotへの依頼でも、taskが違えば作業領域を共有しない。依頼者と読者の範囲（[ADR 0003](../../../adr/0003-audience-bound-agent-output.md)）がtaskごとに違うためである。BotがBotへ依頼した子taskも、別のsandboxで動かす。
+- 使い終わったsandboxと書込領域は消し、ほかのtaskへ回さない。中を掃除して使い回すこともしない。
+- taskをまたいで残すものは、sandboxの外の成果物、メモリ、checkpointへ、会社とBotの権限を付けて保存する。次のtaskは、現在の権限で読めるものだけを受け取る。
+- 複数のsandboxで共有してよいのは、許可済みイメージの読み取り専用の層だけである。書き込めるcacheやvolumeは共有しない。
+- Rakazoは、スペースのBotが既定で1台のTeam Computerを共有する。Pelwayは採らない。Botごとに権限が違い（[ADR 0001](../../../adr/0001-ai-identity-and-delegation.md)）、共有した作業領域を通じて、別のBotのデータと[taint](#ch03-taint)が混ざるためである。
+
+**network**: sandboxごとに専用の内部networkを一つ作る。同じnetworkに二つのsandboxを置かない。同じnetworkのコンテナどうしは直接つながるためで、Rakazoもcomputerごとにnetworkを分けている。この節のgatewayは、連携gatewayと[技術文書 §4](../../../technical.md)のegress gatewayを指す。二つを同じ実体にするかは、同じ§4の未決事項である。
+
+| sandboxからの宛先 | 扱い |
+|---|---|
+| 自分の `sandbox-internal` にいるgateway | 許可する。唯一の出口で、最終の宛先は[送信先の規則](#ch03-outbound-destination)で検査する |
+| ほかのsandbox（同じ会社、同じBotのものを含む） | 拒否する。名前解決もできない |
+| controller、server、runner、DB、推論port | 拒否する。controllerが同じnetworkに接続している場合も、着信を受けない |
+| ホスト、runtimeのAPI、クラウドメタデータ | 拒否する |
+| 外部network（直接IP、IPv6、DNSを含む） | 拒否する。ホスト側の方式は[技術文書 §4](../../../technical.md)が正本 |
+
+- 複数のsandboxのnetworkに接続してよいのは、gatewayと、[上の条件](#ch03-sandbox-controller)を満たすcontrollerだけとする。どちらもnetworkの間でパケットを転送しない。
+- gatewayは、要求が届いたnetworkに対応する会社、Bot、taskと、要求に付いたtask用tokenの範囲が一致することを確かめる。一致しない要求は拒否する。
+- networkを作れない、gatewayを接続できない、または上の表のとおりに作れたことを確かめられないときは、sandboxを起動しない。アドレスが足りないときも、既存のnetworkを共用しない。
+- networkはsandboxと一緒に消す。
+
+**残る限界**: networkを分けても、コンテナはホストのカーネルを共有する。カーネルの欠陥による突破は、この規則では防げない。gVisorやmicroVMを使うかは[未決のA6](08-decisions-open.md)に残す。
+
+<a id="ch03-sandbox-provider"></a>
+## 実行環境の提供元の条件
+
+提供元とは、sandboxを実際に動かす基盤をいう。rootless Podman、Docker Engine、microVM、外部のサービスがその候補である。提供元の違いはcontrollerの中の差し替え部品に閉じ込め、server、runner、Botへ提供元の名前で分岐する処理を置かない。提供元の選定はこの節の対象外で、[未決U10](08-decisions-open.md#u10)に残す。
+
+**操作**: 差し替え部品は次の操作をすべて備える。
+
+| 操作 | 満たすこと |
+|---|---|
+| 能力の申告 | 種類、版、隔離の方式、処理と保存の地域、下の任意の能力の有無を返す |
+| 起動 | 同じ要求keyで二度呼ばれても、sandboxを二つ作らない。応答を失ったときは、keyで既存のものを探せる |
+| コマンドの実行 | 引数を配列で受け、shellの文字列として組み立てない。時間と出力の上限を持ち、中止では子孫のプロセスまで止める |
+| ファイルの読み書き | task用の書込領域の中だけを扱い、大きさの上限を持つ。成果物の保存は[01](01-architecture.md)のとおりgatewayを通し、この操作で代えない |
+| 状態の確認 | 動作中、停止、存在しない、不明を区別する。確かめられないときは不明を返す |
+| 停止 | 止まったことを確かめてから成功を返し、確認した時刻を返す |
+| 削除 | 本体、書込領域、専用のnetworkを消し、無くなったことを確かめる。二度呼ばれても安全である |
+| 一覧 | Pelwayが作ったものをすべて返す。記録に無いsandboxを見つけて消すために使う |
+
+**必須の条件**: 提供元として使えるのは、次をすべて満たし、確かめた記録があるものだけである。一つでも満たさない、または確かめられない提供元は使わない。
+
+| 条件 | 内容 | 確かめ方 |
+|---|---|---|
+| 分離 | [分離単位とnetwork](#ch03-sandbox-isolation)の規則を守れる | 二つのsandboxを同時に動かし、互いに届かず、互いのファイルが見えないことを確かめる |
+| 最小権限 | [隔離と秘密](#ch03-s07)の制限（非root、capabilityなし、read-onlyルート、資源と時間の上限）を設定でき、効いていることを読み出せる | 設定の読み出しと、上限を超える試験 |
+| 外向きの遮断 | ホストを含め、gateway以外へ届かない。提供元の初期設定や管理用の経路も例外にしない | [技術文書 §4](../../../technical.md)の実機プローブ |
+| 秘密を置かない | 提供元の鍵、ホストの資格情報、メタデータの資格情報が、sandboxの中から読めない | sandboxの中から環境変数、ファイル、メタデータの宛先を調べる |
+| イメージの固定 | 許可済みイメージをdigestで指定でき、違うものを起動しない | 許可していないdigestの起動が拒否されることを確かめる |
+| 停止と削除 | 停止と削除を確認でき、残る写し（snapshot、ログ、backup）の範囲と消える時期が分かる | 契約の試験と、提供元の文書 |
+| 所在 | 処理と保存が日本国内で完結する。サポートや再委託先からの国外アクセスも確かめる | 契約と提供元の文書。[10](10-domestic-only.md)と[ADR 0008](../../../adr/0008-llm-provider-and-byok.md)の方針に照らす |
+| 計量 | 起動の受理と停止の確認の時刻を取れる | [技術文書 §9.9](../../../technical.md)の記録項目と照合する |
+
+操作の試験は提供元ごとに書き分けず、一つの試験群を全部の提供元へ同じように当てる。遮断と分離は、模擬の応答ではなく実機で確かめる。試験用の偽の提供元は、本番の設定では選べないようにする。
+
+**任意の能力**: 画面の静止画の取得、停止した状態からの再開、snapshotは任意とする。申告が無い能力を使う機能は、利用できないことを示して止める。「作業を見る」は静止画の能力がある提供元だけで使える。任意の能力の不足は提供元を使えない理由にしないが、必須の条件の不足を任意の能力で補わない。
+
+**選び方と切り替え**:
+
+- 提供元は、配置ごとの設定で管理者が一つ選ぶ。Bot、依頼者、モデルの出力からは選べない。
+- 設定が無い、知らない名前である、必須の設定が欠けているときは、sandboxを使えない状態にする。ほかの提供元や、ホスト上の直接実行へ自動で切り替えない。sandboxが要る手順は始めず、理由を人に示す。
+- sandboxごとに、作った提供元を記録する。設定を変えた後も、残っているsandboxの停止と削除は、作った提供元に対して行う。
+- 提供元か、その隔離に関わる版を変えたときは、上の条件を確かめ直してから使う。
+
+**外部の提供元の追加の制約**: 外部のサービスは、必須の条件を満たしても、今の構成では有効にできない。controllerから提供元のAPIへの通信が要るが、[ADR 0012](../../../adr/0012-production-topology-single-host.md)は、構成要素の外向き通信をLLM gatewayと連携gatewayの二つに限っているためである。使うには、ADRの変更についての濱田さんの決定が要る。
+
+この三つの節は設計だけを定める。controllerと提供元の差し替え部品はまだ実装されておらず、どの提供元も条件を満たすとは確かめていない。
 
 <a id="ch03-outbound-destination"></a>
 ## 送信先の同一性と新規の宛先
@@ -283,7 +388,7 @@ AI Botも記憶もワークスペースごとに別である。ワークスペ�
 |---|---|
 | 失効済み | 提供元から、失効を受け付けた応答を得た |
 | 失敗 | 提供元が拒否した、応答が無い、または届いたかを確かめられない。人が提供元の画面で失効させる方法を添える |
-| 未対応 | 提供元に失効の手段が無い、またはAdapterが対応していない。人が確かめる方法を添える |
+| 未対応 | 提供元に失効の手段が無い、Adapterが対応していない、または同じ許可を使うほかの接続を止めないために失効を求めていない。人が確かめる方法を添える |
 
 - 結果が出るまでは「確認中」とし、「失効済み」を先に出さない。
 - 「すべて失効しました」のようなまとめの文言は作らず、提供元ごとの行を出す。
@@ -294,7 +399,7 @@ AI Botも記憶もワークスペースごとに別である。ワークスペ�
 ### 資格情報の失効と消去
 
 - 値は、brokerが注入を止めた後、提供元へ失効を求める一回の要求にだけ使い、応答か時間切れの後に消す。失敗しても、やり直すために残さない。途中で処理が落ちたときは、再開した処理が値を消し、結果を「失敗」とする。
-- 消すのは、そのBotだけが使う秘密の値と接続である。ほかのBotも使う接続は、そのBotの利用権だけを外し、提供元へ失効を求めず、grant epochも上げない。11bと結果の画面には「ほかのAI Botが使うため残す接続」として出す。
+- 消すのは、そのBotだけが使う秘密の値と接続である。ほかのBotも使う接続は、そのBotの利用権だけを外し、提供元へ失効を求めず、grant epochも上げない。11bと結果の画面には「ほかのAI Botが使うため残す接続」として出す。そのBotだけの接続でも、失効が同じ許可を使うほかの接続まで止めるときは、[11の取り消しの効き方](11-integrations.md#ch11-revocation-scope)に従い、提供元へ失効を求めない。
 - 利用者やテナントのボールトにある項目はPelwayのものではないので消さない。brokerが持つ参照とその利用権を消す。
 
 <a id="ch03-bot-removal-keep"></a>

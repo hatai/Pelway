@@ -6,8 +6,8 @@
 # 見張り自身の状態は $XDG_STATE_HOME/pelway/conductor-watch/ に置く（セッションの一時フォルダに置かない）。
 # 巡回のたびに、ボード Status 更新の書き込みキュー（$PELWAY_BOARD_QUEUE_DIR、既定
 # /tmp/pelway-board-queue）の *.json を処理する。キューの形式と結果の見方は
-# runbook の「ボード Status 更新キュー」。実行するのは gh project の読み取り
-# （view・field-list・item-list）と item-edit だけである。
+# runbook の「ボード Status 更新キュー」。実行するのは読み取り
+# （gh project の view・field-list と、Issue からカードを引く GraphQL の問い合わせ）と item-edit だけである。
 # GitHub との通信はすべて、見張りを動かす人が普段ログインしている gh で行う。
 # 巡回のたびに（間隔の制御あり）、ボードを読み、Todo の並び順と
 # 各カードの Status などをスナップショット JSON（$PELWAY_BOARD_SNAPSHOT、既定
@@ -120,6 +120,10 @@ fi
 # 前の書き出しの内容は鮮度の判定に使わない（置き場の取り違えへの多層防御。
 # 使うと、偽の fetched_at で取り直しが止まりうる）。
 snap_last_fetch=0
+# Issue・PR の全件を取り直す間隔（秒）と、前回取り直した時刻。0 なら毎回取り直す
+full_interval="${PELWAY_WATCH_FULL_LIST_INTERVAL:-3600}"
+[[ "$full_interval" =~ ^[0-9]+$ ]] || full_interval=3600
+issues_full_at=0; prs_full_at=0
 while true; do
   # threads.json は python 側で取得の成功を確かめてから差し替える（失敗で前回の一覧を消さない）。
   # T3 の失敗はスレッドに基づく判定をせず（格上げは判定しない）、Issue・PR の失敗は patrol-state.json を書き換えない（Issue なら DECISION の検知もしない）
@@ -134,8 +138,14 @@ while true; do
   iat="$(if [[ -n "${PELWAY_WATCH_NOW:-}" && -r "$PELWAY_WATCH_NOW" ]]; then cat "$PELWAY_WATCH_NOW"; else date +%s; fi)"
   if printf '%s' "$iat" > "$D/issues-at"; then PELWAY_WATCH_ISSUES_AT="$iat"; else PELWAY_WATCH_ISSUES_AT=""; fi
   export PELWAY_WATCH_THREADS_AT PELWAY_WATCH_ISSUES_AT
-  gh issue list --state all --limit "$IL" --json number,state,labels,assignees > "$D/issues.json" 2>/dev/null || rm -f "$D/issues.json"
-  gh pr list --state all --limit "$PL" --json number,state,isDraft,headRefName,headRefOid,reviewDecision,statusCheckRollup,author,assignees,isCrossRepository,closingIssuesReferences > "$D/prs.json" 2>/dev/null || rm -f "$D/prs.json"
+  # 全件の取り直しは起動時と full_interval ごと。間の巡回は更新分だけを重ね、できなければ全件を読む
+  full_now=$(date +%s)
+  if (( full_now - issues_full_at < full_interval )) && python3 -I scripts/conductor-watch-lists issues "$D/issues.json" 2>/dev/null; then :
+  elif gh issue list --state all --limit "$IL" --json number,state,labels,assignees,updatedAt > "$D/issues.json" 2>/dev/null; then issues_full_at=$full_now
+  else rm -f "$D/issues.json"; fi
+  if (( full_now - prs_full_at < full_interval )) && python3 -I scripts/conductor-watch-lists prs "$D/prs.json" 2>/dev/null; then :
+  elif gh pr list --state all --limit "$PL" --json number,state,isDraft,headRefName,headRefOid,reviewDecision,statusCheckRollup,author,assignees,isCrossRepository,closingIssuesReferences,updatedAt > "$D/prs.json" 2>/dev/null; then prs_full_at=$full_now
+  else rm -f "$D/prs.json"; fi
   # ラベルイベント（issues/events は PR のラベルイベントも含む）。付け外しの裏付け検査
   # （runbook の「1. 役割と触ってよい範囲」）に使う。取得に失敗したらファイルを消す
   # （python 側で取得失敗と扱い、前回の処理済み ID を保つ）。
@@ -1150,12 +1160,15 @@ if not pending:
     sys.exit(0)
 
 # 第 2 段: プロジェクトの実態（選択肢・カード）を読み、item-edit で適用する
-def gh(*args):
+def run_gh(*args):
     try:
-        return subprocess.run(["gh", "project", *args], stdout=subprocess.PIPE,
+        return subprocess.run(["gh", *args], stdout=subprocess.PIPE,
                               stderr=subprocess.PIPE, text=True, timeout=60)
     except Exception:
         return None
+
+def gh(*args):
+    return run_gh("project", *args)
 
 def mask_secret_line(line):
     masked = str(line)
@@ -1211,17 +1224,19 @@ if not sf:
     sys.exit(0)
 opts = {o.get("name"): o.get("id") for o in sf.get("options", [])}
 
-item_of = {}
-item_list_r = None
-if any("issue" in r for _, r in pending):
-    items, item_list_r = gh_json("item-list", NUM, "--owner", OWNER, "--format", "json", "--limit", "1000")
-    if isinstance(items, dict):
-        for it in items.get("items", []):
-            c = it.get("content") or {}
-            if c.get("type") == "Issue" and isinstance(c.get("number"), int):
-                item_of[c["number"]] = it.get("id")
-    else:
-        item_of = None
+# カードは Issue から引く。ボードの全件を読むと、1 回で GraphQL API の枠を大きく使う
+CARD_QUERY = """query($number:Int!){repository(owner:"hatai",name:"Pelway"){issue(number:$number){
+ projectItems(first:100,includeArchived:false){nodes{id project{id}}}}}}"""
+
+def card_of(number):
+    r = run_gh("api", "graphql", "-f", f"query={CARD_QUERY}", "-F", f"number={number}")
+    if r is None or r.returncode != 0:
+        return None, r
+    try:
+        nodes = json.loads(r.stdout)["data"]["repository"]["issue"]["projectItems"]["nodes"]
+        return next((n["id"] for n in nodes if n["project"]["id"] == pid), ""), r
+    except Exception:
+        return None, r
 
 for name, req in pending:
     st = req["status"]
@@ -1229,9 +1244,9 @@ for name, req in pending:
     if not oid:
         fail(name, "no-option", status=st); continue
     if "issue" in req:
-        if item_of is None:
-            fail(name, "item-list", **gh_failure_detail(item_list_r)); continue
-        iid = item_of.get(req["issue"])
+        iid, card_r = card_of(req["issue"])
+        if iid is None:
+            fail(name, "gh-read-card", **gh_failure_detail(card_r)); continue
         if not iid:
             fail(name, "item-not-found", issue=req["issue"]); continue
     else:
@@ -1243,7 +1258,7 @@ for name, req in pending:
     else:
         fail(name, "item-edit", **gh_failure_detail(r))
 PY
-  # ボード読み取りスナップショット: gh で item-list を読み、
+  # ボード読み取りスナップショット: gh でボードの全カードを読み、
   # 指揮役が読む JSON を原子的に書き出す（runbook の
   # 「ボード読み取りスナップショット」）。間隔（PELWAY_BOARD_SNAPSHOT_INTERVAL 秒、
   # 既定 240）ごとに必ず取り直す。前の書き出しは読まない（置き場の取り違えへの
@@ -1268,11 +1283,18 @@ def failed(reason):
     print(f"BOARD snapshot-failed reason={reason}", flush=True)
     sys.exit(0)
 
-def fetch(limit):
-    # gh は limit の件数まで内部でページをたどる（返却順は変わらない）
+# gh project item-list は全フィールドを読み、GraphQL API の枠を使い切るため使わない。
+# 書き出す項目だけを読む。並び順は item-list と同じ、ボードの並び順になる
+CONTENT = "number repository{nameWithOwner} labels(first:100){nodes{name}} assignees(first:100){nodes{login}}"
+QUERY = f"""query($endCursor:String){{user(login:"{OWNER}"){{projectV2(number:{NUM}){{
+ items(first:100,after:$endCursor){{totalCount pageInfo{{hasNextPage endCursor}} nodes{{id
+  fieldValueByName(name:"Status"){{... on ProjectV2ItemFieldSingleSelectValue{{name}}}}
+  content{{__typename ... on Issue{{{CONTENT}}} ... on PullRequest{{{CONTENT}}}
+   ... on DraftIssue{{assignees(first:100){{nodes{{login}}}}}}}}}}}}}}}}}}"""
+
+def fetch():
     try:
-        r = subprocess.run(["gh", "project", "item-list", NUM, "--owner", OWNER,
-                            "--format", "json", "--limit", str(limit)],
+        r = subprocess.run(["gh", "api", "graphql", "--paginate", "--slurp", "-f", f"query={QUERY}"],
                            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
                            encoding="utf-8", errors="strict", timeout=60)
     except Exception:
@@ -1280,42 +1302,27 @@ def fetch(limit):
     if r.returncode != 0:
         failed("item-list")
     try:
-        return json.loads(r.stdout)
+        pages = json.loads(r.stdout)
     except Exception:
         failed("bad-json")
-
-def shape(d):
-    items = d.get("items") if isinstance(d, dict) else None
-    total = d.get("totalCount") if isinstance(d, dict) else None
-    if not isinstance(items, list) or not isinstance(total, int) or isinstance(total, bool):
+    try:
+        conns = [p["data"]["user"]["projectV2"]["items"] for p in pages]
+        nodes, total = [n for c in conns for n in c["nodes"]], conns[-1]["totalCount"]
+    except (KeyError, TypeError, IndexError):
         failed("bad-shape")
-    return items, total
+    if not isinstance(total, int) or isinstance(total, bool):
+        failed("bad-shape")
+    return nodes, total
 
-# 最初の取得の上限（既定 1000。PELWAY_BOARD_SNAPSHOT_FIRST_LIMIT はテスト用）
-try: first_limit = int(os.environ.get("PELWAY_BOARD_SNAPSHOT_FIRST_LIMIT") or 1000)
-except ValueError: first_limit = 1000
-data = fetch(first_limit)
-raw_items, total = shape(data)
-# 上限で打ち切られた（totalCount が件数を超える）ときは、件数を上限に取り直す。
-# それでも足りなければ全カードを読めたと言えないため公開しない
+raw_items, total = fetch()
+# 件数が totalCount に足りないときは、全カードを読めたと言えないため公開しない
 # （runbook の「ボード読み取りスナップショット」）。
 if len(raw_items) < total:
-    data = fetch(total)
-    raw_items, total = shape(data)
-    if len(raw_items) < total:
-        failed("truncated")
+    failed("truncated")
 
-def names(v):
-    # labels・assignees は gh の版で文字列の配列か {"name": ...} の配列かが違いうるため、
-    # どちらも名前の配列に正規化する。読めない要素は落とす（項目ごと捨てない）。
-    out = []
-    if isinstance(v, list):
-        for x in v:
-            if isinstance(x, str):
-                out.append(x)
-            elif isinstance(x, dict) and isinstance(x.get("name"), str):
-                out.append(x["name"])
-    return out
+def names(conn, key):
+    nodes = conn.get("nodes") if isinstance(conn, dict) else None
+    return [x[key] for x in nodes or [] if isinstance(x, dict) and isinstance(x.get(key), str)]
 
 items = []
 for it in raw_items:
@@ -1324,16 +1331,17 @@ for it in raw_items:
     c = it.get("content")
     if not isinstance(c, dict):
         failed("bad-item")
-    t = c.get("type")
+    t = c.get("__typename")
     # 型の読めない項目を落とした一覧は、欠けた一覧を完全なものとして指揮役に
     # 渡すことになるため公開しない
     if t not in ("Issue", "PullRequest", "DraftIssue"):
         failed("bad-item")
+    status = (it.get("fieldValueByName") or {}).get("name")
     e = {"id": it.get("id") if isinstance(it.get("id"), str) else "",
          "type": t,
-         "status": it.get("status") if isinstance(it.get("status"), str) else None,
-         "labels": names(it.get("labels")),
-         "assignees": names(it.get("assignees"))}
+         "status": status if isinstance(status, str) else None,
+         "labels": names(c.get("labels"), "name"),
+         "assignees": names(c.get("assignees"), "login")}
     if not e["id"]:
         failed("bad-item")
     if t in ("Issue", "PullRequest"):
@@ -1341,8 +1349,9 @@ for it in raw_items:
         if not isinstance(n, int) or isinstance(n, bool) or n <= 0:
             failed("bad-item")
         e["number"] = n
-    if isinstance(c.get("repository"), str):
-        e["repository"] = c["repository"]
+    repo = (c.get("repository") or {}).get("nameWithOwner")
+    if isinstance(repo, str):
+        e["repository"] = repo
     items.append(e)
 
 body = {"version": 1, "fetched_at": now,

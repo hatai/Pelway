@@ -29,7 +29,7 @@ run_read() {
 
 jqv() { python3 -c 'import json,sys; print(eval(sys.argv[1], {"d": json.load(open(sys.argv[2]))}))' "$1" "$ROOT/out.json" 2>/dev/null; }
 
-# 正常な書き出し（Todo が 2 件・Working が 1 件。順序は item-list の返却順）
+# 正常な書き出し（Todo が 2 件・Working が 1 件。順序はボードの並び順）
 write_ok_snapshot() {
   python3 -I - "$SNAP" "$1" <<'PY'
 import json, sys

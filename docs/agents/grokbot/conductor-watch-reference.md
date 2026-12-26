@@ -17,9 +17,9 @@
   - 導入時は、(1) 見張りと指揮役の `fetched_at` が一致すること、(2) reader が `ok: true` を返すこと、を確かめる。
   - 既存の古い見張りは起動入口 `conductor-watch-ensure.sh` がそのまま採用するため、導入時は hatai がホストで停止・再起動し、ファイル生成と `BOARD snapshot-failed` 不在を確認する。
 - **書き出し形式（`version: 1`）**:
-  - 既定 240 秒ごとに必ず `gh project item-list` を人間名義で全ページ再取得し（打ち切り応答は `totalCount` で再取得）、一時ファイルからの置き換えで書き出す。
+  - 既定 240 秒ごとに必ずボードを人間名義の `gh api graphql` で全ページ再取得し（`gh project item-list` は全フィールドを読んで GraphQL API の枠を使い切るため使わない）、一時ファイルからの置き換えで書き出す。
   - 含む項目: `fetched_at`（epoch 秒）、各カードの `id`・`type`・`number`・`repository`・`status`・`labels`・`assignees`（並び順は返却順のまま）。
-  - 取得失敗時は前の書き出しを残し、不完全・不正な応答は公開しない。間隔管理は見張りプロセス内で行い、前の書き出しの `fetched_at` は鮮度判定に使わない。
+  - 取得失敗時は前の書き出しを残し、不完全（件数が `totalCount` に足りない）・不正な応答は公開しない。間隔管理は見張りプロセス内で行い、前の書き出しの `fetched_at` は鮮度判定に使わない。
 - **`scripts/board-snapshot-read` の失敗時の切り分け**:
   - `ok: false` ならボードを 0 件とは扱わず、ボード状態依存の処理（割り当て・列に基づく停止検知・整合チェックと Status 補正）を止める。手元の確定情報だけで進められる処理は続ける。
   - `reason` / `detail` ごとの依頼先:
