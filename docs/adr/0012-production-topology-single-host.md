@@ -23,7 +23,7 @@ Pelway の本番配置の雛形は、クラウド固有サービスに依存し�
 | ワーカー（runner） | コンテナ。`app`/`data` | DB キュー（ADR 0006）のジョブ実行、lease と手順の再開 |
 | Postgres | コンテナ。`data` のみ | 状態・監査・outbox・DB キューの正本 |
 | サンドボックス管理（sandbox controller と task sandbox） | controller は `app` と `sandbox`、task sandbox は `sandbox` のみ | タスクごとの Linux コンテナ sandbox（秘密なし・外部出口なし）の起動と管理。runner から controller への起動依頼は `app` 経由（[v0.7 01](../technical/v0.7/body/01-architecture.md) の `RUN --> CTRL`） |
-| 定期ジョブ（systemd タイマー） | ホスト側 | 国内 backup（13章 R15: 毎日 02:00 JST、snapshot は作成から14日）、ホストヘルスチェック、セキュリティ更新 |
+| 定期ジョブ（systemd タイマー） | ホスト側 | 国内 backup（13章 R15: 毎日 02:00 JST、snapshot は作成から14日。要件は[バックアップと復旧の運用要件](../operations/backup-recovery.md)）、ホストヘルスチェック、セキュリティ更新 |
 
 補足:
 
