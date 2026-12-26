@@ -17,6 +17,12 @@
 # GitHub への書き込みはほかに 1 つだけ: needs-decision が 15 分決まらず指揮役が動いていない Issue に、
 # コメントを書き、needs-decision を needs-human に替える（Issue #602。runbook の「指揮役の定期巡回（スケジュール起床）」）。
 # 使い方: scripts/conductor-watch-ensure.sh で起動する（冪等の起動入口。止めるまで 30 秒ごとに見る）
+# systemd のユーザーサービスの PATH には linuxbrew と ~/.local/bin が入らないことがあり、git・gh・t3 が見つからずに
+# 起動や巡回が失敗する（Issue #573）。既知の場所を PATH の末尾に補う（呼び出し元の PATH にあるものを優先する）。
+for dir in "$HOME/.local/bin" /home/linuxbrew/.linuxbrew/bin; do
+  case ":$PATH:" in *":$dir:"*) ;; *) PATH="$PATH:$dir" ;; esac
+done
+export PATH
 D="${XDG_STATE_HOME:-$HOME/.local/state}/pelway/conductor-watch"; mkdir -p "$D"
 Q="${PELWAY_BOARD_QUEUE_DIR:-/tmp/pelway-board-queue}"; mkdir -p "$Q"
 # ボード読み取りスナップショットの書き出し先（runbook の「ボード読み取りスナップショット」）。
@@ -104,18 +110,27 @@ C="${PELWAY_CONDUCTOR_FILE:-$HOME/.config/pelway-agent-notify/conductor-thread-i
 # t3 CLI の解決: 実行中の T3 サーバー（~/.t3/wsl-runtime 配下のバイナリ）と同じ実行ファイルを
 # 優先する。PATH の t3（~/.local/bin/t3 など）は版番号が同じでも、サーバーが所有する
 # ~/.t3/userdata へのアクセスが ServerOwnsDatabaseError で拒否されることがある（ビルド差）。
+# T3 の更新で runtime の場所が変わり、古い実行ファイルは消えるため、巡回のたびに決め直す（Issue #573）。
+# 見張りはホストの権限で実行するので、受け入れるのは conductor-rebuild と同じく $HOME/.t3/wsl-runtime/ の下で
+# .. を含まない、自分の所有の通常ファイルだけにする。/proc の exe は実体のパスを返すため、HOME がシンボリックリンクを
+# 通っていても一致するよう、置き場も実体のパスで比べる。
 # T3_BIN 環境変数で明示指定したときは解決しない（テストのモック差し替えに使う）。
-# サーバーが見つからないときは PATH の t3 を使う。
-T3_BIN="${T3_BIN:-}"
-if [[ -z "$T3_BIN" ]]; then
-  T3_BIN="$(command -v t3 || true)"
+# サーバーが見つからないときは PATH の t3 を使う（それも無ければ、実行の失敗が一覧の取得失敗として記録される）。
+t3_fixed="${T3_BIN:-}"
+resolve_t3() {
+  local exe link runtime
+  T3_BIN="${t3_fixed:-t3}"
+  [[ -z "$t3_fixed" ]] || return 0
+  runtime="$(cd -P "$HOME/.t3/wsl-runtime" 2>/dev/null && pwd)" || return 0
   for exe in /proc/[0-9]*/exe; do
-    link="$(readlink "$exe" 2>/dev/null || true)"
+    link="$(readlink "$exe" 2>/dev/null)" || continue
     case "$link" in
-      */.t3/wsl-runtime/*/t3) T3_BIN="$link"; break ;;
+      *..*) ;;
+      "$runtime"/*/t3)
+        if [[ -f "$link" && ! -L "$link" && -O "$link" && -x "$link" ]]; then T3_BIN="$link"; return 0; fi ;;
     esac
   done
-fi
+}
 # スナップショットの取得間隔はプロセスの中の記憶だけで管理する。
 # 前の書き出しの内容は鮮度の判定に使わない（置き場の取り違えへの多層防御。
 # 使うと、偽の fetched_at で取り直しが止まりうる）。
@@ -131,6 +146,7 @@ while true; do
   # 取得開始時刻にする）。記録に失敗した回は、前回の値が読めるまま残っていても渡さない。
   tat="$(if [[ -n "${PELWAY_WATCH_NOW:-}" && -r "$PELWAY_WATCH_NOW" ]]; then cat "$PELWAY_WATCH_NOW"; else date +%s; fi)"
   if printf '%s' "$tat" > "$D/threads-at"; then PELWAY_WATCH_THREADS_AT="$tat"; else PELWAY_WATCH_THREADS_AT=""; fi
+  resolve_t3
   "$T3_BIN" thread list --json > "$D/threads.json.new" 2> "$D/threads.err"; trc=$?
   # GitHub からの取得に失敗したらファイルを消す（空の実状態と区別する。python 側で取得失敗と扱い、
   # 巡回状態の記録を書き換えさせない）。
