@@ -70,6 +70,21 @@ test.each(["ja", "en"] as const)("起動時に main から受け取った接続�
   expect(screen.queryByText(message(locale, "connection.connecting"))).toBeNull();
 });
 
+test("main.tsx と同じ props なしの呼び方で、OS の言語と画面の fetch を使う", async () => {
+  const language = navigator.language;
+  Object.defineProperty(navigator, "language", { configurable: true, value: "en-US" });
+  const fetch = spyOn(globalThis, "fetch").mockImplementation(server.fetch as typeof globalThis.fetch);
+  try {
+    render(App);
+    expect(await screen.findByText(SEEDED)).toBeTruthy();
+    expect(screen.getByRole("main").getAttribute("lang")).toBe("en");
+    expect(fetch).toHaveBeenCalled();
+  } finally {
+    Object.defineProperty(navigator, "language", { configurable: true, value: language });
+    fetch.mockRestore();
+  }
+});
+
 test("入力して投稿するとサーバーに届き、一覧に出て、入力欄が空になる", async () => {
   await open();
   write("画面からの投稿");
