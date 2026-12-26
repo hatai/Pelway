@@ -39,7 +39,7 @@ Pelway の本番配置の雛形は、クラウド固有サービスに依存し�
 
 - 本番は国内のホスティング（国内 VPS または国内リージョン）に置く前提とする。ADR 0008 の国内完結の方針を本番配置にも適用する。ホスティング先の選定は未決（この ADR では VPS か国内リージョンかを決めない）。
 - マネージド DB・マネージドメッセージング・オブジェクトストレージ等のクラウド固有サービスには依存しない。構成要素はすべてホスト上のコンテナとローカルボリュームで成立させ、国内のホスティングへそのまま置ける移植性を保つ。
-- 外向き通信は、ADR 0008 の BYOK（契約者の責任による例外）でテナントが有効化した LLM 提供元への通信（LLM ゲートウェイ経由）、利用者が許可した連携 gateway の transport（v0.7 01 の「許可済みtransportだけ」。国外処理があり得る例外経路）、[ADR 0014](0014-desktop-client-electron.md) のデスクトップアプリ配布のためホストの取得処理が GitHub Releases・タグ・attestation を取りに行く経路、モバイル push を有効にした構成では [ADR 0020](0020-push-gateway-component.md) の push-gateway から APNs／FCM へ固定の起動通知、端末トークン、配送制御の値を送る経路と、FCM の短命の access token を取得するため Google の token 発行先（STS・OAuth 2.0・IAM Credentials）へ資格の証明と scope を送る経路に限る。それ以外の構成要素に外向き通信を与えない。
+- 外向き通信は、ADR 0008 の BYOK（契約者の責任による例外）でテナントが有効化した LLM 提供元への通信（LLM ゲートウェイ経由）、利用者が許可した連携 gateway の transport（v0.7 01 の「許可済みtransportだけ」。国外処理があり得る例外経路）、[ADR 0014](0014-desktop-client-electron.md) のデスクトップアプリ配布のためホストの取得処理が GitHub Releases・タグ・attestation を取りに行く経路、モバイル push を有効にした構成では [ADR 0020](0020-push-gateway-component.md) の push-gateway から APNs／FCM へ固定の起動通知、端末トークン、配送制御の値を送る経路と、FCM の短命の access token を取得するため Google の token 発行先（STS・OAuth 2.0・IAM Credentials）へ資格の証明と token 発行の手順が必須とする項目（audience・grant の種別・scope など）を送る経路に限る。それ以外の構成要素に外向き通信を与えない。
 
 ## ホスト堅牢化はコードとして管理する
 

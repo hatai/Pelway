@@ -1,7 +1,7 @@
 [
   {
     "from": "body/01-architecture.md",
-    "to": "../../../adr/0018-push-gateway-component.md"
+    "to": "../../../adr/0020-push-gateway-component.md"
   },
   {
     "from": "body/01-architecture.md",
@@ -373,7 +373,7 @@
   },
   {
     "from": "body/10-domestic-only.md",
-    "to": "../../../adr/0018-push-gateway-component.md"
+    "to": "../../../adr/0020-push-gateway-component.md"
   },
   {
     "from": "body/10-domestic-only.md",
@@ -513,7 +513,7 @@
   },
   {
     "from": "body/13-operational-defaults.md",
-    "to": "../../../adr/0018-push-gateway-component.md"
+    "to": "../../../adr/0020-push-gateway-component.md"
   },
   {
     "from": "body/13-operational-defaults.md",
