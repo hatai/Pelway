@@ -121,6 +121,10 @@ fn saved_card_is_loaded_unchanged_and_replaced_by_the_next_save() {
         CardPersistence::save(&chat_db, &b).expect("保存できる");
         a.card_version += 1;
         a.payload.body = "直した本文".to_owned();
+        // 未送信に確定した後の、送り直し。
+        let mut again = a.send_attempts[0].clone();
+        again.operation_id = "op-2".into();
+        a.send_attempts.push(again);
         CardPersistence::save(&chat_db, &a).expect("置き換えられる");
         drop(chat_db);
 
