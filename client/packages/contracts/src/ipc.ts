@@ -9,7 +9,7 @@ export const SERVER_CONFIG_CHANNEL = "app:server-config" as const;
 export const IPC_INVOKE_CHANNELS = [SERVER_CONFIG_CHANNEL] as const satisfies readonly string[];
 
 /** main から画面へ値を送るチャンネル（webContents.send）。 */
-export const IPC_EVENT_CHANNELS = [] as const satisfies readonly string[];
+const IPC_EVENT_CHANNELS = [] as const satisfies readonly string[];
 
 /** 利用者に見せるエラーの種類。分け方と文のキーは `@pelway/user-errors` が決める。 */
 export type UserErrorKind = "network" | "timeout" | "auth" | "rate-limit" | "server" | "config" | "unknown";
