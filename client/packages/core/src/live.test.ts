@@ -39,6 +39,7 @@ describe("取得", () => {
       channel: null,
       messages: [],
       actorId: "m-tanaka",
+      canPost: false,
     });
     await session.refresh();
     expect(server.requests.map((r) => [r.method, r.path, r.query.get("actor")])).toEqual([
@@ -50,6 +51,7 @@ describe("取得", () => {
       channel: server.channel,
       messages: server.messages,
       actorId: "m-tanaka",
+      canPost: true,
     });
   });
 
@@ -77,12 +79,15 @@ describe("取得", () => {
       return new Response(null, { status: 500 });
     };
     expect(await failure(session.refresh())).toEqual(["status", 500]);
-    const loaded = { channel: server.channel, messages: [], actorId: "m-tanaka" };
+    const loaded = { channel: server.channel, messages: [], actorId: "m-tanaka", canPost: false };
     expect(whileLoading).toEqual({ connection: "connecting", ...loaded });
     expect(session.getSnapshot()).toEqual({ connection: "offline", ...loaded });
+    // 履歴を取れないまま投稿できると、投稿の成功で「接続中」になり、履歴の失敗が隠れる。
+    expect(session.createPost("履歴を取る前")).toBeNull();
     server.responder = null;
     server.requests.length = 0;
     await session.refresh();
+    expect(session.createPost("履歴を取った後")).not.toBeNull();
     expect(server.requests.map((r) => r.path)).toEqual([CHANNELS, MESSAGES]);
   });
 
@@ -125,6 +130,14 @@ describe("取得", () => {
     await session.refresh();
     expect(session.getSnapshot()).toMatchObject({ connection: "connected", channel: null, messages: [] });
     expect(session.createPost("宛先なし")).toBeNull();
+    // つながらなくなった後にチャンネルだけが取れても、履歴を取るまでは投稿できない。
+    server.responder = () => new Response(null, { status: 500 });
+    await failure(session.refresh());
+    server.responder = (request, serve) =>
+      request.path === CHANNELS ? serve(request) : new Response(null, { status: 500 });
+    await failure(session.refresh());
+    expect(session.getSnapshot()).toMatchObject({ connection: "offline", channel: server.channel, canPost: false });
+    expect(session.createPost("履歴を取る前")).toBeNull();
   });
 });
 

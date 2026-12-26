@@ -37,6 +37,7 @@ export function App({ locale = initialLocale(navigator.language), fetch = browse
         locale={locale}
         connection={config.status === "error" ? "offline" : live.connection}
         channelName={live.channel?.name ?? null}
+        canPost={live.canPost}
         viewers={members
           .filter((member) => member.member_kind === "human")
           .map((member) => ({ id: member.member_id, name: member.display_name }))}

@@ -176,6 +176,27 @@ test("チャンネルが取れてメッセージだけが遅れて失敗した�
   expect(screen.queryByText(message("ja", "channels.failed"))).toBeNull();
 });
 
+test("最初の履歴を取れるまでは投稿欄を出さず、取れた後は切れても書きかけを残す", async () => {
+  const failHistory: FakePelwayServer["responder"] = (request, serve) =>
+    request.method === "GET" && request.path.endsWith("/messages")
+      ? new Response(null, { status: 500 })
+      : serve(request);
+  const composer = () => screen.queryByLabelText(message("ja", "channel.compose"));
+  server.responder = failHistory;
+  render(App, { props: { locale: "ja", fetch: server.fetch } });
+  expect(await screen.findByText(message("ja", "messages.failed"))).toBeTruthy();
+  expect(composer()).toBeNull();
+  await waitFor(() => expect(polls).toHaveLength(1));
+  server.responder = null;
+  await poll();
+  await screen.findByText(SEEDED);
+  write("書きかけ");
+  server.responder = failHistory;
+  await poll();
+  await screen.findByText(OFFLINE);
+  expect(input().value).toBe("書きかけ");
+});
+
 test("チャンネルが 1 つも無いサーバーでは、読込中のあとに空の案内を出す", async () => {
   server.responder = () => Response.json([]);
   render(App, { props: { locale: "ja", fetch: server.fetch } });

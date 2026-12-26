@@ -24,6 +24,7 @@ function open(messages: ChannelViewProps["messages"] = []) {
     locale: "ja",
     connection: "connected",
     channelName: "案件B",
+    canPost: true,
     viewers: [{ id: "m-tanaka", name: "田中" }],
     viewerId: "m-tanaka",
     messages,

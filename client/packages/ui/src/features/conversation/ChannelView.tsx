@@ -9,6 +9,8 @@ export interface ChannelViewProps
   connection: ConnectionStatus;
   /** 取得前と、チャンネルが無いときは null。 */
   channelName: string | null;
+  /** false の間は投稿欄を出さない。 */
+  canPost: boolean;
   /** 表示ユーザーとして選べる人。 */
   viewers: readonly { id: string; name: string }[];
   onSelectViewer: (id: string) => void;
@@ -17,7 +19,7 @@ export interface ChannelViewProps
 /** 左に表示ユーザーの切り替え、右にチャンネルの会話と入力欄を置く。 */
 export function ChannelView(props: ChannelViewProps) {
   const { locale, connection, channelName, viewers, viewerId, messages, onSelectViewer } = props;
-  const { members, decideKey, onPost } = props;
+  const { members, decideKey, onPost, canPost } = props;
   const viewerName = viewers.find((viewer) => viewer.id === viewerId)?.name;
   const viewingAs = viewerName === undefined ? null : message(locale, "rail-viewing-as", { name: viewerName });
 
@@ -56,13 +58,15 @@ export function ChannelView(props: ChannelViewProps) {
               viewerId={viewerId}
               connection={connection}
             />
-            <Composer
-              locale={locale}
-              channelName={channelName}
-              members={members}
-              decideKey={decideKey}
-              onPost={onPost}
-            />
+            {canPost ? (
+              <Composer
+                locale={locale}
+                channelName={channelName}
+                members={members}
+                decideKey={decideKey}
+                onPost={onPost}
+              />
+            ) : null}
           </>
         )}
       </div>

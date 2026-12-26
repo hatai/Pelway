@@ -12,6 +12,7 @@ function open(props: Partial<ChannelViewProps>, locale: Locale = "ja") {
     locale,
     connection: "connected",
     channelName: "案件B",
+    canPost: true,
     viewers: [],
     viewerId: "m-tanaka",
     messages: [],

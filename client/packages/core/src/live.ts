@@ -27,6 +27,8 @@ export interface LiveSnapshot {
   readonly messages: readonly StoredMessage[];
   /** 表示ユーザーの member_id。GET の `actor` と、投稿のヘッダーに使う。 */
   readonly actorId: string;
+  /** 表示中のチャンネルの履歴を一度でも取れたか。取れるまでは投稿させない（投稿の成功が、履歴の失敗を隠すため）。 */
+  readonly canPost: boolean;
 }
 
 /**
@@ -72,7 +74,13 @@ export class LiveSession {
 
   constructor(options: LiveSessionOptions) {
     this.#options = options;
-    this.#snapshot = { connection: "connecting", channel: null, messages: [], actorId: options.actorId };
+    this.#snapshot = {
+      connection: "connecting",
+      channel: null,
+      messages: [],
+      actorId: options.actorId,
+      canPost: false,
+    };
   }
 
   readonly getSnapshot = (): LiveSnapshot => this.#snapshot;
@@ -103,7 +111,7 @@ export class LiveSession {
         this.#update({ connection: "offline" });
         throw error;
       }
-      this.#update({ connection: "connected", ...next });
+      this.#update({ connection: "connected", ...next, canPost: next.channel !== null });
     });
   }
 
@@ -114,11 +122,11 @@ export class LiveSession {
     return true;
   }
 
-  /** 今の表示ユーザーとチャンネルに宛てた投稿を作る。チャンネルが無ければ null。送り直すときは同じ値を `post` に渡す。 */
+  /** 今の表示ユーザーとチャンネルに宛てた投稿を作る。チャンネルが無いか、履歴をまだ取れていなければ null。送り直すときは同じ値を `post` に渡す。 */
   createPost(body: string): PendingPost | null {
-    const { channel, actorId } = this.#snapshot;
+    const { channel, actorId, canPost } = this.#snapshot;
     const author = findHuman(channel, actorId);
-    if (channel === null || author === undefined) return null;
+    if (channel === null || author === undefined || !canPost) return null;
     return { clientMsgId: crypto.randomUUID(), body, channelId: channel.channel_id, author };
   }
 
@@ -169,7 +177,7 @@ export class LiveSession {
     const viewerId = viewer?.member_id ?? actorId;
     // 最初の取得では、メッセージを待つ間と取れなかったときに、どちらの一覧の状態かを画面が分けられるようにする。
     if (this.#snapshot.channel === null && this.#snapshot.connection !== "connected") {
-      this.#update({ channel, actorId: viewerId });
+      this.#update({ channel, actorId: viewerId, canPost: false });
     }
     return { channel, messages: await this.#loadMessages(channel.channel_id, viewerId), actorId: viewerId };
   }
