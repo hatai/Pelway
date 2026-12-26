@@ -6,7 +6,7 @@
 
 - 入口は `mise run client:verify`。依存で `client:type-ratchet` が先に回り、`client:type-ratchet` は `client:bootstrap`（`bun install --frozen-lockfile`）に依存する。`client:verify` 本体の実行内容は `bun fmt --check`、`node scripts/canary-bun.ts lint`、`bun scripts/i18n-check.ts`、`bun scripts/ui-text-check.ts`、`bun check`、`bun test --reporter=junit --reporter-outfile junit.xml --retry=0`（`mise.toml` の `client:verify`）。`mise run verify` からも同じ検査が回る。
 - `bun test` は `client/bunfig.toml` の `[test].preload` で `client/test/happy-dom.ts` と `client/test/octane-plugin.ts` を先に読む。個別のテストファイルで同じ初期化を繰り返さない。
-- `client:verify` と `bun test` は Electron の実行ファイルを起動しない。ローカルの Pelway サーバーにも接続しない。起動の確認は `mise run client:dev` を人が動かす手順、端から端までの Electron E2E は #762 で扱う。
+- `client:verify` と `bun test` は Electron の実行ファイルを起動しない。ローカルの Pelway サーバーにも接続しない。起動の確認は `mise run client:dev` を人が動かす手順、端から端までの Electron E2E は 5 節の `mise run client:e2e` で扱う。
 - 試験ファイルは対象のファイルの隣に置く。TypeScript は `*.test.ts`、Octane の部品は `*.test.tsx` を使う。
 
 ## 2. Octane の部品の試験
@@ -33,9 +33,24 @@
 - `frame-ancestors` は `<meta>` の CSP では効かないので、HTML に書かない。窓の遷移と新しい窓は main の `hardenWebContents` で止める。
 - サーバーへ renderer から直接 fetch する通信では、CSP の `connect-src` で接続先を自前の server に絞る。接続先のポートは起動ごとに決まるので、1 つのオリジンへの絞り込みは `<meta>` ではなくヘッダーの側で行う。
 
-## 5. この文書の試験で確かめられないもの
+## 5. Electron の E2E
+
+```bash
+mise run client:e2e                        # ビルドして全部の試験を回す
+mise run client:e2e -- --grep メンション   # 名前で絞る
+mise run client:e2e -- --step              # 1 手ずつ進める（画面のある環境では窓が見える）
+```
+
+- 道具は [e2e](https://e2e.com) の Electron 対応。ビルドしたアプリを、試験ごとに空のユーザーデータと新しい偽のサーバーで起動する（`client/apps/desktop/e2e/fixtures.ts`）。画面の無い Linux では xvfb の中で動く。
+- 試験は `client/apps/desktop/e2e/` に `*.e2e.ts` で置く。要素は role・label・表示文字で探し、結果は `expect` で確かめる。
+- LLM に操作や判定を任せる `agent.act`・`agent.assert` は使わない。モデルを設定していないので、呼ぶと失敗する。使い始めるときは、費用と、画面の内容を渡す相手を先に決める。
+- 失敗したら、出力の `trace` の行が指す `trace.md` を読む。失敗した時点の画面の要素と、アプリのログが入っている。
+- Electron 対応は experimental で、patch の更新でも動きが変わりうる。版を上げる PR では、必須でなくても `client-e2e` の結果を見る。
+- `mise run verify` には入らない。CI では `.github/workflows/client-e2e.yml` が回し、GitHub の Actions の画面からも手動で走らせられる。必須チェックではない。
+
+## 6. この文書の試験で確かめられないもの
 
 - `mise run client:dev` での起動は、GUI がある環境で人が確かめる。サーバーにつながればチャンネルの会話が出て、つながらなければ「つながっていません」と出る。手順は verify-pelway の `features/client-ui.md`、全言語での見え方の手順は `client/README.md`。
-- Playwright の Electron E2E は #762 で作る。E2E ができるまで、実際の Chromium の描画・OS 連携・ウィンドウの挙動を `bun test` で合格にしない。
+- 実際の Chromium の描画・OS 連携・ウィンドウの挙動を `bun test` で合格にしない。E2E に無い流れは `mise run client:dev` で確かめる。承認カードを通す流れの E2E は #762 で足す。
 - 実機の IME・文字選択・NVDA・VoiceOver・Orca は 3 OS で確かめる。happy-dom の試験はその代わりにならない。
-- 通信層と画面の試験は偽の Pelway サーバー（`client/test/fake-pelway-server.ts`）の上で動く。CORS・CSP・実サーバーとの食い違いは検出できないので、通信を変えたときは `mise run client:dev` で実サーバーと Electron の開発版を起動して確かめる。
+- 通信層と画面の試験と E2E は、偽の Pelway サーバー（`client/test/fake-pelway-server.ts`）の上で動く。CORS と実サーバーとの食い違いは検出できない（CSP は E2E だけが検出する）ので、通信を変えたときは `mise run client:dev` で実サーバーと Electron の開発版を起動して確かめる。
