@@ -1,0 +1,110 @@
+#!/usr/bin/env python3
+"""見張り（scripts/conductor-watch.sh）が持つ Issue・PR の一覧に、更新分だけを重ねる。
+
+使い方: conductor-watch-lists issues|prs <一覧の JSON ファイル>
+
+全件を毎回読むと、見張りを動かす人の GraphQL API の枠を使いすぎる。前回の一覧の最も新しい
+updatedAt から OVERLAP 秒さかのぼった時点より後に更新されたものだけを読む。チェックの結果は
+PR の updatedAt を進めないため、open の PR は毎回すべて読む。
+
+前回の一覧が無い・updatedAt を持たない、読み取りに失敗した、応答の形が違うときは、
+ファイルを変えずに 0 以外で終わる。呼び出し元が全件を取り直す。
+要素の形は `gh issue list --json`・`gh pr list --json` と同じにする。
+"""
+import json
+import os
+import secrets
+import subprocess
+import sys
+from datetime import datetime, timedelta
+
+OWNER, REPO = "hatai", "Pelway"
+OVERLAP = 120  # 秒。一覧への反映が前後した更新を拾い直すための重なり
+MAX_PAGES = 10  # 更新分がこれを超えたら、全件の取り直しに任せる
+
+ISSUE = "number state updatedAt labels(first:100){nodes{name}} assignees(first:100){nodes{login}}"
+PR = """number state updatedAt isDraft headRefName headRefOid reviewDecision isCrossRepository
+ author{__typename login} assignees(first:100){nodes{login}}
+ closingIssuesReferences(first:100){nodes{number repository{name owner{login}}}}
+ commits(last:1){nodes{commit{statusCheckRollup{contexts(first:100){nodes{
+  __typename ... on CheckRun{name status conclusion} ... on StatusContext{context state}}}}}}}"""
+RECENT = "orderBy:{field:UPDATED_AT,direction:DESC}"
+# 1 ページの件数は、1 回の消費が 1 で済む大きさにしている（消費は、つながりの数 ÷ 100 の四捨五入）
+ISSUE_PAGE, PR_PAGE = 50, 25
+
+
+def when(value):
+    return datetime.fromisoformat(value.replace("Z", "+00:00"))
+
+
+def pages(connection, args, size, fields):
+    query = (f"query($cursor:String){{repository(owner:\"{OWNER}\",name:\"{REPO}\"){{"
+             f"{connection}(first:{size},after:$cursor,{args}){{pageInfo{{hasNextPage endCursor}} nodes{{{fields}}}}}}}}}")
+    cursor = None
+    for _ in range(MAX_PAGES):
+        cmd = ["gh", "api", "graphql", "-f", f"query={query}"]
+        if cursor:
+            cmd += ["-f", f"cursor={cursor}"]
+        r = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=60, check=True)
+        page = json.loads(r.stdout)["data"]["repository"][connection]
+        yield page["nodes"]
+        if not page["pageInfo"]["hasNextPage"]:
+            return
+        cursor = page["pageInfo"]["endCursor"]
+    raise ValueError("too many pages")
+
+
+def updated_since(connection, size, fields, cutoff):
+    for nodes in pages(connection, RECENT, size, fields):
+        for node in nodes:
+            if when(node["updatedAt"]) < cutoff:
+                return
+            yield node
+
+
+def issue(node):
+    return {**node, "labels": node["labels"]["nodes"], "assignees": node["assignees"]["nodes"]}
+
+
+def pull(node):
+    node = dict(node)
+    commits = node.pop("commits")["nodes"]
+    rollup = commits[0]["commit"]["statusCheckRollup"] if commits else None
+    # gh は App の login に app/ を付け、レビューの判定が無いときを空文字にする
+    author = node["author"] or {"__typename": "User", "login": "ghost"}
+    bot = author["__typename"] == "Bot"
+    return {**node, "author": {"is_bot": bot, "login": ("app/" if bot else "") + author["login"]},
+            "reviewDecision": node["reviewDecision"] or "",
+            "assignees": node["assignees"]["nodes"],
+            "closingIssuesReferences": node["closingIssuesReferences"]["nodes"],
+            "statusCheckRollup": rollup["contexts"]["nodes"] if rollup else []}
+
+
+def main(kind, path):
+    with open(path, encoding="utf-8") as f:
+        merged = {x["number"]: x for x in json.load(f)}
+    cutoff = max(when(x["updatedAt"]) for x in merged.values()) - timedelta(seconds=OVERLAP)
+    if kind == "issues":
+        fresh = [issue(n) for n in updated_since("issues", ISSUE_PAGE, ISSUE, cutoff)]
+    else:
+        # open の一覧を読んだ後に閉じた PR が古い状態に戻らないよう、更新分を後に重ねる
+        fresh = [pull(n) for nodes in pages("pullRequests", "states:OPEN", PR_PAGE, PR) for n in nodes]
+        fresh += [pull(n) for n in updated_since("pullRequests", PR_PAGE, PR, cutoff)]
+    merged.update((x["number"], x) for x in fresh)
+    tmp = f"{path}.{os.getpid()}-{secrets.token_hex(4)}.tmp"
+    try:
+        with open(tmp, "x", encoding="utf-8") as f:
+            json.dump([merged[n] for n in sorted(merged, reverse=True)], f, ensure_ascii=False)
+        os.replace(tmp, path)
+    finally:
+        if os.path.exists(tmp):
+            os.unlink(tmp)
+
+
+if __name__ == "__main__":
+    if len(sys.argv) != 3 or sys.argv[1] not in ("issues", "prs"):
+        sys.exit("usage: conductor-watch-lists issues|prs <file>")
+    try:
+        main(sys.argv[1], sys.argv[2])
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, IndexError, subprocess.SubprocessError) as e:
+        sys.exit(f"conductor-watch-lists: {type(e).__name__}")
