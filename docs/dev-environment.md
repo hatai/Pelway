@@ -289,8 +289,10 @@ Semgrep（規則は `check_id` の最後の部分）:
 |---|---|---|
 | `args` | `crates/dev-client-probe/src/bin/perf.rs` | 規則が問題にする `argv[0]`（呼び出し側が偽れる）は `skip(1)` で捨てている。残りは開発用の計測の件数と間隔で、数値としてだけ読む |
 | `args` | `crates/dev-llm-eval/src/main.rs` | `parse_args` が `argv[0]` を捨てる。残りは開発者が手元で渡す評価の設定で、権限の判断に使わない |
+| `args` | `crates/dev-llm-transcript/src/main.rs` | `argv[0]` は `skip(1)` で捨てている。残りは開発者が手元で渡す記録の設定で、権限の判断に使わない |
 | `args` | `crates/pelway-agent-watch/src/main.rs` | `argv[0]` は `skip(1)` で捨てている。残りは起動した本人の操作の指定で、呼び出し元の身元や権限の判断に使わない |
 | `args` | `crates/pelway-contract/src/bin/export-contract-types.rs` | `argv[0]` は `skip(1)` で捨てている。受け取るのは開発者が指定する型の書き出し先だけ |
+| `current-exe` | `crates/dev-llm-transcript/tests/record.rs` | テストが自分自身を子プロセスとして起動し直すためだけに使う。パスを信頼の判断に使わない |
 | `current-exe` | `crates/dev-llm-transcript/tests/replay.rs` | テストが自分自身を子プロセスとして起動し直すためだけに使う。パスを信頼の判断に使わない |
 | `current-exe` | `crates/pelway-client-ui/tests/no_body_persist.rs` | テストが自分自身を子プロセスとして起動し直すためだけに使う。パスを信頼の判断に使わない |
 | `current-exe` | `crates/pelway-http/src/trace.rs` | テストが自分自身を子プロセスとして起動し直すためだけに使う。パスを信頼の判断に使わない |
