@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# Issue #802 の BYOK 提供元規約リスク表の構造を確かめる。
+# 位置づけ: 文書・表・URL・索引・作業ログの存在という観測可能な事実だけを確かめる
+# 決定的な検査であり、規約の解釈や表の意味が正しいかは評価しない。
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
