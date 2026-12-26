@@ -2,6 +2,7 @@ node_modules/
 out/
 dist/
 junit.xml
+.e2e/
 type-ratchet-baseline.json.lock
 apps/desktop/src/renderer/generated/
 apps/desktop/.dev-user-data/

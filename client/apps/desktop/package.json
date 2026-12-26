@@ -18,6 +18,8 @@
     "octane": "catalog:"
   },
   "devDependencies": {
+    "@e2e-dev/electron": "catalog:",
+    "e2e": "catalog:",
     "electron": "catalog:",
     "electron-vite": "catalog:",
     "vite": "catalog:"

@@ -114,6 +114,8 @@ PELWAY_BIND_ADDR = "127.0.0.1:0"
 # （既定は 2）。
 CARGO_HTTP_MULTIPLEXING = "false"
 CARGO_NET_RETRY = "10"
+# クライアントの E2E の道具（e2e）が、使い方の統計を外へ送らないようにする。
+E2E_TELEMETRY_DISABLED = "1"
 
 # ---- 日常タスク（mise run <タスク名>） ----
 
@@ -461,6 +463,12 @@ run = [
   "bun check",
   "bun test --reporter=junit --reporter-outfile junit.xml --retry=0",
 ]
+
+# Electron を起動するので、mise run verify には入れない。CI では client-e2e.yml が回す。
+[tasks."client:e2e"]
+description = "ビルドしたクライアントを Electron で起動し、偽のサーバーにつないで画面の流れを通しで試験する"
+depends = ["client:bootstrap"]
+run = "scripts/client-e2e"
 
 # `mise bootstrap` は packages（apt:podman・sudo）→ tools（mise install 相当）→ このタスクの順で実行する。
 # これにより mise trust 後の mise bootstrap 1回で環境構築が完了する。
