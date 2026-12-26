@@ -283,11 +283,17 @@ def extract_findings(body, review_url, review_id, section_kinds=SECTION_KINDS, p
             "resolution": {"withdrawn": False, "rebuttal_accepted": False, "evidence": [],},
         })
     return findings
+def is_result_author(comment):
+    # 書き手の条件は skill review-pr の手順 1 のコマンドと同じにする。
+    user = comment.get("user") or {}
+    return comment.get("author_association") in COMMENT_REVIEW_ASSOCIATIONS or (
+        user.get("login") == REVIEW_BOT and user.get("type") == "Bot"
+    )
 def parse_comment_reviews(comments, in_period):
     reviews = []
     for comment in comments:
         body = comment.get("body") or ""
-        if not body.startswith(COMMENT_REVIEW_PREFIX) or comment.get("author_association") not in COMMENT_REVIEW_ASSOCIATIONS:
+        if not body.startswith(COMMENT_REVIEW_PREFIX) or not is_result_author(comment):
             continue
         lines = body.splitlines()
         marker = parse_key_value_line(lines[0], COMMENT_REVIEW_PREFIX)
@@ -318,6 +324,18 @@ def parse_comment_reviews(comments, in_period):
             "findings": extract_findings(body, url, comment.get("id"), COMMENT_SECTION_KINDS, parse_comment_finding_line, "c"),
         })
     return reviews
+def without_companion_approves(reviews, comment_reviews):
+    # コメントで結果を書いた回に bot が付けた approve は、別の回として数えない。
+    # 取り消された approve は DISMISSED になる。
+    if not comment_reviews:
+        return reviews
+    heads = {review["head_sha"] for review in comment_reviews if review["head_sha"]}
+    first = min(review["submitted_at"] for review in comment_reviews)
+    return [
+        review for review in reviews
+        if review["state"] not in {"APPROVED", "DISMISSED"}
+        or (review["head_sha"] not in heads and review["submitted_at"] < first)
+    ]
 def parse_round_summaries(comments):
     summaries = []
     for comment in comments:
@@ -1279,6 +1297,7 @@ def extract(args):
                 "findings": extract_findings(body, url, raw.get("id")),
             })
         comment_reviews = parse_comment_reviews(comments, in_period)
+        reviews = without_companion_approves(reviews, comment_reviews)
         qa, qa_in_period, qa_verdicts = parse_qa(comments, in_period)
         sync_events = synchronize_events_for_pr(
             pr,
