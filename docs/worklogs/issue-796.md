@@ -18,7 +18,7 @@ skill `audit-release` を 1 度実行した記録。スキルの振り分けと�
 | D. 監査の鎖 | 発火した | 21 | `pelway-audit-checkpoint` 29 件合格。`admin_audit_events` への `GRANT` は `pelway_audit` の `SELECT, INSERT` だけ。`compat.rs` の固定値は、比較の対象なし（最初のリリース） | 使い捨ての worktree で固定値を変えると、差分に 1 行の変更が出た | 問題なし |
 | E. 外への送信と実行 | 発火した | 61 | 5 つの crate 87 件合格・skipped 2（どちらも実際の LLM につなぐ手動の試験 `real_llm.rs`）。`real_send` 14 件合格。`pelway-http` のほかの試験は A の `mise run test:db` に含まれ、合格。メールの提供元へ送る呼び出しは `crates/pelway-http/src/mail.rs` の 1 か所。LLM の接続先は `crates/pelway-llm/src/config.rs` の一覧で、それ以外は別の環境変数で明示したときだけ使う | 不要（出力なしを合格とする検査を使わない） | 問題なし |
 | F. デスクトップ | 確かめられなかった | 204 | 配布物が無く、fuse と asar の検査を確かめられない。確かめるには #758 の配布物が要る。ほかは終えた: `mise run client:verify` 合格（516 件）。`security.ts` と `index.ts` を ADR 0014 の表と突き合わせた。`client/apps` と `client/packages` に、端末へ保存する処理は無い | 端末に書く場所の検索は、`write-themes-css.ts` などの `writeFileSync` を拾った | 問題 2 |
-| G. 依存と検査 | 発火した | 178 | `mise run deny-check` と `mise run actions-lock-check` 合格。`client` の `bun audit` は 330 個で 0 件。同じコミットの security-scan は 3 ジョブとも成功（[実行](https://github.com/hatai/Pelway/actions/runs/51991665377)） | `scripts/tests/actions-lock-check.test.sh` 合格。`bun audit` は、脆弱性のある `lodash` 4.17.15 を入れた一時のプロジェクトで検出し exit 1 | 問題なし。脆弱性の例外は `rsa` の 1 件（#228）で、使うのは C のとおり配るサーバーに入っていない `pelway-auth` だけ |
+| G. 依存と検査 | 発火した | 178 | `mise run deny-check` と `mise run actions-lock-check` 合格。`client` の `bun audit` は 330 個で 0 件。同じコミットの security-scan は 3 ジョブとも成功（[実行](https://github.com/hatai/Pelway/actions/runs/51991665377)） | `scripts/tests/actions-lock-check.test.sh` 合格。`bun audit` は、使い捨ての worktree の `client/bun.lock` に、脆弱性のある `lodash` 4.17.15 を入れると検出し exit 1 | 問題なし。脆弱性の例外は `rsa` の 1 件（#228）で、使うのは C のとおり配るサーバーに入っていない `pelway-auth` だけ |
 
 外したまとまり:
 

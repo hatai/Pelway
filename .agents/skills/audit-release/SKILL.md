@@ -94,7 +94,7 @@ wc -l < "$OUT/residue"
   - リリース済みの移行が変わっていない（適用済みの移行を変えると、起動時の適用が失敗する）: `git diff --no-renames --name-status --diff-filter=MD "$BASE" -- 'crates/pelway-db/migrations/[0-9]*.sql'` の出力が無い。
   - `cargo nextest run --locked -p pelway-db --test migration_rules` と `mise run test:db` が通る。
   - `crates/pelway-db/MIGRATIONS.md` が、機械検査では分からないのでレビューで確かめるとしている点を、足した移行ごとに読んで確かめる。
-  - `BASE` の時点で `migrations/deferred/` にあった移行が、繰り上がっている。逆に、`-- pelway:deferred-promoted` の行を持つ足した移行は、どれも `BASE` の `migrations/deferred/` にあったものである（`git ls-tree -r --name-only "$BASE" -- crates/pelway-db/migrations/deferred/` と中身を比べる）。この行があると `migration_rules` は破壊的な DDL を見逃すので、`BASE` に無かったものは止める。
+  - `BASE` の時点で `migrations/deferred/` にあった移行が、繰り上がっている。逆に、`-- pelway:deferred-promoted` の行を持つ足した移行は、どれも `BASE` の `migrations/deferred/` にあったものである（`git ls-tree -r --name-only "$BASE" -- crates/pelway-db/migrations/deferred/` と中身を比べる）。この行があると `migration_rules` は破壊的な DDL を見逃すので、`BASE` に無かったもの、印の行のほかに中身が違うものは止める。
 
 ### B. 契約と保存した値
 
@@ -120,7 +120,7 @@ wc -l < "$OUT/residue"
 - 問い: 前のリリースが書いた監査の行と署名を、新しいコードで検証できるか。監査の行を消す・書き換える権限が増えていないか。
 - 確かめ方:
   - `cargo nextest run --locked -p pelway-audit-checkpoint` が通り、`git diff "$BASE" -- crates/pelway-audit-checkpoint/tests/compat.rs` で固定値が変わっていない。固定値を新しい出力に合わせて直した変更は、合格に見えても止める。
-  - 足した移行のうち、権限・ロール・所有者・行の分離（`GRANT`・`REVOKE`・`ROLE`・`OWNER`・`POLICY`・`ROW LEVEL SECURITY`・`DEFAULT PRIVILEGES`）を変える文を読む。`admin_audit_events` の権限は、A の `mise run test:db` に含まれる `crates/pelway-db/tests/admin_audit.rs` の結果も使う。
+  - 足した移行のうち、権限・ロール・所有者・行の分離（`GRANT`・`REVOKE`・`ROLE`・`OWNER`・`POLICY`・`ROW LEVEL SECURITY`・`DEFAULT PRIVILEGES`）を変える文と、`admin_audit_events` に作用しうるトリガー・ルール・関数を読む。`admin_audit_events` の権限は、A の `mise run test:db` に含まれる `crates/pelway-db/tests/admin_audit.rs` の結果も使う。
 
 ### E. 外への送信と実行
 
