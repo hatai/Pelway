@@ -26,7 +26,7 @@ status: accepted
 - MVPでは応答をまとめて受け取る方式だけにする（streamingなし）。JSONスキーマを使う出力は、提供元を問わずPelway側で応答をスキーマ検証する。
 - MVPのトークンは fnox の `PELWAY_LLM_API_KEY`（単一テナント）に置く。テナントごとの暗号化保存は別Issueとする。
 - 提供元への接続には `rig-core` を使う。使う範囲はOpenAI互換エンドポイントのchat completionsとembeddingsだけで、エージェントやツールの機能は使わない。Pelway側にtraitを置き、rigはその内側に隠す。
-  - HTTPクライアントはPelwayが作って渡す（`reqwest::retry::never()`、プロキシ、タイムアウトを設定）。rigの再試行判定は使わず、結果が不明な要求を自動で送り直さない（10のD3）。
+  - HTTPクライアントはPelwayが作って渡す（`reqwest::retry::never()`、プロキシ、タイムアウトを設定）。リダイレクトは追わず、設定した接続先だけに送る。rigの再試行判定は使わず、結果が不明な要求を自動で送り直さない（10のD3）。
   - トークンは要求ごとに取り出す。Vertex AIの1時間で切れるアクセストークンにも対応できる形にする。
   - rig-core 0.46のMSRVは1.97.1のため、Rustツールチェーンを上げる。
   - Z.aiの文書が `response_format` に挙げるのは `text` と `json_object` だけで、rigはZ.aiにも `json_schema` を送る。Z.aiが受け付けない場合は、Z.aiに限って `json_object` に切り替える。

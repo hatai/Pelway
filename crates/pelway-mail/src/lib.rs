@@ -118,6 +118,10 @@ impl MailClient {
         let mut authorization = HeaderValue::from_str(&format!("Bearer {token}"))
             .map_err(|_| ConfigError::InvalidToken)?;
         authorization.set_sensitive(true);
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "再送・リダイレクト・タイムアウトをここで決めるため"
+        )]
         let http = reqwest::Client::builder()
             // reqwest の既定は、安全に見える失敗の再送と、リダイレクトの追跡をする。
             // どちらも同じメールを 2 回出しうるので止める。
