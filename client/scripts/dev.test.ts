@@ -69,17 +69,22 @@ describe("サーバーと Electron の同時起動", () => {
     expect(readFileSync(run.path("reported.pid"), "utf8")).toBe(readFileSync(run.path("desktop.pid"), "utf8"));
   });
 
-  test("Electron の PID を記録できなければ、起動したものを残さずに失敗で終わる", async () => {
-    const record = `(pid) => { require("fs").writeFileSync("reported.pid", String(pid)); throw new Error("busy"); }`;
-    const run = start(SERVER, STAY, record);
-    await until(() => existsSync(run.path("reported.pid")));
-    const desktop = Number(readFileSync(run.path("reported.pid"), "utf8"));
+  test("Electron の PID を記録できなければ、起動したものを孫まで残さずに失敗で終わる", async () => {
+    // electron-vite と同じく、起動した Electron に終了の合図を渡す。
+    const desktopCode = `const child = require("child_process").spawn(process.execPath, ["-e", "${STAY}"], { stdio: "ignore" });
+process.on("SIGTERM", () => child.kill()); child.on("close", () => process.exit(1));
+require("fs").writeFileSync("desktop.pids", process.pid + " " + child.pid);`;
+    // 記録のロックを待つ間に Electron まで起動した後で、記録に失敗する。
+    const record = `() => { while (!require("fs").existsSync("desktop.pids")) Bun.sleepSync(10); throw new Error("busy"); }`;
+    const run = start(SERVER, desktopCode, record);
+    const code = await run.exit;
+    const pids = readFileSync(run.path("desktop.pids"), "utf8").split(" ").map(Number);
     try {
-      expect(await run.exit).toBe(1);
-      expect(alive(desktop)).toBe(false);
+      expect(code).toBe(1);
+      expect(pids.map(alive)).toEqual([false, false]);
       expect(alive(Number(readFileSync(run.path("server.pid"), "utf8")))).toBe(false);
     } finally {
-      if (alive(desktop)) process.kill(desktop, "SIGKILL");
+      for (const pid of pids) if (alive(pid)) process.kill(pid, "SIGKILL");
     }
   });
 
@@ -125,27 +130,19 @@ describe("サーバーの待ち受けアドレス", () => {
 });
 
 describe("割り当てに合わせてサーバーに渡す環境変数", () => {
-  const alone = { port: 5180, othersRunning: false };
-  const together = { port: 5180, othersRunning: true };
+  const instance = { port: 5180, serverAddr: "127.0.0.1:0" };
 
-  test("割り当てたポートの Origin を許す。明示した許可の一覧は広げない", () => {
-    expect(devInstanceEnv({ KEEP: "1" }, alone)).toEqual({
+  test("割り当てたポートの Origin と、サーバーのアドレスを渡す", () => {
+    expect(devInstanceEnv({ KEEP: "1" }, instance)).toEqual({
       KEEP: "1",
       PELWAY_CLIENT_DEV_PORT: "5180",
+      PELWAY_DEMO_BIND_ADDR: "127.0.0.1:0",
       PELWAY_CORS_ALLOWED_ORIGINS: "pelway://app,http://localhost:5180",
     });
-    const explicit = "http://localhost:4173";
-    expect(devInstanceEnv({ PELWAY_CORS_ALLOWED_ORIGINS: explicit }, alone)["PELWAY_CORS_ALLOWED_ORIGINS"]).toBe(
-      explicit,
-    );
   });
 
-  test("ほかの開発版が動いているときだけ、サーバーに空いているポートを選ばせる", () => {
-    const bindAddr = (env: Record<string, string>, instance: typeof alone) =>
-      demoBindAddr(devInstanceEnv(env, instance));
-    expect(bindAddr({}, alone)).toBeUndefined();
-    expect(bindAddr({}, together)).toBe("127.0.0.1:0");
-    expect(bindAddr({ PELWAY_DEMO_BIND_ADDR: "127.0.0.1:8888" }, together)).toBe("127.0.0.1:8888");
-    expect(bindAddr({ PELWAY_SERVER_URL: "http://127.0.0.1:9999" }, together)).toBe("127.0.0.1:9999");
+  test("明示した許可の一覧は広げない", () => {
+    const env = { PELWAY_CORS_ALLOWED_ORIGINS: "http://localhost:4173" };
+    expect(devInstanceEnv(env, instance)).toMatchObject(env);
   });
 });

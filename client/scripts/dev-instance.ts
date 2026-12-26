@@ -6,13 +6,16 @@ import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { DEFAULT_DEV_SERVER_PORT } from "../apps/desktop/dev-server-port";
+import { DEFAULT_SERVER_URL } from "../apps/desktop/src/main/server-config";
 
 // Chromium は 6000（X11）などのポートを開かないので、その手前までにする。
 const LAST_PORT = 5999;
+const DEFAULT_SERVER_ADDR = new URL(DEFAULT_SERVER_URL).host;
 
 interface Row {
   worktree: string;
   port: number;
+  server_addr: string;
   dev_pid: number;
   dev_started: string | null;
   desktop_pid: number | null;
@@ -32,6 +35,7 @@ export function openRegistry(file: string): Database {
   registry.run(`CREATE TABLE IF NOT EXISTS instances (
     worktree TEXT PRIMARY KEY,
     port INTEGER NOT NULL UNIQUE,
+    server_addr TEXT NOT NULL,
     dev_pid INTEGER NOT NULL,
     dev_started TEXT,
     desktop_pid INTEGER,
@@ -94,12 +98,20 @@ function portFree(port: number): boolean {
 
 export interface Instance {
   port: number;
-  /** ほかの worktree の開発版が動いている。 */
-  othersRunning: boolean;
+  /** デモサーバーに待ち受けさせるアドレス。 */
+  serverAddr: string;
 }
 
-/** この worktree のポートを決め、動かしているプロセスとして devPid を記録する。前と同じポートが空いていれば使い続ける。 */
-export function claimInstance(registry: Database, worktree: string, devPid: number): Instance {
+/**
+ * この worktree のポートを決め、動かしているプロセスとして devPid を記録する。前と同じポートが空いていれば使い続ける。
+ * サーバーのアドレスは、指定が無ければ既定値にする。既定値を使う開発版がもう動いているときだけ、空いているポートを選ばせる。
+ */
+export function claimInstance(
+  registry: Database,
+  worktree: string,
+  devPid: number,
+  requestedServerAddr?: string,
+): Instance {
   return registry
     .transaction(() => {
       const rows = registry.query<Row, []>("SELECT * FROM instances").all();
@@ -111,11 +123,11 @@ export function claimInstance(registry: Database, worktree: string, devPid: numb
         );
       }
       const taken = new Set<number>();
-      let othersRunning = false;
+      let defaultServerTaken = false;
       for (const row of rows) {
         if (row === own) continue;
         const live = livePids(row).length > 0;
-        othersRunning ||= live;
+        defaultServerTaken ||= live && row.server_addr === DEFAULT_SERVER_ADDR;
         if (live || existsSync(row.worktree)) taken.add(row.port);
         else registry.run("DELETE FROM instances WHERE worktree = ?", [row.worktree]);
       }
@@ -126,13 +138,12 @@ export function claimInstance(registry: Database, worktree: string, devPid: numb
         if (port > LAST_PORT)
           throw new Error(`${DEFAULT_DEV_SERVER_PORT}〜${LAST_PORT} に空いているポートがありません`);
       }
-      registry.run("INSERT OR REPLACE INTO instances (worktree, port, dev_pid, dev_started) VALUES (?, ?, ?, ?)", [
-        worktree,
-        port,
-        devPid,
-        processStarted(devPid),
-      ]);
-      return { port, othersRunning };
+      const serverAddr = requestedServerAddr ?? (defaultServerTaken ? "127.0.0.1:0" : DEFAULT_SERVER_ADDR);
+      registry.run(
+        "INSERT OR REPLACE INTO instances (worktree, port, server_addr, dev_pid, dev_started) VALUES (?, ?, ?, ?, ?)",
+        [worktree, port, serverAddr, devPid, processStarted(devPid)],
+      );
+      return { port, serverAddr };
     })
     .immediate();
 }
@@ -146,18 +157,19 @@ export function recordDesktop(registry: Database, worktree: string, pid: number)
   ]);
 }
 
+/** Windows の kill は強制終了で子に伝わらないので、子孫もまとめて終わらせる。ほかの OS では、合図を受けた側が子を終わらせる。 */
+export function stopProcess(pid: number): void {
+  if (process.platform === "win32") spawnSync("taskkill", ["/PID", String(pid), "/T", "/F"]);
+  else process.kill(pid, "SIGTERM");
+}
+
 /** この worktree の記録にあるプロセスだけを止め、止めた PID を返す。 */
 export async function stopInstance(registry: Database, worktree: string, timeoutMs = 10_000): Promise<number[]> {
   const row = registry.query<Row, [string]>("SELECT * FROM instances WHERE worktree = ?").get(worktree);
   const pids = row === null ? [] : livePids(row);
   if (row === null || pids[0] === undefined) return [];
   // 先頭は本体で、合図を受けると Electron とサーバーを終わらせてから終わる。本体が居なければ Electron の側に送る。
-  // Windows の kill は強制終了で子に伝わらないので、記録した PID の子孫もまとめて終わらせる。
-  if (process.platform === "win32") {
-    for (const pid of pids) spawnSync("taskkill", ["/PID", String(pid), "/T", "/F"]);
-  } else {
-    process.kill(pids[0], "SIGTERM");
-  }
+  stopProcess(pids[0]);
   const deadline = Date.now() + timeoutMs;
   for (let left = livePids(row); left.length > 0; left = livePids(row)) {
     if (Date.now() > deadline) throw new Error(`止まらないプロセスがあります（PID ${left.join(", ")}）`);

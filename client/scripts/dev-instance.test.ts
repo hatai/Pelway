@@ -75,14 +75,18 @@ test("消えた worktree のポートは、ほかの worktree に回す", () => 
   expect(claimInstance(registry, worktrees[1]!, deadPid()).port).toBe(port);
 });
 
-test("ほかの worktree の開発版が動いているかを知らせる", async () => {
-  const { registry, worktrees } = setup("a", "b");
-  const dev = sleeper();
-  expect(claimInstance(registry, worktrees[0]!, dev.pid).othersRunning).toBe(false);
-  expect(claimInstance(registry, worktrees[1]!, deadPid()).othersRunning).toBe(true);
-  dev.child.kill("SIGKILL");
-  await dev.exit;
-  expect(claimInstance(registry, worktrees[1]!, deadPid()).othersRunning).toBe(false);
+test("サーバーの既定のアドレスを使う開発版が動いているときだけ、空いているポートに替える", async () => {
+  const { registry, worktrees } = setup("a", "b", "c");
+  const [a, b] = [sleeper(), sleeper()];
+  const addr = (index: number, pid: number, requested?: string) =>
+    claimInstance(registry, worktrees[index]!, pid, requested).serverAddr;
+  expect(addr(0, a.pid, "127.0.0.1:9999")).toBe("127.0.0.1:9999");
+  expect(addr(1, b.pid)).toBe("127.0.0.1:8787");
+  expect(addr(2, deadPid())).toBe("127.0.0.1:0");
+  expect(addr(2, deadPid(), "127.0.0.1:8888")).toBe("127.0.0.1:8888");
+  b.child.kill("SIGKILL");
+  await b.exit;
+  expect(addr(2, deadPid())).toBe("127.0.0.1:8787");
 });
 
 test("同じ worktree で動いている間は、2 つ目を起動させない", () => {

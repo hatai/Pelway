@@ -8,7 +8,7 @@ import { dirname, join } from "node:path";
 import { createInterface } from "node:readline";
 import { type EnvLike, SERVER_URL_ENV, serverUrlFromEnv } from "../apps/desktop/src/main/server-config";
 import { DEV_SERVER_PORT_ENV } from "../apps/desktop/dev-server-port";
-import { claimInstance, type Instance, openRegistry, recordDesktop, registryPath } from "./dev-instance";
+import { claimInstance, type Instance, openRegistry, recordDesktop, registryPath, stopProcess } from "./dev-instance";
 
 const BIND_ADDR_ENV = "PELWAY_DEMO_BIND_ADDR";
 const CORS_ENV = "PELWAY_CORS_ALLOWED_ORIGINS";
@@ -25,16 +25,14 @@ export function demoBindAddr(env: EnvLike): string | undefined {
   return fromUrl;
 }
 
-/**
- * 割り当てを Electron の側とサーバーに渡す環境変数にする。利用者が明示した値は変えない。
- * サーバーの既定のポートは 1 つしか使えないので、ほかの開発版が動いているときは空いているポートを選ばせる。
- */
-export function devInstanceEnv(env: EnvLike, { port, othersRunning }: Instance): EnvLike {
-  const defaults = {
+/** 割り当てを Electron の側とサーバーに渡す環境変数にする。利用者が明示した CORS の許可は変えない。 */
+export function devInstanceEnv(env: EnvLike, { port, serverAddr }: Instance): EnvLike {
+  return {
     [CORS_ENV]: `pelway://app,${devOrigin(port)}`,
-    ...(othersRunning && env[SERVER_URL_ENV] === undefined ? { [BIND_ADDR_ENV]: "127.0.0.1:0" } : {}),
+    ...env,
+    [DEV_SERVER_PORT_ENV]: String(port),
+    [BIND_ADDR_ENV]: serverAddr,
   };
-  return { ...defaults, ...env, [DEV_SERVER_PORT_ENV]: String(port) };
 }
 
 function devOrigin(port: number): string {
@@ -109,7 +107,7 @@ export async function runDev(
     // 記録の無いプロセスは client:stop で止められないので、残さない。
     failed = true;
     console.error(`client:dev: Electron の PID を記録できないので終わります: ${(error as Error).message}`);
-    child.kill();
+    if (child.pid !== undefined) stopProcess(child.pid);
   }
   void serverClosed.then(() => {
     if (child.exitCode !== null || child.signalCode !== null || stoppedBy !== undefined || failed) return;
@@ -152,7 +150,7 @@ if (import.meta.main) {
   };
   try {
     const registry = openRegistry(registryPath(process.env));
-    const instance = claimInstance(registry, worktree, process.pid);
+    const instance = claimInstance(registry, worktree, process.pid, demoBindAddr(process.env));
     const { port } = instance;
     console.log(`client:dev: 開発サーバーのポートは ${port}、PID は ${process.pid}（止める: mise run client:stop）`);
     const env = devInstanceEnv(process.env, instance);

@@ -72,7 +72,7 @@ lint を自動検査から呼ぶときは `bun run lint` を通さない。Bun �
 
 `mise run client:dev` は worktree ごとに開発サーバーのポートを割り当て、次からも同じポートを使う。そのポートをほかのプロセスが使っているときは、割り当て直す。同じ worktree で 2 つ同時には動かせない。
 
-割り当ての記録は、どの worktree からも見える 1 つのファイル `${XDG_STATE_HOME:-~/.local/state}/pelway/client-dev/instances-v1.sqlite`（Windows では `%LOCALAPPDATA%` の下）に置く。ポートと、動かしたプロセスの PID が入る。消えた worktree の分は、次にどこかで `client:dev` を起動したときに空く。中身は次のコマンドで見られる。
+割り当ての記録は、どの worktree からも見える 1 つのファイル `${XDG_STATE_HOME:-~/.local/state}/pelway/client-dev/instances-v1.sqlite`（Windows では `%LOCALAPPDATA%` の下）に置く。ポート、サーバーのアドレス、動かしたプロセスの PID が入る。消えた worktree の分は、次にどこかで `client:dev` を起動したときに空く。中身は次のコマンドで見られる。
 
 ```bash
 bun -e 'import { Database } from "bun:sqlite"; console.table(new Database(process.argv[1], { readonly: true }).query("SELECT * FROM instances").all())' \
@@ -85,7 +85,7 @@ Electron のユーザーデータは、worktree の中の `client/apps/desktop/.
 
 ## デモサーバーへの接続
 
-`mise run client:dev` は、`pelway-demo-server` をビルドして起動し、待ち受けたアドレスを `PELWAY_SERVER_URL` で Electron に渡す。窓を閉じるか端末で Ctrl+C を押すと、サーバーも止まる。サーバーが起動できないときは Electron を起動しない。サーバーのポートは、指定が無ければサーバーの既定値を使う。ほかの worktree の `client:dev` が動いているときだけ、空いているものを OS が選ぶ。
+`mise run client:dev` は、`pelway-demo-server` をビルドして起動し、待ち受けたアドレスを `PELWAY_SERVER_URL` で Electron に渡す。窓を閉じるか端末で Ctrl+C を押すと、サーバーも止まる。サーバーが起動できないときは Electron を起動しない。サーバーのポートは、指定が無ければサーバーの既定値を使う。既定値を使う `client:dev` がほかの worktree で動いているときだけ、空いているものを OS が選ぶ。
 
 ポートを決めて使うときは、どちらか一方の変数を渡す。
 
