@@ -112,19 +112,21 @@ C="${PELWAY_CONDUCTOR_FILE:-$HOME/.config/pelway-agent-notify/conductor-thread-i
 # ~/.t3/userdata へのアクセスが ServerOwnsDatabaseError で拒否されることがある（ビルド差）。
 # T3 の更新で runtime の場所が変わり、古い実行ファイルは消えるため、巡回のたびに決め直す（Issue #573）。
 # 見張りはホストの権限で実行するので、受け入れるのは conductor-rebuild と同じく $HOME/.t3/wsl-runtime/ の下で
-# .. を含まない、自分の所有の通常ファイルだけにする。
+# .. を含まない、自分の所有の通常ファイルだけにする。/proc の exe は実体のパスを返すため、HOME がシンボリックリンクを
+# 通っていても一致するよう、置き場も実体のパスで比べる。
 # T3_BIN 環境変数で明示指定したときは解決しない（テストのモック差し替えに使う）。
 # サーバーが見つからないときは PATH の t3 を使う（それも無ければ、実行の失敗が一覧の取得失敗として記録される）。
 t3_fixed="${T3_BIN:-}"
 resolve_t3() {
-  local exe link
+  local exe link runtime
   T3_BIN="${t3_fixed:-t3}"
   [[ -z "$t3_fixed" ]] || return 0
+  runtime="$(cd -P "$HOME/.t3/wsl-runtime" 2>/dev/null && pwd)" || return 0
   for exe in /proc/[0-9]*/exe; do
     link="$(readlink "$exe" 2>/dev/null)" || continue
     case "$link" in
       *..*) ;;
-      "$HOME"/.t3/wsl-runtime/*/t3)
+      "$runtime"/*/t3)
         if [[ -f "$link" && ! -L "$link" && -O "$link" && -x "$link" ]]; then T3_BIN="$link"; return 0; fi ;;
     esac
   done

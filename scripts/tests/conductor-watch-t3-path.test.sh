@@ -72,7 +72,7 @@ reset() { rm -rf "$ROOT/state" "$ROOT/between" "$ROOT"/threads-*.json "$ROOT/rep
 # run_watch <巡回の回数> <PATH>: 1 つの見張りのプロセスで巡回する。出力は unit と同じく 1 つのログに入れる
 run_watch() {
   echo 0 > "$ROOT/sleeps"
-  env -u T3_BIN -u PELWAY_PATROL_STATE HOME="$ROOT/home" XDG_STATE_HOME="$ROOT/state" SLEEP_MAX="$1" PATH="$2" \
+  env -u T3_BIN -u PELWAY_PATROL_STATE HOME="${WATCH_HOME:-$ROOT/home}" XDG_STATE_HOME="$ROOT/state" SLEEP_MAX="$1" PATH="$2" \
     PELWAY_BOARD_QUEUE_DIR="$ROOT/queue" PELWAY_BOARD_SNAPSHOT="" \
     LC_ALL=C.UTF-8 "$(type -P timeout)" 60 "$BASH" "$ROOT/repo/scripts/conductor-watch.sh" >>"$LOG" 2>&1
 }
@@ -95,14 +95,31 @@ check "1: first patrol uses the running runtime" has "$ROOT/threads-1.json" "via
 check "1: next patrol uses the new runtime without a restart" has "$SNAP" "via $RT/b/t3"
 check "1: no thread list failure is logged" nhas "$LOG" "thread-list-failed"
 
-# 試験 2: t3 がどこにも無くなった巡回は、失敗を理由つきでログに残し、戻れば次の巡回で回復する
+# 試験 1b: HOME がシンボリックリンクでも、実体のパスを返す /proc の runtime を見つけ、切り替わりに追従する
 reset
+ln -s "$ROOT/home" "$ROOT/home-link"
+cat > "$ROOT/between" <<EOS
+"$ROOT/server" stop "$RT" b && "$ROOT/server" start "$RT" a
+EOS
+WATCH_HOME="$ROOT/home-link" run_watch 2 "$ROOT/bin:$PATH"
+check "1b: symlinked HOME: first patrol uses the running runtime" has "$ROOT/threads-1.json" "via $RT/b/t3"
+check "1b: symlinked HOME: next patrol uses the new runtime" has "$SNAP" "via $RT/a/t3"
+"$ROOT/server" stop "$RT" a
+"$ROOT/server" start "$RT" b
+
+# 試験 2: 実行中の runtime が無く PATH の t3 も失敗する巡回は、理由つきでログに残し、戻れば次の巡回で回復する。
+# ホストの t3 を呼ばないよう、必ず失敗する t3 を PATH の先頭に置き、git は実行ファイルだけを入れる
+reset
+mkdir -p "$ROOT/failbin"
+printf '#!/usr/bin/env bash\necho "no server for test" >&2; exit 1\n' > "$ROOT/failbin/t3"
+chmod +x "$ROOT/failbin/t3"
+ln -s "$(type -P git)" "$ROOT/failbin/git"
 cat > "$ROOT/between" <<EOS
 if [[ -d "$RT/b" ]]; then "$ROOT/server" stop "$RT" b; else "$ROOT/server" start "$RT" c; fi
 EOS
-run_watch 3 "$ROOT/bin:$ROOT/sysbin:$(dirname "$(type -P git)")"
-check "2: missing t3 is logged with the reason" \
-  grep -qE 'WATCHER thread-list-failed since=[^ ]+ reason=.*t3: command not found' "$LOG"
+run_watch 3 "$ROOT/failbin:$ROOT/bin:$ROOT/sysbin"
+check "2: t3 failure is logged with the reason" \
+  grep -qE 'WATCHER thread-list-failed since=[^ ]+ reason=no server for test$' "$LOG"
 check "2: recovery is logged when a runtime is back" has "$LOG" "WATCHER thread-list-recovered"
 check "2: the recovered list comes from the new runtime" has "$SNAP" "via $RT/c/t3"
 "$ROOT/server" stop "$RT" c
