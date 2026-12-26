@@ -30,7 +30,7 @@ SKIP feature=client-ui surface=client-ui item=native-file-dialog required=no rea
 | class | 使うとき | 例 |
 |---|---|---|
 | `missing-feature` | 対象機能そのものが対象 head に無い | サーバー接続 UI が未結線 |
-| `blocked-dependency` | 別 Issue/PR の未マージ機能に依存する | #333/#757/#817 が無く利用者の経路を通せない |
+| `blocked-dependency` | 別 Issue/PR の未マージ機能に依存する | #821 が無く利用者の経路を通せない |
 | `missing-capability` | 実行環境に必要な capability が無い | macOS entitlement、Windows installer、実 GPU |
 | `os-unsupported` | 対象 OS が feature の対象外 | Linux で Windows 専用の通知を確かめる |
 | `driver-limit` | 駆動方式がその surface を観測できない | CDP の page target から OS ネイティブ menu が見えない |

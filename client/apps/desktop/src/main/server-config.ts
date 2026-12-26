@@ -3,11 +3,7 @@
 import { SERVER_CONFIG_CHANNEL, type ServerConfig } from "@pelway/contracts";
 import { isTrustedSender, type IpcEventLike } from "./security";
 
-/**
- * 接続先を読む環境変数。デモ準備キット（#390）と `mise run client:dev` でのサーバーとの同時起動（#757）が
- * 同じ名前で渡す予定の値。現時点の `mise run client:dev` は Electron だけを起動し、この変数を export しない
- * （そのときは DEFAULT_SERVER_URL を画面に渡す。サーバーへの接続は画面の側が行う）。
- */
+/** 接続先を読む環境変数。`mise run client:dev`（`client/scripts/dev.ts`）は、起動したサーバーのアドレスを渡す。 */
 export const SERVER_URL_ENV = "PELWAY_SERVER_URL";
 /**
  * 環境変数が無いときの接続先。デモ用サーバー（#590）の既定の待ち受けアドレス

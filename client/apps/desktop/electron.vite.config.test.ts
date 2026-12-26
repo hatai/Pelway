@@ -3,6 +3,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { isAbsolute, join, relative, resolve } from "node:path";
 import { build } from "electron-vite";
+import config from "./electron.vite.config";
 
 function attributesOfElements(html: string, selector: string): Map<string, string>[] {
   const elements: Map<string, string>[] = [];
@@ -109,6 +110,10 @@ test("CSP の検査は複数の meta ポリシーのどれかが拒否すれば 
     '<html><head><meta http-equiv="Content-Security-Policy" content="default-src \'self\'; style-src \'self\'"><meta http-equiv="Content-Security-Policy" content="style-src \'none\'"></head></html>';
 
   expect(cspAllowsBundledStylesheet(html)).toBe(false);
+});
+
+test("開発サーバーは、CORS で許した既定のポートが空いていなければ別のポートへ移らずに失敗する", () => {
+  expect(config.renderer?.server?.strictPort).toBe(true);
 });
 
 // main と preload のビルド出力の検査。electron-vite は既定で dependencies を bundle の外に置く。

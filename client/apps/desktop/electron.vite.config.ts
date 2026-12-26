@@ -31,6 +31,8 @@ export default defineConfig({
   },
   renderer: {
     root: "src/renderer",
+    // サーバーの CORS は既定のポートの Origin だけを許す。別のポートへ移ると、画面は出るのにつながらない。
+    server: { strictPort: true },
     plugins: [octane()],
     build: {
       rollupOptions: {

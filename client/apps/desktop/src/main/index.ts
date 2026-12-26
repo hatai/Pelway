@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { app, BrowserWindow, ipcMain, net, protocol, session } from "electron";
 import { resolveAppAsset } from "./app-protocol";
+import { applyDevServerCsp, serverConnectPolicy, withCsp } from "./csp";
 import { devLocaleOverride } from "./dev-locale";
 import { registerServerConfigIpc } from "./server-config";
 import {
@@ -44,12 +45,14 @@ app.whenReady().then(() => {
   // 既定のセッションを最初に読むこの行で、await を挟まずに辞書の一覧を空にする（動かさない）。
   disableSpellChecker(session.defaultSession);
   denyAllPermissions(session.defaultSession);
-  protocol.handle(APP_SCHEME, (request) => {
+  const connectPolicy = serverConnectPolicy(process.env);
+  if (devServerUrl) applyDevServerCsp(session.defaultSession, trustedOrigin, connectPolicy);
+  protocol.handle(APP_SCHEME, async (request) => {
     const file = resolveAppAsset(rendererDir, request.url);
     if (file === null) return new Response(null, { status: 404 });
-    return net.fetch(pathToFileURL(file).toString());
+    return withCsp(await net.fetch(pathToFileURL(file).toString()), connectPolicy);
   });
-  // 画面はこの接続先へ直接 fetch する（ADR 0014。CSP の connect-src と CORS は #817）。
+  // 画面はこの接続先へ直接 fetch する（ADR 0014）。上の connectPolicy と同じ設定から決める。
   registerServerConfigIpc(ipcMain, trustedOrigin, process.env);
   createWindow();
 });
