@@ -26,6 +26,7 @@
         "@pelway/i18n": "workspace:*",
         "@pelway/tokens": "workspace:*",
         "@pelway/ui": "workspace:*",
+        "@pelway/user-errors": "workspace:*",
         "octane": "catalog:",
       },
       "devDependencies": {
@@ -54,6 +55,16 @@
       "dependencies": {
         "@pelway/i18n": "workspace:*",
         "octane": "catalog:",
+      },
+    },
+    "packages/user-errors": {
+      "name": "@pelway/user-errors",
+      "dependencies": {
+        "@pelway/contracts": "workspace:*",
+        "@pelway/i18n": "workspace:*",
+      },
+      "devDependencies": {
+        "@pelway/core": "workspace:*",
       },
     },
   },
@@ -266,6 +277,8 @@
     "@pelway/tokens": ["@pelway/tokens@workspace:packages/tokens"],
 
     "@pelway/ui": ["@pelway/ui@workspace:packages/ui"],
+
+    "@pelway/user-errors": ["@pelway/user-errors@workspace:packages/user-errors"],
 
     "@rolldown/binding-android-arm-eabi": ["@rolldown/binding-android-arm-eabi@1.2.19", "", { "os": "android", "cpu": "arm" }, "sha512-e+Ebe0WT+9tbXmNKPIiC8YrWAHYwug3m6i4p3rZGGulfZri1jtI4HslT+OZnFf/OIHowWF71DTlHwXBP2SiA7A=="],
 

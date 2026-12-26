@@ -7,6 +7,8 @@ import { Timeline, type TimelineProps } from "./Timeline";
 export interface ChannelViewProps
   extends Omit<ComposerProps, "channelName">, Pick<TimelineProps, "messages" | "viewerId"> {
   connection: ConnectionStatus;
+  /** つながらない理由の文。分からないときは null。 */
+  offlineReason?: string | null;
   /** 取得前と、チャンネルが無いときは null。 */
   channelName: string | null;
   /** false の間は投稿欄を出さない。 */
@@ -18,7 +20,7 @@ export interface ChannelViewProps
 
 /** 左に表示ユーザーの切り替え、右にチャンネルの会話と入力欄を置く。 */
 export function ChannelView(props: ChannelViewProps) {
-  const { locale, connection, channelName, viewers, viewerId, messages, onSelectViewer } = props;
+  const { locale, connection, offlineReason = null, channelName, viewers, viewerId, messages, onSelectViewer } = props;
   const { members, decideKey, onPost, canPost } = props;
   const viewerName = viewers.find((viewer) => viewer.id === viewerId)?.name;
   const viewingAs = viewerName === undefined ? null : message(locale, "rail-viewing-as", { name: viewerName });
@@ -45,6 +47,7 @@ export function ChannelView(props: ChannelViewProps) {
         {connection === "connected" ? null : (
           <Banner tone={connection === "offline" ? "warning" : "info"}>
             {message(locale, connection === "offline" ? "connection.offline" : "connection.connecting")}
+            {connection === "offline" && offlineReason !== null ? <div>{offlineReason}</div> : null}
           </Banner>
         )}
         {channelName === null ? (
