@@ -109,6 +109,10 @@
   },
   {
     "from": "body/03-ai-bot-runtime.md",
+    "to": "../../../adr/0016-external-email-sending.md"
+  },
+  {
+    "from": "body/03-ai-bot-runtime.md",
     "to": "08-decisions-open.md#u01"
   },
   {
@@ -158,6 +162,10 @@
   {
     "from": "body/04-data-api-realtime.md",
     "to": "13-operational-defaults.md"
+  },
+  {
+    "from": "body/04-data-api-realtime.md",
+    "to": "../../../operations/backup-recovery.md"
   },
   {
     "from": "body/04-data-api-realtime.md",
@@ -382,6 +390,10 @@
   {
     "from": "body/13-operational-defaults.md",
     "to": "../sources/addenda/2026-11-09-secrecy/operational-defaults-disposition-v0.1.md"
+  },
+  {
+    "from": "body/13-operational-defaults.md",
+    "to": "../../../operations/backup-recovery.md"
   },
   {
     "from": "body/13-operational-defaults.md",

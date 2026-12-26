@@ -39,7 +39,7 @@ description: "Internal role instructions. Do not invoke automatically. Use only 
 | main への force push や main の削除、または元に戻せない操作（本番データの削除、秘密の公開など）が必要 | 必要になった操作と理由 |
 | push、PR の作成、必須チェックの実行、マージキューへの投入のどれかが、やり直しても通らず、自分で直せない | 失敗したコマンドとエラー、必要な権限か設定 |
 | `mise run verify` が `No space left on device` で失敗した | 失敗したコマンドとエラー、`df -h` の出力 |
-| 文書だけではない PR で、頼めるエージェントのどれからもレビューを受けられない | 頼んだ相手と、それぞれのエラー |
+| 頼めるエージェントのどれからもレビューを受けられない（文書だけの PR でも同じ） | 頼んだ相手と、それぞれのエラー |
 | 詳細文書の節か `references/` のファイルの読む条件に当たったのに、読めない | 読めなかった文書と、試した手順とエラー |
 
 `mise run verify` か `pr-size` が失敗している PR はマージしない。これは止まる条件ではなく、直すか、PR を分けて先へ進む。
@@ -83,7 +83,7 @@ description: "Internal role instructions. Do not invoke automatically. Use only 
 
 ### 8. レビューを頼む
 
-`references/review.md` に従い、手元の `mise run verify` と `mise run pr-size` が通った head について、skill `review-pr` のレビューを頼む。担当は 1 人、認可・秘密・データの保存や移行を変える PR だけ 2 人。文書だけの PR は省ける。
+`references/review.md` に従い、手元の `mise run verify` と `mise run pr-size` が通った head について、skill `review-pr` のレビューを頼む。担当は 1 人、認可・秘密・データの保存や移行を変える PR だけ 2 人。文書だけの PR でも頼む。
 
 ### 9. 指摘を扱い、マージする
 
@@ -92,7 +92,7 @@ description: "Internal role instructions. Do not invoke automatically. Use only 
 1. 指摘の分類を確かめて決める。分類を変えたら理由を 1 行で PR に書く
 2. 「この PR で直す」を直し、1 回目の指摘なら 2 回目のレビューを頼む。2 回目の後は、直して確かめた結果を PR に書き、3 回目は頼まない
 3. 「別の Issue」を 1 件の Issue にまとめる
-4. Draft を解除し、`mise run verify` と `pr-size` が通ったら、`/trunk merge` で投入してマージを見届ける
+4. Draft を解除し、`mise run verify` と `pr-size` が通り、レビュー結果のコメントがあることを確かめたら、`/trunk merge` で投入してマージを見届ける
 
 ### 10. 終わりの報告
 

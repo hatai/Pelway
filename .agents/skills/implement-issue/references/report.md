@@ -18,7 +18,7 @@ merge: merged
 state: done
 ```
 
-- `review:` の件数は、自分が決めた最後の分類で、すべての回を合わせた数にする。レビューを省いたときは `review: skipped docs-only` と書く。
+- `review:` の件数は、自分が決めた最後の分類で、すべての回を合わせた数にする。
 - 実装者メモを投稿しない軽の PR では `memo: none tier=light` と書く。実装者メモの「対象 head」は `pr:` の行の SHA と同じにする。
 - 到達点が Draft PR までの Issue では、`ready: draft`、`merge: none` と書く。
 - レビュー担当の返答に `out-of-scope:` があれば、`state:` の前に `out-of-scope: <所見の要約 1 行。200 文字以内>` を足す。
