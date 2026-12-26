@@ -33,7 +33,7 @@ flowchart LR
   TOOL[Datadog / Google Workspace等]
   PUSH[APNs / FCM]
  end
- subgraph MOBILE[利用者のモバイル端末]
+ subgraph MOBILE[利用者のモバイル端末：接続条件は別審査]
   MOB[モバイルアプリ: 将来]
  end
  GUI --> WEB
@@ -65,7 +65,7 @@ flowchart LR
  MOB -->|認証済みAPIで確認| API
 ```
 
-実線の本体データは国内ローカル保存・処理の設計。破線は利用者選択の例外経路で、本体の「国外送信なし」に含めて保証しない。モバイル push を有効にする構成でも、APNs／FCM へ送るのは固定の起動通知、端末トークン、配送制御の値だけとし、業務内容と配送 capability は送らない。外部から取り込んだ成果物のPelway保存コピーは国内に置く。提供元に残るコピー・ログ・セッションは外部サービスの責任分界。local bridgeは利用者端末で動く案で、管理host内に固定しない。ただし国外端末への接続許可を得た意味ではなく、所在/認証/端末管理を別に確認する。
+実線の本体データは国内ローカル保存・処理の設計。破線は利用者選択の例外経路で、本体の「国外送信なし」に含めて保証しない。モバイル push を有効にする構成でも、APNs／FCM へ送るのは固定の起動通知、端末トークン、配送制御の値だけとし、業務内容と配送 capability は送らない。外部から取り込んだ成果物のPelway保存コピーは国内に置く。提供元に残るコピー・ログ・セッションは外部サービスの責任分界。local bridgeは利用者端末で動く案で、管理host内に固定しない。ただし国外端末への接続許可を得た意味ではなく、所在/認証/端末管理を別に確認する。モバイルアプリと本体 API・push-gateway の間の線も接続の可否を決めたものではなく、管理外の端末をどう扱うかは未決のままとする。
 
 <a id="ch01-s03"></a>
 ## ホストとコンテナ
@@ -79,7 +79,7 @@ flowchart LR
 | DB、ファイル、推論 | Linux側。GPU推論がホストAPIを要する場合は国内ホストの別プロセス | CPU別イメージとdriverを検証。macOSのGPUをLinuxコンテナから当然使えるとはしない |
 | サンドボックス | 同一ランタイムの独立したコンテナ | 入れ子コンテナを既定にしない。ホストホームやruntime socketをマウントしない |
 
-モバイル push を有効にする構成では、server・runner・連携 gateway とは別の push-gateway を Linux コンテナとして加える。push-gateway は配送先の解決、APNs／FCM への接続、再送分類、失効トークンの処理を担う。配送 payload には業務内容を入れず、APNs／FCM の資格情報は Pelway サービス運用側のボールトに保管し、資格情報ブローカーが範囲と期限を絞った実行時の資格だけを push-gateway に渡す。境界の正本は [ADR 0018](../../../adr/0018-push-gateway-component.md)。
+モバイル push を有効にする構成では、server・runner・連携 gateway とは別の push-gateway を Linux コンテナとして加える。push-gateway は配送先の解決、APNs／FCM への接続、再送分類、失効トークンの処理を担う。配送 payload には業務内容を入れず、APNs／FCM の資格情報や暗号化鍵は Pelway サービス運用側のボールトを正本とし、それぞれを使う 1 つのサービスプロセスにだけ注入する。境界の正本は [ADR 0018](../../../adr/0018-push-gateway-component.md)。
 
 WindowsのWSL 2とmacOSのApple containerはLinux実行基盤。Windows/macOS GUIの製品試験や署名を代替しない。GUIからの入口はloopback限定。localhostでもOrigin検査、CSRF対策、認証を省略しない。
 
