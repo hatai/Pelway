@@ -1,0 +1,15 @@
+{
+  "name": "@pelway/user-errors",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@pelway/contracts": "workspace:*",
+    "@pelway/i18n": "workspace:*"
+  },
+  "devDependencies": {
+    "@pelway/core": "workspace:*"
+  }
+}

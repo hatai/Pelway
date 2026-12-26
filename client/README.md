@@ -14,6 +14,7 @@ Pelway のデスクトップアプリ（Electron）と、その画面（Octane�
 | `packages/ui/`               | 自前の UI 部品                                                                                                                               |
 | `packages/tokens/`           | デザイントークンの正本 JSON を CSS 変数に写す変換と、画面用の CSS を作る生成スクリプト                                                       |
 | `packages/i18n/`             | ja・en の画面文言カタログと文言の取得                                                                                                        |
+| `packages/user-errors/`      | エラーを種類に分け、利用者に見せる文のキーと参照番号に変える包み                                                                             |
 | `test/`                      | `bun test` の前に読むもの（happy-dom と、Octane のコンパイラを通す bun のプラグイン）と、偽の Pelway サーバー（`fake-pelway-server.ts`）     |
 | `scripts/`                   | 開発と検査のスクリプト。`mise run client:dev` の本体は `dev.ts`                                                                              |
 
@@ -117,9 +118,17 @@ PELWAY_CORS_ALLOWED_ORIGINS="pelway://app,http://localhost:5173,http://localhost
 
 画面に出す文言は `packages/i18n` のカタログにキーで置き、`message(locale, key, values)` で引く。`packages/i18n/src/messages.ts` の Slint 由来の値は `crates/pelway-client-ui/i18n/{ja,en}/main.ftl` と同じで、画面で使うキーとの一致は `packages/i18n/src/slint-migration.test.ts` が検査する。文言を足すときは ja・en の両方へ同じキーと同じプレースホルダで入れる（禁止表記は `index.test.ts` と `scripts/tests/repo-doc-invariants.test.sh` が検査する）。
 
-カタログのキーは `bun scripts/i18n-check.ts` が検査する。見つける誤りは `scripts/i18n-check.test.ts` に並べてある。未使用の判定では、`apps/desktop/src/renderer`・`packages/ui`（試験を除く）の `message`・`text` に渡したキーを数える。引数で受け取ったキーや、別のファイルで決めたキーまではたどれない。使っているのに未使用と出たときは、キーを文字列で書いた宣言に、`MessageKey[]` や `{ key: MessageKey; id: string }[]` のように型を直接書く（別名の型の中の `MessageKey` は読まない）。Slint 版の `USED_KEYS` にあるキーは、`client/` の画面でまだ使っていなくても使用中と数える。
+カタログのキーは `bun scripts/i18n-check.ts` が検査する。見つける誤りは `scripts/i18n-check.test.ts` に並べてある。未使用の判定では、`apps/desktop/src/renderer`・`packages/ui`・`packages/user-errors`（試験を除く）の `message`・`text` に渡したキーを数える。引数で受け取ったキーや、別のファイルで決めたキーまではたどれない。使っているのに未使用と出たときは、キーを文字列で書いた宣言に、`MessageKey[]` や `{ key: MessageKey; id: string }[]` のように型を直接書く（別名の型の中の `MessageKey` は読まない）。Slint 版の `USED_KEYS` にあるキーは、`client/` の画面でまだ使っていなくても使用中と数える。
 
 `mise run client:verify`（したがって `mise run verify`）は、この検査に続けて `bun scripts/ui-text-check.ts` を `bun check` と試験の前に実行し、`apps/desktop/src/renderer` と `packages/ui` での JSX の文言のべた書きと、文字列で書いた `aria-label`・`alt`・`placeholder`・`title` を検査する。
+
+## 利用者に見せるエラー
+
+エラーを画面に出すときは `packages/user-errors` を通す。`toUserError(error)` が種類・文のキー・参照番号に変え、`userErrorMessage(locale, error)` が画面の言語の文にする。種類とキーの一覧は `src/index.ts` の `USER_ERROR_KEYS`。
+
+- main のハンドラが失敗したときは、throw せずに `{ error: toUserError(error) }` を返す。throw すると、Electron が元のエラーの文を画面に送る。信頼しない送り元を拒むときだけは throw する。
+- 参照番号に入れるのは、`src/index.ts` の一覧にある code と HTTP のステータスだけにする。`code` や `message` には秘密が入りうるので、一覧に無い値は書き写さず「不明」にする。
+- 種類を足すときは、`packages/contracts/src/ipc.ts` の `UserErrorKind`、`USER_ERROR_KEYS`、ja・en のカタログを同じ変更で直す。
 
 ## 言語ごとの表示確認
 
@@ -152,4 +161,4 @@ mise run client:type-ratchet-add <option>     # 新しい compiler option を現
 
 ## IPC のチャンネルを足すとき
 
-`packages/contracts/src/ipc.ts` に宣言し、main のハンドラ（送り元を `isTrustedSender` で確かめる。`scripts/tests/repo-doc-invariants.test.sh` が静的検査する）、preload、画面の模擬（`@octanejs/electron` の `installElectronBridge`）を同じ変更で直す。チャンネルを使う画面を別の変更（分割した PR など）に分けるときは、画面とその模擬はチャンネルを使い始める側で足す。main が `@pelway/contracts` を実行時に読むなら、`apps/desktop/electron.vite.config.ts` の main で bundle 対象にする（既定では dependencies が bundle の外に置かれ、Electron の ESM ローダーは読めない。`electron.vite.config.test.ts` が確かめる）。`@octanejs/electron` から使うのは、`invoke`/`on` だけで動くフック（`useInvoke`・`useInvokeState`・`useIpcEvent`）と試験用の模擬（`installElectronBridge`）だけで、組み込みの `octane:*` チャンネルは使わない（`scripts/tests/repo-doc-invariants.test.sh` が静的検査する）。
+`packages/contracts/src/ipc.ts` に宣言し、main のハンドラ（送り元を `isTrustedSender` で確かめる。`scripts/tests/repo-doc-invariants.test.sh` が静的検査する）、preload、画面の模擬（`@octanejs/electron` の `installElectronBridge`）を同じ変更で直す。チャンネルを使う画面を別の変更（分割した PR など）に分けるときは、画面とその模擬はチャンネルを使い始める側で足す。main が `@pelway/contracts` などの `packages/` の包みを実行時に読むなら、`apps/desktop/electron.vite.config.ts` の main で bundle 対象にする（既定では dependencies が bundle の外に置かれ、Electron の ESM ローダーは読めない。`electron.vite.config.test.ts` が確かめる）。`@octanejs/electron` から使うのは、`invoke`/`on` だけで動くフック（`useInvoke`・`useInvokeState`・`useIpcEvent`）と試験用の模擬（`installElectronBridge`）だけで、組み込みの `octane:*` チャンネルは使わない（`scripts/tests/repo-doc-invariants.test.sh` が静的検査する）。

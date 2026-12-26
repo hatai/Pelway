@@ -134,7 +134,7 @@ test("main・preload・renderer のビルド出力が依存 bundle とテーマ 
     expect(main).toContain("app:server-config");
     expect(preload).toContain("app:server-config");
     for (const output of [main, preload]) {
-      expect(output).not.toMatch(/["']@pelway\/[a-z]+["']/);
+      expect(output).not.toMatch(/["']@pelway\/[a-z-]+["']/);
     }
 
     const rendererRoot = join(outDir, "renderer");

@@ -230,6 +230,18 @@ test("main から接続先を受け取れなければ、何も取りに行かず
   useServerConfig(() => Promise.reject(new Error("PELWAY_SERVER_URL must be http://127.0.0.1:<port>")));
   render(App, { props: { locale: "ja", fetch: server.fetch } });
   expect(await screen.findByText(OFFLINE)).toBeTruthy();
+  expect(screen.getByText(/PW-UNKNOWN/).textContent).toContain(message("ja", "error.unknown"));
+  expect(screen.queryByText(/PELWAY_SERVER_URL/)).toBeNull();
+  expect(server.requests).toEqual([]);
+});
+
+test.each(["ja", "en"] as const)("main が種類とキーで送ったエラーを、画面の言語で訳して出す（%s）", async (locale) => {
+  const error = { kind: "config", messageKey: "error.config", reference: "PW-CONFIG-ERR_SERVER_URL" };
+  useServerConfig(() => Promise.resolve({ error }));
+  render(App, { props: { locale, fetch: server.fetch } });
+  const shown = await screen.findByText(new RegExp(error.reference));
+  expect(shown.textContent).toContain(message(locale, "error.config"));
+  expect(screen.getByText(message(locale, "connection.offline"))).toBeTruthy();
   expect(server.requests).toEqual([]);
 });
 

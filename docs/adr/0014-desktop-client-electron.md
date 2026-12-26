@@ -79,6 +79,7 @@ client/                 Web と Electron（Node。版は mise で固定）
     ui/                 自前の UI 部品（基本の部品は src/、機能ごとの部品は src/features/<domain>/）。preload の API も main も呼ばず、props と callback で受ける
     tokens/             docs/design-system/tokens/pelway.tokens.json から CSS 変数を作る
     i18n/               画面の文言（ja・en）
+    user-errors/        エラーを種類に分け、文のキーと参照番号に変える
 ```
 
 - workflow の Slint のビルド用 `libfontconfig1-dev` は、#825・#826・#827 の後の #828 で外す。
@@ -86,7 +87,7 @@ client/                 Web と Electron（Node。版は mise で固定）
 - IPC：チャンネルの一覧と送り受けの型は `packages/contracts` の 1 か所で宣言する。main はドメインごとのファイルで受け、引数を解読する前に送り元を確かめる。チャンネルを足すときは、宣言・main・preload・画面の模擬を同じ変更で直す。チャンネルを使う画面を別の変更（分割した PR など）に分けるときは、画面とその模擬はチャンネルを使い始める側で足す。
 - `@octanejs/electron`：画面の側のフック（`useInvoke`・`useIpcEvent` など）と、試験用の模擬（`installElectronBridge`）だけを使う。preload と main は自前で書く。preload は、このパッケージのフックが読む形の橋（`invoke`/`on`）を出すが、通すのは `packages/contracts` で宣言したチャンネルだけにする。`registerOctaneElectronMain` と `exposeOctaneElectron` は使わず、組み込みの `octane:*` のチャンネル（`shell.openExternal`・クリップボードなどを確認なしで呼べる）を登録しない。
 - client-core：`client/packages/core/` に置き、Rust の試験（`crates/pelway-client-core/tests/*.rs`）と同じ振る舞いの試験を `*.test.ts` で持つ。
-- 依存の向き：`apps/desktop/src/renderer` → `packages/ui`・`packages/core`・`packages/contracts`・`packages/i18n`。`packages/ui` → `packages/tokens`・`packages/i18n`。`packages/core` → `packages/contracts` だけ。逆向きの import と、renderer から main・preload への import は `bun lint` の規則で止める。規則は `client/bunfig.toml` の `lint.overrides` に置き、`client/scripts/dependency-direction.test.ts` で確かめる。
+- 依存の向き：`apps/desktop/src/renderer` → `packages/ui`・`packages/core`・`packages/contracts`・`packages/i18n`・`packages/user-errors`。`packages/ui` → `packages/tokens`・`packages/i18n`。`packages/core` → `packages/contracts` だけ。`packages/user-errors` → `packages/contracts`・`packages/i18n` だけで、main からも読む。逆向きの import と、renderer から main・preload への import は `bun lint` の規則で止める。規則は `client/bunfig.toml` の `lint.overrides` に置き、`client/scripts/dependency-direction.test.ts` で確かめる。
 
 ## 運用の仕組み
 

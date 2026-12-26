@@ -1,7 +1,8 @@
 import { useInvokeState } from "@octanejs/electron";
-import { SERVER_CONFIG_CHANNEL, type FetchLike, type MemberKind, type ServerConfig } from "@pelway/contracts";
+import { SERVER_CONFIG_CHANNEL, type FetchLike, type MemberKind, type ServerConfigReply } from "@pelway/contracts";
 import { initialLocale, message, type Locale } from "@pelway/i18n";
 import { ChannelView, Toasts, useToasts } from "@pelway/ui";
+import { toUserError, userErrorMessage } from "@pelway/user-errors";
 import { useEffect, useRef } from "octane";
 import { decideComposerKey } from "./composer-keys";
 import { useLiveSession } from "./useLiveSession";
@@ -15,8 +16,10 @@ export interface AppProps {
 const browserFetch: FetchLike = (input, init) => globalThis.fetch(input, init);
 
 export function App({ locale = initialLocale(navigator.language), fetch = browserFetch }: AppProps = {}) {
-  const config = useInvokeState<ServerConfig>(SERVER_CONFIG_CHANNEL);
-  const live = useLiveSession(config.data?.serverUrl ?? null, fetch);
+  const config = useInvokeState<ServerConfigReply>(SERVER_CONFIG_CHANNEL);
+  const reply = config.status === "error" ? { error: toUserError(config.error) } : config.data;
+  const configError = reply !== undefined && "error" in reply ? reply.error : null;
+  const live = useLiveSession(reply !== undefined && "serverUrl" in reply ? reply.serverUrl : null, fetch);
   const { toasts, show, dismiss } = useToasts();
   const wasOffline = useRef(false);
   const restoredToast = useRef<number | null>(null);
@@ -35,7 +38,8 @@ export function App({ locale = initialLocale(navigator.language), fetch = browse
     <>
       <ChannelView
         locale={locale}
-        connection={config.status === "error" ? "offline" : live.connection}
+        connection={configError === null ? live.connection : "offline"}
+        offlineReason={configError === null ? null : userErrorMessage(locale, configError)}
         channelName={live.channel?.name ?? null}
         canPost={live.canPost}
         viewers={members

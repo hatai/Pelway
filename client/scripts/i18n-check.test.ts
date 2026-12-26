@@ -131,6 +131,7 @@ const makeTree = (messages: string): string => {
   const files = {
     "client/packages/i18n/src/messages.ts": messages,
     "client/packages/ui/src/View.tsx": `${IMPORT}message(locale, "ui");`,
+    "client/packages/user-errors/src/index.ts": `${IMPORT}message(locale, "error");`,
     "client/apps/desktop/src/renderer/App.tsx": `${IMPORT}message(locale, "app");`,
     "client/apps/desktop/src/renderer/App.test.tsx": `${IMPORT}message(locale, "only-test");`,
     "crates/pelway-client-ui/src/i18n.rs": `pub const USED_KEYS: &[&str] = &["slint"];`,
@@ -148,10 +149,13 @@ const runInTree = (messages: string): { code: number; errors: string[] } => {
   return { code: runI18nCheck(join(root, "client"), (line) => errors.push(line)), errors };
 };
 
-test("入口は画面・部品・Slint の使用を合わせて調べ、誤りがあれば 1 を返す", () => {
-  const all = `"ui": "u", "app": "a", "slint": "s"`;
+test("入口は画面・部品・エラーの包み・Slint の使用を合わせて調べ、誤りがあれば 1 を返す", () => {
+  const all = `"ui": "u", "error": "e", "app": "a", "slint": "s"`;
   expect(runInTree(catalog(all, all))).toEqual({ code: 0, errors: [] });
-  expect(runInTree(catalog(all, `"ui": "u", "app": "a"`))).toEqual({ code: 1, errors: ["en に無いキー: slint"] });
+  expect(runInTree(catalog(all, `"ui": "u", "error": "e", "app": "a"`))).toEqual({
+    code: 1,
+    errors: ["en に無いキー: slint"],
+  });
   const withTestOnly = `${all}, "only-test": "t"`;
   expect(runInTree(catalog(withTestOnly, withTestOnly))).toEqual({
     code: 1,
@@ -160,7 +164,7 @@ test("入口は画面・部品・Slint の使用を合わせて調べ、誤り�
 });
 
 test("カタログのコードを実行せずに調べる", () => {
-  const all = `"ui": "u", "app": "a", "slint": "s"`;
+  const all = `"ui": "u", "error": "e", "app": "a", "slint": "s"`;
   const source = `${catalog(all, all)}export const messages = { ja, en };\nthrow new Error("実行された");\n`;
   const client = join(makeTree(""), "client");
   cpSync(join(import.meta.dir, "../packages/i18n/src"), join(client, "packages/i18n/src"), { recursive: true });
