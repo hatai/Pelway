@@ -73,5 +73,30 @@ excludeFiles = ["**/*.test.ts", "**/*.test.tsx"]
   { selector = ":matches(ImportDeclaration, ExportNamedDeclaration[source], ExportAllDeclaration, ImportExpression, TSImportType, TSExternalModuleReference, CallExpression[callee.name='require']):not(:has(> Literal[value=/^(\\.\\.?\\/(?!(.*\\/)?(main|preload)(?![\\w-]))|octane(\\/|$)|@octanejs\\/electron$|@pelway\\/(contracts|core|i18n|ui)$)/]))", message = "renderer が import できるのは octane・@octanejs/electron・@pelway/contracts・@pelway/core・@pelway/i18n・@pelway/ui と相対パスで、main と preload は読めない（ADR 0014）" },
 ]
 
+# 試験のファイルの依存の向き（ADR 0014）。上の 3 つの規則が許すものに、試験の道具と、試験が読む偽のサーバーや隣の包みだけを足す。
+[[lint.overrides]]
+files = ["packages/ui/**/*.test.ts", "packages/ui/**/*.test.tsx"]
+[lint.overrides.rules]
+"no-restricted-syntax" = [
+  "error",
+  { selector = ":matches(ImportDeclaration, ExportNamedDeclaration[source], ExportAllDeclaration, ImportExpression, TSImportType, TSExternalModuleReference, CallExpression[callee.name='require']):not(:has(> Literal[value=/^(bun:test$|node:|\\.\\/(?!.*\\.\\.)|\\.\\.\\/\\.\\.\\/tokens\\/src\\/index$|octane(\\/|$)|@octanejs\\/testing-library$|@pelway\\/(i18n|tokens|ui)$)/]))", message = "packages/ui の試験が import できるのは、octane・@pelway/i18n・@pelway/tokens・src の中・試験の道具だけ（ADR 0014）" },
+]
+
+[[lint.overrides]]
+files = ["packages/core/**/*.test.ts", "packages/core/**/*.test.tsx"]
+[lint.overrides.rules]
+"no-restricted-syntax" = [
+  "error",
+  { selector = ":matches(ImportDeclaration, ExportNamedDeclaration[source], ExportAllDeclaration, ImportExpression, TSImportType, TSExternalModuleReference, CallExpression[callee.name='require']):not(:has(> Literal[value=/^(bun:test$|node:|\\.\\/(?!.*\\.\\.)|\\.\\.\\/\\.\\.\\/\\.\\.\\/test\\/(?!.*\\.\\.)|@pelway\\/contracts$)/]))", message = "packages/core の試験が import できるのは、@pelway/contracts・src の中・client/test・試験の道具だけ（ADR 0014）" },
+]
+
+[[lint.overrides]]
+files = ["apps/desktop/src/renderer/**/*.test.ts", "apps/desktop/src/renderer/**/*.test.tsx"]
+[lint.overrides.rules]
+"no-restricted-syntax" = [
+  "error",
+  { selector = ":matches(ImportDeclaration, ExportNamedDeclaration[source], ExportAllDeclaration, ImportExpression, TSImportType, TSExternalModuleReference, CallExpression[callee.name='require']):not(:has(> Literal[value=/^(bun:test$|node:|\\.\\.?\\/(?!(.*\\/)?(main|preload)(?![\\w-]))|octane(\\/|$)|@octanejs\\/(electron|testing-library)$|@pelway\\/(contracts|core|i18n|ui)$)/]))", message = "renderer の試験も、main と preload は import できない（ADR 0014）" },
+]
+
 [test]
 preload = ["./test/happy-dom.ts", "./test/octane-plugin.ts"]
