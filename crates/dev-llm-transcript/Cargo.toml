@@ -1,19 +1,22 @@
 [package]
-# LLM の提供元とのやり取りの、伏字の記録を再生する開発用のクレート（#792）。
-# cargo test はローカルの偽サーバーだけで動く。形式は docs/testing/llm-transcripts.md。
+# LLM の提供元とのやり取りを、伏字にして記録し、再生する開発用のクレート（#792）。
+# 記録は人が自分のトークンで行う（ADR 0008）。cargo test はローカルの偽サーバーだけで動く。
+# 形式と手順は docs/testing/llm-transcripts.md。
 name = "pelway-dev-llm-transcript"
 version = "0.0.0"
 edition = "2024"
 publish = false
-description = "Replay contract test for the Pelway LLM gateway: redacted provider transcripts as JSONL. Not a fixed schema."
+description = "Development recorder and replay contract test for the Pelway LLM gateway: redacted provider transcripts as JSONL. Not a fixed schema."
 
 [dependencies]
 # version は cargo-deny の wildcards 検査のため（path 依存の解決には影響しない。deny.toml 参照）。
 pelway-llm = { path = "../pelway-llm", version = "0.0.0" }
 # ゲートウェイの要求をループバックで受ける HTTP サーバー。
 axum = { version = "=0.8.9", default-features = false, features = ["http1", "tokio"] }
-# ゲートウェイに、環境のプロキシ設定を使わせないための指定に使う。
-reqwest = { version = "0.13", default-features = false }
+# 記録のときに、受けた要求を提供元へ渡す。
+reqwest = { version = "0.13", default-features = false, features = ["json", "rustls"] }
+# 実行ごとの認証ヘッダーの乱数。
+getrandom = "0.4"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tokio = { version = "1", features = ["macros", "rt", "net"] }

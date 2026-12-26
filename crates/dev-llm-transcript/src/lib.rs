@@ -1,21 +1,24 @@
-//! LLM の提供元とのやり取りの、伏字の記録を再生して `pelway-llm` を確かめる（#792）。
+//! LLM の提供元とのやり取りを伏字の JSONL に記録し、再生して `pelway-llm` を確かめる（#792）。
 //!
-//! 再生（[`replay`]）は、ゲートウェイの接続先をループバックのサーバーに向けて台本
-//! （[`Scenario`]）を流す。サーバーは要求を記録と比べ、記録した応答を返す。
-//! 形式は `docs/testing/llm-transcripts.md`。
+//! 記録（[`record`]）も再生（[`replay`]）も、ゲートウェイの接続先をループバックの
+//! サーバーに向け、同じ台本（[`Scenario`]）を流す。記録ではサーバーが要求を提供元へ渡し、
+//! 再生では記録と比べて、記録した応答を返す。形式と手順は `docs/testing/llm-transcripts.md`。
 
 pub mod redact;
 
 use std::collections::VecDeque;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use axum::body::Bytes;
 use axum::extract::State;
-use axum::http::{Method, StatusCode, Uri};
+use axum::http::header::AUTHORIZATION;
+use axum::http::{HeaderMap, Method, StatusCode, Uri};
+use pelway_llm::config::custom_base_url_allowed;
 use pelway_llm::{
     ChatMessage, ChatReply, ChatRequest, EmbedReply, GatewayOptions, LlmError, LlmGateway,
-    OpenAiGateway, ProviderConfig, ResponseFormatCapability,
+    OpenAiGateway, ProviderConfig, ResponseFormatCapability, SecretToken,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -185,11 +188,24 @@ fn is_code(s: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || "_-./".contains(c))
 }
 
+/// ループバックのサーバーが、受けた要求をどう扱うか。
+enum Upstream {
+    /// 提供元へ渡す。
+    Provider {
+        http: reqwest::Client,
+        base_url: String,
+        key: SecretToken,
+    },
+    /// 記録と比べ、記録した応答を返す。
+    Recorded(Mutex<VecDeque<Exchange>>, Header),
+}
+
 struct Wire {
-    /// まだ使っていない記録と、その 1 行目。
-    recorded: Mutex<VecDeque<Exchange>>,
-    header: Header,
-    /// 受けた順の往復。記録と違う要求は `Err`。
+    upstream: Upstream,
+    /// ゲートウェイだけが知る、実行ごとの認証ヘッダー。同じホストの別のプロセスの要求に、
+    /// 本物の鍵を付けて送らないために確かめる。
+    authorization: String,
+    /// 受けた順の往復。伏せる前の値を持つので、外へ出さない。
     seen: Mutex<Vec<Result<Exchange, String>>>,
 }
 
@@ -198,26 +214,65 @@ impl Wire {
         self.seen.lock().expect("wire poisoned")
     }
 
-    fn answer(&self, method: Method, uri: Uri, body: Bytes) -> Result<Exchange, String> {
+    async fn answer(&self, method: Method, uri: Uri, body: Bytes) -> Result<Exchange, String> {
         let request: Value =
             serde_json::from_slice(&body).map_err(|_| "要求が JSON ではありません")?;
-        let request = redact_request(&request, &self.header.models());
-        let path = uri.path_and_query().map_or("/", |p| p.as_str());
-        let recorded = self
-            .recorded
-            .lock()
-            .expect("recorded poisoned")
-            .pop_front()
-            .ok_or("記録より多くの要求を送りました")?;
-        if (method.as_str(), path, &request)
-            != (&recorded.method, &recorded.path, &recorded.request)
-        {
-            return Err(format!(
-                "要求が記録と違います\n  今: {method} {path} {request}\n  記録: {} {} {}",
-                recorded.method, recorded.path, recorded.request
-            ));
+        let path = uri.path_and_query().map_or("/", |p| p.as_str()).to_owned();
+        let method = method.to_string();
+        match &self.upstream {
+            Upstream::Provider {
+                http,
+                base_url,
+                key,
+            } => {
+                // 転送は POST だけなので、違うメソッドの記録を作らない。
+                if method != "POST" {
+                    return Err(format!("{method} の要求は記録できません"));
+                }
+                let reply = http
+                    .post(format!("{base_url}{path}"))
+                    .bearer_auth(key.expose())
+                    .json(&request)
+                    .send()
+                    .await
+                    .map_err(|e| format!("提供元に届きません: {}", e.without_url()))?;
+                let status = reply.status();
+                if !status.is_success() {
+                    // 本文には鍵の一部が入りうるので、出さない。
+                    return Err(format!("提供元が {} で拒否しました", status.as_u16()));
+                }
+                let response = reply
+                    .json()
+                    .await
+                    .map_err(|_| "提供元の応答を JSON として読めません")?;
+                Ok(Exchange {
+                    // 台本の名前は、流した側が入れる。
+                    scenario: Scenario::Chat,
+                    method,
+                    path,
+                    request,
+                    status: status.as_u16(),
+                    response,
+                })
+            }
+            Upstream::Recorded(exchanges, header) => {
+                let recorded = exchanges
+                    .lock()
+                    .expect("recorded poisoned")
+                    .pop_front()
+                    .ok_or("記録より多くの要求を送りました")?;
+                let request = redact_request(&request, &header.models());
+                if (&method, &path, &request)
+                    != (&recorded.method, &recorded.path, &recorded.request)
+                {
+                    return Err(format!(
+                        "要求が記録と違います\n  今: {method} {path} {request}\n  記録: {} {} {}",
+                        recorded.method, recorded.path, recorded.request
+                    ));
+                }
+                Ok(recorded)
+            }
         }
-        Ok(recorded)
     }
 }
 
@@ -225,9 +280,13 @@ async fn handle(
     State(wire): State<Arc<Wire>>,
     method: Method,
     uri: Uri,
+    headers: HeaderMap,
     body: Bytes,
 ) -> (StatusCode, String) {
-    let answer = wire.answer(method, uri, body);
+    if headers.get(AUTHORIZATION).map(|v| v.as_bytes()) != Some(wire.authorization.as_bytes()) {
+        return (StatusCode::UNAUTHORIZED, "{}".to_owned());
+    }
+    let answer = wire.answer(method, uri, body).await;
     let reply = match &answer {
         Ok(e) => (
             StatusCode::from_u16(e.status).unwrap_or(StatusCode::BAD_GATEWAY),
@@ -243,11 +302,14 @@ async fn handle(
 /// 1 つの台本が要求をちょうど 1 回送らないとき、往復を受けられなかったときは `Err`。
 async fn play(
     config: &ProviderConfig,
-    transcript: &Transcript,
+    upstream: Upstream,
 ) -> Result<Vec<(Exchange, Result<Reply, LlmError>)>, String> {
+    let mut nonce = [0u8; 16];
+    getrandom::fill(&mut nonce).map_err(|e| format!("乱数を取れません: {e}"))?;
+    let token = format!("{:032x}", u128::from_ne_bytes(nonce));
     let wire = Arc::new(Wire {
-        recorded: Mutex::new(transcript.exchanges.clone().into()),
-        header: transcript.header.clone(),
+        upstream,
+        authorization: format!("Bearer {token}"),
         seen: Mutex::new(Vec::new()),
     });
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
@@ -271,8 +333,9 @@ async fn play(
         proxy: Some(reqwest::Proxy::custom(|_| None::<reqwest::Url>)),
         ..GatewayOptions::default()
     };
-    let token = Arc::new("loopback".to_owned());
-    let gateway = OpenAiGateway::new(&config, token, &options).map_err(|e| e.to_string())?;
+    // 本物の鍵は提供元へ渡す所だけで付け、ゲートウェイには渡さない。
+    let gateway =
+        OpenAiGateway::new(&config, Arc::new(token), &options).map_err(|e| e.to_string())?;
 
     let mut played = Vec::new();
     for scenario in Scenario::ALL {
@@ -294,6 +357,64 @@ async fn play(
     Ok(played)
 }
 
+/// 提供元へ送る HTTP クライアント。
+fn provider_client() -> Result<reqwest::Client, String> {
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "再送・リダイレクト・タイムアウトをここで決めるため"
+    )]
+    let http = reqwest::Client::builder()
+        .retry(reqwest::retry::never())
+        .redirect(reqwest::redirect::Policy::none())
+        // ゲートウェイの全体のタイムアウト（既定）より先に切る。
+        .timeout(Duration::from_secs(110))
+        .build()
+        .map_err(|e| format!("HTTP クライアントを作れません: {e}"))?;
+    Ok(http)
+}
+
+/// 提供元へ台本を流し、伏せた記録を返す。ファイルには書かない。
+/// 提供元が拒否したとき、応答が JSON でないとき、伏せ忘れがあるときは `Err`。
+/// ゲートウェイが応答を扱えたかは見ない。[`replay`] で確かめる。
+pub async fn record(
+    config: &ProviderConfig,
+    version: &str,
+    key: &SecretToken,
+) -> Result<Transcript, String> {
+    if !custom_base_url_allowed(&config.base_url) {
+        return Err("ループバック以外の接続先は https に限る".into());
+    }
+    let mut known = vec![key.expose()];
+    known.extend(INPUTS);
+    let mut transcript = Transcript {
+        header: Header {
+            provider: config.name.clone(),
+            version: version.to_owned(),
+            json_schema: config.response_format == ResponseFormatCapability::JsonSchema,
+            chat_model: config.chat_model.clone(),
+            embed_model: config.embed_model.clone(),
+        },
+        exchanges: Vec::new(),
+    };
+    // 送る前に、1 行目に残せない名前を断る。
+    transcript.check(&known)?;
+
+    let upstream = Upstream::Provider {
+        http: provider_client()?,
+        base_url: config.base_url.trim_end_matches('/').to_owned(),
+        key: key.clone(),
+    };
+    for (exchange, _) in play(config, upstream).await? {
+        transcript.exchanges.push(Exchange {
+            request: redact_request(&exchange.request, &transcript.header.models()),
+            response: redact_response(&exchange.response, &transcript.header.models()),
+            ..exchange
+        });
+    }
+    transcript.check(&known)?;
+    Ok(transcript)
+}
+
 /// 記録を再生する。今のゲートウェイが同じ要求を送り、記録した応答を扱えれば `Ok`。
 /// 外部のネットワークには出ない。
 pub async fn replay(transcript: &Transcript) -> Result<(), String> {
@@ -308,7 +429,8 @@ pub async fn replay(transcript: &Transcript) -> Result<(), String> {
         ResponseFormatCapability::JsonObject
     };
     let config = ProviderConfig::new(&h.provider, "", &h.chat_model, &h.embed_model, format);
-    for (exchange, result) in play(&config, transcript).await? {
+    let upstream = Upstream::Recorded(Mutex::new(transcript.exchanges.clone().into()), h.clone());
+    for (exchange, result) in play(&config, upstream).await? {
         let scenario = exchange.scenario;
         let reply = result.map_err(|e| format!("{scenario:?}: 記録した応答を扱えません: {e}"))?;
         compare(&reply, &exchange.response)
@@ -355,4 +477,43 @@ fn compare(reply: &Reply, response: &Value) -> Result<(), &'static str> {
         return Err("入力のトークン数");
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn a_request_without_the_run_token_never_reaches_the_upstream() {
+        let wire = Arc::new(Wire {
+            upstream: Upstream::Provider {
+                http: provider_client().unwrap(),
+                // 送ろうとすると、通信の前に失敗する接続先。
+                base_url: "not-a-url".to_owned(),
+                key: SecretToken::new("local-test-token"),
+            },
+            authorization: "Bearer run".to_owned(),
+            seen: Mutex::new(Vec::new()),
+        });
+        let send = |method, token: &'static str| {
+            let headers = HeaderMap::from_iter([(AUTHORIZATION, token.parse().unwrap())]);
+            let uri = Uri::from_static("/embeddings");
+            handle(State(wire.clone()), method, uri, headers, "{}".into())
+        };
+        assert_eq!(
+            send(Method::POST, "Bearer guess").await.0,
+            StatusCode::UNAUTHORIZED
+        );
+        assert!(wire.seen().is_empty());
+        // 正しいトークンなら転送を試み、届かなかったことが残る。
+        assert_eq!(
+            send(Method::POST, "Bearer run").await.0,
+            StatusCode::BAD_GATEWAY
+        );
+        assert_eq!(wire.seen().len(), 1);
+        // POST 以外は転送せずに断る。
+        send(Method::PUT, "Bearer run").await;
+        let refused = wire.seen().pop().unwrap().unwrap_err();
+        assert!(refused.contains("PUT"), "{refused}");
+    }
 }
