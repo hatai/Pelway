@@ -1,6 +1,7 @@
 import type { Locale } from "@pelway/i18n";
 import { useEffect, useLayoutEffect, useMemo, useRef } from "octane";
 import { AiBadge, Avatar } from "./identity";
+import { ListStatus, type ConnectionStatus } from "./ListStatus";
 
 export interface TimelineMessage {
   id: string;
@@ -19,13 +20,14 @@ export interface TimelineProps {
   /** 時刻の順に並んだ発言。 */
   messages: readonly TimelineMessage[];
   viewerId: string;
+  connection: ConnectionStatus;
 }
 
 /** 下端からこの距離（px）までなら、下端を見ているとみなす。 */
 const BOTTOM_TOLERANCE = 24;
 
 /** 会話の一覧。下端を見ている間と自分が発言したときは、新しい発言に合わせて下端へ動かす。 */
-export function Timeline({ locale, label, messages, viewerId }: TimelineProps) {
+export function Timeline({ locale, label, messages, viewerId, connection }: TimelineProps) {
   const scrollerRef = useRef<HTMLDivElement | null>(null);
   const isAtBottom = useRef(true);
   const [clock, dateTime] = useMemo(
@@ -68,6 +70,7 @@ export function Timeline({ locale, label, messages, viewerId }: TimelineProps) {
         isAtBottom.current = scrollHeight - scrollTop - clientHeight <= BOTTOM_TOLERANCE;
       }}
     >
+      {messages.length === 0 ? <ListStatus locale={locale} list="messages" connection={connection} /> : null}
       <ol class="pw-messages">
         {messages.map(({ id, author, isAi, body, createdAt }) => (
           <li key={id} class="pw-message">

@@ -31,6 +31,7 @@ impl TaskState {
 
 /// ActionSnapshot の `action_kind`（04 §9 の 4 値案）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "ts-rs", derive(ts_rs::TS))]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
 pub enum ActionKind {

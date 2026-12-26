@@ -193,7 +193,7 @@ export function Composer({ locale, channelName, members, decideKey, onPost }: Co
           }}
         />
         <Button type="submit" disabled={posting || draft.trim() === ""}>
-          {message(locale, "channel.post")}
+          {message(locale, posting ? "channel.posting" : "channel.post")}
         </Button>
       </div>
     </form>

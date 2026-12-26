@@ -1,9 +1,19 @@
-// Issue 327 の契約に沿った偽の Pelway サーバー。実サーバーを起動しない試験（docs/client-ui-testing.md の 1 節）で、
+// Issue 327（会話）と 332（承認カード）の契約に沿った偽の Pelway サーバー。実サーバーを起動しない試験（docs/client-ui-testing.md の 1 節）で、
 // 通信層と画面がワイヤに何を書いたかを確かめるために使う。保存部はデモ seed（crates/pelway-contract の
 // new_demo_seeded）と同じ形。入力の検査と、応答のステータスと JSON は実サーバー
 // （crates/pelway-http/src/lib.rs の read_request・handle_*・query_param*・HttpError と、crates/pelway-contract の
-// store.rs の post_message）に揃える。ずれると、実サーバーなら拒まれる要求をこの上の試験が成功として通す。
-import type { Channel, FetchLike, MemberKind, PostMessageRequest, StoredMessage } from "@pelway/contracts";
+// store.rs の post_message・ledger.rs の revise_body と approve）に揃える。ずれると、実サーバーなら拒まれる要求をこの上の試験が成功として通す。
+import type {
+  ApprovalCard,
+  ApproveOutcome,
+  ApproveRequest,
+  Channel,
+  FetchLike,
+  MemberKind,
+  PostMessageRequest,
+  ReviseRequest,
+  StoredMessage,
+} from "@pelway/contracts";
 
 export const DEMO_WORKSPACE_ID = "ws-demo-01";
 export const DEMO_CHANNEL_ID = "ch-demo-anken-b";
@@ -52,6 +62,12 @@ export interface FakePelwayServer {
     clientMsgId?: string,
     threadRoot?: string | null,
   ): StoredMessage;
+  /** 台帳の承認カード。 */
+  cards: Map<string, ApprovalCard>;
+  /** 疑似送信した宛先と本文（送った順）。 */
+  sends: { recipient: string; body: string }[];
+  /** 田中の依頼で runner が作る、山本が承認者のメールのカードを足す。 */
+  addCard(cardId: string, body: string): ApprovalCard;
 }
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -280,6 +296,124 @@ export function createFakePelwayServer(): FakePelwayServer {
   ];
   for (const [author, body] of history) addMessage(author, "human", body);
 
+  const cards = new Map<string, ApprovalCard>();
+  const sends: { recipient: string; body: string }[] = [];
+  /** 済んだ承認。冪等キーごとに、結び付けた内容と結果を持つ。 */
+  const approvals = new Map<string, { bound: string; outcome: ApproveOutcome }>();
+  const hashOf = (payload: ApprovalCard["payload"]) =>
+    `sha256:${new Bun.CryptoHasher("sha256").update(JSON.stringify({ ...payload, body: payload.body.trimEnd() })).digest("hex")}`;
+  const addCard = (cardId: string, body: string): ApprovalCard => {
+    const payload: ApprovalCard["payload"] = {
+      action_kind: "customer_send",
+      recipient: "B社 ご担当者",
+      subject: "納期のご相談",
+      body,
+      attachments: [],
+      account: "acct-demo-mail",
+      scope: [],
+    };
+    const card: ApprovalCard = {
+      workspace_id: DEMO_WORKSPACE_ID,
+      channel_id: DEMO_CHANNEL_ID,
+      card_id: cardId,
+      card_version: 1,
+      payload,
+      snapshot_hash: hashOf(payload),
+      state: "awaiting_send_approval",
+      requester: "m-tanaka",
+      decider: "m-yamamoto",
+      deadline: null,
+      comments: [],
+      simulated_send_id: null,
+      send_attempts: [],
+    };
+    cards.set(cardId, card);
+    return card;
+  };
+
+  const listInbox = (actor: string): Response => {
+    const item = (card: ApprovalCard, reason: string) => ({
+      card_id: card.card_id,
+      channel_id: card.channel_id,
+      action_kind: card.payload.action_kind,
+      recipient: card.payload.recipient,
+      state: card.state,
+      requester: card.requester,
+      decider: card.decider,
+      deadline: card.deadline,
+      reason,
+    });
+    const all = [...cards.values()];
+    return json(200, {
+      needs_my_decision: all
+        .filter((c) => c.decider === actor && c.state === "awaiting_send_approval")
+        .map((c) => item(c, "approval")),
+      my_requests: all.filter((c) => c.requester === actor).map((c) => item(c, "requested")),
+    });
+  };
+
+  const revise = (card: ApprovalCard | undefined, operator: string, request: ReviseRequest): Response => {
+    if (card === undefined) return json(404, { code: "card_not_found" });
+    if (card.decider !== operator) return json(403, { code: "not_decider" });
+    if (card.state !== "awaiting_send_approval") return json(409, { code: "not_awaiting_approval", state: card.state });
+    if (card.card_version !== request.card_version)
+      return json(409, { code: "version_conflict", current_version: card.card_version });
+    if (RUST_WHITESPACE_ONLY.test(request.body)) return json(422, { code: "empty_body" });
+    const payload = { ...card.payload, body: request.body };
+    const next = { ...card, payload, snapshot_hash: hashOf(payload), card_version: card.card_version + 1 };
+    cards.set(card.card_id, next);
+    const { card_id, card_version, snapshot_hash, state } = next;
+    return json(200, { card_id, card_version, snapshot_hash, state });
+  };
+
+  const approve = (card: ApprovalCard | undefined, operator: string, request: ApproveRequest): Response => {
+    if (card === undefined) return json(404, { code: "card_not_found" });
+    if (card.decider !== operator) return json(403, { code: "not_decider" });
+    const { card_id, card_version, snapshot_hash, idempotency_key } = request;
+    const bound = JSON.stringify([card_id, card_version, snapshot_hash]);
+    const done = approvals.get(idempotency_key);
+    if (done !== undefined)
+      return done.bound === bound ? json(200, done.outcome) : json(422, { code: "idempotency_key_reused" });
+    if (card.card_version !== card_version)
+      return json(409, { code: "version_conflict", current_version: card.card_version });
+    if (card.snapshot_hash !== snapshot_hash) return json(409, { code: "snapshot_mismatch" });
+    if (card.state !== "awaiting_send_approval") return json(409, { code: "not_awaiting_approval", state: card.state });
+    const { recipient, body } = card.payload;
+    sends.push({ recipient, body });
+    const sent = {
+      card_version: card_version + 1,
+      state: "sent_awaiting_reply" as const,
+      simulated_send_id: `send-${sends.length}`,
+    };
+    cards.set(card_id, { ...card, ...sent });
+    const outcome: ApproveOutcome = { card_id, ...sent, recipient, body };
+    approvals.set(idempotency_key, { bound, outcome });
+    return json(200, outcome);
+  };
+
+  const serveApproval = (request: RecordedRequest, cardId: string, action: string | undefined): Response => {
+    if (request.method !== (action === undefined ? "GET" : "POST")) return methodNotAllowed();
+    const card = cards.get(cardId);
+    if (action === undefined) {
+      if (actorOf(request) === undefined) return badRequest();
+      return card === undefined ? json(404, { code: "card_not_found" }) : json(200, card);
+    }
+    const operator = request.headers.get("x-pelway-member-id");
+    const kind = request.headers.get("x-pelway-member-kind");
+    if (operator === null || operator === "" || !(MEMBER_KINDS as readonly (string | null)[]).includes(kind))
+      return badRequest();
+    const keys = [
+      "card_id",
+      "card_version",
+      ...(action === "revise" ? ["body"] : ["idempotency_key", "snapshot_hash"]),
+    ];
+    if (!isRecord(request.body) || Object.keys(request.body).sort().join() !== keys.sort().join()) return badRequest();
+    if (request.body["card_id"] !== cardId) return json(422, { code: "card_id_mismatch" });
+    return action === "revise"
+      ? revise(card, operator, request.body as unknown as ReviseRequest)
+      : approve(card, operator, request.body as unknown as ApproveRequest);
+  };
+
   const requests: RecordedRequest[] = [];
   const responder: { current: Responder | null } = { current: null };
   const channelsPath = `/v1/workspaces/${DEMO_WORKSPACE_ID}/channels`;
@@ -326,6 +460,13 @@ export function createFakePelwayServer(): FakePelwayServer {
       // 無い workspace のチャンネル一覧は 200 の空配列（実サーバーと同じ）。
       return json(200, request.path === channelsPath ? [channel] : []);
     }
+    if (/^\/v1\/workspaces\/[^/]+\/inbox$/.test(request.path)) {
+      const actor = actorOf(request);
+      if (request.method !== "GET") return methodNotAllowed();
+      return actor === undefined ? badRequest() : listInbox(actor);
+    }
+    const approval = /^\/v1\/approvals\/([^/]+)(?:\/(revise|approve))?$/.exec(request.path);
+    if (approval !== null) return serveApproval(request, decodeURIComponent(approval[1] ?? ""), approval[2]);
     if (isChannelPath(request.path)) {
       if (request.method !== "GET") return methodNotAllowed();
       if (actorOf(request) === undefined) return badRequest();
@@ -378,5 +519,8 @@ export function createFakePelwayServer(): FakePelwayServer {
       responder.current = value;
     },
     addMessage,
+    cards,
+    sends,
+    addCard,
   };
 }

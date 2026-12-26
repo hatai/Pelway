@@ -34,6 +34,7 @@ fn put(hasher: &mut Sha256, field: &[u8]) {
 ///   （`None`）と同じ意味に揃える。
 /// - 件名（#1435）: そのまま。空文字列は「指定なし」（`None`）と同じ意味に揃える。
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "ts-rs", derive(ts_rs::TS))]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "serde", serde(deny_unknown_fields))]
 pub struct ActionPayload {
@@ -51,15 +52,18 @@ pub struct ActionPayload {
     pub scope: Vec<String>,
     /// 参照版（03 §5.1: 操作が参照する資料・成果物などの版 ID）。指定なしは
     /// `None`。版が変われば別の操作として別の hash になる（#411）。
+    #[cfg_attr(feature = "ts-rs", ts(optional))]
     #[cfg_attr(feature = "serde", serde(skip_serializing_if = "Option::is_none"))]
     pub reference_version: Option<String>,
     /// integration 版（03 §5.1: 操作が使う外部連携の版 ID）。指定なしは
     /// `None`。連携側の設定が変われば別の hash になる（#411）。
+    #[cfg_attr(feature = "ts-rs", ts(optional))]
     #[cfg_attr(feature = "serde", serde(skip_serializing_if = "Option::is_none"))]
     pub integration_version: Option<String>,
     /// 件名（メールの操作だけが持つ）。指定なしは `None`。件名が変われば別の操作
     /// として別の hash になる（#1435）。台帳は [`ActionPayload::check_subject`] に
     /// 通らない件名のカードを作らず、改訂も断る。
+    #[cfg_attr(feature = "ts-rs", ts(optional))]
     #[cfg_attr(feature = "serde", serde(skip_serializing_if = "Option::is_none"))]
     pub subject: Option<String>,
 }
