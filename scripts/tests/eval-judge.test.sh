@@ -78,6 +78,8 @@ has pass "fake-model"
 if grep -qE 'pass-a|fail-a' "$WORK/pass/prompts"; then
   failures+=("prompt: 参照例のファイル名（正解）が判定役に渡っている")
 fi
+grep -qF -- '--tools  --strict-mcp-config --disable-slash-commands' "$WORK/pass/prompts" \
+  || failures+=("isolation: 判定役にツール・MCP・スキルを渡さない引数が無い")
 grep -q "観察できた状態" "$WORK/pass/prompts" || failures+=("prompt: environment/ が判定役に渡っていない")
 
 run fail ok 1 3 "$WORK/bad.log"
