@@ -8,6 +8,7 @@ use common::TestDb;
 use pelway_contract::server_status::SafeModeReason;
 use pelway_db::chat::{ChatDb, OpenError};
 use sqlx::migrate::Migrate;
+use sqlx::{Connection, PgConnection};
 use tokio::runtime::Runtime;
 
 /// このサーバーの知らない、新しい移行を適用済みにする。
@@ -59,26 +60,28 @@ fn newer_database_is_refused_without_writing() {
 #[test]
 fn database_that_becomes_newer_while_waiting_is_refused_as_newer() {
     with_db(|runtime, db| {
-        // プールの接続は、ランタイムの中でしか捨てられない。
         let _context = runtime.enter();
-        let mut migrating = runtime.block_on(db.owner.acquire()).expect("接続できる");
-        runtime
-            .block_on(migrating.lock())
-            .expect("移行の lock を取れる");
         std::thread::scope(|scope| {
+            // 途中で失敗したら、ここで接続が閉じて lock が外れ、待っているスレッドも終わる。
+            let mut migrating = runtime
+                .block_on(PgConnection::connect(&db.url()))
+                .expect("接続できる");
+            runtime
+                .block_on(migrating.lock())
+                .expect("移行の lock を取れる");
             let opening = scope.spawn(|| refusal(db));
             let waiting = "SELECT EXISTS (SELECT FROM pg_locks JOIN pg_database d ON d.oid = database \
                  WHERE locktype = 'advisory' AND NOT granted AND datname = current_database())";
             let deadline = Instant::now() + Duration::from_secs(5);
             while !runtime
-                .block_on(sqlx::query_scalar::<_, bool>(waiting).fetch_one(&mut *migrating))
+                .block_on(sqlx::query_scalar::<_, bool>(waiting).fetch_one(&mut migrating))
                 .expect("lock を調べられる")
             {
                 assert!(Instant::now() < deadline, "移行の lock を待つこと");
                 std::thread::sleep(Duration::from_millis(10));
             }
             runtime
-                .block_on(sqlx::raw_sql(RECORD_NEWER_VERSION).execute(&mut *migrating))
+                .block_on(sqlx::raw_sql(RECORD_NEWER_VERSION).execute(&mut migrating))
                 .expect("版を進められる");
             runtime
                 .block_on(migrating.unlock())
@@ -108,9 +111,7 @@ fn database_without_migrations_is_migrated() {
         // ロールはクラスタで共有するので、ほかの試験の移行と同時に走らせない（common の番号）。
         let guard = runtime.block_on(async {
             let url = std::env::var("PELWAY_DATABASE_URL").expect("設定済み");
-            let mut conn = <sqlx::PgConnection as sqlx::Connection>::connect(&url)
-                .await
-                .expect("接続できる");
+            let mut conn = PgConnection::connect(&url).await.expect("接続できる");
             sqlx::query("SELECT pg_advisory_lock(4210100)")
                 .execute(&mut conn)
                 .await
