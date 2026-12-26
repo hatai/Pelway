@@ -3,6 +3,7 @@ import { resolve } from "node:path";
 import { defineConfig } from "electron-vite";
 import { octane } from "octane/compiler/vite";
 import { writeThemesCss } from "@pelway/tokens/write-themes-css";
+import { devServerPort } from "./dev-server-port";
 
 writeThemesCss(resolve(import.meta.dirname, "src/renderer/generated/tokens.css"));
 
@@ -31,8 +32,8 @@ export default defineConfig({
   },
   renderer: {
     root: "src/renderer",
-    // サーバーの CORS は既定のポートの Origin だけを許す。別のポートへ移ると、画面は出るのにつながらない。
-    server: { strictPort: true },
+    // サーバーの CORS は割り当てたポートの Origin だけを許す。別のポートへ移ると、画面は出るのにつながらない。
+    server: { port: devServerPort(process.env), strictPort: true },
     plugins: [octane()],
     build: {
       rollupOptions: {

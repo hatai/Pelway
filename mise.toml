@@ -420,6 +420,11 @@ dir = "{{config_root}}/client"
 # electron-vite は Electron の本体が無いと取りに行かずに失敗するので、先に取ってくる（あれば何もしない）。
 run = ["node apps/desktop/node_modules/electron/install.js", "bun scripts/dev.ts"]
 
+[tasks."client:stop"]
+description = "この worktree の client:dev を、記録した PID で止める（ほかの worktree の開発版は止めない）"
+dir = "{{config_root}}/client"
+run = "bun scripts/dev-stop.ts"
+
 # TypeScript の未導入の厳格化オプションのエラー件数を、type-ratchet-baseline.json 以下に縛る。
 [tasks."client:type-ratchet"]
 description = "client/ の TypeScript 厳格化オプションの型エラーラチェット"
