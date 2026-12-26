@@ -113,6 +113,14 @@ reset
 gib 99; patrol "$T0" PELWAY_WATCH_DISK_LOW_GB=abc
 eq "3: a bad value falls back to the default" "$(disk_lines)" "DISK low since=$(at "$T0") avail_gb=99"
 eq "3: a bad value is reported" "$(grep -c '^WATCHER bad-config PELWAY_WATCH_DISK_LOW_GB=abc default=100GB$' "$ROOT/out.log")" "1"
+# 有限でない値も数値でない値と同じ扱い。逼迫の記録がある間に切り替わっても、回復の行を出さない
+for v in nan inf -inf; do
+  patrol $((T0 + 30)) PELWAY_WATCH_DISK_LOW_GB="$v"
+  eq "3: $v does not recover a low disk" "$(disk_lines)" ""
+  eq "3: $v is reported" "$(grep -c -- "^WATCHER bad-config PELWAY_WATCH_DISK_LOW_GB=$v default=100GB$" "$ROOT/out.log")" "1"
+done
+gib 150; patrol $((T0 + 60)) PELWAY_WATCH_DISK_LOW_GB=inf
+eq "3: inf does not block the recovery" "$(disk_lines)" "DISK recovered since=$(at "$T0") avail_gb=150"
 
 # 試験 4: しきい値の定数の横に、正本の場所のコメントがある（文言の存在の確認）。
 eq "4: the constant names its source of truth" \

@@ -7,6 +7,8 @@
 - Issue は「下回った」と書き、正本の runbook「9. 片付け」は「100GB 以下」と書いている。正本に合わせ、しきい値ちょうども逼迫に入れた。
 - 単位と切り上げは、正本が使う `df -h` の表示に合わせた。
 - 下回った時刻は、`thread-list-failed` と同じく見張りの `state.json` に置く。見張りを再起動しても残る。
+- `watch.log` の行は見張りの行と確かめられないので、指揮役は `state.json` の `disk_low` を照合してから依頼を出し入れする。
+- しきい値の環境変数は、通常の起動入口 `scripts/conductor-watch-ensure.sh` からも見張りに渡るようにした。
 - しきい値の前後で空き容量が揺れると、変わり目ごとに行が出る。Issue に幅を持たせる指定が無いので足していない。
 - skill `implement-issue` の `references/memo.md` は `docs/worklogs/issue-<N>.md` を新たに作らないとしている。Issue の受け入れ条件がこのファイルを求めるため、作った。
 

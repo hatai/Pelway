@@ -151,7 +151,7 @@ while true; do
   # （python 側で取得失敗と扱い、前回の処理済み ID を保つ）。
   gh api "/repos/hatai/Pelway/issues/events?per_page=100" > "$D/label-events.json" 2>/dev/null || rm -f "$D/label-events.json"
   python3 -I - "$D" "$P" "$IL" "$PL" "$C" "$trc" "$T3_BIN" <<'PY'
-import json, sys, time, os, re, secrets, stat, subprocess, tomllib
+import json, math, sys, time, os, re, secrets, stat, subprocess, tomllib
 from datetime import datetime, timedelta
 d = sys.argv[1]; sp = os.path.join(d, "state.json")
 # スレッド名の形式（skill command-team の「スレッド名」）。指揮役が作ったスレッドだけを見る。
@@ -253,15 +253,16 @@ def deadline_ts(s):  # ISO 8601 を epoch に読む。読めない値（無い�
         return datetime.fromisoformat(str(s).replace("Z", "+00:00")).timestamp()
     except Exception:
         return None
-def env_secs(name, default, unit="s"):  # 間隔やしきい値の環境変数。数値でなければ設定名を警告して既定値に倒す（見張りを止めない）
+def env_secs(name, default, unit="s"):  # 間隔やしきい値の環境変数。有限の数値でなければ設定名を警告して既定値に倒す（見張りを止めない）
     v = os.environ.get(name)
     if not v:
         return float(default)
     try:
-        return float(v)
-    except ValueError:
-        print(f"WATCHER bad-config {name}={v} default={int(default)}{unit}", flush=True)
-        return float(default)
+        n = float(v)
+        if math.isfinite(n): return n
+    except ValueError: pass
+    print(f"WATCHER bad-config {name}={v} default={int(default)}{unit}", flush=True)
+    return float(default)
 def safe_to(v):  # watch.log の 1 行に収めるため、宛先はスレッド ID の形に限る（conductor-rebuild の valid_id が受け付ける文字種と長さと同じ。先頭ハイフンの拒否は対象外）
     s = str(v or "")
     return s if re.fullmatch(r"[A-Za-z0-9:_.%-]{1,256}", s) else "invalid"
