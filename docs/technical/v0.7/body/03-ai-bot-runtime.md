@@ -109,7 +109,7 @@ BotがBotへ依頼する子タスクは親taskへ関連付ける。人の確認�
 | microVM / gVisor等 | 分離強化の候補（gVisor runsc、crun＋libkrun） | CPU・OS・syscall・起動費用・egress拒否の維持の検証 | MVP前に比較 |
 | ホストOS別sandbox | ホストツールに近い | 3OS別実装、ホスト侵害の検証範囲が大きい | 初版では採らない |
 
-sandboxは非root、capabilityなし、read-onlyルート、task用の書込領域のみ。CPU・メモリ・PID・時間の上限を設定する。ホストホーム、DB資格情報、container runtime socketを渡さない。起動controllerは許可済みイメージとvolumeだけを受け付ける。
+sandboxは非root、capabilityなし、read-onlyルート、task用の書込領域のみ。CPU・メモリ・PID・時間の上限を設定する。ホストホーム、DB資格情報、container runtime socketを渡さない。起動controllerは許可済みイメージだけを受け付け、書込領域のvolumeは要求の識別子から自分で作る（[受け付ける要求](#ch03-sandbox-controller)）。
 
 秘密はgatewayの資格情報brokerに置く。OS credential storeの参照とコンテナ内プロセスの関係は05の境界で設計し、Bot・LLM・成果物・ログへ値を出さない。短命でtask/scopeを限定したbroker用tokenと本サービスのrefresh tokenを区別する。
 
@@ -128,7 +128,7 @@ MCPはツール呼出し方式の一つで、外部agentの全ジョブ管理・
 | runner | 持たない | 出せる唯一の部品 |
 | 連携gateway、LLM gateway、egress gateway | 持たない | 出さない |
 | controller | 持つ唯一の部品 | 受ける |
-| task sandbox | 持たない | 出せない。controllerへ届く経路も与えない |
+| task sandbox | 持たない | 出せない。controllerはsandboxからの着信を受けない |
 
 - 人が行う配置作業とホストの定期処理（[ADR 0012](../../../adr/0012-production-topology-single-host.md)）は、アプリの部品ではないのでこの表の外に置く。アプリの部品がその権限を借りる経路は作らない。
 - 外部の提供元を使う場合も、APIの鍵はcontrollerだけが持つ。Rakazoでは、遠隔の提供元をAPIとworkerが直接呼ぶ。Pelwayは採らない。公開入口を持つserverや、モデルの出力を扱うrunnerに、全社の実行環境を操作できる鍵を置かないためである。
@@ -136,8 +136,8 @@ MCPはツール呼出し方式の一つで、外部agentの全ジョブ管理・
 
 **受け付ける要求**: controllerは基盤のAPIを中継せず、[提供元の操作](#ch03-sandbox-provider)に対応する型付きの要求だけを受ける。
 
-- 制御APIは `app` 側のアドレスだけで待ち受け、公開入口とsandbox側のnetworkでは待ち受けない。呼び出し元がrunnerであることを認証する。同じnetworkにいることを認証の代わりにしない。認証の方式は[U05](08-decisions-open.md#u05)のservice identityに含む。
-- 起動の要求が選べるのは、許可済みイメージの識別子、資源の上限の区分、期限だけである。mount、network、利用者ID、capability、特権、runtimeの引数、ホストのパスは要求に含められない。含む要求は、無視せずに拒否する。
+- 制御APIは `app` 側のアドレスだけで待ち受け、公開入口とsandbox側のnetworkでは待ち受けない。controllerがsandbox側のnetworkに接続するのは、提供元の操作に要る場合だけとする。接続するときは、制御APIに限らず、sandbox側からの着信をすべて拒否する。拒否できていることを確かめられなければ接続しない。呼び出し元がrunnerであることを認証する。同じnetworkにいることを認証の代わりにしない。認証の方式は[U05](08-decisions-open.md#u05)のservice identityに含む。
+- 起動の要求が選べるのは、許可済みイメージの識別子、資源の上限の区分、期限だけである。mount、volume、network、利用者ID、capability、特権、runtimeの引数、ホストのパスは要求に含められない。含む要求は、無視せずに拒否する。
 - 起動の要求には `workspace_id`、BotのID、taskのID、runのID、fencing tokenを必ず付ける。controllerはこれをsandboxに記録し、後の要求のたびに照合する。会社、Bot、taskのどれかが違う要求と、記録より古いfencing tokenの要求は拒否し、新しいtokenの正しい要求を受けたら記録を進める。sandboxの参照を知っているだけでは操作できない。
 - controllerが作るnetworkは、[sandboxごとの内部network](#ch03-sandbox-isolation)だけとする。そのnetworkへgatewayを接続するのもcontrollerが行う。外へ出るnetworkは人が用意し、controllerは作成も変更もしない。
 - 監査には、要求の種類、上の識別子、イメージのdigest、結果を残す。実行したコマンドの本文、出力、ファイルの中身はcontrollerのログに書かない。
@@ -163,11 +163,11 @@ MCPはツール呼出し方式の一つで、外部agentの全ジョブ管理・
 |---|---|
 | 自分の `sandbox-internal` にいるgateway | 許可する。唯一の出口で、最終の宛先は[送信先の規則](#ch03-outbound-destination)で検査する |
 | ほかのsandbox（同じ会社、同じBotのものを含む） | 拒否する。名前解決もできない |
-| controller、server、runner、DB、推論port | 拒否する |
+| controller、server、runner、DB、推論port | 拒否する。controllerが同じnetworkに接続している場合も、着信を受けない |
 | ホスト、runtimeのAPI、クラウドメタデータ | 拒否する |
 | 外部network（直接IP、IPv6、DNSを含む） | 拒否する。ホスト側の方式は[技術文書 §4](../../../technical.md)が正本 |
 
-- 複数のsandboxのnetworkに接続するのは、gatewayとcontrollerだけとする。どちらもnetworkの間でパケットを転送しない。
+- 複数のsandboxのnetworkに接続してよいのは、gatewayと、[上の条件](#ch03-sandbox-controller)を満たすcontrollerだけとする。どちらもnetworkの間でパケットを転送しない。
 - gatewayは、要求が届いたnetworkに対応する会社、Bot、taskと、要求に付いたtask用tokenの範囲が一致することを確かめる。一致しない要求は拒否する。
 - networkを作れない、gatewayを接続できない、または上の表のとおりに作れたことを確かめられないときは、sandboxを起動しない。アドレスが足りないときも、既存のnetworkを共用しない。
 - networkはsandboxと一緒に消す。

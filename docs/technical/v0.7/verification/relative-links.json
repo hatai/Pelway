@@ -137,6 +137,10 @@
   },
   {
     "from": "body/03-ai-bot-runtime.md",
+    "to": "#ch03-sandbox-controller"
+  },
+  {
+    "from": "body/03-ai-bot-runtime.md",
     "to": "#ch03-sandbox-provider"
   },
   {
@@ -186,6 +190,10 @@
   {
     "from": "body/03-ai-bot-runtime.md",
     "to": "../../../technical.md"
+  },
+  {
+    "from": "body/03-ai-bot-runtime.md",
+    "to": "#ch03-sandbox-controller"
   },
   {
     "from": "body/03-ai-bot-runtime.md",
