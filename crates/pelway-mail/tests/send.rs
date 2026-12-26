@@ -327,14 +327,44 @@ async fn lost_or_late_response_is_unknown_and_not_retried() {
 
 #[tokio::test]
 async fn refused_connection_is_not_sent() {
-    let addr = {
-        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-        listener.local_addr().unwrap()
-    };
-    let got = client(addr, Duration::from_secs(5))
+    let refused = Refused::start();
+    let got = client(refused.addr, Duration::from_secs(5))
         .send(&mail(), OPERATION_ID)
         .await;
     assert_eq!(got, SendOutcome::NotSent(NotSentReason::ConnectFailed));
+}
+
+/// 接続を拒む宛先。`bind` だけして待ち受けないソケットを持ち続ける。閉じた
+/// `127.0.0.1:0` のポートは並行する試験のサーバーが待ち受けることがある。
+struct Refused {
+    addr: SocketAddr,
+    _socket: TcpSocket,
+}
+
+impl Refused {
+    fn start() -> Self {
+        let socket = TcpSocket::new_v4().unwrap();
+        // `SO_REUSEADDR` を持つ待ち受け（std の `TcpListener::bind` など）とポートを共有しない。
+        socket.set_reuseaddr(false).unwrap();
+        socket.bind("127.0.0.1:0".parse().unwrap()).unwrap();
+        let addr = socket.local_addr().unwrap();
+        Self {
+            addr,
+            _socket: socket,
+        }
+    }
+}
+
+#[tokio::test]
+async fn refused_address_stays_reserved() {
+    let refused = Refused::start();
+    // std の `TcpListener` は `SO_REUSEADDR` を立てて待ち受ける。
+    assert!(matches!(
+        std::net::TcpListener::bind(refused.addr)
+            .unwrap_err()
+            .kind(),
+        std::io::ErrorKind::AddrInUse
+    ));
 }
 
 #[tokio::test]
@@ -467,12 +497,9 @@ async fn debug_and_logs_do_not_contain_secrets_or_mail() {
     }
     let mut logs = take_logs();
     // 接続の失敗は、期限切れとそれ以外を見分けられる。
-    let refused = {
-        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-        listener.local_addr().unwrap()
-    };
+    let refused = Refused::start();
     let full = FullBacklog::start().await;
-    for (addr, timed_out) in [(refused, false), (full.addr, true)] {
+    for (addr, timed_out) in [(refused.addr, false), (full.addr, true)] {
         let got = client(addr, Duration::from_secs(1))
             .send(&mail(), OPERATION_ID)
             .await;
