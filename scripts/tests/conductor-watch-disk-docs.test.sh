@@ -15,7 +15,7 @@ line="$(awk '
   in_sec && index($0, "- `DISK low since=<時刻> avail_gb=<整数>`") == 1 { print }
 ' "$RUNBOOK")"
 [[ -n "$line" ]] || failures+=("定期巡回の節に DISK low の箇条書きが無い")
-for p in '`DISK recovered since=<最初に下回った時刻> avail_gb=<整数>`' '「9. 片付け」のディスクの逼迫の手順に入り' '`disk_low`'; do
+for p in '`DISK recovered since=<最初に下回った時刻> avail_gb=<整数>`' '「9. 片付け」のディスクの逼迫の手順に入り' '毎回の巡回で見張りの状態ディレクトリ' '`disk_low`'; do
   [[ "$line" == *"$p"* ]] || failures+=("DISK low の箇条書きに無い: $p")
 done
 
