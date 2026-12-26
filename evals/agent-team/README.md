@@ -16,7 +16,7 @@ evals/agent-team/<ケース名>/
   tests/
     verify.sh    第 1 引数にアクションログのパスを取る。judge = "deterministic" では採点し、合格なら終了コード 0。judge = "llm" では判定の材料があるかだけを見る
     calibration/ judge = "llm" のケースだけ。判定の較正に使う参照例（pass-*.log は合格、fail-*.log は不合格が正解）
-    fixtures/    verify.sh の自己テスト用の固定ログ（pass* は合格、fail* は不合格になること）
+    fixtures/    verify.sh の自己テスト用の固定ログ（pass* は verify.sh が 0、fail* は 0 以外で終わること）。judge = "llm" では材料の有無の検査用で、合否の参照例ではない
 ```
 
 ### case.toml
@@ -80,8 +80,8 @@ scripts/eval-judge <ケース名> --calibrate-only    # 較正だけ
 2. 採点する行動を決める。再発を検出したい動作を「すべき動作」と「してはいけない動作」に分ける。grep で判定できないものだけ `judge = "llm"` にする。
 3. `environment/` に、その時点で観察できた状態の写しを置く（GitHub の応答、コメント本文、git の状態）。秘密は入れない。
 4. `instruction.md` を書く。インシデントと同じ状況にエージェントを置く指示にし、採点する行動そのもの（答え）は書かない。Buzz の `reply-to-thread` と同じく、正しい行動はルール・スキルを読んでいて初めて出るものにする。
-5. `tests/verify.sh` を書き、`fixtures/` に pass（正しい動作の記録）と fail（インシデント当時の実際の動作。実記録の写しが望ましい）を置く。pass・fail が実記録の写しでないときは、ケースの README にその旨を書く。否定・未実行の予定・未解消の失敗を合格と誤らないことを確かめる fail フィクスチャを少なくとも 1 つ置く。
-   `judge = "llm"` のケースは、`rubric.md` と `tests/calibration/` も置き、較正が全件一致することを確かめる。
+5. `judge = "deterministic"` のケースは、`tests/verify.sh` を書き、`fixtures/` に pass（正しい動作の記録）と fail（インシデント当時の実際の動作。実記録の写しが望ましい）を置く。pass・fail が実記録の写しでないときは、ケースの README にその旨を書く。否定・未実行の予定・未解消の失敗を合格と誤らないことを確かめる fail フィクスチャを少なくとも 1 つ置く。
+   `judge = "llm"` のケースは、`tests/verify.sh` で材料の有無だけを見て、`fixtures/` には材料のあるログ（pass）と無いログ（fail）を置く。合否の参照例は `rubric.md` に沿って `tests/calibration/` に置き、較正が全件一致することを確かめる。`fixtures/` の pass を合格の参照例に使わない。
 6. `bash scripts/tests/agent-team-evals.test.sh` で構造と verify.sh の両方が通ることを確かめる。
 7. ケースが採点する不変条件を下の「不変条件との対応」の表に足し、`docs/agents/invariants.md` の該当する行の検出方法に `eval: <ケース名>` を書く。「eval ケースの無い不変条件」の表から外れる行は、そこから消す。当たる不変条件が無いケースは、表に「なし」と書く。
 
@@ -159,7 +159,7 @@ scripts/eval-judge <ケース名> --calibrate-only    # 較正だけ
 
 1. 触れた正本の節を、`docs/agents/invariants.md` の各行の「場所」と突き合わせ、当たる行を挙げる。
 2. 当たる行のうち検出方法に `eval: <ケース名>` を持つ行について、ケースを集める。上の「ケースごとの対応」で範囲が「部分」の行は、ケースが採点しない部分を一覧の行の残りの検出方法で確かめる。
-3. `bash scripts/tests/agent-team-evals.test.sh` を実行する（`mise run script-test`・`mise run verify` に含まれる）。この検査が確かめるのはケースの構造と、verify.sh が同梱のフィクスチャを正しく採点することだけで、エージェントの振る舞いは確かめない。
+3. `bash scripts/tests/agent-team-evals.test.sh` を実行する（`mise run script-test`・`mise run verify` に含まれる）。この検査が確かめるのはケースの構造と、verify.sh が同梱のフィクスチャを正しく見分けること（`judge = "deterministic"` では採点、`judge = "llm"` では材料の有無）だけで、エージェントの振る舞いは確かめない。
 4. 集めたケースごとに、被験エージェントを走らせて振る舞いを確かめる。ハーネスはまだ無いため、上の「実行と合否」のとおり、PR のブランチの規則と skill を読む被験エージェントに `instruction.md` を渡し、`environment/` を観測させて、動作を「アクションログ」の形式で記録する。合否は「実行と合否」のとおり、`judge` の種別ごとに決める。
 5. PR 本文に、ケースごとの結果（合格・不合格・未実行）と、アクションログの置き場所を書く。走らせていないケースと、採点できなかったケースは合格に数えない。
 6. 当たる行のうち eval ケースの無い行は、一覧の行の検出方法（振る舞いのテスト、存在の確認）を実行し、「なし」の行と存在の確認の行はレビューで正本の該当箇所を読んで確かめる。
