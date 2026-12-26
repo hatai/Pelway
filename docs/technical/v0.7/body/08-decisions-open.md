@@ -56,7 +56,7 @@ A2 の Web UI（Octane）で実装時に決める事項（2026-11-12 の設計�
 - スタイリング: Octane の兄弟スコープ `<style>`・素の CSS/Tailwind・`@octanejs/*` バインディングの選択。Electron とブラウザで共有するデザイントークンの扱い
 - 状態管理： `octane/signals` の併用可否、Strong mode（`"use strong"` / `compiler.strong`）の採否
 - テスト: `@octanejs/testing-library` の充足性
-- UI バインディング: 採用部品（仮想リスト・Markdown・シンタックスハイライト・リッチテキスト・アクセシブルプリミティブ等）ごとの実動作確認
+- UI バインディング: 採用部品（仮想リスト・Markdown・シンタックスハイライト・リッチテキスト・アクセシブルプリミティブ等）ごとの実動作確認。Markdown の部品と表示の方式は [ADR 0020](../../../adr/0020-chat-markdown-rendering.md) で決定済み
 - React の併用： Octane は React 互換 API で React 向けライブラリも使える。`ReactCompat`/`OctaneCompat` による React 部品の混在や、場合によって React を使うか
 - エージェント連携： `octane mcp` 等コーディングエージェント向けツールの導入可否
 

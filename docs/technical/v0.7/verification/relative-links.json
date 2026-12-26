@@ -297,6 +297,10 @@
   },
   {
     "from": "body/08-decisions-open.md",
+    "to": "../../../adr/0020-chat-markdown-rendering.md"
+  },
+  {
+    "from": "body/08-decisions-open.md",
     "to": "../sources/v0.6/fixed/pelway-milestones/long-term-milestones.md"
   },
   {
