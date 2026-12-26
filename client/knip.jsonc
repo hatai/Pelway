@@ -19,7 +19,7 @@
       // mise のタスクや人が直接起動するもの、bun test が先に読むもの、試験が子プロセスで動かすもの。
       // knip が package.json や道具の設定から自分で見つける入口は、ここに書かないと使わない export を見逃す。
       "entry": [
-        "scripts/{canary-bun,dev,dev-drive,dev-stop,i18n-check,perf,type-ratchet,ui-text-check}.ts",
+        "scripts/{canary-bun,dev,dev-drive,dev-stop,i18n-check,perf,type-ratchet,ui-foundation-check,ui-text-check}.ts",
         "**/*.test.ts",
         "test/{happy-dom,hermetic,hermetic.probe,octane-plugin}.ts",
       ],

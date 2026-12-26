@@ -65,6 +65,7 @@ bun fmt            # 整形する（検査だけなら bun fmt --check）
 node scripts/canary-bun.ts lint   # canary の bun lint（client:verify と同じ入口）
 bun scripts/i18n-check.ts    # 文言カタログのキーの検査
 bun scripts/ui-text-check.ts # JSX と利用者に見える属性のべた書き文言の検査
+bun scripts/ui-foundation-check.ts # 素の部品・色や寸法のべた書き・使っていない CSS クラスの検査
 node node_modules/knip/bin/knip.js   # 使っていないコードと依存の検査
 bun check          # 型検査
 bun test           # 試験
@@ -164,6 +165,15 @@ PELWAY_CORS_ALLOWED_ORIGINS="pelway://app,http://localhost:5173,http://localhost
 カタログのキーは `bun scripts/i18n-check.ts` が検査する。見つける誤りは `scripts/i18n-check.test.ts` に並べてある。未使用の判定では、`apps/desktop/src/renderer`・`packages/ui`・`packages/user-errors`（試験を除く）の `message`・`text` に渡したキーを数える。引数で受け取ったキーや、別のファイルで決めたキーまではたどれない。使っているのに未使用と出たときは、キーを文字列で書いた宣言に、`MessageKey[]` や `{ key: MessageKey; id: string }[]` のように型を直接書く（別名の型の中の `MessageKey` は読まない）。Slint 版の `USED_KEYS` にあるキーは、`client/` の画面でまだ使っていなくても使用中と数える。
 
 `mise run client:verify`（したがって `mise run verify`）は、この検査に続けて `bun scripts/ui-text-check.ts` を `bun check` と試験の前に実行し、`apps/desktop/src/renderer` と `packages/ui` での JSX の文言のべた書きと、文字列で書いた `aria-label`・`alt`・`placeholder`・`title` を検査する。
+
+## UI の基盤の検査
+
+`mise run client:verify`（したがって `mise run verify`）は `bun scripts/ui-foundation-check.ts` を回し、`apps/desktop/src/renderer` と `packages/ui` の画面のコード（試験を除く）が、`packages/ui` の部品とデザイントークンを通しているかを確かめる。数える違反の種類は `scripts/ui-foundation-check.ts` の `LABELS`、例は `scripts/ui-foundation-check.test.ts` にある。1 件でもあれば失敗する。
+
+- 素の部品を指摘されたら、`@pelway/ui` の部品を使う。無ければ `packages/ui` に足す。
+- 値を指摘されたら、トークンの CSS 変数に替える。配置だけの宣言で、値に意味が無いものは、`STRUCTURAL` に性質を足す。
+- 使っていない CSS クラスは消す。使っているとみなすのは、`class` に渡した式から同じファイルの中でたどれる名前なので、クラス名は使うファイルの中に書く。`` `pw-tone-${tone}` `` のように組み立てた名前は、式の所を何にでも当てて使っているとみなすので、その形のクラスの消し忘れは見つからない。
+- UI ライブラリの import は、この検査ではなく `bunfig.toml` の依存の向きの lint が止める。
 
 ## 利用者に見せるエラー
 
