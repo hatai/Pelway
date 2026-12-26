@@ -32,7 +32,7 @@ Codex に頼むときは、次の 3 つを足す。
 
 - `delegate_task` に `runtimeMode: "auto"` を渡す。省くと親の `full-access` を引き継ぎ、管理設定（`/etc/codex/requirements.toml`）に `deny_read` のある PC では、Codex がフルアクセスを拒否して起動に失敗する。
 - 頼む前に、自分で `git fetch origin main <PR のブランチ>` を済ませる。Codex の sandbox の中では通信が切れていて、レビュー担当は自分で fetch できない。main の版と head の版は、手元の commit から読む（skill `review-pr` の「`gh` が通信できないとき」）。
-- 指示に `決定のコメント: <URL>` の行を足す。Issue のコメントにある決定のうち、skill `review-pr` の `references/basis.md` のコマンドで、作成者と未編集を自分で確かめたものを書く。無ければ「なし」と書く。Codex が使う MCP ツールの応答では、未編集かを確かめられない。
+- 指示に `決定のコメント:` の行を足し、Issue のコメントにある決定の URL と本文を書く。skill `review-pr` の `references/basis.md` のコマンドで作成者と未編集を自分で確かめ、その同じ出力の `html_url` と `body` をそのまま写す。無ければ「なし」と書く。Codex が使う MCP ツールの応答では、未編集かを確かめられない。
 
 `AGENTS.md`・`CLAUDE.md`・`.agents/skills/`・`.claude/`・`.codex/`・`.devin/`・`.cursor/`・`.mcp.json` のように、エージェントが起動したときに読み込む設定や手順を変える PR では、main から作った worktree でレビュー担当を立てる。PR の版の指示がレビュー担当に読み込まれるのを避けるためである。main から立てられない環境では、そのまま頼み、PR 本文に書いて続ける。
 
