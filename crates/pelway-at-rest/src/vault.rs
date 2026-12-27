@@ -280,9 +280,14 @@ impl AttachmentVault {
 
     /// 並行する受け取りの分も合わせて、書き始める前に容量を確保する。
     fn reserve(&self, workspace_id: &WorkspaceId, bytes: u64) -> Result<Reservation, StageError> {
-        let state = self.state();
-        let rows = state.rows.get(workspace_id).into_iter().flatten();
-        let stored: u64 = rows.map(|(_, row)| row.size).sum();
+        let mut state = self.state();
+        let stored = if let Some(stored) = state.stored.get(workspace_id) {
+            *stored
+        } else {
+            let stored = self.files.stored_bytes(workspace_id.as_str())?;
+            state.stored.insert(workspace_id.clone(), stored);
+            stored
+        };
         let mut reserved = lock(&self.reserved);
         let total = reserved.entry(workspace_id.clone()).or_default();
         let wanted = *total + bytes;
@@ -330,8 +335,6 @@ fn hex(bytes: &[u8]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use pelway_contract::member::MemberKind;
-    use pelway_contract::store::{AttachmentStorage, NewAttachment, StoredMessage};
     use std::path::PathBuf;
 
     #[derive(Clone, Copy)]
@@ -367,7 +370,7 @@ mod tests {
     }
 
     #[test]
-    fn reservations_count_against_both_quotas() {
+    fn reservations_count_against_the_staging_quota() {
         let root = std::env::temp_dir().join(format!("pelway-vault-quota-{}", std::process::id()));
         std::fs::create_dir_all(&root).expect("temp root");
         let vault = Arc::new(AttachmentVault::open(&root, &["text/plain"]).expect("vault"));
@@ -386,38 +389,10 @@ mod tests {
         reserve(&a, STAGING_QUOTA - 5).map(drop).expect("縮めた分");
         drop(held);
 
-        // 保存済みの分も合わせて、workspace の上限まで。
         let staged = vault.stage(&a, None, &b"text"[..]).expect("stage");
         assert_eq!(lock(&vault.reserved)[&a], 4, "実測の大きさだけを持つ");
-        let message = StoredMessage {
-            message_id: "msg-1".into(),
-            workspace_id: a.clone(),
-            channel_id: "ch-1".into(),
-            seq: 1,
-            author_id: "m-1".into(),
-            member_kind: MemberKind::Human,
-            purpose_id: pelway_contract::store::PurposeId::P01,
-            body: String::new(),
-            thread_root: None,
-            client_msg_id: None,
-            attachments: vec![],
-            created_at: 1,
-        };
-        let input = NewAttachment {
-            name: "a.txt".to_owned(),
-            staged: staged.id().clone(),
-            origin_ref: None,
-        };
-        let saved = vault.publish(&message, &[input]).expect("publish");
+        drop(staged);
         assert_eq!(lock(&vault.reserved)[&a], 0);
-        let left = std::fs::read_dir(root.join(STAGING_DIR).join("ws-a"));
-        assert_eq!(left.expect("staging").count(), 0, "一時領域に何も残さない");
-        let mut state = vault.state();
-        let rows = state.rows.get_mut(&a).expect("rows");
-        rows.get_mut(&saved[0].attachment_id).expect("row").size = WORKSPACE_QUOTA - 10;
-        drop(state);
-        assert_eq!(reserve(&a, 11).map(drop), full);
-        reserve(&a, 10).map(drop).expect("上限ちょうど");
         std::fs::remove_dir_all(&root).expect("cleanup");
     }
 

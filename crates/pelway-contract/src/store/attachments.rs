@@ -5,7 +5,7 @@
 
 use std::sync::Arc;
 
-use super::{DataStore, StorageLocation, StoreError, StoredMessage};
+use super::{DataStore, SavedChat, StorageLocation, StoreError, StoredMessage};
 use crate::ids::{AttachmentId, WorkspaceId};
 
 /// 利用者向けの添付の参照。
@@ -60,8 +60,12 @@ pub trait AttachmentStorage: std::fmt::Debug + Send + Sync {
     ) -> Result<Vec<AttachmentRef>, StoreError>;
 
     /// [`publish`](Self::publish) の後に `message` を確定できなかったとき、その添付を読めなくする。
-    /// 確定したか分からない失敗もあるので、中身は消さない。
+    /// 確定したか分からない失敗もあるので、中身は消さず、[`settle`](Self::settle) まで保留する。
     fn retract(&self, message: &StoredMessage);
+
+    /// 保存先から読み直した `workspace_id` の全発言 `saved` と照らし、保留した添付のうち、発言が
+    /// 確定していたものを読めるように戻す。
+    fn settle(&self, workspace_id: &WorkspaceId, saved: &[StoredMessage]);
 }
 
 impl DataStore {
@@ -103,6 +107,12 @@ impl DataStore {
             && !message.attachments.is_empty()
         {
             storage.retract(message);
+        }
+    }
+
+    pub(super) fn settle_attachments(&self, chat: &SavedChat) {
+        if let Some(storage) = &self.attachments {
+            storage.settle(&chat.workspace.workspace_id, &chat.messages);
         }
     }
 }

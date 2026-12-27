@@ -7,7 +7,7 @@
 //! 内部の行（[`AttachmentRow`]）はメモリに持つ。応答やログに出ないよう、`Serialize` も
 //! `Debug` も実装しない。
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use pelway_contract::ids::{AttachmentId, MessageId, WorkspaceId};
 use pelway_contract::member::MemberKind;
@@ -73,6 +73,10 @@ pub(crate) struct Staged {
 pub(crate) struct State {
     pub(crate) staged: HashMap<StagedAttachmentId, Staged>,
     pub(crate) rows: HashMap<WorkspaceId, HashMap<AttachmentId, AttachmentRow>>,
+    /// 発言が確定したか分からない行。読み直した発言と照らすまで、読めないままにする。
+    unsettled: Vec<AttachmentRow>,
+    /// 不変 key にある中身の合計。最初に使うときにファイルから数える。
+    pub(crate) stored: HashMap<WorkspaceId, u64>,
 }
 
 impl State {
@@ -180,10 +184,13 @@ impl AttachmentStorage for AttachmentVault {
                     && err != AttachmentError::NotFound
                 {
                     tracing::warn!(error = %err, "参照の無い添付が残った");
+                    *state.stored.entry(workspace_id.clone()).or_default() += row.size;
                 }
             }
             return Err(StoreError::Unavailable);
         }
+        *state.stored.entry(workspace_id.clone()).or_default() +=
+            rows.iter().map(|row| row.size).sum::<u64>();
         let refs = rows.iter().map(AttachmentRow::to_ref).collect();
         let saved = state.rows.entry(workspace_id.clone()).or_default();
         saved.extend(rows.into_iter().map(|row| (row.attachment_id.clone(), row)));
@@ -199,9 +206,26 @@ impl AttachmentStorage for AttachmentVault {
 
     fn retract(&self, message: &StoredMessage) {
         let mut state = self.state();
-        if let Some(rows) = state.rows.get_mut(&message.workspace_id) {
-            rows.retain(|_, row| row.message_id != message.message_id);
+        for attachment in &message.attachments {
+            let rows = state.rows.get_mut(&message.workspace_id);
+            let row = rows.and_then(|rows| rows.remove(&attachment.attachment_id));
+            state.unsettled.extend(row);
         }
+    }
+
+    fn settle(&self, workspace_id: &WorkspaceId, saved: &[StoredMessage]) {
+        let mut state = self.state();
+        let (here, other) = std::mem::take(&mut state.unsettled)
+            .into_iter()
+            .partition::<Vec<_>, _>(|row| &row.workspace_id == workspace_id);
+        state.unsettled = other;
+        let refs = saved.iter().flat_map(|message| &message.attachments);
+        let refs: HashSet<_> = refs.map(|saved| &saved.attachment_id).collect();
+        let rows = state.rows.entry(workspace_id.clone()).or_default();
+        let committed = here
+            .into_iter()
+            .filter(|row| refs.contains(&row.attachment_id));
+        rows.extend(committed.map(|row| (row.attachment_id.clone(), row)));
     }
 }
 

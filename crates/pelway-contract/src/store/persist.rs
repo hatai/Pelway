@@ -113,6 +113,7 @@ impl DataStore {
             .collect::<Result<Vec<_>, _>>()
             .map_err(|err| unavailable(&err))?;
         for chat in saved.into_iter().flatten() {
+            self.settle_attachments(&chat);
             self.replace_chat(chat);
         }
         self.reload_before_write = false;

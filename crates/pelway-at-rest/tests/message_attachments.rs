@@ -5,7 +5,7 @@ use std::sync::{Arc, Mutex};
 
 use pelway_at_rest::attachments::AttachmentStore;
 use pelway_at_rest::publish::OriginKind;
-use pelway_at_rest::vault::{AttachmentVault, Encryption, StagedUpload};
+use pelway_at_rest::vault::{AttachmentVault, Encryption, StageError, StagedUpload};
 use pelway_contract::ids::{AttachmentId, ClientMsgId, WorkspaceId};
 use pelway_contract::member::MemberKind;
 use pelway_contract::store::{
@@ -255,29 +255,13 @@ fn resend_is_idempotent_and_conflicts_on_different_attachments() {
     assert_eq!(f.files().len(), 2, "二重に保存されている: {:?}", f.files());
 }
 
-/// 暗号化の印が付いた、中身が空の項目を 1 つ持つ ZIP。
-fn encrypted_zip() -> Vec<u8> {
-    let entry = [b"\x01\0".as_slice(), &[0; 18], b"\x01\0"].concat();
-    let local = [b"PK\x03\x04\x14\0", &entry[..], b"\0\0a"].concat();
-    let central = [b"PK\x01\x02\x14\0\x14\0", &entry[..], &[0; 16], b"a"].concat();
-    let (size, offset) = (central.len() as u8, local.len() as u8);
-    let end = [size, 0, 0, 0, offset, 0, 0, 0, 0, 0];
-    [
-        &local,
-        &central,
-        b"PK\x05\x06\0\0\0\0\x01\0\x01\0".as_slice(),
-        &end,
-    ]
-    .concat()
-}
-
 #[test]
 fn origin_is_decided_by_the_server() {
     let mut f = fixture("origin");
-    let zip = &encrypted_zip();
-    let staged = f.stage(zip);
+    let pdf = b"%PDF-1.7\nxref\n0 1\ntrailer<</Encrypt<<>>>>\nstartxref\n9\n%%EOF";
+    let staged = f.stage(pdf);
     let human = f
-        .post(message(None, vec![attachment("a.zip", &staged)]))
+        .post(message(None, vec![attachment("a.pdf", &staged)]))
         .expect("post");
     let id = human.attachments[0].attachment_id.clone();
     let row = f.vault.row(&WS.into(), &id).expect("row");
@@ -286,8 +270,8 @@ fn origin_is_decided_by_the_server() {
     assert_eq!(row.message_id, human.message_id);
 
     let mut post_as = |kind, origin: Option<&AttachmentId>| {
-        let staged = f.stage(zip);
-        let mut input = message(None, vec![attachment("a.zip", &staged)]);
+        let staged = f.stage(pdf);
+        let mut input = message(None, vec![attachment("a.pdf", &staged)]);
         input.member_kind = kind;
         input.attachments[0].origin_ref = origin.cloned();
         let posted = f.post(input)?;
@@ -330,21 +314,42 @@ fn failed_move_leaves_no_message_and_no_file() {
         .expect("送り直せる");
 }
 
-/// 確定を求められた発言を覚え、`fail` の間は確定に失敗する保存先。
+/// 保存先の、次の確定の壊れ方。
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+enum Fault {
+    #[default]
+    None,
+    /// 確定せずに失敗する。
+    Lost,
+    /// 確定したが、失敗に見える。
+    Unknown,
+}
+
+/// 確定を求められた内容と、確定した内容を覚える保存先。
+#[derive(Debug, Default)]
+struct LogState {
+    tried: Vec<SavedChat>,
+    saved: Option<SavedChat>,
+    fault: Fault,
+}
+
 #[derive(Debug, Clone, Default)]
-struct Log(Arc<Mutex<(Vec<StoredMessage>, bool)>>);
+struct Log(Arc<Mutex<LogState>>);
 
 impl ChatPersistence for Log {
     fn load(&self, _: &WorkspaceId) -> Result<Option<SavedChat>, PersistError> {
-        Ok(None)
+        Ok(self.0.lock().unwrap().saved.clone())
     }
     fn save(&self, chat: &SavedChat) -> Result<(), PersistError> {
         let mut log = self.0.lock().unwrap();
-        log.0.extend(chat.messages.clone());
-        if log.1 {
-            return Err(PersistError("fault".to_owned()));
+        log.tried.push(chat.clone());
+        if log.fault != Fault::Lost {
+            log.saved.get_or_insert(chat.clone()).messages = chat.messages.clone();
         }
-        Ok(())
+        match log.fault {
+            Fault::None => Ok(()),
+            _ => Err(PersistError("fault".to_owned())),
+        }
     }
 }
 
@@ -355,24 +360,76 @@ fn failed_commit_leaves_no_reference() {
     f.store
         .attach_persistence(Box::new(log.clone()))
         .expect("attach");
-    log.0.lock().unwrap().1 = true;
+    log.0.lock().unwrap().fault = Fault::Lost;
     let staged = f.stage(TEXT);
     let input = message(Some("cm-1"), vec![attachment("a.txt", &staged)]);
     assert_eq!(f.post(input), Err(StoreError::Unavailable));
 
     // 確定を求めた時点で、ファイルはもう不変 key にある。
-    let tried = log.0.lock().unwrap().0[0].attachments[0].clone();
+    let tried = log.0.lock().unwrap().tried.last().unwrap().messages[0].attachments[0].clone();
     assert!(f.files()[0].ends_with(&format!("attachments/{}", tried.attachment_id)));
     assert!(f.listed().is_empty());
     f.vault
         .read(&WS.into(), &tried.attachment_id)
         .expect_err("確定していない添付は読めない");
 
-    log.0.lock().unwrap().1 = false;
+    log.0.lock().unwrap().fault = Fault::None;
     let staged = f.stage(TEXT);
     let input = message(Some("cm-1"), vec![attachment("a.txt", &staged)]);
     f.post(input).expect("送り直せる");
     assert_eq!(f.listed().len(), 1);
+}
+
+#[test]
+fn resend_after_an_unknown_commit_returns_the_saved_attachment() {
+    let mut f = fixture("unknown");
+    let log = Log::default();
+    f.store
+        .attach_persistence(Box::new(log.clone()))
+        .expect("attach");
+    log.0.lock().unwrap().fault = Fault::Unknown;
+    let staged = f.stage(TEXT);
+    let input = message(Some("cm-1"), vec![attachment("a.txt", &staged)]);
+    assert_eq!(f.post(input), Err(StoreError::Unavailable));
+
+    log.0.lock().unwrap().fault = Fault::None;
+    let staged = f.stage(TEXT);
+    let input = message(Some("cm-1"), vec![attachment("a.txt", &staged)]);
+    let saved = f.post(input).expect("確定済みの発言を返す");
+    assert_eq!(f.listed(), vec![saved.attachments.clone()]);
+    let id = &saved.attachments[0].attachment_id;
+    assert_eq!(f.vault.read(&WS.into(), id).expect("read"), TEXT);
+}
+
+#[test]
+fn files_left_on_the_volume_count_against_the_workspace_quota() {
+    let mut f = fixture("quota");
+    let volume = f.root.join("volume");
+    let files = volume.join("workspaces/ws-a/attachments");
+    std::fs::create_dir_all(&files).expect("create_dir_all");
+    // 前のプロセスが残した大きなファイル（中身を書かず、大きさだけを持たせる）。
+    let old = std::fs::File::create(files.join("old")).expect("create");
+    old.set_len(10 * 1024 * 1024 * 1024 - 14).expect("set_len");
+    let log = Log::default();
+    f.store
+        .attach_persistence(Box::new(log.clone()))
+        .expect("attach");
+    log.0.lock().unwrap().fault = Fault::Lost;
+    let staged = f.stage(b"text");
+    let input = message(None, vec![attachment("a.txt", &staged)]);
+    assert_eq!(f.post(input), Err(StoreError::Unavailable));
+    assert!(std::fs::read_dir(volume.join("staging/ws-a")).is_ok_and(|d| d.count() == 0));
+
+    // 発言を確定できなかった添付も、開き直した後も数える。
+    let reopened = Arc::new(AttachmentVault::open(&volume, ALLOWED).expect("reopen"));
+    for vault in [&f.vault, &reopened] {
+        let stage = |bytes: &[u8]| {
+            let staged = vault.stage(&WS.into(), Some(bytes.len() as u64), bytes);
+            staged.map(drop)
+        };
+        assert_eq!(stage(b"12345678901"), Err(StageError::QuotaExceeded));
+        assert_eq!(stage(b"1234567890"), Ok(()));
+    }
 }
 
 #[test]

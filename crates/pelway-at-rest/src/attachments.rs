@@ -85,7 +85,8 @@ impl AttachmentStore {
         futures::executor::block_on(self.store.put_multipart(&location)).map_err(map_store_error)
     }
 
-    /// 一時領域の `staged` を、添付 `name` として不変 key へ移す。既にある key には書かない。
+    /// 一時領域の `staged` を、添付 `name` として不変 key へ 1 回の rename で移す。`name` には、
+    /// まだ使っていない採番済みの ID を渡す（既にある key は上書きされる）。
     pub(crate) fn publish_staged(
         &self,
         workspace: &str,
@@ -94,8 +95,21 @@ impl AttachmentStore {
     ) -> Result<(), AttachmentError> {
         let from = staging_location(workspace, staged)?;
         let to = location(workspace, name)?;
-        futures::executor::block_on(self.store.rename_if_not_exists(&from, &to))
-            .map_err(map_store_error)
+        futures::executor::block_on(self.store.rename(&from, &to)).map_err(map_store_error)
+    }
+
+    /// `workspace` の不変 key にある中身の合計。参照の無いものも数える。
+    pub(crate) fn stored_bytes(&self, workspace: &str) -> Result<u64, AttachmentError> {
+        let path = self.store.path_to_filesystem(&location(workspace, "any")?);
+        let path = path.map_err(map_store_error)?;
+        let sum = || {
+            std::fs::read_dir(path.parent().unwrap_or(&path))?
+                .try_fold(0, |sum, file| Ok(sum + file?.metadata()?.len()))
+        };
+        match sum().map_err(|err: std::io::Error| map_io_error(&err)) {
+            Err(AttachmentError::NotFound) => Ok(0),
+            result => result,
+        }
     }
 
     pub(crate) fn remove_published(
