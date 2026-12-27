@@ -167,6 +167,36 @@ test("作り直されたサーバーが同じ ID を振った判断待ちを、�
   expect(view(session)).toMatchObject({ item: { question: "新しい判断" }, outcome: null, closed: false });
 });
 
+test("取り直しの間に押した決定は、同じ ID の別の判断に替わっていたら送らない", async () => {
+  const session = await open();
+  restart(1);
+  server.addDecision("新しい判断", "x", "y");
+  let pressed: Promise<void> | undefined;
+  server.responder = async (request, serve) => {
+    const reply = await serve(request);
+    if (!request.path.endsWith("/decisions")) return reply;
+    // 一覧の応答が届く前に、まだ画面に出ている前の判断を押す。
+    pressed ??= session.decide(id, "a");
+    const items = (await reply.json()) as { waiting_since: number }[];
+    return Response.json(items.map((item) => ({ ...item, waiting_since: item.waiting_since + 60_000 })));
+  };
+  await session.refresh();
+  await pressed;
+  expect(pressed).toBeDefined();
+  expect(decides()).toEqual([]);
+  expect(view(session)).toMatchObject({ item: { question: "新しい判断" }, deciding: false, outcome: null });
+});
+
+test("応答が届かないままサーバーから無くなった判断は、選べないようにする", async () => {
+  const session = await open();
+  loseDecide(false);
+  await session.decide(id, "a");
+  restart(0);
+  await session.refresh();
+  expect(decides()).toHaveLength(1);
+  expect(view(session)).toMatchObject({ deciding: false, closed: true, failed: false });
+});
+
 test.each([{ options: [{ option_id: "a" }] }, { wait_ms: "1" }, { decider: null }])(
   "契約の形でない判断待ち %j は受け入れない",
   async (broken) => {

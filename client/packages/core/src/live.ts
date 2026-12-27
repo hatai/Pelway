@@ -313,11 +313,13 @@ export class LiveSession {
   }
 
   async #sendDecide(request: DecideRequest, operatorId: string): Promise<void> {
+    // 送る順番を待つ間に、サーバーが作り直されて同じ ID の別の判断に替わっていれば、前の判断への選択を送らない。
+    if (!this.#decisions.isAwaiting(request)) return;
     const path = decidePath(encodeURIComponent(request.decision_id));
     const reply = await this.#operate(path, operatorId, request, (value) => parseDecisionOutcome(value, request));
     if (reply.kind === "ok") this.#decisions.onResult(request, reply.value);
     else if (reply.kind === "unknown") this.#decisions.onResult(request, "unknown");
-    else this.#decisions.onResult(request, DECIDED_CODES.includes(reply.code) ? "closed" : "refused");
+    else this.#decisions.onResult(request, CLOSED_CODES.includes(reply.code) ? "closed" : "refused");
     this.#publishDecisions();
   }
 
@@ -564,8 +566,12 @@ function parseInbox(value: unknown): Inbox {
   };
 }
 
-/** 決定が断られた理由のうち、もう決まっていて選び直せないもの。版は決定でしか上がらない。 */
-const DECIDED_CODES: readonly unknown[] = ["already_decided", "version_conflict"] satisfies DecisionError["code"][];
+/** 決定が断られた理由のうち、もう決まっているか、判断が無くなっていて、選び直せないもの。版は決定でしか上がらない。 */
+const CLOSED_CODES: readonly unknown[] = [
+  "already_decided",
+  "version_conflict",
+  "decision_not_found",
+] satisfies DecisionError["code"][];
 
 const isOption = (value: unknown) => {
   const { option_id, body } = fields(value);

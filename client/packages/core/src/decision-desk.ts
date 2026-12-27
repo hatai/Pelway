@@ -88,7 +88,12 @@ export class DecisionDesk {
     );
   }
 
-  /** `closed` は、もう決まっていて選び直せないとき。`unknown` は、決まったか分からないとき。 */
+  /** この決定の結果をまだ待っているか。`sync` で別の判断に替わると false になる。 */
+  isAwaiting(request: DecideRequest): boolean {
+    return this.#entries.get(request.decision_id)?.request === request;
+  }
+
+  /** `closed` は、もう決まっているか、判断が無くなっていて、選び直せないとき。`unknown` は、決まったか分からないとき。 */
   onResult(request: DecideRequest, result: DecisionOutcome | "closed" | "refused" | "unknown"): void {
     const entry = this.#entries.get(request.decision_id);
     if (entry === undefined || entry.request !== request) return;
