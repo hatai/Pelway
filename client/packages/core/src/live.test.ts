@@ -42,6 +42,7 @@ describe("取得", () => {
       channel: null,
       messages: [],
       approvals: [],
+      handovers: [],
       decisions: [],
       inbox: null,
       actorId: "m-tanaka",
@@ -59,6 +60,7 @@ describe("取得", () => {
       channel: server.channel,
       messages: server.messages,
       approvals: [],
+      handovers: [],
       decisions: [],
       inbox: EMPTY_INBOX,
       actorId: "m-tanaka",
@@ -90,7 +92,7 @@ describe("取得", () => {
       return new Response(null, { status: 500 });
     };
     expect(await failure(session.refresh())).toEqual(["status", 500]);
-    const empty = { messages: [], approvals: [], decisions: [], inbox: null };
+    const empty = { messages: [], approvals: [], handovers: [], decisions: [], inbox: null };
     const loaded = { ...empty, channel: server.channel, actorId: "m-tanaka", canPost: false };
     expect(whileLoading).toEqual({ connection: "connecting", ...loaded });
     expect(session.getSnapshot()).toEqual({ connection: "offline", ...loaded });

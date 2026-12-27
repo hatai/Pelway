@@ -14,6 +14,8 @@ const APPROVE_PATH = "/v1/approvals/{card_id}/approve";
 const REVISE_PATH = "/v1/approvals/{card_id}/revise";
 const OUTCOME_PATH = "/v1/approvals/{card_id}/outcome";
 const CARD_PATH = "/v1/approvals/{card_id}";
+const ASSIGNEE_PATH = "/v1/approvals/{card_id}/assignee";
+const HANDOVER_PATH = "/v1/approvals/{card_id}/handover";
 const DECISIONS_PATH = "/v1/workspaces/{workspace_id}/decisions";
 const DECIDE_PATH = "/v1/decisions/{decision_id}/decide";
 export const decisionsPath = (id: WorkspaceId) => DECISIONS_PATH.replace("{workspace_id}", () => id);
@@ -23,6 +25,8 @@ export const approvePath = (cardId: CardId) => APPROVE_PATH.replace("{card_id}",
 export const revisePath = (cardId: CardId) => REVISE_PATH.replace("{card_id}", () => cardId);
 export const outcomePath = (cardId: CardId) => OUTCOME_PATH.replace("{card_id}", () => cardId);
 export const cardPath = (cardId: CardId) => CARD_PATH.replace("{card_id}", () => cardId);
+export const assigneePath = (cardId: CardId) => ASSIGNEE_PATH.replace("{card_id}", () => cardId);
+export const handoverPath = (cardId: CardId) => HANDOVER_PATH.replace("{card_id}", () => cardId);
 export const commentLen = (value: string) => [...value].length;
 export function validateComment(body: string): Result<null, CommentError> {
   if (isRustWhitespaceOnly(body)) return { ok: false, error: { code: "empty_body" } };

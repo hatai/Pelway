@@ -7,4 +7,5 @@ export * from "./approval";
 export * from "./approval-desk";
 export * from "./decision";
 export * from "./decision-desk";
+export * from "./handover-desk";
 export * from "./live";
