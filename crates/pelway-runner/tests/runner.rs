@@ -257,6 +257,7 @@ fn post(store: &Mutex<DataStore>, author: &str, kind: MemberKind, body: &str) ->
                 body: body.to_owned(),
                 thread_root: None,
                 client_msg_id: None,
+                attachments: vec![],
             },
             now(),
         )

@@ -95,6 +95,7 @@ fn post_reaches_server_and_poll_picks_up_others_messages() {
                     body: "案Aと案Bを用意しました".to_owned(),
                     thread_root: None,
                     client_msg_id: None,
+                    attachments: vec![],
                 },
                 2_000_000,
             )
@@ -220,6 +221,7 @@ fn bootstrap_shrinks_pages_and_stays_connected() {
                         body: "a".repeat(60_000) + &i.to_string(),
                         thread_root: None,
                         client_msg_id: None,
+                        attachments: vec![],
                     },
                     3_000_000 + i as u64,
                 )
@@ -380,6 +382,7 @@ fn poll_keeps_the_newest_messages_within_the_fetch_budget() {
                 body: String::new(),
                 thread_root: None,
                 client_msg_id: None,
+                attachments: vec![],
                 created_at: 0,
             })
             .collect();
@@ -528,6 +531,7 @@ fn poll_pages_through_history_over_the_limit() {
                         body: format!("補足 {i}"),
                         thread_root: None,
                         client_msg_id: None,
+                        attachments: vec![],
                     },
                     3_000_000 + i as u64 * (rate_limits::WINDOW_MS + 1),
                 )
@@ -671,6 +675,7 @@ fn poll_resumes_fetch_from_the_saved_cursor_after_failure() {
         body: "x".to_owned(),
         thread_root: None,
         client_msg_id: None,
+        attachments: vec![],
         created_at: 0,
     };
     let http_ok = |body: String| {
@@ -772,6 +777,7 @@ fn poll_shows_new_posts_on_a_history_over_the_fetch_budget() {
                         body: "a".repeat(60_000) + &i.to_string(),
                         thread_root: None,
                         client_msg_id: None,
+                        attachments: vec![],
                     },
                     4_000_000 + i as u64 * (rate_limits::WINDOW_MS + 1),
                 )
@@ -803,6 +809,7 @@ fn poll_shows_new_posts_on_a_history_over_the_fetch_budget() {
                     body: "復帰後の投稿".to_owned(),
                     thread_root: None,
                     client_msg_id: None,
+                    attachments: vec![],
                 },
                 5_000_000,
             )
@@ -948,6 +955,7 @@ fn poll_after_server_restart_fetches_the_new_history() {
         body: body.to_owned(),
         thread_root: None,
         client_msg_id: None,
+        attachments: vec![],
         created_at: 0,
     };
     let http_ok = |body: String| {
@@ -1044,6 +1052,7 @@ fn rejected_page_does_not_leak_into_the_resumed_fetch() {
         body: body.to_owned(),
         thread_root: None,
         client_msg_id: None,
+        attachments: vec![],
         created_at: 0,
     };
     let http_ok = |body: String| {
@@ -1149,6 +1158,7 @@ fn poll_after_restart_with_colliding_ids_fetches_the_new_history() {
         body: body.to_owned(),
         thread_root: None,
         client_msg_id: None,
+        attachments: vec![],
         created_at: 0,
     };
     let http_ok = |body: String| {
@@ -1256,6 +1266,7 @@ fn page_ending_at_seq_zero_is_rejected_and_fetch_recovers() {
         body: "x".to_owned(),
         thread_root: None,
         client_msg_id: None,
+        attachments: vec![],
         created_at: 0,
     };
     let http_ok = |body: String| {

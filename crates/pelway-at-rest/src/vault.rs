@@ -1,7 +1,8 @@
 //! 発言の添付の受け取りと検査（#458）。規則の正本は `docs/technical.md`
 //! 「添付の保存（提案）」。
 //!
-//! [`AttachmentVault::stage`] が、大きさ・MIME・hash を調べながら一時領域へ書く。
+//! [`AttachmentVault::stage`] が、大きさ・MIME・hash を調べながら一時領域へ書く。発言の保存部の
+//! ロックを取る前に済ませる。発言に載せるのは [`crate::publish`]。
 
 use std::collections::HashMap;
 use std::io::Read;
@@ -9,11 +10,13 @@ use std::path::Path;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use pelway_contract::ids::WorkspaceId;
+use pelway_contract::store::StagedAttachmentId;
 use sha2::{Digest, Sha256};
 
 use crate::attachments::{
     AttachmentError, AttachmentStore, STAGING_DIR, map_io_error, map_store_error,
 };
+use crate::publish::{Staged, State};
 use crate::sniff::Sniffer;
 use crate::structure;
 
@@ -75,9 +78,9 @@ impl From<AttachmentError> for StageError {
 type Reserved = Arc<Mutex<HashMap<WorkspaceId, u64>>>;
 
 /// 予約した容量。破棄すると返す。
-struct Reservation {
+pub(crate) struct Reservation {
     reserved: Reserved,
-    workspace_id: WorkspaceId,
+    pub(crate) workspace_id: WorkspaceId,
     bytes: u64,
 }
 
@@ -113,11 +116,12 @@ pub struct StagedContent {
 
 /// 添付の保存層。同じ `root` を開くのは 1 プロセスだけとする。
 pub struct AttachmentVault {
-    files: AttachmentStore,
+    pub(crate) files: AttachmentStore,
     allowed_mimes: &'static [&'static str],
     reserved: Reserved,
+    state: Mutex<State>,
     /// 不変 key にある中身の合計。最初に要るときに、実際のファイルを数える。
-    stored: Mutex<HashMap<WorkspaceId, u64>>,
+    pub(crate) stored: Mutex<HashMap<WorkspaceId, u64>>,
 }
 
 impl std::fmt::Debug for AttachmentVault {
@@ -126,15 +130,19 @@ impl std::fmt::Debug for AttachmentVault {
     }
 }
 
-/// 受け取り終えた添付。破棄すると、一時領域から消える。
+/// 受け取り終えた添付。発言に付けないまま破棄すると、一時領域から消える。
 pub struct StagedUpload {
     vault: Arc<AttachmentVault>,
-    id: String,
+    id: StagedAttachmentId,
     content: StagedContent,
-    reservation: Reservation,
 }
 
 impl StagedUpload {
+    #[must_use]
+    pub fn id(&self) -> &StagedAttachmentId {
+        &self.id
+    }
+
     #[must_use]
     pub fn content(&self) -> &StagedContent {
         &self.content
@@ -149,7 +157,11 @@ impl std::fmt::Debug for StagedUpload {
 
 impl Drop for StagedUpload {
     fn drop(&mut self) {
-        self.vault.discard_staged(&self.id, &mut self.reservation);
+        // ファイルを消し終えるまで、容量の予約を持ち続ける。
+        let staged = self.vault.state().staged.remove(&self.id);
+        if let Some(mut staged) = staged {
+            self.vault.discard_staged(&self.id, &mut staged.reservation);
+        }
     }
 }
 
@@ -176,6 +188,7 @@ impl AttachmentVault {
             files,
             allowed_mimes,
             reserved: Reserved::default(),
+            state: Mutex::default(),
             stored: Mutex::default(),
         })
     }
@@ -195,15 +208,19 @@ impl AttachmentVault {
             return Err(StageError::TooLarge);
         }
         let mut reservation = self.reserve(workspace_id, limit)?;
-        let id = random_id("up");
-        match self.receive(workspace_id, &id, limit, declared_len, &mut content) {
+        let id = StagedAttachmentId(random_id("up"));
+        match self.receive(workspace_id, &id.0, limit, declared_len, &mut content) {
             Ok(content) => {
                 reservation.shrink_to(content.size);
+                let staged = Staged {
+                    content: content.clone(),
+                    reservation,
+                };
+                self.state().staged.insert(id.clone(), staged);
                 Ok(StagedUpload {
                     vault: Arc::clone(self),
                     id,
                     content,
-                    reservation,
                 })
             }
             Err(err) => {
@@ -288,23 +305,27 @@ impl AttachmentVault {
         })
     }
 
+    pub(crate) fn state(&self) -> MutexGuard<'_, State> {
+        lock(&self.state)
+    }
+
     /// 消せなければ、容量の予約を返さない。
-    fn discard_staged(&self, id: &str, reservation: &mut Reservation) {
+    fn discard_staged(&self, id: &StagedAttachmentId, reservation: &mut Reservation) {
         let removed = self
             .files
-            .remove_staged(reservation.workspace_id.as_str(), id);
+            .remove_staged(reservation.workspace_id.as_str(), &id.0);
         if matches!(removed, Err(AttachmentError::Io(_))) {
             reservation.keep();
         }
     }
 }
 
-fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+pub(crate) fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 /// 推測できない ID。安全な 1 パス成分になる。
-fn random_id(prefix: &str) -> String {
+pub(crate) fn random_id(prefix: &str) -> String {
     let mut bytes = [0u8; 16];
     crate::os_fill(&mut bytes);
     format!("{prefix}-{}", hex(&bytes))

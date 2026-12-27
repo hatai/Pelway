@@ -3,7 +3,8 @@
 //! - workspace・channel・message・明示メモリ・根拠記録・利用方針・削除/制限記録を
 //!   メモリに持つ。ディスクには書かない（07 のログが `target/demo-logs/` に
 //!   出る既存経路以外、この crate はファイルを作らない）。チャンネルと発言だけは、
-//!   [`DataStore::attach_persistence`] で付けた保存先にも書き通す。
+//!   [`DataStore::attach_persistence`] で付けた保存先にも書き通す。添付の中身は
+//!   [`DataStore::attach_attachment_storage`] で付けた保存層が持つ。
 //! - 保存する記録の ID・時刻・版・epoch は **サーバーが付ける**。要求や画面から来た
 //!   値を正本にしない（12 §3.2 の `communication_basis_records` /
 //!   `communication_use_policies` の列名は論理単位で、確定 DDL ではない）。
@@ -35,6 +36,7 @@
 //!   実装しない。所在は [`StorageRegistry`] に各保存部が自分を登録できる形のみ用意する。
 
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use crate::ids::{
     BasisId, ChannelId, ClientMsgId, DeletionRestrictionId, MemberId, MemoryId, MessageId,
@@ -50,8 +52,10 @@ use crate::reply_guard_pipeline::{
     SharedReplyGuardNotifier, keyed_body_hash,
 };
 
+mod attachments;
 mod message_log;
 mod persist;
+pub use attachments::{AttachmentRef, AttachmentStorage, NewAttachment, StagedAttachmentId};
 use message_log::MessageLog;
 pub use persist::{ChatPersistence, PersistError, SavedChat};
 
@@ -185,6 +189,12 @@ pub struct StoredMessage {
     /// クライアントが付けた送信 ID（冪等キー）。無い投稿では `None`。
     #[cfg_attr(feature = "serde", serde(skip_serializing_if = "Option::is_none"))]
     pub client_msg_id: Option<ClientMsgId>,
+    /// 添付の参照。無い発言の直列化にはキーも出ない。
+    #[cfg_attr(
+        feature = "serde",
+        serde(default, skip_serializing_if = "Vec::is_empty")
+    )]
+    pub attachments: Vec<AttachmentRef>,
     /// サーバーが付けた保存時刻。
     pub created_at: TsMs,
 }
@@ -408,6 +418,7 @@ pub struct NewMessage {
     /// クライアントが付けた送信 ID（冪等キー。投稿に付いてきたときだけ。
     /// [`DataStore::post_message`] が重複の検出に使う）。
     pub client_msg_id: Option<ClientMsgId>,
+    pub attachments: Vec<NewAttachment>,
 }
 
 /// 明示メモリ保存の入力（ID・時刻はサーバー付け）。
@@ -573,7 +584,7 @@ pub enum StoreError {
     /// 同じ `client_msg_id` の再投稿だが要求の内容が違う（04 §2 の 409 相当）。
     #[error("conflicting repost for the same client_msg_id")]
     Conflict,
-    /// チャンネルと発言の保存先で確定できなかった（メモリにも反映していない）。
+    /// チャンネルと発言か、添付の保存先で確定できなかった（メモリにも反映していない）。
     #[error("chat persistence is unavailable")]
     Unavailable,
     /// reply-guard が人以外の発言を止めた。理由・パターン・本文をこの値に入れない
@@ -693,6 +704,7 @@ pub struct DataStore {
     next_basis: u64,
     next_restriction: u64,
     persistence: Option<Box<dyn ChatPersistence>>,
+    attachments: Option<Arc<dyn AttachmentStorage>>,
     /// 前の書き込みが失敗し、保存先とメモリがずれているかもしれない。
     reload_before_write: bool,
     reply_guard_settings: HashMap<ChannelId, ReplyGuardSettings>,
@@ -798,6 +810,7 @@ impl DataStore {
                     body: (*body).to_owned(),
                     thread_root: None,
                     client_msg_id: None,
+                    attachments: vec![],
                 },
                 now.saturating_sub((history.len() - i) as TsMs),
             );
@@ -1046,6 +1059,7 @@ impl DataStore {
     /// # Errors
     /// 保存先で確定できないとき [`StoreError::Unavailable`]。保存先があるのに
     /// workspace が未登録のとき [`StoreError::NotFound`]（どちらも追加しない）。
+    /// 添付については [`AttachmentStorage::publish`] の失敗も返す（同じく追加しない）。
     pub fn add_message(
         &mut self,
         input: NewMessage,
@@ -1062,7 +1076,7 @@ impl DataStore {
             .in_channel(&input.channel_id, |_| true)
             .rfind(|m| m.workspace_id == input.workspace_id)
             .map_or(1, |last| last.seq + 1);
-        let message = StoredMessage {
+        let mut message = StoredMessage {
             message_id: MessageId(format!("msg-{number:08}")),
             workspace_id: input.workspace_id,
             channel_id: input.channel_id,
@@ -1073,9 +1087,12 @@ impl DataStore {
             body: input.body,
             thread_root: input.thread_root,
             client_msg_id: input.client_msg_id,
+            attachments: vec![],
             created_at: now,
         };
-        self.persist(&message.workspace_id, vec![], vec![message.clone()])?;
+        message.attachments = self.publish_attachments(&message, &input.attachments)?;
+        self.persist(&message.workspace_id, vec![], vec![message.clone()])
+            .inspect_err(|_| self.retract_attachments(&message))?;
         self.next_message = number;
         self.messages.push(message.clone());
         Ok(message)
@@ -1083,7 +1100,7 @@ impl DataStore {
 
     /// メッセージの投稿（冪等）。`client_msg_id` を持つ投稿は
     /// （workspace × author × `client_msg_id`、04 §2 の unique）をキーに
-    /// 既存のメッセージを探し、要求の内容（チャンネル・目的・本文・スレッド）が
+    /// 既存のメッセージを探し、要求の内容（チャンネル・目的・本文・スレッド・添付）が
     /// すべて同じなら既存のメッセージをそのまま返す（二重に記録しない）。
     /// 内容が違う再投稿は [`StoreError::Conflict`] を返して記録しない。
     /// `client_msg_id` が無い投稿は常に新規保存（[`add_message`](Self::add_message)
@@ -1107,7 +1124,8 @@ impl DataStore {
                 && existing.member_kind == input.member_kind
                 && existing.purpose_id == input.purpose_id
                 && existing.body == input.body
-                && existing.thread_root == input.thread_root;
+                && existing.thread_root == input.thread_root
+                && self.same_attachments(existing, &input.attachments)?;
             return if same_request {
                 Ok(existing.clone())
             } else {
@@ -1449,6 +1467,7 @@ mod tests {
             body,
             thread_root: None,
             client_msg_id: None,
+            attachments: vec![],
         }
     }
 

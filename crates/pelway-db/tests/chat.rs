@@ -7,7 +7,7 @@ use pelway_contract::ids::{ChannelId, ClientMsgId, MemberId, MessageId, Workspac
 use pelway_contract::member::{ChannelMember, MemberKind};
 use pelway_contract::message::Channel;
 use pelway_contract::store::{
-    ChatPersistence, PurposeId, SavedChat, StoredMessage, StoredWorkspace,
+    AttachmentRef, ChatPersistence, PurposeId, SavedChat, StoredMessage, StoredWorkspace,
 };
 use pelway_db::begin_workspace_tx;
 use pelway_db::chat::ChatDb;
@@ -35,6 +35,7 @@ fn chat(workspace: &str) -> SavedChat {
         body: format!("{workspace} の発言 {seq}\n2 行目 'quote'"),
         thread_root: thread.map(MessageId::from),
         client_msg_id: key.map(ClientMsgId::from),
+        attachments: vec![],
         created_at: 1_798_182_133_457 + seq,
     };
     SavedChat {
@@ -93,6 +94,22 @@ fn saved_chat_is_loaded_unchanged_and_only_for_its_workspace() {
         let reopened = ChatDb::connect(&db.url()).expect("接続し直せる");
         assert_eq!(reopened.load(&a.workspace.workspace_id), Ok(Some(a)));
         assert_eq!(reopened.load(&b.workspace.workspace_id), Ok(Some(b)));
+    });
+}
+
+#[test]
+fn messages_with_attachments_are_refused() {
+    with_db(|_, _, chat_db| {
+        let mut chat = chat(WS_A);
+        chat.messages[1].attachments = vec![AttachmentRef {
+            attachment_id: "att-1".into(),
+            name: "a.txt".to_owned(),
+            mime: "text/plain".to_owned(),
+            size: 1,
+            content_hash: "sha256:00".to_owned(),
+        }];
+        chat_db.save(&chat).expect_err("添付の行を書けない");
+        assert_eq!(chat_db.load(&chat.workspace.workspace_id), Ok(None));
     });
 }
 

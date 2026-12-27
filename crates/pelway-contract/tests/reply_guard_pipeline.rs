@@ -37,6 +37,7 @@ fn msg(author: &str, kind: MemberKind, body: String) -> NewMessage {
         body,
         thread_root: None,
         client_msg_id: None,
+        attachments: vec![],
     }
 }
 

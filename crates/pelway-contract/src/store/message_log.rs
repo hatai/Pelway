@@ -101,6 +101,7 @@ mod tests {
             body: "合成の発言".to_owned(),
             thread_root: None,
             client_msg_id: Some(ClientMsgId::from(format!("cm-{seq}").as_str())),
+            attachments: vec![],
             created_at: 1,
         }
     }
