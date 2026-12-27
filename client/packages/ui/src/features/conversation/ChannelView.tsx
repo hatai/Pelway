@@ -31,7 +31,7 @@ export function ChannelView(props: ChannelViewProps) {
   const { locale, connection, offlineReason = null, channelName, viewers, viewerId, onSelectViewer } = props;
   const { messages, approvals, onApprove, onRevise, onShowLatest, onConfirmOutcome } = props;
   const { members, decideKey, onPost, canPost } = props;
-  const { view, onSelectView, today, decisions, onDecide } = props;
+  const { view, onSelectView, today, decisions, onDecide, handovers, onChangeAssignee } = props;
   const viewerName = viewers.find((viewer) => viewer.id === viewerId)?.name;
   const viewingAs = viewerName === undefined ? null : message(locale, "rail-viewing-as", { name: viewerName });
   const isToday = view === "today";
@@ -95,6 +95,8 @@ export function ChannelView(props: ChannelViewProps) {
               viewerId={viewerId}
               connection={connection}
               approvals={approvals}
+              handovers={handovers}
+              onChangeAssignee={onChangeAssignee}
               decisions={decisions}
               onDecide={onDecide}
               onApprove={onApprove}

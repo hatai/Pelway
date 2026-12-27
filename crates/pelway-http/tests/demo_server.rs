@@ -22,7 +22,8 @@ use pelway_contract::store::{DEMO_CHANNEL_ID, DEMO_WORKSPACE_ID};
 use pelway_contract::task::ActionKind;
 use pelway_db::chat::ChatDb;
 use pelway_http::mail::{
-    ACCOUNT_ENV, ALLOWED_ENV, DATABASE_URL_ENV, ENABLED_ENV, FROM_ENV, LOOPBACK_ENV, TOKEN_ENV,
+    ACCOUNT_ENV, ALLOWED_ENV, DATABASE_URL_ENV, DRAFT_RECIPIENT_ENV, ENABLED_ENV, FROM_ENV,
+    LOOPBACK_ENV, TOKEN_ENV,
 };
 use serde_json::{Value, json};
 use sqlx::migrate::Migrate;
@@ -133,7 +134,8 @@ fn demo_server_command() -> Command {
         .env_remove("PELWAY_LLM_RESPONSE_FORMAT")
         .env_remove("PELWAY_LLM_TIMEOUT_SECS")
         .env_remove("PELWAY_LLM_BASIS")
-        .env_remove(ENABLED_ENV);
+        .env_remove(ENABLED_ENV)
+        .env_remove(DRAFT_RECIPIENT_ENV);
     cmd
 }
 
@@ -447,6 +449,27 @@ fn incomplete_mail_settings_fail_startup() {
         assert!(err.contains(name), "{err}");
         assert!(!err.contains("canary-token"), "{err}");
     }
+    // #1730: 下書きの宛先は、送信が有効で、許可リストにあるときだけ使える。
+    const OTHER: &str = "other@example.invalid";
+    let err = run(DRAFT_RECIPIENT_ENV, OTHER);
+    assert!(
+        err.contains(DRAFT_RECIPIENT_ENV) && err.contains(ALLOWED_ENV),
+        "{err}"
+    );
+    assert!(!err.contains("example.invalid"), "{err}");
+    let output = demo_server_command()
+        .stdin(Stdio::null())
+        .env("PELWAY_DEMO_BIND_ADDR", "127.0.0.1:0")
+        .env(DRAFT_RECIPIENT_ENV, OTHER)
+        .output()
+        .expect("run pelway-demo-server");
+    assert!(!output.status.success() && output.stdout.is_empty());
+    let err = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        err.contains(DRAFT_RECIPIENT_ENV) && err.contains(ENABLED_ENV),
+        "{err}"
+    );
+    assert!(!err.contains("example.invalid"), "{err}");
     let err = run(LOOPBACK_ENV, "192.0.2.1:80");
     assert!(err.contains("PELWAY_MAIL_LOOPBACK_ADDR"), "{err}");
 }
@@ -578,16 +601,20 @@ fn database_is_used_by_one_server_at_a_time() {
     rt.block_on(db.dispose());
 }
 
-// #1529: 本物の送信が有効なとき、AI の下書きから作るカードの送信元はサーバーの送信元になる。
+// #1529、#1730: 本物の送信が有効なとき、台本モードの下書きから作るカードも、サーバーの
+// 送信元から設定した宛先へ送れる。
 #[test]
-fn drafted_card_uses_the_mail_sender() {
+fn drafted_card_is_sent_to_the_configured_recipient() {
     let rt = tokio::runtime::Runtime::new().expect("runtime");
     let Some(db) = rt.block_on(common::TestDb::new()) else {
         eprintln!("skip: PELWAY_DATABASE_URL が未設定（PostgreSQL が必要）");
         return;
     };
+    const TO: &str = "customer@example.invalid";
+    let mock = mail_mock::MailMock::start(mail_mock::Reply::Accept);
     let mut cmd = demo_server_command();
-    enable_mail(&mut cmd, &db.url(), "127.0.0.1:1");
+    enable_mail(&mut cmd, &db.url(), &mock.addr.to_string());
+    cmd.env(DRAFT_RECIPIENT_ENV, TO);
     let server = spawn_command(cmd, Some("127.0.0.1:0"));
     let (status, body) = post_message(server.addr, "cm-sender", "@ハル 納期延長の案を2つ作って");
     assert_eq!(status, 200, "{body}");
@@ -622,6 +649,26 @@ fn drafted_card_uses_the_mail_sender() {
     let card_id = CardId::from(card_id.as_str().expect("card_id"));
     let (_, card) = get_json(server.addr, &card_path(&card_id), "m-yamamoto");
     assert_eq!(card["payload"]["account"], MAIL_FROM, "{card}");
+    assert_eq!(card["payload"]["recipient"], TO, "{card}");
+    let request = json!({
+        "card_id": card_id,
+        "card_version": card["card_version"],
+        "snapshot_hash": card["snapshot_hash"],
+        "send_route": card["send_route"]["kind"],
+        "idempotency_key": "mail-drafted-000001",
+    });
+    let request = request.to_string();
+    let (status, body) = http(
+        server.addr,
+        "POST",
+        &approve_path(&card_id),
+        &headers,
+        request.as_bytes(),
+    );
+    assert_eq!(status, 200, "{body}");
+    let requests = mock.requests();
+    assert_eq!(requests.len(), 1);
+    assert_eq!(requests[0].1["to"], TO, "{requests:?}");
     drop(server);
     rt.block_on(db.dispose());
 }

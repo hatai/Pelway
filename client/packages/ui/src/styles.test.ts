@@ -8,10 +8,13 @@ const css = readFileSync(join(import.meta.dir, "components.css"), "utf8");
 const CARD_FOCUS =
   ":is(.pw-approval-title, .pw-approval-actions .pw-button, .pw-approval-editor .pw-input):focus-visible";
 
+/** 整形で折り返したセレクタを、1 行の形に戻す。 */
+const oneLine = (selector: string) => selector.trim().replace(/\s+/g, " ").replace(/\( /g, "(").replace(/ \)/g, ")");
+
 function declarations(source: string): string[] {
   return Array.from(source.replace(/\/\*[^]*?\*\//g, "").matchAll(/([^{}]+)\{([^{}]*)\}/g)).flatMap(
     ([, selector = "", body = ""]) =>
-      body.split(";").flatMap((line) => (line.trim() === "" ? [] : [`${selector.trim()} { ${line.trim()}`])),
+      body.split(";").flatMap((line) => (line.trim() === "" ? [] : [`${oneLine(selector)} { ${line.trim()}`])),
   );
 }
 
@@ -21,7 +24,7 @@ test("部品の CSS を @pelway/ui/components.css として読める", () => {
 
 test("操作できる部品すべてのフォーカス表示をトークンで描き、ほかの規則で消さない", () => {
   const focus =
-    ":is(.pw-button, .pw-input, .pw-list-option, .pw-dialog, .pw-timeline, .pw-approval-title):focus-visible";
+    ":is(.pw-button, .pw-input, .pw-list-option, .pw-dialog, .pw-timeline, .pw-approval-title, .pw-handover-title):focus-visible";
   expect(declarations(css).filter((entry) => entry.includes("{ outline"))).toEqual([
     `${focus} { outline: var(--pw-cue-focus-ring-width) solid var(--pw-focus-ring)`,
     `${focus} { outline-offset: var(--pw-cue-focus-ring-offset)`,

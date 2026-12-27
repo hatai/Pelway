@@ -88,7 +88,7 @@ export function DecisionCard({ locale, item, onDecide }: DecisionCardProps) {
           </li>
         ))}
       </ul>
-      {outcome === null ? null : <Outcome locale={locale} outcome={outcome} />}
+      {outcome === null ? null : <DecisionMark locale={locale} outcome={outcome} />}
       {deciding ? <Banner tone="info">{message(locale, "decision-deciding")}</Banner> : null}
       {closed ? <Banner tone="info">{message(locale, "decision-closed")}</Banner> : null}
       {failed ? (
@@ -100,7 +100,13 @@ export function DecisionCard({ locale, item, onDecide }: DecisionCardProps) {
   );
 }
 
-function Outcome({ locale, outcome }: { locale: Locale; outcome: NonNullable<DecisionCardItem["outcome"]> }) {
+export interface DecisionMarkProps {
+  locale: Locale;
+  outcome: Pick<NonNullable<DecisionCardItem["outcome"]>, "decider" | "decidedAt">;
+}
+
+/** 決めた人と時刻。 */
+export function DecisionMark({ locale, outcome }: DecisionMarkProps) {
   const { decider, decidedAt } = outcome;
   const clock = new Intl.DateTimeFormat(locale, { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
   const full = new Intl.DateTimeFormat(locale, { dateStyle: "long", timeStyle: "short" });

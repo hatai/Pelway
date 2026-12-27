@@ -7,6 +7,7 @@ import { useEffect, useRef, useState } from "octane";
 import { approvalItem } from "./approval-item";
 import { decideComposerKey } from "./composer-keys";
 import { decisionItem, todayMail } from "./decision-item";
+import { handoverItem } from "./handover-item";
 import { useLiveSession } from "./useLiveSession";
 
 export interface AppProps {
@@ -73,6 +74,8 @@ export function App({ locale = initialLocale(navigator.language), fetch = browse
         onApprove={live.approve}
         onRevise={live.revise}
         onShowLatest={live.showLatest}
+        handovers={live.handovers.map((view) => handoverItem(view, live.actorId, members))}
+        onChangeAssignee={live.changeAssignee}
         decisions={inChannel.map((view) => decisionItem(view, nameOf))}
         onDecide={live.decide}
         view={view}
