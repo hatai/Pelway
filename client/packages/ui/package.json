@@ -6,8 +6,18 @@
     ".": "./src/index.ts",
     "./components.css": "./src/components.css"
   },
+  "scripts": {
+    "storybook": "storybook dev --port 6006 --no-open",
+    "build-storybook": "storybook build --quiet --output-dir ../../out/storybook"
+  },
   "dependencies": {
     "@pelway/i18n": "workspace:*",
     "octane": "catalog:"
+  },
+  "devDependencies": {
+    "@pelway/tokens": "workspace:*",
+    "@storybook/html-vite": "catalog:",
+    "storybook": "catalog:",
+    "vite": "catalog:"
   }
 }

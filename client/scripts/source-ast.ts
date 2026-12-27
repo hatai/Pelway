@@ -122,7 +122,7 @@ export function readRegularFile(path: string, boundary?: string): string {
 export function sourceFilesInRoots(
   roots: readonly string[],
   boundary?: string,
-  pattern = /(?<!\.test)\.tsx?$/,
+  pattern = /(?<!\.(?:test|stories))\.tsx?$/,
 ): string[] {
   const files: string[] = [];
   const walkDirectory = (directory: string, rootRealPath: string): void => {

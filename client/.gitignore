@@ -5,4 +5,6 @@ junit.xml
 .e2e/
 type-ratchet-baseline.json.lock
 apps/desktop/src/renderer/generated/
+packages/ui/.storybook/generated/
+packages/ui/.storybook/storybook.lock
 apps/desktop/.dev-user-data/

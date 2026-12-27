@@ -1,0 +1,28 @@
+import { useState } from "octane";
+import { fn } from "storybook/test";
+import type { Story, StoryMeta } from "./story";
+import { TextInput, type TextInputProps } from "./TextInput";
+
+/** 打った文字が残るように、値を持つ親の代わりをする。 */
+function WithValue(props: TextInputProps) {
+  const [value, setValue] = useState(props.value);
+  const onValueChange = (next: string) => {
+    setValue(next);
+    props.onValueChange(next);
+  };
+  return <TextInput {...props} value={value} onValueChange={onValueChange} />;
+}
+
+export default {
+  component: TextInput,
+  args: { id: "subject", label: "件名", value: "納期のご相談", onValueChange: fn() },
+  render: (args) => <WithValue {...args} />,
+} satisfies StoryMeta<TextInputProps>;
+
+export const SingleLine: Story<TextInputProps> = {};
+export const Placeholder: Story<TextInputProps> = { args: { value: "", placeholder: "件名を入力" } };
+export const Multiline: Story<TextInputProps> = {
+  args: { label: "本文", multiline: true, value: "お世話になっております。\n納期を1週間延ばしたいです。" },
+};
+export const Invalid: Story<TextInputProps> = { args: { invalid: true } };
+export const Disabled: Story<TextInputProps> = { args: { disabled: true } };

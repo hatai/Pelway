@@ -23,6 +23,7 @@ const forbidden: Record<string, string[]> = {
     "export const electron = () => import(`electron`);",
     'export const required = require("electron");',
     'export type App = import("electron").App;',
+    'export { fn } from "storybook/test";',
     "export const bridge = window.__OCTANE_ELECTRON__;",
     'export const byKey = globalThis["__OCTANE_ELECTRON__"];',
     "export const { __OCTANE_ELECTRON__: destructured } = globalThis;",
@@ -62,6 +63,13 @@ const forbidden: Record<string, string[]> = {
     'import "../../../apps/desktop/src/preload/bridge";',
     'export const main = () => import("../../../apps/desktop/src/main/index");',
   ],
+  "packages/ui/src/features/probe.stories.tsx": [
+    'import "electron";',
+    'import "bun:test";',
+    'import "@pelway/core";',
+    'import "../../../../apps/desktop/src/preload/bridge";',
+    'import "../../story/../../../core/src/index";',
+  ],
   "packages/core/src/probe.test.ts": [
     'import "electron";',
     'import "@pelway/ui";',
@@ -87,6 +95,12 @@ forbidden["packages/user-errors/src/probe.ts"] = [...userErrorsForbidden, 'impor
 forbidden["packages/user-errors/src/probe.test.ts"] = userErrorsForbidden;
 
 const allowed: Record<string, string[]> = {
+  "packages/ui/src/features/probe.stories.tsx": [
+    'export { fn } from "storybook/test";',
+    'export type { Story } from "../../story";',
+    'export { APPROVAL_ITEM } from "../../story-fixtures";',
+    'export { Button } from "./Button";',
+  ],
   "packages/ui/src/probe.ts": [
     'export * from "octane";',
     'export { message } from "@pelway/i18n";',

@@ -54,7 +54,8 @@ typography の `--pw-type-*` は CSS の `font` shorthand なので、`font` プ
 mise run client:bootstrap   # 依存を入れる（Electron の本体は client:dev と client:e2e が取ってくる）
 mise run client:dev         # ローカルの Pelway サーバーと Electron の開発版を一緒に起動する
 mise run client:stop        # この worktree の client:dev を止める
-mise run client:verify      # 整形・lint・文言検査・未使用コードの検査・型検査・試験（mise run verify からも回る）
+mise run client:storybook   # UI 部品のカタログ（Storybook）を開く
+mise run client:verify      # 整形・lint・文言検査・未使用コードの検査・型検査・試験・Storybook のビルド（mise run verify からも回る）
 mise run client:e2e         # ビルドしたアプリを Electron とブラウザで開いて試験する（docs/client-ui-testing.md の 5 節）
 ```
 
@@ -176,6 +177,16 @@ PELWAY_CORS_ALLOWED_ORIGINS="pelway://app,http://localhost:5173,http://localhost
 - 値を指摘されたら、トークンの CSS 変数に替える。配置だけの宣言で、値に意味が無いものは、`STRUCTURAL` に性質を足す。
 - 使っていない CSS クラスは消す。使っているとみなすのは、`class` に渡した式から同じファイルの中でたどれる名前なので、クラス名は使うファイルの中に書く。`` `pw-tone-${tone}` `` のように組み立てた名前は、式の所を何にでも当てて使っているとみなすので、その形のクラスの消し忘れは見つからない。
 - UI ライブラリの import は、この検査ではなく `bunfig.toml` の依存の向きの lint が止める。
+
+## 部品のカタログ（Storybook）
+
+`mise run client:storybook` で、`packages/ui` の部品を状態ごとに単独で開ける。サーバーも Electron も要らない。設定は `packages/ui/.storybook/`、ストーリーは部品の隣の `<部品の名前>.stories.tsx` に置く。
+
+- `packages/ui` に部品を足すときは、同じ変更でストーリーも足す。export した部品にストーリーが無いか、ストーリーを描くとエラーになれば、`test/ui-stories.test.ts` が失敗する。
+- 部品に状態や見た目を足す・変えるときは、その状態のストーリーも同じ変更で足す・直す。状態の抜けは検査では見つからないので、レビューで見る。
+- meta の `component` には、見せる部品をそのまま渡す。検査はこれで部品とストーリーを結び付ける。型は `packages/ui/src/story.ts`、共通の見本は `story-fixtures.ts` にある。見本には架空のデータだけを書く。
+- callback には `storybook/test` の `fn()` を渡す。呼ばれた内容が Actions に出る。
+- Octane 用の公式の Storybook の包みは無いので、`@storybook/html-vite` を土台にし、描画だけを `.storybook/preview.tsx` で Octane に替えている。Storybook の版を上げたら、カタログを開いて、部品が出ることと、Controls で値を変えられることを確かめる。
 
 ## 利用者に見せるエラー
 

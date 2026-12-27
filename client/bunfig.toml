@@ -92,6 +92,15 @@ files = ["packages/ui/**/*.test.ts", "packages/ui/**/*.test.tsx"]
   { selector = ":matches(ImportDeclaration, ExportNamedDeclaration[source], ExportAllDeclaration, ImportExpression, TSImportType, TSExternalModuleReference, CallExpression[callee.name='require']):not(:has(> Literal[value=/^(bun:test$|node:|\\.\\/(?!.*\\.\\.)|\\.\\.\\/\\.\\.\\/tokens\\/src\\/index$|octane(\\/|$)|@octanejs\\/testing-library$|@pelway\\/(i18n|tokens|ui)$)/]))", message = "packages/ui の試験が import できるのは、octane・@pelway/i18n・@pelway/tokens・src の中・試験の道具だけ（ADR 0014）" },
 ]
 
+# ストーリー（Storybook に出す部品の見本）の依存の向き（ADR 0014）。製品のコードは storybook を読めない。
+[[lint.overrides]]
+files = ["packages/ui/src/**/*.stories.tsx", "packages/ui/src/story.ts"]
+[lint.overrides.rules]
+"no-restricted-syntax" = [
+  "error",
+  { selector = ":matches(ImportDeclaration, ExportNamedDeclaration[source], ExportAllDeclaration, ImportExpression, TSImportType, TSExternalModuleReference, CallExpression[callee.name='require']):not(:has(> Literal[value=/^(storybook\\/|(\\.|(\\.\\.\\/)*\\.\\.)\\/story(-fixtures)?$|\\.\\/(?!.*\\.\\.)|octane(\\/|$)|@pelway\\/(i18n|tokens|ui)$)/]))", message = "packages/ui のストーリーが import できるのは、storybook・octane・@pelway/i18n・@pelway/tokens と、src の story・story-fixtures と、./ で読む src の中だけ（ADR 0014）" },
+]
+
 [[lint.overrides]]
 files = ["packages/core/**/*.test.ts", "packages/core/**/*.test.tsx"]
 [lint.overrides.rules]

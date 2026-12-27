@@ -29,6 +29,7 @@ attention: HIGH
 
 - 必須内容や accessibility に影響しない、今回の差分で入った token・spacing・visual consistency のずれ。
 - invariant は確かめているが、環境差で不安定になりやすい今回の差分の assertion。
+- `packages/ui` の部品に足した・変えた状態のストーリーが無い（部品ごとの有無は `client/test/ui-stories.test.ts` が止める）。
 
 ## 報告しないもの
 

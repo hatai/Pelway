@@ -4,7 +4,7 @@
 
 ## 1. 検査の入口と範囲
 
-- 入口は `mise run client:verify`。依存で `client:type-ratchet` が先に回り、`client:type-ratchet` は `client:bootstrap`（`bun install --frozen-lockfile`）に依存する。`client:verify` 本体の実行内容は `bun fmt --check`、`node scripts/canary-bun.ts lint`、`bun scripts/i18n-check.ts`、`bun scripts/ui-text-check.ts`、`bun scripts/ui-foundation-check.ts`、`node node_modules/knip/bin/knip.js`、`bun check`、`bun test --reporter=junit --reporter-outfile junit.xml --retry=0`（`mise.toml` の `client:verify`）。`mise run verify` からも同じ検査が回る。
+- 入口は `mise run client:verify`。依存で `client:type-ratchet` が先に回り、`client:type-ratchet` は `client:bootstrap`（`bun install --frozen-lockfile`）に依存する。`client:verify` 本体の実行内容は `bun fmt --check`、`node scripts/canary-bun.ts lint`、`bun scripts/i18n-check.ts`、`bun scripts/ui-text-check.ts`、`bun scripts/ui-foundation-check.ts`、`node node_modules/knip/bin/knip.js`、`bun check`、`bun test --reporter=junit --reporter-outfile junit.xml --retry=0`、Storybook のビルド（`mise.toml` の `client:verify`）。`mise run verify` からも同じ検査が回る。
 - `bun test` は `client/bunfig.toml` の `[test].preload` で `client/test/` の前処理を先に読む。個別のテストファイルで同じ初期化を繰り返さない。
 - 前処理の `client/test/hermetic.ts` が、試験を開発者の環境変数とホームから切り離す。消す変数の名前の決まりと理由はこのファイルだけに書く。試験に要る環境変数は、開発者の環境に頼らず試験の中で設定する。Worker には前処理が効かないので、Worker を使う試験は `env` を明示する。
 - `client:verify` と `bun test` は Electron の実行ファイルを起動しない。ローカルの Pelway サーバーにも接続しない。起動の確認は `mise run client:dev` を動かす手順、端から端までの E2E は 5 節の `mise run client:e2e` で扱う。
@@ -16,6 +16,7 @@
 - `client/test/octane-plugin.ts` は Octane のコンパイラを `environment: "client"` で通す bun のプラグイン。`packages/ui` と `apps/desktop/src/renderer` の `.ts`・`.tsx` を画面用に変換する。Octane が用意するサーバー向けの読み込みを部品の試験に使わない。
 - 部品は `@octanejs/testing-library` の `render` で出し、`screen` の role・label・表示文字で確かめる。`afterEach(cleanup)` で DOM を片付ける。例は `client/packages/ui/src/components.test.tsx`。
 - 確かめるのは、props と callback の境界で見える振る舞い（表示、状態、操作の結果）にする。Octane のコンパイル後の内部表現や DOM の実装詳細を固定しない。
+- `packages/ui` の部品にはストーリーを必ず付ける。決まりと書き方は `client/README.md` の「部品のカタログ（Storybook）」、検査は `client/test/ui-stories.test.ts`。
 - happy-dom は実ブラウザではない。ピクセル単位のレイアウト、OS の IME、NVDA・VoiceOver・Orca、実際のフォーカス移動を合格にしない。これらは 5 節の実機確認と将来の E2E で扱う。
 
 ## 3. main・preload・security の単体試験
