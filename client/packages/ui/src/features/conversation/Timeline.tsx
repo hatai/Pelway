@@ -3,10 +3,13 @@ import type { Locale } from "@pelway/i18n";
 import {
   ApprovalCard,
   DecisionCard,
+  HandoverCard,
   type ApprovalActions,
   type ApprovalCardItem,
+  type ChangeAssignee,
   type Decide,
   type DecisionCardItem,
+  type HandoverItem,
 } from "@pelway/ui";
 import { useEffect, useLayoutEffect, useMemo, useRef } from "octane";
 import { AiBadge, Avatar } from "./identity";
@@ -31,6 +34,9 @@ export interface TimelineProps extends ApprovalActions {
   viewerId: string;
   /** 会話の中に出す承認カード。 */
   approvals: readonly ApprovalCardItem[];
+  /** 承認カードのすぐ後に出す、引き継ぎ欄。 */
+  handovers: readonly HandoverItem[];
+  onChangeAssignee: ChangeAssignee;
   /** 会話の中に出す判断カード。 */
   decisions: readonly DecisionCardItem[];
   onDecide: Decide;
@@ -42,7 +48,8 @@ const BOTTOM_TOLERANCE = 24;
 
 /** 会話の一覧。下端を見ている間と自分が発言したときは、新しい発言に合わせて下端へ動かす。 */
 export function Timeline(props: TimelineProps) {
-  const { locale, label, messages, viewerId, connection, approvals, decisions, onDecide, ...actions } = props;
+  const { locale, label, messages, viewerId, connection, approvals, decisions, ...rest } = props;
+  const { onDecide, handovers, onChangeAssignee, ...actions } = rest;
   const scrollerRef = useRef<HTMLDivElement | null>(null);
   const listRef = useRef<HTMLOListElement | null>(null);
   const isAtBottom = useRef(true);
@@ -90,11 +97,18 @@ export function Timeline(props: TimelineProps) {
         <DecisionCard locale={locale} item={item} onDecide={onDecide} />
       </li>
     )),
-    ...approvals.filter(isAfter(messageId)).map((item) => (
+    ...approvals.filter(isAfter(messageId)).flatMap((item) => [
       <li key={`approval-${item.id}`}>
         <ApprovalCard locale={locale} item={item} {...actions} />
-      </li>
-    )),
+      </li>,
+      ...handovers
+        .filter(({ cardId }) => cardId === item.id)
+        .map((handover) => (
+          <li key={`handover-${item.id}`} class="pw-message-card">
+            <HandoverCard locale={locale} item={handover} onChangeAssignee={onChangeAssignee} />
+          </li>
+        )),
+    ]),
   ];
 
   return (

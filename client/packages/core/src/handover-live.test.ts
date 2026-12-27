@@ -167,3 +167,13 @@ test("引き継ぎ欄の経路が 404 なら、ほかの表示を止めずに引
     handovers: [],
   });
 });
+
+test("引き継ぎ欄が 5xx のときは、カードの取得と同じく切断とみなし、前の表示を残す", async () => {
+  const session = await open();
+  const before = view(session);
+  server.responder = (request, serve) =>
+    request.path.endsWith("/handover") ? new Response(null, { status: 503 }) : serve(request);
+  await expect(session.refresh()).rejects.toThrow("live session: status 503");
+  expect(session.getSnapshot().connection).toBe("offline");
+  expect(view(session)).toEqual(before);
+});

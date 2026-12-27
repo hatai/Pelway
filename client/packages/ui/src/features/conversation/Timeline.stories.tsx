@@ -1,6 +1,6 @@
 import { fn } from "storybook/test";
 import { asReact, type Story, type StoryMeta } from "../../story";
-import { APPROVAL_ITEM, DECISION_ITEM, MESSAGES } from "../../story-fixtures";
+import { APPROVAL_ITEM, DECISION_ITEM, HANDOVER_ITEM, MESSAGES } from "../../story-fixtures";
 import { Timeline, type TimelineProps } from "./Timeline";
 
 export default {
@@ -11,6 +11,8 @@ export default {
     messages: MESSAGES,
     viewerId: "tanaka",
     approvals: [],
+    handovers: [],
+    onChangeAssignee: fn(),
     decisions: [],
     onDecide: fn(),
     connection: "connected",
@@ -24,4 +26,10 @@ export default {
 export const Messages: Story<TimelineProps> = {};
 export const WithApproval: Story<TimelineProps> = { args: { approvals: [APPROVAL_ITEM] } };
 export const WithDecision: Story<TimelineProps> = { args: { decisions: [DECISION_ITEM] } };
+export const WithHandover: Story<TimelineProps> = {
+  args: {
+    approvals: [{ ...APPROVAL_ITEM, status: "sent", simulated: true, canAct: false }],
+    handovers: [HANDOVER_ITEM],
+  },
+};
 export const Empty: Story<TimelineProps> = { args: { messages: [] } };
