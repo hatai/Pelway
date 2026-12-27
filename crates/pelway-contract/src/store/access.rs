@@ -112,6 +112,10 @@ mod tests {
         let mut foreign = store.channel_messages(&channel)[0].clone();
         foreign.workspace_id = "ws-other".into();
         assert!(!store.can_read(&"m-sato".into(), &foreign));
+        let id = &foreign.message_id;
+        let found = store.message(&DEMO_WORKSPACE_ID.into(), id);
+        assert_eq!(found.map(|m| m.seq), Some(1));
+        assert!(store.message(&foreign.workspace_id, id).is_none());
     }
 
     #[test]

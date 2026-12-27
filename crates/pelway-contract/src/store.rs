@@ -1138,6 +1138,16 @@ impl DataStore {
         self.add_message(input, now)
     }
 
+    /// workspace の発言 1 件。全発言は読まない。
+    #[must_use]
+    pub fn message(
+        &self,
+        workspace_id: &WorkspaceId,
+        message_id: &MessageId,
+    ) -> Option<&StoredMessage> {
+        self.messages.get(workspace_id, message_id)
+    }
+
     /// workspace のメッセージ一覧。
     #[must_use]
     pub fn messages(&self, workspace_id: &WorkspaceId) -> Vec<&StoredMessage> {

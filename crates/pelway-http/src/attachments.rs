@@ -68,11 +68,8 @@ impl Attachments {
         let origin = row
             .origin_ref
             .and_then(|id| self.vault.row(workspace_id, &id));
-        origin.is_some_and(|origin| {
-            let messages = store.messages(workspace_id);
-            let mut messages = messages.into_iter();
-            messages.any(|m| m.message_id == origin.message_id && store.can_read(actor, m))
-        })
+        let origin = origin.and_then(|row| store.message(workspace_id, &row.message_id));
+        origin.is_some_and(|message| store.can_read(actor, message))
     }
 }
 
