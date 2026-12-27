@@ -1,5 +1,5 @@
 import { message, type MessageKey } from "@pelway/i18n";
-import { fn } from "storybook/test";
+import { expect, fn, waitFor } from "storybook/test";
 import { asReact, type Story, type StoryMeta } from "../../story";
 import { APPROVAL_ITEM } from "../../story-fixtures";
 import { ApprovalCard, type ApprovalCardItem, type ApprovalCardProps } from "./ApprovalCard";
@@ -38,6 +38,22 @@ export const RevisionCancelled: Story<ApprovalCardProps> = {
     (await canvas.findByRole("button", press("approval-revise-cancel"))).focus();
     await userEvent.keyboard("{Enter}");
     await canvas.findByRole("button", press("ext-fix"));
+  },
+};
+/** キーボードで「送る」へ移ったところ。枠とボタンの間に、地の色が見える。 */
+export const SendFocused: Story<ApprovalCardProps> = {
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.tab();
+    await waitFor(() => expect(canvas.getByRole("button", press("ext-send"))).toHaveFocus());
+  },
+};
+/** キーボードで「最新の版を見る」を押した後。フォーカスは見出しにある。 */
+export const LatestRequested: Story<ApprovalCardProps> = {
+  args: { item: { ...APPROVAL_ITEM, outdated: true, hasLatest: true, canAct: false } },
+  play: async ({ canvas, userEvent }) => {
+    canvas.getByRole("button", press("approval-show-latest")).focus();
+    await userEvent.keyboard("{Enter}");
+    await waitFor(() => expect(canvas.getByRole("heading")).toHaveFocus());
   },
 };
 export const RevisionFailed: Story<ApprovalCardProps> = {

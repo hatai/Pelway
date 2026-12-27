@@ -26,6 +26,8 @@ test("操作できる部品すべてのフォーカス表示をトークンで�
     `${focus} { outline: var(--pw-cue-focus-ring-width) solid var(--pw-focus-ring)`,
     `${focus} { outline-offset: var(--pw-cue-focus-ring-offset)`,
     `${CARD_FOCUS} { outline-color: var(--pw-ext-fg)`,
+    // 枠と同じ色のボタンでも枠が見えるように、すき間を空ける。
+    `${CARD_FOCUS} { outline-offset: var(--pw-space-2)`,
   ]);
 });
 
