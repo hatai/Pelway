@@ -4,9 +4,11 @@
 use std::sync::{Arc, Mutex};
 
 use pelway_contract::ids::{ChannelId, MemberId, WorkspaceId};
-use pelway_contract::member::MemberKind::{self, Bot, Human};
-use pelway_contract::reply_guard::ReplyGuardClass;
+use pelway_contract::member::MemberKind::{Bot, ExternalAgent, ExternalTool, Human};
+use pelway_contract::member::{ChannelMember, MemberKind};
+use pelway_contract::message::Channel;
 use pelway_contract::reply_guard::ReplyGuardPattern::*;
+use pelway_contract::reply_guard::{ReplyGuardClass, ReplyGuardSettings};
 use pelway_contract::reply_guard_pipeline::{
     ReplyGuardAuditKey, ReplyGuardNotice, ReplyGuardNotifier, rate_limits,
 };
@@ -181,6 +183,107 @@ fn rate_limit_blocks_posts_beyond_limit_with_replaceable_clock() {
     let mut early = seeded();
     fill_limit(&mut early, "最初", 0);
     post_blocked(&mut early, "エポック直後の超過分です".to_owned(), 1);
+}
+
+#[test]
+fn relaxed_channel_still_blocks_leak_and_runaway() {
+    let mut store = seeded();
+    let relaxed = ReplyGuardSettings {
+        relax_code_paste: true,
+    };
+    let paste = (0..30)
+        .map(|i| format!("let value{i} = compute({i});"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    post_blocked(&mut store, paste.clone(), 1_000);
+    for (actor, kind) in [
+        (BOT, Bot),
+        (BOT, Human),
+        ("m-yamamoto", Human),
+        ("m-not-in-channel", Human),
+        (ADMIN, Bot),
+    ] {
+        assert_eq!(
+            store.set_reply_guard_settings(
+                &ChannelId::from(CH),
+                &MemberId::from(actor),
+                kind,
+                relaxed
+            ),
+            Err(pelway_contract::store::ReplyGuardSettingsError::Forbidden),
+            "サーバー側のメンバー記録と食い違う申告、または管理者でない操作者は緩和できない"
+        );
+    }
+    post_blocked(&mut store, paste.clone(), 1_500);
+    store
+        .set_reply_guard_settings(&ChannelId::from(CH), &MemberId::from(ADMIN), Human, relaxed)
+        .expect("サーバー側の記録で先頭の人間である管理者は緩和できる");
+
+    let other_channel = ChannelId::from("ch-other-strict");
+    store
+        .add_channel(Channel {
+            workspace_id: WorkspaceId::from(WS),
+            channel_id: other_channel.clone(),
+            name: "緩和していないチャンネル".to_owned(),
+            members: vec![
+                ChannelMember {
+                    member_id: MemberId::from(ADMIN),
+                    display_name: "田中".to_owned(),
+                    member_kind: Human,
+                },
+                ChannelMember {
+                    member_id: MemberId::from(BOT),
+                    display_name: "ハル".to_owned(),
+                    member_kind: Bot,
+                },
+                ChannelMember {
+                    member_id: MemberId::from("m-ext-agent"),
+                    display_name: "外部エージェント".to_owned(),
+                    member_kind: ExternalAgent,
+                },
+                ChannelMember {
+                    member_id: MemberId::from("m-ext-tool"),
+                    display_name: "外部ツール".to_owned(),
+                    member_kind: ExternalTool,
+                },
+            ],
+        })
+        .expect("2 つ目のチャンネルを作れる");
+    for (actor, kind) in [
+        ("m-ext-agent", ExternalAgent),
+        ("m-ext-agent", Human),
+        ("m-ext-tool", ExternalTool),
+        ("m-ext-tool", Human),
+    ] {
+        assert_eq!(
+            store.set_reply_guard_settings(&other_channel, &MemberId::from(actor), kind, relaxed),
+            Err(pelway_contract::store::ReplyGuardSettingsError::Forbidden),
+            "サーバー側の記録で外部主体と分かる操作者は緩和できない"
+        );
+    }
+    let mut other_post = msg(BOT, Bot, paste.clone());
+    other_post.channel_id = other_channel;
+    assert_eq!(
+        store.post_message(other_post, 1_999),
+        Err(StoreError::ReplyGuardBlocked),
+        "設定は緩和したチャンネルにだけ効く"
+    );
+    post_ok(&mut store, paste, 2_000);
+
+    for (body, pattern) in [
+        (secret_body(), CredentialShape),
+        (
+            "curl --header x internal-api/v1".to_owned(),
+            ExecutionScript,
+        ),
+        ("同じ行です\n".repeat(5), Repetition),
+    ] {
+        post_blocked(&mut store, body, 3_000);
+        assert_eq!(
+            store.reply_guard_notices().last().map(|n| n.pattern),
+            Some(pattern)
+        );
+    }
 }
 
 #[test]
