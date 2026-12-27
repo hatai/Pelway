@@ -6,14 +6,14 @@ test("起動すると、チャンネルの会話が出る", async ({ screen }) =
   await expect(screen.getByText("案件B、顧客から納期延長の相談が来ています")).toBeVisible();
 });
 
-test("候補から選んだハルへのメンションを、Enter で投稿できる", async ({ electron, screen, server }) => {
+test("候補から選んだハルへのメンションを、Enter で投稿できる", async ({ keyboard, screen, server }) => {
   const composer = screen.getByRole("textbox", "メッセージ");
   await composer.tap();
-  await electron.keyboard.type("@ハ");
+  await keyboard.type("@ハ");
   await expect(screen.getByRole("option", /ハル/)).toBeVisible();
-  await electron.keyboard.press("Enter");
-  await electron.keyboard.type("返信案をください");
-  await electron.keyboard.press("Enter");
+  await keyboard.press("Enter");
+  await keyboard.type("返信案をください");
+  await keyboard.press("Enter");
 
   await expect(composer).toHaveValue("");
   await expect(screen.getByText("@ハル 返信案をください")).toBeVisible();

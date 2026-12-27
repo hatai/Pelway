@@ -1,4 +1,4 @@
-# クライアントの E2E（mise run client:e2e）。ビルドしたアプリを Electron で起動し、偽のサーバーにつないで試験する。
+# クライアントの E2E（mise run client:e2e）。ビルドしたアプリを Electron で起動し、同じ画面をブラウザでも開いて、偽のサーバーにつないで試験する。
 # client/ か、この検査の動かし方を変える PR と main への push で走り、手動でもいつでも走らせられる。
 # 必須チェックではない（必須は verify.yml の "mise run verify" だけ）。秘密は使わない。
 
@@ -32,7 +32,13 @@ env:
 
 jobs:
   e2e:
-    name: client e2e (Electron)
+    name: client e2e (${{ matrix.target }})
+    strategy:
+      # 1 つのブラウザで落ちても、ほかの結果も見えるようにする。
+      fail-fast: false
+      matrix:
+        # client/apps/desktop/e2e.config.ts の targets の name。
+        target: [electron, chromium, firefox, webkit]
     # ドラフトの PR では走らない（verify と足並みを揃える）。
     if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
     runs-on: ubuntu-latest
@@ -44,7 +50,7 @@ jobs:
           persist-credentials: false
 
       - name: Setup mise (official action)
-        uses: jdx/mise-action@v5.7.0
+        uses: jdx/mise-action@v5.7.1
         with:
           version: v2026.12.19
           install: true
@@ -57,5 +63,13 @@ jobs:
       - name: Trust project config
         run: mise trust
 
+      - name: Install browser
+        if: matrix.target != 'electron'
+        env:
+          TARGET: ${{ matrix.target }}
+        run: mise run client:e2e-browsers "$TARGET"
+
       - name: E2E (mise run client:e2e)
-        run: mise run client:e2e
+        env:
+          TARGET: ${{ matrix.target }}
+        run: mise run client:e2e -- --target "$TARGET"

@@ -14,14 +14,18 @@
 
 ## Driving it with verify-run
 
-`verify-run` からは呼ばない。run の合否にも入れない。CDP での起動・入力・DOM 観測・スクリーンショット取得が技術的に可能なことは `docs/research/verify-pelway-driving.md` に記録したが、駆動方式は未決定で、`verify-run` には組み込んでいない。GUI を出せるデスクトップ環境で、人が次を確かめる補助手順だけを置く。
+`verify-run` からは呼ばず、run の合否にも入れない。会話の表示・投稿・メンション・自動更新・切断は `mise run client:e2e` が、ビルドしたアプリと偽のサーバーで確かめる（`docs/client-ui-testing.md` の 5 節）。
+
+本物のデモサーバーとつないだ動きと見た目は、開発版を動かして確かめる。画面の無い Linux では、2 行目の `mise` の前に `xvfb-run -a -s '-screen 0 2400x1700x24'` を付ける。root で動く環境（クラウドのセッションなど）では `NO_SANDBOX=1` も要る。無いと Electron が起動の直後に終わる。
 
 ```bash
 mise run client:bootstrap
-PELWAY_UI_LOCALE=ja mise run client:dev
+PELWAY_CLIENT_DEBUG=1 PELWAY_UI_LOCALE=ja mise run client:dev
 ```
 
-確かめるのは、Electron の窓に #案件B の会話が出ること、投稿が一覧に足されること、日本語入力の変換を確定する Enter では送られないこと、`@` で参加者の候補が出ること、`pelway-demo-server` のプロセスだけを `kill` で止めると「つながっていません」と出て、会話は残ること。復帰したときのトーストは `client/apps/desktop/src/renderer/App.test.tsx` が確かめる。英語での見え方は `client/README.md` の言語ごとの表示確認で確かめる。確認したら、`PELWAY_UI_LOCALE=ja mise run client:dev` を実行した端末で Ctrl+C を押して終え、`pelway-demo-server` のプロセスが残っていないことを `ps` で見る。この手順は観察手順であり、証拠ファイルの形式やスクリーンショットの必須ルールは設けない。正式な E2E の証拠は #762 の自動化で作る。画面の文言の取得・撮影・クリック・入力は、`client/README.md` の「動いている開発版を外から読む・撮る・操作する」のコマンドでもできる。
+起動したら、操作の前に、端末に出る `pelway-demo-server ready` の行が `llm=script store=memory mail=simulated` であることを確かめる。違えば、本物の接続先につながっているので、操作せずに `mise run client:stop` で終える。
+
+確かめるのは、Electron の窓に #案件B の会話が出ること、投稿が一覧に足されること、日本語入力の変換を確定する Enter では送られないこと、`@` で参加者の候補が出ること、`pelway-demo-server` のプロセスだけを `kill` で止めると「つながっていません」と出て、会話は残ること。復帰したときのトーストは `client/apps/desktop/src/renderer/App.test.tsx` が確かめる。英語での見え方は `client/README.md` の言語ごとの表示確認で確かめる。確認したら、起動した端末で Ctrl+C を押すか `mise run client:stop` で終え、`pelway-demo-server` のプロセスが残っていないことを `ps` で見る。窓が見えない環境では、`client/README.md` の「動いている開発版を外から読む・撮る・操作する」のコマンドで、画面の文言の取得・撮影・クリック・入力をする。このコマンドでは日本語入力の変換を再現できないので、変換を確定する Enter は未検証と報告する。
 
 ## Gotchas
 

@@ -1,6 +1,6 @@
 # 後片付け
 
-skill `verify-pelway` の 5 章で、残ったロックを外す前、生き残りの確認で FAIL になったとき、run が中断したときに読む。「N 章」「前提 N」「守ること」は `SKILL.md` の節を指す。各章の「失敗」の条件の正本は `SKILL.md` である。
+skill `verify-pelway` の 5 章で、残ったロックを外す前、生き残りの確認で FAIL になったとき、run が中断したときに読む。「N 章」「前提 N」「守ること」は `references/verify-run.md` の節を指す。各章の「失敗」の条件の正本は `references/verify-run.md` である。
 
 ## 5. 後片付け
 

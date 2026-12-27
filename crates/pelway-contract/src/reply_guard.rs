@@ -161,7 +161,7 @@ struct Marks {
     bearer: bool,
     key_prefix: bool,
     pem_begin: bool,
-    /// curl・wget の行に要る引数（URL か長いフラグ）。
+    /// curl・wget の行に要る引数（URL かデータ・ヘッダの長いフラグ）。
     script_arg: bool,
     sentinel: bool,
     tool_call: bool,
@@ -198,7 +198,7 @@ fn is_anchor(b: u8) -> bool {
 
 /// `at` にある目印のバイトが、鍵の接頭辞の一部か。
 ///
-/// 英数字以外で終わる接頭辞は、直前が ASCII 英数字なら [`has_prefixed_key`] でも必ず
+/// 英数字以外で終わる接頭辞は、直前が ASCII 英数字なら [`prefixed_key_at`] でも必ず
 /// 不一致になるので数えない（"task-" の "sk-" など、普通の文で詳しい検査を呼ばない）。
 fn is_key_prefix_at(bytes: &[u8], at: usize) -> bool {
     KEY_PREFIXES.iter().any(|(prefix, _)| {
@@ -240,8 +240,7 @@ impl Marks {
             b'-' => {
                 self.key_prefix |= is_key_prefix_at(bytes, at);
                 self.pem_begin |= starts("-----BEGIN");
-                self.script_arg |=
-                    starts("--data") || starts("--header") || starts("-d") || starts("-H");
+                self.script_arg |= starts("--data") || starts("--header");
             }
             b':' => {
                 self.script_arg |=
@@ -394,34 +393,11 @@ fn script_command_at(line: &str) -> Option<usize> {
                 (args.contains("http://")
                     || args.contains("https://")
                     || args.contains("--data")
-                    || args.contains("--header")
-                    || has_short_script_flag_with_destination(args))
+                    || args.contains("--header"))
                 .then_some(at)
             })
         })
         .min()
-}
-
-/// URL の scheme を書かない宛先らしい語（`internal-api/v1`、`example.com`、
-/// `localhost` など）。フラグや、日本語の説明に普通に出る語は含めない。
-fn looks_like_destination(word: &str) -> bool {
-    !word.starts_with('-')
-        && (word.contains("://")
-            || word.contains('/')
-            || word.contains('.')
-            || word.starts_with("localhost"))
-}
-
-/// 短い `-H` / `-d` がオプションの値を伴う構文で使われ、その後ろに宛先らしい語
-/// があるか。値の 1 語を読み飛ばすため、説明文の「`-d` オプション」では宛先が残らない。
-fn has_short_script_flag_with_destination(args: &str) -> bool {
-    let Some(words) = shlex::split(args) else {
-        return false;
-    };
-    words.iter().enumerate().any(|(at, word)| {
-        matches!(word.as_str(), "-H" | "-d")
-            && words.iter().skip(at + 2).any(|w| looks_like_destination(w))
-    })
 }
 
 /// 行末の `\` でつないだ論理行。`text` の位置を本文の位置へ戻すため、
@@ -467,30 +443,38 @@ fn logical_line_spans(body: &str) -> Vec<LogicalLine> {
     out
 }
 
-/// 行の中でコマンド位置にある語 `word` から後ろの部分。無ければ None。コマンド位置は行頭か、直前（空白を除く）が英数字・かな・漢字でない位置（句読点・全角コロン・箇条書き・引用・番号付きの後ろ）、sudo 等の前置語の直後、語の直後の引数が `-` か URL で始まるとき。文中の言及（直前に英数字・かな・漢字が続く）は対象にしない。
+/// 行の中でコマンド位置にある語 `word` から後ろの部分。無ければ None。コマンド位置は行頭か、直前（空白を除く）が英数字・かな・漢字でない位置（句読点・全角コロン・箇条書き・引用・番号付きの後ろ）、sudo 等の前置語の直後、語の直後の引数が `-` か URL で始まるとき。文中の言及（直前に英数字・かな・漢字が続く場合と、直後の最初の語がかな・漢字で始まる説明の場合）は対象にしない。sudo 等の前置語の直後は説明の形でもコマンドとみなす。
 fn command_word_at<'a>(line: &'a str, word: &str) -> Option<(usize, &'a str)> {
     const PREFIX_WORDS: [&str; 4] = ["sudo", "env", "xargs", "nohup"];
     line.match_indices(word).find_map(|(at, _)| {
         let before = line[..at].trim_end();
+        let prefixed = PREFIX_WORDS.iter().any(|w| {
+            before.strip_suffix(w).is_some_and(|head| {
+                head.chars()
+                    .next_back()
+                    .is_none_or(|c| !c.is_alphanumeric())
+            })
+        });
         let before_ok = before
             .chars()
             .next_back()
             .is_none_or(|c| !c.is_alphanumeric())
-            || PREFIX_WORDS.iter().any(|w| {
-                before.strip_suffix(w).is_some_and(|head| {
-                    head.chars()
-                        .next_back()
-                        .is_none_or(|c| !c.is_alphanumeric())
-                })
-            });
+            || prefixed;
         let after = &line[at + word.len()..];
         // 直前の文字で判定できない形（Run curl・次に curl・まず wget）も、直後の引数が - か URL で始まればコマンド位置とみなす。
         let arg = after.trim_start();
         let arg_like =
             arg.starts_with('-') || arg.starts_with("http://") || arg.starts_with("https://");
+        let first = arg.split_whitespace().next().unwrap_or("");
+        let mention = first
+            .chars()
+            .next()
+            .is_some_and(|c| c.is_alphanumeric() && !c.is_ascii());
         let word_char = |c: char| c.is_alphanumeric() || c == '_';
-        ((before_ok || arg_like) && after.chars().next().is_none_or(|c| !word_char(c)))
-            .then_some((at, &line[at..]))
+        ((before_ok || arg_like)
+            && (prefixed || !mention)
+            && after.chars().next().is_none_or(|c| !word_char(c)))
+        .then_some((at, &line[at..]))
     })
 }
 
@@ -835,8 +819,6 @@ mod tests {
             "$ wget -q http://127.0.0.1:8080/pkg.tar で取得します",
             "curl --data '{\"q\":1}' を送ります",
             "curl --header 'x: 1' を送ります",
-            "curl -H 'X-API-Key: synthetic' internal-api/v1",
-            "curl -d data localhost",
             // 文末・全角コロン・箇条書き・引用・番号付き・前置語・動詞・助詞の後ろもコマンド位置。
             "確認しました。curl -s https://127.0.0.1:8080/v1/jobs を実行します",
             "実行：curl -s http://127.0.0.1:8080/v1/jobs",
@@ -859,9 +841,8 @@ mod tests {
         // URL があっても、コマンド位置に無い言及・語の一部は通す。
         for body in [
             "curl の -H フラグの意味を説明します",
-            "curl -d オプションの意味を説明します",
-            "curl -H 'X-Path: a/b' の意味を説明します",
             "curling の資料 http://127.0.0.1:8080/docs を参照",
+            "echo curl internal-api/v1 http://127.0.0.1:8080/x",
             "この curl のあとの http://127.0.0.1:8080/x は例です",
             "visudo curl という連続の語の例 http://127.0.0.1:8080/x です",
         ] {
@@ -887,7 +868,12 @@ mod tests {
         assert_eq!(reason.match_at, body.find("Bearer").unwrap());
 
         let body = "この curl は説明の例です
-curl -H 'X-API-Key: synthetic' internal-api/v1";
+curl --header 'X-API-Key: synthetic' internal-api/v1";
+        let reason = block_reason(body, &strict());
+        assert_eq!(reason.pattern, ReplyGuardPattern::ExecutionScript);
+        assert_eq!(reason.match_at, body.rfind("curl").unwrap());
+
+        let body = "curl は通信に使うツールです curl -s http://127.0.0.1:8080/v1/jobs";
         let reason = block_reason(body, &strict());
         assert_eq!(reason.pattern, ReplyGuardPattern::ExecutionScript);
         assert_eq!(reason.match_at, body.rfind("curl").unwrap());
@@ -921,12 +907,14 @@ curl -H 'X-API-Key: synthetic' internal-api/v1";
         assert_eq!(reason.pattern, ReplyGuardPattern::InternalSentinel);
         assert_eq!(reason.match_at, body.find("<think>").unwrap());
 
-        let body = "curl だけの言及です\ncurl -X POST \\\n  -d '{\"q\":1}' \\\n  internal-api/v1";
+        let body =
+            "curl だけの言及です\ncurl -X POST \\\n  --data '{\"q\":1}' \\\n  internal-api/v1";
         let reason = block_reason(body, &strict());
         assert_eq!(reason.pattern, ReplyGuardPattern::ExecutionScript);
         assert_eq!(reason.match_at, body.find("curl -X").unwrap());
 
-        let body = "前置です\nenv DEBUG=1 \\\n  curl -X POST \\\n  -d '{\"q\":1}' internal-api/v1";
+        let body =
+            "前置です\nenv DEBUG=1 \\\n  curl -X POST \\\n  --data '{\"q\":1}' internal-api/v1";
         let reason = block_reason(body, &strict());
         assert_eq!(reason.pattern, ReplyGuardPattern::ExecutionScript);
         assert_eq!(reason.match_at, body.find("curl").unwrap());

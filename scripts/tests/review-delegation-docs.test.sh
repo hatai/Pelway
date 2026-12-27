@@ -65,8 +65,13 @@ check agents_human_account AGENTS.md \
   'human'\''s account' \
   'has explicitly chosen the wording or the option'
 
+# 自動レビューはレビュー担当に数えないこと（Issue #1554）。
+check agents_reviewer_count AGENTS.md \
+  'do not count as a reviewer'
+
 check projects_reviewer .agents/skills/claude-code-projects/SKILL.md \
   'skill `code-review` と `security-review`' \
+  'git fetch origin main' \
   '使う手順は main の版に固定する' \
   'main から作った worktree でサブエージェントを立てる' \
   '`<!-- ai-review`'

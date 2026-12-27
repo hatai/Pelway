@@ -55,7 +55,7 @@ mise run client:bootstrap   # 依存を入れる（Electron の本体は client:
 mise run client:dev         # ローカルの Pelway サーバーと Electron の開発版を一緒に起動する
 mise run client:stop        # この worktree の client:dev を止める
 mise run client:verify      # 整形・lint・文言検査・未使用コードの検査・型検査・試験（mise run verify からも回る）
-mise run client:e2e         # ビルドしたアプリを Electron で起動して試験する（docs/client-ui-testing.md の 5 節）
+mise run client:e2e         # ビルドしたアプリを Electron とブラウザで開いて試験する（docs/client-ui-testing.md の 5 節）
 ```
 
 デモ機の Windows で、まっさらな状態から起動する手順と実機での確認項目は [docs/testing/windows-client-dev.md](../docs/testing/windows-client-dev.md) にある。

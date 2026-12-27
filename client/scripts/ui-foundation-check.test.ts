@@ -171,6 +171,12 @@ test.each([
   ["入れ子の規則より前の宣言", ".pw-a { color: red; .pw-a { display: flex } }", ["color: red"]],
   ["@media の中の宣言", "@media (min-width: 600px) { .pw-a { color: red } }", ["color: red"]],
   ["url の中の ;", ".pw-a { background: url(data:image/png;base64,a) }", ["background: url(data:image/png;base64,a)"]],
+  ["引用符で囲んだ url の中の )", `.pw-a { cursor: url("data:image/svg+xml,rotate(45)'/>"), auto }`, []],
+  [
+    "引用符で囲んだ url の中の ) と、その前の文字列の中の }",
+    `.pw-a { content: "}" url("a)b"); gap: 1px }`,
+    [`content: "}" url("a)b")`, "gap: 1px"],
+  ],
   ["文字列の中の } と ;", `.pw-a { content: "};"; gap: 1px }`, [`content: "};"`, "gap: 1px"]],
   [
     "正本に無いトークンと、トークンの代わりの値",

@@ -50,6 +50,13 @@
       "skillPath": "skills/engineering/domain-modeling/SKILL.md",
       "computedHash": "b78689833404148c769077355e12dbe5ad996a158a1e21e58ddf169e439d9d8c"
     },
+    "e2e": {
+      "source": "e2e-inc/e2e",
+      "ref": "e2e@0.26.1",
+      "sourceType": "github",
+      "skillPath": "skills/e2e/SKILL.md",
+      "computedHash": "923471e3415a59693e64049c74821a540ac2aa3e948a4f6347cea1e17d517a5c"
+    },
     "fnox": {
       "source": "jdx/fnox",
       "commit": "5f07cbe8fc99b7b258afd5639cb808992f8d578a",

@@ -1,6 +1,6 @@
 # run の証拠
 
-skill `verify-pelway` の 4 章で、証拠の中身を読むとき、合否の根拠を確かめるとき、証拠の段で FAIL になったときに読む。「N 章」「前提 N」「守ること」は `SKILL.md` の節を指す。各章の「失敗」の条件の正本は `SKILL.md` である。
+skill `verify-pelway` の 4 章で、証拠の中身を読むとき、合否の根拠を確かめるとき、証拠の段で FAIL になったときに読む。「N 章」「前提 N」「守ること」は `references/verify-run.md` の節を指す。各章の「失敗」の条件の正本は `references/verify-run.md` である。
 
 ## 4. 証拠
 
