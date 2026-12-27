@@ -258,7 +258,7 @@ fn encryption_is_read_from_the_structure() {
         (zip(&[0, 1]), Encrypted),
         (zip(&[1, 0]), Encrypted),
         (MIXED_ZIP.to_vec(), Encrypted),
-        (many, Encrypted),
+        (many.clone(), Encrypted),
         (pdf("(/Encrypt 5 0 R)", &table("/Size 1")), Plain),
         (
             pdf(
@@ -296,8 +296,19 @@ fn encryption_is_read_from_the_structure() {
     uncounted[end + 10] = 1;
     let mut unfinished = pdf("", &table("/Size 1"));
     unfinished.truncate(unfinished.len() - "%%EOF\n".len());
+    // ZIP64 の終端の記録と食い違う、従来の終端の記録。どちらを使うかは、読む道具で分かれる。
+    let old_end = many.len() - 24;
+    let disagreeing = [4, 6, 8, 10, 12, 16].map(|field| {
+        let mut bytes = many.clone();
+        bytes[old_end + field] ^= 1;
+        bytes
+    });
+    // ZIP64 の終端の記録と、その位置を書いた記録の間に、どこからも指されないバイトがある ZIP。
+    let mut detached = many;
+    detached.insert(old_end - 20, 0);
     let refused = [
         shifted,
+        detached,
         // 2 件目の、暗号化した項目を件数に数えない。
         uncounted,
         // ローカルヘッダーの、2 件目の印と、1 件目の暗号化のフラグ。
@@ -313,10 +324,10 @@ fn encryption_is_read_from_the_structure() {
         pdf("", "7 0 obj <</Type/Page/Size 1>> stream"),
         pdf("", "7 0 obj <</Type/XRef/Size 1>> endobj"),
     ];
-    for bytes in refused {
-        let err = f.vault.stage(&WS.into(), None, &bytes[..]).unwrap_err();
-        let shown = String::from_utf8_lossy(&bytes);
-        assert_eq!(err, StageError::UnsupportedType, "{shown}");
+    for bytes in refused.into_iter().chain(disagreeing) {
+        let result = f.vault.stage(&WS.into(), None, &bytes[..]);
+        let end = String::from_utf8_lossy(&bytes[bytes.len().saturating_sub(200)..]);
+        assert_eq!(result.err(), Some(StageError::UnsupportedType), "{end}");
     }
 }
 

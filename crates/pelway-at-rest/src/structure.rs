@@ -82,16 +82,31 @@ fn zip(file: &mut (impl Read + Seek)) -> io::Result<Option<Encryption>> {
         && locator.starts_with(b"PK\x06\x07")
     {
         end = file.seek(SeekFrom::Start(int(&locator[8..16])))?;
-        let mut record = [0; 56];
-        file.read_exact(&mut record)?;
-        if !record.starts_with(b"PK\x06\x06") {
+        let mut zip64 = [0; 56];
+        file.read_exact(&mut zip64)?;
+        // どちらの記録を使うかは、読む道具で分かれる。従来の記録の欄は、ZIP64 の記録と同じ値か、
+        // 「ZIP64 の記録を見よ」の印（全ビット 1）でなければ断る。
+        let agrees = [
+            (4..6, 16..20),
+            (6..8, 20..24),
+            (8..10, 24..32),
+            (10..12, 32..40),
+            (12..16, 40..48),
+            (16..20, 48..56),
+        ]
+        .into_iter()
+        .map(|(old, new)| (&record[old], &zip64[new]))
+        .all(|(old, new)| old.iter().all(|b| *b == 0xff) || int(old) == int(new));
+        let locator_at = start + (at - ZIP64_LOCATOR_LEN) as u64;
+        let adjoins = int(&zip64[4..12]).checked_add(end + 12) == Some(locator_at);
+        if !(zip64.starts_with(b"PK\x06\x06") && agrees && adjoins) {
             return Ok(None);
         }
-        split = record[16..24] != [0; 8] || record[24..32] != record[32..40];
+        split = zip64[16..24] != [0; 8] || zip64[24..32] != zip64[32..40];
         (count, size, offset) = (
-            int(&record[32..40]),
-            int(&record[40..48]),
-            int(&record[48..56]),
+            int(&zip64[32..40]),
+            int(&zip64[40..48]),
+            int(&zip64[48..56]),
         );
     }
     if split || offset.checked_add(size) != Some(end) {
