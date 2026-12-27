@@ -1,6 +1,7 @@
 /** @jsxImportSource octane */
 import { message, type Locale, type MessageKey } from "@pelway/i18n";
 import { Banner, Button, TextInput } from "@pelway/ui";
+import type { KeyboardEvent } from "octane";
 import { useId, useLayoutEffect, useRef, useState } from "octane";
 import { OutcomeForm, type ConfirmOutcome } from "./OutcomeForm";
 
@@ -96,21 +97,30 @@ export function ApprovalCard(props: ApprovalCardProps) {
   // 古い版をもとに書いた文は、版が変わったら捨てる。残すと、今の版への変更を気づかずに上書きできてしまう。
   const isEditing = draft?.version === version && isAwaiting && isDecider;
 
-  const changeDraft = (next: typeof draft, focus: "editor" | "fix") => {
+  const changeDraft = (next: typeof draft, focus: "editor" | "fix" | null) => {
     nextFocus.current = focus;
     setDraft(next);
   };
 
-  // 押したボタンは消えるか無効になり、フォーカスが外れるので、続きを操作できる所へ移す。
+  const hasFocus = () => cardRef.current?.contains(document.activeElement) === true;
+  // 描画の後では、消えた要素にあったフォーカスがカードの中だったのか分からないので、先に見ておく。
+  const hadFocus = hasFocus();
+  // フォーカスのある要素が消えるか無効になると、キーボードで続きを操作できなくなるので、カードの中へ移す。
   useLayoutEffect(() => {
-    if (nextFocus.current === null) return;
-    const target = nextFocus.current === "editor" ? editorRef.current : fixRef.current;
+    const next = nextFocus.current;
     nextFocus.current = null;
-    // 保存を待つ間にカードの外へ移った人からは、フォーカスを奪わない。
-    const active = document.activeElement;
-    if (active !== null && active !== document.body && cardRef.current?.contains(active) !== true) return;
+    if (next === null && (!hadFocus || (hasFocus() && !document.activeElement?.matches(":disabled")))) return;
+    const target = next === "editor" ? editorRef.current : next === "fix" ? fixRef.current : null;
     (target === null || target.disabled ? titleRef.current : target)?.focus();
-  }, [draft]);
+  });
+
+  /** 押し続けている Enter を、最初に受けた要素。 */
+  const keyDownTarget = useRef<EventTarget | null>(null);
+  // Enter を押し続けたままフォーカスが移ると、移った先で改行が入るか、ボタンが押される。
+  const stopHeldEnter = (event: KeyboardEvent) => {
+    if (!event.repeat) keyDownTarget.current = event.target;
+    else if (event.key === "Enter" && event.target !== keyDownTarget.current) event.preventDefault();
+  };
 
   const showLatest = () => {
     // 押したボタンは消える。替わった中身を初めから読めるように、見出しへ移す。
@@ -121,15 +131,16 @@ export function ApprovalCard(props: ApprovalCardProps) {
   const save = async () => {
     if (draft === null) return;
     setSaving(true);
+    // 押したボタンは無効になる。保存中も無効にならない編集欄へ移し、待つ間にカードの外へ移った人を見分ける。
+    editorRef.current?.focus();
     const saved = await onRevise(id, draft.body);
     setSaving(false);
-    // 「送る」へは移さない。Enter を押し続けていると、そのまま承認してしまう。
-    if (saved) changeDraft(null, "fix");
-    else changeDraft({ ...draft, failed: true }, "editor");
+    // 「送る」へは移さない。続けて Enter を押すと、そのまま承認してしまう。
+    changeDraft(saved ? null : { ...draft, failed: true }, hasFocus() ? (saved ? "fix" : "editor") : null);
   };
 
   return (
-    <section ref={cardRef} class="pw-approval" aria-labelledby={headingId}>
+    <section ref={cardRef} class="pw-approval" aria-labelledby={headingId} onKeyDown={stopHeldEnter}>
       <div class="pw-approval-label">
         {isAwaiting ? message(locale, "ext-card-label", { name: decider }) : message(locale, "approval-label")}
       </div>
@@ -191,7 +202,13 @@ export function ApprovalCard(props: ApprovalCardProps) {
       ) : null}
       {isAwaiting && isDecider && !isEditing ? (
         <div class="pw-approval-actions">
-          <Button disabled={!canAct} onClick={() => onApprove(id)}>
+          <Button
+            disabled={!canAct}
+            onClick={(event) => {
+              // 保存などのボタンをダブルクリックすると、2 打目が、入れ替わって出たこのボタンに当たることがある。
+              if (event.detail <= 1) onApprove(id);
+            }}
+          >
             {message(locale, "ext-send")}
           </Button>
           <Button

@@ -137,6 +137,15 @@ test("承認ボタンを連打しても、承認と送信は 1 回だけ", async
   expect(server.sends).toHaveLength(1);
 });
 
+test("ダブルクリックの 2 打目では承認しない", async () => {
+  await open();
+  fireEvent.click(button("ext-send"), { detail: 2 });
+  await poll();
+  expect(server.requests.filter((r) => r.path.endsWith("/approve"))).toEqual([]);
+  fireEvent.click(button("ext-send"), { detail: 1 });
+  await screen.findByRole("region", { name: ja("approval-sent") });
+});
+
 test("本文を直す欄の Enter では、保存も承認もしない。空と変更なしは保存できない", async () => {
   await open();
   fireEvent.click(button("ext-fix"));
@@ -225,6 +234,67 @@ describe("フォーカス", () => {
     release();
     await waitFor(() => expect(button("ext-fix").disabled).toBe(false));
     expect(focused()).toBe(composer);
+  });
+
+  test("保存を待つ間にカードの外をクリックしていたら、フォーカスを戻さない", async () => {
+    await open();
+    press("ext-fix");
+    write("直した本文");
+    const release = holdSave("saved");
+    press("approval-revise-save");
+    expect(focused()).toBe(editor());
+    editor().blur();
+    release();
+    await waitFor(() => expect(button("ext-fix").disabled).toBe(false));
+    expect(focused()).toBe(document.body);
+  });
+
+  test("編集中にほかの画面で送られて編集欄が消えたら、カードの見出しへ移る", async () => {
+    await open();
+    press("ext-fix");
+    (server.cards.get(CARD) as ApprovalCard).state = "sending";
+    await poll();
+    const sending = within(screen.getByRole("region", { name: ja("approval-sending") }));
+    expect(focused()).toBe(sending.getByRole("heading"));
+  });
+
+  test("カードの外にいる間に編集欄が消えても、フォーカスを奪わない", async () => {
+    await open();
+    press("ext-fix");
+    const composer = screen.getByRole("textbox", { name: ja("channel.compose") });
+    composer.focus();
+    (server.cards.get(CARD) as ApprovalCard).state = "sending";
+    await poll();
+    expect(screen.getByRole("region", { name: ja("approval-sending") })).toBeTruthy();
+    expect(focused()).toBe(composer);
+  });
+
+  test("「送る」の後は、返事を待つ間も送れた後も、カードの見出しにある", async () => {
+    await open();
+    let release = () => {};
+    const held = new Promise<void>((resolve) => (release = resolve));
+    server.responder = async (request, serve) => {
+      if (request.path.endsWith("/approve")) await held;
+      return serve(request);
+    };
+    press("ext-send");
+    await waitFor(() => expect(button("ext-send").disabled).toBe(true));
+    expect(focused()).toBe(card().getByRole("heading", { name: QUESTION }));
+    release();
+    const sent = await screen.findByRole("region", { name: ja("approval-sent") });
+    expect(focused()).toBe(within(sent).getByRole("heading"));
+  });
+
+  test("押し続けている Enter は、フォーカスが移った先では効かない。そこで押し始めた Enter は効く", async () => {
+    await open();
+    const enter = (target: HTMLElement, repeat: boolean) => fireEvent.keyDown(target, { key: "Enter", repeat });
+    const fix = button("ext-fix");
+    expect(enter(fix, false)).toBe(true);
+    press("ext-fix");
+    expect(enter(editor(), true)).toBe(false);
+    expect(fireEvent.keyDown(editor(), { key: "Tab", repeat: true })).toBe(true);
+    expect(enter(editor(), false)).toBe(true);
+    expect(enter(editor(), true)).toBe(true);
   });
 
   test("「最新の版を見る」の後は、カードの見出しへ移る", async () => {
@@ -455,12 +525,15 @@ describe("本物の送信", () => {
     const shown = await unknown();
     fireEvent.input(basis(shown), { target: { value: "管理画面で一致" } });
     server.responder = () => Promise.reject(new Error("refused"));
+    confirmButton(shown, "approval-confirm-sent").focus();
     fireEvent.click(confirmButton(shown, "approval-confirm-sent"));
     await waitFor(() => expect(within(shown).getByText(ja("approval-confirm-failed"))).toBeTruthy());
     expect((basis(shown) as HTMLTextAreaElement).value).toBe("管理画面で一致");
+    expect(document.activeElement).toBe(basis(shown));
     server.responder = null;
     fireEvent.click(confirmButton(shown, "approval-confirm-sent"));
-    expect(await screen.findByRole("region", { name: ja("approval-sent") })).toBeTruthy();
+    const sent = await screen.findByRole("region", { name: ja("approval-sent") });
+    expect(document.activeElement).toBe(within(sent).getByRole("heading"));
   });
 
   test("承認者でない人には、結果不明を確定するボタンを出さない", async () => {

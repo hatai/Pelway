@@ -1,5 +1,5 @@
 import { message, type MessageKey } from "@pelway/i18n";
-import { fn } from "storybook/test";
+import { expect, fn } from "storybook/test";
 import { asReact, type Story, type StoryMeta } from "../../story";
 import { APPROVAL_ITEM } from "../../story-fixtures";
 import { OutcomeForm, type OutcomeFormProps } from "./OutcomeForm";
@@ -23,6 +23,15 @@ const confirmUntil =
 export const Default: Story<OutcomeFormProps> = {};
 export const NoOperationId: Story<OutcomeFormProps> = { args: { item: { ...item, operationId: null } } };
 export const OtherDecider: Story<OutcomeFormProps> = { args: { item: { ...item, isDecider: false } } };
+/** 返事を待つ間。押したボタンは無効になり、フォーカスは根拠の欄にある。 */
+export const Saving: Story<OutcomeFormProps> = {
+  args: { onConfirmOutcome: fn(() => new Promise<never>(() => {})) },
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.type(canvas.getByRole("textbox"), "送信先に電話で確かめた");
+    await userEvent.click(canvas.getByRole("button", { name: message("ja", "approval-confirm-sent") }));
+    await expect(canvas.getByRole("textbox")).toHaveFocus();
+  },
+};
 export const ReplyFailed: Story<OutcomeFormProps> = {
   args: { onConfirmOutcome: fn(async () => "failed" as const) },
   play: confirmUntil("approval-confirm-failed"),

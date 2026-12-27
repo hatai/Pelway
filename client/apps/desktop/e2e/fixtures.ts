@@ -70,7 +70,13 @@ export interface PelwayServer extends FakePelwayServer {
 interface Fixtures {
   server: PelwayServer;
   /** フォーカスのある要素へのキー入力。Electron でもブラウザでも同じに使う。 */
-  keyboard: { press(key: string): Promise<void>; type(text: string): Promise<void> };
+  keyboard: {
+    press(key: string): Promise<void>;
+    /** 押したままにする。`up` の前に続けて呼ぶと、押し続けたときの繰り返しになる。 */
+    down(key: string): Promise<void>;
+    up(key: string): Promise<void>;
+    type(text: string): Promise<void>;
+  };
 }
 
 /** 試験ごとに偽のサーバーを立て、それにつないだ画面（Electron のアプリかブラウザ）を開いてから試験を始める。 */

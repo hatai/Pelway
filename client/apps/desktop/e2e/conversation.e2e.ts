@@ -64,6 +64,52 @@ test("承認カードを、キーボードだけで続けて直せる。Enter �
   expect(server.sends).toEqual([]);
 });
 
+test("承認カードのボタンで Enter を押し続けても、編集欄に改行が入らず、承認にもならない", async ({
+  keyboard,
+  screen,
+  server,
+}) => {
+  const body = "納期を2週間延ばしたいです。";
+  server.addCard("card-e2e", body);
+  await screen.getByRole("option", "山本").tap();
+  const fix = screen.getByRole("button", "直す");
+  const editor = screen.getByRole("textbox", "本文を直す");
+  /** Enter を押し、フォーカスが `next` に移った後も押し続けてから離す。 */
+  const hold = async (next: typeof fix) => {
+    await keyboard.down("Enter");
+    await expect(next).toBeFocused();
+    for (let i = 0; i < 5; i++) await keyboard.down("Enter");
+    await keyboard.up("Enter");
+    await expect(next).toBeFocused();
+  };
+  await fix.focus();
+  await hold(editor);
+  await expect(editor).toHaveValue(body);
+
+  await screen.getByRole("button", "やめる").focus();
+  await hold(fix);
+
+  await keyboard.press("Enter");
+  await expect(editor).toBeFocused();
+  await keyboard.type("至急です。");
+  await screen.getByRole("button", "直した本文を保存").focus();
+  await hold(fix);
+  expect(server.cards.get("card-e2e")?.payload.body).toContain("至急です。");
+  expect(server.cards.get("card-e2e")?.payload.body).not.toContain("\n");
+  expect(server.sends).toEqual([]);
+});
+
+test("直した本文を保存するボタンをダブルクリックしても、承認にならない", async ({ screen, server }) => {
+  server.addCard("card-e2e", "納期を2週間延ばしたいです。");
+  await screen.getByRole("option", "山本").tap();
+  await screen.getByRole("button", "直す").tap();
+  await screen.getByRole("textbox", "本文を直す").fill("納期を1週間延ばしたいです。");
+  await screen.getByRole("button", "直した本文を保存").doubleTap();
+  await expect(screen.getByRole("button", "直す")).toBeVisible();
+  expect(server.cards.get("card-e2e")).toMatchObject({ card_version: 2, state: "awaiting_send_approval" });
+  expect(server.sends).toEqual([]);
+});
+
 test("「今日」の画面で判断待ちを決めると、会話のカードも決定済みになる", async ({ screen, server }) => {
   server.addDecision("納期の案を2つ出して", "延ばす", "分けて納品する");
   await screen.getByRole("option", "山本").tap();
