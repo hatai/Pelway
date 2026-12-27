@@ -8,12 +8,14 @@ use std::io::Read;
 use std::path::Path;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use object_store::MultipartUpload;
 use pelway_contract::ids::WorkspaceId;
 use sha2::{Digest, Sha256};
 
-use crate::attachments::{AttachmentError, AttachmentStore, STAGING_DIR, map_store_error};
+use crate::attachments::{
+    AttachmentError, AttachmentStore, STAGING_DIR, map_io_error, map_store_error,
+};
 use crate::sniff::Sniffer;
+use crate::structure;
 
 /// 1 件の上限（技術13 §5 の C02）。
 pub const MAX_ATTACHMENT_BYTES: u64 = 50 * 1024 * 1024;
@@ -22,13 +24,6 @@ const STAGING_QUOTA: u64 = 2 * 1024 * 1024 * 1024;
 /// 一度にメモリへ載せる量。S3 互換の保存先の multipart の最小の大きさに合わせる。
 const PART_BYTES: u64 = 5 * 1024 * 1024;
 
-/// 中身を検査できる形か。受領したバイト列から決める。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Encryption {
-    Plain,
-    Encrypted,
-}
-
 /// 受け取りを断った理由。どれも一時領域に何も残さない。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum StageError {
@@ -36,7 +31,7 @@ pub enum StageError {
     TooLarge,
     /// 受け取った量が、宣言された長さと違う。
     LengthMismatch,
-    /// 許可リストに無い種類か、種類を判定できない。
+    /// 許可リストに無い種類か、種類を判定できない。中身がその形式として読めないときも含む。
     UnsupportedType,
     /// workspace の容量か一時領域が足りない。
     QuotaExceeded,
@@ -84,6 +79,11 @@ impl Reservation {
         }
         self.bytes = bytes;
     }
+
+    /// 消せないファイルが残った。開き直すまで数え続ける。
+    fn keep(&mut self) {
+        self.bytes = 0;
+    }
 }
 
 impl Drop for Reservation {
@@ -99,7 +99,6 @@ pub struct StagedContent {
     pub content_hash: String,
     pub mime: &'static str,
     pub size: u64,
-    pub encryption: Encryption,
 }
 
 /// 添付の保存層。同じ `root` を開くのは 1 プロセスだけとする。
@@ -138,8 +137,7 @@ impl std::fmt::Debug for StagedUpload {
 
 impl Drop for StagedUpload {
     fn drop(&mut self) {
-        self.vault
-            .discard_staged(&self.reservation.workspace_id, &self.id);
+        self.vault.discard_staged(&self.id, &mut self.reservation);
     }
 }
 
@@ -185,35 +183,32 @@ impl AttachmentVault {
         }
         let mut reservation = self.reserve(workspace_id, limit)?;
         let id = random_id("up");
-        let mut upload = self.files.begin_staging(workspace_id.as_str(), &id)?;
-        let content = match self.receive(&mut *upload, limit, declared_len, &mut content) {
-            Ok(content) => content,
-            Err(err) => {
-                // 消せなくても、次に開いたときに消える。
-                let _ = futures::executor::block_on(upload.abort());
-                return Err(err);
+        match self.receive(workspace_id, &id, limit, declared_len, &mut content) {
+            Ok(content) => {
+                reservation.shrink_to(content.size);
+                Ok(StagedUpload {
+                    vault: Arc::clone(self),
+                    id,
+                    content,
+                    reservation,
+                })
             }
-        };
-        if let Err(err) = futures::executor::block_on(upload.complete()) {
-            self.discard_staged(workspace_id, &id);
-            return Err(map_store_error(err).into());
+            Err(err) => {
+                self.discard_staged(&id, &mut reservation);
+                Err(err)
+            }
         }
-        reservation.shrink_to(content.size);
-        Ok(StagedUpload {
-            vault: Arc::clone(self),
-            id,
-            content,
-            reservation,
-        })
     }
 
     fn receive(
         &self,
-        upload: &mut dyn MultipartUpload,
+        workspace_id: &WorkspaceId,
+        id: &str,
         limit: u64,
         declared_len: Option<u64>,
         content: &mut impl Read,
     ) -> Result<StagedContent, StageError> {
+        let mut upload = self.files.begin_staging(workspace_id.as_str(), id)?;
         let mut hasher = Sha256::new();
         let mut sniffer = Sniffer::default();
         let mut size = 0;
@@ -239,15 +234,19 @@ impl AttachmentVault {
         if declared_len.is_some_and(|len| len != size) {
             return Err(StageError::LengthMismatch);
         }
-        let (mime, encryption) = sniffer
+        let mime = sniffer
             .finish()
-            .filter(|(mime, _)| self.allowed_mimes.contains(mime))
+            .filter(|mime| self.allowed_mimes.contains(mime))
             .ok_or(StageError::UnsupportedType)?;
+        futures::executor::block_on(upload.complete()).map_err(map_store_error)?;
+        let mut file = self.files.open_staged(workspace_id.as_str(), id)?;
+        if !structure::is_valid(mime, &mut file).map_err(|err| map_io_error(&err))? {
+            return Err(StageError::UnsupportedType);
+        }
         Ok(StagedContent {
             content_hash: format!("sha256:{}", hex(&hasher.finalize())),
             mime,
             size,
-            encryption,
         })
     }
 
@@ -267,9 +266,14 @@ impl AttachmentVault {
         })
     }
 
-    /// 消せなくても、次に開いたときに消える。
-    fn discard_staged(&self, workspace_id: &WorkspaceId, id: &str) {
-        let _ = self.files.remove_staged(workspace_id.as_str(), id);
+    /// 消せなければ、容量の予約を返さない。
+    fn discard_staged(&self, id: &str, reservation: &mut Reservation) {
+        let removed = self
+            .files
+            .remove_staged(reservation.workspace_id.as_str(), id);
+        if matches!(removed, Err(AttachmentError::Io(_))) {
+            reservation.keep();
+        }
     }
 }
 
@@ -291,6 +295,39 @@ fn hex(bytes: &[u8]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::path::PathBuf;
+
+    #[derive(Clone, Copy)]
+    enum Sabotage {
+        /// 移す先をディレクトリでふさぎ、書き終える所で失敗させる。
+        BlockRename,
+        /// 受け取りのディレクトリをファイルに差し替え、片付けも失敗させる。
+        BlockCleanup,
+    }
+
+    /// 読まれたときに一時領域を壊す送り手。
+    struct Sabotaged {
+        staging: PathBuf,
+        sabotage: Sabotage,
+        body: &'static [u8],
+    }
+
+    impl Read for Sabotaged {
+        fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+            if !self.body.is_empty() {
+                let mut entries = std::fs::read_dir(&self.staging)?;
+                let upload = entries.next().expect("受け取り中の 1 件")?.path();
+                match self.sabotage {
+                    Sabotage::BlockRename => std::fs::create_dir(upload.join("content"))?,
+                    Sabotage::BlockCleanup => {
+                        std::fs::remove_dir_all(&upload)?;
+                        std::fs::write(&upload, b"")?;
+                    }
+                }
+            }
+            self.body.read(buf)
+        }
+    }
 
     #[test]
     fn reservations_count_against_the_staging_quota() {
@@ -317,6 +354,23 @@ mod tests {
         assert_eq!(lock(&vault.reserved)[&a], 4);
         drop(staged);
         assert_eq!(lock(&vault.reserved)[&a], 0);
+
+        // 書き終えられなくても、消せれば返し、消せなければ数え続ける。
+        for (sabotage, held) in [
+            (Sabotage::BlockRename, 0),
+            (Sabotage::BlockCleanup, MAX_ATTACHMENT_BYTES),
+        ] {
+            let content = Sabotaged {
+                staging: root.join(STAGING_DIR).join("ws-a"),
+                sabotage,
+                body: b"text",
+            };
+            let err = vault.stage(&a, None, content).unwrap_err();
+            assert!(matches!(err, StageError::Storage(_)), "{err:?}");
+            assert_eq!(lock(&vault.reserved)[&a], held);
+            let left = std::fs::read_dir(root.join(STAGING_DIR).join("ws-a"));
+            assert_eq!(left.expect("staging").count() as u64, held.min(1));
+        }
         std::fs::remove_dir_all(&root).expect("cleanup");
     }
 }

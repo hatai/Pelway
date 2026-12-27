@@ -4,9 +4,7 @@ use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use pelway_at_rest::vault::{
-    AttachmentVault, Encryption, MAX_ATTACHMENT_BYTES, StageError, StagedUpload,
-};
+use pelway_at_rest::vault::{AttachmentVault, MAX_ATTACHMENT_BYTES, StageError, StagedUpload};
 
 const WS: &str = "ws-a";
 const TEXT: &[u8] = "合成の添付\n".as_bytes();
@@ -69,14 +67,11 @@ fn staged_content_is_measured_from_the_received_bytes() {
     let (first, twin) = (f.stage(TEXT), f.stage(TEXT));
     assert_eq!(first.content().mime, "text/plain");
     assert_eq!(first.content().size, TEXT.len() as u64);
-    assert_eq!(first.content().encryption, Encryption::Plain);
     // `printf '合成の添付\n' | sha256sum` の値。
     let expected = "sha256:52d4563af739129c7366c795f706c70556f3c1856d4c3b7081481d39b14d9645";
     assert_eq!(first.content().content_hash, expected);
     assert_eq!(twin.content().content_hash, expected);
     assert_ne!(big.content().content_hash, expected);
-    let zip = f.stage(b"PK\x03\x04\x14\x00\x01\x00rest");
-    assert_eq!(zip.content().encryption, Encryption::Encrypted);
 }
 
 #[test]
@@ -153,18 +148,43 @@ fn oversized_uploads_are_refused() {
 #[test]
 fn unlisted_types_are_refused() {
     let f = fixture("types");
-    let refused: [&[u8]; 5] = [
+    let refused: [&[u8]; 13] = [
         b"",
         b"\x89PNG\r\n\x1a\nrest",
         b"\x7fELF\x02\x01\x01",
         b"text with nul\0",
         b"\x83\x65\x83\x58\x83\x67",
+        // 読み解かないと内容が決まらない、文字の形式。
+        b"<!DOCTYPE html><p>x</p>",
+        b"\xef\xbb\xbf \n<svg xmlns='http://www.w3.org/2000/svg'/>",
+        b"<?xml version='1.0'?><a/>",
+        b"{\\rtf1 x}",
+        b"{\"a\": \"\\u0042\"}\n",
+        b"[1]\n[2]\n",
+        // 許可していても、構造を読めるようになるまで断る。
+        b"%PDF-1.7\n%%EOF",
+        b"PK\x03\x04\x14\0\0\0rest",
     ];
     for bytes in refused {
         let err = f.vault.stage(&WS.into(), None, bytes).unwrap_err();
         assert_eq!(err, StageError::UnsupportedType, "{bytes:?}");
     }
     assert_eq!(f.files(), [""; 0]);
+}
+
+#[test]
+fn text_that_only_resembles_markup_is_accepted() {
+    let f = fixture("prose");
+    for text in [
+        "",
+        "< 3 件",
+        "[2026-12-27] 開始",
+        "{名前} さんへ",
+        "本文 <b>",
+    ] {
+        let text = format!("{text}\n");
+        assert_eq!(f.stage(text.as_bytes()).content().mime, "text/plain");
+    }
 }
 
 #[test]

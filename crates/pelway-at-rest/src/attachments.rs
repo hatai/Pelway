@@ -11,12 +11,14 @@
 //! - 同期 API。[`LocalFileSystem`] の操作は tokio ランタイムが無い環境ではその場で
 //!   実行される（`maybe_spawn_blocking` の退化動作）ため、[`futures::executor::block_on`]
 //!   で駆動する。ランタイムを持ち込まない。
-//! - 一時領域は `staging/<workspace_id>/<name>`。
+//! - 一時領域は `staging/<workspace_id>/<name>/content`。書きかけのファイルも同じ
+//!   ディレクトリにできるので、ディレクトリごと消せば何も残らない。
 //! - ネットワークには触れない（ローカル実装のみ）。
 
 #![forbid(unsafe_code)]
 
-use std::path::Path;
+use std::fs::File;
+use std::path::{Path, PathBuf};
 
 use object_store::local::LocalFileSystem;
 use object_store::path::Path as StorePath;
@@ -82,9 +84,23 @@ impl AttachmentStore {
         futures::executor::block_on(self.store.put_multipart(&location)).map_err(map_store_error)
     }
 
+    /// 一時領域の `name` を、構造を調べるために開く。
+    pub(crate) fn open_staged(&self, workspace: &str, name: &str) -> Result<File, AttachmentError> {
+        File::open(self.staged_path(workspace, name)?).map_err(|err| map_io_error(&err))
+    }
+
+    /// 一時領域の `name` を、書きかけの分も含めて消す。
     pub(crate) fn remove_staged(&self, workspace: &str, name: &str) -> Result<(), AttachmentError> {
+        let path = self.staged_path(workspace, name)?;
+        let directory = path.parent().ok_or(AttachmentError::NotFound)?;
+        std::fs::remove_dir_all(directory).map_err(|err| map_io_error(&err))
+    }
+
+    fn staged_path(&self, workspace: &str, name: &str) -> Result<PathBuf, AttachmentError> {
         let location = staging_location(workspace, name)?;
-        futures::executor::block_on(self.store.delete(&location)).map_err(map_store_error)
+        self.store
+            .path_to_filesystem(&location)
+            .map_err(map_store_error)
     }
 
     /// 添付 `name` の中身を `workspace` の下に保存する（上書きする）。
@@ -127,6 +143,7 @@ fn staging_location(workspace: &str, name: &str) -> Result<StorePath, Attachment
         STAGING_DIR,
         safe_segment(workspace)?,
         safe_segment(name)?,
+        "content",
     ]))
 }
 
@@ -153,6 +170,14 @@ fn safe_segment(segment: &str) -> Result<&str, AttachmentError> {
     }
 }
 
+/// ファイルを直接扱うときの失敗。
+pub(crate) fn map_io_error(error: &std::io::Error) -> AttachmentError {
+    if error.kind() == std::io::ErrorKind::NotFound {
+        return AttachmentError::NotFound;
+    }
+    AttachmentError::Io(error.to_string())
+}
+
 /// 下位の `object_store` エラーをこの crate のエラーへ対応付ける。
 pub(crate) fn map_store_error(error: object_store::Error) -> AttachmentError {
     if matches!(error, object_store::Error::NotFound { .. }) {
@@ -169,7 +194,6 @@ pub(crate) fn map_store_error(error: object_store::Error) -> AttachmentError {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::path::PathBuf;
     use std::sync::atomic::{AtomicU64, Ordering};
 
     /// テストごとに一意のルートを作る（並行テストで衝突しない）。
