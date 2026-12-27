@@ -44,6 +44,7 @@ export const RevisionCancelled: Story<ApprovalCardProps> = {
 export const SendFocused: Story<ApprovalCardProps> = {
   play: async ({ canvas, userEvent }) => {
     await userEvent.tab();
+    await userEvent.tab();
     await waitFor(() => expect(canvas.getByRole("button", press("ext-send"))).toHaveFocus());
   },
 };
