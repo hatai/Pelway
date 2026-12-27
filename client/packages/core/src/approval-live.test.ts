@@ -35,6 +35,11 @@ const loseResponses = () => {
   };
 };
 
+const refuse =
+  (code: string): NonNullable<FakePelwayServer["responder"]> =>
+  (request, serve) =>
+    request.path === APPROVE ? Response.json({ code }, { status: 422 }) : serve(request);
+
 beforeEach(() => {
   server = createFakePelwayServer();
   server.addCard(CARD, "納期を2週間延ばしたいです。");
@@ -84,12 +89,11 @@ describe("取得", () => {
     async (broken) => {
       Object.assign(server.addCard(CARD, "x"), broken);
       if ("payload" in broken) {
+        const mail = { recipient: "x", action_kind: "customer_send", state: "awaiting_send_approval" };
+        const listed = { card_id: CARD, channel_id: "ch-demo-anken-b", ...mail };
         server.responder = async (request, serve) =>
           request.path.endsWith("/inbox")
-            ? Response.json({
-                needs_my_decision: [{ card_id: CARD, channel_id: "ch-demo-anken-b", action_kind: "customer_send" }],
-                my_requests: [],
-              })
+            ? Response.json({ needs_my_decision: [listed], my_requests: [] })
             : serve(request);
       } else if ("state" in broken) {
         (server.cards.get(CARD) as { requester: string }).requester = "m-yamamoto";
@@ -160,11 +164,23 @@ describe("承認", () => {
 
   test("送れない内容と断られたら、取り直しても知らせを残し、押せないままにする", async () => {
     const session = await open();
-    server.responder = (request, serve) =>
-      request.path === APPROVE ? Response.json({ code: "recipient_not_allowed" }, { status: 422 }) : serve(request);
+    server.responder = refuse("expired");
     await session.approve(CARD);
     await session.refresh();
-    expect(view(session)).toMatchObject({ problem: "recipient_not_allowed", canAct: false, outdated: false });
+    expect(view(session)).toMatchObject({ problem: "expired", canAct: false, outdated: false });
+  });
+
+  test("サーバーの設定が原因で断られたら、知らせを残したまま、設定が直った後に押し直せる", async () => {
+    const session = await open();
+    server.responder = refuse("recipient_not_allowed");
+    await session.approve(CARD);
+    await session.refresh();
+    expect(view(session)).toMatchObject({ problem: "recipient_not_allowed", canAct: true, outdated: false });
+    expect(approvals()).toHaveLength(1);
+    server.responder = null;
+    await session.approve(CARD);
+    expect(view(session)).toMatchObject({ card: { state: "sent_awaiting_reply" }, problem: null });
+    expect(server.sends).toHaveLength(1);
   });
 
   test("送信中に変わったカードは、版が同じでも押せなくする", async () => {
@@ -291,6 +307,69 @@ describe("外部への送信", () => {
     expect(view(session).card.payload.body).toBe(card.payload.body);
     session.showLatest(CARD);
     expect(view(session).card.payload.body).toBe("別の画面で直した本文");
+  });
+
+  test("見ていた送り方と違うと断られたら、すぐに取り直し、今の送り方を見せてから承認し直せる", async () => {
+    server.sendRoute = { kind: "simulated" };
+    const session = await open();
+    server.sendRoute = { kind: "live", from: "sender@example.invalid" };
+    await session.approve(CARD);
+    expect(server.sends).toEqual([]);
+    expect(view(session)).toMatchObject({
+      card: { send_route: { kind: "simulated" } },
+      canAct: false,
+      outdated: true,
+      hasLatest: true,
+      routeChanged: true,
+    });
+    session.showLatest(CARD);
+    expect(view(session)).toMatchObject({
+      card: { send_route: { kind: "live" } },
+      canAct: true,
+      outdated: false,
+      routeChanged: false,
+    });
+    await session.approve(CARD);
+    expect(server.sends).toHaveLength(1);
+    expect(keys().size).toBe(2);
+  });
+
+  test("サーバーに届かなかった承認の確かめ直しは、送り方が変わっていたら送信にならない", async () => {
+    server.sendRoute = { kind: "simulated" };
+    const session = await open();
+    server.responder = () => Promise.reject(new Error("refused"));
+    await session.approve(CARD);
+    server.responder = null;
+    server.sendRoute = { kind: "live", from: "sender@example.invalid" };
+    now = 1000;
+    await session.refresh();
+    expect(approvals().map((r) => (r.body as { send_route: string }).send_route)).toEqual(["simulated", "simulated"]);
+    expect(server.sends).toEqual([]);
+    expect(view(session)).toMatchObject({ checking: false, canAct: false, routeChanged: true });
+  });
+
+  test.each([
+    ["送り方の種類", { kind: "loopback", from: "sender@example.invalid" }],
+    ["送信元", { kind: "live", from: "other@example.invalid" }],
+  ] as const)("見ている間に%sが変わったら、見せてから承認し直させる", async (_, route) => {
+    const session = await open();
+    server.sendRoute = route;
+    await session.refresh();
+    expect(view(session)).toMatchObject({ canAct: false, routeChanged: true });
+    session.showLatest(CARD);
+    expect(view(session)).toMatchObject({ card: { send_route: route }, canAct: true });
+  });
+
+  test("別の画面で確定済みで断られたら、カードを取り直して今の状態を出す", async () => {
+    server.mailResult = { kind: "unknown", reason: "no_response" };
+    const session = await open();
+    await session.approve(CARD);
+    const other = await open("m-tanaka");
+    other.switchActor("m-yamamoto");
+    expect(await other.confirmOutcome(CARD, "sent", "管理画面で一致")).toBe("confirmed");
+    expect(view(session).card.state).toBe("outcome_unknown");
+    expect(await session.confirmOutcome(CARD, "not_sent", "見つからない")).toBe("refused");
+    expect(view(session).card.state).toBe("sent_awaiting_reply");
   });
 
   test("結果不明を確定すると、見ていた版と根拠を承認者として送り、確定の後のカードを出す", async () => {

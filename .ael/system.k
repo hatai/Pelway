@@ -19,7 +19,11 @@ ael.Component("outside_demo") {
 ael.Component("runner") {
     title = "pelway-runner"
     statement = "メンションから仕事を起こし、LLM への到達を受け持つ。"
-    description = "本体が runner_demo の台本を直接参照しているので、デモ実装への依存はここでは禁じていない。"
+    forbids = [
+        ael.Forbid(ref.component("runner_demo")) {
+            reason = "依存は runner_demo から本体への一方向にする。本体はデモ実装を知らずに動く。"
+        }
+    ]
 }
 
 ael.Component("runner_demo") {

@@ -1,9 +1,12 @@
 #!/usr/bin/env bun
 /**
- * 開発用に留める crate 間の依存が、通常・ビルドの依存に入っていないことを確かめる（Issue #1158）。
- * AEL（.ael/）はソースの import だけを見て Cargo.toml の依存の区分を見ないので、`ael-check` タスクで一緒に走らせる。
+ * AEL（.ael/）が見ない 2 つを確かめ、`ael-check` タスクで一緒に走らせる（Issue #1158・#1688）。
+ * - 開発用に留める crate 間の依存が、通常・ビルドの依存に入っていないこと。AEL は Cargo.toml の依存の区分を見ない。
+ * - src/ に `extern crate … as …` が無いこと。AEL は extern crate で付けた別名を追えず、別名越しの参照を通してしまう。
  */
 import { spawnSync } from "node:child_process";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 
 // [依存する側, dev-dependencies に留める相手]。理由は .ael/system.k の同じ境界の reason にある。
 const DEV_ONLY: [string, string][] = [
@@ -27,6 +30,13 @@ for (const [from, to] of DEV_ONLY) {
     failed = true;
   } else if (pkg.dependencies.some((d) => d.name === to && d.kind !== "dev")) {
     console.error(`crate-deps-check: ${from} の ${to} への依存は dev-dependencies に留める（理由は .ael/system.k）`);
+    failed = true;
+  }
+}
+for (const file of new Bun.Glob("crates/*/src/**/*.rs").scanSync({ cwd: root })) {
+  const source = readFileSync(join(root, file), "utf8").replace(/\/\/.*/g, "");
+  if (/\bextern\s+crate\s+(r#)?\w+\s+as\b/.test(source)) {
+    console.error(`crate-deps-check: ${file.replaceAll("\\", "/")}: extern crate に別名を付けない（AEL が参照を追えない。use … as を使う）`);
     failed = true;
   }
 }

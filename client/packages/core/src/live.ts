@@ -1,4 +1,4 @@
-// 実サーバーとの通信層。チャンネル・メッセージ・承認カードの取得、投稿、カードの改訂と承認、
+// 実サーバーとの通信層。チャンネル・メッセージ・承認カード・判断待ちの取得、投稿、カードの改訂と承認、判断の決定、
 // 表示ユーザーの切り替え、接続状態を持つ。
 // fetch は外から受け取り、画面へは書き換えない値（LiveSnapshot）で渡す。取り直す間隔は呼び出し側が決める。
 //
@@ -14,8 +14,16 @@ import type {
   ChannelMember,
   ConfirmedResult,
   ConfirmOutcomeRequest,
+  DecideRequest,
+  DecisionError,
+  DecisionId,
+  DecisionListItem,
+  DecisionOutcome,
   FetchLike,
+  Inbox,
+  InboxItem,
   MemberKind,
+  OptionId,
   PostMessageRequest,
   ReviseError,
   ReviseOutcome,
@@ -26,7 +34,8 @@ import type {
   TaskState,
 } from "@pelway/contracts";
 import { ApprovalDesk, type ApprovalView } from "./approval-desk";
-import { approvePath, cardPath, err, ok, outcomePath, revisePath } from "./contract";
+import { approvePath, cardPath, decidePath, decisionsPath, err, ok, outcomePath, revisePath } from "./contract";
+import { DecisionDesk, type DecisionView } from "./decision-desk";
 
 /** 1 回の要求で取るメッセージの件数。続きは `after_seq` で取る。 */
 export const MESSAGE_PAGE_LIMIT = 200;
@@ -43,6 +52,10 @@ export interface LiveSnapshot {
   readonly messages: readonly StoredMessage[];
   /** 表示中のチャンネルの、メールの承認カード（見つけた順）。 */
   readonly approvals: readonly ApprovalView[];
+  /** この画面で見つけた判断（待ち始めた順）。表示中でないチャンネルのものと、前の表示ユーザーのものも残る。 */
+  readonly decisions: readonly DecisionView[];
+  /** 表示ユーザーの、承認カードの一覧。チャンネルでは絞らない。今の表示ユーザーの分をまだ取れていなければ null。 */
+  readonly inbox: Inbox | null;
   /** 表示ユーザーの member_id。GET の `actor` と、投稿のヘッダーに使う。 */
   readonly actorId: string;
   /** 表示中のチャンネルの履歴を一度でも取れたか。取れるまでは投稿させない（投稿の成功が、履歴の失敗を隠すため）。 */
@@ -85,18 +98,21 @@ export interface LiveSessionOptions {
   nowMs?: () => number;
 }
 
-/** 結果不明の確定の結果。`failed` は、確定されたか分からないときと、断られたとき。 */
-export type ConfirmReply = "confirmed" | "basis_too_long" | "failed";
+/** 結果不明の確定の結果。`refused` はサーバーが断ったとき、`failed` は確定されたか分からないとき。 */
+export type ConfirmReply = "confirmed" | "basis_too_long" | "refused" | "failed";
 
 /** 1 回の取り直しで得たもの。 */
 interface Loaded extends Pick<LiveSnapshot, "channel" | "messages" | "actorId"> {
   cards: ApprovalCardDetail[];
+  waiting: DecisionListItem[];
+  inbox: Inbox;
 }
 
 export class LiveSession {
   readonly #options: LiveSessionOptions;
   readonly #listeners = new Set<() => void>();
   readonly #desk: ApprovalDesk;
+  readonly #decisions = new DecisionDesk();
   #snapshot: LiveSnapshot;
   /** 取り直しと投稿を 1 つずつ進める列。投稿の前に始めた取得が、投稿を足した一覧を古い内容で上書きしない。 */
   #queue: Promise<unknown> = Promise.resolve();
@@ -112,6 +128,8 @@ export class LiveSession {
       channel: null,
       messages: [],
       approvals: [],
+      decisions: [],
+      inbox: null,
       actorId: options.actorId,
       canPost: false,
     };
@@ -145,9 +163,21 @@ export class LiveSession {
         this.#update({ connection: "offline" });
         throw error;
       }
-      const { cards, ...rest } = next;
-      this.#desk.sync(cards, rest.messages.at(-1)?.message_id ?? null);
-      this.#update({ connection: "connected", ...rest, canPost: rest.channel !== null, approvals: this.#desk.views() });
+      const { cards, waiting, ...rest } = next;
+      const lastMessageId = rest.messages.at(-1)?.message_id ?? null;
+      this.#desk.sync(cards, lastMessageId);
+      this.#decisions.sync(waiting, rest.actorId, lastMessageId);
+      if (rest.channel !== null) {
+        this.#decisions.prune(rest.channel.channel_id, new Set(rest.messages.map((m) => m.message_id)));
+      }
+      this.#update({
+        connection: "connected",
+        ...rest,
+        canPost: rest.channel !== null,
+        approvals: this.#desk.views(),
+        decisions: this.#decisions.views(),
+      });
+      for (const request of this.#decisions.dueReplays(rest.actorId)) await this.#sendDecide(request, rest.actorId);
       for (const { request, operatorId } of this.#desk.dueRechecks()) await this.#sendApprove(request, operatorId);
     });
   }
@@ -189,10 +219,21 @@ export class LiveSession {
     return this.#enqueue(async () => {
       const path = outcomePath(encodeURIComponent(cardId));
       const reply = await this.#operate(path, actorId, request, () => null);
-      if (reply.kind === "ok") await this.#reloadCard(cardId, actorId);
-      if (reply.kind === "ok") return "confirmed";
-      return reply.kind === "rejected" && reply.code === "basis_too_long" ? "basis_too_long" : "failed";
+      if (reply.kind === "unknown") return "failed";
+      if (reply.kind === "rejected" && reply.code === "basis_too_long") return "basis_too_long";
+      // 断られたのは、別の画面での確定などで、見せている状態が古いとき。
+      await this.#reloadCard(cardId, actorId);
+      return reply.kind === "ok" ? "confirmed" : "refused";
     });
+  }
+
+  /** 判断待ちを、選んだ案に決める。結果は `decisions` に出る。結果を待つ間と、決まった後は送らない。 */
+  async decide(decisionId: DecisionId, optionId: OptionId): Promise<void> {
+    const { actorId } = this.#snapshot;
+    const request = this.#decisions.pressDecide(decisionId, optionId, actorId);
+    if (request === null) return;
+    this.#publishDecisions();
+    await this.#enqueue(() => this.#sendDecide(request, actorId));
   }
 
   /** 版が変わって承認できなくなったカードを、今の版に替えて見せる。 */
@@ -204,7 +245,7 @@ export class LiveSession {
   /** 表示ユーザーを替える。表示中のチャンネルの人のメンバーでなければ替えずに false を返す。 */
   switchActor(memberId: string): boolean {
     if (findHuman(this.#snapshot.channel, memberId) === undefined) return false;
-    this.#update({ actorId: memberId });
+    if (memberId !== this.#snapshot.actorId) this.#update({ actorId: memberId, inbox: null });
     return true;
   }
 
@@ -269,8 +310,21 @@ export class LiveSession {
       // 応答が無い・5xx・読めない応答では、承認されたかどうかが分からない。
       const error = known ? ({ code: reply.code } as ApproveError) : { code: "approval_in_progress" as const };
       this.#desk.onApproveResult(request, err(error));
+      // 今の送り方を、次の取り直しを待たずに見せられるようにする。
+      if (error.code === "send_route_mismatch") await this.#reloadCard(request.card_id, operatorId);
     }
     this.#publishApprovals();
+  }
+
+  async #sendDecide(request: DecideRequest, operatorId: string): Promise<void> {
+    // 送る順番を待つ間に、サーバーが作り直されて同じ ID の別の判断に替わっていれば、前の判断への選択を送らない。
+    if (!this.#decisions.isAwaiting(request)) return;
+    const path = decidePath(encodeURIComponent(request.decision_id));
+    const reply = await this.#operate(path, operatorId, request, (value) => parseDecisionOutcome(value, request));
+    if (reply.kind === "ok") this.#decisions.onResult(request, reply.value);
+    else if (reply.kind === "unknown") this.#decisions.onResult(request, "unknown");
+    else this.#decisions.onResult(request, CLOSED_CODES.includes(reply.code) ? "closed" : "refused");
+    this.#publishDecisions();
   }
 
   /** 操作の後のカードを取り直して見せる。取れなければ、次の取り直しに任せる。 */
@@ -308,21 +362,34 @@ export class LiveSession {
     const channels = parseArray(await this.#get(`/v1/workspaces/${workspace}/channels`, actorId), parseChannel);
     const selected = this.#snapshot.channel?.channel_id;
     const channel = channels.find((c) => c.channel_id === selected) ?? channels[0] ?? null;
-    if (channel === null) return { channel: null, messages: [], cards: [], actorId };
+    if (channel === null) {
+      return {
+        channel: null,
+        messages: [],
+        cards: [],
+        waiting: [],
+        inbox: { needs_my_decision: [], my_requests: [] },
+        actorId,
+      };
+    }
     const viewer = findHuman(channel, actorId) ?? channel.members.find((m) => m.member_kind === "human");
     const viewerId = viewer?.member_id ?? actorId;
     // 最初の取得では、残りを待つ間と取れなかったときに、どちらの一覧の状態かを画面が分けられるようにする。
     if (this.#snapshot.channel === null && this.#snapshot.connection !== "connected") {
       this.#update({ channel, actorId: viewerId, canPost: false });
     }
-    // カードは下書きの投稿より先に作られる。一覧を先に取ると、見つけたカードの投稿が発言に入っている。
-    const listed = parseCardIds(await this.#get(`/v1/workspaces/${workspace}/inbox`, viewerId), channel.channel_id);
+    // カードは下書きの投稿より先に、判断待ちは案の投稿より後に作られる。一覧を先に取ると、どちらの投稿も発言に入っている。
+    const inbox = parseInbox(await this.#get(`/v1/workspaces/${workspace}/inbox`, viewerId));
+    const waiting = parseArray(await this.#get(decisionsPath(workspace), viewerId), parseDecision);
     const messages = await this.#loadMessages(channel.channel_id, viewerId);
     // 送信の後のカードは承認者の判断待ちから外れるので、一度見つけたカードは取り続ける。
-    const ids = [...new Set([...this.#desk.ids(), ...listed])];
+    const listed = [...inbox.needs_my_decision, ...inbox.my_requests].filter(
+      (item) => item.channel_id === channel.channel_id && item.action_kind === "customer_send",
+    );
+    const ids = [...new Set([...this.#desk.ids(), ...listed.map((item) => item.card_id)])];
     const cards = await Promise.all(ids.map((id) => this.#loadCard(id, viewerId)));
     const shown = cards.filter((card) => card?.channel_id === channel.channel_id) as ApprovalCardDetail[];
-    return { channel, messages, cards: shown, actorId: viewerId };
+    return { channel, messages, cards: shown, waiting, inbox, actorId: viewerId };
   }
 
   /** サーバーが作り直されるなどして無くなったカードは null。 */
@@ -384,6 +451,10 @@ export class LiveSession {
 
   #publishApprovals(): void {
     this.#update({ approvals: this.#desk.views() });
+  }
+
+  #publishDecisions(): void {
+    this.#update({ decisions: this.#decisions.views() });
   }
 
   #update(change: Partial<LiveSnapshot>): void {
@@ -465,6 +536,7 @@ const APPROVE_ERROR_CODES: Record<ApproveError["code"], true> = {
   not_decider: true,
   version_conflict: true,
   snapshot_mismatch: true,
+  send_route_mismatch: true,
   not_awaiting_approval: true,
   approval_in_progress: true,
   idempotency_key_reused: true,
@@ -484,15 +556,54 @@ const REVISE_CONFLICTS: readonly unknown[] = [
 ] satisfies ReviseError["code"][];
 const isReviseConflict = (reply: Reply<unknown>) => reply.kind === "rejected" && REVISE_CONFLICTS.includes(reply.code);
 
-/** 判断待ち一覧から、表示中のチャンネルのメールのカードの ID を選ぶ。 */
-function parseCardIds(value: unknown, channelId: string): CardId[] {
+function parseInbox(value: unknown): Inbox {
   const { needs_my_decision, my_requests } = fields(value);
-  const parseItem = (item: unknown): CardId[] => {
-    const { card_id, channel_id, action_kind } = fields(item);
-    if (!isString(card_id) || !isString(channel_id) || !isString(action_kind)) throw new LiveError("response");
-    return channel_id === channelId && action_kind === "customer_send" ? [card_id] : [];
+  const parseItem = (item: unknown): InboxItem => {
+    const { card_id, channel_id, action_kind, recipient, state } = fields(item);
+    if (![card_id, channel_id, action_kind, recipient].every(isString) || !isTaskState(state)) {
+      throw new LiveError("response");
+    }
+    return item as InboxItem;
   };
-  return [...parseArray(needs_my_decision, parseItem), ...parseArray(my_requests, parseItem)].flat();
+  return {
+    needs_my_decision: parseArray(needs_my_decision, parseItem),
+    my_requests: parseArray(my_requests, parseItem),
+  };
+}
+
+/** 決定が断られた理由のうち、もう決まっているか、判断が無くなっていて、選び直せないもの。版は決定でしか上がらない。 */
+const CLOSED_CODES: readonly unknown[] = [
+  "already_decided",
+  "version_conflict",
+  "decision_not_found",
+] satisfies DecisionError["code"][];
+
+const isOption = (value: unknown) => {
+  const { option_id, body } = fields(value);
+  return isString(option_id) && isString(body);
+};
+
+function parseDecision(value: unknown): DecisionListItem {
+  const { decision_id, channel_id, request_message_id, question, requester, decider, ...rest } = fields(value);
+  const valid =
+    [decision_id, channel_id, request_message_id, question, requester, decider].every(isString) &&
+    [rest["waiting_since"], rest["wait_ms"], rest["version"]].every(Number.isSafeInteger) &&
+    parseArray(rest["options"], isOption).every(Boolean);
+  if (!valid) throw new LiveError("response");
+  return value as DecisionListItem;
+}
+
+/** 送った案と違う決定を受け入れると、選んでいない案に決めたと見せてしまう。 */
+function parseDecisionOutcome(value: unknown, request: DecideRequest): DecisionOutcome {
+  const { decision_id, selected, decider, decided_at } = fields(value);
+  const valid =
+    decision_id === request.decision_id &&
+    isOption(selected) &&
+    fields(selected)["option_id"] === request.option_id &&
+    isString(decider) &&
+    Number.isSafeInteger(decided_at);
+  if (!valid) throw new LiveError("response");
+  return value as DecisionOutcome;
 }
 
 /** 送り方が読めないカードは受け入れない。本物の送信を、疑似送信として見せないため。 */

@@ -28,7 +28,7 @@ SURVIVOR_COMM='^(demo-serve|pitchfork|pelway-agent-wa|t3-.*)$'
 # 依頼の本文に埋める demo-check の目印（scripts/demo-check/canaries.txt の 1 行目）。
 # 証拠の本文は伏せるので、run のログ・証拠に現れたら伏せ漏れとして FAIL になる。
 CANARY=PELWAY_CANARY_BODY_7f3a
-# 台本モード（ScriptGateway）の合成応答の 2 案（crates/pelway-runner/src/demo.rs の SCRIPT_AB）。
+# 台本モード（ScriptGateway）の合成応答の 2 案（crates/pelway-runner/src/lib.rs の SCRIPT_AB）。
 SCRIPT_A="納期を2週間延ばす案"
 SCRIPT_B="範囲を絞って納期を守る案"
 # 実提供元の呼び出しに失敗して台本に落ちたときに runner が投稿する進捗行の一部（fallback_line）。

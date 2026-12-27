@@ -27,6 +27,10 @@ export const ReplyFailed: Story<OutcomeFormProps> = {
   args: { onConfirmOutcome: fn(async () => "failed" as const) },
   play: confirmUntil("approval-confirm-failed"),
 };
+export const ReplyRefused: Story<OutcomeFormProps> = {
+  args: { onConfirmOutcome: fn(async () => "refused" as const) },
+  play: confirmUntil("approval-confirm-refused"),
+};
 export const ReplyTooLong: Story<OutcomeFormProps> = {
   args: { onConfirmOutcome: fn(async () => "basis_too_long" as const) },
   play: confirmUntil("approval-confirm-too-long"),
