@@ -14,6 +14,7 @@ export { TextInput } from "./TextInput";
 export { List } from "./List";
 export { Card } from "./Card";
 export { Badge, Banner, Toast } from "./feedback";
+export { DemoBanner } from "./DemoBanner";
 export type { Tone } from "./feedback";
 export { TOAST_DURATION_MS, Toasts, useToasts } from "./Toasts";
 export { ConfirmDialog } from "./ConfirmDialog";

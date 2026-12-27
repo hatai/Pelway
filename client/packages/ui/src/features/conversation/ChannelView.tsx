@@ -1,6 +1,6 @@
 /** @jsxImportSource octane */
 import { message } from "@pelway/i18n";
-import { Banner, countWaiting, List, TodayView, type TodayViewProps } from "@pelway/ui";
+import { Banner, countWaiting, DemoBanner, List, TodayView, type TodayViewProps } from "@pelway/ui";
 import { Composer, type ComposerProps } from "./Composer";
 import { ListStatus, type ConnectionStatus } from "./ListStatus";
 import { Timeline, type TimelineProps } from "./Timeline";
@@ -26,7 +26,7 @@ export interface ChannelViewProps
 /** 右に出す画面。 */
 export type ChannelViewName = "today" | "channel";
 
-/** 左に画面と表示ユーザーの切り替え、右に「今日」か、チャンネルの会話と入力欄を置く。 */
+/** 左にデモの印と、画面と表示ユーザーの切り替え、右に「今日」か、チャンネルの会話と入力欄を置く。 */
 export function ChannelView(props: ChannelViewProps) {
   const { locale, connection, offlineReason = null, channelName, viewers, viewerId, onSelectViewer } = props;
   const { messages, approvals, onApprove, onRevise, onShowLatest, onConfirmOutcome } = props;
@@ -48,6 +48,7 @@ export function ChannelView(props: ChannelViewProps) {
   return (
     <main class="pw-channel" lang={locale}>
       <div class="pw-rail">
+        <DemoBanner locale={locale} />
         {channelName === null ? null : (
           <List
             label={message(locale, "rail-views")}

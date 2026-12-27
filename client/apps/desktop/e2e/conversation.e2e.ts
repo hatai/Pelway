@@ -247,3 +247,26 @@ test("画面に収まらない長いメールの担当を変えても、会話�
   server.addMessage("m-tanaka", "human", "引き継ぎを確かめました。");
   await expect(screen.getByText("引き継ぎを確かめました。")).toBeInViewport();
 });
+
+for (const width of [1280, 560]) {
+  test(`キーボードだけで「今日」とチャンネルを行き来でき、デモの印はずっと全文が見える: 幅 ${width}`, async ({
+    keyboard,
+    resize,
+    screen,
+  }) => {
+    await resize(width, 800);
+    const expectDemo = () => expect(screen.getByText("デモ・模擬応答")).toBeInViewport({ ratio: 1 });
+    const channel = screen.getByRole("option", "案件B");
+    await expect(channel).toBeVisible();
+    await expectDemo();
+    await channel.focus();
+    await keyboard.press("ArrowUp");
+    await keyboard.press("Enter");
+    await expect(screen.getByRole("heading", "今日")).toBeVisible();
+    await expectDemo();
+    await keyboard.press("ArrowDown");
+    await keyboard.press("Enter");
+    await expect(screen.getByRole("heading", "案件B")).toBeVisible();
+    await expectDemo();
+  });
+}
