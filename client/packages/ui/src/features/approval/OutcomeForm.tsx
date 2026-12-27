@@ -1,15 +1,21 @@
 /** @jsxImportSource octane */
-import { message, type Locale } from "@pelway/i18n";
+import { message, type Locale, type MessageKey } from "@pelway/i18n";
 import { Banner, Button, TextInput } from "@pelway/ui";
 import { useId, useState } from "octane";
 import type { ApprovalCardItem } from "./ApprovalCard";
 
-/** `basis_too_long` は根拠が長すぎて断られたとき。`failed` なら書いた根拠を残す。 */
+/** `basis_too_long` は根拠が長すぎて、`refused` はほかの理由で断られたとき。`failed` なら書いた根拠を残す。 */
 export type ConfirmOutcome = (
   id: string,
   result: "sent" | "not_sent",
   basis: string,
-) => Promise<"confirmed" | "basis_too_long" | "failed">;
+) => Promise<"confirmed" | keyof typeof PROBLEMS>;
+
+const PROBLEMS = {
+  basis_too_long: "approval-confirm-too-long",
+  refused: "approval-confirm-refused",
+  failed: "approval-confirm-failed",
+} as const satisfies Record<string, MessageKey>;
 
 export interface OutcomeFormProps {
   locale: Locale;
@@ -22,7 +28,7 @@ export function OutcomeForm({ locale, item, onConfirmOutcome }: OutcomeFormProps
   const basisId = useId();
   const [basis, setBasis] = useState("");
   const [saving, setSaving] = useState(false);
-  const [problem, setProblem] = useState<"basis_too_long" | "failed" | null>(null);
+  const [problem, setProblem] = useState<keyof typeof PROBLEMS | null>(null);
 
   const confirm = async (result: "sent" | "not_sent") => {
     setSaving(true);
@@ -53,9 +59,7 @@ export function OutcomeForm({ locale, item, onConfirmOutcome }: OutcomeFormProps
           />
           {problem === null ? null : (
             <Banner tone="warning" toneLabel={message(locale, "tone-warning")}>
-              {problem === "failed"
-                ? message(locale, "approval-confirm-failed")
-                : message(locale, "approval-confirm-too-long")}
+              {message(locale, PROBLEMS[problem])}
             </Banner>
           )}
           <div class="pw-approval-actions">

@@ -13,7 +13,7 @@ import type { Result } from "./contract";
 
 /**
  * `cannot_check` はもう一度押すと同じ冪等キーで確かめる。`refused` はこの版のままでは承認できない。
- * それ以外は、サーバーが送る前に断った理由で、このカードからは送れない。
+ * それ以外は、サーバーが送る前に断った理由。設定で直る理由なら、`canAct` のまま残る。
  */
 export type ApprovalProblem = "cannot_check" | "refused" | CannotSendCode;
 
@@ -29,6 +29,8 @@ export interface ApprovalView {
   /** 見せている版がもう承認できない。`hasLatest` なら `showLatest` で今の版に替えられる。 */
   readonly outdated: boolean;
   readonly hasLatest: boolean;
+  /** 今の版と違うのは送り方だけ。 */
+  readonly routeChanged: boolean;
   /** 一度改訂されたか、送られずに戻ってきた版なので、承認し直しが要る。 */
   readonly needsReapproval: boolean;
   readonly problem: ApprovalProblem | null;
@@ -49,16 +51,22 @@ interface Entry {
 /** 作られたばかりのカードの版。改訂と状態の変化のたびに増える。 */
 const FIRST_VERSION = 1;
 
-const viewOf = ({ card_id, card_version, snapshot_hash, state }: ApprovalCardDetail): CardView => ({
+const viewOf = ({ card_id, card_version, snapshot_hash, send_route, state }: ApprovalCardDetail): CardView => ({
   card_id,
   card_version,
   snapshot_hash,
+  send_route: send_route.kind,
   state,
 });
 const isAwaiting = (card: ApprovalCardDetail) => card.state === "awaiting_send_approval";
-/** 承認の対象と状態が同じか。送信を始めたときは、版を上げずに状態だけが変わる。 */
-const isSame = (a: ApprovalCardDetail, b: ApprovalCardDetail) =>
+const fromOf = ({ send_route }: ApprovalCardDetail) => (send_route.kind === "simulated" ? null : send_route.from);
+const isSameRoute = (a: ApprovalCardDetail, b: ApprovalCardDetail) =>
+  a.send_route.kind === b.send_route.kind && fromOf(a) === fromOf(b);
+/** 送信を始めたときは、版を上げずに状態だけが変わる。 */
+const isSameVersion = (a: ApprovalCardDetail, b: ApprovalCardDetail) =>
   a.card_version === b.card_version && a.snapshot_hash === b.snapshot_hash && a.state === b.state;
+/** 承認の対象、状態、送り方が同じか。 */
+const isSame = (a: ApprovalCardDetail, b: ApprovalCardDetail) => isSameVersion(a, b) && isSameRoute(a, b);
 
 export class ApprovalDesk {
   #entries = new Map<CardId, Entry>();
@@ -83,6 +91,7 @@ export class ApprovalDesk {
         checking: entry.pendingKey !== null,
         outdated,
         hasLatest,
+        routeChanged: hasLatest && isSameVersion(entry.card, entry.latest),
         needsReapproval: isAwaiting(entry.card) && entry.card.card_version > FIRST_VERSION,
         problem: entry.problem,
       };
@@ -205,17 +214,18 @@ const canAct = (entry: Entry) =>
   entry.machine.approveButtonEnabled() && !entry.revising && !entry.stale && isSame(entry.card, entry.latest);
 
 const isStaleReason = (kind: string) =>
-  kind === "version_conflict" || kind === "snapshot_mismatch" || kind === "not_awaiting_approval";
+  ["version_conflict", "snapshot_mismatch", "send_route_mismatch", "not_awaiting_approval"].includes(kind);
 
 /**
  * サーバーの今のカードを受け取る。
  *
- * 承認待ちのまま中身が変わったカードは、見せている版を残して承認だけ止める。読んでいない本文に
- * 差し替わった直後のボタンを、前の本文のつもりで押させないため。
+ * 承認待ちのまま中身か送り方が変わったカードは、見せている版を残して承認だけ止める。読んでいない
+ * 内容に差し替わった直後のボタンを、前の内容のつもりで押させないため。
  */
 function receive(entry: Entry, latest: ApprovalCardDetail): void {
   const deciderChanged = entry.card.decider !== latest.decider;
-  const isUnread = isAwaiting(entry.card) && isAwaiting(latest) && entry.card.snapshot_hash !== latest.snapshot_hash;
+  const isChanged = entry.card.snapshot_hash !== latest.snapshot_hash || !isSameRoute(entry.card, latest);
+  const isUnread = isAwaiting(entry.card) && isAwaiting(latest) && isChanged;
   entry.latest = latest;
   if (isSame(entry.card, latest)) {
     entry.card = latest;

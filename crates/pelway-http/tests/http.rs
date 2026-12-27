@@ -145,6 +145,7 @@ fn approve_json_for(ledger: &SharedLedger, card: &str, key: &str) -> String {
         "card_id": card,
         "card_version": c.card_version,
         "snapshot_hash": c.snapshot_hash,
+        "send_route": "simulated",
         "idempotency_key": key,
     })
     .to_string()
@@ -161,6 +162,7 @@ fn reserve_directly(ledger: &SharedLedger, card: &str, key: &str) {
         card_id: card.into(),
         card_version: version,
         snapshot_hash: hash,
+        send_route: pelway_contract::approval::SendRouteKind::Simulated,
         idempotency_key: IdempotencyKey::new(key).expect("valid key"),
     };
     assert!(matches!(
@@ -180,6 +182,7 @@ fn send_directly(ledger: &SharedLedger, card: &str, key: &str) {
         card_id: card.into(),
         card_version: version,
         snapshot_hash: hash,
+        send_route: pelway_contract::approval::SendRouteKind::Simulated,
         idempotency_key: IdempotencyKey::new(key).expect("valid key"),
     };
     g.approve(req, &"m-human-http".into()).expect("approve");
@@ -328,6 +331,7 @@ fn approve_progress_and_key_reuse_map_to_409_and_422() {
         "card_id": "card-reuse",
         "card_version": version + 1,
         "snapshot_hash": hash,
+        "send_route": "simulated",
         "idempotency_key": "d-reuse-key-000000001",
     })
     .to_string();
@@ -490,6 +494,7 @@ fn path_body_card_id_mismatch_returns_422() {
         "card_id": "card-other",
         "card_version": version,
         "snapshot_hash": hash,
+        "send_route": "simulated",
         "idempotency_key": "i-mismatch-key-0000001",
     })
     .to_string();
@@ -1357,6 +1362,7 @@ fn approve_seen(addr: SocketAddr, seen: &Value, key: &str) -> (u16, Value) {
         "card_id": REVISE_CARD,
         "card_version": seen["card_version"],
         "snapshot_hash": seen["snapshot_hash"],
+        "send_route": "simulated",
         "idempotency_key": key,
     });
     let path = approve_path(&REVISE_CARD.into());
@@ -1525,6 +1531,7 @@ fn ledger_with_unknown_outcome() -> SharedLedger {
         card_id: REVISE_CARD.into(),
         card_version: card.card_version,
         snapshot_hash: card.snapshot_hash.clone(),
+        send_route: pelway_contract::approval::SendRouteKind::Simulated,
         idempotency_key: IdempotencyKey::new("unknown-outcome-000001").expect("key"),
     };
     let Ok(BeginApproval::Reserved(ticket)) = ledger.begin_approve(&req, &"m-human-http".into())

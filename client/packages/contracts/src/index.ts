@@ -55,4 +55,5 @@ export type { SaveCommentRequest } from "./generated/SaveCommentRequest";
 export type { SendAttempt } from "./generated/SendAttempt";
 export type { SendResult } from "./generated/SendResult";
 export type { SendRoute } from "./generated/SendRoute";
+export type { SendRouteKind } from "./generated/SendRouteKind";
 export type { TaskState } from "./generated/TaskState";
