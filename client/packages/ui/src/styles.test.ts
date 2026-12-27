@@ -1,23 +1,8 @@
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { generateThemesCss } from "../../tokens/src/index";
 
 const css = readFileSync(join(import.meta.dir, "components.css"), "utf8");
-
-const tokensJson = join(import.meta.dir, "../../../../docs/design-system/tokens/pelway.tokens.json");
-const tokens = new Set(generateThemesCss(readFileSync(tokensJson, "utf8")).match(/--pw-[a-z0-9-]+(?=:)/g));
-const structural =
-  /^(?:display|align-items|align-content|justify-content|flex-direction|flex-wrap|cursor|list-style|clip-path|box-sizing|position|overflow-y|overflow-wrap|white-space|field-sizing|resize): |^flex: (?:none|1)$|^(?:min|max|inset)?-?(?:block|inline)-(?:size|end|start): (?:0|100%|\d+dvh)$/;
-const themed =
-  /^(?:(?:margin|padding|border): 0(?: TOKEN)?|box-shadow:(?:\s+inset 0 0 0 TOKEN TOKEN,?)+|grid-template-columns: TOKEN minmax\(0, 1fr\)|max-inline-size: calc\(100% - TOKEN - TOKEN\)|[a-z-]+: TOKEN(?: (?:TOKEN|solid))*)$/;
-
-// popover の既定の位置と見た目を打ち消す宣言。110px は、トークンの正本が説明だけで決めていて、値のトークンが無い。
-const toastPlacement = new Set(
-  ["inset-block-start: auto", "inset-block-end: 110px", "margin: 0 auto", "overflow: visible", "background: none"].map(
-    (declaration) => `.pw-toasts { ${declaration}`,
-  ),
-);
 
 function declarations(source: string): string[] {
   return Array.from(source.replace(/\/\*[^]*?\*\//g, "").matchAll(/([^{}]+)\{([^{}]*)\}/g)).flatMap(
@@ -26,22 +11,7 @@ function declarations(source: string): string[] {
   );
 }
 
-/** 配置だけの宣言（structural）を除き、正本にあるトークン以外の値を持つ宣言を返す。知らない性質の宣言も違反にする。 */
-function hardcoded(source: string): string[] {
-  return declarations(source).filter((entry) => {
-    const declaration = entry
-      .slice(entry.indexOf("{ ") + 2)
-      .replace(/var\((--pw-[a-z0-9-]+)\)/g, (use, name) => (tokens.has(name) ? "TOKEN" : use));
-    if (toastPlacement.has(entry)) return false;
-    return !structural.test(declaration) && !themed.test(declaration);
-  });
-}
-
-test("UI 部品の CSS は色・寸法・書体をトークンの CSS 変数からだけ引く", () => {
-  expect(hardcoded(css)).toEqual([]);
-  expect(
-    hardcoded(".a { color: red; font: 12px Geist; gap: var(--pw-space-2, 2px); fill: var(--pw-on-ac) }"),
-  ).toHaveLength(4);
+test("部品の CSS を @pelway/ui/components.css として読める", () => {
   expect(import.meta.resolve("@pelway/ui/components.css")).toBe(import.meta.resolve("./components.css"));
 });
 

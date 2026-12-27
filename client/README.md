@@ -4,19 +4,19 @@ Pelway のデスクトップアプリ（Electron）と、その画面（Octane�
 
 ## 構成
 
-| パス                         | 中身                                                                                                                                         |
-| ---------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
-| `apps/desktop/src/main/`     | Electron の main。窓、セキュリティの既定（`security.ts`）、同梱の資産を出す `pelway://app/`（`app-protocol.ts`）                             |
-| `apps/desktop/src/preload/`  | 画面に出す IPC の橋（`bridge.ts`）。`packages/contracts` で宣言したチャンネルだけを通す                                                      |
-| `apps/desktop/src/renderer/` | 画面の殻と、サーバーを取り直し続ける `useLiveSession.ts`。CSP は `index.html` と main の `csp.ts`                                            |
-| `packages/contracts/`        | IPC のチャンネルの一覧（`src/ipc.ts`）と、ワイヤ上の型（`src/wire.ts`）                                                                      |
-| `packages/core/`             | `pelway-client-core` を TypeScript に移したもの（契約・承認カードの状態機械・判断待ちの盤・入力キー判定）と、サーバーとの通信層（`live.ts`） |
-| `packages/ui/`               | 自前の UI 部品                                                                                                                               |
-| `packages/tokens/`           | デザイントークンの正本 JSON を CSS 変数に写す変換と、画面用の CSS を作る生成スクリプト                                                       |
-| `packages/i18n/`             | ja・en の画面文言カタログと文言の取得                                                                                                        |
-| `packages/user-errors/`      | エラーを種類に分け、利用者に見せる文のキーと参照番号に変える包み                                                                             |
-| `test/`                      | `bun test` の前に読むもの（happy-dom と、Octane のコンパイラを通す bun のプラグイン）と、偽の Pelway サーバー（`fake-pelway-server.ts`）     |
-| `scripts/`                   | 開発と検査のスクリプト。`mise run client:dev` の本体は `dev.ts`                                                                              |
+| パス                         | 中身                                                                                                                                                                                         |
+| ---------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `apps/desktop/src/main/`     | Electron の main。窓、セキュリティの既定（`security.ts`）、同梱の資産を出す `pelway://app/`（`app-protocol.ts`）                                                                             |
+| `apps/desktop/src/preload/`  | 画面に出す IPC の橋（`bridge.ts`）。`packages/contracts` で宣言したチャンネルだけを通す                                                                                                      |
+| `apps/desktop/src/renderer/` | 画面の殻と、サーバーを取り直し続ける `useLiveSession.ts`。CSP は `index.html` と main の `csp.ts`                                                                                            |
+| `packages/contracts/`        | IPC のチャンネルの一覧（`src/ipc.ts`）と、ワイヤ上の型（`src/wire.ts`）                                                                                                                      |
+| `packages/core/`             | `pelway-client-core` を TypeScript に移したもの（契約・承認カードの状態機械・判断待ちの盤・入力キー判定）、サーバーとの通信層（`live.ts`）、見せているカードの版の管理（`approval-desk.ts`） |
+| `packages/ui/`               | 自前の UI 部品                                                                                                                                                                               |
+| `packages/tokens/`           | デザイントークンの正本 JSON を CSS 変数に写す変換と、画面用の CSS を作る生成スクリプト                                                                                                       |
+| `packages/i18n/`             | ja・en の画面文言カタログと文言の取得                                                                                                                                                        |
+| `packages/user-errors/`      | エラーを種類に分け、利用者に見せる文のキーと参照番号に変える包み                                                                                                                             |
+| `test/`                      | `bun test` の前に読むもの（環境変数と HOME の切り離し、happy-dom、Octane のコンパイラを通す bun のプラグイン）と、偽の Pelway サーバー（`fake-pelway-server.ts`）                            |
+| `scripts/`                   | 開発と検査のスクリプト。`mise run client:dev` の本体は `dev.ts`                                                                                                                              |
 
 `packages/contracts/src/generated/` には `pelway-contract` から ts-rs で書き出した契約型を置く。`mise run contract:typegen` で作り直す。
 
@@ -54,9 +54,11 @@ typography の `--pw-type-*` は CSS の `font` shorthand なので、`font` プ
 mise run client:bootstrap   # 依存を入れる（Electron の本体は client:dev と client:e2e が取ってくる）
 mise run client:dev         # ローカルの Pelway サーバーと Electron の開発版を一緒に起動する
 mise run client:stop        # この worktree の client:dev を止める
-mise run client:verify      # 整形・lint・文言検査・型検査・試験（mise run verify からも回る）
+mise run client:verify      # 整形・lint・文言検査・未使用コードの検査・型検査・試験（mise run verify からも回る）
 mise run client:e2e         # ビルドしたアプリを Electron とブラウザで開いて試験する（docs/client-ui-testing.md の 5 節）
 ```
+
+デモ機の Windows で、まっさらな状態から起動する手順と実機での確認項目は [docs/testing/windows-client-dev.md](../docs/testing/windows-client-dev.md) にある。
 
 `client/` の中で個別に回すときは次のとおり。
 
@@ -65,6 +67,8 @@ bun fmt            # 整形する（検査だけなら bun fmt --check）
 node scripts/canary-bun.ts lint   # canary の bun lint（client:verify と同じ入口）
 bun scripts/i18n-check.ts    # 文言カタログのキーの検査
 bun scripts/ui-text-check.ts # JSX と利用者に見える属性のべた書き文言の検査
+bun scripts/ui-foundation-check.ts # 素の部品・色や寸法のべた書き・使っていない CSS クラスの検査
+node node_modules/knip/bin/knip.js   # 使っていないコードと依存の検査
 bun check          # 型検査
 bun test           # 試験
 ```
@@ -104,6 +108,29 @@ bun client/scripts/dev-drive.ts click --role button --name 投稿 --write
 - `type` は `input` と `textarea` の末尾に文字を足す。いま入っている文字は消さない。
 - ポートは開いている間、この PC のどのプログラムからも操作できる。そのため普段の `client:dev` でも、パッケージにした版でも、起動引数で指定されても開かない（`apps/desktop/src/main/debug-port.ts`）。
 
+## 起動時間・メモリ・CPU を測る
+
+変更の前と後で 1 回ずつ測り、結果の差を出す。測れるのは Linux だけで、窓を出せる環境が要る。1 回の測定はビルドを除いて約 1 分かかる。
+
+```bash
+mise run client:perf -- --out before.json   # 変更の前のコミットで
+mise run client:perf -- --out after.json    # 変更の後のコミットで
+bun client/scripts/perf.ts compare before.json after.json
+```
+
+`client:perf` はアプリをビルドし、専用のデモサーバーにつないで繰り返し起動する。シェルに設定した `PELWAY_` で始まる環境変数は使わない。出す値は、各回の中央値である（回数は `--runs` で変える）。開発サーバーは使わないので、`client:dev` の体感とは違う。
+
+| 項目       | 測り方                                                                                                                                     |
+| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| 最初の描画 | Electron のプロセスを起動する直前から、画面に最初の文字か画像が描かれる（First Contentful Paint）まで                                      |
+| PSS・RSS   | 起動が落ち着いた後の、main とその子孫（zygote・GPU・utility・renderer）の `/proc/<pid>/smaps_rollup` の合計                                |
+| CPU        | 何も操作しない間に、同じプロセス木（間に終わった子を含む）が使った CPU 時間の割合。1 コアを使い切ると 100%。終わった子の分は親の種別に入る |
+
+- ADR 0014 のメモリの目標とは PSS の合計で比べる。RSS は、プロセスどうしで共有する分を重ねて数えるので、合計が実際より大きく出る。
+- 測る間は、ビルドや試験など CPU を使うものを止め、窓を隠さない。最初の描画の記録が無い回があると、測定は失敗する。
+- 比べるのは同じ PC で測った結果どうしにする。OS・CPU・画面・待ち時間が違うと、`compare` が警告を出す。
+- `compare` が「ばらつき内」と付けた差は、前と後で各回の値の範囲が重なっている。変わったと判断しない。負荷平均が高いときは、ほかの作業が動いていたので測り直す。各回の値は、保存した JSON の `runs` にある。
+
 ## デモサーバーへの接続
 
 `mise run client:dev` は、`pelway-demo-server` をビルドして起動し、待ち受けたアドレスを `PELWAY_SERVER_URL` で Electron に渡す。窓を閉じるか端末で Ctrl+C を押すと、サーバーも止まる。サーバーが起動できないときは Electron を起動しない。サーバーのポートは、指定が無ければサーバーの既定値を使う。既定値を使う `client:dev` がほかの worktree で動いているときだけ、空いているものを OS が選ぶ。
@@ -141,6 +168,15 @@ PELWAY_CORS_ALLOWED_ORIGINS="pelway://app,http://localhost:5173,http://localhost
 
 `mise run client:verify`（したがって `mise run verify`）は、この検査に続けて `bun scripts/ui-text-check.ts` を `bun check` と試験の前に実行し、`apps/desktop/src/renderer` と `packages/ui` での JSX の文言のべた書きと、文字列で書いた `aria-label`・`alt`・`placeholder`・`title` を検査する。
 
+## UI の基盤の検査
+
+`mise run client:verify`（したがって `mise run verify`）は `bun scripts/ui-foundation-check.ts` を回し、`apps/desktop/src/renderer` と `packages/ui` の画面のコード（試験を除く）が、`packages/ui` の部品とデザイントークンを通しているかを確かめる。数える違反の種類は `scripts/ui-foundation-check.ts` の `LABELS`、例は `scripts/ui-foundation-check.test.ts` にある。1 件でもあれば失敗する。
+
+- 素の部品を指摘されたら、`@pelway/ui` の部品を使う。無ければ `packages/ui` に足す。
+- 値を指摘されたら、トークンの CSS 変数に替える。配置だけの宣言で、値に意味が無いものは、`STRUCTURAL` に性質を足す。
+- 使っていない CSS クラスは消す。使っているとみなすのは、`class` に渡した式から同じファイルの中でたどれる名前なので、クラス名は使うファイルの中に書く。`` `pw-tone-${tone}` `` のように組み立てた名前は、式の所を何にでも当てて使っているとみなすので、その形のクラスの消し忘れは見つからない。
+- UI ライブラリの import は、この検査ではなく `bunfig.toml` の依存の向きの lint が止める。
+
 ## 利用者に見せるエラー
 
 エラーを画面に出すときは `packages/user-errors` を通す。`toUserError(error)` が種類・文のキー・参照番号に変え、`userErrorMessage(locale, error)` が画面の言語の文にする。種類とキーの一覧は `src/index.ts` の `USER_ERROR_KEYS`。
@@ -177,6 +213,15 @@ mise run client:type-ratchet-add <option>     # 新しい compiler option を現
 ```
 
 更新は悪化した件数を自動で基準値へ入れない。悪化と改善が混ざったときは改善分だけが書き込まれ、悪化が残る限り終了コードは失敗になる。更新と追加は flock で直列化し、書き込みの直前に基準値が読み取り時から変わっていないかを確かめる。別の更新が先に入っていたときは上書きせず失敗するので、もう一度実行する。ロックはファイルの残存ではなくプロセスが持つ flock だけを見るため、中断したプロセスの残りでは止まらない。ファイルを rename したときは、基準値のパスを同じ変更で手動で移す。オプションのエラーが 0 件になったら、ラチェットで縛り続けず、tsconfig で有効化して基準値から外す。0 件のオプションは `client:type-ratchet-add` に拒否される。
+
+## 使っていないコードの検査
+
+`mise run client:verify`（したがって `mise run verify`）は [knip](https://knip.dev) を回し、使っていないファイル・export・型・依存と、`package.json` に記載の無い依存があれば失敗する。設定と、除外ごとの理由は `knip.jsonc` にある。
+
+- 指摘されたものは消すか、`export` を外す。残す理由があるときだけ、`knip.jsonc` に除外を足すか、その export に `@public` を付け、コメントに理由を書く。
+- 直接起動するスクリプトや、道具が読む設定・前処理のファイルを足したときは、`knip.jsonc` の `entry` に足す。knip が `package.json` などから自分で見つけるファイルも、`entry` に無いと使わない export を見逃す。
+- 試験だけが使う export は、使っているものとして数える。
+- `client/package.json` に書いた依存は、どの包みから import しても記載があるものとして扱う。包みの `package.json` への書き忘れは、この場合は見つからない。
 
 ## IPC のチャンネルを足すとき
 

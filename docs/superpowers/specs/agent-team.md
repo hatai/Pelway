@@ -50,7 +50,7 @@ GitHub の操作は、人もエージェントも、その環境でログイン�
 5. PR の作成者は指摘の分類を確かめて決め、「この PR で直す」ものを直して push し、2 回目のレビューを同じ担当に委託する。「別の Issue」に分けたものは 1 件の Issue にまとめる。レビューは 2 回までで、分類の基準・2 回目の範囲・2 回目の後の扱いは AGENTS.md「Hard rules」の「Agent workflow」が正本
 6. レビューの指摘の扱いが済んだら、実装担当が自分で `pr ready` で Draft を解除し、終わりの報告をする。人間のレビューの指摘は、指揮役が `t3 thread send` で実装スレッドに伝える
 7. 必須チェック（`mise run verify` と `pr-size`）が通ったら、PR の作成者か、作成者が任せたエージェントが Trunk Merge Queue に投入する。画面や動作が変わる PR では、作成者が必要と判断したときに投入の前に動作を確かめる
-8. 終わった worktree は pitchfork のデーモン `agent-worktree-prune` が毎時消す（settle されていないスレッドの worktree、生きているプロセスのカレントディレクトリが中にある worktree、最後の変更から 6 時間以内の worktree、追跡ファイルに変更が残っている worktree は残す。残ったものは人間が `mise run agent-worktree-prune` で整理する）
+8. 終わった worktree は pitchfork のデーモン `agent-worktree-prune` が毎時消す（settle されていないスレッドの worktree、生きているプロセスのカレントディレクトリが中にある worktree、最後の変更から 6 時間以内の worktree、追跡ファイルに変更が残っている worktree は残す。残ったものは人間が `mise run agent-worktree-prune` で整理する。ディスクが逼迫したときの指揮役の検知と人間への依頼は `docs/agents/grokbot-runbook.md` の「9. 片付け」）
 
 ### 入口B（バグ・インシデント）の調査と起票
 

@@ -611,7 +611,7 @@ APIの鍵をVMの外に置いても、ブラウザのログイン状態は操作
 
 - 発言 1 件に添付は **0 個以上**、各添付は **1 つの発言にだけ属します**（1 対多。同じ中身をもう一度添付するのは別の添付行で、複数の発言で共有しません）。添付の権限と保持期限を親の発言に従わせる規則（下の「読める人の規則」「削除・権限の取り消し・保持期限」）が単純になるためです。
 - 発言の中身は変わらず `crates/pelway-contract/src/store.rs` の `NewMessage`（投稿の入力）と `StoredMessage`（保存済み）で、ここに添付を足します。`NewMessage`（投稿の入力）は添付の受領したバイト列を同じ要求で運び（下の「添付は発言と同じ 1 つの要求で受け取ります」）、保存済みの `StoredMessage` は添付の **参照のリスト** だけを持ってバイト列を持ちません（`body` は文字列のまま）。添付が 0 個の発言は従来どおりです。
-- 添付の中身は `crates/pelway-at-rest/src/attachments.rs` の `AttachmentStore`（#103。`object_store` 経由）が持ち、**DB と内部の行は次の項目を持ち、発言（`StoredMessage`）が持つのは利用者向けの参照だけです**（v0.7 本文04 §2 の `artifacts / attachments` 表の項目のうち発言への添付に必要なもの。DB の表名は `message_attachments`。列名は論理単位で、確定 DDL は #459 で作ります）:
+- 添付の中身は `crates/pelway-at-rest/src/attachments.rs` の `AttachmentStore`（#103。`object_store` 経由）が持ち、**DB と内部の行は次の項目を持ち、発言（`StoredMessage`）が持つのは利用者向けの参照だけです**（v0.7 本文04 §2 の `artifacts / attachments` 表の項目のうち発言への添付に必要なもの。DB の表名は `message_attachments`。列名と値の制約の確定 DDL は `crates/pelway-db/migrations/0007_message_attachments.sql`）:
 
 | 項目 | 型（Rust 側） | 型（DB 側） | 内容 |
 |---|---|---|---|
@@ -625,7 +625,7 @@ APIの鍵をVMの外に置いても、ブラウザのログイン状態は操作
 | size | `u64` | BIGINT | 受領したバイト数（実測） |
 | encryption | `plain` / `encrypted` | TEXT | サーバーが受領バイト列から判定する区分（中身の検査に使える形か）。`encrypted` は利用者が最初から暗号化してアップロードしたもの（pelway-at-rest/v1 コンテナかどうかは形式の判定による）。Bot の発言の添付では、この判定だけで検査が免除されることはありません（下の「出口検査の接続位置と hash の比較」） |
 | origin_kind | `human_upload` / `bot_forward` / `bot_new` | TEXT | **サーバーが決める**原提供元の種類。発言の `member_kind` が Human なら `human_upload`、人以外（Bot・外部主体）なら `origin_ref` の有無で `bot_forward` / `bot_new`（投稿者の申告には従わず、不整合な組み合わせは拒否。v0.7 本文04 の「信頼区分」に当たる） |
-| origin_ref | `Option<AttachmentId>` | TEXT | `bot_forward` のとき、元の人の添付行を指す（**同じ workspace の添付行だけ**。複合外部キーで別 workspace を指せない。同「原提供元ref」。指す先の権限と範囲の制約は下の「出口検査の接続位置と hash の比較」） |
+| origin_ref | `Option<AttachmentId>` | TEXT | `bot_forward` のとき、元の人の添付行を指す（**同じ workspace の添付行だけ**。複合外部キーで別 workspace を指せない。元の行を物理削除すると NULL に戻るため、`bot_forward` で NULL の行は「元が無い」転送として扱う。同「原提供元ref」。指す先の権限と範囲の制約は下の「出口検査の接続位置と hash の比較」） |
 | inspect_result | `String` | TEXT | 出口検査の結果（未検査・通過・注記付きで省略。下の「出口検査の接続位置」。止めた添付は発言ごと保存しないため「停止」の行は確定しません。v0.7 本文04 の「検査結果」に当たる） |
 | created_at | `TsMs` | TIMESTAMPTZ | サーバーが付けた保存時刻 |
 

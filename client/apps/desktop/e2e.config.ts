@@ -7,6 +7,10 @@ import type { E2EConfig } from "e2e";
 // web() は URL を必須にする。実際のポートは試験ごとに変わるので、開く URL は e2e/fixtures.ts が渡す。
 const browserApp = { url: "http://127.0.0.1" } as const;
 
+/**
+ * e2e のコマンドが読み、コードからは import しない。knip（使っていないコードの検査）の対象から外す。
+ * @public
+ */
 export default {
   tests: "e2e/**/*.e2e.ts",
   targets: [

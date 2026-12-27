@@ -20,6 +20,7 @@
       "e2e": "0.26.1",
       "electron": "45.8.2",
       "electron-vite": "6.0.0",
+      "knip": "6.57.0",
       "octane": "0.45.0",
       "typescript": "7.1.2",
       "vite": "8.4.4"
@@ -36,6 +37,7 @@
     "@tsrx/oxc": "catalog:",
     "@types/bun": "catalog:",
     "bun": "catalog:",
+    "knip": "catalog:",
     "octane": "catalog:",
     "typescript": "catalog:"
   },

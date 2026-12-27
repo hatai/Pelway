@@ -239,3 +239,74 @@ async fn missing_workspace_filter_does_not_return_other_workspaces_rows() {
     assert_eq!(n, 2, "ワークスペース A の行は残っているべき");
     db.dispose().await;
 }
+
+/// #459: 添付の行は、絞り込みを書き忘れても別のワークスペースから読めず、
+/// 書き換えも削除も挿入もできない。ワークスペースが未設定なら 1 行も返らない。
+#[tokio::test]
+async fn attachments_of_other_workspaces_are_not_reachable() {
+    let Some(db) = test_db().await else {
+        skip();
+        return;
+    };
+    seed_via_admin(&db.admin).await;
+    sqlx::raw_sql(
+        "INSERT INTO messages (workspace_id, channel_id, id, seq, author, body) \
+         SELECT workspace_id, id, 'msg-' || id, 1, 'm', '' FROM channels; \
+         INSERT INTO message_attachments \
+         (workspace_id, attachment_id, message_id, name, content_hash, storage_key, \
+          mime, size, encryption, origin_kind, inspect_result) \
+         SELECT workspace_id, 'att-' || id, id, 'n', 'sha256:' || repeat('0', 64), \
+                'workspaces/' || workspace_id || '/attachments/att-' || id, \
+                'text/plain', 1, 'plain', 'human_upload', 'x' FROM messages;",
+    )
+    .execute(&db.admin)
+    .await
+    .expect("添付の登録に失敗した");
+
+    let ids = "SELECT attachment_id FROM message_attachments ORDER BY attachment_id";
+    let unset: Vec<String> = sqlx::query_scalar(ids)
+        .fetch_all(&db.app)
+        .await
+        .expect("添付の一覧の取得に失敗した");
+    assert!(
+        unset.is_empty(),
+        "ワークスペースが未設定なら返らない: {unset:?}"
+    );
+
+    let mut tx = begin_workspace_tx(&db.app, &WorkspaceId::from(WS_B))
+        .await
+        .expect("workspace トランザクションの開始に失敗した");
+    let own: Vec<String> = sqlx::query_scalar(ids)
+        .fetch_all(&mut *tx)
+        .await
+        .expect("添付の一覧の取得に失敗した");
+    assert_eq!(own, ["att-msg-ch_b1"], "自ワークスペースの行だけ返る");
+    for sql in [
+        "UPDATE message_attachments SET name = 'changed'",
+        "DELETE FROM message_attachments",
+    ] {
+        let done = sqlx::query(sql)
+            .execute(&mut *tx)
+            .await
+            .expect("自ワークスペースの行の書き込みに失敗した");
+        assert_eq!(done.rows_affected(), 1, "他社の行には届かない: {sql}");
+    }
+    let err = sqlx::query(
+        "INSERT INTO message_attachments \
+         (workspace_id, attachment_id, message_id, name, content_hash, storage_key, \
+          mime, size, encryption, origin_kind, inspect_result) \
+         VALUES ($1, 'att-x', 'msg-ch_a1', 'n', 'sha256:' || repeat('0', 64), \
+                 'workspaces/' || $1 || '/attachments/att-x', \
+                 'text/plain', 1, 'plain', 'human_upload', 'x')",
+    )
+    .bind(WS_A)
+    .execute(&mut *tx)
+    .await
+    .expect_err("他ワークスペースへの挿入は拒否されるべき");
+    assert!(
+        err.to_string().contains("row-level security"),
+        "RLS の拒否であるべき: {err}"
+    );
+    tx.rollback().await.expect("ロールバックに失敗した");
+    db.dispose().await;
+}

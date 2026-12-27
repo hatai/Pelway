@@ -18,7 +18,7 @@ import type {
 export const DEMO_WORKSPACE_ID = "ws-demo-01";
 export const DEMO_CHANNEL_ID = "ch-demo-anken-b";
 
-export const MEMBER_KINDS: readonly MemberKind[] = ["human", "bot", "external_agent", "external_tool"];
+const MEMBER_KINDS: readonly MemberKind[] = ["human", "bot", "external_agent", "external_tool"];
 
 /** 要求本文の上限（UTF-8 のバイト長）。実サーバーの `MAX_BODY_BYTES`（64 KiB）と同じ。超えたら本文を読まずに 413。 */
 const MAX_BODY_BYTES = 64 * 1024;
