@@ -23,6 +23,12 @@ const forbidden: Record<string, string[]> = {
     "export const electron = () => import(`electron`);",
     'export const required = require("electron");',
     'export type App = import("electron").App;',
+    'export { fn } from "storybook/test";',
+    'export { useState } from "react";',
+    'export { OctaneCompat } from "octane/react";',
+    'export { asReact } from "./story";',
+    'export { APPROVAL_ITEM } from "./story-fixtures";',
+    'export { Primary } from "./Button.stories";',
     "export const bridge = window.__OCTANE_ELECTRON__;",
     'export const byKey = globalThis["__OCTANE_ELECTRON__"];',
     "export const { __OCTANE_ELECTRON__: destructured } = globalThis;",
@@ -40,7 +46,15 @@ const forbidden: Record<string, string[]> = {
     'export const required = require("electron");',
     'export type App = import("electron").App;',
   ],
+  "apps/desktop/src/main/probe.ts": [
+    'export { useState } from "react";',
+    'export const dom = () => import("react-dom/client");',
+    'export { OctaneCompat } from "octane/react";',
+  ],
+  "apps/desktop/src/preload/probe.ts": ['import "react";'],
   "apps/desktop/src/renderer/probe.tsx": [
+    'export { useState } from "react";',
+    'export { OctaneCompat } from "octane/react";',
     'import "../main";',
     'import "../preload";',
     'import type { Bridge } from "../preload/bridge";',
@@ -61,6 +75,14 @@ const forbidden: Record<string, string[]> = {
     'import "@pelway/desktop";',
     'import "../../../apps/desktop/src/preload/bridge";',
     'export const main = () => import("../../../apps/desktop/src/main/index");',
+  ],
+  "packages/ui/src/features/probe.stories.tsx": [
+    'import "electron";',
+    'import "bun:test";',
+    'import "@pelway/core";',
+    'import "../../../../apps/desktop/src/preload/bridge";',
+    'import "../../story/../../../core/src/index";',
+    "export const bridge = window.__OCTANE_ELECTRON__;",
   ],
   "packages/core/src/probe.test.ts": [
     'import "electron";',
@@ -87,6 +109,17 @@ forbidden["packages/user-errors/src/probe.ts"] = [...userErrorsForbidden, 'impor
 forbidden["packages/user-errors/src/probe.test.ts"] = userErrorsForbidden;
 
 const allowed: Record<string, string[]> = {
+  "apps/desktop/src/main/probe.ts": [
+    'export { app } from "electron";',
+    'export { CHANNELS } from "@pelway/contracts";',
+  ],
+  "packages/ui/src/features/probe.stories.tsx": [
+    'export { fn } from "storybook/test";',
+    'export { useState } from "react";',
+    'export { asReact } from "../../story";',
+    'export { APPROVAL_ITEM } from "../../story-fixtures";',
+    'export { Button } from "./Button";',
+  ],
   "packages/ui/src/probe.ts": [
     'export * from "octane";',
     'export { message } from "@pelway/i18n";',

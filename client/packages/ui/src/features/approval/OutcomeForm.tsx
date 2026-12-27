@@ -1,3 +1,4 @@
+/** @jsxImportSource octane */
 import { message, type Locale } from "@pelway/i18n";
 import { Banner, Button, TextInput } from "@pelway/ui";
 import { useId, useState } from "octane";

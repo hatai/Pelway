@@ -1,3 +1,4 @@
+/** @jsxImportSource octane */
 export interface TextInputProps {
   id: string;
   label: string;

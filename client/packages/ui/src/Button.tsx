@@ -1,3 +1,4 @@
+/** @jsxImportSource octane */
 import type { MouseEvent, OctaneNode } from "octane";
 
 export interface ButtonProps {

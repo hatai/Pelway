@@ -342,8 +342,9 @@ export function runUiFoundationCheck(
       text: ast.readRegularFile(file, clientDir),
     }));
   const sources = files().map((file) => ({ ...file, root: ast.parseSource(file.path, file.text) }));
-  // generated/ は、client:dev とビルドがトークンの正本から作る CSS。
-  const styles = files(/\.css$/).filter(({ path }) => !path.startsWith(`${RENDERER}/generated/`));
+  // generated/ は、client:dev とビルド（.storybook の下は Storybook）がトークンの正本から作る CSS。
+  const generated = [`${RENDERER}/generated/`, `${UI}/.storybook/generated/`];
+  const styles = files(/\.css$/).filter(({ path }) => !generated.some((directory) => path.startsWith(directory)));
 
   const pages = files(/\.html$/);
   const used = [
