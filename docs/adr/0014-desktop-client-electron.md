@@ -11,7 +11,7 @@ hatai が、デスクトップアプリを Electron にすると決めた。画�
 ## 決定
 
 - デスクトップアプリは Electron で作る。画面は Web UI（TypeScript）で作り、ブラウザ版とデスクトップアプリで同じ画面のコードを使う。
-- Web UI は Octane で作る。React も UI ライブラリ（shadcn・Radix・Kobalte など）も使わず、UI 部品は自前で実装する。
+- Web UI は Octane で作る。React も UI ライブラリ（shadcn・Radix・Kobalte など）も使わず、UI 部品は自前で実装する。例外は開発用の部品のカタログ（Storybook）だけで、Octane の公式の例に合わせて、ストーリーを React で描く（#767）。製品のコードと配布物には React を入れない。
 - Windows・macOS・Linux の 3 つの OS に配る。
 - Electron は外枠（窓、メニュー、OS との連携、資格情報の保存）だけを担い、業務のロジックや承認の判定は持たない。承認の確定はこれまでどおりオンラインの server だけで行う（[04](../technical/v0.7/body/04-data-api-realtime.md)）。
 - サーバー側（server: axum、runner、gateway、DB 層）と `pelway-contract` の契約は変えない。

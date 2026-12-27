@@ -24,6 +24,8 @@ const forbidden: Record<string, string[]> = {
     'export const required = require("electron");',
     'export type App = import("electron").App;',
     'export { fn } from "storybook/test";',
+    'export { useState } from "react";',
+    'export { asReact } from "./story";',
     'export { APPROVAL_ITEM } from "./story-fixtures";',
     'export { Primary } from "./Button.stories";',
     "export const bridge = window.__OCTANE_ELECTRON__;",
@@ -100,7 +102,8 @@ forbidden["packages/user-errors/src/probe.test.ts"] = userErrorsForbidden;
 const allowed: Record<string, string[]> = {
   "packages/ui/src/features/probe.stories.tsx": [
     'export { fn } from "storybook/test";',
-    'export type { Story } from "../../story";',
+    'export { useState } from "react";',
+    'export { asReact } from "../../story";',
     'export { APPROVAL_ITEM } from "../../story-fixtures";',
     'export { Button } from "./Button";',
   ],

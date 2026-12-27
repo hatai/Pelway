@@ -1,7 +1,10 @@
-import { useState } from "octane";
+/** @jsxImportSource react */
+import { useState } from "react";
 import { fn } from "storybook/test";
-import type { Story, StoryMeta } from "./story";
+import { asReact, type Story, type StoryMeta } from "./story";
 import { TextInput, type TextInputProps } from "./TextInput";
+
+const Hosted = asReact(TextInput);
 
 /** 打った文字が残るように、値を持つ親の代わりをする。 */
 function WithValue(props: TextInputProps) {
@@ -10,11 +13,11 @@ function WithValue(props: TextInputProps) {
     setValue(next);
     props.onValueChange(next);
   };
-  return <TextInput {...props} value={value} onValueChange={onValueChange} />;
+  return <Hosted {...props} value={value} onValueChange={onValueChange} />;
 }
 
 export default {
-  component: TextInput,
+  component: Hosted,
   args: { id: "subject", label: "件名", value: "納期のご相談", onValueChange: fn() },
   // key で、操作パネルで value を変えたときに、その値から始め直す。
   render: (args) => <WithValue key={args.value} {...args} />,

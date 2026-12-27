@@ -1,5 +1,5 @@
 import { fn } from "storybook/test";
-import type { Story, StoryMeta } from "../../story";
+import { asReact, type Story, type StoryMeta } from "../../story";
 import { APPROVAL_ITEM } from "../../story-fixtures";
 import { OutcomeForm, type OutcomeFormProps } from "./OutcomeForm";
 
@@ -7,7 +7,7 @@ const item = { ...APPROVAL_ITEM, status: "unknown" as const, operationId: "op-1"
 
 // 入力欄に根拠を書いて確定すると、onConfirmOutcome の返事ごとの表示を見られる。
 export default {
-  component: OutcomeForm,
+  component: asReact(OutcomeForm),
   args: { locale: "ja", item, onConfirmOutcome: fn(async () => "confirmed" as const) },
 } satisfies StoryMeta<OutcomeFormProps>;
 

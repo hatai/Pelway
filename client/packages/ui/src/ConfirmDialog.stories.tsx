@@ -1,9 +1,9 @@
 import { fn } from "storybook/test";
 import { ConfirmDialog, type ConfirmDialogProps } from "./ConfirmDialog";
-import type { Story, StoryMeta } from "./story";
+import { asReact, type Story, type StoryMeta } from "./story";
 
 export default {
-  component: ConfirmDialog,
+  component: asReact(ConfirmDialog),
   args: {
     open: true,
     title: "下書きを送りますか",

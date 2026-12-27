@@ -1,10 +1,10 @@
 import { fn } from "storybook/test";
-import type { Story, StoryMeta } from "../../story";
+import { asReact, type Story, type StoryMeta } from "../../story";
 import { APPROVAL_ITEM } from "../../story-fixtures";
 import { ApprovalCard, type ApprovalCardItem, type ApprovalCardProps } from "./ApprovalCard";
 
 export default {
-  component: ApprovalCard,
+  component: asReact(ApprovalCard),
   args: {
     locale: "ja",
     item: APPROVAL_ITEM,

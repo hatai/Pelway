@@ -1,8 +1,11 @@
 import { fn } from "storybook/test";
 import { Button, type ButtonProps } from "./Button";
-import type { Story, StoryMeta } from "./story";
+import { asReact, type Story, type StoryMeta } from "./story";
 
-export default { component: Button, args: { children: "送る", onClick: fn() } } satisfies StoryMeta<ButtonProps>;
+export default {
+  component: asReact(Button),
+  args: { children: "送る", onClick: fn() },
+} satisfies StoryMeta<ButtonProps>;
 
 export const Primary: Story<ButtonProps> = {};
 export const Secondary: Story<ButtonProps> = { args: { variant: "secondary" } };

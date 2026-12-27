@@ -1,11 +1,11 @@
 import { fn } from "storybook/test";
-import type { Story, StoryMeta } from "../../story";
+import { asReact, type Story, type StoryMeta } from "../../story";
 import { MEMBERS } from "../../story-fixtures";
 import { Composer, type ComposerProps } from "./Composer";
 
 // キーの割り当ては @pelway/core が決める。packages/ui からは読めないので、ここではキーに何も割り当てない。
 export default {
-  component: Composer,
+  component: asReact(Composer),
   args: {
     locale: "ja",
     channelName: "営業",

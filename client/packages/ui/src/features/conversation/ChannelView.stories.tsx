@@ -1,10 +1,10 @@
 import { fn } from "storybook/test";
-import type { Story, StoryMeta } from "../../story";
+import { asReact, type Story, type StoryMeta } from "../../story";
 import { APPROVAL_ITEM, MEMBERS, MESSAGES } from "../../story-fixtures";
 import { ChannelView, type ChannelViewProps } from "./ChannelView";
 
 export default {
-  component: ChannelView,
+  component: asReact(ChannelView),
   parameters: { layout: "fullscreen" },
   args: {
     locale: "ja",

@@ -1,7 +1,10 @@
 import { Banner, type ToneProps } from "./feedback";
-import type { Story, StoryMeta } from "./story";
+import { asReact, type Story, type StoryMeta } from "./story";
 
-export default { component: Banner, args: { children: "サーバーにつないでいます。" } } satisfies StoryMeta<ToneProps>;
+export default {
+  component: asReact(Banner),
+  args: { children: "サーバーにつないでいます。" },
+} satisfies StoryMeta<ToneProps>;
 
 export const Info: Story<ToneProps> = {};
 export const Neutral: Story<ToneProps> = { args: { tone: "neutral" } };

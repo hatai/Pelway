@@ -1,7 +1,7 @@
 import { Badge, type ToneProps } from "./feedback";
-import type { Story, StoryMeta } from "./story";
+import { asReact, type Story, type StoryMeta } from "./story";
 
-export default { component: Badge, args: { children: "下書き" } } satisfies StoryMeta<ToneProps>;
+export default { component: asReact(Badge), args: { children: "下書き" } } satisfies StoryMeta<ToneProps>;
 
 export const Neutral: Story<ToneProps> = {};
 export const Info: Story<ToneProps> = { args: { tone: "info", children: "確認中" } };

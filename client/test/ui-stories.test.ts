@@ -1,10 +1,14 @@
 // packages/ui の部品には必ずストーリーを付ける決まりの検査。どのストーリーも、エラーなく描けることまで確かめる。
 // 部品を動的に集めて読むため、import の向きを文字列で検査する packages/ui の中ではなく、ここに置く。
-import { afterEach, expect, spyOn, test } from "bun:test";
+import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
 import { join } from "node:path";
-import { cleanup, render } from "@octanejs/testing-library";
 import { Glob } from "bun";
-import type { Story, StoryMeta } from "../packages/ui/src/story";
+import { act, createElement, type ComponentType, type ReactNode } from "react";
+import { createRoot, type Root } from "react-dom/client";
+
+type Args = Record<string, unknown>;
+type Story = { args?: Args; render?: (args: Args, context: never) => ReactNode };
+type StoryMeta = Story & { component?: ComponentType<Args> & { hosted?: unknown } };
 
 const UI = join(import.meta.dirname, "../packages/ui/src");
 
@@ -26,11 +30,22 @@ const components = (await load("**/*.tsx", /\.(?:test|stories)\.tsx$/)).flatMap(
     .map(([name, component]) => ({ label: `${path} の ${name}`, component })),
 );
 
-afterEach(cleanup);
+let root: Root | undefined;
+const globals = globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean };
+
+beforeEach(() => {
+  globals.IS_REACT_ACT_ENVIRONMENT = true;
+});
+afterEach(async () => {
+  await act(async () => root?.unmount());
+  root = undefined;
+  document.body.replaceChildren();
+  delete globals.IS_REACT_ACT_ENVIRONMENT;
+});
 
 test("packages/ui が export する部品には、必ずストーリーがある", () => {
   const shown = new Set<unknown>(
-    storyFiles.filter(({ stories }) => Object.keys(stories).length > 0).map(({ meta }) => meta.component),
+    storyFiles.filter(({ stories }) => Object.keys(stories).length > 0).map(({ meta }) => meta.component?.hosted),
   );
   const missing = components.filter(({ component }) => !shown.has(component)).map(({ label }) => label);
   // 落ちたら、部品の隣に <部品の名前>.stories.tsx を足す（client/README.md の「部品のカタログ（Storybook）」）。
@@ -38,17 +53,33 @@ test("packages/ui が export する部品には、必ずストーリーがある
   expect(components.length).toBeGreaterThan(0);
 });
 
+test("Octane のコードは、Storybook が React のコードと見分けられるように印を付ける", async () => {
+  const paths = [...new Glob("**/*.{ts,tsx}").scanSync(UI)].filter((path) => !/\.(?:test|stories)\.tsx?$/.test(path));
+  const unmarked: string[] = [];
+  for (const path of paths.filter((path) => path !== "story.tsx")) {
+    const source = await Bun.file(join(UI, path)).text();
+    const isOctane = path.endsWith(".tsx") || /^import (?!type ).*from "octane"/m.test(source);
+    if (isOctane && !source.startsWith("/** @jsxImportSource octane */")) unmarked.push(path);
+  }
+  // 印が無いと、試験は通っても、Storybook では React の部品として変換されて動かない。
+  expect(unmarked).toEqual([]);
+});
+
 test.each(
   storyFiles.flatMap(({ path, meta, stories }) =>
     Object.entries(stories).map(([name, story]) => ({ name: `${path} の ${name}`, meta, story })),
   ),
-)("ストーリーを描ける: $name", ({ meta, story }) => {
-  // effect で投げた例外は render からは出ず、console.error に出るだけなので、それも失敗にする。
+)("ストーリーを描ける: $name", async ({ meta, story }) => {
+  // effect で投げた例外は render からは出ず、console.error に出るだけのことがあるので、それも失敗にする。
   using consoleError = spyOn(console, "error");
   const args = { ...meta.args, ...story.args };
   const draw = story.render ?? meta.render;
-  if (draw !== undefined) render(() => draw(args, {} as Parameters<typeof draw>[1]));
-  else if (meta.component !== undefined) render(meta.component, { props: args });
-  else throw new Error("ストーリーの meta に component がありません");
+  if (meta.component === undefined) throw new Error("ストーリーの meta に component がありません");
+  const node = draw === undefined ? createElement(meta.component, args) : draw(args, {} as never);
+  const container = document.body.appendChild(document.createElement("div"));
+  root = createRoot(container);
+  await act(async () => root?.render(node));
   expect(consoleError).not.toHaveBeenCalled();
+  // 何も描かれなければ、包む所が壊れている。
+  expect(document.querySelector("[class^='pw-']")).not.toBeNull();
 });

@@ -1,3 +1,4 @@
+/** @jsxImportSource octane */
 import type { Locale } from "@pelway/i18n";
 import { ApprovalCard, type ApprovalActions, type ApprovalCardItem } from "@pelway/ui";
 import { useEffect, useLayoutEffect, useMemo, useRef } from "octane";

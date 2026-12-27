@@ -1,8 +1,8 @@
 import { Card, type CardProps } from "./Card";
-import type { Story, StoryMeta } from "./story";
+import { asReact, type Story, type StoryMeta } from "./story";
 
 export default {
-  component: Card,
+  component: asReact(Card),
   args: { title: "週次レポート", children: "今週の売上をまとめました。" },
 } satisfies StoryMeta<CardProps>;
 

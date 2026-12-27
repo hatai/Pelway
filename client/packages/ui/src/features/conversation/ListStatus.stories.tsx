@@ -1,8 +1,8 @@
-import type { Story, StoryMeta } from "../../story";
+import { asReact, type Story, type StoryMeta } from "../../story";
 import { ListStatus, type ListStatusProps } from "./ListStatus";
 
 export default {
-  component: ListStatus,
+  component: asReact(ListStatus),
   args: { locale: "ja", list: "messages", connection: "connected" },
 } satisfies StoryMeta<ListStatusProps>;
 

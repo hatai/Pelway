@@ -1,10 +1,10 @@
 import { fn } from "storybook/test";
 import { Toasts, type ToastsProps } from "./Toasts";
-import type { Story, StoryMeta } from "./story";
+import { asReact, type Story, type StoryMeta } from "./story";
 
 // 時間が来ると onDismiss を呼ぶだけで、一覧は args のままなので、消えずに見続けられる。
 export default {
-  component: Toasts,
+  component: asReact(Toasts),
   args: {
     lang: "ja",
     dismissLabel: "閉じる",

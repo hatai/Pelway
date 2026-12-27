@@ -11,7 +11,7 @@
     "apps/desktop/src/renderer/**/*.tsx",
     "packages/ui/src/**/*.ts",
     "packages/ui/src/**/*.tsx",
-    "packages/ui/.storybook/*.tsx",
+    "packages/ui/.storybook/preview.ts",
     "packages/ui/.storybook/*.d.ts"
   ],
   "exclude": ["**/*.test.ts", "**/*.test.tsx"]

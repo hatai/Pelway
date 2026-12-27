@@ -184,9 +184,11 @@ PELWAY_CORS_ALLOWED_ORIGINS="pelway://app,http://localhost:5173,http://localhost
 
 - `packages/ui` に部品を足すときは、同じ変更でストーリーも足す。export した部品にストーリーが無いか、最初の表示でエラーになるストーリーがあれば、`test/ui-stories.test.ts` が失敗する。
 - 部品に状態や見た目を足す・変えるときは、その状態のストーリーも同じ変更で足す・直す。状態の抜けは検査では見つからないので、レビューで見る。
-- meta の `component` には、見せる部品をそのまま渡す。検査はこれで部品とストーリーを結び付ける。型は `packages/ui/src/story.ts`、共通の見本は `story-fixtures.ts` にある。見本には架空のデータだけを書く。
+- meta の `component` には、見せる部品を `packages/ui/src/story.tsx` の `asReact` で包んで渡す。検査はこれで部品とストーリーを結び付ける。共通の見本は `story-fixtures.ts` にある。見本には架空のデータだけを書く。
 - callback には `storybook/test` の `fn()` を渡す。呼ばれた内容が Actions に出る。
-- Octane 用の公式の Storybook の包みは無いので、`@storybook/html-vite` を土台にし、描画だけを `.storybook/preview.tsx` で Octane に替えている。Storybook の版を上げたら、カタログを開いて、部品が出ることと、Controls で値を変えられることを確かめる。
+- Storybook は React 用のもので、`asReact` が Octane の部品を載せる（[Octane の公式の例](https://github.com/octanejs/octane/tree/main/examples/storybook)と同じ形）。React はストーリーだけが使い、製品のコードからの import は lint が止める。
+- `packages/ui` の部品のファイルは `/** @jsxImportSource octane */` で始める。無いと Storybook が React の部品として変換する（`test/ui-stories.test.ts` が止める）。ストーリーの中で JSX を書くときは `/** @jsxImportSource react */` で始める。
+- Storybook・React・Octane の版を上げたら、カタログを開いて、部品が出ることと、Controls で値を変えられることを確かめる。
 
 ## 利用者に見せるエラー
 

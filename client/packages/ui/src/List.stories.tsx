@@ -1,9 +1,9 @@
 import { fn } from "storybook/test";
 import { List, type ListProps } from "./List";
-import type { Story, StoryMeta } from "./story";
+import { asReact, type Story, type StoryMeta } from "./story";
 
 export default {
-  component: List,
+  component: asReact(List),
   args: {
     label: "チャンネル",
     items: [

@@ -1,9 +1,9 @@
 import { fn } from "storybook/test";
 import { Toast, type ToastProps } from "./feedback";
-import type { Story, StoryMeta } from "./story";
+import { asReact, type Story, type StoryMeta } from "./story";
 
 export default {
-  component: Toast,
+  component: asReact(Toast),
   args: { children: "下書きを保存しました。", dismissLabel: "閉じる", onDismiss: fn() },
 } satisfies StoryMeta<ToastProps>;
 

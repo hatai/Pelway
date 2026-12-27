@@ -1,10 +1,10 @@
 import { fn } from "storybook/test";
-import type { Story, StoryMeta } from "../../story";
+import { asReact, type Story, type StoryMeta } from "../../story";
 import { APPROVAL_ITEM, MESSAGES } from "../../story-fixtures";
 import { Timeline, type TimelineProps } from "./Timeline";
 
 export default {
-  component: Timeline,
+  component: asReact(Timeline),
   args: {
     locale: "ja",
     label: "営業",
