@@ -10,7 +10,7 @@ export default {
   stories: ["../src/**/*.stories.tsx"],
   // Octane 用の公式の包みは無い。素の HTML 用を土台にし、部品の描画だけを preview.tsx で差し替える。
   framework: "@storybook/html-vite",
-  // 利用状況と、エラーの内容を外部へ送らない。
+  // 利用状況を外部へ送らない（この設定を読めないときの分は、mise.toml の環境変数が止める）。
   core: { disableTelemetry: true, disableWhatsNewNotifications: true },
   viteFinal: (config) => ({ ...config, plugins: [...(config.plugins ?? []), octane()] }),
 } satisfies StorybookConfig;

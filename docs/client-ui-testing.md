@@ -8,7 +8,7 @@
 - `bun test` は `client/bunfig.toml` の `[test].preload` で `client/test/` の前処理を先に読む。個別のテストファイルで同じ初期化を繰り返さない。
 - 前処理の `client/test/hermetic.ts` が、試験を開発者の環境変数とホームから切り離す。消す変数の名前の決まりと理由はこのファイルだけに書く。試験に要る環境変数は、開発者の環境に頼らず試験の中で設定する。Worker には前処理が効かないので、Worker を使う試験は `env` を明示する。
 - `client:verify` と `bun test` は Electron の実行ファイルを起動しない。ローカルの Pelway サーバーにも接続しない。起動の確認は `mise run client:dev` を動かす手順、端から端までの E2E は 5 節の `mise run client:e2e` で扱う。
-- 試験ファイルは対象のファイルの隣に置く。TypeScript は `*.test.ts`、Octane の部品は `*.test.tsx` を使う。
+- 試験ファイルは対象のファイルの隣に置く（例外は、`packages/ui` の全部品をまとめて見る `client/test/ui-stories.test.ts`）。TypeScript は `*.test.ts`、Octane の部品は `*.test.tsx` を使う。
 
 ## 2. Octane の部品の試験
 

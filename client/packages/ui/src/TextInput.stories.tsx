@@ -16,7 +16,8 @@ function WithValue(props: TextInputProps) {
 export default {
   component: TextInput,
   args: { id: "subject", label: "件名", value: "納期のご相談", onValueChange: fn() },
-  render: (args) => <WithValue {...args} />,
+  // key で、操作パネルで value を変えたときに、その値から始め直す。
+  render: (args) => <WithValue key={args.value} {...args} />,
 } satisfies StoryMeta<TextInputProps>;
 
 export const SingleLine: Story<TextInputProps> = {};

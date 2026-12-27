@@ -121,6 +121,8 @@ CARGO_HTTP_MULTIPLEXING = "false"
 CARGO_NET_RETRY = "10"
 # クライアントの E2E の道具（e2e）が、使い方の統計を外へ送らないようにする。
 E2E_TELEMETRY_DISABLED = "1"
+# Storybook の利用状況の送信を止める。.storybook/main.ts の設定は、main.ts を読めずに失敗したときのエラーの送信には効かない。
+STORYBOOK_DISABLE_TELEMETRY = "1"
 
 # ---- 日常タスク（mise run <タスク名>） ----
 
@@ -454,7 +456,7 @@ run = [
 description = "UI 部品のカタログ（Storybook）を開く。サーバーも Electron も要らない"
 depends = ["client:bootstrap"]
 dir = "{{config_root}}/client/packages/ui"
-run = "node node_modules/storybook/dist/bin/dispatcher.js dev --port 6006 --no-open"
+run = "node node_modules/storybook/dist/bin/dispatcher.js dev --port 6006 --no-open --no-version-updates"
 
 # TypeScript の未導入の厳格化オプションのエラー件数を、type-ratchet-baseline.json 以下に縛る。
 [tasks."client:type-ratchet"]

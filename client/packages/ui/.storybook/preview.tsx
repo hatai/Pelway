@@ -15,7 +15,7 @@ export const render: ArgsStoryFn<OctaneRenderer> = (args, { component: Component
 };
 
 export function renderToCanvas(
-  { storyFn, showMain, forceRemount }: RenderContext<OctaneRenderer>,
+  { storyFn, showMain, showException, forceRemount }: RenderContext<OctaneRenderer>,
   canvas: HTMLElement,
 ): () => void {
   const unmount = () => {
@@ -24,9 +24,10 @@ export function renderToCanvas(
   };
   if (forceRemount) unmount();
   // 操作パネルで props を変えたときは同じ root に描き、部品の状態を残す。
-  const root = roots.get(canvas) ?? createRoot(canvas);
+  const root = roots.get(canvas) ?? createRoot(canvas, { onUncaughtError: (error) => showException(error as Error) });
   roots.set(canvas, root);
-  root.render(storyFn());
+  // 描いている間のエラーは showException がエラーの画面に出す。後から showMain を呼ぶと、その画面が消える。
   showMain();
+  root.render(storyFn());
   return unmount;
 }

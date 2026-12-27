@@ -24,6 +24,8 @@ const forbidden: Record<string, string[]> = {
     'export const required = require("electron");',
     'export type App = import("electron").App;',
     'export { fn } from "storybook/test";',
+    'export { APPROVAL_ITEM } from "./story-fixtures";',
+    'export { Primary } from "./Button.stories";',
     "export const bridge = window.__OCTANE_ELECTRON__;",
     'export const byKey = globalThis["__OCTANE_ELECTRON__"];',
     "export const { __OCTANE_ELECTRON__: destructured } = globalThis;",
@@ -69,6 +71,7 @@ const forbidden: Record<string, string[]> = {
     'import "@pelway/core";',
     'import "../../../../apps/desktop/src/preload/bridge";',
     'import "../../story/../../../core/src/index";',
+    "export const bridge = window.__OCTANE_ELECTRON__;",
   ],
   "packages/core/src/probe.test.ts": [
     'import "electron";',

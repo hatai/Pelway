@@ -1,6 +1,6 @@
 // packages/ui の部品には必ずストーリーを付ける決まりの検査。どのストーリーも、エラーなく描けることまで確かめる。
 // 部品を動的に集めて読むため、import の向きを文字列で検査する packages/ui の中ではなく、ここに置く。
-import { afterEach, expect, test } from "bun:test";
+import { afterEach, expect, spyOn, test } from "bun:test";
 import { join } from "node:path";
 import { cleanup, render } from "@octanejs/testing-library";
 import { Glob } from "bun";
@@ -19,10 +19,10 @@ const storyFiles = (await load("**/*.stories.tsx")).map(({ path, exports }) => {
   const { default: meta, ...stories } = exports;
   return { path, meta: meta as StoryMeta, stories: stories as Record<string, Story> };
 });
-// .tsx が export する、大文字で始まる名前の関数を部品とみなす。
+// .tsx が export する、大文字で始まる名前の関数と、default export の関数を部品とみなす。
 const components = (await load("**/*.tsx", /\.(?:test|stories)\.tsx$/)).flatMap(({ path, exports }) =>
   Object.entries(exports)
-    .filter(([name, value]) => typeof value === "function" && /^[A-Z]/.test(name))
+    .filter(([name, value]) => typeof value === "function" && /^(?:[A-Z]|default$)/.test(name))
     .map(([name, component]) => ({ label: `${path} の ${name}`, component })),
 );
 
@@ -43,9 +43,12 @@ test.each(
     Object.entries(stories).map(([name, story]) => ({ name: `${path} の ${name}`, meta, story })),
   ),
 )("ストーリーを描ける: $name", ({ meta, story }) => {
+  // effect で投げた例外は render からは出ず、console.error に出るだけなので、それも失敗にする。
+  using consoleError = spyOn(console, "error");
   const args = { ...meta.args, ...story.args };
   const draw = story.render ?? meta.render;
   if (draw !== undefined) render(() => draw(args, {} as Parameters<typeof draw>[1]));
   else if (meta.component !== undefined) render(meta.component, { props: args });
   else throw new Error("ストーリーの meta に component がありません");
+  expect(consoleError).not.toHaveBeenCalled();
 });
