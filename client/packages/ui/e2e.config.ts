@@ -4,7 +4,7 @@ import type { E2EConfig } from "e2e";
 
 // 文字の描き方が OS ごとに違うので、基準の画像は Linux の分だけを持つ。
 if (process.platform !== "linux") {
-  throw new Error("部品の画像の比較は Linux でだけ動きます。Windows では WSL の中で動かしてください");
+  throw new Error("部品の画像の比較は Linux（Ubuntu）でだけ動きます。Windows では WSL の中で動かしてください");
 }
 
 /**

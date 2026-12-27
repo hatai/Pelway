@@ -57,7 +57,7 @@ Rust 系の輸入スキル（`rust-router`・`rust-learner`・`coding-guidelines
 - `e2e init`・`login`・`upgrade`・`mcp` は使わない。`init` は `AGENTS.md` を書き換え、MCP サーバーを登録する。
 - `agent.*`・`e2e explore`・モデルや executor の設定・外部のブラウザのサービスは使わない。画面の内容が外へ渡り、費用もかかる（`docs/client-ui-testing.md` の 5 節）。操作は `screen.*` と `fixtures.ts` の `keyboard` で書く。
 - `e2e feedback` は使わない。外部へ送るので、道具の不具合は最終報告に書く。
-- `test` は `e2e` からでなく `client/apps/desktop/e2e/fixtures.ts` から読み込む。
+- アプリの E2E の `test` は、`e2e` からでなく `client/apps/desktop/e2e/fixtures.ts` から読み込む。部品の画像の比較（`client/packages/ui/vrt/`）はアプリを開かないので、`e2e` から読み込み、`mise run client:vrt` で動かす。
 
 ## mattpocock/skills（MIT）
 

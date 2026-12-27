@@ -34,7 +34,7 @@ const CONTENT_TYPES: Readonly<Record<string, string>> = {
 
 async function readAsset(pathname: string) {
   const [, name = "", rest = ""] = /^\/vrt-fonts\/([^/]+)\/(.+)$/.exec(pathname) ?? [];
-  const font = FONTS[name];
+  const font = Object.hasOwn(FONTS, name) ? FONTS[name] : undefined;
   const root = font === undefined ? CATALOG : dirname(fileURLToPath(font));
   const file = resolve(root, font === undefined ? `.${pathname}` : rest);
   if (!file.startsWith(root + sep)) return null;
@@ -91,10 +91,21 @@ for (const { id } of stories) {
         }),
       )
       .toBe(true);
-    // 既定の許容では、薄い色の変更を見逃す。1 画素でも違えば落とす。
+    // 既定の許容では、薄い色の変更を見逃すので 0 にする。それでも、道具が文字や角の縁のぼかしとみなした違いは数えられず、
+    // 角の丸みの 1px の違いなどは見逃すことがある。
     await expect(screen).toHaveScreenshot(`${id}.png`, { threshold: 0 });
   });
 }
+
+test("配る書体は、トークンが指す名前と、そろった太さの範囲で出る", async () => {
+  const faces = new Set<string>();
+  for (const name of Object.keys(FONTS)) {
+    const css = String((await readAsset(`/vrt-fonts/${name}/index.css`))?.body);
+    for (const face of css.matchAll(/font-family: (.+);[^}]*font-weight: (.+);/g)) faces.add(`${face[1]} ${face[2]}`);
+  }
+  // 落ちたら、書体の配布元の書き方が変わっている。readAsset の置き換えを合わせる。
+  expect([...faces].sort()).toEqual(["'Geist Mono' 100 900", "'Geist' 100 900", "'Noto Sans JP' 100 900"]);
+});
 
 test("ストーリーの無い基準の画像が残っていない", () => {
   const known = new Set(stories.map(({ id }) => `${id}-chromium-linux.png`));

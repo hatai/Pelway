@@ -17,7 +17,7 @@
 - 部品は `@octanejs/testing-library` の `render` で出し、`screen` の role・label・表示文字で確かめる。`afterEach(cleanup)` で DOM を片付ける。例は `client/packages/ui/src/components.test.tsx`。
 - 確かめるのは、props と callback の境界で見える振る舞い（表示、状態、操作の結果）にする。Octane のコンパイル後の内部表現や DOM の実装詳細を固定しない。
 - `packages/ui` の部品にはストーリーを必ず付ける。決まりと書き方は `client/README.md` の「部品のカタログ（Storybook）」、検査は `client/test/ui-stories.test.ts`。
-- happy-dom は実ブラウザではない。ピクセル単位のレイアウト、OS の IME、NVDA・VoiceOver・Orca、実際のフォーカス移動を合格にしない。これらは 5 節の実機確認と将来の E2E で扱う。
+- happy-dom は実ブラウザではない。OS の IME、NVDA・VoiceOver・Orca、実際のフォーカス移動を合格にしない。これらは 5 節の実機確認と将来の E2E で扱う。部品の見た目も合格にせず、`mise run client:vrt` で比べる。
 
 ## 3. main・preload・security の単体試験
 

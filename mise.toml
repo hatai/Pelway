@@ -460,7 +460,7 @@ run = [
 
 # ブラウザの本体は client:e2e が無ければ取ってくるが、Linux で要る OS のライブラリはこのタスクでしか入らない。
 [tasks."client:e2e-browsers"]
-description = "client:e2e が使うブラウザと、Linux で要る OS のライブラリ（sudo）を入れる"
+description = "client:e2e と client:vrt が使うブラウザと、Linux で要る OS のライブラリ（sudo）を入れる"
 depends = ["client:bootstrap"]
 dir = "{{config_root}}/client/apps/desktop"
 usage = 'arg "<browser>" var=#true help="chromium・firefox・webkit"'
