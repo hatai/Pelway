@@ -65,11 +65,17 @@
         "octane": "catalog:",
       },
       "devDependencies": {
+        "@e2e-dev/web": "catalog:",
+        "@fontsource-variable/geist": "catalog:",
+        "@fontsource-variable/geist-mono": "catalog:",
+        "@fontsource-variable/noto-emoji": "catalog:",
+        "@fontsource-variable/noto-sans-jp": "catalog:",
         "@pelway/tokens": "workspace:*",
         "@storybook/react-vite": "catalog:",
         "@types/react": "catalog:",
         "@types/react-dom": "catalog:",
         "@vitejs/plugin-react": "catalog:",
+        "e2e": "catalog:",
         "react": "catalog:",
         "react-dom": "catalog:",
         "storybook": "catalog:",
@@ -91,6 +97,10 @@
   "catalog": {
     "@e2e-dev/electron": "0.1.1",
     "@e2e-dev/web": "0.17.2",
+    "@fontsource-variable/geist": "5.3.1",
+    "@fontsource-variable/geist-mono": "5.3.1",
+    "@fontsource-variable/noto-emoji": "5.3.3",
+    "@fontsource-variable/noto-sans-jp": "5.3.2",
     "@happy-dom/global-registrator": "21.0.4",
     "@octanejs/electron": "0.0.74",
     "@octanejs/testing-library": "0.1.97",
@@ -225,6 +235,14 @@
     "@esbuild/win32-ia32": ["@esbuild/win32-ia32@0.28.2", "", { "os": "win32", "cpu": "ia32" }, "sha512-YmJbfTlvU7Sdn9BB+4PRES4oB6pxgS37MAONj+hBr/cpXS1aBPKXxNnDbu+QCWPj0o9dgyxeq79g6c5P8KeuYA=="],
 
     "@esbuild/win32-x64": ["@esbuild/win32-x64@0.28.2", "", { "os": "win32", "cpu": "x64" }, "sha512-5ebpxr3nWMzrL/rnUI755Jkuee0bHL/Gq0WTF9lvcpv73wAp5eu8MfBUgWK9bhWvZjj7yX8etf/8tI8Ney695g=="],
+
+    "@fontsource-variable/geist": ["@fontsource-variable/geist@5.3.1", "", {}, "sha512-s87HOQJ5W0CjbcUleorSPFCZHs/P8i/a3Pl/OWU6U0LAKJAY01HuwVe2JRshu0agZCQnuf8SYDZDp0RuBWN38w=="],
+
+    "@fontsource-variable/geist-mono": ["@fontsource-variable/geist-mono@5.3.1", "", {}, "sha512-v56FPkAweNYp/9XlfU2pTs+8nDAKDuP8VGyXty/95BDJjEuGftAY7sWQ58C7iQF2MXM4rL2zGlpzPDIEGJWebw=="],
+
+    "@fontsource-variable/noto-emoji": ["@fontsource-variable/noto-emoji@5.3.3", "", {}, "sha512-6mG2okktiF0rQXSWUGLt96JOsogbHRNs/s+QEpRwWI0oeegtUmma1zNoitP9IPqN4BC1hGao4DRiLMR/W/2hTw=="],
+
+    "@fontsource-variable/noto-sans-jp": ["@fontsource-variable/noto-sans-jp@5.3.2", "", {}, "sha512-cTSTDvPrhRmsn1Ks55chkQ364Tem6a0MVrFhgscMPf62CP6+vK27s3mLSZMyB0hwte7HafZ+g1EBtltPZGaJIA=="],
 
     "@happy-dom/global-registrator": ["@happy-dom/global-registrator@21.0.4", "", { "dependencies": { "@types/node": ">=20.0.0", "happy-dom": "^21.0.4" } }, "sha512-Bbr0hW9hhDhBf3Jp0EyDlkCbFgbr0z2jd3BMKYOYW+fOkPM4Nx195GMXyCtRCGEgoNn6i09FabXrSkNFm2ONzg=="],
 

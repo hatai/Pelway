@@ -10,6 +10,10 @@
     "catalog": {
       "@e2e-dev/electron": "0.1.1",
       "@e2e-dev/web": "0.17.2",
+      "@fontsource-variable/geist": "5.3.1",
+      "@fontsource-variable/geist-mono": "5.3.1",
+      "@fontsource-variable/noto-emoji": "5.3.3",
+      "@fontsource-variable/noto-sans-jp": "5.3.2",
       "@happy-dom/global-registrator": "21.0.4",
       "@octanejs/electron": "0.0.74",
       "@octanejs/testing-library": "0.1.97",

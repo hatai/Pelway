@@ -54,6 +54,8 @@ mise run client:e2e -- --headed --step     # 1 手ずつ進める（画面のあ
 - 道具の Electron 対応は experimental で、patch の更新でも動きが変わりうる。版を上げる PR では、必須でなくても `client-e2e` の結果を見る。
 - `mise run verify` には入らない。CI では `.github/workflows/client-e2e.yml` が回し、GitHub の Actions の画面からも手動で走らせられる。必須チェックではない。
 
+部品ごとの見た目の崩れは、E2E ではなく `mise run client:vrt` で見つける。使い方は `client/README.md` の「部品の画像の比較（VRT）」。
+
 ## 6. この文書の試験で確かめられないもの
 
 - `mise run client:dev` での起動と見た目は、試験では確かめられないので、動かして見る。サーバーにつながればチャンネルの会話が出て、つながらなければ「つながっていません」と出る。手順は verify-pelway の `features/client-ui.md`、全言語での見え方の手順は `client/README.md`。

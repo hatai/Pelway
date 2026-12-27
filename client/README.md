@@ -56,6 +56,7 @@ mise run client:dev         # ローカルの Pelway サーバーと Electron �
 mise run client:stop        # この worktree の client:dev を止める
 mise run client:storybook   # UI 部品のカタログ（Storybook）を開く
 mise run client:verify      # 整形・lint・文言検査・未使用コードの検査・型検査・試験・Storybook のビルド（mise run verify からも回る）
+mise run client:vrt         # カタログの全ストーリーを撮り、基準の画像と比べる
 mise run client:e2e         # ビルドしたアプリを Electron とブラウザで開いて試験する（docs/client-ui-testing.md の 5 節）
 ```
 
@@ -189,6 +190,17 @@ PELWAY_CORS_ALLOWED_ORIGINS="pelway://app,http://localhost:5173,http://localhost
 - Storybook は React 用のもので、`asReact` が Octane の部品を載せる（[Octane の公式の例](https://github.com/octanejs/octane/tree/main/examples/storybook)と同じ形）。React はストーリーだけが使い、製品のコードからの import は lint が止める。
 - `packages/ui` の部品のファイルは `/** @jsxImportSource octane */` で始める。無いと Storybook が React の部品として変換する（`test/ui-stories.test.ts` が止める）。ストーリーの中で JSX を書くときは `/** @jsxImportSource react */` で始める。
 - Storybook・React・Octane の版を上げたら、カタログを開いて、部品が出ることと、Controls で値を変えられることを確かめる。
+
+## 部品の画像の比較（VRT）
+
+`mise run client:vrt` は、カタログの全ストーリーを Chromium で撮り、`packages/ui/vrt/stories.e2e.ts-snapshots/` の基準の画像と比べる。1 画素でも違えば失敗し、出力の `diff:` の行が、違う所を示す画像を指す。
+
+- 見た目を変える・ストーリーを足すときは、`mise run client:vrt -- -u` で基準を撮り直し、画像を見て確かめてから同じ変更でコミットする。PR では、GitHub の差分の画面で変更の前後を見比べる。
+- 意図していない画像まで変わったら、撮り直さずに原因を直す。
+- ストーリーを消す・名前を変えるときは、前の画像を消す。残っていると失敗する。
+- 動くのは Linux だけ。Windows では WSL の中で動かす。書体と文字の描き方は固定してある（`packages/ui/vrt/fonts.conf`）。絵文字は 1 色で出る。文字が出ないときは、`mise run client:e2e-browsers chromium` で OS の書体を入れる（sudo を使う）。
+- ブラウザ・書体・Storybook の版を上げたら、同じ PR で撮り直す。
+- `mise run verify` には入らない。CI では `.github/workflows/client-e2e.yml` が回す。必須チェックではない。
 
 ## 利用者に見せるエラー
 

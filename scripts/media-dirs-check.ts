@@ -17,6 +17,7 @@ const ALLOWED_DIRS: { dir: string; purpose: string }[] = [
   { dir: "assets/", purpose: "ロゴなどのブランド素材" },
   { dir: "docs/design/brief-2026-11-10/refs/", purpose: "デザインの依頼書の参考画像" },
   { dir: "docs/technical/v0.7/sources/", purpose: "凍結した原本の写し" },
+  { dir: "client/packages/ui/vrt/", purpose: "部品の画像の比較（mise run client:vrt）の基準の画像" },
   { dir: ".agents/skills/mutation-testing/assets/", purpose: "外部のスキルに同梱の画像" },
 ];
 const MEDIA = /\.(png|apng|jpe?g|jfif|gif|webp|avif|jxl|heic|heif|bmp|tiff?|ico|icns|svgz?|mp4|m4v|mov|webm|mkv|avi|wmv|asf|flv|f4v|mpe?g|m2ts|ogv|3gp|3g2)$/i;
