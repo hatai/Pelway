@@ -2390,6 +2390,7 @@ fn handle_post_message(
             body: post_req.body,
             thread_root: post_req.thread_root,
             client_msg_id: Some(post_req.client_msg_id),
+            attachments: vec![],
         };
         match store.post_message(input, now_ms()) {
             Ok(message) => {

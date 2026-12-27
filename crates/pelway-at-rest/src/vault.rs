@@ -1,7 +1,8 @@
 //! 発言の添付の受け取りと検査（#458）。規則の正本は `docs/technical.md`
 //! 「添付の保存（提案）」。
 //!
-//! [`AttachmentVault::stage`] が、大きさ・MIME・hash を調べながら一時領域へ書く。
+//! [`AttachmentVault::stage`] が、大きさ・MIME・hash を調べながら一時領域へ書く。発言の保存部の
+//! ロックを取る前に済ませる。発言に載せるのは [`crate::publish`]。
 
 use std::collections::HashMap;
 use std::io::Read;
@@ -10,15 +11,19 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use object_store::MultipartUpload;
 use pelway_contract::ids::WorkspaceId;
+use pelway_contract::store::StagedAttachmentId;
 use sha2::{Digest, Sha256};
 
 use crate::attachments::{AttachmentError, AttachmentStore, STAGING_DIR, map_store_error};
+use crate::publish::{Staged, State};
 use crate::sniff::Sniffer;
 
 /// 1 件の上限（技術13 §5 の C02）。
 pub const MAX_ATTACHMENT_BYTES: u64 = 50 * 1024 * 1024;
 /// 1 workspace の一時領域の上限（C04）。
 const STAGING_QUOTA: u64 = 2 * 1024 * 1024 * 1024;
+/// 1 workspace の合計の上限（C01）。ここで数えるのは添付だけ。
+const WORKSPACE_QUOTA: u64 = 10 * 1024 * 1024 * 1024;
 /// 一度にメモリへ載せる量。S3 互換の保存先の multipart の最小の大きさに合わせる。
 const PART_BYTES: u64 = 5 * 1024 * 1024;
 
@@ -71,9 +76,9 @@ impl From<AttachmentError> for StageError {
 type Reserved = Arc<Mutex<HashMap<WorkspaceId, u64>>>;
 
 /// 予約した容量。破棄すると返す。
-struct Reservation {
+pub(crate) struct Reservation {
     reserved: Reserved,
-    workspace_id: WorkspaceId,
+    pub(crate) workspace_id: WorkspaceId,
     bytes: u64,
 }
 
@@ -104,9 +109,10 @@ pub struct StagedContent {
 
 /// 添付の保存層。同じ `root` を開くのは 1 プロセスだけとする。
 pub struct AttachmentVault {
-    files: AttachmentStore,
+    pub(crate) files: AttachmentStore,
     allowed_mimes: &'static [&'static str],
     reserved: Reserved,
+    state: Mutex<State>,
 }
 
 impl std::fmt::Debug for AttachmentVault {
@@ -115,15 +121,20 @@ impl std::fmt::Debug for AttachmentVault {
     }
 }
 
-/// 受け取り終えた添付。破棄すると、一時領域から消える。
+/// 受け取り終えた添付。発言に付けないまま破棄すると、一時領域から消える。
 pub struct StagedUpload {
     vault: Arc<AttachmentVault>,
-    id: String,
+    workspace_id: WorkspaceId,
+    id: StagedAttachmentId,
     content: StagedContent,
-    reservation: Reservation,
 }
 
 impl StagedUpload {
+    #[must_use]
+    pub fn id(&self) -> &StagedAttachmentId {
+        &self.id
+    }
+
     #[must_use]
     pub fn content(&self) -> &StagedContent {
         &self.content
@@ -138,8 +149,11 @@ impl std::fmt::Debug for StagedUpload {
 
 impl Drop for StagedUpload {
     fn drop(&mut self) {
-        self.vault
-            .discard_staged(&self.reservation.workspace_id, &self.id);
+        // ファイルを消し終えるまで、容量の予約を持ち続ける。
+        let staged = self.vault.state().staged.remove(&self.id);
+        if staged.is_some() {
+            self.vault.discard_staged(&self.workspace_id, &self.id);
+        }
     }
 }
 
@@ -166,6 +180,7 @@ impl AttachmentVault {
             files,
             allowed_mimes,
             reserved: Reserved::default(),
+            state: Mutex::default(),
         })
     }
 
@@ -184,8 +199,8 @@ impl AttachmentVault {
             return Err(StageError::TooLarge);
         }
         let mut reservation = self.reserve(workspace_id, limit)?;
-        let id = random_id("up");
-        let mut upload = self.files.begin_staging(workspace_id.as_str(), &id)?;
+        let id = StagedAttachmentId(random_id("up"));
+        let mut upload = self.files.begin_staging(workspace_id.as_str(), &id.0)?;
         let content = match self.receive(&mut *upload, limit, declared_len, &mut content) {
             Ok(content) => content,
             Err(err) => {
@@ -199,11 +214,16 @@ impl AttachmentVault {
             return Err(map_store_error(err).into());
         }
         reservation.shrink_to(content.size);
+        let staged = Staged {
+            content: content.clone(),
+            reservation,
+        };
+        self.state().staged.insert(id.clone(), staged);
         Ok(StagedUpload {
             vault: Arc::clone(self),
+            workspace_id: workspace_id.clone(),
             id,
             content,
-            reservation,
         })
     }
 
@@ -253,10 +273,13 @@ impl AttachmentVault {
 
     /// 並行する受け取りの分も合わせて、書き始める前に容量を確保する。
     fn reserve(&self, workspace_id: &WorkspaceId, bytes: u64) -> Result<Reservation, StageError> {
+        let state = self.state();
+        let rows = state.rows.get(workspace_id).into_iter().flatten();
+        let stored: u64 = rows.map(|(_, row)| row.size).sum();
         let mut reserved = lock(&self.reserved);
         let total = reserved.entry(workspace_id.clone()).or_default();
         let wanted = *total + bytes;
-        if wanted > STAGING_QUOTA {
+        if wanted > STAGING_QUOTA || stored + wanted > WORKSPACE_QUOTA {
             return Err(StageError::QuotaExceeded);
         }
         *total = wanted;
@@ -267,9 +290,13 @@ impl AttachmentVault {
         })
     }
 
+    pub(crate) fn state(&self) -> MutexGuard<'_, State> {
+        lock(&self.state)
+    }
+
     /// 消せなくても、次に開いたときに消える。
-    fn discard_staged(&self, workspace_id: &WorkspaceId, id: &str) {
-        let _ = self.files.remove_staged(workspace_id.as_str(), id);
+    fn discard_staged(&self, workspace_id: &WorkspaceId, id: &StagedAttachmentId) {
+        let _ = self.files.remove_staged(workspace_id.as_str(), &id.0);
     }
 }
 
@@ -278,7 +305,7 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 /// 推測できない ID。安全な 1 パス成分になる。
-fn random_id(prefix: &str) -> String {
+pub(crate) fn random_id(prefix: &str) -> String {
     let mut bytes = [0u8; 16];
     crate::os_fill(&mut bytes);
     format!("{prefix}-{}", hex(&bytes))
@@ -291,9 +318,11 @@ fn hex(bytes: &[u8]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use pelway_contract::member::MemberKind;
+    use pelway_contract::store::{AttachmentStorage, NewAttachment, StoredMessage};
 
     #[test]
-    fn reservations_count_against_the_staging_quota() {
+    fn reservations_count_against_both_quotas() {
         let root = std::env::temp_dir().join(format!("pelway-vault-quota-{}", std::process::id()));
         std::fs::create_dir_all(&root).expect("temp root");
         let vault = Arc::new(AttachmentVault::open(&root, &["text/plain"]).expect("vault"));
@@ -312,11 +341,36 @@ mod tests {
         reserve(&a, STAGING_QUOTA - 5).map(drop).expect("縮めた分");
         drop(held);
 
-        // 受け取り終えたら、実測の大きさだけを持つ。
+        // 保存済みの分も合わせて、workspace の上限まで。
         let staged = vault.stage(&a, None, &b"text"[..]).expect("stage");
-        assert_eq!(lock(&vault.reserved)[&a], 4);
-        drop(staged);
+        assert_eq!(lock(&vault.reserved)[&a], 4, "実測の大きさだけを持つ");
+        let message = StoredMessage {
+            message_id: "msg-1".into(),
+            workspace_id: a.clone(),
+            channel_id: "ch-1".into(),
+            seq: 1,
+            author_id: "m-1".into(),
+            member_kind: MemberKind::Human,
+            purpose_id: pelway_contract::store::PurposeId::P01,
+            body: String::new(),
+            thread_root: None,
+            client_msg_id: None,
+            attachments: vec![],
+            created_at: 1,
+        };
+        let input = NewAttachment {
+            name: "a.txt".to_owned(),
+            staged: staged.id().clone(),
+            origin_ref: None,
+        };
+        let saved = vault.publish(&message, &[input]).expect("publish");
         assert_eq!(lock(&vault.reserved)[&a], 0);
+        let mut state = vault.state();
+        let rows = state.rows.get_mut(&a).expect("rows");
+        rows.get_mut(&saved[0].attachment_id).expect("row").size = WORKSPACE_QUOTA - 10;
+        drop(state);
+        assert_eq!(reserve(&a, 11).map(drop), full);
+        reserve(&a, 10).map(drop).expect("上限ちょうど");
         std::fs::remove_dir_all(&root).expect("cleanup");
     }
 }

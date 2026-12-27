@@ -121,6 +121,11 @@ impl ChatPersistence for ChatDb {
     }
 
     fn save(&self, chat: &SavedChat) -> Result<(), PersistError> {
+        // 添付の行（`message_attachments`）はまだ書けない（#1696）。発言だけを確定すると、読み直した
+        // ときに添付が黙って消えるので断る。
+        if chat.messages.iter().any(|m| !m.attachments.is_empty()) {
+            return Err(failed("message attachments are not supported yet"));
+        }
         self.run(save(&self.pool, chat))
     }
 }
@@ -275,6 +280,7 @@ impl MessageRow {
             body: self.body,
             thread_root: self.thread_root.map(MessageId),
             client_msg_id: self.client_msg_id.map(ClientMsgId),
+            attachments: vec![],
             created_at: to_u64("created_at", self.created_ms)?,
         })
     }

@@ -603,6 +603,7 @@ impl Runner {
                     body: body.to_owned(),
                     thread_root: None,
                     client_msg_id: None,
+                    attachments: vec![],
                 },
                 now_ms(),
             )

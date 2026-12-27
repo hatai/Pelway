@@ -11,7 +11,8 @@
 //! - 同期 API。[`LocalFileSystem`] の操作は tokio ランタイムが無い環境ではその場で
 //!   実行される（`maybe_spawn_blocking` の退化動作）ため、[`futures::executor::block_on`]
 //!   で駆動する。ランタイムを持ち込まない。
-//! - 一時領域は `staging/<workspace_id>/<name>`。
+//! - 一時領域は `staging/<workspace_id>/<name>`。受け取り終えて検査を通った中身だけを、
+//!   `publish_staged` で上のキーへ移す。
 //! - ネットワークには触れない（ローカル実装のみ）。
 
 #![forbid(unsafe_code)]
@@ -82,9 +83,33 @@ impl AttachmentStore {
         futures::executor::block_on(self.store.put_multipart(&location)).map_err(map_store_error)
     }
 
+    /// 一時領域の `staged` を、添付 `name` として不変 key へ移す。既にある key には書かない。
+    pub(crate) fn publish_staged(
+        &self,
+        workspace: &str,
+        staged: &str,
+        name: &str,
+    ) -> Result<(), AttachmentError> {
+        let from = staging_location(workspace, staged)?;
+        let to = location(workspace, name)?;
+        futures::executor::block_on(self.store.rename_if_not_exists(&from, &to))
+            .map_err(map_store_error)
+    }
+
     pub(crate) fn remove_staged(&self, workspace: &str, name: &str) -> Result<(), AttachmentError> {
-        let location = staging_location(workspace, name)?;
-        futures::executor::block_on(self.store.delete(&location)).map_err(map_store_error)
+        self.remove(&staging_location(workspace, name)?)
+    }
+
+    pub(crate) fn remove_published(
+        &self,
+        workspace: &str,
+        name: &str,
+    ) -> Result<(), AttachmentError> {
+        self.remove(&location(workspace, name)?)
+    }
+
+    fn remove(&self, location: &StorePath) -> Result<(), AttachmentError> {
+        futures::executor::block_on(self.store.delete(location)).map_err(map_store_error)
     }
 
     /// 添付 `name` の中身を `workspace` の下に保存する（上書きする）。

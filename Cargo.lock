@@ -5009,7 +5009,9 @@ dependencies = [
  "hkdf",
  "object_store",
  "pelway-contract",
+ "serde_json",
  "sha2 0.11.3",
+ "tracing",
  "zeroize",
 ]
 

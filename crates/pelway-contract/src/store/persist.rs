@@ -221,6 +221,7 @@ mod tests {
                 body: "合成の投稿".to_owned(),
                 thread_root: None,
                 client_msg_id: Some(ClientMsgId::from(key)),
+                attachments: vec![],
             },
             2_000,
         )

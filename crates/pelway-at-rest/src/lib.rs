@@ -16,6 +16,7 @@
 
 pub mod attachments;
 pub mod container;
+pub mod publish;
 mod sniff;
 pub mod vault;
 
