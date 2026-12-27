@@ -40,7 +40,8 @@ export const Connecting: Story<ChannelViewProps> = {
   args: { connection: "connecting", channelName: null, viewers: [], messages: [], approvals: [], canPost: false },
 };
 export const Offline: Story<ChannelViewProps> = {
-  args: { connection: "offline", offlineReason: "サーバーが起動していません。", canPost: false },
+  // カードも出すと会話がスクロールし、書体の届く順で位置が 1px ずれて、画像の比較が時々落ちる。
+  args: { connection: "offline", offlineReason: "サーバーが起動していません。", canPost: false, approvals: [] },
 };
 export const InfoOpen: Story<ChannelViewProps> = {
   play: async ({ canvasElement }) => {

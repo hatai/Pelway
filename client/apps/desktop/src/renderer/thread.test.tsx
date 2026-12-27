@@ -38,7 +38,7 @@ async function poll() {
   await waitFor(() => expect(polls).toHaveLength(1));
 }
 const channel = () => within(screen.getByRole("log", { name: "案件B" }));
-const pane = () => screen.queryByRole("region", { name: "スレッド" });
+const pane = () => document.querySelector<HTMLElement>(".pw-thread:not([hidden])");
 const inPane = () => within(pane() as HTMLElement);
 const bodies = () => [...(pane()?.querySelectorAll(".pw-message-body") ?? [])].map((body) => body.textContent);
 const row = (body: string) => within(channel().getByText(body).closest("li") as HTMLElement);
@@ -146,4 +146,87 @@ test("スレッドの返信の後に来た承認カードも、会話の中に�
   const items = [...screen.getByRole("log", { name: "案件B" }).querySelectorAll("ol > li")];
   const at = (text: string) => items.findIndex((item) => item.textContent?.includes(text));
   expect(at("納期を2週間延ばしたいです。")).toBe(at("カードの後の発言") - 1);
+});
+
+/** 返信の保存を、`release` を呼ぶまで待たせる。 */
+function holdPost() {
+  let release = () => {};
+  const held = new Promise<void>((resolve) => (release = resolve));
+  server.responder = async (request, serve) => {
+    if (request.method === "POST") await held;
+    return serve(request);
+  };
+  return release;
+}
+const close = () => fireEvent.keyDown(reply(), { key: "Escape" });
+const replies = (body: string) => server.messages.filter((message) => message.body === body);
+
+test("送信中に閉じて開き直しても、同じ返信を二重に投稿しない", async () => {
+  await open();
+  openThread();
+  write("一度だけの返信");
+  const release = holdPost();
+  send();
+  close();
+  openThread();
+  expect(reply().readOnly).toBe(true);
+  expect((inPane().getByRole("button", { name: "投稿中" }) as HTMLButtonElement).disabled).toBe(true);
+  release();
+  await waitFor(() => expect(reply().value).toBe(""));
+  expect(bodies()).toEqual([FIRST, "一度だけの返信"]);
+  expect(replies("一度だけの返信")).toHaveLength(1);
+});
+
+test("送信中に別のスレッドへ移っても、そこで書いた返信は残る", async () => {
+  await open();
+  openThread();
+  write("先の返信");
+  const release = holdPost();
+  send();
+  openThread(SECOND);
+  write("次の返信");
+  release();
+  await waitFor(() => expect(row(FIRST).getByRole("button").textContent).toBe("返信 1 件"));
+  expect(reply().value).toBe("次の返信");
+  expect(bodies()).toEqual([SECOND]);
+});
+
+test("閉じている間に投稿が失敗すると会話に出て、開き直して送り直すと消える", async () => {
+  await open();
+  openThread();
+  write("失敗する返信");
+  let fail = () => {};
+  const failure = new Promise<never>((_, reject) => (fail = () => reject(new Error("refused"))));
+  server.responder = () => failure;
+  send();
+  close();
+  fail();
+  await waitFor(() => expect(row(FIRST).getByText("投稿できなかった返信があります。")).not.toBeNull());
+  server.responder = null;
+  openThread();
+  expect(reply().value).toBe("失敗する返信");
+  expect(inPane().getByText(/投稿できませんでした/)).not.toBeNull();
+  send();
+  await waitFor(() => expect(channel().queryByText("投稿できなかった返信があります。")).toBeNull());
+  expect(replies("失敗する返信")).toHaveLength(1);
+});
+
+test("サーバーが記録を失い、別の発言に同じ id が付いても、前の書きかけを出さない", async () => {
+  await open();
+  openThread();
+  write("前の書きかけ");
+  const first = server.messages[0];
+  if (first === undefined) throw new Error("最初の発言が無い");
+  server.messages[0] = { ...first, body: "別の発言", created_at: first.created_at + 1 };
+  await poll();
+  expect(pane()).toBeNull();
+  openThread("別の発言");
+  expect(reply().value).toBe("");
+});
+
+test("開いているスレッドのボタンをもう一度押すと閉じる", async () => {
+  await open();
+  openThread();
+  openThread();
+  expect(pane()).toBeNull();
 });

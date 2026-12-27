@@ -7,13 +7,14 @@ import { Composer, type ComposerProps } from "./Composer";
 import { InfoPanel } from "./InfoPanel";
 import { ListStatus, type ConnectionStatus } from "./ListStatus";
 import { groupThreads } from "./thread";
+import type { TimelineMessage } from "./MessageRow";
 import { ThreadPane, threadButtonId } from "./ThreadPane";
 import { Timeline, type TimelineProps } from "./Timeline";
 
 export interface ChannelViewProps
   extends
     Pick<ComposerProps, "locale" | "members" | "decideKey">,
-    Omit<TimelineProps, "label" | "connection" | "openThreadId" | "onOpenThread"> {
+    Omit<TimelineProps, "label" | "connection" | "openThreadId" | "failedThreadIds" | "onToggleThread"> {
   /** 投稿がサーバーに保存されたら true。スレッドへの返信には、最初の発言の id を渡す。 */
   onPost: (body: string, threadRootId?: string) => Promise<boolean>;
   connection: ConnectionStatus;
@@ -40,6 +41,9 @@ export type ChannelViewName = "today" | "channel";
 /** 窓が狭いときに重ねて出す列。広いときは、開け閉めに関係なく並べて出す（components.css）。 */
 type Side = "rail" | "info";
 
+/** スレッドの見分け。サーバーが記録を失うと、別の発言に同じ id が付くことがあるので、時刻も合わせる。 */
+const threadKey = ({ id, createdAt }: TimelineMessage) => `${id}:${createdAt}`;
+
 /**
  * 上の帯にデモの印を置き、その下に 3 列を並べる。左は画面と表示ユーザーの切り替え、中央は「今日」か、チャンネルの会話と
  * 入力欄、右は情報パネル。
@@ -52,14 +56,27 @@ export function ChannelView(props: ChannelViewProps) {
   const viewerName = viewers.find((viewer) => viewer.id === viewerId)?.name;
   const viewingAs = viewerName === undefined ? null : message(locale, "rail-viewing-as", { name: viewerName });
   const [openSide, setOpenSide] = useState<Side | null>(null);
-  const [threadId, setThreadId] = useState<string | null>(null);
-  /** スレッドごとの、書きかけの返信。閉じても残す。 */
-  const drafts = useRef(new Map<string, string>());
-  const threads = groupThreads(messages);
-  const threadRoot = threads.roots.find(({ id }) => id === threadId);
-  const closeThread = (rootId: string) => {
-    setThreadId(null);
-    document.getElementById(threadButtonId(rootId))?.focus({ preventScroll: true });
+  const { roots, replies } = groupThreads(messages);
+  /** 今開いているスレッドと、開いたことのあるスレッド。 */
+  const [openThread, setOpenThread] = useState<string | null>(null);
+  const [visitedThreads, setVisitedThreads] = useState<readonly string[]>([]);
+  const [failedThreads, setFailedThreads] = useState<readonly string[]>([]);
+  const threadRoot = roots.find((root) => threadKey(root) === openThread);
+  const toggleThread = (rootId: string) => {
+    const root = roots.find(({ id }) => id === rootId);
+    if (root === undefined || root === threadRoot) {
+      setOpenThread(null);
+      document.getElementById(threadButtonId(rootId))?.focus({ preventScroll: true });
+      return;
+    }
+    const key = threadKey(root);
+    setOpenThread(key);
+    setVisitedThreads((keys) => (keys.includes(key) ? keys : [...keys, key]));
+  };
+  const postReply = async (root: TimelineMessage, body: string) => {
+    const saved = await onPost(body, root.id);
+    setFailedThreads((keys) => [...keys.filter((key) => key !== threadKey(root)), ...(saved ? [] : [threadKey(root)])]);
+    return saved;
   };
   const baseId = useId();
   const sides = { rail: useRef<HTMLElement | null>(null), info: useRef<HTMLElement | null>(null) };
@@ -186,7 +203,8 @@ export function ChannelView(props: ChannelViewProps) {
                   viewerId={viewerId}
                   connection={connection}
                   openThreadId={threadRoot?.id ?? null}
-                  onOpenThread={setThreadId}
+                  failedThreadIds={roots.filter((root) => failedThreads.includes(threadKey(root))).map(({ id }) => id)}
+                  onToggleThread={toggleThread}
                   approvals={approvals}
                   handovers={handovers}
                   onChangeAssignee={onChangeAssignee}
@@ -209,24 +227,27 @@ export function ChannelView(props: ChannelViewProps) {
               </>
             )}
           </div>
-          {threadRoot === undefined || channelName === null ? null : (
-            <ThreadPane
-              key={threadRoot.id}
-              locale={locale}
-              channelName={channelName}
-              members={members}
-              decideKey={decideKey}
-              root={threadRoot}
-              replies={threads.replies.get(threadRoot.id) ?? []}
-              viewerId={viewerId}
-              canPost={canPost}
-              hidden={isToday}
-              initialDraft={drafts.current.get(threadRoot.id) ?? ""}
-              onDraftChange={(draft) => drafts.current.set(threadRoot.id, draft)}
-              onPost={(body) => onPost(body, threadRoot.id)}
-              onClose={() => closeThread(threadRoot.id)}
-            />
-          )}
+          {channelName === null
+            ? null
+            : roots
+                .filter((root) => visitedThreads.includes(threadKey(root)))
+                .map((root) => (
+                  <ThreadPane
+                    key={threadKey(root)}
+                    locale={locale}
+                    channelName={channelName}
+                    members={members}
+                    decideKey={decideKey}
+                    root={root}
+                    replies={replies.get(root.id) ?? []}
+                    viewerId={viewerId}
+                    canPost={canPost}
+                    isOpen={root === threadRoot}
+                    hidden={isToday}
+                    onPost={(body) => postReply(root, body)}
+                    onClose={() => toggleThread(root.id)}
+                  />
+                ))}
         </div>
         {/* スレッドを開いている間は、右の列をスレッドに譲る。ボタンで重ねて出したときは見せる。 */}
         <aside

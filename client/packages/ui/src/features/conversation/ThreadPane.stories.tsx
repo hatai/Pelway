@@ -14,6 +14,7 @@ export default {
     replies: REPLIES,
     viewerId: "tanaka",
     canPost: true,
+    isOpen: true,
     channelName: "営業",
     members: MEMBERS,
     decideKey: () => null,

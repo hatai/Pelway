@@ -27,22 +27,13 @@ export interface ComposerProps {
   onPost: (body: string) => Promise<boolean>;
   /** 会話への発言か、スレッドへの返信か。 */
   purpose?: "channel" | "thread";
-  /** 最初から入れておく、書きかけの文。 */
-  initialDraft?: string;
-  /** 書きかけの文が変わるたびに呼ぶ。投稿が済むと空になる。 */
-  onDraftChange?: (draft: string) => void;
 }
 
-export function Composer(props: ComposerProps) {
-  const { locale, channelName, members, decideKey, onPost, purpose = "channel", initialDraft = "" } = props;
+export function Composer({ locale, channelName, members, decideKey, onPost, purpose = "channel" }: ComposerProps) {
   const inputId = useId();
   const listId = `${inputId}-mentions`;
   const optionId = (member: MentionMember) => `${listId}-${member.id}`;
-  const [draft, setDraftState] = useState(initialDraft);
-  const setDraft = (next: string) => {
-    setDraftState(next);
-    props.onDraftChange?.(next);
-  };
+  const [draft, setDraft] = useState("");
   const [posting, setPosting] = useState(false);
   const [failed, setFailed] = useState(false);
   const [token, setToken] = useState<MentionToken | null>(null);

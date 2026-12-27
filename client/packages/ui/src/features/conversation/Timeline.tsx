@@ -2,6 +2,7 @@
 import { message, type Locale } from "@pelway/i18n";
 import {
   ApprovalCard,
+  Banner,
   Button,
   DecisionCard,
   HandoverCard,
@@ -17,7 +18,7 @@ import { useFollowBottom } from "./follow-bottom";
 import { ListStatus, type ConnectionStatus } from "./ListStatus";
 import { MessageRow, type TimelineMessage } from "./MessageRow";
 import { groupThreads } from "./thread";
-import { THREAD_PANE_ID, threadButtonId } from "./ThreadPane";
+import { threadButtonId, threadPaneId } from "./ThreadPane";
 
 export interface TimelineProps extends ApprovalActions {
   locale: Locale;
@@ -37,13 +38,15 @@ export interface TimelineProps extends ApprovalActions {
   connection: ConnectionStatus;
   /** 開いているスレッドの、最初の発言の id。 */
   openThreadId: string | null;
-  onOpenThread: (rootId: string) => void;
+  /** 投稿できなかった返信が残っているスレッドの、最初の発言の id。閉じている間も分かるようにする。 */
+  failedThreadIds: readonly string[];
+  onToggleThread: (rootId: string) => void;
 }
 
 /** 会話の一覧。返信は並べず、返信先の発言に件数のボタンを出す。 */
 export function Timeline(props: TimelineProps) {
   const { locale, label, messages, viewerId, connection, approvals, decisions, ...rest } = props;
-  const { onDecide, handovers, onChangeAssignee, openThreadId, onOpenThread, ...actions } = rest;
+  const { onDecide, handovers, onChangeAssignee, openThreadId, failedThreadIds, onToggleThread, ...actions } = rest;
   const { roots, replies, anchors } = groupThreads(messages);
   const { scrollerRef, listRef, onScroll } = useFollowBottom(roots.at(-1), viewerId);
 
@@ -88,13 +91,16 @@ export function Timeline(props: TimelineProps) {
                 <Button
                   id={threadButtonId(root.id)}
                   variant="quiet"
-                  controls={{ id: THREAD_PANE_ID, expanded: openThreadId === root.id }}
-                  onClick={() => onOpenThread(root.id)}
+                  controls={{ id: threadPaneId(root.id), expanded: openThreadId === root.id }}
+                  onClick={() => onToggleThread(root.id)}
                 >
                   {count === 0
                     ? message(locale, "thread-input-placeholder")
                     : message(locale, "thread-replies", { n: count })}
                 </Button>
+                {failedThreadIds.includes(root.id) ? (
+                  <Banner tone="danger">{message(locale, "thread-reply-failed")}</Banner>
+                ) : null}
               </div>
             </MessageRow>,
             ...cardsAfter(root.id),

@@ -17,7 +17,8 @@ export default {
     onDecide: fn(),
     connection: "connected",
     openThreadId: null,
-    onOpenThread: fn(),
+    failedThreadIds: [],
+    onToggleThread: fn(),
     onApprove: fn(),
     onRevise: fn(async () => true),
     onShowLatest: fn(),
@@ -34,5 +35,7 @@ export const WithHandover: Story<TimelineProps> = {
     handovers: [HANDOVER_ITEM],
   },
 };
-export const WithReplies: Story<TimelineProps> = { args: { messages: [...MESSAGES, ...REPLIES] } };
+export const WithReplies: Story<TimelineProps> = {
+  args: { messages: [...MESSAGES, ...REPLIES], failedThreadIds: ["message-1"] },
+};
 export const Empty: Story<TimelineProps> = { args: { messages: [] } };
