@@ -25,6 +25,7 @@
 #![forbid(unsafe_code)]
 
 pub mod approval;
+pub mod assignee;
 pub mod decision;
 pub mod handoff;
 pub mod ids;

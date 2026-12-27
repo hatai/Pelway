@@ -10,6 +10,7 @@ use crate::approval::{
     CommentSaved, ConfirmOutcomeError, ConfirmOutcomeRequest, ConfirmOutcomeResponse, ReviseError,
     ReviseOutcome, ReviseRequest, SaveCommentRequest,
 };
+use crate::assignee::{AssigneeChange, AssigneeError, ChangeAssigneeRequest, Handover};
 use crate::decision::{
     CreateDecisionError, CreateDecisionRequest, DecideRequest, DecisionCard, DecisionError,
     DecisionListItem, DecisionOption, DecisionOutcome,
@@ -45,6 +46,10 @@ pub fn export_all(out_dir: &Path) -> Result<(), ExportError> {
     CreateDecisionError::export_all(&config)?;
     DecisionOption::export_all(&config)?;
     TaskState::export_all(&config)?;
+    ChangeAssigneeRequest::export_all(&config)?;
+    AssigneeChange::export_all(&config)?;
+    AssigneeError::export_all(&config)?;
+    Handover::export_all(&config)?;
 
     Ok(())
 }
