@@ -8,8 +8,3 @@
 [[IgnoredVulns]]
 id = "RUSTSEC-2023-0071"
 reason = "rsa 0.10 以上への更新が openidconnect の対応待ち。解消は #228"
-
-# zbus の DoS（不明なヘッダーフィールドを持つメッセージで D-Bus から切り離される）。deny.toml の ignore と同じ。
-[[IgnoredVulns]]
-id = "RUSTSEC-2026-0724"
-reason = "zbus 5.19.0（slint の accesskit_unix・ksni 経由）。修正版 6.9.0 は accesskit_unix の対応待ち。解消は #1742"
