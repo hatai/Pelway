@@ -454,7 +454,7 @@ run = [
 description = "UI 部品のカタログ（Storybook）を開く。サーバーも Electron も要らない"
 depends = ["client:bootstrap"]
 dir = "{{config_root}}/client/packages/ui"
-run = "bun run storybook"
+run = "node node_modules/storybook/dist/bin/dispatcher.js dev --port 6006 --no-open"
 
 # TypeScript の未導入の厳格化オプションのエラー件数を、type-ratchet-baseline.json 以下に縛る。
 [tasks."client:type-ratchet"]
@@ -493,7 +493,7 @@ run = [
   "node node_modules/knip/bin/knip.js",
   "bun check",
   "bun test --reporter=junit --reporter-outfile junit.xml --retry=0",
-  "cd packages/ui && bun run build-storybook",
+  "cd packages/ui && node node_modules/storybook/dist/bin/dispatcher.js build --quiet --output-dir ../../out/storybook",
 ]
 
 # Electron とブラウザを起動するので、mise run verify には入れない。CI では client-e2e.yml が回す。
