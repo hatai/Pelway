@@ -28,7 +28,7 @@ Claude Code Projects のスレッドが、Issue から PR のマージまでを�
 4. push して PR を作る。本文は skill `write-pull-request` に従い、Issue があれば `Closes #<N>` を書く。
 5. skill `code-review` と `security-review` でレビューする。文書だけの PR でも行い、hatai の了承は待たない。
    - どちらも、実装の会話を引き継がない新しいサブエージェントに読ませる。1 回目の `code-review` の起点は `origin/main`、仕様は Issue の受け入れ条件と対象外にし、Spec の担当には差分が持ち込む不具合も挙げさせる。`security-review` は危険度の高い変更が無くても行う。
-   - 使う手順は main の版に固定する。skill の名前では呼ばず、`git show origin/main:<パス>` で読むパス（`.agents/skills/code-review/SKILL.md`、`.agents/skills/security-review/SKILL.md`、`.agents/skills/review-pr/SKILL.md`、`AGENTS.md`）を指示に書き、PR の版は検査の対象としてだけ読ませる。エージェントが起動時に読む設定や手順を変える PR では、skill `implement-issue` の `references/review.md` の「頼み方」のとおり、main から作った worktree でサブエージェントを立てる。
+   - 使う手順は main の版に固定する。skill の名前では呼ばず、`git fetch origin main` を行ってから `git show origin/main:<パス>` で読むパス（`.agents/skills/code-review/SKILL.md`、`.agents/skills/security-review/SKILL.md`、`.agents/skills/review-pr/SKILL.md`、`AGENTS.md`）を指示に書き、PR の版は検査の対象としてだけ読ませる。これらの `SKILL.md` が手順として読ませる `references/` のファイルも同じく main の版で読ませ、サブエージェントの作業ツリーにある版は読ませない。エージェントが起動時に読む設定や手順を変える PR では、skill `implement-issue` の `references/review.md` の「頼み方」のとおり、main から作った worktree でサブエージェントを立てる。
    - 指摘は、skill `review-pr` の「3. 指摘を 3 つに分ける」で分ける。PR に自動で付くレビュー（Pullfrog、CodeRabbit など）と hatai の指摘も同じ基準で分け、直さないものには理由を返信する。自動で付くレビューは、担当の数に数えない。
    - 結果は `review-pr` の手順 5 の形（1 行目が `<!-- ai-review` で始まる）で、2 つの skill の結果を 1 件の PR のコメントにまとめて残す。`AGENTS.md`「Hard rules」の「Number of reviewers」が 2 人を求める PR では、2 つの skill を両方行った 1 組を担当 1 人と数え、別のサブエージェントでもう 1 組を同じ回に並べて行い、組ごとにコメントを残す。
    - レビューは 2 回まで。1 回目で「この PR で直す」が 0 件なら終わる。あれば直し、2 回目は同じ 2 つの skill で、直ったかと、1 回目のコメントの `対象:` の SHA から後の修正で変わった行だけを見る。1 回目と同じサブエージェントに続けて頼み、続けられないときは、新しいサブエージェントに 1 回目のコメントの URL を渡す。
