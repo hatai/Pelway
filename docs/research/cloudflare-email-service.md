@@ -2,7 +2,7 @@
 
 [#1429](https://github.com/hatai/Pelway/issues/1429)（デモで、承認したメールを本物で 1 回だけ送る）の送り先として、Cloudflare Email Service の送信（Email Sending）の仕様を公式文書で確かめた記録。送り先に Cloudflare を選んだのは hatai。
 
-- 確認日は 2026-12-25。根拠は `developers.cloudflare.com` の公式文書（Email Service と API リファレンス）だけで、実際の送信、アカウントの設定、応答の実測はしていない。
+- 確認日は 2026-12-25。根拠は `developers.cloudflare.com` の公式文書（Email Service と API リファレンス）で、操作の ID と `message_id` の見え方だけは、[#1440](https://github.com/hatai/Pelway/issues/1440) で実際に 1 通送って確かめた。ほかの応答と設定は実測していない。
 - 「記載が無い」は、確かめた文書に見つからなかったという意味で、機能が無いという意味ではない。
 - この文書は、実接続や実送信の許可ではない。
 
