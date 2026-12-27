@@ -111,7 +111,9 @@ export function ApprovalCard(props: ApprovalCardProps) {
     nextFocus.current = null;
     if (next === null && (!hadFocus || (hasFocus() && !document.activeElement?.matches(":disabled")))) return;
     const target = next === "editor" ? editorRef.current : next === "fix" ? fixRef.current : null;
-    (target === null || target.disabled ? titleRef.current : target)?.focus();
+    if (target !== null && !target.disabled) target.focus();
+    // 長いカードでは見出しが画面の外にある。そこまで動かすと、会話が下端への追従をやめる。
+    else titleRef.current?.focus({ preventScroll: true });
   });
 
   /** 押し続けている Enter を、最初に受けた要素。 */

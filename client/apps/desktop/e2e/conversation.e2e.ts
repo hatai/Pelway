@@ -110,6 +110,17 @@ test("直した本文を保存するボタンをダブルクリックしても�
   expect(server.sends).toEqual([]);
 });
 
+test("画面に収まらない長いカードを送っても、会話は下端のままで、新しい発言を追う", async ({ screen, server }) => {
+  server.addCard("card-e2e", Array.from({ length: 45 }, (_, i) => `${i + 1} 行目`).join("\n"));
+  await screen.getByRole("option", "山本").tap();
+  await screen.getByRole("button", "送る").tap();
+  const title = screen.getByRole("heading", "✓ 送信済み・顧客回答待ち");
+  await expect(title).toBeFocused();
+  await expect(title).not.toBeInViewport();
+  server.addMessage("m-tanaka", "human", "送信を確かめました。");
+  await expect(screen.getByText("送信を確かめました。")).toBeInViewport();
+});
+
 test("「今日」の画面で判断待ちを決めると、会話のカードも決定済みになる", async ({ screen, server }) => {
   server.addDecision("納期の案を2つ出して", "延ばす", "分けて納品する");
   await screen.getByRole("option", "山本").tap();
