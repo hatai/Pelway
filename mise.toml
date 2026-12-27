@@ -489,11 +489,19 @@ run = [
   "bun test --reporter=junit --reporter-outfile junit.xml --retry=0",
 ]
 
-# Electron を起動するので、mise run verify には入れない。CI では client-e2e.yml が回す。
+# Electron とブラウザを起動するので、mise run verify には入れない。CI では client-e2e.yml が回す。
 [tasks."client:e2e"]
-description = "ビルドしたクライアントを Electron で起動し、偽のサーバーにつないで画面の流れを通しで試験する"
+description = "ビルドしたクライアントを Electron とブラウザで開き、偽のサーバーにつないで画面の流れを通しで試験する"
 depends = ["client:bootstrap"]
 run = "scripts/client-e2e"
+
+# ブラウザの本体は client:e2e が無ければ取ってくるが、Linux で要る OS のライブラリはこのタスクでしか入らない。
+[tasks."client:e2e-browsers"]
+description = "client:e2e が使うブラウザと、Linux で要る OS のライブラリ（sudo）を入れる"
+depends = ["client:bootstrap"]
+dir = "{{config_root}}/client/apps/desktop"
+usage = 'arg "<browser>" var=#true help="chromium・firefox・webkit"'
+run = 'node node_modules/@e2e-dev/web/dist/bin.js install ${usage_browser?} --with-deps'
 
 # `mise bootstrap` は packages（apt:podman・sudo）→ tools（mise install 相当）→ このタスクの順で実行する。
 # これにより mise trust 後の mise bootstrap 1回で環境構築が完了する。

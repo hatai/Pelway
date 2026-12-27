@@ -30,6 +30,7 @@ check agents_external_input AGENTS.md \
   'No automated check enforces this'
 check agents_merge_and_stop AGENTS.md \
   'may submit the PR with `/trunk merge`' \
+  'the PR has the review result comment of every required reviewer' \
   'Neither the changed paths nor the number of reviews reserves a merge for hatai' \
   '**Always stop** for these three' \
   'leave a warning and continue'
