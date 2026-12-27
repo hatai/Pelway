@@ -5,7 +5,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { Glob } from "bun";
 import { act as actOctane } from "octane";
-import { act, createElement, type ComponentType, type ReactNode } from "react";
+import { act, createElement, useEffect, useState, type ComponentType, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 
 type Args = Record<string, unknown>;
@@ -87,6 +87,19 @@ test("同じ部品のストーリーは、画像の比較（VRT）の基準が�
   expect(seen.size).toBeGreaterThan(0);
 });
 
+/** ストーリーを document に描く。Hook を使う render も動くように、Storybook と同じく React の描画の中で render を呼ぶ。 */
+async function drawStory(meta: StoryMeta, story: Story) {
+  const { component } = meta;
+  if (component === undefined) throw new Error("ストーリーの meta に component がありません");
+  const args = { ...meta.args, ...story.args };
+  const draw = story.render ?? meta.render;
+  const Drawn = () => (draw === undefined ? createElement(component, args) : draw(args, {} as never));
+  const container = document.body.appendChild(document.createElement("div"));
+  root = createRoot(container);
+  // React の act は Octane の effect を待たないので、Octane の act で包む。
+  await actOctane(() => act(async () => root?.render(createElement(Drawn))));
+}
+
 test.each(
   storyFiles.flatMap(({ path, meta, stories }) =>
     Object.entries(stories).map(([name, story]) => ({ name: `${path} の ${name}`, meta, story })),
@@ -94,15 +107,22 @@ test.each(
 )("ストーリーを描ける: $name", async ({ meta, story }) => {
   // effect で投げた例外は render からは出ず、console.error に出るだけのことがあるので、それも失敗にする。
   using consoleError = spyOn(console, "error");
-  const args = { ...meta.args, ...story.args };
-  const draw = story.render ?? meta.render;
-  if (meta.component === undefined) throw new Error("ストーリーの meta に component がありません");
-  const node = draw === undefined ? createElement(meta.component, args) : draw(args, {} as never);
-  const container = document.body.appendChild(document.createElement("div"));
-  root = createRoot(container);
-  // React の act は Octane の effect を待たないので、Octane の act で包む。
-  await actOctane(() => act(async () => root?.render(node)));
+  await drawStory(meta, story);
   expect(consoleError).not.toHaveBeenCalled();
   // 何も描かれなければ、包む所が壊れている。
   expect(document.querySelector("[class^='pw-']")).not.toBeNull();
+});
+
+test("render の中で直接 React の Hook を呼ぶストーリーも描ける", async () => {
+  using consoleError = spyOn(console, "error");
+  const story: Story = {
+    render: function Render({ first }) {
+      const [text, setText] = useState(String(first));
+      useEffect(() => setText("effect の後"), []);
+      return createElement("p", null, text);
+    },
+  };
+  await drawStory({ component: () => null, args: { first: "最初" } }, story);
+  expect(consoleError).not.toHaveBeenCalled();
+  expect(document.body.textContent).toBe("effect の後");
 });
