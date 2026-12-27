@@ -92,7 +92,9 @@ check codex_review_decision_sources .agents/skills/implement-issue/references/re
 check codex_review_decision_makers_rfa .agents/skills/implement-issue/references/review.md \
   '`[decision_makers]`' \
   '`ready-for-agent`' \
-  '指示に書く'
+  '指示に書く' \
+  '`決定のコメント:` の行は「なし」と書く' \
+  '両方は要らない'
 check basis_pr_decision_command .agents/skills/review-pr/references/basis.md \
   '## PR のコメントの決定' \
   'repos/hatai/Pelway/issues/<PR 番号>/comments' \
