@@ -1,7 +1,7 @@
 /** @jsxImportSource octane */
 import { message, type Locale, type MessageKey } from "@pelway/i18n";
 import { Banner, Button, TextInput } from "@pelway/ui";
-import { useId, useState } from "octane";
+import { useId, useLayoutEffect, useRef, useState } from "octane";
 import { OutcomeForm, type ConfirmOutcome } from "./OutcomeForm";
 
 export interface ApprovalCardItem {
@@ -84,26 +84,56 @@ export function ApprovalCard(props: ApprovalCardProps) {
   /** 直している途中の本文と、もとにした版。直していなければ null。 */
   const [draft, setDraft] = useState<{ version: number; body: string; failed: boolean } | null>(null);
   const [saving, setSaving] = useState(false);
+  const cardRef = useRef<HTMLElement | null>(null);
+  const titleRef = useRef<HTMLHeadingElement | null>(null);
+  const editorRef = useRef<HTMLInputElement | HTMLTextAreaElement | null>(null);
+  const fixRef = useRef<HTMLButtonElement | null>(null);
+  /** 次の描画の後にフォーカスを移す先。 */
+  const nextFocus = useRef<"editor" | "fix" | null>(null);
   const isAwaiting = status === "awaiting";
   const canSendLater =
     item.problem === null || item.problem === "cannot_check" || FIXED_BY_SETTINGS.includes(item.problem);
   // 古い版をもとに書いた文は、版が変わったら捨てる。残すと、今の版への変更を気づかずに上書きできてしまう。
   const isEditing = draft?.version === version && isAwaiting && isDecider;
 
+  const changeDraft = (next: typeof draft, focus: "editor" | "fix") => {
+    nextFocus.current = focus;
+    setDraft(next);
+  };
+
+  // 押したボタンは消えるか無効になり、フォーカスが外れるので、続きを操作できる所へ移す。
+  useLayoutEffect(() => {
+    if (nextFocus.current === null) return;
+    const target = nextFocus.current === "editor" ? editorRef.current : fixRef.current;
+    nextFocus.current = null;
+    // 保存を待つ間にカードの外へ移った人からは、フォーカスを奪わない。
+    const active = document.activeElement;
+    if (active !== null && active !== document.body && cardRef.current?.contains(active) !== true) return;
+    (target === null || target.disabled ? titleRef.current : target)?.focus();
+  }, [draft]);
+
+  const showLatest = () => {
+    // 押したボタンは消える。替わった中身を初めから読めるように、見出しへ移す。
+    titleRef.current?.focus();
+    onShowLatest(id);
+  };
+
   const save = async () => {
     if (draft === null) return;
     setSaving(true);
     const saved = await onRevise(id, draft.body);
     setSaving(false);
-    setDraft(saved ? null : { ...draft, failed: true });
+    // 「送る」へは移さない。Enter を押し続けていると、そのまま承認してしまう。
+    if (saved) changeDraft(null, "fix");
+    else changeDraft({ ...draft, failed: true }, "editor");
   };
 
   return (
-    <section class="pw-approval" aria-labelledby={headingId}>
+    <section ref={cardRef} class="pw-approval" aria-labelledby={headingId}>
       <div class="pw-approval-label">
         {isAwaiting ? message(locale, "ext-card-label", { name: decider }) : message(locale, "approval-label")}
       </div>
-      <h2 class="pw-approval-title" id={headingId}>
+      <h2 ref={titleRef} class="pw-approval-title" id={headingId} tabIndex={-1}>
         {isAwaiting ? message(locale, "ext-card-question", { address: recipient }) : message(locale, HEADINGS[status])}
       </h2>
       <div class="pw-approval-mail">
@@ -127,7 +157,7 @@ export function ApprovalCard(props: ApprovalCardProps) {
         </div>
       ) : null}
       {isAwaiting && canSendLater ? <Route locale={locale} route={route} /> : null}
-      <Notice locale={locale} item={item} onShowLatest={onShowLatest} />
+      <Notice locale={locale} item={item} onShowLatest={showLatest} />
       {status === "unknown" ? (
         <OutcomeForm key={version} locale={locale} item={item} onConfirmOutcome={onConfirmOutcome} />
       ) : null}
@@ -139,7 +169,10 @@ export function ApprovalCard(props: ApprovalCardProps) {
             value={draft.body}
             onValueChange={(next) => setDraft({ ...draft, body: next })}
             multiline
-            disabled={saving}
+            readOnly={saving}
+            ref={(element) => {
+              editorRef.current = element;
+            }}
           />
           {draft.failed ? (
             <Banner tone="warning" toneLabel={message(locale, "tone-warning")}>
@@ -150,7 +183,7 @@ export function ApprovalCard(props: ApprovalCardProps) {
             <Button disabled={!canAct || draft.body.trim() === "" || draft.body === body} onClick={() => void save()}>
               {message(locale, "approval-revise-save")}
             </Button>
-            <Button variant="secondary" disabled={saving} onClick={() => setDraft(null)}>
+            <Button variant="secondary" disabled={saving} onClick={() => changeDraft(null, "fix")}>
               {message(locale, "approval-revise-cancel")}
             </Button>
           </div>
@@ -161,7 +194,12 @@ export function ApprovalCard(props: ApprovalCardProps) {
           <Button disabled={!canAct} onClick={() => onApprove(id)}>
             {message(locale, "ext-send")}
           </Button>
-          <Button variant="secondary" disabled={!canAct} onClick={() => setDraft({ version, body, failed: false })}>
+          <Button
+            ref={fixRef}
+            variant="secondary"
+            disabled={!canAct}
+            onClick={() => changeDraft({ version, body, failed: false }, "editor")}
+          >
             {message(locale, "ext-fix")}
           </Button>
           <span class="pw-approval-label">{message(locale, "ext-lock-note", { name: decider })}</span>
@@ -194,7 +232,11 @@ function notSentText(locale: Locale, reason: string): string {
 }
 
 /** 今の版の承認について、利用者が知るべきことを 1 つだけ出す。 */
-function Notice({ locale, item, onShowLatest }: Pick<ApprovalCardProps, "locale" | "item" | "onShowLatest">) {
+function Notice({
+  locale,
+  item,
+  onShowLatest,
+}: Pick<ApprovalCardProps, "locale" | "item"> & { onShowLatest: () => void }) {
   if (item.status !== "awaiting") return null;
   if (item.checking) return <Banner tone="info">{message(locale, "approval-checking")}</Banner>;
   const text = noticeText(locale, item);
@@ -203,7 +245,7 @@ function Notice({ locale, item, onShowLatest }: Pick<ApprovalCardProps, "locale"
     <Banner tone="warning" toneLabel={message(locale, "tone-warning")}>
       <div>{text}</div>
       {item.outdated && item.hasLatest ? (
-        <Button variant="secondary" onClick={() => onShowLatest(item.id)}>
+        <Button variant="secondary" onClick={onShowLatest}>
           {message(locale, item.routeChanged ? "approval-show-route" : "approval-show-latest")}
         </Button>
       ) : null}

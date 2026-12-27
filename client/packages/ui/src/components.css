@@ -3,7 +3,7 @@
   letter-spacing: var(--pw-type-ui-letter-spacing);
 }
 
-:is(.pw-button, .pw-input, .pw-list-option, .pw-dialog, .pw-timeline):focus-visible {
+:is(.pw-button, .pw-input, .pw-list-option, .pw-dialog, .pw-timeline, .pw-approval-title):focus-visible {
   outline: var(--pw-cue-focus-ring-width) solid var(--pw-focus-ring);
   outline-offset: var(--pw-cue-focus-ring-offset);
 }
@@ -369,6 +369,13 @@
   overflow-wrap: anywhere;
   font: var(--pw-type-heading);
   letter-spacing: var(--pw-type-heading-letter-spacing);
+}
+
+/* 地の色が濃いので、共通の枠の色では見えにくい。知らせの帯の中のボタンは地が明るいので、共通の色のままにする。
+   「送る」などは枠と同じ色なので、すき間を空けて地の色を挟む。 */
+:is(.pw-approval-title, .pw-approval-actions .pw-button, .pw-approval-editor .pw-input):focus-visible {
+  outline-color: var(--pw-ext-fg);
+  outline-offset: var(--pw-space-2);
 }
 
 .pw-approval-mail {
