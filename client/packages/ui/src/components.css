@@ -253,6 +253,12 @@
   letter-spacing: var(--pw-type-caption-letter-spacing);
 }
 
+/* 窓が低いと左の列ごとページが動くので、上に留めて流さない。 */
+.pw-demo-banner {
+  position: sticky;
+  inset-block-start: var(--pw-space-gutter);
+}
+
 .pw-conversation {
   display: flex;
   flex-direction: column;
