@@ -67,7 +67,9 @@ describe.each(["process", "nodeSpawnSync", "bunSpawnSync", "bunSpawn"])("bun tes
   });
 
   test("ほかの変数は残す", () => {
-    expect(env()["PATH"]).toBeTruthy();
+    // Windows の環境変数は名前の大文字と小文字を区別しないため、Path と書かれることがある。
+    const pathName = Object.keys(env()).find((name) => name.toUpperCase() === "PATH");
+    expect(pathName === undefined ? undefined : env()[pathName]).toBeTruthy();
     expect(env()["MONKEYPATH"]).toBe("kept");
   });
 });

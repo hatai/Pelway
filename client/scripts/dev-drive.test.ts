@@ -3,6 +3,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSy
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { drive } from "./dev-drive";
+import { symlinkTest } from "../test/platform";
 
 interface Call {
   method: string;
@@ -113,7 +114,7 @@ describe("読み取り", () => {
     expect(app.calls.find(({ method }) => method === "Page.captureScreenshot")?.params["format"]).toBe("png");
   });
 
-  test("screenshot は、既存のファイルにもシンボリックリンクの先にも書かずに失敗する", async () => {
+  symlinkTest("screenshot は、既存のファイルにもシンボリックリンクの先にも書かずに失敗する", async () => {
     const app = fakeApp();
     const existing = join(app.dir, "existing.png");
     const link = join(app.dir, "link.png");

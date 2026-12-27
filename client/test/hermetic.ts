@@ -46,7 +46,16 @@ function withTestEnv<T extends (...args: never[]) => unknown>(spawn: T): T {
 }
 
 function fillEnv(options: { env?: unknown } = {}): object {
-  return { ...options, env: options.env ?? process.env };
+  return { ...options, env: options.env ?? visibleEnv() };
+}
+
+// 省いた env の代わりに、いま見えている環境を値のある変数だけで渡す。TZ と LANG は必ず固定した値を載せる（Windows の Bun は、省いたときに起動時の TZ を子へ渡すことがあるため）。
+function visibleEnv(): Record<string, string> {
+  const env: Record<string, string> = {};
+  for (const [name, value] of Object.entries(process.env)) if (value !== undefined) env[name] = value;
+  env["TZ"] = process.env["TZ"] ?? "UTC";
+  env["LANG"] = process.env["LANG"] ?? "C.UTF-8";
+  return env;
 }
 
 Bun.spawn = withTestEnv(Bun.spawn);

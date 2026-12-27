@@ -271,6 +271,11 @@ export function writeBaselineFile(
   expectedText: string,
   beforeReplaceForTest?: () => void,
 ): void {
+  if (process.platform === "win32") {
+    throw new Error(
+      "Windows では基準値を書き込めません（--update）。書き込みの排他に使う flock コマンドが Windows に無いためです。WSL か Linux で更新してください",
+    );
+  }
   const lockFd = openBaselineLock(path);
   try {
     const result = spawnSync("flock", ["-w", String(LOCK_TIMEOUT_SECONDS), "3"], {

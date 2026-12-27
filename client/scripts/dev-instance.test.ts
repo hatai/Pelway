@@ -4,6 +4,7 @@ import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { claimInstance, openRegistry, recordDesktop, registryPath, stopInstance } from "./dev-instance";
+import { posixTest } from "../test/platform";
 
 const dirs: string[] = [];
 const children: ChildProcess[] = [];
@@ -36,14 +37,14 @@ function deadPid(): number {
 
 const running = ({ child }: { child: ChildProcess }) => child.exitCode === null && child.signalCode === null;
 
-test("worktree ごとに違うポートを割り当て、同じ worktree には同じポートを返す", () => {
+posixTest("worktree ごとに違うポートを割り当て、同じ worktree には同じポートを返す", () => {
   const { registry, worktrees } = setup("a", "b");
   const [a, b] = worktrees.map((worktree) => claimInstance(registry, worktree, deadPid()).port);
   expect(a).not.toBe(b);
   expect(claimInstance(registry, worktrees[0]!, deadPid()).port).toBe(a!);
 });
 
-test("同時に割り当てても、ポートは重ならない", async () => {
+posixTest("同時に割り当てても、ポートは重ならない", async () => {
   const names = ["a", "b", "c", "d", "e", "f"];
   const { file, worktrees } = setup(...names);
   const code = `import { claimInstance, openRegistry } from ${JSON.stringify(join(import.meta.dir, "dev-instance.ts"))};
@@ -57,7 +58,7 @@ console.log(claimInstance(openRegistry(process.argv[1]), process.argv[2], proces
   expect(new Set(ports).size).toBe(names.length);
 });
 
-test("使用中のポートは割り当てず、割り当て済みでも別のポートに替える", () => {
+posixTest("使用中のポートは割り当てず、割り当て済みでも別のポートに替える", () => {
   const { registry, worktrees } = setup("a");
   const first = claimInstance(registry, worktrees[0]!, deadPid()).port;
   const other = Bun.listen({ hostname: "127.0.0.1", port: first, socket: { data() {} } });
@@ -68,14 +69,14 @@ test("使用中のポートは割り当てず、割り当て済みでも別の�
   }
 });
 
-test("消えた worktree のポートは、ほかの worktree に回す", () => {
+posixTest("消えた worktree のポートは、ほかの worktree に回す", () => {
   const { registry, worktrees } = setup("a", "b");
   const port = claimInstance(registry, worktrees[0]!, deadPid()).port;
   rmSync(worktrees[0]!, { recursive: true });
   expect(claimInstance(registry, worktrees[1]!, deadPid()).port).toBe(port);
 });
 
-test("サーバーの既定のアドレスを使う開発版が動いているときだけ、空いているポートに替える", async () => {
+posixTest("サーバーの既定のアドレスを使う開発版が動いているときだけ、空いているポートに替える", async () => {
   const { registry, worktrees } = setup("a", "b", "c");
   const [a, b] = [sleeper(), sleeper()];
   const addr = (index: number, pid: number, requested?: string) =>
@@ -89,14 +90,14 @@ test("サーバーの既定のアドレスを使う開発版が動いている�
   expect(addr(2, deadPid())).toBe("127.0.0.1:8787");
 });
 
-test("同じ worktree で動いている間は、2 つ目を起動させない", () => {
+posixTest("同じ worktree で動いている間は、2 つ目を起動させない", () => {
   const { registry, worktrees } = setup("a");
   const dev = sleeper();
   claimInstance(registry, worktrees[0]!, dev.pid);
   expect(() => claimInstance(registry, worktrees[0]!, process.pid)).toThrow(String(dev.pid));
 });
 
-test("止めるのは、その worktree の記録にあるプロセスだけ", async () => {
+posixTest("止めるのは、その worktree の記録にあるプロセスだけ", async () => {
   const { registry, worktrees } = setup("a", "b");
   const [mine, others, unrelated] = [sleeper(), sleeper(), sleeper()];
   claimInstance(registry, worktrees[0]!, mine.pid);
@@ -108,7 +109,7 @@ test("止めるのは、その worktree の記録にあるプロセスだけ", a
   expect(await stopInstance(registry, worktrees[0]!)).toEqual([]);
 });
 
-test("本体が強制終了されていても、残った Electron の側を止める", async () => {
+posixTest("本体が強制終了されていても、残った Electron の側を止める", async () => {
   const { registry, worktrees } = setup("a");
   const [dev, desktop] = [sleeper(), sleeper()];
   claimInstance(registry, worktrees[0]!, dev.pid);
@@ -120,7 +121,7 @@ test("本体が強制終了されていても、残った Electron の側を止�
   await desktop.exit;
 });
 
-test("PID が使い回されて別のプロセスになっていたら、止めない", async () => {
+posixTest("PID が使い回されて別のプロセスになっていたら、止めない", async () => {
   const { registry, worktrees } = setup("a");
   const reused = sleeper();
   claimInstance(registry, worktrees[0]!, reused.pid);
@@ -129,7 +130,7 @@ test("PID が使い回されて別のプロセスになっていたら、止め�
   expect(running(reused)).toBe(true);
 });
 
-test("止まらないときは、止めたと報告せずにエラーにする", async () => {
+posixTest("止まらないときは、止めたと報告せずにエラーにする", async () => {
   const { registry, worktrees } = setup("a");
   const child = spawn("sh", ["-c", "trap '' TERM; echo ready; while :; do sleep 0.1; done"], {
     stdio: ["ignore", "pipe", "ignore"],
