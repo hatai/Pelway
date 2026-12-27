@@ -17,6 +17,7 @@ export interface LiveSessionView extends LiveSnapshot {
   revise: (cardId: string, body: string) => Promise<boolean>;
   showLatest: (cardId: string) => void;
   decide: (decisionId: string, optionId: string) => void;
+  changeAssignee: (cardId: string, to: string) => void;
   confirmOutcome: (cardId: string, result: ConfirmedResult, basis: string) => Promise<ConfirmReply>;
 }
 
@@ -70,9 +71,10 @@ export function useLiveSession(serverUrl: string | null, fetch: FetchLike): Live
   const revise = useCallback((cardId: string, body: string) => session.revise(cardId, body), [session]);
   const showLatest = useCallback((cardId: string) => session.showLatest(cardId), [session]);
   const decide = useCallback((id: string, optionId: string) => void session.decide(id, optionId), [session]);
+  const changeAssignee = useCallback((id: string, to: string) => void session.changeAssignee(id, to), [session]);
   const confirmOutcome = useCallback(
     (cardId: string, result: ConfirmedResult, basis: string) => session.confirmOutcome(cardId, result, basis),
     [session],
   );
-  return { ...snapshot, switchActor, post, approve, revise, showLatest, decide, confirmOutcome };
+  return { ...snapshot, switchActor, post, approve, revise, showLatest, decide, changeAssignee, confirmOutcome };
 }

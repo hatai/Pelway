@@ -17,6 +17,8 @@ export default {
     members: MEMBERS,
     messages: MESSAGES,
     approvals: [APPROVAL_ITEM],
+    handovers: [],
+    onChangeAssignee: fn(),
     decisions: [],
     onDecide: fn(),
     view: "channel",

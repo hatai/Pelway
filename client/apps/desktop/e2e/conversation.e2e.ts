@@ -131,3 +131,19 @@ test("「今日」の画面で判断待ちを決めると、会話のカード�
   await screen.getByRole("option", "案件B").tap();
   await expect(screen.getByText(/◆ 決定 · 山本/)).toBeVisible();
 });
+
+test("送信の後、田中から佐藤へ引き継ぐと、担当が変わり、待ち先はそのまま残る", async ({ keyboard, screen, server }) => {
+  server.addCard("card-e2e", "納期を2週間延ばしたいです。");
+  await screen.getByRole("option", "山本").tap();
+  await screen.getByRole("button", "送る").tap();
+  await screen.getByRole("option", "田中").tap();
+  await screen.getByRole("button", "佐藤さんに引き継ぐ").focus();
+  await keyboard.press("Enter");
+  await expect(screen.getByRole("button", "担当を変える")).toBeFocused();
+  await keyboard.press("Enter");
+
+  await expect(screen.getByText(/田中 → 佐藤/)).toBeVisible();
+  await expect(screen.getByRole("heading", "引き継ぎ")).toBeFocused();
+  await expect(screen.getByText("B社 ご担当者の回答")).toBeVisible();
+  expect(server.assigneeChanges.get("card-e2e")).toMatchObject([{ from: "m-tanaka", to: "m-sato" }]);
+});
