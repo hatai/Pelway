@@ -596,7 +596,7 @@ AI の下書きの宛先は、台本モードでは表示名、LLM では応答�
 
 許可が出たら、`mise exec -- fnox set PELWAY_MAIL_API_TOKEN` でトークンを登録し、`PELWAY_MAIL_LOOPBACK_ADDR` を外す。暗号文を `fnox.toml` に書く前に、「シークレットの扱い（fnox）」のとおりチームの合意を得る。
 
-止めるには、`PELWAY_MAIL_SEND_ENABLED` を外して起動し直す。
+止めるには、`PELWAY_MAIL_SEND_ENABLED` と `PELWAY_MAIL_DRAFT_RECIPIENT` を外して起動し直す。宛先だけが残っていると、送れるつもりで疑似送信になるのを防ぐため、起動に失敗する。
 
 ## 依存クレートの検査（cargo-deny）
 
