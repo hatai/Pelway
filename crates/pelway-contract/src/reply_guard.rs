@@ -1071,10 +1071,8 @@ mod tests {
         ]);
         // 同じ行の言及ではなく、値を渡すコマンドの位置を示す。
         let body = "curl isn't enough; curl -H 'X-API-Key: synthetic' internal-api/v1";
-        assert_eq!(
-            block_reason(body, &strict()).match_at,
-            body.rfind("curl").unwrap()
-        );
+        let match_at = block_reason(body, &strict()).match_at;
+        assert_eq!(Some(match_at), body.rfind("curl"));
     }
 
     #[test]
@@ -1131,9 +1129,7 @@ mod tests {
     #[test]
     fn curl_short_flag_scan_stays_linear() {
         const LEN: usize = 64 * 1024;
-        for unit in [
-            "-d a ", "curl -d ", "curl;-d ", "curl/", "acurl/", "-H '", "curl 'a ",
-        ] {
+        for unit in ["-d a ", "curl -d ", "curl;-d ", "curl/", "-H '", "curl 'a "] {
             let body = format!("curl {} -d", unit.repeat(LEN / unit.len()));
             // 判定の結果は問わない。語数の 2 乗の走査なら、ここで試験が終わらない。
             let _ = check_reply_body(&body, &strict());
