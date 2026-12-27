@@ -230,7 +230,13 @@ description = "hk でリポジトリ全体を検査（読み取り専用・cargo
 # ステップ（typos / trailing_whitespace / newlines）だけ走らせる。
 # cargo を伴う検査は mise の fmt-check / clippy タスクが担当する。
 # hk.pkl の cargo ステップは git hook（pre-commit）用に残す。
-run = "hk check --all --step typos --step trailing_whitespace --step newlines"
+run = "hk check --all --step trailing_whitespace --step newlines"
+
+# typos は hk を通さず直接呼ぶ。hk の typos ステップは生成するシェル（|| status=$?）を
+# Windows の cmd.exe で実行できないため。除外の正本は typos.toml の [files]。
+[tasks.typos-check]
+description = "typos でスペルを検査する（除外は typos.toml の [files]。hk を通さず直接呼ぶ。verify-static に含まれる）"
+run = "typos --force-exclude"
 
 [tasks.fnox-check]
 description = "fnox の定義一覧を確認（秘密値の取得・表示は行わない）"
@@ -355,7 +361,7 @@ depends = ["test", "script-test"]
 # shellcheck もシェルスクリプトの静的解析のためコンパイルを伴わない）。
 [tasks.verify-static]
 description = "cargo をコンパイルに使わない検査（hk / fnox / pitchfork / cargo-deny / actions-lock / shellcheck / 文書のリンク / 画像の置き場所 / client）"
-depends = ["hk-check", "fnox-check", "pitchfork-check", "deny-check", "actions-lock-check", "shellcheck", "doc-links-check", "media-dirs-check", "client:verify"]
+depends = ["hk-check", "typos-check", "fnox-check", "pitchfork-check", "deny-check", "actions-lock-check", "shellcheck", "doc-links-check", "media-dirs-check", "client:verify"]
 
 [tasks."verify:all"]
 description = "開発環境の全体確認（差分に関係なく全グループを実行する。mise run verify -- --all の別名）"
