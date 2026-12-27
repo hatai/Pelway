@@ -115,7 +115,7 @@ describe("プロセス木", () => {
   test("メモリを読む前に子が終わったら、取り直す", () => {
     const proc = fakeProc(app());
     const tree = readTree(10, proc, (file) => {
-      if (file.endsWith("12/smaps_rollup")) rmSync(join(proc, "12"), { recursive: true });
+      if (file.replaceAll("\\", "/").endsWith("12/smaps_rollup")) rmSync(join(proc, "12"), { recursive: true });
       return readIfAlive(file);
     });
     expect(tree.map(({ pid }) => pid)).toEqual([10, 11]);
@@ -126,7 +126,9 @@ describe("プロセス木", () => {
     const proc = fakeProc(app());
     const churn = (file: string) => {
       const text = readIfAlive(file);
-      return file.endsWith("10/stat") ? (text?.replace(/ 0 0 20 /, ` ${++ticks} 0 20 `) ?? null) : text;
+      return file.replaceAll("\\", "/").endsWith("10/stat")
+        ? (text?.replace(/ 0 0 20 /, ` ${++ticks} 0 20 `) ?? null)
+        : text;
     };
     expect(() => readTree(10, proc, churn)).toThrow("入れ替わり");
   });
