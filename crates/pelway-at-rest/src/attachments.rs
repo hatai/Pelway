@@ -84,6 +84,20 @@ impl AttachmentStore {
         futures::executor::block_on(self.store.put_multipart(&location)).map_err(map_store_error)
     }
 
+    /// `workspace` の不変 key にある中身の合計。参照の無いものも数える。
+    pub(crate) fn stored_bytes(&self, workspace: &str) -> Result<u64, AttachmentError> {
+        let path = self.store.path_to_filesystem(&location(workspace, "any")?);
+        let path = path.map_err(map_store_error)?;
+        let sum = || {
+            std::fs::read_dir(path.parent().unwrap_or(&path))?
+                .try_fold(0, |sum, file| Ok(sum + file?.metadata()?.len()))
+        };
+        match sum().map_err(|err: std::io::Error| map_io_error(&err)) {
+            Err(AttachmentError::NotFound) => Ok(0),
+            result => result,
+        }
+    }
+
     /// 一時領域の `name` を、構造を調べるために開く。
     pub(crate) fn open_staged(&self, workspace: &str, name: &str) -> Result<File, AttachmentError> {
         File::open(self.staged_path(workspace, name)?).map_err(|err| map_io_error(&err))

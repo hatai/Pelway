@@ -21,8 +21,17 @@ use crate::structure;
 pub const MAX_ATTACHMENT_BYTES: u64 = 50 * 1024 * 1024;
 /// 1 workspace の一時領域の上限（C04）。
 const STAGING_QUOTA: u64 = 2 * 1024 * 1024 * 1024;
+/// 1 workspace の合計の上限（C01）。ここで数えるのは添付だけ。
+const WORKSPACE_QUOTA: u64 = 10 * 1024 * 1024 * 1024;
 /// 一度にメモリへ載せる量。S3 互換の保存先の multipart の最小の大きさに合わせる。
 const PART_BYTES: u64 = 5 * 1024 * 1024;
+
+/// 暗号化されているか。受領したバイト列の構造から決める。`Plain` でも、中身を検査できるとは限らない。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Encryption {
+    Plain,
+    Encrypted,
+}
 
 /// 受け取りを断った理由。どれも一時ファイルを消す。消せなければ、容量の予約を持ち続ける。
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -99,6 +108,7 @@ pub struct StagedContent {
     pub content_hash: String,
     pub mime: &'static str,
     pub size: u64,
+    pub encryption: Encryption,
 }
 
 /// 添付の保存層。同じ `root` を開くのは 1 プロセスだけとする。
@@ -106,6 +116,8 @@ pub struct AttachmentVault {
     files: AttachmentStore,
     allowed_mimes: &'static [&'static str],
     reserved: Reserved,
+    /// 不変 key にある中身の合計。最初に要るときに、実際のファイルを数える。
+    stored: Mutex<HashMap<WorkspaceId, u64>>,
 }
 
 impl std::fmt::Debug for AttachmentVault {
@@ -164,6 +176,7 @@ impl AttachmentVault {
             files,
             allowed_mimes,
             reserved: Reserved::default(),
+            stored: Mutex::default(),
         })
     }
 
@@ -240,22 +253,31 @@ impl AttachmentVault {
             .ok_or(StageError::UnsupportedType)?;
         futures::executor::block_on(upload.complete()).map_err(map_store_error)?;
         let mut file = self.files.open_staged(workspace_id.as_str(), id)?;
-        if !structure::is_valid(mime, &mut file).map_err(|err| map_io_error(&err))? {
-            return Err(StageError::UnsupportedType);
-        }
+        let encryption = structure::inspect(mime, &mut file)
+            .map_err(|err| map_io_error(&err))?
+            .ok_or(StageError::UnsupportedType)?;
         Ok(StagedContent {
             content_hash: format!("sha256:{}", hex(&hasher.finalize())),
             mime,
             size,
+            encryption,
         })
     }
 
     /// 並行する受け取りの分も合わせて、書き始める前に容量を確保する。
     fn reserve(&self, workspace_id: &WorkspaceId, bytes: u64) -> Result<Reservation, StageError> {
+        let mut stored = lock(&self.stored);
+        let used = if let Some(used) = stored.get(workspace_id) {
+            *used
+        } else {
+            let used = self.files.stored_bytes(workspace_id.as_str())?;
+            stored.insert(workspace_id.clone(), used);
+            used
+        };
         let mut reserved = lock(&self.reserved);
         let total = reserved.entry(workspace_id.clone()).or_default();
         let wanted = *total + bytes;
-        if wanted > STAGING_QUOTA {
+        if wanted > STAGING_QUOTA || used + wanted > WORKSPACE_QUOTA {
             return Err(StageError::QuotaExceeded);
         }
         *total = wanted;
@@ -349,13 +371,20 @@ mod tests {
         reserve(&a, STAGING_QUOTA - 5).map(drop).expect("縮めた分");
         drop(held);
 
-        // 受け取り終えたら、実測の大きさだけを持つ。
         let staged = vault.stage(&a, None, &b"text"[..]).expect("stage");
-        assert_eq!(lock(&vault.reserved)[&a], 4);
+        assert_eq!(lock(&vault.reserved)[&a], 4, "実測の大きさだけを持つ");
         drop(staged);
         assert_eq!(lock(&vault.reserved)[&a], 0);
+        std::fs::remove_dir_all(&root).expect("cleanup");
+    }
 
-        // 書き終えられなくても、消せれば返し、消せなければ数え続ける。
+    #[test]
+    fn unfinished_uploads_are_removed_or_stay_counted() {
+        let root =
+            std::env::temp_dir().join(format!("pelway-vault-sabotage-{}", std::process::id()));
+        std::fs::create_dir_all(&root).expect("temp root");
+        let vault = Arc::new(AttachmentVault::open(&root, &["text/plain"]).expect("vault"));
+        let a = WorkspaceId::from("ws-a");
         for (sabotage, held) in [
             (Sabotage::BlockRename, 0),
             (Sabotage::BlockCleanup, MAX_ATTACHMENT_BYTES),
