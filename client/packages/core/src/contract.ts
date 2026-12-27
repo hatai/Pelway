@@ -1,4 +1,4 @@
-import type { CardId, CommentError, IdempotencyKey, TaskState } from "@pelway/contracts";
+import type { CardId, CommentError, DecisionId, IdempotencyKey, TaskState, WorkspaceId } from "@pelway/contracts";
 import { isRustWhitespaceOnly } from "./rust-whitespace";
 
 export type { ApproveError, CardId, CommentError, CommentSaved, IdempotencyKey, TaskState } from "@pelway/contracts";
@@ -14,6 +14,10 @@ const APPROVE_PATH = "/v1/approvals/{card_id}/approve";
 const REVISE_PATH = "/v1/approvals/{card_id}/revise";
 const OUTCOME_PATH = "/v1/approvals/{card_id}/outcome";
 const CARD_PATH = "/v1/approvals/{card_id}";
+const DECISIONS_PATH = "/v1/workspaces/{workspace_id}/decisions";
+const DECIDE_PATH = "/v1/decisions/{decision_id}/decide";
+export const decisionsPath = (id: WorkspaceId) => DECISIONS_PATH.replace("{workspace_id}", () => id);
+export const decidePath = (id: DecisionId) => DECIDE_PATH.replace("{decision_id}", () => id);
 export const commentsPath = (cardId: CardId) => COMMENTS_PATH.replace("{card_id}", () => cardId);
 export const approvePath = (cardId: CardId) => APPROVE_PATH.replace("{card_id}", () => cardId);
 export const revisePath = (cardId: CardId) => REVISE_PATH.replace("{card_id}", () => cardId);

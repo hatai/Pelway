@@ -447,9 +447,20 @@ description = "ビルドしたクライアントを Electron とブラウザで�
 depends = ["client:bootstrap"]
 run = "scripts/client-e2e"
 
+# 書体は固定した版を使い、OS は Linux に限る。ブラウザを起動するので、mise run verify には入れない。CI では client-e2e.yml が回す。
+[tasks."client:vrt"]
+description = "Storybook の全ストーリーを撮り、コミットした基準の画像と比べる（-- -u で基準を撮り直す。Linux だけ）"
+depends = ["client:bootstrap"]
+dir = "{{config_root}}/client/packages/ui"
+usage = 'arg "[args]" var=#true help="e2e run に渡す引数"'
+run = [
+  "node node_modules/storybook/dist/bin/dispatcher.js build --quiet --output-dir ../../out/storybook",
+  "FONTCONFIG_FILE=$PWD/vrt/fonts.conf node node_modules/e2e/dist/cli/bin.js run ${usage_args:-}",
+]
+
 # ブラウザの本体は client:e2e が無ければ取ってくるが、Linux で要る OS のライブラリはこのタスクでしか入らない。
 [tasks."client:e2e-browsers"]
-description = "client:e2e が使うブラウザと、Linux で要る OS のライブラリ（sudo）を入れる"
+description = "client:e2e と client:vrt が使うブラウザと、Linux で要る OS のライブラリ（sudo）を入れる"
 depends = ["client:bootstrap"]
 dir = "{{config_root}}/client/apps/desktop"
 usage = 'arg "<browser>" var=#true help="chromium・firefox・webkit"'

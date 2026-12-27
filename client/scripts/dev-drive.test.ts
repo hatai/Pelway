@@ -211,6 +211,22 @@ describe("接続先", () => {
     await expect(drive(["text"], app.dir)).rejects.toThrow("PELWAY_CLIENT_DEBUG=1");
   });
 
+  test("接続を受けるだけで応答しない相手には、期限で失敗する", async () => {
+    let received = "";
+    const silent = Bun.listen({
+      hostname: "127.0.0.1",
+      port: 0,
+      socket: { data: (_socket, data) => void (received += data.toString()) },
+    });
+    cleanups.push(() => silent.stop(true));
+    const { dir } = fakeApp();
+    writeFileSync(join(dir, "DevToolsActivePort"), `${silent.port}\n/devtools/browser/id`);
+    const started = performance.now();
+    await expect(drive(["text"], dir)).rejects.toThrow("開発版が応答していません");
+    expect(performance.now() - started).toBeGreaterThan(9_000);
+    expect(received).toContain("GET /devtools/browser/id");
+  }, 15_000);
+
   test("知らないコマンドと足りない引数は、使い方を示して失敗する", async () => {
     const app = fakeApp();
     for (const args of [

@@ -89,12 +89,11 @@ describe("取得", () => {
     async (broken) => {
       Object.assign(server.addCard(CARD, "x"), broken);
       if ("payload" in broken) {
+        const mail = { recipient: "x", action_kind: "customer_send", state: "awaiting_send_approval" };
+        const listed = { card_id: CARD, channel_id: "ch-demo-anken-b", ...mail };
         server.responder = async (request, serve) =>
           request.path.endsWith("/inbox")
-            ? Response.json({
-                needs_my_decision: [{ card_id: CARD, channel_id: "ch-demo-anken-b", action_kind: "customer_send" }],
-                my_requests: [],
-              })
+            ? Response.json({ needs_my_decision: [listed], my_requests: [] })
             : serve(request);
       } else if ("state" in broken) {
         (server.cards.get(CARD) as { requester: string }).requester = "m-yamamoto";
