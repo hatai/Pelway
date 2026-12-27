@@ -438,6 +438,23 @@
   justify-content: flex-end;
 }
 
+/* 注記が「送る」と同じ行に入ると、「送る」が右端から離れる。 */
+.pw-approval-send + .pw-approval-label {
+  inline-size: 100%;
+}
+
+/* 入れ替わりに「送る」が出る右端を、下の余白と合わせて空けておく。窓が狭いときは、ボタンを折り返す。 */
+.pw-approval-editor .pw-approval-actions {
+  padding-inline-end: var(--pw-space-40);
+}
+
+.pw-approval-choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--pw-space-8);
+  padding-inline-end: var(--pw-space-40);
+}
+
 .pw-approval-actions .pw-button-primary {
   border-color: var(--pw-ext-go-bg);
   color: var(--pw-ext-go-fg);

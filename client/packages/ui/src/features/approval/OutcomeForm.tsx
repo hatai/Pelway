@@ -69,12 +69,14 @@ export function OutcomeForm({ locale, item, onConfirmOutcome }: OutcomeFormProps
             </Banner>
           )}
           <div class="pw-approval-actions">
-            <Button disabled={disabled} onClick={() => void confirm("sent")}>
-              {message(locale, "approval-confirm-sent")}
-            </Button>
-            <Button variant="secondary" disabled={disabled} onClick={() => void confirm("not_sent")}>
-              {message(locale, "approval-confirm-not-sent")}
-            </Button>
+            <div class="pw-approval-choices">
+              <Button disabled={disabled} onClick={() => void confirm("sent")}>
+                {message(locale, "approval-confirm-sent")}
+              </Button>
+              <Button variant="secondary" disabled={disabled} onClick={() => void confirm("not_sent")}>
+                {message(locale, "approval-confirm-not-sent")}
+              </Button>
+            </div>
           </div>
         </>
       ) : (

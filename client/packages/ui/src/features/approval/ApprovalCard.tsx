@@ -194,12 +194,14 @@ export function ApprovalCard(props: ApprovalCardProps) {
             </Banner>
           ) : null}
           <div class="pw-approval-actions">
-            <Button disabled={!canAct || draft.body.trim() === "" || draft.body === body} onClick={() => void save()}>
-              {message(locale, "approval-revise-save")}
-            </Button>
-            <Button variant="secondary" disabled={saving} onClick={() => changeDraft(null, "fix")}>
-              {message(locale, "approval-revise-cancel")}
-            </Button>
+            <div class="pw-approval-choices">
+              <Button disabled={!canAct || draft.body.trim() === "" || draft.body === body} onClick={() => void save()}>
+                {message(locale, "approval-revise-save")}
+              </Button>
+              <Button variant="secondary" disabled={saving} onClick={() => changeDraft(null, "fix")}>
+                {message(locale, "approval-revise-cancel")}
+              </Button>
+            </div>
           </div>
         </div>
       ) : null}
@@ -218,7 +220,7 @@ export function ApprovalCard(props: ApprovalCardProps) {
             <Button
               disabled={!canAct}
               onClick={(event) => {
-                // 幅が狭くて位置を分けきれないときも、ダブルクリックの 2 打目では承認しない。
+                // 位置を分けきれないほど窓が狭くても、ダブルクリックの 2 打目では承認しない。
                 if (event.detail <= 1) onApprove(id);
               }}
             >
