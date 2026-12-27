@@ -8,7 +8,7 @@ import type { E2EConfig } from "e2e";
 const browserApp = { url: "http://127.0.0.1" } as const;
 
 /**
- * e2e のコマンドが読み、コードからは import しない。knip（使っていないコードの検査）の対象から外す。
+ * e2e のコマンドが読み、コードからは型だけを import する。knip（使っていないコードの検査）に、使っていない export と数えさせない。
  * @public
  */
 export default {
