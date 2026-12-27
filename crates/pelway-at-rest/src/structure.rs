@@ -234,9 +234,9 @@ fn pdf(file: &mut (impl Read + Seek)) -> io::Result<Option<Encryption>> {
 
 #[derive(Debug, PartialEq, Eq)]
 enum PdfWord {
-    Dictionary,
-    Array,
-    Close,
+    /// `<<`・`[`・`{` と `>>`・`]`・`}`。値は、対応する閉じの最後の文字。
+    Open(u8),
+    Close(u8),
     Name(Vec<u8>),
     Other(Vec<u8>),
 }
@@ -298,17 +298,21 @@ impl<R: Read> PdfWords<R> {
                     while !matches!(self.byte()?, b'\r' | b'\n') {}
                     continue;
                 }
-                b'[' | b'{' => PdfWord::Array,
-                b']' | b'}' => PdfWord::Close,
+                b'[' => PdfWord::Open(b']'),
+                b'{' => PdfWord::Open(b'}'),
+                close @ (b']' | b'}') => PdfWord::Close(close),
                 b'<' if self.peek()? == Some(b'<') => {
                     self.byte()?;
-                    PdfWord::Dictionary
+                    PdfWord::Open(b'>')
                 }
                 b'<' => {
                     while self.byte()? != b'>' {}
                     PdfWord::Other(Vec::new())
                 }
-                b'>' if self.byte()? == b'>' => PdfWord::Close,
+                b'>' if self.peek()? == Some(b'>') => {
+                    self.byte()?;
+                    PdfWord::Close(b'>')
+                }
                 b'(' => {
                     self.skip_string()?;
                     PdfWord::Other(Vec::new())
@@ -358,33 +362,42 @@ impl<R: Read> PdfWords<R> {
 
     /// 辞書 1 つを読み、いちばん外側のキーだけを見る。
     fn dictionary(&mut self) -> io::Result<Option<Trailer>> {
-        if self.next()? != PdfWord::Dictionary {
+        if self.next()? != PdfWord::Open(b'>') {
             return Ok(None);
         }
         let mut trailer = Trailer::default();
-        let mut depth = 1;
+        // 開いているものの、対応する閉じ。
+        let mut open = vec![b'>'];
         // 値を待っているキー。
         let mut key: Option<Vec<u8>> = None;
         loop {
             match self.next()? {
                 // 値の無いキーが残る辞書は、読めない。
-                PdfWord::Close if depth == 1 => return Ok(key.is_none().then_some(trailer)),
-                PdfWord::Close => depth -= 1,
-                value @ (PdfWord::Dictionary | PdfWord::Array) => {
+                PdfWord::Close(close) => {
+                    if open.pop() != Some(close) {
+                        return Ok(None);
+                    }
+                    if open.is_empty() {
+                        return Ok(key.is_none().then_some(trailer));
+                    }
+                }
+                PdfWord::Open(close) => {
                     if key.take().is_some_and(|key| key == b"Encrypt") {
-                        if value == PdfWord::Array {
+                        if close != b'>' {
                             return Ok(None);
                         }
                         trailer.has_encrypt = true;
                     }
-                    depth += 1;
+                    open.push(close);
                 }
-                PdfWord::Name(name) if depth == 1 => match key.take() {
+                PdfWord::Name(name) if open.len() == 1 => match key.take() {
                     Some(key) if key == b"Encrypt" => return Ok(None),
                     Some(key) => trailer.is_xref_stream |= key == b"Type" && name == b"XRef",
                     None => key = Some(name),
                 },
-                PdfWord::Other(value) if depth == 1 => {
+                // 対になっていない `>`。
+                PdfWord::Other(value) if value.starts_with(b">") => return Ok(None),
+                PdfWord::Other(value) if open.len() == 1 => {
                     // 値が null の項目は、無いのと同じ。それ以外は、暗号化辞書への参照に限る。
                     let key = key.take();
                     if key.as_deref() == Some(b"Length") {

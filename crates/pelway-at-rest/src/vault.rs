@@ -24,7 +24,7 @@ const STAGING_QUOTA: u64 = 2 * 1024 * 1024 * 1024;
 /// 一度にメモリへ載せる量。S3 互換の保存先の multipart の最小の大きさに合わせる。
 const PART_BYTES: u64 = 5 * 1024 * 1024;
 
-/// 中身を検査できる形か。受領したバイト列から決める。
+/// 暗号化されているか。受領したバイト列の構造から決める。`Plain` でも、中身を検査できるとは限らない。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Encryption {
     Plain,
