@@ -37,12 +37,13 @@
 |---|---|---|---|
 | 1 | system packages | `[bootstrap.packages]` の apt:podman（rootless Podman 一式）。確認プロンプトと sudo のパスワード入力がある | `mise bootstrap packages apply --manager apt` |
 | 2 | tools | `[tools]` のツール一式（`mise install` 相当） | `mise install` |
-| 3 | `bootstrap` タスク | hk の git hook 導入（`hk install --mise`）と環境の一括確認（`mise run verify`） | `mise exec -- hk install --mise` ／ `mise run verify` |
+| 3 | `bootstrap` タスク | hk の git hook 導入（`hk install --mise`）のみ。検査は含まない | `mise exec -- hk install --mise` |
 
 ```bash
 cd <このリポジトリ>
 mise trust        # 初回のみ。プロジェクト設定の信頼確認（グローバル設定は変更しない）
 mise bootstrap    # 上の1〜3を順に実行
+mise run verify -- --all   # 検査（bootstrap には含まれない）。bash と cargo の PATH が要る（後述）
 ```
 
 - `hk install --mise` は `.git/config` に `hook.hk-pre-commit.command`（`test "${HK:-1}" = "0" || mise x -- hk run pre-commit --from-hook`）を書く。pre-commit の実体はこの行で、`mise x` が `hk.pkl` を読む前に動く。コミット時の `mise lock` の一覧や rust の入れ直しの出力は `hk.pkl` ではなく、この `mise x` から出る（`git config --get hook.hk-pre-commit.command` で確かめられる）。
