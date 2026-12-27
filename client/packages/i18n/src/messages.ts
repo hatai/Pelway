@@ -1,4 +1,4 @@
-export const ja = {
+const ja = {
   "app-name": "Pelway",
   "connection.connecting": "接続しています",
   "connection.offline": "つながっていません",
@@ -132,7 +132,7 @@ export const ja = {
   "person-label": "人",
 } as const;
 
-export const en = {
+const en = {
   "app-name": "Pelway",
   "connection.connecting": "Connecting",
   "connection.offline": "Not connected",

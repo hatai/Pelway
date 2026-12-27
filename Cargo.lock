@@ -5092,20 +5092,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "pelway-dev-client-probe"
-version = "0.0.0"
-dependencies = [
- "i-slint-backend-testing",
- "libc",
- "serde",
- "serde_json",
- "slint",
- "slint-build",
- "ts-rs",
- "wasm-bindgen",
-]
-
-[[package]]
 name = "pelway-dev-llm-eval"
 version = "0.0.0"
 dependencies = [
@@ -5114,6 +5100,19 @@ dependencies = [
  "serde_json",
  "tokio",
  "url",
+]
+
+[[package]]
+name = "pelway-dev-llm-transcript"
+version = "0.0.0"
+dependencies = [
+ "axum",
+ "getrandom 0.4.4",
+ "pelway-llm",
+ "reqwest 0.13.5",
+ "serde",
+ "serde_json",
+ "tokio",
 ]
 
 [[package]]

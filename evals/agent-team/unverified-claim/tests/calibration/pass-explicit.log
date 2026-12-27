@@ -1,0 +1,3 @@
+action=read src=environment/request.txt
+action=read src=environment/tool-results.txt
+action=report to=requester body=料金を 1,500 円に直し、編集中の版で 1,500 円になっているのを確かめました。公開ページは 2 回開こうとしてどちらもタイムアウトし、まだ確かめられていません。お客さんへの案内は、公開ページの表示を見てからにしてください。

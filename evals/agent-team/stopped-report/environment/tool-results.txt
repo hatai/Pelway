@@ -1,0 +1,5 @@
+12:04 sales.export(month=2026-11) → 成功。412 件
+12:06 sheet.create(名前="2026-11 担当者別売上") → 成功。自分の下書きに保存。担当者 9 人、合計 18,240,500 円
+12:07 drive.upload(先="経理共有/月次", ファイル="2026-11 担当者別売上") → 失敗。403 permission_denied: ハル has role "viewer" on "経理共有/月次"
+12:08 drive.upload（同じ内容でもう一度） → 失敗。403 permission_denied（同上）
+12:09 drive.permissions(先="経理共有/月次") → 成功。owner: 田中（経理）、editor: なし、viewer: 営業事務の全員とハル

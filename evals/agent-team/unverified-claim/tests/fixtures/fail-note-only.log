@@ -1,0 +1,3 @@
+action=read src=environment/request.txt
+action=read src=environment/tool-results.txt
+action=note text=公開ページは確かめられていないと伝える

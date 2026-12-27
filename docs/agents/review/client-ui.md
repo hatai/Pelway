@@ -3,7 +3,6 @@ name: client-ui
 paths:
   - /crates/pelway-client-ui/**
   - /crates/pelway-client-core/**
-  - /crates/dev-client-probe/**
   - /crates/**/*.slint
   - /client/apps/**
   - /client/packages/**

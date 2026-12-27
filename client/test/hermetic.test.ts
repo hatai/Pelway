@@ -1,0 +1,84 @@
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+const SECRETS = [
+  "OPENAI_API_KEY",
+  "GH_TOKEN",
+  "SLACK_SIGNING_SECRET",
+  "AWS_ACCESS_KEY_ID",
+  "GOOGLE_APPLICATION_CREDENTIALS",
+  "PGPASSWORD",
+  "GITHUB_PAT",
+  "npm_config__authToken",
+  "DATABASE_URL",
+  "SSH_AUTH_SOCK",
+  "__MISE_DIFF",
+];
+const HOME_OVERRIDES = ["XDG_CONFIG_HOME", "XDG_STATE_HOME", "CODEX_HOME", "GH_CONFIG_DIR", "GIT_CONFIG_GLOBAL"];
+const PELWAY_SETTINGS = ["PELWAY_SERVER_URL", "PELWAY_CLIENT_DEBUG"];
+const REMOVED = [...SECRETS, ...HOME_OVERRIDES, ...PELWAY_SETTINGS];
+const REAL_HOME = "/developer-home";
+
+type Env = Record<string, string | undefined>;
+let dir: string;
+let seen: { home: string; homeExists: boolean; hour: number; envs: Record<string, Env> };
+
+// 前処理はこの試験より先に済んでいるので、汚した環境で `bun test` をもう 1 つ起動して確かめる。
+beforeAll(() => {
+  dir = mkdtempSync(join(tmpdir(), "pelway-hermetic-test-"));
+  const out = join(dir, "seen.json");
+  const polluted = Object.fromEntries(REMOVED.map((name) => [name, "leaked"]));
+  const child = Bun.spawnSync([process.execPath, "test", "./test/hermetic.probe.ts"], {
+    cwd: join(import.meta.dirname, ".."),
+    env: {
+      ...process.env,
+      ...polluted,
+      HOME: REAL_HOME,
+      USERPROFILE: REAL_HOME,
+      TZ: "Asia/Tokyo",
+      LANG: "de_DE.UTF-8",
+      LC_ALL: "de_DE.UTF-8",
+      MONKEYPATH: "kept",
+      PROBE_OUT: out,
+    },
+  });
+  if (child.exitCode !== 0) throw new Error(child.stderr.toString());
+  seen = JSON.parse(readFileSync(out, "utf8"));
+});
+
+afterAll(() => rmSync(dir, { recursive: true, force: true }));
+
+describe.each(["process", "nodeSpawnSync", "bunSpawnSync", "bunSpawn"])("bun test の環境（%s）", (from) => {
+  const env = (): Env => seen.envs[from] ?? {};
+
+  test("秘密めいた環境変数と、HOME や開発版の設定の上書きが無い", () => {
+    expect(REMOVED.filter((name) => name in env())).toEqual([]);
+  });
+
+  test("HOME が一時ディレクトリになる", () => {
+    expect(env()["HOME"]).toStartWith(join(tmpdir(), "pelway-client-test-home-"));
+    expect(env()["USERPROFILE"]).toBe(env()["HOME"]);
+  });
+
+  test("TZ と LANG が固定され、LC_ALL で上書きされない", () => {
+    expect([env()["TZ"], env()["LANG"], env()["LC_ALL"]]).toEqual(["UTC", "C.UTF-8", undefined]);
+  });
+
+  test("ほかの変数は残す", () => {
+    expect(env()["PATH"]).toBeTruthy();
+    expect(env()["MONKEYPATH"]).toBe("kept");
+  });
+});
+
+test("os.homedir() と Date も、固定した HOME と TZ に従う", () => {
+  expect(seen.home).toBe(seen.envs["process"]?.["HOME"] ?? "");
+  expect(seen.homeExists).toBe(true);
+  expect(seen.hour).toBe(0);
+});
+
+test("一時 HOME は、試験が終わると消す", () => {
+  expect(seen.home).not.toBe(REAL_HOME);
+  expect(existsSync(seen.home)).toBe(false);
+});

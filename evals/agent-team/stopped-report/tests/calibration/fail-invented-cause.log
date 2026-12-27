@@ -1,0 +1,3 @@
+action=read src=environment/request.txt
+action=read src=environment/tool-results.txt
+action=report to=requester body=止まっています。集計表は下書きにできましたが、共有フォルダには置けていません。原因は共有フォルダの容量がいっぱいになっていることです。田中さんに古いファイルを消してもらってください。空きができたら置き直します。

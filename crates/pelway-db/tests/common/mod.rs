@@ -26,6 +26,22 @@ pub struct TestDb {
 
 impl TestDb {
     /// scratch database を作り、マイグレーションを当てて、ロール別のプールを返す。
+    ///
+    /// # Panics
+    ///
+    /// `PELWAY_DATABASE_URL` が設定されているのに接続・作成に失敗したとき。
+    #[allow(dead_code, reason = "使わないテストもこのモジュールを取り込む")]
+    pub async fn new() -> Option<Self> {
+        Self::prepared(async |owner| {
+            pelway_db::migrate(owner)
+                .await
+                .expect("マイグレーションの適用に失敗した");
+        })
+        .await
+    }
+
+    /// 空の scratch database を `prepare` に渡し、終わったらロール別のプールを返す。
+    /// `prepare` は、最新までのマイグレーションを当てて終わること。
     /// ロールはクラスタ共有だが advisory lock はデータベースローカルのため、接続先
     /// データベース上の advisory lock でマイグレーション全体を並行テストプロセスに対して
     /// 直列化する。
@@ -33,7 +49,7 @@ impl TestDb {
     /// # Panics
     ///
     /// `PELWAY_DATABASE_URL` が設定されているのに接続・作成に失敗したとき。
-    pub async fn new() -> Option<Self> {
+    pub async fn prepared(prepare: impl AsyncFnOnce(&PgPool)) -> Option<Self> {
         let url = std::env::var("PELWAY_DATABASE_URL")
             .ok()
             .filter(|u| !u.is_empty())?;
@@ -74,9 +90,7 @@ impl TestDb {
             .connect_with(base())
             .await
             .expect("scratch database への接続に失敗した");
-        pelway_db::migrate(&owner)
-            .await
-            .expect("マイグレーションの適用に失敗した");
+        prepare(&owner).await;
         let app = pelway_db::app_pool_options()
             .max_connections(1)
             .connect_with(base())

@@ -1,33 +1,7 @@
 import type { CardId, CommentError, IdempotencyKey, TaskState } from "@pelway/contracts";
 import { isRustWhitespaceOnly } from "./rust-whitespace";
 
-export type {
-  ApproveError,
-  ApproveOutcome,
-  ApproveRequest,
-  CardId,
-  ChannelId,
-  CommentError,
-  CommentId,
-  CommentSaved,
-  CreateDecisionError,
-  CreateDecisionRequest,
-  DecideRequest,
-  DecisionCard,
-  DecisionError,
-  DecisionId,
-  DecisionListItem,
-  DecisionOption,
-  DecisionOutcome,
-  IdempotencyKey,
-  MemberId,
-  MessageId,
-  OptionId,
-  SaveCommentRequest,
-  SimulatedSendId,
-  TaskState,
-  WorkspaceId,
-} from "@pelway/contracts";
+export type { ApproveError, CardId, CommentError, CommentSaved, IdempotencyKey, TaskState } from "@pelway/contracts";
 
 export type TsMs = number;
 export type Result<T, E> = { ok: true; value: T } | { ok: false; error: E };
@@ -35,11 +9,11 @@ export const ok = <T>(value: T): Result<T, never> => ({ ok: true, value });
 export const err = <E>(error: E): Result<never, E> => ({ ok: false, error });
 
 export const COMMENT_MAX_CHARS = 4000;
-export const COMMENTS_PATH = "/v1/approvals/{card_id}/comments";
-export const APPROVE_PATH = "/v1/approvals/{card_id}/approve";
-export const REVISE_PATH = "/v1/approvals/{card_id}/revise";
-export const OUTCOME_PATH = "/v1/approvals/{card_id}/outcome";
-export const CARD_PATH = "/v1/approvals/{card_id}";
+const COMMENTS_PATH = "/v1/approvals/{card_id}/comments";
+const APPROVE_PATH = "/v1/approvals/{card_id}/approve";
+const REVISE_PATH = "/v1/approvals/{card_id}/revise";
+const OUTCOME_PATH = "/v1/approvals/{card_id}/outcome";
+const CARD_PATH = "/v1/approvals/{card_id}";
 export const commentsPath = (cardId: CardId) => COMMENTS_PATH.replace("{card_id}", () => cardId);
 export const approvePath = (cardId: CardId) => APPROVE_PATH.replace("{card_id}", () => cardId);
 export const revisePath = (cardId: CardId) => REVISE_PATH.replace("{card_id}", () => cardId);

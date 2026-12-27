@@ -105,14 +105,14 @@ jobs:
           token: ${{ secrets.TRUNK_API_TOKEN }}
           job-keys: lint,test,script-test-1,script-test-2,script-test-3
 
-  # 品質ゲート。static が成功し、lint / test / script-test-1〜3 が成功または Dynamic CI で skip され、
+  # 品質ゲート。static と ael が成功し、lint / test / script-test-1〜3 が成功または Dynamic CI で skip され、
   # pr-size が成功または skip（PR 以外の起動では走らない）された場合だけ成功する。GitHub と Trunk の必須チェックは
   # このジョブだけなので、pr-size の失敗もここで伝えてマージを止める。
   # ジョブ名は PR の必須チェック名として使うため "mise run verify" のままにする
   # （docs/agents/grokbot-runbook.md と .agents/skills/review-pr/SKILL.md が参照する）。
   verify:
     name: mise run verify
-    needs: [static, lint, test, script-test-1, script-test-2, script-test-3, pr-size]
+    needs: [static, ael, lint, test, script-test-1, script-test-2, script-test-3, pr-size]
     # ドラフトの PR では集約も走らせない（needs が skipped になり失敗扱いになるのを防ぐ）。
     if: always() && (github.event_name != 'pull_request' || github.event.pull_request.draft == false)
     runs-on: ubuntu-latest
@@ -121,6 +121,7 @@ jobs:
       - name: Check results
         env:
           STATIC_RESULT: ${{ needs.static.result }}
+          AEL_RESULT: ${{ needs.ael.result }}
           LINT_RESULT: ${{ needs.lint.result }}
           TEST_RESULT: ${{ needs.test.result }}
           SCRIPT_TEST_1_RESULT: ${{ needs['script-test-1'].result }}
@@ -128,9 +129,9 @@ jobs:
           SCRIPT_TEST_3_RESULT: ${{ needs['script-test-3'].result }}
           PR_SIZE_RESULT: ${{ needs['pr-size'].result }}
         run: |
-          results="static=$STATIC_RESULT lint=$LINT_RESULT test=$TEST_RESULT script-test=$SCRIPT_TEST_1_RESULT,$SCRIPT_TEST_2_RESULT,$SCRIPT_TEST_3_RESULT pr-size=$PR_SIZE_RESULT"
+          results="static=$STATIC_RESULT ael=$AEL_RESULT lint=$LINT_RESULT test=$TEST_RESULT script-test=$SCRIPT_TEST_1_RESULT,$SCRIPT_TEST_2_RESULT,$SCRIPT_TEST_3_RESULT pr-size=$PR_SIZE_RESULT"
           echo "$results"
-          if [ "$STATIC_RESULT" != "success" ]; then
+          if [ "$STATIC_RESULT" != "success" ] || [ "$AEL_RESULT" != "success" ]; then
             echo "::error::検査ジョブが成功していません（$results）"
             exit 1
           fi
@@ -201,6 +202,35 @@ jobs:
           test-collection-id: J5pQTJbf
           token: ${{ secrets.TRUNK_API_TOKEN }}
           previous-step-outcome: ${{ steps.verify_static.outcome }}
+
+  # crate の境界の検査（AEL）。仕様は .ael/、使い方は docs/dev-environment.md の「境界の検査（AEL）」。
+  ael:
+    name: ael (crate boundaries)
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup mise (official action)
+        uses: jdx/mise-action@v5.7.0
+        with:
+          version: v2026.12.19
+          install: true
+          install_args: --locked
+          cache: false
+
+      - name: Assert mise version
+        run: bash scripts/assert-mise-version.sh 2026.12.19
+
+      - name: Trust project config
+        run: mise trust
+
+      - name: Verify (mise run ael-check)
+        run: mise run ael-check
 
   # 整形と clippy。clippy は型検査も行うため、cargo check は別に走らせない。
   lint:
