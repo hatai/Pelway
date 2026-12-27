@@ -18,6 +18,7 @@
 | [fnox](https://fnox.jdx.dev) | シークレットの管理 | 採用。`fnox.toml` にはシークレットの名前と秘密を含まないテンプレートだけを置く |
 | [pitchfork](https://pitchfork.jdx.dev) | ローカル開発用プロセスマネージャー | 採用。`pitchfork.toml` に AI 開発チームの見張り役 `agent-watch` を定義する |
 | [cargo-deny](https://embarkstudios.github.io/cargo-deny/) | 依存クレートの脆弱性（RustSec）・ライセンス・重複・取得元の検査 | 採用。ポリシーは `deny.toml` / `deny-warn.toml` に置き、`verify-static`（CI の static ジョブ）で実行 |
+| [AEL](https://github.com/0xff-ai/ael) | crate の境界の検査 | 採用。仕様は `.ael/` に置き、`mise run verify` と CI の `ael` ジョブで `ael-check` を実行する。下の「境界の検査（AEL）」 |
 | Node・[bun](https://bun.sh) | `client/`（Electron と Octane の画面。ADR 0014）の開発の道具 | 採用。依存の入れ方・整形・lint・型検査・試験は `client/README.md`。`client:verify` タスク（`verify-static`・CI の static ジョブ）で実行 |
 | [shellcheck](https://github.com/koalaman/shellcheck) | シェルスクリプトの静的検査 | 採用。`shellcheck` タスク（`verify-static`・CI の static ジョブ）が `scripts/` 以下で 1 行目が `#!` で始まり `bash` か `sh` を含むファイル全部を検査する。demo-check 一式（`scripts/demo-check/*.sh`）は severity 既定、それ以外は `--severity=warning`（info・style 級は対象外。Issue #265・#621） |
 | [yq](https://github.com/mikefarah/yq) | YAML parser | 採用。workflow 配線テストが step object を構造的に確かめるために使う。actions.lock の照合自体は arbitre が担う |
@@ -62,8 +63,8 @@ mise run env-check
 
 定義と説明の正本は `mise.toml`（一覧は `mise tasks` で表示する）。以下は設定ファイルだけでは分かりにくい運用上の要点のみ。
 
-- `mise run verify` は `scripts/verify-plan.ts --run` が差分を判定し、変更に関係する検査だけを実行する。未分類のパス・共通設定・差分なし・ベース解決不可のときは fail-closed で `verify-lint`・`verify-test`・`verify-static` の 3 グループ全体を実行する。ローカルの verify は開発者向けの確認で、push の関門ではない（#1272。CI の verify が唯一の関門）。
-- `mise run verify -- --all`（別名 `mise run verify:all`）は差分に関係なく 3 グループ全体を実行する。`mise run verify -- --dry-run`（別名 `mise run verify:plan`）は実行する検査内容だけを表示する。`--base <ref>` で比較元、`--jobs <n>` で `script-test` の並列数を上書きできる。
+- `mise run verify` は `scripts/verify-plan.ts --run` が差分を判定し、変更に関係する検査だけを実行する。未分類のパス・共通設定・差分なし・ベース解決不可のときは fail-closed で `verify-lint`・`verify-test`・`verify-static` の 3 グループと `ael-check` の全体を実行する。ローカルの verify は開発者向けの確認で、push の関門ではない（#1272。CI の verify が唯一の関門）。
+- `mise run verify -- --all`（別名 `mise run verify:all`）は差分に関係なく全体を実行する。`mise run verify -- --dry-run`（別名 `mise run verify:plan`）は実行する検査内容だけを表示する。`--base <ref>` で比較元、`--jobs <n>` で `script-test` の並列数を上書きできる。
 - `scripts/script-test.sh` は `--jobs <n>`（または `PELWAY_SCRIPT_TEST_JOBS`）によるローカル並列実行と、`--only <path>` / `--only-from <file>` による対象絞り込みに対応する（収集対象外が 1 件でもあれば終了コード 2 で止まる）。並列のときは最後に所要時間の長いテストを 5 件まで出す。既定の `--jobs` は `1`（直列）で、`scripts/verify-plan.ts --run` は既定で CPU 数（最大 4）を渡す。
 - `scripts/script-test.sh` を root で実行すると（クラウドの作業環境など）、テストは uid 1000 に見えるユーザー名前空間の中で走る。root は書き込み不可のファイルにも書けるので、「書けないとき」を確かめるテストが root のままでは失敗する。テストを 1 件だけ走らせるときも `mise exec -- bash scripts/script-test.sh --only <path>` を使う。
 - 文書のリンクの検査（`mise run doc-links-check`）で、直せない切れたリンクを例外にするときは、`scripts/doc-links-check.ts` の `KNOWN_BROKEN` に、リンク元とリンク先の組で理由と一緒に足す。
@@ -113,8 +114,8 @@ Cargo 系タスクはすべて `--locked` 付き。`Cargo.lock` が更新を要�
 
 ### 規約：CI とローカルで同じ検査を行う
 
-- CI とローカルで**一致させるのは検査の中身**であり、実行の単位ではない。検査は `mise.toml` のタスクに置き、CI でもローカルでも同じタスクを呼ぶ。ローカルでは `mise run verify` が既定で差分に関係する検査だけを実行し（`--all` / `mise run verify:all` で 3 グループ `verify-lint` / `verify-test` / `verify-static` を並列実行）、CI では常に 3 グループ全体を 1 グループ 1 ジョブで走らせる（`script-test` だけは 3 ジョブに分ける。下の「ジョブ構成」）。どちらも同じタスクなので、検査の追加・変更は `mise.toml` の 1 箇所だけを直せば済む。
-- 品質ゲートのチェック名は `mise run verify` のままにする（PR の必須チェック名として使う。`docs/agents/grokbot-runbook.md` と `.agents/skills/review-pr/SKILL.md` が参照する）。集約ジョブは `static` / `lint` / `test` / `script-test-1` / `script-test-2` / `script-test-3` / `pr-size` の 7 ジョブの成否を集約し、1 つでも失敗すれば失敗する。
+- CI とローカルで**一致させるのは検査の中身**であり、実行の単位ではない。検査は `mise.toml` のタスクに置き、CI でもローカルでも同じタスクを呼ぶ。ローカルでは `mise run verify` が既定で差分に関係する検査だけを実行し（`--all` / `mise run verify:all` で 3 グループ `verify-lint` / `verify-test` / `verify-static` と `ael-check` を並列実行）、CI では常に 3 グループと `ael-check` を 1 つずつ別のジョブで走らせる（`script-test` だけは 3 ジョブに分ける。下の「ジョブ構成」）。どちらも同じタスクなので、検査の追加・変更は `mise.toml` の 1 箇所だけを直せば済む。
+- 品質ゲートのチェック名は `mise run verify` のままにする（PR の必須チェック名として使う。`docs/agents/grokbot-runbook.md` と `.agents/skills/review-pr/SKILL.md` が参照する）。集約ジョブは `static` / `lint` / `test` / `script-test-1` / `script-test-2` / `script-test-3` / `pr-size` / `ael` の 8 ジョブの成否を集約し、1 つでも失敗すれば失敗する。
 - 通常の Rust 検査で cargo でコンパイルするグループは `verify-lint` と `verify-test` の 2 つだけに絞る。同じジョブで clippy と test を走らせると、同じ依存クレートを 2 回コンパイルすることになるため（cargo は target を共有する）。これとは別に、`script-test` の一部では開発用バイナリをビルドする。`script-test` の 3 ジョブは cargo のキャッシュ（`actions/cache`）を持たない。cargo を使うテストは `scripts/tests/contract-typegen.test.sh`（`pelway-contract` をビルドする）で、これを含むシャードのジョブだけが対象クレートとその依存をコンパイルする。
 - `cargo check` は clippy が型検査も行うため、`verify` には含めない。`verify` から省いているのは単独の `build` タスクである。テスト実行が同じ成果物を作るためで、`script-test` の一部で行う開発用バイナリのビルドは、単独の `build` タスクではなくテスト内の個別コマンドとして残る。`check` / `build` のタスク自体は残してあり、単独で実行できる。
 
@@ -123,18 +124,19 @@ Cargo 系タスクはすべて `--locked` 付き。`Cargo.lock` が更新を要�
 | ジョブ | チェック名 | 実行する mise タスク | cargo |
 |---|---|---|---|
 | `static` | `static (hk / fnox / pitchfork)` | `verify-static`（hk / fnox / pitchfork / cargo-deny / actions-lock / shellcheck / 文書のリンク / 画像の置き場所 / client）＋ `mise exec -- arbitre` | 使わない（cargo-deny は cargo metadata を読むだけでコンパイルしない） |
+| `ael` | `ael (crate boundaries)` | `ael-check` | 使わない |
 | `lint` | `lint (fmt / clippy)` | `verify-lint` | clippy / 契約型の書き出し |
 | `test` | `test (cargo test)`（表示名。実際の通常テストは cargo-nextest） | `test`（cargo のテスト。`script-test` は下の 3 ジョブが担当） | test |
 | `script-test-1` / `script-test-2` / `script-test-3` | `script-test (1/3)` / `script-test (2/3)` / `script-test (3/3)` | `script-test` に `-- --shard <m>/3 --jobs 4` を渡す | `scripts/tests/contract-typegen.test.sh` の `pelway-contract` とその依存だけ（キャッシュは使わない） |
 | `coverage` | `octocov (coverage report)` | `coverage` タスク ＋ `k1LoW/octocov-action`（octocov 本体は v0.83.5 に固定） | 計測ビルド |
 | `pr-size` | `pr-size` | `scripts/pr-size.sh`（mise を使わない） | 使わない |
-| `verify` | `mise run verify` | `static` / `lint` / `test` / `script-test-1`〜`script-test-3` / `pr-size` の 7 ジョブの集約 | — |
+| `verify` | `mise run verify` | `static` / `lint` / `test` / `script-test-1`〜`script-test-3` / `pr-size` / `ael` の 8 ジョブの集約 | — |
 
 - `script-test` を 3 ジョブに分ける理由（Issue #1160）: `script-test` を 1 つのジョブで直列に実行すると cargo のテストより長くかかり、検査全体の律速になる。3 つに分けたうえで、各ジョブの中でも `--jobs 4` でテストファイルを 4 つずつ並列に走らせ、検査が終わるまでの待ち時間を cargo のテストのジョブの所要時間に近づける。4 は `ubuntu-latest`（公開リポジトリ）の vCPU 数で、ローカルの `scripts/verify-plan.ts --run` の上限と同じである。
 - `script-test` の 3 ジョブの割り方は `scripts/script-test.sh --shard <m>/<n>` が担う。収集したテストをバイト順に並べた一覧の 0 始点の行番号を `n` で割った余りが `m - 1` のファイルだけを実行する。全シャードの和が `--list` と等しく、シャード間で重ならないことを `scripts/tests/script-test.test.sh` が確かめる。`--shard` を付けない実行は全ファイルを対象にする（`nightly.yml` の `test` ジョブは `--jobs` も渡さないので直列）。
 - `script-test` の 3 ジョブはドラフトの PR では起動せず、Trunk Dynamic CI が各ジョブ自身（`script-test-1` / `script-test-2` / `script-test-3`）を skip と判定したときも起動しない（`needs: [dynamic-ci]` で各ジョブ自身の `outputs` を読む）。docs 系だけの差分の PR でも実行する。
 - `script-test` の 3 ジョブは GitHub Actions の matrix で書かず、3 ジョブを明示して書く。集約ジョブは `needs.<job_id>.result` をジョブごとに読む。matrix で生成したジョブの結果を 1 つにまとめる規則は GitHub の公式ドキュメントに載っていないため、必須チェックの集約をそれに頼らない。
-- `script-test` の 3 ジョブのステップは同じ形で、違うのは `--shard <m>/3` の `<m>` だけである。ジョブの構成（`runs-on`・`timeout-minutes`・`needs`・`if`・ステップの形・`strategy` と `actions/cache` が無いこと）と、集約ジョブが `static` の `success` を必須としつつ残りの 6 ジョブ（`pr-size` を含む）を `success` か `skipped` のときだけ成功として扱うことは、`scripts/tests/verify-trigger.test.sh` が固定する。
+- `script-test` の 3 ジョブのステップは同じ形で、違うのは `--shard <m>/3` の `<m>` だけである。ジョブの構成（`runs-on`・`timeout-minutes`・`needs`・`if`・ステップの形・`strategy` と `actions/cache` が無いこと）と、集約ジョブが `static` と `ael` の `success` を必須としつつ残りの 6 ジョブ（`pr-size` を含む）を `success` か `skipped` のときだけ成功として扱うことは、`scripts/tests/verify-trigger.test.sh` が固定する。
 
 - `.github/workflows/verify.yml` が、`main` 向け Pull Request と手動実行（`workflow_dispatch`）で実行する。main への push でも実行し、その run が main のカバレッジレポートを artifact に保存する。Trunk Merge Queue のテスト用に `trunk-merge/**` への push でも実行し、このときは coverage を実行しない。`.trunk/trunk.yaml` はキューが待つ required status として `mise run verify` を登録する。Trunk のキューの検証は Push-Triggered モード（`createsPrsForTestingBranches=false`）で行い、テスト用ドラフト PR は作られない。キュー検証の verify は `trunk-merge/**` への push トリガーだけで起動する。
 - Pull Request での実行タイミング: `pull_request` の types は `opened` / `synchronize` / `reopened` / `ready_for_review`（ドラフト解除でも走らせるため既定に `ready_for_review` を足す）。ドラフト状態の PR では verify の PR で動くジョブ（集約 `mise run verify` と `pr-size` を含む）がジョブレベルの `if`（`draft == false`）で起動しない（`coverage` は PR では実行しないため対象外で、main への push と手動実行に絞る別の `if` を持つ）。実装中のイテレーションは手順としてローカルの `mise run verify` で検査するため、ドラフト段階の CI は重複になる（ドラフト中に検査を強制するゲートは無く、検査の漏れは ready 後の実行で検出される）。security-scan も同じ types とドラフト抑止に揃えてある。
@@ -600,6 +602,16 @@ fi
   - **sources**: 取得元は crates.io のみ。git 依存・別のレジストリは失敗。
 - **例外の足し方**: `deny.toml` の `ignore`（advisories）・allow リスト（licenses）に足すときは、理由と解消用のフォロー Issue の番号を必ず添える。`unused-ignored-advisory = "allow"` は `unmaintained = "none"` と組み合わせた台帳運用のため、エントリが未使用になっても警告が出ない。フォロー Issue を閉じたらエントリを削除する。ライセンスを追加するときは worklog の棚卸し表も更新する。
 - CI の `static` ジョブのチェック名 `static (hk / fnox / pitchfork)` は workflow 側の表示名。実行内容の単一の管理元は `mise.toml` の `verify-static`（#168 では workflow 表示名の変更は対象外）。
+
+## 境界の検査（AEL）
+
+`mise run ael-check` は 2 つを検査する。AEL が `.ael/system.k` に書いた境界に反する import を落とし、`scripts/crate-deps-check.ts` が、開発用に留める crate を `[dependencies]` へ移す変更を落とす。AEL はソースだけを見て `Cargo.toml` の依存の区分を見ないので、両方が要る。境界ごとの理由は `.ael/system.k` の `reason` に、違反を落とすことの確認は `scripts/tests/ael-boundaries.test.sh` にある。
+
+- crate を足す・消すとき、`pelway-http` の `src/bin/` か `pelway-runner` の `src/` にファイルを足すときは、`.ael/system.k` の所有の宣言も直す。直さないと検査が落ちる。
+- `pelway-runner` の本体から `pelway_runner::demo` への参照は禁じていない。本体が台本を直接参照しているためである。
+- AEL が検査するのは Rust のソースに書かれた import とパスだけで、マクロが作る参照や、実行時に渡される依存は見えない。
+
+**仕様の変更の承認**: `.ael/` の変更は architect の承認を得てから行う。architect は `AGENTS.md` の「Daily decisions」の日常の判断者で、禁止を外す・弱める変更や検査の対象から外す変更がセキュリティの境界に当たるときは、`AGENTS.md` の「Reserved for hatai」のとおり hatai である。承認は、仕様をどう変えるかを書いた Issue に architect が付けた `ready-for-agent` か、architect が書いた未編集のコメントで示す。実装担当はその URL を PR 本文に書き、レビュー担当は `.ael/` の差分が承認の範囲に収まることを確かめる。`ael check` は、コミットしていない `.ael/` の変更を終了コード 3 で落とす。承認を得た変更に限り、`PELWAY_AEL_SPEC_APPROVED=1 mise run verify` で通す。承認が無いのに違反を消すために `.ael/` を直したり、この変数を付けたりしない。コミットした後の変更は CI の `ael` ジョブでは落ちないので、承認の有無はレビューで確かめる。
 
 ## コンテナ（Docker を使わない）
 
