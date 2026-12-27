@@ -57,7 +57,7 @@ export function ChannelView(props: ChannelViewProps) {
       class={`pw-toggle-${side}`}
       onKeyDown={(event: KeyboardEvent<HTMLElement>) => {
         // 列の中で Enter か Space を押し続けると、閉じて戻ったこのボタンが繰り返しで押され、また開いてしまう。
-        if (event.repeat) event.preventDefault();
+        if (event.repeat && (event.key === "Enter" || event.key === " ")) event.preventDefault();
       }}
     >
       <Button

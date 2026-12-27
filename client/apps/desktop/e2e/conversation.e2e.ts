@@ -338,6 +338,16 @@ for (const key of ["Enter", "Space"]) {
   });
 }
 
+test("Tab を押し続けても、フォーカスが上の帯のボタンで止まらない", async ({ keyboard, resize, screen }) => {
+  await resize(960, 640);
+  await screen.getByRole("button", "サイドバー").focus();
+  for (let count = 0; count < 3; count += 1) await keyboard.down("Tab");
+  await keyboard.up("Tab");
+  // 「サイドバー」の次は「情報」、その次は会話。
+  await expect(screen.getByRole("button", "サイドバー")).not.toBeFocused();
+  await expect(screen.getByRole("button", "情報")).not.toBeFocused();
+});
+
 test("Electron の窓は、960×640 より小さくできない", async ({ electron, platform }) => {
   if (platform === "web" || electron === undefined) return test.skip(true, "窓の大きさを決めるのは Electron だけ");
   const [width = 0, height = 0] = await electron.evaluate(
