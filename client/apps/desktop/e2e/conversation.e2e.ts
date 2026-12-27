@@ -117,7 +117,8 @@ for (const layout of ["カードが会話の最後にある", "カードの下�
     server,
   }) => {
     if (layout === "窓が狭い") await resize(560, 800);
-    server.sendRoute = { kind: "live", from: "sender@example.invalid" };
+    // 長い送信元は折り返せずにカードを広げ、狭い窓でもボタンが離れてしまうので、短くする。
+    server.sendRoute = { kind: "live", from: "s@a.test" };
     server.mailResult = { kind: "unknown", reason: "no_response" };
     server.addCard("card-e2e", "納期を2週間延ばしたいです。");
     await screen.getByRole("option", "山本").tap();
@@ -127,10 +128,12 @@ for (const layout of ["カードが会話の最後にある", "カードの下�
       server.addMessage("m-tanaka", "human", "続きの発言");
       await expect(screen.getByText("続きの発言")).toBeVisible();
     }
+    const recipient = screen.getByText(/^宛先：/);
+    /** カードの宛先の行から測った左右の端。窓が狭いと会話が横にも動くので、画面の端からは測らない。 */
     const range = async (target: typeof send) => {
-      const box = await target.boundingBox();
-      if (box === null) throw new Error("ボタンが見えない");
-      return { left: box.x, right: box.x + box.width };
+      const [box, base] = [await target.boundingBox(), await recipient.boundingBox()];
+      if (box === null || base === null) throw new Error("ボタンか宛先が見えない");
+      return { left: box.x - base.x, right: box.x - base.x + box.width };
     };
     /** 消えるボタンの右端が、入れ替わりに出た「送る」の左端より左にある。 */
     const expectApart = async (gone: { right: number }) => {
@@ -150,7 +153,7 @@ for (const layout of ["カードが会話の最後にある", "カードの下�
     const latest = screen.getByRole("button", "最新の版を見る");
     const shown = await range(latest);
     await latest.tap();
-    // 帯の中のこのボタンは、窓が狭いと「送る」の下まで届く（#1739）。
+    // 帯の中のこのボタンは、窓が狭いと「送る」の左右の範囲に入る（#1739）。
     if (layout !== "窓が狭い") await expectApart(shown);
 
     await send.tap();
