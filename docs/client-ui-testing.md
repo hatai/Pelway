@@ -14,6 +14,7 @@
 
 - `client/test/happy-dom.ts` は `@happy-dom/global-registrator` で DOM を `globalThis` に入れる。部品の試験はこの DOM の上で動かす。
 - `client/test/octane-plugin.ts` は Octane のコンパイラを `environment: "client"` で通す bun のプラグイン。`packages/ui` と `apps/desktop/src/renderer` の `.ts`・`.tsx` を画面用に変換する。Octane が用意するサーバー向けの読み込みを部品の試験に使わない。
+- この DOM は `fetch`・`Response`・`AbortSignal` も happy-dom のものに替える。これらを Bun の `Bun.serve` や `Bun.fetch` と混ぜると、応答の解析や signal の型の検査で失敗し、その失敗が確かめたい接続の失敗に見える。通信の失敗は、`fetch` を差し替えて作る（例は `client/packages/user-errors/src/index.test.ts`）。実際の接続での確認は、`bun test` の外で `bun <スクリプト>` として動かす。
 - 部品は `@octanejs/testing-library` の `render` で出し、`screen` の role・label・表示文字で確かめる。`afterEach(cleanup)` で DOM を片付ける。例は `client/packages/ui/src/components.test.tsx`。
 - 確かめるのは、props と callback の境界で見える振る舞い（表示、状態、操作の結果）にする。Octane のコンパイル後の内部表現や DOM の実装詳細を固定しない。
 - `packages/ui` の部品にはストーリーを必ず付ける。決まりと書き方は `client/README.md` の「部品のカタログ（Storybook）」、検査は `client/test/ui-stories.test.ts`。
