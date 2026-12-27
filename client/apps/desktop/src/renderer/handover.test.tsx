@@ -103,6 +103,19 @@ test("確かめる窓で「やめる」を選ぶと、担当は変わらない",
   expect(changes()).toEqual([]);
 });
 
+test("確かめる間に担当が別の人へ変わったら窓を閉じ、表示ユーザーを切り替えても開き直さない", async () => {
+  await openAfterSend();
+  fireEvent.click(within(region()).getByRole("button", { name: TO_SATO }));
+  expect(screen.getByRole("dialog")).toBeTruthy();
+  server.assigneeChanges.set(CARD, [{ from: "m-tanaka", to: "m-yamamoto", changed_at: 1 }]);
+  await poll();
+  expect(screen.queryByRole("dialog")).toBeNull();
+  await viewAs("山本");
+  expect(within(region()).getByRole("button", { name: TO_SATO })).toBeTruthy();
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(changes()).toEqual([]);
+});
+
 test("担当変更が断られたら、操作した人にだけ知らせる", async () => {
   await openAfterSend();
   server.assigneeChanges.set(CARD, [{ from: "m-tanaka", to: "m-yamamoto", changed_at: 1 }]);
@@ -142,7 +155,7 @@ test("英語でも出て、応答が読めないときも本文をログに出�
       return request.path.endsWith("/handover") ? new Response(`{"broken":"${BODY}`) : reply;
     };
     await poll();
-    const written = JSON.stringify(logs.map((log) => log.mock.calls));
+    const written = logs.flatMap((log) => log.mock.calls.map((call) => Bun.inspect(call))).join("\n");
     for (const secret of [BODY, "納期", "2週間延ばす"]) expect(written).not.toContain(secret);
   } finally {
     for (const log of logs) log.mockRestore();

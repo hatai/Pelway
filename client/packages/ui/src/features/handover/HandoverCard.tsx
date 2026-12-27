@@ -68,6 +68,12 @@ export function HandoverCard({ locale, item, onChangeAssignee }: HandoverCardPro
     return () => clearTimeout(timer);
   }, [targetId]);
 
+  // 確かめる間に選べなくなった相手を残すと、また選べるようになったときに、だれも押していない窓が開く。
+  const isTargetGone = targetId !== null && target === undefined;
+  useEffect(() => {
+    if (isTargetGone) setTargetId(null);
+  }, [isTargetGone]);
+
   const confirm = () => {
     if (target === undefined) return;
     isConfirmed.current = true;
