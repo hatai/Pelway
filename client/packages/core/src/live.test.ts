@@ -303,7 +303,16 @@ describe("切断と復帰", () => {
       fetch: (_url, init) =>
         new Promise((_resolve, reject) => init?.signal?.addEventListener("abort", () => reject(init.signal?.reason))),
     });
-    expect(await failure(session.refresh())).toEqual(["network", null]);
+    expect(await failure(session.refresh())).toEqual(["timeout", null]);
+    expect(session.getSnapshot().connection).toBe("offline");
+  });
+
+  test("投稿の応答が期限までに来なければ、時間切れとして切断にする", async () => {
+    const { server, session, draft } = setup({ requestTimeoutMs: 20 });
+    await session.refresh();
+    // 偽のサーバーは signal を見ないので、期限が切れた後に fetch の失敗を返す。
+    server.responder = () => Bun.sleep(60).then(() => Promise.reject(new Error("aborted")));
+    expect(await failure(session.post(draft("届かない投稿")))).toEqual(["timeout", null]);
     expect(session.getSnapshot().connection).toBe("offline");
   });
 });

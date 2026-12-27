@@ -60,8 +60,8 @@ export interface PendingPost {
   readonly author: ChannelMember;
 }
 
-/** `network` は接続できない・応答が来ない、`status` は成功でない応答、`response` は契約の形でない応答。 */
-export type LiveErrorKind = "network" | "status" | "response";
+/** `network` は接続できない、`timeout` は期限までに応答が終わらない、`status` は成功でない応答、`response` は契約の形でない応答。 */
+export type LiveErrorKind = "network" | "timeout" | "status" | "response";
 
 export class LiveError extends Error {
   constructor(
@@ -372,7 +372,7 @@ export class LiveSession {
       const response = await fetch(`${serverUrl}${path}`, { ...init, cache: "no-store", signal });
       return { ok: response.ok, status: response.status, text: await response.text() };
     } catch {
-      throw new LiveError("network");
+      throw new LiveError(signal.aborted ? "timeout" : "network");
     }
   }
 

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { LiveError } from "@pelway/core";
+import { LiveError, LiveSession, type LiveSessionOptions } from "@pelway/core";
 import { locales, message } from "@pelway/i18n";
 import { toUserError, USER_ERROR_KEYS, userErrorMessage } from "./index";
 
@@ -17,6 +17,7 @@ describe("エラーを種類に分ける", () => {
       "PW-NETWORK-ERR_CONNECTION_REFUSED",
     ],
     ["通信層の失敗", new LiveError("network"), "network", "PW-NETWORK"],
+    ["通信層の時間切れ", new LiveError("timeout"), "timeout", "PW-TIMEOUT"],
     ["AbortSignal.timeout", new DOMException("timed out", "TimeoutError"), "timeout", "PW-TIMEOUT"],
     ["接続の時間切れ", withCode("ETIMEDOUT"), "timeout", "PW-TIMEOUT-ETIMEDOUT"],
     ["Electron の net の時間切れ", new Error("net::ERR_TIMED_OUT"), "timeout", "PW-TIMEOUT-ERR_TIMED_OUT"],
@@ -58,6 +59,33 @@ describe("エラーを種類に分ける", () => {
     const error = new Error("loop");
     error.cause = error;
     expect(toUserError(error).kind).toBe("unknown");
+  });
+});
+
+describe("通信層が投げた失敗を分ける", () => {
+  const failureOf = (fetch: LiveSessionOptions["fetch"]) => {
+    const options = { serverUrl: "http://127.0.0.1", workspaceId: "w", actorId: "m", requestTimeoutMs: 5 };
+    return new LiveSession({ ...options, fetch }).refresh().then(
+      () => null,
+      (error: unknown) => toUserError(error).kind,
+    );
+  };
+  const untilAborted = (init?: RequestInit) =>
+    new Promise<never>((_resolve, reject) =>
+      init?.signal?.addEventListener("abort", () => reject(new Error("aborted"))),
+    );
+
+  test("応答が始まらないときは timeout", async () => {
+    expect(await failureOf((_url, init) => untilAborted(init))).toBe("timeout");
+  });
+
+  test("本文が途中で止まったときは timeout", async () => {
+    const stalled = (init?: RequestInit) => Object.assign(new Response(""), { text: () => untilAborted(init) });
+    expect(await failureOf((_url, init) => Promise.resolve(stalled(init)))).toBe("timeout");
+  });
+
+  test("接続を拒否されたときは network", async () => {
+    expect(await failureOf(() => Promise.reject(new TypeError("Failed to fetch")))).toBe("network");
   });
 });
 
