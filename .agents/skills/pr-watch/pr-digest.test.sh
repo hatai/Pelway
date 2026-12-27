@@ -775,6 +775,30 @@ run_digest "$fix"
 expect_rc own_side_bot_reply 0
 expect_has own_side_bot_reply "0 が返信待ち"
 
+# ---- 40. own_side_bot_inline: インラインのスレッドでも pelway-dev[bot] を実装側の書き手として扱う ----
+
+bot_inline() { # bot_inline <id> <返信先の id か null> <login> <時刻の時> <本文>
+  jq -n --argjson id "$1" --argjson root "$2" --arg login "$3" --arg at "2026-01-02T$4:00:00Z" --arg body "$5" '
+    {id: $id, in_reply_to_id: $root, user: {login: $login, type: "Bot"}, author_association: "NONE",
+     path: "src/lib.rs", line: 42, created_at: $at, updated_at: $at, body: $body}'
+}
+fix="$(new_fixture own_side_bot_inline)"
+echo hatai >"$fix/viewer"
+{ check_run "mise run verify" completed success 10; } | jq -s '{check_runs: .}' >"$fix/check-runs.json"
+echo '{"statuses":[]}' >"$fix/status.json"
+{ bot_inline 841 null "pelway-review[bot]" 00 "ANSWERED-FINDING"
+  bot_inline 842 841 "pelway-dev[bot]" 01 "対応しました"
+  bot_inline 843 null "pelway-dev[bot]" 00 "DEV-THREAD"
+  bot_inline 844 null "pelway-review[bot]" 00 "OPEN-FINDING"
+  # レビュー担当の追記は、実装側の返信に数えない。
+  bot_inline 845 844 "pelway-review[bot]" 01 "補足"; } | jq -s . >"$fix/inline.json"
+run_digest "$fix"
+expect_rc own_side_bot_inline 11
+expect_has own_side_bot_inline "1 が返信待ち"
+expect_has own_side_bot_inline "OPEN-FINDING"
+expect_lacks own_side_bot_inline "ANSWERED-FINDING"
+expect_lacks own_side_bot_inline "DEV-THREAD"
+
 # ---- 結果 -------------------------------------------------------------------
 
 if [ "${#failures[@]}" -gt 0 ]; then
