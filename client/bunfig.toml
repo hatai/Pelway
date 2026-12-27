@@ -49,7 +49,7 @@ excludeFiles = ["**/*.test.ts", "**/*.test.tsx"]
 [lint.overrides.rules]
 "no-restricted-syntax" = [
   "error",
-  { selector = ":matches(ImportDeclaration, ExportNamedDeclaration[source], ExportAllDeclaration, ImportExpression, TSImportType, TSExternalModuleReference, CallExpression[callee.name='require']):not(:has(> Literal[value=/^(\\.\\/(?!.*\\.\\.|(.*\\/)?story(-fixtures)?$|.*\\.stories$)|octane(\\/|$)|@pelway\\/(i18n|tokens|ui)$)/]))", message = "packages/ui が import できるのは octane・@pelway/i18n・@pelway/tokens と、./ か @pelway/ui で読む src の中だけ（ADR 0014）" },
+  { selector = ":matches(ImportDeclaration, ExportNamedDeclaration[source], ExportAllDeclaration, ImportExpression, TSImportType, TSExternalModuleReference, CallExpression[callee.name='require']):not(:has(> Literal[value=/^(\\.\\/(?!.*\\.\\.|(.*\\/)?story(-fixtures)?$|.*\\.stories$)|octane(\\/(?!react(\\/|$))|$)|@pelway\\/(i18n|tokens|ui)$)/]))", message = "packages/ui が import できるのは octane・@pelway/i18n・@pelway/tokens と、./ か @pelway/ui で読む src の中だけ（ADR 0014）" },
   { selector = ":matches(Identifier[name='__OCTANE_ELECTRON__'], Literal[value='__OCTANE_ELECTRON__'], TemplateElement[value.raw='__OCTANE_ELECTRON__'])", message = "packages/ui は preload の橋を読まず、props と callback で受ける（ADR 0014）" },
 ]
 
@@ -80,7 +80,16 @@ excludeFiles = ["**/*.test.ts", "**/*.test.tsx"]
 [lint.overrides.rules]
 "no-restricted-syntax" = [
   "error",
-  { selector = ":matches(ImportDeclaration, ExportNamedDeclaration[source], ExportAllDeclaration, ImportExpression, TSImportType, TSExternalModuleReference, CallExpression[callee.name='require']):not(:has(> Literal[value=/^(\\.\\.?\\/(?!(.*\\/)?(main|preload)(?![\\w-]))|octane(\\/|$)|@octanejs\\/electron$|@pelway\\/(contracts|core|i18n|ui|user-errors)$)/]))", message = "renderer が import できるのは octane・@octanejs/electron・@pelway/contracts・@pelway/core・@pelway/i18n・@pelway/ui・@pelway/user-errors と相対パスで、main と preload は読めない（ADR 0014）" },
+  { selector = ":matches(ImportDeclaration, ExportNamedDeclaration[source], ExportAllDeclaration, ImportExpression, TSImportType, TSExternalModuleReference, CallExpression[callee.name='require']):not(:has(> Literal[value=/^(\\.\\.?\\/(?!(.*\\/)?(main|preload)(?![\\w-]))|octane(\\/(?!react(\\/|$))|$)|@octanejs\\/electron$|@pelway\\/(contracts|core|i18n|ui|user-errors)$)/]))", message = "renderer が import できるのは octane・@octanejs/electron・@pelway/contracts・@pelway/core・@pelway/i18n・@pelway/ui・@pelway/user-errors と相対パスで、main と preload は読めない（ADR 0014）" },
+]
+
+# 配布物に React を入れない（ADR 0014）。React は開発用のカタログ（packages/ui のストーリー）だけが使う。
+[[lint.overrides]]
+files = ["apps/desktop/src/{main,preload}/**"]
+[lint.overrides.rules]
+"no-restricted-syntax" = [
+  "error",
+  { selector = ":matches(ImportDeclaration, ExportNamedDeclaration, ExportAllDeclaration, ImportExpression, TSImportType, TSExternalModuleReference, CallExpression[callee.name='require']) > Literal[value=/^(react|react-dom|octane\\/react)(\\/|$)/]", message = "main と preload は React を import できない（ADR 0014）" },
 ]
 
 # 試験のファイルの依存の向き（ADR 0014）。上の 3 つの規則が許すものに、試験の道具と、試験が読む偽のサーバーや隣の包みだけを足す。

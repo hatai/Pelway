@@ -25,6 +25,7 @@ const forbidden: Record<string, string[]> = {
     'export type App = import("electron").App;',
     'export { fn } from "storybook/test";',
     'export { useState } from "react";',
+    'export { OctaneCompat } from "octane/react";',
     'export { asReact } from "./story";',
     'export { APPROVAL_ITEM } from "./story-fixtures";',
     'export { Primary } from "./Button.stories";',
@@ -45,7 +46,15 @@ const forbidden: Record<string, string[]> = {
     'export const required = require("electron");',
     'export type App = import("electron").App;',
   ],
+  "apps/desktop/src/main/probe.ts": [
+    'export { useState } from "react";',
+    'export const dom = () => import("react-dom/client");',
+    'export { OctaneCompat } from "octane/react";',
+  ],
+  "apps/desktop/src/preload/probe.ts": ['import "react";'],
   "apps/desktop/src/renderer/probe.tsx": [
+    'export { useState } from "react";',
+    'export { OctaneCompat } from "octane/react";',
     'import "../main";',
     'import "../preload";',
     'import type { Bridge } from "../preload/bridge";',
@@ -100,6 +109,10 @@ forbidden["packages/user-errors/src/probe.ts"] = [...userErrorsForbidden, 'impor
 forbidden["packages/user-errors/src/probe.test.ts"] = userErrorsForbidden;
 
 const allowed: Record<string, string[]> = {
+  "apps/desktop/src/main/probe.ts": [
+    'export { app } from "electron";',
+    'export { CHANNELS } from "@pelway/contracts";',
+  ],
   "packages/ui/src/features/probe.stories.tsx": [
     'export { fn } from "storybook/test";',
     'export { useState } from "react";',

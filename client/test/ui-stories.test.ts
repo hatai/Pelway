@@ -3,6 +3,7 @@
 import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
 import { join } from "node:path";
 import { Glob } from "bun";
+import { act as actOctane } from "octane";
 import { act, createElement, type ComponentType, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 
@@ -58,7 +59,7 @@ test("Octane のコードは、Storybook が React のコードと見分けら�
   const unmarked: string[] = [];
   for (const path of paths.filter((path) => path !== "story.tsx")) {
     const source = await Bun.file(join(UI, path)).text();
-    const isOctane = path.endsWith(".tsx") || /^import (?!type ).*from "octane"/m.test(source);
+    const isOctane = path.endsWith(".tsx") || /^import (?!type )[^;]*? from "octane"/m.test(source);
     if (isOctane && !source.startsWith("/** @jsxImportSource octane */")) unmarked.push(path);
   }
   // 印が無いと、試験は通っても、Storybook では React の部品として変換されて動かない。
@@ -78,7 +79,8 @@ test.each(
   const node = draw === undefined ? createElement(meta.component, args) : draw(args, {} as never);
   const container = document.body.appendChild(document.createElement("div"));
   root = createRoot(container);
-  await act(async () => root?.render(node));
+  // React の act は Octane の effect を待たないので、Octane の act で包む。
+  await actOctane(() => act(async () => root?.render(node)));
   expect(consoleError).not.toHaveBeenCalled();
   // 何も描かれなければ、包む所が壊れている。
   expect(document.querySelector("[class^='pw-']")).not.toBeNull();
