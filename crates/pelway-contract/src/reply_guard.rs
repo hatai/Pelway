@@ -470,8 +470,8 @@ fn ends_command(c: char) -> bool {
     matches!(c, ';' | '|' | '&' | '`')
 }
 
-/// `text` の先頭の語の長さと、引用符が閉じないまま終わったか。引用符の外の ASCII
-/// でない文字（`'x=1'、` の読点など）は、続く説明文とみなして語に含めない。
+/// `text` の先頭の語の長さと、引用符が閉じないまま終わったか。引用符の外の全角の
+/// 記号（`'x=1'、` の読点など）は、続く説明文とみなして語に含めない。
 fn shell_word(text: &str) -> (usize, bool) {
     let mut quote = None;
     let mut chars = text.char_indices();
@@ -482,7 +482,7 @@ fn shell_word(text: &str) -> (usize, bool) {
             } else if c == open {
                 quote = None;
             }
-        } else if c.is_whitespace() || ends_command(c) || !c.is_ascii() {
+        } else if c.is_whitespace() || ends_command(c) || !(c.is_ascii() || c.is_alphanumeric()) {
             return (at, false);
         } else if matches!(c, '\'' | '"')
             // 英文の省略（isn't）を引用符の始まりにしない。
@@ -494,28 +494,44 @@ fn shell_word(text: &str) -> (usize, bool) {
     (text.len(), quote.is_some())
 }
 
+/// 宛先らしい形の語か（`/`・`.`・`:`・`$` を含むか、localhost）。版の番号と `e.g.` は除く。
+/// 1 語だけのホスト名（`api`）は、英語の説明文の語と区別できないので宛先としない。
+fn is_destination(word: &str) -> bool {
+    let word = word.trim_end_matches(['.', ',', ':', ')']);
+    let version =
+        word.bytes().all(|b| b.is_ascii_digit() || b == b'.') && word.split('.').count() < 4;
+    word.starts_with(|c: char| c.is_ascii_alphanumeric() || matches!(c, '$' | '"' | '\''))
+        && (word == "localhost" || word.contains(['/', '.', ':', '$']))
+        && !version
+        && !matches!(word, "e.g" | "i.e")
+}
+
 /// `curl` の後ろが、短いフラグでデータかヘッダーを宛先へ渡すコマンドか。
 /// 読み終えた長さも返す。語を 1 回ずつだけ見るので、行の長さに比例した時間で終わる。
 fn has_short_flag_payload(args: &str) -> (bool, usize) {
     let mut rest = args;
     // 直前のフラグが次の語を値に取るか。データとヘッダーならそのフラグ。
     let mut value_of: Option<Option<u8>> = None;
-    let mut after_long_flag = false;
     // 複数行に分けた値は、宛先が後の行にあることもあるので宛先を求めない。
     let (mut payload, mut multiline_payload) = (false, false);
-    let (mut words, mut destination) = (0, false);
-    let prose_follows = loop {
+    // 宛先らしいかを見るのは最初の語だけ。英語の説明文の後ろの語（application/json など）
+    // を宛先としない。
+    let mut destination = None;
+    let mut after_long_flag = false;
+    loop {
         rest = rest.trim_start();
-        match rest.chars().next() {
-            None => break false,
-            Some(c) if c == '#' || ends_command(c) => break false,
-            Some(c) if !c.is_ascii() => break true,
-            Some(_) => {}
+        // かな・漢字や全角の記号で始まる語からは説明文とみなす。
+        if rest
+            .chars()
+            .next()
+            .is_none_or(|c| c == '#' || ends_command(c) || !c.is_ascii())
+        {
+            break;
         }
         let (len, unclosed) = shell_word(rest);
         let word = &rest[..len];
         if word == "curl" {
-            break false;
+            break;
         }
         rest = &rest[len..];
         let after_long_flag = std::mem::replace(&mut after_long_flag, word.starts_with("--"));
@@ -532,17 +548,12 @@ fn has_short_flag_payload(args: &str) -> (bool, usize) {
                 continue;
             }
             (None, ShortFlag::Other) => {
-                let is_word =
-                    !word.starts_with('-') && word.contains(|c: char| c.is_ascii_alphanumeric());
-                // 宛先らしい形を見るのは最初の語だけ。英語の説明文の後ろの語
-                // （application/json など）を宛先としない。
-                if is_word && words == 0 {
-                    destination = word
-                        .trim_end_matches(['.', ',', ':', ')'])
-                        .contains(['/', '.', ':', '$']);
-                }
+                let shaped = is_destination(word);
+                let is_word = word.contains(|c: char| c.is_ascii_alphanumeric());
                 // 長いフラグの後ろの普通の語は、そのフラグの値（`--request POST`）とみなす。
-                words += usize::from(is_word && (destination || !after_long_flag));
+                if !word.starts_with('-') && is_word && (shaped || !after_long_flag) {
+                    destination = destination.or(Some(shaped));
+                }
                 continue;
             }
         };
@@ -550,10 +561,8 @@ fn has_short_flag_payload(args: &str) -> (bool, usize) {
             payload = true;
             multiline_payload |= unclosed;
         }
-    };
-    // 宛先らしい形が無くても、残りの語が 1 つだけでコマンドが終わるなら宛先とみなす
-    // （`curl -d x=1 api`）。説明文は語が続く。
-    let hit = multiline_payload || (payload && (destination || (words == 1 && !prose_follows)));
+    }
+    let hit = multiline_payload || (payload && destination == Some(true));
     (hit, args.len() - rest.len())
 }
 
@@ -566,14 +575,13 @@ fn short_flag_command_at(line: &str) -> Option<usize> {
     while let Some(found) = line[from..].find(WORD) {
         let at = from + found;
         from = at + WORD.len();
-        // "curl" と引用符で囲んだ言及の閉じを、引用符の始まりと読まない。
-        let args = line[from..].trim_start_matches(['"', '\'']);
-        if !line[..at].ends_with(word_char) && !args.starts_with(word_char) {
+        let args = &line[from..];
+        if !line[..at].ends_with(word_char) && args.starts_with(char::is_whitespace) {
             let (hit, read) = has_short_flag_payload(args);
             if hit {
                 return Some(at);
             }
-            from = line.len() - args.len() + read;
+            from += read;
         }
     }
     None
@@ -1071,7 +1079,9 @@ mod tests {
             "curl -H X-API-Key:synthetic internal-api/v1",
             "curl -d @payload.json internal-api/v1",
             "curl -H \"$AUTH\" localhost",
-            "curl -X POST -d 'x=1' api",
+            "curl -X POST -d 'x=1' internal-api/v1",
+            "curl -d name=太郎 internal-api/v1",
+            "curl --silent localhost -d 'x=1' を実行します",
             "curl -H 'a: \"b; c\"' internal-api/v1",
             "curl -s status; curl -d 'x=1' internal-api/v1",
             "\"curl\" で確認します: curl -d 'x=1' internal-api/v1",
@@ -1138,6 +1148,16 @@ mod tests {
             "curl -d 'x=1'、-H 'a: b' などのフラグを使います",
             "curl -d 'x=1' sends a form-encoded POST request.",
             "curl -H 'Accept: application/json' sets the content-type header.",
+            "You can use curl with -H 'Name: value'.",
+            "Use curl, e.g. -H 'Name: value'.",
+            "Use curl (e.g. -d 'x=1').",
+            "Use curl e.g. -d 'x=1'.",
+            "Use curl -d 'x=1' instead.",
+            "You can send form data with the curl option -d 'x=1'.",
+            "Use curl/wget with -H 'Name: value' to add a header.",
+            "As of curl 8.5.0, -H 'Name: value' adds a header.",
+            "curl -d 'x=1' (POST)",
+            "curl -d 'x=1' (e.g. form data)",
             "curl -s を使い、cut -d ',' -f1 a.csv で分けます",
             "curl internal-api/v1 | cut -d '\"' -f4",
         ] {
