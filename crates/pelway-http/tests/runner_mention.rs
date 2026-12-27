@@ -358,17 +358,23 @@ fn bot_messages_alone_never_send_mail() {
     assert_eq!(mock.requests().len(), 1, "承認すると 1 通だけ送る");
 }
 
-/// 依頼 → A/B 案 → 案A の決定 → メール下書き → 承認カード → 直す → 承認 → 疑似送信を
-/// HTTP で通す。失効・重なり・拒否の細かい確認は `http.rs` にある。
-#[test]
-fn draft_becomes_an_approval_card_and_is_sent_after_approval() {
-    run_demo_until_sent();
-}
-
-/// 上の流れを通し、サーバーと、疑似送信したカードと本文を返す。
+/// デモ台本の、依頼 → A/B 案 → 案A の決定 → メール下書き → 承認カード → 直す → 旧版の承認の拒否 →
+/// 再承認 → 疑似送信を通し、サーバーと、疑似送信したカードと本文を返す。利用者と同じく HTTP だけで
+/// 操作し、結果も HTTP で読む。失効・重なり・拒否の細かい確認は `http.rs` にある。
 fn run_demo_until_sent() -> (SocketAddr, CardId, String) {
-    let (addr, ledger, _store, _runner) = start_server();
-    let get = |path: &str| http(addr, "GET", &format!("{path}?actor=m-yamamoto"), &[], b"").1;
+    let (addr, ..) = start_server();
+    let get = |path: &str| {
+        let (status, json) = http(addr, "GET", &format!("{path}?actor=m-yamamoto"), &[], b"");
+        assert_eq!(status, 200, "{path}: {json}");
+        json
+    };
+    let hal_said = |parts: &[&str]| {
+        let messages = get(&channel_messages_path(&ChannelId::from(DEMO_CHANNEL_ID)));
+        messages.as_array().expect("messages").iter().any(|m| {
+            let body = m["body"].as_str().expect("body");
+            m["author_id"] == DEMO_HAL_MEMBER_ID && parts.iter().all(|part| body.contains(part))
+        })
+    };
     post_mention(addr);
     let pending = decisions_path(&WorkspaceId::from(DEMO_WORKSPACE_ID));
     let mut decision = Value::Null;
@@ -376,6 +382,8 @@ fn run_demo_until_sent() -> (SocketAddr, CardId, String) {
         decision = get(&pending)[0].clone();
         decision.is_object()
     }));
+    let options = ["案A: 納期を2週間延ばす案", "案B: 範囲を絞って納期を守る案"];
+    assert!(wait_until(|| hal_said(&options)), "A/B 案が会話に出る");
     let id = DecisionId::from(decision["decision_id"].as_str().expect("decision_id"));
     decide_a(addr, &id, decision["version"].as_u64().expect("version"));
 
@@ -390,7 +398,15 @@ fn run_demo_until_sent() -> (SocketAddr, CardId, String) {
     );
     assert_eq!(inbox.as_array().map(Vec::len), Some(1));
     let card_id = CardId::from(inbox[0]["card_id"].as_str().expect("card_id"));
-    let sends = || ledger.lock().expect("ledger").send_log().len();
+    assert!(
+        wait_until(|| hal_said(&["メール下書き", "案件B 納期のご相談"])),
+        "下書きが会話に出る"
+    );
+    let sends = || {
+        get(&handover_path(&card_id))["sent"]
+            .as_array()
+            .map(Vec::len)
+    };
 
     // 宛先と本文が下書きの中身で固定されている。
     let card = get(&card_path(&card_id));
@@ -404,7 +420,7 @@ fn run_demo_until_sent() -> (SocketAddr, CardId, String) {
     assert_eq!(payload["subject"], "案件B 納期のご相談");
     let body = payload["body"].as_str().expect("body");
     assert!(body.contains("納期を2週間延ばす案"), "{body}");
-    assert_eq!(sends(), 0, "承認するまで送らない");
+    assert_eq!(sends(), Some(0), "承認するまで送らない");
 
     let new_body = format!("{body}。");
     let request = json!({"card_id": card_id.as_str(), "card_version": 1, "body": new_body});
@@ -420,21 +436,25 @@ fn run_demo_until_sent() -> (SocketAddr, CardId, String) {
         });
         post_as(addr, &approve_path(&card_id), "m-yamamoto", &request)
     };
-    assert_eq!(approve(&card, "approve-old-version-0001").0, 409);
-    assert_eq!(sends(), 0);
+    let (status, refused) = approve(&card, "approve-old-version-0001");
+    assert_eq!(
+        (status, &refused["code"]),
+        (409, &json!("version_conflict"))
+    );
+    assert_eq!(sends(), Some(0));
     let (status, outcome) = approve(&revised, "approve-new-version-0001");
     assert_eq!(status, 200, "{outcome}");
     assert_eq!(outcome["state"], "sent_awaiting_reply");
     assert_eq!(outcome["recipient"], "B社 ご担当者");
     assert_eq!(outcome["body"], new_body);
-    assert_eq!(sends(), 1);
+    assert_eq!(sends(), Some(1));
     (addr, card_id, new_body)
 }
 
-/// 疑似送信の後に担当を田中から佐藤へ変える（#335）。引き継ぎ欄は実際の決定と送信から
-/// 組み立てられ、担当を変えても待ち先と承認者は変わらない。
+/// デモ台本の全体（#391）。疑似送信まで通した後、担当を田中から佐藤へ変える（#335）。
+/// 引き継ぎ欄は実際の決定と送信から組み立てられ、担当を変えても待ち先と承認者は変わらない。
 #[test]
-fn assignee_changes_while_still_waiting_for_the_customer() {
+fn demo_script_runs_over_http_from_request_to_handover() {
     let (addr, card_id, sent_body) = run_demo_until_sent();
     let handover = || {
         let path = format!("{}?actor=m-sato", handover_path(&card_id));
