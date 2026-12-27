@@ -296,6 +296,10 @@ pub enum Code {
     ReplyGuardBlocked,
     /// 安全モードで動いているため断った（#790。503）。
     SafeMode,
+    /// 添付 (#460): 受け付けない種類（415）。
+    UnsupportedMediaType,
+    /// 添付 (#460): 容量が足りない（507）。
+    QuotaExceeded,
     /// 添付 (#460): 同時に扱える数を超えた（503）。
     Busy,
     /// 応答は拒否だが対応する結果コードが不明（通常は出ない）。

@@ -38,7 +38,8 @@
 //!   クエリで必須、投稿は合成ヘッダー・`purpose_id` は P01 固定・
 //!   `client_msg_id` 必須（再送は冪等、違う内容は 409）。
 //! - #460 で加えた **添付** （[`attachments`]。[`serve_with_attachments`] で保存層を付けたとき
-//!   だけ）: `GET /v1/channels/{c}/attachments/{a}?actor={member_id}` で中身を返す。添付の参照と中身は、
+//!   だけ）: 発言の投稿は `multipart/form-data` でも受け取り、
+//!   `GET /v1/channels/{c}/attachments/{a}?actor={member_id}` で中身を返す。添付の参照と中身は、
 //!   その発言をいま読める人にだけ出す。
 //! - サーバーの状態 `GET /v1/server/status`（契約の `SERVER_STATUS_PATH`）。データベースを
 //!   安全に使えないときの安全モード（[`serve_safe_mode`]）では、この経路だけが応じる。
@@ -64,7 +65,7 @@
 //!   本物の送信では、開始を保存したらロックを離し、提供元の応答を待つ間はほかの要求を通す。
 //!   ロックが poison した場合は 500 を返して状態を変えない
 //!   （[`pelway_contract::store::DataStore`] も同じ扱い）。
-//! - 要求本文の上限は [`MAX_BODY_BYTES`]（64 KiB）。`Content-Length` が上限を超えたら
+//! - 要求本文の上限は [`MAX_BODY_BYTES`]（64 KiB。添付を付けた投稿だけは別の上限と期限）。`Content-Length` が上限を超えたら
 //!   **本文を読み込む前に** 413 を返す（残余の読み捨ては応答の後）。
 //!   ヘッダーは大きさ [`MAX_HEAD_BYTES`] と行数 [`MAX_HEADER_LINES`] で制限し、超えたら 431。
 //!   大きさはヘッダーの終端（空行）までのバイト数で判定し、同じ読み取りに本文の
@@ -94,6 +95,7 @@
 //!   [`serve_with_store_and_logger_urandom`]）。
 
 use std::borrow::Cow;
+use std::cell::RefCell;
 use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::path::Path;
@@ -116,8 +118,9 @@ use pelway_contract::reply_guard::ReplyGuardSettings;
 use pelway_contract::reply_guard_pipeline::{REPLY_GUARD_AI_REJECTION, ReplyGuardAuditKey};
 use pelway_contract::server_status::{SERVER_STATUS_PATH, SafeModeReason, ServerStatus};
 use pelway_contract::store::{
-    CreateBasisRecordRequest, CreateUsePolicyRequest, DataStore, NewBasisRecord, NewMessage,
-    NewUsePolicy, PurposeId, ReplyGuardSettingsError, StoreError, WithdrawBasisRecordRequest,
+    CreateBasisRecordRequest, CreateUsePolicyRequest, DataStore, NewAttachment, NewBasisRecord,
+    NewMessage, NewUsePolicy, PurposeId, ReplyGuardSettingsError, StoreError,
+    WithdrawBasisRecordRequest,
 };
 use pelway_mail::SendOutcome;
 use serde::Serialize;
@@ -131,6 +134,7 @@ pub mod attachments;
 pub mod log;
 pub mod mail;
 pub mod trace;
+mod uploads;
 
 // GDPR-07「本文を残さないログ」の検証（QA 用）。もともと tests/no_body_logs.rs の
 // 結合テストだったが、r3 で `Logger::with_sink` をクレート外に公開しない形にした
@@ -375,6 +379,10 @@ pub enum HttpError {
     Internal,
     /// 安全モードで動いていて、状態を問う経路のほかは応じない（ADR 0024）。
     SafeMode,
+    /// 受け付けない種類の添付。
+    UnsupportedMediaType,
+    /// 添付を置く容量が足りない。
+    QuotaExceeded,
     /// 同時に扱える添付の数を超えた。時間をおけば受け付ける。
     Busy,
 }
@@ -397,6 +405,8 @@ impl HttpError {
             Self::ReplyGuardBlocked { .. } => 422,
             Self::Internal => 500,
             Self::SafeMode => 503,
+            Self::UnsupportedMediaType => 415,
+            Self::QuotaExceeded => 507,
             Self::Busy => 503,
         }
     }
@@ -673,7 +683,7 @@ pub fn serve_with_mailer(
     )
 }
 
-/// [`serve_with_store_and_logger_urandom`] に、添付のダウンロード（#460）を加えたもの。
+/// [`serve_with_store_and_logger_urandom`] に、添付の受け取りとダウンロード（#460）を加えたもの。
 /// `store` には、`attachments` の保存層をここで付ける。
 ///
 /// # Errors
@@ -920,6 +930,8 @@ struct Request {
     path: String,
     headers: Vec<(String, String)>,
     body: Vec<u8>,
+    /// 添付を付けた投稿の、まだ読んでいない本文。このとき `body` は空。
+    upload: Option<RefCell<uploads::Upload>>,
 }
 
 /// 接続開始時刻 `now` から全体期限（`Instant`）を作る。`budget` が `Instant` で
@@ -954,10 +966,21 @@ fn handle_conn(
     // ヘッダー読み取り・本文読み取り・413 後の読み捨てを合わせた全体。
     // 1 回の読み取りのタイムアウトは read_once / drain が読み取りのたびに設定する。
     let deadline = deadline_at(std::time::Instant::now(), connection_deadline);
-    let (response, route) = match read_request(stream, deadline) {
-        Ok(req) => route(&req, ledger, store, logger, integrations, admission),
-        Err(resp) => (resp, log::Route::Unknown),
+    let accept_uploads = integrations.attachments.is_some();
+    let (mut response, route, upload) = match read_request(stream, deadline, accept_uploads) {
+        Ok(req) => {
+            let (response, route) = route(&req, ledger, store, logger, integrations, admission);
+            (response, route, req.upload)
+        }
+        Err(resp) => (resp, log::Route::Unknown, None),
     };
+    let mut drain_deadline = deadline;
+    if let Some(upload) = upload {
+        // 途中で断っても、送り手が応答を読めるように、残りを読み捨てる。添付の受け取りは
+        // `deadline` より長くかかることがあるので、期限を取り直す。
+        drain_deadline = deadline_at(std::time::Instant::now(), connection_deadline);
+        response.drain_after_write = Some(upload.into_inner().remaining);
+    }
     let elapsed_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
     // 拒否（4xx）と内部エラー（5xx）の出来事。結果コードは応答と一緒に作ったもの。
     if response.status >= 500 {
@@ -979,7 +1002,7 @@ fn handle_conn(
     write_response(stream, &response);
     // 413 のときは応答を先に書き、残りはこの後で読み捨てる。
     if let Some(remaining) = response.drain_after_write {
-        drain(stream, remaining, deadline);
+        drain(stream, remaining, drain_deadline);
     }
 }
 
@@ -1064,7 +1087,12 @@ fn is_tchar(b: u8) -> bool {
 
 /// 要求を読む。ヘッダ上限・Content-Length の検査・本文上限・全体期限をここで行う。
 /// `Err` のときはそのまま書くべき応答（413 は応答後に読み捨てる分を含む）。
-fn read_request(stream: &mut TcpStream, deadline: std::time::Instant) -> Result<Request, Response> {
+/// `accept_uploads` なら、添付を付けた投稿の本文は読まずに [`Request::upload`] で渡す。
+fn read_request(
+    stream: &mut TcpStream,
+    deadline: std::time::Instant,
+    accept_uploads: bool,
+) -> Result<Request, Response> {
     let mut buf = Vec::new();
     let mut chunk = [0u8; 4096];
     let head_end = loop {
@@ -1118,6 +1146,7 @@ fn read_request(stream: &mut TcpStream, deadline: std::time::Instant) -> Result<
     }
 
     let mut content_length: Option<usize> = None;
+    let mut content_type = None;
     for (name, value) in &headers {
         match name.as_str() {
             "content-length" => {
@@ -1130,6 +1159,7 @@ fn read_request(stream: &mut TcpStream, deadline: std::time::Instant) -> Result<
                     return Err(bad_request()); // 重複は断る
                 }
             }
+            "content-type" => content_type = content_type.or(Some(value.as_str())),
             "transfer-encoding" => return Err(bad_request()), // chunked は非対応
             _ => {}
         }
@@ -1138,7 +1168,20 @@ fn read_request(stream: &mut TcpStream, deadline: std::time::Instant) -> Result<
     // preflight（OPTIONS）は通常 Content-Length を付けない。
     let content_length = content_length.unwrap_or(0);
 
-    if content_length > MAX_BODY_BYTES {
+    let is_upload = accept_uploads
+        && method == "POST"
+        && uploads::is_form(content_type)
+        && match_path(
+            pelway_contract::message::CHANNEL_MESSAGES_PATH,
+            &path.split('/').collect::<Vec<_>>(),
+        )
+        .is_some();
+    let max_body = if is_upload {
+        uploads::MAX_UPLOAD_BYTES
+    } else {
+        MAX_BODY_BYTES
+    };
+    if content_length > max_body {
         // 本文を読み込む前に 413 を返す（QA 18:21 の2点目）。
         // 応答後に読み捨てる残り。大きすぎる（>1 MiB）場合は読み捨てない。
         let already = buf.len().saturating_sub(head_end + 4);
@@ -1150,7 +1193,14 @@ fn read_request(stream: &mut TcpStream, deadline: std::time::Instant) -> Result<
     }
 
     let mut body = buf[head_end + 4..].to_vec();
-    while body.len() < content_length {
+    let mut upload = None;
+    if is_upload {
+        let stream = stream.try_clone().map_err(|_| internal_error())?;
+        let deadline = deadline_at(std::time::Instant::now(), attachments::TRANSFER_DEADLINE);
+        let body = std::mem::take(&mut body);
+        upload = Some(uploads::Upload::new(stream, body, content_length, deadline));
+    }
+    while upload.is_none() && body.len() < content_length {
         // 本文の読み取りにも同じ全体期限をかける（リード決定 2026-11-09 20:36）。
         let n = read_once(stream, &mut chunk, deadline)?;
         if n == 0 {
@@ -1165,6 +1215,7 @@ fn read_request(stream: &mut TcpStream, deadline: std::time::Instant) -> Result<
         path: path.to_owned(),
         headers,
         body,
+        upload: upload.map(RefCell::new),
     })
 }
 
@@ -1507,9 +1558,7 @@ fn route_inner(
             card: None,
         });
         let resp = match req.method.as_str() {
-            "POST" => {
-                handle_post_message(req, channel, store, logger, integrations.runner.as_deref())
-            }
+            "POST" => handle_post_message(req, channel, store, logger, integrations),
             "GET" => {
                 let attachments = integrations.attachments.as_ref();
                 handle_list_channel_messages(req, channel, store, logger, attachments)
@@ -2484,19 +2533,41 @@ fn handle_set_reply_guard_settings(
 /// メッセージ投稿（#327。04 §3 の `POST /v1/channels/{id}/messages`）。投稿者は
 /// 合成ヘッダー、`purpose_id` は P01（指定参加者への保存・配送）に固定。
 /// 無いチャンネルは 404。同じ `client_msg_id` の再送は冪等、違う内容は 409。
+/// 添付を付けた投稿は、チャンネルのメンバーの人だけができる（[`uploads::check_uploader`]）。
 fn handle_post_message(
     req: &Request,
     path_channel: &str,
     store: &SharedDataStore,
     logger: &log::Logger,
-    runner: Option<&pelway_runner::Runner>,
+    integrations: &Integrations,
 ) -> Response {
     let Some((member_id, member_kind)) = member_headers(req) else {
         return bad_request();
     };
+    let channel_id = ChannelId::from(path_channel);
+    let check_uploader = |store: &DataStore| {
+        uploads::check_uploader(store.channel(&channel_id), member_id, member_kind)
+    };
 
-    let Ok(post_req) = serde_json::from_slice::<PostMessageRequest>(&req.body) else {
-        return bad_request();
+    let (post_req, files) = match (&req.upload, &integrations.attachments) {
+        (Some(upload), Some(attachments)) => {
+            // 本文を読む前に確かめる。
+            let checked = match store.lock() {
+                Ok(store) => check_uploader(&store),
+                Err(_) => return internal_error(),
+            };
+            let received = checked.and_then(|workspace_id| {
+                attachments.receive(&workspace_id, uploads::content_type(req), upload)
+            });
+            match received {
+                Ok(received) => received,
+                Err(response) => return response,
+            }
+        }
+        _ => match serde_json::from_slice::<PostMessageRequest>(&req.body) {
+            Ok(post_req) => (post_req, vec![]),
+            Err(_) => return bad_request(),
+        },
     };
     let channel_pid = logger.id(path_channel);
     let author_pid = logger.id(member_id);
@@ -2504,8 +2575,14 @@ fn handle_post_message(
         let Ok(mut store) = store.lock() else {
             return internal_error();
         };
+        // 受け取っている間に、メンバーから外れたかもしれない。
+        if req.upload.is_some()
+            && let Err(response) = check_uploader(&store)
+        {
+            return response;
+        }
         let Some((workspace_id, channel_id)) = store
-            .channel(&ChannelId::from(path_channel))
+            .channel(&channel_id)
             .map(|c| (c.workspace_id.clone(), c.channel_id.clone()))
         else {
             return Response::error(404, &HttpError::NotFound, log::Code::NotFound);
@@ -2519,7 +2596,14 @@ fn handle_post_message(
             body: post_req.body,
             thread_root: post_req.thread_root,
             client_msg_id: Some(post_req.client_msg_id),
-            attachments: vec![],
+            attachments: files
+                .iter()
+                .map(|(name, staged)| NewAttachment {
+                    name: name.clone(),
+                    staged: staged.id().clone(),
+                    origin_ref: None,
+                })
+                .collect(),
         };
         match store.post_message(input, now_ms()) {
             Ok(message) => {
@@ -2550,17 +2634,15 @@ fn handle_post_message(
             ),
             // Unavailable は保存先で確定できなかった投稿。同じ client_msg_id で送り直せる。
             // NotFound は、チャンネルがあるのに workspace が未登録という内部の不整合。
-            // InvalidReference は post_message では起こらない（網羅のための安全側）。
-            Err(
-                StoreError::Unavailable
-                | StoreError::NotFound
-                | StoreError::InvalidReference { .. },
-            ) => (internal_error(), None),
+            Err(StoreError::Unavailable | StoreError::NotFound) => (internal_error(), None),
+            // 使えない一時添付か転送元を指した投稿。一時添付の ID はサーバーがこの要求の中で
+            // 付けるので、いまの入口からは起こらない。
+            Err(StoreError::InvalidReference { .. }) => (bad_request(), None),
         }
     };
     // runner-lite（#329）: 保存が済んでロックを離してからメンションを通知する。
     // runner の LLM 呼び出しがこのロックを長く持つことはない。
-    if let (Some(runner), Some(message)) = (runner, posted) {
+    if let (Some(runner), Some(message)) = (&integrations.runner, posted) {
         let _ = runner.on_message_posted(&message);
     }
     response
@@ -2637,10 +2719,12 @@ fn reason_phrase(status: u16) -> &'static str {
         408 => "Request Timeout",
         409 => "Conflict",
         413 => "Payload Too Large",
+        415 => "Unsupported Media Type",
         422 => "Unprocessable Entity",
         431 => "Request Header Fields Too Large",
         500 => "Internal Server Error",
         503 => "Service Unavailable",
+        507 => "Insufficient Storage",
         _ => "Unknown",
     }
 }
