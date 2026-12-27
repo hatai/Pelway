@@ -126,7 +126,7 @@ pub(crate) struct Upload {
     stream: TcpStream,
     /// ヘッダーと一緒に届いた、本文の先頭。
     received: io::Cursor<Vec<u8>>,
-    pub(crate) remaining: usize,
+    remaining: usize,
     deadline: Instant,
     timed_out: bool,
 }
@@ -145,6 +145,12 @@ impl Upload {
             deadline,
             timed_out: false,
         }
+    }
+
+    /// 送り手からまだ届いていない本文の大きさ。
+    pub(crate) fn unreceived(&self) -> usize {
+        let unread = self.received.get_ref().len() - self.received.position() as usize;
+        self.remaining.saturating_sub(unread)
     }
 }
 
@@ -349,6 +355,19 @@ mod tests {
                 part("", None, ""),
             ];
             assert_eq!(read, expected, "{step} バイトずつ");
+        }
+    }
+
+    #[test]
+    fn unreceived_excludes_what_came_with_the_head() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
+        let stream = TcpStream::connect(listener.local_addr().expect("addr")).expect("connect");
+        for (declared, unreceived) in [(10, 6), (4, 0), (2, 0)] {
+            let stream = stream.try_clone().expect("clone");
+            let mut upload = Upload::new(stream, b"head".to_vec(), declared, Instant::now());
+            assert_eq!(upload.unreceived(), unreceived, "読む前 {declared}");
+            upload.read_exact(&mut [0; 2]).expect("read");
+            assert_eq!(upload.unreceived(), unreceived, "途中 {declared}");
         }
     }
 

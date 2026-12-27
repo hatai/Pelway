@@ -80,7 +80,8 @@
 //!   1 回の読み取りのタイムアウトは「3 秒」と「全体期限までの残り」の短いほうで、
 //!   残りが 0 以下なら読まずに打ち切る（レビュー5 指摘2）。
 //!   ヘッダー読み取り・本文読み取り・413 後の読み捨てを合わせた 1 接続あたりの全体期限
-//!   [`CONNECTION_DEADLINE`]（10 秒）を超えても 408 を返して接続を閉じる
+//!   [`CONNECTION_DEADLINE`]（10 秒。添付を付けた投稿の本文だけは
+//!   `attachments::TRANSFER_DEADLINE`）を超えても 408 を返して接続を閉じる
 //!   （リード決定 2026-11-09 19:15、20:36 に本文の読み取りへ拡大）。止まった接続が
 //!   あっても、接続ごとにスレッドを割り当てるため他の要求は処理される。
 //! - 応答のエラー本文は契約エラー（`ApproveError` / `CommentError`）と同じ形の
@@ -356,7 +357,7 @@ pub enum HttpError {
     MethodNotAllowed,
     /// 同じ `client_msg_id` の再投稿だが内容が違う（04 §2 の 409）。
     Conflict,
-    /// 本文が [`MAX_BODY_BYTES`] を超えた。
+    /// 本文が [`MAX_BODY_BYTES`] を超えた。添付を付けた投稿では、要求全体か 1 件の上限を超えた。
     PayloadTooLarge,
     /// 読み取りが [`READ_TIMEOUT`] 秒を超えた、または接続全体が
     /// [`CONNECTION_DEADLINE`] を超えた（1 回の読み取りのタイムアウトは
@@ -424,7 +425,7 @@ struct Response {
     headers: Vec<(&'static str, String)>,
     /// JSON の Content-Type を付けるか。204 の空応答では付けない。
     json_content_type: bool,
-    /// 応答を書いた後に読み捨てる残りバイト数（413 のとき。本文を読み込む前に応答するため）。
+    /// 応答を書いた後に読み捨てる残りバイト数（413 と、添付を付けた投稿を途中で断ったとき）。
     drain_after_write: Option<usize>,
     /// 拒否の結果コード。成功応答では `None`。
     code: Option<log::Code>,
@@ -979,7 +980,7 @@ fn handle_conn(
         // 途中で断っても、送り手が応答を読めるように、残りを読み捨てる。添付の受け取りは
         // `deadline` より長くかかることがあるので、期限を取り直す。
         drain_deadline = deadline_at(std::time::Instant::now(), connection_deadline);
-        response.drain_after_write = Some(upload.into_inner().remaining);
+        response.drain_after_write = Some(upload.into_inner().unreceived());
     }
     let elapsed_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
     // 拒否（4xx）と内部エラー（5xx）の出来事。結果コードは応答と一緒に作ったもの。
@@ -1000,7 +1001,7 @@ fn handle_conn(
         elapsed_ms,
     });
     write_response(stream, &response);
-    // 413 のときは応答を先に書き、残りはこの後で読み捨てる。
+    // 応答を先に書き、届いていない本文はこの後で読み捨てる。
     if let Some(remaining) = response.drain_after_write {
         drain(stream, remaining, drain_deadline);
     }
