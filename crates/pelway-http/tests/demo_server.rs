@@ -736,6 +736,13 @@ fn unsafe_database_starts_safe_mode_with_reason_word_only() {
 
     // どれも 2 つ目の SQL で元に戻る。
     for (reason, damage, repair) in [
+        // 承認台帳の読み込みだけが失敗する。保存部は読み込みに成功し、接続を持っている。
+        (
+            "load_failed",
+            "INSERT INTO approval_cards (workspace_id, card_id, card) \
+             SELECT id, 'broken', '{}' FROM workspaces",
+            "DELETE FROM approval_cards WHERE card_id = 'broken'",
+        ),
         (
             "load_failed",
             "UPDATE workspaces SET created_at = created_at - interval '1000 years'",
