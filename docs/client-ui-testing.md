@@ -50,6 +50,7 @@ mise run client:e2e -- --headed --step     # 1 手ずつ進める（画面のあ
 - ブラウザの本体は、無ければ最初の実行で取ってくる。Linux で OS のライブラリが足りずに起動しないときは、`mise run client:e2e-browsers firefox webkit` で入れる（sudo を使う）。
 - 試験の書き方と失敗の調べ方は、道具の公式スキル `.agents/skills/e2e/SKILL.md` にある。適用ルールは `docs/agents/external-skills.md` の「e2e の適用ルール」。
 - 試験は `client/apps/desktop/e2e/` に `*.e2e.ts` で置く。要素は role・label・表示文字で探し、結果は `expect` で確かめる。
+- デモの台本の全体は `demo-script.e2e.ts` が通す。台本の段や、押すボタンの文言を変えたら、同じ PR で直す。偽のサーバーに AI Bot は居ないので、ハルの返事とカードは試験が足す。前の段の結果が画面に出てから足さないと、画面の自動の更新が壊れていても合格する。
 - 直した不具合の試験は、直しを一度外して落ちることを確かめる。次の書き方では、壊れていても合格する。
   - `doubleTap` は間を空けずに 2 回押すので、1 回目の後、保存などを待ってから画面が替わる不具合を通らない。`mouse.down` にはクリック回数を渡せず、2 回押しても `event.detail` は 1 になる。間隔とクリック回数が要る確認は、試験の外の一時スクリプトで Playwright を直接使う。
   - 狭い窓の配置を見る試験に、折り返せない長い値（メールアドレスなど）があると、部品が窓より広がり、狭い配置にならない。
@@ -65,6 +66,6 @@ mise run client:e2e -- --headed --step     # 1 手ずつ進める（画面のあ
 ## 6. この文書の試験で確かめられないもの
 
 - `mise run client:dev` での起動と見た目は、試験では確かめられないので、動かして見る。サーバーにつながればチャンネルの会話が出て、つながらなければ「つながっていません」と出る。手順は verify-pelway の `features/client-ui.md`、全言語での見え方の手順は `client/README.md`。
-- 実際の Chromium の描画・OS 連携・ウィンドウの挙動を `bun test` で合格にしない。E2E に無い流れは `mise run client:dev` で確かめる。承認カードを通す流れの E2E は #762 で足す。
+- 実際の Chromium の描画・OS 連携・ウィンドウの挙動を `bun test` で合格にしない。E2E に無い流れは `mise run client:dev` で確かめる。
 - 実機の IME・文字選択・NVDA・VoiceOver・Orca は 3 OS で確かめる。happy-dom の試験はその代わりにならない。
 - 通信層と画面の試験と E2E は、偽の Pelway サーバー（`client/test/fake-pelway-server.ts`）の上で動く。CORS と実サーバーとの食い違いは検出できない（CSP は E2E だけが検出する）ので、通信を変えたときは `mise run client:dev` で実サーバーと Electron の開発版を起動して確かめる。

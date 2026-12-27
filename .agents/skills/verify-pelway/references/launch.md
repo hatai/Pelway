@@ -10,7 +10,7 @@ skill `verify-pelway` の 1 章・2 章で、run を始める前、起動か環�
 - 空のデータから使える状態まで: `demo-serve` は保存先を付けない（保存はメモリだけ）ので、マイグレーションは要らない。テスト用データは起動時のデモ seed（ワークスペース `ws-demo-01`、チャンネル `ch-demo-anken-b`「案件B」、田中 `m-tanaka`・山本 `m-yamamoto`・佐藤 `m-sato`・ハル `m-hal`（bot）、過去の発言 3 件）。
 - 使える合図: 実際に待ち受けたポートを書いた標準出力（証拠の `server.stdout`）が 1 行だけで `demo-serve ready addr=127.0.0.1:<1〜65535> pid=<pid> llm=script` の形（`pid` が起動した子の PID と一致すること）、2 章の環境チェック（PID・バイナリ・待ち受けの照合）を通ったこと、そのあと seed を HTTP で読めること（`GET /v1/workspaces/ws-demo-01/channels?actor=m-tanaka` がチャンネル 1 件でメンバーの ID が `m-hal,m-sato,m-tanaka,m-yamamoto`、`GET /v1/channels/ch-demo-anken-b/messages?actor=m-tanaka&after_seq=0` が 3 件）。ポートが開いただけでは合図にしない。
 
-- クライアント: 失敗（依存機能が未完成）。Electron の開発版は `mise run client:dev` でサーバーと一緒に起動するが、判断待ちカードの画面（#821）と、それを通す E2E（#762 の残り）が未完成で、利用者の道筋は最後まで通せない。会話の部分の確かめ方は `features/client-ui.md`（run の合否には入れない）。
+- クライアント: Electron の開発版は `mise run client:dev` でサーバーと一緒に起動する。確かめ方は `features/client-ui.md`（run の合否には入れない）。
 
 二重起動を拒むことの確かめ方（QA）:
 
