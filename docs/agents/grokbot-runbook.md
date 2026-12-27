@@ -771,6 +771,19 @@ Grok Bot が動かない（レート制限、障害）とき、人間が別の�
 
 開始と終了のチェックは skill `command-team` の手順 5。Grok Bot が戻るときは、Grok Bot が代行の作業ログを読み、GitHub の状態から続ける。
 
+### 利用上限で止まった指揮役の立て直し
+
+指揮役スレッドが GLM（opencode）の利用上限で止まったとき（`t3_thread_read` の `view: activity` の error が「Usage limit reached」）は、リセットを待たずに、Devin CLI で新しい指揮役スレッドを立てる。同じ GLM で立て直しても利用上限は直らないためである。立てるのは、動いている指揮役（Grok Bot、または代行中の指揮役）とする。止まった指揮役が立てる側にあたるときは、hatai が同じ手順で立てる。
+
+- モデル: Devin CLI の `swe-2-high`。`mode` は `smart` までとし、`bypass` は使わない（正本は `docs/superpowers/specs/agent-team.md` の「制約」）。provider インスタンス名・モデル・option の名前は `scripts/agent-team-config effective <login>` の `[agents.devin]` から読む
+- 権限（`runtimeMode`）: 前の指揮役と同じ値（`t3 thread show '<前の指揮役のスレッド ID>' --json` で読む）。起動元より広い権限のスレッドは立てられない（「4. 仕事の始め方」の「MCP の `t3_thread_launch` と `t3_thread_send` の引数」）。前の指揮役が `full-access` で、起動元の権限がそれより狭いときは、権限を下げて立てず、hatai に立ててもらう
+- 立て方: MCP の `t3_thread_launch`。引数の形は「4. 仕事の始め方」と同じで、`title` は `[指揮役] ...` とし、`workspaceStrategy` は `{"type": "worktree", "baseRef": "main"}` とする
+- 最初の送信（`message`）: 1 行目を `$command-team` とし、続けて引き継ぎのメモを書く。引き継ぎのメモには、前の指揮役のスレッド ID、止まった理由（利用上限）、止まった時刻、進行中の Issue・PR と待っているものを書く
+
+新しい指揮役は、上の「引き継ぎの発動条件と順序」のとおりに引き継ぐ。scheduled task は「指揮役の定期巡回（スケジュール起床）」の `bindToCurrentThread` の項のとおりに作り直す。見張りの起こしの宛先は、代行の開始のチェックと同じく hatai が `pelway-agent-watch --register` で新しい指揮役に替える。代行の作業ログ `docs/worklogs/<日付>-conductor-substitute.md` を作り、切り替えた事実（日時、前後のスレッド、切り替え前後のモデル、理由）を巡回記録と割り当ての記録にも残す。
+
+前の指揮役スレッドは消さず、そこには何も送らない。指揮する者は新しい指揮役 1 人だけにする。GLM がリセットされて前の指揮役に戻すときは、hatai の指示があってから、同じ順序で引き継ぐ。
+
 ### 引き継ぎの発動条件と順序
 
 代行の開始・交代（第1指揮役から代行者へ、代行者から次の代行者へ）は、次のどれかで発動する。
