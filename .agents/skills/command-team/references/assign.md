@@ -33,8 +33,13 @@ runbook と仕様の `round`（スレッドの実行回数）は、誤判定や�
 
 リセットを待たずに、Devin CLI に切り替えて続けさせる。Devin CLI の `mode` は `smart` までとする（正本は `docs/superpowers/specs/agent-team.md` の「制約」）。切り替えは次の順で行う。
 
-1. まず `t3_thread_configure` で、止まったスレッドのモデルを Devin CLI に替える。同じ worktree とブランチのまま、そのスレッドに「続きをやり直す」を送る
-2. 1 ができないとき（同じスレッドのモデルを替えられない、替えても続かない）は、同じブランチで Devin CLI の実装スレッドを「4. 仕事の始め方」の「既存の PR ブランチを引き継ぐ」の形で立て直す。最初の指示の `Assigned:` は `Assigned: role=implement agent=devin model=<モデル名> ...` とする。調査スレッド（入口B）のときは「調査を始める」の形で立て直し、割り当ての記録の役割 investigate の行を新しいスレッドで書き直す
+切り替えで使う値は、通常の選定の `[agents.devin].models` ではなく、次で決める（hatai の決定による指定。Issue #472）。provider インスタンスは `acpRegistry_devin`、モデルは `swe-2-high`、`mode` は `smart`。`[agents.devin]` の `models` や `effort` がこれと違っていても、切り替えではこの値を指定する。`mode` の option の名前は `scripts/agent-team-config effective <login>` の `[agents.devin]` から読む。`acpRegistry_devin` が `swe-2-high` を受け付けず設定も起動もできないときは、ほかのモデルに替えず、7 のエスカレーションで hatai に知らせる。
+
+1. まず `t3_thread_configure` で、止まったスレッドのモデルを替える（`modelSelection` は `instanceId: acpRegistry_devin`、`model: swe-2-high`、`options` に `mode: smart`）。同じ worktree とブランチのまま、そのスレッドに「続きをやり直す」を送る
+2. 1 ができないとき（同じスレッドのモデルを替えられない、替えても続かない）は、同じブランチで Devin CLI の実装スレッドを「4. 仕事の始め方」の「既存の PR ブランチを引き継ぐ」の形で立て直す。最初の指示の `Assigned:` は `Assigned: role=implement agent=devin model=swe-2-high ...` とする（`effort` は `[agents.devin]` の `effort.raise` の先頭の値）。調査スレッド（入口B）のときは、最初の指示を「調査を始める」の形（`role=investigate agent=devin model=swe-2-high`）にして同じ引き継ぎの形で立て直し、割り当ての記録の役割 investigate の行を新しいスレッドで書き直す。「既存の PR ブランチを引き継ぐ」は PR の head の照合が要るため、立てる前に止まったスレッドの作業ツリーとブランチを確かめ、次のどれかに進める
+   - PR があり、head が本体リポジトリのそのブランチのとき: そのまま「既存の PR ブランチを引き継ぐ」に進む
+   - PR が無いとき、または PR があっても push 済みでないコミットがあるとき: 指揮役が止まったスレッドの作業ツリーで、push 済みでないコミットを `git push origin HEAD:<ブランチ>` で push する。PR が無ければ `gh pr create --draft --head <ブランチ>` で Draft PR を作り、`headRefName` がブランチと同じことを確かめてから、「既存の PR ブランチを引き継ぐ」に進む（調査は報告の Draft PR を立てたあと、同じ形で引き継ぐ）
+   - コミットされていない変更が作業ツリーに残っているとき: 新しいスレッドは別の作業ツリーで動くため、その変更は引き継げない。1 が使える限り 1 で続け、1 が使えなければ 2 を行わずに 7 のエスカレーションで hatai に知らせる
 3. 切り替えた Issue に `agent:devin` を付け、`agent:working` は外さない。枠は runbook の「3. 同時数と順番待ち」の表の Devin CLI の実装の枠で数え、GLM（opencode）の枠からは外す。Issue を持たない調査スレッドは、巡回記録の割り当て表で担当を devin に替えて数える
 4. Devin CLI の枠に空きが無ければ、空くまで待つ。待っている間は 1〜3 を行わず、その Issue を順番待ちとして巡回記録に残す
 5. 切り替えた事実（日時、スレッド、切り替え前後のモデル、理由）を巡回記録と割り当ての記録に残す

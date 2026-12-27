@@ -775,7 +775,7 @@ Grok Bot が動かない（レート制限、障害）とき、人間が別の�
 
 指揮役スレッドが GLM（opencode）の利用上限で止まったとき（`t3_thread_read` の `view: activity` の error が「Usage limit reached」）は、リセットを待たずに、Devin CLI で新しい指揮役スレッドを立てる。同じ GLM で立て直しても利用上限は直らないためである。立てるのは、動いている指揮役（Grok Bot、または代行中の指揮役）とする。止まった指揮役が立てる側にあたるときは、hatai が同じ手順で立てる。
 
-- モデル: Devin CLI の `swe-2-high`。`mode` は `smart` までとし、`bypass` は使わない（正本は `docs/superpowers/specs/agent-team.md` の「制約」）。provider インスタンス名・モデル・option の名前は `scripts/agent-team-config effective <login>` の `[agents.devin]` から読む
+- モデル: provider インスタンスは `acpRegistry_devin`、モデルは `swe-2-high`（通常の選定の `[agents.devin].models` ではなく、hatai の決定による指定。skill `command-team` の `references/assign.md` の「GLM の実装・調査スレッドが止まったとき」と同じ値）。`mode` は `smart` までとし、`bypass` は使わない（正本は `docs/superpowers/specs/agent-team.md` の「制約」）。`mode` の option の名前は `scripts/agent-team-config effective <login>` の `[agents.devin]` から読む。`swe-2-high` で起動できないときは、ほかのモデルに替えず 7 のエスカレーションにする
 - 権限（`runtimeMode`）: 前の指揮役と同じ値（`t3 thread show '<前の指揮役のスレッド ID>' --json` で読む）。起動元より広い権限のスレッドは立てられない（「4. 仕事の始め方」の「MCP の `t3_thread_launch` と `t3_thread_send` の引数」）。前の指揮役が `full-access` で、起動元の権限がそれより狭いときは、権限を下げて立てず、hatai に立ててもらう
 - 立て方: MCP の `t3_thread_launch`。引数の形は「4. 仕事の始め方」と同じで、`title` は `[指揮役] ...` とし、`workspaceStrategy` は `{"type": "worktree", "baseRef": "main"}` とする
 - 最初の送信（`message`）: 1 行目を `$command-team` とし、続けて引き継ぎのメモを書く。引き継ぎのメモには、前の指揮役のスレッド ID、止まった理由（利用上限）、止まった時刻、進行中の Issue・PR と待っているものを書く
