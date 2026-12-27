@@ -24,7 +24,7 @@ test("部品の CSS を @pelway/ui/components.css として読める", () => {
 
 test("操作できる部品すべてのフォーカス表示をトークンで描き、ほかの規則で消さない", () => {
   const focus =
-    ":is(.pw-button, .pw-input, .pw-list-option, .pw-dialog, .pw-timeline, .pw-rail, .pw-info, .pw-approval-title, .pw-handover-title):focus-visible";
+    ":is(.pw-button, .pw-input, .pw-list-option, .pw-dialog, .pw-timeline, .pw-rail, .pw-info, .pw-thread, .pw-approval-title, .pw-handover-title):focus-visible";
   expect(declarations(css).filter((entry) => entry.includes("{ outline"))).toEqual([
     `${focus} { outline: var(--pw-cue-focus-ring-width) solid var(--pw-focus-ring)`,
     `${focus} { outline-offset: var(--pw-cue-focus-ring-offset)`,
@@ -90,12 +90,13 @@ test("列を並べる幅の区切りは、トークンの breakpoint と同じ",
   const tokens = join(import.meta.dir, "../../../../docs/design-system/tokens/pelway.tokens.json");
   const themes = generateThemesCss(readFileSync(tokens, "utf8"));
   const breakpoint = (name: string) => new RegExp(`--pw-bp-${name}: (\\d+px);`).exec(themes)?.[1];
-  const [sidebar, panel] = [breakpoint("sidebar-inline"), breakpoint("panel-inline")];
+  const [sidebar, panel, narrow] = [breakpoint("sidebar-inline"), breakpoint("panel-inline"), breakpoint("rail")];
   expect(css.match(/@media [^{]*(?= \{)/g)).toEqual([
     `@media (width >= ${sidebar})`,
     `@media (width >= ${panel})`,
     `@media (width < ${sidebar})`,
     `@media (width < ${panel})`,
+    `@media (width < ${narrow})`,
   ]);
 });
 

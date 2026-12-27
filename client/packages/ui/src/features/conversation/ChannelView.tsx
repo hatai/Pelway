@@ -6,10 +6,16 @@ import type { KeyboardEvent } from "octane";
 import { Composer, type ComposerProps } from "./Composer";
 import { InfoPanel } from "./InfoPanel";
 import { ListStatus, type ConnectionStatus } from "./ListStatus";
+import { groupThreads } from "./thread";
+import { ThreadPane, threadButtonId } from "./ThreadPane";
 import { Timeline, type TimelineProps } from "./Timeline";
 
 export interface ChannelViewProps
-  extends Omit<ComposerProps, "channelName">, Omit<TimelineProps, "label" | "connection"> {
+  extends
+    Pick<ComposerProps, "locale" | "members" | "decideKey">,
+    Omit<TimelineProps, "label" | "connection" | "openThreadId" | "onOpenThread"> {
+  /** 投稿がサーバーに保存されたら true。スレッドへの返信には、最初の発言の id を渡す。 */
+  onPost: (body: string, threadRootId?: string) => Promise<boolean>;
   connection: ConnectionStatus;
   /** つながらない理由の文。分からないときは null。 */
   offlineReason?: string | null;
@@ -46,6 +52,15 @@ export function ChannelView(props: ChannelViewProps) {
   const viewerName = viewers.find((viewer) => viewer.id === viewerId)?.name;
   const viewingAs = viewerName === undefined ? null : message(locale, "rail-viewing-as", { name: viewerName });
   const [openSide, setOpenSide] = useState<Side | null>(null);
+  const [threadId, setThreadId] = useState<string | null>(null);
+  /** スレッドごとの、書きかけの返信。閉じても残す。 */
+  const drafts = useRef(new Map<string, string>());
+  const threads = groupThreads(messages);
+  const threadRoot = threads.roots.find(({ id }) => id === threadId);
+  const closeThread = (rootId: string) => {
+    setThreadId(null);
+    document.getElementById(threadButtonId(rootId))?.focus({ preventScroll: true });
+  };
   const baseId = useId();
   const sides = { rail: useRef<HTMLElement | null>(null), info: useRef<HTMLElement | null>(null) };
   const toggles = { rail: useRef<HTMLButtonElement | null>(null), info: useRef<HTMLButtonElement | null>(null) };
@@ -170,6 +185,8 @@ export function ChannelView(props: ChannelViewProps) {
                   messages={messages}
                   viewerId={viewerId}
                   connection={connection}
+                  openThreadId={threadRoot?.id ?? null}
+                  onOpenThread={setThreadId}
                   approvals={approvals}
                   handovers={handovers}
                   onChangeAssignee={onChangeAssignee}
@@ -192,8 +209,31 @@ export function ChannelView(props: ChannelViewProps) {
               </>
             )}
           </div>
+          {threadRoot === undefined || channelName === null ? null : (
+            <ThreadPane
+              key={threadRoot.id}
+              locale={locale}
+              channelName={channelName}
+              members={members}
+              decideKey={decideKey}
+              root={threadRoot}
+              replies={threads.replies.get(threadRoot.id) ?? []}
+              viewerId={viewerId}
+              canPost={canPost}
+              hidden={isToday}
+              initialDraft={drafts.current.get(threadRoot.id) ?? ""}
+              onDraftChange={(draft) => drafts.current.set(threadRoot.id, draft)}
+              onPost={(body) => onPost(body, threadRoot.id)}
+              onClose={() => closeThread(threadRoot.id)}
+            />
+          )}
         </div>
-        <aside class="pw-info" {...sideProps("info", infoLabel)}>
+        {/* スレッドを開いている間は、右の列をスレッドに譲る。ボタンで重ねて出したときは見せる。 */}
+        <aside
+          class="pw-info"
+          hidden={threadRoot !== undefined && !isToday && openSide !== "info"}
+          {...sideProps("info", infoLabel)}
+        >
           <InfoPanel locale={locale} members={members} aiWaiting={aiWaiting} />
         </aside>
       </div>

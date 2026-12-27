@@ -3,7 +3,7 @@ import type { ApprovalCardItem } from "./features/approval/ApprovalCard";
 import type { DecisionCardItem } from "./features/decision/DecisionCard";
 import type { HandoverItem } from "./features/handover/HandoverCard";
 import type { MentionMember } from "./features/conversation/mention";
-import type { TimelineMessage } from "./features/conversation/Timeline";
+import type { TimelineMessage } from "./features/conversation/MessageRow";
 import type { TodayMail } from "./features/decision/TodayView";
 
 export const APPROVAL_ITEM: ApprovalCardItem = {
@@ -86,6 +86,7 @@ export const MESSAGES: readonly TimelineMessage[] = [
     isAi: false,
     body: "@営業アシスタント 鈴木様へ、納期を1週間延ばせるか聞くメールを書いて。",
     createdAt: Date.UTC(2026, 0, 5, 1, 0),
+    threadRootId: null,
   },
   {
     id: "message-2",
@@ -94,5 +95,27 @@ export const MESSAGES: readonly TimelineMessage[] = [
     isAi: true,
     body: "下書きを作りました。内容を確かめて、よければ送ってください。",
     createdAt: Date.UTC(2026, 0, 5, 1, 1),
+    threadRootId: null,
+  },
+];
+
+export const REPLIES: readonly TimelineMessage[] = [
+  {
+    id: "reply-1",
+    authorId: "sato",
+    author: "佐藤",
+    isAi: false,
+    body: "先方の窓口は、先週から鈴木様に替わっています。",
+    createdAt: Date.UTC(2026, 0, 5, 1, 2),
+    threadRootId: "message-1",
+  },
+  {
+    id: "reply-2",
+    authorId: "tanaka",
+    author: "田中",
+    isAi: false,
+    body: "ありがとうございます。宛先を確かめます。",
+    createdAt: Date.UTC(2026, 0, 5, 1, 3),
+    threadRootId: "message-1",
   },
 ];

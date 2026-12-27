@@ -57,13 +57,14 @@ export function App({ locale = initialLocale(navigator.language), fetch = browse
           .filter((member) => member.member_kind === "human")
           .map((member) => ({ id: member.member_id, name: member.display_name }))}
         viewerId={live.actorId}
-        messages={live.messages.map(({ message_id, author_id, member_kind, body, created_at }) => ({
+        messages={live.messages.map(({ message_id, author_id, member_kind, body, created_at, thread_root }) => ({
           id: message_id,
           authorId: author_id,
           author: nameOf(author_id),
           isAi: isAi(member_kind),
           body,
           createdAt: created_at,
+          threadRootId: thread_root,
         }))}
         members={members.map(({ member_id, display_name, member_kind }) => ({
           id: member_id,

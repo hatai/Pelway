@@ -3,12 +3,13 @@ import type { MouseEvent, OctaneNode, Ref } from "octane";
 
 export interface ButtonProps {
   children?: OctaneNode;
-  variant?: "primary" | "secondary" | "danger";
+  variant?: "primary" | "secondary" | "danger" | "quiet";
   type?: "button" | "submit" | "reset";
   disabled?: boolean;
   onClick?: (event: MouseEvent<HTMLButtonElement>) => void;
   /** 開け閉めするものの id と、今開いているか。 */
   controls?: { id: string; expanded: boolean };
+  id?: string;
   ref?: Ref<HTMLButtonElement>;
 }
 
@@ -19,11 +20,13 @@ export function Button({
   disabled = false,
   onClick,
   controls,
+  id,
   ref,
 }: ButtonProps) {
   return (
     <button
       ref={ref}
+      id={id}
       class={["pw-button", `pw-button-${variant}`]}
       type={type}
       disabled={disabled}

@@ -5,7 +5,15 @@ import { ChannelView, type ChannelViewProps } from "@pelway/ui";
 
 afterEach(cleanup);
 
-const hello = { id: "1", authorId: "m-tanaka", author: "田中", isAi: false, body: "おはよう", createdAt: 0 };
+const hello = {
+  id: "1",
+  authorId: "m-tanaka",
+  author: "田中",
+  isAi: false,
+  body: "おはよう",
+  createdAt: 0,
+  threadRootId: null,
+};
 
 function open(props: Partial<ChannelViewProps>, locale: Locale = "ja") {
   const base: ChannelViewProps = {

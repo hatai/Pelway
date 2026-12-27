@@ -1,7 +1,7 @@
 /** @jsxImportSource octane */
 import { message, type Locale } from "@pelway/i18n";
 import { Banner, Button } from "@pelway/ui";
-import { useLayoutEffect, useRef, useState } from "octane";
+import { useId, useLayoutEffect, useRef, useState } from "octane";
 import type { KeyboardEvent } from "octane";
 import { AiBadge, Avatar } from "./identity";
 import { filterMembers, findMentionToken, insertMention, type MentionMember, type MentionToken } from "./mention";
@@ -25,14 +25,24 @@ export interface ComposerProps {
   decideKey: (input: ComposerKeyInput) => ComposerAction;
   /** 投稿がサーバーに保存されたら true。false なら入力を残す。 */
   onPost: (body: string) => Promise<boolean>;
+  /** 会話への発言か、スレッドへの返信か。 */
+  purpose?: "channel" | "thread";
+  /** 最初から入れておく、書きかけの文。 */
+  initialDraft?: string;
+  /** 書きかけの文が変わるたびに呼ぶ。投稿が済むと空になる。 */
+  onDraftChange?: (draft: string) => void;
 }
 
-const INPUT_ID = "channel-compose";
-const LIST_ID = "channel-compose-mentions";
-const optionId = (member: MentionMember) => `${LIST_ID}-${member.id}`;
-
-export function Composer({ locale, channelName, members, decideKey, onPost }: ComposerProps) {
-  const [draft, setDraft] = useState("");
+export function Composer(props: ComposerProps) {
+  const { locale, channelName, members, decideKey, onPost, purpose = "channel", initialDraft = "" } = props;
+  const inputId = useId();
+  const listId = `${inputId}-mentions`;
+  const optionId = (member: MentionMember) => `${listId}-${member.id}`;
+  const [draft, setDraftState] = useState(initialDraft);
+  const setDraft = (next: string) => {
+    setDraftState(next);
+    props.onDraftChange?.(next);
+  };
   const [posting, setPosting] = useState(false);
   const [failed, setFailed] = useState(false);
   const [token, setToken] = useState<MentionToken | null>(null);
@@ -123,7 +133,8 @@ export function Composer({ locale, channelName, members, decideKey, onPost }: Co
     });
     if (action === null) return;
     event.preventDefault();
-    if (action === "send") void submit();
+    // ほかのボタンを押したままの Enter がフォーカスと一緒に移ってきても、書きかけの文を送らない。
+    if (action === "send" && !event.repeat) void submit();
     if (action === "accept-mention" && active !== undefined) accept(active);
     if (action === "dismiss-mention-list") {
       dismissedStart.current = token?.start ?? null;
@@ -145,7 +156,7 @@ export function Composer({ locale, channelName, members, decideKey, onPost }: Co
           <div class="pw-mentions-label" aria-hidden="true">
             {message(locale, "mention-candidates-label")}
           </div>
-          <ul id={LIST_ID} class="pw-list" role="listbox" aria-label={message(locale, "mention-candidates-label")}>
+          <ul id={listId} class="pw-list" role="listbox" aria-label={message(locale, "mention-candidates-label")}>
             {candidates.map((member) => (
               <li
                 key={member.id}
@@ -167,13 +178,17 @@ export function Composer({ locale, channelName, members, decideKey, onPost }: Co
       <div class="pw-composer-row">
         <textarea
           ref={inputRef}
-          id={INPUT_ID}
+          id={inputId}
           class="pw-input pw-composer-input"
           rows={1}
-          aria-label={message(locale, "channel.compose")}
-          placeholder={message(locale, "composer-placeholder", { channel: channelName })}
+          aria-label={message(locale, purpose === "thread" ? "thread-input-placeholder" : "channel.compose")}
+          placeholder={
+            purpose === "thread"
+              ? message(locale, "thread-input-placeholder")
+              : message(locale, "composer-placeholder", { channel: channelName })
+          }
           aria-autocomplete="list"
-          aria-controls={active === undefined ? undefined : LIST_ID}
+          aria-controls={active === undefined ? undefined : listId}
           aria-activedescendant={active === undefined ? undefined : optionId(active)}
           value={draft}
           readOnly={posting}
