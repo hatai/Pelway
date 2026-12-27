@@ -252,12 +252,21 @@ fn encryption_is_read_from_the_structure() {
     };
     // 件数が 65,535 を超え、ZIP64 の記録が付く ZIP。最後の 1 件だけ暗号化している。
     let many = zip(&[vec![0; 65_535], vec![1]].concat());
+    // 1 件目の大きさを、ローカルヘッダーではなく中身の後ろに書くと示す ZIP。
+    let mut streamed = MIXED_ZIP.to_vec();
+    streamed[6] = 8;
+    streamed[18..26].fill(0);
+    // 同じく、ZIP64 の追加の欄に書くと示す ZIP。
+    let mut extended = MIXED_ZIP.to_vec();
+    extended[18..26].fill(0xff);
     let cases = [
         (zip(&[]), Plain),
         (zip(&[0]), Plain),
         (zip(&[0, 1]), Encrypted),
         (zip(&[1, 0]), Encrypted),
         (MIXED_ZIP.to_vec(), Encrypted),
+        (streamed, Encrypted),
+        (extended, Encrypted),
         (many.clone(), Encrypted),
         (pdf("(/Encrypt 5 0 R)", &table("/Size 1")), Plain),
         (
@@ -294,13 +303,22 @@ fn encryption_is_read_from_the_structure() {
     shifted.insert(end, 0);
     let mut uncounted = changed(end + 8, 1);
     uncounted[end + 10] = 1;
+    // 2 件目の中身の大きさが、中央ディレクトリまではみ出す ZIP。
+    let mut overlong = changed(end - 47 + 20, 0xff);
+    overlong[36 + 18] = 0xff;
     let mut unfinished = pdf("", &table("/Size 1"));
     unfinished.truncate(unfinished.len() - "%%EOF\n".len());
+    let mut unended = pdf("", &table("/Size 1"));
+    unended.extend_from_slice(b"x");
+    let eof = unended.len() - 2;
+    unended.remove(eof);
     // ZIP64 の終端の記録と食い違う、従来の終端の記録。どちらを使うかは、読む道具で分かれる。
     let old_end = many.len() - 24;
-    let disagreeing = [4, 6, 8, 10, 12, 16].map(|field| {
+    // 手前の 2 つは、ZIP64 の記録の位置を書いた記録の、分割の番号と総数。
+    let fields = [4, 16, 24, 26, 28, 30, 32, 36];
+    let disagreeing = fields.map(|field| {
         let mut bytes = many.clone();
-        bytes[old_end + field] ^= 1;
+        bytes[old_end - 20 + field] ^= 1;
         bytes
     });
     // ZIP64 の終端の記録と、その位置を書いた記録の間に、どこからも指されないバイトがある ZIP。
@@ -314,15 +332,24 @@ fn encryption_is_read_from_the_structure() {
         // ローカルヘッダーの、2 件目の印と、1 件目の暗号化のフラグ。
         changed(36 + 3, 0),
         changed(6, 1),
-        // 2 件目の中身の大きさ。中央ディレクトリまではみ出す。
-        changed(end - 47 + 20, 0xff),
+        // ローカルヘッダーの、1 件目の圧縮の方式・圧縮後と圧縮前の大きさ・名前。
+        changed(8, 8),
+        changed(18, 4),
+        changed(22, 4),
+        changed(30, b'b'),
+        overlong,
         unfinished,
+        unended,
+        pdf("", &table("/Size 1 /Encrypt")),
         pdf("", &table("/Encrypt [5 0 R]")),
         pdf("", &table("/Encrypt /Standard")),
         pdf("", &table("/Encrypt (5) 0 R")),
         pdf("", &table("/Encrypt 5 0 /Size")),
         pdf("", "7 0 obj <</Type/Page/Size 1>> stream"),
         pdf("", "7 0 obj <</Type/XRef/Size 1>> endobj"),
+        pdf("", &xref_stream("").replace("/Length 4", "")),
+        pdf("", &xref_stream("").replace("/Length 4", "/Length 9")),
+        pdf("", &xref_stream("").replace("endobj", "")),
     ];
     for bytes in refused.into_iter().chain(disagreeing) {
         let result = f.vault.stage(&WS.into(), None, &bytes[..]);

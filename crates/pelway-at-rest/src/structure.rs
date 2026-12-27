@@ -47,9 +47,30 @@ fn int(bytes: &[u8]) -> u64 {
 
 /// ZIP の中央ディレクトリの 1 項目が指す中身。
 struct ZipEntry {
-    offset: u64,
-    stored_size: u64,
-    encrypted: bool,
+    record: [u8; 46],
+    name: Vec<u8>,
+}
+
+impl ZipEntry {
+    fn encrypted(&self) -> bool {
+        self.record[8] & 1 == 1
+    }
+
+    /// ローカルヘッダーが、この項目と同じ中身を指すか。
+    fn agrees(&self, local: &[u8; 30], local_name: &[u8]) -> bool {
+        let sizes = [(18..22, 20..24), (22..26, 24..28)];
+        // 大きさは、中身の後ろか、ZIP64 の追加の欄（全ビット 1 が印）に書くことがある。
+        let same_sizes = local[6] & 8 != 0
+            || sizes.into_iter().all(|(at_local, at)| {
+                let size = &local[at_local];
+                size == &self.record[at] || size == [0xff; 4]
+            });
+        local.starts_with(b"PK\x03\x04")
+            && (local[6] & 1 == 1) == self.encrypted()
+            && local[8..10] == self.record[10..12]
+            && same_sizes
+            && local_name == self.name
+    }
 }
 
 /// 中央ディレクトリの全項目と、それが指す中身を見る。暗号化した項目が 1 つでもあれば、暗号化とする。
@@ -81,6 +102,10 @@ fn zip(file: &mut (impl Read + Seek)) -> io::Result<Option<Encryption>> {
         .map(|from| &tail[from..at])
         && locator.starts_with(b"PK\x06\x07")
     {
+        // 分割の番号は 0、総数は 1。
+        if locator[4..8] != [0; 4] || locator[16..20] != [1, 0, 0, 0] {
+            return Ok(None);
+        }
         end = file.seek(SeekFrom::Start(int(&locator[8..16])))?;
         let mut zip64 = [0; 56];
         file.read_exact(&mut zip64)?;
@@ -118,37 +143,36 @@ fn zip(file: &mut (impl Read + Seek)) -> io::Result<Option<Encryption>> {
     };
     for entry in &entries {
         let mut header = [0; 30];
-        file.seek(SeekFrom::Start(entry.offset))?;
+        let at = int(&entry.record[42..46]);
+        file.seek(SeekFrom::Start(at))?;
         file.read_exact(&mut header)?;
-        let data = entry.offset + 30 + int(&header[26..28]) + int(&header[28..30]);
-        let agrees = header.starts_with(b"PK\x03\x04")
-            && (header[6] & 1 == 1) == entry.encrypted
-            && data + entry.stored_size <= offset;
-        if !agrees {
+        let [name_len, extra_len] = [int(&header[26..28]), int(&header[28..30])];
+        let mut name = Vec::new();
+        file.by_ref().take(name_len).read_to_end(&mut name)?;
+        let data_end = at + 30 + name_len + extra_len + int(&entry.record[20..24]);
+        if !entry.agrees(&header, &name) || data_end > offset {
             return Ok(None);
         }
     }
-    Ok(Some(encryption(entries.iter().any(|e| e.encrypted))))
+    Ok(Some(encryption(entries.iter().any(ZipEntry::encrypted))))
 }
 
 fn zip_directory(directory: &mut impl Read, count: u64) -> io::Result<Option<Vec<ZipEntry>>> {
     let mut directory = BufReader::new(directory);
     let mut entries = Vec::new();
     for _ in 0..count {
-        let mut entry = [0; 46];
-        directory.read_exact(&mut entry)?;
-        if !entry.starts_with(b"PK\x01\x02") {
+        let mut record = [0; 46];
+        directory.read_exact(&mut record)?;
+        if !record.starts_with(b"PK\x01\x02") {
             return Ok(None);
         }
-        entries.push(ZipEntry {
-            offset: int(&entry[42..46]),
-            stored_size: int(&entry[20..24]),
-            encrypted: entry[8] & 1 == 1,
-        });
-        let rest = int(&entry[28..30]) + int(&entry[30..32]) + int(&entry[32..34]);
+        let mut name = vec![0; int(&record[28..30]) as usize];
+        directory.read_exact(&mut name)?;
+        let rest = int(&record[30..32]) + int(&record[32..34]);
         if io::copy(&mut directory.by_ref().take(rest), &mut io::sink())? != rest {
             return Ok(None);
         }
+        entries.push(ZipEntry { record, name });
     }
     let read_all = directory.fill_buf()?.is_empty();
     Ok(read_all.then_some(entries))
@@ -175,7 +199,8 @@ fn pdf(file: &mut (impl Read + Seek)) -> io::Result<Option<Encryption>> {
     let Some(offset) = str::from_utf8(offset).ok().and_then(|n| n.parse().ok()) else {
         return Ok(None);
     };
-    if !rest.trim_ascii_start().starts_with(b"%%EOF") {
+    let after = rest.trim_ascii_start().strip_prefix(b"%%EOF");
+    if after.is_none_or(|after| after.first().is_some_and(u8::is_ascii_graphic)) {
         return Ok(None);
     }
     file.seek(SeekFrom::Start(offset))?;
@@ -203,7 +228,7 @@ fn pdf(file: &mut (impl Read + Seek)) -> io::Result<Option<Encryption>> {
     let Some(trailer) = words.dictionary()? else {
         return Ok(None);
     };
-    let complete = table || trailer.is_xref_stream && words.next()? == keyword(b"stream");
+    let complete = table || trailer.is_xref_stream && words.stream(trailer.length)?;
     Ok(complete.then_some(encryption(trailer.has_encrypt)))
 }
 
@@ -228,6 +253,8 @@ fn is_number(word: &[u8]) -> bool {
 struct Trailer {
     has_encrypt: bool,
     is_xref_stream: bool,
+    /// ストリームの中身の長さ。
+    length: Option<u64>,
 }
 
 /// PDF を語に分ける。文字列と注釈の中身は、語として返さない。
@@ -246,6 +273,21 @@ impl<R: Read> PdfWords<R> {
 
     fn number(&mut self) -> io::Result<bool> {
         Ok(matches!(self.next()?, PdfWord::Other(word) if is_number(&word)))
+    }
+
+    /// 辞書の後の、長さ `length` のストリームを、オブジェクトの終わりまで読む。
+    fn stream(&mut self, length: Option<u64>) -> io::Result<bool> {
+        let Some(length) = length else {
+            return Ok(false);
+        };
+        if self.next()? != keyword(b"stream") {
+            return Ok(false);
+        }
+        if self.byte()? == b'\r' {
+            self.byte()?;
+        }
+        io::copy(&mut self.0.by_ref().take(length), &mut io::sink())?;
+        Ok(self.next()? == keyword(b"endstream") && self.next()? == keyword(b"endobj"))
     }
 
     fn next(&mut self) -> io::Result<PdfWord> {
@@ -325,7 +367,8 @@ impl<R: Read> PdfWords<R> {
         let mut key: Option<Vec<u8>> = None;
         loop {
             match self.next()? {
-                PdfWord::Close if depth == 1 => return Ok(Some(trailer)),
+                // 値の無いキーが残る辞書は、読めない。
+                PdfWord::Close if depth == 1 => return Ok(key.is_none().then_some(trailer)),
                 PdfWord::Close => depth -= 1,
                 value @ (PdfWord::Dictionary | PdfWord::Array) => {
                     if key.take().is_some_and(|key| key == b"Encrypt") {
@@ -343,7 +386,11 @@ impl<R: Read> PdfWords<R> {
                 },
                 PdfWord::Other(value) if depth == 1 => {
                     // 値が null の項目は、無いのと同じ。それ以外は、暗号化辞書への参照に限る。
-                    if key.take().is_some_and(|key| key == b"Encrypt") && value != b"null" {
+                    let key = key.take();
+                    if key.as_deref() == Some(b"Length") {
+                        trailer.length = str::from_utf8(&value).ok().and_then(|n| n.parse().ok());
+                    }
+                    if key.is_some_and(|key| key == b"Encrypt") && value != b"null" {
                         if !is_number(&value) || !self.number()? || self.next()? != keyword(b"R") {
                             return Ok(None);
                         }
