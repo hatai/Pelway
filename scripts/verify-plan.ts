@@ -32,7 +32,7 @@ const EXACT_FLAGS: Record<string, BoolKey[]> = {
 };
 const SCRIPT_EXACT_FLAGS: Record<string, BoolKey[]> = {
   "scripts/script-test.sh": ["script_tests_all"], "scripts/actions-lock-check.sh": ["actions_lock_check"], "scripts/deny-warn-extract.sh": ["deny_check"],
-  "scripts/crate-deps-check.ts": ["ael_check"], "scripts/ael-check.sh": ["ael_check"],
+  "scripts/crate-deps-check.ts": ["ael_check"], "scripts/ael-check.ts": ["ael_check"],
   "scripts/pitchfork-check.ts": ["pitchfork_check"], "scripts/deny-check.sh": ["deny_check"], "scripts/toolchain-check.sh": ["toolchain_check"],
 };
 const KNOWN_ROOT_FILES = new Set([
