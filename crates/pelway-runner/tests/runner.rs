@@ -31,7 +31,7 @@ use pelway_contract::task::TaskState;
 use pelway_llm::{ChatReply, ChatRequest, EmbedReply, LlmError, LlmGateway, Usage};
 use pelway_runner::demo::{
     BASIS_ENV, CHAT_MODEL_ENV, CUSTOM_BASE_URL_ENV, DemoLlmConfig, RESPONSE_FORMAT_ENV,
-    TIMEOUT_SECS_ENV,
+    ScriptGateway, TIMEOUT_SECS_ENV,
 };
 use pelway_runner::{
     MailDraft, Runner, RunnerConfig, RunnerError, RunnerTaskId, SIMULATED_ACCOUNT, TEMPLATE_MARK,
@@ -178,11 +178,16 @@ struct SchemaGateway {
     calls: AtomicUsize,
     draft_calls: AtomicUsize,
     draft_text: Option<String>,
+    requests: Mutex<Vec<String>>,
 }
 
 impl LlmGateway for SchemaGateway {
     async fn chat(&self, req: ChatRequest) -> Result<ChatReply, LlmError> {
         self.calls.fetch_add(1, Ordering::SeqCst);
+        self.requests
+            .lock()
+            .expect("requests")
+            .push(format!("{req:?}"));
         if !is_draft_request(&req) {
             return Ok(ab_reply());
         }
@@ -208,6 +213,7 @@ fn runner_config(timeout: Duration) -> RunnerConfig {
         llm_basis: PurposeId::P06,
         llm_timeout: timeout,
         account: SIMULATED_ACCOUNT.to_owned(),
+        draft_recipient: None,
     }
 }
 
@@ -1100,6 +1106,41 @@ fn script_mode_runs_mention_to_draft() {
     assert!(!draft.body.contains("2週間"), "{draft:?}");
     // 台本モードの下書きも AI 生成ではない定型として、印が付く。
     assert!(draft.template && bot_messages(&store).last().unwrap().contains(TEMPLATE_MARK));
+}
+
+/// 下書きの宛先を設定すると、LLM・台本モード・失敗後の台本のどの下書きのカードも
+/// その宛先になり、LLM への要求には宛先が入らない（#1730）。
+#[test]
+fn configured_recipient_replaces_drafted_one_without_reaching_the_llm() {
+    const TO: &str = "customer@example.invalid";
+    let llm = Arc::new(SchemaGateway::default());
+    let failing = FakeGateway::new(Err(LlmError::NotSent("接続できない".to_owned())));
+    let gateways: [Arc<dyn pelway_runner::DynChatGateway>; 3] =
+        [llm.clone(), Arc::new(ScriptGateway), Arc::new(failing)];
+    for gateway in gateways {
+        let store = Arc::new(Mutex::new(DataStore::new_demo_seeded(now())));
+        let ledger = Arc::new(Mutex::new(ApprovalLedger::new()));
+        let runner = Runner::new(
+            RunnerConfig {
+                draft_recipient: Some(TO.to_owned()),
+                ..runner_config(TEST_TIMEOUT)
+            },
+            Arc::clone(&store),
+            Arc::clone(&ledger),
+            gateway,
+        );
+        let (_, task_id) = mention_to_decision(&store, &runner);
+        decide_to_draft(&ledger, &runner, &task_id, "a");
+        let card_id = runner.task(&task_id).and_then(|t| t.card_id).expect("card");
+        let ledger = ledger.lock().expect("ledger");
+        let card = ledger.card(&card_id).expect("card");
+        assert_eq!(card.payload.recipient, TO);
+        let draft = bot_messages(&store).pop().expect("draft post");
+        assert!(draft.contains(&format!("宛先: {TO}\n")), "{draft}");
+    }
+    let requests = llm.requests.lock().expect("requests");
+    assert_eq!(requests.len(), 2, "案と下書き");
+    assert!(!requests.concat().contains(TO), "{requests:?}");
 }
 
 /// 設定の根拠を P03 に差し替えても、seed がその根拠を登録すれば LLM を呼ぶ
