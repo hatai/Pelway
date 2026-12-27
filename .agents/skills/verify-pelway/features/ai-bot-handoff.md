@@ -26,7 +26,7 @@ Bot → Bot の引き継ぎには辿り着けない。引き継ぎは承認カ�
 引き継ぎは `verify-run` が駆動しない（カードを作る経路が無い）。代わりの確かめ方（crate レベルの証拠）:
 
 - HTTP 境界: 拒否が 4xx ではなく 200 の業務結果で、通知と依頼者への担当戻しを本文と台帳で照合する。検査の失敗については 4xx と応答コードまでで、状態が変わらないことの照合は無い: `mise exec -- cargo test -p pelway-http --locked --offline --test handoff`
-- 業務の担当変更と引き継ぎ欄: メンションから疑似送信までを HTTP で通した後に担当を変え、引き継ぎ欄の中身と、待ち先・承認者が変わらないことを読み直して照合する。拒否と、拒否で担当が変わらないことも見る: `mise exec -- cargo test -p pelway-http --locked --offline --test runner_mention assignee`
+- 業務の担当変更と引き継ぎ欄: メンションから疑似送信までを HTTP で通した後に担当を変え、引き継ぎ欄の中身と、待ち先・承認者が変わらないことを読み直して照合する。拒否と、拒否で担当が変わらないことも見る: `mise exec -- cargo test -p pelway-http --locked --offline --test runner_mention`
 - 画面での担当変更と引き継ぎ欄: `client/apps/desktop/src/renderer/handover.test.tsx` と `mise run client:e2e`（どちらも偽のサーバー）。本物のデモサーバーとは、開発版で確かめる（`features/client-ui.md`）
 - 台帳の不変条件と状態（5 項目の保持、段数の上限、行き来の検出、拒否で担当が依頼者に戻ること。`handoff::tests` にあり、名前フィルタの `ledger` では選ばれない）: `mise exec -- cargo test -p pelway-contract --locked --offline --lib handoff::tests`
 

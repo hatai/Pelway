@@ -77,7 +77,15 @@ mise run client:dev
 
 ### 台本を通す
 
-始める前に `client:dev` を起動し直し、初期状態に戻す。起動の行が `store=memory` と `mail=simulated` であることをもう一度確かめ、新しい `pid=` を控える。
+人が通す前に、同じ流れが壊れていないことを試験で確かめる。画面は使わず、LLM は固定の応答に替わるので、キーも要らない。不合格のときは、リハーサルを始めずに直す。
+
+```powershell
+mise exec -- cargo test -p pelway-http --locked --test runner_mention demo_script_runs_over_http_from_request_to_handover
+```
+
+`1 passed` と出れば合格である。`0 passed` は、試験が 1 件も動いていないので合格にしない。
+
+合格したら `client:dev` を起動し直し、初期状態に戻す。起動の行が `store=memory` と `mail=simulated` であることをもう一度確かめ、新しい `pid=` を控える。
 
 | 段 | 操作 | 合格の条件 |
 |---|---|---|
