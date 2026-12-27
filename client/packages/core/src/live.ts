@@ -85,8 +85,8 @@ export interface LiveSessionOptions {
   nowMs?: () => number;
 }
 
-/** 結果不明の確定の結果。`failed` は、確定されたか分からないときと、断られたとき。 */
-export type ConfirmReply = "confirmed" | "basis_too_long" | "failed";
+/** 結果不明の確定の結果。`refused` はサーバーが断ったとき、`failed` は確定されたか分からないとき。 */
+export type ConfirmReply = "confirmed" | "basis_too_long" | "refused" | "failed";
 
 /** 1 回の取り直しで得たもの。 */
 interface Loaded extends Pick<LiveSnapshot, "channel" | "messages" | "actorId"> {
@@ -189,9 +189,11 @@ export class LiveSession {
     return this.#enqueue(async () => {
       const path = outcomePath(encodeURIComponent(cardId));
       const reply = await this.#operate(path, actorId, request, () => null);
-      if (reply.kind === "ok") await this.#reloadCard(cardId, actorId);
-      if (reply.kind === "ok") return "confirmed";
-      return reply.kind === "rejected" && reply.code === "basis_too_long" ? "basis_too_long" : "failed";
+      if (reply.kind === "unknown") return "failed";
+      if (reply.kind === "rejected" && reply.code === "basis_too_long") return "basis_too_long";
+      // 断られたのは、別の画面での確定などで、見せている状態が古いとき。
+      await this.#reloadCard(cardId, actorId);
+      return reply.kind === "ok" ? "confirmed" : "refused";
     });
   }
 
@@ -269,6 +271,8 @@ export class LiveSession {
       // 応答が無い・5xx・読めない応答では、承認されたかどうかが分からない。
       const error = known ? ({ code: reply.code } as ApproveError) : { code: "approval_in_progress" as const };
       this.#desk.onApproveResult(request, err(error));
+      // 今の送り方を、次の取り直しを待たずに見せられるようにする。
+      if (error.code === "send_route_mismatch") await this.#reloadCard(request.card_id, operatorId);
     }
     this.#publishApprovals();
   }
@@ -465,6 +469,7 @@ const APPROVE_ERROR_CODES: Record<ApproveError["code"], true> = {
   not_decider: true,
   version_conflict: true,
   snapshot_mismatch: true,
+  send_route_mismatch: true,
   not_awaiting_approval: true,
   approval_in_progress: true,
   idempotency_key_reused: true,

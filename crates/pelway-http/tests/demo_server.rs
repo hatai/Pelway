@@ -474,6 +474,7 @@ fn unknown_mail_outcome_is_not_sent_again_after_restart() {
             "card_id": id,
             "card_version": card["card_version"],
             "snapshot_hash": card["snapshot_hash"],
+            "send_route": card["send_route"]["kind"],
             "idempotency_key": key,
         });
         let headers = [
@@ -671,6 +672,7 @@ fn restart_keeps_approval_card_with_database() {
         "card_id": id,
         "card_version": edited["card_version"],
         "snapshot_hash": edited["snapshot_hash"],
+        "send_route": "simulated",
         "idempotency_key": "restart-approve-0001",
     });
     post(server.addr, &approve_path(&id), approve);

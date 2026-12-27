@@ -33,7 +33,7 @@ use crate::approval::{
     CommentError, CommentSaved, ConfirmOutcomeError, ConfirmOutcomeRequest, ConfirmOutcomeResponse,
     ConfirmedResult, CreateCardError, Decider, OUTCOME_BASIS_MAX_CHARS, OutcomeConfirmation,
     ReviseError, ReviseOutcome, ReviseRequest, ReviseSnapshotError, SaveCommentRequest,
-    SendAttempt, SendResult, parse_comment_body,
+    SendAttempt, SendResult, SendRouteKind, parse_comment_body,
 };
 use crate::decision::{
     CreateDecisionError, CreateDecisionRequest, DecideRequest, DecisionCard, DecisionError,
@@ -740,7 +740,7 @@ impl ApprovalLedger {
         }
     }
 
-    /// 明示的な承認（[`Self::begin_approve`] → [`Self::perform_simulated_send`]）。
+    /// 疑似送信での明示的な承認（[`Self::begin_approve`] → [`Self::perform_simulated_send`]）。
     /// `operator` は操作した人の身元（#86）。カードの承認者でなければ
     /// [`ApproveError::NotDecider`] で断る。
     ///
@@ -761,6 +761,11 @@ impl ApprovalLedger {
         let _guard = span.enter();
         match self.begin_approve(&req, operator)? {
             BeginApproval::Replay(outcome) => Ok(outcome),
+            // 見ていた送り方が違えば、予約を取り消して断る。済んだ承認の再送は上で返している。
+            BeginApproval::Reserved(ticket) if req.send_route != SendRouteKind::Simulated => {
+                self.abort_before_send(ticket);
+                Err(ApproveError::SendRouteMismatch)
+            }
             BeginApproval::Reserved(ticket) => self.perform_simulated_send(ticket),
         }
     }
@@ -1069,6 +1074,7 @@ mod tests {
             card_id: card.into(),
             card_version: version,
             snapshot_hash: hash.to_owned(),
+            send_route: SendRouteKind::Simulated,
             idempotency_key: key(k),
         }
     }
@@ -1627,6 +1633,7 @@ mod tests {
 
     fn req_with_key(req: &ApproveRequest, k: &str) -> ApproveRequest {
         ApproveRequest {
+            send_route: SendRouteKind::Simulated,
             idempotency_key: key(k),
             ..req.clone()
         }

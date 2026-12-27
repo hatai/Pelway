@@ -267,7 +267,7 @@ const STATE_AFTER = {
 /** 承認カードへの操作ごとの、`card_id` と `card_version` 以外の本文のキー。 */
 const BODY_KEYS: Record<string, string[]> = {
   revise: ["body"],
-  approve: ["idempotency_key", "snapshot_hash"],
+  approve: ["idempotency_key", "send_route", "snapshot_hash"],
   outcome: ["result", "basis"],
 };
 
@@ -403,6 +403,7 @@ export function createFakePelwayServer(): FakePelwayServer {
       return json(409, { code: "version_conflict", current_version: card.card_version });
     if (card.snapshot_hash !== snapshot_hash) return json(409, { code: "snapshot_mismatch" });
     if (card.state !== "awaiting_send_approval") return json(409, { code: "not_awaiting_approval", state: card.state });
+    if (request.send_route !== mail.sendRoute.kind) return json(409, { code: "send_route_mismatch" });
     const { recipient, body } = card.payload;
     sends.push({ recipient, body });
     const isSimulated = mail.sendRoute.kind === "simulated";

@@ -223,6 +223,7 @@ pub(crate) fn approve_and_send(
     let checked = match ledger.card(&req.card_id) {
         _ if kind != MemberKind::Human => Err(ApproveError::NotHuman),
         None => Err(ApproveError::CardNotFound),
+        _ if req.send_route != mailer.route().kind() => Err(ApproveError::SendRouteMismatch),
         Some(card) if card.deadline.is_some_and(|d| d <= now) => Err(ApproveError::Expired),
         Some(card) => mailer.check(&card.payload),
     }

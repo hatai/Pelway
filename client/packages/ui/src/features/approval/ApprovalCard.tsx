@@ -35,6 +35,8 @@ export interface ApprovalCardItem {
   /** 見せている版は、もう承認できない。 */
   outdated: boolean;
   hasLatest: boolean;
+  /** 見せている版と今の版で違うのは、送り方だけ。 */
+  routeChanged: boolean;
   needsReapproval: boolean;
   problem: "cannot_check" | "refused" | keyof typeof CANNOT_SEND | null;
 }
@@ -60,7 +62,7 @@ const HEADINGS = {
   other: "approval-closed",
 } as const satisfies Record<Exclude<ApprovalCardItem["status"], "awaiting">, MessageKey>;
 
-/** サーバーが送る前に断った理由。どれも、このカードからは送れない。 */
+/** サーバーが送る前に断った理由。 */
 const CANNOT_SEND = {
   not_human: "approval-cannot-not-human",
   expired: "approval-cannot-expired",
@@ -115,9 +117,11 @@ export function ApprovalCard(props: ApprovalCardProps) {
         <div class="pw-approval-boundary">
           <strong>{message(locale, "boundary-selected-external")}</strong>
           <div>{message(locale, "boundary-selected-external-desc")}</div>
+          <div>{message(locale, "approval-provider")}</div>
+          {isAwaiting ? <div>{message(locale, "approval-responsibility")}</div> : null}
         </div>
       ) : null}
-      {isAwaiting && (item.problem === null || item.problem === "cannot_check") ? (
+      {isAwaiting && (canAct || item.problem === null || item.problem === "cannot_check") ? (
         <Route locale={locale} route={route} />
       ) : null}
       <Notice locale={locale} item={item} onShowLatest={onShowLatest} />
@@ -197,7 +201,7 @@ function Notice({ locale, item, onShowLatest }: Pick<ApprovalCardProps, "locale"
       <div>{text}</div>
       {item.outdated && item.hasLatest ? (
         <Button variant="secondary" onClick={() => onShowLatest(item.id)}>
-          {message(locale, "approval-show-latest")}
+          {message(locale, item.routeChanged ? "approval-show-route" : "approval-show-latest")}
         </Button>
       ) : null}
     </Banner>
@@ -206,11 +210,13 @@ function Notice({ locale, item, onShowLatest }: Pick<ApprovalCardProps, "locale"
 
 function noticeText(locale: Locale, item: ApprovalCardItem): string | null {
   const { outdated, problem, notSentReason, confirmedNotSent, needsReapproval } = item;
-  if (outdated) return message(locale, "approval-outdated");
+  if (outdated) return message(locale, item.routeChanged ? "approval-route-changed" : "approval-outdated");
   if (problem === "cannot_check") return message(locale, "approval-cannot-check");
   if (problem === "refused") return message(locale, "approval-refused");
   if (problem !== null) {
-    return message(locale, "approval-cannot-send", { reason: message(locale, CANNOT_SEND[problem]) });
+    // もう一度押せるのは、サーバーの設定が直れば送れる理由のとき。
+    const key = item.canAct ? "approval-cannot-send-yet" : "approval-cannot-send";
+    return message(locale, key, { reason: message(locale, CANNOT_SEND[problem]) });
   }
   if (notSentReason !== null) {
     return message(locale, "approval-not-sent", { reason: notSentText(locale, notSentReason) });

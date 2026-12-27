@@ -50,6 +50,7 @@ fn approval(ledger: &ApprovalLedger, key: &str) -> ApproveRequest {
         card_id: CARD.into(),
         card_version: card(ledger).card_version,
         snapshot_hash: card(ledger).snapshot_hash.clone(),
+        send_route: pelway_contract::approval::SendRouteKind::Simulated,
         idempotency_key: IdempotencyKey::new(format!("outcome-key-{key}-0000")).expect("key"),
     }
 }
@@ -159,6 +160,7 @@ fn rejected_send_keeps_the_reason_and_needs_a_new_approval() {
     assert_eq!(card(&ledger).send_attempts[0].result, Some(rejected));
 
     let stale = ApproveRequest {
+        send_route: pelway_contract::approval::SendRouteKind::Simulated,
         idempotency_key: approval(&ledger, "b").idempotency_key,
         ..first
     };
@@ -206,6 +208,7 @@ fn confirming_not_sent_invalidates_the_previous_approval() {
     assert_eq!(card(&ledger).card_version, 3);
 
     let stale = ApproveRequest {
+        send_route: pelway_contract::approval::SendRouteKind::Simulated,
         idempotency_key: approval(&ledger, "b").idempotency_key,
         ..first
     };

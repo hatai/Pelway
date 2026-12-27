@@ -77,6 +77,9 @@ const ja = {
   "approval-reapproval": "前の版への承認は使えません。この版の再承認が要ります。",
   "approval-outdated": "内容が変わったので、この版は承認できません。最新の版の再承認が要ります。",
   "approval-show-latest": "最新の版を見る",
+  "approval-route-changed":
+    "送り方が変わったので、このままでは承認できません。今の送り方を見てから、承認し直してください。",
+  "approval-show-route": "今の送り方を見る",
   "approval-cannot-check": "承認の結果を確かめられませんでした。もう一度押すと、二重に送らずに確かめます。",
   "approval-refused": "この版は承認できません。送信はしていません。",
   "approval-revise-label": "本文を直す",
@@ -85,6 +88,8 @@ const ja = {
   "approval-route-live": "「送る」を押すと、実際に送信されます。送信元：{ $address }",
   "approval-route-loopback": "「送る」を押すと、手元の模擬サーバーへ送ります。外部には出ません。送信元：{ $address }",
   "boundary-selected-external": "国内限定の外",
+  "approval-provider": "連携：Cloudflare Email Service",
+  "approval-responsibility": "宛先と内容を確かめ、この外部連携で送ることは、承認する人の責任で行ってください。",
   "boundary-selected-external-desc":
     "Pelway本体の国内限定の範囲外です。送り先で国外処理・保存される可能性があります（未確認の場合を含む）。",
   "approval-not-sent": "前の承認では送信されませんでした。理由：{ $reason }。送り直すには、もう一度承認が要ります。",
@@ -93,6 +98,8 @@ const ja = {
   "approval-reason-suppressed": "提供元がこの宛先への送信を止めています",
   "approval-reason-rejected": "提供元が受け付けませんでした（{ $code }）",
   "approval-cannot-send": "このカードからは送れません。送信はしていません。理由：{ $reason }",
+  "approval-cannot-send-yet":
+    "今のサーバーの設定では送れません。送信はしていません。理由：{ $reason }。管理者が設定を直した後に、もう一度「送る」を押してください。",
   "approval-cannot-not-human": "人による承認ではない",
   "approval-cannot-expired": "承認の期限が過ぎている",
   "approval-cannot-address": "宛先がメールアドレスではない",
@@ -109,6 +116,7 @@ const ja = {
   "approval-confirm-not-sent": "「未送信」に確定",
   "approval-confirm-by": "確定できるのは、承認者の{ $name }さんだけです",
   "approval-confirm-failed": "確定できたか確かめられませんでした。書いた根拠は残っています。",
+  "approval-confirm-refused": "確定は受け付けられませんでした。記録は変わっていません。",
   "approval-confirm-too-long": "根拠が長すぎます。短くしてください。",
   "approval-confirmed-not-sent":
     "前の送信は「未送信」と確定されました。送り直すには、もう一度承認が要ります。前のメールが後から届くと、二重になります。",
@@ -212,6 +220,9 @@ const en = {
   "approval-reapproval": "Approval of the earlier version no longer applies. This version needs re-approval.",
   "approval-outdated": "The content changed, so this version cannot be approved. The latest version needs re-approval.",
   "approval-show-latest": "Show the latest version",
+  "approval-route-changed":
+    "How this email would be sent has changed, so this cannot be approved. See the current way, then approve again.",
+  "approval-show-route": "Show how it would be sent now",
   "approval-cannot-check": "Could not check the result. Press again to check without sending twice.",
   "approval-refused": "This version cannot be approved. Nothing was sent.",
   "approval-revise-label": "Edit the body",
@@ -221,6 +232,9 @@ const en = {
   "approval-route-loopback":
     "Pressing Send goes to a local mock server. Nothing leaves this machine. From: { $address }",
   "boundary-selected-external": "Outside Pelway's domestic-only scope",
+  "approval-provider": "Integration: Cloudflare Email Service",
+  "approval-responsibility":
+    "Check the recipient and the content. Sending through this external integration is the approver's responsibility.",
   "boundary-selected-external-desc":
     "Outside Pelway's domestic-only scope. The destination may process or store data outside Japan, or this has not been confirmed.",
   "approval-not-sent":
@@ -230,6 +244,8 @@ const en = {
   "approval-reason-suppressed": "the provider is blocking sends to this address",
   "approval-reason-rejected": "the provider rejected it ({ $code })",
   "approval-cannot-send": "This card cannot be sent. Nothing was sent. Reason: { $reason }",
+  "approval-cannot-send-yet":
+    "The current server settings do not allow this send. Nothing was sent. Reason: { $reason }. Press Send again after an administrator fixes the settings.",
   "approval-cannot-not-human": "the approval did not come from a person",
   "approval-cannot-expired": "the approval deadline has passed",
   "approval-cannot-address": "the recipient is not an email address",
@@ -246,6 +262,7 @@ const en = {
   "approval-confirm-not-sent": "Confirm as not sent",
   "approval-confirm-by": "Only the approver, { $name }, can confirm this",
   "approval-confirm-failed": "Could not check whether this was confirmed. Your text is still here.",
+  "approval-confirm-refused": "The confirmation was not accepted. The record has not changed.",
   "approval-confirm-too-long": "The text is too long. Please shorten it.",
   "approval-confirmed-not-sent":
     "The earlier send was confirmed as not sent. Sending again needs a new approval. If the earlier email arrives later, there will be two.",

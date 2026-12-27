@@ -1593,6 +1593,7 @@ fn approve_error_code(e: &pelway_contract::approval::ApproveError) -> log::Code 
         E::NotDecider => log::Code::NotDecider,
         E::VersionConflict { .. } => log::Code::VersionConflict,
         E::SnapshotMismatch => log::Code::SnapshotMismatch,
+        E::SendRouteMismatch => log::Code::SendRouteMismatch,
         E::NotAwaitingApproval { .. } => log::Code::NotAwaitingApproval,
         E::ApprovalInProgress => log::Code::ApprovalInProgress,
         E::IdempotencyKeyReused => log::Code::IdempotencyKeyReused,

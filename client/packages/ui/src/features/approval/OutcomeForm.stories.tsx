@@ -15,6 +15,7 @@ export const Default: Story<OutcomeFormProps> = {};
 export const NoOperationId: Story<OutcomeFormProps> = { args: { item: { ...item, operationId: null } } };
 export const OtherDecider: Story<OutcomeFormProps> = { args: { item: { ...item, isDecider: false } } };
 export const ReplyFailed: Story<OutcomeFormProps> = { args: { onConfirmOutcome: fn(async () => "failed" as const) } };
+export const ReplyRefused: Story<OutcomeFormProps> = { args: { onConfirmOutcome: fn(async () => "refused" as const) } };
 export const ReplyTooLong: Story<OutcomeFormProps> = {
   args: { onConfirmOutcome: fn(async () => "basis_too_long" as const) },
 };
