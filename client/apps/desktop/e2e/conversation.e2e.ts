@@ -323,6 +323,21 @@ for (const [width, height] of [
   });
 }
 
+for (const key of ["Enter", "Space"]) {
+  test(`重ねたサイドバーで ${key} を押し続けて選んでも、閉じたままになる`, async ({ keyboard, resize, screen }) => {
+    await resize(960, 640);
+    const toggle = screen.getByRole("button", "サイドバー");
+    await toggle.tap();
+    await screen.getByRole("option", "山本").focus();
+    for (let count = 0; count < 5; count += 1) await keyboard.down(key);
+    await keyboard.up(key);
+    await expect(toggle).toBeFocused();
+    await expect(screen.getByRole("region", "サイドバー")).toBeHidden();
+    await keyboard.press(key);
+    await expect(screen.getByRole("region", "サイドバー")).toBeVisible();
+  });
+}
+
 test("Electron の窓は、960×640 より小さくできない", async ({ electron, platform }) => {
   if (platform === "web" || electron === undefined) return test.skip(true, "窓の大きさを決めるのは Electron だけ");
   const [width = 0, height = 0] = await electron.evaluate(

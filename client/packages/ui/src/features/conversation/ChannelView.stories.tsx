@@ -43,6 +43,10 @@ export const Offline: Story<ChannelViewProps> = {
   args: { connection: "offline", offlineReason: "サーバーが起動していません。", canPost: false },
 };
 export const InfoOpen: Story<ChannelViewProps> = {
-  play: ({ canvasElement }) => userEvent.click(within(canvasElement).getByRole("button", { name: "情報" })),
+  play: async ({ canvasElement }) => {
+    // 広い画面では情報パネルが並んで出ていて、ボタンが無い。
+    const toggle = within(canvasElement).queryByRole("button", { name: "情報" });
+    if (toggle !== null) await userEvent.click(toggle);
+  },
 };
 export const NoMessages: Story<ChannelViewProps> = { args: { messages: [], approvals: [] } };

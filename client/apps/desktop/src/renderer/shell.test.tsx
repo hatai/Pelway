@@ -143,6 +143,20 @@ test("開いたサイドバーで選ぶと、閉じてボタンにフォーカ�
   expect(document.activeElement).toBe(toggle("サイドバー"));
 });
 
+test("情報パネルを重ねて出している間は、どこにフォーカスがあっても Esc で閉じ、左の列で選んでも閉じる", async () => {
+  render(App, { props: { locale: "ja", fetch: server.fetch } });
+  await waitFor(() => expect(polls).toHaveLength(1));
+  fireEvent.click(toggle("情報"));
+  option("案件B").focus();
+  fireEvent.keyDown(option("案件B"), { key: "Escape" });
+  expect(expanded("情報")).toBe("false");
+  expect(document.activeElement).toBe(toggle("情報"));
+  fireEvent.click(toggle("情報"));
+  fireEvent.click(option("今日"));
+  expect(expanded("情報")).toBe("false");
+  expect(document.activeElement).toBe(option("今日"));
+});
+
 test("情報パネルに、参加者が人と AI Bot に分かれて出る", async () => {
   render(App, { props: { locale: "ja", fetch: server.fetch } });
   await waitFor(() => expect(polls).toHaveLength(1));

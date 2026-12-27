@@ -53,7 +53,13 @@ export function ChannelView(props: ChannelViewProps) {
     if (openSide !== null) sides[openSide].current?.focus();
   }, [openSide]);
   const toggle = (side: Side, label: string) => (
-    <div class={`pw-toggle-${side}`}>
+    <div
+      class={`pw-toggle-${side}`}
+      onKeyDown={(event: KeyboardEvent<HTMLElement>) => {
+        // 列の中で Enter か Space を押し続けると、閉じて戻ったこのボタンが繰り返しで押され、また開いてしまう。
+        if (event.repeat) event.preventDefault();
+      }}
+    >
       <Button
         ref={toggles[side]}
         variant="secondary"
@@ -65,10 +71,10 @@ export function ChannelView(props: ChannelViewProps) {
     </div>
   );
   /** 重ねて出した列を閉じ、開いたボタンへフォーカスを戻す。 */
-  const dismiss = (side: Side) => {
-    if (openSide !== side) return;
+  const dismiss = () => {
+    if (openSide === null) return;
     setOpenSide(null);
-    toggles[side].current?.focus();
+    toggles[openSide].current?.focus();
   };
   const sideProps = (side: Side, label: string) => ({
     ref: sides[side],
@@ -76,11 +82,10 @@ export function ChannelView(props: ChannelViewProps) {
     "aria-label": label,
     "data-open": openSide === side,
     tabindex: -1,
-    onKeyDown: (event: KeyboardEvent<HTMLElement>) => {
-      if (event.key === "Escape") dismiss(side);
-    },
   });
   const closeSide = () => setOpenSide(null);
+  /** 左の列で選んだ後に呼ぶ。左の列が並んで出ているときは、フォーカスを一覧に残す。 */
+  const closeAfterChoice = () => (openSide === "rail" ? dismiss() : closeSide());
   const railLabel = message(locale, "rail-label");
   const infoLabel = message(locale, "info-title");
   const isToday = view === "today";
@@ -95,7 +100,13 @@ export function ChannelView(props: ChannelViewProps) {
     );
 
   return (
-    <main class="pw-app" lang={locale}>
+    <main
+      class="pw-app"
+      lang={locale}
+      onKeyDown={(event: KeyboardEvent<HTMLElement>) => {
+        if (event.key === "Escape") dismiss();
+      }}
+    >
       <div class="pw-topbar">
         {toggle("rail", railLabel)}
         <div class="pw-topbar-mark">
@@ -115,7 +126,7 @@ export function ChannelView(props: ChannelViewProps) {
               selectedId={view}
               onSelect={(id) => {
                 onSelectView(id === "today" ? "today" : "channel");
-                dismiss("rail");
+                closeAfterChoice();
               }}
             />
           )}
@@ -130,7 +141,7 @@ export function ChannelView(props: ChannelViewProps) {
                 selectedId={viewerId}
                 onSelect={(id) => {
                   onSelectViewer(id);
-                  dismiss("rail");
+                  closeAfterChoice();
                 }}
               />
             </>
