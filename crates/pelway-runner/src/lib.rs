@@ -37,8 +37,10 @@ use pelway_contract::task::{ActionKind, TaskState};
 use pelway_llm::{ChatMessage, ChatReply, ChatRequest, LlmError, LlmGateway, Usage};
 use serde_json::Value;
 
-use demo::SCRIPT_AB;
-
+/// 台本の A/B 案（合成）。LLM が失敗したときのフォールバックと台本モードの両方で使う
+/// （フォールバックでは「台本の応答で進めます」の進捗行とともに投稿する）。
+pub(crate) const SCRIPT_AB: &str =
+    r#"{"option_a": "納期を2週間延ばす案", "option_b": "範囲を絞って納期を守る案"}"#;
 /// 「受付」の進捗 1 行（固定段階）。
 const STAGE_ACCEPTED: &str = "依頼を受け付けました。A/B 案を作成しています。";
 /// 「下書き生成中」の進捗 1 行（固定段階。決定の確定後）。
@@ -67,20 +69,19 @@ fn fallback_line(reason: &str) -> String {
 }
 
 /// runner が LLM を呼ぶ口。`LlmGateway` は `dyn` にできないため `chat` を箱に入れる（実装には自動適用）。
+/// 台本の gateway は `LlmGateway` を実装せず、この trait を直接実装して [`Self::is_script`] を真にする。
 pub trait DynChatGateway: Send + Sync {
     fn chat<'a>(
         &'a self,
         req: ChatRequest,
     ) -> Pin<Box<dyn Future<Output = Result<ChatReply, LlmError>> + Send + 'a>>;
-    /// 実装の型を調べる口（台本モードの判定に使う）。
-    fn as_any(&self) -> &dyn std::any::Any;
+    /// LLM を呼ばず、固定の応答を返す台本か。真なら下書きに定型の印が付く。
+    fn is_script(&self) -> bool {
+        false
+    }
 }
 
-impl<T: LlmGateway + 'static> DynChatGateway for T {
-    fn as_any(&self) -> &dyn std::any::Any {
-        self
-    }
-
+impl<T: LlmGateway> DynChatGateway for T {
     fn chat<'a>(
         &'a self,
         req: ChatRequest,
@@ -397,8 +398,8 @@ impl Runner {
         };
         match parse_draft(&reply.text) {
             Ok(mut draft) => {
-                // 台本モードの下書きは AI 生成ではない（印は応答ではなく gateway の型で決める）。
-                draft.template = self.inner.gateway.as_any().is::<demo::ScriptGateway>();
+                // 台本モードの下書きは AI 生成ではない（印は応答ではなく gateway で決める）。
+                draft.template = self.inner.gateway.is_script();
                 self.complete_draft(&task, draft);
             }
             Err(reason) => self.stop(&task, &reason),
