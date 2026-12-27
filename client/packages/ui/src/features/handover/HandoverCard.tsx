@@ -63,7 +63,8 @@ export function HandoverCard({ locale, item, onChangeAssignee }: HandoverCardPro
   useEffect(() => {
     if (targetId !== null || !isConfirmed.current) return;
     isConfirmed.current = false;
-    const timer = setTimeout(() => titleRef.current?.focus(), 0);
+    // 長い欄では見出しが画面の外にある。そこまで動かすと、会話が下端への追従をやめる。
+    const timer = setTimeout(() => titleRef.current?.focus({ preventScroll: true }), 0);
     return () => clearTimeout(timer);
   }, [targetId]);
 
