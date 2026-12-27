@@ -17,6 +17,7 @@
     "packages/i18n/src/**/*.ts",
     "packages/user-errors/src/**/*.ts",
     "packages/ui/.storybook/main.ts",
+    "packages/ui/e2e.config.ts",
     "test/**/*.ts",
     "scripts/**/*.ts"
   ],
