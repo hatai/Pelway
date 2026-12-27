@@ -1,3 +1,4 @@
+import { message, type MessageKey } from "@pelway/i18n";
 import { fn } from "storybook/test";
 import { asReact, type Story, type StoryMeta } from "../../story";
 import { APPROVAL_ITEM } from "../../story-fixtures";
@@ -19,7 +20,35 @@ const withItem = (item: Partial<ApprovalCardItem>): Story<ApprovalCardProps> => 
   args: { item: { ...APPROVAL_ITEM, ...item } },
 });
 
+const press = (key: MessageKey) => ({ name: message("ja", key) });
+
 export const Awaiting = withItem({});
+/** 「直す」を押した後。フォーカスは編集欄にある。 */
+export const Revising: Story<ApprovalCardProps> = {
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(canvas.getByRole("button", press("ext-fix")));
+    await canvas.findByRole("textbox");
+  },
+};
+/** キーボードで「やめる」を押した後。フォーカスは「直す」に戻る。 */
+export const RevisionCancelled: Story<ApprovalCardProps> = {
+  play: async ({ canvas, userEvent }) => {
+    canvas.getByRole("button", press("ext-fix")).focus();
+    await userEvent.keyboard("{Enter}");
+    (await canvas.findByRole("button", press("approval-revise-cancel"))).focus();
+    await userEvent.keyboard("{Enter}");
+    await canvas.findByRole("button", press("ext-fix"));
+  },
+};
+export const RevisionFailed: Story<ApprovalCardProps> = {
+  args: { onRevise: fn(async () => false) },
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(canvas.getByRole("button", press("ext-fix")));
+    await userEvent.type(await canvas.findByRole("textbox"), "\nよろしくお願いいたします。");
+    await userEvent.click(canvas.getByRole("button", press("approval-revise-save")));
+    await canvas.findByText(message("ja", "approval-revise-failed"));
+  },
+};
 export const AwaitingLiveSend = withItem({ route: { kind: "live", from: "agent@example.com" } });
 export const AwaitingLoopback = withItem({ route: { kind: "loopback", from: "agent@example.com" } });
 export const AwaitingOtherDecider = withItem({ isDecider: false });

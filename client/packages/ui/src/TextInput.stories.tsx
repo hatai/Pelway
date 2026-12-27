@@ -29,4 +29,5 @@ export const Multiline: Story<TextInputProps> = {
   args: { label: "本文", multiline: true, value: "お世話になっております。\n納期を1週間延ばしたいです。" },
 };
 export const Invalid: Story<TextInputProps> = { args: { invalid: true } };
+export const ReadOnly: Story<TextInputProps> = { args: { readOnly: true } };
 export const Disabled: Story<TextInputProps> = { args: { disabled: true } };

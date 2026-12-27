@@ -162,6 +162,91 @@ test("本文を保存できなければ、理由を出して書いた文を残�
   expect((card().getByLabelText(ja("approval-revise-label")) as HTMLTextAreaElement).value).toBe("届かない文");
 });
 
+describe("フォーカス", () => {
+  const focused = () => document.activeElement;
+  const editor = () => card().getByLabelText(ja("approval-revise-label")) as HTMLTextAreaElement;
+  const press = (key: MessageKey) => {
+    button(key).focus();
+    fireEvent.click(button(key));
+  };
+  /** 保存の返事を、呼ぶまで止める。 */
+  const holdSave = (reply: "saved" | "failed") => {
+    let release = () => {};
+    const held = new Promise<void>((resolve) => (release = resolve));
+    server.responder = async (request, serve) => {
+      if (!request.path.endsWith("/revise")) return serve(request);
+      await held;
+      if (reply === "failed") throw new Error("refused");
+      return serve(request);
+    };
+    return release;
+  };
+
+  test("「直す」で編集欄へ、「やめる」で「直す」へ移る", async () => {
+    await open();
+    press("ext-fix");
+    expect(focused()).toBe(editor());
+    press("approval-revise-cancel");
+    expect(focused()).toBe(button("ext-fix"));
+  });
+
+  test("保存できると「直す」へ移る。保存中も編集欄は無効にならない", async () => {
+    await open();
+    press("ext-fix");
+    write("直した本文");
+    const release = holdSave("saved");
+    press("approval-revise-save");
+    await waitFor(() => expect(editor().readOnly).toBe(true));
+    expect(editor().disabled).toBe(false);
+    release();
+    await waitFor(() => expect(focused()).toBe(button("ext-fix")));
+    expect(button("ext-fix").disabled).toBe(false);
+  });
+
+  test("保存できなければ、編集欄へ戻る", async () => {
+    await open();
+    press("ext-fix");
+    write("届かない文");
+    holdSave("failed")();
+    press("approval-revise-save");
+    await waitFor(() => expect(card().getByText(ja("approval-revise-failed"))).toBeTruthy());
+    expect(focused()).toBe(editor());
+    expect(editor().readOnly).toBe(false);
+  });
+
+  test("保存を待つ間にカードの外へ移っていたら、フォーカスを奪わない", async () => {
+    await open();
+    press("ext-fix");
+    write("直した本文");
+    const release = holdSave("saved");
+    press("approval-revise-save");
+    const composer = screen.getByRole("textbox", { name: ja("channel.compose") });
+    composer.focus();
+    release();
+    await waitFor(() => expect(button("ext-fix").disabled).toBe(false));
+    expect(focused()).toBe(composer);
+  });
+
+  test("「最新の版を見る」の後は、カードの見出しへ移る", async () => {
+    await open();
+    server.addCard(CARD, "別の画面で直した本文").card_version = 2;
+    await poll();
+    press("approval-show-latest");
+    await waitFor(() => expect(card().getByText("別の画面で直した本文")).toBeTruthy());
+    expect(focused()).toBe(card().getByRole("heading", { name: QUESTION }));
+  });
+
+  test("「やめる」の後に「直す」を押せなければ、カードの見出しへ移る", async () => {
+    await open();
+    press("ext-fix");
+    server.addCard(CARD, "別の画面で直した本文").card_version = 2;
+    await poll();
+    press("approval-revise-cancel");
+    expect(button("ext-fix").disabled).toBe(true);
+    expect(focused()).toBe(card().getByRole("heading", { name: QUESTION }));
+  });
+});
+
 test("英語でも、カードと再承認の知らせを出す", async () => {
   server.addCard(CARD, BODY).card_version = 2;
   await open("en");

@@ -3,6 +3,8 @@
 // new_demo_seeded）と同じ形。入力の検査と、応答のステータスと JSON は実サーバー
 // （crates/pelway-http/src/lib.rs の read_request・handle_*・query_param*・HttpError と、crates/pelway-contract の
 // decision.rs（同じ動きの DecisionBoard を使う）・store.rs の post_message・ledger.rs の revise_body・approve・confirm_outcome）に揃える。ずれると、実サーバーなら拒まれる要求をこの上の試験が成功として通す。
+// E2E はこのファイルを Node で動かすので、Bun の API は使わない。
+import { createHash } from "node:crypto";
 import type {
   ApprovalCard,
   ApproveOutcome,
@@ -340,7 +342,9 @@ export function createFakePelwayServer(): FakePelwayServer {
   /** 済んだ承認。冪等キーごとに、結び付けた内容と結果を持つ。 */
   const approvals = new Map<string, { bound: string; outcome: ApproveOutcome }>();
   const hashOf = (payload: ApprovalCard["payload"]) =>
-    `sha256:${new Bun.CryptoHasher("sha256").update(JSON.stringify({ ...payload, body: payload.body.trimEnd() })).digest("hex")}`;
+    `sha256:${createHash("sha256")
+      .update(JSON.stringify({ ...payload, body: payload.body.trimEnd() }))
+      .digest("hex")}`;
   const addCard = (cardId: string, body: string): ApprovalCard => {
     const payload: ApprovalCard["payload"] = {
       action_kind: "customer_send",

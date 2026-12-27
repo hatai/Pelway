@@ -32,3 +32,34 @@ test("サーバーが止まると、つながっていないと出る", async ({
   await server.stop();
   await expect(screen.getByText("つながっていません")).toBeVisible();
 });
+
+test("承認カードを、キーボードだけで続けて直せる。Enter を続けて押しても承認にならない", async ({
+  keyboard,
+  screen,
+  server,
+}) => {
+  server.addCard("card-e2e", "納期を2週間延ばしたいです。");
+  await screen.getByRole("option", "山本").tap();
+  const fix = screen.getByRole("button", "直す");
+  const editor = screen.getByRole("textbox", "本文を直す");
+  await fix.focus();
+  await keyboard.press("Enter");
+  await expect(editor).toBeFocused();
+  // 「直す」を押した Enter が、編集欄に改行として入らない。
+  await expect(editor).toHaveValue("納期を2週間延ばしたいです。");
+
+  await keyboard.press("Tab");
+  await expect(screen.getByRole("button", "やめる")).toBeFocused();
+  await keyboard.press("Enter");
+  await expect(fix).toBeFocused();
+  await keyboard.press("Enter");
+  await expect(editor).toBeFocused();
+
+  await keyboard.type("至急です。");
+  await keyboard.press("Tab");
+  await expect(screen.getByRole("button", "直した本文を保存")).toBeFocused();
+  await keyboard.press("Enter");
+  await expect(fix).toBeFocused();
+  expect(server.cards.get("card-e2e")).toMatchObject({ card_version: 2, state: "awaiting_send_approval" });
+  expect(server.sends).toEqual([]);
+});
