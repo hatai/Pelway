@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { generateThemeVariables } from "@pelway/tokens/generate";
+import { generateThemesCss } from "@pelway/tokens";
 
 const css = readFileSync(join(import.meta.dir, "components.css"), "utf8");
 
@@ -56,17 +56,21 @@ test("承認カードの中のフォーカス枠は、どの配色でも、接�
     // 知らせの帯の中の「最新の版を見る」
     ["--pw-focus-ring", tokenOf(".pw-tone-warning", "background")],
   ] as const;
-  const { themes } = generateThemeVariables(
-    readFileSync(join(import.meta.dir, "../../../../docs/design-system/tokens/pelway.tokens.json"), "utf8"),
-  );
-  const low = Object.entries(themes).flatMap(([theme, { base }]) =>
+  const tokens = join(import.meta.dir, "../../../../docs/design-system/tokens/pelway.tokens.json");
+  const values = declarations(generateThemesCss(readFileSync(tokens, "utf8")));
+  const themes = [...new Set(values.flatMap((entry) => /^\[data-pw-theme="([^"]+)"\] \{/.exec(entry)?.[1] ?? []))];
+  const colorOf = (theme: string, token: string) => {
+    const head = `[data-pw-theme="${theme}"] { ${token}: `;
+    return values.find((entry) => entry.startsWith(head))?.slice(head.length) ?? "";
+  };
+  const low = themes.flatMap((theme) =>
     pairs.flatMap(([ring, ground]) => {
-      const ratio = contrast(base[ring] ?? "", base[ground] ?? "");
+      const ratio = contrast(colorOf(theme, ring), colorOf(theme, ground));
       return ratio >= 3 ? [] : [`${theme}: ${ring} と ${ground} は ${ratio.toFixed(2)}`];
     }),
   );
   expect(low).toEqual([]);
-  expect(Object.keys(themes)).toEqual(expect.arrayContaining(["light", "dark"]));
+  expect(themes).toEqual(expect.arrayContaining(["light", "dark"]));
 });
 
 test("会話の入力欄は静止時に枠が無く、AI アバターは地の色と違う線を内側に持つ", () => {
