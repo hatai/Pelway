@@ -389,3 +389,20 @@ fn unsafe_workspace_ids_are_refused() {
     }
     assert_eq!(f.files(), [""; 0]);
 }
+
+#[test]
+fn files_on_the_volume_count_against_the_workspace_quota() {
+    let f = fixture("quota");
+    let files = f.root.join("volume/workspaces/ws-a/attachments");
+    std::fs::create_dir_all(&files).expect("create_dir_all");
+    // 前のプロセスが残した大きなファイル（中身を書かず、大きさだけを持たせる）。
+    let old = std::fs::File::create(files.join("old")).expect("create");
+    old.set_len(10 * 1024 * 1024 * 1024 - 10).expect("set_len");
+    let stage = |ws: &str, bytes: &[u8]| {
+        let staged = f.vault.stage(&ws.into(), Some(bytes.len() as u64), bytes);
+        staged.map(drop)
+    };
+    assert_eq!(stage(WS, b"12345678901"), Err(StageError::QuotaExceeded));
+    assert_eq!(stage(WS, b"1234567890"), Ok(()));
+    assert_eq!(stage("ws-b", b"12345678901"), Ok(()));
+}

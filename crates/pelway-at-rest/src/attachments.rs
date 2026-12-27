@@ -85,8 +85,8 @@ impl AttachmentStore {
         futures::executor::block_on(self.store.put_multipart(&location)).map_err(map_store_error)
     }
 
-    /// 一時領域の `staged` を、添付 `name` として不変 key へ 1 回の rename で移す。`name` には、
-    /// まだ使っていない採番済みの ID を渡す（既にある key は上書きされる）。
+    /// 一時領域の `staged` を、添付 `name` として不変 key へ 1 回の rename で移す。既にある key は
+    /// 断る。rename は宛先を置き換えるので、同じ volume で同時に呼ばない。
     pub(crate) fn publish_staged(
         &self,
         workspace: &str,
@@ -95,7 +95,16 @@ impl AttachmentStore {
     ) -> Result<(), AttachmentError> {
         let from = staging_location(workspace, staged)?;
         let to = location(workspace, name)?;
-        futures::executor::block_on(self.store.rename(&from, &to)).map_err(map_store_error)
+        let path = self.store.path_to_filesystem(&to);
+        let used = path.map_err(map_store_error)?.try_exists();
+        if used.map_err(|err| map_io_error(&err))? {
+            return Err(AttachmentError::Io("不変 key が既にある".to_owned()));
+        }
+        futures::executor::block_on(self.store.rename(&from, &to)).map_err(|err| {
+            // 移した後の同期で失敗した場合もある。
+            let _ = self.remove_published(workspace, name);
+            map_store_error(err)
+        })
     }
 
     /// `workspace` の不変 key にある中身の合計。参照の無いものも数える。
@@ -243,6 +252,23 @@ mod tests {
         ));
         std::fs::create_dir_all(&root).expect("temp root");
         root
+    }
+
+    #[test]
+    fn publishing_to_a_used_key_keeps_the_saved_bytes() {
+        let root = temp_root("used-key");
+        let store = AttachmentStore::local(&root).expect("local store");
+        store.put("ws-synthetic", "att-1", b"saved").expect("put");
+        let staged = root.join("staging/ws-synthetic/up-1");
+        std::fs::create_dir_all(&staged).expect("create_dir_all");
+        std::fs::write(staged.join("content"), b"new").expect("write");
+
+        let publish = |id| store.publish_staged("ws-synthetic", "up-1", id);
+        assert!(matches!(publish("att-1"), Err(AttachmentError::Io(_))));
+        assert_eq!(store.get("ws-synthetic", "att-1").expect("get"), b"saved");
+        publish("att-2").expect("空いている key には移せる");
+        assert_eq!(store.get("ws-synthetic", "att-2").expect("get"), b"new");
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]

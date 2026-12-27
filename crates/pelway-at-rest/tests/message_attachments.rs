@@ -293,7 +293,7 @@ fn origin_is_decided_by_the_server() {
 #[test]
 fn failed_move_leaves_no_message_and_no_file() {
     let mut f = fixture("move");
-    let (first, second) = (f.stage(TEXT), f.stage(b"second"));
+    let (first, second, again) = (f.stage(TEXT), f.stage(b"second"), f.stage(TEXT));
     // 2 件目だけ、移す前に一時ファイルを失わせる。
     let lost = f
         .files()
@@ -307,11 +307,22 @@ fn failed_move_leaves_no_message_and_no_file() {
     );
     drop((first, second));
     assert!(f.listed().is_empty());
-    assert_eq!(f.files(), [""; 0]);
+    // 残るのは、まだ使っていない一時ファイルだけ。
+    assert_eq!(f.files().len(), 1);
+    assert!(f.files()[0].contains(again.id().0.as_str()));
 
-    let again = f.stage(TEXT);
+    // 片付けの後の容量は、実際に残っているファイルに合わせる。
+    let left = f.root.join("volume/workspaces/ws-a/attachments/left");
+    let left = std::fs::File::create(left).expect("create");
+    let free = TEXT.len() as u64 + 1;
+    left.set_len(10 * 1024 * 1024 * 1024 - free)
+        .expect("set_len");
     f.post(message(Some("cm-1"), vec![attachment("a.txt", &again)]))
         .expect("送り直せる");
+    drop(again);
+    let over = f.vault.stage(&WS.into(), Some(2), &b"xy"[..]);
+    assert_eq!(over.err(), Some(StageError::QuotaExceeded));
+    f.stage(b"x");
 }
 
 /// 保存先の、次の確定の壊れ方。

@@ -17,7 +17,7 @@ use pelway_contract::store::{
 };
 
 use crate::attachments::AttachmentError;
-use crate::vault::{AttachmentVault, Encryption, Reservation, StagedContent, random_id};
+use crate::vault::{AttachmentVault, Encryption, Reservation, StagedContent, lock, random_id};
 
 /// 原提供元の種類。発言の `member_kind` から決める。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -75,8 +75,6 @@ pub(crate) struct State {
     pub(crate) rows: HashMap<WorkspaceId, HashMap<AttachmentId, AttachmentRow>>,
     /// 発言が確定したか分からない行。読み直した発言と照らすまで、読めないままにする。
     unsettled: Vec<AttachmentRow>,
-    /// 不変 key にある中身の合計。最初に使うときにファイルから数える。
-    pub(crate) stored: HashMap<WorkspaceId, u64>,
 }
 
 impl State {
@@ -165,6 +163,8 @@ impl AttachmentStorage for AttachmentVault {
                 attachment_id,
             });
         }
+        // 移し終えるまで、受け取りの側に数え直させない。
+        let mut stored = lock(&self.stored);
         // Bot の発言の添付の出口検査（#461）はここに入る。止める添付を不変 key に置かない。
         for (moved, (attachment, row)) in attachments.iter().zip(&rows).enumerate() {
             let (workspace, id) = (workspace_id.as_str(), row.attachment_id.as_str());
@@ -175,22 +175,21 @@ impl AttachmentStorage for AttachmentVault {
                 continue;
             };
             tracing::error!(error = %err, "添付を不変 key へ移せない");
-            // 移した後の片付けで失敗した場合もあるので、いまの 1 件も消す。
-            for row in &rows[..=moved] {
+            for row in &rows[..moved] {
                 let removed = self
                     .files
                     .remove_published(workspace, row.attachment_id.as_str());
-                if let Err(err) = removed
-                    && err != AttachmentError::NotFound
-                {
-                    tracing::warn!(error = %err, "参照の無い添付が残った");
-                    *state.stored.entry(workspace_id.clone()).or_default() += row.size;
+                if let Err(err) = removed {
+                    tracing::warn!(error = %err, "参照の無い添付が残ったかもしれない");
                 }
             }
+            // 消えたかどうかはエラーから分からないので、次の予約で数え直す。
+            stored.remove(workspace_id);
             return Err(StoreError::Unavailable);
         }
-        *state.stored.entry(workspace_id.clone()).or_default() +=
-            rows.iter().map(|row| row.size).sum::<u64>();
+        if let Some(stored) = stored.get_mut(workspace_id) {
+            *stored += rows.iter().map(|row| row.size).sum::<u64>();
+        }
         let refs = rows.iter().map(AttachmentRow::to_ref).collect();
         let saved = state.rows.entry(workspace_id.clone()).or_default();
         saved.extend(rows.into_iter().map(|row| (row.attachment_id.clone(), row)));

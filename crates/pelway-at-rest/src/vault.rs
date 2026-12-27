@@ -120,6 +120,8 @@ pub struct AttachmentVault {
     allowed_mimes: &'static [&'static str],
     reserved: Reserved,
     state: Mutex<State>,
+    /// 不変 key にある中身の合計。最初に要るときに、実際のファイルを数える。
+    pub(crate) stored: Mutex<HashMap<WorkspaceId, u64>>,
 }
 
 impl std::fmt::Debug for AttachmentVault {
@@ -187,6 +189,7 @@ impl AttachmentVault {
             allowed_mimes,
             reserved: Reserved::default(),
             state: Mutex::default(),
+            stored: Mutex::default(),
         })
     }
 
@@ -280,18 +283,18 @@ impl AttachmentVault {
 
     /// 並行する受け取りの分も合わせて、書き始める前に容量を確保する。
     fn reserve(&self, workspace_id: &WorkspaceId, bytes: u64) -> Result<Reservation, StageError> {
-        let mut state = self.state();
-        let stored = if let Some(stored) = state.stored.get(workspace_id) {
-            *stored
+        let mut stored = lock(&self.stored);
+        let used = if let Some(used) = stored.get(workspace_id) {
+            *used
         } else {
-            let stored = self.files.stored_bytes(workspace_id.as_str())?;
-            state.stored.insert(workspace_id.clone(), stored);
-            stored
+            let used = self.files.stored_bytes(workspace_id.as_str())?;
+            stored.insert(workspace_id.clone(), used);
+            used
         };
         let mut reserved = lock(&self.reserved);
         let total = reserved.entry(workspace_id.clone()).or_default();
         let wanted = *total + bytes;
-        if wanted > STAGING_QUOTA || stored + wanted > WORKSPACE_QUOTA {
+        if wanted > STAGING_QUOTA || used + wanted > WORKSPACE_QUOTA {
             return Err(StageError::QuotaExceeded);
         }
         *total = wanted;
@@ -317,7 +320,7 @@ impl AttachmentVault {
     }
 }
 
-fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+pub(crate) fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
