@@ -71,10 +71,8 @@ impl NoticeLog {
         while self.entries.len() > retention::NOTICES_MAX
             || self.body_bytes > retention::NOTICE_BODY_BYTES_MAX
         {
-            let Some(oldest) = self.entries.pop_front() else {
-                break;
-            };
-            self.body_bytes -= oldest.body.len();
+            let oldest = self.entries.pop_front();
+            self.body_bytes -= oldest.map_or(0, |notice| notice.body.len());
             self.dropped += 1;
         }
     }
@@ -162,20 +160,22 @@ impl ReplyGuardRateLimiter {
     /// 止めた本文だけを繰り返す暴走も連続投稿として止めるため。
     pub(crate) fn allow_attempt(&mut self, input: &crate::store::NewMessage, now: TsMs) -> bool {
         self.sweep(now);
+        let key = (input.author_id.clone(), input.channel_id.clone());
+        let in_channel = self.by_channel.get_mut(&key);
+        let is_new_channel = in_channel.is_none();
+        // 合計には数えない。数えると、1 つのチャンネルの暴走がほかの発言まで止める。
+        if in_channel.is_some_and(|t| !count_attempt(t, now, rate_limits::BOT_POSTS_PER_WINDOW)) {
+            return false;
+        }
         let all = self.by_member.entry(input.author_id.clone()).or_default();
-        // 合計の上限に達した試行ではチャンネルの記録を作らない。宛先を変え続けても
-        // 記録は増えない。
         if !count_attempt(all, now, rate_limits::BOT_POSTS_PER_WINDOW_ALL_CHANNELS) {
             return false;
         }
-        let key = (input.author_id.clone(), input.channel_id.clone());
-        let in_channel = self.by_channel.entry(key).or_default();
-        if count_attempt(in_channel, now, rate_limits::BOT_POSTS_PER_WINDOW) {
-            return true;
+        // 合計の上限で止めた試行では記録を作らない。宛先を変え続けても記録は増えない。
+        if is_new_channel {
+            self.by_channel.insert(key, VecDeque::from([now]));
         }
-        // 合計に残すと、1 つのチャンネルの暴走がほかのチャンネルの発言まで止める。
-        all.pop_back();
-        false
+        true
     }
 
     /// 窓から抜けた記録しか持たない投稿者とチャンネルを、窓 1 つにつき 1 回捨てる。

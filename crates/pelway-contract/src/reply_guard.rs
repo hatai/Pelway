@@ -460,10 +460,8 @@ fn is_payload(flag: u8, value: &str) -> bool {
     let separator = if flag == b'd' { '=' } else { ':' };
     value.starts_with(['\'', '"', '$', '@'])
         || value.split_once(separator).is_some_and(|(name, _)| {
-            !name.is_empty()
-                && name
-                    .bytes()
-                    .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
+            let in_name = |c: char| c.is_ascii_alphanumeric() || matches!(c, '-' | '_');
+            !name.is_empty() && name.chars().all(in_name)
         })
 }
 
@@ -472,20 +470,19 @@ fn ends_command(c: char) -> bool {
     matches!(c, ';' | '|' | '&' | '`')
 }
 
-/// `text` の先頭の語の長さと、引用符が閉じないまま終わったか。
+/// `text` の先頭の語の長さと、引用符が閉じないまま終わったか。引用符の外の ASCII
+/// でない文字（`'x=1'、` の読点など）は、続く説明文とみなして語に含めない。
 fn shell_word(text: &str) -> (usize, bool) {
     let mut quote = None;
-    let mut escaped = false;
-    for (at, c) in text.char_indices() {
+    let mut chars = text.char_indices();
+    while let Some((at, c)) = chars.next() {
         if let Some(open) = quote {
-            if escaped {
-                escaped = false;
-            } else if c == '\\' && open == '"' {
-                escaped = true;
+            if c == '\\' && open == '"' {
+                chars.next();
             } else if c == open {
                 quote = None;
             }
-        } else if c.is_whitespace() || ends_command(c) {
+        } else if c.is_whitespace() || ends_command(c) || !c.is_ascii() {
             return (at, false);
         } else if matches!(c, '\'' | '"')
             // 英文の省略（isn't）を引用符の始まりにしない。
@@ -503,27 +500,25 @@ fn has_short_flag_payload(args: &str) -> (bool, usize) {
     let mut rest = args;
     // 直前のフラグが次の語を値に取るか。データとヘッダーならそのフラグ。
     let mut value_of: Option<Option<u8>> = None;
-    let mut payload = false;
+    let mut after_long_flag = false;
     // 複数行に分けた値は、宛先が後の行にあることもあるので宛先を求めない。
-    let mut multiline_payload = false;
-    let mut words = 0;
-    let mut destination = false;
-    loop {
+    let (mut payload, mut multiline_payload) = (false, false);
+    let (mut words, mut destination) = (0, false);
+    let prose_follows = loop {
         rest = rest.trim_start();
-        // かな・漢字で始まる語からは説明文とみなす。
-        if rest
-            .chars()
-            .next()
-            .is_none_or(|c| ends_command(c) || (c.is_alphanumeric() && !c.is_ascii()))
-        {
-            break;
+        match rest.chars().next() {
+            None => break false,
+            Some(c) if c == '#' || ends_command(c) => break false,
+            Some(c) if !c.is_ascii() => break true,
+            Some(_) => {}
         }
         let (len, unclosed) = shell_word(rest);
         let word = &rest[..len];
         if word == "curl" {
-            break;
+            break false;
         }
         rest = &rest[len..];
+        let after_long_flag = std::mem::replace(&mut after_long_flag, word.starts_with("--"));
         let (flag, value) = match (value_of.take(), short_flag(word.as_bytes())) {
             (Some(Some(flag)), _) => (flag, word),
             (Some(None), _) => continue,
@@ -537,11 +532,17 @@ fn has_short_flag_payload(args: &str) -> (bool, usize) {
                 continue;
             }
             (None, ShortFlag::Other) => {
-                if !word.starts_with('-') {
-                    words += 1;
-                    let word = word.trim_end_matches(['.', ',', ':', ')']);
-                    destination |= word.contains(['/', '.', ':', '$', '-']) || word == "localhost";
+                let is_word =
+                    !word.starts_with('-') && word.contains(|c: char| c.is_ascii_alphanumeric());
+                // 宛先らしい形を見るのは最初の語だけ。英語の説明文の後ろの語
+                // （application/json など）を宛先としない。
+                if is_word && words == 0 {
+                    destination = word
+                        .trim_end_matches(['.', ',', ':', ')'])
+                        .contains(['/', '.', ':', '$']);
                 }
+                // 長いフラグの後ろの普通の語は、そのフラグの値（`--request POST`）とみなす。
+                words += usize::from(is_word && (destination || !after_long_flag));
                 continue;
             }
         };
@@ -549,26 +550,30 @@ fn has_short_flag_payload(args: &str) -> (bool, usize) {
             payload = true;
             multiline_payload |= unclosed;
         }
-    }
-    // 宛先らしい形が無くても、残りの語が 1 つだけなら宛先とみなす（`curl -d x=1 api`）。
-    // 英語の説明文は語が続く。
-    let hit = multiline_payload || (payload && (destination || words == 1));
+    };
+    // 宛先らしい形が無くても、残りの語が 1 つだけでコマンドが終わるなら宛先とみなす
+    // （`curl -d x=1 api`）。説明文は語が続く。
+    let hit = multiline_payload || (payload && (destination || (words == 1 && !prose_follows)));
     (hit, args.len() - rest.len())
 }
 
-/// 行の中で、短いフラグでデータかヘッダーを渡す最初の curl の位置。
+/// 行の中で、短いフラグでデータかヘッダーを渡す最初の curl の位置。値と宛先の両方を
+/// 求めるので、直前が文の語（`Run curl …`）でもコマンドとみなす。
 fn short_flag_command_at(line: &str) -> Option<usize> {
     const WORD: &str = "curl";
+    let word_char = |c: char| c.is_ascii_alphanumeric() || c == '_';
     let mut from = 0;
     while let Some(found) = line[from..].find(WORD) {
         let at = from + found;
         from = at + WORD.len();
-        if is_command_at(line, at, WORD) {
-            let (hit, read) = has_short_flag_payload(&line[from..]);
+        // "curl" と引用符で囲んだ言及の閉じを、引用符の始まりと読まない。
+        let args = line[from..].trim_start_matches(['"', '\'']);
+        if !line[..at].ends_with(word_char) && !args.starts_with(word_char) {
+            let (hit, read) = has_short_flag_payload(args);
             if hit {
                 return Some(at);
             }
-            from += read;
+            from = line.len() - args.len() + read;
         }
     }
     None
@@ -617,33 +622,35 @@ fn logical_line_spans(body: &str) -> Vec<LogicalLine> {
     out
 }
 
-/// 行の中でコマンド位置にある語 `word` から後ろの部分。無ければ None。
+/// 行の中でコマンド位置にある語 `word` から後ろの部分。無ければ None。コマンド位置は行頭か、直前（空白を除く）が英数字・かな・漢字でない位置（句読点・全角コロン・箇条書き・引用・番号付きの後ろ）、sudo 等の前置語の直後、語の直後の引数が `-` か URL で始まるとき。文中の言及（直前に英数字・かな・漢字が続く場合と、直後の最初の語がかな・漢字で始まる説明の場合）は対象にしない。sudo 等の前置語の直後は説明の形でもコマンドとみなす。
 fn command_word_at<'a>(line: &'a str, word: &str) -> Option<(usize, &'a str)> {
-    line.match_indices(word)
-        .find_map(|(at, _)| is_command_at(line, at, word).then(|| (at, &line[at..])))
-}
-
-/// 行の `at` にある語 `word` がコマンド位置にあるか。コマンド位置は行頭か、直前（空白を除く）が英数字・かな・漢字でない位置（句読点・全角コロン・箇条書き・引用・番号付きの後ろ）、sudo 等の前置語の直後、語の直後の引数が `-` か URL で始まるとき。文中の言及（直前に英数字・かな・漢字が続く場合と、直後の最初の語がかな・漢字で始まる説明の場合）は対象にしない。sudo 等の前置語の直後は説明の形でもコマンドとみなす。
-fn is_command_at(line: &str, at: usize, word: &str) -> bool {
     const PREFIX_WORDS: [&str; 4] = ["sudo", "env", "xargs", "nohup"];
-    let ends_word = |text: &str| {
-        text.chars()
+    line.match_indices(word).find_map(|(at, _)| {
+        let before = line[..at].trim_end();
+        let prefixed = PREFIX_WORDS.iter().any(|w| {
+            before.strip_suffix(w).is_some_and(|head| {
+                head.chars()
+                    .next_back()
+                    .is_none_or(|c| !c.is_alphanumeric())
+            })
+        });
+        let before_ok = before
+            .chars()
             .next_back()
             .is_none_or(|c| !c.is_alphanumeric())
-    };
-    let before = line[..at].trim_end();
-    let prefixed = PREFIX_WORDS
-        .iter()
-        .any(|w| before.strip_suffix(w).is_some_and(ends_word));
-    let after = &line[at + word.len()..];
-    // 直前の文字で判定できない形（Run curl・次に curl・まず wget）も、直後の引数が - か URL で始まればコマンド位置とみなす。
-    let arg = after.trim_start();
-    let arg_like =
-        arg.starts_with('-') || arg.starts_with("http://") || arg.starts_with("https://");
-    let mention = arg.starts_with(|c: char| c.is_alphanumeric() && !c.is_ascii());
-    (ends_word(before) || prefixed || arg_like)
-        && (prefixed || !mention)
-        && !after.starts_with(|c: char| c.is_alphanumeric() || c == '_')
+            || prefixed;
+        let after = &line[at + word.len()..];
+        // 直前の文字で判定できない形（Run curl・次に curl・まず wget）も、直後の引数が - か URL で始まればコマンド位置とみなす。
+        let arg = after.trim_start();
+        let arg_like =
+            arg.starts_with('-') || arg.starts_with("http://") || arg.starts_with("https://");
+        let mention = arg.starts_with(|c: char| c.is_alphanumeric() && !c.is_ascii());
+        let word_char = |c: char| c.is_alphanumeric() || c == '_';
+        ((before_ok || arg_like)
+            && (prefixed || !mention)
+            && after.chars().next().is_none_or(|c| !word_char(c)))
+        .then_some((at, &line[at..]))
+    })
 }
 
 /// 内部制御用のセンチネル・タグ（思考・システムの内部タグ）。どれも `<` で始まる。
@@ -673,8 +680,7 @@ fn is_provider_error_echo(body: &str) -> bool {
     is_http_status_line(first) || trimmed.starts_with("{\"error\"")
 }
 
-/// 発言全体が Java か Node.js のスタックトレースか。漏洩系なのでフェンスの中も数え、
-/// フェンスの行だけを除く（しきい値は thresholds 参照）。
+/// 発言全体が Java か Node.js のスタックトレースか。漏洩系なのでフェンスの中も数える。
 fn is_stack_trace(body: &str) -> bool {
     let (mut lines, mut traced) = (0, 0);
     for line in body.lines() {
@@ -1050,9 +1056,10 @@ mod tests {
     }
 
     fn all_blocked_as_script(bodies: &[&str]) {
-        for body in bodies {
-            assert_eq!(blocks(body), ReplyGuardPattern::ExecutionScript, "{body}");
-        }
+        let script = ReplyGuardPattern::ExecutionScript;
+        bodies
+            .iter()
+            .for_each(|b| assert_eq!(blocks(b), script, "{b}"));
     }
 
     #[test]
@@ -1067,6 +1074,8 @@ mod tests {
             "curl -X POST -d 'x=1' api",
             "curl -H 'a: \"b; c\"' internal-api/v1",
             "curl -s status; curl -d 'x=1' internal-api/v1",
+            "\"curl\" で確認します: curl -d 'x=1' internal-api/v1",
+            "curl --request POST -d 'x=1' internal-api/v1",
             "curl \\\n  -d 'x=1' \\\n  internal-api/v1",
         ]);
         // 同じ行の言及ではなく、値を渡すコマンドの位置を示す。
@@ -1081,6 +1090,8 @@ mod tests {
             "curl internal-api/v1 -H 'X-API-Key: synthetic'",
             "curl -H'X-API-Key: synthetic' internal-api/v1",
             "curl internal-api/v1 -d'x=1'",
+            "Run curl internal-api/v1 -d 'x=1'",
+            "まずcurl internal-api/v1 -d 'x=1' を実行します",
             "curl -dx=1 internal-api/v1",
         ]);
     }
@@ -1119,6 +1130,14 @@ mod tests {
             "Use curl -d to send form data to example.com.",
             "curl -H 'Name: value' adds a header to the request.",
             "curl -H 'Name: value' の形でヘッダーを付けます",
+            "- curl -d 'x=1' → データを送ります",
+            "- curl -H 'Name: value' : ヘッダーを付ける",
+            "curl -H 'Name: value'  # ヘッダーを付ける",
+            "curl -d 'x=1' （フォームのデータを送る）",
+            "curl -d 'x=1' POST で送ります",
+            "curl -d 'x=1'、-H 'a: b' などのフラグを使います",
+            "curl -d 'x=1' sends a form-encoded POST request.",
+            "curl -H 'Accept: application/json' sets the content-type header.",
             "curl -s を使い、cut -d ',' -f1 a.csv で分けます",
             "curl internal-api/v1 | cut -d '\"' -f4",
         ] {
@@ -1131,8 +1150,10 @@ mod tests {
         const LEN: usize = 64 * 1024;
         for unit in ["-d a ", "curl -d ", "curl;-d ", "curl/", "-H '", "curl 'a "] {
             let body = format!("curl {} -d", unit.repeat(LEN / unit.len()));
-            // 判定の結果は問わない。語数の 2 乗の走査なら、ここで試験が終わらない。
+            // 判定の結果は問わない。今の走査はデバッグビルドでも数十ミリ秒で終わる。
+            let started = std::time::Instant::now();
             let _ = check_reply_body(&body, &strict());
+            assert!(started.elapsed().as_secs() < 2, "{unit:?}");
         }
         is_allowed(&format!("curl {}", "-d a ".repeat(LEN / 5)), &strict());
     }

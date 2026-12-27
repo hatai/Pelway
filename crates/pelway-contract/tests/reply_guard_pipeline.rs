@@ -325,16 +325,12 @@ fn reply_guard_rejection_records_are_bounded() {
         let _ = store.check_bot_body(&ch, "");
     }
     assert_eq!(store.reply_guard_notices().len(), retention::NOTICES_MAX);
-    assert_eq!(
-        store.reply_guard_audit_entries().len(),
-        retention::AUDIT_ENTRIES_MAX
-    );
+    let audited = store.reply_guard_audit_entries().len();
+    assert_eq!(audited, retention::AUDIT_ENTRIES_MAX);
     // 残った件数と捨てた件数を足すと、遮断した回数に戻る。
     assert_eq!(store.reply_guard_audit_dropped(), 5);
-    assert_eq!(
-        store.reply_guard_notices_dropped(),
-        (total - retention::NOTICES_MAX) as u64
-    );
+    let notices_dropped = (total - retention::NOTICES_MAX) as u64;
+    assert_eq!(store.reply_guard_notices_dropped(), notices_dropped);
 
     // 1 件で合計の上限を超える本文は、ほかの通知を押し出さずに欠落として数える。
     let mut store = seeded();
@@ -385,6 +381,19 @@ fn reply_guard_rate_limit_scope_is_explicit() {
     assert_eq!(sent.count(), per_channel);
     assert!((0..per_channel).all(|_| post_to(&mut store, "ch-other", 1_000)));
 
+    // 合計を埋めた後も暴走が続いても、前の発言が窓から抜ければほかは再び通る。
+    let mut store = seeded();
+    for ch in ["ch-b", "ch-c", CH] {
+        assert!((0..per_channel).all(|_| post_to(&mut store, ch, 1_000)));
+    }
+    let end = 1_000 + rate_limits::WINDOW_MS;
+    assert!(
+        (1_001..end)
+            .step_by(1_000)
+            .all(|now| !post_to(&mut store, CH, now))
+    );
+    assert!(post_to(&mut store, "ch-b", end));
+
     // 宛先を変え続ける暴走は合計で止まり、試し続ける間は止まったままになる。
     let mut store = seeded();
     let mut spray = |from: usize, now: u64| {
@@ -426,15 +435,14 @@ fn relaxation_is_visible_to_the_admin_and_lost_on_restart() {
     store
         .set_reply_guard_settings(&ch, &admin, Human, RELAXED)
         .expect("管理者は緩和できる");
-    let state = store
-        .reply_guard_settings_state(&ch, &admin, Human)
-        .expect("管理者は確認できる");
-    assert_eq!(state.settings, RELAXED);
-    assert_eq!(state.last_changed_by, Some(admin.clone()));
+    let relaxed_state = ReplyGuardSettingsState {
+        settings: RELAXED,
+        last_changed_by: Some(admin.clone()),
+    };
+    let state = store.reply_guard_settings_state(&ch, &admin, Human);
+    assert_eq!(state, Ok(relaxed_state));
 
     // 設定は保存先へ書かないので、作り直した保存部は厳しい既定になる。
-    let restarted = seeded()
-        .reply_guard_settings_state(&ch, &admin, Human)
-        .expect("管理者は確認できる");
-    assert_eq!(restarted, ReplyGuardSettingsState::default());
+    let restarted = seeded().reply_guard_settings_state(&ch, &admin, Human);
+    assert_eq!(restarted, Ok(ReplyGuardSettingsState::default()));
 }
