@@ -195,6 +195,10 @@ fn malformed_forms_are_bad_requests() {
             "終わりの区切りが無い",
             good.replace(&format!("{BOUNDARY}--"), ""),
         ),
+        (
+            "終わりの区切りの行に余計な文字",
+            good.replace("--\r\n", "--x\r\n"),
+        ),
         ("知らない項目", good.replace("\"file\"", "\"other\"")),
         ("サーバーが決める値", good.replace("\"body\"", "\"staged\"")),
     ] {

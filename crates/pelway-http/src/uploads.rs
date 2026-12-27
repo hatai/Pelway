@@ -5,7 +5,7 @@
 //! 順に保存層の一時領域へ書く。
 
 use std::cell::RefCell;
-use std::io::{self, Read};
+use std::io::{self, BufRead, Read};
 use std::net::TcpStream;
 use std::time::Instant;
 
@@ -95,7 +95,7 @@ impl Attachments {
             files.push((name, staged?));
         }
         // 途中で切れた要求を、終わりの区切りが届いていても保存しない。
-        io::copy(&mut form.source, &mut io::sink()).map_err(malformed)?;
+        form.finish().map_err(malformed)?;
         Ok((message, files))
     }
 }
@@ -238,6 +238,21 @@ impl<R: Read> Multipart<R> {
         self.in_part = true;
         let part = parse_part_head(&head).ok_or(io::ErrorKind::InvalidData)?;
         Ok(Some(part))
+    }
+
+    /// 終わりの区切りの行を確かめ、本文の終わりまで読む。行に続けられるのは空白だけ。
+    fn finish(&mut self) -> io::Result<()> {
+        let rest = self.buffer.split_off(2);
+        let mut rest = io::BufReader::new(rest.chain(&mut self.source));
+        let mut line = Vec::new();
+        let mut limited = rest.by_ref().take(MAX_PART_HEAD_BYTES as u64);
+        limited.read_until(b'\n', &mut line)?;
+        let padding = line.strip_suffix(b"\r\n").unwrap_or(&line);
+        let is_blank = padding.iter().all(|b| matches!(b, b' ' | b'\t'));
+        if !is_blank || line.len() == MAX_PART_HEAD_BYTES {
+            return Err(io::ErrorKind::InvalidData.into());
+        }
+        io::copy(&mut rest, &mut io::sink()).map(drop)
     }
 
     fn fill(&mut self) -> io::Result<()> {

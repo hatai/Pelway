@@ -225,7 +225,8 @@ impl AttachmentVault {
     /// 中身が無いので、新しい発言には載せられない。
     ///
     /// # Errors
-    /// `content` を読めないとき [`StageError::Interrupted`]。
+    /// `content` を読めないとき [`StageError::Interrupted`]。1 件の上限を超えたとき
+    /// [`StageError::TooLarge`]。
     pub fn stage_for_comparison(
         self: &Arc<Self>,
         workspace_id: &WorkspaceId,
@@ -242,6 +243,9 @@ impl AttachmentVault {
             }
             hasher.update(&chunk[..read]);
             size += read as u64;
+            if size > MAX_ATTACHMENT_BYTES {
+                return Err(StageError::TooLarge);
+            }
         }
         let content = StagedContent {
             content_hash: format!("sha256:{}", hex(&hasher.finalize())),

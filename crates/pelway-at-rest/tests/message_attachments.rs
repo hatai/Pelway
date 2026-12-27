@@ -5,7 +5,9 @@ use std::sync::{Arc, Mutex};
 
 use pelway_at_rest::attachments::AttachmentStore;
 use pelway_at_rest::publish::OriginKind;
-use pelway_at_rest::vault::{AttachmentVault, Encryption, StageError, StagedUpload};
+use pelway_at_rest::vault::{
+    AttachmentVault, Encryption, MAX_ATTACHMENT_BYTES, StageError, StagedUpload,
+};
 use pelway_contract::ids::{AttachmentId, ClientMsgId, WorkspaceId};
 use pelway_contract::member::MemberKind;
 use pelway_contract::store::{
@@ -346,6 +348,9 @@ fn comparison_without_stored_bytes_only_confirms_a_resend() {
     assert_eq!(f.listed().len(), 1);
     drop((same, other));
     assert_eq!(f.files().len(), 1);
+    let over = std::io::Read::take(std::io::repeat(b'a'), MAX_ATTACHMENT_BYTES + 1);
+    let over = f.vault.stage_for_comparison(&WS.into(), over);
+    assert_eq!(over.err(), Some(StageError::TooLarge));
 }
 
 /// 保存先の、次の確定の壊れ方。
