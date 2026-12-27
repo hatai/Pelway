@@ -340,6 +340,8 @@ for (const key of ["Enter", "Space"]) {
 
 test("Tab を押し続けても、フォーカスが上の帯のボタンで止まらない", async ({ keyboard, resize, screen }) => {
   await resize(960, 640);
+  // 会話が出る前は Tab で移れる先が少なく、窓の先頭に戻って「サイドバー」に止まる。
+  await expect(screen.getByText("了解です。資料を確認しておきます")).toBeVisible();
   await screen.getByRole("button", "サイドバー").focus();
   for (let count = 0; count < 3; count += 1) await keyboard.down("Tab");
   await keyboard.up("Tab");
