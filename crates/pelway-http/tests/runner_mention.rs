@@ -39,6 +39,7 @@ fn now() -> u64 {
 
 /// 要求スキーマに合う固定の応答を返すフェイクの gateway（下書き要求には
 /// 下書き JSON、それ以外は A/B JSON）。
+/// 文言は runner の台本の応答と変えてある。同じにすると、応答を使えず台本に落ちても合格する。
 struct FakeGateway {
     draft_to: &'static str,
 }
@@ -57,13 +58,12 @@ impl LlmGateway for FakeGateway {
         let text = if is_draft_schema(&req) {
             json!({
                 "to": self.draft_to,
-                "subject": "案件B 納期のご相談",
-                "body": "お世話になっております。納期を2週間延ばす案で調整させていただけますでしょうか。",
+                "subject": "案件B 納期変更のお願い",
+                "body": "お世話になっております。納期を10日延ばす案で調整させていただけますでしょうか。",
             })
             .to_string()
         } else {
-            r#"{"option_a": "納期を2週間延ばす案", "option_b": "範囲を絞って納期を守る案"}"#
-                .to_owned()
+            r#"{"option_a": "納期を10日延ばす案", "option_b": "先に半分を納める案"}"#.to_owned()
         };
         Ok(ChatReply {
             text,
@@ -208,8 +208,8 @@ fn posted_mention_to_bot_runs_task_to_pending_decision() {
     assert!(
         bot_posts
             .iter()
-            .any(|b| b.contains("案A: 納期を2週間延ばす案")
-                && b.contains("案B: 範囲を絞って納期を守る案")),
+            .any(|b| b.contains("案A: 納期を10日延ばす案")
+                && b.contains("案B: 先に半分を納める案")),
         "A/B 案が投稿される: {bot_posts:?}"
     );
     let pending = ledger.lock().expect("ledger").pending_decisions(
@@ -231,7 +231,7 @@ fn posted_mention_to_bot_runs_task_to_pending_decision() {
     let task = runner.task(&task_id).expect("task");
     let draft = task.draft.as_ref().expect("下書きのデータ");
     assert_eq!(draft.to, "B社 ご担当者");
-    assert!(draft.body.contains("納期を2週間延ばす案"));
+    assert!(draft.body.contains("納期を10日延ばす案"));
     let bot_posts: Vec<String> = store
         .lock()
         .expect("store")
@@ -382,7 +382,7 @@ fn run_demo_until_sent() -> (SocketAddr, CardId, String) {
         decision = get(&pending)[0].clone();
         decision.is_object()
     }));
-    let options = ["案A: 納期を2週間延ばす案", "案B: 範囲を絞って納期を守る案"];
+    let options = ["案A: 納期を10日延ばす案", "案B: 先に半分を納める案"];
     assert!(wait_until(|| hal_said(&options)), "A/B 案が会話に出る");
     let id = DecisionId::from(decision["decision_id"].as_str().expect("decision_id"));
     decide_a(addr, &id, decision["version"].as_u64().expect("version"));
@@ -399,7 +399,7 @@ fn run_demo_until_sent() -> (SocketAddr, CardId, String) {
     assert_eq!(inbox.as_array().map(Vec::len), Some(1));
     let card_id = CardId::from(inbox[0]["card_id"].as_str().expect("card_id"));
     assert!(
-        wait_until(|| hal_said(&["メール下書き", "案件B 納期のご相談"])),
+        wait_until(|| hal_said(&["メール下書き", "案件B 納期変更のお願い"])),
         "下書きが会話に出る"
     );
     let sends = || {
@@ -417,9 +417,9 @@ fn run_demo_until_sent() -> (SocketAddr, CardId, String) {
     let payload = &card["payload"];
     assert_eq!(payload["action_kind"], "customer_send");
     assert_eq!(payload["recipient"], "B社 ご担当者");
-    assert_eq!(payload["subject"], "案件B 納期のご相談");
+    assert_eq!(payload["subject"], "案件B 納期変更のお願い");
     let body = payload["body"].as_str().expect("body");
-    assert!(body.contains("納期を2週間延ばす案"), "{body}");
+    assert!(body.contains("納期を10日延ばす案"), "{body}");
     assert_eq!(sends(), Some(0), "承認するまで送らない");
 
     let new_body = format!("{body}。");
@@ -482,14 +482,14 @@ fn demo_script_runs_over_http_from_request_to_handover() {
     let decisions = after["decisions"].as_array().expect("decisions");
     assert_eq!(decisions.len(), 1);
     assert_eq!(decisions[0]["selected"]["option_id"], "a");
-    assert_eq!(decisions[0]["selected"]["body"], "納期を2週間延ばす案");
+    assert_eq!(decisions[0]["selected"]["body"], "納期を10日延ばす案");
     assert_eq!(decisions[0]["decider"], "m-yamamoto");
 
     let sent = after["sent"].as_array().expect("sent");
     assert_eq!(sent.len(), 1);
     assert_eq!(sent[0]["simulated"], true);
     assert_eq!(sent[0]["payload"]["recipient"], "B社 ご担当者");
-    assert_eq!(sent[0]["payload"]["subject"], "案件B 納期のご相談");
+    assert_eq!(sent[0]["payload"]["subject"], "案件B 納期変更のお願い");
     assert_eq!(sent[0]["payload"]["body"], sent_body, "直した後の本文");
 
     assert_eq!(after["current_state"], "sent_awaiting_reply");
