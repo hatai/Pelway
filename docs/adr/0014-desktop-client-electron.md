@@ -41,7 +41,7 @@ TypeScript に移す。WASM にはしない（v0.7 A2 の「状態と同期はRu
 
 ## Web UI のフレームワーク
 
-Octane（[octanejs/octane](https://github.com/octanejs/octane)。MIT。React の書き方をコンパイルする方式。[oss-platform-and-client.md](../research/oss-platform-and-client.md) 6.5 節、[08](../technical/v0.7/body/08-decisions-open.md) の A2 の行）を使い、版は完全に固定する。React も UI ライブラリも使わない。UI 部品（ボタン、入力欄、一覧、ダイアログ、メニュー、トーストなど）は自前で作る。08 の「A2 の Web UI（Octane）で実装時に決める事項」のうち、「React の併用」は「使わない」で決まり。ビルド基盤（Vite。electron-vite の中で使う）とテスト（`@octanejs/testing-library`）は「運用の仕組み」の「決定」に書いた。それ以外は、その事項に初めて触れる Issue で決める。
+Octane（[octanejs/octane](https://github.com/octanejs/octane)。MIT。React の書き方をコンパイルする方式。[oss-platform-and-client.md](../research/oss-platform-and-client.md) 6.5 節、[08](../technical/v0.7/body/08-decisions-open.md) の A2 の行）を使い、版は完全に固定する。React も UI ライブラリも使わない。例外は「決定」に書いたカタログ（Storybook）だけ。UI 部品（ボタン、入力欄、一覧、ダイアログ、メニュー、トーストなど）は自前で作る。08 の「A2 の Web UI（Octane）で実装時に決める事項」のうち、「React の併用」は「使わない」で決まり。ビルド基盤（Vite。electron-vite の中で使う）とテスト（`@octanejs/testing-library`）は「運用の仕組み」の「決定」に書いた。それ以外は、その事項に初めて触れる Issue で決める。
 
 自前の UI 部品にすると、次の作業を自分たちで持つ。決定は変えず、工数の見込みに入れる。
 
