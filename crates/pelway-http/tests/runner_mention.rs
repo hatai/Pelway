@@ -11,6 +11,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use pelway_contract::approval::{approve_path, card_path, revise_path};
+use pelway_contract::assignee::{assignee_path, handover_path};
 use pelway_contract::decision::{decide_path, decisions_path};
 use pelway_contract::ids::{CardId, ChannelId, DecisionId, MemberId, WorkspaceId};
 use pelway_contract::ledger::ApprovalLedger;
@@ -359,6 +360,11 @@ fn bot_messages_alone_never_send_mail() {
 /// HTTP で通す。失効・重なり・拒否の細かい確認は `http.rs` にある。
 #[test]
 fn draft_becomes_an_approval_card_and_is_sent_after_approval() {
+    run_demo_until_sent();
+}
+
+/// 上の流れを通し、サーバーと、疑似送信したカードと本文を返す。
+fn run_demo_until_sent() -> (SocketAddr, CardId, String) {
     let (addr, ledger, _store, _runner) = start_server();
     let get = |path: &str| http(addr, "GET", &format!("{path}?actor=m-yamamoto"), &[], b"").1;
     post_mention(addr);
@@ -420,4 +426,111 @@ fn draft_becomes_an_approval_card_and_is_sent_after_approval() {
     assert_eq!(outcome["recipient"], "B社 ご担当者");
     assert_eq!(outcome["body"], new_body);
     assert_eq!(sends(), 1);
+    (addr, card_id, new_body)
+}
+
+/// 疑似送信の後に担当を田中から佐藤へ変える（#335）。引き継ぎ欄は実際の決定と送信から
+/// 組み立てられ、担当を変えても待ち先と承認者は変わらない。
+#[test]
+fn assignee_changes_while_still_waiting_for_the_customer() {
+    let (addr, card_id, sent_body) = run_demo_until_sent();
+    let handover = || {
+        let path = format!("{}?actor=m-sato", handover_path(&card_id));
+        let (status, json) = http(addr, "GET", &path, &[], b"");
+        assert_eq!(status, 200, "{json}");
+        json
+    };
+    let before = handover();
+    assert_eq!(before["assignee"], "m-tanaka", "最初の担当は依頼した人");
+    assert_eq!(before["assignee_changes"], json!([]));
+
+    let change = |member: &str, to: &str| {
+        let body = json!({"card_id": card_id.as_str(), "to": to});
+        post_as(addr, &assignee_path(&card_id), member, &body)
+    };
+    let (status, changed) = change("m-tanaka", "m-sato");
+    assert_eq!(status, 200, "{changed}");
+    assert_eq!(changed["from"], "m-tanaka");
+    assert_eq!(changed["to"], "m-sato");
+
+    let after = handover();
+    assert_eq!(after["assignee"], "m-sato");
+    assert_eq!(after["assignee_changes"], json!([changed]));
+
+    let decisions = after["decisions"].as_array().expect("decisions");
+    assert_eq!(decisions.len(), 1);
+    assert_eq!(decisions[0]["selected"]["option_id"], "a");
+    assert_eq!(decisions[0]["selected"]["body"], "納期を2週間延ばす案");
+    assert_eq!(decisions[0]["decider"], "m-yamamoto");
+
+    let sent = after["sent"].as_array().expect("sent");
+    assert_eq!(sent.len(), 1);
+    assert_eq!(sent[0]["simulated"], true);
+    assert_eq!(sent[0]["payload"]["recipient"], "B社 ご担当者");
+    assert_eq!(sent[0]["payload"]["subject"], "案件B 納期のご相談");
+    assert_eq!(sent[0]["payload"]["body"], sent_body, "直した後の本文");
+
+    assert_eq!(after["current_state"], "sent_awaiting_reply");
+    let customer = json!({"kind": "recipient", "recipient": "B社 ご担当者"});
+    assert_eq!(after["waiting_on"], customer);
+    for key in ["decisions", "sent", "current_state", "waiting_on"] {
+        assert_eq!(before[key], after[key], "担当変更で {key} は変わらない");
+    }
+    let card_url = format!("{}?actor=m-sato", card_path(&card_id));
+    let card = http(addr, "GET", &card_url, &[], b"").1;
+    assert_eq!(card["decider"], "m-yamamoto", "承認者は変わらない");
+
+    // もう担当でない田中は変えられず、今の担当が分かる。
+    let (status, refused) = change("m-tanaka", "m-yamamoto");
+    assert_eq!(status, 409);
+    assert_eq!(
+        refused,
+        json!({"code": "not_current_assignee", "current": "m-sato"})
+    );
+    assert_eq!(handover(), after, "断った要求は何も変えない");
+}
+
+/// 担当変更の拒否（#335）。どれも担当を変えない。
+#[test]
+fn invalid_assignee_changes_are_refused() {
+    let (addr, card_id, _) = run_demo_until_sent();
+    let path = assignee_path(&card_id);
+    let to = |member: &str| json!({"card_id": card_id.as_str(), "to": member});
+    let refused = |path: &str, body: &Value, status: u16, code: &str| {
+        let (got, json) = post_as(addr, path, "m-tanaka", body);
+        assert_eq!((got, json["code"].as_str()), (status, Some(code)), "{body}");
+    };
+    refused(&path, &to("m-tanaka"), 422, "same_assignee");
+    refused(&path, &to("m-nobody"), 422, "invalid_assignee");
+    refused(&path, &to(DEMO_HAL_MEMBER_ID), 422, "invalid_assignee");
+    refused(&path, &json!({"to": "m-sato"}), 400, "bad_request");
+    let other = CardId::from("card-absent");
+    refused(
+        &assignee_path(&other),
+        &to("m-sato"),
+        422,
+        "card_id_mismatch",
+    );
+    let absent = json!({"card_id": "card-absent", "to": "m-sato"});
+    refused(&assignee_path(&other), &absent, 404, "card_not_found");
+
+    let body = to("m-sato").to_string();
+    let bot = [
+        ("x-pelway-member-id", "m-tanaka"),
+        ("x-pelway-member-kind", "bot"),
+    ];
+    let (status, json) = http(addr, "POST", &path, &bot, body.as_bytes());
+    assert_eq!((status, json["code"].as_str()), (403, Some("not_human")));
+    let (status, _) = http(addr, "POST", &path, &[], body.as_bytes());
+    assert_eq!(status, 400, "操作者のヘッダーが無い");
+
+    let read = |card: &CardId, query: &str| {
+        let path = format!("{}{query}", handover_path(card));
+        http(addr, "GET", &path, &[], b"")
+    };
+    assert_eq!(read(&other, "?actor=m-sato").0, 404);
+    assert_eq!(read(&card_id, "").0, 400, "actor が無い");
+    let (_, handover) = read(&card_id, "?actor=m-sato");
+    assert_eq!(handover["assignee"], "m-tanaka");
+    assert_eq!(handover["assignee_changes"], json!([]));
 }
