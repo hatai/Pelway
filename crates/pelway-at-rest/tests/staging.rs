@@ -259,7 +259,19 @@ fn encryption_is_read_from_the_structure() {
     // 同じく、ZIP64 の追加の欄に書くと示す ZIP。
     let mut extended = MIXED_ZIP.to_vec();
     extended[18..26].fill(0xff);
+    // 中央ディレクトリの大きさと位置も、ZIP64 の記録にだけ書いた ZIP。
+    let mut deferred = many.clone();
+    let old_end = many.len() - 24;
+    deferred[old_end + 12..old_end + 20].fill(0xff);
+    // 改訂が 2 つある PDF。
+    let revised = |old: &str, new: &str| {
+        let old = String::from_utf8(pdf("", &table(old))).expect("ascii");
+        pdf(&old, &table(new))
+    };
     let cases = [
+        (deferred, Encrypted),
+        (revised("/Size 1 /Encrypt 5 0 R", "/Size 1"), Plain),
+        (revised("/Size 1", "/Size 1 /Encrypt 5 0 R"), Encrypted),
         (zip(&[]), Plain),
         (zip(&[0]), Plain),
         (zip(&[0, 1]), Encrypted),
@@ -313,22 +325,28 @@ fn encryption_is_read_from_the_structure() {
     let eof = unended.len() - 2;
     unended.remove(eof);
     // ZIP64 の終端の記録と食い違う、従来の終端の記録。どちらを使うかは、読む道具で分かれる。
-    let old_end = many.len() - 24;
-    // 手前の 2 つは、ZIP64 の記録の位置を書いた記録の、分割の番号と総数。
-    let fields = [4, 16, 24, 26, 28, 30, 32, 36];
+    // 手前の 5 つは、ZIP64 の記録の印と分割の番号、その位置を書いた記録の分割の番号と総数。
+    let fields = [0, 16, 20, 56 + 4, 56 + 16, 80, 82, 84, 86, 88, 92];
     let disagreeing = fields.map(|field| {
         let mut bytes = many.clone();
-        bytes[old_end - 20 + field] ^= 1;
+        bytes[old_end - 76 + field] ^= 1;
         bytes
     });
+    // どちらの記録も 2 つ目の分割を示す ZIP。
+    let mut split = many.clone();
+    split[old_end - 76 + 16] = 1;
+    split[old_end + 4] = 1;
     // ZIP64 の終端の記録と、その位置を書いた記録の間に、どこからも指されないバイトがある ZIP。
     let mut detached = many;
     detached.insert(old_end - 20, 0);
     let refused = [
         shifted,
         detached,
+        split,
         // 2 件目の、暗号化した項目を件数に数えない。
         uncounted,
+        // 分割された書庫。
+        changed(end + 4, 1),
         // ローカルヘッダーの、2 件目の印と、1 件目の暗号化のフラグ。
         changed(36 + 3, 0),
         changed(6, 1),
@@ -341,6 +359,10 @@ fn encryption_is_read_from_the_structure() {
         unfinished,
         unended,
         pdf("", &table("/Size 1 /Encrypt")),
+        // 開きと閉じが対応しない辞書。
+        pdf("", &table("/Size 1 ] /Encrypt 5 0 R")),
+        pdf("", &table("/A [ >> /Encrypt 5 0 R")),
+        pdf("", &table("/Size 1 >(/Encrypt 5 0 R)")),
         pdf("", &table("/Encrypt [5 0 R]")),
         pdf("", &table("/Encrypt /Standard")),
         pdf("", &table("/Encrypt (5) 0 R")),
