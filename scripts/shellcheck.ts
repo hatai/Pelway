@@ -19,7 +19,8 @@ const SHEBANG = /^#!.*\b(bash|sh)\b/;
 // 0.12.0 で追加された指摘だが、対象パイプはいずれも小出力で、既存の意図的なイディオムとして残す。
 const EXCLUDE = "--exclude=SC2337";
 
-const files = Array.from(new Bun.Glob("scripts/**/*").scanSync({ cwd: ".", onlyFiles: true })).sort();
+// dot: true で . 始まりのファイルも拾う（旧 find と同じ）。
+const files = Array.from(new Bun.Glob("scripts/**/*").scanSync({ cwd: ".", onlyFiles: true, dot: true })).sort();
 
 const demo: string[] = [];
 const rest: string[] = [];

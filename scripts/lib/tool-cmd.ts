@@ -4,7 +4,8 @@
 // PATH の名前のまま起動する。Windows では mise が入れたツールが bash の PATH に載らないため、
 // bash を介さず Bun から起動する。
 
-const repoRoot = `${import.meta.dir}/..`;
+// scripts/lib/ から 2 つ上がリポジトリのルート。mise which は上へ辿って設定を見つける。
+const repoRoot = `${import.meta.dir}/../..`;
 
 export const toolCmd = (name: string, ...args: string[]): string[] => {
   if (Bun.which("mise")) {
