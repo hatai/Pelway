@@ -273,7 +273,7 @@ export class LiveSession {
       // 応答が届かなかった変更を押し直すと、もう頼んだ人が担当なので断られる。次の取り直しで担当が分かるので、断られたとは見せない。
       const isRefused = reply.kind === "rejected" && reply.current !== to;
       const failure = isRefused ? "refused" : "cannot_check";
-      this.#handovers.finish(cardId, actorId, reply.kind === "ok" ? reply.value : failure);
+      this.#handovers.finish(request, actorId, reply.kind === "ok" ? reply.value : failure);
       this.#publishHandovers();
     });
   }

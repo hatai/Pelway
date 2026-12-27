@@ -108,6 +108,17 @@ test("記録されたが応答が届かなかった変更を押し直しても�
   expect(view(session)).toMatchObject({ handover: { assignee: "m-sato" }, problem: null });
 });
 
+test("取り直しの途中で押し直し、その間に担当が分かったら、分からないとは残さない", async () => {
+  const session = await open();
+  loseChange(true);
+  await session.changeAssignee(CARD, "m-sato");
+  server.responder = null;
+  const refreshing = session.refresh();
+  await Promise.all([refreshing, session.changeAssignee(CARD, "m-sato")]);
+  expect(changes()).toHaveLength(2);
+  expect(view(session)).toMatchObject({ handover: { assignee: "m-sato" }, changing: false, problem: null });
+});
+
 test("送れずに承認待ちへ戻ったカードの引き継ぎ欄も取る", async () => {
   server.sendRoute = { kind: "live", from: "hal@example.com" };
   server.mailResult = { kind: "not_sent", reason: "bounced" };

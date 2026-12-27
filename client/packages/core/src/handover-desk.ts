@@ -42,11 +42,17 @@ export class HandoverDesk {
     return { card_id: cardId, to };
   }
 
-  finish(cardId: CardId, operatorId: MemberId, result: AssigneeChange | AssigneeProblem): void {
+  finish(
+    { card_id: cardId, to }: ChangeAssigneeRequest,
+    operatorId: MemberId,
+    result: AssigneeChange | AssigneeProblem,
+  ): void {
     const view = this.#views.get(cardId);
     if (view === undefined) return;
     if (typeof result === "string") {
-      this.#views.set(cardId, { ...view, changing: false, problem: { kind: result, operatorId } });
+      // 結果を待つ間の取り直しで、頼んだ人が担当だと分かっていれば、知らせることは無い。
+      const isDone = result === "cannot_check" && view.handover.assignee === to;
+      this.#views.set(cardId, { ...view, changing: false, problem: isDone ? null : { kind: result, operatorId } });
       return;
     }
     const { handover } = view;
