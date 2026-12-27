@@ -31,7 +31,7 @@ pub enum Encryption {
     Encrypted,
 }
 
-/// 受け取りを断った理由。どれも一時領域に何も残さない。
+/// 受け取りを断った理由。どれも一時ファイルを消す。消せなければ、容量の予約を持ち続ける。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum StageError {
     /// [`MAX_ATTACHMENT_BYTES`] を超えた。
