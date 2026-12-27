@@ -1,6 +1,6 @@
 //! チャンネルとメッセージ。04 §2・§3 の `messages` と `POST/GET /v1/channels/{id}/messages`。
 
-use crate::ids::{ChannelId, ClientMsgId, MemberId, MessageId, WorkspaceId};
+use crate::ids::{AttachmentId, ChannelId, ClientMsgId, MemberId, MessageId, WorkspaceId};
 use crate::member::{ChannelMember, MemberKind};
 
 /// チャンネル一覧 API のパス（workspace ごとの集合。一覧は `GET`）。
@@ -13,6 +13,10 @@ pub const CHANNEL_PATH: &str = "/v1/channels/{channel_id}";
 /// メッセージの投稿・取得 API のパス（04 §3 の
 /// `POST/GET /v1/channels/{id}/messages`。投稿は `POST`、取得は `GET`）。
 pub const CHANNEL_MESSAGES_PATH: &str = "/v1/channels/{channel_id}/messages";
+
+/// 発言の添付をダウンロードする API のパス（`GET`）。添付は発言の投稿と同じ要求で送るので、
+/// アップロードだけの経路は無い。
+pub const CHANNEL_ATTACHMENT_PATH: &str = "/v1/channels/{channel_id}/attachments/{attachment_id}";
 
 /// reply-guard のチャンネル設定 API のパス（#453。緩和の変更は `POST`）。
 pub const CHANNEL_REPLY_GUARD_SETTINGS_PATH: &str =
@@ -37,6 +41,15 @@ pub fn channel_path(channel_id: &ChannelId) -> String {
 #[must_use]
 pub fn channel_messages_path(channel_id: &ChannelId) -> String {
     CHANNEL_MESSAGES_PATH.replace("{channel_id}", channel_id.as_str())
+}
+
+/// [`CHANNEL_ATTACHMENT_PATH`] の `{channel_id}` と `{attachment_id}` を差し替えて、要求に使う
+/// 実際の経路を作る。
+#[must_use]
+pub fn channel_attachment_path(channel_id: &ChannelId, attachment_id: &AttachmentId) -> String {
+    CHANNEL_ATTACHMENT_PATH
+        .replace("{channel_id}", channel_id.as_str())
+        .replace("{attachment_id}", attachment_id.as_str())
 }
 
 /// [`CHANNEL_REPLY_GUARD_SETTINGS_PATH`] の `{channel_id}` を差し替えて、要求に使う実際の
@@ -114,6 +127,10 @@ mod tests {
         assert_eq!(
             channel_reply_guard_settings_path(&"ch-1".into()),
             "/v1/channels/ch-1/reply-guard-settings"
+        );
+        assert_eq!(
+            channel_attachment_path(&"ch-1".into(), &"att-1".into()),
+            "/v1/channels/ch-1/attachments/att-1"
         );
         assert!(channels_path(&"ws-1".into()).starts_with("/v1/workspaces/"));
     }

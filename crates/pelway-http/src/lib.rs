@@ -37,6 +37,9 @@
 //!   （投稿・取得。取得は `after_seq` で差分だけを取る）。GET 系は actor が
 //!   クエリで必須、投稿は合成ヘッダー・`purpose_id` は P01 固定・
 //!   `client_msg_id` 必須（再送は冪等、違う内容は 409）。
+//! - #460 で加えた **添付** （[`attachments`]。[`serve_with_attachments`] で保存層を付けたとき
+//!   だけ）: `GET /v1/channels/{c}/attachments/{a}?actor={member_id}` で中身を返す。添付の参照と中身は、
+//!   その発言をいま読める人にだけ出す。
 //! - サーバーの状態 `GET /v1/server/status`（契約の `SERVER_STATUS_PATH`）。データベースを
 //!   安全に使えないときの安全モード（[`serve_safe_mode`]）では、この経路だけが応じる。
 //! - 認証は無い（デモ用）。comments/approve/revise の要求者は合成ヘッダー
@@ -90,6 +93,7 @@
 //!   本番のログ付き起動はこの入口。QA-GDPR-02 の保存部を渡すのは
 //!   [`serve_with_store_and_logger_urandom`]）。
 
+use std::borrow::Cow;
 use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::path::Path;
@@ -123,6 +127,7 @@ use serde::Serialize;
 /// 環境変数 `PELWAY_DEMO_BIND_ADDR` で差し替えられるが、待ち受けは `127.0.0.1` のみに限る（`127.0.0.2` や `::1` も拒否する）。
 pub const DEMO_SERVER_DEFAULT_BIND_ADDR: &str = "127.0.0.1:8787";
 
+pub mod attachments;
 pub mod log;
 pub mod mail;
 pub mod trace;
@@ -370,6 +375,8 @@ pub enum HttpError {
     Internal,
     /// 安全モードで動いていて、状態を問う経路のほかは応じない（ADR 0024）。
     SafeMode,
+    /// 同時に扱える添付の数を超えた。時間をおけば受け付ける。
+    Busy,
 }
 
 impl HttpError {
@@ -390,14 +397,19 @@ impl HttpError {
             Self::ReplyGuardBlocked { .. } => 422,
             Self::Internal => 500,
             Self::SafeMode => 503,
+            Self::Busy => 503,
         }
+    }
+
+    fn response(&self, code: log::Code) -> Response {
+        Response::error(self.http_status(), self, code)
     }
 }
 
-/// 応答（状態コードと JSON 本文）。`code` は拒否ログ用の結果コード（4xx/5xx で設定）。
+/// 応答（状態コードと、JSON か添付の本文）。`code` は拒否ログ用の結果コード（4xx/5xx で設定）。
 struct Response {
     status: u16,
-    body: String,
+    body: Vec<u8>,
     /// CORS などの追加ヘッダー。本文や要求の中身は入れない（例外的に、許可済みの Origin だけは応答へ返す）。
     headers: Vec<(&'static str, String)>,
     /// JSON の Content-Type を付けるか。204 の空応答では付けない。
@@ -406,39 +418,44 @@ struct Response {
     drain_after_write: Option<usize>,
     /// 拒否の結果コード。成功応答では `None`。
     code: Option<log::Code>,
+    /// 添付を送り終えるまで持つ、同時に送る数の 1 つ分。
+    _slot: Option<attachments::Slot>,
 }
 
 impl Response {
     fn json<T: Serialize + ?Sized>(status: u16, value: &T) -> Self {
         Self {
             status,
-            body: serde_json::to_string(value).expect("response serializes"),
+            body: serde_json::to_vec(value).expect("response serializes"),
             headers: Vec::new(),
             json_content_type: true,
             drain_after_write: None,
             code: None,
+            _slot: None,
         }
     }
 
     fn error<E: Serialize>(status: u16, error: &E, code: log::Code) -> Self {
         Self {
             status,
-            body: serde_json::to_string(error).expect("error serializes"),
+            body: serde_json::to_vec(error).expect("error serializes"),
             headers: Vec::new(),
             json_content_type: true,
             drain_after_write: None,
             code: Some(code),
+            _slot: None,
         }
     }
 
     fn empty(status: u16) -> Self {
         Self {
             status,
-            body: String::new(),
+            body: Vec::new(),
             headers: Vec::new(),
             json_content_type: false,
             drain_after_write: None,
             code: None,
+            _slot: None,
         }
     }
 
@@ -650,6 +667,37 @@ pub fn serve_with_mailer(
         Integrations {
             runner,
             mailer: mailer.map(Arc::new),
+            attachments: None,
+        },
+        Admission::new(CorsConfig::from_env().map_err(ServeError::InvalidCorsConfig)?),
+    )
+}
+
+/// [`serve_with_store_and_logger_urandom`] に、添付のダウンロード（#460）を加えたもの。
+/// `store` には、`attachments` の保存層をここで付ける。
+///
+/// # Errors
+/// salt の読み取りに失敗、127.0.0.1 以外のアドレス、ソケットの失敗。環境変数の CORS 設定が不正なら [`ServeError::InvalidCorsConfig`]。
+pub fn serve_with_attachments(
+    addr: SocketAddr,
+    ledger: SharedLedger,
+    store: SharedDataStore,
+    attachments: attachments::Attachments,
+    sink: Arc<dyn log::LogSink>,
+) -> Result<Server, ServeError> {
+    let salt = log::read_salt_from(Path::new(log::SALT_SOURCE)).map_err(ServeError::Io)?;
+    if let Ok(mut store) = store.lock() {
+        store.attach_attachment_storage(attachments.vault.clone());
+    }
+    serve_inner_with_cors(
+        addr,
+        ledger,
+        store,
+        CONNECTION_DEADLINE,
+        Arc::new(log::Logger::with_sink(sink, salt.to_vec())),
+        Integrations {
+            attachments: Some(attachments),
+            ..Integrations::default()
         },
         Admission::new(CorsConfig::from_env().map_err(ServeError::InvalidCorsConfig)?),
     )
@@ -777,7 +825,7 @@ fn serve_inner(
         logger,
         Integrations {
             runner,
-            mailer: None,
+            ..Integrations::default()
         },
         Admission::new(cors),
     )
@@ -788,6 +836,7 @@ fn serve_inner(
 struct Integrations {
     runner: Option<Arc<pelway_runner::Runner>>,
     mailer: Option<Arc<mail::Mailer>>,
+    attachments: Option<attachments::Attachments>,
 }
 
 /// 経路処理へ進めるかを決める入口の判定材料。CORS の Origin 許可リスト、Host ヘッダーを
@@ -1461,7 +1510,10 @@ fn route_inner(
             "POST" => {
                 handle_post_message(req, channel, store, logger, integrations.runner.as_deref())
             }
-            "GET" => handle_list_channel_messages(req, channel, store, logger),
+            "GET" => {
+                let attachments = integrations.attachments.as_ref();
+                handle_list_channel_messages(req, channel, store, logger, attachments)
+            }
             _ => Response::error(
                 405,
                 &HttpError::MethodNotAllowed,
@@ -1469,6 +1521,21 @@ fn route_inner(
             ),
         };
         return (resp, log::Route::Messages);
+    }
+    if let Some(params) = match_path(pelway_contract::message::CHANNEL_ATTACHMENT_PATH, &segments) {
+        logger.emit(log::Event::RequestReceived {
+            route: log::Route::Attachment,
+            method,
+            card: None,
+        });
+        let attachments = integrations.attachments.as_ref();
+        let resp = match req.method.as_str() {
+            "GET" => {
+                attachments::handle_download(req, params[0], params[1], store, logger, attachments)
+            }
+            _ => HttpError::MethodNotAllowed.response(log::Code::MethodNotAllowed),
+        };
+        return (resp, log::Route::Attachment);
     }
     if let Some(params) = match_path(pelway_contract::message::CHANNEL_PATH, &segments) {
         let channel = params[0];
@@ -2501,18 +2568,20 @@ fn handle_post_message(
 
 /// メッセージ取得（#327）。`after_seq` より後・`before_seq` より前を seq の
 /// 昇順で最大 `limit` 件返す（ポーリングは `after_seq` で差分だけを取る）。
-/// 数値でないクエリは 400、無いチャンネルは 404。
+/// 数値でないクエリは 400、無いチャンネルは 404。actor がいま読めない添付の参照は除く。
 fn handle_list_channel_messages(
     req: &Request,
     path_channel: &str,
     store: &SharedDataStore,
     logger: &log::Logger,
+    attachments: Option<&attachments::Attachments>,
 ) -> Response {
     let Some(actor) = query_param_decoded(&req.path, "actor").filter(|a| !a.is_empty()) else {
         return bad_request();
     };
     let channel_pid = logger.id(path_channel);
     let actor_pid = logger.id(&actor);
+    let actor_id = MemberId::from(actor.as_str());
     let mut after_seq = None;
     let mut before_seq = None;
     let mut limit = None;
@@ -2538,6 +2607,17 @@ fn handle_list_channel_messages(
     let messages: Vec<_> = store
         .channel_messages_between(&channel_id, after_seq, before_seq)
         .take(limit.unwrap_or(u64::MAX) as usize)
+        .map(|message| {
+            if message.attachments.is_empty() {
+                return Cow::Borrowed(message);
+            }
+            let mut shown = message.clone();
+            shown.attachments.retain(|saved| {
+                attachments
+                    .is_some_and(|a| a.readable(&store, &actor_id, message, &saved.attachment_id))
+            });
+            Cow::Owned(shown)
+        })
         .collect();
     logger.emit(log::Event::MessagesListed {
         channel: channel_pid,
@@ -2584,7 +2664,20 @@ fn write_response(stream: &mut TcpStream, resp: &Response) {
     }
     head.push_str("Connection: close\r\n\r\n");
     let _ = stream.write_all(head.as_bytes());
-    let _ = stream.write_all(resp.body.as_bytes());
+    // 受け取らない相手に、同時に送る数とメモリを持たせ続けない。
+    let deadline = deadline_at(std::time::Instant::now(), attachments::TRANSFER_DEADLINE);
+    let mut rest = resp.body.as_slice();
+    while !rest.is_empty() {
+        let left = deadline.saturating_duration_since(std::time::Instant::now());
+        if left.is_zero() || stream.set_write_timeout(Some(left)).is_err() {
+            break;
+        }
+        match stream.write(rest) {
+            Ok(sent) if sent > 0 => rest = &rest[sent..],
+            Err(err) if err.kind() == std::io::ErrorKind::Interrupted => {}
+            _ => break,
+        }
+    }
     let _ = stream.flush();
     // 応答を先に届かせる（Connection: close）。読み捨てはこの後。
     let _ = stream.shutdown(std::net::Shutdown::Write);

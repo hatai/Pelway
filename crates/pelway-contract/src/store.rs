@@ -52,6 +52,7 @@ use crate::reply_guard_pipeline::{
     SharedReplyGuardNotifier, keyed_body_hash,
 };
 
+mod access;
 mod attachments;
 mod message_log;
 mod persist;
@@ -705,6 +706,8 @@ pub struct DataStore {
     next_restriction: u64,
     persistence: Option<Box<dyn ChatPersistence>>,
     attachments: Option<Arc<dyn AttachmentStorage>>,
+    /// 途中からの履歴だけを読めるメンバーの、読める最初の `seq`。
+    history_starts: HashMap<(ChannelId, MemberId), u64>,
     /// 前の書き込みが失敗し、保存先とメモリがずれているかもしれない。
     reload_before_write: bool,
     reply_guard_settings: HashMap<ChannelId, ReplyGuardSettings>,
