@@ -31,11 +31,12 @@ ignore = [
     # 必須の依存として要求する rsa 0.9 系。修正は rsa 0.10 以上で、openidconnect の対応版が
     # 出るまで上げられない。
     { id = "RUSTSEC-2023-0071", reason = "rsa 0.10 以上への更新が openidconnect の対応待ち。解消は #228" },
-    # zbus のサービス停止（知らないヘッダー項目を持つ D-Bus のメッセージで接続の読み取りが止まる）。
-    # 対象は Linux 版の slint が必須の依存として要求する zbus 5 系だけ。修正は 6.9.0 以上で、
-    # slint の最新版 1.19.1 も zbus 5 を要求するため上げられない。slint を使う
-    # pelway-client-ui は凍結中で配布せず、#826 で消すと依存ごと無くなる。
-    { id = "RUSTSEC-2026-0724", reason = "zbus 6.9.0 以上への更新が slint の対応待ち。解消は #826" },
+    # zbus のサービス停止（解釈できない D-Bus のメッセージで接続の読み取りが止まる）。
+    # Linux 版の slint が既定の feature（winit の画面と system-tray）で引く zbus 5 系が対象。
+    # 修正は 6.9.0 以上で、slint の最新版 1.19.1 も zbus 5 を要求するため上げられない。
+    # feature を減らせばビルドからは外せるが、Cargo.lock には残り osv-scanner の除外は要る。
+    # slint を使う pelway-client-ui は凍結中で配布せず、#826 で消すと依存ごと無くなる。
+    { id = "RUSTSEC-2026-0724", reason = "zbus 6.9.0 以上への更新が slint の対応待ち。解消は #1742" },
     # 以下は unmaintained（脆弱性ではない）。いずれも slint 1.18.1 の間接依存で、
     # unmaintained = "none" のため検査には現れない。slint の更新で解消するまでの台帳。
     { id = "RUSTSEC-2026-0441", reason = "pin-utils 0.1.1（slint の spin_on 経由）。解消は #229" },
