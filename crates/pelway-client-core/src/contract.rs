@@ -14,8 +14,8 @@
 
 pub use pelway_contract::approval::{
     ApproveError, ApproveOutcome, ApproveRequest, COMMENT_MAX_CHARS, CommentBody, CommentError,
-    CommentSaved, SaveCommentRequest, approve_path, comment_len, comments_path, parse_comment_body,
-    validate_comment,
+    CommentSaved, SaveCommentRequest, SendRouteKind, approve_path, comment_len, comments_path,
+    parse_comment_body, validate_comment,
 };
 pub use pelway_contract::decision::{
     CreateDecisionError, CreateDecisionRequest, DecideRequest, DecisionCard, DecisionError,

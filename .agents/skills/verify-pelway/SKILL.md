@@ -25,7 +25,7 @@ description: "Internal role instructions. Do not invoke automatically. Use only 
 | ほかのサーバーの振る舞い（カードの改訂・承認・送信、引き継ぎ、監査など） | 触れた領域の `features/*.md` にある crate の試験 | `verify-run` はこの経路を呼ばないので、PASS でも証拠にならない |
 | PostgreSQL に触れるコード・マイグレーション | `mise run test:db` | `mise run verify` は接続先が無いと DB の試験を飛ばし、合格と表示する |
 | 画面の操作・表示、画面とサーバーの通信 | `mise run client:e2e -- --target electron,chromium` | `docs/client-ui-testing.md` の 5 節。試験の無い操作を変えたら、試験を足す |
-| 見た目、文言、翻訳 | 開発版を動かし、画面を撮って自分で見る | `client/README.md` の「動いている開発版を外から読む・撮る・操作する」と、言語ごとの表示確認 |
+| 見た目、文言、翻訳 | `mise run client:vrt` で変わった部品を見つけ、開発版を動かし、画面を撮って自分で見る | `client/README.md` の「動いている開発版を外から読む・撮る・操作する」と、言語ごとの表示確認、「部品の画像の比較（VRT）」 |
 | 画面とサーバーの両方、CORS、契約の型 | 開発版を動かし、変えた操作を本物のデモサーバーに通す | `features/client-ui.md`。`client:e2e` のサーバーは偽物なので、両者の食い違いは見つからない |
 
 どの行でも確かめられない組は、4 の「未検証」に書く。

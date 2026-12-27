@@ -27,18 +27,23 @@
 
 前提: mise 2026.9.2 以上（`mise.toml` の `min_version` が未満のバージョンを拒否する）。インストールは [公式手順](https://mise.jdx.dev/installing-mise.html) に従う。
 
-`mise trust` のあと `mise bootstrap` を1回実行すれば完了する。`mise bootstrap` の実行内容と順序（mise の run order 仕様）:
+`mise trust` のあと `mise bootstrap` を1回実行すれば完了する。
+
+**Windows ネイティブ（PowerShell）で `mise run verify` を動かす場合の前提**: 検査のタスクは bash のスクリプト（`scripts/*.sh`）を呼ぶため、bash（Git for Windows の Git Bash など）が PATH に要る。テキストは `.gitattributes` の `eol=lf` で LF に固定される（CRLF のままだと bash と AEL が読めない）。checkout が symlink を作れない設定のとき、`.devin/skills/` の symlink は中身がリンク先のパスだけの通常ファイルになる。`mise.toml` の `mutants`・`mutants:diff`・`coverage` は cmd.exe 向けに書かれていないため、Windows では WSL か Linux で実行する。
+
+`mise bootstrap` の実行内容と順序（mise の run order 仕様）:
 
 | 順 | 処理 | 内容 | 単独実行する場合のコマンド |
 |---|---|---|---|
 | 1 | system packages | `[bootstrap.packages]` の apt:podman（rootless Podman 一式）。確認プロンプトと sudo のパスワード入力がある | `mise bootstrap packages apply --manager apt` |
 | 2 | tools | `[tools]` のツール一式（`mise install` 相当） | `mise install` |
-| 3 | `bootstrap` タスク | hk の git hook 導入（`hk install --mise`）と環境の一括確認（`mise run verify`） | `mise exec -- hk install --mise` ／ `mise run verify` |
+| 3 | `bootstrap` タスク | hk の git hook 導入（`hk install --mise`）のみ。検査は含まない | `mise exec -- hk install --mise` |
 
 ```bash
 cd <このリポジトリ>
 mise trust        # 初回のみ。プロジェクト設定の信頼確認（グローバル設定は変更しない）
 mise bootstrap    # 上の1〜3を順に実行
+mise run verify -- --all   # 検査（bootstrap には含まれない）。bash と cargo の PATH が要る（後述）
 ```
 
 - `hk install --mise` は `.git/config` に `hook.hk-pre-commit.command`（`test "${HK:-1}" = "0" || mise x -- hk run pre-commit --from-hook`）を書く。pre-commit の実体はこの行で、`mise x` が `hk.pkl` を読む前に動く。コミット時の `mise lock` の一覧や rust の入れ直しの出力は `hk.pkl` ではなく、この `mise x` から出る（`git config --get hook.hk-pre-commit.command` で確かめられる）。
@@ -114,7 +119,7 @@ Cargo 系タスクはすべて `--locked` 付き。`Cargo.lock` が更新を要�
 
 ### 規約：CI とローカルで同じ検査を行う
 
-- CI とローカルで**一致させるのは検査の中身**であり、実行の単位ではない。検査は `mise.toml` のタスクに置き、CI でもローカルでも同じタスクを呼ぶ。ローカルでは `mise run verify` が既定で差分に関係する検査だけを実行し（`--all` / `mise run verify:all` で 3 グループ `verify-lint` / `verify-test` / `verify-static` と `ael-check` を並列実行）、CI では常に 3 グループと `ael-check` を 1 つずつ別のジョブで走らせる（`script-test` だけは 3 ジョブに分ける。下の「ジョブ構成」）。どちらも同じタスクなので、検査の追加・変更は `mise.toml` の 1 箇所だけを直せば済む。
+- CI とローカルで**一致させるのは検査の中身**であり、実行の単位ではない。検査は `mise.toml` のタスクに置き、CI でもローカルでも同じタスクを呼ぶ。ローカルでは `mise run verify` が既定で差分に関係する検査だけを実行し（`--all` / `mise run verify:all` で 3 グループ `verify-lint` / `verify-test` / `verify-static` と `ael-check` を並列実行）、CI では 3 グループと `ael-check` を別々のジョブに分けて走らせる（ジョブの分け方は下の「ジョブ構成」）。このうち `lint`・`test`・`script-test` のジョブは、Trunk Dynamic CI の判定で skip されることがある。どちらも同じタスクなので、検査の追加・変更は `mise.toml` の 1 箇所だけを直せば済む。
 - 品質ゲートのチェック名は `mise run verify` のままにする（PR の必須チェック名として使う。`docs/agents/grokbot-runbook.md` と `.agents/skills/review-pr/SKILL.md` が参照する）。集約ジョブは `static` / `lint` / `test` / `script-test-1` / `script-test-2` / `script-test-3` / `pr-size` / `ael` の 8 ジョブの成否を集約し、1 つでも失敗すれば失敗する。
 - 通常の Rust 検査で cargo でコンパイルするグループは `verify-lint` と `verify-test` の 2 つだけに絞る。同じジョブで clippy と test を走らせると、同じ依存クレートを 2 回コンパイルすることになるため（cargo は target を共有する）。これとは別に、`script-test` の一部では開発用バイナリをビルドする。`script-test` の 3 ジョブは cargo のキャッシュ（`actions/cache`）を持たない。cargo を使うテストは `scripts/tests/contract-typegen.test.sh`（`pelway-contract` をビルドする）で、これを含むシャードのジョブだけが対象クレートとその依存をコンパイルする。
 - `cargo check` は clippy が型検査も行うため、`verify` には含めない。`verify` から省いているのは単独の `build` タスクである。テスト実行が同じ成果物を作るためで、`script-test` の一部で行う開発用バイナリのビルドは、単独の `build` タスクではなくテスト内の個別コマンドとして残る。`check` / `build` のタスク自体は残してあり、単独で実行できる。
@@ -124,7 +129,7 @@ Cargo 系タスクはすべて `--locked` 付き。`Cargo.lock` が更新を要�
 | ジョブ | チェック名 | 実行する mise タスク | cargo |
 |---|---|---|---|
 | `static` | `static (hk / fnox / pitchfork)` | `verify-static`（hk / fnox / pitchfork / cargo-deny / actions-lock / shellcheck / 文書のリンク / 画像の置き場所 / client）＋ `mise exec -- arbitre` | 使わない（cargo-deny は cargo metadata を読むだけでコンパイルしない） |
-| `ael` | `ael (crate boundaries)` | `ael-check` | 使わない |
+| `ael` | `ael (crate boundaries)` | `ael-check` | `cargo metadata` を使う（コンパイルはしない） |
 | `lint` | `lint (fmt / clippy)` | `verify-lint` | clippy / 契約型の書き出し |
 | `test` | `test (cargo test)`（表示名。実際の通常テストは cargo-nextest） | `test`（cargo のテスト。`script-test` は下の 3 ジョブが担当） | test |
 | `script-test-1` / `script-test-2` / `script-test-3` | `script-test (1/3)` / `script-test (2/3)` / `script-test (3/3)` | `script-test` に `-- --shard <m>/3 --jobs 4` を渡す | `scripts/tests/contract-typegen.test.sh` の `pelway-contract` とその依存だけ（キャッシュは使わない） |
@@ -149,7 +154,7 @@ Cargo 系タスクはすべて `--locked` 付き。`Cargo.lock` が更新を要�
   | push（trunk-merge/**） | sha（コミットごと） | 同じ sha の push・手動実行が重なれば打ち切られる | 重ならない限りすべての push が完走 |
   | workflow_dispatch | sha | 同じ sha の古い run を打ち切る | 同じ sha の実行が重ならない限り完走 |
 - `.github/workflows/codeql.yml` が、Code Scanning（CodeQL）を advanced setup で実行する（Issue #1034。以前は GitHub のデフォルトセットアップが PR ごとに走っていた）。トリガーは main への push・週 1 回の schedule・`workflow_dispatch` で、Pull Request では走らない。言語マトリクスは `rust` / `actions` / `javascript-typescript` / `python` の 4 言語で、rust は `build-mode: none`（rust-analyzer による抽出。フルビルドは要らないがランナーに rustup / cargo が必要で、ubuntu-latest のプリインストールを使う）。デフォルトセットアップとの二重構成を避けるため、リポジトリ設定のデフォルトセットアップ側は無効化してある前提で、無効化はコードでは行えずリポジトリ設定画面での操作になる。concurrency は sha ごとのグループで、同じ sha の重複だけが打ち切られ、異なる push のスキャンはすべて完走する。
-- `.github/workflows/client-e2e.yml` が、クライアントの E2E（`mise run client:e2e`）を実行する。必須チェックではない。手動実行（`workflow_dispatch`）でいつでも走らせられる。試験の書き方は `docs/client-ui-testing.md` の 5 節。
+- `.github/workflows/client-e2e.yml` が、クライアントの E2E（`mise run client:e2e`）と、部品の画像の比較（`mise run client:vrt`）を実行する。必須チェックではない。手動実行（`workflow_dispatch`）でいつでも走らせられる。試験の書き方は `docs/client-ui-testing.md` の 5 節。
 - `.github/workflows/impacted-targets.yml` が、`main` 向け Pull Request の head commit ごとに Trunk Merge Queue へ impacted targets を送る。Pelway には依存関係から build target を計算する Bazel / Nx のような仕組みが無いため、初期導入では `trunk mergequeue upload-impacted-targets --all` ですべての PR を全 target に影響するものとして送る。この申告は過小申告にならない代わりに、Parallel mode の検査対象を絞る効果は無い。top-level folder で推定すると folder をまたぐ相互作用を独立に扱ってしまうため使わない。認証には Trunk API token を使わず、`trunk-io/login` が GitHub Actions の OIDC token を短期の Trunk ログインに交換する。workflow レベルの権限は空にし、`upload` ジョブにだけ `id-token: write` を付与する。
 - クライアント（`yeslogic-fontconfig-sys` など）のビルドに必要な Linux システムパッケージは、cargo をビルドする `lint` / `test` / `coverage` の各ジョブで `apt-get` により `libfontconfig1-dev` を入れる（Ubuntu 24.04 では `libfontconfig-dev` を引く移行パッケージ。`fontconfig.pc` を提供する）。`static` ジョブは cargo を伴わないため要らない。`mise bootstrap`（apt:podman・sudo）は使わない。ツールのバージョンは `mise.toml` / `mise.lock` に従う。
 - mise の導入は公式 Action（`jdx/mise-action`）で行う。`version: v2026.12.19`・`install_args: --locked`・`cache: false` を指定し、導入後に `scripts/assert-mise-version.sh` でバージョンを検証している（例外: `security-scan` は `install: false` で mise 本体だけを入れ、Assert の後に各 CLI を `mise install --locked` で導入する）。mise 本体は v2026.12.0 以降に固定する。上流では v2026.11.5 が HTTP 618（release の download URL のキャッシュ済み 302 の JWT 失効）を成功扱いし、エラーページをダウンロードとして保存する不具合があり、v2026.12.0 がこれをリトライする（jdx/mise #16284・#16283）。Pelway で観測されたのは、`mise install --locked` が `Checksum mismatch` や packslip の JSON エラーで落ちる形で、応答の中身は復元できなかったため同じ不具合に当たったとの推定（Issue #904 の切り分けコメント）。版は workflow 間で 1 つに揃え、`scripts/tests/mise-pin.test.sh` が `version:` と `Assert mise version` の一致を検査する。上げるときは同リリースの Breaking Changes が `mise.toml` に無いことと、上げる先の版で `mise install --locked` と `mise run verify` が通ることを確かめる。mise-action のツールキャッシュは復元内容を `mise.lock` と突き合わせない（公式の注意）ため無効化し、ダウンロード用のキャッシュも足さない。Action 参照の sha 固定には GitHub 公式 lockfile（`.github/workflows/actions.lock`、担当が `gh actions-lock` で生成）を使う。版とコミットは workflow の `uses:` と同 lockfile が正本で、この文書には書かない。
@@ -605,11 +610,10 @@ fi
 
 ## 境界の検査（AEL）
 
-`mise run ael-check` は 2 つを検査する。AEL が `.ael/system.k` に書いた境界に反する import を落とし、`scripts/crate-deps-check.ts` が、開発用に留める crate を `[dependencies]` へ移す変更を落とす。AEL はソースだけを見て `Cargo.toml` の依存の区分を見ないので、両方が要る。境界ごとの理由は `.ael/system.k` の `reason` に、違反を落とすことの確認は `scripts/tests/ael-boundaries.test.sh` にある。
+`mise run ael-check` は 2 つを検査する。AEL が `.ael/system.k` に書いた境界に反する import を落とし、`scripts/crate-deps-check.ts` が、開発用に留める crate を `[dependencies]` へ移す変更と、`extern crate` で別名を付ける変更を落とす。AEL は `Cargo.toml` の依存の区分と `extern crate` の別名を見ないので、両方が要る。境界ごとの理由は `.ael/system.k` の `reason` に、違反を落とすことの確認は `scripts/tests/ael-boundaries.test.sh` にある。
 
 - crate を足す・消すとき、`pelway-http` の `src/bin/` か `pelway-runner` の `src/` にファイルを足すときは、`.ael/system.k` の所有の宣言も直す。直さないと検査が落ちる。
-- `pelway-runner` の本体から `pelway_runner::demo` への参照は禁じていない。本体が台本を直接参照しているためである。
-- AEL が検査するのは Rust のソースに書かれた import とパスだけで、マクロが作る参照や、実行時に渡される依存は見えない。
+- AEL が検査するのは Rust のソースに書かれた import とパスだけで、マクロが作る参照、glob の import（`use pelway_runner::*`）越しの参照、実行時に渡される依存は見えない。
 
 **仕様の変更の承認**: `.ael/` の変更は architect の承認を得てから行う。architect は `AGENTS.md` の「Daily decisions」の日常の判断者で、禁止を外す・弱める変更や検査の対象から外す変更がセキュリティの境界に当たるときは、`AGENTS.md` の「Reserved for hatai」のとおり hatai である。承認は、仕様をどう変えるかを書いた Issue に architect が付けた `ready-for-agent` か、architect が書いた未編集のコメントで示す。実装担当はその URL を PR 本文に書き、レビュー担当は `.ael/` の差分が承認の範囲に収まることを確かめる。`ael check` は、コミットしていない `.ael/` の変更を終了コード 3 で落とす。承認を得た変更に限り、`PELWAY_AEL_SPEC_APPROVED=1 mise run verify` で通す。承認が無いのに違反を消すために `.ael/` を直したり、この変数を付けたりしない。コミットした後の変更は CI の `ael` ジョブでは落ちないので、承認の有無はレビューで確かめる。
 

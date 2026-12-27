@@ -197,7 +197,7 @@ describe("本物の送信", () => {
   });
 
   test.each(["ja", "en"] as const)(
-    "承認の前に、実際に送ることと送信元、国内限定の外であることを出す（%s）",
+    "承認の前に、実際に送ることと送信元、国内限定の外であること、連携名と利用者の責任を出す（%s）",
     async (locale) => {
       await open(locale);
       const shown = screen.getByRole("region", { name: message(locale, "ext-card-question", { address: TO }) });
@@ -206,6 +206,8 @@ describe("本物の送信", () => {
         message(locale, "tone-warning"),
         message(locale, "boundary-selected-external"),
         message(locale, "boundary-selected-external-desc"),
+        message(locale, "approval-provider"),
+        message(locale, "approval-responsibility"),
       ])
         expect(shown.textContent).toContain(text);
     },
@@ -215,12 +217,72 @@ describe("本物の送信", () => {
     server.sendRoute = { kind: "simulated" };
     await open();
     const shown = screen.getByRole("region", { name: QUESTION });
+    expect(shown.textContent).toContain(ja("approval-route-simulated"));
     expect(shown.textContent).not.toContain("実際に送信されます");
     expect(shown.textContent).not.toContain(ja("boundary-selected-external"));
+    expect(shown.textContent).not.toContain(ja("approval-responsibility"));
     server.sendRoute = { kind: "loopback", from: FROM };
     await poll();
+    fireEvent.click(button("approval-show-route"));
     await waitFor(() => expect(shown.textContent).toContain(ja("approval-route-loopback", { address: FROM })));
     expect(shown.textContent).not.toContain("実際に送信されます");
+    expect(shown.textContent).not.toContain(ja("approval-responsibility"));
+  });
+
+  test("疑似送信のつもりの承認は断られ、本物の送信だと見せてから承認し直せる", async () => {
+    server.sendRoute = { kind: "simulated" };
+    await open();
+    server.sendRoute = { kind: "live", from: FROM };
+    fireEvent.click(button("ext-send"));
+    await waitFor(() => expect(card().getByText(ja("approval-route-changed"))).toBeTruthy());
+    expect(server.sends).toEqual([]);
+    expect(button("ext-send").disabled).toBe(true);
+    expect(card().queryByText(ja("approval-route-live", { address: FROM }))).toBeNull();
+    fireEvent.click(button("approval-show-route"));
+    await waitFor(() => expect(card().getByText(ja("approval-route-live", { address: FROM }))).toBeTruthy());
+    fireEvent.click(button("ext-send"));
+    expect(await screen.findByRole("region", { name: ja("approval-sent") })).toBeTruthy();
+    expect(server.sends).toHaveLength(1);
+  });
+
+  test.each(["ja", "en"] as const)(
+    "本物の送信が止められたら、疑似送信だと見せてから承認し直させる（%s）",
+    async (locale) => {
+      const text = (key: MessageKey) => message(locale, key);
+      const question = message(locale, "ext-card-question", { address: TO });
+      await open(locale);
+      expect(card(question).queryByText(text("approval-route-simulated"))).toBeNull();
+      server.sendRoute = { kind: "simulated" };
+      fireEvent.click(card(question).getByRole("button", { name: text("ext-send") }));
+      fireEvent.click(await card(question).findByRole("button", { name: text("approval-show-route") }));
+      await waitFor(() => expect(card(question).getByText(text("approval-route-simulated"))).toBeTruthy());
+      expect(card(question).queryByText(text("boundary-selected-external"))).toBeNull();
+      expect(server.sends).toEqual([]);
+    },
+  );
+
+  test("設定が原因で断られたカードの本文を保存する間も、案内と送り方を変えない", async () => {
+    await open();
+    server.responder = async (request, serve) =>
+      request.path.endsWith("/approve")
+        ? Response.json({ code: "recipient_not_allowed" }, { status: 422 })
+        : serve(request);
+    fireEvent.click(button("ext-send"));
+    const text = ja("approval-cannot-send-yet", { reason: ja("approval-cannot-recipient") });
+    await waitFor(() => expect(card().getByText(text)).toBeTruthy());
+    let finish = () => {};
+    server.responder = async (request, serve) => {
+      if (request.path.endsWith("/revise")) await new Promise<void>((resolve) => (finish = resolve));
+      return serve(request);
+    };
+    fireEvent.click(button("ext-fix"));
+    write("直した本文");
+    fireEvent.click(button("approval-revise-save"));
+    await waitFor(() => expect(button("approval-revise-save").disabled).toBe(true));
+    expect(card().getByText(text)).toBeTruthy();
+    expect(card().getByText(ja("approval-route-live", { address: FROM }))).toBeTruthy();
+    finish();
+    await waitFor(() => expect(card().queryByText(text)).toBeNull());
   });
 
   test("提供元に断られると理由を出し、直すまで残して、承認し直せる", async () => {
@@ -238,16 +300,45 @@ describe("本物の送信", () => {
   test("送る前に断られると、理由と、このカードからは送れないことを出し、ボタンを止める", async () => {
     await open();
     server.responder = async (request, serve) =>
-      request.path.endsWith("/approve")
-        ? Response.json({ code: "recipient_not_allowed" }, { status: 422 })
-        : serve(request);
+      request.path.endsWith("/approve") ? Response.json({ code: "expired" }, { status: 409 }) : serve(request);
     fireEvent.click(button("ext-send"));
-    const text = ja("approval-cannot-send", { reason: ja("approval-cannot-recipient") });
+    const text = ja("approval-cannot-send", { reason: ja("approval-cannot-expired") });
     await waitFor(() => expect(card().getByText(text)).toBeTruthy());
     await poll();
     expect(card().getByText(text)).toBeTruthy();
     expect(card().queryByText(ja("approval-route-live", { address: FROM }))).toBeNull();
     expect(button("ext-send").disabled).toBe(true);
+  });
+
+  test("設定が原因で断られたら、送り方と理由を出したまま、設定が直った後に承認し直せる", async () => {
+    await open();
+    server.responder = async (request, serve) =>
+      request.path.endsWith("/approve")
+        ? Response.json({ code: "recipient_not_allowed" }, { status: 422 })
+        : serve(request);
+    fireEvent.click(button("ext-send"));
+    const text = ja("approval-cannot-send-yet", { reason: ja("approval-cannot-recipient") });
+    await waitFor(() => expect(card().getByText(text)).toBeTruthy());
+    server.responder = null;
+    await poll();
+    expect(card().getByText(text)).toBeTruthy();
+    expect(card().getByText(ja("approval-route-live", { address: FROM }))).toBeTruthy();
+    fireEvent.click(button("ext-send"));
+    expect(await screen.findByRole("region", { name: ja("approval-sent") })).toBeTruthy();
+    expect(server.sends).toHaveLength(1);
+  });
+
+  test("確定が断られてもカードが変わらなければ、断られたことを出して根拠を残す", async () => {
+    server.mailResult = { kind: "unknown", reason: "no_response" };
+    await open();
+    fireEvent.click(button("ext-send"));
+    const shown = await unknown();
+    fireEvent.input(basis(shown), { target: { value: "管理画面で一致" } });
+    server.responder = async (request, serve) =>
+      request.path.endsWith("/outcome") ? Response.json({ code: "not_human" }, { status: 403 }) : serve(request);
+    fireEvent.click(confirmButton(shown, "approval-confirm-sent"));
+    await waitFor(() => expect(within(shown).getByText(ja("approval-confirm-refused"))).toBeTruthy());
+    expect((basis(shown) as HTMLTextAreaElement).value).toBe("管理画面で一致");
   });
 
   test("結果不明では送るボタンを出さず、確かめ方と操作の ID を出し、「未送信」に確定すると承認し直せる", async () => {
@@ -308,7 +399,8 @@ describe("本物の送信", () => {
     fireEvent.click(button("ext-fix"));
     write("古い版をもとに書いた文");
     const { card_version, snapshot_hash } = server.cards.get(CARD) as ApprovalCard;
-    const body = { card_id: CARD, card_version, snapshot_hash, idempotency_key: "other-window-key-0001" };
+    const seen = { card_id: CARD, card_version, snapshot_hash, send_route: "live" };
+    const body = { ...seen, idempotency_key: "other-window-key-0001" };
     const headers = { "x-pelway-member-id": "m-yamamoto", "x-pelway-member-kind": "human" };
     if (seesSending) {
       (server.cards.get(CARD) as ApprovalCard).state = "sending";

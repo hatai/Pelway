@@ -10,6 +10,7 @@ export type ApproveError =
   | { code: "not_decider" }
   | { code: "version_conflict"; current_version: number }
   | { code: "snapshot_mismatch" }
+  | { code: "send_route_mismatch" }
   | { code: "not_awaiting_approval"; state: TaskState }
   | { code: "approval_in_progress" }
   | { code: "idempotency_key_reused" }

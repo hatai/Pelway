@@ -167,6 +167,7 @@ fn inbox_reflects_state_changes_in_the_ledger() {
             card_id: CardId::from("card-approve-me"),
             card_version: c.card_version,
             snapshot_hash: c.snapshot_hash.clone(),
+            send_route: pelway_contract::approval::SendRouteKind::Simulated,
             idempotency_key: pelway_contract::ids::IdempotencyKey::new("test-key-http-inbox-0001")
                 .expect("valid key"),
         };

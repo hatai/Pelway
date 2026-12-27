@@ -16,7 +16,7 @@
 //! - 承認したメールは疑似送信になる。本物の送信の設定は [`Mailer::from_vars`] で、有効に
 //!   したのに足りない設定があれば起動に失敗する（#1438）。
 //! - LLM 接続設定は [`DemoLlmConfig::from_env`]。キーが無い、または使えない形のときは
-//!   台本モード（[`ScriptGateway`]）で起動し、実提供元には接続しない。
+//!   台本モード（`pelway_runner::demo::ScriptGateway`）で起動し、実提供元には接続しない。
 //! - 待ち受けを始めたら標準出力に 1 行だけ出す:
 //!   `pelway-demo-server ready addr=127.0.0.1:<port> pid=<pid> llm=<script|live> store=<memory|postgres> mail=<simulated|loopback|live>`
 //!   安全モードでは `pelway-demo-server safe-mode addr=127.0.0.1:<port> pid=<pid> reason=<理由の語>`
@@ -40,7 +40,7 @@ use pelway_http::{
     DEMO_SERVER_DEFAULT_BIND_ADDR, SharedDataStore, SharedLedger, serve_safe_mode,
     serve_with_mailer,
 };
-use pelway_runner::demo::{DemoLlmConfig, ScriptGateway};
+use pelway_runner::demo::DemoLlmConfig;
 use pelway_runner::{Runner, RunnerConfig, SIMULATED_ACCOUNT};
 
 /// デモ seed で判断待ちの決定者になる人（山本）。
@@ -196,7 +196,7 @@ fn main() {
         .map_or(SIMULATED_ACCOUNT, Mailer::from_address)
         .to_owned();
     let gateway = config.build_gateway();
-    let llm_mode = if gateway.as_any().is::<ScriptGateway>() {
+    let llm_mode = if gateway.is_script() {
         "script"
     } else {
         "live"

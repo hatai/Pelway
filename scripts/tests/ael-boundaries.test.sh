@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# .ael/ の 3 つの境界が、違反を入れた変更を落とすことを確かめる（Issue #1158）。
+# ael-check の境界が、違反を入れた変更を落とすことを確かめる（Issue #1158）。
 # 作業ツリーの .ael/ と crates/ を一時リポジトリへ写し、違反を 1 つずつ足して検査する。
 set -uo pipefail
 
@@ -53,6 +53,9 @@ violate http-demo-use crates/pelway-http/src/lib.rs 'use pelway_runner::demo::Sc
 violate http-demo-group crates/pelway-http/src/lib.rs 'use pelway_runner::{demo::ScriptGateway as Gateway};' "(component.runner_demo)"
 violate http-demo-module crates/pelway-http/src/lib.rs 'use pelway_runner::demo;' "(component.runner_demo)"
 violate http-demo-path crates/pelway-http/src/lib.rs 'fn leak(g: pelway_runner::demo::ScriptGateway) {}' "(component.runner_demo)"
+violate runner-demo-use crates/pelway-runner/src/lib.rs 'use demo::ScriptGateway;' "forbidden by \`component.runner\`"
+violate runner-demo-crate-path crates/pelway-runner/src/lib.rs 'fn leak(g: crate::demo::ScriptGateway) {}' "forbidden by \`component.runner\`"
+violate runner-demo-path crates/pelway-runner/src/lib.rs 'fn leak(g: demo::ScriptGateway) {}' "forbidden by \`component.runner\`"
 violate other-crate-demo crates/dev-smoke/src/lib.rs 'use pelway_runner::demo::ScriptGateway;' "(component.runner_demo)"
 
 # 境界 1・2: import が無くても、開発用の依存を通常の依存へ移す変更を落とす。
@@ -83,6 +86,11 @@ for pair in "pelway-http pelway-llm" "pelway-client-ui pelway-http"; do
   deps_check "moved-$from" 1 "$from の $to への依存は dev-dependencies に留める"
   git -C "$repo" checkout -q -- crates
 done
+
+# AEL は extern crate で付けた別名を追えないので、別名そのものを落とす。
+printf '\nextern crate pelway_runner as r;\nfn leak(g: r::demo::ScriptGateway) {}\n' >>"$repo/crates/pelway-http/src/lib.rs"
+deps_check http-demo-extern-crate 1 "crates/pelway-http/src/lib.rs: extern crate に別名を付けない"
+git -C "$repo" checkout -q -- crates
 
 # どの component にも属さないファイルは、置き場所を決めるまで落ちる。
 violate unowned-crate crates/pelway-new/src/lib.rs 'pub fn f() {}' "bind/unowned-file"

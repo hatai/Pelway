@@ -149,6 +149,7 @@ document.body.classList.toggle("pw-toggled");
     "apps/desktop/src/renderer/index.html": `<body class="pw-body"><div id="root"></div></body>`,
     // client:dev が作る生成物。トークンの値を持つので数えない。
     "apps/desktop/src/renderer/generated/tokens.css": `:root { --pw-ink: #000; }\n`,
+    "packages/ui/.storybook/generated/tokens.css": `:root { --pw-ink: #000; }\n`,
     "apps/desktop/src/renderer/app.css": `@import "@pelway/ui/components.css";
 /* color: #fff; */
 .pw-body, .pw-toggled { clip-path: polygon(50% 0%, 100% 100%, 0% 100%); }

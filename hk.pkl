@@ -35,7 +35,8 @@ steps {
     exclude = List(".agents/skills/**", ".claude/skills/**")
   }
   ["newlines"] = (Builtins.newlines) {
-    exclude = List(".agents/skills/**", ".claude/skills/**")
+    // .devin/skills/ は symlink（中身はリンク先のパスだけ）。symlink を作れない Windows の checkout では通常ファイルになり、末尾改行が無いと指摘されるため除外する。
+    exclude = List(".agents/skills/**", ".claude/skills/**", ".devin/skills/**")
   }
 
   // スペルチェッカ（typos）。hk のビルトインステップ（text ファイルのみ対象）。

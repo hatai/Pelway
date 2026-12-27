@@ -43,9 +43,12 @@ if (( n >= SLEEP_MAX )); then kill -TERM "$PPID"; exit 0; fi
 cp "$ROOT/state/pelway/conductor-watch/threads.json" "$ROOT/threads-$n.json" 2>/dev/null
 [[ ! -f "$ROOT/between" ]] || bash "$ROOT/between"
 EOS
-# server <start|stop> <置き場> <名前>: 偽の T3 サーバーを起動する・止めて実行ファイルごと消す
+# server <start|stop> <置き場> <名前>: 偽の T3 サーバーを起動する・止めて実行ファイルごと消す。
+# 見張りの絞った PATH を継ぐと、次の rm を PATH から探す rm の包み（Claude Code が置く）が動かないので、元の PATH で動かす
+export TEST_PATH="$PATH"
 cat > "$ROOT/server" <<'EOS'
 #!/usr/bin/env bash
+PATH="$TEST_PATH"
 pidfile="$ROOT/server-$3.pid"
 if [[ "$1" == start ]]; then
   mkdir -p "$2/$3"; cp "$(readlink -f "$(type -P bash)")" "$2/$3/t3"; chmod 755 "$2/$3/t3"

@@ -12,14 +12,16 @@
 //!   [`pelway_llm::FnoxEnvTokenSource`] が環境変数から取り出す）。キーと
 //!   依頼本文・LLM 応答本文はログ・エラーに出さない。
 
+use std::future::Future;
+use std::pin::Pin;
 use std::sync::Arc;
 use std::time::Duration;
 
 use pelway_contract::store::PurposeId;
 use pelway_llm::config::{OPENAI_BASE_URL, ResponseFormatCapability, ZAI_BASE_URL};
 use pelway_llm::{
-    ChatReply, ChatRequest, EmbedReply, FnoxEnvTokenSource, GatewayOptions, LlmError, LlmGateway,
-    OpenAiGateway, ProviderConfig, Usage,
+    ChatReply, ChatRequest, FnoxEnvTokenSource, GatewayOptions, LlmError, OpenAiGateway,
+    ProviderConfig, Usage,
 };
 
 use crate::DynChatGateway;
@@ -220,12 +222,11 @@ fn key_is_usable(value: Option<&str>) -> bool {
 #[derive(Debug, Default)]
 pub struct ScriptGateway;
 
-/// 台本の A/B 案（合成）。実 LLM 失敗時のフォールバックにも使う（runner が
-/// 「台本の応答で進めます」の進捗行とともに投稿する）。
-pub(crate) const SCRIPT_AB: &str =
-    r#"{"option_a": "納期を2週間延ばす案", "option_b": "範囲を絞って納期を守る案"}"#;
-impl LlmGateway for ScriptGateway {
-    async fn chat(&self, req: ChatRequest) -> Result<ChatReply, LlmError> {
+impl DynChatGateway for ScriptGateway {
+    fn chat<'a>(
+        &'a self,
+        req: ChatRequest,
+    ) -> Pin<Box<dyn Future<Output = Result<ChatReply, LlmError>> + Send + 'a>> {
         // 要求スキーマで応答を選ぶ（下書き要求には下書きの台本を返す）。
         // 下書きは決定された案を差し込んだ台本で、要求と同じ形の JSON にする。
         let text = if req.schema.as_ref() == Some(&crate::draft_schema()) {
@@ -233,17 +234,15 @@ impl LlmGateway for ScriptGateway {
             serde_json::json!({"to": draft.to, "subject": draft.subject, "body": draft.body})
                 .to_string()
         } else {
-            SCRIPT_AB.to_owned()
+            crate::SCRIPT_AB.to_owned()
         };
-        Ok(ChatReply {
+        Box::pin(std::future::ready(Ok(ChatReply {
             text,
             usage: Usage::default(),
-        })
+        })))
     }
 
-    async fn embed(&self, _texts: Vec<String>) -> Result<EmbedReply, LlmError> {
-        Err(LlmError::NotSent(
-            "台本モードでは埋め込みを呼びません".to_owned(),
-        ))
+    fn is_script(&self) -> bool {
+        true
     }
 }

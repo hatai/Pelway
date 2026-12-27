@@ -47,7 +47,8 @@ impl Attachments {
         self
     }
 
-    /// `actor` が `message` の添付 `id` をいま読めるか。転送された添付は、元の発言も読めるときだけ。
+    /// `actor` が `message` の添付 `id` をいま読めるか。転送された添付は、元の中身が
+    /// あり、元の発言も読めるときだけ。
     pub(crate) fn readable(
         &self,
         store: &DataStore,
@@ -67,6 +68,7 @@ impl Attachments {
         }
         let origin = row
             .origin_ref
+            .filter(|id| self.vault.has_content(workspace_id, id))
             .and_then(|id| self.vault.row(workspace_id, &id));
         let origin = origin.and_then(|row| store.message(workspace_id, &row.message_id));
         origin.is_some_and(|message| store.can_read(actor, message))

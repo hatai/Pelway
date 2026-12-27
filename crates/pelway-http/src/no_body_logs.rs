@@ -158,6 +158,7 @@ fn approve_json(
         "card_id": card,
         "card_version": c.card_version,
         "snapshot_hash": hash_override.unwrap_or(&c.snapshot_hash),
+        "send_route": "simulated",
         "idempotency_key": key,
     })
     .to_string()
@@ -254,7 +255,8 @@ fn sent_and_refused_mail_have_no_canary_in_logs() {
             crate::Admission::new(crate::CorsConfig::default()),
         )
         .expect("serve");
-        let req = approve_json(&ledger, "card-flow-1", "mail-canary-000001", None);
+        let req = approve_json(&ledger, "card-flow-1", "mail-canary-000001", None)
+            .replace(r#""simulated""#, r#""loopback""#);
         let expected = if allowed == TO { 200 } else { 422 };
         assert_eq!(post_approve(server.local_addr(), &req).0, expected);
     }
@@ -516,6 +518,7 @@ fn outcome_basis_and_raw_ids_stay_out_of_logs() {
             card_id: card.card_id.clone(),
             card_version: card.card_version,
             snapshot_hash: card.snapshot_hash.clone(),
+            send_route: pelway_contract::approval::SendRouteKind::Simulated,
             idempotency_key: IdempotencyKey::new("outcome-log-key-0001").expect("key"),
         };
         let Ok(BeginApproval::Reserved(ticket)) = ledger.begin_approve(&req, &approver) else {

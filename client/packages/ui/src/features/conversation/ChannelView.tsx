@@ -1,3 +1,4 @@
+/** @jsxImportSource octane */
 import { message } from "@pelway/i18n";
 import { Banner, List } from "@pelway/ui";
 import { Composer, type ComposerProps } from "./Composer";
