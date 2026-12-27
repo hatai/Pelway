@@ -325,6 +325,29 @@ fn failed_move_leaves_no_message_and_no_file() {
     f.stage(b"x");
 }
 
+#[test]
+fn comparison_without_stored_bytes_only_confirms_a_resend() {
+    let mut f = fixture("comparison");
+    let compare = |f: &Fixture, bytes: &[u8]| {
+        let staged = f.vault.stage_for_comparison(&WS.into(), bytes);
+        staged.expect("compare")
+    };
+    let staged = f.stage(TEXT);
+    let first = f.post(message(Some("cm-1"), vec![attachment("a.txt", &staged)]));
+    drop(staged);
+    let (same, other) = (compare(&f, TEXT), compare(&f, b"other"));
+    assert_eq!(f.files().len(), 1, "比べるための中身が残っている");
+    let mut post = |key, staged| f.post(message(Some(key), vec![attachment("a.txt", staged)]));
+    assert!(first.is_ok());
+    assert_eq!(post("cm-1", &same), first);
+    assert_eq!(post("cm-1", &other), Err(StoreError::Conflict));
+    // 中身が無いので、新しい発言にはならない。
+    assert_eq!(post("cm-2", &same), Err(StoreError::Unavailable));
+    assert_eq!(f.listed().len(), 1);
+    drop((same, other));
+    assert_eq!(f.files().len(), 1);
+}
+
 /// 保存先の、次の確定の壊れ方。
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 enum Fault {

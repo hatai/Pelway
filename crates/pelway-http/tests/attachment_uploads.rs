@@ -115,6 +115,31 @@ fn resending_is_idempotent_and_changed_attachments_conflict() {
 }
 
 #[test]
+fn full_workspace_still_confirms_what_was_already_sent() {
+    let f = fixture("full");
+    let dir = f.root.join("workspaces/ws-a/attachments");
+    std::fs::create_dir_all(&dir).expect("dir");
+    // 最初の 1 件だけが入る空きを残す。
+    let old = std::fs::File::create(dir.join("old")).expect("create");
+    old.set_len(10 * 1024 * 1024 * 1024 - MAX_ATTACHMENT_BYTES)
+        .expect("set_len");
+    let first = f.upload(AUTHOR, "c-1", &[(NAME, BYTES)]);
+    assert_eq!(first.status, 200);
+    let full = f.upload(AUTHOR, "c-2", &[(NAME, BYTES)]);
+    assert_eq!(full.code(), (507, "quota_exceeded".to_owned()));
+    let resent = f.upload(AUTHOR, "c-1", &[(NAME, BYTES)]);
+    assert_eq!((resent.status, resent.json()), (200, first.json()));
+    for changed in [&[(NAME, &b"other"[..])][..], &[("b.txt", BYTES)], &[]] {
+        let reply = f.upload(AUTHOR, "c-1", changed);
+        assert_eq!(reply.code(), (409, "conflict".to_owned()));
+    }
+    // 同じ ID でも、投稿者が違えば別の投稿。
+    assert_eq!(f.upload(READER, "c-1", &[(NAME, BYTES)]).status, 507);
+    assert_eq!(f.list(CH, AUTHOR), json!([first.json()]));
+    assert_eq!(f.files().len(), 2);
+}
+
+#[test]
 fn only_recorded_human_members_can_attach() {
     let f = fixture("authors");
     let body = form("c-1", &[(NAME, BYTES)]);

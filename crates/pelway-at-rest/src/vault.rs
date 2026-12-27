@@ -212,21 +212,67 @@ impl AttachmentVault {
         match self.receive(workspace_id, &id.0, limit, declared_len, &mut content) {
             Ok(content) => {
                 reservation.shrink_to(content.size);
-                let staged = Staged {
-                    content: content.clone(),
-                    reservation,
-                };
-                self.state().staged.insert(id.clone(), staged);
-                Ok(StagedUpload {
-                    vault: Arc::clone(self),
-                    id,
-                    content,
-                })
+                Ok(self.hold(id, content, reservation))
             }
             Err(err) => {
                 self.discard_staged(&id, &mut reservation);
                 Err(err)
             }
+        }
+    }
+
+    /// 確定済みの発言の再送と照らすために、中身を保存せず hash だけを取る。容量も予約しない。
+    /// 中身が無いので、新しい発言には載せられない。
+    ///
+    /// # Errors
+    /// `content` を読めないとき [`StageError::Interrupted`]。
+    pub fn stage_for_comparison(
+        self: &Arc<Self>,
+        workspace_id: &WorkspaceId,
+        mut content: impl Read,
+    ) -> Result<StagedUpload, StageError> {
+        let mut hasher = Sha256::new();
+        let mut chunk = [0; 16 * 1024];
+        let mut size = 0;
+        loop {
+            let read = content.read(&mut chunk);
+            let read = read.map_err(|_| StageError::Interrupted)?;
+            if read == 0 {
+                break;
+            }
+            hasher.update(&chunk[..read]);
+            size += read as u64;
+        }
+        let content = StagedContent {
+            content_hash: format!("sha256:{}", hex(&hasher.finalize())),
+            mime: "application/octet-stream",
+            size,
+            encryption: Encryption::Plain,
+        };
+        let reservation = Reservation {
+            reserved: Arc::clone(&self.reserved),
+            workspace_id: workspace_id.clone(),
+            bytes: 0,
+        };
+        let id = StagedAttachmentId(random_id("up"));
+        Ok(self.hold(id, content, reservation))
+    }
+
+    fn hold(
+        self: &Arc<Self>,
+        id: StagedAttachmentId,
+        content: StagedContent,
+        reservation: Reservation,
+    ) -> StagedUpload {
+        let staged = Staged {
+            content: content.clone(),
+            reservation,
+        };
+        self.state().staged.insert(id.clone(), staged);
+        StagedUpload {
+            vault: Arc::clone(self),
+            id,
+            content,
         }
     }
 

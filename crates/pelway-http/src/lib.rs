@@ -2562,7 +2562,13 @@ fn handle_post_message(
                 Err(_) => return internal_error(),
             };
             let received = checked.and_then(|workspace_id| {
-                attachments.receive(&workspace_id, uploads::content_type(req), upload)
+                let is_sent = |message: &PostMessageRequest| {
+                    let author_id = MemberId::from(member_id);
+                    store.lock().is_ok_and(|store| {
+                        store.is_sent(&workspace_id, &author_id, &message.client_msg_id)
+                    })
+                };
+                attachments.receive(&workspace_id, uploads::content_type(req), upload, is_sent)
             });
             match received {
                 Ok(received) => received,

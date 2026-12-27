@@ -27,12 +27,14 @@ pub(crate) const MAX_UPLOAD_BYTES: usize = MAX_ATTACHMENT_BYTES as usize + 1024 
 const MAX_PART_HEAD_BYTES: usize = 8 * 1024;
 
 impl Attachments {
-    /// 要求の本文から、発言と、一時領域に受け取った添付を取り出す。
+    /// 要求の本文から、発言と、一時領域に受け取った添付を取り出す。`is_sent` が真になる発言は
+    /// 再送なので、容量が無くても照らせるように、添付を保存せず hash だけを取る。
     pub(crate) fn receive(
         &self,
         workspace_id: &WorkspaceId,
         content_type: &str,
         upload: &RefCell<Upload>,
+        is_sent: impl Fn(&PostMessageRequest) -> bool,
     ) -> Result<(PostMessageRequest, Vec<(String, StagedUpload)>), Response> {
         let Some(_slot) = self.uploads.acquire() else {
             return Err(busy());
@@ -40,7 +42,7 @@ impl Attachments {
         let boundary = parameter(content_type, "boundary").ok_or_else(bad_request)?;
         let mut upload = upload.borrow_mut();
         let mut form = Multipart::new(&mut *upload, boundary);
-        let result = self.read_form(workspace_id, &mut form);
+        let result = self.read_form(workspace_id, &mut form, is_sent);
         result.map_err(|err| match err {
             StageError::TooLarge => HttpError::PayloadTooLarge.response(log::Code::PayloadTooLarge),
             StageError::UnsupportedType => {
@@ -65,6 +67,7 @@ impl Attachments {
         &self,
         workspace_id: &WorkspaceId,
         form: &mut Multipart<impl Read>,
+        is_sent: impl Fn(&PostMessageRequest) -> bool,
     ) -> Result<(PostMessageRequest, Vec<(String, StagedUpload)>), StageError> {
         let malformed = |_| StageError::Interrupted;
         match form.next_part().map_err(malformed)? {
@@ -78,12 +81,18 @@ impl Attachments {
             return Err(StageError::TooLarge);
         }
         let message = serde_json::from_slice(&json).map_err(|_| StageError::Interrupted)?;
+        let is_sent = is_sent(&message);
         let mut files = Vec::new();
         while let Some(part) = form.next_part().map_err(malformed)? {
             let name = part.filename.filter(|_| part.name == "file");
             let name = name.filter(|name| !name.is_empty() && !name.contains(char::is_control));
             let name = name.ok_or(StageError::Interrupted)?;
-            files.push((name, self.vault.stage(workspace_id, None, form.by_ref())?));
+            let staged = if is_sent {
+                self.vault.stage_for_comparison(workspace_id, form.by_ref())
+            } else {
+                self.vault.stage(workspace_id, None, form.by_ref())
+            };
+            files.push((name, staged?));
         }
         // 途中で切れた要求を、終わりの区切りが届いていても保存しない。
         io::copy(&mut form.source, &mut io::sink()).map_err(malformed)?;
