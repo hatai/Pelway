@@ -27,7 +27,11 @@
 
 前提: mise 2026.9.2 以上（`mise.toml` の `min_version` が未満のバージョンを拒否する）。インストールは [公式手順](https://mise.jdx.dev/installing-mise.html) に従う。
 
-`mise trust` のあと `mise bootstrap` を1回実行すれば完了する。`mise bootstrap` の実行内容と順序（mise の run order 仕様）:
+`mise trust` のあと `mise bootstrap` を1回実行すれば完了する。
+
+**Windows ネイティブ（PowerShell）で `mise run verify` を動かす場合の前提**: 検査のタスクは bash のスクリプト（`scripts/*.sh`）を呼ぶため、bash（Git for Windows の Git Bash など）が PATH に要る。テキストは `.gitattributes` の `eol=lf` で LF に固定される（CRLF のままだと bash と AEL が読めない）。checkout が symlink を作れない設定のとき、`.devin/skills/` の symlink は中身がリンク先のパスだけの通常ファイルになる。`mise.toml` の `mutants`・`mutants:diff`・`coverage` は cmd.exe 向けに書かれていないため、Windows では WSL か Linux で実行する。
+
+`mise bootstrap` の実行内容と順序（mise の run order 仕様）:
 
 | 順 | 処理 | 内容 | 単独実行する場合のコマンド |
 |---|---|---|---|
