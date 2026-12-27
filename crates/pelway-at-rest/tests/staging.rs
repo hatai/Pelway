@@ -253,6 +253,7 @@ fn encryption_is_read_from_the_structure() {
     // 件数が 65,535 を超え、ZIP64 の記録が付く ZIP。最後の 1 件だけ暗号化している。
     let many = zip(&[vec![0; 65_535], vec![1]].concat());
     let cases = [
+        (zip(&[]), Plain),
         (zip(&[0]), Plain),
         (zip(&[0, 1]), Encrypted),
         (zip(&[1, 0]), Encrypted),

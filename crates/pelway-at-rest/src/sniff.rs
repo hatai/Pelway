@@ -54,13 +54,15 @@ impl Sniffer {
 }
 
 fn magic(head: &[u8]) -> Option<&'static str> {
-    let signatures: [(&[u8], &str); 6] = [
+    let signatures: [(&[u8], &str); 7] = [
         (b"%PDF-", PDF),
         (b"\x89PNG\r\n\x1a\n", "image/png"),
         (b"\xff\xd8\xff", "image/jpeg"),
         (b"GIF87a", "image/gif"),
         (b"GIF89a", "image/gif"),
         (b"PK\x03\x04", ZIP),
+        // 項目が 0 件の ZIP は、終端の記録から始まる。
+        (b"PK\x05\x06", ZIP),
     ];
     if head.starts_with(b"RIFF") && head.get(8..12) == Some(b"WEBP") {
         return Some("image/webp");
