@@ -522,7 +522,7 @@ GitHub App（`pelway-dev`・`pelway-review`・`pelway-qa`）のアンインス�
   - `PELWAY_MAIL_API_TOKEN` — メールの提供元の API トークン。使い方は「[本物のメール送信](#本物のメール送信)」。
   - `PELWAY_LLM_API_KEY` — LLMゲートウェイの API キー（#330）。未登録・送信に使えない形のときは runner が台本モードで起動するため個別 ignore。値は環境変数1本で渡し、リポジトリ・CI には置かない。
 - 秘密にならない既定値（例: `PELWAY_BIND_ADDR=127.0.0.1:0`）は mise の `[env]` 側に置く。
-- `PELWAY_DEMO_DATABASE_URL` は `fnox.toml` に宣言しない。`pelway-demo-server` は、この変数を渡したときだけ PostgreSQL に保存する。保存するものは、チャンネル、発言、承認カード（送信の記録と人の確定を含む）。A/B の判断待ち、runner のタスク、引き継ぎの記録は保存せず、再起動すると消える（#542）。データベースを安全に使えないときは安全モードで動き、待ち受けの行が `ready` ではなく `safe-mode` になる（[ADR 0024](adr/0024-server-safe-mode.md)）。接続ユーザーに要る権限は `crates/pelway-db/src/chat.rs` の `ChatDb::connect` にある。`PELWAY_DATABASE_URL` は読まないので、fnox の既定値があってもメモリだけで動く。
+- `PELWAY_DEMO_DATABASE_URL` は `fnox.toml` に宣言しない。`pelway-demo-server` は、この変数を渡したときだけ PostgreSQL に保存する。保存するものは、チャンネル、発言、承認カード（送信の記録と人の確定を含む）。A/B の判断待ち、runner のタスク、引き継ぎの記録は保存せず、再起動すると消える（#542）。出口検査（reply-guard）の、チャンネルごとの緩和の設定と、通知・監査の記録も保存しない。再起動すると緩和は外れ、厳しい既定に戻る。データベースを安全に使えないときは安全モードで動き、待ち受けの行が `ready` ではなく `safe-mode` になる（[ADR 0024](adr/0024-server-safe-mode.md)）。接続ユーザーに要る権限は `crates/pelway-db/src/chat.rs` の `ChatDb::connect` にある。`PELWAY_DATABASE_URL` は読まないので、fnox の既定値があってもメモリだけで動く。
 - 実行時の注入: `mise exec -- fnox exec -- <コマンド>` で環境変数として渡る。
 - 本物の値を登録するときは、各自が暗号化プロバイダ（age 等）を設定した上で `fnox set <名前>` を使う。暗号文は `fnox set` が `fnox.toml` へ書き込む設計のため、**運用方針としてチームの合意を先に得ること**。
 - 個人用の上書きは `fnox.local.toml`（`.gitignore` 済み）。秘密値を含みうるためコミットしない。
@@ -585,7 +585,7 @@ fi
 
 1. 変数を `fnox.local.toml` かシェルで渡す。宛先のアドレスは、公開しているこのリポジトリに書かない。`PELWAY_DEMO_DATABASE_URL` も要る。開始の記録が再起動で消えると、同じメールを 2 回送りうるため。同じデータベースを使うサーバーは 1 つだけ動かせて、2 つ目は起動に失敗する。互いの変更が見えず、カードの本文やコメントを上書きし合うため。前のサーバーが強制終了した後は、そのまま起動し直せる。動いている間にデータベースとの接続が切れると、サーバーは終了する。疑似送信で作ったカードは、同じデータベースで本物の送信を有効にしても `sender_mismatch` で断られるので、下書きから作り直す。
 2. **許可が出るまでは、`PELWAY_MAIL_LOOPBACK_ADDR` に模擬サーバーを必ず設定する。** 無いと、本物の提供元につながる。このときトークンは要らない。試したカードは送信済みとして残るので、データベースは本物の送信と分ける。
-3. `mise exec -- fnox exec -- cargo run -p pelway-http --bin pelway-demo-server` で起動し、**承認する前に**、出力が `mail=loopback` であることを確かめる。`mail=live` なら、承認すると本物のメールが出る。台本モードの下書きは宛先が表示名なので、承認しても `recipient_not_an_address` で断られ、送れない。
+3. `mise exec -- fnox exec -- cargo run -p pelway-http --bin pelway-demo-server` で起動し、**承認する前に**、出力が `mail=loopback` であることを確かめる。`mail=live` なら、承認すると本物のメールが出る。クライアントの承認カードにも、模擬サーバー行きか本物かが出る。台本モードの下書きは宛先が表示名なので、承認しても `recipient_not_an_address` で断られ、送れない。
 
 許可が出たら、`mise exec -- fnox set PELWAY_MAIL_API_TOKEN` でトークンを登録し、`PELWAY_MAIL_LOOPBACK_ADDR` を外す。暗号文を `fnox.toml` に書く前に、「シークレットの扱い（fnox）」のとおりチームの合意を得る。
 

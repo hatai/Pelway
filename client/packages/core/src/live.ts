@@ -5,24 +5,28 @@
 // 失敗の内容は LiveError の種別とステータスだけで表し、本文・応答・client_msg_id は載せない
 // （エラーがそのままログへ渡っても、会話が漏れないようにするため）。
 import type {
-  ApprovalCard,
+  ApprovalCardDetail,
   ApproveError,
   ApproveOutcome,
   ApproveRequest,
   CardId,
   Channel,
   ChannelMember,
+  ConfirmedResult,
+  ConfirmOutcomeRequest,
   FetchLike,
   MemberKind,
   PostMessageRequest,
   ReviseError,
   ReviseOutcome,
   ReviseRequest,
+  SendAttempt,
+  SendRoute,
   StoredMessage,
   TaskState,
 } from "@pelway/contracts";
 import { ApprovalDesk, type ApprovalView } from "./approval-desk";
-import { approvePath, cardPath, err, ok, revisePath } from "./contract";
+import { approvePath, cardPath, err, ok, outcomePath, revisePath } from "./contract";
 
 /** 1 回の要求で取るメッセージの件数。続きは `after_seq` で取る。 */
 export const MESSAGE_PAGE_LIMIT = 200;
@@ -81,9 +85,12 @@ export interface LiveSessionOptions {
   nowMs?: () => number;
 }
 
+/** 結果不明の確定の結果。`failed` は、確定されたか分からないときと、断られたとき。 */
+export type ConfirmReply = "confirmed" | "basis_too_long" | "failed";
+
 /** 1 回の取り直しで得たもの。 */
 interface Loaded extends Pick<LiveSnapshot, "channel" | "messages" | "actorId"> {
-  cards: ApprovalCard[];
+  cards: ApprovalCardDetail[];
 }
 
 export class LiveSession {
@@ -173,6 +180,21 @@ export class LiveSession {
     });
   }
 
+  /** 結果が分からない送信を、承認者が確かめた結果で確定する。同じ確定を送り直しても、記録は 1 つになる。 */
+  async confirmOutcome(cardId: CardId, result: ConfirmedResult, basis: string): Promise<ConfirmReply> {
+    const { actorId } = this.#snapshot;
+    const card = this.#desk.confirmable(cardId, actorId);
+    if (card === null) return "failed";
+    const request: ConfirmOutcomeRequest = { card_id: cardId, card_version: card.card_version, result, basis };
+    return this.#enqueue(async () => {
+      const path = outcomePath(encodeURIComponent(cardId));
+      const reply = await this.#operate(path, actorId, request, () => null);
+      if (reply.kind === "ok") await this.#reloadCard(cardId, actorId);
+      if (reply.kind === "ok") return "confirmed";
+      return reply.kind === "rejected" && reply.code === "basis_too_long" ? "basis_too_long" : "failed";
+    });
+  }
+
   /** 版が変わって承認できなくなったカードを、今の版に替えて見せる。 */
   showLatest(cardId: CardId): void {
     this.#desk.showLatest(cardId);
@@ -238,13 +260,23 @@ export class LiveSession {
       request,
       parseApproveOutcome,
     );
-    if (reply.kind === "ok") this.#desk.onApproveResult(request, ok(reply.value));
-    else {
+    if (reply.kind === "ok") {
+      this.#desk.onApproveResult(request, ok(reply.value));
+      // 送信の記録（断られた理由、操作の ID）は承認の応答に入っていない。
+      if (reply.value.simulated_send_id === null) await this.#reloadCard(request.card_id, operatorId);
+    } else {
       const known = reply.kind === "rejected" && isApproveErrorCode(reply.code);
       // 応答が無い・5xx・読めない応答では、承認されたかどうかが分からない。
       const error = known ? ({ code: reply.code } as ApproveError) : { code: "approval_in_progress" as const };
       this.#desk.onApproveResult(request, err(error));
     }
+    this.#publishApprovals();
+  }
+
+  /** 操作の後のカードを取り直して見せる。取れなければ、次の取り直しに任せる。 */
+  async #reloadCard(cardId: CardId, actorId: string): Promise<void> {
+    const card = await this.#loadCard(cardId, actorId).catch(() => null);
+    if (card !== null) this.#desk.update(card);
     this.#publishApprovals();
   }
 
@@ -289,12 +321,12 @@ export class LiveSession {
     // 送信の後のカードは承認者の判断待ちから外れるので、一度見つけたカードは取り続ける。
     const ids = [...new Set([...this.#desk.ids(), ...listed])];
     const cards = await Promise.all(ids.map((id) => this.#loadCard(id, viewerId)));
-    const shown = cards.filter((card) => card?.channel_id === channel.channel_id) as ApprovalCard[];
+    const shown = cards.filter((card) => card?.channel_id === channel.channel_id) as ApprovalCardDetail[];
     return { channel, messages, cards: shown, actorId: viewerId };
   }
 
   /** サーバーが作り直されるなどして無くなったカードは null。 */
-  async #loadCard(cardId: CardId, actorId: string): Promise<ApprovalCard | null> {
+  async #loadCard(cardId: CardId, actorId: string): Promise<ApprovalCardDetail | null> {
     try {
       return parseCard(await this.#get(cardPath(encodeURIComponent(cardId)), actorId));
     } catch (error) {
@@ -463,18 +495,42 @@ function parseCardIds(value: unknown, channelId: string): CardId[] {
   return [...parseArray(needs_my_decision, parseItem), ...parseArray(my_requests, parseItem)].flat();
 }
 
-function parseCard(value: unknown): ApprovalCard {
+/** 送り方が読めないカードは受け入れない。本物の送信を、疑似送信として見せないため。 */
+function isSendRoute(value: unknown): value is SendRoute {
+  const { kind, from } = fields(value);
+  return kind === "simulated" || ((kind === "loopback" || kind === "live") && isString(from));
+}
+
+function isSendAttempt(value: unknown): value is SendAttempt {
+  const { operation_id, card_version_approved, result, confirmation } = fields(value);
+  return (
+    isString(operation_id) &&
+    Number.isSafeInteger(card_version_approved) &&
+    (result === null || isSendResult(fields(result))) &&
+    (confirmation === null || isConfirmation(fields(confirmation)))
+  );
+}
+const isSendResult = ({ kind, reason }: Record<string, unknown>) =>
+  kind === "sent" || ((kind === "not_sent" || kind === "unknown") && isString(reason));
+const isConfirmation = ({ card_version, result }: Record<string, unknown>) =>
+  Number.isSafeInteger(card_version) && (result === "sent" || result === "not_sent");
+
+function parseCard(value: unknown): ApprovalCardDetail {
   const card = fields(value);
   const { card_id, channel_id, snapshot_hash, decider, card_version, state, simulated_send_id } = card;
+  const { send_route, send_attempts } = card;
   const { recipient, body, subject } = fields(card["payload"]);
   const valid =
     [card_id, channel_id, snapshot_hash, decider, recipient, body].every(isString) &&
     (subject === undefined || isString(subject)) &&
     (simulated_send_id === null || isString(simulated_send_id)) &&
     Number.isSafeInteger(card_version) &&
-    isTaskState(state);
+    isTaskState(state) &&
+    isSendRoute(send_route) &&
+    Array.isArray(send_attempts) &&
+    send_attempts.every(isSendAttempt);
   if (!valid) throw new LiveError("response");
-  return value as ApprovalCard;
+  return value as ApprovalCardDetail;
 }
 
 function parseApproveOutcome(value: unknown): ApproveOutcome {

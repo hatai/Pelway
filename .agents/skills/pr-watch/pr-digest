@@ -212,6 +212,12 @@ findings() {
     def links($url):
       [scan("https?://[^\\s<>\\\"()\\[\\]]+")] | map(sub("[.,;:!?]+$"; "")) | index($url) != null;'
 
+  # インラインのスレッドと会話コメントで「自分の書き込み」とみなすもの。
+  # pelway-dev[bot] は実装側の名義なので、人のアカウントで見ていても自分の書き込みとして扱う。
+  local own_def='
+    def own:
+      .user.login == $me or (.user.login == "pelway-dev[bot]" and .user.type == "Bot");'
+
   # インラインのレビュースレッド。自分が返信するまで未解決のまま。
   # ボットの追従コメント（返信の確認）で解決済みにしてはならない。
   local inline open
@@ -221,8 +227,9 @@ findings() {
   inline=$(insiders <<<"$inline") || die "レビューコメントの書き手を見分けられない"
   open=$(jq --arg me "$viewer" --argjson n "$BODY_CHARS" "
     $clean_def
-    [.[] | select(.in_reply_to_id != null and .user.login == \$me)] as \$mine
-    | [.[] | select(.in_reply_to_id == null and .user.login != \$me)
+    $own_def
+    [.[] | select(.in_reply_to_id != null and own)] as \$mine
+    | [.[] | select(.in_reply_to_id == null and (own | not))
             | . as \$root
             | .updated_at as \$since
             | select([\$mine[] | select(.in_reply_to_id == \$root.id
@@ -241,10 +248,6 @@ findings() {
 
   # 会話コメント（issue コメント）にはスレッドが無い。自分がその permalink を引用した
   # 会話コメントを後から投稿するまで未解決とする。返信より後の編集は指摘を開き直す。
-  # pelway-dev[bot] は実装側の名義なので、人のアカウントで見ていても自分の書き込みとして扱う。
-  local own_def='
-    def own:
-      .user.login == $me or (.user.login == "pelway-dev[bot]" and .user.type == "Bot");'
   local convo convo_open noise_n
   convo=$(api --paginate "repos/$repo/issues/$pr/comments?per_page=100" | jq -s 'add // []') \
     || die "会話コメントが読めない"

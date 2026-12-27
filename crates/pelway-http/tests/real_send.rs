@@ -149,6 +149,39 @@ fn approval_without_a_mailer_stays_simulated() {
 }
 
 #[test]
+fn card_tells_how_an_approval_would_be_sent() {
+    let mock = MailMock::start(Reply::Accept);
+    let route = |payload: ActionPayload, mailer: Option<Mailer>| {
+        let addr = serve(&ledger_with(payload), mailer);
+        let path = format!("{}?actor={APPROVER}", card_path(&CARD.into()));
+        let (status, mut card) = http(addr, "GET", &path, "human", "");
+        assert_eq!((status, &card["card_id"]), (200, &json!(CARD)));
+        card["send_route"].take()
+    };
+    let live = MailClient::new("acct0synthetic", "tok").expect("client");
+    let live = Mailer::new(live, FROM, &[TO]).expect("mailer");
+    let handoff = ActionPayload {
+        action_kind: ActionKind::AgentHandoff,
+        ..payload(TO)
+    };
+    let simulated = json!({"kind": "simulated"});
+    assert_eq!(route(payload(TO), None), simulated);
+    assert_eq!(
+        route(handoff, Some(mailer(&mock, &[TO]))),
+        simulated,
+        "メールでない操作"
+    );
+    assert_eq!(
+        route(payload(TO), Some(mailer(&mock, &[TO]))),
+        json!({"kind": "loopback", "from": FROM})
+    );
+    assert_eq!(
+        route(payload(TO), Some(live)),
+        json!({"kind": "live", "from": FROM})
+    );
+}
+
+#[test]
 fn approved_version_is_what_the_provider_receives_once() {
     let mock = MailMock::start(Reply::Accept);
     let ledger = ledger_with(payload("allowed@Example.INVALID"));

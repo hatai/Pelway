@@ -176,4 +176,15 @@ for f in $(grep -lE '^[^#]*uses: *jdx/mise-action@' "$ROOT"/.github/workflows/*.
 done
 { printf 'env:\n  MISE_SKILLS_FETCH: "true"\n'; job_head a; mise_setup v2026.12.0; mise_assert 'bash scripts/assert-mise-version.sh 2026.12.0'; } >"$work/bad/skills-on.yml"
 expect_bad "$work/bad/skills-on.yml" 'workflow の env に承認されていない変数' "MISE_SKILLS_FETCH: true で失敗しない"
+# 上の反例は手書きの fixture なので、実 workflow の Assert の書き方に検査が一致しなくなっても通る（Issue #982）。
+# 実 workflow の写しで、最初の Assert だけを別の版にしたものと、最初の Assert の step を消したものも検出することを確かめる。
+real_n=0; mkdir -p "$work"/bad/real-{ver,count}
+for f in $(grep -lE '^ *- name: Assert mise version$' "$ROOT"/.github/workflows/*.yml); do
+  real_n=$((real_n + 1)); b="${f##*/}"
+  sed '0,/assert-mise-version\.sh [0-9.]*$/s/assert-mise-version\.sh [0-9.]*$/&9/' "$f" >"$work/bad/real-ver/$b"
+  expect_bad "$work/bad/real-ver/$b" 'Assert mise version の run が厳密な形でない' "実際の $b の Assert の版だけをずらしても失敗しない"
+  awk '!done && /^ *- name: Assert mise version$/ { skip = 1; done = 1; next } skip && /^ *- / { skip = 0 } !skip' "$f" >"$work/bad/real-count/$b"
+  expect_bad "$work/bad/real-count/$b" '直後に Assert mise version が無いか、数が合わない' "実際の $b の Assert を 1 つ消しても失敗しない"
+done
+((real_n > 0)) || failures+=("Assert mise version のある実 workflow が見つからない")
 collect_bad; if ((${#failures[@]})); then printf 'FAIL %s\n' "${failures[@]}"; exit 1; fi; echo "PASS mise-pin"

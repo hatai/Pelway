@@ -187,6 +187,8 @@ pub enum Route {
     Channel,
     /// メッセージの投稿・取得（#327。channel 経路）。
     Messages,
+    /// reply-guard のチャンネル設定（#453。channel 経路）。
+    ReplyGuardSettings,
     /// サーバーの状態（#790）。
     ServerStatus,
     /// 経路が確定しない読み取りエラー・未知の経路。
@@ -286,6 +288,8 @@ pub enum Code {
     OriginNotAllowed,
     /// Host がループバックの許可リストに無い（403。DNS rebinding の遮断）。
     HostNotAllowed,
+    /// 操作者にこの操作の権限が無い（403）。
+    Forbidden,
     /// reply-guard が人以外の発言を止めた（#453。422）。
     ReplyGuardBlocked,
     /// 安全モードで動いているため断った（#790。503）。

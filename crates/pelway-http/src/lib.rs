@@ -97,7 +97,7 @@ use std::sync::{Arc, Mutex};
 use std::time::SystemTime;
 
 use pelway_contract::approval::{
-    ApprovalCard, ApproveError, ApproveRequest, CommentError, ConfirmOutcomeError,
+    ApprovalCardDetail, ApproveError, ApproveRequest, CommentError, ConfirmOutcomeError,
     ConfirmOutcomeRequest, ReviseError, ReviseRequest, SaveCommentRequest,
 };
 use pelway_contract::decision::{
@@ -108,13 +108,13 @@ use pelway_contract::ids::{BasisId, CardId, ChannelId, MemberId, WorkspaceId};
 use pelway_contract::ledger::ApprovalLedger;
 use pelway_contract::member::MemberKind;
 use pelway_contract::message::PostMessageRequest;
+use pelway_contract::reply_guard::ReplyGuardSettings;
 use pelway_contract::reply_guard_pipeline::{REPLY_GUARD_AI_REJECTION, ReplyGuardAuditKey};
 use pelway_contract::server_status::{SERVER_STATUS_PATH, SafeModeReason, ServerStatus};
 use pelway_contract::store::{
     CreateBasisRecordRequest, CreateUsePolicyRequest, DataStore, NewBasisRecord, NewMessage,
-    NewUsePolicy, PurposeId, StoreError, WithdrawBasisRecordRequest,
+    NewUsePolicy, PurposeId, ReplyGuardSettingsError, StoreError, WithdrawBasisRecordRequest,
 };
-use pelway_contract::task::ActionKind;
 use pelway_mail::SendOutcome;
 use serde::Serialize;
 
@@ -359,6 +359,8 @@ pub enum HttpError {
     OriginNotAllowed,
     /// Host がループバックの許可リストに無い（DNS rebinding の遮断）。
     HostNotAllowed,
+    /// 操作者にこの操作の権限が無い。
+    Forbidden,
     /// reply-guard が人以外の発言を止めた。`message` は固定の汎用文だけ。
     ReplyGuardBlocked {
         /// AI へ返す固定の汎用文（理由・パターン・一致位置・本文は入れない）。
@@ -384,6 +386,7 @@ impl HttpError {
             Self::HeadersTooLarge => 431,
             Self::OriginNotAllowed => 403,
             Self::HostNotAllowed => 403,
+            Self::Forbidden => 403,
             Self::ReplyGuardBlocked { .. } => 422,
             Self::Internal => 500,
             Self::SafeMode => 503,
@@ -1353,7 +1356,9 @@ fn route_inner(
             }
             (log::Route::Revise, "POST") => handle_revise(req, card, ledger, logger),
             (log::Route::Outcome, "POST") => handle_confirm_outcome(req, card, ledger, logger),
-            (log::Route::Card, "GET") => handle_get_card(req, card, ledger, logger),
+            (log::Route::Card, "GET") => {
+                handle_get_card(req, card, ledger, logger, integrations.mailer.as_deref())
+            }
             (log::Route::Handoffs, "POST") => handle_handoffs(req, card, ledger, logger),
             _ => Response::error(
                 405,
@@ -1424,6 +1429,26 @@ fn route_inner(
             ),
         };
         return (resp, log::Route::Channels);
+    }
+    if let Some(params) = match_path(
+        pelway_contract::message::CHANNEL_REPLY_GUARD_SETTINGS_PATH,
+        &segments,
+    ) {
+        let channel = params[0];
+        logger.emit(log::Event::RequestReceived {
+            route: log::Route::ReplyGuardSettings,
+            method,
+            card: None,
+        });
+        let resp = match req.method.as_str() {
+            "POST" => handle_set_reply_guard_settings(req, channel, store),
+            _ => Response::error(
+                405,
+                &HttpError::MethodNotAllowed,
+                log::Code::MethodNotAllowed,
+            ),
+        };
+        return (resp, log::Route::ReplyGuardSettings);
     }
     if let Some(params) = match_path(pelway_contract::message::CHANNEL_MESSAGES_PATH, &segments) {
         let channel = params[0];
@@ -1726,11 +1751,8 @@ fn handle_approve(
     let shared = ledger;
     match ledger.lock() {
         Ok(mut ledger) => {
-            // メールとして送るのは顧客への送信だけ。ほかの操作は疑似送信のまま。
-            let is_mail = |c: &ApprovalCard| c.payload.action_kind == ActionKind::CustomerSend;
-            if let Some(mailer) = mailer
-                && ledger.card(&approve_req.card_id).is_some_and(is_mail)
-            {
+            let card = ledger.card(&approve_req.card_id);
+            if let Some(mailer) = card.and_then(|c| mail::mailer_for(mailer, c)) {
                 let operator = MemberId::from(member_id);
                 let result = mail::approve_and_send(
                     mailer,
@@ -1880,13 +1902,14 @@ fn handle_confirm_outcome(
 }
 
 /// 承認カードの読み取り（#332）: `GET /v1/approvals/{card_id}?actor={member_id}`。
-/// 承認と改訂に使う版・`snapshot_hash` と、固定した宛先・本文を返す。actor は
+/// 応答は [`ApprovalCardDetail`]。actor は
 /// 記録用で、ほかの GET 経路と同じく閲覧の可否は検査しない（認証の無いデモ用）。
 fn handle_get_card(
     req: &Request,
     path_card: &str,
     ledger: &SharedLedger,
     logger: &log::Logger,
+    mailer: Option<&mail::Mailer>,
 ) -> Response {
     let Some(actor) = query_param_decoded(&req.path, "actor").filter(|a| !a.is_empty()) else {
         return bad_request();
@@ -1900,7 +1923,11 @@ fn handle_get_card(
                 card: logger.id(path_card),
                 actor: logger.id(&actor),
             });
-            Response::json(200, card)
+            let detail = ApprovalCardDetail {
+                card: card.clone(),
+                send_route: mail::send_route(mailer, card),
+            };
+            Response::json(200, &detail)
         }
         None => Response::error(404, &ReviseError::CardNotFound, log::Code::CardNotFound),
     }
@@ -2350,6 +2377,41 @@ fn member_headers(req: &Request) -> Option<(&str, MemberKind)> {
     let id = header(req, MEMBER_ID_HEADER).filter(|v| !v.is_empty())?;
     let kind = MemberKind::parse(header(req, MEMBER_KIND_HEADER)?)?;
     Some((id, kind))
+}
+
+/// reply-guard のチャンネル設定の変更（#453）。チャンネル管理者とみなされる
+/// 人間の操作者だけ。操作者の ID と種別の組はサーバー側のメンバー記録と照合し、
+/// 緩和できるのは大量貼り付けの観点だけ（緩和対象外の検査は [`ReplyGuardSettings`]
+/// 側の適用で保つ）。
+fn handle_set_reply_guard_settings(
+    req: &Request,
+    path_channel: &str,
+    store: &SharedDataStore,
+) -> Response {
+    let Some((member_id, member_kind)) = member_headers(req) else {
+        return bad_request();
+    };
+    let Ok(settings) = serde_json::from_slice::<ReplyGuardSettings>(&req.body) else {
+        return bad_request();
+    };
+    let Ok(mut store) = store.lock() else {
+        return internal_error();
+    };
+    let channel_id = ChannelId::from(path_channel);
+    match store.set_reply_guard_settings(
+        &channel_id,
+        &MemberId::from(member_id),
+        member_kind,
+        settings,
+    ) {
+        Ok(settings) => Response::json(200, &settings),
+        Err(ReplyGuardSettingsError::ChannelNotFound) => {
+            Response::error(404, &HttpError::NotFound, log::Code::NotFound)
+        }
+        Err(ReplyGuardSettingsError::Forbidden) => {
+            Response::error(403, &HttpError::Forbidden, log::Code::Forbidden)
+        }
+    }
 }
 
 /// メッセージ投稿（#327。04 §3 の `POST /v1/channels/{id}/messages`）。投稿者は

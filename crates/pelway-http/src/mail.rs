@@ -11,11 +11,14 @@ use std::net::SocketAddr;
 use std::sync::MutexGuard;
 use std::time::Duration;
 
-use pelway_contract::approval::{ApproveError, ApproveOutcome, ApproveRequest, SendResult};
+use pelway_contract::approval::{
+    ApprovalCard, ApproveError, ApproveOutcome, ApproveRequest, SendResult, SendRoute,
+};
 use pelway_contract::ids::{MemberId, OperationId};
 use pelway_contract::ledger::{ApprovalLedger, BeginApproval};
 use pelway_contract::member::MemberKind;
 use pelway_contract::snapshot::ActionPayload;
+use pelway_contract::task::ActionKind;
 use pelway_mail::{ConfigError, Mail, MailClient, NotSentReason, SendOutcome, UnknownReason};
 use tokio::runtime::{Builder, Runtime};
 
@@ -91,6 +94,15 @@ impl Mailer {
             "loopback"
         } else {
             "live"
+        }
+    }
+
+    fn route(&self) -> SendRoute {
+        let from = self.from.clone();
+        if self.client.is_loopback() {
+            SendRoute::Loopback { from }
+        } else {
+            SendRoute::Live { from }
         }
     }
 
@@ -174,6 +186,20 @@ impl Mailer {
             body: payload.body.clone(),
         })
     }
+}
+
+/// このカードを承認したときに使う送信の部品。メールとして送るのは顧客への送信だけで、
+/// ほかの操作は疑似送信のまま（`None`）。
+pub(crate) fn mailer_for<'a>(
+    mailer: Option<&'a Mailer>,
+    card: &ApprovalCard,
+) -> Option<&'a Mailer> {
+    mailer.filter(|_| card.payload.action_kind == ActionKind::CustomerSend)
+}
+
+/// このカードを承認したときの送り方。
+pub(crate) fn send_route(mailer: Option<&Mailer>, card: &ApprovalCard) -> SendRoute {
+    mailer_for(mailer, card).map_or(SendRoute::Simulated, Mailer::route)
 }
 
 /// 承認の結果と、この要求で送信したときの結果の種類。
