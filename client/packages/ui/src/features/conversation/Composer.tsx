@@ -25,17 +25,24 @@ export interface ComposerProps {
   decideKey: (input: ComposerKeyInput) => ComposerAction;
   /** 投稿がサーバーに保存されたら true。false なら入力を残す。 */
   onPost: (body: string) => Promise<boolean>;
+  /** 投稿できなかった文が残っているかを、変わったときに伝える。 */
+  onFailedChange?: (failed: boolean) => void;
   /** 会話への発言か、スレッドへの返信か。 */
   purpose?: "channel" | "thread";
 }
 
-export function Composer({ locale, channelName, members, decideKey, onPost, purpose = "channel" }: ComposerProps) {
+export function Composer(props: ComposerProps) {
+  const { locale, channelName, members, decideKey, onPost, onFailedChange, purpose = "channel" } = props;
   const inputId = useId();
   const listId = `${inputId}-mentions`;
   const optionId = (member: MentionMember) => `${listId}-${member.id}`;
   const [draft, setDraft] = useState("");
   const [posting, setPosting] = useState(false);
-  const [failed, setFailed] = useState(false);
+  const [failed, setFailedState] = useState(false);
+  const setFailed = (next: boolean) => {
+    setFailedState(next);
+    onFailedChange?.(next);
+  };
   const [token, setToken] = useState<MentionToken | null>(null);
   const [activeIndex, setActiveIndex] = useState(0);
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
@@ -184,7 +191,10 @@ export function Composer({ locale, channelName, members, decideKey, onPost, purp
           value={draft}
           readOnly={posting}
           onInput={(event: InputEvent) => {
-            setDraft((event.currentTarget as HTMLTextAreaElement).value);
+            const { value } = event.currentTarget as HTMLTextAreaElement;
+            setDraft(value);
+            // 投稿できなかった文を消したら、送るのをやめたとみなす。
+            if (failed && value.trim() === "") setFailed(false);
             syncMention();
           }}
           onKeyDown={onKeyDown}

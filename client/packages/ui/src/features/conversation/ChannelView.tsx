@@ -41,8 +41,11 @@ export type ChannelViewName = "today" | "channel";
 /** 窓が狭いときに重ねて出す列。広いときは、開け閉めに関係なく並べて出す（components.css）。 */
 type Side = "rail" | "info";
 
-/** スレッドの見分け。サーバーが記録を失うと、別の発言に同じ id が付くことがあるので、時刻も合わせる。 */
-const threadKey = ({ id, createdAt }: TimelineMessage) => `${id}:${createdAt}`;
+/**
+ * スレッドの見分け。サーバーが記録を失うと、別の発言に同じ id が付くことがあるので、投稿者と本文も合わせる。
+ * 時刻は使わない。デモのサーバーは、起動のたびに最初の発言を今の時刻で作り直す。
+ */
+const threadKey = ({ id, authorId, body }: TimelineMessage) => JSON.stringify([id, authorId, body]);
 
 /**
  * 上の帯にデモの印を置き、その下に 3 列を並べる。左は画面と表示ユーザーの切り替え、中央は「今日」か、チャンネルの会話と
@@ -73,11 +76,8 @@ export function ChannelView(props: ChannelViewProps) {
     setOpenThread(key);
     setVisitedThreads((keys) => (keys.includes(key) ? keys : [...keys, key]));
   };
-  const postReply = async (root: TimelineMessage, body: string) => {
-    const saved = await onPost(body, root.id);
-    setFailedThreads((keys) => [...keys.filter((key) => key !== threadKey(root)), ...(saved ? [] : [threadKey(root)])]);
-    return saved;
-  };
+  const markFailed = (key: string, failed: boolean) =>
+    setFailedThreads((keys) => [...keys.filter((other) => other !== key), ...(failed ? [key] : [])]);
   const baseId = useId();
   const sides = { rail: useRef<HTMLElement | null>(null), info: useRef<HTMLElement | null>(null) };
   const toggles = { rail: useRef<HTMLButtonElement | null>(null), info: useRef<HTMLButtonElement | null>(null) };
@@ -244,7 +244,8 @@ export function ChannelView(props: ChannelViewProps) {
                     canPost={canPost}
                     isOpen={root === threadRoot}
                     hidden={isToday}
-                    onPost={(body) => postReply(root, body)}
+                    onPost={(body) => onPost(body, root.id)}
+                    onFailedChange={(failed) => markFailed(threadKey(root), failed)}
                     onClose={() => toggleThread(root.id)}
                   />
                 ))}

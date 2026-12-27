@@ -211,13 +211,29 @@ test("閉じている間に投稿が失敗すると会話に出て、開き直�
   expect(replies("失敗する返信")).toHaveLength(1);
 });
 
+test("投稿できなかった返信を消して閉じると、会話の知らせも消える", async () => {
+  await open();
+  openThread();
+  write("やめる返信");
+  server.responder = () => Promise.reject(new Error("refused"));
+  send();
+  await channel().findByText("投稿できなかった返信があります。");
+  server.responder = null;
+  write("");
+  close();
+  expect(channel().queryByText("投稿できなかった返信があります。")).toBeNull();
+});
+
 test("サーバーが記録を失い、別の発言に同じ id が付いても、前の書きかけを出さない", async () => {
   await open();
   openThread();
   write("前の書きかけ");
   const first = server.messages[0];
   if (first === undefined) throw new Error("最初の発言が無い");
-  server.messages[0] = { ...first, body: "別の発言", created_at: first.created_at + 1 };
+  server.messages[0] = { ...first, created_at: first.created_at + 1 };
+  await poll();
+  expect(reply().value).toBe("前の書きかけ");
+  server.messages[0] = { ...first, body: "別の発言" };
   await poll();
   expect(pane()).toBeNull();
   openThread("別の発言");
