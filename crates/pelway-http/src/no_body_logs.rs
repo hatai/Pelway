@@ -19,12 +19,14 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 
 use pelway_contract::approval::{
-    ApproveRequest, Decider, SendResult, card_path, outcome_path, revise_path,
+    ApproveRequest, Decider, SendResult, approve_path, card_path, outcome_path, revise_path,
 };
+use pelway_contract::assignee::{assignee_path, handover_path};
 use pelway_contract::ids::IdempotencyKey;
 use pelway_contract::ledger::{ApprovalLedger, BeginApproval, NewCard};
 use pelway_contract::pseudonym::pseudonymize;
 use pelway_contract::snapshot::ActionPayload;
+use pelway_contract::store::DEMO_CHANNEL_ID;
 use pelway_contract::task::ActionKind;
 use serde_json::{Value, json};
 
@@ -557,4 +559,51 @@ fn outcome_basis_and_raw_ids_stay_out_of_logs() {
         .filter(|k| *k == "outcome_confirmed")
         .count();
     assert_eq!(confirmed, 1);
+}
+
+// #335: 担当変更と引き継ぎ欄の読み取り。送る中身も生の ID もログに出ない。
+#[test]
+fn handover_content_and_raw_ids_stay_out_of_logs() {
+    let sink = Arc::new(MemorySink::new());
+    let (addr, shared) = spawn_logged(&[], &sink);
+    let card = "card-assignee".into();
+    shared
+        .lock()
+        .expect("ledger lock")
+        .create_card(NewCard {
+            channel_id: DEMO_CHANNEL_ID.into(),
+            requester: "m-tanaka".into(),
+            ..new_card("card-assignee")
+        })
+        .expect("new card");
+    let change = |member: &str| {
+        let headers = [
+            ("x-pelway-member-id", member),
+            ("x-pelway-member-kind", "human"),
+        ];
+        let body = json!({"card_id": "card-assignee", "to": "m-sato"}).to_string();
+        let path = assignee_path(&card);
+        http(addr, "POST", &path, &headers, body.as_bytes()).0
+    };
+    assert_eq!(change("m-tanaka"), 200);
+    assert_eq!(change("m-tanaka"), 409);
+    let approval = approve_json(&shared, "card-assignee", "assignee-log-key-0001", None);
+    let path = approve_path(&card);
+    let (status, _) = http(addr, "POST", &path, &comment_headers(), approval.as_bytes());
+    assert_eq!(status, 200);
+    let path = format!("{}?actor=m-sato", handover_path(&card));
+    let (status, body) = http(addr, "GET", &path, &[], b"");
+    assert_eq!(status, 200);
+    assert!(body.contains(CANARY_BODY), "応答には送った本文が載る");
+
+    let lines = sink.lines();
+    let joined = lines.join("\n");
+    assert_no_canary(&joined, "ログ");
+    for id in ["card-assignee", "m-tanaka", "m-sato"] {
+        assert!(!joined.contains(id), "生の ID {id} がログにある");
+    }
+    let ks = kinds(&lines);
+    for want in ["assignee_changed", "handover_read"] {
+        assert_eq!(ks.iter().filter(|k| *k == want).count(), 1, "{want}");
+    }
 }

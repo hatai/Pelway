@@ -438,10 +438,12 @@ impl Runner {
     /// タスクの番号は再起動で最初に戻り、保存済みのカードと重なるので使わない（#1481）。
     fn create_card(&self, task: &RunnerTask, draft: &MailDraft) -> Result<CardId, String> {
         let card_id = CardId(format!("card-{}", task.request_message_id.as_str()));
-        self.inner
+        let mut ledger = self
+            .inner
             .ledger
             .lock()
-            .map_err(|_| "台帳のロックに失敗しました".to_owned())?
+            .map_err(|_| "台帳のロックに失敗しました".to_owned())?;
+        ledger
             .create_card(NewCard {
                 workspace_id: task.workspace_id.clone(),
                 channel_id: task.channel_id.clone(),
@@ -452,6 +454,9 @@ impl Runner {
                 deadline: None,
             })
             .map_err(|_| "承認カードを作れませんでした".to_owned())?;
+        if let Some(decision_id) = &task.decision_id {
+            ledger.link_decision(card_id.clone(), decision_id.clone());
+        }
         Ok(card_id)
     }
 
