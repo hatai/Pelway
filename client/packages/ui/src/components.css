@@ -438,6 +438,11 @@
   justify-content: flex-end;
 }
 
+/* 注記は必ず次の行へ。同じ行に残ると「送る」の行が狭まり、「送る」が左のボタンの範囲に入る。 */
+.pw-approval-actions > .pw-approval-label {
+  flex-basis: 100%;
+}
+
 .pw-approval-actions .pw-button-primary {
   border-color: var(--pw-ext-go-bg);
   color: var(--pw-ext-go-fg);
