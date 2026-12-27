@@ -287,8 +287,12 @@ fn plain_text(file: &mut (impl Read + Seek)) -> io::Result<Option<Encryption>> {
     text.by_ref().take(5).read_to_end(&mut head)?;
     text.seek(SeekFrom::Start(start))?;
     let structured = match head[..] {
-        [b'<', next, ..] => next.is_ascii_alphabetic() || matches!(next, b'!' | b'?' | b'/'),
-        [b'{' | b'[', ..] => head == b"{\\rtf" || is_json(text)?,
+        // XML の要素名は、`_`・`:` と ASCII 以外の文字でも始まる。
+        [b'<', next, ..] => {
+            next.is_ascii_alphabetic() || !next.is_ascii() || b"!?/_:".contains(&next)
+        }
+        // 数や `true` だけの JSON は、そのまま読めるので普通の文とする。
+        [b'{' | b'[' | b'"', ..] => head == b"{\\rtf" || is_json(text)?,
         _ => false,
     };
     Ok((!structured).then_some(Encryption::Plain))

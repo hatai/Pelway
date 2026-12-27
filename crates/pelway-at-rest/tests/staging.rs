@@ -152,7 +152,7 @@ fn oversized_uploads_are_refused() {
 fn unlisted_types_are_refused() {
     let f = fixture("types");
     let zip = zip(&[0]);
-    let refused: [&[u8]; 17] = [
+    let refused: [&[u8]; 20] = [
         b"",
         b"\x89PNG\r\n\x1a\nrest",
         b"\x7fELF\x02\x01\x01",
@@ -165,6 +165,9 @@ fn unlisted_types_are_refused() {
         b"{\\rtf1 x}",
         b"{\"a\": \"\\u0042\"}\n",
         b"[1]\n[2]\n",
+        b"\"\\u0042\"",
+        b"<_a>&#66;</_a>",
+        "<名前/>".as_bytes(),
         // 途中で切れたか、構造を読めないもの。
         &zip[..zip.len() - 1],
         &zip[..zip.len() - 30],
@@ -186,6 +189,9 @@ fn text_that_only_resembles_markup_is_accepted() {
     for text in [
         "",
         "< 3 件",
+        "<3 件",
+        "42",
+        "\"引用\" で始まる",
         "[2026-12-27] 開始",
         "{名前} さんへ",
         "本文 <b>",
