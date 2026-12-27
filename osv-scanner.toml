@@ -8,3 +8,8 @@
 [[IgnoredVulns]]
 id = "RUSTSEC-2023-0071"
 reason = "rsa 0.10 以上への更新が openidconnect の対応待ち。解消は #228"
+
+# zbus のサービス停止。deny.toml の ignore と同じ（修正版の zbus 6.9.0 以上は slint の対応待ち）。
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0724"
+reason = "zbus 6.9.0 以上への更新が slint の対応待ち。解消は #1742"
