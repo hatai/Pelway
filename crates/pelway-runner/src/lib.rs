@@ -106,6 +106,9 @@ pub struct RunnerConfig {
     /// 承認カードに固定する送信元。本物の送信が有効なら、サーバーの送信元と同じ値に
     /// する（違うカードは、承認しても送られない）。
     pub account: String,
+    /// 下書きの宛先。あれば、台本や LLM が作った宛先の代わりに使う（#1730）。
+    /// LLM への要求には入れない。
+    pub draft_recipient: Option<String>,
 }
 
 /// runner が採番するタスク ID。サーバー付けで連番。
@@ -144,7 +147,8 @@ pub struct RunnerTask {
 /// 決定後に生成するメール下書きのデータ（合成）。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MailDraft {
-    /// 宛先（表示名）。
+    /// 宛先。台本では表示名、LLM では応答のまま。[`RunnerConfig::draft_recipient`] が
+    /// あればその値。
     pub to: String,
     /// 件名。
     pub subject: String,
@@ -408,7 +412,10 @@ impl Runner {
 
     /// 下書きから承認カードを作り、投稿して AwaitingSendApproval へ進める。
     /// カードを作れなければ止まる。カードを作れたあとの投稿の失敗は無視する（カードが承認の正本）。
-    fn complete_draft(&self, task: &RunnerTask, draft: MailDraft) {
+    fn complete_draft(&self, task: &RunnerTask, mut draft: MailDraft) {
+        if let Some(to) = &self.inner.config.draft_recipient {
+            draft.to.clone_from(to);
+        }
         let body = format!(
             "{DRAFT_LEAD}{}\n\n宛先: {}\n件名: {}\n\n{}",
             if draft.template {

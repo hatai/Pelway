@@ -147,6 +147,7 @@ fn start_server_with(
             llm_basis: PurposeId::P06,
             llm_timeout: Duration::from_secs(30),
             account,
+            draft_recipient: None,
         },
         Arc::clone(&store),
         Arc::clone(&ledger),
@@ -272,6 +273,7 @@ fn runner_entry_refuses_non_loopback_listen() {
         llm_basis: PurposeId::P06,
         llm_timeout: Duration::from_secs(30),
         account: SIMULATED_ACCOUNT.to_owned(),
+        draft_recipient: None,
     };
     let runner = Arc::new(Runner::new(
         config,
