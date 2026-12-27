@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# scripts/actions-lock-check.sh のテスト（Issue #838）。実際の arbitre を一時の git
+# scripts/actions-lock-check.ts のテスト（Issue #838）。実際の arbitre を一時の git
 # repository に対して実行し、lock の coverage・dependencies・YAML 解析失敗・bypass 防止を確かめる。
 set -uo pipefail
 
-SCRIPT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/actions-lock-check.sh"
+SCRIPT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/actions-lock-check.ts"
 failures=()
 
 work="$(mktemp -d)"
@@ -67,7 +67,7 @@ reply_out=""
 run_check() {
   local name="$1" want_rc="$2" rc
   reply_out="$(cd "$fixture" && HOME="$work/home" XDG_CONFIG_HOME="$work/xdg-config" \
-    XDG_CACHE_HOME="$work/xdg-cache" PATH="$PATH" bash "$SCRIPT" 2>&1)"
+    XDG_CACHE_HOME="$work/xdg-cache" PATH="$PATH" bun "$SCRIPT" 2>&1)"
   rc=$?
   if [[ "$rc" != "$want_rc" ]]; then
     failures+=("$name: exit $rc, want $want_rc: $reply_out")
