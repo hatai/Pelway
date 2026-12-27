@@ -11,15 +11,21 @@
 //! - 同期 API。[`LocalFileSystem`] の操作は tokio ランタイムが無い環境ではその場で
 //!   実行される（`maybe_spawn_blocking` の退化動作）ため、[`futures::executor::block_on`]
 //!   で駆動する。ランタイムを持ち込まない。
+//! - 一時領域は `staging/<workspace_id>/<name>/content`。書きかけのファイルも同じ
+//!   ディレクトリにできるので、ディレクトリごと消せば何も残らない。
 //! - ネットワークには触れない（ローカル実装のみ）。
 
 #![forbid(unsafe_code)]
 
-use std::path::Path;
+use std::fs::File;
+use std::path::{Path, PathBuf};
 
 use object_store::local::LocalFileSystem;
 use object_store::path::Path as StorePath;
-use object_store::{ObjectStoreExt, PutPayload};
+use object_store::{MultipartUpload, ObjectStoreExt, PutPayload};
+
+/// 一時領域のディレクトリ。
+pub(crate) const STAGING_DIR: &str = "staging";
 
 /// 添付の保存・読み出しの失敗。
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -28,7 +34,7 @@ pub enum AttachmentError {
     InvalidSegment { segment: String },
     /// 読み出し対象が無い。
     NotFound,
-    /// 保存・読み出しの下位失敗（ローカルファイルの I/O エラーなど）。
+    /// 保存・読み出しの下位失敗（ローカルファイルの I/O エラーなど）。パスは入れない（ログに出る）。
     Io(String),
 }
 
@@ -62,9 +68,39 @@ impl AttachmentStore {
     /// `root` が存在しない・正規化できないとき
     /// （[`LocalFileSystem::new_with_prefix`] は canonicalize して存在を確かめる）。
     pub fn local(root: &Path) -> Result<Self, AttachmentError> {
-        let store = LocalFileSystem::new_with_prefix(root)
-            .map_err(|e| AttachmentError::Io(e.to_string()))?;
+        let store = LocalFileSystem::new_with_prefix(root).map_err(map_store_error)?;
+        // 書き終えたと答えた中身が、電源が落ちても残るようにする。
+        let store = store.with_fsync(true);
         Ok(Self { store })
+    }
+
+    /// 一時領域の `name` へ、分けて書き込む口を開く。
+    pub(crate) fn begin_staging(
+        &self,
+        workspace: &str,
+        name: &str,
+    ) -> Result<Box<dyn MultipartUpload>, AttachmentError> {
+        let location = staging_location(workspace, name)?;
+        futures::executor::block_on(self.store.put_multipart(&location)).map_err(map_store_error)
+    }
+
+    /// 一時領域の `name` を、構造を調べるために開く。
+    pub(crate) fn open_staged(&self, workspace: &str, name: &str) -> Result<File, AttachmentError> {
+        File::open(self.staged_path(workspace, name)?).map_err(|err| map_io_error(&err))
+    }
+
+    /// 一時領域の `name` を、書きかけの分も含めて消す。
+    pub(crate) fn remove_staged(&self, workspace: &str, name: &str) -> Result<(), AttachmentError> {
+        let path = self.staged_path(workspace, name)?;
+        let directory = path.parent().ok_or(AttachmentError::NotFound)?;
+        std::fs::remove_dir_all(directory).map_err(|err| map_io_error(&err))
+    }
+
+    fn staged_path(&self, workspace: &str, name: &str) -> Result<PathBuf, AttachmentError> {
+        let location = staging_location(workspace, name)?;
+        self.store
+            .path_to_filesystem(&location)
+            .map_err(map_store_error)
     }
 
     /// 添付 `name` の中身を `workspace` の下に保存する（上書きする）。
@@ -102,6 +138,15 @@ fn location(workspace: &str, name: &str) -> Result<StorePath, AttachmentError> {
     ]))
 }
 
+fn staging_location(workspace: &str, name: &str) -> Result<StorePath, AttachmentError> {
+    Ok(StorePath::from_iter([
+        STAGING_DIR,
+        safe_segment(workspace)?,
+        safe_segment(name)?,
+        "content",
+    ]))
+}
+
 /// 安全な 1 パス成分か確かめる（path traversal の拒否）。
 ///
 /// 通すのは「空でなく、`.`・`..` と一致せず、`/`・`\`・NUL・制御文字を含まない」
@@ -125,18 +170,30 @@ fn safe_segment(segment: &str) -> Result<&str, AttachmentError> {
     }
 }
 
-/// 下位の `object_store` エラーをこの crate のエラーへ対応付ける。
-fn map_store_error(error: object_store::Error) -> AttachmentError {
-    match error {
-        object_store::Error::NotFound { .. } => AttachmentError::NotFound,
-        other => AttachmentError::Io(other.to_string()),
+/// ファイルを直接扱うときの失敗。
+pub(crate) fn map_io_error(error: &std::io::Error) -> AttachmentError {
+    if error.kind() == std::io::ErrorKind::NotFound {
+        return AttachmentError::NotFound;
     }
+    AttachmentError::Io(error.to_string())
+}
+
+/// 下位の `object_store` エラーをこの crate のエラーへ対応付ける。
+pub(crate) fn map_store_error(error: object_store::Error) -> AttachmentError {
+    if matches!(error, object_store::Error::NotFound { .. }) {
+        return AttachmentError::NotFound;
+    }
+    // 外側のエラーの表示には storage key が入る。大元の原因だけを残す。
+    let mut cause: &dyn std::error::Error = &error;
+    while let Some(source) = cause.source() {
+        cause = source;
+    }
+    AttachmentError::Io(cause.to_string())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::path::PathBuf;
     use std::sync::atomic::{AtomicU64, Ordering};
 
     /// テストごとに一意のルートを作る（並行テストで衝突しない）。
