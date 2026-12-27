@@ -85,6 +85,8 @@ impl Attachments {
             let name = name.ok_or(StageError::Interrupted)?;
             files.push((name, self.vault.stage(workspace_id, None, form.by_ref())?));
         }
+        // 途中で切れた要求を、終わりの区切りが届いていても保存しない。
+        io::copy(&mut form.source, &mut io::sink()).map_err(malformed)?;
         Ok((message, files))
     }
 }

@@ -81,11 +81,22 @@ fn members_download_exactly_what_was_uploaded() {
     assert_eq!(listed, json!([posted.json()]));
     let refs = listed[0]["attachments"].as_array().expect("attachments");
     assert_eq!(refs[0]["name"], NAME);
+    assert_eq!(refs.len(), 2);
     for (saved, bytes) in refs.iter().zip([BYTES, &large]) {
         let reply = f.download(CH, saved["attachment_id"].as_str().unwrap(), READER);
         assert_eq!(reply.status, 200);
         assert!(reply.body == bytes, "中身が違う");
     }
+}
+
+#[test]
+fn query_does_not_change_how_an_upload_is_read() {
+    let f = fixture("query");
+    let head = upload_head(CH, AUTHOR, "human").replace(" HTTP/1.1", "?v=1 HTTP/1.1");
+    let large = vec![b'a'; 100 * 1024];
+    let posted = f.send(&head, &form("c-1", &[("a.txt", &large)]));
+    assert_eq!(posted.status, 200);
+    assert_eq!(posted.json()["attachments"][0]["size"], large.len());
 }
 
 #[test]
@@ -164,6 +175,10 @@ fn malformed_forms_are_bad_requests() {
     ] {
         assert_eq!(f.send(&head, body.as_bytes()).status, 400, "{label}");
     }
+    // 終わりの区切りまで届いても、宣言された長さの前に切れたら保存しない。
+    let cut = open(f.addr, &head, good.len() + 1, good.as_bytes());
+    cut.shutdown(std::net::Shutdown::Write).expect("shutdown");
+    assert_eq!(finish(cut).status, 400);
     let no_boundary = head.replace("; boundary=", "; other=");
     assert_eq!(f.send(&no_boundary, good.as_bytes()).status, 400);
     let foreign_origin = format!("{head}Origin: http://evil.example\r\n");
@@ -194,6 +209,7 @@ fn stalled_uploads_are_bounded() {
 
 #[test]
 fn upload_failures_hide_content_and_storage_key() {
+    let captured = capture_tracing();
     let f = fixture("upload-secrets");
     let posted = f.upload(AUTHOR, "c-1", &[(NAME, BYTES)]);
     assert_eq!(posted.status, 200);
@@ -206,9 +222,13 @@ fn upload_failures_hide_content_and_storage_key() {
     assert_eq!(unwritable.code(), (500, "internal".to_owned()));
     let events = f.sink.lines().join("\n");
     assert!(events.contains("message_posted"), "{events}");
-    assert!(!events.contains("見積"), "{events}");
+    let traced = captured.text();
+    assert!(traced.contains("ERROR"), "{traced}");
+    for text in [&events, &traced] {
+        assert!(!text.contains("見積"), "{text}");
+    }
     let replies = [posted, refused, unwritable].map(|r| format!("{}{}", r.head, r.json()));
-    for text in replies.iter().chain([&events]) {
+    for text in replies.iter().chain([&events, &traced]) {
         for secret in ["CANARY", "workspaces/", f.root.to_str().unwrap()] {
             assert!(!text.contains(secret), "{secret}: {text}");
         }

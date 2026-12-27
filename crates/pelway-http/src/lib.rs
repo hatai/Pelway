@@ -1173,7 +1173,7 @@ fn read_request(
         && uploads::is_form(content_type)
         && match_path(
             pelway_contract::message::CHANNEL_MESSAGES_PATH,
-            &path.split('/').collect::<Vec<_>>(),
+            &route_path(path).split('/').collect::<Vec<_>>(),
         )
         .is_some();
     let max_body = if is_upload {
@@ -1284,6 +1284,11 @@ fn pct_decode(v: &str) -> Option<String> {
 /// すべてこの値（要求の値は正本にしない）。
 fn now_ms() -> u64 {
     log::unix_millis(SystemTime::now())
+}
+
+/// 要求のパスから、経路の判定に使わないクエリを除く。
+fn route_path(path: &str) -> &str {
+    path.split_once('?').map_or(path, |(path, _)| path)
 }
 
 /// パステンプレート（`/v1/approvals/{card_id}/comments` など）と経路のセグメントを
@@ -1415,7 +1420,7 @@ fn route_inner(
     logger: &log::Logger,
     integrations: &Integrations,
 ) -> (Response, log::Route) {
-    let path = req.path.split('?').next().unwrap_or("");
+    let path = route_path(&req.path);
     let segments: Vec<&str> = path.split('/').collect();
     let method = if req.method == "POST" {
         log::Method::Post
