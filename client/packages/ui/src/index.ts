@@ -3,7 +3,9 @@ export type { ChannelViewName, ChannelViewProps } from "./features/conversation/
 export type { ComposerAction, ComposerKeyInput } from "./features/conversation/Composer";
 export { ApprovalCard } from "./features/approval/ApprovalCard";
 export type { ApprovalActions, ApprovalCardItem } from "./features/approval/ApprovalCard";
-export { DecisionCard } from "./features/decision/DecisionCard";
+export { HandoverCard } from "./features/handover/HandoverCard";
+export type { ChangeAssignee, HandoverItem } from "./features/handover/HandoverCard";
+export { DecisionCard, DecisionMark } from "./features/decision/DecisionCard";
 export type { Decide, DecisionCardItem } from "./features/decision/DecisionCard";
 export { countWaiting, TodayView } from "./features/decision/TodayView";
 export type { TodayMail, TodayViewProps } from "./features/decision/TodayView";

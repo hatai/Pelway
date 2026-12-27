@@ -1,6 +1,7 @@
 // ストーリーで使う承認カードと会話の見本。架空のデータだけを書く。
 import type { ApprovalCardItem } from "./features/approval/ApprovalCard";
 import type { DecisionCardItem } from "./features/decision/DecisionCard";
+import type { HandoverItem } from "./features/handover/HandoverCard";
 import type { MentionMember } from "./features/conversation/mention";
 import type { TimelineMessage } from "./features/conversation/Timeline";
 import type { TodayMail } from "./features/decision/TodayView";
@@ -44,7 +45,24 @@ export const DECISION_ITEM: DecisionCardItem = {
   closed: false,
   failed: false,
 };
-export const DECIDED = { optionId: "b", decider: "田中", decidedAt: Date.UTC(2026, 0, 5, 1, 5) };
+const BY_TANAKA = { decider: "田中", decidedAt: Date.UTC(2026, 0, 5, 1, 5) };
+export const DECIDED = { optionId: "b", ...BY_TANAKA };
+
+export const HANDOVER_ITEM: HandoverItem = {
+  cardId: "approval-1",
+  assignee: "田中",
+  changes: [],
+  decisions: [{ id: "decision-1", label: "A", body: "納期を1週間延ばし、全機能をまとめて納品する。", ...BY_TANAKA }],
+  sent: [{ recipient: APPROVAL_ITEM.recipient, subject: "納期のご相談", body: APPROVAL_ITEM.body, simulated: true }],
+  status: "sent",
+  waitingOn: { kind: "recipient", name: APPROVAL_ITEM.recipient },
+  candidates: [
+    { id: "sato", name: "佐藤" },
+    { id: "yamamoto", name: "山本" },
+  ],
+  changing: false,
+  problem: null,
+};
 
 export const MAIL: TodayMail = {
   id: "approval-1",

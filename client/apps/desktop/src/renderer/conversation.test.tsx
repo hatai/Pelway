@@ -33,6 +33,8 @@ function open(messages: ChannelViewProps["messages"] = []) {
     onSelectViewer: () => {},
     onPost,
     approvals: [],
+    handovers: [],
+    onChangeAssignee: () => undefined,
     decisions: [],
     onDecide: () => {},
     view: "channel",

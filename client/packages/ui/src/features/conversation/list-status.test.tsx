@@ -21,6 +21,8 @@ function open(props: Partial<ChannelViewProps>, locale: Locale = "ja") {
     onSelectViewer: () => {},
     onPost: async () => true,
     approvals: [],
+    handovers: [],
+    onChangeAssignee: () => undefined,
     decisions: [],
     onDecide: () => {},
     view: "channel",
