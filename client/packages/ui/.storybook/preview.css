@@ -1,0 +1,7 @@
+@import "./generated/tokens.css";
+@import "../src/components.css";
+
+body {
+  color: var(--pw-ink);
+  background: var(--pw-bg);
+}

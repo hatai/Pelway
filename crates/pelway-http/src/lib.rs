@@ -1490,6 +1490,7 @@ fn route_inner(
             card: None,
         });
         let resp = match req.method.as_str() {
+            "GET" => handle_get_reply_guard_settings(req, channel, store),
             "POST" => handle_set_reply_guard_settings(req, channel, store),
             _ => Response::error(
                 405,
@@ -1660,6 +1661,7 @@ fn approve_error_code(e: &pelway_contract::approval::ApproveError) -> log::Code 
         E::NotDecider => log::Code::NotDecider,
         E::VersionConflict { .. } => log::Code::VersionConflict,
         E::SnapshotMismatch => log::Code::SnapshotMismatch,
+        E::SendRouteMismatch => log::Code::SendRouteMismatch,
         E::NotAwaitingApproval { .. } => log::Code::NotAwaitingApproval,
         E::ApprovalInProgress => log::Code::ApprovalInProgress,
         E::IdempotencyKeyReused => log::Code::IdempotencyKeyReused,
@@ -2472,10 +2474,39 @@ fn handle_set_reply_guard_settings(
         settings,
     ) {
         Ok(settings) => Response::json(200, &settings),
-        Err(ReplyGuardSettingsError::ChannelNotFound) => {
+        Err(error) => reply_guard_settings_error(error),
+    }
+}
+
+/// reply-guard の今の設定と、最後に設定した操作者（#1690）。見られるのは、
+/// 変更できる操作者と同じ。
+fn handle_get_reply_guard_settings(
+    req: &Request,
+    path_channel: &str,
+    store: &SharedDataStore,
+) -> Response {
+    let Some((member_id, member_kind)) = member_headers(req) else {
+        return bad_request();
+    };
+    let Ok(store) = store.lock() else {
+        return internal_error();
+    };
+    match store.reply_guard_settings_state(
+        &ChannelId::from(path_channel),
+        &MemberId::from(member_id),
+        member_kind,
+    ) {
+        Ok(state) => Response::json(200, &state),
+        Err(error) => reply_guard_settings_error(error),
+    }
+}
+
+fn reply_guard_settings_error(error: ReplyGuardSettingsError) -> Response {
+    match error {
+        ReplyGuardSettingsError::ChannelNotFound => {
             Response::error(404, &HttpError::NotFound, log::Code::NotFound)
         }
-        Err(ReplyGuardSettingsError::Forbidden) => {
+        ReplyGuardSettingsError::Forbidden => {
             Response::error(403, &HttpError::Forbidden, log::Code::Forbidden)
         }
     }

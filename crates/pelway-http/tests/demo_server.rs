@@ -474,6 +474,7 @@ fn unknown_mail_outcome_is_not_sent_again_after_restart() {
             "card_id": id,
             "card_version": card["card_version"],
             "snapshot_hash": card["snapshot_hash"],
+            "send_route": card["send_route"]["kind"],
             "idempotency_key": key,
         });
         let headers = [
@@ -671,6 +672,7 @@ fn restart_keeps_approval_card_with_database() {
         "card_id": id,
         "card_version": edited["card_version"],
         "snapshot_hash": edited["snapshot_hash"],
+        "send_route": "simulated",
         "idempotency_key": "restart-approve-0001",
     });
     post(server.addr, &approve_path(&id), approve);
@@ -736,6 +738,13 @@ fn unsafe_database_starts_safe_mode_with_reason_word_only() {
 
     // どれも 2 つ目の SQL で元に戻る。
     for (reason, damage, repair) in [
+        // 承認台帳の読み込みだけが失敗する。保存部は読み込みに成功し、接続を持っている。
+        (
+            "load_failed",
+            "INSERT INTO approval_cards (workspace_id, card_id, card) \
+             SELECT id, 'broken', '{}' FROM workspaces",
+            "DELETE FROM approval_cards WHERE card_id = 'broken'",
+        ),
         (
             "load_failed",
             "UPDATE workspaces SET created_at = created_at - interval '1000 years'",

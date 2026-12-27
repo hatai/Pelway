@@ -121,6 +121,8 @@ CARGO_HTTP_MULTIPLEXING = "false"
 CARGO_NET_RETRY = "10"
 # クライアントの E2E の道具（e2e）が、使い方の統計を外へ送らないようにする。
 E2E_TELEMETRY_DISABLED = "1"
+# Storybook の利用状況の送信を止める。.storybook/main.ts の設定は、main.ts を読めずに失敗したときのエラーの送信には効かない。
+STORYBOOK_DISABLE_TELEMETRY = "1"
 
 # ---- 日常タスク（mise run <タスク名>） ----
 
@@ -215,36 +217,7 @@ run = "cargo run --quiet -p pelway-dev-llm-transcript --locked --"
 
 [tasks.toolchain-check]
 description = "rust.components の全成分の名前の照合（rustup の導入済み一覧と）と、rustfmt・cargo-clippy・llvm-tools の実体の存在確認（欠けていれば失敗し、暗黙の自動ダウンロードには頼らない）"
-run = """
-rustc --version
-cargo --version
-rustfmt --version
-cargo clippy --version
-sysroot=$(rustc --print sysroot)
-host=$(rustc -vV | awk '/^host:/{print $2}')
-profdata="$sysroot/lib/rustlib/$host/bin/llvm-profdata"
-cov="$sysroot/lib/rustlib/$host/bin/llvm-cov"
-if [ ! -x "$profdata" ] || [ ! -x "$cov" ]; then
-  echo "llvm-tools is missing from the project toolchain (expected $profdata and $cov). Declare it in mise.toml rust.components and run mise install --locked. Do not rely on implicit rustup auto-download." >&2
-  exit 1
-fi
-"$profdata" --version
-"$cov" --version
-# components の名前が rustup の導入済み一覧（-<target> を除いた名前）にあるかを照合する。
-# 別名（llvm-tools-preview など）で書くと mise が導入済みと判定できず、mise exec のたびに
-# rust を入れ直す（#596）。成分の実体は上の検査で揃っていても、名前のずれはここで落とす。
-version=$(mise config get -f mise.toml tools.rust.version)
-installed=$(rustup component list --installed --toolchain "$version" | sed "s/-$host\\$//")
-missing=""
-for c in $(mise config get -f mise.toml tools.rust.components | tr -d '[]",'); do
-  printf '%s\\n' "$installed" | grep -qxF "$c" || missing="$missing $c"
-done
-if [ -n "$missing" ]; then
-  echo "rust.components in mise.toml has name(s) not in 'rustup component list --installed --toolchain $version':$missing. Use the name rustup lists (without the -$host suffix)." >&2
-  exit 1
-fi
-echo "rust.components match rustup installed components:" $(mise config get -f mise.toml tools.rust.components | tr -d '[]",')
-"""
+run = "bash scripts/toolchain-check.sh"
 
 [tasks.hk-validate]
 description = "hk.pkl の構文検証"
@@ -271,45 +244,17 @@ run = "bash scripts/env-check"
 
 [tasks.pitchfork-check]
 description = "pitchfork のバージョン確認と、pitchfork.toml に見張り役 agent-watch（supervisor の起動時に自動で起動する設定つき）と worktree の片付け agent-worktree-prune が定義されていることの確認"
-run = """
-pitchfork --version
-for d in agent-watch agent-worktree-prune; do
-  if ! grep -q "^\\[daemons.$d\\]" pitchfork.toml 2>/dev/null; then
-    echo "pitchfork.toml に [daemons.$d] がありません（docs/dev-environment.md 参照）" >&2
-    exit 1
-  fi
-done
-if ! /usr/bin/python3 -I -c 'import sys, tomllib; d = tomllib.load(open("pitchfork.toml", "rb"))["daemons"]["agent-watch"]; sys.exit(0 if d.get("boot_start") is True else 1)'; then
-  echo "pitchfork.toml の [daemons.agent-watch] に boot_start = true がありません（docs/dev-environment.md の「pitchfork について」参照）" >&2
-  exit 1
-fi
-"""
+run = ["pitchfork --version", "bun scripts/pitchfork-check.ts"]
 
 [tasks.deny-check]
 description = "cargo-deny で依存クレートを検査（RustSec 脆弱性・yanked・ライセンス・重複・取得元は失敗、unmaintained / unsound は警告として表示）。設定は deny.toml と deny-warn.toml"
 # コンパイルはしない（cargo metadata と Cargo.lock を読むだけ）のため verify-static に入れる。
 # 例外（ignore・例外ライセンス）の足し方は docs/dev-environment.md の「cargo-deny」節。
-run = """
-#!/usr/bin/env bash
-set -euo pipefail
-# 第1段（ゲート）: vulnerability・yanked・ライセンス・bans（wildcards）・sources は失敗。
-cargo deny check
-# 第2段（警告の表示）: unmaintained / unsound。deny.toml では none（ゲートを失敗させない）なので、
-# deny-warn.toml で all として検出だけ行い、結果を警告として表示して終了コード 0 で終える
-# （cargo-deny 0.22.3 に警告レベルの設定が無いための代替。Issue #168 の受け入れ条件）。
-# deny.toml の ignore に載った既知の勧告は毎回警告に出る（依存が評価グラフに入っているものだけ。フォロー Issue で解消。deny.toml が台帳）。
-# 新規のものが出たら、deny.toml の ignore に理由とフォロー Issue 番号を添えて登録するか依存を更新する。
-# 警告行への組み立て（advisory の ID の抜き出しを含む）は scripts/deny-warn-extract.sh が担い、
-# scripts/tests/deny-warn-extract.test.sh（script-test 経由）が cargo-deny の実際の出力を
-# 写した固定サンプルで確かめる。
-warn_out="$(cargo deny --config deny-warn.toml check advisories 2>&1 || true)"
-printf '%s\\n' "$warn_out" | bash scripts/deny-warn-extract.sh >&2
-"""
+run = "bash scripts/deny-check.sh"
 
 [tasks.ael-check]
-description = "AEL で crate の境界を検査し（仕様は .ael/）、開発用に留める依存を Cargo.toml で確かめる。コミットしていない仕様の変更は、承認を得たあと PELWAY_AEL_SPEC_APPROVED=1 を付けて通す"
-# AEL_NO_DAEMON=1: 検査のたびに常駐プロセスを残さない。
-run = ["AEL_NO_DAEMON=1 ael check --strict ${PELWAY_AEL_SPEC_APPROVED:+--allow-spec-edit}", "bun scripts/crate-deps-check.ts"]
+description = "AEL で crate の境界を検査し（仕様は .ael/）、AEL が見ない依存の区分と extern crate の別名を確かめる。コミットしていない仕様の変更は、承認を得たあと PELWAY_AEL_SPEC_APPROVED=1 を付けて通す"
+run = ["bun scripts/ael-check.ts", "bun scripts/crate-deps-check.ts"]
 
 [tasks.pr-size]
 description = "PR の差分行数を数え、追加 800・削除 2000 行の目安を超えたら警告、追加 1000・削除 2500 行を超えたら失敗する（linguist-generated とバイナリは除く）"
@@ -392,7 +337,7 @@ description = "開発環境の確認（既定は差分ベースで必要な検�
 # 既定では scripts/verify-plan.ts --run が差分を判定し、必要な検査だけを実行する（未分類・共通設定・
 # 差分なし・ベース解決不可は fail-closed で 3 グループと ael-check の全体を実行）。
 # --all で全体実行、--dry-run で対象確認のみ。
-# CI は常に verify-lint / verify-test / verify-static の 3 グループと ael-check を実行する。
+# CI のジョブの分け方と、skip されることがあるジョブは docs/dev-environment.md の「CI（GitHub Actions）」にある。
 # ローカルの verify は開発者向けの確認であり、push の関門ではない（#1272。
 # CI の verify が唯一の関門）。
 run = "bun scripts/verify-plan.ts --run"
@@ -450,6 +395,12 @@ run = [
   "bun scripts/perf.ts measure",
 ]
 
+[tasks."client:storybook"]
+description = "UI 部品のカタログ（Storybook）を開く。サーバーも Electron も要らない"
+depends = ["client:bootstrap"]
+dir = "{{config_root}}/client/packages/ui"
+run = "node node_modules/storybook/dist/bin/dispatcher.js dev --port 6006 --no-version-updates"
+
 # TypeScript の未導入の厳格化オプションのエラー件数を、type-ratchet-baseline.json 以下に縛る。
 [tasks."client:type-ratchet"]
 description = "client/ の TypeScript 厳格化オプションの型エラーラチェット"
@@ -472,10 +423,10 @@ dir = "{{config_root}}/client"
 usage = 'arg "<option>" help="追加する TypeScript compiler option"'
 run = 'node scripts/type-ratchet.ts --add="${usage_option?}"'
 
-# 整形・lint・文言検査・UI の基盤の検査・未使用コードの検査・型検査・試験。verify-static（CI の static ジョブ）から回す。
+# 整形・lint・文言検査・UI の基盤の検査・未使用コードの検査・型検査・試験・Storybook のビルド。verify-static（CI の static ジョブ）から回す。
 # 試験は electron を起動しないので、Electron の本体は取ってこない。
 [tasks."client:verify"]
-description = "client/ の整形・lint（bun lint）・型検査・文言検査・UI の基盤の検査・未使用コードの検査（knip）・試験"
+description = "client/ の整形・lint（bun lint）・型検査・文言検査・UI の基盤の検査・未使用コードの検査（knip）・試験・Storybook のビルド"
 depends = ["client:type-ratchet"]
 dir = "{{config_root}}/client"
 run = [
@@ -487,6 +438,7 @@ run = [
   "node node_modules/knip/bin/knip.js",
   "bun check",
   "bun test --reporter=junit --reporter-outfile junit.xml --retry=0",
+  "cd packages/ui && node node_modules/storybook/dist/bin/dispatcher.js build --quiet --output-dir ../../out/storybook",
 ]
 
 # Electron とブラウザを起動するので、mise run verify には入れない。CI では client-e2e.yml が回す。
@@ -495,9 +447,20 @@ description = "ビルドしたクライアントを Electron とブラウザで�
 depends = ["client:bootstrap"]
 run = "scripts/client-e2e"
 
+# 書体は固定した版を使い、OS は Linux に限る。ブラウザを起動するので、mise run verify には入れない。CI では client-e2e.yml が回す。
+[tasks."client:vrt"]
+description = "Storybook の全ストーリーを撮り、コミットした基準の画像と比べる（-- -u で基準を撮り直す。Linux だけ）"
+depends = ["client:bootstrap"]
+dir = "{{config_root}}/client/packages/ui"
+usage = 'arg "[args]" var=#true help="e2e run に渡す引数"'
+run = [
+  "node node_modules/storybook/dist/bin/dispatcher.js build --quiet --output-dir ../../out/storybook",
+  "FONTCONFIG_FILE=$PWD/vrt/fonts.conf node node_modules/e2e/dist/cli/bin.js run ${usage_args:-}",
+]
+
 # ブラウザの本体は client:e2e が無ければ取ってくるが、Linux で要る OS のライブラリはこのタスクでしか入らない。
 [tasks."client:e2e-browsers"]
-description = "client:e2e が使うブラウザと、Linux で要る OS のライブラリ（sudo）を入れる"
+description = "client:e2e と client:vrt が使うブラウザと、Linux で要る OS のライブラリ（sudo）を入れる"
 depends = ["client:bootstrap"]
 dir = "{{config_root}}/client/apps/desktop"
 usage = 'arg "<browser>" var=#true help="chromium・firefox・webkit"'
@@ -505,10 +468,8 @@ run = 'node node_modules/@e2e-dev/web/dist/bin.js install ${usage_browser?} --wi
 
 # `mise bootstrap` は packages（apt:podman・sudo）→ tools（mise install 相当）→ このタスクの順で実行する。
 # これにより mise trust 後の mise bootstrap 1回で環境構築が完了する。
-# このタスクは mise bootstrap のたびに実行されるが、hk install と verify はともに冪等。
+# このタスクは mise bootstrap のたびに実行される（毎回安全に走る必要がある）。検査（verify）は
+# ここに入れない。環境構築と検査を分けるため、検査は mise run verify で別に回す。
 [tasks.bootstrap]
-description = "mise bootstrap の最後に自動実行: hk フックの導入と環境の一括確認"
-run = [
-  "hk install --mise",
-  "mise run verify -- --all",
-]
+description = "mise bootstrap の最後に自動実行: hk フックの導入"
+run = "hk install --mise"

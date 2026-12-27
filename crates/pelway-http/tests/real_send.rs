@@ -111,12 +111,18 @@ fn http(addr: SocketAddr, method: &str, path: &str, kind: &str, body: &str) -> (
 
 /// 承認者が今の版を見て作る、承認の要求。
 fn approval(ledger: &SharedLedger, key: &str) -> String {
+    approval_seeing(ledger, "loopback", key)
+}
+
+/// 送り方が `route` だと見せられて作る、承認の要求。
+fn approval_seeing(ledger: &SharedLedger, route: &str, key: &str) -> String {
     let ledger = ledger.lock().expect("ledger");
     let card = ledger.card(&CARD.into()).expect("card");
     json!({
         "card_id": CARD,
         "card_version": card.card_version,
         "snapshot_hash": card.snapshot_hash,
+        "send_route": route,
         "idempotency_key": format!("real-send-key-000{key}"),
     })
     .to_string()
@@ -142,7 +148,7 @@ fn approval_without_a_mailer_stays_simulated() {
     assert!(disabled.is_none());
     let ledger = ledger_with(payload(TO));
     let addr = serve(&ledger, disabled);
-    let (status, outcome) = post_approve(addr, &approval(&ledger, "1"));
+    let (status, outcome) = post_approve(addr, &approval_seeing(&ledger, "simulated", "1"));
     assert_eq!(status, 200, "{outcome}");
     assert!(outcome["simulated_send_id"].is_string(), "{outcome}");
     assert_eq!(mock.requests().len(), 0);
@@ -179,6 +185,46 @@ fn card_tells_how_an_approval_would_be_sent() {
         route(payload(TO), Some(live)),
         json!({"kind": "live", "from": FROM})
     );
+}
+
+#[test]
+fn a_send_route_the_approver_did_not_see_is_refused() {
+    let mock = MailMock::start(Reply::Accept);
+    let live = || {
+        let client = MailClient::new("acct0synthetic", "tok").expect("client");
+        Mailer::new(client, FROM, &[TO]).expect("mailer")
+    };
+    let modes = [
+        ("simulated", None),
+        ("loopback", Some(mailer(&mock, &[TO]))),
+        ("live", Some(live())),
+    ];
+    for (now, mailer) in modes {
+        let ledger = ledger_with(payload(TO));
+        let addr = serve(&ledger, mailer);
+        let before = card(&ledger);
+        let sent = mock.requests().len();
+        for seen in ["simulated", "loopback", "live"] {
+            if seen == now {
+                continue;
+            }
+            let (status, error) = post_approve(addr, &approval_seeing(&ledger, seen, "1"));
+            assert_eq!(
+                (status, &error["code"]),
+                (409, &json!("send_route_mismatch")),
+                "見ていた送り方 {seen}、今の送り方 {now}"
+            );
+            assert_eq!(card(&ledger), before);
+        }
+        assert!(ledger.lock().expect("ledger").send_log().is_empty());
+        assert_eq!(mock.requests().len(), sent);
+        // 断った承認は、同じキーで今の送り方として出し直せる。本物の提供元へは送らない。
+        if now != "live" {
+            let (status, outcome) = post_approve(addr, &approval_seeing(&ledger, now, "1"));
+            assert_eq!(status, 200, "{outcome}");
+        }
+    }
+    assert_eq!(mock.requests().len(), 1);
 }
 
 #[test]

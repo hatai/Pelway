@@ -1,4 +1,5 @@
 # クライアントの E2E（mise run client:e2e）。ビルドしたアプリを Electron で起動し、同じ画面をブラウザでも開いて、偽のサーバーにつないで試験する。
+# 部品の画像の比較（mise run client:vrt）も、ここで回す。
 # client/ か、この検査の動かし方を変える PR と main への push で走り、手動でもいつでも走らせられる。
 # 必須チェックではない（必須は verify.yml の "mise run verify" だけ）。秘密は使わない。
 
@@ -73,3 +74,35 @@ jobs:
         env:
           TARGET: ${{ matrix.target }}
         run: mise run client:e2e -- --target "$TARGET"
+
+  vrt:
+    name: client vrt
+    # ドラフトの PR では走らない（verify と足並みを揃える）。
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup mise (official action)
+        uses: jdx/mise-action@v5.7.1
+        with:
+          version: v2026.12.19
+          install: true
+          install_args: --locked
+          cache: false
+
+      - name: Assert mise version
+        run: bash scripts/assert-mise-version.sh 2026.12.19
+
+      - name: Trust project config
+        run: mise trust
+
+      - name: Install browser
+        run: mise run client:e2e-browsers chromium
+
+      - name: VRT (mise run client:vrt)
+        run: mise run client:vrt

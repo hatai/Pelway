@@ -1,14 +1,17 @@
-// Issue 327（会話）と 332（承認カード）の契約に沿った偽の Pelway サーバー。実サーバーを起動しない試験（docs/client-ui-testing.md の 1 節）で、
+// Issue 327（会話）・328（判断待ち）・332（承認カード）の契約に沿った偽の Pelway サーバー。実サーバーを起動しない試験（docs/client-ui-testing.md の 1 節）で、
 // 通信層と画面がワイヤに何を書いたかを確かめるために使う。保存部はデモ seed（crates/pelway-contract の
 // new_demo_seeded）と同じ形。入力の検査と、応答のステータスと JSON は実サーバー
 // （crates/pelway-http/src/lib.rs の read_request・handle_*・query_param*・HttpError と、crates/pelway-contract の
-// store.rs の post_message・ledger.rs の revise_body・approve・confirm_outcome）に揃える。ずれると、実サーバーなら拒まれる要求をこの上の試験が成功として通す。
+// decision.rs（同じ動きの DecisionBoard を使う）・store.rs の post_message・ledger.rs の revise_body・approve・confirm_outcome）に揃える。ずれると、実サーバーなら拒まれる要求をこの上の試験が成功として通す。
 import type {
   ApprovalCard,
   ApproveOutcome,
   ApproveRequest,
   Channel,
   ConfirmOutcomeRequest,
+  DecideRequest,
+  DecisionCard,
+  DecisionError,
   FetchLike,
   MemberKind,
   OutcomeConfirmation,
@@ -18,6 +21,7 @@ import type {
   SendRoute,
   StoredMessage,
 } from "@pelway/contracts";
+import { DecisionBoard } from "../packages/core/src/decision";
 
 export const DEMO_WORKSPACE_ID = "ws-demo-01";
 export const DEMO_CHANNEL_ID = "ch-demo-anken-b";
@@ -76,6 +80,8 @@ export interface FakePelwayServer {
   sends: { recipient: string; body: string }[];
   /** 田中の依頼で runner が作る、山本が承認者のメールのカードを足す。 */
   addCard(cardId: string, body: string): ApprovalCard;
+  /** 田中の依頼で runner が作る、山本が決定者の判断待ちを足す。 */
+  addDecision(question: string, optionA: string, optionB: string): DecisionCard;
 }
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -264,10 +270,18 @@ const STATE_AFTER = {
   not_sent: "awaiting_send_approval",
   unknown: "outcome_unknown",
 } as const;
+const DECISION_STATUS: Record<DecisionError["code"], number> = {
+  decision_not_found: 404,
+  decision_id_mismatch: 422,
+  not_decider: 403,
+  version_conflict: 409,
+  unknown_option: 422,
+  already_decided: 409,
+};
 /** 承認カードへの操作ごとの、`card_id` と `card_version` 以外の本文のキー。 */
 const BODY_KEYS: Record<string, string[]> = {
   revise: ["body"],
-  approve: ["idempotency_key", "snapshot_hash"],
+  approve: ["idempotency_key", "send_route", "snapshot_hash"],
   outcome: ["result", "basis"],
 };
 
@@ -356,6 +370,35 @@ export function createFakePelwayServer(): FakePelwayServer {
     return card;
   };
 
+  const DECIDER = "m-yamamoto";
+  const board = new DecisionBoard(DEMO_WORKSPACE_ID, DECIDER);
+  let clock = 1_700_000_000_000;
+  const addDecision = (question: string, optionA: string, optionB: string): DecisionCard => {
+    const options = [
+      { option_id: "a", body: optionA },
+      { option_id: "b", body: optionB },
+    ];
+    const request_message_id = messages.at(-1)?.message_id ?? "";
+    const target = { channel_id: DEMO_CHANNEL_ID, request_message_id, requester: "m-tanaka", decider: DECIDER };
+    const created = board.seed({ ...target, question, options }, (clock += 1000));
+    if (!created.ok) throw new Error(created.error.code);
+    return created.value;
+  };
+  const serveDecide = (request: RecordedRequest, decisionId: string): Response => {
+    if (request.method !== "POST") return methodNotAllowed();
+    const operator = request.headers.get("x-pelway-member-id");
+    const kind = request.headers.get("x-pelway-member-kind");
+    if (!operator || !(MEMBER_KINDS as readonly (string | null)[]).includes(kind) || !isRecord(request.body))
+      return badRequest();
+    if (Object.keys(request.body).sort().join() !== "decision_id,option_id,version") return badRequest();
+    const { decision_id, option_id, version } = request.body as unknown as DecideRequest;
+    const fail = (error: DecisionError) => json(DECISION_STATUS[error.code], error);
+    if (decision_id !== decisionId) return fail({ code: "decision_id_mismatch" });
+    if (board.card(decision_id) !== undefined && operator !== DECIDER) return fail({ code: "not_decider" });
+    const decided = board.decide(decision_id, option_id, version, (clock += 1000));
+    return decided.ok ? json(200, decided.value) : fail(decided.error);
+  };
+
   const listInbox = (actor: string): Response => {
     const item = (card: ApprovalCard, reason: string) => ({
       card_id: card.card_id,
@@ -403,6 +446,7 @@ export function createFakePelwayServer(): FakePelwayServer {
       return json(409, { code: "version_conflict", current_version: card.card_version });
     if (card.snapshot_hash !== snapshot_hash) return json(409, { code: "snapshot_mismatch" });
     if (card.state !== "awaiting_send_approval") return json(409, { code: "not_awaiting_approval", state: card.state });
+    if (request.send_route !== mail.sendRoute.kind) return json(409, { code: "send_route_mismatch" });
     const { recipient, body } = card.payload;
     sends.push({ recipient, body });
     const isSimulated = mail.sendRoute.kind === "simulated";
@@ -530,6 +574,13 @@ export function createFakePelwayServer(): FakePelwayServer {
       if (request.method !== "GET") return methodNotAllowed();
       return actor === undefined ? badRequest() : listInbox(actor);
     }
+    if (request.path === `/v1/workspaces/${DEMO_WORKSPACE_ID}/decisions` && request.method === "GET") {
+      const actor = actorOf(request);
+      if (actor === undefined) return badRequest();
+      return json(200, actor === DECIDER ? board.pending(clock) : []);
+    }
+    const decide = /^\/v1\/decisions\/([^/]+)\/decide$/.exec(request.path);
+    if (decide !== null) return serveDecide(request, decodeURIComponent(decide[1] ?? ""));
     const approval = /^\/v1\/approvals\/([^/]+)(?:\/(revise|approve|outcome))?$/.exec(request.path);
     if (approval !== null) return serveApproval(request, decodeURIComponent(approval[1] ?? ""), approval[2]);
     if (isChannelPath(request.path)) {
@@ -599,5 +650,6 @@ export function createFakePelwayServer(): FakePelwayServer {
     cards,
     sends,
     addCard,
+    addDecision,
   };
 }

@@ -63,14 +63,15 @@ fn unknown_member_kind_is_rejected() {
 }
 
 #[test]
-fn approve_request_requires_all_four_fields() {
-    let full = r#"{"card_id":"c1","card_version":1,"snapshot_hash":"sha256:s","idempotency_key":"3f1c2a9e-7b4d-4e21"}"#;
+fn approve_request_requires_every_field() {
+    let full = r#"{"card_id":"c1","card_version":1,"snapshot_hash":"sha256:s","send_route":"live","idempotency_key":"3f1c2a9e-7b4d-4e21"}"#;
     assert!(serde_json::from_str::<ApproveRequest>(full).is_ok());
     for missing in [
-        r#"{"card_version":1,"snapshot_hash":"sha256:s","idempotency_key":"3f1c2a9e-7b4d-4e21"}"#,
-        r#"{"card_id":"c1","snapshot_hash":"sha256:s","idempotency_key":"3f1c2a9e-7b4d-4e21"}"#,
-        r#"{"card_id":"c1","card_version":1,"idempotency_key":"3f1c2a9e-7b4d-4e21"}"#,
-        r#"{"card_id":"c1","card_version":1,"snapshot_hash":"sha256:s"}"#,
+        r#"{"card_version":1,"snapshot_hash":"sha256:s","send_route":"live","idempotency_key":"3f1c2a9e-7b4d-4e21"}"#,
+        r#"{"card_id":"c1","snapshot_hash":"sha256:s","send_route":"live","idempotency_key":"3f1c2a9e-7b4d-4e21"}"#,
+        r#"{"card_id":"c1","card_version":1,"send_route":"live","idempotency_key":"3f1c2a9e-7b4d-4e21"}"#,
+        r#"{"card_id":"c1","card_version":1,"snapshot_hash":"sha256:s","send_route":"live"}"#,
+        r#"{"card_id":"c1","card_version":1,"snapshot_hash":"sha256:s","idempotency_key":"3f1c2a9e-7b4d-4e21"}"#,
     ] {
         assert!(
             serde_json::from_str::<ApproveRequest>(missing).is_err(),
@@ -81,14 +82,13 @@ fn approve_request_requires_all_four_fields() {
 
 #[test]
 fn approve_request_rejects_unknown_fields() {
-    let extra = r#"{"card_id":"c1","card_version":1,"snapshot_hash":"sha256:s","idempotency_key":"3f1c2a9e-7b4d-4e21","via":"enter"}"#;
+    let extra = r#"{"card_id":"c1","card_version":1,"snapshot_hash":"sha256:s","send_route":"live","idempotency_key":"3f1c2a9e-7b4d-4e21","via":"enter"}"#;
     assert!(serde_json::from_str::<ApproveRequest>(extra).is_err());
 }
 
 #[test]
 fn approve_request_rejects_malformed_idempotency_key() {
-    let bad =
-        r#"{"card_id":"c1","card_version":1,"snapshot_hash":"sha256:s","idempotency_key":"short"}"#;
+    let bad = r#"{"card_id":"c1","card_version":1,"snapshot_hash":"sha256:s","send_route":"live","idempotency_key":"short"}"#;
     assert!(serde_json::from_str::<ApproveRequest>(bad).is_err());
 }
 

@@ -495,3 +495,51 @@ fn only_human_channel_admin_can_relax_code_paste() {
     );
     assert_eq!(status, 200, "緩和後は大量貼り付けの観点だけ通る: {resp}");
 }
+
+#[test]
+fn channel_admin_can_read_current_relaxation_and_last_actor() {
+    let (addr, _store) = spawn_server();
+    let read = |channel: &str, member: &str, kind: &str| {
+        http(
+            addr,
+            "GET",
+            &channel_reply_guard_settings_path(&ChannelId::from(channel)),
+            &[
+                ("x-pelway-member-id", member),
+                ("x-pelway-member-kind", kind),
+            ],
+            b"",
+        )
+    };
+    let assert_state = |relaxed: bool, actor: Option<&str>| {
+        let (status, resp) = read(CH, ME, "human");
+        assert_eq!(status, 200, "{resp}");
+        let state: Value = serde_json::from_str(&resp).expect("state json");
+        let expected = json!({"relax_code_paste": relaxed, "last_changed_by": actor});
+        assert_eq!(state, expected);
+    };
+    assert_state(false, None);
+    assert_eq!(post_guard_settings(addr, CH, ME, "human").0, 200);
+    assert_state(true, Some(ME));
+    for (member, kind) in [(OTHER, "human"), (BOT, "bot"), (ME, "bot")] {
+        let (status, resp) = read(CH, member, kind);
+        assert_eq!(status, 403, "管理者でない操作者は読めない: {resp}");
+    }
+    assert_eq!(read("ch-absent", ME, "human").0, 404);
+}
+
+/// ブラウザや curl の素の GET は `Content-Length` を付けない。
+#[test]
+fn get_without_content_length_is_accepted() {
+    let (addr, _store) = spawn_server();
+    let path = channel_messages_path(&ChannelId::from(CH));
+    let mut stream = TcpStream::connect(addr).expect("connect");
+    write!(
+        stream,
+        "GET {path}?actor={ME} HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n"
+    )
+    .expect("write");
+    let mut resp = String::new();
+    stream.read_to_string(&mut resp).expect("read response");
+    assert!(resp.starts_with("HTTP/1.1 200"), "{resp}");
+}

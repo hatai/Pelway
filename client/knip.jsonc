@@ -37,6 +37,10 @@
       ],
       "project": ["**/*.{ts,tsx}"],
     },
+    "packages/ui": {
+      "entry": ["e2e.config.ts", "vrt/**/*.e2e.ts", "**/*.test.{ts,tsx}"],
+      "project": ["**/*.{ts,tsx}"],
+    },
     "packages/*": {
       "entry": ["**/*.test.{ts,tsx}"],
       "project": ["**/*.{ts,tsx}"],

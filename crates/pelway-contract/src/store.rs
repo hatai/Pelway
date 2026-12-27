@@ -35,7 +35,7 @@
 //! - 削除の処理そのもの（05）、本人 JSON 書き出し（04）、所在一覧 API（10）は
 //!   実装しない。所在は [`StorageRegistry`] に各保存部が自分を登録できる形のみ用意する。
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::sync::Arc;
 
 use crate::ids::{
@@ -48,8 +48,8 @@ use crate::reply_guard::{
     ReplyGuardPattern, ReplyGuardReason, ReplyGuardSettings, ReplyGuardVerdict, check_reply_body,
 };
 use crate::reply_guard_pipeline::{
-    ReplyGuardAuditEntry, ReplyGuardAuditKey, ReplyGuardNotice, ReplyGuardRateLimiter,
-    SharedReplyGuardNotifier, keyed_body_hash,
+    AuditLog, NoticeLog, ReplyGuardAuditEntry, ReplyGuardAuditKey, ReplyGuardNotice,
+    ReplyGuardRateLimiter, ReplyGuardSettingsState, SharedReplyGuardNotifier, keyed_body_hash,
 };
 
 mod access;
@@ -710,10 +710,10 @@ pub struct DataStore {
     history_starts: HashMap<(ChannelId, MemberId), u64>,
     /// 前の書き込みが失敗し、保存先とメモリがずれているかもしれない。
     reload_before_write: bool,
-    reply_guard_settings: HashMap<ChannelId, ReplyGuardSettings>,
+    reply_guard_settings: HashMap<ChannelId, ReplyGuardSettingsState>,
     reply_guard_notifier: Option<SharedReplyGuardNotifier>,
-    reply_guard_notices: Vec<ReplyGuardNotice>,
-    reply_guard_audit: Vec<ReplyGuardAuditEntry>,
+    reply_guard_notices: NoticeLog,
+    reply_guard_audit: AuditLog,
     reply_guard_audit_key: ReplyGuardAuditKey,
     reply_guard_rate_limiter: ReplyGuardRateLimiter,
 }
@@ -934,12 +934,48 @@ impl DataStore {
     fn reply_guard_settings_for(&self, channel_id: &ChannelId) -> ReplyGuardSettings {
         self.reply_guard_settings
             .get(channel_id)
-            .copied()
+            .map(|state| state.settings)
             .unwrap_or_default()
+    }
+
+    /// 操作者の ID と種別の組が、サーバー側の記録でチャンネル管理者と一致するか。
+    fn require_reply_guard_admin(
+        &self,
+        channel_id: &ChannelId,
+        actor: &MemberId,
+        actor_kind: MemberKind,
+    ) -> Result<(), ReplyGuardSettingsError> {
+        if self.channel(channel_id).is_none() {
+            return Err(ReplyGuardSettingsError::ChannelNotFound);
+        }
+        self.reply_guard_admin(channel_id)
+            .filter(|m| m.member_id == *actor && actor_kind == m.member_kind)
+            .map(|_| ())
+            .ok_or(ReplyGuardSettingsError::Forbidden)
+    }
+
+    /// チャンネルの今の reply-guard 設定と、最後に設定した操作者。
+    ///
+    /// # Errors
+    /// [`set_reply_guard_settings`](Self::set_reply_guard_settings) と同じ。
+    pub fn reply_guard_settings_state(
+        &self,
+        channel_id: &ChannelId,
+        actor: &MemberId,
+        actor_kind: MemberKind,
+    ) -> Result<ReplyGuardSettingsState, ReplyGuardSettingsError> {
+        self.require_reply_guard_admin(channel_id, actor, actor_kind)?;
+        Ok(self
+            .reply_guard_settings
+            .get(channel_id)
+            .cloned()
+            .unwrap_or_default())
     }
 
     /// チャンネルの reply-guard 設定を変える。操作者の ID と種別の組は、
     /// サーバー側のチャンネルメンバー記録と一致するときだけ使う。
+    ///
+    /// 設定はメモリだけに置く。再起動すると緩和は消え、厳しい既定へ戻る。
     ///
     /// # Errors
     /// チャンネルが無い、操作者がメンバーでない、人間でない、または管理者でないとき
@@ -951,17 +987,14 @@ impl DataStore {
         actor_kind: MemberKind,
         settings: ReplyGuardSettings,
     ) -> Result<ReplyGuardSettings, ReplyGuardSettingsError> {
-        if self.channel(channel_id).is_none() {
-            return Err(ReplyGuardSettingsError::ChannelNotFound);
-        }
-        let admin_is_actor = self
-            .reply_guard_admin(channel_id)
-            .is_some_and(|m| m.member_id == *actor && actor_kind == m.member_kind);
-        if !admin_is_actor {
-            return Err(ReplyGuardSettingsError::Forbidden);
-        }
-        self.reply_guard_settings
-            .insert(channel_id.clone(), settings);
+        self.require_reply_guard_admin(channel_id, actor, actor_kind)?;
+        self.reply_guard_settings.insert(
+            channel_id.clone(),
+            ReplyGuardSettingsState {
+                settings,
+                last_changed_by: Some(actor.clone()),
+            },
+        );
         Ok(settings)
     }
 
@@ -971,16 +1004,30 @@ impl DataStore {
         self.reply_guard_notifier = Some(notifier);
     }
 
-    /// 既定のメモリ内通知記録（差し替え前の通知だけ）。
+    /// 既定のメモリ内通知記録（差し替え前の通知だけ）。上限は
+    /// [`retention`](crate::reply_guard_pipeline::retention)。
     #[must_use]
-    pub fn reply_guard_notices(&self) -> &[ReplyGuardNotice] {
-        &self.reply_guard_notices
+    pub fn reply_guard_notices(&self) -> &VecDeque<ReplyGuardNotice> {
+        &self.reply_guard_notices.entries
     }
 
-    /// 監査ログ（追記だけ。更新・削除する公開経路は作らない）。
+    /// 上限のために捨てた通知の件数。0 でなければ、記録は先頭が欠けている。
     #[must_use]
-    pub fn reply_guard_audit_entries(&self) -> &[ReplyGuardAuditEntry] {
-        &self.reply_guard_audit
+    pub fn reply_guard_notices_dropped(&self) -> u64 {
+        self.reply_guard_notices.dropped
+    }
+
+    /// 監査ログ（追記だけ。更新・削除する公開経路は作らない）。上限は
+    /// [`retention`](crate::reply_guard_pipeline::retention)。
+    #[must_use]
+    pub fn reply_guard_audit_entries(&self) -> &VecDeque<ReplyGuardAuditEntry> {
+        &self.reply_guard_audit.entries
+    }
+
+    /// 上限のために捨てた監査の件数。0 でなければ、監査は先頭が欠けている。
+    #[must_use]
+    pub fn reply_guard_audit_dropped(&self) -> u64 {
+        self.reply_guard_audit.dropped
     }
 
     /// 監査 hash の鍵を差し替える。HTTP サーバーは起動時にランダムな鍵を注入する。

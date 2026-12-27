@@ -24,3 +24,5 @@ docs/design-system/tokens/check-v4-result.json linguist-generated=true
 .agents/skills/verify-pelway/** -linguist-generated
 .agents/skills/claude-code-projects/** -linguist-generated
 .agents/skills/audit-release/** -linguist-generated
+# テキストは LF で固定する。Windows の checkout（core.autocrlf=true）で CRLF になると、bash・AEL・テストの解析が壊れるため。
+* text=auto eol=lf

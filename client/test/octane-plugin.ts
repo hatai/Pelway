@@ -21,6 +21,8 @@ plugin({
       { filter: /[\\/](packages[\\/]ui|apps[\\/]desktop[\\/]src[\\/]renderer)[\\/].+\.tsx?$/ },
       ({ path }) => {
         const source = readFileSync(path, "utf8");
+        // ストーリーは React で描く（packages/ui/src/story.tsx）。bun がそのまま React の JSX として変換する。
+        if (/\.stories\.tsx$|[\\/]story\.tsx$/.test(path)) return { contents: source, loader: "tsx" };
         const result = compiler.transform(source, path, {
           environment: "client",
         });
