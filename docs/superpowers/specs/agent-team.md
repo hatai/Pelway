@@ -123,7 +123,7 @@ GitHub の操作は、人もエージェントも、その環境でログイン�
 
 ## マージキュー
 
-マージキューとして Trunk Merge Queue を採用する。マージ待ち・検査用の merge branch の検査・マージ実行をキューに任せ、投入した人やエージェントがマージ完了まで張り付く負担をなくす。App・org 設定とルールセットの変更は hatai の操作であり、リポジトリに届けるのは設定ファイルと文書である。Trunk の動作の公式文書は https://docs.trunk.io/merge-queue/using-the-queue/reference.md と https://docs.trunk.io/merge-queue/getting-started.md 。管理設定は https://docs.trunk.io/merge-queue/administration/advanced-settings.md を参照する。main への追いつき方・競合時の通知・`/trunk cancel` の効果はこのリポジトリでは未確認である。
+マージキューとして Trunk Merge Queue を採用する。マージ待ち・検査用の merge branch の検査・マージ実行をキューに任せ、投入した人やエージェントがマージ完了まで張り付く負担をなくす。App・org 設定とルールセットの変更は hatai の操作であり、リポジトリに届けるのは設定ファイルと文書である。Trunk の動作の公式文書は https://docs.trunk.io/merge-queue/using-the-queue/reference.md と https://docs.trunk.io/merge-queue/getting-started.md 。管理設定は https://docs.trunk.io/merge-queue/administration/advanced-settings.md を参照する。main への追いつき方・`/trunk cancel` の効果はこのリポジトリでは未確認である。
 
 - 投入は PR への `/trunk merge` コメントで行う。投入するのは PR の作成者か、作成者が任せたエージェントである。投入の前に、`mise run verify` と `pr-size` の成功、必要な数の担当のレビュー結果のコメント、指摘の扱いが済んだことを確かめる
 - キューに入ったことは `trunk-io[bot]` のコメントで確かめ、マージされたことは PR の `merged: true` で確かめる
