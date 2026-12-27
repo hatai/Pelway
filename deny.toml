@@ -31,6 +31,9 @@ ignore = [
     # 必須の依存として要求する rsa 0.9 系。修正は rsa 0.10 以上で、openidconnect の対応版が
     # 出るまで上げられない。
     { id = "RUSTSEC-2023-0071", reason = "rsa 0.10 以上への更新が openidconnect の対応待ち。解消は #228" },
+    # zbus の DoS（不明なヘッダーフィールドを持つメッセージで D-Bus から切り離される）。対象は slint 1.19.1 の
+    # 間接依存（accesskit_unix 経由と ksni 経由）。修正は zbus 6.9.0 以上で、accesskit_unix の対応版待ち。
+    { id = "RUSTSEC-2026-0724", reason = "zbus 5.19.0（slint の accesskit_unix・ksni 経由）。修正版 6.9.0 は accesskit_unix の対応待ち。解消は #1742" },
     # 以下は unmaintained（脆弱性ではない）。いずれも slint 1.18.1 の間接依存で、
     # unmaintained = "none" のため検査には現れない。slint の更新で解消するまでの台帳。
     { id = "RUSTSEC-2026-0441", reason = "pin-utils 0.1.1（slint の spin_on 経由）。解消は #229" },
