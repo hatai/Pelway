@@ -15,7 +15,7 @@ use crate::{
     query_param_decoded,
 };
 
-/// 添付を送る 1 接続の全体期限。
+/// 応答の本文を送る期限。始めてからの全体にかける。
 pub(crate) const TRANSFER_DEADLINE: Duration = Duration::from_secs(120);
 /// 同時に送る数の上限。送るときは 1 件を全部メモリに読む（#1701）。
 const CONCURRENT_TRANSFERS: usize = 4;
@@ -66,11 +66,8 @@ impl Attachments {
         let origin = row
             .origin_ref
             .and_then(|id| self.vault.row(workspace_id, &id));
-        origin.is_some_and(|origin| {
-            let messages = store.messages(workspace_id);
-            let mut messages = messages.into_iter();
-            messages.any(|m| m.message_id == origin.message_id && store.can_read(actor, m))
-        })
+        let origin = origin.and_then(|row| store.message(workspace_id, &row.message_id));
+        origin.is_some_and(|message| store.can_read(actor, message))
     }
 }
 
