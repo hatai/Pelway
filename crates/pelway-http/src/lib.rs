@@ -108,11 +108,12 @@ use pelway_contract::ids::{BasisId, CardId, ChannelId, MemberId, WorkspaceId};
 use pelway_contract::ledger::ApprovalLedger;
 use pelway_contract::member::MemberKind;
 use pelway_contract::message::PostMessageRequest;
+use pelway_contract::reply_guard::ReplyGuardSettings;
 use pelway_contract::reply_guard_pipeline::{REPLY_GUARD_AI_REJECTION, ReplyGuardAuditKey};
 use pelway_contract::server_status::{SERVER_STATUS_PATH, SafeModeReason, ServerStatus};
 use pelway_contract::store::{
     CreateBasisRecordRequest, CreateUsePolicyRequest, DataStore, NewBasisRecord, NewMessage,
-    NewUsePolicy, PurposeId, StoreError, WithdrawBasisRecordRequest,
+    NewUsePolicy, PurposeId, ReplyGuardSettingsError, StoreError, WithdrawBasisRecordRequest,
 };
 use pelway_contract::task::ActionKind;
 use pelway_mail::SendOutcome;
@@ -359,6 +360,8 @@ pub enum HttpError {
     OriginNotAllowed,
     /// Host がループバックの許可リストに無い（DNS rebinding の遮断）。
     HostNotAllowed,
+    /// 操作者にこの操作の権限が無い。
+    Forbidden,
     /// reply-guard が人以外の発言を止めた。`message` は固定の汎用文だけ。
     ReplyGuardBlocked {
         /// AI へ返す固定の汎用文（理由・パターン・一致位置・本文は入れない）。
@@ -384,6 +387,7 @@ impl HttpError {
             Self::HeadersTooLarge => 431,
             Self::OriginNotAllowed => 403,
             Self::HostNotAllowed => 403,
+            Self::Forbidden => 403,
             Self::ReplyGuardBlocked { .. } => 422,
             Self::Internal => 500,
             Self::SafeMode => 503,
@@ -1425,6 +1429,26 @@ fn route_inner(
         };
         return (resp, log::Route::Channels);
     }
+    if let Some(params) = match_path(
+        pelway_contract::message::CHANNEL_REPLY_GUARD_SETTINGS_PATH,
+        &segments,
+    ) {
+        let channel = params[0];
+        logger.emit(log::Event::RequestReceived {
+            route: log::Route::ReplyGuardSettings,
+            method,
+            card: None,
+        });
+        let resp = match req.method.as_str() {
+            "POST" => handle_set_reply_guard_settings(req, channel, store),
+            _ => Response::error(
+                405,
+                &HttpError::MethodNotAllowed,
+                log::Code::MethodNotAllowed,
+            ),
+        };
+        return (resp, log::Route::ReplyGuardSettings);
+    }
     if let Some(params) = match_path(pelway_contract::message::CHANNEL_MESSAGES_PATH, &segments) {
         let channel = params[0];
         logger.emit(log::Event::RequestReceived {
@@ -2350,6 +2374,41 @@ fn member_headers(req: &Request) -> Option<(&str, MemberKind)> {
     let id = header(req, MEMBER_ID_HEADER).filter(|v| !v.is_empty())?;
     let kind = MemberKind::parse(header(req, MEMBER_KIND_HEADER)?)?;
     Some((id, kind))
+}
+
+/// reply-guard のチャンネル設定の変更（#453）。チャンネル管理者とみなされる
+/// 人間の操作者だけ。操作者の ID と種別の組はサーバー側のメンバー記録と照合し、
+/// 緩和できるのは大量貼り付けの観点だけ（緩和対象外の検査は [`ReplyGuardSettings`]
+/// 側の適用で保つ）。
+fn handle_set_reply_guard_settings(
+    req: &Request,
+    path_channel: &str,
+    store: &SharedDataStore,
+) -> Response {
+    let Some((member_id, member_kind)) = member_headers(req) else {
+        return bad_request();
+    };
+    let Ok(settings) = serde_json::from_slice::<ReplyGuardSettings>(&req.body) else {
+        return bad_request();
+    };
+    let Ok(mut store) = store.lock() else {
+        return internal_error();
+    };
+    let channel_id = ChannelId::from(path_channel);
+    match store.set_reply_guard_settings(
+        &channel_id,
+        &MemberId::from(member_id),
+        member_kind,
+        settings,
+    ) {
+        Ok(settings) => Response::json(200, &settings),
+        Err(ReplyGuardSettingsError::ChannelNotFound) => {
+            Response::error(404, &HttpError::NotFound, log::Code::NotFound)
+        }
+        Err(ReplyGuardSettingsError::Forbidden) => {
+            Response::error(403, &HttpError::Forbidden, log::Code::Forbidden)
+        }
+    }
 }
 
 /// メッセージ投稿（#327。04 §3 の `POST /v1/channels/{id}/messages`）。投稿者は

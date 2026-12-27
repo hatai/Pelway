@@ -10,7 +10,9 @@ use std::sync::{Arc, Mutex};
 use pelway_contract::ids::{ChannelId, MemberId, WorkspaceId};
 use pelway_contract::ledger::ApprovalLedger;
 use pelway_contract::member::{ChannelMember, MemberKind};
-use pelway_contract::message::{Channel, channel_messages_path, channel_path, channels_path};
+use pelway_contract::message::{
+    Channel, channel_messages_path, channel_path, channel_reply_guard_settings_path, channels_path,
+};
 use pelway_contract::reply_guard_pipeline::REPLY_GUARD_AI_REJECTION;
 use pelway_contract::store::DataStore;
 use pelway_http::{SharedDataStore, SharedLedger, serve_with_store};
@@ -19,6 +21,7 @@ use serde_json::{Value, json};
 const WS: &str = "ws-synthetic-channels";
 const CH: &str = "ch-synthetic-talk";
 const ME: &str = "m-human-poster";
+const OTHER: &str = "m-other-human";
 const BOT: &str = "m-bot-runner";
 
 /// 生の HTTP/1.1 要求を 1 回送り、(状態コード, 本文) を返す。
@@ -62,6 +65,11 @@ fn spawn_server() -> (SocketAddr, SharedDataStore) {
             ChannelMember {
                 member_id: MemberId::from(ME),
                 display_name: "合成 一郎".to_owned(),
+                member_kind: MemberKind::Human,
+            },
+            ChannelMember {
+                member_id: MemberId::from(OTHER),
+                display_name: "合成 次郎".to_owned(),
                 member_kind: MemberKind::Human,
             },
             ChannelMember {
@@ -114,6 +122,19 @@ fn post_message(
     )
 }
 
+fn post_guard_settings(addr: SocketAddr, channel: &str, member: &str, kind: &str) -> (u16, String) {
+    http(
+        addr,
+        "POST",
+        &channel_reply_guard_settings_path(&ChannelId::from(channel)),
+        &[
+            ("x-pelway-member-id", member),
+            ("x-pelway-member-kind", kind),
+        ],
+        br#"{"relax_code_paste":true}"#,
+    )
+}
+
 fn message_body(client_msg_id: &str, body: &str) -> String {
     json!({"client_msg_id": client_msg_id, "body": body}).to_string()
 }
@@ -154,10 +175,12 @@ fn channel_list_and_info_are_served() {
     assert_eq!(info["channel_id"], CH);
     assert_eq!(info["name"], "合成チャンネル");
     let members = info["members"].as_array().expect("members is an array");
-    assert_eq!(members.len(), 2, "{info}");
+    assert_eq!(members.len(), 3, "{info}");
     assert_eq!(members[0]["member_id"], ME);
     assert_eq!(members[0]["member_kind"], "human");
-    assert_eq!(members[1]["member_kind"], "bot");
+    assert_eq!(members[1]["member_id"], OTHER);
+    assert_eq!(members[1]["member_kind"], "human");
+    assert_eq!(members[2]["member_kind"], "bot");
 
     // 未知のチャンネルは 404、未知の workspace の一覧は空。
     let (status, _) = get_channel(addr, "ch-absent", ME);
@@ -407,4 +430,50 @@ fn bot_secret_posts_are_rejected_generically_and_not_listed() {
         "hmac-sha256:8d7a5f02a8a08767b8ca4ed6200bba72e34c2d5c88a8069ddf87ffbbf17571ef",
         "起動時の鍵に差し替わっていない"
     );
+}
+
+#[test]
+fn only_human_channel_admin_can_relax_code_paste() {
+    let (addr, _store) = spawn_server();
+    let paste = (0..30)
+        .map(|i| format!("let value{i} = compute({i});"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let (status, resp) = post_message(
+        addr,
+        CH,
+        BOT,
+        "bot",
+        &message_body("cm-strict-paste-before", &paste),
+    );
+    assert_eq!(status, 422, "緩和前の大量貼り付けは止まる: {resp}");
+    for (member, kind, label) in [
+        (BOT, "bot", "Bot"),
+        (BOT, "human", "人間を名乗る Bot"),
+        (OTHER, "human", "管理者でない人間"),
+        (ME, "bot", "管理者でも種別が食い違う名義"),
+    ] {
+        let (status, resp) = post_guard_settings(addr, CH, member, kind);
+        assert_eq!(status, 403, "{label}には緩和させない: {resp}");
+    }
+    let (status, resp) = post_message(
+        addr,
+        CH,
+        BOT,
+        "bot",
+        &message_body("cm-strict-paste-after-forbidden", &paste),
+    );
+    assert_eq!(status, 422, "権限の無い変更では設定が変わらない: {resp}");
+    let (status, resp) = post_guard_settings(addr, CH, ME, "human");
+    assert_eq!(status, 200, "チャンネルの管理者は緩和できる: {resp}");
+    assert!(resp.contains("\"relax_code_paste\":true"));
+
+    let (status, resp) = post_message(
+        addr,
+        CH,
+        BOT,
+        "bot",
+        &message_body("cm-relaxed-paste", &paste),
+    );
+    assert_eq!(status, 200, "緩和後は大量貼り付けの観点だけ通る: {resp}");
 }
