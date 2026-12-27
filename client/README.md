@@ -184,7 +184,7 @@ PELWAY_CORS_ALLOWED_ORIGINS="pelway://app,http://localhost:5173,http://localhost
 `mise run client:storybook` で、`packages/ui` の部品を状態ごとに単独で開ける。サーバーも Electron も要らない。設定は `packages/ui/.storybook/`、ストーリーは部品の隣の `<部品の名前>.stories.tsx` に置く。
 
 - `packages/ui` に部品を足すときは、同じ変更でストーリーも足す。export した部品にストーリーが無いか、最初の表示でエラーになるストーリーがあれば、`test/ui-stories.test.ts` が失敗する。
-- 部品に状態や見た目を足す・変えるときは、その状態のストーリーも同じ変更で足す・直す。状態の抜けは検査では見つからないので、レビューで見る。
+- 部品に状態や見た目を足す・変えるときは、その状態のストーリーも同じ変更で足す・直す。操作した後にだけ出る状態（失敗の表示など）は、`play` でその操作をして、表示が出るまで待つ。状態の抜けは検査では見つからないので、レビューで見る。
 - meta の `component` には、見せる部品を `packages/ui/src/story.tsx` の `asReact` で包んで渡す。検査はこれで部品とストーリーを結び付ける。共通の見本は `story-fixtures.ts` にある。見本には架空のデータだけを書く。
 - callback には `storybook/test` の `fn()` を渡す。呼ばれた内容が Actions に出る。
 - Storybook は React 用のもので、`asReact` が Octane の部品を載せる（[Octane の公式の例](https://github.com/octanejs/octane/tree/main/examples/storybook)と同じ形）。React はストーリーだけが使い、製品のコードからの import は lint が止める。
@@ -199,7 +199,7 @@ PELWAY_CORS_ALLOWED_ORIGINS="pelway://app,http://localhost:5173,http://localhost
 - 道具が縁のぼかしとみなした違いは数えないので、角の丸みの 1px の違いのような小さな変更は、合格でも見逃していることがある。
 - 意図していない画像まで変わったら、撮り直さずに原因を直す。
 - ストーリーを消す・名前を変えるときは、前の画像を消す。残っていると失敗する。
-- 動くのは Ubuntu だけ。Windows では WSL の Ubuntu の中で動かす。書体と文字の描き方は固定してある（`packages/ui/vrt/fonts.conf`）。絵文字は 1 色で出る。文字が出ないときは、`mise run client:e2e-browsers chromium` で OS の書体を入れる（sudo を使う）。
+- 確かめてあるのは Ubuntu だけ。Windows では WSL の Ubuntu の中で動かす。書体と文字の描き方は固定してある（`packages/ui/vrt/fonts.conf`）。絵文字は 1 色で出る。文字が出ないときは、`mise run client:e2e-browsers chromium` で OS の書体を入れる（sudo を使う）。
 - ブラウザ・書体・Storybook の版を上げたら、同じ PR で撮り直す。
 - `mise run verify` には入らない。CI では `.github/workflows/client-e2e.yml` が回す。必須チェックではない。
 

@@ -85,12 +85,17 @@ for (const { id } of stories) {
     await expect
       .poll(() =>
         browser.evaluate(async () => {
+          // 描き終え、play の操作も済むのを待つ。play が失敗しても storyFinished は "success" になるので、別に見る。
+          const channel = Reflect.get(window, "__STORYBOOK_ADDONS_CHANNEL__") as
+            { last(event: string): [{ status?: string; message?: string }] | undefined } | undefined;
+          const playError = channel?.last("playFunctionThrewException")?.[0].message;
+          const status = playError ?? channel?.last("storyFinished")?.[0].status ?? "pending";
           // 文字の部分ごとに分かれた書体が、使う分だけ届くのを待つ。
           await document.fonts.ready;
-          return document.body.classList.contains("sb-show-main") && document.querySelector("[class^='pw-']") !== null;
+          return document.querySelector("[class^='pw-']") === null ? "empty" : status;
         }),
       )
-      .toBe(true);
+      .toBe("success");
     // 既定の許容では、薄い色の変更を見逃すので 0 にする。それでも、道具が文字や角の縁のぼかしとみなした違いは数えられず、
     // 角の丸みの 1px の違いなどは見逃すことがある。
     await expect(screen).toHaveScreenshot(`${id}.png`, { threshold: 0 });
@@ -105,6 +110,24 @@ test("配る書体は、トークンが指す名前と、そろった太さの�
   }
   // 落ちたら、書体の配布元の書き方が変わっている。readAsset の置き換えを合わせる。
   expect([...faces].sort()).toEqual(["'Geist Mono' 100 900", "'Geist' 100 900", "'Noto Sans JP' 100 900"]);
+});
+
+// 通知は、この 3 つの種類を同じ見た目で出す。
+const SAME_LOOK = new Set(["toast--info", "toast--neutral", "toast--success"]);
+
+test("同じ部品のストーリーは、それぞれ違う画像になる", () => {
+  const seen = new Map<string, string>();
+  const same: string[] = [];
+  for (const file of readdirSync(SNAPSHOTS).sort()) {
+    const id = file.replace("-chromium-linux.png", "");
+    if (SAME_LOOK.has(id)) continue;
+    const image = `${id.split("--")[0]} ${readFileSync(resolve(SNAPSHOTS, file), "base64")}`;
+    const other = seen.get(image);
+    if (other === undefined) seen.set(image, id);
+    else same.push(`${other} = ${id}`);
+  }
+  // 落ちたら、見せたい状態まで進んでいない。ストーリーに play を足して、その状態にしてから撮り直す。
+  expect(same).toEqual([]);
 });
 
 test("ストーリーの無い基準の画像が残っていない", () => {

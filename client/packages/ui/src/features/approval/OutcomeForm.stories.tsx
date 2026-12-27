@@ -1,3 +1,4 @@
+import { message, type MessageKey } from "@pelway/i18n";
 import { fn } from "storybook/test";
 import { asReact, type Story, type StoryMeta } from "../../story";
 import { APPROVAL_ITEM } from "../../story-fixtures";
@@ -5,16 +6,28 @@ import { OutcomeForm, type OutcomeFormProps } from "./OutcomeForm";
 
 const item = { ...APPROVAL_ITEM, status: "unknown" as const, operationId: "op-1", canAct: false };
 
-// 入力欄に根拠を書いて確定すると、onConfirmOutcome の返事ごとの表示を見られる。
 export default {
   component: asReact(OutcomeForm),
   args: { locale: "ja", item, onConfirmOutcome: fn(async () => "confirmed" as const) },
 } satisfies StoryMeta<OutcomeFormProps>;
 
+// 根拠を書いて確定し、断られた後の表示が出るまで進める。
+const confirmUntil =
+  (shown: MessageKey): NonNullable<Story<OutcomeFormProps>["play"]> =>
+  async ({ canvas, userEvent }) => {
+    await userEvent.type(canvas.getByRole("textbox"), "送信先に電話で確かめた");
+    await userEvent.click(canvas.getByRole("button", { name: message("ja", "approval-confirm-sent") }));
+    await canvas.findByText(message("ja", shown));
+  };
+
 export const Default: Story<OutcomeFormProps> = {};
 export const NoOperationId: Story<OutcomeFormProps> = { args: { item: { ...item, operationId: null } } };
 export const OtherDecider: Story<OutcomeFormProps> = { args: { item: { ...item, isDecider: false } } };
-export const ReplyFailed: Story<OutcomeFormProps> = { args: { onConfirmOutcome: fn(async () => "failed" as const) } };
+export const ReplyFailed: Story<OutcomeFormProps> = {
+  args: { onConfirmOutcome: fn(async () => "failed" as const) },
+  play: confirmUntil("approval-confirm-failed"),
+};
 export const ReplyTooLong: Story<OutcomeFormProps> = {
   args: { onConfirmOutcome: fn(async () => "basis_too_long" as const) },
+  play: confirmUntil("approval-confirm-too-long"),
 };
