@@ -277,22 +277,31 @@ describe("baseline file IO", () => {
     }
   });
 
-  test("O_NOFOLLOW がない環境では読み取りを中止する", () => {
+  test("O_NOFOLLOW がない環境（Windows）では lstat で確かめてから読み、シンボリックリンクは拒否する", () => {
     const paths = tempProject();
     try {
+      writeFileSync(paths.outside, '{\n  "outside": {}\n}\n');
       writeFileSync(paths.baseline, '{\n  "old": {}\n}\n');
       const script = `
         import { constants } from "node:fs";
         import { readBaselineFile } from "./type-ratchet.ts";
         constants.O_NOFOLLOW = undefined;
+        const regular = readBaselineFile(${JSON.stringify(paths.baseline)});
+        if (!regular.includes('"old"')) process.exit(1);
+        rmSync(${JSON.stringify(paths.baseline)});
+        symlinkSync(${JSON.stringify(paths.outside)}, ${JSON.stringify(paths.baseline)});
         try {
           readBaselineFile(${JSON.stringify(paths.baseline)});
-          process.exit(1);
+          process.exit(2);
         } catch (error) {
-          process.exit(String(error).includes("たどらずに開けない") ? 0 : 2);
+          process.exit(String(error).includes("通常ファイル") ? 0 : 3);
         }
       `;
-      const child = spawnSync("bun", ["-e", script], { cwd: import.meta.dirname, encoding: "utf8" });
+      const child = spawnSync("bun", ["-e", `import { rmSync, symlinkSync } from "node:fs";\n${script}`], {
+        cwd: import.meta.dirname,
+        encoding: "utf8",
+      });
+      expect(child.stderr).toBe("");
       expect(child.status).toBe(0);
     } finally {
       rmSync(paths.root, { recursive: true, force: true });

@@ -161,11 +161,13 @@ function regularFileError(path: string): Error {
   return new Error(`基準値は通常ファイルにしてください: ${path}`);
 }
 
-function nofollowFlag(path: string): number {
-  if (constants.O_NOFOLLOW === undefined) {
-    throw new Error(`シンボリックリンクをたどらずに開けない環境では基準値を扱いません: ${path}`);
-  }
-  return constants.O_NOFOLLOW;
+/**
+ * シンボリックリンクをたどらないフラグ。Windows の Node には O_NOFOLLOW が無いので 0 を返す。
+ * その環境では、開く前に lstat で通常ファイルかを確かめる（開く瞬間の差し替えは防げない。repo に
+ * 書ける人は基準値の中身を直接書き換えられるため、この差は守りの実質を変えない）。
+ */
+function nofollowFlag(): number {
+  return constants.O_NOFOLLOW ?? 0;
 }
 
 /** 基準値を通常ファイルとして読む。シンボリックリンクは拒否し、リンク先を開かない。 */
@@ -175,7 +177,7 @@ export function readBaselineFile(path: string, beforeOpenForTest?: () => void): 
   beforeOpenForTest?.();
   let fd: number;
   try {
-    fd = openSync(path, constants.O_RDONLY | nofollowFlag(path) | (constants.O_NONBLOCK ?? 0));
+    fd = openSync(path, constants.O_RDONLY | nofollowFlag() | (constants.O_NONBLOCK ?? 0));
   } catch (error) {
     if (errnoCode(error) === "ELOOP") throw regularFileError(path);
     throw error;
@@ -197,9 +199,11 @@ const LOCK_TIMEOUT_SECONDS = 5;
 /** ロック用の通常ファイルをシンボリックリンクをたどらずに開く。fd は flock の子プロセスへ渡し、プロセスの終了でロックが外れるようにする。 */
 function openBaselineLock(path: string): number {
   const lockPath = `${path}.lock`;
+  const before = lstatSync(lockPath, { throwIfNoEntry: false });
+  if (before !== undefined && !before.isFile()) throw regularFileError(lockPath);
   const fd = openSync(
     lockPath,
-    constants.O_RDWR | constants.O_CREAT | nofollowFlag(lockPath) | (constants.O_NONBLOCK ?? 0),
+    constants.O_RDWR | constants.O_CREAT | nofollowFlag() | (constants.O_NONBLOCK ?? 0),
     0o600,
   );
   try {
