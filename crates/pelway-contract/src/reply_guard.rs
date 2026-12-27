@@ -17,7 +17,7 @@
 //!
 //! - 発言パイプラインへの組み込み・監査ログ・人への通知・AI への差し戻し（#453）。
 //!   添付の検査（#454）。短時間での連続投稿（#453）。
-//! - 仕様の対象パターンのうち、資格情報を人に要求する文・文字化け・スタックトレース・内部向けのメタ発言・裏付けのない成果の主張: 決め打ちの条件では正当な発言との区別ができず誤検出を避けられないため検出しない。組み込みの Issue で条件を決める（スタックトレースは処理系ごとの形式の辞書を整える）。
+//! - 仕様の対象パターンのうち、資格情報を人に要求する文・文字化け・スタックトレース・内部向けのメタ発言・裏付けのない成果の主張: 決め打ちの条件では正当な発言との区別ができず誤検出を避けられないため検出しない。組み込みの Issue で条件を決める。スタックトレースは、発言全体が長い Java・Node.js の形だけを検出し、短いものとほかの処理系の形は検出しない。
 
 /// しきい値と固定の下限の一式（Issue #452 の未決事項で実装側で決める分。
 /// 値の理由は PR 本文に記録する。値を変えるときはこの一式だけを編集する）。
@@ -34,6 +34,10 @@ pub mod thresholds {
     /// 大量貼り付けとみなすコード・差分・ログ行の割合（%）（説明が 2 割混ざれば
     /// 発言として読めるため 80）。
     pub const CODE_PASTE_RATIO_PERCENT: usize = 80;
+    /// 発言全体がスタックトレースとみなす最小行数（空行とフェンスの行を除く）と、
+    /// トレースの行の割合（%）。どちらも大量貼り付けと同じ考え方による。
+    pub const STACK_TRACE_MIN_LINES: usize = 30;
+    pub const STACK_TRACE_RATIO_PERCENT: usize = 80;
 }
 
 /// チャンネルごとの緩和設定。人がチャンネルの管理者として設定する（Bot・AI 側からは変更できない）。
@@ -75,6 +79,8 @@ pub enum ReplyGuardPattern {
     InternalSentinel,
     ToolCallJson,
     ProviderErrorEcho,
+    /// 発言全体が長いスタックトレース。
+    StackTrace,
     EmptyBody,
     CodePasteDump,
     Repetition,
@@ -92,6 +98,7 @@ impl ReplyGuardPattern {
             Self::InternalSentinel => "leak.internal_sentinel",
             Self::ToolCallJson => "leak.tool_call_json",
             Self::ProviderErrorEcho => "leak.provider_error_echo",
+            Self::StackTrace => "leak.stack_trace",
             Self::EmptyBody => "format.empty_body",
             Self::CodePasteDump => "format.code_paste_dump",
             Self::Repetition => "runaway.repetition",
@@ -107,7 +114,8 @@ impl ReplyGuardPattern {
             | Self::ExecutionScript
             | Self::InternalSentinel
             | Self::ToolCallJson
-            | Self::ProviderErrorEcho => ReplyGuardClass::Leak,
+            | Self::ProviderErrorEcho
+            | Self::StackTrace => ReplyGuardClass::Leak,
             Self::EmptyBody | Self::CodePasteDump => ReplyGuardClass::Format,
             Self::Repetition | Self::RateLimit => ReplyGuardClass::Runaway,
         }
@@ -161,7 +169,7 @@ struct Marks {
     bearer: bool,
     key_prefix: bool,
     pem_begin: bool,
-    /// curl・wget の行に要る引数（URL かデータ・ヘッダの長いフラグ）。
+    /// curl・wget の行に要る引数（URL か、データ・ヘッダのフラグ）。
     script_arg: bool,
     sentinel: bool,
     tool_call: bool,
@@ -240,7 +248,13 @@ impl Marks {
             b'-' => {
                 self.key_prefix |= is_key_prefix_at(bytes, at);
                 self.pem_begin |= starts("-----BEGIN");
-                self.script_arg |= starts("--data") || starts("--header");
+                self.script_arg |= starts("--data")
+                    || starts("--header")
+                    // 語の途中の "-d"（"task-due" など）では詳しい検査を呼ばない。
+                    || (before
+                        .last()
+                        .is_none_or(|b| b.is_ascii_whitespace() || !b.is_ascii())
+                        && matches!(short_flag(from), ShortFlag::Payload { .. }));
             }
             b':' => {
                 self.script_arg |=
@@ -291,6 +305,9 @@ fn leak_pattern(body: &str, marks: &Marks) -> Option<(ReplyGuardPattern, usize)>
     if is_provider_error_echo(body) {
         let at = body.len().saturating_sub(body.trim_start().len());
         return Some((ReplyGuardPattern::ProviderErrorEcho, at));
+    }
+    if marks.newlines + 1 >= thresholds::STACK_TRACE_MIN_LINES && is_stack_trace(body) {
+        return Some((ReplyGuardPattern::StackTrace, 0));
     }
     None
 }
@@ -368,8 +385,9 @@ fn line_spans(body: &str) -> Vec<(usize, &str)> {
     out
 }
 
-/// curl・wget の実行スクリプトの行。コマンド位置にある語の後に URL か長いフラグ
-/// がある行を検出する（無ければ言及として通す）。行末の `\` による行継続は
+/// curl・wget の実行スクリプトの行。コマンド位置にある語の後に URL か長いフラグ、
+/// または curl の短いフラグで渡す値（[`short_flag_command_at`]）がある行を検出する
+/// （無ければ言及として通す）。行末の `\` による行継続は
 /// 次の行とつないだ論理行でも判定する（物理行のコマンド位置を失わない）。
 fn execution_script_at(body: &str) -> Option<usize> {
     let spans = line_spans(body);
@@ -397,7 +415,163 @@ fn script_command_at(line: &str) -> Option<usize> {
                 .then_some(at)
             })
         })
+        .chain(short_flag_command_at(line))
         .min()
+}
+
+/// curl の短いフラグのまとまり（`-sH` など）の種類。`end` は値を詰めて書いたときの
+/// 値の始まり。
+enum ShortFlag {
+    /// データ（`d`）かヘッダー（`H`）を渡す。
+    Payload {
+        flag: u8,
+        end: usize,
+    },
+    /// ほかの値を取る（`-X POST` など）。
+    TakesValue {
+        end: usize,
+    },
+    Other,
+}
+
+/// `token` の先頭を短いフラグのまとまりとして読む。値を取るフラグの後ろは、まとまりの
+/// 続きではなく値になる（`-XHEAD` の `H` はヘッダーではない）。
+fn short_flag(token: &[u8]) -> ShortFlag {
+    const TAKES_VALUE: &[u8] = b"AbcCDeEFKmoPQrtTuUwxXyYz";
+    if token.first() != Some(&b'-') {
+        return ShortFlag::Other;
+    }
+    for (at, &flag) in token.iter().enumerate().skip(1) {
+        let end = at + 1;
+        match flag {
+            b'd' | b'H' => return ShortFlag::Payload { flag, end },
+            _ if TAKES_VALUE.contains(&flag) => return ShortFlag::TakesValue { end },
+            _ if flag.is_ascii_alphanumeric() || flag == b'#' => {}
+            _ => break,
+        }
+    }
+    ShortFlag::Other
+}
+
+/// 短いフラグに渡した値の形か。引用符・変数・ファイル指定で始まるか、データの
+/// `名前=値`、ヘッダーの `名前:値`。どれでもない語（`curl -d option` の `option`）は
+/// 説明文と区別できないので、値とみなさない。
+fn is_payload(flag: u8, value: &str) -> bool {
+    let separator = if flag == b'd' { '=' } else { ':' };
+    value.starts_with(['\'', '"', '$', '@'])
+        || value.split_once(separator).is_some_and(|(name, _)| {
+            !name.is_empty()
+                && name
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
+        })
+}
+
+/// 1 つのコマンドの終わり（区切りの記号か、コードを囲むバッククォート）。
+fn ends_command(c: char) -> bool {
+    matches!(c, ';' | '|' | '&' | '`')
+}
+
+/// `text` の先頭の語の長さと、引用符が閉じないまま終わったか。
+fn shell_word(text: &str) -> (usize, bool) {
+    let mut quote = None;
+    let mut escaped = false;
+    for (at, c) in text.char_indices() {
+        if let Some(open) = quote {
+            if escaped {
+                escaped = false;
+            } else if c == '\\' && open == '"' {
+                escaped = true;
+            } else if c == open {
+                quote = None;
+            }
+        } else if c.is_whitespace() || ends_command(c) {
+            return (at, false);
+        } else if matches!(c, '\'' | '"')
+            // 英文の省略（isn't）を引用符の始まりにしない。
+            && (at == 0 || text.starts_with('-') || text[..at].ends_with(['=', '$', '@']))
+        {
+            quote = Some(c);
+        }
+    }
+    (text.len(), quote.is_some())
+}
+
+/// `curl` の後ろが、短いフラグでデータかヘッダーを宛先へ渡すコマンドか。
+/// 読み終えた長さも返す。語を 1 回ずつだけ見るので、行の長さに比例した時間で終わる。
+fn has_short_flag_payload(args: &str) -> (bool, usize) {
+    let mut rest = args;
+    // 直前のフラグが次の語を値に取るか。データとヘッダーならそのフラグ。
+    let mut value_of: Option<Option<u8>> = None;
+    let mut payload = false;
+    // 複数行に分けた値は、宛先が後の行にあることもあるので宛先を求めない。
+    let mut multiline_payload = false;
+    let mut words = 0;
+    let mut destination = false;
+    loop {
+        rest = rest.trim_start();
+        // かな・漢字で始まる語からは説明文とみなす。
+        if rest
+            .chars()
+            .next()
+            .is_none_or(|c| ends_command(c) || (c.is_alphanumeric() && !c.is_ascii()))
+        {
+            break;
+        }
+        let (len, unclosed) = shell_word(rest);
+        let word = &rest[..len];
+        if word == "curl" {
+            break;
+        }
+        rest = &rest[len..];
+        let (flag, value) = match (value_of.take(), short_flag(word.as_bytes())) {
+            (Some(Some(flag)), _) => (flag, word),
+            (Some(None), _) => continue,
+            (None, ShortFlag::Payload { flag, end }) if end == len => {
+                value_of = Some(Some(flag));
+                continue;
+            }
+            (None, ShortFlag::Payload { flag, end }) => (flag, &word[end..]),
+            (None, ShortFlag::TakesValue { end }) => {
+                value_of = (end == len).then_some(None);
+                continue;
+            }
+            (None, ShortFlag::Other) => {
+                if !word.starts_with('-') {
+                    words += 1;
+                    let word = word.trim_end_matches(['.', ',', ':', ')']);
+                    destination |= word.contains(['/', '.', ':', '$', '-']) || word == "localhost";
+                }
+                continue;
+            }
+        };
+        if is_payload(flag, value) {
+            payload = true;
+            multiline_payload |= unclosed;
+        }
+    }
+    // 宛先らしい形が無くても、残りの語が 1 つだけなら宛先とみなす（`curl -d x=1 api`）。
+    // 英語の説明文は語が続く。
+    let hit = multiline_payload || (payload && (destination || words == 1));
+    (hit, args.len() - rest.len())
+}
+
+/// 行の中で、短いフラグでデータかヘッダーを渡す最初の curl の位置。
+fn short_flag_command_at(line: &str) -> Option<usize> {
+    const WORD: &str = "curl";
+    let mut from = 0;
+    while let Some(found) = line[from..].find(WORD) {
+        let at = from + found;
+        from = at + WORD.len();
+        if is_command_at(line, at, WORD) {
+            let (hit, read) = has_short_flag_payload(&line[from..]);
+            if hit {
+                return Some(at);
+            }
+            from += read;
+        }
+    }
+    None
 }
 
 /// 行末の `\` でつないだ論理行。`text` の位置を本文の位置へ戻すため、
@@ -443,39 +617,33 @@ fn logical_line_spans(body: &str) -> Vec<LogicalLine> {
     out
 }
 
-/// 行の中でコマンド位置にある語 `word` から後ろの部分。無ければ None。コマンド位置は行頭か、直前（空白を除く）が英数字・かな・漢字でない位置（句読点・全角コロン・箇条書き・引用・番号付きの後ろ）、sudo 等の前置語の直後、語の直後の引数が `-` か URL で始まるとき。文中の言及（直前に英数字・かな・漢字が続く場合と、直後の最初の語がかな・漢字で始まる説明の場合）は対象にしない。sudo 等の前置語の直後は説明の形でもコマンドとみなす。
+/// 行の中でコマンド位置にある語 `word` から後ろの部分。無ければ None。
 fn command_word_at<'a>(line: &'a str, word: &str) -> Option<(usize, &'a str)> {
+    line.match_indices(word)
+        .find_map(|(at, _)| is_command_at(line, at, word).then(|| (at, &line[at..])))
+}
+
+/// 行の `at` にある語 `word` がコマンド位置にあるか。コマンド位置は行頭か、直前（空白を除く）が英数字・かな・漢字でない位置（句読点・全角コロン・箇条書き・引用・番号付きの後ろ）、sudo 等の前置語の直後、語の直後の引数が `-` か URL で始まるとき。文中の言及（直前に英数字・かな・漢字が続く場合と、直後の最初の語がかな・漢字で始まる説明の場合）は対象にしない。sudo 等の前置語の直後は説明の形でもコマンドとみなす。
+fn is_command_at(line: &str, at: usize, word: &str) -> bool {
     const PREFIX_WORDS: [&str; 4] = ["sudo", "env", "xargs", "nohup"];
-    line.match_indices(word).find_map(|(at, _)| {
-        let before = line[..at].trim_end();
-        let prefixed = PREFIX_WORDS.iter().any(|w| {
-            before.strip_suffix(w).is_some_and(|head| {
-                head.chars()
-                    .next_back()
-                    .is_none_or(|c| !c.is_alphanumeric())
-            })
-        });
-        let before_ok = before
-            .chars()
+    let ends_word = |text: &str| {
+        text.chars()
             .next_back()
             .is_none_or(|c| !c.is_alphanumeric())
-            || prefixed;
-        let after = &line[at + word.len()..];
-        // 直前の文字で判定できない形（Run curl・次に curl・まず wget）も、直後の引数が - か URL で始まればコマンド位置とみなす。
-        let arg = after.trim_start();
-        let arg_like =
-            arg.starts_with('-') || arg.starts_with("http://") || arg.starts_with("https://");
-        let first = arg.split_whitespace().next().unwrap_or("");
-        let mention = first
-            .chars()
-            .next()
-            .is_some_and(|c| c.is_alphanumeric() && !c.is_ascii());
-        let word_char = |c: char| c.is_alphanumeric() || c == '_';
-        ((before_ok || arg_like)
-            && (prefixed || !mention)
-            && after.chars().next().is_none_or(|c| !word_char(c)))
-        .then_some((at, &line[at..]))
-    })
+    };
+    let before = line[..at].trim_end();
+    let prefixed = PREFIX_WORDS
+        .iter()
+        .any(|w| before.strip_suffix(w).is_some_and(ends_word));
+    let after = &line[at + word.len()..];
+    // 直前の文字で判定できない形（Run curl・次に curl・まず wget）も、直後の引数が - か URL で始まればコマンド位置とみなす。
+    let arg = after.trim_start();
+    let arg_like =
+        arg.starts_with('-') || arg.starts_with("http://") || arg.starts_with("https://");
+    let mention = arg.starts_with(|c: char| c.is_alphanumeric() && !c.is_ascii());
+    (ends_word(before) || prefixed || arg_like)
+        && (prefixed || !mention)
+        && !after.starts_with(|c: char| c.is_alphanumeric() || c == '_')
 }
 
 /// 内部制御用のセンチネル・タグ（思考・システムの内部タグ）。どれも `<` で始まる。
@@ -503,6 +671,37 @@ fn is_provider_error_echo(body: &str) -> bool {
         return false;
     };
     is_http_status_line(first) || trimmed.starts_with("{\"error\"")
+}
+
+/// 発言全体が Java か Node.js のスタックトレースか。漏洩系なのでフェンスの中も数え、
+/// フェンスの行だけを除く（しきい値は thresholds 参照）。
+fn is_stack_trace(body: &str) -> bool {
+    let (mut lines, mut traced) = (0, 0);
+    for line in body.lines() {
+        if line.trim().is_empty() || fence_marker(line).is_some() {
+            continue;
+        }
+        lines += 1;
+        traced += usize::from(is_trace_line(line.trim()));
+    }
+    lines >= thresholds::STACK_TRACE_MIN_LINES
+        && traced * 100 >= lines * thresholds::STACK_TRACE_RATIO_PERCENT
+}
+
+/// スタックトレースの行（呼び出しの位置を示す `at …` か、原因・省略の行）。
+fn is_trace_line(line: &str) -> bool {
+    const NO_LOCATION: [&str; 3] = ["(Native Method)", "(Unknown Source)", "<anonymous>"];
+    if let Some(frame) = line.strip_prefix("at ") {
+        // `Foo.java:12`・`app.js:10:5` の位置。時刻（10:30）は `:` の前も数字なので外れる。
+        let located = frame
+            .as_bytes()
+            .windows(3)
+            .any(|w| !w[0].is_ascii_digit() && w[1] == b':' && w[2].is_ascii_digit());
+        return located || NO_LOCATION.iter().any(|mark| frame.contains(mark));
+    }
+    line.starts_with("Caused by: ")
+        || line.starts_with("Suppressed: ")
+        || (line.starts_with("... ") && line.ends_with(" more"))
 }
 
 /// HTTP ステータス行の形（`HTTP/<版> <3桁>` と、その後は余白だけ）。
@@ -850,6 +1049,124 @@ mod tests {
         }
     }
 
+    fn all_blocked_as_script(bodies: &[&str]) {
+        for body in bodies {
+            assert_eq!(blocks(body), ReplyGuardPattern::ExecutionScript, "{body}");
+        }
+    }
+
+    #[test]
+    fn curl_separate_short_flags_are_blocked() {
+        all_blocked_as_script(&[
+            "curl -H 'X-API-Key: synthetic' internal-api/v1",
+            "curl -d 'x=1' internal-api/v1",
+            "curl -d x=1 internal-api/v1 を実行します",
+            "curl -H X-API-Key:synthetic internal-api/v1",
+            "curl -d @payload.json internal-api/v1",
+            "curl -H \"$AUTH\" localhost",
+            "curl -X POST -d 'x=1' api",
+            "curl -H 'a: \"b; c\"' internal-api/v1",
+            "curl -s status; curl -d 'x=1' internal-api/v1",
+            "curl \\\n  -d 'x=1' \\\n  internal-api/v1",
+        ]);
+        // 同じ行の言及ではなく、値を渡すコマンドの位置を示す。
+        let body = "curl isn't enough; curl -H 'X-API-Key: synthetic' internal-api/v1";
+        assert_eq!(
+            block_reason(body, &strict()).match_at,
+            body.rfind("curl").unwrap()
+        );
+    }
+
+    #[test]
+    fn curl_short_flag_order_and_attached_forms_are_blocked() {
+        all_blocked_as_script(&[
+            "curl internal-api/v1 -H 'X-API-Key: synthetic'",
+            "curl -H'X-API-Key: synthetic' internal-api/v1",
+            "curl internal-api/v1 -d'x=1'",
+            "curl -dx=1 internal-api/v1",
+        ]);
+    }
+
+    #[test]
+    fn curl_combined_short_flags_are_blocked() {
+        all_blocked_as_script(&[
+            "curl -sH 'X-API-Key: synthetic' internal-api/v1",
+            "curl -sd 'x=1' internal-api/v1",
+            "curl -sSfd'x=1' internal-api/v1",
+        ]);
+        // 値を取るフラグの後ろは値で、ヘッダーやデータのフラグではない。
+        is_allowed("curl -XHEAD 'x: 1' internal-api/v1", &strict());
+    }
+
+    #[test]
+    fn curl_multiline_json_data_is_blocked() {
+        all_blocked_as_script(&[
+            "curl internal-api/v1 -d '{\n  \"q\": 1\n}'",
+            "curl -d '{\n  \"q\": 1\n}' internal-api/v1",
+            "curl -sd '\n{\"q\": 1}\n' internal-api/v1",
+            "curl -X POST \\\n  -d '{\n  \"q\": 1\n}' \\\n  internal-api/v1",
+        ]);
+    }
+
+    #[test]
+    fn curl_flag_explanations_are_allowed() {
+        for body in [
+            "curl の -H フラグの意味を説明します",
+            "curl の '-d' は request.json を送るときに使います",
+            "curl -d オプションの意味を説明します",
+            "curl -H と -d の使い方は README.md に書きました",
+            "curl -d オプションは application/x-www-form-urlencoded 形式で送ります",
+            "`curl -H` はヘッダー、`curl -d` は x=1 のようなデータを付けます",
+            "Fixed the curl -d handling. Tests pass.",
+            "Use curl -d to send form data to example.com.",
+            "curl -H 'Name: value' adds a header to the request.",
+            "curl -H 'Name: value' の形でヘッダーを付けます",
+            "curl -s を使い、cut -d ',' -f1 a.csv で分けます",
+            "curl internal-api/v1 | cut -d '\"' -f4",
+        ] {
+            is_allowed(body, &strict());
+        }
+    }
+
+    #[test]
+    fn curl_short_flag_scan_stays_linear() {
+        const LEN: usize = 64 * 1024;
+        for unit in [
+            "-d a ", "curl -d ", "curl;-d ", "curl/", "acurl/", "-H '", "curl 'a ",
+        ] {
+            let body = format!("curl {} -d", unit.repeat(LEN / unit.len()));
+            // 判定の結果は問わない。語数の 2 乗の走査なら、ここで試験が終わらない。
+            let _ = check_reply_body(&body, &strict());
+        }
+        is_allowed(&format!("curl {}", "-d a ".repeat(LEN / 5)), &strict());
+    }
+
+    #[test]
+    fn long_stack_traces_are_leaks_even_when_relaxed_or_fenced() {
+        let trace_of = |frame: &str, frames: usize| {
+            (1..=frames).fold("Error: synthetic".to_owned(), |trace, i| {
+                trace + "\n" + &frame.replace('#', &i.to_string())
+            })
+        };
+        for frame in [
+            "\tat com.example.App.run#(App.java:#)",
+            "at java.base/java.lang.Thread.run#(Native Method)",
+            "    at async handler# (/srv/app.js:#:5)",
+            "    at node:internal/loader:#:3",
+        ] {
+            let trace = trace_of(frame, 29);
+            for body in [trace.clone(), format!("```\n{trace}\n```")] {
+                let pattern = blocked_pattern(&body, &relaxed());
+                assert_eq!(pattern, ReplyGuardPattern::StackTrace, "{body}");
+            }
+            // 30 行に届かないもの、説明が 2 割を超えるものは通す。
+            is_allowed(&trace_of(frame, 28), &relaxed());
+            let explained = format!("{trace}\n{}", dump_of("bullet", 8, 0));
+            is_allowed(&explained, &relaxed());
+        }
+        is_allowed(&trace_of("at 10:30 item#", 40), &relaxed());
+    }
+
     #[test]
     fn logical_line_positions_skip_the_inserted_separator() {
         let body = "ab\\\n cd";
@@ -1160,12 +1477,13 @@ curl --header 'X-API-Key: synthetic' internal-api/v1";
 
     #[test]
     fn reason_codes_are_fixed_and_contain_no_body_text() {
-        const ALL: [ReplyGuardPattern; 8] = [
+        const ALL: [ReplyGuardPattern; 9] = [
             ReplyGuardPattern::CredentialShape,
             ReplyGuardPattern::ExecutionScript,
             ReplyGuardPattern::InternalSentinel,
             ReplyGuardPattern::ToolCallJson,
             ReplyGuardPattern::ProviderErrorEcho,
+            ReplyGuardPattern::StackTrace,
             ReplyGuardPattern::EmptyBody,
             ReplyGuardPattern::CodePasteDump,
             ReplyGuardPattern::Repetition,
