@@ -103,6 +103,20 @@ fn forwarded_attachment_needs_the_original_to_be_readable() {
 }
 
 #[test]
+fn forwarded_attachment_is_hidden_when_the_original_file_is_gone() {
+    let f = fixture("forward-lost");
+    let origin = f.attach();
+    let id = &f.attach_as(OTHER_CH, BOT, MemberKind::Bot, Some(&origin));
+    assert_eq!(f.download(OTHER_CH, id, READER).status, 200);
+    let file = f.root.join("workspaces/ws-a/attachments").join(&origin);
+    std::fs::remove_file(file).expect("remove original");
+    let absent = f.download(OTHER_CH, "att-absent", READER);
+    let hidden = f.download(OTHER_CH, id, READER);
+    assert_eq!((hidden.head, hidden.body), (absent.head, absent.body));
+    assert_eq!(f.list(OTHER_CH, READER)[0].get("attachments"), None);
+}
+
+#[test]
 fn downloads_can_be_turned_off() {
     let f = fixture_with("off", |attachments| attachments.with_downloads(false));
     let id = f.attach();
