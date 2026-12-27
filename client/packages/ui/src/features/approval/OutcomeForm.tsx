@@ -1,7 +1,7 @@
 /** @jsxImportSource octane */
 import { message, type Locale, type MessageKey } from "@pelway/i18n";
 import { Banner, Button, TextInput } from "@pelway/ui";
-import { useId, useState } from "octane";
+import { useId, useRef, useState } from "octane";
 import type { ApprovalCardItem } from "./ApprovalCard";
 
 /** `basis_too_long` は根拠が長すぎて、`refused` はほかの理由で断られたとき。`failed` なら書いた根拠を残す。 */
@@ -29,9 +29,12 @@ export function OutcomeForm({ locale, item, onConfirmOutcome }: OutcomeFormProps
   const [basis, setBasis] = useState("");
   const [saving, setSaving] = useState(false);
   const [problem, setProblem] = useState<keyof typeof PROBLEMS | null>(null);
+  const basisRef = useRef<HTMLInputElement | HTMLTextAreaElement | null>(null);
 
   const confirm = async (result: "sent" | "not_sent") => {
     setSaving(true);
+    // 押したボタンは無効になる。確定できなければ、続けて根拠を直せる。
+    basisRef.current?.focus();
     const reply = await onConfirmOutcome(item.id, result, basis);
     setSaving(false);
     setProblem(reply === "confirmed" ? null : reply);
@@ -55,7 +58,10 @@ export function OutcomeForm({ locale, item, onConfirmOutcome }: OutcomeFormProps
             value={basis}
             onValueChange={setBasis}
             multiline
-            disabled={saving}
+            readOnly={saving}
+            ref={(element) => {
+              basisRef.current = element;
+            }}
           />
           {problem === null ? null : (
             <Banner tone="warning" toneLabel={message(locale, "tone-warning")}>
