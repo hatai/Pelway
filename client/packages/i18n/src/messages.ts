@@ -85,6 +85,7 @@ const ja = {
   "approval-revise-label": "本文を直す",
   "approval-revise-save": "直した本文を保存",
   "approval-revise-cancel": "やめる",
+  "approval-route-simulated": "疑似送信です。「送る」を押しても、実際のメールは送りません。",
   "approval-route-live": "「送る」を押すと、実際に送信されます。送信元：{ $address }",
   "approval-route-loopback": "「送る」を押すと、手元の模擬サーバーへ送ります。外部には出ません。送信元：{ $address }",
   "boundary-selected-external": "国内限定の外",
@@ -228,6 +229,7 @@ const en = {
   "approval-revise-label": "Edit the body",
   "approval-revise-save": "Save the edited body",
   "approval-revise-cancel": "Cancel",
+  "approval-route-simulated": "This is a simulated send. Pressing Send does not send a real email.",
   "approval-route-live": "Pressing Send sends a real email. From: { $address }",
   "approval-route-loopback":
     "Pressing Send goes to a local mock server. Nothing leaves this machine. From: { $address }",

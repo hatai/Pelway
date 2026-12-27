@@ -72,6 +72,9 @@ const CANNOT_SEND = {
   mail_content_unsupported: "approval-cannot-content",
 } as const satisfies Record<string, MessageKey>;
 
+/** サーバーの設定が直れば、同じカードのまま送れる理由。 */
+const FIXED_BY_SETTINGS: readonly ApprovalCardItem["problem"][] = ["recipient_not_allowed", "sender_mismatch"];
+
 /** メールの承認カード。見せている宛先・件名・本文が、そのまま承認の対象になる。 */
 export function ApprovalCard(props: ApprovalCardProps) {
   const { locale, item, onApprove, onRevise, onShowLatest, onConfirmOutcome } = props;
@@ -82,6 +85,8 @@ export function ApprovalCard(props: ApprovalCardProps) {
   const [draft, setDraft] = useState<{ version: number; body: string; failed: boolean } | null>(null);
   const [saving, setSaving] = useState(false);
   const isAwaiting = status === "awaiting";
+  const canSendLater =
+    item.problem === null || item.problem === "cannot_check" || FIXED_BY_SETTINGS.includes(item.problem);
   // 古い版をもとに書いた文は、版が変わったら捨てる。残すと、今の版への変更を気づかずに上書きできてしまう。
   const isEditing = draft?.version === version && isAwaiting && isDecider;
 
@@ -121,9 +126,7 @@ export function ApprovalCard(props: ApprovalCardProps) {
           {isAwaiting ? <div>{message(locale, "approval-responsibility")}</div> : null}
         </div>
       ) : null}
-      {isAwaiting && (canAct || item.problem === null || item.problem === "cannot_check") ? (
-        <Route locale={locale} route={route} />
-      ) : null}
+      {isAwaiting && canSendLater ? <Route locale={locale} route={route} /> : null}
       <Notice locale={locale} item={item} onShowLatest={onShowLatest} />
       {status === "unknown" ? (
         <OutcomeForm key={version} locale={locale} item={item} onConfirmOutcome={onConfirmOutcome} />
@@ -170,7 +173,7 @@ export function ApprovalCard(props: ApprovalCardProps) {
 
 /** 承認すると本当に送られるのかを、承認の前に知らせる。 */
 function Route({ locale, route }: Pick<ApprovalCardProps, "locale"> & Pick<ApprovalCardItem, "route">) {
-  if (route.kind === "simulated") return null;
+  if (route.kind === "simulated") return <Banner tone="info">{message(locale, "approval-route-simulated")}</Banner>;
   if (route.kind === "loopback") {
     return <Banner tone="info">{message(locale, "approval-route-loopback", { address: route.from })}</Banner>;
   }
@@ -214,8 +217,7 @@ function noticeText(locale: Locale, item: ApprovalCardItem): string | null {
   if (problem === "cannot_check") return message(locale, "approval-cannot-check");
   if (problem === "refused") return message(locale, "approval-refused");
   if (problem !== null) {
-    // もう一度押せるのは、サーバーの設定が直れば送れる理由のとき。
-    const key = item.canAct ? "approval-cannot-send-yet" : "approval-cannot-send";
+    const key = FIXED_BY_SETTINGS.includes(problem) ? "approval-cannot-send-yet" : "approval-cannot-send";
     return message(locale, key, { reason: message(locale, CANNOT_SEND[problem]) });
   }
   if (notSentReason !== null) {

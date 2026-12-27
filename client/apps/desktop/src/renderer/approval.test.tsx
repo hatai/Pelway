@@ -217,6 +217,7 @@ describe("本物の送信", () => {
     server.sendRoute = { kind: "simulated" };
     await open();
     const shown = screen.getByRole("region", { name: QUESTION });
+    expect(shown.textContent).toContain(ja("approval-route-simulated"));
     expect(shown.textContent).not.toContain("実際に送信されます");
     expect(shown.textContent).not.toContain(ja("boundary-selected-external"));
     expect(shown.textContent).not.toContain(ja("approval-responsibility"));
@@ -242,6 +243,46 @@ describe("本物の送信", () => {
     fireEvent.click(button("ext-send"));
     expect(await screen.findByRole("region", { name: ja("approval-sent") })).toBeTruthy();
     expect(server.sends).toHaveLength(1);
+  });
+
+  test.each(["ja", "en"] as const)(
+    "本物の送信が止められたら、疑似送信だと見せてから承認し直させる（%s）",
+    async (locale) => {
+      const text = (key: MessageKey) => message(locale, key);
+      const question = message(locale, "ext-card-question", { address: TO });
+      await open(locale);
+      expect(card(question).queryByText(text("approval-route-simulated"))).toBeNull();
+      server.sendRoute = { kind: "simulated" };
+      fireEvent.click(card(question).getByRole("button", { name: text("ext-send") }));
+      fireEvent.click(await card(question).findByRole("button", { name: text("approval-show-route") }));
+      await waitFor(() => expect(card(question).getByText(text("approval-route-simulated"))).toBeTruthy());
+      expect(card(question).queryByText(text("boundary-selected-external"))).toBeNull();
+      expect(server.sends).toEqual([]);
+    },
+  );
+
+  test("設定が原因で断られたカードの本文を保存する間も、案内と送り方を変えない", async () => {
+    await open();
+    server.responder = async (request, serve) =>
+      request.path.endsWith("/approve")
+        ? Response.json({ code: "recipient_not_allowed" }, { status: 422 })
+        : serve(request);
+    fireEvent.click(button("ext-send"));
+    const text = ja("approval-cannot-send-yet", { reason: ja("approval-cannot-recipient") });
+    await waitFor(() => expect(card().getByText(text)).toBeTruthy());
+    let finish = () => {};
+    server.responder = async (request, serve) => {
+      if (request.path.endsWith("/revise")) await new Promise<void>((resolve) => (finish = resolve));
+      return serve(request);
+    };
+    fireEvent.click(button("ext-fix"));
+    write("直した本文");
+    fireEvent.click(button("approval-revise-save"));
+    await waitFor(() => expect(button("approval-revise-save").disabled).toBe(true));
+    expect(card().getByText(text)).toBeTruthy();
+    expect(card().getByText(ja("approval-route-live", { address: FROM }))).toBeTruthy();
+    finish();
+    await waitFor(() => expect(card().queryByText(text)).toBeNull());
   });
 
   test("提供元に断られると理由を出し、直すまで残して、承認し直せる", async () => {
