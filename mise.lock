@@ -789,6 +789,77 @@ url = "https://github.com/jdx/fnox/releases/download/v1.55.0/fnox-x86_64-pc-wind
 signer = "sigstore-oidc:https://github.com/jdx/fnox/.github/workflows/release.yml"
 repository_ids = { repository = "1078762196" }
 
+[[tools."github:0xff-ai/ael"]]
+version = "0.3.0"
+backend = "github:0xff-ai/ael"
+specifiers = ["0.3.0"]
+
+[tools."github:0xff-ai/ael"."platforms.linux-arm64"]
+checksum = "sha256:09456de5f2de2560cd496b8509034458077e1db5ab458e19edc652a643d38ecb"
+url = "https://github.com/0xff-ai/ael/releases/download/v0.3.0/ael-aarch64-unknown-linux-gnu.tar.gz"
+url_api = "https://api.github.com/repos/0xff-ai/ael/releases/assets/888179741"
+provenance = "github-attestations"
+
+[tools."github:0xff-ai/ael"."platforms.linux-arm64-musl"]
+checksum = "sha256:09456de5f2de2560cd496b8509034458077e1db5ab458e19edc652a643d38ecb"
+url = "https://github.com/0xff-ai/ael/releases/download/v0.3.0/ael-aarch64-unknown-linux-gnu.tar.gz"
+url_api = "https://api.github.com/repos/0xff-ai/ael/releases/assets/888179741"
+provenance = "github-attestations"
+
+[tools."github:0xff-ai/ael"."platforms.linux-x64"]
+checksum = "sha256:77fb50379f891f3ae3923cd16dbd9d64b5da8dfcbc3b19fc58583ac9240c4b4c"
+url = "https://github.com/0xff-ai/ael/releases/download/v0.3.0/ael-x86_64-unknown-linux-gnu.tar.gz"
+url_api = "https://api.github.com/repos/0xff-ai/ael/releases/assets/888179780"
+provenance = "github-attestations"
+
+[tools."github:0xff-ai/ael"."platforms.linux-x64-baseline"]
+checksum = "sha256:77fb50379f891f3ae3923cd16dbd9d64b5da8dfcbc3b19fc58583ac9240c4b4c"
+url = "https://github.com/0xff-ai/ael/releases/download/v0.3.0/ael-x86_64-unknown-linux-gnu.tar.gz"
+url_api = "https://api.github.com/repos/0xff-ai/ael/releases/assets/888179780"
+provenance = "github-attestations"
+
+[tools."github:0xff-ai/ael"."platforms.linux-x64-musl"]
+checksum = "sha256:77fb50379f891f3ae3923cd16dbd9d64b5da8dfcbc3b19fc58583ac9240c4b4c"
+url = "https://github.com/0xff-ai/ael/releases/download/v0.3.0/ael-x86_64-unknown-linux-gnu.tar.gz"
+url_api = "https://api.github.com/repos/0xff-ai/ael/releases/assets/888179780"
+provenance = "github-attestations"
+
+[tools."github:0xff-ai/ael"."platforms.linux-x64-musl-baseline"]
+checksum = "sha256:77fb50379f891f3ae3923cd16dbd9d64b5da8dfcbc3b19fc58583ac9240c4b4c"
+url = "https://github.com/0xff-ai/ael/releases/download/v0.3.0/ael-x86_64-unknown-linux-gnu.tar.gz"
+url_api = "https://api.github.com/repos/0xff-ai/ael/releases/assets/888179780"
+provenance = "github-attestations"
+
+[tools."github:0xff-ai/ael"."platforms.macos-arm64"]
+checksum = "sha256:28706e5ec4373fa09a58b8ffcd8683aee5a4ae2543779331ee842958372fa016"
+url = "https://github.com/0xff-ai/ael/releases/download/v0.3.0/ael-aarch64-apple-darwin.tar.gz"
+url_api = "https://api.github.com/repos/0xff-ai/ael/releases/assets/888179742"
+provenance = "github-attestations"
+
+[tools."github:0xff-ai/ael"."platforms.macos-x64"]
+checksum = "sha256:0ecb43e3bdb0d7b90b42e49e941dd3ab46d9cfb72e8fce1822fe172a442202cd"
+url = "https://github.com/0xff-ai/ael/releases/download/v0.3.0/ael-x86_64-apple-darwin.tar.gz"
+url_api = "https://api.github.com/repos/0xff-ai/ael/releases/assets/888179735"
+provenance = "github-attestations"
+
+[tools."github:0xff-ai/ael"."platforms.macos-x64-baseline"]
+checksum = "sha256:0ecb43e3bdb0d7b90b42e49e941dd3ab46d9cfb72e8fce1822fe172a442202cd"
+url = "https://github.com/0xff-ai/ael/releases/download/v0.3.0/ael-x86_64-apple-darwin.tar.gz"
+url_api = "https://api.github.com/repos/0xff-ai/ael/releases/assets/888179735"
+provenance = "github-attestations"
+
+[tools."github:0xff-ai/ael"."platforms.windows-x64"]
+checksum = "sha256:0d3d608628754e8bd9ba0c7a80f57a0bd5e9fac2576b74dce46bbf38f860ff89"
+url = "https://github.com/0xff-ai/ael/releases/download/v0.3.0/ael-x86_64-pc-windows-msvc.zip"
+url_api = "https://api.github.com/repos/0xff-ai/ael/releases/assets/888179766"
+provenance = "github-attestations"
+
+[tools."github:0xff-ai/ael"."platforms.windows-x64-baseline"]
+checksum = "sha256:0d3d608628754e8bd9ba0c7a80f57a0bd5e9fac2576b74dce46bbf38f860ff89"
+url = "https://github.com/0xff-ai/ael/releases/download/v0.3.0/ael-x86_64-pc-windows-msvc.zip"
+url_api = "https://api.github.com/repos/0xff-ai/ael/releases/assets/888179766"
+provenance = "github-attestations"
+
 [[tools."github:nextest-rs/nextest"]]
 version = "cargo-nextest-0.9.152"
 backend = "github:nextest-rs/nextest"

@@ -144,6 +144,8 @@
 
 ## 付録: 再現手順
 
+`crates/dev-client-probe` は main に無い（#825）。下のコマンドは、この crate を含むコミット `8fd1fbc61` を checkout して実行する。
+
 ```bash
 busctl --user set-property org.a11y.Bus /org/a11y/bus org.a11y.Status IsEnabled b true  # 読み上げ支援を利用中にする
 cargo build -p pelway-dev-client-probe --release --bin perf && cp target/release/perf /tmp/perf-a11y-on

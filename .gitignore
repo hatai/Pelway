@@ -63,3 +63,6 @@ mutants.out/
 
 # ユーザー個人のプロジェクト指示（Claude Code の CLAUDE.local.md。コミットしない）
 CLAUDE.local.md
+
+# LLM の記録の書きかけ（mise run llm-record を強制終了すると残る。docs/testing/llm-transcripts.md）
+/crates/dev-llm-transcript/transcripts/**/*.partial
