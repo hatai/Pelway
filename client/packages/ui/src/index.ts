@@ -1,8 +1,12 @@
 export { ChannelView } from "./features/conversation/ChannelView";
-export type { ChannelViewProps } from "./features/conversation/ChannelView";
+export type { ChannelViewName, ChannelViewProps } from "./features/conversation/ChannelView";
 export type { ComposerAction, ComposerKeyInput } from "./features/conversation/Composer";
 export { ApprovalCard } from "./features/approval/ApprovalCard";
 export type { ApprovalActions, ApprovalCardItem } from "./features/approval/ApprovalCard";
+export { DecisionCard } from "./features/decision/DecisionCard";
+export type { Decide, DecisionCardItem } from "./features/decision/DecisionCard";
+export { countWaiting, TodayView } from "./features/decision/TodayView";
+export type { TodayMail, TodayViewProps } from "./features/decision/TodayView";
 export { Button } from "./Button";
 export { TextInput } from "./TextInput";
 export { List } from "./List";

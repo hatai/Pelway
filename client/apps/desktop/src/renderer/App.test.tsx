@@ -124,7 +124,8 @@ test("1〜2 秒ごとに取り直し、ほかのユーザーの投稿を出す�
 
 test("山本に切り替えると、次の取り直しの actor と投稿のヘッダーが山本になる", async () => {
   await open();
-  const names = screen.getAllByRole("option").map((option) => option.textContent);
+  const viewers = within(screen.getByRole("listbox", { name: "田中として表示" }));
+  const names = viewers.getAllByRole("option").map((option) => option.textContent);
   expect(names).toEqual(["田中", "山本", "佐藤"]);
   fireEvent.click(screen.getByRole("option", { name: "山本" }));
   expect(await screen.findByRole("listbox", { name: "山本として表示" })).toBeTruthy();

@@ -1,6 +1,13 @@
 /** @jsxImportSource octane */
 import type { Locale } from "@pelway/i18n";
-import { ApprovalCard, type ApprovalActions, type ApprovalCardItem } from "@pelway/ui";
+import {
+  ApprovalCard,
+  DecisionCard,
+  type ApprovalActions,
+  type ApprovalCardItem,
+  type Decide,
+  type DecisionCardItem,
+} from "@pelway/ui";
 import { useEffect, useLayoutEffect, useMemo, useRef } from "octane";
 import { AiBadge, Avatar } from "./identity";
 import { ListStatus, type ConnectionStatus } from "./ListStatus";
@@ -24,6 +31,9 @@ export interface TimelineProps extends ApprovalActions {
   viewerId: string;
   /** 会話の中に出す承認カード。 */
   approvals: readonly ApprovalCardItem[];
+  /** 会話の中に出す判断カード。 */
+  decisions: readonly DecisionCardItem[];
+  onDecide: Decide;
   connection: ConnectionStatus;
 }
 
@@ -31,7 +41,8 @@ export interface TimelineProps extends ApprovalActions {
 const BOTTOM_TOLERANCE = 24;
 
 /** 会話の一覧。下端を見ている間と自分が発言したときは、新しい発言に合わせて下端へ動かす。 */
-export function Timeline({ locale, label, messages, viewerId, connection, approvals, ...actions }: TimelineProps) {
+export function Timeline(props: TimelineProps) {
+  const { locale, label, messages, viewerId, connection, approvals, decisions, onDecide, ...actions } = props;
   const scrollerRef = useRef<HTMLDivElement | null>(null);
   const listRef = useRef<HTMLOListElement | null>(null);
   const isAtBottom = useRef(true);
@@ -56,7 +67,7 @@ export function Timeline({ locale, label, messages, viewerId, connection, approv
     if (isAtBottom.current) scrollToBottom();
   }, [last?.id]);
 
-  // 入力欄や承認カードが伸びたときと、窓の大きさが変わったときも、見ていた下端を保つ。
+  // 入力欄やカードが伸びたときと、窓の大きさが変わったときも、見ていた下端を保つ。
   useEffect(() => {
     const scroller = scrollerRef.current;
     if (scroller === null) return;
@@ -69,14 +80,22 @@ export function Timeline({ locale, label, messages, viewerId, connection, approv
   }, []);
 
   const messageIds = new Set(messages.map((message) => message.id));
-  const cardsAfter = (messageId: string | null) =>
-    approvals
-      .filter(({ afterMessageId: after }) => (after !== null && messageIds.has(after) ? after : null) === messageId)
-      .map((item) => (
-        <li key={`approval-${item.id}`}>
-          <ApprovalCard locale={locale} item={item} {...actions} />
-        </li>
-      ));
+  const isAfter =
+    (messageId: string | null) =>
+    ({ afterMessageId: after }: { afterMessageId: string | null }) =>
+      (after !== null && messageIds.has(after) ? after : null) === messageId;
+  const cardsAfter = (messageId: string | null) => [
+    ...decisions.filter(isAfter(messageId)).map((item) => (
+      <li key={`decision-${item.id}`} class="pw-message-card">
+        <DecisionCard locale={locale} item={item} onDecide={onDecide} />
+      </li>
+    )),
+    ...approvals.filter(isAfter(messageId)).map((item) => (
+      <li key={`approval-${item.id}`}>
+        <ApprovalCard locale={locale} item={item} {...actions} />
+      </li>
+    )),
+  ];
 
   return (
     <div

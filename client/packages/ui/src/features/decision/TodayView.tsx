@@ -1,0 +1,118 @@
+/** @jsxImportSource octane */
+import { message, type Locale, type MessageKey } from "@pelway/i18n";
+import { Banner, DecisionCard, type Decide, type DecisionCardItem } from "@pelway/ui";
+import { useId } from "octane";
+import type { OctaneNode } from "octane";
+
+/** 一覧に出す、社外へのメールの承認カード。中身の確認と操作は、チャンネルのカードで行う。 */
+export interface TodayMail {
+  id: string;
+  recipient: string;
+  /** 承認者の表示名。 */
+  decider: string;
+  status: "awaiting" | "sending" | "sent" | "unknown" | "other";
+  /** 疑似送信で送信済みになった。 */
+  simulated: boolean;
+}
+
+export interface TodayViewProps {
+  locale: Locale;
+  /** `loading` の間と `failed` のときは、一覧を出さない。 */
+  status: "loading" | "failed" | "ready";
+  /** 表示ユーザーが決める判断。決まったものも残す。 */
+  decisions: readonly DecisionCardItem[];
+  /** 表示ユーザーの承認か確定を待っているメール。 */
+  mails: readonly TodayMail[];
+  /** 表示ユーザーが依頼したメール。 */
+  requests: readonly TodayMail[];
+  onDecide: Decide;
+}
+
+const STATUS_KEYS = {
+  sending: "approval-sending",
+  sent: "approval-sent",
+  unknown: "approval-unknown",
+  other: "approval-closed",
+} as const satisfies Record<Exclude<TodayMail["status"], "awaiting">, MessageKey>;
+
+/** まだ待っている判断の数と、待っているメールの数。 */
+export const countWaiting = ({ decisions, mails }: Pick<TodayViewProps, "decisions" | "mails">): number =>
+  decisions.filter(({ outcome, closed }) => outcome === null && !closed).length + mails.length;
+
+/** 「今日」の画面。表示ユーザーの判断待ちと、表示ユーザーの依頼を並べる。 */
+export function TodayView({ locale, status, decisions, mails, requests, onDecide }: TodayViewProps) {
+  if (status === "failed") return <Banner tone="danger">{message(locale, "today-failed")}</Banner>;
+  if (status === "loading") {
+    return (
+      <p class="pw-list-status" role="status">
+        {message(locale, "today-loading")}
+      </p>
+    );
+  }
+  const waiting = countWaiting({ decisions, mails });
+  return (
+    <div class="pw-today">
+      {waiting === 0 ? <p class="pw-list-status">{message(locale, "today-quiet")}</p> : null}
+      <Section
+        locale={locale}
+        heading="today-section-mine"
+        count={waiting}
+        rows={[
+          ...decisions.map((item) => (
+            <li key={`decision-${item.id}`}>
+              <DecisionCard locale={locale} item={item} onDecide={onDecide} />
+            </li>
+          )),
+          ...mails.map((mail) => <MailRow key={`mail-${mail.id}`} locale={locale} mail={mail} />),
+        ]}
+      />
+      <Section
+        locale={locale}
+        heading="today-section-requests"
+        count={requests.length}
+        rows={requests.map((mail) => (
+          <MailRow key={mail.id} locale={locale} mail={mail} />
+        ))}
+      />
+    </div>
+  );
+}
+
+interface SectionProps {
+  locale: Locale;
+  heading: MessageKey;
+  count: number;
+  rows: readonly OctaneNode[];
+}
+
+function Section({ locale, heading, count, rows }: SectionProps) {
+  const headingId = useId();
+  return (
+    <section class="pw-today-section" aria-labelledby={headingId}>
+      <h2 class="pw-today-heading">
+        <span id={headingId}>{message(locale, heading)}</span>
+        {count === 0 ? null : <span class="pw-today-count">{count}</span>}
+      </h2>
+      {rows.length === 0 ? (
+        <p class="pw-list-status">{message(locale, "today-section-empty")}</p>
+      ) : (
+        <ul class="pw-today-items">{rows}</ul>
+      )}
+    </section>
+  );
+}
+
+function MailRow({ locale, mail }: { locale: Locale; mail: TodayMail }) {
+  const { recipient, decider, status, simulated } = mail;
+  return (
+    <li class="pw-today-mail">
+      <div class="pw-today-mail-title">{message(locale, "today-mail", { address: recipient })}</div>
+      <div class="pw-decision-meta">
+        {status === "awaiting"
+          ? message(locale, "today-mail-awaiting", { name: decider })
+          : message(locale, STATUS_KEYS[status])}
+      </div>
+      {simulated ? <div class="pw-decision-meta">{message(locale, "approval-simulated")}</div> : null}
+    </li>
+  );
+}
