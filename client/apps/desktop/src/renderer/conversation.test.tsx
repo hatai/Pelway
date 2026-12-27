@@ -1,6 +1,6 @@
 // 会話の画面（`@pelway/ui` の ChannelView）を、画面が実際に使うキーの判定（`decideComposerKey`）と合わせて試す。
 import { afterEach, beforeEach, expect, mock, test } from "bun:test";
-import { cleanup, fireEvent, render, screen, waitFor } from "@octanejs/testing-library";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@octanejs/testing-library";
 import { message } from "@pelway/i18n";
 import { ChannelView, type ChannelViewProps } from "@pelway/ui";
 import { decideComposerKey } from "./composer-keys";
@@ -23,6 +23,7 @@ function open(messages: ChannelViewProps["messages"] = []) {
   const props: ChannelViewProps = {
     locale: "ja",
     connection: "connected",
+    aiWaiting: 0,
     channelName: "案件B",
     canPost: true,
     viewers: [{ id: "m-tanaka", name: "田中" }],
@@ -219,7 +220,7 @@ test("発言を渡された順に、名前・時刻・本文で出す。AI の�
   expect(first?.textContent).toBe("佐佐藤09:05a");
   expect(second?.querySelector(".pw-message-body")?.textContent).toBe("<img src=x onerror=alert(1)>\n2 行目");
   expect(second?.querySelector("img")).toBeNull();
-  expect(screen.getAllByRole("img", { name: message("ja", "ai-bot-label") })).toEqual([
+  expect(within(screen.getByRole("log")).getAllByRole("img", { name: message("ja", "ai-bot-label") })).toEqual([
     second?.querySelector(".pw-ai-badge") as HTMLElement,
   ]);
 });

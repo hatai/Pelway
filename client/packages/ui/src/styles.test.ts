@@ -24,7 +24,7 @@ test("部品の CSS を @pelway/ui/components.css として読める", () => {
 
 test("操作できる部品すべてのフォーカス表示をトークンで描き、ほかの規則で消さない", () => {
   const focus =
-    ":is(.pw-button, .pw-input, .pw-list-option, .pw-dialog, .pw-timeline, .pw-approval-title, .pw-handover-title):focus-visible";
+    ":is(.pw-button, .pw-input, .pw-list-option, .pw-dialog, .pw-timeline, .pw-rail, .pw-info, .pw-approval-title, .pw-handover-title):focus-visible";
   expect(declarations(css).filter((entry) => entry.includes("{ outline"))).toEqual([
     `${focus} { outline: var(--pw-cue-focus-ring-width) solid var(--pw-focus-ring)`,
     `${focus} { outline-offset: var(--pw-cue-focus-ring-offset)`,
@@ -84,6 +84,19 @@ test("会話の入力欄は静止時に枠が無く、AI アバターは地の�
   expect(rule(".pw-avatar-ai").find((entry) => entry.includes("{ box-shadow"))).toMatch(
     /inset 0 0 0 var\(--pw-border-focus-m\) var\(--pw-avatar-ai-fg\)$/,
   );
+});
+
+test("列を並べる幅の区切りは、トークンの breakpoint と同じ", () => {
+  const tokens = join(import.meta.dir, "../../../../docs/design-system/tokens/pelway.tokens.json");
+  const themes = generateThemesCss(readFileSync(tokens, "utf8"));
+  const breakpoint = (name: string) => new RegExp(`--pw-bp-${name}: (\\d+px);`).exec(themes)?.[1];
+  const [sidebar, panel] = [breakpoint("sidebar-inline"), breakpoint("panel-inline")];
+  expect(css.match(/@media [^{]*(?= \{)/g)).toEqual([
+    `@media (width >= ${sidebar})`,
+    `@media (width >= ${panel})`,
+    `@media (width < ${sidebar})`,
+    `@media (width < ${panel})`,
+  ]);
 });
 
 test("危険の形は八角形、注意の形は三角形に切り抜く", () => {

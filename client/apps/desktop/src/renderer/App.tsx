@@ -6,7 +6,7 @@ import { toUserError, userErrorMessage } from "@pelway/user-errors";
 import { useEffect, useRef, useState } from "octane";
 import { approvalItem } from "./approval-item";
 import { decideComposerKey } from "./composer-keys";
-import { decisionItem, todayMail } from "./decision-item";
+import { countAiWaiting, decisionItem, todayMail } from "./decision-item";
 import { handoverItem } from "./handover-item";
 import { useLiveSession } from "./useLiveSession";
 
@@ -86,6 +86,7 @@ export function App({ locale = initialLocale(navigator.language), fetch = browse
           mails: (inbox?.needs_my_decision ?? []).map((item) => todayMail(item, live.approvals, nameOf)),
           requests: (inbox?.my_requests ?? []).map((item) => todayMail(item, live.approvals, nameOf)),
         }}
+        aiWaiting={live.channel === null ? 0 : countAiWaiting(live, live.channel.channel_id)}
         onConfirmOutcome={live.confirmOutcome}
         decideKey={decideComposerKey}
         onSelectViewer={live.switchActor}

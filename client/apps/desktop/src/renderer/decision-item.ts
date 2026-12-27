@@ -1,4 +1,4 @@
-import type { InboxItem } from "@pelway/contracts";
+import type { Inbox, InboxItem } from "@pelway/contracts";
 import type { ApprovalView, DecisionView } from "@pelway/core";
 import type { DecisionCardItem, TodayMail } from "@pelway/ui";
 import { mailStatus } from "./approval-item";
@@ -37,4 +37,23 @@ export function todayMail(item: InboxItem, approvals: readonly ApprovalView[], n
     status: status === "sent" && sent === undefined ? "other" : status,
     simulated: status === "sent" && sent !== undefined && sent.simulated_send_id !== null,
   };
+}
+
+/**
+ * チャンネルで AI Bot が待っている判断のうち、表示ユーザーに見えるものの数。A/B 案の判断は決める人にだけ、
+ * メールは承認者と依頼した人に見える。
+ */
+export function countAiWaiting(
+  { decisions, inbox, actorId }: { decisions: readonly DecisionView[]; inbox: Inbox | null; actorId: string },
+  channelId: string,
+): number {
+  const choices = decisions.filter(
+    ({ item, outcome, closed }) =>
+      item.channel_id === channelId && item.decider === actorId && outcome === null && !closed,
+  );
+  const mails = [
+    ...(inbox?.needs_my_decision ?? []),
+    ...(inbox?.my_requests ?? []).filter(({ state }) => ["awaiting", "unknown"].includes(mailStatus(state))),
+  ].filter((item) => item.channel_id === channelId);
+  return choices.length + new Set(mails.map(({ card_id }) => card_id)).size;
 }

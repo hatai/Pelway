@@ -121,6 +121,7 @@ for (const layout of ["カードが会話の最後にある", "カードの下�
     server.sendRoute = { kind: "live", from: "s@a.test" };
     server.mailResult = { kind: "unknown", reason: "no_response" };
     server.addCard("card-e2e", "納期を2週間延ばしたいです。");
+    if (layout === "窓が狭い") await screen.getByRole("button", "サイドバー").tap();
     await screen.getByRole("option", "山本").tap();
     const send = screen.getByRole("button", "送る");
     await expect(send).toBeVisible();
@@ -248,33 +249,86 @@ test("画面に収まらない長いメールの担当を変えても、会話�
   await expect(screen.getByText("引き継ぎを確かめました。")).toBeInViewport();
 });
 
+/** 画面の中の位置。 */
+const box = async (target: {
+  boundingBox(): Promise<{ x: number; y: number; width: number; height: number } | null>;
+}) => {
+  const found = await target.boundingBox();
+  if (found === null) throw new Error("見えていない");
+  return found;
+};
+
+test("広い窓では 3 列が並び、どこを選んでもデモの印が見えている", async ({ keyboard, resize, screen }) => {
+  await resize(1440, 900);
+  const expectDemo = () => expect(screen.getByText("デモ・模擬応答")).toBeInViewport({ ratio: 1 });
+  const [rail, main, info] = [
+    await box(screen.getByRole("region", "サイドバー")),
+    await box(screen.getByRole("textbox", "メッセージ")),
+    await box(screen.getByRole("complementary", "情報")),
+  ];
+  expect(rail.x + rail.width).toBeLessThanOrEqual(main.x);
+  expect(main.x + main.width).toBeLessThanOrEqual(info.x);
+  expect(info.x + info.width).toBeLessThanOrEqual(1440);
+  await expect(screen.getByRole("button", "サイドバー")).toBeHidden();
+  await expect(screen.getByRole("button", "情報")).toBeHidden();
+  const channel = screen.getByRole("option", "案件B");
+  await channel.focus();
+  await keyboard.press("ArrowUp");
+  await keyboard.press("Enter");
+  await expect(screen.getByRole("heading", "今日")).toBeVisible();
+  await expectDemo();
+  await keyboard.press("ArrowDown");
+  await keyboard.press("Enter");
+  await expect(screen.getByRole("heading", "案件B")).toBeVisible();
+  await expectDemo();
+});
+
 for (const [width, height] of [
-  [1280, 800],
+  [960, 640],
   [560, 380],
 ] as const) {
-  test(`キーボードだけで「今日」とチャンネルを行き来でき、どこを選んでもデモの印が見えている: ${width}×${height}`, async ({
+  test(`窓が狭いと、左右の列をキーボードで重ねて出せて、デモの印と入力欄は見えたまま: ${width}×${height}`, async ({
     keyboard,
     resize,
     screen,
   }) => {
     await resize(width, height);
-    const expectDemo = () => expect(screen.getByText("デモ・模擬応答")).toBeInViewport({ ratio: 1 });
-    const channel = screen.getByRole("option", "案件B");
-    await expect(channel).toBeVisible();
-    await expectDemo();
-    await channel.focus();
-    await keyboard.press("ArrowUp");
+    const expectFixed = async () => {
+      await expect(screen.getByText("デモ・模擬応答")).toBeInViewport({ ratio: 1 });
+      await expect(screen.getByRole("textbox", "メッセージ")).toBeInViewport({ ratio: 1 });
+    };
+    const [rail, info] = [screen.getByRole("region", "サイドバー"), screen.getByRole("complementary", "情報")];
+    await expect(rail).toBeHidden();
+    await expect(info).toBeHidden();
+    await expectFixed();
+    const before = await box(screen.getByRole("textbox", "メッセージ"));
+    await screen.getByRole("button", "情報").focus();
     await keyboard.press("Enter");
-    await expect(screen.getByRole("heading", "今日")).toBeVisible();
-    await expectDemo();
-    await keyboard.press("ArrowDown");
+    await expect(info).toBeFocused();
+    await expect(screen.getByText("ハル")).toBeInViewport({ ratio: 1 });
+    expect(await box(screen.getByRole("textbox", "メッセージ"))).toEqual(before);
+    await expectFixed();
+    await keyboard.press("Escape");
+    await expect(info).toBeHidden();
+    await screen.getByRole("button", "サイドバー").focus();
     await keyboard.press("Enter");
-    await expect(screen.getByRole("heading", "案件B")).toBeVisible();
-    await expectDemo();
-    // 窓が低いと、左の列の一番下を選んだときに、ページが下へ動く。
+    await expect(rail).toBeFocused();
     const last = screen.getByRole("option", "佐藤");
-    await last.tap();
+    await last.focus();
     await expect(last).toBeInViewport({ ratio: 1 });
-    await expectDemo();
+    await expectFixed();
+    await keyboard.press("Enter");
+    await expect(rail).toBeHidden();
+    await expect(screen.getByRole("button", "サイドバー")).toBeFocused();
   });
 }
+
+test("Electron の窓は、960×640 より小さくできない", async ({ electron, platform }) => {
+  if (platform === "web" || electron === undefined) return test.skip(true, "窓の大きさを決めるのは Electron だけ");
+  const [width = 0, height = 0] = await electron.evaluate(
+    ({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]?.getMinimumSize() ?? [],
+  );
+  // 中身の大きさで決めているので、メニューや枠のある OS では、その分だけ大きい。
+  expect(width).toBeGreaterThanOrEqual(960);
+  expect(height).toBeGreaterThanOrEqual(640);
+});

@@ -1,4 +1,4 @@
-import { fn } from "storybook/test";
+import { fn, userEvent, within } from "storybook/test";
 import { asReact, type Story, type StoryMeta } from "../../story";
 import { APPROVAL_ITEM, DECISION_ITEM, MAIL, MEMBERS, MESSAGES } from "../../story-fixtures";
 import { ChannelView, type ChannelViewProps } from "./ChannelView";
@@ -24,6 +24,7 @@ export default {
     view: "channel",
     onSelectView: fn(),
     today: { status: "ready", decisions: [DECISION_ITEM], mails: [MAIL], requests: [] },
+    aiWaiting: 1,
     decideKey: () => null,
     onPost: fn(async () => true),
     onApprove: fn(),
@@ -40,5 +41,8 @@ export const Connecting: Story<ChannelViewProps> = {
 };
 export const Offline: Story<ChannelViewProps> = {
   args: { connection: "offline", offlineReason: "サーバーが起動していません。", canPost: false },
+};
+export const InfoOpen: Story<ChannelViewProps> = {
+  play: ({ canvasElement }) => userEvent.click(within(canvasElement).getByRole("button", { name: "情報" })),
 };
 export const NoMessages: Story<ChannelViewProps> = { args: { messages: [], approvals: [] } };

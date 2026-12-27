@@ -100,3 +100,79 @@ test("AI Bot の発言だけに、見える「AI」と、読み上げの「AI Bo
   expect(badge.closest("[aria-hidden=true]")).toBeNull();
   expect((await item("佐藤の発言")).queryByRole("img")).toBeNull();
 });
+
+const toggle = (name: string) => screen.getByRole("button", { name });
+const expanded = (name: string) => toggle(name).getAttribute("aria-expanded");
+const side = (name: string) => document.getElementById(toggle(name).getAttribute("aria-controls") ?? "") as HTMLElement;
+
+test.each(["サイドバー", "情報"])("「%s」は、開くとフォーカスが入り、Esc で閉じるとボタンに戻る", async (name) => {
+  render(App, { props: { locale: "ja", fetch: server.fetch } });
+  await waitFor(() => expect(polls).toHaveLength(1));
+  expect(expanded(name)).toBe("false");
+  expect(side(name).dataset["open"]).toBe("false");
+  fireEvent.click(toggle(name));
+  expect(expanded(name)).toBe("true");
+  expect(side(name).dataset["open"]).toBe("true");
+  expect(side(name).getAttribute("aria-label")).toBe(name);
+  expect(document.activeElement).toBe(side(name));
+  fireEvent.keyDown(side(name), { key: "Escape" });
+  expect(expanded(name)).toBe("false");
+  expect(document.activeElement).toBe(toggle(name));
+});
+
+test("開いた列は、もう片方を開くか、会話に触れるか、フォーカスが会話へ移ると閉じる", async () => {
+  render(App, { props: { locale: "ja", fetch: server.fetch } });
+  await waitFor(() => expect(polls).toHaveLength(1));
+  fireEvent.click(toggle("サイドバー"));
+  fireEvent.click(toggle("情報"));
+  expect([expanded("サイドバー"), expanded("情報")]).toEqual(["false", "true"]);
+  fireEvent.pointerDown(screen.getByRole("heading", { level: 1 }));
+  expect(expanded("情報")).toBe("false");
+  fireEvent.click(toggle("情報"));
+  screen.getByRole("textbox").focus();
+  await waitFor(() => expect(expanded("情報")).toBe("false"));
+});
+
+test("開いたサイドバーで選ぶと、閉じてボタンにフォーカスが戻る", async () => {
+  render(App, { props: { locale: "ja", fetch: server.fetch } });
+  await waitFor(() => expect(polls).toHaveLength(1));
+  fireEvent.click(toggle("サイドバー"));
+  fireEvent.click(option("今日"));
+  expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("今日");
+  expect(expanded("サイドバー")).toBe("false");
+  expect(document.activeElement).toBe(toggle("サイドバー"));
+});
+
+test("情報パネルに、参加者が人と AI Bot に分かれて出る", async () => {
+  render(App, { props: { locale: "ja", fetch: server.fetch } });
+  await waitFor(() => expect(polls).toHaveLength(1));
+  const info = within(side("情報"));
+  const names = (group: string) =>
+    within(info.getByRole("list", { name: group }))
+      .getAllByRole("listitem")
+      .map((item) => item.querySelector(".pw-member-name")?.textContent);
+  expect(names("人")).toEqual(["田中", "山本", "佐藤"]);
+  expect(names("AI Bot")).toEqual(["ハル"]);
+});
+
+test("情報パネルの「判断待ち」は、表示ユーザーに見える分だけを数え、決まると消える", async () => {
+  server.addDecision("どちらで返しますか", "延ばす", "先に一部を納める");
+  server.addCard("card-1", "納期を2週間延ばしたいです。");
+  render(App, { props: { locale: "ja", fetch: server.fetch } });
+  await waitFor(() => expect(polls).toHaveLength(1));
+  const waiting = () => within(side("情報")).queryByText(/^判断待ち/)?.textContent ?? null;
+  const viewAs = async (name: string) => {
+    fireEvent.click(option(name));
+    await waitFor(() => expect(option(name).getAttribute("aria-selected")).toBe("true"));
+    await poll();
+  };
+  // 田中は依頼した人で、メールの承認待ちだけが見える。
+  await waitFor(() => expect(waiting()).toBe("判断待ち 1"));
+  await viewAs("山本");
+  await waitFor(() => expect(waiting()).toBe("判断待ち 2"));
+  await viewAs("佐藤");
+  await waitFor(() => expect(waiting()).toBeNull());
+  await viewAs("山本");
+  fireEvent.click(await screen.findByRole("button", { name: "案Bに決める" }));
+  await waitFor(() => expect(waiting()).toBe("判断待ち 1"));
+});
