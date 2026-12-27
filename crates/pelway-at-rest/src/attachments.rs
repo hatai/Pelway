@@ -172,6 +172,12 @@ impl AttachmentStore {
             .map(|bytes| bytes.to_vec())
             .map_err(map_store_error)
     }
+
+    /// 不変 key に中身があるか。中身は読まない。
+    pub(crate) fn contains(&self, workspace: &str, name: &str) -> bool {
+        location(workspace, name)
+            .is_ok_and(|location| futures::executor::block_on(self.store.head(&location)).is_ok())
+    }
 }
 
 /// オブジェクトキー `workspaces/<workspace>/attachments/<name>` を作る。

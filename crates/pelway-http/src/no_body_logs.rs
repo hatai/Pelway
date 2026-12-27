@@ -249,8 +249,8 @@ fn sent_and_refused_mail_have_no_canary_in_logs() {
                 SALT.to_vec(),
             )),
             crate::Integrations {
-                runner: None,
                 mailer: Some(Arc::new(mailer.expect("mailer"))),
+                ..crate::Integrations::default()
             },
             crate::Admission::new(crate::CorsConfig::default()),
         )

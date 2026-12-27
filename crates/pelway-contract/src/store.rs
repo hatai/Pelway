@@ -52,6 +52,7 @@ use crate::reply_guard_pipeline::{
     ReplyGuardRateLimiter, ReplyGuardSettingsState, SharedReplyGuardNotifier, keyed_body_hash,
 };
 
+mod access;
 mod attachments;
 mod message_log;
 mod persist;
@@ -705,6 +706,8 @@ pub struct DataStore {
     next_restriction: u64,
     persistence: Option<Box<dyn ChatPersistence>>,
     attachments: Option<Arc<dyn AttachmentStorage>>,
+    /// 途中からの履歴だけを読めるメンバーの、読める最初の `seq`。
+    history_starts: HashMap<(ChannelId, MemberId), u64>,
     /// 前の書き込みが失敗し、保存先とメモリがずれているかもしれない。
     reload_before_write: bool,
     reply_guard_settings: HashMap<ChannelId, ReplyGuardSettingsState>,
@@ -1180,6 +1183,16 @@ impl DataStore {
             };
         }
         self.add_message(input, now)
+    }
+
+    /// workspace の発言 1 件。全発言は読まない。
+    #[must_use]
+    pub fn message(
+        &self,
+        workspace_id: &WorkspaceId,
+        message_id: &MessageId,
+    ) -> Option<&StoredMessage> {
+        self.messages.get(workspace_id, message_id)
     }
 
     /// workspace のメッセージ一覧。

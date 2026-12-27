@@ -507,3 +507,113 @@
 .pw-mention-option[aria-selected="true"] {
   background: var(--pw-selected-wash);
 }
+
+.pw-conversation[hidden] {
+  display: none;
+}
+
+.pw-message-card {
+  margin-inline-start: var(--pw-space-msg-indent);
+}
+
+.pw-decision {
+  box-sizing: border-box;
+  display: grid;
+  gap: var(--pw-space-8);
+  max-inline-size: var(--pw-size-card);
+  border-inline-start: var(--pw-size-bar-judge) solid var(--pw-pending-bar);
+  border-radius: var(--pw-radius-card);
+  padding: var(--pw-space-12) var(--pw-space-16);
+  color: var(--pw-ink);
+  background: var(--pw-pending-bg);
+}
+
+.pw-decision-meta {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: var(--pw-space-8);
+  color: var(--pw-sub);
+  font: var(--pw-type-caption);
+  letter-spacing: var(--pw-type-caption-letter-spacing);
+}
+
+.pw-decision-question {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font: var(--pw-type-section);
+  letter-spacing: var(--pw-type-section-letter-spacing);
+}
+
+:is(.pw-decision-options, .pw-today-items) {
+  display: grid;
+  gap: var(--pw-space-8);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.pw-decision-option {
+  display: flex;
+  align-items: center;
+  gap: var(--pw-space-12);
+}
+
+.pw-decision-option .pw-button {
+  flex: none;
+}
+
+.pw-decision-body {
+  flex: 1;
+  min-inline-size: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font: var(--pw-type-body);
+  letter-spacing: var(--pw-type-body-letter-spacing);
+}
+
+.pw-decision-mark {
+  font: var(--pw-type-caption);
+  letter-spacing: var(--pw-type-caption-letter-spacing);
+}
+
+.pw-today {
+  flex: 1;
+  min-block-size: 0;
+  overflow-y: auto;
+  display: grid;
+  align-content: start;
+  gap: var(--pw-space-stack);
+}
+
+.pw-today-section {
+  border-radius: var(--pw-radius-section);
+  padding: var(--pw-space-12);
+  background: var(--pw-well);
+}
+
+.pw-today-heading {
+  display: flex;
+  gap: var(--pw-space-8);
+  margin: 0;
+  padding: var(--pw-space-8);
+  font: var(--pw-type-section);
+  letter-spacing: var(--pw-type-section-letter-spacing);
+}
+
+.pw-today-count {
+  color: var(--pw-sub);
+}
+
+.pw-today-mail {
+  border-radius: var(--pw-radius-row);
+  padding: var(--pw-space-10) var(--pw-space-12);
+  background: var(--pw-tile);
+}
+
+.pw-today-mail-title {
+  overflow-wrap: anywhere;
+  font: var(--pw-type-body);
+  letter-spacing: var(--pw-type-body-letter-spacing);
+}

@@ -1,6 +1,7 @@
 // packages/ui の部品には必ずストーリーを付ける決まりの検査。どのストーリーも、エラーなく描けることまで確かめる。
 // 部品を動的に集めて読むため、import の向きを文字列で検査する packages/ui の中ではなく、ここに置く。
 import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
+import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { Glob } from "bun";
 import { act as actOctane } from "octane";
@@ -64,6 +65,26 @@ test("Octane のコードは、Storybook が React のコードと見分けら�
   }
   // 印が無いと、試験は通っても、Storybook では React の部品として変換されて動かない。
   expect(unmarked).toEqual([]);
+});
+
+// 通知は、この 3 つの種類を同じ見た目で出す。
+const SAME_LOOK = new Set(["toast--info", "toast--neutral", "toast--success"]);
+
+test("同じ部品のストーリーは、画像の比較（VRT）の基準がそれぞれ違う", () => {
+  const snapshots = join(UI, "../vrt/stories.e2e.ts-snapshots");
+  const seen = new Map<string, string>();
+  const same: string[] = [];
+  for (const file of readdirSync(snapshots).sort()) {
+    const id = file.replace("-chromium-linux.png", "");
+    if (SAME_LOOK.has(id)) continue;
+    const image = `${id.split("--")[0]} ${readFileSync(join(snapshots, file), "base64")}`;
+    const other = seen.get(image);
+    if (other === undefined) seen.set(image, id);
+    else same.push(`${other} = ${id}`);
+  }
+  // 落ちたら、見せたい状態まで進んでいない。ストーリーに play を足して、その状態にしてから撮り直す。
+  expect(same).toEqual([]);
+  expect(seen.size).toBeGreaterThan(0);
 });
 
 test.each(

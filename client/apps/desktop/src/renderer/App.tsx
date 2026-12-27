@@ -1,11 +1,12 @@
 import { useInvokeState } from "@octanejs/electron";
 import { SERVER_CONFIG_CHANNEL, type FetchLike, type MemberKind, type ServerConfigReply } from "@pelway/contracts";
 import { initialLocale, message, type Locale } from "@pelway/i18n";
-import { ChannelView, Toasts, useToasts } from "@pelway/ui";
+import { ChannelView, type ChannelViewName, Toasts, useToasts } from "@pelway/ui";
 import { toUserError, userErrorMessage } from "@pelway/user-errors";
-import { useEffect, useRef } from "octane";
+import { useEffect, useRef, useState } from "octane";
 import { approvalItem } from "./approval-item";
 import { decideComposerKey } from "./composer-keys";
+import { decisionItem, todayMail } from "./decision-item";
 import { useLiveSession } from "./useLiveSession";
 
 export interface AppProps {
@@ -32,9 +33,17 @@ export function App({ locale = initialLocale(navigator.language), fetch = browse
     if (live.connection === "offline" && restoredToast.current !== null) dismiss(restoredToast.current);
     wasOffline.current = live.connection === "offline";
   }, [live.connection]);
+  const [view, setView] = useState<ChannelViewName>("channel");
   const members = live.channel?.members ?? [];
   const nameOf = (id: string) => members.find((member) => member.member_id === id)?.display_name ?? id;
   const isAi = (kind: MemberKind) => kind !== "human";
+  const { actorId, inbox } = live;
+  // ほかの人の判断待ちは、サーバーが一覧に出さず、今も待っているか分からないので見せない。決まったものは残す。
+  const inChannel = live.decisions.filter(
+    ({ item, outcome }) =>
+      item.channel_id === live.channel?.channel_id && (outcome !== null || item.decider === actorId),
+  );
+  const mine = live.decisions.filter(({ item }) => item.decider === actorId);
   return (
     <>
       <ChannelView
@@ -64,6 +73,16 @@ export function App({ locale = initialLocale(navigator.language), fetch = browse
         onApprove={live.approve}
         onRevise={live.revise}
         onShowLatest={live.showLatest}
+        decisions={inChannel.map((view) => decisionItem(view, nameOf))}
+        onDecide={live.decide}
+        view={view}
+        onSelectView={setView}
+        today={{
+          status: inbox !== null ? "ready" : live.connection === "offline" ? "failed" : "loading",
+          decisions: inbox === null ? [] : mine.map((view) => decisionItem(view, nameOf)),
+          mails: (inbox?.needs_my_decision ?? []).map((item) => todayMail(item, live.approvals, nameOf)),
+          requests: (inbox?.my_requests ?? []).map((item) => todayMail(item, live.approvals, nameOf)),
+        }}
         onConfirmOutcome={live.confirmOutcome}
         decideKey={decideComposerKey}
         onSelectViewer={live.switchActor}

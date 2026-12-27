@@ -1,6 +1,6 @@
 /** @jsxImportSource react */
 import { useState } from "react";
-import { fn } from "storybook/test";
+import { expect, fn } from "storybook/test";
 import { asReact, type Story, type StoryMeta } from "./story";
 import { TextInput, type TextInputProps } from "./TextInput";
 
@@ -29,5 +29,12 @@ export const Multiline: Story<TextInputProps> = {
   args: { label: "本文", multiline: true, value: "お世話になっております。\n納期を1週間延ばしたいです。" },
 };
 export const Invalid: Story<TextInputProps> = { args: { invalid: true } };
-export const ReadOnly: Story<TextInputProps> = { args: { readOnly: true } };
+/** `disabled` と違い、書けない間もフォーカスを受ける。 */
+export const ReadOnly: Story<TextInputProps> = {
+  args: { readOnly: true },
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.tab();
+    await expect(canvas.getByRole("textbox")).toHaveFocus();
+  },
+};
 export const Disabled: Story<TextInputProps> = { args: { disabled: true } };

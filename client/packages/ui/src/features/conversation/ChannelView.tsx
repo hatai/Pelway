@@ -1,6 +1,6 @@
 /** @jsxImportSource octane */
 import { message } from "@pelway/i18n";
-import { Banner, List } from "@pelway/ui";
+import { Banner, countWaiting, List, TodayView, type TodayViewProps } from "@pelway/ui";
 import { Composer, type ComposerProps } from "./Composer";
 import { ListStatus, type ConnectionStatus } from "./ListStatus";
 import { Timeline, type TimelineProps } from "./Timeline";
@@ -17,19 +17,48 @@ export interface ChannelViewProps
   /** 表示ユーザーとして選べる人。 */
   viewers: readonly { id: string; name: string }[];
   onSelectViewer: (id: string) => void;
+  view: ChannelViewName;
+  onSelectView: (view: ChannelViewName) => void;
+  /** 「今日」の画面の中身。 */
+  today: Omit<TodayViewProps, "locale" | "onDecide">;
 }
 
-/** 左に表示ユーザーの切り替え、右にチャンネルの会話と入力欄を置く。 */
+/** 右に出す画面。 */
+export type ChannelViewName = "today" | "channel";
+
+/** 左に画面と表示ユーザーの切り替え、右に「今日」か、チャンネルの会話と入力欄を置く。 */
 export function ChannelView(props: ChannelViewProps) {
   const { locale, connection, offlineReason = null, channelName, viewers, viewerId, onSelectViewer } = props;
   const { messages, approvals, onApprove, onRevise, onShowLatest, onConfirmOutcome } = props;
   const { members, decideKey, onPost, canPost } = props;
+  const { view, onSelectView, today, decisions, onDecide } = props;
   const viewerName = viewers.find((viewer) => viewer.id === viewerId)?.name;
   const viewingAs = viewerName === undefined ? null : message(locale, "rail-viewing-as", { name: viewerName });
+  const isToday = view === "today";
+  const waiting = countWaiting(today);
+  const todayLabel = message(locale, "rail-today");
+  const notice =
+    connection === "connected" ? null : (
+      <Banner tone={connection === "offline" ? "warning" : "info"}>
+        {message(locale, connection === "offline" ? "connection.offline" : "connection.connecting")}
+        {connection === "offline" && offlineReason !== null ? <div>{offlineReason}</div> : null}
+      </Banner>
+    );
 
   return (
     <main class="pw-channel" lang={locale}>
       <div class="pw-rail">
+        {channelName === null ? null : (
+          <List
+            label={message(locale, "rail-views")}
+            items={[
+              { id: "today", label: waiting === 0 ? todayLabel : `${todayLabel} ${waiting}` },
+              { id: "channel", label: channelName },
+            ]}
+            selectedId={view}
+            onSelect={(id) => onSelectView(id === "today" ? "today" : "channel")}
+          />
+        )}
         {viewingAs === null ? null : (
           <>
             <div class="pw-rail-label" aria-hidden="true">
@@ -44,14 +73,17 @@ export function ChannelView(props: ChannelViewProps) {
           </>
         )}
       </div>
-      <div class="pw-conversation">
+      {isToday ? (
+        <div class="pw-conversation">
+          <h1 class="pw-conversation-title">{message(locale, "today-title")}</h1>
+          {notice}
+          <TodayView locale={locale} {...today} onDecide={onDecide} />
+        </div>
+      ) : null}
+      {/* 「今日」を見ている間も、書きかけの文と読んでいた位置を残すため、外さずに隠す。 */}
+      <div class="pw-conversation" hidden={isToday}>
         <h1 class="pw-conversation-title">{channelName ?? message(locale, "app-name")}</h1>
-        {connection === "connected" ? null : (
-          <Banner tone={connection === "offline" ? "warning" : "info"}>
-            {message(locale, connection === "offline" ? "connection.offline" : "connection.connecting")}
-            {connection === "offline" && offlineReason !== null ? <div>{offlineReason}</div> : null}
-          </Banner>
-        )}
+        {notice}
         {channelName === null ? (
           <ListStatus locale={locale} list="channels" connection={connection} />
         ) : (
@@ -63,6 +95,8 @@ export function ChannelView(props: ChannelViewProps) {
               viewerId={viewerId}
               connection={connection}
               approvals={approvals}
+              decisions={decisions}
+              onDecide={onDecide}
               onApprove={onApprove}
               onRevise={onRevise}
               onShowLatest={onShowLatest}

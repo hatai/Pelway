@@ -101,6 +101,13 @@ impl AttachmentVault {
         self.state().row(workspace_id, id).cloned()
     }
 
+    /// `workspace_id` の確定した添付の中身が、いまもあるか。中身は読まない。
+    #[must_use]
+    pub fn has_content(&self, workspace_id: &WorkspaceId, id: &AttachmentId) -> bool {
+        self.row(workspace_id, id).is_some()
+            && self.files.contains(workspace_id.as_str(), id.as_str())
+    }
+
     /// `workspace_id` の確定した添付の中身を読む。発言を読む権限は、呼び出し側が先に確かめる。
     ///
     /// # Errors

@@ -1,6 +1,6 @@
 import { fn } from "storybook/test";
 import { asReact, type Story, type StoryMeta } from "../../story";
-import { APPROVAL_ITEM, MEMBERS, MESSAGES } from "../../story-fixtures";
+import { APPROVAL_ITEM, DECISION_ITEM, MAIL, MEMBERS, MESSAGES } from "../../story-fixtures";
 import { ChannelView, type ChannelViewProps } from "./ChannelView";
 
 export default {
@@ -17,6 +17,11 @@ export default {
     members: MEMBERS,
     messages: MESSAGES,
     approvals: [APPROVAL_ITEM],
+    decisions: [],
+    onDecide: fn(),
+    view: "channel",
+    onSelectView: fn(),
+    today: { status: "ready", decisions: [DECISION_ITEM], mails: [MAIL], requests: [] },
     decideKey: () => null,
     onPost: fn(async () => true),
     onApprove: fn(),
@@ -27,6 +32,7 @@ export default {
 } satisfies StoryMeta<ChannelViewProps>;
 
 export const Connected: Story<ChannelViewProps> = {};
+export const Today: Story<ChannelViewProps> = { args: { view: "today" } };
 export const Connecting: Story<ChannelViewProps> = {
   args: { connection: "connecting", channelName: null, viewers: [], messages: [], approvals: [], canPost: false },
 };
