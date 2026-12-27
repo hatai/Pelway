@@ -27,7 +27,12 @@ export const Checking = withItem({ checking: true, canAct: false });
 export const Outdated = withItem({ outdated: true, hasLatest: true, canAct: false });
 export const NeedsReapproval = withItem({ needsReapproval: true });
 export const CannotCheck = withItem({ problem: "cannot_check", canAct: false });
-export const CannotSend = withItem({ problem: "recipient_not_allowed", canAct: false });
+export const RouteChanged = withItem({ outdated: true, hasLatest: true, routeChanged: true, canAct: false });
+export const CannotSend = withItem({ problem: "expired", canAct: false });
+export const CannotSendYet = withItem({
+  problem: "recipient_not_allowed",
+  route: { kind: "live", from: "agent@example.com" },
+});
 export const NotSent = withItem({ notSentReason: "connect_failed" });
 export const ConfirmedNotSent = withItem({ confirmedNotSent: true });
 export const Sending = withItem({ status: "sending", canAct: false });

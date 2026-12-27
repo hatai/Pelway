@@ -213,7 +213,7 @@ fn approve_json(
     let g = ledger.lock().expect("ledger lock");
     let c = g.card(&card.into()).expect("synthetic card");
     format!(
-        "{{\"card_id\": \"{card}\", \"card_version\": {}, \"snapshot_hash\": \"{}\", \"idempotency_key\": \"{key}\"}}",
+        "{{\"card_id\": \"{card}\", \"card_version\": {}, \"snapshot_hash\": \"{}\", \"send_route\": \"simulated\", \"idempotency_key\": \"{key}\"}}",
         c.card_version,
         hash_override.unwrap_or(&c.snapshot_hash),
     )

@@ -27,7 +27,7 @@
 
 use crate::contract::{
     ApproveError, ApproveOutcome, ApproveRequest, COMMENT_MAX_CHARS, CardId, CommentError,
-    CommentSaved, IdempotencyKey, SaveCommentRequest, TaskState,
+    CommentSaved, IdempotencyKey, SaveCommentRequest, SendRouteKind, TaskState,
 };
 
 /// 承認操作ごとに新しい冪等キーを作る処理。実装は UUID 生成等を注入する。
@@ -76,6 +76,8 @@ pub enum ReloadReason {
     VersionConflict { current_version: u64 },
     /// 画面の snapshot が古い。
     SnapshotMismatch,
+    /// 送り方が、画面で見ていたものと違う。
+    SendRouteMismatch,
     /// 送信承認待ちではない。
     NotAwaitingApproval { state: TaskState },
     /// カードが見つからない。
@@ -292,6 +294,9 @@ impl<K: KeySource, C: Clock> ApprovalMachine<K, C> {
                 ApproveError::SnapshotMismatch => {
                     self.enter_needs_reload(ReloadReason::SnapshotMismatch)
                 }
+                ApproveError::SendRouteMismatch => {
+                    self.enter_needs_reload(ReloadReason::SendRouteMismatch)
+                }
                 ApproveError::NotAwaitingApproval { state } => {
                     self.enter_needs_reload(ReloadReason::NotAwaitingApproval { state })
                 }
@@ -390,6 +395,8 @@ impl<K: KeySource, C: Clock> ApprovalMachine<K, C> {
             card_id: self.card.card_id.clone(),
             card_version: self.card.card_version,
             snapshot_hash: self.card.snapshot_hash.clone(),
+            // この状態機械は送り方を見せない。疑似送信でなければ、サーバーが断る。
+            send_route: SendRouteKind::Simulated,
             idempotency_key: key.clone(),
         }
     }

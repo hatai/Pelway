@@ -24,6 +24,7 @@ export const APPROVAL_ITEM: ApprovalCardItem = {
   checking: false,
   outdated: false,
   hasLatest: false,
+  routeChanged: false,
   needsReapproval: false,
   problem: null,
 };

@@ -353,6 +353,7 @@ mod tests {
                     card_id: "card-live".into(),
                     card_version: c.card_version,
                     snapshot_hash: c.snapshot_hash.clone(),
+                    send_route: crate::approval::SendRouteKind::Simulated,
                     idempotency_key: IdempotencyKey::new("test-key-inbox-000001")
                         .expect("valid key"),
                 },

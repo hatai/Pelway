@@ -347,6 +347,7 @@ fn bot_messages_alone_never_send_mail() {
         "card_id": card_id.as_str(),
         "card_version": card.card_version,
         "snapshot_hash": card.snapshot_hash,
+        "send_route": "loopback",
         "idempotency_key": "approve-draft-mail-0001",
     });
     let (status, outcome) = post_as(addr, &approve_path(&card_id), "m-yamamoto", &request);
@@ -406,6 +407,7 @@ fn draft_becomes_an_approval_card_and_is_sent_after_approval() {
             "card_id": card_id.as_str(),
             "card_version": seen["card_version"],
             "snapshot_hash": seen["snapshot_hash"],
+            "send_route": "simulated",
             "idempotency_key": key,
         });
         post_as(addr, &approve_path(&card_id), "m-yamamoto", &request)

@@ -20,6 +20,7 @@ const cardV3 = (): CardView => ({
   card_id: "card-1",
   card_version: 3,
   snapshot_hash: "snap-a",
+  send_route: "live",
   state: "awaiting_send_approval",
 });
 const cardWithState = (state: TaskState): CardView => ({ ...cardV3(), state });
@@ -67,6 +68,7 @@ describe("approval machine", () => {
       card_id: "card-1",
       card_version: 3,
       snapshot_hash: "snap-a",
+      send_route: "live",
       idempotency_key: "test-key-0000001",
     });
     expect(m.approveButtonEnabled()).toBe(false);
@@ -143,14 +145,15 @@ describe("approval machine", () => {
         { kind: "version_conflict", current_version: 5 },
       ],
       [{ code: "snapshot_mismatch" }, { kind: "snapshot_mismatch" }],
+      [{ code: "send_route_mismatch" }, { kind: "send_route_mismatch" }],
       [
         { code: "not_awaiting_approval", state: "done" },
         { kind: "not_awaiting_approval", state: "done" },
       ],
       [{ code: "card_not_found" }, { kind: "card_not_found" }],
       [{ code: "not_decider" }, { kind: "not_decider" }],
-      [{ code: "recipient_not_allowed" }, { kind: "cannot_send", code: "recipient_not_allowed" }],
-      [{ code: "sender_mismatch" }, { kind: "cannot_send", code: "sender_mismatch" }],
+      [{ code: "expired" }, { kind: "cannot_send", code: "expired" }],
+      [{ code: "mail_content_unsupported" }, { kind: "cannot_send", code: "mail_content_unsupported" }],
     ];
     for (const [error, reason] of cases) {
       const { m } = make();
@@ -162,6 +165,17 @@ describe("approval machine", () => {
     }
   });
 
+  test("設定で直る理由で断られたら、自動では送らず、新しい冪等キーで押し直せる", () => {
+    for (const code of ["recipient_not_allowed", "sender_mismatch"] as const) {
+      const { m, c } = make();
+      const first = approveReqOf(m.pressApprove());
+      expect(m.onApproveResponse(err({ code }))).toEqual(needsReload({ kind: "cannot_send", code }));
+      c.advance(60_000);
+      expect(m.poll()).toBeNull();
+      expect(approveReqOf(m.pressApprove()).idempotency_key).not.toBe(first.idempotency_key);
+    }
+  });
+
   test("not_awaiting_approval の読み直し後は新しい冪等キーを使う", () => {
     const { m } = make();
     const first = approveReqOf(m.pressApprove());
@@ -170,16 +184,23 @@ describe("approval machine", () => {
     expect(approveReqOf(m.pressApprove()).idempotency_key).not.toBe(first.idempotency_key);
   });
 
-  test("読み直し後の承認は新しい版・snapshot・冪等キーを使う", () => {
+  test("読み直し後の承認は新しい版・snapshot・送り方・冪等キーを使う", () => {
     const { m } = make();
     const first = approveReqOf(m.pressApprove());
     m.onApproveResponse(err({ code: "version_conflict", current_version: 5 }));
-    m.reload({ card_id: "card-1", card_version: 5, snapshot_hash: "snap-b", state: "awaiting_send_approval" });
+    m.reload({
+      card_id: "card-1",
+      card_version: 5,
+      snapshot_hash: "snap-b",
+      send_route: "loopback",
+      state: "awaiting_send_approval",
+    });
     expect(m.approveButtonEnabled()).toBe(true);
     expect(m.commentEditable()).toBe(true);
     const second = approveReqOf(m.pressApprove());
     expect(second.card_version).toBe(5);
     expect(second.snapshot_hash).toBe("snap-b");
+    expect([first.send_route, second.send_route]).toEqual(["live", "loopback"]);
     expect(second.idempotency_key).not.toBe(first.idempotency_key);
   });
 

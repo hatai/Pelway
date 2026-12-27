@@ -3,7 +3,7 @@
 ## Sub-features
 
 - コメント保存: `POST /v1/approvals/{card_id}/comments`、本文 `SaveCommentRequest`。コメントを保存するだけで、状態・`card_version`・`snapshot_hash` のいずれも変えず、送信もしない。現在の `snapshot_hash` を返す。送信承認待ちでないカードには 409 `not_awaiting_approval`
-- 承認（疑似送信）: `POST /v1/approvals/{card_id}/approve`、本文 `ApproveRequest`。新規の承認は `card_id`・`card_version`・`snapshot_hash` がすべて現在のカードと一致したときだけ受け付け、疑似送信を 1 回だけ行う。状態は `AwaitingSendApproval` → `Sending` → `SentAwaitingReply` と進む
+- 承認（疑似送信）: `POST /v1/approvals/{card_id}/approve`、本文 `ApproveRequest`。新規の承認は `card_id`・`card_version`・`snapshot_hash` がすべて現在のカードと一致し、`send_route` がサーバーの今の送り方の種類と同じときだけ受け付け、疑似送信を 1 回だけ行う。状態は `AwaitingSendApproval` → `Sending` → `SentAwaitingReply` と進む
 - 承認（本物の送信）: 本物のメール送信を有効にしたサーバーだけで、顧客への送信のカードを承認すると外へ出る。有効にする方法と確かめ方は `docs/dev-environment.md` の「本物のメール送信」、試験は `crates/pelway-http/tests/real_send.rs`。`verify-run` は有効にする設定があると起動を断る
 - 承認の応答と記録: 応答（`ApproveOutcome`）は承認で確定した宛先と本文を返し、台帳の疑似送信の記録（`SimulatedSendRecord`）は確定した中身の全体（宛先・件名・本文など）を残す
 - 直す（改訂）: `POST /v1/approvals/{card_id}/revise`、本文 `ReviseRequest`（`card_id`・`card_version`・`body`）。変えられるのは本文だけで、宛先などの欄を付けた要求は 400。版が 1 上がり、状態は `AwaitingSendApproval` のまま、応答で新しい版と `snapshot_hash` を返す。旧版への承認は 409 `version_conflict` になり、新しい版で承認し直す。直せるのはカードの承認者だけ（403 `not_decider`）。古い版からの改訂は 409 `version_conflict`、送信済みなら 409 `not_awaiting_approval`、空白だけの本文は 422 `empty_body`
@@ -40,4 +40,4 @@
 - 同じ意味の本文（改行コードや末尾の空白だけの違い）への改訂では `snapshot_hash` は変わらないが、版は上がるので旧版への承認は通らない
 - 本文を直す欄の Enter が保存にも承認にもならないのは UI の防御である。「送る」にフォーカスがあるときの Enter は承認になる。HTTP 要求からは区別できない
 - 画面のカードは、表示ユーザーの判断待ち一覧（inbox）から見つける。送信済みのカードは承認者の一覧から外れるので、アプリを開き直した後は、依頼者（田中）として表示するまで出ない。佐藤のように依頼者でも承認者でもない人の画面にも、それだけでは出ない（#1623）
-- ほかの画面で本文が直されると、画面は旧版を見せたまま承認を止め、「最新の版を見る」を押すまで新しい版に替えない。本文が変わらないのを不具合と読み違えない
+- ほかの画面で本文が直されるか、サーバーの送り方が変わると、画面は旧版を見せたまま承認を止め、「最新の版を見る」（送り方だけが変わったときは「今の送り方を見る」）を押すまで替えない。表示が変わらないのを不具合と読み違えない

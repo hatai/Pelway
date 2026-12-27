@@ -253,7 +253,7 @@ description = "cargo-deny で依存クレートを検査（RustSec 脆弱性・y
 run = "bash scripts/deny-check.sh"
 
 [tasks.ael-check]
-description = "AEL で crate の境界を検査し（仕様は .ael/）、開発用に留める依存を Cargo.toml で確かめる。コミットしていない仕様の変更は、承認を得たあと PELWAY_AEL_SPEC_APPROVED=1 を付けて通す"
+description = "AEL で crate の境界を検査し（仕様は .ael/）、AEL が見ない依存の区分と extern crate の別名を確かめる。コミットしていない仕様の変更は、承認を得たあと PELWAY_AEL_SPEC_APPROVED=1 を付けて通す"
 run = ["bun scripts/ael-check.ts", "bun scripts/crate-deps-check.ts"]
 
 [tasks.pr-size]
@@ -337,7 +337,7 @@ description = "開発環境の確認（既定は差分ベースで必要な検�
 # 既定では scripts/verify-plan.ts --run が差分を判定し、必要な検査だけを実行する（未分類・共通設定・
 # 差分なし・ベース解決不可は fail-closed で 3 グループと ael-check の全体を実行）。
 # --all で全体実行、--dry-run で対象確認のみ。
-# CI は常に verify-lint / verify-test / verify-static の 3 グループと ael-check を実行する。
+# CI のジョブの分け方と、skip されることがあるジョブは docs/dev-environment.md の「CI（GitHub Actions）」にある。
 # ローカルの verify は開発者向けの確認であり、push の関門ではない（#1272。
 # CI の verify が唯一の関門）。
 run = "bun scripts/verify-plan.ts --run"
