@@ -63,7 +63,8 @@ function parseCss(sourceText: string): { declarations: Declaration[]; selectors:
   const declarations: Declaration[] = [];
   const selectors: { offset: number; text: string }[] = [];
   const open: string[] = [];
-  const segment = /((?:url\([^)]*\)|"(?:\\[^]|[^"\\])*"|'(?:\\[^]|[^'\\])*'|[^;{}"'])*)([;{}]|$)/g;
+  // url(...) を 1 文字ずつの読み方でも通すと、閉じていない引用符の前で試す組み合わせが url の数の指数になる。
+  const segment = /((?:url\([^)]*\)|"(?:\\[^]|[^"\\])*"|'(?:\\[^]|[^'\\])*'|(?!url\([^)]*\))[^;{}"'])*)([;{}]|$)/g;
   for (const match of source.matchAll(segment)) {
     const raw = match[1] ?? "";
     const text = raw.trim();
