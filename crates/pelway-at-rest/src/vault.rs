@@ -24,6 +24,13 @@ const STAGING_QUOTA: u64 = 2 * 1024 * 1024 * 1024;
 /// 一度にメモリへ載せる量。S3 互換の保存先の multipart の最小の大きさに合わせる。
 const PART_BYTES: u64 = 5 * 1024 * 1024;
 
+/// 中身を検査できる形か。受領したバイト列から決める。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Encryption {
+    Plain,
+    Encrypted,
+}
+
 /// 受け取りを断った理由。どれも一時領域に何も残さない。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum StageError {
@@ -99,6 +106,7 @@ pub struct StagedContent {
     pub content_hash: String,
     pub mime: &'static str,
     pub size: u64,
+    pub encryption: Encryption,
 }
 
 /// 添付の保存層。同じ `root` を開くのは 1 プロセスだけとする。
@@ -240,13 +248,14 @@ impl AttachmentVault {
             .ok_or(StageError::UnsupportedType)?;
         futures::executor::block_on(upload.complete()).map_err(map_store_error)?;
         let mut file = self.files.open_staged(workspace_id.as_str(), id)?;
-        if !structure::is_valid(mime, &mut file).map_err(|err| map_io_error(&err))? {
-            return Err(StageError::UnsupportedType);
-        }
+        let encryption = structure::inspect(mime, &mut file)
+            .map_err(|err| map_io_error(&err))?
+            .ok_or(StageError::UnsupportedType)?;
         Ok(StagedContent {
             content_hash: format!("sha256:{}", hex(&hasher.finalize())),
             mime,
             size,
+            encryption,
         })
     }
 
