@@ -1,7 +1,9 @@
 // ストーリーで使う承認カードと会話の見本。架空のデータだけを書く。
 import type { ApprovalCardItem } from "./features/approval/ApprovalCard";
+import type { DecisionCardItem } from "./features/decision/DecisionCard";
 import type { MentionMember } from "./features/conversation/mention";
 import type { TimelineMessage } from "./features/conversation/Timeline";
+import type { TodayMail } from "./features/decision/TodayView";
 
 export const APPROVAL_ITEM: ApprovalCardItem = {
   id: "approval-1",
@@ -24,6 +26,30 @@ export const APPROVAL_ITEM: ApprovalCardItem = {
   hasLatest: false,
   needsReapproval: false,
   problem: null,
+};
+
+export const DECISION_ITEM: DecisionCardItem = {
+  id: "decision-1",
+  afterMessageId: "message-2",
+  question: "@営業アシスタント 鈴木様へ、納期の延長をどう頼むか案を出して。",
+  options: [
+    { id: "a", body: "納期を1週間延ばし、全機能をまとめて納品する。" },
+    { id: "b", body: "納期は変えず、主要機能を先に納品する。" },
+  ],
+  requester: "佐藤",
+  waitMs: 65 * 60_000,
+  deciding: false,
+  outcome: null,
+  closed: false,
+  failed: false,
+};
+export const DECIDED = { optionId: "b", decider: "田中", decidedAt: Date.UTC(2026, 0, 5, 1, 5) };
+
+export const MAIL: TodayMail = {
+  id: "approval-1",
+  recipient: "suzuki@example.com",
+  decider: "田中",
+  status: "awaiting",
 };
 
 export const MEMBERS: readonly MentionMember[] = [

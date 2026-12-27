@@ -32,3 +32,14 @@ test("サーバーが止まると、つながっていないと出る", async ({
   await server.stop();
   await expect(screen.getByText("つながっていません")).toBeVisible();
 });
+
+test("「今日」の画面で判断待ちを決めると、会話のカードも決定済みになる", async ({ screen, server }) => {
+  server.addDecision("納期の案を2つ出して", "延ばす", "分けて納品する");
+  await screen.getByRole("option", "山本").tap();
+  await screen.getByRole("option", "今日 1").tap();
+  await screen.getByRole("button", "案Bに決める").tap();
+  // 隠れている会話の側にも同じカードがあるので、「今日」の一覧の中だけを見る。
+  await expect(screen.getByRole("region", "自分の判断待ち").getByText(/◆ 決定 · 山本/)).toBeVisible();
+  await screen.getByRole("option", "案件B").tap();
+  await expect(screen.getByText(/◆ 決定 · 山本/)).toBeVisible();
+});
