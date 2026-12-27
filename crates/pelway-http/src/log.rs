@@ -286,7 +286,7 @@ pub enum Code {
     OriginNotAllowed,
     /// Host がループバックの許可リストに無い（403。DNS rebinding の遮断）。
     HostNotAllowed,
-    /// reply-guard が Bot の発言を止めた（#453。422）。
+    /// reply-guard が人以外の発言を止めた（#453。422）。
     ReplyGuardBlocked,
     /// 安全モードで動いているため断った（#790。503）。
     SafeMode,

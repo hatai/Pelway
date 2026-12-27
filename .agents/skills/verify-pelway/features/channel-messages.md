@@ -15,7 +15,7 @@
 
 ## Driving it with verify-run
 
-`verify-run --feature decision` の起動の合図（一覧と `after_seq=0` で seed を確かめる）、段 2（投稿）、段 3（同じ `client_msg_id` の再送が同じ `message_id`）、段 5（`after_seq` で読み戻し、依頼が 1 件だけ）、段 9（決定後に `after_seq=0` で取り直す）。応答は `steps/NN-seed-channels.resp`・`steps/NN-seed-messages.resp`・`steps/NN-mention.resp`・`steps/NN-mention-resend.resp`・`steps/NN-messages-after-mention.resp`・`steps/NN-final-messages.resp`。テストは `mise exec -- cargo test -p pelway-http --locked --offline --test channels` と `mise exec -- cargo test -p pelway-contract --locked --offline --test reply_guard_pipeline`（遮断と設定の経路は verify-run では駆動しない）。
+`verify-run --feature decision` の起動の合図（一覧と `after_seq=0` で seed を確かめる）、段 2（投稿）、段 3（同じ `client_msg_id` の再送が同じ `message_id`）、段 5（`after_seq` で読み戻し、依頼が 1 件だけ）、段 9（決定後に `after_seq=0` で取り直す）。応答は `steps/NN-seed-channels.resp`・`steps/NN-seed-messages.resp`・`steps/NN-mention.resp`・`steps/NN-mention-resend.resp`・`steps/NN-messages-after-mention.resp`・`steps/NN-final-messages.resp`。テストは `mise exec -- cargo test -p pelway-http --locked --offline --test channels` と `mise exec -- cargo test -p pelway-contract --locked --offline --test reply_guard_pipeline`（遮断の経路は verify-run では駆動しない）。
 
 ## Gotchas
 
@@ -24,4 +24,4 @@
 - 同じ `client_msg_id`・同じ内容の再送は同じメッセージを返し、記録は増えない。冪等のキーは workspace × 投稿者 × `client_msg_id` で、内容の比較にはチャンネル・`member_kind`・`purpose_id`・本文・`thread_root` が入る。どれかが違う再送は 409 で記録しない。API では `client_msg_id` は必須で、無い投稿は 400 で保存されない（store の API では無しも許すが、その経路は HTTP に出ていない）。run ごとに `cm-verify-<run_id>` を使う。
 - 証拠の `.req`・`.resp` では `body` を `<redacted len=N>` に伏せている。本文には demo-check の canary を埋めてあり、証拠に出たら run が FAIL になる。
 - 保存はメモリだけ。プロセスを止めると投稿は消える（後片付けで消すべき一時状態はこれだけ）。
-- reply-guard の設定・通知・監査もメモリだけ。止めた発言の本文は既定の通知レコードか差し替えた通知先に残り、監査には理由コードと本文の鍵付き hash だけが残る。
+- reply-guard の通知・監査もメモリだけ。止めた発言の本文は既定の通知レコードか差し替えた通知先に残り、監査には理由コードと本文の鍵付き hash だけが残る。

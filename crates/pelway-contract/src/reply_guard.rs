@@ -387,16 +387,19 @@ fn execution_script_at(body: &str) -> Option<usize> {
 
 /// 行の中で実行スクリプトと判定できる最初の curl / wget の位置。
 fn script_command_at(line: &str) -> Option<usize> {
-    ["curl", "wget"].iter().find_map(|word| {
-        command_word_at(line, word).and_then(|(at, args)| {
-            (args.contains("http://")
-                || args.contains("https://")
-                || args.contains("--data")
-                || args.contains("--header")
-                || has_short_script_flag_with_destination(args))
-            .then_some(at)
+    ["curl", "wget"]
+        .iter()
+        .filter_map(|word| {
+            command_word_at(line, word).and_then(|(at, args)| {
+                (args.contains("http://")
+                    || args.contains("https://")
+                    || args.contains("--data")
+                    || args.contains("--header")
+                    || has_short_script_flag_with_destination(args))
+                .then_some(at)
+            })
         })
-    })
+        .min()
 }
 
 /// URL の scheme を書かない宛先らしい語（`internal-api/v1`、`example.com`、
@@ -927,6 +930,11 @@ curl -H 'X-API-Key: synthetic' internal-api/v1";
         let reason = block_reason(body, &strict());
         assert_eq!(reason.pattern, ReplyGuardPattern::ExecutionScript);
         assert_eq!(reason.match_at, body.find("curl").unwrap());
+
+        let body = "wget -q http://127.0.0.1:8080/pkg.tar; curl -s http://127.0.0.1:8080/v1/jobs";
+        let reason = block_reason(body, &strict());
+        assert_eq!(reason.pattern, ReplyGuardPattern::ExecutionScript);
+        assert_eq!(reason.match_at, body.find("wget").unwrap());
     }
 
     #[test]

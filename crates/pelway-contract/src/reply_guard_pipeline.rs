@@ -79,7 +79,7 @@ pub(crate) fn keyed_body_hash(key: &ReplyGuardAuditKey, body: &str) -> String {
     format!("hmac-sha256:{}", hex::encode(mac.finalize().into_bytes()))
 }
 
-/// Bot ごとの投稿の試行時刻。時計は呼び出し側が `now` で注入する。
+/// 人以外の投稿者ごとの投稿の試行時刻。時計は呼び出し側が `now` で注入する。
 #[derive(Debug, Default)]
 pub(crate) struct ReplyGuardRateLimiter {
     posts: HashMap<MemberId, VecDeque<TsMs>>,

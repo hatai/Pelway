@@ -359,7 +359,7 @@ pub enum HttpError {
     OriginNotAllowed,
     /// Host がループバックの許可リストに無い（DNS rebinding の遮断）。
     HostNotAllowed,
-    /// reply-guard が Bot の発言を止めた。`message` は固定の汎用文だけ。
+    /// reply-guard が人以外の発言を止めた。`message` は固定の汎用文だけ。
     ReplyGuardBlocked {
         /// AI へ返す固定の汎用文（理由・パターン・一致位置・本文は入れない）。
         message: &'static str,

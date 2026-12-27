@@ -574,9 +574,9 @@ pub enum StoreError {
     /// チャンネルと発言の保存先で確定できなかった（メモリにも反映していない）。
     #[error("chat persistence is unavailable")]
     Unavailable,
-    /// reply-guard が Bot の発言を止めた。理由・パターン・本文をこの値に入れない
+    /// reply-guard が人以外の発言を止めた。理由・パターン・本文をこの値に入れない
     /// （AI へ返すのは固定の汎用文だけ）。
-    #[error("bot reply was blocked by reply guard")]
+    #[error("reply was blocked by reply guard")]
     ReplyGuardBlocked,
 }
 
