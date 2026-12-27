@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# scripts/deny-warn-extract.sh のテスト。cargo-deny 0.20.2 の実際の出力
+# scripts/deny-warn-extract.ts のテスト。cargo-deny 0.20.2 の実際の出力
 # （`cargo deny --config deny-warn.toml check advisories`）を写した固定サンプルを
 # 与えて、unmaintained / unsound の警告行と advisory の ID（RUSTSEC-…）が正しく
 # 取り出せることを確かめる（ID が空になることが無いことの保証）。
@@ -7,14 +7,14 @@
 # 依存ツリー）。cargo-deny の出力形式が変わったら（版更新後など）採取し直す。
 set -uo pipefail
 
-SCRIPT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/deny-warn-extract.sh"
+SCRIPT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/deny-warn-extract.ts"
 failures=()
 
 # run_case <name> <expected-exit> <sample-file>
 run_case() {
   local name="$1" want_rc="$2" sample="$3"
   local out rc
-  out="$(bash "$SCRIPT" <"$sample" 2>/dev/null)"
+  out="$(bun "$SCRIPT" <"$sample" 2>/dev/null)"
   rc=$?
   if [[ "$rc" != "$want_rc" ]]; then
     failures+=("$name: exit $rc, want $want_rc")

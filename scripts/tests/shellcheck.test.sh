@@ -72,7 +72,7 @@ if [[ "$got_count" != "$want_count" ]]; then
   failures+=("mise run shellcheck reported '${got_count:-<none>}' files checked, want ${want_count}")
 fi
 
-# 7. 小さな写しで確かめる（mise タスクの本体 scripts/shellcheck.sh を写しのルートに当てる。
+# 7. 小さな写しで確かめる（mise タスクの本体 scripts/shellcheck.ts を写しのルートに当てる。
 #    リポジトリのファイルは変えない。全ファイルの検査は 5 で済んでいるため、写すのは本体と
 #    demo-check だけにし、束が複数できる数の問題の無いスクリプトを足す）:
 #    - info 級（SC2016）だけのスクリプトは、demo-check の外なら通り、
@@ -81,42 +81,42 @@ fi
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 mkdir "$tmp/scripts"
-cp -a scripts/shellcheck.sh scripts/demo-check "$tmp/scripts/"
+cp -a scripts/shellcheck.ts scripts/lib scripts/demo-check "$tmp/scripts/"
 for i in {01..12}; do printf '#!/usr/bin/env bash\necho ok\n' > "$tmp/scripts/clean-$i.sh"; done
-sc() { mise exec -- bash "$tmp/scripts/shellcheck.sh" "$tmp" 2>&1; }
-if [[ ! -f "$tmp/scripts/shellcheck.sh" ]]; then
-  failures+=("scripts/shellcheck.sh is missing")
+sc() { mise exec -- bun "$tmp/scripts/shellcheck.ts" "$tmp" 2>&1; }
+if [[ ! -f "$tmp/scripts/shellcheck.ts" ]]; then
+  failures+=("scripts/shellcheck.ts is missing")
 else
   info_fixture="$(printf '#!/usr/bin/env bash\necho %s\n' "'\$HOME'")"
   printf '%s\n' "$info_fixture" > "$tmp/scripts/info-only.sh"
   if ! out="$(sc)"; then
-    failures+=("shellcheck.sh failed on an info-level-only script outside demo-check (want pass): $(head -n3 <<<"$out")")
+    failures+=("shellcheck.ts failed on an info-level-only script outside demo-check (want pass): $(head -n3 <<<"$out")")
   fi
   printf '%s\n' "$info_fixture" > "$tmp/scripts/demo-check/info-only.sh"
   if out="$(sc)"; then
-    failures+=("shellcheck.sh passed an info-level finding in scripts/demo-check/info-only.sh (want non-zero at default severity)")
+    failures+=("shellcheck.ts passed an info-level finding in scripts/demo-check/info-only.sh (want non-zero at default severity)")
   elif ! grep -q 'SC2016' <<<"$out"; then
-    failures+=("shellcheck.sh failed on demo-check/info-only.sh without reporting SC2016: $(head -n3 <<<"$out")")
+    failures+=("shellcheck.ts failed on demo-check/info-only.sh without reporting SC2016: $(head -n3 <<<"$out")")
   fi
   rm "$tmp/scripts/demo-check/info-only.sh"
   # source 先（a-lib.sh）と使う側（z-user.sh）は並びの両端にあり、別の束に入る
   printf '#!/usr/bin/env bash\nlib_value=1\nexport lib_value\n' > "$tmp/scripts/a-lib.sh"
   printf '#!/usr/bin/env bash\n# shellcheck source=scripts/a-lib.sh\n. scripts/a-lib.sh\necho "$lib_value"\n' > "$tmp/scripts/z-user.sh"
   if ! out="$(sc)"; then
-    failures+=("shellcheck.sh failed on a source across batches (want pass): $(head -n3 <<<"$out")")
+    failures+=("shellcheck.ts failed on a source across batches (want pass): $(head -n3 <<<"$out")")
   fi
   mkdir -p "$tmp/scripts/sub"
   printf '#!/bin/sh\ncd /nonexistent\n' > "$tmp/scripts/sub/warn.sh"
   if out="$(sc)"; then
-    failures+=("shellcheck.sh passed with a warning-level finding in scripts/sub/warn.sh (want non-zero)")
+    failures+=("shellcheck.ts passed with a warning-level finding in scripts/sub/warn.sh (want non-zero)")
   elif ! grep -q 'sub/warn.sh' <<<"$out" || ! grep -q 'SC2164' <<<"$out"; then
-    failures+=("shellcheck.sh failed without reporting SC2164 in scripts/sub/warn.sh: $(head -n3 <<<"$out")")
+    failures+=("shellcheck.ts failed without reporting SC2164 in scripts/sub/warn.sh: $(head -n3 <<<"$out")")
   fi
   mv "$tmp/scripts/sub/warn.sh" "$tmp/scripts/a-warn.sh"
   if out="$(sc)"; then
-    failures+=("shellcheck.sh passed with a warning-level finding in the first batch (want non-zero)")
+    failures+=("shellcheck.ts passed with a warning-level finding in the first batch (want non-zero)")
   elif ! grep -q 'a-warn.sh' <<<"$out"; then
-    failures+=("shellcheck.sh failed without reporting scripts/a-warn.sh: $(head -n3 <<<"$out")")
+    failures+=("shellcheck.ts failed without reporting scripts/a-warn.sh: $(head -n3 <<<"$out")")
   fi
 fi
 

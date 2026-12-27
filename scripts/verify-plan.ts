@@ -31,9 +31,9 @@ const EXACT_FLAGS: Record<string, BoolKey[]> = {
   "deny.toml": ["deny_check"], "deny-warn.toml": ["deny_check"], "GLOSSARY.md": ["client_verify"],
 };
 const SCRIPT_EXACT_FLAGS: Record<string, BoolKey[]> = {
-  "scripts/script-test.sh": ["script_tests_all"], "scripts/actions-lock-check.sh": ["actions_lock_check"], "scripts/deny-warn-extract.sh": ["deny_check"],
+  "scripts/script-test.sh": ["script_tests_all"], "scripts/actions-lock-check.ts": ["actions_lock_check"], "scripts/deny-warn-extract.ts": ["deny_check"],
   "scripts/crate-deps-check.ts": ["ael_check"], "scripts/ael-check.ts": ["ael_check"],
-  "scripts/pitchfork-check.ts": ["pitchfork_check"], "scripts/deny-check.sh": ["deny_check"], "scripts/toolchain-check.sh": ["toolchain_check"],
+  "scripts/pitchfork-check.ts": ["pitchfork_check"], "scripts/deny-check.ts": ["deny_check"], "scripts/toolchain-check.ts": ["toolchain_check"], "scripts/lib/tool-cmd.ts": ["deny_check", "toolchain_check", "actions_lock_check", "shellcheck"],
 };
 const KNOWN_ROOT_FILES = new Set([
   "AGENTS.md", "CLAUDE.md", "README.md", "agent-team.toml", "agent-team.local.toml.example", "renovate.json", "t3.json",
