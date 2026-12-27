@@ -3,7 +3,7 @@
 // --no-online で upstream への問い合わせをせず、--no-ignores で inline ignore を効かなくする。
 // --config-file で repository・利用者の lint 設定を読ませず、--strict-exit で警告も失敗にする。
 // 実行はカレントディレクトリの git プロジェクトが対象。bash を介さず Bun から起動する。
-import { toolCmd } from "./lib/tool-cmd";
+import { exitStatus, toolCmd } from "./lib/tool-cmd";
 
 // 設定を読ませない空のファイル。Windows には /dev/null が無いので NUL を使う。
 const nullConfig = process.platform === "win32" ? "NUL" : "/dev/null";
@@ -22,4 +22,4 @@ const r = Bun.spawnSync(
   ),
   { stdout: "inherit", stderr: "inherit" },
 );
-process.exit(r.exitCode);
+process.exit(exitStatus(r.exitCode));

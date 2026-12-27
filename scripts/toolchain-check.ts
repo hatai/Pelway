@@ -2,18 +2,19 @@
 // Windows の実行ファイルには .exe が付くので、ホストの target triple から拡張子を決める。
 import { existsSync } from "node:fs";
 import { join } from "node:path";
+import { exitStatus } from "./lib/tool-cmd";
 
 const run = (cmd: string[]): string => {
   const r = Bun.spawnSync(cmd, { stdout: "pipe", stderr: "inherit" });
   if (r.exitCode !== 0) {
     console.error(`${cmd.join(" ")} が失敗（exit ${r.exitCode}）`);
-    process.exit(r.exitCode);
+    process.exit(exitStatus(r.exitCode));
   }
   return new TextDecoder().decode(r.stdout);
 };
 const show = (cmd: string[]) => {
   const r = Bun.spawnSync(cmd, { stdout: "inherit", stderr: "inherit" });
-  if (r.exitCode !== 0) process.exit(r.exitCode);
+  if (r.exitCode !== 0) process.exit(exitStatus(r.exitCode));
 };
 
 show(["rustc", "--version"]);

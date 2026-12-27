@@ -1,11 +1,11 @@
 // mise run deny-check の本体（cargo-deny）。bash を介さず Bun から起動する（Windows の bash は WSL に解決されるため）。
 // 設定は deny.toml と deny-warn.toml。例外の足し方は docs/dev-environment.md の「cargo-deny」節。
-import { toolCmd } from "./lib/tool-cmd";
+import { exitStatus, toolCmd } from "./lib/tool-cmd";
 import { extractWarnings } from "./deny-warn-extract";
 
 // 第1段（ゲート）: vulnerability・yanked・ライセンス・bans（wildcards）・sources は失敗。
 const gate = Bun.spawnSync(toolCmd("cargo", "deny", "check"), { stdout: "inherit", stderr: "inherit" });
-if (gate.exitCode !== 0) process.exit(gate.exitCode);
+if (gate.exitCode !== 0) process.exit(exitStatus(gate.exitCode));
 
 // 第2段（警告の表示）: unmaintained / unsound。deny.toml では none（ゲートを失敗させない）なので、
 // deny-warn.toml で all として検出だけ行い、結果を警告として表示して終了コード 0 で終える

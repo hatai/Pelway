@@ -6,11 +6,13 @@
 
 const args = ["check", "--strict", ...(process.env.PELWAY_AEL_SPEC_APPROVED ? ["--allow-spec-edit"] : [])];
 const env = { ...process.env, AEL_NO_DAEMON: "1" };
+import { exitStatus } from "./lib/tool-cmd";
+
 const cmd = Bun.which("ael") ? ["ael", ...args] : ["mise", "exec", "--", "ael", ...args];
 
 try {
   const proc = Bun.spawn(cmd, { env, stdio: ["inherit", "inherit", "inherit"] });
-  process.exit(await proc.exited);
+  process.exit(exitStatus(await proc.exited));
 } catch (err) {
   console.error(`ael を起動できない（${cmd.join(" ")}）: ${err}`);
   console.error("確かめ方: mise where github:0xff-ai/ael で導入先を見る（mise install で入らないときは mise.lock の windows-x64 を確認）");
