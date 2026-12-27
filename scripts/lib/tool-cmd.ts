@@ -14,3 +14,7 @@ export const toolCmd = (name: string, ...args: string[]): string[] => {
   }
   return [name, ...args];
 };
+
+// 子プロセスの終了コードを、そのまま process.exit に渡すための変換。シグナルで終わった子は
+// 終了コードが null になり、process.exit(null) は 0（成功）になってしまう。null は失敗（1）に寄せる。
+export const exitStatus = (code: number | null | undefined): number => code ?? 1;
