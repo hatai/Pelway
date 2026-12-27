@@ -187,6 +187,8 @@ pub enum Route {
     Channel,
     /// メッセージの投稿・取得（#327。channel 経路）。
     Messages,
+    /// 添付のダウンロード（#460。channel 経路）。
+    Attachment,
     /// reply-guard のチャンネル設定（#453。channel 経路）。
     ReplyGuardSettings,
     /// サーバーの状態（#790）。
@@ -295,6 +297,8 @@ pub enum Code {
     ReplyGuardBlocked,
     /// 安全モードで動いているため断った（#790。503）。
     SafeMode,
+    /// 添付 (#460): 同時に扱える数を超えた（503）。
+    Busy,
     /// 応答は拒否だが対応する結果コードが不明（通常は出ない）。
     Unknown,
 }
@@ -455,6 +459,11 @@ pub enum Event {
         channel: Pseudonym,
         author: Pseudonym,
         member_kind: ActorKind,
+    },
+    /// 添付をダウンロードした（#460。添付の ID・名前・大きさは出さない）。
+    AttachmentRead {
+        channel: Pseudonym,
+        actor: Pseudonym,
     },
     /// メッセージ一覧を読み取った（#327。件数も項目も出さない）。
     MessagesListed {
