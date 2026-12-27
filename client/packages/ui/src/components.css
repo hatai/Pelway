@@ -9,6 +9,8 @@
   .pw-list-option,
   .pw-dialog,
   .pw-timeline,
+  .pw-rail,
+  .pw-info,
   .pw-approval-title,
   .pw-handover-title
 ):focus-visible {
@@ -231,19 +233,142 @@
   gap: var(--pw-space-8);
 }
 
-.pw-channel {
+.pw-app {
   box-sizing: border-box;
   block-size: 100dvh;
-  display: grid;
-  grid-template-columns: var(--pw-size-rail) minmax(0, 1fr);
-  gap: var(--pw-space-gutter);
+  display: flex;
+  flex-direction: column;
+  gap: var(--pw-space-8);
   padding: var(--pw-space-gutter);
 }
 
-.pw-rail {
+.pw-topbar {
+  display: flex;
+  align-items: center;
+  gap: var(--pw-space-8);
+  min-block-size: var(--pw-size-h-btn);
+}
+
+.pw-topbar-mark {
+  flex: 1;
+}
+
+.pw-columns {
+  flex: 1;
+  min-block-size: 0;
+  display: flex;
+  gap: var(--pw-space-gutter);
+  position: relative;
+}
+
+.pw-center {
+  flex: 1;
+  min-inline-size: 0;
+  display: flex;
+}
+
+:is(.pw-rail, .pw-info) {
+  box-sizing: border-box;
+  flex: none;
   display: grid;
   align-content: start;
   gap: var(--pw-space-8);
+  overflow-y: auto;
+}
+
+/* 端の項目のフォーカスの枠が、列の端で切れないようにする。 */
+.pw-rail {
+  inline-size: var(--pw-size-sidebar);
+  padding: var(--pw-space-4);
+}
+
+.pw-info {
+  inline-size: var(--pw-size-info-panel);
+  gap: var(--pw-space-stack);
+  border-radius: var(--pw-radius-tile);
+  padding: var(--pw-space-tile-pad-y) var(--pw-space-tile-pad-x);
+  color: var(--pw-ink);
+  background: var(--pw-tile);
+}
+
+/* 幅の区切りはトークンの breakpoint と同じ値。メディアクエリは CSS 変数を読めないので、styles.test.ts で合わせる。 */
+@media (width >= 1200px) {
+  .pw-toggle-rail {
+    display: none;
+  }
+}
+
+@media (width >= 1440px) {
+  .pw-toggle-info {
+    display: none;
+  }
+}
+
+@media (width < 1200px) {
+  .pw-rail {
+    position: absolute;
+    inset-block-start: 0;
+    inset-inline-start: 0;
+    max-block-size: 100%;
+    z-index: var(--pw-layer-overlay-panel);
+    border: var(--pw-border-overlay);
+    border-radius: var(--pw-radius-tile);
+    background: var(--pw-tile);
+    box-shadow: var(--pw-shadow-overlay);
+  }
+
+  .pw-rail[data-open="false"] {
+    display: none;
+  }
+}
+
+@media (width < 1440px) {
+  .pw-info {
+    position: absolute;
+    inset-block-start: 0;
+    inset-inline-end: 0;
+    max-block-size: 100%;
+    z-index: var(--pw-layer-overlay-panel);
+    border: var(--pw-border-overlay);
+    box-shadow: var(--pw-shadow-overlay);
+  }
+
+  .pw-info[data-open="false"] {
+    display: none;
+  }
+}
+
+.pw-info-group {
+  display: grid;
+  gap: var(--pw-space-8);
+}
+
+.pw-info-label {
+  margin: 0;
+  color: var(--pw-sub);
+  font: var(--pw-type-section);
+  letter-spacing: var(--pw-type-section-letter-spacing);
+}
+
+.pw-members {
+  display: grid;
+  gap: var(--pw-space-8);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.pw-member {
+  display: flex;
+  align-items: center;
+  gap: var(--pw-space-8);
+}
+
+.pw-member-name {
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+  font: var(--pw-type-body);
+  letter-spacing: var(--pw-type-body-letter-spacing);
 }
 
 :is(.pw-rail-label, .pw-mentions-label) {
@@ -253,15 +378,11 @@
   letter-spacing: var(--pw-type-caption-letter-spacing);
 }
 
-/* 窓が低いと左の列ごとページが動くので、上に留めて流さない。 */
-.pw-demo-banner {
-  position: sticky;
-  inset-block-start: var(--pw-space-gutter);
-}
-
 .pw-conversation {
+  flex: 1;
   display: flex;
   flex-direction: column;
+  min-inline-size: 0;
   min-block-size: 0;
   gap: var(--pw-space-12);
   border-radius: var(--pw-radius-tile);

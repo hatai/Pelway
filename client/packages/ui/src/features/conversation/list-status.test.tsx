@@ -28,6 +28,7 @@ function open(props: Partial<ChannelViewProps>, locale: Locale = "ja") {
     view: "channel",
     onSelectView: () => {},
     today: { status: "ready", decisions: [], mails: [], requests: [] },
+    aiWaiting: 0,
     onApprove: () => {},
     onRevise: async () => true,
     onShowLatest: () => {},
