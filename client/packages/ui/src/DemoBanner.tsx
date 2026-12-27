@@ -7,7 +7,7 @@ import { message, type Locale } from "@pelway/i18n";
  */
 export function DemoBanner({ locale }: { locale: Locale }) {
   return (
-    <div class="pw-badge pw-tone-warning" role="note">
+    <div class="pw-badge pw-tone-warning pw-demo-banner" role="note">
       {message(locale, "banner-demo-mock")}
     </div>
   );

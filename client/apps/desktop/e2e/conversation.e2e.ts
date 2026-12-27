@@ -248,13 +248,16 @@ test("画面に収まらない長いメールの担当を変えても、会話�
   await expect(screen.getByText("引き継ぎを確かめました。")).toBeInViewport();
 });
 
-for (const width of [1280, 560]) {
-  test(`キーボードだけで「今日」とチャンネルを行き来でき、デモの印はずっと全文が見える: 幅 ${width}`, async ({
+for (const [width, height] of [
+  [1280, 800],
+  [560, 380],
+] as const) {
+  test(`キーボードだけで「今日」とチャンネルを行き来でき、どこを選んでもデモの印が見えている: ${width}×${height}`, async ({
     keyboard,
     resize,
     screen,
   }) => {
-    await resize(width, 800);
+    await resize(width, height);
     const expectDemo = () => expect(screen.getByText("デモ・模擬応答")).toBeInViewport({ ratio: 1 });
     const channel = screen.getByRole("option", "案件B");
     await expect(channel).toBeVisible();
@@ -267,6 +270,11 @@ for (const width of [1280, 560]) {
     await keyboard.press("ArrowDown");
     await keyboard.press("Enter");
     await expect(screen.getByRole("heading", "案件B")).toBeVisible();
+    await expectDemo();
+    // 窓が低いと、左の列の一番下を選んだときに、ページが下へ動く。
+    const last = screen.getByRole("option", "佐藤");
+    await last.tap();
+    await expect(last).toBeInViewport({ ratio: 1 });
     await expectDemo();
   });
 }
