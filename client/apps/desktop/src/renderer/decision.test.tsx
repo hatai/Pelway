@@ -74,6 +74,26 @@ test("「自分の判断待ち」と「自分の依頼」に、表示ユーザ�
   expect(screen.queryByRole("region", { name: QUESTION })).toBeNull();
 });
 
+test.each([
+  { kind: "simulated" as const, isSimulated: true },
+  { kind: "live" as const, isSimulated: false },
+])(
+  "承認したメールは、依頼した人の一覧で送信済みになり、疑似送信ならそう断る（$kind）",
+  async ({ kind, isSimulated }) => {
+    if (kind === "live") server.sendRoute = { kind, from: "hal@example.com" };
+    server.addCard("card-1", "本文");
+    await open();
+    fireEvent.click(await screen.findByRole("button", { name: ja("ext-send") }));
+    await screen.findByRole("region", { name: ja("approval-sent") });
+    viewAs("田中");
+    await poll();
+    goToday();
+    const requests = section("today-section-requests");
+    expect(requests.getByText(ja("approval-sent"))).toBeTruthy();
+    expect(requests.queryByText(ja("approval-simulated")) !== null).toBe(isSimulated);
+  },
+);
+
 test("会話の中のカードで B 案に決めると、連打しても 1 回だけ送り、カードと一覧に決定者と時刻が出る", async () => {
   server.addDecision(QUESTION, "延ばす", "分けて納品する");
   await open();

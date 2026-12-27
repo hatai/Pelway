@@ -11,6 +11,8 @@ export interface TodayMail {
   /** 承認者の表示名。 */
   decider: string;
   status: "awaiting" | "sending" | "sent" | "unknown" | "other";
+  /** 疑似送信で送信済みになった。 */
+  simulated: boolean;
 }
 
 export interface TodayViewProps {
@@ -101,7 +103,7 @@ function Section({ locale, heading, count, rows }: SectionProps) {
 }
 
 function MailRow({ locale, mail }: { locale: Locale; mail: TodayMail }) {
-  const { recipient, decider, status } = mail;
+  const { recipient, decider, status, simulated } = mail;
   return (
     <li class="pw-today-mail">
       <div class="pw-today-mail-title">{message(locale, "today-mail", { address: recipient })}</div>
@@ -110,6 +112,7 @@ function MailRow({ locale, mail }: { locale: Locale; mail: TodayMail }) {
           ? message(locale, "today-mail-awaiting", { name: decider })
           : message(locale, STATUS_KEYS[status])}
       </div>
+      {simulated ? <div class="pw-decision-meta">{message(locale, "approval-simulated")}</div> : null}
     </li>
   );
 }

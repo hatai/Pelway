@@ -13,6 +13,7 @@ export default {
     requests: [
       { ...MAIL, id: "approval-2", decider: "佐藤" },
       { ...MAIL, id: "approval-3", status: "sent" },
+      { ...MAIL, id: "approval-4", status: "sent", simulated: true },
     ],
     onDecide: fn(),
   },

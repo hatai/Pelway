@@ -80,8 +80,8 @@ export function App({ locale = initialLocale(navigator.language), fetch = browse
         today={{
           status: inbox !== null ? "ready" : live.connection === "offline" ? "failed" : "loading",
           decisions: inbox === null ? [] : mine.map((view) => decisionItem(view, nameOf)),
-          mails: (inbox?.needs_my_decision ?? []).map((item) => todayMail(item, nameOf)),
-          requests: (inbox?.my_requests ?? []).map((item) => todayMail(item, nameOf)),
+          mails: (inbox?.needs_my_decision ?? []).map((item) => todayMail(item, live.approvals, nameOf)),
+          requests: (inbox?.my_requests ?? []).map((item) => todayMail(item, live.approvals, nameOf)),
         }}
         onConfirmOutcome={live.confirmOutcome}
         decideKey={decideComposerKey}

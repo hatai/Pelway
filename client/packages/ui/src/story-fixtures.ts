@@ -50,6 +50,7 @@ export const MAIL: TodayMail = {
   recipient: "suzuki@example.com",
   decider: "田中",
   status: "awaiting",
+  simulated: false,
 };
 
 export const MEMBERS: readonly MentionMember[] = [
