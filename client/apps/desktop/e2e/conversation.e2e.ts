@@ -110,6 +110,83 @@ test("直した本文を保存するボタンをダブルクリックしても�
   expect(server.sends).toEqual([]);
 });
 
+for (const layout of ["カードが会話の最後にある", "カードの下に発言が続く"]) {
+  test(`「送る」は、入れ替わりに消えるどのボタンとも左右の範囲が重ならない: ${layout}`, async ({ screen, server }) => {
+    server.sendRoute = { kind: "live", from: "sender@example.invalid" };
+    server.mailResult = { kind: "unknown", reason: "no_response" };
+    server.addCard("card-e2e", "納期を2週間延ばしたいです。");
+    await screen.getByRole("option", "山本").tap();
+    const send = screen.getByRole("button", "送る");
+    await expect(send).toBeVisible();
+    if (layout === "カードの下に発言が続く") {
+      server.addMessage("m-tanaka", "human", "続きの発言");
+      await expect(screen.getByText("続きの発言")).toBeVisible();
+    }
+    const range = async (target: typeof send) => {
+      const box = await target.boundingBox();
+      if (box === null) throw new Error("ボタンが見えない");
+      return { left: box.x, right: box.x + box.width };
+    };
+    /** 消えるボタンの右端が、入れ替わりに出た「送る」の左端より左にある。 */
+    const expectApart = async (gone: { right: number }) => {
+      await expect(send).toBeEnabled();
+      expect(gone.right).toBeLessThan((await range(send)).left);
+    };
+
+    await screen.getByRole("button", "直す").tap();
+    await screen.getByRole("textbox", "本文を直す").fill("納期を1週間延ばしたいです。");
+    const save = screen.getByRole("button", "直した本文を保存");
+    const [saved, cancelled] = [await range(save), await range(screen.getByRole("button", "やめる"))];
+    await save.tap();
+    await expectApart(saved);
+    await expectApart(cancelled);
+
+    server.addCard("card-e2e", "別の画面で直した本文").card_version = 3;
+    const latest = screen.getByRole("button", "最新の版を見る");
+    const shown = await range(latest);
+    await latest.tap();
+    await expectApart(shown);
+
+    await send.tap();
+    await screen.getByRole("textbox", "確かめた根拠").fill("受信者に確認");
+    const notSent = screen.getByRole("button", "「未送信」に確定");
+    const confirmed = await range(notSent);
+    await notSent.tap();
+    await expectApart(confirmed);
+  });
+}
+
+test("保存中にカードの中をクリックするか、ボタンをもう一度押しても、フォーカスがカードの中に残る", async ({
+  screen,
+  server,
+}) => {
+  server.addCard("card-e2e", "元の本文");
+  await screen.getByRole("option", "山本").tap();
+  const fix = screen.getByRole("button", "直す");
+  const save = screen.getByRole("button", "直した本文を保存");
+  for (const [body, again] of [
+    ["2 回押した本文", save],
+    ["本文を押した本文", screen.getByText("2 回押した本文")],
+  ] as const) {
+    let release = () => {};
+    const held = new Promise<void>((resolve) => (release = resolve));
+    server.responder = async (request, serve) => {
+      if (request.path.endsWith("/revise")) await held;
+      return serve(request);
+    };
+    await fix.tap();
+    await screen.getByRole("textbox", "本文を直す").fill(body);
+    await save.tap();
+    await expect(save).toBeDisabled();
+    await again.tap({ position: { x: 5, y: 5 } });
+    release();
+    await expect(fix).toBeFocused();
+  }
+  const send = screen.getByRole("button", "送る");
+  await send.doubleTap();
+  await expect(screen.getByRole("region", "✓ 送信済み・顧客回答待ち")).toBeFocused();
+});
+
 test("画面に収まらない長いカードを送っても、会話は下端のままで、新しい発言を追う", async ({ screen, server }) => {
   server.addCard("card-e2e", Array.from({ length: 45 }, (_, i) => `${i + 1} 行目`).join("\n"));
   await screen.getByRole("option", "山本").tap();

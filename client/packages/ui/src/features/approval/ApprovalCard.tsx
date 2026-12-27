@@ -142,7 +142,8 @@ export function ApprovalCard(props: ApprovalCardProps) {
   };
 
   return (
-    <section ref={cardRef} class="pw-approval" aria-labelledby={headingId} onKeyDown={stopHeldEnter}>
+    // 無効になったボタンや本文をクリックしても、フォーカスをカードの外の一覧へ移さないように、カードが受ける。
+    <section ref={cardRef} class="pw-approval" aria-labelledby={headingId} tabIndex={-1} onKeyDown={stopHeldEnter}>
       <div class="pw-approval-label">
         {isAwaiting ? message(locale, "ext-card-label", { name: decider }) : message(locale, "approval-label")}
       </div>
@@ -205,15 +206,6 @@ export function ApprovalCard(props: ApprovalCardProps) {
       {isAwaiting && isDecider && !isEditing ? (
         <div class="pw-approval-actions">
           <Button
-            disabled={!canAct}
-            onClick={(event) => {
-              // 保存などのボタンをダブルクリックすると、2 打目が、入れ替わって出たこのボタンに当たることがある。
-              if (event.detail <= 1) onApprove(id);
-            }}
-          >
-            {message(locale, "ext-send")}
-          </Button>
-          <Button
             ref={fixRef}
             variant="secondary"
             disabled={!canAct}
@@ -221,6 +213,18 @@ export function ApprovalCard(props: ApprovalCardProps) {
           >
             {message(locale, "ext-fix")}
           </Button>
+          {/* ほかのボタンは左に寄せる。入れ替わりに出た「送る」を、続けて押したつもりのクリックで押させないため。 */}
+          <div class="pw-approval-send">
+            <Button
+              disabled={!canAct}
+              onClick={(event) => {
+                // 幅が狭くて位置を分けきれないときも、ダブルクリックの 2 打目では承認しない。
+                if (event.detail <= 1) onApprove(id);
+              }}
+            >
+              {message(locale, "ext-send")}
+            </Button>
+          </div>
           <span class="pw-approval-label">{message(locale, "ext-lock-note", { name: decider })}</span>
         </div>
       ) : null}

@@ -432,6 +432,10 @@
   padding-block-start: var(--pw-space-12);
 }
 
+.pw-approval-send {
+  margin-inline-start: auto;
+}
+
 .pw-approval-actions .pw-button-primary {
   border-color: var(--pw-ext-go-bg);
   color: var(--pw-ext-go-fg);
