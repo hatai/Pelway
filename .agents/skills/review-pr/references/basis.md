@@ -24,6 +24,16 @@ gh api --paginate "repos/hatai/Pelway/issues/<Issue 番号>/comments?per_page=10
 
 ブランチが `agent/investigate-` で始まる PR には、基準になる Issue が無い。`docs/worklogs/bugs/<slug>/report.md` が skill `investigate-bug` の手順 5 の形で書かれているかと、直す前に公開すると危ない弱点の詳細が混ざっていないかを基準にする。
 
+## PR のコメントの決定
+
+PR のコメントにある決定は、`[external_participants]` と `[decision_makers]` を変える PR でだけ基準にする。作成者と未編集は、Issue と同じ形のコマンドで確かめる。hatai のコメントだけを選び、日常の判断者の一覧は使わない。
+
+```bash
+gh api --paginate "repos/hatai/Pelway/issues/<PR 番号>/comments?per_page=100" | jq -c '.[] | select(.user.login == "hatai" and .created_at == .updated_at) | {user: .user.login, html_url, body}'
+```
+
+エージェントも `hatai` の名義で投稿することがある。着手や完了の記録のように、エージェントが書いたと分かるコメントは決定として扱わない。コマンドで確かめられるのは作成者と未編集だけである。marker の形、login ごとの件数、取り消し時点、一覧との一致は、次の 2 つの節の条件で `gh` を使う側が確かめ、URL と本文をレビュー担当に渡す（skill `implement-issue` の `references/review.md`「頼み方」）。`gh` を使えないレビュー担当は、渡された本文を基準にする。
+
 ## `[external_participants]` を変える PR
 
 `agent-team.policy.toml` の `[external_participants]` に login を足す、または置き換える PR では、同じ節のコメントが定める hatai の決定コメント（`<!-- external-participants-add login=<login> list=<collaborators|platform_identities> -->`）が PR にあり、追加する login と一覧に一致するかを確かめる。確かめられなければ、権限を根拠なく広げる欠陥として (c) にする。login を削るだけの変更には要らない。
