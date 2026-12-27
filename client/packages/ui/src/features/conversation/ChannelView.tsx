@@ -21,7 +21,7 @@ export interface ChannelViewProps
 /** 左に表示ユーザーの切り替え、右にチャンネルの会話と入力欄を置く。 */
 export function ChannelView(props: ChannelViewProps) {
   const { locale, connection, offlineReason = null, channelName, viewers, viewerId, onSelectViewer } = props;
-  const { messages, approvals, onApprove, onRevise, onShowLatest } = props;
+  const { messages, approvals, onApprove, onRevise, onShowLatest, onConfirmOutcome } = props;
   const { members, decideKey, onPost, canPost } = props;
   const viewerName = viewers.find((viewer) => viewer.id === viewerId)?.name;
   const viewingAs = viewerName === undefined ? null : message(locale, "rail-viewing-as", { name: viewerName });
@@ -65,6 +65,7 @@ export function ChannelView(props: ChannelViewProps) {
               onApprove={onApprove}
               onRevise={onRevise}
               onShowLatest={onShowLatest}
+              onConfirmOutcome={onConfirmOutcome}
             />
             {canPost ? (
               <Composer

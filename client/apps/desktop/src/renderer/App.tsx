@@ -64,6 +64,7 @@ export function App({ locale = initialLocale(navigator.language), fetch = browse
         onApprove={live.approve}
         onRevise={live.revise}
         onShowLatest={live.showLatest}
+        onConfirmOutcome={live.confirmOutcome}
         decideKey={decideComposerKey}
         onSelectViewer={live.switchActor}
         onPost={live.post}

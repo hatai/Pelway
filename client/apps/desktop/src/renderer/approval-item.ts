@@ -17,9 +17,14 @@ export function approvalItem(
 ): ApprovalCardItem {
   const { card, ...rest } = view;
   const status = STATUSES[card.state] ?? "other";
+  const attempt = card.send_attempts.at(-1);
+  // 結果の記録と確定は、どちらも版を 1 つ上げる。その後に直した版には、前の送信の話を出さない。
+  const isLatestResult = attempt !== undefined && attempt.card_version_approved + 1 === card.card_version;
+  const confirmation = attempt?.confirmation;
   return {
     ...rest,
     id: card.card_id,
+    version: card.card_version,
     recipient: card.payload.recipient,
     subject: card.payload.subject ?? null,
     body: card.payload.body,
@@ -27,5 +32,9 @@ export function approvalItem(
     isDecider: card.decider === viewerId,
     status,
     simulated: status === "sent" && card.simulated_send_id !== null,
+    route: card.send_route,
+    notSentReason: isLatestResult && attempt.result?.kind === "not_sent" ? attempt.result.reason : null,
+    confirmedNotSent: confirmation?.result === "not_sent" && confirmation.card_version + 1 === card.card_version,
+    operationId: isLatestResult ? attempt.operation_id : null,
   };
 }

@@ -383,6 +383,14 @@
   letter-spacing: var(--pw-type-note-letter-spacing);
 }
 
+.pw-approval-boundary {
+  border-inline-start: var(--pw-border-ext-fx) solid var(--pw-ext-fx-line);
+  padding-inline-start: var(--pw-space-10);
+  color: var(--pw-ext-meta);
+  font: var(--pw-type-note);
+  letter-spacing: var(--pw-type-note-letter-spacing);
+}
+
 .pw-approval-body {
   border-radius: var(--pw-radius-mini);
   padding: var(--pw-space-10) var(--pw-space-12);

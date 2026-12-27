@@ -9,7 +9,7 @@
 //! | `POST /v1/approvals/{card_id}/approve` | [`ApproveRequest`] | 版・snapshot・冪等キーを検査し、送信を 1 回だけ行う。既定は疑似送信 |
 //! | `POST /v1/approvals/{card_id}/revise` | [`ReviseRequest`] | 「直す」。本文だけを差し替えて版を上げる。前の版への承認は通らなくなり、状態は送信承認待ちのまま。送信しない |
 //! | `POST /v1/approvals/{card_id}/outcome` | [`ConfirmOutcomeRequest`] | 結果不明の送信を、承認者が「送信済み」か「未送信」に確定する。送信しない |
-//! | `GET /v1/approvals/{card_id}?actor={member_id}` | なし | 現在のカード（[`ApprovalCard`]）を返す。承認と改訂に使う版と `snapshot_hash` はここで読む |
+//! | `GET /v1/approvals/{card_id}?actor={member_id}` | なし | 現在のカードと、承認したときの送り方（[`ApprovalCardDetail`]）を返す。承認と改訂に使う版と `snapshot_hash` はここで読む |
 //!
 //! # UI とサーバーの役割分担
 //!
@@ -275,6 +275,30 @@ pub struct ApprovalCard {
     pub simulated_send_id: Option<SimulatedSendId>,
     /// 外部への送信の記録（古い順）。疑似送信は含まない。
     pub send_attempts: Vec<SendAttempt>,
+}
+
+/// 今このカードを承認したときの送り方。サーバーの設定で決まり、カードには保存しない。
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "ts-rs", derive(ts_rs::TS))]
+#[cfg_attr(feature = "serde", derive(serde::Serialize))]
+#[cfg_attr(feature = "serde", serde(tag = "kind", rename_all = "snake_case"))]
+pub enum SendRoute {
+    /// 疑似送信。何も送らない。
+    Simulated,
+    /// 本物と同じ手順で、手元の模擬サーバーへ送る。
+    Loopback { from: String },
+    /// 本物の提供元へ送る。
+    Live { from: String },
+}
+
+/// `GET /v1/approvals/{card_id}` の応答。カードの各欄と同じ階層に `send_route` を足す。
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "ts-rs", derive(ts_rs::TS))]
+#[cfg_attr(feature = "serde", derive(serde::Serialize))]
+pub struct ApprovalCardDetail {
+    #[cfg_attr(feature = "serde", serde(flatten))]
+    pub card: ApprovalCard,
+    pub send_route: SendRoute,
 }
 
 /// 外部への送信 1 回の記録。提供元へ要求を出す前に作り、結果と人の確定を足していく。
