@@ -270,7 +270,9 @@ export class LiveSession {
     await this.#enqueue(async () => {
       const path = assigneePath(encodeURIComponent(cardId));
       const reply = await this.#operate(path, actorId, request, (value) => parseAssigneeChange(value, request));
-      const failure = reply.kind === "rejected" ? "refused" : "cannot_check";
+      // 応答が届かなかった変更を押し直すと、もう頼んだ人が担当なので断られる。次の取り直しで担当が分かるので、断られたとは見せない。
+      const isRefused = reply.kind === "rejected" && reply.current !== to;
+      const failure = isRefused ? "refused" : "cannot_check";
       this.#handovers.finish(cardId, actorId, reply.kind === "ok" ? reply.value : failure);
       this.#publishHandovers();
     });
@@ -385,7 +387,8 @@ export class LiveSession {
       const { status, text } = await this.#send(path, { method: "POST", headers, body: JSON.stringify(body) });
       if (status >= 400 && status < 500) {
         this.#update({ connection: "connected" });
-        return { kind: "rejected", code: fields(parseJson(text))["code"] };
+        const { code, current } = fields(parseJson(text));
+        return { kind: "rejected", code, current };
       }
       if (status !== 200) throw new LiveError("status", status);
       const value = parse(parseJson(text));
@@ -520,7 +523,8 @@ export class LiveSession {
   }
 }
 
-type Reply<T> = { kind: "ok"; value: T } | { kind: "rejected"; code: unknown } | { kind: "unknown" };
+/** `current` は、担当変更が断られたときの今の担当。ほかの断りでは undefined。 */
+type Reply<T> = { kind: "ok"; value: T } | { kind: "rejected"; code: unknown; current: unknown } | { kind: "unknown" };
 
 const findHuman = (channel: Channel | null, memberId: string): ChannelMember | undefined =>
   channel?.members.find((m) => m.member_id === memberId && m.member_kind === "human");

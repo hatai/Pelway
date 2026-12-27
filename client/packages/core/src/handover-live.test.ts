@@ -96,6 +96,29 @@ test.each([
   else expect(view(session).problem).toMatchObject(expected.problem);
 });
 
+test("記録されたが応答が届かなかった変更を押し直しても、断られたとは見せない", async () => {
+  const session = await open();
+  loseChange(true);
+  await session.changeAssignee(CARD, "m-sato");
+  server.responder = null;
+  await session.changeAssignee(CARD, "m-sato");
+  expect(changes()).toHaveLength(2);
+  expect(view(session).problem).toMatchObject({ kind: "cannot_check" });
+  await session.refresh();
+  expect(view(session)).toMatchObject({ handover: { assignee: "m-sato" }, problem: null });
+});
+
+test("送れずに承認待ちへ戻ったカードの引き継ぎ欄も取る", async () => {
+  server.sendRoute = { kind: "live", from: "hal@example.com" };
+  server.mailResult = { kind: "not_sent", reason: "bounced" };
+  server.addCard(CARD, "本文");
+  const session = await open("m-yamamoto");
+  expect(session.getSnapshot().handovers).toEqual([]);
+  await session.approve(CARD);
+  await session.refresh();
+  expect(view(session).handover).toMatchObject({ current_state: "awaiting_send_approval", sent: [] });
+});
+
 test("頼んだ人と違う人への変更が返ったら、担当が変わったとみなさない", async () => {
   const session = await open();
   server.responder = (request, serve) =>
