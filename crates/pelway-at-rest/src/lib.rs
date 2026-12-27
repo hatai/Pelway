@@ -16,6 +16,8 @@
 
 pub mod attachments;
 pub mod container;
+mod sniff;
+pub mod vault;
 
 use std::fmt;
 
