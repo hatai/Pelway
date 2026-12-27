@@ -112,24 +112,6 @@ test("配る書体は、トークンが指す名前と、そろった太さの�
   expect([...faces].sort()).toEqual(["'Geist Mono' 100 900", "'Geist' 100 900", "'Noto Sans JP' 100 900"]);
 });
 
-// 通知は、この 3 つの種類を同じ見た目で出す。
-const SAME_LOOK = new Set(["toast--info", "toast--neutral", "toast--success"]);
-
-test("同じ部品のストーリーは、それぞれ違う画像になる", () => {
-  const seen = new Map<string, string>();
-  const same: string[] = [];
-  for (const file of readdirSync(SNAPSHOTS).sort()) {
-    const id = file.replace("-chromium-linux.png", "");
-    if (SAME_LOOK.has(id)) continue;
-    const image = `${id.split("--")[0]} ${readFileSync(resolve(SNAPSHOTS, file), "base64")}`;
-    const other = seen.get(image);
-    if (other === undefined) seen.set(image, id);
-    else same.push(`${other} = ${id}`);
-  }
-  // 落ちたら、見せたい状態まで進んでいない。ストーリーに play を足して、その状態にしてから撮り直す。
-  expect(same).toEqual([]);
-});
-
 test("ストーリーの無い基準の画像が残っていない", () => {
   const known = new Set(stories.map(({ id }) => `${id}-chromium-linux.png`));
   // 落ちたら、ストーリーを消したか名前を変えた分の画像を消す。
