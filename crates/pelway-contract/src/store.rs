@@ -34,6 +34,8 @@
 //! - 削除の処理そのもの（05）、本人 JSON 書き出し（04）、所在一覧 API（10）は
 //!   実装しない。所在は [`StorageRegistry`] に各保存部が自分を登録できる形のみ用意する。
 
+use std::collections::HashMap;
+
 use crate::ids::{
     BasisId, ChannelId, ClientMsgId, DeletionRestrictionId, MemberId, MemoryId, MessageId,
     WorkspaceId,
@@ -580,6 +582,17 @@ pub enum StoreError {
     ReplyGuardBlocked,
 }
 
+/// reply-guard のチャンネル設定を変えられない理由。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+pub enum ReplyGuardSettingsError {
+    /// チャンネルが無い。
+    #[error("channel not found")]
+    ChannelNotFound,
+    /// サーバー側のチャンネルメンバー記録で、人間のチャンネル管理者と確認できない。
+    #[error("only the human channel administrator can change reply guard settings")]
+    Forbidden,
+}
+
 /// 合成の参照列（`*_ref`）の形式: `ref:` の後に ASCII 小文字・数字・`-`・`_` だけが
 /// 1 文字以上並び、全体（`ref:` を含む）が [`MAX_REF_BYTES`] バイト以内。
 /// この形式は **合成データ用の仮の規則**（12 §3.2 は論理単位のみを定め、確定 DDL
@@ -682,6 +695,7 @@ pub struct DataStore {
     persistence: Option<Box<dyn ChatPersistence>>,
     /// 前の書き込みが失敗し、保存先とメモリがずれているかもしれない。
     reload_before_write: bool,
+    reply_guard_settings: HashMap<ChannelId, ReplyGuardSettings>,
     reply_guard_notifier: Option<SharedReplyGuardNotifier>,
     reply_guard_notices: Vec<ReplyGuardNotice>,
     reply_guard_audit: Vec<ReplyGuardAuditEntry>,
@@ -901,6 +915,40 @@ impl DataStore {
             .find(|m| m.member_kind == MemberKind::Human)
     }
 
+    fn reply_guard_settings_for(&self, channel_id: &ChannelId) -> ReplyGuardSettings {
+        self.reply_guard_settings
+            .get(channel_id)
+            .copied()
+            .unwrap_or_default()
+    }
+
+    /// チャンネルの reply-guard 設定を変える。操作者の ID と種別の組は、
+    /// サーバー側のチャンネルメンバー記録と一致するときだけ使う。
+    ///
+    /// # Errors
+    /// チャンネルが無い、操作者がメンバーでない、人間でない、または管理者でないとき
+    /// [`ReplyGuardSettingsError`]。
+    pub fn set_reply_guard_settings(
+        &mut self,
+        channel_id: &ChannelId,
+        actor: &MemberId,
+        actor_kind: MemberKind,
+        settings: ReplyGuardSettings,
+    ) -> Result<ReplyGuardSettings, ReplyGuardSettingsError> {
+        if self.channel(channel_id).is_none() {
+            return Err(ReplyGuardSettingsError::ChannelNotFound);
+        }
+        let admin_is_actor = self
+            .reply_guard_admin(channel_id)
+            .is_some_and(|m| m.member_id == *actor && actor_kind == m.member_kind);
+        if !admin_is_actor {
+            return Err(ReplyGuardSettingsError::Forbidden);
+        }
+        self.reply_guard_settings
+            .insert(channel_id.clone(), settings);
+        Ok(settings)
+    }
+
     /// 通知の送り先を差し替える。差し替えたあとはメモリ内の記録へは残さず、
     /// 差し替え先だけに渡す。
     pub fn set_reply_guard_notifier(&mut self, notifier: SharedReplyGuardNotifier) {
@@ -940,11 +988,12 @@ impl DataStore {
                 match_at: 0,
             });
         }
-        self.content_block_reason(&input.body)
+        self.content_block_reason(&input.channel_id, &input.body)
     }
 
-    fn content_block_reason(&self, body: &str) -> Option<ReplyGuardReason> {
-        match check_reply_body(body, &ReplyGuardSettings::default()) {
+    fn content_block_reason(&self, channel_id: &ChannelId, body: &str) -> Option<ReplyGuardReason> {
+        let settings = self.reply_guard_settings_for(channel_id);
+        match check_reply_body(body, &settings) {
             ReplyGuardVerdict::Allow => None,
             ReplyGuardVerdict::Block(reason) => Some(reason),
         }
@@ -956,7 +1005,7 @@ impl DataStore {
     /// # Errors
     /// 検査で止めたとき [`StoreError::ReplyGuardBlocked`]。
     pub fn check_bot_body(&mut self, channel_id: &ChannelId, body: &str) -> Result<(), StoreError> {
-        if let Some(reason) = self.content_block_reason(body) {
+        if let Some(reason) = self.content_block_reason(channel_id, body) {
             self.record_reply_guard_block(channel_id, body, reason);
             return Err(StoreError::ReplyGuardBlocked);
         }
