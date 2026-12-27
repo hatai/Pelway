@@ -135,7 +135,7 @@ bun client/scripts/perf.ts compare before.json after.json
 
 ## デモサーバーへの接続
 
-`mise run client:dev` は、`pelway-demo-server` をビルドして起動し、待ち受けたアドレスを `PELWAY_SERVER_URL` で Electron に渡す。窓を閉じるか端末で Ctrl+C を押すと、サーバーも止まる。サーバーが起動できないときは Electron を起動しない。サーバーのポートは、指定が無ければサーバーの既定値を使う。既定値を使う `client:dev` がほかの worktree で動いているときだけ、空いているものを OS が選ぶ。
+`mise run client:dev` は、`pelway-demo-server` をビルドして起動し、待ち受けたアドレスを `PELWAY_SERVER_URL` で Electron に渡す。窓を閉じるか端末で Ctrl+C を押すと、サーバーも止まる。サーバーが起動できないときは Electron を起動しない。WSL で `Missing X server or $DISPLAY` と出て窓が開かないときは、`/tmp/.X11-unix/X0` があるのを確かめ、`export DISPLAY=:0` の後に起動し直す。サーバーのポートは、指定が無ければサーバーの既定値を使う。既定値を使う `client:dev` がほかの worktree で動いているときだけ、空いているものを OS が選ぶ。
 
 ポートを決めて使うときは、どちらか一方の変数を渡す。
 

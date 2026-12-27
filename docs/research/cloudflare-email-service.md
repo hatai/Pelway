@@ -49,7 +49,8 @@
 - [GraphQL の `emailSendingAdaptive`](https://developers.cloudflare.com/email-service/observability/metrics-analytics/) で、1 通ごとの記録を引ける。項目は日時、状態、`from`、`to`、`subject`、`messageId` など。保持は 31 日。トークンには Analytics Read の権限が要る。
 - 独自のヘッダーは、この記録の項目に無い。応答を失うと `message_id` も分からないため、自動の照合は宛先・件名・日時の一致までになる。同じ宛先へ同じ件名で送ると区別できない。
 - 記録が現れるまでの時間と、全件が必ず残るかは記載を見つけられなかった。記録が無いことを「未送信」の証拠にしない。
-- 管理画面の [Activity log](https://developers.cloudflare.com/email-service/observability/logs/#message-preview) では、送ったメールのヘッダーを見られる。`X-Pelway-Operation-Id` のような操作の ID を付けて送れば、人が確実に照合できる。保持は約 7 日。
+- 管理画面の [Activity log](https://developers.cloudflare.com/email-service/observability/logs/#message-preview) では、送ったメールのヘッダーを見られる。`X-Pelway-Operation-Id` のような操作の ID を付けて送れば、人が確実に照合できる。保持は約 7 日。実際に 1 通送り、ID が管理画面のヘッダー表示と届いたメールの両方にそのまま出ることを確かめた（[#1440](https://github.com/hatai/Pelway/issues/1440)）。
+- 同じ送信で、API が返した `message_id` は、届いたメールの `Message-ID` と一致した。
 - 受理した後の配送の結果は、[Event subscriptions](https://developers.cloudflare.com/email-service/reference/event-subscriptions/) でも受け取れる。受け取りには Cloudflare Queues が要る。
 - Activity log のヘッダーの表示は Email preview の設定が有効なときだけ使え、[新しいドメインでは最初から有効](https://developers.cloudflare.com/email-service/configuration/domains/#email-preview)。有効な間は、本文が約 7 日 Cloudflare に残る。
 
@@ -69,6 +70,5 @@
 ## 確かめられていないこと
 
 - メールの本文と記録を、どの国で処理・保存するか。Email Service の文書では見つけられなかった。
-- `X-Pelway-Operation-Id` が管理画面のヘッダー表示にそのまま出るか。
 - 送信の記録が現れるまでの時間。
 - API トークンの権限を、特定のドメインの送信だけに絞れるか。
