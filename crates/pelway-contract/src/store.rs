@@ -40,6 +40,13 @@ use crate::ids::{
 };
 use crate::member::{ChannelMember, MemberKind};
 use crate::message::Channel;
+use crate::reply_guard::{
+    ReplyGuardPattern, ReplyGuardReason, ReplyGuardSettings, ReplyGuardVerdict, check_reply_body,
+};
+use crate::reply_guard_pipeline::{
+    ReplyGuardAuditEntry, ReplyGuardAuditKey, ReplyGuardNotice, ReplyGuardRateLimiter,
+    SharedReplyGuardNotifier, keyed_body_hash,
+};
 
 mod message_log;
 mod persist;
@@ -567,6 +574,10 @@ pub enum StoreError {
     /// チャンネルと発言の保存先で確定できなかった（メモリにも反映していない）。
     #[error("chat persistence is unavailable")]
     Unavailable,
+    /// reply-guard が人以外の発言を止めた。理由・パターン・本文をこの値に入れない
+    /// （AI へ返すのは固定の汎用文だけ）。
+    #[error("reply was blocked by reply guard")]
+    ReplyGuardBlocked,
 }
 
 /// 合成の参照列（`*_ref`）の形式: `ref:` の後に ASCII 小文字・数字・`-`・`_` だけが
@@ -671,6 +682,11 @@ pub struct DataStore {
     persistence: Option<Box<dyn ChatPersistence>>,
     /// 前の書き込みが失敗し、保存先とメモリがずれているかもしれない。
     reload_before_write: bool,
+    reply_guard_notifier: Option<SharedReplyGuardNotifier>,
+    reply_guard_notices: Vec<ReplyGuardNotice>,
+    reply_guard_audit: Vec<ReplyGuardAuditEntry>,
+    reply_guard_audit_key: ReplyGuardAuditKey,
+    reply_guard_rate_limiter: ReplyGuardRateLimiter,
 }
 
 impl DataStore {
@@ -873,6 +889,107 @@ impl DataStore {
         })
     }
 
+    /// reply-guard の通知先として使うチャンネル管理者。今の `ChannelMember` には
+    /// 役割列が無いため、デモの縮約として members の先頭の人間を管理者とみなす。
+    /// 役割の永続モデルが入ったら、この 1 か所をその役割へ差し替える。
+    fn reply_guard_admin(&self, channel_id: &ChannelId) -> Option<&ChannelMember> {
+        self.channels
+            .iter()
+            .find(|c| &c.channel_id == channel_id)?
+            .members
+            .iter()
+            .find(|m| m.member_kind == MemberKind::Human)
+    }
+
+    /// 通知の送り先を差し替える。差し替えたあとはメモリ内の記録へは残さず、
+    /// 差し替え先だけに渡す。
+    pub fn set_reply_guard_notifier(&mut self, notifier: SharedReplyGuardNotifier) {
+        self.reply_guard_notifier = Some(notifier);
+    }
+
+    /// 既定のメモリ内通知記録（差し替え前の通知だけ）。
+    #[must_use]
+    pub fn reply_guard_notices(&self) -> &[ReplyGuardNotice] {
+        &self.reply_guard_notices
+    }
+
+    /// 監査ログ（追記だけ。更新・削除する公開経路は作らない）。
+    #[must_use]
+    pub fn reply_guard_audit_entries(&self) -> &[ReplyGuardAuditEntry] {
+        &self.reply_guard_audit
+    }
+
+    /// 監査 hash の鍵を差し替える。HTTP サーバーは起動時にランダムな鍵を注入する。
+    pub fn set_reply_guard_audit_key(&mut self, key: ReplyGuardAuditKey) {
+        self.reply_guard_audit_key = key;
+    }
+
+    fn bot_reply_block_reason(
+        &mut self,
+        input: &NewMessage,
+        now: TsMs,
+    ) -> Option<ReplyGuardReason> {
+        if input.member_kind == MemberKind::Human {
+            return None;
+        }
+        if !self.reply_guard_rate_limiter.allow_attempt(input, now) {
+            let pattern = ReplyGuardPattern::RateLimit;
+            return Some(ReplyGuardReason {
+                class: pattern.class(),
+                pattern,
+                match_at: 0,
+            });
+        }
+        self.content_block_reason(&input.body)
+    }
+
+    fn content_block_reason(&self, body: &str) -> Option<ReplyGuardReason> {
+        match check_reply_body(body, &ReplyGuardSettings::default()) {
+            ReplyGuardVerdict::Allow => None,
+            ReplyGuardVerdict::Block(reason) => Some(reason),
+        }
+    }
+
+    /// 保存以外の場所へ出す前に、生成した Bot 本文を検査する（連続投稿の計数は
+    /// 実際の投稿時に 1 回だけ）。止めたときは通知と監査を残す。
+    ///
+    /// # Errors
+    /// 検査で止めたとき [`StoreError::ReplyGuardBlocked`]。
+    pub fn check_bot_body(&mut self, channel_id: &ChannelId, body: &str) -> Result<(), StoreError> {
+        if let Some(reason) = self.content_block_reason(body) {
+            self.record_reply_guard_block(channel_id, body, reason);
+            return Err(StoreError::ReplyGuardBlocked);
+        }
+        Ok(())
+    }
+
+    fn record_reply_guard_block(
+        &mut self,
+        channel_id: &ChannelId,
+        body: &str,
+        reason: ReplyGuardReason,
+    ) {
+        self.reply_guard_audit.push(ReplyGuardAuditEntry {
+            reason_code: reason.pattern.code(),
+            body_hash: keyed_body_hash(&self.reply_guard_audit_key, body),
+        });
+        let Some(recipient) = self.reply_guard_admin(channel_id) else {
+            return;
+        };
+        let notice = ReplyGuardNotice {
+            recipient: recipient.member_id.clone(),
+            class: reason.class,
+            pattern: reason.pattern,
+            match_at: reason.match_at,
+            body: body.to_owned(),
+        };
+        if let Some(notifier) = &self.reply_guard_notifier {
+            notifier.notify(&notice);
+        } else {
+            self.reply_guard_notices.push(notice);
+        }
+    }
+
     /// メッセージを 1 件保存する。ID・seq・時刻はサーバー付け。
     /// 冪等の確認はしない（seed など内部の追加に使う。投稿経路は
     /// [`post_message`](Self::post_message)）。
@@ -886,6 +1003,10 @@ impl DataStore {
         now: TsMs,
     ) -> Result<StoredMessage, StoreError> {
         self.reload_after_failure()?;
+        if let Some(reason) = self.bot_reply_block_reason(&input, now) {
+            self.record_reply_guard_block(&input.channel_id, &input.body, reason);
+            return Err(StoreError::ReplyGuardBlocked);
+        }
         let number = self.next_message + 1;
         let seq = self
             .messages

@@ -30,8 +30,9 @@ use pelway_contract::ids::{
 };
 use pelway_contract::ledger::{ApprovalLedger, NewCard};
 use pelway_contract::member::MemberKind;
+use pelway_contract::reply_guard_pipeline::REPLY_GUARD_AI_REJECTION;
 use pelway_contract::snapshot::ActionPayload;
-use pelway_contract::store::{DataStore, NewMessage, PurposeId, StoredMessage};
+use pelway_contract::store::{DataStore, NewMessage, PurposeId, StoreError, StoredMessage};
 use pelway_contract::task::{ActionKind, TaskState};
 use pelway_llm::{ChatMessage, ChatReply, ChatRequest, LlmError, LlmGateway, Usage};
 use serde_json::Value;
@@ -405,27 +406,29 @@ impl Runner {
     }
 
     /// 下書きから承認カードを作り、投稿して AwaitingSendApproval へ進める。
-    /// カードを作れなければ、確認を求める投稿はせずに止まる。
+    /// カードを作れなければ止まる。カードを作れたあとの投稿の失敗は無視する（カードが承認の正本）。
     fn complete_draft(&self, task: &RunnerTask, draft: MailDraft) {
+        let body = format!(
+            "{DRAFT_LEAD}{}\n\n宛先: {}\n件名: {}\n\n{}",
+            if draft.template {
+                format!("\n{TEMPLATE_MARK}")
+            } else {
+                String::new()
+            },
+            draft.to,
+            draft.subject,
+            draft.body
+        );
+        // 承認カードも人へ出る生成物なので、台帳へ書く前に出口検査を通す。
+        if let Err(reason) = self.check_stage(task, &body) {
+            return self.stop(task, &reason);
+        }
         let card_id = match self.create_card(task, &draft) {
             Ok(card_id) => card_id,
             Err(reason) => return self.stop(task, &reason),
         };
         self.set_draft(&task.task_id, draft.clone(), card_id);
-        let _ = self.post_stage(
-            task,
-            &format!(
-                "{DRAFT_LEAD}{}\n\n宛先: {}\n件名: {}\n\n{}",
-                if draft.template {
-                    format!("\n{TEMPLATE_MARK}")
-                } else {
-                    String::new()
-                },
-                draft.to,
-                draft.subject,
-                draft.body
-            ),
-        );
+        let _ = self.post_stage(task, &body);
         self.set_state(&task.task_id, TaskState::AwaitingSendApproval, None);
     }
 
@@ -604,7 +607,23 @@ impl Runner {
                 now_ms(),
             )
             .map(|_| ())
-            .map_err(|_| "発言を保存できませんでした".to_owned())
+            .map_err(|err| {
+                if err == StoreError::ReplyGuardBlocked {
+                    REPLY_GUARD_AI_REJECTION.to_owned()
+                } else {
+                    "発言を保存できませんでした".to_owned()
+                }
+            })
+    }
+
+    /// 保存以外の台帳へ出す前の出口検査。AI へ返す理由は固定の汎用文だけ。
+    fn check_stage(&self, task: &RunnerTask, body: &str) -> Result<(), String> {
+        self.inner
+            .store
+            .lock()
+            .map_err(|_| "保存部のロックに失敗しました".to_owned())?
+            .check_bot_body(&task.channel_id, body)
+            .map_err(|_| REPLY_GUARD_AI_REJECTION.to_owned())
     }
 
     fn set_state(&self, task_id: &RunnerTaskId, state: TaskState, stop_reason: Option<String>) {

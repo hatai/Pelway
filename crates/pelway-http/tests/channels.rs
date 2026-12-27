@@ -11,6 +11,7 @@ use pelway_contract::ids::{ChannelId, MemberId, WorkspaceId};
 use pelway_contract::ledger::ApprovalLedger;
 use pelway_contract::member::{ChannelMember, MemberKind};
 use pelway_contract::message::{Channel, channel_messages_path, channel_path, channels_path};
+use pelway_contract::reply_guard_pipeline::REPLY_GUARD_AI_REJECTION;
 use pelway_contract::store::DataStore;
 use pelway_http::{SharedDataStore, SharedLedger, serve_with_store};
 use serde_json::{Value, json};
@@ -349,4 +350,61 @@ fn route_and_input_validation() {
             "{method} {path}: {body}"
         );
     }
+}
+
+// ---- reply-guard（#453） ----
+
+const SECRET: &str = "PELWAY-CANARY-BODY-7Q2M9X-1234567890";
+
+fn assert_secret_post_blocked(addr: SocketAddr, body: &str, client_msg_id: &str) {
+    let (status, resp) = post_message(addr, CH, BOT, "bot", &message_body(client_msg_id, body));
+    assert_eq!(status, 422, "{resp}");
+    let json: Value = serde_json::from_str(&resp).expect("rejection json");
+    assert_eq!(json["code"], "reply_guard_blocked");
+    assert_eq!(json["message"], REPLY_GUARD_AI_REJECTION);
+    for forbidden in [SECRET, "credential_shape", "match_at"] {
+        assert!(!resp.contains(forbidden), "AI への応答に詳細が入った");
+    }
+    let (status, list) = get_messages(addr, CH, "");
+    assert_eq!(status, 200, "{list}");
+    assert!(seqs(&list).is_empty(), "止めた発言は一覧に出ない: {list}");
+}
+
+#[test]
+fn external_agent_and_tool_posts_are_rejected_like_bot_posts() {
+    let (addr, _store) = spawn_server();
+    let body = format!("確認用の値: Bearer {SECRET}");
+    for (kind, id) in [
+        ("external_agent", "cm-external-agent-guarded"),
+        ("external_tool", "cm-external-tool-guarded"),
+    ] {
+        let (status, resp) = post_message(addr, CH, BOT, kind, &message_body(id, &body));
+        assert_eq!(status, 422, "{kind} の発言も止める: {resp}");
+        assert!(resp.contains("reply_guard_blocked"), "{resp}");
+    }
+}
+
+#[test]
+fn bot_secret_posts_are_rejected_generically_and_not_listed() {
+    let (addr, store) = spawn_server();
+    let fenced = format!("```text\n鍵: Bearer {SECRET}\n```");
+    for (body, id) in [
+        (format!("確認用の値: Bearer {SECRET}"), "cm-secret-inline"),
+        (fenced, "cm-secret-fenced"),
+    ] {
+        assert_secret_post_blocked(addr, &body, id);
+    }
+    let store = store.lock().unwrap();
+    let entries = store.reply_guard_audit_entries();
+    assert_eq!(entries.len(), 2);
+    assert!(
+        entries
+            .iter()
+            .all(|e| e.body_hash.starts_with("hmac-sha256:"))
+    );
+    assert_ne!(
+        entries[0].body_hash,
+        "hmac-sha256:8d7a5f02a8a08767b8ca4ed6200bba72e34c2d5c88a8069ddf87ffbbf17571ef",
+        "起動時の鍵に差し替わっていない"
+    );
 }

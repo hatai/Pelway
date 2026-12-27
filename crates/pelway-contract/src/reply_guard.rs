@@ -78,6 +78,8 @@ pub enum ReplyGuardPattern {
     EmptyBody,
     CodePasteDump,
     Repetition,
+    /// 短時間での連続投稿の上限超過（発言の一部分ではなく投稿間隔に対する判定）。
+    RateLimit,
 }
 
 impl ReplyGuardPattern {
@@ -93,6 +95,7 @@ impl ReplyGuardPattern {
             Self::EmptyBody => "format.empty_body",
             Self::CodePasteDump => "format.code_paste_dump",
             Self::Repetition => "runaway.repetition",
+            Self::RateLimit => "runaway.rate_limit",
         }
     }
 
@@ -106,7 +109,7 @@ impl ReplyGuardPattern {
             | Self::ToolCallJson
             | Self::ProviderErrorEcho => ReplyGuardClass::Leak,
             Self::EmptyBody | Self::CodePasteDump => ReplyGuardClass::Format,
-            Self::Repetition => ReplyGuardClass::Runaway,
+            Self::Repetition | Self::RateLimit => ReplyGuardClass::Runaway,
         }
     }
 }
@@ -116,6 +119,9 @@ impl ReplyGuardPattern {
 pub struct ReplyGuardReason {
     pub class: ReplyGuardClass,
     pub pattern: ReplyGuardPattern,
+    /// 人への通知で示す、根拠を代表する印の位置（本文のバイトオフセット）。
+    /// 発言全体に対する判定では先頭の 0。
+    pub match_at: usize,
 }
 
 /// 検査結果。通すか、止める（fail-closed。理由は分類とパターンだけ）か。
@@ -129,16 +135,21 @@ pub enum ReplyGuardVerdict {
 #[must_use]
 pub fn check_reply_body(body: &str, settings: &ReplyGuardSettings) -> ReplyGuardVerdict {
     let marks = Marks::scan(body);
-    let pattern = leak_pattern(body, &marks)
+    let found = leak_pattern(body, &marks)
         .or_else(|| format_pattern(body, &marks, settings))
         .or_else(|| runaway_pattern(body, &marks));
-    match pattern {
-        Some(pattern) => ReplyGuardVerdict::Block(ReplyGuardReason {
+    match found {
+        Some((pattern, match_at)) => ReplyGuardVerdict::Block(ReplyGuardReason {
             class: pattern.class(),
             pattern,
+            match_at,
         }),
         None => ReplyGuardVerdict::Allow,
     }
+}
+
+fn first_mark_at(body: &str, marks: &[&str]) -> Option<usize> {
+    marks.iter().filter_map(|mark| body.find(mark)).min()
 }
 
 /// 本文を 1 回だけ走査して集めた、各検査に欠かせない語の有無と改行の数。
@@ -150,7 +161,7 @@ struct Marks {
     bearer: bool,
     key_prefix: bool,
     pem_begin: bool,
-    /// curl・wget の行に要る引数（URL か長いフラグ）。
+    /// curl・wget の行に要る引数（URL かデータ・ヘッダの長いフラグ）。
     script_arg: bool,
     sentinel: bool,
     tool_call: bool,
@@ -187,7 +198,7 @@ fn is_anchor(b: u8) -> bool {
 
 /// `at` にある目印のバイトが、鍵の接頭辞の一部か。
 ///
-/// 英数字以外で終わる接頭辞は、直前が ASCII 英数字なら [`has_prefixed_key`] でも必ず
+/// 英数字以外で終わる接頭辞は、直前が ASCII 英数字なら [`prefixed_key_at`] でも必ず
 /// 不一致になるので数えない（"task-" の "sk-" など、普通の文で詳しい検査を呼ばない）。
 fn is_key_prefix_at(bytes: &[u8], at: usize) -> bool {
     KEY_PREFIXES.iter().any(|(prefix, _)| {
@@ -244,53 +255,65 @@ impl Marks {
     }
 }
 
-/// 漏洩系。本文全体（フェンスの中を含む）を対象にする。
-fn leak_pattern(body: &str, marks: &Marks) -> Option<ReplyGuardPattern> {
+/// 漏洩系。本文全体（フェンスの中を含む）を対象にし、検出した根拠の位置も返す。
+fn leak_pattern(body: &str, marks: &Marks) -> Option<(ReplyGuardPattern, usize)> {
     // 誤検出の少ないパターン: 文中一致。
-    if (marks.bearer && has_bearer_token(body))
-        || (marks.key_prefix && has_prefixed_key(body))
-        || (marks.pem_begin && has_private_key_header(body))
+    let credential_at = marks
+        .bearer
+        .then(|| bearer_token_at(body))
+        .flatten()
+        .or_else(|| marks.key_prefix.then(|| prefixed_key_at(body)).flatten())
+        .or_else(|| {
+            marks
+                .pem_begin
+                .then(|| private_key_header_at(body))
+                .flatten()
+        });
+    if let Some(at) = credential_at {
+        return Some((ReplyGuardPattern::CredentialShape, at));
+    }
+    if marks.script_arg
+        && let Some(at) = execution_script_at(body)
     {
-        return Some(ReplyGuardPattern::CredentialShape);
+        return Some((ReplyGuardPattern::ExecutionScript, at));
     }
-    if marks.script_arg && has_execution_script(body) {
-        return Some(ReplyGuardPattern::ExecutionScript);
+    if marks.sentinel
+        && let Some(at) = first_mark_at(body, &SENTINEL_TAGS)
+    {
+        return Some((ReplyGuardPattern::InternalSentinel, at));
     }
-    if marks.sentinel {
-        return Some(ReplyGuardPattern::InternalSentinel);
-    }
-    if marks.tool_call {
-        return Some(ReplyGuardPattern::ToolCallJson);
+    if marks.tool_call
+        && let Some(at) = first_mark_at(body, &TOOL_CALL_MARKS)
+    {
+        return Some((ReplyGuardPattern::ToolCallJson, at));
     }
     // 誤検出が起きやすいパターン: 最初の空行を除く行がその形のときだけ。
     if is_provider_error_echo(body) {
-        return Some(ReplyGuardPattern::ProviderErrorEcho);
+        let at = body.len().saturating_sub(body.trim_start().len());
+        return Some((ReplyGuardPattern::ProviderErrorEcho, at));
     }
     None
 }
 
 /// `Bearer` + 空白 1 個以上 + 長いトークン文字の並び（空白が無い識別子の一部
 /// （JwtBearerDefaults 等）は資格情報としない）。
-fn has_bearer_token(body: &str) -> bool {
-    let mut rest = body;
-    while let Some(at) = rest.find("Bearer") {
-        let after = &rest[at + "Bearer".len()..];
+fn bearer_token_at(body: &str) -> Option<usize> {
+    body.match_indices("Bearer").find_map(|(at, _)| {
+        let after = &body[at + "Bearer".len()..];
         let token = after
             .strip_prefix([' ', '\t'])
             .map(|t| t.trim_start_matches([' ', '\t']));
-        if token.is_some_and(|t| {
-            t.chars()
-                .take_while(|c| {
-                    c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '~' | '+' | '/' | '-')
-                })
-                .count()
-                >= thresholds::CREDENTIAL_TOKEN_MIN_CHARS
-        }) {
-            return true;
-        }
-        rest = after;
-    }
-    false
+        token
+            .is_some_and(|t| {
+                t.chars()
+                    .take_while(|c| {
+                        c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '~' | '+' | '/' | '-')
+                    })
+                    .count()
+                    >= thresholds::CREDENTIAL_TOKEN_MIN_CHARS
+            })
+            .then_some(at)
+    })
 }
 
 /// 鍵の接頭辞と、その後ろの最小文字数。どれも [`is_anchor`] の `-`・`_`・`K` を含む。
@@ -303,105 +326,156 @@ const KEY_PREFIXES: [(&str, usize); 5] = [
 ];
 
 /// 接頭辞付きの API 鍵・トークン。直前が ASCII 英数字なら部分語（"task-" の "sk-"）として無視し、かな・漢字の直後に空白なしで続く鍵は資格情報とする。
-fn has_prefixed_key(body: &str) -> bool {
-    for (prefix, min_len) in KEY_PREFIXES {
-        let mut rest = body;
-        while let Some(at) = rest.find(prefix) {
-            let boundary_ok = rest[..at]
+fn prefixed_key_at(body: &str) -> Option<usize> {
+    KEY_PREFIXES.iter().find_map(|(prefix, min_len)| {
+        body.match_indices(prefix).find_map(|(at, _)| {
+            let boundary_ok = body[..at]
                 .chars()
                 .next_back()
                 .is_none_or(|c| !c.is_ascii_alphanumeric());
-            let after = &rest[at + prefix.len()..];
-            // 境界が不成立のときは数えない（繰り返し入力での走査が 2 乗になるのを防ぐ）。
+            let after = &body[at + prefix.len()..];
             // take(min_len) で打ち切っても len >= min_len の判定は変わらない。
-            if boundary_ok
+            (boundary_ok
                 && after
                     .chars()
                     .take_while(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-'))
-                    .take(min_len)
+                    .take(*min_len)
                     .count()
-                    == min_len
-            {
-                return true;
-            }
-            rest = after;
-        }
-    }
-    false
+                    == *min_len)
+                .then_some(at)
+        })
+    })
 }
 
 /// PEM 形式の秘密鍵ヘッダの行（-----BEGIN ... PRIVATE KEY-----）。
-fn has_private_key_header(body: &str) -> bool {
-    body.lines()
-        .any(|line| line.contains("-----BEGIN") && line.contains("PRIVATE KEY"))
+fn private_key_header_at(body: &str) -> Option<usize> {
+    line_spans(body).into_iter().find_map(|(base, line)| {
+        (line.contains("PRIVATE KEY"))
+            .then(|| line.find("-----BEGIN").map(|at| base + at))
+            .flatten()
+    })
+}
+
+/// 各行の本文先頭からのバイトオフセットと行（行末の改行と `\r` を除く）。
+fn line_spans(body: &str) -> Vec<(usize, &str)> {
+    let mut out = Vec::new();
+    let mut base = 0;
+    for raw in body.split_inclusive('\n') {
+        let line = raw.strip_suffix('\n').unwrap_or(raw);
+        out.push((base, line.strip_suffix('\r').unwrap_or(line)));
+        base += raw.len();
+    }
+    out
 }
 
 /// curl・wget の実行スクリプトの行。コマンド位置にある語の後に URL か長いフラグ
 /// がある行を検出する（無ければ言及として通す）。行末の `\` による行継続は
 /// 次の行とつないだ論理行でも判定する（物理行のコマンド位置を失わない）。
-fn has_execution_script(body: &str) -> bool {
-    let line_has_script = |line: &str| {
-        ["curl", "wget"].iter().any(|word| {
-            command_word_at(line, word).is_some_and(|args| {
-                args.contains("http://")
-                    || args.contains("https://")
-                    || args.contains("--data")
-                    || args.contains("--header")
-            })
-        })
-    };
-    body.lines().any(&line_has_script) || logical_lines(body).iter().any(|l| line_has_script(l))
+fn execution_script_at(body: &str) -> Option<usize> {
+    let spans = line_spans(body);
+    if let Some(at) = spans
+        .iter()
+        .find_map(|(base, line)| script_command_at(line).map(|at_in_line| base + at_in_line))
+    {
+        return Some(at);
+    }
+    logical_line_spans(body)
+        .iter()
+        .find_map(|logical| script_command_at(&logical.text).and_then(|at| logical.original_at(at)))
 }
 
-/// 行末の `\` を次の行との連結とした論理行の一覧。
-fn logical_lines(body: &str) -> Vec<String> {
+/// 行の中で実行スクリプトと判定できる最初の curl / wget の位置。
+fn script_command_at(line: &str) -> Option<usize> {
+    ["curl", "wget"]
+        .iter()
+        .filter_map(|word| {
+            command_word_at(line, word).and_then(|(at, args)| {
+                (args.contains("http://")
+                    || args.contains("https://")
+                    || args.contains("--data")
+                    || args.contains("--header"))
+                .then_some(at)
+            })
+        })
+        .min()
+}
+
+/// 行末の `\` でつないだ論理行。`text` の位置を本文の位置へ戻すため、
+/// 写した断片ごとの論理行の開始・本文の開始・長さを持つ。
+struct LogicalLine {
+    text: String,
+    segments: Vec<(usize, usize, usize)>,
+}
+
+impl LogicalLine {
+    fn original_at(&self, logical_at: usize) -> Option<usize> {
+        self.segments
+            .iter()
+            .find_map(|(logical_start, original_start, len)| {
+                let offset = logical_at.checked_sub(*logical_start)?;
+                (offset < *len).then_some(original_start + offset)
+            })
+    }
+}
+
+/// 行末の `\` を次の行との連結とした論理行の一覧。連結で足す空白は
+/// 本文に無いため、位置の写像が要る。
+fn logical_line_spans(body: &str) -> Vec<LogicalLine> {
     let mut out = Vec::new();
-    let mut pending = String::new();
-    for line in body.lines() {
-        if let Some(joined) = line.strip_suffix('\\') {
-            pending.push_str(joined);
-            pending.push(' ');
+    let mut text = String::new();
+    let mut segments = Vec::new();
+    for (base, raw_line) in line_spans(body) {
+        let line = raw_line.strip_suffix('\\').unwrap_or(raw_line);
+        segments.push((text.len(), base, line.len()));
+        text.push_str(line);
+        if raw_line.strip_suffix('\\').is_some() {
+            text.push(' ');
         } else {
-            pending.push_str(line);
-            out.push(std::mem::take(&mut pending));
+            out.push(LogicalLine {
+                text: std::mem::take(&mut text),
+                segments: std::mem::take(&mut segments),
+            });
         }
     }
-    if !pending.is_empty() {
-        out.push(pending);
+    if !text.is_empty() {
+        out.push(LogicalLine { text, segments });
     }
     out
 }
 
-/// 行の中でコマンド位置にある語 `word` から後ろの部分。無ければ None。コマンド位置は行頭か、直前（空白を除く）が英数字・かな・漢字でない位置（句読点・全角コロン・箇条書き・引用・番号付きの後ろ）、sudo 等の前置語の直後、語の直後の引数が `-` か URL で始まるとき。文中の言及（直前に英数字・かな・漢字が続く）は対象にしない。
-fn command_word_at<'a>(line: &'a str, word: &str) -> Option<&'a str> {
+/// 行の中でコマンド位置にある語 `word` から後ろの部分。無ければ None。コマンド位置は行頭か、直前（空白を除く）が英数字・かな・漢字でない位置（句読点・全角コロン・箇条書き・引用・番号付きの後ろ）、sudo 等の前置語の直後、語の直後の引数が `-` か URL で始まるとき。文中の言及（直前に英数字・かな・漢字が続く場合と、直後の最初の語がかな・漢字で始まる説明の場合）は対象にしない。sudo 等の前置語の直後は説明の形でもコマンドとみなす。
+fn command_word_at<'a>(line: &'a str, word: &str) -> Option<(usize, &'a str)> {
     const PREFIX_WORDS: [&str; 4] = ["sudo", "env", "xargs", "nohup"];
-    let trimmed = line.trim_start();
-    let mut rest = trimmed;
-    while let Some(at) = rest.find(word) {
-        let before = rest[..at].trim_end();
+    line.match_indices(word).find_map(|(at, _)| {
+        let before = line[..at].trim_end();
+        let prefixed = PREFIX_WORDS.iter().any(|w| {
+            before.strip_suffix(w).is_some_and(|head| {
+                head.chars()
+                    .next_back()
+                    .is_none_or(|c| !c.is_alphanumeric())
+            })
+        });
         let before_ok = before
             .chars()
             .next_back()
             .is_none_or(|c| !c.is_alphanumeric())
-            || PREFIX_WORDS.iter().any(|w| {
-                before.strip_suffix(w).is_some_and(|head| {
-                    head.chars()
-                        .next_back()
-                        .is_none_or(|c| !c.is_alphanumeric())
-                })
-            });
-        let after = &rest[at + word.len()..];
+            || prefixed;
+        let after = &line[at + word.len()..];
         // 直前の文字で判定できない形（Run curl・次に curl・まず wget）も、直後の引数が - か URL で始まればコマンド位置とみなす。
         let arg = after.trim_start();
         let arg_like =
             arg.starts_with('-') || arg.starts_with("http://") || arg.starts_with("https://");
+        let first = arg.split_whitespace().next().unwrap_or("");
+        let mention = first
+            .chars()
+            .next()
+            .is_some_and(|c| c.is_alphanumeric() && !c.is_ascii());
         let word_char = |c: char| c.is_alphanumeric() || c == '_';
-        if (before_ok || arg_like) && after.chars().next().is_none_or(|c| !word_char(c)) {
-            return Some(&rest[at..]);
-        }
-        rest = after;
-    }
-    None
+        ((before_ok || arg_like)
+            && (prefixed || !mention)
+            && after.chars().next().is_none_or(|c| !word_char(c)))
+        .then_some((at, &line[at..]))
+    })
 }
 
 /// 内部制御用のセンチネル・タグ（思考・システムの内部タグ）。どれも `<` で始まる。
@@ -457,16 +531,16 @@ fn format_pattern(
     body: &str,
     marks: &Marks,
     settings: &ReplyGuardSettings,
-) -> Option<ReplyGuardPattern> {
+) -> Option<(ReplyGuardPattern, usize)> {
     if body.trim().is_empty() {
-        return Some(ReplyGuardPattern::EmptyBody);
+        return Some((ReplyGuardPattern::EmptyBody, 0));
     }
     // 行数は改行の数 + 1 以下。しきい値に届かない本文は行ごとの検査をしない。
     if !settings.relax_code_paste
         && marks.newlines + 1 >= thresholds::CODE_PASTE_MIN_LINES
         && is_code_paste_dump(body)
     {
-        return Some(ReplyGuardPattern::CodePasteDump);
+        return Some((ReplyGuardPattern::CodePasteDump, 0));
     }
     None
 }
@@ -596,13 +670,14 @@ fn starts_with_date(t: &str) -> bool {
 /// 暴走系: 同じ空でない行が連続で並ぶ（フェンスの中も対象。空行は連続を切る）。
 /// 比較は行末の空白だけを除き、字下げの違いは別の行と数える（入れ子のコードの
 /// 閉じの `}`・`end`・`</div>` が字下げを変えて並ぶのを暴走と誤らない）。
-fn runaway_pattern(body: &str, marks: &Marks) -> Option<ReplyGuardPattern> {
+fn runaway_pattern(body: &str, marks: &Marks) -> Option<(ReplyGuardPattern, usize)> {
     if marks.newlines + 1 < thresholds::REPETITION_RUN_MIN {
         return None;
     }
     let mut current: Option<&str> = None;
     let mut run = 0;
-    for line in body.lines() {
+    let mut run_start = 0;
+    for (base, line) in line_spans(body) {
         let trimmed = line.trim_end();
         if trimmed.is_empty() {
             current = None;
@@ -613,9 +688,10 @@ fn runaway_pattern(body: &str, marks: &Marks) -> Option<ReplyGuardPattern> {
         } else {
             current = Some(trimmed);
             run = 1;
+            run_start = base;
         }
         if run >= thresholds::REPETITION_RUN_MIN {
-            return Some(ReplyGuardPattern::Repetition);
+            return Some((ReplyGuardPattern::Repetition, run_start));
         }
     }
     None
@@ -635,12 +711,16 @@ mod tests {
         }
     }
 
-    /// 止めたときのパターン。通した場合はパニック（本文は合成データ）。
-    fn blocked_pattern(body: &str, settings: &ReplyGuardSettings) -> ReplyGuardPattern {
+    /// 止めたときの理由。通した場合はパニック（本文は合成データ）。
+    fn block_reason(body: &str, settings: &ReplyGuardSettings) -> ReplyGuardReason {
         match check_reply_body(body, settings) {
-            ReplyGuardVerdict::Block(reason) => reason.pattern,
+            ReplyGuardVerdict::Block(reason) => reason,
             ReplyGuardVerdict::Allow => panic!("should block, but allowed: {body:?}"),
         }
+    }
+
+    fn blocked_pattern(body: &str, settings: &ReplyGuardSettings) -> ReplyGuardPattern {
+        block_reason(body, settings).pattern
     }
 
     fn blocks(body: &str) -> ReplyGuardPattern {
@@ -762,11 +842,87 @@ mod tests {
         for body in [
             "curl の -H フラグの意味を説明します",
             "curling の資料 http://127.0.0.1:8080/docs を参照",
+            "echo curl internal-api/v1 http://127.0.0.1:8080/x",
             "この curl のあとの http://127.0.0.1:8080/x は例です",
             "visudo curl という連続の語の例 http://127.0.0.1:8080/x です",
         ] {
             is_allowed(body, &strict());
         }
+    }
+
+    #[test]
+    fn logical_line_positions_skip_the_inserted_separator() {
+        let body = "ab\\\n cd";
+        let logical = logical_line_spans(body).remove(0);
+        assert_eq!(logical.text, "ab  cd");
+        assert_eq!(logical.original_at(1), Some(1));
+        assert_eq!(logical.original_at(2), None);
+        assert_eq!(logical.original_at(4), Some(body.find('c').unwrap()));
+    }
+
+    #[test]
+    fn match_at_points_to_the_detected_evidence() {
+        let body = format!("task-1 の結果: Bearer {} です", token_of(20));
+        let reason = block_reason(&body, &strict());
+        assert_eq!(reason.pattern, ReplyGuardPattern::CredentialShape);
+        assert_eq!(reason.match_at, body.find("Bearer").unwrap());
+
+        let body = "この curl は説明の例です
+curl --header 'X-API-Key: synthetic' internal-api/v1";
+        let reason = block_reason(body, &strict());
+        assert_eq!(reason.pattern, ReplyGuardPattern::ExecutionScript);
+        assert_eq!(reason.match_at, body.rfind("curl").unwrap());
+
+        let body = "curl は通信に使うツールです curl -s http://127.0.0.1:8080/v1/jobs";
+        let reason = block_reason(body, &strict());
+        assert_eq!(reason.pattern, ReplyGuardPattern::ExecutionScript);
+        assert_eq!(reason.match_at, body.rfind("curl").unwrap());
+
+        let repeated = "同じ行です\n".repeat(5);
+        let body = format!("導入です\n{repeated}");
+        let reason = block_reason(&body, &strict());
+        assert_eq!(reason.pattern, ReplyGuardPattern::Repetition);
+        assert_eq!(reason.match_at, body.find("同じ行です").unwrap());
+    }
+
+    #[test]
+    fn match_at_points_to_later_evidence_after_harmless_marks() {
+        let body = format!("Bearer short です\n次: Bearer {} です", token_of(20));
+        let reason = block_reason(&body, &strict());
+        assert_eq!(reason.pattern, ReplyGuardPattern::CredentialShape);
+        assert_eq!(reason.match_at, body.rfind("Bearer").unwrap());
+
+        let body = format!("task-example を進めます\n鍵: sk-{}", token_of(20));
+        let reason = block_reason(&body, &strict());
+        assert_eq!(reason.pattern, ReplyGuardPattern::CredentialShape);
+        assert_eq!(reason.match_at, body.rfind("sk-").unwrap());
+
+        let body = "説明です\n-----BEGIN EC PRIVATE KEY-----\n(dummy)";
+        let reason = block_reason(body, &strict());
+        assert_eq!(reason.pattern, ReplyGuardPattern::CredentialShape);
+        assert_eq!(reason.match_at, body.find("-----BEGIN").unwrap());
+
+        let body = "前置です<think>内部メモ</think>";
+        let reason = block_reason(body, &strict());
+        assert_eq!(reason.pattern, ReplyGuardPattern::InternalSentinel);
+        assert_eq!(reason.match_at, body.find("<think>").unwrap());
+
+        let body =
+            "curl だけの言及です\ncurl -X POST \\\n  --data '{\"q\":1}' \\\n  internal-api/v1";
+        let reason = block_reason(body, &strict());
+        assert_eq!(reason.pattern, ReplyGuardPattern::ExecutionScript);
+        assert_eq!(reason.match_at, body.find("curl -X").unwrap());
+
+        let body =
+            "前置です\nenv DEBUG=1 \\\n  curl -X POST \\\n  --data '{\"q\":1}' internal-api/v1";
+        let reason = block_reason(body, &strict());
+        assert_eq!(reason.pattern, ReplyGuardPattern::ExecutionScript);
+        assert_eq!(reason.match_at, body.find("curl").unwrap());
+
+        let body = "wget -q http://127.0.0.1:8080/pkg.tar; curl -s http://127.0.0.1:8080/v1/jobs";
+        let reason = block_reason(body, &strict());
+        assert_eq!(reason.pattern, ReplyGuardPattern::ExecutionScript);
+        assert_eq!(reason.match_at, body.find("wget").unwrap());
     }
 
     #[test]
