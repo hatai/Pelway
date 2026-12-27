@@ -435,6 +435,24 @@ fn bot_secret_posts_are_rejected_generically_and_not_listed() {
 #[test]
 fn only_human_channel_admin_can_relax_code_paste() {
     let (addr, _store) = spawn_server();
+    let (status, resp) = post_guard_settings(addr, "ch-absent", ME, "human");
+    assert_eq!(status, 404, "無いチャンネルは 404: {resp}");
+    for body in [
+        br#"{"relax_code_paste":"yes"}"#.as_slice(),
+        br#"{"relax_code_paste":true,"unexpected":true}"#.as_slice(),
+    ] {
+        let (status, resp) = http(
+            addr,
+            "POST",
+            &channel_reply_guard_settings_path(&ChannelId::from(CH)),
+            &[
+                ("x-pelway-member-id", ME),
+                ("x-pelway-member-kind", "human"),
+            ],
+            body,
+        );
+        assert_eq!(status, 400, "設定 JSON の型と未知のキーは拒否する: {resp}");
+    }
     let paste = (0..30)
         .map(|i| format!("let value{i} = compute({i});"))
         .collect::<Vec<_>>()

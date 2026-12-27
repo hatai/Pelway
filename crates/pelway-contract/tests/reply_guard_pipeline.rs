@@ -4,7 +4,7 @@
 use std::sync::{Arc, Mutex};
 
 use pelway_contract::ids::{ChannelId, MemberId, WorkspaceId};
-use pelway_contract::member::MemberKind::{Bot, Human};
+use pelway_contract::member::MemberKind::{Bot, ExternalAgent, ExternalTool, Human};
 use pelway_contract::member::{ChannelMember, MemberKind};
 use pelway_contract::message::Channel;
 use pelway_contract::reply_guard::ReplyGuardPattern::*;
@@ -236,9 +236,31 @@ fn relaxed_channel_still_blocks_leak_and_runaway() {
                     display_name: "ハル".to_owned(),
                     member_kind: Bot,
                 },
+                ChannelMember {
+                    member_id: MemberId::from("m-ext-agent"),
+                    display_name: "外部エージェント".to_owned(),
+                    member_kind: ExternalAgent,
+                },
+                ChannelMember {
+                    member_id: MemberId::from("m-ext-tool"),
+                    display_name: "外部ツール".to_owned(),
+                    member_kind: ExternalTool,
+                },
             ],
         })
         .expect("2 つ目のチャンネルを作れる");
+    for (actor, kind) in [
+        ("m-ext-agent", ExternalAgent),
+        ("m-ext-agent", Human),
+        ("m-ext-tool", ExternalTool),
+        ("m-ext-tool", Human),
+    ] {
+        assert_eq!(
+            store.set_reply_guard_settings(&other_channel, &MemberId::from(actor), kind, relaxed),
+            Err(pelway_contract::store::ReplyGuardSettingsError::Forbidden),
+            "サーバー側の記録で外部主体と分かる操作者は緩和できない"
+        );
+    }
     let mut other_post = msg(BOT, Bot, paste.clone());
     other_post.channel_id = other_channel;
     assert_eq!(
