@@ -6,10 +6,17 @@ import type { KeyboardEvent } from "octane";
 import { Composer, type ComposerProps } from "./Composer";
 import { InfoPanel } from "./InfoPanel";
 import { ListStatus, type ConnectionStatus } from "./ListStatus";
+import { groupThreads } from "./thread";
+import type { TimelineMessage } from "./MessageRow";
+import { ThreadPane, threadButtonId } from "./ThreadPane";
 import { Timeline, type TimelineProps } from "./Timeline";
 
 export interface ChannelViewProps
-  extends Omit<ComposerProps, "channelName">, Omit<TimelineProps, "label" | "connection"> {
+  extends
+    Pick<ComposerProps, "locale" | "members" | "decideKey">,
+    Omit<TimelineProps, "label" | "connection" | "openThreadId" | "failedThreadIds" | "onToggleThread"> {
+  /** 投稿がサーバーに保存されたら true。スレッドへの返信には、最初の発言の id を渡す。 */
+  onPost: (body: string, threadRootId?: string) => Promise<boolean>;
   connection: ConnectionStatus;
   /** つながらない理由の文。分からないときは null。 */
   offlineReason?: string | null;
@@ -35,6 +42,12 @@ export type ChannelViewName = "today" | "channel";
 type Side = "rail" | "info";
 
 /**
+ * スレッドの見分け。サーバーが記録を失うと、別の発言に同じ id が付くことがあるので、投稿者と本文も合わせる。
+ * 時刻は使わない。デモのサーバーは、起動のたびに最初の発言を今の時刻で作り直す。
+ */
+const threadKey = ({ id, authorId, body }: TimelineMessage) => JSON.stringify([id, authorId, body]);
+
+/**
  * 上の帯にデモの印を置き、その下に 3 列を並べる。左は画面と表示ユーザーの切り替え、中央は「今日」か、チャンネルの会話と
  * 入力欄、右は情報パネル。
  */
@@ -46,6 +59,25 @@ export function ChannelView(props: ChannelViewProps) {
   const viewerName = viewers.find((viewer) => viewer.id === viewerId)?.name;
   const viewingAs = viewerName === undefined ? null : message(locale, "rail-viewing-as", { name: viewerName });
   const [openSide, setOpenSide] = useState<Side | null>(null);
+  const { roots, replies } = groupThreads(messages);
+  /** 今開いているスレッドと、開いたことのあるスレッド。 */
+  const [openThread, setOpenThread] = useState<string | null>(null);
+  const [visitedThreads, setVisitedThreads] = useState<readonly string[]>([]);
+  const [failedThreads, setFailedThreads] = useState<readonly string[]>([]);
+  const threadRoot = roots.find((root) => threadKey(root) === openThread);
+  const toggleThread = (rootId: string) => {
+    const root = roots.find(({ id }) => id === rootId);
+    if (root === undefined || root === threadRoot) {
+      setOpenThread(null);
+      document.getElementById(threadButtonId(rootId))?.focus({ preventScroll: true });
+      return;
+    }
+    const key = threadKey(root);
+    setOpenThread(key);
+    setVisitedThreads((keys) => (keys.includes(key) ? keys : [...keys, key]));
+  };
+  const markFailed = (key: string, failed: boolean) =>
+    setFailedThreads((keys) => [...keys.filter((other) => other !== key), ...(failed ? [key] : [])]);
   const baseId = useId();
   const sides = { rail: useRef<HTMLElement | null>(null), info: useRef<HTMLElement | null>(null) };
   const toggles = { rail: useRef<HTMLButtonElement | null>(null), info: useRef<HTMLButtonElement | null>(null) };
@@ -170,6 +202,9 @@ export function ChannelView(props: ChannelViewProps) {
                   messages={messages}
                   viewerId={viewerId}
                   connection={connection}
+                  openThreadId={threadRoot?.id ?? null}
+                  failedThreadIds={roots.filter((root) => failedThreads.includes(threadKey(root))).map(({ id }) => id)}
+                  onToggleThread={toggleThread}
                   approvals={approvals}
                   handovers={handovers}
                   onChangeAssignee={onChangeAssignee}
@@ -192,8 +227,35 @@ export function ChannelView(props: ChannelViewProps) {
               </>
             )}
           </div>
+          {channelName === null
+            ? null
+            : roots
+                .filter((root) => visitedThreads.includes(threadKey(root)))
+                .map((root) => (
+                  <ThreadPane
+                    key={threadKey(root)}
+                    locale={locale}
+                    channelName={channelName}
+                    members={members}
+                    decideKey={decideKey}
+                    root={root}
+                    replies={replies.get(root.id) ?? []}
+                    viewerId={viewerId}
+                    canPost={canPost}
+                    isOpen={root === threadRoot}
+                    hidden={isToday}
+                    onPost={(body) => onPost(body, root.id)}
+                    onFailedChange={(failed) => markFailed(threadKey(root), failed)}
+                    onClose={() => toggleThread(root.id)}
+                  />
+                ))}
         </div>
-        <aside class="pw-info" {...sideProps("info", infoLabel)}>
+        {/* スレッドを開いている間は、右の列をスレッドに譲る。ボタンで重ねて出したときは見せる。 */}
+        <aside
+          class="pw-info"
+          hidden={threadRoot !== undefined && !isToday && openSide !== "info"}
+          {...sideProps("info", infoLabel)}
+        >
           <InfoPanel locale={locale} members={members} aiWaiting={aiWaiting} />
         </aside>
       </div>

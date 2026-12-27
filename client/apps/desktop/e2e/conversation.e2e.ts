@@ -348,6 +348,72 @@ test("Tab を押し続けても、フォーカスが上の帯のボタンで止�
   await expect(screen.getByRole("button", "情報")).not.toBeFocused();
 });
 
+for (const [width, height] of [
+  [1440, 900],
+  [960, 640],
+  [560, 380],
+] as const) {
+  test(`スレッドをキーボードで開いて返信し、閉じられる: ${width}×${height}`, async ({
+    keyboard,
+    resize,
+    screen,
+    server,
+  }) => {
+    await resize(width, height);
+    const root = server.messages.at(-1);
+    server.addMessage("m-sato", "human", "佐藤の返信", undefined, root?.message_id);
+    const open = screen.getByRole("button", "返信 1 件");
+    await expect(open).toBeVisible();
+    await open.focus();
+    await keyboard.press("Enter");
+    const pane = screen.getByRole("region", "スレッド");
+    const reply = screen.getByRole("textbox", "スレッドに返信");
+    await expect(reply).toBeFocused();
+    await expect(reply).toHaveValue("");
+    await expect(pane).toBeInViewport({ ratio: 1 });
+    await expect(screen.getByText("デモ・模擬応答")).toBeInViewport({ ratio: 1 });
+    if (width >= 960) {
+      const [compose, side] = [await box(screen.getByRole("textbox", "メッセージ")), await box(pane)];
+      expect(compose.x + compose.width).toBeLessThanOrEqual(side.x);
+    }
+    await expect(screen.getByRole("complementary", "情報")).toBeHidden();
+
+    await keyboard.type("宛先を確かめます");
+    await keyboard.press("Enter");
+    await expect(pane.getByText("宛先を確かめます")).toBeInViewport();
+    expect(server.messages.at(-1)).toMatchObject({ body: "宛先を確かめます", thread_root: root?.message_id });
+    await expect(reply).toHaveValue("");
+
+    await keyboard.press("Escape");
+    await expect(pane).toBeHidden();
+    await expect(screen.getByRole("button", "返信 2 件")).toBeFocused();
+  });
+}
+
+test("Enter を押し続けてスレッドを開閉しても、書きかけの返信を送らず、開き直さない", async ({
+  keyboard,
+  screen,
+  server,
+}) => {
+  const count = server.messages.length;
+  const hold = async () => {
+    for (let i = 0; i < 5; i += 1) await keyboard.down("Enter");
+    await keyboard.up("Enter");
+  };
+  const open = screen.getByRole("button", "スレッドに返信").first();
+  const reply = screen.getByRole("textbox", "スレッドに返信");
+  await open.tap();
+  await reply.fill("書きかけ");
+  await screen.getByRole("button", "閉じる").focus();
+  await hold();
+  await expect(reply).toBeHidden();
+  await expect(open).toBeFocused();
+  await hold();
+  await expect(reply).toBeFocused();
+  await expect(reply).toHaveValue("書きかけ");
+  expect(server.messages).toHaveLength(count);
+});
+
 test("Electron の窓は、960×640 より小さくできない", async ({ electron, platform }) => {
   if (platform === "web" || electron === undefined) return test.skip(true, "窓の大きさを決めるのは Electron だけ");
   const [width = 0, height = 0] = await electron.evaluate(

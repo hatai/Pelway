@@ -11,6 +11,7 @@
   .pw-timeline,
   .pw-rail,
   .pw-info,
+  .pw-thread,
   .pw-approval-title,
   .pw-handover-title
 ):focus-visible {
@@ -37,9 +38,18 @@
   background: var(--pw-acc-fill);
 }
 
-:is(.pw-button-secondary, .pw-input, .pw-list-option, .pw-card) {
+:is(.pw-button-secondary, .pw-button-quiet, .pw-input, .pw-list-option, .pw-card) {
   color: var(--pw-ink);
   background: var(--pw-tile);
+}
+
+.pw-button-quiet {
+  min-height: var(--pw-size-h-chip);
+  border: 0;
+  padding: 0;
+  color: var(--pw-sub);
+  font: var(--pw-type-caption);
+  letter-spacing: var(--pw-type-caption-letter-spacing);
 }
 
 .pw-button-danger {
@@ -265,6 +275,7 @@
   flex: 1;
   min-inline-size: 0;
   display: flex;
+  gap: var(--pw-space-gutter);
 }
 
 :is(.pw-rail, .pw-info) {
@@ -338,6 +349,18 @@
   }
 }
 
+@media (width < 960px) {
+  .pw-thread {
+    position: absolute;
+    inset-block-start: 0;
+    inset-block-end: 0;
+    inset-inline-end: 0;
+    max-inline-size: 100%;
+    border: var(--pw-border-overlay);
+    box-shadow: var(--pw-shadow-overlay);
+  }
+}
+
 .pw-info-group {
   display: grid;
   gap: var(--pw-space-8);
@@ -378,7 +401,7 @@
   letter-spacing: var(--pw-type-caption-letter-spacing);
 }
 
-.pw-conversation {
+:is(.pw-conversation, .pw-thread) {
   flex: 1;
   display: flex;
   flex-direction: column;
@@ -389,6 +412,19 @@
   padding: var(--pw-space-tile-pad-y) var(--pw-space-tile-pad-x);
   color: var(--pw-ink);
   background: var(--pw-tile);
+}
+
+/* 上の flex: 1 を打ち消し、決めた幅で会話の右に置く。 */
+.pw-thread {
+  box-sizing: border-box;
+  flex: none;
+  inline-size: var(--pw-size-pane);
+}
+
+.pw-thread-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
 }
 
 .pw-conversation-title {
@@ -666,7 +702,7 @@
   background: var(--pw-selected-wash);
 }
 
-.pw-conversation[hidden] {
+:is(.pw-conversation, .pw-thread, .pw-info)[hidden] {
   display: none;
 }
 

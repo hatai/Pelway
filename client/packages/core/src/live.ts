@@ -91,6 +91,8 @@ export interface PendingPost {
   readonly body: string;
   readonly channelId: string;
   readonly author: ChannelMember;
+  /** スレッドへの返信なら、その最初の発言の id。 */
+  readonly threadRoot: string | null;
 }
 
 /** `network` は接続できない、`timeout` は期限までに応答が終わらない、`status` は成功でない応答、`response` は契約の形でない応答。 */
@@ -292,11 +294,11 @@ export class LiveSession {
   }
 
   /** 今の表示ユーザーとチャンネルに宛てた投稿を作る。チャンネルが無いか、履歴をまだ取れていなければ null。送り直すときは同じ値を `post` に渡す。 */
-  createPost(body: string): PendingPost | null {
+  createPost(body: string, threadRoot: string | null = null): PendingPost | null {
     const { channel, actorId, canPost } = this.#snapshot;
     const author = findHuman(channel, actorId);
     if (channel === null || author === undefined || !canPost) return null;
-    return { clientMsgId: crypto.randomUUID(), body, channelId: channel.channel_id, author };
+    return { clientMsgId: crypto.randomUUID(), body, channelId: channel.channel_id, author, threadRoot };
   }
 
   /**
@@ -305,7 +307,11 @@ export class LiveSession {
    */
   post(pending: PendingPost): Promise<StoredMessage> {
     return this.#enqueue(async () => {
-      const request: PostMessageRequest = { client_msg_id: pending.clientMsgId, body: pending.body, thread_root: null };
+      const request: PostMessageRequest = {
+        client_msg_id: pending.clientMsgId,
+        body: pending.body,
+        thread_root: pending.threadRoot,
+      };
       let saved: StoredMessage;
       try {
         const path = `/v1/channels/${encodeURIComponent(pending.channelId)}/messages`;

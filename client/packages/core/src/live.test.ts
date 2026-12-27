@@ -34,6 +34,17 @@ const failure = (promise: Promise<unknown>) =>
     (error: unknown) => (error instanceof LiveError ? [error.kind, error.status] : error),
   );
 
+test("スレッドへの返信は、最初の発言の id を付けて送る", async () => {
+  const { server, session } = setup();
+  await session.refresh();
+  const root = server.messages[0]?.message_id ?? "";
+  const reply = session.createPost("返信", root);
+  if (reply === null) throw new Error("チャンネルを取得していない");
+  await session.post(reply);
+  expect(server.messages.at(-1)).toMatchObject({ body: "返信", thread_root: root });
+  expect(session.getSnapshot().messages.at(-1)).toMatchObject({ body: "返信", thread_root: root });
+});
+
 describe("取得", () => {
   test("チャンネル一覧と最初のチャンネルのメッセージを actor クエリ付きで取り、接続中になる", async () => {
     const { server, session } = setup();

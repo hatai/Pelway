@@ -1,6 +1,6 @@
 import { fn } from "storybook/test";
 import { asReact, type Story, type StoryMeta } from "../../story";
-import { APPROVAL_ITEM, DECISION_ITEM, HANDOVER_ITEM, MESSAGES } from "../../story-fixtures";
+import { APPROVAL_ITEM, DECISION_ITEM, HANDOVER_ITEM, MESSAGES, REPLIES } from "../../story-fixtures";
 import { Timeline, type TimelineProps } from "./Timeline";
 
 export default {
@@ -16,6 +16,9 @@ export default {
     decisions: [],
     onDecide: fn(),
     connection: "connected",
+    openThreadId: null,
+    failedThreadIds: [],
+    onToggleThread: fn(),
     onApprove: fn(),
     onRevise: fn(async () => true),
     onShowLatest: fn(),
@@ -31,5 +34,8 @@ export const WithHandover: Story<TimelineProps> = {
     approvals: [{ ...APPROVAL_ITEM, status: "sent", simulated: true, canAct: false }],
     handovers: [HANDOVER_ITEM],
   },
+};
+export const WithReplies: Story<TimelineProps> = {
+  args: { messages: [...MESSAGES, ...REPLIES], failedThreadIds: ["message-1"] },
 };
 export const Empty: Story<TimelineProps> = { args: { messages: [] } };
