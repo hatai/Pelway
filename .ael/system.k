@@ -32,7 +32,7 @@ ael.Component("demo_server") {
     statement = "pelway-http に置いたデモ用サーバーのバイナリで、デモ実装を組み立てる。"
     forbids = [
         ael.Forbid(ref.component("llm")) {
-            reason = "pelway-http の src/ から LLM へは pelway-runner を通す（ADR 0008）。"
+            reason = "pelway-http の src/ から LLM へは pelway-runner を通す（#1158。ゲートウェイ越しに使う前提は ADR 0008）。"
         }
     ]
 }
@@ -43,7 +43,7 @@ ael.Component("http") {
     parent = ref.component("outside_demo")
     forbids = [
         ael.Forbid(ref.component("llm")) {
-            reason = "pelway-http の src/ から LLM へは pelway-runner を通す（ADR 0008）。"
+            reason = "pelway-http の src/ から LLM へは pelway-runner を通す（#1158。ゲートウェイ越しに使う前提は ADR 0008）。"
         }
     ]
 }
