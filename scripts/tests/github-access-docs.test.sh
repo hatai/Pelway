@@ -96,8 +96,9 @@ check codex_review_decision_makers_rfa .agents/skills/implement-issue/references
 check basis_pr_decision_command .agents/skills/review-pr/references/basis.md \
   '## PR のコメントの決定' \
   'repos/hatai/Pelway/issues/<PR 番号>/comments' \
-  '.user.login == "hatai"' \
-  '.created_at == .updated_at'
+  '.user.login == "hatai" and .created_at == .updated_at' \
+  '確かめたものとして扱い' \
+  '確かめの結果が渡されていなければ'
 check codex_review_fallback .agents/skills/review-pr/SKILL.md \
   '`pull_request_read`' \
   '`read_issue`' \
