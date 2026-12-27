@@ -255,10 +255,26 @@ fn resend_is_idempotent_and_conflicts_on_different_attachments() {
     assert_eq!(f.files().len(), 2, "二重に保存されている: {:?}", f.files());
 }
 
+/// 暗号化の印が付いた、中身が空の項目を 1 つ持つ ZIP。
+fn encrypted_zip() -> Vec<u8> {
+    let entry = [b"\x01\0".as_slice(), &[0; 18], b"\x01\0"].concat();
+    let local = [b"PK\x03\x04\x14\0", &entry[..], b"\0\0a"].concat();
+    let central = [b"PK\x01\x02\x14\0\x14\0", &entry[..], &[0; 16], b"a"].concat();
+    let (size, offset) = (central.len() as u8, local.len() as u8);
+    let end = [size, 0, 0, 0, offset, 0, 0, 0, 0, 0];
+    [
+        &local,
+        &central,
+        b"PK\x05\x06\0\0\0\0\x01\0\x01\0".as_slice(),
+        &end,
+    ]
+    .concat()
+}
+
 #[test]
 fn origin_is_decided_by_the_server() {
     let mut f = fixture("origin");
-    let zip = b"PK\x03\x04\x14\x00\x01\x00rest";
+    let zip = &encrypted_zip();
     let staged = f.stage(zip);
     let human = f
         .post(message(None, vec![attachment("a.zip", &staged)]))
@@ -298,7 +314,7 @@ fn failed_move_leaves_no_message_and_no_file() {
     let lost = f
         .files()
         .into_iter()
-        .find(|p| p.ends_with(second.id().0.as_str()));
+        .find(|p| p.contains(second.id().0.as_str()));
     std::fs::remove_file(f.root.join(lost.expect("一時ファイル"))).expect("remove");
     let input = vec![attachment("a.txt", &first), attachment("b.txt", &second)];
     assert_eq!(

@@ -189,6 +189,10 @@ impl AttachmentStorage for AttachmentVault {
         saved.extend(rows.into_iter().map(|row| (row.attachment_id.clone(), row)));
         for attachment in attachments {
             state.staged.remove(&attachment.staged);
+            // 中身は移したので、残るのは空のディレクトリ。消せなくても、次に開いたときに消える。
+            let _ = self
+                .files
+                .remove_staged(workspace_id.as_str(), &attachment.staged.0);
         }
         Ok(refs)
     }

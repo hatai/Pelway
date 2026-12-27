@@ -1,23 +1,18 @@
-//! 受領したバイト列からの MIME と暗号化の判定。投稿者の宣言は見ない。
+//! 受領したバイト列からの MIME の判定。投稿者の宣言は見ない。
 //!
-//! 読み違えても安全な側に倒す。知らない形式は「判定できない」とし、呼び出し側が断る。
-//! 暗号化の判定は目安で、`Plain` は「中身を検査できる」ことの保証ではない
-//! （中身を取り出せない添付は、出口検査が別に止める）。
+//! 知らない形式は「判定できない」とし、呼び出し側が断る。ここで見るのは先頭の印と、文字として
+//! 読めるかまで。構造は、書き終えてから [`crate::structure`] が確かめる。
 
-use crate::vault::Encryption;
-
-const PDF: &str = "application/pdf";
-const ZIP: &str = "application/zip";
-const TEXT: &str = "text/plain";
-const PDF_ENCRYPT_KEY: &[u8] = b"/Encrypt";
+pub(crate) const PDF: &str = "application/pdf";
+pub(crate) const ZIP: &str = "application/zip";
+pub(crate) const TEXT: &str = "text/plain";
 
 /// 分けて届くバイト列を順に見る。
 #[derive(Default)]
 pub(crate) struct Sniffer {
     kind: Option<&'static str>,
     started: bool,
-    encrypted: bool,
-    /// 前の回の末尾のうち、続きと合わせて見るもの。
+    /// 前の回の末尾で、文字の途中のもの。
     carry: Vec<u8>,
 }
 
@@ -27,27 +22,14 @@ impl Sniffer {
         if !self.started && !part.is_empty() {
             self.started = true;
             self.kind = Some(magic(part).unwrap_or(TEXT));
-            // ZIP は、最初の項目の汎用フラグのビット 0 が暗号化を表す。
-            self.encrypted = self.kind == Some(ZIP) && part.get(6).is_some_and(|b| b & 1 == 1);
         }
-        match self.kind {
-            Some(TEXT) => self.check_text(part),
-            Some(PDF) if !self.encrypted => self.find_pdf_encryption(part),
-            _ => {}
+        if self.kind == Some(TEXT) {
+            self.check_text(part);
         }
     }
 
-    pub(crate) fn finish(self) -> Option<(&'static str, Encryption)> {
-        let kind = self.kind?;
-        if kind == TEXT && !self.carry.is_empty() {
-            return None;
-        }
-        let encryption = if self.encrypted {
-            Encryption::Encrypted
-        } else {
-            Encryption::Plain
-        };
-        Some((kind, encryption))
+    pub(crate) fn finish(self) -> Option<&'static str> {
+        self.kind.filter(|_| self.carry.is_empty())
     }
 
     fn check_text(&mut self, part: &[u8]) {
@@ -68,16 +50,6 @@ impl Sniffer {
             self.kind = None;
         }
         self.carry.drain(..rest);
-    }
-
-    fn find_pdf_encryption(&mut self, part: &[u8]) {
-        self.carry.extend_from_slice(part);
-        self.encrypted = self
-            .carry
-            .windows(PDF_ENCRYPT_KEY.len())
-            .any(|w| w == PDF_ENCRYPT_KEY);
-        let keep = self.carry.len().min(PDF_ENCRYPT_KEY.len() - 1);
-        self.carry.drain(..self.carry.len() - keep);
     }
 }
 
@@ -105,21 +77,17 @@ mod tests {
 
     #[test]
     fn recognises_types_across_part_boundaries() {
-        use Encryption::{Encrypted, Plain};
-        let cases: [(&[&[u8]], _); 14] = [
-            (&[b"%PDF-1.7 trailer"], Some((PDF, Plain))),
-            (&[b"%PDF-1.7 /Enc", b"rypt 5 0 R"], Some((PDF, Encrypted))),
-            (&[b"%PDF-1.7 /Encrypt", b" 5 0 R"], Some((PDF, Encrypted))),
-            (&[b"\x89PNG\r\n\x1a\n"], Some(("image/png", Plain))),
-            (&[b"\xff\xd8\xff\xe0"], Some(("image/jpeg", Plain))),
-            (&[b"GIF89a"], Some(("image/gif", Plain))),
-            (&[b"RIFF\0\0\0\0WEBPVP8 "], Some(("image/webp", Plain))),
+        let cases: [(&[&[u8]], _); 11] = [
+            (&[b"%PDF-1.7 trailer"], Some(PDF)),
+            (&[b"\x89PNG\r\n\x1a\n"], Some("image/png")),
+            (&[b"\xff\xd8\xff\xe0"], Some("image/jpeg")),
+            (&[b"GIF89a"], Some("image/gif")),
+            (&[b"RIFF\0\0\0\0WEBPVP8 "], Some("image/webp")),
             (&[b"RIFF\0\0\0\0WAVEfmt "], None),
-            (&[b"PK\x03\x04\x14\0\0\0"], Some((ZIP, Plain))),
-            (&[b"PK\x03\x04\x14\0\x01\0"], Some((ZIP, Encrypted))),
-            (&["一行目\r\n\t".as_bytes(), b"\x0c"], Some((TEXT, Plain))),
+            (&[b"PK\x03\x04\x14\0\0\0"], Some(ZIP)),
+            (&["一行目\r\n\t".as_bytes(), b"\x0c"], Some(TEXT)),
             // 「あ」（E3 81 82）が回の境目で分かれる。
-            (&[b"a\xe3", b"\x81", b"\x82"], Some((TEXT, Plain))),
+            (&[b"a\xe3", b"\x81", b"\x82"], Some(TEXT)),
             (&[b"a\xe3\x81"], None),
             (&[b"text", b"\x1b[31m", b"text"], None),
         ];

@@ -75,8 +75,6 @@ fn staged_content_is_measured_from_the_received_bytes() {
     assert_eq!(first.content().content_hash, expected);
     assert_eq!(twin.content().content_hash, expected);
     assert_ne!(big.content().content_hash, expected);
-    let zip = f.stage(b"PK\x03\x04\x14\x00\x01\x00rest");
-    assert_eq!(zip.content().encryption, Encryption::Encrypted);
 }
 
 #[test]
@@ -153,18 +151,121 @@ fn oversized_uploads_are_refused() {
 #[test]
 fn unlisted_types_are_refused() {
     let f = fixture("types");
-    let refused: [&[u8]; 5] = [
+    let zip = zip(&[0]);
+    let refused: [&[u8]; 17] = [
         b"",
         b"\x89PNG\r\n\x1a\nrest",
         b"\x7fELF\x02\x01\x01",
         b"text with nul\0",
         b"\x83\x65\x83\x58\x83\x67",
+        // 読み解かないと内容が決まらない、文字の形式。
+        b"<!DOCTYPE html><p>x</p>",
+        b"\xef\xbb\xbf \n<svg xmlns='http://www.w3.org/2000/svg'/>",
+        b"<?xml version='1.0'?><a/>",
+        b"{\\rtf1 x}",
+        b"{\"a\": \"\\u0042\"}\n",
+        b"[1]\n[2]\n",
+        // 途中で切れたか、構造を読めないもの。
+        &zip[..zip.len() - 1],
+        &zip[..zip.len() - 30],
+        b"PK\x03\x04\x14\0\0\0rest",
+        b"%PDF-1.7 trailer << /Size 1 >>",
+        b"%PDF-1.7\nstartxref\n9999\n%%EOF",
+        b"%PDF-1.7\nxref\n0 1\ntrailer << /Size 1\nstartxref\n9\n%%EOF",
     ];
     for bytes in refused {
         let err = f.vault.stage(&WS.into(), None, bytes).unwrap_err();
         assert_eq!(err, StageError::UnsupportedType, "{bytes:?}");
     }
     assert_eq!(f.files(), [""; 0]);
+}
+
+#[test]
+fn text_that_only_resembles_markup_is_accepted() {
+    let f = fixture("prose");
+    for text in [
+        "",
+        "< 3 件",
+        "[2026-12-27] 開始",
+        "{名前} さんへ",
+        "本文 <b>",
+    ] {
+        let text = format!("{text}\n");
+        assert_eq!(f.stage(text.as_bytes()).content().mime, "text/plain");
+    }
+}
+
+/// 項目ごとの汎用フラグを指定した ZIP。中身は空。
+fn zip(flags: &[u8]) -> Vec<u8> {
+    let (mut out, mut directory) = (Vec::new(), Vec::new());
+    for flag in flags {
+        let offset = u32::try_from(out.len()).expect("offset").to_le_bytes();
+        out.extend(b"PK\x03\x04\x14\0");
+        out.extend([&[*flag][..], &[0; 19], b"\x01\0\0\0a"].concat());
+        directory.extend(b"PK\x01\x02\x14\0\x14\0");
+        directory.extend([&[*flag][..], &[0; 19], b"\x01\0", &[0; 12], &offset, b"a"].concat());
+    }
+    let count = [u8::try_from(flags.len()).expect("count"), 0];
+    let sizes = [directory.len(), out.len()].map(|n| u32::try_from(n).expect("size").to_le_bytes());
+    out.extend(directory);
+    out.extend(b"PK\x05\x06\0\0\0\0");
+    out.extend([&count[..], &count, &sizes[0], &sizes[1], b"\x02\0ok"].concat());
+    out
+}
+
+/// 本文 `body` の後に、相互参照の部分 `xref` を置いた PDF。
+fn pdf(body: &str, xref: &str) -> Vec<u8> {
+    let head = format!("%PDF-1.7\n{body}\n");
+    format!("{head}{xref}\nstartxref\n{}\n%%EOF\n", head.len()).into_bytes()
+}
+
+#[test]
+fn encryption_is_read_from_the_structure() {
+    use Encryption::{Encrypted, Plain};
+    let f = fixture("encryption");
+    let table = |dict: &str| format!("xref\n0 1\n0000000000 65535 f \ntrailer\n<< {dict} >>");
+    let cases = [
+        (zip(&[0]), Plain),
+        (zip(&[0, 1]), Encrypted),
+        (zip(&[1, 0]), Encrypted),
+        (pdf("(/Encrypt 5 0 R)", &table("/Size 1")), Plain),
+        (
+            pdf(
+                "",
+                &table("/Info << /Encrypt 1 >> /A [/Encrypt] /B /Encrypt /C (\\)/Encrypt 1)"),
+            ),
+            Plain,
+        ),
+        (pdf("", &table("/Size 1 /Encrypt 5 0 R")), Encrypted),
+        (
+            pdf("", &table("/ID [<00><00>] % x\n/Encr#79pt<</V 4>>")),
+            Encrypted,
+        ),
+        (pdf("", "7 0 obj <</Type/XRef/Size 1>> stream"), Plain),
+        (
+            pdf("", "7 0 obj <</Type/XRef/Encrypt 5 0 R>> stream"),
+            Encrypted,
+        ),
+    ];
+    for (bytes, expected) in cases {
+        let staged = f.stage(&bytes);
+        let shown = String::from_utf8_lossy(&bytes);
+        assert_eq!(staged.content().encryption, expected, "{shown}");
+    }
+
+    let not_xref = pdf("", "7 0 obj <</Type/Page/Size 1>> endobj");
+    // 2 件目の暗号化した項目を、件数に数えない ZIP。末尾の記録は 24 バイト。
+    let mut uncounted = zip(&[0, 1]);
+    let end = uncounted.len() - 24;
+    uncounted[end + 8] = 1;
+    uncounted[end + 10] = 1;
+    // 中央ディレクトリと末尾の記録の間に、どこからも指されないバイトがある ZIP。
+    let mut shifted = zip(&[0]);
+    shifted.insert(shifted.len() - 24, 0);
+    for bytes in [not_xref, uncounted, shifted] {
+        let err = f.vault.stage(&WS.into(), None, &bytes[..]).unwrap_err();
+        assert_eq!(err, StageError::UnsupportedType);
+    }
 }
 
 #[test]
