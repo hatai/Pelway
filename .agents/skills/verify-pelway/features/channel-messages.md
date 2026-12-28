@@ -12,7 +12,7 @@
 
 ## How to get to it (user POV)
 
-田中（`m-tanaka`）が #案件B（`ch-demo-anken-b`）を開き、過去の発言 3 件を読んでから発言する。発言は `seq` の順に並び、あとから来た発言は `after_seq` で差分だけ読む。
+田中（`m-tanaka`）が #案件B（`ch-demo-anken-b`）を開き、過去の発言を読んでから発言する。発言は `seq` の順に並び、あとから来た発言は `after_seq` で差分だけ読む。
 
 ## Driving it with verify-run
 
