@@ -77,7 +77,8 @@ whose review was submitted before the declaration.
 
 Team reviews come in two forms. The older form is a pull request review by `pelway-review[bot]`. The current form is a
 PR comment whose first line starts with `<!-- ai-review ` (written by the skill `review-pr`), accepted only from authors
-with write access because anyone can comment on a public PR. Comment findings reuse the older `kind` names so weeks stay
+with write access and from `pelway-review[bot]` (both the login and the `Bot` type must match), because anyone can comment on
+a public PR. Comment findings reuse the older `kind` names so weeks stay
 comparable: the not-addressed section is the successor of `nit`. Their ids start with `c` (comment id) instead of `r`
 (review id), `state` is `COMMENTED`, `verdict` follows the declared `fix=` count, and the round is the declared
 `round=`, continued after the older rounds when one PR has both forms (`round_assignment` is `comment-marker`).

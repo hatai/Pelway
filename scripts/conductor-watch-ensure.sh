@@ -152,11 +152,13 @@ if [[ "$mode" == systemd ]]; then
   # ユーザーマネージャに取り込む（unit ファイルには環境を書き込まない）。
   vars=(PATH)
   [[ -n "${XDG_STATE_HOME:-}" ]] && vars+=(XDG_STATE_HOME)
-  if [[ -n "${PELWAY_WATCH_DEVELOPER:-}" ]]; then
-    vars+=(PELWAY_WATCH_DEVELOPER)
-  else
-    systemctl --user unset-environment PELWAY_WATCH_DEVELOPER 2>/dev/null || true
-  fi
+  for v in PELWAY_WATCH_DEVELOPER PELWAY_WATCH_DISK_LOW_GB; do
+    if [[ -n "${!v:-}" ]]; then
+      vars+=("$v")
+    else
+      systemctl --user unset-environment "$v" 2>/dev/null || true
+    fi
+  done
   systemctl --user import-environment "${vars[@]}" 2>/dev/null || true
   systemctl --user start "$UNIT"
 else

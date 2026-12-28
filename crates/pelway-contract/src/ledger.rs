@@ -33,7 +33,11 @@ use crate::approval::{
     CommentError, CommentSaved, ConfirmOutcomeError, ConfirmOutcomeRequest, ConfirmOutcomeResponse,
     ConfirmedResult, CreateCardError, Decider, OUTCOME_BASIS_MAX_CHARS, OutcomeConfirmation,
     ReviseError, ReviseOutcome, ReviseRequest, ReviseSnapshotError, SaveCommentRequest,
-    SendAttempt, SendResult, parse_comment_body,
+    SendAttempt, SendResult, SendRouteKind, parse_comment_body,
+};
+use crate::assignee::{
+    AssigneeChange, AssigneeError, ChangeAssigneeRequest, Handover, build_handover,
+    current_assignee,
 };
 use crate::decision::{
     CreateDecisionError, CreateDecisionRequest, DecideRequest, DecisionCard, DecisionError,
@@ -181,6 +185,10 @@ pub struct ApprovalLedger {
     handoff_log: HashMap<CardId, Vec<HandoffRecord>>,
     /// 判断待ち（A/B 決定。決定の正本。メモリのみ）。
     decisions: HashMap<DecisionId, DecisionCard>,
+    /// カードの元になった判断待ち（メモリのみ）。
+    card_decisions: HashMap<CardId, DecisionId>,
+    /// カードごとの担当変更の記録（#335。古い順。メモリのみ）。
+    assignee_log: HashMap<CardId, Vec<AssigneeChange>>,
     /// ワークスペースごとの承認の設定（ADR 0002・#86）。承認者の解決と
     /// 「依頼者が承認者を兼ねてよいか」の検査に使う。**カード作成時だけ**参照し、
     /// 既存カードの承認者（作成時に固定）には影響しない。
@@ -740,7 +748,7 @@ impl ApprovalLedger {
         }
     }
 
-    /// 明示的な承認（[`Self::begin_approve`] → [`Self::perform_simulated_send`]）。
+    /// 疑似送信での明示的な承認（[`Self::begin_approve`] → [`Self::perform_simulated_send`]）。
     /// `operator` は操作した人の身元（#86）。カードの承認者でなければ
     /// [`ApproveError::NotDecider`] で断る。
     ///
@@ -761,6 +769,11 @@ impl ApprovalLedger {
         let _guard = span.enter();
         match self.begin_approve(&req, operator)? {
             BeginApproval::Replay(outcome) => Ok(outcome),
+            // 見ていた送り方が違えば、予約を取り消して断る。済んだ承認の再送は上で返している。
+            BeginApproval::Reserved(ticket) if req.send_route != SendRouteKind::Simulated => {
+                self.abort_before_send(ticket);
+                Err(ApproveError::SendRouteMismatch)
+            }
             BeginApproval::Reserved(ticket) => self.perform_simulated_send(ticket),
         }
     }
@@ -886,6 +899,70 @@ impl ApprovalLedger {
         };
         self.commit(card).map_err(|_| HandoffError::Unavailable)?;
         Ok(HandoffDecision::Refused { refusal })
+    }
+
+    /// カードが、どの判断待ちの決定から作られたかを記録する。引き継ぎ欄の
+    /// 「決まったこと」に使う。
+    pub fn link_decision(&mut self, card_id: CardId, decision_id: DecisionId) {
+        self.card_decisions.insert(card_id, decision_id);
+    }
+
+    /// 業務の担当を変える（#335）。変えるのは担当の記録だけで、カードには触らない。
+    /// `to_kind` は、カードのチャンネルにいる `req.to` の種類（いなければ `None`）。
+    ///
+    /// # Errors
+    /// [`AssigneeError`] のいずれか。
+    pub fn change_assignee(
+        &mut self,
+        req: ChangeAssigneeRequest,
+        operator: &MemberId,
+        operator_kind: MemberKind,
+        to_kind: Option<MemberKind>,
+        now: TsMs,
+    ) -> Result<AssigneeChange, AssigneeError> {
+        let card = self
+            .cards
+            .get(&req.card_id)
+            .ok_or(AssigneeError::CardNotFound)?;
+        if operator_kind != MemberKind::Human {
+            return Err(AssigneeError::NotHuman);
+        }
+        let changes = self.assignee_log.entry(req.card_id).or_default();
+        let current = current_assignee(card, changes);
+        if current != operator {
+            return Err(AssigneeError::NotCurrentAssignee {
+                current: current.clone(),
+            });
+        }
+        if *current == req.to {
+            return Err(AssigneeError::SameAssignee);
+        }
+        if to_kind != Some(MemberKind::Human) {
+            return Err(AssigneeError::InvalidAssignee);
+        }
+        let change = AssigneeChange {
+            from: operator.clone(),
+            to: req.to,
+            changed_at: now,
+        };
+        changes.push(change.clone());
+        Ok(change)
+    }
+
+    /// カードの引き継ぎ欄を組み立てる（#335）。
+    #[must_use]
+    pub fn handover(&self, card_id: &CardId) -> Option<Handover> {
+        let card = self.cards.get(card_id)?;
+        let changes = self
+            .assignee_log
+            .get(card_id)
+            .map_or(&[][..], Vec::as_slice);
+        let decided = self
+            .card_decisions
+            .get(card_id)
+            .and_then(|id| self.decisions.get(id))
+            .and_then(|d| d.outcome.clone());
+        Some(build_handover(card, changes, decided.into_iter().collect()))
     }
 
     /// 判断待ち（A/B 決定）を作る（#328）。ID・版（1）・待ち開始時刻は
@@ -1069,6 +1146,7 @@ mod tests {
             card_id: card.into(),
             card_version: version,
             snapshot_hash: hash.to_owned(),
+            send_route: SendRouteKind::Simulated,
             idempotency_key: key(k),
         }
     }
@@ -1627,6 +1705,7 @@ mod tests {
 
     fn req_with_key(req: &ApproveRequest, k: &str) -> ApproveRequest {
         ApproveRequest {
+            send_route: SendRouteKind::Simulated,
             idempotency_key: key(k),
             ..req.clone()
         }

@@ -52,14 +52,14 @@ jobs:
 
       # mise.toml の全ツール（rust など）は入れず、このジョブで使う CLI だけを --locked で入れる。
       - name: Setup mise (official action)
-        uses: jdx/mise-action@v5.7.0
+        uses: jdx/mise-action@v5.7.1
         with:
-          version: v2026.12.19
+          version: v2026.12.20
           install: false
           cache: false
 
       - name: Assert mise version
-        run: bash scripts/assert-mise-version.sh 2026.12.19
+        run: bash scripts/assert-mise-version.sh 2026.12.20
 
       - name: Trust project config
         run: mise trust
@@ -114,14 +114,14 @@ jobs:
           persist-credentials: false
 
       - name: Setup mise (official action)
-        uses: jdx/mise-action@v5.7.0
+        uses: jdx/mise-action@v5.7.1
         with:
-          version: v2026.12.19
+          version: v2026.12.20
           install: false
           cache: false
 
       - name: Assert mise version
-        run: bash scripts/assert-mise-version.sh 2026.12.19
+        run: bash scripts/assert-mise-version.sh 2026.12.20
 
       - name: Trust project config
         run: mise trust

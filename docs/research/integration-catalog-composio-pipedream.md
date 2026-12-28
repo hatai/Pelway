@@ -1,12 +1,12 @@
 # 連携カタログ（Composio／Pipedream）の評価と採用可否の判断材料
 
-確認日：2026-11-16（JST、日本時間）。価格・プランはこの時点の公式ページの表示。
+確認日：2026-11-16（JST、日本時間）。価格・プランはこの時点の公式ページの表示。操作種別ヒント（ツールへの annotations）の記述は 2026-12-26 に両社の公式リポジトリで確認した。
 
 ## 推奨案（1つ）
 
 **MVPでは連携カタログ（Composio／Pipedream）を採用せず、自前実装とする（連携はロードマップどおり検証対象のみ）。カタログ利用は、ADR-0008 の BYOK と同じ例外枠（テナント単位・初期オフ・管理者の明示的有効化・国外配送と資格情報預託の表示・監査）で将来、個別に検討する。**
 
-要約すると、(1) 両カタログの実行経路は米国（Pipedream は us-east-1 を公式明記、Composio は地域を明記しないが公表の送信元 IP が全て AWS us-east-1）で、国内完結（ADR-0008）の既定と両立しない、(2) どちらも操作の段階（ADR-0004 の4段階）に相当するメタデータをツールに持たず、カタログの連携幅を ADR-0004 の宣言運用で活かせない、(3) 費用自体は障壁にならない、の3点から、MVP の連携数（2〜3個）では自前実装が方針適合・工数の両面で優る。採用の最終判断は hatai が行う（Issue #188 の未決事項）。
+要約すると、(1) 両カタログの実行経路は米国（Pipedream は us-east-1 を公式明記、Composio は地域を明記しないが公表の送信元 IP が全て AWS us-east-1）で、国内完結（ADR-0008）の既定と両立しない、(2) どちらも操作種別のヒント（MCP annotations 相当）をツールに持つが、提供元が自分で申告する値で、ADR-0004 は annotations を管理者画面の手がかりに留めて段階は管理者が確定するため、ツールごとの宣言と確定は Pelway 側に残る（カタログの連携幅を宣言運用でどこまで活かせるかは、ヒントが確定作業をどれだけ縮めるかに依存し、未確認）、(3) 費用自体は障壁にならない、の3点から、MVP の連携数（2〜3個）では自前実装が方針適合の面で優り、工数の差は小さい。採用の最終判断は hatai が行う（Issue #188 の未決事項）。
 
 ## この文書の前提と読み方
 
@@ -22,7 +22,7 @@
 |---|---|---|---|
 | 資格情報の保管方式 | Composio Cloud が保管し、実行時にサーバー側で注入。AES-256-GCM で保存時暗号化・転送中 TLS、API 応答では既定でマスク。アプリにもモデルにもトークンを出さない。独自 OAuth アプリにしても保管は Composio 側。実行時に都度渡す「Self-managed credentials」（保存しない）と、顧客管理鍵（KMS、Composio は平文を扱えない proxy 構成）は Platform Enterprise 向け [token custody][composio-token-custody] [価格][composio-pricing-platform] | Pipedream が保管。OAuth 付与・API キー・環境変数を AWS KMS の鍵で AES-256-GCM 保存時暗号化（鍵は Pipedream 管理、年1回ローテーション）。実行は Firecracker microVM、MCP と Connect proxy も Pipedream のサーバー経由で、モデルに資格情報を出さない [security][pipedream-security] [MCP][pipedream-mcp] | 技術文書10章の gateway＋`integration_grant` の枠で国内 DB に暗号化保存（参考: Rakazo は Postgres 内で AES-256-GCM 暗号化＋origin 完全一致で復号注入）。sandbox は秘密なし・gateway 経由でモデルに渡さない [10章][pelway-ch10] [Rakazo資格情報][rakazo-secrets] |
 | データの経由地域 | 処理・保存地域の公式記述は未確認。送信元 IP 4件を公式公表しており、Amazon 公式 ip-ranges.json で全て us-east-1 に割り当て。既定で要求引数・応答本体を実行ログに最長1年保持（ZDR は有料アドオンで保存停止） [outbound IPs][composio-outbound-ips] [data retention][composio-data-retention] | 公式に「AWS us-east-1 でホスト」と明記。egress も us-east-1 の AWS 標準レンジ。Connect（API/MCP）では要求・応答本体を保存・記録しない [security][pipedream-security] | 国内 sandbox・gateway 経由の設計。10章の台帳で「国内保存」と「国外送信なし」を分けて管理 [10章][pelway-ch10] |
-| 段階宣言（ADR-0004）との適合 | ツール定義は名前・説明・入力スキーマで、操作の段階に相当するメタデータの提供は今回の資料では確認できず。ツールごとの必須 OAuth スコープを問い合わせる API はある。Firewall は自然文ポリシーによる呼び出し検査・ブロック（有料アドオン）で、段階の確定は Pelway 側に残る [SDK docs][composio-docs] [価格][composio-pricing-platform] | 登録済みアクションから MCP ツールを自動生成。段階に相当するメタデータの提供は今回の資料では確認できず。Conduit のアクセスポリシーはコネクタ・ツール単位の許可リストで段階の概念なし [MCP][pipedream-mcp] [Conduit connectors][pipedream-conduit-connectors] | ADR-0004 の宣言レジストリと管理者確定を最初から実装に含められる。段階が決まっていない操作は止める（fail closed）[ADR 0004][pelway-adr4] |
+| 段階宣言（ADR-0004）との適合 | 全ツールに操作種別のヒント（`readOnlyHint`／`createHint`／`updateHint`／`destructiveHint`、一部に `idempotentHint`）が付く。Composio が各ツールの説明と挙動から best-effort で割り当てる自己申告の値で、セッションでヒント単位の許可・遮断・承認要求を設定できる。`createHint` の例にメール送信や Issue 作成（外部への書き込み）が含まれ、ADR-0004 の4段階（内部／外部の区別を含む）とは1対1では対応しない。Firewall（自然文ポリシーによる呼び出し検査・ブロック。有料アドオン）はこのヒント単位の承認要求とは別の機能。ツールごとの必須 OAuth スコープを問い合わせる API はある。ヒントは管理者確定の手がかりにはなり、段階の確定は Pelway 側に残る [tool hints][composio-tool-hints] [SDK docs][composio-docs] [価格][composio-pricing-platform] | 登録済みアクションから MCP ツールを自動生成。各 action の定義に `annotations`（`readOnlyHint`／`destructiveHint`／`openWorldHint`）を持つ（例: `components/raindrop/actions/save/save.mjs`）。これも提供元の自己申告で、段階の確定は Pelway 側に残る [repo][pipedream-repo]。Conduit のアクセスポリシーはコネクタ・ツール単位の許可リストで段階の概念なし [MCP][pipedream-mcp] [Conduit connectors][pipedream-conduit-connectors] | ADR-0004 の宣言レジストリと管理者確定を最初から実装に含められる。段階が決まっていない操作は止める（fail closed）[ADR 0004][pelway-adr4] |
 | 費用 | Platform: Hobby $0（tool calls 10万回/月・トリガー5万回/月・メンバー3・上限で停止）、Pro $29/月（超過 tool call $0.0003/回・トリガー $0.003/回、管理アプリは別枠で $0.0005〜$0.01/回、接続1,000件まで無料その後 $0.10/件、ZDR・Firewall は従量アドオン）、Enterprise 個別 [価格][composio-pricing-platform] | Free $0（開発環境のみ。3,000+ コネクタ・10,000+ ツール）、Startup $99/月（年払い。月払いは$150。本番環境、外部ユーザー100まで・超過 $2/ユーザー、クレジット1万まで・超過 $0.012）、Business 個別（年契約。SSO・SCIM・HIPAA・専有静的 egress IP） [価格][pipedream-pricing] | 外部課金なし。[技術文書§7](../technical.md) の見積もりで連携2〜3個を含む段階3が3〜4週（2〜3人）。連携ごとの API 変更追従と OAuth アプリ管理の維持費用が残る |
 
 補足:
@@ -62,7 +62,7 @@
 **MVPではカタログを採用せず自前実装とする。カタログ利用は (a) の BYOK 型例外枠で将来、個別に検討する（必要になった時点で別 Issue）。(b) は経路の実態と合わないため採らない。(c) は MVP 後の調査候補。**
 
 1. **経由地域**: 両カタログとも米国経由。10章は検索語・文書ID も送信対象とみなすため、読み取り連携でも国外配送になる。国内完結（ADR-0008）の既定と両立せず、例外枠はあるが MVP の段階で例外経路を増やすと D4（経路逸脱試験）・D9（明示有効化）・D11（失効・取消）の試験面が広がる。
-2. **段階宣言**: 両カタログとも操作の段階メタデータを持たない（未確認）。ADR-0004 は段階が決まっていない操作を取り消せない操作として止めるため、カタログの全ツールに Pelway 側の宣言と管理者確定がツール数ぶん必要になり、1,700〜3,000+ アプリ・10,000+ ツールという連携幅の利点を宣言運用が活かせない。自前なら検証対象の連携ぶんだけ宣言すればよい。
+2. **段階宣言**: 両カタログとも操作種別のヒント（MCP annotations 相当）をツールに持つ（[比較表](#比較表) の「段階宣言」の行）。ただしどちらも提供元が自分で申告する値で、Composio は best-effort の推定と述べる。ADR-0004 は、annotations があっても管理者画面の手がかりに留め、段階は管理者が確定する。申告を偽るサーバーに承認を迂回されないためで、この方針はヒントの有無では変わらない。そのためツールごとの宣言と管理者確定は Pelway 側に残り、ヒントがあることで減るのは管理者が各ツールの段階を読んで決める手間の一部である（ヒントは内部／外部の区別を含む4段階をそのまま与えない）。1,700〜3,000+ アプリ・10,000+ ツールという連携幅の利点を宣言運用で活かせるかは、この手間が実際にどれだけ縮むかに依存し、そこは未確認（[未確認事項](#未確認事項)）。自前なら検証対象の連携ぶんだけ宣言すればよい。
 3. **資格情報**: 「モデルに渡さない」はカタログ・自前のどちらも満たす。差は保管の所在地（カタログは米国側、自前は国内 DB）で、ここは自前が優る。Composio の Self-managed credentials（保存しない実行時渡し）や顧客管理鍵で近づけられるが、いずれも Platform Enterprise 向けで条件が未確認。
 4. **費用**: カタログ費用自体（Composio Pro $29/月〜、Pipedream Startup $99/月〜＋従量）は障壁にならない。MVP の連携数（2〜3個）では、自前の工数（技術文書§7 で段階3全体が3〜4週）とカタログ導入の作業（`integration_grant`・表示・段階宣言・試験の自前分）の差が小さい。連携数が数十に増える将来は再評価に値する。
 5. **ロードマップ整合**: MVP は「外部への更新は承認を強制できる連携に限定」[roadmap](../roadmap.md)、「検証できない経路で外部更新を許可しません」[技術文書](../technical.md)。承認の強制点と操作面を Pelway が握る自前実装がこの前提を最も確実に満たす。
@@ -72,7 +72,7 @@
 - Composio Cloud の処理・保存地域の公式記述。Trust Center（trust.composio.dev）は JavaScript 描画で本文を取得できず、サブプロセッサの所在地も未確認。
 - 両社の日本リージョン提供の有無。
 - Composio Enterprise（VPC 配備・セルフホスト・顧客管理鍵）と Pipedream Conduit セルフホストの価格・契約条件。
-- 両カタログのツール定義に操作の段階（readOnly／destructive 等）のメタデータがあるか。API 仕様の全項目までは今回の確認で足りていない。
+- 両カタログの操作種別ヒントの網羅率と推定の精度（Composio は best-effort と述べるが、誤ったヒントがどの程度あるかは未確認）。ヒントがカタログが発行する MCP ツール定義の annotations としてそのまま取り出せるかも未確認。
 - Pipedream Connect 本体（資格情報管理と実行）のセルフホスト可否。
 - DPA・BAA の条文内容（今回は公式文書の記載まで）。
 
@@ -88,6 +88,7 @@
 - [Composio docs: Outbound IP addresses](https://docs.composio.dev/docs/security/outbound-ips) … 送信元 IP 4件
 - [Composio: Enterprise](https://composio.dev/enterprise) … ISO 27001、セルフホストの位置づけ
 - [Composio docs（SDK 全般）](https://docs.composio.dev/docs) … ツール定義の形（名前・説明・入力スキーマ）、scopes API
+- [Composio docs: Tool hints](https://github.com/ComposioHQ/composio/blob/HEAD/docs/content/docs/governance/tool-hints.mdx) … 全ツールのヒント（readOnly／create／update／destructive／idempotent）、best-effort の割り当て、セッションでのヒント単位の許可・遮断・承認要求（`ComposioHQ/composio` 内）
 - [ComposioHQ/composio](https://github.com/ComposioHQ/composio) … MIT・SDK モノレポ
 
 ### Pipedream
@@ -98,7 +99,7 @@
 - [Pipedream docs: Workflows Are Shutting Down](https://pipedream.com/docs/workflows) … 2027-03-31 終了（Connect は継続）
 - [Pipedream docs: Conduit Cloud](https://pipedream.com/docs/conduit/cloud) … 無料枠・IP レンジ・セルフホスト案内
 - [Pipedream docs: Conduit Connectors](https://pipedream.com/docs/conduit/configure/connectors) … コネクタ種別、資格情報の所在、インスタンス鍵
-- [PipedreamHQ/pipedream](https://github.com/PipedreamHQ/pipedream) … コンポーネント registry
+- [PipedreamHQ/pipedream](https://github.com/PipedreamHQ/pipedream) … コンポーネント registry。各 action の定義に `annotations`（readOnly／destructive／openWorld）がある（例: [`components/raindrop/actions/save/save.mjs`](https://github.com/PipedreamHQ/pipedream/blob/HEAD/components/raindrop/actions/save/save.mjs)）
 
 ### その他
 
@@ -114,6 +115,7 @@
 [composio-outbound-ips]: https://docs.composio.dev/docs/security/outbound-ips
 [composio-enterprise]: https://composio.dev/enterprise
 [composio-docs]: https://docs.composio.dev/docs
+[composio-tool-hints]: https://github.com/ComposioHQ/composio/blob/HEAD/docs/content/docs/governance/tool-hints.mdx
 [composio-repo]: https://github.com/ComposioHQ/composio
 [pipedream-pricing]: https://pipedream.com/pricing
 [pipedream-security]: https://pipedream.com/docs/security/

@@ -50,6 +50,13 @@
       "skillPath": "skills/engineering/domain-modeling/SKILL.md",
       "computedHash": "b78689833404148c769077355e12dbe5ad996a158a1e21e58ddf169e439d9d8c"
     },
+    "e2e": {
+      "source": "e2e-inc/e2e",
+      "ref": "e2e@0.26.1",
+      "sourceType": "github",
+      "skillPath": "skills/e2e/SKILL.md",
+      "computedHash": "923471e3415a59693e64049c74821a540ac2aa3e948a4f6347cea1e17d517a5c"
+    },
     "fnox": {
       "source": "jdx/fnox",
       "commit": "5f07cbe8fc99b7b258afd5639cb808992f8d578a",
@@ -336,13 +343,6 @@
       "sourceType": "github",
       "skillPath": "plugins/shell-scripting/skills/shellcheck-configuration/SKILL.md",
       "computedHash": "e4a65482cd932438bf6d98cc404814ad3cb8e21b13ad3589215489db1bd9df63"
-    },
-    "slint": {
-      "source": "slint-ui/ai-plugins",
-      "commit": "f5f9c336ede67cfbfd5b23b1facf8594c4db08e4",
-      "sourceType": "github",
-      "skillPath": "skills/slint/SKILL.md",
-      "computedHash": "8440bea4403b7738a3e04ac76aaab9208ad43c322f5a18207360bc496730cbfc"
     },
     "sqlx-postgres": {
       "source": "Daiki48/dotfiles",

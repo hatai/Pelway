@@ -13,14 +13,10 @@ default_branch = "main"
 
 // 凍結文書（docs/）とブランド素材（assets/）は自動修正の対象外とする。
 // 特に docs/technical/v0.7/ は保全対象のため、trailing whitespace 等で書き換えない。
-// crates/pelway-client-ui/tokens/ は正本トークン JSON のバイト単位の写し
-// （sha256 固定）のため、末尾改行の付加も許さない。同じ理由で対象外とする。
-// crates/dev-typegen-probe/bindings/ は型生成の結果（生成物）で、生成元の
-// 出力そのままを置いて差分を検査する。書き換えると生成結果と一致しなくなる。
 // .eval-workspace/ は eval 実行の成果物（benchmark・採点結果・凍結データの写し）で
 // gitignore 済み・コミットしない。凍結データ由来の誤検出と自動修正の書き換えを
 // 避けるため対象外とする。
-exclude = List("docs/**", "assets/**", "crates/pelway-client-ui/tokens/**", "crates/dev-client-probe/bindings/**", ".eval-workspace/**")
+exclude = List("docs/**", "assets/**", ".eval-workspace/**")
 
 // cargo 系ステップはメンバークレート単位ではなくワークスペース全体を検査する。
 // glob に Cargo.toml / Cargo.lock を含め、Rust ファイル以外の変更でも検査を起動する。
@@ -37,7 +33,8 @@ steps {
     exclude = List(".agents/skills/**", ".claude/skills/**")
   }
   ["newlines"] = (Builtins.newlines) {
-    exclude = List(".agents/skills/**", ".claude/skills/**")
+    // .devin/skills/ は symlink（中身はリンク先のパスだけ）。symlink を作れない Windows の checkout では通常ファイルになり、末尾改行が無いと指摘されるため除外する。
+    exclude = List(".agents/skills/**", ".claude/skills/**", ".devin/skills/**")
   }
 
   // スペルチェッカ（typos）。hk のビルトインステップ（text ファイルのみ対象）。

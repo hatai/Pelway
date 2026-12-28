@@ -8,7 +8,8 @@ import { basename, dirname, join, relative, sep } from "node:path";
 type BoolKey =
   | "hk_check" | "hk_validate" | "toolchain_check" | "fnox_check" | "pitchfork_check"
   | "deny_check" | "actions_lock_check" | "arbitre_check" | "shellcheck"
-  | "client_verify" | "contract_typegen_check" | "rust_fmt" | "rust_all" | "script_tests_all";
+  | "client_verify" | "contract_typegen_check" | "rust_fmt" | "rust_all" | "script_tests_all"
+  | "doc_links_check" | "media_dirs_check" | "ael_check";
 type Plan = Record<BoolKey, boolean> & {
   mode: "full" | "targeted"; base: string; changed: string[]; full_reasons: string[];
   rust_crates: string[]; rust_doc_crates: string[]; script_tests: string[];
@@ -20,6 +21,7 @@ const EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
 const CHECK_KEYS: BoolKey[] = [
   "hk_check", "hk_validate", "toolchain_check", "fnox_check", "pitchfork_check", "deny_check", "actions_lock_check",
   "arbitre_check", "shellcheck", "client_verify", "contract_typegen_check", "rust_fmt", "rust_all", "script_tests_all",
+  "doc_links_check", "media_dirs_check", "ael_check",
 ];
 const ALWAYS_FULL = new Set([
   "mise.toml", "mise.lock", "mise.security.toml", "mise.security.lock", "scripts/verify-plan.ts",
@@ -30,6 +32,8 @@ const EXACT_FLAGS: Record<string, BoolKey[]> = {
 };
 const SCRIPT_EXACT_FLAGS: Record<string, BoolKey[]> = {
   "scripts/script-test.sh": ["script_tests_all"], "scripts/actions-lock-check.sh": ["actions_lock_check"], "scripts/deny-warn-extract.sh": ["deny_check"],
+  "scripts/crate-deps-check.ts": ["ael_check"], "scripts/ael-check.ts": ["ael_check"],
+  "scripts/pitchfork-check.ts": ["pitchfork_check"], "scripts/deny-check.sh": ["deny_check"], "scripts/toolchain-check.sh": ["toolchain_check"],
 };
 const KNOWN_ROOT_FILES = new Set([
   "AGENTS.md", "CLAUDE.md", "README.md", "agent-team.toml", "agent-team.local.toml.example", "renovate.json", "t3.json",
@@ -39,13 +43,13 @@ const KNOWN_ROOT_FILES = new Set([
 const KNOWN_PREFIXES = ["docs/", ".agents/", ".claude/", "evals/", "assets/", ".trunk/", ".devin/", ".opencode/", ".pelway-review/"];
 const DIR_RULES: [string, string[]][] = [
   ["docs/adr/", ["scripts/tests/repo-doc-invariants.test.sh", "scripts/tests/routine-safety-docs.test.sh", "scripts/tests/production-topology-docs.test.sh"]],
-  ["crates/pelway-client-ui/i18n/", ["scripts/tests/repo-doc-invariants.test.sh"]],
   ["client/apps/", ["scripts/tests/repo-doc-invariants.test.sh"]],
   ["client/packages/", ["scripts/tests/repo-doc-invariants.test.sh"]],
   ["client/packages/contracts/src/generated/", ["scripts/tests/contract-typegen.test.sh"]],
   [".agents/skills/", ["scripts/tests/repo-doc-invariants.test.sh", "scripts/tests/conductor-watch-ensure-docs.test.sh", "scripts/tests/skill-invocation-contract-docs.test.sh", "scripts/tests/skill-self-containment.test.sh"]],
   [".claude/skills/", ["scripts/tests/repo-doc-invariants.test.sh", "scripts/tests/conductor-watch-ensure-docs.test.sh"]],
   [".github/workflows/", ["scripts/tests/actions-lock-check.test.sh", "scripts/tests/mise-pin.test.sh", "scripts/tests/workflow-lock-comments.test.sh", "scripts/tests/pin-inventory.test.sh"]],
+  [".ael/", ["scripts/tests/ael-boundaries.test.sh"]],
   ["scripts/demo-check/", ["scripts/demo-check/selftest.sh", "scripts/tests/shellcheck.test.sh"]],
   ["scripts/contract-", ["scripts/tests/contract-typegen.test.sh"]],
   ["evals/agent-team/", ["scripts/tests/agent-team-evals.test.sh"]],
@@ -196,11 +200,13 @@ function buildPlan(root: string, baseArg: string | null, staged: boolean, forceA
     if (!(changed = c).length) return newPlan("targeted", baseRef);
   }
   const plan = newPlan("targeted", baseRef, changed), fullReasons: string[] = [], cratePaths: string[] = [], affected = new Set<string>();
-  plan.hk_check = true;
+  // どのファイルの移動や削除でもリンクは切れ、画像はどこにでも置けるので、差分の場所によらず確かめる。
+  plan.hk_check = plan.doc_links_check = plan.media_dirs_check = true;
   for (const p of changed) {
     if (ALWAYS_FULL.has(p)) fullReasons.push(`共通設定・検証本体が変更された: ${p}`);
     else if (p === "Cargo.toml" || p === "Cargo.lock" || p.startsWith(".cargo/") || p.startsWith(".config/")) plan.rust_all = plan.rust_fmt = plan.deny_check = plan.contract_typegen_check = true;
-    else if (p.startsWith("crates/")) { cratePaths.push(p); plan.rust_fmt = true; if (p.endsWith("/Cargo.toml")) plan.deny_check = true; }
+    else if (p.startsWith("crates/")) { cratePaths.push(p); plan.rust_fmt = plan.ael_check = true; if (p.endsWith("/Cargo.toml")) plan.deny_check = true; }
+    else if (p.startsWith(".ael/")) plan.ael_check = true;
     else if (p.startsWith("client/")) { plan.client_verify = true; if (p.startsWith("client/packages/contracts/src/generated/")) plan.contract_typegen_check = true; }
     else if (p.startsWith("scripts/")) { plan.shellcheck = true; for (const k of SCRIPT_EXACT_FLAGS[p] ?? []) plan[k] = true; if (p.startsWith("scripts/contract-")) plan.contract_typegen_check = true; }
     else if (p.startsWith(".github/")) plan.actions_lock_check = plan.arbitre_check = true;
@@ -242,12 +248,12 @@ function buildPlan(root: string, baseArg: string | null, staged: boolean, forceA
 
 function formatDryRun(plan: Plan): string {
   const lines = [`mode: ${plan.mode} (base: ${plan.base || "n/a"}, changed: ${plan.changed.length})`];
-  if (plan.mode === "full") return [...lines, "reasons:", ...plan.full_reasons.map((r) => `  - ${r}`), "checks: verify-lint, verify-test, verify-static"].join("\n");
+  if (plan.mode === "full") return [...lines, "reasons:", ...plan.full_reasons.map((r) => `  - ${r}`), "checks: verify-lint, verify-test, verify-static, ael-check"].join("\n");
   const checks: string[] = plan.rust_fmt ? ["fmt-check"] : [];
   if (plan.rust_all) checks.push("clippy(all)", "test(all)");
   else if (plan.rust_crates.length) checks.push(`clippy(${plan.rust_crates.join(",")})`, `nextest(${plan.rust_crates.join(",")})`);
   if (plan.contract_typegen_check) checks.push("contract:typegen-check");
-  for (const k of ["hk_check", "hk_validate", "toolchain_check", "fnox_check", "pitchfork_check", "deny_check", "actions_lock_check", "arbitre_check", "shellcheck", "client_verify"] as BoolKey[]) if (plan[k]) checks.push(k.replaceAll("_", "-"));
+  for (const k of ["hk_check", "hk_validate", "toolchain_check", "fnox_check", "pitchfork_check", "deny_check", "actions_lock_check", "arbitre_check", "shellcheck", "doc_links_check", "media_dirs_check", "ael_check", "client_verify"] as BoolKey[]) if (plan[k]) checks.push(k.replaceAll("_", "-"));
   if (plan.script_tests_all) checks.push("script-test(all)");
   else if (plan.script_tests.length) checks.push(`script-test(${plan.script_tests.length})`);
   lines.push(`checks: ${checks.length ? checks.join(", ") : "none"}`);
@@ -288,7 +294,7 @@ function buildTargetedLanes(scriptDir: string, plan: Plan, scriptTestJobs: strin
     if (plan.rust_doc_crates.length) rust.push(["doctest", [...cargo, "test", "--doc", ...plan.rust_doc_crates.flatMap((c) => ["-p", c]), "--locked"]]);
   } else if (plan.contract_typegen_check) rust.push(["contract:typegen-check", ["mise", "run", "contract:typegen-check"]]);
   if (rust.length) lanes.rust = rust;
-  for (const k of ["hk_check", "hk_validate", "toolchain_check", "fnox_check", "pitchfork_check", "deny_check", "actions_lock_check", "shellcheck"] as BoolKey[]) {
+  for (const k of ["hk_check", "hk_validate", "toolchain_check", "fnox_check", "pitchfork_check", "deny_check", "actions_lock_check", "shellcheck", "doc_links_check", "media_dirs_check", "ael_check"] as BoolKey[]) {
     if (plan[k]) { const t = k.replaceAll("_", "-"); stat.push([t, ["mise", "run", t]]); }
   }
   if (plan.arbitre_check) stat.push(["arbitre", Bun.which("arbitre") ? ["arbitre"] : ["mise", "exec", "--", "arbitre"]]);
@@ -302,7 +308,7 @@ function buildTargetedLanes(scriptDir: string, plan: Plan, scriptTestJobs: strin
 
 async function runFull(root: string, runEnv: Record<string, string | undefined>, reasons: string[]): Promise<number> {
   note(`mode=full (${reasons.length ? reasons.join("; ") : "full"})`);
-  return await Bun.spawn(["mise", "run", "verify-lint", ":::", "verify-test", ":::", "verify-static"], { cwd: root, env: runEnv, stdio: ["inherit", "inherit", "inherit"] }).exited;
+  return await Bun.spawn(["mise", "run", "verify-lint", ":::", "verify-test", ":::", "verify-static", ":::", "ael-check"], { cwd: root, env: runEnv, stdio: ["inherit", "inherit", "inherit"] }).exited;
 }
 
 async function runTargeted(root: string, plan: Plan, lanes: Record<string, LaneItem[]>, runEnv: Record<string, string | undefined>): Promise<[number, string[], number]> {

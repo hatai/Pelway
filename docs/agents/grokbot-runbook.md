@@ -65,8 +65,8 @@ Issue・PR のコメントは、書き込み権限のある人と bot の分だ�
 1. **Done**: Issue が閉じられている。閉じられた Issue の経緯をタイムライン（closed イベントと直前のステータス変更の主体、同時刻の PR マージ）で分類し、主 PR のマージに伴うものと人間・指揮役が直接閉じたものと人間が Done へ動かして自動で閉じたものを「意図したクローズ」、それ以外（組み込みのステータス連動、非主 PR のマージに伴うもの）を「復旧対象」として補助記録に残す。復旧対象であり、かつ完了条件を満たすマージが無く、証跡不明・記録欠損の確認待ちにも当たらない場合だけ、巡回が再オープンし、ステータスをクローズ直前の確定状態（前回ステータス）に戻してから導出値に補正する。前回ステータスが無い場合は Backlog に戻して確認待ちにする。完了条件: 実装 Issue は記録された主 PR のマージ、調査 Issue は記録された報告 PR のマージ
 2. **Needs human**: `needs-human` が付いている。付ける主体はその時点のステータスを「戻り先」として補助記録に残す。外れたら、再開待ちの印がある場合は再開待ち（Todo 固定）に戻し、それ以外は戻り先に戻して再計算する
 3. **停止・再開待ち**（巡回の先頭で、導出より前に判定する）: 前回が作業系ステータス（Todo、Working、In review、Changes requested、Ready to merge、Needs human）で今回 Backlog にあり `agent:working` が付いている場合は停止処理に入る。変更履歴で、前回巡回以降の人間のステータス変更のうち最後のものが Backlog への変更の場合も、現在の値が自動変更で変わっていても停止として検知する。人間の操作の識別は主体では行わず、指揮役が自分のステータス変更をすべて補助記録の変更ログに残し、照合できる変更を指揮役の操作として除外する（照合できない変更は人間の操作として扱う）。作業状態の印が「再開待ち」のカードは Todo に固定する（`needs-human` が付いている間は 2 を優先し、印は残す）
-4. **Changes requested**: 未対応の差し戻しがある。レビューのコメント（`<!-- ai-review … -->`）で「この PR で直す」が 1 件以上あるものは、主 PR だけが対象。hatai の未対応の指摘は、検知と伝達は紐づく全 PR のうち open な PR が対象で、非主 PR への指摘も Issue 単位で集約する。closed な PR への指摘は引き継がない。対応済みの条件: レビューの指摘は、次のどれか。(ア)「この PR で直す」の指摘のそれぞれについて、直したこと、または別の分類に変えたことが、PR の作成者のコメントか 2 回目のレビューのコメントで確かめられる。(イ) 指摘の後に push があり、実装スレッドの状態の行が `waiting-review` である（2 回目のレビュー待ち。In review として扱う）。(ウ) 人のレビューが dismiss された。hatai の指摘は、実装スレッドが対応（修正の push、または対応不要の返答）し、指揮役が確認して ID を補助記録に残した時点
-5. **Ready to merge**: 主 PR が、skill `command-team` の「マージ」の投入の条件（必須チェックとレビューの指摘の扱い）を満たしている。または「hatai 待ち」（詳細文書の「hatai のレビューの扱い」）で `needs-human` が付いていないもの
+4. **Changes requested**: 未対応の差し戻しがある。レビューのコメント（`<!-- ai-review … -->`）で「この PR で直す」が 1 件以上あるものは、主 PR だけが対象。レビューの結果として扱うのは、書き込み権限のある人と `pelway-review[bot]` のコメントだけで、skill `review-pr` の手順 1 のコマンドで読む。hatai の未対応の指摘は、検知と伝達は紐づく全 PR のうち open な PR が対象で、非主 PR への指摘も Issue 単位で集約する。closed な PR への指摘は引き継がない。対応済みの条件: レビューの指摘は、次のどれか。(ア)「この PR で直す」の指摘のそれぞれについて、直したこと、または別の分類に変えたことが、PR の作成者のコメントか 2 回目のレビューのコメントで確かめられる。(イ) 指摘の後に push があり、実装スレッドの状態の行が `waiting-review` である（2 回目のレビュー待ち。In review として扱う）。(ウ) 人のレビューが dismiss された。hatai の指摘は、実装スレッドが対応（修正の push、または対応不要の返答）し、指揮役が確認して ID を補助記録に残した時点
+5. **Ready to merge**: 主 PR が、skill `command-team` の「マージ」の投入の条件（必須チェック、必要な数の担当のレビュー結果のコメント、レビューの指摘の扱い）を満たしている。または「hatai 待ち」（詳細文書の「hatai のレビューの扱い」）で `needs-human` が付いておらず、下の「hatai のレビューに関する連動」の完了証跡（必要な数の担当のレビュー結果のコメントを含む）がそろっているもの。どちらの分岐でも、レビュー結果のコメントが無い PR は Ready to merge にしない
 6. **In review**: 主 PR がレビューの手番にある。証跡は、実装スレッドの状態の行が `waiting-review` であること、指揮役が立てたレビュースレッドが動いていること、または現在の head にレビューのコメントが付いていて指摘の扱いが済んでいないこと。Ready for review であることだけではならない
 7. **Working**: `agent:working` が付いている
 8. **Todo**: ボード上で Todo に置かれている
@@ -81,7 +81,7 @@ Issue・PR のコメントは、書き込み権限のある人と bot の分だ�
 
 ### hatai のレビューに関する連動
 
-- 「hatai 待ち」の完了証跡は対象別: (i) エージェントの PR は主 PR の必須チェック通過と、対象 head が明示された終わりの報告。(ii) hatai 自身の PR は Ready for review で必須チェック通過。(iii) 調査の報告 PR は報告が含まれ必須チェック通過。証跡は主 PR の現在の head に結び付き、head が変われば失効する
+- 「hatai 待ち」の完了証跡は対象別: (i) エージェントの PR は主 PR の必須チェック通過と、対象 head が明示された終わりの報告。(ii) hatai 自身の PR は Ready for review で必須チェック通過。(iii) 調査の報告 PR は報告が含まれ必須チェック通過。いずれも、主 PR に `AGENTS.md`「Number of reviewers」が求める数の担当のレビュー結果のコメントがあることを要る（自動レビューは数えない）。証跡は主 PR の現在の head に結び付き、head が変われば失効する
 - 依頼は主 PR に対してだけ行い、定型コメント「[review-request-human] PR #<主 PR の番号>」で記録する。指揮役が人間のレビューを求める場合は指揮役が書く。hatai が求めた場合は、検知した指揮役が元の発言へのリンクを含めて記録し直す（非主 PR への依頼も主 PR への依頼として記録し直す）。取り消しは「[review-request-human] cancel PR #<番号>」。判定は最新の定型コメントだけを見る。依頼が終わるのは、その PR に hatai がレビューを投稿する・マージされる・Issue が閉じる・取り消しが書かれる、のいずれかで、最新の依頼コメントより後に起きたイベントだけが効く。通常の PR コメントやインラインコメントだけでは依頼は終わらない
 - hatai が PR にレビューコメントを投稿したら、紐づく Issue を Changes requested にする。対象は PR レビュー（COMMENTED、CHANGES_REQUESTED）、インラインコメント、通常の PR コメント（Approve は除く）。質問や確認だけのものも含む。ただし、1 行目が `<!-- human-wait` で始まるコメント（「7. エスカレーションと停滞」の「PR の判断待ち記録」）と、エージェントが人の名義で残す記録（1 行目が `<!-- ai-review`・`<!-- implementer-record` など `<!--` の印で始まるもの、`/trunk merge`）は、編集の有無によらず、通常の PR コメントに含めない。これらの記録だけでは、`needs-human` の有無によらず、紐づく Issue を Changes requested にせず、実装スレッドに伝達せず、対応済みにも記録しない。検知は巡回を正とし、pull_request_review の即時通知は補助とする。`needs-human` が付いている間は、伝達と対応済みの記録だけを行い、ステータスは Needs human のままにする（伝達は「5. イベントごとの対応」の `pelway.agent-watch/v1` の「送り先の照合」を通ったときだけ行い、保留したものは対応済みにしない）
 
@@ -100,7 +100,7 @@ Issue・PR のコメントは、書き込み権限のある人と bot の分だ�
 投入は `/trunk merge` のコメントで行う。投入した後の確かめ方、断られたとき、キューから外れたときの扱いは、skill `command-team` の `references/merge.md` の「投入したあと」に従う。
 
 - 補助記録の `waiting_on` は、見張りが GitHub の `reviewDecision` から決める。レビューは PR のコメントで残すので、レビューが済んだ PR やキューに入った PR でも `review` のままのことがある。実際の待ち先は、レビューのコメント・必須チェック・`trunk-io[bot]` のコメントで確かめる
-- Trunk の main への追いつき方・競合時の通知・`/trunk cancel` の効果はこのリポジトリでは未確認である。未確認の動作を実測済みのように扱わない。Trunk の動作の公式文書: https://docs.trunk.io/merge-queue/using-the-queue/reference.md 、https://docs.trunk.io/merge-queue/getting-started.md 、https://docs.trunk.io/merge-queue/administration/advanced-settings.md
+- Trunk の main への追いつき方・`/trunk cancel` の効果はこのリポジトリでは未確認である。競合で止まった PR の見分け方は skill `implement-issue` の `references/results.md` の「マージする」に従う。未確認の動作を実測済みのように扱わない。Trunk の動作の公式文書: https://docs.trunk.io/merge-queue/using-the-queue/reference.md 、https://docs.trunk.io/merge-queue/getting-started.md 、https://docs.trunk.io/merge-queue/administration/advanced-settings.md
 - Trunk が競合や必須チェックで進めないまま PR が長時間 open のときは、実装スレッドに main の取り込みと衝突の解消をさせる。キューが詰まる・応答しないときは hatai に知らせる
 
 ### 割り当て・停止・再開
@@ -174,6 +174,8 @@ conductor-watch は、上の「ボード Status 更新キュー」の処理（`g
 - `conductor-watch` の格上げは 1 つの `labeled_at` につき `commented` → `adding`/`added`（`needs-human` 付与）→ `removed`（`needs-decision` 解除）の 3 段で進め、段の記録は `$XDG_STATE_HOME/pelway/conductor-watch/escalation.json` に残す。競合・`held`・失敗時の再試行・指揮役復帰時の後処理の詳細は [conductor-watch-reference.md](grokbot/conductor-watch-reference.md) の「`needs-decision` の 3 段格上げ（`conductor-watch`）」。
 - 巡回のたびにスレッド連絡の帳簿（`thread_contacts`）の棚卸しをする（下の「毎回の巡回でスレッドを点検する」。Issue #670）
 - 巡回の報告は、下の「巡回の報告の形」に従う
+- 空き容量を確認し、ディスクが逼迫していたら人間に worktree の片付けを依頼する（「9. 片付け」）
+- `DISK low since=<時刻> avail_gb=<整数>` の行は、見張りが動くホストで `~/.t3/worktrees/Pelway` があるディスクの空き容量がしきい値を下回ったことを表す。`DISK recovered since=<最初に下回った時刻> avail_gb=<整数>` の行は、そこから回復したことを表す。どちらも変わり目に 1 行だけ出る。`watch.log` にはボード Status 更新キューのファイル名も出て、見張りの行と区別できないので、行だけでは動かない。この行が未読に有っても無くても、毎回の巡回で見張りの状態ディレクトリ（`slots.json` と同じ場所）の `state.json` の `disk_low` を読み（行は状態の保存より先に出るので、行を読んだ巡回だけで確かめると見落とす）、`null` でなければ「9. 片付け」のディスクの逼迫の手順に入り（同節の 1 つ目のきっかけに当たり、`df` を実行できない指揮役もこれで入る）、`null` なら人間への依頼を外す。`state.json` を読めないか `disk_low` が無い巡回は、前の巡回の扱いのままにする
 
 ### 毎回の巡回でスレッドを点検する
 
@@ -616,6 +618,19 @@ Devin CLI は、T3 が引数の検証で返す `-32602` を接続の失敗とし
 - `needs-human` の付いたもの、止まっているもの（上の 5 に当たるものを除く）、迷走中のものは、上に当たっても settle せず、巡回の報告の「判断待ち」に回す
 - 棚卸し担当はスレッドに触れない（settle・スレッド・worktree・ブランチの削除、アーカイブ、中断、再開のいずれも行わない。棚卸し担当の成果は提案まで）。終わったスレッドの settle は指揮役が毎回の巡回で行う
 - worktree は pitchfork のデーモン `agent-worktree-prune` が毎時消す（settle されたスレッドの（またはスレッドの無い）worktree のうち、main に取り込み済みかマージ済み・クローズ済みの PR のものだけ。未追跡のファイルは捨て、追跡ファイルに変更が残るもの、生きているプロセスのカレントディレクトリが中にあるもの、最後の変更から 6 時間以内のものは残す）。settle しないと worktree は残るので、終わったスレッドは上のとおり settle する。残ったものは人間が `mise run agent-worktree-prune` で整理する
+
+ディスクの逼迫（`~/.t3/worktrees/Pelway` があるディスクの空き容量が足りないこと）への対応は、次のとおりに指揮役が検知して人間に依頼し、人間がホストで worktree を整理する。
+
+- 逼迫の定義: `df -h ~/.t3/worktrees/Pelway` の Avail（空き容量）が 100GB 以下
+- T3 のスレッドとして動いている指揮役は毎回の巡回で空き容量を確認する。クラウドの Grok Bot は `df` を実行できないので、`No space left on device` の報告だけをきっかけにする
+- きっかけは 2 つある。1 つ目は空き容量がしきい値を下回ること。2 つ目は実装スレッドの報告または PR 本文に `No space left on device` があること
+- 指揮役は worktree を消さない。dry-run と削除は人間がホストで行う
+- 人間がホストで行う手順:
+  1. `mise run agent-worktree-prune -- --dry-run` で一覧を見る
+  2. 作業中の Issue（`agent:working` が付いた open の Issue）の worktree が「消す worktree」に入っていないことを確かめる
+  3. `mise run agent-worktree-prune -- --yes` を実行する。`--auto` は使わない
+- 指揮役の依頼の形: 巡回の報告（「巡回の報告の形」）の「判断待ち」の「hatai 待ち」に 1 行載せる。作業中の Issue の worktree パスの一覧（`t3_worktree_list` で調べたもの）を報告に添える。空き容量がしきい値を下回っている間は載せ続け、上回ったら外す。`No space left on device` で実装スレッドが止まったときは、「7. エスカレーションと停滞」のエスカレーション手順 3 と同じ方法で部屋に 1 行知らせる
+- 実行後の報告: 人間が指揮役スレッドに、スクリプトの出力から数えた「消した worktree の件数」と「残した worktree の件数」を伝える。指揮役は `df` で使用率を実測し、一覧にあった作業中の worktree が残っていることを確かめる。結果を巡回記録と次回の「8. まとめ」の「人間の判断待ち」に書く。`No space left on device` が出た Issue があれば、その Issue にコメントする
 - マージ後の Issue と PR はボードの組み込みワークフローが Done にする
 
 ## 10. 巡回状態の補助記録
@@ -756,6 +771,19 @@ Grok Bot が動かない（レート制限、障害）とき、人間が別の�
 | 判断の記録 | Issue・PR のコメントと、代行の作業ログ `docs/worklogs/<日付>-conductor-substitute.md` |
 
 開始と終了のチェックは skill `command-team` の手順 5。Grok Bot が戻るときは、Grok Bot が代行の作業ログを読み、GitHub の状態から続ける。
+
+### 利用上限で止まった指揮役の立て直し
+
+指揮役スレッドが GLM（opencode）の利用上限で止まったとき（`t3_thread_read` の `view: activity` の error が「Usage limit reached」）は、リセットを待たずに、Devin CLI で新しい指揮役スレッドを立てる。同じ GLM で立て直しても利用上限は直らないためである。立てるのは、動いている指揮役（Grok Bot、または代行中の指揮役）とする。止まった指揮役が立てる側にあたるときは、hatai が同じ手順で立てる。
+
+- モデル: provider インスタンスは `acpRegistry_devin`、モデルは `swe-2-high`（通常の選定の `[agents.devin].models` ではなく、hatai の決定による指定。skill `command-team` の `references/assign.md` の「GLM の実装・調査スレッドが止まったとき」と同じ値）。`mode` は `smart` までとし、`bypass` は使わない（正本は `docs/superpowers/specs/agent-team.md` の「制約」）。`mode` の option の名前は `scripts/agent-team-config effective <login>` の `[agents.devin]` から読む。`swe-2-high` で起動できないときは、ほかのモデルに替えず 7 のエスカレーションにする
+- 権限（`runtimeMode`）: 前の指揮役と同じ値（`t3 thread show '<前の指揮役のスレッド ID>' --json` で読む）。起動元より広い権限のスレッドは立てられない（「4. 仕事の始め方」の「MCP の `t3_thread_launch` と `t3_thread_send` の引数」）。前の指揮役が `full-access` で、起動元の権限がそれより狭いときは、権限を下げて立てず、hatai に立ててもらう
+- 立て方: MCP の `t3_thread_launch`。引数の形は「4. 仕事の始め方」と同じで、`title` は `[指揮役] ...` とし、`workspaceStrategy` は `{"type": "worktree", "baseRef": "main"}` とする
+- 最初の送信（`message`）: 1 行目を `$command-team` とし、続けて引き継ぎのメモを書く。引き継ぎのメモには、前の指揮役のスレッド ID、止まった理由（利用上限）、止まった時刻、進行中の Issue・PR と待っているものを書く
+
+新しい指揮役は、上の「引き継ぎの発動条件と順序」のとおりに引き継ぐ。scheduled task は「指揮役の定期巡回（スケジュール起床）」の `bindToCurrentThread` の項のとおりに作り直す。見張りの起こしの宛先は、代行の開始のチェックと同じく hatai が `pelway-agent-watch --register` で新しい指揮役に替える。代行の作業ログ `docs/worklogs/<日付>-conductor-substitute.md` を作り、切り替えた事実（日時、前後のスレッド、切り替え前後のモデル、理由）を巡回記録と割り当ての記録にも残す。
+
+前の指揮役スレッドは消さず、そこには何も送らない。指揮する者は新しい指揮役 1 人だけにする。GLM がリセットされて前の指揮役に戻すときは、hatai の指示があってから、同じ順序で引き継ぐ。
 
 ### 引き継ぎの発動条件と順序
 

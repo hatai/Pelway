@@ -1,6 +1,6 @@
 // 会話の画面（`@pelway/ui` の ChannelView）を、画面が実際に使うキーの判定（`decideComposerKey`）と合わせて試す。
 import { afterEach, beforeEach, expect, mock, test } from "bun:test";
-import { cleanup, fireEvent, render, screen, waitFor } from "@octanejs/testing-library";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@octanejs/testing-library";
 import { message } from "@pelway/i18n";
 import { ChannelView, type ChannelViewProps } from "@pelway/ui";
 import { decideComposerKey } from "./composer-keys";
@@ -13,17 +13,28 @@ const members = [
 ];
 const said = (id: string, authorId: string, body = id): ChannelViewProps["messages"][number] => {
   const { name = authorId, isAi = false } = members.find((m) => m.id === authorId) ?? {};
-  return { id, authorId, author: name, isAi, body, createdAt: new Date(2026, 11, 26, 9, 5).getTime() };
+  return {
+    id,
+    authorId,
+    author: name,
+    isAi,
+    body,
+    createdAt: new Date(2026, 11, 26, 9, 5).getTime(),
+    threadRootId: null,
+  };
 };
 
 let onPost: ReturnType<typeof mock<(body: string) => Promise<boolean>>>;
 let rerender: (messages: ChannelViewProps["messages"]) => void;
 
-function open(messages: ChannelViewProps["messages"] = []) {
+function open(messages: ChannelViewProps["messages"] = [], overrides: Partial<ChannelViewProps> = {}) {
   const props: ChannelViewProps = {
     locale: "ja",
     connection: "connected",
+    aiWaiting: 0,
+    isScriptMode: false,
     channelName: "案件B",
+    canPost: true,
     viewers: [{ id: "m-tanaka", name: "田中" }],
     viewerId: "m-tanaka",
     messages,
@@ -31,6 +42,19 @@ function open(messages: ChannelViewProps["messages"] = []) {
     decideKey: decideComposerKey,
     onSelectViewer: () => {},
     onPost,
+    approvals: [],
+    handovers: [],
+    onChangeAssignee: () => undefined,
+    decisions: [],
+    onDecide: () => {},
+    view: "channel",
+    onSelectView: () => {},
+    today: { status: "ready", decisions: [], mails: [], requests: [] },
+    onApprove: () => {},
+    onRevise: async () => true,
+    onShowLatest: () => {},
+    onConfirmOutcome: async () => "confirmed" as const,
+    ...overrides,
   };
   const view = render(ChannelView, { props });
   rerender = (next) => view.rerender({ props: { ...props, messages: next } });
@@ -91,11 +115,13 @@ test("送信中の Enter とボタンの連打では、もう一度送らない"
   onPost = mock(() => new Promise<boolean>((resolve) => (finish = resolve)));
   open();
   write("連打");
+  const button = screen.getByRole("button", { name: post });
   press("Enter");
   press("Enter");
-  fireEvent.click(screen.getByRole("button", { name: post }));
+  fireEvent.click(button);
   expect(onPost).toHaveBeenCalledTimes(1);
   expect(input().readOnly).toBe(true);
+  expect(screen.getByRole("button", { name: message("ja", "channel.posting") })).toBeTruthy();
   finish(false);
   await screen.findByText(message("ja", "channel.post-failed"));
   expect(input().value).toBe("連打");
@@ -201,10 +227,10 @@ test("候補が出ていても、変換中の Enter と矢印は IME に任せ�
 test("発言を渡された順に、名前・時刻・本文で出す。AI の発言には印を付け、本文の HTML は文字のまま出す", () => {
   open([said("a", "m-sato"), said("b", "m-hal", "<img src=x onerror=alert(1)>\n2 行目")]);
   const [first, second] = screen.getAllByRole("listitem");
-  expect(first?.textContent).toBe("佐佐藤09:05a");
+  expect(first?.textContent).toBe("佐佐藤09:05aスレッドに返信");
   expect(second?.querySelector(".pw-message-body")?.textContent).toBe("<img src=x onerror=alert(1)>\n2 行目");
   expect(second?.querySelector("img")).toBeNull();
-  expect(screen.getAllByRole("img", { name: message("ja", "ai-bot-label") })).toEqual([
+  expect(within(screen.getByRole("log")).getAllByRole("img", { name: message("ja", "ai-bot-label") })).toEqual([
     second?.querySelector(".pw-ai-badge") as HTMLElement,
   ]);
 });
@@ -233,4 +259,72 @@ test("新しい発言が来たら下端に追従する。上を読んでいる�
   scrollTo(200);
   scrollTo(1000);
   expect(add("e", "m-sato")).toBe(1400);
+  // 下端にいるとき、伸びた分だけブラウザが下へ動かしても、読み返しとはみなさない。
+  scrollTo(1100);
+  height += 100;
+  scrollTo(1120);
+  expect(add("f", "m-sato")).toBe(1600);
+});
+
+test("0 件の表示で始まった会話でも、後から出た発言やカードの伸びに下端を合わせる", () => {
+  const observed: Element[] = [];
+  let notify = () => {};
+  const original = globalThis.ResizeObserver;
+  globalThis.ResizeObserver = class {
+    constructor(callback: ResizeObserverCallback) {
+      notify = () => callback([], this);
+    }
+    observe(target: Element) {
+      observed.push(target);
+    }
+    unobserve() {}
+    disconnect() {}
+  };
+  try {
+    open();
+    rerender([said("a", "m-sato")]);
+    expect(observed).toContain(screen.getByText("a").closest("ol") as Element);
+    const log = screen.getByRole("log", { name: "案件B" });
+    Object.defineProperty(log, "scrollHeight", { value: 900 });
+    notify();
+    expect(log.scrollTop).toBe(900);
+  } finally {
+    globalThis.ResizeObserver = original;
+  }
+});
+
+const EXTEND = message("ja", "request-suggestion-extend", { mention: "@ハル" });
+const suggestion = () => screen.getByRole("button", { name: EXTEND }) as HTMLButtonElement;
+
+test("依頼文の候補を押すと、投稿せずに入力欄へ入り、続けて Enter で投稿できる", async () => {
+  open();
+  fireEvent.click(suggestion());
+  expect(input().value).toBe(EXTEND);
+  expect(document.activeElement).toBe(input());
+  expect(input().selectionStart).toBe(EXTEND.length);
+  expect(onPost).not.toHaveBeenCalled();
+  // 候補を押した Enter を離さずにいても、投稿しない。
+  press("Enter", { repeat: true });
+  expect(onPost).not.toHaveBeenCalled();
+  press("Enter");
+  expect(onPost.mock.calls).toEqual([[EXTEND]]);
+  await waitFor(() => expect(input().value).toBe(""));
+  expect(suggestion().getAttribute("aria-disabled")).toBe("false");
+});
+
+test("書きかけの文がある間は、依頼文の候補を押しても文が替わらない", () => {
+  open();
+  write("書きかけ");
+  expect(suggestion().getAttribute("aria-disabled")).toBe("true");
+  fireEvent.click(suggestion());
+  expect(input().value).toBe("書きかけ");
+  expect(document.activeElement).toBe(input());
+  write("");
+  expect(suggestion().getAttribute("aria-disabled")).toBe("false");
+});
+
+test("依頼文の候補は、AI Bot が居ないチャンネルでは出さない", () => {
+  open([], { members: members.filter(({ isAi }) => !isAi) });
+  expect(input()).toBeTruthy();
+  expect(screen.queryByRole("group", { name: message("ja", "request-suggestions-label") })).toBeNull();
 });

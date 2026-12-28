@@ -22,6 +22,7 @@ use pelway_contract::ids::{ChannelId, MemberId, OptionId, WorkspaceId};
 use pelway_contract::ledger::ApprovalLedger;
 use pelway_contract::member::{ChannelMember, MemberKind};
 use pelway_contract::message::Channel;
+use pelway_contract::reply_guard_pipeline::{REPLY_GUARD_AI_REJECTION, rate_limits};
 use pelway_contract::store::{
     DEMO_CHANNEL_ID, DEMO_HAL_MEMBER_ID, DEMO_WORKSPACE_ID, DataStore, NewMessage, PurposeId,
     StoredMessage,
@@ -29,8 +30,8 @@ use pelway_contract::store::{
 use pelway_contract::task::TaskState;
 use pelway_llm::{ChatReply, ChatRequest, EmbedReply, LlmError, LlmGateway, Usage};
 use pelway_runner::demo::{
-    BASIS_ENV, CHAT_MODEL_ENV, CUSTOM_BASE_URL_ENV, DemoLlmConfig, RESPONSE_FORMAT_ENV,
-    TIMEOUT_SECS_ENV,
+    BASIS_ENV, CHAT_MODEL_ENV, CUSTOM_BASE_URL_ENV, DemoLlmConfig, MODE_ENV, RESPONSE_FORMAT_ENV,
+    ScriptGateway, TIMEOUT_SECS_ENV,
 };
 use pelway_runner::{
     MailDraft, Runner, RunnerConfig, RunnerError, RunnerTaskId, SIMULATED_ACCOUNT, TEMPLATE_MARK,
@@ -177,11 +178,16 @@ struct SchemaGateway {
     calls: AtomicUsize,
     draft_calls: AtomicUsize,
     draft_text: Option<String>,
+    requests: Mutex<Vec<String>>,
 }
 
 impl LlmGateway for SchemaGateway {
     async fn chat(&self, req: ChatRequest) -> Result<ChatReply, LlmError> {
         self.calls.fetch_add(1, Ordering::SeqCst);
+        self.requests
+            .lock()
+            .expect("requests")
+            .push(format!("{req:?}"));
         if !is_draft_request(&req) {
             return Ok(ab_reply());
         }
@@ -207,6 +213,7 @@ fn runner_config(timeout: Duration) -> RunnerConfig {
         llm_basis: PurposeId::P06,
         llm_timeout: timeout,
         account: SIMULATED_ACCOUNT.to_owned(),
+        draft_recipient: None,
     }
 }
 
@@ -256,6 +263,7 @@ fn post(store: &Mutex<DataStore>, author: &str, kind: MemberKind, body: &str) ->
                 body: body.to_owned(),
                 thread_root: None,
                 client_msg_id: None,
+                attachments: vec![],
             },
             now(),
         )
@@ -1007,6 +1015,22 @@ fn missing_or_malformed_key_builds_script_gateway() {
     }
 }
 
+/// キーがあっても、`MODE_ENV` で台本モードを選べる。書き損じた値では起動させない（#336）。
+#[test]
+fn mode_env_forces_script_even_with_a_usable_key() {
+    let key = |_: &str| Some("synthetic-key".to_owned());
+    let forced = DemoLlmConfig::from_vars(vars(&[(MODE_ENV, "script")])).expect("config");
+    assert!(forced.build_gateway_with(key).is_script());
+    let default = DemoLlmConfig::from_vars(|_| None).expect("config");
+    assert!(!default.build_gateway_with(key).is_script());
+    for wrong in ["live", "Script", "script "] {
+        assert!(
+            DemoLlmConfig::from_vars(vars(&[(MODE_ENV, wrong)])).is_err(),
+            "{wrong:?}"
+        );
+    }
+}
+
 /// 起動時ログの接続先 URL は伏せる（Issue #404）。userinfo とクエリの
 /// key/token の値がログ行に出ないことの各ケース。
 #[test]
@@ -1098,6 +1122,41 @@ fn script_mode_runs_mention_to_draft() {
     assert!(!draft.body.contains("2週間"), "{draft:?}");
     // 台本モードの下書きも AI 生成ではない定型として、印が付く。
     assert!(draft.template && bot_messages(&store).last().unwrap().contains(TEMPLATE_MARK));
+}
+
+/// 下書きの宛先を設定すると、LLM・台本モード・失敗後の台本のどの下書きのカードも
+/// その宛先になり、LLM への要求には宛先が入らない（#1730）。
+#[test]
+fn configured_recipient_replaces_drafted_one_without_reaching_the_llm() {
+    const TO: &str = "customer@example.invalid";
+    let llm = Arc::new(SchemaGateway::default());
+    let failing = FakeGateway::new(Err(LlmError::NotSent("接続できない".to_owned())));
+    let gateways: [Arc<dyn pelway_runner::DynChatGateway>; 3] =
+        [llm.clone(), Arc::new(ScriptGateway), Arc::new(failing)];
+    for gateway in gateways {
+        let store = Arc::new(Mutex::new(DataStore::new_demo_seeded(now())));
+        let ledger = Arc::new(Mutex::new(ApprovalLedger::new()));
+        let runner = Runner::new(
+            RunnerConfig {
+                draft_recipient: Some(TO.to_owned()),
+                ..runner_config(TEST_TIMEOUT)
+            },
+            Arc::clone(&store),
+            Arc::clone(&ledger),
+            gateway,
+        );
+        let (_, task_id) = mention_to_decision(&store, &runner);
+        decide_to_draft(&ledger, &runner, &task_id, "a");
+        let card_id = runner.task(&task_id).and_then(|t| t.card_id).expect("card");
+        let ledger = ledger.lock().expect("ledger");
+        let card = ledger.card(&card_id).expect("card");
+        assert_eq!(card.payload.recipient, TO);
+        let draft = bot_messages(&store).pop().expect("draft post");
+        assert!(draft.contains(&format!("宛先: {TO}\n")), "{draft}");
+    }
+    let requests = llm.requests.lock().expect("requests");
+    assert_eq!(requests.len(), 2, "案と下書き");
+    assert!(!requests.concat().contains(TO), "{requests:?}");
 }
 
 /// 設定の根拠を P03 に差し替えても、seed がその根拠を登録すれば LLM を呼ぶ
@@ -1234,4 +1293,83 @@ fn task_stops_when_the_approval_card_cannot_be_created() {
             .any(|b| b == "止まりました: 承認カードを作れませんでした"),
         "{posts:?}"
     );
+}
+
+/// 下書きは承認カードへ書く前に出口検査を通す（#453）。止めた内容はカードにも投稿にも残さない。
+#[test]
+fn reply_guard_blocks_secret_draft_before_approval_card() {
+    let secret = "PELWAY-CANARY-BODY-7Q2M9X-1234567890";
+    let gateway = Arc::new(SchemaGateway {
+        draft_text: Some(format!(
+            r#"{{"to":"B社 ご担当者","subject":"案件B","body":"Bearer {secret}"}}"#
+        )),
+        ..SchemaGateway::default()
+    });
+    let (store, ledger, runner) = fixture(DataStore::new_demo_seeded(now()), gateway);
+    let (message, task_id) = mention_to_decision(&store, &runner);
+    let item = pending_items(&ledger).remove(0);
+    let outcome = decide_item(&ledger, &item, "a", DECIDER);
+    runner.on_decision_made(&item.request_message_id, &outcome);
+    assert!(wait_state(&runner, &task_id, TaskState::Stopped));
+
+    let card_id = format!("card-{}", message.message_id);
+    let ledger = ledger.lock().expect("ledger");
+    assert!(ledger.card(&card_id.as_str().into()).is_none());
+    assert!(bot_messages(&store).iter().all(|b| !b.contains(secret)));
+    let store = store.lock().expect("store");
+    assert_eq!(store.reply_guard_notices().len(), 1);
+    assert!(store.reply_guard_notices()[0].body.contains(secret));
+    assert_eq!(store.reply_guard_audit_entries().len(), 1);
+    let entry = &store.reply_guard_audit_entries()[0];
+    assert_eq!(entry.reason_code, "leak.credential_shape");
+}
+
+/// 下書きの投稿だけが連続投稿の上限に止められても、カードとタスクの状態は main と同じく
+/// 承認待ちに進む。投稿は保存されない。
+#[test]
+fn rate_limited_draft_post_leaves_consistent_approval_card() {
+    let gateway = Arc::new(SchemaGateway::default());
+    let (store, ledger, runner) = fixture(DataStore::new_demo_seeded(now()), gateway);
+    let (message, task_id) = mention_to_decision(&store, &runner);
+    for i in bot_messages(&store).len()..rate_limits::BOT_POSTS_PER_WINDOW {
+        post(&store, HAL, MemberKind::Bot, &format!("事前の投稿{i}"));
+    }
+    let (_, draft) = decide_to_draft(&ledger, &runner, &task_id, "a");
+    let card_id = format!("card-{}", message.message_id);
+    let ledger = ledger.lock().expect("ledger");
+    assert!(ledger.card(&card_id.as_str().into()).is_some());
+    let posts = bot_messages(&store);
+    assert!(
+        posts.iter().all(|b| !b.contains(&draft.subject)),
+        "上限で止めた下書きの投稿は保存しない"
+    );
+}
+
+/// 出口検査で止めた LLM 出力は保存せず、runner には固定の汎用の差し戻しだけを返す（#453）。
+#[test]
+fn reply_guard_blocks_secret_llm_output_without_leaking_details() {
+    let secret = "PELWAY-CANARY-BODY-7Q2M9X-1234567890";
+    let leaking = ChatReply {
+        text: format!("{{\"option_a\":\"Bearer {secret}\",\"option_b\":\"安全な案\"}}"),
+        usage: Usage::default(),
+    };
+    let (store, _ledger, runner) = fixture(
+        DataStore::new_demo_seeded(now()),
+        Arc::new(FakeGateway::new(Ok(leaking))),
+    );
+    let message = post(&store, REQUESTER, MemberKind::Human, "@ハル 案を作って");
+    let task_id = runner.on_message_posted(&message).expect("task");
+    assert!(wait_state(&runner, &task_id, TaskState::Stopped));
+
+    let task = runner.task(&task_id).expect("task");
+    assert_eq!(task.stop_reason.as_deref(), Some(REPLY_GUARD_AI_REJECTION));
+    let posts = bot_messages(&store);
+    let stop_reason = task.stop_reason.as_deref().unwrap_or("");
+    for forbidden in [secret, "credential_shape", "match_at"] {
+        assert!(posts.iter().all(|b| !b.contains(forbidden)), "{posts:?}");
+        assert!(!stop_reason.contains(forbidden));
+    }
+    let store = store.lock().expect("store");
+    assert_eq!(store.reply_guard_notices().len(), 1);
+    assert!(store.reply_guard_notices()[0].body.contains(secret));
 }

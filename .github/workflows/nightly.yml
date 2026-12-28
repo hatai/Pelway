@@ -78,24 +78,17 @@ jobs:
         with:
           persist-credentials: false
 
-      # クライアント（yeslogic-fontconfig-sys など）のビルドに必要な Linux システムパッケージ。
-      # verify.yml の lint / test ジョブと同じ。
-      - name: Install Linux native dependencies for client builds
-        run: |
-          sudo apt-get -o Acquire::Retries=5 update
-          sudo DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=5 install -y --no-install-recommends libfontconfig1-dev
-
       # verify.yml と同じ導入（mise 公式 Action・キャッシュなし・--locked）。
       - name: Setup mise (official action)
-        uses: jdx/mise-action@v5.7.0
+        uses: jdx/mise-action@v5.7.1
         with:
-          version: v2026.12.19
+          version: v2026.12.20
           install: true
           install_args: --locked
           cache: false
 
       - name: Assert mise version
-        run: bash scripts/assert-mise-version.sh 2026.12.19
+        run: bash scripts/assert-mise-version.sh 2026.12.20
 
       - name: Trust project config
         run: mise trust
@@ -159,21 +152,16 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Install Linux native dependencies for client builds
-        run: |
-          sudo apt-get -o Acquire::Retries=5 update
-          sudo DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=5 install -y --no-install-recommends libfontconfig1-dev
-
       - name: Setup mise (official action)
-        uses: jdx/mise-action@v5.7.0
+        uses: jdx/mise-action@v5.7.1
         with:
-          version: v2026.12.19
+          version: v2026.12.20
           install: true
           install_args: --locked
           cache: false
 
       - name: Assert mise version
-        run: bash scripts/assert-mise-version.sh 2026.12.19
+        run: bash scripts/assert-mise-version.sh 2026.12.20
 
       - name: Trust project config
         run: mise trust
@@ -220,15 +208,15 @@ jobs:
           persist-credentials: false
 
       - name: Setup mise (official action)
-        uses: jdx/mise-action@v5.7.0
+        uses: jdx/mise-action@v5.7.1
         with:
-          version: v2026.12.19
+          version: v2026.12.20
           install: true
           install_args: --locked
           cache: false
 
       - name: Assert mise version
-        run: bash scripts/assert-mise-version.sh 2026.12.19
+        run: bash scripts/assert-mise-version.sh 2026.12.20
 
       - name: Trust project config
         run: mise trust

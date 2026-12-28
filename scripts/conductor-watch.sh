@@ -17,6 +17,12 @@
 # GitHub への書き込みはほかに 1 つだけ: needs-decision が 15 分決まらず指揮役が動いていない Issue に、
 # コメントを書き、needs-decision を needs-human に替える（Issue #602。runbook の「指揮役の定期巡回（スケジュール起床）」）。
 # 使い方: scripts/conductor-watch-ensure.sh で起動する（冪等の起動入口。止めるまで 30 秒ごとに見る）
+# systemd のユーザーサービスの PATH には linuxbrew と ~/.local/bin が入らないことがあり、git・gh・t3 が見つからずに
+# 起動や巡回が失敗する（Issue #573）。既知の場所を PATH の末尾に補う（呼び出し元の PATH にあるものを優先する）。
+for dir in "$HOME/.local/bin" /home/linuxbrew/.linuxbrew/bin; do
+  case ":$PATH:" in *":$dir:"*) ;; *) PATH="$PATH:$dir" ;; esac
+done
+export PATH
 D="${XDG_STATE_HOME:-$HOME/.local/state}/pelway/conductor-watch"; mkdir -p "$D"
 Q="${PELWAY_BOARD_QUEUE_DIR:-/tmp/pelway-board-queue}"; mkdir -p "$Q"
 # ボード読み取りスナップショットの書き出し先（runbook の「ボード読み取りスナップショット」）。
@@ -104,18 +110,27 @@ C="${PELWAY_CONDUCTOR_FILE:-$HOME/.config/pelway-agent-notify/conductor-thread-i
 # t3 CLI の解決: 実行中の T3 サーバー（~/.t3/wsl-runtime 配下のバイナリ）と同じ実行ファイルを
 # 優先する。PATH の t3（~/.local/bin/t3 など）は版番号が同じでも、サーバーが所有する
 # ~/.t3/userdata へのアクセスが ServerOwnsDatabaseError で拒否されることがある（ビルド差）。
+# T3 の更新で runtime の場所が変わり、古い実行ファイルは消えるため、巡回のたびに決め直す（Issue #573）。
+# 見張りはホストの権限で実行するので、受け入れるのは conductor-rebuild と同じく $HOME/.t3/wsl-runtime/ の下で
+# .. を含まない、自分の所有の通常ファイルだけにする。/proc の exe は実体のパスを返すため、HOME がシンボリックリンクを
+# 通っていても一致するよう、置き場も実体のパスで比べる。
 # T3_BIN 環境変数で明示指定したときは解決しない（テストのモック差し替えに使う）。
-# サーバーが見つからないときは PATH の t3 を使う。
-T3_BIN="${T3_BIN:-}"
-if [[ -z "$T3_BIN" ]]; then
-  T3_BIN="$(command -v t3 || true)"
+# サーバーが見つからないときは PATH の t3 を使う（それも無ければ、実行の失敗が一覧の取得失敗として記録される）。
+t3_fixed="${T3_BIN:-}"
+resolve_t3() {
+  local exe link runtime
+  T3_BIN="${t3_fixed:-t3}"
+  [[ -z "$t3_fixed" ]] || return 0
+  runtime="$(cd -P "$HOME/.t3/wsl-runtime" 2>/dev/null && pwd)" || return 0
   for exe in /proc/[0-9]*/exe; do
-    link="$(readlink "$exe" 2>/dev/null || true)"
+    link="$(readlink "$exe" 2>/dev/null)" || continue
     case "$link" in
-      */.t3/wsl-runtime/*/t3) T3_BIN="$link"; break ;;
+      *..*) ;;
+      "$runtime"/*/t3)
+        if [[ -f "$link" && ! -L "$link" && -O "$link" && -x "$link" ]]; then T3_BIN="$link"; return 0; fi ;;
     esac
   done
-fi
+}
 # スナップショットの取得間隔はプロセスの中の記憶だけで管理する。
 # 前の書き出しの内容は鮮度の判定に使わない（置き場の取り違えへの多層防御。
 # 使うと、偽の fetched_at で取り直しが止まりうる）。
@@ -131,6 +146,7 @@ while true; do
   # 取得開始時刻にする）。記録に失敗した回は、前回の値が読めるまま残っていても渡さない。
   tat="$(if [[ -n "${PELWAY_WATCH_NOW:-}" && -r "$PELWAY_WATCH_NOW" ]]; then cat "$PELWAY_WATCH_NOW"; else date +%s; fi)"
   if printf '%s' "$tat" > "$D/threads-at"; then PELWAY_WATCH_THREADS_AT="$tat"; else PELWAY_WATCH_THREADS_AT=""; fi
+  resolve_t3
   "$T3_BIN" thread list --json > "$D/threads.json.new" 2> "$D/threads.err"; trc=$?
   # GitHub からの取得に失敗したらファイルを消す（空の実状態と区別する。python 側で取得失敗と扱い、
   # 巡回状態の記録を書き換えさせない）。
@@ -151,7 +167,7 @@ while true; do
   # （python 側で取得失敗と扱い、前回の処理済み ID を保つ）。
   gh api "/repos/hatai/Pelway/issues/events?per_page=100" > "$D/label-events.json" 2>/dev/null || rm -f "$D/label-events.json"
   python3 -I - "$D" "$P" "$IL" "$PL" "$C" "$trc" "$T3_BIN" <<'PY'
-import json, sys, time, os, re, secrets, stat, subprocess, tomllib
+import json, math, sys, time, os, re, secrets, stat, subprocess, tomllib
 from datetime import datetime, timedelta
 d = sys.argv[1]; sp = os.path.join(d, "state.json")
 # スレッド名の形式（skill command-team の「スレッド名」）。指揮役が作ったスレッドだけを見る。
@@ -172,6 +188,7 @@ cur = {"threads": {}, "prs": {}, "since": {} if prev is None else prev.get("sinc
        "approval_hidden": {} if prev is None else prev.get("approval_hidden", {}),
        "heartbeat_at": 0 if prev is None else prev.get("heartbeat_at", 0),
        "thread_list": None if prev is None else prev.get("thread_list"),
+       "disk_low": None if prev is None else prev.get("disk_low"),
        "pending_sends": None if prev is None else prev.get("pending_sends"),
        "ps_write_skipped": None if prev is None else prev.get("ps_write_skipped"),
        "slots": None if prev is None else prev.get("slots")}
@@ -253,15 +270,16 @@ def deadline_ts(s):  # ISO 8601 を epoch に読む。読めない値（無い�
         return datetime.fromisoformat(str(s).replace("Z", "+00:00")).timestamp()
     except Exception:
         return None
-def env_secs(name, default):  # 間隔の環境変数。数値でなければ設定名を警告して既定値に倒す（見張りを止めない）
+def env_secs(name, default, unit="s"):  # 間隔やしきい値の環境変数。有限の数値でなければ設定名を警告して既定値に倒す（見張りを止めない）
     v = os.environ.get(name)
     if not v:
         return float(default)
     try:
-        return float(v)
-    except ValueError:
-        print(f"WATCHER bad-config {name}={v} default={int(default)}s", flush=True)
-        return float(default)
+        n = float(v)
+        if math.isfinite(n): return n
+    except ValueError: pass
+    print(f"WATCHER bad-config {name}={v} default={int(default)}{unit}", flush=True)
+    return float(default)
 def safe_to(v):  # watch.log の 1 行に収めるため、宛先はスレッド ID の形に限る（conductor-rebuild の valid_id が受け付ける文字種と長さと同じ。先頭ハイフンの拒否は対象外）
     s = str(v or "")
     return s if re.fullmatch(r"[A-Za-z0-9:_.%-]{1,256}", s) else "invalid"
@@ -387,6 +405,29 @@ else:
         tl["notified_at"] = now
         print(f"WATCHER thread-list-still-failing since={stamp(tl['fail_since'])} for={int(now - tl['fail_since'])}s reason={thread_err}", flush=True)
 cur["thread_list"] = tl
+# ディスクの空き容量（Issue #861）。状態は足りている（disk_low が None）か下回っているかの 2 つで、変わり目に
+# だけ行を出す。空き容量を取得できない巡回は、行を出さず状態も変えない。
+# しきい値の正本は runbook の「9. 片付け」。PELWAY_WATCH_DISK_LOW_GB で差し替えられる。
+DISK_LOW_GB = env_secs("PELWAY_WATCH_DISK_LOW_GB", 100, "GB")
+GIB = 1024 ** 3  # df -h の G と同じ単位
+def disk_avail():  # worktree の置き場があるファイルシステムの空き容量（バイト）。取得できなければ None
+    try:
+        r = subprocess.run(["df", "-B1", "--output=avail", os.path.expanduser("~/.t3/worktrees/Pelway")],
+                           stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, timeout=10)
+        return int(r.stdout.split()[-1]) if r.returncode == 0 else None
+    except Exception: return None
+avail = disk_avail()
+if avail is not None:
+    dl = cur["disk_low"]
+    avail_gb = -(-avail // GIB)  # df -h と同じ切り上げ
+    if avail <= DISK_LOW_GB * GIB:
+        if dl is None:
+            dl = {"low_since": now}
+            print(f"DISK low since={stamp(now)} avail_gb={avail_gb}", flush=True)
+    elif dl is not None:
+        print(f"DISK recovered since={stamp(dl['low_since'])} avail_gb={avail_gb}", flush=True)
+        dl = None
+    cur["disk_low"] = dl
 for t in threads:
     tid, s = t["threadId"], t.get("status")
     cur["threads"][tid] = s

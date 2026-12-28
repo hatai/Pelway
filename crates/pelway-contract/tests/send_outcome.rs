@@ -4,6 +4,7 @@ use pelway_contract::approval::{
     ApprovalCard, ApproveError, ApproveRequest, ConfirmOutcomeError, ConfirmOutcomeRequest,
     ConfirmOutcomeResponse, ConfirmedResult, Decider, OUTCOME_BASIS_MAX_CHARS, SendResult,
 };
+use pelway_contract::assignee::{Handover, WaitingOn};
 use pelway_contract::handoff::{HandoffContext, HandoffRequest};
 use pelway_contract::ids::{IdempotencyKey, MemberId};
 use pelway_contract::ledger::{ApprovalLedger, BeginApproval, NewCard, SendTicket};
@@ -50,6 +51,7 @@ fn approval(ledger: &ApprovalLedger, key: &str) -> ApproveRequest {
         card_id: CARD.into(),
         card_version: card(ledger).card_version,
         snapshot_hash: card(ledger).snapshot_hash.clone(),
+        send_route: pelway_contract::approval::SendRouteKind::Simulated,
         idempotency_key: IdempotencyKey::new(format!("outcome-key-{key}-0000")).expect("key"),
     }
 }
@@ -159,6 +161,7 @@ fn rejected_send_keeps_the_reason_and_needs_a_new_approval() {
     assert_eq!(card(&ledger).send_attempts[0].result, Some(rejected));
 
     let stale = ApproveRequest {
+        send_route: pelway_contract::approval::SendRouteKind::Simulated,
         idempotency_key: approval(&ledger, "b").idempotency_key,
         ..first
     };
@@ -206,6 +209,7 @@ fn confirming_not_sent_invalidates_the_previous_approval() {
     assert_eq!(card(&ledger).card_version, 3);
 
     let stale = ApproveRequest {
+        send_route: pelway_contract::approval::SendRouteKind::Simulated,
         idempotency_key: approval(&ledger, "b").idempotency_key,
         ..first
     };
@@ -316,4 +320,62 @@ fn handing_off_an_unknown_card_moves_the_right_to_confirm() {
         .confirm_outcome(req(), &"m-next".into(), MemberKind::Human, 200)
         .expect("新しい承認者は確定できる");
     assert_eq!(card(&ledger).state, TaskState::SentAwaitingReply);
+}
+
+/// 引き継ぎ欄（#335）には、送れたと分かっている外部送信だけが入る。
+#[test]
+fn handover_lists_only_sends_known_to_have_gone_out() {
+    let handover = |l: &ApprovalLedger| -> Handover { l.handover(&CARD.into()).expect("card") };
+    let approver = Some(WaitingOn::Member {
+        member_id: APPROVER.into(),
+    });
+    let customer = Some(WaitingOn::Recipient {
+        recipient: "customer@example.invalid".to_owned(),
+    });
+    let mut ledger = ledger();
+    assert_eq!(handover(&ledger).waiting_on, approver, "承認を待っている");
+    assert!(handover(&ledger).decisions.is_empty());
+
+    let reason = "refused".to_owned();
+    send(&mut ledger, "a", SendResult::NotSent { reason });
+    assert!(handover(&ledger).sent.is_empty(), "送られていない");
+
+    send(&mut ledger, "b", unknown());
+    let unclear = handover(&ledger);
+    assert_eq!(unclear.current_state, TaskState::OutcomeUnknown);
+    assert!(unclear.sent.is_empty(), "結果不明は送ったことにしない");
+    assert_eq!(unclear.waiting_on, approver, "確定を待っている");
+
+    let version = card(&ledger).card_version;
+    let not_sent = confirmation(version, ConfirmedResult::NotSent);
+    confirm(&mut ledger, not_sent).expect("confirmed");
+    assert!(handover(&ledger).sent.is_empty(), "人が未送信と確定した");
+
+    send(&mut ledger, "c", unknown());
+    let version = card(&ledger).card_version;
+    confirm(&mut ledger, confirmation(version, ConfirmedResult::Sent)).expect("confirmed");
+    let sent = handover(&ledger);
+    assert_eq!(sent.waiting_on, customer);
+    let [content] = &sent.sent[..] else {
+        panic!("送った内容は 1 件: {:?}", sent.sent);
+    };
+    assert!(!content.simulated);
+    assert_eq!(content.payload, card(&ledger).payload);
+    assert_eq!(content.started_at, Some(100));
+}
+
+#[test]
+fn handover_lists_an_accepted_external_send() {
+    let mut ledger = ledger();
+    let provider_message_id = "pm-1".to_owned();
+    send(
+        &mut ledger,
+        "a",
+        SendResult::Sent {
+            provider_message_id,
+        },
+    );
+    let handover = ledger.handover(&CARD.into()).expect("card");
+    assert_eq!(handover.sent.len(), 1);
+    assert!(!handover.sent[0].simulated);
 }

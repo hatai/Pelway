@@ -10,9 +10,11 @@ use std::time::Duration;
 use pelway_contract::ids::{ChannelId, ClientMsgId, MemberId, MessageId, WorkspaceId};
 use pelway_contract::member::{ChannelMember, MemberKind};
 use pelway_contract::message::Channel;
+use pelway_contract::server_status::SafeModeReason;
 use pelway_contract::store::{
     ChatPersistence, PersistError, PurposeId, SavedChat, StoredMessage, StoredWorkspace, TsMs,
 };
+use sqlx::migrate::Migrate;
 use sqlx::postgres::PgConnectOptions;
 use sqlx::{Connection, PgConnection, PgPool};
 use tokio::runtime::{Builder, Runtime};
@@ -39,22 +41,62 @@ pub struct ChatDb {
     pub(crate) pool: PgPool,
 }
 
+/// データベースを開けなかった理由。
+#[derive(Debug)]
+pub enum OpenError {
+    /// 接続先の形式が不正か、接続できない。起動し直せば直りうる。
+    Unavailable(PersistError),
+    /// 接続はできたが、このまま使うと壊しうる。呼び出し側は安全モードに入る（ADR 0024）。
+    /// 2 つ目は運用者向けの詳しい理由で、応答には出さない。
+    Unsafe(SafeModeReason, PersistError),
+}
+
 impl ChatDb {
     /// 接続し、未適用のマイグレーションを当てる。接続ユーザーは表の所有者で、
     /// `pelway_app` へ `SET ROLE` できること（開発ではスーパーユーザー）。
+    /// データベースの方が新しいときは、何も書かずに断る。
     ///
     /// # Errors
-    /// 接続先の形式が不正なとき、接続またはマイグレーションに失敗したとき。
-    pub fn connect(url: &str) -> Result<Self, PersistError> {
+    /// 接続先の形式が不正なとき、接続できないとき、版が新しすぎるとき、マイグレーションに
+    /// 失敗したとき。
+    pub fn connect(url: &str) -> Result<Self, OpenError> {
+        let unavailable = OpenError::Unavailable;
+        let migration = |err| OpenError::Unsafe(SafeModeReason::MigrationFailed, err);
         let runtime = Builder::new_current_thread()
             .enable_all()
             .build()
-            .map_err(failed)?;
-        let options = PgConnectOptions::from_str(url).map_err(failed)?;
+            .map_err(|err| unavailable(failed(err)))?;
+        let options = PgConnectOptions::from_str(url).map_err(|err| unavailable(failed(err)))?;
         let pool = runtime.block_on(async {
-            let mut owner = with_timeout(PgConnection::connect_with(&options)).await?;
-            MIGRATOR.run(&mut owner).await.map_err(failed)?;
-            owner.close().await.map_err(failed)?;
+            let mut owner = with_timeout(PgConnection::connect_with(&options))
+                .await
+                .map_err(unavailable)?;
+            // 別の移行が走っていれば、終わるのを待ってから版を比べる。`run` も同じ lock を取るが、
+            // 同じ接続なので重ねて取れる。接続を閉じると外れる。
+            owner.lock().await.map_err(|err| migration(failed(err)))?;
+            // sqlx の `run` は、版を比べる前に移行の表を作ろうとする。先に読むだけで確かめる。
+            let applied = with_timeout(latest_applied(&mut owner))
+                .await
+                .map_err(migration)?;
+            let known = MIGRATOR.iter().map(|m| m.version).max();
+            if applied > known {
+                return Err(OpenError::Unsafe(
+                    SafeModeReason::DbTooNew,
+                    failed(format!(
+                        "移行の版 {} は、このサーバーの知る最新の {} より新しい",
+                        applied.unwrap_or_default(),
+                        known.unwrap_or_default()
+                    )),
+                ));
+            }
+            MIGRATOR
+                .run(&mut owner)
+                .await
+                .map_err(|err| migration(failed(err)))?;
+            owner
+                .close()
+                .await
+                .map_err(|err| unavailable(failed(err)))?;
             Ok(app_pool_options()
                 .max_connections(2)
                 .connect_lazy_with(options))
@@ -79,8 +121,26 @@ impl ChatPersistence for ChatDb {
     }
 
     fn save(&self, chat: &SavedChat) -> Result<(), PersistError> {
+        // 添付の行（`message_attachments`）はまだ書けない（#1696）。発言だけを確定すると、読み直した
+        // ときに添付が黙って消えるので断る。
+        if chat.messages.iter().any(|m| !m.attachments.is_empty()) {
+            return Err(failed("message attachments are not supported yet"));
+        }
         self.run(save(&self.pool, chat))
     }
+}
+
+/// 適用済みの移行のうち最新の版。一度も移行していなければ `None`。
+async fn latest_applied(conn: &mut PgConnection) -> sqlx::Result<Option<i64>> {
+    let migrated: bool = sqlx::query_scalar("SELECT to_regclass('_sqlx_migrations') IS NOT NULL")
+        .fetch_one(&mut *conn)
+        .await?;
+    if !migrated {
+        return Ok(None);
+    }
+    sqlx::query_scalar("SELECT max(version) FROM _sqlx_migrations")
+        .fetch_one(conn)
+        .await
 }
 
 /// sqlx のエラーの表示には、値を含む DETAIL は入らない。
@@ -220,6 +280,7 @@ impl MessageRow {
             body: self.body,
             thread_root: self.thread_root.map(MessageId),
             client_msg_id: self.client_msg_id.map(ClientMsgId),
+            attachments: vec![],
             created_at: to_u64("created_at", self.created_ms)?,
         })
     }

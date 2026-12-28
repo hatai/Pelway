@@ -9,5 +9,22 @@
   "dependencies": {
     "@pelway/i18n": "workspace:*",
     "octane": "catalog:"
+  },
+  "devDependencies": {
+    "@e2e-dev/web": "catalog:",
+    "@fontsource-variable/geist": "catalog:",
+    "@fontsource-variable/geist-mono": "catalog:",
+    "@fontsource-variable/noto-emoji": "catalog:",
+    "@fontsource-variable/noto-sans-jp": "catalog:",
+    "@pelway/tokens": "workspace:*",
+    "@storybook/react-vite": "catalog:",
+    "@types/react": "catalog:",
+    "@types/react-dom": "catalog:",
+    "@vitejs/plugin-react": "catalog:",
+    "e2e": "catalog:",
+    "react": "catalog:",
+    "react-dom": "catalog:",
+    "storybook": "catalog:",
+    "vite": "catalog:"
   }
 }

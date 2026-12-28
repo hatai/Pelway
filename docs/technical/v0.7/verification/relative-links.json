@@ -541,7 +541,19 @@
   },
   {
     "from": "body/08-decisions-open.md",
+    "to": "../../../adr/0014-desktop-client-electron.md#運用の仕組み"
+  },
+  {
+    "from": "body/08-decisions-open.md",
+    "to": "../../../adr/0014-desktop-client-electron.md#運用の仕組み"
+  },
+  {
+    "from": "body/08-decisions-open.md",
     "to": "../../../adr/0020-chat-markdown-rendering.md"
+  },
+  {
+    "from": "body/08-decisions-open.md",
+    "to": "../../../adr/0014-desktop-client-electron.md#web-ui-のフレームワーク"
   },
   {
     "from": "body/08-decisions-open.md",

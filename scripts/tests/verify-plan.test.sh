@@ -35,12 +35,15 @@ p_ensure="scripts/conductor-watch""-ensure.sh"
 p_watch="scripts/conductor""-watch.sh"
 check_js docs_only "$(plan_files --file "$p_doc")" \
   'd.mode==="targeted" && d.hk_check && !d.rust_fmt && !d.rust_all && d.rust_crates.length===0 && !d.client_verify && d.script_tests.length===0'
+for p in "$p_doc" "$p_auth" "$p_ipc"; do
+  check_js "doc_assets_always_$p" "$(plan_files --file "$p")" 'd.doc_links_check && d.media_dirs_check'
+done
 check_js http_auth "$(plan_files --file "$p_auth")" \
-  'd.mode==="targeted" && d.rust_fmt && JSON.stringify(d.rust_crates)==="[\"pelway-client-ui\",\"pelway-http\"]" && !d.client_verify && !d.contract_typegen_check && d.script_tests.length===0'
+  'd.mode==="targeted" && d.rust_fmt && JSON.stringify(d.rust_crates)==="[\"pelway-http\"]" && !d.client_verify && !d.contract_typegen_check && d.script_tests.length===0'
 check_js http_lib_codeql "$(plan_files --file "$p_hlib")" \
   'd.script_tests.includes("scripts/tests/codeql-suppressions.test.sh")'
 check_js contract_rdeps "$(plan_files --file "$p_clib")" \
-  'd.mode==="targeted" && d.contract_typegen_check && d.client_verify && ["pelway-contract","pelway-client-core","pelway-client-ui","pelway-http","pelway-runner","pelway-db"].every((c)=>d.rust_crates.includes(c)) && d.script_tests.includes("scripts/tests/contract-typegen.test.sh")'
+  'd.mode==="targeted" && d.contract_typegen_check && d.client_verify && ["pelway-contract","pelway-http","pelway-runner","pelway-db"].every((c)=>d.rust_crates.includes(c)) && d.script_tests.includes("scripts/tests/contract-typegen.test.sh")'
 check_js gateway_only "$(plan_files --file "$p_glib")" \
   'd.mode==="targeted" && JSON.stringify(d.rust_crates)==="[\"pelway-gateway\"]"'
 check_js client_ipc "$(plan_files --file "$p_ipc")" \
@@ -61,6 +64,10 @@ check_js workflow_verify "$(plan_files --file "$p_wf")" \
 for p in mise.toml mise.lock scripts/verify-plan.ts unexpected.xyz; do
   check_js "full_$p" "$(plan_files --file "$p")" 'd.mode==="full"'
 done
+p_ael=".ael""/system.k"
+check_js ael_spec "$(plan_files --file "$p_ael")" 'd.mode==="targeted" && d.ael_check && d.script_tests.includes("scripts/tests/ael-boundaries.test.sh")'
+check_js ael_crates "$(plan_files --file "$p_auth")" 'd.ael_check'
+check_js ael_docs_only "$(plan_files --file "$p_doc")" '!d.ael_check'
 check_js explicit_all "$(plan_files --all --file "$p_doc")" 'd.mode==="full"'
 
 # 2. Temp git repo + minimal Cargo workspace + fake cargo runner checks
@@ -176,7 +183,7 @@ json_out="$("$BUN_BIN" "$PLANNER" --root "$REPO" --run --json --file "$p_doc" 2>
 TGT="$ROOT/mise-verify-targeted"
 mkdir -p "$TGT/scripts" "$TGT/docs/worklogs"
 cp "$PLANNER" "$TGT/scripts/verify-plan.ts"
-printf '/.hk-ran\n/.lint-ran\n' >"$TGT/.gitignore"
+printf '/.hk-ran\n/.lint-ran\n/.links-ran\n/.media-ran\n/.ael-ran\n' >"$TGT/.gitignore"
 cat >"$TGT/mise.toml" <<'EOS'
 [tasks.verify-lint]
 run = "touch .lint-ran"
@@ -186,6 +193,12 @@ run = "true"
 run = "true"
 [tasks.hk-check]
 run = "touch .hk-ran"
+[tasks.doc-links-check]
+run = "touch .links-ran"
+[tasks.media-dirs-check]
+run = "touch .media-ran"
+[tasks.ael-check]
+run = "touch .ael-ran"
 EOS
 sed -n '/^\[tasks\.verify\]/,/^\[tasks\.verify-lint\]/p' "$REPO/mise.toml" | sed '$d' >>"$TGT/mise.toml"
 git -C "$TGT" init -q -b main
@@ -199,7 +212,7 @@ printf 'note\n' >"$TGT/docs/worklogs/note.md"
 [[ "$rc" == 0 && ! -e "$TGT/.hk-ran" && ! -e "$TGT/.lint-ran" ]] && grep -q '^mode: targeted' "$ROOT/tgt-dry.out" ||
   fail "targeted_dry_run: rc=$rc out=$(cat "$ROOT/tgt-dry.out")"
 (cd "$TGT" && PATH="$BUN_LINK_DIR:$PATH" MISE_TRUSTED_CONFIG_PATHS="$TGT/mise.toml" mise run verify >"$ROOT/tgt-run.out" 2>&1); rc=$?
-[[ "$rc" == 0 && -f "$TGT/.hk-ran" && ! -e "$TGT/.lint-ran" ]] ||
+[[ "$rc" == 0 && -f "$TGT/.hk-ran" && -f "$TGT/.links-ran" && -f "$TGT/.media-ran" && ! -e "$TGT/.lint-ran" ]] ||
   fail "targeted_run: rc=$rc hk=$(test -e "$TGT/.hk-ran" && echo y || echo n) lint=$(test -e "$TGT/.lint-ran" && echo y || echo n) out=$(cat "$ROOT/tgt-run.out")"
 grep -q 'doc-claims' "$ROOT/tgt-run.out" && fail "doc_claims_note_without_claims: $(cat "$ROOT/tgt-run.out")"
 cp "$REPO/scripts/doc-claims" "$TGT/scripts/doc-claims"
@@ -209,7 +222,7 @@ git -C "$TGT" add scripts/doc-claims && git -C "$TGT" commit -q -m tool && git -
 [[ "$rc" == 0 ]] && grep -q '説明文が 1 件' "$ROOT/tgt-note.out" || fail "doc_claims_note: rc=$rc out=$(cat "$ROOT/tgt-note.out")"
 rm -f "$TGT/.hk-ran" "$TGT/.lint-ran"
 (cd "$TGT" && PATH="$BUN_LINK_DIR:$PATH" MISE_TRUSTED_CONFIG_PATHS="$TGT/mise.toml" mise run verify -- --all >"$ROOT/tgt-all.out" 2>&1); rc=$?
-[[ "$rc" == 0 && -f "$TGT/.lint-ran" ]] || fail "targeted_all_override: rc=$rc out=$(cat "$ROOT/tgt-all.out")"
+[[ "$rc" == 0 && -f "$TGT/.lint-ran" && -f "$TGT/.ael-ran" ]] || fail "targeted_all_override: rc=$rc out=$(cat "$ROOT/tgt-all.out")"
 
 if ((${#failures[@]})); then
   printf 'FAIL %s\n' "${failures[@]}"

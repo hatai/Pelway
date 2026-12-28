@@ -3,6 +3,8 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { isAbsolute, join, relative, resolve } from "node:path";
 import { build } from "electron-vite";
+import { devServerPort } from "./dev-server-port";
+import config from "./electron.vite.config";
 
 function attributesOfElements(html: string, selector: string): Map<string, string>[] {
   const elements: Map<string, string>[] = [];
@@ -111,6 +113,10 @@ test("CSP の検査は複数の meta ポリシーのどれかが拒否すれば 
   expect(cspAllowsBundledStylesheet(html)).toBe(false);
 });
 
+test("開発サーバーは、CORS で許した既定のポートが空いていなければ別のポートへ移らずに失敗する", () => {
+  expect(config.renderer?.server?.strictPort).toBe(true);
+});
+
 // main と preload のビルド出力の検査。electron-vite は既定で dependencies を bundle の外に置く。
 // @pelway/contracts の公開先は拡張子の無い相対 import を持つ TypeScript で、Electron（Node）の ESM
 // ローダーはそれを読めないため、外に残ると main は app.whenReady() の前に落ちる。bun test は bun 自身が
@@ -128,7 +134,7 @@ test("main・preload・renderer のビルド出力が依存 bundle とテーマ 
     expect(main).toContain("app:server-config");
     expect(preload).toContain("app:server-config");
     for (const output of [main, preload]) {
-      expect(output).not.toMatch(/["']@pelway\/[a-z]+["']/);
+      expect(output).not.toMatch(/["']@pelway\/[^"']+["']/);
     }
 
     const rendererRoot = join(outDir, "renderer");
@@ -155,3 +161,11 @@ test("main・preload・renderer のビルド出力が依存 bundle とテーマ 
     rmSync(outDir, { recursive: true, force: true });
   }
 }, 20_000);
+
+test("開発サーバーは割り当てられたポートを使い、指定が不正なら既定に戻さない", () => {
+  expect(devServerPort({ PELWAY_CLIENT_DEV_PORT: "5180" })).toBe(5180);
+  expect(devServerPort({})).toBe(5173);
+  for (const value of ["", "abc", "0", "65536"]) {
+    expect(() => devServerPort({ PELWAY_CLIENT_DEV_PORT: value })).toThrow("PELWAY_CLIENT_DEV_PORT");
+  }
+});

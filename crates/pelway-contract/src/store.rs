@@ -3,7 +3,8 @@
 //! - workspace・channel・message・明示メモリ・根拠記録・利用方針・削除/制限記録を
 //!   メモリに持つ。ディスクには書かない（07 のログが `target/demo-logs/` に
 //!   出る既存経路以外、この crate はファイルを作らない）。チャンネルと発言だけは、
-//!   [`DataStore::attach_persistence`] で付けた保存先にも書き通す。
+//!   [`DataStore::attach_persistence`] で付けた保存先にも書き通す。添付の中身は
+//!   [`DataStore::attach_attachment_storage`] で付けた保存層が持つ。
 //! - 保存する記録の ID・時刻・版・epoch は **サーバーが付ける**。要求や画面から来た
 //!   値を正本にしない（12 §3.2 の `communication_basis_records` /
 //!   `communication_use_policies` の列名は論理単位で、確定 DDL ではない）。
@@ -34,15 +35,28 @@
 //! - 削除の処理そのもの（05）、本人 JSON 書き出し（04）、所在一覧 API（10）は
 //!   実装しない。所在は [`StorageRegistry`] に各保存部が自分を登録できる形のみ用意する。
 
+use std::collections::{HashMap, VecDeque};
+use std::sync::Arc;
+
 use crate::ids::{
     BasisId, ChannelId, ClientMsgId, DeletionRestrictionId, MemberId, MemoryId, MessageId,
     WorkspaceId,
 };
 use crate::member::{ChannelMember, MemberKind};
 use crate::message::Channel;
+use crate::reply_guard::{
+    ReplyGuardPattern, ReplyGuardReason, ReplyGuardSettings, ReplyGuardVerdict, check_reply_body,
+};
+use crate::reply_guard_pipeline::{
+    AuditLog, NoticeLog, ReplyGuardAuditEntry, ReplyGuardAuditKey, ReplyGuardNotice,
+    ReplyGuardRateLimiter, ReplyGuardSettingsState, SharedReplyGuardNotifier, keyed_body_hash,
+};
 
+mod access;
+mod attachments;
 mod message_log;
 mod persist;
+pub use attachments::{AttachmentRef, AttachmentStorage, NewAttachment, StagedAttachmentId};
 use message_log::MessageLog;
 pub use persist::{ChatPersistence, PersistError, SavedChat};
 
@@ -176,6 +190,12 @@ pub struct StoredMessage {
     /// クライアントが付けた送信 ID（冪等キー）。無い投稿では `None`。
     #[cfg_attr(feature = "serde", serde(skip_serializing_if = "Option::is_none"))]
     pub client_msg_id: Option<ClientMsgId>,
+    /// 添付の参照。無い発言の直列化にはキーも出ない。
+    #[cfg_attr(
+        feature = "serde",
+        serde(default, skip_serializing_if = "Vec::is_empty")
+    )]
+    pub attachments: Vec<AttachmentRef>,
     /// サーバーが付けた保存時刻。
     pub created_at: TsMs,
 }
@@ -399,6 +419,7 @@ pub struct NewMessage {
     /// クライアントが付けた送信 ID（冪等キー。投稿に付いてきたときだけ。
     /// [`DataStore::post_message`] が重複の検出に使う）。
     pub client_msg_id: Option<ClientMsgId>,
+    pub attachments: Vec<NewAttachment>,
 }
 
 /// 明示メモリ保存の入力（ID・時刻はサーバー付け）。
@@ -564,9 +585,24 @@ pub enum StoreError {
     /// 同じ `client_msg_id` の再投稿だが要求の内容が違う（04 §2 の 409 相当）。
     #[error("conflicting repost for the same client_msg_id")]
     Conflict,
-    /// チャンネルと発言の保存先で確定できなかった（メモリにも反映していない）。
+    /// チャンネルと発言か、添付の保存先で確定できなかった（メモリにも反映していない）。
     #[error("chat persistence is unavailable")]
     Unavailable,
+    /// reply-guard が人以外の発言を止めた。理由・パターン・本文をこの値に入れない
+    /// （AI へ返すのは固定の汎用文だけ）。
+    #[error("reply was blocked by reply guard")]
+    ReplyGuardBlocked,
+}
+
+/// reply-guard のチャンネル設定を変えられない理由。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+pub enum ReplyGuardSettingsError {
+    /// チャンネルが無い。
+    #[error("channel not found")]
+    ChannelNotFound,
+    /// サーバー側のチャンネルメンバー記録で、人間のチャンネル管理者と確認できない。
+    #[error("only the human channel administrator can change reply guard settings")]
+    Forbidden,
 }
 
 /// 合成の参照列（`*_ref`）の形式: `ref:` の後に ASCII 小文字・数字・`-`・`_` だけが
@@ -626,28 +662,16 @@ fn validate_scope(column: &'static str, value: &str) -> Result<(), StoreError> {
 /// なければその `@` はメンションではない。日本語入力で打たれる全角の `＠` も `@` と同じに読む。
 fn mention_tokens(body: &str) -> Vec<&str> {
     let mut tokens = Vec::new();
-    let mut i = 0;
-    while i < body.len() {
-        let Some(c) = body[i..].chars().next() else {
-            break;
-        };
-        if !matches!(c, '@' | '＠') {
-            i += c.len_utf8();
-            continue;
+    let mut rest = body;
+    while let Some((_, after)) = rest.split_once(['@', '＠']) {
+        let end = after
+            .find(|c: char| !(c.is_alphanumeric() || c == '-' || c == '_'))
+            .unwrap_or(after.len());
+        let (token, next) = after.split_at(end);
+        if !token.is_empty() {
+            tokens.push(token);
         }
-        let start = i + c.len_utf8();
-        let mut end = start;
-        while let Some(t) = body[end..].chars().next() {
-            if t.is_alphanumeric() || t == '-' || t == '_' {
-                end += t.len_utf8();
-            } else {
-                break;
-            }
-        }
-        if end > start {
-            tokens.push(&body[start..end]);
-        }
-        i = end;
+        rest = next;
     }
     tokens
 }
@@ -669,8 +693,17 @@ pub struct DataStore {
     next_basis: u64,
     next_restriction: u64,
     persistence: Option<Box<dyn ChatPersistence>>,
+    attachments: Option<Arc<dyn AttachmentStorage>>,
+    /// 途中からの履歴だけを読めるメンバーの、読める最初の `seq`。
+    history_starts: HashMap<(ChannelId, MemberId), u64>,
     /// 前の書き込みが失敗し、保存先とメモリがずれているかもしれない。
     reload_before_write: bool,
+    reply_guard_settings: HashMap<ChannelId, ReplyGuardSettingsState>,
+    reply_guard_notifier: Option<SharedReplyGuardNotifier>,
+    reply_guard_notices: NoticeLog,
+    reply_guard_audit: AuditLog,
+    reply_guard_audit_key: ReplyGuardAuditKey,
+    reply_guard_rate_limiter: ReplyGuardRateLimiter,
 }
 
 impl DataStore {
@@ -768,6 +801,7 @@ impl DataStore {
                     body: (*body).to_owned(),
                     thread_root: None,
                     client_msg_id: None,
+                    attachments: vec![],
                 },
                 now.saturating_sub((history.len() - i) as TsMs),
             );
@@ -873,6 +907,189 @@ impl DataStore {
         })
     }
 
+    /// reply-guard の通知先として使うチャンネル管理者。今の `ChannelMember` には
+    /// 役割列が無いため、デモの縮約として members の先頭の人間を管理者とみなす。
+    /// 役割の永続モデルが入ったら、この 1 か所をその役割へ差し替える。
+    fn reply_guard_admin(&self, channel_id: &ChannelId) -> Option<&ChannelMember> {
+        self.channels
+            .iter()
+            .find(|c| &c.channel_id == channel_id)?
+            .members
+            .iter()
+            .find(|m| m.member_kind == MemberKind::Human)
+    }
+
+    fn reply_guard_settings_for(&self, channel_id: &ChannelId) -> ReplyGuardSettings {
+        self.reply_guard_settings
+            .get(channel_id)
+            .map(|state| state.settings)
+            .unwrap_or_default()
+    }
+
+    /// 操作者の ID と種別の組が、サーバー側の記録でチャンネル管理者と一致するか。
+    fn require_reply_guard_admin(
+        &self,
+        channel_id: &ChannelId,
+        actor: &MemberId,
+        actor_kind: MemberKind,
+    ) -> Result<(), ReplyGuardSettingsError> {
+        if self.channel(channel_id).is_none() {
+            return Err(ReplyGuardSettingsError::ChannelNotFound);
+        }
+        self.reply_guard_admin(channel_id)
+            .filter(|m| m.member_id == *actor && actor_kind == m.member_kind)
+            .map(|_| ())
+            .ok_or(ReplyGuardSettingsError::Forbidden)
+    }
+
+    /// チャンネルの今の reply-guard 設定と、最後に設定した操作者。
+    ///
+    /// # Errors
+    /// [`set_reply_guard_settings`](Self::set_reply_guard_settings) と同じ。
+    pub fn reply_guard_settings_state(
+        &self,
+        channel_id: &ChannelId,
+        actor: &MemberId,
+        actor_kind: MemberKind,
+    ) -> Result<ReplyGuardSettingsState, ReplyGuardSettingsError> {
+        self.require_reply_guard_admin(channel_id, actor, actor_kind)?;
+        Ok(self
+            .reply_guard_settings
+            .get(channel_id)
+            .cloned()
+            .unwrap_or_default())
+    }
+
+    /// チャンネルの reply-guard 設定を変える。操作者の ID と種別の組は、
+    /// サーバー側のチャンネルメンバー記録と一致するときだけ使う。
+    ///
+    /// 設定はメモリだけに置く。再起動すると緩和は消え、厳しい既定へ戻る。
+    ///
+    /// # Errors
+    /// チャンネルが無い、操作者がメンバーでない、人間でない、または管理者でないとき
+    /// [`ReplyGuardSettingsError`]。
+    pub fn set_reply_guard_settings(
+        &mut self,
+        channel_id: &ChannelId,
+        actor: &MemberId,
+        actor_kind: MemberKind,
+        settings: ReplyGuardSettings,
+    ) -> Result<ReplyGuardSettings, ReplyGuardSettingsError> {
+        self.require_reply_guard_admin(channel_id, actor, actor_kind)?;
+        self.reply_guard_settings.insert(
+            channel_id.clone(),
+            ReplyGuardSettingsState {
+                settings,
+                last_changed_by: Some(actor.clone()),
+            },
+        );
+        Ok(settings)
+    }
+
+    /// 通知の送り先を差し替える。差し替えたあとはメモリ内の記録へは残さず、
+    /// 差し替え先だけに渡す。
+    pub fn set_reply_guard_notifier(&mut self, notifier: SharedReplyGuardNotifier) {
+        self.reply_guard_notifier = Some(notifier);
+    }
+
+    /// 既定のメモリ内通知記録（差し替え前の通知だけ）。上限は
+    /// [`retention`](crate::reply_guard_pipeline::retention)。
+    #[must_use]
+    pub fn reply_guard_notices(&self) -> &VecDeque<ReplyGuardNotice> {
+        &self.reply_guard_notices.entries
+    }
+
+    /// 上限のために捨てた通知の件数。0 でなければ、記録は先頭が欠けている。
+    #[must_use]
+    pub fn reply_guard_notices_dropped(&self) -> u64 {
+        self.reply_guard_notices.dropped
+    }
+
+    /// 監査ログ（追記だけ。更新・削除する公開経路は作らない）。上限は
+    /// [`retention`](crate::reply_guard_pipeline::retention)。
+    #[must_use]
+    pub fn reply_guard_audit_entries(&self) -> &VecDeque<ReplyGuardAuditEntry> {
+        &self.reply_guard_audit.entries
+    }
+
+    /// 上限のために捨てた監査の件数。0 でなければ、監査は先頭が欠けている。
+    #[must_use]
+    pub fn reply_guard_audit_dropped(&self) -> u64 {
+        self.reply_guard_audit.dropped
+    }
+
+    /// 監査 hash の鍵を差し替える。HTTP サーバーは起動時にランダムな鍵を注入する。
+    pub fn set_reply_guard_audit_key(&mut self, key: ReplyGuardAuditKey) {
+        self.reply_guard_audit_key = key;
+    }
+
+    fn bot_reply_block_reason(
+        &mut self,
+        input: &NewMessage,
+        now: TsMs,
+    ) -> Option<ReplyGuardReason> {
+        if input.member_kind == MemberKind::Human {
+            return None;
+        }
+        if !self.reply_guard_rate_limiter.allow_attempt(input, now) {
+            let pattern = ReplyGuardPattern::RateLimit;
+            return Some(ReplyGuardReason {
+                class: pattern.class(),
+                pattern,
+                match_at: 0,
+            });
+        }
+        self.content_block_reason(&input.channel_id, &input.body)
+    }
+
+    fn content_block_reason(&self, channel_id: &ChannelId, body: &str) -> Option<ReplyGuardReason> {
+        let settings = self.reply_guard_settings_for(channel_id);
+        match check_reply_body(body, &settings) {
+            ReplyGuardVerdict::Allow => None,
+            ReplyGuardVerdict::Block(reason) => Some(reason),
+        }
+    }
+
+    /// 保存以外の場所へ出す前に、生成した Bot 本文を検査する（連続投稿の計数は
+    /// 実際の投稿時に 1 回だけ）。止めたときは通知と監査を残す。
+    ///
+    /// # Errors
+    /// 検査で止めたとき [`StoreError::ReplyGuardBlocked`]。
+    pub fn check_bot_body(&mut self, channel_id: &ChannelId, body: &str) -> Result<(), StoreError> {
+        if let Some(reason) = self.content_block_reason(channel_id, body) {
+            self.record_reply_guard_block(channel_id, body, reason);
+            return Err(StoreError::ReplyGuardBlocked);
+        }
+        Ok(())
+    }
+
+    fn record_reply_guard_block(
+        &mut self,
+        channel_id: &ChannelId,
+        body: &str,
+        reason: ReplyGuardReason,
+    ) {
+        self.reply_guard_audit.push(ReplyGuardAuditEntry {
+            reason_code: reason.pattern.code(),
+            body_hash: keyed_body_hash(&self.reply_guard_audit_key, body),
+        });
+        let Some(recipient) = self.reply_guard_admin(channel_id) else {
+            return;
+        };
+        let notice = ReplyGuardNotice {
+            recipient: recipient.member_id.clone(),
+            class: reason.class,
+            pattern: reason.pattern,
+            match_at: reason.match_at,
+            body: body.to_owned(),
+        };
+        if let Some(notifier) = &self.reply_guard_notifier {
+            notifier.notify(&notice);
+        } else {
+            self.reply_guard_notices.push(notice);
+        }
+    }
+
     /// メッセージを 1 件保存する。ID・seq・時刻はサーバー付け。
     /// 冪等の確認はしない（seed など内部の追加に使う。投稿経路は
     /// [`post_message`](Self::post_message)）。
@@ -880,19 +1097,24 @@ impl DataStore {
     /// # Errors
     /// 保存先で確定できないとき [`StoreError::Unavailable`]。保存先があるのに
     /// workspace が未登録のとき [`StoreError::NotFound`]（どちらも追加しない）。
+    /// 添付については [`AttachmentStorage::publish`] の失敗も返す（同じく追加しない）。
     pub fn add_message(
         &mut self,
         input: NewMessage,
         now: TsMs,
     ) -> Result<StoredMessage, StoreError> {
         self.reload_after_failure()?;
+        if let Some(reason) = self.bot_reply_block_reason(&input, now) {
+            self.record_reply_guard_block(&input.channel_id, &input.body, reason);
+            return Err(StoreError::ReplyGuardBlocked);
+        }
         let number = self.next_message + 1;
         let seq = self
             .messages
             .in_channel(&input.channel_id, |_| true)
             .rfind(|m| m.workspace_id == input.workspace_id)
             .map_or(1, |last| last.seq + 1);
-        let message = StoredMessage {
+        let mut message = StoredMessage {
             message_id: MessageId(format!("msg-{number:08}")),
             workspace_id: input.workspace_id,
             channel_id: input.channel_id,
@@ -903,9 +1125,12 @@ impl DataStore {
             body: input.body,
             thread_root: input.thread_root,
             client_msg_id: input.client_msg_id,
+            attachments: vec![],
             created_at: now,
         };
-        self.persist(&message.workspace_id, vec![], vec![message.clone()])?;
+        message.attachments = self.publish_attachments(&message, &input.attachments)?;
+        self.persist(&message.workspace_id, vec![], vec![message.clone()])
+            .inspect_err(|_| self.retract_attachments(&message))?;
         self.next_message = number;
         self.messages.push(message.clone());
         Ok(message)
@@ -913,7 +1138,7 @@ impl DataStore {
 
     /// メッセージの投稿（冪等）。`client_msg_id` を持つ投稿は
     /// （workspace × author × `client_msg_id`、04 §2 の unique）をキーに
-    /// 既存のメッセージを探し、要求の内容（チャンネル・目的・本文・スレッド）が
+    /// 既存のメッセージを探し、要求の内容（チャンネル・目的・本文・スレッド・添付）が
     /// すべて同じなら既存のメッセージをそのまま返す（二重に記録しない）。
     /// 内容が違う再投稿は [`StoreError::Conflict`] を返して記録しない。
     /// `client_msg_id` が無い投稿は常に新規保存（[`add_message`](Self::add_message)
@@ -937,7 +1162,8 @@ impl DataStore {
                 && existing.member_kind == input.member_kind
                 && existing.purpose_id == input.purpose_id
                 && existing.body == input.body
-                && existing.thread_root == input.thread_root;
+                && existing.thread_root == input.thread_root
+                && self.same_attachments(existing, &input.attachments)?;
             return if same_request {
                 Ok(existing.clone())
             } else {
@@ -945,6 +1171,16 @@ impl DataStore {
             };
         }
         self.add_message(input, now)
+    }
+
+    /// workspace の発言 1 件。全発言は読まない。
+    #[must_use]
+    pub fn message(
+        &self,
+        workspace_id: &WorkspaceId,
+        message_id: &MessageId,
+    ) -> Option<&StoredMessage> {
+        self.messages.get(workspace_id, message_id)
     }
 
     /// workspace のメッセージ一覧。
@@ -1279,6 +1515,7 @@ mod tests {
             body,
             thread_root: None,
             client_msg_id: None,
+            attachments: vec![],
         }
     }
 

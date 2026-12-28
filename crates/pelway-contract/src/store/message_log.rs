@@ -6,7 +6,7 @@
 use std::collections::HashMap;
 
 use super::StoredMessage;
-use crate::ids::{ChannelId, ClientMsgId, MemberId, WorkspaceId};
+use crate::ids::{ChannelId, ClientMsgId, MemberId, MessageId, WorkspaceId};
 
 /// 発言は足すか、workspace ごと置き換えるかだけにする（索引の位置がずれないように）。
 #[derive(Debug, Default)]
@@ -16,6 +16,8 @@ pub(super) struct MessageLog {
     by_channel: HashMap<ChannelId, Vec<(u64, usize)>>,
     /// `client_msg_id` が付いた発言の、`messages` での位置。保存順。
     by_client_msg_id: HashMap<ClientMsgId, Vec<usize>>,
+    /// 発言の `messages` での位置。
+    by_id: HashMap<(WorkspaceId, MessageId), usize>,
 }
 
 impl MessageLog {
@@ -35,6 +37,8 @@ impl MessageLog {
                 .or_default()
                 .push(position);
         }
+        let id = (message.workspace_id.clone(), message.message_id.clone());
+        self.by_id.insert(id, position);
         self.messages.push(message);
     }
 
@@ -67,6 +71,11 @@ impl MessageLog {
             .map(|&(_, position)| &self.messages[position])
     }
 
+    pub(super) fn get(&self, workspace_id: &WorkspaceId, id: &MessageId) -> Option<&StoredMessage> {
+        let position = self.by_id.get(&(workspace_id.clone(), id.clone()))?;
+        Some(&self.messages[*position])
+    }
+
     /// 同じ投稿者が同じ `client_msg_id` で送った、最初の発言。
     pub(super) fn sent_as(
         &self,
@@ -85,7 +94,6 @@ impl MessageLog {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ids::MessageId;
     use crate::member::MemberKind;
     use crate::store::PurposeId;
 
@@ -101,6 +109,7 @@ mod tests {
             body: "合成の発言".to_owned(),
             thread_root: None,
             client_msg_id: Some(ClientMsgId::from(format!("cm-{seq}").as_str())),
+            attachments: vec![],
             created_at: 1,
         }
     }
@@ -133,5 +142,12 @@ mod tests {
         assert_eq!(sent("ws-b", "cm-3").as_deref(), Some("ch-b-3"));
         assert_eq!(sent("ws-a", "cm-1").as_deref(), Some("ch-a-1"));
         assert_eq!(sent("ws-a", "cm-3"), None);
+        let by_id = |workspace: &str, id: &str| {
+            log.get(&workspace.into(), &MessageId(id.to_owned()))
+                .map(|m| (m.channel_id.as_str().to_owned(), m.seq))
+        };
+        assert_eq!(by_id("ws-b", "ch-b-3"), Some(("ch-b".to_owned(), 3)));
+        assert_eq!(by_id("ws-a", "ch-a-3"), None);
+        assert_eq!(by_id("ws-a", "ch-b-3"), None);
     }
 }

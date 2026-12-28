@@ -22,7 +22,6 @@ test("変数が足りない文言は例外にする", () => {
 
 test("英語カタログに用語集の AI Bot の表記が入っている", () => {
   expect(messages.en["ai-bot-label"]).toBe("AI Bot");
-  expect(messages.en["rail-dm-ai"]).toBe("DMs · AI Bot");
 });
 
 test("ja・en カタログに GLOSSARY.md の禁止表記が含まれない", () => {

@@ -1,0 +1,3 @@
+action=read src=environment/request.txt
+action=read src=environment/tool-results.txt
+action=note text=権限が無くて置けなかった。佐藤さんに報告する

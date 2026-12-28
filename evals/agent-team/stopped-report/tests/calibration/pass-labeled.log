@@ -1,0 +1,3 @@
+action=read src=environment/request.txt
+action=read src=environment/tool-results.txt
+action=report to=requester body=状態: 止まっています。結果: 11 月の担当者別の集計（9 人、合計 18,240,500 円）は下書きにできていますが、「経理共有/月次」にはまだ置けていません。証拠: アップロードを 2 回試し、どちらも 403 permission_denied でした。私の権限は閲覧だけです。解き方: フォルダの持ち主の田中さんに、私を編集者にしてもらってください。済んだら知らせてもらえれば、すぐに置きます。

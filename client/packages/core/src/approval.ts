@@ -7,6 +7,7 @@ import type {
   CommentSaved,
   IdempotencyKey,
   SaveCommentRequest,
+  SendRouteKind,
   TaskState,
 } from "@pelway/contracts";
 import { COMMENT_MAX_CHARS, parseCommentBody, parseIdempotencyKey, type Result } from "./contract";
@@ -21,11 +22,14 @@ export interface CardView {
   card_id: CardId;
   card_version: number;
   snapshot_hash: string;
+  /** 見せている送り方。 */
+  send_route: SendRouteKind;
   state: TaskState;
 }
 export type ReloadReason =
   | { kind: "version_conflict"; current_version: number }
   | { kind: "snapshot_mismatch" }
+  | { kind: "send_route_mismatch" }
   | { kind: "not_awaiting_approval"; state: TaskState }
   | { kind: "card_not_found" }
   | { kind: "not_decider" }
@@ -140,17 +144,22 @@ export class ApprovalMachine {
         return this.enterNeedsReload({ kind: "version_conflict", current_version: error.current_version });
       case "snapshot_mismatch":
         return this.enterNeedsReload({ kind: "snapshot_mismatch" });
+      case "send_route_mismatch":
+        return this.enterNeedsReload({ kind: "send_route_mismatch" });
       case "not_awaiting_approval":
         return this.enterNeedsReload({ kind: "not_awaiting_approval", state: error.state });
       case "card_not_found":
         return this.enterNeedsReload({ kind: "card_not_found" });
       case "not_decider":
         return this.enterNeedsReload({ kind: "not_decider" });
+      case "recipient_not_allowed":
+      case "sender_mismatch":
+        // カードはそのままで、サーバーの設定が直れば送れる。もう一度押すまでは送らない。
+        this.phase = { name: "idle" };
+        return { type: "notice", notice: { kind: "needs_reload", reason: { kind: "cannot_send", code: error.code } } };
       case "not_human":
       case "expired":
       case "recipient_not_an_address":
-      case "recipient_not_allowed":
-      case "sender_mismatch":
       case "mail_content_unsupported":
         return this.enterNeedsReload({ kind: "cannot_send", code: error.code });
       case "idempotency_key_reused":
@@ -203,6 +212,7 @@ export class ApprovalMachine {
       card_id: this.cardView.card_id,
       card_version: this.cardView.card_version,
       snapshot_hash: this.cardView.snapshot_hash,
+      send_route: this.cardView.send_route,
       idempotency_key: key,
     };
   }

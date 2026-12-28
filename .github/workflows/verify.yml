@@ -6,8 +6,7 @@
 #     復元内容を mise.lock と突き合わせないため使わない（cache: false）。cargo のビルドキャッシュは
 #     lint / test が jdx/mr-boxington-action（Cargo の target/ と registry を GitHub Actions cache で
 #     保存・復元する）、coverage が actions/cache で保存する
-#   - CI では mise bootstrap（apt:podman・sudo）を実行しない。クライアントビルド用の libfontconfig1-dev は
-#     cargo をビルドするジョブで apt-get により入れる
+#   - CI では mise bootstrap（apt:podman・sudo）を実行しない
 #   - fnox-check は fnox list（定義一覧の確認）だけで、秘密値の取得・表示はしない
 #   - 検査は mise.toml の verify-lint / verify-test / verify-static の 3 グループに分ける。CI でも
 #     同じグループを 1 ジョブずつ走らせ、cargo でコンパイルするグループを 2 つに絞ることで
@@ -105,14 +104,14 @@ jobs:
           token: ${{ secrets.TRUNK_API_TOKEN }}
           job-keys: lint,test,script-test-1,script-test-2,script-test-3
 
-  # 品質ゲート。static が成功し、lint / test / script-test-1〜3 が成功または Dynamic CI で skip され、
+  # 品質ゲート。static と ael が成功し、lint / test / script-test-1〜3 が成功または Dynamic CI で skip され、
   # pr-size が成功または skip（PR 以外の起動では走らない）された場合だけ成功する。GitHub と Trunk の必須チェックは
   # このジョブだけなので、pr-size の失敗もここで伝えてマージを止める。
   # ジョブ名は PR の必須チェック名として使うため "mise run verify" のままにする
   # （docs/agents/grokbot-runbook.md と .agents/skills/review-pr/SKILL.md が参照する）。
   verify:
     name: mise run verify
-    needs: [static, lint, test, script-test-1, script-test-2, script-test-3, pr-size]
+    needs: [static, ael, lint, test, script-test-1, script-test-2, script-test-3, pr-size]
     # ドラフトの PR では集約も走らせない（needs が skipped になり失敗扱いになるのを防ぐ）。
     if: always() && (github.event_name != 'pull_request' || github.event.pull_request.draft == false)
     runs-on: ubuntu-latest
@@ -121,6 +120,7 @@ jobs:
       - name: Check results
         env:
           STATIC_RESULT: ${{ needs.static.result }}
+          AEL_RESULT: ${{ needs.ael.result }}
           LINT_RESULT: ${{ needs.lint.result }}
           TEST_RESULT: ${{ needs.test.result }}
           SCRIPT_TEST_1_RESULT: ${{ needs['script-test-1'].result }}
@@ -128,9 +128,9 @@ jobs:
           SCRIPT_TEST_3_RESULT: ${{ needs['script-test-3'].result }}
           PR_SIZE_RESULT: ${{ needs['pr-size'].result }}
         run: |
-          results="static=$STATIC_RESULT lint=$LINT_RESULT test=$TEST_RESULT script-test=$SCRIPT_TEST_1_RESULT,$SCRIPT_TEST_2_RESULT,$SCRIPT_TEST_3_RESULT pr-size=$PR_SIZE_RESULT"
+          results="static=$STATIC_RESULT ael=$AEL_RESULT lint=$LINT_RESULT test=$TEST_RESULT script-test=$SCRIPT_TEST_1_RESULT,$SCRIPT_TEST_2_RESULT,$SCRIPT_TEST_3_RESULT pr-size=$PR_SIZE_RESULT"
           echo "$results"
-          if [ "$STATIC_RESULT" != "success" ]; then
+          if [ "$STATIC_RESULT" != "success" ] || [ "$AEL_RESULT" != "success" ]; then
             echo "::error::検査ジョブが成功していません（$results）"
             exit 1
           fi
@@ -157,22 +157,22 @@ jobs:
           persist-credentials: false
 
       # mise 公式 Action で mise 本体の導入とツールの導入を行う（curl / インストーラ不使用）。
-      # - version: mise 本体を 2026.12.19 に固定（mise.toml の min_version を満たす検証済みバージョン。v2026.12.0 以上は HTTP 618 をリトライする。Issue #904）
+      # - version: mise 本体を 2026.12.20 に固定（mise.toml の min_version を満たす検証済みバージョン。v2026.12.0 以上は HTTP 618 をリトライする。Issue #904）
       # - install_args: --locked で mise.lock 通りの導入を強制（lock と不一致なら fail）
       # - cache: false — mise-action のツールキャッシュは復元内容を mise.lock と突き合わせない
       #   （公式の注意）。リモートキャッシュを使わない方針のため無効化する。追加の cache も足さない。
       # jdx/mise-action のコミット sha は GitHub 公式 lockfile（.github/workflows/actions.lock）
       # で固定する。workflow 側は公式 lock 生成が書き換えた具体タグを参照する。
       - name: Setup mise (official action)
-        uses: jdx/mise-action@v5.7.0
+        uses: jdx/mise-action@v5.7.1
         with:
-          version: v2026.12.19
+          version: v2026.12.20
           install: true
           install_args: --locked
           cache: false
 
       - name: Assert mise version
-        run: bash scripts/assert-mise-version.sh 2026.12.19
+        run: bash scripts/assert-mise-version.sh 2026.12.20
 
       # 公式 Action が mise install --locked 済み。ここでは信頼登録のみ（冪等）。
       - name: Trust project config
@@ -201,6 +201,35 @@ jobs:
           test-collection-id: J5pQTJbf
           token: ${{ secrets.TRUNK_API_TOKEN }}
           previous-step-outcome: ${{ steps.verify_static.outcome }}
+
+  # crate の境界の検査（AEL）。仕様は .ael/、使い方は docs/dev-environment.md の「境界の検査（AEL）」。
+  ael:
+    name: ael (crate boundaries)
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup mise (official action)
+        uses: jdx/mise-action@v5.7.1
+        with:
+          version: v2026.12.20
+          install: true
+          install_args: --locked
+          cache: false
+
+      - name: Assert mise version
+        run: bash scripts/assert-mise-version.sh 2026.12.20
+
+      - name: Trust project config
+        run: mise trust
+
+      - name: Verify (mise run ael-check)
+        run: mise run ael-check
 
   # 整形と clippy。clippy は型検査も行うため、cargo check は別に走らせない。
   lint:
@@ -249,27 +278,16 @@ jobs:
             echo "skip=false" >> "$GITHUB_OUTPUT"
           fi
 
-      # クライアント（yeslogic-fontconfig-sys など）のビルドに必要な Linux システムパッケージ。
-      # GitHub-hosted ubuntu-24.04 には fontconfig.pc が無い。今回足りなかった
-      # libfontconfig1-dev を入れる（noble では libfontconfig-dev を引く移行パッケージ）。
-      # mise bootstrap（apt:podman）は docs/dev-environment.md の CI 方針どおり使わない。
-      - name: Install Linux native dependencies for client builds
-        if: steps.docs_only.outputs.skip != 'true'
-        # runner の名前解決が一時的に失敗することがあるので、apt に取得の再試行をさせる。
-        run: |
-          sudo apt-get -o Acquire::Retries=5 update
-          sudo DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=5 install -y --no-install-recommends libfontconfig1-dev
-
       - name: Setup mise (official action)
-        uses: jdx/mise-action@v5.7.0
+        uses: jdx/mise-action@v5.7.1
         with:
-          version: v2026.12.19
+          version: v2026.12.20
           install: true
           install_args: --locked
           cache: false
 
       - name: Assert mise version
-        run: bash scripts/assert-mise-version.sh 2026.12.19
+        run: bash scripts/assert-mise-version.sh 2026.12.20
 
       - name: Trust project config
         run: mise trust
@@ -369,22 +387,16 @@ jobs:
             echo "skip=false" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Install Linux native dependencies for client builds
-        if: steps.docs_only.outputs.skip != 'true'
-        run: |
-          sudo apt-get -o Acquire::Retries=5 update
-          sudo DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=5 install -y --no-install-recommends libfontconfig1-dev
-
       - name: Setup mise (official action)
-        uses: jdx/mise-action@v5.7.0
+        uses: jdx/mise-action@v5.7.1
         with:
-          version: v2026.12.19
+          version: v2026.12.20
           install: true
           install_args: --locked
           cache: false
 
       - name: Assert mise version
-        run: bash scripts/assert-mise-version.sh 2026.12.19
+        run: bash scripts/assert-mise-version.sh 2026.12.20
 
       - name: Trust project config
         run: mise trust
@@ -481,15 +493,15 @@ jobs:
           persist-credentials: false
 
       - name: Setup mise (official action)
-        uses: jdx/mise-action@v5.7.0
+        uses: jdx/mise-action@v5.7.1
         with:
-          version: v2026.12.19
+          version: v2026.12.20
           install: true
           install_args: --locked
           cache: false
 
       - name: Assert mise version
-        run: bash scripts/assert-mise-version.sh 2026.12.19
+        run: bash scripts/assert-mise-version.sh 2026.12.20
 
       - name: Trust project config
         run: mise trust
@@ -525,15 +537,15 @@ jobs:
           persist-credentials: false
 
       - name: Setup mise (official action)
-        uses: jdx/mise-action@v5.7.0
+        uses: jdx/mise-action@v5.7.1
         with:
-          version: v2026.12.19
+          version: v2026.12.20
           install: true
           install_args: --locked
           cache: false
 
       - name: Assert mise version
-        run: bash scripts/assert-mise-version.sh 2026.12.19
+        run: bash scripts/assert-mise-version.sh 2026.12.20
 
       - name: Trust project config
         run: mise trust
@@ -569,15 +581,15 @@ jobs:
           persist-credentials: false
 
       - name: Setup mise (official action)
-        uses: jdx/mise-action@v5.7.0
+        uses: jdx/mise-action@v5.7.1
         with:
-          version: v2026.12.19
+          version: v2026.12.20
           install: true
           install_args: --locked
           cache: false
 
       - name: Assert mise version
-        run: bash scripts/assert-mise-version.sh 2026.12.19
+        run: bash scripts/assert-mise-version.sh 2026.12.20
 
       - name: Trust project config
         run: mise trust
@@ -644,28 +656,18 @@ jobs:
         with:
           persist-credentials: false
 
-      # クライアント（yeslogic-fontconfig-sys など）のビルドに必要な Linux システムパッケージ。
-      # GitHub-hosted ubuntu-24.04 には fontconfig.pc が無い。今回足りなかった
-      # libfontconfig1-dev を入れる（noble では libfontconfig-dev を引く移行パッケージ）。
-      # mise bootstrap（apt:podman）は docs/dev-environment.md の CI 方針どおり使わない。
-      - name: Install Linux native dependencies for client builds
-        # runner の名前解決が一時的に失敗することがあるので、apt に取得の再試行をさせる。
-        run: |
-          sudo apt-get -o Acquire::Retries=5 update
-          sudo DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=5 install -y --no-install-recommends libfontconfig1-dev
-
       # verify ジョブと同じ導入（mise 公式 Action・キャッシュなし・--locked）。
       # rust 1.99.1 に llvm-tools 成分が入る（mise.toml の components で宣言）。
       - name: Setup mise (official action)
-        uses: jdx/mise-action@v5.7.0
+        uses: jdx/mise-action@v5.7.1
         with:
-          version: v2026.12.19
+          version: v2026.12.20
           install: true
           install_args: --locked
           cache: false
 
       - name: Assert mise version
-        run: bash scripts/assert-mise-version.sh 2026.12.19
+        run: bash scripts/assert-mise-version.sh 2026.12.20
 
       - name: Trust project config
         run: mise trust
