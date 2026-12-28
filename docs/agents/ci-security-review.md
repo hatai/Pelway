@@ -2,7 +2,7 @@
 
 GitHub Actions 上で動かすセキュリティレビューについて、起動の認可・実行の隔離・結果の扱いを定める。Buzz（block/buzz）の `codex-security-review` 方式を、Pelway のレビューア運用（`docs/superpowers/specs/agent-team.md`）に合わせて取り込んだ設計。レビューの中身（観点・判定）は skill `security-review` と別の役割で、本書は起動と隔離だけを扱う。
 
-CI ワークフローそのものの実装は本書の範囲外で、workflow ファイルの追加・変更は人間が行う（`pelway-dev` に Workflows 権限を付けない制約。agent-team.md「制約」）。
+CI ワークフローそのものの実装は本書の範囲外。workflow の変更の条件は `docs/superpowers/specs/agent-team.md` の「制約」が正本。
 
 ## 起動の認可
 
