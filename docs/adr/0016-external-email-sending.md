@@ -70,7 +70,7 @@ status: accepted
 
 - [U01](../technical/v0.7/body/08-decisions-open.md#u01)：取消と送出の競合の検証。この ADR では解消しない。
 - [U04](../technical/v0.7/body/08-decisions-open.md#u04)：連携先の実条件。上の表の「確かめられていないこと」が残る。
-- 実送信の開始。ドメイン、テスト宛先、開始の許可を hatai が別に決める（[#1440](https://github.com/hatai/Pelway/issues/1440)）。
+- 実送信の続け方。hatai が許可したのは、テスト宛先への 1 通だけで、送信済みである（[#1440](https://github.com/hatai/Pelway/issues/1440)）。その後の送信と、検証に使ったドメインを残すかは、hatai が別に決める。
 
 ## 検討した案
 
