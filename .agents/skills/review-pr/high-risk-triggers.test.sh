@@ -24,7 +24,7 @@ assert_contains() {
 }
 
 # 1. 通常ファイルのみ -> none
-printf '%s\n' "crates/pelway-client-ui/src/state.rs" "README.md" >"$tmp/ordinary.txt"
+printf '%s\n' "crates/pelway-client-core/src/lib.rs" "README.md" >"$tmp/ordinary.txt"
 out="$(bash "$HELPER" --files "$tmp/ordinary.txt" 2>&1)"; rc=$?
 assert_eq "ordinary_rc" "$rc" "0"
 assert_eq "ordinary_out" "$out" "none"

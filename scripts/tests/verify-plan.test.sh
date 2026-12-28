@@ -26,9 +26,6 @@ p_auth="crates/pelway-http""/src/auth.rs"
 p_hlib="crates/pelway-http""/src/lib.rs"
 p_clib="crates/pelway-contract""/src/lib.rs"
 p_glib="crates/pelway-gateway""/src/lib.rs"
-p_uikeys="crates/pelway-client-ui""/src/i18n.rs"
-p_uiftl="crates/pelway-client-ui""/i18n/en/main.ftl"
-p_uiother="crates/pelway-client-ui""/src/lib.rs"
 p_ipc="client/apps/desktop""/src/main/ipc.ts"
 p_state="scripts/patrol""-state-update"
 p_wf=".github/workflows""/verify.yml"
@@ -42,18 +39,13 @@ for p in "$p_doc" "$p_auth" "$p_ipc"; do
   check_js "doc_assets_always_$p" "$(plan_files --file "$p")" 'd.doc_links_check && d.media_dirs_check'
 done
 check_js http_auth "$(plan_files --file "$p_auth")" \
-  'd.mode==="targeted" && d.rust_fmt && JSON.stringify(d.rust_crates)==="[\"pelway-client-ui\",\"pelway-http\"]" && !d.client_verify && !d.contract_typegen_check && d.script_tests.length===0'
+  'd.mode==="targeted" && d.rust_fmt && JSON.stringify(d.rust_crates)==="[\"pelway-http\"]" && !d.client_verify && !d.contract_typegen_check && d.script_tests.length===0'
 check_js http_lib_codeql "$(plan_files --file "$p_hlib")" \
   'd.script_tests.includes("scripts/tests/codeql-suppressions.test.sh")'
 check_js contract_rdeps "$(plan_files --file "$p_clib")" \
-  'd.mode==="targeted" && d.contract_typegen_check && d.client_verify && ["pelway-contract","pelway-client-core","pelway-client-ui","pelway-http","pelway-runner","pelway-db"].every((c)=>d.rust_crates.includes(c)) && d.script_tests.includes("scripts/tests/contract-typegen.test.sh")'
+  'd.mode==="targeted" && d.contract_typegen_check && d.client_verify && ["pelway-contract","pelway-client-core","pelway-http","pelway-runner","pelway-db"].every((c)=>d.rust_crates.includes(c)) && d.script_tests.includes("scripts/tests/contract-typegen.test.sh")'
 check_js gateway_only "$(plan_files --file "$p_glib")" \
   'd.mode==="targeted" && JSON.stringify(d.rust_crates)==="[\"pelway-gateway\"]"'
-for p in "$p_uikeys" "$p_uiftl"; do
-  check_js "client_catalog_input_$p" "$(plan_files --file "$p")" \
-    'd.mode==="targeted" && d.client_verify && d.rust_crates.includes("pelway-client-ui")'
-done
-check_js client_ui_other "$(plan_files --file "$p_uiother")" 'd.mode==="targeted" && !d.client_verify'
 check_js client_ipc "$(plan_files --file "$p_ipc")" \
   'd.mode==="targeted" && d.client_verify && !d.rust_fmt && d.rust_crates.length===0 && d.script_tests.includes("scripts/tests/repo-doc-invariants.test.sh")'
 check_js script_1hop "$(plan_files --file "$p_state")" \

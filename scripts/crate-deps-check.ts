@@ -11,7 +11,6 @@ import { join } from "node:path";
 // [依存する側, dev-dependencies に留める相手]。理由は .ael/system.k の同じ境界の reason にある。
 const DEV_ONLY: [string, string][] = [
   ["pelway-http", "pelway-llm"],
-  ["pelway-client-ui", "pelway-http"],
 ];
 
 type Dep = { name: string; kind: "dev" | "build" | null };

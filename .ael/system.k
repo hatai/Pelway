@@ -1,4 +1,4 @@
-"""Cargo だけでは守れない 3 つの境界と、crate ごとの所有の宣言。
+"""Cargo だけでは守れない 2 つの境界と、crate ごとの所有の宣言。
 
 変えるときの承認の手順は docs/dev-environment.md の「境界の検査（AEL）」にある。
 """
@@ -48,20 +48,6 @@ ael.Component("http") {
     forbids = [
         ael.Forbid(ref.component("llm")) {
             reason = "pelway-http の src/ から LLM へは pelway-runner を通す（#1158。ゲートウェイ越しに使う前提は ADR 0008）。"
-        }
-    ]
-}
-
-ael.Component("client_ui") {
-    title = "pelway-client-ui"
-    statement = "画面を持ち、サーバーとはワイヤ契約の pelway-contract 越しにだけ話す。"
-    parent = ref.component("outside_demo")
-    forbids = [
-        ael.Forbid(ref.component("http")) {
-            reason = "クライアントは pelway-contract 越しにだけサーバーと話す。pelway-http は tests/ の実サーバー試験だけが使う。"
-        }
-        ael.Forbid(ref.component("demo_server")) {
-            reason = "pelway-demo-server も pelway-http の src/ に含まれる。"
         }
     ]
 }
@@ -163,7 +149,6 @@ impl.Bind(ref.component("runner")) { owns = [impl.glob("crates/pelway-runner/src
 impl.Bind(ref.component("runner_demo")) { owns = [impl.glob("crates/pelway-runner/src/demo.rs")] }
 impl.Bind(ref.component("http")) { owns = [impl.glob("crates/pelway-http/src/*.rs")] }
 impl.Bind(ref.component("demo_server")) { owns = [impl.glob("crates/pelway-http/src/bin/pelway-demo-server.rs")] }
-impl.Bind(ref.component("client_ui")) { owns = [impl.glob("crates/pelway-client-ui/**")] }
 impl.Bind(ref.component("dev_llm_eval")) { owns = [impl.glob("crates/dev-llm-eval/**")] }
 impl.Bind(ref.component("dev_llm_transcript")) { owns = [impl.glob("crates/dev-llm-transcript/**")] }
 impl.Bind(ref.component("dev_queue_compare")) { owns = [impl.glob("crates/dev-queue-compare/**")] }
