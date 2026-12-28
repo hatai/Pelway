@@ -1,6 +1,6 @@
 # クライアント画面からの操作
 
-状態: 失敗（依存機能が未完成）。Electron の開発版からデモサーバーにつなぎ、#案件B の会話の表示・投稿・メンション候補からの入力・表示ユーザーの切り替え・判断待ちカードの決定・メールの承認カードの操作・担当の変更はできる。道筋全体を通す Electron E2E がまだ無い。部分ごとの Electron E2E は `mise run client:e2e` にあり、残りは #762 で足す。
+状態: 動く。Electron の開発版からデモサーバーにつなぎ、#案件B の会話の表示・投稿・メンション候補からの入力・表示ユーザーの切り替え・判断待ちカードの決定・メールの承認カードの操作・担当の変更ができる。道筋の全体は、`mise run client:e2e` が偽のサーバーで通す。
 
 ## Sub-features
 
@@ -15,7 +15,7 @@
 
 ## Driving it with verify-run
 
-`verify-run` からは呼ばず、run の合否にも入れない。会話の表示・投稿・メンション・自動更新・切断は `mise run client:e2e` が、ビルドしたアプリと偽のサーバーで確かめる（`docs/client-ui-testing.md` の 5 節）。
+`verify-run` からは呼ばず、run の合否にも入れない。台本の全体（`client/apps/desktop/e2e/demo-script.e2e.ts`）と、会話の表示・投稿・メンション・自動更新・切断は `mise run client:e2e` が、ビルドしたアプリと偽のサーバーで確かめる（`docs/client-ui-testing.md` の 5 節）。
 
 本物のデモサーバーとつないだ動きと見た目は、開発版を動かして確かめる。画面の無い Linux では、2 行目の `mise` の前に `xvfb-run -a -s '-screen 0 2400x1700x24'` を付ける。root で動く環境（クラウドのセッションなど）では `NO_SANDBOX=1` も要る。無いと Electron が起動の直後に終わる。
 
@@ -31,7 +31,7 @@ PELWAY_CLIENT_DEBUG=1 PELWAY_UI_LOCALE=ja mise run client:dev
 ## Gotchas
 
 - `mise run client:dev` はローカルの Pelway サーバーも一緒に起動する。`pelway-demo-server` を先に手で起動しておくと、同じポートを取り合って `client:dev` が失敗する。
-- 上の確認ができても、D1 台本を合格にしない。利用者の道筋全体は、#762 が済むまで失敗のままにする。
+- 上の確認ができても、D1 台本を合格にしない。E2E のサーバーは偽物で、ハルの返事も試験が足している。合否は、人が Windows の実機で台本を通して決める（`docs/testing/windows-client-dev.md` の「台本を通す」）。
 - `PELWAY_SERVER_URL` の形が正しくないと、「つながっていません」の下に理由と参照番号が出る。main が返す種類・キー・参照番号は `client/apps/desktop/src/main/server-config.test.ts` が、それを訳した表示は `client/apps/desktop/src/renderer/App.test.tsx` が確かめる。
 - `pelway-demo-server` は標準入力の EOF で終わる。スクリプトから起動するときは標準入力を開いたままにする（閉じると、起動の行を出した直後に終わり、画面は「つながっていません」になる）。
 - Linux/WSL の `verify-run` は GUI の起動を自動確認しない。CDP での起動確認は調査済みだが、駆動方式は未採用である。Windows の実機での起動と確認項目は `docs/testing/windows-client-dev.md` にある。
