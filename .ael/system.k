@@ -1,4 +1,4 @@
-"""Cargo だけでは守れない 3 つの境界と、crate ごとの所有の宣言。
+"""Cargo だけでは守れない 2 つの境界と、crate ごとの所有の宣言。
 
 変えるときの承認の手順は docs/dev-environment.md の「境界の検査（AEL）」にある。
 """
@@ -52,20 +52,6 @@ ael.Component("http") {
     ]
 }
 
-ael.Component("client_ui") {
-    title = "pelway-client-ui"
-    statement = "画面を持ち、サーバーとはワイヤ契約の pelway-contract 越しにだけ話す。"
-    parent = ref.component("outside_demo")
-    forbids = [
-        ael.Forbid(ref.component("http")) {
-            reason = "クライアントは pelway-contract 越しにだけサーバーと話す。pelway-http は tests/ の実サーバー試験だけが使う。"
-        }
-        ael.Forbid(ref.component("demo_server")) {
-            reason = "pelway-demo-server も pelway-http の src/ に含まれる。"
-        }
-    ]
-}
-
 ael.Component("dev_llm_eval") {
     title = "dev-llm-eval"
     statement = "LLM ゲートウェイを合成データで測る開発用の道具。"
@@ -114,12 +100,6 @@ ael.Component("auth") {
     parent = ref.component("outside_demo")
 }
 
-ael.Component("client_core") {
-    title = "pelway-client-core"
-    statement = "画面に依存しないクライアントの処理を持つ。"
-    parent = ref.component("outside_demo")
-}
-
 ael.Component("contract") {
     title = "pelway-contract"
     statement = "サーバーとクライアントが共有するワイヤ契約の型を持つ。"
@@ -163,7 +143,6 @@ impl.Bind(ref.component("runner")) { owns = [impl.glob("crates/pelway-runner/src
 impl.Bind(ref.component("runner_demo")) { owns = [impl.glob("crates/pelway-runner/src/demo.rs")] }
 impl.Bind(ref.component("http")) { owns = [impl.glob("crates/pelway-http/src/*.rs")] }
 impl.Bind(ref.component("demo_server")) { owns = [impl.glob("crates/pelway-http/src/bin/pelway-demo-server.rs")] }
-impl.Bind(ref.component("client_ui")) { owns = [impl.glob("crates/pelway-client-ui/**")] }
 impl.Bind(ref.component("dev_llm_eval")) { owns = [impl.glob("crates/dev-llm-eval/**")] }
 impl.Bind(ref.component("dev_llm_transcript")) { owns = [impl.glob("crates/dev-llm-transcript/**")] }
 impl.Bind(ref.component("dev_queue_compare")) { owns = [impl.glob("crates/dev-queue-compare/**")] }
@@ -172,7 +151,6 @@ impl.Bind(ref.component("agent_watch")) { owns = [impl.glob("crates/pelway-agent
 impl.Bind(ref.component("at_rest")) { owns = [impl.glob("crates/pelway-at-rest/**")] }
 impl.Bind(ref.component("audit_checkpoint")) { owns = [impl.glob("crates/pelway-audit-checkpoint/**")] }
 impl.Bind(ref.component("auth")) { owns = [impl.glob("crates/pelway-auth/**")] }
-impl.Bind(ref.component("client_core")) { owns = [impl.glob("crates/pelway-client-core/**")] }
 impl.Bind(ref.component("contract")) { owns = [impl.glob("crates/pelway-contract/**")] }
 impl.Bind(ref.component("db")) { owns = [impl.glob("crates/pelway-db/**")] }
 impl.Bind(ref.component("gateway")) { owns = [impl.glob("crates/pelway-gateway/**")] }

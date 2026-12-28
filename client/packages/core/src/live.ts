@@ -1,4 +1,4 @@
-// 実サーバーとの通信層。チャンネル・メッセージ・承認カード・判断待ちの取得、投稿、カードの改訂と承認、判断の決定、
+// 実サーバーとの通信層。チャンネル・メッセージ・承認カード・判断待ちの取得、投稿、カードの改訂と承認、判断の決定、担当の変更、
 // 表示ユーザーの切り替え、接続状態を持つ。
 // fetch は外から受け取り、画面へは書き換えない値（LiveSnapshot）で渡す。取り直す間隔は呼び出し側が決める。
 //
@@ -9,9 +9,11 @@ import type {
   ApproveError,
   ApproveOutcome,
   ApproveRequest,
+  AssigneeChange,
   CardId,
   Channel,
   ChannelMember,
+  ChangeAssigneeRequest,
   ConfirmedResult,
   ConfirmOutcomeRequest,
   DecideRequest,
@@ -20,8 +22,10 @@ import type {
   DecisionListItem,
   DecisionOutcome,
   FetchLike,
+  Handover,
   Inbox,
   InboxItem,
+  LlmMode,
   MemberKind,
   OptionId,
   PostMessageRequest,
@@ -30,12 +34,29 @@ import type {
   ReviseRequest,
   SendAttempt,
   SendRoute,
+  SentContent,
+  ServerStatus,
   StoredMessage,
   TaskState,
+  WaitingOn,
 } from "@pelway/contracts";
 import { ApprovalDesk, type ApprovalView } from "./approval-desk";
-import { approvePath, cardPath, decidePath, decisionsPath, err, ok, outcomePath, revisePath } from "./contract";
+import {
+  approvePath,
+  assigneePath,
+  cardPath,
+  decidePath,
+  decisionsPath,
+  err,
+  handoverPath,
+  isSendSide,
+  ok,
+  outcomePath,
+  revisePath,
+  SERVER_STATUS_PATH,
+} from "./contract";
 import { DecisionDesk, type DecisionView } from "./decision-desk";
+import { HandoverDesk, type HandoverView } from "./handover-desk";
 
 /** 1 回の要求で取るメッセージの件数。続きは `after_seq` で取る。 */
 export const MESSAGE_PAGE_LIMIT = 200;
@@ -52,6 +73,8 @@ export interface LiveSnapshot {
   readonly messages: readonly StoredMessage[];
   /** 表示中のチャンネルの、メールの承認カード（見つけた順）。 */
   readonly approvals: readonly ApprovalView[];
+  /** 一度でも送信を始めた承認カードの、引き継ぎ欄。 */
+  readonly handovers: readonly HandoverView[];
   /** この画面で見つけた判断（待ち始めた順）。表示中でないチャンネルのものと、前の表示ユーザーのものも残る。 */
   readonly decisions: readonly DecisionView[];
   /** 表示ユーザーの、承認カードの一覧。チャンネルでは絞らない。今の表示ユーザーの分をまだ取れていなければ null。 */
@@ -60,6 +83,8 @@ export interface LiveSnapshot {
   readonly actorId: string;
   /** 表示中のチャンネルの履歴を一度でも取れたか。取れるまでは投稿させない（投稿の成功が、履歴の失敗を隠すため）。 */
   readonly canPost: boolean;
+  /** AI Bot の応答の出どころ。まだ取れていないときと、サーバーが AI Bot を動かしていないときは null。切断中は最後に取れた値を残す。 */
+  readonly llmMode: LlmMode | null;
 }
 
 /**
@@ -71,6 +96,8 @@ export interface PendingPost {
   readonly body: string;
   readonly channelId: string;
   readonly author: ChannelMember;
+  /** スレッドへの返信なら、その最初の発言の id。 */
+  readonly threadRoot: string | null;
 }
 
 /** `network` は接続できない、`timeout` は期限までに応答が終わらない、`status` は成功でない応答、`response` は契約の形でない応答。 */
@@ -102,8 +129,9 @@ export interface LiveSessionOptions {
 export type ConfirmReply = "confirmed" | "basis_too_long" | "refused" | "failed";
 
 /** 1 回の取り直しで得たもの。 */
-interface Loaded extends Pick<LiveSnapshot, "channel" | "messages" | "actorId"> {
+interface Loaded extends Pick<LiveSnapshot, "channel" | "messages" | "actorId" | "llmMode"> {
   cards: ApprovalCardDetail[];
+  handovers: Handover[];
   waiting: DecisionListItem[];
   inbox: Inbox;
 }
@@ -113,6 +141,7 @@ export class LiveSession {
   readonly #listeners = new Set<() => void>();
   readonly #desk: ApprovalDesk;
   readonly #decisions = new DecisionDesk();
+  readonly #handovers = new HandoverDesk();
   #snapshot: LiveSnapshot;
   /** 取り直しと投稿を 1 つずつ進める列。投稿の前に始めた取得が、投稿を足した一覧を古い内容で上書きしない。 */
   #queue: Promise<unknown> = Promise.resolve();
@@ -128,10 +157,12 @@ export class LiveSession {
       channel: null,
       messages: [],
       approvals: [],
+      handovers: [],
       decisions: [],
       inbox: null,
       actorId: options.actorId,
       canPost: false,
+      llmMode: null,
     };
   }
 
@@ -143,7 +174,7 @@ export class LiveSession {
   };
 
   /**
-   * チャンネル・メッセージ・承認カードを取り直して、一覧を置き換える。差分ではなく全件を取るのは、サーバーが再起動して
+   * チャンネル・メッセージ・承認カード・判断待ちを取り直して、一覧を置き換える。差分ではなく全件を取るのは、サーバーが再起動して
    * seq を振り直しても、古い一覧と新しい一覧が混ざらないようにするため。失敗したら `offline` にして投げる。
    */
   refresh(): Promise<void> {
@@ -163,9 +194,10 @@ export class LiveSession {
         this.#update({ connection: "offline" });
         throw error;
       }
-      const { cards, waiting, ...rest } = next;
+      const { cards, handovers, waiting, ...rest } = next;
       const lastMessageId = rest.messages.at(-1)?.message_id ?? null;
       this.#desk.sync(cards, lastMessageId);
+      this.#handovers.sync(handovers);
       this.#decisions.sync(waiting, rest.actorId, lastMessageId);
       if (rest.channel !== null) {
         this.#decisions.prune(rest.channel.channel_id, new Set(rest.messages.map((m) => m.message_id)));
@@ -175,6 +207,7 @@ export class LiveSession {
         ...rest,
         canPost: rest.channel !== null,
         approvals: this.#desk.views(),
+        handovers: this.#handovers.views(),
         decisions: this.#decisions.views(),
       });
       for (const request of this.#decisions.dueReplays(rest.actorId)) await this.#sendDecide(request, rest.actorId);
@@ -236,6 +269,23 @@ export class LiveSession {
     await this.#enqueue(() => this.#sendDecide(request, actorId));
   }
 
+  /** 業務の担当を、表示ユーザーから `to` へ変える。結果は `handovers` に出る。今の担当でなければ送らない。 */
+  async changeAssignee(cardId: CardId, to: string): Promise<void> {
+    const { actorId } = this.#snapshot;
+    const request = this.#handovers.start(cardId, to, actorId);
+    if (request === null) return;
+    this.#publishHandovers();
+    await this.#enqueue(async () => {
+      const path = assigneePath(encodeURIComponent(cardId));
+      const reply = await this.#operate(path, actorId, request, (value) => parseAssigneeChange(value, request));
+      // 応答が届かなかった変更を押し直すと、もう頼んだ人が担当なので断られる。次の取り直しで担当が分かるので、断られたとは見せない。
+      const isRefused = reply.kind === "rejected" && reply.current !== to;
+      const failure = isRefused ? "refused" : "cannot_check";
+      this.#handovers.finish(request, actorId, reply.kind === "ok" ? reply.value : failure);
+      this.#publishHandovers();
+    });
+  }
+
   /** 版が変わって承認できなくなったカードを、今の版に替えて見せる。 */
   showLatest(cardId: CardId): void {
     this.#desk.showLatest(cardId);
@@ -250,11 +300,11 @@ export class LiveSession {
   }
 
   /** 今の表示ユーザーとチャンネルに宛てた投稿を作る。チャンネルが無いか、履歴をまだ取れていなければ null。送り直すときは同じ値を `post` に渡す。 */
-  createPost(body: string): PendingPost | null {
+  createPost(body: string, threadRoot: string | null = null): PendingPost | null {
     const { channel, actorId, canPost } = this.#snapshot;
     const author = findHuman(channel, actorId);
     if (channel === null || author === undefined || !canPost) return null;
-    return { clientMsgId: crypto.randomUUID(), body, channelId: channel.channel_id, author };
+    return { clientMsgId: crypto.randomUUID(), body, channelId: channel.channel_id, author, threadRoot };
   }
 
   /**
@@ -263,7 +313,11 @@ export class LiveSession {
    */
   post(pending: PendingPost): Promise<StoredMessage> {
     return this.#enqueue(async () => {
-      const request: PostMessageRequest = { client_msg_id: pending.clientMsgId, body: pending.body, thread_root: null };
+      const request: PostMessageRequest = {
+        client_msg_id: pending.clientMsgId,
+        body: pending.body,
+        thread_root: pending.threadRoot,
+      };
       let saved: StoredMessage;
       try {
         const path = `/v1/channels/${encodeURIComponent(pending.channelId)}/messages`;
@@ -345,7 +399,8 @@ export class LiveSession {
       const { status, text } = await this.#send(path, { method: "POST", headers, body: JSON.stringify(body) });
       if (status >= 400 && status < 500) {
         this.#update({ connection: "connected" });
-        return { kind: "rejected", code: fields(parseJson(text))["code"] };
+        const { code, current } = fields(parseJson(text));
+        return { kind: "rejected", code, current };
       }
       if (status !== 200) throw new LiveError("status", status);
       const value = parse(parseJson(text));
@@ -359,6 +414,9 @@ export class LiveSession {
 
   async #load(actorId: string): Promise<Loaded> {
     const workspace = encodeURIComponent(this.#options.workspaceId);
+    // サーバーは起動し直すとモードが変わりうるので、毎回取る。
+    const status = parseServerStatus(await this.#request(SERVER_STATUS_PATH, { method: "GET" }));
+    const llmMode = status.status === "ready" ? status.llm : null;
     const channels = parseArray(await this.#get(`/v1/workspaces/${workspace}/channels`, actorId), parseChannel);
     const selected = this.#snapshot.channel?.channel_id;
     const channel = channels.find((c) => c.channel_id === selected) ?? channels[0] ?? null;
@@ -367,16 +425,18 @@ export class LiveSession {
         channel: null,
         messages: [],
         cards: [],
+        handovers: [],
         waiting: [],
         inbox: { needs_my_decision: [], my_requests: [] },
         actorId,
+        llmMode,
       };
     }
     const viewer = findHuman(channel, actorId) ?? channel.members.find((m) => m.member_kind === "human");
     const viewerId = viewer?.member_id ?? actorId;
     // 最初の取得では、残りを待つ間と取れなかったときに、どちらの一覧の状態かを画面が分けられるようにする。
     if (this.#snapshot.channel === null && this.#snapshot.connection !== "connected") {
-      this.#update({ channel, actorId: viewerId, canPost: false });
+      this.#update({ channel, actorId: viewerId, canPost: false, llmMode });
     }
     // カードは下書きの投稿より先に、判断待ちは案の投稿より後に作られる。一覧を先に取ると、どちらの投稿も発言に入っている。
     const inbox = parseInbox(await this.#get(`/v1/workspaces/${workspace}/inbox`, viewerId));
@@ -389,13 +449,25 @@ export class LiveSession {
     const ids = [...new Set([...this.#desk.ids(), ...listed.map((item) => item.card_id)])];
     const cards = await Promise.all(ids.map((id) => this.#loadCard(id, viewerId)));
     const shown = cards.filter((card) => card?.channel_id === channel.channel_id) as ApprovalCardDetail[];
-    return { channel, messages, cards: shown, waiting, inbox, actorId: viewerId };
+    const started = shown.filter((card) => isSendSide(card.state) || card.send_attempts.length > 0);
+    const loaded = await Promise.all(started.map((card) => this.#loadHandover(card.card_id, viewerId)));
+    const handovers = loaded.filter((handover) => handover !== null);
+    return { channel, messages, cards: shown, handovers, waiting, inbox, actorId: viewerId, llmMode };
   }
 
   /** サーバーが作り直されるなどして無くなったカードは null。 */
   async #loadCard(cardId: CardId, actorId: string): Promise<ApprovalCardDetail | null> {
+    return this.#getOrNull(cardPath(encodeURIComponent(cardId)), actorId, parseCard);
+  }
+
+  async #loadHandover(cardId: CardId, actorId: string): Promise<Handover | null> {
+    return this.#getOrNull(handoverPath(encodeURIComponent(cardId)), actorId, parseHandover);
+  }
+
+  /** 404 なら null。 */
+  async #getOrNull<T>(path: string, actorId: string, parse: (value: unknown) => T): Promise<T | null> {
     try {
-      return parseCard(await this.#get(cardPath(encodeURIComponent(cardId)), actorId));
+      return parse(await this.#get(path, actorId));
     } catch (error) {
       if (error instanceof LiveError && error.status === 404) return null;
       throw error;
@@ -453,6 +525,10 @@ export class LiveSession {
     this.#update({ approvals: this.#desk.views() });
   }
 
+  #publishHandovers(): void {
+    this.#update({ handovers: this.#handovers.views() });
+  }
+
   #publishDecisions(): void {
     this.#update({ decisions: this.#decisions.views() });
   }
@@ -463,7 +539,8 @@ export class LiveSession {
   }
 }
 
-type Reply<T> = { kind: "ok"; value: T } | { kind: "rejected"; code: unknown } | { kind: "unknown" };
+/** `current` は、担当変更が断られたときの今の担当。ほかの断りでは undefined。 */
+type Reply<T> = { kind: "ok"; value: T } | { kind: "rejected"; code: unknown; current: unknown } | { kind: "unknown" };
 
 const findHuman = (channel: Channel | null, memberId: string): ChannelMember | undefined =>
   channel?.members.find((m) => m.member_id === memberId && m.member_kind === "human");
@@ -556,6 +633,14 @@ const REVISE_CONFLICTS: readonly unknown[] = [
 ] satisfies ReviseError["code"][];
 const isReviseConflict = (reply: Reply<unknown>) => reply.kind === "rejected" && REVISE_CONFLICTS.includes(reply.code);
 
+/** モードが読めない応答は受け入れない。台本モードを、見せないまま進めないため。 */
+function parseServerStatus(value: unknown): ServerStatus {
+  const { status, llm } = fields(value);
+  const valid = status === "safe_mode" || (status === "ready" && (llm === null || llm === "script" || llm === "live"));
+  if (!valid) throw new LiveError("response");
+  return value as ServerStatus;
+}
+
 function parseInbox(value: unknown): Inbox {
   const { needs_my_decision, my_requests } = fields(value);
   const parseItem = (item: unknown): InboxItem => {
@@ -593,17 +678,61 @@ function parseDecision(value: unknown): DecisionListItem {
   return value as DecisionListItem;
 }
 
+function isDecisionOutcome(value: unknown): value is DecisionOutcome {
+  const { decision_id, selected, decider, decided_at } = fields(value);
+  return isString(decision_id) && isOption(selected) && isString(decider) && Number.isSafeInteger(decided_at);
+}
+
 /** 送った案と違う決定を受け入れると、選んでいない案に決めたと見せてしまう。 */
 function parseDecisionOutcome(value: unknown, request: DecideRequest): DecisionOutcome {
-  const { decision_id, selected, decider, decided_at } = fields(value);
   const valid =
-    decision_id === request.decision_id &&
-    isOption(selected) &&
-    fields(selected)["option_id"] === request.option_id &&
-    isString(decider) &&
-    Number.isSafeInteger(decided_at);
+    isDecisionOutcome(value) &&
+    value.decision_id === request.decision_id &&
+    value.selected.option_id === request.option_id;
   if (!valid) throw new LiveError("response");
-  return value as DecisionOutcome;
+  return value;
+}
+
+function isAssigneeChange(value: unknown): value is AssigneeChange {
+  const { from, to, changed_at } = fields(value);
+  return isString(from) && isString(to) && Number.isSafeInteger(changed_at);
+}
+
+/** 頼んだ人と違う人への変更を受け入れると、担当でない人を担当と見せてしまう。 */
+function parseAssigneeChange(value: unknown, request: ChangeAssigneeRequest): AssigneeChange {
+  if (!isAssigneeChange(value) || value.to !== request.to) throw new LiveError("response");
+  return value;
+}
+
+function isSentContent(value: unknown): value is SentContent {
+  const { simulated, payload, started_at } = fields(value);
+  const { recipient, body, subject } = fields(payload);
+  return (
+    typeof simulated === "boolean" &&
+    isString(recipient) &&
+    isString(body) &&
+    (subject === undefined || isString(subject)) &&
+    (started_at === null || Number.isSafeInteger(started_at))
+  );
+}
+
+function isWaitingOn(value: unknown): value is WaitingOn {
+  const { kind, member_id, recipient } = fields(value);
+  return (kind === "member" && isString(member_id)) || (kind === "recipient" && isString(recipient));
+}
+
+function parseHandover(value: unknown): Handover {
+  const { card_id, assignee, assignee_changes, decisions, sent, current_state, waiting_on } = fields(value);
+  const valid =
+    isString(card_id) &&
+    isString(assignee) &&
+    parseArray(assignee_changes, isAssigneeChange).every(Boolean) &&
+    parseArray(decisions, isDecisionOutcome).every(Boolean) &&
+    parseArray(sent, isSentContent).every(Boolean) &&
+    isTaskState(current_state) &&
+    (waiting_on === null || isWaitingOn(waiting_on));
+  if (!valid) throw new LiveError("response");
+  return value as Handover;
 }
 
 /** 送り方が読めないカードは受け入れない。本物の送信を、疑似送信として見せないため。 */

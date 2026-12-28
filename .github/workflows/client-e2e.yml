@@ -53,13 +53,13 @@ jobs:
       - name: Setup mise (official action)
         uses: jdx/mise-action@v5.7.1
         with:
-          version: v2026.12.19
+          version: v2026.12.20
           install: true
           install_args: --locked
           cache: false
 
       - name: Assert mise version
-        run: bash scripts/assert-mise-version.sh 2026.12.19
+        run: bash scripts/assert-mise-version.sh 2026.12.20
 
       - name: Trust project config
         run: mise trust
@@ -90,13 +90,13 @@ jobs:
       - name: Setup mise (official action)
         uses: jdx/mise-action@v5.7.1
         with:
-          version: v2026.12.19
+          version: v2026.12.20
           install: true
           install_args: --locked
           cache: false
 
       - name: Assert mise version
-        run: bash scripts/assert-mise-version.sh 2026.12.19
+        run: bash scripts/assert-mise-version.sh 2026.12.20
 
       - name: Trust project config
         run: mise trust

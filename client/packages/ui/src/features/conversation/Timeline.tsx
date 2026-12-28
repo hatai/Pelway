@@ -1,19 +1,26 @@
 /** @jsxImportSource octane */
-import type { Locale } from "@pelway/i18n";
-import { ApprovalCard, type ApprovalActions, type ApprovalCardItem } from "@pelway/ui";
-import { useEffect, useLayoutEffect, useMemo, useRef } from "octane";
-import { AiBadge, Avatar } from "./identity";
+import { message, type Locale } from "@pelway/i18n";
+import {
+  ApprovalCard,
+  Banner,
+  Button,
+  DecisionCard,
+  HandoverCard,
+  type ApprovalActions,
+  type ApprovalCardItem,
+  type ChangeAssignee,
+  type Decide,
+  type DecisionCardItem,
+  type HandoverItem,
+  type TodayItemKind,
+} from "@pelway/ui";
+import { useLayoutEffect } from "octane";
+import type { KeyboardEvent } from "octane";
+import { useFollowBottom } from "./follow-bottom";
 import { ListStatus, type ConnectionStatus } from "./ListStatus";
-
-export interface TimelineMessage {
-  id: string;
-  authorId: string;
-  author: string;
-  isAi: boolean;
-  body: string;
-  /** UNIX エポックからのミリ秒。 */
-  createdAt: number;
-}
+import { MessageRow, type TimelineMessage } from "./MessageRow";
+import { groupThreads } from "./thread";
+import { threadButtonId, threadPaneId } from "./ThreadPane";
 
 export interface TimelineProps extends ApprovalActions {
   locale: Locale;
@@ -24,93 +31,108 @@ export interface TimelineProps extends ApprovalActions {
   viewerId: string;
   /** 会話の中に出す承認カード。 */
   approvals: readonly ApprovalCardItem[];
+  /** 承認カードのすぐ後に出す、引き継ぎ欄。 */
+  handovers: readonly HandoverItem[];
+  onChangeAssignee: ChangeAssignee;
+  /** 会話の中に出す判断カード。 */
+  decisions: readonly DecisionCardItem[];
+  onDecide: Decide;
   connection: ConnectionStatus;
+  /** 開いているスレッドの、最初の発言の id。 */
+  openThreadId: string | null;
+  /** 投稿できなかった返信が残っているスレッドの、最初の発言の id。閉じている間も分かるようにする。 */
+  failedThreadIds: readonly string[];
+  onToggleThread: (rootId: string) => void;
+  /** 見せて、フォーカスを移すカード。移したら `onCardShown` を呼ぶ。 */
+  cardToShow: { kind: TodayItemKind; id: string } | null;
+  onCardShown: () => void;
 }
 
-/** 下端からこの距離（px）までなら、下端を見ているとみなす。 */
-const BOTTOM_TOLERANCE = 24;
+const cardElementId = (kind: TodayItemKind, id: string) => `conversation-${kind}-${id}`;
 
-/** 会話の一覧。下端を見ている間と自分が発言したときは、新しい発言に合わせて下端へ動かす。 */
-export function Timeline({ locale, label, messages, viewerId, connection, approvals, ...actions }: TimelineProps) {
-  const scrollerRef = useRef<HTMLDivElement | null>(null);
-  const listRef = useRef<HTMLOListElement | null>(null);
-  const isAtBottom = useRef(true);
-  const lastTop = useRef(0);
-  const [clock, dateTime] = useMemo(
-    () => [
-      new Intl.DateTimeFormat(locale, { hour: "2-digit", minute: "2-digit", hourCycle: "h23" }),
-      new Intl.DateTimeFormat(locale, { dateStyle: "long", timeStyle: "short" }),
-    ],
-    [locale],
-  );
-  const scrollToBottom = () => {
-    const scroller = scrollerRef.current;
-    if (scroller === null) return;
-    scroller.scrollTop = scroller.scrollHeight;
-    lastTop.current = scroller.scrollTop;
-  };
-
-  const last = messages.at(-1);
+/** 会話の一覧。返信は並べず、返信先の発言に件数のボタンを出す。 */
+export function Timeline(props: TimelineProps) {
+  const { locale, label, messages, viewerId, connection, approvals, decisions, ...rest } = props;
+  const { onDecide, handovers, onChangeAssignee, openThreadId, failedThreadIds, onToggleThread, ...others } = rest;
+  const { cardToShow, onCardShown, ...actions } = others;
+  const { roots, replies, anchors } = groupThreads(messages);
+  const { scrollerRef, listRef, onScroll, showItem } = useFollowBottom(roots.at(-1), viewerId);
   useLayoutEffect(() => {
-    if (last?.authorId === viewerId) isAtBottom.current = true;
-    if (isAtBottom.current) scrollToBottom();
-  }, [last?.id]);
+    if (cardToShow === null) return;
+    const card = document.getElementById(cardElementId(cardToShow.kind, cardToShow.id));
+    if (card !== null) {
+      showItem(card);
+      card.focus({ preventScroll: true });
+    }
+    onCardShown();
+  }, [cardToShow]);
 
-  // 入力欄や承認カードが伸びたときと、窓の大きさが変わったときも、見ていた下端を保つ。
-  useEffect(() => {
-    const scroller = scrollerRef.current;
-    if (scroller === null) return;
-    const observer = new ResizeObserver(() => {
-      if (isAtBottom.current) scrollToBottom();
-    });
-    observer.observe(scroller);
-    if (listRef.current !== null) observer.observe(listRef.current);
-    return () => observer.disconnect();
-  }, []);
-
-  const messageIds = new Set(messages.map((message) => message.id));
-  const cardsAfter = (messageId: string | null) =>
-    approvals
-      .filter(({ afterMessageId: after }) => (after !== null && messageIds.has(after) ? after : null) === messageId)
-      .map((item) => (
-        <li key={`approval-${item.id}`}>
-          <ApprovalCard locale={locale} item={item} {...actions} />
-        </li>
-      ));
+  const isAfter =
+    (messageId: string | null) =>
+    ({ afterMessageId: after }: { afterMessageId: string | null }) =>
+      (after === null ? null : (anchors.get(after) ?? null)) === messageId;
+  const cardsAfter = (messageId: string | null) => [
+    ...decisions.filter(isAfter(messageId)).map((item) => (
+      <li
+        key={`decision-${item.id}`}
+        id={cardElementId("decision", item.id)}
+        class="pw-conversation-card pw-message-card"
+        tabindex={-1}
+      >
+        <DecisionCard locale={locale} item={item} onDecide={onDecide} />
+      </li>
+    )),
+    ...approvals.filter(isAfter(messageId)).flatMap((item) => [
+      <li
+        key={`approval-${item.id}`}
+        id={cardElementId("approval", item.id)}
+        class="pw-conversation-card"
+        tabindex={-1}
+      >
+        <ApprovalCard locale={locale} item={item} {...actions} />
+      </li>,
+      ...handovers
+        .filter(({ cardId }) => cardId === item.id)
+        .map((handover) => (
+          <li key={`handover-${item.id}`} class="pw-message-card">
+            <HandoverCard locale={locale} item={handover} onChangeAssignee={onChangeAssignee} />
+          </li>
+        )),
+    ]),
+  ];
 
   return (
-    <div
-      ref={scrollerRef}
-      class="pw-timeline"
-      role="log"
-      aria-label={label}
-      tabindex={0}
-      onScroll={(event) => {
-        const { scrollHeight, scrollTop, clientHeight } = event.currentTarget;
-        const reachesBottom = scrollHeight - scrollTop - clientHeight <= BOTTOM_TOLERANCE;
-        // カードが伸びると、ブラウザが見えている位置を保とうとして下へ動かす。上へ動いたときだけ、読み返しとみなす。
-        if (reachesBottom || scrollTop < lastTop.current) isAtBottom.current = reachesBottom;
-        lastTop.current = scrollTop;
-      }}
-    >
+    <div ref={scrollerRef} class="pw-timeline" role="log" aria-label={label} tabindex={0} onScroll={onScroll}>
       {messages.length === 0 ? <ListStatus locale={locale} list="messages" connection={connection} /> : null}
       <ol ref={listRef} class="pw-messages">
-        {messages.flatMap(({ id, author, isAi, body, createdAt }) => [
-          <li key={id} class="pw-message">
-            <Avatar name={author} isAi={isAi} locale={locale} />
-            <div class="pw-message-content">
-              <div class="pw-message-meta">
-                <strong class="pw-message-author">{author}</strong>
-                {isAi ? <AiBadge locale={locale} /> : null}
-                <time dateTime={new Date(createdAt).toISOString()} title={dateTime.format(createdAt)}>
-                  {clock.format(createdAt)}
-                </time>
+        {roots.flatMap((root) => {
+          const count = replies.get(root.id)?.length ?? 0;
+          return [
+            <MessageRow key={root.id} locale={locale} message={root}>
+              <div
+                onKeyDown={(event: KeyboardEvent<HTMLElement>) => {
+                  // 「閉じる」を押したままの Enter がフォーカスと一緒に戻ってきても、開き直さない。
+                  if (event.repeat && event.key === "Enter") event.preventDefault();
+                }}
+              >
+                <Button
+                  id={threadButtonId(root.id)}
+                  variant="quiet"
+                  controls={{ id: threadPaneId(root.id), expanded: openThreadId === root.id }}
+                  onClick={() => onToggleThread(root.id)}
+                >
+                  {count === 0
+                    ? message(locale, "thread-input-placeholder")
+                    : message(locale, "thread-replies", { n: count })}
+                </Button>
+                {failedThreadIds.includes(root.id) ? (
+                  <Banner tone="danger">{message(locale, "thread-reply-failed")}</Banner>
+                ) : null}
               </div>
-              <div class="pw-message-body">{body}</div>
-            </div>
-          </li>,
-          ...cardsAfter(id),
-        ])}
+            </MessageRow>,
+            ...cardsAfter(root.id),
+          ];
+        })}
         {cardsAfter(null)}
       </ol>
     </div>

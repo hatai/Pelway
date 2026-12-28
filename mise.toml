@@ -26,7 +26,7 @@ lockfile = true
 # 試行で不採用になったときは、この 2 つを components と mise.lock から外して戻す。
 # 1.99.1 は rig-core 0.46 の MSRV（1.97.1）を満たす版（ADR 0008、#95）。
 rust = { version = "1.101.0", mr_boxington = true, components = ["rustfmt", "clippy", "llvm-tools", "rust-analyzer", "rust-src"] }
-mr-boxington = "v2.6.0"
+mr-boxington = "v2.6.1"
 hk = "2.19.0"
 fnox = "v1.55.0"
 pitchfork = "2.41.0"
@@ -157,7 +157,7 @@ run = "scripts/test-db"
 # --jobs はマシンに応じて調整（cargo-mutants の設定ファイルに jobs キーは
 # 無いためタスク側に書く。既定は直列の 1）。
 [tasks.mutants]
-description = "ミューテーションテスト全体（#437）。対象は .cargo/mutants.toml の examine_globs（pelway-contract と承認ポリシー）"
+description = "ミューテーションテスト全体（#437）。対象は .cargo/mutants.toml の examine_globs（pelway-contract）"
 run = "env -u PELWAY_LLM_API_KEY cargo mutants --jobs 4"
 
 [tasks."mutants:diff"]

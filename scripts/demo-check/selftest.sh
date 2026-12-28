@@ -32,7 +32,6 @@
 #   - find などの走査失敗（読めないディレクトリ）で exit 2（DC-05: pipefail）。
 #     canary の目印検索でもファイルが読めなければ exit 2（slot5 指摘4）
 #   - 製品ではない開発用 crate（crates/dev-* ・ crates/pelway-agent-watch）、
-#     正本トークンのバイト固定ミラー（crates/pelway-client-ui/tokens/）、
 #     非ループバック拒否の陰性試験（crates/pelway-http/tests/http.rs）は
 #     走査対象外（Issue #143 の移植時適応。除外の理由は lib.sh を参照）
 #   - bind("...") の検査は関連付け関数の形（::bind("..."）だけ。メソッド形式の
@@ -533,10 +532,6 @@ expect_case external-refs 0 "dev-* crate files are out of scope" crates/dev-x/sr
 expect_case external-refs 0 "agent-watch is dev tooling (out of scope)" crates/pelway-agent-watch/src/x.rs 'pub const U: &str = "https://github.com/x";\n'
 expect_case leak-phrases 0 "dev-* crate files are out of scope" crates/dev-x/src/lib.rs 'pub const A: &str = "GDPR準拠";\n'
 expect_case loopback 0 "dev-* crate files are out of scope" crates/dev-x/src/lib.rs 'fn b() { let _ = std::net::TcpListener::bind("0.0.0.0:80"); }\n'
-
-# 正本トークンのバイト固定ミラー（hk.pkl の exclude と同じ理由）は走査対象外。
-# トークン名は識別子であって利用者向け文言ではない（safe-bottom-m 等）。
-expect_case leak-phrases 0 "tokens JSON (byte-pinned mirror) is out of scope" crates/pelway-client-ui/tokens/pelway.tokens.json '{"safe-bottom-m": "x"}\n'
 
 # 非ループバックを拒否することの陰性試験（crates/pelway-http/tests/http.rs）は
 # 意図的に違反アドレスを含むため走査対象外。

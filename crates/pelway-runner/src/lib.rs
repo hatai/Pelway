@@ -31,6 +31,7 @@ use pelway_contract::ids::{
 use pelway_contract::ledger::{ApprovalLedger, NewCard};
 use pelway_contract::member::MemberKind;
 use pelway_contract::reply_guard_pipeline::REPLY_GUARD_AI_REJECTION;
+use pelway_contract::server_status::LlmMode;
 use pelway_contract::snapshot::ActionPayload;
 use pelway_contract::store::{DataStore, NewMessage, PurposeId, StoreError, StoredMessage};
 use pelway_contract::task::{ActionKind, TaskState};
@@ -106,6 +107,9 @@ pub struct RunnerConfig {
     /// 承認カードに固定する送信元。本物の送信が有効なら、サーバーの送信元と同じ値に
     /// する（違うカードは、承認しても送られない）。
     pub account: String,
+    /// 下書きの宛先。あれば、台本や LLM が作った宛先の代わりに使う（#1730）。
+    /// LLM への要求には入れない。
+    pub draft_recipient: Option<String>,
 }
 
 /// runner が採番するタスク ID。サーバー付けで連番。
@@ -144,7 +148,8 @@ pub struct RunnerTask {
 /// 決定後に生成するメール下書きのデータ（合成）。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MailDraft {
-    /// 宛先（表示名）。
+    /// 宛先。台本では表示名、LLM では応答のまま。[`RunnerConfig::draft_recipient`] が
+    /// あればその値。
     pub to: String,
     /// 件名。
     pub subject: String,
@@ -305,6 +310,16 @@ impl Runner {
         Some(task_id)
     }
 
+    /// AI Bot の応答の出どころ（画面の「台本モード」の印に使う）。
+    #[must_use]
+    pub fn llm_mode(&self) -> LlmMode {
+        if self.inner.gateway.is_script() {
+            LlmMode::Script
+        } else {
+            LlmMode::Live
+        }
+    }
+
     /// タスク 1 件を読む。
     #[must_use]
     pub fn task(&self, task_id: &RunnerTaskId) -> Option<RunnerTask> {
@@ -408,7 +423,10 @@ impl Runner {
 
     /// 下書きから承認カードを作り、投稿して AwaitingSendApproval へ進める。
     /// カードを作れなければ止まる。カードを作れたあとの投稿の失敗は無視する（カードが承認の正本）。
-    fn complete_draft(&self, task: &RunnerTask, draft: MailDraft) {
+    fn complete_draft(&self, task: &RunnerTask, mut draft: MailDraft) {
+        if let Some(to) = &self.inner.config.draft_recipient {
+            draft.to.clone_from(to);
+        }
         let body = format!(
             "{DRAFT_LEAD}{}\n\n宛先: {}\n件名: {}\n\n{}",
             if draft.template {
@@ -438,10 +456,12 @@ impl Runner {
     /// タスクの番号は再起動で最初に戻り、保存済みのカードと重なるので使わない（#1481）。
     fn create_card(&self, task: &RunnerTask, draft: &MailDraft) -> Result<CardId, String> {
         let card_id = CardId(format!("card-{}", task.request_message_id.as_str()));
-        self.inner
+        let mut ledger = self
+            .inner
             .ledger
             .lock()
-            .map_err(|_| "台帳のロックに失敗しました".to_owned())?
+            .map_err(|_| "台帳のロックに失敗しました".to_owned())?;
+        ledger
             .create_card(NewCard {
                 workspace_id: task.workspace_id.clone(),
                 channel_id: task.channel_id.clone(),
@@ -452,6 +472,9 @@ impl Runner {
                 deadline: None,
             })
             .map_err(|_| "承認カードを作れませんでした".to_owned())?;
+        if let Some(decision_id) = &task.decision_id {
+            ledger.link_decision(card_id.clone(), decision_id.clone());
+        }
         Ok(card_id)
     }
 

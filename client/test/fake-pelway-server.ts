@@ -1,18 +1,25 @@
-// Issue 327（会話）・328（判断待ち）・332（承認カード）の契約に沿った偽の Pelway サーバー。実サーバーを起動しない試験（docs/client-ui-testing.md の 1 節）で、
+// Issue 327（会話）・328（判断待ち）・332（承認カード）・335（担当変更と引き継ぎ欄）の契約に沿った偽の Pelway サーバー。実サーバーを起動しない試験（docs/client-ui-testing.md の 1 節）で、
 // 通信層と画面がワイヤに何を書いたかを確かめるために使う。保存部はデモ seed（crates/pelway-contract の
 // new_demo_seeded）と同じ形。入力の検査と、応答のステータスと JSON は実サーバー
 // （crates/pelway-http/src/lib.rs の read_request・handle_*・query_param*・HttpError と、crates/pelway-contract の
-// decision.rs（同じ動きの DecisionBoard を使う）・store.rs の post_message・ledger.rs の revise_body・approve・confirm_outcome）に揃える。ずれると、実サーバーなら拒まれる要求をこの上の試験が成功として通す。
+// decision.rs（同じ動きの DecisionBoard を使う）・store.rs の post_message・assignee.rs、ledger.rs の revise_body・approve・confirm_outcome）に揃える。ずれると、実サーバーなら拒まれる要求をこの上の試験が成功として通す。
+// E2E はこのファイルを Node で動かすので、Bun の API は使わない。
+import { createHash } from "node:crypto";
 import type {
   ApprovalCard,
   ApproveOutcome,
   ApproveRequest,
+  AssigneeChange,
+  AssigneeError,
   Channel,
   ConfirmOutcomeRequest,
   DecideRequest,
   DecisionCard,
   DecisionError,
+  DecisionOutcome,
   FetchLike,
+  Handover,
+  LlmMode,
   MemberKind,
   OutcomeConfirmation,
   PostMessageRequest,
@@ -76,10 +83,14 @@ export interface FakePelwayServer {
   sendRoute: SendRoute;
   /** 疑似送信でないときに、提供元から返ることにする結果。 */
   mailResult: SendResult;
+  /** AI Bot の応答の出どころ。既定は LLM。 */
+  llmMode: LlmMode;
   /** 送信した宛先と本文（送った順）。 */
   sends: { recipient: string; body: string }[];
   /** 田中の依頼で runner が作る、山本が承認者のメールのカードを足す。 */
   addCard(cardId: string, body: string): ApprovalCard;
+  /** 担当変更の記録（カードごと、古い順）。 */
+  assigneeChanges: Map<string, AssigneeChange[]>;
   /** 田中の依頼で runner が作る、山本が決定者の判断待ちを足す。 */
   addDecision(question: string, optionA: string, optionB: string): DecisionCard;
 }
@@ -284,6 +295,14 @@ const BODY_KEYS: Record<string, string[]> = {
   approve: ["idempotency_key", "send_route", "snapshot_hash"],
   outcome: ["result", "basis"],
 };
+const ASSIGNEE_STATUS: Record<AssigneeError["code"], number> = {
+  card_not_found: 404,
+  card_id_mismatch: 422,
+  not_human: 403,
+  not_current_assignee: 409,
+  same_assignee: 422,
+  invalid_assignee: 422,
+};
 
 export function createFakePelwayServer(): FakePelwayServer {
   const mail: Pick<FakePelwayServer, "sendRoute" | "mailResult"> = {
@@ -340,7 +359,9 @@ export function createFakePelwayServer(): FakePelwayServer {
   /** 済んだ承認。冪等キーごとに、結び付けた内容と結果を持つ。 */
   const approvals = new Map<string, { bound: string; outcome: ApproveOutcome }>();
   const hashOf = (payload: ApprovalCard["payload"]) =>
-    `sha256:${new Bun.CryptoHasher("sha256").update(JSON.stringify({ ...payload, body: payload.body.trimEnd() })).digest("hex")}`;
+    `sha256:${createHash("sha256")
+      .update(JSON.stringify({ ...payload, body: payload.body.trimEnd() }))
+      .digest("hex")}`;
   const addCard = (cardId: string, body: string): ApprovalCard => {
     const payload: ApprovalCard["payload"] = {
       action_kind: "customer_send",
@@ -384,6 +405,61 @@ export function createFakePelwayServer(): FakePelwayServer {
     if (!created.ok) throw new Error(created.error.code);
     return created.value;
   };
+  /** 確定した決定。カードとの結び付きは持たないので、どのカードの引き継ぎ欄にも全部を出す。 */
+  const outcomes = new Map<string, DecisionOutcome>();
+  const assigneeChanges = new Map<string, AssigneeChange[]>();
+  const assigneeOf = (card: ApprovalCard) => assigneeChanges.get(card.card_id)?.at(-1)?.to ?? card.requester;
+  const failAssignee = (error: AssigneeError) => json(ASSIGNEE_STATUS[error.code], error);
+
+  const serveAssignee = (request: RecordedRequest, cardId: string): Response => {
+    if (request.method !== "POST") return methodNotAllowed();
+    const operator = request.headers.get("x-pelway-member-id");
+    const kind = request.headers.get("x-pelway-member-kind");
+    if (!operator || !(MEMBER_KINDS as readonly (string | null)[]).includes(kind) || !isRecord(request.body))
+      return badRequest();
+    const { card_id, to } = request.body;
+    if (Object.keys(request.body).sort().join() !== "card_id,to" || typeof to !== "string") return badRequest();
+    if (card_id !== cardId) return failAssignee({ code: "card_id_mismatch" });
+    const card = cards.get(cardId);
+    if (card === undefined) return failAssignee({ code: "card_not_found" });
+    if (kind !== "human") return failAssignee({ code: "not_human" });
+    const current = assigneeOf(card);
+    if (operator !== current) return failAssignee({ code: "not_current_assignee", current });
+    if (to === current) return failAssignee({ code: "same_assignee" });
+    if (!channel.members.some((m) => m.member_id === to && m.member_kind === "human"))
+      return failAssignee({ code: "invalid_assignee" });
+    const change: AssigneeChange = { from: current, to, changed_at: (clock += 1000) };
+    assigneeChanges.set(cardId, [...(assigneeChanges.get(cardId) ?? []), change]);
+    return json(200, change);
+  };
+
+  const serveHandover = (request: RecordedRequest, cardId: string): Response => {
+    if (request.method !== "GET") return methodNotAllowed();
+    if (actorOf(request) === undefined) return badRequest();
+    const card = cards.get(cardId);
+    if (card === undefined) return failAssignee({ code: "card_not_found" });
+    const { payload, state } = card;
+    const external = card.send_attempts
+      .filter((a) => (a.confirmation === null ? a.result?.kind : a.confirmation.result) === "sent")
+      .map((a) => ({ simulated: false, payload: a.payload, started_at: a.started_at }));
+    const simulated = card.simulated_send_id === null ? [] : [{ simulated: true, payload, started_at: null }];
+    const isMemberNext = ["awaiting_decision", "awaiting_send_approval", "outcome_unknown"].includes(state);
+    const handover: Handover = {
+      card_id: cardId,
+      assignee: assigneeOf(card),
+      assignee_changes: assigneeChanges.get(cardId) ?? [],
+      decisions: [...outcomes.values()],
+      sent: [...external, ...simulated],
+      current_state: state,
+      waiting_on: isMemberNext
+        ? { kind: "member", member_id: card.decider }
+        : state === "sent_awaiting_reply"
+          ? { kind: "recipient", recipient: payload.recipient }
+          : null,
+    };
+    return json(200, handover);
+  };
+
   const serveDecide = (request: RecordedRequest, decisionId: string): Response => {
     if (request.method !== "POST") return methodNotAllowed();
     const operator = request.headers.get("x-pelway-member-id");
@@ -396,6 +472,7 @@ export function createFakePelwayServer(): FakePelwayServer {
     if (decision_id !== decisionId) return fail({ code: "decision_id_mismatch" });
     if (board.card(decision_id) !== undefined && operator !== DECIDER) return fail({ code: "not_decider" });
     const decided = board.decide(decision_id, option_id, version, (clock += 1000));
+    if (decided.ok) outcomes.set(decision_id, decided.value);
     return decided.ok ? json(200, decided.value) : fail(decided.error);
   };
 
@@ -562,7 +639,11 @@ export function createFakePelwayServer(): FakePelwayServer {
     return json(200, addMessage(memberId, kind as MemberKind, input.body, input.client_msg_id, input.thread_root));
   };
 
+  const llm: { mode: LlmMode } = { mode: "live" };
   const serve = async (request: RecordedRequest): Promise<Response> => {
+    if (request.path === "/v1/server/status") {
+      return request.method === "GET" ? json(200, { status: "ready", llm: llm.mode }) : methodNotAllowed();
+    }
     if (/^\/v1\/workspaces\/[^/]+\/channels$/.test(request.path)) {
       if (request.method !== "GET") return methodNotAllowed();
       if (actorOf(request) === undefined) return badRequest();
@@ -581,6 +662,11 @@ export function createFakePelwayServer(): FakePelwayServer {
     }
     const decide = /^\/v1\/decisions\/([^/]+)\/decide$/.exec(request.path);
     if (decide !== null) return serveDecide(request, decodeURIComponent(decide[1] ?? ""));
+    const handover = /^\/v1\/approvals\/([^/]+)\/(assignee|handover)$/.exec(request.path);
+    if (handover !== null) {
+      const cardId = decodeURIComponent(handover[1] ?? "");
+      return handover[2] === "assignee" ? serveAssignee(request, cardId) : serveHandover(request, cardId);
+    }
     const approval = /^\/v1\/approvals\/([^/]+)(?:\/(revise|approve|outcome))?$/.exec(request.path);
     if (approval !== null) return serveApproval(request, decodeURIComponent(approval[1] ?? ""), approval[2]);
     if (isChannelPath(request.path)) {
@@ -646,10 +732,17 @@ export function createFakePelwayServer(): FakePelwayServer {
     set mailResult(value: SendResult) {
       mail.mailResult = value;
     },
+    get llmMode() {
+      return llm.mode;
+    },
+    set llmMode(value: LlmMode) {
+      llm.mode = value;
+    },
     addMessage,
     cards,
     sends,
     addCard,
+    assigneeChanges,
     addDecision,
   };
 }

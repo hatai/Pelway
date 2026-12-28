@@ -85,12 +85,17 @@ for (const { id } of stories) {
     await expect
       .poll(() =>
         browser.evaluate(async () => {
+          // 描き終え、play の操作も済むのを待つ。play が失敗しても storyFinished は "success" になるので、別に見る。
+          const channel = Reflect.get(window, "__STORYBOOK_ADDONS_CHANNEL__") as
+            { last(event: string): [{ status?: string; message?: string }] | undefined } | undefined;
+          const playError = channel?.last("playFunctionThrewException")?.[0].message;
+          const status = playError ?? channel?.last("storyFinished")?.[0].status ?? "pending";
           // 文字の部分ごとに分かれた書体が、使う分だけ届くのを待つ。
           await document.fonts.ready;
-          return document.body.classList.contains("sb-show-main") && document.querySelector("[class^='pw-']") !== null;
+          return document.querySelector("[class^='pw-']") === null ? "empty" : status;
         }),
       )
-      .toBe(true);
+      .toBe("success");
     // 既定の許容では、薄い色の変更を見逃すので 0 にする。それでも、道具が文字や角の縁のぼかしとみなした違いは数えられず、
     // 角の丸みの 1px の違いなどは見逃すことがある。
     await expect(screen).toHaveScreenshot(`${id}.png`, { threshold: 0 });

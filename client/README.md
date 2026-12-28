@@ -4,19 +4,19 @@ Pelway のデスクトップアプリ（Electron）と、その画面（Octane�
 
 ## 構成
 
-| パス                         | 中身                                                                                                                                                                                                                                 |
-| ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `apps/desktop/src/main/`     | Electron の main。窓、セキュリティの既定（`security.ts`）、同梱の資産を出す `pelway://app/`（`app-protocol.ts`）                                                                                                                     |
-| `apps/desktop/src/preload/`  | 画面に出す IPC の橋（`bridge.ts`）。`packages/contracts` で宣言したチャンネルだけを通す                                                                                                                                              |
-| `apps/desktop/src/renderer/` | 画面の殻と、サーバーを取り直し続ける `useLiveSession.ts`。CSP は `index.html` と main の `csp.ts`                                                                                                                                    |
-| `packages/contracts/`        | IPC のチャンネルの一覧（`src/ipc.ts`）と、ワイヤ上の型（`src/wire.ts`）                                                                                                                                                              |
-| `packages/core/`             | `pelway-client-core` を TypeScript に移したもの（契約・承認カードの状態機械・判断待ちの盤・入力キー判定）、サーバーとの通信層（`live.ts`）、見せているカードの版の管理（`approval-desk.ts`）、決定の結果の保持（`decision-desk.ts`） |
-| `packages/ui/`               | 自前の UI 部品                                                                                                                                                                                                                       |
-| `packages/tokens/`           | デザイントークンの正本 JSON を CSS 変数に写す変換と、画面用の CSS を作る生成スクリプト                                                                                                                                               |
-| `packages/i18n/`             | ja・en の画面文言カタログと文言の取得                                                                                                                                                                                                |
-| `packages/user-errors/`      | エラーを種類に分け、利用者に見せる文のキーと参照番号に変える包み                                                                                                                                                                     |
-| `test/`                      | `bun test` の前に読むもの（環境変数と HOME の切り離し、happy-dom、Octane のコンパイラを通す bun のプラグイン）と、偽の Pelway サーバー（`fake-pelway-server.ts`）、ストーリーの検査（`ui-stories.test.ts`）                          |
-| `scripts/`                   | 開発と検査のスクリプト。`mise run client:dev` の本体は `dev.ts`                                                                                                                                                                      |
+| パス                         | 中身                                                                                                                                                                                                                      |
+| ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `apps/desktop/src/main/`     | Electron の main。窓、セキュリティの既定（`security.ts`）、同梱の資産を出す `pelway://app/`（`app-protocol.ts`）                                                                                                          |
+| `apps/desktop/src/preload/`  | 画面に出す IPC の橋（`bridge.ts`）。`packages/contracts` で宣言したチャンネルだけを通す                                                                                                                                   |
+| `apps/desktop/src/renderer/` | 画面の殻と、サーバーを取り直し続ける `useLiveSession.ts`。CSP は `index.html` と main の `csp.ts`                                                                                                                         |
+| `packages/contracts/`        | IPC のチャンネルの一覧（`src/ipc.ts`）と、ワイヤ上の型（`src/wire.ts`）                                                                                                                                                   |
+| `packages/core/`             | 契約・承認カードの状態機械・判断待ちの盤・入力キー判定、サーバーとの通信層（`live.ts`）、見せているカードの版の管理（`approval-desk.ts`）、決定の結果の保持（`decision-desk.ts`）、引き継ぎ欄の保持（`handover-desk.ts`） |
+| `packages/ui/`               | 自前の UI 部品                                                                                                                                                                                                            |
+| `packages/tokens/`           | デザイントークンの正本 JSON を CSS 変数に写す変換と、画面用の CSS を作る生成スクリプト                                                                                                                                    |
+| `packages/i18n/`             | ja・en の画面文言カタログと文言の取得                                                                                                                                                                                     |
+| `packages/user-errors/`      | エラーを種類に分け、利用者に見せる文のキーと参照番号に変える包み                                                                                                                                                          |
+| `test/`                      | `bun test` の前に読むもの（環境変数と HOME の切り離し、happy-dom、Octane のコンパイラを通す bun のプラグイン）と、偽の Pelway サーバー（`fake-pelway-server.ts`）、ストーリーの検査（`ui-stories.test.ts`）               |
+| `scripts/`                   | 開発と検査のスクリプト。`mise run client:dev` の本体は `dev.ts`                                                                                                                                                           |
 
 `packages/contracts/src/generated/` には `pelway-contract` から ts-rs で書き出した契約型を置く。`mise run contract:typegen` で作り直す。
 
@@ -135,7 +135,7 @@ bun client/scripts/perf.ts compare before.json after.json
 
 ## デモサーバーへの接続
 
-`mise run client:dev` は、`pelway-demo-server` をビルドして起動し、待ち受けたアドレスを `PELWAY_SERVER_URL` で Electron に渡す。窓を閉じるか端末で Ctrl+C を押すと、サーバーも止まる。サーバーが起動できないときは Electron を起動しない。サーバーのポートは、指定が無ければサーバーの既定値を使う。既定値を使う `client:dev` がほかの worktree で動いているときだけ、空いているものを OS が選ぶ。
+`mise run client:dev` は、`pelway-demo-server` をビルドして起動し、待ち受けたアドレスを `PELWAY_SERVER_URL` で Electron に渡す。窓を閉じるか端末で Ctrl+C を押すと、サーバーも止まる。サーバーが起動できないときは Electron を起動しない。WSL で `Missing X server or $DISPLAY` と出て窓が開かないときは、`/tmp/.X11-unix/X0` があるのを確かめ、`export DISPLAY=:0` の後に起動し直す。サーバーのポートは、指定が無ければサーバーの既定値を使う。既定値を使う `client:dev` がほかの worktree で動いているときだけ、空いているものを OS が選ぶ。
 
 ポートを決めて使うときは、どちらか一方の変数を渡す。
 
@@ -164,9 +164,9 @@ PELWAY_CORS_ALLOWED_ORIGINS="pelway://app,http://localhost:5173,http://localhost
 
 ## 画面の文言
 
-画面に出す文言は `packages/i18n` のカタログにキーで置き、`message(locale, key, values)` で引く。`packages/i18n/src/messages.ts` の Slint 由来の値は `crates/pelway-client-ui/i18n/{ja,en}/main.ftl` と同じで、画面で使うキーとの一致は `packages/i18n/src/slint-migration.test.ts` が検査する。文言を足すときは ja・en の両方へ同じキーと同じプレースホルダで入れる（禁止表記は `index.test.ts` と `scripts/tests/repo-doc-invariants.test.sh` が検査する）。
+画面に出す文言は `packages/i18n` のカタログにキーで置き、`message(locale, key, values)` で引く。文言を足すときは ja・en の両方へ同じキーと同じプレースホルダで入れる（禁止表記は `index.test.ts` と `scripts/tests/repo-doc-invariants.test.sh` が検査する）。
 
-カタログのキーは `bun scripts/i18n-check.ts` が検査する。見つける誤りは `scripts/i18n-check.test.ts` に並べてある。未使用の判定では、`apps/desktop/src/renderer`・`packages/ui`・`packages/user-errors`（試験とストーリーを除く）の `message`・`text` に渡したキーを数える。引数で受け取ったキーや、別のファイルで決めたキーまではたどれない。使っているのに未使用と出たときは、キーを文字列で書いた宣言に、`MessageKey[]` や `{ key: MessageKey; id: string }[]` のように型を直接書く（別名の型の中の `MessageKey` は読まない）。Slint 版の `USED_KEYS` にあるキーは、`client/` の画面でまだ使っていなくても使用中と数える。
+カタログのキーは `bun scripts/i18n-check.ts` が検査する。見つける誤りは `scripts/i18n-check.test.ts` に並べてある。未使用の判定では、`apps/desktop/src/renderer`・`packages/ui`・`packages/user-errors`（試験とストーリーを除く）の `message`・`text` に渡したキーを数える。引数で受け取ったキーや、別のファイルで決めたキーまではたどれない。使っているのに未使用と出たときは、キーを文字列で書いた宣言に、`MessageKey[]` や `{ key: MessageKey; id: string }[]` のように型を直接書く（別名の型の中の `MessageKey` は読まない）。
 
 `mise run client:verify`（したがって `mise run verify`）は、この検査に続けて `bun scripts/ui-text-check.ts` を `bun check` と試験の前に実行し、`apps/desktop/src/renderer` と `packages/ui` （試験とストーリーを除く）での JSX の文言のべた書きと、文字列で書いた `aria-label`・`alt`・`placeholder`・`title` を検査する。
 
@@ -184,10 +184,10 @@ PELWAY_CORS_ALLOWED_ORIGINS="pelway://app,http://localhost:5173,http://localhost
 `mise run client:storybook` で、`packages/ui` の部品を状態ごとに単独で開ける。サーバーも Electron も要らない。設定は `packages/ui/.storybook/`、ストーリーは部品の隣の `<部品の名前>.stories.tsx` に置く。
 
 - `packages/ui` に部品を足すときは、同じ変更でストーリーも足す。export した部品にストーリーが無いか、最初の表示でエラーになるストーリーがあれば、`test/ui-stories.test.ts` が失敗する。
-- 部品に状態や見た目を足す・変えるときは、その状態のストーリーも同じ変更で足す・直す。状態の抜けは検査では見つからないので、レビューで見る。
+- 部品に状態や見た目を足す・変えるときは、その状態のストーリーも同じ変更で足す・直す。操作した後にだけ出る状態（失敗の表示など）は、`play` でその操作をして、表示が出るまで待つ。状態の抜けは検査では見つからないので、レビューで見る。
 - meta の `component` には、見せる部品を `packages/ui/src/story.tsx` の `asReact` で包んで渡す。検査はこれで部品とストーリーを結び付ける。共通の見本は `story-fixtures.ts` にある。見本には架空のデータだけを書く。
 - callback には `storybook/test` の `fn()` を渡す。呼ばれた内容が Actions に出る。
-- Storybook は React 用のもので、`asReact` が Octane の部品を載せる（[Octane の公式の例](https://github.com/octanejs/octane/tree/main/examples/storybook)と同じ形）。React はストーリーだけが使い、製品のコードからの import は lint が止める。
+- Storybook は React 用のもので、`asReact` が Octane の部品を載せる（[Octane の公式の例](https://github.com/octanejs/octane/tree/main/examples/storybook)と同じ形）。React はストーリー（`*.stories.tsx`）と `src/story.tsx` だけが使い、製品のコードからの import は lint が止める。
 - `packages/ui` の部品のファイルは `/** @jsxImportSource octane */` で始める。無いと Storybook が React の部品として変換する（`test/ui-stories.test.ts` が止める）。ストーリーの中で JSX を書くときは `/** @jsxImportSource react */` で始める。
 - Storybook・React・Octane の版を上げたら、カタログを開いて、部品が出ることと、Controls で値を変えられることを確かめる。
 
@@ -199,7 +199,7 @@ PELWAY_CORS_ALLOWED_ORIGINS="pelway://app,http://localhost:5173,http://localhost
 - 道具が縁のぼかしとみなした違いは数えないので、角の丸みの 1px の違いのような小さな変更は、合格でも見逃していることがある。
 - 意図していない画像まで変わったら、撮り直さずに原因を直す。
 - ストーリーを消す・名前を変えるときは、前の画像を消す。残っていると失敗する。
-- 動くのは Ubuntu だけ。Windows では WSL の Ubuntu の中で動かす。書体と文字の描き方は固定してある（`packages/ui/vrt/fonts.conf`）。絵文字は 1 色で出る。文字が出ないときは、`mise run client:e2e-browsers chromium` で OS の書体を入れる（sudo を使う）。
+- 確かめてあるのは Ubuntu だけ。Windows では WSL の Ubuntu の中で動かす。書体と文字の描き方は固定してある（`packages/ui/vrt/fonts.conf`）。絵文字は 1 色で出る。文字が出ないときは、`mise run client:e2e-browsers chromium` で OS の書体を入れる（sudo を使う）。
 - ブラウザ・書体・Storybook の版を上げたら、同じ PR で撮り直す。
 - `mise run verify` には入らない。CI では `.github/workflows/client-e2e.yml` が回す。必須チェックではない。
 

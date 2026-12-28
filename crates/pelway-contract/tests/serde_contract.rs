@@ -8,7 +8,7 @@ use pelway_contract::approval::{
 use pelway_contract::ids::MemberId;
 use pelway_contract::ledger::{ApprovalLedger, NewCard};
 use pelway_contract::member::{ChannelMember, MemberKind};
-use pelway_contract::server_status::{SafeModeReason, ServerStatus};
+use pelway_contract::server_status::{LlmMode, SafeModeReason, ServerStatus};
 use pelway_contract::snapshot::ActionPayload;
 use pelway_contract::task::{ActionKind, TaskState};
 
@@ -296,8 +296,17 @@ fn server_status_carries_only_the_reason_word() {
             format!(r#"{{"status":"safe_mode","reason":"{word}"}}"#)
         );
     }
-    assert_eq!(
-        serde_json::to_string(&ServerStatus::Ready).unwrap(),
-        r#"{"status":"ready"}"#
-    );
+    for (llm, word) in [
+        (Some(LlmMode::Script), r#""script""#),
+        (Some(LlmMode::Live), r#""live""#),
+        (None, "null"),
+    ] {
+        assert_eq!(
+            serde_json::to_string(&ServerStatus::Ready { llm }).unwrap(),
+            format!(r#"{{"status":"ready","llm":{word}}}"#)
+        );
+        if let Some(mode) = llm {
+            assert_eq!(format!(r#""{}""#, mode.as_str()), word);
+        }
+    }
 }

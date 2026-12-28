@@ -169,6 +169,10 @@ pub enum Route {
     Card,
     /// 受け渡し（#89。Bot → Bot のタスク受け渡し）。
     Handoffs,
+    /// 担当変更（#335）。
+    Assignee,
+    /// 引き継ぎ欄の読み取り（#335）。
+    Handover,
     /// 根拠記録の作成・読取（QA-GDPR-02 の **仮の経路**。経路名は作業ログ参照）。
     BasisRecords,
     /// 根拠記録の撤回（QA-GDPR-02 の仮の経路。撤回は取得と同じ1操作）。
@@ -269,6 +273,12 @@ pub enum Code {
     NotCurrentDecider,
     /// 受け渡し (#89): 依頼先が依頼元と同じ。
     SelfHandoff,
+    /// 担当変更 (#335): 操作者が今の担当でない。
+    NotCurrentAssignee,
+    /// 担当変更 (#335): 次の担当が今の担当と同じ。
+    SameAssignee,
+    /// 担当変更 (#335): 次の担当がチャンネルにいる人ではない。
+    InvalidAssignee,
     /// A/B 決定 (#328): 経路・本文の判断待ちが無い。
     DecisionNotFound,
     /// A/B 決定 (#328): 経路と本文の decision_id が食い違う。
@@ -384,6 +394,14 @@ pub enum Event {
         to: Pseudonym,
         depth: u32,
     },
+    /// 担当を変えた（#335）。
+    AssigneeChanged {
+        card: Pseudonym,
+        from: Pseudonym,
+        to: Pseudonym,
+    },
+    /// 引き継ぎ欄を読み取った（#335。中身は出さない）。
+    HandoverRead { card: Pseudonym, actor: Pseudonym },
     /// 拒否した（4xx）。
     Rejected {
         route: Route,

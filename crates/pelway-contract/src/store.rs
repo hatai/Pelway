@@ -662,28 +662,16 @@ fn validate_scope(column: &'static str, value: &str) -> Result<(), StoreError> {
 /// なければその `@` はメンションではない。日本語入力で打たれる全角の `＠` も `@` と同じに読む。
 fn mention_tokens(body: &str) -> Vec<&str> {
     let mut tokens = Vec::new();
-    let mut i = 0;
-    while i < body.len() {
-        let Some(c) = body[i..].chars().next() else {
-            break;
-        };
-        if !matches!(c, '@' | '＠') {
-            i += c.len_utf8();
-            continue;
+    let mut rest = body;
+    while let Some((_, after)) = rest.split_once(['@', '＠']) {
+        let end = after
+            .find(|c: char| !(c.is_alphanumeric() || c == '-' || c == '_'))
+            .unwrap_or(after.len());
+        let (token, next) = after.split_at(end);
+        if !token.is_empty() {
+            tokens.push(token);
         }
-        let start = i + c.len_utf8();
-        let mut end = start;
-        while let Some(t) = body[end..].chars().next() {
-            if t.is_alphanumeric() || t == '-' || t == '_' {
-                end += t.len_utf8();
-            } else {
-                break;
-            }
-        }
-        if end > start {
-            tokens.push(&body[start..end]);
-        }
-        i = end;
+        rest = next;
     }
     tokens
 }

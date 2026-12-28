@@ -107,6 +107,7 @@ use pelway_contract::approval::{
     ApprovalCardDetail, ApproveError, ApproveRequest, CommentError, ConfirmOutcomeError,
     ConfirmOutcomeRequest, ReviseError, ReviseRequest, SaveCommentRequest,
 };
+use pelway_contract::assignee::{AssigneeError, ChangeAssigneeRequest};
 use pelway_contract::decision::{
     CreateDecisionError, CreateDecisionRequest, DecideRequest, DecisionError,
 };
@@ -1445,6 +1446,10 @@ fn route_inner(
         params.first().map(|&card| (card, log::Route::Card))
     } else if let Some(params) = match_path(pelway_contract::handoff::HANDOFFS_PATH, &segments) {
         params.first().map(|&card| (card, log::Route::Handoffs))
+    } else if let Some(params) = match_path(pelway_contract::assignee::ASSIGNEE_PATH, &segments) {
+        params.first().map(|&card| (card, log::Route::Assignee))
+    } else if let Some(params) = match_path(pelway_contract::assignee::HANDOVER_PATH, &segments) {
+        params.first().map(|&card| (card, log::Route::Handover))
     } else {
         None
     };
@@ -1466,6 +1471,10 @@ fn route_inner(
                 handle_get_card(req, card, ledger, logger, integrations.mailer.as_deref())
             }
             (log::Route::Handoffs, "POST") => handle_handoffs(req, card, ledger, logger),
+            (log::Route::Assignee, "POST") => {
+                handle_change_assignee(req, card, ledger, store, logger)
+            }
+            (log::Route::Handover, "GET") => handle_get_handover(req, card, ledger, logger),
             _ => Response::error(
                 405,
                 &HttpError::MethodNotAllowed,
@@ -1617,7 +1626,12 @@ fn route_inner(
             card: None,
         });
         let resp = match req.method.as_str() {
-            "GET" => Response::json(200, &ServerStatus::Ready),
+            "GET" => Response::json(
+                200,
+                &ServerStatus::Ready {
+                    llm: integrations.runner.as_ref().map(|r| r.llm_mode()),
+                },
+            ),
             _ => Response::error(
                 405,
                 &HttpError::MethodNotAllowed,
@@ -1768,6 +1782,18 @@ fn handoff_error_code(e: &pelway_contract::handoff::HandoffError) -> log::Code {
         E::CardIdMismatch => log::Code::CardIdMismatch,
         E::NotCurrentDecider { .. } => log::Code::NotCurrentDecider,
         E::SelfHandoff => log::Code::SelfHandoff,
+    }
+}
+
+/// 契約の担当変更エラー → 拒否ログの結果コード（#335）。
+fn assignee_error_code(e: &AssigneeError) -> log::Code {
+    match e {
+        AssigneeError::CardNotFound => log::Code::CardNotFound,
+        AssigneeError::CardIdMismatch => log::Code::CardIdMismatch,
+        AssigneeError::NotHuman => log::Code::NotHuman,
+        AssigneeError::NotCurrentAssignee { .. } => log::Code::NotCurrentAssignee,
+        AssigneeError::SameAssignee => log::Code::SameAssignee,
+        AssigneeError::InvalidAssignee => log::Code::InvalidAssignee,
     }
 }
 
@@ -2111,6 +2137,86 @@ fn handle_handoffs(
         },
         Err(_) => internal_error(),
     }
+}
+
+/// 担当変更（#335）。今の担当かどうかなどの検査は台帳が行う。ここでは、次の担当が
+/// カードのチャンネルにいるかを保存部で調べて渡す。
+fn handle_change_assignee(
+    req: &Request,
+    path_card: &str,
+    ledger: &SharedLedger,
+    store: &SharedDataStore,
+    logger: &log::Logger,
+) -> Response {
+    let Some(member_id) = header(req, MEMBER_ID_HEADER).filter(|v| !v.is_empty()) else {
+        return bad_request();
+    };
+    let Some(kind) = header(req, MEMBER_KIND_HEADER).and_then(MemberKind::parse) else {
+        return bad_request();
+    };
+    let Ok(change_req) = serde_json::from_slice::<ChangeAssigneeRequest>(&req.body) else {
+        return bad_request();
+    };
+    let reject = |e: &AssigneeError| Response::error(e.http_status(), e, assignee_error_code(e));
+    if change_req.card_id.as_str() != path_card {
+        return reject(&AssigneeError::CardIdMismatch);
+    }
+    // 台帳と保存部のロックは重ねない。カードのチャンネルは後から変わらない。
+    let channel_id = match ledger.lock() {
+        Ok(ledger) => ledger
+            .card(&change_req.card_id)
+            .map(|c| c.channel_id.clone()),
+        Err(_) => return internal_error(),
+    };
+    let Some(channel_id) = channel_id else {
+        return reject(&AssigneeError::CardNotFound);
+    };
+    let to_kind = match store.lock() {
+        Ok(store) => store.channel(&channel_id).and_then(|c| {
+            let member = c.members.iter().find(|m| m.member_id == change_req.to);
+            member.map(|m| m.member_kind)
+        }),
+        Err(_) => return internal_error(),
+    };
+    let Ok(mut ledger) = ledger.lock() else {
+        return internal_error();
+    };
+    let operator = MemberId::from(member_id);
+    match ledger.change_assignee(change_req, &operator, kind, to_kind, now_ms()) {
+        Ok(change) => {
+            logger.emit(log::Event::AssigneeChanged {
+                card: logger.id(path_card),
+                from: logger.id(change.from.as_str()),
+                to: logger.id(change.to.as_str()),
+            });
+            Response::json(200, &change)
+        }
+        Err(e) => reject(&e),
+    }
+}
+
+/// 引き継ぎ欄の読み取り（#335）。actor の扱いは [`handle_get_card`] と同じ。
+fn handle_get_handover(
+    req: &Request,
+    path_card: &str,
+    ledger: &SharedLedger,
+    logger: &log::Logger,
+) -> Response {
+    let Some(actor) = query_param_decoded(&req.path, "actor").filter(|a| !a.is_empty()) else {
+        return bad_request();
+    };
+    let Ok(ledger) = ledger.lock() else {
+        return internal_error();
+    };
+    let Some(handover) = ledger.handover(&CardId::from(path_card)) else {
+        let e = AssigneeError::CardNotFound;
+        return Response::error(e.http_status(), &e, assignee_error_code(&e));
+    };
+    logger.emit(log::Event::HandoverRead {
+        card: logger.id(path_card),
+        actor: logger.id(&actor),
+    });
+    Response::json(200, &handover)
 }
 
 /// 根拠記録の作成（QA-GDPR-02 の仮の経路）。要求からは ID・時刻・status・epoch を

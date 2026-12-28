@@ -124,13 +124,14 @@ test("1〜2 秒ごとに取り直し、ほかのユーザーの投稿を出す�
 
 test("山本に切り替えると、次の取り直しの actor と投稿のヘッダーが山本になる", async () => {
   await open();
-  const names = screen.getAllByRole("option").map((option) => option.textContent);
+  const viewers = within(screen.getByRole("listbox", { name: "田中として表示" }));
+  const names = viewers.getAllByRole("option").map((option) => option.textContent);
   expect(names).toEqual(["田中", "山本", "佐藤"]);
   fireEvent.click(screen.getByRole("option", { name: "山本" }));
   expect(await screen.findByRole("listbox", { name: "山本として表示" })).toBeTruthy();
   server.requests.length = 0;
   await poll();
-  expect(server.requests.map((r) => r.query.get("actor"))).toEqual(Array(4).fill("m-yamamoto"));
+  expect(server.requests.map((r) => r.query.get("actor"))).toEqual([null, ...Array(4).fill("m-yamamoto")]);
   write("山本の投稿");
   submit();
   await screen.findByText("山本の投稿");
@@ -198,7 +199,7 @@ test("最初の履歴を取れるまでは投稿欄を出さず、取れた後�
 });
 
 test("チャンネルが 1 つも無いサーバーでは、読込中のあとに空の案内を出す", async () => {
-  server.responder = () => Response.json([]);
+  server.responder = (request, serve) => (request.path.endsWith("/channels") ? Response.json([]) : serve(request));
   render(App, { props: { locale: "ja", fetch: server.fetch } });
   expect(screen.getByText(message("ja", "channels.loading"))).toBeTruthy();
   expect(await screen.findByText(message("ja", "channels.empty"))).toBeTruthy();

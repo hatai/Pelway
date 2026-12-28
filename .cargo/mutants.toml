@@ -6,13 +6,11 @@
 # テストは nextest で回す（#437）。
 test_tool = "nextest"
 
-# 変異の対象を pelway-contract と承認ポリシーに絞る（#437）。承認ポリシーは
-# pelway-client-core の承認カード状態機械（src/approval.rs。冪等キー・確認の
-# 再試行・409/403 で自動再送しない等の規則を実装する）。DB・ネットワーク・
-# 画面のコードは対象外。glob はツリーのルートからの相対パスにマッチする。
+# 変異の対象を pelway-contract に絞る（#437）。DB・ネットワーク・画面のコードは
+# 対象外。承認カードの状態機械は TypeScript（client/packages/core）にあり、
+# cargo-mutants では変異させられない。glob はツリーのルートからの相対パスにマッチする。
 examine_globs = [
   "crates/pelway-contract/**/*.rs",
-  "crates/pelway-client-core/src/approval.rs",
 ]
 
 # cargo の呼び出し（build・test・nextest run のすべて）に --offline を付け、

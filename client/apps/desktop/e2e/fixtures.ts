@@ -70,7 +70,15 @@ export interface PelwayServer extends FakePelwayServer {
 interface Fixtures {
   server: PelwayServer;
   /** フォーカスのある要素へのキー入力。Electron でもブラウザでも同じに使う。 */
-  keyboard: { press(key: string): Promise<void>; type(text: string): Promise<void> };
+  keyboard: {
+    press(key: string): Promise<void>;
+    /** 押したままにする。`up` の前に続けて呼ぶと、押し続けたときの繰り返しになる。 */
+    down(key: string): Promise<void>;
+    up(key: string): Promise<void>;
+    type(text: string): Promise<void>;
+  };
+  /** 画面の大きさを変える。Electron では窓の中身の大きさになる。 */
+  resize(width: number, height: number): Promise<void>;
 }
 
 /** 試験ごとに偽のサーバーを立て、それにつないだ画面（Electron のアプリかブラウザ）を開いてから試験を始める。 */
@@ -118,5 +126,15 @@ export const test = base.extend<Fixtures, {}, typeof config>({
   ],
   keyboard: async ({ browser, electron, platform }, use) => {
     await use(platform === "web" ? browser.keyboard : electron.keyboard);
+  },
+  resize: async ({ browser, electron, platform }, use) => {
+    await use(async (width, height) => {
+      if (platform === "web") await browser.setViewport({ width, height });
+      else
+        await electron.evaluate(
+          ({ BrowserWindow }, size) => BrowserWindow.getAllWindows()[0]?.setContentSize(size.width, size.height),
+          { width, height },
+        );
+    });
   },
 });

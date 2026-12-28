@@ -11,6 +11,22 @@ function lint(filename: string, source: string) {
   return { exitCode: result.exitCode, rejected: result.stdout.toString().match(/no-restricted-syntax/g)?.length ?? 0 };
 }
 
+// apps/desktop/src の main・preload・renderer から、カタログだけが使うストーリー用モジュールを相対パスで読む行。
+const storyModules = [
+  'import "../../../../packages/ui/src/story";',
+  'export { asReact } from "../../../../packages/ui/src/story.tsx";',
+  'export * from "../../../../packages/ui/src/story-fixtures";',
+  'export { Primary } from "../../../../packages/ui/src/Button.stories.tsx";',
+  'export const story = () => import("../../../../packages/ui/src/story");',
+  "export const fixtures = () => import(`../../../../packages/ui/src/story-fixtures`);",
+];
+const bundledProcessForbidden = [
+  ...storyModules,
+  "export const react = () => import(`react`);",
+  "export const client = () => import(`react-dom/client`);",
+  "export const required = require(`octane/react`);",
+];
+
 // 1 行に 1 つずつ違反を書く。行ごとに拒まれることを確かめるため、件数は行数と一致させる。
 const forbidden: Record<string, string[]> = {
   "packages/ui/src/probe.ts": [
@@ -29,6 +45,9 @@ const forbidden: Record<string, string[]> = {
     'export { asReact } from "./story";',
     'export { APPROVAL_ITEM } from "./story-fixtures";',
     'export { Primary } from "./Button.stories";',
+    'export { asReact as withExtension } from "./story.tsx";',
+    'export { TODAY } from "./story-fixtures.ts";',
+    'export { Danger } from "./features/Button.stories.tsx";',
     "export const bridge = window.__OCTANE_ELECTRON__;",
     'export const byKey = globalThis["__OCTANE_ELECTRON__"];',
     "export const { __OCTANE_ELECTRON__: destructured } = globalThis;",
@@ -50,8 +69,9 @@ const forbidden: Record<string, string[]> = {
     'export { useState } from "react";',
     'export const dom = () => import("react-dom/client");',
     'export { OctaneCompat } from "octane/react";',
+    ...bundledProcessForbidden,
   ],
-  "apps/desktop/src/preload/probe.ts": ['import "react";'],
+  "apps/desktop/src/preload/probe.ts": ['import "react";', ...bundledProcessForbidden],
   "apps/desktop/src/renderer/probe.tsx": [
     'export { useState } from "react";',
     'export { OctaneCompat } from "octane/react";',
@@ -67,6 +87,7 @@ const forbidden: Record<string, string[]> = {
     'import "@pelway/desktop/src/main/index";',
     'import "@pelway/tokens";',
     'import "electron";',
+    ...storyModules,
   ],
   "apps/desktop/src/renderer/features/probe.ts": ['import "../../main/security";', 'import "../../preload/bridge";'],
   "packages/ui/src/probe.test.tsx": [
@@ -96,6 +117,7 @@ const forbidden: Record<string, string[]> = {
     'import "../preload";',
     'import "electron";',
     'export type Bridge = import("../preload/bridge").Bridge;',
+    ...storyModules,
   ],
 };
 
@@ -112,6 +134,8 @@ const allowed: Record<string, string[]> = {
   "apps/desktop/src/main/probe.ts": [
     'export { app } from "electron";',
     'export { CHANNELS } from "@pelway/contracts";',
+    'export { history } from "./history";',
+    "export const view = () => import(`./story-view`);",
   ],
   "packages/ui/src/features/probe.stories.tsx": [
     'export { fn } from "storybook/test";',
@@ -124,6 +148,7 @@ const allowed: Record<string, string[]> = {
     'export * from "octane";',
     'export { message } from "@pelway/i18n";',
     'export const list = () => import("./List");',
+    'export { history } from "./history.ts";',
   ],
   "packages/core/src/probe.ts": [
     'export type { FetchLike } from "@pelway/contracts";',
@@ -140,6 +165,7 @@ const allowed: Record<string, string[]> = {
     'export { ChannelView } from "@pelway/ui";',
     'export { useLiveSession } from "../useLiveSession";',
     'export * from "./main-view";',
+    'export { view } from "../story-view";',
   ],
   "packages/user-errors/src/probe.ts": [
     'export type { UserError } from "@pelway/contracts";',
