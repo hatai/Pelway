@@ -62,6 +62,28 @@ if command -v strace >/dev/null; then
   udp='import socket,sys; socket.socket(socket.AF_INET, socket.SOCK_DGRAM).connect((sys.argv[1], 9))'
   expect real_child 1 "1 件 198.51.100.1:9" "$SCRIPT" -- sh -c 'python3 -c "$1" 198.51.100.1; true' sh "$udp"
   expect real_local 0 "外向き 0 件、loopback 1 件" "$SCRIPT" -- python3 -c "$udp" 127.0.0.1
+  # 接続していないソケットから、宛先付きで 2 通を 1 回の呼び出しで送る。
+  cat >"$ROOT/sendmmsg.py" <<'EOF'
+import ctypes, socket, struct
+P = ctypes.c_void_p
+class Header(ctypes.Structure):
+    _fields_ = [("name", P), ("name_size", ctypes.c_uint), ("iov", P), ("iov_count", ctypes.c_size_t),
+                ("control", P), ("control_size", ctypes.c_size_t), ("flags", ctypes.c_int)]
+class Msg(ctypes.Structure):
+    _fields_ = [("header", Header), ("sent", ctypes.c_uint)]
+receiver = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+receiver.bind(("127.0.0.1", 0))
+port = receiver.getsockname()[1]
+address = ctypes.create_string_buffer(struct.pack("=H", socket.AF_INET) + struct.pack("!H4s8x", port, socket.inet_aton("127.0.0.1")), 16)
+body = ctypes.create_string_buffer(b"secret-body")
+iov = (ctypes.c_size_t * 2)(ctypes.addressof(body), 11)
+one = lambda: Msg(Header(ctypes.addressof(address), 16, ctypes.addressof(iov), 1, None, 0, 0))
+s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+assert ctypes.CDLL(None).sendmmsg(s.fileno(), (Msg * 2)(one(), one()), 2, 0) == 2
+EOF
+  expect real_sendmmsg 0 "loopback 2 件" "$SCRIPT" --trace-out "$ROOT/kept" -- python3 "$ROOT/sendmmsg.py"
+  grep -q sendmmsg "$ROOT/kept" || failures+=("trace_out: 記録が残っていない")
+  ! grep -q secret-body "$ROOT/kept" || failures+=("trace_out: 送る中身が記録に残った")
   expect real_proxy_removed 0 "外向き 0 件" env HTTPS_PROXY=http://127.0.0.1:1 https_proxy=http://127.0.0.1:1 "$SCRIPT" -- sh -c '[ -z "${HTTPS_PROXY-}${https_proxy-}" ]'
 else
   echo "egress-count: strace が無いので、本物の strace での確認を飛ばす"

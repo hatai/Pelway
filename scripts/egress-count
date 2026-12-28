@@ -54,8 +54,10 @@ def count(lines):
 
 
 def trace(command, out, env):
-    # -s 0 で送る中身を記録しない。--seccomp-bpf は、数えない呼び出しで止めずに済ませる。
-    strace = ["strace", "-f", "--seccomp-bpf", "-qq", "-s", "0", "-e", f"trace={CALLS}", "-e", "signal=none", "-o", out]
+    # -s 0 で送る中身を記録しない。ただし sendmmsg の宛先まで省かれるので、abbrev=none で出させる。
+    # --seccomp-bpf は、数えない呼び出しで止めずに済ませる。
+    strace = ["strace", "-f", "--seccomp-bpf", "-qq", "-s", "0", "-e", "abbrev=none"]
+    strace += ["-e", f"trace={CALLS}", "-e", "signal=none", "-o", out]
     code = subprocess.run([*strace, "--", *command], env=env, check=False).returncode
     with open(out, encoding="utf-8", errors="replace") as lines:
         return code, *count(lines)
