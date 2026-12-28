@@ -15,7 +15,7 @@ hatai が、デスクトップアプリを Electron にすると決めた。画�
 - Windows・macOS・Linux の 3 つの OS に配る。
 - Electron は外枠（窓、メニュー、OS との連携、資格情報の保存）だけを担い、業務のロジックや承認の判定は持たない。承認の確定はこれまでどおりオンラインの server だけで行う（[04](../technical/v0.7/body/04-data-api-realtime.md)）。
 - サーバー側（server: axum、runner、gateway、DB 層）と `pelway-contract` の契約は変えない。
-- 切り替えの時期：D1（友人デモ通し）から Electron で作る。`client/` の土台（ディレクトリ、道具の設定、最小の窓、検査）は既にある。Electron 版の画面・サーバーとの通信・E2E はまだ完成していないので、D1 に向けた実装 Issue で完成させる。Slint の `pelway-client-ui` は凍結し、新しい機能は足さず、D1 の中で #766 の順で消す。D3（社内で毎日使える最小版）も Electron で出す。
+- 切り替えの時期：D1（友人デモ通し）から Electron で作る。`client/` の土台（ディレクトリ、道具の設定、最小の窓、検査）は既にある。Electron 版の画面・サーバーとの通信・E2E はまだ完成していないので、D1 に向けた実装 Issue で完成させる。Slint の版は、D1 の中で #766 の順で消す（画面の `pelway-client-ui` は #826 で消した）。D3（社内で毎日使える最小版）も Electron で出す。
 
 ## 検討した案
 

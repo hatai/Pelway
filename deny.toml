@@ -4,8 +4,7 @@
 # 例外（ignore・例外ライセンス）の足し方は docs/dev-environment.md の「cargo-deny」節。
 # 対象はワークスペース全部（dev- で始まる開発用クレートも含む。#168 の決定）。
 # Cargo.lock のエントリのうち、ターゲット固有・feature-gated などで cargo-deny の評価グラフに
-# 入らないものは自動的に除外される（グラフは cargo metadata の解決結果に従う。例と確かめ方は
-# docs/dev-environment.md の「セキュリティスキャン（security-scan）」）。
+# 入らないものは自動的に除外される（グラフは cargo metadata の解決結果に従う）。
 
 # ---- RustSec advisory（脆弱性・yanked・unmaintained） ----
 [advisories]
@@ -42,7 +41,7 @@ ignore = [
 # allow リストは現在の依存ツリーで実際に使われているライセンスだけ（棚卸し表:
 # docs/worklogs/issue-168.md。ライセンスごとのクレート数と一致させること）。
 # コピーレフトは MPL-2.0 のみ許可（hatai の判断、#168。webauthn-rs 系と riverqueue 系を
-# 改変せずに使う）。GPL-2.0-only / LGPL-2.1-or-later を含むクレート（self_cell / r-efi）は
+# 改変せずに使う）。LGPL-2.1-or-later を含むクレート（r-efi）は
 # OR 式のパーミッシブ分岐（Apache-2.0 / MIT）で満たせるため allow 不要。
 allow = [
     "Apache-2.0",

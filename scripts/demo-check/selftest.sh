@@ -533,7 +533,6 @@ expect_case external-refs 0 "agent-watch is dev tooling (out of scope)" crates/p
 expect_case leak-phrases 0 "dev-* crate files are out of scope" crates/dev-x/src/lib.rs 'pub const A: &str = "GDPR準拠";\n'
 expect_case loopback 0 "dev-* crate files are out of scope" crates/dev-x/src/lib.rs 'fn b() { let _ = std::net::TcpListener::bind("0.0.0.0:80"); }\n'
 
-
 # 非ループバックを拒否することの陰性試験（crates/pelway-http/tests/http.rs）は
 # 意図的に違反アドレスを含むため走査対象外。
 expect_case loopback 0 "negative-test file with intentional bad addrs is excluded" crates/pelway-http/tests/http.rs 'fn t() { for bad in ["0.0.0.0:0", "[::]:0"] {} }\n'
