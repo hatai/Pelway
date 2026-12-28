@@ -32,6 +32,7 @@ function open(messages: ChannelViewProps["messages"] = [], overrides: Partial<Ch
     locale: "ja",
     connection: "connected",
     aiWaiting: 0,
+    isScriptMode: false,
     channelName: "案件B",
     canPost: true,
     viewers: [{ id: "m-tanaka", name: "田中" }],

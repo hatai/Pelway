@@ -19,6 +19,7 @@ import type {
   DecisionOutcome,
   FetchLike,
   Handover,
+  LlmMode,
   MemberKind,
   OutcomeConfirmation,
   PostMessageRequest,
@@ -82,6 +83,8 @@ export interface FakePelwayServer {
   sendRoute: SendRoute;
   /** 疑似送信でないときに、提供元から返ることにする結果。 */
   mailResult: SendResult;
+  /** AI Bot の応答の出どころ。既定は LLM。 */
+  llmMode: LlmMode;
   /** 送信した宛先と本文（送った順）。 */
   sends: { recipient: string; body: string }[];
   /** 田中の依頼で runner が作る、山本が承認者のメールのカードを足す。 */
@@ -636,7 +639,11 @@ export function createFakePelwayServer(): FakePelwayServer {
     return json(200, addMessage(memberId, kind as MemberKind, input.body, input.client_msg_id, input.thread_root));
   };
 
+  const llm: { mode: LlmMode } = { mode: "live" };
   const serve = async (request: RecordedRequest): Promise<Response> => {
+    if (request.path === "/v1/server/status") {
+      return request.method === "GET" ? json(200, { status: "ready", llm: llm.mode }) : methodNotAllowed();
+    }
     if (/^\/v1\/workspaces\/[^/]+\/channels$/.test(request.path)) {
       if (request.method !== "GET") return methodNotAllowed();
       if (actorOf(request) === undefined) return badRequest();
@@ -724,6 +731,12 @@ export function createFakePelwayServer(): FakePelwayServer {
     },
     set mailResult(value: SendResult) {
       mail.mailResult = value;
+    },
+    get llmMode() {
+      return llm.mode;
+    },
+    set llmMode(value: LlmMode) {
+      llm.mode = value;
     },
     addMessage,
     cards,

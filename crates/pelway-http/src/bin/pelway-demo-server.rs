@@ -16,8 +16,9 @@
 //! - 承認したメールは疑似送信になる。本物の送信の設定は [`Mailer::from_vars`] で、有効に
 //!   したのに足りない設定があれば起動に失敗する（#1438）。AI の下書きの宛先を設定で
 //!   決めるときは [`draft_recipient_from_vars`]（#1730）。
-//! - LLM 接続設定は [`DemoLlmConfig::from_env`]。キーが無い、または使えない形のときは
-//!   台本モード（`pelway_runner::demo::ScriptGateway`）で起動し、実提供元には接続しない。
+//! - LLM 接続設定は [`DemoLlmConfig::from_env`]。キーが無い、または使えない形のときと、
+//!   `PELWAY_LLM_MODE=script` のときは、台本モード（`pelway_runner::demo::ScriptGateway`）で
+//!   起動し、実提供元には接続しない。どちらで動いているかは `GET /v1/server/status` でも分かる。
 //! - 待ち受けを始めたら標準出力に 1 行だけ出す:
 //!   `pelway-demo-server ready addr=127.0.0.1:<port> pid=<pid> llm=<script|live> store=<memory|postgres> mail=<simulated|loopback|live>`
 //!   安全モードでは `pelway-demo-server safe-mode addr=127.0.0.1:<port> pid=<pid> reason=<理由の語>`
@@ -202,11 +203,6 @@ fn main() {
         .map_or(SIMULATED_ACCOUNT, Mailer::from_address)
         .to_owned();
     let gateway = config.build_gateway();
-    let llm_mode = if gateway.is_script() {
-        "script"
-    } else {
-        "live"
-    };
     let mut store = DataStore::new_demo_seeded_with_basis(now_ms(), config.llm_basis);
     let mut ledger = ApprovalLedger::new();
     let store_mode = match attach_database_from_env(&mut store, &mut ledger) {
@@ -238,6 +234,7 @@ fn main() {
         Arc::clone(&ledger),
         gateway,
     ));
+    let llm_mode = runner.llm_mode().as_str();
     let server = match serve_with_mailer(addr, ledger, store, Some(runner), mailer) {
         Ok(server) => server,
         Err(err) => fail(&format!("{addr} で待ち受けを始められませんでした: {err}")),

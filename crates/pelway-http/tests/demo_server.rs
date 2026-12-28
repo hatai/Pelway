@@ -125,6 +125,7 @@ fn demo_server_command() -> Command {
         // 上書きしないことを確かめる。起動口が読むのは PELWAY_DEMO_BIND_ADDR だけ。
         .env("PELWAY_BIND_ADDR", "127.0.0.1:0")
         .env_remove(pelway_runner::demo::API_KEY_ENV)
+        .env_remove(pelway_runner::demo::MODE_ENV)
         .env_remove("PELWAY_LLM_KEY_ENV")
         .env_remove("PELWAY_LLM_PROVIDER")
         .env_remove("PELWAY_LLM_BASE_URL")
@@ -313,6 +314,34 @@ fn restart_restores_initial_state() {
     assert!(!restarted.contains(&"再起動で消える投稿".to_owned()));
 }
 
+fn server_status(addr: SocketAddr) -> Value {
+    let (status, body) = http(addr, "GET", SERVER_STATUS_PATH, &[], b"");
+    assert_eq!(status, 200, "{body}");
+    serde_json::from_str(&body).expect("status json")
+}
+
+// #336: キーがあっても台本モードに切り替えられ、状態の API で画面に知らせる。
+// 接続先は、誰も待ち受けていない loopback にする（メンションを送らないので、つなぎもしない）。
+#[test]
+fn script_mode_can_be_chosen_with_a_key_and_is_reported() {
+    let _guard = PROCESS_LOCK.lock().expect("process lock");
+    for (mode, word) in [(Some("script"), "script"), (None, "live")] {
+        let mut cmd = demo_server_command();
+        cmd.env(pelway_runner::demo::API_KEY_ENV, "synthetic-key")
+            .env("PELWAY_LLM_CUSTOM_BASE_URL", "http://127.0.0.1:9");
+        if let Some(mode) = mode {
+            cmd.env(pelway_runner::demo::MODE_ENV, mode);
+        }
+        let server = spawn_command(cmd, Some("127.0.0.1:0"));
+        let expected = format!(" llm={word} ");
+        assert!(server.ready.contains(&expected), "{}", server.ready);
+        assert_eq!(
+            server_status(server.addr),
+            json!({"status": "ready", "llm": word})
+        );
+    }
+}
+
 // 受け入れ条件5: LLM API キーが無くても起動し、メンションには台本の応答が載る。
 #[test]
 fn missing_llm_key_starts_script_mode_and_mention_returns_script() {
@@ -322,6 +351,10 @@ fn missing_llm_key_starts_script_mode_and_mention_returns_script() {
         server.ready.contains("llm=script"),
         "readiness says script mode: {}",
         server.ready
+    );
+    assert_eq!(
+        server_status(server.addr),
+        json!({"status": "ready", "llm": "script"})
     );
 
     let (status, resp) = post_message(

@@ -31,6 +31,7 @@ use pelway_contract::ids::{
 use pelway_contract::ledger::{ApprovalLedger, NewCard};
 use pelway_contract::member::MemberKind;
 use pelway_contract::reply_guard_pipeline::REPLY_GUARD_AI_REJECTION;
+use pelway_contract::server_status::LlmMode;
 use pelway_contract::snapshot::ActionPayload;
 use pelway_contract::store::{DataStore, NewMessage, PurposeId, StoreError, StoredMessage};
 use pelway_contract::task::{ActionKind, TaskState};
@@ -307,6 +308,16 @@ impl Runner {
         let task_id = task.task_id.clone();
         std::thread::spawn(move || runner.run_task(task));
         Some(task_id)
+    }
+
+    /// AI Bot の応答の出どころ（画面の「台本モード」の印に使う）。
+    #[must_use]
+    pub fn llm_mode(&self) -> LlmMode {
+        if self.inner.gateway.is_script() {
+            LlmMode::Script
+        } else {
+            LlmMode::Live
+        }
     }
 
     /// タスク 1 件を読む。

@@ -37,6 +37,8 @@ export interface ChannelViewProps
   today: Omit<TodayViewProps, "locale" | "onDecide" | "canOpen" | "onOpen">;
   /** このチャンネルで AI Bot が待っている判断のうち、表示ユーザーに見えるものの数。 */
   aiWaiting: number;
+  /** AI Bot が LLM を呼ばず、決まった応答を返しているか。 */
+  isScriptMode: boolean;
 }
 
 /** 右に出す画面。 */
@@ -70,7 +72,8 @@ export function ChannelView(props: ChannelViewProps) {
   const { locale, connection, offlineReason = null, channelName, viewers, viewerId, onSelectViewer } = props;
   const { messages, approvals, onApprove, onRevise, onShowLatest, onConfirmOutcome } = props;
   const { members, decideKey, onPost, canPost } = props;
-  const { view, onSelectView, today, aiWaiting, decisions, onDecide, handovers, onChangeAssignee } = props;
+  const { view, onSelectView, today, isScriptMode, aiWaiting, decisions, onDecide, handovers, onChangeAssignee } =
+    props;
   const viewerName = viewers.find((viewer) => viewer.id === viewerId)?.name;
   const viewingAs = viewerName === undefined ? null : message(locale, "rail-viewing-as", { name: viewerName });
   const [openSide, setOpenSide] = useState<Side | null>(null);
@@ -159,7 +162,7 @@ export function ChannelView(props: ChannelViewProps) {
       <div class="pw-topbar">
         {toggle("rail", railLabel)}
         <div class="pw-topbar-mark">
-          <DemoBanner locale={locale} />
+          <DemoBanner locale={locale} isScriptMode={isScriptMode} />
         </div>
         {toggle("info", infoLabel)}
       </div>

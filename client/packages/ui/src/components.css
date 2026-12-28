@@ -264,6 +264,12 @@
   flex: 1;
 }
 
+.pw-demo-banner {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--pw-space-4) var(--pw-space-8);
+}
+
 .pw-columns {
   flex: 1;
   min-block-size: 0;

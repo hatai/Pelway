@@ -1571,7 +1571,12 @@ fn route_inner(
             card: None,
         });
         let resp = match req.method.as_str() {
-            "GET" => Response::json(200, &ServerStatus::Ready),
+            "GET" => Response::json(
+                200,
+                &ServerStatus::Ready {
+                    llm: integrations.runner.as_ref().map(|r| r.llm_mode()),
+                },
+            ),
             _ => Response::error(
                 405,
                 &HttpError::MethodNotAllowed,
