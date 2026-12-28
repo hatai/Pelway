@@ -31,10 +31,21 @@ export function useFollowBottom(last: { id: string; authorId: string } | undefin
     if (scroller === null) return;
     const observer = new ResizeObserver(() => {
       if (isAtBottom.current) scrollToBottom();
+      // 開いても画面に収まっていれば、スクロールの通知が来ないので、ここで追従に戻す。隠れている間は高さが 0 になるので見ない。
+      else if (scroller.clientHeight > 0)
+        isAtBottom.current = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight <= BOTTOM_TOLERANCE;
     });
+    // 畳んだ内容を開いて下端へ動かすと、開いた人が読む初めの部分が画面の外へ出る。
+    const stayWhereOpened = (event: MouseEvent) => {
+      if (event.target instanceof Element && event.target.closest("summary") !== null) isAtBottom.current = false;
+    };
+    scroller.addEventListener("click", stayWhereOpened);
     observer.observe(scroller);
     if (listRef.current !== null) observer.observe(listRef.current);
-    return () => observer.disconnect();
+    return () => {
+      observer.disconnect();
+      scroller.removeEventListener("click", stayWhereOpened);
+    };
   }, []);
 
   const onScroll = (event: UIEvent<HTMLDivElement>) => {

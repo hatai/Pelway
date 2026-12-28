@@ -1,6 +1,6 @@
 import { fn, userEvent, within } from "storybook/test";
 import { asReact, type Story, type StoryMeta } from "../../story";
-import { DECISION_ITEM, MAIL, MEMBERS, MESSAGES, REPLIES } from "../../story-fixtures";
+import { APPROVAL_ITEM, DECISION_ITEM, MAIL, MEMBERS, MESSAGES, REPLIES } from "../../story-fixtures";
 import { ChannelView, type ChannelViewProps } from "./ChannelView";
 
 export default {
@@ -37,9 +37,8 @@ export default {
 } satisfies StoryMeta<ChannelViewProps>;
 
 export const Connected: Story<ChannelViewProps> = {};
-// 会話をスクロールさせない理由は Offline と同じ。
-export const ScriptMode: Story<ChannelViewProps> = { args: { isScriptMode: true, approvals: [] } };
-export const Today: Story<ChannelViewProps> = { args: { view: "today" } };
+export const ScriptMode: Story<ChannelViewProps> = { args: { isScriptMode: true } };
+export const Today: Story<ChannelViewProps> = { args: { view: "today", approvals: [APPROVAL_ITEM] } };
 export const Connecting: Story<ChannelViewProps> = {
   args: { connection: "connecting", channelName: null, viewers: [], messages: [], canPost: false },
 };

@@ -222,6 +222,28 @@ test("画面に収まらない長いカードを送っても、会話は下端�
   await expect(screen.getByText("送信を確かめました。")).toBeInViewport();
 });
 
+test("下端で「承認した内容」を開いても、本文の初めが見えたままで、閉じると新しい発言を追う", async ({
+  resize,
+  screen,
+  server,
+}) => {
+  await resize(1440, 900);
+  server.addCard("card-e2e", Array.from({ length: 6 }, (_, i) => `${i + 1} 行目`).join("\n"));
+  await screen.getByRole("option", "山本").tap();
+  await screen.getByRole("button", "送る").tap();
+  await expect(screen.getByRole("region", "引き継ぎ")).toBeInViewport();
+  const card = screen.getByRole("region", "B社 ご担当者へのメール：✓ 送信済み・顧客回答待ち");
+  const summary = card.getByText("承認した内容");
+  await expect(summary).toBeInViewport();
+  await summary.tap();
+  await expect(card.getByText("件名： 納期のご相談")).toBeInViewport();
+  await expect(summary).toBeInViewport();
+  await summary.tap();
+  await expect(screen.getByRole("region", "引き継ぎ")).toBeInViewport();
+  server.addMessage("m-tanaka", "human", "送信を確かめました。");
+  await expect(screen.getByText("送信を確かめました。")).toBeInViewport();
+});
+
 test("「今日」の画面で判断待ちを決めると、会話のカードも決定済みになる", async ({ screen, server }) => {
   server.addDecision("納期の案を2つ出して", "延ばす", "分けて納品する");
   await screen.getByRole("option", "山本").tap();
