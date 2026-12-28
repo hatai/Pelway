@@ -4,7 +4,6 @@
 mod attachment_fixture;
 
 use std::path::PathBuf;
-use std::time::{Duration, Instant};
 
 use attachment_fixture::*;
 use pelway_at_rest::vault::MAX_ATTACHMENT_BYTES;
@@ -234,19 +233,15 @@ fn stalled_uploads_are_bounded() {
     let head = upload_head(CH, AUTHOR, "human");
     let part = form("c-stalled", &[(NAME, BYTES)]);
     let stall = || open(f.addr, &head, part.len(), &part[..part.len() / 2]);
-    let stalled: Vec<_> = (0..4).map(|_| stall()).collect();
-    let until = |status| {
-        let limit = Instant::now() + Duration::from_secs(2);
-        while f.upload(AUTHOR, "c-probe", &[(NAME, BYTES)]).status != status {
-            assert!(Instant::now() < limit, "{status} にならない");
-            std::thread::sleep(Duration::from_millis(20));
-        }
-    };
-    until(503);
-    drop(stalled);
-    until(200);
-    // 送り手が止まったら、受け取りを打ち切る。
-    assert_eq!(finish(stall()).code(), (408, "request_timeout".to_owned()));
+    // 枠より 1 本多く止める。あふれた 1 本は断り、残りは受け取りを打ち切る。
+    let stalled: Vec<_> = (0..5).map(|_| stall()).collect();
+    let mut codes: Vec<_> = stalled.into_iter().map(|s| finish(s).code()).collect();
+    codes.sort();
+    assert_eq!(codes[..4], vec![(408, "request_timeout".to_owned()); 4]);
+    assert_eq!(codes[4].0, 503);
+    // 打ち切った後は、枠が戻る。
+    let posted = f.upload(AUTHOR, "c-after", &[(NAME, BYTES)]);
+    assert_eq!(posted.status, 200);
 }
 
 #[test]
