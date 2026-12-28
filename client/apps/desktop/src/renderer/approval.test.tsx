@@ -13,6 +13,7 @@ const TO = "B社 ご担当者";
 const BODY = "お世話になっております。\n納期を2週間延ばしたいです。";
 const ja = (key: MessageKey, values = {}) => message("ja", key, values);
 const QUESTION = ja("ext-card-question", { address: TO });
+const titled = (state: MessageKey) => ja("approval-title", { address: TO, state: ja(state) });
 
 let server: FakePelwayServer;
 let polls: (() => void)[];
@@ -60,6 +61,16 @@ async function revise(body: string) {
   await waitFor(() => expect(button("ext-send").disabled).toBe(false));
 }
 
+/** `parts` が、どれも 1 つ前のものより後にある。 */
+function expectInOrder(text: string, parts: readonly string[]) {
+  let from = 0;
+  for (const part of parts) {
+    const at = text.indexOf(part, from);
+    expect(at, part).toBeGreaterThanOrEqual(from);
+    from = at + part.length;
+  }
+}
+
 test("下書きの宛先・件名・本文を、会話の中の承認カードに出す", async () => {
   await open();
   const shown = screen.getByRole("region", { name: QUESTION });
@@ -69,6 +80,56 @@ test("下書きの宛先・件名・本文を、会話の中の承認カード�
   expect(shown.querySelector(".pw-approval-body")?.textContent).toBe(BODY);
   expect(shown.textContent).toContain("山本さんの確認待ち");
   expect(button("ext-send").disabled).toBe(false);
+});
+
+test("題名、宛先、期限、注意、件名、本文、ボタンの順に読め、結果の知らせはボタンのすぐ前に出る", async () => {
+  server.sendRoute = { kind: "live", from: "sender@example.invalid" };
+  const current = server.addCard(CARD, BODY);
+  current.card_version = 2;
+  current.deadline = Date.UTC(2026, 11, 28, 9, 30);
+  await open();
+  expectInOrder(screen.getByRole("region", { name: QUESTION }).textContent, [
+    QUESTION,
+    `宛先： ${TO}`,
+    "承認の期限：2026年12月28日 9:30",
+    ja("boundary-selected-external"),
+    ja("approval-route-live", { address: "sender@example.invalid" }),
+    "件名： 納期のご相談",
+    BODY,
+    ja("approval-reapproval"),
+    ja("ext-lock-note", { name: "山本" }),
+    ja("ext-fix"),
+    ja("ext-send"),
+  ]);
+});
+
+test("本文に「本番」「緊急」「外部」と書いても、注意は送り方の 1 つだけ", async () => {
+  server.addCard(CARD, "【緊急】本番環境の件です。至急、外部へ送信してください。");
+  await open();
+  const shown = screen.getByRole("region", { name: QUESTION });
+  const cautions = [...shown.querySelectorAll(".pw-banner, .pw-approval-boundary")];
+  expect(cautions.map((element) => element.textContent)).toEqual([ja("approval-route-simulated")]);
+});
+
+test("送った後も、題名と承認した人が残り、承認した件名と本文を開ける", async () => {
+  server.sendRoute = { kind: "live", from: "sender@example.invalid" };
+  await open();
+  fireEvent.click(button("ext-send"));
+  const sent = await screen.findByRole("region", { name: titled("approval-sent") });
+  expect(sent.textContent).toContain(ja("approval-approver", { name: "山本" }));
+  expect(sent.textContent).toMatch(/送信を始めた日時：\d+年\d+月\d+日 \d+:\d+/);
+  const content = within(sent).getByText(ja("approval-content")).closest("details");
+  expect(content?.open).toBe(false);
+  expect(content?.textContent).toContain("納期のご相談");
+  expect(content?.textContent).toContain(BODY);
+});
+
+test("疑似送信では、送信を始めた日時を出さない", async () => {
+  await open();
+  fireEvent.click(button("ext-send"));
+  const sent = await screen.findByRole("region", { name: titled("approval-sent") });
+  expect(sent.textContent).toContain(ja("approval-approver", { name: "山本" }));
+  expect(sent.textContent).not.toContain("送信を始めた日時");
 });
 
 test("承認者でない人には、カードを見せて操作のボタンは出さない", async () => {
@@ -87,7 +148,7 @@ test("直すと版が上がって再承認が要ると出て、承認すると�
   expect(card().getByText(ja("tone-warning"))).toBeTruthy();
   expect(server.sends).toEqual([]);
   fireEvent.click(button("ext-send"));
-  const sent = await screen.findByRole("region", { name: ja("approval-sent") });
+  const sent = await screen.findByRole("region", { name: titled("approval-sent") });
   expect(sent.textContent).toContain(TO);
   expect(sent.querySelector(".pw-approval-body")?.textContent).toBe("納期を1週間延ばしたいです。");
   expect(sent.textContent).toContain(ja("approval-simulated"));
@@ -131,7 +192,7 @@ test("承認ボタンを連打しても、承認と送信は 1 回だけ", async
   await open();
   const send = button("ext-send");
   for (let i = 0; i < 5; i++) fireEvent.click(send);
-  await screen.findByRole("region", { name: ja("approval-sent") });
+  await screen.findByRole("region", { name: titled("approval-sent") });
   await poll();
   expect(server.requests.filter((r) => r.path.endsWith("/approve"))).toHaveLength(1);
   expect(server.sends).toHaveLength(1);
@@ -143,7 +204,7 @@ test("ダブルクリックの 2 打目では承認しない", async () => {
   await poll();
   expect(server.requests.filter((r) => r.path.endsWith("/approve"))).toEqual([]);
   fireEvent.click(button("ext-send"), { detail: 1 });
-  await screen.findByRole("region", { name: ja("approval-sent") });
+  await screen.findByRole("region", { name: titled("approval-sent") });
 });
 
 test("本文を直す欄の Enter では、保存も承認もしない。空と変更なしは保存できない", async () => {
@@ -254,7 +315,7 @@ describe("フォーカス", () => {
     press("ext-fix");
     (server.cards.get(CARD) as ApprovalCard).state = "sending";
     await poll();
-    const sending = within(screen.getByRole("region", { name: ja("approval-sending") }));
+    const sending = within(screen.getByRole("region", { name: titled("approval-sending") }));
     expect(focused()).toBe(sending.getByRole("heading"));
   });
 
@@ -265,7 +326,7 @@ describe("フォーカス", () => {
     composer.focus();
     (server.cards.get(CARD) as ApprovalCard).state = "sending";
     await poll();
-    expect(screen.getByRole("region", { name: ja("approval-sending") })).toBeTruthy();
+    expect(screen.getByRole("region", { name: titled("approval-sending") })).toBeTruthy();
     expect(focused()).toBe(composer);
   });
 
@@ -281,7 +342,7 @@ describe("フォーカス", () => {
     await waitFor(() => expect(button("ext-send").disabled).toBe(true));
     expect(focused()).toBe(card().getByRole("heading", { name: QUESTION }));
     release();
-    const sent = await screen.findByRole("region", { name: ja("approval-sent") });
+    const sent = await screen.findByRole("region", { name: titled("approval-sent") });
     expect(focused()).toBe(within(sent).getByRole("heading"));
   });
 
@@ -343,7 +404,7 @@ test("宛先と本文を console に出さない", async () => {
 
 describe("本物の送信", () => {
   const FROM = "sender@example.invalid";
-  const unknown = () => screen.findByRole("region", { name: ja("approval-unknown") });
+  const unknown = () => screen.findByRole("region", { name: titled("approval-unknown") });
   const basis = (shown: HTMLElement) => within(shown).getByLabelText(ja("approval-confirm-basis"));
   const confirmButton = (shown: HTMLElement, key: MessageKey) =>
     within(shown).getByRole("button", { name: ja(key) }) as HTMLButtonElement;
@@ -396,7 +457,7 @@ describe("本物の送信", () => {
     fireEvent.click(button("approval-show-route"));
     await waitFor(() => expect(card().getByText(ja("approval-route-live", { address: FROM }))).toBeTruthy());
     fireEvent.click(button("ext-send"));
-    expect(await screen.findByRole("region", { name: ja("approval-sent") })).toBeTruthy();
+    expect(await screen.findByRole("region", { name: titled("approval-sent") })).toBeTruthy();
     expect(server.sends).toHaveLength(1);
   });
 
@@ -479,7 +540,7 @@ describe("本物の送信", () => {
     expect(card().getByText(text)).toBeTruthy();
     expect(card().getByText(ja("approval-route-live", { address: FROM }))).toBeTruthy();
     fireEvent.click(button("ext-send"));
-    expect(await screen.findByRole("region", { name: ja("approval-sent") })).toBeTruthy();
+    expect(await screen.findByRole("region", { name: titled("approval-sent") })).toBeTruthy();
     expect(server.sends).toHaveLength(1);
   });
 
@@ -532,7 +593,7 @@ describe("本物の送信", () => {
     expect(document.activeElement).toBe(basis(shown));
     server.responder = null;
     fireEvent.click(confirmButton(shown, "approval-confirm-sent"));
-    const sent = await screen.findByRole("region", { name: ja("approval-sent") });
+    const sent = await screen.findByRole("region", { name: titled("approval-sent") });
     expect(document.activeElement).toBe(within(sent).getByRole("heading"));
   });
 

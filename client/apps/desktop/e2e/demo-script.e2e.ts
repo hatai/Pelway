@@ -38,7 +38,7 @@ test("デモの台本を、依頼の投稿から担当の引き継ぎまで通�
   // 山本が送る。送ったのは直した本文の 1 通だけで、疑似送信だと画面に出る。
   await screen.getByRole("button", "送る").tap();
   // 同じ文が、少し後に出る引き継ぎ欄にもあるので、承認カードの中だけを見る。
-  const card = screen.getByRole("region", "✓ 送信済み・顧客回答待ち");
+  const card = screen.getByRole("region", "B社 ご担当者へのメール：✓ 送信済み・顧客回答待ち");
   await expect(card.getByText("疑似送信です。実際のメールは送っていません。")).toBeVisible();
   expect(server.sends).toEqual([{ recipient: "B社 ご担当者", body: "納期を10日延ばしたく、ご相談です。" }]);
 

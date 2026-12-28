@@ -11,11 +11,13 @@ export function useFollowBottom(last: { id: string; authorId: string } | undefin
   const listRef = useRef<HTMLOListElement | null>(null);
   const isAtBottom = useRef(true);
   const lastTop = useRef(0);
+  const lastHeight = useRef(0);
   const scrollToBottom = () => {
     const scroller = scrollerRef.current;
     if (scroller === null) return;
     scroller.scrollTop = scroller.scrollHeight;
     lastTop.current = scroller.scrollTop;
+    lastHeight.current = scroller.scrollHeight;
   };
 
   useLayoutEffect(() => {
@@ -38,9 +40,11 @@ export function useFollowBottom(last: { id: string; authorId: string } | undefin
   const onScroll = (event: UIEvent<HTMLDivElement>) => {
     const { scrollHeight, scrollTop, clientHeight } = event.currentTarget;
     const reachesBottom = scrollHeight - scrollTop - clientHeight <= BOTTOM_TOLERANCE;
-    // カードが伸びると、ブラウザが見えている位置を保とうとして下へ動かす。上へ動いたときだけ、読み返しとみなす。
-    if (reachesBottom || scrollTop < lastTop.current) isAtBottom.current = reachesBottom;
+    // カードの高さが変わると、ブラウザが見えている位置を保とうとして動かす。高さが同じまま上へ動いたときだけ、読み返しとみなす。
+    const isReadingBack = scrollTop < lastTop.current && scrollHeight === lastHeight.current;
+    if (reachesBottom || isReadingBack) isAtBottom.current = reachesBottom;
     lastTop.current = scrollTop;
+    lastHeight.current = scrollHeight;
   };
   /** 一覧の中の要素の先頭を見せる。下端まで届かない位置なら、新しい発言が来ても動かさない。 */
   const showItem = (item: HTMLElement) => {
@@ -51,6 +55,7 @@ export function useFollowBottom(last: { id: string; authorId: string } | undefin
     const { scrollHeight, scrollTop, clientHeight } = scroller;
     isAtBottom.current = scrollHeight - scrollTop - clientHeight <= BOTTOM_TOLERANCE;
     lastTop.current = scrollTop;
+    lastHeight.current = scrollHeight;
   };
   return { scrollerRef, listRef, onScroll, showItem };
 }

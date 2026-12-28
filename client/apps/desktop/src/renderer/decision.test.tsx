@@ -84,7 +84,9 @@ test.each([
     server.addCard("card-1", "本文");
     await open();
     fireEvent.click(await screen.findByRole("button", { name: ja("ext-send") }));
-    await screen.findByRole("region", { name: ja("approval-sent") });
+    await screen.findByRole("region", {
+      name: ja("approval-title", { address: "B社 ご担当者", state: ja("approval-sent") }),
+    });
     viewAs("田中");
     await poll();
     goToday();

@@ -11,8 +11,12 @@ export interface ApprovalCardItem {
   /** この発言の後に置く。発言が一覧に無ければ最後に置く。 */
   afterMessageId: string | null;
   recipient: string;
+  /** AI が書いた、この操作をする理由。無ければ null。 */
+  reason: string | null;
   subject: string | null;
   body: string;
+  /** 判断の期限（UNIX エポックからのミリ秒）。無ければ null。 */
+  deadline: number | null;
   /** 承認者の表示名。 */
   decider: string;
   /** 表示ユーザーが承認者か。違えば操作のボタンを出さない。 */
@@ -21,6 +25,8 @@ export interface ApprovalCardItem {
   status: "awaiting" | "sending" | "sent" | "unknown" | "other";
   /** 疑似送信で送信済みになった。 */
   simulated: boolean;
+  /** 見せている内容が承認されていれば、その送信を始めた時刻。疑似送信のように記録が無ければ null。 */
+  approvedAt: number | null;
   /** 今承認したときの送り方。サーバーが決める。 */
   route: { kind: "simulated" } | { kind: "loopback" | "live"; from: string };
   /** 前の送信が送られなかった理由の分類。この版より前の版の失敗は入れない。 */
@@ -55,7 +61,7 @@ export interface ApprovalCardProps extends ApprovalActions {
   item: ApprovalCardItem;
 }
 
-/** 状態ごとの見出し。承認待ちだけは宛先を入れた問いにする。 */
+/** 承認待ちの後の見出しで、宛先に添える状態。 */
 const HEADINGS = {
   sending: "approval-sending",
   sent: "approval-sent",
@@ -76,7 +82,10 @@ const CANNOT_SEND = {
 /** サーバーの設定が直れば、同じカードのまま送れる理由。 */
 const FIXED_BY_SETTINGS: readonly ApprovalCardItem["problem"][] = ["recipient_not_allowed", "sender_mismatch"];
 
-/** メールの承認カード。見せている宛先・件名・本文が、そのまま承認の対象になる。 */
+/**
+ * メールの承認カード。見せている宛先・件名・本文が、そのまま承認の対象になる。
+ * 上から読むだけで決められるように、題名、宛先、理由、注意、件名と本文、ボタンの順に並べる。
+ */
 export function ApprovalCard(props: ApprovalCardProps) {
   const { locale, item, onApprove, onRevise, onShowLatest, onConfirmOutcome } = props;
   const { id, version, recipient, subject, body, decider, isDecider, status, canAct, route } = item;
@@ -92,6 +101,7 @@ export function ApprovalCard(props: ApprovalCardProps) {
   /** 次の描画の後にフォーカスを移す先。 */
   const nextFocus = useRef<"editor" | "fix" | null>(null);
   const isAwaiting = status === "awaiting";
+  const isApproved = !isAwaiting && status !== "other";
   const canSendLater =
     item.problem === null || item.problem === "cannot_check" || FIXED_BY_SETTINGS.includes(item.problem);
   // 古い版をもとに書いた文は、版が変わったら捨てる。残すと、今の版への変更を気づかずに上書きできてしまう。
@@ -148,19 +158,34 @@ export function ApprovalCard(props: ApprovalCardProps) {
         {isAwaiting ? message(locale, "ext-card-label", { name: decider }) : message(locale, "approval-label")}
       </div>
       <h2 ref={titleRef} class="pw-approval-title" id={headingId} tabIndex={-1}>
-        {isAwaiting ? message(locale, "ext-card-question", { address: recipient }) : message(locale, HEADINGS[status])}
+        {isAwaiting
+          ? message(locale, "ext-card-question", { address: recipient })
+          : message(locale, "approval-title", { address: recipient, state: message(locale, HEADINGS[status]) })}
       </h2>
       <div class="pw-approval-mail">
         <div class="pw-approval-meta">
           {message(locale, "ext-address-label")} {recipient}
         </div>
-        {subject === null ? null : (
+        {isAwaiting && item.deadline !== null ? (
           <div class="pw-approval-meta">
-            {message(locale, "ext-subject-label")} {subject}
+            {message(locale, "approval-deadline", { time: fullTime(locale, item.deadline) })}
+          </div>
+        ) : null}
+        {isApproved ? (
+          <div class="pw-approval-meta">{message(locale, "approval-approver", { name: decider })}</div>
+        ) : null}
+        {item.approvedAt === null ? null : (
+          <div class="pw-approval-meta">
+            {message(locale, "approval-started", { time: fullTime(locale, item.approvedAt) })}
           </div>
         )}
-        <div class="pw-approval-body">{body}</div>
       </div>
+      {item.reason === null ? null : (
+        <div class="pw-approval-reason">
+          <strong>{message(locale, "approval-ai-reason")}</strong>
+          <div>{item.reason}</div>
+        </div>
+      )}
       {item.simulated ? <div class="pw-approval-label">{message(locale, "approval-simulated")}</div> : null}
       {route.kind === "live" && !item.simulated ? (
         <div class="pw-approval-boundary">
@@ -171,6 +196,14 @@ export function ApprovalCard(props: ApprovalCardProps) {
         </div>
       ) : null}
       {isAwaiting && canSendLater ? <Route locale={locale} route={route} /> : null}
+      {status === "sent" ? (
+        <details class="pw-approval-sent">
+          <summary>{message(locale, "approval-content")}</summary>
+          <Mail locale={locale} subject={subject} body={body} />
+        </details>
+      ) : (
+        <Mail locale={locale} subject={subject} body={body} />
+      )}
       <Notice locale={locale} item={item} onShowLatest={showLatest} />
       {status === "unknown" ? (
         <OutcomeForm key={version} locale={locale} item={item} onConfirmOutcome={onConfirmOutcome} />
@@ -207,6 +240,7 @@ export function ApprovalCard(props: ApprovalCardProps) {
       ) : null}
       {isAwaiting && isDecider && !isEditing ? (
         <div class="pw-approval-actions">
+          <span class="pw-approval-label">{message(locale, "ext-lock-note", { name: decider })}</span>
           <Button
             ref={fixRef}
             variant="secondary"
@@ -227,10 +261,30 @@ export function ApprovalCard(props: ApprovalCardProps) {
               {message(locale, "ext-send")}
             </Button>
           </div>
-          <span class="pw-approval-label">{message(locale, "ext-lock-note", { name: decider })}</span>
         </div>
       ) : null}
     </section>
+  );
+}
+
+const fullTime = (locale: Locale, time: number) =>
+  new Intl.DateTimeFormat(locale, { dateStyle: "long", timeStyle: "short" }).format(time);
+
+/** 件名と本文。省略したまま承認できないように、いつも全文を出す。 */
+function Mail({
+  locale,
+  subject,
+  body,
+}: Pick<ApprovalCardProps, "locale"> & Pick<ApprovalCardItem, "subject" | "body">) {
+  return (
+    <div class="pw-approval-mail">
+      {subject === null ? null : (
+        <div class="pw-approval-meta">
+          {message(locale, "ext-subject-label")} {subject}
+        </div>
+      )}
+      <div class="pw-approval-body">{body}</div>
+    </div>
   );
 }
 

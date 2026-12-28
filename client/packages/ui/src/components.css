@@ -562,6 +562,23 @@
   letter-spacing: var(--pw-type-note-letter-spacing);
 }
 
+.pw-approval-reason {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font: var(--pw-type-note);
+  letter-spacing: var(--pw-type-note-letter-spacing);
+}
+
+.pw-approval-sent > summary {
+  cursor: pointer;
+  font: var(--pw-type-note);
+  letter-spacing: var(--pw-type-note-letter-spacing);
+}
+
+.pw-approval-sent[open] > summary {
+  margin-block-end: var(--pw-space-8);
+}
+
 .pw-approval-boundary {
   border-inline-start: var(--pw-border-ext-fx) solid var(--pw-ext-fx-line);
   padding-inline-start: var(--pw-space-10);
@@ -611,7 +628,7 @@
 }
 
 /* 注記が「送る」と同じ行に入ると、「送る」が右端から離れる。 */
-.pw-approval-send + .pw-approval-label {
+.pw-approval-actions > .pw-approval-label {
   inline-size: 100%;
 }
 
