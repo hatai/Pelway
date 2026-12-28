@@ -2,15 +2,41 @@ import { afterEach, expect, test } from "bun:test";
 import { cleanup, render, screen } from "@octanejs/testing-library";
 import { message, type Locale } from "@pelway/i18n";
 import { ApprovalCard, type ApprovalCardItem } from "@pelway/ui";
-import { APPROVAL_ITEM } from "../../story-fixtures";
 
 afterEach(cleanup);
+
+const ITEM: ApprovalCardItem = {
+  id: "approval-1",
+  version: 1,
+  afterMessageId: "message-2",
+  recipient: "suzuki@example.com",
+  reason: null,
+  subject: "納期のご相談",
+  body: "鈴木様\n\nお世話になっております。\n納期を1週間延ばしていただくことは可能でしょうか。",
+  deadline: null,
+  decider: "田中",
+  isDecider: true,
+  status: "awaiting",
+  simulated: false,
+  approvedAt: null,
+  route: { kind: "simulated" },
+  notSentReason: null,
+  confirmedNotSent: false,
+  operationId: null,
+  canAct: true,
+  checking: false,
+  outdated: false,
+  hasLatest: false,
+  routeChanged: false,
+  needsReapproval: false,
+  problem: null,
+};
 
 /** カードを出して、上から読んだ文を返す。 */
 function read(item: Partial<ApprovalCardItem>, locale: Locale = "ja"): string {
   const props = {
     locale,
-    item: { ...APPROVAL_ITEM, ...item },
+    item: { ...ITEM, ...item },
     onApprove: () => {},
     onRevise: async () => true,
     onShowLatest: () => {},
@@ -25,10 +51,10 @@ test.each(["ja", "en"] as const)("理由は AI が書いたと分かる形で、
   const reason = "先方の検収の時間が取れないため。\n".repeat(20);
   const text = read({ reason }, locale);
   const at = [
-    `${message(locale, "ext-address-label")} ${APPROVAL_ITEM.recipient}`,
+    `${message(locale, "ext-address-label")} ${ITEM.recipient}`,
     message(locale, "approval-ai-reason") + reason,
     message(locale, "approval-route-simulated"),
-    APPROVAL_ITEM.body,
+    ITEM.body,
   ].map((part) => text.indexOf(part));
   expect(at).not.toContain(-1);
   expect(at).toEqual(at.toSorted((left, right) => left - right));
@@ -47,8 +73,8 @@ test("期限は承認待ちの間だけ、日時で出す", () => {
 
 test.each(["sending", "sent", "unknown"] as const)("承認の後は、承認した人と承認した本文が残る（%s）", (status) => {
   const text = read({ status });
-  expect(text).toContain(message("ja", "approval-approver", { name: APPROVAL_ITEM.decider }));
-  expect(text).toContain(APPROVAL_ITEM.body);
+  expect(text).toContain(message("ja", "approval-approver", { name: ITEM.decider }));
+  expect(text).toContain(ITEM.body);
 });
 
 test("承認待ちでも送信済みでもないカードを、承認されたとは見せない", () => {

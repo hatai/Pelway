@@ -14,6 +14,7 @@
   .pw-thread,
   .pw-conversation-card,
   .pw-approval-title,
+  .pw-approval-sent > summary,
   .pw-handover-title
 ):focus-visible {
   outline: var(--pw-cue-focus-ring-width) solid var(--pw-focus-ring);
@@ -545,7 +546,12 @@
 
 /* 地の色が濃いので、共通の枠の色では見えにくい。知らせの帯の中のボタンは地が明るいので、共通の色のままにする。
    「送る」などは枠と同じ色なので、すき間を空けて地の色を挟む。 */
-:is(.pw-approval-title, .pw-approval-actions .pw-button, .pw-approval-editor .pw-input):focus-visible {
+:is(
+  .pw-approval-title,
+  .pw-approval-sent > summary,
+  .pw-approval-actions .pw-button,
+  .pw-approval-editor .pw-input
+):focus-visible {
   outline-color: var(--pw-ext-fg);
   outline-offset: var(--pw-space-2);
 }
