@@ -18,8 +18,14 @@ export function groupThreads(messages: readonly TimelineMessage[]): Threads {
   for (const message of messages) {
     const root = message.threadRootId === null ? undefined : rootOf.get(message.threadRootId);
     rootOf.set(message.id, root ?? message.id);
-    if (root === undefined) roots.push(message);
-    else replies.set(root, [...(replies.get(root) ?? []), message]);
+    if (root === undefined) {
+      roots.push(message);
+    } else {
+      // 配列を作り直すと、返信の多いスレッドで返信数の 2 乗の時間がかかる。
+      const siblings = replies.get(root);
+      if (siblings === undefined) replies.set(root, [message]);
+      else siblings.push(message);
+    }
     anchors.set(message.id, roots.at(-1)?.id ?? message.id);
   }
   return { roots, replies, anchors };
