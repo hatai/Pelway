@@ -42,6 +42,17 @@ fn now() -> u64 {
 /// 文言は runner の台本の応答と変えてある。同じにすると、応答を使えず台本に落ちても合格する。
 struct FakeGateway {
     draft_to: &'static str,
+    /// 届いた要求。
+    requests: Arc<Mutex<Vec<ChatRequest>>>,
+}
+
+impl FakeGateway {
+    fn new(draft_to: &'static str) -> Self {
+        Self {
+            draft_to,
+            requests: Arc::default(),
+        }
+    }
 }
 
 /// 下書きの応答スキーマか（required に `subject` を含むか）で応答を切り分ける。
@@ -65,6 +76,7 @@ impl LlmGateway for FakeGateway {
         } else {
             r#"{"option_a": "納期を10日延ばす案", "option_b": "先に半分を納める案"}"#.to_owned()
         };
+        self.requests.lock().expect("requests").push(req);
         Ok(ChatReply {
             text,
             usage: Usage::default(),
@@ -83,6 +95,24 @@ fn http(
     headers: &[(&str, &str)],
     body: &[u8],
 ) -> (u16, Value) {
+    let response = http_text(addr, method, path, headers, body);
+    let status = response
+        .split_whitespace()
+        .nth(1)
+        .and_then(|s| s.parse().ok())
+        .expect("status line");
+    let body = response.split_once("\r\n\r\n").map_or("", |(_, b)| b);
+    (status, serde_json::from_str(body).unwrap_or(Value::Null))
+}
+
+/// 応答を、ヘッダーも含めてそのまま返す。
+fn http_text(
+    addr: SocketAddr,
+    method: &str,
+    path: &str,
+    headers: &[(&str, &str)],
+    body: &[u8],
+) -> String {
     let mut stream = TcpStream::connect(addr).expect("connect");
     let mut req = format!("{method} {path} HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n");
     for (k, v) in headers {
@@ -94,13 +124,7 @@ fn http(
     let _ = stream.shutdown(Shutdown::Write);
     let mut buf = String::new();
     stream.read_to_string(&mut buf).expect("read response");
-    let status = buf
-        .split_whitespace()
-        .nth(1)
-        .and_then(|s| s.parse().ok())
-        .expect("status line");
-    let body = buf.split_once("\r\n\r\n").map_or("", |(_, b)| b);
-    (status, serde_json::from_str(body).unwrap_or(Value::Null))
+    buf
 }
 
 /// 操作者 `member` の合成ヘッダー付きで JSON を送る。
@@ -127,11 +151,11 @@ fn wait_until(mut f: impl FnMut() -> bool) -> bool {
 
 /// デモ seed とフェイクの LLM の runner を付けたサーバーを立てる。
 fn start_server() -> (SocketAddr, SharedLedger, SharedDataStore, Arc<Runner>) {
-    start_server_with("B社 ご担当者", None)
+    start_server_with(FakeGateway::new("B社 ご担当者"), None)
 }
 
 fn start_server_with(
-    draft_to: &'static str,
+    gateway: FakeGateway,
     mailer: Option<Mailer>,
 ) -> (SocketAddr, SharedLedger, SharedDataStore, Arc<Runner>) {
     let store: SharedDataStore = Arc::new(Mutex::new(DataStore::new_demo_seeded(now())));
@@ -151,7 +175,7 @@ fn start_server_with(
         },
         Arc::clone(&store),
         Arc::clone(&ledger),
-        Arc::new(FakeGateway { draft_to }),
+        Arc::new(gateway),
     ));
     let server = serve_with_mailer(
         "127.0.0.1:0".parse().unwrap(),
@@ -279,9 +303,7 @@ fn runner_entry_refuses_non_loopback_listen() {
         config,
         Arc::clone(&store),
         Arc::clone(&ledger),
-        Arc::new(FakeGateway {
-            draft_to: "B社 ご担当者",
-        }),
+        Arc::new(FakeGateway::new("B社 ご担当者")),
     ));
     let serve = |addr: &str| {
         let addr: SocketAddr = addr.parse().unwrap();
@@ -314,16 +336,19 @@ fn runner_entry_refuses_non_loopback_listen() {
 
 // ---- 承認カード（#332） ----
 
-// #1438: 許可した宛先の下書きを AI が作っても、人が承認するまで本物の送信は始まらない。
-#[test]
-fn bot_messages_alone_never_send_mail() {
-    const TO: &str = "allowed@example.invalid";
-    let mock = mail_mock::MailMock::start(mail_mock::Reply::Accept);
+/// 模擬サーバーへ送るサーバーで、AI が下書きした承認カードができるまで進める。
+/// サーバー、カード、承認の要求を返す。
+fn draft_mail_card(
+    mock: &mail_mock::MailMock,
+    token: &str,
+    gateway: FakeGateway,
+) -> (SocketAddr, CardId, Value) {
+    let to = gateway.draft_to;
     let client =
-        pelway_mail::MailClient::for_loopback(mock.addr, "acct0", "tok", Duration::from_secs(5))
+        pelway_mail::MailClient::for_loopback(mock.addr, "acct0", token, Duration::from_secs(5))
             .expect("client");
-    let mailer = Mailer::new(client, "from@example.invalid", &[TO]).expect("mailer");
-    let (addr, ledger, _store, runner) = start_server_with(TO, Some(mailer));
+    let mailer = Mailer::new(client, "from@example.invalid", &[to]).expect("mailer");
+    let (addr, ledger, _store, runner) = start_server_with(gateway, Some(mailer));
     post_mention(addr);
     let decider = MemberId::from("m-yamamoto");
     let workspace = WorkspaceId::from(DEMO_WORKSPACE_ID);
@@ -340,22 +365,90 @@ fn bot_messages_alone_never_send_mail() {
             .task(&task_id)
             .is_some_and(|t| t.state == TaskState::AwaitingSendApproval)
     }));
-    let inbox = ledger.lock().expect("ledger").inbox(&workspace, &decider);
+    let ledger = ledger.lock().expect("ledger");
+    let inbox = ledger.inbox(&workspace, &decider);
     let card_id = inbox.needs_my_decision[0].card_id.clone();
-    assert_eq!(mock.requests().len(), 0, "承認するまで送らない");
-
-    let card = ledger.lock().expect("ledger").card(&card_id).cloned();
-    let card = card.expect("card");
-    let request = json!({
+    let card = ledger.card(&card_id).expect("card");
+    let approval = json!({
         "card_id": card_id.as_str(),
         "card_version": card.card_version,
         "snapshot_hash": card.snapshot_hash,
         "send_route": "loopback",
         "idempotency_key": "approve-draft-mail-0001",
     });
-    let (status, outcome) = post_as(addr, &approve_path(&card_id), "m-yamamoto", &request);
+    (addr, card_id, approval)
+}
+
+// #1438: 許可した宛先の下書きを AI が作っても、人が承認するまで本物の送信は始まらない。
+#[test]
+fn bot_messages_alone_never_send_mail() {
+    let mock = mail_mock::MailMock::start(mail_mock::Reply::Accept);
+    let gateway = FakeGateway::new("allowed@example.invalid");
+    let (addr, card_id, approval) = draft_mail_card(&mock, "tok", gateway);
+    assert_eq!(mock.requests().len(), 0, "承認するまで送らない");
+
+    let (status, outcome) = post_as(addr, &approve_path(&card_id), "m-yamamoto", &approval);
     assert_eq!(status, 200, "{outcome}");
     assert_eq!(mock.requests().len(), 1, "承認すると 1 通だけ送る");
+}
+
+// #1429: 提供元のトークンは提供元にだけ渡し、画面への応答と AI への入力に出さない。
+#[test]
+fn mail_token_reaches_only_the_provider() {
+    const TOKEN: &str = "PELWAY-CANARY-TOKEN-8R2M";
+    for reply in [mail_mock::Reply::Accept, mail_mock::Reply::Close] {
+        let mock = mail_mock::MailMock::start(reply);
+        let gateway = FakeGateway::new("allowed@example.invalid");
+        let llm_requests = Arc::clone(&gateway.requests);
+        let (addr, card_id, approval) = draft_mail_card(&mock, TOKEN, gateway);
+        let headers = [
+            ("x-pelway-member-id", "m-yamamoto"),
+            ("x-pelway-member-kind", "human"),
+        ];
+        let approve = |key: &str| {
+            let mut approval = approval.clone();
+            approval["idempotency_key"] = json!(key);
+            let body = approval.to_string();
+            http_text(
+                addr,
+                "POST",
+                &approve_path(&card_id),
+                &headers,
+                body.as_bytes(),
+            )
+        };
+        let workspace = WorkspaceId::from(DEMO_WORKSPACE_ID);
+        let mut responses = vec![
+            approve("approve-canary-000001"),
+            approve("approve-canary-000002"),
+        ];
+        for path in [
+            card_path(&card_id),
+            handover_path(&card_id),
+            channel_messages_path(&ChannelId::from(DEMO_CHANNEL_ID)),
+            decisions_path(&workspace),
+            format!("/v1/workspaces/{DEMO_WORKSPACE_ID}/inbox"),
+        ] {
+            let path = format!("{path}?actor=m-yamamoto");
+            let response = http_text(addr, "GET", &path, &headers, b"");
+            assert!(response.starts_with("HTTP/1.1 200"), "{path}: {response}");
+            responses.push(response);
+        }
+
+        // 目印が実際に使われ、応答と入力を捕まえられていることも確かめる。
+        let sent = mock.requests();
+        assert_eq!(sent.len(), 1);
+        assert!(sent[0].0.contains(TOKEN), "提供元には渡す");
+        assert!(responses[0].starts_with("HTTP/1.1 200"), "{}", responses[0]);
+        assert!(responses[1].starts_with("HTTP/1.1 409"), "{}", responses[1]);
+        let llm_requests = llm_requests.lock().expect("requests");
+        assert_eq!(llm_requests.len(), 2, "案と下書きの 2 回");
+        let llm_input = format!("{llm_requests:?}");
+        assert!(llm_input.contains("納期延長の案"), "{llm_input}");
+        for text in responses.iter().chain([&llm_input]) {
+            assert_eq!(text.matches(TOKEN).count(), 0, "{text}");
+        }
+    }
 }
 
 /// デモ台本の、依頼 → A/B 案 → 案A の決定 → メール下書き → 承認カード → 直す → 旧版の承認の拒否 →
