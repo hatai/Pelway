@@ -51,6 +51,7 @@
 
 - [ ] デモに使う commit で、[起動の手順](windows-client-dev.md#4-起動する) を 1 回通した
 - [ ] リハーサルを 1 回通し、[#535](https://github.com/hatai/Pelway/issues/535) に記録した
+- [ ] リハーサルの間の[外への接続先](windows-client-dev.md#外への接続を確かめる)を記録し、LLM の提供元だけだった
 - [ ] 録画を作り、PC の中のファイルとして再生できた
 
 ### 始める 30 分前

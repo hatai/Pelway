@@ -116,6 +116,44 @@ mise exec -- cargo test -p pelway-http --locked --test runner_mention demo_scrip
 
 引き継ぎ欄は、送信済みの承認カードのすぐ下に出る。担当を変えるボタンは今の担当にだけ出るので、田中に切り替えてから押す。HTTP で決定を進めて画面の代わりにしない。
 
+### 外への接続を確かめる
+
+台本を通す間に、外へメールが出ず、LLM の提供元以外へつながらないことを確かめる。
+
+**Linux と WSL** では、[`scripts/egress-count`](../../scripts/egress-count) が、サーバー、Electron とその子プロセスがつなごうとした回数を数える。`strace` が要る。台本モードで、`外向き 0 件` になれば合格である。
+
+```bash
+scripts/egress-count -- mise exec -- cargo test -p pelway-http --locked --test runner_mention demo_script_runs_over_http_from_request_to_handover
+PELWAY_LLM_MODE=script scripts/egress-count -- mise exec -- bun client/scripts/dev.ts   # 台本を通してから窓を閉じる
+```
+
+先に `mise run client:dev` を 1 回起動し、依存の取得とビルドを済ませておく。取得の通信も外向きに数えるためである。1 行目は、`1 passed` も出ていることを確かめる。
+
+**Windows のリハーサル** では、別の PowerShell で次を動かしてから `client:dev` を起動し、台本を最後まで通して Ctrl+C で止める。新しい接続先が出るたびに 1 行ずつ表示する。
+
+```powershell
+$seen = @{}
+while ($true) {
+  $names = @{}
+  Get-Process electron, pelway-demo-server, node, bun -ErrorAction SilentlyContinue |
+    ForEach-Object { $names[[uint32]$_.Id] = $_.ProcessName }
+  Get-NetTCPConnection -ErrorAction SilentlyContinue |
+    Where-Object { $names.ContainsKey($_.OwningProcess) -and $_.RemoteAddress -notin '127.0.0.1', '::1', '0.0.0.0', '::' } |
+    ForEach-Object {
+      $line = "$($names[$_.OwningProcess]) $($_.RemoteAddress):$($_.RemotePort)"
+      if (-not $seen[$line]) { $seen[$line] = $true; $line }
+    }
+  Start-Sleep -Milliseconds 200
+}
+```
+
+- 台本モードでは 1 行も出ない。
+- LLM につなぐときは、`pelway-demo-server` の行だけが出て、宛先が `Resolve-DnsName api.z.ai` のアドレスに含まれる。z.ai に送るのは合成データだけにする。
+- `node` と `bun` は、同じ PC のほかの作業の分も出る。先に終わらせておく。
+- 一定の間隔で見るので、すぐ切れた接続と UDP は出ない。漏れなく数えた結果は、Linux の側のものを使う。
+
+出た行を、下の記録に書く。
+
 ### 記録
 
 次の形で #535 にコメントする。画面を撮って添えるときは、キーやメールアドレスが写っていないことを確かめる。
@@ -127,6 +165,7 @@ mise exec -- cargo test -p pelway-http --locked --test runner_mention demo_scrip
 - commit: （`git rev-parse HEAD` の出力）
 - Windows の版: （`winver` の表示）
 - サーバーの起動の行: （`pelway-demo-server ready` の行）
+- 外への接続先: （「外への接続を確かめる」で出た行。無ければ「なし」）
 
 | # | 結果（合格・不合格・未検証） | 気づいたこと・未検証の理由 |
 |---|---|---|
