@@ -3,6 +3,8 @@
 -- 空白は Unicode の White_Space 全部で、Rust の str::trim が除く文字と同じ。
 -- 正規表現の [[:space:]] は照合順序で範囲が変わるため、文字を並べて btrim で判定する。
 -- admin_audit_events は 0004 の CHECK が固定値だけを許すので、ここには含めない。
+-- message_attachments は messages への外部キーがあり、空白の会社 ID の発言が無ければ
+-- 行を作れないので、これも含めない。
 --
 -- 既存の行に空・空白の会社 ID があると、ADD CONSTRAINT が違反した表と制約の名前を
 -- 示して失敗し、この移行の変更は 1 つも残らず、サーバーは起動しない。どの会社の行か

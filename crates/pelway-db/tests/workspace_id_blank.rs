@@ -1,4 +1,4 @@
-//! 空・空白だけの会社 ID を持つ行を、どの表も CHECK 制約で拒否すること（#493）。
+//! 空・空白だけの会社 ID を持つ行を、どの表も拒否すること（#493）。
 //!
 //! 挿入は RLS を受けない所有者で行う。アプリ用ロールでは RLS が先に拒否し、
 //! 制約が効いているかを確かめられないため。
@@ -9,36 +9,54 @@ use common::TestDb;
 use sqlx::postgres::PgPoolOptions;
 use sqlx::{AssertSqlSafe, PgPool};
 
-const MIGRATION_VERSION: i64 = 7;
-const CHECK_VIOLATION: &str = "23514";
+const MIGRATION_VERSION: i64 = 8;
 
-/// 会社 ID を持つ表と、`$1` を会社 ID にして 1 行足す文。ほかの列は正しい値にする。
-const INSERTS: &[(&str, &str)] = &[
+/// 会社 ID を持つ表、空白の会社 ID を拒否する制約、`$1` を会社 ID にして 1 行足す文。
+/// ほかの列は正しい値にする。
+const INSERTS: &[(&str, &str, &str)] = &[
     (
         "workspaces",
+        "workspaces_id_not_blank",
         "INSERT INTO workspaces (id, name) VALUES ($1, 'n')",
     ),
     (
         "channels",
+        "channels_workspace_id_not_blank",
         "INSERT INTO channels (workspace_id, id, name) VALUES ($1, 'ch', 'n')",
     ),
     (
         "messages",
+        "messages_workspace_id_not_blank",
         "INSERT INTO messages (workspace_id, channel_id, id, seq, author, body) \
          VALUES ($1, 'ch', 'm', 1, 'a', 'b')",
     ),
     (
         "channel_members",
+        "channel_members_workspace_id_not_blank",
         "INSERT INTO channel_members \
          (workspace_id, channel_id, member_id, position, display_name, member_kind) \
          VALUES ($1, 'ch', 'mem', 0, 'n', 'human')",
     ),
     (
         "approval_cards",
+        "approval_cards_workspace_id_not_blank",
         "INSERT INTO approval_cards (workspace_id, card_id, card) VALUES ($1, 'c', '{}')",
     ),
+    // 空白の会社 ID の発言を作れないので、添付の行も作れない。
+    (
+        "message_attachments",
+        "message_attachments_workspace_id_message_id_fkey",
+        "INSERT INTO message_attachments \
+         (workspace_id, attachment_id, message_id, name, content_hash, storage_key, mime, \
+          size, encryption, origin_kind, inspect_result) \
+         VALUES ($1, 'att', 'm', 'n', 'sha256:' || repeat('0', 64), \
+          'workspaces/' || $1 || '/attachments/x', 'text/plain', 0, 'plain', \
+          'human_upload', 'ok')",
+    ),
+    // 固定値だけを受け付ける。
     (
         "admin_audit_events",
+        "admin_audit_events_workspace_id_check",
         "INSERT INTO admin_audit_events \
          (workspace_id, at_ms, actor, subject, reason, kind, result, snapshot_hash, \
           policy_version, prev_hash, hash) \
@@ -48,24 +66,17 @@ const INSERTS: &[(&str, &str)] = &[
     ),
 ];
 
-async fn assert_rejected_by_check(owner: &PgPool, value: &str) {
-    for (table, sql) in INSERTS {
+async fn assert_rejected(owner: &PgPool, value: &str) {
+    for (table, constraint, sql) in INSERTS {
         let err = sqlx::query(*sql)
             .bind(value)
             .execute(owner)
             .await
             .expect_err(&format!("{table} は {value:?} を拒否すること"));
-        let db_err = err.as_database_error().expect("DB のエラーであること");
         assert_eq!(
-            db_err.code().as_deref(),
-            Some(CHECK_VIOLATION),
-            "{table} は {value:?} を CHECK で拒否すること: {err}"
-        );
-        let constraint = db_err.constraint().unwrap_or_default();
-        assert!(
-            constraint.contains("id_not_blank")
-                || constraint == "admin_audit_events_workspace_id_check",
-            "{table} の会社 ID の制約であること: {constraint}"
+            err.as_database_error().and_then(|e| e.constraint()),
+            Some(*constraint),
+            "{table} は {value:?} を会社 ID の制約で拒否すること: {err}"
         );
     }
 }
@@ -88,7 +99,7 @@ async fn workspace_id_tables_are_all_covered() {
     // 会社の表だけは、会社 ID の列の名前が id。
     actual.push("workspaces".to_owned());
     actual.sort();
-    let mut covered: Vec<&str> = INSERTS.iter().map(|(table, _)| *table).collect();
+    let mut covered: Vec<&str> = INSERTS.iter().map(|(table, ..)| *table).collect();
     covered.sort_unstable();
     assert_eq!(actual, covered);
     db.dispose().await;
@@ -99,7 +110,7 @@ async fn workspace_id_empty_rejected() {
     let Some(db) = TestDb::new().await else {
         return;
     };
-    assert_rejected_by_check(&db.owner, "").await;
+    assert_rejected(&db.owner, "").await;
     db.dispose().await;
 }
 
@@ -114,9 +125,9 @@ async fn workspace_id_blank_rejected() {
         assert!(blanks.contains(&required), "{required:?}");
     }
     for c in &blanks {
-        assert_rejected_by_check(&db.owner, &c.to_string()).await;
+        assert_rejected(&db.owner, &c.to_string()).await;
     }
-    assert_rejected_by_check(&db.owner, &blanks.iter().collect::<String>()).await;
+    assert_rejected(&db.owner, &blanks.iter().collect::<String>()).await;
     db.dispose().await;
 }
 
@@ -128,7 +139,7 @@ async fn workspace_id_with_visible_character_accepted() {
     };
     // "v" と "u" は、制約の空白文字の書き方を誤ると空白とみなされうる。
     for id in ["ws_a", "v", "u", "0", "会社", " \u{3000}x\t"] {
-        for (table, sql) in INSERTS {
+        for (table, _, sql) in INSERTS {
             if *table == "admin_audit_events" {
                 continue; // 固定値だけを受け付ける。admin_audit.rs が確かめる。
             }
