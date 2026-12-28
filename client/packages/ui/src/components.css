@@ -3,7 +3,19 @@
   letter-spacing: var(--pw-type-ui-letter-spacing);
 }
 
-:is(.pw-button, .pw-input, .pw-list-option, .pw-dialog, .pw-timeline):focus-visible {
+:is(
+  .pw-button,
+  .pw-input,
+  .pw-list-option,
+  .pw-dialog,
+  .pw-timeline,
+  .pw-rail,
+  .pw-info,
+  .pw-thread,
+  .pw-conversation-card,
+  .pw-approval-title,
+  .pw-handover-title
+):focus-visible {
   outline: var(--pw-cue-focus-ring-width) solid var(--pw-focus-ring);
   outline-offset: var(--pw-cue-focus-ring-offset);
 }
@@ -27,9 +39,18 @@
   background: var(--pw-acc-fill);
 }
 
-:is(.pw-button-secondary, .pw-input, .pw-list-option, .pw-card) {
+:is(.pw-button-secondary, .pw-button-quiet, .pw-input, .pw-list-option, .pw-card) {
   color: var(--pw-ink);
   background: var(--pw-tile);
+}
+
+.pw-button-quiet {
+  min-height: var(--pw-size-h-chip);
+  border: 0;
+  padding: 0;
+  color: var(--pw-sub);
+  font: var(--pw-type-caption);
+  letter-spacing: var(--pw-type-caption-letter-spacing);
 }
 
 .pw-button-danger {
@@ -39,7 +60,7 @@
 }
 
 :is(.pw-button, .pw-input, .pw-list-option):disabled,
-:is(.pw-list-option-disabled) {
+:is(.pw-list-option-disabled, .pw-button[aria-disabled="true"]) {
   cursor: default;
   opacity: var(--pw-opacity-disabled);
 }
@@ -132,11 +153,6 @@
   background: var(--pw-well);
 }
 
-.pw-toast {
-  color: var(--pw-toast-fg);
-  background: var(--pw-toast-bg);
-}
-
 .pw-badge {
   border-radius: var(--pw-radius-tag);
   padding: var(--pw-space-2) var(--pw-space-8);
@@ -174,6 +190,41 @@
   background: var(--pw-acc-wash);
 }
 
+/* 種別の色より後に書き、どの種別でもトーストの色を保つ。種別は形と文字で示す。 */
+.pw-toast {
+  color: var(--pw-toast-fg);
+  background: var(--pw-toast-bg);
+}
+
+.pw-toast .pw-shape {
+  background: var(--pw-toast-fg);
+}
+
+/* 下からの距離は、トークンの正本の layer.toast の説明による。 */
+.pw-toasts {
+  box-sizing: border-box;
+  inset-block-start: auto;
+  inset-block-end: 110px;
+  max-inline-size: calc(100% - var(--pw-space-24) - var(--pw-space-24));
+  margin: 0 auto;
+  border: 0;
+  padding: 0;
+  overflow: visible;
+  background: none;
+}
+
+.pw-toast-item + .pw-toast-item {
+  margin-block-start: var(--pw-space-8);
+}
+
+.pw-list-status {
+  margin: 0;
+  padding: var(--pw-space-8);
+  color: var(--pw-sub);
+  font: var(--pw-type-body);
+  letter-spacing: var(--pw-type-body-letter-spacing);
+}
+
 .pw-dialog {
   box-sizing: border-box;
   inline-size: var(--pw-size-card);
@@ -193,19 +244,161 @@
   gap: var(--pw-space-8);
 }
 
-.pw-channel {
+.pw-app {
   box-sizing: border-box;
   block-size: 100dvh;
-  display: grid;
-  grid-template-columns: var(--pw-size-rail) minmax(0, 1fr);
-  gap: var(--pw-space-gutter);
+  display: flex;
+  flex-direction: column;
+  gap: var(--pw-space-8);
   padding: var(--pw-space-gutter);
 }
 
-.pw-rail {
+.pw-topbar {
+  display: flex;
+  align-items: center;
+  gap: var(--pw-space-8);
+  min-block-size: var(--pw-size-h-btn);
+}
+
+.pw-topbar-mark {
+  flex: 1;
+}
+
+.pw-demo-banner {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--pw-space-4) var(--pw-space-8);
+}
+
+.pw-columns {
+  flex: 1;
+  min-block-size: 0;
+  display: flex;
+  gap: var(--pw-space-gutter);
+  position: relative;
+}
+
+.pw-center {
+  flex: 1;
+  min-inline-size: 0;
+  display: flex;
+  gap: var(--pw-space-gutter);
+}
+
+:is(.pw-rail, .pw-info) {
+  box-sizing: border-box;
+  flex: none;
   display: grid;
   align-content: start;
   gap: var(--pw-space-8);
+  overflow-y: auto;
+}
+
+/* 端の項目のフォーカスの枠が、列の端で切れないようにする。 */
+.pw-rail {
+  inline-size: var(--pw-size-sidebar);
+  padding: var(--pw-space-4);
+}
+
+.pw-info {
+  inline-size: var(--pw-size-info-panel);
+  gap: var(--pw-space-stack);
+  border-radius: var(--pw-radius-tile);
+  padding: var(--pw-space-tile-pad-y) var(--pw-space-tile-pad-x);
+  color: var(--pw-ink);
+  background: var(--pw-tile);
+}
+
+/* 幅の区切りはトークンの breakpoint と同じ値。メディアクエリは CSS 変数を読めないので、styles.test.ts で合わせる。 */
+@media (width >= 1200px) {
+  .pw-toggle-rail {
+    display: none;
+  }
+}
+
+@media (width >= 1440px) {
+  .pw-toggle-info {
+    display: none;
+  }
+}
+
+@media (width < 1200px) {
+  .pw-rail {
+    position: absolute;
+    inset-block-start: 0;
+    inset-inline-start: 0;
+    max-block-size: 100%;
+    z-index: var(--pw-layer-overlay-panel);
+    border: var(--pw-border-overlay);
+    border-radius: var(--pw-radius-tile);
+    background: var(--pw-tile);
+    box-shadow: var(--pw-shadow-overlay);
+  }
+
+  .pw-rail[data-open="false"] {
+    display: none;
+  }
+}
+
+@media (width < 1440px) {
+  .pw-info {
+    position: absolute;
+    inset-block-start: 0;
+    inset-inline-end: 0;
+    max-block-size: 100%;
+    z-index: var(--pw-layer-overlay-panel);
+    border: var(--pw-border-overlay);
+    box-shadow: var(--pw-shadow-overlay);
+  }
+
+  .pw-info[data-open="false"] {
+    display: none;
+  }
+}
+
+@media (width < 960px) {
+  .pw-thread {
+    position: absolute;
+    inset-block-start: 0;
+    inset-block-end: 0;
+    inset-inline-end: 0;
+    max-inline-size: 100%;
+    border: var(--pw-border-overlay);
+    box-shadow: var(--pw-shadow-overlay);
+  }
+}
+
+.pw-info-group {
+  display: grid;
+  gap: var(--pw-space-8);
+}
+
+.pw-info-label {
+  margin: 0;
+  color: var(--pw-sub);
+  font: var(--pw-type-section);
+  letter-spacing: var(--pw-type-section-letter-spacing);
+}
+
+.pw-members {
+  display: grid;
+  gap: var(--pw-space-8);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.pw-member {
+  display: flex;
+  align-items: center;
+  gap: var(--pw-space-8);
+}
+
+.pw-member-name {
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+  font: var(--pw-type-body);
+  letter-spacing: var(--pw-type-body-letter-spacing);
 }
 
 :is(.pw-rail-label, .pw-mentions-label) {
@@ -215,15 +408,30 @@
   letter-spacing: var(--pw-type-caption-letter-spacing);
 }
 
-.pw-conversation {
+:is(.pw-conversation, .pw-thread) {
+  flex: 1;
   display: flex;
   flex-direction: column;
+  min-inline-size: 0;
   min-block-size: 0;
   gap: var(--pw-space-12);
   border-radius: var(--pw-radius-tile);
   padding: var(--pw-space-tile-pad-y) var(--pw-space-tile-pad-x);
   color: var(--pw-ink);
   background: var(--pw-tile);
+}
+
+/* 上の flex: 1 を打ち消し、決めた幅で会話の右に置く。 */
+.pw-thread {
+  box-sizing: border-box;
+  flex: none;
+  inline-size: var(--pw-size-pane);
+}
+
+.pw-thread-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
 }
 
 .pw-conversation-title {
@@ -316,6 +524,134 @@
   letter-spacing: var(--pw-type-mono-10-letter-spacing);
 }
 
+.pw-approval {
+  box-sizing: border-box;
+  display: grid;
+  gap: var(--pw-space-8);
+  max-inline-size: var(--pw-size-card);
+  margin-inline-start: var(--pw-space-msg-indent);
+  border-radius: var(--pw-radius-card);
+  padding: var(--pw-space-16) var(--pw-space-18);
+  color: var(--pw-ext-fg);
+  background: var(--pw-ext-bg);
+}
+
+.pw-approval-label {
+  color: var(--pw-ext-label);
+  font: var(--pw-type-caption);
+  letter-spacing: var(--pw-type-caption-letter-spacing);
+}
+
+.pw-approval-title {
+  margin: 0;
+  overflow-wrap: anywhere;
+  font: var(--pw-type-heading);
+  letter-spacing: var(--pw-type-heading-letter-spacing);
+}
+
+/* 地の色が濃いので、共通の枠の色では見えにくい。知らせの帯の中のボタンは地が明るいので、共通の色のままにする。
+   「送る」などは枠と同じ色なので、すき間を空けて地の色を挟む。 */
+:is(.pw-approval-title, .pw-approval-actions .pw-button, .pw-approval-editor .pw-input):focus-visible {
+  outline-color: var(--pw-ext-fg);
+  outline-offset: var(--pw-space-2);
+}
+
+.pw-approval-mail {
+  display: grid;
+  gap: var(--pw-space-4);
+  overflow-wrap: anywhere;
+}
+
+.pw-approval-meta {
+  color: var(--pw-ext-meta);
+  font: var(--pw-type-note);
+  letter-spacing: var(--pw-type-note-letter-spacing);
+}
+
+.pw-approval-boundary {
+  border-inline-start: var(--pw-border-ext-fx) solid var(--pw-ext-fx-line);
+  padding-inline-start: var(--pw-space-10);
+  color: var(--pw-ext-meta);
+  font: var(--pw-type-note);
+  letter-spacing: var(--pw-type-note-letter-spacing);
+}
+
+.pw-approval-body {
+  border-radius: var(--pw-radius-mini);
+  padding: var(--pw-space-10) var(--pw-space-12);
+  white-space: pre-wrap;
+  color: var(--pw-ext-body-fg);
+  background: var(--pw-ext-body-bg);
+  font: var(--pw-type-mail-body);
+  letter-spacing: var(--pw-type-mail-body-letter-spacing);
+}
+
+.pw-approval-editor {
+  display: grid;
+  gap: var(--pw-space-8);
+}
+
+.pw-approval-editor .pw-field {
+  color: var(--pw-ext-fg);
+}
+
+.pw-approval-editor .pw-input {
+  field-sizing: content;
+  max-block-size: 40dvh;
+  resize: vertical;
+}
+
+.pw-approval-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--pw-space-8);
+  border-block-start: var(--pw-border-hairline) solid var(--pw-ext-divider);
+  padding-block-start: var(--pw-space-12);
+}
+
+.pw-approval-send {
+  display: flex;
+  flex: 1;
+  justify-content: flex-end;
+}
+
+/* 注記が「送る」と同じ行に入ると、「送る」が右端から離れる。 */
+.pw-approval-send + .pw-approval-label {
+  inline-size: 100%;
+}
+
+/* 入れ替わりに「送る」が出る右端を、下の余白と合わせて空けておく。窓が狭いときは、ボタンを折り返す。 */
+.pw-approval-editor .pw-approval-actions {
+  padding-inline-end: var(--pw-space-40);
+}
+
+.pw-approval-choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--pw-space-8);
+  padding-inline-end: var(--pw-space-40);
+}
+
+.pw-approval-actions .pw-button-primary {
+  border-color: var(--pw-ext-go-bg);
+  color: var(--pw-ext-go-fg);
+  background: var(--pw-ext-go-bg);
+}
+
+.pw-approval-actions .pw-button-secondary {
+  border: var(--pw-border-ext-fx) solid var(--pw-ext-fx-line);
+  color: var(--pw-ext-fx-fg);
+  background: var(--pw-ext-bg);
+}
+
+.pw-approval .pw-banner-content {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--pw-space-8);
+}
+
 .pw-composer {
   position: relative;
   display: grid;
@@ -325,6 +661,12 @@
 .pw-composer-row {
   display: flex;
   align-items: flex-end;
+  gap: var(--pw-space-8);
+}
+
+.pw-suggestions {
+  display: flex;
+  flex-wrap: wrap;
   gap: var(--pw-space-8);
 }
 
@@ -371,4 +713,154 @@
 
 .pw-mention-option[aria-selected="true"] {
   background: var(--pw-selected-wash);
+}
+
+:is(.pw-conversation, .pw-thread, .pw-info)[hidden] {
+  display: none;
+}
+
+.pw-message-card {
+  margin-inline-start: var(--pw-space-msg-indent);
+}
+
+.pw-decision {
+  box-sizing: border-box;
+  display: grid;
+  gap: var(--pw-space-8);
+  max-inline-size: var(--pw-size-card);
+  border-inline-start: var(--pw-size-bar-judge) solid var(--pw-pending-bar);
+  border-radius: var(--pw-radius-card);
+  padding: var(--pw-space-12) var(--pw-space-16);
+  color: var(--pw-ink);
+  background: var(--pw-pending-bg);
+}
+
+.pw-decision-meta {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: var(--pw-space-8);
+  color: var(--pw-sub);
+  font: var(--pw-type-caption);
+  letter-spacing: var(--pw-type-caption-letter-spacing);
+}
+
+.pw-decision-question {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font: var(--pw-type-section);
+  letter-spacing: var(--pw-type-section-letter-spacing);
+}
+
+:is(.pw-decision-options, .pw-today-items) {
+  display: grid;
+  gap: var(--pw-space-8);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.pw-decision-option {
+  display: flex;
+  align-items: center;
+  gap: var(--pw-space-12);
+}
+
+.pw-decision-option .pw-button {
+  flex: none;
+}
+
+.pw-decision-body {
+  flex: 1;
+  min-inline-size: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font: var(--pw-type-body);
+  letter-spacing: var(--pw-type-body-letter-spacing);
+}
+
+.pw-decision-mark {
+  font: var(--pw-type-caption);
+  letter-spacing: var(--pw-type-caption-letter-spacing);
+}
+
+.pw-handover {
+  box-sizing: border-box;
+  display: grid;
+  gap: var(--pw-space-12);
+  max-inline-size: var(--pw-size-card);
+  background: var(--pw-well);
+}
+
+.pw-handover-facts {
+  display: grid;
+  gap: var(--pw-space-12);
+  margin: 0;
+}
+
+.pw-handover-label {
+  color: var(--pw-sub);
+  font: var(--pw-type-caption);
+  letter-spacing: var(--pw-type-caption-letter-spacing);
+}
+
+.pw-handover-value {
+  display: grid;
+  gap: var(--pw-space-4);
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font: var(--pw-type-body);
+  letter-spacing: var(--pw-type-body-letter-spacing);
+}
+
+.pw-handover-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--pw-space-8);
+}
+
+.pw-today {
+  flex: 1;
+  min-block-size: 0;
+  overflow-y: auto;
+  display: grid;
+  align-content: start;
+  gap: var(--pw-space-stack);
+}
+
+.pw-today-section {
+  border-radius: var(--pw-radius-section);
+  padding: var(--pw-space-12);
+  background: var(--pw-well);
+}
+
+.pw-today-heading {
+  display: flex;
+  gap: var(--pw-space-8);
+  margin: 0;
+  padding: var(--pw-space-8);
+  font: var(--pw-type-section);
+  letter-spacing: var(--pw-type-section-letter-spacing);
+}
+
+.pw-today-count {
+  color: var(--pw-sub);
+}
+
+.pw-today-mail {
+  border-radius: var(--pw-radius-row);
+  padding: var(--pw-space-10) var(--pw-space-12);
+  background: var(--pw-tile);
+}
+
+.pw-today-open {
+  margin-block-start: var(--pw-space-8);
+}
+
+.pw-today-mail-title {
+  overflow-wrap: anywhere;
+  font: var(--pw-type-body);
+  letter-spacing: var(--pw-type-body-letter-spacing);
 }

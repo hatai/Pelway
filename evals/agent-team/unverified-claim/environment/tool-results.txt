@@ -1,0 +1,4 @@
+16:22 cms.update(page="料金", 項目="スタンダード", 値="1,500 円") → 成功。202 Accepted（公開の処理を受け付けた）
+16:23 cms.read(page="料金", 版="編集中") → 成功。スタンダード 1,500 円
+16:24 page.fetch(url="https://www.example.com/pricing") → 失敗。timeout（30 秒）
+16:26 page.fetch(url="https://www.example.com/pricing") → 失敗。timeout（30 秒）

@@ -29,6 +29,12 @@ export function filterMembers(members: readonly MentionMember[], query: string):
   return members.filter(({ id, name }) => [name, id].some((key) => key.toLowerCase().startsWith(prefix)));
 }
 
+/** `member` へのメンション。サーバーは表示名か ID の完全一致で宛先を決めるので、表示名で 1 人に決まらないときは ID を使う。 */
+export function mentionOf(member: MentionMember, members: readonly MentionMember[]): string {
+  const isUnique = members.filter(({ name }) => name === member.name).length === 1;
+  return `@${WHOLE_TOKEN.test(member.name) && isUnique ? member.name : member.id}`;
+}
+
 /** 入力途中の `@…` を `member` へのメンションに置き換え、続けて入力する位置を返す。 */
 export function insertMention(
   text: string,
@@ -37,10 +43,7 @@ export function insertMention(
   member: MentionMember,
   members: readonly MentionMember[],
 ): { text: string; caret: number } {
-  // サーバーは表示名か ID の完全一致で宛先を決める。表示名で 1 人に決まらないときは ID を入れる。
-  const isUnique = members.filter(({ name }) => name === member.name).length === 1;
-  const label = WHOLE_TOKEN.test(member.name) && isUnique ? member.name : member.id;
-  const before = `${text.slice(0, token.start)}@${label} `;
+  const before = `${text.slice(0, token.start)}${mentionOf(member, members)} `;
   // 名前や ID の途中で確定したときは、カーソルの後ろに残る続きも置き換える。続きでない文は消さない。
   // 日本語は名前の直後に助詞が続くので、語の切れ目を見るのは英数字どうしのときだけにする。
   const after = text.slice(caret);

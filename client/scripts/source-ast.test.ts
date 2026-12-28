@@ -8,6 +8,7 @@ test("走査では dist と node_modules を外し、通常の TypeScript ソー
   const root = mkdtempSync(join(tmpdir(), "pelway-source-scan-"));
   writeFileSync(join(root, "keep.tsx"), "export {};\n");
   writeFileSync(join(root, "skip.test.ts"), "export {};\n");
+  writeFileSync(join(root, "skip.stories.tsx"), "export {};\n");
   writeFileSync(join(root, "skip.js"), "export {};\n");
   for (const directory of ["dist", "node_modules"]) {
     mkdirSync(join(root, directory));

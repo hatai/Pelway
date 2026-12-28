@@ -13,7 +13,7 @@
 | 実装 | T3 スレッド・opencode・Devin CLI・Claude（共有ポリシーは `agent-team.policy.toml`、マシン設定は `agent-team.toml` の `[agents]`） |
 | レビュー | PR の作成者が委託する AI のレビュー担当（通常は 1 人。2 人にする PR と、担当に数えない自動レビューは AGENTS.md「Hard rules」の「Agent workflow」） |
 
-GitHub の操作は、人もエージェントも、その環境でログインしている普通の `gh` と `git` で行う。専用のラッパー、役割ごとの bot 名義、コミットの再署名は要らない。個人の環境では、T3 Code で指揮役・実装担当・レビュー担当・QA 担当のスレッドが分かれているワークフローのときだけ、コメントと approve に役割ごとの bot 名義を使ってもよい（条件の正本は `AGENTS.md`「Hard rules」の「GitHub access」）。普通の `gh` では人の操作とエージェントの操作が GitHub 上で同じ名義になるため、エージェントは人の判断を、その人が文言か選択肢を明示的に選んだときだけ書く。
+GitHub の操作は、人もエージェントも、その環境でログインしている普通の `gh` と `git` で行う。専用のラッパー、役割ごとの bot 名義、コミットの再署名は要らない。個人の環境では、T3 Code で指揮役・実装担当・レビュー担当・QA 担当のスレッドが分かれているワークフローのときだけ、コメントと approve に役割ごとの bot 名義を使ってもよい（条件の正本は `AGENTS.md`「Hard rules」の「GitHub access」）。プロバイダー自身の sandbox のために `gh` が通信できないエージェントの例外も、同じ節に従う。普通の `gh` では人の操作とエージェントの操作が GitHub 上で同じ名義になるため、エージェントは人の判断を、その人が文言か選択肢を明示的に選んだときだけ書く。
 
 役割の変更は、同じ主体への役割の追加として行わない。担当を変える必要があるとき（調査から実装への引き渡しなど）は、別の担当への割り当て替えとして扱う。
 
@@ -50,7 +50,7 @@ GitHub の操作は、人もエージェントも、その環境でログイン�
 5. PR の作成者は指摘の分類を確かめて決め、「この PR で直す」ものを直して push し、2 回目のレビューを同じ担当に委託する。「別の Issue」に分けたものは 1 件の Issue にまとめる。レビューは 2 回までで、分類の基準・2 回目の範囲・2 回目の後の扱いは AGENTS.md「Hard rules」の「Agent workflow」が正本
 6. レビューの指摘の扱いが済んだら、実装担当が自分で `pr ready` で Draft を解除し、終わりの報告をする。人間のレビューの指摘は、指揮役が `t3 thread send` で実装スレッドに伝える
 7. 必須チェック（`mise run verify` と `pr-size`）が通ったら、PR の作成者か、作成者が任せたエージェントが Trunk Merge Queue に投入する。画面や動作が変わる PR では、作成者が必要と判断したときに投入の前に動作を確かめる
-8. 終わった worktree は pitchfork のデーモン `agent-worktree-prune` が毎時消す（settle されていないスレッドの worktree、生きているプロセスのカレントディレクトリが中にある worktree、最後の変更から 6 時間以内の worktree、追跡ファイルに変更が残っている worktree は残す。残ったものは人間が `mise run agent-worktree-prune` で整理する）
+8. 終わった worktree は pitchfork のデーモン `agent-worktree-prune` が毎時消す（settle されていないスレッドの worktree、生きているプロセスのカレントディレクトリが中にある worktree、最後の変更から 6 時間以内の worktree、追跡ファイルに変更が残っている worktree は残す。残ったものは人間が `mise run agent-worktree-prune` で整理する。ディスクが逼迫したときの指揮役の検知と人間への依頼は `docs/agents/grokbot-runbook.md` の「9. 片付け」）
 
 ### 入口B（バグ・インシデント）の調査と起票
 
@@ -123,7 +123,7 @@ GitHub の操作は、人もエージェントも、その環境でログイン�
 
 ## マージキュー
 
-マージキューとして Trunk Merge Queue を採用する。マージ待ち・検査用の merge branch の検査・マージ実行をキューに任せ、投入した人やエージェントがマージ完了まで張り付く負担をなくす。App・org 設定とルールセットの変更は hatai の操作であり、リポジトリに届けるのは設定ファイルと文書である。Trunk の動作の公式文書は https://docs.trunk.io/merge-queue/using-the-queue/reference.md と https://docs.trunk.io/merge-queue/getting-started.md 。管理設定は https://docs.trunk.io/merge-queue/administration/advanced-settings.md を参照する。main への追いつき方・競合時の通知・`/trunk cancel` の効果はこのリポジトリでは未確認である。
+マージキューとして Trunk Merge Queue を採用する。マージ待ち・検査用の merge branch の検査・マージ実行をキューに任せ、投入した人やエージェントがマージ完了まで張り付く負担をなくす。App・org 設定とルールセットの変更は hatai の操作であり、リポジトリに届けるのは設定ファイルと文書である。Trunk の動作の公式文書は https://docs.trunk.io/merge-queue/using-the-queue/reference.md と https://docs.trunk.io/merge-queue/getting-started.md 。管理設定は https://docs.trunk.io/merge-queue/administration/advanced-settings.md を参照する。main への追いつき方・`/trunk cancel` の効果はこのリポジトリでは未確認である。
 
 - 投入は PR への `/trunk merge` コメントで行う。投入するのは PR の作成者か、作成者が任せたエージェントである。投入の前に、`mise run verify` と `pr-size` の成功、必要な数の担当のレビュー結果のコメント、指摘の扱いが済んだことを確かめる
 - キューに入ったことは `trunk-io[bot]` のコメントで確かめ、マージされたことは PR の `merged: true` で確かめる

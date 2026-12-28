@@ -10,6 +10,8 @@
     "apps/desktop/src/renderer/**/*.test.ts",
     "apps/desktop/src/renderer/**/*.test.tsx",
     "packages/ui/src/**/*.test.ts",
-    "packages/ui/src/**/*.test.tsx"
+    "packages/ui/src/**/*.test.tsx",
+    "packages/ui/vrt/**/*.ts",
+    "test/ui-stories.test.ts"
   ]
 }

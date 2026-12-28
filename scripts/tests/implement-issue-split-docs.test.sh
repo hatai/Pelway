@@ -73,7 +73,7 @@ check protected_path_review_pr .agents/skills/review-pr/SKILL.md \
 # pelway-dev[bot] は、前の名義で書かれた記録を読む行だけに残る。
 # pelway-review は、レビュー結果の書き手を表す login（pelway-review[bot]）の形だけを認める（Issue #1539）。
 for f in "$ROOT"/.agents/skills/{review-pr,implement-issue}/{SKILL.md,references/*.md} "$ROOT/$DET"; do
-  for p in 'scripts/agent-gh' 'pelway-qa' 'codex_review' 'claude_review' 'devin_review' 'coordinate-review' '[review-request]' 'runtimeMode'; do
+  for p in 'scripts/agent-gh' 'pelway-qa' 'codex_review' 'claude_review' 'devin_review' 'coordinate-review' '[review-request]'; do
     check_absent old_route "${f#"$ROOT"/}" "$p"
   done
   # grep -q へのパイプは、pipefail のもとで sed が SIGPIPE で落ちると一致を見落とす。

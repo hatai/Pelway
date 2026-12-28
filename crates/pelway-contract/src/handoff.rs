@@ -406,6 +406,7 @@ mod tests {
                     body: "@m-bot-2 このタスクをお願いします".to_owned(),
                     thread_root: None,
                     client_msg_id: None,
+                    attachments: vec![],
                 },
                 NOW,
             )

@@ -55,6 +55,7 @@ fn main() {
             llm_basis: config.llm_basis,
             llm_timeout: config.timeout,
             account: SIMULATED_ACCOUNT.to_owned(),
+            draft_recipient: None,
         },
         Arc::clone(&store),
         Arc::clone(&ledger),

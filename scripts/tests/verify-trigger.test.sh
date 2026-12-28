@@ -80,6 +80,7 @@ want verify-types "$VERIFY" '.["on"].pull_request.types' "$TYPES"
 
 # --- verify.yml: ジョブごとのドラフト抑止 ---
 want verify-static-if "$VERIFY" '.jobs.static["if"]' "$DRAFT_IF"
+want verify-ael-if "$VERIFY" '.jobs.ael["if"]' "$DRAFT_IF"
 want verify-lint-if "$VERIFY" '.jobs.lint["if"]' "$LINT_DYNAMIC_IF"
 want verify-test-if "$VERIFY" '.jobs.test["if"]' "$TEST_DYNAMIC_IF"
 want verify-aggregate-if "$VERIFY" '.jobs.verify["if"]' \
@@ -107,9 +108,9 @@ want verify-check-results-present "$VERIFY" \
 want verify-check-results-no-if "$VERIFY" \
   '.jobs.verify.steps[] | select(.name == "Check results") | has("if")' 'false'
 # Check results の run は本文を複写せず、下の aggregate_* のケースで workflow から取り出して実際に実行する。
-want verify-aggregate-needs "$VERIFY" '.jobs.verify.needs | sort' '[lint, pr-size, script-test-1, script-test-2, script-test-3, static, test]'
+want verify-aggregate-needs "$VERIFY" '.jobs.verify.needs | sort' '[ael, lint, pr-size, script-test-1, script-test-2, script-test-3, static, test]'
 want verify-check-results-env "$VERIFY" \
-  '.jobs.verify.steps[] | select(.name == "Check results") | .env | (.STATIC_RESULT == "${{ needs.static.result }}" and .LINT_RESULT == "${{ needs.lint.result }}" and .TEST_RESULT == "${{ needs.test.result }}" and .SCRIPT_TEST_1_RESULT == "${{ needs['"'"'script-test-1'"'"'].result }}" and .SCRIPT_TEST_2_RESULT == "${{ needs['"'"'script-test-2'"'"'].result }}" and .SCRIPT_TEST_3_RESULT == "${{ needs['"'"'script-test-3'"'"'].result }}" and .PR_SIZE_RESULT == "${{ needs['"'"'pr-size'"'"'].result }}" and ((keys | sort | join(",")) == "LINT_RESULT,PR_SIZE_RESULT,SCRIPT_TEST_1_RESULT,SCRIPT_TEST_2_RESULT,SCRIPT_TEST_3_RESULT,STATIC_RESULT,TEST_RESULT"))' 'true'
+  '.jobs.verify.steps[] | select(.name == "Check results") | .env | (.STATIC_RESULT == "${{ needs.static.result }}" and .AEL_RESULT == "${{ needs.ael.result }}" and .LINT_RESULT == "${{ needs.lint.result }}" and .TEST_RESULT == "${{ needs.test.result }}" and .SCRIPT_TEST_1_RESULT == "${{ needs['"'"'script-test-1'"'"'].result }}" and .SCRIPT_TEST_2_RESULT == "${{ needs['"'"'script-test-2'"'"'].result }}" and .SCRIPT_TEST_3_RESULT == "${{ needs['"'"'script-test-3'"'"'].result }}" and .PR_SIZE_RESULT == "${{ needs['"'"'pr-size'"'"'].result }}" and ((keys | sort | join(",")) == "AEL_RESULT,LINT_RESULT,PR_SIZE_RESULT,SCRIPT_TEST_1_RESULT,SCRIPT_TEST_2_RESULT,SCRIPT_TEST_3_RESULT,STATIC_RESULT,TEST_RESULT"))' 'true'
 want verify-check-results-no-coe "$VERIFY" \
   '.jobs.verify.steps[] | select(.name == "Check results") | has("continue-on-error")' 'false'
 want verify-check-results-no-shell "$VERIFY" \
@@ -131,14 +132,13 @@ want verify-concurrency-cancel "$VERIFY" '.concurrency["cancel-in-progress"]' 't
 want verify-coverage-no-pr-write "$VERIFY" '((.jobs.coverage.permissions? // .permissions? // {}) | .["pull-requests"])' 'null'
 
 # --- verify.yml: docs 系だけの PR では lint・test の cargo 系ステップだけを抜く ---
-want verify-needs "$VERIFY" '.jobs.verify.needs' '[static, lint, test, script-test-1, script-test-2, script-test-3, pr-size]'
+want verify-needs "$VERIFY" '.jobs.verify.needs' '[static, ael, lint, test, script-test-1, script-test-2, script-test-3, pr-size]'
 DOCS_SKIP_IF="steps.docs_only.outputs.skip != 'true'"
 UPLOAD_IF="\${{ !cancelled() && steps.docs_only.outputs.skip != 'true' }}"
 for job in lint test; do
   want "verify-${job}-checkout-depth" "$VERIFY" ".jobs.${job}.steps[0].with[\"fetch-depth\"] // \"null\"" '0'
   want_step_count "verify-${job}-docs-only-step" "$job" docs_only 1
   for step in \
-    'Install Linux native dependencies for client builds' \
     'Setup mbx cache (mr-boxington-action)' \
     'Report mbx cache state' \
     'Fetch dependencies'; do
@@ -390,7 +390,9 @@ JOB_FACET_EXPR='(((.defaults // null) == null) and ((.env // null) == null) and 
 JOB_FACET_EXPR_NOENV='(((.defaults // null) == null) and ((.container // null) == null) and ((.services // null) == null) and ((.permissions // null) == null) and (has("continue-on-error") | not))'
 # lint / test と nightly.yml の test のジョブの env は CARGO_TARGET_DIR だけ（mbx-<job>-env と nightly-test-env が固定する）。
 MBX_JOB_ENV_OK='.env | (.CARGO_TARGET_DIR == "${{ github.workspace }}/target" and ((keys | sort | join(",")) == "CARGO_TARGET_DIR"))'
-want verify-static-job-facets "$VERIFY" ".jobs.static | $JOB_FACET_EXPR" 'true'; for job in lint test; do want "verify-${job}-job-facets" "$VERIFY" ".jobs.${job} | $JOB_FACET_EXPR_NOENV" 'true'; done
+want verify-static-job-facets "$VERIFY" ".jobs.static | $JOB_FACET_EXPR" 'true'; want verify-ael-job-facets "$VERIFY" ".jobs.ael | $JOB_FACET_EXPR" 'true'
+want verify-ael-run "$VERIFY" '.jobs.ael.steps[-1] | [.run, has("if"), has("continue-on-error"), has("shell")] | join(",")' 'mise run ael-check,false,false,false'
+for job in lint test; do want "verify-${job}-job-facets" "$VERIFY" ".jobs.${job} | $JOB_FACET_EXPR_NOENV" 'true'; done
 for job in script-test-1 script-test-2 script-test-3; do want "verify-${job}-job-facets" "$VERIFY" ".jobs[\"${job}\"] | $JOB_FACET_EXPR" 'true'; done
 want verify-top-level-env-keys "$VERIFY" '.env | keys | sort | join(",")' 'CARGO_HTTP_MULTIPLEXING,CARGO_INCREMENTAL,CARGO_NET_RETRY,CARGO_PROFILE_DEV_DEBUG,CARGO_PROFILE_TEST_DEBUG,CARGO_TARGET_DIR,MISE_SKILLS_FETCH'
 # 陰性には lint / test に合わせた式を使う（JOB_FACET_EXPR は env の不在を求めるため、env を持つ lint / test では変異なしでも false を返し空転する）。
@@ -432,8 +434,8 @@ done
   failures+=("verify.yml と nightly.yml の mr-boxington-action が一致しない（cache 共有の契約）: verify=$MBX_ACTION nightly=$NIGHTLY_MBX_ACTION")
 
 # 手順の順序。Action は mise の導入と trust のあと、fetch と検査の前に置く（PATH の mbx と rustc でキャッシュのキーを作るため）。
-MBX_LINT_ORDER='Checkout > Detect docs-only changes > Install Linux native dependencies for client builds > Setup mise (official action) > Assert mise version > Trust project config > Setup mbx cache (mr-boxington-action) > Report mbx cache state > Fetch dependencies > Verify (mise run verify-lint)'
-MBX_TEST_ORDER='Checkout > Detect docs-only changes > Install Linux native dependencies for client builds > Setup mise (official action) > Assert mise version > Trust project config > Setup mbx cache (mr-boxington-action) > Report mbx cache state > Fetch dependencies > Verify (mise run test) > Upload Test Results to Trunk'
+MBX_LINT_ORDER='Checkout > Detect docs-only changes > Setup mise (official action) > Assert mise version > Trust project config > Setup mbx cache (mr-boxington-action) > Report mbx cache state > Fetch dependencies > Verify (mise run verify-lint)'
+MBX_TEST_ORDER='Checkout > Detect docs-only changes > Setup mise (official action) > Assert mise version > Trust project config > Setup mbx cache (mr-boxington-action) > Report mbx cache state > Fetch dependencies > Verify (mise run test) > Upload Test Results to Trunk'
 want mbx-lint-step-order "$VERIFY" '[.jobs.lint.steps[].name] | join(" > ")' "$MBX_LINT_ORDER"
 want mbx-test-step-order "$VERIFY" '[.jobs.test.steps[].name] | join(" > ")' "$MBX_TEST_ORDER"
 # coverage（main の push だけ）は actions/cache のまま。ジョブの env は MBX_SHARE_OUT_DIR だけ（CARGO_TARGET_DIR は
@@ -447,7 +449,7 @@ want mbx-coverage-no-target-dir-override "$VERIFY" '.jobs.coverage.env | has("CA
 # --- nightly.yml: test は verify.yml の test と同じジョブ ID で同じエントリを共有する。hk-all は actions/cache のまま ---
 # nightly.yml の Action のステップに if は付けない（docs 系だけの PR の判定は nightly に無い）。式全体を括弧で
 # 囲む。yq 4.54 は `A and (B | not)` の右辺 (B | not) を文脈なしで評価するため、囲まないと if を付けても true になる。
-NIGHTLY_TEST_ORDER='Checkout > Install Linux native dependencies for client builds > Setup mise (official action) > Assert mise version > Trust project config > Setup mbx cache (mr-boxington-action) > Report mbx cache state > Fetch dependencies > Allow unprivileged user namespaces > Verify (mise run verify-test)'
+NIGHTLY_TEST_ORDER='Checkout > Setup mise (official action) > Assert mise version > Trust project config > Setup mbx cache (mr-boxington-action) > Report mbx cache state > Fetch dependencies > Allow unprivileged user namespaces > Verify (mise run verify-test)'
 NIGHTLY_TEST_ACTION="$(mbx_action_step test)"' | ('"$NIGHTLY_MBX_ACTION_STEP_OK"' and ((has("if")) | not))'
 want nightly-test-mbx-action "$NIGHTLY" "$NIGHTLY_TEST_ACTION" 'true'
 want nightly-test-step-order "$NIGHTLY" '[.jobs.test.steps[].name] | join(" > ")' "$NIGHTLY_TEST_ORDER"
@@ -575,32 +577,33 @@ printf 'jobs: [\n' >"$vs/workflows-scan-error/codeql.yml"
 [[ "$(userns_scope_mismatches "$vs/workflows-scan-error")" == *scan-error* ]] || failures+=("workflow の走査エラーを報告しない")
 rm -rf "$vs"
 
-# 集約ジョブが needs の 7 ジョブの結果を伝えること: Check results の run を workflow から取り出し、結果の組合せを与えて実際に実行する。
-# 契約は static が success で、lint / test / script-test-1〜3 / pr-size が success か skipped のときだけ 0 になること。
-# 各入力の failure・cancelled・結果なしに加え、static の skipped も変えて、集約が結果を読まない形や非 success を広く許す形を検出する。
+# 集約ジョブが needs の 8 ジョブの結果を伝えること: Check results の run を workflow から取り出し、結果の組合せを与えて実際に実行する。
+# 契約は static と ael が success で、lint / test / script-test-1〜3 / pr-size が success か skipped のときだけ 0 になること。
+# 各入力の failure・cancelled・結果なしに加え、static と ael の skipped も変えて、集約が結果を読まない形や非 success を広く許す形を検出する。
 aggregate_run="$(yq -r '.jobs.verify.steps[] | select(.name == "Check results") | .run' "$VERIFY")"
 check_results() {
-  # check_results <name> <want-rc> <static> <lint> <test> <script-test-1> <script-test-2> <script-test-3> <pr-size>
+  # check_results <name> <want-rc> <static> <lint> <test> <script-test-1> <script-test-2> <script-test-3> <pr-size> <ael>
   local name="$1" want_rc="$2" rc
   shift 2
-  env -i PATH="$PATH" STATIC_RESULT="$1" LINT_RESULT="$2" TEST_RESULT="$3" SCRIPT_TEST_1_RESULT="$4" SCRIPT_TEST_2_RESULT="$5" SCRIPT_TEST_3_RESULT="$6" PR_SIZE_RESULT="$7" bash -e -c "$aggregate_run" >/dev/null 2>&1; rc=$?
+  env -i PATH="$PATH" STATIC_RESULT="$1" LINT_RESULT="$2" TEST_RESULT="$3" SCRIPT_TEST_1_RESULT="$4" SCRIPT_TEST_2_RESULT="$5" SCRIPT_TEST_3_RESULT="$6" PR_SIZE_RESULT="$7" AEL_RESULT="$8" bash -e -c "$aggregate_run" >/dev/null 2>&1; rc=$?
   [[ "$rc" == "$want_rc" ]] || failures+=("$name: exit $rc, want $want_rc")
 }
 bad_result_cases() {
-  # bad_result_cases <label> <index 0-6>: static/lint/test/script-test/pr-size の 1 入力だけを failure・cancelled・空値にする。
+  # bad_result_cases <label> <index 0-7>: static/lint/test/script-test/pr-size/ael の 1 入力だけを failure・cancelled・空値にする。
   local label="$1" index="$2" bad
   local -a values
   for bad in failure cancelled ''; do
-    values=(success success success success success success success)
+    values=(success success success success success success success success)
     values[$index]="$bad"
     check_results "aggregate-${label}-${bad:-empty}" 1 "${values[@]}"
   done
 }
-check_results aggregate-all-success 0 success success success success success success success
-check_results aggregate-dynamic-ci-skips-cargo-jobs 0 success skipped skipped skipped skipped skipped success
-check_results aggregate-dynamic-ci-skips-partial 0 success success skipped success skipped success success
-check_results aggregate-static-skipped 1 skipped success success success success success success
-check_results aggregate-static-and-cargo-jobs-skipped 1 skipped skipped skipped skipped skipped skipped success
+check_results aggregate-all-success 0 success success success success success success success success
+check_results aggregate-dynamic-ci-skips-cargo-jobs 0 success skipped skipped skipped skipped skipped success success
+check_results aggregate-dynamic-ci-skips-partial 0 success success skipped success skipped success success success
+check_results aggregate-static-skipped 1 skipped success success success success success success success
+check_results aggregate-static-and-cargo-jobs-skipped 1 skipped skipped skipped skipped skipped skipped success success
+check_results aggregate-ael-skipped 1 success success success success success success success skipped
 bad_result_cases static 0
 bad_result_cases lint 1
 bad_result_cases test 2
@@ -608,7 +611,8 @@ bad_result_cases script-test-1 3
 bad_result_cases script-test-2 4
 bad_result_cases script-test-3 5
 bad_result_cases pr-size 6 # 行数の上限超えが必須チェック（mise run verify）に伝わる
-check_results aggregate-pr-size-skipped 0 success success success success success success skipped # main・trunk-merge の push では走らない
+bad_result_cases ael 7
+check_results aggregate-pr-size-skipped 0 success success success success success success skipped success # main・trunk-merge の push では走らない
 
 # --- security-scan.yml: types とジョブごとのドラフト抑止 ---
 want secscan-types "$SECSCAN" '.["on"].pull_request.types' "$TYPES"

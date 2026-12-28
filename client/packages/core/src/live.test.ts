@@ -3,7 +3,11 @@ import type { Channel } from "@pelway/contracts";
 import { DEMO_CHANNEL_ID, DEMO_WORKSPACE_ID, createFakePelwayServer } from "../../../test/fake-pelway-server";
 import { LiveError, LiveSession, MESSAGE_PAGE_LIMIT, type LiveSessionOptions, type PendingPost } from "./live";
 
+const STATUS = "/v1/server/status";
 const CHANNELS = `/v1/workspaces/${DEMO_WORKSPACE_ID}/channels`;
+const INBOX = `/v1/workspaces/${DEMO_WORKSPACE_ID}/inbox`;
+const DECISIONS = `/v1/workspaces/${DEMO_WORKSPACE_ID}/decisions`;
+const EMPTY_INBOX = { needs_my_decision: [], my_requests: [] };
 const MESSAGES = `/v1/channels/${DEMO_CHANNEL_ID}/messages`;
 
 function setup(options: Partial<LiveSessionOptions> = {}) {
@@ -31,6 +35,17 @@ const failure = (promise: Promise<unknown>) =>
     (error: unknown) => (error instanceof LiveError ? [error.kind, error.status] : error),
   );
 
+test("スレッドへの返信は、最初の発言の id を付けて送る", async () => {
+  const { server, session } = setup();
+  await session.refresh();
+  const root = server.messages[0]?.message_id ?? "";
+  const reply = session.createPost("返信", root);
+  if (reply === null) throw new Error("チャンネルを取得していない");
+  await session.post(reply);
+  expect(server.messages.at(-1)).toMatchObject({ body: "返信", thread_root: root });
+  expect(session.getSnapshot().messages.at(-1)).toMatchObject({ body: "返信", thread_root: root });
+});
+
 describe("取得", () => {
   test("チャンネル一覧と最初のチャンネルのメッセージを actor クエリ付きで取り、接続中になる", async () => {
     const { server, session } = setup();
@@ -38,18 +53,33 @@ describe("取得", () => {
       connection: "connecting",
       channel: null,
       messages: [],
+      approvals: [],
+      handovers: [],
+      decisions: [],
+      inbox: null,
       actorId: "m-tanaka",
+      canPost: false,
+      llmMode: null,
     });
     await session.refresh();
     expect(server.requests.map((r) => [r.method, r.path, r.query.get("actor")])).toEqual([
+      ["GET", STATUS, null],
       ["GET", CHANNELS, "m-tanaka"],
+      ["GET", INBOX, "m-tanaka"],
+      ["GET", DECISIONS, "m-tanaka"],
       ["GET", MESSAGES, "m-tanaka"],
     ]);
     expect(session.getSnapshot()).toEqual({
       connection: "connected",
       channel: server.channel,
       messages: server.messages,
+      approvals: [],
+      handovers: [],
+      decisions: [],
+      inbox: EMPTY_INBOX,
       actorId: "m-tanaka",
+      canPost: true,
+      llmMode: "live",
     });
   });
 
@@ -66,6 +96,35 @@ describe("取得", () => {
     const before = notified;
     await session.refresh();
     expect(notified).toBe(before);
+  });
+
+  test("最初の取得では、メッセージを待つ間も取れなかった後も、取れたチャンネルを持つ", async () => {
+    const { server, session } = setup({ actorId: "m-unknown" });
+    let whileLoading = session.getSnapshot();
+    server.responder = (request, serve) => {
+      if (request.path !== MESSAGES) return serve(request);
+      whileLoading = session.getSnapshot();
+      return new Response(null, { status: 500 });
+    };
+    expect(await failure(session.refresh())).toEqual(["status", 500]);
+    const empty = { messages: [], approvals: [], handovers: [], decisions: [], inbox: null };
+    const loaded = { ...empty, channel: server.channel, actorId: "m-tanaka", canPost: false, llmMode: "live" as const };
+    expect(whileLoading).toEqual({ connection: "connecting", ...loaded });
+    expect(session.getSnapshot()).toEqual({ connection: "offline", ...loaded });
+    // 履歴を取れないまま投稿できると、投稿の成功で「接続中」になり、履歴の失敗が隠れる。
+    expect(session.createPost("履歴を取る前")).toBeNull();
+    server.responder = null;
+    server.requests.length = 0;
+    await session.refresh();
+    expect(session.createPost("履歴を取った後")).not.toBeNull();
+    expect(server.requests.map((r) => r.path)).toEqual([STATUS, CHANNELS, INBOX, DECISIONS, MESSAGES]);
+  });
+
+  test("最初の表示ユーザーがメンバーに居ないとき、替わりの人として 1 回だけ取る", async () => {
+    const { server, session } = setup({ actorId: "m-unknown" });
+    await session.refresh();
+    expect(session.getSnapshot().actorId).toBe("m-tanaka");
+    expect(server.requests.map((r) => r.path)).toEqual([STATUS, CHANNELS, INBOX, DECISIONS, MESSAGES]);
   });
 
   test("1 ページに収まらない履歴は、after_seq で続きを取る", async () => {
@@ -96,10 +155,18 @@ describe("取得", () => {
   test("チャンネルが 1 つも無ければ、接続中のまま空にし、投稿は作れない", async () => {
     const { server, session } = setup();
     await session.refresh();
-    server.responder = () => json([]);
+    server.responder = (request, serve) => (request.path === CHANNELS ? json([]) : serve(request));
     await session.refresh();
     expect(session.getSnapshot()).toMatchObject({ connection: "connected", channel: null, messages: [] });
     expect(session.createPost("宛先なし")).toBeNull();
+    // つながらなくなった後にチャンネルだけが取れても、履歴を取るまでは投稿できない。
+    server.responder = () => new Response(null, { status: 500 });
+    await failure(session.refresh());
+    server.responder = (request, serve) =>
+      [STATUS, CHANNELS].includes(request.path) ? serve(request) : new Response(null, { status: 500 });
+    await failure(session.refresh());
+    expect(session.getSnapshot()).toMatchObject({ connection: "offline", channel: server.channel, canPost: false });
+    expect(session.createPost("履歴を取る前")).toBeNull();
   });
 });
 
@@ -176,6 +243,10 @@ describe("表示ユーザー", () => {
       await session.refresh();
       await session.post(draft(`${memberId} の投稿`));
       expect(server.requests.map((r) => r.query.get("actor") ?? r.headers.get("x-pelway-member-id"))).toEqual([
+        // サーバーの状態は、誰が見ても同じ。
+        null,
+        memberId,
+        memberId,
         memberId,
         memberId,
         memberId,
@@ -202,7 +273,13 @@ describe("表示ユーザー", () => {
   test("最初の表示ユーザーがチャンネルに居なければ、先頭の人として取る", async () => {
     const { server, session } = setup({ actorId: "居ない 人" });
     await session.refresh();
-    expect(server.requests.map((r) => r.query.get("actor"))).toEqual(["居ない 人", "m-tanaka"]);
+    expect(server.requests.map((r) => r.query.get("actor"))).toEqual([
+      null,
+      "居ない 人",
+      "m-tanaka",
+      "m-tanaka",
+      "m-tanaka",
+    ]);
     expect(session.getSnapshot().actorId).toBe("m-tanaka");
   });
 });
@@ -210,13 +287,49 @@ describe("表示ユーザー", () => {
 test("fetch を this なしで呼ぶ（ブラウザの fetch はメソッドとして呼ぶと失敗する）", async () => {
   const receivers: unknown[] = [];
   const { session } = setup({
-    fetch: function (this: unknown) {
+    fetch: function (this: unknown, url) {
       receivers.push(this);
-      return Promise.resolve(json([]));
+      return Promise.resolve(json(String(url).endsWith(STATUS) ? { status: "ready", llm: null } : []));
     },
   });
   await session.refresh();
-  expect(receivers).toEqual([undefined]);
+  expect(receivers).toEqual([undefined, undefined]);
+});
+
+describe("台本モード", () => {
+  test("サーバーが起動し直してモードが変わると、次の取り直しで追いつき、切断中は最後の値を残す", async () => {
+    const { server, session } = setup();
+    server.llmMode = "script";
+    await session.refresh();
+    expect(session.getSnapshot().llmMode).toBe("script");
+    server.responder = () => new Response(null, { status: 503 });
+    await failure(session.refresh());
+    expect(session.getSnapshot()).toMatchObject({ connection: "offline", llmMode: "script" });
+    server.responder = null;
+    server.llmMode = "live";
+    await session.refresh();
+    expect(session.getSnapshot().llmMode).toBe("live");
+  });
+
+  test.each([{}, { status: "ready" }, { status: "ready", llm: "other" }, { status: "other", llm: "script" }])(
+    "モードが読めない応答 %j は受け入れない",
+    async (broken) => {
+      const { server, session } = setup();
+      server.responder = (request, serve) => (request.path === STATUS ? json(broken) : serve(request));
+      expect(await failure(session.refresh())).toEqual(["response", null]);
+      expect(session.getSnapshot()).toMatchObject({ connection: "offline", llmMode: null });
+    },
+  );
+
+  test("安全モードのサーバーにはつながらず、台本モードとも見せない", async () => {
+    const { server, session } = setup();
+    server.responder = (request) =>
+      request.path === STATUS
+        ? json({ status: "safe_mode", reason: "db_too_new" })
+        : new Response('{"code":"safe_mode"}', { status: 503 });
+    expect(await failure(session.refresh())).toEqual(["status", 503]);
+    expect(session.getSnapshot()).toMatchObject({ connection: "offline", llmMode: null });
+  });
 });
 
 describe("切断と復帰", () => {
@@ -232,7 +345,7 @@ describe("切断と復帰", () => {
     const { server, session, bodies } = setup();
     await session.refresh();
     const before = bodies();
-    server.responder = responder;
+    server.responder = (request, serve) => (request.path === STATUS ? serve(request) : responder());
     expect(await failure(session.refresh())).toEqual(expected);
     expect(session.getSnapshot().connection).toBe("offline");
     expect(bodies()).toEqual(before);
@@ -260,7 +373,16 @@ describe("切断と復帰", () => {
       fetch: (_url, init) =>
         new Promise((_resolve, reject) => init?.signal?.addEventListener("abort", () => reject(init.signal?.reason))),
     });
-    expect(await failure(session.refresh())).toEqual(["network", null]);
+    expect(await failure(session.refresh())).toEqual(["timeout", null]);
+    expect(session.getSnapshot().connection).toBe("offline");
+  });
+
+  test("投稿の応答が期限までに来なければ、時間切れとして切断にする", async () => {
+    const { server, session, draft } = setup({ requestTimeoutMs: 20 });
+    await session.refresh();
+    // 偽のサーバーは signal を見ないので、期限が切れた後に fetch の失敗を返す。
+    server.responder = () => Bun.sleep(60).then(() => Promise.reject(new Error("aborted")));
+    expect(await failure(session.post(draft("届かない投稿")))).toEqual(["timeout", null]);
     expect(session.getSnapshot().connection).toBe("offline");
   });
 });

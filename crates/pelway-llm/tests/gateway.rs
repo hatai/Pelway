@@ -698,39 +698,63 @@ async fn token_never_appears_in_debug_or_logs() {
     assert!(!logs.contains(token), "ログにトークンが出た: {logs}");
 }
 
+/// 子プロセスで動かす場面の名前を渡す環境変数。
+const CHILD_CASE: &str = "PELWAY_TEST_FNOX_ENV_CASE";
+
+/// このテストバイナリの `name` だけを、`PELWAY_LLM_API_KEY` を `token` にした子プロセスで動かす。
+/// 環境変数の変更はプロセス全体に効き、並行するほかのスレッドの読み取りとぶつかるため、
+/// このプロセスの環境は変えない。
+fn run_in_child(name: &str, case: &str, token: Option<&str>) {
+    let mut child = std::process::Command::new(std::env::current_exe().expect("exe"));
+    child
+        .args(["--exact", name, "--nocapture"])
+        .env(CHILD_CASE, case)
+        .env_remove("PELWAY_LLM_API_KEY");
+    if let Some(token) = token {
+        child.env("PELWAY_LLM_API_KEY", token);
+    }
+    let output = child.output().expect("子を起動できる");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    // 名前が合わず 1 件も動かなかったときも、子は成功で終わる。
+    assert!(
+        output.status.success() && stdout.contains("1 passed"),
+        "{case}: {}\n{stdout}\n{}",
+        output.status,
+        String::from_utf8_lossy(&output.stderr)
+    );
+}
+
 /// fnox の環境変数（PELWAY_LLM_API_KEY）からトークンを取る。
-/// ほかのテストと並行しても壊れないよう、環境変数の変更は排他する。
-/// このテストがロックを取っている間に同じロックを取るタスクは無い
-/// （#[tokio::test] は current_thread。env を使うのはこのテストだけ）ため、
-/// await をまたいでの保持を許す。
-#[allow(clippy::await_holding_lock)]
+/// 未設定と設定済みの場面を、それぞれ子プロセスで確かめる。
 #[tokio::test]
 async fn fnox_env_token_source_reads_pelway_llm_api_key() {
-    static ENV_LOCK: Mutex<()> = Mutex::new(());
-    let _guard = ENV_LOCK.lock().unwrap();
-
     let source = FnoxEnvTokenSource::new();
     assert_eq!(source.var, "PELWAY_LLM_API_KEY");
-    // 未設定なら未送信として失敗する。
-    unsafe { std::env::remove_var("PELWAY_LLM_API_KEY") };
-    assert!(matches!(source.token(), Err(LlmError::NotSent(_))));
-
-    let payload = chat_json("\"ok\"");
-    let mock = mock_server(Arc::new(move |_: &Recorded| Reply::ok(&payload))).await;
-    unsafe { std::env::set_var("PELWAY_LLM_API_KEY", "env-token-value") };
-    let gateway = OpenAiGateway::new(
-        &config(&mock.base_url, ResponseFormatCapability::JsonSchema),
-        Arc::new(FnoxEnvTokenSource::new()),
-        &options(),
-    )
-    .unwrap();
-    chat(&gateway, "要約して").await.unwrap();
-    unsafe { std::env::remove_var("PELWAY_LLM_API_KEY") };
-    let records = mock.records();
-    assert_eq!(
-        records[0].authorization.as_deref(),
-        Some("Bearer env-token-value")
-    );
+    match std::env::var(CHILD_CASE).as_deref() {
+        // 未設定なら未送信として失敗する。
+        Ok("unset") => assert!(matches!(source.token(), Err(LlmError::NotSent(_)))),
+        Ok("set") => {
+            let payload = chat_json("\"ok\"");
+            let mock = mock_server(Arc::new(move |_: &Recorded| Reply::ok(&payload))).await;
+            let gateway = OpenAiGateway::new(
+                &config(&mock.base_url, ResponseFormatCapability::JsonSchema),
+                Arc::new(source),
+                &options(),
+            )
+            .unwrap();
+            chat(&gateway, "要約して").await.unwrap();
+            let records = mock.records();
+            assert_eq!(
+                records[0].authorization.as_deref(),
+                Some("Bearer env-token-value")
+            );
+        }
+        _ => {
+            let name = "fnox_env_token_source_reads_pelway_llm_api_key";
+            run_in_child(name, "unset", None);
+            run_in_child(name, "set", Some("env-token-value"));
+        }
+    }
 }
 
 // ---- 受け入れ条件: 利用量と上限 ----

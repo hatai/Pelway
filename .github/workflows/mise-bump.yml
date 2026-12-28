@@ -7,7 +7,7 @@
 #   - --minimum-release-age 7d で公開から7日未満の版を除外する（供給網衛生。
 #     exact pin にも有効）
 #   - 対象は [tools] のみ。mise 本体（mise.toml の min_version と verify・nightly・
-#     security-scan・mise-bump の 4 workflow の jdx/mise-action version ピン。docs/dev-environment.md
+#     security-scan・mise-bump・client-e2e の workflow の jdx/mise-action version ピン。docs/dev-environment.md
 #     参照）は「検証済みバージョン」として意図的に固定しており、この workflow では更新しない
 #   - PR は1本のローリング PR（branch: chore/mise-tools-bump）。ツールごとに分けない
 #     （mise.lock を共有するため分割の意味が薄く、verify CI の実行回数も増える）
@@ -60,19 +60,19 @@ jobs:
         uses: actions/checkout@v7.0.1
 
       # mise 本体とプロジェクトツールを導入する。verify.yml と同じピン
-      # （jdx/mise-action / mise v2026.12.19 / cache: false）。
+      # （jdx/mise-action / mise v2026.12.20 / cache: false）。
       # install: false にはできない（キー自体は省略で既定の true）: ツールが未導入（[MISSING]）の状態で mise upgrade を
       # 実行すると、各ツールを「最新の eligible 版」として install しようとし、
       # 公開から日が浅いピン（例: arbitre 3.0.0）を旧版へ書き戻してしまう。--locked で mise.lock 通りに導入してから upgrade させる。
       - name: Setup mise (official action)
-        uses: jdx/mise-action@v5.7.0
+        uses: jdx/mise-action@v5.7.1
         with:
-          version: v2026.12.19
+          version: v2026.12.20
           install_args: --locked
           cache: false
 
       - name: Assert mise version
-        run: bash scripts/assert-mise-version.sh 2026.12.19
+        run: bash scripts/assert-mise-version.sh 2026.12.20
 
       - name: Trust project config
         run: mise trust

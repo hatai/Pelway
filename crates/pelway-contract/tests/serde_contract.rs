@@ -8,6 +8,7 @@ use pelway_contract::approval::{
 use pelway_contract::ids::MemberId;
 use pelway_contract::ledger::{ApprovalLedger, NewCard};
 use pelway_contract::member::{ChannelMember, MemberKind};
+use pelway_contract::server_status::{LlmMode, SafeModeReason, ServerStatus};
 use pelway_contract::snapshot::ActionPayload;
 use pelway_contract::task::{ActionKind, TaskState};
 
@@ -62,14 +63,15 @@ fn unknown_member_kind_is_rejected() {
 }
 
 #[test]
-fn approve_request_requires_all_four_fields() {
-    let full = r#"{"card_id":"c1","card_version":1,"snapshot_hash":"sha256:s","idempotency_key":"3f1c2a9e-7b4d-4e21"}"#;
+fn approve_request_requires_every_field() {
+    let full = r#"{"card_id":"c1","card_version":1,"snapshot_hash":"sha256:s","send_route":"live","idempotency_key":"3f1c2a9e-7b4d-4e21"}"#;
     assert!(serde_json::from_str::<ApproveRequest>(full).is_ok());
     for missing in [
-        r#"{"card_version":1,"snapshot_hash":"sha256:s","idempotency_key":"3f1c2a9e-7b4d-4e21"}"#,
-        r#"{"card_id":"c1","snapshot_hash":"sha256:s","idempotency_key":"3f1c2a9e-7b4d-4e21"}"#,
-        r#"{"card_id":"c1","card_version":1,"idempotency_key":"3f1c2a9e-7b4d-4e21"}"#,
-        r#"{"card_id":"c1","card_version":1,"snapshot_hash":"sha256:s"}"#,
+        r#"{"card_version":1,"snapshot_hash":"sha256:s","send_route":"live","idempotency_key":"3f1c2a9e-7b4d-4e21"}"#,
+        r#"{"card_id":"c1","snapshot_hash":"sha256:s","send_route":"live","idempotency_key":"3f1c2a9e-7b4d-4e21"}"#,
+        r#"{"card_id":"c1","card_version":1,"send_route":"live","idempotency_key":"3f1c2a9e-7b4d-4e21"}"#,
+        r#"{"card_id":"c1","card_version":1,"snapshot_hash":"sha256:s","send_route":"live"}"#,
+        r#"{"card_id":"c1","card_version":1,"snapshot_hash":"sha256:s","idempotency_key":"3f1c2a9e-7b4d-4e21"}"#,
     ] {
         assert!(
             serde_json::from_str::<ApproveRequest>(missing).is_err(),
@@ -80,14 +82,13 @@ fn approve_request_requires_all_four_fields() {
 
 #[test]
 fn approve_request_rejects_unknown_fields() {
-    let extra = r#"{"card_id":"c1","card_version":1,"snapshot_hash":"sha256:s","idempotency_key":"3f1c2a9e-7b4d-4e21","via":"enter"}"#;
+    let extra = r#"{"card_id":"c1","card_version":1,"snapshot_hash":"sha256:s","send_route":"live","idempotency_key":"3f1c2a9e-7b4d-4e21","via":"enter"}"#;
     assert!(serde_json::from_str::<ApproveRequest>(extra).is_err());
 }
 
 #[test]
 fn approve_request_rejects_malformed_idempotency_key() {
-    let bad =
-        r#"{"card_id":"c1","card_version":1,"snapshot_hash":"sha256:s","idempotency_key":"short"}"#;
+    let bad = r#"{"card_id":"c1","card_version":1,"snapshot_hash":"sha256:s","send_route":"live","idempotency_key":"short"}"#;
     assert!(serde_json::from_str::<ApproveRequest>(bad).is_err());
 }
 
@@ -279,4 +280,33 @@ fn approval_card_json_includes_the_subject() {
     let json = serde_json::to_value(card).unwrap();
     assert_eq!(json["payload"]["subject"], "合成データの件名");
     assert_eq!(serde_json::from_value::<ApprovalCard>(json).unwrap(), *card);
+}
+
+// #790: 安全モードの応答は、理由の語のほかに欄を持たない。as_str も同じ語になる。
+#[test]
+fn server_status_carries_only_the_reason_word() {
+    for (reason, word) in [
+        (SafeModeReason::DbTooNew, "db_too_new"),
+        (SafeModeReason::MigrationFailed, "migration_failed"),
+        (SafeModeReason::LoadFailed, "load_failed"),
+    ] {
+        assert_eq!(reason.as_str(), word);
+        assert_eq!(
+            serde_json::to_string(&ServerStatus::SafeMode { reason }).unwrap(),
+            format!(r#"{{"status":"safe_mode","reason":"{word}"}}"#)
+        );
+    }
+    for (llm, word) in [
+        (Some(LlmMode::Script), r#""script""#),
+        (Some(LlmMode::Live), r#""live""#),
+        (None, "null"),
+    ] {
+        assert_eq!(
+            serde_json::to_string(&ServerStatus::Ready { llm }).unwrap(),
+            format!(r#"{{"status":"ready","llm":{word}}}"#)
+        );
+        if let Some(mode) = llm {
+            assert_eq!(format!(r#""{}""#, mode.as_str()), word);
+        }
+    }
 }

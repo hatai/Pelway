@@ -254,3 +254,26 @@ describe("偽の Pelway サーバー", () => {
     expect(server.requests[1]?.rawBody).toBe(JSON.stringify(REQUEST));
   });
 });
+
+describe("担当変更と引き継ぎ欄（#335）", () => {
+  const change = (server: ReturnType<typeof createFakePelwayServer>, actor: string, kind: string, to: string) =>
+    server.fetch(`${SERVER_URL}/v1/approvals/card-1/assignee`, {
+      method: "POST",
+      headers: { "x-pelway-member-id": actor, "x-pelway-member-kind": kind },
+      body: JSON.stringify({ card_id: "card-1", to }),
+    });
+
+  test.each([
+    { actor: "m-tanaka", kind: "bot", to: "m-sato", status: 403, code: "not_human" },
+    { actor: "m-sato", kind: "human", to: "m-sato", status: 409, code: "not_current_assignee" },
+    { actor: "m-tanaka", kind: "human", to: "m-tanaka", status: 422, code: "same_assignee" },
+    { actor: "m-tanaka", kind: "human", to: "m-hal", status: 422, code: "invalid_assignee" },
+  ])("実サーバーと同じ理由で断り、担当を変えない（$code）", async ({ actor, kind, to, status, code }) => {
+    const server = createFakePelwayServer();
+    server.addCard("card-1", "本文");
+    const reply = await change(server, actor, kind, to);
+    expect(reply.status).toBe(status);
+    expect(await reply.json()).toMatchObject({ code });
+    expect(server.assigneeChanges.size).toBe(0);
+  });
+});

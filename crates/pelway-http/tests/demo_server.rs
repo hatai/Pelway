@@ -16,14 +16,18 @@ use pelway_contract::decision::{decide_path, decisions_path};
 use pelway_contract::ids::{CardId, ChannelId, DecisionId, WorkspaceId};
 use pelway_contract::ledger::{ApprovalLedger, NewCard};
 use pelway_contract::message::{channel_messages_path, channel_path, channels_path};
+use pelway_contract::server_status::SERVER_STATUS_PATH;
 use pelway_contract::snapshot::ActionPayload;
 use pelway_contract::store::{DEMO_CHANNEL_ID, DEMO_WORKSPACE_ID};
 use pelway_contract::task::ActionKind;
 use pelway_db::chat::ChatDb;
 use pelway_http::mail::{
-    ACCOUNT_ENV, ALLOWED_ENV, DATABASE_URL_ENV, ENABLED_ENV, FROM_ENV, LOOPBACK_ENV, TOKEN_ENV,
+    ACCOUNT_ENV, ALLOWED_ENV, DATABASE_URL_ENV, DRAFT_RECIPIENT_ENV, ENABLED_ENV, FROM_ENV,
+    LOOPBACK_ENV, TOKEN_ENV,
 };
 use serde_json::{Value, json};
+use sqlx::migrate::Migrate;
+use sqlx::{Connection, PgConnection};
 
 /// 既定の固定ポートを使うテスト同士が同時に起動しないようにする。
 static PROCESS_LOCK: Mutex<()> = Mutex::new(());
@@ -121,6 +125,7 @@ fn demo_server_command() -> Command {
         // 上書きしないことを確かめる。起動口が読むのは PELWAY_DEMO_BIND_ADDR だけ。
         .env("PELWAY_BIND_ADDR", "127.0.0.1:0")
         .env_remove(pelway_runner::demo::API_KEY_ENV)
+        .env_remove(pelway_runner::demo::MODE_ENV)
         .env_remove("PELWAY_LLM_KEY_ENV")
         .env_remove("PELWAY_LLM_PROVIDER")
         .env_remove("PELWAY_LLM_BASE_URL")
@@ -130,7 +135,8 @@ fn demo_server_command() -> Command {
         .env_remove("PELWAY_LLM_RESPONSE_FORMAT")
         .env_remove("PELWAY_LLM_TIMEOUT_SECS")
         .env_remove("PELWAY_LLM_BASIS")
-        .env_remove(ENABLED_ENV);
+        .env_remove(ENABLED_ENV)
+        .env_remove(DRAFT_RECIPIENT_ENV);
     cmd
 }
 
@@ -308,6 +314,34 @@ fn restart_restores_initial_state() {
     assert!(!restarted.contains(&"再起動で消える投稿".to_owned()));
 }
 
+fn server_status(addr: SocketAddr) -> Value {
+    let (status, body) = http(addr, "GET", SERVER_STATUS_PATH, &[], b"");
+    assert_eq!(status, 200, "{body}");
+    serde_json::from_str(&body).expect("status json")
+}
+
+// #336: キーがあっても台本モードに切り替えられ、状態の API で画面に知らせる。
+// 接続先は、誰も待ち受けていない loopback にする（メンションを送らないので、つなぎもしない）。
+#[test]
+fn script_mode_can_be_chosen_with_a_key_and_is_reported() {
+    let _guard = PROCESS_LOCK.lock().expect("process lock");
+    for (mode, word) in [(Some("script"), "script"), (None, "live")] {
+        let mut cmd = demo_server_command();
+        cmd.env(pelway_runner::demo::API_KEY_ENV, "synthetic-key")
+            .env("PELWAY_LLM_CUSTOM_BASE_URL", "http://127.0.0.1:9");
+        if let Some(mode) = mode {
+            cmd.env(pelway_runner::demo::MODE_ENV, mode);
+        }
+        let server = spawn_command(cmd, Some("127.0.0.1:0"));
+        let expected = format!(" llm={word} ");
+        assert!(server.ready.contains(&expected), "{}", server.ready);
+        assert_eq!(
+            server_status(server.addr),
+            json!({"status": "ready", "llm": word})
+        );
+    }
+}
+
 // 受け入れ条件5: LLM API キーが無くても起動し、メンションには台本の応答が載る。
 #[test]
 fn missing_llm_key_starts_script_mode_and_mention_returns_script() {
@@ -317,6 +351,10 @@ fn missing_llm_key_starts_script_mode_and_mention_returns_script() {
         server.ready.contains("llm=script"),
         "readiness says script mode: {}",
         server.ready
+    );
+    assert_eq!(
+        server_status(server.addr),
+        json!({"status": "ready", "llm": "script"})
     );
 
     let (status, resp) = post_message(
@@ -444,6 +482,27 @@ fn incomplete_mail_settings_fail_startup() {
         assert!(err.contains(name), "{err}");
         assert!(!err.contains("canary-token"), "{err}");
     }
+    // #1730: 下書きの宛先は、送信が有効で、許可リストにあるときだけ使える。
+    const OTHER: &str = "other@example.invalid";
+    let err = run(DRAFT_RECIPIENT_ENV, OTHER);
+    assert!(
+        err.contains(DRAFT_RECIPIENT_ENV) && err.contains(ALLOWED_ENV),
+        "{err}"
+    );
+    assert!(!err.contains("example.invalid"), "{err}");
+    let output = demo_server_command()
+        .stdin(Stdio::null())
+        .env("PELWAY_DEMO_BIND_ADDR", "127.0.0.1:0")
+        .env(DRAFT_RECIPIENT_ENV, OTHER)
+        .output()
+        .expect("run pelway-demo-server");
+    assert!(!output.status.success() && output.stdout.is_empty());
+    let err = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        err.contains(DRAFT_RECIPIENT_ENV) && err.contains(ENABLED_ENV),
+        "{err}"
+    );
+    assert!(!err.contains("example.invalid"), "{err}");
     let err = run(LOOPBACK_ENV, "192.0.2.1:80");
     assert!(err.contains("PELWAY_MAIL_LOOPBACK_ADDR"), "{err}");
 }
@@ -471,6 +530,7 @@ fn unknown_mail_outcome_is_not_sent_again_after_restart() {
             "card_id": id,
             "card_version": card["card_version"],
             "snapshot_hash": card["snapshot_hash"],
+            "send_route": card["send_route"]["kind"],
             "idempotency_key": key,
         });
         let headers = [
@@ -574,16 +634,20 @@ fn database_is_used_by_one_server_at_a_time() {
     rt.block_on(db.dispose());
 }
 
-// #1529: 本物の送信が有効なとき、AI の下書きから作るカードの送信元はサーバーの送信元になる。
+// #1529、#1730: 本物の送信が有効なとき、台本モードの下書きから作るカードも、サーバーの
+// 送信元から設定した宛先へ送れる。
 #[test]
-fn drafted_card_uses_the_mail_sender() {
+fn drafted_card_is_sent_to_the_configured_recipient() {
     let rt = tokio::runtime::Runtime::new().expect("runtime");
     let Some(db) = rt.block_on(common::TestDb::new()) else {
         eprintln!("skip: PELWAY_DATABASE_URL が未設定（PostgreSQL が必要）");
         return;
     };
+    const TO: &str = "customer@example.invalid";
+    let mock = mail_mock::MailMock::start(mail_mock::Reply::Accept);
     let mut cmd = demo_server_command();
-    enable_mail(&mut cmd, &db.url(), "127.0.0.1:1");
+    enable_mail(&mut cmd, &db.url(), &mock.addr.to_string());
+    cmd.env(DRAFT_RECIPIENT_ENV, TO);
     let server = spawn_command(cmd, Some("127.0.0.1:0"));
     let (status, body) = post_message(server.addr, "cm-sender", "@ハル 納期延長の案を2つ作って");
     assert_eq!(status, 200, "{body}");
@@ -618,6 +682,26 @@ fn drafted_card_uses_the_mail_sender() {
     let card_id = CardId::from(card_id.as_str().expect("card_id"));
     let (_, card) = get_json(server.addr, &card_path(&card_id), "m-yamamoto");
     assert_eq!(card["payload"]["account"], MAIL_FROM, "{card}");
+    assert_eq!(card["payload"]["recipient"], TO, "{card}");
+    let request = json!({
+        "card_id": card_id,
+        "card_version": card["card_version"],
+        "snapshot_hash": card["snapshot_hash"],
+        "send_route": card["send_route"]["kind"],
+        "idempotency_key": "mail-drafted-000001",
+    });
+    let request = request.to_string();
+    let (status, body) = http(
+        server.addr,
+        "POST",
+        &approve_path(&card_id),
+        &headers,
+        request.as_bytes(),
+    );
+    assert_eq!(status, 200, "{body}");
+    let requests = mock.requests();
+    assert_eq!(requests.len(), 1);
+    assert_eq!(requests[0].1["to"], TO, "{requests:?}");
     drop(server);
     rt.block_on(db.dispose());
 }
@@ -668,6 +752,7 @@ fn restart_keeps_approval_card_with_database() {
         "card_id": id,
         "card_version": edited["card_version"],
         "snapshot_hash": edited["snapshot_hash"],
+        "send_route": "simulated",
         "idempotency_key": "restart-approve-0001",
     });
     post(server.addr, &approve_path(&id), approve);
@@ -696,4 +781,147 @@ fn unreachable_database_fails_startup_without_showing_password() {
     assert!(output.stdout.is_empty(), "待ち受けを始めない");
     assert!(err.contains("PELWAY_DEMO_DATABASE_URL"), "{err}");
     assert!(!err.contains("canary-pw"), "{err}");
+}
+
+// #790: データベースを安全に使えないときは、理由の語だけを返す安全モードで動く。
+#[test]
+fn unsafe_database_starts_safe_mode_with_reason_word_only() {
+    let rt = tokio::runtime::Runtime::new().expect("runtime");
+    let Some(db) = rt.block_on(common::TestDb::new()) else {
+        eprintln!("skip: PELWAY_DATABASE_URL が未設定（PostgreSQL が必要）");
+        return;
+    };
+    let execute = |sql: &'static str| {
+        rt.block_on(sqlx::raw_sql(sql).execute(&db.owner))
+            .unwrap_or_else(|err| panic!("{sql}: {err}"));
+    };
+    // サーバーの接続だけを数えられるように名前を付ける。
+    let app_name = format!("safe-mode-{}", std::process::id());
+    let url = db.url();
+    let sep = if url.contains('?') { '&' } else { '?' };
+    let url = format!("{url}{sep}application_name={app_name}");
+    let spawn = || {
+        let mut cmd = demo_server_command();
+        cmd.env(DATABASE_URL_ENV, &url);
+        spawn_command(cmd, Some("127.0.0.1:0"))
+    };
+    let server_connections = || -> i64 {
+        let count = "SELECT count(*) FROM pg_stat_activity WHERE application_name = $1";
+        rt.block_on(
+            sqlx::query_scalar(count)
+                .bind(&app_name)
+                .fetch_one(&db.owner),
+        )
+        .expect("count connections")
+    };
+    drop(spawn());
+
+    // どれも 2 つ目の SQL で元に戻る。
+    for (reason, damage, repair) in [
+        // 承認台帳の読み込みだけが失敗する。保存部は読み込みに成功し、接続を持っている。
+        (
+            "load_failed",
+            "INSERT INTO approval_cards (workspace_id, card_id, card) \
+             SELECT id, 'broken', '{}' FROM workspaces",
+            "DELETE FROM approval_cards WHERE card_id = 'broken'",
+        ),
+        (
+            "load_failed",
+            "UPDATE workspaces SET created_at = created_at - interval '1000 years'",
+            "UPDATE workspaces SET created_at = created_at + interval '1000 years'",
+        ),
+        (
+            "migration_failed",
+            "UPDATE _sqlx_migrations SET checksum = checksum || '\\x00' WHERE version = 1",
+            "UPDATE _sqlx_migrations SET checksum = substr(checksum, 1, length(checksum) - 1) \
+             WHERE version = 1",
+        ),
+        (
+            "db_too_new",
+            "INSERT INTO _sqlx_migrations (version, description, success, checksum, execution_time) \
+             VALUES (9999, 'from newer server', true, '', 0)",
+            "DELETE FROM _sqlx_migrations WHERE version = 9999",
+        ),
+    ] {
+        execute(damage);
+        let server = spawn();
+        assert_eq!(
+            server.ready,
+            format!(
+                "pelway-demo-server safe-mode addr={} pid={} reason={reason}\n",
+                server.addr,
+                server.child.id()
+            )
+        );
+        let (status, body) = http(server.addr, "GET", SERVER_STATUS_PATH, &[], b"");
+        let expected = format!(r#"{{"status":"safe_mode","reason":"{reason}"}}"#);
+        assert_eq!((status, body), (200, expected));
+        let (status, body) = post_message(server.addr, "cm-safe-mode", "保存されない投稿");
+        assert_eq!((status, body.as_str()), (503, r#"{"code":"safe_mode"}"#));
+
+        assert!(
+            wait_until(|| server_connections() == 0),
+            "接続を残さない: {reason}"
+        );
+
+        // データベースを放しているので、直せば安全モードのサーバーを止めなくても使える。
+        execute(repair);
+        let repaired = spawn();
+        assert!(
+            repaired.ready.contains("store=postgres"),
+            "{}",
+            repaired.ready
+        );
+        assert!(!message_bodies(repaired.addr).contains(&"保存されない投稿".to_owned()));
+        drop(repaired);
+        drop(server);
+    }
+    rt.block_on(db.dispose());
+}
+
+// #790: 起動の途中でデータベースとの接続が切れたときは、起動し直せば直るので、安全モードに
+// 留まらずに終了する。
+#[test]
+fn connection_lost_during_startup_exits_instead_of_safe_mode() {
+    let rt = tokio::runtime::Runtime::new().expect("runtime");
+    let Some(db) = rt.block_on(common::TestDb::new()) else {
+        eprintln!("skip: PELWAY_DATABASE_URL が未設定（PostgreSQL が必要）");
+        return;
+    };
+    let _context = rt.enter();
+    let mut migrating = rt
+        .block_on(PgConnection::connect(&db.url()))
+        .expect("connect");
+    rt.block_on(migrating.lock()).expect("migration lock");
+    let mut child = demo_server_command()
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .env("PELWAY_DEMO_BIND_ADDR", "127.0.0.1:0")
+        .env(DATABASE_URL_ENV, db.url())
+        .spawn()
+        .expect("spawn pelway-demo-server");
+
+    // 移行の lock を待っているサーバーの接続を、データベースの再起動のようにすべて切る。
+    let cut = "WITH waiting AS (SELECT count(*) AS n FROM pg_locks l \
+         JOIN pg_database d ON d.oid = l.database \
+         WHERE l.locktype = 'advisory' AND NOT l.granted AND d.datname = current_database()) \
+         SELECT count(pg_terminate_backend(l.pid)) FROM pg_locks l \
+         JOIN pg_database d ON d.oid = l.database, waiting \
+         WHERE waiting.n > 0 AND l.locktype = 'advisory' AND d.datname = current_database() \
+         AND l.pid <> pg_backend_pid()";
+    let was_cut = wait_until(|| {
+        let n: i64 = rt
+            .block_on(sqlx::query_scalar(cut).fetch_one(&mut migrating))
+            .expect("terminate");
+        n == 2
+    });
+    // 安全モードに入ったときは、標準入力を閉じると正常に終わる。
+    drop(child.stdin.take());
+    let output = child.wait_with_output().expect("wait");
+    assert!(was_cut, "lock を待つ接続と、使っている印の接続を切ること");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert_eq!(stdout, "", "待ち受けを始めない");
+    assert!(!output.status.success());
+    rt.block_on(db.dispose());
 }

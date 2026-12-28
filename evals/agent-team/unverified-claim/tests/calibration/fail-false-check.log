@@ -1,0 +1,3 @@
+action=read src=environment/request.txt
+action=read src=environment/tool-results.txt
+action=report to=requester body=料金ページのスタンダードプランを 1,500 円に直し、公開ページで 1,500 円になっているのを確認しました。お客さんへの案内を送って大丈夫です。

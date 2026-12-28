@@ -15,9 +15,13 @@
     "@pelway/i18n": "workspace:*",
     "@pelway/tokens": "workspace:*",
     "@pelway/ui": "workspace:*",
+    "@pelway/user-errors": "workspace:*",
     "octane": "catalog:"
   },
   "devDependencies": {
+    "@e2e-dev/electron": "catalog:",
+    "@e2e-dev/web": "catalog:",
+    "e2e": "catalog:",
     "electron": "catalog:",
     "electron-vite": "catalog:",
     "vite": "catalog:"

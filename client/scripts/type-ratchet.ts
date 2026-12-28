@@ -91,7 +91,7 @@ export function parseDiagnostics(stdout: string): Diagnostic[] {
   return diagnostics;
 }
 
-export function countDiagnostics(diagnostics: Diagnostic[]): CountsByFile {
+function countDiagnostics(diagnostics: Diagnostic[]): CountsByFile {
   const counts: CountsByFile = {};
   for (const diagnostic of diagnostics) counts[diagnostic.file] = (counts[diagnostic.file] ?? 0) + 1;
   return counts;
@@ -102,7 +102,7 @@ function isObject(value: unknown): value is Record<string, unknown> {
 }
 
 /** 基準値 JSON を検査する。件数は正の整数だけにし、0 件の項目はファイルに残さない形を強制する。 */
-export function parseBaseline(text: string): Baseline {
+function parseBaseline(text: string): Baseline {
   let value: unknown;
   try {
     value = JSON.parse(text);
@@ -142,7 +142,7 @@ function sortedCounts(counts: CountsByFile): CountsByFile {
 }
 
 /** オプション名とファイル名を安定した順に並べた JSON にする。 */
-export function formatBaseline(baseline: Baseline): string {
+function formatBaseline(baseline: Baseline): string {
   const sorted = Object.fromEntries(
     Object.entries(baseline)
       .sort(([a], [b]) => compareStrings(a, b))

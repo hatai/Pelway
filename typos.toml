@@ -29,7 +29,7 @@ virtua = "virtua"
 # Azure Kubernetes Service の略称 AKS と、デザインサービスの実名 Canva（docs/competitors/）。
 aks = "aks"
 canva = "canva"
-# pelway-client-ui のテストが "rgba(" を分割組み立てするための断片（no_color_values.rs）。
+# 正規表現の `(ba)?sh`（bash か sh に当てる）の断片。
 ba = "ba"
 # POSIX の基本正規表現（Basic Regular Expressions）の略号（docs/worklogs/issue-220.md）。
 bre = "bre"

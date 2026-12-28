@@ -23,11 +23,14 @@ check agents_hard_rule AGENTS.md \
   'run without a dedicated sandbox' \
   'Neither a bot approval nor a QA result for the same SHA is a merge condition' \
   'the rules in this section win wherever a skill or another doc still disagrees with them'
+check agents_mcp_fallback AGENTS.md \
+  "may perform the same GitHub operations with T3's MCP tools"
 check agents_external_input AGENTS.md \
   'is given to an agent only after a person with write access has read and accepted it' \
   'No automated check enforces this'
 check agents_merge_and_stop AGENTS.md \
   'may submit the PR with `/trunk merge`' \
+  'the PR has the review result comment of every required reviewer' \
   'Neither the changed paths nor the number of reviews reserves a merge for hatai' \
   '**Always stop** for these three' \
   'leave a warning and continue'
@@ -76,6 +79,36 @@ check policy_login_change_merge .agents/skills/command-team/references/merge.md 
 check review_pr_external_participants .agents/skills/review-pr/references/basis.md \
   '`[external_participants]`' \
   '<!-- external-participants-add login=<login> list=<collaborators|platform_identities> -->'
+
+# Codex は自身の sandbox のために gh が通信できないことがある（Issue #1550）。
+check codex_review_request .agents/skills/implement-issue/references/review.md \
+  '`runtimeMode: "auto"`' \
+  'git fetch origin main <PR のブランチ>'
+# 委託元は Issue と PR のコメントの決定を確かめて渡す（Issue #1621）。
+check codex_review_decision_sources .agents/skills/implement-issue/references/review.md \
+  'Issue と PR のコメントにある決定' \
+  '「PR のコメントの決定」' \
+  '「Issue の読み方」'
+check codex_review_decision_makers_rfa .agents/skills/implement-issue/references/review.md \
+  '`[decision_makers]`' \
+  '`ready-for-agent`' \
+  '指示に書く' \
+  '`決定のコメント:` の行は「なし」と書く' \
+  '両方は要らない'
+check basis_pr_decision_command .agents/skills/review-pr/references/basis.md \
+  '## PR のコメントの決定' \
+  'repos/hatai/Pelway/issues/<PR 番号>/comments' \
+  '.user.login == "hatai" and .created_at == .updated_at' \
+  '確かめたものとして扱い' \
+  '確かめの結果が渡されていなければ'
+check codex_review_fallback .agents/skills/review-pr/SKILL.md \
+  '`pull_request_read`' \
+  '`read_issue`' \
+  '`pull_request_respond`' \
+  'git show origin/main:<パス>' \
+  '`author_association`'
+check codex_deny_read docs/dev-environment.md \
+  '`runtimeMode: "auto"`'
 
 check qa_optional docs/agents/qa-checklist.md \
   '結果もマージの条件ではない' \

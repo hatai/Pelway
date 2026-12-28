@@ -131,7 +131,7 @@ export function scanUiText(fileName: string, sourceText: string): Issue[] {
   return issues;
 }
 
-export function runUiTextCheck(clientDir: string, err: (line: string) => void = console.error): number {
+function runUiTextCheck(clientDir: string, err: (line: string) => void = console.error): number {
   const roots = [join(clientDir, "apps/desktop/src/renderer"), join(clientDir, "packages/ui")];
   const failures = ast.sourceFilesInRoots(roots, clientDir).flatMap((file) =>
     scanUiText(file, ast.readRegularFile(file, clientDir)).map((found) => {

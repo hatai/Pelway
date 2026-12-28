@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # verify-run の機械な部分（応答の分解・本文の伏せ字・loopback 以外の数え方・証拠の置き場の検査・引数の検査）のテスト。
-# サーバーは起動しない（端から端までの run は SKILL.md の手順で行う）。
+# サーバーは起動しない（端から端までの run は references/verify-run.md の手順で行う）。
 set -uo pipefail
 umask 022
 

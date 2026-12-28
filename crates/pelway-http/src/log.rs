@@ -169,6 +169,10 @@ pub enum Route {
     Card,
     /// 受け渡し（#89。Bot → Bot のタスク受け渡し）。
     Handoffs,
+    /// 担当変更（#335）。
+    Assignee,
+    /// 引き継ぎ欄の読み取り（#335）。
+    Handover,
     /// 根拠記録の作成・読取（QA-GDPR-02 の **仮の経路**。経路名は作業ログ参照）。
     BasisRecords,
     /// 根拠記録の撤回（QA-GDPR-02 の仮の経路。撤回は取得と同じ1操作）。
@@ -187,6 +191,12 @@ pub enum Route {
     Channel,
     /// メッセージの投稿・取得（#327。channel 経路）。
     Messages,
+    /// 添付のダウンロード（#460。channel 経路）。
+    Attachment,
+    /// reply-guard のチャンネル設定（#453。channel 経路）。
+    ReplyGuardSettings,
+    /// サーバーの状態（#790）。
+    ServerStatus,
     /// 経路が確定しない読み取りエラー・未知の経路。
     Unknown,
 }
@@ -250,6 +260,7 @@ pub enum Code {
     RecipientNotAllowed,
     /// 外部への送信 (#1529): カードの送信元がサーバーの送信元と違う。
     SenderMismatch,
+    SendRouteMismatch,
     /// 外部への送信 (#1438): 件名が無いか、添付がある。
     MailContentUnsupported,
     /// 結果不明の確定 (#1436): 違う結果で確定済み。
@@ -262,6 +273,12 @@ pub enum Code {
     NotCurrentDecider,
     /// 受け渡し (#89): 依頼先が依頼元と同じ。
     SelfHandoff,
+    /// 担当変更 (#335): 操作者が今の担当でない。
+    NotCurrentAssignee,
+    /// 担当変更 (#335): 次の担当が今の担当と同じ。
+    SameAssignee,
+    /// 担当変更 (#335): 次の担当がチャンネルにいる人ではない。
+    InvalidAssignee,
     /// A/B 決定 (#328): 経路・本文の判断待ちが無い。
     DecisionNotFound,
     /// A/B 決定 (#328): 経路と本文の decision_id が食い違う。
@@ -284,6 +301,14 @@ pub enum Code {
     OriginNotAllowed,
     /// Host がループバックの許可リストに無い（403。DNS rebinding の遮断）。
     HostNotAllowed,
+    /// 操作者にこの操作の権限が無い（403）。
+    Forbidden,
+    /// reply-guard が人以外の発言を止めた（#453。422）。
+    ReplyGuardBlocked,
+    /// 安全モードで動いているため断った（#790。503）。
+    SafeMode,
+    /// 添付 (#460): 同時に扱える数を超えた（503）。
+    Busy,
     /// 応答は拒否だが対応する結果コードが不明（通常は出ない）。
     Unknown,
 }
@@ -365,6 +390,14 @@ pub enum Event {
         to: Pseudonym,
         depth: u32,
     },
+    /// 担当を変えた（#335）。
+    AssigneeChanged {
+        card: Pseudonym,
+        from: Pseudonym,
+        to: Pseudonym,
+    },
+    /// 引き継ぎ欄を読み取った（#335。中身は出さない）。
+    HandoverRead { card: Pseudonym, actor: Pseudonym },
     /// 拒否した（4xx）。
     Rejected {
         route: Route,
@@ -444,6 +477,11 @@ pub enum Event {
         channel: Pseudonym,
         author: Pseudonym,
         member_kind: ActorKind,
+    },
+    /// 添付をダウンロードした（#460。添付の ID・名前・大きさは出さない）。
+    AttachmentRead {
+        channel: Pseudonym,
+        actor: Pseudonym,
     },
     /// メッセージ一覧を読み取った（#327。件数も項目も出さない）。
     MessagesListed {

@@ -1,4 +1,5 @@
 use pelway_contract::approval::{ApproveError, CommentError, CreateCardError, ReviseSnapshotError};
+use pelway_contract::assignee::AssigneeError;
 use pelway_contract::decision::{CreateDecisionError, DecisionError};
 use pelway_contract::handoff::HandoffError;
 use pelway_contract::ids::InvalidIdempotencyKey;
@@ -17,6 +18,7 @@ fn domain_errors_implement_std_error() {
     assert_std_error::<DecisionError>();
     assert_std_error::<CreateDecisionError>();
     assert_std_error::<HandoffError>();
+    assert_std_error::<AssigneeError>();
     assert_std_error::<StoreError>();
     assert_std_error::<InvalidIdempotencyKey>();
 }

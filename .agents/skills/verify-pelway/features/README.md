@@ -13,7 +13,7 @@ Pelway の振る舞いレベルの feature map。領域ごとに 1 ファイル�
 
 ## 前提条件
 
-- 駆動の前提（Linux・道具・秘密の無い環境・証拠の置き場）は verify-pelway の SKILL.md と `references/command-surface.md` に従う。ここには繰り返さない。
+- 駆動の前提（Linux・道具・秘密の無い環境・証拠の置き場）は `references/verify-run.md` と `references/command-surface.md` に従う。ここには繰り返さない。
 - デモの固定条件: 決定者は `demo-serve` が `m-yamamoto` に固定している。LLM は verify-run では台本モード（実 LLM には接続しない）。保存はメモリだけで、プロセスを止めると投稿・タスク・カードは消える。
 - map を保守するときの基点は、作業を始める時点の main のコードである（同じ PR で振る舞いと map を更新するときの扱いは「規約」を参照）。実装前の機能・統合前の crate を「動く」と書かない。
 
@@ -43,10 +43,10 @@ feature map の棚卸しは、親 spec（Issue #1110）が §8 と呼ぶ週次�
 
 | 領域 | ファイル | `verify-run --feature` | 状態 |
 |---|---|---|---|
-| 承認フロー | `approval-flow.md` | なし | サーバー側は動く（下書き → カード → 直す → 承認 → 疑似送信。HTTP テストで確認）。画面が無いので利用者の道筋は不通（#822） |
+| 承認フロー | `approval-flow.md` | なし | サーバー側は動く（下書き → カード → 直す → 承認 → 疑似送信。HTTP テストで確認）。画面でも、決定から直す・承認・疑似送信まで操作できる（`client-ui.md`） |
 | タスク状態遷移 | `task-state.md` | `decision`（遷移に伴う投稿まで。状態そのものは観測する経路が無い） | 一部だけ観測できる。遷移の検査は crate のテスト |
 | チャンネル・メッセージ | `channel-messages.md` | `decision`（起動の合図・段 2・3・5・9） | 動く |
-| AI Bot 表示と引き継ぎ | `ai-bot-handoff.md` | `decision`（A/B 案の投稿と判断待ち。固定の進捗行そのものは確かめず、引き継ぎは駆動しない） | 進捗表示と案の提示は動く（LLM は台本モード。受付の進捗行は runner のテストが照合、下書き生成中の行を照合する検査は無い）。引き継ぎは利用者の道筋が不通 |
+| AI Bot 表示と引き継ぎ | `ai-bot-handoff.md` | `decision`（A/B 案の投稿と判断待ち。固定の進捗行そのものは確かめず、引き継ぎは駆動しない） | 進捗表示と案の提示は動く（LLM は台本モード。受付の進捗行は runner のテストが照合、下書き生成中の行を照合する検査は無い）。Bot → Bot の引き継ぎは利用者の道筋が不通。業務の担当変更と引き継ぎ欄は、HTTP テストと画面で確認できる |
 | 監査チェックポイント | `audit-checkpoint.md` | なし | サーバーに未統合（参照実装）。crate のテストで確認 |
 
 ## デモの流れの機能
@@ -56,4 +56,4 @@ feature map の棚卸しは、親 spec（Issue #1110）が §8 と呼ぶ週次�
 | ハルへのメンションから A/B 案 | `mention-proposal.md` | `decision`（段 2・4・5） | 動く（LLM は台本モード） |
 | 判断待ちと決定 | `decision.md` | `decision`（段 4・6〜9） | 動く |
 | 決定後のメール下書き | `mail-draft.md` | `mail-draft`（段 10） | 動く（承認カードとして読み直せる。LLM は台本モード） |
-| クライアント画面からの操作 | `client-ui.md` | なし（Electron 開発版の起動確認は手動。run の合否に入れない） | 失敗（依存機能が未完成） |
+| クライアント画面からの操作 | `client-ui.md` | なし（会話の部分は `mise run client:e2e`。run の合否に入れない） | 失敗（依存機能が未完成） |

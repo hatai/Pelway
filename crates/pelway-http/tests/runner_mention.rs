@@ -11,6 +11,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use pelway_contract::approval::{approve_path, card_path, revise_path};
+use pelway_contract::assignee::{assignee_path, handover_path};
 use pelway_contract::decision::{decide_path, decisions_path};
 use pelway_contract::ids::{CardId, ChannelId, DecisionId, MemberId, WorkspaceId};
 use pelway_contract::ledger::ApprovalLedger;
@@ -38,8 +39,20 @@ fn now() -> u64 {
 
 /// 要求スキーマに合う固定の応答を返すフェイクの gateway（下書き要求には
 /// 下書き JSON、それ以外は A/B JSON）。
+/// 文言は runner の台本の応答と変えてある。同じにすると、応答を使えず台本に落ちても合格する。
 struct FakeGateway {
     draft_to: &'static str,
+    /// 届いた要求。
+    requests: Arc<Mutex<Vec<ChatRequest>>>,
+}
+
+impl FakeGateway {
+    fn new(draft_to: &'static str) -> Self {
+        Self {
+            draft_to,
+            requests: Arc::default(),
+        }
+    }
 }
 
 /// 下書きの応答スキーマか（required に `subject` を含むか）で応答を切り分ける。
@@ -56,14 +69,14 @@ impl LlmGateway for FakeGateway {
         let text = if is_draft_schema(&req) {
             json!({
                 "to": self.draft_to,
-                "subject": "案件B 納期のご相談",
-                "body": "お世話になっております。納期を2週間延ばす案で調整させていただけますでしょうか。",
+                "subject": "案件B 納期変更のお願い",
+                "body": "お世話になっております。納期を10日延ばす案で調整させていただけますでしょうか。",
             })
             .to_string()
         } else {
-            r#"{"option_a": "納期を2週間延ばす案", "option_b": "範囲を絞って納期を守る案"}"#
-                .to_owned()
+            r#"{"option_a": "納期を10日延ばす案", "option_b": "先に半分を納める案"}"#.to_owned()
         };
+        self.requests.lock().expect("requests").push(req);
         Ok(ChatReply {
             text,
             usage: Usage::default(),
@@ -82,6 +95,24 @@ fn http(
     headers: &[(&str, &str)],
     body: &[u8],
 ) -> (u16, Value) {
+    let response = http_text(addr, method, path, headers, body);
+    let status = response
+        .split_whitespace()
+        .nth(1)
+        .and_then(|s| s.parse().ok())
+        .expect("status line");
+    let body = response.split_once("\r\n\r\n").map_or("", |(_, b)| b);
+    (status, serde_json::from_str(body).unwrap_or(Value::Null))
+}
+
+/// 応答を、ヘッダーも含めてそのまま返す。
+fn http_text(
+    addr: SocketAddr,
+    method: &str,
+    path: &str,
+    headers: &[(&str, &str)],
+    body: &[u8],
+) -> String {
     let mut stream = TcpStream::connect(addr).expect("connect");
     let mut req = format!("{method} {path} HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n");
     for (k, v) in headers {
@@ -93,13 +124,7 @@ fn http(
     let _ = stream.shutdown(Shutdown::Write);
     let mut buf = String::new();
     stream.read_to_string(&mut buf).expect("read response");
-    let status = buf
-        .split_whitespace()
-        .nth(1)
-        .and_then(|s| s.parse().ok())
-        .expect("status line");
-    let body = buf.split_once("\r\n\r\n").map_or("", |(_, b)| b);
-    (status, serde_json::from_str(body).unwrap_or(Value::Null))
+    buf
 }
 
 /// 操作者 `member` の合成ヘッダー付きで JSON を送る。
@@ -126,11 +151,11 @@ fn wait_until(mut f: impl FnMut() -> bool) -> bool {
 
 /// デモ seed とフェイクの LLM の runner を付けたサーバーを立てる。
 fn start_server() -> (SocketAddr, SharedLedger, SharedDataStore, Arc<Runner>) {
-    start_server_with("B社 ご担当者", None)
+    start_server_with(FakeGateway::new("B社 ご担当者"), None)
 }
 
 fn start_server_with(
-    draft_to: &'static str,
+    gateway: FakeGateway,
     mailer: Option<Mailer>,
 ) -> (SocketAddr, SharedLedger, SharedDataStore, Arc<Runner>) {
     let store: SharedDataStore = Arc::new(Mutex::new(DataStore::new_demo_seeded(now())));
@@ -146,10 +171,11 @@ fn start_server_with(
             llm_basis: PurposeId::P06,
             llm_timeout: Duration::from_secs(30),
             account,
+            draft_recipient: None,
         },
         Arc::clone(&store),
         Arc::clone(&ledger),
-        Arc::new(FakeGateway { draft_to }),
+        Arc::new(gateway),
     ));
     let server = serve_with_mailer(
         "127.0.0.1:0".parse().unwrap(),
@@ -206,8 +232,8 @@ fn posted_mention_to_bot_runs_task_to_pending_decision() {
     assert!(
         bot_posts
             .iter()
-            .any(|b| b.contains("案A: 納期を2週間延ばす案")
-                && b.contains("案B: 範囲を絞って納期を守る案")),
+            .any(|b| b.contains("案A: 納期を10日延ばす案")
+                && b.contains("案B: 先に半分を納める案")),
         "A/B 案が投稿される: {bot_posts:?}"
     );
     let pending = ledger.lock().expect("ledger").pending_decisions(
@@ -229,7 +255,7 @@ fn posted_mention_to_bot_runs_task_to_pending_decision() {
     let task = runner.task(&task_id).expect("task");
     let draft = task.draft.as_ref().expect("下書きのデータ");
     assert_eq!(draft.to, "B社 ご担当者");
-    assert!(draft.body.contains("納期を2週間延ばす案"));
+    assert!(draft.body.contains("納期を10日延ばす案"));
     let bot_posts: Vec<String> = store
         .lock()
         .expect("store")
@@ -271,14 +297,13 @@ fn runner_entry_refuses_non_loopback_listen() {
         llm_basis: PurposeId::P06,
         llm_timeout: Duration::from_secs(30),
         account: SIMULATED_ACCOUNT.to_owned(),
+        draft_recipient: None,
     };
     let runner = Arc::new(Runner::new(
         config,
         Arc::clone(&store),
         Arc::clone(&ledger),
-        Arc::new(FakeGateway {
-            draft_to: "B社 ご担当者",
-        }),
+        Arc::new(FakeGateway::new("B社 ご担当者")),
     ));
     let serve = |addr: &str| {
         let addr: SocketAddr = addr.parse().unwrap();
@@ -311,16 +336,19 @@ fn runner_entry_refuses_non_loopback_listen() {
 
 // ---- 承認カード（#332） ----
 
-// #1438: 許可した宛先の下書きを AI が作っても、人が承認するまで本物の送信は始まらない。
-#[test]
-fn bot_messages_alone_never_send_mail() {
-    const TO: &str = "allowed@example.invalid";
-    let mock = mail_mock::MailMock::start(mail_mock::Reply::Accept);
+/// 模擬サーバーへ送るサーバーで、AI が下書きした承認カードができるまで進める。
+/// サーバー、カード、承認の要求を返す。
+fn draft_mail_card(
+    mock: &mail_mock::MailMock,
+    token: &str,
+    gateway: FakeGateway,
+) -> (SocketAddr, CardId, Value) {
+    let to = gateway.draft_to;
     let client =
-        pelway_mail::MailClient::for_loopback(mock.addr, "acct0", "tok", Duration::from_secs(5))
+        pelway_mail::MailClient::for_loopback(mock.addr, "acct0", token, Duration::from_secs(5))
             .expect("client");
-    let mailer = Mailer::new(client, "from@example.invalid", &[TO]).expect("mailer");
-    let (addr, ledger, _store, runner) = start_server_with(TO, Some(mailer));
+    let mailer = Mailer::new(client, "from@example.invalid", &[to]).expect("mailer");
+    let (addr, ledger, _store, runner) = start_server_with(gateway, Some(mailer));
     post_mention(addr);
     let decider = MemberId::from("m-yamamoto");
     let workspace = WorkspaceId::from(DEMO_WORKSPACE_ID);
@@ -337,29 +365,109 @@ fn bot_messages_alone_never_send_mail() {
             .task(&task_id)
             .is_some_and(|t| t.state == TaskState::AwaitingSendApproval)
     }));
-    let inbox = ledger.lock().expect("ledger").inbox(&workspace, &decider);
+    let ledger = ledger.lock().expect("ledger");
+    let inbox = ledger.inbox(&workspace, &decider);
     let card_id = inbox.needs_my_decision[0].card_id.clone();
-    assert_eq!(mock.requests().len(), 0, "承認するまで送らない");
-
-    let card = ledger.lock().expect("ledger").card(&card_id).cloned();
-    let card = card.expect("card");
-    let request = json!({
+    let card = ledger.card(&card_id).expect("card");
+    let approval = json!({
         "card_id": card_id.as_str(),
         "card_version": card.card_version,
         "snapshot_hash": card.snapshot_hash,
+        "send_route": "loopback",
         "idempotency_key": "approve-draft-mail-0001",
     });
-    let (status, outcome) = post_as(addr, &approve_path(&card_id), "m-yamamoto", &request);
+    (addr, card_id, approval)
+}
+
+// #1438: 許可した宛先の下書きを AI が作っても、人が承認するまで本物の送信は始まらない。
+#[test]
+fn bot_messages_alone_never_send_mail() {
+    let mock = mail_mock::MailMock::start(mail_mock::Reply::Accept);
+    let gateway = FakeGateway::new("allowed@example.invalid");
+    let (addr, card_id, approval) = draft_mail_card(&mock, "tok", gateway);
+    assert_eq!(mock.requests().len(), 0, "承認するまで送らない");
+
+    let (status, outcome) = post_as(addr, &approve_path(&card_id), "m-yamamoto", &approval);
     assert_eq!(status, 200, "{outcome}");
     assert_eq!(mock.requests().len(), 1, "承認すると 1 通だけ送る");
 }
 
-/// 依頼 → A/B 案 → 案A の決定 → メール下書き → 承認カード → 直す → 承認 → 疑似送信を
-/// HTTP で通す。失効・重なり・拒否の細かい確認は `http.rs` にある。
+// #1429: 提供元のトークンは提供元にだけ渡し、画面への応答と AI への入力に出さない。
 #[test]
-fn draft_becomes_an_approval_card_and_is_sent_after_approval() {
-    let (addr, ledger, _store, _runner) = start_server();
-    let get = |path: &str| http(addr, "GET", &format!("{path}?actor=m-yamamoto"), &[], b"").1;
+fn mail_token_reaches_only_the_provider() {
+    const TOKEN: &str = "PELWAY-CANARY-TOKEN-8R2M";
+    for reply in [mail_mock::Reply::Accept, mail_mock::Reply::Close] {
+        let mock = mail_mock::MailMock::start(reply);
+        let gateway = FakeGateway::new("allowed@example.invalid");
+        let llm_requests = Arc::clone(&gateway.requests);
+        let (addr, card_id, approval) = draft_mail_card(&mock, TOKEN, gateway);
+        let headers = [
+            ("x-pelway-member-id", "m-yamamoto"),
+            ("x-pelway-member-kind", "human"),
+        ];
+        let approve = |key: &str| {
+            let mut approval = approval.clone();
+            approval["idempotency_key"] = json!(key);
+            let body = approval.to_string();
+            http_text(
+                addr,
+                "POST",
+                &approve_path(&card_id),
+                &headers,
+                body.as_bytes(),
+            )
+        };
+        let workspace = WorkspaceId::from(DEMO_WORKSPACE_ID);
+        let mut responses = vec![
+            approve("approve-canary-000001"),
+            approve("approve-canary-000002"),
+        ];
+        for path in [
+            card_path(&card_id),
+            handover_path(&card_id),
+            channel_messages_path(&ChannelId::from(DEMO_CHANNEL_ID)),
+            decisions_path(&workspace),
+            format!("/v1/workspaces/{DEMO_WORKSPACE_ID}/inbox"),
+        ] {
+            let path = format!("{path}?actor=m-yamamoto");
+            let response = http_text(addr, "GET", &path, &headers, b"");
+            assert!(response.starts_with("HTTP/1.1 200"), "{path}: {response}");
+            responses.push(response);
+        }
+
+        // 目印が実際に使われ、応答と入力を捕まえられていることも確かめる。
+        let sent = mock.requests();
+        assert_eq!(sent.len(), 1);
+        assert!(sent[0].0.contains(TOKEN), "提供元には渡す");
+        assert!(responses[0].starts_with("HTTP/1.1 200"), "{}", responses[0]);
+        assert!(responses[1].starts_with("HTTP/1.1 409"), "{}", responses[1]);
+        let llm_requests = llm_requests.lock().expect("requests");
+        assert_eq!(llm_requests.len(), 2, "案と下書きの 2 回");
+        let llm_input = format!("{llm_requests:?}");
+        assert!(llm_input.contains("納期延長の案"), "{llm_input}");
+        for text in responses.iter().chain([&llm_input]) {
+            assert_eq!(text.matches(TOKEN).count(), 0, "{text}");
+        }
+    }
+}
+
+/// デモ台本の、依頼 → A/B 案 → 案A の決定 → メール下書き → 承認カード → 直す → 旧版の承認の拒否 →
+/// 再承認 → 疑似送信を通し、サーバーと、疑似送信したカードと本文を返す。利用者と同じく HTTP だけで
+/// 操作し、結果も HTTP で読む。失効・重なり・拒否の細かい確認は `http.rs` にある。
+fn run_demo_until_sent() -> (SocketAddr, CardId, String) {
+    let (addr, ..) = start_server();
+    let get = |path: &str| {
+        let (status, json) = http(addr, "GET", &format!("{path}?actor=m-yamamoto"), &[], b"");
+        assert_eq!(status, 200, "{path}: {json}");
+        json
+    };
+    let hal_said = |parts: &[&str]| {
+        let messages = get(&channel_messages_path(&ChannelId::from(DEMO_CHANNEL_ID)));
+        messages.as_array().expect("messages").iter().any(|m| {
+            let body = m["body"].as_str().expect("body");
+            m["author_id"] == DEMO_HAL_MEMBER_ID && parts.iter().all(|part| body.contains(part))
+        })
+    };
     post_mention(addr);
     let pending = decisions_path(&WorkspaceId::from(DEMO_WORKSPACE_ID));
     let mut decision = Value::Null;
@@ -367,6 +475,8 @@ fn draft_becomes_an_approval_card_and_is_sent_after_approval() {
         decision = get(&pending)[0].clone();
         decision.is_object()
     }));
+    let options = ["案A: 納期を10日延ばす案", "案B: 先に半分を納める案"];
+    assert!(wait_until(|| hal_said(&options)), "A/B 案が会話に出る");
     let id = DecisionId::from(decision["decision_id"].as_str().expect("decision_id"));
     decide_a(addr, &id, decision["version"].as_u64().expect("version"));
 
@@ -381,7 +491,15 @@ fn draft_becomes_an_approval_card_and_is_sent_after_approval() {
     );
     assert_eq!(inbox.as_array().map(Vec::len), Some(1));
     let card_id = CardId::from(inbox[0]["card_id"].as_str().expect("card_id"));
-    let sends = || ledger.lock().expect("ledger").send_log().len();
+    assert!(
+        wait_until(|| hal_said(&["メール下書き", "案件B 納期変更のお願い"])),
+        "下書きが会話に出る"
+    );
+    let sends = || {
+        get(&handover_path(&card_id))["sent"]
+            .as_array()
+            .map(Vec::len)
+    };
 
     // 宛先と本文が下書きの中身で固定されている。
     let card = get(&card_path(&card_id));
@@ -392,10 +510,10 @@ fn draft_becomes_an_approval_card_and_is_sent_after_approval() {
     let payload = &card["payload"];
     assert_eq!(payload["action_kind"], "customer_send");
     assert_eq!(payload["recipient"], "B社 ご担当者");
-    assert_eq!(payload["subject"], "案件B 納期のご相談");
+    assert_eq!(payload["subject"], "案件B 納期変更のお願い");
     let body = payload["body"].as_str().expect("body");
-    assert!(body.contains("納期を2週間延ばす案"), "{body}");
-    assert_eq!(sends(), 0, "承認するまで送らない");
+    assert!(body.contains("納期を10日延ばす案"), "{body}");
+    assert_eq!(sends(), Some(0), "承認するまで送らない");
 
     let new_body = format!("{body}。");
     let request = json!({"card_id": card_id.as_str(), "card_version": 1, "body": new_body});
@@ -406,16 +524,128 @@ fn draft_becomes_an_approval_card_and_is_sent_after_approval() {
             "card_id": card_id.as_str(),
             "card_version": seen["card_version"],
             "snapshot_hash": seen["snapshot_hash"],
+            "send_route": "simulated",
             "idempotency_key": key,
         });
         post_as(addr, &approve_path(&card_id), "m-yamamoto", &request)
     };
-    assert_eq!(approve(&card, "approve-old-version-0001").0, 409);
-    assert_eq!(sends(), 0);
+    let (status, refused) = approve(&card, "approve-old-version-0001");
+    assert_eq!(
+        (status, &refused["code"]),
+        (409, &json!("version_conflict"))
+    );
+    assert_eq!(sends(), Some(0));
     let (status, outcome) = approve(&revised, "approve-new-version-0001");
     assert_eq!(status, 200, "{outcome}");
     assert_eq!(outcome["state"], "sent_awaiting_reply");
     assert_eq!(outcome["recipient"], "B社 ご担当者");
     assert_eq!(outcome["body"], new_body);
-    assert_eq!(sends(), 1);
+    assert_eq!(sends(), Some(1));
+    (addr, card_id, new_body)
+}
+
+/// デモ台本の全体（#391）。疑似送信まで通した後、担当を田中から佐藤へ変える（#335）。
+/// 引き継ぎ欄は実際の決定と送信から組み立てられ、担当を変えても待ち先と承認者は変わらない。
+#[test]
+fn demo_script_runs_over_http_from_request_to_handover() {
+    let (addr, card_id, sent_body) = run_demo_until_sent();
+    let handover = || {
+        let path = format!("{}?actor=m-sato", handover_path(&card_id));
+        let (status, json) = http(addr, "GET", &path, &[], b"");
+        assert_eq!(status, 200, "{json}");
+        json
+    };
+    let before = handover();
+    assert_eq!(before["assignee"], "m-tanaka", "最初の担当は依頼した人");
+    assert_eq!(before["assignee_changes"], json!([]));
+
+    let change = |member: &str, to: &str| {
+        let body = json!({"card_id": card_id.as_str(), "to": to});
+        post_as(addr, &assignee_path(&card_id), member, &body)
+    };
+    let (status, changed) = change("m-tanaka", "m-sato");
+    assert_eq!(status, 200, "{changed}");
+    assert_eq!(changed["from"], "m-tanaka");
+    assert_eq!(changed["to"], "m-sato");
+
+    let after = handover();
+    assert_eq!(after["assignee"], "m-sato");
+    assert_eq!(after["assignee_changes"], json!([changed]));
+
+    let decisions = after["decisions"].as_array().expect("decisions");
+    assert_eq!(decisions.len(), 1);
+    assert_eq!(decisions[0]["selected"]["option_id"], "a");
+    assert_eq!(decisions[0]["selected"]["body"], "納期を10日延ばす案");
+    assert_eq!(decisions[0]["decider"], "m-yamamoto");
+
+    let sent = after["sent"].as_array().expect("sent");
+    assert_eq!(sent.len(), 1);
+    assert_eq!(sent[0]["simulated"], true);
+    assert_eq!(sent[0]["payload"]["recipient"], "B社 ご担当者");
+    assert_eq!(sent[0]["payload"]["subject"], "案件B 納期変更のお願い");
+    assert_eq!(sent[0]["payload"]["body"], sent_body, "直した後の本文");
+
+    assert_eq!(after["current_state"], "sent_awaiting_reply");
+    let customer = json!({"kind": "recipient", "recipient": "B社 ご担当者"});
+    assert_eq!(after["waiting_on"], customer);
+    for key in ["decisions", "sent", "current_state", "waiting_on"] {
+        assert_eq!(before[key], after[key], "担当変更で {key} は変わらない");
+    }
+    let card_url = format!("{}?actor=m-sato", card_path(&card_id));
+    let card = http(addr, "GET", &card_url, &[], b"").1;
+    assert_eq!(card["decider"], "m-yamamoto", "承認者は変わらない");
+
+    // もう担当でない田中は変えられず、今の担当が分かる。
+    let (status, refused) = change("m-tanaka", "m-yamamoto");
+    assert_eq!(status, 409);
+    assert_eq!(
+        refused,
+        json!({"code": "not_current_assignee", "current": "m-sato"})
+    );
+    assert_eq!(handover(), after, "断った要求は何も変えない");
+}
+
+/// 担当変更の拒否（#335）。どれも担当を変えない。
+#[test]
+fn invalid_assignee_changes_are_refused() {
+    let (addr, card_id, _) = run_demo_until_sent();
+    let path = assignee_path(&card_id);
+    let to = |member: &str| json!({"card_id": card_id.as_str(), "to": member});
+    let refused = |path: &str, body: &Value, status: u16, code: &str| {
+        let (got, json) = post_as(addr, path, "m-tanaka", body);
+        assert_eq!((got, json["code"].as_str()), (status, Some(code)), "{body}");
+    };
+    refused(&path, &to("m-tanaka"), 422, "same_assignee");
+    refused(&path, &to("m-nobody"), 422, "invalid_assignee");
+    refused(&path, &to(DEMO_HAL_MEMBER_ID), 422, "invalid_assignee");
+    refused(&path, &json!({"to": "m-sato"}), 400, "bad_request");
+    let other = CardId::from("card-absent");
+    refused(
+        &assignee_path(&other),
+        &to("m-sato"),
+        422,
+        "card_id_mismatch",
+    );
+    let absent = json!({"card_id": "card-absent", "to": "m-sato"});
+    refused(&assignee_path(&other), &absent, 404, "card_not_found");
+
+    let body = to("m-sato").to_string();
+    let bot = [
+        ("x-pelway-member-id", "m-tanaka"),
+        ("x-pelway-member-kind", "bot"),
+    ];
+    let (status, json) = http(addr, "POST", &path, &bot, body.as_bytes());
+    assert_eq!((status, json["code"].as_str()), (403, Some("not_human")));
+    let (status, _) = http(addr, "POST", &path, &[], body.as_bytes());
+    assert_eq!(status, 400, "操作者のヘッダーが無い");
+
+    let read = |card: &CardId, query: &str| {
+        let path = format!("{}{query}", handover_path(card));
+        http(addr, "GET", &path, &[], b"")
+    };
+    assert_eq!(read(&other, "?actor=m-sato").0, 404);
+    assert_eq!(read(&card_id, "").0, 400, "actor が無い");
+    let (_, handover) = read(&card_id, "?actor=m-sato");
+    assert_eq!(handover["assignee"], "m-tanaka");
+    assert_eq!(handover["assignee_changes"], json!([]));
 }

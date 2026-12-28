@@ -134,7 +134,7 @@ set -u
 MODE="$1"
 export MISE_AUTO_INSTALL=false MISE_EXEC_AUTO_INSTALL=false MISE_NOT_FOUND_AUTO_INSTALL=false
 export HOME="$ROOT/home" XDG_STATE_HOME="$ROOT/state" XDG_CONFIG_HOME="$ROOT/config" MOCK="$ROOT/mock"
-unset PELWAY_WATCH_DEVELOPER
+unset PELWAY_WATCH_DEVELOPER PELWAY_WATCH_DISK_LOW_GB
 # fake repo は git 管理でないため、patrol-state の置き場は
 # 環境変数で明示する（他の conductor-watch テストと同じやり方）。
 export PELWAY_PATROL_STATE="$ROOT/state/pelway/patrol-state.json"
@@ -239,6 +239,14 @@ if [[ "$MODE" == systemd ]]; then
   waitn 1
   t "systemd: unset-environment clears PELWAY_WATCH_DEVELOPER on unset restart" has "$MOCK/systemctl.log" "^--user unset-environment PELWAY_WATCH_DEVELOPER$"
   t "systemd: import-environment omits PELWAY_WATCH_DEVELOPER on unset restart" nhas "$MOCK/systemctl.log" "import-environment .*PELWAY_WATCH_DEVELOPER"
+  t "systemd: unset-environment clears PELWAY_WATCH_DISK_LOW_GB when unset" has "$MOCK/systemctl.log" "^--user unset-environment PELWAY_WATCH_DISK_LOW_GB$"
+  p4="$(pids)"
+  kill "$p4" 2>/dev/null; wait0
+  : > "$MOCK/systemctl.log"
+  PELWAY_WATCH_DISK_LOW_GB=50 bash "$ENS" >>"$MOCK/out.log" 2>&1
+  waitn 1
+  t "systemd: import-environment includes PELWAY_WATCH_DISK_LOW_GB when set" has "$MOCK/systemctl.log" "^--user import-environment .*PELWAY_WATCH_DISK_LOW_GB"
+  t "systemd: unset-environment skipped when PELWAY_WATCH_DISK_LOW_GB set" nhas "$MOCK/systemctl.log" "unset-environment PELWAY_WATCH_DISK_LOW_GB"
 else
   t "fallback: no systemctl on PATH"     eq "$(command -v systemctl || echo none)" "none"
   bash "$ENS" >"$MOCK/out.log" 2>&1

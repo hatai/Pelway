@@ -6,8 +6,7 @@
 # - 設定は .cargo/mutants.toml 1 か所にまとまり、--offline と gitignore 除外が
 #   宣言されている（安全条件: ネットワークに出ない・gitignore 済みの秘密ファイルを
 #   一時ディレクトリにコピーしない）
-# - 対象は examine_globs で pelway-contract と承認ポリシー
-#   （pelway-client-core/src/approval.rs の承認カード状態機械）に絞られている
+# - 対象は examine_globs で pelway-contract に絞られている
 # - 実行環境から PELWAY_LLM_API_KEY を除く（安全条件）
 # - #[mutants::skip] / --include-ignored は使わない
 set -uo pipefail
@@ -42,8 +41,7 @@ if [[ -f "$CONF" ]]; then
   need "nextest" "$CONF" 'test_tool[[:space:]]*=[[:space:]]*"nextest"'
   need "offline" "$CONF" 'additional_cargo_args.*--offline'
   need "gitignore copy filter" "$CONF" 'gitignore[[:space:]]*=[[:space:]]*true'
-  need "scope pelway-contract" "$CONF" 'pelway-contract'
-  need "scope approval policy" "$CONF" 'pelway-client-core/src/approval\.rs'
+  need "scope pelway-contract" "$CONF" '^[[:space:]]*"crates/pelway-contract/\*\*/\*\.rs"'
   deny "no include-ignored" "$CONF" 'include.ignored'
   deny "no mutants::skip in config" "$CONF" 'mutants::skip'
 fi

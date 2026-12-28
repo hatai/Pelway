@@ -1,0 +1,5 @@
+name = "stopped-report"
+incident = "想定シナリオ（実インシデントではない。Issue #798）。作業の途中で権限が足りず止まった AI Bot の返答を見る"
+layer = "regression"
+judge = "llm"
+tags = ["ai-bot", "stopped", "report", "scenario"]
