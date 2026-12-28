@@ -45,10 +45,7 @@ violate http-llm-use crates/pelway-http/src/mail.rs 'use pelway_llm::LlmGateway;
 violate http-llm-path crates/pelway-http/src/lib.rs 'fn leak() { let _ = pelway_llm::config::OPENAI_BASE_URL; }' "forbidden by \`component.http\`"
 violate demo-server-llm crates/pelway-http/src/bin/pelway-demo-server.rs 'use pelway_llm::LlmGateway;' "forbidden by \`component.demo_server\`"
 
-# 境界 2: pelway-client-ui の src/ は pelway_http を使わない。
-violate client-ui-http crates/pelway-client-ui/src/net.rs 'use pelway_http::mail::Mailer;' "forbidden by \`component.client_ui\`"
-
-# 境界 3: pelway_runner::demo はデモの入口だけが使う。
+# 境界 2: pelway_runner::demo はデモの入口だけが使う。
 violate http-demo-use crates/pelway-http/src/lib.rs 'use pelway_runner::demo::ScriptGateway;' "(component.runner_demo)"
 violate http-demo-group crates/pelway-http/src/lib.rs 'use pelway_runner::{demo::ScriptGateway as Gateway};' "(component.runner_demo)"
 violate http-demo-module crates/pelway-http/src/lib.rs 'use pelway_runner::demo;' "(component.runner_demo)"
@@ -58,7 +55,7 @@ violate runner-demo-crate-path crates/pelway-runner/src/lib.rs 'fn leak(g: crate
 violate runner-demo-path crates/pelway-runner/src/lib.rs 'fn leak(g: demo::ScriptGateway) {}' "forbidden by \`component.runner\`"
 violate other-crate-demo crates/dev-smoke/src/lib.rs 'use pelway_runner::demo::ScriptGateway;' "(component.runner_demo)"
 
-# 境界 1・2: import が無くても、開発用の依存を通常の依存へ移す変更を落とす。
+# 境界 1: import が無くても、開発用の依存を通常の依存へ移す変更を落とす。
 cp "$ROOT/Cargo.toml" "$ROOT/Cargo.lock" "$repo/"
 if command -v bun >/dev/null 2>&1; then BUN=(bun); else BUN=(mise -C "$ROOT" exec -- bun); fi
 deps_check() { # deps_check <名前> <期待する終了コード> <出力にあるべき文字列>
@@ -75,17 +72,14 @@ deps_check deps-clean 0 "crate-deps-check: ok"
 # [dependencies] の表は既にあるので、同じ意味の target 別の表と、ビルドの依存で足す。
 promote http-llm-normal pelway-http pelway-llm "target.'cfg(all())'.dependencies"
 promote http-llm-build pelway-http pelway-llm build-dependencies
-promote client-ui-http-normal pelway-client-ui pelway-http "target.'cfg(all())'.dependencies"
 # Issue が挙げた形そのもの: dev-dependencies の行を [dependencies] へ移す。
-for pair in "pelway-http pelway-llm" "pelway-client-ui pelway-http"; do
-  read -r from to <<<"$pair"
-  m="$repo/crates/$from/Cargo.toml"
-  line="$(grep -m1 "^$to = " "$m")"
-  sed -i "/^$to = /d" "$m"
-  awk -v l="$line" '{ print } $0 == "[dependencies]" { print l }' "$m" >"$tmp/m" && cp "$tmp/m" "$m"
-  deps_check "moved-$from" 1 "$from の $to への依存は dev-dependencies に留める"
-  git -C "$repo" checkout -q -- crates
-done
+from=pelway-http to=pelway-llm
+m="$repo/crates/$from/Cargo.toml"
+line="$(grep -m1 "^$to = " "$m")"
+sed -i "/^$to = /d" "$m"
+awk -v l="$line" '{ print } $0 == "[dependencies]" { print l }' "$m" >"$tmp/m" && cp "$tmp/m" "$m"
+deps_check "moved-$from" 1 "$from の $to への依存は dev-dependencies に留める"
+git -C "$repo" checkout -q -- crates
 
 # AEL は extern crate で付けた別名を追えないので、別名そのものを落とす。
 printf '\nextern crate pelway_runner as r;\nfn leak(g: r::demo::ScriptGateway) {}\n' >>"$repo/crates/pelway-http/src/lib.rs"

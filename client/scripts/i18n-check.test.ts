@@ -2,7 +2,7 @@ import { afterEach, expect, test } from "bun:test";
 import { copyFileSync, cpSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { checkCatalog, referencedKeys, runI18nCheck, rustUsedKeys } from "./i18n-check";
+import { checkCatalog, referencedKeys, runI18nCheck } from "./i18n-check";
 
 const catalog = (ja: string, en: string): string =>
   `export const ja = {${ja}} as const;\nexport const en = {${en}} as const;\n`;
@@ -114,12 +114,6 @@ test.each([
   expect([...referencedKeys("fixture.tsx", source)].sort()).toEqual(expected);
 });
 
-test("USED_KEYS は注釈を除いて読み、宣言が無ければ失敗にする", () => {
-  const source = `pub const USED_KEYS: &[&str] = &[\n  "a", // "b"];\n  /* "c", */ "d",\n];\nconst OTHER: &str = "e";`;
-  expect(rustUsedKeys(source)).toEqual(["a", "d"]);
-  expect(() => rustUsedKeys(`const OTHER: &[&str] = &["a"];`)).toThrow("USED_KEYS");
-});
-
 const created: string[] = [];
 afterEach(() => {
   for (const directory of created.splice(0)) rmSync(directory, { recursive: true, force: true });
@@ -134,7 +128,6 @@ const makeTree = (messages: string): string => {
     "client/packages/user-errors/src/index.ts": `${IMPORT}message(locale, "error");`,
     "client/apps/desktop/src/renderer/App.tsx": `${IMPORT}message(locale, "app");`,
     "client/apps/desktop/src/renderer/App.test.tsx": `${IMPORT}message(locale, "only-test");`,
-    "crates/pelway-client-ui/src/i18n.rs": `pub const USED_KEYS: &[&str] = &["slint"];`,
   };
   for (const [path, content] of Object.entries(files)) {
     mkdirSync(dirname(join(root, path)), { recursive: true });
@@ -149,12 +142,12 @@ const runInTree = (messages: string): { code: number; errors: string[] } => {
   return { code: runI18nCheck(join(root, "client"), (line) => errors.push(line)), errors };
 };
 
-test("入口は画面・部品・エラーの包み・Slint の使用を合わせて調べ、誤りがあれば 1 を返す", () => {
-  const all = `"ui": "u", "error": "e", "app": "a", "slint": "s"`;
+test("入口は画面・部品・エラーの包みの使用を合わせて調べ、誤りがあれば 1 を返す", () => {
+  const all = `"ui": "u", "error": "e", "app": "a"`;
   expect(runInTree(catalog(all, all))).toEqual({ code: 0, errors: [] });
-  expect(runInTree(catalog(all, `"ui": "u", "error": "e", "app": "a"`))).toEqual({
+  expect(runInTree(catalog(all, `"ui": "u", "error": "e"`))).toEqual({
     code: 1,
-    errors: ["en に無いキー: slint"],
+    errors: ["en に無いキー: app"],
   });
   const withTestOnly = `${all}, "only-test": "t"`;
   expect(runInTree(catalog(withTestOnly, withTestOnly))).toEqual({
@@ -164,7 +157,7 @@ test("入口は画面・部品・エラーの包み・Slint の使用を合わ�
 });
 
 test("カタログのコードを実行せずに調べる", () => {
-  const all = `"ui": "u", "error": "e", "app": "a", "slint": "s"`;
+  const all = `"ui": "u", "error": "e", "app": "a"`;
   const source = `${catalog(all, all)}export const messages = { ja, en };\nthrow new Error("実行された");\n`;
   const client = join(makeTree(""), "client");
   cpSync(join(import.meta.dir, "../packages/i18n/src"), join(client, "packages/i18n/src"), { recursive: true });

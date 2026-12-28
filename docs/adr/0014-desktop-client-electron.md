@@ -15,7 +15,7 @@ hatai が、デスクトップアプリを Electron にすると決めた。画�
 - Windows・macOS・Linux の 3 つの OS に配る。
 - Electron は外枠（窓、メニュー、OS との連携、資格情報の保存）だけを担い、業務のロジックや承認の判定は持たない。承認の確定はこれまでどおりオンラインの server だけで行う（[04](../technical/v0.7/body/04-data-api-realtime.md)）。
 - サーバー側（server: axum、runner、gateway、DB 層）と `pelway-contract` の契約は変えない。
-- 切り替えの時期：D1（友人デモ通し）から Electron で作る。`client/` の土台（ディレクトリ、道具の設定、最小の窓、検査）は既にある。Electron 版の画面・サーバーとの通信・E2E はまだ完成していないので、D1 に向けた実装 Issue で完成させる。Slint の `pelway-client-ui` は凍結し、新しい機能は足さず、D1 の中で #766 の順で消す。D3（社内で毎日使える最小版）も Electron で出す。
+- 切り替えの時期：D1（友人デモ通し）から Electron で作る。`client/` の土台（ディレクトリ、道具の設定、最小の窓、検査）は既にある。Electron 版の画面・サーバーとの通信・E2E はまだ完成していないので、D1 に向けた実装 Issue で完成させる。Slint の版は、D1 の中で #766 の順で消す（画面の `pelway-client-ui` は #826 で消した）。D3（社内で毎日使える最小版）も Electron で出す。
 
 ## 検討した案
 
@@ -62,7 +62,6 @@ Cargo.toml              Rust のワークスペース（crates/*。変えない�
 crates/
   pelway-contract/      契約の型の正本。ts-rs で TS の型を書き出す（feature を足す）
   pelway-http/ ほか      サーバー側（変えない）
-  pelway-client-ui/     Slint。D1 の中で #826 で廃止
   pelway-client-core/   Slint 用の核。#752 の TypeScript 版のマージ後に #827 で廃止（TS 版は client/packages/core）
 client/                 Web と Electron（Node。版は mise で固定）
   package.json          workspaces（apps/*・packages/*）
@@ -156,12 +155,12 @@ Electron 公式の[セキュリティチェックリスト](https://www.electron
 
 - 3 つの OS の配布物は CI の同じ sha から作り、sha256 を一緒に出す（#551 の条件を Electron 向けに書き換えて引き継ぐ）。
 - About から開くサードパーティライセンスの一覧には、Electron・Chromium・Node.js と npm の依存を入れる。画面側に Rust を残さない（共通核は TypeScript に移す）ので、Rust の依存（cargo-about）は含めない。
-- Slint の Royalty-free の条件（AboutSlint の表示）は、Slint を廃止した後は要らない。依存が残る間は `deny.toml` の台帳を維持し、#826 で依存と一緒に外す。
+- Slint の Royalty-free の条件（AboutSlint の表示）は、Slint の依存を #826 で外したので要らない。
 - D1 は署名なしの開発版を `mise run client:dev` で動かす。D1 の配布物は作らない。D3 の配布では最初は署名なしで行い、署名付きの配布物と自動更新を D3 の対象として整える。自動更新は Windows と Linux だけで、配布経路は国内ホストが GitHub Releases を取りに行く形（「運用の仕組み」の「決定」）。署名の選択肢の調査は #723 のコメント（`adr-0014-research`）にある。
 
 ## Slint の廃止の時期
 
-D1 の中で #766 の子 Issue の順に廃止する。それまで `pelway-client-ui`・`deny.toml` の slint の台帳（#229）は今のまま残す。
+D1 の中で #766 の子 Issue の順に廃止する。`pelway-client-core` は 3 まで残す。
 
 1. #825 で `dev-client-probe` を消す（#751 のマージの後に着手）
 2. #826 で `pelway-client-ui` を消し、`deny.toml` の slint の台帳とライセンスの例外、`.agents/skills/slint/` を外す（#333・#820 のマージと #754 の後に着手し、#229 を閉じる）

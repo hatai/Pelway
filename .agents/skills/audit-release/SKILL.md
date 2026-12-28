@@ -132,7 +132,7 @@ wc -l < "$OUT/residue"
 
 ### F. デスクトップ
 
-- パス: `client` `crates/pelway-client-ui` `docs/design-system/tokens` `docs/adr/0014-desktop-client-electron.md`
+- パス: `client` `docs/design-system/tokens` `docs/adr/0014-desktop-client-electron.md`
 - 問い: 画面と本体の境界が弱まっていないか。前の版が端末に残したものを、新しい版が読めるか。更新で前の版から移れるか。
 - 確かめ方:
   - `mise run client:verify` が通る。

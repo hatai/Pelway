@@ -6,7 +6,7 @@ Claude Design の書き出しと、その照合に使った検査ツール・結
 
 | ファイル | 内容 |
 |---|---|
-| `pelway.tokens.json` | トークン正本（DTCG 形式）。版は `1.2.0`。Claude Design round3（`claude-design-export-round3-2026-11-09`）の書き出しに、r11〜r13 の寸法とトークンを足したもの。`crates/pelway-client-ui/tokens/pelway.tokens.json` はこのファイルのバイト単位の写しで、バイト列の一致を `crates/pelway-client-ui/tests/theme_tokens.rs` が検査する |
+| `pelway.tokens.json` | トークン正本（DTCG 形式）。版は `1.2.0`。Claude Design round3（`claude-design-export-round3-2026-11-09`）の書き出しに、r11〜r13 の寸法とトークンを足したもの |
 | `contrast-pairs.json` | コントラスト検査の対象ペア（fg / bg / theme / kind）。kind は decorative・known-exception・retarget-text |
 | `expected-values.json` | 検査ツールが期待する値（`meta.round` は 2） |
 | `check-result.json` | round2 書き出し（`claude-design-export-round2-2026-11-09`）の検査結果。`ok: true` |
