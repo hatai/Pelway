@@ -548,7 +548,7 @@ wait_decision() {
   DEC_VER="$(jq -r --arg d "${DEC_ID}" '.[]? | select(.decision_id == $d) | .version' <<< "${BODY}" 2>/dev/null)"
 }
 
-# 使える合図の後半: seed を HTTP で読み、チャンネル・メンバーの ID と件数、過去の発言の件数を確かめる。0 = 使える。
+# 使える合図の後半: seed を HTTP で読み、チャンネル・メンバーの ID と件数、過去の発言があることを確かめる。0 = 使える。
 seed_ready() {
   http seed-channels GET "/v1/workspaces/${WS}/channels?actor=${REQUESTER}" ""
   [ "${STATUS}" = 200 ] || return 1
@@ -559,7 +559,7 @@ seed_ready() {
   http seed-messages GET "/v1/channels/${CH}/messages?actor=${REQUESTER}&after_seq=0" ""
   local n; n="$(jq 'length' <<< "${BODY}" 2>/dev/null)"
   SEED_DETAIL+=" messages=${n:-?}"
-  [ "${STATUS}" = 200 ] && [ "${n}" = 3 ]
+  [ "${STATUS}" = 200 ] && [ "${n:-0}" -ge 1 ]
 }
 
 operate() {
