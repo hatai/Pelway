@@ -734,7 +734,8 @@ impl DataStore {
     /// - workspace（[`DEMO_WORKSPACE_ID`]）とチャンネル 1 つ（#案件B、
     ///   [`DEMO_CHANNEL_ID`]）。メンバー4人（田中・山本・佐藤・AI Bot ハル。
     ///   ハルは [`MemberKind::Bot`]）。
-    /// - 過去の会話数件（`client_msg_id` はクライアント投稿にだけ付くため無し）。
+    /// - 過去の会話（台本の前提になる相談。`client_msg_id` はクライアント投稿に
+    ///   だけ付くため無し）。投稿の時刻は `now` より前に、間を空けて置く。
     /// - LLM 利用の根拠の [`BasisStatus::Active`] な記録。本番には
     ///   Active な根拠を作る経路が無いため、デモで
     ///   [`is_purpose_enabled`](Self::is_purpose_enabled) を満たすためだけの
@@ -784,26 +785,40 @@ impl DataStore {
             ],
         });
         seeded.expect("保存先の無い保存部への追加は失敗しない");
-        // 過去の会話（合成）。
+        // 過去の会話（合成）。先頭は、投稿が `now` の何分前かを表す。
         let history = [
-            ("m-tanaka", "案件B、顧客から納期延長の相談が来ています"),
-            ("m-sato", "対応方針を次のミーティングで決めましょう"),
-            ("m-yamamoto", "了解です。資料を確認しておきます"),
+            (42, "m-tanaka", "案件B、顧客から納期延長の相談が来ています"),
+            (
+                40,
+                "m-tanaka",
+                "B社の受け入れテストの準備が遅れていて、今の納期では確認が終わらないそうです",
+            ),
+            (
+                31,
+                "m-sato",
+                "開発は予定どおりです。納期を延ばす間も、テスト環境は残せます",
+            ),
+            (
+                12,
+                "m-yamamoto",
+                "返事は今日のうちにしたいです。案が出たら私が決めます",
+            ),
+            (10, "m-tanaka", "了解です。ハルに案を出してもらいます"),
         ];
-        for (i, (author, body)) in history.iter().enumerate() {
+        for (minutes_ago, author, body) in history {
             let seeded = store.add_message(
                 NewMessage {
                     workspace_id: workspace_id.clone(),
                     channel_id: channel_id.clone(),
-                    author_id: MemberId::from(*author),
+                    author_id: MemberId::from(author),
                     member_kind: MemberKind::Human,
                     purpose_id: PurposeId::P01,
-                    body: (*body).to_owned(),
+                    body: body.to_owned(),
                     thread_root: None,
                     client_msg_id: None,
                     attachments: vec![],
                 },
-                now.saturating_sub((history.len() - i) as TsMs),
+                now.saturating_sub(minutes_ago * 60_000),
             );
             seeded.expect("保存先の無い保存部への追加は失敗しない");
         }
@@ -2122,7 +2137,8 @@ mod tests {
     // 用意される。保存はメモリ上のまま。デモの根拠の既定は P06（#330）。
     #[test]
     fn demo_seed_provides_channel_members_history_and_basis() {
-        let store = DataStore::new_demo_seeded(1_000);
+        let now = 10_000_000;
+        let store = DataStore::new_demo_seeded(now);
 
         // チャンネル（#案件B）1 つ。
         let channels = store.channels(&demo_ws());
@@ -2155,10 +2171,14 @@ mod tests {
         let mut sorted = seqs.clone();
         sorted.sort_unstable();
         assert_eq!(seqs, sorted, "会話は seq 順に保持される");
+        // 時刻は投稿順に進み、すべて起動より前にある。
+        let times: Vec<TsMs> = msgs.iter().map(|m| m.created_at).collect();
+        assert!(times.windows(2).all(|w| w[0] < w[1]), "時刻: {times:?}");
+        assert!(times.iter().all(|t| *t < now), "時刻: {times:?}");
 
         // LLM 利用の根拠（既定 P06）が登録され、デモの時刻で有効。
         assert!(
-            store.is_purpose_enabled(&demo_ws(), PurposeId::P06, 1_000),
+            store.is_purpose_enabled(&demo_ws(), PurposeId::P06, now),
             "P06 の根拠が有効ではない"
         );
         assert!(

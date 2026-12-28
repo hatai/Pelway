@@ -100,14 +100,15 @@ mod tests {
     fn reading_follows_current_membership_and_history_range() {
         let mut store = DataStore::new_demo_seeded(1_000);
         let (channel, tanaka) = (ChannelId::from(DEMO_CHANNEL_ID), MemberId::from("m-tanaka"));
-        assert_eq!(readable(&store, "m-tanaka"), [1, 2, 3]);
+        let all: Vec<u64> = (1..=store.channel_messages(&channel).len() as u64).collect();
+        assert_eq!(readable(&store, "m-tanaka"), all);
         assert_eq!(readable(&store, "m-unknown"), [0; 0]);
         store.limit_history(&channel, &tanaka, 2).expect("limit");
-        assert_eq!(readable(&store, "m-tanaka"), [2, 3]);
-        assert_eq!(readable(&store, "m-sato"), [1, 2, 3], "他の人は変わらない");
+        assert_eq!(readable(&store, "m-tanaka"), all[1..]);
+        assert_eq!(readable(&store, "m-sato"), all, "他の人は変わらない");
         store.remove_member(&channel, &tanaka).expect("remove");
         assert_eq!(readable(&store, "m-tanaka"), [0; 0]);
-        assert_eq!(readable(&store, "m-sato"), [1, 2, 3]);
+        assert_eq!(readable(&store, "m-sato"), all);
 
         let mut foreign = store.channel_messages(&channel)[0].clone();
         foreign.workspace_id = "ws-other".into();
@@ -122,6 +123,7 @@ mod tests {
     fn unknown_members_and_unsavable_changes_are_refused() {
         let mut store = DataStore::new_demo_seeded(1_000);
         let (channel, sato) = (ChannelId::from(DEMO_CHANNEL_ID), MemberId::from("m-sato"));
+        let before = readable(&store, "m-sato");
         for (channel, member) in [("ch-absent", "m-sato"), (DEMO_CHANNEL_ID, "m-unknown")] {
             let (channel, member) = (channel.into(), member.into());
             let missing = Err(StoreError::NotFound);
@@ -136,6 +138,6 @@ mod tests {
             store.channels(&DEMO_WORKSPACE_ID.into())[0].members.len(),
             4
         );
-        assert_eq!(readable(&store, "m-sato"), [1, 2, 3]);
+        assert_eq!(readable(&store, "m-sato"), before);
     }
 }
