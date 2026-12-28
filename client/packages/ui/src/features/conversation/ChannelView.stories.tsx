@@ -16,7 +16,7 @@ export default {
     onSelectViewer: fn(),
     members: MEMBERS,
     messages: MESSAGES,
-    // カードも出すと会話がスクロールし、書体の届く順で位置が 1px ずれて、画像の比較が時々落ちる。 カードは Timeline のストーリーで見せる。
+    // カードも出すと会話がスクロールし、書体の届く順で位置が 1px ずれて、画像の比較が時々落ちる。カードは Timeline のストーリーで見せる。
     approvals: [],
     handovers: [],
     onChangeAssignee: fn(),
