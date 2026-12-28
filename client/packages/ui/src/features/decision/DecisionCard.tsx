@@ -81,7 +81,13 @@ export function DecisionCard({ locale, item, onDecide }: DecisionCardProps) {
               <strong>{message(locale, "decision-option", { label: option.label })}</strong> {option.body}
             </div>
             {isWaiting ? (
-              <Button disabled={deciding} onClick={() => onDecide(id, option.id)}>
+              <Button
+                disabled={deciding}
+                onClick={(event) => {
+                  // 「今日」の「会話で開く」をダブルクリックすると、2 打目が入れ替わりに出たここに当たることがある。
+                  if (event.detail <= 1) onDecide(id, option.id);
+                }}
+              >
                 {message(locale, "decision-choose-option", { label: option.label })}
               </Button>
             ) : null}

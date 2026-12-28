@@ -12,7 +12,9 @@ import {
   type Decide,
   type DecisionCardItem,
   type HandoverItem,
+  type TodayItemKind,
 } from "@pelway/ui";
+import { useLayoutEffect } from "octane";
 import type { KeyboardEvent } from "octane";
 import { useFollowBottom } from "./follow-bottom";
 import { ListStatus, type ConnectionStatus } from "./ListStatus";
@@ -41,14 +43,29 @@ export interface TimelineProps extends ApprovalActions {
   /** 投稿できなかった返信が残っているスレッドの、最初の発言の id。閉じている間も分かるようにする。 */
   failedThreadIds: readonly string[];
   onToggleThread: (rootId: string) => void;
+  /** 見せて、フォーカスを移すカード。移したら `onCardShown` を呼ぶ。 */
+  cardToShow: { kind: TodayItemKind; id: string } | null;
+  onCardShown: () => void;
 }
+
+const cardElementId = (kind: TodayItemKind, id: string) => `conversation-${kind}-${id}`;
 
 /** 会話の一覧。返信は並べず、返信先の発言に件数のボタンを出す。 */
 export function Timeline(props: TimelineProps) {
   const { locale, label, messages, viewerId, connection, approvals, decisions, ...rest } = props;
-  const { onDecide, handovers, onChangeAssignee, openThreadId, failedThreadIds, onToggleThread, ...actions } = rest;
+  const { onDecide, handovers, onChangeAssignee, openThreadId, failedThreadIds, onToggleThread, ...others } = rest;
+  const { cardToShow, onCardShown, ...actions } = others;
   const { roots, replies, anchors } = groupThreads(messages);
-  const { scrollerRef, listRef, onScroll } = useFollowBottom(roots.at(-1), viewerId);
+  const { scrollerRef, listRef, onScroll, showItem } = useFollowBottom(roots.at(-1), viewerId);
+  useLayoutEffect(() => {
+    if (cardToShow === null) return;
+    const card = document.getElementById(cardElementId(cardToShow.kind, cardToShow.id));
+    if (card !== null) {
+      showItem(card);
+      card.focus({ preventScroll: true });
+    }
+    onCardShown();
+  }, [cardToShow]);
 
   const isAfter =
     (messageId: string | null) =>
@@ -56,12 +73,22 @@ export function Timeline(props: TimelineProps) {
       (after === null ? null : (anchors.get(after) ?? null)) === messageId;
   const cardsAfter = (messageId: string | null) => [
     ...decisions.filter(isAfter(messageId)).map((item) => (
-      <li key={`decision-${item.id}`} class="pw-message-card">
+      <li
+        key={`decision-${item.id}`}
+        id={cardElementId("decision", item.id)}
+        class="pw-conversation-card pw-message-card"
+        tabindex={-1}
+      >
         <DecisionCard locale={locale} item={item} onDecide={onDecide} />
       </li>
     )),
     ...approvals.filter(isAfter(messageId)).flatMap((item) => [
-      <li key={`approval-${item.id}`}>
+      <li
+        key={`approval-${item.id}`}
+        id={cardElementId("approval", item.id)}
+        class="pw-conversation-card"
+        tabindex={-1}
+      >
         <ApprovalCard locale={locale} item={item} {...actions} />
       </li>,
       ...handovers

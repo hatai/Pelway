@@ -219,6 +219,27 @@ test("「今日」の画面で判断待ちを決めると、会話のカード�
   await expect(screen.getByText(/◆ 決定 · 山本/)).toBeVisible();
 });
 
+test("「今日」の項目から開くと、会話を読み返す位置にあるカードでも、見える所に出たままになる", async ({
+  screen,
+  server,
+}) => {
+  server.addCard("card-e2e", "納期を2週間延ばしたいです。");
+  await screen.getByRole("option", "山本").tap();
+  const card = screen.getByRole("button", "送る");
+  await expect(card).toBeVisible();
+  server.addMessage("m-tanaka", "human", Array.from({ length: 45 }, (_, i) => `${i + 1} 行目`).join("\n"));
+  await expect(screen.getByText(/45 行目/)).toBeVisible();
+  await expect(card).not.toBeInViewport();
+  await screen.getByRole("option", "今日 1").tap();
+  await screen.getByRole("button", "会話で開く").tap();
+  await expect(card).toBeInViewport();
+  // 開いた後に届いた発言で、下端へ戻されない。
+  server.addMessage("m-tanaka", "human", "後から届いた発言");
+  await expect(screen.getByText("後から届いた発言")).toBeVisible();
+  await expect(card).toBeInViewport();
+  expect(server.sends).toEqual([]);
+});
+
 test("送信の後、田中から佐藤へ引き継ぐと、担当が変わり、待ち先はそのまま残る", async ({ keyboard, screen, server }) => {
   server.addCard("card-e2e", "納期を2週間延ばしたいです。");
   await screen.getByRole("option", "山本").tap();

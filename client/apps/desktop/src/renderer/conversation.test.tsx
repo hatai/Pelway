@@ -27,7 +27,7 @@ const said = (id: string, authorId: string, body = id): ChannelViewProps["messag
 let onPost: ReturnType<typeof mock<(body: string) => Promise<boolean>>>;
 let rerender: (messages: ChannelViewProps["messages"]) => void;
 
-function open(messages: ChannelViewProps["messages"] = []) {
+function open(messages: ChannelViewProps["messages"] = [], overrides: Partial<ChannelViewProps> = {}) {
   const props: ChannelViewProps = {
     locale: "ja",
     connection: "connected",
@@ -53,6 +53,7 @@ function open(messages: ChannelViewProps["messages"] = []) {
     onRevise: async () => true,
     onShowLatest: () => {},
     onConfirmOutcome: async () => "confirmed" as const,
+    ...overrides,
   };
   const view = render(ChannelView, { props });
   rerender = (next) => view.rerender({ props: { ...props, messages: next } });
@@ -289,4 +290,39 @@ test("0 件の表示で始まった会話でも、後から出た発言やカー
   } finally {
     globalThis.ResizeObserver = original;
   }
+});
+
+const EXTEND = message("ja", "request-suggestion-extend", { mention: "@ハル" });
+const suggestion = () => screen.getByRole("button", { name: EXTEND }) as HTMLButtonElement;
+
+test("依頼文の候補を押すと、投稿せずに入力欄へ入り、続けて Enter で投稿できる", async () => {
+  open();
+  fireEvent.click(suggestion());
+  expect(input().value).toBe(EXTEND);
+  expect(document.activeElement).toBe(input());
+  expect(input().selectionStart).toBe(EXTEND.length);
+  expect(onPost).not.toHaveBeenCalled();
+  // 候補を押した Enter を離さずにいても、投稿しない。
+  press("Enter", { repeat: true });
+  expect(onPost).not.toHaveBeenCalled();
+  press("Enter");
+  expect(onPost.mock.calls).toEqual([[EXTEND]]);
+  await waitFor(() => expect(input().value).toBe(""));
+  expect(suggestion().disabled).toBe(false);
+});
+
+test("書きかけの文がある間は、依頼文の候補を押せない", () => {
+  open();
+  write("書きかけ");
+  expect(suggestion().disabled).toBe(true);
+  fireEvent.click(suggestion());
+  expect(input().value).toBe("書きかけ");
+  write("");
+  expect(suggestion().disabled).toBe(false);
+});
+
+test("依頼文の候補は、AI Bot が居ないチャンネルでは出さない", () => {
+  open([], { members: members.filter(({ isAi }) => !isAi) });
+  expect(input()).toBeTruthy();
+  expect(screen.queryByRole("group", { name: message("ja", "request-suggestions-label") })).toBeNull();
 });

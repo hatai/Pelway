@@ -42,5 +42,15 @@ export function useFollowBottom(last: { id: string; authorId: string } | undefin
     if (reachesBottom || scrollTop < lastTop.current) isAtBottom.current = reachesBottom;
     lastTop.current = scrollTop;
   };
-  return { scrollerRef, listRef, onScroll };
+  /** 一覧の中の要素の先頭を見せる。下端まで届かない位置なら、新しい発言が来ても動かさない。 */
+  const showItem = (item: HTMLElement) => {
+    const scroller = scrollerRef.current;
+    if (scroller === null) return;
+    // scrollIntoView は外側のページまで動かし、低い窓では上のデモの印が隠れる。
+    scroller.scrollTop += item.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
+    const { scrollHeight, scrollTop, clientHeight } = scroller;
+    isAtBottom.current = scrollHeight - scrollTop - clientHeight <= BOTTOM_TOLERANCE;
+    lastTop.current = scrollTop;
+  };
+  return { scrollerRef, listRef, onScroll, showItem };
 }

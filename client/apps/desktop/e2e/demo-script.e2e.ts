@@ -7,14 +7,13 @@ import { test } from "./fixtures";
 test("デモの台本を、依頼の投稿から担当の引き継ぎまで通せる", async ({ keyboard, screen, server }) => {
   const today = (waiting: string) => screen.getByRole("option", `今日${waiting}`, { exact: true });
 
-  // 田中がハルに頼む。
-  await screen.getByRole("textbox", "メッセージ").tap();
-  await keyboard.type("@ハ");
-  await expect(screen.getByRole("option", /ハル/)).toBeVisible();
+  // 田中が、依頼文の候補を選んでハルに頼む。
+  await screen.getByRole("button", "@ハル 納期延長の案を2つ作って").tap();
+  await expect(screen.getByRole("textbox", "メッセージ")).toHaveValue("@ハル 納期延長の案を2つ作って");
+  expect(server.messages.at(-1)?.body).not.toContain("納期延長の案を2つ作って");
   await keyboard.press("Enter");
-  await keyboard.type("納期延長の案を2つ作って");
-  await keyboard.press("Enter");
-  await expect(screen.getByText("@ハル 納期延長の案を2つ作って")).toBeVisible();
+  // 同じ文が候補のボタンにもあるので、会話の中だけを見る。
+  await expect(screen.getByRole("listitem").filter({ hasText: "@ハル 納期延長の案を2つ作って" })).toBeVisible();
   expect(server.messages.at(-1)).toMatchObject({ author_id: "m-tanaka", body: "@ハル 納期延長の案を2つ作って" });
 
   // ハルが案を出し、山本が案 A に決める。

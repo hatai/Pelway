@@ -8,7 +8,7 @@ export type { ChangeAssignee, HandoverItem } from "./features/handover/HandoverC
 export { DecisionCard, DecisionMark } from "./features/decision/DecisionCard";
 export type { Decide, DecisionCardItem } from "./features/decision/DecisionCard";
 export { countWaiting, TodayView } from "./features/decision/TodayView";
-export type { TodayMail, TodayViewProps } from "./features/decision/TodayView";
+export type { TodayItemKind, TodayMail, TodayViewProps } from "./features/decision/TodayView";
 export { Button } from "./Button";
 export { TextInput } from "./TextInput";
 export { List } from "./List";
