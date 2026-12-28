@@ -182,6 +182,19 @@ fn refused_uploads_leave_nothing_behind() {
 }
 
 #[test]
+fn one_message_carries_at_most_ten_attachments() {
+    let f = fixture("count");
+    let eleven = [(NAME, BYTES); 11];
+    let refused = (413, "payload_too_large".to_owned());
+    assert_eq!(f.upload(AUTHOR, "c-1", &eleven).code(), refused);
+    f.assert_nothing_saved();
+    assert_eq!(f.upload(AUTHOR, "c-1", &eleven[1..]).status, 200);
+    // 確定済みの発言の再送でも、件数を超えたら断る。
+    assert_eq!(f.upload(AUTHOR, "c-1", &eleven).code(), refused);
+    assert_eq!(f.files().len(), 10);
+}
+
+#[test]
 fn malformed_forms_are_bad_requests() {
     let f = fixture("malformed");
     let head = upload_head(CH, AUTHOR, "human");

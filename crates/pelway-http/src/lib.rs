@@ -358,7 +358,7 @@ pub enum HttpError {
     MethodNotAllowed,
     /// 同じ `client_msg_id` の再投稿だが内容が違う（04 §2 の 409）。
     Conflict,
-    /// 本文が [`MAX_BODY_BYTES`] を超えた。添付を付けた投稿では、要求全体か 1 件の上限を超えた。
+    /// 本文が [`MAX_BODY_BYTES`] を超えた。添付を付けた投稿では、要求全体・1 件・件数のどれかの上限を超えた。
     PayloadTooLarge,
     /// 読み取りが [`READ_TIMEOUT`] 秒を超えた、または接続全体が
     /// [`CONNECTION_DEADLINE`] を超えた（1 回の読み取りのタイムアウトは

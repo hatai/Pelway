@@ -23,6 +23,9 @@ use crate::{
 /// 添付を付けた投稿の、要求本文の上限。1 件の上限の添付に、発言と区切りの分を足した大きさ。
 /// 複数付けるときは、合計がここに収まる必要がある。
 pub(crate) const MAX_UPLOAD_BYTES: usize = MAX_ATTACHMENT_BYTES as usize + 1024 * 1024;
+/// 1 つの発言に付けられる添付の件数の上限（#460 の hatai の決定）。保存部のロックを握る時間が
+/// 件数に比例して延び、ほかの要求を待たせるため。
+const MAX_ATTACHMENTS_PER_MESSAGE: usize = 10;
 /// `multipart/form-data` の項目 1 つの、ヘッダーの上限。
 const MAX_PART_HEAD_BYTES: usize = 8 * 1024;
 
@@ -87,6 +90,9 @@ impl Attachments {
             let name = part.filename.filter(|_| part.name == "file");
             let name = name.filter(|name| !name.is_empty() && !name.contains(char::is_control));
             let name = name.ok_or(StageError::Interrupted)?;
+            if files.len() == MAX_ATTACHMENTS_PER_MESSAGE {
+                return Err(StageError::TooLarge);
+            }
             let staged = if is_sent {
                 self.vault.stage_for_comparison(workspace_id, form.by_ref())
             } else {
