@@ -18,6 +18,7 @@ const ASSIGNEE_PATH = "/v1/approvals/{card_id}/assignee";
 const HANDOVER_PATH = "/v1/approvals/{card_id}/handover";
 const DECISIONS_PATH = "/v1/workspaces/{workspace_id}/decisions";
 const DECIDE_PATH = "/v1/decisions/{decision_id}/decide";
+export const SERVER_STATUS_PATH = "/v1/server/status";
 export const decisionsPath = (id: WorkspaceId) => DECISIONS_PATH.replace("{workspace_id}", () => id);
 export const decidePath = (id: DecisionId) => DECIDE_PATH.replace("{decision_id}", () => id);
 export const commentsPath = (cardId: CardId) => COMMENTS_PATH.replace("{card_id}", () => cardId);

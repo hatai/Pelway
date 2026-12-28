@@ -319,6 +319,23 @@ for (const [width, height] of [
   [960, 640],
   [560, 380],
 ] as const) {
+  test(`台本モードの間は、デモの印に並べて台本モードと出て、切り替わると消える: ${width}×${height}`, async ({
+    resize,
+    screen,
+    server,
+  }) => {
+    await resize(width, height);
+    await expect(screen.getByRole("heading", "案件B")).toBeVisible();
+    const mark = screen.getByText("台本モード");
+    await expect(mark).toBeHidden();
+    server.llmMode = "script";
+    await expect(mark).toBeInViewport({ ratio: 1 });
+    await expect(screen.getByText("デモ・模擬応答")).toBeInViewport({ ratio: 1 });
+    await expect(screen.getByRole("textbox", "メッセージ")).toBeInViewport({ ratio: 1 });
+    server.llmMode = "live";
+    await expect(mark).toBeHidden();
+  });
+
   test(`窓が狭いと、左右の列をキーボードで重ねて出せて、デモの印と入力欄は見えたまま: ${width}×${height}`, async ({
     keyboard,
     resize,

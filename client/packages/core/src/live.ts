@@ -25,6 +25,7 @@ import type {
   Handover,
   Inbox,
   InboxItem,
+  LlmMode,
   MemberKind,
   OptionId,
   PostMessageRequest,
@@ -34,6 +35,7 @@ import type {
   SendAttempt,
   SendRoute,
   SentContent,
+  ServerStatus,
   StoredMessage,
   TaskState,
   WaitingOn,
@@ -51,6 +53,7 @@ import {
   ok,
   outcomePath,
   revisePath,
+  SERVER_STATUS_PATH,
 } from "./contract";
 import { DecisionDesk, type DecisionView } from "./decision-desk";
 import { HandoverDesk, type HandoverView } from "./handover-desk";
@@ -80,6 +83,8 @@ export interface LiveSnapshot {
   readonly actorId: string;
   /** 表示中のチャンネルの履歴を一度でも取れたか。取れるまでは投稿させない（投稿の成功が、履歴の失敗を隠すため）。 */
   readonly canPost: boolean;
+  /** AI Bot の応答の出どころ。まだ取れていないときと、サーバーが AI Bot を動かしていないときは null。切断中は最後に取れた値を残す。 */
+  readonly llmMode: LlmMode | null;
 }
 
 /**
@@ -124,7 +129,7 @@ export interface LiveSessionOptions {
 export type ConfirmReply = "confirmed" | "basis_too_long" | "refused" | "failed";
 
 /** 1 回の取り直しで得たもの。 */
-interface Loaded extends Pick<LiveSnapshot, "channel" | "messages" | "actorId"> {
+interface Loaded extends Pick<LiveSnapshot, "channel" | "messages" | "actorId" | "llmMode"> {
   cards: ApprovalCardDetail[];
   handovers: Handover[];
   waiting: DecisionListItem[];
@@ -157,6 +162,7 @@ export class LiveSession {
       inbox: null,
       actorId: options.actorId,
       canPost: false,
+      llmMode: null,
     };
   }
 
@@ -408,6 +414,9 @@ export class LiveSession {
 
   async #load(actorId: string): Promise<Loaded> {
     const workspace = encodeURIComponent(this.#options.workspaceId);
+    // サーバーは起動し直すとモードが変わりうるので、毎回取る。
+    const status = parseServerStatus(await this.#request(SERVER_STATUS_PATH, { method: "GET" }));
+    const llmMode = status.status === "ready" ? status.llm : null;
     const channels = parseArray(await this.#get(`/v1/workspaces/${workspace}/channels`, actorId), parseChannel);
     const selected = this.#snapshot.channel?.channel_id;
     const channel = channels.find((c) => c.channel_id === selected) ?? channels[0] ?? null;
@@ -420,13 +429,14 @@ export class LiveSession {
         waiting: [],
         inbox: { needs_my_decision: [], my_requests: [] },
         actorId,
+        llmMode,
       };
     }
     const viewer = findHuman(channel, actorId) ?? channel.members.find((m) => m.member_kind === "human");
     const viewerId = viewer?.member_id ?? actorId;
     // 最初の取得では、残りを待つ間と取れなかったときに、どちらの一覧の状態かを画面が分けられるようにする。
     if (this.#snapshot.channel === null && this.#snapshot.connection !== "connected") {
-      this.#update({ channel, actorId: viewerId, canPost: false });
+      this.#update({ channel, actorId: viewerId, canPost: false, llmMode });
     }
     // カードは下書きの投稿より先に、判断待ちは案の投稿より後に作られる。一覧を先に取ると、どちらの投稿も発言に入っている。
     const inbox = parseInbox(await this.#get(`/v1/workspaces/${workspace}/inbox`, viewerId));
@@ -442,7 +452,7 @@ export class LiveSession {
     const started = shown.filter((card) => isSendSide(card.state) || card.send_attempts.length > 0);
     const loaded = await Promise.all(started.map((card) => this.#loadHandover(card.card_id, viewerId)));
     const handovers = loaded.filter((handover) => handover !== null);
-    return { channel, messages, cards: shown, handovers, waiting, inbox, actorId: viewerId };
+    return { channel, messages, cards: shown, handovers, waiting, inbox, actorId: viewerId, llmMode };
   }
 
   /** サーバーが作り直されるなどして無くなったカードは null。 */
@@ -622,6 +632,14 @@ const REVISE_CONFLICTS: readonly unknown[] = [
   "not_awaiting_approval",
 ] satisfies ReviseError["code"][];
 const isReviseConflict = (reply: Reply<unknown>) => reply.kind === "rejected" && REVISE_CONFLICTS.includes(reply.code);
+
+/** モードが読めない応答は受け入れない。台本モードを、見せないまま進めないため。 */
+function parseServerStatus(value: unknown): ServerStatus {
+  const { status, llm } = fields(value);
+  const valid = status === "safe_mode" || (status === "ready" && (llm === null || llm === "script" || llm === "live"));
+  if (!valid) throw new LiveError("response");
+  return value as ServerStatus;
+}
 
 function parseInbox(value: unknown): Inbox {
   const { needs_my_decision, my_requests } = fields(value);

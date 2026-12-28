@@ -25,6 +25,7 @@ export default {
     onSelectView: fn(),
     today: { status: "ready", decisions: [DECISION_ITEM], mails: [MAIL], requests: [] },
     aiWaiting: 1,
+    isScriptMode: false,
     decideKey: () => null,
     onPost: fn(async () => true),
     onApprove: fn(),
@@ -35,6 +36,8 @@ export default {
 } satisfies StoryMeta<ChannelViewProps>;
 
 export const Connected: Story<ChannelViewProps> = {};
+// 会話をスクロールさせない理由は Offline と同じ。
+export const ScriptMode: Story<ChannelViewProps> = { args: { isScriptMode: true, approvals: [] } };
 export const Today: Story<ChannelViewProps> = { args: { view: "today" } };
 export const Connecting: Story<ChannelViewProps> = {
   args: { connection: "connecting", channelName: null, viewers: [], messages: [], approvals: [], canPost: false },

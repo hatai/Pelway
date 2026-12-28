@@ -64,6 +64,29 @@ test.each(["ja", "en"] as const)(
   },
 );
 
+test.each(["ja", "en"] as const)(
+  "台本モードの間だけ、デモの印に並べて、どの画面でも台本モードと出す（%s）",
+  async (locale) => {
+    const marks = () => [...screen.getByRole("note").children].map((mark) => mark.textContent);
+    const demo = message(locale, "banner-demo-mock");
+    const script = message(locale, "banner-script-mode");
+    server.llmMode = "script";
+    render(App, { props: { locale, fetch: server.fetch } });
+    expect(marks()).toEqual([demo]);
+    await waitFor(() => expect(polls).toHaveLength(1));
+    expect(marks()).toEqual([demo, script]);
+    fireEvent.click(option(message(locale, "rail-today")));
+    expect(marks()).toEqual([demo, script]);
+    server.responder = () => Promise.reject(new Error("refused"));
+    await poll();
+    expect(marks()).toEqual([demo, script]);
+    server.responder = null;
+    server.llmMode = "live";
+    await poll();
+    expect(marks()).toEqual([demo]);
+  },
+);
+
 test("接続先を受け取れないときも、デモの印を出す", async () => {
   useServerConfig({ error: { kind: "config", messageKey: "error.config", reference: "PW-CONFIG-ERR_SERVER_URL" } });
   render(App, { props: { locale: "ja", fetch: server.fetch } });
