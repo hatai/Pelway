@@ -35,6 +35,11 @@ const STATUS_KEYS = {
   other: "approval-closed",
 } as const satisfies Record<Exclude<TodayMail["status"], "awaiting">, MessageKey>;
 
+const HEADING_KEYS = {
+  mine: "today-section-mine",
+  requests: "today-section-requests",
+} as const satisfies Record<string, MessageKey>;
+
 /** まだ待っている判断の数と、待っているメールの数。 */
 export const countWaiting = ({ decisions, mails }: Pick<TodayViewProps, "decisions" | "mails">): number =>
   decisions.filter(({ outcome, closed }) => outcome === null && !closed).length + mails.length;
@@ -55,7 +60,7 @@ export function TodayView({ locale, status, decisions, mails, requests, onDecide
       {waiting === 0 ? <p class="pw-list-status">{message(locale, "today-quiet")}</p> : null}
       <Section
         locale={locale}
-        heading="today-section-mine"
+        heading={HEADING_KEYS.mine}
         count={waiting}
         rows={[
           ...decisions.map((item) => (
@@ -68,7 +73,7 @@ export function TodayView({ locale, status, decisions, mails, requests, onDecide
       />
       <Section
         locale={locale}
-        heading="today-section-requests"
+        heading={HEADING_KEYS.requests}
         count={requests.length}
         rows={requests.map((mail) => (
           <MailRow key={mail.id} locale={locale} mail={mail} />

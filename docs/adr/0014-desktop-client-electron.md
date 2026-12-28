@@ -62,7 +62,6 @@ Cargo.toml              Rust のワークスペース（crates/*。変えない�
 crates/
   pelway-contract/      契約の型の正本。ts-rs で TS の型を書き出す（feature を足す）
   pelway-http/ ほか      サーバー側（変えない）
-  pelway-client-ui/     Slint。D1 の中で #826 で廃止
   pelway-client-core/   Slint 用の核。#752 の TypeScript 版のマージ後に #827 で廃止（TS 版は client/packages/core）
 client/                 Web と Electron（Node。版は mise で固定）
   package.json          workspaces（apps/*・packages/*）
@@ -156,12 +155,12 @@ Electron 公式の[セキュリティチェックリスト](https://www.electron
 
 - 3 つの OS の配布物は CI の同じ sha から作り、sha256 を一緒に出す（#551 の条件を Electron 向けに書き換えて引き継ぐ）。
 - About から開くサードパーティライセンスの一覧には、Electron・Chromium・Node.js と npm の依存を入れる。画面側に Rust を残さない（共通核は TypeScript に移す）ので、Rust の依存（cargo-about）は含めない。
-- Slint の Royalty-free の条件（AboutSlint の表示）は、Slint を廃止した後は要らない。依存が残る間は `deny.toml` の台帳を維持し、#826 で依存と一緒に外す。
+- Slint の Royalty-free の条件（AboutSlint の表示）は、Slint の依存を #826 で外したので要らない。
 - D1 は署名なしの開発版を `mise run client:dev` で動かす。D1 の配布物は作らない。D3 の配布では最初は署名なしで行い、署名付きの配布物と自動更新を D3 の対象として整える。自動更新は Windows と Linux だけで、配布経路は国内ホストが GitHub Releases を取りに行く形（「運用の仕組み」の「決定」）。署名の選択肢の調査は #723 のコメント（`adr-0014-research`）にある。
 
 ## Slint の廃止の時期
 
-D1 の中で #766 の子 Issue の順に廃止する。それまで `pelway-client-ui`・`deny.toml` の slint の台帳（#229）は今のまま残す。
+D1 の中で #766 の子 Issue の順に廃止する。`pelway-client-core` は 3 まで残す。
 
 1. #825 で `dev-client-probe` を消す（#751 のマージの後に着手）
 2. #826 で `pelway-client-ui` を消し、`deny.toml` の slint の台帳とライセンスの例外、`.agents/skills/slint/` を外す（#333・#820 のマージと #754 の後に着手し、#229 を閉じる）
