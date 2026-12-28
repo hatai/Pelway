@@ -127,6 +127,38 @@ test("「今日」の画面からも決められ、会話に戻ると決定済�
   expect(decisionCard().querySelector("time")).not.toBeNull();
 });
 
+test("「今日」の項目から、会話の中の同じカードへ移れる", async () => {
+  server.addDecision(QUESTION, "延ばす", "分けて納品する");
+  server.addCard("card-1", "本文");
+  await open();
+  const openFrom = (item: HTMLElement | null) =>
+    fireEvent.click(within(item as HTMLElement).getByRole("button", { name: ja("today-open") }));
+  const focused = () => within(document.activeElement as HTMLElement);
+
+  goToday();
+  openFrom(decisionCard().closest("li"));
+  expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("案件B");
+  expect(screen.getByRole("log").contains(document.activeElement)).toBe(true);
+  expect(focused().getByRole("region", { name: QUESTION })).toBeTruthy();
+
+  goToday();
+  const mail = ja("today-mail", { address: "B社 ご担当者" });
+  openFrom(section("today-section-mine").getByText(mail).closest("li"));
+  expect(screen.getByRole("log").contains(document.activeElement)).toBe(true);
+  expect(focused().getByRole("button", { name: ja("ext-send") })).toBeTruthy();
+  expect(server.sends).toEqual([]);
+});
+
+test("ダブルクリックの 2 打目では、案を決めない", async () => {
+  server.addDecision(QUESTION, "延ばす", "分けて納品する");
+  await open();
+  fireEvent.click(chooseB(), { detail: 2 });
+  await poll();
+  expect(decides()).toEqual([]);
+  fireEvent.click(chooseB(), { detail: 1 });
+  await waitFor(() => expect(decides()).toHaveLength(1));
+});
+
 test("「今日」を見て戻っても、書きかけの文が残る", async () => {
   await open();
   const input = () => screen.getByLabelText(ja("channel.compose")) as HTMLTextAreaElement;

@@ -29,10 +29,13 @@ export interface ComposerProps {
   onFailedChange?: (failed: boolean) => void;
   /** 会話への発言か、スレッドへの返信か。 */
   purpose?: "channel" | "thread";
+  /** 押すと入力欄に入る、依頼文の候補。 */
+  suggestions?: readonly string[];
 }
 
 export function Composer(props: ComposerProps) {
   const { locale, channelName, members, decideKey, onPost, onFailedChange, purpose = "channel" } = props;
+  const { suggestions = [] } = props;
   const inputId = useId();
   const listId = `${inputId}-mentions`;
   const optionId = (member: MentionMember) => `${listId}-${member.id}`;
@@ -94,6 +97,17 @@ export function Composer(props: ComposerProps) {
     }
     setToken(null);
     input.focus();
+  };
+
+  const canSuggest = !posting && draft.trim() === "";
+  /** 候補を入力欄に入れる。直してから投稿できるように、ここでは投稿しない。 */
+  const fill = (text: string) => {
+    if (canSuggest) {
+      nextCaret.current = text.length;
+      setDraft(text);
+    }
+    // ダブルクリックの 2 打目でも、続けて Enter で投稿できるように、フォーカスを入力欄に戻す。
+    inputRef.current?.focus();
   };
 
   const submit = async () => {
@@ -213,6 +227,16 @@ export function Composer(props: ComposerProps) {
           {message(locale, posting ? "channel.posting" : "channel.post")}
         </Button>
       </div>
+      {suggestions.length === 0 ? null : (
+        // 書き始めても消さずに、使えない見た目にする。消すと上のカードが動き、ダブルクリックの 2 打目がカードのボタンに当たりうる。
+        <div class="pw-suggestions" role="group" aria-label={message(locale, "request-suggestions-label")}>
+          {suggestions.map((text) => (
+            <Button key={text} variant="secondary" ariaDisabled={!canSuggest} onClick={() => fill(text)}>
+              {text}
+            </Button>
+          ))}
+        </div>
+      )}
     </form>
   );
 }

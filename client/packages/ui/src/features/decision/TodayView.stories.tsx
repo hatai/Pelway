@@ -16,10 +16,13 @@ export default {
       { ...MAIL, id: "approval-4", status: "sent", simulated: true },
     ],
     onDecide: fn(),
+    canOpen: () => true,
+    onOpen: fn(),
   },
 } satisfies StoryMeta<TodayViewProps>;
 
 export const Waiting: Story<TodayViewProps> = {};
+export const NotInConversation: Story<TodayViewProps> = { args: { canOpen: () => false } };
 export const Decided: Story<TodayViewProps> = {
   args: { decisions: [{ ...DECISION_ITEM, outcome: DECIDED }], mails: [], requests: [] },
 };

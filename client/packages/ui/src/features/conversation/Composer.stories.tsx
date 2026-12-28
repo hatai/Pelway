@@ -26,3 +26,14 @@ export const PostFails: Story<ComposerProps> = {
     await canvas.findByText(message("ja", "channel.post-failed"));
   },
 };
+export const Suggestions: Story<ComposerProps> = {
+  args: {
+    suggestions: ["@営業アシスタント 納期延長の案を2つ作って", "@営業アシスタント 納期の相談への返し方を2案出して"],
+  },
+};
+export const SuggestionChosen: Story<ComposerProps> = {
+  ...Suggestions,
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(canvas.getByRole("button", { name: /納期延長/ }));
+  },
+};

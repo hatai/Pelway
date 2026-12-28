@@ -12,6 +12,7 @@
   .pw-rail,
   .pw-info,
   .pw-thread,
+  .pw-conversation-card,
   .pw-approval-title,
   .pw-handover-title
 ):focus-visible {
@@ -59,7 +60,7 @@
 }
 
 :is(.pw-button, .pw-input, .pw-list-option):disabled,
-:is(.pw-list-option-disabled) {
+:is(.pw-list-option-disabled, .pw-button[aria-disabled="true"]) {
   cursor: default;
   opacity: var(--pw-opacity-disabled);
 }
@@ -657,6 +658,12 @@
   gap: var(--pw-space-8);
 }
 
+.pw-suggestions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--pw-space-8);
+}
+
 .pw-composer-input {
   flex: 1;
   box-sizing: border-box;
@@ -840,6 +847,10 @@
   border-radius: var(--pw-radius-row);
   padding: var(--pw-space-10) var(--pw-space-12);
   background: var(--pw-tile);
+}
+
+.pw-today-open {
+  margin-block-start: var(--pw-space-8);
 }
 
 .pw-today-mail-title {

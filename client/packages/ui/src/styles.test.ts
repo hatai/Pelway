@@ -24,7 +24,7 @@ test("部品の CSS を @pelway/ui/components.css として読める", () => {
 
 test("操作できる部品すべてのフォーカス表示をトークンで描き、ほかの規則で消さない", () => {
   const focus =
-    ":is(.pw-button, .pw-input, .pw-list-option, .pw-dialog, .pw-timeline, .pw-rail, .pw-info, .pw-thread, .pw-approval-title, .pw-handover-title):focus-visible";
+    ":is(.pw-button, .pw-input, .pw-list-option, .pw-dialog, .pw-timeline, .pw-rail, .pw-info, .pw-thread, .pw-conversation-card, .pw-approval-title, .pw-handover-title):focus-visible";
   expect(declarations(css).filter((entry) => entry.includes("{ outline"))).toEqual([
     `${focus} { outline: var(--pw-cue-focus-ring-width) solid var(--pw-focus-ring)`,
     `${focus} { outline-offset: var(--pw-cue-focus-ring-offset)`,

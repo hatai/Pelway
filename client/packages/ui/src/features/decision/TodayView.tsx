@@ -1,6 +1,6 @@
 /** @jsxImportSource octane */
 import { message, type Locale, type MessageKey } from "@pelway/i18n";
-import { Banner, DecisionCard, type Decide, type DecisionCardItem } from "@pelway/ui";
+import { Banner, Button, DecisionCard, type Decide, type DecisionCardItem } from "@pelway/ui";
 import { useId } from "octane";
 import type { OctaneNode } from "octane";
 
@@ -26,7 +26,14 @@ export interface TodayViewProps {
   /** 表示ユーザーが依頼したメール。 */
   requests: readonly TodayMail[];
   onDecide: Decide;
+  /** 会話の中にそのカードがあり、開けるか。 */
+  canOpen: (kind: TodayItemKind, id: string) => boolean;
+  /** 会話の中のカードを開く。 */
+  onOpen: (kind: TodayItemKind, id: string) => void;
 }
+
+/** 一覧の項目の種類。`approval` は社外へのメール。 */
+export type TodayItemKind = "decision" | "approval";
 
 const STATUS_KEYS = {
   sending: "approval-sending",
@@ -40,7 +47,8 @@ export const countWaiting = ({ decisions, mails }: Pick<TodayViewProps, "decisio
   decisions.filter(({ outcome, closed }) => outcome === null && !closed).length + mails.length;
 
 /** 「今日」の画面。表示ユーザーの判断待ちと、表示ユーザーの依頼を並べる。 */
-export function TodayView({ locale, status, decisions, mails, requests, onDecide }: TodayViewProps) {
+export function TodayView(props: TodayViewProps) {
+  const { locale, status, decisions, mails, requests, onDecide, canOpen, onOpen } = props;
   if (status === "failed") return <Banner tone="danger">{message(locale, "today-failed")}</Banner>;
   if (status === "loading") {
     return (
@@ -50,6 +58,14 @@ export function TodayView({ locale, status, decisions, mails, requests, onDecide
     );
   }
   const waiting = countWaiting({ decisions, mails });
+  const openButton = (kind: TodayItemKind, id: string) =>
+    canOpen(kind, id) ? (
+      <div class="pw-today-open">
+        <Button variant="secondary" onClick={() => onOpen(kind, id)}>
+          {message(locale, "today-open")}
+        </Button>
+      </div>
+    ) : null;
   return (
     <div class="pw-today">
       {waiting === 0 ? <p class="pw-list-status">{message(locale, "today-quiet")}</p> : null}
@@ -61,9 +77,14 @@ export function TodayView({ locale, status, decisions, mails, requests, onDecide
           ...decisions.map((item) => (
             <li key={`decision-${item.id}`}>
               <DecisionCard locale={locale} item={item} onDecide={onDecide} />
+              {openButton("decision", item.id)}
             </li>
           )),
-          ...mails.map((mail) => <MailRow key={`mail-${mail.id}`} locale={locale} mail={mail} />),
+          ...mails.map((mail) => (
+            <MailRow key={`mail-${mail.id}`} locale={locale} mail={mail}>
+              {openButton("approval", mail.id)}
+            </MailRow>
+          )),
         ]}
       />
       <Section
@@ -71,7 +92,9 @@ export function TodayView({ locale, status, decisions, mails, requests, onDecide
         heading="today-section-requests"
         count={requests.length}
         rows={requests.map((mail) => (
-          <MailRow key={mail.id} locale={locale} mail={mail} />
+          <MailRow key={mail.id} locale={locale} mail={mail}>
+            {openButton("approval", mail.id)}
+          </MailRow>
         ))}
       />
     </div>
@@ -102,7 +125,7 @@ function Section({ locale, heading, count, rows }: SectionProps) {
   );
 }
 
-function MailRow({ locale, mail }: { locale: Locale; mail: TodayMail }) {
+function MailRow({ locale, mail, children }: { locale: Locale; mail: TodayMail; children: OctaneNode }) {
   const { recipient, decider, status, simulated } = mail;
   return (
     <li class="pw-today-mail">
@@ -113,6 +136,7 @@ function MailRow({ locale, mail }: { locale: Locale; mail: TodayMail }) {
           : message(locale, STATUS_KEYS[status])}
       </div>
       {simulated ? <div class="pw-decision-meta">{message(locale, "approval-simulated")}</div> : null}
+      {children}
     </li>
   );
 }

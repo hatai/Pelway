@@ -20,6 +20,17 @@ test("候補から選んだハルへのメンションを、Enter で投稿で�
   expect(server.messages.at(-1)).toMatchObject({ body: "@ハル 返信案をください", member_kind: "human" });
 });
 
+test("依頼文の候補をダブルクリックしても、続けて Enter で 1 回だけ投稿できる", async ({ keyboard, screen, server }) => {
+  const request = "@ハル 納期延長の案を2つ作って";
+  const composer = screen.getByRole("textbox", "メッセージ");
+  await screen.getByRole("button", request).doubleTap();
+  await expect(composer).toBeFocused();
+  await expect(composer).toHaveValue(request);
+  await keyboard.press("Enter");
+  await expect(composer).toHaveValue("");
+  expect(server.messages.filter(({ body }) => body === request)).toHaveLength(1);
+});
+
 test("ほかの人の新しい発言が、操作しなくても出る", async ({ screen, server }) => {
   // 最初の一覧が出てから足す。その前に足すと、自動の更新が壊れていても最初の一覧に入って合格する。
   await expect(screen.getByText("了解です。資料を確認しておきます")).toBeVisible();
@@ -217,6 +228,27 @@ test("「今日」の画面で判断待ちを決めると、会話のカード�
   await expect(screen.getByRole("region", "自分の判断待ち").getByText(/◆ 決定 · 山本/)).toBeVisible();
   await screen.getByRole("option", "案件B").tap();
   await expect(screen.getByText(/◆ 決定 · 山本/)).toBeVisible();
+});
+
+test("「今日」の項目から開くと、会話を読み返す位置にあるカードでも、見える所に出たままになる", async ({
+  screen,
+  server,
+}) => {
+  server.addCard("card-e2e", "納期を2週間延ばしたいです。");
+  await screen.getByRole("option", "山本").tap();
+  const card = screen.getByRole("button", "送る");
+  await expect(card).toBeVisible();
+  server.addMessage("m-tanaka", "human", Array.from({ length: 45 }, (_, i) => `${i + 1} 行目`).join("\n"));
+  await expect(screen.getByText(/45 行目/)).toBeVisible();
+  await expect(card).not.toBeInViewport();
+  await screen.getByRole("option", "今日 1").tap();
+  await screen.getByRole("button", "会話で開く").tap();
+  await expect(card).toBeInViewport();
+  // 開いた後に届いた発言で、下端へ戻されない。
+  server.addMessage("m-tanaka", "human", "後から届いた発言");
+  await expect(screen.getByText("後から届いた発言")).toBeVisible();
+  await expect(card).toBeInViewport();
+  expect(server.sends).toEqual([]);
 });
 
 test("送信の後、田中から佐藤へ引き継ぐと、担当が変わり、待ち先はそのまま残る", async ({ keyboard, screen, server }) => {

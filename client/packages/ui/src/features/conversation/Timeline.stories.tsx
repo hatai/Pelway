@@ -19,6 +19,8 @@ export default {
     openThreadId: null,
     failedThreadIds: [],
     onToggleThread: fn(),
+    cardToShow: null,
+    onCardShown: fn(),
     onApprove: fn(),
     onRevise: fn(async () => true),
     onShowLatest: fn(),
