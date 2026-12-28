@@ -6,6 +6,8 @@ export interface ButtonProps {
   variant?: "primary" | "secondary" | "danger" | "quiet";
   type?: "button" | "submit" | "reset";
   disabled?: boolean;
+  /** 今は使えないと見せるが、押すと `onClick` を呼ぶ。`disabled` と違い、押してもフォーカスがページへ逃げない。 */
+  ariaDisabled?: boolean;
   onClick?: (event: MouseEvent<HTMLButtonElement>) => void;
   /** 開け閉めするものの id と、今開いているか。 */
   controls?: { id: string; expanded: boolean };
@@ -18,6 +20,7 @@ export function Button({
   variant = "primary",
   type = "button",
   disabled = false,
+  ariaDisabled,
   onClick,
   controls,
   id,
@@ -30,6 +33,7 @@ export function Button({
       class={["pw-button", `pw-button-${variant}`]}
       type={type}
       disabled={disabled}
+      aria-disabled={ariaDisabled}
       aria-controls={controls?.id}
       aria-expanded={controls?.expanded}
       onClick={onClick}

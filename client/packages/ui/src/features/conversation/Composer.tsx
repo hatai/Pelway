@@ -99,10 +99,14 @@ export function Composer(props: ComposerProps) {
     input.focus();
   };
 
+  const canSuggest = !posting && draft.trim() === "";
   /** 候補を入力欄に入れる。直してから投稿できるように、ここでは投稿しない。 */
   const fill = (text: string) => {
-    nextCaret.current = text.length;
-    setDraft(text);
+    if (canSuggest) {
+      nextCaret.current = text.length;
+      setDraft(text);
+    }
+    // ダブルクリックの 2 打目でも、続けて Enter で投稿できるように、フォーカスを入力欄に戻す。
     inputRef.current?.focus();
   };
 
@@ -224,10 +228,10 @@ export function Composer(props: ComposerProps) {
         </Button>
       </div>
       {suggestions.length === 0 ? null : (
-        // 書き始めても消さずに無効にする。消すと上のカードが動き、ダブルクリックの 2 打目がカードのボタンに当たりうる。
+        // 書き始めても消さずに、使えない見た目にする。消すと上のカードが動き、ダブルクリックの 2 打目がカードのボタンに当たりうる。
         <div class="pw-suggestions" role="group" aria-label={message(locale, "request-suggestions-label")}>
           {suggestions.map((text) => (
-            <Button key={text} variant="secondary" disabled={posting || draft !== ""} onClick={() => fill(text)}>
+            <Button key={text} variant="secondary" ariaDisabled={!canSuggest} onClick={() => fill(text)}>
               {text}
             </Button>
           ))}

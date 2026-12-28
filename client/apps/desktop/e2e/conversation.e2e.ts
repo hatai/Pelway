@@ -20,6 +20,17 @@ test("候補から選んだハルへのメンションを、Enter で投稿で�
   expect(server.messages.at(-1)).toMatchObject({ body: "@ハル 返信案をください", member_kind: "human" });
 });
 
+test("依頼文の候補をダブルクリックしても、続けて Enter で 1 回だけ投稿できる", async ({ keyboard, screen, server }) => {
+  const request = "@ハル 納期延長の案を2つ作って";
+  const composer = screen.getByRole("textbox", "メッセージ");
+  await screen.getByRole("button", request).doubleTap();
+  await expect(composer).toBeFocused();
+  await expect(composer).toHaveValue(request);
+  await keyboard.press("Enter");
+  await expect(composer).toHaveValue("");
+  expect(server.messages.filter(({ body }) => body === request)).toHaveLength(1);
+});
+
 test("ほかの人の新しい発言が、操作しなくても出る", async ({ screen, server }) => {
   // 最初の一覧が出てから足す。その前に足すと、自動の更新が壊れていても最初の一覧に入って合格する。
   await expect(screen.getByText("了解です。資料を確認しておきます")).toBeVisible();

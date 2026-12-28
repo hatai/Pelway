@@ -60,7 +60,7 @@
 }
 
 :is(.pw-button, .pw-input, .pw-list-option):disabled,
-:is(.pw-list-option-disabled) {
+:is(.pw-list-option-disabled, .pw-button[aria-disabled="true"]) {
   cursor: default;
   opacity: var(--pw-opacity-disabled);
 }

@@ -308,17 +308,18 @@ test("依頼文の候補を押すと、投稿せずに入力欄へ入り、続�
   press("Enter");
   expect(onPost.mock.calls).toEqual([[EXTEND]]);
   await waitFor(() => expect(input().value).toBe(""));
-  expect(suggestion().disabled).toBe(false);
+  expect(suggestion().getAttribute("aria-disabled")).toBe("false");
 });
 
-test("書きかけの文がある間は、依頼文の候補を押せない", () => {
+test("書きかけの文がある間は、依頼文の候補を押しても文が替わらない", () => {
   open();
   write("書きかけ");
-  expect(suggestion().disabled).toBe(true);
+  expect(suggestion().getAttribute("aria-disabled")).toBe("true");
   fireEvent.click(suggestion());
   expect(input().value).toBe("書きかけ");
+  expect(document.activeElement).toBe(input());
   write("");
-  expect(suggestion().disabled).toBe(false);
+  expect(suggestion().getAttribute("aria-disabled")).toBe("false");
 });
 
 test("依頼文の候補は、AI Bot が居ないチャンネルでは出さない", () => {
