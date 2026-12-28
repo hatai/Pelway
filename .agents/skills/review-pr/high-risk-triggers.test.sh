@@ -24,7 +24,7 @@ assert_contains() {
 }
 
 # 1. 通常ファイルのみ -> none
-printf '%s\n' "crates/pelway-client-core/src/lib.rs" "README.md" >"$tmp/ordinary.txt"
+printf '%s\n' "crates/pelway-schedule/src/lib.rs" "README.md" >"$tmp/ordinary.txt"
 out="$(bash "$HELPER" --files "$tmp/ordinary.txt" 2>&1)"; rc=$?
 assert_eq "ordinary_rc" "$rc" "0"
 assert_eq "ordinary_out" "$out" "none"
@@ -102,7 +102,7 @@ for p in .agents/skills/command-team/SKILL.md .agents/skills/review-pr/SKILL.md 
   docs/superpowers/specs/agent-team.md scripts/tests/claude-review-gate.test.sh docs/tools/run.sh .agents/skills/x/helper; do
   expect_tier "not_light:$p" standard "docs/prd.md" "$p"
 done
-expect_tier code standard "crates/pelway-client-core/src/lib.rs" "docs/prd.md"
+expect_tier code standard "crates/pelway-schedule/src/lib.rs" "docs/prd.md"
 expect_tier script standard "scripts/conductor-watch.sh"
 expect_tier empty standard ""
 for p in AGENTS.md crates/x/AGENTS.md docs/agents/decisions.md .github/dependabot.yml agent-team.policy.toml \

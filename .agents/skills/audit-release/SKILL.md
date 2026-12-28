@@ -98,7 +98,7 @@ wc -l < "$OUT/residue"
 
 ### B. 契約と保存した値
 
-- パス: `crates/pelway-contract` `crates/pelway-client-core` `crates/pelway-at-rest` `crates/pelway-http` `client/packages/contracts`
+- パス: `crates/pelway-contract` `crates/pelway-at-rest` `crates/pelway-http` `client/packages/contracts` `client/packages/core`
 - 問い: 前のリリースのクライアントと新しいサーバー、その逆の組で、要求と応答を読めるか。前のリリースが保存した値を読めるか。
 - 確かめ方:
   - `mise run contract:typegen-check` が通る。これはサーバーとクライアントの型が同じことだけを示し、前のリリースとの互換は示さない。

@@ -1,7 +1,6 @@
 ---
 name: client-ui
 paths:
-  - /crates/pelway-client-core/**
   - /client/apps/**
   - /client/packages/**
   - /client/test/**
