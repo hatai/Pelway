@@ -1,4 +1,4 @@
-//! TypeScript への書き出し対象（画面が `pelway-client-core` 経由で使う型）の一覧。
+//! TypeScript への書き出し対象（画面が `client/packages/core` 経由で使う型）の一覧。
 //! `TsMs` (`u64`) は JSON の数値に写し、TypeScript では `number` に固定する。
 
 use std::path::Path;
@@ -16,6 +16,7 @@ use crate::decision::{
     DecisionListItem, DecisionOption, DecisionOutcome,
 };
 use crate::inbox::Inbox;
+use crate::server_status::ServerStatus;
 use crate::task::TaskState;
 
 /// 書き出し対象と依存にある ID 型を `out_dir` に書き出す。整数表現は環境変数に委ねない。
@@ -34,6 +35,7 @@ pub fn export_all(out_dir: &Path) -> Result<(), ExportError> {
     ReviseOutcome::export_all(&config)?;
     ReviseError::export_all(&config)?;
     Inbox::export_all(&config)?;
+    ServerStatus::export_all(&config)?;
     ConfirmOutcomeRequest::export_all(&config)?;
     ConfirmOutcomeResponse::export_all(&config)?;
     ConfirmOutcomeError::export_all(&config)?;

@@ -30,7 +30,7 @@ use pelway_contract::store::{
 use pelway_contract::task::TaskState;
 use pelway_llm::{ChatReply, ChatRequest, EmbedReply, LlmError, LlmGateway, Usage};
 use pelway_runner::demo::{
-    BASIS_ENV, CHAT_MODEL_ENV, CUSTOM_BASE_URL_ENV, DemoLlmConfig, RESPONSE_FORMAT_ENV,
+    BASIS_ENV, CHAT_MODEL_ENV, CUSTOM_BASE_URL_ENV, DemoLlmConfig, MODE_ENV, RESPONSE_FORMAT_ENV,
     ScriptGateway, TIMEOUT_SECS_ENV,
 };
 use pelway_runner::{
@@ -1012,6 +1012,22 @@ fn missing_or_malformed_key_builds_script_gateway() {
             .expect("rt")
             .block_on(gateway.chat(ChatRequest::from_messages(vec![])));
         assert!(reply.is_ok(), "{key:?}");
+    }
+}
+
+/// キーがあっても、`MODE_ENV` で台本モードを選べる。書き損じた値では起動させない（#336）。
+#[test]
+fn mode_env_forces_script_even_with_a_usable_key() {
+    let key = |_: &str| Some("synthetic-key".to_owned());
+    let forced = DemoLlmConfig::from_vars(vars(&[(MODE_ENV, "script")])).expect("config");
+    assert!(forced.build_gateway_with(key).is_script());
+    let default = DemoLlmConfig::from_vars(|_| None).expect("config");
+    assert!(!default.build_gateway_with(key).is_script());
+    for wrong in ["live", "Script", "script "] {
+        assert!(
+            DemoLlmConfig::from_vars(vars(&[(MODE_ENV, wrong)])).is_err(),
+            "{wrong:?}"
+        );
     }
 }
 

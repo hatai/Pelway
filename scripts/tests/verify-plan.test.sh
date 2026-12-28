@@ -43,7 +43,7 @@ check_js http_auth "$(plan_files --file "$p_auth")" \
 check_js http_lib_codeql "$(plan_files --file "$p_hlib")" \
   'd.script_tests.includes("scripts/tests/codeql-suppressions.test.sh")'
 check_js contract_rdeps "$(plan_files --file "$p_clib")" \
-  'd.mode==="targeted" && d.contract_typegen_check && d.client_verify && ["pelway-contract","pelway-client-core","pelway-http","pelway-runner","pelway-db"].every((c)=>d.rust_crates.includes(c)) && d.script_tests.includes("scripts/tests/contract-typegen.test.sh")'
+  'd.mode==="targeted" && d.contract_typegen_check && d.client_verify && ["pelway-contract","pelway-http","pelway-runner","pelway-db"].every((c)=>d.rust_crates.includes(c)) && d.script_tests.includes("scripts/tests/contract-typegen.test.sh")'
 check_js gateway_only "$(plan_files --file "$p_glib")" \
   'd.mode==="targeted" && JSON.stringify(d.rust_crates)==="[\"pelway-gateway\"]"'
 check_js client_ipc "$(plan_files --file "$p_ipc")" \

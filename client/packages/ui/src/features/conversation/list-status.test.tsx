@@ -37,6 +37,7 @@ function open(props: Partial<ChannelViewProps>, locale: Locale = "ja") {
     onSelectView: () => {},
     today: { status: "ready", decisions: [], mails: [], requests: [] },
     aiWaiting: 0,
+    isScriptMode: false,
     onApprove: () => {},
     onRevise: async () => true,
     onShowLatest: () => {},

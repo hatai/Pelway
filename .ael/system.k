@@ -100,12 +100,6 @@ ael.Component("auth") {
     parent = ref.component("outside_demo")
 }
 
-ael.Component("client_core") {
-    title = "pelway-client-core"
-    statement = "画面に依存しないクライアントの処理を持つ。"
-    parent = ref.component("outside_demo")
-}
-
 ael.Component("contract") {
     title = "pelway-contract"
     statement = "サーバーとクライアントが共有するワイヤ契約の型を持つ。"
@@ -157,7 +151,6 @@ impl.Bind(ref.component("agent_watch")) { owns = [impl.glob("crates/pelway-agent
 impl.Bind(ref.component("at_rest")) { owns = [impl.glob("crates/pelway-at-rest/**")] }
 impl.Bind(ref.component("audit_checkpoint")) { owns = [impl.glob("crates/pelway-audit-checkpoint/**")] }
 impl.Bind(ref.component("auth")) { owns = [impl.glob("crates/pelway-auth/**")] }
-impl.Bind(ref.component("client_core")) { owns = [impl.glob("crates/pelway-client-core/**")] }
 impl.Bind(ref.component("contract")) { owns = [impl.glob("crates/pelway-contract/**")] }
 impl.Bind(ref.component("db")) { owns = [impl.glob("crates/pelway-db/**")] }
 impl.Bind(ref.component("gateway")) { owns = [impl.glob("crates/pelway-gateway/**")] }

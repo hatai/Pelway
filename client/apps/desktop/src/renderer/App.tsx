@@ -88,6 +88,7 @@ export function App({ locale = initialLocale(navigator.language), fetch = browse
           requests: (inbox?.my_requests ?? []).map((item) => todayMail(item, live.approvals, nameOf)),
         }}
         aiWaiting={live.channel === null ? 0 : countAiWaiting(live, live.channel.channel_id)}
+        isScriptMode={live.llmMode === "script"}
         onConfirmOutcome={live.confirmOutcome}
         decideKey={decideComposerKey}
         onSelectViewer={live.switchActor}

@@ -89,7 +89,7 @@ fn normal_server_reports_ready() {
     .expect("serve");
     let (line, _, body) = http(server.local_addr(), "GET", SERVER_STATUS_PATH, "");
     assert_eq!(line, "HTTP/1.1 200 OK");
-    assert_eq!(body, r#"{"status":"ready"}"#);
+    assert_eq!(body, r#"{"status":"ready","llm":null}"#);
     let (line, _, _) = http(server.local_addr(), "POST", SERVER_STATUS_PATH, "");
     assert_eq!(line, "HTTP/1.1 405 Method Not Allowed");
 }

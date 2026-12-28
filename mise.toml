@@ -157,7 +157,7 @@ run = "scripts/test-db"
 # --jobs はマシンに応じて調整（cargo-mutants の設定ファイルに jobs キーは
 # 無いためタスク側に書く。既定は直列の 1）。
 [tasks.mutants]
-description = "ミューテーションテスト全体（#437）。対象は .cargo/mutants.toml の examine_globs（pelway-contract と承認ポリシー）"
+description = "ミューテーションテスト全体（#437）。対象は .cargo/mutants.toml の examine_globs（pelway-contract）"
 run = "env -u PELWAY_LLM_API_KEY cargo mutants --jobs 4"
 
 [tasks."mutants:diff"]
