@@ -40,7 +40,7 @@ if ((deps_rc != 0)); then fail "mise tasks deps verify-lint: exit $deps_rc"
 elif ! grep -q 'contract:typegen-check' <<<"$deps"; then fail "mise tasks deps verify-lint does not contain contract:typegen-check"; fi
 
 # generated 比較器は、一致を通し、内容変更・不足・余分・手書き混入を拒む。
-compare="scripts/contract-generated-diff"
+compare="scripts/contract-generated-diff.ts"
 write_generated() { printf '%s\n\nexport type X = %s;\n' "$marker" "${2:-string}" >"$1"; }
 reset_case() {
   rm -rf "$ROOT/actual" "$ROOT/committed"
@@ -49,17 +49,17 @@ reset_case() {
 }
 expect_compare() {
   local want="$1" message="$2" rc
-  bash "$compare" "$ROOT/actual" "$ROOT/committed" >/dev/null 2>&1; rc=$?
+  bun "$compare" "$ROOT/actual" "$ROOT/committed" >/dev/null 2>&1; rc=$?
   if [[ "$want" == ok ]]; then ((rc == 0)) || fail "$message"; else ((rc != 0)) || fail "$message"; fi
 }
-if [[ ! -x "$compare" ]]; then fail "$compare is missing or not executable"; else
+if [[ ! -f "$compare" ]]; then fail "$compare is missing"; else
   reset_case; expect_compare ok "comparator rejects identical directories"
   reset_case; write_generated "$ROOT/actual/X.ts" number; expect_compare fail "comparator accepts changed generated content"
   reset_case; rm "$ROOT/actual/X.ts"; expect_compare fail "comparator accepts a missing generated file"
   reset_case; write_generated "$ROOT/actual/Y.ts"; expect_compare fail "comparator accepts an extra generated file"
   expect_compare_reason() {
     local message="$1" reason="$2" rc err
-    err="$(bash "$compare" "$ROOT/actual" "$ROOT/committed" 2>&1 >/dev/null)"; rc=$?
+    err="$(bun "$compare" "$ROOT/actual" "$ROOT/committed" 2>&1 >/dev/null)"; rc=$?
     ((rc != 0)) || fail "$message"
     grep -qF "$reason" <<<"$err" || fail "$message: stderr lacks '$reason': $err"
   }

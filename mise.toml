@@ -329,12 +329,12 @@ run = "cargo install --path crates/pelway-agent-watch --locked --root ~/.local -
 # 生成物は bun fmt の整形に合わせる（client:verify の bun fmt --check と同じ形）。
 [tasks."contract:typegen"]
 description = "pelway-contract から TypeScript の型を client/packages/contracts/src/generated に書き出す"
-run = "bash scripts/contract-typegen"
+run = "bun scripts/contract-typegen.ts"
 
 # temp に書き出して committed generated と再帰比較する。committed generated には書き込まない。
 [tasks."contract:typegen-check"]
 description = "pelway-contract から TypeScript の型を temp に書き出し、committed generated と差分が無いことを確かめる"
-run = "bash scripts/contract-typegen-check"
+run = "bun scripts/contract-typegen-check.ts"
 
 [tasks.verify]
 description = "開発環境の確認（既定は差分ベースで必要な検査のみ実行。--all で全体実行、--dry-run で対象表示）"

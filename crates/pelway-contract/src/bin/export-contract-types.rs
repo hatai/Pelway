@@ -26,7 +26,7 @@ fn validate_generated_file(path: &Path) -> Result<()> {
     if path.extension().and_then(|ext| ext.to_str()) != Some("ts") {
         return Err(format!("{} is not a .ts file", path.display()).into());
     }
-    // 比較器（scripts/contract-generated-diff）と同じく先頭行の完全一致で判定し、
+    // 比較器（scripts/contract-generated-diff.ts）と同じく先頭行の完全一致で判定し、
     // ts-rs に触れた手書きコメントのファイルを生成物と誤認して消さないようにする。
     // 改行は \n だけで区切る。lines() は末尾の \r も外すため、CRLF のファイルを
     // 生成物と誤認して比較器（read は \r を残す）と判定が分かれる。
