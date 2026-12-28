@@ -139,7 +139,6 @@ for job in lint test; do
   want "verify-${job}-checkout-depth" "$VERIFY" ".jobs.${job}.steps[0].with[\"fetch-depth\"] // \"null\"" '0'
   want_step_count "verify-${job}-docs-only-step" "$job" docs_only 1
   for step in \
-    'Install Linux native dependencies for client builds' \
     'Setup mbx cache (mr-boxington-action)' \
     'Report mbx cache state' \
     'Fetch dependencies'; do
@@ -435,8 +434,8 @@ done
   failures+=("verify.yml と nightly.yml の mr-boxington-action が一致しない（cache 共有の契約）: verify=$MBX_ACTION nightly=$NIGHTLY_MBX_ACTION")
 
 # 手順の順序。Action は mise の導入と trust のあと、fetch と検査の前に置く（PATH の mbx と rustc でキャッシュのキーを作るため）。
-MBX_LINT_ORDER='Checkout > Detect docs-only changes > Install Linux native dependencies for client builds > Setup mise (official action) > Assert mise version > Trust project config > Setup mbx cache (mr-boxington-action) > Report mbx cache state > Fetch dependencies > Verify (mise run verify-lint)'
-MBX_TEST_ORDER='Checkout > Detect docs-only changes > Install Linux native dependencies for client builds > Setup mise (official action) > Assert mise version > Trust project config > Setup mbx cache (mr-boxington-action) > Report mbx cache state > Fetch dependencies > Verify (mise run test) > Upload Test Results to Trunk'
+MBX_LINT_ORDER='Checkout > Detect docs-only changes > Setup mise (official action) > Assert mise version > Trust project config > Setup mbx cache (mr-boxington-action) > Report mbx cache state > Fetch dependencies > Verify (mise run verify-lint)'
+MBX_TEST_ORDER='Checkout > Detect docs-only changes > Setup mise (official action) > Assert mise version > Trust project config > Setup mbx cache (mr-boxington-action) > Report mbx cache state > Fetch dependencies > Verify (mise run test) > Upload Test Results to Trunk'
 want mbx-lint-step-order "$VERIFY" '[.jobs.lint.steps[].name] | join(" > ")' "$MBX_LINT_ORDER"
 want mbx-test-step-order "$VERIFY" '[.jobs.test.steps[].name] | join(" > ")' "$MBX_TEST_ORDER"
 # coverage（main の push だけ）は actions/cache のまま。ジョブの env は MBX_SHARE_OUT_DIR だけ（CARGO_TARGET_DIR は
@@ -450,7 +449,7 @@ want mbx-coverage-no-target-dir-override "$VERIFY" '.jobs.coverage.env | has("CA
 # --- nightly.yml: test は verify.yml の test と同じジョブ ID で同じエントリを共有する。hk-all は actions/cache のまま ---
 # nightly.yml の Action のステップに if は付けない（docs 系だけの PR の判定は nightly に無い）。式全体を括弧で
 # 囲む。yq 4.54 は `A and (B | not)` の右辺 (B | not) を文脈なしで評価するため、囲まないと if を付けても true になる。
-NIGHTLY_TEST_ORDER='Checkout > Install Linux native dependencies for client builds > Setup mise (official action) > Assert mise version > Trust project config > Setup mbx cache (mr-boxington-action) > Report mbx cache state > Fetch dependencies > Allow unprivileged user namespaces > Verify (mise run verify-test)'
+NIGHTLY_TEST_ORDER='Checkout > Setup mise (official action) > Assert mise version > Trust project config > Setup mbx cache (mr-boxington-action) > Report mbx cache state > Fetch dependencies > Allow unprivileged user namespaces > Verify (mise run verify-test)'
 NIGHTLY_TEST_ACTION="$(mbx_action_step test)"' | ('"$NIGHTLY_MBX_ACTION_STEP_OK"' and ((has("if")) | not))'
 want nightly-test-mbx-action "$NIGHTLY" "$NIGHTLY_TEST_ACTION" 'true'
 want nightly-test-step-order "$NIGHTLY" '[.jobs.test.steps[].name] | join(" > ")' "$NIGHTLY_TEST_ORDER"

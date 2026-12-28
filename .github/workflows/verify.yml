@@ -6,8 +6,7 @@
 #     復元内容を mise.lock と突き合わせないため使わない（cache: false）。cargo のビルドキャッシュは
 #     lint / test が jdx/mr-boxington-action（Cargo の target/ と registry を GitHub Actions cache で
 #     保存・復元する）、coverage が actions/cache で保存する
-#   - CI では mise bootstrap（apt:podman・sudo）を実行しない。クライアントビルド用の libfontconfig1-dev は
-#     cargo をビルドするジョブで apt-get により入れる
+#   - CI では mise bootstrap（apt:podman・sudo）を実行しない
 #   - fnox-check は fnox list（定義一覧の確認）だけで、秘密値の取得・表示はしない
 #   - 検査は mise.toml の verify-lint / verify-test / verify-static の 3 グループに分ける。CI でも
 #     同じグループを 1 ジョブずつ走らせ、cargo でコンパイルするグループを 2 つに絞ることで
@@ -279,17 +278,6 @@ jobs:
             echo "skip=false" >> "$GITHUB_OUTPUT"
           fi
 
-      # クライアント（yeslogic-fontconfig-sys など）のビルドに必要な Linux システムパッケージ。
-      # GitHub-hosted ubuntu-24.04 には fontconfig.pc が無い。今回足りなかった
-      # libfontconfig1-dev を入れる（noble では libfontconfig-dev を引く移行パッケージ）。
-      # mise bootstrap（apt:podman）は docs/dev-environment.md の CI 方針どおり使わない。
-      - name: Install Linux native dependencies for client builds
-        if: steps.docs_only.outputs.skip != 'true'
-        # runner の名前解決が一時的に失敗することがあるので、apt に取得の再試行をさせる。
-        run: |
-          sudo apt-get -o Acquire::Retries=5 update
-          sudo DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=5 install -y --no-install-recommends libfontconfig1-dev
-
       - name: Setup mise (official action)
         uses: jdx/mise-action@v5.7.1
         with:
@@ -398,12 +386,6 @@ jobs:
             echo "ci-docs-only-changes: base に script が無いため full 実行に倒す" >&2
             echo "skip=false" >> "$GITHUB_OUTPUT"
           fi
-
-      - name: Install Linux native dependencies for client builds
-        if: steps.docs_only.outputs.skip != 'true'
-        run: |
-          sudo apt-get -o Acquire::Retries=5 update
-          sudo DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=5 install -y --no-install-recommends libfontconfig1-dev
 
       - name: Setup mise (official action)
         uses: jdx/mise-action@v5.7.1
@@ -673,16 +655,6 @@ jobs:
         uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
-
-      # クライアント（yeslogic-fontconfig-sys など）のビルドに必要な Linux システムパッケージ。
-      # GitHub-hosted ubuntu-24.04 には fontconfig.pc が無い。今回足りなかった
-      # libfontconfig1-dev を入れる（noble では libfontconfig-dev を引く移行パッケージ）。
-      # mise bootstrap（apt:podman）は docs/dev-environment.md の CI 方針どおり使わない。
-      - name: Install Linux native dependencies for client builds
-        # runner の名前解決が一時的に失敗することがあるので、apt に取得の再試行をさせる。
-        run: |
-          sudo apt-get -o Acquire::Retries=5 update
-          sudo DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=5 install -y --no-install-recommends libfontconfig1-dev
 
       # verify ジョブと同じ導入（mise 公式 Action・キャッシュなし・--locked）。
       # rust 1.99.1 に llvm-tools 成分が入る（mise.toml の components で宣言）。

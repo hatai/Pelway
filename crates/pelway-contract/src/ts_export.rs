@@ -1,4 +1,4 @@
-//! TypeScript への書き出し対象（画面が `pelway-client-core` 経由で使う型）の一覧。
+//! TypeScript への書き出し対象（画面が `client/packages/core` 経由で使う型）の一覧。
 //! `TsMs` (`u64`) は JSON の数値に写し、TypeScript では `number` に固定する。
 
 use std::path::Path;
