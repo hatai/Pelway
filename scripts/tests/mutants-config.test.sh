@@ -41,7 +41,7 @@ if [[ -f "$CONF" ]]; then
   need "nextest" "$CONF" 'test_tool[[:space:]]*=[[:space:]]*"nextest"'
   need "offline" "$CONF" 'additional_cargo_args.*--offline'
   need "gitignore copy filter" "$CONF" 'gitignore[[:space:]]*=[[:space:]]*true'
-  need "scope pelway-contract" "$CONF" 'pelway-contract'
+  need "scope pelway-contract" "$CONF" '^[[:space:]]*"crates/pelway-contract/\*\*/\*\.rs"'
   deny "no include-ignored" "$CONF" 'include.ignored'
   deny "no mutants::skip in config" "$CONF" 'mutants::skip'
 fi
