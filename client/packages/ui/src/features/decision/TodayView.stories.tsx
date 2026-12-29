@@ -23,6 +23,10 @@ export default {
 
 export const Waiting: Story<TodayViewProps> = {};
 export const NotInConversation: Story<TodayViewProps> = { args: { canOpen: () => false } };
+/** 表示中でないチャンネルの、送信済みのメール。 */
+export const SentUnchecked: Story<TodayViewProps> = {
+  args: { decisions: [], mails: [], requests: [{ ...MAIL, status: "sent-unchecked" }], canOpen: () => false },
+};
 export const Decided: Story<TodayViewProps> = {
   args: { decisions: [{ ...DECISION_ITEM, outcome: DECIDED }], mails: [], requests: [] },
 };
