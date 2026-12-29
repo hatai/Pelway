@@ -8,6 +8,7 @@ import { OPEN_LINK_CHANNEL, PREVIOUS_EXIT_CHANNEL, SERVER_CONFIG_CHANNEL } from 
 import { message } from "@pelway/i18n";
 import type { HeadersReceivedListener } from "./csp";
 import { startMain, type MainElectron } from "./start-main";
+import { readZip } from "./zip-reader.fixture";
 
 type Handler = (event: unknown, value?: unknown) => unknown;
 
@@ -21,6 +22,7 @@ interface Registered {
   isPermitted: ((contents: null, permission: string, origin: string) => boolean) | null;
   crashReporter: unknown[];
   events: Map<string, () => void>;
+  menu: { label: string; submenu?: { click: () => void }[] }[];
   dialogs: string[];
   exits: string[];
   /** 起動の中で掛けたタイマー。時間が来たことにするときに、試験から呼ぶ。 */
@@ -58,6 +60,7 @@ function fakeElectron(packaged: boolean, situation: Situation): { electron: Main
     isPermitted: null,
     crashReporter: [],
     events: new Map(),
+    menu: [],
     dialogs: [],
     exits: [],
     timers: [],
@@ -74,7 +77,7 @@ function fakeElectron(packaged: boolean, situation: Situation): { electron: Main
       whenReady: () => Promise.resolve(),
       quit: () => void registered.exits.push("quit"),
       exit: () => void registered.exits.push("exit"),
-      getPath: () => userDataDir,
+      getPath: (name) => (name === "crashDumps" ? join(userDataDir, "Crashpad") : userDataDir),
       getVersion: () => "0.0.0",
       getLocale: () => "ja",
       requestSingleInstanceLock: () => situation.isFirstInstance ?? true,
@@ -94,12 +97,18 @@ function fakeElectron(packaged: boolean, situation: Situation): { electron: Main
     crashReporter: { start: (options: unknown) => void registered.crashReporter.push(options) },
     dialog: {
       showMessageBox: async (...args: unknown[]) => {
-        const box = args.at(-1) as { message: string; buttons: string[] };
+        const box = args.at(-1) as { message: string; buttons?: string[] };
         registered.dialogs.push(box.message);
         const answer = message("ja", situation.recoveryAnswer ?? "recovery-retry");
-        return { response: box.buttons.indexOf(answer), checkboxChecked: false };
+        return { response: box.buttons?.indexOf(answer) ?? 0, checkboxChecked: false };
       },
+      showSaveDialog: async () => ({ canceled: false, filePath: join(userDataDir, "out.zip") }),
     },
+    Menu: {
+      getApplicationMenu: () => ({ items: [{ label: "既定のメニュー" }] }),
+      buildFromTemplate: (items: { label: string }[]) => items,
+      setApplicationMenu: (items: { label: string }[]) => (registered.menu = items),
+    } as unknown as MainElectron["Menu"],
     ipcMain: { handle: (channel: string, handler: Handler) => registered.ipc.set(channel, handler) },
     net: {
       fetch: (url: string) =>
@@ -192,10 +201,22 @@ test("デバッグポートは開発版でだけ開き、配布版では起動�
   expect(packaged.switches.has("remote-debugging-port")).toBe(false);
 });
 
-test("クラッシュダンプを外へ送らず、ログをユーザーデータのフォルダに書く", async () => {
-  const { crashReporter } = await start(true);
+test("クラッシュダンプを外へ送らず、ログをユーザーデータのフォルダに書き、書き出しのメニューを既定のメニューに足す", async () => {
+  const { crashReporter, menu } = await start(true);
   expect(crashReporter).toEqual([{ uploadToServer: false }]);
   expect(readFileSync(join(userDataDir, "logs/main.log"), "utf8")).toContain("[info] 起動");
+  expect(menu.map(({ label }) => label)).toEqual(["既定のメニュー", message("ja", "diagnostics-menu")]);
+});
+
+test("メニューから、ログとクラッシュダンプを書き出す", async () => {
+  mkdirSync(join(userDataDir, "Crashpad"));
+  writeFileSync(join(userDataDir, "Crashpad/a.dmp"), "MDMP");
+  const { menu, dialogs } = await start(true);
+  menu.at(-1)!.submenu![0]!.click();
+  while (dialogs.length === 0) await Bun.sleep(0);
+  expect(dialogs).toEqual([message("ja", "diagnostics-exported")]);
+  const names = [...readZip(readFileSync(join(userDataDir, "out.zip"))).keys()].sort();
+  expect(names).toEqual(["about.json", "crash-dumps/a.dmp", "logs/main.log"]);
 });
 
 test("前回きれいに終わらなかったときだけ、それを画面に渡す", async () => {

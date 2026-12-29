@@ -1,12 +1,14 @@
 // main の起動手順。electron の実体は引数で受け取るので、試験はモジュールを差し替えずに偽物を渡せる。
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { initialLocale } from "@pelway/i18n";
+import { initialLocale, message } from "@pelway/i18n";
 import { createFileLog, createRedactor } from "@pelway/logging";
+import type { Menu } from "electron";
 import { resolveAppAsset } from "./app-protocol";
 import { applyDevServerCsp, serverConnectPolicy, withCsp } from "./csp";
 import { applyDebugPort } from "./debug-port";
 import { devLocaleOverride } from "./dev-locale";
+import { saveDiagnostics, type SaveDiagnosticsOptions } from "./diagnostics";
 import { registerOpenLinkIpc } from "./open-link";
 import { registerPreviousExitIpc } from "./previous-exit";
 import { showRecovery, type RecoveryOptions } from "./recovery";
@@ -35,7 +37,7 @@ interface AppLike {
   whenReady(): Promise<void>;
   quit(): void;
   exit(code: number): void;
-  getPath(name: "userData"): string;
+  getPath(name: "userData" | "crashDumps"): string;
   getVersion(): string;
   getLocale(): string;
   requestSingleInstanceLock(): boolean;
@@ -91,8 +93,9 @@ export interface MainElectron {
   app: AppLike;
   BrowserWindow: BrowserWindowConstructor;
   crashReporter: { start(options: { uploadToServer: boolean }): void };
-  dialog: RecoveryOptions["dialog"];
+  dialog: RecoveryOptions["dialog"] & SaveDiagnosticsOptions["dialog"];
   ipcMain: IpcMainLike;
+  Menu: Pick<typeof Menu, "getApplicationMenu" | "setApplicationMenu" | "buildFromTemplate">;
   net: NetLike;
   protocol: ProtocolLike;
   session: { defaultSession: SessionLike };
@@ -107,7 +110,7 @@ const RENDER_GRACE_MS = 2000;
  * 製品の入口では待たず、試験では待って登録済みのハンドラを確かめる。
  */
 export function startMain(electron: MainElectron, env: EnvLike): Promise<void> {
-  const { app, BrowserWindow, crashReporter, dialog, ipcMain, net, protocol, session, shell } = electron;
+  const { app, BrowserWindow, crashReporter, dialog, ipcMain, Menu, net, protocol, session, shell } = electron;
   // 開発版では electron-vite の開発サーバーが画面を出す。
   const devServerUrl = app.isPackaged ? undefined : env["ELECTRON_RENDERER_URL"];
   const trustedOrigin = (devServerUrl && originOf(devServerUrl)) || APP_ORIGIN;
@@ -119,11 +122,12 @@ export function startMain(electron: MainElectron, env: EnvLike): Promise<void> {
   // クラッシュダンプは手元に残すだけで、外へ送らない。
   crashReporter.start({ uploadToServer: false });
   const userDataDir = app.getPath("userData");
+  const logDir = join(userDataDir, "logs");
   // 秘密（トークンなど）を読み込む処理を足すときは、使う前に redactor.register に渡す。
   const redactor = createRedactor();
   const isFirstInstance = app.requestSingleInstanceLock();
   const log = createFileLog({
-    dir: join(userDataDir, "logs"),
+    dir: logDir,
     redactor,
     // 2 つのプロセスが同時に回すと、新しいログまで消える。2 つ目は書き足すだけにする。
     ...(isFirstInstance ? {} : { maxBytes: Number.POSITIVE_INFINITY }),
@@ -184,6 +188,18 @@ export function startMain(electron: MainElectron, env: EnvLike): Promise<void> {
     );
   }
 
+  const locale = () => initialLocale(app.getLocale());
+  const exportDiagnostics = () =>
+    saveDiagnostics({ dialog, locale: locale(), log, logDir, dumpDir: app.getPath("crashDumps"), redactor, about });
+
+  function addDiagnosticsMenu(): void {
+    const submenu = [{ label: message(locale(), "diagnostics-export"), click: () => void exportDiagnostics() }];
+    const items = Menu.getApplicationMenu()?.items ?? [];
+    Menu.setApplicationMenu(
+      Menu.buildFromTemplate([...items, { label: message(locale(), "diagnostics-menu"), submenu }]),
+    );
+  }
+
   const ready = app.whenReady().then(async () => {
     // 既定のセッションを最初に読むこの行で、await を挟まずに辞書の一覧を空にする（動かさない）。
     disableSpellChecker(session.defaultSession);
@@ -201,10 +217,11 @@ export function startMain(electron: MainElectron, env: EnvLike): Promise<void> {
     registerPreviousExitIpc(ipcMain, trustedOrigin, { isUnclean: start?.previousUnclean ?? false }, () =>
       start?.succeeded(),
     );
+    addDiagnosticsMenu();
     if (start?.needsRecovery) {
       log("warn", "起動の失敗が続いたので、復旧の窓を出す");
       const showInFolder = (path: string) => shell.showItemInFolder(path);
-      const options = { dialog, locale: initialLocale(app.getLocale()), userDataDir, showInFolder };
+      const options = { dialog, locale: locale(), userDataDir, saveDiagnostics: exportDiagnostics, showInFolder };
       if (!(await showRecovery(options))) return app.quit();
     }
     createWindow();

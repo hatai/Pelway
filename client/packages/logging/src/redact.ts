@@ -1,4 +1,4 @@
-// 秘密を伏せる処理。ログは必ずここを通す（ADR 0014 の「クラッシュとログ」）。
+// 秘密を伏せる処理。ログも、書き出す診断情報も、必ずここを通す（ADR 0014 の「クラッシュとログ」）。
 
 export const REDACTED = "[redacted]";
 
@@ -6,13 +6,14 @@ export const REDACTED = "[redacted]";
 const NAME_END = String.raw`[\\"']{0,4}\s{0,4}[:=,][\s[]{0,40}`;
 /** 値。順に、JSON の中の JSON の文字列、引用符の中（`\"` を含む）、閉じていない引用符の後ろ、引用符の無い 1 語。
  * `\s` は全角空白や、latin1 で読んだ UTF-8 の一部（0xA0）にも合うので、値の終わりには使わない。 */
-const VALUE = String.raw`\\"[^"\x00-\x1f]*"|"(?:\\.|[^"\\\x00-\x1f])*"|'(?:\\.|[^'\\\x00-\x1f])*'|["'][^\x00-\x1f]*|[^ "',;&\\\x00-\x1f]+`;
+const VALUE = String.raw`\\"[^"\x00-\x08\x0a-\x1f]*"|"(?:\\.|[^"\\\x00-\x08\x0a-\x1f])*"|'(?:\\.|[^'\\\x00-\x08\x0a-\x1f])*'|["'][^\x00-\x08\x0a-\x1f]*|[^ "',;&\\\x00-\x1f]+`;
 
 /** 1 つ目の括りは残す前置き、2 つ目の括りは伏せる値。取りこぼすより、余分に伏せる方を選ぶ。 */
 const PATTERNS: readonly RegExp[] = [
+  // 本体を鍵に使う文字に限る。ダンプにある見出しだけの文字列から後ろを、すべて伏せてしまわないため。
   /()(-----BEGIN [A-Z ]*PRIVATE KEY-----[\w\s+/=:,.\\-]*?(?:-----END [A-Z ]*PRIVATE KEY-----|(?![\w\s+/=:,.\\-])))/g,
-  // 値の中に引用符や `;` が入るので、行の終わりまで伏せる。
-  new RegExp(String.raw`((?:authorization|cookie)${NAME_END})([^\x00-\x1f]+)`, "gi"),
+  // 値の中に引用符や `;` が入るので、行（バイナリでは文字列）の終わりまで伏せる。タブはヘッダーの値の一部。
+  new RegExp(String.raw`((?:authorization|cookie)${NAME_END})([^\x00-\x08\x0a-\x1f]+)`, "gi"),
   /(\b(?:bearer|basic)(?:\s|%20)+)([\w.~+/=%-]+)/gi,
   /()(\beyJ[\w-]+(?:\.[\w-]*){2,4})/g,
   /()(\b(?:gh[a-z]_|github_pat_|glpat-|npm_|sk-|xox[a-z]-|AIza)[\w-]{16,}|\b(?:AKIA|ASIA)[A-Z0-9]{16}\b)/g,
@@ -48,9 +49,11 @@ function secretRanges(text: string, secrets: Iterable<string>): Range[] {
 }
 
 export interface Redactor {
-  /** この後に伏せる値を足す。読み込んだトークンなどを、使う前に登録する。 */
+  /** この後に書くログと書き出しで伏せる値を足す。読み込んだトークンなどを、使う前に登録する。 */
   register(secret: string): void;
   redact(text: string): string;
+  /** 長さを変えずに伏せる。クラッシュダンプの中の位置をずらさないため。登録も既知の形も無い秘密は残る。 */
+  redactBytes(bytes: Uint8Array): Buffer;
 }
 
 export function createRedactor(): Redactor {
@@ -68,6 +71,21 @@ export function createRedactor(): Redactor {
         from = end;
       }
       return output + text.slice(from);
+    },
+    redactBytes(bytes) {
+      const input = Buffer.from(bytes);
+      const output = Buffer.from(bytes);
+      const hide = (text: string, known: Iterable<string>, offset: number, width: number) => {
+        for (const [start, end] of secretRanges(text, known))
+          output.fill("*", offset + start * width, offset + end * width);
+      };
+      // latin1 はバイトと文字が 1 対 1 なので、文字の位置がそのままバイトの位置になる。V8 は latin1 で表せる
+      // 文字列を 1 文字 1 バイトで持つので、登録した値は、そのままの形と UTF-8 の形の両方で探す。
+      const utf8Secrets = [...secrets].map((secret) => Buffer.from(secret).toString("latin1"));
+      hide(input.toString("latin1"), new Set([...secrets, ...utf8Secrets]), 0, 1);
+      // UTF-16 の文字列は偶数と奇数のどちらの位置からも始まりうるので、両方で読む。
+      for (const offset of [0, 1]) hide(input.toString("utf16le", offset), secrets, offset, 2);
+      return output;
     },
   };
 }

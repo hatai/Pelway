@@ -22,10 +22,17 @@ const ja = {
   "error.config": "接続先の設定が正しくありません。",
   "error.unknown": "予期しない問題が起きました。",
   "error.with-reference": "{ $message }（参照番号：{ $reference }）",
-  "previous-exit-unclean": "前回、Pelway が正しく終了しませんでした。",
+  "previous-exit-unclean":
+    "前回、Pelway が正しく終了しませんでした。続くときは、メニューの「診断情報」から記録を書き出せます。",
+  "diagnostics-menu": "診断情報",
+  "diagnostics-export": "診断情報を書き出す…",
+  "diagnostics-exported": "診断情報を書き出しました",
+  "diagnostics-exported-detail":
+    "どこにも送っていません。サポートの担当者に、このファイルを渡してください。クラッシュの記録には、伏せきれなかった情報が残ることがあります。",
+  "diagnostics-failed": "診断情報を書き出せませんでした",
   "recovery-title": "Pelway の起動に続けて失敗しました",
   "recovery-steps":
-    "次の順に試してください。\n\n1. もう一度起動する\n2. 直らなければ、ユーザーデータのフォルダを表示し、Pelway を終了してから、フォルダの名前を変えて退避する。次に起動すると、新しいフォルダができます\n\nユーザーデータ：{ $path }",
+    "次の順に試してください。\n\n1. もう一度起動する\n2. 直らなければ、診断情報を書き出して、サポートの担当者に渡す\n3. ユーザーデータのフォルダを表示し、Pelway を終了してから、フォルダの名前を変えて退避する。次に起動すると、新しいフォルダができます\n\nユーザーデータ：{ $path }",
   "recovery-retry": "もう一度起動する",
   "recovery-show-data": "フォルダを表示する",
   "recovery-quit": "終了する",
@@ -196,10 +203,17 @@ const en = {
   "error.config": "The server address setting is not valid.",
   "error.unknown": "Something unexpected went wrong.",
   "error.with-reference": "{ $message } (Reference: { $reference })",
-  "previous-exit-unclean": "Pelway did not close properly last time.",
+  "previous-exit-unclean":
+    "Pelway did not close properly last time. If this keeps happening, export the records from the Diagnostics menu.",
+  "diagnostics-menu": "Diagnostics",
+  "diagnostics-export": "Export diagnostics…",
+  "diagnostics-exported": "Diagnostics exported",
+  "diagnostics-exported-detail":
+    "Nothing was sent anywhere. Give this file to your support contact. Crash records may still contain information that could not be hidden.",
+  "diagnostics-failed": "Could not export diagnostics",
   "recovery-title": "Pelway failed to start several times",
   "recovery-steps":
-    "Try these steps in order.\n\n1. Start again\n2. If that does not help, show the user data folder, quit Pelway, and rename the folder to set it aside. A new folder is created the next time you start\n\nUser data: { $path }",
+    "Try these steps in order.\n\n1. Start again\n2. If that does not help, export diagnostics and give the file to your support contact\n3. Show the user data folder, quit Pelway, and rename the folder to set it aside. A new folder is created the next time you start\n\nUser data: { $path }",
   "recovery-retry": "Start again",
   "recovery-show-data": "Show folder",
   "recovery-quit": "Quit",

@@ -38,4 +38,4 @@ PELWAY_CLIENT_DEBUG=1 PELWAY_UI_LOCALE=ja mise run client:dev
 - `pelway-demo-server` は標準入力の EOF で終わる。スクリプトから起動するときは標準入力を開いたままにする（閉じると、起動の行を出した直後に終わり、画面は「つながっていません」になる）。
 - Linux/WSL の `verify-run` は GUI の起動を自動確認しない。CDP での起動確認は調査済みだが、駆動方式は未採用である。Windows の実機での起動と確認項目は `docs/testing/windows-client-dev.md` にある。
 - 起動の期待値は `client/packages/ui/src/features/conversation/ChannelView.tsx` の表示に合わせている。画面の文言を変える変更では、この手順の期待値も同じ PR で直す。
-- 開発版を強制終了すると、次の起動で「前回、Pelway が正しく終了しませんでした。」が出る。不具合ではないので、「閉じる」で消して続ける。画面が出る前に終わる起動が続くと、画面の代わりに復旧の窓が出る（`client/apps/desktop/src/main/start-attempts.ts`）。
+- 開発版を強制終了すると、次の起動で「前回、Pelway が正しく終了しませんでした。」で始まる知らせが出る。不具合ではないので、「閉じる」で消して続ける。画面が出る前に終わる起動が続くと、画面の代わりに復旧の窓が出る（`client/apps/desktop/src/main/start-attempts.ts`）。
