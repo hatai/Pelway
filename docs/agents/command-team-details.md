@@ -337,7 +337,7 @@ gh api -H "Accept: application/vnd.github.raw" 'repos/hatai/Pelway/contents/docs
 
 ### レビューを立てる前の人間の判断待ちの確認
 
-fleet 外の作成者の PR でレビューを頼むとき（1 回目と 2 回目）は、立てる直前に次をすべて確かめる。`gh pr view <M> --json labels` と `gh issue view <N> --json labels` で、PR `<M>` と対象 Issue `<N>` に `needs-human` が付いていないこと。補助記録 `patrol-state.json` の `subjects` の対象 Issue `<N>` の項目に `waiting_on` が `human` でないこと。巡回記録の「判断の記録」に、その対象について解消済みと記録されていない人間の判断待ちが無いこと。人間の判断待ちは、対象の `needs-human` が外れるか、後の巡回記録に解消と書かれた時点で解消済みとする。`needs-human` が外れた直後で巡回記録または補助記録の更新が追いついていないときは、runbook のラベル操作の裏付け検査で裏付けになる日常の判断者のコメントか人間の判断の記録を対象の Issue または PR に確かめ、補助記録が戻るまで新しいレビューを立てない。どれかを確かめられないときも新しいレビューを立てず、人間に確かめる。
+fleet 外の作成者の PR でレビューを頼むとき（1 回目と 2 回目）は、立てる直前に次をすべて確かめる。`gh pr view <M> --json labels` と `gh issue view <N> --json labels` で、PR `<M>` と対象 Issue `<N>` に `needs-human` が付いていないこと。補助記録 `patrol-state.json` の `subjects` の対象 Issue `<N>` の項目に `waiting_on` が `human` でないこと。巡回記録の「判断の記録」に、その対象について解消済みと記録されていない人間の判断待ちが無いこと。人間の判断待ちは、対象の `needs-human` が外れるか、後の巡回記録に解消と書かれた時点で解消済みとする。`needs-human` が外れた直後で巡回記録または補助記録の更新が追いついていないときは、runbook のラベル操作の裏付け検査で裏付けになる日常の判断者のコメントか人間の判断の記録を対象の Issue または PR に確かめ、補助記録が戻るまで新しいレビューを立てない。ただし、待っていた判断が `AGENTS.md` の「Reserved for hatai」に当たるときは、`hatai` が書いた未編集のコメントか、`hatai` の判断を記した人間の判断の記録（記録に書かれた判断者が `hatai` であるもの）だけを数え、ほかの日常の判断者のコメントでは解消済みにしない。どれかを確かめられないときも新しいレビューを立てず、人間に確かめる。
 
 ## 外部からのレビュースレッド投入
 
