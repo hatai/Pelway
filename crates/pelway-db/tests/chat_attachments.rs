@@ -337,3 +337,56 @@ fn other_workspaces_attachment_rows_are_not_loaded() {
         assert_eq!(chat_db.load(&WS_B.into()), Ok(Some(b)));
     });
 }
+
+/// 前の書き込みの確定が、読み直している途中で終わる場合。
+#[test]
+fn load_does_not_mix_states_before_and_after_a_commit() {
+    with_db("snapshot", |runtime, db, volume| {
+        drop(open(db, volume));
+        // 発言の表をロックし、読み込みを途中で止める。
+        let mut writer = runtime.block_on(db.owner.begin()).expect("begin");
+        let write = sqlx::raw_sql(
+            "LOCK TABLE messages IN ACCESS EXCLUSIVE MODE;
+             INSERT INTO messages
+                 (workspace_id, channel_id, id, seq, author, body, member_kind, purpose_id)
+             VALUES ('ws_files_alpha', 'ch-1', 'msg-00000001', 1, 'm-1', '', 'human', 'P01');
+             INSERT INTO message_attachments
+                 (workspace_id, attachment_id, message_id, name, content_hash, storage_key, mime,
+                  size, encryption, origin_kind, inspect_result)
+             VALUES ('ws_files_alpha', 'att-1', 'msg-00000001', 'a.txt',
+                     'sha256:' || repeat('0', 64), 'workspaces/ws_files_alpha/attachments/att-1',
+                     'text/plain', 1, 'plain', 'human_upload', 'not_inspected');",
+        );
+        runtime
+            .block_on(write.execute(&mut *writer))
+            .expect("書ける");
+
+        let chat_db = ChatDb::connect(&db.url()).expect("接続できる");
+        let reader = chat_db.clone();
+        let loading = std::thread::spawn(move || reader.load(&WS_A.into()));
+        runtime.block_on(async {
+            let waiting = "SELECT count(*) FROM pg_locks WHERE NOT granted \
+                           AND relation = 'messages'::regclass";
+            while sqlx::query_scalar::<_, i64>(waiting)
+                .fetch_one(&db.admin)
+                .await
+                .expect("ロックを調べられる")
+                == 0
+            {
+                assert!(!loading.is_finished(), "読み込みがロックを待たない");
+                tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+            }
+            writer.commit().await.expect("確定できる");
+        });
+        let during = loading
+            .join()
+            .expect("join")
+            .expect("読める")
+            .expect("ある");
+        let after = chat_db.load(&WS_A.into()).expect("読める").expect("ある");
+        assert_eq!(after.messages[0].attachments.len(), 1);
+        for message in &during.messages {
+            assert_eq!(message.attachments.len(), 1, "添付の無い発言に見える");
+        }
+    });
+}

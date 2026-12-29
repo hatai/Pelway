@@ -4,7 +4,7 @@
 //! 終えている保存層（[`AttachmentVault`]）から取り、読んだときは保存層へ戻す。
 //!
 //! 読み書きは [`APP_ROLE`](crate::APP_ROLE) のプールと
-//! [`begin_workspace_tx`] だけを通るので、RLS の適用を受ける。
+//! [`begin_workspace_tx`]・[`begin_workspace_snapshot`] だけを通るので、RLS の適用を受ける。
 
 use std::collections::HashMap;
 use std::str::FromStr;
@@ -28,7 +28,7 @@ use sqlx::postgres::PgConnectOptions;
 use sqlx::{Connection, PgConnection, PgPool};
 use tokio::runtime::{Builder, Runtime};
 
-use crate::{MIGRATOR, app_pool_options, begin_workspace_tx};
+use crate::{MIGRATOR, app_pool_options, begin_workspace_snapshot, begin_workspace_tx};
 
 /// 読み書き 1 回の上限。呼び出し側は保存部か台帳のロックを持ったまま待つ。
 const OPERATION_TIMEOUT: Duration = Duration::from_secs(5);
@@ -220,7 +220,8 @@ async fn load(
     pool: &PgPool,
     workspace_id: &WorkspaceId,
 ) -> sqlx::Result<Option<(SavedChat, Vec<AttachmentRow>)>> {
-    let mut tx = begin_workspace_tx(pool, workspace_id).await?;
+    // 前の書き込みの確定が途中で終わっても、添付の無い発言に見えないよう、同じ時点から読む。
+    let mut tx = begin_workspace_snapshot(pool, workspace_id).await?;
     let id = workspace_id.as_str();
     let created: Option<i64> = sqlx::query_scalar(concat!(
         "SELECT ",
