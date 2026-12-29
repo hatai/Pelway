@@ -4,11 +4,13 @@ export {
   isEventChannel,
   isInvokeChannel,
   OPEN_LINK_CHANNEL,
+  PREVIOUS_EXIT_CHANNEL,
   SERVER_CONFIG_CHANNEL,
 } from "./ipc";
 export type {
   IpcEventChannel,
   IpcInvokeChannel,
+  PreviousExit,
   ServerConfig,
   ServerConfigReply,
   UserError,

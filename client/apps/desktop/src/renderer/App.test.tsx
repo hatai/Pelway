@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
 import { clearElectronBridge, installElectronBridge } from "@octanejs/electron";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@octanejs/testing-library";
-import { SERVER_CONFIG_CHANNEL } from "@pelway/contracts";
+import { PREVIOUS_EXIT_CHANNEL, SERVER_CONFIG_CHANNEL } from "@pelway/contracts";
 import { message, type Locale } from "@pelway/i18n";
 import { createFakePelwayServer, type FakePelwayServer } from "../../../../test/fake-pelway-server";
 import { App } from "./App";
@@ -15,6 +15,7 @@ const RECONNECTED = message("ja", "connection.restored");
 
 let server: FakePelwayServer;
 let invoked: string[];
+let isPreviousExitUnclean: boolean;
 /** 予約された次の取り直し。実時間を待たずに、試験が進める。 */
 let polls: (() => void)[];
 const realSetTimeout = globalThis.setTimeout;
@@ -22,6 +23,7 @@ const realSetTimeout = globalThis.setTimeout;
 beforeEach(() => {
   server = createFakePelwayServer();
   invoked = [];
+  isPreviousExitUnclean = false;
   polls = [];
   useServerConfig(() => Promise.resolve({ serverUrl: SERVER_URL }));
   // spyOn で差し替えると testing-library が偽のタイマーと見なすので、ただの関数を入れる。
@@ -41,6 +43,7 @@ function useServerConfig(respond: () => Promise<unknown>) {
   installElectronBridge({
     invoke: <T,>(channel: string) => {
       invoked.push(channel);
+      if (channel === PREVIOUS_EXIT_CHANNEL) return Promise.resolve({ isUnclean: isPreviousExitUnclean }) as Promise<T>;
       return respond() as Promise<T>;
     },
     on: () => () => undefined,
@@ -63,13 +66,23 @@ const saved = (body: string) => server.messages.filter((m) => m.body === body);
 
 test.each(["ja", "en"] as const)("起動時に main から受け取った接続先へ取りに行き、会話を出す（%s）", async (locale) => {
   await open(locale);
-  expect(invoked).toEqual([SERVER_CONFIG_CHANNEL]);
+  expect(invoked).toEqual([SERVER_CONFIG_CHANNEL, PREVIOUS_EXIT_CHANNEL]);
+  expect(screen.queryByText(message(locale, "previous-exit-unclean"))).toBeNull();
   expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("案件B");
   expect(screen.getByRole("main").getAttribute("lang")).toBe(locale);
   expect(screen.getByRole("listbox", { name: message(locale, "rail-viewing-as", { name: "田中" }) })).toBeTruthy();
   expect(screen.getByRole("button", { name: message(locale, "channel.post") })).toBeTruthy();
   expect(screen.queryByText(message(locale, "connection.connecting"))).toBeNull();
   expect(screen.queryByText(message(locale, "connection.restored"))).toBeNull();
+});
+
+test("前回きれいに終わらなかったら、利用者が閉じるまで知らせる", async () => {
+  isPreviousExitUnclean = true;
+  await open();
+  const text = message("ja", "previous-exit-unclean");
+  expect(await screen.findByText(text)).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: message("ja", "toast.dismiss") }));
+  await waitFor(() => expect(screen.queryByText(text)).toBeNull());
 });
 
 test("main.tsx と同じ props なしの呼び方で、OS の言語と画面の fetch を使う", async () => {
