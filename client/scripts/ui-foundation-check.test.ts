@@ -318,3 +318,13 @@ const view = <p class={cls} style={{ color }} />;
   expect(lines.some((line) => line.includes("使っていない CSS クラス: .pw-b"))).toBe(false);
   expect(lines.some((line) => line.endsWith("色のリテラル: color: red"))).toBe(false);
 });
+
+test("style テンプレートの引用符の中のセミコロンで宣言を切らない", () => {
+  const result = check({
+    "packages/ui/src/App.tsx": `export const Icon = ({ svg }: { svg: string }) => (
+  <p style={\`background: url("data:image/svg+xml;utf8,\${svg}")\`} />
+);
+`,
+  });
+  expect(result).toEqual({ code: 0, lines: [] });
+});

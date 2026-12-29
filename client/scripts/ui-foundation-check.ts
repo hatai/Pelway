@@ -311,6 +311,51 @@ const staticLeaves = (value: unknown, resolve: Resolve): { node: ast.AstNode; te
 const cssName = (name: string): string =>
   name.startsWith("--") ? name : name.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`);
 
+const cssSemicolons = (text: string): number[] => {
+  const offsets: number[] = [];
+  let quote: string | undefined;
+  let comment = false;
+  let urlDepth = 0;
+  for (let index = 0; index < text.length; index += 1) {
+    const char = text[index] ?? "";
+    const next = text[index + 1];
+    if (comment) {
+      if (char === "*" && next === "/") {
+        comment = false;
+        index += 1;
+      }
+      continue;
+    }
+    if (quote !== undefined) {
+      if (char === "\\") index += 1;
+      else if (char === quote) quote = undefined;
+      continue;
+    }
+    if (char === "/" && next === "*") {
+      comment = true;
+      index += 1;
+      continue;
+    }
+    if (char === '"' || char === "'") {
+      quote = char;
+      continue;
+    }
+    if (urlDepth === 0 && text.slice(index, index + 4).toLowerCase() === "url(") {
+      urlDepth = 1;
+      index += 3;
+      continue;
+    }
+    if (urlDepth > 0) {
+      if (char === "\\") index += 1;
+      else if (char === "(") urlDepth += 1;
+      else if (char === ")") urlDepth -= 1;
+      continue;
+    }
+    if (char === ";") offsets.push(index);
+  }
+  return offsets;
+};
+
 const jsxName = (name: unknown): string | undefined =>
   ast.isAstNode(name) && name.type === "JSXIdentifier" && typeof name["name"] === "string" ? name["name"] : undefined;
 
@@ -341,18 +386,33 @@ function scanSource(root: ast.AstNode, isUi: boolean, tokens: ReadonlySet<string
   };
   const checkTemplateStyle = (template: ast.AstNode): void => {
     const quasis = ast.nodeChildren(template["quasis"]);
+    const parts = quasis.map(ast.templatePartText);
+    const starts: number[] = [];
+    let joined = "";
+    for (const [index, part] of parts.entries()) {
+      starts.push(joined.length);
+      joined += part;
+      if (index < parts.length - 1) joined += "0";
+    }
+    const semicolons = cssSemicolons(joined);
     for (const [index, quasi] of quasis.entries()) {
-      let text = ast.templatePartText(quasi);
+      const part = parts[index] ?? "";
+      const start = starts[index] ?? 0;
+      const end = start + part.length;
+      const boundaries = semicolons.filter((at) => start <= at && at < end);
+      let from = 0;
+      let to = part.length;
       if (index > 0) {
-        const boundary = text.indexOf(";");
-        if (boundary === -1) continue;
-        text = text.slice(boundary + 1);
+        const boundary = boundaries[0];
+        if (boundary === undefined) continue;
+        from = boundary - start + 1;
       }
       if (index < quasis.length - 1) {
-        const boundary = text.lastIndexOf(";");
-        if (boundary === -1) continue;
-        text = text.slice(0, boundary + 1);
+        const boundary = boundaries.at(-1);
+        if (boundary === undefined) continue;
+        to = boundary - start + 1;
       }
+      const text = part.slice(from, to);
       if (text.trim() === "") continue;
       ast.walkAst(quasi, (child) => checked.add(child));
       for (const { kind, text: declaration } of scanCss(`style{${text}}`, tokens)) add(quasi, kind, declaration);
