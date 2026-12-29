@@ -1,6 +1,14 @@
 // main の起動手順。electron の実体は引数で受け取るので、試験はモジュールを差し替えずに偽物を渡せる。
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
+import {
+  OPEN_LINK_CHANNEL,
+  PREVIOUS_EXIT_CHANNEL,
+  SERVER_CONFIG_CHANNEL,
+  SERVER_TOKEN_CLEAR_CHANNEL,
+  SERVER_TOKEN_LOAD_CHANNEL,
+  SERVER_TOKEN_SAVE_CHANNEL,
+} from "@pelway/contracts";
 import { initialLocale, message } from "@pelway/i18n";
 import { createFileLog, createRedactor } from "@pelway/logging";
 import type { Menu } from "electron";
@@ -9,6 +17,7 @@ import { applyDevServerCsp, serverConnectPolicy, withCsp } from "./csp";
 import { applyDebugPort } from "./debug-port";
 import { devLocaleOverride } from "./dev-locale";
 import { saveDiagnostics, type SaveDiagnosticsOptions } from "./diagnostics";
+import { registerDeclaredIpcHandlers } from "./ipc-registration";
 import { registerOpenLinkIpc } from "./open-link";
 import { registerPreviousExitIpc } from "./previous-exit";
 import { showRecovery, type RecoveryOptions } from "./recovery";
@@ -22,7 +31,13 @@ import {
   secureWebPreferences,
 } from "./security";
 import { registerServerConfigIpc, type EnvLike, type IpcMainLike } from "./server-config";
-import { createServerTokenStore, registerServerTokenIpc, type SafeStorageLike } from "./server-token";
+import {
+  createServerTokenStore,
+  registerServerTokenClearIpc,
+  registerServerTokenLoadIpc,
+  registerServerTokenSaveIpc,
+  type SafeStorageLike,
+} from "./server-token";
 import { beginStart } from "./start-attempts";
 import { WINDOW_SIZE } from "./window-size";
 
@@ -215,12 +230,18 @@ export function startMain(electron: MainElectron, env: EnvLike): Promise<void> {
       return withCsp(await net.fetch(pathToFileURL(file).toString()), connectPolicy);
     });
     // 画面はこの接続先へ直接 fetch する（ADR 0014）。上の connectPolicy と同じ設定から決める。
-    registerServerConfigIpc(ipcMain, trustedOrigin, env);
-    registerOpenLinkIpc(ipcMain, trustedOrigin, (url) => shell.openExternal(url));
-    registerServerTokenIpc(ipcMain, trustedOrigin, createServerTokenStore(userDataDir, safeStorage), redactor);
-    registerPreviousExitIpc(ipcMain, trustedOrigin, { isUnclean: start?.previousUnclean ?? false }, () =>
-      start?.succeeded(),
-    );
+    const tokenStore = createServerTokenStore(userDataDir, safeStorage);
+    registerDeclaredIpcHandlers({
+      [SERVER_CONFIG_CHANNEL]: () => registerServerConfigIpc(ipcMain, trustedOrigin, env),
+      [OPEN_LINK_CHANNEL]: () => registerOpenLinkIpc(ipcMain, trustedOrigin, (url) => shell.openExternal(url)),
+      [PREVIOUS_EXIT_CHANNEL]: () =>
+        registerPreviousExitIpc(ipcMain, trustedOrigin, { isUnclean: start?.previousUnclean ?? false }, () =>
+          start?.succeeded(),
+        ),
+      [SERVER_TOKEN_SAVE_CHANNEL]: () => registerServerTokenSaveIpc(ipcMain, trustedOrigin, tokenStore, redactor),
+      [SERVER_TOKEN_LOAD_CHANNEL]: () => registerServerTokenLoadIpc(ipcMain, trustedOrigin, tokenStore, redactor),
+      [SERVER_TOKEN_CLEAR_CHANNEL]: () => registerServerTokenClearIpc(ipcMain, trustedOrigin, tokenStore),
+    });
     addDiagnosticsMenu();
     if (start?.needsRecovery) {
       log("warn", "起動の失敗が続いたので、復旧の窓を出す");

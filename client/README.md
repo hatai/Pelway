@@ -56,7 +56,7 @@ mise run client:bootstrap   # 依存を入れる（Electron の本体は client:
 mise run client:dev         # ローカルの Pelway サーバーと Electron の開発版を一緒に起動する
 mise run client:stop        # この worktree の client:dev を止める
 mise run client:storybook   # UI 部品のカタログ（Storybook）を開く
-mise run client:verify      # 整形・lint・文言検査・未使用コードの検査・型検査・試験・Storybook のビルド（mise run verify からも回る）
+mise run client:verify      # client/ の自動検査をまとめて回す（内容は mise.toml。mise run verify からも回る）
 mise run client:vrt         # カタログの全ストーリーを撮り、基準の画像と比べる
 mise run client:e2e         # ビルドしたアプリを Electron とブラウザで開いて試験する（docs/client-ui-testing.md の 5 節）
 mise run client:real-server # 通信層を、ビルドした本物のデモサーバーにつないで試験する
@@ -73,6 +73,8 @@ bun scripts/i18n-check.ts    # 文言カタログのキーの検査
 bun scripts/ui-text-check.ts # JSX と利用者に見える属性のべた書き文言の検査
 bun scripts/ui-foundation-check.ts # 素の部品・色や寸法のべた書き・使っていない CSS クラスの検査
 node node_modules/knip/bin/knip.js   # 使っていないコードと依存の検査
+(cd apps/desktop && node node_modules/electron-vite/bin/electron-vite.js build)   # desktop のビルド
+bun scripts/verify-preload-bundle.ts # ビルドした preload のバンドルの検査
 bun check          # 型検査
 bun test           # 試験
 ```
