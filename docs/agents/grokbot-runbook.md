@@ -117,6 +117,7 @@ Issue・PR のコメントは、書き込み権限のある人と bot の分だ�
   2. 本文に書かれた「Blocked by #N」も確かめる。依存関係の情報と食い違ったら、割り当てを止める
   3. 依存関係の情報が取れなかったとき（API の失敗・権限不足・空の結果）は、0 件と同じ扱いにしない。割り当てを止めて `needs-human` を付けて日常の判断者に確認する。読めなかった理由のコード（例: `deps-read`）を巡回記録に残す
   4. 割り当てる直前に、blocker の番号・状態・取得した時刻を Issue のコメントに残す。blocker の一覧の取得には `GET /repos/hatai/Pelway/issues/<N>/dependencies/blocked_by`（`--paginate` を付ける）を使う
+- push と使用上限の確認（割り当ての前段。新規・手当・再開の共通）: blocker の確認のあと、割り当て手順に入る前に、「4. 仕事の始め方」の「スレッドを立てる前の確認」を行う。起動しない結果なら、割り当て手順に入らない
 - 割り当て手順（順序付き・冪等。新規・手当・再開の共通前段）:
   1. 変更前に、変更前のステータスとラベルの集合を補助記録に書く（巻き戻し中の印。変更が 1 つも行われなかった試行の印は次回巡回で破棄する）
   2. `agent:working` が付いていること（無ければ付ける。担当に割り当てラベルがあればそれも）。ほかの担当の割り当てラベルが残っていれば外す（残すと、見張りが前の担当の枠に数える）
@@ -254,6 +255,55 @@ hatai への報告は、変化があった回だけ出す。変化は、判断�
 
 ## 4. 仕事の始め方
 
+### スレッドを立てる前の確認
+
+実装スレッドか指揮役スレッドを新しく立てる前に（引き継ぎ・再開・手当て・立て直し・恒久交代・代行の開始を含む）、立てる者が、使うプロバイダとモデルで push できることと、使用上限に達していないことを確かめる。実装では `agent:working` を付ける前に、指揮役の交代では旧指揮役を止める前に行う。レビュー・調査・棚卸し専用のスレッドは対象外とする。
+
+確認は、スレッドを動かすマシンで、読み取りだけで行う。試しの push（`--dry-run` を含む）、権限の設定の変更、別の refspec や API による拒否の回避はしない。設定ファイルは、全体を表示せず下のコマンドの項目だけを読む。
+
+**push**: 次の 2 つがどちらも通れば「通過」とする。
+
+1. GitHub: `gh api repos/hatai/Pelway --jq .permissions.push` が `true` を返す。`git remote get-url --push origin` が SSH の URL なら `ssh -T git@github.com` が認証の成功を返し（成功でも終了コードは 1）、HTTPS の URL なら `gh auth status >/dev/null` が終了コード 0 で終わる
+2. エージェントの deny rule: 下の表で、ユーザー・プロジェクト・管理の設定を読む。provider インスタンスが別の設定ディレクトリを使うときは、そのディレクトリの設定を読む。無いファイルは規則なしとして扱い、あるのに読めないファイルと、手元から読めない組織の設定がある契約は「未確認」とする
+
+判定の対象は、そのスレッドが手順どおりに使う形だけとする: 新しい実装は `git push -u origin HEAD`、引き継ぎは `git push origin HEAD:<PRブランチ>`、指揮役は両方。その形が拒否されなければ、force push・ブランチの削除・main への直接 push だけを拒否する設定があっても「通過」とする。
+
+| プロバイダ | deny rule の確かめ方 |
+|---|---|
+| Claude | `~/.claude/settings.json`、リポジトリの `.claude/settings.json` と `.claude/settings.local.json`、管理設定（`/etc/claude-code/managed-settings.json` と `managed-settings.d/`、配布された `~/.claude/remote-settings.json`）のそれぞれに `jq '.permissions.deny' <ファイル>`。どれか 1 つの deny でも効く |
+| Devin CLI | `~/.config/devin/config.json`、リポジトリの `.devin/config.local.json` と `.devin/config.json` のそれぞれに `sed 's#^[[:space:]]*//.*##' <ファイル> \| jq '.permissions \| {deny, allow}'`。前のファイルほど優先し、同じファイルの中では deny が勝つ。組織の設定はこれより優先する |
+| Codex | `codex execpolicy check --rules <規則ファイル> -- git push -u origin HEAD`（引き継ぎの形も同じ）の `decision`。規則ファイルは `~/.codex/rules/*.rules` とリポジトリの `.codex/rules/*.rules`。管理設定は `grep -n -A3 'prefix_rule' /etc/codex/requirements.toml` で読む。`forbidden` が拒否 |
+| opencode | リポジトリで `opencode debug agents \| jq -c '.[] \| select(.id == "build") \| .permissions[] \| select((.action == "*" or .action == "shell") and (.resource \| test("^[*]$\|push")))'`。ユーザー・プロジェクト・管理の設定を合わせた結果が順に出るので、push の形に最後に一致する行の `effect` を読む |
+| Antigravity | `jq '.permissions.deny' ~/.gemini/antigravity-cli/settings.json`。プロジェクトの規則は CLI の `/permissions` の画面にだけ出るので、画面を読めなければ「未確認」とする |
+
+**使用上限**: 起動に使うインスタンスとモデルに当たる窓を読む。
+
+| プロバイダ | 確認先 |
+|---|---|
+| Claude・Codex・Antigravity | `t3 usage limits \| jq -c '.accounts[] \| {instance: (.id \| split(":") \| last), checkedAt: .limits.checkedAt, windows: [.limits.windows[]? \| {label, remainingPercent, resetsAt}]}'`（ほかの項目にはメールアドレスが入るので出さない）。Antigravity は `agy usage` でも読める |
+| Devin CLI・opencode と、上の出力に無いインスタンス | 残りを読むコマンドが無い（Devin CLI の残りは対話画面の `/usage` にだけ出る）。下の失敗の記録だけを読む |
+
+- `label` がモデル名の窓は、そのモデルを使うときだけ見る。Antigravity は、使うモデルの系列（Gemini か、Claude と GPT か）の窓を見る。ほかの窓はどのモデルでも見る
+- 当たる窓のどれかで `remainingPercent` が 0 で、`resetsAt` がまだ来ていなければ「到達」。すべての窓に残りがあれば「通過」。値はキャッシュなので、`checkedAt` のあとに `resetsAt` を過ぎた窓は前の窓の値であり、「未確認」とする
+- どのプロバイダでも失敗の記録を読む: `t3 thread list --json` の `providerInstanceId` と `model` が同じ `failed` のスレッドのうち最も新しいものを、`t3_thread_read`（`view: activity`）で読む。error が「Usage limit reached」で、それが `checkedAt` より新しく（`checkedAt` が無ければ常に）、error にあるリセット時刻がまだ来ていないか、時刻が無くてそのあとに同じインスタンスとモデルで完了したスレッドも無ければ、「到達」とする。上限の失敗が無いことは残りがある証拠にならないので、残りを読めないプロバイダは「未確認」とする
+
+結果ごとの扱い:
+
+| 結果 | 扱い |
+|---|---|
+| push と使用上限がどちらも通過 | 起動へ進む |
+| push が拒否、または使用上限に到達 | そのプロバイダでは起動せず、理由（一致した規則か、到達した窓とリセット時刻）を巡回記録に残す |
+| 未確認の項目がある（拒否・到達は無い） | 「通過」とは書かず、「未確認」と読めなかった理由を警告として巡回記録に残し、起動へ進む（`AGENTS.md` の「Always stop」） |
+
+拒否・到達のときに別のプロバイダかモデルを使うのは、既存の選定・交代の規則（実装は skill `command-team` の `references/assign.md`、指揮役は「11. 代行」と `docs/agents/conductor-context.md`）で選べる候補があり、その候補でもこの確認を最初からやり直して、拒否も到達も無かったときだけとする。候補が無ければ起動しない。push の拒否は「7. エスカレーションと停滞」で人間に知らせ、使用上限の到達は順番待ちとしてリセット後の巡回で確かめ直す（リセット後の試験のスレッドは `references/assign.md` の「利用上限で止まったとき」）。再開・手当てでは、変えたラベルと印を、枠が不足したときと同じ扱いにする。
+
+結果は、起動のたびに、巡回記録（代行の開始では代行の作業ログ）に次の形で 1 行残す。規則の文字列のほかに、設定の値・トークン・メールアドレスを書かない。
+
+```
+起動前の確認: 対象=Issue #<N> provider=claudeAgent model=claude-opus-5-6 push=通過（permissions.push=true、deny は force push だけ） limit=通過（Session 残り 89%、リセット <日時>、取得 <日時>）
+起動前の確認: 対象=Issue #<N> provider=acpRegistry_devin model=swe-2-1-medium push=通過（deny は force push と main だけ） limit=未確認（警告: 残りを読むコマンドが無い。上限の失敗の記録なし）
+```
+
 ### MCP の `t3_thread_launch` と `t3_thread_send` の引数
 
 実装・レビュー・調査のスレッドを MCP の `t3_thread_launch` で立てるときの引数の例。`title` は `t3_thread_launch` のツール定義上の必須項目で、省略すると T3 が `-32602`（引数の誤り）を返す。「省略すると最初の指示の 1 行目がタイトルになる」という既定動作があるのは CLI の `t3 thread start` の `--title` 側であり、こちらも省略しない（スレッド名の形式は skill `command-team` の「スレッド名」）。`modelSelection.instanceId` には `agent-team.toml` の `[agents.<担当>].instance.<役割>` の provider インスタンス名、`runtimeMode` には `approval-required`・`auto-accept-edits`・`auto`・`full-access` のどれか、`workspaceStrategy.type` には `root`・`existing_worktree`・`worktree` のどれかを入れる。effort は `modelSelection.options` に入れる（option の名前は `[agents.<担当>].effort.option`。effort が `default`（通常）のときは option を入れない。担当の provider が受け付けない option は入れない）。`runtimeMode` は、どの担当でも省かない（値は下の例の後の段落）。登録情報は `scripts/agent-team-config effective <login>` の結果から読む。読めなければ起動を止める。`workspaceStrategy.branch` には CLI の形と同じブランチ名を入れる（実装は `agent/<N>-<slug>`、レビューは `review/<M>-<k>`、調査は `agent/investigate-<slug>`）。
@@ -299,7 +349,7 @@ T3 は、起動元より広い権限のスレッドの起動と、そのスレ�
 
 ボードの Todo に `ready-for-agent` の付いたカードがあり、実装の枠が空いているとき（割り当ての共通前段は「2. ボードと巡回」の「割り当て・停止・再開」）。
 
-1. Issue のラベルと状態を GitHub で読み直す（承認に関わる事実のうち GitHub で読み直せるもの（`ready-for-agent`・open）はスナップショットの値で判断しない。「2. ボードと巡回」の「ボード読み取りスナップショット」）。`ready-for-agent` が付いていなければ割り当てない。Issue が開いていなければ割り当てない。`agent:working` がすでに付いていれば割り当てない（別のスレッドが取っている。手当・再開で自分が割り当てたものは除く）。付いていなければ `agent:working` を付ける（`ready-for-agent` は外さない）。担当に割り当てラベルがあれば（Devin CLI は `agent:devin`、Claude は `agent:claude`）それも付け、ほかの担当の割り当てラベルが残っていれば外す。実装スレッドは着手時にこの `agent:working` を自分の占有として引き継ぎ、取得コメント（誰が・何時（JST）に取ったか）を書く（skill `implement-issue` の手順 2）
+1. Issue のラベルと状態を GitHub で読み直す（承認に関わる事実のうち GitHub で読み直せるもの（`ready-for-agent`・open）はスナップショットの値で判断しない。「2. ボードと巡回」の「ボード読み取りスナップショット」）。`ready-for-agent` が付いていなければ割り当てない。Issue が開いていなければ割り当てない。`agent:working` がすでに付いていれば割り当てない（別のスレッドが取っている。手当・再開で自分が割り当てたものは除く）。付いていなければ、上の「スレッドを立てる前の確認」を行い、起動へ進む結果のときだけ `agent:working` を付ける（`ready-for-agent` は外さない）。担当に割り当てラベルがあれば（Devin CLI は `agent:devin`、Claude は `agent:claude`）それも付け、ほかの担当の割り当てラベルが残っていれば外す。実装スレッドは着手時にこの `agent:working` を自分の占有として引き継ぎ、取得コメント（誰が・何時（JST）に取ったか）を書く（skill `implement-issue` の手順 2）
 2. 実装スレッドを立てる
 
 ```
@@ -312,6 +362,8 @@ Assigned: role=implement agent=<担当の id> model=<モデル名> effort=<effor
 ### 既存の PR ブランチを引き継ぐ
 
 引き継ぎ・再開・手当てのスレッドと、修正を任せる子は、専用の作業ツリーで動かす。前のスレッドの作業ツリーへの bind（`workspaceStrategy` の `existing_worktree`）は引き継ぎに使わない。git は 1 つのブランチを 2 つの作業ツリーで同時にチェックアウトできず、PR ブランチは前のスレッドの作業ツリーでチェックアウトされたままのことがあるため、新しい作業ツリーは別名のブランチ `<PRブランチ>-r<N>` にし、push 先で PR ブランチを指す。
+
+スレッドを立てる前に、上の「スレッドを立てる前の確認」を行う。
 
 起動・委託の前に、PR の head が本体リポジトリの `<PRブランチ>` であることを照合する。フォークの PR では `origin/<PRブランチ>` は PR の head ではなく、本体リポジトリの同じ名前の無関係なブランチを指しうるため、照合なしに立てると別のブランチを更新しうる:
 
@@ -779,6 +831,7 @@ Grok Bot が動かない（レート制限、障害）とき、人間が別の�
 - モデル: provider インスタンスは `acpRegistry_devin`、モデルは `swe-2-high`（通常の選定の `[agents.devin].models` ではなく、hatai の決定による指定。skill `command-team` の `references/assign.md` の「GLM の実装・調査スレッドが止まったとき」と同じ値）。`mode` は `smart` までとし、`bypass` は使わない（正本は `docs/superpowers/specs/agent-team.md` の「制約」）。`mode` の option の名前は `scripts/agent-team-config effective <login>` の `[agents.devin]` から読む。`swe-2-high` で起動できないときは、ほかのモデルに替えず 7 のエスカレーションにする
 - 権限（`runtimeMode`）: 前の指揮役と同じ値（`t3 thread show '<前の指揮役のスレッド ID>' --json` で読む）。起動元より広い権限のスレッドは立てられない（「4. 仕事の始め方」の「MCP の `t3_thread_launch` と `t3_thread_send` の引数」）。前の指揮役が `full-access` で、起動元の権限がそれより狭いときは、権限を下げて立てず、hatai に立ててもらう
 - 立て方: MCP の `t3_thread_launch`。引数の形は「4. 仕事の始め方」と同じで、`title` は `[指揮役] ...` とし、`workspaceStrategy` は `{"type": "worktree", "baseRef": "main"}` とする
+- 起動の前: 「4. 仕事の始め方」の「スレッドを立てる前の確認」を、上のインスタンスとモデルで行う。拒否か到達なら、ほかのモデルに替えず 7 のエスカレーションにする
 - 最初の送信（`message`）: 1 行目を `$command-team` とし、続けて引き継ぎのメモを書く。引き継ぎのメモには、前の指揮役のスレッド ID、止まった理由（利用上限）、止まった時刻、進行中の Issue・PR と待っているものを書く
 
 新しい指揮役は、上の「引き継ぎの発動条件と順序」のとおりに引き継ぐ。scheduled task は「指揮役の定期巡回（スケジュール起床）」の `bindToCurrentThread` の項のとおりに作り直す。見張りの起こしの宛先は、代行の開始のチェックと同じく hatai が `pelway-agent-watch --register` で新しい指揮役に替える。代行の作業ログ `docs/worklogs/<日付>-conductor-substitute.md` を作り、切り替えた事実（日時、前後のスレッド、切り替え前後のモデル、理由）を巡回記録と割り当ての記録にも残す。

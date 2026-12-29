@@ -12,7 +12,7 @@ Issue を割り当てる直前に、runbook の「割り当て・停止・再開
 
 下の値は現在の値で、改善ループ（手順 4）で調整する。値を変えたら、この表を直す。
 
-条件ごとの担当は `agent-team.toml` の `[developers.<login>.priority.implement]` の対応するキーの先頭から枠の空いているものを選ぶ（優先順位・枠・登録情報は `agent-team.policy.toml` と合成した結果）。選んだ担当の provider インスタンス名・モデル・effort の option と段の一覧は `scripts/agent-team-config effective <login>` の `[agents.<担当>]` から読む（起動の形は runbook の「実装を始める」）。
+条件ごとの担当は `agent-team.toml` の `[developers.<login>.priority.implement]` の対応するキーの先頭から枠の空いているものを選ぶ（優先順位・枠・登録情報は `agent-team.policy.toml` と合成した結果）。選んだ担当の provider インスタンス名・モデル・effort の option と段の一覧は `scripts/agent-team-config effective <login>` の `[agents.<担当>]` から読む（起動の形は runbook の「実装を始める」）。選んだ担当とモデルは、runbook「4. 仕事の始め方」の「スレッドを立てる前の確認」に通す。起動しない結果なら、下の表の条件で選べる次の担当で確認をやり直す（「先頭の担当」とだけある条件に次の担当は無い）。
 
 | 条件 | 担当と effort |
 |---|---|
@@ -36,7 +36,7 @@ runbook と仕様の `round`（スレッドの実行回数）は、誤判定や�
 切り替えで使う値は、通常の選定の `[agents.devin].models` ではなく、次で決める（hatai の決定による指定。Issue #472）。provider インスタンスは `acpRegistry_devin`、モデルは `swe-2-high`、`mode` は `smart`。`[agents.devin]` の `models` や `effort` がこれと違っていても、切り替えではこの値を指定する。`mode` の option の名前は `scripts/agent-team-config effective <login>` の `[agents.devin]` から読む。`acpRegistry_devin` が `swe-2-high` を受け付けず設定も起動もできないときは、ほかのモデルに替えず、7 のエスカレーションで hatai に知らせる。
 
 1. まず `t3_thread_configure` で、止まったスレッドのモデルを替える（`modelSelection` は `instanceId: acpRegistry_devin`、`model: swe-2-high`、`options` に `mode: smart`）。同じ worktree とブランチのまま、そのスレッドに「続きをやり直す」を送る
-2. 1 ができないとき（同じスレッドのモデルを替えられない、替えても続かない）は、同じブランチで Devin CLI の実装スレッドを「4. 仕事の始め方」の「既存の PR ブランチを引き継ぐ」の形で立て直す。最初の指示の `Assigned:` は `Assigned: role=implement agent=devin model=swe-2-high ...` とする（`effort` は `[agents.devin]` の `effort.raise` の先頭の値）。調査スレッド（入口B）のときは、最初の指示を「調査を始める」の形（`role=investigate agent=devin model=swe-2-high`）にして同じ引き継ぎの形で立て直し、割り当ての記録の役割 investigate の行を新しいスレッドで書き直す。「既存の PR ブランチを引き継ぐ」は PR の head の照合が要るため、立てる前に止まったスレッドの作業ツリーとブランチを確かめ、次のどれかに進める
+2. 1 ができないとき（同じスレッドのモデルを替えられない、替えても続かない）は、同じブランチで Devin CLI の実装スレッドを「4. 仕事の始め方」の「既存の PR ブランチを引き継ぐ」の形で立て直す（実装スレッドは、立てる前に同じ章の「スレッドを立てる前の確認」を行う）。最初の指示の `Assigned:` は `Assigned: role=implement agent=devin model=swe-2-high ...` とする（`effort` は `[agents.devin]` の `effort.raise` の先頭の値）。調査スレッド（入口B）のときは、最初の指示を「調査を始める」の形（`role=investigate agent=devin model=swe-2-high`）にして同じ引き継ぎの形で立て直し、割り当ての記録の役割 investigate の行を新しいスレッドで書き直す。「既存の PR ブランチを引き継ぐ」は PR の head の照合が要るため、立てる前に止まったスレッドの作業ツリーとブランチを確かめ、次のどれかに進める
    - PR があり、head が本体リポジトリのそのブランチのとき: そのまま「既存の PR ブランチを引き継ぐ」に進む
    - コミットされていない変更が作業ツリーに残っているとき: 新しいスレッドは別の作業ツリーで動くため、その変更は引き継げない。1 が使える限り 1 で続け、1 が使えなければ 2 を行わずに 7 のエスカレーションで hatai に知らせる
    - 成果があるとき（main より先のコミット、または push 済みの origin のブランチがある）: 指揮役が止まったスレッドの作業ツリーで、push 済みでないコミットを `git push origin HEAD:<ブランチ>` で push する。PR があれば「既存の PR ブランチを引き継ぐ」に進む。PR が無ければ、runbook の「割り当て・停止・再開」の手順 5 の「PR がまだ無いときも、引き継ぐ成果が残っていれば同じ節の形でその作業ブランチを引き継ぐ」に進む（PR の head の照合は対象が無いので行わず、ブランチ名の照合だけを行い、新しいスレッドが Draft PR を作る）
