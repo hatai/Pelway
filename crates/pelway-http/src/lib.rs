@@ -93,8 +93,8 @@
 //!   コードだけ。本文・コメント・`client_msg_id`・秘密・参照列の中身はログに入れない
 //!   （QA-GDPR-07・QA-GDPR-12・QA-MSG-02・QA-GDPR-02）。既定の出力先は無し
 //!   （[`serve`]）。[`serve_with_logger`] で出力先を指定する（テストと既知 salt
-//!   の検証用）。[`serve_with_logger_urandom`] は salt を必ず `/dev/urandom`
-//!   から作り、読み取りに失敗したら起動しない（salt の採取元は引数に取らない。
+//!   の検証用）。[`serve_with_logger_urandom`] は salt を必ず OS の暗号用
+//!   乱数源から作り、取得に失敗したら起動しない（salt の採取元は引数に取らない。
 //!   本番のログ付き起動はこの入口。QA-GDPR-02 の保存部を渡すのは
 //!   [`serve_with_store_and_logger_urandom`]）。
 
@@ -102,7 +102,6 @@ use std::borrow::Cow;
 use std::cell::RefCell;
 use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream};
-use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::time::SystemTime;
 
@@ -578,7 +577,7 @@ pub fn serve_with_connection_deadline(
 }
 
 /// [`serve`] と同じだが、ログの出力先（と仮名化の salt を持つ [`log::Logger`]）を
-/// 指定する。**テストと既知 salt の検証用**。本番では `/dev/urandom` 固定の入口
+/// 指定する。**テストと既知 salt の検証用**。本番では OS の乱数源に固定した入口
 /// （[`serve_with_logger_urandom`]）を使う。ログに出る ID はすべて仮名化され、
 /// 本文・コメント・`client_msg_id`・秘密はログに入らない。1 接続の全体期限は
 /// [`CONNECTION_DEADLINE`]。
@@ -601,22 +600,22 @@ pub fn serve_with_logger(
 }
 
 /// [`serve_with_logger`] と同じログ付き起動だが、[`log::Logger`] はこちらで作る:
-/// salt を必ず [`log::SALT_SOURCE`]（`/dev/urandom`）から [`log::SALT_BYTES`]
-/// バイト読む。**salt の採取元を引数に取らない**（呼び出し側が固定内容のファイル
-/// などを渡せない形。実体は [`log::SALT_SOURCE`] 固定で
-/// `serve_with_logger_salt_from` に委譲）。salt の読み取りは待ち受け（bind）より
+/// salt を必ず OS の暗号用乱数源から [`log::SALT_BYTES`]
+/// バイト取る。**salt の採取元を引数に取らない**（呼び出し側が固定の値
+/// などを渡せない形。実体は `log::os_random` 固定で
+/// `serve_with_logger_salt_from` に委譲）。salt の取得は待ち受け（bind）より
 /// **前** に行い、失敗したら [`ServeError::Io`] で `Err` を返して待ち受けを始めない。
 /// フォールバック（代替の salt）は作らない。PID・時刻・アドレスを使う経路も無い。
 /// 本番のログ付き起動はこの入口を使う。
 ///
 /// # Errors
-/// salt の読み取りに失敗、127.0.0.1 以外のアドレス、ソケットの失敗。環境変数の CORS 設定が不正なら [`ServeError::InvalidCorsConfig`]。
+/// salt の取得に失敗、127.0.0.1 以外のアドレス、ソケットの失敗。環境変数の CORS 設定が不正なら [`ServeError::InvalidCorsConfig`]。
 pub fn serve_with_logger_urandom(
     addr: SocketAddr,
     ledger: SharedLedger,
     sink: Arc<dyn log::LogSink>,
 ) -> Result<Server, ServeError> {
-    serve_with_logger_salt_from(addr, ledger, sink, Path::new(log::SALT_SOURCE))
+    serve_with_logger_salt_from(addr, ledger, sink, log::os_random)
 }
 
 /// [`serve`] と同じだが、QA-GDPR-02 の保存部（根拠記録・利用方針の仮経路で使う）
@@ -692,7 +691,7 @@ pub fn serve_with_mailer(
 /// `store` には、`attachments` の保存層をここで付ける。
 ///
 /// # Errors
-/// salt の読み取りに失敗、127.0.0.1 以外のアドレス、ソケットの失敗。環境変数の CORS 設定が不正なら [`ServeError::InvalidCorsConfig`]。
+/// salt の取得に失敗、127.0.0.1 以外のアドレス、ソケットの失敗。環境変数の CORS 設定が不正なら [`ServeError::InvalidCorsConfig`]。
 pub fn serve_with_attachments(
     addr: SocketAddr,
     ledger: SharedLedger,
@@ -700,7 +699,7 @@ pub fn serve_with_attachments(
     attachments: attachments::Attachments,
     sink: Arc<dyn log::LogSink>,
 ) -> Result<Server, ServeError> {
-    let salt = log::read_salt_from(Path::new(log::SALT_SOURCE)).map_err(ServeError::Io)?;
+    let salt = log::os_random().map_err(ServeError::Io)?;
     if let Ok(mut store) = store.lock() {
         store.attach_attachment_storage(attachments.vault.clone());
     }
@@ -757,40 +756,40 @@ pub fn serve_with_store_and_logger(
 }
 
 /// [`serve_with_logger_urandom`] に QA-GDPR-02 の保存部を加えたもの（本番相当の
-/// ログ付き起動）。salt は必ず [`log::SALT_SOURCE`]（`/dev/urandom`）から
-/// [`log::SALT_BYTES`] バイト読み、読み取りに失敗したら待ち受けを始めない
+/// ログ付き起動）。salt は必ず OS の暗号用乱数源から
+/// [`log::SALT_BYTES`] バイト取り、取得に失敗したら待ち受けを始めない
 /// （フォールバックなし）。
 ///
 /// # Errors
-/// salt の読み取りに失敗、127.0.0.1 以外のアドレス、ソケットの失敗。環境変数の CORS 設定が不正なら [`ServeError::InvalidCorsConfig`]。
+/// salt の取得に失敗、127.0.0.1 以外のアドレス、ソケットの失敗。環境変数の CORS 設定が不正なら [`ServeError::InvalidCorsConfig`]。
 pub fn serve_with_store_and_logger_urandom(
     addr: SocketAddr,
     ledger: SharedLedger,
     store: SharedDataStore,
     sink: Arc<dyn log::LogSink>,
 ) -> Result<Server, ServeError> {
-    let salt = log::read_salt_from(Path::new(log::SALT_SOURCE)).map_err(ServeError::Io)?;
+    let salt = log::os_random().map_err(ServeError::Io)?;
     let logger = Arc::new(log::Logger::with_sink(sink, salt.to_vec()));
     serve_inner(addr, ledger, store, CONNECTION_DEADLINE, logger, None)
 }
 
-/// [`serve_with_logger_urandom`] の実体。salt の採取元を `salt_path` で受ける。
-/// 公開入口は [`log::SALT_SOURCE`] 固定でこの関数に委譲する。採取元を引数に
-/// 受けるのは**クレート内部のテストだけ**（salt の読み取り失敗を注入するために
+/// [`serve_with_logger_urandom`] の実体。salt の採取元を `salt_source` で受ける。
+/// 公開入口は `log::os_random` 固定でこの関数に委譲する。採取元を引数に
+/// 受けるのは**クレート内部のテストだけ**（salt の取得失敗を注入するために
 /// 採取元を差し替える）。クレートの外からは見えない（`pub(crate)`）。本番・
-/// example はパスを取らない [`serve_with_logger_urandom`] を使う。salt の読み取りは
+/// example は採取元を取らない [`serve_with_logger_urandom`] を使う。salt の取得は
 /// 待ち受け（bind）より **前** に行い、失敗したら [`ServeError::Io`] で `Err` を
 /// 返して待ち受けを始めない。フォールバック（代替の salt）は作らない。
 ///
 /// # Errors
-/// salt の読み取りに失敗、127.0.0.1 以外のアドレス、ソケットの失敗。環境変数の CORS 設定が不正なら [`ServeError::InvalidCorsConfig`]。
+/// salt の取得に失敗、127.0.0.1 以外のアドレス、ソケットの失敗。環境変数の CORS 設定が不正なら [`ServeError::InvalidCorsConfig`]。
 pub(crate) fn serve_with_logger_salt_from(
     addr: SocketAddr,
     ledger: SharedLedger,
     sink: Arc<dyn log::LogSink>,
-    salt_path: &Path,
+    salt_source: impl FnOnce() -> std::io::Result<[u8; log::SALT_BYTES]>,
 ) -> Result<Server, ServeError> {
-    let salt = log::read_salt_from(salt_path).map_err(ServeError::Io)?;
+    let salt = salt_source().map_err(ServeError::Io)?;
     let logger = Arc::new(log::Logger::with_sink(sink, salt.to_vec()));
     serve_inner(
         addr,
@@ -892,7 +891,7 @@ fn serve_inner_with_cors(
     // 監査 hash は鍵付きにする。サーバー起動ごとに OS の CSPRNG から読み、
     // 固定の開発用鍵のまま監査レコードを作らない。ロックが poison 済みの store は
     // 要求処理でも使えないため、ここで無理に回復はしない。
-    let audit_key = log::read_salt_from(Path::new(log::SALT_SOURCE)).map_err(ServeError::Io)?;
+    let audit_key = log::os_random().map_err(ServeError::Io)?;
     if let Ok(mut store) = store.lock() {
         store.set_reply_guard_audit_key(ReplyGuardAuditKey::from(audit_key));
     }
@@ -2962,9 +2961,9 @@ mod tests {
     use super::{ServeError, SharedLedger, serve_with_logger_salt_from};
     use crate::log::{LogSink, MemorySink};
 
-    // (s2) salt の読み取りが失敗する状態では、ログ付きのサーバー起動は Err を返し、
-    // 待ち受けを始めない（salt の読み取りは bind より前。フォールバックなし）。
-    // 元は結合テスト（tests/no_body_logs.rs）だったが、salt のパスを受けるこの入口を
+    // (s2) salt の取得が失敗する状態では、ログ付きのサーバー起動は Err を返し、
+    // 待ち受けを始めない（salt の取得は bind より前。フォールバックなし）。
+    // 元は結合テスト（tests/no_body_logs.rs）だったが、salt の採取元を受けるこの入口を
     // クレート外に公開しない（pub(crate)）形にしたため、ここに移した。
     #[test]
     fn serve_with_failing_salt_source_returns_err_without_listening() {
@@ -2974,13 +2973,13 @@ mod tests {
             "127.0.0.1:0".parse().unwrap(),
             Arc::clone(&ledger),
             Arc::clone(&sink) as Arc<dyn LogSink>,
-            std::path::Path::new("target/demo-logs/absent-salt-source"),
+            || Err(std::io::ErrorKind::NotFound.into()),
         );
-        // Err の時点でリスナーは立っていない（salt の読み取りは bind の前。
+        // Err の時点でリスナーは立っていない（salt の取得は bind の前。
         // Ok が返る場合のみ待ち受けを始める）。
         let err = res
             .map(|_| ())
-            .expect_err("salt の読み取りに失敗したら起動は Err");
+            .expect_err("salt の取得に失敗したら起動は Err");
         match err {
             ServeError::Io(e) => {
                 assert_eq!(e.kind(), std::io::ErrorKind::NotFound);
@@ -3052,20 +3051,16 @@ mod tests {
     }
 
     // (s5) 本番の入口の実体（serve_with_logger_urandom から呼ばれる
-    // serve_with_logger_salt_from）が、salt ファイルから読んだ salt を本当に
-    // 仮名化に使っていること。決まった中身の 32 バイトの salt ファイル（テスト用の
-    // 一時ファイル、target/demo-logs/ の下＝worktree の中）を読ませて入口から
+    // serve_with_logger_salt_from）が、渡された salt を本当に
+    // 仮名化に使っていること。決まった中身の 32 バイトの salt を渡して入口から
     // ログを出し、ログの仮名が同じ salt で別に計算した仮名と一致することを確かめる。
-    // （入口が読んだ salt を捨てて 0 埋めの salt を Logger に渡す改変では落ちる。）
+    // （入口が受け取った salt を捨てて 0 埋めの salt を Logger に渡す改変では落ちる。）
     #[test]
-    fn entry_uses_salt_read_from_file_for_log_pseudonyms() {
+    fn entry_uses_given_salt_for_log_pseudonyms() {
         use pelway_contract::pseudonym::pseudonymize;
 
         // 決まった中身の salt（32 バイト）。
         const KNOWN_SALT: &[u8; crate::log::SALT_BYTES] = b"known-salt-for-entry-test-012345";
-        let salt_path = std::path::Path::new(crate::log::LOG_DIR).join("known-salt-entry-test");
-        std::fs::create_dir_all(crate::log::LOG_DIR).expect("create target/demo-logs");
-        std::fs::write(&salt_path, KNOWN_SALT).expect("write known salt file");
 
         let ledger: SharedLedger = Arc::new(Mutex::new(ApprovalLedger::new()));
         let sink = Arc::new(MemorySink::new());
@@ -3073,9 +3068,9 @@ mod tests {
             "127.0.0.1:0".parse().unwrap(),
             Arc::clone(&ledger),
             Arc::clone(&sink) as Arc<dyn LogSink>,
-            &salt_path,
+            || Ok(*KNOWN_SALT),
         )
-        .expect("serve with known salt file");
+        .expect("serve with known salt");
         let addr = server.local_addr();
 
         // 入口からログを出す。本文を不正な JSON にして 400 になる要求でも、
@@ -3113,8 +3108,5 @@ mod tests {
             request_card, expected,
             "入口のログの仮名が同じ salt で別に計算した仮名と一致しない"
         );
-
-        // 後片付け（target/ の下で git には見えない）。
-        let _ = std::fs::remove_file(&salt_path);
     }
 }

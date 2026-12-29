@@ -291,8 +291,7 @@ pub(crate) fn approve_and_send(
 }
 
 fn new_operation_id() -> Result<OperationId, ApproveError> {
-    let bytes = crate::log::read_salt_from(std::path::Path::new(crate::log::SALT_SOURCE))
-        .map_err(|_| ApproveError::Unavailable)?;
+    let bytes = crate::log::os_random().map_err(|_| ApproveError::Unavailable)?;
     let hex: String = bytes.iter().map(|b| format!("{b:02x}")).collect();
     Ok(OperationId::from(format!("op-{hex}").as_str()))
 }

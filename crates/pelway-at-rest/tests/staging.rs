@@ -46,7 +46,9 @@ impl Fixture {
                     walk(&path, root, out);
                 } else {
                     let relative = path.strip_prefix(root).expect("root の下");
-                    out.push(relative.to_string_lossy().into_owned());
+                    // Windows の区切りを `/` にそろえる。
+                    let relative = relative.to_string_lossy();
+                    out.push(relative.replace(std::path::MAIN_SEPARATOR, "/"));
                 }
             }
         }

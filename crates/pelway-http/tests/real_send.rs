@@ -228,7 +228,6 @@ fn a_send_route_the_approver_did_not_see_is_refused() {
 }
 
 #[test]
-#[cfg_attr(windows, ignore = "/dev/urandom を読むため、Windows では動かない")]
 fn approved_version_is_what_the_provider_receives_once() {
     let mock = MailMock::start(Reply::Accept);
     let ledger = ledger_with(payload("allowed@Example.INVALID"));
@@ -377,7 +376,6 @@ fn changing_the_content_after_reading_it_blocks_the_send() {
 }
 
 #[test]
-#[cfg_attr(windows, ignore = "/dev/urandom を読むため、Windows では動かない")]
 fn other_requests_are_served_while_the_provider_is_slow() {
     let (go, wait) = mpsc::channel();
     let mock = MailMock::start(Reply::AcceptAfter(wait));
@@ -476,7 +474,6 @@ fn nothing_is_sent_unless_the_start_is_saved() {
 }
 
 #[test]
-#[cfg_attr(windows, ignore = "/dev/urandom を読むため、Windows では動かない")]
 fn an_unknown_outcome_is_never_sent_again_even_after_a_restart() {
     let mock = MailMock::start(Reply::Close);
     let disk = Disk::default();

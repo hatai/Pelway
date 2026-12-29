@@ -8,6 +8,7 @@ publish = false
 description = "Draft minimal loopback-only HTTP/1.1 layer for the Pelway demo backend (no auth). Not a fixed schema."
 
 [dependencies]
+getrandom = { version = "0.4", features = ["std"] } # 監査の鍵・ログの salt・送信の操作 ID
 pelway-at-rest = { path = "../pelway-at-rest", version = "0.0.0" } # 添付の保存層（#460）
 pelway-contract = { path = "../pelway-contract", version = "0.0.0" } # version は cargo-deny の wildcards 検査のため（path 依存の解決には影響しない）
 pelway-db = { path = "../pelway-db", version = "0.0.0" } # デモ用サーバーのチャンネルと発言の保存先（#549）

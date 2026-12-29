@@ -64,6 +64,14 @@ fn reject_symlink_components(path: &Path) -> Result<()> {
 // 削除・書き出しが及ぶ。chdir 後のカレントディレクトリは inode を指し続けるため、
 // パスが並行して差し替わっても操作は開いた実体の中にだけ及ぶ（scripts/worktree-setup-copy
 // と同じ型。Rust 標準には dir_fd 操作が無いため chdir で基点を pin する）。
+/// Windows の canonicalize が付ける `\\?\` を外す。要求したパスには付いていないため。
+fn without_verbatim_prefix(path: PathBuf) -> PathBuf {
+    match path.to_str().and_then(|p| p.strip_prefix(r"\\?\")) {
+        Some(plain) if cfg!(windows) => PathBuf::from(plain),
+        _ => path,
+    }
+}
+
 fn enter_output_dir(out_dir: &Path) -> Result<()> {
     reject_symlink_components(out_dir)?;
     if !out_dir.exists() {
@@ -74,13 +82,12 @@ fn enter_output_dir(out_dir: &Path) -> Result<()> {
     }
     // create_dir_all で新たにできた成分を含め、chdir 前に symlink が無いことを検査し直す。
     reject_symlink_components(out_dir)?;
-    // pin の正当性はパスではなく実体で確かめる。chdir の前に実体の canonical パスを取り、
-    // chdir 後の canonical パスと比べる。検査中に親が差し替わって着いた先が別の作業ツリーなら、
-    // 二つは一致しない。canonical 同士で比べるので、Windows の \\?\ 接頭辞の有無にも影響されない。
-    let expected = fs::canonicalize(out_dir)?;
     env::set_current_dir(out_dir)?;
-    let landed = fs::canonicalize(".")?;
-    if landed != expected {
+    // pin の正当性はパスではなく実体で確かめる。検査中に親が差し替わって着いた先が別の
+    // 作業ツリーなら、その実体の canonical パスは要求したパスと必ずずれる。一致するときだけ
+    // カレントディレクトリは要求どおりの実体で、以降の相対操作はそこにだけ及ぶ。
+    let landed = without_verbatim_prefix(fs::canonicalize(".")?);
+    if landed != out_dir {
         return Err(format!(
             "{} resolves to {}; refusing to write",
             out_dir.display(),

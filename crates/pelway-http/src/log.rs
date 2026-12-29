@@ -10,14 +10,14 @@
 //!   ファイル出力 [`FileSink`]（置き場所は `target/demo-logs/` の下だけ）。
 //! - ID の仮名化は [`pelway_contract::pseudonym::pseudonymize`]。salt は
 //!   [`Logger`] が持ち、ログにも [`Debug`] にも出さない。salt 自体は
-//!   `read_salt_from` が [`SALT_SOURCE`]（`/dev/urandom`）から [`SALT_BYTES`]
-//!   バイト読んで作る（本番のログ付き起動は [`crate::serve_with_logger_urandom`]
-//!   が同じ読み取りを使う。読み取りに失敗したら起動側は失敗する。フォールバックなし）。
+//!   `os_random` が OS の暗号用乱数源から [`SALT_BYTES`]
+//!   バイト取って作る（本番のログ付き起動は [`crate::serve_with_logger_urandom`]
+//!   が同じ関数を使う。取得に失敗したら起動側は失敗する。フォールバックなし）。
 //! - 外部 exporter は無い（S17 と `10-domestic-only` の log/audit/crash 行:
 //!   exporter なし・秘密除去）。保持期限（R09/R10/R11）はこのデモでは未実装。
 
 use std::fmt;
-use std::io::{Read, Write};
+use std::io::Write;
 use std::path::{Component, Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -525,10 +525,10 @@ impl Logger {
     }
 
     /// 出力先と salt を指定して作る。**テスト・検証用**（既知 salt で仮名の決定性を
-    /// 確かめるテストと、`serve_with_logger_salt_from` が salt ファイルから読んだ
+    /// 確かめるテストと、`serve_with_logger_salt_from` が受け取った
     /// salt で Logger を作る経路だけが使う）。クレートの外からは呼べない
     /// （`pub(crate)`）。salt はログにも [`Debug`] にも出ない。本番の salt は
-    /// `read_salt_from`（[`SALT_SOURCE`] から [`SALT_BYTES`] バイト）で作る。
+    /// `os_random` で作る。
     #[must_use]
     pub(crate) fn with_sink(sink: Arc<dyn LogSink>, salt: Vec<u8>) -> Self {
         Self { sink, salt }
@@ -565,38 +565,19 @@ pub(crate) fn unix_millis(now: SystemTime) -> u64 {
     u64::try_from(now.duration_since(UNIX_EPOCH).map_or(0, |d| d.as_millis())).unwrap_or(u64::MAX)
 }
 
-/// salt の長さ（バイト）。[`SALT_SOURCE`] から読むバイト数。
+/// salt の長さ（バイト）。
 pub const SALT_BYTES: usize = 32;
 
-/// 本番の salt の採取元（OS の CSPRNG）。
-pub const SALT_SOURCE: &str = "/dev/urandom";
-
-/// `path` を開いて [`SALT_BYTES`] バイトを `read_exact` で読み、salt として返す。
-/// テストで失敗を注入できるよう採取元を引数で受ける（本番は [`SALT_SOURCE`]）。
-/// 短い読み取りも `read_exact` の仕様どおり失敗にする。フォールバック（代替の
-/// 値に落とす経路）は無く、失敗は [`std::io::Error`] のまま呼び出し側へ返す。
+/// OS の暗号用乱数源から [`SALT_BYTES`] バイト取る。ログの salt、監査の鍵、送信の
+/// 操作 ID に使う。フォールバック（代替の値に落とす経路）は無く、失敗は
+/// [`std::io::Error`] のまま呼び出し側へ返す。
 ///
 /// # Errors
-/// `path` を開けない・読めない・[`SALT_BYTES`] バイトに満たないとき。
-pub(crate) fn read_salt_from(path: &Path) -> std::io::Result<[u8; SALT_BYTES]> {
-    let mut file = std::fs::File::open(path)?;
-    let mut salt = [0u8; SALT_BYTES];
-    file.read_exact(&mut salt)?;
-    Ok(salt)
-}
-
-/// テスト・検証用（クレート内のテストだけが使う。`#[cfg(test)]`）: プロセスごとの
-/// salt を [`SALT_SOURCE`]（`/dev/urandom`）から [`SALT_BYTES`] バイト読んで作る。
-/// 本番の salt は `serve_with_logger_urandom`（`serve_with_logger_salt_from` 経由）
-/// が同じ読み取り（`read_salt_from`）で作るため、クレート外には公開しない。
-/// 環境変数は読まない（依頼の約束）。PID・時刻・アドレスは使わない。読み取りに
-/// 失敗したらその `Err` を返す（フォールバックなし）。
-///
-/// # Errors
-/// [`SALT_SOURCE`] を開けない・読めない・[`SALT_BYTES`] バイトに満たないとき。
-#[cfg(test)]
-fn process_salt() -> std::io::Result<[u8; SALT_BYTES]> {
-    read_salt_from(Path::new(SALT_SOURCE))
+/// OS の乱数源が使えないとき。
+pub(crate) fn os_random() -> std::io::Result<[u8; SALT_BYTES]> {
+    let mut bytes = [0u8; SALT_BYTES];
+    getrandom::fill(&mut bytes)?;
+    Ok(bytes)
 }
 
 #[cfg(test)]
@@ -670,21 +651,11 @@ mod tests {
         }
     }
 
-    // (s1) 存在しないパスは Err（フォールバックなし）。
+    // (s3) OS の乱数源から2回取った salt は 32 バイトで、互いに異なる。
     #[test]
-    fn read_salt_from_missing_path_is_err() {
-        let err = read_salt_from(Path::new("target/demo-logs/absent-salt-source"))
-            .map(|_| ())
-            .expect_err("存在しないパスは Err");
-        assert_eq!(err.kind(), std::io::ErrorKind::NotFound);
-    }
-
-    // (s3) /dev/urandom から2回読んだ salt は 32 バイトで、互いに異なる。
-    #[test]
-    #[cfg_attr(windows, ignore = "/dev/urandom を読むため、Windows では動かない")]
-    fn urandom_salts_are_32_bytes_and_distinct() {
-        let a = process_salt().expect("salt a");
-        let b = process_salt().expect("salt b");
+    fn os_random_salts_are_32_bytes_and_distinct() {
+        let a = os_random().expect("salt a");
+        let b = os_random().expect("salt b");
         assert_eq!(a.len(), SALT_BYTES);
         assert_eq!(b.len(), SALT_BYTES);
         assert_ne!(a, b);
@@ -693,11 +664,10 @@ mod tests {
     // (s4) 同じ salt から別々に作った2つの Logger の仮名は同じに、salt が違えば
     // 違う仮名になること。どちらも2つの Logger を別々に作って比べる。
     #[test]
-    #[cfg_attr(windows, ignore = "/dev/urandom を読むため、Windows では動かない")]
     fn same_salt_same_pseudonym_and_different_salt_differs() {
         let sink = Arc::new(NullSink) as Arc<dyn LogSink>;
-        let salt_a = process_salt().expect("salt a");
-        let salt_b = process_salt().expect("salt b");
+        let salt_a = os_random().expect("salt a");
+        let salt_b = os_random().expect("salt b");
         // 同じ salt で別々に作った2つの Logger。
         let la1 = Logger::with_sink(Arc::clone(&sink), salt_a.to_vec());
         let la2 = Logger::with_sink(Arc::clone(&sink), salt_a.to_vec());

@@ -10,9 +10,9 @@
 //! ```
 //!
 //! - 待ち受けは `127.0.0.1:0` だけ。外部への接続・送信は無い。環境変数は読まない。
-//! - 仮名化の salt は起動時に `/dev/urandom` から 32 バイト読む
+//! - 仮名化の salt は起動時に OS の暗号用乱数源から 32 バイト取る
 //!   （`serve_with_logger_urandom`。salt の採取元は引数に取らない）。
-//!   読み取りに失敗したら起動しない。
+//!   取得に失敗したら起動しない。
 //! - 合成データに 3 種の canary（本文・コメント用・秘密の代わり・`client_msg_id` 形）
 //!   を埋めて要求を流す。ログ（`target/demo-logs/backend.jsonl`）・標準エラー・
 //!   エラー応答の本文・panic の文言のどこにも canary が出ないことを、開発基盤の
@@ -43,8 +43,8 @@ fn main() {
     let sink =
         Arc::new(FileSink::create("backend.jsonl").expect("create sink under target/demo-logs"));
     let ledger = synthetic_ledger();
-    // salt は serve_with_logger_urandom が /dev/urandom（log::SALT_SOURCE）から
-    // 32 バイト読む（採取元は引数に取らない）。読み取りに失敗したら起動しない
+    // salt は serve_with_logger_urandom が OS の暗号用乱数源から
+    // 32 バイト取る（採取元は引数に取らない）。読み取りに失敗したら起動しない
     // （フォールバックなし）。
     let addr = serve_with_logger_urandom(
         "127.0.0.1:0".parse().expect("loopback addr"),
