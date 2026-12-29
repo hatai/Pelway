@@ -91,6 +91,12 @@ test.each([
   ["関数が返すオブジェクト", `${IMPORT}const of = () => ({ key: "a", id: "b" }); message(locale, of().key);`, ["a"]],
   ["代入", `${IMPORT}let key = "a"; if (on) key = "b"; message(locale, key);`, ["a", "b"]],
   ["既定値", `${IMPORT}message(locale, label ?? "a");`, ["a"]],
+  ["引数の既定値", `${IMPORT}function f(key: MessageKey = "a") { return message(locale, key); }`, ["a"]],
+  ["MessageKey と書いた引数の既定値", `${IMPORT}function f(key: MessageKey = "a") { return show(key); }`, ["a"]],
+  ["分割代入の既定値", `${IMPORT}const { key = "a" } = props; message(locale, key);`, ["a"]],
+  ["分割代入の既定値と元の値", `${IMPORT}const { key = "a" } = { key: "b" }; message(locale, key);`, ["a", "b"]],
+  ["引数の分割代入の既定値", `${IMPORT}const f = ({ key: k = "a", id = "b" }) => message(locale, k);`, ["a"]],
+  ["キーに使わない既定値", `${IMPORT}function f(id = "a") { return id; }`, []],
   [
     "MessageKey と書いたプロパティだけ",
     `${IMPORT}const T = [{ key: "a", id: "b" }] as const satisfies readonly { key: MessageKey; id: string }[];`,

@@ -150,12 +150,12 @@ renderer はサーバーへ直接 fetch する。接続先は main が決め（`
 
 ### サーバーが許す Origin の設定
 
-デモサーバーは、起動時に環境変数 `PELWAY_CORS_ALLOWED_ORIGINS` から、応答を許す Origin の一覧を読む。未設定なら、既定の `pelway://app` と loopback の開発サーバー `http://localhost:5173` だけを許す。値はカンマ区切りで書き、次の例はそのままコピーして使える。
+デモサーバーは、起動時に環境変数 `PELWAY_CORS_ALLOWED_ORIGINS` から、応答を許す Origin の一覧を読む。未設定なら、既定の `pelway://app` と loopback の開発サーバー `http://localhost:5173` だけを許す。値はカンマ区切りで書き、次の例は `client:dev` に渡す形で、`http://localhost:5173` のポートは、`client:dev` が起動時に出すポートに合わせる。
 
 ```bash
 # 既定の 2 つに、別のポートの開発サーバーを 1 つ足す
 PELWAY_CORS_ALLOWED_ORIGINS="pelway://app,http://localhost:5173,http://localhost:4173" \
-  cargo run -p pelway-http --bin pelway-demo-server
+  mise run client:dev
 ```
 
 - 設定した値は既定に足されず、既定を置き換える。既定の Origin も使い続けるときは、例のように一緒に書く。
