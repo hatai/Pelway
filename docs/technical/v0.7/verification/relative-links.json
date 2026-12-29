@@ -2324,6 +2324,10 @@
     "to": "body/11-integrations.md#ch11-revocation-scope"
   },
   {
+    "from": "source-correspondence.md",
+    "to": "body/02-stack-comparison.md#調査を受けた採否"
+  },
+  {
     "from": "status.md",
     "to": "body/08-decisions-open.md#ch08-s03"
   },

@@ -171,22 +171,22 @@
     },
     {
       "heading": "## 7. 有人対応、役割、一時権限",
-      "line": 106,
+      "line": 107,
       "anchor": "ch13-s08"
     },
     {
       "heading": "## 8. 法定保存と製品設定を混ぜない",
-      "line": 125,
+      "line": 126,
       "anchor": "ch13-s09"
     },
     {
       "heading": "## 9. 検証計画と見直し",
-      "line": 143,
+      "line": 144,
       "anchor": "ch13-s10"
     },
     {
       "heading": "## 10. 残る確認の正本",
-      "line": 162,
+      "line": 163,
       "anchor": "ch13-s11"
     }
   ],
@@ -359,32 +359,32 @@
     },
     {
       "heading": "## 通信policyを二つに分ける",
-      "line": 35,
+      "line": 36,
       "anchor": "ch10-s04"
     },
     {
       "heading": "## 構築時と実行時",
-      "line": 48,
+      "line": 49,
       "anchor": "ch10-s05"
     },
     {
       "heading": "## 試験条件案",
-      "line": 55,
+      "line": 56,
       "anchor": "ch10-s06"
     },
     {
       "heading": "## 将来の地域への境界だけ残す",
-      "line": 77,
+      "line": 78,
       "anchor": "ch10-s07"
     },
     {
       "heading": "### 実送出の有効化と設定上の同意の区別",
-      "line": 85,
+      "line": 86,
       "anchor": "ch10-s08"
     },
     {
       "heading": "## 連携設定・個別承認・法的根拠の三層",
-      "line": 90,
+      "line": 91,
       "anchor": "ch10-s09"
     }
   ],
@@ -453,17 +453,22 @@
     },
     {
       "heading": "### 二重UI実装の部分工数",
-      "line": 68,
+      "line": 72,
       "anchor": "ch02-s07"
     },
     {
       "heading": "## サーバー・AI層の比較",
-      "line": 90,
+      "line": 94,
       "anchor": "ch02-s08"
     },
     {
+      "heading": "## 調査を受けた採否",
+      "line": 108,
+      "anchor": "調査を受けた採否"
+    },
+    {
       "heading": "## Discordの事例",
-      "line": 106,
+      "line": 132,
       "anchor": "ch02-s09"
     }
   ],
@@ -584,22 +589,22 @@
     },
     {
       "heading": "## ホストとコンテナ",
-      "line": 60,
+      "line": 71,
       "anchor": "ch01-s03"
     },
     {
       "heading": "## 仕事の往復",
-      "line": 74,
+      "line": 87,
       "anchor": "ch01-s04"
     },
     {
       "heading": "## 永続化と正しさ",
-      "line": 103,
+      "line": 116,
       "anchor": "ch01-s05"
     },
     {
       "heading": "## 全構成に適用する情報取扱い制御",
-      "line": 114,
+      "line": 127,
       "anchor": "ch01-s06"
     }
   ],
