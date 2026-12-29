@@ -65,6 +65,12 @@
   Test-Path Env:PELWAY_LLM_CUSTOM_BASE_URL
   ```
 
+- [ ] 起動する PowerShell で、LLM の応答を待つ時間を延ばした。既定のままだと、メールの下書きが間に合わずに固定の文面へ替わることがある
+
+  ```powershell
+  $env:PELWAY_LLM_TIMEOUT_SECS = "60"
+  ```
+
 - [ ] キーを渡して起動し、`ready` の行が `llm=live`、`store=memory`、`mail=simulated` である。キーの渡し方は [dev-environment.md の「デモの LLM 接続」](../dev-environment.md#デモの-llm-接続330)。`llm=script` なら、キーが渡っていないか、`PELWAY_LLM_MODE` が残っている
 - [ ] 起動の出力の `LLM endpoint:` の行が、使うつもりの提供元になっている
 - [ ] 1 段目と 2 段目だけを行い、ハルが「台本の応答で進めます」と投稿せずに案を出した。キー、接続、モデル ID のどれかが使えないと、この投稿が出る

@@ -148,7 +148,8 @@ while ($true) {
 ```
 
 - 台本モードでは 1 行も出ない。
-- LLM につなぐときは、`pelway-demo-server` の行だけが出て、宛先が `Resolve-DnsName api.z.ai` のアドレスに含まれる。z.ai に送るのは合成データだけにする。
+- LLM につなぐときは、`pelway-demo-server` の行だけが出て、宛先は、次の例外を除いて `Resolve-DnsName api.z.ai` のアドレスに含まれる。z.ai に送るのは合成データだけにする。
+- 例外は、Windows が z.ai の証明書の失効を認証局に確かめる通信で、`pelway-demo-server` から別のアドレスの 80 番への行として出ることがある（[#534](https://github.com/hatai/Pelway/issues/534) の決定）。`certutil -urlcache ocsp` に認証局への問い合わせが載っているかを見て、アドレスと一緒に記録する。
 - `node` と `bun` は、同じ PC のほかの作業の分も出る。先に終わらせておく。
 - 一定の間隔で見るので、すぐ切れた接続と UDP は出ない。漏れなく数えた結果は、Linux の側のものを使う。
 
