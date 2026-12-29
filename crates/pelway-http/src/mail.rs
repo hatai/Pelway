@@ -271,7 +271,7 @@ pub(crate) fn approve_and_send(
             return Err(e);
         }
     };
-    let started = ledger.start_send(ticket, operation_id.clone(), now)?;
+    let started = ledger.start_send(ticket, operation_id.clone(), mailer.route().kind(), now)?;
     drop(ledger);
 
     let span = tracing::info_span!(

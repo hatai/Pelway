@@ -25,6 +25,8 @@ export interface ApprovalCardItem {
   status: "awaiting" | "sending" | "sent" | "unknown" | "other";
   /** 疑似送信で送信済みになった。 */
   simulated: boolean;
+  /** 見せている内容の送信が、手元の模擬サーバーへのものだった。記録に無ければ false。 */
+  loopback: boolean;
   /** 見せている内容が承認されていれば、その送信を始めた時刻。疑似送信のように記録が無ければ null。 */
   approvedAt: number | null;
   /** 今承認したときの送り方。サーバーが決める。 */
@@ -187,7 +189,8 @@ export function ApprovalCard(props: ApprovalCardProps) {
         </div>
       )}
       {item.simulated ? <div class="pw-approval-label">{message(locale, "approval-simulated")}</div> : null}
-      {route.kind === "live" && !item.simulated ? (
+      {item.loopback ? <div class="pw-approval-label">{message(locale, "approval-sent-loopback")}</div> : null}
+      {route.kind === "live" && !item.simulated && !item.loopback ? (
         <div class="pw-approval-boundary">
           <strong>{message(locale, "boundary-selected-external")}</strong>
           <div>{message(locale, "boundary-selected-external-desc")}</div>

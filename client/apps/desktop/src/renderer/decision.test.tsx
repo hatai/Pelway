@@ -76,12 +76,13 @@ test("「自分の判断待ち」と「自分の依頼」に、表示ユーザ�
 });
 
 test.each([
-  { kind: "simulated" as const, isSimulated: true },
-  { kind: "live" as const, isSimulated: false },
+  { kind: "simulated" as const, notice: "approval-simulated" as const },
+  { kind: "loopback" as const, notice: "approval-sent-loopback" as const },
+  { kind: "live" as const, notice: null },
 ])(
-  "承認したメールは、依頼した人の一覧で送信済みになり、疑似送信ならそう断る（$kind）",
-  async ({ kind, isSimulated }) => {
-    if (kind === "live") server.sendRoute = { kind, from: "hal@example.com" };
+  "承認したメールは、依頼した人の一覧で送信済みになり、疑似送信か模擬サーバー行きならそう断る（$kind）",
+  async ({ kind, notice }) => {
+    if (kind !== "simulated") server.sendRoute = { kind, from: "hal@example.com" };
     server.addCard("card-1", "本文");
     await open();
     fireEvent.click(await screen.findByRole("button", { name: ja("ext-send") }));
@@ -89,11 +90,17 @@ test.each([
       name: ja("approval-title", { address: "B社 ご担当者", state: ja("approval-sent") }),
     });
     viewAs("田中");
+    // 断りは送ったときの記録で決まり、いまの設定では変わらない。
+    if (kind !== "simulated") {
+      server.sendRoute = { kind: kind === "live" ? "loopback" : "live", from: "hal@example.com" };
+    }
     await poll();
     goToday();
     const requests = section("today-section-requests");
     expect(requests.getByText(ja("approval-sent"))).toBeTruthy();
-    expect(requests.queryByText(ja("approval-simulated")) !== null).toBe(isSimulated);
+    for (const key of ["approval-simulated", "approval-sent-loopback"] as const) {
+      expect(requests.queryByText(ja(key)) !== null).toBe(key === notice);
+    }
   },
 );
 

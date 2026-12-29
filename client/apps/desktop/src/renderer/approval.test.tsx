@@ -445,6 +445,38 @@ describe("本物の送信", () => {
     expect(shown.textContent).not.toContain(ja("approval-responsibility"));
   });
 
+  test("模擬サーバーへ送ったメールは、後で送り先の設定が変わっても、外部には出ていないと出す", async () => {
+    server.sendRoute = { kind: "loopback", from: FROM };
+    await open();
+    fireEvent.click(button("ext-send"));
+    const sent = await screen.findByRole("region", { name: titled("approval-sent") });
+    await waitFor(() => expect(sent.textContent).toContain(ja("approval-sent-loopback")));
+    server.sendRoute = { kind: "live", from: FROM };
+    await poll();
+    expect(sent.textContent).toContain(ja("approval-sent-loopback"));
+    expect(sent.textContent).not.toContain(ja("boundary-selected-external"));
+    // 送り先を記録する前の送信は、模擬サーバーへ送ったとは言わない。
+    const saved = server.cards.get(CARD);
+    if (saved === undefined) throw new Error("カードが無い");
+    server.cards.set(CARD, { ...saved, send_attempts: saved.send_attempts.map((a) => ({ ...a, route: null })) });
+    await poll();
+    expect(sent.textContent).not.toContain(ja("approval-sent-loopback"));
+  });
+
+  test("模擬サーバーで届かなかった後に設定が本物へ変わると、次は外部へ送ると見せる", async () => {
+    server.sendRoute = { kind: "loopback", from: FROM };
+    server.mailResult = { kind: "not_sent", reason: "bounced" };
+    await open();
+    fireEvent.click(button("ext-send"));
+    await waitFor(() => expect(server.cards.get(CARD)?.send_attempts.at(-1)?.result).toBeTruthy());
+    server.sendRoute = { kind: "live", from: FROM };
+    await poll();
+    fireEvent.click(await card().findByRole("button", { name: ja("approval-show-route") }));
+    await waitFor(() => expect(card().getByText(ja("approval-route-live", { address: FROM }))).toBeTruthy());
+    expect(card().getByText(ja("boundary-selected-external"))).toBeTruthy();
+    expect(card().queryByText(ja("approval-sent-loopback"))).toBeNull();
+  });
+
   test("疑似送信のつもりの承認は断られ、本物の送信だと見せてから承認し直せる", async () => {
     server.sendRoute = { kind: "simulated" };
     await open();

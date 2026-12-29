@@ -19,6 +19,7 @@ export const APPROVAL_ITEM: ApprovalCardItem = {
   isDecider: true,
   status: "awaiting",
   simulated: false,
+  loopback: false,
   approvedAt: null,
   route: { kind: "simulated" },
   notSentReason: null,
@@ -73,6 +74,7 @@ export const MAIL: TodayMail = {
   decider: "田中",
   status: "awaiting",
   simulated: false,
+  loopback: false,
 };
 
 export const MEMBERS: readonly MentionMember[] = [

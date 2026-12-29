@@ -27,6 +27,9 @@ export const NotInConversation: Story<TodayViewProps> = { args: { canOpen: () =>
 export const SentUnchecked: Story<TodayViewProps> = {
   args: { decisions: [], mails: [], requests: [{ ...MAIL, status: "sent-unchecked" }], canOpen: () => false },
 };
+export const SentLoopback: Story<TodayViewProps> = {
+  args: { decisions: [], mails: [], requests: [{ ...MAIL, status: "sent", loopback: true }] },
+};
 export const Decided: Story<TodayViewProps> = {
   args: { decisions: [{ ...DECISION_ITEM, outcome: DECIDED }], mails: [], requests: [] },
 };
