@@ -34,6 +34,9 @@ env:
   MISE_ENV: security
   # 理由は verify.yml の env の説明を参照
   MISE_SKILLS_FETCH: "false"
+  # 既定の mise exec は mise.toml の残りのツールも全部取りに行き、GitHub の回数制限に当たると、
+  # 検査と関係なく失敗する。使うツールは、各ジョブの Install の手順で入れる。
+  MISE_EXEC_AUTO_INSTALL: "false"
 
 jobs:
   gitleaks:
