@@ -1151,6 +1151,20 @@ impl DataStore {
         Ok(message)
     }
 
+    /// `author_id` が、この `client_msg_id` ですでに投稿しているか。
+    #[must_use]
+    pub fn is_sent(
+        &self,
+        workspace_id: &WorkspaceId,
+        author_id: &MemberId,
+        client_msg_id: &ClientMsgId,
+    ) -> bool {
+        let sent = self
+            .messages
+            .sent_as(workspace_id, author_id, client_msg_id);
+        sent.is_some()
+    }
+
     /// メッセージの投稿（冪等）。`client_msg_id` を持つ投稿は
     /// （workspace × author × `client_msg_id`、04 §2 の unique）をキーに
     /// 既存のメッセージを探し、要求の内容（チャンネル・目的・本文・スレッド・添付）が
@@ -2033,6 +2047,12 @@ mod tests {
         changed.body = "まったく別の本文".to_owned();
         assert_eq!(store.post_message(changed, 30), Err(StoreError::Conflict));
         assert_eq!(store.messages(&ws()).len(), 1);
+
+        let sent =
+            |author: &str, id: &str| store.is_sent(&first.workspace_id, &author.into(), &id.into());
+        assert!(sent(first.author_id.as_str(), "cm-demo-0001"));
+        assert!(!sent(first.author_id.as_str(), "cm-demo-0002"));
+        assert!(!sent("m-nobody", "cm-demo-0001"));
 
         // 別の author の同じ client_msg_id は別の投稿（04: unique は
         // workspace × author × client_msg_id）。

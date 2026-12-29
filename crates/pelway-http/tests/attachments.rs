@@ -3,9 +3,6 @@
 
 mod attachment_fixture;
 
-use std::io::Write;
-use std::sync::{Arc, Mutex};
-
 use attachment_fixture::*;
 use pelway_contract::member::MemberKind;
 
@@ -126,27 +123,9 @@ fn downloads_can_be_turned_off() {
     }
 }
 
-/// `tracing` の出力をためる。
-#[derive(Clone, Default)]
-struct Captured(Arc<Mutex<Vec<u8>>>);
-
-impl Write for Captured {
-    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
-        self.0.lock().unwrap().write(bytes)
-    }
-    fn flush(&mut self) -> std::io::Result<()> {
-        Ok(())
-    }
-}
-
 #[test]
 fn responses_and_logs_hide_content_and_internal_columns() {
-    let captured = Captured::default();
-    let writer = captured.clone();
-    tracing_subscriber::fmt()
-        .with_max_level(tracing::Level::TRACE)
-        .with_writer(move || writer.clone())
-        .init();
+    let captured = capture_tracing();
     let f = fixture("secrets");
     let id = f.attach();
     let listed = f.list(CH, READER).to_string();
@@ -159,7 +138,7 @@ fn responses_and_logs_hide_content_and_internal_columns() {
 
     let events = f.sink.lines().join("\n");
     assert!(events.contains("attachment_read"), "{events}");
-    let traced = String::from_utf8(captured.0.lock().unwrap().clone()).unwrap();
+    let traced = captured.text();
     assert!(traced.contains("ERROR"), "{traced}");
     let failed = format!("{}{}", unreadable.head, unreadable.json());
     let root = f.root.to_str().unwrap();

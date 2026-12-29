@@ -15,15 +15,16 @@ use crate::{
     query_param_decoded,
 };
 
-/// 応答の本文を送る期限。始めてからの全体にかける。
+/// 添付の本文を受け取る期限と、応答の本文を送る期限。それぞれ、始めてからの全体にかける。
 pub(crate) const TRANSFER_DEADLINE: Duration = Duration::from_secs(120);
-/// 同時に送る数の上限。送るときは 1 件を全部メモリに読む（#1701）。
+/// 同時に受け取る数と、同時に送る数の上限。送るときは 1 件を全部メモリに読む（#1701）。
 const CONCURRENT_TRANSFERS: usize = 4;
 /// サーバーに付ける、添付の保存層と設定。
 #[derive(Clone)]
 pub struct Attachments {
     pub(crate) vault: Arc<AttachmentVault>,
     downloads_enabled: bool,
+    pub(crate) uploads: Slots,
     downloads: Slots,
 }
 
@@ -34,6 +35,7 @@ impl Attachments {
         Self {
             vault,
             downloads_enabled: true,
+            uploads: Slots::new(CONCURRENT_TRANSFERS),
             downloads: Slots::new(CONCURRENT_TRANSFERS),
         }
     }
@@ -134,11 +136,11 @@ pub(crate) fn handle_download(
     .with_header("Cache-Control", "no-store")
 }
 
-fn not_found() -> Response {
+pub(crate) fn not_found() -> Response {
     HttpError::NotFound.response(log::Code::NotFound)
 }
 
-fn busy() -> Response {
+pub(crate) fn busy() -> Response {
     HttpError::Busy.response(log::Code::Busy)
 }
 
@@ -164,7 +166,7 @@ fn disposition(name: &str) -> String {
 
 /// 同時に使える数の残り。
 #[derive(Clone)]
-struct Slots(Arc<AtomicUsize>);
+pub(crate) struct Slots(Arc<AtomicUsize>);
 
 /// 使っている 1 つ分。破棄すると返す。
 pub(crate) struct Slot(Slots);
@@ -174,7 +176,7 @@ impl Slots {
         Self(Arc::new(AtomicUsize::new(count)))
     }
 
-    fn acquire(&self) -> Option<Slot> {
+    pub(crate) fn acquire(&self) -> Option<Slot> {
         let take = |left: usize| left.checked_sub(1);
         let taken = self.0.try_update(Ordering::AcqRel, Ordering::Acquire, take);
         taken.ok().map(|_| Slot(self.clone()))
