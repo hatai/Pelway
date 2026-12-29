@@ -281,7 +281,7 @@ mise run client:type-ratchet-add <option>     # 新しい compiler option を現
 
 ## IPC のチャンネルを足すとき
 
-`packages/contracts/src/ipc.ts` に宣言し、main のハンドラ（送り元を `isTrustedSender` で確かめる。`scripts/tests/repo-doc-invariants.test.sh` が静的検査する）、preload、画面の模擬（`@octanejs/electron` の `installElectronBridge`）を同じ変更で直す。チャンネルを使う画面を別の変更（分割した PR など）に分けるときは、画面とその模擬はチャンネルを使い始める側で足す。main が `@pelway/contracts` などの `packages/` の包みを、直接またはほかの包みを通して実行時に読むなら、`apps/desktop/electron.vite.config.ts` の main で bundle 対象にする（既定では dependencies が bundle の外に置かれ、Electron の ESM ローダーは読めない。`electron.vite.config.test.ts` が確かめる）。`@octanejs/electron` から使うのは、`invoke`/`on` だけで動くフック（`useInvoke`・`useInvokeState`・`useIpcEvent`）と試験用の模擬（`installElectronBridge`）だけで、組み込みの `octane:*` チャンネルは使わない（`scripts/tests/repo-doc-invariants.test.sh` が静的検査する）。
+`packages/contracts/src/ipc.ts` に宣言し、main のハンドラ（送り元を `isTrustedSender` で確かめる。`scripts/tests/repo-doc-invariants.test.sh` が静的検査する）、preload、画面の模擬を同じ変更で直す。模擬は preload の橋の第 2 の実装で、`apps/desktop/src/renderer/preview/mock-bridge.ts` の 1 か所に置く。チャンネルを使う画面を別の変更（分割した PR など）に分けるときも、模擬は宣言と同じ変更で足す（宣言にあって模擬に無いチャンネルがあると、隣の `mock-bridge.test.ts` が失敗する）。画面の試験は `installMockBridge` で模擬を入れ、応答を変えたいチャンネルだけを引数で差し替える。main が `@pelway/contracts` などの `packages/` の包みを、直接またはほかの包みを通して実行時に読むなら、`apps/desktop/electron.vite.config.ts` の main で bundle 対象にする（既定では dependencies が bundle の外に置かれ、Electron の ESM ローダーは読めない。`electron.vite.config.test.ts` が確かめる）。`@octanejs/electron` から使うのは、`invoke`/`on` だけで動くフック（`useInvoke`・`useInvokeState`・`useIpcEvent`）と試験用の模擬（`installElectronBridge`）だけで、組み込みの `octane:*` チャンネルは使わない（`scripts/tests/repo-doc-invariants.test.sh` が静的検査する）。
 
 main のハンドラは、引数を読む前に送り元を確かめる。雛形は次の形にする。信頼しない送り元は throw して拒み、それ以外の失敗は Electron が元のエラーの文を画面へ送らないように `{ error: toUserError(error) }` で返す。
 

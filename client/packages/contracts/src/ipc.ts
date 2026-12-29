@@ -1,6 +1,6 @@
 // IPC のチャンネルの一覧。preload はここに宣言したチャンネルだけを通す（ADR 0014）。
-// チャンネルを足すときは、ここ・main のハンドラ・preload・画面の模擬を同じ変更で直す。チャンネルを
-// 使う画面を別の変更（分割した PR など）に分けるときは、画面とその模擬はチャンネルを使い始める側で足す。
+// チャンネルを足すときは、ここ・main のハンドラ・preload・画面の模擬（apps/desktop/src/renderer/preview/mock-bridge.ts）を
+// 同じ変更で直す。画面を別の変更に分けるときも、模擬は宣言と同じ変更で足す（mock-bridge.test.ts が確かめる）。
 
 /** main が環境変数から決めた接続先（Pelway サーバーの URL）を画面に渡すチャンネル（Issue 333）。 */
 export const SERVER_CONFIG_CHANNEL = "app:server-config" as const;
@@ -31,7 +31,7 @@ export const IPC_INVOKE_CHANNELS = [
 ] as const satisfies readonly string[];
 
 /** main から画面へ値を送るチャンネル（webContents.send）。 */
-const IPC_EVENT_CHANNELS = [] as const satisfies readonly string[];
+export const IPC_EVENT_CHANNELS = [] as const satisfies readonly string[];
 
 /** 利用者に見せるエラーの種類。分け方と文のキーは `@pelway/user-errors` が決める。 */
 export type UserErrorKind = "network" | "timeout" | "auth" | "rate-limit" | "server" | "config" | "unknown";
