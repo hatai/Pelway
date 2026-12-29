@@ -95,7 +95,13 @@ export function ConfirmDialog({
         <Button variant="secondary" onClick={onCancel}>
           {cancelLabel}
         </Button>
-        <Button variant={danger ? "danger" : "primary"} onClick={onConfirm}>
+        <Button
+          variant={danger ? "danger" : "primary"}
+          onClick={(event) => {
+            // 開くきっかけのダブルクリックの 2 打目が、出たばかりの確認に当たっても通さない。
+            if (event.detail < 2) onConfirm();
+          }}
+        >
           {confirmLabel}
         </Button>
       </div>

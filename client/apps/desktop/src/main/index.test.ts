@@ -39,6 +39,7 @@ void mock.module("electron", () => ({
     fetch: (url: string) =>
       Promise.resolve(new Response(readFileSync(fileURLToPath(url)), { headers: { "Content-Type": "text/html" } })),
   },
+  shell: { openExternal: () => Promise.resolve() },
   protocol: {
     registerSchemesAsPrivileged() {},
     handle: (scheme: string, handler: (request: { url: string }) => Promise<Response>) =>

@@ -69,12 +69,22 @@ export function hardenWebContents(
   contents.setWindowOpenHandler(() => ({ action: "deny" }));
 }
 
-/** 権限の要求と確認をすべて拒む（チェックリスト #5）。使う権限ができたら、ここで個別に許す。 */
-export function denyAllPermissions(
+/**
+ * 権限の要求と確認を拒む（チェックリスト #5）。許すのは、同梱の画面が文字をクリップボードに書く
+ * `clipboard-sanitized-write` だけ（ADR 0020 の「コピー」）。使う権限が増えたら、ここで個別に許す。
+ */
+export function allowOnlyClipboardWrite(
   session: Pick<Session, "setPermissionRequestHandler" | "setPermissionCheckHandler">,
+  trustedOrigin: string,
 ): void {
-  session.setPermissionRequestHandler((_webContents, _permission, callback) => callback(false));
-  session.setPermissionCheckHandler(() => false);
+  const isAllowed = (permission: string, url: string | undefined) =>
+    permission === "clipboard-sanitized-write" && url !== undefined && isTrustedUrl(url, trustedOrigin);
+  session.setPermissionRequestHandler((_webContents, permission, callback, details) =>
+    callback(isAllowed(permission, details.requestingUrl)),
+  );
+  session.setPermissionCheckHandler((_webContents, permission, requestingOrigin) =>
+    isAllowed(permission, requestingOrigin),
+  );
 }
 
 /**

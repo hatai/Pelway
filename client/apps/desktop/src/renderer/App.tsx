@@ -9,6 +9,7 @@ import { approvalItem } from "./approval-item";
 import { decideComposerKey } from "./composer-keys";
 import { countAiWaiting, decisionItem, todayMail } from "./decision-item";
 import { handoverItem } from "./handover-item";
+import { openLink } from "./open-link";
 import { useLiveSession } from "./useLiveSession";
 
 export interface AppProps {
@@ -35,6 +36,22 @@ export function App({ locale = initialLocale(navigator.language), fetch = browse
     if (live.connection === "offline" && restoredToast.current !== null) dismiss(restoredToast.current);
     wasOffline.current = live.connection === "offline";
   }, [live.connection]);
+  /** 失敗の理由には URL などが入りうるので、画面にもログにも出さない。 */
+  const open = async (href: string) => {
+    try {
+      await openLink(href);
+    } catch {
+      show({ tone: "danger", text: message(locale, "message-link-failed") });
+    }
+  };
+  const copy = async (text: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      show({ tone: "success", text: message(locale, "message-copied") });
+    } catch {
+      show({ tone: "danger", text: message(locale, "message-copy-failed") });
+    }
+  };
   const [view, setView] = useState<ChannelViewName>("channel");
   const members = live.channel?.members ?? [];
   const mentionable = JSON.stringify(members.flatMap(({ member_id, display_name }) => [member_id, display_name]));
@@ -97,6 +114,8 @@ export function App({ locale = initialLocale(navigator.language), fetch = browse
         decideKey={decideComposerKey}
         onSelectViewer={live.switchActor}
         onPost={live.post}
+        onOpenLink={(href) => void open(href)}
+        onCopy={(text) => void copy(text)}
       />
       <Toasts lang={locale} toasts={toasts} dismissLabel={message(locale, "toast.dismiss")} onDismiss={dismiss} />
     </>

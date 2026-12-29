@@ -1,5 +1,5 @@
 // 発言の本文（Markdown）を、画面が描いてよい要素だけの型に変える。対応する書式と上限、その理由は ADR 0020 にある。
-import type { Nodes, Text } from "mdast";
+import type { Code, Nodes, Text } from "mdast";
 import { fromMarkdown } from "mdast-util-from-markdown";
 import { gfmStrikethroughFromMarkdown } from "mdast-util-gfm-strikethrough";
 import { cjkFriendlyExtension } from "micromark-extension-cjk-friendly";
@@ -11,7 +11,7 @@ export type MessageInline =
   | {
       readonly kind: "link";
       readonly href: string;
-      /** 文字の直後に添えるリンク先のホスト。文字が URL そのものなら null。 */
+      /** 文字の直後に添えるリンク先のホスト。文字が URL そのもので、見えるホストも同じなら null。 */
       readonly host: string | null;
       readonly children: readonly MessageInline[];
     };
@@ -93,12 +93,21 @@ class Converter {
     readonly mentions: readonly Range[],
   ) {}
 
-  /** `#` や `* * *` のように、文字の残らない要素は、書いたままの文字で出す。 */
   document(nodes: readonly Nodes[]): MessageBlock[] {
-    return this.blocks(nodes, 1).map((block, index) => {
-      const node = nodes[index];
-      return node === undefined || blockText(block).trim() !== "" ? block : { kind: "text", text: this.#source(node) };
-    });
+    return nodes.map((node) => this.#orSource(node, this.#block(node, 1)));
+  }
+
+  /** `#` や `* * *` のように、文字の残らない要素は、書いたままの文字で出す。 */
+  #orSource(node: Nodes, block: MessageBlock): MessageBlock {
+    return blockText(block).trim() === "" ? { kind: "text", text: this.#source(node) } : block;
+  }
+
+  /** コードの囲みの中身。囲みの記号と同じ行に、言語名に見えない文を書いていたら、消さずに 1 行目として出す。 */
+  #codeText(node: Code): string {
+    const isLanguage = /^[\w#+.-]*$/.test(node.lang ?? "") && node.meta == null;
+    if (isLanguage) return node.value;
+    const [opening = ""] = this.#source(node).split(/[\r\n]/, 1);
+    return [opening.replace(/^(?:`+|~+)\s*/, ""), node.value].filter((line) => line !== "").join("\n");
   }
 
   blocks(nodes: readonly Nodes[], depth: number): MessageBlock[] {
@@ -110,9 +119,9 @@ class Converter {
     switch (node.type) {
       case "paragraph":
       case "heading":
-        return { kind: node.type, children: this.#inlines(node.children, depth + 1, false) };
+        return this.#orSource(node, { kind: node.type, children: this.#inlines(node.children, depth + 1, false) });
       case "code":
-        return { kind: "code", text: node.value };
+        return this.#orSource(node, { kind: "code", text: this.#codeText(node) });
       case "blockquote":
         return { kind: "quote", children: this.blocks(node.children, depth + 1) };
       case "list":
@@ -251,7 +260,14 @@ function link(url: string, children: readonly MessageInline[]): MessageInline | 
   if (HIDDEN_CHARACTER.test(label) || HIDDEN_CHARACTER.test(url) || !URL.canParse(url)) return null;
   const { protocol, username, password, host, href } = new URL(url);
   if (protocol !== "https:" || username !== "" || password !== "") return null;
-  return { kind: "link", href, host: label === url ? null : host, children };
+  return { kind: "link", href, host: label === url && showsHost(url, host) ? null : host, children };
+}
+
+/** 書かれた URL から、実際に開くホストが読み取れるか。`аpple.com`（先頭がキリル文字）のような見せかけの名前は、実際のホストと違う。 */
+function showsHost(url: string, host: string): boolean {
+  const written = url.toLowerCase();
+  const start = `https://${host}`;
+  return written === start || ["/", "?", "#"].some((next) => written.startsWith(start + next));
 }
 
 const inlineText = (inline: MessageInline): string =>

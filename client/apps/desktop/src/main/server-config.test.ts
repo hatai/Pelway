@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { IPC_INVOKE_CHANNELS, isInvokeChannel, SERVER_CONFIG_CHANNEL } from "@pelway/contracts";
+import { IPC_INVOKE_CHANNELS, isInvokeChannel, OPEN_LINK_CHANNEL, SERVER_CONFIG_CHANNEL } from "@pelway/contracts";
 import {
   DEFAULT_SERVER_URL,
   type EnvLike,
@@ -84,7 +84,7 @@ describe("IPC で画面に接続先を渡す", () => {
     const ipc = fakeIpc();
     registerServerConfigIpc(ipc, "pelway://app", env({ PELWAY_SERVER_URL: "http://127.0.0.1:9999" }));
 
-    expect(IPC_INVOKE_CHANNELS).toEqual([SERVER_CONFIG_CHANNEL]);
+    expect(IPC_INVOKE_CHANNELS).toEqual([SERVER_CONFIG_CHANNEL, OPEN_LINK_CHANNEL]);
     expect(isInvokeChannel(SERVER_CONFIG_CHANNEL)).toBe(true);
     expect([...ipc.handlers.keys()]).toEqual([SERVER_CONFIG_CHANNEL]);
     const handler = ipc.handlers.get(SERVER_CONFIG_CHANNEL)!;

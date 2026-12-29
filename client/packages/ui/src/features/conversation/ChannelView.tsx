@@ -70,7 +70,7 @@ const threadKey = ({ id, authorId, body }: TimelineMessage) => JSON.stringify([i
  */
 export function ChannelView(props: ChannelViewProps) {
   const { locale, connection, offlineReason = null, channelName, viewers, viewerId, onSelectViewer } = props;
-  const { messages, approvals, onApprove, onRevise, onShowLatest, onConfirmOutcome } = props;
+  const { messages, approvals, onApprove, onRevise, onShowLatest, onConfirmOutcome, onOpenLink, onCopy } = props;
   const { members, decideKey, onPost, canPost } = props;
   const { view, onSelectView, today, isScriptMode, aiWaiting, decisions, onDecide, handovers, onChangeAssignee } =
     props;
@@ -247,6 +247,8 @@ export function ChannelView(props: ChannelViewProps) {
                   onRevise={onRevise}
                   onShowLatest={onShowLatest}
                   onConfirmOutcome={onConfirmOutcome}
+                  onOpenLink={onOpenLink}
+                  onCopy={onCopy}
                 />
                 {canPost ? (
                   <Composer
@@ -281,6 +283,8 @@ export function ChannelView(props: ChannelViewProps) {
                     onPost={(body) => onPost(body, root.id)}
                     onFailedChange={(failed) => markFailed(threadKey(root), failed)}
                     onClose={() => toggleThread(root.id)}
+                    onOpenLink={onOpenLink}
+                    onCopy={onCopy}
                   />
                 ))}
         </div>

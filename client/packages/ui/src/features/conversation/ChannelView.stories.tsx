@@ -8,6 +8,8 @@ export default {
   parameters: { layout: "fullscreen" },
   args: {
     locale: "ja",
+    onOpenLink: fn(),
+    onCopy: fn(),
     connection: "connected",
     channelName: "営業",
     canPost: true,

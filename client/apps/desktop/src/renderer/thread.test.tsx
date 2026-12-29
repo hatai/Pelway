@@ -48,13 +48,14 @@ const send = () => fireEvent.click(inPane().getByRole("button", { name: "投稿"
 const FIRST = "案件B、顧客から納期延長の相談が来ています";
 const SECOND = "対応方針を次のミーティングで決めましょう";
 const rootId = () => server.messages.find(({ body }) => body === FIRST)?.message_id ?? "";
-const openThread = (body = FIRST) => fireEvent.click(row(body).getByRole("button"));
+const THREAD_BUTTON = { name: /スレッドに返信|返信 \d+ 件/ };
+const openThread = (body = FIRST) => fireEvent.click(row(body).getByRole("button", THREAD_BUTTON));
 
 test("返信は会話に並べず、返信先に件数を出す。開くと、最初の発言と返信が並ぶ", async () => {
   server.addMessage("m-sato", "human", "佐藤の返信", undefined, rootId());
   await open();
   expect(channel().queryByText("佐藤の返信")).toBeNull();
-  expect(row(SECOND).getByRole("button").textContent).toBe("スレッドに返信");
+  expect(row(SECOND).getByRole("button", THREAD_BUTTON).textContent).toBe("スレッドに返信");
   const button = row(FIRST).getByRole("button", { name: "返信 1 件" });
   expect(button.getAttribute("aria-expanded")).toBe("false");
   fireEvent.click(button);
@@ -77,7 +78,7 @@ test("返信を投稿すると、そのスレッドの返信として保存さ�
     author_id: "m-tanaka",
   });
   expect(channel().queryByText("宛先を確かめます")).toBeNull();
-  expect(row(FIRST).getByRole("button").textContent).toBe("返信 1 件");
+  expect(row(FIRST).getByRole("button", THREAD_BUTTON).textContent).toBe("返信 1 件");
   expect(reply().value).toBe("");
   server.addMessage("m-sato", "human", "お願いします", undefined, rootId());
   await poll();
@@ -92,7 +93,7 @@ test("Esc か「閉じる」で閉じるとボタンにフォーカスが戻り�
   expect(pane()).not.toBeNull();
   fireEvent.keyDown(reply(), { key: "Escape" });
   expect(pane()).toBeNull();
-  expect(document.activeElement).toBe(row(FIRST).getByRole("button"));
+  expect(document.activeElement).toBe(row(FIRST).getByRole("button", THREAD_BUTTON));
   openThread(SECOND);
   expect(reply().value).toBe("");
   openThread(FIRST);
@@ -186,7 +187,7 @@ test("送信中に別のスレッドへ移っても、そこで書いた返信�
   openThread(SECOND);
   write("次の返信");
   release();
-  await waitFor(() => expect(row(FIRST).getByRole("button").textContent).toBe("返信 1 件"));
+  await waitFor(() => expect(row(FIRST).getByRole("button", THREAD_BUTTON).textContent).toBe("返信 1 件"));
   expect(reply().value).toBe("次の返信");
   expect(bodies()).toEqual([SECOND]);
 });

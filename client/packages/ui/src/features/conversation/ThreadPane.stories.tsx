@@ -10,6 +10,8 @@ export default {
   component: asReact(ThreadPane),
   args: {
     locale: "ja",
+    onOpenLink: fn(),
+    onCopy: fn(),
     root,
     replies: REPLIES,
     viewerId: "tanaka",

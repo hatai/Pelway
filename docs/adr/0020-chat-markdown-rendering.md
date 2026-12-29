@@ -4,7 +4,7 @@ status: accepted
 
 # チャットの発言は mdast に変換し、許した要素だけを Octane で描く
 
-チャットの発言の本文を画面に出す方式、対応する書式、使う npm の部品、選択とコピーの扱いを定める。画面の土台とセキュリティの既定は [ADR 0014](0014-desktop-client-electron.md) に従う。実装は `client/packages/core/src/message-content.ts`（変換）と `client/packages/ui/src/features/conversation/MessageBody.tsx`（表示）にある。リンクを開く処理と「コピー」のボタンは後続の変更で作り、それまでリンクは押せない文字で出す。
+チャットの発言の本文を画面に出す方式、対応する書式、使う npm の部品、選択とコピーの扱いを定める。画面の土台とセキュリティの既定は [ADR 0014](0014-desktop-client-electron.md) に従う。実装は `client/packages/core/src/message-content.ts`（変換）と `client/packages/ui/src/features/conversation/MessageBody.tsx`（表示）にある。URL の再検査は `client/apps/desktop/src/main/open-link.ts` にある。
 
 ## 決定
 
@@ -28,7 +28,7 @@ CommonMark の一部と、GFM の拡張のうち取り消し線だけに対応�
 |---|---|---|
 | 段落・改行 | 空行、行末の改行 | `p`。段落の中の改行は 1 つでもそのまま改行として見せる（`white-space: pre-wrap`） |
 | 太字・斜体・取り消し線 | `**` `__`、`*` `_`、`~~` | `strong`・`em`・`del`。`~` 1 つは取り消し線にしない |
-| コード | `` ` ``、` ``` ` か `~~~` の囲み | `code`、`pre` と `code`。言語名は使わず、色分けもしない |
+| コード | `` ` ``、` ``` ` か `~~~` の囲み | `code`、`pre` と `code`。言語名は使わず、色分けもしない。囲みの記号と同じ行に言語名に見えない文があれば、消さずに中身として出す |
 | 引用 | `>` | `blockquote` |
 | リスト | `-` `*` `+`、`1.` `1)` | `ul`・`ol`・`li`。入れ子は下の上限まで |
 | 見出し | `#` 〜 `######` | どの段も同じ大きさの太字の段落。画面の見出しの階層に混ざらないよう、`h1`〜`h6` は使わない |
@@ -63,7 +63,7 @@ micromark は、入れ子が深い入力で処理時間が長さの 2 乗に近�
 
 - 開けるのは `https:` だけにする。URL は `new URL()` で読み、`protocol` が `https:` で、`username` と `password` が空のものだけをリンクにする。`javascript:`・`data:`・`http:`・`mailto:`・相対 URL などはリンクにせず、書いた文字をそのまま見せる。
 - べた書きの URL は、mdast のテキストノードの中だけで探す。コードの中とリンクの文字の中では探さない。範囲は `https://` から始まり、URL に使える ASCII の文字が続くところまでで、日本語や全角の記号の手前で終わる。末尾の句読点と、対になる開きの無い閉じ括弧は含めない。`www.` やメールアドレスはリンクにしない。
-- リンクの文字が URL そのものでないときは、文字の直後に実際のリンク先のホストを必ず添える（例：`資料（example.com）`）。文字が URL に見えるかどうかの推測はしない。ホストは `URL.host` の値（国際化ドメインは `xn--` の形）を使う。
+- リンクの文字が URL そのものでないときと、URL に書かれたホストが実際のホストと違って見えるとき（`аpple.com` の先頭がキリル文字など）は、文字の直後に実際のリンク先のホストを必ず添える（例：`資料（example.com）`）。文字が URL に見えるかどうかの推測はしない。ホストは `URL.host` の値（国際化ドメインは `xn--` の形）を使う。
 - リンクの文字か URL に、[技術 06 の表示名の規則](../technical/v0.7/body/06-i18n.md#ch06-display-name)が禁じる見えない文字や双方向制御文字があるときは、リンクにしない。発言の本文と添えたホストは `unicode-bidi: isolate` で囲み、本文の文字の向きが外側の表示に及ばないようにする。
 - 要素は `a` で、`href` と `title` に `URL.href` を入れる。押したときは既定の動作を止め、`onOpenLink` の callback を呼ぶ。窓の遷移と新しい窓は ADR 0014 の項目 13・14 が止める。
 - 人の発言のリンクは、そのまま OS のブラウザで開く。人以外（AI Bot・外部エージェント・外部ツール）の発言のリンクは、URL の全体とホストを見せて確認してから開く。人かどうかは server の主体種別で決め、本文や表示名から決めない。
@@ -84,7 +84,7 @@ micromark は、入れ子が深い入力で処理時間が長さの 2 乗に近�
 - 発言ごとの「コピー」は、保存されている本文（書いたままの Markdown）を入れる。
 - コードの囲みごとの「コピー」は、囲みの中身だけを入れる。
 - 2 つのボタンは `text/plain` だけを書き込む。HTML は書き込まない。
-- Electron では、クリップボードへの書き込みも権限の要求になり、今の `denyAllPermissions`（`client/apps/desktop/src/main/security.ts`）に拒まれる。ボタンを作る変更で、同梱の資産のオリジンからの `clipboard-sanitized-write` だけを許す。`clipboard-read` は許さない。
+- Electron では、クリップボードへの書き込みも権限の要求になり、`client/apps/desktop/src/main/security.ts` が、同梱の資産のオリジンからの `clipboard-sanitized-write` だけを許す。`clipboard-read` は許さない。
 
 ## 使う npm の部品
 

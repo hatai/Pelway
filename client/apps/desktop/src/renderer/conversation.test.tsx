@@ -43,6 +43,8 @@ function open(messages: ChannelViewProps["messages"] = [], overrides: Partial<Ch
     members,
     decideKey: decideComposerKey,
     onSelectViewer: () => {},
+    onOpenLink: () => {},
+    onCopy: () => {},
     onPost,
     approvals: [],
     handovers: [],
@@ -229,7 +231,7 @@ test("候補が出ていても、変換中の Enter と矢印は IME に任せ�
 test("発言を渡された順に、名前・時刻・本文で出す。AI の発言には印を付け、本文の HTML は文字のまま出す", () => {
   open([said("a", "m-sato"), said("b", "m-hal", "<img src=x onerror=alert(1)>\n2 行目")]);
   const [first, second] = screen.getAllByRole("listitem");
-  expect(first?.textContent).toBe("佐佐藤09:05aスレッドに返信");
+  expect(first?.textContent).toBe("佐佐藤09:05コピーaスレッドに返信");
   expect(second?.querySelector(".pw-message-body")?.textContent).toBe("<img src=x onerror=alert(1)>\n2 行目");
   expect(second?.querySelector("img")).toBeNull();
   expect(within(screen.getByRole("log")).getAllByRole("img", { name: message("ja", "ai-bot-label") })).toEqual([

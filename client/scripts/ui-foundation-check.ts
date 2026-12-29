@@ -30,7 +30,7 @@ const LENGTH_LITERAL =
 
 // 配置だけの宣言（長さを書いたら違反）と、画面に対する大きさと、トークンから引く宣言。どれにも当たらない宣言は、知らない性質も含めて違反にする。
 const STRUCTURAL =
-  /^(?:display|align-items|align-content|justify-content|flex-direction|flex-wrap|cursor|list-style|clip-path|box-sizing|position|overflow-y|overflow-wrap|unicode-bidi|white-space|field-sizing|resize): |^flex: (?:none|1)$/;
+  /^(?:display|align-items|align-content|justify-content|flex-direction|flex-wrap|cursor|list-style|clip-path|box-sizing|position|overflow-y|overflow-wrap|unicode-bidi|user-select|white-space|field-sizing|resize): |^flex: (?:none|1)$/;
 const RELATIVE_SIZE = /^(?:min|max|inset)?-?(?:block|inline)-(?:size|end|start): (?:0|100%|\d+dvh)$/;
 const THEMED =
   /^(?:(?:margin|padding|border): 0(?: TOKEN)?|box-shadow:(?:\s+inset 0 0 0 TOKEN TOKEN,?)+|grid-template-columns: TOKEN minmax\(0, 1fr\)|max-inline-size: calc\(100% - TOKEN - TOKEN\)|[a-z-]+: TOKEN(?: (?:TOKEN|solid))*)$/;

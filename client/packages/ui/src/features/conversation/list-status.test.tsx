@@ -28,6 +28,8 @@ function open(props: Partial<ChannelViewProps>, locale: Locale = "ja") {
     members: [],
     decideKey: () => null,
     onSelectViewer: () => {},
+    onOpenLink: () => {},
+    onCopy: () => {},
     onPost: async () => true,
     approvals: [],
     handovers: [],

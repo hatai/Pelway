@@ -1,4 +1,11 @@
-export { BRIDGE_GLOBAL, IPC_INVOKE_CHANNELS, isEventChannel, isInvokeChannel, SERVER_CONFIG_CHANNEL } from "./ipc";
+export {
+  BRIDGE_GLOBAL,
+  IPC_INVOKE_CHANNELS,
+  isEventChannel,
+  isInvokeChannel,
+  OPEN_LINK_CHANNEL,
+  SERVER_CONFIG_CHANNEL,
+} from "./ipc";
 export type {
   IpcEventChannel,
   IpcInvokeChannel,
