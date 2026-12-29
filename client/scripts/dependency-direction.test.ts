@@ -87,9 +87,14 @@ const forbidden: Record<string, string[]> = {
     'import "@pelway/desktop/src/main/index";',
     'import "@pelway/tokens";',
     'import "electron";',
+    'import "../../../../packages/tokens/src/index";',
     ...storyModules,
   ],
-  "apps/desktop/src/renderer/features/probe.ts": ['import "../../main/security";', 'import "../../preload/bridge";'],
+  "apps/desktop/src/renderer/features/probe.ts": [
+    'import "../../main/security";',
+    'import "../../preload/bridge";',
+    'export { tokens } from "../../../../../packages/tokens/src/index";',
+  ],
   "packages/ui/src/probe.test.tsx": [
     'import "electron";',
     'import "@pelway/core";',
@@ -117,6 +122,9 @@ const forbidden: Record<string, string[]> = {
     'import "../preload";',
     'import "electron";',
     'export type Bridge = import("../preload/bridge").Bridge;',
+    'import "../../../../packages/tokens/src/index";',
+    'export { tokens } from "../../../../test/../packages/tokens/src/index";',
+    'export { tokens } from "../../../../../packages/tokens/src/index";',
     ...storyModules,
   ],
 };
@@ -184,6 +192,11 @@ const allowed: Record<string, string[]> = {
     'export { expect } from "bun:test";',
     'export { installElectronBridge } from "@octanejs/electron";',
     'export { startFakePelwayServer } from "../../../../test/fake-pelway-server";',
+    'export { useLiveSession } from "../useLiveSession";',
+  ],
+  "apps/desktop/src/renderer/features/probe.test.tsx": [
+    'export { useLiveSession } from "../useLiveSession";',
+    'export { startFakePelwayServer } from "../../../../../test/fake-pelway-server";',
   ],
 };
 
