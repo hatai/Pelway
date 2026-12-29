@@ -206,7 +206,7 @@ async function runAxeOnProductionLikeDom() {
   }
 }
 
-const storiesWithAxe = storyFiles.flatMap(({ path, meta, stories }) =>
+const catalogStories = storyFiles.flatMap(({ path, meta, stories }) =>
   Object.entries(stories).map(([exportName, story]) => ({
     name: `${path} の ${exportName}`,
     meta,
@@ -214,7 +214,13 @@ const storiesWithAxe = storyFiles.flatMap(({ path, meta, stories }) =>
   })),
 );
 
-test.each(storiesWithAxe)("ストーリーの axe 違反がない: $name", async ({ name, meta, story }) => {
+test.each(catalogStories)("ストーリーを English でも進められる: $name", async ({ meta, story }) => {
+  const composed = composeStory(story as never, meta as never);
+  await actOctane(() => composed.run({ globals: { ...composed.globals, locale: "en" } }));
+  expect(document.documentElement.lang).toBe("en");
+});
+
+test.each(catalogStories)("ストーリーの axe 違反がない: $name", async ({ name, meta, story }) => {
   const composed = composeStory(story as never, meta as never);
   await actOctane(() => composed.run());
   const results = await runAxeOnProductionLikeDom();

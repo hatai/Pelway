@@ -1,6 +1,6 @@
 import { message } from "@pelway/i18n";
 import { fn } from "storybook/test";
-import { asReact, type Story, type StoryMeta } from "../../story";
+import { asReact, localeFromGlobals, type Story, type StoryMeta } from "../../story";
 import { HANDOVER_ITEM } from "../../story-fixtures";
 import { HandoverCard, type HandoverCardProps, type HandoverItem } from "./HandoverCard";
 
@@ -30,8 +30,10 @@ export const OutcomeUnknown = withItem({
 });
 export const NoOneWaiting = withItem({ sent: [], status: "sending", waitingOn: null });
 export const Confirming: Story<HandoverCardProps> = {
-  play: async ({ canvas, userEvent }) => {
-    await userEvent.click(canvas.getByRole("button", { name: message("ja", "handover-change-to", { name: "佐藤" }) }));
+  play: async ({ canvas, userEvent, globals }) => {
+    await userEvent.click(
+      canvas.getByRole("button", { name: message(localeFromGlobals(globals), "handover-change-to", { name: "佐藤" }) }),
+    );
     await canvas.findByRole("dialog");
   },
 };

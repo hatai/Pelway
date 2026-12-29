@@ -4,7 +4,7 @@
 
 ## 決めたこと
 
-- カタログの言語と配色は、Storybook のツールバーのグローバル値にした。ストーリーが `locale` の初期値を持っていても、decorator（全ストーリーに共通する包み）がツールバーの値を渡す。`locale` を Controls から変えても効かなくなるため、Controls には出さない。
+- カタログの言語と配色は、Storybook のツールバーのグローバル値にした。ストーリーが `locale` の初期値を持っていても、decorator（全ストーリーに共通する包み）がツールバーの値を渡す。`locale` を Controls から変えても効かなくなるため、Controls には出さない。decorator と `play` は同じ関数でツールバーの言語を読み、部品の表示と操作に使う名前がずれないようにする。
 - テーマは `data-pw-theme`、言語は `<html lang>` に出す。値が無いときと知らない値のときは、日本語と Light に戻す。
 - axe は Storybook の portable stories（ストーリーをテストから実行する仕組み）で全ストーリーを描き、`play` が終わった後に実行する。これは、カタログに出る見た目と同じ decorator・loader・play を検査に使うためである。
 - Storybook が Octane 部品を載せるために入れる `display: contents` の host は、製品の DOM には無い。axe には host を外した複製を見せる。これは、製品では `<li>` が `<ol>` の直接の子になる構造を、テスト用の橋が壊して見せてしまうためである。
@@ -29,6 +29,8 @@
   確かめ方: 製品に近い DOM の複製で axe を実行する試験
 - 失敗の筋: `play` を待たずに axe を実行し、操作後の状態を見ない
   確かめ方: portable stories の `run()` を使い、`play` まで終わった DOM を検査する
+- 失敗の筋: ツールバーを English にすると部品は英語になるのに、`play` は日本語の名前で要素を探して操作後の状態へ進めない
+  確かめ方: 全ストーリーを `locale: "en"` で実行する試験
 - 失敗の筋: happy-dom では計算できない検査が `incomplete` になり、それを失敗にすると環境依存で落ちる
   確かめ方: `violations` だけを失敗にする。`incomplete` は実機や実ブラウザの検査に残す
 - 失敗の筋: axe の例外がテストのあちこちに散らばり、理由を見失う
@@ -39,10 +41,12 @@
 - 実装前の赤: `preview.ts` に default export が無く、`client/test/ui-stories.test.ts` が失敗した。
 - 途中の赤: 全ストーリーの axe 実行で `region`、`listitem`、`list` が出た。landmark とストーリーの構造を直した。
 - 悪い変更の確認: `DemoBanner` に `aria-label` とテキストの無い `<button type="button"></button>` を一時的に足し、`cd client && bun test test/ui-stories.test.ts --reporter=dot --retry=0 -t 'DemoBanner'` が exit 1 になった。2 件のストーリーで `button-name (critical): button` が出た。確認後に元へ戻した。
-- 実装後の対象テスト: `cd client && bun test test/ui-stories.test.ts --reporter=dot --retry=0` は exit 0、267 件合格・0 件失敗。件数は、言語だけが違うストーリーを外し、例外が 0 件であることの検査を分けた後の数である。
+- 実装後の対象テスト: `cd client && bun test test/ui-stories.test.ts --reporter=dot --retry=0` は exit 0、267 件合格・0 件失敗だった。件数は、言語だけが違うストーリーを外し、例外が 0 件であることの検査を分けた後の数である。
+- レビュー 1 回目の赤: 全ストーリーを `locale: "en"` で実行する試験を足すと 13 件が失敗し、レビューで指摘された 13 件と一致した。`play` が参照する表示名をツールバーの言語で引くように直した。
+- レビュー修正後の対象テスト: 同じコマンドは exit 0、396 件合格・0 件失敗。English での実行を加えたため、全ストーリーの描画・English での実行・axe の 3 組になった。
 - 画面の確認: Storybook を Chromium で開き、ツールバーで English と Dark high contrast を選ぶと、iframe の `<html>` が `lang="en"` と `data-pw-theme="dark-high-contrast"` になった。日本語の 4 テーマと English の画面を画像に残した。
 - VRT: `mise run client:vrt -- -u` は exit 0、131 件合格。`MessageRow` の 3 件は `<ol>` の正しい余白を映すように基準を撮り直した。続けて `mise run client:vrt -- --grep features-conversation-messagerow --repeat-each 5` は exit 0、15 件合格で、撮り直した画像が毎回一致した。
-- `mise run verify` は exit 0。`mise run doc-claims` も exit 0 で、出た 13 件はコードと照合した。
+- レビュー修正後の `mise run verify` は exit 0。`mise run doc-claims` も exit 0 で、出た 15 件はコードと照合した。
 
 ## 残る限界
 

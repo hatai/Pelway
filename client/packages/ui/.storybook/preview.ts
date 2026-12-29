@@ -1,6 +1,7 @@
 import "./preview.css";
 import { createElement, useEffect } from "react";
 import type { Decorator, Preview } from "@storybook/react-vite";
+import { localeFromGlobals } from "../src/story";
 
 const themes = ["light", "dark", "light-high-contrast", "dark-high-contrast"] as const;
 
@@ -8,7 +9,7 @@ document.documentElement.dataset["pwTheme"] = "light";
 document.documentElement.dataset["pwPlatform"] = "desktop";
 
 const WithCatalogGlobals: Decorator = (Story, context) => {
-  const locale = context.globals["locale"] === "en" ? "en" : "ja";
+  const locale = localeFromGlobals(context.globals);
   const themeValue = context.globals["theme"];
   const theme = themes.find((known) => known === themeValue) ?? "light";
 

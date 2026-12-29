@@ -1,5 +1,6 @@
+import { message } from "@pelway/i18n";
 import { fn, userEvent, within } from "storybook/test";
-import { asReact, type Story, type StoryMeta } from "../../story";
+import { asReact, localeFromGlobals, type Story, type StoryMeta } from "../../story";
 import { APPROVAL_ITEM, DECISION_ITEM, MAIL, MEMBERS, MESSAGES, REPLIES } from "../../story-fixtures";
 import { ChannelView, type ChannelViewProps } from "./ChannelView";
 
@@ -48,16 +49,22 @@ export const Offline: Story<ChannelViewProps> = {
   args: { connection: "offline", offlineReason: "サーバーが起動していません。", canPost: false },
 };
 export const InfoOpen: Story<ChannelViewProps> = {
-  play: async ({ canvasElement }) => {
+  play: async ({ canvasElement, globals }) => {
     // 広い画面では情報パネルが並んで出ていて、ボタンが無い。
-    const toggle = within(canvasElement).queryByRole("button", { name: "情報" });
+    const toggle = within(canvasElement).queryByRole("button", {
+      name: message(localeFromGlobals(globals), "info-title"),
+    });
     if (toggle !== null) await userEvent.click(toggle);
   },
 };
 export const ThreadOpen: Story<ChannelViewProps> = {
   args: { messages: [...MESSAGES, ...REPLIES] },
-  play: async ({ canvasElement }) => {
-    await userEvent.click(within(canvasElement).getByRole("button", { name: "返信 2 件" }));
+  play: async ({ canvasElement, globals }) => {
+    await userEvent.click(
+      within(canvasElement).getByRole("button", {
+        name: message(localeFromGlobals(globals), "thread-replies", { n: 2 }),
+      }),
+    );
   },
 };
 export const NoMessages: Story<ChannelViewProps> = { args: { messages: [] } };
