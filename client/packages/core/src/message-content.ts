@@ -92,7 +92,7 @@ class Converter {
     readonly mentions: readonly Range[],
   ) {}
 
-  /** `#` や `* * *` だけの段落のように、文字の残らない要素は、書いたままの文字で出す。 */
+  /** `#` や `* * *` のように、文字の残らない要素は、書いたままの文字で出す。 */
   document(nodes: readonly Nodes[]): MessageBlock[] {
     return this.blocks(nodes, 1).map((block, index) => {
       const node = nodes[index];
