@@ -46,6 +46,7 @@ EOF2
 cat > "$ROOT/bin/sleep" <<'EOF2'
 #!/usr/bin/env bash
 n=$(( $(cat "$MOCK/sleeps") + 1 )); echo "$n" > "$MOCK/sleeps"
+[[ -x "$MOCK/sleep-hook" ]] && "$MOCK/sleep-hook" "$n"
 (( n >= SLEEP_MAX )) && kill -TERM "$PPID"
 exit 0
 EOF2
@@ -72,7 +73,7 @@ json.dump({"data": {"repository": {field: conn}}}, open(f"{mock}/{kind}-{page}.j
 PY
 }
 lists() { PATH="$ROOT/bin:$PATH" python3 -I "$REPO/scripts/conductor-watch-lists" "$@" 2> "$ROOT/err"; }
-reset() { rm -f "$MOCK"/*.json "$MOCK"/*-endless "$MOCK/calls"; : > "$MOCK/calls"; }
+reset() { rm -f "$MOCK"/*.json "$MOCK"/*-endless "$MOCK/calls" "$MOCK/sleep-hook"; : > "$MOCK/calls"; }
 OLD='2026-01-01T00:00:00Z'; BASE='2026-01-02T00:00:00Z'; NEW='2026-01-02T01:00:00Z'
 F="$ROOT/list.json"
 
@@ -127,8 +128,8 @@ rm -f "$F"; unchanged "missing list" issues
 
 # 5. 見張り: 起動時は全件を読み、間隔の内は更新分だけを読む。更新分に失敗したら全件に切り替える
 cp "$REPO/scripts/conductor-watch.sh" "$REPO/scripts/conductor-watch-lists" "$REPO/scripts/patrol-state-update" "$ROOT/repo/scripts/"
-watch() { # watch <巡回の回数> <全件の間隔>
-  rm -rf "$ROOT/state"; : > "$MOCK/calls"; echo 0 > "$MOCK/sleeps"
+watch() { # watch <巡回の回数> <全件の間隔> [keep]
+  [[ "${3:-}" == keep ]] || rm -rf "$ROOT/state"; : > "$MOCK/calls"; echo 0 > "$MOCK/sleeps"
   SLEEP_MAX="$1" PELWAY_WATCH_FULL_LIST_INTERVAL="$2" PELWAY_BOARD_QUEUE_DIR="$ROOT/queue" PELWAY_BOARD_SNAPSHOT="" \
     XDG_STATE_HOME="$ROOT/state" PELWAY_PATROL_STATE="$ROOT/state/pelway/patrol-state.json" PATH="$ROOT/bin:$PATH" \
     bash "$ROOT/repo/scripts/conductor-watch.sh" > "$ROOT/out.log" 2>&1
@@ -146,6 +147,54 @@ check "watch: interval elapsed reads everything again" eq "$got" "full-issues fu
 rm "$MOCK/issues-1.json"
 got="$(watch 2 3600)"
 check "watch: failed update falls back to the full list" eq "$got" "full-issues full-prs issues-1 full-issues open-1 prs-1 "
+
+# 6. 見張り: 更新分の失敗は対象と理由を 1 回だけ出し、成功した巡回で復旧を 1 回出す
+reset
+printf '[{"number":1,"state":"OPEN","updatedAt":"%s","labels":[],"assignees":[]}]' "$BASE" > "$MOCK/full-issues.json"
+printf '[{"number":2,"state":"MERGED","isDraft":false,"headRefName":"b","headRefOid":"0","reviewDecision":"","statusCheckRollup":[],"author":{"login":"hatai"},"assignees":[],"isCrossRepository":false,"closingIssuesReferences":[],"updatedAt":"%s"}]' "$BASE" > "$MOCK/full-prs.json"
+reply issues 1 False "[issue(1, '$NEW', 'CLOSED')]"; reply open 1 False "[]"; reply prs 1 False "[]"
+mv "$MOCK/issues-1.json" "$MOCK/issues-good.json"
+cat > "$MOCK/sleep-hook" <<'EOF2'
+#!/usr/bin/env bash
+[[ "$1" == 3 ]] && cp "$MOCK/issues-good.json" "$MOCK/issues-1.json"
+EOF2
+chmod +x "$MOCK/sleep-hook"
+got="$(watch 5 3600)"
+check "watch: repeated failed updates fall back each time" eq "$got" "full-issues full-prs issues-1 full-issues open-1 prs-1 issues-1 full-issues open-1 prs-1 issues-1 open-1 prs-1 issues-1 open-1 prs-1 "
+check "watch: issue update failure names target and reason" grep -Eq '^WATCHER list-update-failed target=issues since=[^ ]+ reason=conductor-watch-lists: CalledProcessError$' "$ROOT/out.log"
+check "watch: issue update failure is printed once" eq "$(grep -c '^WATCHER list-update-failed target=issues ' "$ROOT/out.log")" "1"
+check "watch: issue update recovery names target" grep -Eq '^WATCHER list-update-recovered target=issues since=[^ ]+ after=[0-9]+s$' "$ROOT/out.log"
+check "watch: issue update recovery is printed once" eq "$(grep -c '^WATCHER list-update-recovered target=issues ' "$ROOT/out.log")" "1"
+
+# 7. 見張り: 再起動をまたいでも失敗を繰り返さず、全件取得だけの巡回で失敗状態を消さない
+reset
+printf '[{"number":1,"state":"OPEN","updatedAt":"%s","labels":[],"assignees":[]}]' "$BASE" > "$MOCK/full-issues.json"
+printf '[{"number":2,"state":"MERGED","isDraft":false,"headRefName":"b","headRefOid":"0","reviewDecision":"","statusCheckRollup":[],"author":{"login":"hatai"},"assignees":[],"isCrossRepository":false,"closingIssuesReferences":[],"updatedAt":"%s"}]' "$BASE" > "$MOCK/full-prs.json"
+reply issues 1 False "[issue(1, '$NEW', 'CLOSED')]"; reply open 1 False "[]"; reply prs 1 False "[]"
+mv "$MOCK/issues-1.json" "$MOCK/issues-good.json"
+got="$(watch 3 3600)"
+check "watch restart: first run repeats the fallback" eq "$got" "full-issues full-prs issues-1 full-issues open-1 prs-1 issues-1 full-issues open-1 prs-1 "
+check "watch restart: first failure is printed once" eq "$(grep -c '^WATCHER list-update-failed target=issues ' "$ROOT/out.log")" "1"
+cat > "$MOCK/sleep-hook" <<'EOF2'
+#!/usr/bin/env bash
+[[ "$1" == 2 ]] && cp "$MOCK/issues-good.json" "$MOCK/issues-1.json"
+EOF2
+chmod +x "$MOCK/sleep-hook"
+got="$(watch 4 3600 keep)"
+check "watch restart: full-only first cycle then failure and recovery" eq "$got" "full-issues full-prs issues-1 full-issues open-1 prs-1 issues-1 open-1 prs-1 issues-1 open-1 prs-1 "
+check "watch restart: continuing failure is not printed again" eq "$(grep -c '^WATCHER list-update-failed target=issues ' "$ROOT/out.log")" "0"
+check "watch restart: recovery is printed after the full-only cycle" eq "$(grep -c '^WATCHER list-update-recovered target=issues ' "$ROOT/out.log")" "1"
+
+# 8. 見張り: PR の更新分だけが失敗したときは target=prs を出す
+reset
+printf '[{"number":1,"state":"OPEN","updatedAt":"%s","labels":[],"assignees":[]}]' "$BASE" > "$MOCK/full-issues.json"
+printf '[{"number":2,"state":"MERGED","isDraft":false,"headRefName":"b","headRefOid":"0","reviewDecision":"","statusCheckRollup":[],"author":{"login":"hatai"},"assignees":[],"isCrossRepository":false,"closingIssuesReferences":[],"updatedAt":"%s"}]' "$BASE" > "$MOCK/full-prs.json"
+reply issues 1 False "[issue(1, '$NEW', 'CLOSED')]"; reply open 1 False "[]"; reply prs 1 False "[]"
+mv "$MOCK/open-1.json" "$MOCK/open-good.json"
+got="$(watch 2 3600)"
+check "watch: failed prs update falls back to the full list" eq "$got" "full-issues full-prs issues-1 open-1 full-prs "
+check "watch: prs update failure names target=prs" grep -Eq '^WATCHER list-update-failed target=prs since=[^ ]+ reason=conductor-watch-lists: CalledProcessError$' "$ROOT/out.log"
+check "watch: prs update failure does not report issues" eq "$(grep -c '^WATCHER list-update-failed target=issues ' "$ROOT/out.log")" "0"
 
 if ((${#failures[@]})); then printf '\n%d failed\n' "${#failures[@]}"; exit 1; fi
 printf '\nall passed\n'

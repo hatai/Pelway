@@ -59,6 +59,7 @@
 - **異常ログ（`WATCHER` / `PATROL`）**:
   - 稼働確認: `HEARTBEAT`（既定 10 分、`PELWAY_WATCH_HEARTBEAT_SECS`）
   - スレッド一覧取得失敗: `WATCHER thread-list-failed` / `thread-list-still-failing` / `thread-list-recovered`（失敗中は `threads.json` を保持し、`conductor` の対象を `implement`・`review` に戻さない）
+  - Issue・PR 一覧の更新分読み取り失敗: `WATCHER list-update-failed target=issues|prs since=<時刻> reason=<理由>` / `WATCHER list-update-recovered target=issues|prs since=<時刻> after=<秒>s`。失敗が続く間は繰り返さず、全件取得の巡回では状態を変えない。行を見た人は `reason` を読み、見張りの状態フォルダにある `issues.json` か `prs.json` を複製して `python3 -I scripts/conductor-watch-lists issues|prs <複製>` を実行して stderr を確かめ、GraphQL API の使用量も確かめる（成功すると一覧が更新されるため、見張りが使うファイルそのものには実行しない）
   - 未配送指示滞留（30 分超、`PELWAY_WATCH_PENDING_SENDS_SECS`）: `WATCHER pending-sends-stalled` / `pending-sends-still-stalled` / `pending-sends-recovered` / `pending-sends-error`
   - 書き戻しスキップ: `WATCHER patrol-state-write-skipped`（`reason=dir-invalid|too-large|unencodable|write-failed`。`write-failed` 時は `PATROL-STATE write-failed` も出力）/ `patrol-state-write-recovered`
   - 状態の食い違い: GitHub 実状態を正として上書きし、変化した対象に `PATROL` 行を出す（GitHub 取得失敗・上限打ち切り時は前回値を保持）。
