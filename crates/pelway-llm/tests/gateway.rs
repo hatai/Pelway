@@ -7,6 +7,7 @@
 //! 接続を閉じるため、要求1件ごとに接続が1本になる。
 
 use std::io::Write;
+use std::net::SocketAddr;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -17,6 +18,7 @@ use pelway_llm::{
     ProviderConfig, ResponseFormatCapability,
 };
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::TcpSocket;
 
 // ---- モックHTTPサーバー ----
 
@@ -91,6 +93,27 @@ impl Mock {
 impl Drop for Mock {
     fn drop(&mut self) {
         self.abort.abort();
+    }
+}
+
+/// 接続を拒む宛先。`bind` だけして待ち受けないソケットを持ち続ける。閉じた
+/// `127.0.0.1:0` のポートは並行する試験のサーバーが待ち受けることがある。
+struct Refused {
+    addr: SocketAddr,
+    _socket: TcpSocket,
+}
+
+impl Refused {
+    fn start() -> Self {
+        let socket = TcpSocket::new_v4().unwrap();
+        // `SO_REUSEADDR` を持つ待ち受け（`mock_server` など）とポートを共有しない。
+        socket.set_reuseaddr(false).unwrap();
+        socket.bind("127.0.0.1:0".parse().unwrap()).unwrap();
+        let addr = socket.local_addr().unwrap();
+        Self {
+            addr,
+            _socket: socket,
+        }
     }
 }
 
@@ -558,15 +581,22 @@ async fn timeout_after_send_is_outcome_unknown_without_resend() {
 
 // ---- 受け入れ条件: エラーの4分類 ----
 
+/// 宛先を使っている間、`mock_server` と同じ待ち受けがそのポートを取れない。
+#[tokio::test]
+async fn refused_address_stays_reserved() {
+    let refused = Refused::start();
+    let err = tokio::net::TcpListener::bind(refused.addr)
+        .await
+        .unwrap_err();
+    assert_eq!(err.kind(), std::io::ErrorKind::AddrInUse);
+}
+
 /// 接続先がない（接続拒否）場合は未送信。
 #[tokio::test]
 async fn connection_refused_is_not_sent() {
-    // 使っていないポートを1つ確保して閉じ、そこへ向ける。
-    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-    let addr = listener.local_addr().unwrap();
-    drop(listener);
+    let refused = Refused::start();
     let gateway = test_gateway(
-        &format!("http://{addr}/v1"),
+        &format!("http://{}/v1", refused.addr),
         ResponseFormatCapability::JsonSchema,
         options(),
     );
