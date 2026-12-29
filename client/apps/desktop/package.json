@@ -21,6 +21,7 @@
   "devDependencies": {
     "@e2e-dev/electron": "catalog:",
     "@e2e-dev/web": "catalog:",
+    "decode-named-character-reference": "catalog:",
     "e2e": "catalog:",
     "electron": "catalog:",
     "electron-vite": "catalog:",

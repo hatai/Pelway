@@ -6,6 +6,13 @@
     ".": "./src/index.ts"
   },
   "dependencies": {
-    "@pelway/contracts": "workspace:*"
+    "@pelway/contracts": "workspace:*",
+    "mdast-util-from-markdown": "catalog:",
+    "mdast-util-gfm-strikethrough": "catalog:",
+    "micromark-extension-cjk-friendly": "catalog:",
+    "micromark-extension-cjk-friendly-gfm-strikethrough": "catalog:"
+  },
+  "devDependencies": {
+    "@types/mdast": "catalog:"
   }
 }

@@ -138,6 +138,11 @@ test("main・preload・renderer のビルド出力が依存 bundle とテーマ 
     }
 
     const rendererRoot = join(outDir, "renderer");
+    // 発言の本文を読む部品は、文字参照を innerHTML で読む実装（index.dom.js）でなく、表で読む実装を入れる（ADR 0020）。
+    const rendererScripts = [...new Bun.Glob("**/*.js").scanSync(rendererRoot)]
+      .map((path) => readFileSync(join(rendererRoot, path), "utf8"))
+      .join("\n");
+    expect(rendererScripts).toContain("CounterClockwiseContourIntegral");
     const rendererHtml = readFileSync(join(rendererRoot, "index.html"), "utf8");
     const htmlAttributes = htmlElementAttributes(rendererHtml);
     expect(htmlAttributes.get("data-pw-theme")).toBe("light");

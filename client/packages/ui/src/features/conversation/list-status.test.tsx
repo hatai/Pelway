@@ -11,6 +11,7 @@ const hello = {
   author: "田中",
   isAi: false,
   body: "おはよう",
+  content: [{ kind: "text" as const, text: "おはよう" }],
   createdAt: 0,
   threadRootId: null,
 };

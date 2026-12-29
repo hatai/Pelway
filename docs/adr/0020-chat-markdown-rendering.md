@@ -4,7 +4,7 @@ status: accepted
 
 # チャットの発言は mdast に変換し、許した要素だけを Octane で描く
 
-チャットの発言の本文を画面に出す方式、対応する書式、使う npm の部品、選択とコピーの扱いを定める。画面の土台とセキュリティの既定は [ADR 0014](0014-desktop-client-electron.md) に従う。レンダリングの実装は後続の Issue で行い、それまで本文はプレーンテキストで出す。
+チャットの発言の本文を画面に出す方式、対応する書式、使う npm の部品、選択とコピーの扱いを定める。画面の土台とセキュリティの既定は [ADR 0014](0014-desktop-client-electron.md) に従う。実装は `client/packages/core/src/message-content.ts`（変換）と `client/packages/ui/src/features/conversation/MessageBody.tsx`（表示）にある。リンクを開く処理と「コピー」のボタンは後続の変更で作り、それまでリンクは押せない文字で出す。
 
 ## 決定
 
@@ -88,7 +88,7 @@ micromark は、入れ子が深い入力で処理時間が長さの 2 乗に近�
 
 ## 使う npm の部品
 
-`client/package.json` の catalog に次の版を固定し、`client/packages/core` の依存に足す。どれも MIT で、公開から 7 日を過ぎているので、`client/bunfig.toml` の `minimumReleaseAgeExcludes` には足さない。間接の依存も、下の版で入れたものはすべて MIT だった。ADR 0014 の「`packages/core` → `packages/contracts` だけ」は workspace の中の向きの決まりで、npm の部品への依存は妨げない。
+`client/package.json` の catalog に次の版を固定し、`client/packages/core` の依存に足す（`decode-named-character-reference` だけは、差し替えを書く `client/apps/desktop` の devDependencies）。どれも MIT で、公開から 7 日を過ぎているので、`client/bunfig.toml` の `minimumReleaseAgeExcludes` には足さない。間接の依存も、下の版で入れたものはすべて MIT だった。ADR 0014 の「`packages/core` → `packages/contracts` だけ」は workspace の中の向きの決まりで、npm の部品への依存は妨げない。
 
 | 部品 | 版 | 公開日 | 選んだ理由 |
 |---|---|---|---|

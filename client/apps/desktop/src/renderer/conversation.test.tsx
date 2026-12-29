@@ -1,6 +1,7 @@
 // 会話の画面（`@pelway/ui` の ChannelView）を、画面が実際に使うキーの判定（`decideComposerKey`）と合わせて試す。
 import { afterEach, beforeEach, expect, mock, test } from "bun:test";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@octanejs/testing-library";
+import { messageContent } from "@pelway/core";
 import { message } from "@pelway/i18n";
 import { ChannelView, type ChannelViewProps } from "@pelway/ui";
 import { decideComposerKey } from "./composer-keys";
@@ -19,6 +20,7 @@ const said = (id: string, authorId: string, body = id): ChannelViewProps["messag
     author: name,
     isAi,
     body,
+    content: messageContent(body, new Set(members.map((member) => member.name))),
     createdAt: new Date(2026, 11, 26, 9, 5).getTime(),
     threadRootId: null,
   };

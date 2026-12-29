@@ -81,13 +81,18 @@ export const MEMBERS: readonly MentionMember[] = [
   { id: "agent", name: "営業アシスタント", isAi: true },
 ];
 
+const said = (body: string): Pick<TimelineMessage, "body" | "content"> => ({
+  body,
+  content: [{ kind: "text", text: body }],
+});
+
 export const MESSAGES: readonly TimelineMessage[] = [
   {
     id: "message-1",
     authorId: "tanaka",
     author: "田中",
     isAi: false,
-    body: "@営業アシスタント 鈴木様へ、納期を1週間延ばせるか聞くメールを書いて。",
+    ...said("@営業アシスタント 鈴木様へ、納期を1週間延ばせるか聞くメールを書いて。"),
     createdAt: Date.UTC(2026, 0, 5, 1, 0),
     threadRootId: null,
   },
@@ -96,7 +101,7 @@ export const MESSAGES: readonly TimelineMessage[] = [
     authorId: "agent",
     author: "営業アシスタント",
     isAi: true,
-    body: "下書きを作りました。内容を確かめて、よければ送ってください。",
+    ...said("下書きを作りました。内容を確かめて、よければ送ってください。"),
     createdAt: Date.UTC(2026, 0, 5, 1, 1),
     threadRootId: null,
   },
@@ -108,7 +113,7 @@ export const REPLIES: readonly TimelineMessage[] = [
     authorId: "sato",
     author: "佐藤",
     isAi: false,
-    body: "先方の窓口は、先週から鈴木様に替わっています。",
+    ...said("先方の窓口は、先週から鈴木様に替わっています。"),
     createdAt: Date.UTC(2026, 0, 5, 1, 2),
     threadRootId: "message-1",
   },
@@ -117,7 +122,7 @@ export const REPLIES: readonly TimelineMessage[] = [
     authorId: "tanaka",
     author: "田中",
     isAi: false,
-    body: "ありがとうございます。宛先を確かめます。",
+    ...said("ありがとうございます。宛先を確かめます。"),
     createdAt: Date.UTC(2026, 0, 5, 1, 3),
     threadRootId: "message-1",
   },
