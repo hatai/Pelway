@@ -25,6 +25,9 @@
 //! - チャンネルの承認カードの ID の一覧
 //!   （[`CHANNEL_APPROVALS_PATH`](pelway_contract::approval::CHANNEL_APPROVALS_PATH)。`GET`、
 //!   actor はクエリで必須）。判断待ち一覧と違い、見る人とカードの状態では絞らない。
+//! - チャンネルの AI Bot の状態
+//!   （[`CHANNEL_BOT_STATUS_PATH`](pelway_contract::bot_status::CHANNEL_BOT_STATUS_PATH)。`GET`、
+//!   actor はクエリで必須）。参加者でない actor には、無いチャンネルと同じ 404 を返す。
 //! - #328 で加えた **A/B 決定（判断待ち）の経路**（送信承認 API とは別。
 //!   経路は契約のテンプレート定数 `pelway_contract::decision::DECISIONS_PATH` /
 //!   `DECIDE_PATH` と照合）:
@@ -111,6 +114,7 @@ use pelway_contract::approval::{
     ConfirmOutcomeRequest, ReviseError, ReviseRequest, SaveCommentRequest,
 };
 use pelway_contract::assignee::{AssigneeError, ChangeAssigneeRequest};
+use pelway_contract::bot_status::BotStatus;
 use pelway_contract::decision::{
     CreateDecisionError, CreateDecisionRequest, DecideRequest, DecisionError,
 };
@@ -1602,6 +1606,22 @@ fn route_inner(
         };
         return (resp, log::Route::ChannelApprovals);
     }
+    if let Some(params) = match_path(
+        pelway_contract::bot_status::CHANNEL_BOT_STATUS_PATH,
+        &segments,
+    ) {
+        logger.emit(log::Event::RequestReceived {
+            route: log::Route::BotStatus,
+            method,
+            card: None,
+        });
+        let runner = integrations.runner.as_deref();
+        let resp = match req.method.as_str() {
+            "GET" => handle_bot_status(req, params[0], store, ledger, runner, logger),
+            _ => HttpError::MethodNotAllowed.response(log::Code::MethodNotAllowed),
+        };
+        return (resp, log::Route::BotStatus);
+    }
     if let Some(params) = match_path(pelway_contract::message::CHANNEL_ATTACHMENT_PATH, &segments) {
         logger.emit(log::Event::RequestReceived {
             route: log::Route::Attachment,
@@ -2431,6 +2451,62 @@ fn handle_list_channel_approvals(
         actor: logger.id(&actor),
     });
     Response::json(200, &ids)
+}
+
+/// チャンネルの AI Bot の状態（#1747）。参加者でない `actor` には、チャンネルの有無も伝えない。
+/// 判断待ちの記録はどの AI Bot のものかを持たないので、このサーバーが動かす AI Bot の分とする。
+/// 動かしていない AI Bot は待機中になる。
+fn handle_bot_status(
+    req: &Request,
+    channel: &str,
+    store: &SharedDataStore,
+    ledger: &SharedLedger,
+    runner: Option<&pelway_runner::Runner>,
+    logger: &log::Logger,
+) -> Response {
+    let Some(actor) = query_param_decoded(&req.path, "actor").filter(|a| !a.is_empty()) else {
+        return bad_request();
+    };
+    let channel_id = ChannelId::from(channel);
+    let bots: Vec<MemberId> = {
+        let Ok(store) = store.lock() else {
+            return internal_error();
+        };
+        let members = store.channel(&channel_id).map(|c| c.members.as_slice());
+        match members {
+            Some(members) if members.iter().any(|m| m.member_id.as_str() == actor) => members
+                .iter()
+                .filter(|m| m.member_kind == MemberKind::Bot)
+                .map(|m| m.member_id.clone())
+                .collect(),
+            _ => return Response::error(404, &HttpError::NotFound, log::Code::NotFound),
+        }
+    };
+    let mut statuses = Vec::with_capacity(bots.len());
+    for member_id in bots {
+        let (mut working, mut waiting) = (0, 0);
+        if let Some(runner) = runner.filter(|r| r.bot_member_id() == &member_id) {
+            // 作業中を先に数える。逆だと、間に案ができた依頼がどちらにも入らない。
+            let Some(count) = runner.working_count(&channel_id) else {
+                return internal_error();
+            };
+            let Ok(ledger) = ledger.lock() else {
+                return internal_error();
+            };
+            working = u32::try_from(count).unwrap_or(u32::MAX);
+            waiting = u32::try_from(ledger.channel_waiting_count(&channel_id)).unwrap_or(u32::MAX);
+        }
+        statuses.push(BotStatus {
+            member_id,
+            working,
+            waiting,
+        });
+    }
+    logger.emit(log::Event::BotStatusRead {
+        channel: logger.id(channel),
+        actor: logger.id(&actor),
+    });
+    Response::json(200, &statuses)
 }
 
 /// 判断待ち一覧の読み取り（#88 の仮の経路 `GET /v1/workspaces/{id}/inbox`）。

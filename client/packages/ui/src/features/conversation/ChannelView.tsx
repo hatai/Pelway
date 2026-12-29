@@ -4,7 +4,7 @@ import { Banner, Button, countWaiting, DemoBanner, List, TodayView, type TodayVi
 import { useId, useLayoutEffect, useRef, useState } from "octane";
 import type { KeyboardEvent } from "octane";
 import { Composer, type ComposerProps } from "./Composer";
-import { InfoPanel } from "./InfoPanel";
+import { InfoPanel, type InfoPanelProps } from "./InfoPanel";
 import { ListStatus, type ConnectionStatus } from "./ListStatus";
 import { mentionOf, type MentionMember } from "./mention";
 import { groupThreads } from "./thread";
@@ -35,8 +35,8 @@ export interface ChannelViewProps
   onSelectView: (view: ChannelViewName) => void;
   /** 「今日」の画面の中身。 */
   today: Omit<TodayViewProps, "locale" | "onDecide" | "canOpen" | "onOpen">;
-  /** このチャンネルで AI Bot が待っている判断のうち、表示ユーザーに見えるものの数。 */
-  aiWaiting: number;
+  /** このチャンネルの AI Bot の状態。 */
+  aiStatuses: InfoPanelProps["aiStatuses"];
   /** AI Bot が LLM を呼ばず、決まった応答を返しているか。 */
   isScriptMode: boolean;
 }
@@ -72,7 +72,7 @@ export function ChannelView(props: ChannelViewProps) {
   const { locale, connection, offlineReason = null, channelName, viewers, viewerId, onSelectViewer } = props;
   const { messages, approvals, onApprove, onRevise, onShowLatest, onConfirmOutcome, onOpenLink, onCopy } = props;
   const { members, decideKey, onPost, canPost } = props;
-  const { view, onSelectView, today, isScriptMode, aiWaiting, decisions, onDecide, handovers, onChangeAssignee } =
+  const { view, onSelectView, today, isScriptMode, aiStatuses, decisions, onDecide, handovers, onChangeAssignee } =
     props;
   const viewerName = viewers.find((viewer) => viewer.id === viewerId)?.name;
   const viewingAs = viewerName === undefined ? null : message(locale, "rail-viewing-as", { name: viewerName });
@@ -294,7 +294,7 @@ export function ChannelView(props: ChannelViewProps) {
           hidden={threadRoot !== undefined && !isToday && openSide !== "info"}
           {...sideProps("info", infoLabel)}
         >
-          <InfoPanel locale={locale} members={members} aiWaiting={aiWaiting} />
+          <InfoPanel locale={locale} members={members} aiStatuses={aiStatuses} />
         </aside>
       </div>
     </main>

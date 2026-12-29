@@ -11,6 +11,7 @@ use crate::approval::{
     ReviseOutcome, ReviseRequest, SaveCommentRequest,
 };
 use crate::assignee::{AssigneeChange, AssigneeError, ChangeAssigneeRequest, Handover};
+use crate::bot_status::BotStatus;
 use crate::decision::{
     CreateDecisionError, CreateDecisionRequest, DecideRequest, DecisionCard, DecisionError,
     DecisionListItem, DecisionOption, DecisionOutcome,
@@ -36,6 +37,7 @@ pub fn export_all(out_dir: &Path) -> Result<(), ExportError> {
     ReviseError::export_all(&config)?;
     Inbox::export_all(&config)?;
     ServerStatus::export_all(&config)?;
+    BotStatus::export_all(&config)?;
     ConfirmOutcomeRequest::export_all(&config)?;
     ConfirmOutcomeResponse::export_all(&config)?;
     ConfirmOutcomeError::export_all(&config)?;

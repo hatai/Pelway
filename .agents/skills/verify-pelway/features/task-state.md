@@ -10,14 +10,15 @@
 
 ## How to get to it (user POV)
 
-利用者は状態そのものを見ない。タスクの状態を読み取る HTTP 経路は無く、runner はプロセス内のメモリにだけ状態を持つ。利用者に見えるのは状態遷移に伴うチャンネルへの投稿で、ハルの「受付」「A/B 案」「下書き生成中」「下書き」の各投稿を通して、タスクがどの段階にあるかを間接的に知る。
+利用者に見えるのは、情報パネルの AI Bot に付く「作業中」と「判断待ち」（`GET /v1/channels/{channel_id}/bot-status`。意味は `crates/pelway-contract/src/bot_status.rs`）と、状態遷移に伴うチャンネルへの投稿である。タスク 1 件ごとの状態を読み取る HTTP 経路は無く、runner はプロセス内のメモリにだけ状態を持つ。投稿では、ハルの「受付」「A/B 案」「下書き生成中」「下書き」の各投稿を通して、タスクがどの段階にあるかを間接的に知る。
 
 ## Driving it with verify-run
 
-`verify-run --feature decision` は、メンション → A/B 案の投稿（`Working` → `AwaitingDecision` に対応）→ 決定までを利用者と同じ HTTP の経路で動かすが、タスクの状態そのものは観測しない（観測する経路が無い）。決定後の下書きは、`verify-run --feature mail-draft` が承認カードの状態（`awaiting_send_approval`）まで読み直して確かめる。
+`verify-run --feature decision` は、メンション → A/B 案の投稿（`Working` → `AwaitingDecision` に対応）→ 決定までを利用者と同じ HTTP の経路で動かすが、タスクの状態そのものは観測しない（`bot-status` の数も読まない）。決定後の下書きは、`verify-run --feature mail-draft` が承認カードの状態（`awaiting_send_approval`）まで読み直して確かめる。
 
 代わりの確かめ方（crate レベルの証拠。`verify-run` の合否には入らない）:
 
+- `bot-status` の数が依頼から送信まで変わる様子: `mise exec -- cargo nextest run -p pelway-http --test runner_mention bot_status`
 - 遷移と台本フォールバック（メンション → `AwaitingDecision`、決定 → `AwaitingSendApproval`、利用根拠が無いとき LLM を呼ばず `Stopped`、見知らぬ決定では進まないこと、承認カードを作れないとき `Stopped` になること。案の投稿や判断待ちの作成に失敗して `Stopped` になる経路を確かめるテストは無い）: `mise exec -- cargo test -p pelway-runner --locked --offline --test runner`
 - 台帳側の遷移（承認で `Sending`・`SentAwaitingReply`、中止で戻ること）: `mise exec -- cargo test -p pelway-contract --locked --offline ledger`
 

@@ -7,11 +7,13 @@ mod mail_mock;
 
 use std::io::{Read, Write};
 use std::net::{Shutdown, SocketAddr, TcpStream};
+use std::sync::mpsc::{Receiver, channel};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use pelway_contract::approval::{approve_path, card_path, revise_path};
 use pelway_contract::assignee::{assignee_path, handover_path};
+use pelway_contract::bot_status::channel_bot_status_path;
 use pelway_contract::decision::{decide_path, decisions_path};
 use pelway_contract::ids::{CardId, ChannelId, DecisionId, MemberId, WorkspaceId};
 use pelway_contract::ledger::ApprovalLedger;
@@ -155,7 +157,7 @@ fn start_server() -> (SocketAddr, SharedLedger, SharedDataStore, Arc<Runner>) {
 }
 
 fn start_server_with(
-    gateway: FakeGateway,
+    gateway: impl LlmGateway + 'static,
     mailer: Option<Mailer>,
 ) -> (SocketAddr, SharedLedger, SharedDataStore, Arc<Runner>) {
     let store: SharedDataStore = Arc::new(Mutex::new(DataStore::new_demo_seeded(now())));
@@ -648,4 +650,102 @@ fn invalid_assignee_changes_are_refused() {
     let (_, handover) = read(&card_id, "?actor=m-sato");
     assert_eq!(handover["assignee"], "m-tanaka");
     assert_eq!(handover["assignee_changes"], json!([]));
+}
+
+// ---- AI Bot の状態（#1747） ----
+
+/// 合図が来るまで応答を返さない gateway。作業中の状態を、時間に頼らずに確かめる。
+struct HeldGateway {
+    inner: FakeGateway,
+    release: Mutex<Receiver<()>>,
+}
+
+impl LlmGateway for HeldGateway {
+    async fn chat(&self, req: ChatRequest) -> Result<ChatReply, LlmError> {
+        self.release
+            .lock()
+            .expect("release")
+            .recv_timeout(Duration::from_secs(10))
+            .expect("応答の合図");
+        self.inner.chat(req).await
+    }
+
+    async fn embed(&self, texts: Vec<String>) -> Result<EmbedReply, LlmError> {
+        self.inner.embed(texts).await
+    }
+}
+
+fn bot_status(addr: SocketAddr, channel: &str, actor: &str) -> (u16, Value) {
+    let path = channel_bot_status_path(&ChannelId::from(channel));
+    http(addr, "GET", &format!("{path}?actor={actor}"), &[], &[])
+}
+
+/// 応答の全体を比べるので、依頼や下書きの本文、宛先の欄が増えると落ちる。
+fn hal(working: u32, waiting: u32) -> (u16, Value) {
+    let status = json!([{"member_id": DEMO_HAL_MEMBER_ID, "working": working, "waiting": waiting}]);
+    (200, status)
+}
+
+#[test]
+fn bot_status_follows_a_request_for_every_participant() {
+    let (release, held) = channel();
+    let gateway = HeldGateway {
+        inner: FakeGateway::new("B社 ご担当者"),
+        release: Mutex::new(held),
+    };
+    let (addr, ledger, _store, _runner) = start_server_with(gateway, None);
+    let read = |actor: &str| bot_status(addr, DEMO_CHANNEL_ID, actor);
+    assert_eq!(read("m-tanaka"), hal(0, 0), "依頼の前は待機中");
+
+    post_mention(addr);
+    assert_eq!(read("m-tanaka"), hal(1, 0), "A/B 案を作っている間");
+    release.send(()).expect("release");
+    assert!(wait_until(|| read("m-tanaka") == hal(0, 1)), "決定待ち");
+    for actor in ["m-yamamoto", "m-sato"] {
+        assert_eq!(read(actor), hal(0, 1), "{actor} にも同じ状態を返す");
+    }
+
+    let workspace = WorkspaceId::from(DEMO_WORKSPACE_ID);
+    let decider = MemberId::from("m-yamamoto");
+    let pending = ledger
+        .lock()
+        .expect("ledger")
+        .pending_decisions(&workspace, &decider, now());
+    decide_a(addr, &pending[0].decision_id, pending[0].version);
+    assert_eq!(read("m-tanaka"), hal(1, 0), "下書きを作っている間");
+    release.send(()).expect("release");
+    assert!(wait_until(|| read("m-tanaka") == hal(0, 1)), "承認待ち");
+
+    let approval = {
+        let ledger = ledger.lock().expect("ledger");
+        let inbox = ledger.inbox(&workspace, &decider);
+        let card = ledger
+            .card(&inbox.needs_my_decision[0].card_id)
+            .expect("card");
+        json!({
+            "card_id": card.card_id.as_str(),
+            "card_version": card.card_version,
+            "snapshot_hash": card.snapshot_hash,
+            "send_route": "simulated",
+            "idempotency_key": "approve-bot-status-0001",
+        })
+    };
+    let card_id = CardId::from(approval["card_id"].as_str().expect("card_id"));
+    let (status, outcome) = post_as(addr, &approve_path(&card_id), "m-yamamoto", &approval);
+    assert_eq!(status, 200, "{outcome}");
+    assert_eq!(read("m-tanaka"), hal(0, 0), "送信の後は待機中に戻る");
+}
+
+#[test]
+fn bot_status_is_hidden_from_non_participants() {
+    let (addr, ..) = start_server();
+    let absent = bot_status(addr, "ch-absent", "m-tanaka");
+    assert_eq!(absent, (404, json!({"code": "not_found"})));
+    let outsider = bot_status(addr, DEMO_CHANNEL_ID, "m-outsider");
+    assert_eq!(outsider, absent, "チャンネルがあることも伝えない");
+
+    let path = channel_bot_status_path(&ChannelId::from(DEMO_CHANNEL_ID));
+    assert_eq!(http(addr, "GET", &path, &[], &[]).0, 400);
+    let with_actor = format!("{path}?actor=m-tanaka");
+    assert_eq!(http(addr, "POST", &with_actor, &[], &[]).0, 405);
 }

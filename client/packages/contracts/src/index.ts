@@ -37,6 +37,7 @@ export type { ApproveOutcome } from "./generated/ApproveOutcome";
 export type { ApproveRequest } from "./generated/ApproveRequest";
 export type { AssigneeChange } from "./generated/AssigneeChange";
 export type { AssigneeError } from "./generated/AssigneeError";
+export type { BotStatus } from "./generated/BotStatus";
 export type { CardComment } from "./generated/CardComment";
 export type { ChangeAssigneeRequest } from "./generated/ChangeAssigneeRequest";
 export type { CommentError } from "./generated/CommentError";

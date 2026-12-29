@@ -26,6 +26,7 @@
 
 pub mod approval;
 pub mod assignee;
+pub mod bot_status;
 pub mod decision;
 pub mod handoff;
 pub mod ids;

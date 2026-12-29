@@ -389,6 +389,13 @@
   list-style: none;
 }
 
+.pw-member-status {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--pw-space-4);
+  margin-block-start: var(--pw-space-4);
+}
+
 .pw-member {
   display: flex;
   align-items: center;

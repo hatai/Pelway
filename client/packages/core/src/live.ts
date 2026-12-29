@@ -10,6 +10,7 @@ import type {
   ApproveOutcome,
   ApproveRequest,
   AssigneeChange,
+  BotStatus,
   CardId,
   Channel,
   ChannelMember,
@@ -46,6 +47,7 @@ import {
   assigneePath,
   cardPath,
   channelApprovalsPath,
+  channelBotStatusPath,
   decidePath,
   decisionsPath,
   err,
@@ -86,6 +88,8 @@ export interface LiveSnapshot {
   readonly canPost: boolean;
   /** AI Bot の応答の出どころ。まだ取れていないときと、サーバーが AI Bot を動かしていないときは null。切断中は最後に取れた値を残す。 */
   readonly llmMode: LlmMode | null;
+  /** 表示中のチャンネルの AI Bot の状態。表示ユーザーでは変わらない。切断中は最後に取れた値を残す。 */
+  readonly botStatuses: readonly BotStatus[];
 }
 
 /**
@@ -130,7 +134,7 @@ export interface LiveSessionOptions {
 export type ConfirmReply = "confirmed" | "basis_too_long" | "refused" | "failed";
 
 /** 1 回の取り直しで得たもの。 */
-interface Loaded extends Pick<LiveSnapshot, "channel" | "messages" | "actorId" | "llmMode"> {
+interface Loaded extends Pick<LiveSnapshot, "channel" | "messages" | "actorId" | "llmMode" | "botStatuses"> {
   cards: ApprovalCardDetail[];
   handovers: Handover[];
   waiting: DecisionListItem[];
@@ -165,6 +169,7 @@ export class LiveSession {
       actorId: options.actorId,
       canPost: false,
       llmMode: null,
+      botStatuses: [],
     };
   }
 
@@ -436,6 +441,7 @@ export class LiveSession {
         inbox: { needs_my_decision: [], my_requests: [] },
         actorId,
         llmMode,
+        botStatuses: [],
       };
     }
     const viewer = findHuman(channel, actorId) ?? channel.members.find((m) => m.member_kind === "human");
@@ -457,7 +463,11 @@ export class LiveSession {
     const started = shown.filter((card) => isSendSide(card.state) || card.send_attempts.length > 0);
     const loaded = await Promise.all(started.map((card) => this.#loadHandover(card.card_id, viewerId)));
     const handovers = loaded.filter((handover) => handover !== null);
-    return { channel, messages, cards: shown, handovers, waiting, inbox, actorId: viewerId, llmMode };
+    const statusPath = channelBotStatusPath(encodeURIComponent(channel.channel_id));
+    const parseStatuses = (value: unknown) => parseArray(value, parseBotStatus);
+    // 参加者に人が居ないチャンネルでは 404 になる。
+    const botStatuses = (await this.#getOrNull(statusPath, viewerId, parseStatuses)) ?? [];
+    return { channel, messages, cards: shown, handovers, waiting, inbox, actorId: viewerId, llmMode, botStatuses };
   }
 
   /** サーバーが作り直されるなどして無くなったカードは null。 */
@@ -649,6 +659,14 @@ function parseServerStatus(value: unknown): ServerStatus {
   const valid = status === "safe_mode" || (status === "ready" && (llm === null || llm === "script" || llm === "live"));
   if (!valid) throw new LiveError("response");
   return value as ServerStatus;
+}
+
+function parseBotStatus(value: unknown): BotStatus {
+  const { member_id, working, waiting } = fields(value);
+  if (!isString(member_id) || !Number.isSafeInteger(working) || !Number.isSafeInteger(waiting)) {
+    throw new LiveError("response");
+  }
+  return value as BotStatus;
 }
 
 function parseInbox(value: unknown): Inbox {

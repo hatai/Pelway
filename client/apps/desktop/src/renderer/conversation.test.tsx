@@ -33,7 +33,7 @@ function open(messages: ChannelViewProps["messages"] = [], overrides: Partial<Ch
   const props: ChannelViewProps = {
     locale: "ja",
     connection: "connected",
-    aiWaiting: 0,
+    aiStatuses: [],
     isScriptMode: false,
     channelName: "案件B",
     canPost: true,

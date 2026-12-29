@@ -15,6 +15,7 @@ const REVISE_PATH = "/v1/approvals/{card_id}/revise";
 const OUTCOME_PATH = "/v1/approvals/{card_id}/outcome";
 const CARD_PATH = "/v1/approvals/{card_id}";
 const CHANNEL_APPROVALS_PATH = "/v1/channels/{channel_id}/approvals";
+const CHANNEL_BOT_STATUS_PATH = "/v1/channels/{channel_id}/bot-status";
 const ASSIGNEE_PATH = "/v1/approvals/{card_id}/assignee";
 const HANDOVER_PATH = "/v1/approvals/{card_id}/handover";
 const DECISIONS_PATH = "/v1/workspaces/{workspace_id}/decisions";
@@ -29,6 +30,8 @@ export const outcomePath = (cardId: CardId) => OUTCOME_PATH.replace("{card_id}",
 export const cardPath = (cardId: CardId) => CARD_PATH.replace("{card_id}", () => cardId);
 export const channelApprovalsPath = (channelId: string) =>
   CHANNEL_APPROVALS_PATH.replace("{channel_id}", () => channelId);
+export const channelBotStatusPath = (channelId: string) =>
+  CHANNEL_BOT_STATUS_PATH.replace("{channel_id}", () => channelId);
 export const assigneePath = (cardId: CardId) => ASSIGNEE_PATH.replace("{card_id}", () => cardId);
 export const handoverPath = (cardId: CardId) => HANDOVER_PATH.replace("{card_id}", () => cardId);
 export const commentLen = (value: string) => [...value].length;
