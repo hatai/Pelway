@@ -512,7 +512,7 @@ hatai の指摘の伝達:
 
 ### 開始のチェック
 
-1. `docs/agents/conductor-context.md` の「恒久交代」の「立て替える前の確認」を、代行の開始の側の扱いで済ませた（人間が代行を頼んだ後に行う。読む条件と同じ順）
+1. `docs/agents/conductor-context.md` の「恒久交代」の「立て替える前の確認」を、代行の開始の側の扱いで済ませた（人間が代行を頼んだ後に行う。読む条件と同じ順）。代行の指揮役スレッドを新しく立てるときは、その項目 4（runbook「4. 仕事の始め方」の「スレッドを立てる前の確認」）を立てる前に行う
 2. T3 のスレッドとして動くなら `t3_thread_launch` で作業スレッドを、それ以外なら T3 Connect の MCP につながる（`runtimeMode` を指定してスレッドを立てるために必要）
 3. `scripts/conductor-watch-ensure.sh` を実行した
 4. 引き継ぐ状態を読んだ: `agent:working` の Issue、Draft・レビュー待ちの PR、実行中のスレッド、`needs-human` の Issue、指揮役の作業ログ

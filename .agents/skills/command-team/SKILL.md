@@ -21,6 +21,7 @@ AI 開発チームの指揮役が、毎サイクル実行する判断の手順�
 ## 決まり（毎回守る）
 
 - 割り当ての前の `scripts/agent-team-config effective <login>` の確認（「割り当ての可否（blocker の確認）」）と、投入の前の必須チェックの確認（「マージ」）は、理由があっても省かない。
+- 実装スレッドか指揮役スレッドを新しく立てる前に、runbook「4. 仕事の始め方」の「スレッドを立てる前の確認」（push の可否と使用上限）を行う。
 - 指揮役はコードを書かない。PR のレビューもしない（自分が関わった PR を自分で評価しない）。
 - 指揮役が自分で作った PR（運用文書やスキルの変更）も、文書だけの PR を含めて、レビュー担当のスレッドに回す。
 - fleet 外の作成者の PR は、詳細文書の「fleet 外の作成者の PR」の認可条件をすべて通ったものだけを指揮役がレビュースレッドに回す。ブランチは引き継がない（`references/threads.md`）。
@@ -81,7 +82,7 @@ PR の Draft の切り替え、main の取り込みと base の変更、Issue �
 
 ### 実装のモデルと effort
 
-担当・モデル・effort は `references/assign.md` の表で決める。登録の値は、`agent-team.policy.toml` と `agent-team.toml` を合成した `effective` の結果から読む。
+担当・モデル・effort は `references/assign.md` の表で決める。登録の値は、`agent-team.policy.toml` と `agent-team.toml` を合成した `effective` の結果から読む。選んだ担当は、`agent:working` を付ける前に runbook「4. 仕事の始め方」の「スレッドを立てる前の確認」に通す。
 
 ### 変更の段階
 
