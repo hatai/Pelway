@@ -18,7 +18,7 @@ const SECRETS = [
 ];
 const HOME_OVERRIDES = ["XDG_CONFIG_HOME", "XDG_STATE_HOME", "CODEX_HOME", "GH_CONFIG_DIR", "GIT_CONFIG_GLOBAL"];
 const PELWAY_SETTINGS = ["PELWAY_SERVER_URL", "PELWAY_CLIENT_DEBUG"];
-const REMOVED = [...SECRETS, ...HOME_OVERRIDES, ...PELWAY_SETTINGS];
+const REMOVED = [...SECRETS, ...HOME_OVERRIDES, ...PELWAY_SETTINGS, "NODE_OPTIONS"];
 const REAL_HOME = "/developer-home";
 
 type Env = Record<string, string | undefined>;
@@ -50,10 +50,12 @@ beforeAll(() => {
 
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
-describe.each(["process", "nodeSpawnSync", "bunSpawnSync", "bunSpawn"])("bun test の環境（%s）", (from) => {
+const SOURCES = ["process", "nodeSpawnSync", "bunSpawnSync", "bunSpawn", "worker", "nodeWorker"];
+
+describe.each(SOURCES)("bun test の環境（%s）", (from) => {
   const env = (): Env => seen.envs[from] ?? {};
 
-  test("秘密めいた環境変数と、HOME や開発版の設定の上書きが無い", () => {
+  test("秘密めいた環境変数と、HOME や開発版や node の設定の上書きが無い", () => {
     expect(REMOVED.filter((name) => name in env())).toEqual([]);
   });
 
@@ -72,6 +74,10 @@ describe.each(["process", "nodeSpawnSync", "bunSpawnSync", "bunSpawn"])("bun tes
     expect(pathName === undefined ? undefined : env()[pathName]).toBeTruthy();
     expect(env()["MONKEYPATH"]).toBe("kept");
   });
+});
+
+test("env を明示した Worker には、指定した環境がそのまま渡る", () => {
+  expect(seen.envs["workerExplicit"]).toEqual({ GH_TOKEN: "given" });
 });
 
 test("os.homedir() と Date も、固定した HOME と TZ に従う", () => {
