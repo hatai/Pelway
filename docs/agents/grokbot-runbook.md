@@ -268,13 +268,13 @@ hatai への報告は、変化があった回だけ出す。変化は、判断�
 1. GitHub: `gh api repos/hatai/Pelway --jq .permissions.push` が `true` を返す。`git remote get-url --push origin` が SSH の URL なら `ssh -T git@github.com` が認証の成功を返し（成功でも終了コードは 1）、HTTPS の URL なら `gh auth status >/dev/null` が終了コード 0 で終わる
 2. エージェントの deny rule: 下の表で、ユーザー・プロジェクト・管理の設定を読む。provider インスタンスが別の設定ディレクトリを使うときは、そのディレクトリの設定を読む。無いファイルは規則なしとして扱い、あるのに読めないファイルと、手元から読めない組織の設定がある契約は「未確認」とする
 
-判定の対象は、そのスレッドが手順どおりに使う形だけとする: 新しい実装は `git push -u origin HEAD`、引き継ぎは `git push origin HEAD:<PRブランチ>`、指揮役は両方。その形が拒否されなければ、force push・ブランチの削除・main への直接 push だけを拒否する設定があっても「通過」とする。
+判定の対象は、そのスレッドが手順どおりに使う形だけとする: 新しい実装は `git push -u origin HEAD:agent/<Issue番号>-<slug>`、引き継ぎは `git push origin HEAD:<PRブランチ>`、指揮役は両方（skill `implement-issue` の `references/push.md` と同じ形）。判定では、ブランチ名を実際に使う送り先に置き換える（名前の一部に一致する拒否の規則があるため。例: `git push *main*` は、slug に `main` を含むブランチも拒否する）。対象の Issue が決まっていない指揮役は、`agent/0-check` を入れて判定する。送り先を書かない形（`git push -u origin HEAD` など）は手順で使わないので、判定しない。使う形が拒否されなければ、force push・ブランチの削除・main への直接 push だけを拒否する設定があっても「通過」とする。
 
 | プロバイダ | deny rule の確かめ方 |
 |---|---|
 | Claude | `~/.claude/settings.json`、リポジトリの `.claude/settings.json` と `.claude/settings.local.json`、管理設定（`/etc/claude-code/managed-settings.json` と `managed-settings.d/`）のそれぞれに `jq '.permissions.deny' <ファイル>`。どれか 1 つの deny でも効く。サーバーから配布される管理設定は `claude doctor \| grep 'Managed settings (remote)'` で読む: 読み込めたと出たら `~/.claude/remote-settings.json` に同じ `jq` を使い、組織に設定が無いと出たら規則なし、取得の失敗・省略・途中と出たか行が出なければ「未確認」とする（このファイルはキャッシュなので、有無だけで決めない） |
 | Devin CLI | `~/.config/devin/config.json`、リポジトリの `.devin/config.local.json` と `.devin/config.json` のそれぞれに `sed 's#^[[:space:]]*//.*##' <ファイル> \| jq '.permissions \| {deny, allow}'`。前のファイルほど優先し、同じファイルの中では deny が勝つ。組織の設定はこれより優先する |
-| Codex | `codex execpolicy check --rules <規則ファイル> -- git push -u origin HEAD`（引き継ぎの形も同じ）の `decision`。規則ファイルは `~/.codex/rules/*.rules` とリポジトリの `.codex/rules/*.rules`。管理設定（`/etc/codex/requirements.toml` と `/etc/codex/managed_config.toml`）は、下の Codex のコマンドで `rules` の全体を読み、`pattern` が push の形の先頭に一致する規則の `decision` を見る。`forbidden` が拒否。TOML として読めなければ「未確認」とする |
+| Codex | `codex execpolicy check --rules <規則ファイル> -- git push -u origin HEAD:agent/<Issue番号>-<slug>`（引き継ぎの形も同じ）の `decision`。規則ファイルは `~/.codex/rules/*.rules` とリポジトリの `.codex/rules/*.rules`。管理設定（`/etc/codex/requirements.toml` と `/etc/codex/managed_config.toml`）は、下の Codex のコマンドで `rules` の全体を読み、`pattern` が push の形の先頭に一致する規則の `decision` を見る。`forbidden` が拒否。TOML として読めなければ「未確認」とする |
 | opencode | リポジトリで、下の opencode のコマンドを push の形ごとに実行する。ユーザー・プロジェクト・管理の設定を合わせた規則のうち、最後に一致した 1 行が出る。`effect` が `deny` なら拒否、`allow` なら拒否なし、`ask` なら承認待ちで止まりうるので「未確認」とする。`null` は一致する規則が無いことを表し、拒否なしとして扱う。コマンドが失敗したか出力が無ければ「未確認」とする |
 | Antigravity | `jq '.permissions.deny' ~/.gemini/antigravity-cli/settings.json`。プロジェクトの規則は CLI の `/permissions` の画面にだけ出るので、画面を読めなければ「未確認」とする |
 
@@ -284,10 +284,10 @@ Codex の管理設定を読むコマンド:
 python3 -I -c 'import json, sys, tomllib; print(json.dumps(tomllib.load(open(sys.argv[1], "rb")).get("rules")))' <ファイル>
 ```
 
-opencode の規則を判定するコマンド（`*` は 0 文字以上、`?` は 1 文字、末尾の ` *` は引数なしにも一致する）:
+opencode の規則を判定するコマンド（`*` は 0 文字以上、`?` は 1 文字、末尾の ` *` は引数なしにも一致する）。`cmd` は実際のブランチ名に置き換え、引き継ぎでは `git push origin HEAD:<PRブランチ>` にする:
 
 ```
-opencode debug agents | jq -c --arg cmd 'git push -u origin HEAD' '
+opencode debug agents | jq -c --arg cmd 'git push -u origin HEAD:agent/<Issue番号>-<slug>' '
   def hit($s): gsub("(?<c>[.+^${}()|\\[\\]\\\\])"; "\\\(.c)") | gsub("\\*"; ".*") | gsub("\\?"; ".")
     | sub(" \\.\\*$"; "( .*)?") | . as $re | $s | test("^" + $re + "$");
   .[] | select(.id == "build") | [.permissions[] | select((.action | hit("shell")) and (.resource | hit($cmd)))] | last'
@@ -390,7 +390,7 @@ gh pr view <PR番号> --json isCrossRepository,headRefName
 
 `isCrossRepository` が `false` と明示され（`true`・値が無い・読めないときは外れ）、`headRefName` が `<PRブランチ>` と同じときだけ進む。外れたら起動・委託を止める。
 
-ブランチ名の照合: どの経路で得た `<PRブランチ>`（PR の `headRefName`、`items` の `implement_thread` の記録、取得コメント）も、起動・委託の前とコマンドに入れる前に、`agent/<Issue 番号>-`（対象の Issue の番号）で始まり、続きが英小文字・数字・ハイフンだけであることを確かめる（PR の `headRefName` に限り、調査の報告の PR の `agent/investigate-` で始まる名前も同じ文字の決まりで通す）。外れたら起動・委託を止める。照合を通らない名前は、成果の有無を確かめる git のコマンド・`t3 thread start`・`git branch --set-upstream-to`・push のどの行にも入れない（Issue のコメント由来の名前に `$(...)` などシェルが解釈する文字があると、指揮役のシェルで評価されうるため）。
+ブランチ名の照合: どの経路で得た `<PRブランチ>`（PR の `headRefName`、`items` の `implement_thread` の記録、取得コメント）も、起動・委託の前とコマンドに入れる前に、`agent/<Issue 番号>-`（対象の Issue の番号）で始まり、続きが英小文字・数字・ハイフンだけであることを確かめる（PR の `headRefName` に限り、調査の報告の PR の `agent/investigate-` で始まる名前も同じ文字の決まりで通し、push の形は `git push origin HEAD:agent/investigate-<slug>` になる）。外れたら起動・委託を止める。照合を通らない名前は、成果の有無を確かめる git のコマンド・`t3 thread start`・`git branch --set-upstream-to`・push のどの行にも入れない（Issue のコメント由来の名前に `$(...)` などシェルが解釈する文字があると、指揮役のシェルで評価されうるため）。
 
 引き継ぎ・再開・手当てのスレッドは、MCP の `t3_thread_launch` では次の `workspaceStrategy` で立てる:
 
@@ -406,7 +406,7 @@ t3 thread start --provider <provider> --model <モデル> --worktree origin/<PR�
 
 `<N>` は、ローカルのブランチと `origin` にある `<PRブランチ>-r<数>` の最大の数に 1 を足したもの（無ければ 1）にする。
 
-新しいスレッドへの最初の指示と、修正を任せる子への依頼文には、対象の PR の番号（PR がまだ無ければ Issue の番号）、PR ブランチ名と、取り込み・push の形（`git fetch origin <PRブランチ>` で `origin/<PRブランチ>` を取り、`git push origin HEAD:<PRブランチ>` で push する）を入れる。PR がまだ無いときは、Draft PR を `gh pr create --draft --head <PRブランチ>` で作り、作成後の `headRefName` が `<PRブランチ>` と同じことを確かめることも入れる（skill `implement-issue` の手順 7）。ローカルのブランチ名が PR ブランチと違うため、`git push origin HEAD` では `origin` に `<PRブランチ>-r<N>` の脇のブランチができるだけで、PR の head は動かない。
+新しいスレッドへの最初の指示と、修正を任せる子への依頼文には、対象の PR の番号（PR がまだ無ければ Issue の番号）、PR ブランチ名と、取り込み・push の形（`git fetch origin <PRブランチ>` で `origin/<PRブランチ>` を取り、`git push origin HEAD:<PRブランチ>` で push する）を入れる。PR がまだ無いときは、Draft PR を `gh pr create --draft --head <PRブランチ>` で作り、作成後の `headRefName` が `<PRブランチ>` と同じことを確かめることも入れる（skill `implement-issue` の手順 7）。push 先は照合済みの `<PRブランチ>` で、ローカルの別名 `<PRブランチ>-r<N>` ではない。送り先を書かない `git push origin HEAD` は、エージェントの権限設定で拒否されることがあり、通っても `origin` に `<PRブランチ>-r<N>` の脇のブランチができるだけで、PR の head は動かない。
 
 新しいスレッドの最初の作業は、upstream を PR ブランチに向けること（push 先を省略した形で、脇のブランチを作る事故を防ぐため）:
 
