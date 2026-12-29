@@ -9,9 +9,6 @@ DEFAULT_EGRESS_NETWORK = "pelway-egress-external"
 LABEL_SCOPE = "pelway.egress.scope"
 SANDBOX_SCOPE = "sandbox-internal"
 EGRESS_SCOPE = "egress-external"
-# egress gateway や sandbox controller など、task sandbox と同じ内部 network に置いてよいコンテナの印。
-LABEL_ROLE = "pelway.egress.role"
-TRUSTED_PEER_ROLE = "trusted-peer"
 NETWORK_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]*$")
 
 
@@ -131,6 +128,7 @@ def validate_network(args, spec):
         errors.append(f"label {LABEL_SCOPE}={spec['scope']} がありません")
     if errors:
         raise Failure(f"network {spec['name']} が既定拒否の規則と違います: " + "; ".join(errors))
+    return data
 
 
 def network_exists(args, name):
@@ -206,38 +204,45 @@ def sandbox_host_errors(data):
     return errors
 
 
-def is_trusted_peer(data, container):
-    config = data.get("Config")
-    labels = config.get("Labels") if isinstance(config, dict) else False
-    if labels is None:  # label が 1 つも無いコンテナ
-        labels = {}
-    if not isinstance(labels, dict):
-        raise Failure(f"container {container} の Config.Labels を読めません")
-    return labels.get(LABEL_ROLE) == TRUSTED_PEER_ROLE
+def container_id(data, container):
+    value = data.get("Id")
+    if not isinstance(value, str) or not value:
+        raise Failure(f"container {container} の Id を読めません")
+    return value
 
 
-def network_peers(args, network, data):
-    """network につながるコンテナのうち、data のコンテナを除いた ID を返す。"""
-    # network inspect のコンテナ一覧は、停止中のコンテナを含まず、Podman の版によっては無い。
-    command = [args.runtime_bin, "ps", "--all", "--no-trunc", "--quiet", "--filter", f"network={network}"]
-    members = set(run_runtime(args, command).stdout.split())
-    own_id = data.get("Id")
-    if own_id not in members:
-        raise Failure(f"network {network} のコンテナの一覧に検査対象がなく、一覧を信頼できません")
-    return sorted(members - {own_id})
+def is_on_network(data, container, names):
+    settings = data.get("NetworkSettings")
+    host_config = data.get("HostConfig")
+    mode = host_config.get("NetworkMode") if isinstance(host_config, dict) else None
+    if isinstance(settings, dict) and settings.get("Networks") is None and isinstance(mode, str):
+        # Podman は、runtime の network を使わないこの 2 つの方式で Networks を省く。
+        if mode.split(":")[0] in ("slirp4netns", "pasta"):
+            return False
+    return bool(container_networks_from_data(data, container) & names)
 
 
-def shared_network_errors(args, network, data):
-    """信頼する peer の印が無いコンテナは、すべて task sandbox とみなす。"""
-    try:
-        others = [
-            peer for peer in network_peers(args, network, data)
-            if not is_trusted_peer(inspect_container(args, peer), peer)
-        ]
-    except Failure as exc:
-        return [str(exc)]
+def shared_network_errors(args, network, own_id):
+    """network にいる、--trusted-peer で渡されていないコンテナは、すべて task sandbox とみなす。"""
+    # 信頼する peer は、イメージから引き継がれる label ではなく、呼び出し元の指定で決める。
+    trusted = {container_id(inspect_container(args, peer), peer) for peer in args.trusted_peer}
+    if own_id in trusted:
+        return ["検査対象が --trusted-peer に指定されています"]
+    # ps の network filter は使わない。接続を読めないコンテナを黙って外す runtime があり、同居を見逃す。
+    listed = run_runtime(args, [args.runtime_bin, "ps", "--all", "--no-trunc", "--quiet"]).stdout.split()
+    if own_id not in listed:
+        raise Failure("runtime のコンテナの一覧に検査対象がなく、一覧を信頼できません")
+    # 起動前のコンテナでは、接続先が network の名前ではなく ID で記録されていることがある。
+    network_id = runtime_field(network, "id", "Id")
+    if not isinstance(network_id, str) or not network_id:
+        raise Failure(f"network {args.sandbox_network} の ID を読めません")
+    names = {args.sandbox_network, network_id, network_id[:12]}
+    others = [
+        other for other in sorted(set(listed) - trusted - {own_id})
+        if is_on_network(inspect_container(args, other), other, names)
+    ]
     if others:
-        return [f"network {network} に label {LABEL_ROLE}={TRUSTED_PEER_ROLE} の無いコンテナが同居しています: " + ", ".join(others)]
+        return [f"network {args.sandbox_network} に、--trusted-peer で指定していないコンテナが同居しています: " + ", ".join(others)]
     return []
 
 
@@ -253,14 +258,12 @@ def check_sandbox(args):
         errors.append("内部 network が未接続です: " + ", ".join(sorted(missing)))
     if extra:
         errors.append("sandbox に許可されない network 接続があります: " + ", ".join(sorted(extra)))
-    if is_trusted_peer(data, args.container):
-        errors.append(f"task sandbox に label {LABEL_ROLE}={TRUSTED_PEER_ROLE} が付いています")
     if not missing:
         try:
-            validate_network(args, sandbox_spec)
+            network = validate_network(args, sandbox_spec)
+            errors += shared_network_errors(args, network, container_id(data, args.container))
         except Failure as exc:
             errors.append(str(exc))
-        errors += shared_network_errors(args, args.sandbox_network, data)
     if errors:
         raise Failure(f"container {args.container} は task sandbox の規則を満たしません: " + "; ".join(errors))
     print(f"egress-host-default-deny: sandbox ok: {args.container}")
@@ -327,6 +330,11 @@ def parser():
     for name in ("check-sandbox", "check-gateway"):
         p = sub.add_parser(name, parents=[common])
         p.add_argument("container")
+        if name == "check-sandbox":
+            p.add_argument(
+                "--trusted-peer", action="append", default=[], metavar="CONTAINER",
+                help="同じ内部 network にいてよい、task sandbox 以外のコンテナの名前か ID（複数指定できる）",
+            )
     return root
 
 
