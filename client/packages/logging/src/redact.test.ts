@@ -81,13 +81,17 @@ test("バイナリは長さと秘密以外のバイトを変えず、UTF-8 と U
     expect(output.includes(secret)).toBe(false);
     expect(output.includes(Buffer.from(secret, "utf16le"))).toBe(false);
   }
-  expect(output.subarray(0, 4)).toEqual(edge);
-  expect(output.subarray(-4)).toEqual(edge);
+  let at = 0;
+  for (const part of [...parts, Buffer.alloc(0)]) {
+    expect(output.subarray(at, at + edge.length)).toEqual(edge);
+    at += edge.length + part.length;
+  }
 });
 
 test.each([
   ["複数行の PEM", "-----BEGIN PRIVATE KEY-----\r\nopaque-1\r\nopaque-2\r\n-----END PRIVATE KEY-----", "opaque-"],
   ["日本語を含む値", 'password: "合言葉は山と川"', "山と川"],
+  ["全角空白を含む値", "password: 合言葉\u3000山と川", "山と川"],
 ])("UTF-16 の%sを、偶数と奇数のどちらの位置から始まっても伏せる", (_name, text, secret) => {
   for (const offset of [0, 1]) {
     const input = Buffer.concat([Buffer.alloc(offset, 1), Buffer.from(text, "utf16le"), Buffer.from([0, 0, 7])]);
@@ -105,9 +109,15 @@ test("UTF-16 のヘッダーの中に登録した値があっても、残りの�
   expect(output.toString("utf16le")).toMatch(/^Authorization: \u2a2a+$/);
 });
 
-test("V8 が 1 文字 1 バイトで持つ、アクセント付きの登録値も伏せる", () => {
+test("UTF-8 の値を、空白と同じバイト（0xA0）を含む文字の後ろまで伏せる", () => {
+  const output = createRedactor().redactBytes(Buffer.from("password: だ合言葉"));
+  expect(output.toString()).toMatch(/^password: \*+$/);
+});
+
+test.each(["latin1", "utf8"] as const)("アクセント付きの登録値を、%s の形でも伏せる", (encoding) => {
   const redactor = createRedactor();
   redactor.register("pässwörd");
-  const output = redactor.redactBytes(Buffer.from("値 pässwörd 終", "latin1"));
-  expect(output.includes(Buffer.from("pässwörd", "latin1"))).toBe(false);
+  const secret = Buffer.from("pässwörd", encoding);
+  const output = redactor.redactBytes(Buffer.concat([Buffer.from("value "), secret, Buffer.from(" end")]));
+  expect(output.toString("latin1")).toBe(`value ${"*".repeat(secret.length)} end`);
 });
