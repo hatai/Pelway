@@ -692,8 +692,11 @@ fn mention_tokens(body: &str) -> Vec<&str> {
 }
 
 /// `text` の先頭から始まる URL の長さ。URL で始まらなければ 0。範囲は ADR 0020「リンク」の
-/// べた書きの URL と同じく、URL に使える ASCII の文字が続くところまでにする。画面でリンクに
+/// べた書きの URL に合わせ、URL に使える ASCII の文字が続くところまでにする。画面でリンクに
 /// しない `http://` も、貼っただけで宛先にならないように数える。
+///
+/// `[資料](https://…)@ハル` の宛先を読めるように、対になる開きの無い閉じ括弧で終える。末尾の
+/// 句読点は ADR と違って除かない。直後に `@` が続くと、URL の途中の文字と区別できないため。
 fn url_len(text: &str) -> usize {
     if !["https://", "http://"]
         .iter()
@@ -701,8 +704,28 @@ fn url_len(text: &str) -> usize {
     {
         return 0;
     }
-    text.find(|c: char| !(c.is_ascii_alphanumeric() || "-._~:/?#[]@!$&'()*+,;=%".contains(c)))
-        .unwrap_or(text.len())
+    let (mut parens, mut brackets) = (0_usize, 0_usize);
+    for (at, c) in text.char_indices() {
+        let open = match c {
+            '(' => {
+                parens += 1;
+                continue;
+            }
+            '[' => {
+                brackets += 1;
+                continue;
+            }
+            ')' => &mut parens,
+            ']' => &mut brackets,
+            _ if c.is_ascii_alphanumeric() || "-._~:/?#@!$&'*+,;=%".contains(c) => continue,
+            _ => return at,
+        };
+        match open.checked_sub(1) {
+            Some(left) => *open = left,
+            None => return at,
+        }
+    }
+    text.len()
 }
 
 fn is_mail_local_char(c: char) -> bool {
@@ -2202,6 +2225,8 @@ mod tests {
             "[資料](https://example.com/a?by=@m-sato)",
             "<https://example.com/@m-sato>",
             "https://example.com/@m-sato/@ハル",
+            "https://example.com/a_(b)/@ハル",
+            "https://example.com/?q[]=@m-sato",
             "taro@m-sato.example",
             "taro.@m-sato",
             "taro_@m-sato",
@@ -2222,6 +2247,10 @@ mod tests {
             "https://example.com/@m-sato @ハル",
             "https://example.com/aを見て@ハル",
             "https://example.com/a。@ハル",
+            "[資料](https://example.com/a)@ハル 要約して",
+            "[資料](https://example.com/a_(b))@ハル 要約して",
+            "(https://example.com/@m-sato)@ハル",
+            "[https://example.com/a]@ハル",
             "taro@m-sato.example に送って @ハル",
         ] {
             assert_eq!(
