@@ -31,7 +31,7 @@ export const IPC_INVOKE_CHANNELS = [
 ] as const satisfies readonly string[];
 
 /** main から画面へ値を送るチャンネル（webContents.send）。 */
-const IPC_EVENT_CHANNELS = [] as const satisfies readonly string[];
+export const IPC_EVENT_CHANNELS = [] as const satisfies readonly string[];
 
 /** 利用者に見せるエラーの種類。分け方と文のキーは `@pelway/user-errors` が決める。 */
 export type UserErrorKind = "network" | "timeout" | "auth" | "rate-limit" | "server" | "config" | "unknown";

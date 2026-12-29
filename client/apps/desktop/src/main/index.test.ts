@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
+  IPC_INVOKE_CHANNELS,
   OPEN_LINK_CHANNEL,
   PREVIOUS_EXIT_CHANNEL,
   SERVER_CONFIG_CHANNEL,
@@ -21,6 +22,7 @@ type Handler = (event: unknown, value?: unknown) => unknown;
 
 interface Registered {
   ipc: Map<string, Handler>;
+  ipcOrder: string[];
   protocol: Map<string, (request: { url: string }) => Promise<Response>>;
   headers: { urls: string[]; listener: HeadersReceivedListener }[];
   loaded: string[];
@@ -59,6 +61,7 @@ interface Situation {
 function fakeElectron(packaged: boolean, situation: Situation): { electron: MainElectron; registered: Registered } {
   const registered: Registered = {
     ipc: new Map(),
+    ipcOrder: [],
     protocol: new Map(),
     headers: [],
     loaded: [],
@@ -116,7 +119,12 @@ function fakeElectron(packaged: boolean, situation: Situation): { electron: Main
       buildFromTemplate: (items: { label: string }[]) => items,
       setApplicationMenu: (items: { label: string }[]) => (registered.menu = items),
     } as unknown as MainElectron["Menu"],
-    ipcMain: { handle: (channel: string, handler: Handler) => registered.ipc.set(channel, handler) },
+    ipcMain: {
+      handle: (channel: string, handler: Handler) => {
+        registered.ipcOrder.push(channel);
+        registered.ipc.set(channel, handler);
+      },
+    },
     net: {
       fetch: (url: string) =>
         Promise.resolve(new Response(readFileSync(fileURLToPath(url)), { headers: { "Content-Type": "text/html" } })),
@@ -182,6 +190,12 @@ test("配布版は同梱の画面を読み、その応答に、IPC で渡す接�
   expect(registered.ipc.get(SERVER_CONFIG_CHANNEL)!({ senderFrame: { url: PAGE } })).toEqual({
     serverUrl: "http://127.0.0.1:9999",
   });
+});
+
+test("宣言した invoke チャンネルそれぞれに main のハンドラがちょうど 1 つある", async () => {
+  expect(new Set(IPC_INVOKE_CHANNELS).size).toBe(IPC_INVOKE_CHANNELS.length);
+  const registered = await start(true);
+  expect([...registered.ipcOrder].sort()).toEqual([...IPC_INVOKE_CHANNELS].sort());
 });
 
 test("main の起動手順はトークンの保存・読み出し・消去のチャンネルを登録する", async () => {
