@@ -1,8 +1,11 @@
 // main の入口（index.ts）が、画面に届く応答へ CSP を実際に付けることを確かめる。electron は偽物に差し替える。
-import { afterEach, expect, mock, test } from "bun:test";
-import { readFileSync } from "node:fs";
+import { afterEach, expect, mock, spyOn, test } from "bun:test";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { OPEN_LINK_CHANNEL, SERVER_CONFIG_CHANNEL } from "@pelway/contracts";
+import { OPEN_LINK_CHANNEL, PREVIOUS_EXIT_CHANNEL, SERVER_CONFIG_CHANNEL } from "@pelway/contracts";
+import { message } from "@pelway/i18n";
 import type { HeadersReceivedListener } from "./csp";
 
 type Handler = (event: unknown, value?: unknown) => unknown;
@@ -15,6 +18,10 @@ const registered: {
   switches: Map<string, string>;
   opened: string[];
   isPermitted: ((contents: null, permission: string, origin: string) => boolean) | null;
+  crashReporter: unknown[];
+  events: Map<string, () => void>;
+  dialogs: string[];
+  exits: string[];
 } = {
   ipc: new Map(),
   protocol: new Map(),
@@ -23,7 +30,18 @@ const registered: {
   switches: new Map(),
   opened: [],
   isPermitted: null,
+  crashReporter: [],
+  events: new Map(),
+  dialogs: [],
+  exits: [],
 };
+
+const userDataDir = mkdtempSync(join(tmpdir(), "pelway-main-"));
+const startRecord = join(userDataDir, "start-attempts.json");
+/** 復旧の窓で押すボタン。 */
+let recoveryAnswer: "recovery-retry" | "recovery-quit" = "recovery-retry";
+let canLoadPage = true;
+let isFirstInstance = true;
 
 const app = {
   isPackaged: false,
@@ -31,18 +49,34 @@ const app = {
     appendSwitch: (name: string, value: string) => void registered.switches.set(name, value),
     removeSwitch: (name: string) => void registered.switches.delete(name),
   },
-  on() {},
+  on: (event: string, listener: () => void) => void registered.events.set(event, listener),
   whenReady: () => Promise.resolve(),
-  quit() {},
+  quit: () => void registered.exits.push("quit"),
+  exit: () => void registered.exits.push("exit"),
+  getPath: (name: string) => (name === "userData" ? userDataDir : join(userDataDir, name)),
+  getVersion: () => "0.0.0",
+  getLocale: () => "ja",
+  requestSingleInstanceLock: () => isFirstInstance,
 };
 
 void mock.module("electron", () => ({
   app,
   BrowserWindow: class {
+    on() {}
+    isDestroyed() {
+      return false;
+    }
     loadURL(url: string) {
       registered.loaded.push(url);
-      return Promise.resolve();
+      return canLoadPage ? Promise.resolve() : Promise.reject(new Error("ERR_FAILED"));
     }
+  },
+  crashReporter: { start: (options: unknown) => void registered.crashReporter.push(options) },
+  dialog: {
+    showMessageBox: async (box: { message: string; buttons: string[] }) => {
+      registered.dialogs.push(box.message);
+      return { response: box.buttons.indexOf(message("ja", recoveryAnswer)) };
+    },
   },
   ipcMain: { handle: (channel: string, handler: Handler) => registered.ipc.set(channel, handler) },
   net: {
@@ -75,6 +109,10 @@ afterEach(() => {
     if (value === undefined) delete process.env[name];
     else process.env[name] = value;
   }
+  canLoadPage = true;
+  isFirstInstance = true;
+  rmSync(userDataDir, { recursive: true, force: true });
+  mkdirSync(userDataDir);
 });
 
 let starts = 0;
@@ -85,14 +123,19 @@ async function startMain(packaged: boolean): Promise<void> {
   registered.protocol.clear();
   registered.headers.length = 0;
   registered.loaded.length = 0;
+  registered.dialogs.length = 0;
+  registered.exits.length = 0;
   registered.switches = new Map([["remote-debugging-port", "9222"]]);
   process.env["PELWAY_SERVER_URL"] = "http://127.0.0.1:9999";
   process.env["ELECTRON_RENDERER_URL"] = "http://localhost:5173";
   process.env["PELWAY_CLIENT_DEBUG"] = "1";
   app.isPackaged = packaged;
   const entry = `./index.ts?packaged=${packaged}&start=${++starts}`;
+  // 入口は process へ記録のハンドラを足す。試験のプロセスの失敗を、それに飲み込ませない。
+  const processOn = spyOn(process, "on").mockImplementation(() => process);
   await import(entry);
-  await Bun.sleep(0);
+  processOn.mockRestore();
+  await Bun.sleep(1);
 }
 
 const POLICY = "connect-src 'self' http://127.0.0.1:9999";
@@ -138,4 +181,53 @@ test("デバッグポートは開発版でだけ開き、配布版では起動�
   expect(registered.switches.get("remote-debugging-port")).toBe("0");
   await startMain(true);
   expect(registered.switches.has("remote-debugging-port")).toBe(false);
+});
+
+const PAGE = "pelway://app/index.html";
+const previousExit = () => registered.ipc.get(PREVIOUS_EXIT_CHANNEL)!({ senderFrame: { url: PAGE } });
+
+test("クラッシュダンプを外へ送らず、ログをユーザーデータのフォルダに書く", async () => {
+  await startMain(true);
+  expect(registered.crashReporter.at(-1)).toEqual({ uploadToServer: false });
+  expect(readFileSync(join(userDataDir, "logs/main.log"), "utf8")).toContain("[info] 起動");
+});
+
+test("前回きれいに終わらなかったときだけ、それを画面に渡す", async () => {
+  await startMain(true);
+  expect(previousExit()).toEqual({ isUnclean: false });
+  await startMain(true);
+  expect(previousExit()).toEqual({ isUnclean: true });
+  registered.events.get("will-quit")!();
+  await startMain(true);
+  expect(previousExit()).toEqual({ isUnclean: false });
+});
+
+test("画面を読めない起動が 3 回続くと、画面より先に復旧の窓を出す", async () => {
+  canLoadPage = false;
+  for (let index = 0; index < 3; index++) {
+    await startMain(true);
+    expect(registered.dialogs).toEqual([]);
+    registered.events.get("will-quit")!();
+  }
+  recoveryAnswer = "recovery-quit";
+  await startMain(true);
+  expect(registered.dialogs).toEqual([message("ja", "recovery-title")]);
+  expect(registered.loaded).toEqual([]);
+  expect(registered.exits).toEqual(["quit"]);
+
+  recoveryAnswer = "recovery-retry";
+  canLoadPage = true;
+  await startMain(true);
+  expect(registered.loaded).toEqual([PAGE]);
+  expect(JSON.parse(readFileSync(startRecord, "utf8"))).toEqual({ phase: "running", failures: 0 });
+});
+
+test("同じユーザーデータで 2 つ目を開いても、1 つ目の記録を読まず、書き換えない", async () => {
+  const first = JSON.stringify({ phase: "running", failures: 0 });
+  writeFileSync(startRecord, first);
+  isFirstInstance = false;
+  await startMain(true);
+  expect(previousExit()).toEqual({ isUnclean: false });
+  registered.events.get("will-quit")!();
+  expect(readFileSync(startRecord, "utf8")).toBe(first);
 });

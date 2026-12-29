@@ -8,8 +8,15 @@ export const SERVER_CONFIG_CHANNEL = "app:server-config" as const;
 /** 発言のリンクを OS のブラウザで開くよう main に頼むチャンネル（ADR 0020）。引数は URL。開けなければ失敗する。 */
 export const OPEN_LINK_CHANNEL = "app:open-link" as const;
 
+/** 前回きれいに終わらなかったかを、main が画面に渡すチャンネル（ADR 0014 の「クラッシュとログ」）。 */
+export const PREVIOUS_EXIT_CHANNEL = "app:previous-exit" as const;
+
 /** 画面から main へ要求を送り、応答を待つチャンネル（ipcRenderer.invoke）。 */
-export const IPC_INVOKE_CHANNELS = [SERVER_CONFIG_CHANNEL, OPEN_LINK_CHANNEL] as const satisfies readonly string[];
+export const IPC_INVOKE_CHANNELS = [
+  SERVER_CONFIG_CHANNEL,
+  OPEN_LINK_CHANNEL,
+  PREVIOUS_EXIT_CHANNEL,
+] as const satisfies readonly string[];
 
 /** main から画面へ値を送るチャンネル（webContents.send）。 */
 const IPC_EVENT_CHANNELS = [] as const satisfies readonly string[];
@@ -37,6 +44,11 @@ export interface ServerConfig {
 
 /** `SERVER_CONFIG_CHANNEL` の応答。 */
 export type ServerConfigReply = ServerConfig | UserErrorReply;
+
+/** `PREVIOUS_EXIT_CHANNEL` の応答。 */
+export interface PreviousExit {
+  isUnclean: boolean;
+}
 
 export type IpcInvokeChannel = (typeof IPC_INVOKE_CHANNELS)[number];
 export type IpcEventChannel = (typeof IPC_EVENT_CHANNELS)[number];

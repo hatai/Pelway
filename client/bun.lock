@@ -29,6 +29,7 @@
         "@pelway/contracts": "workspace:*",
         "@pelway/core": "workspace:*",
         "@pelway/i18n": "workspace:*",
+        "@pelway/logging": "workspace:*",
         "@pelway/tokens": "workspace:*",
         "@pelway/ui": "workspace:*",
         "@pelway/user-errors": "workspace:*",
@@ -62,6 +63,9 @@
     },
     "packages/i18n": {
       "name": "@pelway/i18n",
+    },
+    "packages/logging": {
+      "name": "@pelway/logging",
     },
     "packages/tokens": {
       "name": "@pelway/tokens",
@@ -545,6 +549,8 @@
     "@pelway/desktop": ["@pelway/desktop@workspace:apps/desktop"],
 
     "@pelway/i18n": ["@pelway/i18n@workspace:packages/i18n"],
+
+    "@pelway/logging": ["@pelway/logging@workspace:packages/logging"],
 
     "@pelway/tokens": ["@pelway/tokens@workspace:packages/tokens"],
 

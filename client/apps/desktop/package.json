@@ -13,6 +13,7 @@
     "@pelway/contracts": "workspace:*",
     "@pelway/core": "workspace:*",
     "@pelway/i18n": "workspace:*",
+    "@pelway/logging": "workspace:*",
     "@pelway/tokens": "workspace:*",
     "@pelway/ui": "workspace:*",
     "@pelway/user-errors": "workspace:*",

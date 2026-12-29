@@ -1,12 +1,16 @@
 // main の入口。窓を 1 つ開き、同梱の画面を独自のスキームで読む（ADR 0014）。
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { app, BrowserWindow, ipcMain, net, protocol, session, shell } from "electron";
+import { initialLocale } from "@pelway/i18n";
+import { createFileLog, createRedactor } from "@pelway/logging";
+import { app, BrowserWindow, crashReporter, dialog, ipcMain, net, protocol, session, shell } from "electron";
 import { resolveAppAsset } from "./app-protocol";
 import { applyDevServerCsp, serverConnectPolicy, withCsp } from "./csp";
 import { applyDebugPort } from "./debug-port";
 import { devLocaleOverride } from "./dev-locale";
 import { registerOpenLinkIpc } from "./open-link";
+import { registerPreviousExitIpc } from "./previous-exit";
+import { showRecovery } from "./recovery";
 import { registerServerConfigIpc } from "./server-config";
 import {
   APP_ORIGIN,
@@ -17,6 +21,7 @@ import {
   originOf,
   secureWebPreferences,
 } from "./security";
+import { beginStart } from "./start-attempts";
 import { WINDOW_SIZE } from "./window-size";
 
 // 開発版では electron-vite の開発サーバーが画面を出す。
@@ -26,6 +31,39 @@ const rendererDir = join(import.meta.dirname, "../renderer");
 const localeOverride = devLocaleOverride(process.env, app.isPackaged);
 if (localeOverride !== undefined) app.commandLine.appendSwitch("lang", localeOverride);
 applyDebugPort(app.commandLine, process.env, app.isPackaged);
+
+// クラッシュダンプは手元に残すだけで、外へ送らない。
+crashReporter.start({ uploadToServer: false });
+const userDataDir = app.getPath("userData");
+// 秘密（トークンなど）を読み込む処理を足すときは、使う前に redactor.register に渡す。
+const redactor = createRedactor();
+const log = createFileLog({ dir: join(userDataDir, "logs"), redactor });
+// 同じユーザーデータで 2 つ目を開いたときは記録しない。1 つ目が動いている途中の記録を、失敗と読み違えるため。
+const start = app.requestSingleInstanceLock() ? beginStart(userDataDir) : null;
+const about = {
+  app: app.getVersion(),
+  electron: process.versions["electron"] ?? "",
+  os: `${process.platform} ${process.arch}`,
+};
+log("info", "起動", about);
+if (start?.previousUnclean) log("warn", "前回はきれいに終わらなかった");
+
+function logFailure(text: string, error: unknown): void {
+  log("error", text, error);
+  if (!app.isPackaged) console.error(text, error);
+}
+// Monitor は記録だけをする。落ちるときの動きは Electron の既定のまま。
+process.on("uncaughtExceptionMonitor", (error) => log("error", "捕まえていない例外", error));
+process.on("unhandledRejection", (reason) => logFailure("捕まえていない Promise の失敗", reason));
+app.on("render-process-gone", (_event, _contents, details) => {
+  log("error", "画面のプロセスが終わった", details);
+  start?.failed();
+});
+app.on("child-process-gone", (_event, details) => log("error", "子プロセスが終わった", details));
+app.on("will-quit", () => {
+  log("info", "終了");
+  start?.exited();
+});
 
 protocol.registerSchemesAsPrivileged([
   {
@@ -43,10 +81,23 @@ function createWindow(): void {
     useContentSize: true,
     webPreferences: secureWebPreferences(join(import.meta.dirname, "../preload/index.cjs")),
   });
-  void window.loadURL(devServerUrl ?? `${APP_ORIGIN}/index.html`);
+  // Windows のサインアウトや電源を切る操作では will-quit が来ない。
+  window.on("session-end", () => start?.exited());
+  window.loadURL(devServerUrl ?? `${APP_ORIGIN}/index.html`).then(
+    () => start?.succeeded(),
+    (error: unknown) => {
+      // 読み終わる前に利用者が窓を閉じたときは、失敗ではない。
+      if (window.isDestroyed()) return;
+      logFailure("画面を読めなかった", error);
+      start?.failed();
+    },
+  );
 }
 
-app.whenReady().then(() => {
+const locale = () => initialLocale(app.getLocale());
+
+async function main(): Promise<void> {
+  await app.whenReady();
   // 既定のセッションを最初に読むこの行で、await を挟まずに辞書の一覧を空にする（動かさない）。
   disableSpellChecker(session.defaultSession);
   allowOnlyClipboardWrite(session.defaultSession, trustedOrigin);
@@ -60,7 +111,18 @@ app.whenReady().then(() => {
   // 画面はこの接続先へ直接 fetch する（ADR 0014）。上の connectPolicy と同じ設定から決める。
   registerServerConfigIpc(ipcMain, trustedOrigin, process.env);
   registerOpenLinkIpc(ipcMain, trustedOrigin, (url) => shell.openExternal(url));
+  registerPreviousExitIpc(ipcMain, trustedOrigin, { isUnclean: start?.previousUnclean ?? false });
+  if (start?.needsRecovery) {
+    log("warn", "起動の失敗が続いたので、復旧の窓を出す");
+    const showInFolder = (path: string) => shell.showItemInFolder(path);
+    const options = { dialog, locale: locale(), userDataDir, showInFolder };
+    if (!(await showRecovery(options))) return app.quit();
+  }
   createWindow();
+}
+main().catch((error: unknown) => {
+  logFailure("起動に失敗した", error);
+  app.exit(1);
 });
 
 app.on("window-all-closed", () => app.quit());
