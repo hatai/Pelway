@@ -5,8 +5,8 @@
 # - 対象は PR より重い検査と毎晩の再検査（verify-test・deny-check は PR でも実行）: PostgreSQL を立てた全テスト
 #   （PR では PELWAY_DATABASE_URL 未設定で飛ぶ DB 結合テストを含む）、hk check --all
 #   （cargo を伴うステップを含む全ステップ。PR の hk-check タスクは cargo を伴わない
-#   3 ステップだけを選ぶ）、cargo deny（コードが変わらなくても新規 advisory で
-#   落ちうる依存の健全性）、v0.7 文書検証
+#   2 ステップだけを選び、typos は別の typos-check タスクで実行する）、
+#   cargo deny（コードが変わらなくても新規 advisory で落ちうる依存の健全性）、v0.7 文書検証
 # - mise の個別タスク（fmt / clippy / fnox / pitchfork 等）は PR の verify が
 #   各 PR で検査済みのためここでは走らせない（fmt・clippy 自体は hk-all の
 #   cargo_fmt・cargo_clippy ステップが実行する。script-test は test ジョブが
@@ -136,8 +136,9 @@ jobs:
         run: mise run verify-test
 
   # hk check --all の全ステップ。PR の hk-check タスクは cargo を伴わない
-  # 3 ステップ（typos / trailing_whitespace / newlines）だけを選ぶが、ここでは
-  # cargo_fmt / cargo_clippy / cargo_check を含む全ステップを実行する。
+  # 2 ステップ（trailing_whitespace / newlines）だけを選び、typos は別の
+  # typos-check タスクで実行する。ここでは cargo_fmt / cargo_clippy / cargo_check を含む
+  # 全ステップを実行する。
   hk-all:
     name: hk check --all (all steps)
     runs-on: ubuntu-latest

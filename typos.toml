@@ -15,7 +15,7 @@
 # （hk.pkl の typos ステップも同じ理由で除外していた。除外の正本はここに置く）。
 extend-exclude = [
   ".agents/skills", ".claude/skills", "evals/agent-team/*/environment/**",
-  "docs", "assets", "crates/pelway-client-ui/tokens", ".eval-workspace",
+  "/docs", "/assets", "/crates/pelway-client-ui/tokens", ".eval-workspace",
 ]
 
 [default.extend-words]

@@ -229,7 +229,7 @@ description = "hk でリポジトリ全体を検査（読み取り専用・cargo
 # fmt-check / clippy タスクで走っており、hk 側でも走らせると依存クレートを
 # 二重にコンパイルすることになる（CI ではジョブ分割のため target が別になり、
 # 二重コンパイルがそのまま時間になる）。そのため hk は cargo を伴わない
-# ステップ（typos / trailing_whitespace / newlines）だけ走らせる。
+# ステップ（trailing_whitespace / newlines）だけ走らせる。
 # cargo を伴う検査は mise の fmt-check / clippy タスクが担当する。
 # hk.pkl の cargo ステップは git hook（pre-commit）用に残す。
 run = "hk check --all --step trailing_whitespace --step newlines"
@@ -362,7 +362,7 @@ depends = ["test", "script-test"]
 # cargo-deny は cargo metadata と Cargo.lock を読むだけでコンパイルしない。
 # shellcheck もシェルスクリプトの静的解析のためコンパイルを伴わない）。
 [tasks.verify-static]
-description = "cargo をコンパイルに使わない検査（hk / fnox / pitchfork / cargo-deny / actions-lock / shellcheck / 文書のリンク / 画像の置き場所 / client）"
+description = "cargo をコンパイルに使わない検査（hk / typos / fnox / pitchfork / cargo-deny / actions-lock / shellcheck / 文書のリンク / 画像の置き場所 / client）"
 depends = ["hk-check", "typos-check", "fnox-check", "pitchfork-check", "deny-check", "actions-lock-check", "shellcheck", "doc-links-check", "media-dirs-check", "client:verify"]
 
 [tasks."verify:all"]

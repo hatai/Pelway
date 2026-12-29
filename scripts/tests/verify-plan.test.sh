@@ -61,6 +61,18 @@ for p in "$p_ensure" "$p_watch"; do
 done
 check_js workflow_verify "$(plan_files --file "$p_wf")" \
   'd.mode==="targeted" && d.actions_lock_check && d.arbitre_check && d.script_tests.includes("scripts/tests/verify-trigger.test.sh") && d.script_tests.includes("scripts/tests/actions-lock-check.test.sh")'
+check_js actions_lock_ts "$(plan_files --file scripts/actions-lock-check.ts)" \
+  'd.mode==="targeted" && d.actions_lock_check && d.shellcheck'
+check_js deny_check_ts "$(plan_files --file scripts/deny-check.ts)" \
+  'd.mode==="targeted" && d.deny_check && d.shellcheck'
+check_js deny_warn_ts "$(plan_files --file scripts/deny-warn-extract.ts)" \
+  'd.mode==="targeted" && d.deny_check && d.shellcheck'
+check_js toolchain_ts "$(plan_files --file scripts/toolchain-check.ts)" \
+  'd.mode==="targeted" && d.toolchain_check && d.shellcheck'
+check_js shellcheck_ts "$(plan_files --file scripts/shellcheck.ts)" \
+  'd.mode==="targeted" && d.shellcheck'
+check_js tool_cmd_ts "$(plan_files --file scripts/lib/tool-cmd.ts)" \
+  'd.mode==="targeted" && d.deny_check && d.toolchain_check && d.actions_lock_check && d.shellcheck'
 for p in mise.toml mise.lock scripts/verify-plan.ts unexpected.xyz; do
   check_js "full_$p" "$(plan_files --file "$p")" 'd.mode==="full"'
 done
