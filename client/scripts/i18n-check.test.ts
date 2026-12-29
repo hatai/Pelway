@@ -133,6 +133,7 @@ const makeTree = (messages: string): string => {
     "client/packages/i18n/src/messages.ts": messages,
     "client/packages/ui/src/View.tsx": `${IMPORT}message(locale, "ui");`,
     "client/packages/user-errors/src/index.ts": `${IMPORT}message(locale, "error");`,
+    "client/apps/desktop/src/main/index.ts": `${IMPORT}message(locale, "main");`,
     "client/apps/desktop/src/renderer/App.tsx": `${IMPORT}message(locale, "app");`,
     "client/apps/desktop/src/renderer/App.test.tsx": `${IMPORT}message(locale, "only-test");`,
   };
@@ -149,10 +150,10 @@ const runInTree = (messages: string): { code: number; errors: string[] } => {
   return { code: runI18nCheck(join(root, "client"), (line) => errors.push(line)), errors };
 };
 
-test("入口は画面・部品・エラーの包みの使用を合わせて調べ、誤りがあれば 1 を返す", () => {
-  const all = `"ui": "u", "error": "e", "app": "a"`;
+test("入口は main・画面・部品・エラーの包みの使用を合わせて調べ、誤りがあれば 1 を返す", () => {
+  const all = `"ui": "u", "error": "e", "app": "a", "main": "m"`;
   expect(runInTree(catalog(all, all))).toEqual({ code: 0, errors: [] });
-  expect(runInTree(catalog(all, `"ui": "u", "error": "e"`))).toEqual({
+  expect(runInTree(catalog(all, `"ui": "u", "error": "e", "main": "m"`))).toEqual({
     code: 1,
     errors: ["en に無いキー: app"],
   });
@@ -164,7 +165,7 @@ test("入口は画面・部品・エラーの包みの使用を合わせて調�
 });
 
 symlinkTest("カタログのコードを実行せずに調べる", () => {
-  const all = `"ui": "u", "error": "e", "app": "a"`;
+  const all = `"ui": "u", "error": "e", "app": "a", "main": "m"`;
   const source = `${catalog(all, all)}export const messages = { ja, en };\nthrow new Error("実行された");\n`;
   const client = join(makeTree(""), "client");
   cpSync(join(import.meta.dir, "../packages/i18n/src"), join(client, "packages/i18n/src"), { recursive: true });

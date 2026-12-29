@@ -9,6 +9,7 @@
 #   - gitleaks の検出の値（Secret・Match）はサマリーにもログにも出さない
 # 偽物は、渡された出力先（--report-path / --output の次の引数）へ STUB_JSON の内容を書き、
 # STUB_RC の終了コードで終わる。本物のツールの JSON の形は各ツールの公式の出力に合わせた。
+# 報告のみの検出の台帳は走査する場所の docs/dev-environment.md から読むため、合成の台帳を置く。
 # 期待する文字列にはコードスパンの ` をそのまま書くため、単一引用符の中の ` を許す。
 # shellcheck disable=SC2016
 set -uo pipefail
@@ -39,6 +40,29 @@ exit "${STUB_RC:-0}"
 EOF
   chmod +x "$work/bin/$tool"
 done
+
+# write_ledger <semgrep の表の行> <osv-scanner の表の行>: 台帳を置き直す。形は本物の台帳に合わせる。
+write_ledger() {
+  mkdir -p "$work/docs"
+  cat >"$work/docs/dev-environment.md" <<EOF
+#### 報告のみの検出の台帳
+
+| 規則 | ファイル | 残す理由 |
+|---|---|---|
+$1
+
+| 勧告 | パッケージ | 解消を追う Issue |
+|---|---|---|
+$2
+
+## 次の節
+
+| 規則 | ファイル | 残す理由 |
+|---|---|---|
+| \`other\` | \`outside.rs\` | 台帳の外の表 |
+EOF
+}
+write_ledger "" ""
 
 # run_case <name> <tool> <stub-rc> <stub-json> <want-rc> [SECURITY_SCAN_BASE_SHA]
 # STUB_STDERR が設定されていれば、偽物はその行を標準エラーに出す。
@@ -221,7 +245,7 @@ run_case osv-mixed osv-scanner 1 "$osv_mixed" 4
 want_contains osv-mixed "$REPLY_SUMMARY" '` RUSTSEC-2099-0002 (unmaintained), RUSTSEC-2099-0003 `'
 run_case osv-error osv-scanner 127 "" 127
 # 検出（終了コード 1）があっても、ロックファイルの抽出に失敗していれば失敗にする
-# （osv-scanner 2.7.1 は抽出の失敗を標準エラーに出すだけで、検出があれば 1 を返す）。
+# （osv-scanner は、抽出の失敗があっても、検出があれば検出ありの 1 を返す）。
 osv_diag="Error during extraction: (extracting as javascript/packagelockjson) bad/package-lock.json: fetch https://user:FAKEPASSWORD@registry.invalid/x failed"
 STUB_STDERR="$osv_diag" run_case osv-hit-partial osv-scanner 1 "$osv_hit" 3
 want_contains osv-hit-partial "$REPLY_LOG" "::error::"
@@ -240,6 +264,63 @@ run_case osv-bad-base osv-scanner 0 '{"results":[]}' 0 "$bad_base"
 [[ -e "$work/args-osv-bad-base" ]] || failures+=("osv-bad-base: osv-scanner was not called")
 # ロックファイルが 1 つも見つからない（128）は設定の誤りとして失敗させる。
 run_case osv-nopkg osv-scanner 128 "" 128
+
+# ---- 報告のみの検出の台帳とのずれ（警告だけで、終了コードは変えない）
+# 台帳にある組だけなら、ずれの警告は出ない。規則は check_id の最後の部分で比べる。
+write_ledger '| `unsafe-usage` | `a.rs` | 理由 |' '| RUSTSEC-2026-0441 | pin-utils | #1 |'
+run_case ledger-semgrep-match semgrep 1 "$semgrep_info_only" 0
+want_absent ledger-semgrep-match "$REPLY_LOG" "台帳"
+run_case ledger-osv-match osv-scanner 1 "$osv_unmaintained" 0
+want_absent ledger-osv-match "$REPLY_LOG" "台帳"
+# 台帳に無い組は、同じ組の検出をまとめて数える。INFO 以外の検出は数えない。
+semgrep_new='{"results":[{"check_id":"r.unsafe-usage","path":"a.rs","start":{"line":1},"extra":{"severity":"INFO"}},{"check_id":"r.args","path":"a.rs","start":{"line":2},"extra":{"severity":"INFO"}},{"check_id":"r.args","path":"a.rs","start":{"line":9},"extra":{"severity":"INFO"}},{"check_id":"r.unsafe-usage","path":"b.rs","start":{"line":3},"extra":{"severity":"INFO"}}],"errors":[]}'
+run_case ledger-semgrep-new semgrep 1 "$semgrep_new" 0
+want_contains ledger-semgrep-new "$REPLY_LOG" "::warning::semgrep: 台帳に無い（規則, ファイル）の組 2 件"
+want_absent ledger-semgrep-new "$REPLY_LOG" "検出に無い台帳の行"
+want_contains ledger-semgrep-new "$REPLY_SUMMARY" '| 台帳に無い | ` args a.rs ` |'
+want_contains ledger-semgrep-new "$REPLY_SUMMARY" '| 台帳に無い | ` unsafe-usage b.rs ` |'
+# 失敗させる検出があっても、ずれは知らせる。
+run_case ledger-semgrep-blocking semgrep 1 "${semgrep_new/INFO/WARNING}" 4
+want_contains ledger-semgrep-blocking "$REPLY_LOG" "::warning::semgrep: 台帳に無い（規則, ファイル）の組 2 件"
+want_contains ledger-semgrep-blocking "$REPLY_LOG" "::warning::semgrep: 検出に無い台帳の行 1 件"
+# 検出が 1 件も無くても、台帳に残った行は知らせる。
+run_case ledger-semgrep-stale semgrep 0 '{"results":[],"errors":[]}' 0
+want_contains ledger-semgrep-stale "$REPLY_LOG" "::warning::semgrep: 検出に無い台帳の行 1 件"
+want_absent ledger-semgrep-stale "$REPLY_LOG" "台帳に無い"
+want_contains ledger-semgrep-stale "$REPLY_SUMMARY" '| 検出に無い | ` unsafe-usage a.rs ` |'
+# パスは PR の作者が決められるため、ログには件数だけを出す。
+run_case ledger-semgrep-odd-path semgrep 1 '{"results":[{"check_id":"r.args","path":"x\n::error::FAKEPATH|.rs","start":{"line":1},"extra":{"severity":"INFO"}}],"errors":[]}' 0
+want_absent ledger-semgrep-odd-path "$REPLY_LOG" "FAKEPATH"
+want_contains ledger-semgrep-odd-path "$REPLY_SUMMARY" '` args x ::error::FAKEPATH\|.rs `'
+# 台帳の表の \| は、GFM と同じくパスの中の | として読む。
+write_ledger '| `args` | `src/a\|b.rs` | 理由 |' '| RUSTSEC-2026-0441 | pin-utils | #1 |'
+run_case ledger-semgrep-pipe-path semgrep 1 '{"results":[{"check_id":"r.args","path":"src/a|b.rs","start":{"line":1},"extra":{"severity":"INFO"}}],"errors":[]}' 0
+want_absent ledger-semgrep-pipe-path "$REPLY_LOG" "台帳"
+# osv-scanner は unmaintained の勧告だけを台帳と比べる。検出の無い台帳の行は知らせない。
+osv_new="${osv_unmaintained/RUSTSEC-2026-0441/RUSTSEC-2099-0002}"
+run_case ledger-osv-new osv-scanner 1 "$osv_new" 0
+want_contains ledger-osv-new "$REPLY_LOG" "::warning::osv-scanner: 台帳に無い unmaintained の勧告 1 件"
+want_contains ledger-osv-new "$REPLY_SUMMARY" '| 台帳に無い | ` RUSTSEC-2099-0002 ` |'
+run_case ledger-osv-blocking osv-scanner 1 "$osv_mixed" 4
+want_contains ledger-osv-blocking "$REPLY_LOG" "::warning::osv-scanner: 台帳に無い unmaintained の勧告 1 件"
+run_case ledger-osv-stale osv-scanner 0 '{"results":[]}' 0
+want_absent ledger-osv-stale "$REPLY_LOG" "台帳"
+# gitleaks は台帳を使わない。
+run_case ledger-gitleaks gitleaks 0 "[]" 0
+want_absent ledger-gitleaks "$REPLY_LOG" "台帳"
+# 台帳を読めないときは、ずれなしと取り違えないよう警告する。
+printf '#### 報告のみの検出の台帳\n\n表が無い\n' >"$work/docs/dev-environment.md"
+run_case ledger-no-table semgrep 1 "$semgrep_info_only" 0
+want_contains ledger-no-table "$REPLY_LOG" "::warning::semgrep: 台帳を読めない"
+rm "$work/docs/dev-environment.md"
+run_case ledger-missing osv-scanner 1 "$osv_unmaintained" 0
+want_contains ledger-missing "$REPLY_LOG" "::warning::osv-scanner: 台帳を読めない"
+# 本物の台帳も同じ形で読める（見出しや表の列を変えたら、スクリプトの読み方も変える）。
+cp "$ROOT/docs/dev-environment.md" "$work/docs/dev-environment.md"
+run_case ledger-real-semgrep semgrep 0 '{"results":[],"errors":[]}' 0
+want_contains ledger-real-semgrep "$REPLY_LOG" "::warning::semgrep: 検出に無い台帳の行"
+run_case ledger-real-osv osv-scanner 1 "$osv_unmaintained" 0
+want_absent ledger-real-osv "$REPLY_LOG" "台帳を読めない"
 
 # ---- 引数の誤り
 run_case bad-tool nope 0 "" 2

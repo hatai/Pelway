@@ -19,7 +19,7 @@ const TOKEN = String.raw`[\p{Alphabetic}\p{N}_-]`;
 const OPEN_TOKEN = new RegExp(String.raw`(?<![A-Za-z0-9._%+-])[@＠](${TOKEN}*)$`, "u");
 // サーバーが URL の続きとみなす `/` の直後では、候補を出さない。
 const URL_PATH =
-  /(?:https?:\/\/(?:[\w\-.~:/?#!$&'*+,;=%\p{Alphabetic}\p{N}]|(?<=\/)[@＠])*|[A-Za-z0-9]\.[A-Za-z]{2,}(?::\d*)?\/(?:[\w\-.~:/?#!$&'*+,;=%]|(?<=\/)[@＠])*)(?<=\/)$/u;
+  /(?:https?:\/\/(?:[\w\-.~:/?#!$&'*+,;=%\p{Alphabetic}\p{N}]|(?<=\/)[@＠])*|[\p{Alphabetic}\p{N}]\.[A-Za-z]{2,}(?::\d*)?\/(?:[\w\-.~:/?#!$&'*+,;=%]|(?<=\/)[@＠])*)(?<=\/)$/iu;
 const WHOLE_TOKEN = new RegExp(`^${TOKEN}+$`, "u");
 
 export function findMentionToken(text: string, caret: number): MentionToken | null {

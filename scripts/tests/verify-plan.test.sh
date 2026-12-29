@@ -22,6 +22,7 @@ plan_files() { "$BUN_BIN" "$PLANNER" --root "$REPO" --json "$@"; }
 
 # 1. Live repo --file checks (split example paths so this test doesn't self-match them)
 p_doc="docs/worklogs""/2099-01-01-inventory.md"
+p_token="docs/design-system/tokens/pelway"".tokens.json"
 p_auth="crates/pelway-http""/src/auth.rs"
 p_hlib="crates/pelway-http""/src/lib.rs"
 p_clib="crates/pelway-contract""/src/lib.rs"
@@ -35,6 +36,8 @@ p_ensure="scripts/conductor-watch""-ensure.sh"
 p_watch="scripts/conductor""-watch.sh"
 check_js docs_only "$(plan_files --file "$p_doc")" \
   'd.mode==="targeted" && d.hk_check && d.typos_check && !d.rust_fmt && !d.rust_all && d.rust_crates.length===0 && !d.client_verify && d.script_tests.length===0'
+check_js token_canonical_client_verify "$(plan_files --file "$p_token")" \
+  'd.mode==="targeted" && d.client_verify && !d.rust_fmt && d.rust_crates.length===0'
 check_js typos_toml "$(plan_files --file typos.toml)" 'd.mode==="targeted" && d.typos_check && d.hk_check'
 for p in "$p_doc" "$p_auth" "$p_ipc"; do
   check_js "doc_assets_always_$p" "$(plan_files --file "$p")" 'd.doc_links_check && d.media_dirs_check'

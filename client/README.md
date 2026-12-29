@@ -14,6 +14,7 @@ Pelway のデスクトップアプリ（Electron）と、その画面（Octane�
 | `packages/ui/`               | 自前の UI 部品                                                                                                                                                                                                            |
 | `packages/tokens/`           | デザイントークンの正本 JSON を CSS 変数に写す変換と、画面用の CSS を作る生成スクリプト                                                                                                                                    |
 | `packages/i18n/`             | ja・en の画面文言カタログと文言の取得                                                                                                                                                                                     |
+| `packages/logging/`          | main のログの包み。秘密を伏せる処理（`redact.ts`）と、回しながら書くファイル（`file-log.ts`）                                                                                                                             |
 | `packages/user-errors/`      | エラーを種類に分け、利用者に見せる文のキーと参照番号に変える包み                                                                                                                                                          |
 | `test/`                      | `bun test` の前に読むもの（環境変数と HOME の切り離し、happy-dom、Octane のコンパイラを通す bun のプラグイン）と、偽の Pelway サーバー（`fake-pelway-server.ts`）、ストーリーの検査（`ui-stories.test.ts`）               |
 | `scripts/`                   | 開発と検査のスクリプト。`mise run client:dev` の本体は `dev.ts`                                                                                                                                                           |
@@ -167,7 +168,7 @@ PELWAY_CORS_ALLOWED_ORIGINS="pelway://app,http://localhost:5173,http://localhost
 
 画面に出す文言は `packages/i18n` のカタログにキーで置き、`message(locale, key, values)` で引く。文言を足すときは ja・en の両方へ同じキーと同じプレースホルダで入れる（禁止表記は `index.test.ts` と `scripts/tests/repo-doc-invariants.test.sh` が検査する）。
 
-カタログのキーは `bun scripts/i18n-check.ts` が検査する。見つける誤りは `scripts/i18n-check.test.ts` に並べてある。未使用の判定では、`apps/desktop/src/renderer`・`packages/ui`・`packages/user-errors`（試験とストーリーを除く）の `message`・`text` に渡したキーを数える。引数で受け取ったキーや、別のファイルで決めたキーまではたどれない。使っているのに未使用と出たときは、キーを文字列で書いた宣言に、`MessageKey[]` や `{ key: MessageKey; id: string }[]` のように型を直接書く（別名の型の中の `MessageKey` は読まない）。
+カタログのキーは `bun scripts/i18n-check.ts` が検査する。見つける誤りは `scripts/i18n-check.test.ts` に並べてある。未使用の判定では、`apps/desktop/src/main`・`apps/desktop/src/renderer`・`packages/ui`・`packages/user-errors`（試験とストーリーを除く）の `message`・`text` に渡したキーを数える。引数で受け取ったキーや、別のファイルで決めたキーまではたどれない。使っているのに未使用と出たときは、キーを文字列で書いた宣言に、`MessageKey[]` や `{ key: MessageKey; id: string }[]` のように型を直接書く（別名の型の中の `MessageKey` は読まない）。
 
 `mise run client:verify`（したがって `mise run verify`）は、この検査に続けて `bun scripts/ui-text-check.ts` を `bun check` と試験の前に実行し、`apps/desktop/src/renderer` と `packages/ui` （試験とストーリーを除く）での JSX の文言のべた書きと、文字列で書いた `aria-label`・`alt`・`placeholder`・`title` を検査する。
 
@@ -231,6 +232,14 @@ PELWAY_CORS_ALLOWED_ORIGINS="pelway://app,http://localhost:5173,http://localhost
 - main のハンドラが失敗したときは、throw せずに `{ error: toUserError(error) }` を返す。throw すると、Electron が元のエラーの文を画面に送る。信頼しない送り元を拒むときだけは throw する。
 - 参照番号に入れるのは、`src/index.ts` の一覧にある code と HTTP のステータスだけにする。`code` や `message` には秘密が入りうるので、一覧に無い値は書き写さない。種類は、一覧の code のほかに HTTP のステータスやエラーの名前からも決め、どれでも決まらなければ「不明」にする。
 - 種類を足すときは、`packages/contracts/src/ipc.ts` の `UserErrorKind`、`USER_ERROR_KEYS`、ja・en のカタログを同じ変更で直す。
+
+## ログと、終わり方の記録
+
+main のログは `packages/logging` を通して、ユーザーデータのフォルダの `logs/` に書く。クラッシュダンプも同じフォルダの中に残り、どちらも外へは送らない（ADR 0014 の「クラッシュとログ」）。
+
+- トークンなどの秘密を読み込む処理を足すときは、使う前に main の `redactor.register` に渡す。形で見分けられない値は、登録しないと伏せられない。
+- 利用者は、メニューの「診断情報」か復旧の窓から、ログとクラッシュダンプを zip に書き出せる（`apps/desktop/src/main/diagnostics.ts`）。書き出すときにもう一度伏せるが、ダンプはメモリの写しなので、登録も既知の形も無い秘密は残ることがある。
+- 起動と終了の記録は `apps/desktop/src/main/start-attempts.ts` が書く。前回きれいに終わらなければ画面で知らせ、画面を出す前の失敗が続くと復旧の窓を出す。開発版を強制終了した次の起動でも、同じ知らせが出る。
 
 ## 言語ごとの表示確認
 

@@ -186,7 +186,7 @@ function broken(source: string, target: string): string | null {
     if (!files.has(dest) && !dirs.has(dest)) return `リンク先がありません（${dest}）`;
   }
   if (!anchor || !dest.endsWith(".md") || !files.has(dest)) return null;
-  return load(dest).anchors.has(anchor) ? null : `見出しがありません（${dest} の #${anchor}）`;
+  return load(dest).anchors.has(anchor) || /^top$/i.test(anchor) ? null : `見出しがありません（${dest} の #${anchor}）`;
 }
 
 const sources = [...files].filter((p) => p.endsWith(".md") && stat(p)?.isFile()).sort();

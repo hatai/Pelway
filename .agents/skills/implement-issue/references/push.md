@@ -21,13 +21,14 @@ git add <files>
 git commit -m "<type>: <要約>"
 git fetch origin main
 mise run pr-size
-git push -u origin HEAD
+git push -u origin HEAD:agent/<Issue番号>-<slug>
 ```
 
 - `mise run verify` は差分に必要な検査だけを実行し、全体は `mise run verify:all`、対象の確認だけは `mise run verify:plan` で行う。時間がかかるので、時間制限を長くするか、バックグラウンドで実行して完了を待つ。出力は全部読まず、終了コード、`grep -nE 'FAIL|ERROR' <scratchpad>/verify.log`、最後の要約の行だけを読む。
 - `mise run verify` が失敗したらコミットしない。直してからやり直す。失敗が自分の変更と無関係に見えるときは、詳細文書の「手順 6 の詳細」の「verify の失敗が自分の変更と無関係に見えるとき」を読む。
 - 差分がミューテーションテスト対象の crate（`.cargo/mutants.toml` の examine_globs）のロジックに触れるときは、詳細文書の「手順 6 の詳細」の「ミューテーションテスト対象の crate に触れるとき」を読む。
-- ローカルのブランチ名が PR ブランチと違うとき（`docs/agents/grokbot-runbook.md` の「既存の PR ブランチを引き継ぐ」で立てた作業ツリーなど）は、`git push origin HEAD:<PRブランチ>` で push する。`origin HEAD` のままでは別の remote ブランチができ、PR が更新されない。
+- push では送り先のブランチを必ず書く。送り先を書かない `git push -u origin HEAD`・`git push origin HEAD`・`git push` は、エージェントの権限設定で拒否されることがある。拒否されたら、設定を変えずに上の形で push する。
+- ローカルのブランチ名が PR ブランチと違うとき（`docs/agents/grokbot-runbook.md` の「既存の PR ブランチを引き継ぐ」で立てた作業ツリーなど）は、`git push origin HEAD:<PRブランチ>` で push する。`<PRブランチ>` は、最初の指示に書かれた照合済みの元の PR ブランチ（`agent/<Issue番号>-<slug>`、調査の報告 PR では `agent/investigate-<slug>`）で、ローカルの別名ではない。送り先にローカルの別名を書くか、送り先を省くと、別の remote ブランチができ、PR が更新されない。
 
 ## 行数の上限を超えたとき
 

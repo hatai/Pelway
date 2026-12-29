@@ -229,6 +229,7 @@ export function referencedKeys(fileName: string, sourceText: string): Set<string
 
 export function runI18nCheck(clientDir: string, err: (line: string) => void = console.error): number {
   const roots = [
+    join(clientDir, "apps/desktop/src/main"),
     join(clientDir, "apps/desktop/src/renderer"),
     join(clientDir, "packages/ui"),
     join(clientDir, "packages/user-errors"),

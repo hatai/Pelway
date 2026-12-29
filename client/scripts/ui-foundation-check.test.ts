@@ -197,3 +197,134 @@ test.each([
   });
   expect(lines.slice(0, -1).map((line) => line.replace(/^\S+ [^:]*: /, ""))).toEqual(expected);
 });
+
+test("組み立てたクラス名は使っているクラスとして数える", () => {
+  const result = check({
+    "apps/desktop/src/renderer/App.tsx": `export const App = ({ tone }: { tone: string }) => (
+  <main>
+    <p class={"pw-tone-" + tone} />
+    <p class={\`\${tone}-badge\`} />
+  </main>
+);
+`,
+    "apps/desktop/src/renderer/app.css": `.pw-tone-danger { color: var(--pw-ink); }
+.primary-badge { color: var(--pw-ink); }
+`,
+  });
+  expect(result).toEqual({ code: 0, lines: [] });
+});
+
+test("部品の color props は違反にせず、素の svg の fill は違反にする", () => {
+  const { code, lines } = check({
+    "apps/desktop/src/renderer/App.tsx": `export const App = () => (
+  <main>
+    <Icon color="danger" />
+    <Icons.Danger color="danger" />
+    <svg fill="red" />
+  </main>
+);
+`,
+  });
+  expect(code).toBe(1);
+  expect(lines.some((line) => line.endsWith("色のリテラル: fill: red"))).toBe(true);
+  expect(lines.some((line) => line.includes("color: danger"))).toBe(false);
+});
+
+test("destructuring の key に外側の束縛を隠されず色を数える", () => {
+  const { code, lines } = check({
+    "apps/desktop/src/renderer/App.tsx": `const color = "red";
+export const Tag = ({ color: tint }) => <p style={{ color }} />;
+`,
+  });
+  expect(code).toBe(1);
+  expect(lines.some((line) => line.endsWith("色のリテラル: color: red"))).toBe(true);
+});
+
+test("宣言の後で代入したクラス名を使っているクラスとして数える", () => {
+  const result = check({
+    "apps/desktop/src/renderer/App.tsx": `export const App = () => {
+  let cls;
+  cls = "pw-a";
+  return <p class={cls} />;
+};
+`,
+    "apps/desktop/src/renderer/app.css": `.pw-a { color: var(--pw-ink); }\n`,
+  });
+  expect(result).toEqual({ code: 0, lines: [] });
+});
+
+test("引数の既定値とテンプレートの style に書いた値を数える", () => {
+  const { code, lines } = check({
+    "apps/desktop/src/renderer/App.tsx": `export const Tag = (color = "red") => <p style={{ color }} />;
+export const Size = ({ w }: { w: number }) => <p style={\`height: 12px; width: \${w}px\`} />;
+`,
+  });
+  expect(code).toBe(1);
+  expect(lines.some((line) => line.endsWith("色のリテラル: color: red"))).toBe(true);
+  expect(lines.some((line) => line.endsWith("トークンを通さない値: height: 12px"))).toBe(true);
+});
+
+test("使用より後の代入で前のクラスと色を隠さない", () => {
+  const { code, lines } = check({
+    "packages/ui/src/App.tsx": `let cls = "pw-a";
+const view = <p class={cls} />;
+cls = "pw-b";
+let color = "red";
+const styleView = <p style={{ color }} />;
+color = "inherit";
+`,
+    "packages/ui/src/app.css": `.pw-a { color: var(--pw-ink); }
+`,
+  });
+  expect(code).toBe(1);
+  expect(lines.some((line) => line.includes("使っていない CSS クラス: .pw-a"))).toBe(false);
+  expect(lines.some((line) => line.endsWith("色のリテラル: color: red"))).toBe(true);
+});
+
+test("条件付きの代入では両方の経路のクラスと色を数える", () => {
+  const { code, lines } = check({
+    "packages/ui/src/App.tsx": `let cls = "pw-a";
+let color = "red";
+if (flag) {
+  cls = "pw-b";
+  color = "inherit";
+}
+const view = <p class={cls} style={{ color }} />;
+`,
+    "packages/ui/src/app.css": `.pw-a { color: var(--pw-ink); }
+.pw-b { color: var(--pw-ink); }
+`,
+  });
+  expect(code).toBe(1);
+  expect(lines.some((line) => line.includes("使っていない CSS クラス: .pw-a"))).toBe(false);
+  expect(lines.some((line) => line.includes("使っていない CSS クラス: .pw-b"))).toBe(false);
+  expect(lines.some((line) => line.endsWith("色のリテラル: color: red"))).toBe(true);
+});
+
+test("使用より前の上書きでは後の値だけを数える", () => {
+  const { code, lines } = check({
+    "packages/ui/src/App.tsx": `let cls = "pw-a";
+let color = "red";
+cls = "pw-b";
+color = "var(--pw-ink)";
+const view = <p class={cls} style={{ color }} />;
+`,
+    "packages/ui/src/app.css": `.pw-a { color: var(--pw-ink); }
+.pw-b { color: var(--pw-ink); }
+`,
+  });
+  expect(code).toBe(1);
+  expect(lines.some((line) => line.includes("使っていない CSS クラス: .pw-a"))).toBe(true);
+  expect(lines.some((line) => line.includes("使っていない CSS クラス: .pw-b"))).toBe(false);
+  expect(lines.some((line) => line.endsWith("色のリテラル: color: red"))).toBe(false);
+});
+
+test("style テンプレートの引用符の中のセミコロンで宣言を切らない", () => {
+  const result = check({
+    "packages/ui/src/App.tsx": `export const Icon = ({ svg }: { svg: string }) => (
+  <p style={\`background: url("data:image/svg+xml;utf8,\${svg}")\`} />
+);
+`,
+  });
+  expect(result).toEqual({ code: 0, lines: [] });
+});
