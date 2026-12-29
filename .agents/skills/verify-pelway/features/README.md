@@ -56,4 +56,4 @@ feature map の棚卸しは、親 spec（Issue #1110）が §8 と呼ぶ週次�
 | ハルへのメンションから A/B 案 | `mention-proposal.md` | `decision`（段 2・4・5） | 動く（LLM は台本モード） |
 | 判断待ちと決定 | `decision.md` | `decision`（段 4・6〜9） | 動く |
 | 決定後のメール下書き | `mail-draft.md` | `mail-draft`（段 10） | 動く（承認カードとして読み直せる。LLM は台本モード） |
-| クライアント画面からの操作 | `client-ui.md` | なし（会話の部分は `mise run client:e2e`。run の合否に入れない） | 失敗（依存機能が未完成） |
+| クライアント画面からの操作 | `client-ui.md` | なし（台本の全体は `mise run client:e2e`。run の合否に入れない） | 動く |
