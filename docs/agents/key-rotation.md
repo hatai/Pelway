@@ -84,21 +84,33 @@ configs_using() {
   shift
   for f in "$@"; do [ -e "$f" ] || { echo "探す場所が無い。止める: $f" >&2; return 1; }; done
   set -- ~/.config "$PWD"/{,.,.config/}fnox*.toml ${PELWAY_NOTIFY_FNOX_CONFIG:+"$PELWAY_NOTIFY_FNOX_CONFIG"} "$@"
-  found="$(grep -RlIsF --exclude='*.bak' "\"$pub\"" "$@" | while IFS= read -r f; do readlink -f "$f"; done | sort -u)"
+  # 公開鍵は "…" でも '…' でも書ける。-D skip で、名前付きパイプを開けて待たない
+  found="$(grep -RlIsE -D skip --exclude='*.bak' "[\"']$pub[\"']" "$@" | while IFS= read -r f; do readlink -f "$f"; done | sort -u)"
   # その鍵を定義している provider の名前
   names="$(printf '%s\n' "$found" | while IFS= read -r f; do
-    [ -z "$f" ] || awk -v pub="\"$pub\"" '/^[ \t]*\[/ { name = $0; sub(/^.*providers\./, "", name); sub(/\].*$/, "", name) } index($0, pub) { print name }' "$f"
+    [ -z "$f" ] || awk -v pub="$pub" '/^[ \t]*\[/ { name = $0; sub(/^.*providers\./, "", name); sub(/\].*$/, "", name) } index($0, pub) { print name }' "$f"
   done | sort -u | tr '\n' ' ')"
-  # 同じ名前の provider を使うのに、自分では定義していない設定
-  inherited="$(grep -RlIsE --exclude='*.bak' '^[[:space:]]*(\[[^]]*)?secrets[].[:space:]=]' "$@" | while IFS= read -r f; do
+  # 次の 2 つの設定。1) 同じ名前の provider を使うのに、自分では定義していない設定（recipients の無い表は定義と数えない。
+  # merge = true だけの表は、ほかの設定の定義を借りるため）。2) provider を書かない値があり、default_provider も無い設定
+  # （どの provider で復号するかが、この設定からは分からない）
+  inherited="$(grep -RlIsE -D skip --exclude='*.bak' '^[[:space:]]*(\[[^]]*)?secrets[].[:space:]=]' "$@" | while IFS= read -r f; do
     awk -v names=" $names" '
       /^[ \t]*#/ { next }
-      /^[ \t]*\[.*providers\./ { name = $0; sub(/^.*providers\./, "", name); sub(/\].*$/, "", name); defined[name] = 1; next }
-      match($0, /(^|[^A-Za-z_])(default_)?provider[ \t]*=[ \t]*["\047][^"\047]*/) { name = substr($0, RSTART, RLENGTH); sub(/^.*["\047]/, "", name); used[name] = 1 }
-      END { for (name in used) if (!(name in defined) && index(names, " " name " ")) exit 1 }
-    ' "$f" || printf '%s\n' "$f"
+      /^[ \t]*\[/ { raw = $0; sub(/^[ \t]*\[/, "", raw); sub(/\].*$/, "", raw); table = raw; sub(/^.*providers\./, "", table); next }
+      table != "" && /^[ \t]*recipients[ \t]*=/ { defined[table] = 1 }
+      match($0, /(^|[^A-Za-z_])(default_)?provider[ \t]*=[ \t]*["\047][^"\047]*/) { s = substr($0, RSTART, RLENGTH); name = s; sub(/^.*["\047]/, "", name); used[name] = 1; if (index(s, "default_provider")) has_default = 1; next }
+      raw ~ /^secrets(\.|$)/ && /^[ \t]*[A-Za-z_][A-Za-z0-9_]*[ \t]*=[ \t]*\{/ && /value[ \t]*=/ { bare = 1 }
+      END {
+        for (name in used) if (!(name in defined) && index(names, " " name " ")) exit 1
+        if (bare && !has_default && names != "") exit 2
+      }
+    ' "$f"; case $? in 1) printf '%s\n' "$f" ;; 2) printf '@%s\n' "$f" ;; esac
   done)"
-  if [ -n "$inherited" ]; then printf '鍵の定義をほかの設定から受け継いでいる。止める:\n%s\n' "$inherited" >&2; return 1; fi
+  if [ -n "$inherited" ]; then
+    printf '%s\n' "$inherited" | grep -v '^@' | sed 's/^/鍵の定義をほかの設定から受け継いでいる。止める: /' >&2
+    printf '%s\n' "$inherited" | grep '^@' | sed 's/^@/provider を書かない値がある。どの鍵で暗号化したか分からない。止める: /' >&2
+    return 1
+  fi
   [ -z "$found" ] || printf '%s\n' "$found"
 }
 
@@ -161,19 +173,41 @@ renew_age_key() {
 | 401・403・404・410 | 拒否された。古い値ならこれが正しい。ただし `app_key_status` で鍵の拒否を示すのは 401 だけで、404 は App ID の間違いを示す |
 | `000`・429・5xx | 届いていないか、相手の一時的な不調。確かめたことにせず、やり直す |
 
-**「扱えない形」「受け継いでいる」と出て止まったとき**は、何も変わっていない。出た設定を次のように直してから、同じコマンドを打ち直す。
+**「扱えない形」「受け継いでいる」「provider を書かない値」と出て止まったとき**は、何も変わっていない。出た設定を次のように直してから、同じコマンドを打ち直す。
 
-- 「扱えない形」: 設定の中の値を、`fnox -c <設定> set --provider <名前> <値の名前>` で登録し直し、`provider`・`value`・`description` のほかの属性を消す。属性が要る値は、その値だけ別の設定に分けて手で移す。
-- 「受け継いでいる」: 鍵を定義している設定（多くは `~/.config/fnox/config.toml`）から、`[providers.<名前>]` の表をその設定に写す。表に `recipients` が無ければ、公開鍵（`age-keygen -y <age 鍵のファイル>`）を `recipients = ["<公開鍵>"]` と書き足す。
+- 「扱えない形」: 設定の中の値を、`fnox -c <設定> set --provider <名前> <値の名前>` で登録し直し、`provider`・`value`・`description` のほかの属性を消す。属性が要る値は、その値だけ別の設定に分けて手で移す。公開鍵を一重引用符（`recipients = ['…']`）で書いていた設定も「扱えない形」で止まるので、二重引用符に書き直す。
+- 「受け継いでいる」:
+  - 出た設定が checkout の `fnox.toml` のときは、その設定は共有しているので、値を `fnox.local.toml` に移す。`fnox.local.toml` は `.gitignore` 済みの個人用の上書きで、fnox は `fnox.toml` と一緒に読む（[dev-environment.md](../dev-environment.md)）。`fnox set` で `fnox.toml` に登録した値は、その行に `provider = "<名前>", value = "…"` が加わった形になっている。`<値の名前>` は、`grep -n 'provider = "<名前>"' fnox.toml` で探す。
+
+    ```bash
+    git diff fnox.toml   # 移す値の行だけが変わっていることを確かめる
+    for name in <値の名前>...; do
+      value="$(fnox -c fnox.toml get "$name" </dev/null)" && printf '%s' "$value" | fnox -c fnox.local.toml set --provider <名前> "$name" >/dev/null
+      sed -i "/^$name *=/ s/, if_missing = \"[a-z]*\"//" fnox.local.toml
+    done; unset value
+    git checkout -- fnox.toml
+    ```
+
+    `fnox set` は `fnox.toml` の宣言に書かれた `description` と `if_missing` を `fnox.local.toml` の行に写す。`if_missing` があると `renew_age_key` は「扱えない形」で止まるので、上の `sed` で消す。次に、`fnox.local.toml` に鍵の定義を写す（下の項目）。`description` は残してよい。
+  - ほかの設定: 鍵を定義している設定（多くは `~/.config/fnox/config.toml`）から、`[providers.<名前>]` の表をその設定に写す。表に `recipients` が無ければ、公開鍵（`age-keygen -y <age 鍵のファイル>`）を `recipients = ["<公開鍵>"]` と書き足す。`merge = true` だけの `[providers.<名前>]` の表は、ほかの設定の定義を借りる形なので、同じように `recipients` を書き足す。
+- 「provider を書かない値」: その値がこの鍵で暗号化したものなら、`fnox -c <設定> set --provider <名前> <値の名前>` で `provider` を書き込む。この鍵では無いことが分かっているとき（別の鍵で暗号化した値や、ほかの provider を `default_provider` に持つ設定が親にあるなど）は、その設定を一覧から外して `cfgs=(<使う設定>...)` で一覧を作り直し、`renew_age_key` に渡さない。
 
 **「退避がある」「退避が残っている」と出て止まったときと、age 鍵のファイルが無く、その `.bak` だけがあるとき**は、前の作り直しが途中で終わっている。先へ進まず、次の順で片付けてから最初の手順に戻る。
 
-1. `age.txt.new` か、設定の `.new` が残っていて、`age.txt.bak` があるときは、最後の差し替えの途中で止まっている。残っている `.new` を元の名前に `mv` して、差し替えを終える（`age.txt` が先、設定が後）。先に終えないと、今の設定の値を読めず、次の手順で打ち間違いと取り違える。
-2. 残っている `fnox.toml.bak` の値を、`notify_status` か `app_key_status` で確かめる（使い方は各節の手順）。
-3. 2xx（App の鍵では 200）が出たら、今の設定の値が `.bak` と同じかを確かめる（`cmp <(fnox -c <設定> get <名前>) <(fnox -c <設定>.bak get <名前>) && echo 同じ`）。同じなら、差し替える前に止まっただけなので、次へ進む。違えば、古い値が消されずに残っている。古い webhook か App の鍵を消す前に、今の設定の値も `notify_status` か `app_key_status` で確かめる。
-   - 今の設定の値も通るとき: 古い webhook か App の鍵を消し、`.bak` の値が拒否になることを確かめる。
-   - 今の設定の値が拒否されるとき（上の表の 401 など。`000`・429・5xx はやり直す）と、やり直しても `000` のままか、ステータスが出ないとき（URL や鍵の打ち間違いでこうなる）: 打ち間違えたまま止まっていて、使える値は `.bak` だけである。何も消さず、差し替えの手順（webhook は手順 4、App の鍵は手順 3 の登録）で新しい値を登録し直し、通ることを確かめてから、古いほうを消す。新しい値が手元に無ければ、先に発行し直す。漏れた疑いがあるときは、登録し直すのを待たずに古いほうを消してよい。
-   - 古いほうをもう消していて、今の設定の値も通らないとき: 使える値は残っていない。新しい値を発行し直して登録する。
+1. `.new` が残っているときは、`age.txt.bak` の有無で分ける。
+   - `age.txt.bak` がある: 最後の差し替えの途中で止まっている。残っている `.new` を元の名前に `mv` して、差し替えを終える（`age.txt` が先、設定が後）。先に終えないと、今の設定の値を読めず、次の手順で打ち間違いと取り違える。終えたら 2 へ進む。
+   - `age.txt.bak` が無い: 差し替えの前で止まっている。`age.txt` も設定も古いままなので、今の設定の値は読める。残っている `.new` と設定の `.bak` を `rm -f <残っているパス>...` で消して、最初の手順に戻る。`.bak` を消さないと、`renew_age_key` は「退避（.bak）が残っている」で止まる。
+2. `.bak` のある設定の値を、`notify_status` か `app_key_status` で確かめる（使い方は各節の手順）。結果で 3 のどれか 1 つに進む。
+3. 次の表の上から当てはまる行を 1 つ選び、その操作を行う。`000`・429・5xx やステータスが出ないときは、確かめ直す（URL や鍵の打ち間違いでもこうなる）。
+
+   | `.bak` の値 | 今の設定の値 | 起こっていること | 次の操作 |
+   |---|---|---|---|
+   | 2xx | `.bak` と同じ（`cmp <(fnox -c <設定> get <名前>) <(fnox -c <設定>.bak get <名前>) && echo 同じ`） | 差し替えの前に止まっただけ | 4 へ |
+   | 2xx | `.bak` と違い、通る | 新しい値が登録され、古い値が消されていない | 古い webhook か App の鍵を消し、`.bak` の値が拒否になることを確かめて 4 へ |
+   | 2xx | `.bak` と違い、拒否される | 登録の打ち間違いで止まっていて、使える値は `.bak` だけ | 何も消さず、差し替えの手順（webhook は手順 4、App の鍵は手順 3 の登録）で新しい値を登録し直し、通ることを確かめてから、もう一度 2 から確かめる。新しい値が手元に無ければ先に発行し直す。漏れた疑いがあるときは、登録し直すのを待たずに古いほうを消してよい |
+   | 拒否（前の作り直しで古い webhook か App の鍵を消した） | 通る | 差し替えも無効化も済んでいる | 4 へ |
+   | 拒否 | 拒否される | 使える値は残っていない | 新しい値を発行し直し、差し替えの手順で登録する。通ることを確かめてから 4 へ |
+
 4. 今の設定（`age.txt` を使う設定のすべて）の値を `fnox -c <設定> get <名前> >/dev/null` で読めることを確かめ、`.bak` を消す。読めない設定があるときは、`age.txt.bak` を消すとその値を失うので、消さずに値を登録し直す。
 
 ## Grok Bot のルーティンの webhook
