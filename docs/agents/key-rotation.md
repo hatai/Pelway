@@ -92,17 +92,21 @@ configs_using() {
   done | sort -u | tr '\n' ' ')"
   # 次の 2 つの設定。1) 同じ名前の provider を使うのに、自分では定義していない設定（recipients の無い表は定義と数えない。
   # merge = true だけの表は、ほかの設定の定義を借りるため）。2) provider を書かない値があり、default_provider も無い設定
-  # （どの provider で復号するかが、この設定からは分からない）
+  # （どの provider で復号するかが、この設定からは分からない）。値は `名前 = { value = … }` の行と `[secrets.<名前>]` の表の両方で探す
   inherited="$(grep -RlIsE -D skip --exclude='*.bak' '^[[:space:]]*(\[[^]]*)?secrets[].[:space:]=]' "$@" | while IFS= read -r f; do
     awk -v names=" $names" '
       /^[ \t]*#/ { next }
-      /^[ \t]*\[/ { raw = $0; sub(/^[ \t]*\[/, "", raw); sub(/\].*$/, "", raw); table = raw; sub(/^.*providers\./, "", table); next }
+      function close_table() { if (tval && !tprov) bare = 1; tval = tprov = 0 }
+      /^[ \t]*\[/ { close_table(); raw = $0; sub(/^[ \t]*\[/, "", raw); sub(/\].*$/, "", raw); table = raw; sub(/^.*providers\./, "", table); next }
       table != "" && /^[ \t]*recipients[ \t]*=/ { defined[table] = 1 }
-      match($0, /(^|[^A-Za-z_])(default_)?provider[ \t]*=[ \t]*["\047][^"\047]*/) { s = substr($0, RSTART, RLENGTH); name = s; sub(/^.*["\047]/, "", name); used[name] = 1; if (index(s, "default_provider")) has_default = 1; next }
-      raw ~ /^secrets(\.|$)/ && /^[ \t]*[A-Za-z_][A-Za-z0-9_]*[ \t]*=[ \t]*\{/ && /value[ \t]*=/ { bare = 1 }
+      match($0, /(^|[^A-Za-z_])(default_)?provider[ \t]*=[ \t]*["\047][^"\047]*/) { s = substr($0, RSTART, RLENGTH); name = s; sub(/^.*["\047]/, "", name); used[name] = 1; if (index(s, "default_provider")) has_default = 1; if (raw ~ /(^|\.)secrets\./) tprov = 1; next }
+      # 値は `名前 = { value = "…" }` の行でも `[secrets.名前]` の表でも書ける。どちらも provider が無ければ bare
+      raw ~ /(^|\.)secrets$/ && /^[ \t]*[A-Za-z_][A-Za-z0-9_]*[ \t]*=[ \t]*\{/ && /value[ \t]*=/ { bare = 1 }
+      raw ~ /(^|\.)secrets\./ && /^[ \t]*value[ \t]*=/ { tval = 1 }
       END {
+        close_table()
         for (name in used) if (!(name in defined) && index(names, " " name " ")) exit 1
-        if (bare && !has_default && names != "") exit 2
+        if (bare && !has_default && names ~ /[^ ]/) exit 2
       }
     ' "$f"; case $? in 1) printf '%s\n' "$f" ;; 2) printf '@%s\n' "$f" ;; esac
   done)"
@@ -175,22 +179,28 @@ renew_age_key() {
 
 **「扱えない形」「受け継いでいる」「provider を書かない値」と出て止まったとき**は、何も変わっていない。出た設定を次のように直してから、同じコマンドを打ち直す。
 
-- 「扱えない形」: 設定の中の値を、`fnox -c <設定> set --provider <名前> <値の名前>` で登録し直し、`provider`・`value`・`description` のほかの属性を消す。属性が要る値は、その値だけ別の設定に分けて手で移す。公開鍵を一重引用符（`recipients = ['…']`）で書いていた設定も「扱えない形」で止まるので、二重引用符に書き直す。
+- 「扱えない形」: 設定の中の値を、`value="$(fnox -c <設定> get <値の名前> </dev/null)" && printf '%s' "$value" | fnox -c <設定> set --provider <名前> <値の名前>` で登録し直し（`set` に値を渡さないと入力を求められ、空のままだと元の値が消える）、`provider`・`value`・`description` のほかの属性を消す。属性が要る値は、その値だけ別の設定に分けて手で移す。公開鍵を一重引用符（`recipients = ['…']`）で書いていた設定も「扱えない形」で止まるので、二重引用符に書き直す。
 - 「受け継いでいる」:
   - 出た設定が checkout の `fnox.toml` のときは、その設定は共有しているので、値を `fnox.local.toml` に移す。`fnox.local.toml` は `.gitignore` 済みの個人用の上書きで、fnox は `fnox.toml` と一緒に読む（[dev-environment.md](../dev-environment.md)）。`fnox set` で `fnox.toml` に登録した値は、その行に `provider = "<名前>", value = "…"` が加わった形になっている。`<値の名前>` は、`grep -n 'provider = "<名前>"' fnox.toml` で探す。
 
     ```bash
-    git diff fnox.toml   # 移す値の行だけが変わっていることを確かめる
     for name in <値の名前>...; do
-      value="$(fnox -c fnox.toml get "$name" </dev/null)" && printf '%s' "$value" | fnox -c fnox.local.toml set --provider <名前> "$name" >/dev/null
+      value="$(fnox -c fnox.toml get "$name" </dev/null)" && printf '%s' "$value" | fnox -c fnox.local.toml set --provider <名前> "$name" >/dev/null || { echo "移せない。止まる: $name" >&2; break; }
       sed -i "/^$name *=/ s/, if_missing = \"[a-z]*\"//" fnox.local.toml
     done; unset value
+    for name in <値の名前>...; do fnox -c fnox.local.toml get "$name" >/dev/null </dev/null || echo "読めない: $name"; done   # 何も出ないことを確かめる。出たら下の git checkout を打たない
+    ```
+
+    読めない値が 1 つでもあったときは `fnox.toml` を変えずに止まる（値は `fnox.toml` に残っている）。すべて読めたことを確かめてから、別に打つ。
+
+    ```bash
+    git diff fnox.toml   # 移す値の行だけが変わっていることを確かめる
     git checkout -- fnox.toml
     ```
 
     `fnox set` は `fnox.toml` の宣言に書かれた `description` と `if_missing` を `fnox.local.toml` の行に写す。`if_missing` があると `renew_age_key` は「扱えない形」で止まるので、上の `sed` で消す。次に、`fnox.local.toml` に鍵の定義を写す（下の項目）。`description` は残してよい。
   - ほかの設定: 鍵を定義している設定（多くは `~/.config/fnox/config.toml`）から、`[providers.<名前>]` の表をその設定に写す。表に `recipients` が無ければ、公開鍵（`age-keygen -y <age 鍵のファイル>`）を `recipients = ["<公開鍵>"]` と書き足す。`merge = true` だけの `[providers.<名前>]` の表は、ほかの設定の定義を借りる形なので、同じように `recipients` を書き足す。
-- 「provider を書かない値」: その値がこの鍵で暗号化したものなら、`fnox -c <設定> set --provider <名前> <値の名前>` で `provider` を書き込む。この鍵では無いことが分かっているとき（別の鍵で暗号化した値や、ほかの provider を `default_provider` に持つ設定が親にあるなど）は、その設定を一覧から外して `cfgs=(<使う設定>...)` で一覧を作り直し、`renew_age_key` に渡さない。
+- 「provider を書かない値」: その値がこの鍵で暗号化したものなら、`value="$(fnox -c <設定> get <値の名前> </dev/null)" && printf '%s' "$value" | fnox -c <設定> set --provider <名前> <値の名前>` で `provider` を書き込む（値を渡さない `set` は入力を求め、空のままだと元の値が消える）。この鍵では無いことが分かっているとき（別の鍵で暗号化した値や、ほかの provider を `default_provider` に持つ設定が親にあるなど）は、その設定を一覧から外して `cfgs=(<使う設定>...)` で一覧を作り直し、`renew_age_key` に渡さない。
 
 **「退避がある」「退避が残っている」と出て止まったときと、age 鍵のファイルが無く、その `.bak` だけがあるとき**は、前の作り直しが途中で終わっている。先へ進まず、次の順で片付けてから最初の手順に戻る。
 
@@ -198,7 +208,7 @@ renew_age_key() {
    - `age.txt.bak` がある: 最後の差し替えの途中で止まっている。残っている `.new` を元の名前に `mv` して、差し替えを終える（`age.txt` が先、設定が後）。先に終えないと、今の設定の値を読めず、次の手順で打ち間違いと取り違える。終えたら 2 へ進む。
    - `age.txt.bak` が無い: 差し替えの前で止まっている。`age.txt` も設定も古いままなので、今の設定の値は読める。残っている `.new` と設定の `.bak` を `rm -f <残っているパス>...` で消して、最初の手順に戻る。`.bak` を消さないと、`renew_age_key` は「退避（.bak）が残っている」で止まる。
 2. `.bak` のある設定の値を、`notify_status` か `app_key_status` で確かめる（使い方は各節の手順）。結果で 3 のどれか 1 つに進む。
-3. 次の表の上から当てはまる行を 1 つ選び、その操作を行う。`000`・429・5xx やステータスが出ないときは、確かめ直す（URL や鍵の打ち間違いでもこうなる）。
+3. 次の表の上から当てはまる行を 1 つ選び、その操作を行う。`000`・429・5xx やステータスが出ないときは、まず確かめ直す。やり直しても `000` のままか、ステータスが出ないとき（URL や鍵の打ち間違いでこうなる）は、その値は「拒否される」として表を読む。
 
    | `.bak` の値 | 今の設定の値 | 起こっていること | 次の操作 |
    |---|---|---|---|
