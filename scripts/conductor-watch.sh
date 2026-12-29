@@ -154,14 +154,35 @@ while true; do
   iat="$(if [[ -n "${PELWAY_WATCH_NOW:-}" && -r "$PELWAY_WATCH_NOW" ]]; then cat "$PELWAY_WATCH_NOW"; else date +%s; fi)"
   if printf '%s' "$iat" > "$D/issues-at"; then PELWAY_WATCH_ISSUES_AT="$iat"; else PELWAY_WATCH_ISSUES_AT=""; fi
   export PELWAY_WATCH_THREADS_AT PELWAY_WATCH_ISSUES_AT
-  # 全件の取り直しは起動時と full_interval ごと。間の巡回は更新分だけを重ね、できなければ全件を読む
+  # 全件の取り直しは起動時と full_interval ごと。間の巡回は更新分だけを重ね、できなければ全件を読む。
+  # 更新分を試した結果と stderr の最初の行は python 側へ渡し、失敗の開始と復旧を WATCHER 行にする。
   full_now=$(date +%s)
-  if (( full_now - issues_full_at < full_interval )) && python3 -I scripts/conductor-watch-lists issues "$D/issues.json" 2>/dev/null; then :
-  elif gh issue list --state all --limit "$IL" --json number,state,labels,assignees,updatedAt > "$D/issues.json" 2>/dev/null; then issues_full_at=$full_now
-  else rm -f "$D/issues.json"; fi
-  if (( full_now - prs_full_at < full_interval )) && python3 -I scripts/conductor-watch-lists prs "$D/prs.json" 2>/dev/null; then :
-  elif gh pr list --state all --limit "$PL" --json number,state,isDraft,headRefName,headRefOid,reviewDecision,statusCheckRollup,author,assignees,isCrossRepository,closingIssuesReferences,updatedAt > "$D/prs.json" 2>/dev/null; then prs_full_at=$full_now
-  else rm -f "$D/prs.json"; fi
+  issues_update=skipped; issues_update_rc=; issues_update_err=
+  if (( full_now - issues_full_at < full_interval )); then
+    issues_update_err="$(python3 -I scripts/conductor-watch-lists issues "$D/issues.json" 2>&1 >/dev/null)"
+    issues_update_rc=$?
+    if (( issues_update_rc == 0 )); then issues_update=ok; else issues_update=failed; fi
+    issues_update_err="$(printf '%s\n' "$issues_update_err" | awk 'NF { print; exit }')"
+  fi
+  if [[ "$issues_update" != ok ]]; then
+    if gh issue list --state all --limit "$IL" --json number,state,labels,assignees,updatedAt > "$D/issues.json" 2>/dev/null; then issues_full_at=$full_now
+    else rm -f "$D/issues.json"; fi
+  fi
+  prs_update=skipped; prs_update_rc=; prs_update_err=
+  if (( full_now - prs_full_at < full_interval )); then
+    prs_update_err="$(python3 -I scripts/conductor-watch-lists prs "$D/prs.json" 2>&1 >/dev/null)"
+    prs_update_rc=$?
+    if (( prs_update_rc == 0 )); then prs_update=ok; else prs_update=failed; fi
+    prs_update_err="$(printf '%s\n' "$prs_update_err" | awk 'NF { print; exit }')"
+  fi
+  if [[ "$prs_update" != ok ]]; then
+    if gh pr list --state all --limit "$PL" --json number,state,isDraft,headRefName,headRefOid,reviewDecision,statusCheckRollup,author,assignees,isCrossRepository,closingIssuesReferences,updatedAt > "$D/prs.json" 2>/dev/null; then prs_full_at=$full_now
+    else rm -f "$D/prs.json"; fi
+  fi
+  PELWAY_WATCH_ISSUES_UPDATE="$issues_update" PELWAY_WATCH_ISSUES_UPDATE_RC="$issues_update_rc" PELWAY_WATCH_ISSUES_UPDATE_ERR="$issues_update_err"
+  PELWAY_WATCH_PRS_UPDATE="$prs_update" PELWAY_WATCH_PRS_UPDATE_RC="$prs_update_rc" PELWAY_WATCH_PRS_UPDATE_ERR="$prs_update_err"
+  export PELWAY_WATCH_ISSUES_UPDATE PELWAY_WATCH_ISSUES_UPDATE_RC PELWAY_WATCH_ISSUES_UPDATE_ERR \
+    PELWAY_WATCH_PRS_UPDATE PELWAY_WATCH_PRS_UPDATE_RC PELWAY_WATCH_PRS_UPDATE_ERR
   # ラベルイベント（issues/events は PR のラベルイベントも含む）。付け外しの裏付け検査
   # （runbook の「1. 役割と触ってよい範囲」）に使う。取得に失敗したらファイルを消す
   # （python 側で取得失敗と扱い、前回の処理済み ID を保つ）。
@@ -188,6 +209,7 @@ cur = {"threads": {}, "prs": {}, "since": {} if prev is None else prev.get("sinc
        "approval_hidden": {} if prev is None else prev.get("approval_hidden", {}),
        "heartbeat_at": 0 if prev is None else prev.get("heartbeat_at", 0),
        "thread_list": None if prev is None else prev.get("thread_list"),
+       "list_update": {} if prev is None else prev.get("list_update", {}),
        "disk_low": None if prev is None else prev.get("disk_low"),
        "pending_sends": None if prev is None else prev.get("pending_sends"),
        "ps_write_skipped": None if prev is None else prev.get("ps_write_skipped"),
@@ -428,6 +450,49 @@ else:
         tl["notified_at"] = now
         print(f"WATCHER thread-list-still-failing since={stamp(tl['fail_since'])} for={int(now - tl['fail_since'])}s reason={thread_err}", flush=True)
 cur["thread_list"] = tl
+# Issue・PR 一覧の更新分の読み取りの状態は、対象ごとに ok（list_update に無い）か
+# failing の 2 つ。失敗が続く間は知らせ直さず、更新分を読めた巡回でだけ回復の行を出す。
+# 全件の取得に切り替えた巡回でも更新分の失敗は記録し、全件の取得そのものの成否では変えない。
+def mask_secret_line(line):
+    masked = str(line)
+    for name in ("GH_TOKEN", "GITHUB_TOKEN", "GH_ENTERPRISE_TOKEN", "GITHUB_ENTERPRISE_TOKEN"):
+        value = os.environ.get(name)
+        if value:
+            masked = masked.replace(value, "<秘密>")
+    masked = re.sub(r"gh[A-Za-z]_[A-Za-z0-9_]{8,}", "gh?_<秘密>", masked)
+    masked = re.sub(r"github_pat_[A-Za-z0-9_]{8,}", "github_pat_<秘密>", masked)
+    return masked
+
+def list_update_reason(target):
+    prefix = f"PELWAY_WATCH_{target.upper()}_UPDATE"
+    line = str(os.environ.get(prefix + "_ERR", "")).strip()
+    line = "".join(ch if ch >= " " and ch != "\x7f" else "?" for ch in line)
+    if line:
+        return mask_secret_line(line)[:240]
+    rc = str(os.environ.get(prefix + "_RC", ""))
+    return f"exit={rc}" if rc.isdigit() else "failed"
+
+lu = cur["list_update"] if isinstance(cur["list_update"], dict) else {}
+for target in ("issues", "prs"):
+    prefix = f"PELWAY_WATCH_{target.upper()}_UPDATE"
+    status = os.environ.get(prefix)
+    if status not in ("ok", "failed"):
+        continue
+    st = lu.get(target)
+    if not isinstance(st, dict) or not isinstance(st.get("since"), (int, float)) or not stampable(st["since"]):
+        st = None
+        lu.pop(target, None)
+    if status == "failed":
+        reason = list_update_reason(target)
+        if st is None:
+            lu[target] = {"since": now, "reason": reason}
+            print(f"WATCHER list-update-failed target={target} since={stamp(now)} reason={reason}", flush=True)
+        else:
+            st["reason"] = reason
+    elif st is not None:
+        print(f"WATCHER list-update-recovered target={target} since={stamp(st['since'])} after={int(now - st['since'])}s", flush=True)
+        lu.pop(target, None)
+cur["list_update"] = lu
 # ディスクの空き容量（Issue #861）。状態は足りている（disk_low が None）か下回っているかの 2 つで、変わり目に
 # だけ行を出す。空き容量を取得できない巡回は、行を出さず状態も変えない。
 # しきい値の正本は runbook の「9. 片付け」。PELWAY_WATCH_DISK_LOW_GB で差し替えられる。
