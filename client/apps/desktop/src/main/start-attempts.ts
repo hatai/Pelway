@@ -17,7 +17,7 @@ export interface StartAttempt {
   needsRecovery: boolean;
   /** 画面を出せた。 */
   succeeded(): void;
-  /** 画面を出せなかった。この後に窓を閉じて終わっても、起動の失敗に数える。 */
+  /** 画面を出せていない。この後 `succeeded` が来ないまま窓を閉じて終わったら、起動の失敗に数える。 */
   failed(): void;
   /** きれいに終わる。 */
   exited(): void;
@@ -56,13 +56,14 @@ export function beginStart(userDataDir: string): StartAttempt {
     previousUnclean: previous.phase !== "exited",
     needsRecovery: record.failures >= FAILURE_LIMIT,
     succeeded() {
-      if (!hasFailed) write({ phase: "running", failures: 0 });
+      write({ phase: "running", failures: 0 });
     },
     failed() {
-      if (record.phase === "starting") hasFailed = true;
+      hasFailed = true;
     },
     exited() {
-      if (!hasFailed) write({ ...record, phase: "exited" });
+      const isFailure = record.phase === "starting" && hasFailed;
+      write({ phase: "exited", failures: record.failures + (isFailure ? 1 : 0) });
     },
   };
 }

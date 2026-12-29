@@ -1,5 +1,17 @@
-import { afterEach, beforeEach, expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
+import * as fs from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
+import * as fsPromises from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createFileLog, createRedactor } from "@pelway/logging";
@@ -67,4 +79,35 @@ test("取り消したら何もせず、書けなければ、パスを出さず�
   expect(shown[0]).toBe(message("ja", "diagnostics-failed"));
   expect(shown.join()).not.toContain(root);
   expect(logged[0]).toBe("error");
+});
+
+test("前の zip は、書き終えてから、本人だけが読める新しいファイルに置き換える", async () => {
+  const destination = join(root, "out.zip");
+  writeFileSync(destination, "前の zip");
+  chmodSync(destination, 0o644);
+  const rename = spyOn(fsPromises, "rename").mockRejectedValueOnce(new Error("ENOSPC"));
+  await save(destination);
+  rename.mockRestore();
+  expect(readFileSync(destination, "utf8")).toBe("前の zip");
+  expect(readdirSync(root)).toEqual(["out.zip"]);
+
+  await save(destination);
+  expect([...readZip(readFileSync(destination)).keys()]).toEqual(["about.json"]);
+  if (process.platform !== "win32") expect(statSync(destination).mode & 0o777).toBe(0o600);
+});
+
+test("読む前にファイルが移されたら数え直し、残っている記録をすべて書き出す", async () => {
+  const [logDir, dumpDir, destination] = [join(root, "logs"), join(root, "Crashpad"), join(root, "out.zip")];
+  mkdirSync(dumpDir);
+  for (const name of ["a.dmp", "b.dmp"]) writeFileSync(join(dumpDir, name), name);
+  const original = fs.readdirSync;
+  const list = spyOn(fs, "readdirSync").mockImplementationOnce(((...args: Parameters<typeof original>) => {
+    const listed = original(...args);
+    fs.renameSync(join(dumpDir, "a.dmp"), join(dumpDir, "moved.dmp"));
+    return listed;
+  }) as unknown as typeof original);
+  await exportDiagnostics({ logDir, dumpDir, destination, redactor: createRedactor(), about: {} });
+  list.mockRestore();
+  const names = [...readZip(readFileSync(destination)).keys()].sort();
+  expect(names).toEqual(["about.json", "crash-dumps/b.dmp", "crash-dumps/moved.dmp"]);
 });

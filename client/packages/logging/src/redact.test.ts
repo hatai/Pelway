@@ -12,6 +12,7 @@ describe("既知の形の秘密を伏せる", () => {
     ["proxy-authorization=opaque-value", "opaque-value"],
     ["[ 'cookie', 'sid=opaque-value' ]", "opaque-value"],
     ["Cookie: theme=light; sid=opaque-value", "opaque-value"],
+    ["'set-cookie': [\n        'sid=opaque-value'\n      ]", "opaque-value"],
     ["Set-Cookie: sid=opaque-value; HttpOnly", "opaque-value"],
     ["失敗: Bearer opaque-value を送った", "opaque-value"],
     [`値は ${JWT} です`, JWT],
@@ -47,7 +48,13 @@ describe("後から登録した値を伏せる", () => {
     expect(redactor.redact(forms)).toBe(`${REDACTED} ${REDACTED} {"value":"${REDACTED}"}`);
   });
 
-  test("長い値を先に伏せ、空の値は登録しない", () => {
+  test("登録した値を含むトークンは、残りの部分も伏せる", () => {
+    const redactor = createRedactor();
+    redactor.register("opaque");
+    expect(redactor.redact("Bearer head.opaque.tail です")).toBe(`Bearer ${REDACTED} です`);
+  });
+
+  test("重なる値はまとめて伏せ、空の値は登録しない", () => {
     const redactor = createRedactor();
     redactor.register("");
     redactor.register("opaque");
@@ -86,4 +93,11 @@ test.each([
     expect(output.includes(Buffer.from(secret, "utf16le"))).toBe(false);
     expect(output.at(-1)).toBe(7);
   }
+});
+
+test("UTF-16 のヘッダーの中に登録した値があっても、残りの部分まで伏せる", () => {
+  const redactor = createRedactor();
+  redactor.register("登録した値");
+  const output = redactor.redactBytes(Buffer.from("Authorization: 前半 登録した値 opaque-value", "utf16le"));
+  expect(output.toString("utf16le")).toMatch(/^Authorization: \u2a2a+$/);
 });
