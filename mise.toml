@@ -142,10 +142,15 @@ run = "cargo check --workspace --all-targets --locked"
 [tasks.clippy]
 description = "clippy を -D warnings（警告即エラー）で実行する（--locked）。pelway-gateway は feature `acp` 後ろのコード（#133）も検査する"
 run = "cargo clippy --workspace --all-targets --locked -- -D warnings && cargo clippy -p pelway-gateway --all-targets --all-features --locked -- -D warnings && cargo clippy -p pelway-contract --all-targets --features ts-rs --locked -- -D warnings"
+# Windows では pelway-agent-watch を外す。開発用の見張り役で、pitchfork がホストで動かすため、
+# Unix 専用の API（std::os::unix・libc）を使い、Windows ではビルドできない。
+run_windows = "cargo clippy --workspace --all-targets --locked --exclude pelway-agent-watch -- -D warnings && cargo clippy -p pelway-gateway --all-targets --all-features --locked -- -D warnings && cargo clippy -p pelway-contract --all-targets --features ts-rs --locked -- -D warnings"
 
 [tasks.test]
 description = "全テストを cargo-nextest で実行する（--locked）。pelway-gateway は feature `acp` 後ろの試験（#133）も実行し、doctest は cargo test --doc で実行する"
 run = "cargo nextest run --workspace --locked --profile ci && cargo nextest run -p pelway-gateway --all-features --locked --profile ci-all-features && cargo test --doc --workspace --locked"
+# pelway-agent-watch を外す理由は clippy の run_windows と同じ。
+run_windows = "cargo nextest run --workspace --exclude pelway-agent-watch --locked --profile ci && cargo nextest run -p pelway-gateway --all-features --locked --profile ci-all-features && cargo test --doc --workspace --locked --exclude pelway-agent-watch"
 
 [tasks."test:db"]
 description = "使い捨ての PostgreSQL を立て、PELWAY_DATABASE_URL が無いと飛ばされる DB の試験を実行する"
@@ -299,6 +304,8 @@ run = "bun scripts/media-dirs-check.ts"
 # （テスト追加のたびに同じ行を複数ブランチが編集して衝突するのを防ぐ。Issue #342）。
 description = "scripts/ のシェルスクリプトのテスト（demo-check の自己テストを含む）とスキル同梱ツールのテスト。scripts/tests/*.test.sh と .agents/skills/<name>/*.test.sh は scripts/script-test.sh が自動収集する"
 run = "bash scripts/script-test.sh"
+# bash のテスト一式は Windows の対象外（PowerShell の bash は WSL に解決され、git や bun が見えない）。
+run_windows = "bun -e \"console.log('script-test: Windows では実行しません。WSL か Linux で mise run script-test を実行してください')\""
 
 [tasks.demo-check]
 description = "デモ受入前の 4 段階検査（loopback / leak-phrases / external-refs / canary）。1 段でも違反があれば非 0。受入は引数なしの全段階実行だけ有効。loopback の runtime 検査は未実装（PENDING 表示）。canary 段階は走査対象の成果物が無いと未検証で失敗するため、製品をビルドしたあとに実行する"
@@ -332,12 +339,12 @@ run = "cargo install --path crates/pelway-agent-watch --locked --root ~/.local -
 # 生成物は bun fmt の整形に合わせる（client:verify の bun fmt --check と同じ形）。
 [tasks."contract:typegen"]
 description = "pelway-contract から TypeScript の型を client/packages/contracts/src/generated に書き出す"
-run = "bash scripts/contract-typegen"
+run = "bun scripts/contract-typegen.ts"
 
 # temp に書き出して committed generated と再帰比較する。committed generated には書き込まない。
 [tasks."contract:typegen-check"]
 description = "pelway-contract から TypeScript の型を temp に書き出し、committed generated と差分が無いことを確かめる"
-run = "bash scripts/contract-typegen-check"
+run = "bun scripts/contract-typegen-check.ts"
 
 [tasks.verify]
 description = "開発環境の確認（既定は差分ベースで必要な検査のみ実行。--all で全体実行、--dry-run で対象表示）"

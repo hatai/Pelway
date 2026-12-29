@@ -237,6 +237,8 @@ fn entries_on_missing_file_is_empty() {
     assert_eq!(log.entries().unwrap(), Vec::<String>::new());
 }
 
+// Unix の権限ビット（0o000）で読めなくする試験。Windows の読み取り専用属性は読みを止めないため、Unix だけで行う。
+#[cfg(unix)]
 #[test]
 fn entries_rejects_unreadable_file() {
     // ファイルが無い以外の open の失敗（権限拒否）は、空ではなく Err として返る。

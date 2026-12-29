@@ -499,8 +499,9 @@ async fn debug_and_logs_do_not_contain_secrets_or_mail() {
     // 接続の失敗は、期限切れとそれ以外を見分けられる。
     let refused = Refused::start();
     let full = FullBacklog::start().await;
-    for (addr, timed_out) in [(refused.addr, false), (full.addr, true)] {
-        let got = client(addr, Duration::from_secs(1))
+    // Windows は拒否されても約 2 秒つなぎ直すので、拒否の側は期限を長く取る。
+    for (addr, timeout, timed_out) in [(refused.addr, 20, false), (full.addr, 1, true)] {
+        let got = client(addr, Duration::from_secs(timeout))
             .send(&mail(), OPERATION_ID)
             .await;
         assert_eq!(got, SendOutcome::NotSent(NotSentReason::ConnectFailed));

@@ -61,6 +61,10 @@ const toPosix = (p: string) => (sep === "/" ? p : p.split(sep).join("/"));
 const isFile = (p: string) => { try { return statSync(p).isFile(); } catch { return false; } };
 const isDir = (p: string) => { try { return statSync(p).isDirectory(); } catch { return false; } };
 const runGit = (root: string, args: string[]) => spawnSync("git", ["-C", root, ...args], { maxBuffer: 64 * 1024 * 1024 });
+const WINDOWS = process.platform === "win32";
+// Unix 専用の API を使い、Windows ではビルドできない crate（mise.toml の clippy・test の run_windows と同じ除外）。
+const UNIX_ONLY_CRATES = ["pelway-agent-watch"];
+const buildable = (crates: string[]) => (WINDOWS ? crates.filter((c) => !UNIX_ONLY_CRATES.includes(c)) : crates);
 const cargoCmd = () => (Bun.which("cargo") ? ["cargo"] : ["mise", "exec", "--", "cargo"]);
 const tokenRx = (tok: string) => new RegExp(`(?<![A-Za-z0-9_.-])${tok.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![A-Za-z0-9_.-])`);
 const readText = (full: string) => { try { return readFileSync(full, "utf8"); } catch { return ""; } };
@@ -262,11 +266,13 @@ function formatDryRun(plan: Plan): string {
 }
 
 function runRustCommands(root: string, plan: Plan, kind: "clippy" | "test"): number {
-  const [cmd, ...pre] = cargoCmd(), crates = plan.rust_crates, pArgs = crates.flatMap((c) => ["-p", c]);
-  const isFull = plan.mode === "full" || plan.rust_all || !crates.length;
+  const [cmd, ...pre] = cargoCmd(), crates = buildable(plan.rust_crates), pArgs = crates.flatMap((c) => ["-p", c]);
+  const isFull = plan.mode === "full" || plan.rust_all || !plan.rust_crates.length;
+  if (!isFull && !crates.length) return 0;
+  const workspace = ["--workspace", ...(WINDOWS ? UNIX_ONLY_CRATES.flatMap((c) => ["--exclude", c]) : [])];
   const cmds: string[][] = kind === "clippy"
-    ? [[...pre, "clippy", ...(isFull ? ["--workspace"] : pArgs), "--all-targets", "--locked", "--quiet", "--", "-D", "warnings"]]
-    : [[...pre, "nextest", "run", ...(isFull ? ["--workspace"] : pArgs), "--locked", ...(isFull ? [] : ["--no-tests=pass"])]];
+    ? [[...pre, "clippy", ...(isFull ? workspace : pArgs), "--all-targets", "--locked", "--quiet", "--", "-D", "warnings"]]
+    : [[...pre, "nextest", "run", ...(isFull ? workspace : pArgs), "--locked", ...(isFull ? [] : ["--no-tests=pass"])]];
   if (!isFull && crates.includes("pelway-gateway"))
     cmds.push(kind === "clippy" ? [...pre, "clippy", "-p", "pelway-gateway", "--all-targets", "--all-features", "--locked", "--quiet", "--", "-D", "warnings"] : [...pre, "nextest", "run", "-p", "pelway-gateway", "--all-features", "--locked", "--no-tests=pass"]);
   if (!isFull && kind === "clippy" && crates.includes("pelway-contract"))
@@ -278,20 +284,21 @@ function runRustCommands(root: string, plan: Plan, kind: "clippy" | "test"): num
 type LaneItem = [string, string[]];
 function buildTargetedLanes(scriptDir: string, plan: Plan, scriptTestJobs: string): Record<string, LaneItem[]> {
   const lanes: Record<string, LaneItem[]> = {}, rust: LaneItem[] = [], stat: LaneItem[] = [];
+  const crates = buildable(plan.rust_crates), docCrates = buildable(plan.rust_doc_crates);
   if (plan.rust_fmt) rust.push(["fmt-check", ["mise", "run", "fmt-check"]]);
   if (plan.rust_all) {
     rust.push(["clippy", ["mise", "run", "clippy"]]);
     if (plan.contract_typegen_check) rust.push(["contract:typegen-check", ["mise", "run", "contract:typegen-check"]]);
     rust.push(["test", ["mise", "run", "test"]]);
-  } else if (plan.rust_crates.length) {
-    const cargo = cargoCmd(), crates = plan.rust_crates, pArgs = crates.flatMap((c) => ["-p", c]);
+  } else if (crates.length) {
+    const cargo = cargoCmd(), pArgs = crates.flatMap((c) => ["-p", c]);
     rust.push(["clippy", [...cargo, "clippy", ...pArgs, "--all-targets", "--locked", "--", "-D", "warnings"]]);
     if (crates.includes("pelway-gateway")) rust.push(["clippy:gateway-all-features", [...cargo, "clippy", "-p", "pelway-gateway", "--all-targets", "--all-features", "--locked", "--", "-D", "warnings"]]);
     if (crates.includes("pelway-contract")) rust.push(["clippy:contract-ts-rs", [...cargo, "clippy", "-p", "pelway-contract", "--all-targets", "--features", "ts-rs", "--locked", "--", "-D", "warnings"]]);
     if (plan.contract_typegen_check) rust.push(["contract:typegen-check", ["mise", "run", "contract:typegen-check"]]);
     rust.push(["nextest", [...cargo, "nextest", "run", ...pArgs, "--locked", "--profile", "ci", "--no-tests=pass"]]);
     if (crates.includes("pelway-gateway")) rust.push(["nextest:gateway-all-features", [...cargo, "nextest", "run", "-p", "pelway-gateway", "--all-features", "--locked", "--profile", "ci-all-features", "--no-tests=pass"]]);
-    if (plan.rust_doc_crates.length) rust.push(["doctest", [...cargo, "test", "--doc", ...plan.rust_doc_crates.flatMap((c) => ["-p", c]), "--locked"]]);
+    if (docCrates.length) rust.push(["doctest", [...cargo, "test", "--doc", ...docCrates.flatMap((c) => ["-p", c]), "--locked"]]);
   } else if (plan.contract_typegen_check) rust.push(["contract:typegen-check", ["mise", "run", "contract:typegen-check"]]);
   if (rust.length) lanes.rust = rust;
   for (const k of ["hk_check", "typos_check", "hk_validate", "toolchain_check", "fnox_check", "pitchfork_check", "deny_check", "actions_lock_check", "shellcheck", "doc_links_check", "media_dirs_check", "ael_check"] as BoolKey[]) {
@@ -301,7 +308,9 @@ function buildTargetedLanes(scriptDir: string, plan: Plan, scriptTestJobs: strin
   if (stat.length) lanes.static = stat;
   if (plan.client_verify) lanes.client = [["client:verify", ["mise", "run", "client:verify"]]];
   const stCmd = ["bash", join(scriptDir, "script-test.sh"), "--jobs", scriptTestJobs];
-  if (plan.script_tests_all) lanes["script-test"] = [["script-test", stCmd]];
+  // Windows では mise のタスク（run_windows）が、実行しないことを表示して終わる。
+  if (WINDOWS && (plan.script_tests_all || plan.script_tests.length)) lanes["script-test"] = [["script-test", ["mise", "run", "script-test"]]];
+  else if (plan.script_tests_all) lanes["script-test"] = [["script-test", stCmd]];
   else if (plan.script_tests.length) lanes["script-test"] = [["script-test", [...stCmd, ...plan.script_tests.flatMap((t) => ["--only", t])]]];
   return lanes;
 }
@@ -318,8 +327,10 @@ async function runTargeted(root: string, plan: Plan, lanes: Record<string, LaneI
   const startedAt = performance.now();
   await Promise.all(Object.values(lanes).map(async (items) => {
     for (const [name, cmd] of items) {
-      const p = Bun.spawn(["bash", "-c", 'exec "$@" 2>&1', "_", ...cmd], { cwd: root, env: runEnv, stdout: "pipe" });
-      const [out, rc] = await Promise.all([new Response(p.stdout).text(), p.exited]);
+      // Windows の bash は WSL に解決されるため、直接起動して stdout のあとに stderr をつなぐ。
+      const p = Bun.spawn(WINDOWS ? cmd : ["bash", "-c", 'exec "$@" 2>&1', "_", ...cmd], { cwd: root, env: runEnv, stdout: "pipe", stderr: WINDOWS ? "pipe" : "inherit" });
+      const [stdout, stderr, rc] = await Promise.all([new Response(p.stdout).text(), p.stderr ? new Response(p.stderr).text() : "", p.exited]);
+      const out = stdout + stderr;
       process.stdout.write(`=== [verify] ${name} ===\n${out}${out && !out.endsWith("\n") ? "\n" : ""}`);
       if (rc !== 0) { process.stderr.write(`FAIL: ${name} (exit ${rc})\n`); failures.push([name, rc]); break; }
     }

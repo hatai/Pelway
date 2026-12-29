@@ -26,7 +26,7 @@ fn validate_generated_file(path: &Path) -> Result<()> {
     if path.extension().and_then(|ext| ext.to_str()) != Some("ts") {
         return Err(format!("{} is not a .ts file", path.display()).into());
     }
-    // 比較器（scripts/contract-generated-diff）と同じく先頭行の完全一致で判定し、
+    // 比較器（scripts/contract-generated-diff.ts）と同じく先頭行の完全一致で判定し、
     // ts-rs に触れた手書きコメントのファイルを生成物と誤認して消さないようにする。
     // 改行は \n だけで区切る。lines() は末尾の \r も外すため、CRLF のファイルを
     // 生成物と誤認して比較器（read は \r を残す）と判定が分かれる。
@@ -64,6 +64,14 @@ fn reject_symlink_components(path: &Path) -> Result<()> {
 // 削除・書き出しが及ぶ。chdir 後のカレントディレクトリは inode を指し続けるため、
 // パスが並行して差し替わっても操作は開いた実体の中にだけ及ぶ（scripts/worktree-setup-copy
 // と同じ型。Rust 標準には dir_fd 操作が無いため chdir で基点を pin する）。
+/// Windows の canonicalize が付ける `\\?\` を外す。要求したパスには付いていないため。
+fn without_verbatim_prefix(path: PathBuf) -> PathBuf {
+    match path.to_str().and_then(|p| p.strip_prefix(r"\\?\")) {
+        Some(plain) if cfg!(windows) => PathBuf::from(plain),
+        _ => path,
+    }
+}
+
 fn enter_output_dir(out_dir: &Path) -> Result<()> {
     reject_symlink_components(out_dir)?;
     if !out_dir.exists() {
@@ -78,7 +86,7 @@ fn enter_output_dir(out_dir: &Path) -> Result<()> {
     // pin の正当性はパスではなく実体で確かめる。検査中に親が差し替わって着いた先が別の
     // 作業ツリーなら、その実体の canonical パスは要求したパスと必ずずれる。一致するときだけ
     // カレントディレクトリは要求どおりの実体で、以降の相対操作はそこにだけ及ぶ。
-    let landed = fs::canonicalize(".")?;
+    let landed = without_verbatim_prefix(fs::canonicalize(".")?);
     if landed != out_dir {
         return Err(format!(
             "{} resolves to {}; refusing to write",

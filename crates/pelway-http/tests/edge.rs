@@ -129,7 +129,7 @@ fn serve_with_store_binds_loopback_and_refuses_others() {
     ));
 }
 
-// serve_with_logger_urandom: salt を /dev/urandom から読み、ループバックで待ち受ける。
+// serve_with_logger_urandom: salt を OS の乱数源から取り、ループバックで待ち受ける。
 #[test]
 fn serve_with_logger_urandom_binds_loopback() {
     let sink = Arc::new(MemorySink::new());
