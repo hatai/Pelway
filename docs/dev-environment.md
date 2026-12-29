@@ -739,6 +739,20 @@ container run --rm alpine echo hello   # hello 程度の smoke
   - 止まっていたときの戻し方: 状態ファイル（`$XDG_STATE_HOME/pelway/agent-watch.json`、未設定なら `~/.local/state/pelway/agent-watch.json`）は消さず、`agent-watch.json.bak-<日付>` に名前を変えてから、本体 checkout で `pitchfork start agent-watch` する（状態が無い初回の起動は既存のスレッドを記録するだけで、止まっていた間の古い完了をまとめて送らない）。状態ファイルを動かすのは hatai の OK があるときだけ。
 - v0.7 の05章が想定する起動単位（postgres・server・runner など）は、実装された時点で loopback 限定の定義を `pitchfork.toml` に足す。
 
+## 見張りの PATH（conductor-watch の unit）
+
+`pelway-conductor-watch.service` の PATH には mise の shims（`~/.local/share/mise/shims`）が要る。mise で入れたツールは shims からしか見つからず、systemd のユーザーサービスの既定の PATH には入らないため。
+
+- PATH は drop-in `~/.config/systemd/user/pelway-conductor-watch.service.d/path.conf` が決める。`scripts/conductor-watch-ensure.sh` が、shims の入った `path.conf` を作るか、既存の PATH に足す。shims が入っていれば書き換えないので、ほかの場所を足すときはこのファイルの PATH を手で直してよい。
+- `systemctl --user edit` で作る `override.conf` では PATH を直せない。`path.conf` が名前の順で後に読まれ、そちらが勝つ。
+
+見張りの `slots.json` が `issue-list-failed` のまま戻らないときは、次の順で直す。
+
+1. `watch.log`（`slots.json` と同じ場所）の `WATCHER path-incomplete` の行を探す。`missing=` が見つからなかったもの、`path=` が見張りの使った PATH である。
+2. 行があれば `scripts/conductor-watch-ensure.sh` を実行する。`path.conf` を直したときは、見張りも起動し直す。`path.conf` を手で直したときは、`systemctl --user daemon-reload` のあと `systemctl --user restart pelway-conductor-watch.service` で適用する。`missing=` に出たツールが入っていないときは、`mise install` などで入れてから起動し直す。
+3. 行が無ければ PATH ではなく `gh` の失敗である。`gh issue list --repo hatai/Pelway --limit 1` を手で実行し、出たエラー（ログイン切れ、API の上限など）を直す。
+4. 次の巡回のあと、`slots.json` の `status` が `ok` に戻ったことを確かめる。
+
 ## 既知の事項・未解決
 
 1. **WSL の `/` shared mount 警告**: podman の rootless 実行時に出ることがある。smoke には影響しないが、bind mount を使う場面への影響は未確認。実使用時に検証する。

@@ -156,6 +156,24 @@ else
   echo "skip 5: linuxbrew git is not installed"
 fi
 
+# 試験 6: mise の shims が PATH に無い・fnox が見つからないことを、起動時に 1 行で残す（Issue #892）。
+# 見張りが PATH に足す linuxbrew に fnox があるマシンでは、fnox の欠けは確かめられない
+SHIMS="$ROOT/home/.local/share/mise/shims"
+mkdir -p "$SHIMS"
+reset
+run_watch 2 "$ROOT/bin:$ROOT/sysbin"
+check "6: missing shims are logged once with PATH" \
+  test "$(grep -cE "^WATCHER path-incomplete missing=mise-shims[^ ]* path=.*$ROOT/sysbin" "$LOG")" = 1
+if [[ ! -x /home/linuxbrew/.linuxbrew/bin/fnox ]]; then
+  reset
+  run_watch 1 "$ROOT/bin:$SHIMS:$ROOT/sysbin"
+  check "6: missing fnox is logged" has "$LOG" "WATCHER path-incomplete missing=fnox path="
+fi
+reset
+printf '#!/usr/bin/env bash\n' > "$SHIMS/fnox"; chmod +x "$SHIMS/fnox"
+run_watch 1 "$ROOT/bin:$SHIMS:$ROOT/sysbin"
+check "6: a complete PATH logs nothing" nhas "$LOG" "path-incomplete"
+
 if ((${#failures[@]})); then
   printf '\n%d failed\n' "${#failures[@]}"
   cat "$LOG"

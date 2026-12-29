@@ -104,6 +104,36 @@ have_systemd() {
   command -v systemctl >/dev/null 2>&1 && systemctl --user list-units >/dev/null 2>&1
 }
 
+# unit の PATH を決める drop-in（path.conf）に、mise の shims を必ず入れる（Issue #892）。drop-in の PATH は
+# import-environment より優先されるため、shims の無い PATH が残っていると、起動し直しても直らない。
+# すでに入っていれば触らず、PATH の行に無ければ先頭に足し、PATH の行が無ければ足す（ほかの行は残す）。
+# 書き換えたら 0、変える必要が無ければ 1 を返す。
+ensure_path_dropin() {
+  local file="$1" sub="/.local/share/mise/shims" line new="" found=0 changed=0
+  local re="^(Environment=(.*[\"'[:space:]])?PATH=)(.*)\$"
+  if [[ -f "$file" ]]; then
+    while IFS= read -r line || [[ -n "$line" ]]; do
+      if [[ "$line" =~ $re ]]; then
+        found=1
+        if [[ "$line" != *"%h$sub"* && "$line" != *"$HOME$sub"* ]]; then
+          line="${BASH_REMATCH[1]}%h$sub:${BASH_REMATCH[3]}"
+          changed=1
+        fi
+      fi
+      new+="$line"$'\n'
+    done < "$file"
+  fi
+  if ((!found)); then
+    changed=1
+    new+="[Service]"$'\n'"Environment=\"PATH=%h/.local/bin:%h$sub:/home/linuxbrew/.linuxbrew/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin\""$'\n'
+  fi
+  ((changed)) || return 1
+  if ! { mkdir -p "${file%/*}" && printf '%s' "$new" > "$file"; }; then
+    echo "conductor-watch-ensure: $file を書けませんでした" >&2
+    return 1
+  fi
+}
+
 # 確認から起動までを排他にし、同時実行による二重起動を防ぐ。
 if command -v flock >/dev/null 2>&1; then
   exec 9>"$STATE/ensure.lock"
@@ -113,6 +143,7 @@ fi
 # systemd が使える環境では unit を常に最新化する。呼ばれるたびに書き直すことで、
 # checkout の移動や定義の変更に古い unit が残ったままにならない。
 mode=direct
+path_changed=0
 if have_systemd; then
   mode=systemd
   udir="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"
@@ -131,6 +162,10 @@ StandardError=append:$STATE/watch.log
 [Install]
 WantedBy=default.target
 EOF
+  if ensure_path_dropin "$udir/$UNIT.d/path.conf"; then
+    path_changed=1
+    echo "unit $UNIT の PATH に mise の shims を入れました（$udir/$UNIT.d/path.conf）"
+  fi
   systemctl --user daemon-reload
 fi
 
@@ -144,12 +179,12 @@ if [[ "$mode" == systemd ]]; then
     kill_pids "$foreign"
     echo "unit 外の見張り（pid: $(echo "$foreign" | tr '\n' ' ')）を unit $UNIT に置き換えます"
   fi
-  if systemctl --user is-active --quiet "$UNIT" && [[ "$unit_pid" != "0" ]]; then
+  # 動いている見張りは古い PATH のままなので、drop-in を直した回だけは起動し直す。
+  if ((!path_changed)) && systemctl --user is-active --quiet "$UNIT" && [[ "$unit_pid" != "0" ]]; then
     echo "conductor-watch.sh はすでに unit $UNIT で動いています（pid: $unit_pid）"
     exit 0
   fi
-  # 見張りが t3・gh を PATH から見つけられるよう、現在の環境変数を
-  # ユーザーマネージャに取り込む（unit ファイルには環境を書き込まない）。
+  # 現在の環境変数をユーザーマネージャに取り込む（見張りの PATH は上の drop-in が決める）。
   vars=(PATH)
   [[ -n "${XDG_STATE_HOME:-}" ]] && vars+=(XDG_STATE_HOME)
   for v in PELWAY_WATCH_DEVELOPER PELWAY_WATCH_DISK_LOW_GB; do
@@ -160,7 +195,7 @@ if [[ "$mode" == systemd ]]; then
     fi
   done
   systemctl --user import-environment "${vars[@]}" 2>/dev/null || true
-  systemctl --user start "$UNIT"
+  systemctl --user restart "$UNIT"  # 止まっていれば start と同じ
 else
   # セッションを切り離していない見張り（nohup & など、起動元に道連れにされる形）は
   # 切り離した形に置き換える。正しく切り離された見張り（セッションリーダー）は採用する。
