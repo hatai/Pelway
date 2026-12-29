@@ -7,8 +7,9 @@
 set -uo pipefail
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-ROOT="$(mktemp -d)"
-trap 'rm -rf "$ROOT"' EXIT
+ROOT="$(cd -P "$(mktemp -d)" && pwd)"
+server=""
+trap '[[ -n "$server" ]] && kill "$server" 2>/dev/null; rm -rf "$ROOT"' EXIT
 failures=()
 LOG="$ROOT/t3-calls"
 FILE="$ROOT/home/.config/pelway-agent-notify/conductor-thread-id"
@@ -28,7 +29,6 @@ git -C "$TEST_REPO" add -A
 git -C "$TEST_REPO" commit -qm init
 cp "$REPO/agent-team.toml.example" "$TEST_REPO/agent-team.toml"
 git -C "$TEST_REPO" worktree add -q --detach "$NEW_WT_PATH" HEAD
-trap 'rm -rf "$ROOT"' EXIT
 
 # 期待する本文（スクリプトの決まった文と完全一致で比べる）
 STOP_WANT="恒久交代を始める（docs/agents/conductor-context.md の「恒久交代」）。案件を進める操作（スレッドの起動・指示、マージ、ラベル、コメント、ステータス変更）を止め、引き継ぎの記録を指揮役の作業ログと patrol-state.json に書き出して、このターンを終える。以後は操作しない。scheduled task や起こしで起きても、巡回も patrol-state.json の書き込みもせずにターンを終える。"
@@ -548,6 +548,45 @@ run "" --from "$OLD" --to "$NEW"; rc=$?
 check "missing pelway-agent-watch exits non-zero" [ "$rc" -ne 0 ]
 check "missing pelway-agent-watch makes no t3 calls" [ ! -s "$LOG" ]
 mv "$ROOT/watch.bak" "$ROOT/home/.local/bin/pelway-agent-watch"
+
+# T3_BIN を渡さないときの t3 の選び方。
+# start_server <パス>: bash の写しを t3 の名前で置いて走らせ、偽の T3 サーバーにする
+# （/proc/<pid>/exe がその実体のパスを指す）。pid は $server に入れる
+start_server() {
+  mkdir -p "$(dirname "$1")"; cp "$(readlink -f "$(type -P bash)")" "$1"; chmod 755 "$1"
+  "$1" -c 'while :; do read -r -t 60 <> <(:); done' >/dev/null 2>&1 &
+  server=$!
+  for _ in {1..100}; do [[ "$(readlink "/proc/$server/exe")" == "$1" ]] && return 0; sleep 0.05; done
+  echo "fake server did not start: $1" >&2; return 1
+}
+stop_server() { kill "$server"; wait "$server" 2>/dev/null; server=""; }
+# run_unset <HOME> <PATH の先頭>: T3_BIN なしで実行する。サーバーの t3（bash の写し）が選ばれると、
+# カレントの thread をスクリプトとして実行し、自分の場所を t3-used に残す
+run_unset() {
+  rm -f "$LOG" "$LOG".* "$ROOT/t3-used"
+  (cd "$ROOT/cwd" && env -u T3_BIN HOME="$1" PATH="$2:$PATH" LOG="$LOG" PELWAY_REBUILD_ALLOW_WORKTREE=1 NEW_WT="$NEW_WT_PATH" \
+    bash "$TEST_REPO/scripts/conductor-rebuild" --from "$OLD" --to "$NEW") >"$ROOT/out" 2>"$ROOT/err"
+}
+mkdir -p "$ROOT/cwd" "$ROOT/failbin" "$ROOT/okbin" "$ROOT/empty-home/.local/bin"
+printf 'echo "$BASH" >>"%s"\nexec "%s" thread "$@"\n' "$ROOT/t3-used" "$ROOT/t3" > "$ROOT/cwd/thread"
+printf '#!/usr/bin/env bash\nexit 1\n' > "$ROOT/failbin/t3"; chmod +x "$ROOT/failbin/t3"
+cp "$ROOT/t3" "$ROOT/okbin/t3"
+cp "$ROOT/home/.local/bin/pelway-agent-watch" "$ROOT/empty-home/.local/bin/"
+ln -s "$ROOT/home" "$ROOT/home-link"
+
+# HOME がシンボリックリンクでも、実行中のサーバーの t3 を使う（PATH の t3 は必ず失敗する）
+start_server "$ROOT/home/.t3/wsl-runtime/a/t3"
+run_unset "$ROOT/home-link" "$ROOT/failbin"; rc=$?
+stop_server
+check "symlinked HOME: succeeds" [ "$rc" -eq 0 ]
+check "symlinked HOME: running server's t3 used" grep -qxF "$ROOT/home/.t3/wsl-runtime/a/t3" "$ROOT/t3-used"
+
+# $HOME/.t3/wsl-runtime/ が無いとき、ほかの場所の t3 は使わず、PATH の t3 を使う
+start_server "$ROOT/fake/.t3/wsl-runtime/x/t3"
+run_unset "$ROOT/empty-home" "$ROOT/okbin"; rc=$?
+stop_server
+check "no runtime dir: t3 on PATH used" [ "$rc" -eq 0 ]
+check "no runtime dir: look-alike not executed" [ ! -e "$ROOT/t3-used" ]
 
 # worktree からの起動は止まる（PELWAY_REBUILD_ALLOW_WORKTREE を付けない）。
 # 試すのはコミット済みの版（git worktree add は HEAD を取り出す）
