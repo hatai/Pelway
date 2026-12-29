@@ -15,7 +15,7 @@
 use std::time::Duration;
 
 use pelway_contract::store::PurposeId;
-use pelway_llm::{ChatMessage, ChatRequest};
+use pelway_llm::{ChatMessage, ChatRequest, LlmError};
 use pelway_runner::demo::{DemoLlmConfig, MODE_ENV};
 
 /// 本物の LLM につながる設定かを確かめる。台本モードになるなら理由と直し方を返す（キーの値は入れない）。
@@ -83,6 +83,37 @@ fn unusable_key_or_script_mode_is_an_error() {
     assert_eq!(check(&[renamed, ("OTHER_KEY", "dummy-secret")]), Ok(()));
 }
 
+/// 失敗の種類だけを書く。[`LlmError`] の中身には応答の本文が入ることがあるので出さない。
+fn failure_kind(error: &LlmError) -> String {
+    match error {
+        LlmError::NotSent(_) => "LLM に送れていない".to_owned(),
+        LlmError::OutcomeUnknown(_) => "LLM に送ったが、結果が分からない".to_owned(),
+        LlmError::Rejected { status, .. } => format!("LLM の提供元が拒否した（status {status}）"),
+        LlmError::Invalid(_) => "LLM の応答が不正（解釈の失敗かスキーマ違反）".to_owned(),
+    }
+}
+
+#[test]
+fn failure_kind_hides_the_reply_body() {
+    let body = || "応答の本文".to_owned();
+    for (error, expected) in [
+        (LlmError::NotSent(body()), "送れていない"),
+        (LlmError::OutcomeUnknown(body()), "結果が分からない"),
+        (
+            LlmError::Rejected {
+                status: 429,
+                body: body(),
+            },
+            "status 429",
+        ),
+        (LlmError::Invalid(body()), "応答が不正"),
+    ] {
+        let message = failure_kind(&error);
+        assert!(message.contains(expected), "{expected} が無い: {message}");
+        assert!(!message.contains(&body()), "本文が出ている: {expected}");
+    }
+}
+
 /// A/B 案の応答スキーマ（runner と同じ形）。
 fn ab_schema() -> serde_json::Value {
     serde_json::json!({
@@ -123,7 +154,7 @@ fn real_llm_generates_ab_proposals_passing_schema() {
             tokio::time::timeout(Duration::from_secs(60), gateway.chat(request)).await
         })
         .expect("timeout")
-        .expect("chat");
+        .unwrap_or_else(|error| panic!("{}", failure_kind(&error)));
 
     // 応答は A/B の形（非空白の option_a / option_b）を満たす。
     let value: serde_json::Value = serde_json::from_str(&reply.text).expect("JSON");
