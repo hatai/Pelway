@@ -16,7 +16,8 @@ export default {
     onSelectViewer: fn(),
     members: MEMBERS,
     messages: MESSAGES,
-    approvals: [APPROVAL_ITEM],
+    // カードも出すと会話がスクロールし、書体の届く順で位置が 1px ずれて、画像の比較が時々落ちる。カードは Timeline のストーリーで見せる。
+    approvals: [],
     handovers: [],
     onChangeAssignee: fn(),
     decisions: [],
@@ -36,15 +37,13 @@ export default {
 } satisfies StoryMeta<ChannelViewProps>;
 
 export const Connected: Story<ChannelViewProps> = {};
-// 会話をスクロールさせない理由は Offline と同じ。
-export const ScriptMode: Story<ChannelViewProps> = { args: { isScriptMode: true, approvals: [] } };
-export const Today: Story<ChannelViewProps> = { args: { view: "today" } };
+export const ScriptMode: Story<ChannelViewProps> = { args: { isScriptMode: true } };
+export const Today: Story<ChannelViewProps> = { args: { view: "today", approvals: [APPROVAL_ITEM] } };
 export const Connecting: Story<ChannelViewProps> = {
-  args: { connection: "connecting", channelName: null, viewers: [], messages: [], approvals: [], canPost: false },
+  args: { connection: "connecting", channelName: null, viewers: [], messages: [], canPost: false },
 };
 export const Offline: Story<ChannelViewProps> = {
-  // カードも出すと会話がスクロールし、書体の届く順で位置が 1px ずれて、画像の比較が時々落ちる。
-  args: { connection: "offline", offlineReason: "サーバーが起動していません。", canPost: false, approvals: [] },
+  args: { connection: "offline", offlineReason: "サーバーが起動していません。", canPost: false },
 };
 export const InfoOpen: Story<ChannelViewProps> = {
   play: async ({ canvasElement }) => {
@@ -59,4 +58,4 @@ export const ThreadOpen: Story<ChannelViewProps> = {
     await userEvent.click(within(canvasElement).getByRole("button", { name: "返信 2 件" }));
   },
 };
-export const NoMessages: Story<ChannelViewProps> = { args: { messages: [], approvals: [] } };
+export const NoMessages: Story<ChannelViewProps> = { args: { messages: [] } };

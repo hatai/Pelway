@@ -24,17 +24,30 @@ export function approvalItem(
   // 結果の記録と確定は、どちらも版を 1 つ上げる。その後に直した版には、前の送信の話を出さない。
   const isLatestResult = attempt !== undefined && attempt.card_version_approved + 1 === card.card_version;
   const confirmation = attempt?.confirmation;
+  const simulated = status === "sent" && card.simulated_send_id !== null;
+  // 送られなかった送信の記録も残っているので、今の状態になった送信だけを使う。
+  const isApproved =
+    attempt !== undefined &&
+    !simulated &&
+    status !== "awaiting" &&
+    status !== "other" &&
+    attempt.result?.kind !== "not_sent" &&
+    confirmation?.result !== "not_sent";
   return {
     ...rest,
     id: card.card_id,
     version: card.card_version,
     recipient: card.payload.recipient,
+    // サーバーのカードには、まだ理由の欄が無い。
+    reason: null,
     subject: card.payload.subject ?? null,
     body: card.payload.body,
+    deadline: card.deadline,
     decider: nameOf(card.decider),
     isDecider: card.decider === viewerId,
     status,
-    simulated: status === "sent" && card.simulated_send_id !== null,
+    simulated,
+    approvedAt: isApproved ? attempt.started_at : null,
     route: card.send_route,
     notSentReason: isLatestResult && attempt.result?.kind === "not_sent" ? attempt.result.reason : null,
     confirmedNotSent: confirmation?.result === "not_sent" && confirmation.card_version + 1 === card.card_version,

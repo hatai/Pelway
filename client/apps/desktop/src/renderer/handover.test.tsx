@@ -54,7 +54,9 @@ async function openAfterSend(locale: Locale = "ja") {
   expect(screen.queryByRole("region", { name: message(locale, "handover-title") })).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: message(locale, "decision-choose-option", { label: "A" }) }));
   fireEvent.click(screen.getByRole("button", { name: message(locale, "ext-send") }));
-  await screen.findByRole("region", { name: message(locale, "approval-sent") });
+  await screen.findByRole("region", {
+    name: message(locale, "approval-title", { address: TO, state: message(locale, "approval-sent") }),
+  });
   await viewAs("田中");
 }
 const region = () => screen.getByRole("region", { name: ja("handover-title") });
@@ -137,7 +139,7 @@ test("送信の結果が分からない間は、送ったと言い切らず、�
   await waitFor(() => expect(polls).toHaveLength(1));
   await viewAs("山本");
   fireEvent.click(screen.getByRole("button", { name: ja("ext-send") }));
-  await screen.findByRole("region", { name: ja("approval-unknown") });
+  await screen.findByRole("region", { name: ja("approval-title", { address: TO, state: ja("approval-unknown") }) });
   await poll();
   expect(fact("handover-decided")).toBe(ja("handover-decided-none"));
   expect(fact("handover-sent")).toBe(ja("handover-sent-none"));

@@ -14,6 +14,7 @@
   .pw-thread,
   .pw-conversation-card,
   .pw-approval-title,
+  .pw-approval-sent > summary,
   .pw-handover-title
 ):focus-visible {
   outline: var(--pw-cue-focus-ring-width) solid var(--pw-focus-ring);
@@ -551,7 +552,12 @@
 
 /* 地の色が濃いので、共通の枠の色では見えにくい。知らせの帯の中のボタンは地が明るいので、共通の色のままにする。
    「送る」などは枠と同じ色なので、すき間を空けて地の色を挟む。 */
-:is(.pw-approval-title, .pw-approval-actions .pw-button, .pw-approval-editor .pw-input):focus-visible {
+:is(
+  .pw-approval-title,
+  .pw-approval-sent > summary,
+  .pw-approval-actions .pw-button,
+  .pw-approval-editor .pw-input
+):focus-visible {
   outline-color: var(--pw-ext-fg);
   outline-offset: var(--pw-space-2);
 }
@@ -566,6 +572,23 @@
   color: var(--pw-ext-meta);
   font: var(--pw-type-note);
   letter-spacing: var(--pw-type-note-letter-spacing);
+}
+
+.pw-approval-reason {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font: var(--pw-type-note);
+  letter-spacing: var(--pw-type-note-letter-spacing);
+}
+
+.pw-approval-sent > summary {
+  cursor: pointer;
+  font: var(--pw-type-note);
+  letter-spacing: var(--pw-type-note-letter-spacing);
+}
+
+.pw-approval-sent[open] > summary {
+  margin-block-end: var(--pw-space-8);
 }
 
 .pw-approval-boundary {
@@ -617,7 +640,7 @@
 }
 
 /* 注記が「送る」と同じ行に入ると、「送る」が右端から離れる。 */
-.pw-approval-send + .pw-approval-label {
+.pw-approval-actions > .pw-approval-label {
   inline-size: 100%;
 }
 

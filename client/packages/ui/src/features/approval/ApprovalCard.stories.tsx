@@ -68,6 +68,13 @@ export const RevisionFailed: Story<ApprovalCardProps> = {
 };
 export const AwaitingLiveSend = withItem({ route: { kind: "live", from: "agent@example.com" } });
 export const AwaitingLoopback = withItem({ route: { kind: "loopback", from: "agent@example.com" } });
+/** 理由と期限があるカード。 */
+export const AwaitingWithReason = withItem({
+  reason:
+    "鈴木様から、当初の納期では検収の時間が取れないと連絡がありました。\n1週間延ばすと、全機能をまとめて納品できます。",
+  deadline: Date.UTC(2026, 11, 28, 9, 30),
+  route: { kind: "live", from: "agent@example.com" },
+});
 export const AwaitingOtherDecider = withItem({ isDecider: false });
 export const Checking = withItem({ checking: true, canAct: false });
 export const Outdated = withItem({ outdated: true, hasLatest: true, canAct: false });
@@ -83,6 +90,22 @@ export const NotSent = withItem({ notSentReason: "connect_failed" });
 export const ConfirmedNotSent = withItem({ confirmedNotSent: true });
 export const Sending = withItem({ status: "sending", canAct: false });
 export const Sent = withItem({ status: "sent", canAct: false });
+/** 「承認した内容」を開いたところ。 */
+export const SentOpened: Story<ApprovalCardProps> = {
+  args: {
+    item: {
+      ...APPROVAL_ITEM,
+      status: "sent",
+      route: { kind: "live", from: "agent@example.com" },
+      approvedAt: Date.UTC(2026, 11, 28, 1, 5),
+      canAct: false,
+    },
+  },
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(canvas.getByText(message("ja", "approval-content")));
+    await waitFor(() => expect(canvas.getByText(APPROVAL_ITEM.body, { normalizer: (text) => text })).toBeVisible());
+  },
+};
 export const SentSimulated = withItem({ status: "sent", simulated: true, canAct: false });
 export const Unknown = withItem({ status: "unknown", operationId: "op-1", canAct: false });
 export const Closed = withItem({ status: "other", canAct: false });
