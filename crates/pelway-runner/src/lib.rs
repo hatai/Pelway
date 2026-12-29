@@ -320,6 +320,23 @@ impl Runner {
         }
     }
 
+    /// この runner が動かす AI Bot。
+    #[must_use]
+    pub fn bot_member_id(&self) -> &MemberId {
+        &self.inner.config.bot_member_id
+    }
+
+    /// チャンネルで案か下書きを作っているタスクの数（#1747）。帳簿を読めなければ `None`。
+    #[must_use]
+    pub fn working_count(&self, channel_id: &ChannelId) -> Option<usize> {
+        let book = self.inner.book.lock().ok()?;
+        let working = book
+            .tasks
+            .values()
+            .filter(|t| &t.channel_id == channel_id && t.state == TaskState::Working);
+        Some(working.count())
+    }
+
     /// タスク 1 件を読む。
     #[must_use]
     pub fn task(&self, task_id: &RunnerTaskId) -> Option<RunnerTask> {

@@ -85,6 +85,8 @@ export interface FakePelwayServer {
   mailResult: SendResult;
   /** AI Bot の応答の出どころ。既定は LLM。 */
   llmMode: LlmMode;
+  /** AI Bot が案か下書きを作っている依頼の数。 */
+  botWorking: number;
   /** 送信した宛先と本文（送った順）。 */
   sends: { recipient: string; body: string }[];
   /** 田中の依頼で runner が作る、山本が承認者のメールのカードを足す。 */
@@ -640,6 +642,7 @@ export function createFakePelwayServer(): FakePelwayServer {
   };
 
   const llm: { mode: LlmMode } = { mode: "live" };
+  const bot = { working: 0 };
   const serve = async (request: RecordedRequest): Promise<Response> => {
     if (request.path === "/v1/server/status") {
       return request.method === "GET" ? json(200, { status: "ready", llm: llm.mode }) : methodNotAllowed();
@@ -676,6 +679,23 @@ export function createFakePelwayServer(): FakePelwayServer {
       const channelId = decodeURIComponent(listed[1] ?? "");
       const inChannel = [...cards.values()].filter((card) => card.channel_id === channelId);
       return json(200, inChannel.map((card) => card.card_id).sort());
+    }
+    const botStatus = /^\/v1\/channels\/([^/]+)\/bot-status$/.exec(request.path);
+    if (botStatus !== null) {
+      if (request.method !== "GET") return methodNotAllowed();
+      const actor = actorOf(request);
+      if (actor === undefined) return badRequest();
+      const isParticipant = channel.members.some(({ member_id }) => member_id === actor);
+      if (decodeURIComponent(botStatus[1] ?? "") !== DEMO_CHANNEL_ID || !isParticipant) return notFound();
+      const waitingCards = [...cards.values()].filter(({ state }) =>
+        ["awaiting_send_approval", "outcome_unknown"].includes(state),
+      );
+      const waiting = board.pending(clock).length + waitingCards.length;
+      const bots = channel.members.filter(({ member_kind }) => member_kind === "bot");
+      return json(
+        200,
+        bots.map(({ member_id }) => ({ member_id, working: bot.working, waiting })),
+      );
     }
     if (isChannelPath(request.path)) {
       if (request.method !== "GET") return methodNotAllowed();
@@ -745,6 +765,12 @@ export function createFakePelwayServer(): FakePelwayServer {
     },
     set llmMode(value: LlmMode) {
       llm.mode = value;
+    },
+    get botWorking() {
+      return bot.working;
+    },
+    set botWorking(value: number) {
+      bot.working = value;
     },
     addMessage,
     cards,

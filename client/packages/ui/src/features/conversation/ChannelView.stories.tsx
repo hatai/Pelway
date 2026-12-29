@@ -27,7 +27,7 @@ export default {
     view: "channel",
     onSelectView: fn(),
     today: { status: "ready", decisions: [DECISION_ITEM], mails: [MAIL], requests: [] },
-    aiWaiting: 1,
+    aiStatuses: [{ memberId: "agent", working: 0, waiting: 1 }],
     isScriptMode: false,
     decideKey: () => null,
     onPost: fn(async () => true),

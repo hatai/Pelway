@@ -192,24 +192,34 @@ test("情報パネルに、参加者が人と AI Bot に分かれて出る", asy
   expect(names("AI Bot")).toEqual(["ハル"]);
 });
 
-test("情報パネルの「判断待ち」は、表示ユーザーに見える分だけを数え、決まると消える", async () => {
-  server.addDecision("どちらで返しますか", "延ばす", "先に一部を納める");
-  server.addCard("card-1", "納期を2週間延ばしたいです。");
+test("情報パネルの AI Bot に、作業中と判断待ちが、どの表示ユーザーでも同じに出る", async () => {
+  server.botWorking = 1;
   render(App, { props: { locale: "ja", fetch: server.fetch } });
   await waitFor(() => expect(polls).toHaveLength(1));
-  const waiting = () => within(side("情報")).queryByText(/^判断待ち/)?.textContent ?? null;
+  const badges = () => {
+    const row = within(side("情報")).getByText("ハル").closest("li");
+    return [...(row?.querySelectorAll(".pw-member-status .pw-badge") ?? [])].map((badge) => badge.textContent);
+  };
   const viewAs = async (name: string) => {
     fireEvent.click(option(name));
     await waitFor(() => expect(option(name).getAttribute("aria-selected")).toBe("true"));
     await poll();
   };
-  // 田中は依頼した人で、メールの承認待ちだけが見える。
-  await waitFor(() => expect(waiting()).toBe("判断待ち 1"));
-  await viewAs("山本");
-  await waitFor(() => expect(waiting()).toBe("判断待ち 2"));
-  await viewAs("佐藤");
-  await waitFor(() => expect(waiting()).toBeNull());
-  await viewAs("山本");
+  await waitFor(() => expect(badges()).toEqual(["作業中"]));
+
+  server.botWorking = 0;
+  server.addDecision("どちらで返しますか", "延ばす", "先に一部を納める");
+  await poll();
+  // 田中は依頼した人で、決める人ではない。
+  await waitFor(() => expect(badges()).toEqual(["判断待ち 1"]));
+  server.addCard("card-1", "納期を2週間延ばしたいです。");
+  for (const name of ["佐藤", "山本"]) {
+    await viewAs(name);
+    await waitFor(() => expect(badges()).toEqual(["判断待ち 2"]));
+  }
   fireEvent.click(await screen.findByRole("button", { name: "案Bに決める" }));
-  await waitFor(() => expect(waiting()).toBe("判断待ち 1"));
+  await waitFor(() => expect(server.requests.at(-1)?.path).toMatch(/decide$/));
+  server.botWorking = 1;
+  await poll();
+  await waitFor(() => expect(badges()).toEqual(["作業中", "判断待ち 1"]));
 });

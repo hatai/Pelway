@@ -6,6 +6,7 @@ import { LiveError, LiveSession, MESSAGE_PAGE_LIMIT, type LiveSessionOptions, ty
 const STATUS = "/v1/server/status";
 const CHANNELS = `/v1/workspaces/${DEMO_WORKSPACE_ID}/channels`;
 const APPROVALS = `/v1/channels/${DEMO_CHANNEL_ID}/approvals`;
+const BOTS = `/v1/channels/${DEMO_CHANNEL_ID}/bot-status`;
 const INBOX = `/v1/workspaces/${DEMO_WORKSPACE_ID}/inbox`;
 const DECISIONS = `/v1/workspaces/${DEMO_WORKSPACE_ID}/decisions`;
 const EMPTY_INBOX = { needs_my_decision: [], my_requests: [] };
@@ -61,6 +62,7 @@ describe("取得", () => {
       actorId: "m-tanaka",
       canPost: false,
       llmMode: null,
+      botStatuses: [],
     });
     await session.refresh();
     expect(server.requests.map((r) => [r.method, r.path, r.query.get("actor")])).toEqual([
@@ -70,6 +72,7 @@ describe("取得", () => {
       ["GET", APPROVALS, "m-tanaka"],
       ["GET", DECISIONS, "m-tanaka"],
       ["GET", MESSAGES, "m-tanaka"],
+      ["GET", BOTS, "m-tanaka"],
     ]);
     expect(session.getSnapshot()).toEqual({
       connection: "connected",
@@ -82,6 +85,7 @@ describe("取得", () => {
       actorId: "m-tanaka",
       canPost: true,
       llmMode: "live",
+      botStatuses: [{ member_id: "m-hal", working: 0, waiting: 0 }],
     });
   });
 
@@ -109,7 +113,7 @@ describe("取得", () => {
       return new Response(null, { status: 500 });
     };
     expect(await failure(session.refresh())).toEqual(["status", 500]);
-    const empty = { messages: [], approvals: [], handovers: [], decisions: [], inbox: null };
+    const empty = { messages: [], approvals: [], handovers: [], decisions: [], inbox: null, botStatuses: [] };
     const loaded = { ...empty, channel: server.channel, actorId: "m-tanaka", canPost: false, llmMode: "live" as const };
     expect(whileLoading).toEqual({ connection: "connecting", ...loaded });
     expect(session.getSnapshot()).toEqual({ connection: "offline", ...loaded });
@@ -119,14 +123,14 @@ describe("取得", () => {
     server.requests.length = 0;
     await session.refresh();
     expect(session.createPost("履歴を取った後")).not.toBeNull();
-    expect(server.requests.map((r) => r.path)).toEqual([STATUS, CHANNELS, INBOX, APPROVALS, DECISIONS, MESSAGES]);
+    expect(server.requests.map((r) => r.path)).toEqual([STATUS, CHANNELS, INBOX, APPROVALS, DECISIONS, MESSAGES, BOTS]);
   });
 
   test("最初の表示ユーザーがメンバーに居ないとき、替わりの人として 1 回だけ取る", async () => {
     const { server, session } = setup({ actorId: "m-unknown" });
     await session.refresh();
     expect(session.getSnapshot().actorId).toBe("m-tanaka");
-    expect(server.requests.map((r) => r.path)).toEqual([STATUS, CHANNELS, INBOX, APPROVALS, DECISIONS, MESSAGES]);
+    expect(server.requests.map((r) => r.path)).toEqual([STATUS, CHANNELS, INBOX, APPROVALS, DECISIONS, MESSAGES, BOTS]);
   });
 
   test("1 ページに収まらない履歴は、after_seq で続きを取る", async () => {
@@ -253,6 +257,7 @@ describe("表示ユーザー", () => {
         memberId,
         memberId,
         memberId,
+        memberId,
       ]);
     }
     expect(session.switchActor("m-hal")).toBe(false);
@@ -279,6 +284,7 @@ describe("表示ユーザー", () => {
     expect(server.requests.map((r) => r.query.get("actor"))).toEqual([
       null,
       "居ない 人",
+      "m-tanaka",
       "m-tanaka",
       "m-tanaka",
       "m-tanaka",
@@ -412,4 +418,26 @@ test("本文・client_msg_id・応答の中身を console にもエラーにも�
   } finally {
     for (const spy of spies) spy.mockRestore();
   }
+});
+
+describe("AI Bot の状態", () => {
+  const load = async (reply: () => Response) => {
+    const { server, session } = setup();
+    server.responder = (request, serve) => (request.path === BOTS ? reply() : serve(request));
+    return { session, refreshed: await failure(session.refresh()) };
+  };
+
+  test("404 なら空にして、つながったままにする", async () => {
+    const { session } = await load(() => new Response('{"code":"not_found"}', { status: 404 }));
+    expect(session.getSnapshot()).toMatchObject({ connection: "connected", botStatuses: [] });
+  });
+
+  test.each([[{}], [[{ member_id: "m-hal", working: "1", waiting: 0 }]], [[{ member_id: "m-hal", working: 1 }]]])(
+    "契約の形でない応答 %j は受け入れない",
+    async (body) => {
+      const { session, refreshed } = await load(() => json(body));
+      expect(refreshed).toEqual(["response", null]);
+      expect(session.getSnapshot()).toMatchObject({ connection: "offline", botStatuses: [] });
+    },
+  );
 });

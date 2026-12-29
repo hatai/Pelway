@@ -183,6 +183,8 @@ pub enum Route {
     Inbox,
     /// チャンネルの承認カードの一覧（#1623。channel 経路）。
     ChannelApprovals,
+    /// チャンネルの AI Bot の状態（#1747。channel 経路）。
+    BotStatus,
     /// A/B 決定の判断待ちの作成・一覧（#328。workspace 経路）。
     Decisions,
     /// A/B 決定の確定（#328。判断待ちの経路）。
@@ -451,6 +453,11 @@ pub enum Event {
     },
     /// チャンネルの承認カードの一覧を読み取った（#1623。件数もカードの ID も出さない）。
     ChannelApprovalsListed {
+        channel: Pseudonym,
+        actor: Pseudonym,
+    },
+    /// チャンネルの AI Bot の状態を読み取った（#1747。状態の中身は出さない）。
+    BotStatusRead {
         channel: Pseudonym,
         actor: Pseudonym,
     },

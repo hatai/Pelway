@@ -14,7 +14,7 @@ const SERVER_URL = "http://127.0.0.1:8787";
 const CHANNELS = `/v1/workspaces/${DEMO_WORKSPACE_ID}/channels`;
 const CHANNEL = `/v1/channels/${DEMO_CHANNEL_ID}`;
 const MESSAGES = `${CHANNEL}/messages`;
-const GET_ROUTES = [CHANNELS, CHANNEL, `${CHANNEL}/approvals`, MESSAGES];
+const GET_ROUTES = [CHANNELS, CHANNEL, `${CHANNEL}/approvals`, `${CHANNEL}/bot-status`, MESSAGES];
 const MEMBER = { "x-pelway-member-id": "m-tanaka", "x-pelway-member-kind": "human" };
 const REQUEST = { client_msg_id: "c-1", body: "本文", thread_root: null };
 const BAD_REQUEST = [400, { code: "bad_request" }] as const;
@@ -55,7 +55,7 @@ describe("偽の Pelway サーバー", () => {
       expect((await get(server, `${route}?actor=m-tanaka`)).status).toBe(200);
       // 実サーバーの trim が除くのは Rust の White_Space。U+0085 だけなら空なので 400、U+FEFF は残るので 200。
       expect(await code(await get(server, `${route}?actor=%C2%85`))).toEqual(BAD_REQUEST);
-      expect((await get(server, `${route}?actor=%EF%BB%BF`)).status).toBe(200);
+      expect((await get(server, `${route}?actor=%EF%BB%BF`)).status).toBe(route.endsWith("/bot-status") ? 404 : 200);
     }
     // `+` は実サーバーではデコードしない（空白にはならないので、空ではない actor として通る）。
     expect((await get(server, `${MESSAGES}?actor=+`)).status).toBe(200);
@@ -96,6 +96,9 @@ describe("偽の Pelway サーバー", () => {
       404,
       { code: "not_found" },
     ]);
+    for (const path of ["/v1/channels/ch-other/bot-status?actor=m-tanaka", `${CHANNEL}/bot-status?actor=m-outsider`]) {
+      expect(await code(await get(server, path))).toEqual([404, { code: "not_found" }]);
+    }
     expect(await code(await get(server, "/v1/workspaces/ws-other/channels?actor=m-tanaka"))).toEqual([200, []]);
     expect(await code(await get(server, "/v1/unknown?actor=m-tanaka"))).toEqual([404, { code: "not_found" }]);
     for (const [route, method] of [

@@ -810,6 +810,24 @@ impl ApprovalLedger {
         ids
     }
 
+    /// チャンネルで人の判断を待っているものの数。未決の A/B 決定と、承認待ちか送信結果が
+    /// 不明のカードを数える（#1747）。
+    #[must_use]
+    pub fn channel_waiting_count(&self, channel_id: &ChannelId) -> usize {
+        let decisions = self
+            .decisions
+            .values()
+            .filter(|d| &d.channel_id == channel_id && d.outcome.is_none());
+        let cards = self.cards.values().filter(|card| {
+            &card.channel_id == channel_id
+                && matches!(
+                    card.state,
+                    TaskState::AwaitingSendApproval | TaskState::OutcomeUnknown
+                )
+        });
+        decisions.count() + cards.count()
+    }
+
     /// カードの受け渡し記録（#89。古い順）。
     #[must_use]
     pub fn handoff_log(&self, card_id: &CardId) -> &[HandoffRecord] {
