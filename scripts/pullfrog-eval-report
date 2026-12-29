@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Render Pullfrog replay evaluation metrics as deterministic Markdown.
-usage: scripts/pullfrog-eval-report --runs RUNS.json --judgments JUDGMENTS.json
+usage: scripts/pullfrog-eval-report --runs RUNS.json --judgments JUDGMENTS.json --action-version VERSION --rubric-version N --model-id MODEL --taxonomy-version N
 The inputs are recorded run evidence and LLM judge output defined in docs/research/pullfrog-replay-rubric.md. The fixed cases are read directly from docs/research/pullfrog-shadow-operations.md.
 """
 import argparse
@@ -11,7 +11,15 @@ import re
 import sys
 from pathlib import Path
 SCHEMA_VERSION = 1
-RUBRIC_VERSION = 1
+REPO_ROOT = Path(__file__).resolve().parents[1]
+RUBRIC_VERSION_FILES = {
+    1: [Path("docs/research/pullfrog-replay-rubric.md")],
+    2: [Path("docs/research/pullfrog-replay-rubric-v2.md")],
+    3: [
+        Path("docs/research/pullfrog-replay-rubric-v2.md"),
+        Path("docs/research/pullfrog-replay-rubric-v3-delta.md"),
+    ],
+}
 CLASSES = ["形式・様式", "テスト不足", "設計", "止まる条件系", "事実誤認", "範囲外", "その他"]
 SCORED_CLASSES = set(CLASSES) - {"範囲外"}
 SEVERITIES = {"major", "minor"}
@@ -24,9 +32,6 @@ CASE_ID_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,79}$")
 FINDING_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,79}$")
 REPO_RE = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
 RUN_URL_RE = re.compile(r"^https://github\.com/([^/]+)/([^/]+)/actions/runs/([0-9]+)(?:/job/[0-9]+)?/?$")
-EXPECTED_ACTION_VERSION = "v0.1.166"
-EXPECTED_MODEL_ID = "glm-5.4"
-EXPECTED_TAXONOMY_VERSION = "1"
 ALLOWED_TARGET_REPOS = {"hatai/pelway", "hatai/pelway-pullfrog-eval"}
 def die(message):
     sys.stderr.write(f"pullfrog-eval-report: {message}\n")
@@ -86,7 +91,7 @@ def require_int(row, key, label, expected=None, minimum=None):
         die(f"{label} must be {requirement}")
     return value
 EXECUTION_KEYS = ("target_repo", "target_pr", "reviewed_base_sha", "reviewed_head_sha", "output_evidence_sha256", "instructions_sha", "action_version", "model_id", "taxonomy_version", "run_url", "run_attempt", "started_at")
-def validate_execution(execution, label):
+def validate_execution(execution, label, versions):
     if not isinstance(execution, dict):
         die(f"{label}.execution must be an object")
     target_repo = require_string(execution, "target_repo", f"{label}.execution.target_repo")
@@ -102,12 +107,13 @@ def validate_execution(execution, label):
     require_sha(execution, "instructions_sha", f"{label}.execution.instructions_sha")
     for key in ("action_version", "model_id", "taxonomy_version", "run_url", "started_at"):
         require_string(execution, key, f"{label}.execution.{key}")
-    if execution["action_version"] != EXPECTED_ACTION_VERSION:
-        die(f"{label}.execution.action_version must be {EXPECTED_ACTION_VERSION}")
-    if execution["model_id"] != EXPECTED_MODEL_ID:
-        die(f"{label}.execution.model_id must be {EXPECTED_MODEL_ID}")
-    if execution["taxonomy_version"] != EXPECTED_TAXONOMY_VERSION:
-        die(f"{label}.execution.taxonomy_version must be {EXPECTED_TAXONOMY_VERSION}")
+    action_version, model_id, taxonomy_version = versions
+    if execution["action_version"] != action_version:
+        die(f"{label}.execution.action_version must be {action_version}")
+    if execution["model_id"] != model_id:
+        die(f"{label}.execution.model_id must be {model_id}")
+    if execution["taxonomy_version"] != taxonomy_version:
+        die(f"{label}.execution.taxonomy_version must be {taxonomy_version}")
     run_match = RUN_URL_RE.fullmatch(execution["run_url"])
     if not run_match:
         die(f"{label}.execution.run_url must be a GitHub Actions run URL")
@@ -163,7 +169,7 @@ def validate_judge(row):
     if errors:
         die("judge errors are cannot-judge results, not usable input: " + "; ".join(errors))
     return {"model_id": model_id, "calls": row["calls"], "input_tokens": row["input_tokens"], "output_tokens": row["output_tokens"], "cost": cost}
-def load_runs(path):
+def load_runs(path, versions):
     data = load_json(path, "runs")
     require_int(data, "schema_version", "runs.schema_version", expected=SCHEMA_VERSION)
     rows = data.get("runs")
@@ -179,7 +185,7 @@ def load_runs(path):
             die(f"{label}.case_id must be a lowercase hyphenated id")
         if case_id in runs:
             die(f"duplicate run case_id: {case_id}")
-        runs[case_id] = validate_execution(row.get("execution"), label)
+        runs[case_id] = validate_execution(row.get("execution"), label, versions)
     copy_prs = None
     copy_rows = data.get("copy_prs")
     if copy_rows is not None:
@@ -217,9 +223,9 @@ def validate_case_judge(row, label):
     match_run_attempt = require_int(match_stage, "run_attempt", f"{label}.match.run_attempt", minimum=1)
     match_expected = require_sha256(match_stage, "expected_sha256", f"{label}.match.expected_sha256")
     return totals, match_output, match_run_url, match_run_attempt, match_expected
-def validate(data, fixed_cases, runs, copy_prs):
+def validate(data, fixed_cases, runs, copy_prs, versions, rubric_version):
     require_int(data, "schema_version", "schema_version", expected=SCHEMA_VERSION)
-    require_int(data, "rubric_version", "rubric_version", expected=RUBRIC_VERSION)
+    require_int(data, "rubric_version", "rubric_version", expected=rubric_version)
     judge = validate_judge(data.get("judge"))
     rows = data.get("cases")
     if not isinstance(rows, list) or not rows:
@@ -248,7 +254,7 @@ def validate(data, fixed_cases, runs, copy_prs):
         head_sha = require_sha(row, "head_sha", f"{label}.head_sha")
         if row["source_pr"] != fixed["source_pr"] or base_sha != fixed["base_sha"] or head_sha != fixed["head_sha"]:
             die(f"{label} does not match the fixed evaluation case: {case_id}")
-        execution, run_id = validate_execution(row.get("execution"), label)
+        execution, run_id = validate_execution(row.get("execution"), label, versions)
         if execution["reviewed_base_sha"] != fixed["base_sha"]:
             die(f"{label}.execution.reviewed_base_sha must match the fixed evaluation case base_sha")
         if execution["reviewed_head_sha"] != fixed["head_sha"]:
@@ -404,13 +410,36 @@ def render(judge, cases):
         for expected in counted["auxiliary_expected"]:
             lines.append(f"| {mdcell(case['case_id'])} | {mdcell(expected['id'])} | {mdcell(expected['class'])} | {expected['severity']} | {mdcell(expected['basis'])} |")
     return "\n".join(lines) + "\n"
+def validate_rubric_files(version):
+    paths = RUBRIC_VERSION_FILES.get(version)
+    if paths is None:
+        die(f"rubric version {version} is not registered")
+    missing = [path for path in paths if not (REPO_ROOT / path).is_file()]
+    if missing:
+        die(f"rubric version {version} has no version-controlled rubric file: {missing[0]}")
+
+
 def main(argv):
     parser = argparse.ArgumentParser(prog="scripts/pullfrog-eval-report", description="Render Pullfrog replay evaluation metrics as Markdown.")
     parser.add_argument("--runs", required=True, help="recorded replay runs JSON")
     parser.add_argument("--judgments", required=True, help="LLM judge output JSON")
+    parser.add_argument("--action-version", required=True, help="Pullfrog action version shared by every run")
+    parser.add_argument("--rubric-version", required=True, type=int, help="rubric version shared by every judgment")
+    parser.add_argument("--model-id", required=True, help="model ID shared by every run")
+    parser.add_argument("--taxonomy-version", required=True, help="taxonomy version shared by every run")
     args = parser.parse_args(argv)
-    runs, copy_prs = load_runs(args.runs)
-    judge, cases = validate(load_json(args.judgments, "judgments"), load_fixed_cases(), runs, copy_prs)
+    if not args.action_version:
+        die("--action-version must be a non-empty string")
+    if args.rubric_version < 1:
+        die("--rubric-version must be a positive integer")
+    if not args.model_id:
+        die("--model-id must be a non-empty string")
+    if not args.taxonomy_version:
+        die("--taxonomy-version must be a non-empty string")
+    validate_rubric_files(args.rubric_version)
+    versions = (args.action_version, args.model_id, args.taxonomy_version)
+    runs, copy_prs = load_runs(args.runs, versions)
+    judge, cases = validate(load_json(args.judgments, "judgments"), load_fixed_cases(), runs, copy_prs, versions, args.rubric_version)
     sys.stdout.write(render(judge, cases))
     return 0
 if __name__ == "__main__":
