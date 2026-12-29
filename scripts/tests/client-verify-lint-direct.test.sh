@@ -17,8 +17,12 @@ fixture="$(mktemp -d)" || fail_runtime "一時ディレクトリを作れない"
 log="$(mktemp)" || fail_runtime "ログの一時ファイルを作れない"
 caller_state="$fixture/caller-state"
 mise_state="$fixture/mise-state"
-mkdir -p "$caller_state" || fail_runtime "呼び出し元の状態ディレクトリの fixture を作れない"
-export MISE_STATE_DIR="$caller_state"
+tool_state="$fixture/tool-state"
+mise_config="$fixture/mise-config"
+mkdir -p "$caller_state" "$mise_config" || fail_runtime "状態ディレクトリの fixture を作れない"
+export MISE_STATE_DIR="$tool_state"
+export MISE_CONFIG_DIR="$mise_config"
+export MISE_TRUSTED_CONFIG_PATHS="$ROOT/mise.toml:$fixture/mise.toml"
 cleanup_fixture() {
   rm -rf -- "$fixture"
   rm -f -- "$log"
@@ -198,7 +202,7 @@ mise() {
     command mise "$@"
   )
 }
-if ! (cd "$fixture" && BUN_INSTALL_CACHE_DIR="$fixture/bun-cache" mise run client:bootstrap) >"$bootstrap_log" 2>&1; then
+if ! (cd "$fixture" && BUN_INSTALL_CACHE_DIR="$fixture/bun-cache" MISE_STATE_DIR="$caller_state" mise run client:bootstrap) >"$bootstrap_log" 2>&1; then
   tail -n 40 "$bootstrap_log" >&2
   fail_runtime "fixture の client:bootstrap が失敗した"
 fi
@@ -227,7 +231,7 @@ exec "$backup" "\$@"
 EOF
 chmod 755 "$binary"
 status=0
-(cd "$fixture" && BUN_INSTALL_CACHE_DIR="$fixture/bun-cache" mise run client:verify) >"$log" 2>&1 || status=$?
+(cd "$fixture" && BUN_INSTALL_CACHE_DIR="$fixture/bun-cache" MISE_STATE_DIR="$caller_state" mise run client:verify) >"$log" 2>&1 || status=$?
 grep -qF "run client:bootstrap cache=$fixture/bun-cache state=$mise_state" "$mise_calls" || fail_runtime "client:bootstrap に fixture の Bun cache と mise state が渡っていない"
 grep -qF "run client:verify cache=$fixture/bun-cache state=$mise_state" "$mise_calls" || fail_runtime "client:verify に fixture の Bun cache と mise state が渡っていない"
 if [[ "$status" -eq 0 ]]; then
