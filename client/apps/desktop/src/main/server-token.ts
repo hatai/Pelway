@@ -131,11 +131,17 @@ function isSaveRequest(value: unknown): value is SaveServerTokenRequest {
  * どのハンドラも引数を読む前に送り元を確かめ、信頼しない送り元は throw で拒む。それ以外の失敗は
  * 種類・キー・参照番号に変え、Electron が元のエラーの文（パスや OS の文）を画面へ送らないようにする。
  */
-export function registerServerTokenIpc(ipcMain: IpcMainLike, trustedOrigin: string, store: ServerTokenStore): void {
+export function registerServerTokenIpc(
+  ipcMain: IpcMainLike,
+  trustedOrigin: string,
+  store: ServerTokenStore,
+  redactor: { register(secret: string): void },
+): void {
   ipcMain.handle(SERVER_TOKEN_SAVE_CHANNEL, async (event, value): Promise<ServerTokenSaveReply> => {
     if (!isTrustedSender(event as IpcEventLike, trustedOrigin)) throw new Error("untrusted IPC sender");
     try {
       if (!isSaveRequest(value)) throw storageError();
+      redactor.register(value.token);
       await store.save(value.token);
       return { saved: true };
     } catch (error) {
@@ -145,7 +151,9 @@ export function registerServerTokenIpc(ipcMain: IpcMainLike, trustedOrigin: stri
   ipcMain.handle(SERVER_TOKEN_LOAD_CHANNEL, async (event): Promise<ServerTokenLoadReply> => {
     if (!isTrustedSender(event as IpcEventLike, trustedOrigin)) throw new Error("untrusted IPC sender");
     try {
-      return { token: await store.load() };
+      const token = await store.load();
+      if (token !== null) redactor.register(token);
+      return { token };
     } catch (error) {
       return { error: toUserError(error) };
     }

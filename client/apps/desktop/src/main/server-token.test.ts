@@ -5,6 +5,7 @@ import { join } from "node:path";
 import {
   IPC_INVOKE_CHANNELS,
   OPEN_LINK_CHANNEL,
+  PREVIOUS_EXIT_CHANNEL,
   SERVER_CONFIG_CHANNEL,
   SERVER_TOKEN_CLEAR_CHANNEL,
   SERVER_TOKEN_LOAD_CHANNEL,
@@ -172,12 +173,13 @@ describe("トークンの保存ファイル", () => {
 
 describe("トークンの IPC ハンドラ", () => {
   type Handler = (event: unknown, ...args: unknown[]) => Promise<unknown>;
-  function register(store: ServerTokenStore) {
+  function register(store: ServerTokenStore, redactor: { register(secret: string): void } = { register() {} }) {
     const handlers = new Map<string, Handler>();
     registerServerTokenIpc(
       { handle: (channel, listener) => void handlers.set(channel, listener as Handler) },
       "pelway://app",
       store,
+      redactor,
     );
     return handlers;
   }
@@ -196,6 +198,7 @@ describe("トークンの IPC ハンドラ", () => {
     expect(IPC_INVOKE_CHANNELS).toEqual([
       SERVER_CONFIG_CHANNEL,
       OPEN_LINK_CHANNEL,
+      PREVIOUS_EXIT_CHANNEL,
       SERVER_TOKEN_SAVE_CHANNEL,
       SERVER_TOKEN_LOAD_CHANNEL,
       SERVER_TOKEN_CLEAR_CHANNEL,
@@ -221,6 +224,18 @@ describe("トークンの IPC ハンドラ", () => {
     await expect(handlers.get(SERVER_TOKEN_LOAD_CHANNEL)!(trusted)).resolves.toEqual({ token: "test-token-roundtrip" });
     await expect(handlers.get(SERVER_TOKEN_CLEAR_CHANNEL)!(trusted)).resolves.toEqual({ cleared: true });
     expect(store.clear).toHaveBeenCalledTimes(1);
+  });
+
+  test("保存と読み出しで使うトークンを伏せ字の登録へ渡す", async () => {
+    const store = fakeStore();
+    store.load.mockResolvedValue("test-token-load");
+    const registered: string[] = [];
+    const handlers = register(store, { register: (secret) => void registered.push(secret) });
+
+    await handlers.get(SERVER_TOKEN_SAVE_CHANNEL)!(trusted, { token: "test-token-save" });
+    await handlers.get(SERVER_TOKEN_LOAD_CHANNEL)!(trusted);
+
+    expect(registered).toEqual(["test-token-save", "test-token-load"]);
   });
 
   test("信頼しない送り元は拒み、store も引数も読まない", async () => {

@@ -4,6 +4,7 @@ export {
   isEventChannel,
   isInvokeChannel,
   OPEN_LINK_CHANNEL,
+  PREVIOUS_EXIT_CHANNEL,
   SERVER_CONFIG_CHANNEL,
   SERVER_TOKEN_CLEAR_CHANNEL,
   SERVER_TOKEN_LOAD_CHANNEL,
@@ -12,6 +13,7 @@ export {
 export type {
   IpcEventChannel,
   IpcInvokeChannel,
+  PreviousExit,
   SaveServerTokenRequest,
   ServerConfig,
   ServerConfigReply,

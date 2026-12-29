@@ -774,15 +774,14 @@ fn draft_request(request_body: &str, chosen_body: &str) -> ChatRequest {
 /// （台本モードの gateway が決定された案を取り出すのにも使う）。
 const CHOSEN_LABEL: &str = "決定された案: ";
 
-/// 台本のメール下書き（合成）。件名・宛先は固定で、本文に決定された案を差し込む
-/// （実 LLM 失敗時のフォールバックと台本モードの両方で使う）。
+/// 台本のメール下書き（合成）。件名・宛先は固定で、本文では決定された案を
+/// 独立した段落に全文で示す（実 LLM 失敗時のフォールバックと台本モードの両方で使う）。
 pub(crate) fn script_draft(chosen_body: &str) -> MailDraft {
     MailDraft {
         to: "B社 ご担当者".to_owned(),
         subject: "案件B 納期のご相談".to_owned(),
         body: format!(
-            "お世話になっております。案件Bの納期について、{chosen_body}で\
-             調整させていただけますでしょうか。"
+            "お世話になっております。案件Bの納期について、以下の案で調整させていただけますでしょうか。\n\n{chosen_body}\n\nご検討のほど、よろしくお願いいたします。"
         ),
         template: true,
     }

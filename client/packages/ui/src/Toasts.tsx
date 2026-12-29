@@ -20,6 +20,8 @@ export interface ToastNotice {
   tone: Tone;
   text: string;
   toneLabel?: string;
+  /** 時間では消さず、利用者が閉じるまで出しておく。 */
+  isPersistent?: boolean;
 }
 export interface ToastEntry extends ToastNotice {
   id: number;
@@ -84,9 +86,11 @@ export function Toasts({ lang, toasts, dismissLabel, onDismiss }: ToastsProps) {
   );
   return (
     <>
-      {toasts.map(({ id }) => (
-        <ToastTimer key={id} isHeld={id === hoveredId || id === focusedId} onExpire={() => onDismiss(id)} />
-      ))}
+      {toasts
+        .filter(({ isPersistent }) => isPersistent !== true)
+        .map(({ id }) => (
+          <ToastTimer key={id} isHeld={id === hoveredId || id === focusedId} onExpire={() => onDismiss(id)} />
+        ))}
       {createPortal(surface, dialog ?? document.body)}
     </>
   );

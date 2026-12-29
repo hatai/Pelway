@@ -8,6 +8,9 @@ export const SERVER_CONFIG_CHANNEL = "app:server-config" as const;
 /** 発言のリンクを OS のブラウザで開くよう main に頼むチャンネル（ADR 0020）。引数は URL。開けなければ失敗する。 */
 export const OPEN_LINK_CHANNEL = "app:open-link" as const;
 
+/** 前回きれいに終わらなかったかを、main が画面に渡すチャンネル（ADR 0014 の「クラッシュとログ」）。 */
+export const PREVIOUS_EXIT_CHANNEL = "app:previous-exit" as const;
+
 /** サーバーのトークンを safeStorage で暗号化して保存するチャンネル。引数は `SaveServerTokenRequest`。 */
 export const SERVER_TOKEN_SAVE_CHANNEL = "app:server-token-save" as const;
 
@@ -21,6 +24,7 @@ export const SERVER_TOKEN_CLEAR_CHANNEL = "app:server-token-clear" as const;
 export const IPC_INVOKE_CHANNELS = [
   SERVER_CONFIG_CHANNEL,
   OPEN_LINK_CHANNEL,
+  PREVIOUS_EXIT_CHANNEL,
   SERVER_TOKEN_SAVE_CHANNEL,
   SERVER_TOKEN_LOAD_CHANNEL,
   SERVER_TOKEN_CLEAR_CHANNEL,
@@ -52,6 +56,11 @@ export interface ServerConfig {
 
 /** `SERVER_CONFIG_CHANNEL` の応答。 */
 export type ServerConfigReply = ServerConfig | UserErrorReply;
+
+/** `PREVIOUS_EXIT_CHANNEL` の応答。 */
+export interface PreviousExit {
+  isUnclean: boolean;
+}
 
 /** `SERVER_TOKEN_SAVE_CHANNEL` の引数。トークンは保存の引数にだけ入れ、保存の応答には返さない。 */
 export interface SaveServerTokenRequest {

@@ -26,6 +26,9 @@ function Harness({ tone = "success" }: { tone?: Tone }) {
       <button type="button" onClick={() => show({ tone, text: TEXT })}>
         知らせる
       </button>
+      <button type="button" onClick={() => show({ tone, text: TEXT, isPersistent: true })}>
+        残す
+      </button>
       <button type="button" onClick={() => setDepth(depth + 1)}>
         開く
       </button>
@@ -51,6 +54,15 @@ const advance = (ms: number) => act(() => void jest.advanceTimersByTime(ms));
 const item = () => screen.getByRole("status").parentElement as HTMLElement;
 const dismissButton = () => screen.getByRole("button", { name: "閉じる" });
 const surface = () => (screen.queryByText(TEXT)?.closest("[popover]") as HTMLElement | null) ?? null;
+
+test("残すトーストは時間では消えず、閉じると消える", async () => {
+  render(Harness);
+  click("残す");
+  await advance(TOAST_DURATION_MS * 10);
+  expect(shown()).toBe(1);
+  fireEvent.click(dismissButton());
+  expect(shown()).toBe(0);
+});
 
 test("トーストは短い時間のあと消え、重なったときは 1 件ずつ消える", async () => {
   expect(TOAST_DURATION_MS).toBeLessThanOrEqual(10_000);
