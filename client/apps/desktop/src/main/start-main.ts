@@ -22,6 +22,7 @@ import {
   secureWebPreferences,
 } from "./security";
 import { registerServerConfigIpc, type EnvLike, type IpcMainLike } from "./server-config";
+import { createServerTokenStore, registerServerTokenIpc, type SafeStorageLike } from "./server-token";
 import { beginStart } from "./start-attempts";
 import { WINDOW_SIZE } from "./window-size";
 
@@ -98,6 +99,7 @@ export interface MainElectron {
   Menu: Pick<typeof Menu, "getApplicationMenu" | "setApplicationMenu" | "buildFromTemplate">;
   net: NetLike;
   protocol: ProtocolLike;
+  safeStorage: SafeStorageLike;
   session: { defaultSession: SessionLike };
   shell: ShellLike;
 }
@@ -110,7 +112,8 @@ const RENDER_GRACE_MS = 2000;
  * 製品の入口では待たず、試験では待って登録済みのハンドラを確かめる。
  */
 export function startMain(electron: MainElectron, env: EnvLike): Promise<void> {
-  const { app, BrowserWindow, crashReporter, dialog, ipcMain, Menu, net, protocol, session, shell } = electron;
+  const { app, BrowserWindow, crashReporter, dialog, ipcMain, Menu, net, protocol, safeStorage, session, shell } =
+    electron;
   // 開発版では electron-vite の開発サーバーが画面を出す。
   const devServerUrl = app.isPackaged ? undefined : env["ELECTRON_RENDERER_URL"];
   const trustedOrigin = (devServerUrl && originOf(devServerUrl)) || APP_ORIGIN;
@@ -214,6 +217,7 @@ export function startMain(electron: MainElectron, env: EnvLike): Promise<void> {
     // 画面はこの接続先へ直接 fetch する（ADR 0014）。上の connectPolicy と同じ設定から決める。
     registerServerConfigIpc(ipcMain, trustedOrigin, env);
     registerOpenLinkIpc(ipcMain, trustedOrigin, (url) => shell.openExternal(url));
+    registerServerTokenIpc(ipcMain, trustedOrigin, createServerTokenStore(userDataDir, safeStorage), redactor);
     registerPreviousExitIpc(ipcMain, trustedOrigin, { isUnclean: start?.previousUnclean ?? false }, () =>
       start?.succeeded(),
     );

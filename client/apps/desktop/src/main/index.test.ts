@@ -4,7 +4,14 @@ import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSyn
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { OPEN_LINK_CHANNEL, PREVIOUS_EXIT_CHANNEL, SERVER_CONFIG_CHANNEL } from "@pelway/contracts";
+import {
+  OPEN_LINK_CHANNEL,
+  PREVIOUS_EXIT_CHANNEL,
+  SERVER_CONFIG_CHANNEL,
+  SERVER_TOKEN_CLEAR_CHANNEL,
+  SERVER_TOKEN_LOAD_CHANNEL,
+  SERVER_TOKEN_SAVE_CHANNEL,
+} from "@pelway/contracts";
 import { message } from "@pelway/i18n";
 import type { HeadersReceivedListener } from "./csp";
 import { startMain, type MainElectron } from "./start-main";
@@ -114,6 +121,11 @@ function fakeElectron(packaged: boolean, situation: Situation): { electron: Main
       fetch: (url: string) =>
         Promise.resolve(new Response(readFileSync(fileURLToPath(url)), { headers: { "Content-Type": "text/html" } })),
     },
+    safeStorage: {
+      isEncryptionAvailable: () => true,
+      encryptString: (text: string) => Buffer.from(text, "utf8"),
+      decryptString: (encrypted: Buffer) => encrypted.toString("utf8"),
+    },
     shell: { openExternal: async (url: string) => void registered.opened.push(url), showItemInFolder() {} },
     protocol: {
       registerSchemesAsPrivileged() {},
@@ -170,6 +182,13 @@ test("配布版は同梱の画面を読み、その応答に、IPC で渡す接�
   expect(registered.ipc.get(SERVER_CONFIG_CHANNEL)!({ senderFrame: { url: PAGE } })).toEqual({
     serverUrl: "http://127.0.0.1:9999",
   });
+});
+
+test("main の起動手順はトークンの保存・読み出し・消去のチャンネルを登録する", async () => {
+  const registered = await start(true);
+  for (const channel of [SERVER_TOKEN_SAVE_CHANNEL, SERVER_TOKEN_LOAD_CHANNEL, SERVER_TOKEN_CLEAR_CHANNEL]) {
+    expect(registered.ipc.has(channel)).toBe(true);
+  }
 });
 
 test("リンクは OS のブラウザに渡し、画面の権限はクリップボードへの書き込みだけを許す", async () => {

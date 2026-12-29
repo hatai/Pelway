@@ -48,6 +48,7 @@ const KIND_BY_CODE: ReadonlyMap<unknown, UserErrorKind> = new Map(
     ERR_CONNECTION_TIMED_OUT: "timeout",
     // Pelway の main
     ERR_SERVER_URL: "config",
+    ERR_TOKEN_STORAGE: "unknown",
   } satisfies Record<string, UserErrorKind>),
 );
 
