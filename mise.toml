@@ -139,6 +139,9 @@ run = "cargo check --workspace --all-targets --locked"
 [tasks.clippy]
 description = "clippy を -D warnings（警告即エラー）で実行する（--locked）。pelway-gateway は feature `acp` 後ろのコード（#133）も検査する"
 run = "cargo clippy --workspace --all-targets --locked -- -D warnings && cargo clippy -p pelway-gateway --all-targets --all-features --locked -- -D warnings && cargo clippy -p pelway-contract --all-targets --features ts-rs --locked -- -D warnings"
+# Windows では pelway-agent-watch を外す。開発用の見張り役で、pitchfork がホストで動かすため、
+# Unix 専用の API（std::os::unix・libc）を使い、Windows ではビルドできない。
+run_windows = "cargo clippy --workspace --all-targets --locked --exclude pelway-agent-watch -- -D warnings && cargo clippy -p pelway-gateway --all-targets --all-features --locked -- -D warnings && cargo clippy -p pelway-contract --all-targets --features ts-rs --locked -- -D warnings"
 
 [tasks.test]
 description = "全テストを cargo-nextest で実行する（--locked）。pelway-gateway は feature `acp` 後ろの試験（#133）も実行し、doctest は cargo test --doc で実行する"
