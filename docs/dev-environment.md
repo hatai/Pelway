@@ -29,7 +29,7 @@
 
 `mise trust` のあと `mise bootstrap` を1回実行すれば完了する。
 
-**Windows ネイティブ（PowerShell）で検査を動かす場合の前提**: 検査のタスクは Bun（`bun scripts/*.ts`）と mise が入れたツールから起動し、bash を介さない（PowerShell の `bash` は WSL の bash.exe に解決され、Windows 側の mise のツールが見えないため）。テキストは `.gitattributes` の `eol=lf` で LF に固定される（CRLF のままだと AEL と解析系のテストが読めない）。checkout が symlink を作れない設定のとき、`.devin/skills/` の symlink は中身がリンク先のパスだけの通常ファイルになる。Windows では `verify-test` の `script-test`（bash のテスト一式）を対象外とし、WSL か Linux で回す。`mise.toml` の `mutants`・`mutants:diff`・`coverage` は cmd.exe 向けに書かれていないため、同じく WSL か Linux で実行する。
+**Windows ネイティブ（PowerShell）で検査を動かす場合の前提**: 検査のタスクは Bun（`bun scripts/*.ts`）と mise が入れたツールから起動し、bash を介さない（PowerShell の `bash` は WSL の bash.exe に解決され、Windows 側の mise のツールが見えないため）。テキストは `.gitattributes` の `eol=lf` で LF に固定される（CRLF のままだと AEL と解析系のテストが読めない）。checkout が symlink を作れない設定のとき、`.devin/skills/` の symlink は中身がリンク先のパスだけの通常ファイルになる。Windows では `verify-test` の `script-test`（bash のテスト一式）を対象外とし、WSL か Linux で回す。`clippy` は Windows だけ `pelway-agent-watch`（Unix 専用の API を使う開発用の見張り役）を外す（`run_windows`）。`mise.toml` の `mutants`・`mutants:diff`・`coverage` は cmd.exe 向けに書かれていないため、同じく WSL か Linux で実行する。
 
 **Windows の `client:verify`（bun test）**: 次の試験は、その環境で使える仕組みを使う前に確かめ、使えなければ飛ばす（判定は `client/test/platform.ts`）。飛ばすのは、symlink を作れない（開発者モードなし）・`flock`・`mkfifo`・POSIX の `sh`・プロセスの終了の扱いに頼る試験（どの試験かは `symlinkTest`・`flockTest`・`fifoTest`・`posixTest` の使用箇所で分かる）。製品の symlink の拒否（lstat）は Windows でも動くが、その試験は symlink を作れる環境でだけ動く。`client:type-ratchet --update` は Windows では `flock` が無く書き込みを排他できないため、理由を出して止まる。基準値は WSL か Linux で更新する。
 
