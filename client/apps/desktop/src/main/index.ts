@@ -78,6 +78,9 @@ protocol.registerSchemesAsPrivileged([
 
 app.on("web-contents-created", (_event, contents) => hardenWebContents(contents, trustedOrigin));
 
+/** HTML を読み終えてから、画面が描画を終えて main に聞いてくるまでに待つ時間。 */
+const RENDER_GRACE_MS = 2000;
+
 function createWindow(): void {
   const window = new BrowserWindow({
     ...WINDOW_SIZE,
@@ -88,8 +91,9 @@ function createWindow(): void {
   // Windows のサインアウトや電源を切る操作では will-quit が来ない。
   window.on("session-end", () => start?.exited());
   // HTML を読めても、画面の初期化に失敗することがある。成功は、画面が描画の後に main へ聞いてきたときに記録する。
+  // 読み終えてすぐ利用者が閉じたときは失敗ではないので、聞いてくるのを少し待ってから失敗とみなす。
   window.loadURL(devServerUrl ?? `${APP_ORIGIN}/index.html`).then(
-    () => start?.failed(),
+    () => void setTimeout(() => start?.failed(), RENDER_GRACE_MS),
     (error: unknown) => {
       // 読み終わる前に利用者が窓を閉じたときは、失敗ではない。
       if (window.isDestroyed()) return;

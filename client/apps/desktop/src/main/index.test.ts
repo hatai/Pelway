@@ -119,6 +119,8 @@ afterEach(() => {
 });
 
 let starts = 0;
+/** 起動の中で入口が掛けたタイマー。時間が来たことにするときに、試験から呼ぶ。 */
+let timers: (() => void)[] = [];
 /** 画面が最後の起動で受け取った、前回の終わり方。 */
 let reported: unknown;
 const PAGE = "pelway://app/index.html";
@@ -143,9 +145,13 @@ async function startMain(packaged: boolean): Promise<void> {
   const entry = `./index.ts?packaged=${packaged}&start=${++starts}`;
   // 入口は process へ記録のハンドラを足す。試験のプロセスの失敗を、それに飲み込ませない。
   const processOn = spyOn(process, "on").mockImplementation(() => process);
+  timers = [];
+  const setTimer = spyOn(globalThis, "setTimeout").mockImplementation(((run: () => void) =>
+    timers.push(run)) as unknown as typeof setTimeout);
   await import(entry);
   processOn.mockRestore();
   await Bun.sleep(1);
+  setTimer.mockRestore();
   if (canLoadPage && canRender && registered.loaded.length > 0) reported = previousExit();
 }
 
@@ -218,6 +224,7 @@ test.each([
   for (let index = 0; index < 3; index++) {
     await startMain(true);
     expect(registered.dialogs).toEqual([]);
+    for (const run of timers) run();
     registered.events.get("will-quit")!();
   }
   recoveryAnswer = "recovery-quit";
@@ -232,6 +239,13 @@ test.each([
   await startMain(true);
   expect(registered.loaded).toEqual([PAGE]);
   expect(JSON.parse(readFileSync(startRecord, "utf8"))).toEqual({ phase: "running", failures: 0 });
+});
+
+test("HTML を読み終えてすぐ、画面が出る前に利用者が閉じた起動は、失敗に数えない", async () => {
+  canRender = false;
+  await startMain(true);
+  registered.events.get("will-quit")!();
+  expect(JSON.parse(readFileSync(startRecord, "utf8"))).toEqual({ phase: "exited", failures: 0 });
 });
 
 test("同じユーザーデータで 2 つ目を開いても、1 つ目の記録を読まず、書き換えない", async () => {
