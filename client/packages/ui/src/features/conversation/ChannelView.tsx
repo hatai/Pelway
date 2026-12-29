@@ -1,7 +1,7 @@
 /** @jsxImportSource octane */
 import { message, type Locale } from "@pelway/i18n";
 import { Banner, Button, countWaiting, DemoBanner, List, TodayView, type TodayViewProps } from "@pelway/ui";
-import { useId, useLayoutEffect, useRef, useState } from "octane";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "octane";
 import type { KeyboardEvent } from "octane";
 import { Composer, type ComposerProps } from "./Composer";
 import { InfoPanel, type InfoPanelProps } from "./InfoPanel";
@@ -126,6 +126,15 @@ export function ChannelView(props: ChannelViewProps) {
     setOpenSide(null);
     toggles[openSide].current?.focus();
   };
+  // フォーカスを受けない所をクリックすると、フォーカスは body へ移る。そこで押した Esc でも閉じるように、document で受ける。
+  useEffect(() => {
+    if (openSide === null) return;
+    const onKeyDown = (event: globalThis.KeyboardEvent) => {
+      if (event.key === "Escape") dismiss();
+    };
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, [openSide]);
   const sideProps = (side: Side, label: string) => ({
     ref: sides[side],
     id: `${baseId}-${side}`,
@@ -152,13 +161,7 @@ export function ChannelView(props: ChannelViewProps) {
     );
 
   return (
-    <main
-      class="pw-app"
-      lang={locale}
-      onKeyDown={(event: KeyboardEvent<HTMLElement>) => {
-        if (event.key === "Escape") dismiss();
-      }}
-    >
+    <main class="pw-app" lang={locale}>
       <div class="pw-topbar">
         {toggle("rail", railLabel)}
         <div class="pw-topbar-mark">

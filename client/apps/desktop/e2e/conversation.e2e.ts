@@ -165,8 +165,7 @@ for (const layout of ["カードが会話の最後にある", "カードの下�
     const latest = screen.getByRole("button", "最新の版を見る");
     const shown = await range(latest);
     await latest.tap();
-    // 帯の中のこのボタンは、窓が狭いと「送る」の左右の範囲に入る（#1739）。
-    if (layout !== "窓が狭い") await expectApart(shown);
+    await expectApart(shown);
 
     await send.tap();
     await screen.getByRole("textbox", "確かめた根拠").fill("受信者に確認");
@@ -253,6 +252,20 @@ test("「今日」の画面で判断待ちを決めると、会話のカード�
   await expect(screen.getByRole("region", "自分の判断待ち").getByText(/◆ 決定 · 山本/)).toBeVisible();
   await screen.getByRole("option", "案件B").tap();
   await expect(screen.getByText(/◆ 決定 · 山本/)).toBeVisible();
+});
+
+test("「今日」の文をクリックした後も、PageDown で下へ読み進められる", async ({ keyboard, resize, screen, server }) => {
+  await resize(960, 640);
+  for (let count = 1; count <= 8; count += 1) server.addDecision(`${count} 件目の判断`, "延ばす", "分けて納品する");
+  await screen.getByRole("button", "サイドバー").tap();
+  await screen.getByRole("option", "山本").tap();
+  await screen.getByRole("button", "サイドバー").tap();
+  await screen.getByRole("option", "今日 8").tap();
+  const heading = screen.getByRole("heading", /^自分の判断待ち/);
+  await expect(heading).toBeInViewport();
+  await heading.tap();
+  await keyboard.press("PageDown");
+  await expect(heading).not.toBeInViewport();
 });
 
 test("「今日」の項目から開くと、会話を読み返す位置にあるカードでも、見える所に出たままになる", async ({
@@ -396,6 +409,54 @@ for (const [width, height] of [
     await expect(screen.getByRole("button", "サイドバー")).toBeFocused();
   });
 }
+
+test("低い窓で左の列を一番下から一番上まで戻しても、選んでいる項目の名前が隠れない", async ({
+  keyboard,
+  resize,
+  screen,
+}) => {
+  await resize(560, 380);
+  await screen.getByRole("button", "サイドバー").tap();
+  await screen.getByRole("option", "佐藤").focus();
+  const expectShown = async (name: string) => {
+    const option = screen.getByRole("option", name);
+    await expect(option).toBeFocused();
+    await expect(option).toBeInViewport({ ratio: 1 });
+    const mark = await box(screen.getByText("デモ・模擬応答"));
+    expect((await box(option)).y).toBeGreaterThanOrEqual(mark.y + mark.height);
+  };
+  for (const name of ["山本", "田中"]) {
+    await keyboard.press("ArrowUp");
+    await expectShown(name);
+  }
+  await keyboard.press("Shift+Tab");
+  await expectShown("案件B");
+  await keyboard.press("ArrowUp");
+  await expectShown("今日");
+});
+
+for (const name of ["サイドバー", "情報"]) {
+  test(`重ねた列を開いて上の帯の印をクリックしても、Esc で閉じる: ${name}`, async ({ keyboard, resize, screen }) => {
+    await resize(960, 640);
+    const toggle = screen.getByRole("button", name);
+    await toggle.tap();
+    const side = screen.getByRole(name === "情報" ? "complementary" : "region", name);
+    await expect(side).toBeFocused();
+    await screen.getByText("デモ・模擬応答").tap();
+    await expect(side).toBeVisible();
+    await keyboard.press("Escape");
+    await expect(side).toBeHidden();
+    await expect(toggle).toBeFocused();
+  });
+}
+
+test("低い窓で長い文を書いても、会話が見える高さで残る", async ({ resize, screen }) => {
+  await resize(560, 380);
+  const input = screen.getByRole("textbox", "メッセージ");
+  await input.fill(Array.from({ length: 12 }, (_, index) => `${index + 1} 行目`).join("\n"));
+  await expect(input).toBeInViewport({ ratio: 1 });
+  await expect(screen.getByText("了解です。資料を確認しておきます")).toBeInViewport({ ratio: 1 });
+});
 
 for (const key of ["Enter", "Space"]) {
   test(`重ねたサイドバーで ${key} を押し続けて選んでも、閉じたままになる`, async ({ keyboard, resize, screen }) => {

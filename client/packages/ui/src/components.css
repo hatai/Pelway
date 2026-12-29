@@ -295,8 +295,10 @@
   overflow-y: auto;
 }
 
-/* 端の項目のフォーカスの枠が、列の端で切れないようにする。 */
+/* 端の項目のフォーカスの枠が、列の端で切れないようにする。
+   Firefox は、一部でも見えている項目へフォーカスが移ってもスクロールしないので、項目の高さの分だけ内側を見える範囲とする。 */
 .pw-rail {
+  scroll-padding-block: var(--pw-size-row-min);
   inline-size: var(--pw-size-sidebar);
   padding: var(--pw-space-4);
 }
@@ -771,6 +773,13 @@
   display: flex;
   flex-wrap: wrap;
   gap: var(--pw-space-8);
+}
+
+/* 高さの区切りは、窓の最小の高さのトークンと同じ値。これより低くなるのは画面を拡大したときで、会話の表示を先に確保する。 */
+@media (height < 640px) {
+  .pw-suggestions {
+    display: none;
+  }
 }
 
 .pw-composer-input {
