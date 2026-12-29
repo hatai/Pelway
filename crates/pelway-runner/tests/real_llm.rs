@@ -4,19 +4,84 @@
 //! ```sh
 //! mise exec -- fnox exec -- cargo nextest run -p pelway-runner --test real_llm --run-ignored only
 //! ```
-//! API キーの環境変数（`demo::API_KEY_ENV`）が無いときは実行自体をスキップする（台本モードの確認は
-//! `tests/runner.rs` のフェイクで済んでいる）。予備の GPT Luna の確認は
+//! 台本モードになる設定（キーが無い、キーが使えない形、台本モードの指定）では、本物に問い合わせていない
+//! 実行を合格と取り違えないように失敗する（台本モードの確認は `tests/runner.rs` のフェイクで
+//! 済んでいる）。予備の GPT Luna の確認は
 //! `PELWAY_LLM_PROVIDER=openai PELWAY_LLM_BASE_URL=... PELWAY_LLM_CHAT_MODEL=...`
 //! を差し替えて同じコマンドを1回動かす（docs/dev-environment.md「デモの LLM 接続」）。
 //!
-//! この環境変数を CI には置かない（テストはデフォルトで ignored のため CI は
-//! 実 LLM に接続しない）。
+//! キーを CI には置かない（実 LLM につなぐテストは ignored のため、CI は実 LLM に接続しない）。
 
 use std::time::Duration;
 
 use pelway_contract::store::PurposeId;
 use pelway_llm::{ChatMessage, ChatRequest};
-use pelway_runner::demo::DemoLlmConfig;
+use pelway_runner::demo::{DemoLlmConfig, MODE_ENV};
+
+/// 本物の LLM につながる設定かを確かめる。台本モードになるなら理由と直し方を返す（キーの値は入れない）。
+fn require_real_llm(
+    config: &DemoLlmConfig,
+    get: impl Fn(&str) -> Option<String>,
+) -> Result<(), String> {
+    let var = &config.api_key_env;
+    let reason = if config.force_script {
+        format!("{MODE_ENV} で台本モードが選ばれている（外して実行する）")
+    } else {
+        match get(var) {
+            None => format!("キーの環境変数 {var} が無い"),
+            Some(key) if config.build_gateway_with(|_| Some(key.clone())).is_script() => {
+                format!("キーの環境変数 {var} の値が使えない形になっている")
+            }
+            Some(_) => return Ok(()),
+        }
+    };
+    Err(format!(
+        "本物の LLM に問い合わせていない: {reason}\n\
+         キーの登録: fnox set PELWAY_LLM_API_KEY\n\
+         再実行: mise exec -- fnox exec -- cargo nextest run -p pelway-runner --test real_llm --run-ignored only"
+    ))
+}
+
+#[test]
+fn unusable_key_or_script_mode_is_an_error() {
+    let default_var = "PELWAY_LLM_API_KEY";
+    let check = |vars: &[(&str, &str)]| {
+        let get = |name: &str| {
+            vars.iter()
+                .find(|(key, _)| *key == name)
+                .map(|(_, value)| (*value).to_owned())
+        };
+        let config = DemoLlmConfig::from_vars(get).expect("config");
+        require_real_llm(&config, get)
+    };
+    let renamed = ("PELWAY_LLM_KEY_ENV", "OTHER_KEY");
+    let usable = (default_var, "dummy-secret");
+    let unusable = |key| (vec![(default_var, key)], default_var, "使えない形");
+    let cases = [
+        (vec![], default_var, "が無い"),
+        unusable(""),
+        unusable(" \t "),
+        unusable("dummy-secret\u{7}"),
+        unusable("dummy-secret-鍵"),
+        // 差し替えた変数を見る。既定の変数にキーがあっても合格にしない。
+        (vec![renamed, usable], "OTHER_KEY", "が無い"),
+        (vec![(MODE_ENV, "script"), usable], MODE_ENV, "台本モード"),
+    ];
+    for (vars, name, reason) in cases {
+        let message = check(&vars).expect_err(reason);
+        for part in [
+            name,
+            reason,
+            "fnox set PELWAY_LLM_API_KEY",
+            "mise exec -- fnox exec -- cargo nextest run -p pelway-runner --test real_llm --run-ignored only",
+        ] {
+            assert!(message.contains(part), "{part} が無い: {message}");
+        }
+        assert!(!message.contains("dummy-secret"), "キーの値が出ている");
+    }
+    assert_eq!(check(&[usable]), Ok(()));
+    assert_eq!(check(&[renamed, ("OTHER_KEY", "dummy-secret")]), Ok(()));
+}
 
 /// A/B 案の応答スキーマ（runner と同じ形）。
 fn ab_schema() -> serde_json::Value {
@@ -36,14 +101,10 @@ fn ab_schema() -> serde_json::Value {
 #[test]
 #[ignore = "実 LLM 接続の手動確認用。fnox でキーを注入して実行する"]
 fn real_llm_generates_ab_proposals_passing_schema() {
-    if std::env::var(pelway_runner::demo::API_KEY_ENV).is_err() {
-        eprintln!(
-            "skip: {} が無い（fnox で注入して実行する）",
-            pelway_runner::demo::API_KEY_ENV
-        );
-        return;
-    }
     let config = DemoLlmConfig::from_env().expect("env config");
+    if let Err(message) = require_real_llm(&config, |name| std::env::var(name).ok()) {
+        panic!("{message}");
+    }
     let gateway = config.build_gateway();
     let request = ChatRequest {
         messages: vec![
@@ -68,7 +129,7 @@ fn real_llm_generates_ab_proposals_passing_schema() {
     let value: serde_json::Value = serde_json::from_str(&reply.text).expect("JSON");
     for key in ["option_a", "option_b"] {
         let text = value[key].as_str().unwrap_or("");
-        assert!(!text.trim().is_empty(), "{key}: {value}");
+        assert!(!text.trim().is_empty(), "{key} が空か、文字列でない");
     }
     // 応答の中身は出さない（本文をログに残さない決まり）。利用量だけ確認する。
     assert!(reply.usage.calls >= 1);
@@ -80,9 +141,8 @@ fn real_llm_generates_ab_proposals_passing_schema() {
 fn real_llm_config_is_explicit() {
     let config = DemoLlmConfig::from_env().expect("env config");
     eprintln!(
-        "provider={} base_url={} chat_model={} timeout={:?} basis={}",
-        config.provider.name,
-        config.provider.base_url,
+        "{} chat_model={} timeout={:?} basis={}",
+        config.endpoint_log_line(),
         config.provider.chat_model,
         config.timeout,
         config.llm_basis.as_str()

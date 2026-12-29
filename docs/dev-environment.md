@@ -574,6 +574,7 @@ fi
   - `PELWAY_LLM_MODE=script` — キーがあっても台本モード（固定の合成応答）で起動する。LLM につなぐときは設定しない。空か空白だけの値は未設定と同じで、キーがあれば LLM につながる。ほかの値では起動に失敗する。モードは起動時に決まるので、変えるには起動し直す。
   - `PELWAY_LLM_BASIS` — LLM を呼ぶ根拠の目的 ID（P01〜P08。既定 `P06`。BYOK のため。hatai 決定 2026-11-16）。`pelway-demo-server` は、この値を保存部の根拠記録と runner の両方に渡す（`crates/pelway-http/src/bin/pelway-demo-server.rs`）。
 - 実キーでの実行: `mise exec -- fnox exec -- <デモ起動コマンド>`。キーが未設定・空白のみ・ヘッダーに載せられない文字を含むときは、落ちずに台本モード（固定の合成応答）で起動する。実提供元の呼び出しが失敗（タイムアウト・検証失敗の再試行尽き・拒否など）した呼び出しも「台本の応答で進めます」の進捗行を出して台本へ落ちる。
+- 本物の LLM の手動確認（`crates/pelway-runner/tests/real_llm.rs`。hatai だけが実行する）は、台本モードになる設定では合格にせず、理由と直し方を出して失敗する。実行のコマンドはファイルの先頭にある。
 - 予備の提供元（GPT Luna。自動切替ではなく設定の差し替え。ADR 0008）: `PELWAY_LLM_PROVIDER=openai PELWAY_LLM_BASE_URL=https://api.openai.com/v1 PELWAY_LLM_CHAT_MODEL=gpt-6-luna PELWAY_LLM_RESPONSE_FORMAT=json_schema`（キーは同じ `PELWAY_LLM_API_KEY`）。
 - `mise run demo-check` との関係: 許可接続先は 127.0.0.1 と ::1 のみで、実 LLM（z.ai）への接続は検査の対象外とする。提供元 endpoint の宣言は `crates/pelway-llm/src/config.rs` の1ファイルに集約し、そのファイルだけを external-refs 段階の除外とした（`scripts/demo-check/lib.sh` の除外コメント）。他の製品ソースに endpoint を書くと検査が落ちる。`DEMO_CHECK_ACCEPTANCE=1` の runtime loopback 検査は実 LLM 実行環境では成立しないため、実キーでの完走確認は demo-check の合格とは別に手動で記録する。
 

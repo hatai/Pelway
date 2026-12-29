@@ -171,6 +171,7 @@ export function referencedKeys(fileName: string, sourceText: string): Set<string
     const name = identifierName(target);
     if (value === undefined) return;
     if (name !== undefined) definitions.set(name, [...(definitions.get(name) ?? []), { value, path }]);
+    if (target?.type === "AssignmentPattern") define(child(target, "left"), value, path);
     if (target?.type !== "ObjectPattern") return;
     for (const property of ast.nodeChildren(target["properties"])) {
       const key = ast.staticKeyText(property["key"], property["computed"]);
@@ -179,7 +180,8 @@ export function referencedKeys(fileName: string, sourceText: string): Set<string
   };
   ast.walkAst(program, (node) => {
     if (node.type === "VariableDeclarator") define(child(node, "id"), child(node, "init"));
-    if (node.type === "AssignmentExpression") define(child(node, "left"), child(node, "right"));
+    if (node.type === "AssignmentExpression" || node.type === "AssignmentPattern")
+      define(child(node, "left"), child(node, "right"));
     if (node.type === "FunctionDeclaration") define(child(node, "id"), node);
     if (node.type !== "ImportDeclaration" || child(node, "source")?.["value"] !== "@pelway/i18n") return;
     for (const specifier of ast.nodeChildren(node["specifiers"])) {
@@ -213,6 +215,9 @@ export function referencedKeys(fileName: string, sourceText: string): Set<string
     }
     if (node.type === "VariableDeclarator") {
       collectTyped(child(child(node, "id"), "typeAnnotation"), child(node, "init"));
+    }
+    if (node.type === "AssignmentPattern") {
+      collectTyped(child(child(node, "left"), "typeAnnotation"), child(node, "right"));
     }
     if (/Function/.test(node.type)) collectTyped(child(node, "returnType"), node, [CALL]);
     if (/^TS(As|Satisfies)Expression$/.test(node.type)) {

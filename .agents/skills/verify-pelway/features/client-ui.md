@@ -24,9 +24,11 @@ mise run client:bootstrap
 PELWAY_CLIENT_DEBUG=1 PELWAY_UI_LOCALE=ja mise run client:dev
 ```
 
-起動したら、操作の前に、端末に出る `pelway-demo-server ready` の行が `llm=script store=memory mail=simulated` であることを確かめる。違えば、本物の接続先につながっているので、操作せずに `mise run client:stop` で終える。
+確認は 2 回の起動に分ける。1 回の中で先にサーバーを止めると、終了のときにサーバーも一緒に止まることを確かめられない。どちらの起動でも、操作の前に、端末に出る `pelway-demo-server ready` の行が `llm=script store=memory mail=simulated` であることを確かめる。違えば、本物の接続先につながっているので、操作せずに `mise run client:stop` で終える。
 
-確かめるのは、Electron の窓に #案件B の会話が出ること、左上の「デモ・模擬応答」の印が「今日」に切り替えても出ていること、投稿が一覧に足されること、日本語入力の変換を確定する Enter では送られないこと、`@` で参加者の候補が出ること、右の情報パネルに参加者が人と AI Bot に分かれて出ること、発言の下のボタンでスレッドを開いて返信すると、会話には並ばず件数が増えること、`pelway-demo-server` のプロセスだけを `kill` で止めると「つながっていません」と出て、会話は残ること。復帰したときのトーストは `client/apps/desktop/src/renderer/App.test.tsx` が確かめる。英語での見え方は `client/README.md` の言語ごとの表示確認で確かめる。確認したら、起動した端末で Ctrl+C を押すか `mise run client:stop` で終え、`pelway-demo-server` のプロセスが残っていないことを `ps` で見る。窓が見えない環境では、`client/README.md` の「動いている開発版を外から読む・撮る・操作する」のコマンドで、画面の文言の取得・撮影・クリック・入力をする。このコマンドでは日本語入力の変換を再現できないので、変換を確定する Enter は未検証と報告する。
+**1 回目（表示と操作、切断）。** 確かめるのは、Electron の窓に #案件B の会話が出ること、左上の「デモ・模擬応答」の印が「今日」に切り替えても出ていること、投稿が一覧に足されること、日本語入力の変換を確定する Enter では送られないこと、`@` で参加者の候補が出ること、右の情報パネルに参加者が人と AI Bot に分かれて出ること、発言の下のボタンでスレッドを開いて返信すると、会話には並ばず件数が増えること。最後に、この起動の `pelway-demo-server` のプロセスだけを `kill` で止め、「つながっていません」と出て会話は残ることを見てから、窓を閉じるか `mise run client:stop` で `client:dev` を終える。復帰したときのトーストは `client/apps/desktop/src/renderer/App.test.tsx` が確かめる。英語での見え方は `client/README.md` の言語ごとの表示確認で確かめる。窓が見えない環境では、`client/README.md` の「動いている開発版を外から読む・撮る・操作する」のコマンドで、画面の文言の取得・撮影・クリック・入力をする。このコマンドでは日本語入力の変換を再現できないので、変換を確定する Enter は未検証と報告する。
+
+**2 回目（終了）。** もう一度起動し、会話が出て「つながっていません」が出ていないことと、`pelway-demo-server` のプロセスが動いていることを `ps` で見る。そのまま、起動した端末で Ctrl+C を押すか `mise run client:stop` で終え、そのプロセスが残っていないことを `ps` で見る。
 
 ## Gotchas
 
