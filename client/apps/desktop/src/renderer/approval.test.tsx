@@ -109,6 +109,8 @@ test("本文に「本番」「緊急」「外部」と書いても、注意は�
   const shown = screen.getByRole("region", { name: QUESTION });
   const cautions = within(shown).getAllByRole("status");
   expect(cautions.map((element) => element.textContent)).toEqual([ja("approval-route-simulated")]);
+  expect(shown.textContent).not.toContain(ja("boundary-selected-external"));
+  expect(shown.textContent).not.toContain(ja("boundary-selected-external-desc"));
 });
 
 test("送った後も、題名と承認した人が残り、承認した件名と本文を開ける", async () => {

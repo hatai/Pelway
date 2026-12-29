@@ -1,5 +1,6 @@
 // 試験が振る舞いではなく写し・見た目・時刻・モジュールの差し替えに寄ることを止める、bun lint の規則。
 // 規則の一覧と理由は client/README.md の「試験の書き方の lint」。fixture は scripts/test-hygiene-fixtures/。
+import { staticStringText } from "./source-ast";
 
 type LintNode = {
   readonly type: string;
@@ -74,16 +75,6 @@ function calledMethod(node: LintNode): { object: LintNode | undefined; property:
 function calledName(node: LintNode): string | undefined {
   const callee = unwrap(child(node, "callee"));
   return callee?.type === "Identifier" ? stringProperty(callee, "name") : undefined;
-}
-
-function staticString(node: LintNode | undefined): string | undefined {
-  const expression = unwrap(node);
-  if (expression?.type === "Literal") return stringProperty(expression, "value");
-  if (expression?.type !== "TemplateLiteral") return undefined;
-  const expressions = children(expression, "expressions");
-  if (expressions.length > 0) return undefined;
-  const quasi = children(expression, "quasis")[0];
-  return stringProperty(child(quasi ?? { type: "" }, "value"), "cooked");
 }
 
 function literalNumber(node: LintNode | undefined): number | undefined {
@@ -165,15 +156,20 @@ function timeoutIsFixed(node: LintNode): boolean {
   const args = children(node, "arguments");
   const delay = args[1];
   if (delay === undefined) return false;
-  return literalNumber(delay) !== 0;
+  const value = literalNumber(delay);
+  return value === undefined ? true : value > 0;
 }
 
-function executorBody(node: LintNode | undefined): LintNode | undefined {
-  if (node?.type !== "ArrowFunctionExpression" && node?.type !== "FunctionExpression") return undefined;
-  const body = child(node, "body");
-  if (body?.type !== "BlockStatement") return body;
-  const statement = children(body, "body")[0];
-  return statement?.type === "ExpressionStatement" ? child(statement, "expression") : undefined;
+function someNode(node: LintNode | undefined, match: (node: LintNode) => boolean, seen = new Set<LintNode>()): boolean {
+  if (node === undefined || seen.has(node)) return false;
+  seen.add(node);
+  if (match(node)) return true;
+  for (const [key, value] of Object.entries(node)) {
+    if (key === "parent") continue;
+    const nodes = Array.isArray(value) ? value.map(asNode) : [asNode(value)];
+    if (nodes.some((item) => someNode(item, match, seen))) return true;
+  }
+  return false;
 }
 
 function isPromiseSleep(node: LintNode | undefined): boolean {
@@ -181,8 +177,7 @@ function isPromiseSleep(node: LintNode | undefined): boolean {
   if (expression?.type !== "NewExpression") return false;
   if (identifierName(unwrap(child(expression, "callee"))) !== "Promise") return false;
   const executor = children(expression, "arguments")[0];
-  const call = executorBody(executor);
-  return isSetTimeoutCall(call) && timeoutIsFixed(call as LintNode);
+  return someNode(executor, (node) => isSetTimeoutCall(node) && timeoutIsFixed(node));
 }
 
 function isBunSleep(node: LintNode | undefined): boolean {
@@ -201,14 +196,23 @@ const noSnapshotTests = methodCallRule("snapshot", "スナップショットで�
   "toThrowErrorMatchingInlineSnapshot",
 ]);
 
-const noTestIdQueries = methodCallRule("testId", "data-testid ではなく、role・名前・ラベルで見つける", [
-  "getByTestId",
-  "queryByTestId",
-  "findByTestId",
-  "getAllByTestId",
-  "queryAllByTestId",
-  "findAllByTestId",
-]);
+const noTestIdQueries = rule("testId", "data-testid ではなく、role・名前・ラベルで見つける", (context) => ({
+  CallExpression(node) {
+    const method = calledMethod(node)?.property ?? calledName(node);
+    if (
+      method !== undefined &&
+      [
+        "getByTestId",
+        "queryByTestId",
+        "findByTestId",
+        "getAllByTestId",
+        "queryAllByTestId",
+        "findAllByTestId",
+      ].includes(method)
+    )
+      context.report({ node, messageId: "testId" });
+  },
+}));
 
 const noInnerHtmlAssertions = rule(
   "innerHtml",
@@ -235,7 +239,7 @@ const noClassSelectorQueries = rule(
     CallExpression(node) {
       const method = calledMethod(node)?.property;
       if (method !== "querySelector" && method !== "querySelectorAll" && method !== "closest") return;
-      const selector = staticString(children(node, "arguments")[0]);
+      const selector = staticStringText(children(node, "arguments")[0]);
       if (selector !== undefined && containsClassSelector(selector))
         context.report({ node, messageId: "classSelector" });
     },

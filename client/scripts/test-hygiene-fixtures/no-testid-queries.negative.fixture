@@ -7,4 +7,6 @@ test("試験だけの id で見つける", async () => {
   expect(screen.getAllByTestId("send")).toHaveLength(1); // flag
   expect(screen.queryAllByTestId("send")).toHaveLength(1); // flag
   expect(await screen.findAllByTestId("send")).toHaveLength(1); // flag
+  const { getByTestId } = screen;
+  expect(getByTestId("send")).toBeTruthy(); // flag
 });

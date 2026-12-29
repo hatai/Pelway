@@ -22,9 +22,16 @@
 - main の切り分け: `apps/desktop/src/main/index.ts` にあった起動手順を `start-main.ts` に移し、electron の実体と環境変数を引数で渡す形にした。`index.ts` は実体を渡すだけ、試験は構造が同じ偽物を渡す。`cd client && bun test apps/desktop/src/main/index.test.ts` は exit 0。
 - 固定時間の待ち: `live.test.ts` は応答を止める明示の Promise に、`App.test.tsx` は実行中の polling の Promise に替えた。wall clock の 10ms・20ms は残っていない。
 - クラスセレクター: 操作・role・名前・状態で見つける形に直した。形そのものの確認は、既存のストーリーと VRT に任せる単体試験から外した。CSS 変数との結線を対象にする `toasts.test.tsx` だけは `getComputedStyle` を残し、要素の見つけ方だけ role に替えた。
-- type-ratchet: `scripts/test-hygiene.ts` の index signature への property access で悪化したため、文字列・数値を読む ヘルパー経由にした。`index.ts` では `process.env` の property access が減ったので `client/type-ratchet-baseline.json` を改善へ更新した。
+- type-ratchet: `scripts/test-hygiene.ts` の index signature への property access で悪化したため、文字列・数値を読むヘルパー経由にした。`index.ts` では `process.env` の property access が減ったので `client/type-ratchet-baseline.json` を改善へ更新した。
 - knip: `bunfig.toml` から読む plugin は import としてたどれないため、入口と default export の除外理由を `client/knip.jsonc` に書いた。
 - 緑（client）: `mise run client:verify` は exit 0。lint は 0 error・11 warning（既存の warning）、型検査は 423 ファイルで error 無し、`bun test` は 927 pass・0 fail、Storybook の build は成功。
+
+## 実装中の記録（round 2）
+
+- レビュー 1 回目で、テンプレートリテラルのクラスセレクター、分割代入した `*ByTestId`、ブロック本体の中の固定時間タイマーを通すことを指摘された。3 件を 1 つの入力にして確かめると lint は exit 0 だった。
+- 赤: 指摘に合わせて正例と負例を足した後の `cd client && bun test scripts/test-hygiene.test.ts` は exit 1 で、3 規則の負例が `// flag` の行を逃した。
+- 緑: 文字列の評価は既存の `scripts/source-ast.ts` の `staticStringText` にそろえ、`*ByTestId` は直接呼び出しも対象にし、Promise に渡す関数の中は `parent` をたどらない走査で固定時間タイマーを探すようにした。同じ試験は exit 0 で 15 pass・0 fail。
+- 疑似送信の承認カードの試験には、「国内限定の外」とその説明が出ないことを翻訳済みの表示文で足した。`cd client && bun test apps/desktop/src/renderer/approval.test.tsx` は exit 0 で 44 pass・0 fail。
 
 ## openbot の 22 規則への対応
 
@@ -38,9 +45,9 @@ PolyForm Noncommercial の制約があるためコードは写さず、規則の
 | `no-inner-html-assertions` | 採用 | 背景に例としてあり、HTML の写しは実装の詳細である |
 | `no-testid-queries` | 採用 | 背景に例としてあり、試験だけの id は利用者の見つけ方を示さない |
 | `no-sleep-in-tests` | 採用 | Issue の例にあり、実時計への依存は不調と低速化を招く |
-| `no-module-mocking` | 採用 | Issue の例にあり、依存注入と境界を守る偽物 に替えられる |
+| `no-module-mocking` | 採用 | Issue の例にあり、依存注入と境界を守る偽物に替えられる |
 | `no-active-element-assertions` | 見送り | Pelway ではフォーカスの移動が明示の受け入れ条件になっている。happy-dom で焦点を読む実用的な代替が無く、今回の例にも無い |
-| `no-dom-containment-assertions` | 見送り | カードが会話の `log` に入ることのように、意味のある包含を確かめる既存試験がある。代替の accessible な問い方を決める必要がある |
+| `no-dom-containment-assertions` | 見送り | カードが会話の `log` に入ることのように、意味のある包含を確かめる既存試験がある。代替となる支援技術に沿った問い方を決める必要がある |
 | `no-dom-traversal-assertions` | 見送り | 全件の置き換えには部品の意味づけの見直しが要る。今回はクラスセレクターだけを先に断つ |
 | `no-icon-query-assertions` | 見送り | Pelway の client には openbot の想定する icon 問い合わせの体系が無い |
 | `no-style-assertions` | 見送り | `toasts.test.tsx` の CSS 変数との結線は現在の VRT では置き換えられない。単に消すと確かめ方を弱める |

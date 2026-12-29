@@ -7,4 +7,6 @@ test("クラスで見つける", () => {
   expect(container.querySelectorAll(".pw-message-mention")).toHaveLength(1); // flag
   expect(screen.getByRole("button", { name: "送信" }).closest(".pw-dialog")).toBeTruthy(); // flag
   within(container.querySelector(".pw-panel")); // flag
+  expect(container.querySelector(`.pw-panel`)).toBeTruthy(); // flag
+  expect(container.querySelector(`.pw-${"panel"}`)).toBeTruthy(); // flag
 });
